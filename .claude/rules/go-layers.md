@@ -1,0 +1,26 @@
+---
+paths:
+  - "internal/**/*.go"
+  - "cmd/**/*.go"
+---
+
+# Go layer rules
+
+| Package | Allowed | Forbidden |
+|---|---|---|
+| `cli` | build request, `Validate()`, call **one** service method, map to DTO, print | business rules, repositories, `os.Exit`, logging decisions |
+| `requests` | fields + `Validate()` using `validators` | I/O, services |
+| `validators` | one rule per function, returns `ErrInvalidInput` | domain knowledge |
+| `services` | guards, decisions, repository calls, logging, typed errors | printing, flags, raw storage errors leaking out |
+| `repositories` | model ⇄ bytes via `storage.FileStore` | logging, validation, decisions |
+| `storage` | file I/O behind `FileStore` | domain types |
+| `models` | structs + json tags + constants | methods with logic |
+| `dtos` | output structs | models inside them |
+| `mappers` | pure `ToXxx` functions | I/O, errors |
+| `apperrors` | typed errors with `Error()`, `ExitCode()`, `ErrorCode()`, `Unwrap()` | anything else |
+| `app` | constructing and wiring | logic |
+
+- A service depends on repository **interfaces**, given through its constructor.
+- A new domain is wired in `internal/app/app.go` and nowhere else.
+- A new command is added to the list in `internal/cli/root_command.go`.
+- Pass data you already loaded. Don't re-fetch by ID. Never load inside a loop when one load would do.
