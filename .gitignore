@@ -1,0 +1,17 @@
+# Build output
+/bin/
+coverage.out
+
+# Forge's own project folder when you try the CLI inside this repo
+/.forge/
+
+# Feature worktrees are created next to the repo, but just in case
+/.worktrees/
+
+# Local Claude settings (personal, not shared)
+.claude/settings.local.json
+
+# OS / editor
+.DS_Store
+.idea/
+.vscode/
