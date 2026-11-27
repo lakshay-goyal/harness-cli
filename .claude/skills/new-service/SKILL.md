@@ -1,0 +1,36 @@
+---
+name: new-service
+description: Scaffolds a whole new domain across every layer — model, errors, repository, request, service + guards, DTO, mapper, command, wiring, tests, docs — copying the project reference domain. Use when a spec or plan introduces a new domain (e.g. intent, spec, recipe).
+argument-hint: "<domain name, e.g. intent> <short purpose>"
+---
+
+# new-service: scaffold a domain
+
+**Reference domain:** `project`. Open each reference file **before** writing its copy.
+
+## Steps
+1. Read `AGENTS.md`, `.claude/rules/go-layers.md` and `.claude/rules/simple-code.md`.
+2. Search for reuse: is there already a validator, error, mapper or helper that fits? Use it.
+3. Create the files **in this order**. Each one copies the matching `project` file:
+   | # | new file | copy |
+   |---|---|---|
+   | 1 | `internal/models/<thing>.go` | `models/project_state.go` |
+   | 2 | `internal/apperrors/<domain>_errors.go` | `apperrors/project_errors.go` |
+   | 3 | `internal/repositories/<domain>_repository.go` (+ `_test.go`) | `repositories/project_repository.go` |
+   | 4 | `internal/requests/<action>_<domain>_request.go` (+ `_test.go`) | `requests/init_project_request.go` |
+   | 5 | `internal/services/<domain>_service.go` + `<domain>_service_guards.go` (+ `_test.go`) | `services/project_service*.go` |
+   | 6 | `internal/dtos/<domain>_<view>_dto.go` | `dtos/project_status_dto.go` |
+   | 7 | `internal/mappers/<domain>_mapper.go` (+ `_test.go`) | `mappers/project_mapper.go` |
+   | 8 | `internal/cli/<action>_command.go` | `cli/init_command.go` (use the `add-command` skill) |
+4. **Wire it**: add the repository and service to `internal/app/app.go` (a new field on `App`, built in
+   `NewAppWithDependencies`) and the command to `internal/cli/root_command.go`.
+5. Add command tests to `internal/cli/cli_test.go` and an e2e test (the `e2e-test` skill).
+6. Add or update `docs/features/<NNN>-<slug>/README.md` with a "files by layer" table, like `001-project-init`.
+
+## Checks
+```bash
+go build ./... && go vet ./...
+go test ./internal/...
+grep -n "<Domain>Service" internal/app/app.go      # must print the wiring line
+make verify
+```

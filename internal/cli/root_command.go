@@ -1,0 +1,27 @@
+package cli
+
+import (
+	"github.com/spf13/cobra"
+
+	"harness_cli/internal/app"
+)
+
+// NewRootCommand builds the `forge` command and registers every sub-command.
+// To add a command: create <name>_command.go and add it to the list below.
+func NewRootCommand(application *app.App) *cobra.Command {
+	rootCommand := &cobra.Command{
+		Use:   "forge",
+		Short: "Forge turns an automation idea into a researched, verified workflow",
+		// We print errors ourselves in Execute, so Cobra should stay quiet.
+		SilenceErrors: true,
+		SilenceUsage:  true,
+	}
+
+	rootCommand.AddCommand(
+		newVersionCommand(),
+		newInitCommand(application),
+		newStatusCommand(application),
+	)
+
+	return rootCommand
+}

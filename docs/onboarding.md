@@ -1,0 +1,39 @@
+# Onboarding: your first hour
+
+Follow these steps in order. Don't skip ahead.
+
+1. **Read the contract.** [`AGENTS.md`](../AGENTS.md) covers the repo map, the rules and the definition of done.
+2. **Run it.**
+   ```bash
+   make build
+   ./bin/forge init my-first-project --goal "try forge"
+   ./bin/forge status
+   make verify
+   ```
+3. **Follow one command end to end.** Open these files in order and read each one fully:
+   `cmd/forge/main.go` → `internal/cli/execute.go` → `internal/cli/init_command.go` →
+   `internal/requests/init_project_request.go` → `internal/services/project_service.go` →
+   `internal/services/project_service_guards.go` → `internal/repositories/project_repository.go` →
+   `internal/storage/local_file_store.go` → `internal/mappers/project_mapper.go` →
+   `internal/apperrors/project_errors.go` → `internal/app/app.go`.
+4. **Read the tests for that command.** `internal/services/project_service_test.go`,
+   `internal/cli/cli_test.go`, `tests/e2e/forge_e2e_test.go`.
+5. **Read one feature folder.** [`features/001-project-init/`](features/001-project-init/).
+6. **Before you build anything, search for it.** Look in services, repositories, mappers, validators
+   and apperrors first. Reuse beats recreate.
+7. **For feature work, read the state first.** Open `progress.md` and `decisions.md` in the feature folder,
+   then `06-context.md`.
+
+## The navigability test
+
+You should be able to answer each of these from folder names alone:
+
+| Question | Answer |
+|---|---|
+| Where does business logic live? | `internal/services/` |
+| Where does file access live? | `internal/repositories/` → `internal/storage/` |
+| Where does input validation live? | `internal/requests/` (shape) and `*_guards.go` in services (business) |
+| Where do errors live? | `internal/apperrors/<domain>_errors.go` |
+| Where is everything wired together? | `internal/app/app.go` |
+| Where do tests live? | beside the code (`*_test.go`) and `tests/e2e/` |
+| Where do I look first for an example? | the `project` domain (see AGENTS.md §5) |

@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+# Runs fast checks before every commit. Enable once with: make hooks
+set -euo pipefail
+
+echo "pre-commit: format check"
+make fmt-check
+
+echo "pre-commit: vet"
+make vet
+
+echo "pre-commit: unit tests"
+make test
