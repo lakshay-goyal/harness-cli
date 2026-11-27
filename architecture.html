@@ -1,0 +1,1711 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Forge Workflow Harness PRD</title>
+<meta name="description" content="PRD for a CLI harness specialized in researching, generating, and verifying AI workflows and agents from user requirements.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root {
+  --bg: #fbfaf7;
+  --surface: #ffffff;
+  --surface-2: #f3f1ec;
+  --text: #1d1c1a;
+  --muted: #5f5b53;
+  --border: #e2ded5;
+  --accent: #b4441c;
+  --accent-soft: #f7e6dd;
+  --blue: #1f5fa8;
+  --blue-soft: #e3edf8;
+  --green: #2b7a3d;
+  --green-soft: #e2f1e5;
+  --amber: #9a6400;
+  --amber-soft: #f8edd4;
+  --red: #b3261e;
+  --red-soft: #f9e1df;
+  --code-bg: #f4f2ed;
+  --shadow: 0 1px 2px rgba(0,0,0,.04), 0 2px 8px rgba(0,0,0,.04);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #151412;
+    --surface: #1d1c19;
+    --surface-2: #24221f;
+    --text: #ece9e2;
+    --muted: #a7a196;
+    --border: #35322d;
+    --accent: #ec8a5c;
+    --accent-soft: #3a2519;
+    --blue: #79aef0;
+    --blue-soft: #1b2a3d;
+    --green: #7cc98d;
+    --green-soft: #1a2e1f;
+    --amber: #e2b45a;
+    --amber-soft: #33290f;
+    --red: #f08a82;
+    --red-soft: #3a1c1a;
+    --code-bg: #201f1c;
+    --shadow: none;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #151412;
+  --surface: #1d1c19;
+  --surface-2: #24221f;
+  --text: #ece9e2;
+  --muted: #a7a196;
+  --border: #35322d;
+  --accent: #ec8a5c;
+  --accent-soft: #3a2519;
+  --blue: #79aef0;
+  --blue-soft: #1b2a3d;
+  --green: #7cc98d;
+  --green-soft: #1a2e1f;
+  --amber: #e2b45a;
+  --amber-soft: #33290f;
+  --red: #f08a82;
+  --red-soft: #3a1c1a;
+  --code-bg: #201f1c;
+  --shadow: none;
+}
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font: 16px/1.65 Inter, system-ui, -apple-system, Segoe UI, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+a { color: var(--blue); text-decoration-thickness: 1px; text-underline-offset: 2px; }
+code, pre, .mono { font-family: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace; }
+code { font-size: .88em; background: var(--code-bg); padding: .1em .35em; border-radius: 4px; border: 1px solid var(--border); }
+pre { background: var(--code-bg); border: 1px solid var(--border); border-radius: 8px; padding: 14px 16px; overflow-x: auto; font-size: 13px; line-height: 1.55; }
+pre code { background: none; border: 0; padding: 0; font-size: inherit; }
+
+.layout { display: grid; grid-template-columns: 250px minmax(0, 1fr); max-width: 1240px; margin: 0 auto; gap: 48px; padding: 0 24px; }
+nav.toc { position: sticky; top: 0; align-self: start; max-height: 100vh; overflow-y: auto; padding: 32px 0; font-size: 13.5px; }
+nav.toc .brand { font-weight: 700; font-size: 15px; margin-bottom: 4px; }
+nav.toc .sub { color: var(--muted); font-size: 12.5px; margin-bottom: 20px; }
+nav.toc ol { list-style: none; margin: 0; padding: 0; counter-reset: toc; }
+nav.toc li { counter-increment: toc; }
+nav.toc a { display: block; color: var(--muted); text-decoration: none; padding: 4px 10px; border-left: 2px solid transparent; }
+nav.toc a::before { content: counter(toc, decimal-leading-zero) "  "; font-family: "IBM Plex Mono", monospace; font-size: 11px; opacity: .7; }
+nav.toc a:hover { color: var(--text); border-left-color: var(--accent); }
+main { padding: 40px 0 120px; min-width: 0; }
+section { margin-top: 64px; scroll-margin-top: 24px; }
+h1 { font-size: 40px; line-height: 1.15; letter-spacing: -.02em; margin: 8px 0 12px; }
+h2 { font-size: 26px; letter-spacing: -.01em; margin: 0 0 6px; padding-top: 8px; border-top: 1px solid var(--border); }
+h2 .num { font-family: "IBM Plex Mono", monospace; font-size: 14px; color: var(--accent); display: block; margin-bottom: 4px; padding-top: 18px; }
+h3 { font-size: 18px; margin: 32px 0 8px; }
+h4 { font-size: 15px; margin: 20px 0 6px; }
+p { margin: 10px 0; }
+.lede { font-size: 18.5px; color: var(--muted); max-width: 780px; }
+.kicker { font-family: "IBM Plex Mono", monospace; font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: var(--accent); }
+.meta-row { display: flex; flex-wrap: wrap; gap: 8px 18px; color: var(--muted); font-size: 13.5px; margin-top: 18px; }
+.meta-row b { color: var(--text); font-weight: 600; }
+.section-intro { color: var(--muted); max-width: 780px; }
+
+.grid { display: grid; gap: 16px; }
+.g2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.g3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 18px 20px; box-shadow: var(--shadow); }
+.card h4 { margin-top: 0; }
+.card p:last-child, .card ul:last-child { margin-bottom: 0; }
+.card.accent { border-left: 3px solid var(--accent); }
+.card.blue { border-left: 3px solid var(--blue); }
+.card.green { border-left: 3px solid var(--green); }
+.card.amber { border-left: 3px solid var(--amber); }
+.card.red { border-left: 3px solid var(--red); }
+ul, ol { padding-left: 22px; }
+li { margin: 4px 0; }
+
+.callout { border-radius: 10px; padding: 16px 20px; margin: 20px 0; border: 1px solid var(--border); }
+.callout.key { background: var(--accent-soft); border-color: transparent; }
+.callout.info { background: var(--blue-soft); border-color: transparent; }
+.callout.warn { background: var(--amber-soft); border-color: transparent; }
+.callout .label { font-family: "IBM Plex Mono", monospace; font-size: 11.5px; letter-spacing: .08em; text-transform: uppercase; font-weight: 500; display: block; margin-bottom: 4px; }
+
+.table-wrap { overflow-x: auto; margin: 16px 0; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); }
+table { border-collapse: collapse; width: 100%; font-size: 14px; }
+th, td { text-align: left; vertical-align: top; padding: 10px 14px; border-bottom: 1px solid var(--border); }
+th { background: var(--surface-2); font-weight: 600; font-size: 13px; white-space: nowrap; }
+tr:last-child td { border-bottom: 0; }
+td code { white-space: nowrap; }
+
+.pill { display: inline-block; font-size: 11.5px; font-weight: 600; padding: 1px 8px; border-radius: 999px; white-space: nowrap; }
+.pill.must { background: var(--green-soft); color: var(--green); }
+.pill.should { background: var(--blue-soft); color: var(--blue); }
+.pill.could { background: var(--surface-2); color: var(--muted); }
+.pill.risk { background: var(--red-soft); color: var(--red); }
+.pill.warn { background: var(--amber-soft); color: var(--amber); }
+
+.diagram { margin: 20px 0; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 16px; overflow-x: auto; }
+.diagram svg { display: block; width: 100%; min-width: 720px; height: auto; }
+.diagram .cap { font-size: 13px; color: var(--muted); margin-top: 8px; }
+svg .box { fill: var(--surface-2); stroke: var(--border); stroke-width: 1.2; }
+svg .box-acc { fill: var(--accent-soft); stroke: var(--accent); stroke-width: 1.2; }
+svg .box-blue { fill: var(--blue-soft); stroke: var(--blue); stroke-width: 1.2; }
+svg .box-green { fill: var(--green-soft); stroke: var(--green); stroke-width: 1.2; }
+svg .gate { fill: var(--amber-soft); stroke: var(--amber); stroke-width: 1.2; }
+svg .t { fill: var(--text); font: 600 13px Inter, sans-serif; }
+svg .ts { fill: var(--muted); font: 400 11.5px Inter, sans-serif; }
+svg .tm { fill: var(--muted); font: 500 10.5px "IBM Plex Mono", monospace; }
+svg .ln { stroke: var(--muted); stroke-width: 1.3; fill: none; }
+svg .ln-d { stroke: var(--muted); stroke-width: 1.2; fill: none; stroke-dasharray: 4 4; }
+svg .ah { fill: var(--muted); }
+
+.terminal { background: #1a1917; color: #e8e4da; border-radius: 10px; padding: 16px 18px; font: 13px/1.6 "IBM Plex Mono", monospace; overflow-x: auto; white-space: pre; border: 1px solid #2c2a26; }
+.terminal .p { color: #ec8a5c; }
+.terminal .d { color: #8f897d; }
+.terminal .g { color: #7cc98d; }
+.terminal .y { color: #e2b45a; }
+.terminal .b { color: #79aef0; }
+.terminal .r { color: #f08a82; }
+
+.phase { display: grid; grid-template-columns: 56px minmax(0,1fr); gap: 16px; padding: 20px 0; border-bottom: 1px dashed var(--border); }
+.phase:last-child { border-bottom: 0; }
+.phase .n { font: 600 22px "IBM Plex Mono", monospace; color: var(--accent); }
+.phase h3 { margin-top: 0; }
+.io { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 12px; margin-top: 10px; font-size: 14px; }
+.io > div { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; }
+.io b { display: block; font-size: 11.5px; font-family: "IBM Plex Mono", monospace; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); font-weight: 500; margin-bottom: 2px; }
+
+.tabs { display: flex; gap: 6px; flex-wrap: wrap; margin: 16px 0 0; }
+.tabs button { font: 500 13.5px Inter, sans-serif; padding: 7px 14px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface); color: var(--muted); cursor: pointer; }
+.tabs button[aria-selected="true"] { background: var(--text); color: var(--bg); border-color: var(--text); }
+.tabpanel { display: none; margin-top: 16px; }
+.tabpanel.active { display: block; }
+
+.theme-toggle { position: fixed; top: 14px; right: 16px; z-index: 10; font: 500 12px Inter, sans-serif; padding: 6px 12px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface); color: var(--muted); cursor: pointer; }
+.src { font-size: 13.5px; }
+.src li { margin: 6px 0; }
+.muted { color: var(--muted); }
+.small { font-size: 13.5px; }
+
+svg .box-red { fill: var(--red-soft); stroke: var(--red); stroke-width: 1.2; }
+svg .dot-on { fill: var(--green); }
+svg .dot-off { fill: var(--surface); stroke: var(--muted); stroke-width: 1.3; }
+svg .dot-def { fill: var(--amber); }
+svg .dot-acc { fill: var(--accent); }
+svg .dot-b { fill: var(--blue); }
+svg .bar-a { fill: var(--amber); }
+svg .bar-g { fill: var(--green); }
+svg .bar-acc { fill: var(--accent); }
+svg .bar-b { fill: var(--blue); }
+svg .bar-m { fill: var(--border); }
+svg .tg { fill: var(--green); font: 600 12px Inter, sans-serif; }
+svg .ta { fill: var(--amber); font: 600 12px Inter, sans-serif; }
+svg .tr { fill: var(--red); font: 600 12px Inter, sans-serif; }
+.diagram.mini { margin: 14px 0; padding: 12px; }
+.stepper { display: flex; gap: 4px; flex-wrap: wrap; margin: 2px 0 10px; }
+.stepper span { font: 500 11px "IBM Plex Mono", monospace; padding: 3px 9px; border-radius: 999px; background: var(--surface-2); color: var(--muted); border: 1px solid var(--border); }
+.stepper span.done { background: var(--green-soft); color: var(--green); border-color: transparent; }
+.stepper span.on { background: var(--accent); color: var(--bg); border-color: var(--accent); }
+.vs { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 12px 0; }
+.vs > div { border-radius: 8px; padding: 12px 14px; font-size: 14px; border: 1px solid var(--border); }
+.vs .today { background: var(--surface-2); }
+.vs .forge { background: var(--green-soft); border-color: transparent; }
+.vs .h { display: block; font: 500 11px "IBM Plex Mono", monospace; text-transform: uppercase; letter-spacing: .07em; color: var(--muted); margin-bottom: 4px; }
+.vs .forge .h { color: var(--green); }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 13px; color: var(--muted); margin: 10px 0 4px; }
+.legend i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; vertical-align: -1px; margin-right: 6px; border: 1px solid var(--border); }
+@media (max-width: 960px) {
+  .layout { grid-template-columns: 1fr; gap: 0; padding: 0 16px; }
+  nav.toc { position: static; max-height: none; padding: 24px 0 0; border-bottom: 1px solid var(--border); }
+  nav.toc ol { columns: 2; column-gap: 12px; }
+  .g3 { grid-template-columns: 1fr; }
+  .g2 { grid-template-columns: 1fr; }
+  .io { grid-template-columns: 1fr; }
+  .vs { grid-template-columns: 1fr; }
+  h1 { font-size: 31px; }
+}
+@media (max-width: 560px) {
+  nav.toc ol { columns: 1; }
+  .phase { grid-template-columns: 1fr; gap: 4px; }
+  .theme-toggle { top: 8px; right: 8px; }
+}
+</style>
+</head>
+<body>
+<button class="theme-toggle" id="themeToggle" type="button">Theme</button>
+<div class="layout">
+<nav class="toc" aria-label="Contents">
+  <div class="brand">Forge</div>
+  <div class="sub">Workflow-generation harness · PRD v0.2</div>
+  <ol>
+    <li><a href="#summary">Summary</a></li>
+    <li><a href="#problem">Problem &amp; users</a></li>
+    <li><a href="#goals">Goals &amp; non-goals</a></li>
+    <li><a href="#landscape">Landscape</a></li>
+    <li><a href="#leverage">Building on existing harnesses</a></li>
+    <li><a href="#architecture">Architecture</a></li>
+    <li><a href="#artifacts">Core artifacts</a></li>
+    <li><a href="#pipeline">The pipeline</a></li>
+    <li><a href="#research">Deep research engine</a></li>
+    <li><a href="#verify">Verification framework</a></li>
+    <li><a href="#metaeval">Evaluating the harness</a></li>
+    <li><a href="#examples">Worked examples</a></li>
+    <li><a href="#cli">CLI experience</a></li>
+    <li><a href="#safety">Safety &amp; trust</a></li>
+    <li><a href="#requirements">Requirements</a></li>
+    <li><a href="#metrics">Success metrics</a></li>
+    <li><a href="#roadmap">Roadmap</a></li>
+    <li><a href="#risks">Risks &amp; open questions</a></li>
+    <li><a href="#sources">Evidence &amp; sources</a></li>
+  </ol>
+</nav>
+
+<main>
+<header>
+  <div class="kicker">Product requirements · Draft</div>
+  <h1>Forge: a CLI harness that researches, builds, and proves AI workflows</h1>
+  <p class="lede">A coding-agent-style harness (like Claude Code, opencode, or Codex) with one job: turn a person's automation need into a researched, verified, deployable workflow or agent. Examples include scheduled email outreach, a posting calendar for X, or a job-search agent. "Forge" is a working name.</p>
+  <div class="meta-row">
+    <span><b>Status</b> Draft for review</span>
+    <span><b>Date</b> 2026-11-27</span>
+    <span><b>Scope</b> v1 CLI + verification + meta-eval</span>
+    <span><b>Evidence base</b> this vault (pi, opencode, codex studies) + web sources §19</span>
+  </div>
+</header>
+
+<!-- 1 -->
+<section id="summary">
+  <h2><span class="num">01</span>Summary</h2>
+  <p>General coding harnesses can already write automation code, but they don't specialize in it. They don't ask the questions that matter for automation, they don't research what a good version of the process looks like, and they declare the job done once the code compiles. No-code builders such as Zapier Copilot and n8n's AI builder generate graphs from a prompt, but they mostly reproduce what the user literally typed. Neither kind proves the result does what the person actually wanted.</p>
+  <p>Forge closes that gap with four bets:</p>
+  <div class="grid g2">
+    <div class="card accent">
+      <h4>1. Don't rebuild the agent loop</h4>
+      <p>Wrap an existing harness core: Claude Agent SDK, pi's <code>createAgentSession()</code>, opencode's server, or <code>codex exec</code>. Forge's value sits above the loop, in the workflow-specific phases, artifacts, and verifiers. A <code>CoreAdapter</code> interface keeps the core swappable.</p>
+    </div>
+    <div class="card blue">
+      <h4>2. A typed Workflow Spec is the source of truth</h4>
+      <p>The agent does not write code directly. It writes an <em>Intent Contract</em> (what the user wants) and a <em>Workflow Spec</em> (a typed DAG of nodes with contracts). Code, n8n JSON, or an Agent SDK agent is <em>compiled</em> from the spec, so verification has something precise to check against.</p>
+    </div>
+    <div class="card green">
+      <h4>3. Research before design</h4>
+      <p>Before designing anything, parallel research subagents find the <em>ideal</em> version of the process: domain best practice, platform and API limits, legal constraints, and known failure modes. Forge then shows the user a gap analysis: "you asked for X; good practice also needs Y."</p>
+    </div>
+    <div class="card amber">
+      <h4>4. Verification is the product</h4>
+      <p>A six-layer ladder runs on every workflow: spec lint, then per-node contract tests and LLM-node evals, then integration, then simulated end-to-end runs with intercepted side effects, then intent conformance, then production canary. A traceability matrix links each user success criterion to the tests that cover it.</p>
+    </div>
+  </div>
+  <div class="callout key">
+    <span class="label">North-star metric</span>
+    <b>Verified-and-kept rate:</b> the share of generated workflows that pass verification, get deployed, and are still running after 14 days with outputs the user accepted. It measures everything at once: elicitation, research, design, build, and verification.
+  </div>
+</section>
+
+<!-- 2 -->
+<section id="problem">
+  <h2><span class="num">02</span>Problem &amp; users</h2>
+  <p class="section-intro">People know the outcome they want, such as "post 3 times a day" or "apply to jobs that fit me." They rarely know the process details that make an automation succeed or fail: deliverability rules, API rate limits, platform terms, retry semantics, and where a human must stay in the loop.</p>
+  <h3>Personas</h3>
+  <div class="grid g2">
+    <div class="card"><h4>Solo creator / marketer</h4><p>Wants scheduled posts across X and LinkedIn from a content calendar, in their own voice, without accidental duplicates or rule violations.</p><p class="small muted">Pain: tools post blindly; drafts don't sound like them; nothing catches a broken link before it goes out.</p></div>
+    <div class="card"><h4>Job seeker</h4><p>Wants an agent that finds matching roles, tailors the resume, drafts cover letters, tracks applications, and reminds them to follow up.</p><p class="small muted">Pain: auto-apply bots get accounts flagged and send low-quality applications; matching is keyword-shallow.</p></div>
+    <div class="card"><h4>SMB operator</h4><p>Wants email workflows such as lead follow-ups, invoice reminders, and weekly reports, connected to Gmail, Sheets, and a CRM.</p><p class="small muted">Pain: emails land in spam; there's no idempotency, so a retry sends twice; failures go unnoticed.</p></div>
+    <div class="card"><h4>Developer / automation consultant</h4><p>Builds automations for clients and wants a runnable, version-controlled project with tests, not a black-box canvas.</p><p class="small muted">Pain: every client job starts from scratch; there's no repeatable way to show the client "this works."</p></div>
+  </div>
+  <h3>Jobs to be done</h3>
+  <ol>
+    <li><b>Clarify:</b> "Help me say what I actually want, including the parts I haven't thought about."</li>
+    <li><b>Advise:</b> "Tell me how this <em>should</em> be done, with evidence, before building what I asked for."</li>
+    <li><b>Build:</b> "Produce something that runs on infrastructure I already use or can easily get."</li>
+    <li><b>Prove:</b> "Show me it works before it emails my customers or posts in my name."</li>
+    <li><b>Maintain:</b> "Tell me when it breaks or drifts, and fix it the same way it was built."</li>
+  </ol>
+</section>
+
+<!-- 3 -->
+<section id="goals">
+  <h2><span class="num">03</span>Goals &amp; non-goals</h2>
+  <div class="grid g2">
+    <div class="card green">
+      <h4>Goals (v1)</h4>
+      <ul>
+        <li>Natural-language intake that ends in a signed-off Intent Contract.</li>
+        <li>A cited research brief and reference workflow for every request.</li>
+        <li>A typed Workflow Spec with 2–3 design variants and their tradeoffs.</li>
+        <li>Compile to at least one runnable target with generated tests.</li>
+        <li>Automated per-node and end-to-end verification, with a report the user can read.</li>
+        <li>A meta-eval suite that measures Forge itself and gates every harness change.</li>
+      </ul>
+    </div>
+    <div class="card red">
+      <h4>Non-goals (v1)</h4>
+      <ul>
+        <li>A general-purpose coding agent. Forge refuses or redirects unrelated coding work.</li>
+        <li>A hosted workflow runtime. v1 deploys to the user's own target (local cron, n8n, a cloud function).</li>
+        <li>Writing integrations from scratch. Forge uses MCP servers and existing connectors first.</li>
+        <li>A visual canvas editor. The spec is text; a diagram is rendered for review only.</li>
+        <li>Spam, scraping against terms of service, or platform manipulation (see §14).</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<!-- 4 -->
+<section id="landscape">
+  <h2><span class="num">04</span>Landscape</h2>
+  <p class="section-intro">Two existing categories each solve half the problem. Forge's position: <b>harness-grade agent depth plus workflow-grade structure, with verification as the differentiator.</b></p>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Category</th><th>Examples</th><th>What they do well</th><th>Gap Forge targets</th></tr></thead>
+    <tbody>
+      <tr><td>Deterministic automation with an AI copilot</td><td>Zapier (AI Copilot builds Zaps from plain language), n8n (AI Workflow Builder, AI Agent node), Make, Activepieces</td><td>Huge connector catalogs, reliable trigger→action runtime, self-hosting (n8n)</td><td>The copilot translates the literal request. There's no domain research, no intent contract, and testing is left to the user.</td></tr>
+      <tr><td>AI-native agent builders</td><td>Lindy, Gumloop, Relay, Voiceflow</td><td>Conversational agent creation, LLM steps as first-class nodes</td><td>LLM outputs vary from run to run, and their quality is rarely measured. Verification and acceptance criteria are thin.</td></tr>
+      <tr><td>General coding harnesses</td><td>Claude Code, opencode, Codex, pi</td><td>Deep agent loop, tools, subagents, MCP, sessions, permissions</td><td>Not specialized: no workflow IR, no automation-specific elicitation, research, or verification, so "done" means "it compiles."</td></tr>
+      <tr><td>Agent frameworks</td><td>LangGraph, Temporal, Claude Agent SDK, OpenAI Agents SDK</td><td>Durable execution, graph orchestration, a clean runtime</td><td>They are runtimes and libraries. Someone still has to design and verify the workflow, and Forge can target them as compile outputs.</td></tr>
+    </tbody>
+  </table></div>
+  <p class="small muted">Category descriptions come from 2026 comparison articles (§19), several of them written by vendors. No independent head-to-head benchmark of natural-language workflow-generation quality was found. That absence is itself an opening: the meta-eval in §11 could become that benchmark.</p>
+</section>
+
+<!-- 5 -->
+<section id="leverage">
+  <h2><span class="num">05</span>Building on existing harnesses</h2>
+  <p class="section-intro">This vault's studies of pi, opencode, and codex found <b>121 must-have concepts</b> that every serious harness converges on: the turn loop, retries, abort propagation, tool error-as-result, compaction, prompt caching, MCP, and more. Re-implementing these is months of work, and the failure notes in <code>Failures/</code> show each one is a source of subtle bugs. Forge should inherit them and spend its effort on the workflow layer.</p>
+
+  <h3>5.1 Choosing the core</h3>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Option</th><th>Embedding surface</th><th>Strengths for Forge</th><th>Costs</th></tr></thead>
+    <tbody>
+      <tr><td><b>Claude Agent SDK</b><br><span class="pill must">Recommended for v0</span></td><td>Python / TypeScript library running the same loop as Claude Code</td><td>Subagents, skills, hooks, MCP (custom tools as in-process MCP servers), permissions, and compaction all built in, so it's the fewest lines to a working harness</td><td>Claude-only models. The Python SDK drives a bundled CLI binary through a protocol that isn't publicly documented. Billing: from 2026-06-15, SDK and <code>claude -p</code> use on subscription plans draws from a separate monthly credit (Anthropic docs, §19).</td></tr>
+      <tr><td><b>pi SDK</b><br><span class="pill should">Recommended if you need full control</span></td><td><code>createAgentSession()</code> → <code>AgentSession</code>; every boundary injectable (models, settings, session store, resources, tools)</td><td>Multi-provider; minimal core you own; RPC mode with 33 typed commands; the vault's only harness with an eval package (<code>harness-evals</code>), whose patterns you can copy</td><td>More assembly: the SDK leaves out codemode, tool_search, and MCP by default. No plan mode (an absence). Smaller ecosystem.</td></tr>
+      <tr><td><b>opencode server</b></td><td><code>@opencode-ai/sdk</code> client + spawned <code>opencode serve</code>; v2 runs the router in memory</td><td>Client/server split (any UI can be a client); agent profiles with permission rulesets; plan agent enforced by permissions</td><td>Two runtimes (legacy and v2) mid-migration; HTTP boundary overhead for a CLI</td></tr>
+      <tr><td><b>codex exec / app-server</b></td><td><code>codex exec --json --output-schema</code> one-shot, or JSON-RPC <code>app-server</code></td><td>Strongest sandbox and approval-policy story; schema-constrained final output fits verifier subagents</td><td>Rust core; subprocess-only from TS/Python; OpenAI-centric model set</td></tr>
+    </tbody>
+  </table></div>
+  <div class="callout key">
+    <span class="label">Recommendation</span>
+    Start on the <b>Claude Agent SDK</b> behind a thin <code>CoreAdapter</code> interface (<code>run(prompt, agentProfile) → events</code>, <code>registerTool</code>, <code>onToolCall</code> gate, <code>fork</code>, <code>abort</code>). Write every Forge feature against the adapter, never against SDK types. If multi-provider support becomes a requirement (for example, letting users pay for cheaper models), add a pi adapter. The verification layer should already use a <em>different</em> model family from the builder (§10.5), so the adapter has to support two providers either way.
+  </div>
+
+  <h3>5.2 What to borrow, concept by concept</h3>
+  <p class="small muted">Concept slugs refer to notes in this vault (<code>Concepts/&lt;group&gt;/&lt;slug&gt;.md</code>). The Forge use for each is a design proposal.</p>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Vault concept</th><th>What the harnesses do</th><th>Forge use</th></tr></thead>
+    <tbody>
+      <tr><td><code>ask-user-tool</code></td><td>A blocking tool asks structured questions mid-turn and returns the answers as its result (opencode, codex)</td><td>Phase 0 interview. Questions come as typed options so the answers fill Intent Contract fields directly.</td></tr>
+      <tr><td><code>plan-mode</code></td><td>opencode denies edits except to a plan file (<code>edit: {"*": deny, ".opencode/plans/*.md": allow}</code>); codex emits <code>&lt;proposed_plan&gt;</code></td><td>Research and Design phases run read-only with write access only to <code>.forge/research/</code> and <code>spec.yaml</code>. Approval switches to the Build profile.</td></tr>
+      <tr><td><code>agent-profiles</code></td><td>Named bundles of prompt, model, permissions, step cap, and mode</td><td>One profile per phase (<code>interviewer</code>, <code>researcher</code>, <code>architect</code>, <code>builder</code>, <code>verifier</code>, <code>judge</code>), each with its own tools and permissions</td></tr>
+      <tr><td><code>task-owned-subagent</code></td><td>A child conversation owned by the spawning tool task; abort flows down; the owner waits for children to drain</td><td>Parallel research facets and per-node verifiers. Cancelling a phase cancels all its children.</td></tr>
+      <tr><td><code>review-subagent</code></td><td>A locked-down one-shot child with its instructions replaced by a rubric and a strict JSON findings schema (codex)</td><td>The intent-conformance judge and spec reviewer. Its verdict is parsed and folded back as a tagged record.</td></tr>
+      <tr><td><code>skill-progressive-disclosure</code></td><td>Only skill names and descriptions sit in the prompt; the body is read on demand</td><td>"Recipe" skills per domain and integration (cold-email, x-posting, job-boards, gmail, sheets) that load only when the request matches</td></tr>
+      <tr><td><code>mcp-integration</code> + <code>deferred-tool-loading</code></td><td>MCP servers surfaced to the model; tools discovered through search instead of all being declared up front</td><td>Connector catalog. Hundreds of integration tools stay deferred until the spec references them.</td></tr>
+      <tr><td><code>tool-call-gate</code> + <code>permission-ruleset</code></td><td>One pre-execution seam that can rewrite or block a call and fails closed if the policy errors</td><td>Side-effect interception during simulation. Every <code>external_write</code> is recorded and stubbed instead of executed.</td></tr>
+      <tr><td><code>structured-tool-output</code> + <code>constrained-tool-sampling</code></td><td>Schema'd structured values; provider-enforced JSON schemas</td><td>Spec emission and verifier verdicts are always schema-valid, never parsed out of prose</td></tr>
+      <tr><td><code>durable-execution</code> + <code>crash-safe-tool-replay</code></td><td>Commit intent before an effect and the outcome after; replay only tools marked replay-safe</td><td>Both a harness feature (long research runs survive a crash) and a <em>generated-workflow requirement</em>: every write node declares <code>replay: safe|unsafe</code> and an idempotency key</td></tr>
+      <tr><td><code>session-fork</code> + <code>git-worktree-isolation</code></td><td>Copy a session path into a new linked session; one worktree per stream</td><td>Design variants A, B, and C each get a forked session and their own build directory, and are compared side by side</td></tr>
+      <tr><td><code>headless-rpc-mode</code></td><td><code>codex exec</code>: approvals forced to <code>never</code>, JSONL events, <code>--output-schema</code>; pi RPC</td><td><code>forge exec</code> for CI and for the meta-eval runner</td></tr>
+      <tr><td><code>harness-evals</code></td><td>pi: paired A/B arms, Docker isolation, deterministic state-oracle grading, fail-closed reports</td><td>The model for Forge's meta-eval (§11), including the documented contamination failures to avoid</td></tr>
+      <tr><td><code>spec-driven-agentic-development</code></td><td>Normative spec, then an ordered package handoff, with a stop for review after each package (pi Pico5, opencode v2)</td><td>Build phase compiles the spec node by node and runs that node's tests before moving to the next</td></tr>
+      <tr><td><code>persistent-goal-continuation</code></td><td>A persisted objective with a token budget; the harness re-prompts until the goal is complete or blocked (codex)</td><td>"Fix until green" loop in Verify, with a hard budget and an explicit <em>blocked</em> exit that hands the problem to the user</td></tr>
+      <tr><td><code>usage-cost-accounting</code></td><td>Normalized usage partitions priced per model</td><td>Two costs per workflow: build cost (Forge) and projected run cost (LLM nodes × schedule), shown at design approval</td></tr>
+      <tr><td><code>secret-handling</code></td><td>Config holds references (<code>$ENV</code>, <code>!command</code>), not literals; redaction in diagnostics</td><td>Specs reference secrets by name only. The lint rejects inlined secrets.</td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<!-- 6 -->
+<section id="architecture">
+  <h2><span class="num">06</span>Architecture</h2>
+  <p class="section-intro">Three layers. The bottom layer is borrowed. The middle layer is Forge itself. The top layer is the set of interfaces, which all consume one event stream (vault concept <code>agent-event-stream</code>).</p>
+  <div class="diagram">
+    <svg viewBox="0 0 900 430" role="img" aria-label="Forge architecture: interfaces on top, Forge workflow layer in the middle, borrowed harness core at the bottom">
+      <defs><marker id="arr" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" class="ah"/></marker></defs>
+      <!-- interfaces -->
+      <text x="20" y="26" class="tm">INTERFACES</text>
+      <rect x="20" y="36" width="200" height="50" rx="8" class="box"/><text x="120" y="60" text-anchor="middle" class="t">TUI  (forge)</text><text x="120" y="76" text-anchor="middle" class="ts">interactive sessions</text>
+      <rect x="240" y="36" width="200" height="50" rx="8" class="box"/><text x="340" y="60" text-anchor="middle" class="t">forge exec --json</text><text x="340" y="76" text-anchor="middle" class="ts">CI · meta-eval runner</text>
+      <rect x="460" y="36" width="200" height="50" rx="8" class="box"/><text x="560" y="60" text-anchor="middle" class="t">Report viewer</text><text x="560" y="76" text-anchor="middle" class="ts">HTML verify report</text>
+      <rect x="680" y="36" width="200" height="50" rx="8" class="box"/><text x="780" y="60" text-anchor="middle" class="t">SDK / RPC</text><text x="780" y="76" text-anchor="middle" class="ts">embed in other tools</text>
+      <line x1="450" y1="92" x2="450" y2="116" class="ln" marker-end="url(#arr)"/>
+      <text x="460" y="108" class="tm">event stream</text>
+      <!-- forge layer -->
+      <rect x="20" y="120" width="860" height="176" rx="10" class="box-acc"/>
+      <text x="36" y="142" class="tm">FORGE WORKFLOW LAYER  (what you build)</text>
+      <rect x="36" y="152" width="200" height="60" rx="8" class="box"/><text x="136" y="176" text-anchor="middle" class="t">Phase orchestrator</text><text x="136" y="194" text-anchor="middle" class="ts">state machine + gates</text>
+      <rect x="250" y="152" width="200" height="60" rx="8" class="box"/><text x="350" y="176" text-anchor="middle" class="t">Agent profiles</text><text x="350" y="194" text-anchor="middle" class="ts">interviewer … judge</text>
+      <rect x="464" y="152" width="200" height="60" rx="8" class="box"/><text x="564" y="176" text-anchor="middle" class="t">Artifacts store</text><text x="564" y="194" text-anchor="middle" class="ts">intent · brief · spec</text>
+      <rect x="678" y="152" width="186" height="60" rx="8" class="box"/><text x="771" y="176" text-anchor="middle" class="t">Recipe skills</text><text x="771" y="194" text-anchor="middle" class="ts">domain + connector</text>
+      <rect x="36" y="222" width="200" height="60" rx="8" class="box"/><text x="136" y="246" text-anchor="middle" class="t">Spec compiler</text><text x="136" y="264" text-anchor="middle" class="ts">code · n8n · agent</text>
+      <rect x="250" y="222" width="200" height="60" rx="8" class="box"/><text x="350" y="246" text-anchor="middle" class="t">Verifier suite</text><text x="350" y="264" text-anchor="middle" class="ts">L0–L5 ladder</text>
+      <rect x="464" y="222" width="200" height="60" rx="8" class="box"/><text x="564" y="246" text-anchor="middle" class="t">Simulator</text><text x="564" y="264" text-anchor="middle" class="ts">fake clock · stubs</text>
+      <rect x="678" y="222" width="186" height="60" rx="8" class="box"/><text x="771" y="246" text-anchor="middle" class="t">Deploy adapters</text><text x="771" y="264" text-anchor="middle" class="ts">cron · n8n · cloud fn</text>
+      <line x1="450" y1="300" x2="450" y2="326" class="ln" marker-end="url(#arr)"/>
+      <text x="460" y="318" class="tm">CoreAdapter</text>
+      <!-- core -->
+      <rect x="20" y="330" width="860" height="86" rx="10" class="box-blue"/>
+      <text x="36" y="352" class="tm">BORROWED HARNESS CORE  (Claude Agent SDK · or pi / opencode / codex)</text>
+      <text x="36" y="376" class="ts">turn-loop · auto-retry-backoff · abort-propagation · tool-error-as-result · auto-compaction · cache-stable-prompt-prefix</text>
+      <text x="36" y="396" class="ts">mcp-integration · deferred-tool-loading · task-owned-subagent · tool-call-gate · session-fork · usage-cost-accounting · web-tools</text>
+    </svg>
+    <div class="cap">Forge-specific code lives only in the middle band. Every arrow into the core goes through <code>CoreAdapter</code>, which keeps the core swappable (§5.1).</div>
+  </div>
+  <h3>Key components</h3>
+  <div class="grid g2">
+    <div class="card"><h4>Phase orchestrator</h4><p>An explicit state machine: <code>intake → research → design → build → verify → simulate → deploy → monitor</code>. Each transition has a gate: either a user approval or a verifier threshold. State is persisted to <code>.forge/state.json</code>, so <code>forge resume</code> picks up after a crash.</p></div>
+    <div class="card"><h4>Spec compiler</h4><p>Deterministic where possible. Templates generate the scaffolding, retries, idempotency wrappers, and logging. The LLM writes only node bodies that can't be templated, such as prompt text or data transforms. The less the LLM writes, the less there is to verify.</p></div>
+    <div class="card"><h4>Verifier suite</h4><p>Deterministic checks, generated tests, LLM judges, and a simulator, all run in a sandbox. Judges run on a different model family from the builder and can't read the builder's session (§10.5).</p></div>
+    <div class="card"><h4>Recipe skills</h4><p>Versioned markdown packages per domain and per connector, holding checklists, known limits, and test fixtures. They load on demand (progressive disclosure). Research output that proves useful can be promoted into a recipe after human review.</p></div>
+  </div>
+</section>
+
+<!-- 7 -->
+<section id="artifacts">
+  <h2><span class="num">07</span>Core artifacts</h2>
+  <p class="section-intro">Everything Forge produces is a file in <code>.forge/</code>. Files are diffable, reviewable, and the single input to every verifier.</p>
+<pre><code>my-x-scheduler/
+├─ .forge/
+│  ├─ intent.yaml          # Intent Contract (user-signed)
+│  ├─ research/
+│  │  ├─ brief.md          # findings + reference workflow + gap analysis
+│  │  └─ claims.jsonl      # one cited claim per line
+│  ├─ spec.yaml            # Workflow Spec (source of truth)
+│  ├─ variants/{a,b,c}/    # alternative specs from forked sessions
+│  ├─ reports/verify-2026-11-27T10-04.json
+│  ├─ traceability.json    # success criterion → tests
+│  └─ state.json           # phase machine
+├─ src/                    # compiled target (generated; do not hand-edit)
+├─ tests/                  # generated node + e2e tests, fixtures
+└─ forge.lock              # pinned recipe/connector versions</code></pre>
+
+  <h3>7.1 Intent Contract</h3>
+  <p>The interview fills this in, and the user signs off on it. Every <code>success_criteria</code> item must be testable: either a deterministic check or a judge rubric. Vague items like "high quality" get rewritten during the interview into a form that can be checked.</p>
+<pre><code>goal: "Apply to remote senior backend roles that fit me, with tailored materials"
+owner_timezone: ${user.timezone}
+trigger: { type: schedule, every: "weekday 08:00" }
+inputs:
+  - resume: file://resume.pdf
+  - preferences: { roles: [backend, platform], seniority: senior, remote: required, min_salary: ask }
+outputs:
+  - tracker: google_sheets://Job Search/Applications
+  - drafts: per-job tailored resume + cover letter (markdown)
+autonomy: L1            # L0 draft-only · L1 approve each send · L2 approve first N · L3 auto + monitors
+constraints:
+  - never submit an application without my approval
+  - max 10 new matches per day
+  - only use sources whose terms allow automated access
+success_criteria:
+  - id: SC1  text: "≥80% of surfaced jobs match all hard preferences"      check: deterministic
+  - id: SC2  text: "no job is surfaced twice"                               check: deterministic
+  - id: SC3  text: "cover letters cite 2+ specifics from the posting"     check: judge(rubric/cover-letter.md)
+  - id: SC4  text: "daily digest arrives by 08:30 local"                  check: simulated-clock
+budget: { llm_usd_per_month: 15 }
+failure_policy: { notify: email, on: [auth_error, 3_consecutive_failures] }</code></pre>
+
+  <h3>7.2 Workflow Spec</h3>
+  <p>A typed DAG. Each node declares a <b>contract</b> (input and output schemas), a <b>side-effect class</b>, <b>reliability policy</b>, and its own <b>verify</b> block. The verify block is what makes per-node verification possible.</p>
+<pre><code>version: 1
+id: x-scheduled-posts
+intent: .forge/intent.yaml
+trigger: { type: schedule, cron: "0 9,13,18 * * 1-5", tz: ${user.timezone} }
+nodes:
+  - id: next_post
+    kind: action                 # connector call
+    uses: mcp:google-sheets/read_rows
+    effects: read
+    out: { schema: PostRow }
+    verify:
+      fixtures: [tests/fixtures/calendar.csv]
+      assert: ["out.status == 'queued'", "out.scheduled_for <= now()"]
+
+  - id: draft
+    kind: llm
+    model: tier:fast
+    prompt: prompts/draft.md     # brand voice + platform constraints from research
+    in: { row: next_post.out }
+    out: { schema: { text: string&lt;=280, link?: url } }
+    verify:
+      eval_set: tests/evals/draft.jsonl      # 30 golden + 20 adversarial rows
+      rubric: rubrics/voice.md
+      thresholds: { schema_valid: 1.0, rubric_pass: 0.9, consistency_k5: 0.8 }
+
+  - id: guard
+    kind: check
+    rules: [no_duplicate_last_30d, links_resolve_200, banned_terms]
+    on_fail: route(needs_review)
+
+  - id: approve
+    kind: human
+    when: intent.autonomy in [L1] || (intent.autonomy == L2 && run_index &lt; 10)
+    channel: email
+
+  - id: publish
+    kind: action
+    uses: mcp:x/create_post
+    effects: external_write      # intercepted in simulation
+    idempotency_key: "sha256(next_post.out.row_id)"
+    replay: unsafe
+    retry: { on: [429, 5xx], max: 3, backoff: exponential, respect_retry_after: true }
+    rate_limit: research://claims/x-post-limits     # bound from cited research
+    verify:
+      contract_tests: [success, 401_reauth, 429_backoff, timeout_no_double_post]
+
+  - id: record
+    kind: action
+    uses: mcp:google-sheets/update_row
+    effects: write
+    idempotency_key: "next_post.out.row_id"
+
+edges: [next_post→draft, draft→guard, guard→approve, approve→publish, publish→record]
+on_error: { notify: intent.failure_policy }</code></pre>
+  <h4>Node kinds (v1)</h4>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Kind</th><th>Purpose</th><th>Mandatory verification</th></tr></thead>
+    <tbody>
+      <tr><td><code>trigger</code></td><td>schedule, webhook, poll, manual</td><td>Fires correctly under a fake clock, including timezone and DST edges; dedupes polls</td></tr>
+      <tr><td><code>action</code></td><td>Connector or MCP tool call</td><td>Schema contract; error-path tests (401, 429, 5xx, timeout); idempotency for writes</td></tr>
+      <tr><td><code>llm</code></td><td>One-shot generation, extraction, or classification with an output schema</td><td>Eval set, rubric pass rate, schema validity, k-sample consistency</td></tr>
+      <tr><td><code>agent</code></td><td>A bounded sub-agent with a tool allowlist and step cap</td><td>Trajectory eval: tool-use correctness, step budget, no out-of-allowlist calls</td></tr>
+      <tr><td><code>transform</code></td><td>Deterministic code (map, filter, join)</td><td>Unit and property-based tests</td></tr>
+      <tr><td><code>check</code></td><td>A guard or policy rule</td><td>Mutation tests: a known-bad input must be caught</td></tr>
+      <tr><td><code>branch</code> / <code>map</code> / <code>wait</code></td><td>Control flow, fan-out, delays</td><td>Path coverage; fan-out bounded; waits honored in simulation</td></tr>
+      <tr><td><code>human</code></td><td>Approval or input gate</td><td>Timeout behavior; a reject path exists; the payload shows what will happen</td></tr>
+      <tr><td><code>store</code></td><td>State and dedupe memory</td><td>Survives restart; key uniqueness</td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<!-- 8 -->
+<section id="pipeline">
+  <h2><span class="num">08</span>The pipeline</h2>
+  <p class="section-intro">Seven phases, each with a gate. Gates are where Forge differs from "prompt → code." Each phase below has its own diagram, using the X-posting example all the way through, plus a side-by-side of <b>how general harnesses handle that step today</b> and <b>what Forge changes</b>. After the phases, §8.1–8.3 show how a deployed version runs and how updates to it ship.</p>
+  <div class="legend">
+    <span><i style="background:var(--accent-soft);border-color:var(--accent)"></i>artifact / user input</span>
+    <span><i style="background:var(--blue-soft);border-color:var(--blue)"></i>agent at work</span>
+    <span><i style="background:var(--green-soft);border-color:var(--green)"></i>done / verified</span>
+    <span><i style="background:var(--amber-soft);border-color:var(--amber)"></i>gate / human decision</span>
+    <span><i style="background:var(--red-soft);border-color:var(--red)"></i>failure / rollback</span>
+  </div>
+  <div class="diagram">
+    <svg viewBox="0 0 980 190" role="img" aria-label="Pipeline: Intake, Research, Design, Build, Verify, Simulate, Deploy, with gates between them and a monitor loop back">
+      <defs><marker id="arr2" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" class="ah"/></marker></defs>
+      <g>
+        <rect x="10" y="40" width="108" height="64" rx="8" class="box-acc"/><text x="64" y="68" text-anchor="middle" class="t">0 Intake</text><text x="64" y="86" text-anchor="middle" class="ts">intent.yaml</text>
+        <rect x="148" y="40" width="108" height="64" rx="8" class="box-blue"/><text x="202" y="68" text-anchor="middle" class="t">1 Research</text><text x="202" y="86" text-anchor="middle" class="ts">brief.md</text>
+        <rect x="286" y="40" width="108" height="64" rx="8" class="box"/><text x="340" y="68" text-anchor="middle" class="t">2 Design</text><text x="340" y="86" text-anchor="middle" class="ts">spec.yaml ×3</text>
+        <rect x="424" y="40" width="108" height="64" rx="8" class="box"/><text x="478" y="68" text-anchor="middle" class="t">3 Build</text><text x="478" y="86" text-anchor="middle" class="ts">src/ tests/</text>
+        <rect x="562" y="40" width="108" height="64" rx="8" class="box-green"/><text x="616" y="68" text-anchor="middle" class="t">4 Verify</text><text x="616" y="86" text-anchor="middle" class="ts">L0–L4</text>
+        <rect x="700" y="40" width="108" height="64" rx="8" class="box-green"/><text x="754" y="68" text-anchor="middle" class="t">5 Simulate</text><text x="754" y="86" text-anchor="middle" class="ts">fake clock</text>
+        <rect x="838" y="40" width="130" height="64" rx="8" class="box"/><text x="903" y="68" text-anchor="middle" class="t">6 Deploy</text><text x="903" y="86" text-anchor="middle" class="ts">canary · L5</text>
+      </g>
+      <g>
+        <line x1="118" y1="72" x2="146" y2="72" class="ln" marker-end="url(#arr2)"/>
+        <line x1="256" y1="72" x2="284" y2="72" class="ln" marker-end="url(#arr2)"/>
+        <line x1="394" y1="72" x2="422" y2="72" class="ln" marker-end="url(#arr2)"/>
+        <line x1="532" y1="72" x2="560" y2="72" class="ln" marker-end="url(#arr2)"/>
+        <line x1="670" y1="72" x2="698" y2="72" class="ln" marker-end="url(#arr2)"/>
+        <line x1="808" y1="72" x2="836" y2="72" class="ln" marker-end="url(#arr2)"/>
+      </g>
+      <g>
+        <text x="64" y="28" text-anchor="middle" class="tm">◆ user signs</text>
+        <text x="202" y="28" text-anchor="middle" class="tm">◆ gap ack</text>
+        <text x="340" y="28" text-anchor="middle" class="tm">◆ user picks</text>
+        <text x="478" y="28" text-anchor="middle" class="tm">◆ compiles</text>
+        <text x="616" y="28" text-anchor="middle" class="tm">◆ thresholds</text>
+        <text x="754" y="28" text-anchor="middle" class="tm">◆ user accepts</text>
+        <text x="903" y="28" text-anchor="middle" class="tm">◆ canary SLO</text>
+      </g>
+      <path d="M616,104 C616,140 478,140 478,108" class="ln-d" marker-end="url(#arr2)"/>
+      <text x="547" y="150" text-anchor="middle" class="tm">fix loop (budgeted)</text>
+      <path d="M903,104 C903,178 340,178 340,108" class="ln-d" marker-end="url(#arr2)"/>
+      <text x="640" y="176" text-anchor="middle" class="tm">7 Monitor: drift / failures → regression test → redesign</text>
+    </svg>
+    <div class="cap">Diamonds mark gates. Dashed lines are feedback loops. Verify can send the work back to Build, but only within a budget, and it ends in an explicit "blocked" handoff rather than looping forever.</div>
+  </div>
+
+  <div class="phase"><div class="n">0</div><div>
+    <h3>Intake &amp; elicitation</h3>
+    <div class="stepper"><span class="on">0 Intake</span><span>1 Research</span><span>2 Design</span><span>3 Build</span><span>4 Verify</span><span>5 Simulate</span><span>6 Deploy</span></div>
+    <div class="diagram mini">
+      <svg viewBox="0 0 900 175" role="img" aria-label="Intake: the request is matched to a recipe, typed questions fill a slot checklist until ambiguity reaches zero, then the user signs intent.yaml">
+        <rect x="10" y="50" width="150" height="80" rx="8" class="box"/>
+        <text x="85" y="77" text-anchor="middle" class="t">Request</text>
+        <text x="85" y="97" text-anchor="middle" class="ts">“post my calendar</text>
+        <text x="85" y="113" text-anchor="middle" class="ts">to X 3× a day”</text>
+        <line x1="160" y1="90" x2="186" y2="90" class="ln" marker-end="url(#arr)"/>
+        <rect x="190" y="50" width="130" height="80" rx="8" class="box"/>
+        <text x="255" y="77" text-anchor="middle" class="t">Recipe match</text>
+        <text x="255" y="99" text-anchor="middle" class="tm">social/x-posting</text>
+        <text x="255" y="115" text-anchor="middle" class="tm">adds domain slots</text>
+        <line x1="320" y1="90" x2="346" y2="90" class="ln" marker-end="url(#arr)"/>
+        <rect x="350" y="35" width="240" height="120" rx="8" class="box-blue"/>
+        <text x="366" y="57" class="t">Slot checklist</text>
+        <circle cx="372" cy="81" r="5" class="dot-on"/><text x="384" y="85" class="ts">goal</text>
+        <circle cx="372" cy="105" r="5" class="dot-on"/><text x="384" y="109" class="ts">trigger</text>
+        <circle cx="372" cy="129" r="5" class="dot-off"/><text x="384" y="133" class="ts">account tier</text>
+        <circle cx="462" cy="81" r="5" class="dot-off"/><text x="474" y="85" class="ts">approvals</text>
+        <circle cx="462" cy="105" r="5" class="dot-off"/><text x="474" y="109" class="ts">calendar source</text>
+        <circle cx="462" cy="129" r="5" class="dot-def"/><text x="474" y="133" class="ts">timezone (assumed)</text>
+        <path d="M555,35 C555,20 405,20 405,31" class="ln-d" marker-end="url(#arr)"/>
+        <text x="480" y="11" text-anchor="middle" class="tm">typed question → answer fills a slot ↺</text>
+        <line x1="590" y1="90" x2="616" y2="90" class="ln" marker-end="url(#arr)"/>
+        <rect x="620" y="35" width="120" height="120" rx="8" class="box"/>
+        <text x="680" y="55" text-anchor="middle" class="t">Ambiguity</text>
+        <text x="649" y="73" text-anchor="middle" class="tm">5</text>
+        <rect x="638" y="77" width="22" height="56" class="bar-a"/>
+        <text x="680" y="101" text-anchor="middle" class="tm">2</text>
+        <rect x="669" y="105" width="22" height="28" class="bar-a"/>
+        <text x="711" y="126" text-anchor="middle" class="tm">0</text>
+        <rect x="700" y="130" width="22" height="3" class="bar-g"/>
+        <text x="649" y="147" text-anchor="middle" class="tm">q1</text>
+        <text x="680" y="147" text-anchor="middle" class="tm">q4</text>
+        <text x="711" y="147" text-anchor="middle" class="tm">q7</text>
+        <line x1="740" y1="90" x2="766" y2="90" class="ln" marker-end="url(#arr)"/>
+        <rect x="770" y="50" width="120" height="80" rx="8" class="box-acc"/>
+        <text x="830" y="77" text-anchor="middle" class="t">intent.yaml</text>
+        <text x="830" y="97" text-anchor="middle" class="tm">◆ user signs</text>
+        <text x="830" y="115" text-anchor="middle" class="tm">1 assumed</text>
+      </svg>
+      <div class="cap">Green dots are filled slots, hollow dots are open, and amber means a default was assumed. Each answer fills one slot, so the ambiguity count falls toward zero.</div>
+    </div>
+    <div class="vs">
+      <div class="today"><span class="h">General harness today</span>The prompt goes straight into the loop. The model either starts building at once or asks free-form questions in prose, and the answers stay buried in chat history. The vault's plan-mode note records models treating "just do it" as permission to start editing (<code>mode-state-confusion</code>).</div>
+      <div class="forge"><span class="h">Forge</span>A recipe adds domain-specific slots. Each question is typed and fills exactly one slot. Questioning stops when ambiguity reaches 0, and the output is a signed file that every later phase reads instead of the chat.</div>
+    </div>
+    <p>The <code>interviewer</code> profile runs a structured interview with the ask-user tool and typed options. It follows a <b>slot checklist</b> drawn from the Intent Contract schema plus the matched recipe's domain questions. For cold email, it asks about list source and consent; for X posting, account tier and approval needs.</p>
+    <ul>
+      <li><b>Ambiguity score:</b> the number of required slots still unfilled or low-confidence. Stop asking when the score reaches 0 or when the user says "use defaults." Defaults are stated explicitly and recorded as <code>assumed: true</code>.</li>
+      <li><b>Question budget:</b> at most about 8 questions in round one. Ask the high-leverage ones first: autonomy, irreversible actions, accounts.</li>
+      <li><b>Tightening criteria:</b> every success criterion is rewritten until it can be tested.</li>
+    </ul>
+    <div class="io"><div><b>In</b>Free-text request, optional files</div><div><b>Out</b><code>intent.yaml</code></div><div><b>Gate</b>User signs the contract</div></div>
+  </div></div>
+
+  <div class="phase"><div class="n">1</div><div>
+    <h3>Deep research</h3>
+    <div class="stepper"><span class="done">0 Intake</span><span class="on">1 Research</span><span>2 Design</span><span>3 Build</span><span>4 Verify</span><span>5 Simulate</span><span>6 Deploy</span></div>
+    <div class="diagram mini">
+      <svg viewBox="0 0 900 250" role="img" aria-label="Research: intent fans out to six facet subagents, claims are pooled and quote-verified, a reference workflow is compared with the user's request to produce a gap list">
+        <rect x="10" y="100" width="100" height="50" rx="8" class="box-acc"/>
+        <text x="60" y="130" text-anchor="middle" class="t">intent</text>
+        <line x1="110" y1="125" x2="148" y2="31" class="ln"/>
+        <line x1="110" y1="125" x2="148" y2="69" class="ln"/>
+        <line x1="110" y1="125" x2="148" y2="107" class="ln"/>
+        <line x1="110" y1="125" x2="148" y2="145" class="ln"/>
+        <line x1="110" y1="125" x2="148" y2="183" class="ln"/>
+        <line x1="110" y1="125" x2="148" y2="221" class="ln"/>
+        <rect x="150" y="16" width="150" height="30" rx="6" class="box-blue"/><text x="225" y="35" text-anchor="middle" class="ts">best practice</text>
+        <rect x="150" y="54" width="150" height="30" rx="6" class="box-blue"/><text x="225" y="73" text-anchor="middle" class="ts">platform limits</text>
+        <rect x="150" y="92" width="150" height="30" rx="6" class="box-blue"/><text x="225" y="111" text-anchor="middle" class="ts">legal / compliance</text>
+        <rect x="150" y="130" width="150" height="30" rx="6" class="box-blue"/><text x="225" y="149" text-anchor="middle" class="ts">failure modes</text>
+        <rect x="150" y="168" width="150" height="30" rx="6" class="box-blue"/><text x="225" y="187" text-anchor="middle" class="ts">prior art</text>
+        <rect x="150" y="206" width="150" height="30" rx="6" class="box-blue"/><text x="225" y="225" text-anchor="middle" class="ts">benchmarks</text>
+        <line x1="300" y1="31" x2="338" y2="125" class="ln"/>
+        <line x1="300" y1="69" x2="338" y2="125" class="ln"/>
+        <line x1="300" y1="107" x2="338" y2="125" class="ln"/>
+        <line x1="300" y1="145" x2="338" y2="125" class="ln"/>
+        <line x1="300" y1="183" x2="338" y2="125" class="ln"/>
+        <line x1="300" y1="221" x2="338" y2="125" class="ln"/>
+        <rect x="340" y="85" width="120" height="80" rx="8" class="box"/>
+        <text x="400" y="115" text-anchor="middle" class="t">claims.jsonl</text>
+        <text x="400" y="135" text-anchor="middle" class="tm">31 claims</text>
+        <text x="400" y="151" text-anchor="middle" class="tm">quote + url + date</text>
+        <line x1="460" y1="125" x2="486" y2="125" class="ln" marker-end="url(#arr)"/>
+        <rect x="490" y="70" width="150" height="110" rx="8" class="box"/>
+        <text x="565" y="94" text-anchor="middle" class="t">Quote verifier</text>
+        <text x="508" y="120" class="tg">✔ 24 verified</text>
+        <text x="508" y="143" class="ta">⚠ 5 single-source</text>
+        <text x="508" y="166" class="tr">✖ 2 rejected</text>
+        <line x1="640" y1="105" x2="666" y2="74" class="ln" marker-end="url(#arr)"/>
+        <rect x="670" y="40" width="110" height="60" rx="8" class="box-green"/>
+        <text x="725" y="66" text-anchor="middle" class="t">Reference</text>
+        <text x="725" y="84" text-anchor="middle" class="ts">ideal workflow</text>
+        <rect x="670" y="150" width="110" height="60" rx="8" class="box"/>
+        <text x="725" y="176" text-anchor="middle" class="t">Your request</text>
+        <text x="725" y="194" text-anchor="middle" class="ts">as typed</text>
+        <line x1="780" y1="70" x2="798" y2="108" class="ln" marker-end="url(#arr)"/>
+        <line x1="780" y1="180" x2="798" y2="150" class="ln" marker-end="url(#arr)"/>
+        <rect x="800" y="80" width="90" height="100" rx="8" class="gate"/>
+        <text x="845" y="104" text-anchor="middle" class="t">Gap list</text>
+        <text x="845" y="128" text-anchor="middle" class="tr">must 1</text>
+        <text x="845" y="148" text-anchor="middle" class="ta">should 2</text>
+        <text x="845" y="168" text-anchor="middle" class="tm">◆ decide</text>
+      </svg>
+      <div class="cap">Six subagents run in parallel, one per facet. Only verified claims can shape the reference workflow, and the difference between the reference and your request becomes the gap list you decide on.</div>
+    </div>
+    <div class="vs">
+      <div class="today"><span class="h">General harness today</span>The model searches the web only if it decides to, and the findings come back as uncited prose in the transcript. Nothing compares the request against how experts actually do the job.</div>
+      <div class="forge"><span class="h">Forge</span>Six facets are researched in parallel, every claim is quoted and independently checked, and a gap list ("you asked X; good practice also needs Y") must be answered before design starts.</div>
+    </div>
+    <p>Finds what the <em>ideal</em> workflow looks like for this goal. Details in §9.</p>
+    <div class="io"><div><b>In</b>Intent Contract</div><div><b>Out</b><code>brief.md</code>, <code>claims.jsonl</code>, reference workflow, gap analysis</div><div><b>Gate</b>User acknowledges each gap: adopt, reject, or defer</div></div>
+  </div></div>
+
+  <div class="phase"><div class="n">2</div><div>
+    <h3>Design</h3>
+    <div class="stepper"><span class="done">0 Intake</span><span class="done">1 Research</span><span class="on">2 Design</span><span>3 Build</span><span>4 Verify</span><span>5 Simulate</span><span>6 Deploy</span></div>
+    <div class="diagram mini">
+      <svg viewBox="0 0 900 230" role="img" aria-label="Design: the architect in plan mode forks three variants, each is linted and reviewed, scored, and the user picks one">
+        <rect x="10" y="85" width="110" height="60" rx="8" class="box-acc"/>
+        <text x="65" y="111" text-anchor="middle" class="t">intent</text>
+        <text x="65" y="129" text-anchor="middle" class="ts">+ brief + gaps</text>
+        <line x1="120" y1="115" x2="146" y2="115" class="ln" marker-end="url(#arr)"/>
+        <rect x="150" y="75" width="140" height="80" rx="8" class="box-blue"/>
+        <text x="220" y="105" text-anchor="middle" class="t">Architect</text>
+        <text x="220" y="125" text-anchor="middle" class="tm">plan mode</text>
+        <text x="220" y="141" text-anchor="middle" class="tm">writes spec only</text>
+        <line x1="290" y1="115" x2="326" y2="45" class="ln" marker-end="url(#arr)"/>
+        <line x1="290" y1="115" x2="326" y2="115" class="ln" marker-end="url(#arr)"/>
+        <line x1="290" y1="115" x2="326" y2="185" class="ln" marker-end="url(#arr)"/>
+        <rect x="330" y="20" width="140" height="50" rx="8" class="box"/>
+        <text x="400" y="42" text-anchor="middle" class="t">A conservative</text>
+        <text x="400" y="59" text-anchor="middle" class="ts">draft-only</text>
+        <rect x="330" y="90" width="140" height="50" rx="8" class="box-green"/>
+        <text x="400" y="112" text-anchor="middle" class="t">B balanced</text>
+        <text x="400" y="129" text-anchor="middle" class="ts">approve first 10</text>
+        <rect x="330" y="160" width="140" height="50" rx="8" class="box"/>
+        <text x="400" y="182" text-anchor="middle" class="t">C autonomous</text>
+        <text x="400" y="199" text-anchor="middle" class="ts">fully automatic</text>
+        <line x1="470" y1="45" x2="496" y2="45" class="ln" marker-end="url(#arr)"/>
+        <line x1="470" y1="115" x2="496" y2="115" class="ln" marker-end="url(#arr)"/>
+        <line x1="470" y1="185" x2="496" y2="185" class="ln" marker-end="url(#arr)"/>
+        <rect x="500" y="20" width="120" height="50" rx="8" class="box"/><text x="560" y="42" text-anchor="middle" class="tm">L0 lint ✔</text><text x="560" y="58" text-anchor="middle" class="tm">reviewer ✔</text>
+        <rect x="500" y="90" width="120" height="50" rx="8" class="box"/><text x="560" y="112" text-anchor="middle" class="tm">L0 lint ✔</text><text x="560" y="128" text-anchor="middle" class="tm">reviewer ✔</text>
+        <rect x="500" y="160" width="120" height="50" rx="8" class="box"/><text x="560" y="182" text-anchor="middle" class="tm">L0 lint ✔</text><text x="560" y="198" text-anchor="middle" class="tm">reviewer ✔</text>
+        <line x1="620" y1="45" x2="646" y2="45" class="ln" marker-end="url(#arr)"/>
+        <line x1="620" y1="115" x2="646" y2="115" class="ln" marker-end="url(#arr)"/>
+        <line x1="620" y1="185" x2="646" y2="185" class="ln" marker-end="url(#arr)"/>
+        <rect x="650" y="37" width="120" height="14" rx="3" class="bar-m"/><rect x="650" y="37" width="97" height="14" rx="3" class="bar-b"/><text x="776" y="49" class="tm">0.81</text>
+        <text x="650" y="66" class="tm">$1.20/mo · 15 appr/wk</text>
+        <rect x="650" y="107" width="120" height="14" rx="3" class="bar-m"/><rect x="650" y="107" width="106" height="14" rx="3" class="bar-g"/><text x="776" y="119" class="tm">0.88</text>
+        <text x="650" y="136" class="tm">$2.10/mo · 10 then 0</text>
+        <rect x="650" y="177" width="120" height="14" rx="3" class="bar-m"/><rect x="650" y="177" width="89" height="14" rx="3" class="bar-b"/><text x="776" y="189" class="tm">0.74</text>
+        <text x="650" y="206" class="tm">$2.10/mo · 0 appr</text>
+        <line x1="806" y1="115" x2="814" y2="115" class="ln" marker-end="url(#arr)"/>
+        <rect x="816" y="90" width="74" height="50" rx="8" class="gate"/>
+        <text x="853" y="112" text-anchor="middle" class="t">◆ pick</text>
+        <text x="853" y="128" text-anchor="middle" class="tm">user: B</text>
+      </svg>
+      <div class="cap">Each variant lives in its own forked session. Bars show the weighted design score from the table below, with projected run cost and weekly approvals underneath.</div>
+    </div>
+    <div class="vs">
+      <div class="today"><span class="h">General harness today</span>Plan mode in opencode or codex produces one prose plan: opencode writes it to a markdown file, codex to a <code>&lt;proposed_plan&gt;</code> block. There are no alternatives, no scores, and no machine checks.</div>
+      <div class="forge"><span class="h">Forge</span>Three typed spec variants come from forked sessions. Each is linted and reviewed before you see it, and each is scored on a weighted rubric with projected cost.</div>
+    </div>
+    <p>The <code>architect</code> profile works in plan mode, with writes allowed only to the spec. It proposes 2–3 variants in forked sessions. For example: <b>A</b> conservative (draft-only, human sends), <b>B</b> balanced (auto-send after N approved runs), <b>C</b> aggressive (full auto with monitors). Each variant is scored on the weighted design rubric below. Before the user sees the spec, a spec reviewer (a review subagent with a JSON verdict) and the L0 lint both run on it.</p>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Design criterion</th><th>Default weight</th><th>Measured by</th></tr></thead>
+      <tbody>
+        <tr><td>Intent coverage</td><td>30%</td><td>Fraction of success criteria with at least one covering node and test</td></tr>
+        <tr><td>Reliability</td><td>20%</td><td>Retries, idempotency, failure notifications, no single points of silent failure</td></tr>
+        <tr><td>Best-practice alignment</td><td>15%</td><td>Fraction of research "must" claims the design implements</td></tr>
+        <tr><td>Risk / compliance</td><td>15%</td><td>Irreversible actions gated; terms of service and legal claims respected</td></tr>
+        <tr><td>Run cost</td><td>10%</td><td>Projected LLM and API cost per month vs. budget</td></tr>
+        <tr><td>Human effort</td><td>10%</td><td>Approvals per week the user must do</td></tr>
+      </tbody>
+    </table></div>
+    <div class="io"><div><b>In</b>Intent + brief</div><div><b>Out</b><code>spec.yaml</code> + variants + diagram + cost projection</div><div><b>Gate</b>User picks a variant</div></div>
+  </div></div>
+
+  <div class="phase"><div class="n">3</div><div>
+    <h3>Build</h3>
+    <div class="stepper"><span class="done">0 Intake</span><span class="done">1 Research</span><span class="done">2 Design</span><span class="on">3 Build</span><span>4 Verify</span><span>5 Simulate</span><span>6 Deploy</span></div>
+    <div class="diagram mini">
+      <svg viewBox="0 0 900 195" role="img" aria-label="Build: nodes compile one at a time, each node's tests must pass before the next starts; templates write most of the code">
+        <rect x="10" y="34" width="100" height="56" rx="8" class="box-acc"/>
+        <text x="60" y="60" text-anchor="middle" class="t">spec.yaml</text>
+        <text x="60" y="77" text-anchor="middle" class="tm">6 nodes</text>
+        <line x1="110" y1="62" x2="136" y2="62" class="ln" marker-end="url(#arr)"/>
+        <rect x="140" y="40" width="105" height="44" rx="8" class="box-green"/><text x="192" y="60" text-anchor="middle" class="t">next_post</text><text x="192" y="76" text-anchor="middle" class="tm">✔ 4 tests</text>
+        <line x1="245" y1="62" x2="261" y2="62" class="ln" marker-end="url(#arr)"/>
+        <rect x="265" y="40" width="105" height="44" rx="8" class="box-green"/><text x="317" y="60" text-anchor="middle" class="t">draft</text><text x="317" y="76" text-anchor="middle" class="tm">✔ 50 evals</text>
+        <line x1="370" y1="62" x2="386" y2="62" class="ln" marker-end="url(#arr)"/>
+        <rect x="390" y="40" width="105" height="44" rx="8" class="box-green"/><text x="442" y="60" text-anchor="middle" class="t">guard</text><text x="442" y="76" text-anchor="middle" class="tm">✔ 9 mutants</text>
+        <line x1="495" y1="62" x2="511" y2="62" class="ln" marker-end="url(#arr)"/>
+        <rect x="515" y="40" width="105" height="44" rx="8" class="box-green"/><text x="567" y="60" text-anchor="middle" class="t">approve</text><text x="567" y="76" text-anchor="middle" class="tm">✔ 3 tests</text>
+        <line x1="620" y1="62" x2="636" y2="62" class="ln" marker-end="url(#arr)"/>
+        <rect x="640" y="40" width="105" height="44" rx="8" class="box-blue"/><text x="692" y="60" text-anchor="middle" class="t">publish</text><text x="692" y="76" text-anchor="middle" class="tm">testing…</text>
+        <line x1="745" y1="62" x2="761" y2="62" class="ln-d" marker-end="url(#arr)"/>
+        <rect x="765" y="40" width="105" height="44" rx="8" class="box"/><text x="817" y="60" text-anchor="middle" class="t">record</text><text x="817" y="76" text-anchor="middle" class="tm">queued</text>
+        <text x="140" y="112" class="ts">Each node: compile → generate tests from its verify block → run them → only then start the next node.</text>
+        <text x="10" y="150" class="t">Who writes</text>
+        <text x="10" y="166" class="tm">(illustrative)</text>
+        <rect x="140" y="136" width="577" height="22" rx="4" class="bar-g"/>
+        <rect x="717" y="136" width="163" height="22" rx="4" class="bar-acc"/>
+        <text x="140" y="178" class="tm">templates ~78%: scaffold, retries, idempotency, tracing</text>
+        <text x="880" y="178" text-anchor="end" class="tm">LLM ~22%: prompts, transforms</text>
+      </svg>
+      <div class="cap">The build is sequential on purpose. A failing node stops the build where it fails, instead of breaking six nodes at once. The bar shows the design goal: most code comes from deterministic templates, so there's less LLM-written code to verify.</div>
+    </div>
+    <div class="vs">
+      <div class="today"><span class="h">General harness today</span>The model writes all the code freely, often in one pass. Tests, if any, are written afterward by the same agent that wrote the code.</div>
+      <div class="forge"><span class="h">Forge</span>Templates write the scaffolding. The LLM writes only prompts and transforms. Nodes compile one at a time, and each node's own tests must pass before the next node starts.</div>
+    </div>
+    <p>The spec compiler emits the project. Following spec-driven development, it goes <b>node by node</b>: compile one node, generate its tests from the <code>verify</code> block, run them, then move on. LLM nodes get their prompt files plus a generated eval set: golden examples synthesized from research, plus adversarial cases such as empty input, very long input, prompt injection inside fetched content, and non-English text.</p>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Target</th><th>Fits</th><th>v1?</th></tr></thead>
+      <tbody>
+        <tr><td><b>TypeScript project</b> on a small Forge runtime (scheduler, retries, idempotency store, tracing)</td><td>Developers, consultants; the easiest target to verify fully, because Forge can run everything locally</td><td><span class="pill must">v1</span></td></tr>
+        <tr><td><b>n8n workflow JSON</b></td><td>Non-developers who want a visual editor; reuses n8n's connector library. Pinned node data enables mocked runs.</td><td><span class="pill should">v1.5</span></td></tr>
+        <tr><td><b>Agent SDK agent</b> (an <code>agent</code>-kind root)</td><td>Open-ended goals where the steps aren't fixed, such as "research companies and draft outreach"</td><td><span class="pill should">v1.5</span></td></tr>
+        <tr><td>Temporal / LangGraph</td><td>Long-running durable enterprise flows</td><td><span class="pill could">later</span></td></tr>
+      </tbody>
+    </table></div>
+    <div class="io"><div><b>In</b>Approved spec</div><div><b>Out</b><code>src/</code>, <code>tests/</code>, prompts, eval sets</div><div><b>Gate</b>Compiles; all L1 tests generated</div></div>
+  </div></div>
+
+  <div class="phase"><div class="n">4</div><div>
+    <h3>Verify</h3>
+    <div class="stepper"><span class="done">0 Intake</span><span class="done">1 Research</span><span class="done">2 Design</span><span class="done">3 Build</span><span class="on">4 Verify</span><span>5 Simulate</span><span>6 Deploy</span></div>
+    <div class="diagram mini">
+      <svg viewBox="0 0 900 225" role="img" aria-label="Verify: layers L0 to L4 run in order; a failure goes to a fix agent with a budget, then re-runs; the result is verified or a blocked report">
+        <rect x="10" y="20" width="300" height="30" rx="6" class="box-green"/><text x="24" y="40" class="t">L0 Spec lint</text><text x="296" y="40" text-anchor="end" class="tm">✔ 14/14</text>
+        <rect x="10" y="58" width="300" height="30" rx="6" class="box-green"/><text x="24" y="78" class="t">L1 Nodes</text><text x="296" y="78" text-anchor="end" class="tm">✔ 6/6</text>
+        <rect x="10" y="96" width="300" height="30" rx="6" class="box-green"/><text x="24" y="116" class="t">L2 Edges</text><text x="296" y="116" text-anchor="end" class="tm">✔ 5/5</text>
+        <rect x="10" y="134" width="300" height="30" rx="6" class="box-green"/><text x="24" y="154" class="t">L3 Simulation</text><text x="296" y="154" text-anchor="end" class="tm">✔ 7-day</text>
+        <rect x="10" y="172" width="300" height="30" rx="6" class="gate"/><text x="24" y="192" class="t">L4 Intent</text><text x="296" y="192" text-anchor="end" class="tm">⚠ SC3: 2/12 drafts</text>
+        <line x1="310" y1="187" x2="376" y2="150" class="ln" marker-end="url(#arr)"/>
+        <rect x="380" y="110" width="140" height="64" rx="8" class="box-acc"/>
+        <text x="450" y="136" text-anchor="middle" class="t">Fix agent</text>
+        <text x="450" y="156" text-anchor="middle" class="tm">budget: try 1 of 3</text>
+        <line x1="520" y1="142" x2="556" y2="142" class="ln" marker-end="url(#arr)"/>
+        <rect x="560" y="110" width="170" height="64" rx="8" class="box"/>
+        <text x="645" y="136" text-anchor="middle" class="t">Re-run</text>
+        <text x="645" y="156" text-anchor="middle" class="tm">failed layer + all below</text>
+        <path d="M645,174 C645,208 450,208 450,178" class="ln-d" marker-end="url(#arr)"/>
+        <text x="548" y="220" text-anchor="middle" class="tm">still failing ↺</text>
+        <line x1="730" y1="128" x2="766" y2="70" class="ln" marker-end="url(#arr)"/>
+        <text x="742" y="92" class="tm">pass</text>
+        <line x1="730" y1="156" x2="766" y2="172" class="ln" marker-end="url(#arr)"/>
+        <text x="736" y="182" class="tm">out</text>
+        <rect x="770" y="40" width="120" height="50" rx="8" class="box-green"/>
+        <text x="830" y="70" text-anchor="middle" class="t">✔ verified</text>
+        <rect x="770" y="150" width="120" height="50" rx="8" class="box-red"/>
+        <text x="830" y="172" text-anchor="middle" class="t">blocked</text>
+        <text x="830" y="188" text-anchor="middle" class="tm">report → user</text>
+      </svg>
+      <div class="cap">Layers run bottom-up, and a layer starts only after the ones before it pass. When a check fails, the fix agent gets a fixed number of tries. If the budget runs out, Forge stops with a report naming the node, the assertion, and what it tried.</div>
+    </div>
+    <div class="vs">
+      <div class="today"><span class="h">General harness today</span>"Done" usually means the code compiles or the agent's own tests pass. The same model that built the thing also grades it.</div>
+      <div class="forge"><span class="h">Forge</span>Five ordered layers, a separate judge with no access to the builder's context, fail-closed reporting where unknown is never a pass, and a budgeted fix loop that ends in either a pass or an explicit blocked report.</div>
+    </div>
+    <p>Runs ladder layers L0 through L4 (§10). Failures feed a budgeted fix loop (persistent goal continuation with a token cap). When the budget runs out, Forge stops with a <em>blocked</em> report that names the failing node, the failing assertion, and what it tried, and hands that to the user.</p>
+    <div class="io"><div><b>In</b>Built project</div><div><b>Out</b><code>reports/verify-*.json</code> + readable HTML report</div><div><b>Gate</b>All thresholds met; no unknowns on mandatory checks</div></div>
+  </div></div>
+
+  <div class="phase"><div class="n">5</div><div>
+    <h3>Simulate &amp; accept</h3>
+    <div class="stepper"><span class="done">0 Intake</span><span class="done">1 Research</span><span class="done">2 Design</span><span class="done">3 Build</span><span class="done">4 Verify</span><span class="on">5 Simulate</span><span>6 Deploy</span></div>
+    <div class="diagram mini">
+      <svg viewBox="0 0 900 230" role="img" aria-label="Simulate: a virtual week runs in seconds, posts at 9, 13 and 18 on weekdays; writes are captured by the tool-call gate into a stub ledger; the user rates sample outputs">
+        <rect x="10" y="10" width="600" height="120" rx="8" class="box"/>
+        <text x="24" y="28" class="tm">virtual clock · 7 days in ~4 s</text>
+        <text x="40" y="76" text-anchor="end" class="tm">09</text>
+        <text x="40" y="96" text-anchor="end" class="tm">13</text>
+        <text x="40" y="116" text-anchor="end" class="tm">18</text>
+        <text x="80" y="52" text-anchor="middle" class="tm">Mon</text>
+        <text x="155" y="52" text-anchor="middle" class="tm">Tue</text>
+        <text x="230" y="52" text-anchor="middle" class="tm">Wed</text>
+        <text x="305" y="52" text-anchor="middle" class="tm">Thu</text>
+        <text x="380" y="52" text-anchor="middle" class="tm">Fri</text>
+        <text x="455" y="52" text-anchor="middle" class="tm">Sat</text>
+        <text x="530" y="52" text-anchor="middle" class="tm">Sun</text>
+        <circle cx="80" cy="72" r="6" class="dot-on"/><circle cx="80" cy="92" r="6" class="dot-on"/><circle cx="80" cy="112" r="6" class="dot-on"/>
+        <circle cx="155" cy="72" r="6" class="dot-on"/><circle cx="155" cy="92" r="6" class="dot-on"/><circle cx="155" cy="112" r="6" class="dot-on"/>
+        <circle cx="230" cy="72" r="6" class="dot-on"/><circle cx="230" cy="92" r="6" class="dot-def"/><circle cx="230" cy="112" r="6" class="dot-on"/>
+        <circle cx="305" cy="72" r="6" class="dot-on"/><circle cx="305" cy="92" r="6" class="dot-on"/><circle cx="305" cy="112" r="6" class="dot-on"/>
+        <circle cx="380" cy="72" r="6" class="dot-on"/><circle cx="380" cy="92" r="6" class="dot-on"/><circle cx="380" cy="112" r="6" class="dot-on"/>
+        <text x="455" y="96" text-anchor="middle" class="tm">—</text>
+        <text x="530" y="96" text-anchor="middle" class="tm">—</text>
+        <text x="600" y="28" text-anchor="end" class="tm">amber = 429 injected → backoff → posted once</text>
+        <line x1="160" y1="130" x2="160" y2="161" class="ln" marker-end="url(#arr)"/>
+        <rect x="40" y="165" width="240" height="50" rx="8" class="gate"/>
+        <text x="160" y="187" text-anchor="middle" class="t">Tool-call gate</text>
+        <text x="160" y="204" text-anchor="middle" class="tm">external_write → captured</text>
+        <line x1="280" y1="190" x2="306" y2="190" class="ln" marker-end="url(#arr)"/>
+        <rect x="310" y="165" width="220" height="50" rx="8" class="box-blue"/>
+        <text x="420" y="187" text-anchor="middle" class="t">Stub ledger</text>
+        <text x="420" y="204" text-anchor="middle" class="tm">15 posts · 0 dup · 0 weekend</text>
+        <line x1="530" y1="190" x2="636" y2="190" class="ln" marker-end="url(#arr)"/>
+        <rect x="640" y="10" width="250" height="210" rx="8" class="box-acc"/>
+        <text x="765" y="34" text-anchor="middle" class="t">User acceptance</text>
+        <text x="765" y="52" text-anchor="middle" class="tm">5 samples + 2 edge cases</text>
+        <rect x="656" y="64" width="218" height="18" rx="4" class="box"/><text x="664" y="77" class="ts">Tue 09:00 · thread on pricing</text><text x="866" y="78" text-anchor="end" class="tg">✔</text>
+        <rect x="656" y="85" width="218" height="18" rx="4" class="box"/><text x="664" y="98" class="ts">Tue 13:00 · launch recap</text><text x="866" y="99" text-anchor="end" class="tg">✔</text>
+        <rect x="656" y="106" width="218" height="18" rx="4" class="box"/><text x="664" y="119" class="ts">Wed 18:00 · customer quote</text><text x="866" y="120" text-anchor="end" class="tg">✔</text>
+        <rect x="656" y="127" width="218" height="18" rx="4" class="box"/><text x="664" y="140" class="ts">Thu 09:00 · hiring post</text><text x="866" y="141" text-anchor="end" class="tg">✔</text>
+        <rect x="656" y="148" width="218" height="18" rx="4" class="box"/><text x="664" y="161" class="ts">Fri 13:00 · meme reply</text><text x="866" y="162" text-anchor="end" class="tr">✖</text>
+        <rect x="656" y="169" width="218" height="18" rx="4" class="box"/><text x="664" y="182" class="ts">edge · empty calendar row</text><text x="866" y="183" text-anchor="end" class="tg">✔</text>
+        <rect x="656" y="190" width="218" height="18" rx="4" class="box"/><text x="664" y="203" class="ts">edge · dead link in row</text><text x="866" y="204" text-anchor="end" class="tg">✔</text>
+      </svg>
+      <div class="cap">Nothing leaves the machine. Every post that would have gone out sits in the ledger, and the user rates samples of it. The ✖ ("off-voice") becomes a labeled example that tightens the voice rubric before deploy.</div>
+    </div>
+    <div class="vs">
+      <div class="today"><span class="h">General harness today</span>There's no dry run. The first real run is also the first test, and it reaches real customers or a real account.</div>
+      <div class="forge"><span class="h">Forge</span>A week runs on a virtual clock in seconds. Every outbound write is captured in a ledger, faults are injected, and the user rates realistic outputs before anything goes live.</div>
+    </div>
+    <p>Runs the workflow end to end over a <b>simulated time window</b> (for example, 7 days compressed into seconds) with every <code>external_write</code> intercepted at the tool-call gate. The user sees exactly what <em>would</em> have happened: "On Tue 13:00 it would post: …". The user rates a sample of outputs, and those ratings become new golden examples.</p>
+    <div class="io"><div><b>In</b>Verified project</div><div><b>Out</b>Simulation transcript, outputs gallery</div><div><b>Gate</b>User accepts the sample</div></div>
+  </div></div>
+
+  <div class="phase"><div class="n">6–7</div><div>
+    <h3>Deploy &amp; monitor</h3>
+    <div class="stepper"><span class="done">0 Intake</span><span class="done">1 Research</span><span class="done">2 Design</span><span class="done">3 Build</span><span class="done">4 Verify</span><span class="done">5 Simulate</span><span class="on">6 Deploy</span></div>
+    <div class="diagram mini">
+      <svg viewBox="0 0 900 215" role="img" aria-label="Deploy: runs 1 to 10 need approval, then runs are automatic; a failed run becomes a regression test and enters the update flow; monitors track success, cost, quality and auth expiry">
+        <text x="20" y="24" class="tm">runs 1–10: user approves (canary)</text>
+        <text x="320" y="24" class="tm">runs 11+: automatic</text>
+        <rect x="20" y="34" width="22" height="22" rx="4" class="gate"/>
+        <rect x="50" y="34" width="22" height="22" rx="4" class="gate"/>
+        <rect x="80" y="34" width="22" height="22" rx="4" class="gate"/>
+        <rect x="110" y="34" width="22" height="22" rx="4" class="gate"/>
+        <rect x="140" y="34" width="22" height="22" rx="4" class="gate"/>
+        <rect x="170" y="34" width="22" height="22" rx="4" class="gate"/>
+        <rect x="200" y="34" width="22" height="22" rx="4" class="gate"/>
+        <rect x="230" y="34" width="22" height="22" rx="4" class="gate"/>
+        <rect x="260" y="34" width="22" height="22" rx="4" class="gate"/>
+        <rect x="290" y="34" width="22" height="22" rx="4" class="gate"/>
+        <rect x="320" y="34" width="22" height="22" rx="4" class="box-green"/>
+        <rect x="350" y="34" width="22" height="22" rx="4" class="box-green"/>
+        <rect x="380" y="34" width="22" height="22" rx="4" class="box-green"/>
+        <rect x="410" y="34" width="22" height="22" rx="4" class="box-red"/>
+        <rect x="440" y="34" width="22" height="22" rx="4" class="box-green"/>
+        <rect x="470" y="34" width="22" height="22" rx="4" class="box-green"/>
+        <rect x="500" y="34" width="22" height="22" rx="4" class="box-green"/>
+        <rect x="530" y="34" width="22" height="22" rx="4" class="box-green"/>
+        <rect x="560" y="34" width="22" height="22" rx="4" class="box-green"/>
+        <rect x="590" y="34" width="22" height="22" rx="4" class="box-green"/>
+        <text x="421" y="72" text-anchor="middle" class="tm">#14</text>
+        <line x1="421" y1="76" x2="421" y2="102" class="ln" marker-end="url(#arr)"/>
+        <rect x="300" y="106" width="160" height="44" rx="8" class="box-red"/>
+        <text x="380" y="126" text-anchor="middle" class="t">run #14 failed</text>
+        <text x="380" y="142" text-anchor="middle" class="tm">401 · token expired</text>
+        <line x1="460" y1="128" x2="486" y2="128" class="ln" marker-end="url(#arr)"/>
+        <rect x="490" y="106" width="140" height="44" rx="8" class="box-green"/>
+        <text x="560" y="126" text-anchor="middle" class="t">regression test</text>
+        <text x="560" y="142" text-anchor="middle" class="tm">added to suite</text>
+        <line x1="560" y1="150" x2="560" y2="164" class="ln" marker-end="url(#arr)"/>
+        <rect x="490" y="168" width="140" height="36" rx="8" class="gate"/>
+        <text x="560" y="191" text-anchor="middle" class="t">→ update flow §8.2</text>
+        <rect x="650" y="10" width="240" height="195" rx="8" class="box"/>
+        <text x="770" y="34" text-anchor="middle" class="t">Monitors</text>
+        <text x="666" y="58" class="ts">success rate</text><text x="874" y="58" text-anchor="end" class="tm">98%</text>
+        <rect x="666" y="64" width="208" height="8" rx="3" class="bar-m"/><rect x="666" y="64" width="204" height="8" rx="3" class="bar-g"/>
+        <text x="666" y="96" class="ts">LLM cost vs budget</text><text x="874" y="96" text-anchor="end" class="tm">$2.10 / $15</text>
+        <rect x="666" y="102" width="208" height="8" rx="3" class="bar-m"/><rect x="666" y="102" width="29" height="8" rx="3" class="bar-b"/>
+        <text x="666" y="134" class="ts">voice rubric (sampled)</text><text x="874" y="134" text-anchor="end" class="tm">0.91</text>
+        <rect x="666" y="140" width="208" height="8" rx="3" class="bar-m"/><rect x="666" y="140" width="189" height="8" rx="3" class="bar-g"/>
+        <text x="666" y="172" class="ts">auth token expiry</text><text x="874" y="172" text-anchor="end" class="tm">41 days</text>
+        <rect x="666" y="178" width="208" height="8" rx="3" class="bar-m"/><rect x="666" y="178" width="95" height="8" rx="3" class="bar-a"/>
+      </svg>
+      <div class="cap">Amber squares are runs that need approval, green are automatic, and red is a failure. A failure never just gets patched: it first becomes a regression test, then goes through the same update flow as any other change.</div>
+    </div>
+    <div class="vs">
+      <div class="today"><span class="h">General harness today</span>Deployment is out of scope. The user copies the code into a cron job and finds out about failures from their customers.</div>
+      <div class="forge"><span class="h">Forge</span>A deploy adapter, approval for the first N runs, live monitors, and every failure turned into a regression test that feeds the update flow in §8.2.</div>
+    </div>
+    <p>Deploy through an adapter (local cron or launchd, n8n import, cloud function). The first N runs use the canary autonomy level from the contract. Monitors watch success rate, latency, LLM cost against budget, judge score drift on sampled outputs, and auth expiry. Every production failure becomes a regression test before it's fixed, so the eval set grows from real failures, the same way the vault's <code>Failures/</code> notes do.</p>
+  </div></div>
+
+  <h3 id="runtime">8.1 How the current version runs</h3>
+  <p>Every deployed workflow has exactly one <b>live version</b>. Each run is pinned to that version's spec hash, prompt versions, and connector versions from <code>forge.lock</code>, so a run can always be replayed and explained later. Each node writes a trace span. Write nodes pass through an idempotency check, so a retry can never post twice.</p>
+  <div class="diagram">
+    <svg viewBox="0 0 900 270" role="img" aria-label="Runtime: a trigger starts a run pinned to version v1.2; nodes execute in order writing trace spans; publish passes an idempotency check before calling the X API; traces feed monitors which raise alerts into the update flow">
+      <rect x="10" y="20" width="120" height="46" rx="8" class="box-acc"/>
+      <text x="70" y="40" text-anchor="middle" class="t">Trigger</text>
+      <text x="70" y="56" text-anchor="middle" class="tm">cron 13:00</text>
+      <line x1="130" y1="43" x2="146" y2="43" class="ln" marker-end="url(#arr)"/>
+      <rect x="150" y="20" width="740" height="46" rx="8" class="box-blue"/>
+      <text x="166" y="40" class="t">Run #142 · live version v1.2</text>
+      <text x="166" y="57" class="ts">pinned: spec 9f2c · prompts/draft.md@3 · connectors from forge.lock · input snapshot saved</text>
+      <line x1="202" y1="66" x2="202" y2="94" class="ln" marker-end="url(#arr)"/>
+      <rect x="150" y="96" width="105" height="40" rx="8" class="box"/><text x="202" y="121" text-anchor="middle" class="t">next_post</text>
+      <line x1="255" y1="116" x2="271" y2="116" class="ln" marker-end="url(#arr)"/>
+      <rect x="275" y="96" width="105" height="40" rx="8" class="box"/><text x="327" y="121" text-anchor="middle" class="t">draft</text>
+      <line x1="380" y1="116" x2="396" y2="116" class="ln" marker-end="url(#arr)"/>
+      <rect x="400" y="96" width="105" height="40" rx="8" class="box"/><text x="452" y="121" text-anchor="middle" class="t">guard</text>
+      <line x1="505" y1="116" x2="521" y2="116" class="ln" marker-end="url(#arr)"/>
+      <rect x="525" y="96" width="105" height="40" rx="8" class="box"/><text x="577" y="121" text-anchor="middle" class="t">approve</text>
+      <line x1="630" y1="116" x2="646" y2="116" class="ln" marker-end="url(#arr)"/>
+      <rect x="650" y="96" width="105" height="40" rx="8" class="box"/><text x="702" y="121" text-anchor="middle" class="t">publish</text>
+      <line x1="755" y1="116" x2="771" y2="116" class="ln" marker-end="url(#arr)"/>
+      <rect x="775" y="96" width="105" height="40" rx="8" class="box"/><text x="827" y="121" text-anchor="middle" class="t">record</text>
+      <line x1="702" y1="136" x2="702" y2="158" class="ln" marker-end="url(#arr)"/>
+      <rect x="600" y="160" width="170" height="44" rx="8" class="gate"/>
+      <text x="685" y="180" text-anchor="middle" class="t">Idempotency store</text>
+      <text x="685" y="196" text-anchor="middle" class="tm">key seen? → skip</text>
+      <line x1="770" y1="182" x2="786" y2="182" class="ln" marker-end="url(#arr)"/>
+      <rect x="790" y="160" width="100" height="44" rx="8" class="box"/>
+      <text x="840" y="186" text-anchor="middle" class="t">X API</text>
+      <line x1="202" y1="136" x2="202" y2="218" class="ln-d"/>
+      <line x1="327" y1="136" x2="327" y2="218" class="ln-d"/>
+      <line x1="452" y1="136" x2="452" y2="218" class="ln-d"/>
+      <line x1="577" y1="136" x2="577" y2="218" class="ln-d"/>
+      <text x="212" y="176" class="tm">trace spans</text>
+      <rect x="150" y="220" width="450" height="40" rx="8" class="box"/>
+      <text x="375" y="238" text-anchor="middle" class="t">Trace store</text>
+      <text x="375" y="253" text-anchor="middle" class="tm">per node: inputs · outputs · latency · cost · version</text>
+      <line x1="600" y1="240" x2="616" y2="240" class="ln" marker-end="url(#arr)"/>
+      <rect x="620" y="220" width="130" height="40" rx="8" class="box-blue"/>
+      <text x="685" y="245" text-anchor="middle" class="t">Monitors</text>
+      <line x1="750" y1="240" x2="766" y2="240" class="ln" marker-end="url(#arr)"/>
+      <rect x="770" y="220" width="120" height="40" rx="8" class="gate"/>
+      <text x="830" y="238" text-anchor="middle" class="t">Alert</text>
+      <text x="830" y="253" text-anchor="middle" class="tm">→ §8.2</text>
+    </svg>
+    <div class="cap">The live version is immutable. Nothing edits v1.2 in place; any change produces v1.3 through the update flow below. Sampled outputs from the trace store are re-scored by the L4 judge, which is how quality drift gets caught.</div>
+  </div>
+
+  <h3 id="updates">8.2 How an update ships</h3>
+  <p>A change can come from three places: the user asks for something new, a monitor catches a failure or drift, or a research claim the spec depends on goes stale (for example, an API limit changed). All three go through the same path. Forge diffs the spec, works out which nodes the change affects, re-verifies only what needs it, runs the new version in shadow next to the live one, and promotes it only after a canary period. The live version keeps serving the whole time.</p>
+  <div class="diagram">
+    <svg viewBox="0 0 900 300" role="img" aria-label="Update flow: user request, monitor alert or research expiry feed forge update; spec diff; impact analysis; scoped re-verify; shadow run beside the live version; canary; promote or roll back">
+      <rect x="10" y="20" width="180" height="50" rx="8" class="box-acc"/>
+      <text x="100" y="41" text-anchor="middle" class="t">User request</text>
+      <text x="100" y="58" text-anchor="middle" class="ts">“also post to LinkedIn”</text>
+      <rect x="10" y="95" width="180" height="50" rx="8" class="gate"/>
+      <text x="100" y="116" text-anchor="middle" class="t">Monitor alert</text>
+      <text x="100" y="133" text-anchor="middle" class="ts">voice score drifting</text>
+      <rect x="10" y="170" width="180" height="50" rx="8" class="box-blue"/>
+      <text x="100" y="191" text-anchor="middle" class="t">Research expiry</text>
+      <text x="100" y="208" text-anchor="middle" class="ts">API-limit claim is stale</text>
+      <line x1="190" y1="45" x2="216" y2="112" class="ln" marker-end="url(#arr)"/>
+      <line x1="190" y1="120" x2="216" y2="120" class="ln" marker-end="url(#arr)"/>
+      <line x1="190" y1="195" x2="216" y2="128" class="ln" marker-end="url(#arr)"/>
+      <rect x="220" y="97" width="110" height="46" rx="8" class="box"/>
+      <text x="275" y="118" text-anchor="middle" class="t">forge update</text>
+      <text x="275" y="134" text-anchor="middle" class="tm">new session</text>
+      <line x1="330" y1="120" x2="346" y2="120" class="ln" marker-end="url(#arr)"/>
+      <rect x="350" y="82" width="140" height="76" rx="8" class="box"/>
+      <text x="420" y="106" text-anchor="middle" class="t">Spec diff</text>
+      <text x="420" y="124" text-anchor="middle" class="tm">v1.2 → v1.3</text>
+      <text x="420" y="140" text-anchor="middle" class="tm">+1 node · 1 prompt</text>
+      <line x1="490" y1="120" x2="506" y2="120" class="ln" marker-end="url(#arr)"/>
+      <rect x="510" y="82" width="160" height="76" rx="8" class="box"/>
+      <text x="590" y="104" text-anchor="middle" class="t">Impact analysis</text>
+      <line x1="530" y1="128" x2="660" y2="128" class="ln"/>
+      <circle cx="530" cy="128" r="6" class="dot-off"/>
+      <circle cx="556" cy="128" r="6" class="dot-acc"/>
+      <circle cx="582" cy="128" r="6" class="dot-def"/>
+      <circle cx="608" cy="128" r="6" class="dot-def"/>
+      <circle cx="634" cy="128" r="6" class="dot-def"/>
+      <circle cx="660" cy="128" r="6" class="dot-acc"/>
+      <text x="590" y="150" text-anchor="middle" class="tm">changed · downstream</text>
+      <line x1="670" y1="120" x2="696" y2="120" class="ln" marker-end="url(#arr)"/>
+      <rect x="700" y="82" width="190" height="76" rx="8" class="box-green"/>
+      <text x="795" y="104" text-anchor="middle" class="t">Scoped re-verify</text>
+      <text x="795" y="122" text-anchor="middle" class="tm">L0 all · L1/L2 impacted</text>
+      <text x="795" y="138" text-anchor="middle" class="tm">L3+L4 full · regressions</text>
+      <path d="M795,158 C795,190 320,178 320,206" class="ln" marker-end="url(#arr)"/>
+      <text x="10" y="236" class="tm">live v1.2 keeps</text>
+      <text x="10" y="252" class="tm">serving throughout</text>
+      <rect x="220" y="210" width="200" height="56" rx="8" class="box-blue"/>
+      <text x="320" y="232" text-anchor="middle" class="t">Shadow run</text>
+      <text x="320" y="250" text-anchor="middle" class="tm">v1.3 beside live v1.2</text>
+      <line x1="420" y1="238" x2="446" y2="238" class="ln" marker-end="url(#arr)"/>
+      <rect x="450" y="210" width="170" height="56" rx="8" class="gate"/>
+      <text x="535" y="232" text-anchor="middle" class="t">Canary</text>
+      <text x="535" y="250" text-anchor="middle" class="tm">approve first N runs</text>
+      <line x1="620" y1="238" x2="646" y2="238" class="ln" marker-end="url(#arr)"/>
+      <rect x="650" y="210" width="110" height="56" rx="8" class="box-green"/>
+      <text x="705" y="234" text-anchor="middle" class="t">Promote</text>
+      <text x="705" y="252" text-anchor="middle" class="tm">v1.3 is live</text>
+      <rect x="780" y="210" width="110" height="56" rx="8" class="box-red"/>
+      <text x="835" y="234" text-anchor="middle" class="t">Rollback</text>
+      <text x="835" y="252" text-anchor="middle" class="tm">back to v1.2</text>
+      <path d="M535,266 C535,290 835,290 835,270" class="ln-d" marker-end="url(#arr)"/>
+      <text x="685" y="296" text-anchor="middle" class="tm">monitors trip</text>
+    </svg>
+    <div class="cap">In impact analysis, orange dots are nodes the diff touched (<code>draft</code>'s prompt and the new LinkedIn node) and amber dots are their downstream nodes. Only these get L1/L2 re-runs. L0, L3 and L4 always run in full because they're cheap relative to the risk.</div>
+  </div>
+  <h4>What a change looks like</h4>
+<pre><code> nodes:
+   - id: draft
+-    prompt: prompts/draft.md@3
++    prompt: prompts/draft.md@4          # voice rubric tightened after drift alert
++  - id: publish_linkedin                # user request
++    kind: action
++    uses: mcp:linkedin/create_post
++    effects: external_write
++    idempotency_key: "sha256(next_post.out.row_id + ':li')"
++    retry: { on: [429, 5xx], max: 3, backoff: exponential }
+ edges:
+-  [..., approve→publish, publish→record]
++  [..., approve→publish, approve→publish_linkedin, publish→record, publish_linkedin→record]</code></pre>
+  <h4>What gets re-verified for each kind of change</h4>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Change</th><th>Re-runs</th><th>Version bump</th><th>User re-accepts?</th></tr></thead>
+    <tbody>
+      <tr><td>Config tuning (retry counts, schedule minute)</td><td>L0 · trigger fake-clock tests · L3</td><td>patch (v1.2.1)</td><td>No</td></tr>
+      <tr><td>Prompt change in an <code>llm</code> node</td><td>L1 eval set for that node (k samples) · L4 judge · compared against v1.2's scores</td><td>minor (v1.3)</td><td>Only if the sampled outputs change noticeably</td></tr>
+      <tr><td>Connector version bump</td><td>L1 contract tests for nodes using it · live read probe</td><td>minor</td><td>No</td></tr>
+      <tr><td>Stale research claim</td><td>Re-research that claim. If its value changed, every node bound to it re-verifies.</td><td>patch or minor</td><td>If a limit tightened</td></tr>
+      <tr><td>Model swap (for example, a cheaper tier)</td><td>L1 for every <code>llm</code> and <code>agent</code> node · L4</td><td>minor</td><td>Yes, via a new sample</td></tr>
+      <tr><td>New node with an external effect, or an autonomy change</td><td>Everything: L0 to L4, plus shadow run and canary</td><td>major (v2.0)</td><td>Yes, always</td></tr>
+    </tbody>
+  </table></div>
+  <div class="callout key"><span class="label">Promotion rule</span>A new version goes live only if it is <b>at least as good as the live version on every eval metric</b> (non-regression), passes all regression tests collected from past failures, and survives its canary runs. If a monitor trips during canary, Forge rolls back to the previous version automatically. The old version stays pinned, so rolling back is a pointer swap, not a rebuild.</div>
+
+  <h3 id="history">8.3 Version history at a glance</h3>
+  <div class="diagram">
+    <svg viewBox="0 0 900 160" role="img" aria-label="Illustrative version history: v1.0 deployed, v1.1 from research expiry, v1.2 and v1.3 from monitors, v2.0 from a user request">
+      <line x1="40" y1="78" x2="870" y2="78" class="ln"/>
+      <circle cx="80" cy="78" r="9" class="dot-acc"/>
+      <text x="80" y="46" text-anchor="middle" class="t">v1.0</text>
+      <text x="80" y="62" text-anchor="middle" class="tm">deployed</text>
+      <circle cx="270" cy="78" r="9" class="dot-b"/>
+      <text x="270" y="106" text-anchor="middle" class="t">v1.1</text>
+      <text x="270" y="122" text-anchor="middle" class="tm">rate limit re-researched</text>
+      <circle cx="460" cy="78" r="9" class="dot-def"/>
+      <text x="460" y="46" text-anchor="middle" class="t">v1.2</text>
+      <text x="460" y="62" text-anchor="middle" class="tm">401 regression test (run #14)</text>
+      <circle cx="650" cy="78" r="9" class="dot-def"/>
+      <text x="650" y="106" text-anchor="middle" class="t">v1.3</text>
+      <text x="650" y="122" text-anchor="middle" class="tm">voice prompt v4 (drift)</text>
+      <circle cx="830" cy="78" r="9" class="dot-acc"/>
+      <text x="830" y="46" text-anchor="middle" class="t">v2.0</text>
+      <text x="830" y="62" text-anchor="middle" class="tm">+ LinkedIn (user)</text>
+      <circle cx="46" cy="148" r="5" class="dot-acc"/><text x="56" y="152" class="tm">user request</text>
+      <circle cx="166" cy="148" r="5" class="dot-def"/><text x="176" y="152" class="tm">monitor / failure</text>
+      <circle cx="306" cy="148" r="5" class="dot-b"/><text x="316" y="152" class="tm">research expiry</text>
+      <text x="870" y="152" text-anchor="end" class="tm">illustrative history</text>
+    </svg>
+    <div class="cap"><code>forge history</code> shows this timeline per workflow, with a link from each version to its spec diff, verify report, and the trigger that caused it. Semantic versioning: <b>major</b> means a new external effect or an autonomy change, <b>minor</b> means logic, prompt, or model changes, and <b>patch</b> means config tuning.</div>
+  </div>
+</section>
+
+<!-- 9 -->
+<section id="research">
+  <h2><span class="num">09</span>Deep research engine</h2>
+  <p class="section-intro">Users describe <em>what</em> they want. Research supplies <em>how it should be done</em>. The output is a reference workflow grounded in cited claims, compared against the user's request.</p>
+  <h3>9.1 Facets</h3>
+  <p>The <code>researcher</code> profile breaks the Intent Contract into facets and runs one task-owned subagent per facet in parallel, each with web tools and a token budget.</p>
+  <div class="grid g3">
+    <div class="card"><h4>Process best practice</h4><p class="small">How experts run this process by hand: cadence, sequencing, personalization depth, follow-up timing.</p></div>
+    <div class="card"><h4>Platform constraints</h4><p class="small">API availability and tier, rate limits, auth model, content limits, and terms on automation.</p></div>
+    <div class="card"><h4>Legal &amp; compliance</h4><p class="small">Anti-spam law, consent, privacy and PII, and disclosure rules for automated content.</p></div>
+    <div class="card"><h4>Failure modes</h4><p class="small">What goes wrong in practice: bans, spam folders, duplicates, stale data, token expiry.</p></div>
+    <div class="card"><h4>Prior art</h4><p class="small">Existing templates (n8n, Zapier), open-source projects, and recipes in Forge's library.</p></div>
+    <div class="card"><h4>Success benchmarks</h4><p class="small">What "good" means numerically, such as reply rates or engagement norms, to calibrate expectations.</p></div>
+  </div>
+  <h3>9.2 Claim discipline</h3>
+  <p>Research produces <b>claims</b>, not prose. Each line in <code>claims.jsonl</code> looks like this:</p>
+<pre><code>{"id":"C14","facet":"platform","claim":"Bulk senders to Gmail must support one-click unsubscribe",
+ "level":"must","sources":[{"url":"…","quote":"…","retrieved":"2026-11-27","published":"2023-10"}],
+ "corroboration":2,"confidence":"high","applies_to":["draft","send"]}</code></pre>
+  <ul>
+    <li><b>Load-bearing claims</b> (anything that becomes a <code>must</code> or sets a rate limit) need at least 2 independent sources, or 1 primary source such as official API docs or the statute itself.</li>
+    <li><b>Quote check:</b> a separate verifier confirms that each quote appears on the cited page and supports the claim. Unsupported claims are downgraded to <code>unverified</code> and can't drive design.</li>
+    <li><b>Recency:</b> platform and pricing claims older than 12 months are flagged for re-check. API limits change often.</li>
+    <li><b>Binding:</b> spec fields like <code>rate_limit: research://claims/…</code> point at claims, so a stale claim visibly invalidates the nodes that depend on it.</li>
+  </ul>
+  <h3>9.3 From claims to the ideal workflow</h3>
+  <ol>
+    <li><b>Reference workflow:</b> the researcher drafts the expert-grade process as ordered steps, each linked to claims.</li>
+    <li><b>Gap analysis:</b> it diffs the user's request against the reference. Gaps are tagged <span class="pill risk">must</span> (legal, ToS, or data-loss risk), <span class="pill warn">should</span> (quality or reliability), or <span class="pill could">could</span> (nice to have).</li>
+    <li><b>User decision:</b> each gap is adopted, rejected with the user's reason recorded, or deferred. Rejected <code>must</code> gaps block the build unless the user explicitly overrides, and the override goes in the audit log.</li>
+    <li><b>Recipe promotion:</b> claims that recur across many runs get proposed as recipe-skill updates, which a human reviews. That's how the library improves over time.</li>
+  </ol>
+  <div class="callout warn"><span class="label">Research risk</span>Research is only as good as its sources. Prompt injection in fetched pages is a real attack surface. Fetched content stays data and never instructions, the researcher has no write tools beyond <code>.forge/research/</code>, and claims from a single low-credibility source can't be load-bearing.</div>
+</section>
+
+<!-- 10 -->
+<section id="verify">
+  <h2><span class="num">10</span>Verification framework</h2>
+  <p class="section-intro">Two questions, answered separately. <b>Is it built right?</b> Every node and edge works. <b>Is it the right thing?</b> The whole workflow meets the user's expectations. Current practice in agent evaluation is layered: cheap deterministic and output checks first, step- and node-level judging for critical paths, and judges calibrated against human labels (LangChain 2026; PROTEA; OSWorld-Pro; §19).</p>
+  <div class="diagram">
+    <svg viewBox="0 0 900 300" role="img" aria-label="Verification ladder from L0 spec lint to L5 production canary">
+      <rect x="20"  y="250" width="860" height="40" rx="6" class="box"/><text x="36" y="275" class="t">L0  Spec lint (static)</text><text x="864" y="275" text-anchor="end" class="ts">deterministic · seconds · every edit</text>
+      <rect x="60"  y="204" width="780" height="40" rx="6" class="box"/><text x="76" y="229" class="t">L1  Node contract tests + LLM-node evals</text><text x="824" y="229" text-anchor="end" class="ts">per node · fixtures · eval sets</text>
+      <rect x="100" y="158" width="700" height="40" rx="6" class="box"/><text x="116" y="183" class="t">L2  Edge / integration</text><text x="784" y="183" text-anchor="end" class="ts">schema compatibility · data flow · property tests</text>
+      <rect x="140" y="112" width="620" height="40" rx="6" class="box-green"/><text x="156" y="137" class="t">L3  End-to-end simulation</text><text x="744" y="137" text-anchor="end" class="ts">fake clock · intercepted writes</text>
+      <rect x="180" y="66"  width="540" height="40" rx="6" class="box-acc"/><text x="196" y="91" class="t">L4  Intent conformance</text><text x="704" y="91" text-anchor="end" class="ts">traceability · judges · user sample</text>
+      <rect x="220" y="20"  width="460" height="40" rx="6" class="box-blue"/><text x="236" y="45" class="t">L5  Production canary</text><text x="664" y="45" text-anchor="end" class="ts">first N runs · monitors · drift</text>
+    </svg>
+    <div class="cap">Lower layers are cheap and run constantly. Upper layers are expensive and run at gates. A layer runs only after the layers below it pass.</div>
+  </div>
+
+  <h3>10.1 L0: spec lint</h3>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Rule</th><th>Why</th></tr></thead>
+    <tbody>
+      <tr><td>The DAG is acyclic except for declared <code>map</code> and loop nodes; every node is reachable from the trigger</td><td>No dead nodes and no infinite loops</td></tr>
+      <tr><td>Every node input is bound; types match the producer's output schema across each edge</td><td>Catches wiring errors before any code exists</td></tr>
+      <tr><td>Every <code>external_write</code> declares <code>idempotency_key</code>, <code>retry</code>, and <code>replay</code></td><td>Retries must not double-send (the vault's <code>crash-safe-tool-replay</code> lesson)</td></tr>
+      <tr><td>Irreversible or high-blast actions have a <code>human</code> gate if the autonomy level requires one</td><td>Enforces the contract's autonomy level</td></tr>
+      <tr><td>No literal secrets; connectors are referenced by name</td><td><code>secret-handling</code></td></tr>
+      <tr><td><code>rate_limit</code> values bind to non-stale, verified claims</td><td>Ties design to research</td></tr>
+      <tr><td>Every success criterion maps to at least one node and one test</td><td>Traceability up front</td></tr>
+      <tr><td>Projected monthly cost ≤ budget</td><td>No surprise bills</td></tr>
+    </tbody>
+  </table></div>
+
+  <h3>10.2 L1: verifying every node</h3>
+  <div class="tabs" role="tablist" aria-label="Node verification by kind">
+    <button role="tab" aria-selected="true" data-tab="nv-action">action</button>
+    <button role="tab" aria-selected="false" data-tab="nv-llm">llm</button>
+    <button role="tab" aria-selected="false" data-tab="nv-agent">agent</button>
+    <button role="tab" aria-selected="false" data-tab="nv-other">transform / check / human</button>
+  </div>
+  <div class="tabpanel active" id="nv-action">
+    <ul>
+      <li><b>Contract:</b> the request matches the connector's schema; the response validates against the node's <code>out</code> schema.</li>
+      <li><b>Error paths:</b> recorded or synthesized responses for 401 (re-auth notice), 403, 404, 429 (honors <code>Retry-After</code>, backs off), 5xx, timeout, and malformed body. Each one must produce the declared behavior, never a silent skip.</li>
+      <li><b>Idempotency:</b> run the node twice with the same input under a fault injected <em>after</em> the effect. There must be exactly one effect in the stub ledger.</li>
+      <li><b>Live read probe</b> (optional, with the user's credentials): read-only calls only, to confirm auth and scopes before deploy.</li>
+    </ul>
+  </div>
+  <div class="tabpanel" id="nv-llm">
+    <ul>
+      <li><b>Eval set:</b> golden cases (from research and user examples) plus adversarial cases: empty, oversized, off-topic, injection text inside inputs, multilingual, and boundary lengths.</li>
+      <li><b>Deterministic checks first:</b> schema validity (target 100%), length limits, required fields, banned terms, link resolution.</li>
+      <li><b>Rubric judge:</b> criteria derived from the Intent Contract and research claims. Each criterion is binary or 3-level with a written definition. No "rate 1–10."</li>
+      <li><b>Consistency:</b> k samples per input (default k=5). Report the pass rate across samples, not one lucky run.</li>
+      <li><b>Downstream fit:</b> following PROTEA's idea, derive each node's expected output from what downstream nodes need, and score the node against that.</li>
+    </ul>
+  </div>
+  <div class="tabpanel" id="nv-agent">
+    <ul>
+      <li><b>Trajectory eval:</b> tools are called only from the allowlist, the step cap is respected, and there are no repeated identical calls (the vault's <code>repeated-tool-call-detection</code>).</li>
+      <li><b>Subgoal attribution:</b> a judge maps each step to the subgoal it serves. Steps that serve no subgoal count as waste. This follows OSWorld-Pro's process-based scoring.</li>
+      <li><b>Outcome:</b> a state-based check on the final state, such as the rows in the tracker, rather than the agent's own claim that it finished.</li>
+      <li><b>Long traces:</b> judge in segments, since single-verdict judges over long traces show lost-in-the-middle bias (arXiv 2605.14865).</li>
+    </ul>
+  </div>
+  <div class="tabpanel" id="nv-other">
+    <ul>
+      <li><b>transform:</b> generated unit tests plus property-based tests (for example, "output row count ≤ input row count," "no nulls in keys").</li>
+      <li><b>check:</b> <em>mutation testing</em>. Feed known-bad inputs, such as a duplicate post or a dead link, and confirm the guard catches 100% of them. A guard that catches nothing fails verification.</li>
+      <li><b>human:</b> the payload shows exactly what will happen; a timeout path and a reject path both exist and are exercised.</li>
+      <li><b>trigger:</b> fake-clock tests across timezone, DST change, and month boundaries.</li>
+    </ul>
+  </div>
+
+  <h3>10.3 L2–L3: integration and simulation</h3>
+  <ul>
+    <li><b>Edge tests:</b> the producer's real output is fed into the consumer for every edge, which catches "schema-compatible but semantically wrong" wiring.</li>
+    <li><b>Simulation:</b> the full workflow runs on a virtual clock over the contract's horizon. All <code>external_write</code> calls are routed through the tool-call gate into a <b>stub ledger</b>, and reads use fixtures or live read-only data.</li>
+    <li><b>Fault injection:</b> random 429s, timeouts, and a mid-run process kill. Afterward, check that the ledger has no duplicates, no lost items, and that every failure was notified.</li>
+    <li><b>Ledger assertions:</b> "≤ 3 posts per weekday," "no email to an unsubscribed address," "tracker row for every surfaced job."</li>
+  </ul>
+
+  <h3>10.4 L4: does it meet the user's expectation?</h3>
+  <div class="grid g2">
+    <div class="card accent"><h4>Traceability matrix</h4><p>Each success criterion SC1…SCn maps to the tests and judges covering it, with a status: <b>pass</b>, <b>fail</b>, or <b>unknown</b>. Unknown is never counted as a pass. This follows pi's fail-closed report policy in <code>harness-evals</code>, where missing ≠ 0.</p></div>
+    <div class="card accent"><h4>Holistic judge</h4><p>A review subagent with a strict JSON schema gets the Intent Contract, the research gaps the user adopted, and the simulation ledger. It answers per criterion and lists any "unstated expectation risks," such as "user asked for 'professional' tone; 2 of 12 drafts use slang."</p></div>
+    <div class="card accent"><h4>User acceptance sample</h4><p>Show 5–10 representative outputs and 2 edge cases from the simulation. The user's thumbs-up or thumbs-down with a reason becomes labeled data, which calibrates the judge and extends the eval set.</p></div>
+    <div class="card accent"><h4>Gap re-check</h4><p>Every research gap the user adopted must be visibly implemented: a node exists, and a test exercises it. An adopted gap with no implementation fails L4.</p></div>
+  </div>
+
+  <h3>10.5 Keeping judges honest</h3>
+  <p>The vault records specific ways evals go wrong. Forge designs against each of them:</p>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Failure (vault note)</th><th>Forge mitigation</th></tr></thead>
+    <tbody>
+      <tr><td><code>eval-judges-readable-by-agent</code>: the agent under test can read the rubric or judge</td><td>Rubrics and judge prompts live outside the builder's sandbox. The builder sees criteria text but not judge prompts or held-out cases.</td></tr>
+      <tr><td><code>eval-assertions-conflated-with-scores</code>: infrastructure failures look like low scores</td><td>Every result is one of <code>pass | fail | error(infra)</code>. Infrastructure errors trigger a retry and never count as a fail or a pass.</td></tr>
+      <tr><td><code>failed-run-diagnostics-lost</code></td><td>Every verifier run stores its full trace, even when it crashes.</td></tr>
+      <tr><td><code>control-arm-docs-leakage</code></td><td>The meta-eval's A/B arms run in separate containers (§11).</td></tr>
+      <tr><td>Self-preference bias (general)</td><td>The judge uses a different model family from the builder where possible, and at least a fresh context with no builder history.</td></tr>
+      <tr><td>Judge drift and unreliability (WorkflowPerturb; Agent-as-a-Judge)</td><td>Calibrate against a human-labeled set and report judge–human agreement. Use an agent-judge (one with tools to inspect the outputs) for high-stakes criteria, not a single-pass LLM judge.</td></tr>
+    </tbody>
+  </table></div>
+
+  <h3>10.6 The verification report</h3>
+<pre><code>{
+  "workflow": "x-scheduled-posts", "spec_hash": "9f2c…", "verdict": "pass_with_warnings",
+  "layers": {
+    "L0": {"status":"pass","rules":14},
+    "L1": {"nodes":[
+      {"id":"draft","kind":"llm","schema_valid":1.0,"rubric_pass":0.92,"consistency_k5":0.86,"status":"pass"},
+      {"id":"guard","kind":"check","mutants_killed":"9/9","status":"pass"},
+      {"id":"publish","kind":"action","error_paths":"6/6","idempotent":true,"status":"pass"}]},
+    "L3": {"sim_window":"7d","ledger":{"posts":15,"duplicates":0,"failures_notified":"2/2"}},
+    "L4": {"criteria":[{"id":"SC1","status":"pass"},{"id":"SC3","status":"warn","note":"2/12 drafts below voice rubric"}],
+           "judge_human_agreement":0.88}
+  },
+  "cost": {"build_usd":1.42,"projected_run_usd_month":3.10}
+}</code></pre>
+</section>
+
+<!-- 11 -->
+<section id="metaeval">
+  <h2><span class="num">11</span>Evaluating the harness itself</h2>
+  <p class="section-intro">§10 verifies <em>one workflow</em>. This section measures whether <em>Forge</em> reliably produces good workflows, and it gates every change to Forge's prompts, tools, or models.</p>
+  <h3>11.1 ForgeBench</h3>
+  <ul>
+    <li><b>Task set:</b> 40–60 requests across categories (outreach email, social posting, job search, invoicing, lead enrichment, reporting, support triage), from easy to hard, including under-specified and partly infeasible requests.</li>
+    <li><b>Simulated users:</b> each task comes with an LLM persona that holds <em>hidden</em> requirements, such as "never post on weekends" or "my CRM is HubSpot." The persona only reveals one when asked a question that touches it. This measures elicitation quality, which plain benchmarks can't.</li>
+    <li><b>Hidden reference:</b> each task has an expert-written reference workflow, a list of must-catch gaps (for example, "must flag that the requested job-board scraping violates its terms"), and a state oracle for simulation.</li>
+    <li><b>Run:</b> <code>forge exec --json</code> in an isolated container per task. Credentials are fakes and all connectors are stubbed.</li>
+  </ul>
+  <h3>11.2 Scorecard</h3>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Metric</th><th>Stage</th><th>Definition</th></tr></thead>
+    <tbody>
+      <tr><td>Hidden-requirement recall</td><td>Intake</td><td>Fraction of persona hidden requirements that ended up in the Intent Contract</td></tr>
+      <tr><td>Question efficiency</td><td>Intake</td><td>Hidden requirements recovered per question asked (penalizes interrogation)</td></tr>
+      <tr><td>Gap recall / precision</td><td>Research</td><td>Must-catch gaps found; false alarms</td></tr>
+      <tr><td>Citation support rate</td><td>Research</td><td>Claims whose quote really supports them, checked independently</td></tr>
+      <tr><td>Spec validity</td><td>Design</td><td>L0 pass on first emit</td></tr>
+      <tr><td>Verified rate</td><td>Verify</td><td>Workflows reaching L4 pass within the fix budget</td></tr>
+      <tr><td>Oracle success</td><td>Simulate</td><td>The state oracle's checks pass on the simulation ledger</td></tr>
+      <tr><td>False-pass rate</td><td>Verify</td><td>Workflows Forge marked "pass" that the oracle fails. <b>This is the most important safety metric.</b></td></tr>
+      <tr><td>Cost and wall time</td><td>All</td><td>USD and minutes per workflow</td></tr>
+    </tbody>
+  </table></div>
+  <h3>11.3 Change protocol</h3>
+  <p>§8.2 covers updates to a <em>workflow</em>. This covers updates to <em>Forge itself</em>, such as a new interviewer prompt, a new tool, or a different model. Every one of them goes through a paired run on ForgeBench before it ships.</p>
+  <div class="diagram">
+    <svg viewBox="0 0 900 195" role="img" aria-label="Forge self-update: a change runs as arm B beside current arm A on the same ForgeBench tasks in separate containers; scorecards are compared; ship only if no metric regresses and false-pass rate does not rise">
+      <rect x="10" y="65" width="150" height="60" rx="8" class="box-acc"/>
+      <text x="85" y="91" text-anchor="middle" class="t">Forge change</text>
+      <text x="85" y="109" text-anchor="middle" class="tm">prompt · tool · model</text>
+      <line x1="160" y1="95" x2="196" y2="48" class="ln" marker-end="url(#arr)"/>
+      <line x1="160" y1="95" x2="196" y2="142" class="ln" marker-end="url(#arr)"/>
+      <rect x="200" y="20" width="170" height="50" rx="8" class="box"/>
+      <text x="285" y="41" text-anchor="middle" class="t">Arm A · current</text>
+      <text x="285" y="58" text-anchor="middle" class="tm">baseline Forge</text>
+      <rect x="200" y="120" width="170" height="50" rx="8" class="box-blue"/>
+      <text x="285" y="141" text-anchor="middle" class="t">Arm B · candidate</text>
+      <text x="285" y="158" text-anchor="middle" class="tm">with the change</text>
+      <line x1="370" y1="45" x2="396" y2="45" class="ln" marker-end="url(#arr)"/>
+      <line x1="370" y1="145" x2="396" y2="145" class="ln" marker-end="url(#arr)"/>
+      <rect x="400" y="20" width="180" height="50" rx="8" class="box"/>
+      <text x="490" y="41" text-anchor="middle" class="t">ForgeBench</text>
+      <text x="490" y="58" text-anchor="middle" class="tm">40 tasks · own containers</text>
+      <rect x="400" y="120" width="180" height="50" rx="8" class="box"/>
+      <text x="490" y="141" text-anchor="middle" class="t">ForgeBench</text>
+      <text x="490" y="158" text-anchor="middle" class="tm">same tasks · alternating order</text>
+      <line x1="580" y1="45" x2="606" y2="45" class="ln" marker-end="url(#arr)"/>
+      <line x1="580" y1="145" x2="606" y2="145" class="ln" marker-end="url(#arr)"/>
+      <rect x="610" y="20" width="110" height="50" rx="8" class="box"/>
+      <text x="665" y="50" text-anchor="middle" class="t">Scorecard A</text>
+      <rect x="610" y="120" width="110" height="50" rx="8" class="box"/>
+      <text x="665" y="150" text-anchor="middle" class="t">Scorecard B</text>
+      <line x1="720" y1="45" x2="746" y2="82" class="ln" marker-end="url(#arr)"/>
+      <line x1="720" y1="145" x2="746" y2="108" class="ln" marker-end="url(#arr)"/>
+      <rect x="750" y="55" width="140" height="80" rx="8" class="gate"/>
+      <text x="820" y="78" text-anchor="middle" class="t">Ship only if</text>
+      <text x="820" y="97" text-anchor="middle" class="tm">no metric regresses</text>
+      <text x="820" y="113" text-anchor="middle" class="tm">false-pass ≤ baseline</text>
+      <text x="820" y="129" text-anchor="middle" class="tm">no infra-blocked pair</text>
+    </svg>
+    <div class="cap">The same loop that §8.2 applies to workflows, applied to the harness: a candidate runs beside the baseline, and it ships only when it doesn't regress. If any pair is blocked by an infrastructure failure, no headline number is published (fail-closed).</div>
+  </div>
+  <ul>
+    <li><b>Paired A/B</b> for every Forge change: same tasks, both arms, counterbalanced run order. The vault's <code>harness-evals</code> note records that pi rejected seeded shuffling because it biased the order.</li>
+    <li><b>Fail-closed headline:</b> if any pair is blocked by an infrastructure error, no aggregate number is published for that run.</li>
+    <li><b>Ablations</b> answer whether research and verification pay for themselves. For example, run ForgeBench without the research phase, or with L1 only, and compare.</li>
+    <li><b>Production feedback:</b> real-world failures, anonymized and with consent, become new ForgeBench tasks.</li>
+  </ul>
+</section>
+
+<!-- 12 -->
+<section id="examples">
+  <h2><span class="num">12</span>Worked examples</h2>
+  <p class="section-intro">What Forge should surface for the three example requests. The research findings below are the kind of claims the engine must find and cite at run time. Platform limits change, so Forge re-verifies them on every run instead of hardcoding them.</p>
+  <div class="tabs" role="tablist" aria-label="Examples">
+    <button role="tab" aria-selected="true" data-tab="ex-email">Email automation</button>
+    <button role="tab" aria-selected="false" data-tab="ex-x">Scheduled X posts</button>
+    <button role="tab" aria-selected="false" data-tab="ex-job">Job-search agent</button>
+  </div>
+  <div class="tabpanel active" id="ex-email">
+    <p><b>Request:</b> "Send follow-up emails to leads in my sheet 3 days after first contact."</p>
+    <div class="grid g2">
+      <div class="card blue"><h4>Research should find</h4><ul class="small">
+        <li>Since 2024, Gmail and Yahoo require bulk senders to have SPF, DKIM, and DMARC, one-click unsubscribe (RFC 8058), and a low spam-complaint rate (Google states 0.3% as the ceiling). Re-check at run time.</li>
+        <li>CAN-SPAM (US) requires a physical address and honoring opt-outs; GDPR and PECR consent rules apply to EU and UK recipients.</li>
+        <li>Practitioners warn that sending volume ramps up gradually on new domains or mailboxes.</li>
+        <li>Stop the sequence when the lead replies. This is the most common failure in naive sequences.</li>
+      </ul></div>
+      <div class="card"><h4>Ideal workflow</h4><ol class="small">
+        <li>Trigger: daily schedule</li>
+        <li>Read leads where <code>last_contact + 3d ≤ today</code> and status is not <code>replied</code> or <code>unsubscribed</code></li>
+        <li><b>Gap node:</b> check the inbox for replies since last contact, then update the status</li>
+        <li>LLM drafts the follow-up from the thread context</li>
+        <li>Guard: suppression list, personalization tokens filled, unsubscribe link present</li>
+        <li>Human approval (L1) or a send cap per day (L2)</li>
+        <li>Send with an idempotency key of <code>lead_id + step</code></li>
+        <li>Update the sheet; notify on bounces</li>
+      </ol></div>
+    </div>
+    <p class="small"><b>Key verification:</b> the ledger contains no email to any lead whose fixture thread has a reply; a fault injected after send leaves no duplicate; a mutation test sends a draft with an unfilled <code>{{first_name}}</code>, and the guard must catch it.</p>
+  </div>
+  <div class="tabpanel" id="ex-x">
+    <p><b>Request:</b> "Post my content calendar to X three times a day."</p>
+    <div class="grid g2">
+      <div class="card blue"><h4>Research should find</h4><ul class="small">
+        <li>X API access is tiered and paid, with posting limits that differ by tier. Read the current official docs at run time, and bind <code>rate_limit</code> to that claim.</li>
+        <li>X's automation rules prohibit posting duplicate or substantially similar content and spammy behavior. Check the current rules text.</li>
+        <li>Character limits differ by account type; draft to the contract's account tier.</li>
+        <li>Best practice: keep a buffer queue, avoid identical cadence across accounts, and keep a human kill switch.</li>
+      </ul></div>
+      <div class="card"><h4>Ideal workflow</h4><ol class="small">
+        <li>Schedule trigger in the user's timezone</li>
+        <li>Read the next queued row</li>
+        <li>LLM adapts it to the platform's length and voice rubric</li>
+        <li>Guard: no near-duplicate in 30 days (embedding similarity), links resolve, banned terms</li>
+        <li>Approval for the first 10 runs (L2)</li>
+        <li>Publish with idempotency and backoff on 429</li>
+        <li>Record the post ID; a weekly digest of performance</li>
+      </ol></div>
+    </div>
+    <p class="small"><b>Key verification:</b> a 7-day simulation yields exactly 15 posts on weekdays and 0 on weekends; the near-duplicate guard catches 100% of seeded paraphrases; the voice rubric pass rate is at least 0.9 across k=5 samples.</p>
+  </div>
+  <div class="tabpanel" id="ex-job">
+    <p><b>Request:</b> "Build me a job-searching agent that applies for me."</p>
+    <div class="grid g2">
+      <div class="card blue"><h4>Research should find</h4><ul class="small">
+        <li>Major platforms' terms (for example, LinkedIn's User Agreement) prohibit scraping and automated activity. Prefer official APIs, RSS or email job alerts, and ATS public job feeds where their terms allow.</li>
+        <li>Recruiters report that mass auto-applications hurt candidates. Tailored, fewer applications perform better, so Forge raises a <span class="pill risk">must</span> gap: "auto-submit" becomes "draft + approve."</li>
+        <li>Application tracking and follow-up timing are the parts of a job search most worth automating.</li>
+      </ul></div>
+      <div class="card"><h4>Ideal workflow (agent-kind root)</h4><ol class="small">
+        <li>Daily: ingest postings from permitted feeds</li>
+        <li>Deduplicate by canonical company and title</li>
+        <li>LLM scores fit against hard preferences (deterministic filter) and soft preferences (rubric)</li>
+        <li>For the top N: tailor resume bullets and draft a cover letter citing posting specifics</li>
+        <li>Morning digest with approve and skip buttons</li>
+        <li>On approval: open the application link with the drafts ready (the user submits)</li>
+        <li>Tracker plus follow-up reminder at day 7</li>
+      </ol></div>
+    </div>
+    <p class="small"><b>Key verification:</b> SC1 (hard-preference precision ≥ 0.8) against labeled fixture postings; SC2 has no duplicates across 30 simulated days; the cover-letter judge confirms 2+ specifics actually come from the posting (grounding check, not hallucination); 0 submissions appear in the ledger without an approval event.</p>
+  </div>
+</section>
+
+<!-- 13 -->
+<section id="cli">
+  <h2><span class="num">13</span>CLI experience</h2>
+<div class="terminal"><span class="p">$</span> forge new "post my content calendar to X 3x a day"
+<span class="d">● intake · matched recipe: social/x-posting@1.3</span>
+<span class="b">?</span> Which account tier? <span class="d">[free · basic · pro · not sure]</span>  <span class="g">basic</span>
+<span class="b">?</span> Approve posts before they go out? <span class="d">[always · first 10 · never]</span>  <span class="g">first 10</span>
+<span class="b">?</span> Where is the calendar?  <span class="g">Google Sheet "Content Q1"</span>
+<span class="d">  … 4 more · ambiguity 0 · 2 defaults assumed (shown in intent.yaml)</span>
+<span class="g">✔</span> intent.yaml signed
+
+<span class="d">● research · 6 facets · 31 claims (24 verified, 5 single-source, 2 rejected)</span>
+  gaps vs your request:
+  <span class="r">must </span> near-duplicate posts violate platform automation rules  → add guard
+  <span class="y">should</span> verify links before posting                            → add guard
+  <span class="y">should</span> notify on auth expiry                                  → add monitor
+<span class="b">?</span> Adopt all 3? <span class="g">yes</span>
+
+<span class="d">● design · 3 variants</span>
+  A conservative  score 0.81  $1.20/mo  ~15 approvals/wk
+  <span class="g">B balanced      score 0.88  $2.10/mo  10 approvals then 0</span>
+  C autonomous    score 0.74  $2.10/mo  0 approvals
+<span class="b">?</span> Pick variant <span class="g">B</span>
+
+<span class="d">● build → verify</span>
+  L0 lint            <span class="g">14/14</span>
+  L1 next_post       <span class="g">pass</span>   draft <span class="g">0.92</span> rubric · k5 <span class="g">0.86</span>   guard <span class="g">9/9 mutants</span>   publish <span class="g">6/6 error paths</span>
+  L2 edges           <span class="g">5/5</span>
+  L3 simulate 7d     <span class="g">15 posts · 0 dup · 2/2 failures notified</span>
+  L4 intent          <span class="y">SC3 warn</span> 2/12 drafts below voice rubric → fix loop (1/3) … <span class="g">pass</span>
+<span class="g">✔</span> verified · report: .forge/reports/verify-2026-11-27T10-04.html
+
+<span class="p">$</span> forge deploy --target local-cron</div>
+  <h3>Command surface</h3>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Command</th><th>Does</th></tr></thead>
+    <tbody>
+      <tr><td><code>forge new "&lt;goal&gt;"</code></td><td>Full pipeline, interactive, pausing at each gate</td></tr>
+      <tr><td><code>forge research | design | build | verify | simulate</code></td><td>Re-run a single phase; downstream artifacts are marked stale</td></tr>
+      <tr><td><code>forge verify --node draft --k 10</code></td><td>Verify one node with more samples</td></tr>
+      <tr><td><code>forge simulate --window 30d --faults</code></td><td>Longer simulation with fault injection</td></tr>
+      <tr><td><code>forge diff a b</code></td><td>Compare design variants side by side</td></tr>
+      <tr><td><code>forge deploy --target …</code> / <code>forge runs</code> / <code>forge logs</code></td><td>Deploy and observe</td></tr>
+      <tr><td><code>forge update "&lt;change&gt;"</code> / <code>forge history</code> / <code>forge rollback</code></td><td>Ship a new version through diff, impact analysis, scoped re-verify, shadow run, and canary (§8.2); show the version timeline; swap back to the previous pinned version</td></tr>
+      <tr><td><code>forge adopt ./existing-workflow</code></td><td>Import an n8n JSON file or a script, infer a spec, and verify it ("verify my existing automation")</td></tr>
+      <tr><td><code>forge exec --json --output-schema …</code></td><td>Headless; used by CI and ForgeBench</td></tr>
+      <tr><td><code>forge bench</code></td><td>Run ForgeBench against the current harness build</td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<!-- 14 -->
+<section id="safety">
+  <h2><span class="num">14</span>Safety &amp; trust</h2>
+  <div class="grid g2">
+    <div class="card red"><h4>Use policy</h4><ul class="small">
+      <li>Refuse workflows whose purpose is spam: unsolicited bulk messaging without consent, purchased lists, or evading spam filters.</li>
+      <li>Refuse platform manipulation: fake engagement, sockpuppet networks, or evading rate limits and bans.</li>
+      <li>Refuse scraping that a platform's terms forbid. Offer permitted alternatives instead.</li>
+      <li>Flag regulated domains (health, finance, legal advice in outputs) and require L1 autonomy for them.</li>
+    </ul></div>
+    <div class="card"><h4>Harness safety</h4><ul class="small">
+      <li>Phase-scoped permissions through agent profiles: the researcher can't write code, and the builder can't make live external writes.</li>
+      <li>The tool-call gate intercepts every <code>external_write</code> outside deploy, and fails closed.</li>
+      <li>Secrets are stored as references only; logs and reports are redacted.</li>
+      <li>Fetched web content is treated as untrusted data, never as instructions.</li>
+    </ul></div>
+    <div class="card"><h4>Autonomy levels</h4><ul class="small">
+      <li><b>L0</b> draft-only: outputs go to a review folder</li>
+      <li><b>L1</b> approve every external effect</li>
+      <li><b>L2</b> approve the first N runs, then auto, with monitors</li>
+      <li><b>L3</b> fully automatic with monitors and a kill switch. Not allowed for irreversible financial actions in v1.</li>
+    </ul></div>
+    <div class="card"><h4>Data handling</h4><ul class="small">
+      <li>The user's data (resume, leads) stays local unless a target requires otherwise, and Forge says so at design time.</li>
+      <li>LLM nodes declare which fields leave the machine.</li>
+      <li>ForgeBench tasks taken from production are anonymized and require opt-in.</li>
+    </ul></div>
+  </div>
+</section>
+
+<!-- 15 -->
+<section id="requirements">
+  <h2><span class="num">15</span>Requirements</h2>
+  <div class="table-wrap"><table>
+    <thead><tr><th>ID</th><th>Requirement</th><th>Priority</th></tr></thead>
+    <tbody>
+      <tr><td>F1</td><td>Interactive intake producing a valid <code>intent.yaml</code>; every success criterion is testable</td><td><span class="pill must">Must</span></td></tr>
+      <tr><td>F2</td><td>Parallel faceted research producing cited <code>claims.jsonl</code> with independent quote verification</td><td><span class="pill must">Must</span></td></tr>
+      <tr><td>F3</td><td>Gap analysis with adopt, reject, or defer decisions; a rejected <code>must</code> blocks unless overridden and logged</td><td><span class="pill must">Must</span></td></tr>
+      <tr><td>F4</td><td>Workflow Spec schema with node contracts, effects, reliability policy, and verify blocks; JSON Schema published</td><td><span class="pill must">Must</span></td></tr>
+      <tr><td>F5</td><td>L0 lint, all rules in §10.1</td><td><span class="pill must">Must</span></td></tr>
+      <tr><td>F6</td><td>TypeScript compile target with a runtime library (scheduler, retry, idempotency store, tracing)</td><td><span class="pill must">Must</span></td></tr>
+      <tr><td>F7</td><td>L1 tests per node kind, plus L2 edge tests and L3 simulation with a stub ledger and fake clock</td><td><span class="pill must">Must</span></td></tr>
+      <tr><td>F8</td><td>L4 traceability matrix, holistic judge, and user acceptance sample</td><td><span class="pill must">Must</span></td></tr>
+      <tr><td>F9</td><td>Budgeted fix loop with an explicit blocked report</td><td><span class="pill must">Must</span></td></tr>
+      <tr><td>F10</td><td>Readable HTML verification report</td><td><span class="pill must">Must</span></td></tr>
+      <tr><td>F11</td><td>Design variants in forked sessions with weighted scoring</td><td><span class="pill should">Should</span></td></tr>
+      <tr><td>F12</td><td>Local-cron deploy adapter plus monitors (success rate, cost, auth expiry, judge drift)</td><td><span class="pill should">Should</span></td></tr>
+      <tr><td>F13</td><td>ForgeBench with simulated-user personas and paired A/B runner</td><td><span class="pill should">Should</span></td></tr>
+      <tr><td>F14</td><td>n8n JSON and Agent SDK compile targets</td><td><span class="pill should">Should</span></td></tr>
+      <tr><td>F15</td><td><code>forge adopt</code> to import and verify existing automations</td><td><span class="pill could">Could</span></td></tr>
+      <tr><td>F16</td><td>Recipe promotion from recurring research claims, with human review</td><td><span class="pill could">Could</span></td></tr>
+    </tbody>
+  </table></div>
+  <h4>Non-functional</h4>
+  <ul>
+    <li><b>Resumability:</b> every phase can resume after a crash from <code>.forge/state.json</code>.</li>
+    <li><b>Determinism where possible:</b> scaffolding comes from templates; the LLM writes only what can't be templated.</li>
+    <li><b>Cost visibility:</b> build cost is shown live; projected run cost is shown at the design gate.</li>
+    <li><b>Latency target:</b> a simple workflow goes from intake to verified in under 15 minutes of wall time, excluding user think time.</li>
+  </ul>
+</section>
+
+<!-- 16 -->
+<section id="metrics">
+  <h2><span class="num">16</span>Success metrics</h2>
+  <div class="grid g3">
+    <div class="card accent"><h4>North star</h4><p><b>Verified-and-kept rate</b> after 14 days of production (§1)</p></div>
+    <div class="card"><h4>Quality</h4><ul class="small"><li>False-pass rate on ForgeBench (target &lt; 5%)</li><li>Hidden-requirement recall (target ≥ 0.8)</li><li>Citation support rate (target ≥ 0.95)</li></ul></div>
+    <div class="card"><h4>Efficiency</h4><ul class="small"><li>Questions per recovered requirement</li><li>Build cost per workflow</li><li>Fix-loop iterations per workflow</li></ul></div>
+  </div>
+  <p class="small muted">The targets are starting proposals. Set real targets after the first ForgeBench baseline.</p>
+</section>
+
+<!-- 17 -->
+<section id="roadmap">
+  <h2><span class="num">17</span>Roadmap</h2>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Milestone</th><th>Scope</th><th>Exit criterion</th></tr></thead>
+    <tbody>
+      <tr><td><b>M0 Skeleton</b></td><td><code>CoreAdapter</code> over the Claude Agent SDK; phase state machine; agent profiles; <code>.forge/</code> artifacts; Intent and Spec JSON Schemas; L0 lint</td><td>The hand-written x-posting spec passes and fails lint correctly</td></tr>
+      <tr><td><b>M1 Think</b></td><td>Intake interviewer; research subagents; claims plus quote verifier; gap analysis; design variants</td><td>Five sample requests produce signed intents and cited briefs</td></tr>
+      <tr><td><b>M2 Build + prove</b></td><td>TypeScript compiler and runtime; L1 per node kind; L2; L3 simulator with stub ledger; fix loop; HTML report</td><td>The three worked examples are verified end to end</td></tr>
+      <tr><td><b>M3 Measure</b></td><td>L4 judge and traceability; ForgeBench v0 (20 tasks, personas); A/B runner</td><td>Baseline scorecard published; false-pass rate known</td></tr>
+      <tr><td><b>M4 Ship</b></td><td>Local-cron deploy and monitors; recipe library (10 recipes); n8n target</td><td>First external users; north-star metric tracked</td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<!-- 18 -->
+<section id="risks">
+  <h2><span class="num">18</span>Risks &amp; open questions</h2>
+  <h3>Risks</h3>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Risk</th><th>Impact</th><th>Mitigation</th></tr></thead>
+    <tbody>
+      <tr><td>Judges pass workflows that are actually bad (false pass)</td><td><span class="pill risk">High</span></td><td>Deterministic checks first; state oracles; human calibration; track the false-pass rate as a release gate</td></tr>
+      <tr><td>Research is wrong or stale (API limits change)</td><td><span class="pill risk">High</span></td><td>Claim discipline, recency flags, spec bindings to claims, re-check on deploy</td></tr>
+      <tr><td>Verification cost exceeds the value for simple workflows</td><td><span class="pill warn">Med</span></td><td>Scale the ladder by risk: an L0-only fast path for read-only, low-blast workflows</td></tr>
+      <tr><td>Interview fatigue</td><td><span class="pill warn">Med</span></td><td>Question budget; recipe-based defaults; measure question efficiency</td></tr>
+      <tr><td>Core lock-in or billing changes</td><td><span class="pill warn">Med</span></td><td><code>CoreAdapter</code>; keep a pi adapter spike in M3</td></tr>
+      <tr><td>Connector breadth gap vs. Zapier and n8n</td><td><span class="pill warn">Med</span></td><td>Use MCP plus an n8n target to inherit n8n's connectors instead of competing on them</td></tr>
+      <tr><td>Misuse for spam or manipulation</td><td><span class="pill risk">High</span></td><td>Use policy (§14); intent classification at intake; ToS gaps are <code>must</code></td></tr>
+    </tbody>
+  </table></div>
+  <h3>Open questions</h3>
+  <ol>
+    <li>Should the first compile target be TypeScript (fully verifiable locally) or n8n (more accessible to non-developers)? This PRD proposes TypeScript first. Revisit after five user interviews.</li>
+    <li>Should Forge host a runtime eventually? That would enable real monitoring but changes the product into a platform.</li>
+    <li>What judge model mix keeps cost down and agreement up? Needs a measured experiment in M3.</li>
+    <li>Should recipes be community-contributed, and how are they reviewed and versioned?</li>
+    <li>How should credentials for live read probes be handled: an OS keychain, or the target platform's secret store?</li>
+  </ol>
+</section>
+
+<!-- 19 -->
+<section id="sources">
+  <h2><span class="num">19</span>Evidence &amp; sources</h2>
+  <h3>From this vault</h3>
+  <ul class="src">
+    <li>Must-have concept count (121 of 205 across pi, opencode, codex): vault run memory and the <code>tier:</code> frontmatter under <code>Concepts/</code>.</li>
+    <li><code>Concepts/10-platform/sdk-embedding.md</code>: pi <code>createAgentSession()</code>; codex SDKs as subprocess wrappers; opencode SDK with spawned server; the pi SDK leaves out codemode, tool_search, and MCP built-ins.</li>
+    <li><code>Concepts/10-platform/headless-rpc-mode.md</code>: pi RPC with 33 commands; <code>codex exec</code> with approvals forced to <code>never</code> and <code>--output-schema</code>.</li>
+    <li><code>Concepts/10-platform/harness-evals.md</code>: pi paired arms, deterministic and state-oracle grading, fail-closed reports, and the related failure notes.</li>
+    <li><code>Concepts/09-subagents/plan-mode.md</code>: opencode plan permissions (<code>packages/opencode/src/tool/plan.ts:67</code>); codex <code>&lt;proposed_plan&gt;</code>.</li>
+    <li><code>Concepts/08-state/durable-execution.md</code>, <code>Concepts/03-tools/crash-safe-tool-replay.md</code>: effect sandwich and replay policy.</li>
+    <li><code>Concepts/10-platform/spec-driven-agentic-development.md</code>: pi Pico5 spec and handoff; opencode v2 specs.</li>
+    <li>Also cited: <code>ask-user-tool</code>, <code>agent-profiles</code>, <code>task-owned-subagent</code>, <code>review-subagent</code>, <code>skill-progressive-disclosure</code>, <code>mcp-integration</code>, <code>deferred-tool-loading</code>, <code>tool-call-gate</code>, <code>permission-ruleset</code>, <code>structured-tool-output</code>, <code>constrained-tool-sampling</code>, <code>session-fork</code>, <code>git-worktree-isolation</code>, <code>persistent-goal-continuation</code>, <code>usage-cost-accounting</code>, <code>secret-handling</code>, <code>agent-event-stream</code>, <code>repeated-tool-call-detection</code>.</li>
+  </ul>
+  <h3>Web</h3>
+  <ul class="src">
+    <li><a href="https://blog.n8n.io/best-ai-workflow-automation-tools">n8n: best AI workflow automation tools</a></li>
+    <li><a href="https://composio.dev/content/top-ai-workflow-automation-tools-you-must-not-miss-in-2026">Composio: top AI workflow automation tools 2026</a></li>
+    <li><a href="https://www.gumloop.com/blog/best-ai-agent-builder">Gumloop: best AI agent builders 2026</a> (vendor-authored)</li>
+    <li><a href="https://www.activepieces.com/blog/best-ai-agent-builders.md">Activepieces: best AI agent builders 2026</a> (vendor-authored)</li>
+    <li><a href="https://resources.rework.com/tools/ai-agents/best-no-code-ai-agent-builders-2026">Rework: no-code AI agent builders ranked</a></li>
+    <li><a href="https://www.langchain.com/resources/llm-evaluation-framework">LangChain: LLM evaluation framework, trajectories vs. outputs</a></li>
+    <li><a href="https://arxiv.org/pdf/2605.18032">PROTEA: offline evaluation and refinement for multi-agent LLM workflows</a></li>
+    <li><a href="https://arxiv.org/pdf/2609.24890">OSWorld-Pro: process-based evaluation for computer-use agents</a></li>
+    <li><a href="https://arxiv.org/pdf/2605.14865">arXiv 2605.14865: holistic agent- and span-level evaluation</a></li>
+    <li><a href="https://arxiv.org/pdf/2610.03315">LiteTrajEval: rubric-guided trajectory evaluation for production agents</a></li>
+    <li><a href="https://arxiv.org/pdf/2602.17990">WorkflowPerturb: calibrated stress tests for workflow metrics</a></li>
+    <li><a href="https://arxiv.org/pdf/2508.02994">Agent-as-a-Judge evaluation</a></li>
+    <li><a href="https://arxiv.org/pdf/2507.12806">MCPEval: MCP-based deep evaluation for agents</a></li>
+    <li><a href="https://code.claude.com/docs/en/agent-sdk/overview.md">Claude Agent SDK overview</a></li>
+    <li><a href="https://anthropic.com/engineering/building-agents-with-the-claude-agent-sdk">Anthropic: building agents with the Claude Agent SDK</a></li>
+    <li><a href="https://www.augmentcode.com/guides/anthropic-agent-sdk-what-ships-vs-what-you-build">Augment: Agent SDK, what ships vs. what you build</a></li>
+    <li><a href="https://openrouter.ai/blog/tutorials/create-agent-harness-with-agent-sdk/">OpenRouter: create an agent harness with an Agent SDK</a></li>
+  </ul>
+  <p class="small muted">The email-deliverability and platform-terms statements in §12 come from general knowledge (Gmail/Yahoo bulk-sender requirements announced in late 2023 and enforced from 2024; CAN-SPAM; LinkedIn User Agreement). They weren't re-fetched for this draft. By design, Forge's research phase re-verifies them at run time.</p>
+</section>
+</main>
+</div>
+<script>
+(function () {
+  document.querySelectorAll('[role="tablist"]').forEach(function (list) {
+    var buttons = list.querySelectorAll('button[data-tab]');
+    buttons.forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        buttons.forEach(function (b) {
+          b.setAttribute('aria-selected', 'false');
+          var p = document.getElementById(b.dataset.tab);
+          if (p) p.classList.remove('active');
+        });
+        btn.setAttribute('aria-selected', 'true');
+        var panel = document.getElementById(btn.dataset.tab);
+        if (panel) panel.classList.add('active');
+      });
+    });
+  });
+  var root = document.documentElement;
+  var key = 'forge-prd-theme';
+  try { var saved = localStorage.getItem(key); if (saved) root.setAttribute('data-theme', saved); } catch (e) {}
+  document.getElementById('themeToggle').addEventListener('click', function () {
+    var cur = root.getAttribute('data-theme');
+    var dark = cur ? cur === 'dark' : window.matchMedia('(prefers-color-scheme: dark)').matches;
+    var next = dark ? 'light' : 'dark';
+    root.setAttribute('data-theme', next);
+    try { localStorage.setItem(key, next); } catch (e) {}
+  });
+})();
+</script>
+</body>
+</html>
