@@ -1,0 +1,1323 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Building Production-Ready Software — Repository, Architecture &amp; Engineering Guide</title>
+<style>
+  :root {
+    --bg: #0b0e14;
+    --surface: #12161f;
+    --surface-2: #181d29;
+    --surface-3: #1f2533;
+    --border: #2a3142;
+    --border-soft: #222838;
+    --text: #e6e9f0;
+    --text-dim: #9aa3b8;
+    --text-faint: #6b7387;
+    --accent: #5b8cff;
+    --accent-2: #7c5bff;
+    --accent-soft: rgba(91,140,255,0.12);
+    --green: #3ddc97;
+    --green-soft: rgba(61,220,151,0.12);
+    --amber: #ffb84d;
+    --amber-soft: rgba(255,184,77,0.12);
+    --red: #ff6b6b;
+    --red-soft: rgba(255,107,107,0.12);
+    --pink: #ff6bb5;
+    --pink-soft: rgba(255,107,181,0.12);
+    --cyan: #4dd6e0;
+    --cyan-soft: rgba(77,214,224,0.12);
+    --mono: "SFMono-Regular", "SF Mono", "JetBrains Mono", "Fira Code", Menlo, Consolas, "Liberation Mono", monospace;
+    --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    --radius: 12px;
+    --radius-sm: 8px;
+  }
+
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; scroll-padding-top: 20px; }
+  body {
+    margin: 0;
+    font-family: var(--sans);
+    background: var(--bg);
+    color: var(--text);
+    line-height: 1.65;
+    font-size: 15px;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+
+  /* ---------- Layout ---------- */
+  .layout { display: grid; grid-template-columns: 300px 1fr; min-height: 100vh; }
+
+  /* Sidebar */
+  .sidebar {
+    position: sticky; top: 0; height: 100vh; overflow-y: auto;
+    background: var(--surface);
+    border-right: 1px solid var(--border-soft);
+    padding: 24px 18px 60px;
+  }
+  .sidebar .brand {
+    font-size: 14px; font-weight: 700; letter-spacing: 0.02em;
+    margin-bottom: 6px; color: var(--text);
+    display: flex; align-items: center; gap: 8px;
+  }
+  .sidebar .brand .dot {
+    width: 10px; height: 10px; border-radius: 50%;
+    background: linear-gradient(135deg, var(--accent), var(--accent-2));
+    box-shadow: 0 0 12px var(--accent);
+  }
+  .sidebar .tagline { font-size: 12px; color: var(--text-faint); margin: 0 0 20px; }
+  .sidebar nav a {
+    display: block; color: var(--text-dim); font-size: 13px;
+    padding: 6px 10px; border-radius: 8px; margin-bottom: 1px;
+    border-left: 2px solid transparent;
+  }
+  .sidebar nav a:hover { color: var(--text); background: var(--surface-2); text-decoration: none; }
+  .sidebar nav a.active { color: var(--text); background: var(--surface-2); border-left-color: var(--accent); }
+  .sidebar nav .part {
+    font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.08em;
+    color: var(--text-faint); margin: 18px 0 6px; font-weight: 700;
+  }
+  .sidebar nav .part:first-child { margin-top: 0; }
+
+  /* Main */
+  .main { padding: 40px 56px 120px; max-width: 980px; }
+
+  .hero {
+    background: radial-gradient(1200px 500px at 20% -10%, rgba(91,140,255,0.16), transparent 60%),
+                radial-gradient(1000px 400px at 90% 0%, rgba(124,91,255,0.14), transparent 55%),
+                var(--surface);
+    border: 1px solid var(--border-soft);
+    border-radius: 18px;
+    padding: 44px 44px 38px;
+    margin-bottom: 40px;
+  }
+  .hero .kicker {
+    display: inline-block; font-size: 11px; font-weight: 700; letter-spacing: 0.14em;
+    text-transform: uppercase; color: var(--accent);
+    background: var(--accent-soft); padding: 5px 12px; border-radius: 999px; margin-bottom: 16px;
+  }
+  .hero h1 {
+    margin: 0 0 14px; font-size: 34px; line-height: 1.2; letter-spacing: -0.02em;
+  }
+  .hero h1 .grad { background: linear-gradient(100deg, #fff 10%, #a8c4ff 60%, #c9b8ff); -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; }
+  .hero p.lede { font-size: 16.5px; color: var(--text-dim); max-width: 720px; margin: 0 0 22px; }
+  .hero .meta { display: flex; flex-wrap: wrap; gap: 10px; }
+  .hero .chip {
+    font-size: 12px; color: var(--text-dim); background: var(--surface-2);
+    border: 1px solid var(--border); padding: 6px 12px; border-radius: 999px;
+  }
+
+  /* Section scaffolding */
+  section { margin-bottom: 56px; }
+  .section-head { border-bottom: 1px solid var(--border-soft); padding-bottom: 14px; margin-bottom: 26px; }
+  .section-head .num {
+    font-family: var(--mono); font-size: 12px; color: var(--accent); letter-spacing: 0.1em;
+  }
+  .section-head h2 { margin: 6px 0 8px; font-size: 26px; letter-spacing: -0.01em; }
+  .section-head p { color: var(--text-dim); margin: 0; font-size: 15px; }
+  h3 { font-size: 19px; margin: 34px 0 12px; letter-spacing: -0.01em; }
+  h4 { font-size: 15.5px; margin: 24px 0 8px; color: var(--text); }
+  p { color: var(--text-dim); }
+  p strong, li strong { color: var(--text); }
+  ul, ol { color: var(--text-dim); padding-left: 22px; }
+  li { margin-bottom: 7px; }
+
+  code {
+    font-family: var(--mono); font-size: 0.86em;
+    background: var(--surface-3); border: 1px solid var(--border);
+    padding: 1px 6px; border-radius: 6px; color: #cfe0ff;
+  }
+
+  pre {
+    background: #0d1017; border: 1px solid var(--border); border-radius: var(--radius);
+    padding: 18px 20px; overflow-x: auto; line-height: 1.55;
+  }
+  pre code { background: none; border: none; padding: 0; color: #d6deee; font-size: 12.5px; }
+  pre .c { color: #6b7387; font-style: italic; }
+  pre .k { color: #c9a6ff; }
+  pre .t { color: #5bd6ff; }
+  pre .s { color: #9be39b; }
+  pre .f { color: #ffd580; }
+
+  /* Cards */
+  .grid { display: grid; gap: 16px; }
+  .grid.cols-2 { grid-template-columns: 1fr 1fr; }
+  .grid.cols-3 { grid-template-columns: 1fr 1fr 1fr; }
+  .card {
+    background: var(--surface); border: 1px solid var(--border-soft);
+    border-radius: var(--radius); padding: 20px 22px;
+  }
+  .card h4 { margin-top: 0; }
+  .card .tag {
+    display: inline-block; font-size: 10.5px; font-weight: 700; letter-spacing: 0.06em;
+    text-transform: uppercase; padding: 3px 9px; border-radius: 6px; margin-bottom: 12px;
+  }
+  .tag.blue { color: var(--accent); background: var(--accent-soft); }
+  .tag.green { color: var(--green); background: var(--green-soft); }
+  .tag.amber { color: var(--amber); background: var(--amber-soft); }
+  .tag.red { color: var(--red); background: var(--red-soft); }
+  .tag.pink { color: var(--pink); background: var(--pink-soft); }
+  .tag.cyan { color: var(--cyan); background: var(--cyan-soft); }
+
+  /* Tables */
+  .table-wrap { overflow-x: auto; border: 1px solid var(--border-soft); border-radius: var(--radius); }
+  table { width: 100%; border-collapse: collapse; font-size: 13.5px; min-width: 560px; }
+  th, td { text-align: left; padding: 11px 14px; border-bottom: 1px solid var(--border-soft); vertical-align: top; }
+  th { background: var(--surface-2); color: var(--text); font-weight: 600; font-size: 12px; letter-spacing: 0.02em; }
+  tr:last-child td { border-bottom: none; }
+  td { color: var(--text-dim); }
+  td code { color: #cfe0ff; }
+  tr:hover td { background: rgba(91,140,255,0.03); }
+
+  /* Callouts */
+  .callout {
+    border-radius: var(--radius); padding: 16px 20px; margin: 20px 0;
+    border: 1px solid; font-size: 14px;
+  }
+  .callout .title { font-weight: 700; margin-bottom: 6px; display: flex; gap: 8px; align-items: center; }
+  .callout.info { background: var(--accent-soft); border-color: rgba(91,140,255,0.3); }
+  .callout.info .title { color: var(--accent); }
+  .callout.good { background: var(--green-soft); border-color: rgba(61,220,151,0.3); }
+  .callout.good .title { color: var(--green); }
+  .callout.warn { background: var(--amber-soft); border-color: rgba(255,184,77,0.3); }
+  .callout.warn .title { color: var(--amber); }
+  .callout.bad { background: var(--red-soft); border-color: rgba(255,107,107,0.3); }
+  .callout.bad .title { color: var(--red); }
+  .callout p { margin: 0; color: var(--text-dim); }
+
+  /* Principle banner */
+  .principle {
+    display: grid; grid-template-columns: 72px 1fr; gap: 20px; align-items: start;
+    background: var(--surface); border: 1px solid var(--border-soft);
+    border-radius: var(--radius); padding: 22px 24px; margin-bottom: 14px;
+  }
+  .principle .letter {
+    font-family: var(--mono); font-size: 30px; font-weight: 700; line-height: 1;
+    background: linear-gradient(135deg, var(--accent), var(--accent-2));
+    -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent;
+    text-align: center;
+  }
+  .principle h4 { margin: 0 0 6px; font-size: 17px; }
+  .principle p { margin: 0 0 8px; }
+  .principle p:last-child { margin-bottom: 0; }
+  .principle .in-repo { font-size: 12.5px; color: var(--text-faint); }
+
+  /* Flow diagram (pure CSS) */
+  .flow { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin: 18px 0; }
+  .flow .node {
+    background: var(--surface-2); border: 1px solid var(--border); border-radius: 10px;
+    padding: 10px 14px; font-size: 13px; text-align: center; min-width: 108px;
+  }
+  .flow .node b { display: block; color: var(--text); font-size: 13px; }
+  .flow .node span { display: block; color: var(--text-faint); font-size: 11px; }
+  .flow .arrow { color: var(--text-faint); font-size: 18px; }
+  .flow .node.hot { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+  .flow .node.err { border-color: var(--amber); }
+
+  /* Kbd */
+  .pill { font-size: 11px; font-family: var(--mono); background: var(--surface-3); border: 1px solid var(--border); padding: 2px 8px; border-radius: 6px; color: #cfe0ff; }
+
+  .toc-mini { columns: 2; gap: 32px; }
+  .toc-mini li { font-size: 13.5px; }
+
+  .foot { margin-top: 60px; padding-top: 24px; border-top: 1px solid var(--border-soft); color: var(--text-faint); font-size: 12.5px; }
+
+  @media (max-width: 900px) {
+    .layout { grid-template-columns: 1fr; }
+    .sidebar { position: relative; height: auto; border-right: none; border-bottom: 1px solid var(--border-soft); }
+    .main { padding: 28px 20px 80px; }
+    .grid.cols-2, .grid.cols-3 { grid-template-columns: 1fr; }
+    .principle { grid-template-columns: 1fr; }
+    .toc-mini { columns: 1; }
+  }
+</style>
+</head>
+<body>
+<div class="layout">
+
+  <!-- ===================== SIDEBAR ===================== -->
+  <aside class="sidebar">
+    <div class="brand"><span class="dot"></span> Production-Ready Engineering</div>
+    <p class="tagline">Repository structure, architecture, and the skills that build features.</p>
+    <nav id="nav">
+      <a href="#overview">Overview</a>
+      <div class="part">Part I · Repository</div>
+      <a href="#repo-anatomy">1. Repository anatomy</a>
+      <a href="#per-app-ownership">2. Per-app ownership &amp; deploys</a>
+      <div class="part">Part II · Backend architecture</div>
+      <a href="#layers">3. The layered stack</a>
+      <a href="#data-flow">4. Request data flow</a>
+      <a href="#naming">5. Naming &amp; file layout</a>
+      <div class="part">Part III · Design principles</div>
+      <a href="#solid">6. SOLID, applied</a>
+      <a href="#oop">7. OOP: a class for every concern</a>
+      <a href="#patterns">8. Design pattern catalogue</a>
+      <div class="part">Part IV · Validation &amp; errors</div>
+      <a href="#validation">9. Validation as its own layer</a>
+      <a href="#errors">10. Error handling as its own layer</a>
+      <div class="part">Part V · Frontend</div>
+      <a href="#frontend">11. Frontend architecture</a>
+      <div class="part">Part VI · Quality gates</div>
+      <a href="#testing">12. Testing strategy</a>
+      <a href="#done">13. Definition of done &amp; review</a>
+      <a href="#governance">14. Repository governance</a>
+      <div class="part">Part VII · The skill system</div>
+      <a href="#skills-overview">15. The skill &amp; orchestration system</a>
+      <a href="#codegen-skills">16. Code-scaffolding skills</a>
+      <a href="#feature-lifecycle">17. Feature lifecycle skills</a>
+      <a href="#spec-generation">18. Spec generation pipeline</a>
+      <a href="#worktree-flow">19. Worktree → TDD → execution</a>
+      <a href="#review-insight">20. Review &amp; insight</a>
+      <a href="#rfc">21. RFC &amp; architecture</a>
+      <a href="#ddd">22. Domain-driven design</a>
+      <a href="#orchestration">23. Orchestration</a>
+      <div class="part">Part VIII · Navigation</div>
+      <a href="#onboarding">24. Onboarding a new engineer</a>
+      <a href="#quickref">25. Quick reference</a>
+    </nav>
+  </aside>
+
+  <!-- ===================== MAIN ===================== -->
+  <main class="main">
+
+    <!-- HERO -->
+    <div class="hero">
+      <span class="kicker">Engineering Reference</span>
+      <h1>Building <span class="grad">production-ready software</span><br/>that a new engineer can navigate</h1>
+      <p class="lede">
+        A distilled guide to structuring and maintaining a large, multi-application codebase the way
+        high-performing teams do: a layered backend with a class per concern, validation and error
+        handling as first-class layers of their own, SOLID and design patterns applied throughout, and a
+        scripted skill-and-orchestration system that turns a product requirement into reviewed, tested,
+        merge-ready code.
+      </p>
+      <div class="meta">
+        <span class="chip">Layered backend</span>
+        <span class="chip">SOLID + OOP</span>
+        <span class="chip">Design patterns</span>
+        <span class="chip">TDD</span>
+        <span class="chip">Agent skills &amp; orchestration</span>
+        <span class="chip">Domain-driven design</span>
+      </div>
+    </div>
+
+    <!-- OVERVIEW -->
+    <section id="overview">
+      <div class="section-head">
+        <span class="num">INTRODUCTION</span>
+        <h2>How to read this guide</h2>
+        <p>Everything here is a principle you can check against code. If a rule cannot be verified in review, it does not belong here.</p>
+      </div>
+      <p>
+        The guide is organised into eight parts. <strong>Parts I–VI</strong> describe the shape of a healthy
+        repository and the architecture that makes it navigable. <strong>Part VII</strong> describes the skill and
+        orchestration layer that automates the work of building a feature end-to-end. <strong>Part VIII</strong> is
+        for the person joining the team.
+      </p>
+      <div class="grid cols-3">
+        <div class="card">
+          <span class="tag blue">Principle 1</span>
+          <h4>One kind of code, one home</h4>
+          <p>Every concern — business logic, data access, mapping, validation, errors, tests — has exactly one folder, so a reader always knows where a change belongs.</p>
+        </div>
+        <div class="card">
+          <span class="tag green">Principle 2</span>
+          <h4>A class per concern</h4>
+          <p>Each functionality, each verification, each error, each validation gets its own class (or interface + implementation), never a grab-bag file.</p>
+        </div>
+        <div class="card">
+          <span class="tag amber">Principle 3</span>
+          <h4>Follow the repo, not a preference</h4>
+          <p>Model every change on a reference example that already exists. There is no second way to do something the repo already does one way.</p>
+        </div>
+      </div>
+      <div class="callout info">
+        <div class="title">The core idea</div>
+        <p>
+          When a reader opens a pull request, they should be able to follow the <strong>actual implementation
+          logic</strong> on a clean, straight path, while validation, mapping and error handling sit in dedicated,
+          well-named classes that they can inspect separately. Separating the "happy path" from the
+          cross-cutting concerns is what makes a large codebase readable.
+        </p>
+      </div>
+    </section>
+
+    <!-- ================= PART I ================= -->
+    <section id="repo-anatomy">
+      <div class="section-head">
+        <span class="num">PART I · 1</span>
+        <h2>Repository anatomy</h2>
+        <p>A monorepo of independently deployable applications, with a shared contract that everyone reads before writing.</p>
+      </div>
+
+      <p>
+        A production codebase is a <strong>monorepo of a few independently deployable applications</strong>. Each app
+        builds, tests and deploys on its own, but they live together so a change that crosses the boundary
+        (a new API field that the UI reads, a route the docs describe) is a single pull request, reviewed once.
+      </p>
+
+      <div class="flow">
+        <div class="node hot"><b>API server</b><span>GraphQL + REST</span></div>
+        <div class="arrow">→</div>
+        <div class="node"><b>Worker</b><span>jobs + cron</span></div>
+        <div class="arrow">→</div>
+        <div class="node"><b>Web UI</b><span>App Router</span></div>
+        <div class="arrow">→</div>
+        <div class="node"><b>Docs site</b><span>product docs</span></div>
+      </div>
+
+      <h3>The folder contract</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Path</th><th>What lives there</th><th>Why</th></tr></thead>
+          <tbody>
+            <tr><td><code>apps/backend</code></td><td>API server + worker: models, repositories, services, mappers, resolvers, handlers, errors, migrations</td><td>One module, two binaries; all business rules in one place</td></tr>
+            <tr><td><code>apps/ui</code></td><td>Web app: pages, API documents, state slices, components, types, tests</td><td>Thin client; no business rules, only presentation and state</td></tr>
+            <tr><td><code>apps/docs</code></td><td>Product documentation site</td><td>Customer-facing docs, not engineering notes</td></tr>
+            <tr><td><code>deploy/</code></td><td>Local reverse-proxy and environment config</td><td>Routing between apps mirrors production</td></tr>
+            <tr><td><code>docs/</code> (rfcs, design)</td><td>Architecture decisions and feature design notes</td><td>Decisions are recorded, not lost in chat</td></tr>
+            <tr><td><code>.github/</code>, <code>.githooks/</code></td><td>CI workflows, deploy workflows, the pre-commit hook</td><td>Gates run automatically, identically, every time</td></tr>
+            <tr><td><code>.claude/</code></td><td>Rules, skills, agents, hooks, permissions</td><td>The encoded knowledge of how this repo is built</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="callout good">
+        <div class="title">A shared contract, stated as checkable rules</div>
+        <p>
+          The repository keeps a single contract file that every human and every agent reads before changing
+          anything. Rules are phrased so they can be <em>checked in review</em> — "a status write is a guarded
+          single-statement update" — never as vague aspirations. A rule lives in exactly one place, never two.
+        </p>
+      </div>
+
+      <h3>The map each app exposes</h3>
+      <p>Every app ships its own guide: a repo map (what goes where), reference examples (model this change on that file), shared code to reuse, deliberate repetition that stays inline, and the list of generated files that must never be hand-edited.</p>
+      <div class="grid cols-3">
+        <div class="card">
+          <span class="tag blue">Reference examples</span>
+          <p>For each kind of change there is a named "model it on this" file, so a new contributor copies a proven shape instead of inventing one.</p>
+        </div>
+        <div class="card">
+          <span class="tag green">Shared code to reuse</span>
+          <p>Context objects, scoped data access, the error→HTTP mapper, the job pusher, the logger — listed explicitly so nothing is rebuilt.</p>
+        </div>
+        <div class="card">
+          <span class="tag amber">Deliberate repetition</span>
+          <p>Some patterns stay inline on purpose (a constructor per base file). The guide names them so a reviewer knows not to "DRY" them away.</p>
+        </div>
+      </div>
+    </section>
+
+    <section id="per-app-ownership">
+      <div class="section-head">
+        <span class="num">PART I · 2</span>
+        <h2>Per-app ownership and deploys</h2>
+        <p>Each app owns its lifecycle; a change to one app never redeploys another.</p>
+      </div>
+      <p>
+        Every deploy workflow tags its image with the <strong>last commit that touched that app</strong> (excluding
+        docs and notes), so a backend-only change never triggers a frontend rebuild, and vice-versa. CI jobs skip
+        when their app is unchanged, which lets every app's checks be <em>required</em> without slowing unrelated PRs.
+      </p>
+      <div class="callout info">
+        <div class="title">Why this matters for navigation</div>
+        <p>When ownership is per-app and per-commit, a reader can ask "which app does this change belong to?" and get an unambiguous answer from the diff alone. Cross-app changes are the exception, and they are explicitly flagged as one PR.</p>
+      </div>
+    </section>
+
+    <!-- ================= PART II ================= -->
+    <section id="layers">
+      <div class="section-head">
+        <span class="num">PART II · 3</span>
+        <h2>The layered stack</h2>
+        <p>Each kind of code has one home. The stack reads top to bottom and never skips a layer.</p>
+      </div>
+
+      <div class="flow">
+        <div class="node"><b>Resolver / Handler</b><span>parse input · call service</span></div>
+        <div class="arrow">→</div>
+        <div class="node hot"><b>Service</b><span>validation · decisions · workflow</span></div>
+        <div class="arrow">→</div>
+        <div class="node"><b>Repository</b><span>queries only</span></div>
+        <div class="arrow">→</div>
+        <div class="node"><b>Model</b><span>data shape</span></div>
+      </div>
+      <p style="text-align:center; color:var(--text-faint); font-size:12.5px; margin-top:-8px;">
+        mappers translate between layers · errors live beside every layer · requests/DTOs bound the edges
+      </p>
+
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Layer</th><th>Home</th><th>Responsibility (and nothing else)</th></tr></thead>
+          <tbody>
+            <tr><td><strong>Resolvers / Handlers</strong></td><td><code>graph/resolvers</code>, <code>handlers</code></td><td>Parse input, validate with request structs, call a service, map the result back</td></tr>
+            <tr><td><strong>Services</strong></td><td><code>services</code></td><td>Business logic: validation decisions, workflows, orchestration, logging, error wrapping</td></tr>
+            <tr><td><strong>Repositories</strong></td><td><code>repositories</code></td><td>GORM/SQL queries and nothing else — no business logic, no logging</td></tr>
+            <tr><td><strong>Mappers</strong></td><td><code>mappers</code></td><td>Struct-to-struct translation between layers, via named functions</td></tr>
+            <tr><td><strong>Models</strong></td><td><code>models/tenant</code>, <code>models/master</code></td><td>Data shape, GORM tags, enums, model helpers</td></tr>
+            <tr><td><strong>Requests</strong></td><td><code>requests</code></td><td>Input structs with validation tags — the inbound boundary</td></tr>
+            <tr><td><strong>DTOs</strong></td><td><code>dtos</code></td><td>Response shapes — the outbound boundary (never return models)</td></tr>
+            <tr><td><strong>Errors</strong></td><td><code>errors</code></td><td>Typed domain errors and the error→HTTP mapper</td></tr>
+            <tr><td><strong>Config / context / log / storage</strong></td><td><code>config</code>, <code>context</code>, <code>log</code>, <code>storage</code></td><td>Cross-cutting plumbing, one interface each</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="callout bad">
+        <div class="title">Anti-pattern: a layer doing someone else's job</div>
+        <p>Resolvers that contain business logic, repositories that log or validate, services that reach for the database directly, or handlers that return models instead of DTOs. Each of these makes the code un-navigable because a reader cannot trust the layer's name.</p>
+      </div>
+    </section>
+
+    <section id="data-flow">
+      <div class="section-head">
+        <span class="num">PART II · 4</span>
+        <h2>Request data flow</h2>
+        <p>Dependencies flow in through constructors; data flows down one layer at a time.</p>
+      </div>
+      <p>
+        A request moves <strong>resolver → service → repository → database</strong>, with mappers translating at the
+        boundaries. Services receive their dependencies (repositories, other services, audit, storage) through a
+        <strong>constructor</strong>, and carry request-scoped data (account, logger, db handles) in a context object.
+        This is dependency injection by hand — no framework magic, just explicit wiring in base files.
+      </p>
+      <pre><code><span class="c">// Service interface — small, named for the domain</span>
+<span class="k">type</span> <span class="t">PriorityService</span> <span class="k">interface</span> {
+    <span class="f">WithContext</span>(ctx *BaseContext) PriorityService
+    <span class="f">GetByID</span>(id uuid.UUID) (*Priority, <span class="k">error</span>)
+    <span class="f">Create</span>(req *PriorityRequest) (*Priority, <span class="k">error</span>)
+}
+
+<span class="c">// Factory constructor — dependencies injected, context defaulted</span>
+<span class="k">func</span> <span class="f">NewPriorityService</span>(repo PriorityRepository, audit AuditService) PriorityService {
+    <span class="k">return</span> &amp;priorityService{
+        repo:  repo,
+        audit: audit,
+        ctx:   NewBaseContext(context.Background()),
+    }
+}
+
+<span class="c">// WithContext re-wires per request; returns the same interface</span>
+<span class="k">func</span> (s *priorityService) <span class="f">WithContext</span>(ctx *BaseContext) PriorityService {
+    s.ctx = ctx
+    <span class="k">return</span> s
+}</code></pre>
+      <div class="callout good">
+        <div class="title">Pass what you already fetched</div>
+        <p>When the flow already holds a row or an API response, pass it on — signatures take the data they need, not an ID they would re-fetch. Fetch lists in one query, never inside a loop.</p>
+      </div>
+    </section>
+
+    <section id="naming">
+      <div class="section-head">
+        <span class="num">PART II · 5</span>
+        <h2>Naming and file layout</h2>
+        <p>A file name tells you the domain and the layer at a glance.</p>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Convention</th><th>Shape</th><th>Example</th></tr></thead>
+          <tbody>
+            <tr><td>Domain + layer</td><td><code>&lt;domain&gt;.&lt;layer&gt;.go</code></td><td><code>priority.service.go</code></td></tr>
+            <tr><td>Errors</td><td><code>&lt;domain&gt;_errors.go</code></td><td><code>priority_errors.go</code></td></tr>
+            <tr><td>GraphQL schema</td><td><code>&lt;domain&gt;.graphqls</code></td><td><code>priorities.graphqls</code></td></tr>
+            <tr><td>Resolver</td><td><code>&lt;domain&gt;s.resolvers.go</code></td><td><code>priorities.resolvers.go</code></td></tr>
+            <tr><td>Request / DTO</td><td><code>&lt;domain&gt;.request.go</code> / <code>&lt;domain&gt;.dto.go</code></td><td><code>priority.request.go</code></td></tr>
+            <tr><td>Job</td><td><code>&lt;name&gt;.job.go</code></td><td><code>prune_feature_data.job.go</code></td></tr>
+            <tr><td>Large domain split</td><td><code>&lt;domain&gt;_&lt;what&gt;.service.go</code></td><td><code>test_case_bulk_actions.service.go</code></td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>
+        A large domain splits by function into <code>&lt;domain&gt;_&lt;what&gt;</code> files, each with its own
+        interface, struct and constructor; the core CRUD file keeps the basic operations. This is the
+        "class per concern" idea applied to file layout.
+      </p>
+    </section>
+
+    <!-- ================= PART III ================= -->
+    <section id="solid">
+      <div class="section-head">
+        <span class="num">PART III · 6</span>
+        <h2>SOLID, applied</h2>
+        <p>Each principle is not an abstraction here — it is a concrete, checkable rule in the code.</p>
+      </div>
+
+      <div class="principle">
+        <div class="letter">S</div>
+        <div>
+          <h4>Single Responsibility</h4>
+          <p>Each class and each function does one thing. A function whose description needs "and" is split. Repositories hold queries only; services validate, decide, log and wrap errors; mappers only translate.</p>
+          <p class="in-repo">In the repo: layers have one home each; large domains split into <code>domain_what.service.go</code>.</p>
+        </div>
+      </div>
+
+      <div class="principle">
+        <div class="letter">O</div>
+        <div>
+          <h4>Open / Closed</h4>
+          <p>Code is open for extension, closed for modification. A new domain, a new error type, a new storage backend, or a new job adds a file — it does not edit a central switch or a shared enum-of-everything.</p>
+          <p class="in-repo">In the repo: new domains are added wholesale; error types are added per-domain, never a single giant error file.</p>
+        </div>
+      </div>
+
+      <div class="principle">
+        <div class="letter">L</div>
+        <div>
+          <h4>Liskov Substitution</h4>
+          <p>Any implementation of an interface is a drop-in replacement for another. The service interface is satisfied by a struct the caller never sees, so tests can substitute a fake repository or a fake audit service.</p>
+          <p class="in-repo">In the repo: services depend on interfaces (<code>PriorityRepository</code>), never concrete types.</p>
+        </div>
+      </div>
+
+      <div class="principle">
+        <div class="letter">I</div>
+        <div>
+          <h4>Interface Segregation</h4>
+          <p>Interfaces stay small and purpose-built. An error can implement <code>StatusCoder</code> (its HTTP status) and <code>TypedError</code> (its machine-readable code) independently — a caller asks only for what it needs.</p>
+          <p class="in-repo">In the repo: <code>StatusCoder</code>, <code>TypedError</code>, and per-domain service/repository interfaces are tiny and orthogonal.</p>
+        </div>
+      </div>
+
+      <div class="principle">
+        <div class="letter">D</div>
+        <div>
+          <h4>Dependency Inversion</h4>
+          <p>High-level modules (services) depend on abstractions (repository interfaces), not on the ORM or the database. Dependencies are injected through constructors, so wiring is explicit and testable.</p>
+          <p class="in-repo">In the repo: <code>NewPriorityService(repo PriorityRepository, ...)</code> — the service never imports a concrete repository struct.</p>
+        </div>
+      </div>
+    </section>
+
+    <section id="oop">
+      <div class="section-head">
+        <span class="num">PART III · 7</span>
+        <h2>Object-oriented design: a class for every concern</h2>
+        <p>Encapsulation, abstraction, composition and polymorphism — even in a language that prefers embedding to inheritance.</p>
+      </div>
+      <p>
+        The guiding rule the whole codebase follows: <strong>for every functionality, verification, validation and
+        error-handling step, there is a dedicated class (a struct plus its interface), never a loose bag of
+        functions.</strong> This is what lets a reader skip the validation and error handling when they want the
+        implementation logic, and find them instantly when they don't.
+      </p>
+
+      <div class="grid cols-2">
+        <div class="card">
+          <span class="tag blue">Encapsulation</span>
+          <h4>Private state, explicit wiring</h4>
+          <p>Implementation structs are unexported and hold their dependencies privately. The only way to configure them is the constructor and <code>WithContext</code>, so a caller cannot reach in and mutate state.</p>
+        </div>
+        <div class="card">
+          <span class="tag green">Composition over inheritance</span>
+          <h4>Embedded base types</h4>
+          <p>Models embed a <code>BaseModel</code> (id, timestamps, account). Repositories embed an <code>AccountScopedRepository</code> that enforces tenant scoping. A job embeds <code>BaseJob</code> for retry/queue defaults. Sharing is by embedding, not deep inheritance trees.</p>
+        </div>
+        <div class="card">
+          <span class="tag amber">Abstraction</span>
+          <h4>Small interfaces</h4>
+          <p>Every layer's contract is an interface: <code>PriorityService</code>, <code>PriorityRepository</code>. The concrete type is invisible to callers, which is what makes the layers swappable and testable.</p>
+        </div>
+        <div class="card">
+          <span class="tag pink">Polymorphism</span>
+          <h4>One interface, many behaviours</h4>
+          <p>Storage is one interface with two backends (object storage vs local). Logging adapts third-party loggers to one interface. Errors each render their own message but travel as the <code>error</code> type.</p>
+        </div>
+      </div>
+
+      <h3>The "separate everything" checklist</h3>
+      <p>When reading a domain, each of these is its own file, so the reader can open exactly the slice they care about:</p>
+      <ul>
+        <li><strong>Model</strong> — data shape and helpers, <em>no logic</em></li>
+        <li><strong>Repository</strong> — the queries, <em>no decisions</em></li>
+        <li><strong>Service</strong> — the decisions, validation and workflow</li>
+        <li><strong>Mapper</strong> — the translations between layers</li>
+        <li><strong>Errors</strong> — every failure this domain can produce, as typed classes with constructors</li>
+        <li><strong>Request</strong> — the inbound validation struct</li>
+        <li><strong>DTO</strong> — the outbound response shape</li>
+        <li><strong>Resolver / Handler</strong> — the thin entry point</li>
+        <li><strong>Schema</strong> — the API contract (generated code never hand-edited)</li>
+        <li><strong>Tests</strong> — beside the code, one per behaviour</li>
+      </ul>
+    </section>
+
+    <section id="patterns">
+      <div class="section-head">
+        <span class="num">PART III · 8</span>
+        <h2>Design pattern catalogue</h2>
+        <p>The patterns the codebase relies on, where each lives, and what problem each solves.</p>
+      </div>
+
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Pattern</th><th>Where it lives</th><th>What it solves</th></tr></thead>
+          <tbody>
+            <tr><td><strong>Factory method</strong></td><td><code>New{Domain}Service</code>, <code>New{Domain}Repository</code> constructors</td><td>Centralises wiring; the caller never builds the struct by hand</td></tr>
+            <tr><td><strong>Repository</strong></td><td><code>repositories/</code></td><td>Isolates data access behind an interface; scopes tenant data</td></tr>
+            <tr><td><strong>Data mapper</strong></td><td><code>mappers/</code></td><td>Translates between request → model → GraphQL without polluting either</td></tr>
+            <tr><td><strong>Strategy</strong></td><td><code>storage/</code> (one interface, two backends)</td><td>Swap behaviour (object store vs local) without changing callers</td></tr>
+            <tr><td><strong>Adapter</strong></td><td>logger / cache adapters</td><td>Wraps third-party loggers and caches to one interface</td></tr>
+            <tr><td><strong>Decorator / wrapper</strong></td><td>audit service wrapping create/update/delete</td><td>Adds a side effect (audit log) without touching core logic</td></tr>
+            <tr><td><strong>Template method</strong></td><td><code>BaseJob</code>, <code>AccountScopedRepository</code></td><td>Fixes the skeleton (retry, queue, transaction) and lets subclasses vary the details</td></tr>
+            <tr><td><strong>Command</strong></td><td>jobs and crons</td><td>Turns an action into an object that can be queued, retried, scheduled</td></tr>
+            <tr><td><strong>Observer / pub-sub</strong></td><td>in-process events</td><td>Side effects (notifications) fire in the pod, decoupled from the writer</td></tr>
+            <tr><td><strong>Singleton (scoped)</strong></td><td>package-level HTTP clients, logger</td><td>One reusable client with a timeout; avoids per-request connection leaks</td></tr>
+            <tr><td><strong>Chain of responsibility</strong></td><td>auth/request middleware</td><td>Each middleware handles one concern and passes the request along</td></tr>
+            <tr><td><strong>Dependency injection</strong></td><td>constructor + <code>WithContext</code></td><td>Explicit wiring, no framework, fully testable</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="callout info">
+        <div class="title">The factory pattern is the backbone</div>
+        <p>
+          Every service, repository, and job is produced by a named constructor. This is the "factory" that makes
+          the system composable: the base files wire the whole graph once, and every other layer simply consumes
+          the interface the factory returns.
+        </p>
+      </div>
+    </section>
+
+    <!-- ================= PART IV ================= -->
+    <section id="validation">
+      <div class="section-head">
+        <span class="num">PART IV · 9</span>
+        <h2>Validation as its own layer</h2>
+        <p>Input is validated at the boundary with dedicated structs; business rules are validated in the service. Neither pollutes the core logic.</p>
+      </div>
+
+      <p>
+        Validation is split by <em>where the rule belongs</em>, and each kind has its own home so the
+        implementation logic stays clean:
+      </p>
+      <ul>
+        <li><strong>Structural validation</strong> — format, required fields, types — lives in <strong>request structs</strong> with declarative validation tags, enforced in the handler/resolver <em>before</em> the service is called.</li>
+        <li><strong>Business validation</strong> — uniqueness, "a built-in value cannot be deleted", cross-entity guards — lives in <strong>dedicated service methods</strong> that return typed errors.</li>
+      </ul>
+
+      <pre><code><span class="c">// Inbound request struct: structural validation at the boundary</span>
+<span class="k">type</span> <span class="t">PriorityRequest</span> <span class="k">struct</span> {
+    ID    *uuid.UUID <span class="s">`json:"id"`</span>
+    Name  <span class="k">string</span>     <span class="s">`json:"name" validate:"required,max=120"`</span>
+    Alias <span class="k">string</span>     <span class="s">`json:"alias" validate:"omitempty,max=120"`</span>
+    Order *<span class="k">int</span>       <span class="s">`json:"order,omitempty"`</span>
+}
+
+<span class="c">// Business validation: a dedicated, named service method</span>
+<span class="k">func</span> (s *priorityService) <span class="f">guardNameOrAliasUnique</span>(name, alias <span class="k">string</span>) <span class="k">error</span> {
+    exists, err := s.repo.<span class="f">ExistsByName</span>(name)
+    <span class="k">if</span> err != <span class="k">nil</span> { <span class="k">return</span> err }
+    <span class="k">if</span> exists { <span class="k">return</span> errors.<span class="f">NameAlreadyExists</span>() }
+    <span class="c">// ...</span>
+    <span class="k">return</span> <span class="k">nil</span>
+}</code></pre>
+
+      <div class="callout good">
+        <div class="title">Reading the implementation is easy because validation is elsewhere</div>
+        <p>
+          The core create/update logic is a handful of straight lines. The checks live in named guard methods and
+          request structs, so a reader who wants the "happy path" reads it uninterrupted, and a reader who wants
+          the rules opens the guards.
+        </p>
+      </div>
+    </section>
+
+    <section id="errors">
+      <div class="section-head">
+        <span class="num">PART IV · 10</span>
+        <h2>Error handling as its own layer</h2>
+        <p>A dedicated errors package, one file per domain, with typed errors that know their own HTTP status. Handling is centralised and never inline.</p>
+      </div>
+
+      <p>
+        Error handling is not sprinkled through the code — it is a <strong>first-class package</strong>. Each domain gets
+        its own error file containing a typed error class per failure, each with a constructor. This is the
+        "separate repository for validation, handling and error handling" the codebase enforces.
+      </p>
+
+      <h3>Typed domain errors</h3>
+      <pre><code><span class="c">// One file per domain: priority_errors.go</span>
+<span class="k">type</span> <span class="t">ErrNotFound</span> <span class="k">struct</span> { ID <span class="k">string</span> }
+<span class="k">func</span> (e ErrNotFound) <span class="f">Error</span>() <span class="k">string</span> { <span class="k">return</span> fmt.Sprintf(<span class="s">"priority not found: %s"</span>, e.ID) }
+
+<span class="k">type</span> <span class="t">ErrCreate</span> <span class="k">struct</span> { Err <span class="k">error</span> }
+<span class="k">func</span> (e ErrCreate) <span class="f">Error</span>() <span class="k">string</span> { <span class="k">return</span> fmt.Sprintf(<span class="s">"error creating priority: %v"</span>, e.Err) }
+<span class="k">func</span> (e ErrCreate) <span class="f">Unwrap</span>() <span class="k">error</span> { <span class="k">return</span> e.Err }   <span class="c">// survive errors.As</span>
+
+<span class="c">// Constructors keep the error package the single source of truth</span>
+<span class="k">func</span> <span class="f">NewErrGettingIconURL</span>(ID <span class="k">string</span>, err <span class="k">error</span>) <span class="k">error</span> {
+    <span class="k">return</span> &amp;ErrGettingIconURL{ID: ID, Err: err}
+}</code></pre>
+
+      <h3>Errors that know their own HTTP status</h3>
+      <p>
+        Instead of a giant switch that maps error → status code (which drifts out of sync), the error itself
+        implements a small interface. The central handler asks the error how to respond. This keeps the mapping
+        local to the error and open for extension.
+      </p>
+      <pre><code><span class="c">// A domain error can opt into knowing its own status code</span>
+<span class="k">type</span> <span class="t">StatusCoder</span> <span class="k">interface</span> { <span class="f">Status</span>() <span class="k">int</span> }
+
+<span class="c">// Central handler: no per-domain switch, asks the error instead</span>
+<span class="k">func</span> <span class="f">handleError</span>(err <span class="k">error</span>, c Context) {
+    <span class="k">if</span> sc, ok := err.(StatusCoder); ok {
+        c.JSON(sc.<span class="f">Status</span>(), ErrorResponse{Message: err.Error()})
+        <span class="k">return</span>
+    }
+    c.JSON(500, ErrorResponse{Message: <span class="s">"internal server error"</span>})
+}</code></pre>
+
+      <div class="callout good">
+        <div class="title">Rules that make the error layer work</div>
+        <p>
+          Services return typed errors, never raw ORM/database errors. On a failure path, the service logs
+          <em>and</em> returns the typed error — logging is in addition, never instead. A failed state write always
+          returns; a log line records and handles nothing.
+        </p>
+      </div>
+
+      <div class="callout bad">
+        <div class="title">What this layer forbids</div>
+        <p>Raw <code>fmt.Errorf</code> for domain failures, an error string returned from the repository that a service re-prints, a handler that swallows an error, or a giant central switch of every domain's error strings.</p>
+      </div>
+    </section>
+
+    <!-- ================= PART V ================= -->
+    <section id="frontend">
+      <div class="section-head">
+        <span class="num">PART V · 11</span>
+        <h2>Frontend architecture</h2>
+        <p>A thin client: presentation, state and API calls — never business rules — each in its own layer.</p>
+      </div>
+
+      <p>
+        The web app mirrors the backend's discipline. Data flows
+        <strong>component → slice thunk → API client → GraphQL document</strong>, and components never call the API
+        directly. Every concern has one home:
+      </p>
+
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Concern</th><th>Home</th><th>Rule</th></tr></thead>
+          <tbody>
+            <tr><td>Pages</td><td><code>src/app/</code></td><td>Route structure; server/client split where needed</td></tr>
+            <tr><td>API documents</td><td><code>src/api/queries</code>, <code>src/api/mutations</code></td><td>One file per domain; the only place GraphQL documents live</td></tr>
+            <tr><td>State</td><td><code>src/store/modules</code></td><td>One slice per domain, with async thunks and a status triple</td></tr>
+            <tr><td>Components</td><td><code>src/components/&lt;domain&gt;</code> + <code>shared/</code></td><td>Domain components; reusable UI in <code>shared/</code></td></tr>
+            <tr><td>Types</td><td><code>src/types/&lt;domain&gt;.ts</code></td><td>Hand-written, domain-scoped; <code>shared.ts</code> for cross-cutting</td></tr>
+            <tr><td>Utilities / hooks</td><td><code>src/utils/</code>, <code>src/hooks/</code></td><td>Typed store hooks, notifiers, feature/privilege guards</td></tr>
+            <tr><td>Tests</td><td><code>__tests__/</code> beside source</td><td>One test per component/slice</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="callout info">
+        <div class="title">One unified API entry point</div>
+        <p>All calls go through a single <code>API</code> export (<code>API.graphql</code>, <code>API.rest</code>, <code>API.utils</code>), so a new GraphQL or REST client is never created ad hoc. Typed store hooks are used everywhere — raw <code>useDispatch</code>/<code>useSelector</code> are banned.</p>
+      </div>
+
+      <div class="callout warn">
+        <div class="title">A backend field change is one PR</div>
+        <p>When the API gains a field the UI reads, the same PR updates the UI GraphQL document, the hand-written type and its test. The UI fails at runtime against a backend that lacks the field, so the two sides always move together.</p>
+      </div>
+    </section>
+
+    <!-- ================= PART VI ================= -->
+    <section id="testing">
+      <div class="section-head">
+        <span class="num">PART VI · 12</span>
+        <h2>Testing strategy</h2>
+        <p>Tests assert behaviour, not mock calls. Every behaviour — including its error paths — has a test that fails without the change.</p>
+      </div>
+
+      <div class="grid cols-3">
+        <div class="card">
+          <span class="tag green">Unit / service tests</span>
+          <p>Beside the code as <code>*_test.go</code>; run without a build tag. Cover the happy path <em>and</em> every error path.</p>
+        </div>
+        <div class="card">
+          <span class="tag blue">End-to-end tests</span>
+          <p>Behind a build tag, using containers that start themselves. Gate coverage: total ≥ 60%, changed lines ≥ 80%.</p>
+        </div>
+        <div class="card">
+          <span class="tag amber">Test-driven generation</span>
+          <p>Features are built test-first: red tests written from a spec, then made green. A test that passes with the change reverted is a red flag.</p>
+        </div>
+      </div>
+
+      <h3>What a good test asserts</h3>
+      <ul>
+        <li>Behaviour, named for a business scenario — never "mock was called", never internal API operations.</li>
+        <li>Error paths: a test proves what happens on each failure, not just the happy path.</li>
+        <li>Isolated and deterministic; tests that need a container <code>Skip</code> without it rather than silently pass.</li>
+      </ul>
+
+      <div class="callout bad">
+        <div class="title">Never acceptable</div>
+        <p>Deleting or disabling a test to make a check pass, marking work done with skipped or unrun checks presented as passed, or introducing a second way to do something the repo already does one way.</p>
+      </div>
+    </section>
+
+    <section id="done">
+      <div class="section-head">
+        <span class="num">PART VI · 13</span>
+        <h2>Definition of done &amp; review</h2>
+        <p>A change is done only when a checkable list of gates is green — and every gate is reported honestly.</p>
+      </div>
+      <p>A change is done when all of these hold:</p>
+      <ol>
+        <li>Every behaviour added or altered has a test that fails without the change, including error paths.</li>
+        <li>The docs the change touches are updated in the same PR.</li>
+        <li>Generated files were regenerated by their generator, never edited by hand.</li>
+        <li>An automated review of the diff reports zero blockers and zero majors (or the PR body lists what remains).</li>
+        <li>The report names every check run with its result, and every check <em>not</em> run — a check not run is never presented as passed.</li>
+        <li>The full verify command exits 0, with no failure the base branch does not already have.</li>
+      </ol>
+
+      <h3>Review starts from the diff, not the author's claim</h3>
+      <p>
+        Reviewers apply the same code rules, plus a set of mechanical "repo checks" (a grep that must print
+        nothing for new code). A PR that breaks a rule is returned, not merged with a follow-up promise. The
+        reviewer behaves as a mentor: understand intent first, explain the failure scenario, offer alternatives
+        with trade-offs.
+      </p>
+    </section>
+
+    <section id="governance">
+      <div class="section-head">
+        <span class="num">PART VI · 14</span>
+        <h2>Repository governance</h2>
+        <p>The encoded rules that keep every contributor — human or agent — consistent.</p>
+      </div>
+
+      <div class="grid cols-3">
+        <div class="card">
+          <span class="tag blue">Contract files</span>
+          <p>A root guide plus a per-app guide. Rules are checkable, live in one place, and are amended when they conflict rather than ignored.</p>
+        </div>
+        <div class="card">
+          <span class="tag green">Path-scoped rules</span>
+          <p>Rules load by path: coding rules for Go, database rules for models/migrations/repositories, runtime rules for goroutines/clients/timers. A rule is only visible where it applies.</p>
+        </div>
+        <div class="card">
+          <span class="tag amber">Hooks &amp; permissions</span>
+          <p>Pre- and post-tool hooks format code and block dangerous commands; a permissions list allow/denies specific operations. Safety is enforced, not requested.</p>
+        </div>
+      </div>
+
+      <div class="table-wrap" style="margin-top:18px;">
+        <table>
+          <thead><tr><th>Governance artefact</th><th>Purpose</th></tr></thead>
+          <tbody>
+            <tr><td><code>AGENTS.md</code> / root guide</td><td>The contract for anyone who changes the repo; imports the rules</td></tr>
+            <tr><td><code>rules/*.md</code></td><td>Path-scoped, ordered-by-weight rules (layers, functions, errors, DB, runtime)</td></tr>
+            <tr><td><code>agents/*.md</code></td><td>Specialised reviewer/debugger/researcher personas with a fixed workflow</td></tr>
+            <tr><td><code>skills/*</code></td><td>Encoded procedures for recurring, scripted work</td></tr>
+            <tr><td><code>hooks/</code></td><td>Shell hooks that format and block before/after tool use</td></tr>
+            <tr><td><code>settings.json</code></td><td>Allow/deny lists for commands the agent may run</td></tr>
+            <tr><td><code>.githooks/</code></td><td>The pre-commit hook: formatting, linting, type-checking</td></tr>
+            <tr><td><code>.github/workflows</code></td><td>CI and deploy gates that run identically for everyone</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- ================= PART VII ================= -->
+    <section id="skills-overview">
+      <div class="section-head">
+        <span class="num">PART VII · 15</span>
+        <h2>The skill &amp; orchestration system</h2>
+        <p>A pipeline of encoded skills turns a product requirement into reviewed, tested, merge-ready code — with orchestrators coordinating the whole.</p>
+      </div>
+
+      <p>
+        The most distinctive part of how the codebase is maintained is its <strong>skill layer</strong>. Each skill is a
+        small, scripted procedure with a single job and a hand-over contract. Skills read files, write one file,
+        and pass state through the filesystem, so a long run never needs a huge in-memory context. Orchestrator
+        skills coordinate the others.
+      </p>
+
+      <h3>The two families of skills</h3>
+      <div class="grid cols-2">
+        <div class="card">
+          <span class="tag blue">Code-scaffolding skills</span>
+          <h4>Shape a change inside one repo</h4>
+          <p><code>new-service</code>, <code>migration</code>, <code>plan</code>, <code>add-job</code>, <code>add-rest-endpoint</code>, docs-writing. Each produces the full multi-layer shape of one kind of change, modelled on a reference example.</p>
+        </div>
+        <div class="card">
+          <span class="tag pink">Feature-lifecycle skills</span>
+          <h4>Take a feature from PRD to merge</h4>
+          <p><code>init</code> → <code>exploration</code> → <code>explain</code> / <code>requirements</code> / <code>grill</code> / <code>diagram</code> / <code>insight</code> → <code>workflow</code> → <code>spec</code> → <code>worktree</code> → <code>tdd</code> → <code>execution</code> → <code>review</code> → <code>insight</code> → <code>rfc</code> → <code>review-branch</code>, coordinated by orchestrators.</p>
+        </div>
+      </div>
+
+      <div class="callout info">
+        <div class="title">Why the skills read and write files, not memory</div>
+        <p>
+          Each stage reads what the previous stage wrote and hands over through the feature folder. Context stays
+          small, runs resume from disk, and a rerun skips stages whose output already exists. The feature's state
+          lives in append-only <code>progress.md</code> and <code>decisions.md</code> logs, so nobody re-explores or re-reads history.
+        </p>
+      </div>
+    </section>
+
+    <section id="codegen-skills">
+      <div class="section-head">
+        <span class="num">PART VII · 16</span>
+        <h2>Code-scaffolding skills</h2>
+        <p>The encoded recipes for the most common backend changes, each producing every layer in the right order.</p>
+      </div>
+
+      <div class="grid cols-2">
+        <div class="card">
+          <span class="tag blue">new-service</span>
+          <h4>Scaffold a whole domain</h4>
+          <p>Reads the rules, opens a reference domain, searches for reusable code, then generates the full stack: model, repository, service, errors, request, DTO, mapper, schema, resolver — and wires the constructor into the base files.</p>
+        </div>
+        <div class="card">
+          <span class="tag green">migration</span>
+          <h4>Schema change, twice, in one commit</h4>
+          <p>Determines master vs tenant, generates the versioned up/down SQL, and updates the bootstrap so new accounts match. Never runs the migration — only writes files for review.</p>
+        </div>
+        <div class="card">
+          <span class="tag amber">plan</span>
+          <h4>Plan against conventions first</h4>
+          <p>Enumerates every affected layer (DB → model → repo → service → errors → request → DTO → mapper → handler → schema → constructors → jobs) and highlights reuse before proposing anything new.</p>
+        </div>
+        <div class="card">
+          <span class="tag pink">add-job / add-rest-endpoint</span>
+          <h4>Off-request and contract work</h4>
+          <p>Adds a background job or cron (with lifecycle note, registration, enqueue site, idempotency) or a REST route (with auth-group choice and the other side of the contract read first).</p>
+        </div>
+      </div>
+
+      <div class="callout good">
+        <div class="title">Every skill ends in checks</div>
+        <p>Each recipe lists the exact verification commands — the reference test, the grep that shows the registration, and the full <code>verify</code> — so "done" means the same thing every time.</p>
+      </div>
+    </section>
+
+    <section id="feature-lifecycle">
+      <div class="section-head">
+        <span class="num">PART VII · 17</span>
+        <h2>The feature lifecycle</h2>
+        <p>A feature is built in stages, each a dedicated skill, with a fixed order and a hand-over contract between them.</p>
+      </div>
+
+      <div class="flow">
+        <div class="node"><b>1 · init</b><span>scaffold folder</span></div>
+        <div class="arrow">→</div>
+        <div class="node"><b>2 · explain</b><span>plain meaning</span></div>
+        <div class="arrow">→</div>
+        <div class="node"><b>3 · exploration</b><span>map repos</span></div>
+        <div class="arrow">→</div>
+        <div class="node hot"><b>4 · workflow</b><span>build order</span></div>
+        <div class="arrow">→</div>
+        <div class="node"><b>5 · spec</b><span>per task</span></div>
+        <div class="arrow">→</div>
+        <div class="node"><b>6 · worktree</b><span>isolate</span></div>
+        <div class="arrow">→</div>
+        <div class="node"><b>7 · tdd</b><span>red tests</span></div>
+        <div class="arrow">→</div>
+        <div class="node"><b>8 · execution</b><span>make green</span></div>
+        <div class="arrow">→</div>
+        <div class="node"><b>9 · review</b><span>fix findings</span></div>
+        <div class="arrow">→</div>
+        <div class="node"><b>10 · insight</b><span>visualise</span></div>
+        <div class="arrow">→</div>
+        <div class="node"><b>11 · rfc</b><span>architect</span></div>
+      </div>
+
+      <p style="margin-top:20px;">The stages and the files each owns:</p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Stage</th><th>Skill</th><th>Owns / produces</th></tr></thead>
+          <tbody>
+            <tr><td>Scaffold</td><td><code>feature_init</code></td><td>The standard folder tree; every file a placeholder that its owning skill later replaces</td></tr>
+            <tr><td>Explain</td><td><code>prd-explain</code></td><td>The PRD in plain business language; what changes, what already exists, what is left</td></tr>
+            <tr><td>Requirements</td><td><code>prd_requirements</code></td><td>One card per requirement, merged; what it means, what we build, how we keep it working</td></tr>
+            <tr><td>Product decisions</td><td><code>prd_grill_me</code></td><td>Every open product decision as a fill-in form; answers saved to JSON</td></tr>
+            <tr><td>Diagrams</td><td><code>prd_diagram</code>, <code>prd_architecture</code></td><td>Context, user flow, sequences, data model; system map and repo boundaries</td></tr>
+            <tr><td>Technical insight</td><td><code>prd-insight</code></td><td>One HTML page: repos, before/after, flows, ER, contracts, per-file changes, rollout</td></tr>
+            <tr><td>Cartography</td><td><code>feature-exploration</code></td><td>Maps the feature to every repo; <code>context.md</code>, <code>contracts.md</code>, state logs</td></tr>
+            <tr><td>Wayfinding</td><td><code>feature_workflow</code></td><td>The build order: in-order work first, then parallel; one spec per task with a model per stage</td></tr>
+            <tr><td>Spec</td><td><code>feature_spec_generation</code></td><td>One spec per task: EARS requirements, contracts, changes, edge cases, TDD test plan</td></tr>
+            <tr><td>Isolate</td><td><code>feature_creation_worktree</code></td><td>Fresh git worktrees named with the spec number, one per repo the spec changes</td></tr>
+            <tr><td>Red tests</td><td><code>feature-tdd-generation</code></td><td>Writes every row of the test plan as a red test, plus the manifest</td></tr>
+            <tr><td>Implement</td><td><code>feature_execution_worktree</code></td><td>Makes the red tests green, production code only, then validates</td></tr>
+            <tr><td>Review</td><td><code>feature_review_worktree</code></td><td>A reviewer agent finds findings, a fixer agent fixes them, then confirm</td></tr>
+            <tr><td>Subtask insight</td><td><code>feature-insight-worktree</code></td><td>One HTML page of what this subtask actually changed, vs the spec</td></tr>
+            <tr><td>Architect</td><td><code>feature-rfc</code></td><td>The shareable RFC: architecture, DB, contracts, build flow, rollout, risks</td></tr>
+            <tr><td>Whole-feature review</td><td><code>feature-review-branch</code></td><td>Reviews the merged branch, fans out parallel checks, fixes findings</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section id="spec-generation">
+      <div class="section-head">
+        <span class="num">PART VII · 18</span>
+        <h2>The spec-generation pipeline</h2>
+        <p>One spec is produced by a scripted, gated pipeline of short stages, not by a single long run.</p>
+      </div>
+      <p>
+        Writing a spec is itself a pipeline with deterministic gates, so quality is checked, not hoped for:
+      </p>
+      <div class="flow">
+        <div class="node"><b>brief</b><span>collect facts</span></div>
+        <div class="arrow">→</div>
+        <div class="node"><b>explore</b><span>findings</span></div>
+        <div class="arrow">→</div>
+        <div class="node"><b>cases</b><span>requirements + edges</span></div>
+        <div class="arrow">→</div>
+        <div class="node"><b>write</b><span>the spec</span></div>
+        <div class="arrow">→</div>
+        <div class="node hot"><b>check</b><span>deterministic gate</span></div>
+        <div class="arrow">→</div>
+        <div class="node"><b>review</b><span>fresh context</span></div>
+        <div class="arrow">→</div>
+        <div class="node"><b>record</b><span>index + progress</span></div>
+      </div>
+
+      <ul>
+        <li><strong>brief</strong> gathers the overview, the RFC as binding design, the PRD points, and every migration folder of the latest release.</li>
+        <li><strong>explore</strong> collects at most 150 lines of findings, every fact cited as <code>path:line</code>.</li>
+        <li><strong>cases</strong> writes EARS requirements, edge cases from a fixed checklist, a TDD-ordered test plan, and open questions with safe defaults. A case with no source becomes an open question — never an invented decision.</li>
+        <li><strong>write</strong> produces the spec from a template at the depth of a golden excerpt, reading only the notes, cases, template and golden.</li>
+        <li><strong>check</strong> is a no-model, deterministic gate (missing anchors, broken traceability, migration mismatch). Blocks go to a fix stage.</li>
+        <li><strong>review</strong> runs with fresh context and judges what a script cannot: contradictions of the RFC, the pitfalls list.</li>
+      </ul>
+
+      <p>A spec has a fixed shape: problem, EARS requirements, decisions, contracts (the only home of SQL/schema/types), changes in build order, edge cases, test plan in TDD order, out of scope, open questions, and verification.</p>
+    </section>
+
+    <section id="worktree-flow">
+      <div class="section-head">
+        <span class="num">PART VII · 19</span>
+        <h2>Worktree → TDD → execution</h2>
+        <p>Isolated checkouts, red tests first, then production code only, until green and clean.</p>
+      </div>
+
+      <div class="grid cols-3">
+        <div class="card">
+          <span class="tag blue">Create worktrees</span>
+          <p>Each spec gets fresh git worktrees named with its spec number, one per repo it changes, cut from the integration branch. The main checkout is never written into.</p>
+        </div>
+        <div class="card">
+          <span class="tag amber">Generate red tests</span>
+          <p>Three agents in sequence: one finds edge cases in the code, one verifies them into the test plan, one writes every row as a red test plus the manifest. Only test paths change.</p>
+        </div>
+        <div class="card">
+          <span class="tag green">Make them green</span>
+          <p>Production code only, in row order, copying the sibling code's shape, looping until every owned test passes and every repo check is clean — or a blocker is written down with evidence.</p>
+        </div>
+      </div>
+
+      <div class="callout warn">
+        <div class="title">The order is fixed and each stage is gated</div>
+        <p>Worktrees must exist before tests, tests before implementation. A test that contradicts the spec is a <em>dispute</em> (build the spec, leave the test red, record both). A test failing three reruns on the same line with no new diagnosis is a <em>stall</em>. Generated files, the spec, and the manifest are never hand-edited.</p>
+      </div>
+
+      <h3>Validation after every row</h3>
+      <pre><code><span class="c"># backend — build, vet, format, then the owned tests</span>
+go build ./... && go vet ./... && make fmt-check
+go test ./src/&lt;package&gt;/...
+
+<span class="c"># ui — types, lint, then the owned tests</span>
+pnpm exec tsc --noEmit && pnpm lint && pnpm test -- &lt;changed file&gt;</code></pre>
+      <p>A guard script enforces that only allowed paths changed; a violation is reverted before hand-over. A check that did not run is reported as not run — never presented as green.</p>
+    </section>
+
+    <section id="review-insight">
+      <div class="section-head">
+        <span class="num">PART VII · 20</span>
+        <h2>Review &amp; insight</h2>
+        <p>Review is a two-agent loop (reviewer then fixer), and every subtask gets a visual page of what it changed.</p>
+      </div>
+      <div class="grid cols-2">
+        <div class="card">
+          <span class="tag red">Review a worktree</span>
+          <p>Exactly two sub-agents per spec: a <strong>reviewer</strong> writes findings (coverage, bugs, rules, types, lint, tests, migrations, blast radius), a <strong>fixer</strong> fixes the ones with an owner. The lead confirms with the repo checks before handing over.</p>
+        </div>
+        <div class="card">
+          <span class="tag cyan">Insight page</span>
+          <p>A self-contained HTML page per spec: what it does, where it sits, the code path end to end, every file changed against the spec, the data touched, what tests prove, what it can break, and what is left — eight diagrams, one idea each.</p>
+        </div>
+      </div>
+      <p>
+        The insight page draws only the subtask's diff and links it back to the whole feature. Every number on it
+        comes from the diff and verify output — never from memory. A check the page cannot confirm is marked
+        <em>open</em>, never green.
+      </p>
+    </section>
+
+    <section id="rfc">
+      <div class="section-head">
+        <span class="num">PART VII · 21</span>
+        <h2>RFC &amp; architecture</h2>
+        <p>The architect writes one standalone document the team reviews before building, with every claim verified in code.</p>
+      </div>
+      <p>
+        The RFC is written by first <strong>proving every requirement has a spec that builds it</strong> (a gap stops the
+        run and is proposed as a new spec), then <strong>verifying every claim about today's code in the repos
+        themselves</strong> — one read-only agent per repo confirms or corrects each claim with <code>path:line</code>. Only
+        confirmed facts go into the document.
+      </p>
+      <ul>
+        <li><strong>Architecture</strong> — system view and key flows as diagrams.</li>
+        <li><strong>Database</strong> — an ER diagram plus every table and column with type, keys, invariants, writers, migration folder and sequence.</li>
+        <li><strong>Contracts</strong> — every entry point and token kind, both sides of the seam.</li>
+        <li><strong>Build flow</strong> — one step per unit of work in dependency order, with the longest chain and a release gate.</li>
+        <li><strong>Rollout and risks</strong> — feature flags, compatibility, blast radius.</li>
+      </ul>
+      <p>The document stands alone: a teammate who never read the PRD or a spec can approve the design from this file alone.</p>
+    </section>
+
+    <section id="ddd">
+      <div class="section-head">
+        <span class="num">PART VII · 22</span>
+        <h2>Domain-driven design</h2>
+        <p>A shared, precise vocabulary recorded in a glossary and decision records, checked against the code.</p>
+      </div>
+      <p>
+        The domain model is an <strong>active discipline</strong>, not a document to read. Terms are challenged the moment
+        they are fuzzy, edge-case scenarios are invented to stress-test boundaries, and the glossary and decisions
+        are written down the moment they crystallise.
+      </p>
+      <div class="grid cols-2">
+        <div class="card">
+          <span class="tag green">Glossary</span>
+          <p>A canonical term for each concept, free of implementation detail. When a term conflicts with the glossary, it is called out immediately: "your glossary defines 'cancellation' as X, but you mean Y."</p>
+        </div>
+        <div class="card">
+          <span class="tag blue">Decision records (ADRs)</span>
+          <p>Created only when a decision is hard to reverse, surprising without context, and the result of a real trade-off. Format is fixed; anything short of all three skips the record.</p>
+        </div>
+      </div>
+      <p>
+        Cross-referencing with code is mandatory: when someone states how something works, the code is checked, and
+        a contradiction is surfaced — "your code cancels entire orders, but you said partial cancellation is
+        possible."
+      </p>
+    </section>
+
+    <section id="orchestration">
+      <div class="section-head">
+        <span class="num">PART VII · 23</span>
+        <h2>Orchestration</h2>
+        <p>Orchestrator skills coordinate the other skills — running stages in parallel, resuming from disk, and reporting.</p>
+      </div>
+      <p>
+        Above the individual skills sit <strong>orchestrators</strong>. They do not do the work themselves; they launch
+        and coordinate the skills that do, and report the result.
+      </p>
+      <div class="grid cols-2">
+        <div class="card">
+          <span class="tag pink">Spec orchestrator</span>
+          <h4>Every spec in one command</h4>
+          <p>A scripted pipeline per spec, each stage a short, lean session on the model and effort its tier names. Specs run in parallel (four at once, earlier waves first), resume from disk, and are gated by a deterministic check and a fresh-context review.</p>
+        </div>
+        <div class="card">
+          <span class="tag cyan">General orchestration</span>
+          <h4>Coordinate several agents</h4>
+          <p>Fan out independent work across agents in their own workspaces, track dependencies, read progress, and assemble structured results — the coordination layer over every other skill.</p>
+        </div>
+      </div>
+      <ul>
+        <li><strong>Resume from disk</strong> — a stage whose output is on disk is skipped; a rerun continues, never restarts.</li>
+        <li><strong>Safety guard</strong> — every write stays inside the docs folder; git writes, migrations and SQL writes are blocked.</li>
+        <li><strong>Honest reporting</strong> — the run reports a summary table (tier, result, lines, minutes, cost, tokens) and every open question with its default, first.</li>
+        <li><strong>Model tiers</strong> — light, standard, deep: the workflow assigns each spec a tier and per-stage model, so the critical specs get the heaviest review.</li>
+      </ul>
+
+      <div class="callout info">
+        <div class="title">The whole system in one sentence</div>
+        <p>A requirement becomes a folder; the folder is explored and mapped; a workflow charts the build order; a
+        scripted pipeline writes a gated spec per task; worktrees isolate the work; red tests are generated, then
+        made green; a reviewer and a fixer clean each worktree; an insight page visualises it; and an RFC ties the
+        whole design together — with orchestrators coordinating, and every stage resuming from disk and reporting
+        honestly.</p>
+      </div>
+    </section>
+
+    <!-- ================= PART VIII ================= -->
+    <section id="onboarding">
+      <div class="section-head">
+        <span class="num">PART VIII · 24</span>
+        <h2>Onboarding a new engineer</h2>
+        <p>The exact reading order that gets someone productive without re-exploring the whole codebase.</p>
+      </div>
+      <ol>
+        <li><strong>Read the root contract and one app guide</strong> — the repo map, the reference examples, the shared code to reuse.</li>
+        <li><strong>Follow one request end to end</strong> — resolver → service → repository → model, noting where validation and errors live.</li>
+        <li><strong>Open the reference example for the change you will make</strong> — model every change on an existing shape, never invent one.</li>
+        <li><strong>Search before you create</strong> — services, repositories, mappers, types, errors: reuse over recreate.</li>
+        <li><strong>Run the checks before asking for review</strong> — build, vet, format, type-check, lint, tests; report what ran and what did not.</li>
+        <li><strong>For feature work, read the feature's state logs first</strong> — <code>progress.md</code> and <code>decisions.md</code>, then <code>context.md</code> — so you never re-explore.</li>
+      </ol>
+      <div class="callout good">
+        <div class="title">The navigability test</div>
+        <p>A repository is well-structured when a new engineer can answer these from the folder names alone: where does business logic live? where do queries live? where does validation live? where do errors live? where do tests live? and where do I look first for an existing version of what I am about to build?</p>
+      </div>
+    </section>
+
+    <section id="quickref">
+      <div class="section-head">
+        <span class="num">PART VIII · 25</span>
+        <h2>Quick reference</h2>
+        <p>The rules, compressed.</p>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Rule</th><th>In one line</th></tr></thead>
+          <tbody>
+            <tr><td>One home per concern</td><td>Each kind of code lives in exactly one folder.</td></tr>
+            <tr><td>Class per concern</td><td>Each functionality, validation, verification and error gets its own class.</td></tr>
+            <tr><td>Layered flow</td><td>Resolver → service → repository → model; mappers translate; never skip a layer.</td></tr>
+            <tr><td>Factory constructors</td><td>Every service/repository/job is produced by a named constructor; dependencies injected.</td></tr>
+            <tr><td>Typed errors</td><td>One error file per domain; errors know their HTTP status; central handler maps them.</td></tr>
+            <tr><td>Validation split</td><td>Structural rules in request structs; business rules in guard methods.</td></tr>
+            <tr><td>Tests assert behaviour</td><td>Cover the error paths; assert behaviour, not mock calls.</td></tr>
+            <tr><td>Honest verification</td><td>A check not run is reported as not run, never as passed.</td></tr>
+            <tr><td>Follow the repo</td><td>Model on a reference example; no second way to do one thing.</td></tr>
+            <tr><td>Skill the recurring work</td><td>Scripted, gated skills do the recurring work; orchestrators coordinate.</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="foot">
+        This document is a generic engineering reference derived from studying how a well-maintained,
+        multi-application production codebase is structured, governed, and built. It names no specific product or
+        repository and states principles that can be checked against any codebase. The skill catalogue describes
+        the shape of a healthy feature-building pipeline, not any particular implementation.
+      </div>
+    </section>
+
+  </main>
+</div>
+
+<script>
+  // Active nav highlighting on scroll
+  const links = Array.from(document.querySelectorAll('#nav a'));
+  const sections = links
+    .map(l => document.querySelector(l.getAttribute('href')))
+    .filter(Boolean);
+
+  const obs = new IntersectionObserver((entries) => {
+    entries.forEach(e => {
+      if (e.isIntersecting) {
+        const id = '#' + e.target.id;
+        links.forEach(l => l.classList.toggle('active', l.getAttribute('href') === id));
+      }
+    });
+  }, { rootMargin: '-20% 0px -70% 0px', threshold: 0 });
+
+  sections.forEach(s => obs.observe(s));
+</script>
+</body>
+</html>
