@@ -27,13 +27,19 @@ func runForge(application *app.App, arguments ...string) commandResult {
 	return commandResult{exitCode: exitCode, standardOutput: standardOutput.String(), errorOutput: errorOutput.String()}
 }
 
-func newTestApp() *app.App {
-	return app.NewAppWithDependencies(config.Config{}, storage.NewMemoryFileStore(), storage.NewMemoryFileStore(), testutil.DiscardLogger())
+// newTestApp builds the whole App on memory stores and fails the test if it cannot be built (E12).
+func newTestApp(t *testing.T) *app.App {
+	t.Helper()
+	application, err := app.NewAppWithDependencies(config.Config{}, storage.NewMemoryFileStore(), storage.NewMemoryFileStore(), testutil.DiscardLogger())
+	if err != nil {
+		t.Fatalf("could not build the test app: %v", err)
+	}
+	return application
 }
 
 // T35 (R18): root wiring through RunWithApp still works (existing test, kept).
 func TestInitThenStatusShowsTheProject(t *testing.T) {
-	application := newTestApp()
+	application := newTestApp(t)
 
 	initResult := runForge(application, "init", "demo", "--goal", "post to X")
 	statusResult := runForge(application, "status")
@@ -50,7 +56,7 @@ func TestInitThenStatusShowsTheProject(t *testing.T) {
 }
 
 func TestInitWithInvalidNameExitsWithInvalidInput(t *testing.T) {
-	result := runForge(newTestApp(), "init", "Bad Name")
+	result := runForge(newTestApp(t), "init", "Bad Name")
 
 	if result.exitCode != apperrors.ExitCodeInvalidInput {
 		t.Errorf("expected exit code %d, got %d", apperrors.ExitCodeInvalidInput, result.exitCode)
@@ -61,7 +67,7 @@ func TestInitWithInvalidNameExitsWithInvalidInput(t *testing.T) {
 }
 
 func TestStatusWithoutProjectExitsWithNotFound(t *testing.T) {
-	result := runForge(newTestApp(), "status")
+	result := runForge(newTestApp(t), "status")
 
 	if result.exitCode != apperrors.ExitCodeNotFound {
 		t.Errorf("expected exit code %d, got %d", apperrors.ExitCodeNotFound, result.exitCode)
@@ -69,7 +75,7 @@ func TestStatusWithoutProjectExitsWithNotFound(t *testing.T) {
 }
 
 func TestVersionPrintsTheVersion(t *testing.T) {
-	result := runForge(newTestApp(), "version")
+	result := runForge(newTestApp(t), "version")
 
 	if !strings.HasPrefix(result.standardOutput, "forge ") {
 		t.Errorf("unexpected version output: %q", result.standardOutput)
@@ -130,7 +136,10 @@ func TestStatusCommandBuiltFromAServiceShowsTheProject(t *testing.T) {
 func TestInitWritesStateIntoTheForgeStoreNotTheProjectStore(t *testing.T) {
 	forgeFileStore := storage.NewMemoryFileStore()
 	projectFileStore := storage.NewMemoryFileStore()
-	application := app.NewAppWithDependencies(config.Config{}, forgeFileStore, projectFileStore, testutil.DiscardLogger())
+	application, err := app.NewAppWithDependencies(config.Config{}, forgeFileStore, projectFileStore, testutil.DiscardLogger())
+	if err != nil {
+		t.Fatalf("could not build the test app: %v", err)
+	}
 
 	result := runForge(application, "init", "demo")
 
@@ -147,5 +156,106 @@ func TestInitWritesStateIntoTheForgeStoreNotTheProjectStore(t *testing.T) {
 	projectFiles, listError := projectFileStore.ListFiles("")
 	if listError != nil || len(projectFiles) != 0 {
 		t.Errorf("expected the project store to stay empty, got %q (err %v)", projectFiles, listError)
+	}
+}
+
+// T02 (R01, R03, R04, E12): the App builds with an empty config and holds every wave 1 service.
+func TestNewAppWithDependenciesBuildsEveryWaveOneService(t *testing.T) {
+	application, err := app.NewAppWithDependencies(config.Config{}, storage.NewMemoryFileStore(), storage.NewMemoryFileStore(), testutil.DiscardLogger())
+
+	if err != nil {
+		t.Fatalf("expected no error, got %v", err)
+	}
+	if application.PhaseService == nil || application.IntentService == nil || application.SpecService == nil {
+		t.Errorf("a phase, intent or spec service is missing")
+	}
+	if application.EventLogService == nil || application.ProfileService == nil || application.ToolGateService == nil {
+		t.Errorf("an event log, profile or tool gate service is missing")
+	}
+}
+
+// T03 (R02): the real root command knows every wave 1 sub-command.
+func TestRootCommandRegistersIntentAndSpecSubCommands(t *testing.T) {
+	rootCommand := NewRootCommand(newTestApp(t))
+	testCases := [][]string{
+		{"intent", "show"}, {"intent", "validate"}, {"spec", "show"}, {"spec", "validate"}, {"spec", "schema"},
+	}
+
+	for _, path := range testCases {
+		found, _, err := rootCommand.Find(path)
+		if err != nil {
+			t.Errorf("%v: %v", path, err)
+			continue
+		}
+		if found.Name() != path[1] || found.Parent().Name() != path[0] {
+			t.Errorf("%v resolved to %q under %q", path, found.Name(), found.Parent().Name())
+		}
+	}
+}
+
+// T04 (R01, R02): intent validate works through the whole App.
+func TestIntentValidateRunsThroughTheApp(t *testing.T) {
+	forgeFileStore := storage.NewMemoryFileStore()
+	if err := forgeFileStore.WriteFile("intent.yaml", []byte(testutil.JobSearchIntentYAML)); err != nil {
+		t.Fatal(err)
+	}
+	application, err := app.NewAppWithDependencies(config.Config{}, forgeFileStore, storage.NewMemoryFileStore(), testutil.DiscardLogger())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	result := runForge(application, "intent", "validate")
+
+	if result.exitCode != apperrors.ExitCodeSuccess {
+		t.Fatalf("exit %d: %s", result.exitCode, result.errorOutput)
+	}
+	if !strings.Contains(result.standardOutput, "Intent contract is valid") {
+		t.Errorf("unexpected output %q", result.standardOutput)
+	}
+}
+
+// T05 (R01, R02): spec validate works through the whole App; without a spec it exits 3.
+func TestSpecValidateRunsThroughTheApp(t *testing.T) {
+	forgeFileStore := testutil.NewMemoryStoreWithSpec(t, "x_posting_valid.yaml", "spec.yaml")
+	application, err := app.NewAppWithDependencies(config.Config{}, forgeFileStore, storage.NewMemoryFileStore(), testutil.DiscardLogger())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	validResult := runForge(application, "spec", "validate")
+	missingResult := runForge(newTestApp(t), "spec", "validate")
+
+	if validResult.exitCode != apperrors.ExitCodeSuccess {
+		t.Errorf("expected exit 0, got %d: %s", validResult.exitCode, validResult.errorOutput)
+	}
+	if missingResult.exitCode != apperrors.ExitCodeNotFound {
+		t.Errorf("expected exit 3 without a spec, got %d", missingResult.exitCode)
+	}
+}
+
+// T16 (E13): the bare parents print help and exit 0.
+func TestBareIntentAndSpecCommandsPrintHelp(t *testing.T) {
+	for _, parentName := range []string{"intent", "spec"} {
+		result := runForge(newTestApp(t), parentName)
+
+		if result.exitCode != apperrors.ExitCodeSuccess {
+			t.Errorf("%s: expected exit 0, got %d: %s", parentName, result.exitCode, result.errorOutput)
+		}
+		if !strings.Contains(result.standardOutput, "validate") {
+			t.Errorf("%s: help should list validate:\n%s", parentName, result.standardOutput)
+		}
+	}
+}
+
+// T17 (E18): building the App never reads the store, so a failing store cannot break `forge version`.
+func TestNewAppWithDependenciesDoesNotTouchTheStore(t *testing.T) {
+	application, err := app.NewAppWithDependencies(config.Config{}, testutil.FailingFileStore{}, testutil.FailingFileStore{}, testutil.DiscardLogger())
+
+	if err != nil {
+		t.Fatalf("expected the App to build, got %v", err)
+	}
+	result := runForge(application, "version")
+	if result.exitCode != apperrors.ExitCodeSuccess {
+		t.Errorf("version should work on a failing store, got %d: %s", result.exitCode, result.errorOutput)
 	}
 }
