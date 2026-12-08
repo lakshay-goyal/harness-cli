@@ -1,0 +1,18 @@
+# Default agent profile "builder" (spec S08 §4.4). A project may replace it with .forge/profiles/builder.yaml.
+schema_version: 1
+name: builder
+model: claude-opus-5-5
+system_prompt_file: builder.md
+mode: build
+allowed_tools: [Read, Glob, Grep, Write, Edit]
+write_allowlist:
+  - src/nodes/*/body.ts
+  - prompts/**
+read_denylist:
+  - .forge/judge/**
+  - .forge/acceptance/**
+  - .forge/sessions/**
+  - evals/**
+max_turns: 60
+token_budget: 300000
+external_writes: capture

@@ -1,0 +1,14 @@
+# Default agent profile "spec_reviewer" (spec S08 §4.4). A project may replace it with .forge/profiles/spec_reviewer.yaml.
+schema_version: 1
+name: spec_reviewer
+model: claude-sonnet-5-5
+system_prompt_file: spec_reviewer.md
+mode: readonly
+allowed_tools: [Read]
+write_allowlist: []
+read_denylist:
+  - .forge/judge/**
+  - .forge/sessions/**
+max_turns: 10
+token_budget: 50000
+external_writes: deny
