@@ -198,3 +198,15 @@ test("host answers internal error when a run result cannot be encoded", { timeou
   assert.deepEqual(runAnswer, { jsonrpc: "2.0", id: 2, error: { code: -32603, message: "internal error" } });
   assert.equal((nextAnswer.error as Record<string, unknown>).code, -32601, "the host keeps serving");
 });
+
+// T02 · R04 (E11: the host answers a line the reader skipped as too long, then keeps serving)
+test("host answers a too-long line with -32700 and then serves hello", { timeout: 5000 }, async () => {
+  const harness = dispatchHostWithFakeSdk();
+
+  harness.host.handleLineTooLong();
+  const hello = await harness.hello();
+
+  assert.deepEqual(harness.frames()[0], { jsonrpc: "2.0", id: null, error: { code: -32700, message: "line too long" } });
+  assert.equal(harness.frames().length, 2, "one error frame, then the hello answer");
+  assert.equal((hello.result as Record<string, unknown>).language, "typescript", "the host keeps serving");
+});

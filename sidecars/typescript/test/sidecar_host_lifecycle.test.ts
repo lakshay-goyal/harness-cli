@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
+import { defaultShutdownWaitMilliseconds } from "../src/sidecar_host.ts";
 import { HostHarness, agentRunParams } from "./fakes/host_harness.ts";
 import { FakeAgentSdk, initMessage } from "./fakes/fake_sdk.ts";
 
@@ -50,6 +51,22 @@ test("host shuts down after aborting runs", { timeout: 5000 }, async (t) => {
     assert.ok(Date.now() - startedAt < 1000, "answered after the injected 50 ms wait, not later");
     assert.equal(harness.stopReadingCalls, 1);
     assert.deepEqual(harness.exitCodes, [0]);
+  });
+
+  await t.test("without an injected wait, shutdown waits the default 1 s", async () => {
+    const sdk = new FakeAgentSdk([[{ kind: "never_settle" }]]);
+    const harness = await lifecycleHarness(sdk);
+    harness.request(2, "agent.run", agentRunParams("run-1"));
+    await harness.waitUntil(() => sdk.waitingRuns === 1, "the run to start");
+    const startedAt = Date.now();
+
+    harness.request(3, "sidecar.shutdown", {});
+    const answer = await harness.answerTo(3);
+    const waitedMilliseconds = Date.now() - startedAt;
+
+    assert.equal(defaultShutdownWaitMilliseconds, 1000, "R22 waits at most 1 s by default");
+    assert.deepEqual(answer, { jsonrpc: "2.0", id: 3, result: {} });
+    assert.ok(waitedMilliseconds >= 950, `waited ${waitedMilliseconds} ms, the default wait is 1 s`);
   });
 });
 
@@ -116,5 +133,48 @@ test("host shutdown and end are safe to repeat", { timeout: 5000 }, async (t) =>
 
     assert.equal(harness.frames().length, framesAfterShutdown);
     assert.ok(harness.exitCodes.every((code) => code === 0));
+  });
+});
+
+// T21, T22 · R22, R23 (review F04; decision: once shutdown or stdin end has begun, a new agent.run is answered
+// -32002 "run aborted" with an empty aborted result, and the SDK is never started)
+test("host refuses new runs once shutdown or stdin end has begun", { timeout: 5000 }, async (t) => {
+  const expectedRefusal = {
+    jsonrpc: "2.0", id: 4,
+    error: {
+      code: -32002, message: "run aborted",
+      data: { session_id: "", final_text: "", usage: { model: "claude-opus-5-5", input_tokens: 0, output_tokens: 0, cache_read_tokens: 0, cache_write_tokens: 0, cost_usd: 0 }, stop_reason: "aborted" },
+    },
+  };
+
+  await t.test("a run sent after sidecar.shutdown", async () => {
+    const sdk = new FakeAgentSdk([[{ kind: "never_settle" }]]);
+    const harness = await lifecycleHarness(sdk, 200);
+    harness.request(2, "agent.run", agentRunParams("run-1"));
+    await harness.waitUntil(() => sdk.waitingRuns === 1, "the run to start");
+
+    harness.request(3, "sidecar.shutdown", {});
+    harness.request(4, "agent.run", agentRunParams("run-2"));
+    const refusal = await harness.answerTo(4);
+    await harness.answerTo(3);
+
+    assert.deepEqual(refusal, expectedRefusal);
+    assert.equal(sdk.queryCalls.length, 1, "the SDK was not started for the late run");
+  });
+
+  await t.test("a run sent after stdin ended", async () => {
+    const sdk = new FakeAgentSdk([[{ kind: "never_settle" }]]);
+    const harness = await lifecycleHarness(sdk, 200);
+    harness.request(2, "agent.run", agentRunParams("run-1"));
+    await harness.waitUntil(() => sdk.waitingRuns === 1, "the run to start");
+
+    const ended = harness.host.handleEnd();
+    harness.request(4, "agent.run", agentRunParams("run-2"));
+    const refusal = await harness.answerTo(4);
+    await ended;
+
+    assert.deepEqual(refusal, expectedRefusal);
+    assert.equal(sdk.queryCalls.length, 1, "the SDK was not started for the late run");
+    assert.deepEqual(harness.exitCodes, [0]);
   });
 });

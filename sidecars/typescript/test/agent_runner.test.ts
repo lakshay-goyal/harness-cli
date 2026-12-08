@@ -140,6 +140,16 @@ test("runAgent maps SDK failures to upstream errors and keeps a result before a 
     assert.equal(outcome.result.stop_reason, "max_turns");
   });
 
+  await t.test("error_max_budget_usd is -32004 with the SDK cost limit message", async () => {
+    const harness = newAgentRunnerHarness([{ kind: "message", message: errorResultMessage("sess-12", "error_max_budget_usd") }]);
+
+    const outcome = await runAgent(agentRunnerRequest(), harness.dependencies);
+
+    assert.equal(outcome.error?.code, -32004);
+    assert.equal(outcome.error?.message, "budget exceeded: the SDK cost limit was reached");
+    assert.equal((outcome.error?.data as Record<string, unknown>).stop_reason, "budget");
+  });
+
   await t.test("E26 iteration ends without a result", async () => {
     const harness = newAgentRunnerHarness([{ kind: "message", message: initMessage("sess-10", "claude-opus-5-5") }]);
 
