@@ -1,0 +1,77 @@
+package services
+
+import (
+	"path"
+	"path/filepath"
+	"sort"
+	"strings"
+
+	"harness_cli/internal/apperrors"
+	"harness_cli/internal/services/lintrules"
+	"harness_cli/internal/validators"
+)
+
+// lintFileField is the input field name lint path errors carry (the --file flag).
+const lintFileField = "file"
+
+// lintPathOutsideForgeReason is the reason for an absolute path or a path with a ".." segment.
+const lintPathOutsideForgeReason = "must stay inside the .forge folder"
+
+// guardLintSpecPath checks a --file value and returns it cleaned ("./spec.yaml" → "spec.yaml").
+// The path must not be blank, must be relative to the .forge folder, and must have no ".." segment,
+// because the file store joins paths without a containment check. Control characters (NUL included)
+// are refused too, so the path can be shown safely in messages.
+func guardLintSpecPath(specPath string) (string, error) {
+	if err := validators.RequireNotBlank(lintFileField, specPath); err != nil {
+		return "", err
+	}
+	if hasControlCharacter(specPath) {
+		return "", apperrors.NewErrInvalidInput(lintFileField, "must not contain control characters")
+	}
+	if strings.HasPrefix(specPath, "/") || filepath.IsAbs(specPath) {
+		return "", apperrors.NewErrInvalidInput(lintFileField, lintPathOutsideForgeReason)
+	}
+	if hasParentFolderSegment(specPath) {
+		return "", apperrors.NewErrInvalidInput(lintFileField, lintPathOutsideForgeReason)
+	}
+	return path.Clean(specPath), nil
+}
+
+// guardLintRulesConfigured returns a copy of the rules sorted by id.
+// No rules, a missing (nil) rule, or two rules with the same id is a misconfiguration, never a pass.
+func guardLintRulesConfigured(rules []lintrules.Rule) ([]lintrules.Rule, error) {
+	if len(rules) == 0 {
+		return nil, apperrors.NewErrLintRulesMisconfigured("no rules were given")
+	}
+	for _, rule := range rules {
+		if rule == nil {
+			return nil, apperrors.NewErrLintRulesMisconfigured("a rule in the list is missing")
+		}
+	}
+
+	sortedRules := append([]lintrules.Rule{}, rules...)
+	sort.SliceStable(sortedRules, func(first, second int) bool {
+		return sortedRules[first].ID() < sortedRules[second].ID()
+	})
+	for index := 1; index < len(sortedRules); index++ {
+		if sortedRules[index].ID() == sortedRules[index-1].ID() {
+			reason := "rule " + lintrules.DisplayName(sortedRules[index].ID()) + " is registered twice"
+			return nil, apperrors.NewErrLintRulesMisconfigured(reason)
+		}
+	}
+	return sortedRules, nil
+}
+
+// guardLintSpecExists makes sure there is a spec file at specPath. A failing existence check is a
+// load failure (exit 1), never "not found" and never a pass.
+func (service *specLintService) guardLintSpecExists(specPath string) error {
+	exists, err := service.specRepository.SpecExists(specPath)
+	if err != nil {
+		service.logger.Error("checking for the spec to lint failed", "spec", specPath, "error", err)
+		return classifyLintLoadError(specPath, err)
+	}
+	if !exists {
+		return apperrors.NewErrLintSpecNotFound(specPath)
+	}
+	return nil
+}
