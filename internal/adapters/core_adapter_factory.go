@@ -47,17 +47,22 @@ func SidecarProcessSpecFor(core string, sidecarConfig config.SidecarConfig, logg
 	if err != nil {
 		return sidecar.ProcessSpec{}, err
 	}
+	return processSpecWithEntryPath(core, entryPath, sidecarConfig, logger), nil
+}
+
+// processSpecWithEntryPath builds the start spec of a sidecar core whose entry path is already known.
+func processSpecWithEntryPath(core string, entryPath string, sidecarConfig config.SidecarConfig, logger *slog.Logger) sidecar.ProcessSpec {
 	spec := sidecar.ProcessSpec{HandshakeTimeout: sidecarConfig.HandshakeTimeout, Logger: logger}
 	if core == config.CoreSidecarTypeScript {
 		spec.Language = sidecar.LanguageTypeScript
 		spec.Command = []string{nodeProgram, entryPath}
 		spec.WorkingDirectory = filepath.Join(sidecarConfig.Home, typeScriptFolderName)
-		return spec, nil
+		return spec
 	}
 	spec.Language = sidecar.LanguagePython
 	spec.Command = []string{pythonProgramFor(sidecarConfig.Home), pythonModuleFlag, pythonSidecarModule}
 	spec.WorkingDirectory = filepath.Join(sidecarConfig.Home, pythonFolderName)
-	return spec, nil
+	return spec
 }
 
 // SidecarEntryPathFor returns the file that must exist before the host can start.
@@ -125,14 +130,11 @@ func newLazySidecarCoreAdapter(core string, sidecarConfig config.SidecarConfig, 
 	if decider == nil {
 		return nil, apperrors.NewErrInvalidInput(toolCallDeciderField, sidecarDeciderReason)
 	}
-	spec, err := SidecarProcessSpecFor(core, sidecarConfig, logger)
-	if err != nil {
-		return nil, err
-	}
 	entryPath, err := SidecarEntryPathFor(core, sidecarConfig)
 	if err != nil {
 		return nil, err
 	}
+	spec := processSpecWithEntryPath(core, entryPath, sidecarConfig, logger)
 	return NewSidecarCoreAdapter(NewProcessSidecarStarter(spec, entryPath), decider), nil
 }
 
