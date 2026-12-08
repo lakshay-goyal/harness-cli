@@ -2,6 +2,7 @@
 
 - **Feature:** 002-forge-v1 · **Tier:** light · **Wave:** 7 · **Depends on:** S11, S20, S28, S36, S45, S46, S47, S48, S49, S50, S51, S52
 - **Requirements covered:** REQ-X03
+- **Implementation style:** beginner-first (D39). Build it the way `.claude/rules/simple-code.md` "Features read like a story" says: one readable feature function per user action that a first-year student can follow top to bottom; validation, guards, error handling and file I/O live in their own homes and are one-line calls; a feature's service code is `<domain>_service.go` + `<domain>_service_guards.go`. That rule wins over the file split in section 5; names, signatures, behaviour and tests in this spec do not change.
 
 ## 1. Problem
 Wave 6 built `forge build` (S46), `forge accept` (S49), `forge report` (S50) and the deploy and run commands

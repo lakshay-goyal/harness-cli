@@ -2,6 +2,7 @@
 
 - **Feature:** 002-forge-v1 · **Tier:** deep · **Wave:** 4 · **Depends on:** S03, S04, S06, S07, S08 (and S02 `RunBounded`, wave 0)
 - **Requirements covered:** REQ-F02, REQ-NF01, REQ-SAFE06
+- **Implementation style:** beginner-first (D39). Build it the way `.claude/rules/simple-code.md` "Features read like a story" says: one readable feature function per user action that a first-year student can follow top to bottom; validation, guards, error handling and file I/O live in their own homes and are one-line calls; a feature's service code is `<domain>_service.go` + `<domain>_service_guards.go`. That rule wins over the file split in section 5; names, signatures, behaviour and tests in this spec do not change.
 
 ## 1. Problem
 After intake, Forge must learn how the automation should be done before it designs anything. PRD §9.1 asks the

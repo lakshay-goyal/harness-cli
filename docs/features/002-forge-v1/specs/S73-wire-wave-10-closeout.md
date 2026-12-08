@@ -2,6 +2,7 @@
 
 - **Feature:** 002-forge-v1 · **Tier:** standard · **Wave:** 11 · **Depends on:** S71, S72
 - **Requirements covered:** REQ-X03
+- **Implementation style:** beginner-first (D39). Build it the way `.claude/rules/simple-code.md` "Features read like a story" says: one readable feature function per user action that a first-year student can follow top to bottom; validation, guards, error handling and file I/O live in their own homes and are one-line calls; a feature's service code is `<domain>_service.go` + `<domain>_service_guards.go`. That rule wins over the file split in section 5; names, signatures, behaviour and tests in this spec do not change.
 
 ## 1. Problem
 Wave 10 adds headless `forge exec --json` (S72). Wave specs may not edit `app.go` or `root_command.go`

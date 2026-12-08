@@ -2,6 +2,7 @@
 
 - **Feature:** 002-forge-v1 · **Tier:** deep · **Wave:** 4 · **Depends on:** S05, S18, S26, S27
 - **Requirements covered:** REQ-F06, REQ-NF02
+- **Implementation style:** beginner-first (D39). Build it the way `.claude/rules/simple-code.md` "Features read like a story" says: one readable feature function per user action that a first-year student can follow top to bottom; validation, guards, error handling and file I/O live in their own homes and are one-line calls; a feature's service code is `<domain>_service.go` + `<domain>_service_guards.go`. That rule wins over the file split in section 5; names, signatures, behaviour and tests in this spec do not change.
 
 ## 1. Problem
 The PRD's spec compiler (§6, 00-prd.md:152-153) turns the signed Workflow Spec into a runnable project, and the build

@@ -2,6 +2,7 @@
 
 - **Feature:** 002-forge-v1 · **Tier:** standard · **Wave:** 6 · **Depends on:** S19, S21, S35, S40, S44
 - **Requirements covered:** REQ-F08
+- **Implementation style:** beginner-first (D39). Build it the way `.claude/rules/simple-code.md` "Features read like a story" says: one readable feature function per user action that a first-year student can follow top to bottom; validation, guards, error handling and file I/O live in their own homes and are one-line calls; a feature's service code is `<domain>_service.go` + `<domain>_service_guards.go`. That rule wins over the file split in section 5; names, signatures, behaviour and tests in this spec do not change.
 
 ## 1. Problem
 PRD §10.4 (00-prd.md:638-639) asks Forge to show the user 5–10 representative outputs and 2 edge cases from the

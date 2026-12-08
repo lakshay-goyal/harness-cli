@@ -1,0 +1,12 @@
+# S81 findings (all from the earlier specs, path:line)
+- specs/S51-deploy-local-cron.md:356-360 DeployService has Deploy, Undeploy, StartRun(ctx, scheduled bool) (models.RunOutcome, error), DecideRun.
+- S51:182-188 RunOutcome{RunID, Status, Trigger, FailedNode, ErrorCode, Reason, Canary, AutoApproved, DeploymentStatus, ...}.
+- S51:131-136 statuses running, succeeded, failed, waiting_approval, skipped, refused.
+- S51:142-155 RunIndexEntry (StartedAt, Status, ErrorCode); S51:427-435 RunRepository.ListRunIndexEntries (file order, several entries per run id).
+- S55:210-212 MonitorService.CheckMonitors(ctx) (models.MonitorReport, error); ErrMonitorTripped returns the report too (S55 R16, line 34).
+- S55:252-254 IsAuthFailureErrorCode(code) true for unauthorized, secret_missing.
+- S55:79-98 MonitorReport.Checks with Name, Status; consts MonitorCheckAuth, MonitorStatusTripped.
+- S55:187-192 AlertRepository shape to copy; alerts keyed once per UTC day (S55 D08, line 52).
+- S04:116,146-149 IntentContract.FailurePolicy{Notify string, On []string}; S04:220-225 IntentRepository.FindIntent (fs.ErrNotExist when missing, *IntentDecodeError when malformed). S04 V27-V29 event pattern ^[a-z0-9_]+$.
+- S65:252 NewClaimCheckedDeployService(inner, recheck) DeployService (decorator shape); S77:359-363 sibling decorator, S77 D12 order.
+- storage FileStore: AppendFile creates folders, no partial line (06-contracts.md:141).

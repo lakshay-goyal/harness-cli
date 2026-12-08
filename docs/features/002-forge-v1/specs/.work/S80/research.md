@@ -1,0 +1,4 @@
+# S80 research (read 2026-12-09)
+1. https://edpb.europa.eu/system/files/2025-04/ai-privacy-risks-and-mitigations-in-llms.pdf (via search) - EDPB LLM guidance: map data flows per service model, provider is a recipient; opaque flows make disclosure hard. ADOPT: disclose each recipient host per node and call out unknown ones as "undeclared".
+2. https://genai.owasp.org/llmrisk/llm022025-sensitive-information-disclosure/ and https://developer.android.com/privacy-and-security/risks/ai-risks/sensitive-information-disclosure - send the model only the minimum data; data passed implicitly is a risk. ADOPT: list the exact bound input fields per node. REJECT: field redaction/tokenization (a runtime control, out of scope).
+3. https://genai.owasp.org/llm2026/llm022026-sensitive-information-disclosure/ - check before data leaves, post-hoc filtering cannot undo it. ADOPT: fail closed at the pick gate (before build), not after.

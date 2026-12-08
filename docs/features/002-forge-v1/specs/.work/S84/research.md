@@ -1,0 +1,4 @@
+# S84 research (read 2026-12-09)
+1. https://swehb.nasa.gov/x/agH7 (via search) - NASA SWE handbook: empty cells in the requirement-to-test matrix are a defect. ADOPT: a criterion with no test id is an error, not a skip.
+2. https://www.testrail.com/blog/requirements-traceability-matrix/ - keep every requirement in the matrix even with no tests; a link is documented coverage, not proof it passed. ADOPT: keep a key with an empty list for covered criteria with no test file. REJECT: run results (that is S47 ScoreMatrix / verify, not lint).
+3. https://dzone.com/articles/requirement-drift-detection - store a hash of the spec next to tests, flag stale on mismatch. REJECT hashing here (no stored build record; BuildResult is printed only, S46:98). ADOPT the idea through S03 stale phase status: a stale build yields no index.

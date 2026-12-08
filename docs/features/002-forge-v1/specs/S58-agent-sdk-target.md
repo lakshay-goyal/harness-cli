@@ -2,6 +2,7 @@
 
 - **Feature:** 002-forge-v1 · **Tier:** standard · **Wave:** 7 · **Depends on:** S05, S07, S27, S34 (also reads the S04 intent contract and S15's SDK pin; the eval runner follows S54 §4.4 without importing S54)
 - **Requirements covered:** REQ-F14
+- **Implementation style:** beginner-first (D39). Build it the way `.claude/rules/simple-code.md` "Features read like a story" says: one readable feature function per user action that a first-year student can follow top to bottom; validation, guards, error handling and file I/O live in their own homes and are one-line calls; a feature's service code is `<domain>_service.go` + `<domain>_service_guards.go`. That rule wins over the file split in section 5; names, signatures, behaviour and tests in this spec do not change.
 
 ## 1. Problem
 `forge compile` has one target today: the TypeScript project of S34 (`--target typescript`). The PRD lists a second
