@@ -13,10 +13,16 @@ func NewErrBuildingApplication(part string, err error) error {
 	return &ErrBuildingApplication{Part: part, Err: err}
 }
 
+// Error returns the message that names the part that failed to build.
 func (e *ErrBuildingApplication) Error() string {
 	return fmt.Sprintf("could not start forge: %s: %v", e.Part, e.Err)
 }
 
-func (e *ErrBuildingApplication) Unwrap() error     { return e.Err }
-func (e *ErrBuildingApplication) ExitCode() int     { return ExitCodeInternalError }
+// Unwrap returns the error that caused the build failure.
+func (e *ErrBuildingApplication) Unwrap() error { return e.Err }
+
+// ExitCode returns the internal-error exit code.
+func (e *ErrBuildingApplication) ExitCode() int { return ExitCodeInternalError }
+
+// ErrorCode returns the stable machine-readable code of this error.
 func (e *ErrBuildingApplication) ErrorCode() string { return "application_build_failed" }
