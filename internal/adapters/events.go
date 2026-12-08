@@ -57,6 +57,7 @@ type EventSink interface {
 
 // IsJSONObject reports whether data is exactly one valid JSON object, such as {"text":"hi"}.
 // Event data and scripted verdicts must be objects, never strings, arrays or null.
+// It is a shared JSON helper used by the event log, not part of the spec's adapter contract.
 func IsJSONObject(data []byte) bool {
 	if !json.Valid(data) {
 		return false
