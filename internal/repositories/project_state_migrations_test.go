@@ -192,6 +192,8 @@ func TestUpgradeProjectStateRejectsCorruptFiles(t *testing.T) {
 	}{
 		{name: "not JSON", data: `{"schema_version": 2, "na`, expectedReasonPart: "not valid JSON"},
 		{name: "JSON array", data: `[{"schema_version": 2}]`},
+		{name: "two JSON values", data: `{"schema_version": 2} {}`, expectedReasonPart: "extra data after the first value"},
+		{name: "stray closing brace", data: `{"schema_version": 2, "name": "d"}}`, expectedReasonPart: "extra data after the first value"},
 		{name: "missing version", data: `{"name": "demo"}`},
 		{name: "version zero", data: `{"schema_version": 0, "name": "demo"}`},
 		{name: "version as text", data: `{"schema_version": "1", "name": "demo"}`},

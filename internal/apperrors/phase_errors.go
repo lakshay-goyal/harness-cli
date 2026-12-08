@@ -114,6 +114,24 @@ func (e *ErrAuditCorrupt) Unwrap() error     { return e.Err }
 func (e *ErrAuditCorrupt) ExitCode() int     { return ExitCodeInternalError }
 func (e *ErrAuditCorrupt) ErrorCode() string { return "audit_corrupt" }
 
+// ErrAuditEntryInvalid means one audit line is valid JSON but not a valid audit entry,
+// for example its kind is missing. It is the cause inside ErrAuditCorrupt.
+type ErrAuditEntryInvalid struct {
+	Reason string
+}
+
+// NewErrAuditEntryInvalid creates an ErrAuditEntryInvalid.
+func NewErrAuditEntryInvalid(reason string) error {
+	return &ErrAuditEntryInvalid{Reason: reason}
+}
+
+func (e *ErrAuditEntryInvalid) Error() string {
+	return e.Reason
+}
+
+func (e *ErrAuditEntryInvalid) ExitCode() int     { return ExitCodeInternalError }
+func (e *ErrAuditEntryInvalid) ErrorCode() string { return "audit_entry_invalid" }
+
 // ErrSavingAudit wraps a lower-level failure while appending to the audit log.
 type ErrSavingAudit struct {
 	Err error

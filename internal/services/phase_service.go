@@ -181,8 +181,7 @@ func (service *phaseService) BlockPhase(phase models.ProjectPhase, reason string
 	// 3. Write the block to the audit log first.
 	now := service.currentTime()
 	trimmedReason := strings.TrimSpace(reason)
-	blockedEntry := models.AuditEntry{Kind: models.AuditKindPhaseBlocked, Subject: string(phase), Detail: trimmedReason, By: auditAuthorForge}
-	if err := service.appendAuditEntry(blockedEntry, now); err != nil {
+	if err := service.appendAuditEntry(phaseBlockedEntry(phase, trimmedReason), now); err != nil {
 		return err
 	}
 
@@ -306,6 +305,11 @@ func gateDecisionEntry(gate models.GateRecord) models.AuditEntry {
 		detail = detail + ": " + trimmedNote
 	}
 	return models.AuditEntry{Kind: models.AuditKindGateDecision, Subject: string(gate.Gate), Detail: detail, By: gate.DecidedBy}
+}
+
+// phaseBlockedEntry records why a phase was blocked; the detail is the trimmed reason.
+func phaseBlockedEntry(phase models.ProjectPhase, trimmedReason string) models.AuditEntry {
+	return models.AuditEntry{Kind: models.AuditKindPhaseBlocked, Subject: string(phase), Detail: trimmedReason, By: auditAuthorForge}
 }
 
 // startedPhaseRecord begins a fresh run: one more attempt, a new start time, and the

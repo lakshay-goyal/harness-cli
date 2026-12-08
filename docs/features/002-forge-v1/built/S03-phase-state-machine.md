@@ -19,10 +19,10 @@ state and gains `--json`. `PhaseService` is built but not yet wired into `app.go
 |---|---|---|
 | model | `internal/models/project_state.go` | `CurrentProjectStateSchemaVersion = 2`, `PhaseMonitor`, `PhaseStatus*`, `Gate*` names, decision/decider constants, `PhaseGate`, `PipelinePhases()`, `PhaseRecord`, `GateRecord`; `ProjectState` gains `Phases`, `Gates`, `BuildCostUSD` |
 | model | `internal/models/audit_entry.go` (new) | `AuditEntry`, `CurrentAuditEntrySchemaVersion = 1`, kinds `gate_decision`, `phases_marked_stale`, `phase_blocked` |
-| errors | `internal/apperrors/phase_errors.go` (new) | `ErrPhaseOutOfOrder`, `ErrGateNotApproved`, `ErrPhaseNotRunning` (exit 5); `ErrUnsupportedProjectStateVersion`, `ErrProjectStateCorrupt`, `ErrAuditCorrupt`, `ErrSavingAudit`, `ErrLoadingAudit` (exit 1) |
+| errors | `internal/apperrors/phase_errors.go` (new) | `ErrPhaseOutOfOrder`, `ErrGateNotApproved`, `ErrPhaseNotRunning` (exit 5); `ErrUnsupportedProjectStateVersion`, `ErrProjectStateCorrupt`, `ErrAuditCorrupt`, `ErrSavingAudit`, `ErrLoadingAudit` (exit 1); `ErrAuditEntryInvalid` (exit 1, the cause inside `ErrAuditCorrupt` when a JSON line is not a version 1 entry with a kind) |
 | repository | `internal/repositories/project_state_migrations.go` (new) | `UpgradeProjectState` (decode with `UseNumber`, strict version check, chain of one-step upgrades), `upgradeProjectStateFromV1ToV2` with literal v1/v2 phase lists (D07) |
 | repository | `internal/repositories/project_repository.go` | `FindProjectState` = `ReadFile` → `UpgradeProjectState` → `json.Unmarshal`; a wrong field type is `ErrProjectStateCorrupt` |
-| repository | `internal/repositories/audit_repository.go` (new) | `AuditRepository` (`AppendAuditEntry`, `FindAuditEntries`), `ErrAuditEntryVersionUnknown`, `ErrAuditEntryKindMissing` |
+| repository | `internal/repositories/audit_repository.go` (new) | `AuditRepository` (`AppendAuditEntry`, `FindAuditEntries`); a JSON line that is not a valid entry gives `ErrAuditCorrupt` wrapping `apperrors.ErrAuditEntryInvalid` |
 | dto | `internal/dtos/project_status_dto.go` | `ProjectStatusDTO` (old four fields + `UpdatedAt`, `BuildCostUSD`, `Phases`, `Gates`), `PhaseStatusDTO`, `GateDecisionDTO` |
 | mapper | `internal/mappers/project_mapper.go` | `ToNewProjectState` builds v2; `ToProjectStatusDTO` fills 8 rows in pipeline order with the latest decision per gate |
 | service | `internal/services/phase_service.go` (new) | `PhaseService` + `NewPhaseService`; one feature function per method; the record helpers (`phaseRecordOf`, `setPhaseRecord`, `phaseIndexOf`, `gateOfPhase`, `phaseOfGate`, `latestGateRecord`, `markLaterPhasesStale`) live below them (D39: no `phase_service_records.go`) |
@@ -70,3 +70,8 @@ The phase transitions have no command yet; later specs (S29, S30, S37 …) call 
 ## Tests
 76 of 77 manifest rows green (T01–T46, T48–T77). T47 is an e2e row handed to S11 (wire-wave-1) by spec §7/§8.
 Coverage: services 96.6 %, repositories 92.3 %, cli 89.2 %, mappers 100 %; total 85.2 %.
+Review round 1 added: audit-append failure for `BlockPhase` and a stale-marking `StartPhase` (R21), §4.5 message and
+error-code checks, a failing project check, a running phase without `started_at`, and trailing data after the JSON object.
+Outside the Owns cell: `internal/cli/cli_test.go` (S02's T33) now compares the four old status lines as a prefix
+instead of the whole output, because R25 adds lines below them (D16). The four lines are still compared word for
+word and `status_command_test.go` checks the rest, so the test is not weakened.

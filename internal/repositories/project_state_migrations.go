@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"io"
 	"strconv"
 
 	"harness_cli/internal/apperrors"
@@ -69,8 +70,9 @@ func decodeStateDocument(data []byte) (map[string]any, error) {
 	if err := decoder.Decode(&value); err != nil {
 		return nil, apperrors.NewErrProjectStateCorrupt(fmt.Sprintf("not valid JSON: %v", err))
 	}
-	if decoder.More() {
-		return nil, apperrors.NewErrProjectStateCorrupt("not valid JSON: more than one value")
+	// Anything after the first value (a second value or a stray brace) makes the file invalid.
+	if _, err := decoder.Token(); err != io.EOF {
+		return nil, apperrors.NewErrProjectStateCorrupt("not valid JSON: extra data after the first value")
 	}
 	document, isObject := value.(map[string]any)
 	if !isObject {
