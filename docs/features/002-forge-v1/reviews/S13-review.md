@@ -16,6 +16,11 @@
 | F02 | 2 | minor | fixer | Rules 10-12 skipped any value starting with the marker, leaking "password=[REDACTED]hunter2hunter2" | fixed (b1b450f): back to "equals the marker" |
 | F05 | 2 | minor | fixer | logger.MergeSecretMatches sorted the caller's slice in place | fixed (b1b450f): works on a copy, built doc updated |
 | F06 | 2 | nit | fixer | Test TestRedactingHandlerHidesGroupUnderSensitiveKey labelled T24 with no manifest row | open: needs feature-tdd to add a manifest row; the manifest must not be hand-edited |
+| F01 | 3 | blocker | fixer | Log handler made one pass, so a key glued after a Google key leaked into logs (R13) | fixed (424473d): logger.RedactUntilStable used by handler and RedactText |
+| F02 | 3 | major | fixer | maxRedactionPasses = 4 failed open; 5+ glued keys leaked and broke idempotence | fixed (424473d): cap 16, fails closed to the marker; T16 rows added |
+| F03 | 3 | major | human | Same as round 1/2 F03 (env-style names) | open: needs spec amendment and human decision |
+| F04 | 3 | major | human | Same as round 1/2 F04 (ADR 0005 amendment) | open: needs human ratification or revert |
+| F05 | 3 | nit | fixer | Test comments T24, T28 point to missing manifest rows; concurrency test label | partly fixed: T30b label fixed; rest needs feature-tdd manifest rows (new tests need rows too) |
 
 Note: round 2 ids F01-F06 repeat the round 1 ids; the Round column tells them apart.
 
@@ -32,4 +37,4 @@ Note: round 2 ids F01-F06 repeat the round 1 ids; the Round column tells them ap
 
 ## Verdict
 
-not ready. Two majors are still open, both owner human: F03 (env-style credential names, needs a spec decision) and F04 (ADR 0005 amendment, needs human ratification or a revert). All required checks passed.
+not ready (round 3). Two majors are still open, both owner human: F03 (env-style credential names, needs a spec decision) and F04 (ADR 0005 amendment, needs human ratification or a revert). All required checks passed.
