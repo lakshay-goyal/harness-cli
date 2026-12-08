@@ -403,6 +403,20 @@ func TestRedactTextIsIdempotent(t *testing.T) {
 			t.Errorf("%s: not idempotent: %q then %q", row.name, once, twice)
 		}
 	}
+	randomToken := "aB3dE6gH9jK2" + "mN5pQ8sT1vW4" + "yZ7bC0dF"
+	joinedText := "sk-ant-" + strings.Repeat("a1B2", 10) + "=" + randomToken
+	joinedOnce := RedactText(joinedText, scanner)
+	if strings.Contains(joinedOnce, randomToken) {
+		t.Errorf("the token joined by '=' leaked: %q", joinedOnce)
+	}
+	if joinedTwice := RedactText(joinedOnce, scanner); joinedOnce != joinedTwice {
+		t.Errorf("joined token: not idempotent: %q then %q", joinedOnce, joinedTwice)
+	}
+	urlText := "!token: https://u:abc.\"xY7@h/"
+	urlOnce := RedactText(urlText, scanner)
+	if urlTwice := RedactText(urlOnce, scanner); urlOnce != urlTwice {
+		t.Errorf("url text: not idempotent: %q then %q", urlOnce, urlTwice)
+	}
 	alreadyRedacted := "key=[REDACTED][REDACTED]"
 	if actual := RedactText(alreadyRedacted, scanner); actual != alreadyRedacted {
 		t.Errorf("expected %q unchanged, got %q", alreadyRedacted, actual)
