@@ -19,9 +19,12 @@ const maxTerminalReasks = 3
 // terminalPrompterInitialBufferBytes is the size the line scanner starts with.
 const terminalPrompterInitialBufferBytes = 4096
 
+// terminalPrompterLineEndingBytes is the room the scanner keeps for the line ending (CRLF) of a full-size line.
+const terminalPrompterLineEndingBytes = 2
+
 // TerminalPrompter asks typed questions on a terminal or on piped input. Not safe for concurrent use.
 type TerminalPrompter struct {
-	lineScanner *bufio.Scanner // made once; buffer max = adapters.MaxAnswerTextBytes
+	lineScanner *bufio.Scanner // made once; buffer max = adapters.MaxAnswerTextBytes plus the line ending
 	output      io.Writer
 	echoAnswers bool // true when the input is not an interactive terminal
 }
@@ -30,7 +33,7 @@ type TerminalPrompter struct {
 // Commands pass command.InOrStdin() and command.OutOrStdout().
 func NewTerminalPrompter(input io.Reader, output io.Writer) *TerminalPrompter {
 	lineScanner := bufio.NewScanner(input)
-	lineScanner.Buffer(make([]byte, 0, terminalPrompterInitialBufferBytes), adapters.MaxAnswerTextBytes)
+	lineScanner.Buffer(make([]byte, 0, terminalPrompterInitialBufferBytes), adapters.MaxAnswerTextBytes+terminalPrompterLineEndingBytes)
 	return &TerminalPrompter{
 		lineScanner: lineScanner,
 		output:      output,
@@ -57,14 +60,19 @@ func (prompter *TerminalPrompter) Ask(question models.Question) (models.Answer, 
 		if reason == "" {
 			return answer, nil
 		}
-		if attempt == maxTerminalReasks {
-			break
-		}
-		if err := prompter.writeText(renderReasonLine(reason)); err != nil {
+		if err := prompter.reportInvalidAnswer(reason, attempt); err != nil {
 			return models.Answer{}, err
 		}
 	}
 	return models.Answer{}, apperrors.NewErrTooManyInvalidAnswers(question.ID, maxTerminalReasks+1)
+}
+
+// reportInvalidAnswer writes the reason, except after the last attempt, where the caller gives up.
+func (prompter *TerminalPrompter) reportInvalidAnswer(reason string, attempt int) error {
+	if attempt == maxTerminalReasks {
+		return nil
+	}
+	return prompter.writeText(renderReasonLine(reason))
 }
 
 // askOnce writes the answer line, reads one line and parses it.
@@ -96,14 +104,18 @@ func (prompter *TerminalPrompter) writeText(text string) error {
 // readLine reads the next line (without its line ending) from the one shared scanner.
 func (prompter *TerminalPrompter) readLine(question models.Question) (string, error) {
 	if prompter.lineScanner.Scan() {
-		return prompter.lineScanner.Text(), nil
+		line := prompter.lineScanner.Text()
+		if len(line) > adapters.MaxAnswerTextBytes {
+			return "", apperrors.NewErrInvalidAnswer(question.ID, "", adapters.ReasonTextIsTooLong)
+		}
+		return line, nil
 	}
 	err := prompter.lineScanner.Err()
 	if err == nil {
 		return "", apperrors.NewErrPromptInputClosed(question.ID)
 	}
 	if errors.Is(err, bufio.ErrTooLong) {
-		return "", apperrors.NewErrInvalidAnswer(question.ID, "", "is longer than 65536 bytes")
+		return "", apperrors.NewErrInvalidAnswer(question.ID, "", adapters.ReasonTextIsTooLong)
 	}
 	return "", apperrors.NewErrReadingPromptInput(err)
 }
@@ -117,7 +129,7 @@ func parseTerminalLine(question models.Question, line string) (models.Answer, st
 		}
 	}
 	texts := adapters.SplitQuestionText(question, line)
-	if question.Kind == models.QuestionKindSingleChoice || question.Kind == models.QuestionKindMultiChoice {
+	if adapters.IsChoiceQuestionKind(question.Kind) {
 		numberedTexts, reason := turnOptionNumbersIntoValues(question, texts)
 		if reason != "" {
 			return models.Answer{}, reason, nil
@@ -126,7 +138,7 @@ func parseTerminalLine(question models.Question, line string) (models.Answer, st
 	}
 	values, err := adapters.ResolveAnswerTexts(question, texts)
 	if err != nil {
-		return models.Answer{}, reasonOfInvalidAnswer(err), nil
+		return models.Answer{}, adapters.InvalidAnswerReason(err), nil
 	}
 	return models.Answer{QuestionID: question.ID, Values: values, UsedDefault: false}, "", nil
 }
@@ -137,7 +149,7 @@ func turnOptionNumbersIntoValues(question models.Question, texts []string) ([]st
 	convertedTexts := make([]string, 0, len(texts))
 	for _, text := range texts {
 		_, matchesOption := adapters.MatchQuestionOption(question, text)
-		if matchesOption || !isOnlyDigits(strings.TrimSpace(text)) {
+		if matchesOption || !isPromptOptionNumber(strings.TrimSpace(text)) {
 			convertedTexts = append(convertedTexts, text)
 			continue
 		}
@@ -150,8 +162,8 @@ func turnOptionNumbersIntoValues(question models.Question, texts []string) ([]st
 	return convertedTexts, ""
 }
 
-// isOnlyDigits says whether text is one or more characters 0 to 9.
-func isOnlyDigits(text string) bool {
+// isPromptOptionNumber says whether text is one or more characters 0 to 9.
+func isPromptOptionNumber(text string) bool {
 	if text == "" {
 		return false
 	}
@@ -161,15 +173,6 @@ func isOnlyDigits(text string) bool {
 		}
 	}
 	return true
-}
-
-// reasonOfInvalidAnswer returns the reason text of an ErrInvalidAnswer.
-func reasonOfInvalidAnswer(err error) string {
-	var invalidAnswer *apperrors.ErrInvalidAnswer
-	if errors.As(err, &invalidAnswer) {
-		return invalidAnswer.Reason
-	}
-	return err.Error()
 }
 
 // isInteractiveInput says whether input is a terminal: an *os.File with the character-device mode.

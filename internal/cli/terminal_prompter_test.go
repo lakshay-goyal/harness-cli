@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -277,23 +278,31 @@ func TestTerminalPrompterStopsAfterThreeReasks(t *testing.T) {
 
 // T22 (R11, E12, E13): end of input gives exit 10 naming --answers; a last line without newline counts.
 func TestTerminalPrompterReturnsInputClosedAtEndOfInput(t *testing.T) {
-	_, _, err := prompterTestAsk(prompterTestSimpleQuestion(models.QuestionKindSingleChoice), "")
+	t.Run("end of input", func(t *testing.T) {
+		question := prompterTestSimpleQuestion(models.QuestionKindSingleChoice)
 
-	var inputClosed *apperrors.ErrPromptInputClosed
-	if !errors.As(err, &inputClosed) {
-		t.Fatalf("expected ErrPromptInputClosed, got %v", err)
-	}
-	if apperrors.ExitCodeFor(err) != apperrors.ExitCodeCancelled {
-		t.Fatalf("expected exit 10, got %d", apperrors.ExitCodeFor(err))
-	}
-	if !strings.Contains(err.Error(), "--answers <file>") || !strings.Contains(err.Error(), "q1") {
-		t.Fatalf("expected the message to name the question and --answers <file>, got %q", err.Error())
-	}
+		_, _, err := prompterTestAsk(question, "")
 
-	answer, _, err := prompterTestAsk(prompterTestSimpleQuestion(models.QuestionKindSingleChoice), "2")
-	if err != nil || !reflect.DeepEqual(answer.Values, []string{"b"}) {
-		t.Fatalf("expected the last line without a newline to answer b, got %v and %v", answer, err)
-	}
+		var inputClosed *apperrors.ErrPromptInputClosed
+		if !errors.As(err, &inputClosed) {
+			t.Fatalf("expected ErrPromptInputClosed, got %v", err)
+		}
+		if apperrors.ExitCodeFor(err) != apperrors.ExitCodeCancelled {
+			t.Fatalf("expected exit 10, got %d", apperrors.ExitCodeFor(err))
+		}
+		if !strings.Contains(err.Error(), "--answers <file>") || !strings.Contains(err.Error(), "q1") {
+			t.Fatalf("expected the message to name the question and --answers <file>, got %q", err.Error())
+		}
+	})
+	t.Run("last line without newline", func(t *testing.T) {
+		question := prompterTestSimpleQuestion(models.QuestionKindSingleChoice)
+
+		answer, _, err := prompterTestAsk(question, "2")
+
+		if err != nil || !reflect.DeepEqual(answer.Values, []string{"b"}) {
+			t.Fatalf("expected the last line without a newline to answer b, got %v and %v", answer, err)
+		}
+	})
 }
 
 // T23 (R12): a failing input gives ErrReadingPromptInput with the cause kept.
@@ -331,6 +340,129 @@ func TestTerminalPrompterRejectsATooLongLine(t *testing.T) {
 	}
 	if apperrors.ExitCodeFor(err) != apperrors.ExitCodeInvalidInput {
 		t.Fatalf("expected exit 2, got %d", apperrors.ExitCodeFor(err))
+	}
+}
+
+// T24 (R05, R12): a line of exactly 65536 bytes is accepted, with LF or CRLF; 65537 bytes is rejected.
+func TestTerminalPrompterAcceptsALineOfExactlyTheLimit(t *testing.T) {
+	limitText := strings.Repeat("a", adapters.MaxAnswerTextBytes)
+	testCases := []struct {
+		name  string
+		input string
+	}{
+		{"with LF", limitText + "\n"},
+		{"with CRLF", limitText + "\r\n"},
+		{"at end of input", limitText},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			question := prompterTestSimpleQuestion(models.QuestionKindFreeText)
+
+			answer, _, err := prompterTestAsk(question, testCase.input)
+
+			if err != nil || len(answer.Values) != 1 || answer.Values[0] != limitText {
+				t.Fatalf("expected the full line as the answer, got an error %v", err)
+			}
+		})
+	}
+}
+
+// T24 (R12): one byte over the limit is rejected at once, with or without a line ending.
+func TestTerminalPrompterRejectsALineOneByteOverTheLimit(t *testing.T) {
+	overText := strings.Repeat("a", adapters.MaxAnswerTextBytes+1)
+	for _, input := range []string{overText + "\n", overText + "\r\n", overText} {
+		question := prompterTestSimpleQuestion(models.QuestionKindFreeText)
+
+		_, _, err := prompterTestAsk(question, input)
+
+		var invalidAnswer *apperrors.ErrInvalidAnswer
+		if !errors.As(err, &invalidAnswer) || invalidAnswer.Reason != adapters.ReasonTextIsTooLong {
+			t.Fatalf("expected the too-long ErrInvalidAnswer, got %v", err)
+		}
+	}
+}
+
+// prompterTestWriterFailingAfterWrites accepts allowedWrites writes, then fails every write.
+type prompterTestWriterFailingAfterWrites struct {
+	allowedWrites int
+	err           error
+	writeCalls    int
+}
+
+func (writer *prompterTestWriterFailingAfterWrites) Write(data []byte) (int, error) {
+	writer.writeCalls++
+	if writer.writeCalls > writer.allowedWrites {
+		return 0, writer.err
+	}
+	return len(data), nil
+}
+
+// prompterTestLineReader gives one line per Read and counts the reads, so a test sees how many lines were consumed.
+type prompterTestLineReader struct {
+	lines     []string
+	readCalls int
+}
+
+func (reader *prompterTestLineReader) Read(buffer []byte) (int, error) {
+	if reader.readCalls >= len(reader.lines) {
+		return 0, io.EOF
+	}
+	line := reader.lines[reader.readCalls]
+	reader.readCalls++
+	return copy(buffer, line), nil
+}
+
+// T25 (R13): a write that fails after the question block still gives ErrWritingPrompt, and no more input is read.
+func TestTerminalPrompterReturnsWriteErrorWhenALaterWriteFails(t *testing.T) {
+	testCases := []struct {
+		name              string
+		lines             []string
+		allowedWrites     int
+		expectedReadCalls int
+	}{
+		{"the answer line", []string{"1\n"}, 1, 0},
+		{"the echo", []string{"1\n"}, 2, 1},
+		{"the reason line", []string{"x\n", "1\n"}, 3, 1},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			cause := errors.New("the pipe broke")
+			input := &prompterTestLineReader{lines: testCase.lines}
+			writer := &prompterTestWriterFailingAfterWrites{allowedWrites: testCase.allowedWrites, err: cause}
+			prompter := NewTerminalPrompter(input, writer)
+
+			_, err := prompter.Ask(prompterTestSimpleQuestion(models.QuestionKindSingleChoice))
+
+			var writeError *apperrors.ErrWritingPrompt
+			if !errors.As(err, &writeError) || !errors.Is(err, cause) {
+				t.Fatalf("expected ErrWritingPrompt with the cause, got %v", err)
+			}
+			if input.readCalls != testCase.expectedReadCalls {
+				t.Fatalf("expected %d reads, got %d", testCase.expectedReadCalls, input.readCalls)
+			}
+		})
+	}
+}
+
+// T27 (R14): a terminal input is not echoed; piped input is.
+func TestNewTerminalPrompterEchoesOnlyNonInteractiveInput(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("/dev/null is not available on Windows")
+	}
+	characterDevice, err := os.Open(os.DevNull)
+	if err != nil {
+		t.Fatalf("could not open %s: %v", os.DevNull, err)
+	}
+	defer characterDevice.Close()
+
+	terminalPrompter := NewTerminalPrompter(characterDevice, &bytes.Buffer{})
+	pipedPrompter := NewTerminalPrompter(strings.NewReader("1\n"), &bytes.Buffer{})
+
+	if terminalPrompter.echoAnswers {
+		t.Fatal("expected no echo on an interactive terminal")
+	}
+	if !pipedPrompter.echoAnswers {
+		t.Fatal("expected an echo on piped input")
 	}
 }
 
@@ -471,18 +603,27 @@ func TestBothPromptersSatisfyThePrompterPort(t *testing.T) {
 
 // T33 (E30): a Windows line ending is stripped; a lone carriage return inside a line stays in the value.
 func TestTerminalPrompterHandlesWindowsLineEndings(t *testing.T) {
-	answer, _, err := prompterTestAsk(prompterTestSimpleQuestion(models.QuestionKindSingleChoice), "2\r\n")
-	if err != nil || !reflect.DeepEqual(answer.Values, []string{"b"}) {
-		t.Fatalf("expected b for a CRLF line, got %v and %v", answer, err)
-	}
+	t.Run("CRLF is stripped", func(t *testing.T) {
+		question := prompterTestSimpleQuestion(models.QuestionKindSingleChoice)
 
-	freeTextAnswer, actualOutput, err := prompterTestAsk(prompterTestSimpleQuestion(models.QuestionKindFreeText), "a\rb\r\n")
-	if err != nil || !reflect.DeepEqual(freeTextAnswer.Values, []string{"a\rb"}) {
-		t.Fatalf("expected the inner carriage return to stay in the value, got %q and %v", freeTextAnswer.Values, err)
-	}
-	if strings.Contains(actualOutput, "\r") {
-		t.Fatalf("expected no carriage return in the output, got %q", actualOutput)
-	}
+		answer, _, err := prompterTestAsk(question, "2\r\n")
+
+		if err != nil || !reflect.DeepEqual(answer.Values, []string{"b"}) {
+			t.Fatalf("expected b for a CRLF line, got %v and %v", answer, err)
+		}
+	})
+	t.Run("inner carriage return stays in the value", func(t *testing.T) {
+		question := prompterTestSimpleQuestion(models.QuestionKindFreeText)
+
+		answer, actualOutput, err := prompterTestAsk(question, "a\rb\r\n")
+
+		if err != nil || !reflect.DeepEqual(answer.Values, []string{"a\rb"}) {
+			t.Fatalf("expected the inner carriage return to stay in the value, got %q and %v", answer.Values, err)
+		}
+		if strings.Contains(actualOutput, "\r") {
+			t.Fatalf("expected no carriage return in the output, got %q", actualOutput)
+		}
+	})
 }
 
 // T34 (R14, R15, E31): the echoed line is the cleaned line, never the raw one.

@@ -10,11 +10,11 @@ import (
 	"harness_cli/internal/models"
 )
 
-// optionDescriptionSeparator sits between an option label and its description.
-const optionDescriptionSeparator = " — "
+// promptOptionDescriptionSeparator sits between an option label and its description.
+const promptOptionDescriptionSeparator = " — "
 
-// recommendedMark follows an option the question recommends.
-const recommendedMark = " (recommended)"
+// promptRecommendedMark follows an option the question recommends.
+const promptRecommendedMark = " (recommended)"
 
 // renderQuestionBlock writes the question text, the why line, the options and the recommended line.
 // The answer line is written separately, once per attempt.
@@ -24,10 +24,10 @@ func renderQuestionBlock(question models.Question) string {
 	if strings.TrimSpace(question.Why) != "" {
 		block.WriteString("  " + sanitizeTerminalText(question.Why) + "\n")
 	}
-	if isChoiceQuestion(question) {
+	if adapters.IsChoiceQuestionKind(question.Kind) {
 		block.WriteString(renderOptionLines(question))
 	}
-	if !isChoiceQuestion(question) && strings.TrimSpace(question.Recommended) != "" {
+	if !adapters.IsChoiceQuestionKind(question.Kind) && strings.TrimSpace(question.Recommended) != "" {
 		block.WriteString("  Recommended: " + sanitizeTerminalText(question.Recommended) + "\n")
 	}
 	return block.String()
@@ -38,12 +38,12 @@ func renderOptionLines(question models.Question) string {
 	recommendedValues := adapters.RecommendedValues(question)
 	var lines strings.Builder
 	for index, option := range question.Options {
-		line := "  " + strconv.Itoa(index+1) + ". " + optionLabel(option)
+		line := "  " + strconv.Itoa(index+1) + ". " + adapters.OptionLabel(option)
 		if strings.TrimSpace(option.Description) != "" {
-			line += optionDescriptionSeparator + option.Description
+			line += promptOptionDescriptionSeparator + option.Description
 		}
-		if containsText(recommendedValues, option.Value) {
-			line += recommendedMark
+		if promptTextContains(recommendedValues, option.Value) {
+			line += promptRecommendedMark
 		}
 		lines.WriteString(sanitizeTerminalText(line) + "\n")
 	}
@@ -73,7 +73,7 @@ func renderDefaultHint(question models.Question) string {
 	if !hasDefault {
 		return ""
 	}
-	if !isChoiceQuestion(question) {
+	if !adapters.IsChoiceQuestionKind(question.Kind) {
 		return " (Enter = " + question.Default + ")"
 	}
 	labels := []string{}
@@ -85,7 +85,7 @@ func renderDefaultHint(question models.Question) string {
 
 // renderReasonLine writes why the last line was not a valid answer.
 func renderReasonLine(reason string) string {
-	return sanitizeTerminalText("  "+capitaliseFirstLetter(reason)+". Try again.") + "\n"
+	return sanitizeTerminalText("  "+capitalisePromptReason(reason)+". Try again.") + "\n"
 }
 
 // sanitizeTerminalText replaces every control and bidirectional control character with one space.
@@ -105,31 +105,18 @@ func isBidirectionalControl(character rune) bool {
 	return (character >= 0x202A && character <= 0x202E) || (character >= 0x2066 && character <= 0x2069)
 }
 
-// isChoiceQuestion says whether the question picks from options.
-func isChoiceQuestion(question models.Question) bool {
-	return question.Kind == models.QuestionKindSingleChoice || question.Kind == models.QuestionKindMultiChoice
-}
-
-// optionLabel returns the label the user sees, or the value when the label is blank.
-func optionLabel(option models.QuestionOption) string {
-	if strings.TrimSpace(option.Label) == "" {
-		return option.Value
-	}
-	return option.Label
-}
-
 // labelOfOptionValue returns the label of the option that has this value.
 func labelOfOptionValue(question models.Question, value string) string {
 	for _, option := range question.Options {
 		if option.Value == value {
-			return optionLabel(option)
+			return adapters.OptionLabel(option)
 		}
 	}
 	return value
 }
 
-// containsText says whether the list holds the text.
-func containsText(texts []string, wanted string) bool {
+// promptTextContains says whether the list holds the text.
+func promptTextContains(texts []string, wanted string) bool {
 	for _, text := range texts {
 		if text == wanted {
 			return true
@@ -138,8 +125,8 @@ func containsText(texts []string, wanted string) bool {
 	return false
 }
 
-// capitaliseFirstLetter makes the first letter of text a capital.
-func capitaliseFirstLetter(text string) string {
+// capitalisePromptReason makes the first letter of text a capital.
+func capitalisePromptReason(text string) string {
 	firstCharacter, size := utf8.DecodeRuneInString(text)
 	if size == 0 {
 		return text
