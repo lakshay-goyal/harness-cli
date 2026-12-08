@@ -10,7 +10,10 @@ has a test that fails when the change is removed.
 | **Unit** | One function or type works alone | `*_test.go` beside the code | `make test` | `validators/string_validators_test.go` |
 | **Service** | Business rules with a real repository on `MemoryFileStore` | `internal/services/*_test.go` | `make test` | `project_service_test.go` |
 | **Contract** | Every implementation of an interface behaves the same | the interface's package | `make test` | `storage/file_store_test.go` |
-| **Command** | A command parses input, prints output, exits with the right code | `internal/cli/cli_test.go` | `make test` | `TestStatusWithoutProjectExitsWithNotFound` |
+| **Command** | A command parses input, prints output, exits with the right code | `internal/cli/<name>_command_test.go` | `make test` | `TestStatusWithoutProjectExitsWithNotFound` |
+| **Sidecar (TS / Python)** | A sidecar host speaks the protocol and passes the conformance transcripts | `sidecars/*/` | `make test-sidecars` | `sidecars/typescript` tests |
+| **Runtime (TS)** | The embedded TypeScript runtime of generated workflows works | `internal/assets/typescript/**` | `make test-runtime` | effect gate tests |
+| **Conformance** | Both hosts give the same answers to the same JSON-RPC transcripts | `sidecars/protocol/conformance/` | `make test-sidecars` | `sidecar.hello` transcript |
 | **End-to-end** | The real binary works the way a user runs it | `tests/e2e/` with `//go:build e2e` | `make test-e2e` | `TestUserCanInitAndSeeStatus` |
 | **Verification** | Everything together, honestly reported | — | `make verify` | — |
 
@@ -24,6 +27,16 @@ has a test that fails when the change is removed.
 - **E2E tests** build the binary once in `TestMain`, run it in `t.TempDir()`, and check output, exit
   code and files on disk.
 - A test that needs something missing (a container, an API key) must `t.Skip` with a reason. It must not pass silently.
+
+## Toolchains and NOT RUN
+
+Go tests never need Node, Python, codex or the network. The sidecar and runtime suites need a toolchain:
+
+- TypeScript: Node ≥ 22.18, run with `node --test`, type stripping, zero npm packages in tests, erasable
+  syntax only (no `enum`, no runtime `namespace`, `import type` for types, file extensions in imports).
+- Python: Python ≥ 3.11, run with `pytest`.
+- `make test-sidecars` and `make test-runtime` run these suites. When the tool is missing they print
+  `NOT RUN (<reason>)` and exit 0. That line is reported as not run, never as passed.
 
 ## Coverage gates
 
