@@ -1,0 +1,11 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://forge.local/sidecar/protocol/1/text.extract.params.schema.json",
+  "title": "text.extract params (Forge → Python sidecar)",
+  "type": "object",
+  "required": ["html", "url"],
+  "properties": {
+    "html": {"type": "string"},
+    "url": {"type": "string"}
+  }
+}

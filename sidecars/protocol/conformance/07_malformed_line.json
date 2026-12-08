@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "name": "malformed_line",
+  "description": "a line that is not JSON is answered with -32700 and id null, and the host keeps serving the next request",
+  "requires_capabilities": [],
+  "fake_core": {"events": [], "tool_calls": []},
+  "steps": [
+    {"from": "forge", "message": {"jsonrpc": "2.0", "id": 1, "method": "sidecar.hello", "params": {"forge_version": "dev", "protocol_version": 1}}},
+    {"from": "sidecar", "message": {"jsonrpc": "2.0", "id": 1, "result": {"protocol_version": 1, "language": "$any_string", "sdk_version": "$any_string", "capabilities": "$any_array"}}},
+    {"from": "forge", "raw": "{not json"},
+    {"from": "sidecar", "message": {"jsonrpc": "2.0", "id": null, "error": {"code": -32700, "message": "$any_string"}}},
+    {"from": "forge", "message": {"jsonrpc": "2.0", "id": 2, "method": "test.not_a_capability", "params": {}}},
+    {"from": "sidecar", "message": {"jsonrpc": "2.0", "id": 2, "error": {"code": -32001, "message": "$any_string"}}}
+  ]
+}

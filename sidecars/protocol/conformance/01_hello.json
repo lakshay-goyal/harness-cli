@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "name": "hello",
+  "description": "sidecar.hello is the first message; the host answers protocol_version 1, its language, its SDK version and its capabilities",
+  "requires_capabilities": [],
+  "fake_core": {"events": [], "tool_calls": []},
+  "steps": [
+    {"from": "forge", "message": {"jsonrpc": "2.0", "id": 1, "method": "sidecar.hello", "params": {"forge_version": "dev", "protocol_version": 1}}},
+    {"from": "sidecar", "message": {"jsonrpc": "2.0", "id": 1, "result": {"protocol_version": 1, "language": "$any_string", "sdk_version": "$any_string", "capabilities": "$any_array"}}}
+  ]
+}

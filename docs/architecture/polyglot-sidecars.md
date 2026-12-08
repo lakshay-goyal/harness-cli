@@ -32,9 +32,9 @@ stderr carries logs. Shutdown order: `sidecar.shutdown`, then close stdin, then 
 
 | direction | method | params → result |
 |---|---|---|
-| Forge → sidecar | `sidecar.hello` | `{forge_version}` → `{protocol_version, language, sdk_version, capabilities}` |
+| Forge → sidecar | `sidecar.hello` | `{forge_version, protocol_version}` → `{protocol_version, language, sdk_version, capabilities}` |
 | Forge → sidecar | `agent.run` | `AgentRunRequest` → `AgentRunResult` |
-| Forge → sidecar | `agent.fork` | `{session_id}` → `{session_id}` |
+| Forge → sidecar | `agent.fork` | `{session_id, working_directory?}` → `{session_id}` |
 | Forge → sidecar | `agent.abort` | `{run_id}` → `{aborted: bool}` |
 | Forge → sidecar | `text.extract` (Python only) | `{html, url}` → `{text, title}` |
 | Forge → sidecar | `sidecar.shutdown` | `{}` → `{}`, then the process exits |
