@@ -5,18 +5,18 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"harness_cli/internal/app"
 	"harness_cli/internal/mappers"
+	"harness_cli/internal/services"
 )
 
 // newStatusCommand builds `forge status`.
-func newStatusCommand(application *app.App) *cobra.Command {
+func newStatusCommand(projectService services.ProjectService) *cobra.Command {
 	return &cobra.Command{
 		Use:   "status",
 		Short: "Show the forge project in the current folder",
 		Args:  cobra.NoArgs,
 		RunE: func(command *cobra.Command, arguments []string) error {
-			state, err := application.ProjectService.GetProjectStatus()
+			state, err := projectService.GetProjectStatus()
 			if err != nil {
 				return err
 			}
