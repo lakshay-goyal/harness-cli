@@ -104,6 +104,24 @@ func (e *ErrSidecarClosed) Error() string {
 func (e *ErrSidecarClosed) ExitCode() int     { return ExitCodeInternalError }
 func (e *ErrSidecarClosed) ErrorCode() string { return "sidecar_closed" }
 
+// ErrSidecarHomeUnknown means the sidecar folder cannot be found because Forge's working directory is unknown.
+type ErrSidecarHomeUnknown struct {
+	Cause error
+}
+
+// NewErrSidecarHomeUnknown creates an ErrSidecarHomeUnknown.
+func NewErrSidecarHomeUnknown(cause error) error {
+	return &ErrSidecarHomeUnknown{Cause: cause}
+}
+
+func (e *ErrSidecarHomeUnknown) Error() string {
+	return fmt.Sprintf("could not find the sidecar folder: the working directory is unknown: %v", e.Cause)
+}
+
+func (e *ErrSidecarHomeUnknown) Unwrap() error     { return e.Cause }
+func (e *ErrSidecarHomeUnknown) ExitCode() int     { return ExitCodeInternalError }
+func (e *ErrSidecarHomeUnknown) ErrorCode() string { return "sidecar_home_unknown" }
+
 // ErrSidecarCallTimedOut means the deadline of a sidecar call passed before its answer came.
 type ErrSidecarCallTimedOut struct {
 	Method string

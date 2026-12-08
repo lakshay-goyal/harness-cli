@@ -19,8 +19,8 @@ No command was added and nothing is wired in `internal/app/app.go` (S17's factor
 ### Go, by layer
 | layer | file | what |
 |---|---|---|
-| errors | `internal/apperrors/sidecar_errors.go` | the 13 sidecar errors of spec §4.8, each with `ExitCode`, `ErrorCode`, `NewErr…`; `Unwrap` on the four with a cause; `ErrorData()` on the four remote errors |
-| config | `internal/config/sidecar_config.go` | `SidecarConfig`, `LoadSidecarConfig` (`FORGE_SIDECAR_HOME`, `FORGE_SIDECAR_TIMEOUT` via S02's shared readers) |
+| errors | `internal/apperrors/sidecar_errors.go` | the 13 sidecar errors of spec §4.8 plus `ErrSidecarHomeUnknown` (exit 1, the working directory lookup failed), each with `ExitCode`, `ErrorCode`, `NewErr…`; `Unwrap` on the five with a cause; `ErrorData()` on the four remote errors |
+| config | `internal/config/sidecar_config.go` | `SidecarConfig`, `LoadSidecarConfig` (`FORGE_SIDECAR_HOME`, `FORGE_SIDECAR_TIMEOUT` via S02's shared readers; a failed working directory lookup is `ErrSidecarHomeUnknown`, never a relative Home) |
 | sidecar | `internal/sidecar/client.go` | `Client`, `Handlers`, `ProcessSpec`, `HelloParams`, `HelloResult`, `Start` (the story: validate → start → hello → check), `Call`, `Capabilities`, `Hello`, `Close` |
 | sidecar | `internal/sidecar/messages.go` | `wireMessage`, `wireError`, the error-code constants, `remoteError` |
 | sidecar | `internal/sidecar/framing.go` | `encodeLine` (compact JSON + `\n`, inclusive size limit), `newLineScanner` |
@@ -29,9 +29,6 @@ No command was added and nothing is wired in `internal/app/app.go` (S17's factor
 | sidecar | `internal/sidecar/pending_calls.go` | id counter, pending-call map, fail-all, closing state |
 | sidecar | `internal/sidecar/reader.go` | the reader goroutine: classify each stdout line, run the handlers, `cmd.Wait`, fail pending calls |
 | sidecar | `internal/sidecar/stderr_writer.go` | stderr lines logged at debug, cut to 4 KiB |
-
-Outside the Owns cell: `Makefile` `test-race` now runs with `GORACE=atexit_sleep_ms=0`. Without it the race runtime of
-the re-executed fake sidecar sleeps 1 s before an exit 0, and T08 "exits 0 before hello" (200 ms handshake) fails.
 
 ## Rules worth knowing
 - One reader goroutine per sidecar, one write mutex, one pending-call mutex, one buffered channel per call, plus one
@@ -49,7 +46,7 @@ None. The client reads and writes process pipes only.
 
 ## How to try it
 ```bash
-go test -race ./internal/sidecar/... ./internal/config/... ./internal/apperrors/...   # GORACE=atexit_sleep_ms=0 to match make test-race
+go test -race ./internal/sidecar/... ./internal/config/... ./internal/apperrors/...
 GOOS=windows go vet ./internal/sidecar/
 make verify
 ```
