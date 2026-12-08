@@ -17,10 +17,14 @@ const lintFileField = "file"
 // lintPathOutsideForgeReason is the reason for an absolute path or a path with a ".." segment.
 const lintPathOutsideForgeReason = "must stay inside the .forge folder"
 
+// lintPathNotSpecFileReason is the reason for a path that does not name a .yaml or .yml file (".", a folder).
+const lintPathNotSpecFileReason = "must name a .yaml or .yml spec file"
+
 // guardLintSpecPath checks a --file value and returns it cleaned ("./spec.yaml" → "spec.yaml").
 // The path must not be blank, must be relative to the .forge folder, and must have no ".." segment,
 // because the file store joins paths without a containment check. Control characters (NUL included)
-// are refused too, so the path can be shown safely in messages.
+// are refused too, so the path can be shown safely in messages. The cleaned path must end in .yaml or .yml,
+// so "." or a folder such as "variants/a" is a bad --file (exit 2), not a failed read (exit 1).
 func guardLintSpecPath(specPath string) (string, error) {
 	if err := validators.RequireNotBlank(lintFileField, specPath); err != nil {
 		return "", err
@@ -34,7 +38,11 @@ func guardLintSpecPath(specPath string) (string, error) {
 	if hasParentFolderSegment(specPath) {
 		return "", apperrors.NewErrInvalidInput(lintFileField, lintPathOutsideForgeReason)
 	}
-	return path.Clean(specPath), nil
+	cleanSpecPath := path.Clean(specPath)
+	if !strings.HasSuffix(cleanSpecPath, yamlFileSuffix) && !strings.HasSuffix(cleanSpecPath, ymlFileSuffix) {
+		return "", apperrors.NewErrInvalidInput(lintFileField, lintPathNotSpecFileReason)
+	}
+	return cleanSpecPath, nil
 }
 
 // guardLintRulesConfigured returns a copy of the rules sorted by id.

@@ -15,10 +15,13 @@ const BindingsRuleID = "L0-02"
 // bindingsRuleTitle is the short name of L0-02.
 const bindingsRuleTitle = "inputs-bound-and-types-match"
 
-// inputBindingPattern is the shape of a binding: "<node>.out" or "<node>.out.<field>…".
+// InputBindingPatternText is the shape of a binding: "<node>.out" or "<node>.out.<field>…".
 // It is the same pattern as S05's rule W21 (bindingPattern in internal/services/spec_service_guards.go),
-// copied because lintrules cannot import services.
-var inputBindingPattern = regexp.MustCompile(`^[a-z][a-z0-9_]*\.out(\.[A-Za-z_][A-Za-z0-9_]*)*$`)
+// copied because lintrules cannot import services. A test in package services checks the two stay equal.
+const InputBindingPatternText = `^[a-z][a-z0-9_]*\.out(\.[A-Za-z_][A-Za-z0-9_]*)*$`
+
+// inputBindingPattern is InputBindingPatternText, compiled once.
+var inputBindingPattern = regexp.MustCompile(InputBindingPatternText)
 
 // Schema types the field walk treats specially.
 const (

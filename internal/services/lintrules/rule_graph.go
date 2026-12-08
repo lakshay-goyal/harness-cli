@@ -21,6 +21,7 @@ func buildSpecGraph(spec *models.WorkflowSpec) specGraph {
 		successors:    map[string][]string{},
 		incomingCount: map[string]int{},
 	}
+	// Both rules check for a nil spec before calling this; the guard stays so a future rule cannot crash here (R18).
 	if spec == nil {
 		return graph
 	}

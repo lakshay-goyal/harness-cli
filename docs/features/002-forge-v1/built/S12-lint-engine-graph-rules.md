@@ -41,7 +41,8 @@ behaviour is the same as the spec.
   report → log → `ErrLintFailed` when any finding is an error. The report is returned with `ErrLintFailed`.
 - Zero rules, a nil rule, or a rule id given twice is `ErrLintRulesMisconfigured` (exit 1) and an empty report.
 - `--file` is refused (exit 2, nothing read) when blank, absolute, holding a `..` segment, or holding a control character
-  (NUL included). A valid path is cleaned (`./variants/a/spec.yaml` → `variants/a/spec.yaml`).
+  (NUL included). A valid path is cleaned (`./variants/a/spec.yaml` → `variants/a/spec.yaml`) and must then end in
+  `.yaml` or `.yml`, so `.` or a folder such as `variants/a` is a bad `--file` (exit 2), not a failed read (review F03).
 - Load errors: an error with its own exit code passes through unchanged (for example `ErrResearchFileCorrupt`);
   `*SpecDecodeError` / `*IntentDecodeError` become `ErrLintInputMalformed` (exit 2); anything else, and a nil spec,
   becomes `ErrLoadingLintInput` (exit 1). A missing intent gives `Intent` nil; missing claims give an empty list.
@@ -54,6 +55,8 @@ behaviour is the same as the spec.
 - L0-02, per input in name order, one finding at most: not bound; wrong shape; unknown producer (`trigger.out…` too);
   its own output; producer not upstream; no output schema; schema not in `schemas`; a step into an array or a
   non-object; an unknown field; no declared type (errors); an optional field on the path (warning).
+- L0-02's binding pattern is `lintrules.InputBindingPatternText`; a test in package `services` checks that it equals
+  S05's W21 `bindingPattern`, so `forge lint` and `forge spec validate` cannot drift apart (review F06).
 - Spec text in messages, and the input name in a finding's path, goes through `DisplayName`: plain when it uses only
   `[A-Za-z0-9_.-]`, otherwise Go-quoted.
 

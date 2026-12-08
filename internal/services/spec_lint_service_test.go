@@ -151,6 +151,8 @@ func TestLintSpecWithNoRulesOrDuplicateRuleIDsReturnsMisconfigured(t *testing.T)
 		{name: "empty rules", rules: []lintrules.Rule{}, expectedMessage: "lint is misconfigured: no rules were given"},
 		{name: "duplicate ids", rules: []lintrules.Rule{&fakeLintRule{identifier: "L0-01"}, &fakeLintRule{identifier: "L0-01"}},
 			expectedMessage: "lint is misconfigured: rule L0-01 is registered twice"},
+		{name: "missing rule", rules: []lintrules.Rule{lintPassingRule(), nil},
+			expectedMessage: "lint is misconfigured: a rule in the list is missing"},
 	}
 
 	for _, testCase := range testCases {
@@ -182,7 +184,8 @@ func TestLintSpecWithNoRulesOrDuplicateRuleIDsReturnsMisconfigured(t *testing.T)
 
 // T15 (R04, E18, E19): paths outside the .forge folder are refused before any read; a valid path is cleaned.
 func TestLintSpecRejectsPathsOutsideTheProject(t *testing.T) {
-	refusedPaths := []string{"", "   ", "../outside.yaml", "variants/../../outside.yaml", "a/../b.yaml", "/etc/x.yaml", "a\x00b"}
+	refusedPaths := []string{"", "   ", "../outside.yaml", "variants/../../outside.yaml", "a/../b.yaml", "/etc/x.yaml", "a\x00b",
+		".", "./", "variants/a", "spec.json"}
 
 	for _, refusedPath := range refusedPaths {
 		t.Run("refuses "+refusedPath, func(t *testing.T) {
@@ -675,5 +678,17 @@ func TestLintSpecAcceptsAPathWithSpaces(t *testing.T) {
 	}
 	if !lintContainsText(countingStore.touchedPaths, "my variants/a/spec.yaml") {
 		t.Errorf("expected the path to reach the store unchanged, got %v", countingStore.touchedPaths)
+	}
+}
+
+// R14: L0-02 uses exactly the binding pattern of S05's rule W21, so `forge lint` and `forge spec validate`
+// never disagree about the shape of a binding.
+func TestLintBindingsRuleUsesTheSameBindingPatternAsSpecValidate(t *testing.T) {
+	specValidatePattern := bindingPattern.String()
+
+	lintPattern := lintrules.InputBindingPatternText
+
+	if lintPattern != specValidatePattern {
+		t.Errorf("expected the L0-02 binding pattern %q to equal the W21 pattern %q", lintPattern, specValidatePattern)
 	}
 }

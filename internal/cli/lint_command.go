@@ -86,6 +86,7 @@ func lintCountWithNoun(count int, noun string) string {
 // printLintReportJSON prints the DTO as indented JSON and nothing else.
 func printLintReportJSON(output io.Writer, reportDTO dtos.LintReportDTO) error {
 	encoded, err := json.MarshalIndent(reportDTO, "", "  ")
+	// The DTO holds only strings, ints and bools, so this cannot fail today; the error is still returned, never ignored.
 	if err != nil {
 		return err
 	}

@@ -90,6 +90,12 @@ func TestBindingsRuleAcceptsBoundTypedRequiredFields(t *testing.T) {
 // T08 (R14, E11, E13): blank, malformed, unknown and self bindings give one error each.
 func TestBindingsRuleRejectsBlankMalformedUnknownAndSelfBindings(t *testing.T) {
 	notOutputShape := ", which is not <node>.out or <node>.out.<field>"
+	// A second "draft" (nodes[3]) and a node with a blank id (nodes[4]) get only L0-01's structural error,
+	// so only the first draft's broken binding is reported here.
+	specWithDuplicateAndBlankIDs := bindingsSpecWithDraftRow("ghost.out")
+	specWithDuplicateAndBlankIDs.Nodes = append(specWithDuplicateAndBlankIDs.Nodes,
+		models.SpecNode{ID: "draft", Kind: models.NodeKindLLM, In: map[string]string{"row": "ghost.out"}},
+		models.SpecNode{ID: "", Kind: models.NodeKindLLM, In: map[string]string{"row": "ghost.out"}})
 
 	bindingsRunCases(t, []bindingsTestCase{
 		{name: "blank binding", spec: bindingsSpecWithDraftRow(""),
@@ -108,6 +114,8 @@ func TestBindingsRuleRejectsBlankMalformedUnknownAndSelfBindings(t *testing.T) {
 			expected: []models.LintFinding{bindingsDraftError("input row of draft binds unknown node ghost")}},
 		{name: "own output", spec: bindingsSpecWithDraftRow("draft.out"),
 			expected: []models.LintFinding{bindingsDraftError("input row of draft binds its own output")}},
+		{name: "duplicate and blank node ids are skipped", spec: specWithDuplicateAndBlankIDs,
+			expected: []models.LintFinding{bindingsDraftError("input row of draft binds unknown node ghost")}},
 	})
 }
 
