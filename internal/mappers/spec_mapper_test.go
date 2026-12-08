@@ -100,3 +100,26 @@ func TestToSpecValidationProblemDTOsReplacesControlCharacters(t *testing.T) {
 		t.Errorf("expected an empty, non-nil list, got %#v", emptyDTOs)
 	}
 }
+
+// Review F02 (R21, R24): the check DTO keeps the path and hash and cleans every problem line; the list is never nil.
+func TestToSpecCheckDTOCopiesThePathHashAndProblems(t *testing.T) {
+	specCheck := models.SpecCheck{
+		Path:        "variants/a/spec.yaml",
+		Problems:    []models.SpecValidationProblem{{Path: "schemas.Bad\x1bName", Message: "schema and property names must be ASCII identifiers"}},
+		ContentHash: strings.Repeat("b", 64),
+	}
+
+	checkDTO := ToSpecCheckDTO(specCheck)
+	emptyCheckDTO := ToSpecCheckDTO(models.SpecCheck{})
+
+	expectedProblems := []dtos.SpecValidationProblemDTO{{Path: "schemas.Bad?Name", Message: "schema and property names must be ASCII identifiers"}}
+	if checkDTO.Path != "variants/a/spec.yaml" || checkDTO.ContentHash != strings.Repeat("b", 64) {
+		t.Errorf("expected the path and hash copied, got %+v", checkDTO)
+	}
+	if !reflect.DeepEqual(checkDTO.Problems, expectedProblems) {
+		t.Errorf("expected %+v, got %+v", expectedProblems, checkDTO.Problems)
+	}
+	if emptyCheckDTO.Problems == nil {
+		t.Error("expected an empty, non-nil problem list")
+	}
+}

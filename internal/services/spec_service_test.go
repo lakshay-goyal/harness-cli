@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -464,6 +465,127 @@ func TestSpecErrorsHaveTheirExitCodesCodesAndMessages(t *testing.T) {
 			}
 			if testCase.expectedCause != nil && !errors.Is(testCase.err, testCase.expectedCause) {
 				t.Errorf("expected the cause %v to stay reachable through Unwrap", testCase.expectedCause)
+			}
+		})
+	}
+}
+
+// Review F02 (R21, D11; orchestrator decision 2026-12-09): ValidateSpecFile reads the spec once and
+// hashes the same content it checked, even when the file changes after that read.
+func TestValidateSpecFileReadsTheSpecOnceAndHashesTheCheckedContent(t *testing.T) {
+	fileStore := &testutil.ChangingSpecFileStore{
+		FileStore:    testutil.NewMemoryStoreWithSpec(t, "x_posting_valid.yaml", testSpecPath),
+		LaterContent: testutil.SpecTestdata(t, "x_posting_v2_linkedin.yaml"),
+	}
+	service, logOutput := newTestSpecServiceWithLog(fileStore)
+	expectedHash := hashSpecForTest(t, loadTestdataSpec(t, "x_posting_valid.yaml"))
+
+	specCheck, err := service.ValidateSpecFile(testSpecPath)
+
+	if err != nil {
+		t.Fatalf("expected a valid spec, got %v", err)
+	}
+	if fileStore.ReadCount != 1 {
+		t.Errorf("expected exactly one read of the spec file, got %d", fileStore.ReadCount)
+	}
+	if specCheck.ContentHash != expectedHash {
+		t.Errorf("expected the hash of the checked content %s, got %s", expectedHash, specCheck.ContentHash)
+	}
+	if specCheck.Path != testSpecPath || len(specCheck.Problems) != 0 {
+		t.Errorf("expected path %q and no problems, got %+v", testSpecPath, specCheck)
+	}
+	if !strings.Contains(logOutput.String(), "spec validated") || !strings.Contains(logOutput.String(), "problems=0") {
+		t.Errorf("expected a \"spec validated\" log line with problems=0, got %q", logOutput.String())
+	}
+}
+
+// Review F02 (R07, R08, R21): ValidateSpecFile returns the problems with ErrSpecInvalid, no hash, and logs the count.
+func TestValidateSpecFileReturnsProblemsWithInvalidError(t *testing.T) {
+	service, logOutput := newTestSpecServiceWithLog(testutil.NewMemoryStoreWithSpec(t, "broken_missing_kind_fields.yaml", testSpecPath))
+	expectedProblems := []models.SpecValidationProblem{
+		problem("nodes[1].prompt", "an llm node needs a prompt"),
+		problem("nodes[4].uses", "an action node needs uses"),
+	}
+
+	specCheck, err := service.ValidateSpecFile(testSpecPath)
+
+	if !reflect.DeepEqual(specCheck.Problems, expectedProblems) {
+		t.Errorf("expected %v, got %v", expectedProblems, specCheck.Problems)
+	}
+	if specCheck.Path != testSpecPath || specCheck.ContentHash != "" {
+		t.Errorf("expected path %q and no hash, got %+v", testSpecPath, specCheck)
+	}
+	var invalidError *apperrors.ErrSpecInvalid
+	if !errors.As(err, &invalidError) || invalidError.ProblemCount != 2 || invalidError.Path != testSpecPath {
+		t.Fatalf("expected ErrSpecInvalid for %q with 2 problems, got %v", testSpecPath, err)
+	}
+	assertExitCodeAndErrorCode(t, err, apperrors.ExitCodeInvalidInput, "spec_invalid")
+	if !strings.Contains(logOutput.String(), "path=spec.yaml") || !strings.Contains(logOutput.String(), "problems=2") {
+		t.Errorf("expected a log line with path and problems=2, got %q", logOutput.String())
+	}
+}
+
+// Review F02 and F04 (R03, R04, R05, R22; orchestrator decision 2026-12-09): ValidateSpecFile reads
+// spec.yaml for an empty path and returns the same typed errors as ValidateSpec.
+func TestValidateSpecFileUsesTheDefaultPathAndReturnsLoadErrors(t *testing.T) {
+	testCases := []struct {
+		name              string
+		fileStore         storage.FileStore
+		path              string
+		expectedExitCode  int
+		expectedErrorCode string
+	}{
+		{"no file", storage.NewMemoryFileStore(), "", apperrors.ExitCodeNotFound, "spec_not_found"},
+		{"unreadable", testutil.UnreadableSpecFileStore{FileStore: storage.NewMemoryFileStore()}, "", apperrors.ExitCodeInternalError, "spec_load_failed"},
+		{"malformed", testutil.NewMemoryStoreWithSpec(t, "broken_unknown_field.yaml", testSpecPath), "", apperrors.ExitCodeInvalidInput, "spec_malformed"},
+		{"unsafe path", storage.NewMemoryFileStore(), "../outside.yaml", apperrors.ExitCodeInvalidInput, "invalid_input"},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			service := newTestSpecService(testCase.fileStore)
+
+			specCheck, err := service.ValidateSpecFile(testCase.path)
+
+			assertExitCodeAndErrorCode(t, err, testCase.expectedExitCode, testCase.expectedErrorCode)
+			if specCheck.ContentHash != "" || len(specCheck.Problems) != 0 {
+				t.Errorf("expected an empty check on failure, got %+v", specCheck)
+			}
+		})
+	}
+
+	defaultService := newTestSpecService(testutil.NewMemoryStoreWithSpec(t, "x_posting_valid.yaml", models.DefaultSpecPath))
+
+	specCheck, err := defaultService.ValidateSpecFile("")
+
+	if err != nil || specCheck.Path != models.DefaultSpecPath || len(specCheck.ContentHash) != 64 {
+		t.Errorf("expected the default spec to validate with a hash, got %+v and %v", specCheck, err)
+	}
+}
+
+// Review R2-F05 (R22, R24; orchestrator decision 2026-12-09): a --file value with a control character
+// is refused with ErrInvalidInput before any read, and the message never repeats the raw path.
+func TestSpecServiceRejectsControlCharactersInFilePaths(t *testing.T) {
+	rejectedPaths := []string{"spec\x1b[31m.yaml", "a\nb.yaml", "tab\tname.yaml", "delete\x7f.yaml", "next\u0085line.yaml", "\x00.yaml"}
+	for _, rejectedPath := range rejectedPaths {
+		t.Run(strconv.Quote(rejectedPath), func(t *testing.T) {
+			fileStore := &readCountingFileStore{MemoryFileStore: storage.NewMemoryFileStore()}
+			service := newTestSpecService(fileStore)
+
+			_, getError := service.GetSpec(rejectedPath)
+			_, validateError := service.ValidateSpecFile(rejectedPath)
+
+			for _, err := range []error{getError, validateError} {
+				var invalidInputError *apperrors.ErrInvalidInput
+				if !errors.As(err, &invalidInputError) || invalidInputError.Field != "file" {
+					t.Fatalf("expected ErrInvalidInput for field file, got %v", err)
+				}
+				if err.Error() != "invalid file: the path must not contain control characters" {
+					t.Errorf("unexpected message %q", err.Error())
+				}
+				assertExitCodeAndErrorCode(t, err, apperrors.ExitCodeInvalidInput, "invalid_input")
+			}
+			if fileStore.lookCount != 0 {
+				t.Errorf("expected no file access, got %d", fileStore.lookCount)
 			}
 		})
 	}
