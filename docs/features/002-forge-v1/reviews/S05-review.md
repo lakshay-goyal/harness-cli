@@ -2,7 +2,7 @@
 
 ## Findings
 
-Round 1 (F01-F08) and round 2 (R2-F01..R2-F06). Round 2 re-listed the two open round 1 items as R2-F01 and R2-F02.
+Rounds 1 to 3. Round 3 findings are R3-F01..R3-F05; R3-F01, R3-F02 and R3-F03 repeat F02, F04 and R2-F05.
 
 | ID | Severity | Owner | File | Summary | Status |
 |---|---|---|---|---|---|
@@ -19,7 +19,14 @@ Round 1 (F01-F08) and round 2 (R2-F01..R2-F06). Round 2 re-listed the two open r
 | R2-F05 | nit | human | internal/services/spec_service_guards.go:35 | --file with control characters reaches stderr unchanged (outside R24 letter) | open (product choice, nit) |
 | R2-F06 | nit | fixer | docs/features/002-forge-v1/built/S05-workflow-spec.md:74 | Built doc coverage number and review tests out of date | fixed (38a86fa: 84.4%, tests named) |
 
+| R3-F01 | major | human | internal/cli/spec_command.go:88 | Same as F02 / R2-F01 (double read in validate) | open |
+| R3-F02 | minor | human | internal/services/spec_service_guards.go:36 | Same as F04 / R2-F02 (empty --file) | open |
+| R3-F03 | nit | human | internal/services/spec_service_guards.go:35 | Same as R2-F05 (control characters in --file) | open |
+| R3-F04 | nit | fixer | docs/features/002-forge-v1/built/S05-workflow-spec.md:51 | Built doc described decoder line breaks wrongly | fixed (3c72a7b) |
+| R3-F05 | nit | fixer | internal/services/spec_service_test.go:401 | T44 ignored ValidateSpec result | fixed (3c72a7b) |
+
 No finding is disputed.
+
 
 ## Checks
 
@@ -32,8 +39,8 @@ From the lead's own run of `make verify` in the worktree:
 - test_e2e: passed
 - cover: passed (total 84.4%, minimum 60%)
 - lint: not run (golangci-lint is not installed)
-- extra: typescript-sidecar, python-sidecar and typescript-runtime suites not run (no tests exist)
+- extra: typescript-sidecar, python-sidecar and typescript-runtime suites not run (no tests exist); make verify exited 0
 
 ## Verdict
 
-not ready. F02 / R2-F01 is a major finding that is still open. It needs a section 4.5 contract decision and is not disputed with spec text. R2-F02 (minor) and R2-F05 (nit) also need human decisions. All checks that ran passed.
+not ready. R3-F01 (same as F02 / R2-F01) is a major finding that is still open. It needs a section 4.5 contract decision and is not disputed with spec text. R3-F02 (minor) and R3-F03 (nit) also need human decisions. All checks that ran passed.
