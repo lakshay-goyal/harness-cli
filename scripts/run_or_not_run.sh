@@ -52,7 +52,11 @@ fi
 found_major="${found_version%%.*}"
 found_minor="${found_version#*.}"
 minimum_major="${minimum_version%%.*}"
-minimum_minor="${minimum_version#*.}"
+# A minimum without a dot, such as "22", means "22.0".
+minimum_minor=0
+if [[ "$minimum_version" == *.* ]]; then
+  minimum_minor="${minimum_version#*.}"
+fi
 # 10# reads each part as base 10, so a part such as "08" is not taken as octal.
 if (( 10#$found_major < 10#$minimum_major )) ||
    (( 10#$found_major == 10#$minimum_major && 10#$found_minor < 10#$minimum_minor )); then

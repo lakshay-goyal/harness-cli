@@ -188,6 +188,12 @@ func TestRunOrNotRunReportsEachOutcome(t *testing.T) {
 			expectedLine: "demo: passed",
 		},
 		{
+			name:         "minimum without a minor counts as minor 0",
+			toolchain:    fakeToolchain{nodeVersionLine: "v22.18.0"},
+			arguments:    []string{"demo", suiteDirectory, "node", "22", "sh", "-c", "exit 0"},
+			expectedLine: "demo: passed",
+		},
+		{
 			name:         "suite folder with spaces",
 			toolchain:    modernToolchain,
 			arguments:    []string{"demo", suiteWithSpaces, "node", "22.18", "sh", "-c", "test -f marker.test.ts"},

@@ -126,10 +126,12 @@ func (store *LocalFileStore) ListFiles(relativeDirectory string) ([]string, erro
 }
 
 // DeleteFile removes one file. A missing file is not an error; a folder is refused.
+// A symlink is removed itself, never its target, so it counts as a file here just as in ListFiles.
 func (store *LocalFileStore) DeleteFile(relativePath string) error {
 	fullPath := store.fullPath(relativePath)
 
-	fileInfo, err := os.Stat(fullPath)
+	// Lstat, not Stat: Stat would follow a link to a folder and refuse the link.
+	fileInfo, err := os.Lstat(fullPath)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
 	}
