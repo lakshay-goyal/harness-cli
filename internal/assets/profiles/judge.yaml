@@ -1,0 +1,13 @@
+# Default agent profile "judge" (spec S08 §4.4). A project may replace it with .forge/profiles/judge.yaml.
+schema_version: 1
+name: judge
+model: claude-sonnet-5-5
+system_prompt_file: judge.md
+mode: readonly
+allowed_tools: [Read, Glob, Grep]
+write_allowlist: []
+read_denylist:
+  - .forge/sessions/**
+max_turns: 20
+token_budget: 100000
+external_writes: deny

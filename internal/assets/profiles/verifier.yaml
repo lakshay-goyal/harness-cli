@@ -1,0 +1,14 @@
+# Default agent profile "verifier" (spec S08 §4.4). A project may replace it with .forge/profiles/verifier.yaml.
+schema_version: 1
+name: verifier
+model: claude-sonnet-5-5
+system_prompt_file: verifier.md
+mode: readonly
+allowed_tools: [Read, Glob, Grep]
+write_allowlist: []
+read_denylist:
+  - .forge/judge/**
+  - .forge/sessions/**
+max_turns: 30
+token_budget: 100000
+external_writes: deny
