@@ -1,0 +1,32 @@
+{
+  "schema_version": 1,
+  "core": [
+    {
+      "profile": "researcher",
+      "prompt_contains": "facet: legal",
+      "max_uses": 1,
+      "events": [
+        { "type": "assistant_text", "data": { "text": "Checking anti-spam law" } },
+        { "type": "tool_call", "data": { "tool_use_id": "t1", "tool_name": "WebFetch", "input": { "url": "https://example.com/law" } } },
+        { "type": "tool_result", "data": { "tool_use_id": "t1", "is_error": false, "text": "page text" } }
+      ],
+      "result": {
+        "session_id": "sess-legal-1",
+        "final_text": "Found 2 claims",
+        "structured_output": { "claims": [] },
+        "stop_reason": "completed",
+        "num_turns": 3,
+        "usage": { "model": "", "input_tokens": 1200, "output_tokens": 300, "cache_read_tokens": 0, "cache_write_tokens": 0, "cost_usd": 0.0315 }
+      }
+    },
+    { "profile": "builder", "prompt_contains": "node: send_email", "failure": { "message": "upstream overloaded" } }
+  ],
+  "judge": [
+    {
+      "rubric_contains": "faithfulness",
+      "materials_contains": "",
+      "result": { "verdict": { "pass": true, "score": 0.9 }, "model_family": "gpt", "fell_back": false,
+                  "usage": { "model": "gpt-5", "input_tokens": 800, "output_tokens": 60, "cache_read_tokens": 0, "cache_write_tokens": 0, "cost_usd": 0.004 } }
+    }
+  ]
+}
