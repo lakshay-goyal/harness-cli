@@ -171,6 +171,11 @@ func TestFindIntentRejectsMalformedFiles(t *testing.T) {
 			expectedReasonParts: []string{`outputs[0]: the value of "tags" must be text or a mapping`},
 		},
 		{
+			name:                "a list source value that holds a number-keyed mapping",
+			content:             "inputs:\n  - tags: [{1: a}]\n",
+			expectedReasonParts: []string{`inputs[0]: the value of "tags" must be text or a mapping`},
+		},
+		{
 			name:                "a number source value",
 			content:             "inputs:\n  - retries: 3\n",
 			expectedReasonParts: []string{`inputs[0]: the value of "retries" must be text or a mapping`},

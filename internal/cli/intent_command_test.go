@@ -107,6 +107,28 @@ func TestIntentShowPrintsTheContract(t *testing.T) {
 		}
 	})
 
+	t.Run("a cron trigger and no outputs", func(t *testing.T) {
+		fileStore := storage.NewMemoryFileStore()
+		cronIntentYAML := strings.Replace(testutil.JobSearchIntentYAML, `every: "weekday 08:00"`, `cron: "0 8 * * 1-5"`, 1)
+		outputsBlock := "outputs:\n" +
+			"  - tracker: google_sheets://Job Search/Applications\n" +
+			"  - drafts: per-job tailored resume + cover letter (markdown)\n"
+		cronIntentYAML = strings.Replace(cronIntentYAML, outputsBlock, "", 1)
+		writeIntentFileForCommandTest(t, fileStore, cronIntentYAML)
+
+		result := runCommandForTest(t, newIntentCommand(newTestIntentService(fileStore)), "", "show")
+
+		if result.ExitCode != apperrors.ExitCodeSuccess {
+			t.Fatalf("expected exit 0, got %d and %q", result.ExitCode, result.Stderr)
+		}
+		if !strings.Contains(result.Stdout, "Trigger:  schedule 0 8 * * 1-5\n") {
+			t.Errorf("expected the cron text on the trigger line, got:\n%s", result.Stdout)
+		}
+		if !strings.Contains(result.Stdout, "Outputs:  (none)\n") {
+			t.Errorf("expected an empty outputs list to say (none), got:\n%s", result.Stdout)
+		}
+	})
+
 	t.Run("signed and unchanged", func(t *testing.T) {
 		fileStore := storage.NewMemoryFileStore()
 		saveSignedIntentForCommandTest(t, fileStore, "")
