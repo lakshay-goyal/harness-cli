@@ -1,0 +1,447 @@
+package services
+
+import (
+	"math"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+	"unicode/utf8"
+
+	"harness_cli/internal/models"
+)
+
+// Fixtures are built at run time by concatenation so no secret-shaped literal sits in the repo (D13).
+
+func secretFixtureAnthropicKey() string { return "sk-" + "ant-" + strings.Repeat("a1B2", 10) }
+func secretFixtureOpenAIKey() string    { return "sk-" + strings.Repeat("Qw3r", 8) }
+func secretFixtureGitHubToken() string  { return "gh" + "p_" + strings.Repeat("a1B2c3", 6) }
+func secretFixtureAWSKeyID() string     { return "AK" + "IA" + "ABCDEFGH" + "23456723" }
+func secretFixtureSlackToken() string   { return "xo" + "xb-" + "1234567890-" + "abcdef" }
+func secretFixtureGoogleKey() string    { return "AI" + "za" + strings.Repeat("a1B2c3D", 5) }
+func secretFixtureStripeKey() string    { return "sk" + "_live_" + "a1B2c3D4e5F6" }
+func secretFixtureJSONWebToken() string {
+	return "ey" + "J" + "hbGciOiJIUzI1" + "." + "ey" + "J" + "zdWIiOiIxMjM0" + "." + "abcDEF123456"
+}
+
+// secretFixtureHighEntropyToken returns 32 distinct-ish mixed characters (entropy about 4.9).
+func secretFixtureHighEntropyToken() string {
+	return "aB3dE6gH" + "9jK2mN5p" + "Q8sT1vW4" + "yZ7bC0dF"
+}
+
+func secretFixturePrivateKeyBegin() string { return "-----BEGIN" + " RSA PRIVATE KEY-----" }
+func secretFixturePrivateKeyEnd() string   { return "-----END" + " RSA PRIVATE KEY-----" }
+
+// secretFindOneMatch scans text and fails unless exactly one match comes back.
+func secretFindOneMatch(t *testing.T, text string) models.SecretMatch {
+	t.Helper()
+	matches := NewSecretScanner().FindLiteralSecrets(text)
+	if len(matches) != 1 {
+		t.Fatalf("expected exactly one match in %q, got %+v", text, matches)
+	}
+	return matches[0]
+}
+
+// secretExpectNoMatches scans text and fails when anything is found.
+func secretExpectNoMatches(t *testing.T, text string) {
+	t.Helper()
+	matches := NewSecretScanner().FindLiteralSecrets(text)
+	if len(matches) != 0 {
+		t.Errorf("expected no match in %q, got %+v", text, matches)
+	}
+}
+
+type secretPrefixRow struct {
+	name  string
+	rule  string
+	value string
+}
+
+func secretPrefixRows() []secretPrefixRow {
+	return []secretPrefixRow{
+		{"anthropic", models.SecretRuleAnthropicAPIKey, secretFixtureAnthropicKey()},
+		{"openai", models.SecretRuleOpenAIAPIKey, secretFixtureOpenAIKey()},
+		{"github", models.SecretRuleGitHubToken, secretFixtureGitHubToken()},
+		{"aws", models.SecretRuleAWSAccessKeyID, secretFixtureAWSKeyID()},
+		{"slack", models.SecretRuleSlackToken, secretFixtureSlackToken()},
+		{"google", models.SecretRuleGoogleAPIKey, secretFixtureGoogleKey()},
+		{"stripe", models.SecretRuleStripeSecretKey, secretFixtureStripeKey()},
+		{"jwt", models.SecretRuleJSONWebToken, secretFixtureJSONWebToken()},
+	}
+}
+
+// T05 (R05)
+func TestFindLiteralSecretsDetectsEveryPrefixRule(t *testing.T) {
+	for _, row := range secretPrefixRows() {
+		text := "found " + row.value + " in the log"
+		match := secretFindOneMatch(t, text)
+		if match.Rule != row.rule {
+			t.Errorf("%s: expected rule %s, got %s", row.name, row.rule, match.Rule)
+		}
+		if text[match.Start:match.End] != row.value {
+			t.Errorf("%s: expected range to cover the value, got %q", row.name, text[match.Start:match.End])
+		}
+	}
+}
+
+// T05 (E16): an AWS key id with an extra trailing character is not a key id (the \b fails).
+func TestFindLiteralSecretsRejectsAWSKeyWithExtraTrailingCharacters(t *testing.T) {
+	secretExpectNoMatches(t, "id "+secretFixtureAWSKeyID()+"X end")
+}
+
+// T06 (R06)
+func TestFindLiteralSecretsMatchesWholePrivateKeyBlock(t *testing.T) {
+	block := secretFixturePrivateKeyBegin() + "\nMIIBabc\n" + secretFixturePrivateKeyEnd()
+	text := "before\n" + block + "\nafter"
+	match := secretFindOneMatch(t, text)
+	if match.Rule != models.SecretRulePrivateKeyBlock {
+		t.Errorf("unexpected rule %s", match.Rule)
+	}
+	if text[match.Start:match.End] != block {
+		t.Errorf("expected both lines covered, got %q", text[match.Start:match.End])
+	}
+}
+
+// T07 (R06, E07)
+func TestFindLiteralSecretsMatchesPrivateKeyBlockWithoutEndToEndOfText(t *testing.T) {
+	text := "before\n" + secretFixturePrivateKeyBegin() + "\nMIIBabc\nmore text"
+	match := secretFindOneMatch(t, text)
+	if match.End != len(text) {
+		t.Errorf("expected the match to run to the end of the text, got end %d of %d", match.End, len(text))
+	}
+	if match.Start != len("before\n") {
+		t.Errorf("expected the match to start at the BEGIN line, got %d", match.Start)
+	}
+}
+
+// T07 (E17): a label-less BEGIN line, two blocks, and non-private PEM blocks.
+func TestFindLiteralSecretsPrivateKeyBlockVariants(t *testing.T) {
+	plainBegin := "-----BEGIN" + " PRIVATE KEY-----"
+	plainEnd := "-----END" + " PRIVATE KEY-----"
+	plainBlock := plainBegin + "\nabc\n" + plainEnd
+	match := secretFindOneMatch(t, "x "+plainBlock+" y")
+	if match.Rule != models.SecretRulePrivateKeyBlock {
+		t.Errorf("expected a label-less block to match, got %s", match.Rule)
+	}
+
+	twoBlocks := plainBlock + "\nmiddle text\n" + secretFixturePrivateKeyBegin() + "\nabc\n" + secretFixturePrivateKeyEnd()
+	matches := NewSecretScanner().FindLiteralSecrets(twoBlocks)
+	if len(matches) != 2 {
+		t.Errorf("expected two blocks to give two matches, got %+v", matches)
+	}
+
+	publicBlock := "-----BEGIN" + " PUBLIC KEY-----\nMIIBabc\n-----END" + " PUBLIC KEY-----"
+	secretExpectNoMatches(t, publicBlock)
+	certificateBlock := "-----BEGIN" + " CERTIFICATE-----\nMIIBabc\n-----END" + " CERTIFICATE-----"
+	secretExpectNoMatches(t, certificateBlock)
+}
+
+// T07 (E17): a block inside a log line with an escaped newline is still found.
+func TestFindLiteralSecretsMatchesPrivateKeyBlockWithEscapedNewlines(t *testing.T) {
+	text := `msg="` + secretFixturePrivateKeyBegin() + `\nMIIBabc\n` + secretFixturePrivateKeyEnd() + `"`
+	match := secretFindOneMatch(t, text)
+	if match.Rule != models.SecretRulePrivateKeyBlock {
+		t.Errorf("unexpected rule %s", match.Rule)
+	}
+}
+
+// T08 (R07)
+func TestFindLiteralSecretsMatchesOnlyTheValueOfAssignmentsBearerAndURLs(t *testing.T) {
+	bearerValue := "abcdEFGH" + "12345678"
+	testCases := []struct {
+		name  string
+		rule  string
+		text  string
+		value string
+	}{
+		{"password assignment", models.SecretRuleCredentialAssignment, "login password=" + "hunter22" + " done", "hunter22"},
+		{"quoted json key", models.SecretRuleCredentialAssignment, `{"api-key": "` + "Zq9xLm2pQr" + `"}`, "Zq9xLm2pQr"},
+		{"bearer", models.SecretRuleBearerToken, "Authorization: Bearer " + bearerValue + " end", bearerValue},
+		{"url password", models.SecretRuleURLCredentials, "https://u:" + "pa55w0rdpa55" + "@host/x", "pa55w0rdpa55"},
+	}
+	for _, testCase := range testCases {
+		match := secretFindOneMatch(t, testCase.text)
+		if match.Rule != testCase.rule {
+			t.Errorf("%s: expected rule %s, got %s", testCase.name, testCase.rule, match.Rule)
+		}
+		if testCase.text[match.Start:match.End] != testCase.value {
+			t.Errorf("%s: expected value only, got %q", testCase.name, testCase.text[match.Start:match.End])
+		}
+	}
+}
+
+// T08 (E10): length boundaries of the assignment, bearer and URL rules.
+func TestFindLiteralSecretsLengthBoundaries(t *testing.T) {
+	secretExpectNoMatches(t, "password="+"hunter2")
+	match := secretFindOneMatch(t, "password="+"hunter22")
+	if match.End-match.Start != 8 {
+		t.Errorf("expected an 8 character value, got %d", match.End-match.Start)
+	}
+	secretExpectNoMatches(t, "Bearer "+strings.Repeat("a", 15))
+	bearerMatch := secretFindOneMatch(t, "Bearer "+strings.Repeat("a", 16))
+	if bearerMatch.Rule != models.SecretRuleBearerToken {
+		t.Errorf("unexpected rule %s", bearerMatch.Rule)
+	}
+	// The URL password rule has no minimum length (rule 11 has no {n,}), so a short password is still hidden.
+	urlText := "https://u:" + "abc" + "@host/x"
+	urlMatch := secretFindOneMatch(t, urlText)
+	if urlText[urlMatch.Start:urlMatch.End] != "abc" {
+		t.Errorf("expected the short URL password to match, got %q", urlText[urlMatch.Start:urlMatch.End])
+	}
+}
+
+// T08 (E11): a long mixed value after apikey= is hidden whichever rule wins; the value never survives.
+func TestRedactTextHidesLongValueAfterApiKeyAssignment(t *testing.T) {
+	value := secretFixtureHighEntropyToken() + "hJ4kL8nP"
+	redacted := RedactText("apikey="+value+" tail", nil)
+	if strings.Contains(redacted, value) {
+		t.Errorf("the value leaked: %q", redacted)
+	}
+	if !strings.Contains(redacted, RedactionMarker) || !strings.HasSuffix(redacted, " tail") {
+		t.Errorf("unexpected output %q", redacted)
+	}
+}
+
+// T08 (E20): URLs without a password are not credentials.
+func TestFindLiteralSecretsIgnoresURLsWithoutPassword(t *testing.T) {
+	secretExpectNoMatches(t, "https://user@host/path")
+	secretExpectNoMatches(t, "ssh://git@github.com/org/repo.git")
+	secretExpectNoMatches(t, "http://example.com:8080/path")
+}
+
+// T09 (R07, E08, E11)
+func TestFindLiteralSecretsIgnoresSecretReferencesAndTheMarker(t *testing.T) {
+	texts := []string{
+		"token: $X_TOKEN",
+		"password=!op-read-secret-xyz",
+		"password=$LONG_ENV_NAME_VALUE",
+		"Bearer $TOKEN",
+		"key=[REDACTED]",
+		"password=[REDACTED]",
+		"https://bot:[REDACTED]@example.com/repo",
+	}
+	for _, text := range texts {
+		secretExpectNoMatches(t, text)
+	}
+}
+
+// T10 (R08)
+func TestFindLiteralSecretsFlagsHighEntropyTokens(t *testing.T) {
+	token32 := secretFixtureHighEntropyToken()
+	token40 := token32 + "hJ4kL8nP"
+	token31 := token32[:31]
+	for _, token := range []string{token32, token40} {
+		text := "value " + token + " end"
+		match := secretFindOneMatch(t, text)
+		if match.Rule != models.SecretRuleHighEntropyString || text[match.Start:match.End] != token {
+			t.Errorf("expected the whole %d character token, got %+v", len(token), match)
+		}
+	}
+	secretExpectNoMatches(t, "value "+token31+" end")
+}
+
+// T10 (E12): the edges of the entropy rule.
+func TestFindLiteralSecretsHighEntropyEdges(t *testing.T) {
+	missingDigit := "aBcDeFgHiJkLmNoPqRsTuVwXyZaBcDeF"
+	missingUpper := strings.ToLower(secretFixtureHighEntropyToken())
+	missingLower := strings.ToUpper(secretFixtureHighEntropyToken())
+	lowEntropy := strings.Repeat("Aa1", 11)
+	for _, token := range []string{missingDigit, missingUpper, missingLower, lowEntropy} {
+		secretExpectNoMatches(t, "value "+token+" end")
+	}
+
+	paddedToken := secretFixtureHighEntropyToken() + "=="
+	text := "value " + paddedToken + " end"
+	match := secretFindOneMatch(t, text)
+	if text[match.Start:match.End] != paddedToken {
+		t.Errorf("expected the padding to be part of the run, got %q", text[match.Start:match.End])
+	}
+}
+
+// T11 (R08)
+func TestShannonEntropyOfKnownStrings(t *testing.T) {
+	testCases := []struct {
+		token    string
+		expected float64
+	}{
+		{"aaaa", 0},
+		{"ab", 1},
+		{"abcd", 2},
+	}
+	for _, testCase := range testCases {
+		actual := shannonEntropy(testCase.token)
+		if math.Abs(actual-testCase.expected) > 1e-9 {
+			t.Errorf("entropy of %q: expected %v, got %v", testCase.token, testCase.expected, actual)
+		}
+	}
+}
+
+// T12 (R09, E09, E14, E19, E20)
+func TestFindLiteralSecretsIgnoresCommonIdentifiers(t *testing.T) {
+	texts := []string{
+		"task-force-assignment-12345678901",
+		strings.Repeat("0123456789abcdef", 4),
+		strings.Repeat("0123456789ABCDEF", 4),
+		"123e4567-e89b-12d3-a456-426614174000",
+		"run-20261128T090000-ab12cd",
+		"docs/features/002-forge-v1/specs/S13-secrets-redaction.md",
+		"TestFindLiteralSecretsMatchesOnlyTheValueOfAssignmentsBearerAndURLs",
+		"claude-opus-5-5",
+		"sk-some-long-name-here",
+		"max_tokens=10000000",
+		"tokens=abcdefghij",
+		"token_count=12345678",
+		"secret_name=abcdefghij",
+		"hash $X and !echo hello",
+	}
+	for _, text := range texts {
+		secretExpectNoMatches(t, text)
+	}
+}
+
+// T13 (R10, E06)
+func TestFindLiteralSecretsMergesOverlapsAndSortsByStart(t *testing.T) {
+	anthropicKey := secretFixtureAnthropicKey()
+	merged := secretFindOneMatch(t, "x "+anthropicKey+" y")
+	if merged.Rule != models.SecretRuleAnthropicAPIKey {
+		t.Errorf("expected the first rule to win, got %s", merged.Rule)
+	}
+
+	stripeKey := secretFixtureStripeKey()
+	text := stripeKey + " and " + anthropicKey
+	matches := NewSecretScanner().FindLiteralSecrets(text)
+	if len(matches) != 2 {
+		t.Fatalf("expected two matches, got %+v", matches)
+	}
+	if matches[0].Start >= matches[1].Start {
+		t.Errorf("matches are not sorted: %+v", matches)
+	}
+	if matches[0].Rule != models.SecretRuleStripeSecretKey || matches[1].Rule != models.SecretRuleAnthropicAPIKey {
+		t.Errorf("unexpected rules %+v", matches)
+	}
+}
+
+// T13 (R10): a value matched by the assignment rule and the entropy rule merges into one match.
+func TestFindLiteralSecretsMergesTouchingMatches(t *testing.T) {
+	text := "token=" + secretFixtureHighEntropyToken() + "hJ4kL8nP"
+	matches := NewSecretScanner().FindLiteralSecrets(text)
+	for index := 1; index < len(matches); index++ {
+		if matches[index-1].End >= matches[index].Start {
+			t.Errorf("matches overlap or touch after merging: %+v", matches)
+		}
+	}
+}
+
+// T14 (R11)
+func TestRedactTextReplacesEachSecretWithMarker(t *testing.T) {
+	first := "calling api with key=" + secretFixtureAnthropicKey() + " for project demo, token: $X_TOKEN"
+	expectedFirst := "calling api with key=[REDACTED] for project demo, token: $X_TOKEN"
+	if actual := RedactText(first, NewSecretScanner()); actual != expectedFirst {
+		t.Errorf("expected %q, got %q", expectedFirst, actual)
+	}
+	second := `level=INFO msg="pushed" url=https://bot:` + "hunter2" + "hunter2" + "@example.com/repo"
+	expectedSecond := `level=INFO msg="pushed" url=https://bot:[REDACTED]@example.com/repo`
+	if actual := RedactText(second, NewSecretScanner()); actual != expectedSecond {
+		t.Errorf("expected %q, got %q", expectedSecond, actual)
+	}
+}
+
+// T15 (R11, E10, E12, E22)
+func TestRedactTextLeavesCleanTextAndUnicodeUnchanged(t *testing.T) {
+	cleanTexts := []string{"", "just a normal line", "clé ✓ 名前 no secrets"}
+	for _, text := range cleanTexts {
+		if actual := RedactText(text, NewSecretScanner()); actual != text {
+			t.Errorf("expected %q unchanged, got %q", text, actual)
+		}
+	}
+
+	text := "clé=" + secretFixtureAnthropicKey() + " ✓ done"
+	actual := RedactText(text, NewSecretScanner())
+	if actual != "clé=[REDACTED] ✓ done" {
+		t.Errorf("unexpected output %q", actual)
+	}
+	if !utf8.ValidString(actual) {
+		t.Error("output is not valid UTF-8")
+	}
+
+	invalidBytes := "\xff\x00 keep " + secretFixtureAnthropicKey()
+	if actual := RedactText(invalidBytes, NewSecretScanner()); actual != "\xff\x00 keep [REDACTED]" {
+		t.Errorf("invalid bytes must pass through, got %q", actual)
+	}
+}
+
+// T15 (E23): a large text is handled in reasonable time, with many matches and an open PEM block.
+func TestRedactTextHandlesLargeTexts(t *testing.T) {
+	startedAt := time.Now()
+	anthropicKey := secretFixtureAnthropicKey()
+	largeText := strings.Repeat("lorem ipsum dolor sit amet ", 40000) + anthropicKey
+	if actual := RedactText(largeText, nil); strings.Contains(actual, anthropicKey) {
+		t.Error("the key in a large text leaked")
+	}
+	manyMatches := strings.Repeat(anthropicKey+" ", 2000)
+	if actual := RedactText(manyMatches, nil); strings.Contains(actual, anthropicKey) {
+		t.Error("a key in a text with many matches leaked")
+	}
+	openBlock := secretFixturePrivateKeyBegin() + "\n" + strings.Repeat("MIIBabcd\n", 100000)
+	if actual := RedactText(openBlock, nil); strings.Contains(actual, "MIIBabcd") {
+		t.Error("an open private key block leaked")
+	}
+	if time.Since(startedAt) > 30*time.Second {
+		t.Errorf("redaction took too long: %v", time.Since(startedAt))
+	}
+}
+
+// T16 (R11, E24)
+func TestRedactTextIsIdempotent(t *testing.T) {
+	scanner := NewSecretScanner()
+	for _, row := range secretPrefixRows() {
+		text := "found " + row.value + " in the log"
+		once := RedactText(text, scanner)
+		twice := RedactText(once, scanner)
+		if once != twice {
+			t.Errorf("%s: not idempotent: %q then %q", row.name, once, twice)
+		}
+	}
+	alreadyRedacted := "key=[REDACTED][REDACTED]"
+	if actual := RedactText(alreadyRedacted, scanner); actual != alreadyRedacted {
+		t.Errorf("expected %q unchanged, got %q", alreadyRedacted, actual)
+	}
+}
+
+// T17 (R12, E13)
+func TestRedactTextWithNilScannerUsesDefaultScanner(t *testing.T) {
+	anthropicKey := secretFixtureAnthropicKey()
+	actual := RedactText("x "+anthropicKey, nil)
+	if actual != "x [REDACTED]" {
+		t.Errorf("expected the default scanner to be used, got %q", actual)
+	}
+}
+
+// T17 (D13, E40): no test file of S13 holds a secret-shaped literal; the real scanner is the judge.
+func TestSecretTestFilesContainNoSecretShapedLiterals(t *testing.T) {
+	testFiles := []string{
+		"secret_scanner_test.go",
+		filepath.Join("..", "validators", "secret_validators_test.go"),
+		filepath.Join("..", "logger", "redacting_handler_test.go"),
+	}
+	strongRules := map[string]bool{
+		models.SecretRuleAnthropicAPIKey: true, models.SecretRuleOpenAIAPIKey: true,
+		models.SecretRuleGitHubToken: true, models.SecretRuleAWSAccessKeyID: true,
+		models.SecretRuleSlackToken: true, models.SecretRuleGoogleAPIKey: true,
+		models.SecretRuleStripeSecretKey: true, models.SecretRulePrivateKeyBlock: true,
+		models.SecretRuleJSONWebToken: true, models.SecretRuleHighEntropyString: true,
+	}
+	for _, testFile := range testFiles {
+		content, err := os.ReadFile(testFile)
+		if err != nil {
+			t.Fatalf("cannot read %s: %v", testFile, err)
+		}
+		text := string(content)
+		for _, match := range NewSecretScanner().FindLiteralSecrets(text) {
+			if strongRules[match.Rule] {
+				t.Errorf("%s holds a secret-shaped literal (%s) at byte %d", testFile, match.Rule, match.Start)
+			}
+		}
+	}
+}
