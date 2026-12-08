@@ -66,12 +66,12 @@ func newIntentValidateCommand(intentService services.IntentService) *cobra.Comma
 		Short: "Check the Intent Contract and list every problem",
 		Args:  requireNoIntentArguments,
 		RunE: func(command *cobra.Command, arguments []string) error {
-			// 1. Call the service; problems come back together with ErrIntentInvalid.
-			problems, err := intentService.ValidateIntent()
+			// 1. Call the service once; problems come back together with ErrIntentInvalid.
+			intentCheck, err := intentService.CheckIntentFile()
 
 			// 2. Print one line per problem, then let Execute print the error once.
 			output := command.OutOrStdout()
-			for _, problemDTO := range mappers.ToValidationProblemDTOs(problems) {
+			for _, problemDTO := range mappers.ToValidationProblemDTOs(intentCheck.Problems) {
 				fmt.Fprintf(output, "%s: %s\n", problemDTO.Path, problemDTO.Message)
 			}
 			if err != nil {
@@ -79,11 +79,7 @@ func newIntentValidateCommand(intentService services.IntentService) *cobra.Comma
 			}
 
 			// 3. A valid contract: print the content hash a signature will carry.
-			description, err := intentService.DescribeIntent()
-			if err != nil {
-				return err
-			}
-			fmt.Fprintf(output, "Intent contract is valid (content hash %s).\n", description.ContentHash)
+			fmt.Fprintf(output, "Intent contract is valid (content hash %s).\n", intentCheck.ContentHash)
 			return nil
 		},
 	}

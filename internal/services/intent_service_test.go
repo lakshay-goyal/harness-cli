@@ -111,6 +111,7 @@ func TestIntentServiceReturnsNotFoundWhenThereIsNoIntent(t *testing.T) {
 		{name: "GetIntent", callMethod: func(intentService IntentService) error { _, err := intentService.GetIntent(); return err }},
 		{name: "DescribeIntent", callMethod: func(intentService IntentService) error { _, err := intentService.DescribeIntent(); return err }},
 		{name: "ValidateIntent", callMethod: func(intentService IntentService) error { _, err := intentService.ValidateIntent(); return err }},
+		{name: "CheckIntentFile", callMethod: func(intentService IntentService) error { _, err := intentService.CheckIntentFile(); return err }},
 	}
 
 	for _, testCase := range testCases {
@@ -167,8 +168,9 @@ func TestIntentServiceReturnsLoadingErrorWhenStorageFails(t *testing.T) {
 			_, getError := intentService.GetIntent()
 			_, describeError := intentService.DescribeIntent()
 			_, validateError := intentService.ValidateIntent()
+			_, checkFileError := intentService.CheckIntentFile()
 
-			for _, err := range []error{getError, describeError, validateError} {
+			for _, err := range []error{getError, describeError, validateError, checkFileError} {
 				var loadingError *apperrors.ErrLoadingIntent
 				if !errors.As(err, &loadingError) {
 					t.Fatalf("expected ErrLoadingIntent, got %v", err)
@@ -252,8 +254,9 @@ func TestIntentServiceReturnsMalformedForBadYAML(t *testing.T) {
 	_, getError := intentService.GetIntent()
 	_, describeError := intentService.DescribeIntent()
 	_, validateError := intentService.ValidateIntent()
+	_, checkFileError := intentService.CheckIntentFile()
 
-	for _, err := range []error{getError, describeError, validateError} {
+	for _, err := range []error{getError, describeError, validateError, checkFileError} {
 		var malformedError *apperrors.ErrIntentMalformed
 		if !errors.As(err, &malformedError) {
 			t.Fatalf("expected ErrIntentMalformed, got %v", err)
@@ -345,4 +348,109 @@ func TestDescribeIntentReturnsHashAndSignatureMatch(t *testing.T) {
 			t.Errorf("expected exit code %d, got %d", apperrors.ExitCodeInvalidInput, apperrors.ExitCodeFor(err))
 		}
 	})
+}
+
+// editedGoalIntentYAML is the fixture with another goal: still valid, but with another content hash.
+func editedGoalIntentYAML() string {
+	return strings.Replace(testutil.JobSearchIntentYAML,
+		`goal: "Apply to remote senior backend roles that fit me, with tailored materials"`, `goal: "a goal edited between two reads"`, 1)
+}
+
+// Review F01 (R24, D06): CheckIntentFile reads intent.yaml once and returns the hash of the contract it checked,
+// even when the file changes right after that read.
+func TestCheckIntentFileReadsTheFileOnceAndHashesWhatItChecked(t *testing.T) {
+	fileStore := &testutil.ChangingIntentFileStore{
+		FileStore:    storage.NewMemoryFileStore(),
+		FirstContent: testutil.JobSearchIntentYAML,
+		LaterContent: editedGoalIntentYAML(),
+	}
+	intentService := newTestIntentService(fileStore)
+	expectedHash, hashError := intentService.IntentHash(testutil.NewJobSearchIntent())
+
+	intentCheck, err := intentService.CheckIntentFile()
+
+	if err != nil || hashError != nil {
+		t.Fatalf("expected no errors, got check %v and hash %v", err, hashError)
+	}
+	if fileStore.ReadCount != 1 {
+		t.Errorf("expected intent.yaml to be read once, it was read %d times", fileStore.ReadCount)
+	}
+	if intentCheck.ContentHash != expectedHash {
+		t.Errorf("expected the hash of the checked fixture %q, got %q", expectedHash, intentCheck.ContentHash)
+	}
+	if len(intentCheck.Problems) != 0 {
+		t.Errorf("expected no problems, got %+v", intentCheck.Problems)
+	}
+}
+
+// Review F01 (R07, R08, R20): with problems CheckIntentFile returns them all, no hash, and ErrIntentInvalid (exit 2).
+func TestCheckIntentFileReturnsProblemsWithInvalidError(t *testing.T) {
+	brokenYAML := strings.Replace(testutil.JobSearchIntentYAML,
+		`goal: "Apply to remote senior backend roles that fit me, with tailored materials"`, `goal: ""`, 1)
+	brokenYAML = strings.Replace(brokenYAML, "autonomy: L1", "autonomy: L9", 1)
+	unhashableYAML := strings.Replace(testutil.JobSearchIntentYAML, "min_salary: ask", "min_salary: .nan", 1)
+	testCases := []struct {
+		name          string
+		content       string
+		expectedPaths []string
+	}{
+		{name: "broken rules", content: brokenYAML, expectedPaths: []string{"goal", "autonomy"}},
+		{name: "unhashable settings", content: unhashableYAML, expectedPaths: []string{"(intent)"}},
+	}
+
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			fileStore := &testutil.ChangingIntentFileStore{
+				FileStore:    storage.NewMemoryFileStore(),
+				FirstContent: testCase.content,
+				LaterContent: testutil.JobSearchIntentYAML,
+			}
+			intentService := newTestIntentService(fileStore)
+
+			intentCheck, err := intentService.CheckIntentFile()
+
+			var invalidError *apperrors.ErrIntentInvalid
+			if !errors.As(err, &invalidError) {
+				t.Fatalf("expected ErrIntentInvalid, got %v", err)
+			}
+			if invalidError.ProblemCount != len(testCase.expectedPaths) {
+				t.Errorf("expected a problem count of %d, got %d", len(testCase.expectedPaths), invalidError.ProblemCount)
+			}
+			if apperrors.ExitCodeFor(err) != apperrors.ExitCodeInvalidInput {
+				t.Errorf("expected exit code %d, got %d", apperrors.ExitCodeInvalidInput, apperrors.ExitCodeFor(err))
+			}
+			var problemPaths []string
+			for _, problem := range intentCheck.Problems {
+				problemPaths = append(problemPaths, problem.Path)
+			}
+			if !reflect.DeepEqual(problemPaths, testCase.expectedPaths) {
+				t.Errorf("expected problems at %q, got %+v", testCase.expectedPaths, intentCheck.Problems)
+			}
+			if intentCheck.ContentHash != "" {
+				t.Errorf("expected no hash for an invalid contract, got %q", intentCheck.ContentHash)
+			}
+			if fileStore.ReadCount != 1 {
+				t.Errorf("expected intent.yaml to be read once, it was read %d times", fileStore.ReadCount)
+			}
+		})
+	}
+}
+
+// Review F01 (spec §5 row 10): CheckIntentFile logs "intent validated" with the problem count at info level.
+func TestCheckIntentFileLogsTheProblemCount(t *testing.T) {
+	fileStore := storage.NewMemoryFileStore()
+	writeIntentFileForServiceTest(t, fileStore, testutil.JobSearchIntentYAML)
+	var logOutput bytes.Buffer
+	logger := slog.New(slog.NewTextHandler(&logOutput, nil))
+	intentService := NewIntentService(repositories.NewIntentRepository(fileStore), logger)
+
+	_, err := intentService.CheckIntentFile()
+
+	if err != nil {
+		t.Fatalf("expected no error, got %v", err)
+	}
+	expectedLogLine := `level=INFO msg="intent validated" problems=0`
+	if !strings.Contains(logOutput.String(), expectedLogLine) {
+		t.Errorf("expected the log to contain %q, got %q", expectedLogLine, logOutput.String())
+	}
 }
