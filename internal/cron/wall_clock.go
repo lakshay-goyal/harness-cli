@@ -3,7 +3,9 @@ package cron
 import "time"
 
 // probeDistance is how far before and after a wall clock time we look for the zone's offset.
-const probeDistance = 12 * time.Hour
+// Zone offsets run from -12 h to +14 h, so the true instant can lie up to 14 h before the
+// wall clock read as UTC. 24 h is wider than that, so one probe always lands before a change.
+const probeDistance = 24 * time.Hour
 
 // resolveWallClock turns a local wall clock time into one instant, even at a daylight saving change.
 // A time that happens twice gives the earlier instant. A time that never happens (a gap)

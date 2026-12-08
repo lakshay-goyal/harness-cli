@@ -16,6 +16,7 @@ type fieldBounds struct {
 	names   []string // names[i] means the value minimum+i
 }
 
+// The bounds below are read-only: never change them and never return them to a caller.
 var minuteBounds = fieldBounds{name: FieldMinute, minimum: 0, maximum: 59}
 var hourBounds = fieldBounds{name: FieldHour, minimum: 0, maximum: 23}
 var dayOfMonthBounds = fieldBounds{name: FieldDayOfMonth, minimum: 1, maximum: 31}

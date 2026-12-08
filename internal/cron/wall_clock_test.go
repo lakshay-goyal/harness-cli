@@ -44,6 +44,9 @@ func TestResolveWallClockHandlesNormalGapAndRepeatTimes(t *testing.T) {
 		{"berlin gap", "Europe/Berlin", 2026, time.March, 29, 2, 30, "2026-03-29T03:00:00+02:00"},
 		{"lord howe half hour gap", "Australia/Lord_Howe", 2026, time.October, 4, 2, 15, "2026-10-04T02:30:00+11:00"},
 		{"lord howe half hour repeat", "Australia/Lord_Howe", 2026, time.April, 5, 1, 45, "2026-04-05T01:45:00+11:00"},
+		{"auckland gap moves to 03:00", "Pacific/Auckland", 2026, time.September, 27, 2, 30, "2026-09-27T03:00:00+13:00"},
+		{"auckland repeat uses the earlier instant", "Pacific/Auckland", 2026, time.April, 5, 2, 30, "2026-04-05T02:30:00+13:00"},
+		{"chatham gap moves to 03:45", "Pacific/Chatham", 2026, time.September, 27, 2, 50, "2026-09-27T03:45:00+13:45"},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
