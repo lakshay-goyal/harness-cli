@@ -20,6 +20,7 @@ const (
 )
 
 // StopReasons lists every valid stop reason (used by checks).
+// It is a shared helper, not part of the spec's adapter contract; callers should not depend on it.
 var StopReasons = []string{StopReasonCompleted, StopReasonMaxTurns, StopReasonBudget, StopReasonAborted, StopReasonError}
 
 // CoreAdapter runs one agent call on whichever agent core is configured.
