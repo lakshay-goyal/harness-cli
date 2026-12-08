@@ -177,6 +177,9 @@ func splitFrontMatter(text string) (string, string, error) {
 		body := strings.Join(lines[lineIndex+1:], "\n")
 		return frontMatter, body, nil
 	}
+	if strings.TrimSuffix(lines[len(lines)-1], "\r") == frontMatterLine {
+		return "", "", errors.New("the closing --- line must be followed by a line break and a body")
+	}
 	return "", "", errors.New("front matter has no closing --- line")
 }
 
