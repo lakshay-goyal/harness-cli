@@ -4,7 +4,10 @@ import (
 	"errors"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
+	"sort"
+	"strings"
 )
 
 // File and folder permissions for everything Forge writes.
@@ -43,7 +46,7 @@ func (store *LocalFileStore) WriteFile(relativePath string, data []byte) error {
 		return err
 	}
 
-	temporaryPath := fullPath + ".tmp"
+	temporaryPath := fullPath + temporaryFileSuffix
 	if err := os.WriteFile(temporaryPath, data, filePermission); err != nil {
 		return err
 	}
@@ -61,6 +64,112 @@ func (store *LocalFileStore) FileExists(relativePath string) (bool, error) {
 		return false, nil
 	}
 	return false, err
+}
+
+// AppendFile adds data to the end of the file. Missing folders and the file are created.
+// If the write fails, the file is cut back to its old size, so no partial line is left.
+func (store *LocalFileStore) AppendFile(relativePath string, data []byte) error {
+	fullPath := store.fullPath(relativePath)
+
+	if err := os.MkdirAll(filepath.Dir(fullPath), folderPermission); err != nil {
+		return err
+	}
+
+	file, err := os.OpenFile(fullPath, os.O_APPEND|os.O_CREATE|os.O_WRONLY, filePermission)
+	if err != nil {
+		return err
+	}
+
+	fileInfo, err := file.Stat()
+	if err != nil {
+		return errors.Join(err, file.Close())
+	}
+
+	if err := appendWithoutPartialWrite(file, data, fileInfo.Size()); err != nil {
+		return errors.Join(err, file.Close())
+	}
+
+	return file.Close()
+}
+
+// ListFiles returns the files directly inside a folder as root-relative paths, sorted.
+// Sub-folders and temporary files are skipped. A missing folder gives an empty list.
+func (store *LocalFileStore) ListFiles(relativeDirectory string) ([]string, error) {
+	cleanDirectory := path.Clean(relativeDirectory)
+	fullDirectory := store.fullPath(cleanDirectory)
+
+	folderInfo, err := os.Stat(fullDirectory)
+	if errors.Is(err, fs.ErrNotExist) {
+		return []string{}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if !folderInfo.IsDir() {
+		return nil, ErrNotDirectory
+	}
+
+	entries, err := os.ReadDir(fullDirectory)
+	if err != nil {
+		return nil, err
+	}
+
+	files := []string{}
+	for _, entry := range entries {
+		if entry.IsDir() || isTemporaryFileName(entry.Name()) {
+			continue
+		}
+		files = append(files, path.Join(cleanDirectory, entry.Name()))
+	}
+	sort.Strings(files)
+	return files, nil
+}
+
+// DeleteFile removes one file. A missing file is not an error; a folder is refused.
+func (store *LocalFileStore) DeleteFile(relativePath string) error {
+	fullPath := store.fullPath(relativePath)
+
+	fileInfo, err := os.Stat(fullPath)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if fileInfo.IsDir() {
+		return ErrIsDirectory
+	}
+
+	err = os.Remove(fullPath)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	return err
+}
+
+// appendTarget is the part of *os.File that appendWithoutPartialWrite needs.
+// Tests pass a fake that fails part-way through a write.
+type appendTarget interface {
+	Write(data []byte) (int, error)
+	Truncate(size int64) error
+}
+
+// appendWithoutPartialWrite writes data to the end of target. When the write fails it
+// cuts target back to originalSize and returns the write error (joined with any
+// truncate error, so neither is lost).
+func appendWithoutPartialWrite(target appendTarget, data []byte, originalSize int64) error {
+	_, writeError := target.Write(data)
+	if writeError == nil {
+		return nil
+	}
+
+	truncateError := target.Truncate(originalSize)
+	return errors.Join(writeError, truncateError)
+}
+
+// isTemporaryFileName reports whether a name is one WriteFile uses for its temporary file.
+func isTemporaryFileName(fileName string) bool {
+	return strings.HasSuffix(fileName, temporaryFileSuffix)
 }
 
 // fullPath joins the root folder and the relative path.

@@ -5,15 +5,16 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"harness_cli/internal/app"
 	"harness_cli/internal/mappers"
 	"harness_cli/internal/requests"
+	"harness_cli/internal/services"
 )
 
 // newInitCommand builds `forge init <name> [--goal "..."]`.
 //
 // This is the REFERENCE EXAMPLE for every new command: copy its shape.
-func newInitCommand(application *app.App) *cobra.Command {
+// A command takes only the service it calls, so a test can build it without the whole App.
+func newInitCommand(projectService services.ProjectService) *cobra.Command {
 	var goal string
 
 	initCommand := &cobra.Command{
@@ -30,7 +31,7 @@ func newInitCommand(application *app.App) *cobra.Command {
 			}
 
 			// 3. Call the service.
-			state, err := application.ProjectService.InitProject(request)
+			state, err := projectService.InitProject(request)
 			if err != nil {
 				return err
 			}

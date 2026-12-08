@@ -19,8 +19,8 @@ func NewRootCommand(application *app.App) *cobra.Command {
 
 	rootCommand.AddCommand(
 		newVersionCommand(),
-		newInitCommand(application),
-		newStatusCommand(application),
+		newInitCommand(application.ProjectService),
+		newStatusCommand(application.ProjectService),
 	)
 
 	return rootCommand
