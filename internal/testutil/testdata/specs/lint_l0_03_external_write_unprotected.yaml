@@ -1,0 +1,96 @@
+# S05 test data: x_posting_valid.yaml with one change (see S05 spec §4.6).
+version: 1
+id: x-scheduled-posts
+intent: .forge/intent.yaml
+trigger: {type: schedule, cron: '0 9,13,18 * * 1-5', tz: Europe/London}
+schemas:
+  PostRow:
+    type: object
+    required: [row_id, text, status, scheduled_for]
+    properties:
+      row_id: {type: string}
+      text: {type: string, maxLength: 280}
+      link: {type: string, format: uri}
+      status:
+        type: string
+        enum: [queued, posted, skipped]
+      scheduled_for: {type: string, format: date-time}
+  DraftPost:
+    type: object
+    required: [text]
+    properties:
+      text: {type: string, maxLength: 280}
+      link: {type: string, format: uri}
+  PostResult:
+    type: object
+    required: [post_id]
+    properties:
+      post_id: {type: string}
+secrets: [X_API_TOKEN, GOOGLE_SHEETS_TOKEN]
+nodes:
+- id: next_post
+  kind: action
+  uses: mcp:google-sheets/read_rows
+  effects: read
+  out: {schema: PostRow}
+  data_egress: [sheets.googleapis.com]
+  covers: [SC1]
+  verify:
+    fixtures: [tests/fixtures/calendar.csv]
+    assert: [out.status == 'queued', out.scheduled_for <= now()]
+- id: draft
+  kind: llm
+  model: tier:fast
+  prompt: prompts/draft.md@3
+  in: {row: next_post.out}
+  out: {schema: DraftPost}
+  data_egress: [api.anthropic.com]
+  covers: [SC3]
+  verify:
+    eval_set: tests/evals/draft.jsonl
+    rubric: rubrics/voice.md
+    thresholds: {schema_valid: 1.0, rubric_pass: 0.9, consistency_k5: 0.8}
+    k: 5
+- id: guard
+  kind: check
+  in: {draft: draft.out, row: next_post.out}
+  rules: [no_duplicate_last_30d, links_resolve_200, banned_terms]
+  on_fail: route(approve)
+  covers: [SC2]
+  verify:
+    mutants: [duplicate_post, dead_link, banned_term]
+- id: approve
+  kind: human
+  in: {draft: draft.out}
+  human: {when: 'intent.autonomy in [L1] || (intent.autonomy == L2 && run_index < 10)', channel: email, timeout: 4h}
+- id: publish
+  kind: action
+  uses: mcp:x/create_post
+  effects: external_write
+  in: {text: draft.out.text, link: draft.out.link}
+  out: {schema: PostResult}
+  rate_limit: research://claims/C7
+  timeout: 30s
+  data_egress: [api.x.com]
+  covers: [SC1, SC2]
+  verify:
+    contract_tests: [success, 401_reauth, 429_backoff, timeout_no_double_post]
+- id: record
+  kind: action
+  uses: mcp:google-sheets/update_row
+  effects: write
+  in: {row_id: next_post.out.row_id, post_id: publish.out.post_id}
+  idempotency_key: next_post.out.row_id
+  replay: safe
+  retry:
+    'on': ['429', 5xx]
+    max: 3
+    backoff: exponential
+  data_egress: [sheets.googleapis.com]
+edges:
+- [next_post, draft]
+- [draft, guard]
+- [guard, approve]
+- [approve, publish]
+- [publish, record]
+on_error: {notify: intent.failure_policy}
