@@ -240,16 +240,20 @@ func decodeWholeFile(fileName string, data []byte, target any) error {
 	return nil
 }
 
-// checkFileSchemaVersion accepts only version 1 for reference.json and gaps.json.
+// checkFileSchemaVersion accepts only the version this forge reads for reference.json or gaps.json.
 func checkFileSchemaVersion(fileName string, version int) error {
+	supportedVersion := models.CurrentGapListSchemaVersion
+	if fileName == ResearchReferenceFile {
+		supportedVersion = models.CurrentReferenceWorkflowSchemaVersion
+	}
 	if version == 0 {
 		return apperrors.NewErrResearchFileCorrupt(fileName, 0, "schema_version is missing", nil)
 	}
 	if version < 0 {
 		return apperrors.NewErrResearchFileCorrupt(fileName, 0, "schema_version is negative", nil)
 	}
-	if version > models.CurrentGapListSchemaVersion {
-		return apperrors.NewErrUnsupportedResearchVersion(fileName, 0, version, models.CurrentGapListSchemaVersion)
+	if version > supportedVersion {
+		return apperrors.NewErrUnsupportedResearchVersion(fileName, 0, version, supportedVersion)
 	}
 	return nil
 }
