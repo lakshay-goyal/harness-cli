@@ -28,10 +28,8 @@ test: ## Run unit and command tests
 test-e2e: ## Run end-to-end tests against the real binary
 	go test -tags e2e ./tests/e2e/...
 
-# GORACE=atexit_sleep_ms=0: race-built test binaries that internal/sidecar re-executes as fake sidecars
-# must exit at once, not sleep 1 s first (S09).
 test-race: ## Run Go tests with the race detector (ADR 0005)
-	GORACE=atexit_sleep_ms=0 go test -race ./internal/...
+	go test -race ./internal/...
 
 test-sidecars: ## Run the TypeScript and Python sidecar suites (NOT RUN when the toolchain is missing)
 	./scripts/run_or_not_run.sh typescript-sidecar sidecars/typescript node 22.18 node --test

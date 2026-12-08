@@ -169,3 +169,25 @@ func TestLoadSidecarConfigFollowsSymlinksAndSurvivesExecutableError(t *testing.T
 		}
 	})
 }
+
+// A working directory that cannot be found (for example, it was deleted) is ErrSidecarHomeUnknown,
+// never a relative Home.
+func TestLoadSidecarConfigReturnsHomeUnknownWhenWorkingDirectoryLookupFails(t *testing.T) {
+	t.Setenv(sidecarHomeEnvName, "")
+	t.Setenv(sidecarTimeoutEnvName, "")
+	lookupFailure := errors.New("getwd: no such file or directory")
+	failingWorkingDirectoryLookup := func() (string, error) { return "", lookupFailure }
+
+	sidecarConfig, err := loadSidecarConfigFrom(failingWorkingDirectoryLookup)
+
+	var homeUnknownError *apperrors.ErrSidecarHomeUnknown
+	if !errors.As(err, &homeUnknownError) {
+		t.Fatalf("expected ErrSidecarHomeUnknown, got %v (config %+v)", err, sidecarConfig)
+	}
+	if !errors.Is(err, lookupFailure) {
+		t.Errorf("expected the error to keep the lookup failure, got %v", err)
+	}
+	if sidecarConfig.Home != "" {
+		t.Errorf("expected no Home, got %q", sidecarConfig.Home)
+	}
+}

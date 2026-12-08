@@ -42,6 +42,8 @@ const (
 	fakeReportFileEnvName    = "FORGE_FAKE_SIDECAR_REPORT_FILE"
 	fakeProgressFileEnvName  = "FORGE_FAKE_SIDECAR_PROGRESS_FILE"
 	fakeHelperTestRunPattern = "-test.run=^TestHelperProcess$"
+	// raceExitWithoutSleepSetting stops a race-built fake from sleeping 1 s before it exits (D13: Env wins).
+	raceExitWithoutSleepSetting = "GORACE=atexit_sleep_ms=0"
 )
 
 // Roles the fake can play.
@@ -457,7 +459,7 @@ func newFakeProcessSpec(t *testing.T, extraEnvironment ...string) ProcessSpec {
 // newFakeProcessSpecForRole returns a ProcessSpec that starts the fake in the given role.
 func newFakeProcessSpecForRole(t *testing.T, role string, extraEnvironment ...string) ProcessSpec {
 	t.Helper()
-	environment := []string{fakeRoleEnvName + "=" + role}
+	environment := []string{raceExitWithoutSleepSetting, fakeRoleEnvName + "=" + role}
 	for _, setting := range extraEnvironment {
 		if setting != "" {
 			environment = append(environment, setting)

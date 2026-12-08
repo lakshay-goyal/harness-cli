@@ -22,7 +22,7 @@ func encodeLine(message wireMessage, method string, maxLineBytes int) ([]byte, e
 	// json.Marshal writes compact JSON and escapes a newline inside a string as \n, so the text is one line.
 	encodedMessage, err := json.Marshal(message)
 	if err != nil {
-		return nil, apperrors.NewErrInvalidInput("params", "cannot be encoded as JSON: "+err.Error())
+		return nil, apperrors.NewErrInvalidInput(paramsFieldName, "cannot be encoded as JSON: "+err.Error())
 	}
 	if len(encodedMessage) > maxLineBytes {
 		return nil, apperrors.NewErrSidecarMessageTooLarge(method, len(encodedMessage), maxLineBytes)
