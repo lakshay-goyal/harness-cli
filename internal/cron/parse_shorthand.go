@@ -14,16 +14,23 @@ const (
 	hoursInDay    = 24
 )
 
+// timeShorthandWordCount is the words in "daily HH:MM"; everyShorthandWordCount is the words in "every N minutes".
+const (
+	timeShorthandWordCount  = 2
+	everyShorthandWordCount = 3
+)
+
 // timePartsCount is the number of parts in "H:MM" (hour and minute).
 const timePartsCount = 2
 
 // allowedMinuteIntervals and allowedHourIntervals are the N values that divide 60 and 24.
+// They are read-only: never change them and never return them to a caller.
 var allowedMinuteIntervals = []int{1, 2, 3, 4, 5, 6, 10, 12, 15, 20, 30}
 var allowedHourIntervals = []int{1, 2, 3, 4, 6, 8, 12}
 
 // parseDailyOrWeekday reads "daily H:MM" or "weekday H:MM" (the words slice is the whole expression).
 func parseDailyOrWeekday(expression string, words []string) (Schedule, error) {
-	if len(words) != 2 {
+	if len(words) != timeShorthandWordCount {
 		reason := fmt.Sprintf("expected %q followed by one time like 08:00", words[0])
 		return Schedule{}, apperrors.NewErrInvalidSchedule(expression, FieldTime, KindSyntax, reason)
 	}
@@ -43,7 +50,7 @@ func parseDailyOrWeekday(expression string, words []string) (Schedule, error) {
 		Months:      integerRange(1, 12),
 		DaysOfWeek:  integerRange(0, 6),
 	}
-	if strings.ToLower(words[0]) == FormWeekday {
+	if strings.ToLower(words[0]) == keywordWeekday {
 		schedule.Form = FormWeekday
 		schedule.Canonical = fmt.Sprintf("%d %d * * 1-5", minute, hour)
 		schedule.DaysOfWeek = integerRange(1, 5)
@@ -65,7 +72,7 @@ func parseTimeOfDay(expression string, text string) (int, int, error) {
 	if hourErr != nil || minuteErr != nil {
 		return 0, 0, apperrors.NewErrInvalidSchedule(expression, FieldTime, KindSyntax, "the time is not made of numbers")
 	}
-	if hour > 23 || minute > 59 {
+	if hour > hourBounds.maximum || minute > minuteBounds.maximum {
 		reason := fmt.Sprintf("%q is outside 00:00-23:59", text)
 		return 0, 0, apperrors.NewErrInvalidSchedule(expression, FieldTime, KindOutOfRange, reason)
 	}
@@ -74,7 +81,7 @@ func parseTimeOfDay(expression string, text string) (int, int, error) {
 
 // parseEvery reads "every N minutes" or "every N hours" (the words slice is the whole expression).
 func parseEvery(expression string, words []string) (Schedule, error) {
-	if len(words) != 3 {
+	if len(words) != everyShorthandWordCount {
 		reason := `expected "every N minutes" or "every N hours"`
 		return Schedule{}, apperrors.NewErrInvalidSchedule(expression, FieldInterval, KindSyntax, reason)
 	}
@@ -97,6 +104,9 @@ func parseEvery(expression string, words []string) (Schedule, error) {
 	return buildEveryHours(expression, interval)
 }
 
+// tooLargeInterval stands for a positive N too big for an int; guardIntervalIsAllowed rejects it.
+const tooLargeInterval = -1
+
 // parseInterval reads the N of "every N ..." as a whole number of 1 or more.
 func parseInterval(expression string, text string) (int, error) {
 	for index := 0; index < len(text); index++ {
@@ -106,6 +116,10 @@ func parseInterval(expression string, text string) (int, error) {
 		}
 	}
 	interval, err := strconv.Atoi(text)
+	if err != nil && strings.Trim(text, "0") != "" {
+		// A positive number too big for an int is never an allowed interval.
+		return tooLargeInterval, nil
+	}
 	if err != nil || interval == 0 {
 		reason := fmt.Sprintf("%q must be a whole number of 1 or more", text)
 		return 0, apperrors.NewErrInvalidSchedule(expression, FieldInterval, KindOutOfRange, reason)
@@ -163,6 +177,9 @@ func guardIntervalIsAllowed(expression string, interval int, unit string, allowe
 		}
 	}
 	reason := fmt.Sprintf("every %d %s does not divide evenly; allowed values are %v", interval, unit, allowedIntervals)
+	if interval == tooLargeInterval {
+		reason = fmt.Sprintf("that many %s does not divide evenly; allowed values are %v", unit, allowedIntervals)
+	}
 	return apperrors.NewErrInvalidSchedule(expression, FieldInterval, KindUnevenInterval, reason)
 }
 

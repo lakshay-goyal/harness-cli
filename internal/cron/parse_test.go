@@ -69,6 +69,7 @@ func TestParseRejectsBlankTooLongAndWrongFieldCount(t *testing.T) {
 		{"empty string", "", KindEmpty},
 		{"spaces only", "   ", KindEmpty},
 		{"tab only", "\t", KindEmpty},
+		{"newline only", "\n", KindEmpty},
 		{"300 characters", strings.Repeat("1,", 150) + "1 * * * *", KindTooLong},
 		{"six fields", "0 0 0 * * *", KindFieldCount},
 		{"three fields", "0 0 *", KindFieldCount},
