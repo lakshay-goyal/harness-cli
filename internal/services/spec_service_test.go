@@ -423,6 +423,7 @@ func TestValidateSpecLogsOnlyThePathAndProblemCount(t *testing.T) {
 func TestSpecErrorsHaveTheirExitCodesCodesAndMessages(t *testing.T) {
 	diskFullError := errors.New("disk full")
 	escapeReasonError := errors.New("yaml: unmarshal errors:\n  line 1: field \x1b[31mkey not found")
+	twoReasonsError := errors.New("yaml: unmarshal errors:\n  line 1: field key not found\n  line 4: field effect not found")
 	testCases := []struct {
 		name              string
 		err               error
@@ -438,7 +439,9 @@ func TestSpecErrorsHaveTheirExitCodesCodesAndMessages(t *testing.T) {
 		{"saving", apperrors.NewErrSavingSpec(diskFullError), apperrors.ExitCodeInternalError, "spec_save_failed",
 			"could not save the workflow spec: disk full", diskFullError},
 		{"malformed", apperrors.NewErrSpecMalformed("memory:///spec.yaml", escapeReasonError), apperrors.ExitCodeInvalidInput, "spec_malformed",
-			"the workflow spec at memory:///spec.yaml is not valid YAML for this Forge: yaml: unmarshal errors:; line 1: field ?[31mkey not found", escapeReasonError},
+			"the workflow spec at memory:///spec.yaml is not valid YAML for this Forge: yaml: unmarshal errors: line 1: field ?[31mkey not found", escapeReasonError},
+		{"malformed with two reasons", apperrors.NewErrSpecMalformed("memory:///spec.yaml", twoReasonsError), apperrors.ExitCodeInvalidInput, "spec_malformed",
+			"the workflow spec at memory:///spec.yaml is not valid YAML for this Forge: yaml: unmarshal errors: line 1: field key not found; line 4: field effect not found", twoReasonsError},
 		{"invalid", apperrors.NewErrSpecInvalid("spec.yaml", 3), apperrors.ExitCodeInvalidInput, "spec_invalid",
 			`spec.yaml has 3 problem(s); fix them and run "forge spec validate" again`, nil},
 		{"unhashable", apperrors.NewErrSpecUnhashable(diskFullError), apperrors.ExitCodeInvalidInput, "spec_unhashable",
