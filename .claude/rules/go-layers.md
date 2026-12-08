@@ -19,8 +19,13 @@ paths:
 | `mappers` | pure `ToXxx` functions | I/O, errors |
 | `apperrors` | typed errors with `Error()`, `ExitCode()`, `ErrorCode()`, `Unwrap()` | anything else |
 | `app` | constructing and wiring | logic |
+| `adapters` | interfaces to outside things (core, judge, node, web, scheduler) + implementations incl. scripted fakes; raw errors | business rules, logging, printing, SDK types above this package |
+| `sidecar` | generic JSON-RPC 2.0 stdio client; the reader goroutine, write mutex, pending-call mutex and per-call channels of ADR 0005 | domain knowledge |
+| `assets` | `//go:embed` files, one `<area>_assets.go` per area | logic |
+| `cron` | pure schedule functions | I/O |
+| `lintrules` | one L0 rule per file implementing `lintrules.Rule` | I/O, logging |
 
 - A service depends on repository **interfaces**, given through its constructor.
-- A new domain is wired in `internal/app/app.go` and nowhere else.
-- A new command is added to the list in `internal/cli/root_command.go`.
+- A new domain's services are built in `internal/app/app.go` and its commands registered in `internal/cli/root_command.go`. In a wave program only the `wire-wave-N` spec edits those files (ADR 0006).
+- Services depend on adapter interfaces through constructors. Adapters return raw errors; the service wraps and logs them.
 - Pass data you already loaded. Don't re-fetch by ID. Never load inside a loop when one load would do.
