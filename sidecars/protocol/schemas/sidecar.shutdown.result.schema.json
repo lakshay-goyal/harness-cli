@@ -1,0 +1,8 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://forge.local/sidecar/protocol/1/sidecar.shutdown.result.schema.json",
+  "title": "sidecar.shutdown result: an empty object; the host then exits 0 within 2 s",
+  "type": "object",
+  "properties": {},
+  "additionalProperties": false
+}

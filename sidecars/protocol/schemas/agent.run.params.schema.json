@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://forge.local/sidecar/protocol/1/agent.run.params.schema.json",
+  "title": "agent.run params (Forge → sidecar): the snake_case AgentRunRequest plus run_id and phase",
+  "type": "object",
+  "required": ["run_id", "phase", "profile_name", "prompt", "model"],
+  "properties": {
+    "run_id": {"type": "string", "minLength": 1},
+    "phase": {"type": "string", "minLength": 1},
+    "profile_name": {"type": "string", "minLength": 1},
+    "system_prompt": {"type": "string"},
+    "prompt": {"type": "string"},
+    "model": {"type": "string", "minLength": 1},
+    "allowed_tools": {"type": "array", "items": {"type": "string"}},
+    "write_allowlist": {"type": "array", "items": {"type": "string"}},
+    "max_turns": {"type": "integer", "minimum": 1},
+    "token_budget": {"type": "integer", "minimum": 0},
+    "output_schema_json": {"type": "object", "description": "A JSON Schema as raw JSON, never base64."},
+    "resume_session_id": {"type": "string"},
+    "working_directory": {"type": "string"}
+  }
+}

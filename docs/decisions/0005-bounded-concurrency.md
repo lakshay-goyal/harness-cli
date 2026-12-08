@@ -33,3 +33,10 @@ Python `asyncio` in S16) is outside its scope.
 ## Consequences
 - `go test -race` must pass in `internal/sidecar`, `internal/adapters` and `internal/services`.
 - Reviewers reject goroutines, channels or `sync` anywhere else.
+
+## Amendment 2026-12-09
+`internal/sidecar/client.go` may own one done-signal channel, `readerDone`. It is closed exactly once, when the
+stdout reader goroutine exits, so `Close` can wait for the reader before it returns. It carries no data and is
+never sent on. Reason: a closed-when-done channel is the plainest Go way to say "the reader goroutine has
+finished", and decision D06 already allows goroutines in `internal/sidecar`, cancelled through context. This
+adds no other channel kind to the table above.
