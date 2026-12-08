@@ -171,6 +171,36 @@ func TestStatusShowsBlockedReasonAndResumeHint(t *testing.T) {
 	requireNoControlCharacters(t, result.Stdout)
 }
 
+// T44, extended (R26): a running phase without a start time (a hand edit) says "an unknown time".
+func TestStatusShowsUnknownTimeForARunningPhaseWithoutStart(t *testing.T) {
+	fileStore := storage.NewMemoryFileStore()
+	state := &models.ProjectState{
+		SchemaVersion: 2,
+		Name:          "demo",
+		Goal:          "post to X",
+		Phase:         models.PhaseIntake,
+		Phases: map[models.ProjectPhase]models.PhaseRecord{
+			models.PhaseIntake: {Status: models.PhaseStatusRunning, Attempts: 1, StartedAt: nil},
+		},
+		Gates:     []models.GateRecord{},
+		CreatedAt: testutil.FixedTime,
+		UpdatedAt: testutil.FixedTime,
+	}
+	if err := repositories.NewProjectRepository(fileStore).SaveProjectState(state); err != nil {
+		t.Fatalf("save failed: %v", err)
+	}
+
+	result := runStatus(t, fileStore)
+
+	if result.ExitCode != apperrors.ExitCodeSuccess {
+		t.Fatalf("expected success, got exit %d and stderr %q", result.ExitCode, result.Stderr)
+	}
+	expectedRunningLine := "Running: intake since an unknown time (attempt 1). " + resumeHint + "\n"
+	if !strings.Contains(result.Stdout, expectedRunningLine) {
+		t.Errorf("expected %q in\n%s", expectedRunningLine, result.Stdout)
+	}
+}
+
 // T45 (R27, E25): --json prints only the status DTO as JSON, with 8 phases and "gates": [].
 func TestStatusJSONPrintsOnlyTheStatusDTO(t *testing.T) {
 	fileStore := newStatusTestStore(t)

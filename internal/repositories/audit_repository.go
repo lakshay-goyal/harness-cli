@@ -15,11 +15,11 @@ import (
 // auditLogFileName is where the audit log lives inside the forge folder.
 const auditLogFileName = "audit.jsonl"
 
-// ErrAuditEntryVersionUnknown is the cause of ErrAuditCorrupt when a line's schema_version is not 1.
-var ErrAuditEntryVersionUnknown = errors.New("schema_version is missing or not 1")
-
-// ErrAuditEntryKindMissing is the cause of ErrAuditCorrupt when a line has no kind.
-var ErrAuditEntryKindMissing = errors.New("kind is missing")
+// The reasons ErrAuditEntryInvalid gives for a JSON line that is not a valid audit entry.
+const (
+	auditEntryVersionUnknownReason = "schema_version is missing or not 1"
+	auditEntryKindMissingReason    = "kind is missing"
+)
 
 // AuditRepository appends to and reads .forge/audit.jsonl, one JSON object per line.
 type AuditRepository interface {
@@ -82,10 +82,10 @@ func decodeAuditLine(line []byte) (models.AuditEntry, error) {
 		return models.AuditEntry{}, err
 	}
 	if entry.SchemaVersion != models.CurrentAuditEntrySchemaVersion {
-		return models.AuditEntry{}, ErrAuditEntryVersionUnknown
+		return models.AuditEntry{}, apperrors.NewErrAuditEntryInvalid(auditEntryVersionUnknownReason)
 	}
 	if strings.TrimSpace(entry.Kind) == "" {
-		return models.AuditEntry{}, ErrAuditEntryKindMissing
+		return models.AuditEntry{}, apperrors.NewErrAuditEntryInvalid(auditEntryKindMissingReason)
 	}
 	return entry, nil
 }
