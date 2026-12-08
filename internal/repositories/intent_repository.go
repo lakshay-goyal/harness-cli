@@ -152,13 +152,15 @@ func toNamedSources(listName string, entries []map[string]any) ([]models.NamedSo
 
 // toNamedSource converts the value of one entry; anything other than text or a text-keyed mapping is an error.
 func toNamedSource(listName string, index int, name string, value any) (models.NamedSource, error) {
-	if hasNonTextKeys(value) {
-		return models.NamedSource{}, fmt.Errorf("%s[%d]: the settings of %q must use text keys", listName, index, name)
-	}
 	switch typedValue := value.(type) {
 	case string:
 		return models.NamedSource{Name: name, Value: typedValue}, nil
+	case map[any]any:
+		return models.NamedSource{}, fmt.Errorf("%s[%d]: the settings of %q must use text keys", listName, index, name)
 	case map[string]any:
+		if hasNonTextKeys(typedValue) {
+			return models.NamedSource{}, fmt.Errorf("%s[%d]: the settings of %q must use text keys", listName, index, name)
+		}
 		return models.NamedSource{Name: name, Settings: typedValue}, nil
 	default:
 		return models.NamedSource{}, fmt.Errorf("%s[%d]: the value of %q must be text or a mapping", listName, index, name)
