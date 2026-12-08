@@ -230,8 +230,12 @@ func TestValidateIntentLogsTheProblemCount(t *testing.T) {
 	logger := slog.New(slog.NewTextHandler(&logOutput, nil))
 	intentService := NewIntentService(repositories.NewIntentRepository(fileStore), logger)
 
-	_, _ = intentService.ValidateIntent()
+	_, err := intentService.ValidateIntent()
 
+	var invalidError *apperrors.ErrIntentInvalid
+	if !errors.As(err, &invalidError) {
+		t.Fatalf("expected ErrIntentInvalid, got %v", err)
+	}
 	expectedLogLine := `level=INFO msg="intent validated" problems=3`
 	if !strings.Contains(logOutput.String(), expectedLogLine) {
 		t.Errorf("expected the log to contain %q, got %q", expectedLogLine, logOutput.String())

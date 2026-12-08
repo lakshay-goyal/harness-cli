@@ -250,11 +250,11 @@ func TestIntentHashMatchesThePinnedRecipeValue(t *testing.T) {
 	contentHash := hashIntentForTest(t, intentService, intent)
 	canonicalJSON, err := canonicalIntentJSON(intent)
 
-	if contentHash != goldenIntentContentHash {
-		t.Errorf("expected the pinned hash %q, got %q", goldenIntentContentHash, contentHash)
-	}
 	if err != nil {
 		t.Fatalf("expected canonical JSON, got %v", err)
+	}
+	if contentHash != goldenIntentContentHash {
+		t.Errorf("expected the pinned hash %q, got %q", goldenIntentContentHash, contentHash)
 	}
 	for _, expectedPart := range []string{`"goal":"R&D <x>"`, `"max_records":9007199254740993`} {
 		if !strings.Contains(string(canonicalJSON), expectedPart) {
