@@ -20,25 +20,25 @@ import (
 // testSpecPath is where the spec tests keep the spec inside the store.
 const testSpecPath = "spec.yaml"
 
-// countingFileStore is a memory store that counts WriteFile calls.
-type countingFileStore struct {
+// specCountingFileStore is a memory store that counts WriteFile calls.
+type specCountingFileStore struct {
 	*storage.MemoryFileStore
 	writeCount int
 }
 
 // WriteFile counts the call and saves the data.
-func (store *countingFileStore) WriteFile(relativePath string, data []byte) error {
+func (store *specCountingFileStore) WriteFile(relativePath string, data []byte) error {
 	store.writeCount++
 	return store.MemoryFileStore.WriteFile(relativePath, data)
 }
 
-// writeFailingFileStore is a memory store whose writes always fail, so earlier bytes stay.
-type writeFailingFileStore struct {
+// specWriteFailingFileStore is a memory store whose writes always fail, so earlier bytes stay.
+type specWriteFailingFileStore struct {
 	*storage.MemoryFileStore
 }
 
 // WriteFile always fails.
-func (writeFailingFileStore) WriteFile(string, []byte) error { return testutil.ErrDiskFull }
+func (specWriteFailingFileStore) WriteFile(string, []byte) error { return testutil.ErrDiskFull }
 
 // newSpecRepositoryWithContent returns a repository whose store holds content at testSpecPath.
 func newSpecRepositoryWithContent(t *testing.T, content []byte) SpecRepository {
@@ -206,7 +206,7 @@ func TestSaveSpecThenFindSpecReturnsTheSameSpec(t *testing.T) {
 	for _, fileName := range testCases {
 		t.Run(fileName, func(t *testing.T) {
 			loadedSpec := findTestdataSpec(t, fileName)
-			fileStore := &countingFileStore{MemoryFileStore: storage.NewMemoryFileStore()}
+			fileStore := &specCountingFileStore{MemoryFileStore: storage.NewMemoryFileStore()}
 			repository := NewSpecRepository(fileStore)
 
 			saveError := repository.SaveSpec("copy/spec.yaml", loadedSpec)
@@ -361,7 +361,7 @@ func TestSaveSpecReturnsTheStorageErrorAndKeepsTheOldFile(t *testing.T) {
 	if err := memoryStore.WriteFile(testSpecPath, oldBytes); err != nil {
 		t.Fatalf("could not write the old file: %v", err)
 	}
-	repository := NewSpecRepository(writeFailingFileStore{MemoryFileStore: memoryStore})
+	repository := NewSpecRepository(specWriteFailingFileStore{MemoryFileStore: memoryStore})
 
 	err := repository.SaveSpec(testSpecPath, findTestdataSpec(t, "x_posting_valid.yaml"))
 
