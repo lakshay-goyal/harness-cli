@@ -64,35 +64,35 @@ func TestCheckQuestionRejectsEachBrokenRule(t *testing.T) {
 		change         func(question *models.Question)
 		expectedReason string
 	}{
-		{"rule 1 blank id", func(q *models.Question) { q.ID = "  " }, "id is blank"},
-		{"rule 2 blank text", func(q *models.Question) { q.Text = "" }, "text is blank"},
-		{"rule 3 unknown kind", func(q *models.Question) { q.Kind = "ranking" }, `kind "ranking" is not single_choice, multi_choice, free_text or confirm`},
-		{"rule 3 kind is case sensitive (E39)", func(q *models.Question) { q.Kind = "Single_Choice" }, `kind "Single_Choice" is not single_choice, multi_choice, free_text or confirm`},
-		{"rule 4 no options", func(q *models.Question) { q.Options = []models.QuestionOption{} }, "a choice question needs at least one option"},
-		{"rule 4 nil options (E39)", func(q *models.Question) { q.Options = nil }, "a choice question needs at least one option"},
-		{"rule 5 blank option value", func(q *models.Question) { q.Options[1].Value = " " }, "option 2 has a blank value"},
-		{"rule 6 duplicate value ignoring case", func(q *models.Question) { q.Options[2].Value = "FREE" }, `option value "FREE" appears twice`},
-		{"rule 7 comma in multi choice value", func(q *models.Question) {
-			q.Kind = models.QuestionKindMultiChoice
-			q.Options[0].Value = "a,b"
+		{"rule 1 blank id", func(question *models.Question) { question.ID = "  " }, "id is blank"},
+		{"rule 2 blank text", func(question *models.Question) { question.Text = "" }, "text is blank"},
+		{"rule 3 unknown kind", func(question *models.Question) { question.Kind = "ranking" }, `kind "ranking" is not single_choice, multi_choice, free_text or confirm`},
+		{"rule 3 kind is case sensitive (E39)", func(question *models.Question) { question.Kind = "Single_Choice" }, `kind "Single_Choice" is not single_choice, multi_choice, free_text or confirm`},
+		{"rule 4 no options", func(question *models.Question) { question.Options = []models.QuestionOption{} }, "a choice question needs at least one option"},
+		{"rule 4 nil options (E39)", func(question *models.Question) { question.Options = nil }, "a choice question needs at least one option"},
+		{"rule 5 blank option value", func(question *models.Question) { question.Options[1].Value = " " }, "option 2 has a blank value"},
+		{"rule 6 duplicate value ignoring case", func(question *models.Question) { question.Options[2].Value = "FREE" }, `option value "FREE" appears twice`},
+		{"rule 7 comma in multi choice value", func(question *models.Question) {
+			question.Kind = models.QuestionKindMultiChoice
+			question.Options[0].Value = "a,b"
 		}, `option value "a,b" contains a comma`},
-		{"rule 8 free text with options", func(q *models.Question) { q.Kind = models.QuestionKindFreeText }, "a free_text question cannot have options"},
-		{"rule 8 confirm with options", func(q *models.Question) { q.Kind = models.QuestionKindConfirm }, "a confirm question cannot have options"},
-		{"rule 9 default is not an option", func(q *models.Question) { q.Default = "gold" }, `default "gold" is not a valid answer: "gold" is not one of the options`},
-		{"rule 9 multi default with an empty item (E36)", func(q *models.Question) {
-			q.Kind = models.QuestionKindMultiChoice
-			q.Default = "free, ,pro"
+		{"rule 8 free text with options", func(question *models.Question) { question.Kind = models.QuestionKindFreeText }, "a free_text question cannot have options"},
+		{"rule 8 confirm with options", func(question *models.Question) { question.Kind = models.QuestionKindConfirm }, "a confirm question cannot have options"},
+		{"rule 9 default is not an option", func(question *models.Question) { question.Default = "gold" }, `default "gold" is not a valid answer: "gold" is not one of the options`},
+		{"rule 9 multi default with an empty item (E36)", func(question *models.Question) {
+			question.Kind = models.QuestionKindMultiChoice
+			question.Default = "free, ,pro"
 		}, `default "free, ,pro" is not a valid answer: leave no empty item between commas`},
-		{"rule 9 multi default of only a comma (E36)", func(q *models.Question) {
-			q.Kind = models.QuestionKindMultiChoice
-			q.Default = ","
+		{"rule 9 multi default of only a comma (E36)", func(question *models.Question) {
+			question.Kind = models.QuestionKindMultiChoice
+			question.Default = ","
 		}, `default "," is not a valid answer: this question needs an answer`},
-		{"rule 9 free text default too long (E38)", func(q *models.Question) {
-			q.Kind = models.QuestionKindFreeText
-			q.Options = nil
-			q.Default = strings.Repeat("a", adapters.MaxAnswerTextBytes+1)
+		{"rule 9 free text default too long (E38)", func(question *models.Question) {
+			question.Kind = models.QuestionKindFreeText
+			question.Options = nil
+			question.Default = strings.Repeat("a", adapters.MaxAnswerTextBytes+1)
 		}, `default "` + strings.Repeat("a", adapters.MaxAnswerTextBytes+1) + `" is not a valid answer: is longer than 65536 bytes`},
-		{"rule 10 recommended is not an option", func(q *models.Question) { q.Recommended = "gold" }, `recommended "gold" is not a valid answer: "gold" is not one of the options`},
+		{"rule 10 recommended is not an option", func(question *models.Question) { question.Recommended = "gold" }, `recommended "gold" is not a valid answer: "gold" is not one of the options`},
 	}
 
 	for _, testCase := range testCases {
