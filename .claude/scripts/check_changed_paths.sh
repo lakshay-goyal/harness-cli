@@ -17,8 +17,13 @@ changed_files="$( {
   git ls-files --others --exclude-standard
 } | sort -u )"
 
+# Go tests, e2e tests and test helpers, plus the TypeScript tests (*.test.ts and test/ folders),
+# the Python sidecar tests (tests/ folders, test_*.py) and test data (testdata/ folders).
 is_test_path() {
-  [[ "$1" == *_test.go || "$1" == tests/* || "$1" == internal/testutil/* ]]
+  [[ "$1" == *_test.go || "$1" == tests/* || "$1" == internal/testutil/* ]] && return 0
+  [[ "$1" == *.test.ts || "$1" == */test/* || "$1" == */tests/* ]] && return 0
+  [[ "$1" == */test_*.py || "$1" == */testdata/* ]] && return 0
+  return 1
 }
 
 is_feature_doc() {
