@@ -10,6 +10,9 @@ import (
 	"harness_cli/internal/dtos"
 	"harness_cli/internal/mappers"
 	"harness_cli/internal/models"
+	"harness_cli/internal/repositories"
+	"harness_cli/internal/services"
+	"harness_cli/internal/services/lintrules"
 	"harness_cli/internal/testutil"
 )
 
@@ -79,6 +82,36 @@ func TestLintCommandPrintsAPassingReportAndExitsZero(t *testing.T) {
 // T26 (R20, D09): error findings print the full report, then one error line, and exit 6.
 func TestLintCommandWithErrorFindingsPrintsReportAndExitsSix(t *testing.T) {
 	lintService := &fakeSpecLintService{report: lintCommandFailingReport(), err: lintCommandFailedError()}
+	expectedText := "Lint spec.yaml: FAIL · 2 errors · 1 warning · 2 rules\n" +
+		"error L0-01 nodes[6]: archive has no edges, so it is not connected to the workflow\n" +
+		"error L0-02 nodes[6].in.row: input row of archive binds next_post, but next_post is not upstream of archive (no edge path)\n" +
+		"warning L0-02 nodes[4].in.link: input link of publish binds draft.out.link, which DraftPost does not require; publish may receive no value\n"
+
+	result := runCommandForTest(t, newLintCommand(lintService), "")
+
+	if result.ExitCode != apperrors.ExitCodeCheckFailed {
+		t.Errorf("expected exit 6, got %d", result.ExitCode)
+	}
+	if result.Stdout != expectedText {
+		t.Errorf("expected:\n%s\ngot:\n%s", expectedText, result.Stdout)
+	}
+	if result.Stderr != "Error: lint found 2 errors in spec.yaml\n" {
+		t.Errorf("expected one error line, got %q", result.Stderr)
+	}
+}
+
+// T26 (R20, testing.md): the command on the real service and the two real rules prints the §4 text example
+// for lint_l0_01_unreachable.yaml, then one error line, and exits 6.
+func TestLintCommandOnTheRealServicePrintsTheUnreachableReportAndExitsSix(t *testing.T) {
+	fileStore := testutil.NewMemoryStoreWithSpec(t, "lint_l0_01_unreachable.yaml", "spec.yaml")
+	lintService := services.NewSpecLintService(
+		repositories.NewSpecRepository(fileStore),
+		repositories.NewIntentRepository(fileStore),
+		repositories.NewResearchRepository(fileStore),
+		[]lintrules.Rule{lintrules.NewDAGRule(), lintrules.NewBindingsRule()},
+		testutil.FixedClock(),
+		testutil.DiscardLogger(),
+	)
 	expectedText := "Lint spec.yaml: FAIL · 2 errors · 1 warning · 2 rules\n" +
 		"error L0-01 nodes[6]: archive has no edges, so it is not connected to the workflow\n" +
 		"error L0-02 nodes[6].in.row: input row of archive binds next_post, but next_post is not upstream of archive (no edge path)\n" +
