@@ -2,6 +2,7 @@
 
 - **Feature:** <NNN-slug> · **Tier:** light|standard|deep · **Wave:** n · **Depends on:** Sxx
 - **Requirements covered:** R01, R02
+- **Implementation style:** beginner-first. Build it the way `.claude/rules/simple-code.md` "Features read like a story" says: one readable feature function per user action, checks in their own homes, no per-step file splits. That rule wins over the file split in section 5.
 
 ## 1. Problem
 Two or three sentences: what is missing today and why it matters (cite 06-context.md).

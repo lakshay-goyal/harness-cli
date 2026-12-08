@@ -22,6 +22,9 @@ still safe to ship. Details are in [`.claude/rules/simple-code.md`](.claude/rule
 - Long, clear names beat short clever ones: `projectRepository`, not `pr` or `repo`.
 - One function does one thing. If you need "and" to describe it, split it.
 - Use early returns. Don't nest `if` blocks deeper than two levels.
+- A feature reads like a story: one feature function per user action, steps in order, every check a
+  one-line call to its home (requests, guards, apperrors, repositories). Don't spread a feature over many
+  files. This beats a spec's section 5 file split. Details: "Features read like a story" in `simple-code.md`.
 - Use only the standard library plus Cobra, unless an ADR in `docs/decisions/` says otherwise.
 - Don't use generics, reflection, goroutines, channels or `init()` unless a spec says why.
 - Never ignore an error. Return it, or turn it into a typed error.

@@ -2,6 +2,7 @@
 
 - **Feature:** 002-forge-v1 · **Tier:** deep · **Wave:** 5 · **Depends on:** S05, S34 (and, through S34, the earlier-wave contracts of S10, S26, S27)
 - **Requirements covered:** REQ-F07
+- **Implementation style:** beginner-first (D39). Build it the way `.claude/rules/simple-code.md` "Features read like a story" says: one readable feature function per user action that a first-year student can follow top to bottom; validation, guards, error handling and file I/O live in their own homes and are one-line calls; a feature's service code is `<domain>_service.go` + `<domain>_service_guards.go`. That rule wins over the file split in section 5; names, signatures, behaviour and tests in this spec do not change.
 
 ## 1. Problem
 PRD §10.2 (00-prd.md:606-627) and the node-kinds table (00-prd.md:213-222) say every node is verified at L1. Actions

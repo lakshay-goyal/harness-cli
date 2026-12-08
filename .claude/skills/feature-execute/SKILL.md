@@ -36,7 +36,10 @@ argument-hint: "<feature folder> <spec id>"
 5. Append to `progress.md`: green rows, red rows with reasons, check results.
 
 ## Rules
-- Production code only. Follow `.claude/rules/simple-code.md` strictly.
+- Production code only. Follow `.claude/rules/simple-code.md` strictly, especially "Features read like a story":
+  one feature function per user action, checks as one-line calls to their homes, and a feature's service code in
+  `<domain>_service.go` + `<domain>_service_guards.go` even when section 5 lists more files (fewer files is allowed;
+  keep every section 4 name and signature).
 - Never weaken, skip or delete a test to get to green.
 
 **Next:** `feature-review`

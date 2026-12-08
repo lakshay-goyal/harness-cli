@@ -1,0 +1,4 @@
+# S81 research (read 2026-12-09)
+1. https://betterstack.com/community/guides/monitoring/best-practices-alert-fatigue/ and https://www.solarwinds.com/blog/reducing-on-call-alert-fatigue-with-deduplication : merge repeats of one condition; control repeat notifications. Takeaway: key each notification and write it once per condition. ADOPT (key per event; consecutive-failure notice once per streak).
+2. https://alexdjalali.github.io/posts/decorator-pattern-observability-resilience : decorator implements the same interface and holds the inner one; it checks before and records after. Does not say whether an after-step error may change the result. ADOPT the structure; the "after-step error never changes the result" rule comes from GAP-BRIEF S81 and REQ-C21, not from the page.
+3. Search for consecutive-failure thresholds in cron monitoring found nothing specific. REJECT as a source; "3_consecutive_failures" is taken from PRD :196 only.

@@ -1,6 +1,6 @@
 # 08 · Workflow: tasks, waves, tiers
 
-**73 specs in 12 waves (W0–W11).** All specs of one wave can be built at the same time, each in its own
+**85 specs in 14 waves (W0–W13).** Waves W12–W13 (S74–S85) were added on 2026-12-09 to cover PRD statements a coverage audit found uncovered (D27, D28). All specs of one wave can be built at the same time, each in its own
 worktree (`feature-worktree` → `feature-tdd` → `feature-execute` → `feature-review`), because:
 
 - no spec depends on another spec **in the same wave** (only on earlier waves);
@@ -98,6 +98,18 @@ note (commands, files, rules, data) that `docs-writing` merges at the end. That 
 | S71 | wire-wave-9 | REQ-X03 | S68–S70 | 10 | light | `int/app/app.go`, `int/cli/root_command.go`, `tests/e2e/wave_09_e2e_test.go`, feature README, features index |
 | S72 | headless-exec | REQ-C10 | S07, S19, S59, S69 | 10 | deep | `int/services/exec_service*`, `int/requests/exec_request*`, `int/adapters/jsonl_event_sink*`, `int/cli/exec_command*`, `int/apperrors/exec_errors.go` |
 | S73 | wire-wave-10-closeout | REQ-X03 | S71, S72 | 11 | standard | `int/app/app.go`, `int/cli/root_command.go`, `tests/e2e/wave_10_e2e_test.go`, `tests/e2e/journey_e2e_test.go`, feature README, features index |
+| S74 | north-star-metric | REQ-C15 | S21, S49, S51, S55, S56 | 12 | standard | `int/services/north_star_service*`, `int/models/north_star.go`, `int/requests/north_star_request*`, `int/dtos/north_star_dto.go`, `int/mappers/north_star_mapper*`, `int/cli/metrics_command*` |
+| S75 | bench-ablations | REQ-C16 | S54, S67, S69, S70, S72 | 12 | deep | `int/models/ablation.go`, `int/services/{ablation_plan,pipeline_steps,exec_service,bench_ab_service,bench_runner_service}*`, `int/requests/{exec_request,bench_ab_request}*`, `int/cli/{exec_command,bench_ab_command}*`, D30 extension: `int/services/{gap_service,design_service_inputs,verify_thresholds,verify_ladder,bench_scorecard_service,scorecard_metrics,traceability_service}*`, `int/services/lintrules/rate_limit_claim_rule*`, `int/models/{scorecard,ab_result}.go`, `int/dtos/ab_result_dto.go`, `int/mappers/ab_result_mapper*`, `int/adapters/events.go`, `int/adapters/core_adapter_imports_test.go` (D35) |
+| S76 | bench-production-contribution | REQ-C17, REQ-SAFE09 | S13, S51, S55, S59 | 12 | deep | `int/services/{bench_contribution_service,anonymizer}*`, `int/models/bench_contribution.go`, `int/repositories/bench_contribution_repository*`, `int/requests/bench_contribute_request*`, `int/dtos/bench_contribution_dto.go`, `int/mappers/bench_contribution_mapper*`, `int/cli/bench_contribute_command*` |
+| S77 | live-read-probe | REQ-C18 | S27, S34, S51, S52, S63, S65 | 12 | deep | `int/assets/typescript/runtime/{probe,effect_gate}*`, `int/assets/typescript/project/src/probe*`, `int/services/{live_probe_service,probe_checked_deploy,update_service}*`, `int/models/live_probe.go`, `int/repositories/live_probe_repository*`, `int/requests/probe_request*`, `int/dtos/live_probe_dto.go`, `int/mappers/live_probe_mapper*`, `int/cli/{probe_command,deploy_command}*`, `int/services/testdata/golden/typescript/**` (regenerated with `-update`, never hand-edited; D29) |
+| S78 | spec-diagram | REQ-C19 | S05, S38, S50 | 12 | standard | `int/services/{spec_diagram_service,mermaid_renderer,report_render_service}*`, `int/assets/report/**`, `int/cli/diagram_command*` |
+| S79 | acceptance-labels-eval-cases | REQ-C20 | S27, S35, S40, S44, S49, S53 | 12 | deep | `int/services/label_eval_case_service*`, `int/models/{eval_case,simulation}.go`, `int/repositories/{eval_repository,simulation_repository}*`, `int/assets/typescript/runtime/tracing*`, `int/assets/typescript/runtime/sim/**`, `int/cli/eval_labels_command*` |
+| S80 | data-handling-disclosure | REQ-SAFE08 | S05, S23, S38, S51 | 12 | standard | `int/services/{data_handling_summary,design_service_pick}*`, `int/models/data_handling.go`, `int/repositories/data_handling_repository*` (D31), `int/dtos/design_dto.go`, `int/mappers/design_mapper*`, `int/cli/design_command*` |
+| S81 | post-run-monitors | REQ-C21 | S04, S51, S55 | 12 | standard | `int/services/{monitored_deploy_service,failure_notification}*`, `int/models/notification.go`, `int/repositories/notification_repository*`, D32 extension: `int/cli/{runs_command,monitor_command}*`, `int/dtos/{deploy_dto,monitor_dto}.go`, `int/mappers/{deploy_mapper,monitor_mapper}*` |
+| S82 | recipe-library-expansion | REQ-C22 | S14, S25 | 12 | standard | `int/assets/recipes/**`, `int/assets/recipe_assets*`, `int/repositories/recipe_repository_test.go`, `int/services/recipe_service_test.go`, `int/cli/recipes_command_test.go` (D33) |
+| S83 | forgebench-seed-expansion | REQ-C23 | S59, S66 | 12 | standard | `int/assets/bench/**`, `int/assets/bench_assets*`, `int/repositories/bench_task_repository_test.go`, `int/repositories/bench_task_repository_seed_test.go` (D34) |
+| S84 | lint-test-index | REQ-F05 | S12, S23, S39, S40, S41, S43, S46, S47 | 12 | standard | `int/services/{spec_lint_service_inputs,lint_test_index}*` |
+| S85 | wire-wave-12 | REQ-X03 | S74–S84 | 13 | standard | `int/app/app.go`, `int/cli/root_command.go`, `tests/e2e/wave_12_e2e_test.go`, `int/app/app_wave_twelve_test.go` (D37), feature README, features index |
 
 ## Waves
 
@@ -114,6 +126,8 @@ W8  (7)  S61 S62 S63 S64 S65 S66 S67                            wire W7 · fix l
 W9  (3)  S68 S69 S70                                            wire W8 · pipeline (forge new / resume) · A/B
 W10 (2)  S71 S72                                                wire W9 · forge exec
 W11 (1)  S73                                                    wire W10 + full-journey e2e + closeout
+W12 (11) S74 S75 S76 S77 S78 S79 S80 S81 S82 S83 S84            coverage follow-ups: north star · ablations · production tasks · live probe · diagram · labels→evals · data handling · post-run monitors · recipes · bench seeds · L0-07 test index
+W13 (1)  S85                                                    wire W12
 ```
 
 Milestone mapping: M0 ≈ W0–W3 (exit: x-posting spec passes/fails L0 correctly, S23 T-rows) · M1 ≈ W4–W5 (intake, research, gaps, design) ·
@@ -121,7 +135,7 @@ M2 ≈ W4–W8 (compiler, runtime, L1–L3, fix loop, HTML) · M3 ≈ W6–W9 (L
 
 ## Longest chain
 
-S02 → S10 → S26 → S34 → S39 → S46 → S62 → S69 → S72 → S73 (10 specs; with wiring this sets the 12-wave depth).
+S02 → S10 → S26 → S34 → S39 → S46 → S62 → S69 → S72 → S75 → S85 (11 specs; with wiring this sets the 14-wave depth).
 
 ## Coverage
 
@@ -131,7 +145,7 @@ S02 → S10 → S26 → S34 → S39 → S46 → S62 → S69 → S72 → S73 (10 
 | REQ-F02 | S06, S30, S31 |
 | REQ-F03 | S03, S06, S37 |
 | REQ-F04 | S05 |
-| REQ-F05 | S12, S22, S23 |
+| REQ-F05 | S12, S22, S23, S84 |
 | REQ-F06 | S26, S27, S34, S46 |
 | REQ-F07 | S35, S39, S40, S41, S42, S43, S44, S54 |
 | REQ-F08 | S21, S40, S47, S48, S49, S54 |
@@ -154,6 +168,8 @@ S02 → S10 → S26 → S34 → S39 → S46 → S62 → S69 → S72 → S73 (10 
 | REQ-SAFE05 | S13, S23 |
 | REQ-SAFE06 | S30, S31 |
 | REQ-SAFE07 | S04, S23, S51 |
+| REQ-SAFE08 | S80 |
+| REQ-SAFE09 | S76 |
 | REQ-C01 | S03 |
 | REQ-C02 | S07, S17 |
 | REQ-C03 | S09, S15, S16, S17 |
@@ -168,6 +184,15 @@ S02 → S10 → S26 → S34 → S39 → S46 → S62 → S69 → S72 → S73 (10 
 | REQ-C12 | S21 |
 | REQ-C13 | S54 |
 | REQ-C14 | S19 |
+| REQ-C15 | S74 |
+| REQ-C16 | S75 |
+| REQ-C17 | S76 |
+| REQ-C18 | S77 |
+| REQ-C19 | S78 |
+| REQ-C20 | S79 |
+| REQ-C21 | S81 |
+| REQ-C22 | S82 |
+| REQ-C23 | S83 |
 | REQ-X01 | S01 |
 | REQ-X02 | S02 |
-| REQ-X03 | S11, S20, S28, S36, S45, S53, S61, S68, S71, S73 |
+| REQ-X03 | S11, S20, S28, S36, S45, S53, S61, S68, S71, S73, S85 |

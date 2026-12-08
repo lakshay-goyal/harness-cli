@@ -4,7 +4,9 @@ These cards cover the **whole PRD**. Each spec lists the cards it covers in its 
 (`Requirements covered: REQ-F05, REQ-NF01`). Inside a spec, section 2 uses its own local EARS ids (`R01…`).
 
 Card ids (prefixed `REQ-` so they never clash with review findings `F01…` or spec-local requirements `R01…`): `REQ-F01–REQ-F16` = PRD §15 functional requirements · `REQ-NF01–REQ-NF04` = §15 non-functional ·
-`REQ-SAFE01–REQ-SAFE07` = §14 safety and trust · `REQ-C01–REQ-C14` = components the PRD requires but §15 does not number.
+`REQ-SAFE01–REQ-SAFE09` = §14 safety and trust · `REQ-C01–REQ-C23` = components the PRD requires but §15 does not number.
+
+Cards `REQ-SAFE08`, `REQ-SAFE09` and `REQ-C15`–`REQ-C23` were added on 2026-12-09 after a coverage audit found PRD statements that no spec covered (D27). They are covered by the wave 12 follow-up specs S74–S84. The same audit added S84 to `REQ-F05`.
 
 The **Specs** column must match the Coverage table in `08-workflow.md`.
 
@@ -16,7 +18,7 @@ The **Specs** column must match the Coverage table in `08-workflow.md`.
 | REQ-F02 | §9.1–9.2 | Parallel faceted research produces cited `claims.jsonl`, and a separate verifier checks every quote | Six facet subagents with budgets; claim model; quote fetch + match + support judge; corroboration; recency | Claim-schema tests; quote-verifier tests on fixture pages; budget/abort tests | S06, S30, S31 |
 | REQ-F03 | §9.3 | Gap analysis with adopt / reject / defer; a rejected *must* blocks unless overridden, and the override is logged | Reference workflow from verified claims; must/should/could gaps; decision gate; audit log | Guard tests: rejected must blocks; override writes audit entry | S03, S06, S37 |
 | REQ-F04 | §7.2 | Workflow Spec schema: node contracts, effects, reliability policy, verify blocks; JSON Schema published | Spec model + YAML repo + structural validation + `workflow-spec.schema.json` + spec hash | Round-trip and schema tests; hash stability test | S05 |
-| REQ-F05 | §10.1 | L0 lint implements every rule of §10.1 | Lint engine + rules L0-01…L0-09 | One test per rule (passing and failing spec); x-posting example passes and fails correctly (M0 exit) | S12, S22, S23 |
+| REQ-F05 | §10.1 | L0 lint implements every rule of §10.1 | Lint engine + rules L0-01…L0-09; after build, L0-07 checks real test ids, not only verify blocks | One test per rule (passing and failing spec); x-posting example passes and fails correctly (M0 exit) | S12, S22, S23, S84 |
 | REQ-F06 | §8 phase 3 | TypeScript compile target with a runtime library (scheduler, retry, idempotency store, tracing) | TS runtime (embedded); deterministic template compiler; node-by-node build | `node --test` runtime suite; golden-file compiler tests | S26, S27, S34, S46 |
 | REQ-F07 | §10.2–10.3 | L1 tests per node kind, L2 edge tests, L3 simulation with stub ledger and fake clock | Test generation from verify blocks; LLM/agent evals; L1 runner; L2 edges; TS sim harness; Go sim service | Generated-test golden files; ledger-assertion tests; fault-injection tests | S35, S39, S40, S41, S42, S43, S44 |
 | REQ-F08 | §10.4 | L4: traceability matrix, holistic judge, user acceptance sample | Matrix (unknown ≠ pass); judge via JudgeAdapter; acceptance prompt → labels | Fail-closed matrix tests; judge-isolation tests; label persistence tests | S21, S47, S48, S49 |
@@ -49,6 +51,8 @@ The **Specs** column must match the Coverage table in `08-workflow.md`.
 | REQ-SAFE05 | §14, §5.2 secret-handling | Secrets are references only; logs and reports are redacted | Secret-ref parser, literal-secret detector, redacting log handler | Redaction tests; lint L0-05 | S13, S23 |
 | REQ-SAFE06 | §9.3 research risk | Fetched web content is untrusted data, never instructions | Quote verifier treats pages as data; researcher write allowlist; single low-credibility source can't be load-bearing | Injection-fixture tests | S30, S31 |
 | REQ-SAFE07 | §14 autonomy levels | Autonomy L0–L3; L3 not allowed for irreversible financial actions in v1 | Intent validation + lint L0-04 + deploy canary | Validation and lint tests | S04, S23, S51 |
+| REQ-SAFE08 | §14 data handling | The user's data stays local unless a target needs otherwise, and Forge says so at design time; LLM nodes declare which fields leave the machine | A data-handling summary (which nodes send which fields where, and whether the target keeps data local) shown at the design gate and recorded with the picked variant | Summary unit tests per node kind; design command test shows it; a node with undeclared egress is called out | S80 |
+| REQ-SAFE09 | §14 data handling, §11.3 | ForgeBench tasks taken from production are anonymized and need opt-in | Contribution only with explicit consent; secrets and personal data removed before anything is written; the user reviews the draft | Refusal without consent; anonymizer tests on seeded PII and secrets; nothing written on refusal | S76 |
 
 ## Components the PRD requires (not numbered in §15)
 
@@ -68,6 +72,15 @@ The **Specs** column must match the Coverage table in `08-workflow.md`.
 | REQ-C12 | §10.6, §10.5 | One verification report model, fail closed: pass / fail / warn / error(infra) / unknown | Report + traceability models and verdict aggregation | S21 |
 | REQ-C13 | §8 phase 4 | Ladder runs bottom-up; a layer starts only after the ones below pass | Verify ladder orchestrator | S54 |
 | REQ-C14 | §13 prompts | Typed questions in the terminal (and from answer files when headless) | Prompter port + terminal and answer-file implementations | S19 |
+| REQ-C15 | §1 north star, §16, §17 M4 exit | The north-star metric, "verified-and-kept rate", is tracked: verified, deployed, still running after 14 days, with outputs the user accepted | Per-workflow kept status from local reports, deployments, runs, versions and acceptance; an aggregate over several project folders | Status rule unit tests (each condition fails alone); aggregate math tests; command test | S74 |
+| REQ-C16 | §11.3 ablations | Ablations show whether research and verification pay for themselves (for example ForgeBench without research, or with L1 only) | A named ablation applied to one arm of the paired A/B run, passed down to `forge exec` and the pipeline | Each ablation changes only what it names; unknown ablation refused; A/B report names the ablation | S75 |
+| REQ-C17 | §11.3 production feedback | Real-world failures, anonymized and with consent, become new ForgeBench tasks | Draft task, persona and oracle built from a failed run and its regression fixture, written for human review | Draft passes the bench task checks; fixture-to-oracle mapping tests | S76 |
+| REQ-C18 | §10.2 live read probe, §8.2 connector bump | Optional live read probe with the user's credentials: read-only calls only, to confirm auth and scopes before deploy and after a connector version bump | Probe run of read nodes in a mode where every write is refused; used by deploy (opt-in) and by the update flow's `live_read_probe` check | A write attempt in probe mode is refused and fails the probe; read node results recorded; update flow runs the probe for a connector change | S77 |
+| REQ-C19 | §8 phase 2 "Out: diagram", §3 non-goals | The spec is text; a diagram is rendered for review only | Deterministic Mermaid diagram of a spec or variant, shown on demand and in the HTML report | Golden diagram tests; escaping test; report contains it | S78 |
+| REQ-C20 | §10.4 user acceptance sample, §8 phase 5 | The user's acceptance labels extend the eval set (thumbs-down with a reason becomes a labelled example) | Labels mapped to eval cases of the node that produced the output, marked as user-labelled, never duplicated | Mapping tests; idempotent re-run; held-out cases stay hidden from the builder | S79 |
+| REQ-C21 | §8 phase 6, §7.1 failure_policy | Monitors watch every production run, and failures are notified as the contract's failure policy says | Monitor check after each finished production run; notification per `failure_policy` | Run-end hook tests; consecutive-failure and auth-error notification tests; a monitor error never fails the run record | S81 |
+| REQ-C22 | §17 M4 scope | The recipe library has 10 recipes at M4 | Seven more embedded recipes across the PRD's domains and connectors | Every recipe passes the recipe content rules; each matches its sample request | S82 |
+| REQ-C23 | §17 M3 scope, §11.1 | ForgeBench v0 has 20 tasks with personas across the §11.1 categories, easy to hard, including under-specified and partly infeasible requests | Fifteen more embedded seed tasks | Every task loads and passes the bench checks; category and difficulty spread tests | S83 |
 
 ## Foundations and wiring (enablers, no PRD card of their own)
 
@@ -75,4 +88,4 @@ The **Specs** column must match the Coverage table in `08-workflow.md`.
 |---|---|---|
 | REQ-X01 | Conventions, ADRs and docs that make parallel waves safe | S01 |
 | REQ-X02 | Code seams: exit codes, command constructors, FileStore additions, project-root store, assets package, bounded runner | S02 |
-| REQ-X03 | Per-wave wiring: register the previous wave's services and commands, add its e2e tests | S11, S20, S28, S36, S45, S53, S61, S68, S71, S73 |
+| REQ-X03 | Per-wave wiring: register the previous wave's services and commands, add its e2e tests | S11, S20, S28, S36, S45, S53, S61, S68, S71, S73, S85 |

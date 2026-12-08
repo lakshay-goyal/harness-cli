@@ -100,3 +100,33 @@
   - S21: same-minute two-process report race (needs a new S02 FileStore exclusive-create).
   - S57: n8n type ids / typeVersions / parameter names UNVERIFIED — check against a current n8n before goldens are accepted.
   - S49: label → eval-case mapping ("extends the eval set") has no owner.
+## from wave 12 writers (2026-12-09)
+- S79 Q07 (safety, for review + RFC): S79 makes simulate mode record raw node inputs in `.forge/sim/<run>/runs/<fire>/inputs.jsonl`; some become held-out eval cases. The builder profile (S08) can read `.forge/sim/**`, so held-out case inputs are visible to the builder (PRD §10.5). Needs a decision: deny `.forge/sim/**/inputs.jsonl` to the builder (S08 profile change, owner: a wave-12 spec or S85) or accept with a reason.
+- S79: if S27 tests compare whole OpenSpan/Span objects, their expected values gain the `inputs` key (D28 allows).
+- closeout 06-contracts (wave 12): §1 `forge eval labels` (S79), `forge bench contribute <run-id> --consent --category --difficulty [--feasibility] [--redact]` (S76); §2 `.forge/sim/<run>/runs/<fire>/inputs.jsonl` (S79), `contributions/bench/<task-id>/` (S76).
+- S76 risk (RFC): person names in free text can pass the rule-based anonymizer; mitigated by required human review (`review_required: true`).
+- S77 → S85: DeployService decorator chain S51 → S65 claim check → S81 monitors → S77 probe (outermost, so the deploy command sees DeployWithProbe); register newDeployCommandWithProbe and `forge probe`; e2e T32–T35. S63 UpdateDependencies gains OPTIONAL LiveProbeService (S77 R31 after review; nil + probe needed → exit 9 ErrLiveProbeUnavailable).
+- closeout 06-contracts (wave 12): §1 `forge probe [--node] [--json]`, `forge deploy --probe` (S77); §2 `.forge/probes/<run-id>.json` (S77); TS EffectMode adds "probe".
+- S77 risk (RFC): probe trusts `effects: read`; a mislabelled write gets one live call (guards: read-operation allowlist + effect gate probe mode).
+- closeout 06-contracts (wave 12): §1 `forge metrics north-star [<project-dir>…] [--json]` (S74, exit 0/1/2/3).
+- S74 Q01/Q03 (RFC open questions): "still running" rule and "outputs accepted" evidence are defaults, not PRD-sourced.
+- S74: depends on S55 CheckSuccessRate/DefaultMonitorThresholds/MonitorStatusTripped and S51 RunIndexEntry names.
+- S78 → S85: replace S53's NewReportRenderService(...) call (S53:127) with NewReportRenderServiceWithDiagram(..., specService, specDiagramService); register newDiagramCommand; e2e T36–T38. closeout 06-contracts §1 `forge diagram [--variant a|b|c] [--out file.mmd]`.
+- S78 (minor): Mermaid golden is hand-written; builder must confirm against the real renderer.
+- S80 → S85: build DataHandlingRepository + DataHandlingSummaryService + NewDisclosingDesignService; register newDisclosedDesignCommand INSTEAD of newDesignCommand; pass the decorator to newDiffCommand and the S69 pipeline; e2e T37–T39. closeout 06-contracts §1 `forge design data-handling`, §2 `.forge/data_handling.json`, exit 6 ErrDataHandlingUndeclared.
+- S80 (review): record written before the inner pick stays if the pick fails (reader treats it as stale) — reviewer to confirm acceptable.
+- S81 → S85: chain S51 → S65 → S81 → S77 (outermost); give the decorated chain to newRunsCommandWithNotifications, newApproveCommand, newRejectCommand; build NotificationRepository, FailureNotificationService, FailureNotificationQueryService; register the WithNotifications runs/monitor constructors INSTEAD of S53's newRunsCommand and S61's newMonitorCommand; e2e T31–T35. closeout 06-contracts §2 `notifications.jsonl`, `notifications_seen.json`.
+- S82 → S85: e2e T15 TestUserCanListAndShowTheTenRecipes only; no wiring.
+- S84 → S85: use NewTestIndexedSpecLintService(…, phaseService, App.ProjectFileStore) wherever NewSpecLintService is used today; e2e T18. (Q01 revision in progress: index llm evals / agent trajectories / branch edges.)
+- S83 → S85: e2e T14–T15 only; no wiring. S83 Q07: two tasks have no 'by HH:MM' oracle check (S44 approval timing undefined).
+- S84 → S85 (updated): NewTestIndexedSpecLintService(specRepository, intentRepository, researchRepository, lintRules, clock, logger, phaseService, projectFileStore, evalRepository, trajectorySource) wherever NewSpecLintService is used (lint command, S54 ladder); trajectorySource = the one S41 already gets (use S54 NewEventLogTrajectorySource if S61 wired it, else NewNoTrajectorySource — then agent-only criteria fail L0-07 after build).
+- S84 Q05 (minor): S40 should export its eval-set path function; S84 duplicates the rule, pinned by a test.
+- S75 → S85: the eight wiring steps in S75 §8 (no-research lint with L0-06 swapped; traceability, verify, fix-loop, design on it; ablated gap service; NewAblatedPipelineServices; ablated bench runner; ExecDependencies.ProjectDirectory); e2e T40–T42. closeout 06-contracts §1 `--ablation` on `forge exec` and `forge bench ab`; event type 13 `ablation_applied`; ab_result.json `ablation` field.
+- S75 open (RFC): Q02 scorecard fields not printed by `forge bench score`; Q03 L2–L4 not listed as skipped in the verify report (only in gate note + audit); Q13 `--ablation` refused outside a bench workspace.
+## from wave 12 reviewers (2026-12-09)
+- R-W12b (S76 S77 S81): pass ×3. S85 must still pass LiveProbeService into UpdateDependencies AND add a wiring test that it is set (a missing wire is no longer caught at start-up).
+- RFC notes: S81 runs S55 CheckMonitors (a judge model call) after every finished production run → token cost per run; S76 names/handles in free text left to mandatory human review.
+- R-W12a (S75 S79 S84): pass ×3. S85 must: (1) deploy chain becomes S51 → S75 NewAblationGuardedDeployService → S65 → S81 → S77 (outermost); (2) noResearchLint = S84 NewTestIndexedSpecLintService with swapped L0-06; noResearchDesign wrapped by S80 NewDisclosingDesignService (S75 §8 now says so).
+- S79 Q07 RESOLVED inside S79: inputs go to `.forge/judge/sim-inputs/<sim-run>/<fire>/inputs.jsonl` (judge-only per S08); closeout 06-contracts §2 must use this path, not `.forge/sim/...`.
+- New exit: S75 ErrAblatedGateNotDeployable (5). RFC notes: S40 should export one eval-set path function (S79 + S84 copy it); S84 Q08 agent-only criteria need a trajectory source (S61 wires NewEventLogTrajectorySource).
+- R-W12c (S85): pass. Minor stale wording (owners S77, S80, S81): their §8 chain text omits the S75 guard and passes `time.Now`; S85 §8 and S75 §8 step 9 are authoritative (application.CurrentTime, chain S51 → S75 → S65 → S81 → S77).

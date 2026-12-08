@@ -2,6 +2,7 @@
 
 - **Feature:** 002-forge-v1 · **Tier:** deep · **Wave:** 2 · **Depends on:** S07, S08, S09
 - **Requirements covered:** REQ-C02, REQ-C03, REQ-SAFE03
+- **Implementation style:** beginner-first (D39). Build it the way `.claude/rules/simple-code.md` "Features read like a story" says: one readable feature function per user action that a first-year student can follow top to bottom; validation, guards, error handling and file I/O live in their own homes and are one-line calls; a feature's service code is `<domain>_service.go` + `<domain>_service_guards.go`. That rule wins over the file split in section 5; names, signatures, behaviour and tests in this spec do not change.
 
 ## 1. Problem
 Forge's phases talk to the agent core only through `adapters.CoreAdapter` (S07 §4.1, PRD §5.1: "run(prompt, agentProfile)

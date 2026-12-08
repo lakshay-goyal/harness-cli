@@ -1,0 +1,4 @@
+# S74 research (read 2026-12-09)
+1. https://meta.wikimedia.org/wiki/Research_and_Decision_Science/Data_glossary/Retention_Rate : cohort = units that did the initial action in a window; same return window for every unit. adopt: cohort = deployments, window = 14 days for each.
+2. https://documentation.onesignal.com/docs/en/retention-metrics and https://support.pendo.io/hc/en-us/articles/25997737495323 : only complete periods are counted; incomplete ones are flagged; empty cohort needs a special case. adopt: workflows younger than 14 days are listed as not yet eligible, empty denominator prints no rate (never 0 or 100).
+3. https://en.wikipedia.org/wiki/Censoring_(statistics) : right-censored members (still observed) should not be counted as failures. adopt: young workflows are excluded and listed; reject Kaplan-Meier (too complex for a local CLI).

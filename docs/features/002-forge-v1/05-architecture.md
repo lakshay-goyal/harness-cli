@@ -139,3 +139,17 @@ command → request.Validate() → <Phase>Service.Run(ctx, request)
    6. phaseService.RecordGate(...) then CompletePhase(phase) — or BlockPhase(phase, reason)
    typed errors from apperrors; the command maps the result to a DTO and prints it
 ```
+
+## 10. Readability first (binding for every spec; human request 2026-12-09, D39)
+
+Forge is also how its owner learns to build a CLI harness, so every feature must be readable by a first-year
+student. The rule is "Features read like a story" in `.claude/rules/simple-code.md`, in short:
+
+- One feature function per user action, its steps in order, each check a one-line call.
+- Checks, guards, errors, file I/O and printing live in their own homes (requests/validators, `<domain>_service_guards.go`, apperrors, repositories, mappers/DTOs).
+- A feature's service code is one file plus its guards file; no per-step file splits.
+
+This **overrides each spec's section 5 file split**: builders merge a feature's service files into
+`<domain>_service.go` + `<domain>_service_guards.go`, keeping every section 4 name, signature and behaviour, and
+staying inside the spec's Owns cell. It changes how code is laid out, not what it does: every requirement, edge
+case, safety rule (§8) and test still holds.

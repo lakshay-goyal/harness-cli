@@ -42,6 +42,14 @@ Notation: `Sxx` = owning spec. "refines" = the owner may add to it; others may n
 | `forge bench ab --baseline <binary> --candidate <binary>` | S70 | ship rule; exit 6 if it must not ship |
 | `forge new "<goal>"` · `forge resume` · `forge research` | S69 | full pipeline, pauses at gates |
 | `forge exec --json [--answers file] [--persona file] [--output-schema file] [--stop-after phase] "<goal>"` | S72 | headless; JSONL events on stdout |
+| `forge metrics north-star [<project-dir>…] [--json]` | S74 (wave 12) | read-only; exit 0 when measured, 1 storage, 2 bad folder, 3 no project |
+| `--ablation no-research\|l1-only` on `forge exec` and `forge bench ab` | S75 (wave 12) | ablated A/B verdict `ablated`, exit 6 (never shippable); refused outside a bench workspace (exit 2) |
+| `forge bench contribute <run-id> --consent --category <c> --difficulty <d> [--feasibility f] [--redact term]…` | S76 (wave 12) | no `--consent` → exit 5, nothing read; draft for human review only |
+| `forge probe [--node id] [--json]` · `forge deploy --probe` | S77 (wave 12) | read nodes only, every write refused; any non-pass → exit 6 |
+| `forge diagram [--variant a\|b\|c] [--out file.mmd]` | S78 (wave 12) | Mermaid source on stdout |
+| `forge eval labels` | S79 (wave 12) | acceptance labels → eval cases, idempotent |
+| `forge design data-handling` | S80 (wave 12) | exit 3 not recorded, 4 stale; `forge design pick` exits 6 on undeclared egress |
+| `forge runs` · `forge monitor` (changed) | S81 (wave 12) | add a `Notifications (n new):` block / `notifications` JSON field only when something is unseen |
 
 Re-running a phase command whose phase already passed **marks every later phase `stale`** (S03's
 `StartPhase` does this, so every phase command gets it for free).
@@ -90,6 +98,12 @@ Paths under `.forge/` are relative to the FileStore root (`FORGE_DIR`). Paths ma
 | `proposals/recipes/<id>.md` | recipe update proposals | S60 | user |
 | `forge.lock` *(root)* | YAML `ForgeLock` | S14 | S34, S56 |
 | `src/`, `tests/`, `evals/`, `prompts/`, `package.json`, `tsconfig.json` *(root)* | generated TS project | S34, S39, S40, S43 | node |
+| `judge/sim-inputs/<sim-run>/<fire>/inputs.jsonl` | JSONL `NodeInputRecord` (simulate mode only; judge-readable only, S08) | S79 (TS sim tracing) | S79 |
+| `evals/<node-id>/…` labelled cases (`EvalCase.Label`, id `acceptance-<run>-<sample>`) | S40 eval files, extended | S79 | S40, S84 |
+| `contributions/bench/<task-id>/{task.yaml, persona.yaml, reference_spec.yaml, contribution.json}` | draft ForgeBench task (S59 formats) | S76 | user (review) |
+| `probes/<run-id>.json` | JSON `LiveProbeRecord` | S77 | user, S63 |
+| `data_handling.json` | JSON `DataHandlingRecord` of the picked variant | S80 | S80 |
+| `notifications.jsonl` · `notifications_seen.json` | JSONL `Notification` · `{schema_version, seen_count}` | S81 | S81 (`forge runs`, `forge monitor`) |
 
 ## 3. Exit codes (all added by S02 in wave 0; table in docs by S01)
 
@@ -445,3 +459,13 @@ variants `a|b|c` · run ids `run-<UTC yyyymmddThhmmss>-<6 hex>` · versions semv
 | `<run-dir>/<task-id>/workspace/.forge/` (child FORGE_DIR) · `<run-dir>/<task-id>/stdout.jsonl` | S67 (child `forge exec`) | S66, S70 |
 | `<task>/persona.yaml` with `gates:` block (only listed gates approved; overrides always refused) | S59 | S72 (D25) |
 | `<out>/ab/<run-id>/ab_result.json` | S70 | user |
+
+## 10. Wave 12 additions (D27–D37, 2026-12-09)
+- Event types: 13th type `ablation_applied` (S75; S07's closed list extended, D35).
+- `ab_result.json`, `Scorecard`, `ScorecardTask`, `ScorecardHeadline` gain `ablation` (omitempty; S75).
+- TS runtime: `EffectMode` adds `"probe"` (S77); simulate-mode tracing records node inputs to the judge-only path above (S79).
+- DeployService decorator chain, built by S85: S51 → S75 ablation guard → S65 claim check → S81 monitors → S77 probe (outermost).
+- `UpdateDependencies.LiveProbeService` is optional; nil when a probe is needed → exit 9 (S77).
+- New typed errors use existing exit codes only (1–10); notable: `ErrAblatedGateNotDeployable` 5, `ErrAblatedCandidateNotShippable` 6, `ErrDataHandlingUndeclared` 6, `ErrLiveProbeUnavailable` 9.
+- Embedded content: recipes 3 → 10 (S82), ForgeBench seed tasks 5 → 20 (S83).
+

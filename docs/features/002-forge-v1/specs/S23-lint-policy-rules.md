@@ -2,6 +2,7 @@
 
 - **Feature:** 002-forge-v1 · **Tier:** deep · **Wave:** 3 · **Depends on:** S04, S06, S12, S13
 - **Requirements covered:** REQ-F05, REQ-SAFE05, REQ-SAFE07
+- **Implementation style:** beginner-first (D39). Build it the way `.claude/rules/simple-code.md` "Features read like a story" says: one readable feature function per user action that a first-year student can follow top to bottom; validation, guards, error handling and file I/O live in their own homes and are one-line calls; a feature's service code is `<domain>_service.go` + `<domain>_service_guards.go`. That rule wins over the file split in section 5; names, signatures, behaviour and tests in this spec do not change.
 
 ## 1. Problem
 S12 built the L0 lint engine with only the two graph rules, L0-01 and L0-02 (S12 §4). The PRD §10.1 table has six more
