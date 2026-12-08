@@ -338,3 +338,61 @@ func TestSpecParentCommandListsItsSubcommands(t *testing.T) {
 		}
 	}
 }
+
+// Review F02 (R21, D11; orchestrator decision 2026-12-09): validate reads the spec once and prints
+// the hash of the content it checked, even when the file changes after that read.
+func TestSpecValidatePrintsTheHashOfTheContentItChecked(t *testing.T) {
+	fileStore := &testutil.ChangingSpecFileStore{
+		FileStore:    testutil.NewMemoryStoreWithSpec(t, "x_posting_valid.yaml", "spec.yaml"),
+		LaterContent: testutil.SpecTestdata(t, "x_posting_v2_linkedin.yaml"),
+	}
+	checkedHash := expectedSpecHashForTest(t, newTestSpecService(testutil.NewMemoryStoreWithSpec(t, "x_posting_valid.yaml", "spec.yaml")), "spec.yaml")
+	expectedValidLine := "Spec is valid: spec.yaml (content hash " + checkedHash + ").\n"
+
+	result := runCommandForTest(t, newSpecCommand(newTestSpecService(fileStore)), "", "validate")
+
+	if result.ExitCode != apperrors.ExitCodeSuccess || result.Stderr != "" {
+		t.Fatalf("expected success, got exit %d and stderr %q", result.ExitCode, result.Stderr)
+	}
+	if result.Stdout != expectedValidLine {
+		t.Errorf("expected %q, got %q", expectedValidLine, result.Stdout)
+	}
+	if fileStore.ReadCount != 1 {
+		t.Errorf("expected exactly one read of the spec file, got %d", fileStore.ReadCount)
+	}
+}
+
+// Review F04 (R20, R21; orchestrator decision 2026-12-09): an explicit empty --file means spec.yaml.
+func TestSpecCommandsTreatAnEmptyFileFlagAsTheDefaultPath(t *testing.T) {
+	specService := newTestSpecService(testutil.NewMemoryStoreWithSpec(t, "x_posting_valid.yaml", "spec.yaml"))
+	expectedValidLine := "Spec is valid: spec.yaml (content hash " + expectedSpecHashForTest(t, specService, "spec.yaml") + ").\n"
+
+	validateResult := runCommandForTest(t, newSpecCommand(specService), "", "validate", "--file", "")
+	showResult := runCommandForTest(t, newSpecCommand(specService), "", "show", "--file", "")
+
+	if validateResult.ExitCode != apperrors.ExitCodeSuccess || validateResult.Stdout != expectedValidLine {
+		t.Errorf("expected exit 0 and %q, got exit %d, stdout %q, stderr %q", expectedValidLine, validateResult.ExitCode, validateResult.Stdout, validateResult.Stderr)
+	}
+	if showResult.ExitCode != apperrors.ExitCodeSuccess || !strings.HasPrefix(showResult.Stdout, "Spec:     memory:///spec.yaml\n") {
+		t.Errorf("expected show to print spec.yaml, got exit %d, stdout %q, stderr %q", showResult.ExitCode, showResult.Stdout, showResult.Stderr)
+	}
+}
+
+// Review R2-F05 (R22, R24; orchestrator decision 2026-12-09): a --file with a control character exits 2
+// with one clean error line that does not repeat the raw characters.
+func TestSpecCommandsRejectControlCharactersInTheFileFlag(t *testing.T) {
+	for _, subcommand := range []string{"show", "validate"} {
+		t.Run(subcommand, func(t *testing.T) {
+			specService := newTestSpecService(testutil.NewMemoryStoreWithSpec(t, "x_posting_valid.yaml", "spec.yaml"))
+
+			result := runCommandForTest(t, newSpecCommand(specService), "", subcommand, "--file", "spec\x1b[31m.yaml")
+
+			if result.ExitCode != apperrors.ExitCodeInvalidInput {
+				t.Errorf("expected exit %d, got %d", apperrors.ExitCodeInvalidInput, result.ExitCode)
+			}
+			if result.Stderr != "Error: invalid file: the path must not contain control characters\n" || result.Stdout != "" {
+				t.Errorf("expected one clean error line and no stdout, got stdout %q and stderr %q", result.Stdout, result.Stderr)
+			}
+		})
+	}
+}

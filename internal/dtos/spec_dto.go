@@ -25,6 +25,14 @@ type SpecNodeDTO struct {
 	Uses    string `json:"uses"`
 }
 
+// SpecCheckDTO is what `forge spec validate` prints: the OK line, or one line per problem.
+// Problems is always present (never null in JSON).
+type SpecCheckDTO struct {
+	Path        string                     `json:"path"`
+	Problems    []SpecValidationProblemDTO `json:"problems"`
+	ContentHash string                     `json:"content_hash"`
+}
+
 // SpecValidationProblemDTO is one problem line of `forge spec validate`.
 type SpecValidationProblemDTO struct {
 	Path    string `json:"path"`

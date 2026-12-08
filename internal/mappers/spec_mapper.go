@@ -36,6 +36,16 @@ func ToSpecDTO(description models.SpecDescription) dtos.SpecDTO {
 	}
 }
 
+// ToSpecCheckDTO turns a spec check into what `forge spec validate` prints.
+// The problem lines have their control characters replaced, and the list is never nil.
+func ToSpecCheckDTO(specCheck models.SpecCheck) dtos.SpecCheckDTO {
+	return dtos.SpecCheckDTO{
+		Path:        specPrintableText(specCheck.Path),
+		Problems:    ToSpecValidationProblemDTOs(specCheck.Problems),
+		ContentHash: specCheck.ContentHash,
+	}
+}
+
 // ToSpecValidationProblemDTOs turns validation problems into printable lines. The list is never nil.
 func ToSpecValidationProblemDTOs(problems []models.SpecValidationProblem) []dtos.SpecValidationProblemDTO {
 	problemDTOs := []dtos.SpecValidationProblemDTO{}

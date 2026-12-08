@@ -18,7 +18,7 @@ import (
 var errNoSpecToHash = errors.New("there is no workflow spec to hash")
 
 // SpecService reads, checks and hashes the workflow spec (spec.yaml).
-// For GetSpec, DescribeSpec and ValidateSpec an empty path means models.DefaultSpecPath.
+// For GetSpec, DescribeSpec, ValidateSpec and ValidateSpecFile an empty path means models.DefaultSpecPath.
 type SpecService interface {
 	// GetSpec loads the spec at path without validating it.
 	GetSpec(path string) (*models.WorkflowSpec, error)
@@ -26,6 +26,9 @@ type SpecService interface {
 	DescribeSpec(path string) (models.SpecDescription, error)
 	// ValidateSpec loads the spec at path and checks every rule. Problems come with ErrSpecInvalid.
 	ValidateSpec(path string) ([]models.SpecValidationProblem, error)
+	// ValidateSpecFile reads the spec at path once, checks every rule and hashes that same spec.
+	// Problems come with ErrSpecInvalid. It is the `forge spec validate` feature.
+	ValidateSpecFile(path string) (models.SpecCheck, error)
 	// CheckSpec runs every rule on a spec that is already in memory.
 	CheckSpec(spec *models.WorkflowSpec) []models.SpecValidationProblem
 	// SpecHash returns the SHA-256 of the spec's canonical JSON as 64 lowercase hex characters.
@@ -98,23 +101,55 @@ func (service *specService) ValidateSpec(path string) ([]models.SpecValidationPr
 	if err != nil {
 		return nil, err
 	}
-	// 3. Run every rule, in the order of spec §4.4.
-	problems := service.CheckSpec(spec)
-	service.logger.Info("spec validated", "path", specPath, "problems", len(problems))
-	// 4. Any problem makes the spec invalid.
-	if len(problems) > 0 {
-		return problems, apperrors.NewErrSpecInvalid(specPath, len(problems))
+	// 3. Run every rule; any problem makes the spec invalid.
+	return service.checkLoadedSpec(specPath, spec)
+}
+
+// ValidateSpecFile is the `forge spec validate` feature. It reads the spec once, so the content hash
+// it returns is always the hash of the content it checked. It never writes.
+func (service *specService) ValidateSpecFile(path string) (models.SpecCheck, error) {
+	// 1. Check that the path is a safe .yaml path inside the forge folder ("" means spec.yaml).
+	specPath, err := service.guardSpecPath(path)
+	if err != nil {
+		return models.SpecCheck{}, err
 	}
-	return nil, nil
+	// 2. Make sure there is a spec file, then read and decode it. This is the only read.
+	spec, err := service.loadExistingSpec(specPath)
+	if err != nil {
+		return models.SpecCheck{}, err
+	}
+	// 3. Run every rule on the loaded spec; any problem makes the spec invalid.
+	problems, err := service.checkLoadedSpec(specPath, spec)
+	if err != nil {
+		return models.SpecCheck{Path: specPath, Problems: problems}, err
+	}
+	// 4. Hash the same spec that was just checked.
+	contentHash, err := service.SpecHash(spec)
+	if err != nil {
+		return models.SpecCheck{}, err
+	}
+	return models.SpecCheck{Path: specPath, ContentHash: contentHash}, nil
 }
 
 // loadExistingSpec loads the spec at a path that guardSpecPath has already checked.
-// GetSpec, DescribeSpec and ValidateSpec share it, so each checks the path only once.
+// GetSpec, DescribeSpec, ValidateSpec and ValidateSpecFile share it, so each checks the path only once.
 func (service *specService) loadExistingSpec(specPath string) (*models.WorkflowSpec, error) {
 	if err := service.guardSpecExists(specPath); err != nil {
 		return nil, err
 	}
 	return service.loadSpec(specPath)
+}
+
+// checkLoadedSpec runs every rule, in the order of spec §4.4, on a spec that is already loaded and
+// logs the path and the problem count (never spec content). Any problem gives ErrSpecInvalid.
+// ValidateSpec and ValidateSpecFile share it.
+func (service *specService) checkLoadedSpec(specPath string, spec *models.WorkflowSpec) ([]models.SpecValidationProblem, error) {
+	problems := service.CheckSpec(spec)
+	service.logger.Info("spec validated", "path", specPath, "problems", len(problems))
+	if len(problems) > 0 {
+		return problems, apperrors.NewErrSpecInvalid(specPath, len(problems))
+	}
+	return nil, nil
 }
 
 // CheckSpec runs every validation rule on the spec and returns the problems in rule order.

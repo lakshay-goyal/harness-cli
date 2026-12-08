@@ -49,3 +49,20 @@ func (UnreadableSpecFileStore) FileExists(string) (bool, error) { return true, n
 
 // ReadFile always fails.
 func (UnreadableSpecFileStore) ReadFile(string) ([]byte, error) { return nil, ErrDiskFull }
+
+// ChangingSpecFileStore counts every ReadFile call. The first read returns the stored bytes;
+// every later read returns LaterContent. Code that reads the spec twice sees two different specs.
+type ChangingSpecFileStore struct {
+	storage.FileStore
+	LaterContent []byte
+	ReadCount    int
+}
+
+// ReadFile counts the read, then returns the stored bytes the first time and LaterContent after that.
+func (store *ChangingSpecFileStore) ReadFile(relativePath string) ([]byte, error) {
+	store.ReadCount++
+	if store.ReadCount > 1 {
+		return store.LaterContent, nil
+	}
+	return store.FileStore.ReadFile(relativePath)
+}

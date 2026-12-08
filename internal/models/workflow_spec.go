@@ -153,3 +153,11 @@ type SpecDescription struct {
 	Location    string
 	ContentHash string
 }
+
+// SpecCheck is what `forge spec validate` needs: the path it checked, the problems it found, and
+// the content hash of that same spec (empty when there are problems).
+type SpecCheck struct {
+	Path        string
+	Problems    []SpecValidationProblem
+	ContentHash string
+}
