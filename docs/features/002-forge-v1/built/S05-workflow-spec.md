@@ -72,5 +72,7 @@ Before wiring, run the tests: `go test -run 'Spec' ./internal/...`.
 
 ## Test status
 42 of the 44 manifest rows pass (T01–T27, T30–T44). T28 and T29 are e2e rows handed to wire-wave-1 (S11).
-`make verify` exits 0. fmt-check, vet, build, test, test-race, e2e and cover (85.4%) passed. The sidecar and runtime suites
+Review round 1 added two more tests, and both pass: TestSpecErrorsHaveTheirExitCodesCodesAndMessages and
+TestSpecCommandsReplaceControlCharactersInMalformedErrors.
+`make verify` exits 0. fmt-check, vet, build, test, test-race, e2e and cover (84.4%) passed. The sidecar and runtime suites
 are NOT RUN because there are no tests in those folders yet. `lint` is NOT RUN because golangci-lint is not installed.
