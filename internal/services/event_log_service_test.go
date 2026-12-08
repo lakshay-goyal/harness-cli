@@ -30,20 +30,22 @@ const maxEventDataTestBytes = 65536
 // costTolerance absorbs float rounding such as 0.45 - 0.30 = 0.15000000000000002.
 const costTolerance = 1e-9
 
-// appendFailingFileStore is a memory store whose AppendFile always fails.
-type appendFailingFileStore struct{ *storage.MemoryFileStore }
+// eventLogAppendFailingFileStore is a memory store whose AppendFile always fails.
+type eventLogAppendFailingFileStore struct{ *storage.MemoryFileStore }
 
-func (appendFailingFileStore) AppendFile(string, []byte) error { return testutil.ErrDiskFull }
+func (eventLogAppendFailingFileStore) AppendFile(string, []byte) error { return testutil.ErrDiskFull }
 
-// writeFailingFileStore is a memory store whose WriteFile always fails (session records use WriteFile).
-type writeFailingFileStore struct{ *storage.MemoryFileStore }
+// eventLogWriteFailingFileStore is a memory store whose WriteFile always fails (session records use WriteFile).
+type eventLogWriteFailingFileStore struct{ *storage.MemoryFileStore }
 
-func (writeFailingFileStore) WriteFile(string, []byte) error { return testutil.ErrDiskFull }
+func (eventLogWriteFailingFileStore) WriteFile(string, []byte) error { return testutil.ErrDiskFull }
 
-// readFailingFileStore is a memory store whose ReadFile always fails.
-type readFailingFileStore struct{ *storage.MemoryFileStore }
+// eventLogReadFailingFileStore is a memory store whose ReadFile always fails.
+type eventLogReadFailingFileStore struct{ *storage.MemoryFileStore }
 
-func (readFailingFileStore) ReadFile(string) ([]byte, error) { return nil, testutil.ErrDiskFull }
+func (eventLogReadFailingFileStore) ReadFile(string) ([]byte, error) {
+	return nil, testutil.ErrDiskFull
+}
 
 // newTestEventLogService builds the real service on any FileStore with the fixed clock.
 func newTestEventLogService(fileStore storage.FileStore, buildCostRecorder BuildCostRecorder, redactor EventRedactor) EventLogService {
@@ -493,7 +495,7 @@ func TestEmitKeepsHTMLCharactersAndUnicodeAsWritten(t *testing.T) {
 
 // T24 (R18, edge case E33): a failed append is ErrSavingEvent keeping the cause; no session is saved, no cost added.
 func TestEmitReturnsSavingErrorWhenAppendFails(t *testing.T) {
-	fileStore := appendFailingFileStore{MemoryFileStore: storage.NewMemoryFileStore()}
+	fileStore := eventLogAppendFailingFileStore{MemoryFileStore: storage.NewMemoryFileStore()}
 	recorder := &testutil.RecordingBuildCostRecorder{}
 	service := newTestEventLogService(fileStore, recorder, NewPassThroughEventRedactor())
 
@@ -749,7 +751,7 @@ func TestRunFinishedAddsOnlyTheNewCostOfAResumedSession(t *testing.T) {
 // T28 (R21, D16, edge cases E31, E32): a failed session save adds no cost; a failed cost record keeps event and session.
 func TestRunFinishedReportsSessionAndCostFailures(t *testing.T) {
 	t.Run("session save fails (E31)", func(t *testing.T) {
-		fileStore := writeFailingFileStore{MemoryFileStore: storage.NewMemoryFileStore()}
+		fileStore := eventLogWriteFailingFileStore{MemoryFileStore: storage.NewMemoryFileStore()}
 		recorder := &testutil.RecordingBuildCostRecorder{}
 		service := newTestEventLogService(fileStore, recorder, NewPassThroughEventRedactor())
 
@@ -916,7 +918,7 @@ func TestListEventsReturnsLoadingErrorForCorruptOrUnreadableLog(t *testing.T) {
 	})
 
 	t.Run("a read failure keeps the cause", func(t *testing.T) {
-		fileStore := readFailingFileStore{MemoryFileStore: storage.NewMemoryFileStore()}
+		fileStore := eventLogReadFailingFileStore{MemoryFileStore: storage.NewMemoryFileStore()}
 		if err := fileStore.MemoryFileStore.WriteFile(eventLogPath, []byte(validLine+"\n")); err != nil {
 			t.Fatalf("could not write the log: %v", err)
 		}
@@ -980,7 +982,7 @@ func TestFindSessionHandlesUnsafeMissingAndUnreadableIds(t *testing.T) {
 	})
 
 	t.Run("a read failure is ErrLoadingSession, exit 1", func(t *testing.T) {
-		fileStore := readFailingFileStore{MemoryFileStore: storage.NewMemoryFileStore()}
+		fileStore := eventLogReadFailingFileStore{MemoryFileStore: storage.NewMemoryFileStore()}
 		if err := fileStore.MemoryFileStore.WriteFile("sessions/sess-1.json", []byte(`{"schema_version":1}`)); err != nil {
 			t.Fatalf("could not write the record: %v", err)
 		}
