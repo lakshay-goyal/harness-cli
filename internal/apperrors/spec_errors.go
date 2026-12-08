@@ -1,6 +1,19 @@
 package apperrors
 
-import "fmt"
+import (
+	"fmt"
+	"strings"
+	"unicode"
+)
+
+// decoderLineBreak is how the YAML decoder separates the reasons in one error message.
+const decoderLineBreak = "\n  "
+
+// decoderReasonSeparator replaces decoderLineBreak, so the reason stays on one printed line.
+const decoderReasonSeparator = "; "
+
+// controlCharacterReplacement stands in for every control character of a decoder reason.
+const controlCharacterReplacement = "?"
 
 // ErrSpecNotFound means there is no workflow spec file at the location.
 type ErrSpecNotFound struct {
@@ -67,12 +80,31 @@ func NewErrSpecMalformed(location string, err error) error {
 }
 
 func (e *ErrSpecMalformed) Error() string {
-	return fmt.Sprintf("the workflow spec at %s is not valid YAML for this Forge: %v", e.Location, e.Err)
+	return fmt.Sprintf("the workflow spec at %s is not valid YAML for this Forge: %s", e.Location, printableDecoderReason(e.Err))
 }
 
 func (e *ErrSpecMalformed) Unwrap() error     { return e.Err }
 func (e *ErrSpecMalformed) ExitCode() int     { return ExitCodeInvalidInput }
 func (e *ErrSpecMalformed) ErrorCode() string { return "spec_malformed" }
+
+// printableDecoderReason returns the decoder's message on one line with every control character
+// (Unicode category Cc) replaced by "?". The decoder quotes text from the spec file, so without
+// this a spec could send terminal escape codes to stderr. The "line N" part is kept.
+func printableDecoderReason(err error) string {
+	if err == nil {
+		return ""
+	}
+	reason := strings.ReplaceAll(err.Error(), decoderLineBreak, decoderReasonSeparator)
+	var builder strings.Builder
+	for _, character := range reason {
+		if unicode.IsControl(character) {
+			builder.WriteString(controlCharacterReplacement)
+			continue
+		}
+		builder.WriteRune(character)
+	}
+	return builder.String()
+}
 
 // ErrSpecInvalid means the spec file was read but breaks one or more validation rules.
 type ErrSpecInvalid struct {
