@@ -1,0 +1,204 @@
+package repositories
+
+import (
+	"fmt"
+	"regexp"
+
+	"harness_cli/internal/models"
+	"harness_cli/internal/storage"
+)
+
+// intentFileName is where the intent contract lives inside the forge folder.
+const intentFileName = "intent.yaml"
+
+// judgeShorthandPattern matches the PRD §7.1 short form `judge(<rubric>)`; the outer parentheses hold the rubric.
+var judgeShorthandPattern = regexp.MustCompile(`^judge\((.*)\)$`)
+
+// IntentRepository saves and loads intent.yaml.
+type IntentRepository interface {
+	SaveIntent(intent *models.IntentContract) error
+	// FindIntent returns an fs.ErrNotExist error when there is no file, and an *IntentDecodeError when it is malformed.
+	FindIntent() (*models.IntentContract, error)
+	IntentExists() (bool, error)
+	// StorageLocation is the full location of intent.yaml (used in messages).
+	StorageLocation() string
+}
+
+// IntentDecodeError says intent.yaml is not a valid intent document. Err is the decoder's or converter's reason.
+type IntentDecodeError struct {
+	Err error
+}
+
+// Error names the file and gives the reason.
+func (decodeError *IntentDecodeError) Error() string {
+	return intentFileName + ": " + decodeError.Err.Error()
+}
+
+// Unwrap returns the decoder's or converter's reason.
+func (decodeError *IntentDecodeError) Unwrap() error {
+	return decodeError.Err
+}
+
+// intentFileDocument is the shape of intent.yaml on disk: the contract plus inputs and outputs written
+// as one-key mappings (`- resume: file://resume.pdf`), which the model keeps as NamedSource values.
+type intentFileDocument struct {
+	models.IntentContract `yaml:",inline"`
+	Inputs                []map[string]any `yaml:"inputs,omitempty"`
+	Outputs               []map[string]any `yaml:"outputs,omitempty"`
+}
+
+type intentRepository struct {
+	fileStore storage.FileStore
+}
+
+// NewIntentRepository creates an IntentRepository on top of any FileStore.
+func NewIntentRepository(fileStore storage.FileStore) IntentRepository {
+	return &intentRepository{fileStore: fileStore}
+}
+
+// SaveIntent writes the contract as YAML in one atomic write. Checks are always written in long form.
+func (repository *intentRepository) SaveIntent(intent *models.IntentContract) error {
+	inputs, err := fromNamedSources("inputs", intent.Inputs)
+	if err != nil {
+		return err
+	}
+	outputs, err := fromNamedSources("outputs", intent.Outputs)
+	if err != nil {
+		return err
+	}
+
+	document := intentFileDocument{IntentContract: *intent, Inputs: inputs, Outputs: outputs}
+	data, err := encodeYAML(document)
+	if err != nil {
+		return err
+	}
+	return repository.fileStore.WriteFile(intentFileName, data)
+}
+
+// FindIntent reads intent.yaml and turns the PRD short forms into the model's long form.
+func (repository *intentRepository) FindIntent() (*models.IntentContract, error) {
+	data, err := repository.fileStore.ReadFile(intentFileName)
+	if err != nil {
+		return nil, err
+	}
+
+	intent, err := decodeIntentDocument(data)
+	if err != nil {
+		return nil, &IntentDecodeError{Err: err}
+	}
+	return intent, nil
+}
+
+// IntentExists reports whether intent.yaml was saved before.
+func (repository *intentRepository) IntentExists() (bool, error) {
+	return repository.fileStore.FileExists(intentFileName)
+}
+
+// StorageLocation returns the full location of intent.yaml.
+func (repository *intentRepository) StorageLocation() string {
+	return repository.fileStore.RootDirectory() + "/" + intentFileName
+}
+
+// decodeIntentDocument decodes the YAML strictly and converts sources and judge shorthands.
+func decodeIntentDocument(data []byte) (*models.IntentContract, error) {
+	var document intentFileDocument
+	if err := decodeYAMLStrict(data, &document); err != nil {
+		return nil, err
+	}
+
+	intent := document.IntentContract
+	inputs, err := toNamedSources("inputs", document.Inputs)
+	if err != nil {
+		return nil, err
+	}
+	outputs, err := toNamedSources("outputs", document.Outputs)
+	if err != nil {
+		return nil, err
+	}
+	intent.Inputs = inputs
+	intent.Outputs = outputs
+
+	for index, criterion := range intent.SuccessCriteria {
+		longFormCriterion, err := splitJudgeShorthand(index, criterion)
+		if err != nil {
+			return nil, err
+		}
+		intent.SuccessCriteria[index] = longFormCriterion
+	}
+	return &intent, nil
+}
+
+// toNamedSources turns one-key entries into NamedSource values: text becomes Value, a mapping becomes Settings.
+func toNamedSources(listName string, entries []map[string]any) ([]models.NamedSource, error) {
+	if entries == nil {
+		return nil, nil
+	}
+
+	sources := []models.NamedSource{}
+	for index, entry := range entries {
+		if len(entry) != 1 {
+			return nil, fmt.Errorf("%s[%d]: each entry needs exactly one name", listName, index)
+		}
+		for name, value := range entry {
+			source, err := toNamedSource(listName, index, name, value)
+			if err != nil {
+				return nil, err
+			}
+			sources = append(sources, source)
+		}
+	}
+	return sources, nil
+}
+
+// toNamedSource converts the value of one entry; anything other than text or a text-keyed mapping is an error.
+func toNamedSource(listName string, index int, name string, value any) (models.NamedSource, error) {
+	switch typedValue := value.(type) {
+	case string:
+		return models.NamedSource{Name: name, Value: typedValue}, nil
+	case map[string]any:
+		return models.NamedSource{Name: name, Settings: typedValue}, nil
+	case map[any]any:
+		return models.NamedSource{}, fmt.Errorf("%s[%d]: the settings of %q must use text keys", listName, index, name)
+	default:
+		return models.NamedSource{}, fmt.Errorf("%s[%d]: the value of %q must be text or a mapping", listName, index, name)
+	}
+}
+
+// fromNamedSources turns NamedSource values back into one-key entries. A source with both a value
+// and settings cannot be written in that form, so it is refused before anything is written.
+func fromNamedSources(listName string, sources []models.NamedSource) ([]map[string]any, error) {
+	if sources == nil {
+		return nil, nil
+	}
+
+	entries := []map[string]any{}
+	for index, source := range sources {
+		if source.Value != "" && len(source.Settings) > 0 {
+			return nil, fmt.Errorf("%s[%d] %q has both a value and settings", listName, index, source.Name)
+		}
+		if source.Settings != nil {
+			entries = append(entries, map[string]any{source.Name: source.Settings})
+			continue
+		}
+		entries = append(entries, map[string]any{source.Name: source.Value})
+	}
+	return entries, nil
+}
+
+// splitJudgeShorthand turns `check: judge(x)` into `check: judge` + `rubric: x`. An explicit rubric
+// that names a different file is an error, because the file would say two things at once.
+func splitJudgeShorthand(index int, criterion models.SuccessCriterion) (models.SuccessCriterion, error) {
+	match := judgeShorthandPattern.FindStringSubmatch(criterion.Check)
+	if match == nil {
+		return criterion, nil
+	}
+
+	shorthandRubric := match[1]
+	if criterion.Rubric != "" && criterion.Rubric != shorthandRubric {
+		return criterion, fmt.Errorf("success_criteria[%d]: check names rubric %q but rubric is %q",
+			index, shorthandRubric, criterion.Rubric)
+	}
+	criterion.Check = models.CriterionCheckJudge
+	criterion.Rubric = shorthandRubric
+	return criterion, nil
+}
