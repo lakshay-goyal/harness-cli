@@ -20,6 +20,8 @@ type IntentService interface {
 	DescribeIntent() (models.IntentDescription, error)
 	// ValidateIntent loads the contract and checks every rule; with problems the error is ErrIntentInvalid.
 	ValidateIntent() ([]models.ValidationProblem, error)
+	// CheckIntentFile loads the contract once, checks every rule and hashes that same contract (`forge intent validate`).
+	CheckIntentFile() (models.IntentCheck, error)
 	// CheckIntent runs every rule on a contract in memory (intake calls it before saving).
 	CheckIntent(intent *models.IntentContract) []models.ValidationProblem
 	// IntentHash returns the SHA-256 content hash of the contract without its signature.
@@ -80,24 +82,37 @@ func (service *intentService) DescribeIntent() (models.IntentDescription, error)
 
 // ValidateIntent loads the contract and returns every rule it breaks, in rule order.
 func (service *intentService) ValidateIntent() ([]models.ValidationProblem, error) {
-	// 1. Make sure there is a contract, then load it.
+	intentCheck, err := service.CheckIntentFile()
+	return intentCheck.Problems, err
+}
+
+// CheckIntentFile is `forge intent validate`: it reads intent.yaml once, checks every rule and returns
+// the content hash of exactly the contract it checked.
+func (service *intentService) CheckIntentFile() (models.IntentCheck, error) {
+	// 1. Make sure there is a contract, then load it once.
 	if err := service.guardIntentExists(); err != nil {
-		return nil, err
+		return models.IntentCheck{}, err
 	}
 	intent, err := service.loadIntent()
 	if err != nil {
-		return nil, err
+		return models.IntentCheck{}, err
 	}
 
-	// 2. Check every rule and remember what we found.
-	problems := service.CheckIntent(intent)
+	// 2. Hash the loaded contract. The signature rules need the hash, and a contract that
+	// cannot be hashed is reported by the rules as the problem at "(intent)".
+	contentHash, hashError := computeIntentContentHash(intent)
+
+	// 3. Check every rule on that same contract and remember what we found.
+	problems := checkIntentRules(intent, contentHash, hashError)
 	service.logger.Info("intent validated", "problems", len(problems))
 
-	// 3. Any problem makes the contract invalid; the caller still gets the full list to print.
+	// 4. Any problem makes the contract invalid; the caller still gets the full list to print.
 	if len(problems) > 0 {
-		return problems, apperrors.NewErrIntentInvalid(len(problems))
+		return models.IntentCheck{Problems: problems}, apperrors.NewErrIntentInvalid(len(problems))
 	}
-	return problems, nil
+
+	// 5. A valid contract: return the hash a signature will carry.
+	return models.IntentCheck{Problems: problems, ContentHash: contentHash}, nil
 }
 
 // CheckIntent runs every validation rule (spec S04 §4.4) on a contract in memory.

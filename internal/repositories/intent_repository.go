@@ -6,6 +6,8 @@ import (
 	"strings"
 	"unicode"
 
+	"gopkg.in/yaml.v3"
+
 	"harness_cli/internal/models"
 	"harness_cli/internal/storage"
 )
@@ -37,15 +39,31 @@ type IntentDecodeError struct {
 
 // Error names the file and gives the reason, with control characters from the file replaced by "?".
 func (decodeError *IntentDecodeError) Error() string {
-	return intentFileName + ": " + printableDecodeReason(decodeError.Err.Error())
+	return intentFileName + ": " + printableDecodeReason(decodeError.Err)
 }
 
-// printableDecodeReason replaces every control character except the newline with "?". The newline
-// stays because the decoder uses it to put each of its reasons on its own line.
-func printableDecodeReason(reason string) string {
+// printableDecodeReason replaces every control character in the reason with "?". A yaml.TypeError puts
+// each of its reasons on its own line, so each reason is cleaned on its own: the decoder's line breaks
+// stay, but a newline copied from the file (inside a key) cannot start a line of its own.
+func printableDecodeReason(reason error) string {
+	typeError, isTypeError := reason.(*yaml.TypeError)
+	if !isTypeError {
+		return replaceControlCharacters(reason.Error())
+	}
+
+	cleanedReasons := make([]string, 0, len(typeError.Errors))
+	for _, typeReason := range typeError.Errors {
+		cleanedReasons = append(cleanedReasons, replaceControlCharacters(typeReason))
+	}
+	cleanedTypeError := &yaml.TypeError{Errors: cleanedReasons}
+	return cleanedTypeError.Error()
+}
+
+// replaceControlCharacters replaces every control character, the newline included, with "?".
+func replaceControlCharacters(text string) string {
 	var builder strings.Builder
-	for _, character := range reason {
-		if unicode.IsControl(character) && character != '\n' {
+	for _, character := range text {
+		if unicode.IsControl(character) {
 			builder.WriteString(decodeReasonControlReplacement)
 			continue
 		}

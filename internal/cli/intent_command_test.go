@@ -244,6 +244,50 @@ func TestIntentValidatePrintsOKOrProblems(t *testing.T) {
 	})
 }
 
+// Review F01 (R24, D06): validate reads intent.yaml once, so the printed hash or problems belong to
+// the content that was checked, even when the file changes right after that read.
+func TestIntentValidateReadsTheFileOnce(t *testing.T) {
+	brokenYAML := strings.Replace(testutil.JobSearchIntentYAML, "autonomy: L1", "autonomy: L9", 1)
+	editedGoalYAML := strings.Replace(testutil.JobSearchIntentYAML,
+		`goal: "Apply to remote senior backend roles that fit me, with tailored materials"`, `goal: "a goal edited between two reads"`, 1)
+	testCases := []struct {
+		name             string
+		firstContent     string
+		laterContent     string
+		expectedExitCode int
+		expectedOutput   string
+	}{
+		{name: "valid, then edited", firstContent: testutil.JobSearchIntentYAML, laterContent: editedGoalYAML,
+			expectedExitCode: apperrors.ExitCodeSuccess,
+			expectedOutput:   "Intent contract is valid (content hash " + fixtureContentHashForCommandTest(t) + ").\n"},
+		{name: "broken, then fixed", firstContent: brokenYAML, laterContent: testutil.JobSearchIntentYAML,
+			expectedExitCode: apperrors.ExitCodeInvalidInput,
+			expectedOutput:   "autonomy: autonomy must be one of L0, L1, L2, L3\n"},
+	}
+
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			fileStore := &testutil.ChangingIntentFileStore{
+				FileStore:    storage.NewMemoryFileStore(),
+				FirstContent: testCase.firstContent,
+				LaterContent: testCase.laterContent,
+			}
+
+			result := runCommandForTest(t, newIntentCommand(newTestIntentService(fileStore)), "", "validate")
+
+			if result.ExitCode != testCase.expectedExitCode {
+				t.Errorf("expected exit code %d, got %d (stderr %q)", testCase.expectedExitCode, result.ExitCode, result.Stderr)
+			}
+			if result.Stdout != testCase.expectedOutput {
+				t.Errorf("expected stdout %q, got %q", testCase.expectedOutput, result.Stdout)
+			}
+			if fileStore.ReadCount != 1 {
+				t.Errorf("expected intent.yaml to be read once, it was read %d times", fileStore.ReadCount)
+			}
+		})
+	}
+}
+
 // T28 (R25, R03, R05, E01, E26): each failure exits with the code of its typed error.
 func TestIntentCommandsExitCodesOnErrors(t *testing.T) {
 	testCases := []struct {
