@@ -19,3 +19,5 @@ No command, file on disk, env var or exit code is added. S13 is a set of shared 
 `go test ./internal/validators/... ./internal/services/... ./internal/logger/...`
 
 Wiring (`app.go`: `logger.NewRedacting(level, services.NewSecretScanner())`, the CLI error line, T31 e2e) is handed to S20.
+
+S20 bridges S07's EventRedactor in app.go with a scannerEventRedactor whose RedactText calls services.RedactText(text, scanner).

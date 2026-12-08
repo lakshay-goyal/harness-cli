@@ -338,6 +338,14 @@ func TestRedactingHandlerRedactsSensitiveKeysWithoutAPattern(t *testing.T) {
 	}
 }
 
+// T24 (R14): a group under a sensitive key is hidden whole, not walked.
+func TestRedactingHandlerHidesGroupUnderSensitiveKey(t *testing.T) {
+	attrs := redactionHandleOne(t, redactionFixedScanner{}, slog.Group("password", "value", "hunter2"))
+	if attrs[0].Value.Kind() != slog.KindString || attrs[0].Value.String() != "[REDACTED]" {
+		t.Errorf("expected the marker, got %v", attrs[0].Value)
+	}
+}
+
 // T25 (R14, E18, E31)
 func TestRedactingHandlerKeepsReferencesUnderSensitiveKeys(t *testing.T) {
 	attrs := redactionHandleOne(t, redactionFixedScanner{},

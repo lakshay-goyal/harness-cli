@@ -40,3 +40,8 @@ stdout reader goroutine exits, so `Close` can wait for the reader before it retu
 never sent on. Reason: a closed-when-done channel is the plainest Go way to say "the reader goroutine has
 finished", and decision D06 already allows goroutines in `internal/sidecar`, cancelled through context. This
 adds no other channel kind to the table above.
+
+## Amendment 2026-12-09 (tests)
+A `_test.go` file may start goroutines and use `sync.WaitGroup` for one race check of the code it tests, run
+with `go test -race`. Production code stays limited to the table above. First user: `internal/logger`
+(`TestRedactingLoggerIsSafeForConcurrentUse`, S13).
