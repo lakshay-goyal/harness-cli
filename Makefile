@@ -11,7 +11,7 @@ LDFLAGS       := -X harness_cli/internal/version.Version=$(VERSION) \
                  -X harness_cli/internal/version.BuildDate=$(BUILD_DATE)
 MIN_COVERAGE  := 60
 
-.PHONY: help build run test test-e2e cover fmt fmt-check vet lint verify clean hooks
+.PHONY: help build run test test-e2e test-race test-sidecars test-runtime cover fmt fmt-check vet lint verify clean hooks
 
 help: ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-12s %s\n", $$1, $$2}'
@@ -27,6 +27,16 @@ test: ## Run unit and command tests
 
 test-e2e: ## Run end-to-end tests against the real binary
 	go test -tags e2e ./tests/e2e/...
+
+test-race: ## Run Go tests with the race detector (ADR 0005)
+	go test -race ./internal/...
+
+test-sidecars: ## Run the TypeScript and Python sidecar suites (NOT RUN when the toolchain is missing)
+	./scripts/run_or_not_run.sh typescript-sidecar sidecars/typescript node 22.18 node --test
+	./scripts/run_or_not_run.sh python-sidecar sidecars/python python3 3.11 python3 -m pytest -q
+
+test-runtime: ## Run the TypeScript runtime suite (NOT RUN when node is missing)
+	./scripts/run_or_not_run.sh typescript-runtime internal/assets/typescript/runtime node 22.18 node --test
 
 cover: ## Run tests with coverage and fail below MIN_COVERAGE percent
 	go test -coverprofile=coverage.out ./internal/...
@@ -46,7 +56,7 @@ lint: ## Run golangci-lint if it is installed
 	@if command -v golangci-lint >/dev/null 2>&1; then golangci-lint run ./...; \
 	else echo "lint: NOT RUN (golangci-lint is not installed)"; fi
 
-verify: fmt-check vet build test test-e2e cover lint ## Run every check (use before every PR)
+verify: fmt-check vet build test test-race test-e2e test-sidecars test-runtime cover lint ## Run every check (use before every PR)
 	@echo "verify: all checks above ran"
 
 clean: ## Remove build output

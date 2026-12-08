@@ -1,0 +1,13 @@
+package storage
+
+import "errors"
+
+// ErrNotDirectory is returned when ListFiles is given the path of a file instead of a folder.
+var ErrNotDirectory = errors.New("storage: path is a file, not a folder")
+
+// ErrIsDirectory is returned when DeleteFile is given the path of a folder instead of a file.
+var ErrIsDirectory = errors.New("storage: path is a folder, not a file")
+
+// temporaryFileSuffix ends the name of the file LocalFileStore.WriteFile writes before renaming it.
+// ListFiles skips names with this suffix, so a file left behind by a crash is never listed.
+const temporaryFileSuffix = ".tmp"
