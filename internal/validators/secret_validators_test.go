@@ -1,0 +1,184 @@
+package validators
+
+import (
+	"errors"
+	"fmt"
+	"go/parser"
+	"go/token"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"harness_cli/internal/apperrors"
+	"harness_cli/internal/models"
+)
+
+// secretValidatorsSyntheticKey builds a fake key at run time so no secret-shaped literal sits in the repo (D13).
+func secretValidatorsSyntheticKey() string {
+	return "sk-" + "ant-" + strings.Repeat("a1B2", 10)
+}
+
+// T01 (R01, R02, E04, E05 unicode): accepted reference forms.
+func TestParseSecretReferenceAcceptsEnvironmentAndCommandForms(t *testing.T) {
+	testCases := []struct {
+		name            string
+		value           string
+		expectedKind    models.SecretReferenceKind
+		expectedName    string
+		expectedCommand string
+	}{
+		{"upper case name", "$X", models.SecretReferenceKindEnvironment, "X", ""},
+		{"underscore and digit", "$_A1", models.SecretReferenceKindEnvironment, "_A1", ""},
+		{"lower case name", "$lower_name", models.SecretReferenceKindEnvironment, "lower_name", ""},
+		{"simple command", "!op read op://v/i", models.SecretReferenceKindCommand, "", "op read op://v/i"},
+		{"command is trimmed", "!  op read op://vault/item  ", models.SecretReferenceKindCommand, "", "op read op://vault/item"},
+		{"double bang keeps the second bang", "!!cmd", models.SecretReferenceKindCommand, "", "!cmd"},
+		{"unicode command is accepted", "!echo clé ✓", models.SecretReferenceKindCommand, "", "echo clé ✓"},
+	}
+	for _, testCase := range testCases {
+		reference, ok := ParseSecretReference(testCase.value)
+		if !ok {
+			t.Errorf("%s: expected %q to be a reference", testCase.name, testCase.value)
+			continue
+		}
+		if reference.Kind != testCase.expectedKind || reference.Name != testCase.expectedName ||
+			reference.Command != testCase.expectedCommand || reference.Raw != testCase.value {
+			t.Errorf("%s: unexpected reference %+v", testCase.name, reference)
+		}
+	}
+}
+
+// T02 (R03, E01, E02, E03, E04, E05): everything that is not a reference.
+func TestParseSecretReferenceRejectsLiteralsAndMalformedReferences(t *testing.T) {
+	rejectedValues := map[string]string{
+		"empty":                      "",
+		"bare dollar":                "$",
+		"bare bang":                  "!",
+		"blank command":              "!   ",
+		"name starts with digit":     "$1ABC",
+		"brace form":                 "${X}",
+		"dash in name":               "$X-Y",
+		"leading space":              " $X",
+		"trailing space":             "$X ",
+		"leading space command":      " !cmd",
+		"newline in command":         "!op read\nop://x",
+		"carriage return":            "!op read\rop://x",
+		"NUL in command":             "!op read\x00x",
+		"trailing newline":           "$X\n",
+		"double dollar":              "$$X",
+		"plain literal":              "hunter2",
+		"synthetic key":              secretValidatorsSyntheticKey(),
+		"unicode name":               "$é",
+		"japanese name":              "$名前",
+		"dollar in middle":           "a$X",
+		"blank command with newline": "!\n",
+	}
+	for name, value := range rejectedValues {
+		reference, ok := ParseSecretReference(value)
+		if ok {
+			t.Errorf("%s: expected %q to be rejected", name, value)
+		}
+		if reference != (models.SecretReference{}) {
+			t.Errorf("%s: expected an empty reference, got %+v", name, reference)
+		}
+	}
+}
+
+// T02 (E06): a huge value is handled quickly and does not panic.
+func TestParseSecretReferenceHandlesVeryLongValues(t *testing.T) {
+	startedAt := time.Now()
+	longName := "$" + strings.Repeat("A", 1<<20)
+	if reference, ok := ParseSecretReference(longName); !ok || len(reference.Name) != 1<<20 {
+		t.Errorf("expected a very long name to parse, ok=%v", ok)
+	}
+	longCommand := "!" + strings.Repeat("x", 1<<20)
+	if _, ok := ParseSecretReference(longCommand); !ok {
+		t.Error("expected a very long single-line command to parse (Q02: no length cap)")
+	}
+	if time.Since(startedAt) > 5*time.Second {
+		t.Errorf("parsing took too long: %v", time.Since(startedAt))
+	}
+}
+
+// T03 (R04, E05): the error names the field and never echoes the value.
+func TestRequireSecretReferenceRejectsLiteralWithoutEchoingIt(t *testing.T) {
+	syntheticKey := secretValidatorsSyntheticKey()
+	err := RequireSecretReference("api_key", syntheticKey)
+	if err == nil {
+		t.Fatal("expected an error for a literal value")
+	}
+	var invalidInputError *apperrors.ErrInvalidInput
+	if !errors.As(err, &invalidInputError) {
+		t.Fatalf("expected ErrInvalidInput, got %T", err)
+	}
+	if invalidInputError.Field != "api_key" {
+		t.Errorf("expected field api_key, got %q", invalidInputError.Field)
+	}
+	expectedMessage := "invalid api_key: must be a secret reference ($NAME or !command), not a literal value"
+	if err.Error() != expectedMessage {
+		t.Errorf("expected message %q, got %q", expectedMessage, err.Error())
+	}
+	exitCoder, ok := err.(interface{ ExitCode() int })
+	if !ok || exitCoder.ExitCode() != 2 {
+		t.Errorf("expected exit code 2")
+	}
+	for _, text := range []string{err.Error(), fmt.Sprintf("%v", err), fmt.Sprintf("%+v", err), fmt.Sprintf("%#v", err)} {
+		if strings.Contains(text, syntheticKey) {
+			t.Errorf("the value leaked into %q", text)
+		}
+	}
+	for unwrapped := errors.Unwrap(err); unwrapped != nil; unwrapped = errors.Unwrap(unwrapped) {
+		if strings.Contains(unwrapped.Error(), syntheticKey) {
+			t.Error("the value leaked through the Unwrap chain")
+		}
+	}
+}
+
+// T03 (E07): an empty value is a literal too, not "is required".
+func TestRequireSecretReferenceRejectsEmptyValueAsLiteral(t *testing.T) {
+	err := RequireSecretReference("token", "")
+	if err == nil {
+		t.Fatal("expected an error for an empty value")
+	}
+	expectedMessage := "invalid token: must be a secret reference ($NAME or !command), not a literal value"
+	if err.Error() != expectedMessage {
+		t.Errorf("expected message %q, got %q", expectedMessage, err.Error())
+	}
+}
+
+// T04 (R04): references pass.
+func TestRequireSecretReferenceAcceptsReferences(t *testing.T) {
+	for _, value := range []string{"$X", "!cmd", "!op read op://v/i"} {
+		if err := RequireSecretReference("token", value); err != nil {
+			t.Errorf("expected %q to pass, got %v", value, err)
+		}
+	}
+}
+
+// T32 (E37, D02): validators and apperrors stay leaves; neither may import logger or services.
+func TestValidatorsAndApperrorsDoNotImportLoggerOrServices(t *testing.T) {
+	packageFolders := []string{".", filepath.Join("..", "apperrors")}
+	for _, folder := range packageFolders {
+		goFiles, err := filepath.Glob(filepath.Join(folder, "*.go"))
+		if err != nil {
+			t.Fatalf("glob failed: %v", err)
+		}
+		for _, goFile := range goFiles {
+			if _, statErr := os.Stat(goFile); statErr != nil {
+				continue
+			}
+			parsedFile, parseErr := parser.ParseFile(token.NewFileSet(), goFile, nil, parser.ImportsOnly)
+			if parseErr != nil {
+				t.Fatalf("cannot parse %s: %v", goFile, parseErr)
+			}
+			for _, importSpec := range parsedFile.Imports {
+				importPath := strings.Trim(importSpec.Path.Value, `"`)
+				if strings.HasSuffix(importPath, "internal/logger") || strings.HasSuffix(importPath, "internal/services") {
+					t.Errorf("%s imports %s, which would make an import cycle", goFile, importPath)
+				}
+			}
+		}
+	}
+}
