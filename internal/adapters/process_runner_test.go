@@ -29,6 +29,7 @@ const (
 	processHelperModeExitNow   = "exit_now"
 	processHelperModeSpawn     = "spawn_child"
 	processHelperModeSelfKill  = "self_kill"
+	processHelperModeLeaveKid  = "exit_leaving_child"
 	processHelperBigByteCount  = 1024 * 1024
 	processHelperSleepSeconds  = 10
 )
@@ -50,7 +51,7 @@ func runCodexJudgeHelperProgram(mode string) int {
 		os.Stderr.WriteString("boom\n")
 		return 3
 	case processHelperModeEcho:
-		return echoStandardInput()
+		return processHelperEchoStandardInput()
 	case processHelperModeSleep:
 		time.Sleep(processHelperSleepSeconds * time.Second)
 		return 0
@@ -68,15 +69,17 @@ func runCodexJudgeHelperProgram(mode string) int {
 	case processHelperModeExitNow:
 		return 0
 	case processHelperModeSpawn:
-		return spawnSleepingChild()
+		return processHelperSpawnSleepingChild()
 	case processHelperModeSelfKill:
-		return killOwnProcess()
+		return processHelperKillOwnProcess()
+	case processHelperModeLeaveKid:
+		return processHelperExitLeavingChild()
 	}
 	return 99
 }
 
-// echoStandardInput copies everything read on standard input to standard output.
-func echoStandardInput() int {
+// processHelperEchoStandardInput copies everything read on standard input to standard output.
+func processHelperEchoStandardInput() int {
 	buffer := make([]byte, 4096)
 	for {
 		readCount, readError := os.Stdin.Read(buffer)
@@ -87,8 +90,8 @@ func echoStandardInput() int {
 	}
 }
 
-// helperRequest builds a request that runs this test binary in one helper mode.
-func helperRequest(mode string) adapters.ProcessRequest {
+// processHelperRequest builds a request that runs this test binary in one helper mode.
+func processHelperRequest(mode string) adapters.ProcessRequest {
 	return adapters.ProcessRequest{
 		Command: []string{os.Args[0], processHelperRunPattern},
 		Env:     append(os.Environ(), processHelperModeEnvName+"="+mode),
@@ -128,7 +131,7 @@ func TestProcessRunnerReturnsExitCodeOutputAndUsesStdin(t *testing.T) {
 	runner := adapters.NewProcessRunner()
 
 	t.Run("a non-zero exit is data, not an error", func(t *testing.T) {
-		result, err := runner.Run(context.Background(), helperRequest(processHelperModeExitThree))
+		result, err := runner.Run(context.Background(), processHelperRequest(processHelperModeExitThree))
 
 		if err != nil {
 			t.Fatalf("expected no error, got %v", err)
@@ -139,7 +142,7 @@ func TestProcessRunnerReturnsExitCodeOutputAndUsesStdin(t *testing.T) {
 	})
 
 	t.Run("stdin is echoed", func(t *testing.T) {
-		request := helperRequest(processHelperModeEcho)
+		request := processHelperRequest(processHelperModeEcho)
 		request.Stdin = []byte("hello")
 
 		result, err := runner.Run(context.Background(), request)
@@ -151,7 +154,7 @@ func TestProcessRunnerReturnsExitCodeOutputAndUsesStdin(t *testing.T) {
 
 	t.Run("working folder and environment reach the program", func(t *testing.T) {
 		workingFolder := t.TempDir()
-		request := helperRequest(processHelperModeShowEnv)
+		request := processHelperRequest(processHelperModeShowEnv)
 		request.WorkingDirectory = workingFolder
 		request.Env = append(request.Env, processHelperValueEnvName+"=from-test")
 
@@ -161,8 +164,8 @@ func TestProcessRunnerReturnsExitCodeOutputAndUsesStdin(t *testing.T) {
 			t.Fatalf("expected no error, got %v", err)
 		}
 		lines := strings.Split(string(result.Stdout), "\n")
-		realFolder, _ := evalSymlinksForTest(workingFolder)
-		reportedFolder, _ := evalSymlinksForTest(lines[0])
+		realFolder, _ := processHelperEvalSymlinks(workingFolder)
+		reportedFolder, _ := processHelperEvalSymlinks(lines[0])
 		if reportedFolder != realFolder || lines[1] != "from-test" {
 			t.Errorf("expected folder %s and value from-test, got %q", realFolder, result.Stdout)
 		}
@@ -200,7 +203,7 @@ func TestProcessRunnerKillsOnTimeoutAndCancel(t *testing.T) {
 	runner := adapters.NewProcessRunner()
 
 	t.Run("timeout", func(t *testing.T) {
-		request := helperRequest(processHelperModeSleep)
+		request := processHelperRequest(processHelperModeSleep)
 		request.Timeout = 200 * time.Millisecond
 		startedAt := time.Now()
 
@@ -219,7 +222,7 @@ func TestProcessRunnerKillsOnTimeoutAndCancel(t *testing.T) {
 		time.AfterFunc(200*time.Millisecond, cancel)
 		startedAt := time.Now()
 
-		_, err := runner.Run(ctx, helperRequest(processHelperModeSleep))
+		_, err := runner.Run(ctx, processHelperRequest(processHelperModeSleep))
 
 		if !errors.Is(err, context.Canceled) {
 			t.Fatalf("expected context.Canceled, got %v", err)
@@ -233,7 +236,7 @@ func TestProcessRunnerKillsOnTimeoutAndCancel(t *testing.T) {
 // T08 (R05, E06): output over the cap is cut to the cap, flagged, and the program still exits 0.
 func TestProcessRunnerCapsOutput(t *testing.T) {
 	runner := adapters.NewProcessRunner()
-	request := helperRequest(processHelperModeBigOut)
+	request := processHelperRequest(processHelperModeBigOut)
 	request.MaxOutputBytes = 1024
 
 	result, err := runner.Run(context.Background(), request)
@@ -269,7 +272,7 @@ func TestProcessRunnerWithCancelledContextStartsNothing(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	runner := adapters.NewProcessRunner()
-	request := helperRequest(processHelperModeSleep)
+	request := processHelperRequest(processHelperModeSleep)
 	startedAt := time.Now()
 
 	_, err := runner.Run(ctx, request)
@@ -285,7 +288,7 @@ func TestProcessRunnerWithCancelledContextStartsNothing(t *testing.T) {
 // T27 (R04, E09): a negative Timeout is the same as no timeout.
 func TestProcessRunnerWithNegativeTimeoutRunsToTheEnd(t *testing.T) {
 	runner := adapters.NewProcessRunner()
-	request := helperRequest(processHelperModeExitThree)
+	request := processHelperRequest(processHelperModeExitThree)
 	request.Timeout = -time.Second
 
 	result, err := runner.Run(context.Background(), request)
@@ -300,7 +303,7 @@ func TestProcessRunnerCapsEachStreamAndHandlesOddCaps(t *testing.T) {
 	runner := adapters.NewProcessRunner()
 
 	t.Run("both streams over the cap", func(t *testing.T) {
-		request := helperRequest(processHelperModeBigBoth)
+		request := processHelperRequest(processHelperModeBigBoth)
 		request.MaxOutputBytes = 10
 
 		result, err := runner.Run(context.Background(), request)
@@ -314,7 +317,7 @@ func TestProcessRunnerCapsEachStreamAndHandlesOddCaps(t *testing.T) {
 	})
 
 	t.Run("a negative cap uses the default", func(t *testing.T) {
-		request := helperRequest(processHelperModeBigOut)
+		request := processHelperRequest(processHelperModeBigOut)
 		request.MaxOutputBytes = -5
 
 		result, err := runner.Run(context.Background(), request)
@@ -325,7 +328,7 @@ func TestProcessRunnerCapsEachStreamAndHandlesOddCaps(t *testing.T) {
 	})
 
 	t.Run("a cap of one byte", func(t *testing.T) {
-		request := helperRequest(processHelperModeBigOut)
+		request := processHelperRequest(processHelperModeBigOut)
 		request.MaxOutputBytes = 1
 
 		result, err := runner.Run(context.Background(), request)
@@ -339,7 +342,7 @@ func TestProcessRunnerCapsEachStreamAndHandlesOddCaps(t *testing.T) {
 // T29 (R01, E14): a large stdin that the program never reads does not hang Run or become an error.
 func TestProcessRunnerWithUnreadStdinDoesNotHang(t *testing.T) {
 	runner := adapters.NewProcessRunner()
-	request := helperRequest(processHelperModeExitNow)
+	request := processHelperRequest(processHelperModeExitNow)
 	request.Stdin = []byte(strings.Repeat("x", 8*1024*1024))
 	request.Timeout = 10 * time.Second
 
@@ -361,7 +364,7 @@ func TestProcessRunnerLookPathTreatsNamesAsOneProgram(t *testing.T) {
 	}
 }
 
-// evalSymlinksForTest resolves symbolic links so macOS /var and /private/var compare equal.
-func evalSymlinksForTest(path string) (string, error) {
+// processHelperEvalSymlinks resolves symbolic links so macOS /var and /private/var compare equal.
+func processHelperEvalSymlinks(path string) (string, error) {
 	return filepath.EvalSymlinks(path)
 }

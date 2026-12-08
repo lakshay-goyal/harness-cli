@@ -65,7 +65,7 @@ func (adapter *codexJudgeAdapter) Judge(ctx context.Context, request JudgeReques
 	if err != nil {
 		return JudgeResult{}, err
 	}
-	defer os.RemoveAll(folder)
+	defer removeJudgeFolder(folder)
 
 	// 3. Run codex with the exact command line and the prompt on stdin.
 	processRequest := ProcessRequest{
@@ -136,10 +136,16 @@ func makePrivateJudgeFolder() (string, error) {
 	}
 	absoluteFolder, err := filepath.Abs(folder)
 	if err != nil {
-		os.RemoveAll(folder)
+		removeJudgeFolder(folder)
 		return "", apperrors.NewErrPreparingJudge(err)
 	}
 	return absoluteFolder, nil
+}
+
+// removeJudgeFolder deletes a judge folder. The error is dropped on purpose: an adapter must not log (D12)
+// and a failed cleanup must not hide the real result of the judge run.
+func removeJudgeFolder(folder string) {
+	_ = os.RemoveAll(folder)
 }
 
 // prepareCodexJudgeFolder makes the private folder and writes the three files codex may read.
@@ -155,7 +161,7 @@ func prepareCodexJudgeFolder(request JudgeRequest) (string, error) {
 	}
 	for fileName, content := range filesToWrite {
 		if err := os.WriteFile(filepath.Join(folder, fileName), content, judgeFileMode); err != nil {
-			os.RemoveAll(folder)
+			removeJudgeFolder(folder)
 			return "", apperrors.NewErrPreparingJudge(err)
 		}
 	}
@@ -209,12 +215,19 @@ func readCodexVerdict(verdictPath string) (json.RawMessage, error) {
 	if err != nil {
 		return nil, apperrors.NewErrJudgeVerdictInvalid(codexJudgeName, "the verdict file could not be read: "+err.Error())
 	}
-	if !IsJSONObject(content) {
-		return nil, apperrors.NewErrJudgeVerdictInvalid(codexJudgeName, "the verdict file does not hold one JSON object")
+	if len(bytes.TrimSpace(content)) == 0 {
+		return nil, apperrors.NewErrJudgeVerdictInvalid(codexJudgeName, "the verdict file is empty")
 	}
+	if !json.Valid(content) {
+		return nil, apperrors.NewErrJudgeVerdictInvalid(codexJudgeName, "the verdict file is not valid JSON")
+	}
+	if !IsJSONObject(content) {
+		return nil, apperrors.NewErrJudgeVerdictInvalid(codexJudgeName, "the verdict file does not hold a JSON object")
+	}
+	// The content is valid JSON, so Compact cannot fail; the error is still returned, never dropped.
 	var compactVerdict bytes.Buffer
 	if err := json.Compact(&compactVerdict, content); err != nil {
-		return nil, apperrors.NewErrJudgeVerdictInvalid(codexJudgeName, "the verdict file is not valid JSON")
+		return nil, apperrors.NewErrJudgeVerdictInvalid(codexJudgeName, "the verdict file could not be compacted: "+err.Error())
 	}
 	return json.RawMessage(compactVerdict.Bytes()), nil
 }

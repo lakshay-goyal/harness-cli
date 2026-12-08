@@ -7,8 +7,8 @@ import (
 	"harness_cli/internal/apperrors"
 )
 
-// setJudgeEnvironment sets the judge variables for one test (empty means "not set").
-func setJudgeEnvironment(t *testing.T, judge string, codexCommand string, fallbackModel string, scriptPath string) {
+// judgeConfigSetEnvironment sets the judge variables for one test (empty means "not set").
+func judgeConfigSetEnvironment(t *testing.T, judge string, codexCommand string, fallbackModel string, scriptPath string) {
 	t.Helper()
 	t.Setenv(JudgeEnvName, judge)
 	t.Setenv(CodexCommandEnvName, codexCommand)
@@ -35,7 +35,7 @@ func TestLoadJudgeConfigReadsDefaultsAndSetValues(t *testing.T) {
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
-			setJudgeEnvironment(t, testCase.judge, testCase.codexCommand, testCase.fallbackModel, testCase.scriptPath)
+			judgeConfigSetEnvironment(t, testCase.judge, testCase.codexCommand, testCase.fallbackModel, testCase.scriptPath)
 
 			judgeConfig, err := LoadJudgeConfig()
 
@@ -66,7 +66,7 @@ func TestLoadJudgeConfigRejectsUnknownJudgeAndMissingScript(t *testing.T) {
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
-			setJudgeEnvironment(t, testCase.judge, "", "", testCase.scriptPath)
+			judgeConfigSetEnvironment(t, testCase.judge, "", "", testCase.scriptPath)
 
 			_, err := LoadJudgeConfig()
 

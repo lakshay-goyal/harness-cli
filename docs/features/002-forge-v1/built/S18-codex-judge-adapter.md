@@ -15,7 +15,7 @@ No command is added. S20 (wire-wave-2) wires the factory into `internal/app/app.
   Command line: `codex exec --json --sandbox read-only --cd <tmp> --skip-git-repo-check --ephemeral --ignore-user-config --color never --output-schema <tmp>/verdict.schema.json --output-last-message <tmp>/verdict.json [--model M] -`, prompt on stdin.
   The verdict comes from the verdict file; stdout JSONL gives usage (summed over `turn.completed`) and failure events.
 - Core judge: fresh context, no tools, no resume, empty temp folder, discarding event sink.
-- Fallback: codex missing (LookPath fails, or start fails) means the core judge on the fallback model with `FellBack=true`.
+- Fallback: codex missing (LookPath fails, or start fails with not found) means the core judge on the fallback model with `FellBack=true`.
   Codex installed but failing is `ErrJudgeFailed` (no fallback). Exit 9 `ErrNoJudgeAvailable` only when the core is nil or `ErrSidecarUnavailable`.
 
 ## How to try it

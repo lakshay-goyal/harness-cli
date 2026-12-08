@@ -92,7 +92,7 @@ func (runner *osProcessRunner) Run(ctx context.Context, request ProcessRequest) 
 	if err := whyRunStopped(ctx, runContext); err != nil {
 		return ProcessResult{}, err
 	}
-	exitCode, err := exitCodeOf(waitError)
+	exitCode, err := exitCodeOf(command, waitError)
 	if err != nil {
 		return ProcessResult{}, err
 	}
@@ -138,9 +138,14 @@ func whyRunStopped(callerContext context.Context, runContext context.Context) er
 }
 
 // exitCodeOf turns the result of Wait into an exit code. A non-zero exit is data, not an error.
-func exitCodeOf(waitError error) (int, error) {
+// WaitDelay expiring only means a child the program left behind still holds the pipes open;
+// the program itself has finished, so its exit code and output still count.
+func exitCodeOf(command *exec.Cmd, waitError error) (int, error) {
 	if waitError == nil {
 		return 0, nil
+	}
+	if errors.Is(waitError, exec.ErrWaitDelay) && command.ProcessState != nil {
+		return command.ProcessState.ExitCode(), nil
 	}
 	var exitError *exec.ExitError
 	if errors.As(waitError, &exitError) {

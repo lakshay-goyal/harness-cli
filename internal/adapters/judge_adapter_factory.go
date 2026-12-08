@@ -3,6 +3,8 @@ package adapters
 import (
 	"context"
 	"errors"
+	"io/fs"
+	"os/exec"
 
 	"harness_cli/internal/apperrors"
 	"harness_cli/internal/config"
@@ -64,14 +66,20 @@ func (adapter *fallbackJudgeAdapter) Judge(ctx context.Context, request JudgeReq
 	return adapter.askFallback(ctx, request, lookError.Error())
 }
 
-// askCodex asks codex. A codex that vanished before it started counts as missing; any other failure is returned.
+// askCodex asks codex. A codex that vanished before it started (not found) counts as missing; any other failure is returned.
 func (adapter *fallbackJudgeAdapter) askCodex(ctx context.Context, request JudgeRequest) (JudgeResult, error) {
 	result, err := adapter.primary.Judge(ctx, request)
 	var unavailable *apperrors.ErrJudgeUnavailable
-	if errors.As(err, &unavailable) {
+	if errors.As(err, &unavailable) && codexWasNotFound(err) {
 		return adapter.askFallback(ctx, request, unavailable.Reason)
 	}
 	return result, err
+}
+
+// codexWasNotFound is true when the program is missing. Any other start failure means codex is installed
+// but broken, which is an infra error and must never switch the model family silently.
+func codexWasNotFound(err error) bool {
+	return errors.Is(err, exec.ErrNotFound) || errors.Is(err, fs.ErrNotExist)
 }
 
 // askFallback asks the core judge. Exit 9 comes only when the core is missing too.
