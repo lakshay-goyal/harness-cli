@@ -208,7 +208,6 @@ func TestParseRejectsOddIntervalNumbers(t *testing.T) {
 		"every +5 minutes",
 		"every -5 minutes",
 		"every 5.0 minutes",
-		"every 99999999999999999999 minutes",
 		"every ５ minutes",
 	}
 	for _, expression := range expressions {
@@ -226,5 +225,15 @@ func TestParseRejectsOddIntervalNumbers(t *testing.T) {
 				t.Errorf("expected syntax or out_of_range, got %q", scheduleError.Kind)
 			}
 		})
+	}
+}
+
+// TestParseCallsHugeIntervalUneven checks that a positive whole number too big for an int is uneven_interval (R08).
+func TestParseCallsHugeIntervalUneven(t *testing.T) {
+	_, err := Parse("every 99999999999999999999 minutes")
+
+	requireScheduleError(t, err, FieldInterval, KindUnevenInterval)
+	if !strings.Contains(err.Error(), "allowed values") {
+		t.Errorf("expected the reason to list allowed values, got %v", err)
 	}
 }
