@@ -15,15 +15,15 @@ import (
 	"harness_cli/internal/testutil"
 )
 
-// newTestRecipeService builds a real recipe service over the embedded recipes and a memory project store.
-func newTestRecipeService() services.RecipeService {
+// recipesCommandNewService builds a real recipe service over the embedded recipes and a memory project store.
+func recipesCommandNewService() services.RecipeService {
 	recipeRepository := repositories.NewRecipeRepository(assets.RecipeFiles, assets.RecipeLibraryDirectory)
 	lockRepository := repositories.NewLockRepository(storage.NewMemoryFileStore())
 	return services.NewRecipeService(recipeRepository, lockRepository, testutil.DiscardLogger())
 }
 
-// newEmptyTestRecipeService builds a recipe service over a library with no recipes.
-func newEmptyTestRecipeService() services.RecipeService {
+// recipesCommandNewEmptyService builds a recipe service over a library with no recipes.
+func recipesCommandNewEmptyService() services.RecipeService {
 	emptyFiles := fstest.MapFS{"recipes/README.md": &fstest.MapFile{Data: []byte("nothing here")}}
 	recipeRepository := repositories.NewRecipeRepository(emptyFiles, "recipes")
 	lockRepository := repositories.NewLockRepository(storage.NewMemoryFileStore())
@@ -32,7 +32,7 @@ func newEmptyTestRecipeService() services.RecipeService {
 
 // T25 (R18): the table has a header and the three recipes in id order.
 func TestRecipesListPrintsTableSortedByID(t *testing.T) {
-	result := runCommandForTest(t, newRecipesCommand(newTestRecipeService()), "", "list")
+	result := runCommandForTest(t, newRecipesCommand(recipesCommandNewService()), "", "list")
 
 	if result.ExitCode != apperrors.ExitCodeSuccess {
 		t.Fatalf("expected success, got %d: %s", result.ExitCode, result.Stderr)
@@ -51,8 +51,8 @@ func TestRecipesListPrintsTableSortedByID(t *testing.T) {
 
 // T26 (R18, E14): --json prints the RecipeListDTO, and an empty library prints an empty list, not null.
 func TestRecipesListJSONPrintsRecipeListDTO(t *testing.T) {
-	result := runCommandForTest(t, newRecipesCommand(newTestRecipeService()), "", "list", "--json")
-	emptyResult := runCommandForTest(t, newRecipesCommand(newEmptyTestRecipeService()), "", "list", "--json")
+	result := runCommandForTest(t, newRecipesCommand(recipesCommandNewService()), "", "list", "--json")
+	emptyResult := runCommandForTest(t, newRecipesCommand(recipesCommandNewEmptyService()), "", "list", "--json")
 
 	var listDTO dtos.RecipeListDTO
 	if err := json.Unmarshal([]byte(result.Stdout), &listDTO); err != nil {
@@ -68,7 +68,7 @@ func TestRecipesListJSONPrintsRecipeListDTO(t *testing.T) {
 
 // T27 (R19): show prints the header line, the slot line as in the spec, and the body.
 func TestRecipesShowPrintsTheFullRecipe(t *testing.T) {
-	result := runCommandForTest(t, newRecipesCommand(newTestRecipeService()), "", "show", "social/x-posting")
+	result := runCommandForTest(t, newRecipesCommand(recipesCommandNewService()), "", "show", "social/x-posting")
 
 	if result.ExitCode != apperrors.ExitCodeSuccess {
 		t.Fatalf("expected success, got %d: %s", result.ExitCode, result.Stderr)
@@ -87,7 +87,7 @@ func TestRecipesShowPrintsTheFullRecipe(t *testing.T) {
 
 // T28 (R19): --json prints the RecipeDetailDTO.
 func TestRecipesShowJSONPrintsRecipeDetailDTO(t *testing.T) {
-	result := runCommandForTest(t, newRecipesCommand(newTestRecipeService()), "", "show", "jobs/job-search", "--json")
+	result := runCommandForTest(t, newRecipesCommand(recipesCommandNewService()), "", "show", "jobs/job-search", "--json")
 
 	var detailDTO dtos.RecipeDetailDTO
 	if err := json.Unmarshal([]byte(result.Stdout), &detailDTO); err != nil {
@@ -105,7 +105,7 @@ func TestRecipesShowJSONPrintsRecipeDetailDTO(t *testing.T) {
 
 // T29 (R19, R09, E11): an unknown id exits 3 with the message and prints nothing on stdout.
 func TestRecipesShowUnknownIDExitsNotFound(t *testing.T) {
-	result := runCommandForTest(t, newRecipesCommand(newTestRecipeService()), "", "show", "social/unknown")
+	result := runCommandForTest(t, newRecipesCommand(recipesCommandNewService()), "", "show", "social/unknown")
 
 	if result.ExitCode != apperrors.ExitCodeNotFound {
 		t.Errorf("expected exit 3, got %d", result.ExitCode)
@@ -122,14 +122,14 @@ func TestRecipesShowUnknownIDExitsNotFound(t *testing.T) {
 func TestRecipesShowBadIDExitsInvalidInput(t *testing.T) {
 	longID := strings.Repeat("a", 33) + "/" + strings.Repeat("b", 32)
 	for _, badID := range []string{"../etc", "Social/X", longID, ""} {
-		result := runCommandForTest(t, newRecipesCommand(newTestRecipeService()), "", "show", badID)
+		result := runCommandForTest(t, newRecipesCommand(recipesCommandNewService()), "", "show", badID)
 
 		if result.ExitCode != apperrors.ExitCodeInvalidInput || !strings.Contains(result.Stderr, "recipe id") {
 			t.Errorf("id %q: expected exit 2 for recipe id, got %d and %q", badID, result.ExitCode, result.Stderr)
 		}
 	}
 
-	listResult := runCommandForTest(t, newRecipesCommand(newTestRecipeService()), "", "list", "extra")
+	listResult := runCommandForTest(t, newRecipesCommand(recipesCommandNewService()), "", "list", "extra")
 
 	if listResult.ExitCode == apperrors.ExitCodeSuccess || listResult.Stdout != "" {
 		t.Errorf("list extra must be a usage error with no stdout, got %d and %q", listResult.ExitCode, listResult.Stdout)
@@ -140,7 +140,7 @@ func TestRecipesShowBadIDExitsInvalidInput(t *testing.T) {
 func TestRecipesShowAndListRejectWrongArgumentsAndFlags(t *testing.T) {
 	argumentLists := [][]string{{"show"}, {"show", "a/b", "c/d"}, {"list", "--bogus"}, {"bogus"}}
 	for _, arguments := range argumentLists {
-		result := runCommandForTest(t, newRecipesCommand(newTestRecipeService()), "", arguments...)
+		result := runCommandForTest(t, newRecipesCommand(recipesCommandNewService()), "", arguments...)
 
 		if result.ExitCode == apperrors.ExitCodeSuccess || result.Stdout != "" {
 			t.Errorf("%v: expected a failure with empty stdout, got %d and %q", arguments, result.ExitCode, result.Stdout)
@@ -150,8 +150,8 @@ func TestRecipesShowAndListRejectWrongArgumentsAndFlags(t *testing.T) {
 
 // T43 (E24, E40): no subcommand prints help that lists list and show; list and show need no project.
 func TestRecipesWithoutSubcommandPrintsHelpAndNeedsNoProject(t *testing.T) {
-	helpResult := runCommandForTest(t, newRecipesCommand(newTestRecipeService()), "")
-	listResult := runCommandForTest(t, newRecipesCommand(newTestRecipeService()), "", "list")
+	helpResult := runCommandForTest(t, newRecipesCommand(recipesCommandNewService()), "")
+	listResult := runCommandForTest(t, newRecipesCommand(recipesCommandNewService()), "", "list")
 
 	if helpResult.ExitCode != apperrors.ExitCodeSuccess {
 		t.Errorf("expected exit 0, got %d: %s", helpResult.ExitCode, helpResult.Stderr)
@@ -161,5 +161,18 @@ func TestRecipesWithoutSubcommandPrintsHelpAndNeedsNoProject(t *testing.T) {
 	}
 	if listResult.ExitCode != apperrors.ExitCodeSuccess {
 		t.Errorf("list must work with no project, got %d: %s", listResult.ExitCode, listResult.Stderr)
+	}
+}
+
+// F03: `forge recipes list` over a library that cannot be read exits 1 and prints nothing.
+func TestRecipesListFailsWhenTheLibraryCannotBeRead(t *testing.T) {
+	recipeRepository := repositories.NewRecipeRepository(fstest.MapFS{}, "recipes")
+	lockRepository := repositories.NewLockRepository(storage.NewMemoryFileStore())
+	brokenService := services.NewRecipeService(recipeRepository, lockRepository, testutil.DiscardLogger())
+
+	result := runCommandForTest(t, newRecipesCommand(brokenService), "", "list")
+
+	if result.ExitCode != apperrors.ExitCodeInternalError || result.Stdout != "" {
+		t.Errorf("expected exit 1 and empty stdout, got %d and %q", result.ExitCode, result.Stdout)
 	}
 }
