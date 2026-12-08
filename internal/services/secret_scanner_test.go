@@ -1,6 +1,7 @@
 package services
 
 import (
+	"bytes"
 	"math"
 	"os"
 	"path/filepath"
@@ -9,6 +10,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"harness_cli/internal/logger"
 	"harness_cli/internal/models"
 )
 
@@ -429,6 +431,18 @@ func TestRedactTextIsIdempotent(t *testing.T) {
 	if gluedTwice := RedactText(gluedOnce, scanner); gluedOnce != gluedTwice {
 		t.Errorf("glued keys: not idempotent: %q then %q", gluedOnce, gluedTwice)
 	}
+	manyGluedText := "x " + strings.Repeat(secretFixtureGoogleKey(), 5) + " y"
+	manyGluedOnce := RedactText(manyGluedText, scanner)
+	if strings.Contains(manyGluedOnce, "AI"+"za") {
+		t.Errorf("a key in a chain of five glued Google keys leaked: %q", manyGluedOnce)
+	}
+	if manyGluedTwice := RedactText(manyGluedOnce, scanner); manyGluedOnce != manyGluedTwice {
+		t.Errorf("five glued keys: not idempotent: %q then %q", manyGluedOnce, manyGluedTwice)
+	}
+	endlessGluedOnce := RedactText(strings.Repeat(secretFixtureGoogleKey(), 40), scanner)
+	if endlessGluedOnce != RedactionMarker {
+		t.Errorf("a chain longer than the pass limit must be hidden whole, got %q", endlessGluedOnce)
+	}
 	plainPassword := "hunter2" + "hunter2"
 	afterMarkerOnce := RedactText("password=[REDACTED]"+plainPassword, scanner)
 	if strings.Contains(afterMarkerOnce, plainPassword) {
@@ -436,6 +450,23 @@ func TestRedactTextIsIdempotent(t *testing.T) {
 	}
 	if afterMarkerTwice := RedactText(afterMarkerOnce, scanner); afterMarkerOnce != afterMarkerTwice {
 		t.Errorf("value after marker: not idempotent: %q then %q", afterMarkerOnce, afterMarkerTwice)
+	}
+}
+
+// R13 (review F01): the log handler hides a key glued after a Google key, like RedactText does.
+func TestRedactingLoggerHidesKeyGluedAfterGoogleKey(t *testing.T) {
+	var buffer bytes.Buffer
+	gluedKeys := secretFixtureGoogleKey() + secretFixtureAnthropicKey()
+	redactingLogger := logger.NewRedactingWithWriter(&buffer, "info", NewSecretScanner())
+
+	redactingLogger.Info("calling "+gluedKeys, "value", gluedKeys)
+
+	logLine := buffer.String()
+	if strings.Contains(logLine, secretFixtureAnthropicKey()) || strings.Contains(logLine, "sk-"+"ant-") {
+		t.Errorf("the glued key leaked into the log: %q", logLine)
+	}
+	if !strings.Contains(logLine, `msg="calling [REDACTED][REDACTED]"`) || !strings.Contains(logLine, "value=[REDACTED][REDACTED]") {
+		t.Errorf("expected the log to match RedactText, got %q", logLine)
 	}
 }
 
