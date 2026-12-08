@@ -139,13 +139,13 @@ func TestIntentServiceReturnsNotFoundWhenThereIsNoIntent(t *testing.T) {
 	}
 }
 
-// existsFailingFileStore keeps files in memory but cannot check whether a file exists.
-type existsFailingFileStore struct {
+// intentExistsFailingFileStore keeps files in memory but cannot check whether a file exists.
+type intentExistsFailingFileStore struct {
 	*storage.MemoryFileStore
 }
 
 // FileExists always fails with the shared fake storage error.
-func (store existsFailingFileStore) FileExists(string) (bool, error) {
+func (store intentExistsFailingFileStore) FileExists(string) (bool, error) {
 	return false, testutil.ErrDiskFull
 }
 
@@ -156,7 +156,7 @@ func TestIntentServiceReturnsLoadingErrorWhenStorageFails(t *testing.T) {
 		fileStore storage.FileStore
 	}{
 		{name: "reading the file fails", fileStore: testutil.UnreadableIntentFileStore{FileStore: storage.NewMemoryFileStore()}},
-		{name: "checking for the file fails", fileStore: existsFailingFileStore{MemoryFileStore: storage.NewMemoryFileStore()}},
+		{name: "checking for the file fails", fileStore: intentExistsFailingFileStore{MemoryFileStore: storage.NewMemoryFileStore()}},
 	}
 
 	for _, testCase := range testCases {
