@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://forge.local/sidecar/protocol/1/sidecar.hello.result.schema.json",
+  "title": "sidecar.hello result",
+  "type": "object",
+  "required": ["protocol_version", "language", "sdk_version", "capabilities"],
+  "properties": {
+    "protocol_version": {"type": "integer", "const": 1},
+    "language": {"enum": ["typescript", "python"]},
+    "sdk_version": {"type": "string"},
+    "capabilities": {"type": "array", "items": {"type": "string"}, "uniqueItems": true}
+  },
+  "additionalProperties": false
+}

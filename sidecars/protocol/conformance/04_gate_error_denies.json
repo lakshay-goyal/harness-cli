@@ -1,0 +1,20 @@
+{
+  "schema_version": 1,
+  "name": "gate_error_denies",
+  "description": "Forge answers the gate request with error -32603; the host denies the tool (fail closed) and the run completes",
+  "requires_capabilities": ["agent.run"],
+  "fake_core": {
+    "events": [],
+    "tool_calls": [{"tool_use_id": "toolu_01", "tool_name": "Write", "input": {"file_path": "src/nodes/draft_post/body.ts", "content": "export {}"}}],
+    "result": {"session_id": "sess-4", "final_text": "The write was denied.", "stop_reason": "completed", "usage": {"model": "claude-opus-5-5", "input_tokens": 10, "output_tokens": 5, "cache_read_tokens": 0, "cache_write_tokens": 0, "cost_usd": 0.0001}}
+  },
+  "steps": [
+    {"from": "forge", "message": {"jsonrpc": "2.0", "id": 1, "method": "sidecar.hello", "params": {"forge_version": "dev", "protocol_version": 1}}},
+    {"from": "sidecar", "message": {"jsonrpc": "2.0", "id": 1, "result": {"protocol_version": 1, "language": "$any_string", "sdk_version": "$any_string", "capabilities": "$any_array"}}},
+    {"from": "forge", "message": {"jsonrpc": "2.0", "id": 2, "method": "agent.run", "params": {"run_id": "run-20261128T090000-a1b2c3", "phase": "build", "profile_name": "builder", "prompt": "Write the node body", "model": "claude-opus-5-5"}}},
+    {"from": "sidecar", "message": {"jsonrpc": "2.0", "id": 1, "method": "gate.decide_tool_call", "params": {"run_id": "run-20261128T090000-a1b2c3", "phase": "build", "profile_name": "builder", "tool_name": "Write", "input_json": {"file_path": "src/nodes/draft_post/body.ts", "content": "export {}"}}}},
+    {"from": "forge", "message": {"jsonrpc": "2.0", "id": 1, "error": {"code": -32603, "message": "$any_string"}}},
+    {"from": "sidecar", "message": {"jsonrpc": "2.0", "method": "agent.event", "params": {"run_id": "run-20261128T090000-a1b2c3", "event": {"at": "$any_timestamp", "run_id": "run-20261128T090000-a1b2c3", "type": "gate_decision", "data": {"tool_name": "Write", "decision": "deny"}}}}},
+    {"from": "sidecar", "message": {"jsonrpc": "2.0", "id": 2, "result": {"session_id": "sess-4", "final_text": "The write was denied.", "stop_reason": "completed", "usage": {"model": "claude-opus-5-5", "input_tokens": 10, "output_tokens": 5, "cache_read_tokens": 0, "cache_write_tokens": 0, "cost_usd": 0.0001}}}}
+  ]
+}

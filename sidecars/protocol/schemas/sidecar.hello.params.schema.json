@@ -1,0 +1,11 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://forge.local/sidecar/protocol/1/sidecar.hello.params.schema.json",
+  "title": "sidecar.hello params (Forge → sidecar, always the first message)",
+  "type": "object",
+  "required": ["forge_version", "protocol_version"],
+  "properties": {
+    "forge_version": {"type": "string"},
+    "protocol_version": {"type": "integer", "const": 1}
+  }
+}

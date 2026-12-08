@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://forge.local/sidecar/protocol/1/gate.decide_tool_call.params.schema.json",
+  "title": "gate.decide_tool_call params (sidecar → Forge request, before every tool call)",
+  "type": "object",
+  "required": ["run_id", "phase", "profile_name", "tool_name", "input_json"],
+  "properties": {
+    "run_id": {"type": "string", "minLength": 1},
+    "phase": {"type": "string", "minLength": 1},
+    "profile_name": {"type": "string", "minLength": 1},
+    "tool_name": {"type": "string", "minLength": 1},
+    "input_json": {"type": "object", "description": "The tool input as raw JSON, never base64."},
+    "target_path": {"type": "string"},
+    "effect_class": {"enum": ["read", "write", "external_write", "unknown"]}
+  }
+}

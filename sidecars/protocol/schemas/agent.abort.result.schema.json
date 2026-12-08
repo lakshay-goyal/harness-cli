@@ -1,0 +1,11 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://forge.local/sidecar/protocol/1/agent.abort.result.schema.json",
+  "title": "agent.abort result: true when a running run was aborted",
+  "type": "object",
+  "required": ["aborted"],
+  "properties": {
+    "aborted": {"type": "boolean"}
+  },
+  "additionalProperties": false
+}

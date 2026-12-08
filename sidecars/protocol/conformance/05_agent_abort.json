@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "name": "agent_abort",
+  "description": "agent.run (id 2) waits; agent.abort (id 3) answers aborted true, then the run (id 2) is answered with error -32002",
+  "requires_capabilities": ["agent.run", "agent.abort"],
+  "fake_core": {
+    "events": [],
+    "tool_calls": [],
+    "wait_for_abort": true
+  },
+  "steps": [
+    {"from": "forge", "message": {"jsonrpc": "2.0", "id": 1, "method": "sidecar.hello", "params": {"forge_version": "dev", "protocol_version": 1}}},
+    {"from": "sidecar", "message": {"jsonrpc": "2.0", "id": 1, "result": {"protocol_version": 1, "language": "$any_string", "sdk_version": "$any_string", "capabilities": "$any_array"}}},
+    {"from": "forge", "message": {"jsonrpc": "2.0", "id": 2, "method": "agent.run", "params": {"run_id": "run-20261128T090000-a1b2c3", "phase": "build", "profile_name": "builder", "prompt": "Work until stopped", "model": "claude-opus-5-5"}}},
+    {"from": "forge", "message": {"jsonrpc": "2.0", "id": 3, "method": "agent.abort", "params": {"run_id": "run-20261128T090000-a1b2c3"}}},
+    {"from": "sidecar", "message": {"jsonrpc": "2.0", "id": 3, "result": {"aborted": true}}},
+    {"from": "sidecar", "message": {"jsonrpc": "2.0", "id": 2, "error": {"code": -32002, "message": "$any_string"}}}
+  ]
+}
