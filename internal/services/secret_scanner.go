@@ -1,0 +1,188 @@
+package services
+
+import (
+	"math"
+	"regexp"
+	"sort"
+	"strings"
+
+	"harness_cli/internal/logger"
+	"harness_cli/internal/models"
+)
+
+// RedactionMarker replaces every literal secret in redacted text.
+const RedactionMarker = models.SecretRedactionMarker
+
+const (
+	minimumHighEntropyLength       = 32
+	minimumEntropyBitsPerCharacter = 4.2
+)
+
+// SecretScanner finds literal secrets in text.
+type SecretScanner interface {
+	FindLiteralSecrets(text string) []models.SecretMatch // sorted by Start, merged; nil or empty both mean none
+}
+
+// secretPatternRule is one regular-expression rule of the scanner.
+type secretPatternRule struct {
+	ruleID         string
+	pattern        *regexp.Regexp
+	valueGroup     int  // 0 means the whole match is the secret
+	skipReferences bool // true: a value like "$NAME" or "!command" is not a secret
+}
+
+// literalSecretScanner is the default scanner. It holds its rules, compiled once.
+type literalSecretScanner struct {
+	patternRules []secretPatternRule
+}
+
+// NewSecretScanner builds the default scanner with every rule.
+func NewSecretScanner() SecretScanner {
+	return &literalSecretScanner{patternRules: newSecretPatternRules()}
+}
+
+// FindLiteralSecrets finds every literal secret in the text, sorted by start and merged.
+// It never logs: the logger itself calls it.
+func (scanner *literalSecretScanner) FindLiteralSecrets(text string) []models.SecretMatch {
+	var matches []models.SecretMatch
+	for _, rule := range scanner.patternRules {
+		matches = append(matches, findPatternMatches(rule, text)...)
+	}
+	matches = append(matches, findHighEntropyTokens(text)...)
+	return sortAndMergeMatches(matches)
+}
+
+// RedactText replaces every match with RedactionMarker. A nil scanner means NewSecretScanner().
+func RedactText(text string, scanner SecretScanner) string {
+	if scanner == nil {
+		scanner = NewSecretScanner()
+	}
+	return logger.RedactWithFinder(text, scanner)
+}
+
+// newSecretPatternRules returns the 12 pattern rules in the order the scanner applies them.
+func newSecretPatternRules() []secretPatternRule {
+	return []secretPatternRule{
+		{ruleID: models.SecretRuleAnthropicAPIKey, pattern: regexp.MustCompile(`\bsk-ant-[A-Za-z0-9_-]{20,}`)},
+		{ruleID: models.SecretRuleOpenAIAPIKey, pattern: regexp.MustCompile(`\bsk-(?:proj-|svcacct-|admin-)?[A-Za-z0-9_-]{20,}`)},
+		{ruleID: models.SecretRuleGitHubToken, pattern: regexp.MustCompile(`\b(?:gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,})`)},
+		{ruleID: models.SecretRuleAWSAccessKeyID, pattern: regexp.MustCompile(`\b(?:AKIA|ASIA|ABIA|ACCA)[A-Z2-7]{16}\b`)},
+		{ruleID: models.SecretRuleSlackToken, pattern: regexp.MustCompile(`\bxox[abposr]-[A-Za-z0-9-]{10,}`)},
+		{ruleID: models.SecretRuleGoogleAPIKey, pattern: regexp.MustCompile(`\bAIza[A-Za-z0-9_-]{35}`)},
+		{ruleID: models.SecretRuleStripeSecretKey, pattern: regexp.MustCompile(`\b(?:sk|rk)_(?:test|live|prod)_[A-Za-z0-9]{10,}`)},
+		{ruleID: models.SecretRulePrivateKeyBlock, pattern: regexp.MustCompile(`-----BEGIN[ A-Z0-9_-]{0,100}PRIVATE KEY(?: BLOCK)?-----(?s:.*?)(?:-----END[ A-Z0-9_-]{0,100}PRIVATE KEY(?: BLOCK)?-----|\z)`)},
+		{ruleID: models.SecretRuleJSONWebToken, pattern: regexp.MustCompile(`\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}`)},
+		{ruleID: models.SecretRuleBearerToken, pattern: regexp.MustCompile(`(?i)\bbearer\s+([A-Za-z0-9._~+/-]{16,}=*)`), valueGroup: 1, skipReferences: true},
+		{ruleID: models.SecretRuleURLCredentials, pattern: regexp.MustCompile(`[A-Za-z][A-Za-z0-9+.-]*://[^\s:/@]+:([^\s/@]+)@`), valueGroup: 1, skipReferences: true},
+		{ruleID: models.SecretRuleCredentialAssignment, pattern: regexp.MustCompile(`(?i)\b(?:password|passwd|pwd|secret|token|api[_-]?key|access[_-]?key|private[_-]?key|client[_-]?secret)\b["']?\s*[:=]\s*["']?([^\s"',;]{8,})`), valueGroup: 1, skipReferences: true},
+	}
+}
+
+// findPatternMatches applies one rule to the text and returns the value ranges it finds.
+func findPatternMatches(rule secretPatternRule, text string) []models.SecretMatch {
+	var matches []models.SecretMatch
+	for _, location := range rule.pattern.FindAllStringSubmatchIndex(text, -1) {
+		start := location[rule.valueGroup*2]
+		end := location[rule.valueGroup*2+1]
+		if start < 0 || end <= start {
+			continue
+		}
+		if rule.skipReferences && isReferenceOrMarker(text[start:end]) {
+			continue
+		}
+		matches = append(matches, models.SecretMatch{Rule: rule.ruleID, Start: start, End: end})
+	}
+	return matches
+}
+
+// isReferenceOrMarker says whether a value is "$NAME", "!command" or the redaction marker.
+func isReferenceOrMarker(value string) bool {
+	if strings.HasPrefix(value, "$") || strings.HasPrefix(value, "!") {
+		return true
+	}
+	return value == RedactionMarker
+}
+
+// findHighEntropyTokens finds long, random-looking runs of letters, digits, "+" and "=".
+func findHighEntropyTokens(text string) []models.SecretMatch {
+	var matches []models.SecretMatch
+	runStart := -1
+	for index := 0; index <= len(text); index++ {
+		if index < len(text) && isTokenCharacter(text[index]) {
+			if runStart < 0 {
+				runStart = index
+			}
+			continue
+		}
+		if runStart >= 0 && isHighEntropyToken(text[runStart:index]) {
+			matches = append(matches, models.SecretMatch{Rule: models.SecretRuleHighEntropyString, Start: runStart, End: index})
+		}
+		runStart = -1
+	}
+	return matches
+}
+
+// isTokenCharacter says whether a byte may be part of a high-entropy run.
+func isTokenCharacter(character byte) bool {
+	isLetter := (character >= 'a' && character <= 'z') || (character >= 'A' && character <= 'Z')
+	isDigit := character >= '0' && character <= '9'
+	return isLetter || isDigit || character == '+' || character == '='
+}
+
+// isHighEntropyToken checks length, character mix and entropy.
+func isHighEntropyToken(token string) bool {
+	if len(token) < minimumHighEntropyLength {
+		return false
+	}
+	hasUpper, hasLower, hasDigit := false, false, false
+	for index := 0; index < len(token); index++ {
+		character := token[index]
+		hasUpper = hasUpper || (character >= 'A' && character <= 'Z')
+		hasLower = hasLower || (character >= 'a' && character <= 'z')
+		hasDigit = hasDigit || (character >= '0' && character <= '9')
+	}
+	if !hasUpper || !hasLower || !hasDigit {
+		return false
+	}
+	return shannonEntropy(token) >= minimumEntropyBitsPerCharacter
+}
+
+// shannonEntropy returns the entropy in bits per byte: -sum(p * log2(p)).
+func shannonEntropy(token string) float64 {
+	if token == "" {
+		return 0
+	}
+	counts := map[byte]int{}
+	for index := 0; index < len(token); index++ {
+		counts[token[index]]++
+	}
+	entropy := 0.0
+	for _, count := range counts {
+		probability := float64(count) / float64(len(token))
+		entropy -= probability * math.Log2(probability)
+	}
+	return entropy
+}
+
+// sortAndMergeMatches sorts by start (longer first on ties, earlier rule after that)
+// and merges overlapping or touching matches, keeping the rule of the first.
+func sortAndMergeMatches(matches []models.SecretMatch) []models.SecretMatch {
+	sort.SliceStable(matches, func(left int, right int) bool {
+		if matches[left].Start != matches[right].Start {
+			return matches[left].Start < matches[right].Start
+		}
+		return matches[left].End > matches[right].End
+	})
+	var merged []models.SecretMatch
+	for _, match := range matches {
+		lastIndex := len(merged) - 1
+		if lastIndex >= 0 && match.Start <= merged[lastIndex].End {
+			if match.End > merged[lastIndex].End {
+				merged[lastIndex].End = match.End
+			}
+			continue
+		}
+		merged = append(merged, match)
+	}
+	return merged
+}
