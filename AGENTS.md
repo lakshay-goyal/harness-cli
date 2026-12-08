@@ -25,8 +25,8 @@ still safe to ship. Details are in [`.claude/rules/simple-code.md`](.claude/rule
 - A feature reads like a story: one feature function per user action, steps in order, every check a
   one-line call to its home (requests, guards, apperrors, repositories). Don't spread a feature over many
   files. This beats a spec's section 5 file split. Details: "Features read like a story" in `simple-code.md`.
-- Use only the standard library plus Cobra, unless an ADR in `docs/decisions/` says otherwise.
-- Don't use generics, reflection, goroutines, channels or `init()` unless a spec says why.
+- Use only the standard library, Cobra and `gopkg.in/yaml.v3` (repositories only, ADR 0003), unless an ADR in `docs/decisions/` says otherwise.
+- Don't use generics, reflection or `init()` unless a spec says why. Goroutines, channels and `sync` only where ADR 0005 allows.
 - Never ignore an error. Return it, or turn it into a typed error.
 
 ## 3. Repo map: one kind of code, one home
@@ -34,7 +34,7 @@ still safe to ship. Details are in [`.claude/rules/simple-code.md`](.claude/rule
 | Path | What lives there | Must NOT contain |
 |---|---|---|
 | `cmd/forge/` | `main.go`: calls `cli.Execute` | anything else |
-| `internal/cli/` | Cobra commands, one file per command: `<name>_command.go` | business rules |
+| `internal/cli/` | Cobra commands, one file per command: `<name>_command.go`; each command's constructor takes the service interfaces it calls | business rules |
 | `internal/requests/` | Input structs + `Validate()` (shape rules) | business rules, I/O |
 | `internal/validators/` | Reusable one-rule checks (`RequireNotBlank` …) | domain knowledge |
 | `internal/services/` | Business logic: guards, decisions, logging, typed errors | flag parsing, printing |
@@ -45,8 +45,16 @@ still safe to ship. Details are in [`.claude/rules/simple-code.md`](.claude/rule
 | `internal/mappers/` | `ToXxx` functions: request→model, model→DTO | I/O |
 | `internal/apperrors/` | One `<domain>_errors.go` per domain; every error knows its exit code | `fmt.Errorf` domain errors elsewhere |
 | `internal/app/` | **The factory**: builds every repository and service once | logic |
-| `internal/config/`, `logger/`, `version/` | Settings, the shared `slog` logger, build info | — |
-| `internal/testutil/` | Test helpers (fixed clock, failing store) | production code |
+| `internal/config/`, `logger/`, `version/` | Settings (one `<domain>_config.go` per domain), the shared `slog` logger, build info | — |
+| `internal/testutil/` | Test helpers (fixed clock, failing store; per-domain fakes in `<domain>_fakes.go`) | production code |
+| `internal/adapters/` | Interfaces to things outside the process (agent core, judge, node, web, OS scheduler) and their implementations, including the scripted fakes used by e2e tests | business rules, logging, printing |
+| `internal/sidecar/` | The generic JSON-RPC 2.0 stdio client: start a sidecar, hello/capabilities, calls, notifications, sidecar→Forge requests, shutdown | domain knowledge (no "agent", no "claim") |
+| `internal/assets/` | `//go:embed` files only: JSON Schemas, default profiles, recipes, rubrics, TS runtime + templates, bench tasks, conformance cases. One `<area>_assets.go` per area | logic |
+| `internal/cron/` | Pure functions: parse cron / schedule shorthands, next fire times in a time zone, count runs in a window | I/O |
+| `internal/services/lintrules/` | One L0 rule per file, each implementing `lintrules.Rule` | I/O, logging |
+| `sidecars/protocol/` | The language-neutral protocol: JSON Schemas of every message + conformance transcripts both sidecars must pass | code |
+| `sidecars/typescript/` | The TypeScript sidecar host (Node ≥ 22.18), own `package.json`, own tests | Go |
+| `sidecars/python/` | The Python sidecar host (Python ≥ 3.11), own `pyproject.toml`, own tests | Go |
 | `tests/e2e/` | End-to-end tests against the real binary (`//go:build e2e`) | unit tests |
 | `docs/` | Architecture, testing, **one folder per feature**, ADRs, RFCs | code |
 | `.claude/` | Rules, skills, agents and hooks: how this repo is built | — |
@@ -59,6 +67,11 @@ cli command ──▶ request.Validate() ──▶ service (guards → repositor
                                             └── returns typed errors from apperrors
 cli.Execute prints the error once and exits with err.ExitCode()
 ```
+
+Commands are `new<Action>Command(<domain>Service services.<Domain>Service) *cobra.Command`: a command
+receives the service interfaces it calls, not the whole app. `app.go` builds the services and
+`root_command.go` registers the commands. In a wave program only the `wire-wave-N` spec edits those two
+files (ADR 0006).
 
 Read [`docs/architecture/overview.md`](docs/architecture/overview.md) for the long version.
 
@@ -75,8 +88,9 @@ To add anything, open the matching file of the `project` domain and copy its sha
 | errors | `internal/apperrors/project_errors.go` |
 | a mapper / DTO | `internal/mappers/project_mapper.go`, `internal/dtos/project_status_dto.go` |
 | wiring | `internal/app/app.go` |
-| tests | `internal/services/project_service_test.go`, `internal/cli/cli_test.go`, `tests/e2e/forge_e2e_test.go` |
+| tests | `internal/services/project_service_test.go`, `internal/cli/cli_test.go`, `internal/cli/<name>_command_test.go` (via `runCommandForTest`), `tests/e2e/forge_e2e_test.go` |
 | feature docs | `docs/features/001-project-init/` |
+| a sidecar capability | `docs/architecture/polyglot-sidecars.md` |
 
 There is no second way to do something the repo already does one way.
 
@@ -96,8 +110,11 @@ Full list: [`docs/architecture/naming.md`](docs/architecture/naming.md).
 make build      # ./bin/forge
 make test       # unit + command tests
 make test-e2e   # end-to-end tests with the real binary
+make test-race  # Go tests with the race detector (ADR 0005)
+make test-sidecars  # TypeScript and Python sidecar suites; prints NOT RUN when node or python is missing
+make test-runtime   # tests of the embedded TypeScript runtime; prints NOT RUN when node is missing
 make cover      # coverage, fails below 60%
-make verify     # EVERYTHING: fmt-check, vet, build, test, e2e, cover, lint
+make verify     # EVERYTHING: fmt-check, vet, build, test, test-race, e2e, test-sidecars, test-runtime, cover, lint
 make hooks      # enable the pre-commit hook
 ```
 
