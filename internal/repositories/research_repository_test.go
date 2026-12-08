@@ -60,6 +60,26 @@ func readStoredText(t *testing.T, store storage.FileStore, fileName string) stri
 	return string(data)
 }
 
+// requireFileExists reports whether the file exists and stops the test if the check itself fails.
+func requireFileExists(t *testing.T, store storage.FileStore, fileName string) bool {
+	t.Helper()
+	exists, err := store.FileExists(fileName)
+	if err != nil {
+		t.Fatalf("check %s failed: %v", fileName, err)
+	}
+	return exists
+}
+
+// marshalForCompare turns a value into JSON text and stops the test if that fails.
+func marshalForCompare(t *testing.T, value any) string {
+	t.Helper()
+	data, err := json.Marshal(value)
+	if err != nil {
+		t.Fatalf("marshal failed: %v", err)
+	}
+	return string(data)
+}
+
 func writeStoredText(t *testing.T, store storage.FileStore, fileName string, content string) {
 	t.Helper()
 	if err := store.WriteFile(fileName, []byte(content)); err != nil {
@@ -196,7 +216,7 @@ func TestAppendClaimsWithNoClaimsWritesNothing(t *testing.T) {
 			if store.appendCalls != 0 {
 				t.Errorf("expected no AppendFile call, got %d", store.appendCalls)
 			}
-			exists, _ := store.FileExists(ResearchClaimsFile)
+			exists := requireFileExists(t, store, ResearchClaimsFile)
 			if exists {
 				t.Error("expected claims file not to exist")
 			}
@@ -363,7 +383,7 @@ func TestReplaceClaimsOverwritesTheWholeFile(t *testing.T) {
 	if replaceOne != nil || len(claimsAfterOne) != 1 || claimsAfterOne[0].ID != "C9" {
 		t.Errorf("expected only C9, got %v (err %v)", claimsAfterOne, replaceOne)
 	}
-	exists, _ := store.FileExists(ResearchClaimsFile)
+	exists := requireFileExists(t, store, ResearchClaimsFile)
 	if replaceNone != nil || !exists || readStoredText(t, store, ResearchClaimsFile) != "" {
 		t.Errorf("expected an empty existing file (err %v)", replaceNone)
 	}
@@ -580,7 +600,7 @@ func TestSaveGapsAndReferenceWithNilReturnInvalidInput(t *testing.T) {
 		}
 	}
 	for _, fileName := range []string{ResearchGapsFile, ResearchReferenceFile} {
-		if exists, _ := store.FileExists(fileName); exists {
+		if requireFileExists(t, store, fileName) {
 			t.Errorf("expected %s not to be written", fileName)
 		}
 	}
@@ -646,15 +666,15 @@ func TestResearchTestBuildersRoundTripThroughTheRepository(t *testing.T) {
 		t.Fatalf("find failed: %v %v", gapsError, referenceError)
 	}
 	claim.SchemaVersion = models.CurrentClaimSchemaVersion
-	foundClaimJSON, _ := json.Marshal(foundClaims[0])
-	expectedClaimJSON, _ := json.Marshal(claim)
+	foundClaimJSON := marshalForCompare(t, foundClaims[0])
+	expectedClaimJSON := marshalForCompare(t, claim)
 	if string(foundClaimJSON) != string(expectedClaimJSON) {
 		t.Errorf("claim changed: %s vs %s", foundClaimJSON, expectedClaimJSON)
 	}
-	foundGapsJSON, _ := json.Marshal(foundGaps)
-	expectedGapsJSON, _ := json.Marshal(gapList)
-	foundReferenceJSON, _ := json.Marshal(foundReference)
-	expectedReferenceJSON, _ := json.Marshal(reference)
+	foundGapsJSON := marshalForCompare(t, foundGaps)
+	expectedGapsJSON := marshalForCompare(t, gapList)
+	foundReferenceJSON := marshalForCompare(t, foundReference)
+	expectedReferenceJSON := marshalForCompare(t, reference)
 	if string(foundGapsJSON) != string(expectedGapsJSON) || string(foundReferenceJSON) != string(expectedReferenceJSON) {
 		t.Error("gap list or reference workflow changed in the round trip")
 	}
@@ -814,7 +834,7 @@ func TestClaimCheckedAtWithAnOffsetReadsBackAsTheSameInstant(t *testing.T) {
 func TestFindReferenceAndGapsReturnNonNilListsForStoredEmptyLists(t *testing.T) {
 	store := storage.NewMemoryFileStore()
 	repository := NewResearchRepository(store)
-	writeStoredText(t, store, ResearchReferenceFile, `{"schema_version":1,"steps":[]}`)
+	writeStoredText(t, store, ResearchReferenceFile, `{"schema_version":1,"steps":null}`)
 	writeStoredText(t, store, ResearchGapsFile, `{"schema_version":1,"gaps":null}`)
 
 	foundReference, referenceError := repository.FindReference()
@@ -841,7 +861,7 @@ func TestSaveBriefWithNilBytesWritesAnEmptyFile(t *testing.T) {
 	if err != nil {
 		t.Fatalf("expected no error, got %v", err)
 	}
-	exists, _ := store.FileExists(ResearchBriefFile)
+	exists := requireFileExists(t, store, ResearchBriefFile)
 	if !exists || readStoredText(t, store, ResearchBriefFile) != "" {
 		t.Error("expected an existing empty brief file")
 	}

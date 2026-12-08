@@ -39,6 +39,13 @@ func TestResearchErrorsReportTheirExitAndErrorCodes(t *testing.T) {
 			expectedText: "research/gaps.json has schema_version 2, but this forge reads up to 1 (upgrade forge)",
 		},
 		{
+			name:         "unsupported version with a line number",
+			err:          apperrors.NewErrUnsupportedResearchVersion("research/claims.jsonl", 2, 2, 1),
+			expectedExit: 1,
+			expectedCode: "research_version_unsupported",
+			expectedText: "research/claims.jsonl line 2 has schema_version 2, but this forge reads up to 1 (upgrade forge)",
+		},
+		{
 			name:         "artifact not found",
 			err:          apperrors.NewErrResearchArtifactNotFound("research/reference.json"),
 			expectedExit: 3,
