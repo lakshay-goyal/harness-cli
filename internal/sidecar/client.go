@@ -99,8 +99,9 @@ type sidecarClient struct {
 	stderr       *stderrWriter
 	writeMutex   sync.Mutex // one message is written at a time
 	calls        *pendingCalls
-	readerDone   chan struct{} // closed when the reader goroutine has collected the process
-	hello        HelloResult   // set once, before Start returns
+	// readerDone is closed once when the reader goroutine exits, so Close can wait for it (see ADR 0005).
+	readerDone chan struct{}
+	hello      HelloResult // set once, before Start returns
 }
 
 // Start spawns the sidecar, runs sidecar.hello and checks protocol_version and language.
