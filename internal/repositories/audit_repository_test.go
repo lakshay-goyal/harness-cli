@@ -135,16 +135,18 @@ func TestAuditRepositoryFindReadsVeryLongLines(t *testing.T) {
 
 // T53 (R22, edge case E15): a line that is valid JSON but not an audit entry of version 1 is corrupt.
 func TestAuditRepositoryFindRejectsJSONThatIsNotAnEntry(t *testing.T) {
+	// expectedReason is the ErrAuditEntryInvalid reason, or "" when the line fails as JSON instead.
 	testCases := []struct {
-		name string
-		line string
+		name           string
+		line           string
+		expectedReason string
 	}{
-		{name: "null", line: "null"},
-		{name: "array", line: "[]"},
-		{name: "empty object", line: "{}"},
-		{name: "missing kind", line: `{"schema_version":1,"at":"2026-11-28T09:04:00Z","subject":"x","detail":"y","by":"forge"}`},
-		{name: "newer audit version", line: `{"schema_version":2,"at":"2026-11-28T09:04:00Z","kind":"gate_decision","subject":"x","detail":"y","by":"forge"}`},
-		{name: "missing audit version", line: `{"at":"2026-11-28T09:04:00Z","kind":"gate_decision","subject":"x","detail":"y","by":"forge"}`},
+		{name: "null", line: "null", expectedReason: "schema_version is missing or not 1"},
+		{name: "array", line: "[]", expectedReason: ""},
+		{name: "empty object", line: "{}", expectedReason: "schema_version is missing or not 1"},
+		{name: "missing kind", line: `{"schema_version":1,"at":"2026-11-28T09:04:00Z","subject":"x","detail":"y","by":"forge"}`, expectedReason: "kind is missing"},
+		{name: "newer audit version", line: `{"schema_version":2,"at":"2026-11-28T09:04:00Z","kind":"gate_decision","subject":"x","detail":"y","by":"forge"}`, expectedReason: "schema_version is missing or not 1"},
+		{name: "missing audit version", line: `{"at":"2026-11-28T09:04:00Z","kind":"gate_decision","subject":"x","detail":"y","by":"forge"}`, expectedReason: "schema_version is missing or not 1"},
 	}
 
 	for _, testCase := range testCases {
@@ -156,6 +158,14 @@ func TestAuditRepositoryFindRejectsJSONThatIsNotAnEntry(t *testing.T) {
 			_, err := repository.FindAuditEntries()
 
 			requireAuditCorruptOnLine(t, err, 2)
+			var entryInvalidError *apperrors.ErrAuditEntryInvalid
+			foundEntryInvalid := errors.As(err, &entryInvalidError)
+			if testCase.expectedReason == "" && foundEntryInvalid {
+				t.Errorf("expected a JSON error as the cause, got %v", err)
+			}
+			if testCase.expectedReason != "" && (!foundEntryInvalid || entryInvalidError.Reason != testCase.expectedReason) {
+				t.Errorf("expected ErrAuditEntryInvalid %q as the cause, got %v", testCase.expectedReason, err)
+			}
 		})
 	}
 }

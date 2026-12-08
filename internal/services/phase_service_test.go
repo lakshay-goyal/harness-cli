@@ -97,6 +97,15 @@ func (store readFailingFileStore) ReadFile(relativePath string) ([]byte, error) 
 	return store.MemoryFileStore.ReadFile(relativePath)
 }
 
+// existsFailingFileStore is a memory store whose FileExists always fails, like a permission-denied stat.
+type existsFailingFileStore struct {
+	*storage.MemoryFileStore
+}
+
+func (store existsFailingFileStore) FileExists(string) (bool, error) {
+	return false, fs.ErrPermission
+}
+
 // requireNoError stops the test when a setup or action step failed.
 func requireNoError(t *testing.T, err error, action string) {
 	t.Helper()
@@ -141,6 +150,10 @@ func requirePhaseNotRunning(t *testing.T, err error, phase string, status string
 	if notRunningError.Phase != phase || notRunningError.Status != status {
 		t.Errorf("expected phase %q status %q, got %q %q", phase, status, notRunningError.Phase, notRunningError.Status)
 	}
+	expectedMessage := `phase "` + phase + `" is not running (it is ` + status + `)`
+	if err.Error() != expectedMessage {
+		t.Errorf("expected message %q, got %q", expectedMessage, err.Error())
+	}
 	requireExitCode(t, err, apperrors.ExitCodeGateNotPassed)
 }
 
@@ -168,6 +181,10 @@ func requireGateNotApproved(t *testing.T, err error, latestDecision string) {
 	}
 	if notApprovedError.Gate != "intent_signed" || notApprovedError.Phase != "intake" || notApprovedError.LatestDecision != latestDecision {
 		t.Errorf("expected intent_signed/intake/%q, got %+v", latestDecision, notApprovedError)
+	}
+	expectedMessage := `cannot complete phase "intake": gate "intent_signed" is not approved (latest decision: ` + latestDecision + `)`
+	if err.Error() != expectedMessage {
+		t.Errorf("expected message %q, got %q", expectedMessage, err.Error())
 	}
 	requireExitCode(t, err, apperrors.ExitCodeGateNotPassed)
 }
@@ -832,8 +849,59 @@ func TestRecordGateWhenAuditAppendFailsLeavesStateUnchanged(t *testing.T) {
 	if !errors.Is(err, testutil.ErrDiskFull) {
 		t.Error("expected the storage error to be kept")
 	}
+	if err.Error() != "could not append to the audit log: disk full" {
+		t.Errorf("unexpected message %q", err.Error())
+	}
 	requireExitCode(t, err, apperrors.ExitCodeInternalError)
 	requireStoredBytesUnchanged(t, memoryStore, testStateFileName, stateBefore)
+}
+
+// T34, extended (R21, D13): when the audit append fails, BlockPhase and a StartPhase that marks phases stale
+// return ErrSavingAudit and leave state.json untouched.
+func TestBlockOrStartPhaseWhenAuditAppendFailsLeavesStateUnchanged(t *testing.T) {
+	testCases := []struct {
+		name    string
+		arrange func(t *testing.T, fileStore *storage.MemoryFileStore)
+		act     func(service PhaseService) error
+	}{
+		{
+			name: "BlockPhase",
+			arrange: func(t *testing.T, fileStore *storage.MemoryFileStore) {
+				state := newVersionTwoState("")
+				state.Phases[models.PhaseIntake] = runningPhase(testutil.FixedTime)
+				saveState(t, fileStore, state)
+			},
+			act: func(service PhaseService) error { return service.BlockPhase(models.PhaseIntake, "no sources") },
+		},
+		{
+			name: "StartPhase marking later phases stale",
+			arrange: func(t *testing.T, fileStore *storage.MemoryFileStore) {
+				saveState(t, fileStore, newVersionTwoState(models.PhaseDesign))
+			},
+			act: func(service PhaseService) error { return service.StartPhase(models.PhaseResearch) },
+		},
+	}
+
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			memoryStore := storage.NewMemoryFileStore()
+			testCase.arrange(t, memoryStore)
+			stateBefore := readStoredBytes(t, memoryStore, testStateFileName)
+			service := newTestPhaseService(appendFailingFileStore{MemoryFileStore: memoryStore}, testutil.FixedClock())
+
+			err := testCase.act(service)
+
+			var savingAuditError *apperrors.ErrSavingAudit
+			if !errors.As(err, &savingAuditError) {
+				t.Fatalf("expected ErrSavingAudit, got %v", err)
+			}
+			if !errors.Is(err, testutil.ErrDiskFull) {
+				t.Error("expected the storage error to be kept")
+			}
+			requireExitCode(t, err, apperrors.ExitCodeInternalError)
+			requireStoredBytesUnchanged(t, memoryStore, testStateFileName, stateBefore)
+		})
+	}
 }
 
 // T35 (R24, E12): when state.json cannot be written the service returns ErrSavingProject with the cause.
@@ -1029,6 +1097,23 @@ func TestPhaseServiceWrapsStateReadFailureInLoadingError(t *testing.T) {
 			requireExitCode(t, err, apperrors.ExitCodeInternalError)
 		})
 	}
+}
+
+// T56, extended (R24): when checking for the project itself fails, the service returns ErrLoadingProject with the cause.
+func TestPhaseServiceWrapsProjectCheckFailureInLoadingError(t *testing.T) {
+	fileStore := existsFailingFileStore{MemoryFileStore: newInitializedStore(t)}
+	service := newTestPhaseService(fileStore, testutil.FixedClock())
+
+	_, err := service.CurrentState()
+
+	var loadingError *apperrors.ErrLoadingProject
+	if !errors.As(err, &loadingError) {
+		t.Fatalf("expected ErrLoadingProject, got %v", err)
+	}
+	if !errors.Is(err, fs.ErrPermission) {
+		t.Errorf("expected the cause to be kept, got %v", err)
+	}
+	requireExitCode(t, err, apperrors.ExitCodeInternalError)
 }
 
 // T57 (R22, edge case E16): an audit.jsonl that cannot be read gives ErrLoadingAudit with the cause.
@@ -1477,4 +1562,36 @@ func sameAuditEntry(got models.AuditEntry, want models.AuditEntry) bool {
 	}
 	return got.SchemaVersion == want.SchemaVersion && got.Kind == want.Kind && got.Subject == want.Subject &&
 		got.Detail == want.Detail && got.By == want.By
+}
+
+// Spec §4.5: every phase error carries the machine-readable error code of the contract.
+func TestPhaseErrorsCarryTheContractErrorCodes(t *testing.T) {
+	testCases := []struct {
+		name              string
+		err               error
+		expectedErrorCode string
+	}{
+		{name: "phase out of order", err: apperrors.NewErrPhaseOutOfOrder("build", "design", "stale"), expectedErrorCode: "phase_out_of_order"},
+		{name: "gate not approved", err: apperrors.NewErrGateNotApproved("intent_signed", "intake", "rejected"), expectedErrorCode: "gate_not_approved"},
+		{name: "phase not running", err: apperrors.NewErrPhaseNotRunning("verify", "pending"), expectedErrorCode: "phase_not_running"},
+		{name: "unsupported state version", err: apperrors.NewErrUnsupportedProjectStateVersion(3, 2), expectedErrorCode: "project_state_version_unsupported"},
+		{name: "state corrupt", err: apperrors.NewErrProjectStateCorrupt("not a JSON object"), expectedErrorCode: "project_state_corrupt"},
+		{name: "audit corrupt", err: apperrors.NewErrAuditCorrupt(3, testutil.ErrDiskFull), expectedErrorCode: "audit_corrupt"},
+		{name: "audit entry invalid", err: apperrors.NewErrAuditEntryInvalid("kind is missing"), expectedErrorCode: "audit_entry_invalid"},
+		{name: "saving audit", err: apperrors.NewErrSavingAudit(testutil.ErrDiskFull), expectedErrorCode: "audit_save_failed"},
+		{name: "loading audit", err: apperrors.NewErrLoadingAudit(testutil.ErrDiskFull), expectedErrorCode: "audit_load_failed"},
+	}
+
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			codedError, hasErrorCode := testCase.err.(apperrors.ErrorCoder)
+
+			if !hasErrorCode {
+				t.Fatalf("expected %T to have ErrorCode()", testCase.err)
+			}
+			if codedError.ErrorCode() != testCase.expectedErrorCode {
+				t.Errorf("expected error code %q, got %q", testCase.expectedErrorCode, codedError.ErrorCode())
+			}
+		})
+	}
 }
