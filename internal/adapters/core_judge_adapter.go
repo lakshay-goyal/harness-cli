@@ -2,7 +2,6 @@ package adapters
 
 import (
 	"context"
-	"os"
 
 	"harness_cli/internal/apperrors"
 	"harness_cli/internal/models"
@@ -38,7 +37,7 @@ func (adapter *coreJudgeAdapter) Judge(ctx context.Context, request JudgeRequest
 	if err != nil {
 		return JudgeResult{}, err
 	}
-	defer os.RemoveAll(folder)
+	defer removeJudgeFolder(folder)
 
 	// 3. Run the core once, with no tools and no resumed session.
 	runResult, err := adapter.core.Run(ctx, adapter.buildRunRequest(request, prompt, folder), discardEventSink{})

@@ -340,6 +340,7 @@ func TestCodexJudgeFailuresReturnJudgeFailed(t *testing.T) {
 	}{
 		{name: "last non-blank stderr line", result: adapters.ProcessResult{ExitCode: 1, Stderr: []byte("warn\nNot logged in\n\n")}, expectedExit: 1, expectedDetail: "Not logged in"},
 		{name: "turn.failed with exit 0", result: adapters.ProcessResult{Stdout: []byte(`{"type":"turn.failed","error":{"message":"quota"}}` + "\n")}, expectedExit: 0, expectedDetail: "quota"},
+		{name: "the first failure event wins", result: adapters.ProcessResult{Stdout: []byte(`{"type":"turn.failed","error":{"message":"quota"}}` + "\n" + `{"type":"error","message":"later"}` + "\n")}, expectedExit: 0, expectedDetail: "quota"},
 		{name: "error event with exit 0", result: adapters.ProcessResult{Stdout: []byte(`{"type":"error","message":"stream broke"}` + "\n")}, expectedExit: 0, expectedDetail: "stream broke"},
 		{name: "turn.failed wins over a valid verdict file", result: adapters.ProcessResult{Stdout: []byte(`{"type":"turn.failed","error":{"message":"quota"}}` + "\n")}, verdictFile: true, expectedExit: 0, expectedDetail: "quota"},
 		{name: "non-zero exit wins over a valid verdict file", result: adapters.ProcessResult{ExitCode: 2, Stderr: []byte("late failure\n")}, verdictFile: true, expectedExit: 2, expectedDetail: "late failure"},
@@ -377,11 +378,12 @@ func TestCodexJudgeWithBadVerdictFileReturnsVerdictInvalid(t *testing.T) {
 		name        string
 		writeFile   bool
 		fileContent string
+		reasonPart  string
 	}{
 		{name: "missing file", writeFile: false},
-		{name: "empty file", writeFile: true, fileContent: ""},
-		{name: "not json", writeFile: true, fileContent: "not json"},
-		{name: "array", writeFile: true, fileContent: "[1]"},
+		{name: "empty file", writeFile: true, fileContent: "", reasonPart: "is empty"},
+		{name: "not json", writeFile: true, fileContent: "not json", reasonPart: "not valid JSON"},
+		{name: "array", writeFile: true, fileContent: "[1]", reasonPart: "does not hold a JSON object"},
 		{name: "null", writeFile: true, fileContent: "null"},
 		{name: "byte order mark before the object", writeFile: true, fileContent: "\xef\xbb\xbf{\"score\":4}"},
 		{name: "two objects", writeFile: true, fileContent: `{"a":1} {"b":2}`},
@@ -396,6 +398,9 @@ func TestCodexJudgeWithBadVerdictFileReturnsVerdictInvalid(t *testing.T) {
 			var invalid *apperrors.ErrJudgeVerdictInvalid
 			if !errors.As(err, &invalid) || invalid.Judge != "codex" || invalid.Reason == "" {
 				t.Fatalf("expected ErrJudgeVerdictInvalid with a reason, got %v", err)
+			}
+			if !strings.Contains(invalid.Reason, testCase.reasonPart) {
+				t.Errorf("expected the reason to contain %q, got %q", testCase.reasonPart, invalid.Reason)
 			}
 			if apperrors.ExitCodeFor(err) != apperrors.ExitCodeDependencyUnavailable {
 				t.Errorf("expected exit 9, got %d", apperrors.ExitCodeFor(err))
