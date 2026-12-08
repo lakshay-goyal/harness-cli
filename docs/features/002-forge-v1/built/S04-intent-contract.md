@@ -16,17 +16,17 @@ and `forge intent show|validate`. The commands are built but **not registered ye
 ## Files by layer
 | layer | file | what |
 |---|---|---|
-| model | `internal/models/intent_contract.go` | `IntentContract` and its parts, `AutonomyLevel` L0–L3, trigger and check constants, `IrreversibleActionsSlot`, `IntentDescription` |
+| model | `internal/models/intent_contract.go` | `IntentContract` and its parts, `AutonomyLevel` L0–L3, trigger and check constants, `IrreversibleActionsSlot`, `IntentDescription`, `IntentCheck{Problems, ContentHash}` |
 | model | `internal/models/validation_problem.go` | `ValidationProblem{Path, Message}` |
 | errors | `internal/apperrors/intent_errors.go` | `ErrIntentNotFound` (3), `ErrLoadingIntent` (1), `ErrSavingIntent` (1, for S29), `ErrIntentMalformed` (2), `ErrIntentInvalid` (2), `ErrIntentUnhashable` (2) |
 | assets | `internal/assets/schemas/intent.schema.json`, `internal/assets/intent_schema_assets.go` | JSON Schema 2020-12, `$id` `urn:forge:schema:intent:1`, embedded as `assets.IntentSchemaJSON` |
-| repository | `internal/repositories/intent_repository.go` | `IntentRepository` (`SaveIntent`, `FindIntent`, `IntentExists`, `StorageLocation`), `IntentDecodeError`; strict decode through S02's `decodeYAMLStrict`, written with `encodeYAML` |
-| service | `internal/services/intent_service.go` | `IntentService`: `GetIntent`, `DescribeIntent`, `ValidateIntent` (the feature functions), `CheckIntent`, `IntentHash`; canonical JSON + SHA-256 helpers below them |
+| repository | `internal/repositories/intent_repository.go` | `IntentRepository` (`SaveIntent`, `FindIntent`, `IntentExists`, `StorageLocation`), `IntentDecodeError` (control characters in the decoder's reason become `?`; each `yaml.TypeError` reason is cleaned on its own, so a newline inside a key cannot start a new stderr line); strict decode through S02's `decodeYAMLStrict`, written with `encodeYAML` |
+| service | `internal/services/intent_service.go` | `IntentService`: `GetIntent`, `DescribeIntent`, `CheckIntentFile` (the feature function for `validate`: one load, rules and hash of that same contract, returns `models.IntentCheck`), `ValidateIntent` (spec signature, delegates to `CheckIntentFile`), `CheckIntent` (pure rule run for S29/S64), `IntentHash`; canonical JSON + SHA-256 helpers below them |
 | service | `internal/services/intent_service_guards.go` | `guardIntentExists`, `loadIntent` (not found / malformed / storage → typed errors, logged), `checkIntentRules` and one small function per rule V01–V36 |
 | dto | `internal/dtos/intent_dto.go` | `IntentDTO`, `SuccessCriterionDTO`, `ValidationProblemDTO` |
 | mapper | `internal/mappers/intent_mapper.go` | `ToIntentDTO`, `ToValidationProblemDTOs`, `intentPrintableText` (control characters → `?`), lists never nil, `signed_at` in RFC 3339 UTC |
-| cli | `internal/cli/intent_command.go` | `newIntentCommand(intentService)` (parent) with `show` and `validate`; `requireNoIntentArguments` → `ErrInvalidInput{Field: "arguments"}` |
-| test helper | `internal/testutil/intent_fakes.go` (feature-tdd) | `JobSearchIntentYAML`, `NewJobSearchIntent()`, `UnreadableIntentFileStore` |
+| cli | `internal/cli/intent_command.go` | `newIntentCommand(intentService)` (parent) with `show` (calls `DescribeIntent`) and `validate` (calls only `CheckIntentFile`, D06); `requireNoIntentArguments` → `ErrInvalidInput{Field: "arguments"}` |
+| test helper | `internal/testutil/intent_fakes.go` (feature-tdd) | `JobSearchIntentYAML`, `NewJobSearchIntent()`, `UnreadableIntentFileStore`, `ChangingIntentFileStore` (review F01: counts reads, serves other bytes after the first) |
 
 ## Rules
 - **Reading**: unknown or duplicate keys, a second document, an empty file, wrong value types and alias bombs are
@@ -35,7 +35,7 @@ and `forge intent show|validate`. The commands are built but **not registered ye
   `check: judge` + `rubric: x`; an explicit rubric that differs is malformed.
 - **Writing**: one atomic `WriteFile`; checks always in long form; a source with both a value and settings is refused
   before anything is written. The same contract always gives the same bytes.
-- **Validation** (`forge intent validate`, `CheckIntent`): every problem, in the §4.4 row order, entry by entry inside a
+- **Validation** (`forge intent validate` → `CheckIntentFile`, which reads `intent.yaml` once; `CheckIntent` for a contract in memory): every problem, in the §4.4 row order, entry by entry inside a
   list. Highlights: the owner time zone must load with `time.LoadLocation` and must not be blank, `Local` or a `${…}`
   template; L2 needs `canary_runs ≥ 1`; L3 is refused for each irreversible financial action and when the user never
   answered the `irreversible_actions` slot (`assumed: false`); a `judge` check needs a relative rubric path without `..`;
@@ -66,3 +66,10 @@ Until then: `go test -run 'Intent' ./internal/...`.
 
 ## Tests
 38 of 40 manifest rows green (T01–T28, T31–T40). T29 and T30 are e2e rows handed to S11 (wire-wave-1) by spec §7/§8.
+
+Review round 4 (orchestrator decision 2026-12-09: CheckIntent): `forge intent validate` used to call `ValidateIntent` and
+then `DescribeIntent`, reading the file twice. It now calls the single method `CheckIntentFile() (models.IntentCheck, error)`.
+The method was decided as `CheckIntent()`, but that name already belongs to the spec §4 method
+`CheckIntent(intent) []ValidationProblem` that S29 and S64 call, and Go has no overloading, so it is named `CheckIntentFile`.
+New tests: `TestCheckIntentFileReadsTheFileOnceAndHashesWhatItChecked`, `TestCheckIntentFileReturnsProblemsWithInvalidError`,
+`TestCheckIntentFileLogsTheProblemCount`, `TestIntentValidateReadsTheFileOnce`; `CheckIntentFile` added to T19–T21.
