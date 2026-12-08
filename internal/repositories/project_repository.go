@@ -6,7 +6,9 @@ package repositories
 
 import (
 	"encoding/json"
+	"fmt"
 
+	"harness_cli/internal/apperrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/storage"
 )
@@ -41,17 +43,24 @@ func (repository *projectRepository) SaveProjectState(state *models.ProjectState
 	return repository.fileStore.WriteFile(projectStateFileName, data)
 }
 
-// FindProjectState reads the state file. It returns an fs.ErrNotExist error
-// when there is no file; call ProjectStateExists first to avoid that.
+// FindProjectState reads the state file and upgrades an older version in memory (the
+// file itself is never rewritten here). It returns an fs.ErrNotExist error when there is
+// no file; call ProjectStateExists first to avoid that. Bytes that are not a valid state
+// give ErrProjectStateCorrupt, and a newer version gives ErrUnsupportedProjectStateVersion.
 func (repository *projectRepository) FindProjectState() (*models.ProjectState, error) {
 	data, err := repository.fileStore.ReadFile(projectStateFileName)
 	if err != nil {
 		return nil, err
 	}
 
-	var state models.ProjectState
-	if err := json.Unmarshal(data, &state); err != nil {
+	currentVersionData, err := UpgradeProjectState(data)
+	if err != nil {
 		return nil, err
+	}
+
+	var state models.ProjectState
+	if err := json.Unmarshal(currentVersionData, &state); err != nil {
+		return nil, apperrors.NewErrProjectStateCorrupt(fmt.Sprintf("a field has the wrong type: %v", err))
 	}
 	return &state, nil
 }
