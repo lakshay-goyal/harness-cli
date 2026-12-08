@@ -1,0 +1,16 @@
+# Default agent profile "architect" (spec S08 §4.4). A project may replace it with .forge/profiles/architect.yaml.
+schema_version: 1
+name: architect
+model: claude-opus-5-5
+system_prompt_file: architect.md
+mode: plan
+allowed_tools: [Read, Glob, Grep, Write, Edit]
+write_allowlist:
+  - .forge/spec.yaml
+  - .forge/variants/**
+read_denylist:
+  - .forge/judge/**
+  - .forge/sessions/**
+max_turns: 40
+token_budget: 200000
+external_writes: deny
