@@ -262,25 +262,27 @@ func (client *sidecarCoreFakeClient) closeCalls() int {
 	return client.closeCount
 }
 
-// sidecarCoreFakeStarter hands out one fake client and keeps the handlers it was given.
+// sidecarCoreFakeStarter hands out one fake client and keeps the handlers and the context it was given.
 // startErrors[i] (when not nil) is returned by start number i+1 instead of the client.
 type sidecarCoreFakeStarter struct {
-	mutex       sync.Mutex
-	client      *sidecarCoreFakeClient
-	startErrors []error
-	startCount  int
-	handlers    sidecar.Handlers
+	mutex        sync.Mutex
+	client       *sidecarCoreFakeClient
+	startErrors  []error
+	startCount   int
+	handlers     sidecar.Handlers
+	startContext context.Context // the context of the last start
 }
 
 // Language returns typescript.
 func (starter *sidecarCoreFakeStarter) Language() string { return sidecar.LanguageTypeScript }
 
-// StartSidecar counts the start, keeps the handlers and returns the client or the scripted error.
+// StartSidecar counts the start, keeps the handlers and the context, and returns the client or the scripted error.
 func (starter *sidecarCoreFakeStarter) StartSidecar(ctx context.Context, handlers sidecar.Handlers) (sidecar.Client, error) {
 	starter.mutex.Lock()
 	starter.startCount++
 	startIndex := starter.startCount - 1
 	starter.handlers = handlers
+	starter.startContext = ctx
 	starter.mutex.Unlock()
 
 	if startIndex < len(starter.startErrors) && starter.startErrors[startIndex] != nil {
@@ -300,6 +302,13 @@ func (starter *sidecarCoreFakeStarter) capturedHandlers() sidecar.Handlers {
 	starter.mutex.Lock()
 	defer starter.mutex.Unlock()
 	return starter.handlers
+}
+
+// capturedStartContext returns the context the last start was given, or nil when nothing started.
+func (starter *sidecarCoreFakeStarter) capturedStartContext() context.Context {
+	starter.mutex.Lock()
+	defer starter.mutex.Unlock()
+	return starter.startContext
 }
 
 // requireHandlers returns the captured handlers and stops the test when the adapter gave none.

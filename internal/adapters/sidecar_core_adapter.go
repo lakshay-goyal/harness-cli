@@ -2,7 +2,11 @@ package adapters
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
+	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -50,6 +54,21 @@ const (
 	unknownErrorCode          = "sidecar_error"
 )
 
+// Gate decision words in gate_decision events, and the reasons of the adapter's own denies.
+const (
+	gateDecisionAllow            = "allow"
+	gateDecisionDeny             = "deny"
+	gateDecisionCapture          = "capture"
+	methodField                  = "method"
+	unknownRequestReason         = "is not a request Forge answers"
+	unreadableGateRequestReason  = "the gate request could not be read"
+	inactiveRunGateReason        = "the run is not active"
+	decisionNotRecordedReason    = "the decision could not be recorded"
+	gateMisconfiguredReason      = "no tool-call gate is configured"
+	toolNotAllowedReasonTemplate = "%s is not one of the run's allowed tools"
+	rejectedEventMessageTemplate = "dropped a %q event from the sidecar: %s"
+)
+
 // sidecarCoreAdapter runs agents in a sidecar host. Two mutexes keep it safe (ADR 0005):
 // startMutex guards starting and closing the client; stateMutex guards the active runs and every sink call
 // a handler makes. Handlers run on the sidecar's reader goroutine and never take startMutex, so they can
@@ -77,6 +96,84 @@ type activeRun struct {
 // NewSidecarCoreAdapter returns a core that runs agents in a sidecar host. The sidecar starts on first use.
 func NewSidecarCoreAdapter(starter SidecarStarter, decider ToolCallDecider) ClosableCoreAdapter {
 	return &sidecarCoreAdapter{starter: starter, decider: decider, activeRuns: map[string]*activeRun{}}
+}
+
+// The JSON shapes the sidecar core adapter sends and accepts (S09 §4.2). They use the wire's snake_case names,
+// including the "_json" suffix, so they are kept apart from AgentRunRequest and AgentRunResult.
+
+// agentRunParams are the params of agent.run.
+type agentRunParams struct {
+	RunID            string          `json:"run_id"`
+	Phase            string          `json:"phase"`
+	ProfileName      string          `json:"profile_name"`
+	SystemPrompt     string          `json:"system_prompt,omitempty"`
+	Prompt           string          `json:"prompt"`
+	Model            string          `json:"model"`
+	AllowedTools     []string        `json:"allowed_tools"`   // never null: [] when empty
+	WriteAllowlist   []string        `json:"write_allowlist"` // never null: [] when empty
+	MaxTurns         int             `json:"max_turns,omitempty"`
+	TokenBudget      int             `json:"token_budget,omitempty"`
+	OutputSchemaJSON json.RawMessage `json:"output_schema_json,omitempty"`
+	ResumeSessionID  string          `json:"resume_session_id,omitempty"`
+	WorkingDirectory string          `json:"working_directory"`
+}
+
+// agentRunWireResult is the result of agent.run, and the partial result a host puts in error.data.
+type agentRunWireResult struct {
+	SessionID            string          `json:"session_id"`
+	FinalText            string          `json:"final_text"`
+	StructuredOutputJSON json.RawMessage `json:"structured_output_json,omitempty"`
+	Usage                Usage           `json:"usage"`
+	StopReason           string          `json:"stop_reason"`
+}
+
+// errorWithData is the method S09's remote errors have, which returns the response's error.data.
+type errorWithData interface {
+	ErrorData() json.RawMessage
+}
+
+// agentForkParams are the params of agent.fork.
+type agentForkParams struct {
+	SessionID string `json:"session_id"`
+}
+
+// agentForkWireResult is the result of agent.fork.
+type agentForkWireResult struct {
+	SessionID string `json:"session_id"`
+}
+
+// agentAbortParams are the params of agent.abort.
+type agentAbortParams struct {
+	RunID string `json:"run_id"`
+}
+
+// agentAbortWireResult is the result of agent.abort. aborted false is not a failure.
+type agentAbortWireResult struct {
+	Aborted bool `json:"aborted"`
+}
+
+// agentEventParams are the params of an agent.event notification.
+type agentEventParams struct {
+	RunID string         `json:"run_id"`
+	Event agentWireEvent `json:"event"`
+}
+
+// agentWireEvent is the event inside agent.event. The host's "at" is ignored: the event log stamps it.
+type agentWireEvent struct {
+	RunID string          `json:"run_id"`
+	Type  string          `json:"type"`
+	Data  json.RawMessage `json:"data"`
+}
+
+// gateRequestParams are the params of a gate.decide_tool_call request.
+type gateRequestParams struct {
+	RunID       string          `json:"run_id"`
+	Phase       string          `json:"phase"`
+	ProfileName string          `json:"profile_name"`
+	ToolName    string          `json:"tool_name"`
+	InputJSON   json.RawMessage `json:"input_json"`
+	TargetPath  string          `json:"target_path,omitempty"`
+	EffectClass string          `json:"effect_class,omitempty"`
 }
 
 // Run runs one agent call in the sidecar and sends every event of the run to sink.
@@ -236,6 +333,33 @@ func (adapter *sidecarCoreAdapter) registerRun(run *activeRun, request AgentRunR
 	return nil
 }
 
+// toAgentRunParams turns a run request into agent.run params. The phase comes from the profile, never from the caller.
+func toAgentRunParams(request AgentRunRequest, phase string) agentRunParams {
+	return agentRunParams{
+		RunID:            request.RunID,
+		Phase:            phase,
+		ProfileName:      request.ProfileName,
+		SystemPrompt:     request.SystemPrompt,
+		Prompt:           request.Prompt,
+		Model:            request.Model,
+		AllowedTools:     emptyListWhenNil(request.AllowedTools),
+		WriteAllowlist:   emptyListWhenNil(request.WriteAllowlist),
+		MaxTurns:         request.MaxTurns,
+		TokenBudget:      request.TokenBudget,
+		OutputSchemaJSON: request.OutputSchemaJSON,
+		ResumeSessionID:  request.ResumeSessionID,
+		WorkingDirectory: request.WorkingDirectory,
+	}
+}
+
+// emptyListWhenNil returns an empty list for nil, so the wire gets [] instead of null.
+func emptyListWhenNil(values []string) []string {
+	if values == nil {
+		return []string{}
+	}
+	return values
+}
+
 // unregisterRun removes the run, so no handler touches it again, and returns the first emit failure of a handler.
 func (adapter *sidecarCoreAdapter) unregisterRun(runID string) error {
 	adapter.stateMutex.Lock()
@@ -290,6 +414,31 @@ func resultOutcome(request AgentRunRequest, wireResult agentRunWireResult, langu
 	return runOutcome{result: result, recordedSessionID: result.SessionID}
 }
 
+// toAgentRunResult turns a checked wire result into an AgentRunResult. A blank usage model takes the request's model.
+func toAgentRunResult(wireResult agentRunWireResult, requestModel string) AgentRunResult {
+	return AgentRunResult{
+		SessionID:            wireResult.SessionID,
+		FinalText:            wireResult.FinalText,
+		StructuredOutputJSON: presentJSONOrNil(wireResult.StructuredOutputJSON),
+		Usage:                usageWithModel(wireResult.Usage, requestModel),
+		StopReason:           wireResult.StopReason,
+	}
+}
+
+// presentJSONOrNil returns nil for absent or null JSON, else the JSON unchanged.
+func presentJSONOrNil(rawJSON json.RawMessage) json.RawMessage {
+	if isMissingJSON(rawJSON) {
+		return nil
+	}
+	return rawJSON
+}
+
+// isMissingJSON reports whether raw JSON is absent or the literal null.
+func isMissingJSON(rawJSON json.RawMessage) bool {
+	trimmedJSON := strings.TrimSpace(string(rawJSON))
+	return trimmedJSON == "" || trimmedJSON == "null"
+}
+
 // hostErrorOutcome maps a host error to its stop reason and the error Run returns (rows 5 to 8, R19).
 func hostErrorOutcome(request AgentRunRequest, callError error) runOutcome {
 	var budgetError *apperrors.ErrSidecarBudgetExceeded
@@ -320,6 +469,23 @@ func failedRunOutcome(request AgentRunRequest, callError error, stopReason strin
 		outcome.recordedSessionID = partialResult.SessionID
 	}
 	return outcome
+}
+
+// partialResultFrom reads the partial result a host put in the error's data (-32002/-32003/-32004).
+// It reports false when there is no data, the data cannot be read, or its session id or usage breaks the rules.
+func partialResultFrom(callError error, requestModel string) (AgentRunResult, bool) {
+	var dataError errorWithData
+	if !errors.As(callError, &dataError) {
+		return AgentRunResult{}, false
+	}
+	var wireResult agentRunWireResult
+	if err := json.Unmarshal(dataError.ErrorData(), &wireResult); err != nil {
+		return AgentRunResult{}, false
+	}
+	if partialResultProblem(wireResult) != "" {
+		return AgentRunResult{}, false
+	}
+	return toAgentRunResult(wireResult, requestModel), true
 }
 
 // placeholderSessionID is the session id a run without a usable result is recorded under.
@@ -415,4 +581,180 @@ func errorCodeOf(err error) string {
 		return errorCoder.ErrorCode()
 	}
 	return unknownErrorCode
+}
+
+// What the host may send on its own: agent.event notifications and gate.decide_tool_call requests.
+// Both handlers run on the sidecar's reader goroutine. They hold stateMutex while they look at a run and
+// while they emit to its sink, so the events of one run never overlap (R23). They never take startMutex.
+
+// handlers returns the adapter's own handlers, given to the sidecar when it starts.
+func (adapter *sidecarCoreAdapter) handlers() sidecar.Handlers {
+	return sidecar.Handlers{OnNotification: adapter.handleNotification, OnRequest: adapter.handleRequest}
+}
+
+// handleNotification forwards one host event to its run's sink, or drops or rejects it (R10 to R13).
+func (adapter *sidecarCoreAdapter) handleNotification(method string, params json.RawMessage) {
+	// 1. Only agent.event notifications that can be read are looked at; anything else is dropped (R11).
+	if method != notificationAgentEvent {
+		return
+	}
+	var eventParams agentEventParams
+	if err := json.Unmarshal(params, &eventParams); err != nil {
+		return
+	}
+
+	// 2. Find the run. An unknown run, or one whose sink already failed, gets nothing (R11, R17).
+	adapter.stateMutex.Lock()
+	defer adapter.stateMutex.Unlock()
+	run := adapter.activeRuns[eventParams.RunID]
+	if run == nil || run.sinkError != nil {
+		return
+	}
+
+	// 3. The host's own gate_decision is dropped: Forge records the decision it made itself (R13).
+	if eventParams.Event.Type == EventTypeGateDecision {
+		return
+	}
+
+	// 4. Forward the event, or emit one rejection error instead (R10, R12).
+	event, err := hostEventFor(run.runID, eventParams.Event)
+	if err != nil {
+		stopRunAfterSinkFailure(run, err)
+		return
+	}
+	// A failed emit has already stopped the run, so there is nothing more to do with the error here.
+	_ = emitForRun(run, event)
+}
+
+// handleRequest answers one sidecar request. Only gate.decide_tool_call is answered; it never returns an error.
+func (adapter *sidecarCoreAdapter) handleRequest(method string, params json.RawMessage) (any, error) {
+	if method != requestGateDecideToolCall {
+		return nil, apperrors.NewErrInvalidInput(methodField, fmt.Sprintf("%q %s", method, unknownRequestReason))
+	}
+	return adapter.handleGateRequest(params), nil
+}
+
+// handleGateRequest answers one tool call the agent wants to make (R14 to R16). Every problem is a deny.
+func (adapter *sidecarCoreAdapter) handleGateRequest(params json.RawMessage) models.ToolCallDecision {
+	// 1. A request that cannot be read is denied.
+	var gateParams gateRequestParams
+	if err := json.Unmarshal(params, &gateParams); err != nil {
+		return denyDecision(models.RuleInvalidRequest, unreadableGateRequestReason)
+	}
+
+	// 2. A request for a run that is not active is denied. Nothing is recorded: there is no run to record it in.
+	adapter.stateMutex.Lock()
+	defer adapter.stateMutex.Unlock()
+	run := adapter.activeRuns[gateParams.RunID]
+	if run == nil {
+		return denyDecision(models.RuleInvalidRequest, inactiveRunGateReason)
+	}
+	if run.sinkError != nil {
+		return denyDecision(models.RuleInvalidRequest, decisionNotRecordedReason)
+	}
+
+	// 3. Decide, using the run's own phase and profile.
+	decision := adapter.decideForRun(run, gateParams)
+
+	// 4. Record the decision before answering. A decision that cannot be recorded becomes a deny, and the run stops.
+	if err := emitGateDecision(run, gateParams.ToolName, decision); err != nil {
+		return denyDecision(models.RuleInvalidRequest, decisionNotRecordedReason)
+	}
+	return decision
+}
+
+// decideForRun checks the request against the run, then asks the decider (R14, R15).
+// A capture never allows the tool to run.
+func (adapter *sidecarCoreAdapter) decideForRun(run *activeRun, gateParams gateRequestParams) models.ToolCallDecision {
+	if problem := gateRequestProblem(run, gateParams); problem != "" {
+		return denyDecision(models.RuleInvalidRequest, problem)
+	}
+	if !slices.Contains(run.allowedTools, gateParams.ToolName) {
+		return denyDecision(models.RuleToolNotAllowed, fmt.Sprintf(toolNotAllowedReasonTemplate, gateParams.ToolName))
+	}
+	if adapter.decider == nil {
+		return denyDecision(models.RuleGateMisconfigured, gateMisconfiguredReason)
+	}
+	decision := adapter.decider.DecideToolCall(models.ToolCallRequest{
+		Phase:       run.phase,
+		ProfileName: run.profileName,
+		ToolName:    gateParams.ToolName,
+		InputJSON:   gateParams.InputJSON,
+		TargetPath:  gateParams.TargetPath,
+		EffectClass: gateParams.EffectClass,
+	})
+	if decision.Capture {
+		decision.Allow = false
+	}
+	return decision
+}
+
+// denyDecision is a deny with a rule and a reason. It never captures.
+func denyDecision(rule string, reason string) models.ToolCallDecision {
+	return models.ToolCallDecision{Allow: false, Capture: false, Rule: rule, Reason: reason}
+}
+
+// emitGateDecision records the answer as one gate_decision event. The tool input is never put in the event.
+// The caller holds stateMutex.
+func emitGateDecision(run *activeRun, toolName string, decision models.ToolCallDecision) error {
+	event, err := newEvent(run.runID, EventTypeGateDecision, GateDecisionData{
+		ToolName: toolName, Decision: gateDecisionWord(decision), Reason: decision.Reason,
+	})
+	if err != nil {
+		stopRunAfterSinkFailure(run, err)
+		return err
+	}
+	return emitForRun(run, event)
+}
+
+// gateDecisionWord is capture, allow or deny.
+func gateDecisionWord(decision models.ToolCallDecision) string {
+	if decision.Capture {
+		return gateDecisionCapture
+	}
+	if decision.Allow {
+		return gateDecisionAllow
+	}
+	return gateDecisionDeny
+}
+
+// hostEventFor returns the host event to forward, or the rejection error event that replaces it (R10, R12).
+// Missing or null data is forwarded as {}. The run id and a zero At come from Forge, not the host.
+func hostEventFor(runID string, wireEvent agentWireEvent) (Event, error) {
+	problem := hostEventProblem(runID, wireEvent)
+	if problem != "" {
+		message := fmt.Sprintf(rejectedEventMessageTemplate, firstRunes(wireEvent.Type, maxRejectedTypeRunes), problem)
+		return newEvent(runID, EventTypeError, ErrorData{Message: message, Code: SidecarEventRejectedCode})
+	}
+	data := wireEvent.Data
+	if isMissingJSON(data) {
+		data = json.RawMessage("{}")
+	}
+	return Event{RunID: runID, Type: wireEvent.Type, Data: data}, nil
+}
+
+// firstRunes cuts text to at most limit runes, so a long host value never floods the event log.
+func firstRunes(text string, limit int) string {
+	runes := []rune(text)
+	if len(runes) <= limit {
+		return text
+	}
+	return string(runes[:limit])
+}
+
+// emitForRun sends one event to the run's sink. On failure it stops the run (R17). The caller holds stateMutex.
+func emitForRun(run *activeRun, event Event) error {
+	if err := run.sink.Emit(event); err != nil {
+		stopRunAfterSinkFailure(run, err)
+		return err
+	}
+	return nil
+}
+
+// stopRunAfterSinkFailure keeps the first failure and cancels the pending agent.run call. The caller holds stateMutex.
+func stopRunAfterSinkFailure(run *activeRun, err error) {
+	if run.sinkError == nil {
+		run.sinkError = err
+	}
+	run.cancelCall()
 }
