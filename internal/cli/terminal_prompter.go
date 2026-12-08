@@ -1,0 +1,186 @@
+package cli
+
+import (
+	"bufio"
+	"errors"
+	"io"
+	"os"
+	"strconv"
+	"strings"
+
+	"harness_cli/internal/adapters"
+	"harness_cli/internal/apperrors"
+	"harness_cli/internal/models"
+)
+
+// maxTerminalReasks is how many times a question is asked again after an invalid answer.
+const maxTerminalReasks = 3
+
+// terminalPrompterInitialBufferBytes is the size the line scanner starts with.
+const terminalPrompterInitialBufferBytes = 4096
+
+// TerminalPrompter asks typed questions on a terminal or on piped input. Not safe for concurrent use.
+type TerminalPrompter struct {
+	lineScanner *bufio.Scanner // made once; buffer max = adapters.MaxAnswerTextBytes
+	output      io.Writer
+	echoAnswers bool // true when the input is not an interactive terminal
+}
+
+// NewTerminalPrompter makes a prompter that reads lines from input and writes questions to output.
+// Commands pass command.InOrStdin() and command.OutOrStdout().
+func NewTerminalPrompter(input io.Reader, output io.Writer) *TerminalPrompter {
+	lineScanner := bufio.NewScanner(input)
+	lineScanner.Buffer(make([]byte, 0, terminalPrompterInitialBufferBytes), adapters.MaxAnswerTextBytes)
+	return &TerminalPrompter{
+		lineScanner: lineScanner,
+		output:      output,
+		echoAnswers: !isInteractiveInput(input),
+	}
+}
+
+// Ask writes the question, reads answers until one is valid, and returns it.
+func (prompter *TerminalPrompter) Ask(question models.Question) (models.Answer, error) {
+	// 1. Check the question before writing or reading anything.
+	if err := adapters.CheckQuestion(question); err != nil {
+		return models.Answer{}, err
+	}
+	// 2. Show the question once.
+	if err := prompter.writeText(renderQuestionBlock(question)); err != nil {
+		return models.Answer{}, err
+	}
+	// 3. Ask for an answer; after an invalid one write the reason and ask again.
+	for attempt := 0; attempt <= maxTerminalReasks; attempt++ {
+		answer, reason, err := prompter.askOnce(question)
+		if err != nil {
+			return models.Answer{}, err
+		}
+		if reason == "" {
+			return answer, nil
+		}
+		if attempt == maxTerminalReasks {
+			break
+		}
+		if err := prompter.writeText(renderReasonLine(reason)); err != nil {
+			return models.Answer{}, err
+		}
+	}
+	return models.Answer{}, apperrors.NewErrTooManyInvalidAnswers(question.ID, maxTerminalReasks+1)
+}
+
+// askOnce writes the answer line, reads one line and parses it.
+// A non-empty reason means the line was not a valid answer.
+func (prompter *TerminalPrompter) askOnce(question models.Question) (models.Answer, string, error) {
+	if err := prompter.writeText(renderAnswerLine(question)); err != nil {
+		return models.Answer{}, "", err
+	}
+	line, err := prompter.readLine(question)
+	if err != nil {
+		return models.Answer{}, "", err
+	}
+	if prompter.echoAnswers {
+		if err := prompter.writeText(sanitizeTerminalText(line) + "\n"); err != nil {
+			return models.Answer{}, "", err
+		}
+	}
+	return parseTerminalLine(question, line)
+}
+
+// writeText writes text to the output and turns a failure into ErrWritingPrompt.
+func (prompter *TerminalPrompter) writeText(text string) error {
+	if _, err := io.WriteString(prompter.output, text); err != nil {
+		return apperrors.NewErrWritingPrompt(err)
+	}
+	return nil
+}
+
+// readLine reads the next line (without its line ending) from the one shared scanner.
+func (prompter *TerminalPrompter) readLine(question models.Question) (string, error) {
+	if prompter.lineScanner.Scan() {
+		return prompter.lineScanner.Text(), nil
+	}
+	err := prompter.lineScanner.Err()
+	if err == nil {
+		return "", apperrors.NewErrPromptInputClosed(question.ID)
+	}
+	if errors.Is(err, bufio.ErrTooLong) {
+		return "", apperrors.NewErrInvalidAnswer(question.ID, "", "is longer than 65536 bytes")
+	}
+	return "", apperrors.NewErrReadingPromptInput(err)
+}
+
+// parseTerminalLine turns one typed line into an answer, or into a reason it is not valid.
+func parseTerminalLine(question models.Question, line string) (models.Answer, string, error) {
+	if strings.TrimSpace(line) == "" {
+		defaultAnswer, hasDefault := adapters.DefaultAnswer(question)
+		if hasDefault {
+			return defaultAnswer, "", nil
+		}
+	}
+	texts := adapters.SplitQuestionText(question, line)
+	if question.Kind == models.QuestionKindSingleChoice || question.Kind == models.QuestionKindMultiChoice {
+		numberedTexts, reason := turnOptionNumbersIntoValues(question, texts)
+		if reason != "" {
+			return models.Answer{}, reason, nil
+		}
+		texts = numberedTexts
+	}
+	values, err := adapters.ResolveAnswerTexts(question, texts)
+	if err != nil {
+		return models.Answer{}, reasonOfInvalidAnswer(err), nil
+	}
+	return models.Answer{QuestionID: question.ID, Values: values, UsedDefault: false}, "", nil
+}
+
+// turnOptionNumbersIntoValues replaces each digits-only token by the option at that 1-based position.
+// A token that already matches an option value or label is kept as it is.
+func turnOptionNumbersIntoValues(question models.Question, texts []string) ([]string, string) {
+	convertedTexts := make([]string, 0, len(texts))
+	for _, text := range texts {
+		_, matchesOption := adapters.MatchQuestionOption(question, text)
+		if matchesOption || !isOnlyDigits(strings.TrimSpace(text)) {
+			convertedTexts = append(convertedTexts, text)
+			continue
+		}
+		position, err := strconv.Atoi(strings.TrimSpace(text))
+		if err != nil || position < 1 || position > len(question.Options) {
+			return nil, "pick a number from 1 to " + strconv.Itoa(len(question.Options))
+		}
+		convertedTexts = append(convertedTexts, question.Options[position-1].Value)
+	}
+	return convertedTexts, ""
+}
+
+// isOnlyDigits says whether text is one or more characters 0 to 9.
+func isOnlyDigits(text string) bool {
+	if text == "" {
+		return false
+	}
+	for _, character := range text {
+		if character < '0' || character > '9' {
+			return false
+		}
+	}
+	return true
+}
+
+// reasonOfInvalidAnswer returns the reason text of an ErrInvalidAnswer.
+func reasonOfInvalidAnswer(err error) string {
+	var invalidAnswer *apperrors.ErrInvalidAnswer
+	if errors.As(err, &invalidAnswer) {
+		return invalidAnswer.Reason
+	}
+	return err.Error()
+}
+
+// isInteractiveInput says whether input is a terminal: an *os.File with the character-device mode.
+func isInteractiveInput(input io.Reader) bool {
+	file, isFile := input.(*os.File)
+	if !isFile {
+		return false
+	}
+	fileInfo, err := file.Stat()
+	if err != nil {
+		return false
+	}
+	return fileInfo.Mode()&os.ModeCharDevice != 0
+}
