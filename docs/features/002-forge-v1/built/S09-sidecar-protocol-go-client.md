@@ -32,7 +32,8 @@ No command was added and nothing is wired in `internal/app/app.go` (S17's factor
 
 ## Rules worth knowing
 - One reader goroutine per sidecar, one write mutex, one pending-call mutex, one buffered channel per call, plus one
-  `readerDone` channel that the reader closes once it has waited for the process (ADR 0005).
+  `readerDone` channel that the reader closes once it has waited for the process. ADR 0005 does not list this
+  channel yet; see decision D?? and review finding F02 (open, needs a human).
 - The handlers run on the reader goroutine: they must be quick and must never call the `Client`.
 - Ids start at 1 per process. `sidecar.hello` and `sidecar.shutdown` are always allowed. Other methods must be in the
   hello capabilities, otherwise `ErrCapabilityNotSupported` is returned and nothing is sent.
@@ -56,5 +57,5 @@ whose `requires_capabilities` it does not announce. The Go replay is `internal/s
 
 ## Results
 43/43 manifest rows green (T43 is the `GOOS=windows go vet` command). `make verify`: exit 0; fmt-check, vet, build, test,
-test-race, test-e2e and cover (87.4%) passed; test-sidecars and test-runtime NOT RUN (no tests in those folders yet);
+test-race, test-e2e and cover (87.2%) passed; test-sidecars and test-runtime NOT RUN (no tests in those folders yet);
 lint NOT RUN (golangci-lint is not installed).
