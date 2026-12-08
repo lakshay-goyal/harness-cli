@@ -19,7 +19,28 @@ Docs only. No Go, TypeScript or Python code changed.
 Run the doc checks `dc01` to `dc12` from the manifest (`specs/S01-foundation-docs-adrs.tests.md`), then `make verify`.
 
 ## Doc check results
-dc01 to dc12: all GREEN after the change.
+Driver output (all twelve checks, run after the review fixes):
+
+```
+dc01 GREEN
+dc02 GREEN
+dc03 GREEN
+dc04 GREEN
+dc05 GREEN
+dc06 GREEN
+dc07 GREEN
+dc08 GREEN
+dc09 GREEN
+dc10 GREEN
+dc11 GREEN
+dc12 GREEN
+```
+
+`make verify` (T13): exit 0. fmt-check, vet, build, test, e2e and cover (72.3%) passed. `lint` is NOT RUN (golangci-lint is not installed).
+
+## Left for closeout
+- Q01: `docs/README.md` needs an index row for `polyglot-sidecars.md`.
+- Q02: `.claude/README.md` still lists the old `testing.md` paths; update them to the new scope.
 
 ## Decisions
 - The `.claude/rules/testing.md` frontmatter uses the three new path globs (spec D16).
