@@ -27,7 +27,6 @@ import (
 
 	"harness_cli/internal/apperrors"
 	"harness_cli/internal/logger"
-	"harness_cli/internal/testutil"
 )
 
 // Environment variables that tell the fake what to do.
@@ -471,7 +470,7 @@ func newFakeProcessSpecForRole(t *testing.T, role string, extraEnvironment ...st
 		Env:              environment,
 		HandshakeTimeout: fakeHandshakeTimeout,
 		ShutdownGrace:    fakeShutdownGrace,
-		Logger:           testutil.DiscardLogger(),
+		Logger:           slog.New(slog.DiscardHandler), // not testutil: testutil imports adapters, which imports sidecar
 	}
 }
 
