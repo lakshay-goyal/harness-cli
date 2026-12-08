@@ -1,0 +1,9 @@
+# Names S61 defines (used by S68/S71/S73)
+App fields: VerifyService (S54), MonitorService (S55), VersionService (S56), RecipePromotionService (S60), ForgeFileStore (only if S53 did not add one).
+repositorySet fields: alertRepository, regressionFixtureRepository, versionRepository, proposalRepository, projectEvidenceRepository.
+Helper: addWaveSevenServices(application, builtRepositories) error (after S53's addWaveSixServices); reportPageWriter adapter (S50 → S54 VerifyHTMLWriter).
+Compile targets: addCompileService builds typescript + n8n + agent-sdk via newCompileTargets(application) ([]services.CompileTarget, error).
+root: recipesCommand var + promote; newVerifyCommand, newMonitorCommand, newHistoryCommand, newRollbackCommand.
+Assumed from S53 (wire-wave-6): App.ReportRepository (S21, Forge store), App.ReportRenderService (S50), App.HolisticJudgeService (S48), App.TraceabilityService (S47), App.SpecDiffService (S52), App.DeployService (S51), App.DeployConfig (S51 config.DeployConfig), repositorySet.deploymentRepository, runRepository, App.BuildService (S46), App.AcceptanceService (S49).
+UPDATE after S53 written: no App.ForgeFileStore; forgeFileStore is passed as a parameter (S53 addWaveSixServices(application, builtRepositories, forgeFileStore)). S53 repositorySet has forgeReportRepository, projectReportRepository, deploymentRepository, runRepository, approvalRepository, traceabilityRepository, holisticJudgeRepository, acceptanceRepository. No DeployConfig on App → S61 monitorRunTimeout() helper. e2e helper prepareBuiltXPostingProject (wave_06).
+S68 additions: App.FixLoopService, UpdateService, AdoptService, ClaimRecheckService, BenchRunnerService, BenchScorecardService, CandidateServicesFactory; repositorySet.blockedReportRepository, benchRunRepository; newApplication(..., shared *agentAdapters); candidateServicesFactory.

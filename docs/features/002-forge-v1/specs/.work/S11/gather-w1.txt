@@ -1,0 +1,52 @@
+=== S03-phase-state-machine.md
+190:func NewAuditRepository(fileStore storage.FileStore) AuditRepository
+203:func NewPhaseService(
+--- e2e rows
+| T47 | R03, R25, R27 | e2e (handed to wire-wave-1) | TestStatusShowsPhaseTableAndUpgradesOldStateFile | tests/e2e/wave_01_e2e_test.go (S11) | real binary: `init` then `status --json` has 8 phases; a hand-written v1 `state.json` in `FORGE_DIR` → `status` exit 0 with the table and the file bytes unchanged; `schema_version: 99` → exit 1 |
+=== S04-intent-contract.md
+160:func NewIntentRepository(fileStore storage.FileStore) IntentRepository
+232:func NewIntentService(intentRepository repositories.IntentRepository, logger *slog.Logger) IntentService
+297:func newIntentCommand(intentService services.IntentService) *cobra.Command // parent; adds show + validate
+303:func NewJobSearchIntent() *models.IntentContract // the same contract as a struct, for later specs' tests
+--- e2e rows
+| T29 | R22, R24 | e2e (handed to wire-wave-1) | TestUserCanShowAndValidateAHandWrittenIntent | tests/e2e/wave_01_e2e_test.go (S11) | real binary: write the fixture into `FORGE_DIR/intent.yaml`; `intent show` exit 0 with `Autonomy: L1`; `intent validate` exit 0; file bytes unchanged |
+| T30 | R03, R08 | e2e (handed to wire-wave-1) | TestIntentValidateExitCodesWithTheRealBinary | tests/e2e/wave_01_e2e_test.go (S11) | no file → exit 3; L3 with a financial irreversible action → exit 2 and the V14 line on stdout |
+=== S05-workflow-spec.md
+139:func NewSpecRepository(fileStore storage.FileStore) SpecRepository
+205:func NewSpecService(specRepository repositories.SpecRepository, logger *slog.Logger) SpecService
+253:func NewMemoryStoreWithSpec(t *testing.T, fileName string, path string) storage.FileStore
+305:func newSpecCommand(specService services.SpecService) *cobra.Command // parent; adds show, validate, schema
+--- e2e rows
+| T28 | R20, R21 | e2e (handed to wire-wave-1) | TestUserCanShowAndValidateTheXPostingSpec | tests/e2e/wave_01_e2e_test.go (S11) | real binary: copy `x_posting_valid.yaml` to `FORGE_DIR/spec.yaml`; `spec show` exit 0 lists 6 nodes; `spec validate` exit 0; bytes unchanged |
+| T29 | R19, R21 | e2e (handed to wire-wave-1) | TestSpecSchemaAndValidateExitCodesWithTheRealBinary | tests/e2e/wave_01_e2e_test.go (S11) | `spec schema` output parses as JSON; `spec validate --file broken.yaml` exit 2; no spec → exit 3 |
+=== S06-research-artifacts.md
+164:func NewResearchRepository(fileStore storage.FileStore) ResearchRepository
+234:func NewTestClaim(identifier string, facet string, level string) models.Claim
+236:func NewTestGap(identifier string, severity string, decision string) models.Gap
+238:func NewTestGapList(gaps []models.Gap) *models.GapList
+240:func NewTestReferenceWorkflow() *models.ReferenceWorkflow
+--- e2e rows
+There is no command in this spec, so there is no command test and no e2e row.
+=== S07-core-adapter-contract.md
+173:func NewScriptedCoreAdapter(scriptPath string) (CoreAdapter, error)
+175:func NewScriptedJudgeAdapter(scriptPath string) (JudgeAdapter, error)
+286:func NewEventRepository(fileStore storage.FileStore) EventRepository
+295:func NewSessionRepository(fileStore storage.FileStore) SessionRepository
+313:func NewPassThroughEventRedactor() EventRedactor
+315:func NewEventLogService(eventRepository repositories.EventRepository, sessionRepository repositories.SessionRepository,
+--- e2e rows
+| T33 | R03 | e2e (handed to wire-wave-1) | TestInvalidCoreSettingDoesNotBreakVersion | tests/e2e/wave_01_e2e_test.go | `FORGE_CORE=nope forge version` exits 0 (Q03); a command that builds the core exits 2 naming `FORGE_CORE` |
+=== S08-agent-profiles-tool-gate.md
+248:func NewProfileRepository(forgeFileStore storage.FileStore, embeddedFiles fs.FS) ProfileRepository
+264:func NewProfileService(profileRepository repositories.ProfileRepository, logger *slog.Logger) ProfileService
+283:func NewToolGateService(
+--- e2e rows
+No e2e row: this spec adds no command. The real-binary path is covered when S15/S17 and wiring run an agent.
+=== S09-sidecar-protocol-go-client.md
+--- e2e rows
+No e2e row: this spec adds no command. The real-binary path appears when S15/S17 run an agent through a real host.
+=== S10-cron-schedule.md
+90:func NewScheduleError(expression, field, kind, reason string) error
+97:func NewZoneError(name, reason string, cause error) error
+--- e2e rows
+There are no e2e rows. S10 has no CLI surface, so wire-wave-1 has nothing to add; real-binary checks arrive with the S22, S44 and S51 commands.

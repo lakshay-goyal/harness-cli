@@ -1,0 +1,11 @@
+# S26 findings (path:line)
+- go.mod:3 `go 1.24` → //go:embed available; a directory pattern embeds every file except names starting with `.` or `_`.
+- `internal/` has no `assets/` folder today (ls internal/, 2026-11-28); S02 creates `internal/assets/assets.go` (08-workflow.md:25 Owns), S10 creates `internal/assets/conformance/cron_cases.json` + `conformance_assets.go` (S10 spec §5 rows 10–11).
+- 06-context.md:50 `make verify` chain; :52 Node v24.22.0 local, CI must not assume Node (NOT RUN).
+- 05-architecture.md:31 assets = //go:embed only, one `<area>_assets.go` per area; :68-70 templates discovered by directory; :86 test-runtime NOT RUN rule; :98 default model claude-opus-5-5; §8 (lines ~127-133) fail closed, secrets refs, no live writes before deploy.
+- 06-contracts.md:393-422 generated project layout and runtime exports (S26 rows :410-414); :418 FORGE_NODE_COMMAND (S34).
+- decisions.md:11 D07 zero npm deps, lazy Anthropic/MCP in live mode.
+- S05 spec :136-141 RetryPolicy{On []string ("429","5xx","timeout"), Max int (≥0, :248 W25), Backoff exponential|fixed|none (:86, D13), RespectRetryAfter bool}.
+- PRD 00-prd.md:527 `retry: { on: [429, 5xx], max: 3, backoff: exponential }`; :612 error paths 401/403/404/429 (honors Retry-After)/5xx/timeout/malformed body; :214 trigger fires under a fake clock incl. tz/DST; :411 virtual clock 7 days in ~4 s; :466 write nodes idempotent (S27).
+- S10 spec §4 (S10-cron-schedule.md:56-239): conformance format and case table; R01–R17 :19-38; D03/D04 DST; error fields/kinds :120-128.
+- Prototype (scratchpad s26/proto.ts, Node 24, Intl.DateTimeFormat + ±12h probe + minute binary search for gaps) reproduced every S10 DST/fire case: ny gap/repeat fixed + quarter-hour, Berlin, Lord Howe ±30 min, Apia skipped day, PRD 30-day 60, day-OR 6, every-5-min fall 8640 / spring 8628, every-6-hours gap 5; 224 ms total.

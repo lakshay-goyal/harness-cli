@@ -1,0 +1,15 @@
+# S11 findings
+- internal/app/app.go:20-24 App{Config, Logger, ProjectService}; :27-31 NewApp builds LocalFileStore + logger.New; :35-46 NewAppWithDependencies. S02 §4.7 adds ProjectFileStore and (appConfig, forgeFileStore, projectFileStore, appLogger).
+- internal/cli/root_command.go:20-24 AddCommand(newVersionCommand(), newInitCommand(application), newStatusCommand(application)); S02 §4.8 changes to (application.ProjectService).
+- internal/cli/execute.go:23-30 Execute: config.Load → app.NewApp → RunWithApp; :47-50 printErrorAndGetExitCode.
+- internal/cli/cli_test.go:29-31 newTestApp() uses NewAppWithDependencies(config.Config{}, memory store, testutil.DiscardLogger()).
+- tests/e2e/forge_e2e_test.go:22-38 TestMain builds binary once; :41-61 runForgeBinary sets only FORGE_DIR on top of os.Environ().
+- internal/config/config.go:21-37 Load returns ErrInvalidInput for bad FORGE_LOG_LEVEL.
+- Constructors: S03 §4 NewAuditRepository(fileStore), NewPhaseService(projectRepository, auditRepository, logger, currentTime); D17 project ctor unchanged.
+- S04 §4 NewIntentRepository(fileStore), NewIntentService(repo, logger), newIntentCommand(intentService) parent with show+validate; testutil.JobSearchIntentYAML; V14 message.
+- S05 §4 NewSpecRepository(fileStore), NewSpecService(repo, logger), newSpecCommand(specService) parent with show/validate/schema; testutil.SpecTestdata(t, name) []byte; broken_version.yaml → 1 problem W01 exit 2.
+- S06 §4 NewResearchRepository(fileStore); consumers S30/S31/S37.
+- S07 §4 NewEventRepository, NewSessionRepository, NewPassThroughEventRedactor, NewEventLogService(eventRepo, sessionRepo, buildCostRecorder, redactor, logger, clock); BuildCostRecorder{AddBuildCost} satisfied by PhaseService (S03 §4 :275); LoadCoreConfig; NewScripted{Core,Judge}Adapter(path) (…, error); Q03 core loaded only where built.
+- S08 §4 NewProfileRepository(forgeFileStore, assets.ProfileFiles), NewProfileService(repo, logger), NewToolGateService(profileService, ToolGateSettings{ProjectDirectory, ForgeDirectory}, services.ResolveExistingPath, logger); R19 non-absolute → deny all (gate_misconfigured).
+- S09: nothing in app.go (S17 factory). S10: nothing.
+- S02 D20/R21: make verify already runs test-race (S09 Q05 resolved).

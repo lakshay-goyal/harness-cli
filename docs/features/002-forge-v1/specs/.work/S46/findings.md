@@ -1,0 +1,13 @@
+# S46 findings (path:line)
+- internal/services/project_service.go:39-50 constructor with `currentTime func() time.Time`; :52 guard → act → log shape.
+- internal/apperrors/project_errors.go:6-73 error shape; Unwrap on wrappers.
+- internal/storage/file_store.go:16-20 ReadFile/WriteFile/FileExists/RootDirectory; fs.ErrNotExist (:14).
+- internal/testutil/testutil.go:14-22 FixedTime/FixedClock/DiscardLogger; :31 FailingFileStore.
+- S34 spec :84-103 CompileResult{Files, TemplatedFiles, LLMFiles, LLMOwnedFiles, KeptFiles, SpecHash, Checked, NodeVersion}; :150-157 CompileService.Compile(ctx, targetName, outDirectory) ("" = typescript / project store); :29-30 R08-R09 .stub.tmpl LLM-owned, written only when absent; :223-234 body.ts for llm/agent/transform/check/branch, prompts/<id>.md for llm; :47 R26 --check after writing (ErrCompileCheckFailed 6); :112-113 ErrNodeNotInstalled/ErrNodeTooOld 9.
+- S42 spec :64-74 L1RunnerService.RunNodeTests(ctx, nodeIDs) (models.LayerResult, error); NodeTestFilePath(nodeID); D08 (:57) only input/spec/ctx errors returned; D12 (:60) services may take the project FileStore.
+- S07 spec :99-121 AgentRunRequest/AgentRunResult fields; :85-89 StopReason consts; :376-390 EventLogService (EventSink) adds build cost on run_finished (R19 :40); :430 ErrCoreUpstream 9.
+- S08 spec :325-332 ProfileService; :53 D05 builder allowlist `src/nodes/*/body.ts`, `prompts/**`; :56 D08 builder external writes capture; :85 ProfileBuilder.
+- S03 spec :90-140 PhaseBuild, GateBuildCompiled; :290-291 ErrPhaseOutOfOrder/ErrGateNotApproved 5; GateRecord{Gate, Decision, DecidedBy user|verifier, DecidedAt, Note} (06-contracts §5 S03).
+- S05 spec :78 DefaultSpecPath; :100-150 SpecNode{ID, Kind, Uses, Prompt, In, Out.Schema, Rules, Covers}; Schemas map.
+- S21 spec :125-176 LayerResult/NodeResult/CheckFailure; CheckStatus consts.
+- 05-architecture.md §8.2 (fetched/model text is data, quoted in delimited blocks); §9 phase shape.

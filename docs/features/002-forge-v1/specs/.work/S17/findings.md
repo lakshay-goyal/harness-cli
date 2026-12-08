@@ -1,0 +1,22 @@
+# S17 findings (path:line or spec §)
+- go.mod:3 go 1.24 → context.WithoutCancel available.
+- internal/apperrors/validation_errors.go:6-21 ErrInvalidInput{Field, Reason}, NewErrInvalidInput(field, reason), exit 2.
+- internal/apperrors/error_interfaces.go:10,16 ExitCoder/ErrorCoder.
+- internal/testutil/testutil.go:22 DiscardLogger.
+- S07 §4.1: adapters package doc "Adapters speak only Forge types, return raw or classification errors, and never log."
+- S07 §4.1 AgentRunRequest json tags output_schema / structured_output (≠ S09 wire *_json) → S17 owns wire structs.
+- S07 §4.3 event types + payloads; D04 exactly one usage event per run; D14 adapters leave At zero; D20 mutex in adapters; D21 tests in adapters_test.
+- S07 §4.4 scripted emits run_started, events, usage, run_finished; failure session id = ResumeSessionID or scripted-failed-<i>.
+- S07 §4.7 session id pattern ^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$ ; R20 run_finished with bad id → ErrInvalidEvent.
+- S07 §4.8 NewErrCoreUpstream(message) exit 9. Context cancel returned raw.
+- S07 §4.6 config.CoreSidecarTypeScript/CoreSidecarPython/CoreScripted, CoreConfig{Core, ScriptPath, BuilderModel, HelperModel}.
+- S08 §4.1 Profile* consts (seven); §4.2 ToolCallRequest{Phase, ProfileName, ToolName, InputJSON, TargetPath, EffectClass}, ToolCallDecision{Allow, Capture, Rule, Reason}; Rule* consts incl. RuleInvalidRequest, RuleToolNotAllowed.
+- S08 R13/D08: external_write allowed only when phase = deploy. S08 :362 ToolGateService satisfies ToolCallDecider. testutil Allow/DenyAllToolCallDecider.
+- S03 §4 phases: intake research design build verify simulate deploy monitor.
+- S09 §4.2 agent.run params require run_id, phase, profile_name, prompt, model; result session_id, final_text, structured_output_json, usage, stop_reason (no num_turns; additionalProperties false).
+- S09 §4.2 gate.decide_tool_call params run_id, phase, profile_name, tool_name, input_json, target_path, effect_class.
+- S09 §4.4 Start(ctx, spec, handlers); D08 handlers on reader goroutine, quick, must not call the Client. R09 Call refuses methods not in capabilities. R11 cancel → ErrSidecarCallCancelled, deadline → ErrSidecarCallTimedOut, late response dropped. R13 OnRequest error → -32603.
+- S09 §4.8 errors: ErrSidecarUnavailable(Language, Reason, Cause) 9, ErrSidecarProtocolViolation(Language, Reason) 9, ErrSidecarClosed 1, ErrSidecarRunAborted 10, ErrSidecarUpstream(Method, Message) 9, ErrSidecarBudgetExceeded 10, ErrSidecarCallCancelled 10.
+- S09 §4.7 SidecarConfig{Home, HandshakeTimeout}; ProcessSpec example Command ["node", "<home>/typescript/src/main.ts"].
+- S15 work notes: host sends gate.decide_tool_call via PreToolUse hook + canUseTool; plans a gate_decision event and usage dedupe.
+- PRD §5.1 (00-prd.md:106) CoreAdapter: run → events, onToolCall gate, fork, abort. §14 (00-prd.md:802-804) gate fails closed.

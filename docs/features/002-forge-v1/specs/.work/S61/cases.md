@@ -1,0 +1,3 @@
+# S61 cases
+EARS R01–R13 in spec. Edge: NewVerifyService nil dep → exit 1 part "verify ladder"; bad FORGE_DEPLOY_RUN_TIMEOUT → monitor default 30m (S53 fails earlier today; stand-in later); unknown compile target lists agent-sdk, n8n, typescript; agent-sdk on x-posting exit 2; n8n needs no node; HTML writer renders the just-saved latest; same-minute report -2; bad FORGE_JUDGE → judging step fails naming FORGE_JUDGE, forge version 0; FORGE_JUDGE=codex no codex → fell_back true; rollback twice → exit 3; promote with empty answers → pending only.
+Open: Q01 HTML adapter ignores its argument (renders latest); Q02 first version recording (S56 §8) not wiring; Q03 S18 T25 exit 2 vs 9 through S54 R16.

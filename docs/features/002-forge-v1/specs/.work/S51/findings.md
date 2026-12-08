@@ -1,0 +1,19 @@
+# S51 findings (code today + dependency contracts)
+- internal/storage/file_store.go:15-21 FileStore{ReadFile, WriteFile, FileExists, RootDirectory}; S02 adds AppendFile, ListFiles (files only, non-recursive), DeleteFile (06-contracts §5 S02). => runs/ sub-folders cannot be listed: S51 keeps its own index deploy/runs.jsonl.
+- internal/storage/local_file_store.go:39 atomic write temp+rename; :12-13 perms 0755/0644.
+- internal/services/project_service.go:24 interface, :39 constructor (repo, logger, clock), :52 guard→map→save→log. Guards file project_service_guards.go:6,:19.
+- internal/repositories/project_repository.go:15 file const, :18 interface, :36 MarshalIndent save, :46 find, :65 StorageLocation.
+- internal/apperrors/project_errors.go:5-20 error shape (struct, NewErr…, Error, ExitCode, ErrorCode); wrapping :53 Unwrap. validation_errors.go:6 ErrInvalidInput{Field, Reason} exit 2.
+- internal/apperrors/exit_codes.go:16 ExitCodeFor via errors.As; codes 5–10 added by S02 (06-contracts §3).
+- internal/cli/execute.go:48 single error print; init_command.go:16 command shape; status_command.go:26-29 printing.
+- internal/testutil/testutil.go:14 FixedTime 2026-11-28 09:00 UTC, :17 FixedClock, :22 DiscardLogger, :31 FailingFileStore.
+- internal/config/config.go:37 Load(); S02 shared readers readDurationEnvOrDefault, readChoiceEnvOrDefault (REFINEMENTS S02).
+- S03 specs/S03-phase-state-machine.md:93 PhaseDeploy, :112-114 gate consts, :117-122 GateDecisionApproved/GateDeciderVerifier, :279 NewPhaseService; R08 StartPhase guard exit 5; R13 RecordGate needs phase running; R15 ErrGateNotApproved(gate, phase, latestDecision) exit 5.
+- S04 specs/S04-intent-contract.md:30 R13 L3 financial rule; :101 IrreversibleActionsSlot; :111 CanaryRuns; :133 IrreversibleAction{Action, Financial}.
+- S05 specs/S05-workflow-spec.md:100-105 SpecTrigger{Type, Cron, Every, Timezone}; W05/W06 schedule = exactly one of cron/every.
+- S22 specs/S22-cost-projection-pricing.md:24 R07 parse rule: cron, else every; tz else owner_timezone (S51 copies it).
+- S10 specs/S10-cron-schedule.md:74-85 Schedule fields; :22-25 Canonical forms; LoadZone rejects blank/Local.
+- S18 specs/S18-codex-judge-adapter.md:77-101 ProcessRequest/ProcessResult/ProcessRunner{Run, LookPath}; ExitCode -1 when killed.
+- S34 specs/S34-ts-compiler-scaffold.md:143 NewNodeRunner; :298 RunSummary; :318 human node rules; :351 --run-once exits 0/1/3; :355 FORGE_DIR state folder.
+- S27 specs/S27-ts-runtime-effects.md:237-246 RunRecord; :340-375 approvals format; :81 D18 change only pending; :514 one live run at a time is S51's.
+- S13 specs/S13-secrets-redaction.md:119-125 SecretScanner, NewSecretScanner, RedactText(text, scanner).

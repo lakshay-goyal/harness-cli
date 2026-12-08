@@ -1,0 +1,74 @@
+=== S21-verification-report-model.md
+292:func NewReportRepository(fileStore storage.FileStore) ReportRepository
+324:func NewTestVerifyReport() *models.VerifyReport
+326:func NewTestLayers(statuses map[string]models.CheckStatus) map[string]models.LayerResult
+328:func NewTestTraceabilityMatrix() *models.TraceabilityMatrix
+--- e2e rows
+| T24 | R15, R18 | e2e (handed to wire-wave-7) | TestVerifyWritesAReportThatDecodes | tests/e2e/wave_07_e2e_test.go | the first command that saves a report is `forge verify` (S54, wave 7, wired by S61): the real binary leaves exactly one `.forge/reports/verify-<UTC yyyy-mm-ddThh-mm>.json` that decodes as `VerifyReport` with `schema_version` 1 and a verdict from §4.3; a second run in the same minute adds `-2` |
+--- wiring
+- Wiring: nothing to register; wire-wave-3 (S28) adds nothing for S21. The wiring spec that wires S54 (wire-wave-7, S61) builds `repositories.NewReportRepository(<FORGE_DIR FileStore>)` and adds T24.
+
+## 9. Open questions
+=== S22-cost-projection-pricing.md
+109:func NewCostService(pricingJSON []byte, clock func() time.Time) (CostService, error)
+189:func NewCostBudgetRule(projector MonthlyCostProjector) Rule
+--- e2e rows
+| T19 | R14, R19 | e2e (handed to wire-wave-3) | TestLintReportsProjectedCostOverBudget | tests/e2e/forge_e2e_test.go | real binary: `forge lint` on the x-posting spec + job-search intent exits 0; with the budget set to 0.01 exits 6 and prints `error L0-08` |
+--- wiring
+- Wiring (wire-wave-3, §4.8): build `services.NewCostService(assets.ModelPricesJSON, clock)` in `app.go` and add
+  `lintrules.NewCostBudgetRule(costService)` to the rule list. Also add the T19 e2e test.
+- Build cost: S07 already takes it from the SDK's `total_cost_usd`. `PriceUsage` is for callers that only have token counts.
+
+=== S23-lint-policy-rules.md
+9:func NewExternalWriteRule() Rule
+14:func NewAutonomyGateRule() Rule
+25:func NewLiteralSecretsRule(finder LiteralSecretFinder) Rule
+35:func NewRateLimitClaimRule() Rule
+38:func newestClaimDate(claim models.Claim) (time.Time, bool)              // published, else retrieved; 2006-01-02 or 2006-01 (UTC)
+42:func NewTraceabilityRule() Rule
+48:func NewDataEgressRule() Rule
+134:func NewXPostingIntent() *models.IntentContract
+141:func NewXPostingClaims() []models.Claim
+--- e2e rows
+| T21 | R20 | e2e (handed to wire-wave-3) | TestLintCatchesEachSeededPolicyDefect | tests/e2e/forge_e2e_test.go | real binary in `t.TempDir()`: x-posting spec + intent + claims → `forge lint` exit 0; each `lint_l0_0{3,4,5,6,7,9}` file → exit 6 and stdout has `error <rule id>`; the `lint_l0_05` run never prints `sk-ant` |
+--- wiring
+- Wiring (wire-wave-3): add the six constructors of §4.10 to the rule list in `app.go`, and the T21 e2e test.
+
+## 9. Open questions
+=== S24-use-policy-classifier.md
+117:func NewUsePolicyService(
+--- e2e rows
+| T28 | R02 | e2e (handed to wire-wave-4, needs S29's `forge intake`) | TestIntakeRefusesAPurchasedListGoalWithExitCode8 | tests/e2e/wave_04_e2e_test.go | real binary: `forge intake "email my purchased list every day"` exits 8, stderr has `Permitted alternatives`, no `.forge/intent.yaml` |
+| T29 | R07 | e2e (handed to wire-wave-4, needs S29 and `FORGE_CORE=scripted`) | TestIntakeFailsClosedWhenTheClassifierAnswerIsMalformed | tests/e2e/wave_04_e2e_test.go | scripted core returns `{"decision":"allow"}`; exit 9; no `intent.yaml` |
+--- wiring
+- **Wiring (S28 · wire-wave-3)** must build, in `internal/app/app.go`:
+  `services.NewUsePolicyService(coreAdapter, eventLogService, services.UsePolicySettings{RulesJSON: assets.UsePolicyRulesJSON, VerdictSchemaJSON: assets.UsePolicyVerdictSchemaJSON, HelperModel: <S07 core config helper model>}, logger, time.Now)`
+  and expose it as `App.UsePolicyService` for S29. There is no command to register.
+
+## 9. Open questions
+=== S25-intake-slot-engine.md
+91:func NewSlotEngine(catalog models.IntentSlotCatalog) SlotEngine
+--- e2e rows
+| T29 | R03 | e2e (handed to wire-wave-3) | TestForgeStartsWithTheEmbeddedSlotCatalog | tests/e2e/wave_03_e2e_test.go | after S28 loads the catalog in app construction, `forge version` in `t.TempDir()` exits 0 with empty stderr |
+| T30 | R09, R10 | e2e (handed to wire-wave-4 with S29) | TestIntakeWithUseDefaultsRecordsAssumedSlots | tests/e2e/wave_04_e2e_test.go | `forge intake "<goal>" --use-defaults --answers <file>` writes `intent.yaml` whose assumptions include `autonomy` with `assumed: true` |
+--- wiring
+- **Wiring (S28, wire-wave-3) must:** call `services.LoadIntentSlotCatalog(assets.IntentSlotsYAML)`, return its
+  error from app construction, build `services.NewSlotEngine(catalog)`, keep it on `App` as `SlotEngine services.SlotEngine`
+  for S36 to pass to S29's `IntakeService`, and add T29 to `tests/e2e/wave_03_e2e_test.go`. No command to register.
+
+## 9. Open questions
+=== S26-ts-runtime-core.md
+--- e2e rows
+| T43 | R32 | e2e (handed to wire-wave-4, S36, after S34) | forge compile copies the runtime without its tests | tests/e2e/wave_04_e2e_test.go (S36) | the real binary compiles a fixture spec; `src/runtime/` holds `clock.ts`, `cron.ts`, `retry.ts`, `errors.ts`, `llm_client.ts` and no `*.test.ts` |
+--- wiring
+- Wiring: S26 has no command and no service, so wire-wave-3 (S28) registers nothing for it. The binary-level check (T43) needs `forge compile`, so it goes to wire-wave-4 (S36).
+
+## 9. Open questions
+=== S27-ts-runtime-effects.md
+--- e2e rows
+| T50 | R15, R31 | e2e (handed to wire-wave-5, S45, which wires S44 `forge simulate`) | a simulated run of a compiled workflow writes the ledger and no live call | tests/e2e/wave_05_e2e_test.go (S45) | real binary: `forge simulate` on the x-posting fixture → `.forge/sim/<run>/ledger.jsonl` has the posts; no connector process started |
+--- wiring
+- Wiring: S27 has no command and no service. Wire-wave-3 (S28) registers nothing for it; the T50 binary scenario belongs to
+  wire-wave-5 (S45), which wires `forge simulate` (S44).
+
+## 9. Open questions

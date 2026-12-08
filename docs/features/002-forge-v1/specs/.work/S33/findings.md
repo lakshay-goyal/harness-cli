@@ -1,0 +1,13 @@
+# S33 findings (code facts + dependency contracts)
+- module name `harness_cli` (go.mod:1).
+- models shape to copy: const schema version internal/models/project_state.go:10; typed string enum :13-16; struct with json tags :27.
+- service shape: interface internal/services/project_service.go:24; unexported struct :31; constructor New… :39. Guards file internal/services/project_service_guards.go:6.
+- tests: package services internal/services/project_service_test.go:1; helper ctor :16-18; behaviour names :21.
+- existing typed error reused: apperrors.ErrInvalidInput{Field, Reason} internal/apperrors/validation_errors.go:6-9; NewErrInvalidInput(field, reason) :12; exit 2 :20; code "invalid_input" :21.
+- testutil.FixedClock internal/testutil/testutil.go:17, DiscardLogger :22 (not needed: pure service).
+- S04 §4 (specs/S04-intent-contract.md:67-160): AutonomyLevel L0..L3 consts; IntentContract.SuccessCriteria []SuccessCriterion{ID, Text, Check, Rubric}; Budget IntentBudget{LLMUSDPerMonth float64}; CanaryRuns int; IrreversibleActions; testutil.NewJobSearchIntent() :369.
+- S05 §4 (specs/S05-workflow-spec.md:65-170): NodeKind* and NodeEffect* consts; SpecNode fields Kind, Effects, Out.Schema, Rules, OnFail, Human *HumanGate, IdempotencyKey, Retry *RetryPolicy{Max}, RateLimit, Covers, Verify NodeVerify{Fixtures, Assert, Evals(eval_set), Rubric, Thresholds, ContractTests, Mutants, K}; WorkflowSpec.Edges [][2]string, OnError *SpecErrorPolicy{Notify}; rate_limit form `^research://claims/C[1-9][0-9]*$` (W26, :249). Effects blank is allowed by S05 (omitempty).
+- S06 §4 (specs/S06-research-artifacts.md:56-140): Claim{ID, Facet, Level, Status, AppliesTo}; ClaimLevelMust, ClaimFacetLegal, ClaimFacetPlatform, ClaimStatusRejected consts; testutil.NewTestClaim(id, facet, level) :289.
+- S22 §4 (specs/S22-cost-projection-pricing.md:60-170): CostProjection{RunsPerMonth (fire times in 720 h), TotalUSDPerMonth, PricesStale}; ProjectMonthlyCost returns ErrCostNotProjectable for webhook/manual (R12 :29).
+- S23 (wave 3, lint policy) notes: gate bypass via a second path counts as ungated; covering nodes without verify count as uncovered (.work/S23/cases.md:10) → S33 uses the same meanings.
+- 06-contracts §5: `DesignScoringService.ScoreVariant(spec, intent, claims, cost) models.DesignScore` (no error). §2: variants/<x>/score.json owned by S38.

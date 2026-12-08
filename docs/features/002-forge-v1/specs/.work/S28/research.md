@@ -1,0 +1,3 @@
+# S28 research (2026-11-28, no web search needed beyond S11/S20)
+1. Node test runner globs (from S15 Makefile note, REFINEMENTS S15: `node --test "test/**/*.test.ts"`): node --test accepts quoted glob patterns and skips node_modules. adopt: test-runtime runs `node --test "**/*.test.ts"` from internal/assets/typescript.
+2. Template files end in `.tmpl` (S43 §4 `edge.test.ts.tmpl`, 08-workflow S34 `eval_runner.ts.tmpl`), so every `*.test.ts` under internal/assets/typescript is a real test (S26 runtime, S34 project/tests/forge, S43 tests/edges). adopt: one glob, no hand-kept list (05-architecture §3.2 item 8 spirit).

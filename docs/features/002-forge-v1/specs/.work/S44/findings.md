@@ -1,0 +1,21 @@
+# S44 findings (path:line)
+- internal/services/project_service.go:24 interface, :31 struct, :39 constructor with injected clock, :52 guard → map → save → log (shape for SimulationService).
+- internal/apperrors/project_errors.go:6-73 one struct per failure, NewErrXxx, ExitCode/ErrorCode, Unwrap on wrappers (:53, :71).
+- internal/repositories/project_repository.go:18 interface, :31 NewProjectRepository(fileStore).
+- internal/storage/file_store.go:16-20 ReadFile/WriteFile/FileExists/RootDirectory; missing → fs.ErrNotExist (:14). S02 adds AppendFile, ListFiles.
+- internal/testutil/testutil.go:14 FixedTime 2026-11-28 09:00 UTC (a Saturday), :17 FixedClock, :22 DiscardLogger, :31 FailingFileStore.
+- internal/cli/execute.go:48 single error print; internal/cli/init_command.go:16 command shape (S02 refactors to take services).
+- S35 §4.3 (S35 spec :166-199): argv flags --simulate --window <n>h|<n>d --start --run-id --faults --seed 0..4294967295 --project; exit 0 completed / 1 aborted / 2 refused; run dir <project>/.forge/sim/<run-id>/ must not exist (R05 :25).
+- S35 §4.4 (:200-252): fault plan JSON {schema_version 1, seed, faults[{kind 429|timeout|kill, probability | fire+call, connector, operation, retry_after_seconds, timeout_seconds}], approvals}; kill needs fire+call; ≤100 rules.
+- S35 §4.5 (:254-276): transcript line {schema_version, seq, at, type, data}; fire_started data has fire, fire_run_id, scheduled_at.
+- S35 §4.6 (:278-304): summary.json fields (status, window, start, end, time_zone, seed, fires{planned,succeeded,failed}, restarts, faults_injected, ledger{entries, entries_without_key, duplicate_keys}, failures[{fire, fire_run_id, scheduled_at, reason, message}], error).
+- S35 Q10 (:467): S44 decides whether a replay-safe repeat counts as a duplicate. S35 §8 (:445): ledger assertions, notified check, timeline, fault plan writing are S44's.
+- S35 §4.2 (:126-160): ledger run_id is the fire run id (runId R11).
+- S27 §4 (S27 spec :110-127): LedgerEntry {schema_version 1, at, run_id, node_id, connector, operation, effects write|external_write, payload, idempotency_key}.
+- S21 §4 (S21 spec :125-176): LayerResult{Status, Simulation *SimulationResult, Criteria, Notes}; SimulationResult{RunID, Window `sim_window`, Ledger map[string]string, Failures []CheckFailure}; CriterionResult{ID, Status, Note}; CheckFailure{Assertion, Message, NodeID}; CombineCheckStatuses fail > error_infra > unknown > warn > pass.
+- S04 §4 (S04 spec :94-160): CriterionCheckSimulatedClock, SuccessCriterion{ID, Text, Check}, Constraints []string, OwnerTimezone, FailurePolicy{Notify, On}; IntentService.GetIntent (:291) errors ErrIntentNotFound(3)/ErrLoadingIntent(1).
+- S05 §4 (S05 spec :78, :100-150, :261-270): DefaultSpecPath "spec.yaml", GetSpec("") default; SpecTrigger{Type, Cron, Every, Timezone `tz`}; SpecNode{ID, Kind, Uses, Effects, Covers, Verify.Assert}; SpecErrorPolicy.Notify.
+- S03 §4 (S03 spec :90-140, :279-299): PhaseSimulate, GateSimulationAccepted; StartPhase → ErrPhaseOutOfOrder(5); ErrProjectNotFound(3).
+- S10 §4 (S10 spec :88-95): Parse, NextFireTimes, CountFireTimes window (from, until], LoadZone.
+- 06-contracts §5 S34 (:338-345): NodeRunner{Run, CheckVersion}, NodeRunRequest{Directory, Arguments, Environment, Timeout}, NodeRunResult{ExitCode, Stdout, Stderr, Duration}; §3 ErrNodeNotInstalled 9.
+- .work/S34/cases.md: `.stub.tmpl` bodies written only when absent; node missing/old → exit 9.
