@@ -3,6 +3,8 @@ package repositories
 import (
 	"fmt"
 	"regexp"
+	"strings"
+	"unicode"
 
 	"harness_cli/internal/models"
 	"harness_cli/internal/storage"
@@ -10,6 +12,10 @@ import (
 
 // intentFileName is where the intent contract lives inside the forge folder.
 const intentFileName = "intent.yaml"
+
+// decodeReasonControlReplacement stands in for a control character in a decode reason, so text
+// copied from intent.yaml (such as an unknown key) cannot drive the terminal (R26).
+const decodeReasonControlReplacement = "?"
 
 // judgeShorthandPattern matches the PRD §7.1 short form `judge(<rubric>)`; the outer parentheses hold the rubric.
 var judgeShorthandPattern = regexp.MustCompile(`^judge\((.*)\)$`)
@@ -29,9 +35,23 @@ type IntentDecodeError struct {
 	Err error
 }
 
-// Error names the file and gives the reason.
+// Error names the file and gives the reason, with control characters from the file replaced by "?".
 func (decodeError *IntentDecodeError) Error() string {
-	return intentFileName + ": " + decodeError.Err.Error()
+	return intentFileName + ": " + printableDecodeReason(decodeError.Err.Error())
+}
+
+// printableDecodeReason replaces every control character except the newline with "?". The newline
+// stays because the decoder uses it to put each of its reasons on its own line.
+func printableDecodeReason(reason string) string {
+	var builder strings.Builder
+	for _, character := range reason {
+		if unicode.IsControl(character) && character != '\n' {
+			builder.WriteString(decodeReasonControlReplacement)
+			continue
+		}
+		builder.WriteRune(character)
+	}
+	return builder.String()
 }
 
 // Unwrap returns the decoder's or converter's reason.
@@ -201,7 +221,7 @@ func fromNamedSources(listName string, sources []models.NamedSource) ([]map[stri
 		if source.Value != "" && len(source.Settings) > 0 {
 			return nil, fmt.Errorf("%s[%d] %q has both a value and settings", listName, index, source.Name)
 		}
-		if source.Settings != nil {
+		if len(source.Settings) > 0 {
 			entries = append(entries, map[string]any{source.Name: source.Settings})
 			continue
 		}

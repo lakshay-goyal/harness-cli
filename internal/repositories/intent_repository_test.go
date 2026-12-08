@@ -148,6 +148,7 @@ func TestFindIntentRejectsMalformedFiles(t *testing.T) {
 		{name: "wrong value type", content: "schema_version: one\n", expectedReasonParts: []string{"line 1", "cannot unmarshal"}},
 		{name: "a bare scalar instead of a mapping", content: "hello\n", expectedReasonParts: []string{"cannot unmarshal"}},
 		{name: "binary bytes", content: "\x00\x01\x02", expectedReasonParts: []string{"control characters"}},
+		{name: "a key with an escape sequence", content: "\"\\e[2J\": 1\n", expectedReasonParts: []string{"field ?[2J not found"}},
 		{name: "invalid UTF-8", content: "goal: \"\xff\xfe\"\n", expectedReasonParts: []string{"UTF-8"}},
 		{name: "alias bomb in settings", content: aliasBombInIntentSettings(), expectedReasonParts: []string{"excessive aliasing"}},
 		{
@@ -224,6 +225,9 @@ func TestFindIntentRejectsMalformedFiles(t *testing.T) {
 			if !strings.HasPrefix(err.Error(), "intent.yaml: ") {
 				t.Errorf("expected the message to start with \"intent.yaml: \", got %q", err.Error())
 			}
+			if strings.ContainsRune(err.Error(), '\x1b') {
+				t.Errorf("expected no ESC byte in the message, got %q", err.Error())
+			}
 			if testCase.expectedCause != nil && !errors.Is(err, testCase.expectedCause) {
 				t.Errorf("expected the cause %v to be kept, got %v", testCase.expectedCause, err)
 			}
@@ -298,6 +302,24 @@ func TestSaveIntentReturnsTheStorageErrorAndKeepsTheOldFile(t *testing.T) {
 			t.Error("expected nothing to be written")
 		}
 	})
+}
+
+// T02 (R02): a source with a value and an empty settings map keeps its value after a save and a load.
+func TestSaveIntentKeepsTheValueOfASourceWithEmptySettings(t *testing.T) {
+	fileStore := storage.NewMemoryFileStore()
+	intentRepository := NewIntentRepository(fileStore)
+	savedIntent := testutil.NewJobSearchIntent()
+	savedIntent.Inputs[0].Settings = map[string]any{}
+
+	saveError := intentRepository.SaveIntent(savedIntent)
+	loadedIntent, findError := intentRepository.FindIntent()
+
+	if saveError != nil || findError != nil {
+		t.Fatalf("expected no errors, got save %v and find %v", saveError, findError)
+	}
+	if loadedIntent.Inputs[0].Value != "file://resume.pdf" {
+		t.Errorf("expected the value %q to be kept, got %q", "file://resume.pdf", loadedIntent.Inputs[0].Value)
+	}
 }
 
 // T31 (R01, finder E06): Windows line endings and a UTF-8 byte-order mark load the same contract.
