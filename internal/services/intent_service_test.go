@@ -3,6 +3,7 @@ package services
 import (
 	"bytes"
 	"errors"
+	"io/fs"
 	"log/slog"
 	"reflect"
 	"strings"
@@ -183,6 +184,57 @@ func TestIntentServiceReturnsLoadingErrorWhenStorageFails(t *testing.T) {
 				t.Errorf("expected the failure to be logged at error level, got %q", logOutput.String())
 			}
 		})
+	}
+}
+
+// vanishingIntentFileStore says intent.yaml exists, but the file is gone by the time it is read
+// (another process deleted it between the two calls).
+type vanishingIntentFileStore struct {
+	*storage.MemoryFileStore
+}
+
+// FileExists always says the file is there.
+func (store vanishingIntentFileStore) FileExists(string) (bool, error) {
+	return true, nil
+}
+
+// ReadFile always fails the way a deleted file does.
+func (store vanishingIntentFileStore) ReadFile(string) ([]byte, error) {
+	return nil, fs.ErrNotExist
+}
+
+// Review F04 (R03): a file deleted between the existence check and the read is still "not found" (exit 3), not a storage failure.
+func TestIntentServiceReturnsNotFoundWhenTheFileVanishesBeforeTheRead(t *testing.T) {
+	intentService := newTestIntentService(vanishingIntentFileStore{MemoryFileStore: storage.NewMemoryFileStore()})
+
+	_, err := intentService.GetIntent()
+
+	var notFoundError *apperrors.ErrIntentNotFound
+	if !errors.As(err, &notFoundError) {
+		t.Fatalf("expected ErrIntentNotFound, got %v", err)
+	}
+	if apperrors.ExitCodeFor(err) != apperrors.ExitCodeNotFound {
+		t.Errorf("expected exit code %d, got %d", apperrors.ExitCodeNotFound, apperrors.ExitCodeFor(err))
+	}
+}
+
+// Review F04 (spec §5 row 10): ValidateIntent logs "intent validated" with the problem count at info level.
+func TestValidateIntentLogsTheProblemCount(t *testing.T) {
+	brokenYAML := strings.Replace(testutil.JobSearchIntentYAML,
+		`goal: "Apply to remote senior backend roles that fit me, with tailored materials"`, `goal: ""`, 1)
+	brokenYAML = strings.Replace(brokenYAML, "autonomy: L1", "autonomy: L9", 1)
+	brokenYAML = strings.Replace(brokenYAML, "check: judge(rubric/cover-letter.md)", "check: judge()", 1)
+	fileStore := storage.NewMemoryFileStore()
+	writeIntentFileForServiceTest(t, fileStore, brokenYAML)
+	var logOutput bytes.Buffer
+	logger := slog.New(slog.NewTextHandler(&logOutput, nil))
+	intentService := NewIntentService(repositories.NewIntentRepository(fileStore), logger)
+
+	_, _ = intentService.ValidateIntent()
+
+	expectedLogLine := `level=INFO msg="intent validated" problems=3`
+	if !strings.Contains(logOutput.String(), expectedLogLine) {
+		t.Errorf("expected the log to contain %q, got %q", expectedLogLine, logOutput.String())
 	}
 }
 

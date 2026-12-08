@@ -4,6 +4,7 @@ import (
 	"errors"
 	"math"
 	"regexp"
+	"strings"
 	"testing"
 	"time"
 
@@ -227,6 +228,38 @@ func TestIntentHashReturnsUnhashableForNaNSettings(t *testing.T) {
 				t.Errorf("expected exit code %d, got %d", apperrors.ExitCodeInvalidInput, apperrors.ExitCodeFor(err))
 			}
 		})
+	}
+}
+
+// goldenIntentContentHash is the §4.3 hash of the fixture with goal `R&D <x>` and a settings integer above 2^53.
+// It was computed once and cross-checked against an independent canonical JSON encoder (sorted keys,
+// no HTML escaping, numbers kept exactly). A change here means every intent S29 already signed breaks.
+const goldenIntentContentHash = "c64dd42a1a30954b9da31c8320445f766ac34437b4cbd616c00de43e04d37115"
+
+// goldenBigInteger is 2^53 + 1: a float64 cannot hold it, so it survives only when numbers are kept as text.
+const goldenBigInteger int64 = 9007199254740993
+
+// Review F02 (R19, D07): the hash recipe is pinned to a known value, so dropping SetEscapeHTML(false)
+// or UseNumber changes the hash and fails this test.
+func TestIntentHashMatchesThePinnedRecipeValue(t *testing.T) {
+	intentService := newTestIntentService(storage.NewMemoryFileStore())
+	intent := testutil.NewJobSearchIntent()
+	intent.Goal = "R&D <x>"
+	intent.Inputs[1].Settings["max_records"] = goldenBigInteger
+
+	contentHash := hashIntentForTest(t, intentService, intent)
+	canonicalJSON, err := canonicalIntentJSON(intent)
+
+	if contentHash != goldenIntentContentHash {
+		t.Errorf("expected the pinned hash %q, got %q", goldenIntentContentHash, contentHash)
+	}
+	if err != nil {
+		t.Fatalf("expected canonical JSON, got %v", err)
+	}
+	for _, expectedPart := range []string{`"goal":"R&D <x>"`, `"max_records":9007199254740993`} {
+		if !strings.Contains(string(canonicalJSON), expectedPart) {
+			t.Errorf("expected %s in the canonical JSON, got %s", expectedPart, canonicalJSON)
+		}
 	}
 }
 
