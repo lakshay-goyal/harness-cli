@@ -8,6 +8,7 @@ import (
 	"harness_cli/internal/app"
 	"harness_cli/internal/apperrors"
 	"harness_cli/internal/config"
+	"harness_cli/internal/requests"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
 )
@@ -27,9 +28,10 @@ func runForge(application *app.App, arguments ...string) commandResult {
 }
 
 func newTestApp() *app.App {
-	return app.NewAppWithDependencies(config.Config{}, storage.NewMemoryFileStore(), testutil.DiscardLogger())
+	return app.NewAppWithDependencies(config.Config{}, storage.NewMemoryFileStore(), storage.NewMemoryFileStore(), testutil.DiscardLogger())
 }
 
+// T35 (R18): root wiring through RunWithApp still works (existing test, kept).
 func TestInitThenStatusShowsTheProject(t *testing.T) {
 	application := newTestApp()
 
@@ -71,5 +73,78 @@ func TestVersionPrintsTheVersion(t *testing.T) {
 
 	if !strings.HasPrefix(result.standardOutput, "forge ") {
 		t.Errorf("unexpected version output: %q", result.standardOutput)
+	}
+}
+
+// T32 (R18): init built from a service alone creates the project and prints the same line as before.
+func TestInitCommandBuiltFromAServiceCreatesTheProject(t *testing.T) {
+	fileStore := storage.NewMemoryFileStore()
+	projectService := newTestProjectService(fileStore)
+
+	result := runCommandForTest(t, newInitCommand(projectService), "", "demo", "--goal", "post to X")
+
+	if result.ExitCode != apperrors.ExitCodeSuccess {
+		t.Fatalf("expected success, got exit %d and stderr %q", result.ExitCode, result.Stderr)
+	}
+	if result.Stdout != "Created forge project \"demo\" (phase: intake)\n" {
+		t.Errorf("unexpected output %q", result.Stdout)
+	}
+	exists, err := fileStore.FileExists("state.json")
+	if err != nil || !exists {
+		t.Errorf("expected state.json to be saved, got exists=%v err=%v", exists, err)
+	}
+}
+
+// T33 (R18): status built from a service alone prints the same four lines; with no project it exits 3.
+func TestStatusCommandBuiltFromAServiceShowsTheProject(t *testing.T) {
+	t.Run("project exists", func(t *testing.T) {
+		projectService := newTestProjectService(storage.NewMemoryFileStore())
+		if _, err := projectService.InitProject(requests.InitProjectRequest{Name: "demo", Goal: "post to X"}); err != nil {
+			t.Fatalf("init failed: %v", err)
+		}
+
+		result := runCommandForTest(t, newStatusCommand(projectService), "")
+
+		expectedOutput := "Project: demo\nGoal:    post to X\nPhase:   intake\nCreated: 2026-11-28 09:00 UTC\n"
+		if result.ExitCode != apperrors.ExitCodeSuccess || result.Stdout != expectedOutput {
+			t.Errorf("expected exit 0 and %q, got exit %d and %q (stderr %q)", expectedOutput, result.ExitCode, result.Stdout, result.Stderr)
+		}
+	})
+
+	t.Run("no project", func(t *testing.T) {
+		projectService := newTestProjectService(storage.NewMemoryFileStore())
+
+		result := runCommandForTest(t, newStatusCommand(projectService), "")
+
+		if result.ExitCode != apperrors.ExitCodeNotFound {
+			t.Errorf("expected exit code %d, got %d", apperrors.ExitCodeNotFound, result.ExitCode)
+		}
+		if !strings.HasPrefix(result.Stderr, "Error: ") {
+			t.Errorf("expected an error line, got %q", result.Stderr)
+		}
+	})
+}
+
+// T34 (R17): init writes state.json into the forge store only; the App keeps the project store separately.
+func TestInitWritesStateIntoTheForgeStoreNotTheProjectStore(t *testing.T) {
+	forgeFileStore := storage.NewMemoryFileStore()
+	projectFileStore := storage.NewMemoryFileStore()
+	application := app.NewAppWithDependencies(config.Config{}, forgeFileStore, projectFileStore, testutil.DiscardLogger())
+
+	result := runForge(application, "init", "demo")
+
+	if result.exitCode != apperrors.ExitCodeSuccess {
+		t.Fatalf("init failed with %d: %s", result.exitCode, result.errorOutput)
+	}
+	if application.ProjectFileStore != storage.FileStore(projectFileStore) {
+		t.Error("expected App.ProjectFileStore to be the second store")
+	}
+	inForgeStore, forgeError := forgeFileStore.FileExists("state.json")
+	if forgeError != nil || !inForgeStore {
+		t.Errorf("expected state.json in the forge store, got exists=%v err=%v", inForgeStore, forgeError)
+	}
+	projectFiles, listError := projectFileStore.ListFiles("")
+	if listError != nil || len(projectFiles) != 0 {
+		t.Errorf("expected the project store to stay empty, got %q (err %v)", projectFiles, listError)
 	}
 }

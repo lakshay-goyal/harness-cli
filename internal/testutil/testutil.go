@@ -41,3 +41,12 @@ func (FailingFileStore) WriteFile(string, []byte) error { return ErrDiskFull }
 
 // FileExists says no file exists, so the code goes on to try a write.
 func (FailingFileStore) FileExists(string) (bool, error) { return false, nil }
+
+// AppendFile always fails.
+func (FailingFileStore) AppendFile(string, []byte) error { return ErrDiskFull }
+
+// ListFiles always fails.
+func (FailingFileStore) ListFiles(string) ([]string, error) { return nil, ErrDiskFull }
+
+// DeleteFile always fails.
+func (FailingFileStore) DeleteFile(string) error { return ErrDiskFull }
