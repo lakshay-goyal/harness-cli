@@ -52,6 +52,10 @@ func TestScriptedJudgeReplaysMatchesAndFailures(t *testing.T) {
 		if unmatchedError.Kind != "judge" || unmatchedError.Path != scriptPath {
 			t.Errorf("unexpected error fields: %+v", unmatchedError)
 		}
+		expectedMessage := `scripted judge has no entry for rubric "Score style" (script ` + scriptPath + `)`
+		if err.Error() != expectedMessage {
+			t.Errorf("expected message %q, got %q", expectedMessage, err.Error())
+		}
 		if apperrors.ExitCodeFor(err) != apperrors.ExitCodeDependencyUnavailable {
 			t.Errorf("expected exit code 9, got %d", apperrors.ExitCodeFor(err))
 		}
@@ -113,7 +117,7 @@ func TestScriptedJudgeMatchesMaterialsAsRawText(t *testing.T) {
 		expectedModelFamily string
 	}{
 		{name: "raw HTML characters match", materialsJSON: json.RawMessage(`{"note":"<a&b>"}`), expectedModelFamily: "html"},
-		{name: "escaped characters are not decoded first", materialsJSON: json.RawMessage(`{"note":"<a&b>"}`), expectedModelFamily: "fallback"},
+		{name: "escaped characters are not decoded first", materialsJSON: json.RawMessage(`{"note":"\u003ca\u0026b\u003e"}`), expectedModelFamily: "fallback"},
 		{name: "nil materials match only an empty materials_contains", materialsJSON: nil, expectedModelFamily: "fallback"},
 	}
 

@@ -116,11 +116,13 @@ func (adapter *scriptedCoreAdapter) coreEntryMatches(entryIndex int, entry scrip
 }
 
 // entryLacksStructuredOutput reports whether the request asks for structured output that the entry's result does not have.
+// A literal JSON null counts as missing, so `"structured_output": null` is refused too.
 func entryLacksStructuredOutput(entry scriptCoreEntry, request AgentRunRequest) bool {
 	if entry.Result == nil || len(request.OutputSchemaJSON) == 0 {
 		return false
 	}
-	return len(entry.Result.StructuredOutputJSON) == 0
+	structuredOutputText := strings.TrimSpace(string(entry.Result.StructuredOutputJSON))
+	return structuredOutputText == "" || structuredOutputText == "null"
 }
 
 // scriptedRun is what one matched entry replays: the events in order, the result to return and,

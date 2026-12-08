@@ -273,6 +273,18 @@ func TestScriptedCoreStructuredOutputCheckUsesAnyNonEmptySchemaAndSpendsNoUse(t 
 		assertScriptInvalid(t, err, scriptPath, "core entry 0: request asks for structured output but the entry has none", false)
 	})
 
+	t.Run("a null structured output counts as none", func(t *testing.T) {
+		entryWithNullOutput := `{"profile":"builder","result":{"session_id":"sess-1","stop_reason":"completed","structured_output":null}}`
+		scriptPath := writeScriptFile(t, scriptWithCoreEntries(entryWithNullOutput))
+		core := loadCore(t, scriptPath)
+		request := coreRequest("builder", "node: a")
+		request.OutputSchemaJSON = json.RawMessage(`{"type":"object"}`)
+
+		_, err := core.Run(context.Background(), request, &testutil.RecordingEventSink{})
+
+		assertScriptInvalid(t, err, scriptPath, "core entry 0: request asks for structured output but the entry has none", false)
+	})
+
 	t.Run("a refused call does not spend the entry's use", func(t *testing.T) {
 		core := loadCore(t, writeScriptFile(t, scriptWithCoreEntries(coreEntryJSON("builder", "", 1, "sess-once"))))
 		requestWithSchema := coreRequest("builder", "node: a")
