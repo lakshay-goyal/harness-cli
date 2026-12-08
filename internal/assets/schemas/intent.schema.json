@@ -1,0 +1,118 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:forge:schema:intent:1",
+  "title": "Forge Intent Contract",
+  "description": "intent.yaml: what the user wants automated and how success is measured. Version 1. For editors and tools only: Forge checks the rules in Go (forge intent validate), including rules a schema cannot express (unique names and ids, L3 limits, the content hash).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "goal", "owner_timezone", "trigger", "autonomy", "success_criteria", "budget", "failure_policy"],
+  "properties": {
+    "schema_version": { "const": 1 },
+    "goal": { "$ref": "#/$defs/nonBlankString" },
+    "owner_timezone": { "type": "string", "pattern": "^[A-Za-z][A-Za-z0-9_+/-]*$" },
+    "trigger": { "$ref": "#/$defs/trigger" },
+    "inputs": { "$ref": "#/$defs/namedSourceList" },
+    "outputs": { "$ref": "#/$defs/namedSourceList" },
+    "autonomy": { "enum": ["L0", "L1", "L2", "L3"] },
+    "canary_runs": { "type": "integer", "minimum": 0 },
+    "irreversible_actions": { "type": "array", "items": { "$ref": "#/$defs/irreversibleAction" } },
+    "constraints": { "type": "array", "items": { "$ref": "#/$defs/nonBlankString" } },
+    "success_criteria": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/successCriterion" } },
+    "budget": { "$ref": "#/$defs/budget" },
+    "failure_policy": { "$ref": "#/$defs/failurePolicy" },
+    "assumptions": { "type": "array", "items": { "$ref": "#/$defs/assumption" } },
+    "regulated_domain": { "type": "string" },
+    "recipe_id": { "type": "string" },
+    "signature": { "$ref": "#/$defs/signature" }
+  },
+  "$defs": {
+    "nonBlankString": { "type": "string", "pattern": "\\S" },
+    "lowerName": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$" },
+    "trigger": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type"],
+      "properties": {
+        "type": { "enum": ["schedule", "webhook", "poll", "manual"] },
+        "every": { "$ref": "#/$defs/nonBlankString" },
+        "cron": { "type": "string" }
+      }
+    },
+    "namedSourceList": { "type": "array", "items": { "$ref": "#/$defs/namedSource" } },
+    "namedSource": {
+      "description": "One input or output written as a one-key mapping: the key is the name, the value is text (a URI or a description) or a mapping of settings.",
+      "type": "object",
+      "minProperties": 1,
+      "maxProperties": 1,
+      "propertyNames": { "$ref": "#/$defs/lowerName" },
+      "additionalProperties": {
+        "anyOf": [
+          { "type": "string", "minLength": 1 },
+          { "type": "object" }
+        ]
+      }
+    },
+    "irreversibleAction": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["action", "financial"],
+      "properties": {
+        "action": { "$ref": "#/$defs/nonBlankString" },
+        "financial": { "type": "boolean" }
+      }
+    },
+    "successCriterion": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "text", "check"],
+      "properties": {
+        "id": { "type": "string", "pattern": "^SC[1-9][0-9]*$" },
+        "text": { "$ref": "#/$defs/nonBlankString" },
+        "check": {
+          "anyOf": [
+            { "enum": ["deterministic", "judge", "simulated-clock"] },
+            { "type": "string", "pattern": "^judge\\(.*\\)$" }
+          ]
+        },
+        "rubric": { "type": "string", "pattern": "^[^/]", "not": { "pattern": "\\.\\." } }
+      }
+    },
+    "budget": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["llm_usd_per_month"],
+      "properties": {
+        "llm_usd_per_month": { "type": "number", "exclusiveMinimum": 0 }
+      }
+    },
+    "failurePolicy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["notify", "on"],
+      "properties": {
+        "notify": { "$ref": "#/$defs/nonBlankString" },
+        "on": { "type": "array", "minItems": 1, "items": { "type": "string", "pattern": "^[a-z0-9_]+$" } }
+      }
+    },
+    "assumption": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["slot", "value", "assumed"],
+      "properties": {
+        "slot": { "$ref": "#/$defs/lowerName" },
+        "value": { "type": "string" },
+        "assumed": { "type": "boolean" }
+      }
+    },
+    "signature": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["signed_by", "signed_at", "content_hash"],
+      "properties": {
+        "signed_by": { "$ref": "#/$defs/nonBlankString" },
+        "signed_at": { "type": "string", "format": "date-time" },
+        "content_hash": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+      }
+    }
+  }
+}
