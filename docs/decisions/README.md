@@ -9,3 +9,8 @@ Copy [`_template.md`](_template.md) to `NNNN-short-title.md`.
 |---|---|---|
 | 0001 | [Layered packages with a hand-written factory](0001-layered-packages-and-factory.md) | accepted |
 | 0002 | [Cobra + standard library only](0002-cobra-and-standard-library-only.md) | accepted |
+| 0003 | [YAML with gopkg.in/yaml.v3, in repositories only](0003-yaml-v3-in-repositories-only.md) | accepted |
+| 0004 | [Polyglot sidecars over JSON-RPC 2.0 stdio](0004-polyglot-sidecars-json-rpc-stdio.md) | accepted |
+| 0005 | [Concurrency only in three places](0005-bounded-concurrency.md) | accepted |
+| 0006 | [Parallel waves, wire-wave specs and command constructors](0006-parallel-waves-and-wire-wave-specs.md) | accepted |
+| 0007 | [Judges on codex exec, with a Claude fallback](0007-judges-on-codex-with-fallback.md) | accepted |
