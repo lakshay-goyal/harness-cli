@@ -19,13 +19,6 @@ type LiteralSecretFinder interface {
 	FindLiteralSecrets(text string) []models.SecretMatch
 }
 
-// sensitiveKeyNames are attribute keys whose value is always hidden (compared after normalising).
-var sensitiveKeyNames = map[string]bool{
-	"password": true, "passwd": true, "pwd": true, "secret": true, "token": true,
-	"api_key": true, "apikey": true, "access_key": true, "private_key": true,
-	"client_secret": true, "authorization": true, "cookie": true,
-}
-
 // redactingHandler hides secrets in every record before the next handler sees it.
 type redactingHandler struct {
 	next   slog.Handler
@@ -57,7 +50,7 @@ func RedactWithFinder(text string, finder LiteralSecretFinder) string {
 	return builder.String()
 }
 
-// validSortedRanges drops invalid ranges, sorts the rest and merges overlapping or touching ones.
+// validSortedRanges drops invalid ranges, then sorts and merges the rest.
 func validSortedRanges(matches []models.SecretMatch, textLength int) []models.SecretMatch {
 	var valid []models.SecretMatch
 	for _, match := range matches {
@@ -66,14 +59,20 @@ func validSortedRanges(matches []models.SecretMatch, textLength int) []models.Se
 		}
 		valid = append(valid, match)
 	}
-	sort.Slice(valid, func(left int, right int) bool {
-		if valid[left].Start != valid[right].Start {
-			return valid[left].Start < valid[right].Start
+	return MergeSecretMatches(valid)
+}
+
+// MergeSecretMatches sorts matches by start (longer first on ties) and merges overlapping or
+// touching ones, keeping the rule of the first. It is the one merge routine of the repo.
+func MergeSecretMatches(matches []models.SecretMatch) []models.SecretMatch {
+	sort.SliceStable(matches, func(left int, right int) bool {
+		if matches[left].Start != matches[right].Start {
+			return matches[left].Start < matches[right].Start
 		}
-		return valid[left].End > valid[right].End
+		return matches[left].End > matches[right].End
 	})
 	var merged []models.SecretMatch
-	for _, match := range valid {
+	for _, match := range matches {
 		lastIndex := len(merged) - 1
 		if lastIndex >= 0 && match.Start <= merged[lastIndex].End {
 			if match.End > merged[lastIndex].End {
@@ -143,14 +142,14 @@ func redactAttributes(attrs []slog.Attr, finder LiteralSecretFinder) []slog.Attr
 	return redacted
 }
 
-// redactAttribute redacts one attribute: groups are walked, sensitive keys are hidden, text is scanned.
+// redactAttribute redacts one attribute: sensitive keys are hidden whole (groups too), other groups are walked, text is scanned.
 func redactAttribute(attr slog.Attr, finder LiteralSecretFinder) slog.Attr {
 	value := attr.Value.Resolve()
-	if value.Kind() == slog.KindGroup {
-		return slog.Attr{Key: attr.Key, Value: slog.GroupValue(redactAttributes(value.Group(), finder)...)}
-	}
 	if isSensitiveKeyName(attr.Key) {
 		return redactSensitiveValue(attr.Key, value)
+	}
+	if value.Kind() == slog.KindGroup {
+		return slog.Attr{Key: attr.Key, Value: slog.GroupValue(redactAttributes(value.Group(), finder)...)}
 	}
 	return slog.Attr{Key: attr.Key, Value: redactValue(value, finder)}
 }
@@ -185,5 +184,10 @@ func redactValue(value slog.Value, finder LiteralSecretFinder) slog.Value {
 // isSensitiveKeyName says whether an attribute key names a secret ("Api-Key" counts).
 func isSensitiveKeyName(key string) bool {
 	normalised := strings.ReplaceAll(strings.ToLower(key), "-", "_")
-	return sensitiveKeyNames[normalised]
+	switch normalised {
+	case "password", "passwd", "pwd", "secret", "token", "api_key", "apikey", "access_key",
+		"private_key", "client_secret", "authorization", "cookie":
+		return true
+	}
+	return false
 }

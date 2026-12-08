@@ -3,7 +3,6 @@ package services
 import (
 	"math"
 	"regexp"
-	"sort"
 	"strings"
 
 	"harness_cli/internal/logger"
@@ -49,7 +48,7 @@ func (scanner *literalSecretScanner) FindLiteralSecrets(text string) []models.Se
 		matches = append(matches, findPatternMatches(rule, text)...)
 	}
 	matches = append(matches, findHighEntropyTokens(text)...)
-	return sortAndMergeMatches(matches)
+	return logger.MergeSecretMatches(matches)
 }
 
 // RedactText replaces every match with RedactionMarker. A nil scanner means NewSecretScanner().
@@ -100,13 +99,14 @@ func isReferenceOrMarker(value string) bool {
 	if strings.HasPrefix(value, "$") || strings.HasPrefix(value, "!") {
 		return true
 	}
-	return value == RedactionMarker
+	return strings.HasPrefix(value, RedactionMarker)
 }
 
 // findHighEntropyTokens finds long, random-looking runs of letters, digits, "+" and "=".
 func findHighEntropyTokens(text string) []models.SecretMatch {
 	var matches []models.SecretMatch
 	runStart := -1
+	// index == len(text) closes the last run, so the bound is <=, not <.
 	for index := 0; index <= len(text); index++ {
 		if index < len(text) && isTokenCharacter(text[index]) {
 			if runStart < 0 {
@@ -114,10 +114,30 @@ func findHighEntropyTokens(text string) []models.SecretMatch {
 			}
 			continue
 		}
-		if runStart >= 0 && isHighEntropyToken(text[runStart:index]) {
-			matches = append(matches, models.SecretMatch{Rule: models.SecretRuleHighEntropyString, Start: runStart, End: index})
+		if runStart >= 0 {
+			matches = append(matches, findHighEntropyInRun(text, runStart, index)...)
 		}
 		runStart = -1
+	}
+	return matches
+}
+
+// findHighEntropyInRun checks a whole run, or else its pieces split at "=" and "+".
+// The split catches a random token joined to a plain word, so a second redaction pass finds nothing new.
+func findHighEntropyInRun(text string, runStart int, runEnd int) []models.SecretMatch {
+	if isHighEntropyToken(text[runStart:runEnd]) {
+		return []models.SecretMatch{{Rule: models.SecretRuleHighEntropyString, Start: runStart, End: runEnd}}
+	}
+	var matches []models.SecretMatch
+	pieceStart := runStart
+	for index := runStart; index <= runEnd; index++ {
+		if index < runEnd && text[index] != '=' && text[index] != '+' {
+			continue
+		}
+		if isHighEntropyToken(text[pieceStart:index]) {
+			matches = append(matches, models.SecretMatch{Rule: models.SecretRuleHighEntropyString, Start: pieceStart, End: index})
+		}
+		pieceStart = index + 1
 	}
 	return matches
 }
@@ -162,27 +182,4 @@ func shannonEntropy(token string) float64 {
 		entropy -= probability * math.Log2(probability)
 	}
 	return entropy
-}
-
-// sortAndMergeMatches sorts by start (longer first on ties, earlier rule after that)
-// and merges overlapping or touching matches, keeping the rule of the first.
-func sortAndMergeMatches(matches []models.SecretMatch) []models.SecretMatch {
-	sort.SliceStable(matches, func(left int, right int) bool {
-		if matches[left].Start != matches[right].Start {
-			return matches[left].Start < matches[right].Start
-		}
-		return matches[left].End > matches[right].End
-	})
-	var merged []models.SecretMatch
-	for _, match := range matches {
-		lastIndex := len(merged) - 1
-		if lastIndex >= 0 && match.Start <= merged[lastIndex].End {
-			if match.End > merged[lastIndex].End {
-				merged[lastIndex].End = match.End
-			}
-			continue
-		}
-		merged = append(merged, match)
-	}
-	return merged
 }
