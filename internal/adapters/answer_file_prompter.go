@@ -23,14 +23,14 @@ const MaxAnswerFileBytes = 1 << 20
 
 // Reason texts for an answer file that is not valid.
 const (
-	reasonFileTooLarge     = "is larger than 1048576 bytes"
-	reasonFileNotAnObject  = "is not a JSON object (write it in JSON syntax, which is also valid YAML): "
-	reasonFileUnknownKey   = "has an unknown key: "
-	reasonFileDataAfter    = "has data after the JSON object"
-	reasonFileNoAnswers    = `has no "answers" object`
-	reasonFileBlankKey     = "has a blank answer key"
-	reasonFileBadValueTail = " must be a string, a number, true/false or a non-empty list of strings"
-	unknownFieldPrefix     = "json: unknown field"
+	answerFileReasonTooLarge     = "is larger than 1048576 bytes"
+	answerFileReasonNotAnObject  = "is not a JSON object (write it in JSON syntax, which is also valid YAML): "
+	answerFileReasonUnknownKey   = "has an unknown key: "
+	answerFileReasonDataAfter    = "has data after the JSON object"
+	answerFileReasonNoAnswers    = `has no "answers" object`
+	answerFileReasonBlankKey     = "has a blank answer key"
+	answerFileReasonBadValueTail = " must be a string, a number, true/false or a non-empty list of strings"
+	answerFileUnknownFieldPrefix = "json: unknown field"
 )
 
 // AnswerFilePrompter answers typed questions from an answer file, for headless runs.
@@ -115,7 +115,7 @@ func readAnswerFileBytes(path string) ([]byte, error) {
 		return nil, apperrors.NewErrReadingAnswerFile(path, err)
 	}
 	if len(fileBytes) > MaxAnswerFileBytes {
-		return nil, apperrors.NewErrAnswerFileInvalid(path, reasonFileTooLarge, nil)
+		return nil, apperrors.NewErrAnswerFileInvalid(path, answerFileReasonTooLarge, nil)
 	}
 	return fileBytes, nil
 }
@@ -126,14 +126,14 @@ func decodeAnswerFileDocument(path string, fileBytes []byte) (answerFileDocument
 	decoder := json.NewDecoder(bytes.NewReader(fileBytes))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&document); err != nil {
-		if strings.HasPrefix(err.Error(), unknownFieldPrefix) {
-			return document, apperrors.NewErrAnswerFileInvalid(path, reasonFileUnknownKey+err.Error(), err)
+		if strings.HasPrefix(err.Error(), answerFileUnknownFieldPrefix) {
+			return document, apperrors.NewErrAnswerFileInvalid(path, answerFileReasonUnknownKey+err.Error(), err)
 		}
-		return document, apperrors.NewErrAnswerFileInvalid(path, reasonFileNotAnObject+err.Error(), err)
+		return document, apperrors.NewErrAnswerFileInvalid(path, answerFileReasonNotAnObject+err.Error(), err)
 	}
 	var anythingAfter json.RawMessage
 	if err := decoder.Decode(&anythingAfter); !errors.Is(err, io.EOF) {
-		return document, apperrors.NewErrAnswerFileInvalid(path, reasonFileDataAfter, nil)
+		return document, apperrors.NewErrAnswerFileInvalid(path, answerFileReasonDataAfter, nil)
 	}
 	return document, nil
 }
@@ -145,16 +145,16 @@ func convertAnswerFileAnswers(path string, document answerFileDocument) (map[str
 		return nil, apperrors.NewErrAnswerFileInvalid(path, reason, nil)
 	}
 	if document.Answers == nil {
-		return nil, apperrors.NewErrAnswerFileInvalid(path, reasonFileNoAnswers, nil)
+		return nil, apperrors.NewErrAnswerFileInvalid(path, answerFileReasonNoAnswers, nil)
 	}
 	answers := map[string][]string{}
 	for key, rawValue := range document.Answers {
 		if strings.TrimSpace(key) == "" {
-			return nil, apperrors.NewErrAnswerFileInvalid(path, reasonFileBlankKey, nil)
+			return nil, apperrors.NewErrAnswerFileInvalid(path, answerFileReasonBlankKey, nil)
 		}
 		texts, ok := answerValueToTexts(rawValue)
 		if !ok {
-			return nil, apperrors.NewErrAnswerFileInvalid(path, "answers."+key+reasonFileBadValueTail, nil)
+			return nil, apperrors.NewErrAnswerFileInvalid(path, "answers."+key+answerFileReasonBadValueTail, nil)
 		}
 		answers[key] = texts
 	}

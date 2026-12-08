@@ -18,7 +18,7 @@ const (
 	reasonLeaveNoEmptyItem    = "leave no empty item between commas"
 	reasonAnswerYesOrNo       = "answer yes or no"
 	reasonGiveOneAnswerOnly   = "give one answer only"
-	reasonTextIsTooLong       = "is longer than 65536 bytes"
+	ReasonTextIsTooLong       = "is longer than 65536 bytes"
 	reasonChoiceNeedsOption   = "a choice question needs at least one option"
 	reasonNotOneOfTheOptions  = "\"%s\" is not one of the options"
 	reasonKindIsNotKnown      = "kind %q is not single_choice, multi_choice, free_text or confirm"
@@ -51,7 +51,7 @@ func MatchQuestionOption(question models.Question, text string) (string, bool) {
 		}
 	}
 	for _, option := range question.Options {
-		if strings.EqualFold(optionLabelOrValue(option), trimmedText) {
+		if strings.EqualFold(OptionLabel(option), trimmedText) {
 			return option.Value, true
 		}
 	}
@@ -62,7 +62,7 @@ func MatchQuestionOption(question models.Question, text string) (string, bool) {
 func ResolveAnswerTexts(question models.Question, texts []string) ([]string, error) {
 	for _, text := range texts {
 		if len(text) > MaxAnswerTextBytes {
-			return nil, apperrors.NewErrInvalidAnswer(question.ID, text, reasonTextIsTooLong)
+			return nil, apperrors.NewErrInvalidAnswer(question.ID, text, ReasonTextIsTooLong)
 		}
 	}
 	switch question.Kind {
@@ -120,7 +120,7 @@ func firstBrokenQuestionRule(question models.Question) string {
 	if strings.TrimSpace(question.Text) == "" {
 		return "text is blank"
 	}
-	if !isKnownQuestionKind(question.Kind) {
+	if !isQuestionKindKnown(question.Kind) {
 		return fmt.Sprintf(reasonKindIsNotKnown, question.Kind)
 	}
 	if reason := brokenOptionRule(question); reason != "" {
@@ -129,20 +129,20 @@ func firstBrokenQuestionRule(question models.Question) string {
 	return brokenDefaultOrRecommendedRule(question)
 }
 
-// isKnownQuestionKind says whether the kind is one of the four kinds.
-func isKnownQuestionKind(kind string) bool {
+// isQuestionKindKnown says whether the kind is one of the four kinds.
+func isQuestionKindKnown(kind string) bool {
 	return kind == models.QuestionKindSingleChoice || kind == models.QuestionKindMultiChoice ||
 		kind == models.QuestionKindFreeText || kind == models.QuestionKindConfirm
 }
 
-// isChoiceKind says whether the kind picks from options.
-func isChoiceKind(kind string) bool {
+// IsChoiceQuestionKind says whether the kind picks from options.
+func IsChoiceQuestionKind(kind string) bool {
 	return kind == models.QuestionKindSingleChoice || kind == models.QuestionKindMultiChoice
 }
 
 // brokenOptionRule checks rules 4 to 8, the rules about options.
 func brokenOptionRule(question models.Question) string {
-	if !isChoiceKind(question.Kind) {
+	if !IsChoiceQuestionKind(question.Kind) {
 		if len(question.Options) > 0 {
 			return fmt.Sprintf(reasonKindCannotHaveOpts, question.Kind)
 		}
@@ -173,20 +173,20 @@ func brokenDefaultOrRecommendedRule(question models.Question) string {
 	if strings.TrimSpace(question.Default) != "" {
 		_, err := ResolveAnswerTexts(question, SplitQuestionText(question, question.Default))
 		if err != nil {
-			return fmt.Sprintf(reasonDefaultNotValid, question.Default, reasonOf(err))
+			return fmt.Sprintf(reasonDefaultNotValid, question.Default, InvalidAnswerReason(err))
 		}
 	}
 	if strings.TrimSpace(question.Recommended) != "" {
 		_, err := ResolveAnswerTexts(question, SplitQuestionText(question, question.Recommended))
 		if err != nil {
-			return fmt.Sprintf(reasonRecommendedNotValid, question.Recommended, reasonOf(err))
+			return fmt.Sprintf(reasonRecommendedNotValid, question.Recommended, InvalidAnswerReason(err))
 		}
 	}
 	return ""
 }
 
-// reasonOf returns the reason text of an ErrInvalidAnswer, or the error text for any other error.
-func reasonOf(err error) string {
+// InvalidAnswerReason returns the reason text of an ErrInvalidAnswer, or the error text for any other error.
+func InvalidAnswerReason(err error) string {
 	invalidAnswer, isInvalidAnswer := err.(*apperrors.ErrInvalidAnswer)
 	if isInvalidAnswer {
 		return invalidAnswer.Reason
@@ -194,8 +194,8 @@ func reasonOf(err error) string {
 	return err.Error()
 }
 
-// optionLabelOrValue returns the label the user sees, or the value when the label is blank.
-func optionLabelOrValue(option models.QuestionOption) string {
+// OptionLabel returns the label the user sees, or the value when the label is blank.
+func OptionLabel(option models.QuestionOption) string {
 	label := strings.TrimSpace(option.Label)
 	if label == "" {
 		return strings.TrimSpace(option.Value)
@@ -213,7 +213,7 @@ func resolveSingleChoiceTexts(question models.Question, texts []string) ([]strin
 	}
 	value, found := MatchQuestionOption(question, texts[0])
 	if !found {
-		return nil, notOneOfTheOptions(question, texts[0])
+		return nil, questionNotOneOfTheOptions(question, texts[0])
 	}
 	return []string{value}, nil
 }
@@ -229,7 +229,7 @@ func resolveMultiChoiceTexts(question models.Question, texts []string) ([]string
 		}
 		value, found := MatchQuestionOption(question, text)
 		if !found {
-			return nil, notOneOfTheOptions(question, text)
+			return nil, questionNotOneOfTheOptions(question, text)
 		}
 		pickedValues[value] = true
 	}
@@ -281,7 +281,7 @@ func resolveFreeTexts(question models.Question, texts []string) ([]string, error
 	return []string{strings.TrimSpace(texts[0])}, nil
 }
 
-// notOneOfTheOptions builds the error for a text that matches no option.
-func notOneOfTheOptions(question models.Question, text string) error {
+// questionNotOneOfTheOptions builds the error for a text that matches no option.
+func questionNotOneOfTheOptions(question models.Question, text string) error {
 	return apperrors.NewErrInvalidAnswer(question.ID, text, fmt.Sprintf(reasonNotOneOfTheOptions, strings.TrimSpace(text)))
 }
