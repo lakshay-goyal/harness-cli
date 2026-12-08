@@ -18,15 +18,15 @@
       "Bash(git worktree list:*)",
       "Bash(./bin/forge:*)",
       "Bash(.claude/scripts/:*)",
-      "Bash(.claude/skills/feature-init/scripts/:*)"
-    ],
-    "ask": [
+      "Bash(.claude/skills/feature-init/scripts/:*)",
       "Bash(git commit:*)",
-      "Bash(git push:*)",
       "Bash(git merge:*)",
       "Bash(git worktree add:*)",
       "Bash(git worktree remove:*)",
       "Bash(go get:*)"
+    ],
+    "ask": [
+            "Bash(git push:*)"
     ],
     "deny": [
       "Bash(git push --force:*)",
