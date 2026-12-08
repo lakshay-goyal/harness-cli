@@ -1,0 +1,410 @@
+package services
+
+import (
+	"bytes"
+	"errors"
+	"io/fs"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+
+	"harness_cli/internal/apperrors"
+	"harness_cli/internal/models"
+	"harness_cli/internal/repositories"
+	"harness_cli/internal/storage"
+	"harness_cli/internal/testutil"
+)
+
+// testSpecPath is where the spec service tests keep the spec inside the store.
+const testSpecPath = "spec.yaml"
+
+// newTestSpecService builds a real spec service on top of any FileStore.
+func newTestSpecService(fileStore storage.FileStore) SpecService {
+	specRepository := repositories.NewSpecRepository(fileStore)
+	return NewSpecService(specRepository, testutil.DiscardLogger())
+}
+
+// newTestSpecServiceWithLog builds a real spec service whose log lines go into the returned buffer.
+func newTestSpecServiceWithLog(fileStore storage.FileStore) (SpecService, *bytes.Buffer) {
+	var logOutput bytes.Buffer
+	logger := slog.New(slog.NewTextHandler(&logOutput, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	specRepository := repositories.NewSpecRepository(fileStore)
+	return NewSpecService(specRepository, logger), &logOutput
+}
+
+// loadTestdataSpec loads one test-data file through the real repository.
+func loadTestdataSpec(t *testing.T, fileName string) *models.WorkflowSpec {
+	t.Helper()
+
+	specRepository := repositories.NewSpecRepository(testutil.NewMemoryStoreWithSpec(t, fileName, testSpecPath))
+	spec, err := specRepository.FindSpec(testSpecPath)
+	if err != nil {
+		t.Fatalf("could not load %s: %v", fileName, err)
+	}
+	return spec
+}
+
+// loadSpecFromYAML loads a spec written as YAML text through the real repository.
+func loadSpecFromYAML(t *testing.T, yamlText string) *models.WorkflowSpec {
+	t.Helper()
+
+	specRepository := repositories.NewSpecRepository(newMemoryStoreWithText(t, testSpecPath, yamlText))
+	spec, err := specRepository.FindSpec(testSpecPath)
+	if err != nil {
+		t.Fatalf("could not load the YAML text: %v", err)
+	}
+	return spec
+}
+
+// newMemoryStoreWithText returns a memory store holding the text at path.
+func newMemoryStoreWithText(t *testing.T, path string, text string) *storage.MemoryFileStore {
+	t.Helper()
+
+	fileStore := storage.NewMemoryFileStore()
+	if err := fileStore.WriteFile(path, []byte(text)); err != nil {
+		t.Fatalf("could not write %s: %v", path, err)
+	}
+	return fileStore
+}
+
+// newMinimalValidSpec returns a small spec that breaks no rule: fetch (action) → store (transform).
+func newMinimalValidSpec() *models.WorkflowSpec {
+	return &models.WorkflowSpec{
+		Version: 1,
+		ID:      "demo",
+		Intent:  ".forge/intent.yaml",
+		Trigger: models.SpecTrigger{Type: "manual"},
+		Nodes: []models.SpecNode{
+			{ID: "fetch", Kind: "action", Uses: "mcp:demo/fetch", Effects: "read"},
+			{ID: "store", Kind: "transform", In: map[string]string{"row": "fetch.out"}},
+		},
+		Edges: [][2]string{{"fetch", "store"}},
+	}
+}
+
+// problem builds one expected validation problem.
+func problem(path string, message string) models.SpecValidationProblem {
+	return models.SpecValidationProblem{Path: path, Message: message}
+}
+
+// emptySpecProblems are the problems of a spec with no values at all (a `{}` or `~` document, or nil).
+var emptySpecProblems = []models.SpecValidationProblem{
+	problem("version", "unsupported spec version 0 (this Forge reads version 1)"),
+	problem("id", "id must be lowercase letters, digits and dashes, at most 60 characters"),
+	problem("intent", "intent is required (the path of intent.yaml)"),
+	problem("trigger.type", "trigger type must be one of schedule, webhook, poll, manual"),
+	problem("nodes", "at least one node is required"),
+}
+
+// assertExitCodeAndErrorCode checks the exit code and the machine-readable code of a typed error.
+func assertExitCodeAndErrorCode(t *testing.T, err error, expectedExitCode int, expectedErrorCode string) {
+	t.Helper()
+
+	if apperrors.ExitCodeFor(err) != expectedExitCode {
+		t.Errorf("expected exit code %d, got %d (%v)", expectedExitCode, apperrors.ExitCodeFor(err), err)
+	}
+	var errorCoder apperrors.ErrorCoder
+	if !errors.As(err, &errorCoder) || errorCoder.ErrorCode() != expectedErrorCode {
+		t.Errorf("expected error code %q, got %v", expectedErrorCode, err)
+	}
+}
+
+// T17 (R07, R08): a valid spec gives no problems; problems come back with ErrSpecInvalid.
+func TestValidateSpecReturnsProblemsWithInvalidError(t *testing.T) {
+	validService := newTestSpecService(testutil.NewMemoryStoreWithSpec(t, "x_posting_valid.yaml", testSpecPath))
+	brokenService := newTestSpecService(testutil.NewMemoryStoreWithSpec(t, "broken_missing_kind_fields.yaml", testSpecPath))
+
+	validProblems, validError := validService.ValidateSpec(testSpecPath)
+	brokenProblems, brokenError := brokenService.ValidateSpec(testSpecPath)
+
+	if validError != nil || len(validProblems) != 0 {
+		t.Fatalf("expected no problems and no error, got %v and %v", validProblems, validError)
+	}
+	expectedProblems := []models.SpecValidationProblem{
+		problem("nodes[1].prompt", "an llm node needs a prompt"),
+		problem("nodes[4].uses", "an action node needs uses"),
+	}
+	if !reflect.DeepEqual(brokenProblems, expectedProblems) {
+		t.Errorf("expected %v, got %v", expectedProblems, brokenProblems)
+	}
+	var invalidError *apperrors.ErrSpecInvalid
+	if !errors.As(brokenError, &invalidError) {
+		t.Fatalf("expected ErrSpecInvalid, got %v", brokenError)
+	}
+	if invalidError.ProblemCount != 2 || invalidError.Path != testSpecPath {
+		t.Errorf("expected path %q and 2 problems, got %+v", testSpecPath, invalidError)
+	}
+	if !strings.Contains(brokenError.Error(), "has 2 problem(s); fix them and run \"forge spec validate\" again") {
+		t.Errorf("unexpected message %q", brokenError.Error())
+	}
+	assertExitCodeAndErrorCode(t, brokenError, apperrors.ExitCodeInvalidInput, "spec_invalid")
+}
+
+// T18 (R03, E01, E39): with no spec file every read returns ErrSpecNotFound naming the location; nothing is created.
+func TestSpecServiceReturnsNotFoundWhenThereIsNoSpec(t *testing.T) {
+	fileStore := storage.NewMemoryFileStore()
+	service := newTestSpecService(fileStore)
+
+	_, getError := service.GetSpec("")
+	_, describeError := service.DescribeSpec("")
+	_, validateError := service.ValidateSpec("")
+
+	for _, err := range []error{getError, describeError, validateError} {
+		var notFoundError *apperrors.ErrSpecNotFound
+		if !errors.As(err, &notFoundError) {
+			t.Fatalf("expected ErrSpecNotFound, got %v", err)
+		}
+		if notFoundError.Location != "memory:///spec.yaml" {
+			t.Errorf("expected location memory:///spec.yaml, got %q", notFoundError.Location)
+		}
+		if err.Error() != "no workflow spec at memory:///spec.yaml (run \"forge design\" first)" {
+			t.Errorf("unexpected message %q", err.Error())
+		}
+		assertExitCodeAndErrorCode(t, err, apperrors.ExitCodeNotFound, "spec_not_found")
+	}
+	files, _ := fileStore.ListFiles("")
+	if len(files) != 0 {
+		t.Errorf("expected no files to be created, got %v", files)
+	}
+}
+
+// existsFailingFileStore is a memory store whose FileExists always fails.
+type existsFailingFileStore struct {
+	*storage.MemoryFileStore
+}
+
+// FileExists always fails.
+func (existsFailingFileStore) FileExists(string) (bool, error) { return false, testutil.ErrDiskFull }
+
+// T19 (R04, E19): a storage failure while checking or reading gives ErrLoadingSpec, logged at error level.
+func TestSpecServiceReturnsLoadingErrorWhenStorageFails(t *testing.T) {
+	testCases := []struct {
+		name      string
+		fileStore storage.FileStore
+	}{
+		{"read fails", testutil.UnreadableSpecFileStore{FileStore: storage.NewMemoryFileStore()}},
+		{"exists check fails", existsFailingFileStore{MemoryFileStore: storage.NewMemoryFileStore()}},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			service, logOutput := newTestSpecServiceWithLog(testCase.fileStore)
+
+			_, getError := service.GetSpec(testSpecPath)
+			_, describeError := service.DescribeSpec(testSpecPath)
+			_, validateError := service.ValidateSpec(testSpecPath)
+
+			for _, err := range []error{getError, describeError, validateError} {
+				var loadingError *apperrors.ErrLoadingSpec
+				if !errors.As(err, &loadingError) {
+					t.Fatalf("expected ErrLoadingSpec, got %v", err)
+				}
+				if !errors.Is(err, testutil.ErrDiskFull) {
+					t.Error("expected the storage error to be kept as the cause")
+				}
+				assertExitCodeAndErrorCode(t, err, apperrors.ExitCodeInternalError, "spec_load_failed")
+			}
+			if !strings.Contains(logOutput.String(), "level=ERROR") {
+				t.Errorf("expected an error-level log line, got %q", logOutput.String())
+			}
+		})
+	}
+}
+
+// T20 (R05, E03): a typo field gives ErrSpecMalformed with the location and the YAML line.
+func TestSpecServiceReturnsMalformedForBadYAML(t *testing.T) {
+	service := newTestSpecService(testutil.NewMemoryStoreWithSpec(t, "broken_unknown_field.yaml", testSpecPath))
+
+	_, err := service.GetSpec(testSpecPath)
+
+	var malformedError *apperrors.ErrSpecMalformed
+	if !errors.As(err, &malformedError) {
+		t.Fatalf("expected ErrSpecMalformed, got %v", err)
+	}
+	if malformedError.Location != "memory:///spec.yaml" {
+		t.Errorf("expected location memory:///spec.yaml, got %q", malformedError.Location)
+	}
+	expectedPrefix := "the workflow spec at memory:///spec.yaml is not valid YAML for this Forge: "
+	if !strings.HasPrefix(err.Error(), expectedPrefix) {
+		t.Errorf("expected the message to start with %q, got %q", expectedPrefix, err.Error())
+	}
+	if !strings.Contains(err.Error(), "line") || !strings.Contains(err.Error(), "field effect not found") {
+		t.Errorf("expected the decoder reason with its line, got %q", err.Error())
+	}
+	var decodeError *repositories.SpecDecodeError
+	if !errors.As(err, &decodeError) {
+		t.Error("expected the repository decode error to stay the cause")
+	}
+	assertExitCodeAndErrorCode(t, err, apperrors.ExitCodeInvalidInput, "spec_malformed")
+}
+
+// readCountingFileStore is a memory store that counts every look at a file.
+type readCountingFileStore struct {
+	*storage.MemoryFileStore
+	lookCount int
+}
+
+// ReadFile counts the call and reads.
+func (store *readCountingFileStore) ReadFile(relativePath string) ([]byte, error) {
+	store.lookCount++
+	return store.MemoryFileStore.ReadFile(relativePath)
+}
+
+// FileExists counts the call and checks.
+func (store *readCountingFileStore) FileExists(relativePath string) (bool, error) {
+	store.lookCount++
+	return store.MemoryFileStore.FileExists(relativePath)
+}
+
+// T21 (R22, E14, E15, E35): unsafe --file values are refused before any read; safe ones load.
+func TestSpecServiceRejectsUnsafeFilePaths(t *testing.T) {
+	rejectedPaths := []string{
+		"../outside.yaml", "/tmp/spec.yaml", "spec.json", "  ", "a/../b.yaml",
+		"variants/../../x.yaml", "spec.YAML", "folder/", " spec.yaml ",
+	}
+	for _, rejectedPath := range rejectedPaths {
+		t.Run("rejects "+rejectedPath, func(t *testing.T) {
+			fileStore := &readCountingFileStore{MemoryFileStore: storage.NewMemoryFileStore()}
+			service := newTestSpecService(fileStore)
+
+			_, err := service.GetSpec(rejectedPath)
+
+			var invalidInputError *apperrors.ErrInvalidInput
+			if !errors.As(err, &invalidInputError) || invalidInputError.Field != "file" {
+				t.Fatalf("expected ErrInvalidInput for field file, got %v", err)
+			}
+			if !strings.HasPrefix(err.Error(), "invalid file: ") {
+				t.Errorf("unexpected message %q", err.Error())
+			}
+			if fileStore.lookCount != 0 {
+				t.Errorf("expected no file access, got %d", fileStore.lookCount)
+			}
+			assertExitCodeAndErrorCode(t, err, apperrors.ExitCodeInvalidInput, "invalid_input")
+		})
+	}
+
+	acceptedPaths := []struct{ requestedPath, storedPath string }{
+		{"", "spec.yaml"},
+		{"variants/a/spec.yaml", "variants/a/spec.yaml"},
+		{"my specs/spec.yml", "my specs/spec.yml"},
+		{"./spec.yaml", "spec.yaml"},
+		{"a//b.yaml", "a/b.yaml"},
+		{"..x/spec.yaml", "..x/spec.yaml"},
+	}
+	for _, acceptedPath := range acceptedPaths {
+		t.Run("accepts "+acceptedPath.requestedPath, func(t *testing.T) {
+			service := newTestSpecService(testutil.NewMemoryStoreWithSpec(t, "x_posting_valid.yaml", acceptedPath.storedPath))
+
+			spec, err := service.GetSpec(acceptedPath.requestedPath)
+
+			if err != nil {
+				t.Fatalf("expected the spec to load, got %v", err)
+			}
+			if spec.ID != "x-scheduled-posts" {
+				t.Errorf("unexpected spec id %q", spec.ID)
+			}
+		})
+	}
+}
+
+// T30 (R05, R08, E02): a `{}`, `~` or `null` document is not malformed; it fails validation as an empty spec.
+func TestValidateSpecReportsEveryHeaderProblemForAnEmptyDocument(t *testing.T) {
+	testCases := []string{"{}\n", "~\n", "null\n"}
+	for _, documentText := range testCases {
+		t.Run(strings.TrimSpace(documentText), func(t *testing.T) {
+			service := newTestSpecService(newMemoryStoreWithText(t, testSpecPath, documentText))
+
+			problems, err := service.ValidateSpec(testSpecPath)
+
+			if !reflect.DeepEqual(problems, emptySpecProblems) {
+				t.Errorf("expected %v, got %v", emptySpecProblems, problems)
+			}
+			var invalidError *apperrors.ErrSpecInvalid
+			if !errors.As(err, &invalidError) || invalidError.ProblemCount != len(emptySpecProblems) {
+				t.Errorf("expected ErrSpecInvalid with %d problems, got %v", len(emptySpecProblems), err)
+			}
+		})
+	}
+}
+
+// T37 (§4.5, E22): a nil spec never panics: SpecHash is unhashable and CheckSpec reports an empty spec.
+func TestSpecServiceHandlesANilSpec(t *testing.T) {
+	service := newTestSpecService(storage.NewMemoryFileStore())
+
+	hash, hashError := service.SpecHash(nil)
+	problems := service.CheckSpec(nil)
+
+	var unhashableError *apperrors.ErrSpecUnhashable
+	if !errors.As(hashError, &unhashableError) || hash != "" {
+		t.Errorf("expected ErrSpecUnhashable and no hash, got %q and %v", hash, hashError)
+	}
+	if !reflect.DeepEqual(problems, emptySpecProblems) {
+		t.Errorf("expected %v, got %v", emptySpecProblems, problems)
+	}
+}
+
+// T41 (R04, E36): a folder named like a spec file is a loading error, not a missing file.
+func TestSpecServiceReturnsLoadingErrorWhenThePathIsAFolder(t *testing.T) {
+	rootDirectory := t.TempDir()
+	if err := os.Mkdir(filepath.Join(rootDirectory, "x.yaml"), 0o755); err != nil {
+		t.Fatalf("could not create the folder: %v", err)
+	}
+	service := newTestSpecService(storage.NewLocalFileStore(rootDirectory))
+
+	_, err := service.GetSpec("x.yaml")
+
+	var loadingError *apperrors.ErrLoadingSpec
+	if !errors.As(err, &loadingError) {
+		t.Fatalf("expected ErrLoadingSpec, got %v", err)
+	}
+	assertExitCodeAndErrorCode(t, err, apperrors.ExitCodeInternalError, "spec_load_failed")
+}
+
+// vanishingFileStore says the file exists, but it is gone by the time it is read.
+type vanishingFileStore struct {
+	*storage.MemoryFileStore
+}
+
+// FileExists says the file is there.
+func (vanishingFileStore) FileExists(string) (bool, error) { return true, nil }
+
+// ReadFile finds no file.
+func (vanishingFileStore) ReadFile(string) ([]byte, error) { return nil, fs.ErrNotExist }
+
+// T42 (R03, §4.2, E37): a file deleted between the exists check and the read is still "not found" (exit 3).
+func TestSpecServiceReturnsNotFoundWhenTheFileVanishesBeforeTheRead(t *testing.T) {
+	service := newTestSpecService(vanishingFileStore{MemoryFileStore: storage.NewMemoryFileStore()})
+
+	_, err := service.GetSpec(testSpecPath)
+
+	var notFoundError *apperrors.ErrSpecNotFound
+	if !errors.As(err, &notFoundError) {
+		t.Fatalf("expected ErrSpecNotFound, got %v", err)
+	}
+	assertExitCodeAndErrorCode(t, err, apperrors.ExitCodeNotFound, "spec_not_found")
+}
+
+// T44 (§5 row 13, E40): validate logs the path and the problem count, never spec content, and never writes.
+func TestValidateSpecLogsOnlyThePathAndProblemCount(t *testing.T) {
+	fileStore := testutil.NewMemoryStoreWithSpec(t, "broken_missing_kind_fields.yaml", testSpecPath)
+	bytesBefore, _ := fileStore.ReadFile(testSpecPath)
+	service, logOutput := newTestSpecServiceWithLog(fileStore)
+
+	_, _ = service.ValidateSpec(testSpecPath)
+
+	logText := logOutput.String()
+	if !strings.Contains(logText, "spec validated") || !strings.Contains(logText, "path=spec.yaml") || !strings.Contains(logText, "problems=2") {
+		t.Errorf("expected a \"spec validated\" line with path and problems, got %q", logText)
+	}
+	for _, specContent := range []string{"x-scheduled-posts", "mcp:google-sheets", "X_API_TOKEN", "an llm node needs a prompt"} {
+		if strings.Contains(logText, specContent) {
+			t.Errorf("expected no spec content in the log, found %q in %q", specContent, logText)
+		}
+	}
+	bytesAfter, _ := fileStore.ReadFile(testSpecPath)
+	if !bytes.Equal(bytesBefore, bytesAfter) {
+		t.Error("expected validate to leave the file unchanged")
+	}
+}
