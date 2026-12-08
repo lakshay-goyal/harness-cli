@@ -1,6 +1,8 @@
 package services
 
 import (
+	"bytes"
+	"encoding/json"
 	"errors"
 	"testing"
 
@@ -82,5 +84,82 @@ func TestGetProjectStatusReturnsTheSavedProject(t *testing.T) {
 	}
 	if state.Name != "demo" || state.Goal != "post to X" {
 		t.Errorf("unexpected state: %+v", state)
+	}
+}
+
+// T40 (R02): `forge init` stores a version 2 state with all eight phases.
+func TestInitProjectCreatesAVersionTwoStateWithEveryPhasePending(t *testing.T) {
+	fileStore := storage.NewMemoryFileStore()
+	service := newTestProjectService(fileStore)
+
+	_, err := service.InitProject(requests.InitProjectRequest{Name: "demo", Goal: "post to X"})
+
+	if err != nil {
+		t.Fatalf("expected no error, got %v", err)
+	}
+	storedData, err := fileStore.ReadFile("state.json")
+	if err != nil {
+		t.Fatalf("expected state.json, got %v", err)
+	}
+	var storedDocument struct {
+		SchemaVersion int                           `json:"schema_version"`
+		Phases        map[string]models.PhaseRecord `json:"phases"`
+		Gates         []models.GateRecord           `json:"gates"`
+	}
+	if err := json.Unmarshal(storedData, &storedDocument); err != nil {
+		t.Fatalf("stored state is not JSON: %v", err)
+	}
+	if storedDocument.SchemaVersion != 2 || len(storedDocument.Phases) != 8 {
+		t.Errorf("expected schema version 2 with 8 phases, got %d with %d", storedDocument.SchemaVersion, len(storedDocument.Phases))
+	}
+	for phaseName, record := range storedDocument.Phases {
+		if record.Status != models.PhaseStatusPending || record.Attempts != 0 {
+			t.Errorf("phase %s: expected pending with 0 attempts, got %+v", phaseName, record)
+		}
+	}
+	if storedDocument.Gates == nil || len(storedDocument.Gates) != 0 {
+		t.Errorf("expected \"gates\": [], got %#v", storedDocument.Gates)
+	}
+}
+
+// T41 (R03, R04): status of a v1 project is the upgraded v2 state, and the file is not rewritten.
+func TestGetProjectStatusUpgradesAVersionOneFileWithoutRewritingIt(t *testing.T) {
+	fileStore := storage.NewMemoryFileStore()
+	versionOneData := []byte(`{"schema_version": 1, "name": "demo", "goal": "post to X", "phase": "intake", "created_at": "2026-11-28T09:00:00Z", "updated_at": "2026-11-28T09:00:00Z"}`)
+	_ = fileStore.WriteFile("state.json", versionOneData)
+	service := newTestProjectService(fileStore)
+
+	state, err := service.GetProjectStatus()
+
+	if err != nil {
+		t.Fatalf("expected no error, got %v", err)
+	}
+	if state.SchemaVersion != 2 || len(state.Phases) != 8 || state.Phases[models.PhaseIntake].Status != models.PhaseStatusPending {
+		t.Errorf("expected a v2 state with 8 phases and intake pending, got %+v", state)
+	}
+	storedData, _ := fileStore.ReadFile("state.json")
+	if !bytes.Equal(storedData, versionOneData) {
+		t.Errorf("expected the stored bytes unchanged, got %s", storedData)
+	}
+}
+
+// T42 (R05, R24): a newer schema is a loading error that keeps ErrUnsupportedProjectStateVersion, exit 1.
+func TestGetProjectStatusWithNewerSchemaReturnsLoadingError(t *testing.T) {
+	fileStore := storage.NewMemoryFileStore()
+	_ = fileStore.WriteFile("state.json", []byte(`{"schema_version": 99, "name": "demo"}`))
+	service := newTestProjectService(fileStore)
+
+	_, err := service.GetProjectStatus()
+
+	var loadingError *apperrors.ErrLoadingProject
+	if !errors.As(err, &loadingError) {
+		t.Fatalf("expected ErrLoadingProject, got %v", err)
+	}
+	var unsupportedError *apperrors.ErrUnsupportedProjectStateVersion
+	if !errors.As(err, &unsupportedError) || unsupportedError.FoundVersion != 99 {
+		t.Errorf("expected ErrUnsupportedProjectStateVersion for 99, got %v", err)
+	}
+	if apperrors.ExitCodeFor(err) != apperrors.ExitCodeInternalError {
+		t.Errorf("expected exit code 1, got %d", apperrors.ExitCodeFor(err))
 	}
 }
