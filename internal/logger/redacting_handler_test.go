@@ -478,6 +478,20 @@ func TestRedactWithFinderIgnoresInvalidRanges(t *testing.T) {
 	}
 }
 
+// T28 (R12): the merge works on a copy, so a caller's slice keeps its order and values.
+func TestMergeSecretMatchesLeavesTheInputUnchanged(t *testing.T) {
+	input := []models.SecretMatch{{Rule: "b", Start: 8, End: 12}, {Rule: "a", Start: 4, End: 10}}
+
+	merged := MergeSecretMatches(input)
+
+	if len(merged) != 1 || merged[0].Start != 4 || merged[0].End != 12 {
+		t.Errorf("expected one merged range 4..12, got %+v", merged)
+	}
+	if input[0].Rule != "b" || input[0].Start != 8 || input[1].Rule != "a" || input[1].End != 10 {
+		t.Errorf("the input slice was changed: %+v", input)
+	}
+}
+
 // T29 (R13)
 func TestRedactingHandlerUsesTheGivenScanner(t *testing.T) {
 	var buffer bytes.Buffer
