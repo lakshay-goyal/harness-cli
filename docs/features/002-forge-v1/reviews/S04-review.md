@@ -18,7 +18,11 @@
 | F03 (r2) | minor | internal/cli/intent_command.go:135 | Untested cron trigger and `(none)` outputs branches of `show` | fixed (new subtest) |
 | F04 (r2) | nit | internal/services/intent_service_hash_test.go:250 | Error checked after hash compare; log test discarded results | fixed |
 
-Round 2 numbering: round 1 F01 (open major) is carried unchanged; the round 2 F02-F04 are listed with (r2).
+| F02 (r3) | major | internal/repositories/intent_repository.go:204 | Source with a Value and an empty Settings map was written as `name: {}`, losing the Value | fixed (check now `len(source.Settings) > 0`; new test TestSaveIntentKeepsTheValueOfASourceWithEmptySettings) |
+| F03 (r3) | minor | internal/repositories/intent_repository.go:33 | Control characters from intent.yaml reached stderr through the decode error | fixed (printableDecodeReason replaces Cc runes except `\n` with `?`; T03 case added) |
+| F04 (r3) | nit | internal/repositories/intent_repository.go:33 | A newline inside an intent.yaml key still reaches stderr (decoder's own newlines are kept) | open (nit; cannot clear the screen; not blocking) |
+
+Numbering: round 1 F01 (open major) is carried unchanged; round 2 and round 3 findings are tagged (r2) and (r3).
 
 Round 1: 9 findings, 6 fixed, 2 disputed with spec text, 1 open major (F01).
 
@@ -31,7 +35,7 @@ Round 1: 9 findings, 6 fixed, 2 disputed with spec text, 1 open major (F01).
 | build | passed |
 | test | passed |
 | test_e2e | passed |
-| cover | passed (total 90.1%, minimum 60%) |
+| cover | passed (total 90.2%, minimum 60%) |
 | lint | not run (golangci-lint is not installed) |
 | extra (node/pytest suites) | not run (sidecar and runtime test folders have no tests); test-race passed |
 
@@ -39,4 +43,4 @@ Round 1: 9 findings, 6 fixed, 2 disputed with spec text, 1 open major (F01).
 
 ## Verdict
 
-not ready: F01 (major, owner human) is still open. It needs a spec decision on how `forge intent validate` gets its hash from one service call (option a: result model from a single load; option b: a D?? accepting the second call). Round 2 fixed F02, F03, F04. All required checks passed.
+not ready: F01 (major, owner human) is still open. It needs a spec decision on how `forge intent validate` gets its hash from one service call (option a: result model from a single load; option b: a D?? accepting the second call). Round 3 fixed F02 (major) and F03 (minor); F04 (r3, nit) is open but not blocking. All required checks passed.
