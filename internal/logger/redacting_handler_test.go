@@ -492,6 +492,20 @@ func TestMergeSecretMatchesLeavesTheInputUnchanged(t *testing.T) {
 	}
 }
 
+// R11 (review F02): the repeat stops when the text settles, and hides text that never settles (fail closed).
+func TestRedactUntilStableHidesTextThatNeverSettles(t *testing.T) {
+	if actual := RedactUntilStable("eat banana", redactionFixedScanner{}); actual != "eat [REDACTED]" {
+		t.Errorf("expected the settled text, got %q", actual)
+	}
+	if actual := RedactUntilStable("", nil); actual != "" {
+		t.Errorf("empty text needs no hiding, got %q", actual)
+	}
+	neverSettles := redactionRangeFinder{ranges: []models.SecretMatch{{Start: 0, End: 1}}}
+	if actual := RedactUntilStable("abc secret xyz", neverSettles); actual != "[REDACTED]" {
+		t.Errorf("text that keeps changing must be hidden whole, got %q", actual)
+	}
+}
+
 // T29 (R13)
 func TestRedactingHandlerUsesTheGivenScanner(t *testing.T) {
 	var buffer bytes.Buffer
@@ -533,7 +547,7 @@ func TestNewRedactingWithWriterFallsBackToWarnForBadLevels(t *testing.T) {
 	}
 }
 
-// T30 (E36): many goroutines log at once; nothing leaks and nothing is lost.
+// T30b (E36): many goroutines log at once; nothing leaks and nothing is lost.
 func TestRedactingLoggerIsSafeForConcurrentUse(t *testing.T) {
 	var buffer bytes.Buffer
 	key := redactionSyntheticKey()
