@@ -152,16 +152,39 @@ func toNamedSources(listName string, entries []map[string]any) ([]models.NamedSo
 
 // toNamedSource converts the value of one entry; anything other than text or a text-keyed mapping is an error.
 func toNamedSource(listName string, index int, name string, value any) (models.NamedSource, error) {
+	if hasNonTextKeys(value) {
+		return models.NamedSource{}, fmt.Errorf("%s[%d]: the settings of %q must use text keys", listName, index, name)
+	}
 	switch typedValue := value.(type) {
 	case string:
 		return models.NamedSource{Name: name, Value: typedValue}, nil
 	case map[string]any:
 		return models.NamedSource{Name: name, Settings: typedValue}, nil
-	case map[any]any:
-		return models.NamedSource{}, fmt.Errorf("%s[%d]: the settings of %q must use text keys", listName, index, name)
 	default:
 		return models.NamedSource{}, fmt.Errorf("%s[%d]: the value of %q must be text or a mapping", listName, index, name)
 	}
+}
+
+// hasNonTextKeys reports whether a settings value holds a mapping with a non-text key (`{1: a}`) at any depth.
+// Such a mapping cannot become JSON, so without this check it would fail later with a Go type name in the message.
+func hasNonTextKeys(value any) bool {
+	switch typedValue := value.(type) {
+	case map[any]any:
+		return true
+	case map[string]any:
+		for _, nestedValue := range typedValue {
+			if hasNonTextKeys(nestedValue) {
+				return true
+			}
+		}
+	case []any:
+		for _, item := range typedValue {
+			if hasNonTextKeys(item) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // fromNamedSources turns NamedSource values back into one-key entries. A source with both a value
