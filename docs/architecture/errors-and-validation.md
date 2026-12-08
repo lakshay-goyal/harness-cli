@@ -27,15 +27,21 @@ func (e *ErrProjectNotFound) ErrorCode() string { return "project_not_found" }
 
 ## Exit codes
 
-| Code | Meaning |
-|---|---|
-| 0 | success |
-| 1 | internal error (bug, disk failure …) |
-| 2 | invalid input |
-| 3 | not found |
-| 4 | conflict (already exists) |
+| Code | Constant | Meaning | Example error |
+|---|---|---|---|
+| 0 | `ExitCodeSuccess` | success | — |
+| 1 | `ExitCodeInternalError` | bug, disk failure | `ErrSavingProject` |
+| 2 | `ExitCodeInvalidInput` | bad input shape | `ErrInvalidInput` |
+| 3 | `ExitCodeNotFound` | missing project/artifact | `ErrProjectNotFound`, `ErrIntentNotFound` |
+| 4 | `ExitCodeConflict` | already exists / already decided | `ErrProjectAlreadyInitialized` |
+| 5 | `ExitCodeGateNotPassed` | phase order or a required gate is not approved yet | `ErrGateNotApproved`, `ErrPhaseOutOfOrder` |
+| 6 | `ExitCodeCheckFailed` | a check ran and failed (lint, verify, monitor, A/B ship rule) | `ErrLintFailed`, `ErrVerificationFailed` |
+| 7 | `ExitCodeBlocked` | work stopped and needs a human (fix budget spent, rejected must gap) | `ErrFixBudgetExhausted`, `ErrMustGapRejected` |
+| 8 | `ExitCodePolicyRefused` | the use policy refuses the request (§14) | `ErrRequestRefused` |
+| 9 | `ExitCodeDependencyUnavailable` | a needed tool is missing or broken (node, sidecar, codex, crontab) | `ErrSidecarUnavailable`, `ErrNodeNotInstalled` |
+| 10 | `ExitCodeCancelled` | the user or a budget aborted the run | `ErrRunCancelled` |
 
-When a PRD feature needs a new code, add it to `exit_codes.go` and to this table in the same change.
+Codes 0–10 were all added in wave 0 of 002 (ADR 0006). A spec that needs a new code records an open question.
 
 ## Rules
 

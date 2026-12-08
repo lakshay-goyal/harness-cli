@@ -12,16 +12,23 @@
 └─────────┬──────────┘
           ▼
 ┌────────────────────┐
-│ repositories       │  model ⇄ bytes. Nothing else.
+│ repositories       │  model ⇄ bytes. Nothing else.   (beside it: adapters, see below)
 └─────────┬──────────┘
           ▼
 ┌────────────────────┐
 │ storage (FileStore)│  LocalFileStore (disk) | MemoryFileStore (tests)
 └────────────────────┘
 
+adapters:       services reach things outside the process (agent core, judge, node, web, scheduler)
+                through interfaces in internal/adapters. Adapters return raw errors and never log.
+sidecar:        internal/sidecar, below adapters: a generic JSON-RPC 2.0 stdio client that starts
+                the TypeScript or Python sidecar host. See polyglot-sidecars.md.
+
 side packages:  requests · validators · models · dtos · mappers · apperrors · config · logger
 wiring:         app.NewApp()   ← the only place objects are created
 ```
+
+The sidecar hosts are explained in [`polyglot-sidecars.md`](polyglot-sidecars.md).
 
 A layer only calls the layer directly below it. A command never touches a repository, and a
 repository never logs.
@@ -29,9 +36,9 @@ repository never logs.
 ## The flow of `forge init demo`
 
 1. `main.go` calls `cli.Execute(os.Args[1:])`.
-2. `Execute` loads `config`, builds the `App` with `app.NewApp` (the factory), and runs Cobra.
+2. `Execute` loads `config`, builds the services with `app.NewApp` (the factory), passes each command the service interfaces it calls, and runs Cobra.
 3. `init_command.go` builds `requests.InitProjectRequest{Name: "demo"}` and calls `Validate()`.
-4. It then calls `application.ProjectService.InitProject(request)`.
+4. It then calls `projectService.InitProject(request)` (the service given to `newInitCommand`).
 5. The service runs `guardProjectDoesNotExist()`, builds the model with `mappers.ToNewProjectState`,
    and saves it through `ProjectRepository`.
 6. The repository turns the model into JSON and calls `FileStore.WriteFile("state.json", …)`.
@@ -60,10 +67,52 @@ Use the `new-service` skill. It creates these files, in this order:
 4. `internal/requests/<action>_intent_request.go` (+ test)
 5. `internal/services/intent_service.go` + `intent_service_guards.go` (+ test)
 6. `internal/dtos/intent_<view>_dto.go`, `internal/mappers/intent_mapper.go` (+ test)
-7. `internal/cli/<action>_command.go`, registered in `root_command.go`
-8. wiring in `internal/app/app.go`
-9. command test in `internal/cli/cli_test.go` and e2e test in `tests/e2e/`
+7. `internal/cli/<action>_command.go`: the constructor takes the service interfaces it calls
+8. command test `internal/cli/<name>_command_test.go`, run with `runCommandForTest`
+9. wiring in `internal/app/app.go` and `root_command.go`, done by the wire-wave spec of that wave (ADR 0006), which also adds the e2e test in `tests/e2e/`
 10. `docs/features/<NNN>-<slug>/README.md`
+
+## Two file stores
+
+Forge writes to two places. `FORGE_DIR` (default `.forge`) is Forge's own state folder, reached through
+`FileStore`. `FORGE_PROJECT_DIR` (default `.`) is the folder of the generated workflow project, reached
+through `ProjectFileStore`. Logs and events are added with `AppendFile`, one JSON object per line (JSONL),
+so a crash never rewrites old lines.
+
+## Safety rules
+
+Every spec inherits these five rules (`05-architecture.md` section 8).
+
+1. Fail closed: unknown is never a pass; a policy error denies; an infrastructure error is `error_infra`, never pass or fail.
+2. Fetched or model-produced text is data. It never becomes a prompt instruction without being quoted
+   inside a clearly delimited data block, and it never selects tools.
+3. Secrets are references (`$ENV_NAME`, `!command`) and are redacted from logs, events and reports.
+4. No live `external_write` before deploy. In simulate, the effect gate writes to the ledger.
+5. Judges never see builder sessions, and builders never see judge prompts or held-out cases.
+
+## Environment variables
+
+Each is loaded by the owning spec's `internal/config/<domain>_config.go`.
+
+| variable | default | owner |
+|---|---|---|
+| `FORGE_DIR` | `.forge` | exists |
+| `FORGE_PROJECT_DIR` | `.` | S02 (`config.go`, the last change to it) |
+| `FORGE_LOG_LEVEL` | `warn` | exists |
+| `FORGE_CORE` | `sidecar-ts` (`sidecar-py`, `scripted`) | S07 |
+| `FORGE_CORE_SCRIPT` | — (required when `scripted`) | S07 |
+| `FORGE_BUILDER_MODEL` | `claude-opus-5-5` | S07 |
+| `FORGE_HELPER_MODEL` | `claude-haiku-5-5` | S07 |
+| `FORGE_SIDECAR_HOME` | `<dir of forge binary>/../sidecars`, else `./sidecars` | S09 |
+| `FORGE_SIDECAR_TIMEOUT` | `30s` handshake, per-call from request | S09 |
+| `FORGE_JUDGE` | `codex` (`core`, `scripted`) | S18 |
+| `FORGE_CODEX_COMMAND` | `codex` | S18 |
+| `FORGE_JUDGE_FALLBACK_MODEL` | `claude-sonnet-5-5` | S18 |
+| `FORGE_NODE_COMMAND` | `node` | S34 |
+| `FORGE_EVAL_LLM_FIXTURE` | — (test/e2e only: replay LLM outputs in eval runs) | S40 |
+| `FORGE_FIX_MAX_TRIES` · `FORGE_FIX_TOKEN_BUDGET` | `3` · `200000` | S62 |
+| `FORGE_CRONTAB_COMMAND` · `FORGE_LAUNCHCTL_COMMAND` · `FORGE_LAUNCH_AGENTS_DIR` · `FORGE_DEPLOY_RUN_TIMEOUT` | `crontab` · `launchctl` · `~/Library/LaunchAgents` · per spec | S51 |
+| `FORGE_DEPLOYER` | `auto` (`crontab`, `launchd`, `fake`) | S51 |
 
 ## Where Forge's future pieces will go (from the PRD)
 
@@ -76,4 +125,4 @@ Use the `new-service` skill. It creates these files, in this order:
 | Verifier ladder L0–L4 | `services/verify_<layer>_service.go` |
 | Recipes | `repositories/recipe_repository.go` |
 
-These are suggestions, not code that exists today. The `plan` skill confirms them per feature.
+The package homes are listed in `AGENTS.md` section 3 and in `05-architecture.md` section 2 of feature 002. The `plan` skill confirms them per feature.
