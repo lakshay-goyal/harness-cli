@@ -19,6 +19,10 @@ type LiteralSecretFinder interface {
 	FindLiteralSecrets(text string) []models.SecretMatch
 }
 
+// maxRedactionPasses bounds the repeat in RedactUntilStable. A marker can open a new word boundary,
+// so each key glued right after a redacted one needs one more pass.
+const maxRedactionPasses = 16
+
 // redactingHandler hides secrets in every record before the next handler sees it.
 type redactingHandler struct {
 	next   slog.Handler
@@ -48,6 +52,20 @@ func RedactWithFinder(text string, finder LiteralSecretFinder) string {
 	}
 	builder.WriteString(text[cursor:])
 	return builder.String()
+}
+
+// RedactUntilStable repeats RedactWithFinder until the text stops changing, so a second call changes nothing.
+// Text that still changes after maxRedactionPasses passes is hidden whole (fail closed).
+func RedactUntilStable(text string, finder LiteralSecretFinder) string {
+	redacted := text
+	for pass := 0; pass < maxRedactionPasses; pass++ {
+		next := RedactWithFinder(redacted, finder)
+		if next == redacted {
+			return redacted
+		}
+		redacted = next
+	}
+	return models.SecretRedactionMarker
 }
 
 // validSortedRanges drops invalid ranges, then sorts and merges the rest.
@@ -113,7 +131,7 @@ func (handler *redactingHandler) Enabled(ctx context.Context, level slog.Level) 
 
 // Handle passes a redacted copy of the record to the next handler. The input record is not changed.
 func (handler *redactingHandler) Handle(ctx context.Context, record slog.Record) error {
-	message := RedactWithFinder(record.Message, handler.finder)
+	message := RedactUntilStable(record.Message, handler.finder)
 	redactedRecord := slog.NewRecord(record.Time, record.Level, message, record.PC)
 	record.Attrs(func(attr slog.Attr) bool {
 		redactedRecord.AddAttrs(redactAttribute(attr, handler.finder))
@@ -170,14 +188,14 @@ func redactSensitiveValue(key string, value slog.Value) slog.Attr {
 // redactValue scans text values; numbers, booleans, times and durations stay as they are.
 func redactValue(value slog.Value, finder LiteralSecretFinder) slog.Value {
 	if value.Kind() == slog.KindString {
-		return slog.StringValue(RedactWithFinder(value.String(), finder))
+		return slog.StringValue(RedactUntilStable(value.String(), finder))
 	}
 	if value.Kind() != slog.KindAny {
 		return value
 	}
 	// fmt.Sprint survives typed-nil pointers and panicking String methods.
 	text := fmt.Sprint(value.Any())
-	redactedText := RedactWithFinder(text, finder)
+	redactedText := RedactUntilStable(text, finder)
 	if redactedText == text {
 		return value
 	}
