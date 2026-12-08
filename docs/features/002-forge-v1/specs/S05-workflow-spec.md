@@ -2,6 +2,7 @@
 
 - **Feature:** 002-forge-v1 · **Tier:** deep · **Wave:** 1 · **Depends on:** S02
 - **Requirements covered:** REQ-F04
+- **Implementation style:** beginner-first (D39). Build it the way `.claude/rules/simple-code.md` "Features read like a story" says: one readable feature function per user action that a first-year student can follow top to bottom; validation, guards, error handling and file I/O live in their own homes and are one-line calls; a feature's service code is `<domain>_service.go` + `<domain>_service_guards.go`. That rule wins over the file split in section 5; names, signatures, behaviour and tests in this spec do not change.
 
 ## 1. Problem
 The Workflow Spec is the source of truth for build, verify and deploy (PRD §7.2, 06-contracts.md §2 `spec.yaml`), but

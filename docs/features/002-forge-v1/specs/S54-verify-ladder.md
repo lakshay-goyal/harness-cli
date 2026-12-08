@@ -2,6 +2,7 @@
 
 - **Feature:** 002-forge-v1 · **Tier:** deep · **Wave:** 7 · **Depends on:** S03, S04, S05, S07, S12, S21, S22, S23, S39, S40, S41, S42, S43, S44, S46, S47, S48, S50, S52
 - **Requirements covered:** REQ-C13, REQ-F07, REQ-F08
+- **Implementation style:** beginner-first (D39). Build it the way `.claude/rules/simple-code.md` "Features read like a story" says: one readable feature function per user action that a first-year student can follow top to bottom; validation, guards, error handling and file I/O live in their own homes and are one-line calls; a feature's service code is `<domain>_service.go` + `<domain>_service_guards.go`. That rule wins over the file split in section 5; names, signatures, behaviour and tests in this spec do not change.
 
 ## 1. Problem
 Every check of the verification ladder exists as its own service after wave 6: lint (S12 with the S22 cost and S23 policy

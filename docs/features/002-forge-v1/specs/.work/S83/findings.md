@@ -1,0 +1,12 @@
+# S83 findings (code facts are spec facts; no Go code exists for S59 yet)
+- F01 S59 task folder layout internal/assets/bench/tasks/<id>/{task,persona,reference_spec}.yaml; embed root assets.BenchTaskDirectory — S59:197-272, :163-171.
+- F02 Seed table columns and the job-search full example (task.yaml, persona.yaml with gates) — S59:197-262.
+- F03 Seed tests to change: T08 (5 ids, CheckPersona, CheckSpec, ParseLedgerRules, oracle→write node) S59:424-448; T09 five categories; T28 five personas gates — S59 table T08/T09/T28.
+- F04 R16 rule: every oracle check names a connector/operation used by a write/external_write node, except `exactly 0 <words> in total` — S59:R16.
+- F05 S05 validation W01-W33 (action needs uses+effects; llm prompt+out.schema; check rules; human human.channel; schedule trigger exactly one of cron/every; cron 5 fields; tz IANA) — S05:219-252.
+- F06 S44 ledger grammar, nine kinds — S44:316-333. `<words>` = [a-z'-]; N 0..10000; clauses split on " and ".
+- F07 CheckPersona rules 1-10; recall fields list; gates ids — S59:277-310, §4.1.
+- F08 Base intake slot ids: accounts, autonomy, budget, constraints, failure_notify, goal, inputs, irreversible_actions, outputs, owner_timezone, schedule — S25 slot catalog (S25:164).
+- F09 S59 says every seed reference spec has a schedule trigger with tz (S59:~256).
+- F10 No other spec counts the seed tasks: S66/S67 use ListTaskIDs; S70 E12 uses fakes — grep 2026-12-09.
+- F11 Owns cell lists bench_task_repository_test.go but S59 puts the seed tests in bench_task_repository_seed_test.go (S59 §5 row 6) → Q01.

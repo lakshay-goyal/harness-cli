@@ -2,6 +2,7 @@
 
 - **Feature:** 002-forge-v1 · **Tier:** light · **Wave:** 2 · **Depends on:** S03, S04, S05, S06, S07, S08, S09, S10
 - **Requirements covered:** REQ-X03
+- **Implementation style:** beginner-first (D39). Build it the way `.claude/rules/simple-code.md` "Features read like a story" says: one readable feature function per user action that a first-year student can follow top to bottom; validation, guards, error handling and file I/O live in their own homes and are one-line calls; a feature's service code is `<domain>_service.go` + `<domain>_service_guards.go`. That rule wins over the file split in section 5; names, signatures, behaviour and tests in this spec do not change.
 
 ## 1. Problem
 Wave 1 builds its services and commands as constructors, but no spec of wave 1 may edit the shared hot spots

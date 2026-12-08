@@ -2,6 +2,7 @@
 
 - **Feature:** 002-forge-v1 · **Tier:** standard · **Wave:** 2 · **Depends on:** S07, S08
 - **Requirements covered:** REQ-C05
+- **Implementation style:** beginner-first (D39). Build it the way `.claude/rules/simple-code.md` "Features read like a story" says: one readable feature function per user action that a first-year student can follow top to bottom; validation, guards, error handling and file I/O live in their own homes and are one-line calls; a feature's service code is `<domain>_service.go` + `<domain>_service_guards.go`. That rule wins over the file split in section 5; names, signatures, behaviour and tests in this spec do not change.
 
 ## 1. Problem
 The PRD wants judges that "use a different model family from the builder where possible, and at least a fresh context

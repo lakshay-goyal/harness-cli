@@ -1,0 +1,3 @@
+# S74 cases (summary; full text is in the spec sections 2, 6, 7)
+EARS: R01-R21 in the spec. Edge-case checklist run: blank/duplicate args, missing folder, corrupt file per input, missing file per input, future DeployedAt, zero eligible, clock at exact 14 days, redeploy, read-only proof, storage failure, huge run index (last 20 only), unicode names (printed as is), no secrets read.
+Open questions with defaults: Q01 still-running rule; Q02 denominator excludes never-deployed; Q03 acceptance of production outputs; Q04 canary deployments; Q05 report spec hash must equal deployed hash; Q06 redeploy resets the clock.

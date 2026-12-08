@@ -1,0 +1,8 @@
+# S82 findings (code/spec facts)
+F01 S14 R20 ships exactly three recipes: specs/S14-recipe-library.md:38. §4.3 content rules :183-201. §4.5 format :219-333. Body headings :221-224.
+F02 S14 matcher: score = sum of word counts of keywords found as a contiguous run; best score > 0 wins; tie -> nil: S14 R10/R11 (:25-26), D10, D11.
+F03 S14 count tests to change: T05 (exactly three ids, five headings) :419; T08 (three summaries) :422; T10 (three PRD examples) :424; T25/T26 (three rows, cli test, not in S82 Owns) :439-440; S14 §8 says "the other seven recipes of M4" are out of scope :453.
+F04 Other tests that depend on matcher: E14 "post my content calendar to X 3x a day" -> x-posting; E15 "email me job alerts" -> tie nil; E16 "water my plants" -> nil; E17 accents; S36 D12 weather goal holds no keyword (S36-wire-wave-4.md:53); S29 E15a "post every day at 9am".
+F05 S25 base slot ids: autonomy, irreversible_actions, accounts, goal, schedule, outputs, inputs, budget, owner_timezone, failure_notify, constraints (S25 §4.3). A recipe slot with a base id replaces that slot (S25 R04, D08). Writable intent_field values: goal, owner_timezone, trigger.type, trigger.every, trigger.cron, autonomy, canary_runs, constraints, "" (S25 §4.4).
+F06 S20 T13 e2e lists three ids with "with" semantics (S20-wire-wave-2.md:320): handed to S85 as a note.
+F07 PRD sources: :115 (cold-email, x-posting, job-boards, gmail, sheets); :62 (lead follow-ups, invoice reminders, weekly reports; Gmail, Sheets, CRM); :669 (outreach email, social posting, job search, invoicing, lead enrichment, reporting, support triage); :857 M4; :707-760 §12; :902 re-verify at run time; :464 auth expiry monitor; :614 live read probe.
