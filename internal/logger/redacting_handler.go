@@ -62,17 +62,20 @@ func validSortedRanges(matches []models.SecretMatch, textLength int) []models.Se
 	return MergeSecretMatches(valid)
 }
 
-// MergeSecretMatches sorts matches by start (longer first on ties) and merges overlapping or
-// touching ones, keeping the rule of the first. It is the one merge routine of the repo.
+// MergeSecretMatches sorts a copy of the matches by start (longer first on ties) and merges overlapping
+// or touching ones, keeping the rule of the first. The caller's slice is not changed.
+// It is the one merge routine of the repo.
 func MergeSecretMatches(matches []models.SecretMatch) []models.SecretMatch {
-	sort.SliceStable(matches, func(left int, right int) bool {
-		if matches[left].Start != matches[right].Start {
-			return matches[left].Start < matches[right].Start
+	sorted := make([]models.SecretMatch, len(matches))
+	copy(sorted, matches)
+	sort.SliceStable(sorted, func(left int, right int) bool {
+		if sorted[left].Start != sorted[right].Start {
+			return sorted[left].Start < sorted[right].Start
 		}
-		return matches[left].End > matches[right].End
+		return sorted[left].End > sorted[right].End
 	})
 	var merged []models.SecretMatch
-	for _, match := range matches {
+	for _, match := range sorted {
 		lastIndex := len(merged) - 1
 		if lastIndex >= 0 && match.Start <= merged[lastIndex].End {
 			if match.End > merged[lastIndex].End {

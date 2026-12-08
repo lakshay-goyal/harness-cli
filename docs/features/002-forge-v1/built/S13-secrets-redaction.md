@@ -13,6 +13,9 @@ No command, file on disk, env var or exit code is added. S13 is a set of shared 
 - A nil scanner means the default scanner; a nil finder hides all text (fail closed).
 - Sensitive attribute keys (`password`, `token`, `Api-Key` ...) are hidden by key, unless the value is a secret reference string.
 - `RedactWithFinder` sorts a copy of the ranges, skips invalid ones and merges overlaps.
+- `logger.MergeSecretMatches` is the one merge routine: the scanner and `RedactWithFinder` both call it. It works on a copy and never changes the caller's slice.
+- `RedactText` repeats the redaction (at most 4 passes) until the text stops changing, so a second call changes nothing even when a key is glued right after another one. The log handler makes one pass (`RedactWithFinder`).
+- Rules 10–12 skip a value only when it equals `[REDACTED]`; `password=[REDACTED]<more>` still hides the rest.
 - The scanner never runs a `!command` and never reads an env var.
 
 ## How to try it
