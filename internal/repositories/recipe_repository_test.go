@@ -34,8 +34,8 @@ func recipeRepositoryText(recipeID string, title string, lineEnding string, body
 	return strings.ReplaceAll(text, "\n", lineEnding)
 }
 
-// newRecipeRepositoryForTest builds a repository over a map file system holding the given files.
-func newRecipeRepositoryForTest(files map[string]string) RecipeRepository {
+// recipeRepositoryNewForTest builds a repository over a map file system holding the given files.
+func recipeRepositoryNewForTest(files map[string]string) RecipeRepository {
 	fakeFiles := fstest.MapFS{}
 	for path, content := range files {
 		fakeFiles[path] = &fstest.MapFile{Data: []byte(content)}
@@ -45,7 +45,7 @@ func newRecipeRepositoryForTest(files map[string]string) RecipeRepository {
 
 // T01 (R02, R06, E02): two recipes, one with CRLF line ends, come back as summaries sorted by id.
 func TestListRecipeSummariesReadsFrontMatterOnlySortedByID(t *testing.T) {
-	repository := newRecipeRepositoryForTest(map[string]string{
+	repository := recipeRepositoryNewForTest(map[string]string{
 		"recipes/social/zebra/RECIPE.md": recipeRepositoryText("social/zebra", "Zebra", "\r\n", "# Zebra\n\nBody.\n"),
 		"recipes/email/apple/RECIPE.md":  recipeRepositoryText("email/apple", "Apple", "\n", "# Apple\n\nBody.\n"),
 	})
@@ -83,7 +83,7 @@ func TestRecipeRepositoryRejectsBrokenFrontMatter(t *testing.T) {
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
-			repository := newRecipeRepositoryForTest(map[string]string{"recipes/social/demo/RECIPE.md": testCase.text})
+			repository := recipeRepositoryNewForTest(map[string]string{"recipes/social/demo/RECIPE.md": testCase.text})
 
 			_, listError := repository.ListRecipeSummaries()
 			_, findError := repository.FindRecipe("social/demo")
@@ -104,7 +104,7 @@ func TestRecipeRepositoryRejectsBrokenFrontMatter(t *testing.T) {
 // T03 (R07): the body is the text after the closing line, and the hash is 64 lowercase hex of the exact bytes.
 func TestFindRecipeReturnsBodyAndContentHash(t *testing.T) {
 	text := recipeRepositoryText("social/demo", "Demo", "\n", "# Demo\n\nBody text here.\n")
-	repository := newRecipeRepositoryForTest(map[string]string{"recipes/social/demo/RECIPE.md": text})
+	repository := recipeRepositoryNewForTest(map[string]string{"recipes/social/demo/RECIPE.md": text})
 
 	recipe, err := repository.FindRecipe("social/demo")
 
@@ -128,7 +128,7 @@ func TestFindRecipeReturnsBodyAndContentHash(t *testing.T) {
 
 // T04 (R09, E15): a missing file gives (nil, nil).
 func TestFindRecipeReturnsNilWhenTheFileIsMissing(t *testing.T) {
-	repository := newRecipeRepositoryForTest(map[string]string{
+	repository := recipeRepositoryNewForTest(map[string]string{
 		"recipes/social/demo/RECIPE.md": recipeRepositoryText("social/demo", "Demo", "\n", "# Demo\n\nBody.\n"),
 	})
 
@@ -161,7 +161,7 @@ func TestRecipeRepositoryRejectsMalformedFileShapes(t *testing.T) {
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
-			repository := newRecipeRepositoryForTest(map[string]string{testCase.path: testCase.text})
+			repository := recipeRepositoryNewForTest(map[string]string{testCase.path: testCase.text})
 
 			_, err := repository.ListRecipeSummaries()
 
@@ -175,7 +175,7 @@ func TestRecipeRepositoryRejectsMalformedFileShapes(t *testing.T) {
 // T33 (E03, E04): later dash lines stay in the body, and the hash covers the raw CRLF bytes.
 func TestFindRecipeKeepsLaterDashLinesAndHashesRawBytes(t *testing.T) {
 	text := recipeRepositoryText("social/demo", "Demo", "\r\n", "# Demo\n\n---\n\nAfter the rule.\n")
-	repository := newRecipeRepositoryForTest(map[string]string{"recipes/social/demo/RECIPE.md": text})
+	repository := recipeRepositoryNewForTest(map[string]string{"recipes/social/demo/RECIPE.md": text})
 
 	recipe, err := repository.FindRecipe("social/demo")
 
@@ -193,13 +193,13 @@ func TestFindRecipeKeepsLaterDashLinesAndHashesRawBytes(t *testing.T) {
 
 // T34 (E12, E13, E14): other files are ignored, an empty library is an empty list, a missing library is an error.
 func TestListRecipeSummariesIgnoresOtherFilesAndReportsMissingLibrary(t *testing.T) {
-	repository := newRecipeRepositoryForTest(map[string]string{
+	repository := recipeRepositoryNewForTest(map[string]string{
 		"recipes/README.md":                 "notes",
 		"recipes/social/demo/fixtures/a.md": "fixture",
 		"recipes/social/demo/NOTES.md":      "not a recipe",
 	})
 	emptyList, emptyError := repository.ListRecipeSummaries()
-	missingRepository := newRecipeRepositoryForTest(map[string]string{"other/file.txt": "x"})
+	missingRepository := recipeRepositoryNewForTest(map[string]string{"other/file.txt": "x"})
 	_, missingError := missingRepository.ListRecipeSummaries()
 
 	if emptyError != nil || emptyList == nil || len(emptyList) != 0 {
@@ -207,5 +207,14 @@ func TestListRecipeSummariesIgnoresOtherFilesAndReportsMissingLibrary(t *testing
 	}
 	if missingError == nil {
 		t.Errorf("a missing library directory must be an error, not an empty list")
+	}
+}
+
+// F06: a closing line with no line break after it gets its own reason, not "no closing line".
+func TestSplitFrontMatterNamesTheMissingLineBreakAfterTheClosingLine(t *testing.T) {
+	_, _, err := splitFrontMatter("---\nid: a\n---")
+
+	if err == nil || !strings.Contains(err.Error(), "followed by a line break") {
+		t.Errorf("expected the line-break reason, got %v", err)
 	}
 }

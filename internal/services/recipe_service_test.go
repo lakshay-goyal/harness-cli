@@ -94,14 +94,14 @@ func (fake *recipeServiceFakeRepository) FindRecipe(string) (*models.Recipe, err
 	return nil, nil
 }
 
-// newRecipeServiceOnEmbeddedRecipes builds a real service over the embedded recipes and the given project store.
-func newRecipeServiceOnEmbeddedRecipes(projectStore storage.FileStore, logger *slog.Logger) RecipeService {
+// recipeServiceOnEmbedded builds a real service over the embedded recipes and the given project store.
+func recipeServiceOnEmbedded(projectStore storage.FileStore, logger *slog.Logger) RecipeService {
 	recipeRepository := repositories.NewRecipeRepository(assets.RecipeFiles, assets.RecipeLibraryDirectory)
 	return NewRecipeService(recipeRepository, repositories.NewLockRepository(projectStore), logger)
 }
 
-// newRecipeServiceOnFiles builds a real service over a fake file system of recipes (path to text).
-func newRecipeServiceOnFiles(files map[string]string) RecipeService {
+// recipeServiceOnFiles builds a real service over a fake file system of recipes (path to text).
+func recipeServiceOnFiles(files map[string]string) RecipeService {
 	fakeFiles := fstest.MapFS{}
 	for path, content := range files {
 		fakeFiles[path] = &fstest.MapFile{Data: []byte(content)}
@@ -111,14 +111,14 @@ func newRecipeServiceOnFiles(files map[string]string) RecipeService {
 	return NewRecipeService(recipeRepository, lockRepository, testutil.DiscardLogger())
 }
 
-// newBufferLoggerForRecipeTest returns a logger that writes into the returned buffer.
-func newBufferLoggerForRecipeTest() (*slog.Logger, *bytes.Buffer) {
+// recipeServiceNewBufferLogger returns a logger that writes into the returned buffer.
+func recipeServiceNewBufferLogger() (*slog.Logger, *bytes.Buffer) {
 	var buffer bytes.Buffer
 	return slog.New(slog.NewTextHandler(&buffer, nil)), &buffer
 }
 
-// writeLockForRecipeTest puts raw forge.lock bytes into the store.
-func writeLockForRecipeTest(t *testing.T, fileStore storage.FileStore, content string) {
+// recipeServiceWriteLock puts raw forge.lock bytes into the store.
+func recipeServiceWriteLock(t *testing.T, fileStore storage.FileStore, content string) {
 	t.Helper()
 
 	if err := fileStore.WriteFile(recipeServiceLockFileName, []byte(content)); err != nil {
@@ -126,8 +126,8 @@ func writeLockForRecipeTest(t *testing.T, fileStore storage.FileStore, content s
 	}
 }
 
-// readLockForRecipeTest returns the forge.lock text, or "" when there is no file.
-func readLockForRecipeTest(t *testing.T, fileStore storage.FileStore) string {
+// recipeServiceReadLock returns the forge.lock text, or "" when there is no file.
+func recipeServiceReadLock(t *testing.T, fileStore storage.FileStore) string {
 	t.Helper()
 
 	content, err := fileStore.ReadFile(recipeServiceLockFileName)
@@ -137,11 +137,11 @@ func readLockForRecipeTest(t *testing.T, fileStore storage.FileStore) string {
 	return string(content)
 }
 
-// embeddedRecipeHashForTest returns the content hash of one embedded recipe.
-func embeddedRecipeHashForTest(t *testing.T, recipeID string) string {
+// recipeServiceEmbeddedHash returns the content hash of one embedded recipe.
+func recipeServiceEmbeddedHash(t *testing.T, recipeID string) string {
 	t.Helper()
 
-	recipe, err := newRecipeServiceOnEmbeddedRecipes(storage.NewMemoryFileStore(), testutil.DiscardLogger()).GetRecipe(recipeID)
+	recipe, err := recipeServiceOnEmbedded(storage.NewMemoryFileStore(), testutil.DiscardLogger()).GetRecipe(recipeID)
 	if err != nil {
 		t.Fatalf("could not load %s: %v", recipeID, err)
 	}
@@ -150,7 +150,7 @@ func embeddedRecipeHashForTest(t *testing.T, recipeID string) string {
 
 // T05 (R01, R05, R20): the embedded library holds exactly the three recipes and each passes every content rule.
 func TestEmbeddedRecipesPassEveryContentRule(t *testing.T) {
-	recipeService := newRecipeServiceOnEmbeddedRecipes(storage.NewMemoryFileStore(), testutil.DiscardLogger())
+	recipeService := recipeServiceOnEmbedded(storage.NewMemoryFileStore(), testutil.DiscardLogger())
 	expectedIDs := []string{"email/lead-follow-up", "jobs/job-search", "social/x-posting"}
 	headings := []string{"## When this recipe fits", "## Research to re-verify on every run", "## Ideal workflow", "## Key verification"}
 
@@ -211,6 +211,7 @@ func TestGetRecipeRejectsRecipesThatBreakContentRules(t *testing.T) {
 		{"slot default is an unquoted number", "default: a,", "default: 10,", ""},
 		{"slot leverage 90", "leverage: 50", "leverage: 90", "slots[0].leverage"},
 		{"slot leverage minus 1", "leverage: 50", "leverage: -1", "slots[0].leverage"},
+		{"slot id repeated", "  - {id: first_slot, question: \"Which?\", options: [a, b], default: a, leverage: 50, required: true, intent_field: \"\"}\n", "  - {id: first_slot, question: \"Which?\", options: [a, b], default: a, leverage: 50, required: true, intent_field: \"\"}\n  - {id: first_slot, question: \"Which?\", options: [a, b], default: a, leverage: 50, required: true, intent_field: \"\"}\n", "slots[1].id"},
 		{"slot id with capitals", "id: first_slot", "id: First", "slots[0].id"},
 		{"slot question blank", "question: \"Which?\"", "question: \"\"", "slots[0].question"},
 		{"bad intent field", "intent_field: \"\"", "intent_field: Bad.Field", "slots[0].intent_field"},
@@ -221,7 +222,7 @@ func TestGetRecipeRejectsRecipesThatBreakContentRules(t *testing.T) {
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
 			text := strings.Replace(recipeServiceValidText, testCase.oldText, testCase.newText, 1)
-			recipeService := newRecipeServiceOnFiles(map[string]string{"recipes/social/demo/RECIPE.md": text})
+			recipeService := recipeServiceOnFiles(map[string]string{"recipes/social/demo/RECIPE.md": text})
 
 			_, err := recipeService.GetRecipe("social/demo")
 
@@ -231,6 +232,9 @@ func TestGetRecipeRejectsRecipesThatBreakContentRules(t *testing.T) {
 			}
 			if testCase.wantedPart != "" && invalidError.Field != testCase.wantedPart {
 				t.Errorf("expected field %q, got %q", testCase.wantedPart, invalidError.Field)
+			}
+			if testCase.name == "slot id repeated" && !strings.Contains(invalidError.Reason, `"first_slot" is repeated`) {
+				t.Errorf("expected a repeated-id reason, got %q", invalidError.Reason)
 			}
 			if apperrors.ExitCodeFor(err) != apperrors.ExitCodeInternalError {
 				t.Errorf("expected exit code 1, got %d", apperrors.ExitCodeFor(err))
@@ -255,7 +259,7 @@ func TestGetRecipeAcceptsValuesOnTheEdgeOfTheRules(t *testing.T) {
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
 			text := strings.Replace(recipeServiceValidText, testCase.oldText, testCase.newText, 1)
-			recipeService := newRecipeServiceOnFiles(map[string]string{"recipes/social/demo/RECIPE.md": text})
+			recipeService := recipeServiceOnFiles(map[string]string{"recipes/social/demo/RECIPE.md": text})
 
 			recipe, err := recipeService.GetRecipe("social/demo")
 
@@ -269,7 +273,7 @@ func TestGetRecipeAcceptsValuesOnTheEdgeOfTheRules(t *testing.T) {
 // T37 (E10): an id that fails the shape rule gives ErrRecipeInvalid naming the path.
 func TestGetRecipeRejectsRecipeWhoseIDBreaksTheShapeRule(t *testing.T) {
 	text := strings.Replace(recipeServiceValidText, "id: social/demo", "id: Social/Demo", 1)
-	recipeService := newRecipeServiceOnFiles(map[string]string{"recipes/Social/Demo/RECIPE.md": text})
+	recipeService := recipeServiceOnFiles(map[string]string{"recipes/Social/Demo/RECIPE.md": text})
 
 	_, err := recipeService.ListRecipes()
 
@@ -285,7 +289,7 @@ func TestGetRecipeRejectsRecipeWhoseIDBreaksTheShapeRule(t *testing.T) {
 // T38 (E16): ListRecipes checks only summary fields, so broken slots show in GetRecipe and not in list.
 func TestListRecipesDoesNotRunTheFullContentCheck(t *testing.T) {
 	text := strings.Replace(recipeServiceValidText, "leverage: 50", "leverage: 90", 1)
-	recipeService := newRecipeServiceOnFiles(map[string]string{"recipes/social/demo/RECIPE.md": text})
+	recipeService := recipeServiceOnFiles(map[string]string{"recipes/social/demo/RECIPE.md": text})
 
 	summaries, listError := recipeService.ListRecipes()
 	_, getError := recipeService.GetRecipe("social/demo")
@@ -301,8 +305,8 @@ func TestListRecipesDoesNotRunTheFullContentCheck(t *testing.T) {
 
 // T39 (E13): a missing library directory is ErrLoadingRecipes, and an empty library is an empty list.
 func TestListRecipesReportsMissingLibraryAndAcceptsEmptyLibrary(t *testing.T) {
-	missingService := newRecipeServiceOnFiles(map[string]string{"other/file.txt": "x"})
-	emptyService := newRecipeServiceOnFiles(map[string]string{"recipes/README.md": "x"})
+	missingService := recipeServiceOnFiles(map[string]string{"other/file.txt": "x"})
+	emptyService := recipeServiceOnFiles(map[string]string{"recipes/README.md": "x"})
 
 	_, missingError := missingService.ListRecipes()
 	emptyList, emptyError := emptyService.ListRecipes()
@@ -347,7 +351,7 @@ func TestListRecipesFailsWholeWhenTwoRecipesShareAnID(t *testing.T) {
 
 // T08 (R06): three summaries, sorted by id.
 func TestListRecipesReturnsSummariesWithoutBodies(t *testing.T) {
-	recipeService := newRecipeServiceOnEmbeddedRecipes(storage.NewMemoryFileStore(), testutil.DiscardLogger())
+	recipeService := recipeServiceOnEmbedded(storage.NewMemoryFileStore(), testutil.DiscardLogger())
 
 	summaries, err := recipeService.ListRecipes()
 
@@ -380,7 +384,7 @@ func TestGetRecipeChecksIDShapeThenExistence(t *testing.T) {
 		}
 	}
 
-	_, notFoundError := newRecipeServiceOnEmbeddedRecipes(storage.NewMemoryFileStore(), testutil.DiscardLogger()).GetRecipe("social/unknown")
+	_, notFoundError := recipeServiceOnEmbedded(storage.NewMemoryFileStore(), testutil.DiscardLogger()).GetRecipe("social/unknown")
 
 	var notFound *apperrors.ErrRecipeNotFound
 	if !errors.As(notFoundError, &notFound) || apperrors.ExitCodeFor(notFoundError) != apperrors.ExitCodeNotFound {
@@ -390,7 +394,7 @@ func TestGetRecipeChecksIDShapeThenExistence(t *testing.T) {
 
 // T10 (R10, R20, E14, E17, E29): the three PRD requests match their own recipe.
 func TestMatchRecipeFindsTheRecipeForEachWorkedExample(t *testing.T) {
-	recipeService := newRecipeServiceOnEmbeddedRecipes(storage.NewMemoryFileStore(), testutil.DiscardLogger())
+	recipeService := recipeServiceOnEmbedded(storage.NewMemoryFileStore(), testutil.DiscardLogger())
 	testCases := map[string]string{
 		"send follow-up emails to leads in my sheet 3 days after first contact": "email/lead-follow-up",
 		"post my content calendar to X three times a day":                       "social/x-posting",
@@ -433,7 +437,7 @@ func TestSplitIntoWordsAndContainsWordRun(t *testing.T) {
 
 // T12 (R11, E15, E16, E25): a tie, no match, a punctuation-only goal and a huge unrelated goal give nil and no error.
 func TestMatchRecipeReturnsNilOnTieOrNoMatch(t *testing.T) {
-	recipeService := newRecipeServiceOnEmbeddedRecipes(storage.NewMemoryFileStore(), testutil.DiscardLogger())
+	recipeService := recipeServiceOnEmbedded(storage.NewMemoryFileStore(), testutil.DiscardLogger())
 	goals := []string{"email me job alerts", "water my plants", "!!!", strings.Repeat("lorem ipsum ", 10000)}
 	for _, goal := range goals {
 		matched, err := recipeService.MatchRecipe(goal)
@@ -446,7 +450,7 @@ func TestMatchRecipeReturnsNilOnTieOrNoMatch(t *testing.T) {
 
 // T13 (R12, E13, E30): a blank goal is invalid input for field goal, and the error never repeats the goal.
 func TestMatchRecipeWithBlankGoalReturnsInvalidInput(t *testing.T) {
-	recipeService := newRecipeServiceOnEmbeddedRecipes(storage.NewMemoryFileStore(), testutil.DiscardLogger())
+	recipeService := recipeServiceOnEmbedded(storage.NewMemoryFileStore(), testutil.DiscardLogger())
 	for _, goal := range []string{"", "   ", "\n\t"} {
 		_, err := recipeService.MatchRecipe(goal)
 
@@ -459,7 +463,7 @@ func TestMatchRecipeWithBlankGoalReturnsInvalidInput(t *testing.T) {
 
 // T40 (E26, E28): each keyword counts once however often the goal repeats it, and overlapping keywords add up.
 func TestMatchRecipeScoresEachKeywordOnceAndDecomposedAccents(t *testing.T) {
-	recipeService := newRecipeServiceOnEmbeddedRecipes(storage.NewMemoryFileStore(), testutil.DiscardLogger())
+	recipeService := recipeServiceOnEmbedded(storage.NewMemoryFileStore(), testutil.DiscardLogger())
 
 	repeated, repeatedError := recipeService.MatchRecipe("email email job")
 	overlapping, overlappingError := recipeService.MatchRecipe("job search and a job search")
@@ -479,14 +483,14 @@ func TestMatchRecipeScoresEachKeywordOnceAndDecomposedAccents(t *testing.T) {
 // T14 (R13, E23, E33): the lock gets two recipes sorted by id and the connector entry is kept.
 func TestPinRecipeWritesSortedLockKeepingOtherEntries(t *testing.T) {
 	fileStore := storage.NewMemoryFileStore()
-	writeLockForRecipeTest(t, fileStore, "schema_version: 1\nrecipes:\n  - id: jobs/job-search\n    version: v0.5.0\n    hash: "+strings.Repeat("b", 64)+"\nconnectors:\n  - id: gmail\n    version: v2.0.0\n    hash: "+strings.Repeat("c", 64)+"\nprompts: []\n")
-	recipeService := newRecipeServiceOnEmbeddedRecipes(fileStore, testutil.DiscardLogger())
+	recipeServiceWriteLock(t, fileStore, "schema_version: 1\nrecipes:\n  - id: jobs/job-search\n    version: v0.5.0\n    hash: "+strings.Repeat("b", 64)+"\nconnectors:\n  - id: gmail\n    version: v2.0.0\n    hash: "+strings.Repeat("c", 64)+"\nprompts: []\n")
+	recipeService := recipeServiceOnEmbedded(fileStore, testutil.DiscardLogger())
 
 	err := recipeService.PinRecipe("email/lead-follow-up", "v1.0.0")
 
 	if err == nil {
 		// The unrelated jobs entry stays at v0.5.0 and the new email entry sorts before it.
-		text := readLockForRecipeTest(t, fileStore)
+		text := recipeServiceReadLock(t, fileStore)
 		emailPosition := strings.Index(text, "email/lead-follow-up")
 		jobsPosition := strings.Index(text, "jobs/job-search")
 		if emailPosition < 0 || jobsPosition < 0 || emailPosition > jobsPosition {
@@ -495,7 +499,7 @@ func TestPinRecipeWritesSortedLockKeepingOtherEntries(t *testing.T) {
 		if !strings.Contains(text, "id: gmail") || !strings.Contains(text, "version: v0.5.0") {
 			t.Errorf("other entries were not kept:\n%s", text)
 		}
-		if !strings.Contains(text, "hash: "+embeddedRecipeHashForTest(t, "email/lead-follow-up")) {
+		if !strings.Contains(text, "hash: "+recipeServiceEmbeddedHash(t, "email/lead-follow-up")) {
 			t.Errorf("the lock hash must equal the recipe content hash:\n%s", text)
 		}
 		return
@@ -506,15 +510,15 @@ func TestPinRecipeWritesSortedLockKeepingOtherEntries(t *testing.T) {
 // T41 (E31, E32, E33, E39): an out-of-order lock is re-sorted, a null list becomes [], and a duplicate id is refused.
 func TestPinRecipeNormalizesOddButValidLocks(t *testing.T) {
 	fileStore := storage.NewMemoryFileStore()
-	writeLockForRecipeTest(t, fileStore, "schema_version: 1\nrecipes:\n  - {id: social/x-posting, version: v0.1.0, hash: "+strings.Repeat("d", 64)+"}\n  - {id: jobs/job-search, version: v0.5.0, hash: "+strings.Repeat("b", 64)+"}\nconnectors: null\n")
-	recipeService := newRecipeServiceOnEmbeddedRecipes(fileStore, testutil.DiscardLogger())
+	recipeServiceWriteLock(t, fileStore, "schema_version: 1\nrecipes:\n  - {id: social/x-posting, version: v0.1.0, hash: "+strings.Repeat("d", 64)+"}\n  - {id: jobs/job-search, version: v0.5.0, hash: "+strings.Repeat("b", 64)+"}\nconnectors: null\n")
+	recipeService := recipeServiceOnEmbedded(fileStore, testutil.DiscardLogger())
 
 	err := recipeService.PinRecipe("email/lead-follow-up", "v1.0.0")
 
 	if err != nil {
 		t.Fatalf("PinRecipe failed: %v", err)
 	}
-	text := readLockForRecipeTest(t, fileStore)
+	text := recipeServiceReadLock(t, fileStore)
 	if strings.Contains(text, "null") || !strings.Contains(text, "connectors: []") || !strings.Contains(text, "prompts: []") {
 		t.Errorf("null lists must be written as []:\n%s", text)
 	}
@@ -523,13 +527,13 @@ func TestPinRecipeNormalizesOddButValidLocks(t *testing.T) {
 	}
 
 	duplicateStore := storage.NewMemoryFileStore()
-	duplicateText := "schema_version: 1\nrecipes:\n  - {id: social/x-posting, version: v1.0.0, hash: " + embeddedRecipeHashForTest(t, "social/x-posting") + "}\n  - {id: social/x-posting, version: v0.9.0, hash: " + strings.Repeat("e", 64) + "}\n"
-	writeLockForRecipeTest(t, duplicateStore, duplicateText)
-	duplicateError := newRecipeServiceOnEmbeddedRecipes(duplicateStore, testutil.DiscardLogger()).PinRecipe("jobs/job-search", "v1.0.0")
+	duplicateText := "schema_version: 1\nrecipes:\n  - {id: social/x-posting, version: v1.0.0, hash: " + recipeServiceEmbeddedHash(t, "social/x-posting") + "}\n  - {id: social/x-posting, version: v0.9.0, hash: " + strings.Repeat("e", 64) + "}\n"
+	recipeServiceWriteLock(t, duplicateStore, duplicateText)
+	duplicateError := recipeServiceOnEmbedded(duplicateStore, testutil.DiscardLogger()).PinRecipe("jobs/job-search", "v1.0.0")
 	if duplicateError == nil {
 		t.Errorf("a lock with a duplicate id must be refused")
 	}
-	if readLockForRecipeTest(t, duplicateStore) != duplicateText {
+	if recipeServiceReadLock(t, duplicateStore) != duplicateText {
 		t.Errorf("the lock must stay unchanged")
 	}
 }
@@ -537,9 +541,9 @@ func TestPinRecipeNormalizesOddButValidLocks(t *testing.T) {
 // T17 (R14, E18, E39): the second pin does not write, even when the file was hand-formatted.
 func TestPinRecipeTwiceLeavesTheLockUnchanged(t *testing.T) {
 	countingStore := &recipeServiceCountingStore{MemoryFileStore: storage.NewMemoryFileStore()}
-	recipeService := newRecipeServiceOnEmbeddedRecipes(countingStore, testutil.DiscardLogger())
+	recipeService := recipeServiceOnEmbedded(countingStore, testutil.DiscardLogger())
 	firstError := recipeService.PinRecipe("social/x-posting", "v1.0.0")
-	bytesAfterFirst := readLockForRecipeTest(t, countingStore)
+	bytesAfterFirst := recipeServiceReadLock(t, countingStore)
 	writesAfterFirst := countingStore.writeCount
 
 	secondError := recipeService.PinRecipe("social/x-posting", "v1.0.0")
@@ -547,16 +551,16 @@ func TestPinRecipeTwiceLeavesTheLockUnchanged(t *testing.T) {
 	if firstError != nil || secondError != nil {
 		t.Fatalf("unexpected errors: %v %v", firstError, secondError)
 	}
-	if countingStore.writeCount != writesAfterFirst || readLockForRecipeTest(t, countingStore) != bytesAfterFirst {
+	if countingStore.writeCount != writesAfterFirst || recipeServiceReadLock(t, countingStore) != bytesAfterFirst {
 		t.Errorf("the second pin must not write")
 	}
 
 	handFormattedStore := &recipeServiceCountingStore{MemoryFileStore: storage.NewMemoryFileStore()}
-	handText := "# my lock\nschema_version: 1\nrecipes: [{hash: " + embeddedRecipeHashForTest(t, "social/x-posting") + ", version: v1.0.0, id: social/x-posting}]\n"
-	writeLockForRecipeTest(t, handFormattedStore, handText)
+	handText := "# my lock\nschema_version: 1\nrecipes: [{hash: " + recipeServiceEmbeddedHash(t, "social/x-posting") + ", version: v1.0.0, id: social/x-posting}]\n"
+	recipeServiceWriteLock(t, handFormattedStore, handText)
 	handFormattedStore.writeCount = 0
-	handError := newRecipeServiceOnEmbeddedRecipes(handFormattedStore, testutil.DiscardLogger()).PinRecipe("social/x-posting", "v1.0.0")
-	if handError != nil || handFormattedStore.writeCount != 0 || readLockForRecipeTest(t, handFormattedStore) != handText {
+	handError := recipeServiceOnEmbedded(handFormattedStore, testutil.DiscardLogger()).PinRecipe("social/x-posting", "v1.0.0")
+	if handError != nil || handFormattedStore.writeCount != 0 || recipeServiceReadLock(t, handFormattedStore) != handText {
 		t.Errorf("an equal pin must leave a hand-formatted lock byte for byte, got %v", handError)
 	}
 }
@@ -570,15 +574,18 @@ func TestPinRecipeAtOtherPinnedVersionReturnsLockConflict(t *testing.T) {
 	for name, lockText := range testCases {
 		t.Run(name, func(t *testing.T) {
 			fileStore := storage.NewMemoryFileStore()
-			writeLockForRecipeTest(t, fileStore, lockText)
+			recipeServiceWriteLock(t, fileStore, lockText)
 
-			err := newRecipeServiceOnEmbeddedRecipes(fileStore, testutil.DiscardLogger()).PinRecipe("social/x-posting", "v1.0.0")
+			err := recipeServiceOnEmbedded(fileStore, testutil.DiscardLogger()).PinRecipe("social/x-posting", "v1.0.0")
 
 			var conflictError *apperrors.ErrRecipeLockConflict
 			if !errors.As(err, &conflictError) || apperrors.ExitCodeFor(err) != apperrors.ExitCodeConflict {
 				t.Errorf("expected ErrRecipeLockConflict exit 4, got %v", err)
 			}
-			if readLockForRecipeTest(t, fileStore) != lockText {
+			if name == "other version" && err.Error() != `forge.lock already pins "social/x-posting" at v0.9.0; refusing to change it to v1.0.0` {
+				t.Errorf("unexpected conflict message: %v", err)
+			}
+			if recipeServiceReadLock(t, fileStore) != lockText {
 				t.Errorf("the lock must stay unchanged")
 			}
 		})
@@ -587,7 +594,7 @@ func TestPinRecipeAtOtherPinnedVersionReturnsLockConflict(t *testing.T) {
 
 // T19 (R16, E20, E35): badly shaped versions are invalid input; a well formed other version is not found.
 func TestPinRecipeRejectsBadAndUnknownVersions(t *testing.T) {
-	recipeService := newRecipeServiceOnEmbeddedRecipes(storage.NewMemoryFileStore(), testutil.DiscardLogger())
+	recipeService := recipeServiceOnEmbedded(storage.NewMemoryFileStore(), testutil.DiscardLogger())
 	for _, badVersion := range []string{"1.0", "v1", "", "V1.0.0", "v1.0.0-rc1", "v1.0.0+build", " v1.0.0", "v1.0.0\n"} {
 		err := recipeService.PinRecipe("social/x-posting", badVersion)
 
@@ -617,28 +624,28 @@ func TestPinRecipeWithUnusableLockReturnsLoadOrInvalidError(t *testing.T) {
 	loadingTexts := map[string]string{"broken yaml": "schema_version: [1\n", "unknown key": "schema_version: 1\nmystery: 1\n", "empty file": ""}
 	for name, lockText := range invalidTexts {
 		fileStore := storage.NewMemoryFileStore()
-		writeLockForRecipeTest(t, fileStore, lockText)
+		recipeServiceWriteLock(t, fileStore, lockText)
 
-		err := newRecipeServiceOnEmbeddedRecipes(fileStore, testutil.DiscardLogger()).PinRecipe("social/x-posting", "v1.0.0")
+		err := recipeServiceOnEmbedded(fileStore, testutil.DiscardLogger()).PinRecipe("social/x-posting", "v1.0.0")
 
 		var invalidError *apperrors.ErrLockInvalid
-		if !errors.As(err, &invalidError) || readLockForRecipeTest(t, fileStore) != lockText {
+		if !errors.As(err, &invalidError) || recipeServiceReadLock(t, fileStore) != lockText {
 			t.Errorf("%s: expected ErrLockInvalid and an unchanged file, got %v", name, err)
 		}
 	}
 	for name, lockText := range loadingTexts {
 		fileStore := storage.NewMemoryFileStore()
-		writeLockForRecipeTest(t, fileStore, lockText)
+		recipeServiceWriteLock(t, fileStore, lockText)
 
-		err := newRecipeServiceOnEmbeddedRecipes(fileStore, testutil.DiscardLogger()).PinRecipe("social/x-posting", "v1.0.0")
+		err := recipeServiceOnEmbedded(fileStore, testutil.DiscardLogger()).PinRecipe("social/x-posting", "v1.0.0")
 
 		var loadingError *apperrors.ErrLoadingLock
-		if !errors.As(err, &loadingError) || readLockForRecipeTest(t, fileStore) != lockText {
+		if !errors.As(err, &loadingError) || recipeServiceReadLock(t, fileStore) != lockText {
 			t.Errorf("%s: expected ErrLoadingLock and an unchanged file, got %v", name, err)
 		}
 	}
 	unreadableStore := recipeServiceReadFailingStore{MemoryFileStore: storage.NewMemoryFileStore()}
-	unreadableError := newRecipeServiceOnEmbeddedRecipes(unreadableStore, testutil.DiscardLogger()).PinRecipe("social/x-posting", "v1.0.0")
+	unreadableError := recipeServiceOnEmbedded(unreadableStore, testutil.DiscardLogger()).PinRecipe("social/x-posting", "v1.0.0")
 	var loadingError *apperrors.ErrLoadingLock
 	if !errors.As(unreadableError, &loadingError) || !errors.Is(unreadableError, testutil.ErrDiskFull) {
 		t.Errorf("an unreadable lock should be ErrLoadingLock with its cause, got %v", unreadableError)
@@ -647,9 +654,9 @@ func TestPinRecipeWithUnusableLockReturnsLoadOrInvalidError(t *testing.T) {
 
 // T21 (R17, E22, E38): a failed write is ErrSavingLock with its cause, logged, and an old lock stays.
 func TestPinRecipeReturnsSavingErrorWhenStorageFails(t *testing.T) {
-	logger, logBuffer := newBufferLoggerForRecipeTest()
+	logger, logBuffer := recipeServiceNewBufferLogger()
 
-	err := newRecipeServiceOnEmbeddedRecipes(testutil.FailingFileStore{}, logger).PinRecipe("social/x-posting", "v1.0.0")
+	err := recipeServiceOnEmbedded(testutil.FailingFileStore{}, logger).PinRecipe("social/x-posting", "v1.0.0")
 
 	var savingError *apperrors.ErrSavingLock
 	if !errors.As(err, &savingError) || !errors.Is(err, testutil.ErrDiskFull) {
@@ -661,9 +668,9 @@ func TestPinRecipeReturnsSavingErrorWhenStorageFails(t *testing.T) {
 
 	oldText := "schema_version: 1\nrecipes: []\n"
 	failingStore := recipeServiceWriteFailingStore{MemoryFileStore: storage.NewMemoryFileStore()}
-	writeLockForRecipeTest(t, failingStore.MemoryFileStore, oldText)
-	keepError := newRecipeServiceOnEmbeddedRecipes(failingStore, testutil.DiscardLogger()).PinRecipe("social/x-posting", "v1.0.0")
-	if keepError == nil || readLockForRecipeTest(t, failingStore.MemoryFileStore) != oldText {
+	recipeServiceWriteLock(t, failingStore.MemoryFileStore, oldText)
+	keepError := recipeServiceOnEmbedded(failingStore, testutil.DiscardLogger()).PinRecipe("social/x-posting", "v1.0.0")
+	if keepError == nil || recipeServiceReadLock(t, failingStore.MemoryFileStore) != oldText {
 		t.Errorf("the old lock must stay when saving fails, got %v", keepError)
 	}
 }
@@ -672,7 +679,7 @@ func TestPinRecipeReturnsSavingErrorWhenStorageFails(t *testing.T) {
 func TestPinRecipeForUnknownRecipeReturnsNotFound(t *testing.T) {
 	fileStore := storage.NewMemoryFileStore()
 
-	err := newRecipeServiceOnEmbeddedRecipes(fileStore, testutil.DiscardLogger()).PinRecipe("social/unknown", "v1.0.0")
+	err := recipeServiceOnEmbedded(fileStore, testutil.DiscardLogger()).PinRecipe("social/unknown", "v1.0.0")
 
 	var notFound *apperrors.ErrRecipeNotFound
 	if !errors.As(err, &notFound) {
@@ -683,13 +690,13 @@ func TestPinRecipeForUnknownRecipeReturnsNotFound(t *testing.T) {
 	}
 
 	brokenStore := storage.NewMemoryFileStore()
-	writeLockForRecipeTest(t, brokenStore, "schema_version: [1\n")
-	mixedError := newRecipeServiceOnEmbeddedRecipes(brokenStore, testutil.DiscardLogger()).PinRecipe("social/unknown", "v1.0.0")
+	recipeServiceWriteLock(t, brokenStore, "schema_version: [1\n")
+	mixedError := recipeServiceOnEmbedded(brokenStore, testutil.DiscardLogger()).PinRecipe("social/unknown", "v1.0.0")
 	if !errors.As(mixedError, &notFound) {
 		t.Errorf("an unknown recipe must win over a broken lock, got %v", mixedError)
 	}
 
-	badIDError := newRecipeServiceOnEmbeddedRecipes(fileStore, testutil.DiscardLogger()).PinRecipe("../etc", "v1.0.0")
+	badIDError := recipeServiceOnEmbedded(fileStore, testutil.DiscardLogger()).PinRecipe("../etc", "v1.0.0")
 	var invalidError *apperrors.ErrInvalidInput
 	if !errors.As(badIDError, &invalidError) || invalidError.Field != "recipe id" {
 		t.Errorf("expected ErrInvalidInput for recipe id, got %v", badIDError)
@@ -698,8 +705,8 @@ func TestPinRecipeForUnknownRecipeReturnsNotFound(t *testing.T) {
 
 // T23 (R11, E30): the match outcome is logged with a word count and never the goal text.
 func TestMatchRecipeLogsTheOutcome(t *testing.T) {
-	logger, logBuffer := newBufferLoggerForRecipeTest()
-	recipeService := newRecipeServiceOnEmbeddedRecipes(storage.NewMemoryFileStore(), logger)
+	logger, logBuffer := recipeServiceNewBufferLogger()
+	recipeService := recipeServiceOnEmbedded(storage.NewMemoryFileStore(), logger)
 
 	_, _ = recipeService.MatchRecipe("post my content calendar to X three times a day SECRETTOKEN")
 	_, _ = recipeService.MatchRecipe("email me job alerts SECRETTOKEN")
@@ -713,5 +720,73 @@ func TestMatchRecipeLogsTheOutcome(t *testing.T) {
 	}
 	if strings.Contains(strings.ToLower(logText), "secrettoken") || strings.Contains(logText, "content calendar") {
 		t.Errorf("the log must never hold the goal text:\n%s", logText)
+	}
+}
+
+// recipeServiceExistsFailingStore is a memory store whose FileExists always fails.
+type recipeServiceExistsFailingStore struct {
+	*storage.MemoryFileStore
+}
+
+// FileExists always fails.
+func (recipeServiceExistsFailingStore) FileExists(string) (bool, error) {
+	return false, testutil.ErrDiskFull
+}
+
+// F01 (R03, R04, E01, E03, E04): a broken RECIPE.md becomes ErrRecipeInvalid on the "front matter" field.
+func TestRecipeServiceTurnsBrokenFrontMatterIntoRecipeInvalid(t *testing.T) {
+	testCases := map[string]string{
+		"no opening line":     "schema_version: 1\n",
+		"no closing line":     "---\nschema_version: 1\nid: social/demo\n",
+		"yaml does not parse": "---\nschema_version: [1\n---\nBody\n",
+		"unknown key":         strings.Replace(recipeServiceValidText, "schema_version: 1\n", "schema_version: 1\nauthor: me\n", 1),
+		"repeated key":        strings.Replace(recipeServiceValidText, "schema_version: 1\n", "schema_version: 1\nschema_version: 1\n", 1),
+		"empty front matter":  "---\n---\nBody\n",
+		"id differs":          strings.Replace(recipeServiceValidText, "id: social/demo", "id: social/other", 1),
+	}
+	for name, text := range testCases {
+		t.Run(name, func(t *testing.T) {
+			recipeService := recipeServiceOnFiles(map[string]string{"recipes/social/demo/RECIPE.md": text})
+
+			_, listError := recipeService.ListRecipes()
+			_, getError := recipeService.GetRecipe("social/demo")
+
+			for _, err := range []error{listError, getError} {
+				var invalidError *apperrors.ErrRecipeInvalid
+				if !errors.As(err, &invalidError) {
+					t.Fatalf("expected ErrRecipeInvalid, got %v", err)
+				}
+				if invalidError.Field != "front matter" || !strings.Contains(invalidError.Path, "social/demo") || invalidError.Reason == "" {
+					t.Errorf("unexpected error fields: %+v", invalidError)
+				}
+				if apperrors.ExitCodeFor(err) != apperrors.ExitCodeInternalError {
+					t.Errorf("expected exit code 1, got %d", apperrors.ExitCodeFor(err))
+				}
+			}
+		})
+	}
+}
+
+// F03: library and lock-existence failures are reported, never swallowed.
+func TestRecipeServiceReportsLibraryAndLockExistenceFailures(t *testing.T) {
+	failingFake := &recipeServiceFakeRepository{listError: testutil.ErrDiskFull}
+	lockRepository := repositories.NewLockRepository(storage.NewMemoryFileStore())
+
+	matched, matchError := NewRecipeService(failingFake, lockRepository, testutil.DiscardLogger()).MatchRecipe("send emails")
+
+	var loadingRecipesError *apperrors.ErrLoadingRecipes
+	if matched != nil || !errors.As(matchError, &loadingRecipesError) {
+		t.Errorf("expected ErrLoadingRecipes, got %v and %v", matched, matchError)
+	}
+
+	existsStore := recipeServiceExistsFailingStore{MemoryFileStore: storage.NewMemoryFileStore()}
+	pinError := recipeServiceOnEmbedded(existsStore, testutil.DiscardLogger()).PinRecipe("social/x-posting", "v1.0.0")
+
+	var loadingLockError *apperrors.ErrLoadingLock
+	if !errors.As(pinError, &loadingLockError) || !errors.Is(pinError, testutil.ErrDiskFull) {
+		t.Errorf("expected ErrLoadingLock with its cause, got %v", pinError)
+	}
+	if containsWordRun([]string{"a"}, nil) {
+		t.Errorf("an empty run never matches")
 	}
 }

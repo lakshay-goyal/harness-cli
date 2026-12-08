@@ -173,9 +173,18 @@ func (service *recipeService) PinRecipe(id string, version string) error {
 func (service *recipeService) wrapRecipeRepositoryError(err error) error {
 	var decodeError *repositories.RecipeDecodeError
 	if errors.As(err, &decodeError) {
-		return service.logAndReturn(apperrors.NewErrRecipeInvalid(decodeError.Path, recipeFrontMatterField, decodeError.Err.Error()))
+		return service.logAndReturn(apperrors.NewErrRecipeInvalid(pathInsideLibrary(decodeError.Path), recipeFrontMatterField, decodeError.Err.Error()))
 	}
 	return service.logAndReturn(apperrors.NewErrLoadingRecipes(err))
+}
+
+// pathInsideLibrary drops the library folder from a file path, so every recipe error names "<id>/RECIPE.md".
+func pathInsideLibrary(filePath string) string {
+	slashIndex := strings.Index(filePath, "/")
+	if slashIndex < 0 {
+		return filePath
+	}
+	return filePath[slashIndex+1:]
 }
 
 // logAndReturn logs the error at error level and returns it unchanged.
@@ -229,10 +238,12 @@ func (service *recipeService) guardAndLogExistingPin(pinnedItem models.LockedIte
 
 // splitIntoWords lowercases the text and splits it into runs of letters, digits and combining marks.
 func splitIntoWords(text string) []string {
-	isNotWordCharacter := func(character rune) bool {
-		return !unicode.IsLetter(character) && !unicode.IsDigit(character) && !unicode.IsMark(character)
-	}
-	return strings.FieldsFunc(strings.ToLower(text), isNotWordCharacter)
+	return strings.FieldsFunc(strings.ToLower(text), isNotRecipeWordCharacter)
+}
+
+// isNotRecipeWordCharacter is true for every character that is not a letter, digit or combining mark.
+func isNotRecipeWordCharacter(character rune) bool {
+	return !unicode.IsLetter(character) && !unicode.IsDigit(character) && !unicode.IsMark(character)
 }
 
 // normalizeKeyword is the stored form of a keyword: lowercase words joined by one space.
