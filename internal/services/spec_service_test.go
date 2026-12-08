@@ -398,8 +398,15 @@ func TestValidateSpecLogsOnlyThePathAndProblemCount(t *testing.T) {
 	}
 	service, logOutput := newTestSpecServiceWithLog(fileStore)
 
-	_, _ = service.ValidateSpec(testSpecPath)
+	problems, validateError := service.ValidateSpec(testSpecPath)
 
+	if len(problems) != 2 {
+		t.Errorf("expected 2 problems, got %d: %+v", len(problems), problems)
+	}
+	var invalidError *apperrors.ErrSpecInvalid
+	if !errors.As(validateError, &invalidError) || invalidError.ProblemCount != 2 {
+		t.Fatalf("expected ErrSpecInvalid with 2 problems, got %v", validateError)
+	}
 	logText := logOutput.String()
 	if !strings.Contains(logText, "spec validated") || !strings.Contains(logText, "path=spec.yaml") || !strings.Contains(logText, "problems=2") {
 		t.Errorf("expected a \"spec validated\" line with path and problems, got %q", logText)

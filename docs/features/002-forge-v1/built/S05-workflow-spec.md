@@ -48,7 +48,9 @@ behaviour is the same as the spec.
 - The time zone rule (W08) uses `time.LoadLocation`. The binary embeds `time/tzdata`, so the result does not depend on the host.
 - Text from the spec file has every Unicode Cc character replaced with `?` wherever Forge prints it: the `show` and
   `validate` output (through the mapper) and the `spec_malformed` error line, whose decoder reason is cleaned by
-  `ErrSpecMalformed.Error()` (the decoder's line breaks become `; `, so the `line N` part stays). `ErrSpecMalformed.Err`
+  `ErrSpecMalformed.Error()` (the decoder's reason list is joined onto one line: the first reason follows the colon
+  after a space, and each further reason follows `; `, for example `yaml: unmarshal errors: line 1: …; line 4: …`, so
+  the `line N` part stays). `ErrSpecMalformed.Err`
   itself is kept unchanged for `errors.As` / `errors.Is`. Problem messages quote node ids and names from the spec
   with `%q`; problem paths may still hold raw map keys, so a caller that prints them outside the mapper must clean them.
 
