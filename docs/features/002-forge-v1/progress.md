@@ -24,3 +24,9 @@ Format: `- YYYY-MM-DD HH:MM · <skill> · done|blocked|skipped · <summary>`
 - 2026-12-09 · spec-orchestrator · done · D39 beginner-first style: rule in simple-code.md, pointers in AGENTS.md, 05-architecture §10, feature-execute, template, RFC build flow, and one header line in all 85 specs; check_spec 85/85 ok, check_waves 0 problems
 - 2026-12-09 · build-feature · done · phase C started: integration branch feature/002-forge-v1 from b81a066 (D40), merge gate pre-approved (D41), one Workflow per wave (D42), test-path guard extended (D43)
 - 2026-12-09 · build-feature · done · wave 0 built (workflow wf_d7340b1f-daa, 11 agents): S01 ready (6 findings, 6 fixed), S02 ready; both merged into feature/002-forge-v1; integration make verify: fmt-check, vet, build, test, test-race, test-e2e, cover (81.4%) passed; test-sidecars and test-runtime NOT RUN (no suites yet); lint NOT RUN (golangci-lint not installed). Spec-level decisions the agents proposed (D?? lines) are in the workflow journal and still to be numbered here. Next: wave 1 (S03–S10) with `prepare_wave.py 1` and the build-wave workflow script
+- 2026-12-09 · feature-tdd · done · S01: 11 rows red, 0 new rows, guard ok
+- 2026-12-09 · feature-execute · done · S01: 13/13 rows green; verify passed (lint not run)
+- 2026-12-09 · feature-tdd · done · S02: 49 rows red, 11 new rows, guard ok (T39 handed to S11; T36 by hand, its cases automated in T49)
+- 2026-12-09 · feature-review · done · S01: ready, 6 findings (6 fixed), verify passed (lint not run)
+- 2026-12-09 · feature-execute · done · S02: 49/50 rows green (T39 handed to S11); verify fmt/vet/build/test/test-race/e2e/cover passed, test-sidecars/test-runtime/lint NOT RUN; guard flags internal/testutil/testutil.go (required by spec §4.3)
+- 2026-12-09 · feature-review · done · S02: ready, 7 findings (7 fixed), verify passed except lint NOT RUN
