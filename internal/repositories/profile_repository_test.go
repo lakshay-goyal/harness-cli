@@ -237,3 +237,55 @@ func TestListOverrideFileNamesReturnsBareYAMLNamesOnly(t *testing.T) {
 		})
 	}
 }
+
+// unreadableProfileFileStore says every override file exists, then fails to read it, like a broken disk.
+type unreadableProfileFileStore struct {
+	testutil.FailingFileStore
+}
+
+func (unreadableProfileFileStore) FileExists(string) (bool, error) { return true, nil }
+
+// R01, R03, R06: ListProfiles gives the seven profiles in name order, an override marked as one,
+// and a storage failure unchanged.
+func TestListProfilesReturnsTheSevenProfilesInNameOrder(t *testing.T) {
+	t.Run("embedded profiles and one override", func(t *testing.T) {
+		forgeFileStore := storage.NewMemoryFileStore()
+		if err := forgeFileStore.WriteFile("profiles/builder.yaml", []byte(validBuilderOverrideYAML)); err != nil {
+			t.Fatalf("arrange: %v", err)
+		}
+		repository := NewProfileRepository(forgeFileStore, assets.ProfileFiles)
+
+		profiles, err := repository.ListProfiles()
+
+		if err != nil {
+			t.Fatalf("expected no error, got %v", err)
+		}
+		expectedNames := []string{"architect", "builder", "interviewer", "judge", "researcher", "spec_reviewer", "verifier"}
+		if len(profiles) != len(expectedNames) {
+			t.Fatalf("expected %d profiles, got %d", len(expectedNames), len(profiles))
+		}
+		for profileIndex, profile := range profiles {
+			expectedSource := models.ProfileSourceEmbedded
+			if profile.Name == models.ProfileBuilder {
+				expectedSource = models.ProfileSourceOverride
+			}
+			if profile.Name != expectedNames[profileIndex] || profile.Source != expectedSource {
+				t.Errorf("profile %d: expected %s from %s, got %s from %s",
+					profileIndex, expectedNames[profileIndex], expectedSource, profile.Name, profile.Source)
+			}
+		}
+	})
+
+	t.Run("storage failure", func(t *testing.T) {
+		repository := NewProfileRepository(unreadableProfileFileStore{}, assets.ProfileFiles)
+
+		profiles, err := repository.ListProfiles()
+
+		if !errors.Is(err, testutil.ErrDiskFull) {
+			t.Errorf("expected the storage error, got %v", err)
+		}
+		if profiles != nil {
+			t.Errorf("expected no profiles, got %v", profiles)
+		}
+	})
+}

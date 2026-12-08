@@ -17,6 +17,10 @@ const (
 	overrideSourceFolderPrefix = ".forge/profiles/"
 )
 
+// maxDoubleStarSegments caps the "**" segments in one pattern. Each "**" makes the gate's matcher try every
+// split of the path, so many of them against a deep path would stall every tool call.
+const maxDoubleStarSegments = 2
+
 // guardKnownProfileName returns ErrProfileNotFound unless name is one of the seven profile names (exact case).
 func guardKnownProfileName(name string) error {
 	if isKnownProfileName(name) {
@@ -156,7 +160,7 @@ func findToolDefinition(catalog models.ToolCatalog, toolName string) (models.Too
 }
 
 // collectPatternListProblems checks every pattern of one list: non-blank, relative, no ".." or empty
-// segment, and every segment valid for path.Match.
+// segment, every segment valid for path.Match, and at most maxDoubleStarSegments "**" segments.
 func collectPatternListProblems(listName string, patterns []string) []string {
 	problems := []string{}
 	for _, pattern := range patterns {
@@ -176,6 +180,7 @@ func describePatternProblem(pattern string) string {
 	if strings.HasPrefix(pattern, "/") {
 		return "must be relative to the project folder"
 	}
+	doubleStarCount := 0
 	for _, segment := range strings.Split(pattern, "/") {
 		if segment == "" || segment == ".." || segment == "." {
 			return "must not have empty, . or .. segments"
@@ -183,6 +188,12 @@ func describePatternProblem(pattern string) string {
 		if _, err := path.Match(segment, ""); err != nil {
 			return fmt.Sprintf("has an invalid segment %q", segment)
 		}
+		if segment == doubleStarSegment {
+			doubleStarCount++
+		}
+	}
+	if doubleStarCount > maxDoubleStarSegments {
+		return fmt.Sprintf("has more than %d ** segments", maxDoubleStarSegments)
 	}
 	return ""
 }

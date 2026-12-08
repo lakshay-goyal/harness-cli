@@ -76,6 +76,8 @@ func TestClassifyTargetPathMapsForgeAndProjectPaths(t *testing.T) {
 		{name: "escape with dot dot (E11)", settings: nestedForge, targetPath: "../other/x", expectedInside: false},
 		{name: "sibling folder with the same prefix", settings: nestedForge, targetPath: "/proj2/x", expectedInside: false},
 		{name: "NUL byte (E27)", settings: nestedForge, targetPath: "src/a\x00.ts", expectedInside: false},
+		{name: "home folder is never the project", settings: nestedForge, targetPath: "~", expectedInside: false},
+		{name: "path below the home folder", settings: nestedForge, targetPath: "~/.ssh/id_rsa", expectedInside: false},
 		{name: "forge folder elsewhere, absolute", settings: separateForge, targetPath: "/data/forge/spec.yaml", expectedPatternPath: ".forge/spec.yaml", expectedInside: true},
 		{name: "forge folder elsewhere, project .forge (E23)", settings: separateForge, targetPath: "/proj/.forge/x", expectedInside: false},
 		{name: "forge folder elsewhere, relative .forge", settings: separateForge, targetPath: ".forge/x", expectedInside: false},

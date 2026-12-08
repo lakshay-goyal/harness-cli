@@ -144,6 +144,37 @@ func TestListProfilesReturnsTheSevenEmbeddedProfilesSorted(t *testing.T) {
 	}
 }
 
+// catalogCountingProfileRepository is the real repository that counts how often the tool catalog is loaded.
+type catalogCountingProfileRepository struct {
+	repositories.ProfileRepository
+	catalogLoads int
+}
+
+func (repository *catalogCountingProfileRepository) FindToolCatalog() (*models.ToolCatalog, error) {
+	repository.catalogLoads++
+	return repository.ProfileRepository.FindToolCatalog()
+}
+
+// go-layers.md: ListProfiles loads the tool catalog once for all seven profiles, not once per profile.
+func TestListProfilesLoadsTheToolCatalogOnce(t *testing.T) {
+	profileRepository := &catalogCountingProfileRepository{
+		ProfileRepository: repositories.NewProfileRepository(storage.NewMemoryFileStore(), assets.ProfileFiles),
+	}
+	service := NewProfileService(profileRepository, testutil.DiscardLogger())
+
+	profiles, err := service.ListProfiles()
+
+	if err != nil {
+		t.Fatalf("expected no error, got %v", err)
+	}
+	if len(profiles) != len(models.AgentProfileNames()) {
+		t.Errorf("expected %d profiles, got %d", len(models.AgentProfileNames()), len(profiles))
+	}
+	if profileRepository.catalogLoads != 1 {
+		t.Errorf("expected the tool catalog to be loaded once, got %d loads", profileRepository.catalogLoads)
+	}
+}
+
 // T08 (R02): each embedded profile has exactly the values of spec §4.4.
 func TestEmbeddedProfilesHaveTheDocumentedPermissions(t *testing.T) {
 	standardDenylist := []string{".forge/judge/**", ".forge/sessions/**"}
@@ -264,6 +295,7 @@ func TestGetProfileRejectsInvalidProfiles(t *testing.T) {
 		{name: "pattern with a trailing slash", fileName: "builder.yaml", profileYAML: replaceProfileLine(validBuilderProfileYAML, "write_allowlist", `write_allowlist: ["prompts/"]`), expectedFragments: []string{"prompts/"}},
 		{name: "pattern with a bad character class", fileName: "builder.yaml", profileYAML: replaceProfileLine(validBuilderProfileYAML, "read_denylist", `read_denylist: ["src/[a"]`), expectedFragments: []string{"src/[a"}},
 		{name: "pattern with a trailing backslash", fileName: "builder.yaml", profileYAML: replaceProfileLine(validBuilderProfileYAML, "read_denylist", `read_denylist: ['src\']`), expectedFragments: []string{`src\`}},
+		{name: "pattern with too many double stars", fileName: "builder.yaml", profileYAML: replaceProfileLine(validBuilderProfileYAML, "write_allowlist", `write_allowlist: ["src/**/nodes/**", "**/**/**/x"]`), expectedFragments: []string{`"**/**/**/x" has more than 2 ** segments`}},
 		{name: "max turns zero", fileName: "builder.yaml", profileYAML: replaceProfileLine(validBuilderProfileYAML, "max_turns", "max_turns: 0"), expectedFragments: []string{"max_turns"}},
 		{name: "token budget negative", fileName: "builder.yaml", profileYAML: replaceProfileLine(validBuilderProfileYAML, "token_budget", "token_budget: -1"), expectedFragments: []string{"token_budget"}},
 		{name: "unknown key (E03)", fileName: "builder.yaml", profileYAML: replaceProfileLine(validBuilderProfileYAML, "allowed_tools", "allowed_tool: [Read]"), expectedFragments: []string{"allowed_tool"}},
@@ -508,6 +540,9 @@ func TestListProfilesReturnsLoadingErrorWhenOverrideFolderCannotBeListed(t *test
 			var loadingError *apperrors.ErrLoadingProfile
 			if !errors.As(err, &loadingError) {
 				t.Fatalf("expected ErrLoadingProfile, got %v", err)
+			}
+			if loadingError.Name != ".forge/profiles/*.yaml" {
+				t.Errorf("expected the error to name the override files, got %q", loadingError.Name)
 			}
 			if !errors.Is(err, testCase.expectedCause) {
 				t.Errorf("expected the cause %v to be kept, got %v", testCase.expectedCause, err)

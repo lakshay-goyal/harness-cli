@@ -31,16 +31,20 @@ three of §5 (`_rules.go`, `_paths.go`). Every §4 name and signature is unchang
 - **Profiles.** An override `.forge/profiles/<name>.yaml` replaces the whole embedded profile (`Source: override`).
   Unknown keys, a bad schema version, a name that is not one of the seven or not the file name, a blank model, a
   prompt file that is not a plain `*.md` name, an unknown mode or policy, a tool not in the catalog or listed twice,
-  a non-read tool or any allowlist in `readonly`, an allowlist pattern outside `.forge/` in `plan`, a bad pattern and
-  budgets ≤ 0 all give `ErrInvalidProfile` listing every problem. An override file with an unknown name
-  (`hacker.yaml`, `Builder.yaml`) makes `ListProfiles` fail with `ErrInvalidProfile`.
+  a non-read tool or any allowlist in `readonly`, an allowlist pattern outside `.forge/` in `plan`, a bad pattern
+  (including more than two `**` segments, which would make matching slow) and budgets ≤ 0 all give
+  `ErrInvalidProfile` listing every problem. An override file with an unknown name
+  (`hacker.yaml`, `Builder.yaml`) makes `ListProfiles` fail with `ErrInvalidProfile`; an override folder that
+  cannot be listed gives `ErrLoadingProfile` naming `.forge/profiles/*.yaml`. `ListProfiles` loads the tool catalog once.
 - **Prompts.** An override profile's prompt is read from `.forge/profiles/` first, then the embedded files; an embedded
   profile's prompt only from the embedded files. A missing or blank prompt is `ErrLoadingSystemPrompt`.
 - **The gate** never returns an error. Order (first match wins): settings → request shape → catalog → profile →
   tool in catalog → tool allowed → effect (the stronger of catalog and request) → external write (live only in
   `deploy` with an `allow` profile; `deny` denies; otherwise capture with `Allow: false`) → no-path tools allowed →
-  input object and string fields → target path (missing, mismatch, outside) → symlink check → glob pattern escapes
-  (also through `{..,x}`) → read denylist (case-folded; a read of a folder above a denied folder is denied too) →
+  input object and string fields → target path (missing, mismatch, outside; a path starting with `~` is outside,
+  because the SDK's file tools expand it to a home folder) → symlink check → glob pattern escapes (also through
+  `{..,x}` and a leading `~`) → read denylist (case-folded; a read or write of `.` or a folder above a denied folder
+  is denied too, R17) →
   reads allowed → writes: readonly, protected paths (§4.6, case-folded), plan mode, allowlist (case-sensitive).
 - **Logging.** Deny at warn, capture at info, allow at debug, with phase, profile, tool, rule, target path and
   reason. The tool input is never logged. Catalog, profile and resolver failures are also logged at error.
