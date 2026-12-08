@@ -149,6 +149,9 @@ func TestFindIntentRejectsMalformedFiles(t *testing.T) {
 		{name: "a bare scalar instead of a mapping", content: "hello\n", expectedReasonParts: []string{"cannot unmarshal"}},
 		{name: "binary bytes", content: "\x00\x01\x02", expectedReasonParts: []string{"control characters"}},
 		{name: "a key with an escape sequence", content: "\"\\e[2J\": 1\n", expectedReasonParts: []string{"field ?[2J not found"}},
+		{name: "a key with a newline", content: "\"fake\\nError: forged\": 1\n", expectedReasonParts: []string{"field fake?Error: forged not found"}},
+		{name: "two unknown keys stay on two lines", content: "goa: a\nautonmy: L1\n",
+			expectedReasonParts: []string{"\n  line 1: field goa not found", "\n  line 2: field autonmy not found"}},
 		{name: "invalid UTF-8", content: "goal: \"\xff\xfe\"\n", expectedReasonParts: []string{"UTF-8"}},
 		{name: "alias bomb in settings", content: aliasBombInIntentSettings(), expectedReasonParts: []string{"excessive aliasing"}},
 		{

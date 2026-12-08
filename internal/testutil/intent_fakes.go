@@ -91,3 +91,33 @@ func (store UnreadableIntentFileStore) ReadFile(relativePath string) ([]byte, er
 	}
 	return store.FileStore.ReadFile(relativePath)
 }
+
+// ChangingIntentFileStore serves FirstContent the first time intent.yaml is read and LaterContent on
+// every later read, as if the user edited the file in between. ReadCount says how often it was read.
+// Every other call goes to the embedded FileStore, so build it with a real store inside.
+type ChangingIntentFileStore struct {
+	storage.FileStore
+	FirstContent string
+	LaterContent string
+	ReadCount    int
+}
+
+// FileExists reports intent.yaml as present.
+func (store *ChangingIntentFileStore) FileExists(relativePath string) (bool, error) {
+	if relativePath == intentFileName {
+		return true, nil
+	}
+	return store.FileStore.FileExists(relativePath)
+}
+
+// ReadFile counts the reads of intent.yaml and returns FirstContent only for the first one.
+func (store *ChangingIntentFileStore) ReadFile(relativePath string) ([]byte, error) {
+	if relativePath != intentFileName {
+		return store.FileStore.ReadFile(relativePath)
+	}
+	store.ReadCount++
+	if store.ReadCount == 1 {
+		return []byte(store.FirstContent), nil
+	}
+	return []byte(store.LaterContent), nil
+}

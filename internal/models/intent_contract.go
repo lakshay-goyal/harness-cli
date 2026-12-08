@@ -115,3 +115,10 @@ type IntentDescription struct {
 	ContentHash      string
 	SignatureMatches bool // true only when Signature is set and its ContentHash equals ContentHash
 }
+
+// IntentCheck is what `forge intent validate` needs from one read of intent.yaml: every problem found,
+// and the content hash of that same contract (empty when there are problems).
+type IntentCheck struct {
+	Problems    []ValidationProblem
+	ContentHash string
+}
