@@ -26,7 +26,10 @@ func Execute(arguments []string) int {
 		return printErrorAndGetExitCode(os.Stderr, err)
 	}
 
-	application := app.NewApp(appConfig)
+	application, err := app.NewApp(appConfig)
+	if err != nil {
+		return printErrorAndGetExitCode(os.Stderr, err)
+	}
 	return RunWithApp(application, arguments, os.Stdout, os.Stderr)
 }
 

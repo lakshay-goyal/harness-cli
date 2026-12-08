@@ -6,6 +6,7 @@ the folder is owned by one skill. A file still holding the `<!-- PLACEHOLDER` ma
 | # | Feature | Status | Folder |
 |---|---|---|---|
 | 001 | Project init & status (reference example) | done | [001-project-init](001-project-init/) |
+| 002 | Forge v1 | in progress | [002-forge-v1](002-forge-v1/) |
 
 ## The folder layout
 
