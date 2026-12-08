@@ -1,0 +1,12 @@
+# The tool catalog (spec S08 §4.5): every built-in Claude Agent SDK tool a profile may name, its effect class,
+# and the input field that holds its path. Bash and Agent are left out on purpose: they have no checkable effect.
+schema_version: 1
+tools:
+  - {name: Read,         effect: read,  path_field: file_path}
+  - {name: Glob,         effect: read,  path_field: path, path_optional: true, pattern_fields: [pattern]}
+  - {name: Grep,         effect: read,  path_field: path, path_optional: true, pattern_fields: [glob]}
+  - {name: WebSearch,    effect: read}
+  - {name: WebFetch,     effect: read}
+  - {name: Write,        effect: write, path_field: file_path}
+  - {name: Edit,         effect: write, path_field: file_path}
+  - {name: NotebookEdit, effect: write, path_field: notebook_path}

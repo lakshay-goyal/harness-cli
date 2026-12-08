@@ -1,0 +1,14 @@
+# Default agent profile "interviewer" (spec S08 §4.4). A project may replace it with .forge/profiles/interviewer.yaml.
+schema_version: 1
+name: interviewer
+model: claude-opus-5-5
+system_prompt_file: interviewer.md
+mode: readonly
+allowed_tools: []
+write_allowlist: []
+read_denylist:
+  - .forge/judge/**
+  - .forge/sessions/**
+max_turns: 20
+token_budget: 100000
+external_writes: deny

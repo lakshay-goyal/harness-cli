@@ -1,0 +1,15 @@
+# Default agent profile "researcher" (spec S08 §4.4). A project may replace it with .forge/profiles/researcher.yaml.
+schema_version: 1
+name: researcher
+model: claude-opus-5-5
+system_prompt_file: researcher.md
+mode: plan
+allowed_tools: [WebSearch, WebFetch, Read, Glob, Grep, Write, Edit]
+write_allowlist:
+  - .forge/research/**
+read_denylist:
+  - .forge/judge/**
+  - .forge/sessions/**
+max_turns: 40
+token_budget: 200000
+external_writes: deny
