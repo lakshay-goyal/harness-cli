@@ -421,6 +421,22 @@ func TestRedactTextIsIdempotent(t *testing.T) {
 	if actual := RedactText(alreadyRedacted, scanner); actual != alreadyRedacted {
 		t.Errorf("expected %q unchanged, got %q", alreadyRedacted, actual)
 	}
+	gluedText := secretFixtureGoogleKey() + secretFixtureAnthropicKey()
+	gluedOnce := RedactText(gluedText, scanner)
+	if strings.Contains(gluedOnce, secretFixtureAnthropicKey()) {
+		t.Errorf("the key glued after a Google key leaked: %q", gluedOnce)
+	}
+	if gluedTwice := RedactText(gluedOnce, scanner); gluedOnce != gluedTwice {
+		t.Errorf("glued keys: not idempotent: %q then %q", gluedOnce, gluedTwice)
+	}
+	plainPassword := "hunter2" + "hunter2"
+	afterMarkerOnce := RedactText("password=[REDACTED]"+plainPassword, scanner)
+	if strings.Contains(afterMarkerOnce, plainPassword) {
+		t.Errorf("the value after a literal marker leaked: %q", afterMarkerOnce)
+	}
+	if afterMarkerTwice := RedactText(afterMarkerOnce, scanner); afterMarkerOnce != afterMarkerTwice {
+		t.Errorf("value after marker: not idempotent: %q then %q", afterMarkerOnce, afterMarkerTwice)
+	}
 }
 
 // T17 (R12, E13)

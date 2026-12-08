@@ -15,6 +15,9 @@ const RedactionMarker = models.SecretRedactionMarker
 const (
 	minimumHighEntropyLength       = 32
 	minimumEntropyBitsPerCharacter = 4.2
+	// maxRedactionPasses bounds the repeat in RedactText. A marker can open a new word boundary,
+	// so a key glued right after a redacted one is only found on the next pass.
+	maxRedactionPasses = 4
 )
 
 // SecretScanner finds literal secrets in text.
@@ -52,11 +55,20 @@ func (scanner *literalSecretScanner) FindLiteralSecrets(text string) []models.Se
 }
 
 // RedactText replaces every match with RedactionMarker. A nil scanner means NewSecretScanner().
+// It repeats the redaction until the text stops changing, so a second call changes nothing.
 func RedactText(text string, scanner SecretScanner) string {
 	if scanner == nil {
 		scanner = NewSecretScanner()
 	}
-	return logger.RedactWithFinder(text, scanner)
+	redacted := text
+	for pass := 0; pass < maxRedactionPasses; pass++ {
+		next := logger.RedactWithFinder(redacted, scanner)
+		if next == redacted {
+			return redacted
+		}
+		redacted = next
+	}
+	return redacted
 }
 
 // newSecretPatternRules returns the 12 pattern rules in the order the scanner applies them.
@@ -99,7 +111,7 @@ func isReferenceOrMarker(value string) bool {
 	if strings.HasPrefix(value, "$") || strings.HasPrefix(value, "!") {
 		return true
 	}
-	return strings.HasPrefix(value, RedactionMarker)
+	return value == RedactionMarker
 }
 
 // findHighEntropyTokens finds long, random-looking runs of letters, digits, "+" and "=".
