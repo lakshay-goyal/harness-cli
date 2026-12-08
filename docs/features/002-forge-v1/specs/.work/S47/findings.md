@@ -1,0 +1,14 @@
+# S47 findings (code today + written deps)
+- internal/storage/file_store.go:15-21 FileStore{ReadFile, WriteFile, FileExists, RootDirectory}; WriteFile atomic (S02 keeps).
+- internal/repositories/project_repository.go:36-42 save = json.MarshalIndent two-space then WriteFile; :46-57 find returns raw errors (fs.ErrNotExist).
+- internal/repositories/project_repository.go:31 constructor shape NewXxxRepository(fileStore storage.FileStore).
+- internal/services/project_service.go:31-51 service struct + constructor with repository, logger, clock.
+- internal/apperrors/project_errors.go:1-60 error shape: struct, NewErrXxx, Error, Unwrap, ExitCode, ErrorCode.
+- internal/apperrors/validation_errors.go:6-21 ErrInvalidInput(field, reason), exit 2.
+- internal/apperrors/exit_codes.go:6-12 codes 0-4 today; S02 adds 5-10 (06-contracts §3).
+- S21 §4.1 (S21-verification-report-model.md:67-210) models; §4.3 (:307-334) AggregateCriterionStatus: combine test+judge covers, none -> unknown (R08 :28).
+- S04 §4 (S04-intent-contract.md:95-142, 291-305) criteria + IntentService errors.
+- S05 §4 (S05-workflow-spec.md:107-150, 261-274) SpecNode fields, SpecService.GetSpec("") = spec.yaml.
+- S06 §4 (S06-research-artifacts.md:167-219, 270-274) Gap, GapList, ResearchRepository, research errors; D09 (:51) repos return byte errors, services wrap raw.
+- S23 D12 (S23-lint-policy-rules.md:54) "one test" = covering node with non-empty verify (fixtures, assert, eval_set, rubric, contract_tests, mutants).
+- S38 R25 (S38-design-variants.md:43) architect cites must claims as research://claims/<id> in rate_limit or rules.

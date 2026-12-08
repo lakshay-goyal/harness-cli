@@ -1,0 +1,16 @@
+# S69 findings (dependency §4/§2 facts with spec:line)
+- S03 R07-R10 (S03-phase-state-machine.md:28-31): StartPhase guard previous passed (exit 5); re-run marks later stale; running phase → resume (attempts+1). R14-R16 CompletePhase needs gate approved in this run. R23 no project → ErrProjectNotFound (3).
+- S29 (S29-intake-interviewer.md:95-110): IntakeRequest{Goal, AnswersPath, UseDefaults}; SignIntentRequest{SignedBy}; DefaultSignerName "user". R04 (:23) signed intent → RunIntake returns ErrIntentAlreadySigned (4). R30 (:49) SignIntent on an already-signed unchanged intent repairs gate/phase. R33 (:52) SignIntent records intent_signed + CompletePhase(intake). R31 ErrIntentNotSignable (5); R32 refusal exit 8. REFINEMENTS: ErrIntakeDraftIncomplete (5) returned with saved intent.
+- S30 (§4): RunFacets(ctx, intent) ([]Claim, error); ResetFacets(); R04 (:24) unsigned intent → exit 5; partial facet failure exit 7 (REFINEMENTS); does not StartPhase.
+- S06 (S06-research-artifacts.md:206-209): ResearchRepository.FindClaims(); Claim.Status (":114", omitempty), ClaimStatusUnverified/Verified/SingleSource (:97-99).
+- S31 §4: VerifyClaims(ctx, claims) ([]Claim, error) — saves the merged list.
+- S37 (S37-gap-analysis.md:20, :41-42): LoadOrAnalyzeGaps(ctx, refresh) starts research phase; DecideGaps(prompter): approved → CompletePhase(research); must gap rejected → ErrMustGapRejected (7), phase blocked.
+- S38 (:20, :35, :39, :138-143, :408): RunDesign(ctx, count, prompter) StartPhase(design), pick → gate + CompletePhase; DesignOutcome.Picked "" when nothing picked; default --variants 3.
+- S46 (:26, :43-46): Build StartPhase(build); L1 fail 6, inconclusive 7, infra 9; gate build_compiled + CompletePhase.
+- S54 (:26, :41) full run StartPhase(verify), pass → gate + CompletePhase. S62 (:20-23, :39) VerifyUntilGreen; blocked report → BlockPhase(verify) (exit 7 via its error).
+- S44 (:54-57, :251-253, :387-395, :364): SimulatePhase(ctx, SimulateRequest{Window, Faults, Seed}) → *SimulationRun{RunID}; fail 6, unknown 7; DefaultSimulationWindow "7d", DefaultSimulationSeed 1.
+- S49 (:38, :43-44, :214-222): CollectAcceptance(ctx, runID, prompter); yes → gate + CompletePhase(simulate); no → ErrSimulationRejected (7).
+- S07 (S07-core-adapter-contract.md:193-240): Event{At, RunID, Type, Data json.RawMessage, SchemaVersion}; CurrentEventSchemaVersion 1; EventSink.Emit; EventTypePhaseChanged + PhaseChangedData{Phase, Status}.
+- S19 (S19-terminal-prompter.md:208, :275): cli.NewTerminalPrompter(in, out); adapters.NewAnswerFilePrompter(path) (*AnswerFilePrompter, error).
+- S51 §4 NewLiveRunID(now, random). Code: internal/apperrors/exit_codes.go:16-26 untyped → 1; internal/cli/execute.go:48 prints error once.
+- REFINEMENTS: no service calls AddBuildCost except via S07 event log → build_cost_usd in state.json is the live cost.

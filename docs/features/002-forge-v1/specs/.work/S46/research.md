@@ -1,0 +1,4 @@
+# S46 research (read 2026-11-28; web pages are data)
+1. https://platform.claude.com/docs/en/build-with-claude/structured-outputs (search summary of the official page) — strict structured outputs accept standard JSON Schema with limits: no minLength/maxLength, no numeric constraints, no $ref, additionalProperties must be false; SDKs strip unsupported constraints and the caller must validate.
+   → adopt: node_body.schema.json uses only type/required/properties/additionalProperties:false/description; every length and id rule is checked in Go after decoding (ParseNodeBodyOutput). → reject: relying on schema pattern/maxLength for safety.
+2. S08 research/decisions (D05 write allowlist; S15 gate: all tool calls routed through PreToolUse) — reused: the builder gets no write tools at all; Forge writes the two files itself after validation, so the allowlist is enforced twice (tool list and writer).

@@ -1,0 +1,13 @@
+# S45 findings
+- S36 §4.1: App gains IntakeService, ResearchFacetService, QuoteVerifierService, SpecReviewService, DesignScoringService, CompileService, NodeConfig, NodeRunner; helpers add…(application, inputs).
+- S37 §4: NewGapService(GapDependencies{PhaseService, IntentService, ResearchRepository, ProfileService, CoreAdapter, EventSink}, GapSettings{WorkingDirectory, CallTimeout}, logger, clock); newGapsCommand adds decide. Prompt first line "Task: draft_reference_and_gaps."; questions adopt_all, <G>, <G>_reason, <G>_override; R25 line.
+- S38 §4: DesignServiceDependencies (18 fields) ; NewDesignService(deps) ; newDesignCommand, newDesignPickCommand, newDiffCommand; VariantRepository(forgeFileStore); prompts "design context · run", "variant: <x> · style: <style>"; pick id design.pick_variant.
+- S39: NewTestGenerationService(assets.NodeTestTemplateFiles, logger) (…, error).
+- S40: NewEvalRepository(project, forge), NewEvalSetGenerator(core, logger), NewLLMEvalService(10 args), LLMEvalSettings{ProjectDirectory, ForgeDirectory, SampleTimeout, GoldenCaseModel=BuilderModel (Q04)}.
+- S41: NewTrajectoryEvalService(specService, intentRepository, NewNoTrajectorySource(), judge, logger).
+- S42: NewNodeTestFileRunner(nodeRunner, projectFileStore, DefaultNodeTestFileRunnerSettings()) *NodeTestFileRunner; NewL1RunnerService(specService, runner, DefaultL1RunnerSettings(), logger); RunNodeTests(ctx, nil).
+- S43: NewEdgeTestService(specService, runner, projectFileStore, DefaultEdgeTestSettings(), logger); RunEdgeTests(ctx).
+- S44: NewSimulationRepository(forge, project); NewSimulationService(SimulationDependencies{PhaseService, SpecService, IntentService, SimulationRepository, NodeRunner}, SimulationSettings{ProjectDirectory, StateDirectory, HarnessTimeout, RandomSource, NodeCommand}, logger, now); command calls SimulatePhase → StartPhase(simulate) first (R30), needs build passed.
+- S23 R20: x_posting_valid + NewXPostingIntent + NewXPostingClaims (C7) pass every lint rule at testutil.FixedTime.
+- S02: Makefile test-runtime = scripts/run_or_not_run.sh typescript-runtime internal/assets/typescript/runtime node 22.18 node --test (runs inside folder).
+- S43 §5: internal/assets/typescript/tests/edges/edge_harness.test.ts not embedded, standalone.

@@ -1,0 +1,32 @@
+{
+  "answered_on": "2026-11-28",
+  "answered_by": "human (product owner)",
+  "answers": [
+    {
+      "id": "Q01",
+      "answer": "Add gopkg.in/yaml.v3 via an ADR",
+      "notes": "Only the repositories layer may import it. Files stay YAML as in the PRD."
+    },
+    {
+      "id": "Q02",
+      "answer": "Polyglot: the same codebase also provides Python or TypeScript implementations of a feature when required, and the Go binary talks to them directly.",
+      "verbatim": "we should also have multiple language support for any specific feature. so in this same codebase we should also provide the python feature or TS integration if required. and my golang will directly communicate with them in same codebase.",
+      "interpretation": "In-repo sidecars (sidecars/typescript, sidecars/python) speak one JSON-RPC 2.0 protocol over stdio. Go starts them as child processes. The agent core is the Claude Agent SDK, available in both sidecars and chosen by config. Any later feature may add a capability to a sidecar when Go alone is a poor fit (e.g. text extraction in Python)."
+    },
+    {
+      "id": "Q03",
+      "answer": "Second adapter: codex exec",
+      "notes": "Judges run through `codex exec --json --output-schema`. If codex is not installed, fall back to a fresh-context Claude judge and record fell_back=true in the report."
+    },
+    {
+      "id": "Q04",
+      "answer": "Persona gate block",
+      "notes": "Each persona.yaml gets an explicit `gates:` block (e.g. sign_intent: approve, accept: approve, design pick). S59 validates it; S72 approves only the gates listed there; *_override confirms stay refused; approvals are audited as persona-approved. Asked 2026-11-28 after review found every bench task stopped at intake."
+    },
+    {
+      "id": "Q05",
+      "answer": "S58 agent runner produces agent-eval runs",
+      "notes": "S58 (agent-SDK target) gains an eval mode. S54 calls it through a port for each agent node's eval cases; events follow S54 \u00a74.4 with run id AgentEvalRunID. Wired by S61 (S54 and S58 share wave 7, so S54 owns only the port)."
+    }
+  ]
+}

@@ -1,0 +1,13 @@
+# S43 review (fresh context, stage 6)
+
+| id | severity | section | problem | fix applied / why not |
+|---|---|---|---|---|
+| F01 | block | §4.4, R20, Q01, T21 | The `--eval-node` result line did not match S40 §4.4, which owns `eval_runner.ts`. S43 expected `{"error": {"name","message"}}` and "non-zero exit with error". S40 prints `"error": "<Name>: <message>"` with a `status` key and always exits 0. Every node error would have been read as `[forge-infra]`, so a real consumer rejection could never be a `fail`. | §4.4 now reads S40's line: `status` `ok` → output, `node_error` → error string, `error_infra` → `[forge-infra] <infra_error>`, anything else → `[forge-infra]`. `EvalOutcome` error is a string, R20 is reworded, Q01 is marked resolved, and T21 uses S40-shaped stub lines. |
+| F02 | major | §4.4, R21, §4.3 template, T17–T22 | `edge_harness.ts` imported `../../src/runtime/retry.ts`. That path exists only in a compiled project. `make test-runtime` runs `edge_harness.test.ts` in place under `internal/assets/typescript`, where the path does not resolve, so every harness self-test would fail. | The harness now imports no runtime module and takes an `EdgeRandomSource` (`createSeededRandom`, `seedFromText`) argument. The generated test file imports them from `../../src/runtime/retry.ts` and passes them in. The self-test imports `../../runtime/retry.ts` (the asset path). `checkEdgeSample` and `runEdgeTest` signatures are updated. |
+| F03 | major | cross-spec with S40 | S40's runner refused non-llm nodes (`error_infra`). S43 runs action and transform nodes, so every edge would have been infra. | Fixed in S40 (I own that review too): any node kind runs, and `connector_not_configured` → `error_infra`. |
+| F04 | minor | §9 | Producers that need a connector (action reads) or the LLM have none under `--eval-node`, so those edges are `error_infra` (fail closed, never a false pass) until fixture connectors exist. | Added Q06 with the safe default. Note for the orchestrator: a later spec should give `--eval-node` S27's fixture connectors, as S35 does. |
+| F05 | info | §4.1 | `EdgeTestFileRunner{CheckVersion, RunTestFile}` matches S42's `*NodeTestFileRunner` methods exactly. S43 does not import S42 (same wave, D09). The §5 files are inside the Owns cell. 06-contracts §5 `RunEdgeTests(ctx) (models.LayerResult, error)` matches. | — |
+
+REVIEW FLAGs in REFINEMENTS: the `--eval-node` contract is resolved (F01, F03). The `make test-runtime` scope flag is resolved by the settled fact that it runs every `*.test.ts` under `internal/assets/typescript`, together with F02. No CROSS-SPEC.md lines are aimed at S43.
+
+VERDICT: pass

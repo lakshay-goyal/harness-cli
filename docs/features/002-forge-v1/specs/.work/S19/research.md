@@ -1,0 +1,7 @@
+# S19 research (read 2026-11-28)
+1. https://clig.dev/ (Interactivity) — prompt only when stdin is a TTY; every prompt needs a flag equivalent; when input is missing non-interactively, fail and name the flag to pass; confirm dangerous actions with y/yes.
+   - adopt: every prompt has a headless equivalent (answer file, --use-defaults in S29); EOF/missing input fails with a message naming `--answers` / `--use-defaults`.
+   - reject (partly): "never prompt when stdin is not a TTY". Piped stdin must keep working (S02 runCommandForTest feeds stdin; scripted use). Instead: non-TTY input is read the same way, the read answer is echoed so the transcript is readable, and EOF fails at once with the hint.
+2. https://code.claude.com/docs/en/agent-sdk/user-input — AskUserQuestion: questions[] {question, header (<=12 chars), options[2-4] {label, description}, multiSelect}; answers keyed by question text with option label(s), multi = array or ", " join; terminal example prints numbered options and accepts numbers (comma separated for multi) or free text.
+   - adopt: numbered options `1. label — description`; multi-choice takes comma-separated numbers; answers are option values (labels), never numbers; QuestionOption{Value, Label, Description} maps 1:1 to SDK {label, description} so S15/S16 can bridge AskUserQuestion later.
+   - reject: "free text instead of an option" for single_choice — a typed question fills a slot with a known value (PRD §8 phase 0); free text is its own kind.

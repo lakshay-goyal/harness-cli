@@ -1,0 +1,24 @@
+=== S62-fix-loop.md 449-461
+- Wiring (S68): build `config.LoadFixConfig()`, `repositories.NewBlockedReportRepository(app.FileStore)` and
+  Config.ProjectDirectory})`; register `newVerifyCommandWithFixLoop(verifyService, fixLoopService)` in place of
+  `newVerifyCommand(verifyService)`; add e2e rows T35–T36 (scripted-core builder entries for the fixed body).
+=== S63-update-flow.md 573-591
+- **Wiring (S68, wire-wave-8):** build `NewUpdateWorkspaceStore(forgeFileStore, projectFileStore)`,
+  `EventLogService`, `time.Now`, `crypto/rand.Reader`; register `newUpdateCommand(updateService)`; add T33.
+=== S64-adopt-existing.md 376-385
+- **Wiring (S68, wire-wave-8):** `NewAdoptService(AdoptDependencies{…})` with S03 PhaseService, S05 SpecService and
+  `assets.N8nNodeTypesJSON`, the logger; register `newAdoptCommand(adoptService)`; add T25.
+=== S65-research-staleness.md 360-367
+- **Wiring (S68, wire-wave-8) must:** build `services.NewClaimRecheckService(services.ClaimRecheckDependencies{PhaseService, ProfileService, CoreAdapter, EventSink: EventLogService, QuoteVerifierService, ResearchRepository, SpecService, SpecDiffService: services.NewSpecDiffService(), ReportRepository}, services.ClaimRecheckSettings{WorkingDirectory: config.ProjectDirectory}, logger, time.Now)`; register `newClaimsCommand(claimRecheckService)` in `root_command.go`; wrap S51's deploy service as `services.NewClaimCheckedDeployService(deployService, claimRecheckService)` and pass the wrapper to S51's deploy command; add T22 and T23.
+=== S66-bench-scorecard.md 386-392
+- **Wiring (S68, wire-wave-8) must:** build `services.NewBenchScorecardService(services.BenchScorecardDependencies{OpenBenchTasks: func(dir) — "" → repositories.NewBenchTaskRepository(assets.BenchTaskFiles, assets.BenchTaskDirectory), else repositories.NewBenchTaskRepository(os.DirFS(dir), "."); OpenTaskArtifacts: func(forgeDirectory) — the seven repositories over storage.NewLocalFileStore(forgeDirectory); QuoteVerifierService}, logger, time.Now)`; add `newBenchScoreCommand(benchScorecardService)` under S67's `bench` command; add T21.
+=== S67-bench-runner.md 513-527
+- **Wiring for S68 (wire-wave-8):** build `repositories.NewBenchRunRepository(app.ProjectFileStore)`;
+  ForgeDirectory: abs(FORGE_DIR), ForgeBinaryPath: os.Executable(), BaseEnvironment: os.Environ()})`; register
+  An `os.Executable` error is a wiring startup error only when `bench` runs (pass "" and let R03 report exit 9).
+=== S69-pipeline-orchestrator.md 380-391
+- **Wiring for S71 (wire-wave-9):** build `services.NewPipelineService(PipelineDependencies{ProjectService, PhaseService,
+  RandomSource: crypto/rand.Reader}, PipelineSettings{ProjectDirectory: abs(FORGE_PROJECT_DIR)})`; register
+=== S70-ab-paired-runner.md 510-520
+- Wiring (S71, wire-wave-9): build `repositories.NewABResultRepository(application.ProjectFileStore)` and
+  `newBenchCommand(...)` in `root_command.go` (S67 §4: "wiring adds … `ab` (S70)"), and add e2e T31.

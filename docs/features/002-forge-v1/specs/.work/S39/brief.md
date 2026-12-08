@@ -1,0 +1,11 @@
+# S39 brief · node-test-generation
+Row (08-workflow.md:62): S39 | node-test-generation | REQ-F07 | deps S05, S34 | wave 5 | deep |
+Owns: int/services/{test_generation_service,*_test_generator}*, int/assets/typescript/tests/nodes/**, int/assets/test_template_assets.go (+ built/S39-node-test-generation.md).
+No models/apperrors/dtos/cli owned → no command, no new error file (use existing typed errors from S34/S05 or ErrInvalidInput); output types in services package.
+SPEC-NOTES S39: TestGenerationService → tests/nodes/<id>.test.ts by kind (§10.2): action error paths 401/403/404/429/5xx/timeout/malformed, schema contract, idempotency double-run with fault after effect → one ledger effect; transform unit + seeded property tests; check mutation tests (catch all known-bad; catching nothing fails); human timeout + reject + payload; trigger fake-clock tz/DST/month; templates under assets/typescript/tests/nodes/<kind>/; golden tests.
+REQ-F07 (02-req:21) §10.2–10.3: L1 tests per node kind; generated-test golden files; ledger-assertion; fault-injection tests. S39 share: L1 deterministic tests (llm/agent evals are S40/S41; L1 runner S42; edges S43).
+PRD 00-prd.md:606-627 §10.2 (quoted in research/cases).
+Contracts: §5 TestGenerationService GenerateNodeTests(spec, out) ([]string, error); §7 layout tests/nodes/<node-id>.test.ts S39, tests/fixtures/… S39; runtime modules S26/S27 (clock VirtualClock, errors ConnectorError/TimeoutError/MalformedResponseError, retry withRetry, idempotency_store IdempotencyStore.performOnce, effect_gate EffectGate, ledger appendLedger/readLedger, connector_client createFixtureConnectorClient + ConnectorFixtureFile (S27: "S39 decides where fixture files live"), approvals requestApproval/checkApproval/decideApproval, cron parseSchedule/nextFireTimes).
+§5 CompileTarget.Compile(spec,intent,out storage.FileStore) (S34); NodeRunner (S34).
+S05 SpecNode fields: kind, uses mcp:<c>/<op>, effects, in, out.schema, rules, on_fail, human{when,channel,timeout}, idempotency_key, replay, retry{on,max,backoff,respect_retry_after}, timeout, verify{fixtures, assert, eval_set, rubric, thresholds, contract_tests, mutants, k}; Schemas map[string]JSONSchemaSubset; trigger {type, cron, every, tz}.
+Downstream: S42 L1 runner runs node --test tests/nodes; S46 build calls GenerateNodeTests (gate "all L1 tests generated").

@@ -1,0 +1,12 @@
+# S62 findings
+- internal/apperrors/project_errors.go:6-20,40-55 error shape; internal/apperrors/exit_codes.go:16 ExitCodeFor (S02 adds 7 ExitCodeBlocked, 9, 10).
+- internal/config/config.go:15,31 ForgeDirectory; S02 R16 readIntEnvOrDefault(name, default) (int, error) → ErrInvalidInput field = env name.
+- internal/services/project_service.go:34,39 clock as func() time.Time; internal/testutil/testutil.go:17 FixedClock, :22 DiscardLogger, :34-43 FailingFileStore.
+- internal/storage/local_file_store.go:23 atomic WriteFile; FileStore interface internal/storage/file_store.go:15-20.
+- S54 §4.1-4.7 (names in brief); S54 §4.7 verify_command.go text layout; S54 R: RunVerification returns outcome AND typed verdict error (S54 cases.md:17).
+- S46 §4.3-4.5, §4.7 (names in brief); S46 D08: no retry on L1 failure inside build, repair is S62's job; S46 §8 "S62 reuses Build and the writer".
+- S07 §4: AgentRunResult.Usage{InputTokens, OutputTokens, CacheReadTokens, CacheWriteTokens, CostUSD}; EventSink = S07 EventLogService (adds build cost).
+- S21 §4: CheckFailure{Assertion, Message, NodeID}; EdgeResult{From, To, Status, Failures}; SimulationResult.Failures; CriterionResult{ID, Status, Note}; LayerL0..L5 consts.
+- S05 §4: SpecNode.Covers []string (SC ids), Kind; SpecService.GetSpec(""), SpecHash. S04 IntentService.GetIntent().
+- S03: PhaseService.BlockPhase(models.ProjectPhase, reason) error, AppendAudit(models.AuditEntry{At, Kind, Subject, Detail, By}).
+- S21 report repository: same-minute suffix -2..-99 (REFINEMENTS S21) — blocked report copies that naming rule.

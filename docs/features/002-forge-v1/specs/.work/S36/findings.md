@@ -1,0 +1,11 @@
+# S36 findings
+- internal/app/app.go:20-24 App{Config, Logger, ProjectService}; :27-31 NewApp; :35 NewAppWithDependencies (S02 adds 2nd store, §4.7 of S02).
+- internal/cli/root_command.go:20-24 AddCommand list.
+- tests/e2e/forge_e2e_test.go:22-37 TestMain builds binary into forgeBinaryPath; :41-60 runForgeBinary sets Dir and FORGE_DIR only, no env/stdin params.
+- S29 §4.8 commands; §4.5 prompt first line "Task: <task>."; profile interviewer. S24 §4 classifier profile "interviewer", prompt starts "Classify this automation request."; verdict schema required decision/category/regulated_domain/reasons.
+- S25 catalog: required no default = accounts, goal, schedule, outputs, budget. Defaults: autonomy L1, irreversible_actions, inputs none, owner_timezone UTC.
+- S29 §4.6 budget "$20 per month" ok; failure_notify absent → "forge status".
+- S34 §4.4 NewCompileService(...)(CompileService, error); NewTypeScriptTarget(...)(CompileTarget, error); §4.10 wiring; §4.9 --simulate dynamic import of ./runtime/sim/run_simulation.ts; §4.6 toSimulationWorkflow; version "spec-<12 hex>".
+- S35 §4.2 SimulationWorkflow{name, version, trigger{type,...}, runOnce}; §4.3 runSimulationFromArguments(argv, workflow, io?); D14 exit 0 completed (fires may fail), 1 aborted, 2 refused; R10 webhook/manual with no events → no_fire_times exit 2.
+- S07 §4.5 script format; first match by profile + prompt_contains; unmatched → exit 9.
+- S03 §4.6 status --json phases[].status, latest_decision "approved by user".

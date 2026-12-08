@@ -1,0 +1,11 @@
+# S33 brief · design-scoring
+Task row (08-workflow.md:56): S33 | design-scoring | REQ-F11 | depends S04, S05, S06, S22 | wave 4 | standard |
+Owns: `internal/models/design_score.go`, `internal/services/design_scoring_service*`.
+REQ-F11 (02-requirements.md:25): §8 phase 2 · 2–3 design variants in forked sessions with weighted scoring · keep working: scoring unit tests. Specs S32, S33, S38.
+SPEC-NOTES S33: deterministic weighted rubric (coverage 30, reliability 20, best practice 15, risk 15, cost 10, human effort 10), each measurement defined precisely, weights overridable, per-criterion breakdown.
+PRD §8 phase 2 table (00-prd.md:345-351): Intent coverage 30% = fraction of SCs with ≥1 covering node and test; Reliability 20% = retries, idempotency, failure notifications, no single points of silent failure; Best-practice 15% = fraction of research must claims the design implements; Risk/compliance 15% = irreversible actions gated, ToS and legal claims respected; Run cost 10% = projected LLM+API cost per month vs budget; Human effort 10% = approvals per week. Display example 00-prd.md:772-774 (score 0.81, $1.20/mo, ~15 approvals/wk; "10 approvals then 0").
+Contract 06-contracts.md §5 later services: `DesignScoringService` · `ScoreVariant(spec, intent, claims, cost) models.DesignScore`. §2: variants/<x>/score.json written by S38.
+Deps (their §4): S04 IntentContract{SuccessCriteria[ID,Check], Budget.LLMUSDPerMonth, Autonomy L0..L3, CanaryRuns, IrreversibleActions}; S05 SpecNode{Kind, Effects, Retry.Max, IdempotencyKey, Human, Out.Schema, OnFail, Rules, RateLimit research://claims/Cn, Covers, Verify{Fixtures, Assert, Evals, Rubric, ContractTests, Mutants}}, WorkflowSpec.OnError.Notify, Edges [from,to]; S06 Claim{ID, Facet, Level, Status}; S22 CostProjection{RunsPerMonth (720h window), TotalUSDPerMonth, PricesStale}; ProjectMonthlyCost fails (ErrCostNotProjectable) for webhook/manual.
+No answers/decisions in 03-answers.json or decisions.md about scoring (grep 'scor|weight|design' → none).
+User S38 (wave 5) consumes it; S23 (lint policy) defines similar notions (gate bypass via second path, covering nodes without verify).
+Errors: no apperrors file owned → reuse existing apperrors.NewErrInvalidInput (validation_errors.go:12) for bad weights.

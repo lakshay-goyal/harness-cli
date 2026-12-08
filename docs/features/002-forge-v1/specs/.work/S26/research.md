@@ -1,0 +1,13 @@
+# S26 research (read 2026-11-28)
+
+1. https://nodejs.org/api/typescript.html — type stripping is on by default from v22.18.0. Unsupported: enum, namespace with runtime code, parameter properties, import aliases, decorators, tsconfig paths. Import specifiers need the `.ts` extension; type-only imports need `import type`. tsconfig ignored; files in node_modules are not stripped.
+   → adopt: runtime uses only erasable syntax (no enum, no parameter properties), `.ts` specifiers, `import type`.
+2. https://platform.claude.com/docs/en/build-with-claude/structured-outputs — JSON outputs: `client.messages.create({ model, max_tokens, messages, output_config: { format: { type: "json_schema", schema } } })`; JSON is in the text block of `response.content`. Every object needs `additionalProperties: false`; no numeric/string-length constraints, no oneOf/not, no recursive schemas; unsupported features return 400. `refusal` / `max_tokens` stop reasons mean output may not match.
+   → adopt: llm_client sends `output_config.format`, checks root object has additionalProperties false before sending, treats stop_reason refusal/max_tokens as LlmOutputError, parses the first text block.
+3. https://platform.claude.com/docs/en/api/sdks/typescript — `import Anthropic from "@anthropic-ai/sdk"`; `new Anthropic({ apiKey, maxRetries, timeout })`; SDK retries connection errors, timeouts, 408, 409, 429, 5xx twice by default; `maxRetries: 0` disables. Errors are subclasses of `Anthropic.APIError` with `status` and `headers` (`err.headers?.get("retry-after")`), undefined when no response. Timeout throws `APIConnectionTimeoutError`. Default timeout 10 min. `message.usage` has input_tokens/output_tokens. Node 20+.
+   → adopt: build the SDK client with `maxRetries: 0` so retry happens at one point (withRetry); map APIError status/headers → ConnectorError, APIConnectionTimeoutError (by `name`) → TimeoutError.
+4. https://builder.aws.com/content/3EumjoZascWd1oZiEgL8ORlv3qE/timeouts-retries-and-backoff-with-jitter — capped exponential backoff plus jitter; retry at a single point in the stack (retries multiply); do not retry client errors; side-effecting calls are only safe to retry with idempotency.
+   → adopt: full jitter, cap, default 3 attempts, 4xx not retried, single retry layer (SDK retries off). Idempotency is S27's job (note in §8).
+   → reject: token-bucket retry budget (one workflow process, few calls; adds state for little gain).
+5. RFC 9110 §10.2.3 (https://www.rfc-editor.org/rfc/rfc9110#section-10.2.3, standard, known text, not re-fetched) — `Retry-After = HTTP-date / delay-seconds`.
+   → adopt: parseRetryAfterSeconds accepts a non-negative integer or an IMF-fixdate; anything else is ignored (normal backoff).
