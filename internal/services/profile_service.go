@@ -13,6 +13,10 @@ import (
 // overrideFolderText names the override folder in messages about the folder as a whole.
 const overrideFolderText = ".forge/profiles"
 
+// overrideFilesText names every override file at once; ErrLoadingProfile shows it in place of one profile name
+// when the folder itself cannot be listed.
+const overrideFilesText = overrideFolderText + "/*.yaml"
+
 // errBlankSystemPrompt is the cause kept in ErrLoadingSystemPrompt when a prompt file holds only whitespace.
 var errBlankSystemPrompt = errors.New("the prompt file is blank")
 
@@ -55,21 +59,8 @@ func (service *profileService) GetProfile(name string) (*models.AgentProfile, er
 		return nil, err
 	}
 
-	// 3. Load the profile: the project's override if there is one, else the embedded default.
-	profile, err := service.profileRepository.FindProfile(name)
-	if err != nil {
-		return nil, service.profileLoadingError(name, err)
-	}
-
-	// 4. Check every rule and report every problem at once.
-	problems := collectProfileProblems(*profile, name, *catalog)
-	if len(problems) > 0 {
-		err := apperrors.NewErrInvalidProfile(name, repositories.ProfileSourceText(profile.Source, name), problems)
-		service.logger.Error("agent profile is invalid", "profile", name, "error", err)
-		return nil, err
-	}
-
-	return profile, nil
+	// 3. Load the profile (the project's override, else the embedded default) and check every rule.
+	return service.loadValidProfile(name, *catalog)
 }
 
 // ListProfiles checks the override folder for unknown names, then loads the seven profiles in name order.
@@ -78,23 +69,46 @@ func (service *profileService) ListProfiles() ([]models.AgentProfile, error) {
 	overrideFileNames, err := service.profileRepository.ListOverrideFileNames()
 	if err != nil {
 		service.logger.Error("listing agent profile overrides failed", "folder", overrideFolderText, "error", err)
-		return nil, apperrors.NewErrLoadingProfile(overrideFolderText, err)
+		return nil, apperrors.NewErrLoadingProfile(overrideFilesText, err)
 	}
 	if err := guardOverrideFileNamesAreKnown(overrideFileNames); err != nil {
 		service.logger.Error("agent profile override has an unknown name", "error", err)
 		return nil, err
 	}
 
-	// 2. Load and check each of the seven profiles.
+	// 2. Load the tool catalog once; every profile's tools are checked against it.
+	catalog, err := service.GetToolCatalog()
+	if err != nil {
+		return nil, err
+	}
+
+	// 3. Load and check each of the seven profiles.
 	profiles := []models.AgentProfile{}
 	for _, name := range models.AgentProfileNames() {
-		profile, err := service.GetProfile(name)
+		profile, err := service.loadValidProfile(name, *catalog)
 		if err != nil {
 			return nil, err
 		}
 		profiles = append(profiles, *profile)
 	}
 	return profiles, nil
+}
+
+// loadValidProfile loads one known profile (the project's override, else the embedded default) and
+// reports every rule it breaks against the already loaded catalog.
+func (service *profileService) loadValidProfile(name string, catalog models.ToolCatalog) (*models.AgentProfile, error) {
+	profile, err := service.profileRepository.FindProfile(name)
+	if err != nil {
+		return nil, service.profileLoadingError(name, err)
+	}
+
+	problems := collectProfileProblems(*profile, name, catalog)
+	if len(problems) > 0 {
+		err := apperrors.NewErrInvalidProfile(name, repositories.ProfileSourceText(profile.Source, name), problems)
+		service.logger.Error("agent profile is invalid", "profile", name, "error", err)
+		return nil, err
+	}
+	return profile, nil
 }
 
 // GetSystemPrompt reads a profile's prompt text; a missing or blank prompt is an error.

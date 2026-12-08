@@ -254,6 +254,10 @@ func TestDecideToolCallDecisionTable(t *testing.T) {
 		{name: "read outside with dot dot (E11)", request: toolCallForTest("build", "builder", "Read", `{"file_path":"../other/x"}`), expectedRule: models.RulePathOutsideProject},
 		{name: "project .forge while the forge folder is elsewhere (E23)", settings: &separateForge, request: toolCallForTest("build", "builder", "Read", `{"file_path":"/proj/.forge/x"}`), expectedRule: models.RulePathOutsideProject},
 		{name: "NUL byte in the path (E27)", request: toolCallForTest("build", "builder", "Read", `{"file_path":"src/a\u0000.ts"}`), expectedRule: models.RulePathOutsideProject},
+		{name: "read of an SSH key in the home folder", request: toolCallForTest("build", "builder", "Read", `{"file_path":"~/.ssh/id_rsa"}`), expectedRule: models.RulePathOutsideProject},
+		{name: "read in another user's home folder", request: toolCallForTest("build", "builder", "Read", `{"file_path":"~root/.ssh/id_rsa"}`), expectedRule: models.RulePathOutsideProject},
+		{name: "Glob over the home folder", request: toolCallForTest("build", "builder", "Glob", `{"pattern":"**","path":"~"}`), expectedRule: models.RulePathOutsideProject},
+		{name: "wide allowlist write into the home folder", profileService: singleProfileServiceForTest(wideBuilder), request: toolCallForTest("build", "builder", "Write", `{"file_path":"~/x"}`), expectedRule: models.RulePathOutsideProject},
 		{name: "absolute path inside the project", request: toolCallForTest("build", "builder", "Write", `{"file_path":"/proj/src/nodes/a/body.ts"}`), expectedAllow: true, expectedRule: models.RuleAllowed},
 		{name: "dot dot cleaned into state.json (E10)", request: toolCallForTest("build", "builder", "Write", `{"file_path":"src/nodes/../../.forge/state.json"}`), expectedRule: models.RuleProtectedPath},
 		// 10. symbolic links
@@ -263,6 +267,7 @@ func TestDecideToolCallDecisionTable(t *testing.T) {
 		// 11. pattern fields
 		{name: "Glob pattern climbs out (E14)", request: toolCallForTest("build", "builder", "Glob", `{"pattern":"../.forge/**","path":"src"}`), expectedRule: models.RulePatternEscapes},
 		{name: "Glob pattern is absolute", request: toolCallForTest("build", "builder", "Glob", `{"pattern":"/etc/*","path":"src"}`), expectedRule: models.RulePatternEscapes},
+		{name: "Glob pattern starts at the home folder", request: toolCallForTest("build", "builder", "Glob", `{"pattern":"~/x","path":"src"}`), expectedRule: models.RulePatternEscapes},
 		{name: "Grep glob climbs out", request: toolCallForTest("build", "builder", "Grep", `{"pattern":"x","path":"src","glob":"../x"}`), expectedRule: models.RulePatternEscapes},
 		{name: "brace alternative climbs out first", request: toolCallForTest("build", "builder", "Glob", `{"pattern":"{..,src}/x","path":"src"}`), expectedRule: models.RulePatternEscapes},
 		{name: "brace alternative climbs out later", request: toolCallForTest("build", "builder", "Glob", `{"pattern":"src/{a,..}/x","path":"src"}`), expectedRule: models.RulePatternEscapes},
@@ -274,6 +279,7 @@ func TestDecideToolCallDecisionTable(t *testing.T) {
 		{name: "Glob over the acceptance folder", request: toolCallForTest("build", "builder", "Glob", `{"pattern":"*","path":".forge/acceptance"}`), expectedRule: models.RuleReadDenied},
 		{name: "builder reads evals", request: toolCallForTest("build", "builder", "Read", `{"file_path":"evals/case.json"}`), expectedRule: models.RuleReadDenied},
 		{name: "builder writes into the judge folder", request: toolCallForTest("build", "builder", "Write", `{"file_path":".forge/judge/x.md"}`), expectedRule: models.RuleReadDenied},
+		{name: "builder writes the folder above the judge folder", request: toolCallForTest("build", "builder", "Write", `{"file_path":".forge"}`), expectedRule: models.RuleReadDenied},
 		{name: "long s folds to s like APFS", request: toolCallForTest("build", "builder", "Read", `{"file_path":".forge/ſessions/s.json"}`), expectedRule: models.RuleReadDenied},
 		// 13. reads
 		{name: "builder reads a source file", request: toolCallForTest("build", "builder", "Read", builderRead), expectedAllow: true, expectedRule: models.RuleAllowed},
@@ -293,7 +299,7 @@ func TestDecideToolCallDecisionTable(t *testing.T) {
 		{name: "plan profile writes another forge file", request: toolCallForTest("research", "researcher", "Edit", `{"file_path":".forge/spec.yaml"}`), expectedRule: models.RuleWriteNotAllowlisted},
 		{name: "builder writes docs", request: toolCallForTest("build", "builder", "Write", `{"file_path":"docs/x.md"}`), expectedRule: models.RuleWriteNotAllowlisted},
 		{name: "allowlist keeps case", request: toolCallForTest("build", "builder", "Write", `{"file_path":"SRC/nodes/a/body.ts"}`), expectedRule: models.RuleWriteNotAllowlisted},
-		{name: "write to the project root", request: toolCallForTest("build", "builder", "Write", `{"file_path":"."}`), expectedRule: models.RuleWriteNotAllowlisted},
+		{name: "write to the project root", request: toolCallForTest("build", "builder", "Write", `{"file_path":"."}`), expectedRule: models.RuleReadDenied},
 		{name: "builder writes a node body", request: toolCallForTest("build", "builder", "Write", `{"file_path":"src/nodes/a/body.ts"}`), expectedAllow: true, expectedRule: models.RuleAllowed},
 		{name: "builder edits a prompt", request: toolCallForTest("build", "builder", "Edit", `{"file_path":"prompts/a/b.md","old_string":"x","new_string":"y"}`), expectedAllow: true, expectedRule: models.RuleAllowed},
 	}

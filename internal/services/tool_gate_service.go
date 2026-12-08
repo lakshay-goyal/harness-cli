@@ -21,6 +21,7 @@ const (
 	forgePatternPath       = ".forge"
 	patternSeparator       = "/"
 	doubleStarSegment      = "**" // matches zero or more whole segments
+	homeFolderPrefix       = "~"  // the SDK's file tools expand a leading "~" (and "~user") to a home folder
 )
 
 // ToolGateService decides every agent tool call. It never returns an error: any failure is a deny.
@@ -69,10 +70,7 @@ func NewToolGateService(
 // DecideToolCall runs the decision steps of spec §4.10 in order; the first step that decides wins.
 func (gate *toolGateService) DecideToolCall(request models.ToolCallRequest) models.ToolCallDecision {
 	// 1. The gate must know its two folders, and the request must be well formed.
-	if decision, decided := checkGateSettings(gate.settings); decided {
-		return gate.finish(request, decision, "")
-	}
-	if decision, decided := checkRequestShape(request); decided {
+	if decision, decided := checkGateAndRequest(gate.settings, request); decided {
 		return gate.finish(request, decision, "")
 	}
 
@@ -122,15 +120,12 @@ func (gate *toolGateService) DecideToolCall(request models.ToolCallRequest) mode
 	}
 
 	// 8. The read denylist applies to reads and writes alike.
-	if decision, decided := checkReadDenylist(request.ToolName, effect, *profile, target); decided {
+	if decision, decided := checkReadDenylist(request.ToolName, *profile, target); decided {
 		return gate.finish(request, decision, target.writtenPath)
 	}
 
 	// 9. A read is allowed now; a write still has to pass the write rules.
-	if effect == models.EffectRead {
-		return gate.finish(request, allowDecision(request.ToolName+" of "+target.patternPath+" is allowed"), target.writtenPath)
-	}
-	return gate.finish(request, decideWrite(request.ToolName, *profile, target), target.writtenPath)
+	return gate.finish(request, decideByEffect(request.ToolName, effect, *profile, target), target.writtenPath)
 }
 
 // finish logs the decision (deny at warn, capture at info, allow at debug) and returns it.
@@ -214,9 +209,10 @@ func (gate *toolGateService) checkSymbolicLinks(toolName string, target toolTarg
 
 // classifyTargetPath turns a written path into its pattern path: "." and "src/a.ts" for the project
 // folder, ".forge/…" for the forge folder. inside is false for anything outside both, for a NUL byte,
-// and for a ".forge" first segment (any case) in the project while the forge folder lives elsewhere.
+// for a path that starts with "~" (the tool would read the home folder instead), and for a ".forge"
+// first segment (any case) in the project while the forge folder lives elsewhere.
 func classifyTargetPath(settings ToolGateSettings, targetPath string) (patternPath string, inside bool) {
-	if strings.ContainsRune(targetPath, 0) {
+	if strings.ContainsRune(targetPath, 0) || strings.HasPrefix(targetPath, homeFolderPrefix) {
 		return "", false
 	}
 	projectDirectory := filepath.Clean(settings.ProjectDirectory)

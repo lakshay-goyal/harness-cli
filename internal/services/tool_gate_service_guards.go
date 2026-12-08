@@ -47,6 +47,14 @@ func captureDecision(reason string) models.ToolCallDecision {
 	return models.ToolCallDecision{Capture: true, Rule: models.RuleExternalWriteCaptured, Reason: reason}
 }
 
+// checkGateAndRequest denies every call of a misconfigured gate, then a malformed request.
+func checkGateAndRequest(settings ToolGateSettings, request models.ToolCallRequest) (models.ToolCallDecision, bool) {
+	if decision, decided := checkGateSettings(settings); decided {
+		return decision, true
+	}
+	return checkRequestShape(request)
+}
+
 // checkGateSettings denies every call when either folder is blank or not absolute (gate_misconfigured).
 func checkGateSettings(settings ToolGateSettings) (models.ToolCallDecision, bool) {
 	for _, directory := range []string{settings.ProjectDirectory, settings.ForgeDirectory} {
@@ -181,10 +189,11 @@ func locateToolTarget(settings ToolGateSettings, request models.ToolCallRequest,
 	return toolTarget{writtenPath: writtenPath, patternPath: patternPath}, models.ToolCallDecision{}, false
 }
 
-// checkPatternFields denies a glob pattern that is absolute or has a ".." part (pattern_escapes).
+// checkPatternFields denies a glob pattern that is absolute, starts at the home folder ("~") or has a ".." part (pattern_escapes).
 func checkPatternFields(toolName string, patterns []string) (models.ToolCallDecision, bool) {
 	for _, pattern := range patterns {
-		if strings.HasPrefix(pattern, "/") || strings.HasPrefix(pattern, `\`) || filepath.IsAbs(pattern) || hasParentPart(pattern) {
+		absolute := strings.HasPrefix(pattern, "/") || strings.HasPrefix(pattern, `\`) || filepath.IsAbs(pattern)
+		if absolute || strings.HasPrefix(pattern, homeFolderPrefix) || hasParentPart(pattern) {
 			return denyDecision(models.RulePatternEscapes, toolName+" pattern "+quoted(pattern)+" climbs out of its folder"), true
 		}
 	}
@@ -206,12 +215,12 @@ func hasParentPart(pattern string) bool {
 }
 
 // checkReadDenylist denies a target that matches a read_denylist pattern, ignoring letter case (read_denied).
-// A read of a folder that holds a denied pattern's fixed prefix (".", ".forge" for ".forge/judge/**") is denied
-// too, because listing or searching that folder would reach the denied files.
-func checkReadDenylist(toolName string, effect string, profile models.AgentProfile, target toolTarget) (models.ToolCallDecision, bool) {
+// A read or write of a folder that holds a denied pattern's fixed prefix (".", ".forge" for ".forge/judge/**")
+// is denied too (spec R17), because listing, searching or replacing that folder would reach the denied files.
+func checkReadDenylist(toolName string, profile models.AgentProfile, target toolTarget) (models.ToolCallDecision, bool) {
 	for _, pattern := range profile.ReadDenylist {
 		matches := matchPathPattern(pattern, target.patternPath, true)
-		coversDeniedFolder := effect == models.EffectRead && isFolderAbovePattern(target.patternPath, pattern)
+		coversDeniedFolder := isFolderAbovePattern(target.patternPath, pattern)
 		if matches || coversDeniedFolder {
 			return denyDecision(models.RuleReadDenied, toolName+" of "+target.patternPath+" is denied by read_denylist "+pattern), true
 		}
@@ -242,6 +251,14 @@ func isFolderAbovePattern(patternPath string, pattern string) bool {
 		}
 	}
 	return true
+}
+
+// decideByEffect allows a read that passed every earlier check, and sends a write through the write rules.
+func decideByEffect(toolName string, effect string, profile models.AgentProfile, target toolTarget) models.ToolCallDecision {
+	if effect == models.EffectRead {
+		return allowDecision(toolName + " of " + target.patternPath + " is allowed")
+	}
+	return decideWrite(toolName, profile, target)
 }
 
 // decideWrite applies the write rules in order: readonly mode, protected paths, plan mode, then the allowlist.
