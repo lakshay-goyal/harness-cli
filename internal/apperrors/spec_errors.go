@@ -19,7 +19,7 @@ const decoderLineBreak = "\n  "
 const decoderReasonSeparator = "; "
 
 // controlCharacterReplacement stands in for every control character of a decoder reason.
-// The same value is used by controlCharacterReplacement in internal/mappers/spec_mapper.go.
+// The same value is used by specControlCharacterReplacement in internal/mappers/spec_mapper.go.
 const controlCharacterReplacement = "?"
 
 // ErrSpecNotFound means there is no workflow spec file at the location.

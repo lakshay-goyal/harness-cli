@@ -175,13 +175,15 @@ func TestSpecServiceReturnsNotFoundWhenThereIsNoSpec(t *testing.T) {
 	}
 }
 
-// existsFailingFileStore is a memory store whose FileExists always fails.
-type existsFailingFileStore struct {
+// specExistsFailingFileStore is a memory store whose FileExists always fails.
+type specExistsFailingFileStore struct {
 	*storage.MemoryFileStore
 }
 
 // FileExists always fails.
-func (existsFailingFileStore) FileExists(string) (bool, error) { return false, testutil.ErrDiskFull }
+func (specExistsFailingFileStore) FileExists(string) (bool, error) {
+	return false, testutil.ErrDiskFull
+}
 
 // T19 (R04, E19): a storage failure while checking or reading gives ErrLoadingSpec, logged at error level.
 func TestSpecServiceReturnsLoadingErrorWhenStorageFails(t *testing.T) {
@@ -190,7 +192,7 @@ func TestSpecServiceReturnsLoadingErrorWhenStorageFails(t *testing.T) {
 		fileStore storage.FileStore
 	}{
 		{"read fails", testutil.UnreadableSpecFileStore{FileStore: storage.NewMemoryFileStore()}},
-		{"exists check fails", existsFailingFileStore{MemoryFileStore: storage.NewMemoryFileStore()}},
+		{"exists check fails", specExistsFailingFileStore{MemoryFileStore: storage.NewMemoryFileStore()}},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {

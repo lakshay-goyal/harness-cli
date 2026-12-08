@@ -8,9 +8,9 @@ import (
 	"harness_cli/internal/models"
 )
 
-// controlCharacterReplacement is printed in place of every control character that came from a spec file.
-// The same value is used by controlCharacterReplacement in internal/apperrors/spec_errors.go.
-const controlCharacterReplacement = "?"
+// specControlCharacterReplacement is printed in place of every control character that came from a spec file.
+// The same value is used by specControlCharacterReplacement in internal/apperrors/spec_errors.go.
+const specControlCharacterReplacement = "?"
 
 // ToSpecDTO turns a described spec into what `forge spec show` prints.
 // Text from the spec file has its control characters replaced, and no list is nil.
@@ -31,7 +31,7 @@ func ToSpecDTO(description models.SpecDescription) dtos.SpecDTO {
 		TriggerTimezone: specPrintableText(spec.Trigger.Timezone),
 		Nodes:           toSpecNodeDTOs(spec.Nodes),
 		Edges:           toPrintableEdges(spec.Edges),
-		Secrets:         toPrintableTexts(spec.Secrets),
+		Secrets:         toPrintableSpecTexts(spec.Secrets),
 		ContentHash:     description.ContentHash,
 	}
 }
@@ -85,8 +85,8 @@ func toPrintableEdges(edges [][2]string) [][2]string {
 	return printableEdges
 }
 
-// toPrintableTexts copies a list of texts with control characters replaced. The list is never nil.
-func toPrintableTexts(texts []string) []string {
+// toPrintableSpecTexts copies a list of texts with control characters replaced. The list is never nil.
+func toPrintableSpecTexts(texts []string) []string {
 	printableTexts := []string{}
 	for _, text := range texts {
 		printableTexts = append(printableTexts, specPrintableText(text))
@@ -102,7 +102,7 @@ func specPrintableText(text string) string {
 	var builder strings.Builder
 	for _, character := range text {
 		if unicode.IsControl(character) {
-			builder.WriteString(controlCharacterReplacement)
+			builder.WriteString(specControlCharacterReplacement)
 			continue
 		}
 		builder.WriteRune(character)
