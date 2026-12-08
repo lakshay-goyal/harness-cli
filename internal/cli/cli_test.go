@@ -105,8 +105,9 @@ func TestStatusCommandBuiltFromAServiceShowsTheProject(t *testing.T) {
 
 		result := runCommandForTest(t, newStatusCommand(projectService), "")
 
+		// S03 D16: the four lines stay word for word at the top; the phase table follows them (status_command_test.go).
 		expectedOutput := "Project: demo\nGoal:    post to X\nPhase:   intake\nCreated: 2026-11-28 09:00 UTC\n"
-		if result.ExitCode != apperrors.ExitCodeSuccess || result.Stdout != expectedOutput {
+		if result.ExitCode != apperrors.ExitCodeSuccess || !strings.HasPrefix(result.Stdout, expectedOutput) {
 			t.Errorf("expected exit 0 and %q, got exit %d and %q (stderr %q)", expectedOutput, result.ExitCode, result.Stdout, result.Stderr)
 		}
 	})
