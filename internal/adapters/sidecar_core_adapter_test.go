@@ -142,6 +142,27 @@ func TestRunStartsTheSidecarOnceAndReusesIt(t *testing.T) {
 	}
 }
 
+// T04 (R02; review F01): the sidecar serves every later run, so it is started with a context that does not end
+// when the first caller's context ends.
+func TestRunStartsTheSidecarWithAContextThatOutlivesTheCaller(t *testing.T) {
+	fixture := newSidecarCoreFixture()
+	callerContext, cancelCaller := context.WithCancel(context.Background())
+
+	_, err := fixture.adapter.Run(callerContext, sidecarCoreBuilderRequest(), &sidecarCoreRecordingSink{})
+	cancelCaller()
+
+	if err != nil {
+		t.Fatalf("expected the run to succeed, got %v", err)
+	}
+	startContext := fixture.starter.capturedStartContext()
+	if startContext == nil {
+		t.Fatal("expected the sidecar to be started with a context")
+	}
+	if startContext.Err() != nil {
+		t.Errorf("expected the start context to outlive the cancelled caller, got %v", startContext.Err())
+	}
+}
+
 // T05 (R02; spec E05; finder E09, E11): a start failure is returned unchanged, nothing is kept, and the next Run starts again.
 func TestRunReturnsStarterErrorAndRetriesOnNextCall(t *testing.T) {
 	fixture := newSidecarCoreFixture()
@@ -328,6 +349,8 @@ func TestRunWithInvalidWireResultReturnsProtocolViolation(t *testing.T) {
 		{name: "129-character session id", resultJSON: sidecarCoreResultJSON(strings.Repeat("s", 129), "completed"), expectedField: "session_id"},
 		{name: "negative cost", resultJSON: `{"session_id":"sess-1","final_text":"","usage":{"model":"m","input_tokens":1,"output_tokens":1,"cache_read_tokens":0,"cache_write_tokens":0,"cost_usd":-1},"stop_reason":"completed"}`, expectedField: "usage"},
 		{name: "negative input tokens", resultJSON: `{"session_id":"sess-1","final_text":"","usage":{"model":"m","input_tokens":-5,"output_tokens":1,"cache_read_tokens":0,"cache_write_tokens":0,"cost_usd":0}, "stop_reason":"completed"}`, expectedField: "usage"},
+		{name: "negative cache read tokens", resultJSON: `{"session_id":"sess-1","final_text":"","usage":{"model":"m","input_tokens":1,"output_tokens":1,"cache_read_tokens":-1,"cache_write_tokens":0,"cost_usd":0},"stop_reason":"completed"}`, expectedField: "usage"},
+		{name: "negative cache write tokens", resultJSON: `{"session_id":"sess-1","final_text":"","usage":{"model":"m","input_tokens":1,"output_tokens":1,"cache_read_tokens":0,"cache_write_tokens":-1,"cost_usd":0},"stop_reason":"completed"}`, expectedField: "usage"},
 		{name: "completed without structured output", resultJSON: sidecarCoreResultJSON("sess-1", "completed"), outputSchema: `{"type":"object"}`, expectedField: "structured_output_json"},
 		{name: "completed with null structured output", resultJSON: `{"session_id":"sess-1","final_text":"","structured_output_json":null,"usage":{"model":"m","input_tokens":1,"output_tokens":1,"cache_read_tokens":0,"cache_write_tokens":0,"cost_usd":0},"stop_reason":"completed"}`, outputSchema: `{"type":"object"}`, expectedField: "structured_output_json"},
 	}
@@ -698,7 +721,8 @@ func TestRunCancelledMidRunAbortsAndRecordsCost(t *testing.T) {
 	}
 }
 
-// T19 (R17; spec E22): a sink failure inside a handler stops the run, sends abort and stops every further Emit.
+// T19 (R17; spec E22; review F02): a sink failure inside a handler stops the run, sends abort and stops every
+// further Emit. A gate request that arrives after the failure is denied without asking the decider.
 func TestRunStopsWhenSinkFailsInsideHandler(t *testing.T) {
 	fixture := newSidecarCoreFixture()
 	fixture.client.defaultRunScript = sidecarCoreFakeRunScript{
@@ -706,6 +730,7 @@ func TestRunStopsWhenSinkFailsInsideHandler(t *testing.T) {
 			sidecarCoreNotifyStep(sidecarCoreTestRunID, "assistant_text", `{"text":"one"}`),
 			sidecarCoreNotifyStep(sidecarCoreTestRunID, "assistant_text", `{"text":"two"}`),
 			sidecarCoreNotifyStep(sidecarCoreTestRunID, "run_finished", `{}`),
+			sidecarCoreGateStep(sidecarCoreGateParams(sidecarCoreTestRunID, "build", "builder", "Read", `{"file_path":"a.ts"}`)),
 		},
 		resultJSON: sidecarCoreDefaultResultJSON,
 	}
@@ -724,6 +749,13 @@ func TestRunStopsWhenSinkFailsInsideHandler(t *testing.T) {
 	}
 	if sink.emitCallCount() != 2 {
 		t.Errorf("expected Emit to stop after the failure (2 calls), got %d: %v", sink.emitCallCount(), eventTypesOf(sink.recordedEvents()))
+	}
+	decision := sidecarCoreDecisionOf(t, sidecarCoreOnlyAnswer(t, fixture.client))
+	if decision.Allow || decision.Capture || decision.Rule != models.RuleInvalidRequest {
+		t.Errorf("expected a deny invalid_request for a gate request after the sink failed, got %+v", decision)
+	}
+	if len(fixture.decider.recordedRequests()) != 0 {
+		t.Errorf("expected the decider not to be asked after the sink failed, got %d requests", len(fixture.decider.recordedRequests()))
 	}
 }
 
@@ -826,6 +858,23 @@ func TestRunMapsHostErrorsToStopReasons(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("plain error without a code gets sidecar_error (§4.5 row 8)", func(t *testing.T) {
+		fixture := newSidecarCoreFixture()
+		plainError := errors.New("boom")
+		fixture.client.defaultRunScript = sidecarCoreFakeRunScript{err: plainError}
+		sink := &sidecarCoreRecordingSink{}
+
+		result, err := fixture.adapter.Run(context.Background(), sidecarCoreBuilderRequest(), sink)
+
+		if err != plainError || result.StopReason != adapters.StopReasonError {
+			t.Errorf("expected the plain error unchanged and stop error, got %+v, %v", result, err)
+		}
+		errorEvents := sidecarCoreErrorEvents(t, sink.recordedEvents())
+		if len(errorEvents) != 1 || errorEvents[0].Code != "sidecar_error" || errorEvents[0].Message != "boom" {
+			t.Errorf("expected one error event with code sidecar_error and message boom, got %+v", errorEvents)
+		}
+	})
 
 	t.Run("upstream message is carried (E35)", func(t *testing.T) {
 		fixture := newSidecarCoreFixture()

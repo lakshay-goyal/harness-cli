@@ -11,14 +11,13 @@ e2e row T37 (`tests/e2e/wave_02_e2e_test.go`).
 ### Go, by layer (all in `internal/adapters`)
 | file | what |
 |---|---|
-| `sidecar_core_adapter.go` | `ToolCallDecider`, `SidecarStarter`, `ClosableCoreAdapter`, `NewSidecarCoreAdapter`, the codes `SidecarEventRejectedCode` and `AbortFailedCode`. The story functions `Run`, `Fork` and `Close`, and below them, in call order: `ensureClient` (lazy start, capability check), `registerRun` / `unregisterRun`, `decideOutcome` (the §4.5 table), `sendAbort`, `emitClosingEvents` |
+| `sidecar_core_adapter.go` | `ToolCallDecider`, `SidecarStarter`, `ClosableCoreAdapter`, `NewSidecarCoreAdapter`, the codes `SidecarEventRejectedCode` and `AbortFailedCode`, and the §4.3 wire structs. The story functions `Run`, `Fork` and `Close`, and below them, in call order: `ensureClient` (lazy start, capability check), `registerRun`, `toAgentRunParams`, `unregisterRun`, `decideOutcome` (the §4.5 table) with `toAgentRunResult` and `partialResultFrom` (reads `error.data` through `ErrorData()`), `sendAbort`, `emitClosingEvents`. Last, what the host sends on its own: `handleNotification` (`agent.event`, R10–R13) and `handleRequest` / `handleGateRequest` (`gate.decide_tool_call`, R14–R16) |
 | `sidecar_core_adapter_guards.go` | every check: `guardRunRequest` (R04), `phaseForProfile` (§4.4), `guardRunIsNotActive` (R06), `guardRequiredCapabilities` (R03), the session-id guards of `Fork` (R21), `agentRunResultProblem` / `partialResultProblem` (R09, R18), `hostEventProblem` (R12), `gateRequestProblem` (R14) |
-| `sidecar_core_adapter_handlers.go` | what the host sends on its own: `handleNotification` (`agent.event`, R10–R13) and `handleRequest` / `handleGateRequest` (`gate.decide_tool_call`, R14–R16) |
-| `sidecar_core_adapter_wire.go` | the §4.3 wire structs, `toAgentRunParams`, `toAgentRunResult`, `partialResultFrom` (reads `error.data` through `ErrorData()`) |
 | `core_adapter_factory.go` | `NewCoreAdapterFromConfig`, `SidecarProcessSpecFor`, `SidecarEntryPathFor`, `NewProcessSidecarStarter`, the scripted wrapper whose `Close` returns nil |
 
-Section 5 listed five adapter files; `_runs.go` and `_outcome.go` were merged into `sidecar_core_adapter.go` and the
-guards file (beginner-first, D39). Every §4 name and signature is unchanged.
+Section 5 listed five adapter files; `_runs.go`, `_outcome.go`, `_handlers.go` and `_wire.go` were merged into
+`sidecar_core_adapter.go` and the guards file (beginner-first, D39; `_handlers.go` and `_wire.go` after review F04).
+Every §4 name and signature is unchanged.
 
 ## Outcome table (`decideOutcome`, first matching row wins)
 | # | what happened | stop reason | error returned | abort sent | `error` event |
@@ -42,7 +41,8 @@ Rows 3–8 still emit `usage` and `run_finished`. Their session id, usage and te
   A failed start keeps nothing; the next call tries again. A host without `agent.run` and `agent.abort` is closed
   and refused (`ErrCapabilityNotSupported`, exit 9).
 - The process is started with `context.WithoutCancel` of the first caller's context: it serves every later run, so
-  it must not die when that one caller's context ends. `Close` stops it.
+  it must not die when that one caller's context ends. `Close` stops it. Tested by
+  `TestRunStartsTheSidecarWithAContextThatOutlivesTheCaller`.
 - The phase sent on the wire and given to the gate comes from the profile (§4.4), never from the caller or the host.
   No profile maps to `deploy`.
 - The host is untrusted. A gate request is denied (`invalid_request`) when it cannot be read, names an inactive
