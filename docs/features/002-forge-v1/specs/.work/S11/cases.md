@@ -1,0 +1,4 @@
+# S11 cases
+EARS: R01 build order + App fields; R02 register intent/spec trees; R03 fallible factory + ErrBuildingApplication; R04 absolute gate dirs; R05 no core config at start (S07 Q03); R06 e2e env isolation; R07 one e2e per handed row (S02 T39, S03 T47, S04 T29/T30, S05 T28/T29, S07 T33 first half); R08 docs status.
+Edge: E01 FORGE_CORE=nope; E02 FORGE_CORE=scripted without script; E03 developer shell has FORGE_CORE set; E04 FORGE_PROJECT_DIR missing folder; E05 v1 state.json; E06 schema 99; E07 no intent; E08 L3 financial (V14 + V36 both print); E09 no spec; E10 broken_version.yaml; E11 Abs fails (untestable portably, research.md 2); E12 config.Config{} in cli tests → Abs("") = cwd; E13 Cobra parent without sub-command prints help exit 0.
+Open: Q01 Abs failure path not tested; Q02 research repository not built until a consumer exists (S36); Q03 T33 second half → first wire spec that registers a core-building command.

@@ -1,0 +1,7 @@
+# S63 self-review (spec-reviewer list + 05/06/08)
+- Header/wave/tier/REQ match 08-workflow.md:88; check_spec ok; check_waves reports no S63 problem (§5 inside Owns + built note).
+- Contract kept: UpdateService.Update(ctx, change, prompter) unchanged (06-contracts §5); additions UpdateWithRequest/CheckUpdate/AbortUpdate; command flags added to `forge update`.
+- Names checked against written specs: S51 DeployService.Deploy/Undeploy, Deployment fields, R07/R20/R24/R25; S52 Diff/Impact/PlanReverify, ReverifyPlan.NoChanges/Bump/Reaccept/Layers, SpecDiff.ChangedClaims/AutonomyChange; S54 VerifyRequest.ScopedNodeIDs, RunVerification/VerifyOutcome.ReportPath; S55 MonitorReport.Checks, RegressionFixture.FailedNode, RegressionFixtureRepository; S56 RecordVersionRequest, PromoteRequest, PromotionEvidence, ErrPromotionRefused (R21 returns decision + error), VersionTrigger; S05 SpecService.CheckSpec; S44 Simulate/FindOutputs/LedgerEntry; S14 ForgeLock.Connectors.
+- Safety: no live write before deploy (shadow = simulate both); change text and spec are delimited data; architect write allowlist empty; install/rollback ignore ctx cancel; fail closed on regressions without failed node, on corrupt records.
+- Fixed during review: UpdateIDPattern typo (hex). Known risks kept as Q01 (layer placement of the workspace store), Q02 (no live-read shadow), Q04 (restore re-enters canary), Q10 (connector id rule).
+- No block/major left that the spec can fix within its Owns.

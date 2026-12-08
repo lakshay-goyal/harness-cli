@@ -1,0 +1,14 @@
+# S68 findings (spec facts, path:line)
+- internal/app/app.go:20-23 App today: Config, Logger, ProjectService; :65-66 NewApp → NewAppWithDependencies (S11 changes both to (*App, error)).
+- internal/cli/root_command.go:11-27 NewRootCommand(application *app.App) with one AddCommand list.
+- S11-wire-wave-1.md repositorySet (built once, newRepositorySet(forgeFileStore, projectFileStore)); ErrBuildingApplication :191 (exit 1).
+- S20-wire-wave-2.md:127-139 addAgentAdapters builds ProcessRunner, CoreAdapter (ClosableCoreAdapter, stand-in on error), JudgeAdapter.
+- S17-sidecar-core-adapter.md:22 R01 sidecar starts only on first Run/Fork.
+- S53-wire-wave-6.md:76-90 addWaveSixServices(application, builtRepositories, forgeFileStore); App fields DeployService, SpecDiffService, BuildService …; repositorySet forgeReportRepository, deploymentRepository, runRepository.
+- S62-fix-loop.md:82-87 FixConfig/LoadFixConfig; :271-309 FixLoopService, FixLoopDependencies, FixLoopSettings, NewFixLoopService (error); :334 newVerifyCommandWithFixLoop; :43 R24 bad env → ErrInvalidInput exit 2; :453 wiring.
+- S63-update-flow.md:128 UpdateWorkspace (FORGE_DIR-relative folders); :255-263 UpdateWorkspaceStore + NewUpdateWorkspaceStore(forge, project); :291-305 CandidateServices, CandidateServicesFactory.OpenWorkspace; :328-349 UpdateDependencies, NewUpdateService (error); :408 NewShadowRunService(logger); :452 newUpdateCommand; :582 wiring.
+- S64-adopt-existing.md:114-130 AdoptDependencies, NewAdoptService (error); :254 newAdoptCommand; :380 wiring.
+- S65-research-staleness.md:138-159 ClaimRecheckDependencies/Settings, NewClaimRecheckService; :45 R23 wrapper gates Deploy only; :251 NewClaimCheckedDeployService; :259 newClaimsCommand; :60 D10 never calls S63.
+- S66-bench-scorecard.md:220-245 ScorecardTaskArtifacts (7 repos), BenchScorecardDependencies, NewBenchScorecardService; :281 newBenchScoreCommand; :390 wiring.
+- S67-bench-runner.md:408-410 newBenchCommand (adds run; wiring adds score, ab); :518 wiring incl. os.Executable "" rule.
+- S69-pipeline-orchestrator.md:380 "Wiring for S71 (wire-wave-9)"; 08-workflow S69 wave 9 = S68's wave.

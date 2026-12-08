@@ -1,0 +1,13 @@
+# S48 findings
+- internal/services/project_service.go:31-51 service + constructor shape (repo, logger, clock).
+- internal/apperrors/project_errors.go:1-60 error shape; validation_errors.go:6-21 ErrInvalidInput exit 2.
+- internal/storage/file_store.go:15-21 FileStore read/write; project_repository.go:46-57 raw errors.
+- 06-contracts.md:224-226 JudgeAdapter{Judge(ctx, JudgeRequest) (JudgeResult, error)}, JudgeRequest{RunID, RubricText, MaterialsJSON, OutputSchemaJSON, Model}, JudgeResult{VerdictJSON, ModelFamily, FellBack, Usage}.
+- S18 §4.2-4.8 (S18-codex-judge-adapter.md:107-232): prompt wraps materials in <data>, Model "" -> adapter default; errors exit 9 (ErrJudgeUnavailable, ErrNoJudgeAvailable, ErrJudgeFailed, ErrJudgeTimedOut, ErrJudgeVerdictInvalid), ErrPreparingJudge exit 1; R08 RunID pattern, materials must be a JSON object.
+- S32 §4.2 (S32-spec-reviewer-subagent.md) pattern: service takes no session/core dep; ParseXxxVerdict returns unexported verdictProblem; run id from clock + crypto/rand.
+- S21 §4.1/4.3: LayerResult.Criteria, Notes, JudgeHumanAgreement *float64; CombineCheckStatuses.
+- S04 §4: IntentContract Goal, Constraints, Autonomy, SuccessCriteria{ID,Text,Check,Rubric}; GetIntent errors exit 3/1/2.
+- S06 §4: FindGaps, Gap{ID, Severity, RequestSays, PracticeSays, ClaimIDs, Decision}; missing -> fs.ErrNotExist.
+- S35 §4.5-4.6 (S35-ts-simulation-harness.md:254-304): transcript event types; summary status completed|aborted, failures[{fire, fire_run_id, scheduled_at, reason, message}].
+- S27 §4 (S27-ts-runtime-effects.md:110-120): LedgerEntry{schema_version, at, run_id, node_id, connector, operation, effects, payload, idempotency_key}.
+- S08 REFINEMENTS: protected paths include judge/** and sessions/** (builders cannot read judge files).

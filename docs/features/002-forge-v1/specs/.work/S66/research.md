@@ -1,0 +1,4 @@
+# S66 research (read 2026-11-28)
+1. https://www.anthropic.com/engineering/infrastructure-noise — infra limits moved agent scores by up to 6 points and infra errors reached 6% of tasks. **adopt**: infra-blocked tasks are classified separately and never scored as pass or fail; any one withholds the headline (PRD §11.3).
+2. https://arxiv.org/pdf/2607.07946 (DeepSWE) — context exhaustion and agent timeouts are genuine failures; other infra-affected rollouts are excluded and the exclusion count is reported. **adopt**: a run Forge finished (even blocked or refused) is scored; interrupted runs, missing artifacts and infra verdicts are blocked; report blocked ids. **reject** dropping them silently.
+3. https://arxiv.org/pdf/2610.07753 — report coverage (scored of planned) and keep the denominator explicit. **adopt**: every rate carries numerator and denominator in the per-task rows; a rate with denominator 0 is "n/a" (nil), never 0 or 1.

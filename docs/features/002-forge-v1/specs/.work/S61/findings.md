@@ -1,0 +1,13 @@
+# S61 findings
+- S54-verify-ladder.md:117-143 VerifyHTMLWriter{WriteHTMLReport(*models.VerifyReport) (string, error)}, VerifyDependencies (16 fields; only HTMLWriter nil-able), NewVerifyService → (VerifyService, error); :237 NewEventLogTrajectorySource(eventRepository, specService); :296 newVerifyCommand; :300 exit codes; :411-412 T27/T28; :420 wiring.
+- S41-agent-node-trajectory-evals.md:124 NewTrajectoryEvalService(specService, intentRepository, source, judge, logger); S45-wire-wave-5.md:165-166 builds it with NewNoTrajectorySource().
+- S50-html-report.md:80-98 ReportRenderService.RenderReportFile(ReportRenderOptions) (RenderedReportFile{OutputPath, DisplayPath, Verdict}); :34 R16 no file → FindLatestReport.
+- S55-monitors-regressions.md:215-250 MonitorDependencies (10), MonitorSettings{RunTimeout, JudgeModel}, DefaultMonitorThresholds, NewMonitorService → error; :338 newMonitorCommand; :447 wiring.
+- S48-l4-holistic-judge.md:30 R11 JudgeRequest Model "".
+- S56-version-store-rollback.md:406-408 VersionSpecDiffer.Diff(old, new *WorkflowSpec) SpecDiff; :440-448 NewVersionService(6 args); :488-490 history/rollback ctors; :620 wiring.
+- S52-spec-diff-impact.md:62 Diff(oldSpec, newSpec *models.WorkflowSpec) models.SpecDiff (same shape as S56 port).
+- S57-n8n-target.md:69 NewN8nTarget(nodeTypesJSON, hashSpec) (CompileTarget, error); S58-agent-sdk-target.md:97 NewAgentSDKTarget(templateFiles, hashSpec) (CompileTarget, error).
+- S36-wire-wave-4.md:158-177 addCompileService builds []CompileTarget{typeScriptTarget}; :81-82 part consts.
+- S60-recipe-promotion.md:164-220 NewProposalRepository, NewProjectEvidenceRepository(OpenLocalFileStore), RecipePromotionDependencies/Settings, NewRecipePromotionService; :247 newRecipesPromoteCommand (Use "promote").
+- S53-wire-wave-6.md:55-75 App fields (TraceabilityService, HolisticJudgeService, ReportRenderService, DeployService, SpecDiffService …) and repositorySet (forgeReportRepository, deploymentRepository, runRepository …); :140 LoadDeployConfig not kept on App; :300-302 hand-over to S61.
+- S51-deploy-local-cron.md:503 DeployConfig.RunTimeout; :512 FORGE_DEPLOY_RUN_TIMEOUT default 30m.

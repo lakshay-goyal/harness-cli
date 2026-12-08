@@ -1,0 +1,2 @@
+# S36 research (1 fetch; wiring spec)
+1. https://pkg.go.dev/os/exec#Cmd (read 2026-11-28). "If Stdin is nil, the process reads from the null device (os.DevNull)" → closed stdin = immediate EOF. "If Env contains duplicate environment keys, only the last value in the slice for each duplicate key is used." → adopt: e2e appends test env after os.Environ() so FORGE_CORE etc. override a developer's shell; stdin nil for the closed-stdin case.

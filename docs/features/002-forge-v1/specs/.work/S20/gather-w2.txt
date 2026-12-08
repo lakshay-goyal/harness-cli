@@ -1,0 +1,102 @@
+=== S12-lint-engine-graph-rules.md
+61:func NewDAGRule() Rule
+64:func NewBindingsRule() Rule
+77:func NewSpecLintService(
+155:func newLintCommand(specLintService services.SpecLintService) *cobra.Command
+--- e2e rows
+| T30 | R20 | e2e (handed to wire-wave-2) | TestUserCanLintTheXPostingSpec | tests/e2e/wave_02_e2e_test.go | copy `x_posting_valid.yaml` to `<tmp>/spec.yaml`; `forge lint` exits 0 and prints `PASS` |
+| T31 | R20 | e2e (handed to wire-wave-2) | TestLintOfACyclicSpecExitsWithCheckFailed | tests/e2e/wave_02_e2e_test.go | `lint_l0_01_cycle.yaml` → exit 6, `--json` parses, stderr has one `Error:` line |
+| T32 | R05 | e2e (handed to wire-wave-2) | TestLintWithoutASpecExitsNotFound | tests/e2e/wave_02_e2e_test.go | empty project → exit 3, stdout empty |
+--- wiring
+  by their wire-wave spec. They do not change S12 files.
+- Filling `ProjectedMonthlyCostUSD`, `CostKnown` and `TestIndex`. Later specs add that to the input building, or compute
+  it inside their own rule.
+- S05 structural validation (`forge spec validate`). Lint does not run it again. The verify ladder (S54) runs both.
+--
+- **Wiring for wire-wave-2 (S20):** in `app.go`, build `services.NewSpecLintService(specRepository` (on
+  `App.ProjectFileStore`)`, intentRepository, researchRepository` (on the `.forge` store)`, []lintrules.Rule{lintrules.NewDAGRule(),
+  lintrules.NewBindingsRule()}, time.Now, logger)` and expose it as `App.SpecLintService`. In `root_command.go`, register
+  `newLintCommand(application.SpecLintService)`. Add T30–T32 to `tests/e2e/wave_02_e2e_test.go`.
+
+## 9. Open questions
+=== S13-secrets-redaction.md
+69:func NewSecretScanner() SecretScanner
+78:func NewRedactingHandler(next slog.Handler, scanner services.SecretScanner) slog.Handler
+80:func NewRedacting(level string, scanner services.SecretScanner) *slog.Logger
+82:func NewRedactingWithWriter(writer io.Writer, level string, scanner services.SecretScanner) *slog.Logger
+--- e2e rows
+| T31 | R11, R13 | e2e (handed to wire-wave-2) | TestLogsNeverContainLiteralSecrets | tests/e2e/wave_02_e2e_test.go (S20) | real binary with `FORGE_LOG_LEVEL=debug`: a command whose log line carries a user-given value (e.g. a missing `--file` path that contains a synthetic `sk-ant-` key) → stderr contains `[REDACTED]` and not the key |
+--- wiring
+- Wiring (S20 wire-wave-2): in `internal/app/app.go:29` replace `logger.New(level)` with
+  `logger.NewRedacting(appConfig.LogLevel, services.NewSecretScanner())`; pass the same scanner to S07's
+  `EventLogService` and to report writers. Also wrap the CLI error line (`internal/cli/execute.go:48`) with
+  `services.RedactText` (Q03).
+=== S14-recipe-library.md
+71:func NewRecipeRepository(recipeFiles fs.FS, libraryDirectory string) RecipeRepository
+79:func NewLockRepository(projectFileStore storage.FileStore) LockRepository
+88:func NewRecipeService(recipeRepository repositories.RecipeRepository, lockRepository repositories.LockRepository, logger *slog.Logger) RecipeService
+102:func newRecipesCommand(recipeService services.RecipeService) *cobra.Command // parent "recipes" with list + show
+--- e2e rows
+| T31 | R18, R19 | e2e (handed to wire-wave-2) | TestUserCanListAndShowRecipes | tests/e2e/wave_02_e2e_test.go (S20) | real binary: `forge recipes list` exit 0 with the three ids; `forge recipes show jobs/job-search` exit 0 shows `draft and approve`; `forge recipes show nope/nope` exit 3 |
+--- wiring
+- Wiring (S20 wire-wave-2): build `repositories.NewRecipeRepository(assets.RecipeFiles, assets.RecipeLibraryDirectory)`,
+  `repositories.NewLockRepository(App.ProjectFileStore)`, `services.NewRecipeService(recipeRepository, lockRepository, logger)`;
+  register `newRecipesCommand(recipeService)` in `root_command.go`; add T31.
+- Calling `MatchRecipe` / `PinRecipe` during intake and writing `RecipeID` into the intent (S29); merging recipe slots (S25).
+- Connector and prompt entries in `forge.lock` (S34 and later); updating a pinned version (S56); recipe promotion
+  proposals (S60); project-local recipe overrides; community recipes (PRD §16 open question); the other seven
+=== S15-agent-sidecar-typescript.md
+--- e2e rows
+| T28 | R27, R17 | e2e (handed to wire-wave-2, S20) | `FORGE_CORE=sidecar-ts` with the real host and a stubbed SDK is out of reach of Go tests; the wire spec adds a guarded e2e that starts the real host through S09's client, runs hello and shutdown, and prints `NOT RUN (node missing)` when Node is absent | tests/e2e/wave_02_e2e_test.go | the Go client and the TS host agree on hello and shutdown |
+--- wiring
+- Wiring (S17 / wire wave): build `sidecar.ProcessSpec{Language: "typescript", Command: ["node", "<home>/typescript/bin/forge-sidecar.mjs"], WorkingDirectory: "<home>/typescript"}`; fill `phase` in every `agent.run`; check that gate `run_id`/`phase`/`profile_name` match the run (S09 §8); add `run_started`, one `usage` and `run_finished` events from the request and the result (D14); map -32002/-32003/-32004 with `data` to stop reasons.
+- Streaming input (`interrupt()`), MCP servers, subagents, `AskUserQuestion`; `text.extract` (Python, S16/S31).
+
+## 9. Open questions
+=== S16-agent-sidecar-python.md
+--- e2e rows
+| T30 | R27 | e2e (handed to wire-wave-2, S20) | Go starts the real Python host through S09's client with `FORGE_CORE=sidecar-py`, runs hello and shutdown; prints `NOT RUN (python missing)` when Python ≥ 3.11 is absent | tests/e2e/wave_02_e2e_test.go | the Go client and the Python host agree |
+--- wiring
+- Wiring (S17 / S20): `sidecar.ProcessSpec{Language: "python", Command: [<python>, "-m", "forge_sidecar"], WorkingDirectory: "<home>/python"}` with `<python>` as §4.2; fill `phase` in `agent.run`; add `run_started`, `usage`, `run_finished` (D11); map -32002/-32003/-32004 `data` to stop reasons.
+- Windows support, threads, streaming input beyond one prompt, MCP servers, subagents, `AskUserQuestion`.
+
+## 9. Open questions
+=== S17-sidecar-core-adapter.md
+21:    Close(ctx context.Context) error
+25:func NewSidecarCoreAdapter(starter SidecarStarter, decider ToolCallDecider) ClosableCoreAdapter
+161:func NewCoreAdapterFromConfig(coreConfig config.CoreConfig, sidecarConfig config.SidecarConfig,
+171:func NewProcessSidecarStarter(spec sidecar.ProcessSpec, entryPath string) SidecarStarter
+--- e2e rows
+| id | requirement | level (unit/command/e2e) | test name | file | proves |
+| T37 | R26, R24 | e2e (handed to wire-wave-2) | TestAgentCommandWithMissingSidecarHomeExitsNine | tests/e2e/wave_02_e2e_test.go | real binary, `FORGE_CORE=sidecar-ts`, empty `FORGE_SIDECAR_HOME`: `forge status` exits 0 (lazy start) and the first command that runs an agent exits 9 naming `typescript/bin/forge-sidecar.mjs` |
+--- wiring
+- Wiring. wire-wave-2 (S20) must, in `internal/app/app.go`: load `config.LoadCoreConfig()` and `config.LoadSidecarConfig()`,
+  build `toolGateService` (S08), then `adapters.NewCoreAdapterFromConfig(coreConfig, sidecarConfig, toolGateService, logger)`,
+  keep it on `App` as `CoreAdapter adapters.ClosableCoreAdapter`, and call `Close(ctx)` once when `cli.Execute` finishes.
+  It must also add T37 to `tests/e2e/wave_02_e2e_test.go`.
+=== S18-codex-judge-adapter.md
+36:func NewProcessRunner() ProcessRunner
+51:func NewCodexJudgeAdapter(codexCommand string, runner ProcessRunner) JudgeAdapter
+54:func NewCoreJudgeAdapter(core CoreAdapter, judgeProfile models.AgentProfile) JudgeAdapter
+135:func LoadJudgeConfig() (JudgeConfig, error)
+155:func NewJudgeAdapterFromConfig(judgeConfig config.JudgeConfig, runner ProcessRunner, core CoreAdapter,
+--- e2e rows
+| id | requirement | level (unit/command/e2e) | test name | file | proves |
+| T25 | R20, R21 | e2e (handed to wire-wave-2) | TestJudgeFallsBackWhenCodexCommandIsMissing | tests/e2e/wave_02_e2e_test.go | real binary with `FORGE_CODEX_COMMAND=/nonexistent/codex`, `FORGE_CORE=scripted` script with a judge entry: the first command that judges reports `fell_back: true`; with `FORGE_JUDGE=gpt` any command exits 2 naming `FORGE_JUDGE` |
+--- wiring
+- Wiring. wire-wave-2 (S20) must, in `internal/app/app.go`: load `config.LoadJudgeConfig()`, build
+  `adapters.NewProcessRunner()` once (also for S34/S51 later), get the judge profile with
+  `profileService.GetProfile(models.ProfileJudge)` (S08), and call
+  `adapters.NewJudgeAdapterFromConfig(judgeConfig, processRunner, coreAdapter, *judgeProfile)` with S17's core adapter;
+=== S19-terminal-prompter.md
+143:func NewTerminalPrompter(input io.Reader, output io.Writer) *TerminalPrompter
+210:func NewAnswerFilePrompter(path string) (*AnswerFilePrompter, error)
+--- e2e rows
+| T31 | R11, R20 | e2e (handed to wire-wave-4) | TestIntakeWithAnswerFileRunsWithoutATerminal | tests/e2e/wave_04_e2e_test.go | real binary: `forge intake "<goal>" --answers answers.json` with stdin closed answers every question from the file and defaults; a question with no answer and no default exits 2 with `answer_missing` text |
+| T32 | R11 | e2e (handed to wire-wave-4) | TestIntakeWithClosedStdinExitsCancelledWithHint | tests/e2e/wave_04_e2e_test.go | real binary, no `--answers`, empty stdin → exit 10, stderr names `--answers <file>` |
+--- wiring
+- Any command, flag or wiring. S19 adds no command and nothing to `app.go`. The first command that asks is
+  `forge intake` (S29, wave 4), so T31–T32 go to wire-wave-4 (S36); wire-wave-2 (S20) registers nothing for S19.
+- Choosing between the prompters (`--answers` vs terminal) and `--use-defaults`: each asking command (S29 …).
+- Logging and warning about `UnusedAnswerKeys`: the calling service (S29 should warn once).
+- Arrow-key menus, raw terminal mode, colours, password input: stdlib only (ADR 0002), no new dependency.

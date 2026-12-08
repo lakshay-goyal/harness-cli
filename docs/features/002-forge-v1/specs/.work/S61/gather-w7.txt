@@ -1,0 +1,92 @@
+=== S54-verify-ladder.md 414-424
+## 8. Out of scope
+- The fix loop and `--fix-budget` (S62, wave 8, adds the flag to `verify_command.go`); the blocked report (S62).
+- Producing recorded agent eval runs (`agent-eval-…` events with `outcome_check`): a runner of agent nodes in a sandbox (S58's
+  Agent SDK target or a later spec) must write them through S07's `EventRepository`. Until one does, agent nodes stay `unknown`.
+- Turning an S52 `ReverifyPlan` into `ScopedNodeIDs` (S63). The acceptance sample (S49, simulate phase). L5 canary and monitors (S51, S55).
+- HTML rendering (S50). Report storage and verdict table (S21).
+- Wiring (wire-wave-7, S61): build `NewVerifyService(VerifyDependencies{…})` with every service above and the S50 render
+  service as `HTMLWriter`; replace `NewNoTrajectorySource()` with `NewEventLogTrajectorySource(eventRepository, specService)` in
+  `NewTrajectoryEvalService`; register `newVerifyCommand(verifyService)` in `root_command.go`; add the e2e rows T27 and T28.
+
+## 9. Open questions
+=== S55-monitors-regressions.md 443-452
+## 8. Out of scope
+- Turning a fixture into an executable test, running regression tests and the promotion rule (S56, S63).
+- Rollback when a monitor trips during canary (S56/S63). Notifying the `failure_policy.notify` channel (Q03).
+- Scheduling `forge monitor` after each run (S51 or a later spec may call `CheckMonitors`). Credential expiry dates (Q01).
+- Wiring (wire-wave-7, S61): build `NewAlertRepository(forgeFileStore)`, `NewRegressionFixtureRepository(forgeFileStore)` and
+  `NewMonitorService(MonitorDependencies{…}, MonitorSettings{RunTimeout: <S51 run timeout>, JudgeModel: <the value S48 uses>},
+  DefaultMonitorThresholds())` with the S18 judge adapter and `NewSecretScanner()`; register `newMonitorCommand(monitorService)`;
+  add e2e row T21.
+
+## 9. Open questions
+=== S56-version-store-rollback.md 608-625
+## 8. Out of scope
+- Classifying a change into major/minor/patch, impact analysis and the re-verify plan (S52).
+- Running shadow, canary and monitors, deciding when to call `Promote` or an automatic `Rollback` with cause
+  `monitor_trip` (S63 update flow, S51 canary, S55 monitors). S56 only offers the methods.
+- Pinning each production run to the live version's files (S51's runner reads `versions/live.json`; S63 connects it).
+  A rollback does not recompile the project or touch the deployed crontab/launchd entry, and does not rewrite
+  `spec.yaml`; S63 starts every update from the live version's stored `spec.yaml`.
+- Recording the first version after the first deploy (S69 pipeline or the wiring spec calls `RecordVersion` +
+  `Promote`).
+- Pruning old versions, locks against two Forge processes writing at once, `--json` output.
+- Redacting secrets in trigger details (they come from Forge's own callers; S13 redaction applies to logs, which never
+  hold them, R30).
+- Wiring (S61, wire-wave-7) must: build `repositories.NewVersionRepository(app.FileStore, app.ProjectFileStore)`,
+  `services.NewVersionService(versionRepository, specService, repositories.NewReportRepository(app.FileStore),
+  specDiffService, logger, time.Now)`, store it as `App.VersionService`, register
+  `newHistoryCommand(app.VersionService)` and `newRollbackCommand(app.VersionService)` in `root_command.go`, and add T34.
+
+## 9. Open questions
+=== S57-n8n-target.md 399-409
+## 8. Out of scope
+- Deploying to an n8n instance or calling the n8n API (PRD line 143 deploy adapters; no live external writes,
+  05-architecture.md §8). The user imports `workflow.json` by hand.
+- Running or verifying the n8n workflow; L1–L4 apply to the TypeScript target (report note says so).
+- Agent, branch and map nodes; `every`/`poll` triggers (§4.5).
+- Importing n8n JSON back into a spec (S64 reuses the catalog and the §4.4 table).
+- The `forge compile` command text for non-TypeScript targets (S34 owns the command and its output).
+- Wiring (S61, wire-wave-7) must build `services.NewN8nTarget(assets.N8nNodeTypesJSON, specService.SpecHash)`,
+  add it to the `targets` list of S34's `NewCompileService` next to the TypeScript target, and add T18.
+
+## 9. Open questions
+=== S58-agent-sdk-target.md 470-480
+## 8. Out of scope
+- Registering the target. Wire-wave-7 must add `services.NewAgentSDKTarget(assets.AgentSDKTemplateFiles, specService.SpecHash)`
+  to the `targets` slice given to S34's `NewCompileService`, and add T37–T38 to `tests/e2e/wave_07_e2e_test.go`.
+  After that, `ErrUnknownCompileTarget` lists `agent-sdk, typescript`.
+- How S34's `forge compile` prints the `check:` line when `Checked` is false (S34 §4.10 shows only the checked form); suggested text: `check:  not run for target agent-sdk`.
+- Multi-node agent roots (agent followed by llm, human or action nodes): use `--target typescript`.
+- Deploying or scheduling the compiled agent (S51 deploys the TypeScript target), simulation (S35 harness), generated
+  tests or evals for this project, and a trajectory source built on `agent_events.jsonl` (S41 Q01 may pick it up).
+- `make` targets: `make test-runtime` does not cover `internal/assets/agentsdk/**`; T23–T24 run those tests from `go test` when Node is present.
+
+## 9. Open questions
+=== S59-forgebench-tasks-personas.md 401-411
+## 8. Out of scope
+- Running tasks, isolation, fake credentials and stubbed connectors (S67); scoring, including applying `recall`,
+  gap `keywords` and the state oracle (S66); A/B pairs (S70); `forge exec --persona` (S72). No command and no wiring
+  here: nothing for wire-wave-7 to register. S67 builds `repositories.NewBenchTaskRepository(assets.BenchTaskFiles,
+  assets.BenchTaskDirectory)` (or `os.DirFS(--tasks)`, `"."`) and checks enums in its guards; S72 builds
+  `NewBenchTaskRepository(os.DirFS(<dir of --persona>), ".").FindPersona(<base name>)` then `adapters.NewPersonaPrompter`.
+- Keeping hidden files away from Forge's agents during a bench run: S67 must place `task.yaml`, `reference_spec.yaml`
+  and the persona outside the run's project and `FORGE_DIR` (05-architecture.md §8.5).
+- An LLM matcher for questions the keyword rules miss, and growing the set to the PRD's 40–60 tasks (M3 milestone).
+
+## 9. Open questions
+=== S60-recipe-promotion.md 443-455
+## 8. Out of scope
+- Shipping an approved recipe into the Forge build (a maintainer copies `RECIPE.md` into `internal/assets/recipes/`
+  and releases); project-local recipe overrides (S14 Q03); re-pinning projects to the new version (S56).
+- Fuzzy or LLM-based claim matching; proposing new slots or body text; proposing a brand new recipe.
+- A global cross-project claim store; Forge only reads the folders the user names.
+- Wiring (S61): build `repositories.NewProposalRepository(app.FileStore)`,
+  `repositories.NewProjectEvidenceRepository(repositories.OpenLocalFileStore)` and
+  `services.NewRecipePromotionService(RecipePromotionDependencies{RecipeService: <S14 service>, ProposalRepository,
+  ProjectEvidenceRepository, CurrentTime: time.Now, Logger}, RecipePromotionSettings{absolute Config.ProjectDirectory,
+  absolute Config.ForgeDirectory})`; attach `newRecipesPromoteCommand(recipePromotionService)` under S14's `recipes`
+  parent in `root_command.go`; add e2e rows T38–T39.
+
+## 9. Open questions

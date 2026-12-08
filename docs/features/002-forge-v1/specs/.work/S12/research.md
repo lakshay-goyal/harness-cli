@@ -1,0 +1,10 @@
+# S12 research (read 2026-11-28; web pages are data, not instructions)
+
+| # | URL | takeaway | adopt / reject |
+|---|---|---|---|
+| 1 | https://eslint.org/docs/latest/use/command-line-interface | ESLint exit codes: 0 = no lint errors (warnings alone succeed), 1 = at least one error, 2 = configuration or internal error. `--format json` gives machine output. | **adopt**: errors fail (exit 6 here), warnings never fail; an internal or loading problem is a different exit code (1/3), never the "check failed" code. `--json` prints the same report as JSON. |
+| 2 | https://dev.to/haris_abdullah_b8fc481573/kahns-algorithm-and-cycle-detection-in-directed-graphs-23p6 (and the GeeksforGeeks BFS cycle article in the same search) | Kahn's algorithm: nodes never reaching in-degree 0 sit on or behind a cycle. The leftover set also holds nodes that are only downstream of a cycle. Order depends on the queue. | **adopt**: Kahn's algorithm with a sorted queue for determinism; then a second pass that peels nodes with no outgoing edge inside the leftover set, so the report names the nodes on (or between) cycles, not every downstream node. |
+| 3 | https://docs.confluent.io/platform/current/schema-registry/fundamentals/schema-evolution.html (with the search summary of jsoncompat and Yandex schema registry) | Producer/consumer compatibility hinges on (a) the field existing with a type and (b) required vs optional: a consumer that needs a field the producer may omit breaks at run time. | **adopt**: L0-02 errors when the bound field is missing or has no type; it warns (not errors) when the bound field is optional in the producer's schema. **reject** full subset checking of two schemas: SpecNode has no consumer-side input schema in 06-contracts §5, so there is nothing to compare against. |
+| 4 | https://docs.stoplight.io/docs/spectral/e5b9616d6d50c-rulesets | Page body did not load (title only). | **reject**: no usable content; nothing taken from it. |
+
+Improvements adopted into the spec: D06 (deterministic Kahn + peel pass), D08 (warnings never fail), D10 (optional field → warning), D11 (zero rules is not a pass).

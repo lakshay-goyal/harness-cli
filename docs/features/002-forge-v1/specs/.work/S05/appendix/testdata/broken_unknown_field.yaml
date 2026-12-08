@@ -1,0 +1,10 @@
+# S05 test data: a typo (effect instead of effects) must be a malformed-spec error with a line number.
+version: 1
+id: x-scheduled-posts
+intent: .forge/intent.yaml
+trigger: { type: schedule, cron: "0 9,13,18 * * 1-5", tz: Europe/London }
+nodes:
+  - id: next_post
+    kind: action
+    uses: mcp:google-sheets/read_rows
+    effect: read

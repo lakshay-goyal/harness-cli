@@ -1,0 +1,13 @@
+# S35 findings
+- internal/assets does not exist yet (ls, 2026-11-28); S26 creates internal/assets/typescript_runtime_assets.go with `//go:embed typescript/runtime` (S26 spec §4.6, :315-326) and S26 R32 (:54) says S35 adds modules by adding files, no Go change; E37 (:395).
+- S26 D02 (:61): tests are *.test.ts next to modules, run by `node --test` from internal/assets/typescript/runtime with no file list (also finds sim/*.test.ts); only node:test, node:assert/strict, node:fs, node:url (S35 also needs node:path, node:os for temp dirs, node:crypto randomBytes).
+- S02 spec R20 (:41), D17 (:64): `make test-runtime` prints `typescript-runtime: NOT RUN (<reason>)` when Node is missing/old.
+- S26 §4.2 (:156-172): VirtualClock(start), now(), sleep(ms) = advanceBy, advanceBy, advanceTo (RangeError when earlier); S27 modules take `now: () => Date`.
+- S26 §4.3 (:174-195): parseSchedule(expression) throws ScheduleError; checkTimeZone throws ZoneError; nextFireTimes(schedule, tz, from, until) window (from, until]; formatInTimeZone.
+- S26 §4.4 (:207-240): withRetry(operation, policy, clock, onRetry) honours Retry-After through clock.sleep; RetryExhaustedError reasons; createSeededRandom (mulberry32), seedFromText (FNV-1a).
+- S26 §4.1 (:83-140): ConnectorError({connector, operation, status, retryAfterSeconds}), TimeoutError({connector, operation, timeoutMilliseconds}), RetryExhaustedError, LlmOutputError reason fixture_exhausted.
+- S26 §4.5 (:256-300): LlmClient.complete(request), createFixtureLlmClient(responses), anthropicConnectorName "anthropic", anthropicOperationName "messages.create"; createAnthropicLlmClient refuses mode simulate (R26 :48, E25 :383).
+- 06-contracts.md:393-422 (§7 layout + exports), :72 (§2 sim outputs), :29 (§1 forge simulate), :424-426 (§8 ids).
+- 05-architecture.md:117-119 (JSONL appended, others atomic, schema_version), :127 (no live external_write before deploy).
+- S05 spec :87 trigger types schedule/webhook/poll/manual; :177 trigger { cron, tz }; :187 retry respect_retry_after.
+- Node v24.22.0 local (06-context.md:52); target ≥ 22.18.

@@ -1,0 +1,13 @@
+# S65 review (fresh-context, stage 6)
+
+| id | severity | section | problem | fix applied / why not |
+|---|---|---|---|---|
+| F01 | major | R21, R22, D12, §4.1, §4.6, E25, E27, T17, §8 | Flag: the deploy gate cleared a changed claim when any verify report was newer. A partial run (`forge verify --layer L0`, `--node other`, adopt's L0) saves a report but does not re-verify the bound nodes, and a claim change does not make verify stale (D14), so deploy would go ahead on nodes never checked against the new value. Real gap. | The clock is now the `DecidedAt` of the newest `approved` `verify_thresholds` gate in `CurrentState().Gates` (S54 records it only for a full run that passes). `ReportRepository` dependency and reason `find_report` dropped (`current_state` added); E31 and T17 rows added. cross-spec: S68 must drop `ReportRepository` from `ClaimRecheckDependencies` in its `NewClaimRecheckService` call. |
+| F02 | major | R10–R12, D17, §4.4, Q05 | Flag: S65 stored a re-checked claim with `Stale` false even when S31 R20 marked it stale (newest source over 12 months old or unreadable). S23 L0-06 then still fails a platform node with "re-check it", but `forge claims recheck` says nothing is due: a deadlock for up to 12 months. For pricing claims it also overrode S31's freshness rule. Real gap. | A claim counts as `confirmed`/`changed` only when S31 returns `verified` and not `Stale`; otherwise `unconfirmed` `stale_source` (stays stale, due, blocks deploy). The prompt asks for sources dated within 12 months. E30, T09; Q05 resolved. |
+| F03 | major | §4.7 `Next:` line | The printed next step `forge update "research claims C7 changed"` sent no `ChangedClaims`, so S63 got an unchanged spec and exit 4 `ErrUpdateNoChange`. | Fixed in S63 (same reviewer): `--claims` flag added. S65 now prints `forge update --trigger research_expiry --claims C7 "research claims C7 changed"`. |
+| F04 | minor | D15 | Result types live in services and the command formats them (no models/dtos/mappers in Owns). | Not changed: Owns has no such files; recorded in D15. |
+| F05 | minor | R21 | `RecheckBeforeDeploy` runs paid researcher calls on every deploy when claims are due. | Accepted: PRD §16 "re-check on deploy"; nothing runs when nothing is due. |
+
+Checked: S31 `ClaimRecencyApplies`, `CheckClaim`, R20; S23 L0-06 R12 and messages; S03 `GateRecord.DecidedAt`, `Gates`, `GateVerifyThresholds`; S52 `Diff/Impact/PlanReverify`, `ChangedClaims`; S51 `DeployService` methods for the decorator; S63 reads `claim_changed` and now takes `--claims`. Sequential only, no goroutines; errors only in `apperrors`; §5 within Owns (+ D16 errors file). No CROSS-SPEC.md line aimed at S65. check_spec: ok.
+
+VERDICT: pass

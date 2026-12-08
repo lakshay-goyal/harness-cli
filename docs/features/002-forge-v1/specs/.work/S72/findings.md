@@ -1,0 +1,16 @@
+# S72 findings
+- internal/cli/init_command.go:16-47 command shape; S02 D05 ctor takes services.
+- internal/cli/execute.go:48 printErrorAndGetExitCode: single place errors are printed (stderr `Error: %v`) -> stdout stays JSONL.
+- internal/logger/logger.go:14 logs to stderr.
+- internal/apperrors/exit_codes.go:16 ExitCodeFor(errors.As ExitCoder); error_interfaces.go:10 ExitCoder, :16 ErrorCoder.
+- internal/apperrors/project_errors.go:6-73 error shape.
+- internal/requests/init_project_request.go:18/:24 request + Validate; validators/string_validators.go:19 RequireNotBlank.
+- internal/testutil/testutil.go:17 FixedClock, :22 DiscardLogger.
+- S07 §4.3 (S07 spec:191-243) events; §4.7 (S07 spec:377-392) EventLogService, EventRedactor, NewPassThroughEventRedactor.
+- S19 §4.2 (S19 spec:117-127) Prompter; §4.3 (:129-147) errors; §4.6 (:258-307) AnswerFilePrompter.
+- S59 §4.5 (S59 spec:249-295) PersonaPrompter; §8 (:401-410) how S72 opens a persona.
+- S03 §4 (S03 spec:84-167, :269-278) phases, ProjectState, PhaseService.CurrentState.
+- S05 §4 (S05 spec:152-163) JSONSchemaSubset; S40 §4 (S40 spec:329-330) CheckOutputSchema.
+- S37 R19 (S37 spec:38) `<gap id>_override` confirm default no; S49 R21 (S49 spec:40) final confirm default no.
+- S67 R18 (S67 spec:36), §4 BuildBenchExecCommand (S67 spec:247), D01 (:50): how bench calls exec.
+- S51 §4 (S51 spec:376) NewLiveRunID.

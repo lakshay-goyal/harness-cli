@@ -1,0 +1,14 @@
+# S13 findings (checked 2026-11-28, commit d8d6c6d)
+- internal/logger/logger.go:14 `New(level)` → stderr; :19 `NewWithWriter(writer, level)` builds `slog.NewTextHandler`; :26 `parseLogLevel` (unknown → warn). No redaction anywhere.
+- internal/app/app.go:29 `appLogger := logger.New(appConfig.LogLevel)` — the single place the app logger is built (wire-wave-2 swaps it).
+- internal/app/app.go:35 NewAppWithDependencies takes *slog.Logger; services receive *slog.Logger (internal/services/project_service.go:33).
+- Import graph today: services imports apperrors, mappers, models, repositories, requests, storage (+testutil in tests); services does NOT import internal/logger; only app imports logger. validators imports only apperrors; models imports only time (internal/models/project_state.go:6).
+- internal/validators/string_validators.go:16 package-level `regexp.MustCompile` pattern is the accepted style; :19-40 one rule per func returning `apperrors.NewErrInvalidInput(field, reason)`.
+- internal/apperrors/validation_errors.go:6-21 ErrInvalidInput{Field, Reason}; Error() = "invalid <field>: <reason>" (never the value); exit 2.
+- internal/validators/string_validators_test.go:5 tests are plain functions per validator.
+- internal/testutil/testutil.go:22 DiscardLogger uses slog.NewTextHandler(io.Discard).
+- internal/services/project_service.go:60,64,76 log keys: project, error. Error values are logged as attrs ("error", err) → handler must redact error values (KindAny).
+- internal/cli/execute.go:48 printErrorAndGetExitCode prints `Error: %v` to stderr directly, not through slog (not covered by the handler).
+- 06-contracts.md:226 S07 EventLogService is "redaction-ready (S13 hooks in via wiring)"; 06-contracts.md:180 WorkflowSpec has `Secrets []string` (S23 checks them with S13).
+- specs/S03-phase-state-machine.md:482 relies on S13's handler for audit/log redaction.
+- 05-architecture.md:126 (§8.3) secrets are references `$ENV_NAME`, `!command`, redacted from logs, events, reports.

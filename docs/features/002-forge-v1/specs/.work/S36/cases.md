@@ -1,0 +1,4 @@
+# S36 cases
+EARS: R01 build wave-4 services in app; R02 register intake/compile, intent sign under intent; R03 constructor errors returned; R04-R13 e2e behaviours (intake draft, missing answer, closed stdin, refusal, malformed classifier, use-defaults, sign, compile, no node, seam); R14 docs status.
+Edge: E01 dev shell has FORGE_CORE=sidecar-ts → test env appended last wins; E02 no node ≥22.18 → seam test skips (NOT RUN); E03 goal matching a recipe adds recipe slots → goal chosen with no recipe keyword; E04 unused answer keys warn only; E05 second sign no write; E06 /var vs /private/var temp paths → no exact abs path assertions; E07 stub nodes fail fires → still exit 0 (S35 D14); E08 intent already registered by S11 inline → replaced by variable; E09 unmatched scripted call → exit 9 (fixture bug).
+Open: Q01 seam fix ownership → blocker report; Q02 python extractor nil → S69; Q03 S31 T34/T35 → S69; S32 T12 → S45.

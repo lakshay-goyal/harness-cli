@@ -1,0 +1,11 @@
+# S20 findings (spec facts; code facts are S11 §4 + 06-context)
+- S12 §4 NewSpecLintService(specRepository, intentRepository, researchRepository, rules, clock, logger); NewDAGRule(), NewBindingsRule(); newLintCommand(SpecLintService). S12 D11 says spec on project store; 06-contracts §2 spec.yaml has no (root) mark → .forge (also S05, S11 T11).
+- S13 §4 NewSecretScanner() SecretScanner{FindLiteralSecrets}; RedactText(text, scanner) (nil → default); logger.NewRedacting(level, scanner); Q03 redact execute.go error line → S20. Anthropic rule \bsk-ant-[A-Za-z0-9_-]{20,}.
+- S07 §4 EventRedactor{RedactText(text) string} — scanner does not implement it → adapter type needed.
+- S14 §4 NewRecipeRepository(assets.RecipeFiles, assets.RecipeLibraryDirectory), NewLockRepository(projectFileStore), NewRecipeService(recipeRepo, lockRepo, logger), newRecipesCommand(recipeService); ids email/lead-follow-up, jobs/job-search, social/x-posting.
+- S17 §4 NewCoreAdapterFromConfig(coreConfig, sidecarConfig, decider, logger) (ClosableCoreAdapter, error); SidecarProcessSpecFor(core, sidecarConfig, logger); ClosableCoreAdapter{Run, Fork, Close(ctx)}; lazy start; T37.
+- S09 §4 Start(ctx, spec, handlers) (Client, error); Client{Call, Capabilities, Hello, Close}; HelloResult{ProtocolVersion, Language, SDKVersion, Capabilities}; ProtocolVersion = 1; LoadSidecarConfig (FORGE_SIDECAR_HOME).
+- S15 E10 / S16 E10: no SDK → hello capabilities [], sdk_version "".
+- S18 §4 NewProcessRunner(), LoadJudgeConfig (FORGE_JUDGE codex|core|scripted), NewJudgeAdapterFromConfig(judgeConfig, runner, core, judgeProfile models.AgentProfile) (JudgeAdapter, error); JudgeAdapter{Judge(ctx, request)}.
+- S08 §4 ProfileService.GetProfile(name) (*models.AgentProfile, error); models.ProfileJudge = "judge".
+- S19: nothing for S20 (rows → S36).

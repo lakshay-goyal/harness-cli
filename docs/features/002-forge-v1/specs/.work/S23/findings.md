@@ -1,0 +1,18 @@
+# S23 findings (path:line)
+## Dependencies
+- S12 §4 (S12-lint-engine-graph-rules.md:61-125): Rule, LintInput{Spec, Intent nil-able, Claims, Now, TestIndex empty non-nil before build}, DisplayName, rule_graph.go buildSpecGraph → specGraph{nodeIndex, successors (sorted, known nodes), incomingCount}, reachableFrom(start). Findings normalised (R09), sorted by service. Path forms nodes[i], nodes[i].in.x.
+- S12 D03 entry node = trigger node, else first node with no incoming edge; x_posting has no trigger node.
+- S05 §4.1 (S05-workflow-spec.md:68-160): SpecNode fields Effects (NodeEffectExternalWrite "external_write"), IdempotencyKey, Replay (NodeReplaySafe/Unsafe), Retry *RetryPolicy{On, Max, Backoff, RespectRetryAfter}, RateLimit "research://claims/Cnn", DataEgress []string, Covers []string, Verify NodeVerify{Fixtures, Assert, Evals(eval_set), Rubric, Thresholds, ContractTests, Mutants, K}, Human *HumanGate, Uses, Prompt, In map, Kind (NodeKindHuman "human", NodeKindLLM, NodeKindAgent, NodeKindAction). WorkflowSpec.Secrets []string env names; Trigger; OnError.Notify.
+- S05 test data (.work/S05/appendix/testdata): x_posting_valid nodes next_post0 draft1 guard2 approve3 publish4 record5; edges next_post→draft→guard→approve→publish→record. covers: next_post SC1, draft SC3, guard SC2, publish SC1,SC2. publish rate_limit C7, idempotency, replay unsafe, retry. data_egress on next_post, draft, publish, record; guard (check) and approve (human) have none.
+  - lint_l0_03: publish (nodes[4]) has no idempotency_key, replay, retry.
+  - lint_l0_04: approve removed → nodes next_post0 draft1 guard2 publish3 record4; edge [guard, publish]; guard has no on_fail.
+  - lint_l0_05: secrets[2] = sk-ant-FAKE-0000-NOT-A-REAL-KEY-0000.
+  - lint_l0_06: publish rate_limit research://claims/C99.
+  - lint_l0_07: draft (nodes[1]) has no covers → SC3 uncovered.
+  - lint_l0_09: publish (nodes[4]) has no data_egress.
+- testutil.SpecTestdata(t, name) []byte; NewMemoryStoreWithSpec(t, name, path); repositories.NewSpecRepository(store).FindSpec(path) (S05 §4.2, §4.6).
+- S04 §4 (S04-intent-contract.md:82-145): AutonomyLevel L0 AutonomyDraftOnly, L1 AutonomyApproveEach, L2 AutonomyApproveFirstRuns, L3 AutonomyAutomatic; IntentContract.Autonomy, CanaryRuns, IrreversibleActions []IrreversibleAction{Action, Financial}, SuccessCriteria []SuccessCriterion{ID, Text, Check, Rubric}. S04 validation already refuses L3 + financial irreversible action (REFINEMENTS S04).
+- S06 §4 (S06-research-artifacts.md:72-127): Claim{ID, Facet, Claim, Level, Sources []ClaimSource{URL, Quote, Retrieved YYYY-MM-DD, Published YYYY-MM-DD|YYYY-MM, Primary}, Corroboration, Confidence, AppliesTo, Status, CheckedAt, Stale, SchemaVersion}; ClaimFacetPlatform "platform"; ClaimStatusVerified "verified", Unverified, SingleSource "single_source", Rejected. testutil.NewTestClaim() = verified claim, one primary source, checked at FixedTime.
+- S13 §4 (S13-secrets-redaction.md:76-125): models.SecretMatch{Rule, Start, End} (no secret text); services.SecretScanner{FindLiteralSecrets(text) []models.SecretMatch}; services.NewSecretScanner(); rule 1 anthropic_api_key `\bsk-ant-[A-Za-z0-9_-]{20,}` matches the l0_05 fixture; validators.ParseSecretReference("$NAME") with NAME [A-Za-z_][A-Za-z0-9_]* (D03).
+- lintrules cannot import services (services imports lintrules) → the secrets rule takes a local interface; tests that use the real scanner live in an external test package `lintrules_test`.
+- Today's code: internal/testutil/testutil.go:14 FixedTime 2026-11-28 09:00 UTC; :17 FixedClock. internal/services/ holds only project_service*.go (S12/S13 add more).

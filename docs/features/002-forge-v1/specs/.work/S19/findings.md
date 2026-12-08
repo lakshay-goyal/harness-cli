@@ -1,0 +1,14 @@
+# S19 findings (code read 2026-11-28, commit d8d6c6d)
+- internal/apperrors/project_errors.go:5-20 error shape: struct, NewErrXxx returning error, Error() via fmt.Sprintf, one-line ExitCode()/ErrorCode(); wrapping errors add Unwrap (:53, :71).
+- internal/apperrors/exit_codes.go:6-12 codes 0-4 today; 5-10 (incl. ExitCodeCancelled = 10) are added by S02 (06-contracts §3). :16 ExitCodeFor uses errors.As on ExitCoder.
+- internal/apperrors/validation_errors.go:6-21 ErrInvalidInput{Field, Reason} -> exit 2, "invalid <field>: <reason>".
+- internal/apperrors/error_interfaces.go:10 ExitCoder, :16 ErrorCoder.
+- internal/cli/execute.go:48 printErrorAndGetExitCode prints `Error: %v` once (prompter errors surface through it).
+- internal/cli/init_command.go:24-41 command writes to command.OutOrStdout(); prompters get in/out from the command (cmd.InOrStdin(), cmd.OutOrStdout()).
+- internal/models/project_state.go:27-34 plain struct with json tags, consts for enum values (:16-24).
+- No internal/adapters package yet; S07 creates it (05-architecture §2). S07 R05: adapter constructors read their file once and return typed apperrors (ErrCoreScriptInvalid) -> precedent for NewAnswerFilePrompter(path) (..., error).
+- services will import adapters (S07 CoreAdapter in adapters) -> adapters must not import services (import cycle). The answer-file prompter satisfies services.Prompter structurally.
+- S25 §4.6 (specs/S25-intake-slot-engine.md:226-232) builds Question{ID, Slot, Text, Kind single_choice|free_text, Options (Value = Label = option text), Default, Recommended, Why}; R10/R13: UsedDefault=true means "use slot default", Values ignored.
+- S25 D02 (S25 spec :43): JSON-syntax YAML decoded with encoding/json outside repositories (D01 keeps yaml.v3 in repositories).
+- S02 (06-contracts §5 S02): runCommandForTest(t, command, standardInput, args...) feeds stdin as a string -> piped (non-TTY) input must work.
+- testutil.go:14-31 FixedClock, DiscardLogger, FailingFileStore (not needed: prompter does no FileStore I/O).

@@ -1,0 +1,11 @@
+# S08 findings (code at d8d6c6d)
+- internal/models/project_state.go:13 `type ProjectPhase string`; :17-23 phases intake…deploy; :23 `PhaseDeploy = "deploy"`. Models are plain structs with json tags (:27-34).
+- internal/apperrors/project_errors.go:5-20 error shape: struct + `NewErrXxx` returning `error` + Error/ExitCode/ErrorCode; wrapping errors add Unwrap (:53, :71).
+- internal/apperrors/error_interfaces.go:10 ExitCoder, :16 ErrorCoder. Exit codes 1 internal, 2 invalid input (06-contracts §3).
+- internal/repositories/project_repository.go:15 file-name constant; :18-24 interface; :31 `NewProjectRepository(fileStore storage.FileStore)`; :46-57 read + decode, raw errors returned (no logging).
+- internal/services/project_service.go:24 interface; :32-36 struct with injected deps incl. `currentTime func() time.Time`; :39-50 constructor; :52-66 guard → work → log Error + typed error / log Info.
+- internal/storage/file_store.go:15-21 FileStore {ReadFile, WriteFile, FileExists, RootDirectory}; S02 adds ListFiles (sorted, non-recursive, missing dir → empty) (06-contracts §5 S02).
+- internal/testutil/testutil.go:17 FixedClock, :22 DiscardLogger, :31-43 FailingFileStore (ReadFile → ErrDiskFull, FileExists → false,nil).
+- go.mod:3 Go 1.24 → filepath.IsLocal (1.20+) and embed available; yaml.v3 added by S02 (D01), allowed in repositories only.
+- internal/assets/ does not exist yet; S02 creates internal/assets/assets.go (package doc). Other specs add `<area>_assets.go` with //go:embed vars (S24 policy_assets.go, S25 intent_slot_assets.go).
+- No profile, gate or tool catalog code exists anywhere (grep -ri profile internal/ → none).

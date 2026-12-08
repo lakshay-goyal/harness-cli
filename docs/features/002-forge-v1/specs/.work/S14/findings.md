@@ -1,0 +1,12 @@
+# S14 findings (commit d8d6c6d)
+- internal/cli/init_command.go:16-48 reference command shape (request → Validate → one service call → DTO → Fprintf to OutOrStdout); D05 changes constructor to take services.
+- internal/services/project_service.go:24 interface, :39 constructor, :52 guard → map → save → log; :60/:64 log on failure and success.
+- internal/services/project_service_guards.go:6,19 guards return typed errors.
+- internal/repositories/project_repository.go:15 file-name const, :18 interface, :36 save (marshal → WriteFile atomic), :46 find.
+- internal/apperrors/project_errors.go:6-20 struct + NewErr + Error/ExitCode/ErrorCode; wrapping errors Unwrap (:53, :71).
+- internal/apperrors/validation_errors.go:6 ErrInvalidInput exit 2; internal/validators/string_validators.go:19 RequireNotBlank, :35 simple name pattern.
+- internal/mappers/project_mapper.go:31 ToProjectStatusDTO; internal/dtos/project_status_dto.go:9.
+- internal/storage/file_store.go:15-21 FileStore (S02 adds AppendFile/ListFiles/DeleteFile); local store writes atomically (local_file_store.go:39).
+- go.mod:5 only Cobra today; D01/ADR 0003 (S01/S02) add yaml.v3, repositories only. No internal/assets package yet except S02's doc file.
+- 06-contracts.md:81 forge.lock in project root → needs App.ProjectFileStore (06-contracts §5 S02).
+- S25 spec §4.4 intent_field table; S25 D05 base leverages 100/95/90 (recipe slots must stay below 90 to keep PRD §8 order).
