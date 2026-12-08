@@ -10,6 +10,7 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode"
 
 	// The time zone database is built into the binary, so the tz rule (W08) gives the same
 	// answer on every machine, even one without system time zone files.
@@ -32,12 +33,16 @@ const (
 
 // guardSpecPath checks a --file value and returns the path to use ("" means spec.yaml).
 // The path must stay inside the forge folder and name a .yaml or .yml file.
+// No reason repeats the path, so a control character in it never reaches the terminal.
 func (service *specService) guardSpecPath(path string) (string, error) {
 	if path == "" {
 		return models.DefaultSpecPath, nil
 	}
 	if strings.TrimSpace(path) == "" {
 		return "", apperrors.NewErrInvalidInput("file", "the path is blank")
+	}
+	if hasControlCharacter(path) {
+		return "", apperrors.NewErrInvalidInput("file", "the path must not contain control characters")
 	}
 	if strings.HasPrefix(path, "/") || filepath.IsAbs(path) {
 		return "", apperrors.NewErrInvalidInput("file", "the path must be relative to the forge folder")
@@ -49,6 +54,16 @@ func (service *specService) guardSpecPath(path string) (string, error) {
 		return "", apperrors.NewErrInvalidInput("file", "the path must end in .yaml or .yml")
 	}
 	return path, nil
+}
+
+// hasControlCharacter reports whether the path holds a control character (Unicode category Cc).
+func hasControlCharacter(path string) bool {
+	for _, character := range path {
+		if unicode.IsControl(character) {
+			return true
+		}
+	}
+	return false
 }
 
 // hasParentFolderSegment reports whether one segment of the path is exactly "..".

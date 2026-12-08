@@ -76,21 +76,19 @@ func newSpecValidateCommand(specService services.SpecService) *cobra.Command {
 		RunE: func(command *cobra.Command, arguments []string) error {
 			output := command.OutOrStdout()
 
-			// 1. Call the service. When the spec breaks rules, print one line per problem;
+			// 1. Call the service: it reads the spec once, checks every rule and hashes that same spec.
+			specCheck, err := specService.ValidateSpecFile(filePath)
+			checkDTO := mappers.ToSpecCheckDTO(specCheck)
+
+			// 2. When the spec breaks rules, print one line per problem;
 			//    Execute then prints the ErrSpecInvalid line and exits 2.
-			problems, err := specService.ValidateSpec(filePath)
 			if err != nil {
-				printSpecProblems(output, mappers.ToSpecValidationProblemDTOs(problems))
+				printSpecProblems(output, checkDTO.Problems)
 				return err
 			}
 
-			// 2. The spec is valid: describe it to get its content hash, and print the OK line.
-			description, err := specService.DescribeSpec(filePath)
-			if err != nil {
-				return err
-			}
-			specDTO := mappers.ToSpecDTO(description)
-			fmt.Fprintf(output, "Spec is valid: %s (content hash %s).\n", specDTO.Path, specDTO.ContentHash)
+			// 3. The spec is valid: print the OK line with the hash of the content that was checked.
+			fmt.Fprintf(output, "Spec is valid: %s (content hash %s).\n", checkDTO.Path, checkDTO.ContentHash)
 			return nil
 		},
 	}
