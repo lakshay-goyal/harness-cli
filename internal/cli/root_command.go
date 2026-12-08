@@ -21,6 +21,8 @@ func NewRootCommand(application *app.App) *cobra.Command {
 		newVersionCommand(),
 		newInitCommand(application.ProjectService),
 		newStatusCommand(application.ProjectService),
+		newIntentCommand(application.IntentService),
+		newSpecCommand(application.SpecService),
 	)
 
 	return rootCommand
