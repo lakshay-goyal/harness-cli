@@ -22,6 +22,11 @@ function hostRunsIndexOfAnswer(harness: HostHarness, id: number): number {
   return harness.frames().findIndex((frame) => frame.method === undefined && frame.id === id);
 }
 
+// hostRunsDroppedAnswerLogged tells whether the host logged at debug that it dropped the answer to this id.
+function hostRunsDroppedAnswerLogged(harness: HostHarness, id: unknown): boolean {
+  return harness.logLines.some((line) => line === `level=debug msg="answer dropped: unknown id" id=${String(id)}`);
+}
+
 // T19 · R11, R20 (E19, E20, E34, E35)
 test("host aborts a running run and refuses a duplicate run id", { timeout: 5000 }, async (t) => {
   await t.test("duplicate, abort, second abort, unknown, blank and reuse after finish", async () => {
@@ -127,6 +132,17 @@ test("host forks a session through the SDK", { timeout: 5000 }, async (t) => {
     assert.equal(error.code, -32003);
     assert.match(String(error.message), /^upstream SDK error: .*session sess-404 not found/);
   });
+
+  await t.test("forkSession that resolves without a session id is -32003", async () => {
+    const sdk = new FakeAgentSdk([]);
+    sdk.forkAnswer = {} as never;
+    const harness = await hostRunsHarness(sdk);
+
+    harness.request(2, "agent.fork", { session_id: "sess-1" });
+    const answer = await harness.answerTo(2);
+
+    assert.deepEqual(answer, { jsonrpc: "2.0", id: 2, error: { code: -32003, message: "upstream SDK error: forkSession returned no session id" } });
+  });
 });
 
 // T23 · R28 (E44; E29 late answer)
@@ -161,6 +177,47 @@ test("host drops answers to requests it never sent", { timeout: 5000 }, async (t
     assert.equal(sdk.toolOutcomes[0].allowed, false);
     assert.match(sdk.toolOutcomes[0].reason, /^gate timeout after /);
     assert.equal(harness.events("run-1").filter((event) => event.type === "gate_decision").length, 1, "the late answer makes no second decision");
+    assert.ok(hostRunsDroppedAnswerLogged(harness, gateRequest.id), "the late answer is dropped with a debug log naming its id");
+  });
+
+  await t.test("a gate answer that arrives after the timeout while the run still goes on is dropped", async () => {
+    const sdk = new FakeAgentSdk([[
+      { kind: "message", message: initMessage("sess-5", "claude-opus-5-5") },
+      { kind: "tool", toolName: "Write", input: { file_path: "src/a.ts", content: "x" }, toolUseId: "toolu_01", via: "hook" },
+      { kind: "wait_for_abort" },
+    ]]);
+    const harness = await hostRunsHarness(sdk, 20);
+
+    harness.request(2, "agent.run", agentRunParams("run-1"));
+    await harness.waitUntil(() => sdk.waitingRuns === 1, "the run to wait after the gate timed out");
+    const gateRequest = harness.gateRequests()[0];
+    harness.send(gateAnswer(gateRequest.id, true, "write_allowed", "too late"));
+    await harness.settle();
+    harness.request(3, "agent.abort", { run_id: "run-1" });
+    await harness.answerTo(2);
+
+    assert.match(sdk.toolOutcomes[0].reason, /^gate timeout after /);
+    assert.ok(hostRunsDroppedAnswerLogged(harness, gateRequest.id), "the timed-out ask was forgotten before its run finished");
+  });
+
+  await t.test("a gate answer that arrives after its run was aborted is dropped", async () => {
+    const sdk = new FakeAgentSdk([[
+      { kind: "message", message: initMessage("sess-6", "claude-opus-5-5") },
+      { kind: "tool", toolName: "Write", input: { file_path: "src/a.ts", content: "x" }, toolUseId: "toolu_01", via: "hook" },
+      { kind: "wait_for_abort" },
+    ]]);
+    const harness = await hostRunsHarness(sdk, 60000);
+
+    harness.request(2, "agent.run", agentRunParams("run-1"));
+    await harness.waitUntil(() => harness.gateRequests().length === 1, "the gate request");
+    harness.request(3, "agent.abort", { run_id: "run-1" });
+    await harness.answerTo(2);
+    const gateRequest = harness.gateRequests()[0];
+    harness.send(gateAnswer(gateRequest.id, true, "write_allowed", "too late"));
+    await harness.settle();
+
+    assert.equal(sdk.toolOutcomes[0].reason, "run aborted");
+    assert.ok(hostRunsDroppedAnswerLogged(harness, gateRequest.id), "the finished run's ask was forgotten");
   });
 });
 

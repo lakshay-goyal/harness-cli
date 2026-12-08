@@ -4,7 +4,7 @@
 
 import {
   errorCodeCapabilityNotSupported, errorCodeInternal, errorCodeInvalidRequest, errorCodeMethodNotFound, errorCodeParse,
-  errorCodeUpstreamSdk, errorFrame, isPlainObject, notificationFrame, parseFrame, requestFrame, resultFrame,
+  errorCodeRunAborted, errorCodeUpstreamSdk, errorFrame, isPlainObject, notificationFrame, parseFrame, requestFrame, resultFrame,
 } from "./json_rpc.ts";
 import type { IncomingFrame, RequestId, RpcError } from "./json_rpc.ts";
 import type { FrameWriter } from "./line_transport.ts";
@@ -15,6 +15,7 @@ import { invalidParamsError, validateAbortParams, validateAgentRunParams, valida
 import type { AgentSdkLoad } from "./sdk_loader.ts";
 import { runAgent, upstreamSdkMessage } from "./agent_runner.ts";
 import type { RunOutcome } from "./agent_runner.ts";
+import { toAgentRunResult } from "./result_mapper.ts";
 import { gateTimeoutMilliseconds } from "./tool_gate.ts";
 
 // agentCapabilities are the methods this host announces when the SDK loaded.
@@ -25,7 +26,7 @@ export const agentCapabilities = ["agent.run", "agent.fork", "agent.abort"];
 const protocolMethods = ["agent.run", "agent.fork", "agent.abort", "text.extract", "test.not_a_capability"];
 
 // defaultShutdownWaitMilliseconds is how long shutdown and stdin end wait for aborted runs to answer (D19).
-const defaultShutdownWaitMilliseconds = 1000;
+export const defaultShutdownWaitMilliseconds = 1000;
 
 // HostDependencies are what the host needs; the two wait times are for tests.
 export type HostDependencies = {
@@ -42,8 +43,14 @@ export type HostDependencies = {
 // RunningRun is one agent.run that has not been answered yet.
 type RunningRun = { abortController: AbortController; answered: Promise<void> };
 
-// PendingForgeRequest is a host-to-Forge request (a gate ask) still waiting for its answer.
-type PendingForgeRequest = { resolve: (result: unknown) => void; reject: (error: Error) => void };
+// PendingForgeRequest is a host-to-Forge request (a gate ask) still waiting for its answer. It is forgotten when
+// Forge answers, when the gate stops waiting (forgetTimer) or when its run finishes; a later answer is dropped (R28).
+type PendingForgeRequest = {
+  runId: string;
+  resolve: (result: unknown) => void;
+  reject: (error: Error) => void;
+  forgetTimer: ReturnType<typeof setTimeout>;
+};
 
 // SidecarHost answers Forge's requests, runs agents and sends their events.
 export class SidecarHost {
@@ -54,6 +61,7 @@ export class SidecarHost {
   private pendingForgeRequests = new Map<number, PendingForgeRequest>();
   private nextForgeRequestId = 1;
   private endFinished: Promise<void> | null = null;
+  private shuttingDown = false;
 
   constructor(dependencies: HostDependencies) {
     this.dependencies = dependencies;
@@ -96,6 +104,7 @@ export class SidecarHost {
   }
 
   private async finishAfterEnd(): Promise<void> {
+    this.shuttingDown = true;
     await this.abortAllRunsAndWait();
     this.dependencies.stopReading();
     await this.dependencies.writer.flush();
@@ -168,10 +177,15 @@ export class SidecarHost {
   }
 
   // startRun validates agent.run, refuses a run_id that is still running, and starts the run (R10, R11).
+  // Once shutdown or stdin end has begun, a new run is answered aborted without starting the SDK.
   private startRun(id: RequestId, params: Record<string, unknown>): void {
     const validation = validateAgentRunParams(params);
     if (validation.error !== null) {
       this.sendError(id, validation.error);
+      return;
+    }
+    if (this.shuttingDown) {
+      this.refuseRunWhileShuttingDown(id, validation.params);
       return;
     }
     const runId = validation.params.run_id;
@@ -185,6 +199,14 @@ export class SidecarHost {
     runningRun.answered = this.runAndAnswer(id, validation.params, runningRun.abortController);
   }
 
+  // refuseRunWhileShuttingDown answers -32002 "run aborted" with the empty result of a run that shutdown aborted
+  // before its first SDK message, so Forge gets an answer before the process leaves.
+  private refuseRunWhileShuttingDown(id: RequestId, request: AgentRunParams): void {
+    const runState = { initSessionId: "", initModel: "", requestModel: request.model, resumeSessionId: request.resume_session_id ?? "", abortReason: abortReasonShutdown };
+    this.logger.debug("run refused: shutting down", { id, run_id: request.run_id });
+    this.sendError(id, { code: errorCodeRunAborted, message: "run aborted", data: toAgentRunResult(null, runState) });
+  }
+
   // runAndAnswer runs the agent, writes its answer, and only then forgets the run.
   private async runAndAnswer(id: RequestId, request: AgentRunParams, abortController: AbortController): Promise<void> {
     let outcome: RunOutcome | null = null;
@@ -196,12 +218,13 @@ export class SidecarHost {
         askForge: (method: string, gateParams: object) => this.askForge(method, gateParams, request.run_id),
         emit: (event: ForgeEvent) => this.sendEvent(event),
         abortController,
-        gateTimeoutMilliseconds: this.dependencies.gateTimeoutMilliseconds ?? gateTimeoutMilliseconds,
+        gateTimeoutMilliseconds: this.gateTimeout(),
       });
     } catch (error) {
       this.logger.error("run failed", { id, run_id: request.run_id, error: errorName(error) });
     }
     this.sendRunAnswer(id, request.run_id, outcome);
+    this.forgetForgeRequestsOfRun(request.run_id);
     this.runs.delete(request.run_id);
   }
 
@@ -265,7 +288,8 @@ export class SidecarHost {
 
   // answerShutdown answers sidecar.shutdown (R22). A second shutdown is answered {} again.
   private async answerShutdown(id: RequestId): Promise<void> {
-    // 1. Abort every run and wait (at most the shutdown wait) for their answers.
+    // 1. Refuse new runs, abort every run and wait (at most the shutdown wait) for their answers.
+    this.shuttingDown = true;
     await this.abortAllRunsAndWait();
     // 2. Answer {}.
     this.sendAnswer(id, resultFrame(id, {}));
@@ -292,16 +316,19 @@ export class SidecarHost {
   }
 
   // askForge sends a request to Forge (a gate ask) with the next host id and waits for the answer (D22).
+  // The gate stops waiting after the gate timeout, so the host forgets the ask then too.
   private askForge(method: string, params: object, runId: string): Promise<unknown> {
     const id = this.nextForgeRequestId;
     this.nextForgeRequestId += 1;
     const answer = new Promise<unknown>((resolve, reject) => {
-      this.pendingForgeRequests.set(id, { resolve, reject });
+      const forgetTimer = setTimeout(() => this.forgetForgeRequest(id), this.gateTimeout());
+      forgetTimer.unref();
+      this.pendingForgeRequests.set(id, { runId, resolve, reject, forgetTimer });
     });
     try {
       this.dependencies.writer.send(requestFrame(id, method, params));
     } catch (error) {
-      this.pendingForgeRequests.delete(id);
+      this.forgetForgeRequest(id);
       throw error;
     }
     this.logger.debug("request sent", { method, id, run_id: runId });
@@ -315,12 +342,36 @@ export class SidecarHost {
       this.logger.debug("answer dropped: unknown id", { id: frame.id });
       return;
     }
-    this.pendingForgeRequests.delete(frame.id as number);
+    this.forgetForgeRequest(frame.id as number);
     if (frame.error !== undefined) {
       pending.reject(rpcErrorToError(frame.error));
       return;
     }
     pending.resolve(frame.result);
+  }
+
+  // forgetForgeRequest stops waiting for one host request; an answer to it is then dropped as unknown.
+  private forgetForgeRequest(id: number): void {
+    const pending = this.pendingForgeRequests.get(id);
+    if (pending === undefined) {
+      return;
+    }
+    clearTimeout(pending.forgetTimer);
+    this.pendingForgeRequests.delete(id);
+  }
+
+  // forgetForgeRequestsOfRun forgets every host request of a run that has finished.
+  private forgetForgeRequestsOfRun(runId: string): void {
+    for (const [id, pending] of this.pendingForgeRequests) {
+      if (pending.runId === runId) {
+        this.forgetForgeRequest(id);
+      }
+    }
+  }
+
+  // gateTimeout is how long the gate waits for Forge's answer: the injected time in tests, else 5 s.
+  private gateTimeout(): number {
+    return this.dependencies.gateTimeoutMilliseconds ?? gateTimeoutMilliseconds;
   }
 
   private sendEvent(event: ForgeEvent): void {

@@ -13,6 +13,8 @@ const processLauncherPath = fileURLToPath(new URL("../bin/forge-sidecar.mjs", im
 const processPackageRoot = fileURLToPath(new URL("../", import.meta.url));
 const processSdkPackageJson = join(processPackageRoot, "node_modules", "@anthropic-ai", "claude-agent-sdk", "package.json");
 const processExitLimitMilliseconds = 2000;
+// processNineMebibytes is the length of a line over the 8 MiB limit (E11).
+const processNineMebibytes = 9 * 1024 * 1024;
 
 const processHelloLine = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "sidecar.hello", params: { forge_version: "dev", protocol_version: 1 } });
 const processShutdownLine = JSON.stringify({ jsonrpc: "2.0", id: 2, method: "sidecar.shutdown", params: {} });
@@ -127,6 +129,24 @@ test("real launcher answers hello and shutdown with only frames on stdout", { ti
   assert.equal(hello.language, "typescript");
   assert.equal((hello.capabilities as string[]).includes("agent.run"), existsSync(processSdkPackageJson), "agent.run is announced exactly when the SDK is installed");
   assert.deepEqual(frames[1], { jsonrpc: "2.0", id: null, error: { code: -32700, message: "parse error" } });
+  assert.deepEqual(frames[2], { jsonrpc: "2.0", id: 2, result: {} });
+});
+
+// T02 · R04 (E11 end to end: the launcher wires the line reader's too-long callback to the host)
+test("real launcher answers a 9 MiB line with -32700 and then serves hello", { timeout: 20000 }, async () => {
+  const run = processStart(processPackageRoot);
+
+  run.write("x".repeat(processNineMebibytes));
+  run.write(processHelloLine);
+  await run.waitForStdoutLines(2);
+  run.write(processShutdownLine);
+  const exitCode = await run.waitForExit(processExitLimitMilliseconds);
+
+  const frames = processFrames(run.stdout());
+  assert.equal(exitCode, 0, `stderr:\n${run.stderr()}`);
+  assert.deepEqual(frames[0], { jsonrpc: "2.0", id: null, error: { code: -32700, message: "line too long" } });
+  assert.equal(frames[1].id, 1);
+  assert.equal((frames[1].result as Record<string, unknown>).language, "typescript", "hello is answered after the long line");
   assert.deepEqual(frames[2], { jsonrpc: "2.0", id: 2, result: {} });
 });
 
