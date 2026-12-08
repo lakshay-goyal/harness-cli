@@ -22,3 +22,4 @@ Format: `- YYYY-MM-DD HH:MM · <skill> · done|blocked|skipped · <summary>`
 - 2026-12-09 · feature-rfc · blocked · 09-rfc.md written (coverage 55/55 cards, 22/22 code claims confirmed by claim-verifier); waiting for the human approval gate
 - 2026-12-09 · feature-rfc · done · human approved the RFC (D38); next: per spec feature-worktree → feature-tdd → feature-execute → feature-review, starting with wave 0 (S01, S02)
 - 2026-12-09 · spec-orchestrator · done · D39 beginner-first style: rule in simple-code.md, pointers in AGENTS.md, 05-architecture §10, feature-execute, template, RFC build flow, and one header line in all 85 specs; check_spec 85/85 ok, check_waves 0 problems
+- 2026-12-09 · build-feature · done · phase C started: integration branch feature/002-forge-v1 from b81a066 (D40), merge gate pre-approved (D41), one Workflow per wave (D42), test-path guard extended (D43)
