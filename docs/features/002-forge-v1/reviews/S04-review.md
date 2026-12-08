@@ -4,7 +4,7 @@
 
 | ID | Severity | File | Summary | Status |
 |---|---|---|---|---|
-| F01 | major | internal/cli/intent_command.go:82 | `intent validate` calls ValidateIntent then DescribeIntent (two reads, hash from a model field); breaks D06 | open (owner: human; needs a spec decision, option (a) or (b); fixer did not address it) |
+| F01 | major | internal/cli/intent_command.go:82 | `intent validate` calls ValidateIntent then DescribeIntent (two reads, hash from a model field); breaks D06 | fixed (orchestrator decision 2026-12-09: CheckIntent). New `CheckIntentFile() (models.IntentCheck, error)` at internal/services/intent_service.go:91 loads once, runs the same rules, hashes that same contract; `models.IntentCheck` at internal/models/intent_contract.go:121; the command calls only it (internal/cli/intent_command.go:70); `ValidateIntent` delegates (intent_service.go:85). Named `CheckIntentFile`, not `CheckIntent`: spec §4 already defines `CheckIntent(intent) []ValidationProblem` (specs/S04-intent-contract.md:296), which S29 and S64 call, and Go has no overloading. Tests: TestCheckIntentFileReadsTheFileOnceAndHashesWhatItChecked, TestCheckIntentFileReturnsProblemsWithInvalidError, TestCheckIntentFileLogsTheProblemCount, TestIntentValidateReadsTheFileOnce (failed before the fix: 2 reads, wrong hash) |
 | F02 | major | internal/services/intent_service.go:158 | Content-hash recipe had no pinned value | fixed (golden hash test; mutation-checked) |
 | F03 | minor | internal/services/intent_service_guards.go:455 | No test for signed contract that cannot be hashed | fixed |
 | F04 | minor | internal/services/intent_service.go:94 | Untested log line, vanished-file branch, map[any]any branch | fixed |
@@ -20,27 +20,32 @@
 
 | F02 (r3) | major | internal/repositories/intent_repository.go:204 | Source with a Value and an empty Settings map was written as `name: {}`, losing the Value | fixed (check now `len(source.Settings) > 0`; new test TestSaveIntentKeepsTheValueOfASourceWithEmptySettings) |
 | F03 (r3) | minor | internal/repositories/intent_repository.go:33 | Control characters from intent.yaml reached stderr through the decode error | fixed (printableDecodeReason replaces Cc runes except `\n` with `?`; T03 case added) |
-| F04 (r3) | nit | internal/repositories/intent_repository.go:33 | A newline inside an intent.yaml key still reaches stderr (decoder's own newlines are kept) | open (nit; cannot clear the screen; not blocking) |
+| F04 (r3) | nit | internal/repositories/intent_repository.go:33 | A newline inside an intent.yaml key still reaches stderr (decoder's own newlines are kept) | fixed (printableDecodeReason at intent_repository.go:48 cleans each `yaml.TypeError` reason on its own with replaceControlCharacters, newline included; T03 cases "a key with a newline" and "two unknown keys stay on two lines") |
 
-Numbering: round 1 F01 (open major) is carried unchanged; round 2 and round 3 findings are tagged (r2) and (r3).
+Numbering: round 1 F01 is carried unchanged; round 2 and round 3 findings are tagged (r2) and (r3).
 
-Round 1: 9 findings, 6 fixed, 2 disputed with spec text, 1 open major (F01).
+Round 1: 9 findings, 6 fixed, 2 disputed with spec text, 1 major (F01) fixed in round 4.
+
+Round 4: F01 (major) fixed per orchestrator decision 2026-12-09: CheckIntent (method named `CheckIntentFile`, see F01); F04 (r3, nit) fixed. Open: 0 blockers, 0 majors, 0 minors, 0 nits.
 
 ## Checks
+
+From the round 4 `make verify` run on commit cf34cea (exit 0).
 
 | Check | Result |
 |---|---|
 | fmt_check | passed |
-| vet | passed |
+| vet | passed (`go vet ./...` and `go vet -tags e2e ./...`) |
 | build | passed |
 | test | passed |
-| test_e2e | passed |
-| cover | passed (total 90.2%, minimum 60%) |
+| test_race | passed |
+| test_e2e | passed (also re-run uncached with `-count=1`) |
+| cover | passed (total 89.4%, minimum 60%) |
 | lint | not run (golangci-lint is not installed) |
-| extra (node/pytest suites) | not run (sidecar and runtime test folders have no tests); test-race passed |
-
-`make verify` exited 0.
+| extra (node/pytest suites) | not run (typescript-sidecar, python-sidecar and typescript-runtime folders have no tests) |
 
 ## Verdict
 
-not ready: F01 (major, owner human) is still open. It needs a spec decision on how `forge intent validate` gets its hash from one service call (option a: result model from a single load; option b: a D?? accepting the second call). Round 3 fixed F02 (major) and F03 (minor); F04 (r3, nit) is open but not blocking. All required checks passed.
+ready: 0 blockers and 0 majors open. F01 is fixed per orchestrator decision 2026-12-09: CheckIntent. The method is named
+`CheckIntentFile` because `CheckIntent` already exists with a spec §4 signature. F04 (r3) is fixed. fmt-check, vet,
+build, test, test-race, test-e2e and cover passed. lint and the node/pytest suites did not run.
