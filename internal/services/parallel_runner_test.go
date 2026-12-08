@@ -35,11 +35,36 @@ func (counter *runningCounter) finish() {
 	counter.finishedTask++
 }
 
-// newCountingTask builds a task that is counted while it sleeps for a short time.
-func newCountingTask(counter *runningCounter, sleepTime time.Duration) func(context.Context) error {
+// startBarrierTimeout is how long a task waits for the others to start. A runner that
+// never fans out lets it run out, so the lower-bound check fails instead of hanging.
+const startBarrierTimeout = 2 * time.Second
+
+func (counter *runningCounter) readPeakRunning() int {
+	counter.mutex.Lock()
+	defer counter.mutex.Unlock()
+
+	return counter.peakRunning
+}
+
+// waitUntilPeakReaches is the start barrier: it waits until at least targetRunning tasks
+// have run at the same time, or until startBarrierTimeout passes.
+func (counter *runningCounter) waitUntilPeakReaches(targetRunning int) {
+	deadline := time.Now().Add(startBarrierTimeout)
+	for time.Now().Before(deadline) {
+		if counter.readPeakRunning() >= targetRunning {
+			return
+		}
+		time.Sleep(time.Millisecond)
+	}
+}
+
+// newCountingTask builds a task that is counted while it waits at the start barrier and
+// then sleeps for a short time.
+func newCountingTask(counter *runningCounter, barrierTarget int, sleepTime time.Duration) func(context.Context) error {
 	return func(ctx context.Context) error {
 		counter.start()
 		defer counter.finish()
+		counter.waitUntilPeakReaches(barrierTarget)
 		time.Sleep(sleepTime)
 		return nil
 	}
@@ -72,18 +97,21 @@ func TestRunBoundedReturnsEachTasksErrorInItsSlot(t *testing.T) {
 }
 
 // T17 (R09, R10, E12): never more than max(1, limit) tasks run at once, and every task runs.
+// expectedMinRunning (review F04) also proves the tasks really fan out: a runner that ran
+// them one by one would never reach it.
 func TestRunBoundedNeverRunsMoreThanTheLimit(t *testing.T) {
 	const taskCount = 3
 	testCases := []struct {
 		name               string
 		workerLimit        int
 		expectedMaxRunning int
+		expectedMinRunning int
 	}{
-		{name: "negative limit becomes 1", workerLimit: -1, expectedMaxRunning: 1},
-		{name: "zero limit becomes 1", workerLimit: 0, expectedMaxRunning: 1},
-		{name: "limit 1", workerLimit: 1, expectedMaxRunning: 1},
-		{name: "limit 2", workerLimit: 2, expectedMaxRunning: 2},
-		{name: "limit above the task count", workerLimit: 10, expectedMaxRunning: taskCount},
+		{name: "negative limit becomes 1", workerLimit: -1, expectedMaxRunning: 1, expectedMinRunning: 1},
+		{name: "zero limit becomes 1", workerLimit: 0, expectedMaxRunning: 1, expectedMinRunning: 1},
+		{name: "limit 1", workerLimit: 1, expectedMaxRunning: 1, expectedMinRunning: 1},
+		{name: "limit 2", workerLimit: 2, expectedMaxRunning: 2, expectedMinRunning: 2},
+		{name: "limit above the task count", workerLimit: 10, expectedMaxRunning: taskCount, expectedMinRunning: 2},
 	}
 
 	for _, testCase := range testCases {
@@ -91,7 +119,7 @@ func TestRunBoundedNeverRunsMoreThanTheLimit(t *testing.T) {
 			counter := &runningCounter{}
 			tasks := []func(context.Context) error{}
 			for taskIndex := 0; taskIndex < taskCount; taskIndex++ {
-				tasks = append(tasks, newCountingTask(counter, 20*time.Millisecond))
+				tasks = append(tasks, newCountingTask(counter, testCase.expectedMinRunning, 20*time.Millisecond))
 			}
 
 			results := RunBounded(context.Background(), tasks, testCase.workerLimit)
@@ -109,6 +137,9 @@ func TestRunBoundedNeverRunsMoreThanTheLimit(t *testing.T) {
 			}
 			if counter.peakRunning > testCase.expectedMaxRunning {
 				t.Errorf("expected at most %d running at once, saw %d", testCase.expectedMaxRunning, counter.peakRunning)
+			}
+			if counter.peakRunning < testCase.expectedMinRunning {
+				t.Errorf("expected at least %d running at once, saw %d", testCase.expectedMinRunning, counter.peakRunning)
 			}
 		})
 	}

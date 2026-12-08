@@ -183,3 +183,36 @@ func TestLocalListFilesOfAnUnreadableFolderReturnsTheError(t *testing.T) {
 		t.Errorf("expected the operating system error, got ErrNotDirectory")
 	}
 }
+
+// Review F02: a symlink to a folder is listed as a file, so DeleteFile removes the link and keeps the target.
+func TestLocalDeleteOfASymlinkToAFolderRemovesOnlyTheLink(t *testing.T) {
+	rootDirectory := t.TempDir()
+	fileStore := NewLocalFileStore(rootDirectory)
+	if err := fileStore.WriteFile("target/claims.jsonl", []byte("line\n")); err != nil {
+		t.Fatalf("write failed: %v", err)
+	}
+	if err := os.MkdirAll(filepath.Join(rootDirectory, "research/pages"), 0o755); err != nil {
+		t.Fatalf("mkdir failed: %v", err)
+	}
+	linkPath := filepath.Join(rootDirectory, "research/pages/link")
+	if err := os.Symlink(filepath.Join(rootDirectory, "target"), linkPath); err != nil {
+		t.Skipf("symlinks are not supported here: %v", err)
+	}
+
+	files, listError := fileStore.ListFiles("research/pages")
+	deleteError := fileStore.DeleteFile("research/pages/link")
+
+	if listError != nil || len(files) != 1 || files[0] != "research/pages/link" {
+		t.Fatalf("expected ListFiles to list the link as a file, got %q and %v", files, listError)
+	}
+	if deleteError != nil {
+		t.Fatalf("expected no error, got %v", deleteError)
+	}
+	if _, statError := os.Lstat(linkPath); !errors.Is(statError, os.ErrNotExist) {
+		t.Errorf("expected the link to be gone, got lstat error %v", statError)
+	}
+	exists, existsError := fileStore.FileExists("target/claims.jsonl")
+	if existsError != nil || !exists {
+		t.Errorf("expected the target folder's file to stay, got exists=%v err=%v", exists, existsError)
+	}
+}

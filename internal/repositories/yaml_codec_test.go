@@ -3,6 +3,7 @@ package repositories
 import (
 	"errors"
 	"fmt"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -167,7 +168,7 @@ func TestDecodeYAMLStrictHandlesRealWorldInputForms(t *testing.T) {
 func TestEncodeYAMLRoundTripsWithTwoSpaceIndent(t *testing.T) {
 	original := codecTestWorkflow{
 		Name:  "daily-post",
-		Steps: []codecTestStep{{Identifier: "fetch", Inputs: []string{"feed", "date"}}, {Identifier: "post"}},
+		Steps: []codecTestStep{{Identifier: "fetch", Inputs: []string{"feed", "date"}}, {Identifier: "post", Inputs: []string{}}},
 	}
 	original.Owner.Team = "growth"
 
@@ -184,7 +185,28 @@ func TestEncodeYAMLRoundTripsWithTwoSpaceIndent(t *testing.T) {
 	if strings.Contains(string(encoded), "\n    team:") {
 		t.Errorf("expected no 4-space indentation, got:\n%s", encoded)
 	}
-	if fmt.Sprintf("%+v", decoded) != fmt.Sprintf("%+v", original) {
-		t.Errorf("expected the decoded value to equal the original\nwant %+v\ngot  %+v", original, decoded)
+	// reflect.DeepEqual, not a printed string: a nil and an empty slice print the same way.
+	if !reflect.DeepEqual(decoded, original) {
+		t.Errorf("expected the decoded value to equal the original\nwant %#v\ngot  %#v", original, decoded)
+	}
+}
+
+// Review F05: a nil list is written as "[]" and comes back as an empty, non-nil list.
+// Repository tests that compare round-tripped models must expect this.
+func TestEncodeYAMLTurnsANilListIntoAnEmptyList(t *testing.T) {
+	original := codecTestWorkflow{Name: "daily-post", Steps: []codecTestStep{{Identifier: "post"}}}
+
+	encoded, encodeError := encodeYAML(original)
+	var decoded codecTestWorkflow
+	decodeError := decodeYAMLStrict(encoded, &decoded)
+
+	if encodeError != nil || decodeError != nil {
+		t.Fatalf("expected no errors, got encode %v and decode %v", encodeError, decodeError)
+	}
+	if len(decoded.Steps) != 1 {
+		t.Fatalf("expected one step, got %#v", decoded.Steps)
+	}
+	if decoded.Steps[0].Inputs == nil || len(decoded.Steps[0].Inputs) != 0 {
+		t.Errorf("expected an empty non-nil list, got %#v", decoded.Steps[0].Inputs)
 	}
 }

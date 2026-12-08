@@ -36,7 +36,9 @@ func decodeYAMLStrict(data []byte, target any) error {
 }
 
 // expectNoMoreYAMLDocuments returns ErrMultipleYAMLDocuments when anything follows the first
-// document, even an empty one after a trailing "---".
+// document, even an empty one after a trailing "---". A syntax error inside that second
+// document is dropped on purpose: any second document is already an error, so one clear
+// message is enough.
 func expectNoMoreYAMLDocuments(decoder *yaml.Decoder) error {
 	var nextDocument yaml.Node
 	err := decoder.Decode(&nextDocument)
