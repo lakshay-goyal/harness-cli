@@ -1,0 +1,51 @@
+// options_mapper.ts turns a validated agent.run request into the SDK query options (spec §4.5, R12).
+// It never sets allowedTools (that would auto-approve tools and skip the gate, D04), always uses
+// permissionMode "default", and loads no settings files, so nothing but Forge's gate can approve a tool.
+
+import type { Logger } from "./logger.ts";
+import type { AgentRunParams } from "./protocol_types.ts";
+import type { CanUseTool, PreToolUseHook, QueryOptions } from "./sdk_types.ts";
+
+// gateHookTimeoutSeconds is how long the SDK waits for the PreToolUse hook; a timeout blocks the tool.
+const gateHookTimeoutSeconds = 10;
+
+// GateCallbacks are the two SDK callbacks the tool gate provides (ToolGate in tool_gate.ts).
+export type GateCallbacks = { preToolUseHook: PreToolUseHook; canUseTool: CanUseTool };
+
+// toQueryOptions builds the SDK options for one run.
+export function toQueryOptions(request: AgentRunParams, gateCallbacks: GateCallbacks, abortController: AbortController, logger: Logger): QueryOptions {
+  const options: QueryOptions = {
+    model: request.model,
+    tools: [...(request.allowed_tools ?? [])],
+    abortController,
+    permissionMode: "default",
+    settingSources: [],
+    persistSession: true,
+    // No matcher: the gate hook runs for every tool. A hook failure blocks the tool.
+    hooks: { PreToolUse: [{ hooks: [gateCallbacks.preToolUseHook.bind(gateCallbacks)], timeout: gateHookTimeoutSeconds, onFailure: "block" }] },
+    canUseTool: gateCallbacks.canUseTool.bind(gateCallbacks),
+    // Only the size of SDK stderr is logged: its text may hold prompts or tool data (R26).
+    stderr: (data: string) => logger.debug("sdk stderr", { bytes: Buffer.byteLength(data, "utf8") }),
+  };
+  addOptionalOptions(options, request);
+  return options;
+}
+
+// addOptionalOptions sets the options that only exist when the request asks for them.
+function addOptionalOptions(options: QueryOptions, request: AgentRunParams): void {
+  if (request.system_prompt !== undefined && request.system_prompt !== "") {
+    options.systemPrompt = request.system_prompt;
+  }
+  if (request.max_turns !== undefined) {
+    options.maxTurns = request.max_turns;
+  }
+  if (request.output_schema_json !== undefined && request.output_schema_json !== null) {
+    options.outputFormat = { type: "json_schema", schema: request.output_schema_json };
+  }
+  if (request.resume_session_id !== undefined && request.resume_session_id !== "") {
+    options.resume = request.resume_session_id;
+  }
+  if (request.working_directory !== undefined && request.working_directory !== "") {
+    options.cwd = request.working_directory;
+  }
+}
