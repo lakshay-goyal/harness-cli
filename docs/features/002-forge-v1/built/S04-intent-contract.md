@@ -31,7 +31,7 @@ and `forge intent show|validate`. The commands are built but **not registered ye
 ## Rules
 - **Reading**: unknown or duplicate keys, a second document, an empty file, wrong value types and alias bombs are
   `ErrIntentMalformed` (exit 2) with the decoder's reason and line. `inputs`/`outputs` entries are one-key mappings whose
-  value is text (`Value`) or a mapping (`Settings`); anything else is malformed. `check: judge(x)` becomes
+  value is text (`Value`) or a mapping whose keys are text at every depth (`Settings`); anything else is malformed. `check: judge(x)` becomes
   `check: judge` + `rubric: x`; an explicit rubric that differs is malformed.
 - **Writing**: one atomic `WriteFile`; checks always in long form; a source with both a value and settings is refused
   before anything is written. The same contract always gives the same bytes.

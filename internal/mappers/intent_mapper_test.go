@@ -52,6 +52,36 @@ func TestToIntentDTOReplacesControlCharacters(t *testing.T) {
 		}
 	})
 
+	t.Run("every text field from intent.yaml", func(t *testing.T) {
+		intent := testutil.NewJobSearchIntent()
+		intent.OwnerTimezone = "Europe/\x1bBerlin"
+		intent.Trigger.Type = "schedule\x1b"
+		intent.Trigger.Cron = "0 8 * * \x1b1"
+		intent.Autonomy = "L1\x1b"
+		intent.Inputs[0].Name = "resume\x1b"
+		intent.Outputs[1].Name = "drafts\x1b"
+		intent.Constraints[2] = "only\x1b sources"
+		intent.SuccessCriteria[1].ID = "SC2\x1b"
+		intent.SuccessCriteria[1].Check = "deterministic\x1b"
+		intent.SuccessCriteria[2].Rubric = "rubric/\x1bcover.md"
+		intent.Signature = &models.IntentSignature{SignedBy: "\x1b[2Juser", SignedAt: time.Date(2026, 11, 28, 9, 0, 0, 0, time.UTC)}
+
+		intentDTO := ToIntentDTO(newIntentDescriptionForMapperTest(intent))
+
+		printedTexts := map[string]string{
+			"owner_timezone": intentDTO.OwnerTimezone, "trigger_type": intentDTO.TriggerType, "trigger_cron": intentDTO.TriggerCron,
+			"autonomy": intentDTO.Autonomy, "input name": intentDTO.Inputs[0], "output name": intentDTO.Outputs[1],
+			"constraint": intentDTO.Constraints[2], "criterion id": intentDTO.SuccessCriteria[1].ID,
+			"criterion check": intentDTO.SuccessCriteria[1].Check, "criterion rubric": intentDTO.SuccessCriteria[2].Rubric,
+			"signed_by": intentDTO.SignedBy,
+		}
+		for fieldName, printedText := range printedTexts {
+			if strings.Contains(printedText, "\x1b") || !strings.Contains(printedText, "?") {
+				t.Errorf("expected the %s to have the escape character replaced by ?, got %q", fieldName, printedText)
+			}
+		}
+	})
+
 	t.Run("unicode is printed unchanged", func(t *testing.T) {
 		intent := testutil.NewJobSearchIntent()
 		intent.Goal = "Bewerbungen für Köln ✓"

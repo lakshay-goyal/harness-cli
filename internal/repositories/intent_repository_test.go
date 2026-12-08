@@ -181,6 +181,21 @@ func TestFindIntentRejectsMalformedFiles(t *testing.T) {
 			expectedReasonParts: []string{`inputs[0]: the value of "enabled" must be text or a mapping`},
 		},
 		{
+			name:                "settings with a number key",
+			content:             "inputs:\n  - resume: {1: a}\n",
+			expectedReasonParts: []string{`inputs[0]: the settings of "resume" must use text keys`},
+		},
+		{
+			name:                "settings with a number key one level down",
+			content:             "inputs:\n  - cv: file://cv.pdf\n  - resume: {a: {1: b}}\n",
+			expectedReasonParts: []string{`inputs[1]: the settings of "resume" must use text keys`},
+		},
+		{
+			name:                "settings with a number key inside a list",
+			content:             "outputs:\n  - tracker: {sheets: [{2: b}]}\n",
+			expectedReasonParts: []string{`outputs[0]: the settings of "tracker" must use text keys`},
+		},
+		{
 			name: "two different rubrics for one criterion",
 			content: "success_criteria:\n" +
 				"  - { id: SC1, text: a, check: deterministic }\n" +

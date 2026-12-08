@@ -449,6 +449,19 @@ func TestCheckIntentReportsSignatureProblems(t *testing.T) {
 			t.Errorf("expected one %q problem at (intent), got %+v", testContentHashProblemPrefix, problems)
 		}
 	})
+
+	t.Run("signed correctly, then unhashable settings", func(t *testing.T) {
+		intentService := newTestIntentService(storage.NewMemoryFileStore())
+		intent := testutil.NewJobSearchIntent()
+		signIntentForServiceTest(t, intentService, intent)
+		intent.Inputs[1].Settings["limit"] = math.NaN()
+
+		problems := intentService.CheckIntent(intent)
+
+		if len(problems) != 1 || problems[0].Path != "(intent)" || !strings.HasPrefix(problems[0].Message, testContentHashProblemPrefix) {
+			t.Errorf("expected only the %q problem at (intent) and no signature.content_hash problem, got %+v", testContentHashProblemPrefix, problems)
+		}
+	})
 }
 
 // T35 (R16, R20, finder E11): a NaN or infinite budget is a budget problem and also a hash problem, in that order.
