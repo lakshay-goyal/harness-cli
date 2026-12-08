@@ -4,6 +4,8 @@ import (
 	"os"
 	"path/filepath"
 	"time"
+
+	"harness_cli/internal/apperrors"
 )
 
 // Names and defaults of the sidecar settings.
@@ -24,9 +26,15 @@ type SidecarConfig struct {
 
 // LoadSidecarConfig reads FORGE_SIDECAR_HOME and FORGE_SIDECAR_TIMEOUT.
 func LoadSidecarConfig() (SidecarConfig, error) {
-	workingDirectory, err := os.Getwd()
+	return loadSidecarConfigFrom(os.Getwd)
+}
+
+// loadSidecarConfigFrom looks up the working directory, so Home can be made absolute, and loads the
+// config. A failed lookup is ErrSidecarHomeUnknown: a relative Home would break the "absolute" promise.
+func loadSidecarConfigFrom(workingDirectoryLookup func() (string, error)) (SidecarConfig, error) {
+	workingDirectory, err := workingDirectoryLookup()
 	if err != nil {
-		workingDirectory = "."
+		return SidecarConfig{}, apperrors.NewErrSidecarHomeUnknown(err)
 	}
 	return loadSidecarConfigWith(os.Executable, isExistingDirectory, workingDirectory)
 }

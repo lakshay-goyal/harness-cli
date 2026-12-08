@@ -424,16 +424,14 @@ func (client *sidecarClient) sendShutdown() {
 	if err != nil {
 		return // a tiny MaxLineBytes; closing stdin asks the sidecar to stop just as well
 	}
-	if _, err := client.stdin.Write(line); err != nil {
-		return // the sidecar is already gone; Close goes on to collect it
-	}
+	// A failed write means the sidecar is already gone; Close goes on to collect it, so the error is not needed.
+	_, _ = client.stdin.Write(line)
 }
 
 // closeStdin closes the sidecar's stdin, which also asks a host to exit.
 func (client *sidecarClient) closeStdin() {
-	if err := client.stdin.Close(); err != nil {
-		return // already closed by cmd.Wait after the process exited; nothing is left to do
-	}
+	// A failed close means cmd.Wait already closed stdin after the process exited; nothing is left to do.
+	_ = client.stdin.Close()
 }
 
 // waitForReader waits until the reader has collected the process, the grace has passed or ctx ends.

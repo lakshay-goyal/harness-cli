@@ -23,6 +23,7 @@ func TestSidecarErrorsHaveTheirExitAndErrorCodes(t *testing.T) {
 		{name: "crashed", err: &ErrSidecarCrashed{Language: "typescript", ExitStatus: 3, Cause: cause}, expectedExitCode: 9, expectedErrorCode: "sidecar_crashed", expectedInMessage: "typescript"},
 		{name: "protocol violation", err: &ErrSidecarProtocolViolation{Language: "typescript", Reason: "line too long"}, expectedExitCode: 9, expectedErrorCode: "sidecar_protocol_violation", expectedInMessage: "typescript"},
 		{name: "closed", err: &ErrSidecarClosed{Language: "python"}, expectedExitCode: 1, expectedErrorCode: "sidecar_closed", expectedInMessage: "python"},
+		{name: "home unknown", err: &ErrSidecarHomeUnknown{Cause: cause}, expectedExitCode: 1, expectedErrorCode: "sidecar_home_unknown", expectedInMessage: "working directory"},
 		{name: "call timed out", err: &ErrSidecarCallTimedOut{Method: "agent.run", Cause: cause}, expectedExitCode: 9, expectedErrorCode: "sidecar_call_timed_out", expectedInMessage: "agent.run"},
 		{name: "call cancelled", err: &ErrSidecarCallCancelled{Method: "agent.run", Cause: cause}, expectedExitCode: 10, expectedErrorCode: "sidecar_call_cancelled", expectedInMessage: "agent.run"},
 		{name: "message too large", err: &ErrSidecarMessageTooLarge{Method: "agent.run", Size: 9, Limit: 8}, expectedExitCode: 1, expectedErrorCode: "sidecar_message_too_large", expectedInMessage: "agent.run"},
@@ -66,12 +67,13 @@ func requireUnavailableMessageNamesLanguageAndReason(t *testing.T) {
 	}
 }
 
-// requireSidecarErrorsKeepTheirCause checks that the four errors with a Cause keep it for errors.Is (part of T41).
+// requireSidecarErrorsKeepTheirCause checks that the errors with a Cause keep it for errors.Is (part of T41).
 func requireSidecarErrorsKeepTheirCause(t *testing.T) {
 	cause := errors.New("underlying cause")
 	errorsWithCause := []error{
 		&ErrSidecarUnavailable{Language: "typescript", Reason: "x", Cause: cause},
 		&ErrSidecarCrashed{Language: "typescript", Cause: cause},
+		&ErrSidecarHomeUnknown{Cause: cause},
 		&ErrSidecarCallTimedOut{Method: "agent.run", Cause: cause},
 		&ErrSidecarCallCancelled{Method: "agent.run", Cause: cause},
 	}
