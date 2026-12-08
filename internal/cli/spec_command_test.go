@@ -135,7 +135,10 @@ func TestSpecValidatePrintsOKOrProblems(t *testing.T) {
 			t.Errorf("expected the error printed once, got %q", brokenResult.Stderr)
 		}
 	}
-	bytesAfter, _ := fileStore.ReadFile("broken.yaml")
+	bytesAfter, err := fileStore.ReadFile("broken.yaml")
+	if err != nil {
+		t.Fatalf("could not read broken.yaml back: %v", err)
+	}
 	if !bytes.Equal(bytesAfter, brokenBytes) {
 		t.Error("expected validate to leave the file unchanged")
 	}
@@ -227,6 +230,39 @@ edges:
   - [fetch, store]
   - [fetch, "gh\eost"]
 `
+
+// Review F01 (R24): a malformed spec whose decoder message quotes an escape character prints it as "?".
+func TestSpecCommandsReplaceControlCharactersInMalformedErrors(t *testing.T) {
+	malformedTexts := []struct {
+		name           string
+		yamlText       string
+		expectedReason string
+	}{
+		{"unknown key", "\"\\e[31mkey\": 1\n", "line 1: field ?[31mkey not found"},
+		{"wrong value type", "version: \"\\e[31mred\"\n", "line 1: cannot unmarshal !!str `?[31mred`"},
+	}
+	for _, testCase := range malformedTexts {
+		for _, subcommand := range []string{"show", "validate"} {
+			t.Run(testCase.name+" "+subcommand, func(t *testing.T) {
+				specService := newTestSpecService(newMemoryStoreWithSpecText(t, "spec.yaml", testCase.yamlText))
+
+				result := runCommandForTest(t, newSpecCommand(specService), "", subcommand)
+
+				if result.ExitCode != apperrors.ExitCodeInvalidInput {
+					t.Errorf("expected exit %d, got %d (stderr %q)", apperrors.ExitCodeInvalidInput, result.ExitCode, result.Stderr)
+				}
+				if !strings.Contains(result.Stderr, testCase.expectedReason) {
+					t.Errorf("expected stderr to hold %q, got %q", testCase.expectedReason, result.Stderr)
+				}
+				for _, character := range strings.TrimSuffix(result.Stderr, "\n") {
+					if character < 0x20 || (character >= 0x7f && character <= 0x9f) {
+						t.Errorf("expected no control character on stderr, found %U in %q", character, result.Stderr)
+					}
+				}
+			})
+		}
+	}
+}
 
 // T39 (R24, E33): validate replaces control characters in the paths and messages it prints.
 func TestSpecValidateReplacesControlCharactersInProblemLines(t *testing.T) {

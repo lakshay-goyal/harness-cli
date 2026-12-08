@@ -556,7 +556,7 @@ func checkNodeOnFailRoute(nodePath string, onFail string, knownNodeIDs map[strin
 	if knownNodeIDs[routeTarget] {
 		return nil
 	}
-	message := fmt.Sprintf("on_fail routes to unknown node \"%s\"", routeTarget)
+	message := fmt.Sprintf("on_fail routes to unknown node %q", routeTarget)
 	return []models.SpecValidationProblem{specProblem(nodePath+".on_fail", message)}
 }
 
@@ -628,7 +628,7 @@ func checkSpecEdges(spec *models.WorkflowSpec) []models.SpecValidationProblem {
 				continue
 			}
 			endpointPath := fmt.Sprintf("edges[%d][%d]", edgeIndex, endpointIndex)
-			problems = append(problems, specProblem(endpointPath, fmt.Sprintf("edge names unknown node \"%s\"", endpoint)))
+			problems = append(problems, specProblem(endpointPath, fmt.Sprintf("edge names unknown node %q", endpoint)))
 		}
 	}
 	return problems

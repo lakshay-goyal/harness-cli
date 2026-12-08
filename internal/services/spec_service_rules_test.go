@@ -405,6 +405,8 @@ func timeoutAndRouteRuleTestCases() []ruleTestCase {
 			[]models.SpecValidationProblem{problem("nodes[0].on_fail", `on_fail routes to unknown node ""`)}},
 		ruleTestCase{"on_fail route with spaces", changeFetch(func(node *models.SpecNode) { node.OnFail = "route( store )" }),
 			[]models.SpecValidationProblem{problem("nodes[0].on_fail", `on_fail routes to unknown node " store "`)}},
+		ruleTestCase{"on_fail route to a node with a control character", changeFetch(func(node *models.SpecNode) { node.OnFail = "route(gh\x1bost)" }),
+			[]models.SpecValidationProblem{problem("nodes[0].on_fail", `on_fail routes to unknown node "gh\x1bost"`)}},
 		ruleTestCase{"on_fail route to a node", changeFetch(func(node *models.SpecNode) { node.OnFail = "route(store)" }), noProblems},
 		ruleTestCase{"on_fail route to itself", changeFetch(func(node *models.SpecNode) { node.OnFail = "route(fetch)" }), noProblems},
 		ruleTestCase{"on_fail unclosed route is free text", changeFetch(func(node *models.SpecNode) { node.OnFail = "route(ghost" }), noProblems},
@@ -474,6 +476,8 @@ func TestCheckSpecReportsEdgeAndBlankListProblems(t *testing.T) {
 			[]models.SpecValidationProblem{problem("nodes[0].verify.mutants[0]", messageEmptyEntry)}},
 		{"edge from an unknown node", func(spec *models.WorkflowSpec) { spec.Edges = append(spec.Edges, [2]string{"ghost", "store"}) },
 			[]models.SpecValidationProblem{problem("edges[1][0]", `edge names unknown node "ghost"`)}},
+		{"edge to a node with a control character", func(spec *models.WorkflowSpec) { spec.Edges = append(spec.Edges, [2]string{"fetch", "gh\x1bost"}) },
+			[]models.SpecValidationProblem{problem("edges[1][1]", `edge names unknown node "gh\x1bost"`)}},
 		{"edge with an empty endpoint", func(spec *models.WorkflowSpec) { spec.Edges = append(spec.Edges, [2]string{"fetch", ""}) },
 			[]models.SpecValidationProblem{problem("edges[1][1]", `edge names unknown node ""`)}},
 		{"edges with no nodes", func(spec *models.WorkflowSpec) { spec.Nodes = nil }, []models.SpecValidationProblem{

@@ -165,7 +165,10 @@ func TestSpecServiceReturnsNotFoundWhenThereIsNoSpec(t *testing.T) {
 		}
 		assertExitCodeAndErrorCode(t, err, apperrors.ExitCodeNotFound, "spec_not_found")
 	}
-	files, _ := fileStore.ListFiles("")
+	files, listError := fileStore.ListFiles("")
+	if listError != nil {
+		t.Fatalf("could not list the store: %v", listError)
+	}
 	if len(files) != 0 {
 		t.Errorf("expected no files to be created, got %v", files)
 	}
@@ -389,7 +392,10 @@ func TestSpecServiceReturnsNotFoundWhenTheFileVanishesBeforeTheRead(t *testing.T
 // T44 (§5 row 13, E40): validate logs the path and the problem count, never spec content, and never writes.
 func TestValidateSpecLogsOnlyThePathAndProblemCount(t *testing.T) {
 	fileStore := testutil.NewMemoryStoreWithSpec(t, "broken_missing_kind_fields.yaml", testSpecPath)
-	bytesBefore, _ := fileStore.ReadFile(testSpecPath)
+	bytesBefore, err := fileStore.ReadFile(testSpecPath)
+	if err != nil {
+		t.Fatalf("could not read the spec before validating: %v", err)
+	}
 	service, logOutput := newTestSpecServiceWithLog(fileStore)
 
 	_, _ = service.ValidateSpec(testSpecPath)
@@ -403,8 +409,52 @@ func TestValidateSpecLogsOnlyThePathAndProblemCount(t *testing.T) {
 			t.Errorf("expected no spec content in the log, found %q in %q", specContent, logText)
 		}
 	}
-	bytesAfter, _ := fileStore.ReadFile(testSpecPath)
+	bytesAfter, err := fileStore.ReadFile(testSpecPath)
+	if err != nil {
+		t.Fatalf("could not read the spec after validating: %v", err)
+	}
 	if !bytes.Equal(bytesBefore, bytesAfter) {
 		t.Error("expected validate to leave the file unchanged")
+	}
+}
+
+// Review F05 (§4.5): every spec error has its exit code, error code and message, and the wrapping
+// ones keep their cause. The malformed message replaces control characters from the decoder.
+func TestSpecErrorsHaveTheirExitCodesCodesAndMessages(t *testing.T) {
+	diskFullError := errors.New("disk full")
+	escapeReasonError := errors.New("yaml: unmarshal errors:\n  line 1: field \x1b[31mkey not found")
+	testCases := []struct {
+		name              string
+		err               error
+		expectedExitCode  int
+		expectedErrorCode string
+		expectedMessage   string
+		expectedCause     error
+	}{
+		{"not found", apperrors.NewErrSpecNotFound("memory:///spec.yaml"), apperrors.ExitCodeNotFound, "spec_not_found",
+			`no workflow spec at memory:///spec.yaml (run "forge design" first)`, nil},
+		{"loading", apperrors.NewErrLoadingSpec(diskFullError), apperrors.ExitCodeInternalError, "spec_load_failed",
+			"could not load the workflow spec: disk full", diskFullError},
+		{"saving", apperrors.NewErrSavingSpec(diskFullError), apperrors.ExitCodeInternalError, "spec_save_failed",
+			"could not save the workflow spec: disk full", diskFullError},
+		{"malformed", apperrors.NewErrSpecMalformed("memory:///spec.yaml", escapeReasonError), apperrors.ExitCodeInvalidInput, "spec_malformed",
+			"the workflow spec at memory:///spec.yaml is not valid YAML for this Forge: yaml: unmarshal errors:; line 1: field ?[31mkey not found", escapeReasonError},
+		{"invalid", apperrors.NewErrSpecInvalid("spec.yaml", 3), apperrors.ExitCodeInvalidInput, "spec_invalid",
+			`spec.yaml has 3 problem(s); fix them and run "forge spec validate" again`, nil},
+		{"unhashable", apperrors.NewErrSpecUnhashable(diskFullError), apperrors.ExitCodeInvalidInput, "spec_unhashable",
+			"could not compute the spec content hash: disk full", diskFullError},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			message := testCase.err.Error()
+
+			assertExitCodeAndErrorCode(t, testCase.err, testCase.expectedExitCode, testCase.expectedErrorCode)
+			if message != testCase.expectedMessage {
+				t.Errorf("expected message %q, got %q", testCase.expectedMessage, message)
+			}
+			if testCase.expectedCause != nil && !errors.Is(testCase.err, testCase.expectedCause) {
+				t.Errorf("expected the cause %v to stay reachable through Unwrap", testCase.expectedCause)
+			}
+		})
 	}
 }
