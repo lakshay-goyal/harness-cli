@@ -56,7 +56,7 @@ E29-E33 and E31/E32 of the finder list are table cases of T15; E27/E28 of T16; E
 | E02 | out of scope: relative or spaced program paths are OS behaviour of `exec`; T30 covers names with spaces for LookPath |
 | E03 | covered: T30 (LookPath of `npx codex` fails), T02 (kept as one value), T22 (fallback) |
 | E04 | out of scope: a bad working folder gives an `fs.ErrNotExist` PathError that is indistinguishable from a missing program; the judge always passes a folder it just made, so there is no row; recorded as an open point for the implementer |
-| E05, E06 | covered: T14 (permission denied start error is `ErrJudgeUnavailable`, per R11 "cannot be found or started"); decision D?? below |
+| E05, E06 | covered: T14 (permission denied start error is `ErrJudgeUnavailable`, per R11 "cannot be found or started"); see decisions in the result |
 | E07 | new row T31 (unix) |
 | E08 | new row T26 |
 | E09 | new row T27 |
