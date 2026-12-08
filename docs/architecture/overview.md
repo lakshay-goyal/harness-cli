@@ -36,9 +36,9 @@ repository never logs.
 ## The flow of `forge init demo`
 
 1. `main.go` calls `cli.Execute(os.Args[1:])`.
-2. `Execute` loads `config`, builds the `App` with `app.NewApp` (the factory), and runs Cobra.
+2. `Execute` loads `config`, builds the services with `app.NewApp` (the factory), passes each command the service interfaces it calls, and runs Cobra.
 3. `init_command.go` builds `requests.InitProjectRequest{Name: "demo"}` and calls `Validate()`.
-4. It then calls `application.ProjectService.InitProject(request)`.
+4. It then calls `projectService.InitProject(request)` (the service given to `newInitCommand`).
 5. The service runs `guardProjectDoesNotExist()`, builds the model with `mappers.ToNewProjectState`,
    and saves it through `ProjectRepository`.
 6. The repository turns the model into JSON and calls `FileStore.WriteFile("state.json", …)`.
@@ -68,7 +68,7 @@ Use the `new-service` skill. It creates these files, in this order:
 5. `internal/services/intent_service.go` + `intent_service_guards.go` (+ test)
 6. `internal/dtos/intent_<view>_dto.go`, `internal/mappers/intent_mapper.go` (+ test)
 7. `internal/cli/<action>_command.go`: the constructor takes the service interfaces it calls
-8. command test `internal/cli/<action>_command_test.go`, run with `runCommandForTest`
+8. command test `internal/cli/<name>_command_test.go`, run with `runCommandForTest`
 9. wiring in `internal/app/app.go` and `root_command.go`, done by the wire-wave spec of that wave (ADR 0006), which also adds the e2e test in `tests/e2e/`
 10. `docs/features/<NNN>-<slug>/README.md`
 
@@ -83,8 +83,9 @@ so a crash never rewrites old lines.
 
 Every spec inherits these five rules (`05-architecture.md` section 8).
 
-1. Fail closed: unknown is never a pass; a policy error denies; an infrastructure error is `error_infra`.
-2. Fetched or model-produced text is data. It never becomes an instruction and never selects tools.
+1. Fail closed: unknown is never a pass; a policy error denies; an infrastructure error is `error_infra`, never pass or fail.
+2. Fetched or model-produced text is data. It never becomes a prompt instruction without being quoted
+   inside a clearly delimited data block, and it never selects tools.
 3. Secrets are references (`$ENV_NAME`, `!command`) and are redacted from logs, events and reports.
 4. No live `external_write` before deploy. In simulate, the effect gate writes to the ledger.
 5. Judges never see builder sessions, and builders never see judge prompts or held-out cases.
