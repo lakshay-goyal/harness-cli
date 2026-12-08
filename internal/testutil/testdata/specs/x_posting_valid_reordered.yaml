@@ -1,0 +1,178 @@
+# Same spec as x_posting_valid.yaml: keys sorted, block style, no comments. Must hash the same.
+edges:
+- - next_post
+  - draft
+- - draft
+  - guard
+- - guard
+  - approve
+- - approve
+  - publish
+- - publish
+  - record
+id: x-scheduled-posts
+intent: .forge/intent.yaml
+nodes:
+- covers:
+  - SC1
+  data_egress:
+  - sheets.googleapis.com
+  effects: read
+  id: next_post
+  kind: action
+  out:
+    schema: PostRow
+  uses: mcp:google-sheets/read_rows
+  verify:
+    assert:
+    - out.status == 'queued'
+    - out.scheduled_for <= now()
+    fixtures:
+    - tests/fixtures/calendar.csv
+- covers:
+  - SC3
+  data_egress:
+  - api.anthropic.com
+  id: draft
+  in:
+    row: next_post.out
+  kind: llm
+  model: tier:fast
+  out:
+    schema: DraftPost
+  prompt: prompts/draft.md@3
+  verify:
+    eval_set: tests/evals/draft.jsonl
+    k: 5
+    rubric: rubrics/voice.md
+    thresholds:
+      consistency_k5: 0.8
+      rubric_pass: 0.9
+      schema_valid: 1
+- covers:
+  - SC2
+  id: guard
+  in:
+    draft: draft.out
+    row: next_post.out
+  kind: check
+  on_fail: route(approve)
+  rules:
+  - no_duplicate_last_30d
+  - links_resolve_200
+  - banned_terms
+  verify:
+    mutants:
+    - duplicate_post
+    - dead_link
+    - banned_term
+- human:
+    channel: email
+    timeout: 4h
+    when: intent.autonomy in [L1] || (intent.autonomy == L2 && run_index < 10)
+  id: approve
+  in:
+    draft: draft.out
+  kind: human
+- covers:
+  - SC1
+  - SC2
+  data_egress:
+  - api.x.com
+  effects: external_write
+  id: publish
+  idempotency_key: sha256(next_post.out.row_id)
+  in:
+    link: draft.out.link
+    text: draft.out.text
+  kind: action
+  out:
+    schema: PostResult
+  rate_limit: research://claims/C7
+  replay: unsafe
+  retry:
+    backoff: exponential
+    max: 3
+    'on':
+    - '429'
+    - 5xx
+    respect_retry_after: true
+  timeout: 30s
+  uses: mcp:x/create_post
+  verify:
+    contract_tests:
+    - success
+    - 401_reauth
+    - 429_backoff
+    - timeout_no_double_post
+- data_egress:
+  - sheets.googleapis.com
+  effects: write
+  id: record
+  idempotency_key: next_post.out.row_id
+  in:
+    post_id: publish.out.post_id
+    row_id: next_post.out.row_id
+  kind: action
+  replay: safe
+  retry:
+    backoff: exponential
+    max: 3
+    'on':
+    - '429'
+    - 5xx
+  uses: mcp:google-sheets/update_row
+on_error:
+  notify: intent.failure_policy
+schemas:
+  DraftPost:
+    properties:
+      link:
+        format: uri
+        type: string
+      text:
+        maxLength: 280
+        type: string
+    required:
+    - text
+    type: object
+  PostResult:
+    properties:
+      post_id:
+        type: string
+    required:
+    - post_id
+    type: object
+  PostRow:
+    properties:
+      link:
+        format: uri
+        type: string
+      row_id:
+        type: string
+      scheduled_for:
+        format: date-time
+        type: string
+      status:
+        enum:
+        - queued
+        - posted
+        - skipped
+        type: string
+      text:
+        maxLength: 280
+        type: string
+    required:
+    - row_id
+    - text
+    - status
+    - scheduled_for
+    type: object
+secrets:
+- X_API_TOKEN
+- GOOGLE_SHEETS_TOKEN
+trigger:
+  cron: 0 9,13,18 * * 1-5
+  type: schedule
+  tz: Europe/London
+version: 1
