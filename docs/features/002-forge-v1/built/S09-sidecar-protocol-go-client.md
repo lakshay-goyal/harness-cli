@@ -33,7 +33,8 @@ No command was added and nothing is wired in `internal/app/app.go` (S17's factor
 ## Rules worth knowing
 - One reader goroutine per sidecar, one write mutex, one pending-call mutex, one buffered channel per call, plus one
   `readerDone` channel that the reader closes once it has waited for the process. ADR 0005 does not list this
-  channel yet; see decision D?? and review finding F02 (open, needs a human).
+  channel yet; see the `readerDone` channel decision recorded for S09 in `decisions.md` and review finding F02
+  (open, needs a human).
 - The handlers run on the reader goroutine: they must be quick and must never call the `Client`.
 - Ids start at 1 per process. `sidecar.hello` and `sidecar.shutdown` are always allowed. Other methods must be in the
   hello capabilities, otherwise `ErrCapabilityNotSupported` is returned and nothing is sent.
