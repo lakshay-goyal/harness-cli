@@ -30,3 +30,34 @@ Format: `- YYYY-MM-DD HH:MM · <skill> · done|blocked|skipped · <summary>`
 - 2026-12-09 · feature-review · done · S01: ready, 6 findings (6 fixed), verify passed (lint not run)
 - 2026-12-09 · feature-execute · done · S02: 49/50 rows green (T39 handed to S11); verify fmt/vet/build/test/test-race/e2e/cover passed, test-sidecars/test-runtime/lint NOT RUN; guard flags internal/testutil/testutil.go (required by spec §4.3)
 - 2026-12-09 · feature-review · done · S02: ready, 7 findings (7 fixed), verify passed except lint NOT RUN
+- 2026-12-09 · feature-tdd · done · S06: 33 rows red, 10 new rows, guard ok
+- 2026-12-09 · feature-execute · done · S06: 33/33 rows green; verify fmt/vet/build/test/e2e/cover passed, lint not run
+- 2026-12-09 · feature-tdd · done · S10: 47 rows red, 24 new rows, guard ok
+- 2026-12-09 · feature-review · done · S06: ready, 5 findings (5 fixed), verify passed (lint NOT RUN, sidecars NOT RUN)
+- 2026-12-09 · feature-execute · done · S10: 47/47 rows green; verify fmt/vet/build/test/e2e/cover passed, lint not run (golangci-lint missing)
+- 2026-12-09 · feature-tdd · done · S08: 33 rows red, 8 new rows, guard ok
+- 2026-12-09 · feature-tdd · done · S04: 38 rows red (T29–T30 e2e handed to S11), 10 new rows, guard ok
+- 2026-12-09 · feature-tdd · done · S03: 76 rows red, 30 new rows, guard ok
+- 2026-12-09 · feature-review · done · S10: ready, 8 findings (7 fixed), verify passed (lint and extra suites not run)
+- 2026-12-09 · feature-tdd · done · S07: 54 rows red, 21 new rows, guard ok
+- 2026-12-09 · feature-tdd · done · S05: 42 rows red, 15 new rows, guard ok
+- 2026-12-09 · feature-tdd · done · S09: 43 rows red, 19 new rows, guard ok
+- 2026-12-09 · feature-execute · done · S03: 76/76 rows green (T47 e2e handed to S11); verify fmt-check/vet/build/test/test-race/e2e/cover(85.2%) passed, lint NOT RUN, sidecar/runtime suites NOT RUN (no tests)
+- 2026-12-09 · feature-execute · done · S04: 38/40 rows green (T29-T30 are e2e rows handed to S11); verify fmt-check/vet/build/test/test-race/e2e/cover(86.1%) passed, sidecars+runtime NOT RUN (no suites), lint NOT RUN (golangci-lint missing)
+- 2026-12-09 · feature-execute · done · S07: 53/55 rows green (T45 disputed: two subtests use the same input but expect different answers; T33 handed to S11); verify: fmt-check/vet/build/e2e passed, test/test-race/cover failed only on the T45 subtest (coverage 81.2%), lint and sidecar/runtime suites NOT RUN
+- 2026-12-09 · feature-execute · done · S08: 33/33 rows green; verify passed (fmt-check, vet, build, test, test-race, e2e, cover 88.6%), lint NOT RUN (golangci-lint missing), sidecar/runtime suites NOT RUN (no tests yet)
+- 2026-12-09 · feature-execute · done · S05: 42/44 rows green; verify passed (fmt-check, vet, build, test, test-race, e2e, cover 85.4%; lint NOT RUN, sidecar/runtime suites NOT RUN: no tests); T28-T29 e2e handed to S11
+- 2026-12-09 · feature-review · done · S07: ready, 4 findings (4 fixed), verify passed (lint not run)
+- 2026-12-09 · feature-review · done · S03: ready, 7 findings (7 fixed), verify exit 0 (lint and extra suites not run)
+- 2026-12-09 · feature-review · done · S04: not ready, 9 findings (6 fixed), verify green, lint NOT RUN; F01 major open
+- 2026-12-09 · feature-review · done · S08: ready, 7 findings (7 fixed), verify passed (lint not run)
+- 2026-12-09 · feature-review · done · S05: not ready, 8 findings (6 fixed), verify passed (lint NOT RUN); open: F02 major, F04 minor
+- 2026-12-09 · feature-review · done · S04: not ready, 4 findings this round (3 fixed), F01 major still open (needs spec decision), verify passed (lint NOT RUN)
+- 2026-12-09 · feature-execute · done · S09: 43/43 rows green; verify exit 0 (fmt-check, vet, build, test, test-race, test-e2e, cover 87.4% passed; test-sidecars/test-runtime NOT RUN no suites; lint NOT RUN golangci-lint missing); Makefile test-race now sets GORACE=atexit_sleep_ms=0
+- 2026-12-09 · feature-review · done · S05: not ready, 12 findings (9 fixed), verify all ran checks passed (lint not run)
+- 2026-12-09 · feature-review · done · S04: not ready, 15 findings (12 fixed), verify passed (lint not run); F01 major open (needs human spec decision)
+- 2026-12-09 · feature-review · done · S05: not ready, 13 findings (10 fixed), verify all ran checks passed (lint not run)
+- 2026-12-09 · feature-review · done · S09: not ready, 6 findings (4 fixed), verify passed (lint not run)
+- 2026-12-09 · feature-review · done · S09: not ready, 7 findings (5 fixed), verify passed (lint not run)
+- 2026-12-09 · feature-review · done · S09: not ready, 8 findings (6 fixed), verify passed (lint not run)
+- 2026-12-09 · build-feature · done · wave 1 built (workflow wf_9d78e99a-9e6, 66 agents + 3 repair fixers): S03 S06 S07 S08 S10 ready in the workflow; S04, S05, S09 ready after an orchestrator decision round (D221–D223); all 8 merged; name clashes renamed (D224); integration make verify: fmt-check, vet, build, test, test-race, test-e2e, cover (88.7%) passed; sidecar/runtime suites NOT RUN (none yet); lint NOT RUN

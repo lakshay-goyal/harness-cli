@@ -127,8 +127,8 @@ var (
 	routePattern           = regexp.MustCompile(`^route\((.*)\)$`)
 )
 
-// cronFieldCount is how many space-separated fields a cron line has (minute hour day month weekday).
-const cronFieldCount = 5
+// specCronFieldCount is how many space-separated fields a cron line has (minute hour day month weekday).
+const specCronFieldCount = 5
 
 // The known values of the closed lists in the spec.
 var (
@@ -188,8 +188,8 @@ func specProblem(path string, message string) models.SpecValidationProblem {
 	return models.SpecValidationProblem{Path: path, Message: message}
 }
 
-// isBlank reports whether text is empty after trimming spaces.
-func isBlank(text string) bool {
+// isBlankSpecText reports whether text is empty after trimming spaces.
+func isBlankSpecText(text string) bool {
 	return strings.TrimSpace(text) == ""
 }
 
@@ -245,7 +245,7 @@ func checkSpecHeader(spec *models.WorkflowSpec) []models.SpecValidationProblem {
 	if !specIDPattern.MatchString(spec.ID) || len(spec.ID) > maxSpecIDLength {
 		problems = append(problems, specProblem("id", ruleMessageBadSpecID))
 	}
-	if isBlank(spec.Intent) {
+	if isBlankSpecText(spec.Intent) {
 		problems = append(problems, specProblem("intent", ruleMessageIntentRequired))
 	}
 	return problems
@@ -261,10 +261,10 @@ func checkSpecTrigger(trigger models.SpecTrigger) []models.SpecValidationProblem
 	if message := triggerCombinationProblem(trigger); message != "" {
 		problems = append(problems, specProblem("trigger", message))
 	}
-	if !isBlank(trigger.Cron) && len(strings.Fields(trigger.Cron)) != cronFieldCount {
+	if !isBlankSpecText(trigger.Cron) && len(strings.Fields(trigger.Cron)) != specCronFieldCount {
 		problems = append(problems, specProblem("trigger.cron", ruleMessageBadCron))
 	}
-	if !isBlank(trigger.Timezone) && !isUsableTimezone(trigger.Timezone) {
+	if !isBlankSpecText(trigger.Timezone) && !isUsableTimezone(trigger.Timezone) {
 		problems = append(problems, specProblem("trigger.tz", ruleMessageBadTimezone))
 	}
 	return problems
@@ -272,8 +272,8 @@ func checkSpecTrigger(trigger models.SpecTrigger) []models.SpecValidationProblem
 
 // triggerCombinationProblem returns the W05/W06 message for a trigger, or "" when cron and every fit its type.
 func triggerCombinationProblem(trigger models.SpecTrigger) string {
-	hasCron := !isBlank(trigger.Cron)
-	hasEvery := !isBlank(trigger.Every)
+	hasCron := !isBlankSpecText(trigger.Cron)
+	hasEvery := !isBlankSpecText(trigger.Every)
 	switch trigger.Type {
 	case models.SpecTriggerSchedule:
 		if hasCron == hasEvery {
@@ -364,7 +364,7 @@ func checkSchemaLengths(schemaPath string, schema models.JSONSchemaSubset) []mod
 func checkSpecSecrets(secrets []string) []models.SpecValidationProblem {
 	problems := []models.SpecValidationProblem{}
 	for index, secretName := range secrets {
-		if isBlank(secretName) {
+		if isBlankSpecText(secretName) {
 			problems = append(problems, specProblem(fmt.Sprintf("secrets[%d]", index), ruleMessageEmptySecret))
 		}
 	}
@@ -432,10 +432,10 @@ func checkNodeKindFields(nodePath string, node models.SpecNode) []models.SpecVal
 func checkNodeEffects(nodePath string, node models.SpecNode) []models.SpecValidationProblem {
 	effectsPath := nodePath + ".effects"
 	needsEffects := node.Kind == models.NodeKindAction || node.Kind == models.NodeKindAgent
-	if isBlank(node.Effects) && needsEffects {
+	if isBlankSpecText(node.Effects) && needsEffects {
 		return []models.SpecValidationProblem{specProblem(effectsPath, fmt.Sprintf("an %s node needs effects", node.Kind))}
 	}
-	if !isBlank(node.Effects) && !isOneOf(node.Effects, knownNodeEffects) {
+	if !isBlankSpecText(node.Effects) && !isOneOf(node.Effects, knownNodeEffects) {
 		return []models.SpecValidationProblem{specProblem(effectsPath, ruleMessageBadEffects)}
 	}
 	return nil
@@ -446,14 +446,14 @@ func checkNodeRequiredFields(nodePath string, node models.SpecNode) []models.Spe
 	problems := []models.SpecValidationProblem{}
 	switch node.Kind {
 	case models.NodeKindAction:
-		if isBlank(node.Uses) {
+		if isBlankSpecText(node.Uses) {
 			problems = append(problems, specProblem(nodePath+".uses", ruleMessageActionNeedsUses))
 		}
 	case models.NodeKindLLM:
-		if isBlank(node.Prompt) {
+		if isBlankSpecText(node.Prompt) {
 			problems = append(problems, specProblem(nodePath+".prompt", ruleMessageLLMNeedsPrompt))
 		}
-		if isBlank(node.Out.Schema) {
+		if isBlankSpecText(node.Out.Schema) {
 			problems = append(problems, specProblem(nodePath+".out.schema", ruleMessageLLMNeedsSchema))
 		}
 	case models.NodeKindAgent:
@@ -468,7 +468,7 @@ func checkNodeRequiredFields(nodePath string, node models.SpecNode) []models.Spe
 			problems = append(problems, specProblem(nodePath+".rules", ruleMessageCheckNeedsRules))
 		}
 	case models.NodeKindHuman:
-		if node.Human == nil || isBlank(node.Human.Channel) {
+		if node.Human == nil || isBlankSpecText(node.Human.Channel) {
 			problems = append(problems, specProblem(nodePath+".human.channel", ruleMessageHumanNeedsChannel))
 		}
 	}
@@ -499,7 +499,7 @@ func checkNodeBindings(nodePath string, inputs map[string]string, knownNodeIDs m
 
 // checkNodeOutputSchema checks that out.schema names a schema of the spec (W23).
 func checkNodeOutputSchema(nodePath string, output models.NodeOutput, schemas map[string]models.JSONSchemaSubset) []models.SpecValidationProblem {
-	if isBlank(output.Schema) {
+	if isBlankSpecText(output.Schema) {
 		return nil
 	}
 	if _, isDefined := schemas[output.Schema]; isDefined {
@@ -547,7 +547,7 @@ func checkNodeRetry(retryPath string, retry *models.RetryPolicy) []models.SpecVa
 		problems = append(problems, specProblem(retryPath+".backoff", ruleMessageBadBackoff))
 	}
 	for index, retryEvent := range retry.On {
-		if isBlank(retryEvent) {
+		if isBlankSpecText(retryEvent) {
 			problems = append(problems, specProblem(fmt.Sprintf("%s.on[%d]", retryPath, index), ruleMessageEmptyRetryEvent))
 		}
 	}
@@ -624,7 +624,7 @@ func checkNodeListEntries(nodePath string, node models.SpecNode) []models.SpecVa
 func checkListEntries(listPath string, entries []string) []models.SpecValidationProblem {
 	problems := []models.SpecValidationProblem{}
 	for index, entry := range entries {
-		if isBlank(entry) {
+		if isBlankSpecText(entry) {
 			problems = append(problems, specProblem(fmt.Sprintf("%s[%d]", listPath, index), ruleMessageEmptyEntry))
 		}
 	}
