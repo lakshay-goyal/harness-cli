@@ -1,5 +1,7 @@
 # S06 · Research artifacts: what was built
 
+Spec: `specs/S06-research-artifacts.md` · tests: `specs/S06-research-artifacts.tests.md`
+
 No command, flag or exit code is added. This spec adds the data shapes and the repository that later research specs (S23, S30, S31, S33, S37, S38, S65) read and write.
 
 ## Files by layer
@@ -21,3 +23,8 @@ No command, flag or exit code is added. This spec adds the data shapes and the r
 
 ## Wiring
 Not done here (spec says the wiring spec builds `NewResearchRepository`).
+
+## Test results
+- T01-T33 pass (33/33). Changed-line coverage is about 95%.
+- `make verify` exit 0: fmt-check, vet, build, test, test-race, test-e2e and cover (79.0%) passed.
+- Sidecars and runtime: NOT RUN (no tests). Lint: NOT RUN (golangci-lint not installed).
