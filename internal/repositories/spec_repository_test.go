@@ -221,7 +221,10 @@ func TestSaveSpecThenFindSpecReturnsTheSameSpec(t *testing.T) {
 			if !reflect.DeepEqual(reloadedSpec, loadedSpec) {
 				t.Errorf("round trip changed the spec:\nsaved  %+v\nloaded %+v", loadedSpec, reloadedSpec)
 			}
-			writtenBytes, _ := fileStore.ReadFile("copy/spec.yaml")
+			writtenBytes, err := fileStore.ReadFile("copy/spec.yaml")
+			if err != nil {
+				t.Fatalf("could not read the saved spec back: %v", err)
+			}
 			assertWrittenSpecLayout(t, writtenBytes)
 		})
 	}
@@ -365,7 +368,10 @@ func TestSaveSpecReturnsTheStorageErrorAndKeepsTheOldFile(t *testing.T) {
 	if err != testutil.ErrDiskFull {
 		t.Fatalf("expected testutil.ErrDiskFull unchanged, got %v", err)
 	}
-	currentBytes, _ := memoryStore.ReadFile(testSpecPath)
+	currentBytes, readError := memoryStore.ReadFile(testSpecPath)
+	if readError != nil {
+		t.Fatalf("could not read the old spec back: %v", readError)
+	}
 	if !bytes.Equal(currentBytes, oldBytes) {
 		t.Errorf("expected the old bytes to stay, got %q", currentBytes)
 	}
@@ -490,13 +496,16 @@ func TestSaveSpecWritesStableBytesAndKeepsZeroLengths(t *testing.T) {
 	variantPath := "variants/a/spec.yaml"
 
 	firstError := repository.SaveSpec(variantPath, savedSpec)
-	firstBytes, _ := os.ReadFile(filepath.Join(rootDirectory, "variants", "a", "spec.yaml"))
+	firstBytes, firstReadError := os.ReadFile(filepath.Join(rootDirectory, "variants", "a", "spec.yaml"))
 	secondError := repository.SaveSpec(variantPath, savedSpec)
-	secondBytes, _ := os.ReadFile(filepath.Join(rootDirectory, "variants", "a", "spec.yaml"))
+	secondBytes, secondReadError := os.ReadFile(filepath.Join(rootDirectory, "variants", "a", "spec.yaml"))
 	reloadedSpec, findError := repository.FindSpec(variantPath)
 
 	if firstError != nil || secondError != nil || findError != nil {
 		t.Fatalf("expected no errors, got %v, %v, %v", firstError, secondError, findError)
+	}
+	if firstReadError != nil || secondReadError != nil {
+		t.Fatalf("could not read the saved spec back: %v, %v", firstReadError, secondReadError)
 	}
 	if len(firstBytes) == 0 || !bytes.Equal(firstBytes, secondBytes) {
 		t.Errorf("expected two saves to write the same non-empty bytes")
@@ -517,7 +526,10 @@ func TestSaveSpecWithANilSpecReturnsAnErrorAndWritesNothing(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected an error for a nil spec")
 	}
-	exists, _ := fileStore.FileExists(testSpecPath)
+	exists, existsError := fileStore.FileExists(testSpecPath)
+	if existsError != nil {
+		t.Fatalf("could not check for the spec file: %v", existsError)
+	}
 	if exists {
 		t.Error("expected no file to be written")
 	}

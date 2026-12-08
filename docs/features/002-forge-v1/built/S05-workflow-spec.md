@@ -24,10 +24,10 @@ path is refused with `invalid file: …` (exit 2) before any file is read. A pos
 |---|---|---|
 | model | `internal/models/workflow_spec.go` | `WorkflowSpec` and its parts (trigger, nodes, retry, human gate, verify, JSON-Schema subset), kind/effects/replay/backoff/trigger constants, `SpecDescription` |
 | model | `internal/models/spec_validation_problem.go` | `SpecValidationProblem{Path, Message}` |
-| errors | `internal/apperrors/spec_errors.go` | `ErrSpecNotFound` (3), `ErrLoadingSpec` (1), `ErrSavingSpec` (1), `ErrSpecMalformed` (2), `ErrSpecInvalid` (2), `ErrSpecUnhashable` (2) |
+| errors | `internal/apperrors/spec_errors.go` | `ErrSpecNotFound` (3), `ErrLoadingSpec` (1), `ErrSavingSpec` (1), `ErrSpecMalformed` (2), `ErrSpecInvalid` (2), `ErrSpecUnhashable` (2); `printableDecoderReason` cleans the malformed reason |
 | asset | `internal/assets/schemas/workflow-spec.schema.json`, `internal/assets/workflow_spec_schema_assets.go` | JSON Schema 2020-12, `$id` `urn:forge:schema:workflow-spec:1`, embedded as `assets.WorkflowSpecSchemaJSON` |
 | repository | `internal/repositories/spec_repository.go` | `SpecRepository` (`SaveSpec`, `FindSpec`, `SpecExists`, `StorageLocation`), `SpecDecodeError`, `ErrNoSpecToSave`; it uses S02's `decodeYAMLStrict` / `encodeYAML` |
-| service | `internal/services/spec_service.go` | `SpecService`: `GetSpec`, `DescribeSpec`, `ValidateSpec` (logs `spec validated` with `path` and `problems`), `CheckSpec`, `SpecHash`, `SchemaJSON`; `canonicalSpecJSON` |
+| service | `internal/services/spec_service.go` | `SpecService`: `GetSpec`, `DescribeSpec`, `ValidateSpec` (logs `spec validated` with `path` and `problems`), `CheckSpec`, `SpecHash`, `SchemaJSON`; `loadExistingSpec` (exists check + load, after one `guardSpecPath`), `canonicalSpecJSON` |
 | service | `internal/services/spec_service_guards.go` | `guardSpecPath`, `guardSpecExists`, `loadSpec` (maps repository errors to typed errors and logs storage failures), and every rule W01–W33 as a small `check…` function |
 | dto | `internal/dtos/spec_dto.go` | `SpecDTO`, `SpecNodeDTO`, `SpecValidationProblemDTO` |
 | mapper | `internal/mappers/spec_mapper.go` | `ToSpecDTO`, `ToSpecValidationProblemDTOs`, `specPrintableText` (control characters → `?`); lists are never nil |
@@ -46,7 +46,11 @@ behaviour is the same as the spec.
 - Content hash: SHA-256 of Forge canonical JSON (sorted keys, `UseNumber`, no HTML escaping, no final newline), 64 lowercase hex.
   Key order, YAML style, comments, and `1.0` versus `1` do not change it. NaN or ±Inf thresholds give `spec_unhashable`.
 - The time zone rule (W08) uses `time.LoadLocation`. The binary embeds `time/tzdata`, so the result does not depend on the host.
-- Printed text from the spec has every Unicode Cc character replaced with `?`.
+- Text from the spec file has every Unicode Cc character replaced with `?` wherever Forge prints it: the `show` and
+  `validate` output (through the mapper) and the `spec_malformed` error line, whose decoder reason is cleaned by
+  `ErrSpecMalformed.Error()` (the decoder's line breaks become `; `, so the `line N` part stays). `ErrSpecMalformed.Err`
+  itself is kept unchanged for `errors.As` / `errors.Is`. Problem messages quote node ids and names from the spec
+  with `%q`; problem paths may still hold raw map keys, so a caller that prints them outside the mapper must clean them.
 
 ## Data on disk
 - Reads `<forge folder>/spec.yaml` (or the `--file` path). `show`, `validate` and `schema` never write a file.

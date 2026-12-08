@@ -55,31 +55,28 @@ func (service *specService) GetSpec(path string) (*models.WorkflowSpec, error) {
 	if err != nil {
 		return nil, err
 	}
-	// 2. Make sure there is a spec file to read.
-	if err := service.guardSpecExists(specPath); err != nil {
-		return nil, err
-	}
-	// 3. Read and decode it.
-	return service.loadSpec(specPath)
+	// 2. Make sure there is a spec file, then read and decode it.
+	return service.loadExistingSpec(specPath)
 }
 
 // DescribeSpec loads the spec and adds where it lives and its content hash, for `forge spec show`.
 func (service *specService) DescribeSpec(path string) (models.SpecDescription, error) {
-	// 1. Check the path and load the spec, exactly as GetSpec does.
+	// 1. Check that the path is a safe .yaml path inside the forge folder.
 	specPath, err := service.guardSpecPath(path)
 	if err != nil {
 		return models.SpecDescription{}, err
 	}
-	spec, err := service.GetSpec(specPath)
+	// 2. Make sure there is a spec file, then read and decode it.
+	spec, err := service.loadExistingSpec(specPath)
 	if err != nil {
 		return models.SpecDescription{}, err
 	}
-	// 2. Compute the content hash.
+	// 3. Compute the content hash.
 	contentHash, err := service.SpecHash(spec)
 	if err != nil {
 		return models.SpecDescription{}, err
 	}
-	// 3. Put it all together.
+	// 4. Put it all together.
 	description := models.SpecDescription{
 		Spec:        spec,
 		Path:        specPath,
@@ -91,23 +88,33 @@ func (service *specService) DescribeSpec(path string) (models.SpecDescription, e
 
 // ValidateSpec loads the spec and checks every rule, for `forge spec validate`. It never writes.
 func (service *specService) ValidateSpec(path string) ([]models.SpecValidationProblem, error) {
-	// 1. Check the path and load the spec, exactly as GetSpec does.
+	// 1. Check that the path is a safe .yaml path inside the forge folder.
 	specPath, err := service.guardSpecPath(path)
 	if err != nil {
 		return nil, err
 	}
-	spec, err := service.GetSpec(specPath)
+	// 2. Make sure there is a spec file, then read and decode it.
+	spec, err := service.loadExistingSpec(specPath)
 	if err != nil {
 		return nil, err
 	}
-	// 2. Run every rule, in the order of spec §4.4.
+	// 3. Run every rule, in the order of spec §4.4.
 	problems := service.CheckSpec(spec)
 	service.logger.Info("spec validated", "path", specPath, "problems", len(problems))
-	// 3. Any problem makes the spec invalid.
+	// 4. Any problem makes the spec invalid.
 	if len(problems) > 0 {
 		return problems, apperrors.NewErrSpecInvalid(specPath, len(problems))
 	}
 	return nil, nil
+}
+
+// loadExistingSpec loads the spec at a path that guardSpecPath has already checked.
+// GetSpec, DescribeSpec and ValidateSpec share it, so each checks the path only once.
+func (service *specService) loadExistingSpec(specPath string) (*models.WorkflowSpec, error) {
+	if err := service.guardSpecExists(specPath); err != nil {
+		return nil, err
+	}
+	return service.loadSpec(specPath)
 }
 
 // CheckSpec runs every validation rule on the spec and returns the problems in rule order.
