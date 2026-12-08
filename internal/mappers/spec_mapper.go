@@ -1,0 +1,98 @@
+package mappers
+
+import (
+	"strings"
+	"unicode"
+
+	"harness_cli/internal/dtos"
+	"harness_cli/internal/models"
+)
+
+// controlCharacterReplacement is printed in place of every control character that came from a spec file.
+const controlCharacterReplacement = "?"
+
+// ToSpecDTO turns a described spec into what `forge spec show` prints.
+// Text from the spec file has its control characters replaced, and no list is nil.
+func ToSpecDTO(description models.SpecDescription) dtos.SpecDTO {
+	spec := description.Spec
+	if spec == nil {
+		spec = &models.WorkflowSpec{}
+	}
+	return dtos.SpecDTO{
+		Location:        specPrintableText(description.Location),
+		Path:            specPrintableText(description.Path),
+		ID:              specPrintableText(spec.ID),
+		Version:         spec.Version,
+		Intent:          specPrintableText(spec.Intent),
+		TriggerType:     specPrintableText(spec.Trigger.Type),
+		TriggerCron:     specPrintableText(spec.Trigger.Cron),
+		TriggerEvery:    specPrintableText(spec.Trigger.Every),
+		TriggerTimezone: specPrintableText(spec.Trigger.Timezone),
+		Nodes:           toSpecNodeDTOs(spec.Nodes),
+		Edges:           toPrintableEdges(spec.Edges),
+		Secrets:         toPrintableTexts(spec.Secrets),
+		ContentHash:     description.ContentHash,
+	}
+}
+
+// ToSpecValidationProblemDTOs turns validation problems into printable lines. The list is never nil.
+func ToSpecValidationProblemDTOs(problems []models.SpecValidationProblem) []dtos.SpecValidationProblemDTO {
+	problemDTOs := []dtos.SpecValidationProblemDTO{}
+	for _, problem := range problems {
+		problemDTOs = append(problemDTOs, dtos.SpecValidationProblemDTO{
+			Path:    specPrintableText(problem.Path),
+			Message: specPrintableText(problem.Message),
+		})
+	}
+	return problemDTOs
+}
+
+// toSpecNodeDTOs turns the nodes into node lines; a blank effects shows as "none".
+func toSpecNodeDTOs(nodes []models.SpecNode) []dtos.SpecNodeDTO {
+	nodeDTOs := []dtos.SpecNodeDTO{}
+	for _, node := range nodes {
+		effects := node.Effects
+		if strings.TrimSpace(effects) == "" {
+			effects = models.NodeEffectNone
+		}
+		nodeDTOs = append(nodeDTOs, dtos.SpecNodeDTO{
+			ID:      specPrintableText(node.ID),
+			Kind:    specPrintableText(node.Kind),
+			Effects: specPrintableText(effects),
+			Uses:    specPrintableText(node.Uses),
+		})
+	}
+	return nodeDTOs
+}
+
+// toPrintableEdges copies the edges with printable endpoints. The list is never nil.
+func toPrintableEdges(edges [][2]string) [][2]string {
+	printableEdges := [][2]string{}
+	for _, edge := range edges {
+		printableEdges = append(printableEdges, [2]string{specPrintableText(edge[0]), specPrintableText(edge[1])})
+	}
+	return printableEdges
+}
+
+// toPrintableTexts copies a list of texts with control characters replaced. The list is never nil.
+func toPrintableTexts(texts []string) []string {
+	printableTexts := []string{}
+	for _, text := range texts {
+		printableTexts = append(printableTexts, specPrintableText(text))
+	}
+	return printableTexts
+}
+
+// specPrintableText replaces every control character (Unicode category Cc) with "?", so text
+// from a spec file cannot move the cursor or change terminal colours when printed.
+func specPrintableText(text string) string {
+	var builder strings.Builder
+	for _, character := range text {
+		if unicode.IsControl(character) {
+			builder.WriteString(controlCharacterReplacement)
+			continue
+		}
+		builder.WriteRune(character)
+	}
+	return builder.String()
+}
