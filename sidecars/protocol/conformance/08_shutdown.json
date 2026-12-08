@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "name": "shutdown",
+  "description": "sidecar.shutdown is answered with an empty object and the host exits 0",
+  "requires_capabilities": [],
+  "fake_core": {"events": [], "tool_calls": []},
+  "steps": [
+    {"from": "forge", "message": {"jsonrpc": "2.0", "id": 1, "method": "sidecar.hello", "params": {"forge_version": "dev", "protocol_version": 1}}},
+    {"from": "sidecar", "message": {"jsonrpc": "2.0", "id": 1, "result": {"protocol_version": 1, "language": "$any_string", "sdk_version": "$any_string", "capabilities": "$any_array"}}},
+    {"from": "forge", "message": {"jsonrpc": "2.0", "id": 2, "method": "sidecar.shutdown", "params": {}}},
+    {"from": "sidecar", "message": {"jsonrpc": "2.0", "id": 2, "result": {}}}
+  ]
+}

@@ -1,0 +1,12 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://forge.local/sidecar/protocol/1/text.extract.result.schema.json",
+  "title": "text.extract result: the readable text of the page",
+  "type": "object",
+  "required": ["text"],
+  "properties": {
+    "text": {"type": "string"},
+    "title": {"type": "string"}
+  },
+  "additionalProperties": false
+}

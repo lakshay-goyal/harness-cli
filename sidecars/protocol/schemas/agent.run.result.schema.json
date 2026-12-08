@@ -1,0 +1,27 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://forge.local/sidecar/protocol/1/agent.run.result.schema.json",
+  "title": "agent.run result: the snake_case AgentRunResult",
+  "type": "object",
+  "required": ["session_id", "usage", "stop_reason"],
+  "properties": {
+    "session_id": {"type": "string"},
+    "final_text": {"type": "string"},
+    "structured_output_json": {"description": "The structured output as raw JSON, never base64."},
+    "usage": {
+      "type": "object",
+      "required": ["model", "input_tokens", "output_tokens", "cache_read_tokens", "cache_write_tokens", "cost_usd"],
+      "properties": {
+        "model": {"type": "string"},
+        "input_tokens": {"type": "integer", "minimum": 0},
+        "output_tokens": {"type": "integer", "minimum": 0},
+        "cache_read_tokens": {"type": "integer", "minimum": 0},
+        "cache_write_tokens": {"type": "integer", "minimum": 0},
+        "cost_usd": {"type": "number", "minimum": 0}
+      },
+      "additionalProperties": false
+    },
+    "stop_reason": {"enum": ["completed", "max_turns", "budget", "aborted", "error"]}
+  },
+  "additionalProperties": false
+}

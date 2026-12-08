@@ -1,0 +1,126 @@
+# Forge sidecar protocol, version 1
+
+Forge (Go) talks to its sidecar hosts (TypeScript in `sidecars/typescript/`, Python in `sidecars/python/`) with
+JSON-RPC 2.0 over the host's stdin and stdout. This folder is the language-neutral contract both hosts and the Go
+client (`internal/sidecar/`) must follow:
+
+| path | what it is |
+|---|---|
+| `schemas/envelope.schema.json` | the shape of every message |
+| `schemas/<method>.params.schema.json`, `schemas/<method>.result.schema.json` | params and result of each method (JSON Schema draft 2020-12) |
+| `error_codes.json` | every error code a message may carry |
+| `conformance/<nn>_<name>.json` | recorded conversations every host and the Go client replay |
+
+## 1. Rules
+
+- **Transport.** stdin carries Forge → sidecar, stdout carries sidecar → Forge. UTF-8, one JSON object per line,
+  `\n` after each, no newline inside a message (a newline in a string is the escape `\n`), at most 8 MiB per line
+  (the JSON text without its line ending). stderr is free-form logs; Forge logs each stderr line at debug level and
+  never parses it. Nothing else may be written to stdout.
+- **Envelope.**
+  - request: `{"jsonrpc":"2.0","id":<int>,"method":"…","params":{…}}`
+  - notification: `{"jsonrpc":"2.0","method":"…","params":{…}}` (never answered)
+  - response: `{"jsonrpc":"2.0","id":<same>,"result":{…}}` or
+    `{"jsonrpc":"2.0","id":<same>,"error":{"code":<int>,"message":"…","data":{…}}}` (exactly one of `result` and `error`)
+  - Forge's ids are integers from 1. Sidecar → Forge request ids are any JSON string or integer; Forge echoes them back
+    byte for byte. Each direction numbers its own requests.
+- **No batches.** A JSON array line is answered by hosts with -32600 and `id: null`; Forge ignores it. A line that is
+  not JSON is answered by hosts with -32700 and `id: null`; Forge logs it and ignores it.
+- **Order.** The first message Forge sends is `sidecar.hello`. A host answers any other method that comes before
+  hello with -32600. A host may send notifications and requests before it answers hello.
+- **Params.** `params` is always an object (`{}` when empty). Hosts ignore params fields they do not know (forward
+  compatibility). Unknown methods are -32601, except the reserved name `test.not_a_capability`, which no host ever
+  announces and every host answers with -32001.
+- **Capabilities.** A host lists in its hello result only the methods whose transcripts pass in its own suite.
+  Forge never sends a method the hello result did not list (`sidecar.hello` and `sidecar.shutdown` are always allowed).
+- **Gate.** Before every tool call the host sends `gate.decide_tool_call` and waits at most 5 s. A timeout, an error
+  response or `allow: false` means the tool does not run. `capture: true` means the tool does not run and the host
+  answers the model with a stub.
+- **Shutdown.** On `sidecar.shutdown` the host answers `{}`, flushes stdout and exits 0 within 2 s. When stdin
+  reaches end of file the host exits too. Forge kills the host's whole process group when it has not exited after
+  the 2 s grace.
+
+## 2. Methods
+
+Required fields are **bold**. Raw JSON fields (`output_schema_json`, `structured_output_json`, `input_json`,
+`data`) carry JSON, never base64.
+
+| method | direction | params | result |
+|---|---|---|---|
+| `sidecar.hello` | Forge → sidecar | **forge_version**, **protocol_version** | **protocol_version**, **language** (`typescript`\|`python`), **sdk_version**, **capabilities** (string array) |
+| `agent.run` | Forge → sidecar | **run_id**, **phase**, **profile_name**, system_prompt, **prompt**, **model**, allowed_tools, write_allowlist, max_turns, token_budget, output_schema_json, resume_session_id, working_directory | **session_id**, final_text, structured_output_json, **usage** {model, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cost_usd}, **stop_reason** (`completed`\|`max_turns`\|`budget`\|`aborted`\|`error`) |
+| `agent.fork` | Forge → sidecar | **session_id**, working_directory | **session_id** |
+| `agent.abort` | Forge → sidecar | **run_id** | **aborted** (bool) |
+| `text.extract` | Forge → sidecar (Python) | **html**, **url** | **text**, title |
+| `sidecar.shutdown` | Forge → sidecar | (empty object) | (empty object) |
+| `agent.event` | sidecar → Forge, notification | **run_id**, **event** {**at** (RFC 3339 UTC), **run_id**, **type**, data (object)} | — |
+| `gate.decide_tool_call` | sidecar → Forge, request | **run_id**, **phase**, **profile_name**, **tool_name**, **input_json** (object), target_path, effect_class (`read`\|`write`\|`external_write`\|`unknown`) | **allow**, **capture**, **rule**, **reason** |
+
+`working_directory`, `max_turns` and `token_budget` may be left out; a host then uses its own default.
+Result schemas say `"additionalProperties": false`; params schemas allow extra fields.
+
+Example `agent.event` line:
+
+```json
+{"jsonrpc":"2.0","method":"agent.event","params":{"run_id":"run-20261128T090000-a1b2c3","event":{"at":"2026-11-28T09:00:01Z","run_id":"run-20261128T090000-a1b2c3","type":"assistant_text","data":{"text":"Reading the spec."}}}}
+```
+
+## 3. Error codes (`error_codes.json`)
+
+| code | name | Go error (`internal/apperrors/sidecar_errors.go`) | exit |
+|---|---|---|---|
+| -32700 | parse_error | `ErrSidecarCallFailed` | 1 |
+| -32600 | invalid_request | `ErrSidecarCallFailed` | 1 |
+| -32601 | method_not_found | `ErrSidecarCallFailed` | 1 |
+| -32602 | invalid_params | `ErrSidecarCallFailed` | 1 |
+| -32603 | internal_error | `ErrSidecarCallFailed` | 1 |
+| -32001 | capability_not_supported | `ErrCapabilityNotSupported` | 9 |
+| -32002 | run_aborted | `ErrSidecarRunAborted` | 10 |
+| -32003 | upstream_sdk_error | `ErrSidecarUpstream` | 9 |
+| -32004 | budget_exceeded | `ErrSidecarBudgetExceeded` | 10 |
+
+`error.data` is passed to Forge's caller unchanged (for -32002/-32003/-32004 it holds the partial `agent.run` result).
+
+## 4. Conformance transcripts (`conformance/<nn>_<name>.json`)
+
+```json
+{
+  "schema_version": 1,
+  "name": "agent_run_with_events",
+  "description": "agent.run streams two events and returns a result",
+  "requires_capabilities": ["agent.run"],
+  "fake_core": {"events": [{"type": "assistant_text", "data": {"text": "Hello"}}], "tool_calls": [], "result": {"session_id": "sess-1", "…": "…"}},
+  "steps": [
+    {"from": "forge",   "message": {"jsonrpc": "2.0", "id": 1, "method": "sidecar.hello", "params": {"forge_version": "dev", "protocol_version": 1}}},
+    {"from": "sidecar", "message": {"jsonrpc": "2.0", "id": 1, "result": {"protocol_version": 1, "language": "$any_string", "sdk_version": "$any_string", "capabilities": "$any_array"}}}
+  ]
+}
+```
+
+- `requires_capabilities`: a host skips (and reports by name) a transcript whose methods it does not announce.
+- `fake_core` is a language-neutral script each host turns into its stubbed SDK:
+  - `events`: `{type, data}` items the run emits, in order, as `agent.event` notifications;
+  - `tool_calls`: `{tool_use_id, tool_name, input}` items the run attempts, in order, after the events; each one goes
+    through `gate.decide_tool_call` and emits one `gate_decision` event;
+  - `wait_for_abort`: when true the run does not finish until `agent.abort` arrives;
+  - `result`: the final `agent.run` result, or `error: {code, message}` for a run that fails.
+- `steps` are in wire order. A `raw` step (`{"from": "forge", "raw": "not json"}`) sends a literal line; only Forge
+  steps may be raw.
+- Placeholders match any value of a kind: `$any_string`, `$any_timestamp` (RFC 3339), `$any_number`, `$any_array`,
+  `$any_object`. Objects match when every recorded key matches; extra keys are allowed, except inside `result` of a
+  sidecar message.
+- Hosts replay the `forge` steps and assert the `sidecar` steps. The Go test
+  (`internal/sidecar/conformance_test.go`) replays the `sidecar` steps through a fake sidecar and asserts the `forge`
+  steps; its fake announces in hello exactly the methods the `forge` steps call, and `sidecar.shutdown` comes from
+  `Client.Close`.
+
+| file | proves |
+|---|---|
+| `01_hello.json` | hello request and result shape |
+| `02_agent_run_with_events.json` | events arrive as notifications before the result |
+| `03_gate_deny.json` | the host asks the gate before `Write` to `.forge/judge/x`; Forge denies with `read_denied`; the tool does not run; the run completes |
+| `04_gate_error_denies.json` | Forge answers the gate with error -32603; the tool does not run |
+| `05_agent_abort.json` | `agent.run` (id 2), then `agent.abort` (id 3) → `{aborted: true}`, and id 2 is answered with -32002 |
+| `06_capability_not_supported.json` | `test.not_a_capability` → -32001 |
+| `07_malformed_line.json` | a raw line `{not json` → -32700 with `id: null`; the host keeps serving |
+| `08_shutdown.json` | `sidecar.shutdown` → `{}` and the host exits 0 |

@@ -1,0 +1,11 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://forge.local/sidecar/protocol/1/agent.fork.params.schema.json",
+  "title": "agent.fork params (Forge → sidecar)",
+  "type": "object",
+  "required": ["session_id"],
+  "properties": {
+    "session_id": {"type": "string", "minLength": 1},
+    "working_directory": {"type": "string"}
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://forge.local/sidecar/protocol/1/gate.decide_tool_call.result.schema.json",
+  "title": "gate.decide_tool_call result (Forge → sidecar): may the tool run?",
+  "description": "allow false, an error response or no answer within 5 s means the tool does not run. capture true means the tool does not run and the model gets a stub.",
+  "type": "object",
+  "required": ["allow", "capture", "rule", "reason"],
+  "properties": {
+    "allow": {"type": "boolean"},
+    "capture": {"type": "boolean"},
+    "rule": {"type": "string"},
+    "reason": {"type": "string"}
+  },
+  "additionalProperties": false
+}

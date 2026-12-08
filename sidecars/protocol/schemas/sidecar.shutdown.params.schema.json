@@ -1,0 +1,7 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://forge.local/sidecar/protocol/1/sidecar.shutdown.params.schema.json",
+  "title": "sidecar.shutdown params (Forge → sidecar): an empty object",
+  "type": "object",
+  "properties": {}
+}
