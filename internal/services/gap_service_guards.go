@@ -1,0 +1,64 @@
+package services
+
+import (
+	"fmt"
+	"unicode/utf8"
+
+	"harness_cli/internal/apperrors"
+	"harness_cli/internal/models"
+)
+
+// guardHasVerifiedGapClaims refuses a gap analysis with no verified, fresh claim to build on (R03).
+func guardHasVerifiedGapClaims(verifiedClaims []models.Claim) error {
+	if len(verifiedClaims) == 0 {
+		return apperrors.NewErrNoVerifiedClaims()
+	}
+	return nil
+}
+
+// guardGapProposalHasSteps refuses an analysis whose steps all lost their citations (R10).
+func guardGapProposalHasSteps(proposal gapProposal) error {
+	if len(proposal.Steps) == 0 {
+		return apperrors.NewErrGapOutputInvalid("steps", "no step cites a verified claim", nil)
+	}
+	return nil
+}
+
+// guardGapsLeftToDecide refuses `forge gaps decide` when research has passed and no gap is open (R24),
+// so nothing restarts research and no later phase is marked stale.
+func guardGapsLeftToDecide(state *models.ProjectState, gapList *models.GapList) error {
+	researchPassed := state.Phases[models.PhaseResearch].Status == models.PhaseStatusPassed
+	if researchPassed && len(gapsToAsk(gapList)) == 0 {
+		return apperrors.NewErrGapsAlreadyDecided()
+	}
+	return nil
+}
+
+// guardGapAnswerIsOption refuses an answer that is not one of the question's options; a confirm question
+// takes yes or no (R21).
+func guardGapAnswerIsOption(question models.Question, value string) error {
+	allowedValues := []string{models.ConfirmAnswerYes, models.ConfirmAnswerNo}
+	if question.Kind != models.QuestionKindConfirm {
+		allowedValues = []string{}
+		for _, option := range question.Options {
+			allowedValues = append(allowedValues, option.Value)
+		}
+	}
+	for _, allowedValue := range allowedValues {
+		if value == allowedValue {
+			return nil
+		}
+	}
+	return apperrors.NewErrInvalidInput(question.ID, fmt.Sprintf("%q is not one of the options", value))
+}
+
+// guardGapRejectReason needs a reject reason that is not blank and at most 500 characters (R18, D07).
+func guardGapRejectReason(questionID string, trimmedReason string) error {
+	if trimmedReason == "" {
+		return apperrors.NewErrInvalidInput(questionID, "is required")
+	}
+	if utf8.RuneCountInString(trimmedReason) > maxGapRejectReasonLength {
+		return apperrors.NewErrInvalidInput(questionID, fmt.Sprintf("must be at most %d characters", maxGapRejectReasonLength))
+	}
+	return nil
+}
