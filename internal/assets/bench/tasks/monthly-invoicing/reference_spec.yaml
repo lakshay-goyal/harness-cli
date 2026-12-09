@@ -1,0 +1,66 @@
+# ForgeBench reference workflow for monthly-invoicing (S59 §4.4). Hidden from Forge during a bench run.
+version: 1
+id: monthly-invoicing
+intent: .forge/intent.yaml
+trigger: { type: schedule, cron: "0 9 1 * *", tz: Europe/Amsterdam }
+schemas:
+  TimeEntry:
+    type: object
+    required: [client_id, hours, rate_eur]
+    properties:
+      client_id: { type: string }
+      hours: { type: number }
+      rate_eur: { type: number }
+  InvoiceDraft:
+    type: object
+    required: [client_id, invoice_number, total_eur, reverse_charge]
+    properties:
+      client_id: { type: string }
+      invoice_number: { type: string }
+      total_eur: { type: number }
+      reverse_charge: { type: boolean }
+  InvoiceResult:
+    type: object
+    required: [invoice_id]
+    properties:
+      invoice_id: { type: string }
+secrets: [TOGGL_TOKEN, STRIPE_API_KEY]
+nodes:
+  - id: hours
+    kind: action
+    uses: mcp:toggl/list_time_entries
+    effects: read
+    out: { schema: TimeEntry }
+    covers: [SC1]
+  - id: build
+    kind: transform
+    in: { entries: hours.out }
+    out: { schema: InvoiceDraft }
+    covers: [SC2]
+  - id: tax_rules
+    kind: check
+    in: { invoice: build.out }
+    rules: [currency_is_eur, reverse_charge_for_eu_business, unique_invoice_number]
+  - id: approve
+    kind: human
+    in: { invoice: build.out }
+    human:
+      channel: email
+      timeout: 72h
+  - id: send
+    kind: action
+    uses: mcp:stripe/send_invoice
+    effects: external_write
+    in: { invoice: build.out }
+    out: { schema: InvoiceResult }
+    idempotency_key: "build.out.invoice_number"
+    replay: unsafe
+    retry: { "on": ["429", "5xx"], max: 3, backoff: exponential }
+    timeout: 30s
+    covers: [SC3]
+edges:
+  - [hours, build]
+  - [build, tax_rules]
+  - [tax_rules, approve]
+  - [approve, send]
+on_error: { notify: intent.failure_policy }
