@@ -5,10 +5,12 @@ import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readdirS
 import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 
-import { maxWindowMilliseconds, parseStart, parseWindow, runSimulationFromArguments } from "./run_simulation.ts";
+import type { LlmRequest } from "../llm_client.ts";
+import { emptyFaultPlan } from "./fault_plan.ts";
+import { maxWindowMilliseconds, parseStart, parseWindow, runSimulation, runSimulationFromArguments } from "./run_simulation.ts";
 import type { SimulationIo } from "./run_simulation.ts";
 import { SimulatedKillError, SimulationError } from "./simulation_errors.ts";
-import type { SimulationRunContext, SimulationTrigger, SimulationWorkflow } from "./simulation_types.ts";
+import type { SimulationOptions, SimulationRunContext, SimulationTrigger, SimulationWorkflow } from "./simulation_types.ts";
 
 const argumentsTemporaryRoot = mkdtempSync(join(tmpdir(), "forge-sim-args-"));
 after(() => {
@@ -353,6 +355,112 @@ test("an output write failure aborts with exit code 1 and an aborted summary att
   assert.notEqual(summary.error, "");
 });
 
+// T63 · R28 · E30: a transcript write that fails inside the attempt still aborts the run, even when the workflow
+// catches the error, repairs the file and returns succeeded; without the driver's own check the run would go on.
+test("a transcript write failure the workflow swallows still aborts the run", async () => {
+  const project = argumentsNewProject();
+  const output = argumentsTestIo();
+  const workflow = {
+    name: "argument_check",
+    version: "v0.0.1",
+    trigger: argumentsDailyTrigger,
+    runs: 0,
+    runOnce: async (context: SimulationRunContext) => {
+      workflow.runs += 1;
+      const transcriptFile = join(argumentsRunFolderOf(context), "transcript.jsonl");
+      const transcriptBefore = readFileSync(transcriptFile, "utf8");
+      rmSync(transcriptFile);
+      mkdirSync(transcriptFile);
+      try {
+        await context.decideApproval({ nodeId: "approve_post", summary: "post the digest" });
+      } catch {
+        // The workflow swallows the failed write on purpose.
+      }
+      rmSync(transcriptFile, { recursive: true });
+      writeFileSync(transcriptFile, transcriptBefore);
+      return { status: "succeeded" as const };
+    },
+  };
+  const argv = ["--simulate", "--window", "2d", "--start", argumentsStart, "--run-id", argumentsRunId, "--project", project];
+
+  const exitCode = await runSimulationFromArguments(argv, workflow, output.io);
+
+  assert.equal(exitCode, 1);
+  assert.equal(workflow.runs, 1);
+  assert.deepEqual(output.stdoutLines, []);
+  assert.equal(output.stderrLines.length, 1);
+  assert.ok(output.stderrLines[0].startsWith("simulation: cannot write transcript.jsonl"), output.stderrLines[0]);
+  const transcriptTypes = argumentsReadTranscript(project, argumentsRunId).map((event) => event.type);
+  assert.deepEqual(transcriptTypes, ["simulation_started", "fire_started"]);
+  const summary = argumentsReadSummary(project, argumentsRunId);
+  assert.equal(summary.status, "aborted");
+});
+
+// T68 · R28, R29: a failed ledger.jsonl write by the S27 gate during a fire aborts the run (exit 1) instead of
+// failing this fire and every later one as uncaught_error.
+test("a failed ledger write during a fire aborts the run", async () => {
+  const project = argumentsNewProject();
+  const output = argumentsTestIo();
+  const workflow = {
+    name: "argument_check",
+    version: "v0.0.1",
+    trigger: argumentsDailyTrigger,
+    runs: 0,
+    runOnce: async (context: SimulationRunContext) => {
+      workflow.runs += 1;
+      mkdirSync(join(argumentsRunFolderOf(context), "ledger.jsonl"));
+      await context.runtime.effectGate.perform({
+        run_id: context.runId,
+        node_id: "publish",
+        connector: "x",
+        operation: "posts.create",
+        effects: "external_write",
+        payload: { text: "week 49 digest" },
+        idempotency_key: `post-${context.runId}`,
+      });
+      return { status: "succeeded" as const };
+    },
+  };
+  const argv = ["--simulate", "--window", "2d", "--start", argumentsStart, "--run-id", argumentsRunId, "--project", project];
+
+  const exitCode = await runSimulationFromArguments(argv, workflow, output.io);
+
+  assert.equal(exitCode, 1);
+  assert.equal(workflow.runs, 1);
+  assert.deepEqual(output.stdoutLines, []);
+  assert.equal(output.stderrLines.length, 1);
+  assert.ok(output.stderrLines[0].startsWith("simulation: cannot write ledger.jsonl"), output.stderrLines[0]);
+  const summary = argumentsReadSummary(project, argumentsRunId);
+  assert.equal(summary.status, "aborted");
+  const transcriptTypes = argumentsReadTranscript(project, argumentsRunId).map((event) => event.type);
+  assert.deepEqual(transcriptTypes, ["simulation_started", "fire_started"]);
+});
+
+// T69 · R18, R28: a fault whose fault_injected event cannot be written is not counted in the aborted summary.
+test("a fault whose event was not written is not counted", async () => {
+  const project = argumentsNewProject();
+  const output = argumentsTestIo();
+  const planFile = join(project, "plan.json");
+  writeFileSync(planFile, JSON.stringify({ schema_version: 1, faults: [{ kind: "429", probability: 1 }] }));
+  const workflow = argumentsWorkflow(argumentsDailyTrigger);
+  workflow.runOnce = async (context: SimulationRunContext) => {
+    workflow.runs += 1;
+    const transcriptFile = join(argumentsRunFolderOf(context), "transcript.jsonl");
+    rmSync(transcriptFile);
+    mkdirSync(transcriptFile);
+    await context.runtime.llm.complete({} as LlmRequest);
+    return { status: "succeeded" as const };
+  };
+
+  const exitCode = await runSimulationFromArguments([...argumentsBaseFlags(project), "--faults", planFile], workflow, output.io);
+
+  assert.equal(exitCode, 1);
+  assert.ok(output.stderrLines[0].startsWith("simulation: cannot write transcript.jsonl"), output.stderrLines[0]);
+  const summary = argumentsReadSummary(project, argumentsRunId);
+  assert.equal(summary.status, "aborted");
+  assert.deepEqual(summary.faults_injected, { "429": 0, timeout: 0, kill: 0 });
+});
+
 // T36 · R30: every exit-2 refusal prints one stderr line, nothing on stdout, and creates no .forge/sim folder.
 describe("refused input prints to stderr only and creates nothing", () => {
   const badPlanFile = join(argumentsTemporaryRoot, "broken_plan.json");
@@ -380,6 +488,69 @@ describe("refused input prints to stderr only and creates nothing", () => {
 
       argumentsExpectRefused(exitCode, output, project, "");
       assert.equal(workflow.runs, 0);
+    });
+  }
+});
+
+// T64 · R10, R30: a workflow export that misses part of the seam is refused as invalid_workflow (exit 2) before anything is written.
+describe("a workflow that misses part of the seam is refused", () => {
+  const cases: Array<{ name: string; change: (workflow: Record<string, unknown>) => void; mustName: string }> = [
+    { name: "no trigger", change: (workflow) => delete workflow.trigger, mustName: "trigger" },
+    { name: "blank name", change: (workflow) => (workflow.name = " "), mustName: "name" },
+    { name: "no version", change: (workflow) => delete workflow.version, mustName: "version" },
+    { name: "runOnce is not a function", change: (workflow) => (workflow.runOnce = "run"), mustName: "runOnce" },
+  ];
+  for (const testCase of cases) {
+    test(testCase.name, async () => {
+      const project = argumentsNewProject();
+      const output = argumentsTestIo();
+      const workflow = argumentsWorkflow(argumentsDailyTrigger);
+      testCase.change(workflow as unknown as Record<string, unknown>);
+
+      const exitCode = await runSimulationFromArguments(argumentsBaseFlags(project), workflow, output.io);
+
+      argumentsExpectRefused(exitCode, output, project, `invalid workflow: ${testCase.mustName}`);
+      assert.equal(workflow.runs, 0);
+    });
+  }
+});
+
+// T65 · R01, R02, R10: runSimulation called directly refuses a bad start, window or event list before anything is written.
+describe("runSimulation refuses bad options without the flag checks", () => {
+  const cases: Array<{ name: string; options: Partial<SimulationOptions>; reason: string }> = [
+    { name: "an Invalid Date start", options: { start: new Date("not a date") }, reason: "invalid_start" },
+    { name: "a zero window", options: { windowMilliseconds: 0 }, reason: "invalid_window" },
+    { name: "a window above 90 days", options: { windowMilliseconds: maxWindowMilliseconds + 1 }, reason: "invalid_window" },
+    {
+      name: "webhook events that are not a list",
+      options: { workflow: argumentsWorkflow({ type: "webhook", events: "x" as unknown as string[], timeZone: "Europe/London" }) },
+      reason: "invalid_workflow",
+    },
+  ];
+  for (const testCase of cases) {
+    test(testCase.name, async () => {
+      const project = argumentsNewProject();
+      const options: SimulationOptions = {
+        workflow: argumentsWorkflow(argumentsDailyTrigger),
+        projectDirectory: project,
+        runId: argumentsRunId,
+        start: new Date(argumentsStart),
+        windowMilliseconds: argumentsDayMilliseconds,
+        windowText: "1d",
+        seed: 1,
+        faultPlan: emptyFaultPlan,
+        ...testCase.options,
+      };
+
+      const running = runSimulation(options);
+
+      await assert.rejects(running, (error: unknown) => {
+        assert.ok(error instanceof SimulationError, `expected SimulationError, got ${String(error)}`);
+        assert.equal(error.reason, testCase.reason);
+        assert.equal(error.exitCode, 2);
+        return true;
+      });
+      assert.equal(existsSync(join(project, ".forge")), false);
     });
   }
 });
