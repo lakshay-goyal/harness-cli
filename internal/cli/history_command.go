@@ -47,6 +47,7 @@ func newHistoryCommand(versionService services.VersionService) *cobra.Command {
 			return nil
 		},
 	}
+	// Flag errors are ErrInvalidInput (exit 2), shared with forge deploy.
 	historyCommand.SetFlagErrorFunc(deployFlagError)
 	return historyCommand
 }
