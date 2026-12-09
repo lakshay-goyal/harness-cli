@@ -63,6 +63,8 @@ func TestAdoptCommandRejectsBadArguments(t *testing.T) {
 	}{
 		{"no arguments", []string{}},
 		{"two arguments", []string{"a.json", "b.json"}},
+		{"unknown flag", []string{"a.json", "--bogus"}},
+		{"bad json flag", []string{"a.json", "--json=maybe"}},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
@@ -73,8 +75,8 @@ func TestAdoptCommandRejectsBadArguments(t *testing.T) {
 			if result.ExitCode != apperrors.ExitCodeInvalidInput {
 				t.Errorf("expected exit 2, got %d with stderr %q", result.ExitCode, result.Stderr)
 			}
-			if !strings.Contains(result.Stderr, "arguments") {
-				t.Errorf("expected the error to name the field arguments, got %q", result.Stderr)
+			if !strings.Contains(result.Stderr, "arguments") && !strings.Contains(result.Stderr, "flags") {
+				t.Errorf("expected the error to name the field arguments or flags, got %q", result.Stderr)
 			}
 			if len(fakeService.requests) != 0 || result.Stdout != "" {
 				t.Errorf("expected no service call and no output, got %d calls and %q", len(fakeService.requests), result.Stdout)

@@ -435,11 +435,11 @@ func TestImportN8nWorkflowMapsEachNodeTypeByTable(t *testing.T) {
 		{name: "http get", nodeType: "n8n-nodes-base.httpRequest", parameters: map[string]any{"method": "GET", "url": "https://api.example.com/v1"},
 			wantKind: "action", wantUses: "mcp:http/get", wantEffects: "read", wantEgress: []string{"api.example.com"}, wantNoSlots: []string{"effects", "uses"}},
 		{name: "http head", nodeType: "n8n-nodes-base.httpRequest", parameters: map[string]any{"method": "HEAD", "url": "https://api.example.com"},
-			wantKind: "action", wantUses: "mcp:http/head", wantEffects: "read"},
+			wantKind: "action", wantUses: "mcp:http/head", wantEffects: "read", wantEgress: []string{"api.example.com"}},
 		{name: "http default method", nodeType: "n8n-nodes-base.httpRequest", parameters: map[string]any{"url": "https://api.example.com/v1"},
-			wantKind: "action", wantUses: "mcp:http/get", wantEffects: "read", wantSlots: []string{"uses"}, wantNoSlots: []string{"effects"}},
+			wantKind: "action", wantUses: "mcp:http/get", wantEffects: "read", wantEgress: []string{"api.example.com"}, wantSlots: []string{"uses"}, wantNoSlots: []string{"effects"}},
 		{name: "http url is an expression", nodeType: "n8n-nodes-base.httpRequest", parameters: map[string]any{"method": "GET", "url": "={{$json.url}}"},
-			wantKind: "action", wantUses: "mcp:http/get", wantEgress: nil, wantFinding: "expression"},
+			wantKind: "action", wantUses: "mcp:http/get", wantEffects: "read", wantEgress: nil, wantFinding: "expression"},
 		{name: "code", nodeType: "n8n-nodes-base.code", parameters: map[string]any{"jsCode": "return items;"},
 			wantKind: "transform", wantSlots: []string{"kind"}, wantFinding: "the code body is not imported"},
 		{name: "wait for webhook", nodeType: "n8n-nodes-base.wait", parameters: map[string]any{"resume": "webhook"},
@@ -593,6 +593,27 @@ func TestImportN8nWorkflowAddsManualTriggerWhenThereIsNone(t *testing.T) {
 	}
 	if edgeSet[[2]string{"manual_trigger", "tidy"}] {
 		t.Errorf("a node with an incoming edge must not be linked to the trigger")
+	}
+}
+
+// An error route target has no trigger edge, so it does not run on every run (R08 with E13 and E24).
+func TestImportN8nWorkflowDoesNotLinkTheTriggerToAnErrorRouteTarget(t *testing.T) {
+	riskyNode := adoptTestNode("Fetch", "n8n-nodes-base.httpRequest", map[string]any{"method": "GET", "url": "https://example.com"})
+	riskyNode["onError"] = "continueErrorOutput"
+	nodes := []map[string]any{riskyNode, adoptTestNode("Done", "n8n-nodes-base.noOp", nil), adoptTestNode("Notify failure", "n8n-nodes-base.noOp", nil)}
+	connections := map[string]any{
+		"Fetch": map[string]any{"main": []any{
+			[]map[string]any{{"node": "Done", "type": "main", "index": 0}},
+			[]map[string]any{{"node": "Notify failure", "type": "main", "index": 0}},
+		}},
+	}
+
+	workflow := adoptTestImport(t, adoptTestExport(t, nodes, connections))
+
+	for _, edge := range workflow.Spec.Edges {
+		if edge[1] == "notify_failure" {
+			t.Errorf("the error route target must have no incoming edge, got %v", workflow.Spec.Edges)
+		}
 	}
 }
 
@@ -930,6 +951,12 @@ func TestImportN8nWorkflowNeverCopiesExpressions(t *testing.T) {
 		}
 		if !adoptTestHasAssumption(workflow.Assumptions, "spec.nodes.subject.uses", "") {
 			t.Errorf("expected the uses slot to be assumed, got %+v", workflow.Assumptions)
+		}
+		if node := adoptTestFindNode(t, workflow, "subject"); node.Effects != "external_write" {
+			t.Errorf("a method that is an expression must fail closed to external_write, got %q", node.Effects)
+		}
+		if !adoptTestHasAssumption(workflow.Assumptions, "spec.nodes.subject.effects", "external_write") {
+			t.Errorf("expected the effects slot to be assumed, got %+v", workflow.Assumptions)
 		}
 	})
 }
