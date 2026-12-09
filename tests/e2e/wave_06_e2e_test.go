@@ -54,8 +54,28 @@ func waveSixRequireNode(t *testing.T) {
 var waveSixBodyNodes = []struct{ id, kind, bodyTS string }{
 	{"draft", "llm", "export function buildPrompt(promptText: string, inputs: Record<string, unknown>): string {\n" +
 		"  return `${promptText.trimEnd()}\\n\\n<<<FORGE_INPUT_DATA\\n${JSON.stringify(inputs, null, 2)}\\nFORGE_INPUT_DATA>>>\\n`;\n}\n"},
-	{"guard", "check", "export async function body(inputs: Record<string, unknown>, context: unknown): Promise<unknown> {\n" +
-		"  return { passed: true, failures: [] };\n}\n"},
+	{"guard", "check", waveSixGuardBodyTS},
+}
+
+// waveSixGuardBodyTS is the guard body: it catches the three known-bad inputs of the guard's verify.mutants
+// (a row already posted, a link on the never-resolving .invalid domain, a banned word) and passes everything else.
+// S39 generates a mutant test that must see each of them caught, so a guard that passes everything fails L1.
+const waveSixGuardBodyTS = "export async function body(inputs: Record<string, unknown>, context: unknown): Promise<unknown> {\n" +
+	"  const draft = (inputs.draft ?? {}) as Record<string, unknown>;\n" +
+	"  const row = (inputs.row ?? {}) as Record<string, unknown>;\n" +
+	"  const text = String(draft.text ?? \"\");\n" +
+	"  const link = String(draft.link ?? \"\");\n" +
+	"  const failures: string[] = [];\n" +
+	"  if (row.status === \"posted\") {\n    failures.push(\"no_duplicate_last_30d\");\n  }\n" +
+	"  if (link.includes(\".invalid\")) {\n    failures.push(\"links_resolve_200\");\n  }\n" +
+	"  if (text.toLowerCase().includes(\"banned\")) {\n    failures.push(\"banned_terms\");\n  }\n" +
+	"  return { passed: failures.length === 0, failures };\n}\n"
+
+// waveSixGuardMutants are the known-bad guard inputs named in the x-posting spec's verify.mutants.
+var waveSixGuardMutants = map[string]map[string]any{
+	"duplicate_post": {"draft": map[string]any{"text": "Fixture post"}, "row": map[string]any{"row_id": "row-1", "text": "Fixture post", "status": "posted", "scheduled_for": "2026-01-01T09:00:00Z"}},
+	"dead_link":      {"draft": map[string]any{"text": "Read this", "link": "https://dead.invalid/post"}, "row": map[string]any{"row_id": "row-2", "text": "Read this", "status": "queued", "scheduled_for": "2026-01-01T09:00:00Z"}},
+	"banned_term":    {"draft": map[string]any{"text": "A banned word"}, "row": map[string]any{"row_id": "row-3", "text": "A banned word", "status": "queued", "scheduled_for": "2026-01-01T09:00:00Z"}},
 }
 
 // waveSixBuildScript returns the design script with one builder entry per body node appended to "core" (S53 section 4.4).
@@ -67,6 +87,14 @@ func waveSixBuildScript(t *testing.T) string {
 		t.Fatalf("could not decode the design script: %v", err)
 	}
 	coreEntries := script["core"].([]any)
+	buildableSpec := waveSixBuildableSpec(t)
+	for _, coreEntry := range coreEntries {
+		result := coreEntry.(map[string]any)["result"].(map[string]any)
+		proposal, isProposal := result["structured_output"].(map[string]any)
+		if isProposal && proposal["spec"] != nil {
+			proposal["spec"] = buildableSpec
+		}
+	}
 	for _, node := range waveSixBodyNodes {
 		promptText := ""
 		if node.kind == "llm" {
@@ -86,29 +114,60 @@ func waveSixBuildScript(t *testing.T) string {
 	return string(encoded)
 }
 
-// waveSixWriteFixtures writes the recorded LLM answers and the one calendar row the simulation reads (D09).
+// waveSixBuildableSpec is the x-posting fixture with the next_post verify block in the forms S39 supports
+// (orchestrator decision on S53): the "<= now()" assert is dropped and the calendar.csv path becomes the bare
+// fixture name "calendar". S05 and S39 stay as written; only the wave-6 journey uses this copy.
+func waveSixBuildableSpec(t *testing.T) *models.WorkflowSpec {
+	t.Helper()
+
+	spec := waveFiveFixtureSpec(t, false)
+	for nodeIndex := range spec.Nodes {
+		if spec.Nodes[nodeIndex].ID != "next_post" {
+			continue
+		}
+		spec.Nodes[nodeIndex].Verify.Assert = []string{"out.status == 'queued'"}
+		spec.Nodes[nodeIndex].Verify.Fixtures = []string{waveSixCalendarFixtureName}
+	}
+	return spec
+}
+
+// waveSixCalendarFixtureName is the bare fixture name that replaces tests/fixtures/calendar.csv.
+const waveSixCalendarFixtureName = "calendar"
+
+// waveSixWriteFixtures writes the recorded LLM answers, the one calendar row the simulation reads (D09) and the
+// next_post recording that S39's generated L1 test reads.
 func waveSixWriteFixtures(t *testing.T, workingDirectory string) {
 	t.Helper()
 
 	llmResponses := []map[string]any{}
 	for index := 1; index <= 20; index++ {
 		llmResponses = append(llmResponses, map[string]any{
-			"text": "post", "json": map[string]any{"text": fmt.Sprintf("Fixture post number %d", index)},
+			"text": "post", "json": map[string]any{"text": fmt.Sprintf("Fixture post number %d", index), "link": fmt.Sprintf("https://example.com/posts/%d", index)},
 			"model": "fixture", "stopReason": "end_turn", "inputTokens": 10, "outputTokens": 10})
 	}
 	connectorFixtures := map[string]any{"schema_version": 1, "connector": "google-sheets", "calls": []any{
 		map[string]any{"operation": "read_rows", "repeat": true, "result": map[string]any{
 			"row_id": "row-1", "text": "Hello", "status": "queued", "scheduled_for": "2026-01-01T09:00:00Z"}},
 	}}
-	for fileName, content := range map[string]any{"llm_responses.json": llmResponses, "connector_responses.json": connectorFixtures} {
+	// The next_post recording is the one S39 generates an L1 test for (bare name "calendar", orchestrator decision).
+	calendarRecording := filepath.Join("next_post", "recorded", waveSixCalendarFixtureName+".json")
+	fixtureFiles := map[string]any{"llm_responses.json": llmResponses, "connector_responses.json": connectorFixtures,
+		calendarRecording: connectorFixtures}
+	// Filled guard mutants: S39 keeps a fixture that exists, so its generated mutant test reads these inputs.
+	for mutantName, inputs := range waveSixGuardMutants {
+		fixtureFiles[filepath.Join("guard", "mutants", mutantName+".json")] = map[string]any{
+			"schema_version": 1, "node_id": "guard", "name": mutantName, "inputs": inputs}
+	}
+	for fileName, content := range fixtureFiles {
 		encoded, err := json.MarshalIndent(content, "", "  ")
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := os.MkdirAll(filepath.Join(workingDirectory, "tests", "fixtures"), 0o755); err != nil {
+		fixturePath := filepath.Join(workingDirectory, "tests", "fixtures", fileName)
+		if err := os.MkdirAll(filepath.Dir(fixturePath), 0o755); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(filepath.Join(workingDirectory, "tests", "fixtures", fileName), encoded, 0o644); err != nil {
+		if err := os.WriteFile(fixturePath, encoded, 0o644); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -419,6 +478,18 @@ func TestAcceptRejectedBlocksTheSimulatePhase(t *testing.T) {
 	}
 }
 
+// waveSixCanonicalReportJSON is the canonical test report (schema_version 1) encoded exactly the way the S21
+// report repository's SaveReport writes it, so FindLatestReport reads it back (orchestrator decision on S53 T14).
+func waveSixCanonicalReportJSON(t *testing.T) string {
+	t.Helper()
+
+	encoded, err := json.MarshalIndent(testutil.NewTestVerifyReport(), "", "  ")
+	if err != nil {
+		t.Fatalf("could not encode the canonical report: %v", err)
+	}
+	return string(encoded)
+}
+
 // S53 T14 (R13, E40): forge report writes an HTML page for the latest report; with no report it exits 3.
 func TestReportWritesAnHTMLPageForTheLatestReport(t *testing.T) {
 	workingDirectory := t.TempDir()
@@ -428,7 +499,7 @@ func TestReportWritesAnHTMLPageForTheLatestReport(t *testing.T) {
 	if exitCode != 3 || !strings.Contains(errorOutput, "reports") {
 		t.Errorf("without a report expected exit 3 naming reports, got %d: %s", exitCode, errorOutput)
 	}
-	waveSixWriteForgeSubfolderFile(t, workingDirectory, filepath.Join("reports", "verify-2026-11-28T09-00.json"), testutil.PRDVerifyReportExampleJSON)
+	waveSixWriteForgeSubfolderFile(t, workingDirectory, filepath.Join("reports", "verify-2026-11-28T09-00.json"), waveSixCanonicalReportJSON(t))
 
 	waveFiveRunExpecting(t, workingDirectory, environment, 0, "report")
 
