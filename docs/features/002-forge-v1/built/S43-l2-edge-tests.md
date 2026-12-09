@@ -29,3 +29,14 @@ control edges gives layer `unknown`.
 go test ./internal/services/ ./internal/assets/ -run 'Edge|ParseOutputBinding|CheckEdgeCompatibility'
 node --test internal/assets/typescript/tests/edges/edge_harness.test.ts
 ```
+
+## Review fixes
+- Node ids are checked against S05's `nodeIDPattern` before an edge is tested; an unsafe id fails the edge and no file is written.
+- Bindings are parsed with S05's `bindingPattern` (no second regex).
+- uri and email samples follow minLength and maxLength; date-time with a length rule stays unsatisfiable.
+- The note `tested <n> data edges` counts only edges whose test file was run.
+
+## Checks
+- passed: fmt-check, vet, build, test, test-race, test-e2e, test-sidecars, test-runtime, cover (total 91.7% at review time)
+- not run: lint (golangci-lint is not installed)
+- not written here: T23 e2e (owned by S45)

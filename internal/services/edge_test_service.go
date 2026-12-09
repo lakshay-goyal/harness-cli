@@ -109,6 +109,7 @@ type edgePlan struct {
 	compatibility EdgeCompatibility
 	result        models.EdgeResult
 	testable      bool
+	ran           bool // the test file was run (the runner answered)
 }
 
 // RunEdgeTests checks every edge of the spec: first the static schema check, then the TypeScript data-flow test.
@@ -249,12 +250,14 @@ func (service *edgeTestService) writeAndRunOneEdge(ctx context.Context, spec *mo
 		edgeMarkPlanAsInfra(plan, edgeRunAssertionText, "cannot run "+testFilePath+": "+runError.Error())
 		return nil
 	}
+	plan.ran = true
 	edgeApplyRunResult(plan, runResult)
 	return nil
 }
 
 // buildEdgeTestFile puts the edge case JSON into the test template (the one marker is replaced once).
 func (service *edgeTestService) buildEdgeTestFile(spec *models.WorkflowSpec, compatibility EdgeCompatibility) ([]byte, error) {
+	// This cannot fail in practice (the case holds only strings, numbers, lists and maps), but errors are never ignored.
 	caseJSON, err := json.MarshalIndent(service.buildEdgeCase(spec, compatibility), "", "  ")
 	if err != nil {
 		return nil, err
@@ -286,7 +289,7 @@ func (service *edgeTestService) buildLayer(plans []*edgePlan, notes []string, no
 	for _, plan := range plans {
 		layer.Edges = append(layer.Edges, plan.result)
 		statuses = append(statuses, plan.result.Status)
-		if plan.compatibility.DataEdge && plan.compatibility.Status != models.CheckStatusFail {
+		if plan.ran {
 			testedEdges++
 		}
 	}
