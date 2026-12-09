@@ -263,7 +263,14 @@ test("a missing MCP package gives an install hint", async () => {
   });
 });
 
-// T27 · R30 · E32, E33
+// connectorCircularInput is a plain object that holds itself, so it cannot be written as JSON.
+function connectorCircularInput(): unknown {
+  const input: Record<string, unknown> = { text: "hi" };
+  input.self = input;
+  return input;
+}
+
+// T27 · R30 · E32, E33; review F02: an object that cannot be written as JSON is invalid_input too
 test("MCP tool errors and bad inputs fail without leaking tool text", async (t) => {
   await t.test("a tool error is tool_error without the tool text", async () => {
     const fakeSdk = connectorFakeSdk({ callToolResult: { isError: true, content: [{ type: "text", text: "secret-ish detail" }] } });
@@ -284,6 +291,8 @@ test("MCP tool errors and bad inputs fail without leaking tool text", async (t) 
     { name: "an array", input: [1, 2] as unknown },
     { name: "a string", input: "x" as unknown },
     { name: "null", input: null as unknown },
+    { name: "a BigInt member", input: { n: 1n } as unknown },
+    { name: "a circular object", input: connectorCircularInput() },
   ];
   for (const badInput of badInputs) {
     await t.test(`${badInput.name} input is invalid_input and never sent`, async () => {

@@ -286,6 +286,16 @@ test("the output size limit counts UTF-8 bytes at the boundary", async (t) => {
 
     assert.deepEqual(span.output, { truncated: true, bytes: Buffer.byteLength(outputJson, "utf8"), sha256: traceSha256(outputJson) });
   });
+
+  // review F07: error_code belongs to a span with status error only.
+  for (const status of ["ok", "skipped"] as const) {
+    await t.test(`a leftover error_code is dropped from a span with status ${status}`, () => {
+      const span = finishSpan(traceOpenDraftSpan(traceFixedNow), { status, output: null, cost_usd: 0, error_code: "connector_call_failed" }, traceFixedNow);
+
+      assert.equal(span.status, status);
+      assert.equal(Object.hasOwn(span, "error_code"), false);
+    });
+  }
 });
 
 // T82 · R04, R22, R24 · finder EC37: spans and run records with bad ids or fields

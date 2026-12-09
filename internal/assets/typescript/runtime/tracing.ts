@@ -143,7 +143,8 @@ export function finishSpan(open: OpenSpan, result: SpanFinishDetails, now: () =>
     version: open.version,
     status: result.status,
   };
-  if (result.error_code !== undefined) {
+  // error_code describes a failure, so a span that did not fail never carries one (§4.4).
+  if (result.status === "error" && result.error_code !== undefined) {
     span.error_code = result.error_code;
   }
   return span;

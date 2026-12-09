@@ -53,13 +53,13 @@ an S26 module or an npm package statically; the MCP SDK is loaded by dynamic `im
 | `approvals/<run-id>.json` | human nodes (and S51's Go side) | atomic write |
 
 ## Tests
-`node --test` in `internal/assets/typescript/runtime/`: 8 test files, 284 test cases, all passing on Node 24.22
-(manifest rows T01–T49 and T51–T84 green; T50 is an e2e row handed to wire-wave-5, S45). TypeScript type checking
+`node --test` in `internal/assets/typescript/runtime/`: 8 test files, 292 test cases, all passing on Node 24.22
+(manifest rows T01–T49 and T51–T84 green, plus T85 from review finding F01; T50 is an e2e row handed to wire-wave-5, S45). TypeScript type checking
 (`tsc`) did not run: no TypeScript compiler is installed and the runtime folder has no `package.json` (NOT RUN).
 
 ## How to try it
 ```bash
 cd internal/assets/typescript/runtime
-node --test              # 284 tests
+node --test              # 292 tests
 cd - && make test-runtime   # prints "typescript-runtime: passed", or NOT RUN when node < 22.18
 ```
