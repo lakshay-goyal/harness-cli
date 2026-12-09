@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"harness_cli/internal/adapters"
 	"harness_cli/internal/app"
@@ -16,6 +17,7 @@ import (
 	"harness_cli/internal/models"
 	"harness_cli/internal/repositories"
 	"harness_cli/internal/requests"
+	"harness_cli/internal/services"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
 )
@@ -933,5 +935,213 @@ func TestEarlierWaveCommandsStillRegisteredAfterWaveSix(t *testing.T) {
 		if err != nil || found == nil || found.Name() != path[len(path)-1] {
 			t.Errorf("expected command for path %v, got %v (error %v)", path, found, err)
 		}
+	}
+}
+
+// waveSevenReadOnlySpecYAML is a two-node read-only transform spec: the S54 fast path takes it (L0 only).
+const waveSevenReadOnlySpecYAML = `version: 1
+id: read-only-digest
+intent: .forge/intent.yaml
+trigger: { type: schedule, cron: "0 9 * * 1-5", tz: Europe/London }
+schemas:
+  Rows:
+    type: object
+    required: [count]
+    properties:
+      count: { type: integer }
+nodes:
+  - id: load
+    kind: transform
+    effects: none
+    out: { schema: Rows }
+    covers: [SC1]
+    verify:
+      fixtures: [tests/fixtures/rows.json]
+      assert: ["out.count >= 0"]
+  - id: shape
+    kind: transform
+    effects: none
+    in: { rows: load.out }
+    out: { schema: Rows }
+    covers: [SC1]
+    verify:
+      fixtures: [tests/fixtures/rows.json]
+      assert: ["out.count >= 0"]
+edges:
+  - [load, shape]
+`
+
+// waveSevenNewAppWithBuiltReadOnlyProject builds the App on memory stores holding a read-only spec, a signed intent
+// with one criterion and no irreversible action, and every phase up to build passed (S54 fast path, R03).
+func waveSevenNewAppWithBuiltReadOnlyProject(t *testing.T) (*app.App, storage.FileStore, storage.FileStore) {
+	t.Helper()
+
+	forgeFileStore := storage.NewMemoryFileStore()
+	projectFileStore := storage.NewMemoryFileStore()
+	if err := forgeFileStore.WriteFile("spec.yaml", []byte(waveSevenReadOnlySpecYAML)); err != nil {
+		t.Fatalf("could not write the spec: %v", err)
+	}
+	intentRepository := repositories.NewIntentRepository(forgeFileStore)
+	intent := testutil.NewXPostingIntent()
+	intent.IrreversibleActions = nil
+	intent.SuccessCriteria = intent.SuccessCriteria[:1]
+	contentHash, err := services.NewIntentService(intentRepository, testutil.DiscardLogger()).IntentHash(intent)
+	if err != nil {
+		t.Fatalf("could not hash the intent: %v", err)
+	}
+	intent.Signature = &models.IntentSignature{SignedBy: "user", SignedAt: time.Now().UTC(), ContentHash: contentHash}
+	if err := intentRepository.SaveIntent(intent); err != nil {
+		t.Fatalf("could not save the intent: %v", err)
+	}
+	projectRepository := repositories.NewProjectRepository(forgeFileStore)
+	projectService := services.NewProjectService(projectRepository, testutil.DiscardLogger(), time.Now)
+	if _, err := projectService.InitProject(requests.InitProjectRequest{Name: "demo", Goal: "digest rows"}); err != nil {
+		t.Fatalf("could not init the project: %v", err)
+	}
+	phaseService := services.NewPhaseService(projectRepository, repositories.NewAuditRepository(forgeFileStore), testutil.DiscardLogger(), time.Now)
+	for _, phaseGate := range models.PipelinePhases() {
+		if phaseGate.Phase == models.PhaseVerify {
+			break
+		}
+		waveSevenPassPhase(t, phaseService, phaseGate)
+	}
+	application, err := app.NewAppWithDependencies(config.Config{}, forgeFileStore, projectFileStore, testutil.DiscardLogger())
+	if err != nil {
+		t.Fatalf("could not build the test app: %v", err)
+	}
+	return application, forgeFileStore, projectFileStore
+}
+
+// waveSevenPassPhase starts a phase, approves its gate as the user and completes it.
+func waveSevenPassPhase(t *testing.T, phaseService services.PhaseService, phaseGate models.PhaseGate) {
+	t.Helper()
+
+	if err := phaseService.StartPhase(phaseGate.Phase); err != nil {
+		t.Fatalf("could not start %s: %v", phaseGate.Phase, err)
+	}
+	gate := models.GateRecord{Gate: phaseGate.Gate, Decision: models.GateDecisionApproved, DecidedBy: models.GateDeciderUser, DecidedAt: time.Now().UTC()}
+	if err := phaseService.RecordGate(gate); err != nil {
+		t.Fatalf("could not record gate %s: %v", phaseGate.Gate, err)
+	}
+	if err := phaseService.CompletePhase(phaseGate.Phase); err != nil {
+		t.Fatalf("could not complete %s: %v", phaseGate.Phase, err)
+	}
+}
+
+// S61 T01 (R01, R02, R06, R07, R08, R10): the App builds the four wave 7 services.
+func TestNewAppWithDependenciesBuildsEveryWaveSevenService(t *testing.T) {
+	t.Setenv("FORGE_CORE", "scripted")
+	t.Setenv("FORGE_DEPLOYER", "fake")
+
+	application, err := app.NewAppWithDependencies(config.Config{}, storage.NewMemoryFileStore(), storage.NewMemoryFileStore(), testutil.DiscardLogger())
+
+	if err != nil {
+		t.Fatalf("expected no error, got %v", err)
+	}
+	if application.VerifyService == nil || application.MonitorService == nil ||
+		application.VersionService == nil || application.RecipePromotionService == nil {
+		t.Errorf("a wave 7 service is nil: verify %v, monitor %v, version %v, promotion %v",
+			application.VerifyService, application.MonitorService, application.VersionService, application.RecipePromotionService)
+	}
+}
+
+// S61 T02 (R06, E04): a bad FORGE_DEPLOY_RUN_TIMEOUT never stops start-up; the monitor service is still built.
+func TestAppBuildsWithABadDeployRunTimeoutForMonitors(t *testing.T) {
+	t.Setenv("FORGE_CORE", "scripted")
+	t.Setenv("FORGE_DEPLOYER", "fake")
+	t.Setenv("FORGE_DEPLOY_RUN_TIMEOUT", "abc")
+
+	application, err := app.NewAppWithDependencies(config.Config{}, storage.NewMemoryFileStore(), storage.NewMemoryFileStore(), testutil.DiscardLogger())
+
+	if err != nil {
+		t.Fatalf("expected the app to build, got %v", err)
+	}
+	if application.MonitorService == nil {
+		t.Error("expected a monitor service")
+	}
+	if application.VerifyService == nil {
+		t.Error("expected a verify service")
+	}
+}
+
+// S61 T03 (R05, E01): an unknown compile target lists the three targets in sorted order.
+func TestCompileListsEveryTarget(t *testing.T) {
+	application := waveThreeNewAppWithXPostingProject(t, 15)
+
+	result := runForge(application, "compile", "--target", "nope")
+
+	if result.exitCode != apperrors.ExitCodeInvalidInput {
+		t.Errorf("expected exit %d, got %d: %s", apperrors.ExitCodeInvalidInput, result.exitCode, result.errorOutput)
+	}
+	if !strings.Contains(result.errorOutput, "known targets: agent-sdk, n8n, typescript") {
+		t.Errorf("expected the sorted target list in %q", result.errorOutput)
+	}
+}
+
+// S61 T04 (R09, D10, E34, E35): the four wave 7 commands and recipes promote resolve once; recipes keeps list and show.
+func TestRootCommandRegistersWaveSevenCommands(t *testing.T) {
+	rootCommand := NewRootCommand(newTestApp(t))
+
+	paths := [][]string{{"verify"}, {"monitor"}, {"history"}, {"rollback"}, {"recipes", "promote"}, {"recipes", "list"}, {"recipes", "show"}}
+	for _, path := range paths {
+		found, _, err := rootCommand.Find(path)
+		wantName := path[len(path)-1]
+		if err != nil || found == nil || found.Name() != wantName {
+			t.Fatalf("expected command %q for path %v, got %v (error %v)", wantName, path, found, err)
+		}
+	}
+	promoteCommand, _, _ := rootCommand.Find([]string{"recipes", "promote"})
+	if promoteCommand.Parent() == nil || promoteCommand.Parent().Name() != "recipes" {
+		t.Errorf("expected promote to be a child of recipes, got parent %v", promoteCommand.Parent())
+	}
+	rootNameCounts := map[string]int{}
+	for _, child := range rootCommand.Commands() {
+		rootNameCounts[child.Name()]++
+	}
+	for _, name := range []string{"verify", "monitor", "history", "rollback", "recipes", "compile", "runs"} {
+		if rootNameCounts[name] != 1 {
+			t.Errorf("expected exactly one root command %q, got %d", name, rootNameCounts[name])
+		}
+	}
+}
+
+// S61 T05 (R03, E06 happy path): forge verify through the App writes the HTML page into the project store.
+func TestVerifyThroughTheAppWritesTheHTMLPage(t *testing.T) {
+	application, _, projectFileStore := waveSevenNewAppWithBuiltReadOnlyProject(t)
+
+	result := runForge(application, "verify")
+
+	if result.exitCode != apperrors.ExitCodeSuccess {
+		t.Fatalf("expected exit 0, got %d: %s", result.exitCode, result.errorOutput)
+	}
+	reportFiles, err := projectFileStore.ListFiles("reports")
+	if err != nil {
+		t.Fatalf("could not list the project reports folder: %v", err)
+	}
+	pageCount := 0
+	for _, reportFile := range reportFiles {
+		if strings.HasPrefix(filepath.Base(reportFile), "verify-") && strings.HasSuffix(reportFile, ".html") {
+			pageCount++
+		}
+	}
+	if pageCount != 1 {
+		t.Errorf("expected one reports/verify-*.html page, got %d in %v", pageCount, reportFiles)
+	}
+}
+
+// S61 T22 (R14, E13): a bad FORGE_SIDECAR_TIMEOUT leaves the agent eval runner nil; the App and forge version still work.
+func TestAppBuildsWithABadSidecarSettingAndNoAgentEvalRunner(t *testing.T) {
+	t.Setenv("FORGE_SIDECAR_TIMEOUT", "abc")
+
+	application, err := app.NewAppWithDependencies(config.Config{}, storage.NewMemoryFileStore(), storage.NewMemoryFileStore(), testutil.DiscardLogger())
+
+	if err != nil {
+		t.Fatalf("expected the app to build, got %v", err)
+	}
+	if application.VerifyService == nil {
+		t.Error("expected a verify service")
+	}
+	if versionResult := runForge(application, "version"); versionResult.exitCode != 0 {
+		t.Errorf("forge version must still work, got exit %d: %s", versionResult.exitCode, versionResult.errorOutput)
 	}
 }
