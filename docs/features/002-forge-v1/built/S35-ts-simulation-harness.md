@@ -44,12 +44,33 @@ Every refusal or abort prints one `simulation: <message>` line to stderr and not
   `timeout_seconds` (default 30) and throws S26 `TimeoutError`. Neither reaches the wrapped object.
 - A kill lets the call finish, then throws `SimulatedKillError`; every later call, `begin`, `commit`, `performOnce`
   and `decideApproval` of that attempt throws it too. A killed attempt is restarted (same fire run id), whatever
-  `runOnce` returned; a third kill fails the fire as `restart_limit`.
+  `runOnce` returned; a third kill fails the fire as `restart_limit`. The injector keeps every started call with its
+  own number, so a kill stays bound to its call when calls overlap (`Promise.all`); `afterCall` takes the newest
+  started call at the same site, so a call whose inner method failed never takes the kill. Two overlapping calls to
+  the same connector and operation cannot be told apart (the §4.4 `afterCall(site)` signature carries no call
+  number); S34 runs nodes one at a time. A call that finishes after the kill throws the kill too.
 - Fire outcomes: `succeeded`; `workflow_failed` (runOnce returned failed); `retry_exhausted` / `unresolved` (thrown
   error named `RetryExhaustedError` / `IdempotencyError`); `uncaught_error` (anything else, odd results and
   non-Error values included). Messages are `<name>: <message>` cut to 300 characters.
 - A failed transcript write, a failed ledger read or a failed summary write aborts the run (exit 1) and tries once to
-  write `summary.json` with `status: "aborted"`; no `.tmp` file is left behind.
+  write `summary.json` with `status: "aborted"`; no `.tmp` file is left behind. A failed transcript write the
+  workflow catches still aborts the run (the driver keeps it as the run's output error). A failed S27 write to a file
+  in the run folder (`RuntimeFileError` `write_failed` on `ledger.jsonl` or `idempotency.jsonl`, matched by name)
+  that reaches the driver also aborts the run as `cannot write <file>: …`, instead of failing every later fire.
+- A workflow export that misses part of the seam (no `trigger`, blank `name` or `version`, `runOnce` not a function)
+  is refused as `invalid_workflow` (exit 2) before anything is written.
+- Order at the end of a run follows spec §4.3: ledger stats → `simulation_finished` → `summary.json`. If the summary
+  write then fails, the transcript's last line says `completed` while the run aborts (exit 1, `summary.json` attempt
+  with `status: "aborted"`); readers (S44, S48, S49) trust the exit code and `summary.json`, not the transcript's last
+  line. A fault is counted in `faults_injected` only after its `fault_injected` event is written.
+- `summary.json` is written by the driver's own atomic writer, not S27's `writeJsonFileAtomically`: the S27 helper
+  writes compact JSON and §4.6 needs two-space JSON plus `\n`. The temp file `summary.json.tmp` is opened with `wx`
+  (never over an existing file), fsynced and renamed.
+- The sample workflow of spec §5 row 14 is not a separate `sample_workflow_fixture.ts`: it is `runSampleWorkflow`
+  inside `run_simulation.test.ts`, because every non-test `sim/*.ts` file is copied into generated projects.
+- `run_simulation.test.ts` imports `node:child_process` (beyond spec D16's list) for T57 only: running the suite in a
+  child Node with another `TZ` is the only way to prove outputs do not depend on the local time zone.
+- Shared constants come from one place: `nodeIdPattern` from S27 `ledger.ts`, `maxSeed` from `fault_plan.ts`.
 - Same workflow, fixtures, plan, seed, run id and start → byte-identical `transcript.jsonl`, `summary.json` and
   `ledger.jsonl`, under any local time zone.
 
@@ -65,14 +86,14 @@ Every refusal or abort prints one `simulation: <message>` line to stderr and not
 | `tests/fixtures/connector_responses.json` (read) | user / S39 | one S27 `ConnectorFixtureFile`; missing = no fixtures, every read fails closed |
 
 ## Tests
-`node --test` in `internal/assets/typescript/runtime/`: 6 sim test files, 181 test cases, all passing on Node 24.22
-(manifest rows T01–T38 and T41–T62 green; T39 and T40 are e2e rows handed to wire-wave-5, S45). The whole runtime
-suite has 602 passing tests, from the runtime folder and from `/`. TypeScript type checking (`tsc`) did not run: no
+`node --test` in `internal/assets/typescript/runtime/`: 6 sim test files, 194 test cases, all passing on Node 24.22
+(manifest rows T01–T38 and T41–T62 green, plus review rows T63–T69; T39 and T40 are e2e rows handed to
+wire-wave-5, S45). The whole runtime suite has 615 passing tests, from the runtime folder and from `/`. TypeScript type checking (`tsc`) did not run: no
 TypeScript compiler is installed and the runtime folder has no `package.json` (NOT RUN).
 
 ## How to try it
 ```bash
 cd internal/assets/typescript/runtime
-node --test sim/*.test.ts     # 181 tests
+node --test sim/*.test.ts     # 194 tests
 cd - && make test-runtime     # prints "typescript-runtime: passed", or NOT RUN when node < 22.18
 ```

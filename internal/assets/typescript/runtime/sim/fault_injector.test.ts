@@ -245,3 +245,40 @@ test("a kill rule on a call that never happens never fires", () => {
   assert.equal(underTest.injector.isKilled(), false);
   assert.deepEqual(underTest.events, []);
 });
+
+// T66 · R19, R20: with calls side by side (Promise.all) a kill stays bound to its own call number.
+test("a kill stays bound to its own call when calls overlap", () => {
+  const killFirst = injectorBuild([{ kind: "kill", fire: 1, call: 1 }], 1, 1);
+  const killSecond = injectorBuild([{ kind: "kill", fire: 1, call: 2 }], 1, 1);
+
+  killFirst.injector.beforeCall(injectorReadSite);
+  killFirst.injector.beforeCall(injectorWriteSite);
+  assert.throws(() => killFirst.injector.afterCall(injectorReadSite), injectorIsKillError(1, 1, 1));
+  assert.throws(() => killFirst.injector.afterCall(injectorWriteSite), injectorIsKillError(1, 1, 1));
+  killSecond.injector.beforeCall(injectorReadSite);
+  killSecond.injector.beforeCall(injectorWriteSite);
+  killSecond.injector.afterCall(injectorReadSite);
+  const killedAfterFirstCallFinished = killSecond.injector.isKilled();
+  assert.throws(() => killSecond.injector.afterCall(injectorWriteSite), injectorIsKillError(1, 1, 2));
+
+  assert.equal(killFirst.injector.isKilled(), true);
+  assert.deepEqual(
+    killFirst.events.map((event) => event.data.call),
+    [1],
+  );
+  assert.equal(killedAfterFirstCallFinished, false);
+  assert.equal(killSecond.events[0].data.call, 2);
+  assert.equal(killSecond.events[0].data.connector, "x");
+});
+
+// T67 · R19: a kill picked for a call whose inner method failed (afterCall skipped) never lands on a later call.
+test("a kill on a failed call never lands on the next call", () => {
+  const underTest = injectorBuild([{ kind: "kill", fire: 1, call: 1 }], 1, 1);
+
+  underTest.injector.beforeCall(injectorWriteSite);
+  underTest.injector.beforeCall(injectorWriteSite);
+  underTest.injector.afterCall(injectorWriteSite);
+
+  assert.equal(underTest.injector.isKilled(), false);
+  assert.deepEqual(underTest.events, []);
+});
