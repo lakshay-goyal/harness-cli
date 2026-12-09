@@ -31,6 +31,7 @@ const (
 	researchParentFolderMark  = ".."
 	researchWebSearchToolName = "WebSearch"
 	researchWebFetchToolName  = "WebFetch"
+	facetsNotStagedReason     = "facets_not_staged"
 )
 
 // researchPublishedDatePattern is a publication date: YYYY-MM or YYYY-MM-DD.
@@ -88,14 +89,14 @@ func (service *researchFacetService) guardResearchIntentSigned(intent *models.In
 	if err != nil {
 		return err
 	}
-	if latestIntentSignedDecision(state.Gates) != models.GateDecisionApproved {
+	if latestResearchIntentSignedDecision(state.Gates) != models.GateDecisionApproved {
 		return apperrors.NewErrResearchIntentNotSigned("gate intent_signed is not approved")
 	}
 	return nil
 }
 
-// latestIntentSignedDecision returns the last intent_signed decision (gates are oldest first), or "".
-func latestIntentSignedDecision(gates []models.GateRecord) string {
+// latestResearchIntentSignedDecision returns the last intent_signed decision (gates are oldest first), or "".
+func latestResearchIntentSignedDecision(gates []models.GateRecord) string {
 	latestDecision := ""
 	for _, gate := range gates {
 		if gate.Gate == models.GateIntentSigned {
@@ -244,6 +245,18 @@ func guardFacetRunsSucceeded(ctx context.Context, progress *models.FacetProgress
 	}
 	if len(failedFacets) > 0 {
 		return apperrors.NewErrResearchFacetsFailed(failedFacets, failureReasons)
+	}
+	return nil
+}
+
+// guardAllFacetsStagedOrAppended allows the append only when all six facets are staged or appended, so
+// claims.jsonl never holds half a research run (D06).
+func guardAllFacetsStagedOrAppended(progress *models.FacetProgress) error {
+	for _, record := range progress.Facets {
+		if record.Status != models.FacetStatusStaged && record.Status != models.FacetStatusAppended {
+			return apperrors.NewErrResearchInternal(facetsNotStagedReason,
+				errors.New("facet "+record.Facet+" is "+record.Status+", not staged or appended"))
+		}
 	}
 	return nil
 }

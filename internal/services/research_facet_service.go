@@ -32,6 +32,8 @@ const (
 	researchRunIDRandomBytes        = 3
 	researchClaimIDPrefix           = "C"
 	unknownResearchErrorCode        = "unknown"
+	// facetResetFileNames names both places ResetFacets deletes from, since the failing file is not known.
+	facetResetFileNames = repositories.FacetProgressFile + " and " + repositories.FacetOutputDirectory
 )
 
 // Facet failure codes and the fixed failure reason (spec S30 §4.4). Stop reasons are used as codes too.
@@ -60,8 +62,8 @@ const (
 	facetPromptToolLine        = "Use WebSearch to find sources and WebFetch to read them. Spend about 5 to 15 tool calls."
 	facetPromptSourcesLine     = "Prefer primary sources such as official API documentation or the text of the law. Copy each quote exactly as it appears on the page."
 	facetPromptAnswerLine      = "Answer only with JSON that matches the given schema."
-	intentDataOpenTag          = "<intent_data>"
-	intentDataCloseTag         = "</intent_data>"
+	researchIntentDataOpenTag  = "<intent_data>"
+	researchIntentDataCloseTag = "</intent_data>"
 )
 
 // ResearchFacetService runs the six research facets and appends their claims to research/claims.jsonl.
@@ -108,6 +110,7 @@ type researchFacetService struct {
 type facetRun struct {
 	service       *researchFacetService
 	facet         string
+	recordIndex   int // position of this facet's record in progress.Facets
 	request       adapters.AgentRunRequest
 	retrievedDate string             // today's UTC date, given to every source of this run's claims
 	cancelAll     context.CancelFunc // cancels the shared worker context (R11)
@@ -214,7 +217,10 @@ func (service *researchFacetService) RunFacets(ctx context.Context, intent *mode
 	if err := guardFacetRunsSucceeded(ctx, progress, runs); err != nil {
 		return nil, service.logResearchFailure(err)
 	}
-	// 12. Give the staged claims their ids and append them to claims.jsonl.
+	// 12. Once all six facets are staged, give the staged claims their ids and append them to claims.jsonl.
+	if err := guardAllFacetsStagedOrAppended(progress); err != nil {
+		return nil, service.logResearchFailure(err)
+	}
 	if err := service.appendStagedClaims(progress); err != nil {
 		return nil, service.logResearchFailure(err)
 	}
@@ -227,7 +233,7 @@ func (service *researchFacetService) RunFacets(ctx context.Context, intent *mode
 func (service *researchFacetService) ResetFacets() error {
 	// 1. Delete facets.json and every staged output.
 	if err := service.facetProgressRepository.DeleteFacetProgress(); err != nil {
-		return service.logResearchFailure(apperrors.NewErrSavingFacetProgress(repositories.FacetProgressFile, err))
+		return service.logResearchFailure(apperrors.NewErrSavingFacetProgress(facetResetFileNames, err))
 	}
 	// 2. Replace claims.jsonl with an empty file.
 	if err := service.researchRepository.ReplaceClaims([]models.Claim{}); err != nil {
@@ -400,7 +406,7 @@ func (service *researchFacetService) planFacetRuns(progress *models.FacetProgres
 		markFacetRunning(record, runID, now)
 		prompt := buildFacetPrompt(record.Facet, intentDataBlock, today)
 		request := service.buildFacetRequest(runID, prompt, researcher)
-		runs = append(runs, &facetRun{service: service, facet: record.Facet, request: request, retrievedDate: today, events: &facetEventBuffer{}})
+		runs = append(runs, &facetRun{service: service, facet: record.Facet, recordIndex: index, request: request, retrievedDate: today, events: &facetEventBuffer{}})
 	}
 	if len(runs) == 0 {
 		return runs, nil
@@ -446,7 +452,7 @@ func buildIntentDataBlock(intent *models.IntentContract) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return intentDataOpenTag + string(data) + intentDataCloseTag, nil
+	return researchIntentDataOpenTag + string(data) + researchIntentDataCloseTag, nil
 }
 
 // buildFacetPrompt writes the task prompt of one facet (spec S30 §4.6), one instruction per line.
@@ -533,7 +539,21 @@ func (service *researchFacetService) runFacetWorkers(ctx context.Context, runs [
 	}
 	// Every worker returns nil and keeps its outcome in its own result. A task RunBounded skipped after a
 	// cancel keeps an empty result, so its facet goes back to pending; the cancel itself is checked in step 11.
-	RunBounded(workerContext, tasks, researchFacetWorkerLimit)
+	taskErrors := RunBounded(workerContext, tasks, researchFacetWorkerLimit)
+	for index, taskError := range taskErrors {
+		runs[index].recordTaskError(taskError)
+	}
+}
+
+// recordTaskError keeps an error RunBounded reported for this facet's task as an adapter_error failure, so
+// the facet never silently goes back to pending. A context error only means the task was skipped after a
+// cancel, which step 11 reports.
+func (run *facetRun) recordTaskError(taskError error) {
+	if taskError == nil || errors.Is(taskError, context.Canceled) || errors.Is(taskError, context.DeadlineExceeded) {
+		return
+	}
+	run.result.failureCode = facetFailureAdapterError
+	run.result.failureReason = researchFirstRunes(taskError.Error(), maxFacetAdapterErrorRunes)
 }
 
 // run is passed to RunBounded as run.run (a method value). It runs one facet with its own deadline and
@@ -674,21 +694,10 @@ func (buffer *facetEventBuffer) Emit(event adapters.Event) error {
 func (service *researchFacetService) recordFacetResults(progress *models.FacetProgress, runs []*facetRun) error {
 	finishedAt := service.currentTime().UTC()
 	for _, run := range runs {
-		record := facetRecordFor(progress, run.facet)
-		recordFacetRunResult(record, run.result, finishedAt)
+		recordFacetRunResult(&progress.Facets[run.recordIndex], run.result, finishedAt)
 	}
 	progress.UpdatedAt = finishedAt
 	return service.saveFacetProgress(progress)
-}
-
-// facetRecordFor returns the record of one facet; facets.json always holds all six.
-func facetRecordFor(progress *models.FacetProgress, facet string) *models.FacetRecord {
-	for index := range progress.Facets {
-		if progress.Facets[index].Facet == facet {
-			return &progress.Facets[index]
-		}
-	}
-	return &models.FacetRecord{Facet: facet}
 }
 
 // recordFacetRunResult marks a facet staged, failed, or (when it was stopped by a cancel) pending again.

@@ -25,7 +25,8 @@ func (e *ErrResearchIntentNotSigned) Error() string {
 func (e *ErrResearchIntentNotSigned) ExitCode() int     { return ExitCodeGateNotPassed }
 func (e *ErrResearchIntentNotSigned) ErrorCode() string { return "research_intent_not_signed" }
 
-// ErrResearchProfileUnsafe means the researcher profile could search the web or write outside research/.
+// ErrResearchProfileUnsafe means the researcher profile cannot search and fetch, could write outside
+// .forge/research/, or has no token budget.
 type ErrResearchProfileUnsafe struct {
 	Problem string
 }

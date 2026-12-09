@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"strings"
 	"testing"
@@ -388,13 +389,17 @@ func (store facetAppendFailingStore) AppendFile(string, []byte) error {
 	return testutil.ErrDiskFull
 }
 
-// facetDeleteFailingStore fails every DeleteFile.
+// facetDeleteFailingStore fails DeleteFile for one path, or for every path when failPath is empty.
 type facetDeleteFailingStore struct {
 	storage.FileStore
+	failPath string
 }
 
-// DeleteFile always fails.
-func (store facetDeleteFailingStore) DeleteFile(string) error {
+// DeleteFile fails for the configured path (or always); every other delete goes to the real store.
+func (store facetDeleteFailingStore) DeleteFile(relativePath string) error {
+	if store.failPath != "" && relativePath != store.failPath {
+		return store.FileStore.DeleteFile(relativePath)
+	}
 	return testutil.ErrDiskFull
 }
 
@@ -838,6 +843,22 @@ func researchFacetRequireCorrupt(t *testing.T, err error, expectedFileName strin
 		t.Errorf("expected file %q, got %q", expectedFileName, corruptError.FileName)
 	}
 	researchFacetRequireErrorCode(t, err, apperrors.ExitCodeInternalError, "facet_progress_corrupt")
+}
+
+// researchFacetRequireLoading fails unless err is ErrLoadingFacetProgress for a missing file, with exit 1.
+func researchFacetRequireLoading(t *testing.T, err error, expectedFileName string) {
+	t.Helper()
+	var loadingError *apperrors.ErrLoadingFacetProgress
+	if !errors.As(err, &loadingError) {
+		t.Fatalf("expected ErrLoadingFacetProgress, got %T: %v", err, err)
+	}
+	if loadingError.FileName != expectedFileName {
+		t.Errorf("expected file %q, got %q", expectedFileName, loadingError.FileName)
+	}
+	if !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("expected the not-exist error to be kept, got %v", err)
+	}
+	researchFacetRequireErrorCode(t, err, apperrors.ExitCodeInternalError, "facet_progress_load_failed")
 }
 
 // researchFacetLogLine is one decoded JSON log line.
