@@ -195,3 +195,27 @@ Format: `- YYYY-MM-DD HH:MM · <skill> · done|blocked|skipped · <summary>`
 - 2026-12-09 · feature-execute · done · S51: 62/63 rows green; verify fmt/vet/build/e2e/sidecars/runtime passed, test/race/cover failed only on disputed T43 json subtest (coverage 91.5%), lint not run
 - 2026-12-09 · feature-review · done · S51: ready, 8 findings (8 fixed), verify exit 0 (lint NOT RUN)
 - 2026-12-09 · build-feature · done · wave 6 built (workflow wf_a525a4ae-a14, 48 agents): S45–S52 all ready, merged; S52's claimReferencePrefix renamed specDiffClaimReferencePrefix (clash with S47); integration make verify: fmt-check, vet, build, test, test-race, test-e2e, typescript-sidecar, python-sidecar, typescript-runtime, cover (91.9%) passed; lint NOT RUN. Next: wave 7 (S53–S60) with prepare_wave.py 7 and the build-wave workflow script
+- 2026-12-09 · feature-tdd · done · S53: 28 rows red, 13 new rows, guard ok
+- 2026-12-09 · feature-tdd · done · S57: 21 rows red, 4 new rows, guard ok
+- 2026-12-09 · feature-tdd · done · S60: 57 rows red, 20 new rows, guard ok
+- 2026-12-09 · feature-execute · blocked · S53: 19/30 rows green; verify fmt/vet/build/test/cover passed, test_e2e failed (11 rows red: S39/S42 reject the S05 x-posting spec so forge build exits 6; S21 rejects the PRD report example), lint not run
+- 2026-12-09 · feature-execute · done · S57: 21/21 rows green (T18 e2e handed to S61); verify passed (lint not run)
+- 2026-12-09 · feature-tdd · done · S58: 64 rows red, 21 new rows, guard ok
+- 2026-12-09 · feature-tdd · done · S59: 38 rows red, 12 new rows, guard ok (T22/T23 are e2e rows handed to S72/S73 and S68, not written; all red by compile: undefined S59 models, apperrors, repository, assets and adapters names)
+- 2026-12-09 · feature-execute · done · S60: 57/57 rows green; verify fmt/vet/build/test/e2e/cover passed (91.9%), lint not run
+- 2026-12-09 · feature-tdd · done · S56: 46 rows red (T34 e2e handed to wire-wave-7), 13 new rows (T35–T47), guard ok
+- 2026-12-09 · feature-tdd · done · S54: 33 rows red, 4 new rows, guard ok
+- 2026-12-09 · feature-review · done · S57: ready, 9 findings (9 fixed), verify all passed except lint NOT RUN
+- 2026-12-09 · feature-tdd · done · S55: 25 rows red, 5 new rows, guard ok
+- 2026-12-09 · feature-execute · done · S59: 38/40 rows green (T22, T23 are e2e rows handed to S72/S73 and S68, NOT RUN); verify: fmt-check, vet, build, test, race, e2e, sidecars (ts, py), runtime and cover 92.0% passed; lint NOT RUN (golangci-lint not installed); guard ok; commit 28c2c2f
+- 2026-12-09 · feature-execute · done · S58: 65/66 rows green (T46 TS guard test disputed; T24 red as a result); verify: fmt/vet/build/e2e/sidecars/runtime passed, test/test-race/cover fail only on the disputed test, lint NOT RUN
+- 2026-12-09 · feature-execute · done · S56: 46/47 rows green (T34 e2e handed to S61, not run); verify passed: fmt-check, vet, build, test, test-race, e2e, sidecars, runtime and cover (91.7%) all passed; lint not run (golangci-lint missing); guard ok; commit a4fb6bf
+- 2026-12-09 · feature-review · done · S59: ready, 6 findings (6 fixed), verify passed (lint not run)
+- 2026-12-09 · feature-execute · done · S55: 25/26 rows green (T21 e2e handed to S61); verify: fmt-check, vet, build, test, test-race, e2e, sidecars (node + pytest), runtime, cover 91.8% passed; lint NOT RUN (golangci-lint missing)
+- 2026-12-09 · feature-execute · done · S54: 33/35 rows green (T27, T28 are e2e handed to S61); verify passed (fmt, vet, build, test, race, e2e, sidecars, runtime, cover 91.9%), lint NOT RUN; first race run flaked on the existing S13 timing test under load and passed on rerun
+- 2026-12-09 · feature-review · done · S56: ready, 5 findings (5 fixed), verify exit 0 (lint NOT RUN)
+- 2026-12-09 · feature-review · done · S58: ready, 14 findings (14 fixed), verify passed (lint not run)
+- 2026-12-09 · feature-review · done · S60: ready, 11 findings (11 fixed), verify all passed (lint not run)
+- 2026-12-09 · feature-review · done · S54: ready, 7 findings (7 fixed), verify exit 0 (lint NOT RUN)
+- 2026-12-09 · feature-review · done · S55: ready, 9 findings (9 fixed), verify exit 0 (lint NOT RUN, T21 e2e handed to S61)
+- 2026-12-09 · build-feature · done · wave 7 built (workflow wf_f91cf25f-50c, 45 agents; S53 repair runs wf_e8442ccc-2d0, wf_15b62fbc-426, wf_5a9ceb64-093, wf_310299d7-edc): S54–S60 ready in the workflow; S53 ready after integration decisions A–F (D1194), 29/30 rows green, T16 NOT RUN (open item D1195); all 8 merged; integration make verify: fmt-check, vet, build, test, test-race, test-e2e (T16 skipped NOT RUN), typescript-sidecar, python-sidecar, typescript-runtime, cover (92.1%) passed; lint NOT RUN
