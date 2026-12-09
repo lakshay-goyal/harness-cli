@@ -1,0 +1,111 @@
+// node_context.ts describes one node of a generated workflow and everything a node may use while it runs
+// (spec S34 §4.6). Go writes each node's NodeDefinition as JSON; the logic that reads it lives in run_node.ts.
+
+import type { Clock } from "../runtime/clock.ts";
+import type { ConnectorClient } from "../runtime/connector_client.ts";
+import type { EffectGate } from "../runtime/effect_gate.ts";
+import type { IdempotencyStore, ReplayPolicy } from "../runtime/idempotency_store.ts";
+import type { LlmClient, RuntimeMode } from "../runtime/llm_client.ts";
+import type { RetryPolicy } from "../runtime/retry.ts";
+import type { ApprovalDecision, ApprovalQuestion } from "../runtime/sim/simulation_types.ts";
+
+// NodeKind is one of the 11 node kinds of a workflow spec.
+export type NodeKind = "trigger" | "action" | "llm" | "agent" | "transform" | "check" | "branch" | "map" | "wait" | "human" | "store";
+
+// InputBinding names the node whose output feeds an input, and optionally one field of that output.
+export interface InputBinding {
+  node: string;
+  field?: string;
+}
+
+// KeyPart is one part of an idempotency key: an earlier node's output (or one field of it), or the run id.
+export type KeyPart = InputBinding | { run_id: true };
+
+// NodeDefinition is the canonical JSON Go writes into every node.ts.
+export interface NodeDefinition {
+  id: string;
+  kind: NodeKind;
+  effects: "none" | "read" | "write" | "external_write";
+  connector?: string;
+  operation?: string;
+  inputs: Record<string, InputBinding>;
+  idempotency_key?: KeyPart[];
+  replay: ReplayPolicy;
+  retry: RetryPolicy;
+  timeout_ms?: number;
+  model?: string;
+  prompt_file?: string;
+  output_schema?: string;
+  human?: { channel: string; timeout_ms: number; when?: string };
+  tools?: string[];
+  step_cap?: number;
+  on_fail?: string;
+  rules?: string[];
+  covers?: string[];
+}
+
+// ConnectorRegistry hands out connector clients by name. A missing one is WorkflowError connector_not_configured.
+export interface ConnectorRegistry {
+  get(name: string): Promise<ConnectorClient>;
+}
+
+// NodeContext is everything one node may use while it runs.
+export interface NodeContext {
+  readonly runId: string;
+  readonly nodeId: string;
+  readonly mode: RuntimeMode;
+  readonly clock: Clock;
+  readonly stateDirectory: string;
+  readonly projectDirectory: string;
+  readonly version: string;
+  readonly llm: LlmClient;
+  readonly connectors: ConnectorRegistry;
+  readonly effectGate: EffectGate;
+  readonly idempotencyStore: IdempotencyStore;
+  readonly outputs: Map<string, unknown>;
+  readonly seedBase: string;
+  readonly traceFile: string;
+  // Set only in simulate mode (S35): a human node asks this instead of the approvals file.
+  readonly decideApproval?: (question: ApprovalQuestion) => Promise<ApprovalDecision>;
+}
+
+// NodeContextOptions are the parts of a NodeContext that are the same for every node of one run.
+export interface NodeContextOptions {
+  runId: string;
+  mode: RuntimeMode;
+  clock: Clock;
+  stateDirectory: string;
+  projectDirectory: string;
+  version: string;
+  llm: LlmClient;
+  connectors: ConnectorRegistry;
+  effectGate: EffectGate;
+  idempotencyStore: IdempotencyStore;
+  seedBase: string;
+  traceFile: string;
+  decideApproval?: (question: ApprovalQuestion) => Promise<ApprovalDecision>;
+  // Set only by simulation_adapter.ts: a node error that is not a WorkflowError is thrown again after the
+  // run record is written, so S35 can tell retry_exhausted and unresolved from workflow_failed.
+  rethrowRuntimeErrors?: boolean;
+}
+
+// createNodeContext builds the context of one node from the run's options.
+export function createNodeContext(options: NodeContextOptions, nodeId: string, outputs: Map<string, unknown>): NodeContext {
+  return {
+    runId: options.runId,
+    nodeId,
+    mode: options.mode,
+    clock: options.clock,
+    stateDirectory: options.stateDirectory,
+    projectDirectory: options.projectDirectory,
+    version: options.version,
+    llm: options.llm,
+    connectors: options.connectors,
+    effectGate: options.effectGate,
+    idempotencyStore: options.idempotencyStore,
+    outputs,
+    seedBase: options.seedBase,
+    traceFile: options.traceFile,
+    decideApproval: options.decideApproval,
+  };
+}
