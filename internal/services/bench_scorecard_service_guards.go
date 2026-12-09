@@ -1,0 +1,126 @@
+package services
+
+import (
+	"context"
+	"errors"
+	"io/fs"
+	"strings"
+	"time"
+
+	"harness_cli/internal/apperrors"
+	"harness_cli/internal/models"
+)
+
+// Reasons a task is infra-blocked, checked in this order.
+const (
+	ScorecardBlockedRunnerPrefix         = "runner:"                // + the runner's reason
+	ScorecardBlockedNoProjectState       = "no_project_state"       // no state.json
+	ScorecardBlockedUnreadablePrefix     = "unreadable:"            // + state.json | intent.yaml | events.jsonl | research/gaps.json | research/claims.jsonl | variants/<x> | reports | sim
+	ScorecardBlockedInterruptedPrefix    = "interrupted:"           // + the phase whose status is running
+	ScorecardBlockedNoEvents             = "no_events"              // events.jsonl is empty
+	ScorecardBlockedVerifyInfraError     = "verify_infra_error"     // latest report verdict "error"
+	ScorecardBlockedSimulationInfraError = "simulation_infra_error" // latest sim run layer status error_infra
+	ScorecardBlockedNoSimulationRun      = "no_simulation_run"      // verified, oracle checks exist, no sim run
+	ScorecardBlockedOracleWindowMismatch = "oracle_window_mismatch" // oracle window set and different from the run window
+	ScorecardBlockedSimulationTimeZone   = "simulation_time_zone"   // run time zone does not load
+)
+
+// guardScoreRunRequest checks the shape of the request (R01). It reads nothing.
+func guardScoreRunRequest(request ScoreRunRequest) error {
+	if strings.TrimSpace(request.RunDirectory) == "" {
+		return apperrors.NewErrInvalidInput("run_directory", "must not be blank")
+	}
+	seenTaskIDs := map[string]bool{}
+	for _, taskID := range request.TaskIDs {
+		if strings.TrimSpace(taskID) == "" {
+			return apperrors.NewErrInvalidInput("task", "must not be blank")
+		}
+		if seenTaskIDs[taskID] {
+			return apperrors.NewErrInvalidInput("task", "is given twice: "+taskID)
+		}
+		seenTaskIDs[taskID] = true
+	}
+	return nil
+}
+
+// guardScorecardNotCancelled returns ErrScorecardCancelled when the context is done (R17).
+func guardScorecardNotCancelled(ctx context.Context) error {
+	if ctx.Err() != nil {
+		return apperrors.NewErrScorecardCancelled(ctx.Err())
+	}
+	return nil
+}
+
+// scorecardTaskLoadError turns an error of FindTask into the typed error of R03.
+func scorecardTaskLoadError(taskID string, loadError error) error {
+	if errors.Is(loadError, fs.ErrNotExist) {
+		return apperrors.NewErrScorecardTaskNotFound(taskID)
+	}
+	var invalidTaskFile *apperrors.ErrBenchTaskFileInvalid
+	if errors.As(loadError, &invalidTaskFile) {
+		return apperrors.NewErrScorecardTaskInvalid(taskID, loadError)
+	}
+	return apperrors.NewErrScorecardInternal("load_task", loadError)
+}
+
+// findRunnerBlockedReason returns the runner's reason for a task as a blocked reason, or "" when there is none.
+func findRunnerBlockedReason(request ScoreRunRequest, taskID string) string {
+	runnerReason, isBlocked := request.InfraBlockedTasks[taskID]
+	if !isBlocked {
+		return ""
+	}
+	return ScorecardBlockedRunnerPrefix + runnerReason
+}
+
+// findEvidenceBlockedReason returns the first infra reason found in the evidence of a task, or "" when the task can be scored (R05).
+func findEvidenceBlockedReason(task *models.BenchTask, evidence *scorecardTaskEvidence) string {
+	if runningPhase := findRunningPhase(evidence.state); runningPhase != "" {
+		return ScorecardBlockedInterruptedPrefix + runningPhase
+	}
+	if len(evidence.events) == 0 {
+		return ScorecardBlockedNoEvents
+	}
+	if evidence.report != nil && evidence.report.Verdict == models.VerdictError {
+		return ScorecardBlockedVerifyInfraError
+	}
+	if evidence.simulationRun == nil {
+		return findMissingSimulationReason(task, evidence)
+	}
+	return findSimulationBlockedReason(task, evidence.simulationRun)
+}
+
+// findRunningPhase returns the first pipeline phase whose status is running, or "".
+func findRunningPhase(state *models.ProjectState) string {
+	for _, phaseGate := range models.PipelinePhases() {
+		if state.Phases[phaseGate.Phase].Status == models.PhaseStatusRunning {
+			return string(phaseGate.Phase)
+		}
+	}
+	return ""
+}
+
+// findMissingSimulationReason says "no_simulation_run" when Forge passed the task and it has oracle checks to evaluate.
+func findMissingSimulationReason(task *models.BenchTask, evidence *scorecardTaskEvidence) string {
+	hasOracleChecks := len(task.StateOracle.Checks) > 0
+	if hasOracleChecks && IsForgeVerified(evidence.report) {
+		return ScorecardBlockedNoSimulationRun
+	}
+	return ""
+}
+
+// findSimulationBlockedReason checks the latest simulation run: infra error, window and time zone.
+func findSimulationBlockedReason(task *models.BenchTask, run *models.SimulationRun) string {
+	if run.Layer.Status == models.CheckStatusErrorInfra {
+		return ScorecardBlockedSimulationInfraError
+	}
+	if len(task.StateOracle.Checks) == 0 {
+		return ""
+	}
+	if task.StateOracle.Window != "" && task.StateOracle.Window != run.Window {
+		return ScorecardBlockedOracleWindowMismatch
+	}
+	if _, err := time.LoadLocation(run.TimeZone); err != nil {
+		return ScorecardBlockedSimulationTimeZone
+	}
+	return ""
+}
