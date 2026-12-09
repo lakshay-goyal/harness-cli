@@ -11,6 +11,7 @@
 | 1 | S11 | `forge intent show`, `forge intent validate`, `forge spec show`, `forge spec validate`, `forge spec schema` | PhaseService, IntentService, SpecService, EventLogService, ProfileService, ToolGateService |
 | 2 | S20 (wire-wave-2) | `forge lint`, `forge recipes list`, `forge recipes show` | SpecLintService, RecipeService, SecretScanner, ProcessRunner, CoreAdapter, JudgeAdapter |
 | 3 | S28 (wire-wave-3) | none (`forge lint` now runs all nine L0 rules) | CostService, SlotEngine, UsePolicyService |
+| 7 | S61 (wire-wave-7) | `forge verify`, `forge monitor`, `forge history`, `forge rollback`, `forge recipes promote` | VerifyService, MonitorService, VersionService, RecipePromotionService |
 
 ### Handed-on rows
 
@@ -28,6 +29,8 @@ Wave 4 is wired (S36): `forge intake`, `forge intent sign` and `forge compile` a
 Wave 5 is wired (S45): `forge gaps` (with `decide`), `forge design` (with `pick`), `forge diff` and `forge simulate` are available. The App also holds the test-generation, LLM-eval, trajectory-eval, L1 runner and edge-test services for `forge build` and `forge verify`.
 
 Wave 6 is wired (S53): `forge build`, `forge accept`, `forge report`, `forge deploy`, `forge undeploy`, `forge runs` (with `start`), `forge logs`, `forge approvals`, `forge approve` and `forge reject` are available. The App also holds the traceability, holistic judge and spec diff services for `forge verify`. T16 (deployed run) is NOT RUN, see `built/S53-wire-wave-6.md`.
+
+Wave 7 is wired (S61): `forge verify`, `forge monitor`, `forge history`, `forge rollback` and `forge recipes promote` are available. `forge compile` now has three targets (`typescript`, `n8n`, `agent-sdk`), the L1 trajectory eval reads recorded agent events, and verify is real, so S53's seeded verify phase is retired in the new e2e rows. Handed on: S68 passes `VerifyService`, `MonitorService` and `VersionService` to S62 to S64; nothing records the first version after a deploy yet (S61 Q02), so `forge history` is empty after a plain deploy.
 
 `make test-runtime` (changed by wire-wave-3) now runs every `*.test.ts` under `internal/assets/typescript`, not only `runtime/`.
 
