@@ -4,6 +4,7 @@ import (
 	"strconv"
 	"strings"
 
+	"harness_cli/internal/apperrors"
 	"harness_cli/internal/models"
 )
 
@@ -96,8 +97,8 @@ func mustBeOneOfReason(value string, allowedValues []string) string {
 	return "must be one of: " + strings.Join(allowedValues, ", ")
 }
 
-// writeIntentField stores checked values in the field. It never fails: the caller checked the values first.
-func writeIntentField(intent *models.IntentContract, field string, values []string) {
+// writeIntentField stores checked values in the field. It returns an error if a value cannot be stored.
+func writeIntentField(intent *models.IntentContract, field string, values []string) error {
 	value := values[0]
 	switch field {
 	case intentFieldGoal:
@@ -115,10 +116,15 @@ func writeIntentField(intent *models.IntentContract, field string, values []stri
 	case intentFieldAutonomy:
 		intent.Autonomy = models.AutonomyLevel(value)
 	case intentFieldCanaryRuns:
-		intent.CanaryRuns, _ = strconv.Atoi(value) // already checked by checkIntentFieldValue
+		runs, err := strconv.Atoi(value)
+		if err != nil {
+			return apperrors.NewErrInvalidInput("answer.canary_runs", "must be a whole number of at least 1")
+		}
+		intent.CanaryRuns = runs
 	case intentFieldConstraints:
 		appendNewConstraints(intent, values)
 	}
+	return nil
 }
 
 // setScheduleTypeWhenMissing makes the trigger a schedule when it has no type yet.

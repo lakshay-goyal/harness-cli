@@ -334,7 +334,10 @@ func TestApplyAnswerTwiceKeepsOneAssumptionPerSlot(t *testing.T) {
 	engine := slotEngineNewEngine(t)
 	intent := slotEngineNewIntent()
 
-	_ = slotEngineApply(t, engine, intent, nil, "goal", models.Answer{Values: []string{"first"}})
+	firstErr := slotEngineApply(t, engine, intent, nil, "goal", models.Answer{Values: []string{"first"}})
+	if firstErr != nil || intent.Goal != "first" {
+		t.Fatalf("first answer: goal = %q, err = %v", intent.Goal, firstErr)
+	}
 	err := slotEngineApply(t, engine, intent, nil, "goal", models.Answer{Values: []string{"second"}})
 
 	if err != nil {
@@ -344,8 +347,12 @@ func TestApplyAnswerTwiceKeepsOneAssumptionPerSlot(t *testing.T) {
 		t.Errorf("second answer must replace the first: %+v", intent)
 	}
 
-	_ = slotEngineApply(t, engine, intent, nil, "constraints", models.Answer{Values: []string{"no DMs"}})
-	_ = slotEngineApply(t, engine, intent, nil, "constraints", models.Answer{Values: []string{"no DMs", "max 3 a day"}})
+	if err := slotEngineApply(t, engine, intent, nil, "constraints", models.Answer{Values: []string{"no DMs"}}); err != nil {
+		t.Fatalf("first constraints answer: %v", err)
+	}
+	if err := slotEngineApply(t, engine, intent, nil, "constraints", models.Answer{Values: []string{"no DMs", "max 3 a day"}}); err != nil {
+		t.Fatalf("second constraints answer: %v", err)
+	}
 
 	if !reflect.DeepEqual(intent.Constraints, []string{"no DMs", "max 3 a day"}) {
 		t.Errorf("constraints = %v", intent.Constraints)
@@ -647,7 +654,9 @@ func TestAssumeDefaultsSkipsFilledLowConfidenceSlotsAndHandlesEmptyAndNilInput(t
 func TestAssumeDefaultsTwiceDoesNotAssumeAgain(t *testing.T) {
 	engine := slotEngineNewEngine(t)
 	intent := slotEngineNewIntent()
-	_, _ = engine.AssumeDefaults(intent, engine.OpenSlots(intent, nil))
+	if _, firstErr := engine.AssumeDefaults(intent, engine.OpenSlots(intent, nil)); firstErr != nil {
+		t.Fatalf("first AssumeDefaults: %v", firstErr)
+	}
 
 	secondAssumed, err := engine.AssumeDefaults(intent, engine.OpenSlots(intent, nil))
 
@@ -672,4 +681,14 @@ func TestOpenSlotsAndNextQuestionsDoNotShareOptionsWithTheEngine(t *testing.T) {
 	if !reflect.DeepEqual(again.Options, []string{"L0", "L1", "L2", "L3"}) {
 		t.Errorf("engine options were changed through a returned value: %v", again.Options)
 	}
+}
+
+// F07: a recipe slot with an unknown intent field is blamed, not the multi-value answer.
+func TestApplyAnswerBlamesUnknownIntentFieldBeforeValueCount(t *testing.T) {
+	engine := slotEngineNewEngine(t)
+	recipe := slotEngineRecipeWith(models.RecipeSlot{ID: "mood", Question: "Mood?", IntentField: "goall"})
+
+	err := slotEngineApply(t, engine, slotEngineNewIntent(), recipe, "mood", models.Answer{Values: []string{"a", "b"}})
+
+	slotEngineAssertInvalidInput(t, err, "slots.mood.intent_field", "unknown intent field")
 }

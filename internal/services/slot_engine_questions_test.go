@@ -179,3 +179,31 @@ func TestSlotEngineResultsAreRepeatableAndDoNotChangeTheInput(t *testing.T) {
 		t.Errorf("OpenSlots is not repeatable")
 	}
 }
+
+// F06: a question never carries a default or recommendation that is not one of its options.
+func TestNextQuestionsDropsDefaultOutsideOptionsAndRepeatedOptions(t *testing.T) {
+	engine := slotEngineNewEngine(t)
+	recipe := slotEngineRecipeWith(models.RecipeSlot{ID: "autonomy", Options: []string{"L2", "L3", "l2"}})
+
+	questions := engine.NextQuestions(engine.OpenSlots(nil, recipe), RoundOneQuestionBudget)
+
+	autonomyQuestion := slotEngineFindQuestion(t, questions, "autonomy")
+	if autonomyQuestion.Default != "" || autonomyQuestion.Recommended != "" {
+		t.Errorf("default %q and recommended %q must be dropped", autonomyQuestion.Default, autonomyQuestion.Recommended)
+	}
+	if len(autonomyQuestion.Options) != 2 {
+		t.Errorf("options = %+v, want L2 and L3 once each", autonomyQuestion.Options)
+	}
+}
+
+// slotEngineFindQuestion returns the question for the slot id or fails the test.
+func slotEngineFindQuestion(t *testing.T, questions []models.Question, slotID string) models.Question {
+	t.Helper()
+	for _, question := range questions {
+		if question.ID == slotID {
+			return question
+		}
+	}
+	t.Fatalf("no question for slot %q", slotID)
+	return models.Question{}
+}
