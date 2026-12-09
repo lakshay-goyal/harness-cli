@@ -7,6 +7,7 @@ import (
 
 	"harness_cli/internal/logger"
 	"harness_cli/internal/models"
+	"harness_cli/internal/validators"
 )
 
 // RedactionMarker replaces every literal secret in redacted text.
@@ -74,8 +75,26 @@ func newSecretPatternRules() []secretPatternRule {
 		{ruleID: models.SecretRuleJSONWebToken, pattern: regexp.MustCompile(`\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}`)},
 		{ruleID: models.SecretRuleBearerToken, pattern: regexp.MustCompile(`(?i)\bbearer\s+([A-Za-z0-9._~+/-]{16,}=*)`), valueGroup: 1, skipReferences: true},
 		{ruleID: models.SecretRuleURLCredentials, pattern: regexp.MustCompile(`[A-Za-z][A-Za-z0-9+.-]*://[^\s:/@]+:([^\s/@]+)@`), valueGroup: 1, skipReferences: true},
-		{ruleID: models.SecretRuleCredentialAssignment, pattern: regexp.MustCompile(`(?i)\b(?:password|passwd|pwd|secret|token|api[_-]?key|access[_-]?key|private[_-]?key|client[_-]?secret)\b["']?\s*[:=]\s*["']?([^\s"',;]{8,})`), valueGroup: 1, skipReferences: true},
+		{ruleID: models.SecretRuleCredentialAssignment, pattern: credentialAssignmentPattern(), valueGroup: 1, skipReferences: true},
 	}
+}
+
+// credentialAssignmentPattern is rule 12: the spec S13 key names, or an env-style name that ends with one of
+// validators.CredentialKeySuffixes (PRD §14, "DB_PASSWORD=…"), then ":" or "=" and a value of 8+ characters.
+func credentialAssignmentPattern() *regexp.Regexp {
+	specKeyNames := `password|passwd|pwd|secret|token|api[_-]?key|access[_-]?key|private[_-]?key|client[_-]?secret`
+	environmentStyleKeyNames := `(?:[a-z0-9]+[_.-])*(?:` + credentialKeySuffixAlternation() + `)`
+	return regexp.MustCompile(`(?i)\b(?:` + specKeyNames + `|` + environmentStyleKeyNames + `)\b["']?\s*[:=]\s*["']?([^\s"',;]{8,})`)
+}
+
+// credentialKeySuffixAlternation turns validators.CredentialKeySuffixes into "password|…|secret[_.-]key|…".
+// Each "_" may be written "_", "." or "-" in the text, the same normalising as validators.IsCredentialKeyName.
+func credentialKeySuffixAlternation() string {
+	var alternatives []string
+	for _, suffix := range strings.Fields(validators.CredentialKeySuffixes) {
+		alternatives = append(alternatives, strings.ReplaceAll(suffix, "_", "[_.-]"))
+	}
+	return strings.Join(alternatives, "|")
 }
 
 // findPatternMatches applies one rule to the text and returns the value ranges it finds.

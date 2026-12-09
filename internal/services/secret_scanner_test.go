@@ -173,6 +173,36 @@ func TestFindLiteralSecretsMatchesOnlyTheValueOfAssignmentsBearerAndURLs(t *test
 	}
 }
 
+// Review F03 (PRD §14, orchestrator decision 2026-12-09, D44): rule 12 also finds env-style credential names,
+// and still matches only the value.
+func TestFindLiteralSecretsMatchesEnvironmentStyleCredentialAssignments(t *testing.T) {
+	value := "hunter22" + "x"
+	keyNames := []string{"DB_PASSWORD", "AWS_SECRET_ACCESS_KEY", "OPENAI_API_KEY", "access_token", "github-token"}
+	for _, keyName := range keyNames {
+		t.Run(keyName, func(t *testing.T) {
+			text := "export " + keyName + "=" + value + " done"
+
+			match := secretFindOneMatch(t, text)
+
+			if match.Rule != models.SecretRuleCredentialAssignment {
+				t.Errorf("expected rule %s, got %s", models.SecretRuleCredentialAssignment, match.Rule)
+			}
+			if text[match.Start:match.End] != value {
+				t.Errorf("expected the value only, got %q", text[match.Start:match.End])
+			}
+		})
+	}
+}
+
+// Review F03 (PRD §14, orchestrator decision 2026-12-09, D44): a credential word inside a longer word is not a key.
+func TestFindLiteralSecretsIgnoresLookAlikeCredentialNames(t *testing.T) {
+	for _, text := range []string{"tokens_used=" + "12345678", "secretary_name=" + "abcdefghij"} {
+		t.Run(text, func(t *testing.T) {
+			secretExpectNoMatches(t, text)
+		})
+	}
+}
+
 // T08 (E10): length boundaries of the assignment, bearer and URL rules.
 func TestFindLiteralSecretsLengthBoundaries(t *testing.T) {
 	secretExpectNoMatches(t, "password="+"hunter2")

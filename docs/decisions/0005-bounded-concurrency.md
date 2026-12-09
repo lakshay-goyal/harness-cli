@@ -44,4 +44,6 @@ adds no other channel kind to the table above.
 ## Amendment 2026-12-09 (tests)
 A `_test.go` file may start goroutines and use `sync.WaitGroup` for one race check of the code it tests, run
 with `go test -race`. Production code stays limited to the table above. First user: `internal/logger`
-(`TestRedactingLoggerIsSafeForConcurrentUse`, S13).
+(`TestRedactingLoggerIsSafeForConcurrentUse`, S13). Reason: the redacting log handler is shared by every
+part of the process, and only real concurrent calls let the race detector prove it safe. Ratified by
+orchestrator decision 2026-12-09 (D44), S13 review F04.
