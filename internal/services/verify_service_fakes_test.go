@@ -70,6 +70,7 @@ type verifyLadderFakePhaseService struct {
 	PhaseService
 	log           *verifyLadderCallLog
 	state         *models.ProjectState
+	stateError    error
 	startError    error
 	recordError   error
 	completeError error
@@ -83,7 +84,7 @@ type verifyLadderFakePhaseService struct {
 func (service *verifyLadderFakePhaseService) CurrentState() (*models.ProjectState, error) {
 	service.phaseCalls++
 	service.log.add("CurrentState")
-	return service.state, nil
+	return service.state, service.stateError
 }
 
 // StartPhase records the phase.
@@ -189,17 +190,21 @@ func (service *verifyLadderFakeLLMEvalService) EvaluateNode(ctx context.Context,
 	return service.resultsByID[nodeID], service.errorsByID[nodeID]
 }
 
-// verifyLadderFakeTrajectoryEvalService answers EvaluateAgentNode from canned results.
+// verifyLadderFakeTrajectoryEvalService answers EvaluateAgentNode from canned results and errors.
 type verifyLadderFakeTrajectoryEvalService struct {
 	log         *verifyLadderCallLog
 	resultsByID map[string]models.NodeResult
+	errorsByID  map[string]error
 	calls       []string
 }
 
-// EvaluateAgentNode records the call and returns the canned result, or unknown for a node it does not know.
+// EvaluateAgentNode records the call and returns the canned error, the canned result, or unknown for a node it does not know.
 func (service *verifyLadderFakeTrajectoryEvalService) EvaluateAgentNode(ctx context.Context, nodeID string) (models.NodeResult, error) {
 	service.log.add("EvaluateAgentNode " + nodeID)
 	service.calls = append(service.calls, nodeID)
+	if err := service.errorsByID[nodeID]; err != nil {
+		return models.NodeResult{}, err
+	}
 	result, found := service.resultsByID[nodeID]
 	if !found {
 		return models.NodeResult{ID: nodeID, Kind: models.NodeKindAgent, Status: models.CheckStatusUnknown}, nil
@@ -315,6 +320,29 @@ func (runner *verifyLadderFakeAgentEvalRunner) RunAgentEval(ctx context.Context,
 	return runner.errorsByCase[caseID]
 }
 
+// verifyLadderSpecHashFailingService is the real spec service whose SpecHash always fails.
+type verifyLadderSpecHashFailingService struct {
+	SpecService
+	err error
+}
+
+// SpecHash returns the canned error.
+func (service *verifyLadderSpecHashFailingService) SpecHash(spec *models.WorkflowSpec) (string, error) {
+	return "", service.err
+}
+
+// verifyLadderCountingEventRepository is the real event repository that counts its ListEvents calls.
+type verifyLadderCountingEventRepository struct {
+	repositories.EventRepository
+	listCount int
+}
+
+// ListEvents counts the call and lists the real log.
+func (repository *verifyLadderCountingEventRepository) ListEvents() ([]adapters.Event, error) {
+	repository.listCount++
+	return repository.EventRepository.ListEvents()
+}
+
 // verifyLadderReadFailingStore is a memory store whose reads fail with ErrDiskFull (not "not found").
 type verifyLadderReadFailingStore struct {
 	*storage.MemoryFileStore
@@ -327,27 +355,29 @@ func (store *verifyLadderReadFailingStore) ReadFile(string) ([]byte, error) {
 
 // verifyLadderServiceFixture holds every fake and store one verify service test needs.
 type verifyLadderServiceFixture struct {
-	forgeStore            *storage.MemoryFileStore
-	projectStore          *storage.MemoryFileStore
-	reportStore           storage.FileStore // nil means forgeStore
-	evalProjectStore      storage.FileStore // nil means projectStore
-	spec                  *models.WorkflowSpec
-	intent                *models.IntentContract
-	log                   *verifyLadderCallLog
-	phaseService          *verifyLadderFakePhaseService
-	lintService           *verifyLadderFakeLintService
-	costService           *verifyLadderFakeCostService
-	nodeTestService       *verifyLadderFakeNodeTestService
-	llmEvalService        *verifyLadderFakeLLMEvalService
-	trajectoryEvalService *verifyLadderFakeTrajectoryEvalService
-	edgeTestService       *verifyLadderFakeEdgeTestService
-	simulationService     *verifyLadderFakeSimulationService
-	holisticJudgeService  *verifyLadderFakeHolisticJudgeService
-	traceabilityService   *verifyLadderFakeTraceabilityService
-	htmlWriter            *verifyLadderFakeHTMLWriter      // nil means no HTML writer
-	agentEvalRunner       *verifyLadderFakeAgentEvalRunner // nil means no runner
-	clock                 func() time.Time
-	logOutput             *bytes.Buffer
+	forgeStore              *storage.MemoryFileStore
+	projectStore            *storage.MemoryFileStore
+	reportStore             storage.FileStore                    // nil means forgeStore
+	evalProjectStore        storage.FileStore                    // nil means projectStore
+	specHashError           error                                // nil means the real SpecHash
+	countingEventRepository *verifyLadderCountingEventRepository // nil means the real event repository, uncounted
+	spec                    *models.WorkflowSpec
+	intent                  *models.IntentContract
+	log                     *verifyLadderCallLog
+	phaseService            *verifyLadderFakePhaseService
+	lintService             *verifyLadderFakeLintService
+	costService             *verifyLadderFakeCostService
+	nodeTestService         *verifyLadderFakeNodeTestService
+	llmEvalService          *verifyLadderFakeLLMEvalService
+	trajectoryEvalService   *verifyLadderFakeTrajectoryEvalService
+	edgeTestService         *verifyLadderFakeEdgeTestService
+	simulationService       *verifyLadderFakeSimulationService
+	holisticJudgeService    *verifyLadderFakeHolisticJudgeService
+	traceabilityService     *verifyLadderFakeTraceabilityService
+	htmlWriter              *verifyLadderFakeHTMLWriter      // nil means no HTML writer
+	agentEvalRunner         *verifyLadderFakeAgentEvalRunner // nil means no runner
+	clock                   func() time.Time
+	logOutput               *bytes.Buffer
 }
 
 // verifyLadderTestSpec is fetch (action, read) → draft (llm) → publish (action, external_write), with data edges.
@@ -398,7 +428,7 @@ func newVerifyLadderServiceFixture(t *testing.T) *verifyLadderServiceFixture {
 		llmEvalService: &verifyLadderFakeLLMEvalService{log: callLog, errorsByID: map[string]error{}, resultsByID: map[string]models.NodeResult{
 			"draft": {ID: "draft", Kind: models.NodeKindLLM, Status: models.CheckStatusPass, Metrics: map[string]string{"rubric_pass": "0.92"}},
 		}},
-		trajectoryEvalService: &verifyLadderFakeTrajectoryEvalService{log: callLog, resultsByID: map[string]models.NodeResult{}},
+		trajectoryEvalService: &verifyLadderFakeTrajectoryEvalService{log: callLog, resultsByID: map[string]models.NodeResult{}, errorsByID: map[string]error{}},
 		edgeTestService: &verifyLadderFakeEdgeTestService{log: callLog, layer: models.LayerResult{Status: models.CheckStatusPass, Edges: []models.EdgeResult{
 			{From: "fetch", To: "draft", Status: models.CheckStatusPass},
 			{From: "draft", To: "publish", Status: models.CheckStatusPass},
@@ -447,6 +477,12 @@ func (fixture *verifyLadderServiceFixture) dependencies() VerifyDependencies {
 		ReportRepository:      repositories.NewReportRepository(reportStore),
 		Clock:                 fixture.clock,
 		Logger:                slog.New(slog.NewJSONHandler(fixture.logOutput, &slog.HandlerOptions{Level: slog.LevelDebug})),
+	}
+	if fixture.countingEventRepository != nil {
+		dependencies.EventRepository = fixture.countingEventRepository
+	}
+	if fixture.specHashError != nil {
+		dependencies.SpecService = &verifyLadderSpecHashFailingService{SpecService: dependencies.SpecService, err: fixture.specHashError}
 	}
 	if fixture.htmlWriter != nil {
 		dependencies.HTMLWriter = fixture.htmlWriter

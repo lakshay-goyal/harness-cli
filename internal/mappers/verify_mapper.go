@@ -41,12 +41,33 @@ func ToVerifyReportDTO(report *models.VerifyReport, reportPath string, htmlRepor
 			Summary:   verifyLayerSummary(layerName, layer),
 		})
 		reportDTO.Problems = append(reportDTO.Problems, verifyLayerProblems(layerName, layer)...)
-		reportDTO.Notes = append(reportDTO.Notes, layer.Notes...)
+		reportDTO.Notes = verifyAppendNewNotes(reportDTO.Notes, layer.Notes)
 	}
 	if len(reportDTO.Problems) > maxVerifyProblems {
 		reportDTO.Problems = reportDTO.Problems[:maxVerifyProblems]
 	}
 	return reportDTO
+}
+
+// verifyAppendNewNotes adds the notes that are not listed yet, so a note several layers share (the fast path note)
+// prints once.
+func verifyAppendNewNotes(notes []string, newNotes []string) []string {
+	for _, newNote := range newNotes {
+		if !verifyHasNote(notes, newNote) {
+			notes = append(notes, newNote)
+		}
+	}
+	return notes
+}
+
+// verifyHasNote reports whether the note is in the list.
+func verifyHasNote(notes []string, wantedNote string) bool {
+	for _, note := range notes {
+		if note == wantedNote {
+			return true
+		}
+	}
+	return false
 }
 
 // verifyIsMandatoryLayer reports whether the layer is in the mandatory list.
