@@ -12,7 +12,7 @@ HELLO_RESULT_WITH_SDK = {
     "protocol_version": 1,
     "language": "python",
     "sdk_version": "0.2.189",
-    "capabilities": ["agent.run", "agent.fork", "agent.abort"],
+    "capabilities": ["agent.run", "agent.fork", "agent.abort", "text.extract"],
 }
 
 
@@ -44,7 +44,7 @@ def test_host_answers_hello_first_and_refuses_methods_before_it():
     assert agent_sdk.opened_sessions == []
 
 
-# T08
+# T08 (expectations updated by S31: text.extract needs no SDK, so it is announced and served without one)
 def test_host_without_sdk_announces_no_agent_capabilities():
     under_test = build_test_host(None, sdk_reason="No module named claude_agent_sdk")
 
@@ -54,27 +54,25 @@ def test_host_without_sdk_announces_no_agent_capabilities():
         await under_test.host.handle_line(request_line(3, "text.extract", {"html": "<p>x</p>", "url": "https://a.example"}))
         await under_test.host.handle_line(request_line(4, "agent.fork", {"session_id": "sess-1"}))
         await under_test.host.handle_line(request_line(5, "agent.abort", {"run_id": "run-1"}))
+        await under_test.host.wait_for_request_tasks()
         return under_test.writer.frames
 
     frames = asyncio.run(scenario())
+    frames_by_id = {frame["id"]: frame for frame in frames}
 
     assert frames[0] == {
         "jsonrpc": "2.0",
         "id": 1,
-        "result": {"protocol_version": 1, "language": "python", "sdk_version": "", "capabilities": []},
+        "result": {"protocol_version": 1, "language": "python", "sdk_version": "", "capabilities": ["text.extract"]},
     }
-    assert frames[1] == {
+    assert frames_by_id[2] == {
         "jsonrpc": "2.0",
         "id": 2,
         "error": {"code": -32001, "message": "capability not supported: agent.run"},
     }
-    assert frames[2] == {
-        "jsonrpc": "2.0",
-        "id": 3,
-        "error": {"code": -32001, "message": "capability not supported: text.extract"},
-    }
-    assert frames[3]["error"] == {"code": -32001, "message": "capability not supported: agent.fork"}
-    assert frames[4]["error"] == {"code": -32001, "message": "capability not supported: agent.abort"}
+    assert frames_by_id[3] == {"jsonrpc": "2.0", "id": 3, "result": {"text": "x", "title": ""}}
+    assert frames_by_id[4]["error"] == {"code": -32001, "message": "capability not supported: agent.fork"}
+    assert frames_by_id[5]["error"] == {"code": -32001, "message": "capability not supported: agent.abort"}
     assert len(frames) == 5
 
 

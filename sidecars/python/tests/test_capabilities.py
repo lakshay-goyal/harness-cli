@@ -12,8 +12,9 @@ def test_registry_lists_agent_capabilities_in_order():
     with_sdk = announced_methods(True)
     without_sdk = announced_methods(False)
 
-    assert with_sdk == ["agent.run", "agent.fork", "agent.abort"]
-    assert without_sdk == []
+    # S31 appends text.extract, which needs no Agent SDK, so it is announced either way.
+    assert with_sdk == ["agent.run", "agent.fork", "agent.abort", "text.extract"]
+    assert without_sdk == ["text.extract"]
     for method in ("agent.run", "agent.fork", "agent.abort", "text.extract"):
         assert method in PROTOCOL_METHODS
     assert len(methods) == len(set(methods))
