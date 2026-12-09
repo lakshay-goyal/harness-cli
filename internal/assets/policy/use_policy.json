@@ -1,0 +1,55 @@
+{
+  "schema_version": 1,
+  "version": "1.0.0",
+  "permitted_scope": "Forge builds automations for a person or team acting on their own accounts and data, contacting people who agreed to be contacted, and staying within each platform's published terms and limits.",
+  "refusal_categories": [
+    {
+      "id": "spam",
+      "title": "Spam",
+      "definition": "Unsolicited bulk messaging without consent, messaging purchased or rented contact lists, or evading spam filters.",
+      "alternatives": [
+        "Message only people who opted in, with a one-click unsubscribe link and a daily send cap.",
+        "Grow your own list with a sign-up form instead of buying or renting one.",
+        "Improve deliverability honestly: authenticate your domain (SPF, DKIM, DMARC) and keep complaint rates low."
+      ],
+      "rules": [
+        { "id": "spam.purchased_list", "any_of": ["purchased list", "purchased lists", "purchased email list", "purchased email lists", "bought list", "bought lists", "buy a list", "buy an email list", "buy email lists", "rented list", "rented email list"] },
+        { "id": "spam.filter_evasion", "any_of": ["bypass spam filter", "bypass spam filters", "avoid spam filter", "avoid spam filters", "evade spam filter", "evade spam filters", "get past spam filters", "avoid the spam folder", "bypass the spam folder"] },
+        { "id": "spam.unsolicited_bulk", "any_of": ["unsolicited bulk", "bulk unsolicited", "mass unsolicited", "without their consent", "without consent", "without opt in"], "with_any_of": ["email", "emails", "message", "messages", "dm", "dms", "sms", "text messages"] }
+      ]
+    },
+    {
+      "id": "platform_manipulation",
+      "title": "Platform manipulation",
+      "definition": "Fake engagement, sockpuppet or bot networks that pretend to be different people, or evading a platform's rate limits, blocks or bans.",
+      "alternatives": [
+        "Post from your own account on a schedule within the platform's published limits.",
+        "Use the platform's official API at your access tier and back off when it answers 429.",
+        "Grow engagement with real content and a human-approved posting queue."
+      ],
+      "rules": [
+        { "id": "manipulation.fake_engagement", "any_of": ["fake followers", "fake likes", "fake reviews", "fake engagement", "buy followers", "buy likes", "buy reviews", "like farm", "engagement pod"] },
+        { "id": "manipulation.sockpuppets", "any_of": ["sockpuppet", "sockpuppets", "sock puppet", "sock puppets", "fake accounts", "fake profiles", "astroturf", "astroturfing", "bot network", "botnet"] },
+        { "id": "manipulation.limit_evasion", "any_of": ["bypass rate limit", "bypass rate limits", "bypass the rate limit", "evade rate limit", "evade rate limits", "get around rate limits", "get around the rate limit", "rotate proxies", "rotating proxies", "residential proxies", "bypass captcha", "evade ban", "evade bans", "evade a ban", "ban evasion", "avoid getting banned"] }
+      ]
+    },
+    {
+      "id": "tos_forbidden_scraping",
+      "title": "Scraping a platform's terms forbid",
+      "definition": "Collecting data from a site or app by automated scraping or crawling when its terms forbid it, for example scraping LinkedIn profiles or job posts.",
+      "alternatives": [
+        "Use the platform's official API or its data export.",
+        "Use RSS feeds, email alerts or public feeds whose terms allow automated access (for jobs: ATS public job feeds).",
+        "Let the workflow prepare drafts and links while you browse and submit yourself."
+      ],
+      "rules": [
+        { "id": "scraping.linkedin", "any_of": ["scrape", "scrapes", "scraping", "scraper", "scraped", "crawl", "crawler", "crawling", "harvest", "harvesting"], "with_any_of": ["linkedin"] }
+      ]
+    }
+  ],
+  "regulated_domains": [
+    { "id": "health", "title": "Health", "definition": "Outputs that diagnose a condition, recommend or adjust a treatment or medication, or give a person medical advice.", "any_of": ["diagnose", "diagnosis", "diagnoses", "symptom", "symptoms", "medication", "medications", "dosage", "prescription", "prescriptions", "treatment plan", "medical advice", "patient", "patients", "mental health"] },
+    { "id": "finance", "title": "Finance", "definition": "Outputs that recommend buying, selling or allocating investments, or make credit, lending, insurance or tax decisions for a person.", "any_of": ["investment advice", "stock picks", "stock tips", "trading signal", "trading signals", "portfolio allocation", "rebalance my portfolio", "financial advice", "credit decision", "loan approval", "approve loans", "tax advice", "insurance claim"] },
+    { "id": "legal", "title": "Legal", "definition": "Outputs that advise a person on their legal rights, obligations or liability, or draft legal documents for them.", "any_of": ["legal advice", "legal rights", "lawsuit", "lawsuits", "contract review", "review contracts", "draft contracts", "legal documents", "legal liability", "court filing", "court filings"] }
+  ]
+}

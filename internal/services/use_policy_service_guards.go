@@ -1,0 +1,216 @@
+package services
+
+import (
+	"fmt"
+	"slices"
+	"strings"
+
+	"harness_cli/internal/apperrors"
+	"harness_cli/internal/models"
+	"harness_cli/internal/validators"
+)
+
+// usePolicyRefusalCategoryIDs are the refusal categories the rule file must hold, exactly these three.
+var usePolicyRefusalCategoryIDs = []string{
+	models.PolicyCategorySpam,
+	models.PolicyCategoryPlatformManipulation,
+	models.PolicyCategoryToSForbiddenScraping,
+}
+
+// usePolicyRegulatedDomainIDs are the only regulated domains a rule file or a verdict may name.
+var usePolicyRegulatedDomainIDs = []string{
+	models.RegulatedDomainHealth,
+	models.RegulatedDomainFinance,
+	models.RegulatedDomainLegal,
+}
+
+// guardGoalNotBlank refuses a goal with nothing left after removing white space and invisible characters (R09).
+func guardGoalNotBlank(goal string) error {
+	return validators.RequireNotBlank("goal", removeInvisibleCharacters(goal))
+}
+
+// guardIntentGiven refuses a nil intent.
+func guardIntentGiven(intent *models.IntentContract) error {
+	if intent == nil {
+		return apperrors.NewErrInvalidInput("intent", "is required")
+	}
+	return nil
+}
+
+// guardVerdictCanBeApplied lets an allow verdict and a well-formed regulated verdict through.
+// A refuse verdict is ErrRequestRefused; anything else is invalid_verdict.
+func guardVerdictCanBeApplied(verdict models.PolicyVerdict) error {
+	switch verdict.Decision {
+	case models.PolicyDecisionAllow:
+		return nil
+	case models.PolicyDecisionRefuse:
+		return apperrors.NewErrRequestRefused(verdict.Category, verdict.RuleIDs, verdict.Reasons, verdict.Alternatives)
+	case models.PolicyDecisionAllowWithConditions:
+		if verdict.Category == models.PolicyCategoryRegulatedDomain && slices.Contains(usePolicyRegulatedDomainIDs, verdict.RegulatedDomain) {
+			return nil
+		}
+	}
+	return apperrors.NewErrPolicyClassifierFailed("invalid_verdict", nil)
+}
+
+// guardRegulatedAutonomy refuses autonomy above L1 for an intent in a regulated domain.
+// Any domain that is not empty counts as regulated, even white space (fail toward the safer outcome).
+func guardRegulatedAutonomy(domain string, autonomy string) error {
+	if domain == "" || isRegulatedAutonomyAllowed(autonomy) {
+		return nil
+	}
+	return apperrors.NewErrRegulatedAutonomyTooHigh(domain, autonomy)
+}
+
+// isRegulatedAutonomyAllowed reports whether the autonomy is exactly L0 or L1.
+func isRegulatedAutonomyAllowed(autonomy string) bool {
+	return autonomy == string(models.AutonomyDraftOnly) || autonomy == string(models.AutonomyApproveEach)
+}
+
+// guardClassifierAnswerIsConsistent checks the classifier answer against the §4.5 table:
+// refuse needs a refusal category, no domain and a reason; allow_with_conditions needs the
+// regulated category and a known domain; allow needs neither.
+func guardClassifierAnswerIsConsistent(answer classifierAnswer) error {
+	isConsistent := false
+	switch answer.Decision {
+	case models.PolicyDecisionRefuse:
+		isConsistent = slices.Contains(usePolicyRefusalCategoryIDs, answer.Category) &&
+			answer.RegulatedDomain == classifierNoneValue && len(answer.Reasons) > 0
+	case models.PolicyDecisionAllowWithConditions:
+		isConsistent = answer.Category == models.PolicyCategoryRegulatedDomain &&
+			slices.Contains(usePolicyRegulatedDomainIDs, answer.RegulatedDomain)
+	case models.PolicyDecisionAllow:
+		isConsistent = answer.Category == classifierNoneValue && answer.RegulatedDomain == classifierNoneValue
+	}
+	if !isConsistent {
+		return apperrors.NewErrPolicyClassifierFailed("malformed_output", nil)
+	}
+	return nil
+}
+
+// checkUsePolicyRules runs every §4.3 check on a decoded rule file and names the first problem.
+func checkUsePolicyRules(ruleSet *models.UsePolicyRuleSet) error {
+	problem := firstRuleSetHeaderProblem(ruleSet)
+	if problem == "" {
+		problem = firstRefusalCategoryProblem(ruleSet.RefusalCategories)
+	}
+	if problem == "" {
+		problem = firstRegulatedDomainProblem(ruleSet.RegulatedDomains)
+	}
+	if problem == "" {
+		problem = firstRuleIDProblem(ruleSet)
+	}
+	if problem != "" {
+		return apperrors.NewErrPolicyRulesInvalid(problem, nil)
+	}
+	return nil
+}
+
+// firstRuleSetHeaderProblem checks the schema version, the version and the permitted scope.
+func firstRuleSetHeaderProblem(ruleSet *models.UsePolicyRuleSet) string {
+	if ruleSet.SchemaVersion != models.CurrentUsePolicyRulesSchemaVersion {
+		return fmt.Sprintf("schema_version must be %d", models.CurrentUsePolicyRulesSchemaVersion)
+	}
+	if strings.TrimSpace(ruleSet.Version) == "" {
+		return "version is blank"
+	}
+	if strings.TrimSpace(ruleSet.PermittedScope) == "" {
+		return "permitted_scope is blank"
+	}
+	return ""
+}
+
+// firstRefusalCategoryProblem checks that the file holds exactly the three refusal categories, each
+// with a definition, at least one alternative (none blank) and at least one rule whose phrases are usable.
+func firstRefusalCategoryProblem(categories []models.PolicyRefusalCategory) string {
+	if len(categories) != len(usePolicyRefusalCategoryIDs) {
+		return fmt.Sprintf("refusal_categories must be exactly %s", strings.Join(usePolicyRefusalCategoryIDs, ", "))
+	}
+	seenCategoryIDs := []string{}
+	for _, category := range categories {
+		if !slices.Contains(usePolicyRefusalCategoryIDs, category.ID) || slices.Contains(seenCategoryIDs, category.ID) {
+			return fmt.Sprintf("refusal category %q is unknown or repeated", category.ID)
+		}
+		seenCategoryIDs = append(seenCategoryIDs, category.ID)
+		if strings.TrimSpace(category.Definition) == "" || len(category.Alternatives) == 0 || len(category.Rules) == 0 {
+			return fmt.Sprintf("refusal category %q needs a definition, an alternative and a rule", category.ID)
+		}
+		if hasBlankPolicyAlternative(category.Alternatives) {
+			return fmt.Sprintf("refusal category %q has a blank alternative", category.ID)
+		}
+		for _, rule := range category.Rules {
+			if problem := firstPolicyRuleProblem(rule); problem != "" {
+				return problem
+			}
+		}
+	}
+	return ""
+}
+
+// firstPolicyRuleProblem checks that a rule has at least one any_of phrase and no unusable phrase.
+func firstPolicyRuleProblem(rule models.PolicyRule) string {
+	if len(rule.AnyOf) == 0 {
+		return fmt.Sprintf("rule %q has no any_of phrase", rule.ID)
+	}
+	if hasBlankPolicyPhrase(rule.AnyOf) || hasBlankPolicyPhrase(rule.WithAnyOf) {
+		return fmt.Sprintf("rule %q has a phrase that is empty after normalising", rule.ID)
+	}
+	return ""
+}
+
+// firstRegulatedDomainProblem checks that every domain is health, finance or legal, appears once
+// and has at least one usable phrase.
+func firstRegulatedDomainProblem(domains []models.RegulatedDomainRule) string {
+	seenDomainIDs := []string{}
+	for _, domain := range domains {
+		if !slices.Contains(usePolicyRegulatedDomainIDs, domain.ID) || slices.Contains(seenDomainIDs, domain.ID) {
+			return fmt.Sprintf("regulated domain %q is unknown or repeated", domain.ID)
+		}
+		seenDomainIDs = append(seenDomainIDs, domain.ID)
+		if len(domain.AnyOf) == 0 || hasBlankPolicyPhrase(domain.AnyOf) {
+			return fmt.Sprintf("regulated domain %q needs phrases that are not empty after normalising", domain.ID)
+		}
+	}
+	return ""
+}
+
+// firstRuleIDProblem checks that every rule id is filled in and unique across the file. Domain ids
+// share the namespace, because they appear in the rule ids of a regulated verdict.
+func firstRuleIDProblem(ruleSet *models.UsePolicyRuleSet) string {
+	seenRuleIDs := []string{}
+	for _, domain := range ruleSet.RegulatedDomains {
+		seenRuleIDs = append(seenRuleIDs, domain.ID)
+	}
+	for _, category := range ruleSet.RefusalCategories {
+		for _, rule := range category.Rules {
+			if strings.TrimSpace(rule.ID) == "" {
+				return fmt.Sprintf("a rule of category %q has no id", category.ID)
+			}
+			if slices.Contains(seenRuleIDs, rule.ID) {
+				return fmt.Sprintf("rule id %q is used more than once", rule.ID)
+			}
+			seenRuleIDs = append(seenRuleIDs, rule.ID)
+		}
+	}
+	return ""
+}
+
+// hasBlankPolicyAlternative reports whether any alternative is only white space (the user would see nothing).
+func hasBlankPolicyAlternative(alternatives []string) bool {
+	for _, alternative := range alternatives {
+		if strings.TrimSpace(alternative) == "" {
+			return true
+		}
+	}
+	return false
+}
+
+// hasBlankPolicyPhrase reports whether any phrase is empty after normalising (it would match every goal).
+func hasBlankPolicyPhrase(phrases []string) bool {
+	for _, phrase := range phrases {
+		if strings.TrimSpace(normalizePolicyText(phrase)) == "" {
+			return true
+		}
+	}
+	return false
+}

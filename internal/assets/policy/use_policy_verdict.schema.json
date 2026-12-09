@@ -1,0 +1,13 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "UsePolicyClassifierVerdict",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["decision", "category", "regulated_domain", "reasons"],
+  "properties": {
+    "decision": { "type": "string", "enum": ["allow", "refuse", "allow_with_conditions"] },
+    "category": { "type": "string", "enum": ["none", "spam", "platform_manipulation", "tos_forbidden_scraping", "regulated_domain"] },
+    "regulated_domain": { "type": "string", "enum": ["none", "health", "finance", "legal"] },
+    "reasons": { "type": "array", "maxItems": 5, "items": { "type": "string", "maxLength": 300 } }
+  }
+}
