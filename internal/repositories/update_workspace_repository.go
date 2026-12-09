@@ -1,0 +1,444 @@
+package repositories
+
+import (
+	"encoding/json"
+	"errors"
+	"io/fs"
+	"path"
+	"sort"
+	"strings"
+
+	"harness_cli/internal/apperrors"
+	"harness_cli/internal/models"
+	"harness_cli/internal/storage"
+)
+
+// Where an update keeps its record (FORGE_DIR-relative, spec S63 §4.2). The workspaces' folders come from the
+// UpdateWorkspace the service passes in.
+const (
+	currentUpdatePath      = "updates/current/update.json"
+	updateHistoryDirectory = "updates/history"
+	// updateCurrentDirectoryPrefix holds both workspaces; DeleteWorkspace deletes nothing outside it.
+	updateCurrentDirectoryPrefix = "updates/current/"
+)
+
+// The copy lists of spec S63 §4.3. Paths are relative to the live Forge folder or the live project folder.
+var (
+	updateRequiredForgeFiles     = []string{"state.json", "intent.yaml", "spec.yaml"}
+	updateOptionalForgeFiles     = []string{"traceability.json", "research/claims.jsonl", "research/reference.json", "research/gaps.json", "acceptance/labels.jsonl"}
+	updateForgeDirectories       = []string{"profiles", "judge", "regressions"}
+	updateOptionalProjectFiles   = []string{"package.json", "tsconfig.json", "forge.lock"}
+	updateProjectDirectories     = []string{"src", "src/forge", "src/runtime", "src/runtime/sim", "prompts", "tests/nodes", "tests/edges", "tests/fixtures"}
+	updateInstalledForgeFiles    = []string{"spec.yaml", "state.json", "traceability.json"}
+	updatePerNodeProjectPrefixes = []string{"src/nodes/", "evals/", "tests/fixtures/"}
+)
+
+// Report files copied into a workspace: reports/verify-*.json only.
+const (
+	updateReportsDirectory   = "reports"
+	updateReportPrefix       = "reports/verify-"
+	updateReportJSONSuffix   = ".json"
+	updateReportHTMLSuffix   = ".html"
+	updateSpecFileName       = "spec.yaml"
+	updateLockFileName       = "forge.lock"
+	updatePromptsDirectory   = "prompts"
+	updatePromptsPrefix      = "prompts/"
+	updateHistoryFileSuffix  = ".json"
+	updateRecordSchemaReason = "schema_version is missing"
+)
+
+// UpdateWorkspaceRepository copies the live folders and keeps the update record.
+type UpdateWorkspaceRepository interface {
+	// FindCurrentUpdate reads updates/current/update.json: fs.ErrNotExist when none,
+	// ErrUpdateRecordCorrupt or ErrUnsupportedUpdateRecordVersion for a bad file, the raw store error otherwise.
+	FindCurrentUpdate() (*models.UpdateRecord, error)
+	// SaveCurrentUpdate writes the record atomically as 2-space indented JSON ending in a newline.
+	SaveCurrentUpdate(record *models.UpdateRecord) error
+	// ArchiveCurrentUpdate writes updates/history/<id>.json, then deletes updates/current/update.json.
+	ArchiveCurrentUpdate(record *models.UpdateRecord) error
+	// CopyLive copies the live files of the §4.3 lists into the workspace and fills its sorted Files. On an error the
+	// returned workspace still lists every file written so far, so the caller can delete them.
+	CopyLive(workspace models.UpdateWorkspace, nodeIDs []string) (models.UpdateWorkspace, error)
+	// InstallIntoLive copies a workspace into the live folders by the §4.3 install rules.
+	InstallIntoLive(source models.UpdateWorkspace, sourceNodeIDs []string, otherNodeIDs []string, reportPath string) error
+	// DeleteWorkspace deletes every path in Files; a missing file is not an error.
+	DeleteWorkspace(workspace models.UpdateWorkspace) error
+	// RestoreVersionFiles writes a stored version's spec.yaml into the Forge folder and forge.lock and prompts/* into the
+	// project folder of the workspace; prompts/ files the version lacks and a forge.lock it lacks are deleted. Adds to Files.
+	RestoreVersionFiles(workspace models.UpdateWorkspace, files []models.VersionSourceFile) (models.UpdateWorkspace, error)
+}
+
+type updateWorkspaceRepository struct {
+	forgeFileStore   storage.FileStore
+	projectFileStore storage.FileStore
+}
+
+// NewUpdateWorkspaceRepository creates an UpdateWorkspaceRepository over the live Forge store and the live project store.
+// Workspaces live inside the Forge store.
+func NewUpdateWorkspaceRepository(forgeFileStore storage.FileStore, projectFileStore storage.FileStore) UpdateWorkspaceRepository {
+	return &updateWorkspaceRepository{forgeFileStore: forgeFileStore, projectFileStore: projectFileStore}
+}
+
+// FindCurrentUpdate reads the current record, checking its schema version before the whole record.
+func (repository *updateWorkspaceRepository) FindCurrentUpdate() (*models.UpdateRecord, error) {
+	data, err := repository.forgeFileStore.ReadFile(currentUpdatePath)
+	if err != nil {
+		return nil, err
+	}
+	if err := checkUpdateRecordVersion(data); err != nil {
+		return nil, err
+	}
+	var record models.UpdateRecord
+	if err := json.Unmarshal(data, &record); err != nil {
+		return nil, apperrors.NewErrUpdateRecordCorrupt(currentUpdatePath, err.Error())
+	}
+	return &record, nil
+}
+
+// checkUpdateRecordVersion reads only schema_version: bad JSON or a missing or zero version is corrupt,
+// a version above 1 is unsupported.
+func checkUpdateRecordVersion(data []byte) error {
+	var versionOnly struct {
+		SchemaVersion *int `json:"schema_version"`
+	}
+	if err := json.Unmarshal(data, &versionOnly); err != nil {
+		return apperrors.NewErrUpdateRecordCorrupt(currentUpdatePath, err.Error())
+	}
+	if versionOnly.SchemaVersion == nil || *versionOnly.SchemaVersion < 1 {
+		return apperrors.NewErrUpdateRecordCorrupt(currentUpdatePath, updateRecordSchemaReason)
+	}
+	if *versionOnly.SchemaVersion > models.CurrentUpdateRecordSchemaVersion {
+		return apperrors.NewErrUnsupportedUpdateRecordVersion(currentUpdatePath, *versionOnly.SchemaVersion)
+	}
+	return nil
+}
+
+// SaveCurrentUpdate writes updates/current/update.json.
+func (repository *updateWorkspaceRepository) SaveCurrentUpdate(record *models.UpdateRecord) error {
+	return repository.writeRecord(currentUpdatePath, record)
+}
+
+// ArchiveCurrentUpdate moves the finished record into updates/history/.
+func (repository *updateWorkspaceRepository) ArchiveCurrentUpdate(record *models.UpdateRecord) error {
+	historyPath := updateHistoryDirectory + "/" + record.UpdateID + updateHistoryFileSuffix
+	if err := repository.writeRecord(historyPath, record); err != nil {
+		return err
+	}
+	return repository.forgeFileStore.DeleteFile(currentUpdatePath)
+}
+
+// writeRecord writes one record as 2-space indented JSON with a final newline.
+func (repository *updateWorkspaceRepository) writeRecord(recordPath string, record *models.UpdateRecord) error {
+	data, err := json.MarshalIndent(record, "", "  ")
+	if err != nil {
+		return err
+	}
+	return repository.forgeFileStore.WriteFile(recordPath, append(data, '\n'))
+}
+
+// CopyLive copies the live files into the workspace. When a copy fails halfway, Files lists what was already
+// written, so the caller can delete it and no half workspace is left behind.
+func (repository *updateWorkspaceRepository) CopyLive(workspace models.UpdateWorkspace, nodeIDs []string) (models.UpdateWorkspace, error) {
+	written, err := repository.copyLiveFiles(workspace, nodeIDs)
+	sort.Strings(written)
+	workspace.Files = written
+	return workspace, err
+}
+
+// copyLiveFiles copies every listed file and returns the workspace paths it wrote, also on error.
+func (repository *updateWorkspaceRepository) copyLiveFiles(workspace models.UpdateWorkspace, nodeIDs []string) ([]string, error) {
+	forgeCopy := updateFileCopy{from: repository.forgeFileStore, to: repository.forgeFileStore, toPrefix: workspace.ForgeDirectory, written: []string{}}
+	for _, requiredPath := range updateRequiredForgeFiles {
+		found, err := forgeCopy.copyFile(requiredPath)
+		if err != nil {
+			return forgeCopy.written, err
+		}
+		if !found {
+			return forgeCopy.written, apperrors.NewErrUpdateSourceMissing(requiredPath)
+		}
+	}
+	if err := forgeCopy.copyOptionalFiles(updateOptionalForgeFiles); err != nil {
+		return forgeCopy.written, err
+	}
+	if err := forgeCopy.copyDirectories(updateForgeDirectories); err != nil {
+		return forgeCopy.written, err
+	}
+	if err := forgeCopy.copyVerifyReports(); err != nil {
+		return forgeCopy.written, err
+	}
+	projectCopy := updateFileCopy{from: repository.projectFileStore, to: repository.forgeFileStore, toPrefix: workspace.ProjectDirectory, written: forgeCopy.written}
+	if err := projectCopy.copyOptionalFiles(updateOptionalProjectFiles); err != nil {
+		return projectCopy.written, err
+	}
+	err := projectCopy.copyDirectories(updateProjectDirectoriesFor(nodeIDs))
+	return projectCopy.written, err
+}
+
+// updateProjectDirectoriesFor lists the fixed project folders plus the three folders of every node.
+func updateProjectDirectoriesFor(nodeIDs []string) []string {
+	directories := append([]string{}, updateProjectDirectories...)
+	for _, nodeID := range nodeIDs {
+		for _, prefix := range updatePerNodeProjectPrefixes {
+			directories = append(directories, prefix+nodeID)
+		}
+	}
+	return directories
+}
+
+// updateFileCopy copies files from one store into a folder of another store and remembers what it wrote.
+type updateFileCopy struct {
+	from     storage.FileStore
+	to       storage.FileStore
+	toPrefix string
+	written  []string
+}
+
+// copyFile copies one file; a missing source file gives found false and no error.
+func (fileCopy *updateFileCopy) copyFile(relativePath string) (bool, error) {
+	data, err := fileCopy.from.ReadFile(relativePath)
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	targetPath := path.Join(fileCopy.toPrefix, relativePath)
+	if err := fileCopy.to.WriteFile(targetPath, data); err != nil {
+		return false, err
+	}
+	fileCopy.written = append(fileCopy.written, targetPath)
+	return true, nil
+}
+
+// copyOptionalFiles copies every file that exists and skips the rest.
+func (fileCopy *updateFileCopy) copyOptionalFiles(relativePaths []string) error {
+	for _, relativePath := range relativePaths {
+		if _, err := fileCopy.copyFile(relativePath); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// copyDirectories copies every file directly in each folder; a missing folder is skipped.
+func (fileCopy *updateFileCopy) copyDirectories(directories []string) error {
+	for _, directory := range directories {
+		filePaths, err := fileCopy.from.ListFiles(directory)
+		if err != nil {
+			return err
+		}
+		if err := fileCopy.copyOptionalFiles(filePaths); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// copyVerifyReports copies reports/verify-*.json only.
+func (fileCopy *updateFileCopy) copyVerifyReports() error {
+	reportPaths, err := fileCopy.from.ListFiles(updateReportsDirectory)
+	if err != nil {
+		return err
+	}
+	for _, reportPath := range reportPaths {
+		if !strings.HasPrefix(reportPath, updateReportPrefix) || !strings.HasSuffix(reportPath, updateReportJSONSuffix) {
+			continue
+		}
+		if _, err := fileCopy.copyFile(reportPath); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// InstallIntoLive copies spec.yaml, state.json and traceability.json, the report and its HTML page, then mirrors
+// every listed project file and folder. research/, intent.yaml, profiles/, judge/ and regressions/ are never written.
+func (repository *updateWorkspaceRepository) InstallIntoLive(source models.UpdateWorkspace, sourceNodeIDs []string, otherNodeIDs []string, reportPath string) error {
+	forgeMirror := updateMirror{from: repository.forgeFileStore, fromPrefix: source.ForgeDirectory, to: repository.forgeFileStore}
+	if err := forgeMirror.mirrorFiles(updateInstalledForgeFiles); err != nil {
+		return err
+	}
+	if err := forgeMirror.copyReport(reportPath); err != nil {
+		return err
+	}
+	projectMirror := updateMirror{from: repository.forgeFileStore, fromPrefix: source.ProjectDirectory, to: repository.projectFileStore}
+	if err := projectMirror.mirrorFiles(updateOptionalProjectFiles); err != nil {
+		return err
+	}
+	allNodeIDs := append(append([]string{}, sourceNodeIDs...), otherNodeIDs...)
+	for _, directory := range updateProjectDirectoriesFor(allNodeIDs) {
+		if err := projectMirror.mirrorDirectory(directory); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// updateMirror makes files of a live store equal to the files of a workspace folder.
+type updateMirror struct {
+	from       storage.FileStore
+	fromPrefix string
+	to         storage.FileStore
+}
+
+// mirrorFiles copies each file; a file the source lacks is deleted in live.
+func (mirror updateMirror) mirrorFiles(relativePaths []string) error {
+	for _, relativePath := range relativePaths {
+		if err := mirror.mirrorFile(relativePath); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// mirrorFile copies one file, or deletes it in live when the source lacks it.
+func (mirror updateMirror) mirrorFile(relativePath string) error {
+	data, err := mirror.from.ReadFile(path.Join(mirror.fromPrefix, relativePath))
+	if errors.Is(err, fs.ErrNotExist) {
+		return mirror.to.DeleteFile(relativePath)
+	}
+	if err != nil {
+		return err
+	}
+	return mirror.to.WriteFile(relativePath, data)
+}
+
+// copyReport copies the verify report and, when present, the .html page beside it. "" copies nothing.
+func (mirror updateMirror) copyReport(reportPath string) error {
+	if reportPath == "" {
+		return nil
+	}
+	data, err := mirror.from.ReadFile(path.Join(mirror.fromPrefix, reportPath))
+	if err != nil {
+		return err
+	}
+	if err := mirror.to.WriteFile(reportPath, data); err != nil {
+		return err
+	}
+	htmlPath := strings.TrimSuffix(reportPath, updateReportJSONSuffix) + updateReportHTMLSuffix
+	htmlData, err := mirror.from.ReadFile(path.Join(mirror.fromPrefix, htmlPath))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return mirror.to.WriteFile(htmlPath, htmlData)
+}
+
+// mirrorDirectory writes every source file of one folder, then deletes every live file of it the source lacks.
+func (mirror updateMirror) mirrorDirectory(directory string) error {
+	sourcePaths, err := mirror.from.ListFiles(path.Join(mirror.fromPrefix, directory))
+	if err != nil {
+		return err
+	}
+	sourceNames := map[string]bool{}
+	for _, sourcePath := range sourcePaths {
+		relativePath := strings.TrimPrefix(sourcePath, mirror.fromPrefix+"/")
+		sourceNames[relativePath] = true
+		if err := mirror.mirrorFile(relativePath); err != nil {
+			return err
+		}
+	}
+	livePaths, err := mirror.to.ListFiles(directory)
+	if err != nil {
+		return err
+	}
+	for _, livePath := range livePaths {
+		if sourceNames[livePath] {
+			continue
+		}
+		if err := mirror.to.DeleteFile(livePath); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// DeleteWorkspace deletes every file of the workspace. A path outside updates/current/ (a damaged or edited record)
+// is refused before anything is deleted, so a record can never delete live files.
+func (repository *updateWorkspaceRepository) DeleteWorkspace(workspace models.UpdateWorkspace) error {
+	for _, filePath := range workspace.Files {
+		if path.Clean(filePath) != filePath || !strings.HasPrefix(filePath, updateCurrentDirectoryPrefix) {
+			return apperrors.NewErrUpdateRecordCorrupt(currentUpdatePath, "workspace file "+filePath+" is outside updates/current/")
+		}
+	}
+	for _, filePath := range workspace.Files {
+		if err := repository.forgeFileStore.DeleteFile(filePath); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// RestoreVersionFiles checks every path first, so nothing is written when one path is unsafe.
+func (repository *updateWorkspaceRepository) RestoreVersionFiles(workspace models.UpdateWorkspace, files []models.VersionSourceFile) (models.UpdateWorkspace, error) {
+	for _, file := range files {
+		if !isRestorableVersionPath(file.Path) {
+			return workspace, apperrors.NewErrUpdateVersionFileUnsafe(file.Path)
+		}
+	}
+	keptPaths := map[string]bool{}
+	for _, file := range files {
+		targetPath := restoredFilePath(workspace, file.Path)
+		if err := repository.forgeFileStore.WriteFile(targetPath, file.Data); err != nil {
+			return workspace, err
+		}
+		keptPaths[targetPath] = true
+		workspace.Files = addUpdateWorkspaceFile(workspace.Files, targetPath)
+	}
+	if err := repository.deleteStaleVersionFiles(workspace, keptPaths); err != nil {
+		return workspace, err
+	}
+	return workspace, nil
+}
+
+// isRestorableVersionPath allows exactly spec.yaml, forge.lock and prompts/<name>, written in clean form.
+func isRestorableVersionPath(filePath string) bool {
+	if filePath == updateSpecFileName || filePath == updateLockFileName {
+		return true
+	}
+	if path.Clean(filePath) != filePath || !strings.HasPrefix(filePath, updatePromptsPrefix) {
+		return false
+	}
+	promptName := strings.TrimPrefix(filePath, updatePromptsPrefix)
+	return promptName != "" && promptName != ".." && !strings.Contains(promptName, "/")
+}
+
+// restoredFilePath puts spec.yaml into the workspace Forge folder and everything else into its project folder.
+func restoredFilePath(workspace models.UpdateWorkspace, filePath string) string {
+	if filePath == updateSpecFileName {
+		return path.Join(workspace.ForgeDirectory, filePath)
+	}
+	return path.Join(workspace.ProjectDirectory, filePath)
+}
+
+// deleteStaleVersionFiles deletes the workspace prompts and forge.lock that the stored version does not have.
+func (repository *updateWorkspaceRepository) deleteStaleVersionFiles(workspace models.UpdateWorkspace, keptPaths map[string]bool) error {
+	candidatePaths, err := repository.forgeFileStore.ListFiles(path.Join(workspace.ProjectDirectory, updatePromptsDirectory))
+	if err != nil {
+		return err
+	}
+	candidatePaths = append(candidatePaths, path.Join(workspace.ProjectDirectory, updateLockFileName))
+	for _, candidatePath := range candidatePaths {
+		if keptPaths[candidatePath] {
+			continue
+		}
+		if err := repository.forgeFileStore.DeleteFile(candidatePath); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// addUpdateWorkspaceFile adds a path to a sorted list once.
+func addUpdateWorkspaceFile(files []string, filePath string) []string {
+	for _, existing := range files {
+		if existing == filePath {
+			return files
+		}
+	}
+	files = append(files, filePath)
+	sort.Strings(files)
+	return files
+}
