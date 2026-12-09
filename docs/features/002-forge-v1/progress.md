@@ -141,3 +141,32 @@ Format: `- YYYY-MM-DD HH:MM · <skill> · done|blocked|skipped · <summary>`
 - 2026-12-09 · feature-review · done · S31: ready, 7 findings (7 fixed), verify exit 0, lint NOT RUN
 - 2026-12-09 · feature-review · done · S34: ready, 8 findings (8 fixed), verify passed (lint not run)
 - 2026-12-09 · build-feature · done · wave 4 built (workflow wf_d83484f3-b84, 48 agents): S28–S35 all ready in the workflow, merged with no name clashes; goldens regenerated after the S34+S35 merge (D698); integration make verify: fmt-check, vet, build, test, test-race, test-e2e, typescript-sidecar, python-sidecar, typescript-runtime, cover passed; lint NOT RUN
+- 2026-12-09 · feature-tdd · done · S36: 15 rows red, 0 new rows, guard ok
+- 2026-12-09 · feature-tdd · done · S42: 29 rows red, 5 new rows, guard ok
+- 2026-12-09 · feature-execute · done · S36: 16/16 rows green (T04 and T15 are review rows, checked by hand); verify passed except lint NOT RUN; one file outside Owns changed
+- 2026-12-09 · feature-tdd · done · S41: 29 rows red, 13 new rows, guard ok
+- 2026-12-09 · feature-tdd · done · S43: 41 rows red, 19 new rows, guard ok
+- 2026-12-09 · feature-execute · done · S42: 30/30 rows green (with -vet=off); verify: fmt/build/test/e2e/cover passed, vet FAILED and -race T23 FAILED from two test-file defects (disputes), lint not run
+- 2026-12-09 · feature-execute · done · S41: 27/29 rows green; 2 disputed tests red (segment index arithmetic); verify: fmt/vet/build/e2e pass, test fails only on disputes, lint not run
+- 2026-12-09 · feature-review · done · S36: ready, 3 findings (2 fixed), verify all passed, lint not run
+- 2026-12-09 · feature-execute · done · S43: 42/42 rows green (T23 is handed to S45); verify passed, lint not run
+- 2026-12-09 · feature-tdd · done · S37: 47 rows red, 13 new rows, guard ok
+- 2026-12-09 · feature-tdd · done · S39: 43 rows red, 12 new rows, guard ok
+- 2026-12-09 · feature-review · done · S43: ready, 7 findings (7 fixed), verify all passed (lint not run)
+- 2026-12-09 · feature-review · done · S41: ready, 13 findings (12 fixed, 1 disputed), verify passed (lint not run)
+- 2026-12-09 · feature-review · done · S42: ready, 12 findings (11 fixed), verify passed (lint not run)
+- 2026-12-09 · feature-tdd · done · S40: 43 rows red (T29 e2e handed to wire-wave-5), 14 new rows (T31-T44), guard ok
+- 2026-12-09 · feature-tdd · done · S44: 43 rows red, 11 new rows, guard ok (T32–T34 e2e handed to wire-wave-5, not written)
+- 2026-12-09 · feature-tdd · done · S38: 65 rows red, 19 new rows, guard ok
+- 2026-12-09 · feature-execute · done · S37: 47/47 rows green (T35–T36 e2e handed to wire-wave-5, so 49 manifest rows in all); verify fmt/vet/build/test/race/e2e/sidecars/runtime/cover 91.7% passed, lint NOT RUN (golangci-lint missing)
+- 2026-12-09 · feature-execute · done · S39: 43/43 rows green; verify exit 0 (fmt-check, vet, build, test, test-race, e2e, sidecars, runtime, cover 91.7% passed; lint NOT RUN); path guard flags only the /tests/-named assets that §4.3 requires and the -update goldens
+- 2026-12-09 · feature-execute · done · S44: 43/46 rows green; verify fmt-check/vet/build/test/race/e2e/sidecars/runtime/cover(91.4%) passed, lint NOT RUN (golangci-lint missing); T32-T34 e2e handed to S45
+- 2026-12-09 · feature-execute · done · S38: 64/68 rows green; T26 is red as a test-vs-spec dispute (D12 escaping) and T47–T49 are e2e rows handed to S45; verify: fmt-check, vet, build, e2e, sidecars and runtime passed; test, test-race and cover failed only on T26; lint not run (golangci-lint missing)
+- 2026-12-09 · feature-review · done · S37: not ready, 11 findings (9 fixed), verify passed (lint NOT RUN; F01 major and F05 minor open, owner human)
+- 2026-12-09 · feature-execute · done · S40: 43/44 rows green (T29 e2e handed to wire-wave-5); verify fmt/vet/build/test/race/e2e/sidecars/runtime/cover(91.4%) passed, lint NOT RUN (golangci-lint missing); guard ok except 4 TypeScript golden files regenerated with -update (D29/D43)
+- 2026-12-09 · feature-review · done · S44: ready, 7 findings (7 fixed), verify passed (lint NOT RUN, e2e T32-T34 handed to S45)
+- 2026-12-09 · feature-review · done · S39: ready, 6 findings (6 fixed), verify all passed, lint NOT RUN
+- 2026-12-09 · feature-review · done · S37: ready, 13 findings (12 fixed, 1 nit open), verify exit 0 (lint not run)
+- 2026-12-09 · feature-review · done · S38: ready, 8 findings (8 fixed), verify passed (lint not run)
+- 2026-12-09 · feature-review · done · S40: ready, 7 findings (7 fixed), verify exit 0 (lint not run)
+- 2026-12-09 · build-feature · done · wave 5 built (workflow wf_0a23c16a-3ad, 57 agents): S36–S44 all ready in the workflow (human-owned findings settled by the fixer with recorded decisions), merged with no clashes; integration make verify: fmt-check, vet, build, test, test-race, test-e2e, typescript-sidecar, python-sidecar, typescript-runtime, cover (92.1%) passed; lint NOT RUN
