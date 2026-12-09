@@ -4,6 +4,12 @@
 
 <!-- PLACEHOLDER: summary written by docs-writing when the feature is done -->
 
+## Wiring status
+
+| wave | wired by | commands added | services added |
+|---|---|---|---|
+| 1 | S11 | `forge intent show`, `forge intent validate`, `forge spec show`, `forge spec validate`, `forge spec schema` | PhaseService, IntentService, SpecService, EventLogService, ProfileService, ToolGateService |
+
 ## Stages
 
 Run `.claude/scripts/stage_status.sh docs/features/002-forge-v1` for live status.
