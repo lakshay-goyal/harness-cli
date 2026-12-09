@@ -1,0 +1,260 @@
+{
+  "name": "x-scheduled-posts",
+  "nodes": [
+    {
+      "id": "835debc6-e90f-6341-77ac-60fe91769d44",
+      "name": "Trigger",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        250,
+        300
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "expression": "0 9,13,18 * * 1-5",
+              "field": "cronExpression"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "5daf4a2c-6d8d-629a-1abe-e22da3509e1f",
+      "name": "next_post",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        500,
+        300
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": ""
+      },
+      "notes": "set the URL and authentication for google-sheets/read_rows in n8n\ndata egress list not enforced by n8n: sheets.googleapis.com"
+    },
+    {
+      "id": "705f5b86-a753-c39c-ba93-346f3014908c",
+      "name": "draft",
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.4,
+      "position": [
+        750,
+        300
+      ],
+      "parameters": {
+        "promptType": "define",
+        "text": "Use the Forge prompt prompts/draft.md@3 here."
+      },
+      "notes": "paste the prompt text of prompts/draft.md@3 into the node\ndata egress list not enforced by n8n: api.anthropic.com"
+    },
+    {
+      "id": "854d476a-2a4e-762b-ad1c-8b5cd0596a5f",
+      "name": "draft model",
+      "type": "@n8n/n8n-nodes-langchain.lmChatAnthropic",
+      "typeVersion": 1.2,
+      "position": [
+        750,
+        450
+      ],
+      "parameters": {
+        "model": "tier:fast"
+      },
+      "credentials": {
+        "anthropicApi": {
+          "id": null,
+          "name": "forge anthropic"
+        }
+      }
+    },
+    {
+      "id": "2f74e074-bbd5-b4ae-c2b0-2b93108e314c",
+      "name": "guard",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1000,
+        300
+      ],
+      "parameters": {
+        "jsCode": "// Forge: write the check logic of node \"guard\" here (see spec.yaml).\nconst forgeRules = [\"no_duplicate_last_30d\",\"links_resolve_200\",\"banned_terms\"];\nthrow new Error(\"Forge: node guard is not implemented in n8n yet\");"
+      },
+      "notes": "write the check logic in the Code node; it throws until you do\non failure the spec says: route(approve)"
+    },
+    {
+      "id": "c20c4103-4879-8562-149b-6e9d11469d4b",
+      "name": "approve",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        1250,
+        300
+      ],
+      "parameters": {
+        "resume": "webhook"
+      },
+      "notes": "approval: send the resume URL to email; the spec allows 4h"
+    },
+    {
+      "id": "9bc0be29-6c95-7dbe-53fa-4108ae543c37",
+      "name": "publish",
+      "type": "n8n-nodes-base.twitter",
+      "typeVersion": 2,
+      "position": [
+        1500,
+        300
+      ],
+      "parameters": {},
+      "credentials": {
+        "twitterOAuth2Api": {
+          "id": null,
+          "name": "forge x"
+        }
+      },
+      "notes": "choose the create_post operation of x in n8n\nidempotency key not enforced: n8n does not de-duplicate, so a retried execution can repeat this write\nretry policy not carried over: set Retry On Fail in the node settings\nrate limit research://claims/C7 not enforced by n8n\ndata egress list not enforced by n8n: api.x.com"
+    },
+    {
+      "id": "f6304ca3-1bcc-3c6f-068f-6d09e0dffb1c",
+      "name": "record",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1750,
+        300
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": ""
+      },
+      "notes": "set the URL and authentication for google-sheets/update_row in n8n\nidempotency key not enforced: n8n does not de-duplicate, so a retried execution can repeat this write\nretry policy not carried over: set Retry On Fail in the node settings\ndata egress list not enforced by n8n: sheets.googleapis.com"
+    }
+  ],
+  "connections": {
+    "Trigger": {
+      "main": [
+        [
+          {
+            "node": "next_post",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "approve": {
+      "main": [
+        [
+          {
+            "node": "publish",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "draft": {
+      "main": [
+        [
+          {
+            "node": "guard",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "draft model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "draft",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "guard": {
+      "main": [
+        [
+          {
+            "node": "approve",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "next_post": {
+      "main": [
+        [
+          {
+            "node": "draft",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "publish": {
+      "main": [
+        [
+          {
+            "node": "record",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "timezone": "Europe/London"
+  },
+  "pinData": {
+    "approve": [
+      {
+        "json": {}
+      }
+    ],
+    "draft": [
+      {
+        "json": {
+          "link": "https://example.com",
+          "text": "sample text"
+        }
+      }
+    ],
+    "guard": [
+      {
+        "json": {}
+      }
+    ],
+    "next_post": [
+      {
+        "json": {
+          "link": "https://example.com",
+          "row_id": "sample text",
+          "scheduled_for": "2027-01-01T09:00:00Z",
+          "status": "queued",
+          "text": "sample text"
+        }
+      }
+    ],
+    "publish": [
+      {
+        "json": {
+          "post_id": "sample text"
+        }
+      }
+    ],
+    "record": [
+      {
+        "json": {}
+      }
+    ]
+  }
+}
