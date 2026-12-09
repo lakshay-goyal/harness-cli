@@ -283,10 +283,21 @@ func (service *intakeService) runInterview(ctx context.Context, intent *models.I
 			return err
 		}
 		if finished {
-			return nil
+			break
 		}
 	}
+	// A pre-filled value the user never confirmed is still the model's guess, so the user must review it (D02).
+	markUnconfirmedPrefillsAssumed(intent, progress)
 	return nil
+}
+
+// markUnconfirmedPrefillsAssumed records every pre-filled slot the user was never asked about as assumed.
+func markUnconfirmedPrefillsAssumed(intent *models.IntentContract, progress *intakeProgress) {
+	for slotID := range progress.unconfirmedPrefills {
+		if prefilled, isRecorded := findAssumption(intent, slotID); isRecorded {
+			upsertAssumption(intent, slotID, prefilled.Value, true)
+		}
+	}
 }
 
 // runInterviewRound asks one round of questions. It returns true when the interview is finished.
@@ -379,11 +390,23 @@ func (service *intakeService) askWithRetries(ctx context.Context, intent *models
 		}
 		rejectionReason = service.acceptAnswer(intent, slot, question, answer)
 		if rejectionReason == "" {
-			delete(progress.unconfirmedPrefills, slot.ID)
+			recordConfirmedPrefill(intent, slot.ID, progress)
 			return nil
 		}
 	}
 	return apperrors.NewErrIntakeAnswerRejected(slot.ID, maxAnswerAttempts, rejectionReason)
+}
+
+// recordConfirmedPrefill forgets a pre-fill once its slot is answered. Keeping the pre-filled value with
+// the default answer is the user's own confirmation, so it is recorded as answered (assumed: false).
+func recordConfirmedPrefill(intent *models.IntentContract, slotID string, progress *intakeProgress) {
+	if _, wasPrefilled := progress.unconfirmedPrefills[slotID]; !wasPrefilled {
+		return
+	}
+	delete(progress.unconfirmedPrefills, slotID)
+	if confirmed, isRecorded := findAssumption(intent, slotID); isRecorded {
+		upsertAssumption(intent, slotID, confirmed.Value, false)
+	}
 }
 
 // askOnce records the question, asks it and records the answer. Errors from the prompter and the
@@ -532,9 +555,13 @@ func buildIntakeProposalData(intent *models.IntentContract, states []models.Slot
 }
 
 // decodeQuestionProposal reads exactly one proposal object with no unknown keys; anything else is "no proposal".
+// A missing or null required list (the literal null included) is undecodable too, so Go re-checks the schema (D07).
 func decodeQuestionProposal(structuredOutput json.RawMessage) (intakeQuestionProposal, bool) {
 	var proposal intakeQuestionProposal
 	if !decodeIntakeStructuredOutput(structuredOutput, &proposal) {
+		return intakeQuestionProposal{}, false
+	}
+	if proposal.Prefills == nil || proposal.Questions == nil {
 		return intakeQuestionProposal{}, false
 	}
 	return proposal, true
@@ -702,8 +729,9 @@ func buildIntakePrompt(task string, data any, taskRules string) (string, error) 
 	return strings.Join(lines, "\n") + "\n", nil
 }
 
-// buildIntakeDataBlock wraps the data in <forge_data> tags. json.Marshal escapes <, > and & as <,
-// > and &, so untrusted text can never close the tag (D08).
+// buildIntakeDataBlock wraps the data in <forge_data> tags. json.Marshal escapes <, > and & as the
+// six-character sequences backslash-u003c, backslash-u003e and backslash-u0026, so untrusted text can
+// never close the tag (D08).
 func buildIntakeDataBlock(data any) (string, error) {
 	encodedData, err := json.Marshal(data)
 	if err != nil {
@@ -938,7 +966,8 @@ func (service *intakeService) requestCriteria(ctx context.Context, task string, 
 		return intakeCriteriaProposal{}, false, err
 	}
 	var proposal intakeCriteriaProposal
-	if !decodeIntakeStructuredOutput(structuredOutput, &proposal) {
+	// A missing or null criteria list (the literal null included) is undecodable, as the schema requires it (D07).
+	if !decodeIntakeStructuredOutput(structuredOutput, &proposal) || proposal.Criteria == nil {
 		service.warnInterviewerCallSkipped(task, intakeSkipUndecodable)
 		return intakeCriteriaProposal{}, false, nil
 	}

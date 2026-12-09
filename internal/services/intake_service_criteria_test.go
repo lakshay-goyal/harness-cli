@@ -160,6 +160,37 @@ func TestRunIntakeCriteriaCallFailureKeepsCriteriaAndSavesDraft(t *testing.T) {
 	}
 }
 
+// T26b (R24, D07, review F06): a criteria answer without a criteria list is undecodable: it is logged
+// as a skipped call, no criteria are kept and the draft is saved.
+func TestRunIntakeTreatsCriteriaAnswerWithoutCriteriaListAsUndecodable(t *testing.T) {
+	testCases := []struct {
+		name  string
+		reply string
+	}{
+		{name: "JSON null", reply: `null`},
+		{name: "criteria null", reply: `{"criteria":null}`},
+		{name: "criteria key missing", reply: `{}`},
+	}
+
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			harness := newTestIntakeService(t, intakeTestOptions{})
+			harness.core.script(intakeTestTaskDraft, intakeReply(testCase.reply))
+
+			_, err := harness.runIntake(intakeTestRequest())
+
+			intakeRequireDraftIncomplete(t, err)
+			if saved := harness.savedIntent(t); len(saved.SuccessCriteria) != 0 {
+				t.Errorf("expected no criteria saved, got %+v", saved.SuccessCriteria)
+			}
+			logText := harness.logOutput.String()
+			if !strings.Contains(logText, intakeTestSkippedCallLog) || !strings.Contains(logText, "reason=undecodable_output") {
+				t.Errorf("expected a skipped-call warning with reason undecodable_output, got %q", logText)
+			}
+		})
+	}
+}
+
 // T63 (§4.7, E-40): criteria with a bad check, rubric or text are dropped; the good ones are kept and renumbered.
 func TestRunIntakeDropsCriteriaWithBadRubricOrCheck(t *testing.T) {
 	harness := newTestIntakeService(t, intakeTestOptions{})
