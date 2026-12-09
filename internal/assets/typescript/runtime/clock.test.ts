@@ -79,7 +79,7 @@ test("virtual clock rejects bad dates, backwards moves and bad durations", async
   requireSleepMilliseconds(1000);
 });
 
-// T47 (E-E01, E-E02): a huge advance fails without moving time, and the start Date is copied.
+// T56 (E-E01, E-E02): a huge advance fails without moving time, and the start Date is copied.
 test("virtual clock copies its start and refuses to leave the valid Date range", () => {
   const start = new Date("2026-03-01T00:00:00Z");
   const clock = new VirtualClock(start);
