@@ -36,6 +36,14 @@ src/runtime/idempotency_store.ts
 src/runtime/ledger.ts
 src/runtime/llm_client.ts
 src/runtime/retry.ts
+src/runtime/sim/fault_injector.ts
+src/runtime/sim/fault_plan.ts
+src/runtime/sim/faulting_clients.ts
+src/runtime/sim/run_simulation.ts
+src/runtime/sim/simulation_errors.ts
+src/runtime/sim/simulation_runtime.ts
+src/runtime/sim/simulation_types.ts
+src/runtime/sim/transcript.ts
 src/runtime/tracing.ts
 src/schemas.ts
 src/workflow.ts
