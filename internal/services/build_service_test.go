@@ -1140,8 +1140,8 @@ func TestBuildMapsUnknownAndInfraL1Results(t *testing.T) {
 			if (len(fixture.phaseService.blockReasons) == 1) != testCase.expectedBlocked {
 				t.Errorf("expected blocked %v, got reasons %v", testCase.expectedBlocked, fixture.phaseService.blockReasons)
 			}
-			if testCase.expectedBlocked && !strings.Contains(strings.Join(fixture.phaseService.blockReasons, "\n"), inconclusiveNote) {
-				t.Errorf("expected the block reason to hold the note, got %q", fixture.phaseService.blockReasons)
+			if testCase.expectedBlocked && !reflect.DeepEqual(fixture.phaseService.blockReasons, []string{inconclusiveNote}) {
+				t.Errorf("expected the phase blocked with the first note exactly, got %q", fixture.phaseService.blockReasons)
 			}
 			if len(result.Nodes) != 6 || fixture.callLog.count("RecordGate") != 0 {
 				t.Errorf("expected the result with all six nodes and no gate, got %+v", result.Nodes)
@@ -1166,7 +1166,48 @@ func TestBuildMapsUnknownAndInfraL1Results(t *testing.T) {
 	})
 }
 
-// T18 (R08, E17, E18, E19, E29; finder E06, E38): a re-run reuses marked bodies that still pass, rebuilds a marked
+// R18 (review F01): an error from RunNodeTests passes through unchanged, both after a fresh builder run and when a
+// marked body is tested on resume; the result names the node, the phase is not blocked and no extra builder run starts.
+func TestBuildPassesL1RunnerErrorsThrough(t *testing.T) {
+	testCases := []struct {
+		name                   string
+		markBodies             bool
+		expectedBuilderNodeIDs []string
+	}{
+		{name: "fresh build", expectedBuilderNodeIDs: []string{"draft", "guard"}},
+		{name: "marked body on resume", markBodies: true, expectedBuilderNodeIDs: nil},
+	}
+
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			fixture := newBuildServiceFixture(t, buildServiceXPostingSpec())
+			if testCase.markBodies {
+				fixture.markBody(t, "draft", nodeBodyTestSpecHash)
+				fixture.markBody(t, "guard", nodeBodyTestSpecHash)
+			}
+			runnerError := apperrors.NewErrInvalidInput("node_ids", `unknown node "guard"`)
+			fixture.l1Runner.errorsByNode["guard"] = runnerError
+
+			result, err := fixture.run()
+
+			if err != runnerError {
+				t.Fatalf("expected the runner error unchanged, got %v", err)
+			}
+			buildServiceRequireExitCode(t, err, apperrors.ExitCodeInvalidInput)
+			if result.FailedNodeID != "guard" || len(result.Nodes) != 6 {
+				t.Errorf("expected the result returned with guard failed, got %+v", result)
+			}
+			if !reflect.DeepEqual(fixture.coreAdapter.requestNodeIDs, testCase.expectedBuilderNodeIDs) {
+				t.Errorf("expected builder runs %v, got %v", testCase.expectedBuilderNodeIDs, fixture.coreAdapter.requestNodeIDs)
+			}
+			if fixture.callLog.count("BlockPhase") != 0 || fixture.callLog.count("RecordGate") != 0 {
+				t.Errorf("expected no block and no gate, got %v", fixture.callLog.calls)
+			}
+		})
+	}
+}
+
+// T18(R08, E17, E18, E19, E29; finder E06, E38): a re-run reuses marked bodies that still pass, rebuilds a marked
 // body that fails with the failures quoted, builds again when the spec hash changed, and stops on a resume error_infra.
 func TestBuildResumesNodesWhoseMarkedBodyStillPasses(t *testing.T) {
 	t.Run("every marked body still passes", func(t *testing.T) {
@@ -1660,6 +1701,59 @@ func TestBuildReturnsSavingErrorWhenABodyWriteFails(t *testing.T) {
 
 	if rerunError != nil || buildServiceNodeRecord(t, rerunResult, "draft").Action != models.NodeBuildBuilt {
 		t.Errorf("expected the re-run to build draft again, got %v and %+v", rerunError, rerunResult.Nodes)
+	}
+}
+
+// buildServiceReadFailingStore is a memory store whose reads fail for one path with an error other than not-found.
+type buildServiceReadFailingStore struct {
+	*storage.MemoryFileStore
+	failingPath string
+}
+
+// ReadFile fails for failingPath and reads every other path from memory.
+func (store *buildServiceReadFailingStore) ReadFile(relativePath string) ([]byte, error) {
+	if relativePath == store.failingPath {
+		return nil, testutil.ErrDiskFull
+	}
+	return store.MemoryFileStore.ReadFile(relativePath)
+}
+
+// R15 (review F02): a failed read of an existing body.ts or prompt file, other than not-found, is ErrLoadingNodeBody
+// (exit 1) with the path and the cause, logged at error level; the builder never runs for that node.
+func TestBuildReturnsLoadingErrorWhenABodyOrPromptReadFails(t *testing.T) {
+	testCases := []struct {
+		name        string
+		failingPath string
+	}{
+		{name: "body read fails", failingPath: "src/nodes/draft/body.ts"},
+		{name: "prompt read fails", failingPath: "prompts/draft.md"},
+	}
+
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			fixture := newBuildServiceFixture(t, buildServiceXPostingSpec())
+			fixture.projectStore = &buildServiceReadFailingStore{MemoryFileStore: fixture.memoryStore, failingPath: testCase.failingPath}
+
+			result, err := fixture.run()
+
+			var loadingError *apperrors.ErrLoadingNodeBody
+			if !errors.As(err, &loadingError) || loadingError.Path != testCase.failingPath {
+				t.Fatalf("expected ErrLoadingNodeBody for %s, got %v", testCase.failingPath, err)
+			}
+			if !errors.Is(err, testutil.ErrDiskFull) {
+				t.Errorf("expected the read error kept as the cause, got %v", err)
+			}
+			buildServiceRequireExitCode(t, err, apperrors.ExitCodeInternalError)
+			if !strings.Contains(fixture.logOutput.String(), "level=ERROR") {
+				t.Errorf("expected an error log line, got %q", fixture.logOutput.String())
+			}
+			if len(fixture.coreAdapter.requests) != 0 {
+				t.Errorf("expected no builder run, got %v", fixture.coreAdapter.requestNodeIDs)
+			}
+			if result.FailedNodeID != "draft" || len(result.Nodes) != 6 || fixture.callLog.count("RecordGate") != 0 {
+				t.Errorf("expected the result returned with draft failed and no gate, got %+v", result)
+			}
+		})
 	}
 }
 
