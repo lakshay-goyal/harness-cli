@@ -23,7 +23,6 @@ const verifyShortSpecHashLength = 12
 const (
 	verifyFixBudgetFlag           = "fix-budget"
 	verifyFixLoopUnavailableText  = "the fix loop is not available in this build"
-	verifyFixBudgetRangeText      = "must be between 0 and 10"
 	verifyFixLoopLineFormat       = "fix loop: %d of %d tries used, %d of %d tokens\n"
 	verifyBlockedReportLineFormat = "blocked report: %s\n"
 )
@@ -80,13 +79,14 @@ func newVerifyCommandWithFixLoop(verifyService services.VerifyService, fixLoopSe
 }
 
 // verifyFixTriesFromFlag is the --fix-budget value, or UseConfiguredFixTries when the flag was not given.
-// A negative value is refused here, because -1 would otherwise read as "use the configured tries".
+// A given value is checked here with the service's one range rule, because -1 would otherwise read as
+// "use the configured tries".
 func verifyFixTriesFromFlag(command *cobra.Command, fixBudget int) (int, error) {
 	if !command.Flags().Changed(verifyFixBudgetFlag) {
 		return services.UseConfiguredFixTries, nil
 	}
-	if fixBudget < 0 {
-		return 0, apperrors.NewErrInvalidInput(verifyFixBudgetFlag, verifyFixBudgetRangeText)
+	if err := services.ValidateFixTries(fixBudget); err != nil {
+		return 0, err
 	}
 	return fixBudget, nil
 }

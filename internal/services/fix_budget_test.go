@@ -45,6 +45,8 @@ func TestFixTryAllowedStopsOnTriesAndTokens(t *testing.T) {
 		{name: "remaining after a try", budget: FixBudget{MaxTries: 3, TokenBudget: 200000}, usage: FixBudgetUsage{TriesUsed: 1, TokensUsed: 150000}, profileBudget: 300000, expected: 50000},
 		{name: "profile is smaller", budget: FixBudget{MaxTries: 3, TokenBudget: 200000}, usage: FixBudgetUsage{TriesUsed: 1, TokensUsed: 5321}, profileBudget: 1500, expected: 1500},
 		{name: "exactly 1000 left", budget: FixBudget{MaxTries: 3, TokenBudget: 200000}, usage: FixBudgetUsage{TriesUsed: 1, TokensUsed: 199000}, profileBudget: 300000, expected: 1000},
+		{name: "profile without a budget gets what remains", budget: FixBudget{MaxTries: 3, TokenBudget: 200000}, usage: FixBudgetUsage{TriesUsed: 1, TokensUsed: 150000}, profileBudget: 0, expected: 50000},
+		{name: "negative profile budget gets what remains", budget: FixBudget{MaxTries: 3, TokenBudget: 200000}, usage: FixBudgetUsage{TriesUsed: 1, TokensUsed: 150000}, profileBudget: -5, expected: 50000},
 	}
 	for _, testCase := range tokenCases {
 		t.Run("tokens "+testCase.name, func(t *testing.T) {
