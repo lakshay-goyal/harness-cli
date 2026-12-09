@@ -415,6 +415,85 @@ test("a short write leaves no partial line", () => {
   assert.deepEqual(readJsonLines(filePath), [{ a: 1 }]);
 });
 
+// ledgerCloseFailedError is the error a failing network disk gives on close.
+function ledgerCloseFailedError(): Error {
+  return Object.assign(new Error("EIO: i/o error, close"), { code: "EIO" });
+}
+
+// ledgerReplaceCloseWithFailingClose makes closeSync really close the descriptor and then throw EIO.
+function ledgerReplaceCloseWithFailingClose(): () => void {
+  const originalCloseSync = fs.closeSync as (fileDescriptor: number) => void;
+  return ledgerReplaceFileSystemFunction("closeSync", (fileDescriptor: number) => {
+    originalCloseSync(fileDescriptor);
+    throw ledgerCloseFailedError();
+  });
+}
+
+// T85 · R01 · review F01: a failing close or cut-back still gives write_failed with the real cause
+test("appendJsonLine turns close and cut-back failures into write_failed", async (t) => {
+  await t.test("the close fails after a good write", () => {
+    const filePath = join(ledgerNewFolder(), "log.jsonl");
+    const restoreClose = ledgerReplaceCloseWithFailingClose();
+
+    let caught: unknown;
+    try {
+      appendJsonLine(filePath, { a: 1 });
+    } catch (error) {
+      caught = error;
+    } finally {
+      restoreClose();
+    }
+
+    ledgerIsRuntimeFileError("write_failed")(caught);
+    assert.equal(((caught as Error).cause as { code?: string }).code, "EIO");
+  });
+
+  await t.test("the write fails and then the close fails too", () => {
+    const filePath = join(ledgerNewFolder(), "log.jsonl");
+    const restoreFsync = ledgerReplaceFileSystemFunction("fsyncSync", () => {
+      throw ledgerDiskFullError();
+    });
+    const restoreClose = ledgerReplaceCloseWithFailingClose();
+
+    let caught: unknown;
+    try {
+      appendJsonLine(filePath, { a: 1 });
+    } catch (error) {
+      caught = error;
+    } finally {
+      restoreClose();
+      restoreFsync();
+    }
+
+    ledgerIsRuntimeFileError("write_failed")(caught);
+    assert.equal(((caught as Error).cause as { code?: string }).code, "ENOSPC", "the write error must not be replaced by the close error");
+    assert.equal(readFileSync(filePath, "utf8"), "");
+  });
+
+  await t.test("the write fails and then the cut-back fails too", () => {
+    const filePath = join(ledgerNewFolder(), "log.jsonl");
+    const restoreFsync = ledgerReplaceFileSystemFunction("fsyncSync", () => {
+      throw ledgerDiskFullError();
+    });
+    const restoreTruncate = ledgerReplaceFileSystemFunction("ftruncateSync", () => {
+      throw ledgerCloseFailedError();
+    });
+
+    let caught: unknown;
+    try {
+      appendJsonLine(filePath, { a: 1 });
+    } catch (error) {
+      caught = error;
+    } finally {
+      restoreTruncate();
+      restoreFsync();
+    }
+
+    ledgerIsRuntimeFileError("write_failed")(caught);
+    assert.equal(((caught as Error).cause as { code?: string }).code, "ENOSPC", "the write error must not be replaced by the cut-back error");
+  });
+});
+
 // T56 · R02 · finder EC05: CRLF line endings, a 1 MB line and unicode round-trip
 test("long lines CRLF lines and unicode records read back", async (t) => {
   await t.test("CRLF line endings are read", () => {

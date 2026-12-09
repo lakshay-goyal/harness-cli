@@ -136,7 +136,7 @@ export function isIsoTime(value: unknown): boolean {
 
 // appendJsonLine appends value as one JSON line to a JSONL file and fsyncs it before returning (R01).
 // Missing folders are created. A line torn by an earlier kill is cut off first, and a failed write
-// is cut back, so the file only ever holds whole lines.
+// is cut back, so the file only ever holds whole lines. Every failure, the close included, becomes write_failed.
 export function appendJsonLine(path: string, value: object): void {
   const line = `${JSON.stringify(value)}\n`;
   let fileDescriptor: number | undefined;
@@ -144,12 +144,26 @@ export function appendJsonLine(path: string, value: object): void {
     fs.mkdirSync(dirname(path), { recursive: true });
     fileDescriptor = fs.openSync(path, "a+");
     writeWholeLine(path, fileDescriptor, line);
+    // The descriptor is forgotten before the close, so a failed close is never followed by a second close.
+    const writtenFileDescriptor = fileDescriptor;
+    fileDescriptor = undefined;
+    fs.closeSync(writtenFileDescriptor);
   } catch (cause) {
+    closeWithoutThrowing(fileDescriptor);
     throw new RuntimeFileError({ path, reason: "write_failed", cause });
-  } finally {
-    if (fileDescriptor !== undefined) {
-      fs.closeSync(fileDescriptor);
-    }
+  }
+}
+
+// closeWithoutThrowing closes a descriptor after a failed write. The write error is the one the caller needs,
+// so a second failure while closing is not thrown over it.
+function closeWithoutThrowing(fileDescriptor: number | undefined): void {
+  if (fileDescriptor === undefined) {
+    return;
+  }
+  try {
+    fs.closeSync(fileDescriptor);
+  } catch {
+    // The write error is rethrown by the caller; the close error adds nothing the user can act on.
   }
 }
 
@@ -164,8 +178,18 @@ function writeWholeLine(path: string, fileDescriptor: number, line: string): voi
     }
     fs.fsyncSync(fileDescriptor);
   } catch (writeError) {
-    fs.ftruncateSync(fileDescriptor, sizeBefore);
+    cutBackWithoutThrowing(fileDescriptor, sizeBefore);
     throw writeError;
+  }
+}
+
+// cutBackWithoutThrowing cuts the file back to its size before a failed write. If even that fails, the write error
+// is still the one rethrown; a torn last line left behind is skipped by readJsonLines and cut by the next append.
+function cutBackWithoutThrowing(fileDescriptor: number, sizeBefore: number): void {
+  try {
+    fs.ftruncateSync(fileDescriptor, sizeBefore);
+  } catch {
+    // The write error says what went wrong; the cut-back error would hide it.
   }
 }
 
@@ -349,6 +373,9 @@ export interface LedgerEntry {
 export type LedgerEntryInput = Omit<LedgerEntry, "schema_version">;
 
 // appendLedger checks an entry, adds schema_version 1 and appends it to the ledger (R18).
+// A bad run or node id is a RuntimeFileError (R04). Any other bad field (time, blank text, effects, payload) is a
+// TypeError on purpose, like canonicalJson: it is a programming error of the caller, because EffectGate checks
+// every request before it gets here and turns a bad one into EffectGateError invalid_request.
 export function appendLedger(path: string, entry: LedgerEntryInput): LedgerEntry {
   requireValidLedgerEntry(entry);
   const storedEntry: LedgerEntry = {

@@ -4,7 +4,7 @@
 //   - the MCP client starts the connector's MCP server and calls its tools, only in live mode (D14).
 // The MCP SDK is an npm package of the generated project, so it is loaded with a dynamic import only when needed.
 
-import { canonicalJson, errorOptions, isBlankText, isJsonObject } from "./ledger.ts";
+import { canonicalJson, errorOptions, isBlankText, isJsonObject, isJsonValue } from "./ledger.ts";
 
 // ConnectorCallOptions are the extras a caller may pass with a call.
 export interface ConnectorCallOptions {
@@ -361,6 +361,8 @@ class McpConnector implements ConnectorClient {
 
   // call sends the input as the tool's arguments. A tool result marked isError becomes tool_error,
   // without the tool's text, which may hold details that must not reach logs.
+  // The idempotency key is not sent in v1 (R28 sends only name and arguments): an MCP server cannot
+  // de-duplicate by it, so after an ambiguous failure the store's `unresolved` stop is what prevents a double post.
   async call(operation: string, input: unknown): Promise<unknown> {
     if (!isPlainJsonObject(input)) {
       throw new ConnectorCallError({ connector: this.name, operation, kind: "invalid_input" });
@@ -378,11 +380,15 @@ class McpConnector implements ConnectorClient {
   }
 }
 
-// isPlainJsonObject reports whether a value is a plain object (not null, not an array, not a class instance).
+// isPlainJsonObject reports whether a value is a plain object (not null, not an array, not a class instance)
+// that can be written as JSON (no BigInt, no circular reference), so the SDK never fails half-way through sending it.
 function isPlainJsonObject(value: unknown): value is Record<string, unknown> {
   if (!isJsonObject(value)) {
     return false;
   }
   const prototype = Object.getPrototypeOf(value);
-  return prototype === Object.prototype || prototype === null;
+  if (prototype !== Object.prototype && prototype !== null) {
+    return false;
+  }
+  return isJsonValue(value);
 }

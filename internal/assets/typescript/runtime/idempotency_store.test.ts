@@ -594,6 +594,11 @@ test("a failed release write still rethrows the connector error", async () => {
   assert.equal(attempt.rejected, true);
   assert.equal(attempt.value, refusal, "the connector error must not be hidden by the write error");
   assert.equal(store.lookup("k1").state, "begun", "the release was not written, so the key stays begun");
+  // review F06: the write failure stays visible on the connector error, without changing what it prints.
+  const releaseWriteError = (refusal as { releaseWriteError?: unknown }).releaseWriteError;
+  assert.ok(releaseWriteError instanceof RuntimeFileError, `expected RuntimeFileError, got ${String(releaseWriteError)}`);
+  assert.equal(releaseWriteError.reason, "write_failed");
+  assert.equal(Object.keys(refusal).includes("releaseWriteError"), false, "the property must not be enumerable");
 });
 
 // T72 · R13 · finder EC23: an undefined outcome and a throwing toJSON
