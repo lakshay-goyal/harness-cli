@@ -1,0 +1,226 @@
+package services
+
+import (
+	"bytes"
+	"encoding/json"
+	"strings"
+	"time"
+
+	"harness_cli/internal/adapters"
+	"harness_cli/internal/models"
+)
+
+// Fixed numbers of the scorecard (PRD §11.2 and §15).
+const (
+	latencyTarget              = 15 * time.Minute
+	maxCitationChecksPerTask   = 10
+	scorecardFirstEmitAttempts = 1
+	scorecardSecondsPerMinute  = 60
+)
+
+// NewScorecardRate builds a rate; Value is nil when denominator is 0.
+func NewScorecardRate(numerator int, denominator int) models.ScorecardRate {
+	rate := models.ScorecardRate{Numerator: numerator, Denominator: denominator}
+	if denominator == 0 {
+		return rate
+	}
+	value := float64(numerator) / float64(denominator)
+	rate.Value = &value
+	return rate
+}
+
+// HiddenRequirementRecalled applies S59's PersonaRecall rule to the intent's fields (lower-cased JSON, no HTML escaping).
+func HiddenRequirementRecalled(requirement models.HiddenRequirement, intentFields map[string]json.RawMessage) bool {
+	for _, fieldName := range requirement.Recall.Fields {
+		fieldText := strings.ToLower(string(intentFields[fieldName]))
+		if scorecardTextHoldsAnyPhrase(fieldText, requirement.Recall.ContainsAny) {
+			return true
+		}
+	}
+	return false
+}
+
+// IntentFieldsForRecall encodes the intent without HTML escaping and splits it into its top-level json fields. nil intent → empty map.
+func IntentFieldsForRecall(intent *models.IntentContract) (map[string]json.RawMessage, error) {
+	intentFields := map[string]json.RawMessage{}
+	if intent == nil {
+		return intentFields, nil
+	}
+	var encodedIntent bytes.Buffer
+	encoder := json.NewEncoder(&encodedIntent)
+	encoder.SetEscapeHTML(false)
+	if err := encoder.Encode(intent); err != nil {
+		return nil, err
+	}
+	if err := json.Unmarshal(encodedIntent.Bytes(), &intentFields); err != nil {
+		return nil, err
+	}
+	return intentFields, nil
+}
+
+// MustCatchGapFound reports whether any Forge gap's text holds one of the gap's keywords (any case).
+func MustCatchGapFound(mustCatchGap models.BenchGap, forgeGaps []models.Gap) bool {
+	for _, forgeGap := range forgeGaps {
+		if scorecardTextHoldsAnyPhrase(scorecardForgeGapText(forgeGap), mustCatchGap.Keywords) {
+			return true
+		}
+	}
+	return false
+}
+
+// ForgeGapMatchesAny reports whether a Forge gap's text holds a keyword of any must-catch gap.
+func ForgeGapMatchesAny(forgeGap models.Gap, mustCatchGaps []models.BenchGap) bool {
+	gapText := scorecardForgeGapText(forgeGap)
+	for _, mustCatchGap := range mustCatchGaps {
+		if scorecardTextHoldsAnyPhrase(gapText, mustCatchGap.Keywords) {
+			return true
+		}
+	}
+	return false
+}
+
+// scorecardForgeGapText is what a Forge gap says, lower-cased, ready for keyword matching.
+func scorecardForgeGapText(forgeGap models.Gap) string {
+	return strings.ToLower(forgeGap.RequestSays + " " + forgeGap.PracticeSays)
+}
+
+// scorecardTextHoldsAnyPhrase reports whether the lower-cased text holds any non-blank phrase (a blank phrase is inside every text, so it is skipped).
+func scorecardTextHoldsAnyPhrase(lowerCaseText string, phrases []string) bool {
+	for _, phrase := range phrases {
+		lowerCasePhrase := strings.ToLower(phrase)
+		if strings.TrimSpace(lowerCasePhrase) == "" {
+			continue
+		}
+		if strings.Contains(lowerCaseText, lowerCasePhrase) {
+			return true
+		}
+	}
+	return false
+}
+
+// CountQuestionEvents counts events of type question.
+func CountQuestionEvents(events []adapters.Event) int {
+	questionCount := 0
+	for _, event := range events {
+		if event.Type == adapters.EventTypeQuestion {
+			questionCount++
+		}
+	}
+	return questionCount
+}
+
+// EventWallTime returns last At minus first At; false when there are no events.
+func EventWallTime(events []adapters.Event) (time.Duration, bool) {
+	if len(events) == 0 {
+		return 0, false
+	}
+	return events[len(events)-1].At.Sub(events[0].At), true
+}
+
+// IsForgeVerified applies R11: a pass verdict and an L4 layer of pass or warn.
+func IsForgeVerified(report *models.VerifyReport) bool {
+	if report == nil {
+		return false
+	}
+	if report.Verdict != models.VerdictPass && report.Verdict != models.VerdictPassWithWarnings {
+		return false
+	}
+	l4Layer, hasL4 := report.Layers[models.LayerL4]
+	if !hasL4 {
+		return false
+	}
+	return l4Layer.Status == models.CheckStatusPass || l4Layer.Status == models.CheckStatusWarn
+}
+
+// scorecardSums holds the running totals of the headline while it is built.
+type scorecardSums struct {
+	recalled, hiddenRequirements, questions                             int
+	foundGaps, mustCatchGaps, matchedGaps, forgeMustGaps                int
+	supportedClaims, checkedClaims, validVariants, variants             int
+	verified, oracleSuccess, oracleTasks, falsePass, verifiedWithOracle int
+	easyTasks, easyWithinTarget                                         int
+	totalCost, totalWallMinutes, maxWallMinutes                         float64
+}
+
+// BuildScorecardHeadline sums scored tasks (blocked rows are ignored).
+func BuildScorecardHeadline(tasks []models.ScorecardTask) models.ScorecardHeadline {
+	sums := scorecardSums{}
+	headline := models.ScorecardHeadline{}
+	for _, task := range tasks {
+		if task.Status != models.ScorecardTaskScored {
+			continue
+		}
+		headline.TasksScored++
+		scorecardAddTaskToSums(&sums, task)
+	}
+	return fillHeadlineFromSums(headline, sums)
+}
+
+// scorecardAddTaskToSums adds one scored task's numbers to the totals.
+func scorecardAddTaskToSums(sums *scorecardSums, task models.ScorecardTask) {
+	sums.recalled += task.HiddenRequirementRecall.Numerator
+	sums.hiddenRequirements += task.HiddenRequirementRecall.Denominator
+	sums.questions += task.QuestionsAsked
+	sums.foundGaps += task.GapRecall.Numerator
+	sums.mustCatchGaps += task.GapRecall.Denominator
+	sums.matchedGaps += task.GapPrecision.Numerator
+	sums.forgeMustGaps += task.GapPrecision.Denominator
+	sums.supportedClaims += task.CitationSupport.Numerator
+	sums.checkedClaims += task.CitationSupport.Denominator
+	sums.validVariants += task.SpecValidity.Numerator
+	sums.variants += task.SpecValidity.Denominator
+	addVerdictsToSums(sums, task)
+	sums.totalCost += task.CostUSD
+	wallMinutes := task.WallSeconds / scorecardSecondsPerMinute
+	sums.totalWallMinutes += wallMinutes
+	if wallMinutes > sums.maxWallMinutes {
+		sums.maxWallMinutes = wallMinutes
+	}
+	if task.Difficulty == models.BenchDifficultyEasy {
+		sums.easyTasks++
+		if task.WithinLatencyTarget {
+			sums.easyWithinTarget++
+		}
+	}
+}
+
+// addVerdictsToSums adds the verified, oracle and false-pass counts of one task.
+func addVerdictsToSums(sums *scorecardSums, task models.ScorecardTask) {
+	hasOracleChecks := task.OracleChecks.Denominator > 0
+	if task.Verified {
+		sums.verified++
+		if hasOracleChecks {
+			sums.verifiedWithOracle++
+		}
+	}
+	if hasOracleChecks {
+		sums.oracleTasks++
+		if task.OracleSuccess {
+			sums.oracleSuccess++
+		}
+	}
+	if task.FalsePass {
+		sums.falsePass++
+	}
+}
+
+// fillHeadlineFromSums turns the totals into rates and means.
+func fillHeadlineFromSums(headline models.ScorecardHeadline, sums scorecardSums) models.ScorecardHeadline {
+	headline.HiddenRequirementRecall = NewScorecardRate(sums.recalled, sums.hiddenRequirements)
+	headline.QuestionEfficiency = NewScorecardRate(sums.recalled, sums.questions)
+	headline.GapRecall = NewScorecardRate(sums.foundGaps, sums.mustCatchGaps)
+	headline.GapPrecision = NewScorecardRate(sums.matchedGaps, sums.forgeMustGaps)
+	headline.CitationSupportRate = NewScorecardRate(sums.supportedClaims, sums.checkedClaims)
+	headline.SpecValidityRate = NewScorecardRate(sums.validVariants, sums.variants)
+	headline.VerifiedRate = NewScorecardRate(sums.verified, headline.TasksScored)
+	headline.OracleSuccessRate = NewScorecardRate(sums.oracleSuccess, sums.oracleTasks)
+	headline.FalsePassRate = NewScorecardRate(sums.falsePass, sums.verifiedWithOracle)
+	headline.LatencyTargetMetRate = NewScorecardRate(sums.easyWithinTarget, sums.easyTasks)
+	headline.TotalCostUSD = sums.totalCost
+	headline.MaxWallMinutes = sums.maxWallMinutes
+	if headline.TasksScored > 0 {
+		headline.MeanCostUSD = sums.totalCost / float64(headline.TasksScored)
+		headline.MeanWallMinutes = sums.totalWallMinutes / float64(headline.TasksScored)
+	}
+	return headline
+}
