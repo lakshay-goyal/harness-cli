@@ -454,3 +454,26 @@ func TestCheckIntentFileLogsTheProblemCount(t *testing.T) {
 		t.Errorf("expected the log to contain %q, got %q", expectedLogLine, logOutput.String())
 	}
 }
+
+// F03: an assumption slot may be dotted words (adopt records spec.nodes.<id>.effects); bad shapes are refused.
+func TestValidateIntentChecksTheShapeOfDottedAssumptionSlots(t *testing.T) {
+	tests := []struct {
+		slot      string
+		wantValid bool
+	}{
+		{"spec.nodes.send_reply.effects", true},
+		{"Spec.x", false},
+		{"spec..x", false},
+	}
+	for _, test := range tests {
+		t.Run(test.slot, func(t *testing.T) {
+			intent := &models.IntentContract{Assumptions: []models.Assumption{{Slot: test.slot, Value: "x", Assumed: true}}}
+
+			problems := checkAssumptions(intent.Assumptions)
+
+			if (len(problems) == 0) != test.wantValid {
+				t.Errorf("slot %q: expected valid=%v, got problems %v", test.slot, test.wantValid, problems)
+			}
+		})
+	}
+}

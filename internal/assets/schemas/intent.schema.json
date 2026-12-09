@@ -28,6 +28,7 @@
   "$defs": {
     "nonBlankString": { "type": "string", "pattern": "\\S" },
     "lowerName": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$" },
+    "assumptionSlot": { "type": "string", "pattern": "^[a-z][a-z0-9_]*(\\.[a-z0-9_]+)*$" },
     "trigger": {
       "type": "object",
       "additionalProperties": false,
@@ -99,7 +100,7 @@
       "additionalProperties": false,
       "required": ["slot", "value", "assumed"],
       "properties": {
-        "slot": { "$ref": "#/$defs/lowerName" },
+        "slot": { "$ref": "#/$defs/assumptionSlot" },
         "value": { "type": "string" },
         "assumed": { "type": "boolean" }
       }

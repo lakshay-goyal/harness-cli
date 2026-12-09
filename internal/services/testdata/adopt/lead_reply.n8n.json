@@ -1,0 +1,26 @@
+{
+  "name": "Lead reply",
+  "nodes": [
+    {"id": "1", "name": "Every morning", "type": "n8n-nodes-base.scheduleTrigger", "typeVersion": 1.2, "position": [0, 0],
+     "parameters": {"rule": {"interval": [{"field": "cronExpression", "expression": "0 0 9 * * 1-5"}]}}},
+    {"id": "2", "name": "Fetch emails", "type": "n8n-nodes-base.gmail", "typeVersion": 2.1, "position": [200, 0],
+     "parameters": {"resource": "message", "operation": "getAll"}},
+    {"id": "3", "name": "Draft reply", "type": "@n8n/n8n-nodes-langchain.chainLlm", "typeVersion": 1.4, "position": [400, 0],
+     "parameters": {"promptType": "define", "text": "Reply politely to the email."}},
+    {"id": "4", "name": "Claude model", "type": "@n8n/n8n-nodes-langchain.lmChatAnthropic", "typeVersion": 1.2, "position": [400, 200],
+     "parameters": {"model": "claude-sonnet-4-5"}},
+    {"id": "5", "name": "Format", "type": "n8n-nodes-base.code", "typeVersion": 2, "position": [600, 0],
+     "parameters": {"jsCode": "return items;"}},
+    {"id": "6", "name": "Send reply", "type": "n8n-nodes-base.gmail", "typeVersion": 2.1, "position": [800, 0],
+     "parameters": {"operation": "send"}}
+  ],
+  "connections": {
+    "Every morning": {"main": [[{"node": "Fetch emails", "type": "main", "index": 0}]]},
+    "Fetch emails": {"main": [[{"node": "Draft reply", "type": "main", "index": 0}]]},
+    "Claude model": {"ai_languageModel": [[{"node": "Draft reply", "type": "ai_languageModel", "index": 0}]]},
+    "Draft reply": {"main": [[{"node": "Format", "type": "main", "index": 0}]]},
+    "Format": {"main": [[{"node": "Send reply", "type": "main", "index": 0}]]}
+  },
+  "settings": {"timezone": "Europe/Berlin"},
+  "pinData": {}
+}

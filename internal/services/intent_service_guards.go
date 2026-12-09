@@ -18,6 +18,7 @@ import (
 // The text patterns the intent rules check against.
 var (
 	lowercaseNamePattern     = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
+	assumptionSlotPattern    = regexp.MustCompile(`^[a-z][a-z0-9_]*(\.[a-z0-9_]+)*$`) // adopt (S64) records dotted slots like spec.nodes.send.effects
 	successCriterionPattern  = regexp.MustCompile(`^SC[1-9][0-9]*$`)
 	failureEventPattern      = regexp.MustCompile(`^[a-z0-9_]+$`)
 	intentContentHashPattern = regexp.MustCompile(`^[0-9a-f]{64}$`)
@@ -411,8 +412,8 @@ func checkAssumptions(assumptions []models.Assumption) []models.ValidationProble
 	seenSlots := map[string]bool{}
 	for index, assumption := range assumptions {
 		slotPath := fmt.Sprintf("assumptions[%d].slot", index)
-		if !lowercaseNamePattern.MatchString(assumption.Slot) {
-			problems = append(problems, oneProblem(slotPath, "slot must be lowercase letters, digits and _ and start with a letter")...)
+		if !assumptionSlotPattern.MatchString(assumption.Slot) {
+			problems = append(problems, oneProblem(slotPath, "slot must be lowercase words (letters, digits, _) joined by dots, starting with a letter")...)
 		}
 		if seenSlots[assumption.Slot] {
 			problems = append(problems, oneProblem(slotPath, fmt.Sprintf("slot %q is recorded twice", assumption.Slot))...)
