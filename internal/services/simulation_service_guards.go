@@ -17,7 +17,7 @@ func (service *simulationService) guardSimulationSettings() error {
 	if !filepath.IsAbs(settings.StateDirectory) {
 		return apperrors.NewErrSimulationMisconfigured("FORGE_DIR", "must be an absolute path")
 	}
-	expectedStateDirectory := filepath.Join(filepath.Clean(settings.ProjectDirectory), ".forge")
+	expectedStateDirectory := filepath.Join(filepath.Clean(settings.ProjectDirectory), simulationStateFolderName)
 	if filepath.Clean(settings.StateDirectory) != expectedStateDirectory {
 		return apperrors.NewErrSimulationMisconfigured("FORGE_DIR", "must be "+expectedStateDirectory+" for simulate")
 	}

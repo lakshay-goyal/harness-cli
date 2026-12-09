@@ -318,3 +318,51 @@ func TestSimulationRepositoryFindLatestRunAndCompiledEntry(t *testing.T) {
 		t.Errorf("expected the compiled entry after writing it, got %v and %v", existsAfter, afterError)
 	}
 }
+
+// T08, T09 (R29, §4.1; review F04): FindRun and FindLatestRun refuse result.json and latest.json whose schema_version
+// is not 1, naming the file, instead of returning a half-empty run.
+func TestSimulationRepositoryRefusesRunAndLatestOfAnotherSchemaVersion(t *testing.T) {
+	testCases := []struct {
+		name          string
+		resultVersion int
+		latestVersion int
+		readLatest    bool
+		expectedFile  string
+	}{
+		{name: "FindRun with result.json version 2", resultVersion: 2, latestVersion: 1, expectedFile: models.SimulationResultFileName},
+		{name: "FindLatestRun with result.json version 2", resultVersion: 2, latestVersion: 1, readLatest: true, expectedFile: models.SimulationResultFileName},
+		{name: "FindLatestRun with latest.json version 2", resultVersion: 1, latestVersion: 2, readLatest: true, expectedFile: models.SimulationLatestFile},
+		{name: "FindRun with result.json version 0", resultVersion: 0, latestVersion: 1, expectedFile: models.SimulationResultFileName},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			forgeStore := storage.NewMemoryFileStore()
+			simulationRepository := NewSimulationRepository(forgeStore, storage.NewMemoryFileStore())
+			run := simulationRepositoryTestRun(simulationRepositoryRunID, testutil.FixedTime)
+			run.SchemaVersion = testCase.resultVersion
+			if err := simulationRepository.SaveRun(run); err != nil {
+				t.Fatalf("could not save the run: %v", err)
+			}
+			latestJSON := `{"schema_version":` + strconv.Itoa(testCase.latestVersion) + `,"run_id":"` + simulationRepositoryRunID + `"}`
+			if err := forgeStore.WriteFile(models.SimulationLatestFile, []byte(latestJSON)); err != nil {
+				t.Fatalf("could not write latest.json: %v", err)
+			}
+
+			var foundRun *models.SimulationRun
+			var err error
+			if testCase.readLatest {
+				foundRun, err = simulationRepository.FindLatestRun()
+			} else {
+				foundRun, err = simulationRepository.FindRun(simulationRepositoryRunID)
+			}
+
+			if foundRun != nil {
+				t.Errorf("expected no run, got %+v", foundRun)
+			}
+			simulationRepositoryExpectUnreadable(t, err, testCase.expectedFile, 0)
+			if !strings.Contains(err.Error(), "schema_version") {
+				t.Errorf("expected the message to name schema_version, got %q", err.Error())
+			}
+		})
+	}
+}

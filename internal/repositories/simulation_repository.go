@@ -82,6 +82,9 @@ func (repository *simulationRepository) FindRun(runID string) (*models.Simulatio
 	if err := json.Unmarshal(data, &run); err != nil {
 		return nil, apperrors.NewErrSimulationOutputUnreadable(models.SimulationResultFileName, 0, err.Error())
 	}
+	if err := checkSimulationSchemaVersion(models.SimulationResultFileName, run.SchemaVersion); err != nil {
+		return nil, err
+	}
 	return &run, nil
 }
 
@@ -95,6 +98,9 @@ func (repository *simulationRepository) FindLatestRun() (*models.SimulationRun, 
 	var latest models.LatestSimulation
 	if err := json.Unmarshal(data, &latest); err != nil {
 		return nil, apperrors.NewErrSimulationOutputUnreadable(models.SimulationLatestFile, 0, err.Error())
+	}
+	if err := checkSimulationSchemaVersion(models.SimulationLatestFile, latest.SchemaVersion); err != nil {
+		return nil, err
 	}
 	run, err := repository.FindRun(latest.RunID)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -218,11 +224,20 @@ func decodeSimulationSummary(data []byte) (models.SimulationSummary, error) {
 	if err := json.Unmarshal(data, &summary); err != nil {
 		return models.SimulationSummary{}, apperrors.NewErrSimulationOutputUnreadable(models.SimulationSummaryFileName, 0, err.Error())
 	}
-	if summary.SchemaVersion != models.CurrentSimulationSchemaVersion {
-		reason := fmt.Sprintf("schema_version %d is not %d", summary.SchemaVersion, models.CurrentSimulationSchemaVersion)
-		return models.SimulationSummary{}, apperrors.NewErrSimulationOutputUnreadable(models.SimulationSummaryFileName, 0, reason)
+	if err := checkSimulationSchemaVersion(models.SimulationSummaryFileName, summary.SchemaVersion); err != nil {
+		return models.SimulationSummary{}, err
 	}
 	return summary, nil
+}
+
+// checkSimulationSchemaVersion refuses a whole simulation file whose schema_version is not the one Forge knows,
+// so a file from a newer Forge is never read as half-empty data.
+func checkSimulationSchemaVersion(fileName string, schemaVersion int) error {
+	if schemaVersion == models.CurrentSimulationSchemaVersion {
+		return nil
+	}
+	reason := fmt.Sprintf("schema_version %d is not %d", schemaVersion, models.CurrentSimulationSchemaVersion)
+	return apperrors.NewErrSimulationOutputUnreadable(fileName, 0, reason)
 }
 
 // decodeSimulationLine decodes one JSONL line into target. A blank line, bad JSON or a version other than 1

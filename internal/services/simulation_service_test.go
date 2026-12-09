@@ -267,6 +267,7 @@ func TestSimulateWithFaultsWritesSeededPlanAndPassesItToTheHarness(t *testing.T)
 		{name: "x-posting cron", trigger: models.SpecTrigger{Type: models.SpecTriggerSchedule, Cron: "0 9,13,18 * * 1-5", Timezone: "Europe/London"}, plannedFires: 15},
 		{name: "webhook", trigger: models.SpecTrigger{Type: models.SpecTriggerWebhook, Timezone: "Europe/London"}, plannedFires: 0},
 		{name: "cron that does not parse", trigger: models.SpecTrigger{Type: models.SpecTriggerSchedule, Cron: "every tuesday", Timezone: "Europe/London"}, plannedFires: 0},
+		{name: "every weekday shorthand", trigger: models.SpecTrigger{Type: models.SpecTriggerSchedule, Every: "weekday 09:00", Timezone: "Europe/London"}, plannedFires: 5},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -859,6 +860,43 @@ func TestSimulateHarnessStderrNoteIsLastLineCleanedAndCut(t *testing.T) {
 			stderrPart := strings.TrimPrefix(note, "simulation aborted: ")
 			if !utf8.ValidString(note) || utf8.RuneCountInString(stderrPart) > 200 {
 				t.Errorf("expected valid UTF-8 and at most 200 characters of stderr, got %d", utf8.RuneCountInString(stderrPart))
+			}
+		})
+	}
+}
+
+// T44 (R16, R36; review F02): text from outside Forge (summary.error, a runner error) reaches the note and the single
+// `Error:` line with control characters written as '?', so it cannot move or retitle the terminal.
+func TestSimulateHarnessErrorTextIsCleanedInNoteAndError(t *testing.T) {
+	testCases := []struct {
+		name         string
+		change       func(fixture *simulationServiceFixture)
+		expectedNote string
+	}{
+		{name: "aborted summary error", change: func(fixture *simulationServiceFixture) {
+			fixture.nodeRunner.outputs.summary.Status = models.SimulationStatusAborted
+			fixture.nodeRunner.outputs.summary.Error = "api said \x1b]0;owned\x07\x1b[2J\nbye"
+		}, expectedNote: "simulation aborted: api said ?]0;owned??[2J?bye"},
+		{name: "runner error", change: func(fixture *simulationServiceFixture) {
+			fixture.nodeRunner.runError = errors.New("crashed \x1b[2J\nnow")
+		}, expectedNote: "the harness could not run: crashed ?[2J?now"},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			fixture := newSimulationServiceFixture(t)
+			testCase.change(fixture)
+
+			run, err := fixture.build().SimulatePhase(context.Background(), simulationDefaultRequest())
+
+			if run == nil || run.Layer.Status != models.CheckStatusErrorInfra {
+				t.Fatalf("expected an error_infra run, got %+v", run)
+			}
+			if !simulationNotesContain(run.Layer.Notes, testCase.expectedNote) {
+				t.Errorf("expected the note %q, got %q", testCase.expectedNote, run.Layer.Notes)
+			}
+			var infrastructureError *apperrors.ErrSimulationInfrastructure
+			if !errors.As(err, &infrastructureError) || !strings.Contains(err.Error(), testCase.expectedNote) {
+				t.Errorf("expected ErrSimulationInfrastructure with %q, got %q", testCase.expectedNote, err)
 			}
 		})
 	}

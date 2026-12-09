@@ -3,7 +3,9 @@ package cli
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"reflect"
 	"strings"
 	"testing"
@@ -253,6 +255,38 @@ func TestSimulateCommandWithNonNumericSeedExitsWithInvalidInput(t *testing.T) {
 			}
 			if !strings.Contains(result.Stderr, "seed") {
 				t.Errorf("expected stderr to name seed, got %q", result.Stderr)
+			}
+			if len(simulationService.receivedRequests) != 0 {
+				t.Errorf("expected no service call")
+			}
+		})
+	}
+}
+
+// T36 (R02; review F07): a flag parse error names the request field (`seed` or `window`) in ErrInvalidInput, so
+// --json consumers and errors.As callers see it; any other flag error keeps the field "flags".
+func TestSimulateCommandFlagErrorNamesTheField(t *testing.T) {
+	testCases := []struct {
+		arguments     []string
+		expectedField string
+	}{
+		{arguments: []string{"--seed=abc"}, expectedField: "seed"},
+		{arguments: []string{"--window"}, expectedField: "window"},
+		{arguments: []string{"--unknown"}, expectedField: "flags"},
+	}
+	for _, testCase := range testCases {
+		t.Run(strings.Join(testCase.arguments, " "), func(t *testing.T) {
+			simulationService := &simulateCommandFakeService{run: simulateCommandPassingRun(1)}
+			simulateCommand := newSimulateCommand(simulationService)
+			simulateCommand.SetArgs(testCase.arguments)
+			simulateCommand.SetOut(io.Discard)
+			simulateCommand.SetErr(io.Discard)
+
+			err := simulateCommand.Execute()
+
+			var invalidInputError *apperrors.ErrInvalidInput
+			if !errors.As(err, &invalidInputError) || invalidInputError.Field != testCase.expectedField {
+				t.Errorf("expected ErrInvalidInput naming %q, got %#v", testCase.expectedField, err)
 			}
 			if len(simulationService.receivedRequests) != 0 {
 				t.Errorf("expected no service call")

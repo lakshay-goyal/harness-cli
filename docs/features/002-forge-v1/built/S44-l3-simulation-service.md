@@ -71,11 +71,27 @@ returns a run together with an error, the run is printed first and then the sing
 
 ## How to try it (after S45 wires it)
 ```bash
-forge compile                    # S34: writes src/main.ts
+forge build                      # S46: compiles src/main.ts and writes the node bodies (not `forge compile`:
+                                 # a compile-only project would simulate template stubs, D09)
 forge simulate                   # 7 days, seed 1, no faults
 forge simulate --faults --seed 42 --json
 ```
 
 ## Tests
-43 of 46 manifest rows are green (47 Go tests in `internal/requests`, `repositories`, `services`, `mappers`, `cli`).
+43 of 46 manifest rows are green (50 Go tests in `internal/requests`, `repositories`, `services`, `mappers`, `cli`).
 T32–T34 are e2e rows handed to wire-wave-5 (`tests/e2e/wave_05_e2e_test.go`); they were not written here.
+
+## Checks (`make verify`, after the review fixes)
+| check | result |
+|---|---|
+| fmt-check | passed |
+| vet | passed |
+| build | passed |
+| test | passed |
+| test-race | passed |
+| test-e2e | passed (existing e2e suite only) |
+| test-sidecars | passed (TypeScript and Python) |
+| test-runtime | passed |
+| cover | passed (91.5%, minimum 60%) |
+| lint | NOT RUN (golangci-lint is not installed) |
+| e2e T32–T34 | NOT RUN (handed to S45, wire-wave-5) |
