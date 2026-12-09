@@ -1,0 +1,97 @@
+# S44 built: L3 simulation service (`forge simulate`, ledger assertions, fault plans)
+
+`forge simulate` runs the built project's S35 harness (`node src/main.ts --simulate …`) on a virtual clock, reads the
+three files it writes, and checks the ledger with Go: no duplicate effects, no lost fires, every failure notified, and
+the ledger rules found in simulated-clock success criteria, intent constraints and `ledger:` verify entries. The
+command, service, repository and mapper exist and are tested, but they are **not wired** yet: `internal/app/app.go`
+and `internal/cli/root_command.go` belong to wire-wave-5 (S45), which builds the service with the §8 wiring, registers
+`newSimulateCommand(simulationService)` and adds the e2e rows T32–T34.
+
+## Command
+| command | flags | output | exit codes |
+|---|---|---|---|
+| `forge simulate` (no arguments) | `--window` (default `7d`, `<n>h`/`<n>d`, 1h–90d), `--faults`, `--seed` (default 1, 0–4294967295), `--json` | the forecast text below, or one `SimulationDTO` | 0 pass/warn · 1 prepare, save, load or unreadable · 2 bad window/seed/flag, settings, time zone · 3 spec or intent missing · 5 phase out of order, not built · 6 an assertion failed · 7 inconclusive · 9 node missing/old/unreadable, harness could not finish · 10 cancelled |
+
+```
+Simulation run-20261128T090000-0a1b2c · window 7d · zone Europe/London · seed 1 · faults off
+15 fires: 15 succeeded, 0 failed · 15 ledger entries · 0 duplicates · 0 on weekends
+On Mon 30 Nov 09:00 it would call x.posts.create (node publish): {"text":"Shipping notes for week 49"}
+…  (at most 50 lines, then "… and <k> more in .forge/sim/<run-id>/ledger.jsonl")
+Ledger assertions:
+  pass  no_duplicate_effects  0 duplicate keys
+  pass  no_lost_items         15/15 fires finished
+  pass  failures_notified     0/0
+  pass  SC1                   max 3 per weekday
+  pass  SC2                   15 on weekdays; 0 on weekends
+L3 simulation: pass · files in .forge/sim/run-20261128T090000-0a1b2c/
+Next: review the outputs, then run "forge accept"
+```
+A failed or unknown assertion prints its message below it, indented four spaces; notes after the first (the reason
+for `error_infra` or `unknown`) print as `Note: …`; the `Next:` line appears only for pass or warn. When the service
+returns a run together with an error, the run is printed first and then the single `Error:` line.
+
+## Files, by layer
+| layer | file | what |
+|---|---|---|
+| model | `internal/models/simulation.go` | §4.1 constants and structs (`LedgerEntry`, `TranscriptEvent`, `SimulationSummary`, `FaultPlan`, `SimulationRun`, `LatestSimulation` …). The effect classes are reused from `tool_call.go` |
+| errors | `internal/apperrors/simulation_errors.go` | the 11 errors of §4.7 |
+| repository | `internal/repositories/simulation_repository.go` | `SimulationOutputReader` (`FindOutputs`, `FindRun`, `FindLatestRun`) for S48/S49, and `SimulationRepository` (+ `CompiledEntryExists`, `SaveFaultPlan`, `SaveRun`); JSONL split on `\n`, no `bufio.Scanner` |
+| request | `internal/requests/simulate_request.go` | `SimulateRequest.Validate`, `WindowDuration`, `ValidateSimulationRunID` |
+| service | `internal/services/fault_plan.go` | `BuildFaultPlan(seed, plannedFires)` (pure) |
+| service | `internal/services/ledger_assertions.go` | `ParseLedgerRules`, `EvaluateLedgerRules` (the §4.3 grammar), built-in assertions, criterion/constraint/verify assertions, metrics |
+| service | `internal/services/simulation_service.go`, `simulation_service_guards.go` | `Simulate` (for S54), `SimulatePhase` (the command), `FindLatestSimulation`; the story is `runSimulation` |
+| dto | `internal/dtos/simulation_dto.go` | `SimulationDTO`, `SimulationAssertionDTO` |
+| mapper | `internal/mappers/simulation_mapper.go` | `ToSimulationDTO`, `ToTimelineLine` (control characters → `?`) |
+| command | `internal/cli/simulate_command.go` | `newSimulateCommand(simulationService)` |
+
+## Rules worth knowing
+- Order of a run: validate → settings (`FORGE_DIR` must be `<project>/.forge` after `filepath.Clean`, random source
+  set) → spec, intent → `src/main.ts` exists (no compile, D09) → `node --version` ≥ 22.18.0 → zone (spec `tz`, intent
+  `owner_timezone`, `UTC`) → run id `run-<UTC yyyymmddThhmmss>-<6 hex>` and start (clock in UTC, cut to the minute)
+  → fault plan when `--faults` → one `node` run (10 min) → judge → save `result.json` then `latest.json`.
+- Harness problems are layer statuses, never errors: a runner error, exit 1, another non-zero code, a missing or
+  unreadable output, a summary of another run or an aborted summary is `error_infra`; exit 2 is `unknown`. Then no
+  assertion runs. Only a cancel by the caller (exit 10) skips saving.
+- A key on two ledger entries fails `no_duplicate_effects` even for a `replay: safe` node (D05); a blank key fails too.
+- An unrecognised simulated-clock criterion or `ledger:` entry is `unknown` (never pass); an unrecognised constraint
+  adds nothing.
+- Days, weekends and times of day use each entry's `at` in the workflow zone; "exactly per day/weekday" checks only
+  whole local days and holds partial days to "at most".
+- `SimulatePhase`: fail → `BlockPhase("L3 simulation failed: <n> assertion(s)")`, exit 6; unknown → block with the
+  first explaining note, exit 7; `error_infra` → exit 9, phase not blocked; pass/warn → no error, phase stays running
+  for `forge accept`.
+
+## Data on disk (under `.forge/`)
+| path | writer |
+|---|---|
+| `sim/<run-id>/summary.json`, `ledger.jsonl`, `transcript.jsonl` | the S35 harness |
+| `sim/fault-plans/<run-id>.json` | `forge simulate --faults` (before the harness starts) |
+| `sim/<run-id>/result.json` | `forge simulate` and verify's L3 (`SimulationRun`) |
+| `sim/latest.json` | the same, after `result.json` (`LatestSimulation`) |
+
+## How to try it (after S45 wires it)
+```bash
+forge build                      # S46: compiles src/main.ts and writes the node bodies (not `forge compile`:
+                                 # a compile-only project would simulate template stubs, D09)
+forge simulate                   # 7 days, seed 1, no faults
+forge simulate --faults --seed 42 --json
+```
+
+## Tests
+43 of 46 manifest rows are green (50 Go tests in `internal/requests`, `repositories`, `services`, `mappers`, `cli`).
+T32–T34 are e2e rows handed to wire-wave-5 (`tests/e2e/wave_05_e2e_test.go`); they were not written here.
+
+## Checks (`make verify`, after the review fixes)
+| check | result |
+|---|---|
+| fmt-check | passed |
+| vet | passed |
+| build | passed |
+| test | passed |
+| test-race | passed |
+| test-e2e | passed (existing e2e suite only) |
+| test-sidecars | passed (TypeScript and Python) |
+| test-runtime | passed |
+| cover | passed (91.5%, minimum 60%) |
+| lint | NOT RUN (golangci-lint is not installed) |
+| e2e T32–T34 | NOT RUN (handed to S45, wire-wave-5) |
