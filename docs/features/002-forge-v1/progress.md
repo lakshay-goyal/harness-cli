@@ -116,3 +116,28 @@ Format: `- YYYY-MM-DD HH:MM · <skill> · done|blocked|skipped · <summary>`
 - 2026-12-09 · feature-review · done · S24: ready, 4 findings (4 fixed), verify passed (lint not run)
 - 2026-12-09 · feature-review · done · S27: ready, 7 findings (7 fixed), verify exit 0 (lint NOT RUN)
 - 2026-12-09 · build-feature · done · wave 3 built (workflow wf_bf7ea453-9de, 48 agents): S20–S27 all ready in the workflow, merged with no clashes; integration make verify: fmt-check, vet, build, test, test-race, test-e2e, typescript-sidecar, python-sidecar, typescript-runtime, cover (90.4%) passed; lint NOT RUN
+- 2026-12-09 · feature-tdd · done · S28: 9 rows red, 4 new rows, guard ok
+- 2026-12-09 · feature-tdd · done · S32: 19 rows red, 8 new rows, guard ok
+- 2026-12-09 · feature-tdd · done · S33: 30 rows red, 9 new rows, guard ok
+- 2026-12-09 · feature-execute · done · S28: 12/12 rows green; verify fmt/vet/build/test/cover/sidecars/runtime passed, e2e 1 stale wave-2 test failing (TestUserCanLintTheXPostingSpec, dispute), lint not run
+- 2026-12-09 · feature-review · done · S28: ready, 2 findings (1 fixed), verify passed (lint not run)
+- 2026-12-09 · feature-execute · done · S32: 19/20 rows green (T12 e2e handed to wire-wave-5); verify fmt/vet/build/test/e2e/cover passed, lint not run
+- 2026-12-09 · feature-execute · done · S33: 30/30 rows green; verify passed (lint not run: golangci-lint missing)
+- 2026-12-09 · feature-review · done · S32: ready, 8 findings (8 fixed), verify passed (lint not run)
+- 2026-12-09 · feature-review · done · S33: ready, 6 findings (6 fixed), verify passed (lint not run)
+- 2026-12-09 · feature-tdd · done · S31: 38 rows red (T01-T33, T36-T40; T34/T35 e2e handed to S69, not written), 5 new rows, guard ok
+- 2026-12-09 · feature-tdd · done · S29: 65 rows red, 20 new rows, guard ok
+- 2026-12-09 · feature-tdd · done · S30: 42 rows red, 18 new rows, guard ok
+- 2026-12-09 · feature-tdd · done · S35: 60 rows red, 22 new rows, guard ok
+- 2026-12-09 · feature-tdd · done · S34: 57 rows red (T01–T42, T45–T59; T43–T44 e2e handed to wire-wave-4), 13 new rows, guard ok
+- 2026-12-09 · feature-execute · done · S29: 65/67 rows green (T13, T50 red: disputed, the tests contradict themselves over JSON-escaped data blocks; T46–T48 e2e handed to S36); verify fmt/vet/build/e2e/sidecars/runtime passed, test/test-race/cover fail only on the 2 disputed tests (coverage 90.6%), lint not run
+- 2026-12-09 · feature-execute · done · S30: 42/44 rows green (T25–T26 are e2e rows handed to S69, not written here); verify: fmt-check, vet, build, test, test-race, e2e, sidecars (ts + py), runtime and cover (90.1%) passed, lint NOT RUN (golangci-lint missing); guard ok; commit 28c87da
+- 2026-12-09 · feature-execute · done · S35: 60/60 rows green (T01–T38, T41–T62; T39–T40 e2e handed to wire-wave-5 S45); verify fmt-check/vet/build/test/test-race/e2e/sidecars/test-runtime/cover passed (90.4%), lint NOT RUN (golangci-lint missing), tsc NOT RUN
+- 2026-12-09 · feature-execute · done · S31: 38/40 rows green (T34/T35 are e2e rows handed to S69, not written here); verify exit 0: fmt-check, vet, build, test, test-race, e2e, sidecars (ts+py), runtime, cover 90.5% passed; lint NOT RUN (golangci-lint missing)
+- 2026-12-09 · feature-execute · done · S34: 56/57 rows green (T21 disputed: the committed test fixture holds an ISO time that T21 forbids; T43-T44 handed to wire-wave-4); verify fmt/vet/build/e2e/sidecars/runtime passed, test+cover failed only on T21, lint NOT RUN
+- 2026-12-09 · feature-review · done · S29: ready, 7 findings (7 fixed), verify green (lint not run)
+- 2026-12-09 · feature-review · done · S30: ready, 7 findings (7 fixed), verify exit 0 (lint NOT RUN)
+- 2026-12-09 · feature-review · done · S35: ready, 10 findings (10 fixed), verify green (lint NOT RUN)
+- 2026-12-09 · feature-review · done · S31: ready, 7 findings (7 fixed), verify exit 0, lint NOT RUN
+- 2026-12-09 · feature-review · done · S34: ready, 8 findings (8 fixed), verify passed (lint not run)
+- 2026-12-09 · build-feature · done · wave 4 built (workflow wf_d83484f3-b84, 48 agents): S28–S35 all ready in the workflow, merged with no name clashes; goldens regenerated after the S34+S35 merge (D698); integration make verify: fmt-check, vet, build, test, test-race, test-e2e, typescript-sidecar, python-sidecar, typescript-runtime, cover passed; lint NOT RUN
