@@ -279,6 +279,71 @@ func typeScriptTargetExpectNothingWritten(t *testing.T, store *typeScriptTargetR
 	}
 }
 
+// typeScriptTargetHashError is the error the failing hash function returns.
+var typeScriptTargetHashError = errors.New("cannot hash the spec")
+
+// typeScriptTargetFailingHash is a hashSpec that always fails.
+func typeScriptTargetFailingHash(spec *models.WorkflowSpec) (string, error) {
+	return "", typeScriptTargetHashError
+}
+
+// F03 (R12, R13): when the spec cannot be hashed, the target returns that error unchanged and writes nothing.
+func TestTypeScriptTargetReturnsTheHashErrorAndWritesNothing(t *testing.T) {
+	target, err := NewTypeScriptTarget(typeScriptTargetTestTemplates(), typeScriptTargetTestRuntime(), typeScriptTargetFailingHash)
+	if err != nil {
+		t.Fatalf("could not build the TypeScript target: %v", err)
+	}
+	outputStore := newTypeScriptTargetRecordingStore()
+
+	_, compileError := target.Compile(newXPostingCompileSpec(), testutil.NewJobSearchIntent(), outputStore)
+
+	if compileError != typeScriptTargetHashError {
+		t.Errorf("expected the hash error unchanged, got %v", compileError)
+	}
+	typeScriptTargetExpectNothingWritten(t, outputStore)
+}
+
+// typeScriptTargetQuotedHash is a hash with a quote and a backslash, which a raw paste would break.
+const typeScriptTargetQuotedHash = `ab"c\d`
+
+// typeScriptTargetQuotingHash is a hashSpec that returns typeScriptTargetQuotedHash.
+func typeScriptTargetQuotingHash(spec *models.WorkflowSpec) (string, error) {
+	return typeScriptTargetQuotedHash, nil
+}
+
+// F06 (R25, D19): the spec hash and version reach package.json and workflow.ts only as JSON strings, so a hash
+// holding a quote still gives valid JSON and TypeScript.
+func TestTypeScriptTargetEscapesTheSpecHashAndVersion(t *testing.T) {
+	target, err := NewTypeScriptTarget(assets.TypeScriptTemplateFiles, assets.TypeScriptRuntimeFiles, typeScriptTargetQuotingHash)
+	if err != nil {
+		t.Fatalf("could not build the TypeScript target: %v", err)
+	}
+	outputStore := storage.NewMemoryFileStore()
+
+	_, compileError := target.Compile(newXPostingCompileSpec(), testutil.NewJobSearchIntent(), outputStore)
+
+	if compileError != nil {
+		t.Fatalf("expected no error, got %v", compileError)
+	}
+	var packageFile struct {
+		Forge struct {
+			SpecHash string `json:"spec_hash"`
+		} `json:"forge"`
+	}
+	if err := json.Unmarshal([]byte(typeScriptTargetReadFile(t, outputStore, "package.json")), &packageFile); err != nil {
+		t.Fatalf("expected package.json to be valid JSON, got %v", err)
+	}
+	if packageFile.Forge.SpecHash != typeScriptTargetQuotedHash {
+		t.Errorf("expected forge.spec_hash %q, got %q", typeScriptTargetQuotedHash, packageFile.Forge.SpecHash)
+	}
+	workflowFile := typeScriptTargetReadFile(t, outputStore, "src/workflow.ts")
+	for _, expectedLine := range []string{`export const specHash = "ab\"c\\d";`, `export const version = "spec-ab\"c\\d";`} {
+		if !strings.Contains(workflowFile, expectedLine) {
+			t.Errorf("expected workflow.ts to hold %s", expectedLine)
+		}
+	}
+}
+
 // T10 (R11, E29, E34): two sources for one output path are ErrRenderingTemplate (exit 1) and nothing is written.
 func TestTypeScriptTargetRejectsTwoTemplatesForOnePath(t *testing.T) {
 	testCases := []struct {

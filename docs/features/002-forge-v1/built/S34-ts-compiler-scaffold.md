@@ -60,12 +60,11 @@ Compiled spec x-scheduled-posts to typescript in /home/user/my-x-scheduler
 `forge compile` changes no phase in `state.json` (D18).
 
 ## Tests
-Go: manifest rows T01–T20 and T22–T59 green (T43–T44 are e2e rows handed to wire-wave-4). T42 compiles `all_kinds`
-with the real runtime and runs `node src/main.ts --check` and `node --test "tests/**/*.test.ts"` (22 TypeScript test
-cases, T37–T41, T45, T46) on Node 24.22: passed. **T21 is red (dispute)**: it forbids an ISO time in any output, but
-the test fixture `tests/forge/fixtures/workflow_fixture.ts` that §4.5 says every project carries holds
-`new Date("2026-12-09T09:00:00.000Z")`. Production code cannot change that file; the fixture (or T21's scan) needs a
-fix by the test owner.
+Go: manifest rows T01–T42 and T45–T59 green (T43–T44 are e2e rows handed to wire-wave-4). T42 compiles `all_kinds`
+with the real runtime and runs `node src/main.ts --check` and `node --test "tests/**/*.test.ts"` (25 TypeScript test
+cases: T37–T41, T45, T46, plus `loadLiveConnectors`, `LiveEffectGate` and `--run-once` without `connectors.json`)
+on Node 24.22: passed. The test fixture builds its start time with `Date.UTC(…)`, so no
+output holds an ISO time (T21, R14).
 
 ## How to try it
 ```bash

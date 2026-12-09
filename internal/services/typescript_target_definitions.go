@@ -11,7 +11,7 @@ import (
 	"harness_cli/internal/models"
 )
 
-// The exact reasons of S34 §4.8 (plus three for spec parts §4.8 does not cover).
+// The exact reasons of S34 §4.8, plus two for spec parts §4.8 does not cover (node id, timeout duration).
 const (
 	unsupportedUsesReason            = "uses must look like mcp:<connector>/<operation>"
 	unsupportedBindingFormReason     = "input binding must look like <node>.out or <node>.out.<field>"
@@ -34,7 +34,7 @@ const (
 	unsupportedTriggerName = "trigger"
 )
 
-// Retry mapping of S34 R19: S26's RetryPolicy limits and the fixed delays every node gets.
+// Retry mapping of S34 R19: S26's RetryPolicy limits, the fixed delays every node gets and the retry.on values.
 const (
 	maxNodeRetries                = 10
 	retryBaseDelayMilliseconds    = 1000
@@ -42,21 +42,35 @@ const (
 	retryMaxRetryAfterSeconds     = 300
 	lowestRetryableServerStatus   = 500
 	highestRetryableServerStatus  = 599
-	defaultHumanTimeout           = 24 * time.Hour
-	runIDKeyPart                  = "run_id"
-	idempotencyKeyFunctionPrefix  = "sha256("
-	idempotencyKeyFunctionSuffix  = ")"
-	checkOnFailStop               = "stop"
-	checkOnFailRoutePrefix        = "route("
-	checkOnFailRouteSuffix        = ")"
-	llmPromptFolder               = "prompts/"
-	llmPromptFileSuffix           = ".md"
-	llmPromptPlaceholderStart     = "Write the prompt for "
-	llmPromptPlaceholderEnd       = " here."
 	retryOnTooManyRequests        = "429"
 	retryOnAnyServerError         = "5xx"
 	retryOnTimeout                = "timeout"
 	retryOnExactServerErrorLength = 3
+)
+
+// defaultHumanTimeout is a human node's timeout when the spec gives none.
+const defaultHumanTimeout = 24 * time.Hour
+
+// Idempotency key grammar of S34 R18: sha256(<part>, …) where a part may be run_id.
+const (
+	runIDKeyPart                 = "run_id"
+	idempotencyKeyFunctionPrefix = "sha256("
+	idempotencyKeyFunctionSuffix = ")"
+)
+
+// Check on_fail values of S34 R21: stop or route(<direct successor>).
+const (
+	checkOnFailStop        = "stop"
+	checkOnFailRoutePrefix = "route("
+	checkOnFailRouteSuffix = ")"
+)
+
+// LLM prompt files of S34 §4.6: prompts/<id>.md, with a placeholder line when the spec has no prompt text.
+const (
+	llmPromptFolder           = "prompts/"
+	llmPromptFileSuffix       = ".md"
+	llmPromptPlaceholderStart = "Write the prompt for "
+	llmPromptPlaceholderEnd   = " here."
 )
 
 // defaultRetryOn is retry.on when the spec gives none (S34 R19).
