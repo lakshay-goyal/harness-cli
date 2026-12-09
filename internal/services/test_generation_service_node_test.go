@@ -239,6 +239,45 @@ func TestGeneratedActionTestsPassOnTheCompiledWrapperWithRealNode(t *testing.T) 
 	project.expectPass(t, "tests/nodes/publish.test.ts", writeTestNames...)
 }
 
+// testGenerationAllKindsWithActionRetry returns the all-kinds spec with these retry policies on the fetch read and the
+// publish external write, and this replay mode on publish.
+func testGenerationAllKindsWithActionRetry(fetchRetry *models.RetryPolicy, publishRetry *models.RetryPolicy, publishReplay string) *models.WorkflowSpec {
+	spec := testGenerationAllKindsSpec()
+	for index := range spec.Nodes {
+		if spec.Nodes[index].ID == "fetch" {
+			spec.Nodes[index].Retry = fetchRetry
+		}
+		if spec.Nodes[index].ID == "publish" {
+			spec.Nodes[index].Retry = publishRetry
+			spec.Nodes[index].Replay = publishReplay
+		}
+	}
+	return spec
+}
+
+// T23b (R11, R13, E16, E18): retry.max 0 on a read and on an unsafe write (S34 fills in retry.on 429, 5xx, timeout)
+// makes every error path reject after one call, and a replay: safe write retried on every failure passes its error
+// paths and replays a fault after the effect under the same idempotency key.
+func TestGeneratedActionTestsFollowRetryMaxZeroAndSafeReplayWithRealNode(t *testing.T) {
+	t.Run("retry.max 0 on a read and an unsafe write", func(t *testing.T) {
+		noRetry := &models.RetryPolicy{Max: 0}
+		project := testGenerationFilledRealProject(t, testGenerationAllKindsWithActionRetry(noRetry, noRetry, models.NodeReplayUnsafe))
+
+		readTestNames := append([]string{"contract: read_rows request and response"}, testGenerationErrorPathNames()...)
+		project.expectPass(t, "tests/nodes/fetch.test.ts", readTestNames...)
+		writeTestNames := append([]string{"contract: create_post request and response", "idempotency: two runs, one effect", "idempotency: fault after effect"}, testGenerationErrorPathNames()...)
+		project.expectPass(t, "tests/nodes/publish.test.ts", writeTestNames...)
+	})
+	t.Run("replay: safe write retried on every failure", func(t *testing.T) {
+		fetchRetry := &models.RetryPolicy{On: []string{"5xx"}, Max: 2, Backoff: models.RetryBackoffExponential}
+		safeRetry := &models.RetryPolicy{On: []string{"429", "5xx", "timeout"}, Max: 3, Backoff: models.RetryBackoffExponential, RespectRetryAfter: true}
+		project := testGenerationFilledRealProject(t, testGenerationAllKindsWithActionRetry(fetchRetry, safeRetry, models.NodeReplaySafe))
+
+		writeTestNames := append([]string{"contract: create_post request and response", "idempotency: two runs, one effect", "idempotency: fault after effect"}, testGenerationErrorPathNames()...)
+		project.expectPass(t, "tests/nodes/publish.test.ts", writeTestNames...)
+	})
+}
+
 // T24 (R11, E20): a wrapper whose callMapped swallows every connector error and returns {} makes "error path: 401"
 // fail, because the outcome table expects a rejection.
 func TestGeneratedActionTestsCatchAWrapperThatSwallowsErrorsWithRealNode(t *testing.T) {
@@ -247,6 +286,15 @@ func TestGeneratedActionTestsCatchAWrapperThatSwallowsErrorsWithRealNode(t *test
 	project.replaceInFile(t, "src/forge/connector_errors.ts", "    throw toRuntimeError(error);", "    return {};")
 
 	project.expectFailure(t, "tests/nodes/fetch.test.ts", []string{"error path: 401", "error path: 403", "error path: 404"})
+}
+
+// An action definition without a connector and operation (S34 always sets them) fails closed instead of passing.
+func TestGeneratedActionTestsFailForADefinitionWithoutConnectorWithRealNode(t *testing.T) {
+	project := testGenerationFilledRealProject(t, testGenerationAllKindsSpec())
+
+	project.replaceInFile(t, "src/nodes/fetch/node.ts", `"connector":"sheets","operation":"read_rows",`, "")
+
+	project.expectFailure(t, "tests/nodes/fetch.test.ts", []string{"action node fetch has no connector or operation"})
 }
 
 // T25 (R14, R15, E28, E29): a pure transform passes its case and property tests; a body that sorts its input in place
@@ -386,6 +434,11 @@ func TestGeneratedTriggerTestsAgreeWithGoCronWithRealNode(t *testing.T) {
 		project := testGenerationFilledRealProject(t, testGenerationAllKindsWithoutTriggerNode())
 
 		project.expectPass(t, "tests/nodes/_trigger.test.ts", "trigger: month 2027-01-31", "trigger: month 2027-02-27", "trigger: year 2027-12-31")
+	})
+	t.Run("trigger without tz uses the compiled owner zone", func(t *testing.T) {
+		project := testGenerationFilledRealProject(t, testGenerationAllKindsWithoutTriggerZone())
+
+		project.expectPass(t, "tests/nodes/start.test.ts", "trigger: offset change 2027-03-28T01:00:00Z", "trigger: month 2027-01-31")
 	})
 	t.Run("workflow.ts changed without regenerating", func(t *testing.T) {
 		project := testGenerationFilledRealProject(t, testGenerationAllKindsSpec())
