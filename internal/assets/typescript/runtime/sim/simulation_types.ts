@@ -1,0 +1,170 @@
+// The seam between the simulation driver and a generated workflow, plus the shapes of the files the driver writes
+// (spec S35 §4.2, §4.4–§4.6). This file holds types only.
+import type { Clock } from "../clock.ts";
+import type { ConnectorClient } from "../connector_client.ts";
+import type { EffectGate } from "../effect_gate.ts";
+import type { IdempotencyStore } from "../idempotency_store.ts";
+import type { LlmClient } from "../llm_client.ts";
+
+/** When a workflow fires: on a schedule, or at listed event instants. */
+export type SimulationTrigger =
+  | { type: "schedule" | "poll"; schedule: string; timeZone: string } // schedule: an S26 parseSchedule expression
+  | { type: "webhook" | "manual"; events: string[]; timeZone: string }; // events: RFC 3339 instants
+
+/** A generated workflow as the driver sees it. */
+export interface SimulationWorkflow {
+  name: string; // spec id, e.g. "x_posting"
+  version: string; // S34 generates "spec-<12 hex>"; readers must not parse it as semver
+  trigger: SimulationTrigger;
+  runOnce(context: SimulationRunContext): Promise<FireOutcome>;
+}
+
+/** What one run of the workflow returned. */
+export type FireOutcome = { status: "succeeded" } | { status: "failed"; message: string };
+
+/** The answer a human node gets in a simulation. */
+export type ApprovalDecision = "approved" | "rejected" | "timed_out";
+
+/** The question a human node asks in a simulation. */
+export interface ApprovalQuestion {
+  nodeId: string;
+  summary: string;
+}
+
+/** The runtime objects one fire attempt uses; every one reads time from the virtual clock. */
+export interface SimulationRuntime {
+  effectGate: EffectGate; // S27, mode "simulate", ledger <run dir>/ledger.jsonl
+  idempotencyStore: IdempotencyStore; // S27, file <run dir>/idempotency.jsonl
+  connectorClient: ConnectorClient; // S27 fixture client
+  llm: LlmClient; // S26 fixture client
+  traceFile: string; // <run dir>/trace.jsonl, where node wrappers append S27 Span lines
+}
+
+/** Everything a workflow gets for one fire attempt. */
+export interface SimulationRunContext {
+  mode: "simulate";
+  simulationRunId: string; // run-20261130T000000-a1b2c3
+  runId: string; // fire run id (R11)
+  fire: number; // 1-based
+  attempt: number; // 1-based; 2 after one kill
+  scheduledAt: Date;
+  clock: Clock; // the VirtualClock
+  now: () => Date; // () => clock.now()
+  seed: number; // per fire (R15)
+  runtime: SimulationRuntime; // every object already wrapped for faults
+  decideApproval(question: ApprovalQuestion): Promise<ApprovalDecision>;
+}
+
+/** The kinds of fault a plan can inject. */
+export type FaultKind = "429" | "timeout" | "kill";
+
+/** One rule of a fault plan: what to inject, and on which calls. */
+export interface FaultRule {
+  kind: FaultKind;
+  probability?: number;
+  fire?: number;
+  call?: number;
+  connector?: string;
+  operation?: string;
+  retryAfterSeconds?: number;
+  timeoutSeconds?: number;
+}
+
+/** A parsed fault plan file (§4.4). */
+export interface FaultPlan {
+  seed?: number;
+  faults: FaultRule[];
+  approvals: Record<string, ApprovalDecision>;
+}
+
+/** Everything runSimulation needs; the flags are already checked. */
+export interface SimulationOptions {
+  workflow: SimulationWorkflow;
+  projectDirectory: string; // absolute
+  runId: string;
+  start: Date;
+  windowMilliseconds: number;
+  windowText: string; // "7d", copied into outputs
+  seed: number;
+  faultPlan: FaultPlan;
+  createRuntime?: (paths: RuntimePaths, clock: Clock) => SimulationRuntime; // default: createSimulationRuntime; tests pass fakes
+}
+
+/** The files of one simulation run. */
+export interface RuntimePaths {
+  runDirectory: string;
+  ledgerFile: string;
+  idempotencyFile: string;
+  traceFile: string;
+  fixturesDirectory: string;
+}
+
+/** The types of transcript event. */
+export type TranscriptEventType =
+  | "simulation_started"
+  | "fire_started"
+  | "fault_injected"
+  | "process_killed"
+  | "process_restarted"
+  | "approval_decided"
+  | "fire_finished"
+  | "simulation_finished";
+
+/** A transcript event before the writer adds schema_version, seq and at. */
+export interface TranscriptEventInput {
+  type: TranscriptEventType;
+  data: Record<string, unknown>;
+}
+
+/** One line of transcript.jsonl (§4.5). */
+export interface TranscriptEvent extends TranscriptEventInput {
+  schema_version: 1;
+  seq: number;
+  at: string;
+}
+
+/** Why a fire failed. */
+export type FireFailureReason = "workflow_failed" | "retry_exhausted" | "unresolved" | "uncaught_error" | "restart_limit";
+
+/** One failed fire in summary.json. */
+export interface FireFailure {
+  fire: number;
+  fire_run_id: string;
+  scheduled_at: string;
+  reason: FireFailureReason;
+  message: string;
+}
+
+/** The ledger numbers in summary.json. */
+export interface LedgerStats {
+  entries: number;
+  entries_without_key: number;
+  duplicate_keys: string[];
+}
+
+/** summary.json (§4.6). */
+export interface SimulationSummary {
+  schema_version: 1;
+  run_id: string;
+  workflow: string;
+  workflow_version: string;
+  status: "completed" | "aborted";
+  window: string;
+  start: string;
+  end: string;
+  time_zone: string;
+  seed: number;
+  fires: { planned: number; succeeded: number; failed: number };
+  restarts: number;
+  faults_injected: { "429": number; timeout: number; kill: number };
+  ledger: LedgerStats;
+  failures: FireFailure[];
+  error: string;
+}
+
+/** What runSimulation returns. */
+export interface SimulationResult {
+  exitCode: number;
+  summary: SimulationSummary;
+  runDirectory: string;
+}
