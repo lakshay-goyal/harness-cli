@@ -1,0 +1,14 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Forge node body",
+  "description": "The TypeScript body of one workflow node, and its prompt for llm nodes.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["node_id", "body_ts", "prompt_md", "notes"],
+  "properties": {
+    "node_id": { "type": "string", "description": "The id of the node you were asked to build, exactly." },
+    "body_ts": { "type": "string", "description": "The complete contents of src/nodes/<node_id>/body.ts, at most 65536 bytes. Keep the exports of the stub." },
+    "prompt_md": { "type": "string", "description": "For llm nodes: the complete prompts/<node_id>.md, at most 32768 bytes. For every other kind: an empty string." },
+    "notes": { "type": "string", "description": "One short paragraph for the user, at most 2000 bytes." }
+  }
+}
