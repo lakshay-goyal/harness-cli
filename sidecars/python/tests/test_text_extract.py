@@ -38,6 +38,11 @@ TEXT_EXTRACT_CASES = [
     ("<p>  lots   of \n\t space  </p><div>  </div><p>next</p>", "lots of space\nnext", ""),
     ('<!DOCTYPE html><?xml version="1.0"?><p>doc</p>', "doc", ""),
     ("<P>Up</P><SCRIPT>hidden()</SCRIPT>", "Up", ""),
+    (
+        "<!doctype html><html><head><meta charset=utf-8><title>T</title><p>Bulk senders must support one-click unsubscribe",
+        "Bulk senders must support one-click unsubscribe",
+        "T",
+    ),
     ("", "", ""),
 ]
 
@@ -55,6 +60,7 @@ TEXT_EXTRACT_CASE_NAMES = [
     "whitespace_collapse",
     "doctype_and_pi",
     "upper_case_tags",
+    "body_content_tag_ends_open_head",
     "empty",
 ]
 

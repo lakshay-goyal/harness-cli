@@ -481,9 +481,11 @@ func TestVerifyClaimsFetchesEachURLOnceAndReusesTheCache(t *testing.T) {
 		if len(firstRig.fetcher.fetchedURLs) != 1 {
 			t.Errorf("expected one fetch for the same normalised URL, got %v", firstRig.fetcher.fetchedURLs)
 		}
+		// One cached page: its text file and the final-URL file beside it, and nothing else.
 		cacheFiles, err := fileStore.ListFiles(repositories.PageCacheDirectory)
-		if err != nil || len(cacheFiles) != 1 {
-			t.Errorf("expected one cache file, got %v (%v)", cacheFiles, err)
+		expectedFiles := []string{repositories.PageCacheFileName(quoteVerifierGuideURL), repositories.PageCacheFinalURLFileName(quoteVerifierGuideURL)}
+		if err != nil || strings.Join(cacheFiles, ",") != strings.Join(expectedFiles, ",") {
+			t.Errorf("expected only the cache files %v, got %v (%v)", expectedFiles, cacheFiles, err)
 		}
 		if len(secondRig.fetcher.fetchedURLs) != 0 {
 			t.Errorf("expected no fetch on the rerun, got %v", secondRig.fetcher.fetchedURLs)
@@ -788,6 +790,54 @@ func TestVerifyClaimsStopsOnCancellationWithoutSaving(t *testing.T) {
 	}
 }
 
+// quoteVerifierCancellingExtractor cancels the run while it "talks to the sidecar", then returns the
+// context error, as the real extractor does when the context ends during text.extract (E27).
+type quoteVerifierCancellingExtractor struct {
+	cancel context.CancelFunc
+}
+
+func (extractor *quoteVerifierCancellingExtractor) Extract(ctx context.Context, page adapters.FetchedPage) (adapters.ExtractedText, error) {
+	extractor.cancel()
+	return adapters.ExtractedText{}, ctx.Err()
+}
+
+// T27 (E27 at service level)
+func TestVerifyClaimsStopsWhenCancelledDuringTextExtraction(t *testing.T) {
+	fileStore := storage.NewMemoryFileStore()
+	before := quoteVerifierSeedClaims(t, fileStore, testutil.NewTestClaim("C7", models.ClaimFacetLegal, models.ClaimLevelShould))
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	fetcher := newQuoteVerifierFakeFetcher()
+	fetcher.addPage(quoteVerifierGuideURL, quoteVerifierPageText)
+	service := NewQuoteVerifierService(
+		repositories.NewResearchRepository(fileStore),
+		repositories.NewPageCacheRepository(fileStore),
+		fetcher,
+		&quoteVerifierCancellingExtractor{cancel: cancel},
+		&quoteVerifierRecordingJudge{},
+		QuoteVerifierSettings{HelperModel: quoteVerifierHelperModel},
+		testutil.DiscardLogger(),
+		testutil.FixedClock(),
+	)
+	claims := []models.Claim{quoteVerifierClaim("C1", "Bulk senders need one-click unsubscribe", quoteVerifierSource(quoteVerifierGuideURL, quoteVerifierQuote))}
+
+	_, err := service.VerifyClaims(ctx, claims)
+
+	var cancelledError *apperrors.ErrQuoteVerificationCancelled
+	if !errors.As(err, &cancelledError) {
+		t.Fatalf("expected ErrQuoteVerificationCancelled, got %v", err)
+	}
+	requireExitCode(t, err, apperrors.ExitCodeCancelled)
+	if !errors.Is(err, context.Canceled) {
+		t.Errorf("expected the error to match context.Canceled, got %v", err)
+	}
+	cached, cacheError := fileStore.FileExists(repositories.PageCacheFileName(quoteVerifierGuideURL))
+	if cacheError != nil || cached {
+		t.Errorf("expected no cache file for a page whose extraction was cancelled, got exists=%v (%v)", cached, cacheError)
+	}
+	quoteVerifierRequireClaimsUnchanged(t, fileStore, before)
+}
+
 // quoteVerifierStatuses returns the status of each claim in order.
 func quoteVerifierStatuses(claims []models.Claim) []string {
 	statuses := []string{}
@@ -899,6 +949,57 @@ func TestVerifyClaimsAbortsWhenTheJudgeOrNetworkIsDown(t *testing.T) {
 			t.Errorf("expected %s, got %s", expected, statuses)
 		}
 	})
+}
+
+// T28 (E21 at service level): each fetch refusal reason becomes its own source outcome and detail, and five
+// refusals in a run never stop it, because refusals are not network failures (R25).
+func TestCheckClaimMapsEachFetchRefusalToItsSourceOutcome(t *testing.T) {
+	testCases := []struct {
+		name            string
+		reason          string // "" lets the fake fetcher answer its own HTTP 404 refusal
+		detail          string
+		expectedOutcome string
+		expectedDetail  string
+	}{
+		{"the fetcher's own 404 answer", "", "", SourceOutcomeFetchFailed, "404"},
+		{"http status", apperrors.FetchRefusedHTTPStatus, "503", SourceOutcomeFetchFailed, "503"},
+		{"too large", apperrors.FetchRefusedTooLarge, "", SourceOutcomeUnsupportedContent, apperrors.FetchRefusedTooLarge},
+		{"unsupported url", apperrors.FetchRefusedUnsupportedURL, "", SourceOutcomeUnsupportedContent, apperrors.FetchRefusedUnsupportedURL},
+		{"blocked address", apperrors.FetchRefusedBlockedAddress, "", SourceOutcomeUnsupportedContent, apperrors.FetchRefusedBlockedAddress},
+		{"too many redirects", apperrors.FetchRefusedTooManyRedirects, "", SourceOutcomeUnsupportedContent, apperrors.FetchRefusedTooManyRedirects},
+		{"unsupported content", apperrors.FetchRefusedUnsupportedContent, "application/pdf", SourceOutcomeUnsupportedContent, apperrors.FetchRefusedUnsupportedContent},
+	}
+
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			rig := newQuoteVerifierRig(storage.NewMemoryFileStore())
+			sources := []models.ClaimSource{}
+			for number := 1; number <= maximumNetworkFailuresWithoutSuccess; number++ {
+				pageURL := fmt.Sprintf("https://refused%d.example.com/guide", number)
+				if testCase.reason != "" {
+					rig.fetcher.addFailure(pageURL, apperrors.NewErrPageFetchRefused(pageURL, testCase.reason, testCase.detail))
+				}
+				sources = append(sources, quoteVerifierSource(pageURL, quoteVerifierQuote))
+			}
+
+			check := quoteVerifierCheckOne(t, rig, quoteVerifierClaim("C1", "Bulk senders need one-click unsubscribe", sources...))
+
+			for index, sourceCheck := range check.Sources {
+				if sourceCheck.Outcome != testCase.expectedOutcome || sourceCheck.Detail != testCase.expectedDetail {
+					t.Errorf("source %d: expected outcome %q detail %q, got %q %q", index, testCase.expectedOutcome, testCase.expectedDetail, sourceCheck.Outcome, sourceCheck.Detail)
+				}
+			}
+			if check.Claim.Status != models.ClaimStatusUnverified {
+				t.Errorf("expected status %q, got %q", models.ClaimStatusUnverified, check.Claim.Status)
+			}
+			if len(rig.fetcher.fetchedURLs) != maximumNetworkFailuresWithoutSuccess {
+				t.Errorf("expected %d fetches, got %d", maximumNetworkFailuresWithoutSuccess, len(rig.fetcher.fetchedURLs))
+			}
+			if len(rig.judge.requests) != 0 {
+				t.Errorf("expected no judge call for refused pages, got %d", len(rig.judge.requests))
+			}
+		})
+	}
 }
 
 // quoteVerifierFaultyStore is a memory store that can fail page-cache reads, page-cache writes or
@@ -1277,6 +1378,94 @@ func TestCheckClaimCountsPrimaryOnlyWhenTheFinalURLIsHTTPS(t *testing.T) {
 			}
 		})
 	}
+}
+
+// quoteVerifierFinalURLUnreadableStore is a memory store whose cached final-URL files cannot be read.
+type quoteVerifierFinalURLUnreadableStore struct {
+	*storage.MemoryFileStore
+}
+
+func (store quoteVerifierFinalURLUnreadableStore) ReadFile(relativePath string) ([]byte, error) {
+	if strings.HasSuffix(relativePath, ".url") {
+		return nil, fs.ErrPermission
+	}
+	return store.MemoryFileStore.ReadFile(relativePath)
+}
+
+// quoteVerifierPrimaryMustClaim is a must claim with one primary source holding the standard quote.
+func quoteVerifierPrimaryMustClaim(sourceURL string) models.Claim {
+	source := quoteVerifierSource(sourceURL, quoteVerifierQuote)
+	source.Primary = true
+	claim := quoteVerifierClaim("C1", "Senders need one-click unsubscribe", source)
+	claim.Level = models.ClaimLevelMust
+	return claim
+}
+
+// T39 + E29 (review F04): a rerun from the page cache applies the primary-https rule to the same final URL.
+func TestCheckClaimKeepsThePrimaryRuleTheSameOnARerun(t *testing.T) {
+	testCases := []struct {
+		name           string
+		sourceURL      string
+		finalURL       string
+		expectedStatus string
+	}{
+		{"https primary", "https://docs.example.com/guide", "https://docs.example.com/guide", models.ClaimStatusVerified},
+		{"https primary redirected to http", "https://docs.example.com/guide", "http://docs.example.com/guide", models.ClaimStatusSingleSource},
+	}
+
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			fileStore := storage.NewMemoryFileStore()
+			firstRig := newQuoteVerifierRig(fileStore)
+			firstRig.fetcher.addRedirectedPage(testCase.sourceURL, testCase.finalURL, quoteVerifierPageText)
+			secondRig := newQuoteVerifierRig(fileStore) // its fetcher knows no page: any fetch would fail
+			claim := quoteVerifierPrimaryMustClaim(testCase.sourceURL)
+
+			firstCheck := quoteVerifierCheckOne(t, firstRig, claim)
+			secondCheck := quoteVerifierCheckOne(t, secondRig, claim)
+
+			if firstCheck.Claim.Status != testCase.expectedStatus || secondCheck.Claim.Status != testCase.expectedStatus {
+				t.Errorf("expected %s on both runs, got %s then %s", testCase.expectedStatus, firstCheck.Claim.Status, secondCheck.Claim.Status)
+			}
+			if firstCheck.Claim.Confidence != secondCheck.Claim.Confidence {
+				t.Errorf("expected the same confidence on the rerun, got %s then %s", firstCheck.Claim.Confidence, secondCheck.Claim.Confidence)
+			}
+			if len(secondRig.fetcher.fetchedURLs) != 0 || secondCheck.Sources[0].Extractor != quotePageExtractorCache {
+				t.Errorf("expected the rerun to read the cache, got fetches %v and extractor %q", secondRig.fetcher.fetchedURLs, secondCheck.Sources[0].Extractor)
+			}
+		})
+	}
+
+	t.Run("cached text without a saved final URL does not count as primary", func(t *testing.T) {
+		fileStore := storage.NewMemoryFileStore()
+		rig := newQuoteVerifierRig(fileStore)
+		if err := repositories.NewPageCacheRepository(fileStore).SavePageText(quoteVerifierGuideURL, quoteVerifierPageText); err != nil {
+			t.Fatalf("pre-caching failed: %v", err)
+		}
+
+		check := quoteVerifierCheckOne(t, rig, quoteVerifierPrimaryMustClaim(quoteVerifierGuideURL))
+
+		if check.Sources[0].Outcome != SourceOutcomeSupported || check.Claim.Status != models.ClaimStatusSingleSource {
+			t.Errorf("expected a supported source and single_source, got %s and %s", check.Sources[0].Outcome, check.Claim.Status)
+		}
+		if len(rig.fetcher.fetchedURLs) != 0 {
+			t.Errorf("expected no fetch for a cached page, got %v", rig.fetcher.fetchedURLs)
+		}
+	})
+
+	t.Run("an unreadable final URL stops the run", func(t *testing.T) {
+		memoryStore := storage.NewMemoryFileStore()
+		pageCache := repositories.NewPageCacheRepository(memoryStore)
+		if err := pageCache.SavePageText(quoteVerifierGuideURL, quoteVerifierPageText); err != nil {
+			t.Fatalf("pre-caching failed: %v", err)
+		}
+		rig := newQuoteVerifierRig(quoteVerifierFinalURLUnreadableStore{memoryStore})
+
+		_, err := rig.service.CheckClaim(context.Background(), quoteVerifierPrimaryMustClaim(quoteVerifierGuideURL))
+
+		quoteVerifierRequireErrorType(t, err, &apperrors.ErrLoadingPageCache{})
+		requireExitCode(t, err, apperrors.ExitCodeInternalError)
+	})
 }
 
 // T40
