@@ -84,20 +84,24 @@ func monitorTestSpan(runID string, nodeID string, outputJSON string, costUSD flo
 
 // monitorFakeRunRepository is an S51 RunRepository holding fixed index lines, records and spans, with canned errors.
 type monitorFakeRunRepository struct {
-	entries           []models.RunIndexEntry
-	listError         error
-	recordsByRunID    map[string]*models.RuntimeRunRecord
-	spansByRunID      map[string][]models.TraceSpan
-	spanErrorsByRunID map[string]error
-	listCalls         int
+	entries             []models.RunIndexEntry
+	listError           error
+	recordsByRunID      map[string]*models.RuntimeRunRecord
+	recordErrorsByRunID map[string]error
+	spansByRunID        map[string][]models.TraceSpan
+	spanErrorsByRunID   map[string]error
+	listCalls           int
+	traceReadsByRunID   map[string]int
 }
 
 // newMonitorFakeRunRepository returns an empty fake run repository.
 func newMonitorFakeRunRepository() *monitorFakeRunRepository {
 	return &monitorFakeRunRepository{
-		recordsByRunID:    map[string]*models.RuntimeRunRecord{},
-		spansByRunID:      map[string][]models.TraceSpan{},
-		spanErrorsByRunID: map[string]error{},
+		recordsByRunID:      map[string]*models.RuntimeRunRecord{},
+		recordErrorsByRunID: map[string]error{},
+		spansByRunID:        map[string][]models.TraceSpan{},
+		spanErrorsByRunID:   map[string]error{},
+		traceReadsByRunID:   map[string]int{},
 	}
 }
 
@@ -118,8 +122,11 @@ func (repository *monitorFakeRunRepository) ListRunIndexEntries() ([]models.RunI
 	return entries, nil
 }
 
-// FindRuntimeRunRecord returns the record, or an fs.ErrNotExist error like the real repository.
+// FindRuntimeRunRecord returns the canned error, the record, or an fs.ErrNotExist error like the real repository.
 func (repository *monitorFakeRunRepository) FindRuntimeRunRecord(runID string) (*models.RuntimeRunRecord, error) {
+	if recordError, found := repository.recordErrorsByRunID[runID]; found {
+		return nil, recordError
+	}
 	record, found := repository.recordsByRunID[runID]
 	if !found {
 		return nil, &fs.PathError{Op: "open", Path: "runs/" + runID + "/run.json", Err: fs.ErrNotExist}
@@ -127,8 +134,10 @@ func (repository *monitorFakeRunRepository) FindRuntimeRunRecord(runID string) (
 	return record, nil
 }
 
-// FindTraceSpans returns the canned error, or the spans; a run without spans has an empty list like the real one.
+// FindTraceSpans counts the read and returns the canned error, or the spans; a run without spans has an empty
+// list like the real one.
 func (repository *monitorFakeRunRepository) FindTraceSpans(runID string) ([]models.TraceSpan, error) {
+	repository.traceReadsByRunID[runID]++
 	if spanError, found := repository.spanErrorsByRunID[runID]; found {
 		return nil, spanError
 	}

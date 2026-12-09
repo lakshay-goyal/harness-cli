@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"math"
 	"reflect"
@@ -438,6 +439,21 @@ func TestCheckMonitorsCapturesFixturesBeforeAnyCheckOrAlert(t *testing.T) {
 		harness.requireNothingWritten(t)
 	})
 
+	t.Run("run.json of a failed run cannot be read", func(t *testing.T) {
+		harness := newMonitorTestHarness(t)
+		harness.addFailedRun(1, monitorTestFailureCode)
+		harness.addSucceededRuns(2, 21)
+		harness.runRepository.recordErrorsByRunID[monitorTestRunID(1)] = testutil.ErrDiskFull
+
+		_, err := harness.service(t).CheckMonitors(context.Background())
+
+		monitorRequireError(t, err, "monitor_input_load_failed", apperrors.ExitCodeInternalError)
+		if !errors.Is(err, testutil.ErrDiskFull) {
+			t.Errorf("expected the read error to be kept, got %v", err)
+		}
+		harness.requireNothingWritten(t)
+	})
+
 	t.Run("an existing fixture is corrupt", func(t *testing.T) {
 		harness := newMonitorTestHarness(t)
 		harness.addFailedRun(1, monitorTestFailureCode)
@@ -494,6 +510,24 @@ func TestCheckMonitorsJudgesSampledOutputsInIsolation(t *testing.T) {
 		driftCheck := monitorCheckByName(t, report, models.MonitorCheckJudgeDrift)
 		if driftCheck.Status != models.MonitorStatusOK || driftCheck.Source != "verify report 2026-11-28T09:00:00Z" {
 			t.Errorf("expected drift ok against the verify report, got %+v", driftCheck)
+		}
+	})
+
+	t.Run("the run id hashes the sampled ids sorted, not in start order", func(t *testing.T) {
+		harness := newMonitorTestHarness(t)
+		harness.addRun(monitorTestRun("run-b", models.RunStatusSucceeded, monitorTestStartTime(1), monitorTestRunDuration, ""),
+			monitorTestSpan("run-b", "publish", `{"text":"first"}`, 0))
+		harness.addRun(monitorTestRun("run-a", models.RunStatusSucceeded, monitorTestStartTime(2), monitorTestRunDuration, ""),
+			monitorTestSpan("run-a", "publish", `{"text":"second"}`, 0))
+
+		_, err := harness.service(t).CheckMonitors(context.Background())
+
+		if err != nil || len(harness.judge.requests) != 1 {
+			t.Fatalf("expected one judge call, got %d (%v)", len(harness.judge.requests), err)
+		}
+		sortedDigest := sha256.Sum256([]byte("run-a,run-b"))
+		if expectedRunID := "drift-" + hex.EncodeToString(sortedDigest[:])[:12]; harness.judge.requests[0].RunID != expectedRunID {
+			t.Errorf("expected %q from the sorted ids, got %q", expectedRunID, harness.judge.requests[0].RunID)
 		}
 	})
 
@@ -574,6 +608,103 @@ func TestCheckMonitorsJudgesSampledOutputsInIsolation(t *testing.T) {
 		}
 	})
 
+	unknownDriftCases := []struct {
+		name             string
+		verdictJSON      string
+		failReportRead   bool
+		removeL4         bool
+		removeCriteria   bool
+		expectedPrefix   string
+		expectJudgeCalls int
+	}{
+		{name: "verdict is not JSON (E23)", verdictJSON: "not json", expectedPrefix: "judge verdict invalid: ", expectJudgeCalls: 1},
+		{name: "verdict misses samples (E23)", verdictJSON: "{}", expectedPrefix: "judge verdict invalid: " + monitorDriftSamplesMissing, expectJudgeCalls: 1},
+		{name: "verify report cannot be read", failReportRead: true, expectedPrefix: "could not read the latest verify report: "},
+		{name: "verify report has no L4 layer", removeL4: true, expectedPrefix: "the verify report has no decided L4 criterion"},
+		{name: "intent has no success criteria", removeCriteria: true, expectedPrefix: "the intent has no success criteria to judge"},
+	}
+	for _, testCase := range unknownDriftCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			harness := newMonitorTestHarness(t)
+			harness.addSucceededRuns(1, 7)
+			if testCase.verdictJSON != "" {
+				harness.judge.verdictJSON = json.RawMessage(testCase.verdictJSON)
+			}
+			if testCase.failReportRead {
+				harness.store.failReadPath = monitorTestReportPath
+			}
+			if testCase.removeL4 {
+				reportWithoutL4 := monitorTestVerifyReport()
+				delete(reportWithoutL4.Layers, models.LayerL4)
+				if _, err := repositories.NewReportRepository(harness.store).SaveReport(reportWithoutL4); err != nil {
+					t.Fatalf("arrange report: %v", err)
+				}
+			}
+			if testCase.removeCriteria {
+				intentWithoutCriteria := testutil.NewXPostingIntent()
+				intentWithoutCriteria.SuccessCriteria = nil
+				if err := repositories.NewIntentRepository(harness.store).SaveIntent(intentWithoutCriteria); err != nil {
+					t.Fatalf("arrange intent: %v", err)
+				}
+			}
+
+			report, err := harness.service(t).CheckMonitors(context.Background())
+
+			driftCheck := monitorCheckByName(t, report, models.MonitorCheckJudgeDrift)
+			if err != nil || driftCheck.Status != models.MonitorStatusUnknown || !strings.HasPrefix(driftCheck.Message, testCase.expectedPrefix) {
+				t.Errorf("expected drift unknown starting %q and no error, got %+v (%v)", testCase.expectedPrefix, driftCheck, err)
+			}
+			if len(harness.judge.requests) != testCase.expectJudgeCalls {
+				t.Errorf("expected %d judge calls, got %d", testCase.expectJudgeCalls, len(harness.judge.requests))
+			}
+			if strings.Contains(driftCheck.Message, "gave no usable verdict") {
+				t.Errorf("expected the verdict reason only, without the repeated error text, got %q", driftCheck.Message)
+			}
+		})
+	}
+
+	t.Run("an empty last-span output is skipped", func(t *testing.T) {
+		harness := newMonitorTestHarness(t)
+		harness.addSucceededRuns(1, 7)
+		emptyOutputRunID := monitorTestRunID(6)
+		harness.runRepository.spansByRunID[emptyOutputRunID] = []models.TraceSpan{monitorTestSpan(emptyOutputRunID, "publish", "", 0)}
+
+		_, err := harness.service(t).CheckMonitors(context.Background())
+
+		if err != nil || len(harness.judge.requests) != 1 {
+			t.Fatalf("expected one judge call, got %d (%v)", len(harness.judge.requests), err)
+		}
+		monitorRequireDriftMaterials(t, harness.judge.requests[0].MaterialsJSON, []string{monitorTestRunID(3), monitorTestRunID(4), monitorTestRunID(5), monitorTestRunID(7)})
+	})
+
+	t.Run("a sampled run's trace cannot be read", func(t *testing.T) {
+		harness := newMonitorTestHarness(t)
+		harness.saveDeployment(t, models.DeploymentStatusLive, time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC))
+		for index := 1; index <= 7; index++ {
+			runID := monitorTestRunID(index)
+			harness.addRun(monitorTestRun(runID, models.RunStatusSucceeded, time.Date(2026, 10, index, 9, 0, 0, 0, time.UTC), monitorTestRunDuration, ""),
+				monitorTestSpan(runID, "publish", `{"text":"post"}`, 0))
+		}
+		harness.runRepository.spanErrorsByRunID[monitorTestRunID(5)] = testutil.ErrDiskFull
+		var logBuffer bytes.Buffer
+		dependencies := harness.dependencies()
+		dependencies.Logger = slog.New(slog.NewTextHandler(&logBuffer, nil))
+
+		report, err := monitorBuildService(t, dependencies).CheckMonitors(context.Background())
+
+		driftCheck := monitorCheckByName(t, report, models.MonitorCheckJudgeDrift)
+		expectedMessage := "could not read the trace of run run-005: " + testutil.ErrDiskFull.Error()
+		if err != nil || driftCheck.Status != models.MonitorStatusUnknown || driftCheck.Message != expectedMessage {
+			t.Errorf("expected drift unknown %q and no error, got %+v (%v)", expectedMessage, driftCheck, err)
+		}
+		if len(harness.judge.requests) != 0 {
+			t.Errorf("expected no judge call on a partial sample, got %d", len(harness.judge.requests))
+		}
+		if logText := logBuffer.String(); !strings.Contains(logText, "level=WARN") || !strings.Contains(logText, "run-005") {
+			t.Errorf("expected a warning naming run-005, got:\n%s", logText)
+		}
+	})
+
 	t.Run("no sample at all", func(t *testing.T) {
 		harness := newMonitorTestHarness(t)
 		harness.addSucceededRuns(1, 7)
@@ -586,6 +717,31 @@ func TestCheckMonitorsJudgesSampledOutputsInIsolation(t *testing.T) {
 			t.Errorf("expected drift unknown and no judge call, got %+v, %d calls (%v)", driftCheck, len(harness.judge.requests), err)
 		}
 	})
+}
+
+// TestMonitorDriftRunIDSortsTheSampledRunIDs (§4.3): the drift judge run id is the same for the same set of
+// sampled runs, whatever order they were sampled in.
+func TestMonitorDriftRunIDSortsTheSampledRunIDs(t *testing.T) {
+	sortedDigest := sha256.Sum256([]byte("run-a,run-b,run-c"))
+	expectedRunID := "drift-" + hex.EncodeToString(sortedDigest[:])[:12]
+	testCases := []struct {
+		name          string
+		sampledRunIDs []string
+	}{
+		{name: "already sorted", sampledRunIDs: []string{"run-a", "run-b", "run-c"}},
+		{name: "reversed", sampledRunIDs: []string{"run-c", "run-b", "run-a"}},
+		{name: "mixed", sampledRunIDs: []string{"run-b", "run-c", "run-a"}},
+	}
+
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			runID := monitorDriftRunID(testCase.sampledRunIDs)
+
+			if runID != expectedRunID {
+				t.Errorf("expected %q, got %q", expectedRunID, runID)
+			}
+		})
+	}
 }
 
 // monitorRequireDriftMaterials checks the §4.3 materials: exactly criteria (id, text) and samples (run_id, output).
@@ -858,6 +1014,19 @@ func TestCheckMonitorsStopsOnCancellation(t *testing.T) {
 		}
 	})
 
+	t.Run("the judge reports a wrapped cancel while the context is live", func(t *testing.T) {
+		harness := newMonitorTestHarness(t)
+		harness.addSucceededRuns(1, 20)
+		harness.judge.err = fmt.Errorf("wrapped: %w", context.Canceled)
+
+		_, err := harness.service(t).CheckMonitors(context.Background())
+
+		monitorRequireError(t, err, "monitor_cancelled", apperrors.ExitCodeCancelled)
+		if !errors.Is(err, context.Canceled) || harness.alertsFileContent(t) != "" {
+			t.Errorf("expected the cancel kept and no alert, got %v", err)
+		}
+	})
+
 	t.Run("cancelled after the judge answered, before the alerts", func(t *testing.T) {
 		harness := newMonitorTestHarness(t)
 		harness.monitorTrippedFixture()
@@ -1085,6 +1254,27 @@ func TestCheckMonitorsSumsLLMCostOfThisMonthSinceDeploy(t *testing.T) {
 			t.Error("expected the other checks to go on")
 		}
 	})
+}
+
+// T25 (R05, R09, R12; go-layers "don't re-fetch by ID"): a run's trace is read once per call, even when the
+// capture, the cost sum and the drift sample all need it.
+func TestCheckMonitorsReadsEachRunTraceOnce(t *testing.T) {
+	harness := newMonitorTestHarness(t)
+	harness.addFailedRun(1, monitorTestFailureCode)
+	harness.addSucceededRuns(2, 8)
+
+	_, err := harness.service(t).CheckMonitors(context.Background())
+
+	monitorRequireNoLoadOrSaveError(t, err)
+	if len(harness.judge.requests) != 1 {
+		t.Fatalf("expected the drift judge to be called, got %d calls", len(harness.judge.requests))
+	}
+	for index := 1; index <= 8; index++ {
+		runID := monitorTestRunID(index)
+		if reads := harness.runRepository.traceReadsByRunID[runID]; reads != 1 {
+			t.Errorf("expected the trace of %s read once, got %d", runID, reads)
+		}
+	}
 }
 
 // T26 (§4.3 Logging, D09; finder EC65): the service logs "monitors checked" and a warning per tripped check, but
