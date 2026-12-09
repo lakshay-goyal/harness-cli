@@ -39,6 +39,13 @@ Spec §5 lists `recipe_promotion_service_review.go`; per D39 the review code liv
 - Review asks `promote:<id>` (approve, reject, later; default later). `approve` writes `RECIPE.md` first, then saves `approved`.
   `reject` asks `reject_reason:<id>`. Prompter errors are returned unchanged.
 
+## Known narrowing and review choices
+- R19 first branch (a pending proposal whose recipe left the library is marked stale) is not built: `ProposalRepository` lists by
+  recipe id only, and review walks library recipes. Proposals of removed recipes stay untouched.
+- A proposal file whose `recipe_id` or `target_version` disagrees with its `id` is invalid (`recipe_id "<v>" does not match its id`).
+- `repositories.ParseRecipeVersion` keeps its own version pattern, next to S14's `recipeVersionPattern`; both accept `vN.N.N`.
+- A `--from` path that is a plain file is "not a Forge project" (exit 3).
+
 ## Data on disk (current Forge folder only)
 - `proposals/recipes/<recipe id>/<target version>.md`: the proposal.
 - `proposals/recipes/<recipe id>/<target version>/RECIPE.md`: the approved new recipe version, for a maintainer to ship.
