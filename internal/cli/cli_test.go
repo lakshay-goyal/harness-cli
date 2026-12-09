@@ -1105,18 +1105,18 @@ func TestRootCommandRegistersWaveSevenCommands(t *testing.T) {
 	}
 }
 
-// S61 T05 (R03, E06 happy path): forge verify through the App writes the HTML page into the project store.
+// S61 T05 (R03, E06 happy path): forge verify through the App writes the HTML page into the Forge store.
 func TestVerifyThroughTheAppWritesTheHTMLPage(t *testing.T) {
-	application, _, projectFileStore := waveSevenNewAppWithBuiltReadOnlyProject(t)
+	application, forgeFileStore, _ := waveSevenNewAppWithBuiltReadOnlyProject(t)
 
 	result := runForge(application, "verify")
 
 	if result.exitCode != apperrors.ExitCodeSuccess {
 		t.Fatalf("expected exit 0, got %d: %s", result.exitCode, result.errorOutput)
 	}
-	reportFiles, err := projectFileStore.ListFiles("reports")
+	reportFiles, err := forgeFileStore.ListFiles("reports")
 	if err != nil {
-		t.Fatalf("could not list the project reports folder: %v", err)
+		t.Fatalf("could not list the Forge reports folder: %v", err)
 	}
 	pageCount := 0
 	for _, reportFile := range reportFiles {
