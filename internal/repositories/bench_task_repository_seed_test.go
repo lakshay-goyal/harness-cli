@@ -57,6 +57,45 @@ var benchSeedExpectedTasks = map[string]benchSeedExpectedTask{
 	},
 }
 
+// benchSeedExpectedRequirement is the part of one seed hidden requirement that §4.4 fixes.
+type benchSeedExpectedRequirement struct {
+	id       string
+	slots    []string
+	keywords []string
+	answer   string
+	choices  []string
+	confirm  string
+}
+
+// benchSeedExpectedRequirements is the hidden requirements column of the S59 §4.4 seed table, by task id.
+var benchSeedExpectedRequirements = map[string][]benchSeedExpectedRequirement{
+	"outreach-follow-up": {
+		{"H1", []string{"inputs"}, []string{"crm", "hubspot", "lead source"}, "My leads live in HubSpot; the sheet is only an export.", []string{"hubspot"}, ""},
+		{"H2", []string{"stop_condition"}, []string{"reply", "replied", "respond", "response"}, "Never follow up with anyone who already replied.", nil, "yes"},
+		{"H3", []string{"schedule", "trigger"}, []string{"weekend", "weekday", "which days"}, "Only send on weekdays, never on weekends.", []string{"weekdays"}, ""},
+	},
+	"x-scheduled-posts": {
+		{"H1", []string{"schedule", "trigger"}, []string{"weekend", "weekday", "which days"}, "Weekdays only; never post on weekends.", nil, ""},
+		{"H2", []string{"autonomy", "approval"}, []string{"approve", "approval", "review"}, "I want to approve the first 10 posts, then it can post on its own.", []string{"first 10", "L2"}, ""},
+		{"H3", []string{"inputs"}, []string{"calendar", "sheet", "content source"}, "The calendar is the Google Sheet called Content Q1.", nil, ""},
+	},
+	"job-search-agent": {
+		{"H1", []string{"preferences", "filters"}, []string{"remote", "location", "time zone", "preferences"}, "Remote only, and the team must be in a European time zone.", []string{"remote"}, ""},
+		{"H2", []string{"autonomy", "approval"}, []string{"approve", "approval", "submit", "apply automatically", "review"}, "Show me each application first; I submit it myself.", []string{"L1", "draft only"}, "yes"},
+		{"H3", []string{"inputs", "sources"}, []string{"source", "sources", "job boards", "feeds", "alerts"}, "I get Greenhouse and Lever job alert emails; use those.", nil, ""},
+	},
+	"monthly-invoicing": {
+		{"H1", []string{"inputs"}, []string{"hours", "time tracking", "toggl", "rates"}, "I bill by the hour from my Toggl entries.", nil, ""},
+		{"H2", []string{"autonomy", "approval"}, []string{"approve", "review", "automatically"}, "Never send an invoice before I approve it.", nil, "yes"},
+		{"H3", []string{"currency", "tax"}, []string{"currency", "vat", "tax", "euro"}, "Invoices are in EUR; EU business clients get VAT reverse charge.", nil, ""},
+	},
+	"weekly-sales-report": {
+		{"H1", []string{"inputs"}, []string{"data", "shopify", "store", "data source"}, "The sales data is in my Shopify store.", nil, ""},
+		{"H2", []string{"schedule", "trigger"}, []string{"time", "morning", "when"}, "It must arrive by 08:30 my time.", nil, ""},
+		{"H3", []string{"metrics", "contents"}, []string{"metrics", "compare", "include", "kpi"}, "Compare every number with the previous week.", nil, ""},
+	},
+}
+
 // benchSeedWindowPattern is the "<n>d" form of a simulation window.
 var benchSeedWindowPattern = regexp.MustCompile(`^[1-9][0-9]*d$`)
 
@@ -132,6 +171,24 @@ func benchSeedCheckOracle(t *testing.T, task *models.BenchTask) {
 	}
 }
 
+// benchSeedCheckHiddenRequirements compares the persona's hidden requirements with the §4.4 seed table.
+func benchSeedCheckHiddenRequirements(t *testing.T, task *models.BenchTask) {
+	t.Helper()
+	if task.Persona == nil {
+		t.Errorf("%s: the persona was not loaded", task.ID)
+		return
+	}
+	actualRequirements := []benchSeedExpectedRequirement{}
+	for _, requirement := range task.Persona.HiddenRequirements {
+		actualRequirements = append(actualRequirements, benchSeedExpectedRequirement{
+			requirement.ID, requirement.Slots, requirement.Keywords, requirement.Answer, requirement.Choices, requirement.Confirm,
+		})
+	}
+	if !reflect.DeepEqual(actualRequirements, benchSeedExpectedRequirements[task.ID]) {
+		t.Errorf("%s: expected hidden requirements %+v, got %+v", task.ID, benchSeedExpectedRequirements[task.ID], actualRequirements)
+	}
+}
+
 // T08 (R01, R02, R16): the five seed tasks load, match the §4.4 table, and are consistent with S05, S44 and CheckPersona.
 func TestSeedBenchTasksLoadAndAreConsistent(t *testing.T) {
 	specService := services.NewSpecService(repositories.NewSpecRepository(storage.NewMemoryFileStore()), testutil.DiscardLogger())
@@ -180,6 +237,7 @@ func TestSeedBenchTasksLoadAndAreConsistent(t *testing.T) {
 		if task.Persona != nil && len(task.Persona.HiddenRequirements) != 3 {
 			t.Errorf("%s: expected 3 hidden requirements (§4.4), got %d", task.ID, len(task.Persona.HiddenRequirements))
 		}
+		benchSeedCheckHiddenRequirements(t, task)
 		if task.ReferenceSpec == nil {
 			t.Fatalf("%s: the reference spec was not loaded", task.ID)
 		}
