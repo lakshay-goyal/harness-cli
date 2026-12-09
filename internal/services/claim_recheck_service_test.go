@@ -330,8 +330,9 @@ func TestRecheckClaimsWithoutSpecUsesRecencyScopeOnly(t *testing.T) {
 
 		_, err := claimRecheckRun(fixture, ClaimRecheckRequest{})
 
-		if !errors.Is(err, testutil.ErrDiskFull) || len(fixture.core.requests) != 0 {
-			t.Errorf("expected the read error to pass through, got %v", err)
+		var loadingError *apperrors.ErrLoadingResearch
+		if !errors.As(err, &loadingError) || !errors.Is(err, testutil.ErrDiskFull) || len(fixture.core.requests) != 0 {
+			t.Errorf("expected a typed ErrLoadingResearch wrapping the read error, got %v", err)
 		}
 	})
 }
@@ -440,6 +441,29 @@ func TestRecheckClaimsCancelledSavesNothing(t *testing.T) {
 		fixture := newThreeClaims(t)
 		callContext, cancel := context.WithCancel(context.Background())
 		cancel()
+		before := fixture.claimsFileBytes()
+
+		_, err := fixture.service().RecheckClaims(callContext, ClaimRecheckRequest{})
+
+		assertCancelled(t, fixture, err, before)
+	})
+	t.Run("cancel arriving through the verifier error", func(t *testing.T) {
+		fixture := newThreeClaims(t)
+		callContext, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		fixture.verifier.outcomes["C1"] = claimRecheckVerifierOutcome{err: errors.New("verifier stopped")}
+		fixture.verifier.onCheck = cancel
+		before := fixture.claimsFileBytes()
+
+		_, err := fixture.service().RecheckClaims(callContext, ClaimRecheckRequest{})
+
+		assertCancelled(t, fixture, err, before)
+	})
+	t.Run("cancel after the last claim was checked saves nothing", func(t *testing.T) {
+		fixture := newThreeClaims(t)
+		callContext, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		fixture.verifier.onCheck = cancel
 		before := fixture.claimsFileBytes()
 
 		_, err := fixture.service().RecheckClaims(callContext, ClaimRecheckRequest{})
