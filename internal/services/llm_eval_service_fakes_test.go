@@ -555,6 +555,17 @@ func llmEvalMentionsFailure(failures []models.CheckFailure, text string) bool {
 	return false
 }
 
+// llmEvalFailuresOfCase keeps the failures whose message starts with the case id.
+func llmEvalFailuresOfCase(failures []models.CheckFailure, caseID string) []models.CheckFailure {
+	caseFailures := []models.CheckFailure{}
+	for _, failure := range failures {
+		if strings.HasPrefix(failure.Message, caseID+" ") {
+			caseFailures = append(caseFailures, failure)
+		}
+	}
+	return caseFailures
+}
+
 // llmEvalCriterionIDs lists criterion ids in order.
 func llmEvalCriterionIDs(criteria []models.EvalCriterion) []string {
 	identifiers := []string{}

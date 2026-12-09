@@ -216,6 +216,7 @@ func decodeEvalCaseLines(filePath string, data []byte) ([]models.EvalCase, error
 		if err != nil {
 			return nil, &EvalDecodeError{Path: filePath, Line: index + 1, Err: err}
 		}
+		evalCase.Line = index + 1
 		cases = append(cases, evalCase)
 	}
 	return cases, nil

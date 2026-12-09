@@ -52,6 +52,7 @@ type EvalCase struct {
 	CanaryToken   string          `json:"canary_token,omitempty"`
 	AllowedLinks  []string        `json:"allowed_links,omitempty"`
 	HeldOut       bool            `json:"held_out,omitempty"`
+	Line          int             `json:"-"` // 1-based line in the file it was read from; never saved
 }
 
 // EvalSet is the visible and the held-out cases of one node.

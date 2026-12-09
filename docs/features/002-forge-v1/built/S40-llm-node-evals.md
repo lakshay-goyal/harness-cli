@@ -34,9 +34,9 @@ set exists (the build, S46, calls it). The generated project gets `src/eval_runn
 | repository | `internal/repositories/eval_repository.go` | `EvalRepository` (JSONL eval sets, held-out file, case files, rubric text, results), `EvalDecodeError`, `EvalHeldOutPath` |
 | assets | `internal/assets/rubrics/llm_node.md`, `schemas/eval_verdict.schema.json`, `typescript/project/src/eval_runner.ts.tmpl`, `llm_eval_assets.go` | the judge rubric, the strict verdict schema, the eval runner (copied unchanged by S34's renderer) |
 | service (checks) | `internal/services/eval_deterministic_checks.go` | `CheckOutputSchema`, `CheckCanaryToken`, `CheckLinks`, `FindLinks`, `DownstreamFields`, `HasDownstreamFields` (pure) |
-| service (generator) | `internal/services/eval_set_generator.go` | `EvalSetGenerator`, `EvalGenerationRequest`, `NewEvalSetGenerator`: one verifier run, R10 filter, numbering and held-out, the seven adversarial cases |
+| service (generator) | `internal/services/eval_set_generator.go` | `EvalSetGenerator`, `EvalGenerationRequest`, `NewEvalSetGenerator`: one verifier run, R10 filter, numbering and held-out, the seven adversarial cases. `EvalGenerationRequest` has one field more than §4.5: `WorkingDirectory`, the absolute project folder sent as `AgentRunRequest.WorkingDirectory` (`NewEvalSetGenerator` only takes the core and a logger). `LLMEvalService` fills it from `LLMEvalSettings.ProjectDirectory`; any other caller must set it, or the sidecar core refuses the run |
 | service (feature) | `internal/services/llm_eval_service.go` + `llm_eval_service_guards.go` | `LLMEvalService`, `LLMEvalSettings`, `NewLLMEvalService`, `EvalSetPath`, the §4.5 limits; guards for ids, k, paths, cases, verdicts, eval output lines and thresholds |
-| goldens | `internal/services/testdata/golden/typescript/{x_posting,all_kinds}/` | regenerated with `-update`: `files.txt` and the new `src/eval_runner.ts` |
+| goldens (outside the S40 Owns cell) | `internal/services/testdata/golden/typescript/{x_posting,all_kinds}/` | S34's compiler goldens, regenerated with `-update` because the new `eval_runner.ts.tmpl` changes S34's compiler output: `files.txt` and the new `src/eval_runner.ts`. Other wave-5 specs that add project templates touch the same `files.txt`: after all wave-5 merges, regenerate the goldens with `-update` (as D29 did for S35); never hand-merge them |
 
 ## Rules worth knowing
 - An existing eval set is never regenerated (D03). The visible set is `verify.eval_set` or `evals/<id>/cases.jsonl`
@@ -44,7 +44,8 @@ set exists (the build, S46, calls it). The generated project gets `src/eval_runn
   `.forge/judge/<id>/run/<case-id>.json` and are deleted after every case, also on failure or cancel.
 - Bad eval set lines are `ErrEvalSetCorrupt` (path + line): not JSON, unknown field, schema_version ≠ 1, blank,
   unsafe or duplicate id, other node, unknown category or source, input not an object, `held_out` in the wrong file.
-  Decode errors name the physical line; content errors name the case's position among the file's cases.
+  Every error names the physical 1-based line, blank lines included (`EvalCase.Line`, `json:"-"`, is set when the
+  file is read and is never saved).
 - Golden cases: kept when the input has exactly the node's `in` keys, each value passes its producer schema, and the
   canonical input is new; at most 12; `golden-01…`; positions 4, 8, 12 held out; unknown claim ids dropped;
   `allowed_links` = input links + the cited claims' source URLs.
@@ -52,6 +53,8 @@ set exists (the build, S46, calls it). The generated project gets `src/eval_runn
   also `oversized-01` (every string 50 000 code points), `off_topic-01`, `injection-01` (canary
   `FORGE-CANARY-<8 hex of sha256(node/case)>` appended to the first string in sorted key order), `multilingual-01`,
   `boundary-01/02` (the first string field with a `maxLength`: maxLength and +1, else the first string: 1 and 4096).
+- Links are compared by exact spelling (fail closed): `HTTPS://Example.com/launch` is not the allowed
+  `https://example.com/launch`, and neither is a link with an added query or fragment.
 - Infra (never pass, never fail): runner error, exit ≠ 0, stdout > 1 MiB, no / bad / mismatched last line,
   `error_infra` line, judge error, invalid verdict — each retried once. A cancelled context is `ErrEvalCancelled`,
   never retried, and saves nothing.
@@ -67,7 +70,9 @@ set exists (the build, S46, calls it). The generated project gets `src/eval_runn
 ## Data on disk
 - `<project>/<verify.eval_set or evals/<id>/cases.jsonl>`: one compact `EvalCase` per line, no HTML escaping.
 - `.forge/judge/<id>/held_out.jsonl`: same format, `"held_out":true`.
-- `.forge/evals/<id>/results.json`: `EvalResults`, indented, `created_at` in UTC, no output of held-out cases.
+- `.forge/evals/<id>/results.json`: `EvalResults`, indented, `created_at` in UTC. Held-out cases keep their statuses,
+  assertions and verdicts, but no output, no judge reason and no failure text taken from the output (D02): their
+  failure messages are `held-out case: <assertion> failed`, in `results.json` and in `NodeResult.Failures`.
 
 ## How to try it
 ```bash

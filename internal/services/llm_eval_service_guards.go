@@ -133,17 +133,17 @@ func isUsableClaimForNode(claim models.Claim, nodeID string) bool {
 }
 
 // guardEvalCases checks every case of the visible and the held-out file (S40 R07); the first bad case is
-// ErrEvalSetCorrupt naming its file and its 1-based position among the file's cases.
+// ErrEvalSetCorrupt naming its file and the 1-based line the repository read it from.
 func guardEvalCases(nodeID string, visiblePath string, visibleCases []models.EvalCase, heldOutPath string, heldOutCases []models.EvalCase) error {
 	seenIdentifiers := map[string]bool{}
-	for index, evalCase := range visibleCases {
+	for _, evalCase := range visibleCases {
 		if problem := evalCaseProblem(evalCase, nodeID, false, seenIdentifiers); problem != "" {
-			return apperrors.NewErrEvalSetCorrupt(visiblePath, index+1, problem)
+			return apperrors.NewErrEvalSetCorrupt(visiblePath, evalCase.Line, problem)
 		}
 	}
-	for index, evalCase := range heldOutCases {
+	for _, evalCase := range heldOutCases {
 		if problem := evalCaseProblem(evalCase, nodeID, true, seenIdentifiers); problem != "" {
-			return apperrors.NewErrEvalSetCorrupt(heldOutPath, index+1, problem)
+			return apperrors.NewErrEvalSetCorrupt(heldOutPath, evalCase.Line, problem)
 		}
 	}
 	return nil
