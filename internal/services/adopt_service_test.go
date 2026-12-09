@@ -891,6 +891,10 @@ func (harness *adoptTestHarness) checkSavedIntent(t *testing.T) {
 		!adoptTestHasAssumption(intent.Assumptions, "intent.success_criteria", "") {
 		t.Errorf("missing expected assumptions in %+v", intent.Assumptions)
 	}
+	if intent.Budget.LLMUSDPerMonth != adoptDefaultBudgetUSD || intent.FailurePolicy.Notify != adoptDefaultFailureNotify ||
+		!adoptTestHasAssumption(intent.Assumptions, "intent.budget", "") || !adoptTestHasAssumption(intent.Assumptions, "intent.failure_policy", "") {
+		t.Errorf("expected the assumed default budget and failure policy, got %+v and %+v", intent.Budget, intent.FailurePolicy)
+	}
 	if adoptTestHasAssumption(intent.Assumptions, "intent.owner_timezone", "") {
 		t.Errorf("a time zone read from the file is not assumed")
 	}
@@ -1303,4 +1307,37 @@ func TestAdoptLogsNothingSecretForN8nFiles(t *testing.T) {
 // adoptTestReadFile reads a file for the fake core, which has no *testing.T.
 func adoptTestReadFile(path string) ([]byte, error) {
 	return os.ReadFile(path)
+}
+
+// adoptExistsFailingStore fails FileExists for every path that ends with failSuffix.
+type adoptExistsFailingStore struct {
+	storage.FileStore
+	failSuffix string
+}
+
+// FileExists fails for the scripted path.
+func (store *adoptExistsFailingStore) FileExists(relativePath string) (bool, error) {
+	if strings.HasSuffix(relativePath, store.failSuffix) {
+		return false, testutil.ErrDiskFull
+	}
+	return store.FileStore.FileExists(relativePath)
+}
+
+// F06: a failed existence check on a file adopt will write is ErrCheckingAdoptTarget, not a source read error.
+func TestAdoptReturnsCheckingTargetErrorWhenAnExistenceCheckFails(t *testing.T) {
+	for _, failSuffix := range []string{"intent.yaml", "prompts/draft_reply.md"} {
+		t.Run(failSuffix, func(t *testing.T) {
+			harness := newAdoptTestHarness(t)
+			harness.putFixture(t, "lead_reply.n8n.json", "flows/lead_reply.n8n.json")
+			harness.useStores(&adoptExistsFailingStore{FileStore: harness.projectStore, failSuffix: failSuffix},
+				&adoptExistsFailingStore{FileStore: harness.forgeStore, failSuffix: failSuffix})
+
+			_, err := harness.adopt(t, adoptTestLeadReplyRequest())
+
+			var checkError *apperrors.ErrCheckingAdoptTarget
+			if !errors.As(err, &checkError) || !errors.Is(err, testutil.ErrDiskFull) {
+				t.Errorf("expected ErrCheckingAdoptTarget wrapping the disk error, got %T: %v", err, err)
+			}
+		})
+	}
 }

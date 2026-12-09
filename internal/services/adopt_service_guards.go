@@ -70,17 +70,18 @@ func (service *adoptService) guardAdoptCanStart() error {
 	if intakeRecord, hasRecord := state.Phases[models.PhaseIntake]; hasRecord && intakeRecord.Status != models.PhaseStatusPending {
 		return apperrors.NewErrAdoptWouldOverwrite(adoptIntakeName)
 	}
-	if err := service.guardAdoptFileIsNew(service.intentRepository.IntentExists, adoptIntentPath); err != nil {
+	intentExists, intentError := service.intentRepository.IntentExists()
+	if err := refuseWhenAdoptFileExists(intentExists, intentError, adoptIntentPath); err != nil {
 		return err
 	}
-	return service.guardAdoptFileIsNew(func() (bool, error) { return service.specRepository.SpecExists(adoptSpecFileName) }, adoptSpecFileName)
+	specExists, specError := service.specRepository.SpecExists(adoptSpecFileName)
+	return refuseWhenAdoptFileExists(specExists, specError, adoptSpecFileName)
 }
 
-// guardAdoptFileIsNew returns ErrAdoptWouldOverwrite when the file exists.
-func (service *adoptService) guardAdoptFileIsNew(fileExists func() (bool, error), fileName string) error {
-	exists, err := fileExists()
+// refuseWhenAdoptFileExists returns ErrAdoptWouldOverwrite when the file exists, or a check error.
+func refuseWhenAdoptFileExists(exists bool, err error, fileName string) error {
 	if err != nil {
-		return apperrors.NewErrLoadingAdoptSource(fileName, err)
+		return apperrors.NewErrCheckingAdoptTarget(fileName, err)
 	}
 	if exists {
 		return apperrors.NewErrAdoptWouldOverwrite(fileName)
@@ -165,7 +166,7 @@ func (service *adoptService) guardAdoptPromptsAreNew(prompts []models.AdoptPromp
 	for _, prompt := range prompts {
 		exists, err := service.projectFileStore.FileExists(prompt.Path)
 		if err != nil {
-			return apperrors.NewErrLoadingAdoptSource(prompt.Path, err)
+			return apperrors.NewErrCheckingAdoptTarget(prompt.Path, err)
 		}
 		if exists {
 			return apperrors.NewErrAdoptWouldOverwrite(prompt.Path)

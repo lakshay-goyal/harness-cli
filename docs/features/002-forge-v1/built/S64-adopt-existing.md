@@ -21,6 +21,10 @@ not registered in `root_command.go` and the service is not built in `app.go` yet
   and are recorded as assumed. A parameter starting with `=` is an n8n expression: never copied, always a finding.
 - Scripts are redacted, put in a data block and sent to the architect profile with an empty write allowlist; the answer
   is decoded strictly and repaired once in the same session.
+- The adopted intent gets a default budget of 10 USD a month and failure policy `notify: forge status` on `run_failed`,
+  both recorded as assumed, because the intent check (V26 and the failure-policy rule) requires them.
+- An HTTP method that is an n8n expression is not clearly a read: effects become `external_write` (assumed).
+  A node reached only by an error route gets no manual trigger edge.
 - Adopt never overwrites: a started intake, an existing `intent.yaml`, `spec.yaml` or prompt file gives exit 4.
 - Save order is prompt files, `intent.yaml`, `spec.yaml`; a failed write deletes what this run wrote (exit 1).
 - After saving: audit `adopted`, then `VerifyService.RunVerification(TopLayer: "L0")`. Phases never move. An L0 error is
@@ -39,6 +43,4 @@ forge adopt lead_reply.n8n.json          # exit 4: adopt would overwrite
 Tests: `go test ./internal/services/ -run 'Adopt|N8nWorkflow|InferSpecFromScript'` and `go test ./internal/cli/ -run Adopt`.
 
 ## Open items
-- Three subtests of `TestImportN8nWorkflowMapsEachNodeTypeByTable` stay red (test/spec dispute, see the S64 result):
-  `http head`, `http default method`, `http url is an expression`.
 - T25 (real binary) belongs to wire-wave-8.

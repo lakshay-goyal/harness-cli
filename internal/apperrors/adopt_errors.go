@@ -164,6 +164,25 @@ func (e *ErrLoadingAdoptSource) Unwrap() error     { return e.Err }
 func (e *ErrLoadingAdoptSource) ExitCode() int     { return ExitCodeInternalError }
 func (e *ErrLoadingAdoptSource) ErrorCode() string { return "adopt_source_load_failed" }
 
+// ErrCheckingAdoptTarget wraps a lower-level failure while checking whether a file adopt will write already exists.
+type ErrCheckingAdoptTarget struct {
+	Path string
+	Err  error
+}
+
+// NewErrCheckingAdoptTarget creates an ErrCheckingAdoptTarget.
+func NewErrCheckingAdoptTarget(path string, err error) error {
+	return &ErrCheckingAdoptTarget{Path: path, Err: err}
+}
+
+func (e *ErrCheckingAdoptTarget) Error() string {
+	return fmt.Sprintf("could not check whether %s already exists: %v", e.Path, e.Err)
+}
+
+func (e *ErrCheckingAdoptTarget) Unwrap() error     { return e.Err }
+func (e *ErrCheckingAdoptTarget) ExitCode() int     { return ExitCodeInternalError }
+func (e *ErrCheckingAdoptTarget) ErrorCode() string { return "adopt_target_check_failed" }
+
 // ErrSavingAdoption wraps a lower-level failure while saving the adopted files.
 type ErrSavingAdoption struct {
 	Path string

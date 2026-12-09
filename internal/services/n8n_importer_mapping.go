@@ -401,7 +401,10 @@ func (state *n8nImportState) mapHTTPNode(kept n8nKeptNode) models.SpecNode {
 		state.addAssumption("nodes."+kept.ID+".uses", "mcp:http/"+method)
 	}
 	specNode.Uses = "mcp:http/" + method
-	state.setEffectsFromRead(&specNode, method == "get" || method == "head")
+	// A method that is an n8n expression is not clearly a read, so it fails closed (R10, E42).
+	rawMethod, _ := kept.Node.Parameters["method"].(string)
+	_, methodIsLiteral := n8nLiteral(rawMethod)
+	state.setEffectsFromRead(&specNode, methodIsLiteral && (method == "get" || method == "head"))
 	specNode.DataEgress = state.readHostOfURL(kept.Node)
 	return specNode
 }
@@ -644,6 +647,12 @@ func (state *n8nImportState) addManualTriggerWhenMissing() {
 	hasIncomingEdge := map[string]bool{}
 	for _, edge := range state.workflow.Spec.Edges {
 		hasIncomingEdge[edge[1]] = true
+	}
+	// A node reached only by an error route is not a root: it must not run on every run.
+	for _, node := range state.workflow.Spec.Nodes {
+		if strings.HasPrefix(node.OnFail, "route(") {
+			hasIncomingEdge[strings.TrimSuffix(strings.TrimPrefix(node.OnFail, "route("), ")")] = true
+		}
 	}
 	rootEdges := [][2]string{}
 	for _, node := range state.workflow.Spec.Nodes {
