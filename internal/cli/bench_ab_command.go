@@ -1,0 +1,171 @@
+package cli
+
+import (
+	"encoding/json"
+	"fmt"
+	"io"
+	"strconv"
+
+	"github.com/spf13/cobra"
+
+	"harness_cli/internal/apperrors"
+	"harness_cli/internal/dtos"
+	"harness_cli/internal/mappers"
+	"harness_cli/internal/requests"
+	"harness_cli/internal/services"
+)
+
+// The column layout of the `forge bench ab` summary (spec S70 §4.7).
+const (
+	benchABColumnGap           = "  "
+	benchABFirstArmColumnWidth = len("candidate")                 // the longer arm name
+	benchABStatusColumnWidth   = len("error_infra")               // the longest arm status
+	benchABMetricColumnWidth   = len("hidden_requirement_recall") // the longest metric name
+	benchABValueColumnWidth    = len("baseline")
+	benchABCandidateValueWidth = len("candidate")
+	benchABUnavailableValue    = "n/a"
+)
+
+// newBenchABCommand builds `forge bench ab --baseline <binary> --candidate <binary> [--tasks dir]
+// [--filter text] [--out dir] [--task-timeout dur] [--workers n] [--json]`; wiring adds it under `forge bench`.
+func newBenchABCommand(benchABService services.BenchABService) *cobra.Command {
+	request := requests.BenchABRequest{}
+	printAsJSON := false
+
+	abCommand := &cobra.Command{
+		Use:   "ab",
+		Short: "Run two Forge builds on the same ForgeBench tasks and say whether the candidate may ship",
+		Args:  requireNoBenchArguments,
+		RunE: func(command *cobra.Command, arguments []string) error {
+			// 1. Check the shape of the input.
+			if err := request.Validate(); err != nil {
+				return err
+			}
+
+			// 2. Call the service; it runs both arms and applies the ship rule.
+			result, err := benchABService.RunAB(command.Context(), request)
+
+			// 3. Print the result whenever one came back, even with an error;
+			//    Execute then prints the error once and exits with its code.
+			if result != nil {
+				resultDTO := mappers.ToABResultDTO(result)
+				if printError := printBenchABResult(command.OutOrStdout(), resultDTO, printAsJSON); printError != nil {
+					return printError
+				}
+			}
+			return err
+		},
+	}
+	abCommand.SetFlagErrorFunc(benchABFlagError)
+
+	flags := abCommand.Flags()
+	flags.StringVar(&request.BaselineBinary, "baseline", "", "the Forge binary to compare against (required)")
+	flags.StringVar(&request.CandidateBinary, "candidate", "", "the Forge binary that wants to ship (required)")
+	flags.StringVar(&request.TaskDirectory, "tasks", "", "folder of bench tasks (default: the embedded seed tasks)")
+	flags.StringVar(&request.Filter, "filter", "", "comma list of task ids or categories to run (default: all)")
+	flags.StringVar(&request.OutputDirectory, "out", services.DefaultBenchOutputDirectory, "output folder, relative to the project folder")
+	flags.DurationVar(&request.TaskTimeout, "task-timeout", services.DefaultBenchTaskTimeout, "longest time one task may run, 1m to 6h")
+	flags.IntVar(&request.Workers, "workers", requests.DefaultBenchABWorkers, "how many pairs run at once, 1 to 8")
+	flags.BoolVar(&printAsJSON, "json", false, "print the result as JSON")
+	return abCommand
+}
+
+// benchABFlagError turns a flag Cobra cannot parse (e.g. --workers many) into bad input (exit 2).
+func benchABFlagError(command *cobra.Command, err error) error {
+	return apperrors.NewErrInvalidInput("flags", err.Error())
+}
+
+// printBenchABResult prints the DTO as indented JSON or as the text summary.
+func printBenchABResult(output io.Writer, resultDTO dtos.ABResultDTO, printAsJSON bool) error {
+	if !printAsJSON {
+		printBenchABSummary(output, resultDTO)
+		return nil
+	}
+	data, err := json.MarshalIndent(resultDTO, "", "  ")
+	if err != nil {
+		return err
+	}
+	fmt.Fprintln(output, string(data))
+	return nil
+}
+
+// printBenchABSummary prints the run line, both arms, the pair table, the metric table (only with a
+// headline), the verdict with its reasons, and where ab_result.json is.
+func printBenchABSummary(output io.Writer, resultDTO dtos.ABResultDTO) {
+	fmt.Fprintf(output, "A/B run %s: %d pairs (baseline first in %d, candidate first in %d)\n",
+		resultDTO.RunID, len(resultDTO.Pairs), resultDTO.BaselineFirstCount, resultDTO.CandidateFirstCount)
+	fmt.Fprintf(output, "baseline:  %s (%s)\n", resultDTO.Baseline.BinaryPath, resultDTO.Baseline.Version)
+	fmt.Fprintf(output, "candidate: %s (%s)\n", resultDTO.Candidate.BinaryPath, resultDTO.Candidate.Version)
+
+	printBenchABPairTable(output, resultDTO.Pairs)
+	if resultDTO.Headline != nil {
+		printBenchABMetricTable(output, resultDTO.Headline.Comparisons)
+	}
+
+	fmt.Fprintf(output, "Verdict: %s\n", resultDTO.Verdict)
+	if len(resultDTO.Reasons) > 0 {
+		fmt.Fprintln(output, "Reasons:")
+		for _, reason := range resultDTO.Reasons {
+			fmt.Fprintf(output, "- %s\n", reason)
+		}
+	}
+	fmt.Fprintf(output, "Result: %s\n", resultDTO.ResultPath)
+}
+
+// printBenchABPairTable prints one aligned line per pair: index, task, first arm and both arm statuses.
+func printBenchABPairTable(output io.Writer, pairs []dtos.ABPairDTO) {
+	indexWidth, taskWidth := benchABPairColumnWidths(pairs)
+	printBenchABPairLine(output, indexWidth, taskWidth, "pair", "task", "first", "baseline", "candidate")
+	for _, pair := range pairs {
+		printBenchABPairLine(output, indexWidth, taskWidth,
+			strconv.Itoa(pair.Index), pair.TaskID, pair.FirstArm, pair.Baseline.Status, pair.Candidate.Status)
+	}
+}
+
+// printBenchABPairLine prints one line of the pair table.
+func printBenchABPairLine(output io.Writer, indexWidth int, taskWidth int, index string, taskID string, firstArm string, baselineStatus string, candidateStatus string) {
+	fmt.Fprintf(output, "%-*s%s%-*s%s%-*s%s%-*s%s%s\n",
+		indexWidth, index, benchABColumnGap,
+		taskWidth, taskID, benchABColumnGap,
+		benchABFirstArmColumnWidth, firstArm, benchABColumnGap,
+		benchABStatusColumnWidth, baselineStatus, benchABColumnGap,
+		candidateStatus)
+}
+
+// benchABPairColumnWidths returns the widths of the pair and task columns, at least as wide as their headers.
+func benchABPairColumnWidths(pairs []dtos.ABPairDTO) (indexWidth int, taskWidth int) {
+	indexWidth = len("pair")
+	taskWidth = len("task")
+	for _, pair := range pairs {
+		indexWidth = max(indexWidth, len(strconv.Itoa(pair.Index)))
+		taskWidth = max(taskWidth, len(pair.TaskID))
+	}
+	return indexWidth, taskWidth
+}
+
+// printBenchABMetricTable prints one aligned line per compared metric; an unavailable value prints n/a.
+func printBenchABMetricTable(output io.Writer, comparisons []dtos.ABMetricComparisonDTO) {
+	printBenchABMetricLine(output, "metric", "baseline", "candidate", "status")
+	for _, comparison := range comparisons {
+		baselineText := benchABMetricValueText(comparison.BaselineAvailable, comparison.BaselineValue)
+		candidateText := benchABMetricValueText(comparison.CandidateAvailable, comparison.CandidateValue)
+		printBenchABMetricLine(output, comparison.Name, baselineText, candidateText, comparison.Status)
+	}
+}
+
+// printBenchABMetricLine prints one line of the metric table.
+func printBenchABMetricLine(output io.Writer, name string, baselineText string, candidateText string, status string) {
+	fmt.Fprintf(output, "%-*s%s%-*s%s%-*s%s%s\n",
+		benchABMetricColumnWidth, name, benchABColumnGap,
+		benchABValueColumnWidth, baselineText, benchABColumnGap,
+		benchABCandidateValueWidth, candidateText, benchABColumnGap,
+		status)
+}
+
+// benchABMetricValueText is the value with four decimals, or n/a when it is unavailable.
+func benchABMetricValueText(available bool, value float64) string {
+	if !available {
+		return benchABUnavailableValue
+	}
+	return strconv.FormatFloat(value, 'f', 4, 64)
+}
