@@ -12,11 +12,13 @@ export const version = <% .VersionJSON %>;
 export const trigger: WorkflowTrigger = <% .TriggerJSON %>;
 export const order: string[] = <% .OrderJSON %>;
 export const edges: [string, string][] = <% .EdgesJSON %>;
+// notifyTarget is where a failed run is reported ("slack:#ops"); run_workflow.ts sends the notice.
+export const notifyTarget: string = <% .NotifyTargetJSON %>;
 export const nodes: WorkflowModule["nodes"] = {
 <% range .Nodes %>  <% .ID %>: { definition: node_<% .ID %>.definition, run: node_<% .ID %>.run },
 <% end %>};
 
-export const workflow: WorkflowModule = { specHash, version, trigger, order, edges, nodes };
+export const workflow: WorkflowModule = { specHash, version, trigger, order, edges, nodes, notifyTarget };
 
 // projectDirectory is the folder above src/. fileURLToPath decodes %20 and friends, so a folder name with a
 // space still works.
