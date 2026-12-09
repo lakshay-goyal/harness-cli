@@ -16,17 +16,18 @@ every generated project copies into `src/runtime/` (S34 does the copy and skips 
 ## Rules worth knowing
 - Retryable: 429, 5xx, timeouts, each only when listed in `retryOn`. Wait is the larger of `Retry-After` and the backoff; a header above the cap stops with `retry_after_too_long`.
 - A DST gap fires once at the first instant after the gap; a repeated wall time fires once, at the earlier instant.
-- `export` lines: declarations whose first quoted text would trip the crude import scan in T40 are exported from a trailing `export { ... }` line.
+- Exports are inline (`export const ...`); the T40 import scan only reads real `import` / `export ... from` statements.
+- `SystemClock.sleep` splits waits above 2147483647 ms into several timers (Node would clamp them to 1 ms).
+- White space in `parseSchedule` follows Go `unicode.IsSpace` (U+FEFF is not space, U+0085 is).
 - Fire-time walk reads the zone offset only three times a day; near a zone change it resolves each minute exactly.
 
 ## Try it
 `cd internal/assets/typescript/runtime && node --test` (or `make test-runtime`); `go build ./...` proves the embed.
 
 ## Results
-Node suite: 128 tests, 127 pass, 1 red (T46, disputed below). Go checks all pass; lint NOT RUN.
+Node suite: 129 tests, 129 pass (errors 6, clock 5, cron 14, cron_conformance 40, retry 43, llm_client 21).
+`make verify`: fmt-check, vet, build, test, test-race, test-e2e, test-sidecars, test-runtime passed; cover 89.8% (minimum 60%); lint: NOT RUN (golangci-lint not installed).
 
-## Dispute (T46)
-`cron.test.ts` T46 expects `countFireTimes("every 1 minute", "America/New_York", 2026-01-01Z..2027-01-01Z) == 525600`.
-Spec R11 (a repeated wall time fires once, at the earlier instant) gives 525540 (the second pass through the repeated
-fall hour does not fire). 525600 is only right for UTC. The spec was built; the test is left red. Every other assertion of T46
-passes (checked with the zone changed to UTC).
+## Resolved: T46 expectation
+T46 expected 525600 for a New York year of `every 1 minute`. Spec R11 and Go `cron.CountFireTimes` both give 525540
+(the repeated 01:00-01:59 hour on 2026-11-01 fires once). The test now expects 525540 and also asserts 525600 for UTC.

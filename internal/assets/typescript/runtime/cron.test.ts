@@ -326,6 +326,10 @@ test("formatInTimeZone writes RFC 3339 like Go", () => {
 
 // T45 (E-A01..E-A07, E-A09; R06-R08): parse edge cases around Unicode, length, ranges with 7, and dispatch order.
 test("parseSchedule handles unicode, byte lengths, ranges with 7 and dispatch order", () => {
+  // White space follows Go's unicode.IsSpace: U+FEFF is not space, U+0085 is.
+  cronTestAssertScheduleError("\uFEFF", "expression", "field_count");
+  cronTestAssertScheduleError("0 0 * * *\uFEFF", "day_of_week", "syntax");
+  cronTestAssertScheduleError("0 0 * * *\u0085", "expression", "syntax");
   // The 256 byte boundary, measured after trimming, in UTF-8 bytes.
   const longMinuteField = "1" + ",1".repeat(122) + ",10";
   const exactly256 = `${longMinuteField} * * * *`;
@@ -377,7 +381,11 @@ test("fire windows stay correct and fast at extremes and give the same answer tw
   const everyMinute = parseSchedule("every 1 minute");
   const startedAt = Date.now();
   const yearCount = countFireTimes(everyMinute, "America/New_York", new Date("2026-01-01T00:00:00Z"), new Date("2027-01-01T00:00:00Z"));
-  assert.equal(yearCount, 525600);
+  // R11: a wall-clock time that happens twice fires once. On 2026-11-01 New York repeats 01:00-01:59, so 60 minutes
+  // fire once: 525600 - 60 = 525540. Go's cron.CountFireTimes gives the same number.
+  assert.equal(yearCount, 525540);
+  const utcYearCount = countFireTimes(everyMinute, "UTC", new Date("2026-01-01T00:00:00Z"), new Date("2027-01-01T00:00:00Z"));
+  assert.equal(utcYearCount, 525600);
   assert.ok(Date.now() - startedAt < 10000, "a year of minutes must be counted in seconds, not minutes");
 
   // The earliest and the latest representable days do not overflow.
@@ -431,4 +439,5 @@ test("formatInTimeZone writes a 45 minute offset and refuses an invalid Date", (
   assert.equal(formatInTimeZone(new Date("2026-01-01T00:00:00Z"), "Asia/Kolkata"), "2026-01-01T05:30:00+05:30");
   assert.ok(!formatInTimeZone(new Date("2026-01-01T00:00:00Z"), "UTC").includes("-00:00"));
   assert.throws(() => formatInTimeZone(new Date("bad"), "UTC"), RangeError);
+  assert.throws(() => formatInTimeZone(new Date("2026-01-01T00:00:00Z"), "america/new_york"), ZoneError);
 });

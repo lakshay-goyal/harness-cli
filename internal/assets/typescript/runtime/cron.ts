@@ -3,9 +3,7 @@
 import { ScheduleError, ZoneError } from "./errors.ts";
 import type { ScheduleErrorField } from "./errors.ts";
 
-type ScheduleForm = "cron" | "daily" | "weekday" | "every_minutes" | "every_hours";
-
-export type { ScheduleForm };
+export type ScheduleForm = "cron" | "daily" | "weekday" | "every_minutes" | "every_hours";
 
 /** A parsed schedule. Treat the fields as read-only. */
 export interface Schedule {
@@ -22,8 +20,7 @@ export interface Schedule {
 }
 
 /** The longest expression (in UTF-8 bytes) that parseSchedule accepts. */
-const maxExpressionBytes = 256;
-export { maxExpressionBytes };
+export const maxExpressionBytes = 256;
 
 const cronFieldCount = 5;
 const timeShorthandWordCount = 2;
@@ -68,7 +65,7 @@ const dayOfWeekBounds: FieldBounds = {
 export function parseSchedule(expression: string): Schedule {
   // 1. Trim, then reject blank or too long input.
   const trimmedExpression = expression.replace(/^[ \t]+|[ \t]+$/g, "");
-  if (expression.trim() === "") {
+  if (isBlank(expression)) {
     throw new ScheduleError(expression, "expression", "empty", "the schedule is blank");
   }
   if (new TextEncoder().encode(trimmedExpression).length > maxExpressionBytes) {
@@ -97,10 +94,32 @@ export function parseSchedule(expression: string): Schedule {
   throw new ScheduleError(joinedExpression, "expression", "field_count", "expected 5 fields: minute hour day-of-month month day-of-week");
 }
 
+// Says whether every character is white space, by Go's rules (not JavaScript's trim()).
+function isBlank(text: string): boolean {
+  for (const character of text) {
+    if (!isGoSpace(character)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+// Matches Go's unicode.IsSpace. JavaScript's /\s/ differs: it counts U+FEFF and misses U+0085.
+function isGoSpace(character: string): boolean {
+  const code = character.codePointAt(0)!;
+  if ((code >= 0x09 && code <= 0x0d) || code === 0x20 || code === 0x85 || code === 0xa0 || code === 0x1680) {
+    return true;
+  }
+  if (code >= 0x2000 && code <= 0x200a) {
+    return true;
+  }
+  return code === 0x2028 || code === 0x2029 || code === 0x202f || code === 0x205f || code === 0x3000;
+}
+
 // Rejects newlines and other white space (besides space and tab) inside the expression.
 function guardOnlySpacesAndTabsSeparate(expression: string): void {
   for (const character of expression) {
-    if (/\s/u.test(character) && character !== " " && character !== "\t") {
+    if (isGoSpace(character) && character !== " " && character !== "\t") {
       throw new ScheduleError(expression, "expression", "syntax", "only spaces and tabs may separate fields");
     }
   }
@@ -454,6 +473,7 @@ export function countFireTimes(schedule: Schedule, timeZone: string, from: Date,
 
 /** Writes an instant as RFC 3339 text in the zone, with "Z" when the offset is zero (like Go's time.RFC3339). */
 export function formatInTimeZone(instant: Date, timeZone: string): string {
+  checkTimeZone(timeZone);
   guardDatesAreValid(instant);
   const wallClock = readWallClock(instant.getTime(), timeZone);
   const offsetMinutes = Math.trunc(zoneOffsetMilliseconds(instant.getTime(), timeZone) / millisecondsInMinute);
