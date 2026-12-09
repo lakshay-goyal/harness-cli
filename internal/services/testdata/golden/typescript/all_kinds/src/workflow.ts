@@ -22,6 +22,8 @@ export const version = "spec-0123456789ab";
 export const trigger: WorkflowTrigger = {"type":"schedule","cron":"0 8 * * 1-5","time_zone":"Europe/Berlin"};
 export const order: string[] = ["start","fetch","write_text","research","shape","review","route","each","pause","approve","remember"];
 export const edges: [string, string][] = [["start","fetch"],["fetch","write_text"],["write_text","research"],["research","shape"],["shape","review"],["review","route"],["route","each"],["each","pause"],["pause","approve"],["approve","remember"]];
+// notifyTarget is where a failed run is reported ("slack:#ops"); run_workflow.ts sends the notice.
+export const notifyTarget: string = "email";
 export const nodes: WorkflowModule["nodes"] = {
   start: { definition: node_start.definition, run: node_start.run },
   fetch: { definition: node_fetch.definition, run: node_fetch.run },
@@ -36,7 +38,7 @@ export const nodes: WorkflowModule["nodes"] = {
   remember: { definition: node_remember.definition, run: node_remember.run },
 };
 
-export const workflow: WorkflowModule = { specHash, version, trigger, order, edges, nodes };
+export const workflow: WorkflowModule = { specHash, version, trigger, order, edges, nodes, notifyTarget };
 
 // projectDirectory is the folder above src/. fileURLToPath decodes %20 and friends, so a folder name with a
 // space still works.

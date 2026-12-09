@@ -1,7 +1,9 @@
 // run_workflow.ts runs every node of a generated workflow once, in run order (spec S34 §4.9, R31, R35).
 // It writes the run record, one span per node, follows branch and check routing, and stops at approvals.
 
-import { isJsonObject } from "../runtime/ledger.ts";
+import { createHash } from "node:crypto";
+
+import { canonicalJson, isJsonObject } from "../runtime/ledger.ts";
 import { appendSpan, finishSpan, runRecordPath, startSpan, writeRunRecord } from "../runtime/tracing.ts";
 import type { RunRecord } from "../runtime/tracing.ts";
 import { createNodeContext } from "./node_context.ts";
@@ -28,6 +30,8 @@ export interface WorkflowModule {
   order: string[];
   edges: [string, string][];
   nodes: Record<string, { definition: NodeDefinition; run: NodeRunFunction }>;
+  // notifyTarget is where a failed run is reported, "<connector>:<target>" such as "slack:#ops".
+  notifyTarget?: string;
 }
 
 // RunSummary is the one JSON line `--run-once` prints.
@@ -39,6 +43,17 @@ export interface RunSummary {
   failed_node?: string;
   error_code?: string;
 }
+
+// notifyNodeId, notifyOperation and notifyKeyPrefix name the one failure notice a failed run sends (S53 decision F).
+const notifyNodeId = "on_error";
+const notifyOperation = "notify";
+const notifyKeyPrefix = "notify_failure";
+
+// notifyConnectorPattern is what the text before ":" of a notify target must look like to name a connector.
+const notifyConnectorPattern = /^[a-z][a-z0-9_-]*$/;
+
+// maxNotifyMessageLength keeps the error message in a failure notice short.
+const maxNotifyMessageLength = 500;
 
 // NodeOutcome is how one node ended: with an output, or with an error.
 type NodeOutcome = { ok: true; output: unknown } | { ok: false; error: unknown };
@@ -81,8 +96,12 @@ export async function runWorkflowOnce(workflow: WorkflowModule, options: NodeCon
     markStopped(summary, nodeId, outcome.error);
     break;
   }
-  // 4. Write the final run record, then hand runtime errors back to a simulation (D20).
+  // 4. Write the final run record, report a failed run to the notify target, then hand runtime errors back to a
+  // simulation (D20).
   writeRunRecord(recordPath, { ...record, status: summary.status, finished_at: now().toISOString() });
+  if (summary.status === "failed") {
+    await notifyFailure(workflow, options, summary, failure);
+  }
   if (options.rethrowRuntimeErrors === true && failure !== undefined && !(failure instanceof WorkflowError)) {
     throw failure;
   }
@@ -197,4 +216,39 @@ function errorCodeOf(error: unknown): string | undefined {
     return error.code;
   }
   return undefined;
+}
+
+// notifyFailure sends one failure notice to the workflow's notify target through the effect gate, so a simulation
+// captures it in the ledger and a live run sends it. The key comes from the run id, so a replayed run never notifies
+// twice. A target without a "<connector>:" scheme sends nothing. A notice that cannot be sent is only logged: the
+// run stays failed with its own error.
+async function notifyFailure(workflow: WorkflowModule, options: NodeContextOptions, summary: RunSummary, failure: unknown): Promise<void> {
+  const target = workflow.notifyTarget ?? "";
+  const separatorIndex = target.indexOf(":");
+  const connector = target.slice(0, separatorIndex).trim();
+  if (separatorIndex < 0 || !notifyConnectorPattern.test(connector)) {
+    return;
+  }
+  const key = createHash("sha256").update(canonicalJson([notifyKeyPrefix, options.runId]), "utf8").digest("hex");
+  const payload = {
+    run_id: options.runId,
+    failed_node: summary.failed_node ?? null,
+    error_code: summary.error_code ?? null,
+    message: messageOf(failure).slice(0, maxNotifyMessageLength),
+    target: target.slice(separatorIndex + 1).trim(),
+  };
+  const sendNotice = async (): Promise<unknown> => {
+    const request = { run_id: options.runId, node_id: notifyNodeId, connector, operation: notifyOperation, effects: "external_write", payload, idempotency_key: key };
+    return (await options.effectGate.perform(request)).result;
+  };
+  try {
+    await options.idempotencyStore.performOnce({ run_id: options.runId, node_id: notifyNodeId, key, replay: "unsafe" }, sendNotice);
+  } catch (error) {
+    process.stderr.write(`could not send the failure notice of run ${options.runId} to ${connector}: ${messageOf(error)}\n`);
+  }
+}
+
+// messageOf returns an error's message, or the thrown value as text.
+function messageOf(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
 }

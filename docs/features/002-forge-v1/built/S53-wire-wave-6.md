@@ -88,16 +88,36 @@ With these, T10, T15 and T30 are green (25 of 30 rows).
 
 With these, T12, T13 and T29 are green (28 of 30 rows green, T16 not run, T11 red).
 
-## Not green
-- T11 (red, blocked): with (C) the kill now lands (fire 13 attempt 1 call 1, `process_killed`, attempt 2 succeeds) and
-  the retries recover every 429 and timeout on `next_post` and `draft`. One fire still fails: the seed-42 plan's 5%
-  timeout rule hits `publish` (x.create_post) on fire 4, call 4. `publish` is `replay: unsafe`; its key stays begun
-  after a timeout, so it is correctly not retried (no double post), and the fire fails `uncaught_error`. No generated
-  code sends a failure notification (S34 compile emits nothing for `on_error.notify`), so `failures_notified` is
-  `fail 0/1` with `slack:#ops` (it was `unknown ?/1` without a scheme) and simulate exits 7, not 0.
+## Integration fix in S34's generated workflow, fourth orchestrator decision (F)
+S44 (R19, D08) decides `failures_notified` from a ledger entry on the notify connector that carries the failed fire's
+run id, but no generated code sent one. S34's files are outside S53's Owns; the orchestrator let this branch add it.
+- `internal/services/typescript_target.go`: new template field `NotifyTargetJSON`, filled by `failureNotifyTarget`
+  (the spec's `on_error.notify`, else the intent's `failure_policy.notify`, else `""`, trimmed). S34 did not render
+  `failure_policy.notify` before, so the fallback is new here.
+- `src/workflow.ts.tmpl`: `export const notifyTarget`, passed in the `WorkflowModule`.
+- `src/forge/run_workflow.ts`: after the final run record of a failed run, `notifyFailure` sends exactly one write
+  through `IdempotencyStore.performOnce` (replay `unsafe`) and the S27 effect gate: node id `on_error`, connector = the
+  text before `:` (must match `^[a-z][a-z0-9_-]*$`, the S44 pattern), operation `notify`, effects `external_write`,
+  payload `{run_id, failed_node, error_code, message (≤ 500 chars), target}` (target = the text after `:`), key =
+  sha256 of the canonical JSON `["notify_failure", run id]`. A simulation captures it in the ledger; a live run sends
+  it through `LiveEffectGate`. No `:` or a bad scheme sends nothing. A send error is written to stderr and the run
+  stays failed with its own error (a simulation still gets the node's runtime error rethrown).
+- Tests first: five new tests in `tests/forge/run_workflow.test.ts.tmpl` (one notice with the right fields; a replay
+  does not notify twice; no notice without a scheme, with a blank target or for a succeeded run; a failing notice keeps
+  the original failure and rethrow; live mode sends once to the slack connector with the key), run by S34 T42 in a
+  compiled project, and two Go tests in `typescript_target_test.go` for the rendered target. Three were red before.
+  The TypeScript goldens were regenerated with `go test ./internal/services/ -run Golden -update`.
+
+With this, T11 is green with the buildable copy's `on_error.notify: slack:#ops`; its assertions are unchanged.
+29 of 30 rows are green; T16 is NOT RUN (decision E).
 
 ## Open items
 - T16: a fixture (offline) mode for deployed `--run-once` runs, so `forge runs start` can be tested end to end
   without live services (open item for S73 closeout).
-- T11: a failure-notification path in the generated workflow (on a failed run, send one write to the `on_error.notify`
-  connector carrying the run id through the effect gate), owned by S34's compile/run_workflow.
+- `connectors.example.json` does not list the notify connector; a live run needs it in `connectors.json`, otherwise
+  the notice fails with `connector_not_configured` (logged, run stays failed).
+- A notify target without `:` (for example the intent's bare `email`) sends nothing, while S44's `findNotifyConnector`
+  reads a bare `email` as connector `email` and would report `fail`. Decision F chose "no scheme, send nothing";
+  aligning S44 is left for S73 closeout.
+- A fire that fails with `restart_limit` (killed on every attempt) is never notified: every attempt died before the
+  notice could be sent.
