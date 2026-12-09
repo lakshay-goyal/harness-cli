@@ -1,0 +1,776 @@
+package services
+
+import (
+	"encoding/json"
+	"fmt"
+	"regexp"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+	"unicode"
+
+	"harness_cli/internal/models"
+)
+
+// The kinds of ledger rule the grammar of S44 §4.3 recognises.
+const (
+	LedgerRuleAtMostPerDay      = "at_most_per_day"
+	LedgerRuleAtMostPerWeekday  = "at_most_per_weekday"
+	LedgerRuleAtMostPerWeek     = "at_most_per_week"
+	LedgerRuleExactlyPerDay     = "exactly_per_day"
+	LedgerRuleExactlyPerWeekday = "exactly_per_weekday"
+	LedgerRuleExactlyOnWeekdays = "exactly_on_weekdays"
+	LedgerRuleExactlyInTotal    = "exactly_in_total"
+	LedgerRuleNoneOnWeekends    = "none_on_weekends"
+	LedgerRuleByLocalTime       = "by_local_time"
+)
+
+// Limits and fixed texts of the ledger grammar.
+const (
+	maxLedgerRuleCount  = 10000
+	ledgerDayLayout     = "Mon 02 Jan"
+	ledgerClockLayout   = "15:04"
+	ledgerClauseJoiner  = " and "
+	ledgerObservedJoint = "; "
+	ledgerDaysPerWeek   = 7
+)
+
+// ledgerRulePattern ties one compiled whole-clause pattern to the rule kind it recognises.
+// The count is always the first group; for "by HH:MM" the groups are the hour and the minute.
+type ledgerRulePattern struct {
+	kind    string
+	pattern *regexp.Regexp
+}
+
+// ledgerRulePatterns are built once and never changed. "(?: [a-z'-]+)*" is the ignored noun ("posts").
+var ledgerRulePatterns = []ledgerRulePattern{
+	{kind: LedgerRuleAtMostPerDay, pattern: regexp.MustCompile(`^at most ([0-9]+)(?: [a-z'-]+)* per day$`)},
+	{kind: LedgerRuleAtMostPerWeekday, pattern: regexp.MustCompile(`^at most ([0-9]+)(?: [a-z'-]+)* per weekday$`)},
+	{kind: LedgerRuleAtMostPerWeek, pattern: regexp.MustCompile(`^at most ([0-9]+)(?: [a-z'-]+)* per week$`)},
+	{kind: LedgerRuleExactlyPerDay, pattern: regexp.MustCompile(`^exactly ([0-9]+)(?: [a-z'-]+)* per day$`)},
+	{kind: LedgerRuleExactlyPerWeekday, pattern: regexp.MustCompile(`^exactly ([0-9]+)(?: [a-z'-]+)* per weekday$`)},
+	{kind: LedgerRuleExactlyOnWeekdays, pattern: regexp.MustCompile(`^exactly ([0-9]+)(?: [a-z'-]+)* on weekdays$`)},
+	{kind: LedgerRuleExactlyInTotal, pattern: regexp.MustCompile(`^exactly ([0-9]+)(?: [a-z'-]+)* (?:in total|in the window)$`)},
+	{kind: LedgerRuleNoneOnWeekends, pattern: regexp.MustCompile(`^(?:no|0|never)(?: [a-z'-]+)* on weekends?$`)},
+	{kind: LedgerRuleByLocalTime, pattern: regexp.MustCompile(`^(?:[a-z'-]+ )*by ([01][0-9]|2[0-3]):([0-5][0-9])(?: local)?$`)},
+}
+
+// LedgerRule is one recognised clause of a ledger assertion.
+type LedgerRule struct {
+	Kind   string // one of the LedgerRule* constants
+	Count  int
+	Hour   int // LedgerRuleByLocalTime only
+	Minute int
+}
+
+// SimulationWindow is the simulated span and the zone used for day buckets.
+type SimulationWindow struct {
+	Start, End time.Time
+	Location   *time.Location
+}
+
+// LedgerRuleOutcome is the result of all rules of one assertion over its entries.
+type LedgerRuleOutcome struct {
+	Status   models.CheckStatus
+	Observed string // "max 3 per weekday", "15 on weekdays", "0 on weekends", "latest 18:00"
+	Message  string // first violation: "Sat 05 Dec has 1 entry (expected 0)"
+}
+
+// ParseLedgerRules returns the rules of a text, or false when any clause is not recognised.
+func ParseLedgerRules(text string) ([]LedgerRule, bool) {
+	normalizedText := normalizeLedgerText(text)
+	if normalizedText == "" {
+		return nil, false
+	}
+	rules := []LedgerRule{}
+	for _, clause := range strings.Split(normalizedText, ledgerClauseJoiner) {
+		rule, recognised := parseLedgerClause(clause)
+		if !recognised {
+			return nil, false
+		}
+		rules = append(rules, rule)
+	}
+	return rules, true
+}
+
+// normalizeLedgerText lower-cases the text, writes "≤" and "no more than" as "at most" and collapses whitespace.
+func normalizeLedgerText(text string) string {
+	lowerText := strings.ToLower(text)
+	lowerText = strings.ReplaceAll(lowerText, "≤", " at most ")
+	lowerText = strings.ReplaceAll(lowerText, "no more than", "at most")
+	return strings.Join(strings.FieldsFunc(lowerText, unicode.IsSpace), " ")
+}
+
+// parseLedgerClause recognises one clause; it must match exactly one pattern.
+func parseLedgerClause(clause string) (LedgerRule, bool) {
+	matchedRules := []LedgerRule{}
+	for _, rulePattern := range ledgerRulePatterns {
+		groups := rulePattern.pattern.FindStringSubmatch(clause)
+		if groups == nil {
+			continue
+		}
+		rule, isValid := buildLedgerRule(rulePattern.kind, groups)
+		if isValid {
+			matchedRules = append(matchedRules, rule)
+		}
+	}
+	if len(matchedRules) != 1 {
+		return LedgerRule{}, false
+	}
+	return matchedRules[0], true
+}
+
+// buildLedgerRule turns the matched groups into a rule; a count over 10000 or with a leading zero is refused.
+func buildLedgerRule(kind string, groups []string) (LedgerRule, bool) {
+	if kind == LedgerRuleNoneOnWeekends {
+		return LedgerRule{Kind: kind}, true
+	}
+	if kind == LedgerRuleByLocalTime {
+		hour, hourError := strconv.Atoi(groups[1])
+		minute, minuteError := strconv.Atoi(groups[2])
+		return LedgerRule{Kind: kind, Hour: hour, Minute: minute}, hourError == nil && minuteError == nil
+	}
+	count, err := strconv.Atoi(groups[1])
+	if err != nil || count > maxLedgerRuleCount || strconv.Itoa(count) != groups[1] {
+		return LedgerRule{}, false
+	}
+	return LedgerRule{Kind: kind, Count: count}, true
+}
+
+// EvaluateLedgerRules checks every rule over the entries; the first failing rule decides the message.
+func EvaluateLedgerRules(rules []LedgerRule, entries []models.LedgerEntry, window SimulationWindow) LedgerRuleOutcome {
+	localDays := countEntriesPerLocalDay(entries, window)
+	outcome := LedgerRuleOutcome{Status: models.CheckStatusPass}
+	observedParts := []string{}
+	for _, rule := range rules {
+		observed, message := evaluateLedgerRule(rule, entries, localDays, window)
+		observedParts = append(observedParts, observed)
+		if message != "" && outcome.Status == models.CheckStatusPass {
+			outcome.Status = models.CheckStatusFail
+			outcome.Message = message
+		}
+	}
+	outcome.Observed = strings.Join(observedParts, ledgerObservedJoint)
+	return outcome
+}
+
+// evaluateLedgerRule checks one rule and returns what it saw and the first violation ("" when it passes).
+func evaluateLedgerRule(rule LedgerRule, entries []models.LedgerEntry, localDays []ledgerLocalDay, window SimulationWindow) (string, string) {
+	switch rule.Kind {
+	case LedgerRuleAtMostPerDay:
+		return checkLedgerLocalDays(localDays, rule.Count, false, false, "day")
+	case LedgerRuleAtMostPerWeekday:
+		return checkLedgerLocalDays(localDays, rule.Count, true, false, "weekday")
+	case LedgerRuleExactlyPerDay:
+		return checkLedgerLocalDays(localDays, rule.Count, false, true, "day")
+	case LedgerRuleExactlyPerWeekday:
+		return checkLedgerLocalDays(localDays, rule.Count, true, true, "weekday")
+	case LedgerRuleAtMostPerWeek:
+		return checkWeekBlocks(entries, window, rule.Count)
+	case LedgerRuleExactlyOnWeekdays:
+		return checkLedgerTotal(countLedgerWeekdayEntries(localDays), rule.Count, "on weekdays")
+	case LedgerRuleExactlyInTotal:
+		return checkLedgerTotal(len(entries), rule.Count, "in total")
+	case LedgerRuleNoneOnWeekends:
+		return checkNoWeekendEntries(localDays)
+	case LedgerRuleByLocalTime:
+		return checkLatestLocalTime(entries, window, rule.Hour, rule.Minute)
+	}
+	return "", "unknown ledger rule " + rule.Kind
+}
+
+// ledgerLocalDay is one local calendar day of the window and how many entries fall on it.
+type ledgerLocalDay struct {
+	Start     time.Time // local midnight
+	IsWhole   bool      // the whole day lies inside (start, end]
+	IsWeekday bool      // Monday to Friday
+	Count     int
+}
+
+// countEntriesPerLocalDay lists every local day the window touches, in order, with its entry count.
+// Days are stepped with time.Date, so a 23- or 25-hour DST day is still one day.
+func countEntriesPerLocalDay(entries []models.LedgerEntry, window SimulationWindow) []ledgerLocalDay {
+	location := simulationWindowLocation(window)
+	countsByDate := map[string]int{}
+	for _, entry := range entries {
+		countsByDate[entry.At.In(location).Format(time.DateOnly)]++
+	}
+	localStart := window.Start.In(location)
+	day := time.Date(localStart.Year(), localStart.Month(), localStart.Day(), 0, 0, 0, 0, location)
+	localDays := []ledgerLocalDay{}
+	for !day.After(window.End) {
+		nextDay := time.Date(day.Year(), day.Month(), day.Day()+1, 0, 0, 0, 0, location)
+		localDays = append(localDays, ledgerLocalDay{
+			Start:     day,
+			IsWhole:   !day.Before(window.Start) && !nextDay.After(window.End),
+			IsWeekday: isLedgerWeekday(day.Weekday()),
+			Count:     countsByDate[day.Format(time.DateOnly)],
+		})
+		day = nextDay
+	}
+	return localDays
+}
+
+// checkLedgerLocalDays checks "at most" or "exactly" N per day (or per weekday). "Exactly" holds whole days to N and
+// partial days to at most N.
+func checkLedgerLocalDays(localDays []ledgerLocalDay, count int, weekdaysOnly bool, exactly bool, period string) (string, string) {
+	highest, lowest, firstMessage := 0, -1, ""
+	for _, localDay := range localDays {
+		if weekdaysOnly && !localDay.IsWeekday {
+			continue
+		}
+		highest = max(highest, localDay.Count)
+		if localDay.IsWhole && (lowest < 0 || localDay.Count < lowest) {
+			lowest = localDay.Count
+		}
+		if firstMessage != "" {
+			continue
+		}
+		mustBeExact := exactly && localDay.IsWhole
+		if localDay.Count > count || (mustBeExact && localDay.Count != count) {
+			firstMessage = ledgerDayViolationMessage(localDay, count, mustBeExact)
+		}
+	}
+	if exactly {
+		return fmt.Sprintf("min %d max %d per %s", max(lowest, 0), highest, period), firstMessage
+	}
+	return fmt.Sprintf("max %d per %s", highest, period), firstMessage
+}
+
+// ledgerDayViolationMessage is "Sat 28 Nov has 2 entries (expected 0)" or "(expected at most 1)".
+func ledgerDayViolationMessage(localDay ledgerLocalDay, count int, mustBeExact bool) string {
+	expected := fmt.Sprintf("at most %d", count)
+	if mustBeExact || count == 0 {
+		expected = strconv.Itoa(count)
+	}
+	return fmt.Sprintf("%s has %s (expected %s)", localDay.Start.Format(ledgerDayLayout), describeEntryCount(localDay.Count), expected)
+}
+
+// checkWeekBlocks checks "at most N per week" over 7-day blocks (start + k·7d, start + (k+1)·7d].
+func checkWeekBlocks(entries []models.LedgerEntry, window SimulationWindow, count int) (string, string) {
+	week := ledgerDaysPerWeek * 24 * time.Hour
+	countsByBlock := map[int]int{}
+	for _, entry := range entries {
+		blockIndex := max(int((entry.At.Sub(window.Start)-1)/week), 0)
+		countsByBlock[blockIndex]++
+	}
+	blockIndexes := []int{}
+	for blockIndex := range countsByBlock {
+		blockIndexes = append(blockIndexes, blockIndex)
+	}
+	sort.Ints(blockIndexes)
+	highest, firstMessage := 0, ""
+	for _, blockIndex := range blockIndexes {
+		blockCount := countsByBlock[blockIndex]
+		highest = max(highest, blockCount)
+		if blockCount > count && firstMessage == "" {
+			blockStart := window.Start.Add(time.Duration(blockIndex) * week).In(simulationWindowLocation(window))
+			firstMessage = fmt.Sprintf("the week from %s has %s (expected at most %d)", blockStart.Format(ledgerDayLayout), describeEntryCount(blockCount), count)
+		}
+	}
+	return fmt.Sprintf("max %d per week", highest), firstMessage
+}
+
+// countLedgerWeekdayEntries adds up the entries on Monday to Friday local days.
+func countLedgerWeekdayEntries(localDays []ledgerLocalDay) int {
+	total := 0
+	for _, localDay := range localDays {
+		if localDay.IsWeekday {
+			total += localDay.Count
+		}
+	}
+	return total
+}
+
+// checkLedgerTotal checks that a count is exactly the expected number.
+func checkLedgerTotal(found int, expected int, scope string) (string, string) {
+	observed := fmt.Sprintf("%d %s", found, scope)
+	if found == expected {
+		return observed, ""
+	}
+	return observed, fmt.Sprintf("%s %s (expected %d)", describeEntryCount(found), scope, expected)
+}
+
+// checkNoWeekendEntries fails on the first local Saturday or Sunday that holds an entry.
+func checkNoWeekendEntries(localDays []ledgerLocalDay) (string, string) {
+	weekendTotal, firstMessage := 0, ""
+	for _, localDay := range localDays {
+		if localDay.IsWeekday || localDay.Count == 0 {
+			continue
+		}
+		weekendTotal += localDay.Count
+		if firstMessage == "" {
+			firstMessage = ledgerDayViolationMessage(localDay, 0, true)
+		}
+	}
+	return fmt.Sprintf("%d on weekends", weekendTotal), firstMessage
+}
+
+// checkLatestLocalTime checks that no entry's local time of day is after HH:MM.
+func checkLatestLocalTime(entries []models.LedgerEntry, window SimulationWindow, hour int, minute int) (string, string) {
+	limitSeconds := hour*3600 + minute*60
+	latestSeconds, firstMessage := -1, ""
+	for _, entry := range entries {
+		localTime := entry.At.In(simulationWindowLocation(window))
+		secondsOfDay := localTime.Hour()*3600 + localTime.Minute()*60 + localTime.Second()
+		latestSeconds = max(latestSeconds, secondsOfDay)
+		if secondsOfDay > limitSeconds && firstMessage == "" {
+			firstMessage = fmt.Sprintf("%s %s is after %02d:%02d", localTime.Format(ledgerDayLayout), localTime.Format(ledgerClockLayout), hour, minute)
+		}
+	}
+	if latestSeconds < 0 {
+		return "no entries", firstMessage
+	}
+	return fmt.Sprintf("latest %02d:%02d", latestSeconds/3600, latestSeconds%3600/60), firstMessage
+}
+
+// describeEntryCount is "1 entry" or "<n> entries".
+func describeEntryCount(count int) string {
+	if count == 1 {
+		return "1 entry"
+	}
+	return fmt.Sprintf("%d entries", count)
+}
+
+// isLedgerWeekday reports whether the day is Monday to Friday.
+func isLedgerWeekday(weekday time.Weekday) bool {
+	return weekday != time.Saturday && weekday != time.Sunday
+}
+
+// simulationWindowLocation is the window's zone, or UTC when none is set.
+func simulationWindowLocation(window SimulationWindow) *time.Location {
+	if window.Location == nil {
+		return time.UTC
+	}
+	return window.Location
+}
+
+// Fixed texts and limits of the simulation assertions.
+const (
+	ledgerVerifyPrefix           = "ledger:"
+	unrecognisedLedgerAssertion  = "not a recognised ledger assertion"
+	maxAssertionMessageRunes     = 200
+	maxKeyRunesInMessage         = 16
+	constraintAssertionPrefix    = "constraint_"
+	nodeVerifyAssertionPrefix    = "node_"
+	simulationEllipsis           = "…"
+	missingNotifyConnectorReason = "there are failures but no notify connector (on_error.notify or failure_policy.notify needs a scheme like slack:#ops)"
+)
+
+// notifyConnectorPattern is what the text before ":" of a notify target must look like to name a connector.
+var notifyConnectorPattern = regexp.MustCompile(`^[a-z][a-z0-9_-]*$`)
+
+// simulationAssertionInputs is everything the ledger assertions of one run look at.
+type simulationAssertionInputs struct {
+	spec            *models.WorkflowSpec
+	intent          *models.IntentContract
+	outputs         *models.SimulationOutputs
+	window          SimulationWindow
+	notifyConnector string // "" when there is none
+}
+
+// buildLedgerAssertions evaluates the built-in assertions, then every simulated-clock criterion, recognised
+// constraint and `ledger:` verify entry, in that order.
+func buildLedgerAssertions(inputs simulationAssertionInputs) []models.LedgerAssertionResult {
+	assertions := evaluateBuiltInAssertions(inputs.outputs, inputs.notifyConnector)
+	assertions = append(assertions, evaluateCriterionAssertions(inputs)...)
+	assertions = append(assertions, evaluateConstraintAssertions(inputs)...)
+	assertions = append(assertions, evaluateNodeVerifyAssertions(inputs)...)
+	return assertions
+}
+
+// evaluateBuiltInAssertions runs the three checks every simulation has: no duplicates, no lost items, failures notified.
+func evaluateBuiltInAssertions(outputs *models.SimulationOutputs, notifyConnector string) []models.LedgerAssertionResult {
+	return []models.LedgerAssertionResult{
+		checkNoDuplicateEffects(outputs),
+		checkNoLostItems(outputs),
+		checkFailuresNotified(outputs, notifyConnector),
+	}
+}
+
+// checkNoDuplicateEffects fails when a key is on two entries (D05: even a replay-safe repeat), or an entry has no key.
+func checkNoDuplicateEffects(outputs *models.SimulationOutputs) models.LedgerAssertionResult {
+	duplicateKeys := findDuplicateLedgerKeys(outputs.Ledger)
+	duplicateCount := max(len(duplicateKeys), len(outputs.Summary.Ledger.DuplicateKeys))
+	keylessCount := countEntriesWithoutKey(outputs)
+	result := models.LedgerAssertionResult{
+		ID: models.AssertionNoDuplicateEffects, Source: models.AssertionSourceBuiltIn, Status: models.CheckStatusPass,
+		Text: "no idempotency key appears twice in the ledger", Observed: fmt.Sprintf("%d duplicate keys", duplicateCount),
+	}
+	switch {
+	case len(duplicateKeys) > 0:
+		result.Message = duplicateKeyMessage(outputs.Ledger, duplicateKeys[0])
+	case keylessCount > 0:
+		result.Message = fmt.Sprintf("%s without an idempotency key", describeEntryCount(keylessCount))
+	case duplicateCount > 0:
+		result.Message = fmt.Sprintf("the harness reported duplicate key %s", shortenLedgerText(outputs.Summary.Ledger.DuplicateKeys[0], maxKeyRunesInMessage))
+	}
+	if result.Message != "" {
+		result.Status = models.CheckStatusFail
+		result.Message = shortenLedgerText(result.Message, maxAssertionMessageRunes)
+	}
+	return result
+}
+
+// findDuplicateLedgerKeys returns every non-blank key used by more than one entry, in order of first use.
+func findDuplicateLedgerKeys(entries []models.LedgerEntry) []string {
+	countsByKey := map[string]int{}
+	duplicateKeys := []string{}
+	for _, entry := range entries {
+		if strings.TrimSpace(entry.IdempotencyKey) == "" {
+			continue
+		}
+		countsByKey[entry.IdempotencyKey]++
+		if countsByKey[entry.IdempotencyKey] == 2 {
+			duplicateKeys = append(duplicateKeys, entry.IdempotencyKey)
+		}
+	}
+	return duplicateKeys
+}
+
+// countEntriesWithoutKey counts blank keys, or takes the summary's count when that is larger.
+func countEntriesWithoutKey(outputs *models.SimulationOutputs) int {
+	keylessCount := 0
+	for _, entry := range outputs.Ledger {
+		if strings.TrimSpace(entry.IdempotencyKey) == "" {
+			keylessCount++
+		}
+	}
+	return max(keylessCount, outputs.Summary.Ledger.EntriesWithoutKey)
+}
+
+// duplicateKeyMessage is "key 5f0c… appears 2 times (nodes publish)".
+func duplicateKeyMessage(entries []models.LedgerEntry, key string) string {
+	appearances := 0
+	nodeIDs := []string{}
+	for _, entry := range entries {
+		if entry.IdempotencyKey != key {
+			continue
+		}
+		appearances++
+		if !ledgerListContains(nodeIDs, entry.NodeID) {
+			nodeIDs = append(nodeIDs, entry.NodeID)
+		}
+	}
+	sort.Strings(nodeIDs)
+	return fmt.Sprintf("key %s appears %d times (nodes %s)", shortenLedgerText(key, maxKeyRunesInMessage), appearances, strings.Join(nodeIDs, ", "))
+}
+
+// checkNoLostItems fails when the fire counts do not add up, or a planned fire has no finished event.
+func checkNoLostItems(outputs *models.SimulationOutputs) models.LedgerAssertionResult {
+	fires := outputs.Summary.Fires
+	finishedFires := findFinishedFires(outputs.Transcript)
+	result := models.LedgerAssertionResult{
+		ID: models.AssertionNoLostItems, Source: models.AssertionSourceBuiltIn, Status: models.CheckStatusPass,
+		Text: "every planned fire finished", Observed: fmt.Sprintf("%d/%d fires finished", countFinishedFires(finishedFires, fires.Planned), fires.Planned),
+	}
+	if fires.Planned != fires.Succeeded+fires.Failed {
+		result.Status = models.CheckStatusFail
+		result.Message = fmt.Sprintf("%d fires planned but %d succeeded and %d failed", fires.Planned, fires.Succeeded, fires.Failed)
+		return result
+	}
+	for fire := 1; fire <= fires.Planned; fire++ {
+		if !finishedFires[fire] {
+			result.Status = models.CheckStatusFail
+			result.Message = fmt.Sprintf("fire %d has no finished event", fire)
+			return result
+		}
+	}
+	return result
+}
+
+// findFinishedFires returns the fires with a readable fire_finished event that succeeded or failed.
+// An event whose data cannot be read does not count (fail closed); a retried fire counts once.
+func findFinishedFires(transcript []models.TranscriptEvent) map[int]bool {
+	finishedFires := map[int]bool{}
+	for _, event := range transcript {
+		if event.Type != models.TranscriptFireFinished {
+			continue
+		}
+		var data models.FireFinishedData
+		if err := json.Unmarshal(event.Data, &data); err != nil {
+			continue
+		}
+		if data.Status == models.FireStatusSucceeded || data.Status == models.FireStatusFailed {
+			finishedFires[data.Fire] = true
+		}
+	}
+	return finishedFires
+}
+
+// countFinishedFires counts the finished fires among 1…planned.
+func countFinishedFires(finishedFires map[int]bool, planned int) int {
+	finishedCount := 0
+	for fire := 1; fire <= planned; fire++ {
+		if finishedFires[fire] {
+			finishedCount++
+		}
+	}
+	return finishedCount
+}
+
+// checkFailuresNotified needs, for every failure, a ledger entry on the notify connector with the fire's run id.
+func checkFailuresNotified(outputs *models.SimulationOutputs, notifyConnector string) models.LedgerAssertionResult {
+	failures := outputs.Summary.Failures
+	result := models.LedgerAssertionResult{
+		ID: models.AssertionFailuresNotified, Source: models.AssertionSourceBuiltIn, Status: models.CheckStatusPass,
+		Text: "every failed fire was notified", Observed: countNotifiedFailures(outputs, notifyConnector),
+	}
+	if len(failures) == 0 {
+		return result
+	}
+	if notifyConnector == "" {
+		result.Status = models.CheckStatusUnknown
+		result.Message = missingNotifyConnectorReason
+		return result
+	}
+	for _, failure := range failures {
+		if !isFailureNotified(outputs.Ledger, failure, notifyConnector) {
+			result.Status = models.CheckStatusFail
+			result.Message = shortenLedgerText(fmt.Sprintf("fire %d (%s) failed with %s and nothing was sent to %s",
+				failure.Fire, failure.FireRunID, failure.Reason, notifyConnector), maxAssertionMessageRunes)
+			return result
+		}
+	}
+	return result
+}
+
+// countNotifiedFailures is "<notified>/<failures>", or "?/<failures>" when there is no notify connector.
+func countNotifiedFailures(outputs *models.SimulationOutputs, notifyConnector string) string {
+	failures := outputs.Summary.Failures
+	if notifyConnector == "" && len(failures) > 0 {
+		return fmt.Sprintf("?/%d", len(failures))
+	}
+	notifiedCount := 0
+	for _, failure := range failures {
+		if isFailureNotified(outputs.Ledger, failure, notifyConnector) {
+			notifiedCount++
+		}
+	}
+	return fmt.Sprintf("%d/%d", notifiedCount, len(failures))
+}
+
+// isFailureNotified reports whether an entry on the notify connector carries the failed fire's run id.
+// A blank fire run id never matches, so a blank ledger run id cannot pass for it.
+func isFailureNotified(entries []models.LedgerEntry, failure models.SimulationFailure, notifyConnector string) bool {
+	if strings.TrimSpace(failure.FireRunID) == "" {
+		return false
+	}
+	for _, entry := range entries {
+		if entry.RunID == failure.FireRunID && entry.Connector == notifyConnector {
+			return true
+		}
+	}
+	return false
+}
+
+// evaluateCriterionAssertions turns each simulated-clock success criterion into one assertion.
+func evaluateCriterionAssertions(inputs simulationAssertionInputs) []models.LedgerAssertionResult {
+	assertions := []models.LedgerAssertionResult{}
+	for _, criterion := range inputs.intent.SuccessCriteria {
+		if criterion.Check != models.CriterionCheckSimulatedClock {
+			continue
+		}
+		coveringNodeIDs := findCoveringNodeIDs(inputs.spec, criterion.ID)
+		entries := selectUncoveredScope(inputs.outputs.Ledger, inputs.notifyConnector)
+		if len(coveringNodeIDs) > 0 {
+			entries = selectExternalWritesOfNodes(inputs.outputs.Ledger, coveringNodeIDs)
+		}
+		assertion := evaluateLedgerText(criterion.ID, models.AssertionSourceCriterion, criterion.Text, entries, inputs.window)
+		if len(coveringNodeIDs) == 1 {
+			assertion.NodeID = coveringNodeIDs[0]
+		}
+		assertions = append(assertions, assertion)
+	}
+	return assertions
+}
+
+// evaluateConstraintAssertions adds constraint_<n> for every recognised intent constraint (n is its place in the
+// file, from 1); an unrecognised constraint adds nothing.
+func evaluateConstraintAssertions(inputs simulationAssertionInputs) []models.LedgerAssertionResult {
+	assertions := []models.LedgerAssertionResult{}
+	for index, constraint := range inputs.intent.Constraints {
+		if _, recognised := ParseLedgerRules(constraint); !recognised {
+			continue
+		}
+		entries := selectUncoveredScope(inputs.outputs.Ledger, inputs.notifyConnector)
+		assertionID := constraintAssertionPrefix + strconv.Itoa(index+1)
+		assertions = append(assertions, evaluateLedgerText(assertionID, models.AssertionSourceConstraint, constraint, entries, inputs.window))
+	}
+	return assertions
+}
+
+// evaluateNodeVerifyAssertions adds node_<id>_<n> for each `ledger:` verify entry, over that node's entries.
+func evaluateNodeVerifyAssertions(inputs simulationAssertionInputs) []models.LedgerAssertionResult {
+	assertions := []models.LedgerAssertionResult{}
+	for _, node := range inputs.spec.Nodes {
+		ledgerNumber := 0
+		for _, assertText := range node.Verify.Assert {
+			trimmedText := strings.TrimSpace(assertText)
+			if !strings.HasPrefix(trimmedText, ledgerVerifyPrefix) {
+				continue
+			}
+			ledgerNumber++
+			assertionID := nodeVerifyAssertionPrefix + node.ID + "_" + strconv.Itoa(ledgerNumber)
+			ruleText := strings.TrimPrefix(trimmedText, ledgerVerifyPrefix)
+			assertion := evaluateLedgerText(assertionID, models.AssertionSourceNodeVerify, ruleText, selectEntriesOfNode(inputs.outputs.Ledger, node.ID), inputs.window)
+			assertion.NodeID = node.ID
+			assertions = append(assertions, assertion)
+		}
+	}
+	return assertions
+}
+
+// evaluateLedgerText parses the text and evaluates it over the entries; unrecognised text is unknown, never pass.
+func evaluateLedgerText(assertionID string, source string, text string, entries []models.LedgerEntry, window SimulationWindow) models.LedgerAssertionResult {
+	result := models.LedgerAssertionResult{ID: assertionID, Source: source, Text: text}
+	rules, recognised := ParseLedgerRules(text)
+	if !recognised {
+		result.Status = models.CheckStatusUnknown
+		result.Message = unrecognisedLedgerAssertion
+		return result
+	}
+	outcome := EvaluateLedgerRules(rules, entries, window)
+	result.Status = outcome.Status
+	result.Observed = outcome.Observed
+	result.Message = outcome.Message
+	return result
+}
+
+// findCoveringNodeIDs returns the ids of the nodes whose covers list names the criterion.
+func findCoveringNodeIDs(spec *models.WorkflowSpec, criterionID string) []string {
+	nodeIDs := []string{}
+	for _, node := range spec.Nodes {
+		if ledgerListContains(node.Covers, criterionID) {
+			nodeIDs = append(nodeIDs, node.ID)
+		}
+	}
+	return nodeIDs
+}
+
+// selectExternalWritesOfNodes returns the external-write entries of the given nodes, in file order.
+func selectExternalWritesOfNodes(entries []models.LedgerEntry, nodeIDs []string) []models.LedgerEntry {
+	selected := []models.LedgerEntry{}
+	for _, entry := range entries {
+		if entry.Effects == models.EffectExternalWrite && ledgerListContains(nodeIDs, entry.NodeID) {
+			selected = append(selected, entry)
+		}
+	}
+	return selected
+}
+
+// selectUncoveredScope returns every external-write entry not sent to the notify connector.
+func selectUncoveredScope(entries []models.LedgerEntry, notifyConnector string) []models.LedgerEntry {
+	selected := []models.LedgerEntry{}
+	for _, entry := range entries {
+		if entry.Effects != models.EffectExternalWrite {
+			continue
+		}
+		if notifyConnector != "" && entry.Connector == notifyConnector {
+			continue
+		}
+		selected = append(selected, entry)
+	}
+	return selected
+}
+
+// selectEntriesOfNode returns the entries of one node, of any effect class.
+func selectEntriesOfNode(entries []models.LedgerEntry, nodeID string) []models.LedgerEntry {
+	selected := []models.LedgerEntry{}
+	for _, entry := range entries {
+		if entry.NodeID == nodeID {
+			selected = append(selected, entry)
+		}
+	}
+	return selected
+}
+
+// findNotifyConnector takes the text before the first ":" of the spec's on_error.notify, else the intent's
+// failure_policy.notify; it is a connector only when it matches ^[a-z][a-z0-9_-]*$ (D08).
+func findNotifyConnector(spec *models.WorkflowSpec, intent *models.IntentContract) string {
+	notifyTarget := intent.FailurePolicy.Notify
+	if spec.OnError != nil && strings.TrimSpace(spec.OnError.Notify) != "" {
+		notifyTarget = spec.OnError.Notify
+	}
+	scheme, _, _ := strings.Cut(notifyTarget, ":")
+	scheme = strings.TrimSpace(scheme)
+	if !notifyConnectorPattern.MatchString(scheme) {
+		return ""
+	}
+	return scheme
+}
+
+// buildSimulationMetrics returns the §4.6 metrics of a run, all as text.
+func buildSimulationMetrics(outputs *models.SimulationOutputs, notifyConnector string, window SimulationWindow) map[string]string {
+	summary := outputs.Summary
+	duplicateCount := max(len(findDuplicateLedgerKeys(outputs.Ledger)), len(summary.Ledger.DuplicateKeys))
+	return map[string]string{
+		"entries":             strconv.Itoa(len(outputs.Ledger)),
+		"external_writes":     strconv.Itoa(countExternalWriteEntries(outputs.Ledger)),
+		"weekend_entries":     strconv.Itoa(countWeekendEntries(outputs.Ledger, window)),
+		"duplicate_keys":      strconv.Itoa(duplicateCount),
+		"entries_without_key": strconv.Itoa(countEntriesWithoutKey(outputs)),
+		"fires_planned":       strconv.Itoa(summary.Fires.Planned),
+		"fires_succeeded":     strconv.Itoa(summary.Fires.Succeeded),
+		"fires_failed":        strconv.Itoa(summary.Fires.Failed),
+		"failures_notified":   countNotifiedFailures(outputs, notifyConnector),
+		"restarts":            strconv.Itoa(summary.Restarts),
+		"faults_injected":     describeInjectedFaults(summary.FaultsInjected),
+	}
+}
+
+// countExternalWriteEntries counts the ledger entries whose effects are external_write.
+func countExternalWriteEntries(entries []models.LedgerEntry) int {
+	externalWrites := 0
+	for _, entry := range entries {
+		if entry.Effects == models.EffectExternalWrite {
+			externalWrites++
+		}
+	}
+	return externalWrites
+}
+
+// countWeekendEntries counts the entries on a local Saturday or Sunday.
+func countWeekendEntries(entries []models.LedgerEntry, window SimulationWindow) int {
+	weekendEntries := 0
+	for _, entry := range entries {
+		if !isLedgerWeekday(entry.At.In(simulationWindowLocation(window)).Weekday()) {
+			weekendEntries++
+		}
+	}
+	return weekendEntries
+}
+
+// describeInjectedFaults is "429=3 kill=1 timeout=1", sorted by kind; empty when nothing was injected.
+func describeInjectedFaults(faultsInjected map[string]int) string {
+	kinds := []string{}
+	for kind := range faultsInjected {
+		kinds = append(kinds, kind)
+	}
+	sort.Strings(kinds)
+	parts := []string{}
+	for _, kind := range kinds {
+		parts = append(parts, fmt.Sprintf("%s=%d", kind, faultsInjected[kind]))
+	}
+	return strings.Join(parts, " ")
+}
+
+// shortenLedgerText cuts text to at most limit runes, ending with "…" when it was cut.
+func shortenLedgerText(text string, limit int) string {
+	runes := []rune(text)
+	if len(runes) <= limit {
+		return text
+	}
+	return string(runes[:limit-1]) + simulationEllipsis
+}
+
+// ledgerListContains reports whether the list holds the text.
+func ledgerListContains(list []string, text string) bool {
+	for _, item := range list {
+		if item == text {
+			return true
+		}
+	}
+	return false
+}
