@@ -91,3 +91,28 @@ Format: `- YYYY-MM-DD HH:MM · <skill> · done|blocked|skipped · <summary>`
 - 2026-12-09 · feature-review · done · S15: ready, 7 findings (7 fixed), verify passed (lint not run)
 - 2026-12-09 · feature-review · done · S16: ready, 7 findings (7 fixed), verify fmt/vet/build/test/e2e/cover passed, lint not run, python suite 227 passed + 1 skipped in scratch venv
 - 2026-12-09 · build-feature · done · wave 2 built (workflow wf_48253b40-f7b, 60 agents + 1 repair fixer): S11 S12 S14–S19 ready in the workflow; S13 ready after an orchestrator decision round (D396, D397); all 9 merged with no name clashes; integration make verify with pytest on PATH (D398): fmt-check, vet, build, test, test-race, test-e2e, typescript-sidecar, python-sidecar, cover (89.8%) passed; typescript-runtime NOT RUN (no suite yet); lint NOT RUN
+- 2026-12-09 · feature-tdd · done · S20: 25 rows red, 11 new rows, guard ok
+- 2026-12-09 · feature-tdd · done · S25: 47 rows red, 19 new rows, guard ok
+- 2026-12-09 · feature-execute · done · S20: 29/29 rows green; verify all passed except lint NOT RUN (golangci-lint missing); coverage 89.3%
+- 2026-12-09 · feature-tdd · done · S26: 55 rows red, 12 new rows, guard ok
+- 2026-12-09 · feature-tdd · done · S22: 46 rows red, 27 new rows, guard ok
+- 2026-12-09 · feature-execute · done · S25: 49/49 rows green; verify all passed except lint NOT RUN (golangci-lint not installed), typescript-runtime NOT RUN (no tests); coverage 90.3%
+- 2026-12-09 · feature-review · done · S20: ready, 1 findings (0 fixed), verify passed (lint not run)
+- 2026-12-09 · feature-tdd · done · S21: 29 rows red (T24 e2e handed to wire-wave-7), 6 new rows (T25–T30), guard ok
+- 2026-12-09 · feature-execute · done · S22: 46/46 rows green; verify fmt/build/e2e/sidecars passed, vet/test/race/cover blocked by one test-file vet error (dispute), lint not run
+- 2026-12-09 · feature-tdd · done · S23: 35 rows red (T01–T20, T22–T36; T21 e2e handed to wire-wave-3), 15 new rows, guard ok
+- 2026-12-09 · feature-execute · done · S26: 55/56 rows green (T46 disputed); verify: fmt/vet/build/test/e2e/cover pass, test-runtime fails only on T46, lint not run
+- 2026-12-09 · feature-execute · done · S21: 29/30 rows green (T24 handed to S61); verify exit 0: fmt-check, vet, build, test, test-race, e2e, sidecars, cover 89.6% passed; test-runtime and lint NOT RUN
+- 2026-12-09 · feature-tdd · done · S24: 48 rows red (T01–T27, T30–T50: compile, internal/services undefined models.PolicyVerdict/UsePolicyRuleSet, NewUsePolicyService, apperrors.ErrRequestRefused …; T28–T29 e2e handed to wire-wave-4), 21 new rows, guard ok
+- 2026-12-09 · feature-review · done · S25: ready, 7 findings (7 fixed), verify passed except lint not run
+- 2026-12-09 · feature-tdd · done · S27: 83 rows red (T01–T49, T51–T84; T50 e2e handed to S45), 34 new rows, guard ok
+- 2026-12-09 · feature-review · done · S22: ready, 8 findings (6 fixed), verify all passed except lint NOT RUN
+- 2026-12-09 · feature-review · done · S21: ready, 3 findings (3 fixed), verify passed (lint not run)
+- 2026-12-09 · feature-execute · done · S23: 34/35 rows green (T23 disputed: test key 'unknown(row_id)' has no 'now(' token); verify exit 2 on the T23 sub-case only — fmt-check/vet/build/e2e/sidecars passed, test/race/cover fail only on T23 (lintrules cov 99.7%), runtime+lint NOT RUN
+- 2026-12-09 · feature-review · done · S26: ready, 8 findings (8 fixed), verify passed (lint not run)
+- 2026-12-09 · feature-execute · done · S24: 48/50 rows green (T28, T29 are e2e rows handed to S36, not written here); verify fmt-check, vet, build, test, test-race, e2e, sidecars (node + pytest) and cover (89.8%) passed; lint NOT RUN (golangci-lint missing); typescript-runtime NOT RUN (no tests)
+- 2026-12-09 · feature-review · done · S23: ready, 5 findings (5 fixed), verify passed (lint not run)
+- 2026-12-09 · feature-execute · done · S27: 83/83 rows green (T50 e2e handed to S45); verify passed (fmt, vet, build, test, race, e2e, sidecars, runtime 284/284, cover 89.8%), lint NOT RUN (golangci-lint missing), tsc NOT RUN
+- 2026-12-09 · feature-review · done · S24: ready, 4 findings (4 fixed), verify passed (lint not run)
+- 2026-12-09 · feature-review · done · S27: ready, 7 findings (7 fixed), verify exit 0 (lint NOT RUN)
+- 2026-12-09 · build-feature · done · wave 3 built (workflow wf_bf7ea453-9de, 48 agents): S20–S27 all ready in the workflow, merged with no clashes; integration make verify: fmt-check, vet, build, test, test-race, test-e2e, typescript-sidecar, python-sidecar, typescript-runtime, cover (90.4%) passed; lint NOT RUN
