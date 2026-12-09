@@ -23,6 +23,8 @@ func NewRootCommand(application *app.App) *cobra.Command {
 		newStatusCommand(application.ProjectService),
 		newIntentCommand(application.IntentService),
 		newSpecCommand(application.SpecService),
+		newLintCommand(application.SpecLintService),
+		newRecipesCommand(application.RecipeService),
 	)
 
 	return rootCommand
