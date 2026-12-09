@@ -22,8 +22,8 @@ CoreAdapter, EventSink: eventLogService}, services.GapSettings{WorkingDirectory:
 | errors | `internal/apperrors/gap_errors.go`: `ErrNoVerifiedClaims` (7), `ErrGapAnalysisFailed` (inner exit code, else 1), `ErrGapOutputInvalid` (1), `ErrMustGapRejected` (7), `ErrGapsAlreadyDecided` (4) |
 | asset | `internal/assets/schemas/reference_and_gaps.schema.json` (draft-07, closed objects), `internal/assets/gap_schema_assets.go` (`ReferenceAndGapsSchemaJSON`) |
 | service | `internal/services/gap_service.go`: `GapService`, `GapAnalysis`, `GapDependencies`, `GapSettings`, `NewGapService`; feature 1 `runGapAnalysis` (behind `AnalyzeGaps` and `LoadOrAnalyzeGaps`) and feature 2 `DecideGaps`, each followed by its helpers in call order. `gap_service_guards.go`: verified claims, steps left, gaps left to decide, answer is an option, reject reason. `brief_renderer.go`: `renderGapBrief`, `escapeGapBriefText` |
-| dto | `internal/dtos/gap_dto.go`: `GapAnalysisDTO`, `ReferenceStepDTO`, `GapDTO`, `GapCountsDTO` |
-| mapper | `internal/mappers/gap_mapper.go`: `ToGapAnalysisDTO`, `sanitizeGapText` |
+| dto | `internal/dtos/gap_dto.go`: `GapAnalysisDTO`, `ReferenceStepDTO`, `GapDTO`, `GapCountsDTO`, `GapDecisionCountsDTO` (the R25 line of `decide`; not part of the `--json` output) |
+| mapper | `internal/mappers/gap_mapper.go`: `ToGapAnalysisDTO`, `ToGapDecisionCountsDTO`, `sanitizeGapText` |
 | command | `internal/cli/gaps_command.go`: `newGapsCommand`, `newGapsDecideCommand` |
 
 ## Rules
@@ -48,6 +48,11 @@ CoreAdapter, EventSink: eventLogService}, services.GapSettings{WorkingDirectory:
 - `brief.md` escapes every untrusted text (`&`, `<`, `>`, `|`, newlines and tabs to a space, control characters
   removed, 500 characters). Terminal and JSON output strip control characters from every model text.
 - Logs carry counts and run ids only, never claim, prompt or reason text.
+- `GapAnalysis` has one field more than the §4.1 contract: `ResearchPassed` (true when the research phase has
+  passed). `LoadOrAnalyzeGaps` fills it from the state, and the command uses it for the §4.7 last line:
+  `Research passed.` when no gap is pending and research has passed, else `Next: forge gaps decide`.
+- In the text output the `practice:` line is indented by the width of its own row start, so it stays under
+  `request:` for decisions longer than `pending` and ids from `G10` on; the §4.7 example is unchanged.
 
 ## Data on disk
 - `.forge/research/reference.json`, `brief.md`, `gaps.json` (S06 formats).
@@ -60,3 +65,17 @@ CoreAdapter, EventSink: eventLogService}, services.GapSettings{WorkingDirectory:
 
 After wiring (S45): `forge gaps` (analyses once research has verified claims), then
 `forge gaps decide --answers answers.json` with answers such as `{"schema_version":1,"answers":{"adopt_all":"yes"}}`.
+
+## Checks
+`make verify` (2026-12-09, after the review fixes) exited 0:
+- fmt-check: passed
+- vet (also with `-tags e2e`): passed
+- build: passed
+- test: passed
+- test-race: passed
+- test-e2e: passed (the existing suite; S37 adds no e2e test)
+- test-sidecars: passed (TypeScript; Python 243 passed, 1 skipped)
+- test-runtime: passed
+- cover: passed, total 91.8% (minimum 60%)
+- lint: NOT RUN (golangci-lint is not installed)
+- T35, T36 (e2e rows): NOT RUN here, handed to wire-wave-5 (S45)

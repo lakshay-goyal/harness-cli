@@ -176,3 +176,12 @@ func TestEscapeGapBriefTextCleansOneText(t *testing.T) {
 		})
 	}
 }
+
+// T03b (S37 §4.6): with no cited claim the brief still ends with exactly one newline, after the heading.
+func TestRenderGapBriefWithNoClaimsEndsWithOneNewline(t *testing.T) {
+	brief := renderGapBrief("Send my weekly newsletter", gapBriefTestReference(), gapBriefTestGaps(), []models.Claim{})
+
+	if !strings.HasSuffix(string(brief), "\n## Claims cited\n") {
+		t.Errorf("expected the brief to end with the claims heading and one newline, got %q", brief)
+	}
+}

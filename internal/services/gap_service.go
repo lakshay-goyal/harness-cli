@@ -81,6 +81,9 @@ const (
 	adoptAllQuestionID       = "adopt_all"
 )
 
+// gapClaimIDShape is gapClaimIDPattern compiled once; it is only read, never changed.
+var gapClaimIDShape = regexp.MustCompile(gapClaimIDPattern)
+
 // The answers a gap question offers (R17).
 const (
 	gapAnswerAdopt  = "adopt"
@@ -550,9 +553,8 @@ func checkGapClaimIDs(path string, claimIDs []string) error {
 	if len(claimIDs) < 1 || len(claimIDs) > maxGapClaimIDs {
 		return apperrors.NewErrGapOutputInvalid(path, "must have 1 to 20 items", nil)
 	}
-	claimIDShape := regexp.MustCompile(gapClaimIDPattern)
 	for index, claimID := range claimIDs {
-		if !claimIDShape.MatchString(claimID) {
+		if !gapClaimIDShape.MatchString(claimID) {
 			return apperrors.NewErrGapOutputInvalid(fmt.Sprintf("%s[%d]", path, index), fmt.Sprintf("%q is not a claim id", claimID), nil)
 		}
 	}
@@ -734,7 +736,7 @@ func (service *gapService) DecideGaps(prompter Prompter) error {
 		return service.logGapFailure("reading the project state failed", err)
 	}
 	if err := guardGapsLeftToDecide(state, gapList); err != nil {
-		return err
+		return service.logGapFailure("every gap is already decided", err)
 	}
 	// 3. Start or resume research (restarting a passed research marks later phases stale).
 	if err := service.dependencies.PhaseService.StartPhase(models.PhaseResearch); err != nil {
