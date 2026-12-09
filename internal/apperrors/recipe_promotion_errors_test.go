@@ -1,0 +1,51 @@
+package apperrors
+
+import (
+	"errors"
+	"testing"
+)
+
+// recipePromotionErrorsCause is the plain error wrapped by the promotion errors in the tests below.
+var recipePromotionErrorsCause = errors.New("cause")
+
+// T01 (R21, R22): each promotion error has its exit code, error code and message; wrapping errors keep the cause.
+func TestRecipePromotionErrorsKeepExitCodesAndCauses(t *testing.T) {
+	testCases := []struct {
+		name             string
+		err              error
+		expectedCode     string
+		expectedExitCode int
+		expectedMessage  string
+	}{
+		{"not a project", NewErrPromotionSourceNotProject("/tmp/empty"), "promotion_source_not_project", ExitCodeNotFound, `"/tmp/empty" is not a Forge project (no state.json in its Forge folder)`},
+		{"loading evidence", NewErrLoadingPromotionEvidence("/work/a", recipePromotionErrorsCause), "loading_promotion_evidence_failed", ExitCodeInternalError, `could not read research evidence in "/work/a": cause`},
+		{"proposal invalid", NewErrRecipeProposalInvalid("proposals/recipes/a/b/v1.1.0.md", `status "done" is unknown`), "recipe_proposal_invalid", ExitCodeInternalError, `recipe proposal "proposals/recipes/a/b/v1.1.0.md" is not usable: status "done" is unknown`},
+		{"loading proposals", NewErrLoadingRecipeProposals(recipePromotionErrorsCause), "loading_recipe_proposals_failed", ExitCodeInternalError, "could not read recipe proposals: cause"},
+		{"saving proposal", NewErrSavingRecipeProposal("proposals/recipes/a/b/v1.1.0.md", recipePromotionErrorsCause), "saving_recipe_proposal_failed", ExitCodeInternalError, `could not save "proposals/recipes/a/b/v1.1.0.md": cause`},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			codedError, isCoded := testCase.err.(interface{ ErrorCode() string })
+			if !isCoded || codedError.ErrorCode() != testCase.expectedCode {
+				t.Errorf("expected error code %q", testCase.expectedCode)
+			}
+			if ExitCodeFor(testCase.err) != testCase.expectedExitCode {
+				t.Errorf("expected exit code %d, got %d", testCase.expectedExitCode, ExitCodeFor(testCase.err))
+			}
+			if testCase.err.Error() != testCase.expectedMessage {
+				t.Errorf("expected message %q, got %q", testCase.expectedMessage, testCase.err.Error())
+			}
+		})
+	}
+
+	wrappingErrors := []error{
+		NewErrLoadingPromotionEvidence("/work/a", recipePromotionErrorsCause),
+		NewErrLoadingRecipeProposals(recipePromotionErrorsCause),
+		NewErrSavingRecipeProposal("path", recipePromotionErrorsCause),
+	}
+	for _, wrappingError := range wrappingErrors {
+		if !errors.Is(wrappingError, recipePromotionErrorsCause) {
+			t.Errorf("%T does not keep its cause", wrappingError)
+		}
+	}
+}
