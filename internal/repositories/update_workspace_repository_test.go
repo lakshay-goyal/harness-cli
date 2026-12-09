@@ -617,3 +617,252 @@ func updateWorkspaceTestContains(values []string, wanted string) bool {
 	}
 	return false
 }
+
+// F02 (R30): DeleteWorkspace deletes the files the build and the verification generated, not only Files: the fixed
+// project and Forge folders and the per-node folders of the workspace's nodes. Live files stay.
+func TestUpdateWorkspaceRepositoryDeleteWorkspaceSweepsGeneratedFiles(t *testing.T) {
+	forgeStore, projectStore := updateWorkspaceTestSeedLive(t)
+	repository := NewUpdateWorkspaceRepository(forgeStore, projectStore)
+	workspace, err := repository.CopyLive(updateWorkspaceTestCandidate(), []string{"draft"})
+	if err != nil {
+		t.Fatalf("could not copy the live folders: %v", err)
+	}
+	workspace.NodeIDs = append(workspace.NodeIDs, "publish_linkedin")
+	projectPrefix := updateWorkspaceTestCandidateProject + "/"
+	forgePrefix := updateWorkspaceTestCandidateForge + "/"
+	generatedPaths := []string{
+		projectPrefix + "prompts/publish_linkedin.md",
+		projectPrefix + "tests/nodes/publish_linkedin.test.ts",
+		projectPrefix + "tests/edges/draft__publish_linkedin.test.ts",
+		projectPrefix + "src/nodes/publish_linkedin/index.ts",
+		projectPrefix + "tsconfig.json",
+		forgePrefix + "reports/verify-2026-11-28T09-00.json",
+		forgePrefix + "judge/publish_linkedin/run/case-1.json",
+		forgePrefix + "evals/publish_linkedin/results.json",
+		forgePrefix + "audit.jsonl",
+		forgePrefix + "sessions/ses-1.json",
+		forgePrefix + "judge/holistic/run-1.json",
+	}
+	for _, generatedPath := range generatedPaths {
+		updateWorkspaceTestWrite(t, forgeStore, generatedPath, "generated")
+	}
+
+	err = repository.DeleteWorkspace(workspace)
+
+	if err != nil {
+		t.Fatalf("expected no error, got %v", err)
+	}
+	for _, deletedPath := range append(append([]string{}, workspace.Files...), generatedPaths...) {
+		if updateWorkspaceTestRead(t, forgeStore, deletedPath) != "<missing>" {
+			t.Errorf("expected %s deleted", deletedPath)
+		}
+	}
+	for _, livePath := range []string{"spec.yaml", "reports/verify-2026-11-01T09-00.json", "audit.jsonl"} {
+		if updateWorkspaceTestRead(t, forgeStore, livePath) == "<missing>" {
+			t.Errorf("expected the live %s kept", livePath)
+		}
+	}
+	if updateWorkspaceTestRead(t, projectStore, "prompts/draft.md") != "draft prompt" {
+		t.Error("expected the live project untouched")
+	}
+}
+
+// F02: CopyLive empties the workspace folders before copying, so a file an earlier update left behind never reaches
+// the new candidate; it records the node ids it copied for.
+func TestUpdateWorkspaceRepositoryCopyLiveSweepsLeftoverFiles(t *testing.T) {
+	forgeStore, projectStore := updateWorkspaceTestSeedLive(t)
+	repository := NewUpdateWorkspaceRepository(forgeStore, projectStore)
+	leftoverPaths := []string{
+		updateWorkspaceTestCandidateProject + "/prompts/publish_linkedin.md",
+		updateWorkspaceTestCandidateProject + "/tests/edges/draft__publish_linkedin.test.ts",
+		updateWorkspaceTestCandidateProject + "/src/nodes/draft/stale.ts",
+		updateWorkspaceTestCandidateForge + "/reports/verify-2026-11-27T09-00.json",
+	}
+	for _, leftoverPath := range leftoverPaths {
+		updateWorkspaceTestWrite(t, forgeStore, leftoverPath, "left behind")
+	}
+
+	workspace, err := repository.CopyLive(updateWorkspaceTestCandidate(), []string{"draft"})
+
+	if err != nil {
+		t.Fatalf("expected no error, got %v", err)
+	}
+	for _, leftoverPath := range leftoverPaths {
+		if updateWorkspaceTestRead(t, forgeStore, leftoverPath) != "<missing>" {
+			t.Errorf("expected the leftover %s deleted", leftoverPath)
+		}
+	}
+	if updateWorkspaceTestRead(t, forgeStore, updateWorkspaceTestCandidateProject+"/prompts/draft.md") != "draft prompt" {
+		t.Error("expected the live prompt copied after the sweep")
+	}
+	if !reflect.DeepEqual(workspace.NodeIDs, []string{"draft"}) {
+		t.Errorf("expected NodeIDs [draft], got %v", workspace.NodeIDs)
+	}
+}
+
+// F02: a workspace whose folders or node ids point outside updates/current/ is refused before anything is deleted.
+func TestUpdateWorkspaceRepositoryDeleteWorkspaceRefusesFoldersOutsideCurrent(t *testing.T) {
+	badWorkspaces := []struct {
+		name   string
+		change func(workspace *models.UpdateWorkspace)
+	}{
+		{name: "empty project folder", change: func(workspace *models.UpdateWorkspace) { workspace.ProjectDirectory = "" }},
+		{name: "Forge folder outside", change: func(workspace *models.UpdateWorkspace) { workspace.ForgeDirectory = "updates/history" }},
+		{name: "node id climbs out", change: func(workspace *models.UpdateWorkspace) { workspace.NodeIDs = []string{"../../../../../../prompts"} }},
+	}
+	for _, testCase := range badWorkspaces {
+		t.Run(testCase.name, func(t *testing.T) {
+			forgeStore := storage.NewMemoryFileStore()
+			projectStore := storage.NewMemoryFileStore()
+			repository := NewUpdateWorkspaceRepository(forgeStore, projectStore)
+			candidateSpecPath := updateWorkspaceTestCandidateForge + "/spec.yaml"
+			updateWorkspaceTestWrite(t, forgeStore, candidateSpecPath, "candidate spec")
+			updateWorkspaceTestWrite(t, forgeStore, "src/main.ts", "live-looking file")
+			updateWorkspaceTestWrite(t, forgeStore, "prompts/draft.md", "live-looking prompt")
+			workspace := updateWorkspaceTestCandidate()
+			workspace.Files = []string{candidateSpecPath}
+			testCase.change(&workspace)
+
+			err := repository.DeleteWorkspace(workspace)
+
+			var corruptError *apperrors.ErrUpdateRecordCorrupt
+			if !errors.As(err, &corruptError) {
+				t.Fatalf("expected ErrUpdateRecordCorrupt, got %v", err)
+			}
+			for _, keptPath := range []string{candidateSpecPath, "src/main.ts", "prompts/draft.md"} {
+				if updateWorkspaceTestRead(t, forgeStore, keptPath) == "<missing>" {
+					t.Errorf("expected %s kept", keptPath)
+				}
+			}
+		})
+	}
+}
+
+// updateWorkspaceFaultyFileStore wraps a store and fails one kind of call ("read", "write", "list" or "delete") on one
+// path with testutil.ErrDiskFull; every other call goes to the wrapped store.
+type updateWorkspaceFaultyFileStore struct {
+	storage.FileStore
+	failKind string
+	failPath string
+}
+
+func (store updateWorkspaceFaultyFileStore) fails(kind string, filePath string) bool {
+	return store.failKind == kind && store.failPath == filePath
+}
+
+func (store updateWorkspaceFaultyFileStore) ReadFile(filePath string) ([]byte, error) {
+	if store.fails("read", filePath) {
+		return nil, testutil.ErrDiskFull
+	}
+	return store.FileStore.ReadFile(filePath)
+}
+
+func (store updateWorkspaceFaultyFileStore) WriteFile(filePath string, data []byte) error {
+	if store.fails("write", filePath) {
+		return testutil.ErrDiskFull
+	}
+	return store.FileStore.WriteFile(filePath, data)
+}
+
+func (store updateWorkspaceFaultyFileStore) ListFiles(directory string) ([]string, error) {
+	if store.fails("list", directory) {
+		return nil, testutil.ErrDiskFull
+	}
+	return store.FileStore.ListFiles(directory)
+}
+
+func (store updateWorkspaceFaultyFileStore) DeleteFile(filePath string) error {
+	if store.fails("delete", filePath) {
+		return testutil.ErrDiskFull
+	}
+	return store.FileStore.DeleteFile(filePath)
+}
+
+// updateWorkspaceTestLeftoverPath is a file an earlier update left in the candidate, for the CopyLive sweep cases.
+const updateWorkspaceTestLeftoverPath = updateWorkspaceTestCandidateProject + "/prompts/left_behind.md"
+
+// updateWorkspaceTestRunWithFault seeds the stores for one operation, makes one call of one side fail, and runs it.
+func updateWorkspaceTestRunWithFault(t *testing.T, operation string, side string, failKind string, failPath string) error {
+	t.Helper()
+
+	forgeMemory, projectMemory, workspace := updateWorkspaceTestSeedInstall(t)
+	if operation == "copy" {
+		forgeMemory, projectMemory = updateWorkspaceTestSeedLive(t)
+		updateWorkspaceTestWrite(t, forgeMemory, updateWorkspaceTestLeftoverPath, "left behind")
+		workspace = updateWorkspaceTestCandidate()
+	}
+	var forgeStore storage.FileStore = forgeMemory
+	var projectStore storage.FileStore = projectMemory
+	if side == "forge" {
+		forgeStore = updateWorkspaceFaultyFileStore{FileStore: forgeMemory, failKind: failKind, failPath: failPath}
+	} else {
+		projectStore = updateWorkspaceFaultyFileStore{FileStore: projectMemory, failKind: failKind, failPath: failPath}
+	}
+	repository := NewUpdateWorkspaceRepository(forgeStore, projectStore)
+
+	switch operation {
+	case "copy":
+		_, err := repository.CopyLive(workspace, []string{"draft"})
+		return err
+	case "install":
+		return repository.InstallIntoLive(workspace, []string{"draft", "publish_linkedin"}, []string{"draft", "old"}, updateWorkspaceTestReportPath)
+	case "restore":
+		files := []models.VersionSourceFile{{Path: "spec.yaml", Data: []byte("stored spec")}, {Path: "prompts/draft.md", Data: []byte("stored prompt")}}
+		_, err := repository.RestoreVersionFiles(workspace, files)
+		return err
+	default:
+		return repository.DeleteWorkspace(workspace)
+	}
+}
+
+// F09 (R27, R28, R30; spec E28): every store failure inside CopyLive, InstallIntoLive, RestoreVersionFiles and
+// DeleteWorkspace comes back as the raw store error, so the service can recover live instead of reporting success
+// after a half-written install.
+func TestUpdateWorkspaceRepositoryReturnsStoreErrors(t *testing.T) {
+	forgePrefix := updateWorkspaceTestCandidateForge + "/"
+	projectPrefix := updateWorkspaceTestCandidateProject + "/"
+	testCases := []struct {
+		name      string
+		operation string
+		side      string
+		failKind  string
+		failPath  string
+	}{
+		{name: "copy reads a required file", operation: "copy", side: "forge", failKind: "read", failPath: "state.json"},
+		{name: "copy writes a required file", operation: "copy", side: "forge", failKind: "write", failPath: forgePrefix + "state.json"},
+		{name: "copy reads an optional file", operation: "copy", side: "forge", failKind: "read", failPath: "traceability.json"},
+		{name: "copy lists a Forge folder", operation: "copy", side: "forge", failKind: "list", failPath: "profiles"},
+		{name: "copy lists the reports", operation: "copy", side: "forge", failKind: "list", failPath: "reports"},
+		{name: "copy writes a report", operation: "copy", side: "forge", failKind: "write", failPath: forgePrefix + "reports/verify-2026-11-01T09-00.json"},
+		{name: "copy reads a project file", operation: "copy", side: "project", failKind: "read", failPath: "package.json"},
+		{name: "copy lists a node folder", operation: "copy", side: "project", failKind: "list", failPath: "src/nodes/draft"},
+		{name: "copy sweep lists a folder", operation: "copy", side: "forge", failKind: "list", failPath: projectPrefix + "prompts"},
+		{name: "copy sweep deletes a leftover", operation: "copy", side: "forge", failKind: "delete", failPath: updateWorkspaceTestLeftoverPath},
+		{name: "install reads the candidate spec", operation: "install", side: "forge", failKind: "read", failPath: forgePrefix + "spec.yaml"},
+		{name: "install writes the live spec", operation: "install", side: "forge", failKind: "write", failPath: "spec.yaml"},
+		{name: "install deletes a file the candidate lacks", operation: "install", side: "forge", failKind: "delete", failPath: "traceability.json"},
+		{name: "install reads the report", operation: "install", side: "forge", failKind: "read", failPath: forgePrefix + updateWorkspaceTestReportPath},
+		{name: "install writes the report", operation: "install", side: "forge", failKind: "write", failPath: updateWorkspaceTestReportPath},
+		{name: "install reads the report page", operation: "install", side: "forge", failKind: "read", failPath: forgePrefix + updateWorkspaceTestReportHTMLPath},
+		{name: "install writes the report page", operation: "install", side: "forge", failKind: "write", failPath: updateWorkspaceTestReportHTMLPath},
+		{name: "install lists a candidate folder", operation: "install", side: "forge", failKind: "list", failPath: projectPrefix + "prompts"},
+		{name: "install reads a candidate project file", operation: "install", side: "forge", failKind: "read", failPath: projectPrefix + "src/main.ts"},
+		{name: "install writes a live project file", operation: "install", side: "project", failKind: "write", failPath: "src/main.ts"},
+		{name: "install lists a live folder", operation: "install", side: "project", failKind: "list", failPath: "prompts"},
+		{name: "install deletes a live-only file", operation: "install", side: "project", failKind: "delete", failPath: "prompts/old.md"},
+		{name: "restore writes the spec", operation: "restore", side: "forge", failKind: "write", failPath: forgePrefix + "spec.yaml"},
+		{name: "restore lists the prompts", operation: "restore", side: "forge", failKind: "list", failPath: projectPrefix + "prompts"},
+		{name: "restore deletes the lock the version lacks", operation: "restore", side: "forge", failKind: "delete", failPath: projectPrefix + "forge.lock"},
+		{name: "delete deletes a listed file", operation: "delete", side: "forge", failKind: "delete", failPath: forgePrefix + "spec.yaml"},
+		{name: "delete sweep lists a folder", operation: "delete", side: "forge", failKind: "list", failPath: forgePrefix + "reports"},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			err := updateWorkspaceTestRunWithFault(t, testCase.operation, testCase.side, testCase.failKind, testCase.failPath)
+
+			if !errors.Is(err, testutil.ErrDiskFull) {
+				t.Fatalf("expected the raw store error, got %v", err)
+			}
+		})
+	}
+}

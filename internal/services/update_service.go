@@ -266,7 +266,9 @@ func (service *updateService) UpdateWithRequest(ctx context.Context, request Upd
 		return models.UpdateResult{}, err
 	}
 
-	// 4. Run every stage before install in order; a failure or a cancel ends the update as failed (R30, R31).
+	// 4. Run the stages before install, in this order (changeStages): prepare (copy live into both workspaces) →
+	//    propose (architect writes the new spec) → plan (S52 diff) → build → verify (scoped) → shadow (paired
+	//    simulation) → accept (ask when needed). A failure or a cancel ends the update as failed (R07–R26, R30, R31).
 	if err := service.runStages(ctx, run, service.changeStages()); err != nil {
 		return models.UpdateResult{}, err
 	}
@@ -385,7 +387,8 @@ func (service *updateService) ReinstallLiveVersion(ctx context.Context) (models.
 		return models.UpdateResult{Status: models.UpdateStatusUpToDate, LiveVersion: version, CandidateVersion: version}, nil
 	}
 
-	// 3. Save the record and run the stages before install: copy, restore the stored files, build, verify, gate (R46, R47).
+	// 3. Save the record, then run the stages before install, in this order (reinstallStages): prepare (copy live
+	//    into both workspaces) → restore (the stored files) → build → verify (full) → accept (gate by verifier) (R46, R47).
 	trigger := models.UpdateTrigger{Kind: models.VersionTriggerUserRequest, Detail: "reinstall " + version + " after rollback"}
 	draft := models.UpdateRecord{Mode: models.UpdateModeReinstall, Trigger: trigger, LiveVersion: version, CandidateVersion: version}
 	run, err := service.startUpdateRun(draft, live, nil)
@@ -723,6 +726,16 @@ func (service *updateService) prepareWorkspaces(ctx context.Context, run *update
 	return err
 }
 
+// addCandidateNodeIDs adds the candidate spec's nodes to the candidate workspace's nodes. The next status save
+// stores them before the build runs, so deleting the workspace also deletes what the build generates for a new node.
+func addCandidateNodeIDs(run *updateRun) {
+	for _, nodeID := range specNodeIDs(run.candidateSpec) {
+		if !containsUpdateText(run.record.Candidate.NodeIDs, nodeID) {
+			run.record.Candidate.NodeIDs = append(run.record.Candidate.NodeIDs, nodeID)
+		}
+	}
+}
+
 // --- Stage: propose (R10–R13) ---
 
 // updateArchitect is the architect profile and its system prompt.
@@ -757,6 +770,7 @@ func (service *updateService) proposeCandidate(ctx context.Context, run *updateR
 		return err
 	}
 	run.candidateSpec = candidateSpec
+	addCandidateNodeIDs(run)
 	run.record.CandidateSpecHash, err = run.candidate.SpecService.SpecHash(candidateSpec)
 	return err
 }
@@ -970,13 +984,7 @@ func connectorOfUses(uses string) string {
 	return connector
 }
 
-// changeClassesMostSevereFirst is S52's class order, used to put an added class in its place.
-var changeClassesMostSevereFirst = []string{
-	models.ChangeClassAutonomy, models.ChangeClassExternalEffect, models.ChangeClassModelSwap, models.ChangeClassPrompt,
-	models.ChangeClassConnector, models.ChangeClassStaleClaim, models.ChangeClassLogic, models.ChangeClassConfigTuning,
-}
-
-// addChangeClass adds a class once, keeping the most-severe-first order.
+// addChangeClass adds a class once, keeping S52's most-severe-first order (ChangeClassOrder).
 func addChangeClass(classes []string, class string) []string {
 	for _, existing := range classes {
 		if existing == class {
@@ -984,7 +992,7 @@ func addChangeClass(classes []string, class string) []string {
 		}
 	}
 	ordered := []string{}
-	for _, known := range changeClassesMostSevereFirst {
+	for _, known := range ChangeClassOrder() {
 		if known == class || containsUpdateText(classes, known) {
 			ordered = append(ordered, known)
 		}
@@ -1113,11 +1121,12 @@ func (service *updateService) shadowCandidate(ctx context.Context, run *updateRu
 		Candidate:       ShadowSide{SimulationService: candidate.SimulationService, SimulationRepository: candidate.SimulationRepository},
 		ExpectedNodeIDs: expectedShadowNodeIDs(run),
 	})
-	if err != nil {
-		return err
+	// A failed shadow still keeps its comparison when both simulations ran, so the history record shows which
+	// effects differed (R20).
+	if comparison.BaselineRunID != "" || comparison.CandidateRunID != "" {
+		run.record.Shadow = &comparison
 	}
-	run.record.Shadow = &comparison
-	return nil
+	return err
 }
 
 // expectedShadowNodeIDs lists the nodes whose effects may change: impacted, removed, and the forge.lock and
@@ -1145,6 +1154,10 @@ func (service *updateService) acceptCandidate(ctx context.Context, run *updateRu
 	reaccept := run.record.Plan.Reaccept
 	if !needsReacceptance(reaccept, run.record.Shadow) {
 		return service.recordSimulateGate(run, models.GateDeciderVerifier, "re-acceptance not required ("+reaccept+")")
+	}
+	// An automated caller (an S55 alert, an S65 stale claim) has no terminal, so nobody can accept the change.
+	if run.prompter == nil {
+		return apperrors.NewErrUpdateNotAccepted(run.record.CandidateVersion)
 	}
 	answer, err := run.prompter.Ask(updateAcceptQuestion(run.record))
 	if err != nil {
@@ -1190,6 +1203,11 @@ func (service *updateService) recordSimulateGate(run *updateRun, decidedBy strin
 // version when asked, and deploys it. Cancellation is ignored from here on, so Ctrl-C cannot leave the workflow
 // undeployed (D11). A failure after Undeploy puts the baseline back.
 func (service *updateService) installCandidate(ctx context.Context, run *updateRun, recordNewVersion bool) (*models.Deployment, error) {
+	// A cancel during the last stage (for example while the accept question waits) still stops the update before
+	// live is touched: this is the last stage boundary (R31).
+	if ctx.Err() != nil {
+		return nil, service.failUpdate(run.record, apperrors.NewErrUpdateCancelled(ctx.Err()))
+	}
 	installContext := context.WithoutCancel(ctx)
 	run.record.Status = models.UpdateStatusInstalling
 	if err := service.saveRecord(run.record); err != nil {
@@ -1425,6 +1443,7 @@ func (service *updateService) restoreLiveVersionFiles(ctx context.Context, run *
 		return apperrors.NewErrUpdateLiveMismatch(storedSpecPath, "meta.json", candidateSpecHash, run.versionMeta.SpecHash)
 	}
 	run.candidateSpec = candidateSpec
+	addCandidateNodeIDs(run)
 	run.record.CandidateSpecHash = candidateSpecHash
 	return nil
 }

@@ -90,10 +90,29 @@ go test ./internal/cli/ -run UpdateCommand -count=1
   `spec.yaml`, `forge.lock` or `prompts/<name>`, and it writes nothing when it refuses (T43).
 - `DeleteWorkspace` refuses any path outside `updates/current/`, so a damaged record cannot delete live files.
 - The verify report (and its HTML page) is added to the candidate's `Files`, so deleting the workspace removes it.
-  Other files the real S46 build writes into the workspace (for example a new `src/nodes/<id>/`) are not listed in
-  `Files` and stay after the workspace is deleted. Open item for S68 or a later spec.
+- `DeleteWorkspace` also sweeps the workspace folders (review F02). It deletes every file directly in the workspace
+  Forge folder and its `research/`, `acceptance/`, `profiles/`, `judge/`, `judge/holistic/`, `regressions/`,
+  `reports/` and `sessions/`, in the
+  project folder and every §4.3 project folder, and in the per-node folders (`src/nodes/<id>/`, `evals/<id>/`,
+  `tests/fixtures/<id>/`, and on the Forge side `judge/<id>/`, `judge/<id>/run/`, `evals/<id>/`) of the workspace's
+  nodes. `CopyLive` runs the same sweep before copying, so files a rejected update generated can never reach a new
+  candidate or the live project. For this, `UpdateWorkspace` gained `NodeIDs` (`node_ids`). `CopyLive` fills it with
+  the live nodes, and the service adds the candidate spec's nodes after propose (or after the reinstall restore),
+  before the build runs. A folder or node id that leads outside `updates/current/` is refused before anything is
+  deleted.
+- Simulation outputs (`sim/<run-id>/`) inside a workspace's Forge folder are not swept. The FileStore cannot list
+  sub-folders, and the run ids are random. Nothing reads them after the update ends, and they
+  never reach live, so only disk space is lost. Open item: a later spec may add a folder delete to `FileStore`.
+- A cancel that arrives during the last stage (for example while the `update_accept` question waits) is caught at
+  the start of install. The update fails with `ErrUpdateCancelled` and live stays untouched (review F03).
+- A failed shadow keeps its comparison in the record, so the history shows the unexpected differences (review F04).
+- A nil `Prompter` (an automated caller such as S55 or S65) is allowed. When the plan needs re-acceptance, the
+  update fails with `ErrUpdateNotAccepted` (exit 7) before install, because nobody can say yes (review F05).
+- Ctrl-C and signals (review F08): install, rollback and recovery ignore a cancelled context (D11). The binary does
+  not yet turn SIGINT into a context cancel, because `cmd/forge` and `internal/cli/execute.go` belong to the wiring
+  specs. Until S68 (or a later wiring spec) wraps the root context in `signal.NotifyContext`, a SIGINT kills the
+  process. If that happens mid-install, `update.json` stays `installing`, and `forge update --abort` puts the
+  baseline back and deploys it (R37).
 - A rollback skips S51 `Undeploy` when the deployment is already `undeployed`, because S51 refuses to undeploy
   twice. This happens after a failed install or recovery.
 - `CheckUpdate` treats S55's `ErrMonitorTripped` (returned together with the report) as the tripped result.
-- Three tests stay red as disputes: T23 (one subtest), T24 (three subtests) and T26 (two subtests). See the
-  feature-execute result for details.
