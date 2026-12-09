@@ -9,6 +9,7 @@ import (
 	"context"
 	"crypto/rand"
 	"log/slog"
+	"os"
 	"path/filepath"
 	"time"
 
@@ -68,6 +69,16 @@ type App struct {
 	L1RunnerService       services.L1RunnerService       // S42, for S46, S54
 	EdgeTestService       services.EdgeTestService       // S43, for S54
 	SimulationService     services.SimulationService     // S44
+	// Wave 6.
+	BuildService         services.BuildService         // S46
+	TraceabilityService  services.TraceabilityService  // S47, for S54 via S61
+	HolisticJudgeService services.HolisticJudgeService // S48, for S54 via S61
+	AcceptanceService    services.AcceptanceService    // S49
+	ReportRenderService  services.ReportRenderService  // S50, S54 may call RenderHTML
+	ApprovalService      services.ApprovalService      // S51
+	RunQueryService      services.RunQueryService      // S51
+	DeployService        services.DeployService        // S51
+	SpecDiffService      services.SpecDiffService      // S52, for S54, S56, S63
 }
 
 // NewApp builds the real application that stores files on disk.
@@ -115,6 +126,10 @@ func NewAppWithDependencies(appConfig config.Config, forgeFileStore storage.File
 	if err != nil {
 		return nil, err
 	}
+	err = addWaveSixServices(application, builtRepositories, forgeFileStore)
+	if err != nil {
+		return nil, err
+	}
 	return application, nil
 }
 
@@ -139,6 +154,15 @@ type repositorySet struct {
 	variantRepository    repositories.VariantRepository
 	evalRepository       repositories.EvalRepository
 	simulationRepository repositories.SimulationRepository
+	// Wave 6: traceability, holistic judge, acceptance, reports, deployments, runs and approvals.
+	traceabilityRepository  repositories.TraceabilityRepository
+	holisticJudgeRepository repositories.HolisticJudgeRepository
+	acceptanceRepository    repositories.AcceptanceRepository
+	forgeReportRepository   repositories.ReportRepository // reports under .forge
+	projectReportRepository repositories.ReportRepository // reports written into the project
+	deploymentRepository    repositories.DeploymentRepository
+	runRepository           repositories.RunRepository
+	approvalRepository      repositories.ApprovalRepository
 }
 
 // newRepositorySet builds every repository. Most use the .forge store; the lock repository uses the project store.
@@ -162,6 +186,15 @@ func newRepositorySet(forgeFileStore storage.FileStore, projectFileStore storage
 		variantRepository:    repositories.NewVariantRepository(forgeFileStore),
 		evalRepository:       repositories.NewEvalRepository(projectFileStore, forgeFileStore),
 		simulationRepository: repositories.NewSimulationRepository(forgeFileStore, projectFileStore),
+
+		traceabilityRepository:  repositories.NewTraceabilityRepository(forgeFileStore),
+		holisticJudgeRepository: repositories.NewHolisticJudgeRepository(forgeFileStore),
+		acceptanceRepository:    repositories.NewAcceptanceRepository(forgeFileStore),
+		forgeReportRepository:   repositories.NewReportRepository(forgeFileStore),
+		projectReportRepository: repositories.NewReportRepository(projectFileStore),
+		deploymentRepository:    repositories.NewDeploymentRepository(forgeFileStore),
+		runRepository:           repositories.NewRunRepository(forgeFileStore),
+		approvalRepository:      repositories.NewApprovalRepository(forgeFileStore),
 	}
 }
 
@@ -551,4 +584,126 @@ func addSimulationService(application *App, builtRepositories repositorySet, pro
 		NodeRunner: application.NodeRunner,
 	}, services.SimulationSettings{ProjectDirectory: projectDirectory, StateDirectory: forgeDirectory,
 		RandomSource: rand.Reader, NodeCommand: application.NodeConfig.Command}, application.Logger, time.Now)
+}
+
+// addWaveSixServices builds the wave 6 services (S46-S52). Build needs S45's test services.
+func addWaveSixServices(application *App, builtRepositories repositorySet, forgeFileStore storage.FileStore) error {
+	projectDirectory := application.AbsoluteProjectDirectory // S28 D11: already absolute
+	addBuildService(application, projectDirectory)
+	addVerificationHelpers(application, builtRepositories)
+	addAcceptanceAndReport(application, builtRepositories, forgeFileStore)
+	return addDeployServices(application, builtRepositories, forgeFileStore, projectDirectory)
+}
+
+// addBuildService builds the node-by-node build orchestrator (S46).
+func addBuildService(application *App, projectDirectory string) {
+	application.BuildService = services.NewBuildService(services.BuildDependencies{
+		PhaseService: application.PhaseService, SpecService: application.SpecService,
+		IntentService: application.IntentService, ProfileService: application.ProfileService,
+		CompileService: application.CompileService, TestGenerationService: application.TestGenerationService,
+		L1RunnerService: application.L1RunnerService, CoreAdapter: application.CoreAdapter,
+		EventSink: application.EventLogService, ProjectFileStore: application.ProjectFileStore,
+	}, services.BuildSettings{ProjectDirectory: projectDirectory, RandomSource: rand.Reader},
+		application.Logger, time.Now)
+}
+
+// addVerificationHelpers builds traceability (S47), the holistic judge (S48) and spec diff (S52).
+func addVerificationHelpers(application *App, builtRepositories repositorySet) {
+	application.TraceabilityService = services.NewTraceabilityService(application.IntentService,
+		application.SpecService, builtRepositories.researchRepository, builtRepositories.traceabilityRepository,
+		application.Logger)
+	humanLabelSource := services.NewAcceptanceHumanLabelSource(builtRepositories.acceptanceRepository)
+	application.HolisticJudgeService = services.NewHolisticJudgeService(application.IntentService,
+		builtRepositories.researchRepository, builtRepositories.simulationRepository,
+		builtRepositories.holisticJudgeRepository, humanLabelSource,
+		application.JudgeAdapter, application.Logger, time.Now)
+	application.SpecDiffService = services.NewSpecDiffService()
+}
+
+// addAcceptanceAndReport builds acceptance sampling (S49) and the HTML report (S50).
+func addAcceptanceAndReport(application *App, builtRepositories repositorySet, forgeFileStore storage.FileStore) {
+	application.AcceptanceService = services.NewAcceptanceService(application.PhaseService,
+		builtRepositories.forgeReportRepository, builtRepositories.simulationRepository,
+		builtRepositories.acceptanceRepository,
+		application.SecretScanner, application.Logger, time.Now)
+	application.ReportRenderService = services.NewReportRenderService(builtRepositories.forgeReportRepository,
+		builtRepositories.projectReportRepository, forgeFileStore, application.ProjectFileStore,
+		application.SecretScanner, application.Logger)
+}
+
+// addDeployServices builds approvals, run queries and the deploy service (S51).
+func addDeployServices(application *App, builtRepositories repositorySet, forgeFileStore storage.FileStore,
+	projectDirectory string) error {
+	forgeDirectory, err := absoluteForgeDirectory(application.Config)
+	if err != nil {
+		return err
+	}
+	application.ApprovalService = services.NewApprovalService(builtRepositories.approvalRepository,
+		application.SecretScanner, application.Logger, time.Now)
+	application.RunQueryService = services.NewRunQueryService(builtRepositories.runRepository,
+		application.SecretScanner, application.Logger)
+	deployConfig, err := config.LoadDeployConfig()
+	if err != nil {
+		application.DeployService = unavailableDeployService{reason: err} // fail on first use, not at start-up
+		return nil
+	}
+	application.DeployService = services.NewDeployService(services.DeployDependencies{
+		PhaseService: application.PhaseService, IntentService: application.IntentService,
+		SpecService: application.SpecService, ApprovalService: application.ApprovalService,
+		DeploymentRepository: builtRepositories.deploymentRepository, RunRepository: builtRepositories.runRepository,
+		Deployer:   newDeployer(deployConfig, application.ProcessRunner, forgeFileStore, forgeDirectory),
+		NodeRunner: application.NodeRunner, ProcessRunner: application.ProcessRunner,
+		RunLock:          adapters.NewFileRunLock(filepath.Join(forgeDirectory, "deploy", "run.lock")),
+		ProjectFileStore: application.ProjectFileStore, SecretScanner: application.SecretScanner,
+		Logger: application.Logger, CurrentTime: time.Now, RandomSource: rand.Reader,
+	}, newDeploySettings(deployConfig, application.NodeConfig, forgeDirectory, projectDirectory))
+	return nil
+}
+
+// newDeployer picks the scheduler adapter that FORGE_DEPLOYER resolved to (S51 R37).
+func newDeployer(deployConfig config.DeployConfig, processRunner adapters.ProcessRunner,
+	forgeFileStore storage.FileStore, forgeDirectory string) adapters.Deployer {
+	if deployConfig.Deployer == config.DeployerFake {
+		return adapters.NewFakeDeployer(forgeFileStore)
+	}
+	if deployConfig.Deployer == config.DeployerLaunchd {
+		return adapters.NewLaunchdDeployer(deployConfig.LaunchctlCommand, processRunner,
+			deployConfig.LaunchAgentsDirectory, deployConfig.UserID)
+	}
+	return adapters.NewCrontabDeployer(deployConfig.CrontabCommand, processRunner,
+		filepath.Join(forgeDirectory, "deploy", "crontab.backup"))
+}
+
+// newDeploySettings copies the resolved settings into S51's DeploySettings.
+func newDeploySettings(deployConfig config.DeployConfig, nodeConfig config.NodeConfig,
+	forgeDirectory string, projectDirectory string) services.DeploySettings {
+	return services.DeploySettings{ForgeDirectory: forgeDirectory, ProjectDirectory: projectDirectory,
+		ForgeExecutable: deployConfig.ForgeExecutable, NodeCommand: nodeConfig.Command,
+		RunTimeout: deployConfig.RunTimeout, MachineZone: time.Local, BaseEnvironment: os.Environ()}
+}
+
+// unavailableDeployService stands in for a deploy service whose settings are wrong; every call returns that error.
+type unavailableDeployService struct {
+	reason error
+}
+
+// Deploy returns the settings error.
+func (service unavailableDeployService) Deploy(ctx context.Context, target string) (*models.Deployment, error) {
+	return nil, service.reason
+}
+
+// Undeploy returns the settings error.
+func (service unavailableDeployService) Undeploy(ctx context.Context) (*models.Deployment, error) {
+	return nil, service.reason
+}
+
+// StartRun returns the settings error.
+func (service unavailableDeployService) StartRun(ctx context.Context, scheduled bool) (models.RunOutcome, error) {
+	return models.RunOutcome{}, service.reason
+}
+
+// DecideRun returns the settings error.
+func (service unavailableDeployService) DecideRun(ctx context.Context,
+	decision models.ApprovalDecision) (models.RunOutcome, error) {
+	return models.RunOutcome{}, service.reason
 }

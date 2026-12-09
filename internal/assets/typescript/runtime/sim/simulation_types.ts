@@ -40,6 +40,19 @@ export interface SimulationRuntime {
   traceFile: string; // <run dir>/trace.jsonl, where node wrappers append S27 Span lines
 }
 
+/** The JSON Schema of each node's output, by node id; a node without a declared output schema is not listed. */
+export type OutputSchemas = Record<string, Record<string, unknown>>;
+
+/** What every fire attempt of one simulation shares (S53 integration fixes B and D): one fixture connector and one
+ * fixture LLM client, so their recorded answers advance from fire to fire like the one VirtualClock (R12), and the
+ * output schemas that shape the fake result of a simulated write. The effect gate and the idempotency store of a
+ * SimulationRuntime stay fresh per attempt (R13). */
+export interface SharedSimulationParts {
+  connectorClient: ConnectorClient;
+  llm: LlmClient;
+  outputSchemas: OutputSchemas;
+}
+
 /** Everything a workflow gets for one fire attempt. */
 export interface SimulationRunContext {
   mode: "simulate";
@@ -87,7 +100,7 @@ export interface SimulationOptions {
   windowText: string; // "7d", copied into outputs
   seed: number;
   faultPlan: FaultPlan;
-  createRuntime?: (paths: RuntimePaths, clock: Clock) => SimulationRuntime; // default: createSimulationRuntime; tests pass fakes
+  createRuntime?: (paths: RuntimePaths, clock: Clock, shared: SharedSimulationParts) => SimulationRuntime; // default: createSimulationRuntime; tests pass fakes
 }
 
 /** The files of one simulation run. */
