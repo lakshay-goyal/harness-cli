@@ -866,3 +866,26 @@ func TestUpdateWorkspaceRepositoryReturnsStoreErrors(t *testing.T) {
 		})
 	}
 }
+
+// TestUpdateWorkspaceRepositoryCopyLiveCopiesNestedFixturesEvalsAndRubrics checks the folders a listing would skip:
+// tests/fixtures/<node>/recorded and /mutants, tests/evals and rubrics.
+func TestUpdateWorkspaceRepositoryCopyLiveCopiesNestedFixturesEvalsAndRubrics(t *testing.T) {
+	forgeStore, projectStore := updateWorkspaceTestSeedLive(t)
+	nestedPaths := []string{"tests/fixtures/draft/recorded/calendar.json", "tests/fixtures/draft/mutants/dead_link.json",
+		"tests/evals/draft.jsonl", "rubrics/voice.md"}
+	for _, nestedPath := range nestedPaths {
+		updateWorkspaceTestWrite(t, projectStore, nestedPath, "live")
+	}
+	repository := NewUpdateWorkspaceRepository(forgeStore, projectStore)
+
+	workspace, err := repository.CopyLive(updateWorkspaceTestCandidate(), []string{"draft"})
+
+	if err != nil {
+		t.Fatalf("expected no error, got %v", err)
+	}
+	for _, nestedPath := range nestedPaths {
+		if !updateWorkspaceTestContains(workspace.Files, updateWorkspaceTestCandidateProject+"/"+nestedPath) {
+			t.Errorf("expected %s in the candidate files, got %v", nestedPath, workspace.Files)
+		}
+	}
+}

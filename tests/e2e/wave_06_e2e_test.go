@@ -592,6 +592,7 @@ func TestDeployWithCrontabInstallsOneForgeBlock(t *testing.T) {
 	crontabScript, storedPath := waveSixWriteFakeCrontab(t)
 	environment = append(environment, "FORGE_DEPLOYER=crontab", "FORGE_CRONTAB_COMMAND="+crontabScript)
 
+	waveEightScriptUnchangedRecheck(t, workingDirectory)
 	waveFiveRunExpecting(t, workingDirectory, environment, 0, "deploy")
 	firstTable, _ := os.ReadFile(storedPath)
 	waveFiveRunExpecting(t, workingDirectory, environment, 0, "undeploy")
@@ -684,6 +685,7 @@ func TestDeployWorksInAProjectFolderWithASpace(t *testing.T) {
 	crontabScript, storedPath := waveSixWriteFakeCrontab(t)
 	environment = append(environment, "FORGE_DEPLOYER=crontab", "FORGE_CRONTAB_COMMAND="+crontabScript)
 
+	waveEightScriptUnchangedRecheck(t, workingDirectory)
 	waveFiveRunExpecting(t, workingDirectory, environment, 0, "deploy")
 
 	table, _ := os.ReadFile(storedPath)
