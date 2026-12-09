@@ -52,7 +52,8 @@ its guards file, as the beginner-first rule (D39) requires.
 
 ## Rules
 - Order: `Validate` → baseline preflight → candidate preflight (`LookPath` → `filepath.Abs` → `version`, first stdout
-  line trimmed and cut to 200 bytes; not found / could not run / timed out / exit ≠ 0 / blank → exit 9) →
+  line trimmed and cut to 200 bytes; not found / could not run / timed out / exit ≠ 0 / blank → exit 9; a cancel
+  during `version` → `ErrBenchABCancelled` with no run id, exit 10, nothing written) →
   `LoadBenchTasks` (errors unchanged; an empty list → `ErrNoBenchTasks`, exit 3) → run id (`NewLiveRunID`, failure
   → exit 1) → pairs. Nothing is written before the pairs run.
 - Each arm's status comes from the one task of the returned run. If no run came back, the run does not hold exactly
@@ -72,7 +73,8 @@ its guards file, as the beginner-first rule (D39) requires.
   and this includes `false_pass_rate`. A value worse by more than 1e-9 counts as regressed, better by more than 1e-9
   as improved, and anything in between as unchanged. The verdict is `ship` only when nothing regressed.
 - The log names the run id, the pair count, each finished arm (task id, arm, status, reason cut to 200 bytes) and the
-  verdict. Task requests and persona text are never logged. Every failure is logged once, cut to 200 bytes.
+  verdict. Task requests and persona text are never logged. Every failure is logged once, cut to 200 bytes: the
+  errors S67's `LoadBenchTasks` and `RunTasks` return are logged by S67 only, not again by the A/B run.
 - When the save fails, `ErrSavingABResult` (exit 1) is returned **without** a result, because the printed path would
   point at nothing. The arm folders stay on disk.
 

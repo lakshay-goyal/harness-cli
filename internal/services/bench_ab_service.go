@@ -98,7 +98,7 @@ func (service *benchABService) RunAB(ctx context.Context, request requests.Bench
 	// 2. Load the tasks once and sort them by id, so both arms get the very same tasks.
 	tasks, err := service.loadSortedTasks(request)
 	if err != nil {
-		return nil, service.logABFailure("", err)
+		return nil, err
 	}
 
 	// 3. Make the A/B run id and the result, with one pair per task in counterbalanced order.
@@ -111,7 +111,7 @@ func (service *benchABService) RunAB(ctx context.Context, request requests.Bench
 	// 4. Run the pairs, at most request.Workers at once; the two arms of a pair run one after the other.
 	pairRuns, err := service.runAllPairs(ctx, request, result, tasks)
 	if err != nil {
-		return nil, service.logABFailure(result.RunID, err)
+		return nil, err
 	}
 
 	// 5. A cancelled run publishes nothing.
@@ -156,6 +156,10 @@ func (service *benchABService) preflightArm(ctx context.Context, arm string, bin
 		MaxOutputBytes: benchABVersionOutputLimit,
 	}
 	versionResult, err := service.processRunner.Run(ctx, versionRequest)
+	// A user's cancel is not a broken binary: it gets the cancel exit code (10), not exit 9.
+	if ctx.Err() != nil {
+		return models.ABArm{}, apperrors.NewErrBenchABCancelled("", "")
+	}
 	if err != nil {
 		return models.ABArm{}, apperrors.NewErrBenchArmUnavailable(arm, absolutePath, benchABVersionRunFailure(err), err)
 	}
@@ -165,14 +169,15 @@ func (service *benchABService) preflightArm(ctx context.Context, arm string, bin
 	return models.ABArm{BinaryPath: absolutePath, Version: firstBenchABVersionLine(versionResult.Stdout)}, nil
 }
 
-// loadSortedTasks loads the tasks with S67's rules (errors come back unchanged) and sorts a copy by id.
+// loadSortedTasks loads the tasks with S67's rules and sorts a copy by id. S67's errors come back unchanged
+// and are not logged again, because S67 already logged them; only the A/B run's own refusal is logged here.
 func (service *benchABService) loadSortedTasks(request requests.BenchABRequest) ([]models.BenchTask, error) {
 	loadedTasks, err := service.benchRunner.LoadBenchTasks(request.TaskDirectory, request.Filter)
 	if err != nil {
 		return nil, err
 	}
 	if err := guardBenchABTasksSelected(loadedTasks, request); err != nil {
-		return nil, err
+		return nil, service.logABFailure("", err)
 	}
 	sortedTasks := append([]models.BenchTask{}, loadedTasks...)
 	sort.Slice(sortedTasks, func(first int, second int) bool {
@@ -221,7 +226,7 @@ func (service *benchABService) newABResult(request requests.BenchABRequest, base
 }
 
 // runAllPairs runs every pair through RunBounded. Each job writes only its own pair slot, so no lock is needed.
-// It returns S67's ErrInvalidInput when any arm's options were refused (R21).
+// It returns S67's ErrInvalidInput when any arm's options were refused (R21); S67 already logged it.
 func (service *benchABService) runAllPairs(ctx context.Context, request requests.BenchABRequest, result *models.ABResult, tasks []models.BenchTask) ([]benchABPairRuns, error) {
 	pairRuns := make([]benchABPairRuns, len(result.Pairs))
 	jobs := []func(context.Context) error{}

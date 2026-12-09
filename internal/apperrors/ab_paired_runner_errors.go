@@ -87,6 +87,7 @@ func (e *ErrBenchABScoringFailed) ExitCode() int     { return ExitCodeInternalEr
 func (e *ErrBenchABScoringFailed) ErrorCode() string { return "ab_scoring_failed" }
 
 // ErrBenchABCancelled means the A/B run was cancelled before every arm finished.
+// RunID and ResultPath are empty when the cancel came before the run had an id (during the binary checks).
 type ErrBenchABCancelled struct {
 	RunID      string
 	ResultPath string
@@ -98,6 +99,9 @@ func NewErrBenchABCancelled(runID string, resultPath string) error {
 }
 
 func (e *ErrBenchABCancelled) Error() string {
+	if e.RunID == "" {
+		return "A/B run was cancelled before any task ran"
+	}
 	return fmt.Sprintf("A/B run %s was cancelled; result: %s", e.RunID, e.ResultPath)
 }
 

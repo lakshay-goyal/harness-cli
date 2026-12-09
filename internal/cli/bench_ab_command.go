@@ -57,7 +57,12 @@ func newBenchABCommand(benchABService services.BenchABService) *cobra.Command {
 		},
 	}
 	abCommand.SetFlagErrorFunc(benchABFlagError)
+	addBenchABFlags(abCommand, &request, &printAsJSON)
+	return abCommand
+}
 
+// addBenchABFlags registers the flags of `forge bench ab`; they fill the request and the --json switch.
+func addBenchABFlags(abCommand *cobra.Command, request *requests.BenchABRequest, printAsJSON *bool) {
 	flags := abCommand.Flags()
 	flags.StringVar(&request.BaselineBinary, "baseline", "", "the Forge binary to compare against (required)")
 	flags.StringVar(&request.CandidateBinary, "candidate", "", "the Forge binary that wants to ship (required)")
@@ -66,8 +71,7 @@ func newBenchABCommand(benchABService services.BenchABService) *cobra.Command {
 	flags.StringVar(&request.OutputDirectory, "out", services.DefaultBenchOutputDirectory, "output folder, relative to the project folder")
 	flags.DurationVar(&request.TaskTimeout, "task-timeout", services.DefaultBenchTaskTimeout, "longest time one task may run, 1m to 6h")
 	flags.IntVar(&request.Workers, "workers", requests.DefaultBenchABWorkers, "how many pairs run at once, 1 to 8")
-	flags.BoolVar(&printAsJSON, "json", false, "print the result as JSON")
-	return abCommand
+	flags.BoolVar(printAsJSON, "json", false, "print the result as JSON")
 }
 
 // benchABFlagError turns a flag Cobra cannot parse (e.g. --workers many) into bad input (exit 2).

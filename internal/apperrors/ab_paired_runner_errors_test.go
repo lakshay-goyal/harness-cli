@@ -70,6 +70,13 @@ func TestABErrorsHaveExitCodesAndMessages(t *testing.T) {
 			expectedMessage:  "A/B run " + abPairedRunnerTestRunID + " was cancelled; result: " + abPairedRunnerTestResultPath,
 		},
 		{
+			name:             "cancelled before the run had an id",
+			err:              NewErrBenchABCancelled("", ""),
+			expectedCode:     "ab_cancelled",
+			expectedExitCode: ExitCodeCancelled,
+			expectedMessage:  "A/B run was cancelled before any task ran",
+		},
+		{
 			name:             "saving the result failed",
 			err:              NewErrSavingABResult(abPairedRunnerTestCause),
 			expectedCode:     "ab_result_save_failed",
