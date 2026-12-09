@@ -188,8 +188,12 @@ export class IdempotencyStore {
       if (state === "begun" && request.replay === "unsafe") {
         throw unresolvedError(request.key, record);
       }
-      // 5. Record the intent durably. A replay appends its own begun record, because begin refuses a begun key.
-      this.appendRecord(request.key, "begun", request, undefined);
+      // 5. Record the intent durably. A safe replay appends its own begun record, because begin refuses a begun key.
+      if (state === "begun") {
+        this.appendRecord(request.key, "begun", request, undefined);
+      } else {
+        this.begin(request.key, request);
+      }
       // 6. Run the effect; a refused request (status 400–499) releases the key.
       const outcome = await this.runEffect(request, effect);
       // 7. Record the outcome, so a later run skips the effect.
@@ -209,19 +213,21 @@ export class IdempotencyStore {
       return await effect();
     } catch (effectError) {
       if (isRefusedRequest(effectError)) {
-        this.releaseAfterRefusal(request);
+        this.releaseAfterRefusal(request, effectError as object);
       }
       throw effectError;
     }
   }
 
   // releaseAfterRefusal appends a released record. If that write fails the key stays begun, which is the safe side,
-  // and the connector error is what the caller must see, so the write error is not thrown.
-  private releaseAfterRefusal(request: PerformOnceRequest): void {
+  // and the connector error is what the caller must see, so the write error is not thrown. It is kept on the
+  // connector error as releaseWriteError instead, so a later "unresolved" can be traced back to the disk fault.
+  private releaseAfterRefusal(request: PerformOnceRequest, refusalError: object): void {
     try {
       this.appendRecord(request.key, "released", request, undefined);
-    } catch {
+    } catch (releaseWriteError) {
       // The key stays begun: an unsafe node then stops with "unresolved" instead of posting twice.
+      attachReleaseWriteError(refusalError, releaseWriteError);
     }
   }
 
@@ -318,6 +324,16 @@ function isRefusedRequest(thrown: unknown): boolean {
   }
   const status = thrown.status;
   return Number.isInteger(status) && (status as number) >= lowestRefusalStatus && (status as number) <= highestRefusalStatus;
+}
+
+// attachReleaseWriteError adds the failed release write to the connector error as a non-enumerable
+// releaseWriteError property. The connector error stays the same object, so it is still the one rethrown (R12).
+// An error that cannot take a new property is left as it is, because the connector error must never be replaced.
+function attachReleaseWriteError(refusalError: object, releaseWriteError: unknown): void {
+  if (!Object.isExtensible(refusalError) || Object.hasOwn(refusalError, "releaseWriteError")) {
+    return;
+  }
+  Object.defineProperty(refusalError, "releaseWriteError", { value: releaseWriteError, enumerable: false, writable: true, configurable: true });
 }
 
 // idempotencyStorePath returns <stateDirectory>/idempotency.jsonl, the log live runs share (D10).
