@@ -19,8 +19,8 @@ DTO or exit code. S46 (`forge build`) will call it, and S42 runs the tests.
   `NodeKindsWithTestFiles`, and the feature function `GenerateNodeTests`. Below it, in call order: the plan building
   and rendering helpers, the plan structs, `resolveFixtureEntry`, `parsePlanAssert`, `boundInputSchemas`, the eight
   generators (`newNodeTestGenerators`), and the trigger windows (`buildTriggerWindows`, `findZoneOffsetChanges`).
-- `internal/services/test_generation_service_guards.go`: nil spec, store and templates, safe node ids, and when the
-  workflow trigger gets its own test.
+- `internal/services/test_generation_service_guards.go`: nil spec, store and templates, a template for every kind, the
+  workflow trigger and the support modules, safe node ids, and when the workflow trigger gets its own test.
 - Goldens: `internal/services/test_generation_service_golden/{x_posting,all_kinds}/` plus `files.txt`. Support files are
   compared with the embedded assets, so the goldens do not store them.
 
@@ -36,10 +36,22 @@ DTO or exit code. S46 (`forge build`) will call it, and S42 runs the tests.
   with the R08 text, so it is never skipped.
 - Fixtures: a bare name (`^[a-z0-9][a-z0-9_-]{0,63}$`) or a clean path under `tests/fixtures/` ending `.json`. Anything
   else fails its test with the §4.4 text.
-- Error-path outcomes follow the §4.7 table. A promise that resolves where the table expects a rejection fails.
+- `NewTestGenerationService` refuses a template tree with no template under `kinds/<kind>/` for any kind of
+  `NodeKindsWithTestFiles()`, or nothing under `workflow_trigger/` or `support/`. The result is `ErrRenderingTemplate` naming
+  the folder, so a wrongly wired file system fails at startup instead of generating no tests.
+- Error-path outcomes follow the §4.7 table. A promise that resolves where the table expects a rejection fails. With
+  `retry.max: 0`, a failure that `retry.on` lists (S34 fills in 429, 5xx and timeout when `on` is left out) rejects with
+  S26's `RetryExhaustedError` after 1 call. Its `lastError` must be the mapped error of the "not retryable" column, with
+  that column's status.
+- An action definition without a connector or operation (S34 always sets both) gets one failing test,
+  `action node <id> has no connector or operation`.
 - Trigger expectations come from Go's `internal/cron` in the reference year 2027. There is one window 36 h either side of
   each UTC-offset change, plus 2027-01-31, 2027-02-27 and 2027-12-31 from local midnight. Each window stores its count and
   first 50 instants.
+- A schedule or poll trigger without `tz` is tested in the zone S34 compiled into `src/workflow.ts`, which is the intent's
+  `owner_timezone` (S34 R22). Go reads it from the `export const trigger: WorkflowTrigger = {…};` line in `out`. When
+  `src/workflow.ts` or that line is missing, the zone stays blank and the trigger test fails with the blank-zone text. A
+  file that cannot be read, or a trigger line that is not JSON, gives `ErrWritingCompiledProject` naming `src/workflow.ts`.
 - Stale test files from a removed node are not deleted. Build cleanup belongs to S46.
 
 **Data on disk (in the compiled project)**

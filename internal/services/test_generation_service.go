@@ -30,6 +30,7 @@ const (
 	maximumFixtureNameLength  = 64
 	workflowTriggerTestPath   = "tests/nodes/_trigger.test.ts"
 	fixtureRoot               = "tests/fixtures/"
+	compiledWorkflowPath      = "src/workflow.ts"
 )
 
 // Template folders inside assets.NodeTestTemplateDirectory: one folder per kind, the workflow trigger, and the
@@ -61,6 +62,8 @@ var (
 	assertTextPattern    = regexp.MustCompile(`^'[^']*'$`)
 	assertNumberPattern  = regexp.MustCompile(`^-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?$`)
 	assertKeywordLiteral = map[string]bool{"true": true, "false": true, "null": true}
+	// compiledTriggerPattern finds the trigger JSON in the line S34's workflow.ts.tmpl writes.
+	compiledTriggerPattern = regexp.MustCompile(`(?m)^export const trigger: WorkflowTrigger = (\{.*\});$`)
 )
 
 // TestGenerationService writes the L1 node tests of a workflow spec into a compiled project (PRD §10.2).
@@ -153,6 +156,9 @@ func NewTestGenerationService(templateFiles fs.FS, logger *slog.Logger) (TestGen
 	if err := renderer.discoverFolder(assets.NodeTestTemplateDirectory); err != nil {
 		return nil, err
 	}
+	if err := guardNodeTestTemplatesPresent(renderer.templatePaths); err != nil {
+		return nil, err
+	}
 	return &testGenerationService{renderer: renderer, generators: newNodeTestGenerators(), logger: logger}, nil
 }
 
@@ -185,30 +191,77 @@ func (service *testGenerationService) GenerateNodeTests(spec *models.WorkflowSpe
 	if err := guardNodeTestInput(spec, out); err != nil {
 		return nil, err
 	}
-	// 2. Build one plan per node that has a generator, the workflow trigger plan, and the fixture stubs.
+	// 2. A schedule or poll trigger without tz is tested in the zone S34 compiled into src/workflow.ts.
+	spec, err := specWithCompiledTriggerZone(spec, out)
+	if err != nil {
+		return nil, service.logWriteFailure(err)
+	}
+	// 3. Build one plan per node that has a generator, the workflow trigger plan, and the fixture stubs.
 	nodePlans, stubs := service.buildNodePlans(spec)
-	// 3. Render every test file and copy the support modules, all in memory.
+	// 4. Render every test file and copy the support modules, all in memory.
 	renderedFiles, err := service.renderNodeTestFiles(nodePlans, spec)
 	if err != nil {
 		return nil, err
 	}
-	// 4. Two outputs on one path is an error; nothing has been written yet.
+	// 5. Two outputs on one path is an error; nothing has been written yet.
 	if err := guardOneSourcePerOutputPath(renderedFiles); err != nil {
 		return nil, err
 	}
-	// 5. Fixture stubs that already exist are kept: the user fills them in.
+	// 6. Fixture stubs that already exist are kept: the user fills them in.
 	keptStubPaths, err := findExistingStubs(stubs, out)
 	if err != nil {
 		return nil, service.logWriteFailure(err)
 	}
-	// 6. Write every test file, support file and missing stub, in byte order of path.
+	// 7. Write every test file, support file and missing stub, in byte order of path.
 	if err := writeNodeTestFiles(renderedFiles, stubs, keptStubPaths, out); err != nil {
 		return nil, service.logWriteFailure(err)
 	}
-	// 7. List every path the suite uses and log only the counts.
+	// 8. List every path the suite uses and log only the counts.
 	paths := listNodeTestPaths(renderedFiles, stubs)
 	service.logger.Info("node tests generated", "nodes", len(nodePlans), "files", len(paths), "kept", len(keptStubPaths))
 	return paths, nil
+}
+
+// specWithCompiledTriggerZone returns the spec with the time zone S34 compiled for a schedule or poll trigger that has
+// no tz. S34 falls back to the intent's owner_timezone (S34 R22), which this service is not given, so it reads the
+// zone from src/workflow.ts. A trigger with tz, a webhook or manual trigger, or a project without a compiled trigger
+// zone is returned unchanged; a blank zone then stays the plan's problem (R18). The caller's spec is never changed.
+func specWithCompiledTriggerZone(spec *models.WorkflowSpec, out storage.FileStore) (*models.WorkflowSpec, error) {
+	if !isTimedTrigger(spec.Trigger.Type) || strings.TrimSpace(spec.Trigger.Timezone) != "" {
+		return spec, nil
+	}
+	compiledZone, err := readCompiledTriggerZone(out)
+	if err != nil {
+		return nil, err
+	}
+	if compiledZone == "" {
+		return spec, nil
+	}
+	specWithZone := *spec
+	specWithZone.Trigger.Timezone = compiledZone
+	return &specWithZone, nil
+}
+
+// readCompiledTriggerZone returns the time_zone of the trigger line S34 writes into src/workflow.ts, or "" when the
+// file or the line is missing. A file that cannot be read, or a trigger line that is not JSON, is an error that
+// names the file.
+func readCompiledTriggerZone(out storage.FileStore) (string, error) {
+	content, err := out.ReadFile(compiledWorkflowPath)
+	if errors.Is(err, fs.ErrNotExist) {
+		return "", nil
+	}
+	if err != nil {
+		return "", apperrors.NewErrWritingCompiledProject(compiledWorkflowPath, err)
+	}
+	match := compiledTriggerPattern.FindSubmatch(content)
+	if match == nil {
+		return "", nil
+	}
+	var compiledTrigger typeScriptTrigger
+	if err := json.Unmarshal(match[1], &compiledTrigger); err != nil {
+		return "", apperrors.NewErrWritingCompiledProject(compiledWorkflowPath, err)
+	}
+	return strings.TrimSpace(compiledTrigger.TimeZone), nil
 }
 
 // buildNodePlans runs the generator of every node kind that has one, in spec node order, and collects the stubs.
@@ -460,7 +513,8 @@ func mutantFixtureStub(nodeID string, name string) fixtureStub {
 }
 
 // indentedStubJSON writes a stub as two-space JSON with a trailing newline. A stub holds only ids, names and
-// nulls, which always encode, so the "null" fallback cannot be reached.
+// nulls, which always encode. If encoding ever failed, the stub would be "null": the case or mutant test then fails
+// naming the file because inputs is not a JSON object (R14, R16), so the failure stays visible in L1 (fail closed).
 func indentedStubJSON(stub any) []byte {
 	encoded, err := json.MarshalIndent(stub, "", "  ")
 	if err != nil {

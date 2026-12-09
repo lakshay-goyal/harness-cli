@@ -227,3 +227,15 @@ func TestBoundInputSchemasOfANodeWithoutInputsIsAnEmptyObject(t *testing.T) {
 		t.Errorf("expected {}, got %s (%v)", encoded, err)
 	}
 }
+
+// A stub that cannot be encoded becomes "null", which the generated case and mutant tests reject as not a JSON
+// object, so the failure stays visible instead of writing a stub that passes.
+func TestTestGenerationStubJSONFallsBackToNullWhenEncodingFails(t *testing.T) {
+	unencodableStub := map[string]any{"inputs": make(chan int)}
+
+	content := indentedStubJSON(unencodableStub)
+
+	if string(content) != "null\n" {
+		t.Errorf("expected the null fallback, got %q", content)
+	}
+}

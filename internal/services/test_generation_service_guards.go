@@ -3,8 +3,10 @@ package services
 import (
 	"fmt"
 	"io/fs"
+	"strings"
 
 	"harness_cli/internal/apperrors"
+	"harness_cli/internal/assets"
 	"harness_cli/internal/models"
 	"harness_cli/internal/storage"
 )
@@ -33,6 +35,34 @@ func guardTemplateFilesGiven(templateFiles fs.FS) error {
 		return apperrors.NewErrInvalidInput("templateFiles", "the node test templates are missing")
 	}
 	return nil
+}
+
+// guardNodeTestTemplatesPresent refuses a template tree without a template for every kind of NodeKindsWithTestFiles,
+// for the workflow trigger, or without any support module. A wrongly wired file system or a removed template would
+// otherwise render no test for those nodes and let "all L1 tests generated" pass with nothing tested.
+func guardNodeTestTemplatesPresent(templatePaths []string) error {
+	requiredFolders := []string{}
+	for _, kind := range NodeKindsWithTestFiles() {
+		requiredFolders = append(requiredFolders, nodeTestKindsFolder+"/"+kind)
+	}
+	requiredFolders = append(requiredFolders, nodeTestWorkflowTriggerFolder, nodeTestSupportFolder)
+	for _, requiredFolder := range requiredFolders {
+		folderPath := assets.NodeTestTemplateDirectory + "/" + requiredFolder
+		if !templateFolderHasFiles(templatePaths, folderPath) {
+			return apperrors.NewErrRenderingTemplate(folderPath, fs.ErrNotExist)
+		}
+	}
+	return nil
+}
+
+// templateFolderHasFiles reports whether at least one template path lies inside the folder.
+func templateFolderHasFiles(templatePaths []string, folderPath string) bool {
+	for _, templatePath := range templatePaths {
+		if strings.HasPrefix(templatePath, folderPath+"/") {
+			return true
+		}
+	}
+	return false
 }
 
 // specHasTriggerNode reports whether one of the spec's nodes is a trigger node.
