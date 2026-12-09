@@ -330,6 +330,87 @@ func TestGenerateNodeTestsWritesWorkflowTriggerTestOnlyWithoutTriggerNode(t *tes
 	}
 }
 
+// testGenerationAllKindsWithoutTriggerZone returns the all-kinds spec whose schedule trigger has no tz, so S34
+// compiles it in the intent's owner_timezone.
+func testGenerationAllKindsWithoutTriggerZone() *models.WorkflowSpec {
+	spec := testGenerationAllKindsSpec()
+	spec.Trigger.Timezone = ""
+	return spec
+}
+
+// testGenerationTriggerPlanOf reads the plan of the all-kinds trigger node out of tests/nodes/start.test.ts.
+func testGenerationTriggerPlanOf(t *testing.T, outputStore storage.FileStore) *planTrigger {
+	t.Helper()
+
+	content := testGenerationReadFile(t, outputStore, "tests/nodes/start.test.ts")
+	plan := testGenerationPlanFromTestFile(t, content, "describeTriggerNode", ", nodeModule, workflow.trigger);")
+	if plan.Trigger == nil {
+		t.Fatalf("expected a trigger plan in\n%s", content)
+	}
+	return plan.Trigger
+}
+
+// A schedule trigger without tz is tested in the zone S34 compiled into src/workflow.ts (the intent's
+// owner_timezone); without a compiled workflow the blank zone stays the plan's problem (R18).
+func TestGenerateNodeTestsUsesTheCompiledZoneForATriggerWithoutTz(t *testing.T) {
+	t.Run("compiled with the owner zone", func(t *testing.T) {
+		spec := testGenerationAllKindsWithoutTriggerZone()
+		outputStore := storage.NewMemoryFileStore()
+		if _, err := newRealTypeScriptTargetForTest(t).Compile(spec, testutil.NewJobSearchIntent(), outputStore); err != nil {
+			t.Fatalf("expected the spec to compile, got %v", err)
+		}
+
+		_, err := newTestGenerationServiceForTest(t).GenerateNodeTests(spec, outputStore)
+
+		if err != nil {
+			t.Fatalf("expected no error, got %v", err)
+		}
+		triggerPlan := testGenerationTriggerPlanOf(t, outputStore)
+		if triggerPlan.TimeZone != "Europe/Berlin" || triggerPlan.Problem != "" || len(triggerPlan.Windows) == 0 {
+			t.Errorf("expected Europe/Berlin windows and no problem, got zone %q, problem %q, %d windows", triggerPlan.TimeZone, triggerPlan.Problem, len(triggerPlan.Windows))
+		}
+		if spec.Trigger.Timezone != "" {
+			t.Errorf("expected the caller's spec unchanged, got tz %q", spec.Trigger.Timezone)
+		}
+	})
+	t.Run("no compiled workflow", func(t *testing.T) {
+		outputStore := storage.NewMemoryFileStore()
+
+		_, err := newTestGenerationServiceForTest(t).GenerateNodeTests(testGenerationAllKindsWithoutTriggerZone(), outputStore)
+
+		if err != nil {
+			t.Fatalf("expected no error, got %v", err)
+		}
+		if triggerPlan := testGenerationTriggerPlanOf(t, outputStore); triggerPlan.Problem != blankTriggerZoneText {
+			t.Errorf("expected the blank zone problem, got %q", triggerPlan.Problem)
+		}
+	})
+	t.Run("trigger line is not JSON", func(t *testing.T) {
+		outputStore := storage.NewMemoryFileStore()
+		if err := outputStore.WriteFile(compiledWorkflowPath, []byte("export const trigger: WorkflowTrigger = {broken};\n")); err != nil {
+			t.Fatalf("could not write %s: %v", compiledWorkflowPath, err)
+		}
+
+		paths, err := newTestGenerationServiceForTest(t).GenerateNodeTests(testGenerationAllKindsWithoutTriggerZone(), outputStore)
+
+		var writingError *apperrors.ErrWritingCompiledProject
+		if !errors.As(err, &writingError) || writingError.Path != compiledWorkflowPath || apperrors.ExitCodeFor(err) != apperrors.ExitCodeInternalError {
+			t.Fatalf("expected ErrWritingCompiledProject naming %s with exit 1, got %v", compiledWorkflowPath, err)
+		}
+		if paths != nil {
+			t.Errorf("expected no paths on error, got %v", paths)
+		}
+	})
+	t.Run("src/workflow.ts cannot be read", func(t *testing.T) {
+		paths, err := newTestGenerationServiceForTest(t).GenerateNodeTests(testGenerationAllKindsWithoutTriggerZone(), testutil.FailingFileStore{})
+
+		testGenerationExpectWritingError(t, err, compiledWorkflowPath)
+		if paths != nil {
+			t.Errorf("expected no paths on error, got %v", paths)
+		}
+	})
+}
+
 // T15 (R05, R06, E05, E11): an existing fixture stub, with real inputs or even corrupt, is kept byte for byte, never
 // written, and still listed; a missing one is written.
 func TestGenerateNodeTestsKeepsExistingFixtureStubs(t *testing.T) {
@@ -392,6 +473,17 @@ func testGenerationTestTemplatesWith(path string, content string) fstest.MapFS {
 	return templateFiles
 }
 
+// testGenerationTestTemplatesWithout returns the small template tree without every file under one folder.
+func testGenerationTestTemplatesWithout(folder string) fstest.MapFS {
+	templateFiles := testGenerationTestTemplates()
+	for templatePath := range templateFiles {
+		if strings.HasPrefix(templatePath, assets.NodeTestTemplateDirectory+"/"+folder) {
+			delete(templateFiles, templatePath)
+		}
+	}
+	return templateFiles
+}
+
 // testGenerationExpectRenderingError fails the test unless err is ErrRenderingTemplate (exit 1) naming the template.
 func testGenerationExpectRenderingError(t *testing.T, err error, templatePath string) {
 	t.Helper()
@@ -408,13 +500,35 @@ func testGenerationExpectRenderingError(t *testing.T, err error, templatePath st
 	}
 }
 
-// T16 (R04, R24, E08, E09, E16): a template that does not parse stops NewTestGenerationService; a template that
+// T16 (R04, R24, E08, E09, E16): a template that does not parse, or a missing kind, workflow trigger or support
+// folder, stops NewTestGenerationService; a template that
 // fails when executed, or two outputs on one path, stop GenerateNodeTests with ErrRenderingTemplate and nothing
 // written. The small templates themselves work.
 func TestGenerateNodeTestsFailsOnTemplateErrorsAndWritesNothing(t *testing.T) {
 	checkTemplate := "kinds/check/tests/nodes/NODE_ID.test.ts.tmpl"
 	_, parseError := NewTestGenerationService(testGenerationTestTemplatesWith(checkTemplate, "run(<% .PlanJSON"), testutil.DiscardLogger())
 	testGenerationExpectRenderingError(t, parseError, checkTemplate)
+
+	missingFolderCases := []struct {
+		name          string
+		templateFiles fstest.MapFS
+		namedFolder   string
+	}{
+		{name: "kind template missing", templateFiles: testGenerationTestTemplatesWithout("kinds/check/"), namedFolder: "kinds/check"},
+		{name: "workflow trigger template missing", templateFiles: testGenerationTestTemplatesWithout("workflow_trigger/"), namedFolder: "workflow_trigger"},
+		{name: "support modules missing", templateFiles: testGenerationTestTemplatesWithout("support/"), namedFolder: "support"},
+		{name: "wrong file system wired", templateFiles: fstest.MapFS{"typescript/project/src/main.ts": {Data: []byte("main();\n")}}, namedFolder: "kinds/action"},
+	}
+	for _, missingFolderCase := range missingFolderCases {
+		t.Run(missingFolderCase.name, func(t *testing.T) {
+			service, err := NewTestGenerationService(missingFolderCase.templateFiles, testutil.DiscardLogger())
+
+			testGenerationExpectRenderingError(t, err, assets.NodeTestTemplateDirectory+"/"+missingFolderCase.namedFolder)
+			if service != nil {
+				t.Errorf("expected no service, got %v", service)
+			}
+		})
+	}
 
 	testCases := []struct {
 		name          string

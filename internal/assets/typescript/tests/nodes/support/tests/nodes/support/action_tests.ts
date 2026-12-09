@@ -40,6 +40,8 @@ export interface ExpectedOutcome {
   errorName?: string;
   status?: number;
   idempotencyReason?: string;
+  lastErrorName?: string;
+  lastErrorStatus?: number;
   calls: number;
   minimumAdvanceMilliseconds: number;
 }
@@ -75,9 +77,12 @@ function isWrite(definition: NodeDefinition): boolean {
 
 // expectedErrorPathOutcome is the §4.7 table: what one failure followed by a success must lead to.
 export function expectedErrorPathOutcome(definition: NodeDefinition, failure: FailureName): ExpectedOutcome {
-  const retryable = definition.retry.maxRetries > 0 && isRetryableError(sampleErrorFor(failure), definition.retry.retryOn);
-  if (!retryable) {
+  if (!isRetryableError(sampleErrorFor(failure), definition.retry.retryOn)) {
     return rejectionWithoutRetry(failure);
+  }
+  // With retry.max 0, S26 withRetry gives up on a retryable failure at once and wraps it (E16).
+  if (definition.retry.maxRetries === 0) {
+    return retryExhaustedAfterOneCall(failure);
   }
   // 5xx and timeouts leave the key begun, so an unsafe write is never sent again (S27 R10–R12).
   if (isWrite(definition) && definition.replay === "unsafe" && failure !== "429") {
@@ -96,6 +101,13 @@ function rejectionWithoutRetry(failure: FailureName): ExpectedOutcome {
     return { resolves: false, errorName: "MalformedResponseError", calls: 1, minimumAdvanceMilliseconds: 0 };
   }
   return { resolves: false, errorName: "ConnectorError", status: Number(failure), calls: 1, minimumAdvanceMilliseconds: 0 };
+}
+
+// retryExhaustedAfterOneCall is a retryable failure under retry.max 0: S26 withRetry throws RetryExhaustedError
+// whose lastError is the mapped error of the "not retryable" column.
+function retryExhaustedAfterOneCall(failure: FailureName): ExpectedOutcome {
+  const lastError = rejectionWithoutRetry(failure);
+  return { resolves: false, errorName: "RetryExhaustedError", lastErrorName: lastError.errorName, lastErrorStatus: lastError.status, calls: 1, minimumAdvanceMilliseconds: 0 };
 }
 
 // failureFixture is the fixture that answers one call with the failure.
@@ -147,10 +159,11 @@ async function runAndCapture(run: () => Promise<unknown>): Promise<RunOutcome> {
 export function describeActionNode(plan: NodeTestPlan, nodeModule: NodeModule, schemas: Record<string, Record<string, unknown>>): void {
   const definition = nodeModule.definition;
   describeUnsupportedActionAsserts(plan);
+  // S34 always compiles uses into connector and operation, so a definition without them is broken: fail closed.
   if (definition.connector === undefined || definition.operation === undefined) {
-    test("contract: passes its inputs on", async () => {
-      const testContext = createTestContext(definition, { mode: "simulate" });
-      assert.deepEqual(await nodeModule.run(testContext.context, testContext.inputs), testContext.inputs);
+    const message = `action node ${definition.id} has no connector or operation`;
+    test(message, () => {
+      assert.fail(message);
     });
     return;
   }
@@ -240,6 +253,18 @@ function expectOutcome(expected: ExpectedOutcome, outcome: RunOutcome, failure: 
   }
   if (expected.idempotencyReason !== undefined) {
     assert.equal(error.reason, expected.idempotencyReason, `error path ${failure}: expected reason ${expected.idempotencyReason}`);
+  }
+  if (expected.lastErrorName !== undefined) {
+    expectLastError(expected, outcome.error, failure);
+  }
+}
+
+// expectLastError checks the error a RetryExhaustedError gave up on: its class and, for a ConnectorError, its status.
+function expectLastError(expected: ExpectedOutcome, error: unknown, failure: FailureName): void {
+  const lastError = (error as { lastError?: { name?: string; status?: number } }).lastError;
+  assert.equal(lastError?.name, expected.lastErrorName, `error path ${failure}: expected the retry to give up on ${expected.lastErrorName}, got ${describeError(lastError)}`);
+  if (expected.lastErrorStatus !== undefined) {
+    assert.equal(lastError?.status, expected.lastErrorStatus, `error path ${failure}: expected the retry to give up on status ${expected.lastErrorStatus}`);
   }
 }
 
