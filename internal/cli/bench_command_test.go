@@ -179,6 +179,8 @@ func TestBenchRunCommandPrintsSummaryBeforeInfraError(t *testing.T) {
 	summaryPath := ".forge-bench/runs/" + benchRunCommandRunID + "/run.json"
 	cancelledRun := benchRunCommandExampleRun()
 	cancelledRun.Status = models.BenchRunStatusCancelled
+	cancelledRun.Tasks[1] = models.BenchTaskRun{TaskID: "social-weekly-post", Status: models.BenchTaskStatusCancelled, ExitCode: -1}
+	cancelledRun.Counts = models.BenchRunCounts{Completed: 1, Cancelled: 1}
 	testCases := []struct {
 		name             string
 		run              *models.BenchRun
@@ -186,6 +188,7 @@ func TestBenchRunCommandPrintsSummaryBeforeInfraError(t *testing.T) {
 		expectedExitCode int
 		expectedMessage  string
 		expectSummary    bool
+		expectedTaskLine string // "" = do not check a task line; runs of spaces are made single
 	}{
 		{
 			name:             "infra failure",
@@ -202,6 +205,7 @@ func TestBenchRunCommandPrintsSummaryBeforeInfraError(t *testing.T) {
 			expectedExitCode: apperrors.ExitCodeCancelled,
 			expectedMessage:  "bench run " + benchRunCommandRunID + " was cancelled; see " + summaryPath,
 			expectSummary:    true,
+			expectedTaskLine: "social-weekly-post cancelled - 0s",
 		},
 		{
 			name:             "no run",
@@ -230,6 +234,9 @@ func TestBenchRunCommandPrintsSummaryBeforeInfraError(t *testing.T) {
 			}
 			if !testCase.expectSummary && result.Stdout != "" {
 				t.Errorf("expected no summary without a run, got %q", result.Stdout)
+			}
+			if testCase.expectedTaskLine != "" && !strings.Contains(strings.Join(benchRunCommandNormalisedLines(result.Stdout), "\n"), testCase.expectedTaskLine) {
+				t.Errorf("expected the task line %q, got %q", testCase.expectedTaskLine, result.Stdout)
 			}
 		})
 	}

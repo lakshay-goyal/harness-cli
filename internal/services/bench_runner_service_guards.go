@@ -61,7 +61,7 @@ func (service *benchRunnerService) guardBenchRunOptions(options models.BenchRunO
 		return apperrors.NewErrInvalidInput(benchFieldParallel, fmt.Sprintf("must be between 1 and %d", MaxBenchParallelism))
 	}
 	if options.TaskTimeout < MinBenchTaskTimeout || options.TaskTimeout > MaxBenchTaskTimeout {
-		return apperrors.NewErrInvalidInput(benchFieldTaskTimeout, "must be between 1m and 6h")
+		return apperrors.NewErrInvalidInput(benchFieldTaskTimeout, fmt.Sprintf("must be between %s and %s", MinBenchTaskTimeout, MaxBenchTaskTimeout))
 	}
 	if err := guardBenchFilter(options.Filter); err != nil {
 		return err

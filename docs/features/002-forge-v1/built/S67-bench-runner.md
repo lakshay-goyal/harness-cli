@@ -30,7 +30,7 @@ Results: .forge-bench/runs/run-20261128T090000-0a1b2c/run.json
   `CountBenchEventLines`, `ClassifyBenchTaskOutcome`, `BenchInfraBlockedTasks` (for S66's `InfraBlockedTasks`),
   `BenchRunFilePath(out, runID)`.
 - `repositories.NewBenchRunRepository(projectFileStore)`: `BenchRunExists`, `SaveBenchRun`, `FindBenchRun`
-  (`fs.ErrNotExist` when missing, `*apperrors.ErrUnsupportedBenchRunVersion` for any version other than 1),
+  (`fs.ErrNotExist` when missing, `*apperrors.ErrUnsupportedBenchRunVersion` with `Supported` = 1 for any other version),
   `SaveBenchTaskRun`, `SaveBenchPersona`, `SaveBenchTaskOutput`, `SaveBenchTaskMarkers`; `BenchRunFolder`, `BenchTaskFolder`.
 
 ## Files by layer
@@ -61,7 +61,17 @@ Results: .forge-bench/runs/run-20261128T090000-0a1b2c/run.json
   `stdout.jsonl`, `task.json` or the final `run.json` is logged, the final `run.json` is still tried, and the first
   failure (in task order) is returned as `ErrSavingBenchRun` (exit 1), which beats exit 9 and 10.
 - Final status: `cancelled` (run context cancelled or any task cancelled; exit 10) › `incomplete` (any
-  `error_infra`; exit 9) › `completed` (exit 0). Tasks `RunBounded` never started are recorded `cancelled`, exit -1.
+  `error_infra`; exit 9) › `completed` (exit 0). Tasks `RunBounded` never started go through the same per-task
+  step with the cancelled context: `cancelled`, exit -1, empty `stdout.jsonl` and `stderr.log`, `task.json` and one
+  `bench task ended` Info line, exactly like a task cancelled just before its child would start.
+- Known gap (review F03): on a timeout or cancel, S18's `ProcessRunner.Run` returns an empty `ProcessResult`, so a
+  timed-out task saves an **empty** `stdout.jsonl` and `event_lines` 0 today, not "stdout so far" (E25, §4.2 example).
+  Fixing it needs S18 to return the buffered output with the timeout error (a follow-up spec outside S67's Owns cell).
+- Gates (review F10): the runner passes each task's persona file unchanged; the persona `gates:` block
+  (`models.Persona.Gates`, S59) is how a bench run approves `sign_intent` / `design_pick` / `accept`. A child that
+  still stops at a gate exits 5, which D08 counts as `completed` (a scorable outcome for S66).
+- A bad task file found while listing (no task id yet) is `ErrInvalidBenchTask` named by its file path; every logged
+  failure carries `run_id` and, for an invalid task, `task_id`.
 
 ## Data on disk
 Under the project folder: `<out>/runs/<run-id>/run.json`, and per task `<task-id>/{task.json, persona.yaml,

@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"harness_cli/internal/adapters"
+	"harness_cli/internal/apperrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/repositories"
 )
@@ -196,19 +197,22 @@ func ClassifyBenchTaskOutcome(runContextError error, runError error, result adap
 }
 
 // classifyBenchExitCode applies rows 5 to 10 of the §4.4 table to a child that exited by itself.
+// Forge outcomes (finished, gate not approved, check failed, blocked, refused, its own budget abort) are scorable;
+// the rest mean the child or the runner broke (D08).
 func classifyBenchExitCode(result adapters.ProcessResult) (models.BenchTaskStatus, models.BenchInfraReason) {
 	switch result.ExitCode {
-	case 0, 5, 6, 7, 8, 10:
+	case apperrors.ExitCodeSuccess, apperrors.ExitCodeGateNotPassed, apperrors.ExitCodeCheckFailed,
+		apperrors.ExitCodeBlocked, apperrors.ExitCodePolicyRefused, apperrors.ExitCodeCancelled:
 		lines, wellFormed := CountBenchEventLines(result.Stdout)
 		if lines >= 1 && wellFormed {
 			return models.BenchTaskStatusCompleted, models.BenchInfraReasonNone
 		}
 		return models.BenchTaskStatusErrorInfra, models.BenchInfraReasonMalformedOutput
-	case 1:
+	case apperrors.ExitCodeInternalError:
 		return models.BenchTaskStatusErrorInfra, models.BenchInfraReasonInternalError
-	case 9:
+	case apperrors.ExitCodeDependencyUnavailable:
 		return models.BenchTaskStatusErrorInfra, models.BenchInfraReasonDependencyUnavailable
-	case 2, 3, 4:
+	case apperrors.ExitCodeInvalidInput, apperrors.ExitCodeNotFound, apperrors.ExitCodeConflict:
 		return models.BenchTaskStatusErrorInfra, models.BenchInfraReasonHarnessError
 	}
 	return models.BenchTaskStatusErrorInfra, models.BenchInfraReasonCrashed
