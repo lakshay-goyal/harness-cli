@@ -690,3 +690,96 @@ func TestIntentCommandKeepsShowAndValidate(t *testing.T) {
 		}
 	}
 }
+
+// S45 T01 (R01, R02): the App builds the eight wave 5 services.
+func TestNewAppWithDependenciesBuildsWaveFiveServices(t *testing.T) {
+	t.Setenv("FORGE_CORE", "scripted")
+
+	application, err := app.NewAppWithDependencies(config.Config{}, storage.NewMemoryFileStore(), storage.NewMemoryFileStore(), testutil.DiscardLogger())
+
+	if err != nil {
+		t.Fatalf("expected no error, got %v", err)
+	}
+	if application.GapService == nil || application.DesignService == nil || application.TestGenerationService == nil ||
+		application.LLMEvalService == nil || application.TrajectoryEvalService == nil || application.L1RunnerService == nil ||
+		application.EdgeTestService == nil || application.SimulationService == nil {
+		t.Errorf("a wave 5 service is nil: %+v", application)
+	}
+}
+
+// S45 T15 (E13): a broken core setting makes the builder model fall back, and start-up still works.
+func TestNewAppWithDependenciesBuildsWaveFiveServicesWithABrokenCoreSetting(t *testing.T) {
+	t.Setenv("FORGE_CORE", "nope")
+
+	application, err := app.NewAppWithDependencies(config.Config{}, storage.NewMemoryFileStore(), storage.NewMemoryFileStore(), testutil.DiscardLogger())
+
+	if err != nil {
+		t.Fatalf("expected the wave 5 wiring not to fail start-up, got %v", err)
+	}
+	if application.LLMEvalService == nil || application.SimulationService == nil {
+		t.Errorf("expected the LLM eval and simulation services, got %+v", application)
+	}
+}
+
+// S45 T02 (R03): gaps, gaps decide, design, design pick, diff and simulate are registered.
+func TestRootCommandRegistersWaveFiveCommands(t *testing.T) {
+	rootCommand := NewRootCommand(newTestApp(t))
+
+	for _, path := range [][]string{{"gaps"}, {"gaps", "decide"}, {"design"}, {"design", "pick"}, {"diff"}, {"simulate"}} {
+		found, _, err := rootCommand.Find(path)
+		wantName := path[len(path)-1]
+		if err != nil || found == nil || found.Name() != wantName {
+			t.Fatalf("expected command %q for path %v, got %v (error %v)", wantName, path, found, err)
+		}
+	}
+	decideCommand, _, _ := rootCommand.Find([]string{"gaps", "decide"})
+	if decideCommand.Parent() == nil || decideCommand.Parent().Name() != "gaps" {
+		t.Errorf("expected decide to be a child of gaps, got parent %v", decideCommand.Parent())
+	}
+	pickCommand, _, _ := rootCommand.Find([]string{"design", "pick"})
+	if pickCommand.Parent() == nil || pickCommand.Parent().Name() != "design" {
+		t.Errorf("expected pick to be a child of design, got parent %v", pickCommand.Parent())
+	}
+}
+
+// S45 T25 (E35): design has exactly one pick child and the root has exactly one command of each wave 5 name.
+func TestRootCommandRegistersEachWaveFiveCommandOnce(t *testing.T) {
+	rootCommand := NewRootCommand(newTestApp(t))
+
+	rootNameCounts := map[string]int{}
+	for _, child := range rootCommand.Commands() {
+		rootNameCounts[child.Name()]++
+	}
+	for _, name := range []string{"gaps", "design", "diff", "simulate"} {
+		if rootNameCounts[name] != 1 {
+			t.Errorf("expected exactly one root command %q, got %d", name, rootNameCounts[name])
+		}
+	}
+	designCommand, _, _ := rootCommand.Find([]string{"design"})
+	pickCount := 0
+	for _, child := range designCommand.Commands() {
+		if child.Name() == "pick" {
+			pickCount++
+		}
+	}
+	if pickCount != 1 {
+		t.Errorf("expected exactly one pick child of design, got %d", pickCount)
+	}
+}
+
+// S45 T03 (R03): the wave 4 commands still resolve after wave 5 is added.
+func TestWaveFourCommandsStillRegisteredAfterWaveFive(t *testing.T) {
+	rootCommand := NewRootCommand(newTestApp(t))
+
+	for _, path := range [][]string{{"intake"}, {"intent", "sign"}, {"compile"}} {
+		found, _, err := rootCommand.Find(path)
+		wantName := path[len(path)-1]
+		if err != nil || found == nil || found.Name() != wantName {
+			t.Errorf("expected command %q for path %v, got %v (error %v)", wantName, path, found, err)
+		}
+	}
+	_, _, err := rootCommand.Find([]string{"gaps"})
+	if err != nil {
+		t.Errorf("gaps must resolve for T03 to be meaningful: %v", err)
+	}
+}
