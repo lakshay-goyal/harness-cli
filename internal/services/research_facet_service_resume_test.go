@@ -607,3 +607,116 @@ func TestRunFacetsRecoversStagedOutputsAfterTheProgressSaveFails(t *testing.T) {
 	}
 	researchFacetRequireAllAppended(t, fixture.memoryStore)
 }
+
+// researchFacetSeedInterruptedAppend leaves the state of a crash during the append: legal is appending with
+// planned ids C1–C5, every other facet is appended, and claims.jsonl holds C1–C3. The legal staged output
+// carries stagedRunID and stagedClaimCount claims; a stagedClaimCount of 0 means no staged file at all.
+func researchFacetSeedInterruptedAppend(t *testing.T, fixture *researchFacetTestFixture, stagedRunID string, stagedClaimCount int) {
+	t.Helper()
+	plannedIDs := researchFacetClaimIDRange(1, 5)
+	progress := researchFacetPendingProgress()
+	for _, facet := range researchFacetTestOrder() {
+		researchFacetSetRecord(progress, models.FacetRecord{Facet: facet, Status: models.FacetStatusAppended, Attempts: 1, RunID: researchFacetOldRunIDOther})
+	}
+	researchFacetSetRecord(progress, models.FacetRecord{Facet: models.ClaimFacetLegal, Status: models.FacetStatusAppending, Attempts: 1, RunID: researchFacetOldRunIDLegal, ClaimCount: 5, PlannedClaimIDs: plannedIDs})
+	researchFacetSeedProgress(t, fixture.memoryStore, progress)
+	if stagedClaimCount > 0 {
+		researchFacetSeedOutput(t, fixture.memoryStore, models.ClaimFacetLegal, stagedRunID, stagedClaimCount)
+	}
+	claimsInFile := researchFacetStagedClaims(models.ClaimFacetLegal, 3)
+	for index := range claimsInFile {
+		claimsInFile[index].ID = plannedIDs[index]
+	}
+	researchFacetSeedClaims(t, fixture, claimsInFile)
+}
+
+// T45
+func TestRunFacetsRefusesAStagedOutputThatDoesNotMatchTheInterruptedAppend(t *testing.T) {
+	testCases := []struct {
+		name             string
+		stagedRunID      string
+		stagedClaimCount int
+	}{
+		{name: "staged output of another run", stagedRunID: researchFacetOldRunIDOther, stagedClaimCount: 5},
+		{name: "fewer staged claims than planned ids", stagedRunID: researchFacetOldRunIDLegal, stagedClaimCount: 3},
+		{name: "more staged claims than planned ids", stagedRunID: researchFacetOldRunIDLegal, stagedClaimCount: 6},
+	}
+
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			fixture := newResearchFacetTestFixture()
+			researchFacetSeedInterruptedAppend(t, fixture, testCase.stagedRunID, testCase.stagedClaimCount)
+			claimsBefore := researchFacetReadText(t, fixture.memoryStore, researchFacetClaimsPath)
+			progressBefore := researchFacetReadText(t, fixture.memoryStore, researchFacetProgressPath)
+
+			_, err := fixture.runFacets()
+
+			researchFacetRequireCorrupt(t, err, researchFacetOutputPath(models.ClaimFacetLegal))
+			if claimsAfter := researchFacetReadText(t, fixture.memoryStore, researchFacetClaimsPath); claimsAfter != claimsBefore {
+				t.Errorf("expected claims.jsonl unchanged, got %q", claimsAfter)
+			}
+			if progressAfter := researchFacetReadText(t, fixture.memoryStore, researchFacetProgressPath); progressAfter != progressBefore {
+				t.Error("expected facets.json unchanged")
+			}
+			if fixture.core.totalCalls() != 0 {
+				t.Errorf("expected no agent call, got %d", fixture.core.totalCalls())
+			}
+		})
+	}
+}
+
+// T46
+func TestRunFacetsWithAMissingStagedOutputReturnsLoadingError(t *testing.T) {
+	t.Run("an appending facet without its staged output", func(t *testing.T) {
+		fixture := newResearchFacetTestFixture()
+		researchFacetSeedInterruptedAppend(t, fixture, researchFacetOldRunIDLegal, 0)
+		claimsBefore := researchFacetReadText(t, fixture.memoryStore, researchFacetClaimsPath)
+
+		_, err := fixture.runFacets()
+
+		researchFacetRequireLoading(t, err, researchFacetOutputPath(models.ClaimFacetLegal))
+		if claimsAfter := researchFacetReadText(t, fixture.memoryStore, researchFacetClaimsPath); claimsAfter != claimsBefore {
+			t.Errorf("expected claims.jsonl unchanged, got %q", claimsAfter)
+		}
+		researchFacetRequireStatus(t, researchFacetRequireProgress(t, fixture.memoryStore), models.ClaimFacetLegal, models.FacetStatusAppending)
+	})
+
+	t.Run("a staged facet without its staged output", func(t *testing.T) {
+		fixture := newResearchFacetTestFixture()
+		progress := researchFacetPendingProgress()
+		researchFacetSetRecord(progress, models.FacetRecord{Facet: models.ClaimFacetLegal, Status: models.FacetStatusStaged, Attempts: 1, RunID: researchFacetOldRunIDLegal, ClaimCount: 2})
+		researchFacetSeedProgress(t, fixture.memoryStore, progress)
+
+		_, err := fixture.runFacets()
+
+		researchFacetRequireLoading(t, err, researchFacetOutputPath(models.ClaimFacetLegal))
+		if researchFacetFileExists(t, fixture.memoryStore, researchFacetClaimsPath) {
+			t.Error("expected no claim to be appended")
+		}
+		if fixture.core.callsFor(models.ClaimFacetLegal) != 0 {
+			t.Errorf("expected legal not to run again, got %d runs", fixture.core.callsFor(models.ClaimFacetLegal))
+		}
+	})
+}
+
+// T47
+func TestRunFacetsKeepsTheInterruptedAppendWhenAppendingFails(t *testing.T) {
+	fixture := newResearchFacetTestFixture()
+	researchFacetSeedInterruptedAppend(t, fixture, researchFacetOldRunIDLegal, 5)
+	claimsBefore := researchFacetReadText(t, fixture.memoryStore, researchFacetClaimsPath)
+	fixture.fileStore = facetAppendFailingStore{FileStore: fixture.memoryStore}
+
+	_, err := fixture.runFacets()
+
+	var savingError *apperrors.ErrSavingResearch
+	if !errors.As(err, &savingError) || savingError.FileName != researchFacetClaimsPath || !errors.Is(err, testutil.ErrDiskFull) {
+		t.Fatalf("expected ErrSavingResearch for claims.jsonl keeping the disk error, got %T: %v", err, err)
+	}
+	if claimsAfter := researchFacetReadText(t, fixture.memoryStore, researchFacetClaimsPath); claimsAfter != claimsBefore {
+		t.Errorf("expected claims.jsonl unchanged, got %q", claimsAfter)
+	}
+	researchFacetRequireStatus(t, researchFacetRequireProgress(t, fixture.memoryStore), models.ClaimFacetLegal, models.FacetStatusAppending)
+	if fixture.core.totalCalls() != 0 {
+		t.Errorf("expected no agent call, got %d", fixture.core.totalCalls())
+	}
+}

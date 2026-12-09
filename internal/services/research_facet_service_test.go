@@ -1157,6 +1157,24 @@ func TestResetFacetsReturnsStorageFailures(t *testing.T) {
 		}
 	})
 
+	t.Run("a staged output cannot be deleted", func(t *testing.T) {
+		fixture := newResearchFacetTestFixture()
+		researchFacetSeedProgress(t, fixture.memoryStore, researchFacetPendingProgress())
+		researchFacetSeedOutput(t, fixture.memoryStore, models.ClaimFacetLegal, researchFacetOldRunIDLegal, 1)
+		fixture.fileStore = facetDeleteFailingStore{FileStore: fixture.memoryStore, failPath: researchFacetOutputPath(models.ClaimFacetLegal)}
+
+		err := fixture.service().ResetFacets()
+
+		var savingError *apperrors.ErrSavingFacetProgress
+		if !errors.As(err, &savingError) || !errors.Is(err, testutil.ErrDiskFull) {
+			t.Fatalf("expected ErrSavingFacetProgress keeping the disk error, got %v", err)
+		}
+		expectedPrefix := "could not save research/facets.json and research/facet_outputs: "
+		if !strings.HasPrefix(err.Error(), expectedPrefix) {
+			t.Errorf("expected the message to name the staged output folder, got %q", err.Error())
+		}
+	})
+
 	t.Run("claims cannot be replaced", func(t *testing.T) {
 		fixture := newResearchFacetTestFixture()
 		fixture.fileStore = facetWriteFailingStore{FileStore: fixture.memoryStore, failPath: researchFacetClaimsPath}
@@ -1293,5 +1311,77 @@ func TestNewResearchRunIDHasTheContractFormat(t *testing.T) {
 	researchFacetRequireErrorCode(t, internalError, apperrors.ExitCodeInternalError, "research_internal_error")
 	if internalError.Error() != "research failed (run_id): disk full" || !errors.Is(internalError, testutil.ErrDiskFull) {
 		t.Errorf("unexpected internal error %q", internalError.Error())
+	}
+}
+
+// T48
+func TestFacetRunKeepsTaskErrorsThatAreNotCancels(t *testing.T) {
+	longError := errors.New(strings.Repeat("é", 300))
+	testCases := []struct {
+		name           string
+		taskError      error
+		expectedCode   string
+		expectedReason string
+	}{
+		{name: "no error", taskError: nil},
+		{name: "skipped after a cancel", taskError: context.Canceled},
+		{name: "skipped after the parent deadline", taskError: context.DeadlineExceeded},
+		{name: "a nil task", taskError: ErrNilTask, expectedCode: "adapter_error", expectedReason: ErrNilTask.Error()},
+		{name: "a long error is cut to 200 runes", taskError: longError, expectedCode: "adapter_error", expectedReason: strings.Repeat("é", 200)},
+	}
+
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			run := &facetRun{facet: models.ClaimFacetLegal}
+
+			run.recordTaskError(testCase.taskError)
+
+			if run.result.failureCode != testCase.expectedCode || run.result.failureReason != testCase.expectedReason {
+				t.Errorf("expected code %q reason %q, got code %q reason %q",
+					testCase.expectedCode, testCase.expectedReason, run.result.failureCode, run.result.failureReason)
+			}
+		})
+	}
+}
+
+// T49
+func TestGuardAllFacetsStagedOrAppendedRefusesHalfAResearchRun(t *testing.T) {
+	testCases := []struct {
+		name             string
+		legalStatus      string
+		expectedRejected bool
+	}{
+		{name: "all staged", legalStatus: models.FacetStatusStaged},
+		{name: "staged and appended", legalStatus: models.FacetStatusAppended},
+		{name: "one pending facet", legalStatus: models.FacetStatusPending, expectedRejected: true},
+		{name: "one running facet", legalStatus: models.FacetStatusRunning, expectedRejected: true},
+		{name: "one failed facet", legalStatus: models.FacetStatusFailed, expectedRejected: true},
+	}
+
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			progress := researchFacetPendingProgress()
+			for _, facet := range researchFacetTestOrder() {
+				researchFacetSetRecord(progress, models.FacetRecord{Facet: facet, Status: models.FacetStatusStaged})
+			}
+			researchFacetSetRecord(progress, models.FacetRecord{Facet: models.ClaimFacetLegal, Status: testCase.legalStatus})
+
+			err := guardAllFacetsStagedOrAppended(progress)
+
+			if !testCase.expectedRejected {
+				if err != nil {
+					t.Fatalf("expected no error, got %v", err)
+				}
+				return
+			}
+			var internalError *apperrors.ErrResearchInternal
+			if !errors.As(err, &internalError) || internalError.Reason != "facets_not_staged" {
+				t.Fatalf("expected ErrResearchInternal with reason facets_not_staged, got %T: %v", err, err)
+			}
+			researchFacetRequireErrorCode(t, err, apperrors.ExitCodeInternalError, "research_internal_error")
+			if !strings.Contains(err.Error(), "facet legal is "+testCase.legalStatus) {
+				t.Errorf("expected the message to name legal and its status, got %q", err.Error())
+			}
+		})
 	}
 }
