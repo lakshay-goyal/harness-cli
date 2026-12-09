@@ -22,7 +22,7 @@ const l1TestFilePath = "tests/nodes/publish.test.ts"
 const l1PassingReport = `<testsuites><testcase name="works"/></testsuites>`
 
 // fakeL1NodeRunner is an adapters.NodeRunner that answers from canned results.
-// It records calls without a lock, so tests that read calls must use one worker.
+// It records calls only when recordRuns is true (no lock), so use that with one worker only.
 type fakeL1NodeRunner struct {
 	version        string
 	versionError   error
@@ -30,13 +30,16 @@ type fakeL1NodeRunner struct {
 	runError       error
 	onRun          func()
 	onCheckVersion func()
+	recordRuns     bool
 	runRequests    []adapters.NodeRunRequest
 	versionCalls   int
 }
 
 // Run returns the canned result of the file named by the last argument.
 func (runner *fakeL1NodeRunner) Run(ctx context.Context, request adapters.NodeRunRequest) (adapters.NodeRunResult, error) {
-	runner.runRequests = append(runner.runRequests, request)
+	if runner.recordRuns {
+		runner.runRequests = append(runner.runRequests, request)
+	}
 	if runner.onRun != nil {
 		runner.onRun()
 	}
@@ -76,6 +79,7 @@ func l1RunnerWithFile(t *testing.T, stdout string, exitCode int, settings NodeTe
 	}
 	fakeRunner := &fakeL1NodeRunner{
 		version:       "v22.18.0",
+		recordRuns:    true,
 		resultsByPath: map[string]adapters.NodeRunResult{l1TestFilePath: {ExitCode: exitCode, Stdout: []byte(stdout)}},
 	}
 	return NewNodeTestFileRunner(fakeRunner, fileStore, settings), fakeRunner
@@ -106,8 +110,11 @@ func TestRunTestFileStartsNodeWithTheJUnitReporterInTheProjectRoot(t *testing.T)
 	if request.Directory != "memory://" || !reflect.DeepEqual(request.Arguments, wantArguments) || request.Environment != nil {
 		t.Errorf("request = %+v", request)
 	}
-	if request.Timeout != 5*time.Minute || request.Timeout != DefaultNodeTestFileTimeout {
+	if request.Timeout != DefaultNodeTestFileTimeout {
 		t.Errorf("default timeout = %v", request.Timeout)
+	}
+	if DefaultNodeTestFileTimeout != 5*time.Minute {
+		t.Errorf("DefaultNodeTestFileTimeout = %v, want 5m", DefaultNodeTestFileTimeout)
 	}
 	if !reflect.DeepEqual(NodeTestArguments(l1TestFilePath), wantArguments) {
 		t.Errorf("NodeTestArguments = %v", NodeTestArguments(l1TestFilePath))
@@ -124,7 +131,7 @@ func TestRunTestFileStartsNodeWithTheJUnitReporterInTheProjectRoot(t *testing.T)
 
 // T06 (R12, E08): a missing file is unknown and node is not started.
 func TestRunTestFileWithoutTheFileReturnsUnknownAndStartsNothing(t *testing.T) {
-	fakeRunner := &fakeL1NodeRunner{}
+	fakeRunner := &fakeL1NodeRunner{recordRuns: true}
 	nodeTestFileRunner := NewNodeTestFileRunner(fakeRunner, storage.NewMemoryFileStore(), NodeTestFileRunnerSettings{})
 
 	result, err := nodeTestFileRunner.RunTestFile(context.Background(), l1TestFilePath)
@@ -143,7 +150,7 @@ func TestRunTestFileWithoutTheFileReturnsUnknownAndStartsNothing(t *testing.T) {
 
 // T07 (R12, E27): a FileExists error is error_infra and node is not started.
 func TestRunTestFileReturnsErrorInfraWhenFileCheckFails(t *testing.T) {
-	fakeRunner := &fakeL1NodeRunner{}
+	fakeRunner := &fakeL1NodeRunner{recordRuns: true}
 	fileStore := existsErrorFileStore{MemoryFileStore: storage.NewMemoryFileStore()}
 	nodeTestFileRunner := NewNodeTestFileRunner(fakeRunner, fileStore, NodeTestFileRunnerSettings{})
 
@@ -177,6 +184,30 @@ func TestRunTestFileReturnsErrorInfraWhenNodeDoesNotFinish(t *testing.T) {
 	}
 }
 
+// T08 (R22): a long Run error is cut like every other failure message.
+func TestRunTestFileCutsALongRunErrorMessage(t *testing.T) {
+	nodeTestFileRunner, fakeRunner := l1RunnerWithFile(t, "", 0, NodeTestFileRunnerSettings{})
+	fakeRunner.runError = errors.New(strings.Repeat("x", 3000))
+
+	result, err := nodeTestFileRunner.RunTestFile(context.Background(), l1TestFilePath)
+
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	longMessage := result.Failures[0].Message
+	if utf8.RuneCountInString(longMessage) != MaxFailureMessageRunes || !strings.HasSuffix(longMessage, "…") {
+		t.Errorf("message has %d runes", utf8.RuneCountInString(longMessage))
+	}
+}
+
+// The default settings carry the documented values (S45 wiring relies on them).
+func TestDefaultNodeTestFileRunnerSettingsHoldTheDocumentedValues(t *testing.T) {
+	want := NodeTestFileRunnerSettings{Timeout: 5 * time.Minute, MaxReportBytes: 16 << 20}
+	if DefaultNodeTestFileRunnerSettings() != want {
+		t.Errorf("settings = %+v", DefaultNodeTestFileRunnerSettings())
+	}
+}
+
 // T09 (R13, R10): a done context gives the context error and an empty result.
 func TestRunTestFileReturnsTheContextErrorWhenCancelled(t *testing.T) {
 	cancelledContext, cancel := context.WithCancel(context.Background())
@@ -186,8 +217,8 @@ func TestRunTestFileReturnsTheContextErrorWhenCancelled(t *testing.T) {
 	if !errors.Is(err, context.Canceled) || !reflect.DeepEqual(result, models.NodeResult{}) {
 		t.Errorf("before run: result = %+v, err = %v", result, err)
 	}
-	if len(fakeRunner.runRequests) > 1 {
-		t.Errorf("Run called %d times", len(fakeRunner.runRequests))
+	if len(fakeRunner.runRequests) != 0 {
+		t.Errorf("node started on a cancelled context: Run called %d times", len(fakeRunner.runRequests))
 	}
 
 	midContext, midCancel := context.WithCancel(context.Background())
@@ -287,17 +318,19 @@ func TestRunTestFileCombinesCasesIntoStatusFailuresAndMetrics(t *testing.T) {
 		{"no cases", `<testsuites/>`, models.CheckStatusUnknown, nil, []string{"report lists no tests"}},
 	}
 	for _, testRow := range testRows {
-		nodeTestFileRunner, _ := l1RunnerWithFile(t, testRow.report, 0, NodeTestFileRunnerSettings{})
-		fileResult, _ := nodeTestFileRunner.RunTestFile(context.Background(), l1TestFilePath)
-		if fileResult.Status != testRow.wantStatus {
-			t.Errorf("%s: status = %q, want %q", testRow.name, fileResult.Status, testRow.wantStatus)
-		}
-		if testRow.wantMetrics != nil && !reflect.DeepEqual(fileResult.Metrics, testRow.wantMetrics) {
-			t.Errorf("%s: metrics = %v, want %v", testRow.name, fileResult.Metrics, testRow.wantMetrics)
-		}
-		if !reflect.DeepEqual(l1FailureMessages(fileResult), testRow.wantMessages) {
-			t.Errorf("%s: messages = %v, want %v", testRow.name, l1FailureMessages(fileResult), testRow.wantMessages)
-		}
+		t.Run(testRow.name, func(t *testing.T) {
+			nodeTestFileRunner, _ := l1RunnerWithFile(t, testRow.report, 0, NodeTestFileRunnerSettings{})
+			fileResult, _ := nodeTestFileRunner.RunTestFile(context.Background(), l1TestFilePath)
+			if fileResult.Status != testRow.wantStatus {
+				t.Errorf("status = %q, want %q", fileResult.Status, testRow.wantStatus)
+			}
+			if testRow.wantMetrics != nil && !reflect.DeepEqual(fileResult.Metrics, testRow.wantMetrics) {
+				t.Errorf("metrics = %v, want %v", fileResult.Metrics, testRow.wantMetrics)
+			}
+			if !reflect.DeepEqual(l1FailureMessages(fileResult), testRow.wantMessages) {
+				t.Errorf("messages = %v, want %v", l1FailureMessages(fileResult), testRow.wantMessages)
+			}
+		})
 	}
 	nodeTestFileRunner, _ := l1RunnerWithFile(t, `<testsuites>`+failCase+`</testsuites>`, 1, NodeTestFileRunnerSettings{})
 	fileResult, _ := nodeTestFileRunner.RunTestFile(context.Background(), l1TestFilePath)

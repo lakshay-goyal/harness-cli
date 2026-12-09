@@ -235,11 +235,11 @@ func describeStderr(stderr []byte) string {
 	return " (stderr: " + string(stderrRunes) + ")"
 }
 
-// nodeResultWithFailure returns a result with one status and one failure.
+// nodeResultWithFailure returns a result with one status and one failure (the message is cut when too long).
 func nodeResultWithFailure(status models.CheckStatus, assertion string, message string) models.NodeResult {
 	return models.NodeResult{
 		Status:   status,
-		Failures: []models.CheckFailure{{Assertion: assertion, Message: message}},
+		Failures: []models.CheckFailure{{Assertion: assertion, Message: cutFailureMessage(message)}},
 	}
 }
 

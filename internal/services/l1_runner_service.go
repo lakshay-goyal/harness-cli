@@ -88,7 +88,7 @@ func (service *l1RunnerService) RunNodeTests(ctx context.Context, nodeIDs []stri
 		return models.LayerResult{}, err
 	}
 	if len(selectedNodes) == 0 {
-		return models.LayerResult{Status: models.CheckStatusUnknown, Notes: []string{noNodesNote}}, nil
+		return service.buildLayerWithoutNodes(), nil
 	}
 
 	// 4. Ask node for its version once. When node is missing, every node is error_infra.
@@ -107,6 +107,13 @@ func (service *l1RunnerService) RunNodeTests(ctx context.Context, nodeIDs []stri
 	layer := buildL1Layer(nodeResults, nodeVersion)
 	service.logLayerFinished(layer)
 	return layer, nil
+}
+
+// buildLayerWithoutNodes returns the unknown layer of a spec without nodes and logs it.
+func (service *l1RunnerService) buildLayerWithoutNodes() models.LayerResult {
+	layer := models.LayerResult{Status: models.CheckStatusUnknown, Notes: []string{noNodesNote}}
+	service.logLayerFinished(layer)
+	return layer
 }
 
 // specPath returns the configured spec path or the default one.
@@ -166,34 +173,46 @@ func nodeUnavailableResults(nodes []models.SpecNode, versionError error) []model
 	return nodeResults
 }
 
+// l1NodeTask runs the test file of one node and keeps the result.
+type l1NodeTask struct {
+	service *l1RunnerService
+	node    models.SpecNode
+	result  models.NodeResult
+}
+
+// run runs the node's test file. It returns an error only when ctx is done.
+func (task *l1NodeTask) run(ctx context.Context) error {
+	fileResult, err := task.service.testFileRunner.RunTestFile(ctx, NodeTestFilePath(task.node.ID))
+	if err != nil {
+		return err
+	}
+	task.result = attachNodeIdentity(fileResult, task.node)
+	return nil
+}
+
 // runNodeTestFiles runs one test file per node and returns the results in the order of nodes.
 // It returns the context's error when the run is cancelled.
 func (service *l1RunnerService) runNodeTestFiles(ctx context.Context, nodes []models.SpecNode) ([]models.NodeResult, error) {
-	nodeResults := make([]models.NodeResult, len(nodes))
-	tasks := []func(context.Context) error{}
-	for nodeIndex, node := range nodes {
-		tasks = append(tasks, service.buildNodeTask(node, &nodeResults[nodeIndex]))
+	nodeTasks := []*l1NodeTask{}
+	taskFunctions := []func(context.Context) error{}
+	for _, node := range nodes {
+		task := &l1NodeTask{service: service, node: node}
+		nodeTasks = append(nodeTasks, task)
+		taskFunctions = append(taskFunctions, task.run)
 	}
 
-	taskErrors := RunBounded(ctx, tasks, service.workerLimit())
+	taskErrors := RunBounded(ctx, taskFunctions, service.workerLimit())
 	for _, taskError := range taskErrors {
 		if taskError != nil {
 			return nil, taskError
 		}
 	}
-	return nodeResults, nil
-}
 
-// buildNodeTask returns the task that runs one node's test file and stores the result in resultSlot.
-func (service *l1RunnerService) buildNodeTask(node models.SpecNode, resultSlot *models.NodeResult) func(context.Context) error {
-	return func(taskContext context.Context) error {
-		fileResult, err := service.testFileRunner.RunTestFile(taskContext, NodeTestFilePath(node.ID))
-		if err != nil {
-			return err
-		}
-		*resultSlot = attachNodeIdentity(fileResult, node)
-		return nil
+	nodeResults := []models.NodeResult{}
+	for _, task := range nodeTasks {
+		nodeResults = append(nodeResults, task.result)
 	}
+	return nodeResults, nil
 }
 
 // workerLimit returns the configured number of workers, or the default when it is below 1.
