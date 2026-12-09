@@ -34,18 +34,18 @@ func NewSpecDiffService() SpecDiffService {
 
 // Texts the diff, the impact and the plan use.
 const (
-	addedNodeReason       = "added"
-	removedNodeReasonText = "input from removed node "
-	findingPathAdded      = "added"
-	findingPathRemoved    = "removed"
-	findingPathEdge       = "edge"
-	findingPathAutonomy   = "autonomy"
-	findingPathClaim      = "claim"
-	schemaFieldPathPrefix = "schemas."
-	claimReferencePrefix  = "research://claims/"
-	mcpUsesPrefix         = "mcp:"
-	changeArrow           = " → "
-	absentFieldText       = "(none)"
+	addedNodeReason              = "added"
+	removedNodeReasonText        = "input from removed node "
+	findingPathAdded             = "added"
+	findingPathRemoved           = "removed"
+	findingPathEdge              = "edge"
+	findingPathAutonomy          = "autonomy"
+	findingPathClaim             = "claim"
+	schemaFieldPathPrefix        = "schemas."
+	specDiffClaimReferencePrefix = "research://claims/"
+	mcpUsesPrefix                = "mcp:"
+	changeArrow                  = " → "
+	absentFieldText              = "(none)"
 )
 
 // SpecDiffIsEmpty reports whether nothing changed, caller-set AutonomyChange and ChangedClaims included.
