@@ -1,0 +1,261 @@
+{
+  "name": "supported-kinds",
+  "nodes": [
+    {
+      "id": "2d616d1a-0e57-b83f-09e5-3d97da2505e3",
+      "name": "Trigger",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        250,
+        300
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "supported-kinds",
+        "responseMode": "onReceived"
+      },
+      "webhookId": "44b28073-d15d-1344-9ac8-1ff861dec67d",
+      "notes": "n8n serves this path only while the workflow is active"
+    },
+    {
+      "id": "fe6f7973-09da-f7bc-fc29-f0a55bc0d4ba",
+      "name": "fetch",
+      "type": "n8n-nodes-base.twitter",
+      "typeVersion": 2,
+      "position": [
+        500,
+        300
+      ],
+      "parameters": {},
+      "credentials": {
+        "twitterOAuth2Api": {
+          "id": null,
+          "name": "forge x"
+        }
+      },
+      "notes": "choose the read_timeline operation of x in n8n"
+    },
+    {
+      "id": "8fd1618e-80b8-47b8-6efb-fabc91c5f907",
+      "name": "crm",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        750,
+        300
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": ""
+      },
+      "notes": "set the URL and authentication for hubspot/create_contact in n8n\ndata egress list not enforced by n8n: api.hubapi.com"
+    },
+    {
+      "id": "bd1c76c4-bbce-de4b-1c04-666a40d60212",
+      "name": "draft",
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.4,
+      "position": [
+        1000,
+        300
+      ],
+      "parameters": {
+        "promptType": "define",
+        "text": "Use the Forge prompt prompts/draft.md@2 here."
+      },
+      "notes": "paste the prompt text of prompts/draft.md@2 into the node"
+    },
+    {
+      "id": "f508e0ba-2984-c83c-54e2-4a4038f31d7d",
+      "name": "draft model",
+      "type": "@n8n/n8n-nodes-langchain.lmChatAnthropic",
+      "typeVersion": 1.2,
+      "position": [
+        1000,
+        450
+      ],
+      "parameters": {
+        "model": "claude-sonnet-5-5"
+      },
+      "credentials": {
+        "anthropicApi": {
+          "id": null,
+          "name": "forge anthropic"
+        }
+      }
+    },
+    {
+      "id": "0c4ab275-e910-a526-f5f2-bb91131d225a",
+      "name": "guard",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1250,
+        300
+      ],
+      "parameters": {
+        "jsCode": "// Forge: write the check logic of node \"guard\" here (see spec.yaml).\nconst forgeRules = [\"a \\\"quote\\\"\\n*/ \\u003c/script\\u003e\",\"no_duplicates\"];\nthrow new Error(\"Forge: node guard is not implemented in n8n yet\");"
+      },
+      "notes": "write the check logic in the Code node; it throws until you do\non failure the spec says: stop"
+    },
+    {
+      "id": "3a76a400-432b-53bd-d5c2-003f91e09c04",
+      "name": "shape",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1500,
+        300
+      ],
+      "parameters": {
+        "jsCode": "// Forge: write the transform logic of node \"shape\" here (see spec.yaml).\nconst forgeRules = [];\nthrow new Error(\"Forge: node shape is not implemented in n8n yet\");"
+      },
+      "notes": "write the transform logic in the Code node; it throws until you do"
+    },
+    {
+      "id": "3408f517-7d67-2778-3655-cbb120a94f2b",
+      "name": "pause",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        1750,
+        300
+      ],
+      "parameters": {
+        "amount": 90,
+        "unit": "minutes"
+      }
+    },
+    {
+      "id": "9c54d79b-eebf-e53f-6446-3724fa222856",
+      "name": "approve",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        2000,
+        300
+      ],
+      "parameters": {
+        "resume": "webhook"
+      },
+      "notes": "approval: send the resume URL to slack; the spec allows 4h"
+    },
+    {
+      "id": "86655967-389e-2581-4722-29b564d7e943",
+      "name": "remember",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1,
+      "position": [
+        2250,
+        300
+      ],
+      "parameters": {},
+      "notes": "choose the data table and the operation in n8n\nidempotency key not enforced: n8n does not de-duplicate, so a retried execution can repeat this write\nretry policy not carried over: set Retry On Fail in the node settings\nrate limit research://claims/C1 not enforced by n8n"
+    }
+  ],
+  "connections": {
+    "Trigger": {
+      "main": [
+        [
+          {
+            "node": "fetch",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "approve": {
+      "main": [
+        [
+          {
+            "node": "remember",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "crm": {
+      "main": [
+        [
+          {
+            "node": "draft",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "draft": {
+      "main": [
+        [
+          {
+            "node": "guard",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "draft model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "draft",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "fetch": {
+      "main": [
+        [
+          {
+            "node": "crm",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "guard": {
+      "main": [
+        [
+          {
+            "node": "shape",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "pause": {
+      "main": [
+        [
+          {
+            "node": "approve",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "shape": {
+      "main": [
+        [
+          {
+            "node": "pause",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "timezone": "Europe/Berlin"
+  }
+}
