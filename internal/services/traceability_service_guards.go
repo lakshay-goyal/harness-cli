@@ -86,7 +86,8 @@ func firstCoverWithStatus(criterion models.TracedCriterion, status models.CheckS
 	return "", false
 }
 
-// judgeCoverStatus is the status of the criterion's holistic judge cover, or unknown when it has none.
+// judgeCoverStatus is the status of the criterion's holistic judge cover. Every built criterion has one;
+// the unknown at the end is only a defensive default, so a missing judge cover is never a pass.
 func judgeCoverStatus(criterion models.TracedCriterion) models.CheckStatus {
 	for _, cover := range criterion.Covers {
 		if cover.Kind == models.CoverKindJudge {
@@ -114,6 +115,20 @@ func hasNodeTestCover(criterion models.TracedCriterion) bool {
 		}
 	}
 	return false
+}
+
+// checkGaps re-checks every adopted or pending gap, in gap-list order. Rejected, deferred and other gaps are left out.
+func checkGaps(gapList *models.GapList, spec *models.WorkflowSpec, evidence TraceabilityEvidence) []GapCheck {
+	gapChecks := []GapCheck{}
+	for _, gap := range gapList.Gaps {
+		if gap.Decision == models.GapDecisionAdopted {
+			gapChecks = append(gapChecks, checkAdoptedGap(gap, spec, evidence))
+		}
+		if gap.Decision == models.GapDecisionPending {
+			gapChecks = append(gapChecks, checkPendingGap(gap))
+		}
+	}
+	return gapChecks
 }
 
 // checkPendingGap holds a gap the user has not decided yet as unknown.
@@ -191,7 +206,8 @@ func nodeCitesClaim(node models.SpecNode, claimID string) bool {
 func citesClaim(text, claimID string) bool {
 	reference := claimReferencePrefix + claimID
 	searchFrom := 0
-	for searchFrom <= len(text) {
+	// The loop ends when no further occurrence is found or when one stands on its own.
+	for {
 		foundAt := strings.Index(text[searchFrom:], reference)
 		if foundAt < 0 {
 			return false
@@ -202,7 +218,6 @@ func citesClaim(text, claimID string) bool {
 		}
 		searchFrom = searchFrom + foundAt + 1
 	}
-	return false
 }
 
 // continuesWithLetterOrDigit reports whether the character at the position is a letter or a digit.

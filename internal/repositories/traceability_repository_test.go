@@ -158,6 +158,7 @@ func TestFindMatrixRejectsCorruptFiles(t *testing.T) {
 		{name: "fractional version", fileContent: `{"schema_version": 1.5, "criteria": []}`},
 		{name: "negative version", fileContent: `{"schema_version": -1, "criteria": []}`},
 		{name: "version as text", fileContent: `{"schema_version": "1", "criteria": []}`},
+		{name: "newer version as text", fileContent: `{"schema_version": "2", "criteria": []}`},
 		{name: "version in exponent form", fileContent: `{"schema_version": 1e0, "criteria": []}`},
 		{name: "version too large for an int", fileContent: `{"schema_version": 99999999999999999999, "criteria": []}`},
 		{name: "criteria not a list", fileContent: `{"schema_version": 1, "criteria": "SC1"}`},

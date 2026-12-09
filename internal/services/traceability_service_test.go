@@ -494,6 +494,15 @@ func TestScoreMatrixTreatsMissingOrSkippedEvidenceAsUnknown(t *testing.T) {
 			},
 		},
 		{
+			name: "judge verdict skipped",
+			changeEvidence: func(evidence *TraceabilityEvidence) {
+				traceabilitySetJudgeVerdict(evidence, "SC1", models.CheckStatusSkipped, "")
+			},
+			expectations: []traceabilityExpectation{
+				{"SC1", "L4:holistic_judge", models.CheckStatusUnknown, models.CheckStatusUnknown, "no evidence from L4:holistic_judge"},
+			},
+		},
+		{
 			name:           "E16 no judge at all",
 			changeEvidence: func(evidence *TraceabilityEvidence) { evidence.Judge = nil },
 			expectations: []traceabilityExpectation{
@@ -762,6 +771,27 @@ func TestScoreMatrixWithoutCriteriaIsUnknownNeverPass(t *testing.T) {
 	if len(outcome.Layer.Criteria) != 0 {
 		t.Errorf("expected no criterion results, got %+v", outcome.Layer.Criteria)
 	}
+
+	// unknown is only the floor: a failing adopted gap still shows, so the layer fails closed.
+	t.Run("a failing adopted gap outranks unknown", func(t *testing.T) {
+		traceabilitySaveGaps(t, fileStore, []models.Gap{traceabilityAdoptedGap([]string{})})
+
+		outcome, err := service.ScoreMatrix(context.Background(), traceabilityPassingEvidence())
+
+		if err != nil {
+			t.Fatalf("expected no error, got %v", err)
+		}
+		if outcome.Layer.Status != models.CheckStatusFail {
+			t.Errorf("expected the layer fail, got %q", outcome.Layer.Status)
+		}
+		expectedNotes := []string{
+			"the intent has no success criteria, so nothing can be traced",
+			"adopted gap G1 cites no claim, so no node can be traced to it",
+		}
+		if strings.Join(outcome.Layer.Notes, "|") != strings.Join(expectedNotes, "|") {
+			t.Errorf("expected notes %q, got %q", expectedNotes, outcome.Layer.Notes)
+		}
+	})
 }
 
 // T15 (R15, E22): intent and spec load errors come back unchanged (exit 3) from both methods, and nothing is saved.
