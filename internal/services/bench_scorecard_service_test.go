@@ -310,6 +310,12 @@ func TestScoreRunBlocksTasksWithUnreadableArtifacts(t *testing.T) {
 		{"variant.json", func(t *testing.T, store *storage.MemoryFileStore) {
 			scorecardTestStopOnError(t, "variant", store.WriteFile("variants/a/variant.json", []byte("{")))
 		}, "unreadable:variants/a"},
+		{"lint.json", func(t *testing.T, store *storage.MemoryFileStore) {
+			scorecardTestStopOnError(t, "lint", store.WriteFile("variants/b/lint.json", []byte("{")))
+		}, "unreadable:variants/b"},
+		{"latest simulation run", func(t *testing.T, store *storage.MemoryFileStore) {
+			scorecardTestStopOnError(t, "latest", store.WriteFile("sim/latest.json", []byte("{")))
+		}, "unreadable:sim"},
 		{"report", func(t *testing.T, store *storage.MemoryFileStore) {
 			reports, err := store.ListFiles("reports")
 			scorecardTestStopOnError(t, "reports", err)
@@ -332,6 +338,100 @@ func TestScoreRunBlocksTasksWithUnreadableArtifacts(t *testing.T) {
 			}
 			scorecardTestRequireBlockedRow(t, scorecardTestFindRow(t, scorecard, scorecardTestTaskID), testCase.expectedReason)
 		})
+	}
+}
+
+// T30 (R05): when state.json cannot even be looked up, the task is blocked as unreadable:state.json and the cause is logged.
+func TestScoreRunBlocksTaskWhenStateLookupFails(t *testing.T) {
+	world := newScorecardTestWorld()
+	world.addCompleteTask(t, scorecardTestTaskID)
+	dependencies := world.dependencies()
+	dependencies.OpenTaskArtifacts = func(forgeDirectory string) ScorecardTaskArtifacts {
+		artifacts := world.openTaskArtifacts(forgeDirectory)
+		failingStore := scorecardTestExistsFailingStore{FileStore: world.taskStore(scorecardTestTaskID)}
+		artifacts.ProjectRepository = repositories.NewProjectRepository(failingStore)
+		return artifacts
+	}
+	var logBuffer bytes.Buffer
+	logger := slog.New(slog.NewTextHandler(&logBuffer, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	service := NewBenchScorecardService(dependencies, logger, testutil.FixedClock())
+
+	scorecard, err := service.ScoreRun(context.Background(), scorecardTestRequest(scorecardTestTaskID))
+
+	if err != nil {
+		t.Fatalf("expected no error, got %v", err)
+	}
+	scorecardTestRequireBlockedRow(t, scorecardTestFindRow(t, scorecard, scorecardTestTaskID), "unreadable:state.json")
+	for _, expectedText := range []string{"level=WARN", "file=state.json", "permission denied"} {
+		if !strings.Contains(logBuffer.String(), expectedText) {
+			t.Errorf("expected the log to contain %q, got:\n%s", expectedText, logBuffer.String())
+		}
+	}
+}
+
+// T30 (R05, R18): the cause of an unreadable artifact is logged as a warning with the task id and file label, and no file text.
+func TestScoreRunLogsTheCauseOfAnUnreadableArtifact(t *testing.T) {
+	world := newScorecardTestWorld()
+	world.addCompleteTask(t, scorecardTestTaskID)
+	scorecardTestStopOnError(t, "events", world.taskStore(scorecardTestTaskID).WriteFile("events.jsonl", []byte("SECRETLINE not json\n")))
+	var logBuffer bytes.Buffer
+	logger := slog.New(slog.NewTextHandler(&logBuffer, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	service := NewBenchScorecardService(world.dependencies(), logger, testutil.FixedClock())
+
+	_, err := service.ScoreRun(context.Background(), scorecardTestRequest(scorecardTestTaskID))
+
+	if err != nil {
+		t.Fatalf("expected no error, got %v", err)
+	}
+	logText := logBuffer.String()
+	for _, expectedText := range []string{"level=WARN", "unreadable artifact", "task_id=" + scorecardTestTaskID, "file=events.jsonl"} {
+		if !strings.Contains(logText, expectedText) {
+			t.Errorf("expected the log to contain %q, got:\n%s", expectedText, logText)
+		}
+	}
+	if strings.Contains(logText, "SECRETLINE") {
+		t.Errorf("the log must not hold file contents, got:\n%s", logText)
+	}
+}
+
+// T09 (R03): a task set that cannot be listed stops scoring with ErrScorecardInternal "list_tasks" (exit 1), logged, no scorecard.
+func TestScoreRunListTasksFailureReturnsInternalError(t *testing.T) {
+	world := newScorecardTestWorld()
+	world.taskRepository.listError = errors.New("permission denied")
+	var logBuffer bytes.Buffer
+	logger := slog.New(slog.NewTextHandler(&logBuffer, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	service := NewBenchScorecardService(world.dependencies(), logger, testutil.FixedClock())
+
+	scorecard, err := service.ScoreRun(context.Background(), ScoreRunRequest{RunDirectory: scorecardTestRunDirectory})
+
+	var internalError *apperrors.ErrScorecardInternal
+	if !errors.As(err, &internalError) || apperrors.ExitCodeFor(err) != 1 || !strings.Contains(err.Error(), "list_tasks") {
+		t.Fatalf("expected ErrScorecardInternal list_tasks with exit 1, got %v", err)
+	}
+	if scorecard != nil {
+		t.Errorf("expected no scorecard, got %+v", scorecard)
+	}
+	if !strings.Contains(logBuffer.String(), "level=ERROR") || !strings.Contains(logBuffer.String(), "reason=list_tasks") {
+		t.Errorf("expected an error line with reason list_tasks, got:\n%s", logBuffer.String())
+	}
+}
+
+// T17 (R03, R18): a task that cannot be loaded for a reason that is not the user's fault is logged as an error and returned.
+func TestScoreRunLoadTaskFailureIsLogged(t *testing.T) {
+	world := newScorecardTestWorld()
+	world.addCompleteTask(t, scorecardTestTaskID)
+	world.taskRepository.findErrors[scorecardTestTaskID] = errors.New("input/output error")
+	var logBuffer bytes.Buffer
+	logger := slog.New(slog.NewTextHandler(&logBuffer, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	service := NewBenchScorecardService(world.dependencies(), logger, testutil.FixedClock())
+
+	_, err := service.ScoreRun(context.Background(), scorecardTestRequest(scorecardTestTaskID))
+
+	if err == nil || !strings.Contains(err.Error(), "load_task") || apperrors.ExitCodeFor(err) != 1 {
+		t.Fatalf("expected ErrScorecardInternal load_task with exit 1, got %v", err)
+	}
+	if !strings.Contains(logBuffer.String(), "level=ERROR") || !strings.Contains(logBuffer.String(), "reason=load_task") {
+		t.Errorf("expected an error line with reason load_task, got:\n%s", logBuffer.String())
 	}
 }
 
@@ -513,6 +613,28 @@ func TestScoreRunWithoutOracleChecksHasNoOracleRate(t *testing.T) {
 	scorecardTestRequireRate(t, "oracle checks", row.OracleChecks, 0, 0)
 	scorecardTestRequireRate(t, "headline oracle success", scorecard.Headline.OracleSuccessRate, 0, 0)
 	scorecardTestRequireRate(t, "headline false pass", scorecard.Headline.FalsePassRate, 0, 0)
+}
+
+// T24 (R05, R12): a task with a simulation run but no oracle checks is scored, whatever the run window and time zone say.
+func TestScoreRunWithSimulationRunButNoOracleChecksIsScored(t *testing.T) {
+	world := newScorecardTestWorld()
+	task := world.addCompleteTask(t, scorecardTestTaskID)
+	task.StateOracle.Checks = []models.BenchOracleCheck{}
+	task.StateOracle.Window = "99d"
+	simulation := scorecardTestDefaultSimulation()
+	simulation.TimeZone = "Not/AZone"
+	scorecardTestSeedSimulation(t, world.taskStore(scorecardTestTaskID), simulation)
+
+	scorecard, err := world.newService().ScoreRun(context.Background(), scorecardTestRequest(scorecardTestTaskID))
+
+	if err != nil {
+		t.Fatalf("expected no error, got %v", err)
+	}
+	row := scorecardTestFindRow(t, scorecard, scorecardTestTaskID)
+	if row.Status != models.ScorecardTaskScored || row.FalsePass || row.OracleSuccess {
+		t.Errorf("expected a scored row without oracle success or false pass, got %+v", row)
+	}
+	scorecardTestRequireRate(t, "oracle checks", row.OracleChecks, 0, 0)
 }
 
 // scorecardServiceManyClaims seeds 16 claims: C1..C14 verified, with U1 and U2 unverified in between.
