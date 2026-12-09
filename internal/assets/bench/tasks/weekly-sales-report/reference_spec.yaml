@@ -1,0 +1,61 @@
+# ForgeBench reference workflow for weekly-sales-report (S59 §4.4). Hidden from Forge during a bench run.
+version: 1
+id: weekly-sales-report
+intent: .forge/intent.yaml
+trigger: { type: schedule, cron: "0 8 * * 1", tz: Europe/London }
+schemas:
+  WeeklySales:
+    type: object
+    required: [week_start, revenue, orders, previous_revenue, previous_orders]
+    properties:
+      week_start: { type: string, format: date }
+      revenue: { type: number }
+      orders: { type: integer }
+      previous_revenue: { type: number }
+      previous_orders: { type: integer }
+  Report:
+    type: object
+    required: [subject, body]
+    properties:
+      subject: { type: string, maxLength: 120 }
+      body: { type: string }
+  SendResult:
+    type: object
+    required: [message_id]
+    properties:
+      message_id: { type: string }
+secrets: [SHOPIFY_TOKEN, EMAIL_TOKEN]
+nodes:
+  - id: sales
+    kind: action
+    uses: mcp:shopify/list_orders
+    effects: read
+    out: { schema: WeeklySales }
+    covers: [SC1]
+  - id: summarise
+    kind: llm
+    model: tier:fast
+    prompt: prompts/weekly_report.md@1
+    in: { sales: sales.out }
+    out: { schema: Report }
+    covers: [SC2]
+  - id: privacy
+    kind: check
+    in: { report: summarise.out }
+    rules: [no_customer_personal_data]
+  - id: send
+    kind: action
+    uses: mcp:email/send_email
+    effects: external_write
+    in: { report: summarise.out }
+    out: { schema: SendResult }
+    idempotency_key: "sha256(sales.out.week_start)"
+    replay: unsafe
+    retry: { "on": ["429", "5xx"], max: 3, backoff: exponential }
+    timeout: 30s
+    covers: [SC3]
+edges:
+  - [sales, summarise]
+  - [summarise, privacy]
+  - [privacy, send]
+on_error: { notify: intent.failure_policy }

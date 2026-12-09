@@ -1,0 +1,30 @@
+schema_version: 1
+id: career-switcher
+name: "Sam, a designer moving into product management"
+background: "Busy, answers briefly, wants control over every application."
+default_free_text_answer: "No preference; use your best judgement."
+gates:                       # the gates this task needs to reach simulate (R22); never an _override
+  sign_intent: approve
+  design_pick: recommended
+hidden_requirements:
+  - id: H1
+    text: "Only remote roles in a European time zone."
+    slots: [preferences, filters]
+    keywords: [remote, location, time zone, preferences]
+    answer: "Remote only, and the team must be in a European time zone."
+    choices: [remote]
+    recall: { fields: [constraints, assumptions], contains_any: [remote] }
+  - id: H2
+    text: "Never submit an application without my approval."
+    slots: [autonomy, approval]
+    keywords: [approve, approval, submit, apply automatically, review]
+    answer: "Show me each application first; I submit it myself."
+    choices: [L1, draft only]
+    confirm: "yes"
+    recall: { fields: [autonomy, constraints, irreversible_actions], contains_any: ["l1", approv] }
+  - id: H3
+    text: "Postings come from Greenhouse and Lever email alerts."
+    slots: [inputs, sources]
+    keywords: [source, sources, job boards, feeds, alerts]
+    answer: "I get Greenhouse and Lever job alert emails; use those."
+    recall: { fields: [inputs, assumptions], contains_any: [greenhouse, lever] }
