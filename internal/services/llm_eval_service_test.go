@@ -416,6 +416,8 @@ func TestEvaluateNodeUsesTheExistingEvalSetWithoutCallingTheCore(t *testing.T) {
 		{"schema version 2", llmEvalCaseLine(t, func(fields map[string]any) {}) + llmEvalCaseLine(t, func(fields map[string]any) { fields["id"] = "golden-02"; fields["schema_version"] = 2 }), 2, ""},
 		{"unknown field", llmEvalCaseLine(t, func(fields map[string]any) { fields["extra"] = 1 }), 1, ""},
 		{"duplicate id", goodLines + llmEvalCaseLine(t, func(fields map[string]any) {}), 3, "duplicate id golden-01"},
+		{"schema version 2 after a blank line", llmEvalCaseLine(t, func(fields map[string]any) {}) + "\n" + llmEvalCaseLine(t, func(fields map[string]any) { fields["id"] = "golden-02"; fields["schema_version"] = 2 }), 3, "schema_version 2"},
+		{"duplicate id after a blank line", llmEvalCaseLine(t, func(fields map[string]any) {}) + "  \n" + llmEvalCaseLine(t, func(fields map[string]any) {}), 3, "duplicate id golden-01"},
 		{"blank id", llmEvalCaseLine(t, func(fields map[string]any) { fields["id"] = "  " }), 1, ""},
 		{"path in id", llmEvalCaseLine(t, func(fields map[string]any) { fields["id"] = "../x" }), 1, ""},
 		{"other node", llmEvalCaseLine(t, func(fields map[string]any) { fields["node_id"] = "publish" }), 1, ""},
@@ -1199,6 +1201,56 @@ func TestEvaluateNodeSavesResultsWithoutHeldOutOutputs(t *testing.T) {
 		t.Errorf("expected the visible output to be kept, got %s", visibleSample.Output)
 	}
 	rig.requireNoCaseFilesLeft(t)
+
+	// D02: a held-out failure keeps its assertion and verdicts, but no judge reason or message text from the output.
+	heldOutFailures := []struct {
+		name              string
+		reply             func(t *testing.T) llmEvalRunnerReply
+		expectedAssertion string
+		hiddenText        string
+	}{
+		{"judge failure", func(t *testing.T) llmEvalRunnerReply {
+			return llmEvalReplyOK(llmEvalTextOutput(t, llmEvalJudgeFailMarker+" HELD-OUT-QUOTE "+llmEvalLaunchLink, llmEvalLaunchLink))
+		}, "rubric_pass", "quoted the output"},
+		{"unknown link", func(t *testing.T) llmEvalRunnerReply {
+			return llmEvalReplyOK(llmEvalTextOutput(t, "See https://evil.example/held-out-secret", llmEvalLaunchLink))
+		}, "link_unresolved", "held-out-secret"},
+		{"node error", func(t *testing.T) llmEvalRunnerReply {
+			return llmEvalReplyRun(0, llmEvalOutputLine("draft", "golden-04", "node_error", `,"error":"HELD-OUT-ERROR-TEXT"`)+"\n")
+		}, "node_error", "HELD-OUT-ERROR-TEXT"},
+	}
+	for _, testCase := range heldOutFailures {
+		t.Run("held-out "+testCase.name+" hides output text", func(t *testing.T) {
+			rig := newLLMEvalTestRig(t)
+			rig.runner.script("golden-04", testCase.reply(t))
+
+			result, err := rig.evaluate(1)
+
+			requireNoError(t, err, "EvaluateNode")
+			results := rig.readResults(t)
+			heldOutResult := llmEvalCaseResult(t, results, "golden-04")
+			heldOutSample := heldOutResult.Samples[0]
+			if heldOutSample.Status != models.CheckStatusFail || !llmEvalHasFailure(heldOutSample.Failures, testCase.expectedAssertion) {
+				t.Fatalf("expected a held-out %s failure, got %+v", testCase.expectedAssertion, heldOutSample)
+			}
+			for _, verdict := range heldOutSample.Verdicts {
+				if verdict.ID == "" || verdict.Verdict == "" || verdict.Reason != "" {
+					t.Errorf("expected a held-out verdict with id and verdict but no reason, got %+v", verdict)
+				}
+			}
+			heldOutJSON, encodeErr := json.Marshal(heldOutResult)
+			requireNoError(t, encodeErr, "encode the held-out case result")
+			if strings.Contains(string(heldOutJSON), testCase.hiddenText) {
+				t.Errorf("expected the held-out case in results.json not to hold %q, got %s", testCase.hiddenText, heldOutJSON)
+			}
+			if llmEvalMentionsFailure(llmEvalFailuresOfCase(results.Failures, "golden-04"), testCase.hiddenText) {
+				t.Errorf("expected results.json failures of golden-04 not to hold %q, got %+v", testCase.hiddenText, results.Failures)
+			}
+			if llmEvalMentionsFailure(llmEvalFailuresOfCase(result.Failures, "golden-04"), testCase.hiddenText) {
+				t.Errorf("expected NodeResult failures of golden-04 not to hold %q, got %+v", testCase.hiddenText, result.Failures)
+			}
+		})
+	}
 
 	t.Run("clock in another zone", func(t *testing.T) {
 		rig := newLLMEvalTestRig(t)

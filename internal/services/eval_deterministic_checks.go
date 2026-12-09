@@ -67,6 +67,7 @@ func CheckCanaryToken(output json.RawMessage, canaryToken string) []models.Check
 }
 
 // CheckLinks fails (assertion "link_unresolved") for each output URL not in allowedLinks.
+// Links are compared by exact spelling: a link whose scheme or host case differs is not the allowed link (fail closed).
 func CheckLinks(output json.RawMessage, allowedLinks []string) []models.CheckFailure {
 	failures := []models.CheckFailure{}
 	reportedLinks := map[string]bool{}

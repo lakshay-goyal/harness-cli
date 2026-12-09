@@ -88,6 +88,9 @@ const (
 // maxNodeErrorLength is how many characters of a node's error text a failure keeps (S40 R16).
 const maxNodeErrorLength = 500
 
+// heldOutFailureMessagePrefix starts every failure message of a held-out case, which names only the assertion (D02).
+const heldOutFailureMessagePrefix = "held-out case: "
+
 // evalJudgeRunIDPrefix and evalJudgeRunIDHexLength build the judge run id "eval-" + 12 hex (S18 pattern).
 const (
 	evalJudgeRunIDPrefix    = "eval-"
@@ -173,10 +176,11 @@ func (service *llmEvalService) EvaluateNode(ctx context.Context, nodeID string, 
 	run := &llmEvalRun{inputs: inputs, sampleCount: sampleCount, criteria: service.buildEvalCriteria(inputs)}
 	// 4. Use the saved eval set, or generate one; a generation that cannot run is reported, not returned.
 	evalSet, err := service.findOrGenerateEvalSet(ctx, inputs)
-	if earlyStop, isReported := goldenGenerationEarlyStop(err); isReported {
-		return service.finishWithoutSamples(run, earlyStop)
-	}
 	if err != nil {
+		// ErrGoldenCasesUnavailable and ErrNoValidGoldenCases become a saved NodeResult (D16), not a Go error.
+		if earlyStop, isReported := goldenGenerationEarlyStop(err); isReported {
+			return service.finishWithoutSamples(run, earlyStop)
+		}
 		return models.NodeResult{}, err
 	}
 	// 5. An eval set without cases proves nothing, so the node stays unknown.
@@ -473,11 +477,30 @@ func (service *llmEvalService) runCaseSamples(ctx context.Context, run *llmEvalR
 			return nil, err
 		}
 		if evalCase.HeldOut {
-			sample.Output = nil
+			sample = redactHeldOutSample(sample)
 		}
 		samples = append(samples, sample)
 	}
 	return samples, nil
+}
+
+// redactHeldOutSample removes everything taken from a held-out case's output (D02): the output itself, the
+// judge's reasons (they quote the output) and the failure messages (they name links or error text from it).
+// Statuses, assertions and verdicts stay, so the metrics are unchanged.
+func redactHeldOutSample(sample models.EvalSample) models.EvalSample {
+	sample.Output = nil
+	var redactedVerdicts []models.CriterionVerdict
+	for _, verdict := range sample.Verdicts {
+		redactedVerdicts = append(redactedVerdicts, models.CriterionVerdict{ID: verdict.ID, Verdict: verdict.Verdict})
+	}
+	sample.Verdicts = redactedVerdicts
+	var redactedFailures []models.CheckFailure
+	for _, failure := range sample.Failures {
+		message := heldOutFailureMessagePrefix + failure.Assertion + " failed"
+		redactedFailures = append(redactedFailures, models.CheckFailure{Assertion: failure.Assertion, Message: message})
+	}
+	sample.Failures = redactedFailures
+	return sample
 }
 
 // runOneSample runs the node once (retrying infrastructure once), then scores the output: a node error is a
