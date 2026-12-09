@@ -151,7 +151,7 @@ func waveSixWriteFixtures(t *testing.T, workingDirectory string) {
 	}}
 	// The next_post recording is the one S39 generates an L1 test for (bare name "calendar", orchestrator decision).
 	calendarRecording := filepath.Join("next_post", "recorded", waveSixCalendarFixtureName+".json")
-	fixtureFiles := map[string]any{"llm_responses.json": llmResponses, "connector_responses.json": connectorFixtures,
+	fixtureFiles := map[string]any{"llm_responses.json": llmResponses, "connector_responses.json": waveSixSimulationCalendar(),
 		calendarRecording: connectorFixtures}
 	// Filled guard mutants: S39 keeps a fixture that exists, so its generated mutant test reads these inputs.
 	for mutantName, inputs := range waveSixGuardMutants {
@@ -171,6 +171,23 @@ func waveSixWriteFixtures(t *testing.T, workingDirectory string) {
 			t.Fatal(err)
 		}
 	}
+}
+
+// waveSixCalendarRowCount is how many distinct queued rows the simulation's calendar holds: a 7-day window has 15
+// fires, and each fire may run up to three attempts (two restarts after kills), so 45 rows never run out.
+const waveSixCalendarRowCount = 45
+
+// waveSixSimulationCalendar is the connector fixture the simulation reads: one queued calendar row per read_rows call,
+// each used once. S35 shares one fixture connector across the fires of a simulation, so every fire reads the next row
+// and publish gets a new idempotency key (orchestrator decision on S53, fix B).
+func waveSixSimulationCalendar() map[string]any {
+	calls := []any{}
+	for rowNumber := 1; rowNumber <= waveSixCalendarRowCount; rowNumber++ {
+		calls = append(calls, map[string]any{"operation": "read_rows", "result": map[string]any{
+			"row_id": fmt.Sprintf("row-%d", rowNumber), "text": fmt.Sprintf("Queued post %d", rowNumber),
+			"status": "queued", "scheduled_for": "2026-01-01T09:00:00Z"}})
+	}
+	return map[string]any{"schema_version": 1, "connector": "google-sheets", "calls": calls}
 }
 
 // waveSixPrepareBuiltXPostingProject seeds the project, runs gaps, decide, design (pick b) and build with the real binary.
@@ -417,11 +434,31 @@ func TestSimulateCompiledXPostingWeekShowsFifteenWeekdayPosts(t *testing.T) {
 	if len(ledgerLines) != 15 {
 		t.Fatalf("expected 15 ledger lines, got %d", len(ledgerLines))
 	}
+	if postCount := waveSixCountSimulatedPosts(t, ledgerLines); postCount != 15 {
+		t.Errorf("expected 15 simulated x.create_post entries, got %d", postCount)
+	}
+}
+
+// waveSixCountSimulatedPosts counts the ledger lines that are S27 simulated writes of x.create_post. S27's ledger entry
+// has no mode field: sim/<run-id>/ledger.jsonl holds only writes the simulate-mode effect gate captured, so "entries with
+// mode simulate" (R09) are the entries of this file that decode as S27 ledger entries (orchestrator decision on S53).
+func waveSixCountSimulatedPosts(t *testing.T, ledgerLines []string) int {
+	t.Helper()
+
+	postCount := 0
 	for _, line := range ledgerLines {
-		if !strings.Contains(line, "simulate") {
-			t.Errorf("expected mode simulate in ledger line %s", line)
+		var entry models.LedgerEntry
+		if err := json.Unmarshal([]byte(line), &entry); err != nil {
+			t.Fatalf("ledger line is not an S27 ledger entry: %v: %s", err, line)
+		}
+		if entry.SchemaVersion != 1 || entry.Effects != "external_write" || entry.IdempotencyKey == "" {
+			t.Errorf("expected a captured external write with a key, got %s", line)
+		}
+		if entry.Connector == "x" && entry.Operation == "create_post" {
+			postCount++
 		}
 	}
+	return postCount
 }
 
 // S53 T11 (R10, E38): a faulted simulation keeps the ledger free of duplicates and records a killed process.
