@@ -32,6 +32,7 @@ src/runtime/sim/fault_injector.ts
 src/runtime/sim/fault_plan.ts
 src/runtime/sim/faulting_clients.ts
 src/runtime/sim/run_simulation.ts
+src/runtime/sim/simulated_result.ts
 src/runtime/sim/simulation_errors.ts
 src/runtime/sim/simulation_runtime.ts
 src/runtime/sim/simulation_types.ts
