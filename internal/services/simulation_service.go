@@ -267,16 +267,28 @@ func (service *simulationService) saveFaultPlanWhenAsked(request requests.Simula
 	return planPath, nil
 }
 
-// countSimulationPlannedFires counts the cron fire times in (start, end]; 0 when there is no cron or it does not parse.
+// countSimulationPlannedFires counts the schedule's fire times in (start, end]; 0 when there is no schedule or it
+// does not parse.
 func countSimulationPlannedFires(trigger models.SpecTrigger, window SimulationWindow) int {
-	if strings.TrimSpace(trigger.Cron) == "" {
+	scheduleText := simulationTriggerScheduleText(trigger)
+	if scheduleText == "" {
 		return 0
 	}
-	schedule, err := cron.Parse(trigger.Cron)
+	schedule, err := cron.Parse(scheduleText)
 	if err != nil {
 		return 0
 	}
 	return cron.CountFireTimes(schedule, window.Location, window.Start, window.End)
+}
+
+// simulationTriggerScheduleText is the trigger's cron, else its every text: the same choice the harness makes
+// (simulation_adapter.ts runs on `trigger.cron ?? trigger.every`).
+func simulationTriggerScheduleText(trigger models.SpecTrigger) string {
+	cronText := strings.TrimSpace(trigger.Cron)
+	if cronText != "" {
+		return cronText
+	}
+	return strings.TrimSpace(trigger.Every)
 }
 
 // harnessRunRequest builds the one node run of §4.5: `node src/main.ts --simulate …`, no shell involved.
@@ -345,7 +357,7 @@ func (service *simulationService) judgeHarnessRun(run *models.SimulationRun, har
 // describeSimulationHarnessProblem returns the layer status and note for a runner error or a non-zero exit, or "" for exit 0.
 func describeSimulationHarnessProblem(harnessResult adapters.NodeRunResult, runError error) (models.CheckStatus, string) {
 	if runError != nil {
-		return models.CheckStatusErrorInfra, "the harness could not run: " + runError.Error()
+		return models.CheckStatusErrorInfra, "the harness could not run: " + cleanSimulationNoteText(runError.Error())
 	}
 	switch harnessResult.ExitCode {
 	case 0:
@@ -365,6 +377,12 @@ func lastHarnessStderrLine(stderr []byte) string {
 		return emptyStderrDescription
 	}
 	return replaceSimulationControlCharacters(line)
+}
+
+// cleanSimulationNoteText cuts text from outside Forge to 200 characters and writes control characters as '?',
+// because the note is also printed in the single `Error:` line (R36).
+func cleanSimulationNoteText(text string) string {
+	return replaceSimulationControlCharacters(firstCharactersOfCheckOutput(text))
 }
 
 // replaceSimulationControlCharacters writes every control character as '?', so a note cannot move the terminal.
@@ -399,7 +417,7 @@ func (service *simulationService) readHarnessOutputs(runID string) (*models.Simu
 // describeSummaryProblem returns a note when the summary says the run did not complete, or "".
 func describeSummaryProblem(summary models.SimulationSummary) string {
 	if summary.Status == models.SimulationStatusAborted {
-		return "simulation aborted: " + summary.Error
+		return "simulation aborted: " + cleanSimulationNoteText(summary.Error)
 	}
 	if summary.Status != models.SimulationStatusCompleted {
 		return fmt.Sprintf("cannot read %s: unknown status %q", models.SimulationSummaryFileName, summary.Status)

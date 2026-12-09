@@ -65,7 +65,18 @@ func newSimulateCommand(simulationService services.SimulationService) *cobra.Com
 // simulateFlagError turns a flag that cannot be parsed (for example --seed=abc) into ErrInvalidInput (exit 2),
 // as R02 asks, instead of Cobra's plain error (exit 1). Cobra's message names the flag.
 func simulateFlagError(command *cobra.Command, err error) error {
-	return apperrors.NewErrInvalidInput("flags", err.Error())
+	return apperrors.NewErrInvalidInput(simulateFlagErrorField(err.Error()), err.Error())
+}
+
+// simulateFlagErrorField is the request field a flag error is about (`seed` or `window`, R02), else "flags"
+// (for example an unknown flag).
+func simulateFlagErrorField(flagErrorText string) string {
+	for _, fieldName := range []string{"seed", "window"} {
+		if strings.Contains(flagErrorText, "--"+fieldName) {
+			return fieldName
+		}
+	}
+	return "flags"
 }
 
 // printSimulationRun prints the DTO as JSON or as the §4.8 text.
