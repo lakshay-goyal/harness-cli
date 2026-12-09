@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -12,6 +13,7 @@ import (
 	"harness_cli/internal/app"
 	"harness_cli/internal/apperrors"
 	"harness_cli/internal/config"
+	"harness_cli/internal/repositories"
 	"harness_cli/internal/requests"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
@@ -567,5 +569,73 @@ func TestEventLogThroughTheAppRedactsASecretInANestedField(t *testing.T) {
 	}
 	if strings.Contains(string(events[0].Data), wireSyntheticSecret) {
 		t.Errorf("the nested secret was stored: %s", events[0].Data)
+	}
+}
+
+// waveThreeNewAppWithXPostingProject builds the App on memory stores seeded like S28 section 4.4:
+// the x-posting spec, the x-posting intent with the given budget, and the x-posting claims.
+func waveThreeNewAppWithXPostingProject(t *testing.T, budgetUSDPerMonth float64) *app.App {
+	t.Helper()
+
+	forgeFileStore := testutil.NewMemoryStoreWithSpec(t, "x_posting_valid.yaml", "spec.yaml")
+	intent := testutil.NewXPostingIntent()
+	intent.Budget.LLMUSDPerMonth = budgetUSDPerMonth
+	if err := repositories.NewIntentRepository(forgeFileStore).SaveIntent(intent); err != nil {
+		t.Fatalf("could not save the intent: %v", err)
+	}
+	if err := repositories.NewResearchRepository(forgeFileStore).AppendClaims(testutil.NewXPostingClaims()); err != nil {
+		t.Fatalf("could not append the claims: %v", err)
+	}
+	application, err := app.NewAppWithDependencies(config.Config{}, forgeFileStore, storage.NewMemoryFileStore(), testutil.DiscardLogger())
+	if err != nil {
+		t.Fatalf("could not build the test app: %v", err)
+	}
+	return application
+}
+
+// S28 T01 (R01, R03, R04, E11): the App builds with the cost, slot and use-policy services and an absolute project folder.
+func TestNewAppWithDependenciesBuildsEveryWaveThreeService(t *testing.T) {
+	application, err := app.NewAppWithDependencies(config.Config{}, storage.NewMemoryFileStore(), storage.NewMemoryFileStore(), testutil.DiscardLogger())
+
+	if err != nil {
+		t.Fatalf("expected no error, got %v", err)
+	}
+	if application.CostService == nil || application.SlotEngine == nil || application.UsePolicyService == nil {
+		t.Errorf("a wave 3 service is nil: cost %v, slots %v, use policy %v",
+			application.CostService, application.SlotEngine, application.UsePolicyService)
+	}
+	expectedDirectory, absError := filepath.Abs("")
+	if absError != nil {
+		t.Fatal(absError)
+	}
+	if !filepath.IsAbs(application.AbsoluteProjectDirectory) || application.AbsoluteProjectDirectory != expectedDirectory {
+		t.Errorf("expected %q, got %q", expectedDirectory, application.AbsoluteProjectDirectory)
+	}
+}
+
+// S28 T02 (R05, D05, E01): a bad FORGE_CORE does not stop start-up; the core stand-in reports it later.
+func TestAppBuildsWithBadCoreSettingsAndTheDefaultHelperModel(t *testing.T) {
+	t.Setenv("FORGE_CORE", "nope")
+
+	application, err := app.NewAppWithDependencies(config.Config{}, storage.NewMemoryFileStore(), storage.NewMemoryFileStore(), testutil.DiscardLogger())
+
+	if err != nil {
+		t.Fatalf("expected the app to build, got %v", err)
+	}
+	if application.UsePolicyService == nil {
+		t.Error("expected a use-policy service")
+	}
+}
+
+// S28 T03 (R02, E03, E04): lint through the App runs all nine rules and L0-08 fails an over-budget project.
+func TestLintThroughTheAppRunsAllNineRules(t *testing.T) {
+	passing := runForge(waveThreeNewAppWithXPostingProject(t, 15), "lint")
+	failing := runForge(waveThreeNewAppWithXPostingProject(t, 0.01), "lint")
+
+	if passing.exitCode != apperrors.ExitCodeSuccess || !strings.Contains(passing.standardOutput, "9 rules") {
+		t.Errorf("expected exit 0 and 9 rules, got %d:\n%s%s", passing.exitCode, passing.standardOutput, passing.errorOutput)
+	}
+	if failing.exitCode != apperrors.ExitCodeCheckFailed || !strings.Contains(failing.standardOutput, "error L0-08") {
+		t.Errorf("expected exit 6 and error L0-08, got %d:\n%s%s", failing.exitCode, failing.standardOutput, failing.errorOutput)
 	}
 }

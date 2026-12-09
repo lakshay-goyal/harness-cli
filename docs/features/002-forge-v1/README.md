@@ -10,6 +10,7 @@
 |---|---|---|---|
 | 1 | S11 | `forge intent show`, `forge intent validate`, `forge spec show`, `forge spec validate`, `forge spec schema` | PhaseService, IntentService, SpecService, EventLogService, ProfileService, ToolGateService |
 | 2 | S20 (wire-wave-2) | `forge lint`, `forge recipes list`, `forge recipes show` | SpecLintService, RecipeService, SecretScanner, ProcessRunner, CoreAdapter, JudgeAdapter |
+| 3 | S28 (wire-wave-3) | none (`forge lint` now runs all nine L0 rules) | CostService, SlotEngine, UsePolicyService |
 
 ### Handed-on rows
 
@@ -19,6 +20,10 @@ Rows wire-wave-2 cannot reach yet go to the wire spec that first registers a com
 - S18 T25 second part: a judging command reports `fell_back: true`; with `FORGE_JUDGE=gpt` the first judging command exits 2 naming `FORGE_JUDGE`.
 - S07 T33 second part (from S11).
 - S19 T31-T32 (already addressed to S36).
+
+Rows wire-wave-3 hands on (S28 D08): S21 T24 goes to S61, S26 T43 to S36, S27 T50 to S45, and S24 T28-T29 and S25 T30 to S36 (they need `forge intake`).
+
+`make test-runtime` (changed by wire-wave-3) now runs every `*.test.ts` under `internal/assets/typescript`, not only `runtime/`.
 
 ## Stages
 

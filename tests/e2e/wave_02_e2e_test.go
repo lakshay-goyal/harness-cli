@@ -109,7 +109,7 @@ func startHostAndCheckHello(t *testing.T, core string, wantLanguage string) {
 // T09 (R02, R06, R10): S12 T30, lint the X posting spec.
 func TestUserCanLintTheXPostingSpec(t *testing.T) {
 	workingDirectory := t.TempDir()
-	writeForgeFile(t, workingDirectory, "spec.yaml", testutil.SpecTestdata(t, "x_posting_valid.yaml"))
+	seedXPostingProject(t, workingDirectory, 15)
 
 	standardOutput, errorOutput, exitCode := runForgeWithEnvironment(t, workingDirectory, forgeEnvironment(workingDirectory), "lint")
 
