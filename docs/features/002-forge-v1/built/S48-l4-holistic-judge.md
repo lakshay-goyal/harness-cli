@@ -20,6 +20,9 @@ Errors: 2 bad run id (`ErrInvalidInput{run_id}`) · 3 no `summary.json` (`ErrSim
 (S44 `ErrSimulationOutputUnreadable`), raw read error (`ErrLoadingSimulationOutput`), gaps errors, record save failed
 (`ErrSavingHolisticJudgeRecord`) · a judge error that is not infra comes back unchanged · `ctx.Err()` on cancel.
 
+`ErrLoadingSimulationOutput` names the run folder (`could not load sim/<id>/: <cause>`), not a file: the S44 reader
+does not say which of `summary.json`, `ledger.jsonl` and `transcript.jsonl` failed.
+
 ## Files, by layer
 | layer | file | what |
 |---|---|---|
@@ -35,7 +38,9 @@ two files above (beginner-first rule, D39). Every §4 name and signature is kept
 ## Rules worth knowing
 - Order: run id → `ctx` → intent → `research/gaps.json` → `FindOutputs` (S44 reader, the only simulation reader) →
   completed summary of this run → human labels → no criteria? (`unknown`, one note, no judge, no record) → materials →
-  judge → layer → record → one `holistic judge finished` info line.
+  judge → layer → record → one `holistic judge finished` info line. A call that stops early (after the run id
+  is checked) logs the same line with `judge_run_id=""`, `attempts=0` and `status` set to the error code, or
+  `cancelled`.
 - Materials never hold labels, builder sessions, events or profiles. At most 200 ledger entries (labelled
   `ledger:<n>` first, then lines `1 + i*total/200`), entries over 4096 bytes truncated on a UTF-8 boundary, the first
   50 failures, the first 100 faults/kills/restarts/approvals/failed fires in `seq` order. JSON without HTML escaping.
@@ -65,7 +70,22 @@ go test -run 'Holistic|JudgeMaterials|JudgeSimulation|JudgeWorkflow|LedgerLines|
 ```
 
 ## Checks
-25 of the 26 written manifest rows are green; T22 is an e2e row handed to wire-wave-7. T06 is red on one subtest
-(`markup is not HTML-escaped`) stays red as a dispute: it asserts the materials contain `<b>` and `&` and, on the
-next line, that they contain no `<` and no `&`, which no output can satisfy. The intended check is for the escaped
-forms `<` / `&`, which the materials do not contain.
+All 26 written manifest rows except T22 are green; T22 is an e2e row handed to wire-wave-7. T06's `markup is not
+HTML-escaped` subtest now checks for the escaped forms `&lt;`, `&amp;` and `&gt;` (review F01). Review F02–F04 added
+cases to T14 (cancelled after an invalid verdict), T16 (each cell of the 2×2 table) and T20 (summary line on an
+early stop).
+
+`make verify` exits 0 on this branch:
+
+| check | result |
+|---|---|
+| fmt-check | passed |
+| vet | passed |
+| build | passed |
+| test | passed |
+| test-race | passed |
+| test-e2e | passed |
+| test-sidecars | passed (TypeScript 288 pass, 4 skipped, 0 fail; Python 243 passed, 1 skipped) |
+| test-runtime | passed (647 pass, 0 fail) |
+| cover | passed (92.1%, minimum 60%) |
+| lint | NOT RUN (golangci-lint is not installed) |
