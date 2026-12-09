@@ -1,0 +1,103 @@
+package requests
+
+import (
+	"errors"
+	"strings"
+	"testing"
+
+	"harness_cli/internal/apperrors"
+)
+
+// intakeRequestRequireField fails unless err is ErrInvalidInput for the field (exit 2).
+func intakeRequestRequireField(t *testing.T, err error, field string) *apperrors.ErrInvalidInput {
+	t.Helper()
+	var invalidInputError *apperrors.ErrInvalidInput
+	if !errors.As(err, &invalidInputError) {
+		t.Fatalf("expected ErrInvalidInput for %q, got %v", field, err)
+	}
+	if invalidInputError.Field != field {
+		t.Errorf("expected field %q, got %q", field, invalidInputError.Field)
+	}
+	if apperrors.ExitCodeFor(err) != apperrors.ExitCodeInvalidInput {
+		t.Errorf("expected exit code 2, got %d", apperrors.ExitCodeFor(err))
+	}
+	return invalidInputError
+}
+
+// T01 (R01, E01, E02, E04, E-04, E-06): the intake request rejects a blank or too long goal and a blank
+// or too long answers path when the flag was given; 500 multi-byte runes and an absent flag are fine.
+func TestIntakeRequestValidateRejectsBadShapes(t *testing.T) {
+	testCases := []struct {
+		name          string
+		request       IntakeRequest
+		expectedField string // "" means the request is valid
+	}{
+		{name: "blank goal", request: IntakeRequest{Goal: ""}, expectedField: "goal"},
+		{name: "whitespace goal", request: IntakeRequest{Goal: " \t\n "}, expectedField: "goal"},
+		{name: "501 runes", request: IntakeRequest{Goal: strings.Repeat("ü", 501)}, expectedField: "goal"},
+		{name: "500 multi-byte runes", request: IntakeRequest{Goal: strings.Repeat("ü", 500)}},
+		{name: "500 emoji and right-to-left runes", request: IntakeRequest{Goal: strings.Repeat("😀", 250) + strings.Repeat("ש", 250)}},
+		{name: "blank answers when given", request: IntakeRequest{Goal: "post to X", AnswersPath: "", AnswersFlagGiven: true}, expectedField: "answers"},
+		{name: "whitespace answers when given", request: IntakeRequest{Goal: "post to X", AnswersPath: "   ", AnswersFlagGiven: true}, expectedField: "answers"},
+		{name: "answers path over 4096 runes", request: IntakeRequest{Goal: "post to X", AnswersPath: strings.Repeat("a", 4097), AnswersFlagGiven: true}, expectedField: "answers"},
+		{name: "answers path of 4096 runes", request: IntakeRequest{Goal: "post to X", AnswersPath: strings.Repeat("a", 4096), AnswersFlagGiven: true}},
+		{name: "absent answers", request: IntakeRequest{Goal: "post to X"}},
+		{name: "answers path with spaces and defaults", request: IntakeRequest{Goal: "post to X", AnswersPath: "my answers/a.json", AnswersFlagGiven: true, UseDefaults: true}},
+	}
+
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			err := testCase.request.Validate()
+
+			if testCase.expectedField == "" {
+				if err != nil {
+					t.Errorf("expected a valid request, got %v", err)
+				}
+				return
+			}
+			intakeRequestRequireField(t, err, testCase.expectedField)
+		})
+	}
+}
+
+// T02 (R01, E32, E-13): the signer name must not be blank, over 100 runes or hold a control character.
+func TestSignIntentRequestValidateRejectsBadSigner(t *testing.T) {
+	testCases := []struct {
+		name           string
+		signedBy       string
+		expectedReason string // "" means the request is valid
+	}{
+		{name: "blank", signedBy: "", expectedReason: "is required"},
+		{name: "spaces", signedBy: "   ", expectedReason: "is required"},
+		{name: "101 runes", signedBy: strings.Repeat("é", 101), expectedReason: "must be at most 100 characters"},
+		{name: "tab character", signedBy: "a\tb", expectedReason: "must not contain control characters"},
+		{name: "escape character", signedBy: "alice\x1b[31m", expectedReason: "must not contain control characters"},
+		{name: "default user", signedBy: DefaultSignerName},
+		{name: "unicode name of 100 runes", signedBy: strings.Repeat("ß", 100)},
+		{name: "name with a space", signedBy: "Ada Lovelace"},
+	}
+
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			err := SignIntentRequest{SignedBy: testCase.signedBy}.Validate()
+
+			if testCase.expectedReason == "" {
+				if err != nil {
+					t.Errorf("expected a valid signer, got %v", err)
+				}
+				return
+			}
+			invalidInputError := intakeRequestRequireField(t, err, "signed_by")
+			if invalidInputError.Reason != testCase.expectedReason {
+				t.Errorf("expected reason %q, got %q", testCase.expectedReason, invalidInputError.Reason)
+			}
+		})
+	}
+}
+
+// T02 (R28, Q01): the default signer name is "user".
+func TestDefaultSignerNameIsUser(t *testing.T) {
+	if DefaultSignerName != "user" {
+		t.Errorf("expected the default signer %q, got %q", "user", DefaultSignerName)
+	}
+}
