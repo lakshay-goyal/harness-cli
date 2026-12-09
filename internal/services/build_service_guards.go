@@ -109,7 +109,7 @@ func l1StopFor(nodeID string, layer models.LayerResult) (string, error) {
 		return "node " + nodeID + " failed L1: " + failure.Assertion, apperrors.NewErrBuildNodeFailed(nodeID, failure.Assertion, failure.Message)
 	case models.CheckStatusUnknown, models.CheckStatusSkipped:
 		reason := firstL1Note(layer)
-		return "node " + nodeID + " has no usable L1 result: " + reason, apperrors.NewErrBuildInconclusive(nodeID, reason)
+		return reason, apperrors.NewErrBuildInconclusive(nodeID, reason)
 	}
 	return "", apperrors.NewErrBuildInfrastructure(nodeID, firstL1Note(layer))
 }

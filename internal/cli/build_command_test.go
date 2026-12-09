@@ -230,6 +230,40 @@ func TestBuildCommandWithJSONPrintsTheDTOThenReturnsTheError(t *testing.T) {
 	}
 }
 
+// §4.6 (review F03): an error before the compile step comes back with an empty result; the command prints nothing
+// to stdout, with or without --json, and returns the error unchanged with its own exit code.
+func TestBuildCommandPrintsNothingWhenTheBuildStopsBeforeCompile(t *testing.T) {
+	testCases := []struct {
+		name             string
+		arguments        []string
+		err              error
+		expectedExitCode int
+	}{
+		{name: "phase out of order", err: apperrors.NewErrPhaseOutOfOrder("build", "design", "passed"), expectedExitCode: apperrors.ExitCodeGateNotPassed},
+		{name: "phase out of order with json", arguments: []string{"--json"}, err: apperrors.NewErrPhaseOutOfOrder("build", "design", "passed"), expectedExitCode: apperrors.ExitCodeGateNotPassed},
+		{name: "misconfigured", err: apperrors.NewErrBuildMisconfigured("RandomSource", "must be set"), expectedExitCode: apperrors.ExitCodeInvalidInput},
+		{name: "misconfigured with json", arguments: []string{"--json"}, err: apperrors.NewErrBuildMisconfigured("RandomSource", "must be set"), expectedExitCode: apperrors.ExitCodeInvalidInput},
+	}
+
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			buildService := &buildCommandFakeService{result: models.BuildResult{}, err: testCase.err}
+
+			result := runCommandForTest(t, newBuildCommand(buildService), "", testCase.arguments...)
+
+			if result.Stdout != "" {
+				t.Errorf("expected nothing on stdout, got %q", result.Stdout)
+			}
+			if result.ExitCode != testCase.expectedExitCode {
+				t.Errorf("expected exit %d, got %d (stderr %q)", testCase.expectedExitCode, result.ExitCode, result.Stderr)
+			}
+			if result.Stderr != "Error: "+testCase.err.Error()+"\n" {
+				t.Errorf("expected one Error line with the error unchanged, got %q", result.Stderr)
+			}
+		})
+	}
+}
+
 // T43 (§4.6; finder E47): an extra argument is a usage error (exit 2) and an unknown flag fails; neither calls the
 // service or prints to stdout.
 func TestBuildCommandRejectsArgumentsAndUnknownFlags(t *testing.T) {
