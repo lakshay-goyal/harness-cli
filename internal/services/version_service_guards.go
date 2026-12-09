@@ -49,6 +49,7 @@ func guardVersionText(field string, text string) error {
 }
 
 // guardVersionSpecPath applies the S05 spec path rules with the field "spec_path". "" means spec.yaml.
+// These rules copy specService.guardSpecPath (spec_service_guards.go): change the two together.
 func guardVersionSpecPath(specPath string) (string, error) {
 	if specPath == "" {
 		return models.DefaultSpecPath, nil

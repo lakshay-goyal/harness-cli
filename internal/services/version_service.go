@@ -17,6 +17,8 @@ import (
 const maxVersionTextLength = 500
 
 // How the files of one version are named inside versions/<version>/, and where the store files live.
+// versionIndexStorePath and versionLivePointerStorePath name the store files in errors only; they must match
+// versionIndexFileName and liveVersionFileName in repositories/version_repository.go.
 const (
 	versionStoredSpecFileName   = "spec.yaml"
 	versionStoredReportFileName = "report.json"
@@ -258,18 +260,31 @@ func (service *versionService) loadStoredReport(version string, reportPath strin
 	if err == nil {
 		return report, nil
 	}
-	if isVersionReportDecodeError(err) {
+	if service.storedReportFailedOnBytes(version, err) {
 		return nil, apperrors.NewErrVersionSourceInvalid(reportPath, err)
 	}
 	return nil, service.versionStoreReadError(err)
 }
 
+// storedReportFailedOnBytes reports whether FindReport failed on the stored report's bytes rather than on
+// storage. Besides the known decode errors, json.Unmarshal can return a plain error (for example
+// "created_at": 5), so any error while the stored file itself still reads fine is blamed on the bytes.
+func (service *versionService) storedReportFailedOnBytes(version string, err error) bool {
+	if isVersionReportDecodeError(err) {
+		return true
+	}
+	_, readError := service.versionRepository.ReadVersionFile(version, versionStoredReportFileName)
+	return readError == nil
+}
+
 // isVersionReportDecodeError reports whether FindReport failed on the bytes rather than on storage.
+// A bad created_at text (for example "yesterday") is a *time.ParseError.
 func isVersionReportDecodeError(err error) bool {
 	var syntaxError *json.SyntaxError
 	var typeError *json.UnmarshalTypeError
+	var timeParseError *time.ParseError
 	var versionError *apperrors.ErrUnsupportedReportVersion
-	return errors.As(err, &syntaxError) || errors.As(err, &typeError) || errors.As(err, &versionError)
+	return errors.As(err, &syntaxError) || errors.As(err, &typeError) || errors.As(err, &timeParseError) || errors.As(err, &versionError)
 }
 
 // loadStoredSpecMatchingReport loads the stored spec.yaml and checks that the report was made for it (R10).
@@ -422,7 +437,7 @@ func (service *versionService) loadVersionReport(version string) (*models.Verify
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, apperrors.NewErrVersionCorrupt(version, versionStoredReportFileName, versionFileMissingReason)
 	}
-	if isVersionReportDecodeError(err) {
+	if service.storedReportFailedOnBytes(version, err) {
 		return nil, apperrors.NewErrVersionCorrupt(version, versionStoredReportFileName, "is not a valid verify report")
 	}
 	return nil, service.versionStoreReadError(err)
