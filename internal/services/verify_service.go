@@ -92,6 +92,7 @@ type verifyRun struct {
 	nodeLayerStatus models.CheckStatus            // L1's own status before its nodes are counted
 	simulationRunID string
 	judgeFellBack   bool
+	recordedRunIDs  map[string]bool // run ids in the event log; nil until the first agent node lists it (R26)
 }
 
 // NewVerifyService builds the ladder. It returns ErrVerifyMisconfigured naming the first nil dependency.
@@ -360,7 +361,10 @@ func (service *verifyService) carryOverNodeResults(run *verifyRun, chosenNodes [
 	}
 	latestReport, err := service.dependencies.ReportRepository.FindLatestReport()
 	if err != nil {
-		// No readable earlier report: every node re-runs.
+		// No readable earlier report: every node re-runs. A missing report is normal; any other error is logged.
+		if !errors.Is(err, fs.ErrNotExist) {
+			service.logger.Warn("latest report unreadable; every node re-runs", "error", err)
+		}
 		latestReport = nil
 	}
 	for _, node := range chosenNodes {
@@ -379,7 +383,7 @@ func (service *verifyService) carryOverNodeResults(run *verifyRun, chosenNodes [
 // reusableNodeResult returns the earlier L1 result of a node when it may be carried over. Scoped nodes and branch
 // nodes (always rebuilt from the L2 edges) are never carried.
 func reusableNodeResult(latestReport *models.VerifyReport, node models.SpecNode, scopedNodeIDs []string) (models.NodeResult, bool) {
-	if latestReport == nil || node.Kind == models.NodeKindBranch || containsLayerName(scopedNodeIDs, node.ID) {
+	if latestReport == nil || node.Kind == models.NodeKindBranch || verifyContainsNodeID(scopedNodeIDs, node.ID) {
 		return models.NodeResult{}, false
 	}
 	for _, earlierResult := range latestReport.Layers[models.LayerL1].Nodes {
@@ -390,6 +394,16 @@ func reusableNodeResult(latestReport *models.VerifyReport, node models.SpecNode,
 		return earlierResult, reusable
 	}
 	return models.NodeResult{}, false
+}
+
+// verifyContainsNodeID reports whether the node id is in the list.
+func verifyContainsNodeID(nodeIDs []string, wantedNodeID string) bool {
+	for _, nodeID := range nodeIDs {
+		if nodeID == wantedNodeID {
+			return true
+		}
+	}
+	return false
 }
 
 // runNodeTests calls the L1 runner once with the re-run nodes whose kind has test files, and returns their
@@ -482,7 +496,7 @@ func (service *verifyService) recordMissingAgentEvalRuns(ctx context.Context, ru
 	if problemResult != nil || len(evalCases) == 0 {
 		return problemResult, nil
 	}
-	recordedRunIDs, err := service.recordedAgentEvalRunIDs()
+	recordedRunIDs, err := service.recordedAgentEvalRunIDs(run)
 	if err != nil {
 		return agentEvalProblem(node, models.CheckStatusErrorInfra, verifyAssertionAgentEvalInfra, err), nil
 	}
@@ -500,6 +514,8 @@ func (service *verifyService) recordMissingAgentEvalRuns(ctx context.Context, ru
 			service.logger.Warn("agent eval run failed", "node", node.ID, "case_id", evalCase.ID, "error", err)
 			return agentEvalProblem(node, models.CheckStatusErrorInfra, verifyAssertionAgentEvalInfra, err), nil
 		}
+		// The runner recorded this run in the event log; keep the listed ids in step with it.
+		recordedRunIDs[runID] = true
 	}
 	return nil, nil
 }
@@ -524,8 +540,12 @@ func (service *verifyService) loadAgentEvalCases(node models.SpecNode) ([]models
 	return evalCases, nil
 }
 
-// recordedAgentEvalRunIDs lists the event log once and returns every run id in it.
-func (service *verifyService) recordedAgentEvalRunIDs() (map[string]bool, error) {
+// recordedAgentEvalRunIDs returns every run id in the event log. The log is listed once per verify run, by the
+// first agent node that needs it, and kept on the run; a failed listing is tried again by the next agent node.
+func (service *verifyService) recordedAgentEvalRunIDs(run *verifyRun) (map[string]bool, error) {
+	if run.recordedRunIDs != nil {
+		return run.recordedRunIDs, nil
+	}
 	events, err := service.dependencies.EventRepository.ListEvents()
 	if err != nil {
 		return nil, err
@@ -534,6 +554,7 @@ func (service *verifyService) recordedAgentEvalRunIDs() (map[string]bool, error)
 	for _, event := range events {
 		runIDs[event.RunID] = true
 	}
+	run.recordedRunIDs = runIDs
 	return runIDs, nil
 }
 
@@ -611,6 +632,7 @@ func (service *verifyService) fillBranchNodesFromEdges(run *verifyRun) {
 		nodeLayer.Notes = append(nodeLayer.Notes, verifyBranchNeedsL2Note)
 	}
 	nodeLayer.Status = verifyNodeLayerStatus(run.nodeLayerStatus, nodeLayer.Nodes)
+	// L1 is judged a second time here, now that its branch nodes have their L2 status (R25); the log shows both.
 	service.finishVerifyLayer(run, models.LayerL1, nodeLayer)
 }
 
@@ -721,6 +743,7 @@ func (service *verifyService) verifyCost(run *verifyRun) models.ReportCost {
 	if run.request.IsFullRun() {
 		state, err := service.dependencies.PhaseService.CurrentState()
 		if err != nil {
+			service.logger.Warn("build cost unavailable", "error", err)
 			run.runNotes = append(run.runNotes, verifyBuildCostUnavailable+err.Error())
 		} else if state != nil {
 			cost.BuildUSD = state.BuildCostUSD

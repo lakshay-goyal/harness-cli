@@ -31,7 +31,7 @@ recorded agent eval runs from `events.jsonl`, and the `AgentEvalRunner` port tha
 | dto | `internal/dtos/verify_dto.go` | `VerifyReportDTO`, `VerifyLayerDTO`, `VerifyProblemDTO` |
 | mapper | `internal/mappers/verify_mapper.go` | `ToVerifyReportDTO` |
 | command | `internal/cli/verify_command.go` | flags, request, one service call, text or JSON output |
-| model (outside Owns) | `internal/models/verify_report.go` | one additive field `LayerResult.Failures` (`omitempty`) |
+| model (outside Owns) | `internal/models/verify_report.go` | one additive field `LayerResult.Failures` (`omitempty`); S50's HTML page does not show it yet (follow-up for S50/S61) |
 
 Spec §5 also lists `verify_ladder.go`. D39 puts a feature's service code in one service file plus its guards
 file, so the per-layer steps live below `RunVerification` in `verify_service.go`. Every §4 name and signature
@@ -54,7 +54,8 @@ is unchanged.
   result is `unknown`/`no_result`, and `CheckNodeThresholds` makes an unmeasured threshold `unknown` and a value
   below it `fail`.
 - **Agent eval runs.** With a runner: load at most 50 cases of `verify.eval_set` (else
-  `evals/<node>/cases.jsonl`), list the events once, and run every case whose run id
+  `evals/<node>/cases.jsonl`), list the events once per verify run (kept for the next agent node, with each new
+  run id added), and run every case whose run id
   `agent-eval-<12 hex>-<node>-<case>` has no event yet, passing only the case id and input. A runner error stops
   that node (`error_infra`, `agent_eval_infra`); a bad case line is `unknown` (`agent_eval_cases`). Without a
   runner, only recorded runs are scored.
@@ -66,6 +67,10 @@ is unchanged.
 - **Errors.** A layer error becomes its status: exit 9 → `error_infra`; L3 exit 5 → `error_infra`; anything else
   → `unknown`; failure `<layer>_not_run`. Cancellation (context or exit 10) returns `ErrVerificationCancelled`
   with no report and no phase change.
+- **Cost.** A full run reads the build cost from the project state; when that read fails the cost stays 0, L0
+  gets the note `build cost unavailable: <error>` and a warning is logged. The verdict never changes.
+- **Output.** The text and JSON output list each note once, so the fast path note shared by L1–L4 prints once;
+  the saved report keeps every layer's own notes.
 - **Save and gate.** Save the JSON report, then the HTML page. A passing full run records
   `verify_thresholds` approved by `verifier` (note = report path) and completes verify; any other full-run verdict
   blocks verify with `<verdict>: see <path>`. The verdict becomes exit 6 / 7 / 9.

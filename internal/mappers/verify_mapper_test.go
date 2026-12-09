@@ -136,3 +136,20 @@ func verifyMapperHasProblem(problems []dtos.VerifyProblemDTO, expected dtos.Veri
 	}
 	return false
 }
+
+// T24 (R08, R24): a note several layers share, like the fast path note, is listed once, in layer order.
+func TestToVerifyReportDTOPrintsASharedNoteOnce(t *testing.T) {
+	fastPathNote := "fast path: read-only, no llm or agent node, no irreversible action"
+	report := testutil.NewTestVerifyReport()
+	report.Layers[models.LayerL0] = models.LayerResult{Status: models.CheckStatusPass, Notes: []string{fastPathNote, "html report not written: no renderer configured"}}
+	for _, layerName := range []string{models.LayerL1, models.LayerL2, models.LayerL3, models.LayerL4} {
+		report.Layers[layerName] = models.LayerResult{Status: models.CheckStatusSkipped, Notes: []string{fastPathNote}}
+	}
+
+	reportDTO := ToVerifyReportDTO(report, "reports/verify-2026-11-28T09-00.json", "", false)
+
+	expectedNotes := []string{fastPathNote, "html report not written: no renderer configured"}
+	if !reflect.DeepEqual(reportDTO.Notes, expectedNotes) {
+		t.Errorf("expected notes %v, got %v", expectedNotes, reportDTO.Notes)
+	}
+}

@@ -60,6 +60,18 @@ func TestRunVerificationReturnsInputErrorsBeforeAnyLayer(t *testing.T) {
 			},
 		},
 		{
+			name: "spec hash fails", expectedExit: apperrors.ExitCodeInvalidInput,
+			arrange: func(t *testing.T, fixture *verifyLadderServiceFixture) {
+				fixture.specHashError = apperrors.NewErrSpecUnhashable(errors.New("cannot encode the spec"))
+			},
+			checkError: func(t *testing.T, err error) {
+				var unhashableError *apperrors.ErrSpecUnhashable
+				if !errors.As(err, &unhashableError) {
+					t.Errorf("expected ErrSpecUnhashable unchanged, got %v", err)
+				}
+			},
+		},
+		{
 			name: "corrupt intent.yaml", expectedExit: apperrors.ExitCodeInternalError,
 			arrange: func(t *testing.T, fixture *verifyLadderServiceFixture) {
 				fixture.intent = nil
@@ -668,6 +680,13 @@ func TestRunVerificationTurnsLayerErrorsIntoLayerStatuses(t *testing.T) {
 			layer: "L4", expectedStatus: models.CheckStatusErrorInfra, expectedVerdict: models.VerdictError, expectedExit: apperrors.ExitCodeDependencyUnavailable,
 		},
 		{
+			name: "edge tests exit 9",
+			arrange: func(fixture *verifyLadderServiceFixture) {
+				fixture.edgeTestService.err = verifyLadderNewExitCodeError(9, "node is missing")
+			},
+			layer: "L2", expectedStatus: models.CheckStatusErrorInfra, expectedVerdict: models.VerdictError, expectedExit: apperrors.ExitCodeDependencyUnavailable,
+		},
+		{
 			name: "lint exit 9",
 			arrange: func(fixture *verifyLadderServiceFixture) {
 				fixture.lintService.err = verifyLadderNewExitCodeError(9, "lint tool broken")
@@ -740,7 +759,10 @@ func TestRunVerificationTurnsLayerErrorsIntoLayerStatuses(t *testing.T) {
 		name    string
 		arrange func(fixture *verifyLadderServiceFixture)
 	}{
+		{name: "cancelled during L0", arrange: func(fixture *verifyLadderServiceFixture) { fixture.lintService.err = context.Canceled }},
 		{name: "E21 cancelled during L1", arrange: func(fixture *verifyLadderServiceFixture) { fixture.nodeTestService.err = context.Canceled }},
+		{name: "cancelled during L2", arrange: func(fixture *verifyLadderServiceFixture) { fixture.edgeTestService.err = context.Canceled }},
+		{name: "cancelled while scoring the matrix", arrange: func(fixture *verifyLadderServiceFixture) { fixture.traceabilityService.err = context.Canceled }},
 		{name: "deadline during L3", arrange: func(fixture *verifyLadderServiceFixture) {
 			fixture.simulationService.err = fmt.Errorf("simulate: %w", context.DeadlineExceeded)
 		}},
@@ -784,6 +806,86 @@ func TestRunVerificationTurnsLayerErrorsIntoLayerStatuses(t *testing.T) {
 			t.Errorf("expected no layer after the cancellation, got %v", fixture.log.entries)
 		}
 	})
+}
+
+// T18 (R16; spec E21): an llm or agent eval error becomes that node's status inside L1; a cancellation stops the run.
+func TestRunVerificationTurnsEvalErrorsIntoNodeStatuses(t *testing.T) {
+	testCases := []struct {
+		name            string
+		newFixture      func(t *testing.T) *verifyLadderServiceFixture
+		nodeID          string
+		evalError       error
+		expectedStatus  models.CheckStatus
+		expectedVerdict string
+		expectedExit    int
+	}{
+		{name: "llm eval exit 9", newFixture: newVerifyLadderServiceFixture, nodeID: "draft", evalError: verifyLadderNewExitCodeError(9, "judge is down"),
+			expectedStatus: models.CheckStatusErrorInfra, expectedVerdict: models.VerdictError, expectedExit: apperrors.ExitCodeDependencyUnavailable},
+		{name: "llm eval plain error", newFixture: newVerifyLadderServiceFixture, nodeID: "draft", evalError: errors.New("rubric broke"),
+			expectedStatus: models.CheckStatusUnknown, expectedVerdict: models.VerdictBlocked, expectedExit: apperrors.ExitCodeBlocked},
+		{name: "agent eval exit 9", newFixture: newVerifyLadderAgentFixture, nodeID: "triage", evalError: verifyLadderNewExitCodeError(9, "judge is down"),
+			expectedStatus: models.CheckStatusErrorInfra, expectedVerdict: models.VerdictError, expectedExit: apperrors.ExitCodeDependencyUnavailable},
+		{name: "agent eval plain error", newFixture: newVerifyLadderAgentFixture, nodeID: "triage", evalError: errors.New("trajectory broke"),
+			expectedStatus: models.CheckStatusUnknown, expectedVerdict: models.VerdictBlocked, expectedExit: apperrors.ExitCodeBlocked},
+	}
+
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			fixture := testCase.newFixture(t)
+			// Only the eval of the node's kind is called, so the error is safe to put on both fakes.
+			fixture.llmEvalService.errorsByID[testCase.nodeID] = testCase.evalError
+			fixture.trajectoryEvalService.errorsByID[testCase.nodeID] = testCase.evalError
+
+			outcome, err := fixture.runWithReport(t, requests.VerifyRequest{})
+
+			if apperrors.ExitCodeFor(err) != testCase.expectedExit {
+				t.Fatalf("expected exit %d, got %d (%v)", testCase.expectedExit, apperrors.ExitCodeFor(err), err)
+			}
+			node, _ := verifyLadderFindNode(outcome.Report, testCase.nodeID)
+			failure, found := verifyLadderFindFailure(node.Failures, "L1_not_run")
+			if node.Status != testCase.expectedStatus || !found || failure.NodeID != testCase.nodeID {
+				t.Errorf("expected %s %q with an L1_not_run failure naming it, got %+v", testCase.nodeID, testCase.expectedStatus, node)
+			}
+			if outcome.Report.Layers[models.LayerL1].Status != testCase.expectedStatus {
+				t.Errorf("expected L1 %q, got %q", testCase.expectedStatus, outcome.Report.Layers[models.LayerL1].Status)
+			}
+			if outcome.Report.Verdict != testCase.expectedVerdict {
+				t.Errorf("expected verdict %s, got %s", testCase.expectedVerdict, outcome.Report.Verdict)
+			}
+		})
+	}
+
+	cancellations := []struct {
+		name       string
+		newFixture func(t *testing.T) *verifyLadderServiceFixture
+		nodeID     string
+		evalError  error
+	}{
+		{name: "llm eval cancelled", newFixture: newVerifyLadderServiceFixture, nodeID: "draft", evalError: context.Canceled},
+		{name: "llm eval exit 10", newFixture: newVerifyLadderServiceFixture, nodeID: "draft", evalError: verifyLadderNewExitCodeError(10, "aborted")},
+		{name: "agent eval cancelled", newFixture: newVerifyLadderAgentFixture, nodeID: "triage", evalError: context.Canceled},
+		{name: "agent eval exit 10", newFixture: newVerifyLadderAgentFixture, nodeID: "triage", evalError: verifyLadderNewExitCodeError(10, "aborted")},
+	}
+	for _, cancellation := range cancellations {
+		t.Run(cancellation.name, func(t *testing.T) {
+			fixture := cancellation.newFixture(t)
+			fixture.llmEvalService.errorsByID[cancellation.nodeID] = cancellation.evalError
+			fixture.trajectoryEvalService.errorsByID[cancellation.nodeID] = cancellation.evalError
+
+			_, err := fixture.run(t, requests.VerifyRequest{})
+
+			var cancelledError *apperrors.ErrVerificationCancelled
+			if !errors.As(err, &cancelledError) || apperrors.ExitCodeFor(err) != apperrors.ExitCodeCancelled {
+				t.Fatalf("expected ErrVerificationCancelled with exit 10, got %v", err)
+			}
+			if files := fixture.reportFiles(t); len(files) != 0 {
+				t.Errorf("expected no report, got %v", files)
+			}
+			if fixture.log.count("BlockPhase") != 0 || fixture.log.count("RecordGate") != 0 {
+				t.Errorf("expected the phase not blocked, got %v", fixture.log.entries)
+			}
+		})
+	}
 }
 
 // T19 (R15, D09; spec E27, E28, E29, E30; finder E28, E29): a scoped re-verify carries only reusable results.
@@ -838,6 +940,9 @@ func TestRunVerificationScopedReVerifyCarriesOnlyReusableResults(t *testing.T) {
 		if !verifyLadderHasNote(outcome.Report.Layers[models.LayerL0].Notes, VerifyNoteScoped+"4 re-run, 0 carried") {
 			t.Errorf("expected the scoped note, got %v", outcome.Report.Layers[models.LayerL0].Notes)
 		}
+		if strings.Contains(fixture.logOutput.String(), "latest report unreadable") {
+			t.Errorf("expected no warning when there is no earlier report, got %s", fixture.logOutput.String())
+		}
 	})
 
 	t.Run("corrupt earlier report", func(t *testing.T) {
@@ -853,6 +958,9 @@ func TestRunVerificationScopedReVerifyCarriesOnlyReusableResults(t *testing.T) {
 		}
 		if !reflect.DeepEqual(fixture.nodeTestService.calls, [][]string{{"fetch", "guard", "publish"}}) {
 			t.Errorf("expected every tested node re-run, got %v", fixture.nodeTestService.calls)
+		}
+		if !strings.Contains(fixture.logOutput.String(), "latest report unreadable; every node re-runs") {
+			t.Errorf("expected a warning about the unreadable report, got %s", fixture.logOutput.String())
 		}
 	})
 
@@ -943,6 +1051,26 @@ func TestRunVerificationBuildsTheReportWithVerdictAndCost(t *testing.T) {
 		}
 		if !verifyLadderHasNote(outcome.Report.Layers[models.LayerL0].Notes, "cost projection unavailable: price table missing") {
 			t.Errorf("expected the cost note on L0, got %v", outcome.Report.Layers[models.LayerL0].Notes)
+		}
+	})
+
+	t.Run("build cost unreadable", func(t *testing.T) {
+		fixture := newVerifyLadderServiceFixture(t)
+		fixture.phaseService.stateError = errors.New("state.json unreadable")
+
+		outcome, err := fixture.runWithReport(t, requests.VerifyRequest{})
+
+		if err != nil {
+			t.Fatalf("expected the verdict unchanged, got %v", err)
+		}
+		if outcome.Report.Cost != (models.ReportCost{BuildUSD: 0, ProjectedRunUSDMonth: 3.10}) || outcome.Report.Verdict != models.VerdictPass {
+			t.Errorf("expected build cost 0 and pass, got %+v %s", outcome.Report.Cost, outcome.Report.Verdict)
+		}
+		if !verifyLadderHasNote(outcome.Report.Layers[models.LayerL0].Notes, "build cost unavailable: state.json unreadable") {
+			t.Errorf("expected the build cost note on L0, got %v", outcome.Report.Layers[models.LayerL0].Notes)
+		}
+		if !strings.Contains(fixture.logOutput.String(), "build cost unavailable") {
+			t.Errorf("expected a warning in the log, got %s", fixture.logOutput.String())
 		}
 	})
 
@@ -1491,6 +1619,31 @@ func TestRunVerificationRecordsMissingAgentEvalRunsBeforeScoring(t *testing.T) {
 		}
 		if len(fixture.agentEvalRunner.calls) != 0 || fixture.log.count("EvaluateAgentNode triage") != 1 {
 			t.Errorf("expected no run and one EvaluateAgentNode, got %v", fixture.log.entries)
+		}
+	})
+
+	t.Run("two agent nodes list the event log once", func(t *testing.T) {
+		fixture := newVerifyLadderAgentFixture(t)
+		fixture.spec.Nodes = append(fixture.spec.Nodes,
+			models.SpecNode{ID: "reply", Kind: models.NodeKindAgent, Effects: models.NodeEffectNone, In: map[string]string{"label": "triage.out"}})
+		fixture.spec.Edges = append(fixture.spec.Edges, [2]string{"triage", "reply"})
+		fixture.edgeTestService.layer.Edges = append(fixture.edgeTestService.layer.Edges, models.EdgeResult{From: "triage", To: "reply", Status: models.CheckStatusPass})
+		fixture.trajectoryEvalService.resultsByID["reply"] = verifyLadderPassingNode("reply", models.NodeKindAgent)
+		fixture.saveEvalCases(t, "evals/triage/cases.jsonl", "c1")
+		fixture.saveEvalCases(t, "evals/reply/cases.jsonl", "r1")
+		fixture.appendEvent(t, AgentEvalRunID(fixture.specHash(t), "reply", "r1"))
+		fixture.countingEventRepository = &verifyLadderCountingEventRepository{EventRepository: repositories.NewEventRepository(fixture.forgeStore)}
+
+		_, err := fixture.run(t, requests.VerifyRequest{})
+
+		if err != nil {
+			t.Fatalf("expected a pass, got %v", err)
+		}
+		if fixture.countingEventRepository.listCount != 1 {
+			t.Errorf("expected the event log listed once, got %d", fixture.countingEventRepository.listCount)
+		}
+		if !reflect.DeepEqual(verifyLadderAgentCaseIDs(fixture.agentEvalRunner), []string{"c1"}) {
+			t.Errorf("expected only c1 run (r1 is recorded), got %v", verifyLadderAgentCaseIDs(fixture.agentEvalRunner))
 		}
 	})
 
