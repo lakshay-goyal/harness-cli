@@ -79,6 +79,11 @@ type App struct {
 	RunQueryService      services.RunQueryService      // S51
 	DeployService        services.DeployService        // S51
 	SpecDiffService      services.SpecDiffService      // S52, for S54, S56, S63
+	// Wave 7.
+	VerifyService          services.VerifyService          // S54, for S62, S63, S64
+	MonitorService         services.MonitorService         // S55, for S63
+	VersionService         services.VersionService         // S56, for S63
+	RecipePromotionService services.RecipePromotionService // S60
 }
 
 // NewApp builds the real application that stores files on disk.
@@ -130,6 +135,10 @@ func NewAppWithDependencies(appConfig config.Config, forgeFileStore storage.File
 	if err != nil {
 		return nil, err
 	}
+	err = addWaveSevenServices(application, builtRepositories)
+	if err != nil {
+		return nil, err
+	}
 	return application, nil
 }
 
@@ -163,6 +172,12 @@ type repositorySet struct {
 	deploymentRepository    repositories.DeploymentRepository
 	runRepository           repositories.RunRepository
 	approvalRepository      repositories.ApprovalRepository
+	// Wave 7: monitors, regression fixtures, versions and recipe promotion.
+	alertRepository             repositories.AlertRepository
+	regressionFixtureRepository repositories.RegressionFixtureRepository
+	versionRepository           repositories.VersionRepository
+	proposalRepository          repositories.ProposalRepository
+	projectEvidenceRepository   repositories.ProjectEvidenceRepository
 }
 
 // newRepositorySet builds every repository. Most use the .forge store; the lock repository uses the project store.
@@ -195,6 +210,12 @@ func newRepositorySet(forgeFileStore storage.FileStore, projectFileStore storage
 		deploymentRepository:    repositories.NewDeploymentRepository(forgeFileStore),
 		runRepository:           repositories.NewRunRepository(forgeFileStore),
 		approvalRepository:      repositories.NewApprovalRepository(forgeFileStore),
+
+		alertRepository:             repositories.NewAlertRepository(forgeFileStore),
+		regressionFixtureRepository: repositories.NewRegressionFixtureRepository(forgeFileStore),
+		versionRepository:           repositories.NewVersionRepository(forgeFileStore, projectFileStore),
+		proposalRepository:          repositories.NewProposalRepository(forgeFileStore),
+		projectEvidenceRepository:   repositories.NewProjectEvidenceRepository(repositories.OpenLocalFileStore),
 	}
 }
 
@@ -472,19 +493,36 @@ func addCompileService(application *App) error {
 	}
 	application.NodeConfig = nodeConfig
 	application.NodeRunner = adapters.NewNodeRunner(nodeConfig.Command, application.ProcessRunner, time.Now)
-	typeScriptTarget, err := services.NewTypeScriptTarget(assets.TypeScriptTemplateFiles,
-		assets.TypeScriptRuntimeFiles, application.SpecService.SpecHash)
+	compileTargets, err := newCompileTargets(application)
 	if err != nil {
-		return apperrors.NewErrBuildingApplication(typeScriptTemplatesPart, err)
+		return err
 	}
 	compileService, err := services.NewCompileService(application.SpecService, application.IntentService,
-		[]services.CompileTarget{typeScriptTarget}, application.ProjectFileStore, openLocalFileStore,
+		compileTargets, application.ProjectFileStore, openLocalFileStore,
 		application.NodeRunner, config.NodeCheckTimeout, application.Logger)
 	if err != nil {
 		return apperrors.NewErrBuildingApplication(compileTargetsPart, err)
 	}
 	application.CompileService = compileService
 	return nil
+}
+
+// newCompileTargets builds every compile target: TypeScript (S34), n8n (S57) and the Agent SDK (S58).
+func newCompileTargets(application *App) ([]services.CompileTarget, error) {
+	typeScriptTarget, err := services.NewTypeScriptTarget(assets.TypeScriptTemplateFiles,
+		assets.TypeScriptRuntimeFiles, application.SpecService.SpecHash)
+	if err != nil {
+		return nil, apperrors.NewErrBuildingApplication(typeScriptTemplatesPart, err)
+	}
+	n8nTarget, err := services.NewN8nTarget(assets.N8nNodeTypesJSON, application.SpecService.SpecHash)
+	if err != nil {
+		return nil, apperrors.NewErrBuildingApplication(n8nNodeTypesPart, err)
+	}
+	agentSDKTarget, err := services.NewAgentSDKTarget(assets.AgentSDKTemplateFiles, application.SpecService.SpecHash)
+	if err != nil {
+		return nil, apperrors.NewErrBuildingApplication(agentSDKTemplatesPart, err)
+	}
+	return []services.CompileTarget{typeScriptTarget, n8nTarget, agentSDKTarget}, nil
 }
 
 // openLocalFileStore opens a disk store rooted at directory; compile uses it for --out.
@@ -573,7 +611,8 @@ func addEvalServices(application *App, builtRepositories repositorySet, projectD
 		services.LLMEvalSettings{ProjectDirectory: projectDirectory, ForgeDirectory: forgeDirectory,
 			GoldenCaseModel: builderModelName()}, application.Logger, time.Now)
 	application.TrajectoryEvalService = services.NewTrajectoryEvalService(application.SpecService,
-		builtRepositories.intentRepository, services.NewNoTrajectorySource(), application.JudgeAdapter, application.Logger)
+		builtRepositories.intentRepository, services.NewEventLogTrajectorySource(builtRepositories.eventRepository, application.SpecService),
+		application.JudgeAdapter, application.Logger)
 }
 
 // addSimulationService builds the L3 simulation service (S44).
@@ -706,4 +745,130 @@ func (service unavailableDeployService) StartRun(ctx context.Context, scheduled 
 func (service unavailableDeployService) DecideRun(ctx context.Context,
 	decision models.ApprovalDecision) (models.RunOutcome, error) {
 	return models.RunOutcome{}, service.reason
+}
+
+// Names of the wave 7 build steps, used in ErrBuildingApplication.
+const (
+	verifyLadderPart         = "verify ladder"
+	monitorsPart             = "monitors"
+	n8nNodeTypesPart         = "n8n node types"
+	agentSDKTemplatesPart    = "agent sdk templates"
+	agentEvalRunnerPart      = "agent eval runner"
+	defaultMonitorRunTimeout = 30 * time.Minute // S51 FORGE_DEPLOY_RUN_TIMEOUT default
+)
+
+// addWaveSevenServices builds the wave 7 services (S54-S60). Verify needs every wave 5 and 6 service.
+func addWaveSevenServices(application *App, builtRepositories repositorySet) error {
+	projectDirectory := application.AbsoluteProjectDirectory // S28 D11, set in addUsePolicyService
+	forgeDirectory, err := absoluteForgeDirectory(application.Config)
+	if err != nil {
+		return err
+	}
+	err = addVerifyService(application, builtRepositories, projectDirectory, forgeDirectory)
+	if err != nil {
+		return err
+	}
+	err = addMonitorService(application, builtRepositories)
+	if err != nil {
+		return err
+	}
+	application.VersionService = services.NewVersionService(builtRepositories.versionRepository,
+		application.SpecService, builtRepositories.forgeReportRepository, application.SpecDiffService,
+		application.Logger, time.Now)
+	application.RecipePromotionService = services.NewRecipePromotionService(services.RecipePromotionDependencies{
+		RecipeService: application.RecipeService, ProposalRepository: builtRepositories.proposalRepository,
+		ProjectEvidenceRepository: builtRepositories.projectEvidenceRepository,
+		CurrentTime:               time.Now, Logger: application.Logger,
+	}, services.RecipePromotionSettings{CurrentProjectDirectory: projectDirectory, CurrentForgeDirectory: forgeDirectory})
+	return nil
+}
+
+// addVerifyService builds the L0-L4 verify ladder (S54) with S58's agent eval runner.
+func addVerifyService(application *App, builtRepositories repositorySet, projectDirectory string,
+	forgeDirectory string) error {
+	agentEvalRunner, err := newAgentEvalRunner(application, builtRepositories, projectDirectory, forgeDirectory)
+	if err != nil {
+		return err
+	}
+	verifyService, err := services.NewVerifyService(services.VerifyDependencies{
+		PhaseService: application.PhaseService, SpecService: application.SpecService,
+		IntentRepository: builtRepositories.intentRepository, LintService: application.SpecLintService,
+		CostService: application.CostService, NodeTestService: application.L1RunnerService,
+		LLMEvalService: application.LLMEvalService, TrajectoryEvalService: application.TrajectoryEvalService,
+		EvalRepository: builtRepositories.evalRepository, EventRepository: builtRepositories.eventRepository,
+		EdgeTestService: application.EdgeTestService, SimulationService: application.SimulationService,
+		HolisticJudgeService: application.HolisticJudgeService, TraceabilityService: application.TraceabilityService,
+		ReportRepository: builtRepositories.forgeReportRepository,
+		HTMLWriter:       reportPageWriter{renderService: application.ReportRenderService},
+		AgentEvalRunner:  agentEvalRunner, // nil when the sidecar settings are bad
+		Clock:            time.Now, Logger: application.Logger,
+	})
+	if err != nil {
+		return apperrors.NewErrBuildingApplication(verifyLadderPart, err)
+	}
+	application.VerifyService = verifyService
+	return nil
+}
+
+// newAgentEvalRunner builds S58's runner for S54's AgentEvalRunner port, or nil when the sidecar settings are bad.
+func newAgentEvalRunner(application *App, builtRepositories repositorySet, projectDirectory string,
+	forgeDirectory string) (services.AgentEvalRunner, error) {
+	sidecarConfig, err := config.LoadSidecarConfig()
+	if err != nil {
+		return nil, nil // recorded runs only: agent nodes stay unknown (fail closed)
+	}
+	agentEvalRunner, err := services.NewAgentSDKEvalRunner(services.AgentSDKEvalRunnerDependencies{
+		TemplateFiles: assets.AgentSDKTemplateFiles, HashSpec: application.SpecService.SpecHash,
+		NodeRunner: application.NodeRunner, EventRepository: builtRepositories.eventRepository,
+		ProjectFileStore:    application.ProjectFileStore,
+		SandboxDirectory:    filepath.Join(forgeDirectory, "sandbox", "agent-eval"),
+		FixturesDirectory:   filepath.Join(projectDirectory, "tests", "fixtures"),
+		SDKModulesDirectory: filepath.Join(sidecarConfig.Home, "typescript", "node_modules"),
+	})
+	if err != nil {
+		return nil, apperrors.NewErrBuildingApplication(agentEvalRunnerPart, err)
+	}
+	return agentEvalRunner, nil
+}
+
+var _ services.AgentEvalRunner = (*services.AgentSDKEvalRunner)(nil) // compile check
+
+// addMonitorService builds the five post-deploy monitors (S55).
+func addMonitorService(application *App, builtRepositories repositorySet) error {
+	monitorService, err := services.NewMonitorService(services.MonitorDependencies{
+		DeploymentRepository: builtRepositories.deploymentRepository, RunRepository: builtRepositories.runRepository,
+		IntentRepository: builtRepositories.intentRepository, ReportRepository: builtRepositories.forgeReportRepository,
+		AlertRepository:             builtRepositories.alertRepository,
+		RegressionFixtureRepository: builtRepositories.regressionFixtureRepository,
+		JudgeAdapter:                application.JudgeAdapter, SecretScanner: application.SecretScanner,
+		Clock: time.Now, Logger: application.Logger,
+	}, services.MonitorSettings{RunTimeout: monitorRunTimeout(), JudgeModel: ""}, services.DefaultMonitorThresholds())
+	if err != nil {
+		return apperrors.NewErrBuildingApplication(monitorsPart, err)
+	}
+	application.MonitorService = monitorService
+	return nil
+}
+
+// monitorRunTimeout returns FORGE_DEPLOY_RUN_TIMEOUT, or the default when the deploy settings are bad.
+func monitorRunTimeout() time.Duration {
+	deployConfig, err := config.LoadDeployConfig()
+	if err != nil {
+		return defaultMonitorRunTimeout
+	}
+	return deployConfig.RunTimeout
+}
+
+// reportPageWriter lets the verify ladder write the HTML page through S50.
+type reportPageWriter struct {
+	renderService services.ReportRenderService
+}
+
+// WriteHTMLReport renders the latest saved report, which the ladder has just saved, and returns the page path.
+func (writer reportPageWriter) WriteHTMLReport(report *models.VerifyReport) (string, error) {
+	renderedPage, err := writer.renderService.RenderReportFile(services.ReportRenderOptions{})
+	if err != nil {
+		return "", err
+	}
+	return renderedPage.OutputPath, nil
 }

@@ -20,6 +20,9 @@ func NewRootCommand(application *app.App) *cobra.Command {
 	intentCommand := newIntentCommand(application.IntentService)
 	intentCommand.AddCommand(newIntentSignCommand(application.IntakeService))
 
+	recipesCommand := newRecipesCommand(application.RecipeService)
+	recipesCommand.AddCommand(newRecipesPromoteCommand(application.RecipePromotionService))
+
 	rootCommand.AddCommand(
 		newVersionCommand(),
 		newInitCommand(application.ProjectService),
@@ -27,7 +30,7 @@ func NewRootCommand(application *app.App) *cobra.Command {
 		intentCommand,
 		newSpecCommand(application.SpecService),
 		newLintCommand(application.SpecLintService),
-		newRecipesCommand(application.RecipeService),
+		recipesCommand,
 		newIntakeCommand(application.IntakeService),
 		newCompileCommand(application.CompileService),
 		newGapsCommand(application.GapService),
@@ -44,6 +47,10 @@ func NewRootCommand(application *app.App) *cobra.Command {
 		newApprovalsCommand(application.ApprovalService),
 		newApproveCommand(application.DeployService),
 		newRejectCommand(application.DeployService),
+		newVerifyCommand(application.VerifyService),
+		newMonitorCommand(application.MonitorService),
+		newHistoryCommand(application.VersionService),
+		newRollbackCommand(application.VersionService),
 	)
 
 	return rootCommand
