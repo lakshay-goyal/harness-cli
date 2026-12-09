@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -94,7 +95,9 @@ func (service *specReviewService) ReviewSpec(ctx context.Context, specPath strin
 func (service *specReviewService) buildJudgeRequest(specPath string, specHash string, spec *models.WorkflowSpec, model string) (adapters.JudgeRequest, error) {
 	materials, err := buildSpecReviewMaterials(specPath, specHash, spec)
 	if err != nil {
-		return adapters.JudgeRequest{}, service.failUpstream(fmt.Errorf("could not build the materials: %w", err))
+		// The cause is the spec (a value JSON cannot hold), not the judge, so the user is told to fix the spec (exit 2).
+		service.logger.Error("spec review failed", "cause", err.Error())
+		return adapters.JudgeRequest{}, apperrors.NewErrSpecMalformed(specPath, err)
 	}
 	runIdentifier, err := service.newRunIdentifier()
 	if err != nil {
@@ -133,7 +136,11 @@ func (service *specReviewService) askJudgeForFindings(ctx context.Context, reque
 
 // mapJudgeError keeps context errors and typed Forge errors as they are and wraps any other error.
 func (service *specReviewService) mapJudgeError(err error) error {
-	if isSpecReviewContextError(err) || isSpecReviewTypedError(err) {
+	if isSpecReviewContextError(err) {
+		return err
+	}
+	if isSpecReviewTypedError(err) {
+		service.logger.Error("spec review failed", "cause", err.Error())
 		return err
 	}
 	return service.failUpstream(err)
@@ -256,7 +263,8 @@ func countSpecReviewFindings(findings []models.SpecReviewFinding, severity strin
 
 // reasonOf returns the reason of a verdict error, or its text for any other error.
 func reasonOf(err error) string {
-	if invalid, isInvalid := err.(*apperrors.ErrSpecReviewVerdictInvalid); isInvalid {
+	var invalid *apperrors.ErrSpecReviewVerdictInvalid
+	if errors.As(err, &invalid) {
 		return invalid.Reason
 	}
 	return err.Error()
