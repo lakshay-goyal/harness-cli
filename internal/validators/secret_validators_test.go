@@ -157,6 +157,31 @@ func TestRequireSecretReferenceAcceptsReferences(t *testing.T) {
 	}
 }
 
+// Review F03 (PRD §14, orchestrator decision 2026-12-09, D44): env-style credential names count; look-alikes do not.
+func TestIsCredentialKeyNameMatchesEnvironmentStyleNames(t *testing.T) {
+	testCases := []struct {
+		keyName      string
+		isCredential bool
+	}{
+		{"DB_PASSWORD", true},
+		{"AWS_SECRET_ACCESS_KEY", true},
+		{"OPENAI_API_KEY", true},
+		{"access_token", true},
+		{"github-token", true},
+		{"tokens_used", false},
+		{"secretary_name", false},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.keyName, func(t *testing.T) {
+			isCredential := IsCredentialKeyName(testCase.keyName)
+
+			if isCredential != testCase.isCredential {
+				t.Errorf("IsCredentialKeyName(%q) = %v, want %v", testCase.keyName, isCredential, testCase.isCredential)
+			}
+		})
+	}
+}
+
 // T32 (E37, D02): validators and apperrors stay leaves; neither may import logger or services.
 func TestValidatorsAndApperrorsDoNotImportLoggerOrServices(t *testing.T) {
 	packageFolders := []string{".", filepath.Join("..", "apperrors")}

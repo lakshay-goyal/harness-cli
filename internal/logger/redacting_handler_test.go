@@ -338,6 +338,33 @@ func TestRedactingHandlerRedactsSensitiveKeysWithoutAPattern(t *testing.T) {
 	}
 }
 
+// Review F03 (PRD §14, orchestrator decision 2026-12-09, D44): env-style credential keys are hidden by key;
+// look-alike keys are left alone.
+func TestRedactingHandlerRedactsEnvironmentStyleCredentialKeys(t *testing.T) {
+	testCases := []struct {
+		keyName      string
+		wantRedacted bool
+	}{
+		{"DB_PASSWORD", true},
+		{"AWS_SECRET_ACCESS_KEY", true},
+		{"OPENAI_API_KEY", true},
+		{"access_token", true},
+		{"github-token", true},
+		{"tokens_used", false},
+		{"secretary_name", false},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.keyName, func(t *testing.T) {
+			attrs := redactionHandleOne(t, redactionFixedScanner{}, slog.String(testCase.keyName, "hunter2"))
+
+			gotRedacted := attrs[0].Value.String() == "[REDACTED]"
+			if gotRedacted != testCase.wantRedacted {
+				t.Errorf("redacted = %v, want %v (value %v)", gotRedacted, testCase.wantRedacted, attrs[0].Value)
+			}
+		})
+	}
+}
+
 // T24 (R14): a group under a sensitive key is hidden whole, not walked.
 func TestRedactingHandlerHidesGroupUnderSensitiveKey(t *testing.T) {
 	attrs := redactionHandleOne(t, redactionFixedScanner{}, slog.Group("password", "value", "hunter2"))
@@ -548,6 +575,9 @@ func TestNewRedactingWithWriterFallsBackToWarnForBadLevels(t *testing.T) {
 }
 
 // T30b (E36): many goroutines log at once; nothing leaks and nothing is lost.
+// It starts goroutines because one redacting logger is shared by the whole process, and only real
+// concurrent calls let `go test -race` prove the handler is safe. ADR 0005, "Amendment 2026-12-09 (tests)",
+// allows this in a _test.go file.
 func TestRedactingLoggerIsSafeForConcurrentUse(t *testing.T) {
 	var buffer bytes.Buffer
 	key := redactionSyntheticKey()

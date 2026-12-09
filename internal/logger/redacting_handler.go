@@ -202,7 +202,8 @@ func redactValue(value slog.Value, finder LiteralSecretFinder) slog.Value {
 	return slog.StringValue(redactedText)
 }
 
-// isSensitiveKeyName says whether an attribute key names a secret ("Api-Key" counts).
+// isSensitiveKeyName says whether an attribute key names a secret ("Api-Key" counts): a key of the R14
+// list, or an env-style credential name such as "DB_PASSWORD" (validators.IsCredentialKeyName, PRD §14).
 func isSensitiveKeyName(key string) bool {
 	normalised := strings.ReplaceAll(strings.ToLower(key), "-", "_")
 	switch normalised {
@@ -210,5 +211,5 @@ func isSensitiveKeyName(key string) bool {
 		"private_key", "client_secret", "authorization", "cookie":
 		return true
 	}
-	return false
+	return validators.IsCredentialKeyName(key)
 }
