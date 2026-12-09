@@ -125,7 +125,55 @@ describe("one fixture connector per simulation (S53 fix B)", () => {
     assert.equal(secondRuntime.connectorClient, shared.connectorClient);
     assert.notEqual(firstRuntime.effectGate, secondRuntime.effectGate);
     assert.notEqual(firstRuntime.idempotencyStore, secondRuntime.idempotencyStore);
-    assert.notEqual(firstRuntime.llm, secondRuntime.llm);
+    // S53 fix D (orchestrator decision): the fixture LLM client is shared too, like the connector.
+    assert.equal(firstRuntime.llm, shared.llm);
+    assert.equal(secondRuntime.llm, shared.llm);
+  });
+});
+
+// sharedRuntimeWriteLlmAnswers writes three recorded LLM answers to the project's llm_responses.json.
+function sharedRuntimeWriteLlmAnswers(project: string): void {
+  const responses = [];
+  for (const text of ["first answer", "second answer", "third answer"]) {
+    responses.push({ text, json: undefined, model: "fixture", stopReason: "end_turn", inputTokens: 1, outputTokens: 1 });
+  }
+  writeFileSync(join(project, "tests", "fixtures", "llm_responses.json"), JSON.stringify(responses));
+}
+
+// sharedRuntimeAskModel is a daily workflow that asks the model once per fire and keeps every answer it gets.
+function sharedRuntimeAskModel(answers: string[]): SimulationWorkflow {
+  return {
+    name: "x_posting",
+    version: "spec-0123456789ab",
+    trigger: { type: "schedule", schedule: "0 9 * * *", timeZone: "Europe/London" },
+    runOnce: async (context: SimulationRunContext): Promise<FireOutcome> => {
+      const response = await context.runtime.llm.complete({ prompt: "Write one post.", maxTokens: 100 });
+      answers.push(response.text);
+      return { status: "succeeded" };
+    },
+  };
+}
+
+describe("one fixture LLM client per simulation (S53 fix D)", () => {
+  test("recorded LLM answers advance from fire to fire", async () => {
+    const project = sharedRuntimeNewProject();
+    sharedRuntimeWriteLlmAnswers(project);
+    const answers: string[] = [];
+
+    const result = await runSimulation(sharedRuntimeOptions(project, sharedRuntimeAskModel(answers), 3));
+
+    assert.equal(result.exitCode, 0);
+    assert.deepEqual(answers, ["first answer", "second answer", "third answer"]);
+  });
+
+  test("a fourth fire finds the recorded LLM answers used up", async () => {
+    const project = sharedRuntimeNewProject();
+    sharedRuntimeWriteLlmAnswers(project);
+
+    const result = await runSimulation(sharedRuntimeOptions(project, sharedRuntimeAskModel([]), 4));
+
+    assert.deepEqual(result.summary.fires, { planned: 4, succeeded: 3, failed: 1 });
+    assert.equal(result.summary.failures[0].fire, 4);
   });
 });
 

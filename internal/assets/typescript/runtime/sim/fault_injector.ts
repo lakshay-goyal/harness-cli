@@ -39,21 +39,41 @@ export function createFaultInjector(settings: InjectorSettings): FaultInjector {
   return new SeededFaultInjector(settings);
 }
 
-/** Returns the first rule of the plan that hits this call, or undefined. Exact rules only hit on attempt 1. */
+/**
+ * Returns the rule that hits this call, or undefined. Exact rules (fire + call, attempt 1 only) are checked first, so a
+ * planned kill is never masked by a probability draw on the same call (S53 integration fix); then probability rules,
+ * each drawn with its own plan index. Within each group the first matching rule in plan order wins.
+ */
 export function drawFault(plan: FaultPlan, seed: number, fire: number, attempt: number, call: number, site: CallSite): FaultRule | undefined {
+  const exactRule = findExactRule(plan, fire, attempt, call, site);
+  if (exactRule !== undefined) {
+    return exactRule;
+  }
+  return drawProbabilityRule(plan, seed, fire, attempt, call, site);
+}
+
+// findExactRule returns the first fire + call rule aimed at this call of the fire's first attempt.
+function findExactRule(plan: FaultPlan, fire: number, attempt: number, call: number, site: CallSite): FaultRule | undefined {
+  if (attempt !== 1) {
+    return undefined;
+  }
+  for (const rule of plan.faults) {
+    if (rule.probability === undefined && ruleMatchesSite(rule, site) && rule.fire === fire && rule.call === call) {
+      return rule;
+    }
+  }
+  return undefined;
+}
+
+// drawProbabilityRule draws every matching probability rule in plan order and returns the first whose draw is below it.
+function drawProbabilityRule(plan: FaultPlan, seed: number, fire: number, attempt: number, call: number, site: CallSite): FaultRule | undefined {
   for (let ruleIndex = 0; ruleIndex < plan.faults.length; ruleIndex += 1) {
     const rule = plan.faults[ruleIndex];
-    if (!ruleMatchesSite(rule, site)) {
+    if (rule.probability === undefined || !ruleMatchesSite(rule, site)) {
       continue;
     }
-    if (rule.probability !== undefined) {
-      const draw = createSeededRandom(seedFromText(`${seed}:${fire}:${attempt}:${call}:${ruleIndex}`))();
-      if (draw < rule.probability) {
-        return rule;
-      }
-      continue;
-    }
-    if (attempt === 1 && rule.fire === fire && rule.call === call) {
+    const draw = createSeededRandom(seedFromText(`${seed}:${fire}:${attempt}:${call}:${ruleIndex}`))();
+    if (draw < rule.probability) {
       return rule;
     }
   }

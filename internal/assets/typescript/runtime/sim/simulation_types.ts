@@ -43,11 +43,13 @@ export interface SimulationRuntime {
 /** The JSON Schema of each node's output, by node id; a node without a declared output schema is not listed. */
 export type OutputSchemas = Record<string, Record<string, unknown>>;
 
-/** What every fire attempt of one simulation shares (S53 integration fix): one fixture connector, so its recorded
- * answers advance from fire to fire like the one VirtualClock (R12), and the output schemas that shape the fake
- * result of a simulated write. Everything else in a SimulationRuntime is fresh per attempt (R13). */
+/** What every fire attempt of one simulation shares (S53 integration fixes B and D): one fixture connector and one
+ * fixture LLM client, so their recorded answers advance from fire to fire like the one VirtualClock (R12), and the
+ * output schemas that shape the fake result of a simulated write. The effect gate and the idempotency store of a
+ * SimulationRuntime stay fresh per attempt (R13). */
 export interface SharedSimulationParts {
   connectorClient: ConnectorClient;
+  llm: LlmClient;
   outputSchemas: OutputSchemas;
 }
 
