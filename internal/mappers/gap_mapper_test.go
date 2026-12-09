@@ -130,3 +130,21 @@ func TestSanitizeGapTextDropsControlCharacters(t *testing.T) {
 		})
 	}
 }
+
+// T29b (S37 R25): the decision counts of `forge gaps decide` count adopted, rejected, deferred and overridden
+// gaps, skip pending ones, and treat a nil list as empty.
+func TestToGapDecisionCountsDTOCountsEveryDecision(t *testing.T) {
+	gaps := gapMapperTestGaps()
+	gaps.Gaps = append(gaps.Gaps, models.Gap{ID: "G5", Severity: models.GapSeverityCould, Decision: models.GapDecisionAdopted})
+
+	countsDTO := ToGapDecisionCountsDTO(gaps)
+	emptyCountsDTO := ToGapDecisionCountsDTO(nil)
+
+	expectedCounts := dtos.GapDecisionCountsDTO{Adopted: 1, Rejected: 1, Deferred: 1, Overrides: 1}
+	if countsDTO != expectedCounts {
+		t.Errorf("expected %+v, got %+v", expectedCounts, countsDTO)
+	}
+	if emptyCountsDTO != (dtos.GapDecisionCountsDTO{}) {
+		t.Errorf("expected zero counts for a nil list, got %+v", emptyCountsDTO)
+	}
+}

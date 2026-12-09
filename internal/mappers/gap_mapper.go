@@ -26,6 +26,28 @@ func ToGapAnalysisDTO(reference *models.ReferenceWorkflow, gaps *models.GapList,
 	return analysisDTO
 }
 
+// ToGapDecisionCountsDTO counts the adopted, rejected, deferred and overridden gaps of a list (nil counts as empty).
+func ToGapDecisionCountsDTO(gaps *models.GapList) dtos.GapDecisionCountsDTO {
+	countsDTO := dtos.GapDecisionCountsDTO{}
+	if gaps == nil {
+		return countsDTO
+	}
+	for _, gap := range gaps.Gaps {
+		switch gap.Decision {
+		case models.GapDecisionAdopted:
+			countsDTO.Adopted++
+		case models.GapDecisionRejected:
+			countsDTO.Rejected++
+		case models.GapDecisionDeferred:
+			countsDTO.Deferred++
+		}
+		if gap.Override {
+			countsDTO.Overrides++
+		}
+	}
+	return countsDTO
+}
+
 // toGapReferenceStepDTOs copies every step of the reference workflow, in order.
 func toGapReferenceStepDTOs(reference *models.ReferenceWorkflow) []dtos.ReferenceStepDTO {
 	stepDTOs := []dtos.ReferenceStepDTO{}

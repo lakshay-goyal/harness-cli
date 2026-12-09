@@ -147,6 +147,73 @@ func TestGapsCommandPrintsReferenceAndGaps(t *testing.T) {
 	}
 }
 
+// T30b (S37 §4.7): the last line is `Research passed.` only when no gap is pending and research has passed;
+// otherwise it stays `Next: forge gaps decide`.
+func TestGapsCommandEndsWithResearchPassedOnlyWhenNothingIsPending(t *testing.T) {
+	testCases := []struct {
+		name             string
+		analysis         services.GapAnalysis
+		researchPassed   bool
+		expectedLastLine string
+	}{
+		{name: "all decided and research passed", analysis: gapsCommandDecidedAnalysis(), researchPassed: true, expectedLastLine: "Research passed."},
+		{name: "pending gaps and research passed", analysis: gapsCommandTestAnalysis(), researchPassed: true, expectedLastLine: gapsCommandNextLine},
+		{name: "all decided and research not passed", analysis: gapsCommandDecidedAnalysis(), researchPassed: false, expectedLastLine: gapsCommandNextLine},
+	}
+
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			analysis := testCase.analysis
+			analysis.ResearchPassed = testCase.researchPassed
+			gapService := &gapsCommandFakeService{analysis: analysis}
+
+			result := runCommandForTest(t, newGapsCommand(gapService), "")
+
+			if result.ExitCode != apperrors.ExitCodeSuccess {
+				t.Fatalf("expected success, got exit %d and stderr %q", result.ExitCode, result.Stderr)
+			}
+			if !strings.HasSuffix(result.Stdout, "\n"+testCase.expectedLastLine+"\n") {
+				t.Errorf("expected the last line %q, got:\n%s", testCase.expectedLastLine, result.Stdout)
+			}
+			if testCase.expectedLastLine != gapsCommandNextLine && strings.Contains(result.Stdout, "Next:") {
+				t.Errorf("expected no Next: line, got:\n%s", result.Stdout)
+			}
+		})
+	}
+}
+
+// T30c (S37 §4.7): "practice:" lines up under "request:" also for decisions longer than "pending" and for
+// ids from G10 on.
+func TestGapsCommandLinesUpPracticeUnderRequestForLongValues(t *testing.T) {
+	analysis := gapsCommandDecidedAnalysis()
+	analysis.Gaps.Gaps[2].ID = "G10"
+	gapService := &gapsCommandFakeService{analysis: analysis}
+
+	result := runCommandForTest(t, newGapsCommand(gapService), "")
+
+	if result.ExitCode != apperrors.ExitCodeSuccess {
+		t.Fatalf("expected success, got exit %d and stderr %q", result.ExitCode, result.Stderr)
+	}
+	if !strings.Contains(result.Stdout, "  G1  must    rejected  request: r1\n                        practice: p1  [C14]\n") {
+		t.Errorf("expected the rejected row lined up, got:\n%s", result.Stdout)
+	}
+	lines := strings.Split(result.Stdout, "\n")
+	checkedRows := 0
+	for index := 1; index < len(lines); index++ {
+		practiceColumn := strings.Index(lines[index], "practice: ")
+		if practiceColumn < 0 {
+			continue
+		}
+		checkedRows++
+		if requestColumn := strings.Index(lines[index-1], "request: "); requestColumn != practiceColumn {
+			t.Errorf("expected practice: at column %d under request:, got %d in:\n%s\n%s", requestColumn, practiceColumn, lines[index-1], lines[index])
+		}
+	}
+	if checkedRows != len(analysis.Gaps.Gaps) {
+		t.Errorf("expected %d gap rows, got %d", len(analysis.Gaps.Gaps), checkedRows)
+	}
+}
+
 // T31 (S37 R14, §4.7): `forge gaps --json` prints the GapAnalysisDTO as indented JSON and no Next: line.
 func TestGapsCommandWithJSONPrintsTheDTO(t *testing.T) {
 	analysis := gapsCommandTestAnalysis()

@@ -542,8 +542,8 @@ func TestAnalyzeGapsSavesReferenceBriefThenGaps(t *testing.T) {
 	}
 }
 
-// requireSavingResearchFile fails unless err is ErrSavingResearch for the file, exit 1.
-func requireSavingResearchFile(t *testing.T, err error, fileName string) {
+// requireGapSavingResearchFile fails unless err is ErrSavingResearch for the file, exit 1.
+func requireGapSavingResearchFile(t *testing.T, err error, fileName string) {
 	t.Helper()
 	var savingError *apperrors.ErrSavingResearch
 	if !errors.As(err, &savingError) {
@@ -564,7 +564,7 @@ func TestAnalyzeGapsWhenBriefSaveFailsLeavesNoGapsFile(t *testing.T) {
 
 	_, err := harness.analyze()
 
-	requireSavingResearchFile(t, err, repositories.ResearchBriefFile)
+	requireGapSavingResearchFile(t, err, repositories.ResearchBriefFile)
 	if harness.fileExists(t, repositories.ResearchGapsFile) {
 		t.Errorf("expected no gaps.json after a failed brief save")
 	}
@@ -598,7 +598,7 @@ func TestAnalyzeGapsWhenReferenceOrGapsSaveFailsReturnsSavingResearch(t *testing
 
 			_, err := harness.analyze()
 
-			requireSavingResearchFile(t, err, testCase.failPath)
+			requireGapSavingResearchFile(t, err, testCase.failPath)
 			for relativePath, expectedExists := range testCase.expectedFiles {
 				if harness.fileExists(t, relativePath) != expectedExists {
 					t.Errorf("expected %s to exist: %v", relativePath, expectedExists)
@@ -723,6 +723,23 @@ func TestLoadOrAnalyzeGapsUsesSavedGapsUnlessRefreshIsSet(t *testing.T) {
 		}
 		requireStoredBytesUnchanged(t, harness.store, testStateFileName, stateBefore)
 		requireStoredBytesUnchanged(t, harness.store, testAuditFileName, auditBefore)
+		if firstAnalysis.ResearchPassed {
+			t.Errorf("expected ResearchPassed false while research has not passed")
+		}
+	})
+
+	t.Run("saved after research passed reports it", func(t *testing.T) {
+		harness := newGapTestHarness(t, gapTestOptions{})
+		harness.seedSavedAnalysis(t, []models.Gap{gapTestDecidedGap("G1", models.GapSeverityMust, models.GapDecisionAdopted, "", false)})
+		harness.passPhase(t, models.PhaseResearch, models.GateGapsAcknowledged)
+
+		analysis, err := harness.service.LoadOrAnalyzeGaps(context.Background(), false)
+
+		requireNoError(t, err, "loading the saved analysis")
+		harness.requireCoreNotCalled(t)
+		if !analysis.ResearchPassed {
+			t.Errorf("expected ResearchPassed true after research passed")
+		}
 	})
 
 	t.Run("refresh analyses again", func(t *testing.T) {
@@ -958,8 +975,8 @@ func requireGapDecision(t *testing.T, harness *gapTestHarness, gapID string, dec
 	}
 }
 
-// requireOptionValues fails unless the question offers exactly the values, in order.
-func requireOptionValues(t *testing.T, question models.Question, expectedValues []string) {
+// requireGapOptionValues fails unless the question offers exactly the values, in order.
+func requireGapOptionValues(t *testing.T, question models.Question, expectedValues []string) {
 	t.Helper()
 	values := []string{}
 	for _, option := range question.Options {
@@ -1009,9 +1026,9 @@ func TestDecideGapsAsksMustGapsFirstWithTheRightOptions(t *testing.T) {
 		t.Errorf("unexpected adopt_all question %+v", adoptAllQuestion)
 	}
 	mustQuestion := prompter.askedQuestion(t, "G3")
-	requireOptionValues(t, mustQuestion, []string{"adopt", "reject"})
+	requireGapOptionValues(t, mustQuestion, []string{"adopt", "reject"})
 	shouldQuestion := prompter.askedQuestion(t, "G1")
-	requireOptionValues(t, shouldQuestion, []string{"adopt", "reject", "defer"})
+	requireGapOptionValues(t, shouldQuestion, []string{"adopt", "reject", "defer"})
 	for _, question := range []models.Question{mustQuestion, shouldQuestion, prompter.askedQuestion(t, "G2")} {
 		if question.Kind != models.QuestionKindSingleChoice || question.Default != "" || question.Recommended != "adopt" {
 			t.Errorf("expected a single choice with no default and adopt recommended, got %+v", question)
@@ -1023,6 +1040,29 @@ func TestDecideGapsAsksMustGapsFirstWithTheRightOptions(t *testing.T) {
 	requireLatestGapGate(t, harness, models.GateDecisionApproved, "adopted 2, rejected 0, deferred 1, overrides 0")
 	if harness.phaseStatus(t, models.PhaseResearch) != models.PhaseStatusPassed {
 		t.Errorf("expected research passed, got %q", harness.phaseStatus(t, models.PhaseResearch))
+	}
+}
+
+// T18b (S37 R17; edge cases E23, E26): a gap question shows the model's text as plain text: newlines and
+// tabs become a space, escape and other control characters are removed, and the ends are trimmed.
+func TestDecideGapsQuestionTextHasNoControlCharacters(t *testing.T) {
+	harness := newGapTestHarness(t, gapTestOptions{})
+	controlGap := gapTestPendingGap("G1", models.GapSeverityMust)
+	controlGap.RequestSays = "send to\neveryone\x07 at once\n"
+	controlGap.PracticeSays = "\x1b[31moffer\tunsubscribe\x1b[0m"
+	harness.seedSavedAnalysis(t, []models.Gap{controlGap})
+	prompter := newScriptedGapPrompter(map[string]string{"G1": "adopt"})
+
+	err := harness.service.DecideGaps(prompter)
+
+	requireNoError(t, err, "deciding the gap")
+	questionText := prompter.askedQuestion(t, "G1").Text
+	if strings.ContainsAny(questionText, "\x1b\x07\n\t") {
+		t.Errorf("expected no control character in the question, got %q", questionText)
+	}
+	expectedText := `your request says "send to everyone at once", practice says "[31moffer unsubscribe[0m"`
+	if !strings.Contains(questionText, expectedText) {
+		t.Errorf("expected the question to hold %q, got %q", expectedText, questionText)
 	}
 }
 
@@ -1323,7 +1363,7 @@ func TestDecideGapsWhenSavingFailsRecordsNoGate(t *testing.T) {
 
 	err := harness.service.DecideGaps(prompter)
 
-	requireSavingResearchFile(t, err, repositories.ResearchGapsFile)
+	requireGapSavingResearchFile(t, err, repositories.ResearchGapsFile)
 	requireNoGapGate(t, harness)
 	if harness.phaseStatus(t, models.PhaseResearch) == models.PhaseStatusPassed {
 		t.Errorf("expected research not passed after a failed save")
@@ -1421,6 +1461,9 @@ func TestDecideGapsAfterResearchPassedReturnsAlreadyDecided(t *testing.T) {
 		t.Fatalf("expected ErrGapsAlreadyDecided, got %v", err)
 	}
 	requireExitCode(t, err, apperrors.ExitCodeConflict)
+	if !strings.Contains(harness.logOutput.String(), "level=ERROR") || !strings.Contains(harness.logOutput.String(), "every gap is already decided") {
+		t.Errorf("expected the refusal to be logged as an error, got %q", harness.logOutput.String())
+	}
 	if len(prompter.asked) != 0 {
 		t.Errorf("expected no question, got %v", prompter.askedIDs())
 	}

@@ -34,3 +34,11 @@ type GapCountsDTO struct {
 	Should int `json:"should"`
 	Could  int `json:"could"`
 }
+
+// GapDecisionCountsDTO counts the decisions of a gap list, for the summary line of `forge gaps decide`.
+type GapDecisionCountsDTO struct {
+	Adopted   int `json:"adopted"`
+	Rejected  int `json:"rejected"`
+	Deferred  int `json:"deferred"`
+	Overrides int `json:"overrides"` // rejected must gaps the user overrode
+}

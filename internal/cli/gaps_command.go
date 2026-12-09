@@ -5,13 +5,13 @@ import (
 	"fmt"
 	"io"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/spf13/cobra"
 
 	"harness_cli/internal/adapters"
 	"harness_cli/internal/dtos"
 	"harness_cli/internal/mappers"
-	"harness_cli/internal/models"
 	"harness_cli/internal/services"
 )
 
@@ -23,9 +23,6 @@ const (
 	gapsNextStepLine       = "Next: forge gaps decide"
 	gapsResearchPassedLine = "Research passed."
 )
-
-// gapsPracticeIndent lines the practice text up under the request text of a gap row.
-const gapsPracticeIndent = "                       "
 
 // newGapsCommand builds `forge gaps [--json] [--refresh]` and adds its `decide` sub-command.
 func newGapsCommand(gapService services.GapService) *cobra.Command {
@@ -84,7 +81,7 @@ func newGapsDecideCommand(gapService services.GapService) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			printGapsDecidedLine(command.OutOrStdout(), mappers.ToGapAnalysisDTO(analysis.Reference, analysis.Gaps, analysis.Analyzed))
+			printGapsDecidedLine(command.OutOrStdout(), mappers.ToGapDecisionCountsDTO(analysis.Gaps))
 			return nil
 		},
 	}
@@ -130,8 +127,11 @@ func printGapsText(output io.Writer, analysisDTO dtos.GapAnalysisDTO, researchPa
 	fmt.Fprintf(output, "Gaps vs your request: must %d · should %d · could %d\n",
 		analysisDTO.Counts.Must, analysisDTO.Counts.Should, analysisDTO.Counts.Could)
 	for _, gap := range analysisDTO.Gaps {
-		fmt.Fprintf(output, "  %-2s  %-6s  %-7s  request: %s\n", gap.ID, gap.Severity, gap.Decision, gap.RequestSays)
-		fmt.Fprintf(output, "%spractice: %s  [%s]\n", gapsPracticeIndent, gap.PracticeSays, strings.Join(gap.ClaimIDs, ", "))
+		rowStart := fmt.Sprintf("  %-2s  %-6s  %-7s  ", gap.ID, gap.Severity, gap.Decision)
+		fmt.Fprintf(output, "%srequest: %s\n", rowStart, gap.RequestSays)
+		// Indent by the row start's own width, so "practice:" lines up under "request:" even for a long id or decision.
+		practiceIndent := strings.Repeat(" ", utf8.RuneCountInString(rowStart))
+		fmt.Fprintf(output, "%spractice: %s  [%s]\n", practiceIndent, gap.PracticeSays, strings.Join(gap.ClaimIDs, ", "))
 	}
 	if analysisDTO.Pending == 0 && researchPassed {
 		fmt.Fprintln(output, gapsResearchPassedLine)
@@ -141,21 +141,7 @@ func printGapsText(output io.Writer, analysisDTO dtos.GapAnalysisDTO, researchPa
 }
 
 // printGapsDecidedLine prints the one summary line of a passed `forge gaps decide` (R25).
-func printGapsDecidedLine(output io.Writer, analysisDTO dtos.GapAnalysisDTO) {
-	adopted, rejected, deferred, overrides := 0, 0, 0, 0
-	for _, gap := range analysisDTO.Gaps {
-		switch gap.Decision {
-		case models.GapDecisionAdopted:
-			adopted++
-		case models.GapDecisionRejected:
-			rejected++
-		case models.GapDecisionDeferred:
-			deferred++
-		}
-		if gap.Override {
-			overrides++
-		}
-	}
+func printGapsDecidedLine(output io.Writer, countsDTO dtos.GapDecisionCountsDTO) {
 	fmt.Fprintf(output, "Gaps decided: adopted %d · rejected %d (%d override) · deferred %d. Research passed (gate gaps_acknowledged approved).\n",
-		adopted, rejected, overrides, deferred)
+		countsDTO.Adopted, countsDTO.Rejected, countsDTO.Overrides, countsDTO.Deferred)
 }

@@ -8,9 +8,6 @@ import (
 	"harness_cli/internal/models"
 )
 
-// maxGapBriefTextLength is how many characters (runes) of one untrusted text the brief keeps.
-const maxGapBriefTextLength = 500
-
 // renderGapBrief writes research/brief.md (S37 §4.6). Every text that comes from the intent, the model
 // or a claim goes through escapeGapBriefText. The same input always gives the same bytes.
 func renderGapBrief(goal string, reference *models.ReferenceWorkflow, gaps *models.GapList, claims []models.Claim) []byte {
@@ -21,7 +18,7 @@ func renderGapBrief(goal string, reference *models.ReferenceWorkflow, gaps *mode
 	writeGapBriefSteps(&brief, reference)
 	brief.WriteString("\n## Gaps vs your request\n\n")
 	writeGapBriefTable(&brief, gaps)
-	brief.WriteString("\n## Claims cited\n\n")
+	brief.WriteString("\n## Claims cited\n")
 	writeGapBriefClaims(&brief, claims)
 	return []byte(brief.String())
 }
@@ -54,8 +51,13 @@ func writeGapBriefTable(brief *strings.Builder, gaps *models.GapList) {
 	}
 }
 
-// writeGapBriefClaims writes one line per cited claim, with its first source.
+// writeGapBriefClaims writes a blank line and then one line per cited claim, with its first source. With no
+// claim it writes nothing, so the brief still ends with one newline (§4.6).
 func writeGapBriefClaims(brief *strings.Builder, claims []models.Claim) {
+	if len(claims) == 0 {
+		return
+	}
+	brief.WriteString("\n")
 	for _, claim := range claims {
 		line := fmt.Sprintf("- %s (%s, %s): %s", escapeGapBriefText(claim.ID), escapeGapBriefText(claim.Facet),
 			escapeGapBriefText(claim.Level), escapeGapBriefText(claim.Claim))
@@ -109,7 +111,7 @@ func escapeGapBriefText(text string) string {
 	var cleaned strings.Builder
 	keptCharacters := 0
 	for _, character := range text {
-		if keptCharacters == maxGapBriefTextLength {
+		if keptCharacters == maxGapTextLength {
 			break
 		}
 		if character == '\n' || character == '\t' {
