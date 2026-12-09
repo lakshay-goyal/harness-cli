@@ -25,6 +25,8 @@ Rows wire-wave-3 hands on (S28 D08): S21 T24 goes to S61, S26 T43 to S36, S27 T5
 
 Wave 4 is wired (S36): `forge intake`, `forge intent sign` and `forge compile` are available. The App also holds the research, quote-verifier, spec-review and design-scoring services for later waves.
 
+Wave 5 is wired (S45): `forge gaps` (with `decide`), `forge design` (with `pick`), `forge diff` and `forge simulate` are available. The App also holds the test-generation, LLM-eval, trajectory-eval, L1 runner and edge-test services for `forge build` and `forge verify`.
+
 `make test-runtime` (changed by wire-wave-3) now runs every `*.test.ts` under `internal/assets/typescript`, not only `runtime/`.
 
 ## Stages
