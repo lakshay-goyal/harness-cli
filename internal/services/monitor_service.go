@@ -31,6 +31,7 @@ const (
 	monitorAlertKeyDateLayout  = "2006-01-02"
 	monitorFixturePathFormat   = "regressions/%s.json" // the path RegressionFixtureRepository saves to
 	monitorMoreFailuresNote    = "%d more failed runs will be captured on the next check"
+	monitorUnreadableTrace     = "could not read the trace of run %s: %v" // llm_cost (E15) and judge_drift
 )
 
 // The files named in ErrLoadingMonitorInput and ErrMonitorInputMissing.
@@ -49,6 +50,7 @@ const (
 	monitorNoBaselineMessage     = "the verify report has no decided L4 criterion"
 	monitorNoCriteriaMessage     = "the intent has no success criteria to judge"
 	monitorNoSampleMessage       = "no succeeded run left an output to sample"
+	monitorInvalidVerdictPrefix  = "judge verdict invalid: " // E23
 )
 
 // MonitorService checks the live workflow's monitors (06-contracts.md §5).
@@ -163,8 +165,10 @@ func (service *monitorService) CheckMonitors(ctx context.Context) (models.Monito
 		return models.MonitorReport{}, err
 	}
 
-	// 3. Save a regression fixture for each new failed run, before any check or alert (R04).
-	capture, err := service.captureRegressions(ctx, deployment, runs)
+	// 3. Save a regression fixture for each new failed run, before any check or alert (R04). Each run's trace is
+	// read at most once per call and kept here, so the fixture, the cost sum and the drift sample see the same spans.
+	spansByRunID := map[string][]models.TraceSpan{}
+	capture, err := service.captureRegressions(ctx, deployment, runs, spansByRunID)
 	if err != nil {
 		return models.MonitorReport{}, err
 	}
@@ -172,14 +176,14 @@ func (service *monitorService) CheckMonitors(ctx context.Context) (models.Monito
 	// 4. Run the five checks in report order. Only the drift check calls the judge.
 	now := service.clock().UTC()
 	finishedRuns := monitorFinishedRuns(runs)
-	driftCheck, err := service.judgeDrift(ctx, intent, finishedRuns)
+	driftCheck, err := service.judgeDrift(ctx, intent, finishedRuns, spansByRunID)
 	if err != nil {
 		return models.MonitorReport{}, err
 	}
 	checks := []models.MonitorCheck{
 		CheckSuccessRate(finishedRuns, service.thresholds),
 		CheckLatency(finishedRuns, service.settings.RunTimeout, service.thresholds),
-		service.checkLLMCost(runs, intent, now),
+		service.checkLLMCost(runs, intent, now, spansByRunID),
 		driftCheck,
 		CheckAuth(finishedRuns),
 	}
@@ -291,7 +295,8 @@ type monitorCapturedFailure struct {
 // captureRegressions saves a fixture for each failed run that has none yet, oldest first and at most
 // MaxFixturesPerCheck per call (R04, R06). An existing fixture is never rewritten. Any failure stops the call;
 // fixtures already saved stay.
-func (service *monitorService) captureRegressions(ctx context.Context, deployment *models.Deployment, runs []models.RunIndexEntry) (monitorCapture, error) {
+func (service *monitorService) captureRegressions(ctx context.Context, deployment *models.Deployment, runs []models.RunIndexEntry,
+	spansByRunID map[string][]models.TraceSpan) (monitorCapture, error) {
 	capture := monitorCapture{newFixturePaths: []string{}, failures: []monitorCapturedFailure{}, notes: []string{}}
 	leftForNextCheck := 0
 	for _, run := range runs {
@@ -310,7 +315,7 @@ func (service *monitorService) captureRegressions(ctx context.Context, deploymen
 			leftForNextCheck++
 			continue
 		}
-		fixturePath, err := service.saveRegressionFixture(ctx, deployment, run)
+		fixturePath, err := service.saveRegressionFixture(ctx, deployment, run, spansByRunID)
 		if err != nil {
 			return monitorCapture{}, err
 		}
@@ -337,12 +342,13 @@ func (service *monitorService) regressionFixtureExists(runID string) (bool, erro
 }
 
 // saveRegressionFixture reads the run's record and spans, builds the redacted fixture and saves it.
-func (service *monitorService) saveRegressionFixture(ctx context.Context, deployment *models.Deployment, run models.RunIndexEntry) (string, error) {
+func (service *monitorService) saveRegressionFixture(ctx context.Context, deployment *models.Deployment, run models.RunIndexEntry,
+	spansByRunID map[string][]models.TraceSpan) (string, error) {
 	record, err := service.findRuntimeRunRecord(run.RunID)
 	if err != nil {
 		return "", err
 	}
-	spans, err := service.runRepository.FindTraceSpans(run.RunID)
+	spans, err := service.traceSpans(spansByRunID, run.RunID)
 	if err != nil {
 		return "", service.loadFailed(fmt.Sprintf(monitorRunTraceFormat, run.RunID), err)
 	}
@@ -370,6 +376,20 @@ func (service *monitorService) findRuntimeRunRecord(runID string) (*models.Runti
 		return nil, service.loadFailed(fmt.Sprintf(monitorRunRecordFormat, runID), err)
 	}
 	return record, nil
+}
+
+// traceSpans returns the run's trace spans, reading runs/<id>/trace.jsonl only the first time in this call. A read
+// error is returned and not remembered; each caller decides what it means (exit 1, or an unknown check).
+func (service *monitorService) traceSpans(spansByRunID map[string][]models.TraceSpan, runID string) ([]models.TraceSpan, error) {
+	if spans, alreadyRead := spansByRunID[runID]; alreadyRead {
+		return spans, nil
+	}
+	spans, err := service.runRepository.FindTraceSpans(runID)
+	if err != nil {
+		return nil, err
+	}
+	spansByRunID[runID] = spans
+	return spans, nil
 }
 
 // BuildRegressionFixture turns a failed run into its fixture (R05): the final index entry, the runtime record's
@@ -445,14 +465,15 @@ func monitorFinishedRuns(runs []models.RunIndexEntry) []models.RunIndexEntry {
 
 // checkLLMCost sums this month's LLM spend and compares it with the budget (R09). A span file that cannot be
 // read makes the check unknown, naming the run, and the other checks go on.
-func (service *monitorService) checkLLMCost(runs []models.RunIndexEntry, intent *models.IntentContract, now time.Time) models.MonitorCheck {
-	monthToDateUSD, unreadableRunID, err := service.monthToDateCost(runs, now)
+func (service *monitorService) checkLLMCost(runs []models.RunIndexEntry, intent *models.IntentContract, now time.Time,
+	spansByRunID map[string][]models.TraceSpan) models.MonitorCheck {
+	monthToDateUSD, unreadableRunID, err := service.monthToDateCost(runs, now, spansByRunID)
 	if err != nil {
 		// Start from the budget check so the threshold text is the same, then say why there is no value.
 		check := CheckLLMCost(0, intent.Budget.LLMUSDPerMonth, now, service.thresholds)
 		check.Status = models.MonitorStatusUnknown
 		check.Value = ""
-		check.Message = fmt.Sprintf("could not read the trace of run %s: %v", unreadableRunID, err)
+		check.Message = fmt.Sprintf(monitorUnreadableTrace, unreadableRunID, err)
 		return check
 	}
 	return CheckLLMCost(monthToDateUSD, intent.Budget.LLMUSDPerMonth, now, service.thresholds)
@@ -460,14 +481,14 @@ func (service *monitorService) checkLLMCost(runs []models.RunIndexEntry, intent 
 
 // monthToDateCost sums cost_usd of every span of every run started in now's UTC month. The runs are already
 // the runs since the deployment. A cost that is negative, NaN or infinite is ignored (E14).
-func (service *monitorService) monthToDateCost(runs []models.RunIndexEntry, now time.Time) (float64, string, error) {
+func (service *monitorService) monthToDateCost(runs []models.RunIndexEntry, now time.Time, spansByRunID map[string][]models.TraceSpan) (float64, string, error) {
 	monthStart := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC)
 	totalUSD := 0.0
 	for _, run := range runs {
 		if run.StartedAt.Before(monthStart) {
 			continue
 		}
-		spans, err := service.runRepository.FindTraceSpans(run.RunID)
+		spans, err := service.traceSpans(spansByRunID, run.RunID)
 		if err != nil {
 			return 0, run.RunID, err
 		}
@@ -500,18 +521,24 @@ type monitorDriftJudgeMaterials struct {
 
 // judgeDrift re-scores recent production outputs with the judge and compares the pass rate with the verify
 // baseline (R11–R13). Every reason not to judge is an unknown check; only a cancel is an error.
-func (service *monitorService) judgeDrift(ctx context.Context, intent *models.IntentContract, finishedRuns []models.RunIndexEntry) (models.MonitorCheck, error) {
+func (service *monitorService) judgeDrift(ctx context.Context, intent *models.IntentContract, finishedRuns []models.RunIndexEntry,
+	spansByRunID map[string][]models.TraceSpan) (models.MonitorCheck, error) {
 	baseline, source, unknownMessage := service.driftBaseline()
 	if unknownMessage != "" {
 		return monitorUnknownDriftCheck(source, unknownMessage, service.thresholds), nil
 	}
-	materials := monitorDriftJudgeMaterials{Criteria: monitorDriftCriteria(intent), Samples: service.driftSamples(finishedRuns)}
-	if len(materials.Criteria) == 0 {
+	criteria := monitorDriftCriteria(intent)
+	if len(criteria) == 0 {
 		return monitorUnknownDriftCheck(source, monitorNoCriteriaMessage, service.thresholds), nil
 	}
-	if len(materials.Samples) == 0 {
+	samples, unreadableRunID, err := service.driftSamples(finishedRuns, spansByRunID)
+	if err != nil {
+		return monitorUnknownDriftCheck(source, fmt.Sprintf(monitorUnreadableTrace, unreadableRunID, err), service.thresholds), nil
+	}
+	if len(samples) == 0 {
 		return monitorUnknownDriftCheck(source, monitorNoSampleMessage, service.thresholds), nil
 	}
+	materials := monitorDriftJudgeMaterials{Criteria: criteria, Samples: samples}
 
 	if err := ctx.Err(); err != nil {
 		return models.MonitorCheck{}, service.cancelled(err)
@@ -526,7 +553,7 @@ func (service *monitorService) judgeDrift(ctx context.Context, intent *models.In
 
 	passed, decided, err := ScoreDriftVerdict(result.VerdictJSON, monitorSampleRunIDs(materials.Samples), monitorCriterionIDs(materials.Criteria))
 	if err != nil {
-		message := monitorWithFallbackNote("judge verdict invalid: "+err.Error(), result.FellBack)
+		message := monitorWithFallbackNote(monitorInvalidVerdictMessage(err), result.FellBack)
 		return monitorUnknownDriftCheck(source, message, service.thresholds), nil
 	}
 	check := CheckJudgeDrift(baseline, passed, decided, result.FellBack, service.thresholds)
@@ -570,8 +597,10 @@ func monitorDriftCriteria(intent *models.IntentContract) []monitorDriftCriterion
 }
 
 // driftSamples takes the last DriftSamples succeeded runs and, for each, the output of its last trace span,
-// redacted and cut (R12). A run whose spans are missing, unreadable or empty is skipped, not replaced.
-func (service *monitorService) driftSamples(finishedRuns []models.RunIndexEntry) []monitorDriftSample {
+// redacted and cut (R12). A run with no spans or an empty last output is skipped, not replaced. A trace that
+// cannot be read stops the sampling and returns that run's id, so the check is unknown instead of judged on a
+// silently smaller sample (fail closed, like E15).
+func (service *monitorService) driftSamples(finishedRuns []models.RunIndexEntry, spansByRunID map[string][]models.TraceSpan) ([]monitorDriftSample, string, error) {
 	succeededRuns := []models.RunIndexEntry{}
 	for _, run := range finishedRuns {
 		if run.Status == models.RunStatusSucceeded {
@@ -581,8 +610,11 @@ func (service *monitorService) driftSamples(finishedRuns []models.RunIndexEntry)
 
 	samples := []monitorDriftSample{}
 	for _, run := range monitorLastRuns(succeededRuns, service.thresholds.DriftSamples) {
-		spans, err := service.runRepository.FindTraceSpans(run.RunID)
-		if err != nil || len(spans) == 0 {
+		spans, err := service.traceSpans(spansByRunID, run.RunID)
+		if err != nil {
+			return nil, run.RunID, err
+		}
+		if len(spans) == 0 {
 			continue
 		}
 		output := spans[len(spans)-1].Output
@@ -591,7 +623,7 @@ func (service *monitorService) driftSamples(finishedRuns []models.RunIndexEntry)
 		}
 		samples = append(samples, monitorDriftSample{RunID: run.RunID, Output: monitorSafeOutputText(output, service.secretScanner)})
 	}
-	return samples
+	return samples, "", nil
 }
 
 // callDriftJudge makes the one judge call of a monitor check, with the fixed drift rubric and verdict schema.
@@ -608,6 +640,16 @@ func (service *monitorService) callDriftJudge(ctx context.Context, materials mon
 		Model:            service.settings.JudgeModel,
 	}
 	return service.judgeAdapter.Judge(ctx, request)
+}
+
+// monitorInvalidVerdictMessage is "judge verdict invalid: <reason>" (E23). It uses only the typed error's reason,
+// because the error's own text already says the verdict is unusable.
+func monitorInvalidVerdictMessage(err error) string {
+	var verdictInvalidError *apperrors.ErrJudgeVerdictInvalid
+	if errors.As(err, &verdictInvalidError) {
+		return monitorInvalidVerdictPrefix + verdictInvalidError.Reason
+	}
+	return monitorInvalidVerdictPrefix + err.Error()
 }
 
 // monitorDriftRunID is "drift-" plus the first 12 hex of sha256 of the sorted sampled run ids joined by ",".

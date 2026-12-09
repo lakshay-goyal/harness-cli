@@ -22,6 +22,13 @@ const (
 	monitorNearestRankBase      = 1    // nearest-rank percentiles count ranks from 1
 )
 
+// The largest allowed value of each whole-number threshold (§4.3 MonitorThresholds ranges).
+const (
+	monitorMaximumWindowRuns       = 1000 // WindowRuns: 1..1000
+	monitorMaximumDriftSamples     = 20   // DriftSamples: 1..20
+	monitorMaximumFixturesPerCheck = 100  // MaxFixturesPerCheck: 1..100
+)
+
 // monitorUnauthorizedErrorCode is the runtime's error code for a connector or LLM answer with HTTP 401 or 403.
 const monitorUnauthorizedErrorCode = "unauthorized"
 
@@ -90,7 +97,7 @@ func guardMonitorThresholds(thresholds MonitorThresholds) error {
 	if !(thresholds.MinimumSuccessRate > 0 && thresholds.MinimumSuccessRate <= 1) {
 		return apperrors.NewErrMonitorMisconfigured("MinimumSuccessRate")
 	}
-	if thresholds.WindowRuns < 1 || thresholds.WindowRuns > 1000 {
+	if thresholds.WindowRuns < 1 || thresholds.WindowRuns > monitorMaximumWindowRuns {
 		return apperrors.NewErrMonitorMisconfigured("WindowRuns")
 	}
 	if thresholds.MinimumRunsForRates < 1 || thresholds.MinimumRunsForRates > thresholds.WindowRuns {
@@ -105,10 +112,10 @@ func guardMonitorThresholds(thresholds MonitorThresholds) error {
 	if !(thresholds.AllowedDriftDrop >= 0 && thresholds.AllowedDriftDrop < 1) {
 		return apperrors.NewErrMonitorMisconfigured("AllowedDriftDrop")
 	}
-	if thresholds.DriftSamples < 1 || thresholds.DriftSamples > 20 {
+	if thresholds.DriftSamples < 1 || thresholds.DriftSamples > monitorMaximumDriftSamples {
 		return apperrors.NewErrMonitorMisconfigured("DriftSamples")
 	}
-	if thresholds.MaxFixturesPerCheck < 1 || thresholds.MaxFixturesPerCheck > 100 {
+	if thresholds.MaxFixturesPerCheck < 1 || thresholds.MaxFixturesPerCheck > monitorMaximumFixturesPerCheck {
 		return apperrors.NewErrMonitorMisconfigured("MaxFixturesPerCheck")
 	}
 	return nil
