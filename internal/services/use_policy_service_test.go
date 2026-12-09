@@ -751,6 +751,41 @@ func TestClassifyRequestLogsTheDecisionButNeverTheGoal(t *testing.T) {
 			t.Errorf("expected the goal never to be logged or put in the error, got:\n%s\n%v", logText, err)
 		}
 	})
+	t.Run("blank goal is logged", func(t *testing.T) {
+		var logBuffer bytes.Buffer
+		service := NewUsePolicyService(newFakePolicyCoreAdapter(policyTestAllowAnswer), &testutil.RecordingEventSink{}, policyTestSettings(), logger.NewWithWriter(&logBuffer, "debug"), testutil.FixedClock())
+
+		_, err := service.ClassifyRequest(context.Background(), "   ")
+
+		policyRequireInvalidInput(t, err, "goal")
+		logText := logBuffer.String()
+		for _, expectedText := range []string{"level=ERROR", "the use-policy check failed", "goal"} {
+			if !strings.Contains(logText, expectedText) {
+				t.Errorf("expected the log to contain %q, got:\n%s", expectedText, logText)
+			}
+		}
+	})
+	t.Run("refused verdict applied is logged without its reasons", func(t *testing.T) {
+		var logBuffer bytes.Buffer
+		service := NewUsePolicyService(newFakePolicyCoreAdapter(policyTestAllowAnswer), &testutil.RecordingEventSink{}, policyTestSettings(), logger.NewWithWriter(&logBuffer, "debug"), testutil.FixedClock())
+		intent := &models.IntentContract{Goal: policyTestBenignGoal, Autonomy: models.AutonomyAutomatic}
+		verdict := policyRefuseVerdict()
+		verdict.DecidedBy = models.PolicyDecidedByClassifier
+		verdict.Reasons = []string{"Sends blasts about " + goalMarker + " to a purchased list."}
+
+		_, err := service.ApplyVerdictToIntent(intent, verdict)
+
+		policyRequireRefused(t, err, models.PolicyCategorySpam)
+		logText := logBuffer.String()
+		for _, expectedText := range []string{"level=ERROR", "decision=refuse", "category=spam", "spam.purchased_list", "error_code=request_refused"} {
+			if !strings.Contains(logText, expectedText) {
+				t.Errorf("expected the log to contain %q, got:\n%s", expectedText, logText)
+			}
+		}
+		if strings.Contains(logText, goalMarker) {
+			t.Errorf("expected the classifier's reasons (which may quote the goal) never to be logged, got:\n%s", logText)
+		}
+	})
 }
 
 // T27 (R02, R04): every use-policy error keeps its exact message, exit code and error code (§4.7).
@@ -1033,7 +1068,9 @@ func TestApplyVerdictToIntentIsStableAndOverwritesTheDomain(t *testing.T) {
 	t.Run("twice", func(t *testing.T) {
 		service := newTestUsePolicyService(newFakePolicyCoreAdapter(policyTestAllowAnswer))
 		intent := &models.IntentContract{Goal: policyTestBenignGoal, Autonomy: models.AutonomyAutomatic}
-		_, _ = service.ApplyVerdictToIntent(intent, policyRegulatedVerdict(models.RegulatedDomainHealth))
+		if _, err := service.ApplyVerdictToIntent(intent, policyRegulatedVerdict(models.RegulatedDomainHealth)); err != nil {
+			t.Fatalf("first application failed: %v", err)
+		}
 
 		application, err := service.ApplyVerdictToIntent(intent, policyRegulatedVerdict(models.RegulatedDomainHealth))
 

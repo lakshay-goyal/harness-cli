@@ -121,7 +121,7 @@ func firstRuleSetHeaderProblem(ruleSet *models.UsePolicyRuleSet) string {
 }
 
 // firstRefusalCategoryProblem checks that the file holds exactly the three refusal categories, each
-// with a definition, at least one alternative and at least one rule whose phrases are usable.
+// with a definition, at least one alternative (none blank) and at least one rule whose phrases are usable.
 func firstRefusalCategoryProblem(categories []models.PolicyRefusalCategory) string {
 	if len(categories) != len(usePolicyRefusalCategoryIDs) {
 		return fmt.Sprintf("refusal_categories must be exactly %s", strings.Join(usePolicyRefusalCategoryIDs, ", "))
@@ -134,6 +134,9 @@ func firstRefusalCategoryProblem(categories []models.PolicyRefusalCategory) stri
 		seenCategoryIDs = append(seenCategoryIDs, category.ID)
 		if strings.TrimSpace(category.Definition) == "" || len(category.Alternatives) == 0 || len(category.Rules) == 0 {
 			return fmt.Sprintf("refusal category %q needs a definition, an alternative and a rule", category.ID)
+		}
+		if hasBlankPolicyAlternative(category.Alternatives) {
+			return fmt.Sprintf("refusal category %q has a blank alternative", category.ID)
 		}
 		for _, rule := range category.Rules {
 			if problem := firstPolicyRuleProblem(rule); problem != "" {
@@ -190,6 +193,16 @@ func firstRuleIDProblem(ruleSet *models.UsePolicyRuleSet) string {
 		}
 	}
 	return ""
+}
+
+// hasBlankPolicyAlternative reports whether any alternative is only white space (the user would see nothing).
+func hasBlankPolicyAlternative(alternatives []string) bool {
+	for _, alternative := range alternatives {
+		if strings.TrimSpace(alternative) == "" {
+			return true
+		}
+	}
+	return false
 }
 
 // hasBlankPolicyPhrase reports whether any phrase is empty after normalising (it would match every goal).

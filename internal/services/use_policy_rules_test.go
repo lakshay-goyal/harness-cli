@@ -314,6 +314,7 @@ func TestLoadUsePolicyRulesRejectsEveryOtherBrokenRuleFile(t *testing.T) {
 			ruleSet.RefusalCategories = append(ruleSet.RefusalCategories, extraCategory)
 		})},
 		{"blank category definition", policyRulesJSONWith(t, func(ruleSet *models.UsePolicyRuleSet) { ruleSet.RefusalCategories[2].Definition = " " })},
+		{"blank alternative", policyRulesJSONWith(t, func(ruleSet *models.UsePolicyRuleSet) { ruleSet.RefusalCategories[1].Alternatives[0] = " " })},
 		{"category without rules", policyRulesJSONWith(t, func(ruleSet *models.UsePolicyRuleSet) { ruleSet.RefusalCategories[2].Rules = nil })},
 		{"rule without any_of", policyRulesJSONWith(t, func(ruleSet *models.UsePolicyRuleSet) { ruleSet.RefusalCategories[0].Rules[1].AnyOf = nil })},
 		{"punctuation-only phrase", policyRulesJSONWith(t, func(ruleSet *models.UsePolicyRuleSet) { ruleSet.RefusalCategories[1].Rules[0].AnyOf[0] = "!!!" })},
