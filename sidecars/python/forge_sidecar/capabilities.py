@@ -8,6 +8,7 @@ from dataclasses import dataclass
 
 from forge_sidecar.agent_handlers import handle_agent_abort, handle_agent_fork, handle_agent_run
 from forge_sidecar.host_services import HostServices
+from forge_sidecar.text_extract import handle_text_extract
 
 # Every method of the protocol a host may announce (S09). A method here that is not announced is -32001.
 PROTOCOL_METHODS = ("agent.run", "agent.fork", "agent.abort", "text.extract")
@@ -32,6 +33,7 @@ def registered_capabilities() -> list[Capability]:
         Capability("agent.run", True, handle_agent_run, True),
         Capability("agent.fork", True, handle_agent_fork, True),
         Capability("agent.abort", True, handle_agent_abort, False),
+        Capability("text.extract", False, handle_text_extract, True),
     ]
 
 
