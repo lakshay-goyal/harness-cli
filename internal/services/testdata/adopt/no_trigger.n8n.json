@@ -1,0 +1,12 @@
+{
+  "name": "No trigger",
+  "nodes": [
+    {"id": "1", "name": "Load rows", "type": "n8n-nodes-base.googleSheets", "typeVersion": 4.5, "position": [0, 0], "parameters": {"operation": "read"}},
+    {"id": "2", "name": "Tidy", "type": "n8n-nodes-base.set", "typeVersion": 3, "position": [200, 0], "parameters": {}},
+    {"id": "3", "name": "Lonely", "type": "n8n-nodes-base.noOp", "typeVersion": 1, "position": [200, 200], "parameters": {}}
+  ],
+  "connections": {
+    "Load rows": {"main": [[{"node": "Tidy", "type": "main", "index": 0}]]}
+  },
+  "settings": {}
+}

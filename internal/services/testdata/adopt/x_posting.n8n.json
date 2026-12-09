@@ -1,0 +1,15 @@
+{
+  "name": "X posting",
+  "nodes": [
+    {"id": "1", "name": "Incoming post", "type": "n8n-nodes-base.webhook", "typeVersion": 2, "position": [0, 0], "parameters": {"path": "post"}},
+    {"id": "2", "name": "Check link", "type": "n8n-nodes-base.httpRequest", "typeVersion": 4.2, "position": [200, 0],
+     "parameters": {"method": "GET", "url": "https://example.com/health"}},
+    {"id": "3", "name": "Post to X", "type": "n8n-nodes-base.twitter", "typeVersion": 2, "position": [400, 0],
+     "parameters": {"operation": "create"}}
+  ],
+  "connections": {
+    "Incoming post": {"main": [[{"node": "Check link", "type": "main", "index": 0}]]},
+    "Check link": {"main": [[{"node": "Post to X", "type": "main", "index": 0}]]}
+  },
+  "settings": {}
+}

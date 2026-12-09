@@ -1,0 +1,20 @@
+{
+  "schema_version": 1,
+  "goal": "Copy contacts from the CRM into the mailing list every day",
+  "summary": "Same as the good proposal, plus a field the schema does not know.",
+  "bonus_field": true,
+  "spec": {
+    "version": 1,
+    "id": "model-chosen-id",
+    "intent": "somewhere/else.yaml",
+    "trigger": {"type": "schedule", "every": "24h"},
+    "nodes": [
+      {"id": "schedule", "kind": "trigger"},
+      {"id": "push_contacts", "kind": "action", "uses": "mcp:http/post", "effects": "external_write"}
+    ],
+    "edges": [["schedule", "push_contacts"]]
+  },
+  "prompts": [],
+  "assumptions": [],
+  "unmapped": []
+}
