@@ -1,0 +1,6 @@
+{
+  "schema_version": 1,
+  "node_id": "guard",
+  "name": "banned_term",
+  "inputs": null
+}
