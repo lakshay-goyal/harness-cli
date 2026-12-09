@@ -60,6 +60,9 @@ const (
 	benchABCandidateLabel = "ab-candidate"
 )
 
+// benchABFailureLogText starts the A/B service's own failure log line. S67's errors must not get one: S67 logs them.
+const benchABFailureLogText = "A/B run failed"
+
 // benchABRandomSource returns random bytes that make the run id end in a1b2c3.
 func benchABRandomSource() io.Reader {
 	return bytes.NewReader([]byte{0xa1, 0xb2, 0xc3})
@@ -187,6 +190,7 @@ type benchABFakeRunnerService struct {
 	calls              []benchABRunnerCall
 	recordNothing      bool
 	cancelRunContext   context.CancelFunc
+	cancelWithoutError bool              // on a done context, return the cancelled task status but no error
 	watchedStore       storage.FileStore // when set, each call checks that no ab_result.json exists yet
 	sawResultDuringRun bool
 }
@@ -215,6 +219,10 @@ func (runner *benchABFakeRunnerService) RunTasks(ctx context.Context, options mo
 	step := runner.steps[benchABStepKey(options.Label, taskID)]
 	if step.cancelRun && runner.cancelRunContext != nil {
 		runner.cancelRunContext()
+	}
+	if ctx.Err() != nil && runner.cancelWithoutError {
+		cancelledRun, _ := benchABCancelledRun(options, taskID)
+		return cancelledRun, nil
 	}
 	if ctx.Err() != nil {
 		return benchABCancelledRun(options, taskID)
@@ -297,11 +305,12 @@ func benchABScoredRow(taskID string, costUSD float64) models.ScorecardTask {
 	}
 }
 
-// benchABFakeScorecardService is S66's BenchScorecardService: one scored row per call, a blocked row or an
-// error per run folder, and a candidate cost raised by candidateCostIncrease.
+// benchABFakeScorecardService is S66's BenchScorecardService: one scored row per call, a blocked row, no row or
+// an error per run folder, and a candidate cost raised by candidateCostIncrease.
 type benchABFakeScorecardService struct {
 	blockedRunFolders     map[string]string // run folder → blocked reason
 	failingRunFolders     map[string]error
+	rowlessRunFolders     map[string]bool // run folder → the scorecard has no task rows
 	candidateCostIncrease float64
 	requests              []ScoreRunRequest
 	recordNothing         bool
@@ -314,6 +323,9 @@ func (scorer *benchABFakeScorecardService) ScoreRun(ctx context.Context, request
 	}
 	if err, isFailing := scorer.failingRunFolders[request.RunDirectory]; isFailing {
 		return nil, err
+	}
+	if scorer.rowlessRunFolders[request.RunDirectory] {
+		return &models.Scorecard{RunDirectory: request.RunDirectory, Tasks: []models.ScorecardTask{}, BlockedTaskIDs: []string{}}, nil
 	}
 	taskID := ""
 	if len(request.TaskIDs) == 1 {
@@ -554,7 +566,8 @@ func TestRunABResolvesBareBinaryNameToAbsolutePath(t *testing.T) {
 	})
 }
 
-// T13 (R03, E09, E10): an error from LoadBenchTasks comes back unchanged, before any arm runs and with no file.
+// T13 (R03, E09, E10): an error from LoadBenchTasks comes back unchanged, before any arm runs and with no file;
+// the A/B service does not log it again, because S67 already logged it.
 func TestRunABPassesLoadBenchTasksErrorsThrough(t *testing.T) {
 	testCases := []struct {
 		name             string
@@ -570,6 +583,8 @@ func TestRunABPassesLoadBenchTasksErrorsThrough(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			world := newBenchABTestWorld()
 			world.benchRunner.loadError = testCase.loadError
+			var logOutput bytes.Buffer
+			world.logger = slog.New(slog.NewTextHandler(&logOutput, nil))
 
 			result, err := world.runAB(benchABRequest())
 
@@ -583,13 +598,16 @@ func TestRunABPassesLoadBenchTasksErrorsThrough(t *testing.T) {
 			if !reflect.DeepEqual(world.benchRunner.loadCalls, []string{benchABTasksDirectory + "|" + benchABFilter}) {
 				t.Errorf("expected one LoadBenchTasks call with the request's folder and filter, got %v", world.benchRunner.loadCalls)
 			}
+			if strings.Contains(logOutput.String(), benchABFailureLogText) {
+				t.Errorf("expected S67's error not to be logged again, got:\n%s", logOutput.String())
+			}
 			benchABRequireNothingRan(t, world)
 		})
 	}
 }
 
 // T14 (R21, E26, N06, N29, N30): ErrInvalidInput from RunTasks (S67's option guard) on the first or a later
-// arm is returned with exit 2 and no result is saved.
+// arm is returned with exit 2 and no result is saved; the A/B service does not log it again (S67 did).
 func TestRunABWhenRunTasksRejectsOptionsReturnsInvalidInput(t *testing.T) {
 	testCases := []struct {
 		name     string
@@ -608,6 +626,8 @@ func TestRunABWhenRunTasksRejectsOptionsReturnsInvalidInput(t *testing.T) {
 			for _, stepKey := range testCase.stepKeys {
 				world.benchRunner.steps[stepKey] = benchABArmStep{noRun: true, err: rejection}
 			}
+			var logOutput bytes.Buffer
+			world.logger = slog.New(slog.NewTextHandler(&logOutput, nil))
 
 			_, err := world.runAB(benchABRequest())
 
@@ -621,6 +641,9 @@ func TestRunABWhenRunTasksRejectsOptionsReturnsInvalidInput(t *testing.T) {
 			}
 			if len(world.scorecardService.requests) != 0 {
 				t.Errorf("expected no scoring, got %d ScoreRun calls", len(world.scorecardService.requests))
+			}
+			if strings.Contains(logOutput.String(), benchABFailureLogText) {
+				t.Errorf("expected S67's error not to be logged again, got:\n%s", logOutput.String())
 			}
 		})
 	}
@@ -942,51 +965,131 @@ func TestRunABWhenScoringFailsOrBlocksSavesNoHeadline(t *testing.T) {
 			t.Errorf("expected the saved headline to be null")
 		}
 	})
+	t.Run("baseline scoring fails", func(t *testing.T) {
+		world := newBenchABTestWorld("task-a", "task-b")
+		world.scorecardService.failingRunFolders[benchABArmRunFolder(benchABBaselineLabel, "task-b")] = errors.New("run.json is unreadable")
+
+		result, err := world.runAB(benchABRequest())
+
+		var scoringError *apperrors.ErrBenchABScoringFailed
+		if !errors.As(err, &scoringError) || scoringError.Arm != models.ABArmBaseline {
+			t.Fatalf("expected ErrBenchABScoringFailed for the baseline arm, got %v", err)
+		}
+		benchABRequireExitCode(t, err, apperrors.ExitCodeInternalError)
+		benchABRequireResult(t, result)
+		expectedReason := "scoring baseline of pair 1 failed: run.json is unreadable"
+		if result.Verdict != models.ABVerdictNoHeadline || len(result.Reasons) != 1 || result.Reasons[0] != expectedReason {
+			t.Errorf("expected no_headline with reason %q, got %q and %v", expectedReason, result.Verdict, result.Reasons)
+		}
+	})
+	t.Run("the baseline row is infra_blocked", func(t *testing.T) {
+		world := newBenchABTestWorld("task-a", "task-b")
+		world.scorecardService.blockedRunFolders[benchABArmRunFolder(benchABBaselineLabel, "task-b")] = "no_simulation_run"
+
+		result, err := world.runAB(benchABRequest())
+
+		var noHeadlineError *apperrors.ErrABNoHeadline
+		if !errors.As(err, &noHeadlineError) || !reflect.DeepEqual(noHeadlineError.BlockedTaskIDs, []string{"task-b"}) {
+			t.Fatalf("expected ErrABNoHeadline for task-b, got %v", err)
+		}
+		benchABRequireExitCode(t, err, apperrors.ExitCodeCheckFailed)
+		benchABRequireResult(t, result)
+		expectedReason := "pair 1 (task-b) blocked: baseline infra_blocked: no_simulation_run"
+		if result.Headline != nil || len(result.Reasons) != 1 || result.Reasons[0] != expectedReason {
+			t.Errorf("expected a null headline and reason %q, got %v", expectedReason, result.Reasons)
+		}
+	})
+	t.Run("the scorecard has no row for the task", func(t *testing.T) {
+		world := newBenchABTestWorld("task-a", "task-b")
+		world.scorecardService.rowlessRunFolders = map[string]bool{benchABArmRunFolder(benchABCandidateLabel, "task-a"): true}
+
+		result, err := world.runAB(benchABRequest())
+
+		var noHeadlineError *apperrors.ErrABNoHeadline
+		if !errors.As(err, &noHeadlineError) || !reflect.DeepEqual(noHeadlineError.BlockedTaskIDs, []string{"task-a"}) {
+			t.Fatalf("expected ErrABNoHeadline for task-a, got %v", err)
+		}
+		benchABRequireExitCode(t, err, apperrors.ExitCodeCheckFailed)
+		benchABRequireResult(t, result)
+		if result.Verdict != models.ABVerdictNoHeadline || result.Headline != nil {
+			t.Errorf("expected no_headline with a null headline, got %q", result.Verdict)
+		}
+		if len(result.Reasons) != 1 || !strings.Contains(result.Reasons[0], "scorecard has no row for the task") {
+			t.Errorf("expected one reason saying the scorecard has no row for the task, got %v", result.Reasons)
+		}
+	})
 }
 
 // T21 (R16, E23, N35): a cancel during pair 2 of 4 keeps the finished arms, marks the rest not_run with their
-// run order, saves the result with verdict cancelled and returns ErrBenchABCancelled (exit 10).
+// run order, saves the result with verdict cancelled and returns ErrBenchABCancelled (exit 10). It holds both when
+// S67 answers the cancel with ErrBenchRunCancelled and when it only reports a cancelled task status.
 func TestRunABCancelledMidRunMarksUnstartedArmsNotRun(t *testing.T) {
-	world := newBenchABTestWorld("task-a", "task-b", "task-c", "task-d")
-	runContext, cancelRunContext := context.WithCancel(context.Background())
-	defer cancelRunContext()
-	world.benchRunner.cancelRunContext = cancelRunContext
-	world.benchRunner.steps[benchABStepKey(benchABBaselineLabel, "task-c")] = benchABArmStep{cancelRun: true}
+	testCases := []struct {
+		name               string
+		cancelWithoutError bool
+	}{
+		{"runner returns ErrBenchRunCancelled", false},
+		{"runner returns a cancelled task status and no error", true},
+	}
 
-	result, err := world.newService().RunAB(runContext, benchABRequest())
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			world := newBenchABTestWorld("task-a", "task-b", "task-c", "task-d")
+			runContext, cancelRunContext := context.WithCancel(context.Background())
+			defer cancelRunContext()
+			world.benchRunner.cancelRunContext = cancelRunContext
+			world.benchRunner.cancelWithoutError = testCase.cancelWithoutError
+			world.benchRunner.steps[benchABStepKey(benchABBaselineLabel, "task-c")] = benchABArmStep{cancelRun: true}
 
-	var cancelledError *apperrors.ErrBenchABCancelled
-	if !errors.As(err, &cancelledError) {
-		t.Fatalf("expected ErrBenchABCancelled, got %v", err)
-	}
-	benchABRequireExitCode(t, err, apperrors.ExitCodeCancelled)
-	if cancelledError.RunID != benchABRunID || cancelledError.ResultPath != benchABResultPath {
-		t.Errorf("expected run id %s and path %s, got %s and %s", benchABRunID, benchABResultPath, cancelledError.RunID, cancelledError.ResultPath)
-	}
-	if result == nil || result.Verdict != models.ABVerdictCancelled || result.Headline != nil || len(result.Pairs) != 4 {
-		t.Fatalf("expected a cancelled result with 4 pairs and a null headline, got %+v", result)
-	}
-	expectedStatuses := [][2]string{
-		{"completed", "completed"}, {"completed", "completed"},
-		{models.ABArmStatusNotRun, models.ABArmStatusNotRun}, {models.ABArmStatusNotRun, models.ABArmStatusNotRun},
-	}
-	for pairIndex, pair := range result.Pairs {
-		if pair.Baseline.Status != expectedStatuses[pairIndex][0] || pair.Candidate.Status != expectedStatuses[pairIndex][1] {
-			t.Errorf("pair %d: expected %v, got %q and %q", pairIndex, expectedStatuses[pairIndex], pair.Baseline.Status, pair.Candidate.Status)
-		}
-		expectedBaselineOrder, expectedCandidateOrder := 1, 2
-		if pairIndex%2 == 1 {
-			expectedBaselineOrder, expectedCandidateOrder = 2, 1
-		}
-		if pair.Index != pairIndex || pair.Baseline.Order != expectedBaselineOrder || pair.Candidate.Order != expectedCandidateOrder {
-			t.Errorf("pair %d: expected index and orders %d %d, got %+v", pairIndex, expectedBaselineOrder, expectedCandidateOrder, pair)
-		}
-	}
-	if len(world.scorecardService.requests) != 0 {
-		t.Errorf("expected no scoring, got %d ScoreRun calls", len(world.scorecardService.requests))
-	}
-	if benchABReadSavedResult(t, world.resultStore).Verdict != models.ABVerdictCancelled {
-		t.Errorf("expected the saved result to say cancelled")
+			result, err := world.newService().RunAB(runContext, benchABRequest())
+
+			var cancelledError *apperrors.ErrBenchABCancelled
+			if !errors.As(err, &cancelledError) {
+				t.Fatalf("expected ErrBenchABCancelled, got %v", err)
+			}
+			benchABRequireExitCode(t, err, apperrors.ExitCodeCancelled)
+			if cancelledError.RunID != benchABRunID || cancelledError.ResultPath != benchABResultPath {
+				t.Errorf("expected run id %s and path %s, got %s and %s", benchABRunID, benchABResultPath, cancelledError.RunID, cancelledError.ResultPath)
+			}
+			if result == nil || result.Verdict != models.ABVerdictCancelled || result.Headline != nil || len(result.Pairs) != 4 {
+				t.Fatalf("expected a cancelled result with 4 pairs and a null headline, got %+v", result)
+			}
+			expectedStatuses := [][2]string{
+				{"completed", "completed"}, {"completed", "completed"},
+				{models.ABArmStatusNotRun, models.ABArmStatusNotRun}, {models.ABArmStatusNotRun, models.ABArmStatusNotRun},
+			}
+			for pairIndex, pair := range result.Pairs {
+				if pair.Baseline.Status != expectedStatuses[pairIndex][0] || pair.Candidate.Status != expectedStatuses[pairIndex][1] {
+					t.Errorf("pair %d: expected %v, got %q and %q", pairIndex, expectedStatuses[pairIndex], pair.Baseline.Status, pair.Candidate.Status)
+				}
+				expectedBaselineOrder, expectedCandidateOrder := 1, 2
+				if pairIndex%2 == 1 {
+					expectedBaselineOrder, expectedCandidateOrder = 2, 1
+				}
+				if pair.Index != pairIndex || pair.Baseline.Order != expectedBaselineOrder || pair.Candidate.Order != expectedCandidateOrder {
+					t.Errorf("pair %d: expected index and orders %d %d, got %+v", pairIndex, expectedBaselineOrder, expectedCandidateOrder, pair)
+				}
+			}
+			if len(world.scorecardService.requests) != 0 {
+				t.Errorf("expected no scoring, got %d ScoreRun calls", len(world.scorecardService.requests))
+			}
+			if benchABReadSavedResult(t, world.resultStore).Verdict != models.ABVerdictCancelled {
+				t.Errorf("expected the saved result to say cancelled")
+			}
+			// No arm starts after the cancel: the candidate of task-c and both arms of task-d never call RunTasks.
+			expectedCallKeys := []string{
+				benchABStepKey(benchABBaselineLabel, "task-a"), benchABStepKey(benchABCandidateLabel, "task-a"),
+				benchABStepKey(benchABCandidateLabel, "task-b"), benchABStepKey(benchABBaselineLabel, "task-b"),
+				benchABStepKey(benchABBaselineLabel, "task-c"),
+			}
+			callKeys := []string{}
+			for _, call := range world.benchRunner.calls {
+				callKeys = append(callKeys, benchABStepKey(call.options.Label, call.tasks[0].ID))
+			}
+			if !reflect.DeepEqual(callKeys, expectedCallKeys) {
+				t.Errorf("expected RunTasks calls %v, got %v", expectedCallKeys, callKeys)
+			}
+		})
 	}
 }
 
@@ -1095,7 +1198,7 @@ func TestRunABLogsStartArmsAndVerdictWithoutTaskText(t *testing.T) {
 }
 
 // T34 (R02, N14): a context cancelled before the run starts stops it before any task is loaded or run, with
-// no file written; the preflight's version run is what notices it (exit 9 by R02, or 10).
+// no file written; the preflight's version run notices it and returns ErrBenchABCancelled (exit 10), not exit 9.
 func TestRunABWithCancelledContextStopsBeforeAnyTask(t *testing.T) {
 	world := newBenchABTestWorld("task-a")
 	runContext, cancelRunContext := context.WithCancel(context.Background())
@@ -1103,15 +1206,13 @@ func TestRunABWithCancelledContextStopsBeforeAnyTask(t *testing.T) {
 
 	_, err := world.newService().RunAB(runContext, benchABRequest())
 
-	if err == nil {
-		t.Fatalf("expected an error for a cancelled run")
+	var cancelledError *apperrors.ErrBenchABCancelled
+	if !errors.As(err, &cancelledError) {
+		t.Fatalf("expected ErrBenchABCancelled, got %v", err)
 	}
-	exitCode := apperrors.ExitCodeFor(err)
-	if exitCode != apperrors.ExitCodeDependencyUnavailable && exitCode != apperrors.ExitCodeCancelled {
-		t.Errorf("expected exit 9 or 10, got %d (%v)", exitCode, err)
-	}
-	if !errors.Is(err, context.Canceled) && exitCode != apperrors.ExitCodeCancelled {
-		t.Errorf("expected the error to keep context.Canceled, got %v", err)
+	benchABRequireExitCode(t, err, apperrors.ExitCodeCancelled)
+	if len(world.processRunner.requests) != 1 {
+		t.Errorf("expected only the baseline version run, got %d runs", len(world.processRunner.requests))
 	}
 	if len(world.benchRunner.loadCalls) != 0 {
 		t.Errorf("expected no LoadBenchTasks call, got %v", world.benchRunner.loadCalls)
@@ -1122,19 +1223,42 @@ func TestRunABWithCancelledContextStopsBeforeAnyTask(t *testing.T) {
 // T35 (R03, D03, N16): an empty task list with no error is refused with ErrNoBenchTasks (exit 3), so an A/B
 // run with zero pairs can never ship.
 func TestRunABWithNoTasksLoadedReturnsNoBenchTasks(t *testing.T) {
-	world := newBenchABTestWorld()
-
-	result, err := world.runAB(benchABRequest())
-
-	var noTasksError *apperrors.ErrNoBenchTasks
-	if !errors.As(err, &noTasksError) {
-		t.Fatalf("expected ErrNoBenchTasks, got %v", err)
+	testCases := []struct {
+		name           string
+		taskDirectory  string
+		expectedSource string
+	}{
+		{"tasks folder given", benchABTasksDirectory, benchABTasksDirectory},
+		{"embedded tasks", "", "embedded tasks"},
 	}
-	benchABRequireExitCode(t, err, apperrors.ExitCodeNotFound)
-	if result != nil {
-		t.Errorf("expected no result, got %+v", result)
+
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			world := newBenchABTestWorld()
+			request := benchABRequest()
+			request.TaskDirectory = testCase.taskDirectory
+			var logOutput bytes.Buffer
+			world.logger = slog.New(slog.NewTextHandler(&logOutput, nil))
+
+			result, err := world.runAB(request)
+
+			var noTasksError *apperrors.ErrNoBenchTasks
+			if !errors.As(err, &noTasksError) {
+				t.Fatalf("expected ErrNoBenchTasks, got %v", err)
+			}
+			benchABRequireExitCode(t, err, apperrors.ExitCodeNotFound)
+			if noTasksError.Source != testCase.expectedSource || noTasksError.Filter != benchABFilter {
+				t.Errorf("expected source %q and filter %q, got %q and %q", testCase.expectedSource, benchABFilter, noTasksError.Source, noTasksError.Filter)
+			}
+			if !strings.Contains(logOutput.String(), benchABFailureLogText) {
+				t.Errorf("expected the A/B run's own refusal to be logged, got:\n%s", logOutput.String())
+			}
+			if result != nil {
+				t.Errorf("expected no result, got %+v", result)
+			}
+			benchABRequireNothingRan(t, world)
+		})
 	}
-	benchABRequireNothingRan(t, world)
 }
 
 // T36 (§4.4 step 3, N23): when the run id cannot be made (random source empty), the run returns
