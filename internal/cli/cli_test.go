@@ -639,3 +639,54 @@ func TestLintThroughTheAppRunsAllNineRules(t *testing.T) {
 		t.Errorf("expected exit 6 and error L0-08, got %d:\n%s%s", failing.exitCode, failing.standardOutput, failing.errorOutput)
 	}
 }
+
+// S36 T01 (R01): the App builds the six wave 4 services and one Node runner, and the Node command defaults to node.
+func TestNewAppWithDependenciesBuildsWaveFourServices(t *testing.T) {
+	t.Setenv("FORGE_NODE_COMMAND", "")
+	t.Setenv("FORGE_CORE", "scripted")
+
+	application, err := app.NewAppWithDependencies(config.Config{}, storage.NewMemoryFileStore(), storage.NewMemoryFileStore(), testutil.DiscardLogger())
+
+	if err != nil {
+		t.Fatalf("expected no error, got %v", err)
+	}
+	if application.IntakeService == nil || application.ResearchFacetService == nil || application.QuoteVerifierService == nil ||
+		application.SpecReviewService == nil || application.DesignScoringService == nil || application.CompileService == nil {
+		t.Errorf("a wave 4 service is nil: %+v", application)
+	}
+	if application.NodeRunner == nil {
+		t.Error("expected a node runner")
+	}
+	if application.NodeConfig.Command != "node" {
+		t.Errorf("expected node command %q, got %q", "node", application.NodeConfig.Command)
+	}
+}
+
+// S36 T02 (R02): intake, compile and intent sign are registered on the root command.
+func TestRootCommandRegistersWaveFourCommands(t *testing.T) {
+	rootCommand := NewRootCommand(newTestApp(t))
+
+	for _, path := range [][]string{{"intake"}, {"compile"}, {"intent", "sign"}} {
+		found, _, err := rootCommand.Find(path)
+		wantName := path[len(path)-1]
+		if err != nil || found == nil || found.Name() != wantName {
+			t.Fatalf("expected command %q for path %v, got %v (error %v)", wantName, path, found, err)
+		}
+	}
+	signCommand, _, _ := rootCommand.Find([]string{"intent", "sign"})
+	if signCommand.Parent() == nil || signCommand.Parent().Name() != "intent" {
+		t.Errorf("expected sign to be a child of intent, got parent %v", signCommand.Parent())
+	}
+}
+
+// S36 T03 (R02, E08): intent show and intent validate still resolve after sign is added.
+func TestIntentCommandKeepsShowAndValidate(t *testing.T) {
+	rootCommand := NewRootCommand(newTestApp(t))
+
+	for _, name := range []string{"show", "validate", "sign"} {
+		found, _, err := rootCommand.Find([]string{"intent", name})
+		if err != nil || found == nil || found.Name() != name {
+			t.Errorf("expected intent %s to resolve, got %v (error %v)", name, found, err)
+		}
+	}
+}
