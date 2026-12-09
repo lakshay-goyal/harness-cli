@@ -1,0 +1,18 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["prefills", "questions"],
+  "properties": {
+    "prefills": {"type": "array", "maxItems": 16, "items": {"type": "object", "additionalProperties": false,
+      "required": ["slot", "value", "evidence"],
+      "properties": {"slot": {"type": "string", "pattern": "^[a-z][a-z0-9_]*$"},
+        "value": {"type": "string", "minLength": 1, "maxLength": 300},
+        "evidence": {"type": "string", "minLength": 3, "maxLength": 500}}}},
+    "questions": {"type": "array", "maxItems": 16, "items": {"type": "object", "additionalProperties": false,
+      "required": ["slot", "text"],
+      "properties": {"slot": {"type": "string", "pattern": "^[a-z][a-z0-9_]*$"},
+        "text": {"type": "string", "minLength": 1, "maxLength": 300},
+        "recommended": {"type": "string", "maxLength": 300}}}}
+  }
+}
