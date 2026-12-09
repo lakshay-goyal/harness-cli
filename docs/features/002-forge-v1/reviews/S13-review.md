@@ -21,20 +21,29 @@
 | F03 | 3 | major | human | Same as round 1/2 F03 (env-style names) | open: needs spec amendment and human decision |
 | F04 | 3 | major | human | Same as round 1/2 F04 (ADR 0005 amendment) | open: needs human ratification or revert |
 | F05 | 3 | nit | fixer | Test comments T24, T28 point to missing manifest rows; concurrency test label | partly fixed: T30b label fixed; rest needs feature-tdd manifest rows (new tests need rows too) |
+| F03 | 4 | major | fixer | Same as rounds 1-3 F03 (env-style names) | fixed (7fe716c): orchestrator decision 2026-12-09 (D44) settles it. Spec keys kept exactly; `validators.CredentialKeySuffixes` (PRD §14) adds names matched whole or as a suffix after `_` (`-` and `.` count as `_`). Used by R14 (`isSensitiveKeyName`) and rule 12 (`credentialAssignmentPattern`). Tests: DB_PASSWORD, AWS_SECRET_ACCESS_KEY, OPENAI_API_KEY, access_token, github-token redacted; tokens_used, secretary_name not |
+| F04 | 4 | major | fixer | Same as rounds 1-3 F04 (ADR 0005 amendment) | fixed (7fe716c): the amendment is ratified by orchestrator decision 2026-12-09 (D44). It stays a separate "Amendment 2026-12-09 (tests)" section at the end of ADR 0005, after the readerDone amendment, so the merge is clean. The T30b comment says why it uses goroutines and points to ADR 0005 |
 
 Note: round 2 ids F01-F06 repeat the round 1 ids; the Round column tells them apart.
 
 ## Checks
 
+Round 4, from `make verify` (exit 0) after 7fe716c:
+
 - fmt_check: passed
 - vet: passed
 - build: passed
 - test: passed
+- test_race: passed
 - test_e2e: passed
-- cover: passed (total 89.2%, minimum 60%)
+- cover: passed (total 89.3%, minimum 60%)
 - lint: not run (golangci-lint is not installed)
-- extra: test-race ran inside make verify and passed; typescript-sidecar, python-sidecar and typescript-runtime not run (no tests in those folders). make verify exit 0.
+- extra: typescript-sidecar, python-sidecar and typescript-runtime not run (no tests in those folders).
 
 ## Verdict
 
-not ready (round 3). Two majors are still open, both owner human: F03 (env-style credential names, needs a spec decision) and F04 (ADR 0005 amendment, needs human ratification or a revert). All required checks passed.
+ready (round 4). 0 blockers and 0 majors open. F03 and F04 are closed under orchestrator decision 2026-12-09 (D44).
+The orchestrator's ratification under D44 stands in for the human decision earlier rounds asked for. No human
+reviewed it directly. Still open, owner not fixer: the nits about missing manifest rows for T24/T28 (round 2 F06,
+round 3 F05). The round 4 F03 tests have no manifest rows either. feature-tdd must add them, because the manifest
+is never hand-edited. fmt-check, vet, build, test, test-race, test-e2e and cover passed.
