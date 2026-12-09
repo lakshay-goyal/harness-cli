@@ -3,12 +3,12 @@
 import { ConnectorError, LlmConfigurationError, LlmOutputError, LlmRequestError, MalformedResponseError, TimeoutError } from "./errors.ts";
 import { parseRetryAfterSeconds } from "./retry.ts";
 
-type RuntimeMode = "live" | "simulate";
-const defaultLlmModel = "claude-opus-5-5";
-const anthropicApiKeyVariable = "ANTHROPIC_API_KEY";
-const anthropicSdkPackage = "@anthropic-ai/sdk";
-const anthropicConnectorName = "anthropic";
-const anthropicOperationName = "messages.create";
+export type RuntimeMode = "live" | "simulate";
+export const defaultLlmModel = "claude-opus-5-5";
+export const anthropicApiKeyVariable = "ANTHROPIC_API_KEY";
+export const anthropicSdkPackage = "@anthropic-ai/sdk";
+export const anthropicConnectorName = "anthropic";
+export const anthropicOperationName = "messages.create";
 
 const defaultTimeoutMilliseconds = 600000;
 const timeoutErrorName = "APIConnectionTimeoutError";
@@ -62,7 +62,7 @@ export interface AnthropicClientOptions {
 }
 
 /** Builds the live Anthropic client. Throws LlmConfigurationError when it cannot be built. */
-async function createAnthropicLlmClient(options: AnthropicClientOptions): Promise<LlmClient> {
+export async function createAnthropicLlmClient(options: AnthropicClientOptions): Promise<LlmClient> {
   // 1. Check that live mode is on and the API key is there (before touching the SDK).
   if (options.mode !== "live") {
     throw new LlmConfigurationError("not_live", "the Anthropic client can only be built in live mode");
@@ -257,7 +257,3 @@ export function createFixtureLlmClient(responses: LlmResponse[]): FixtureLlmClie
     },
   };
 }
-
-// Declarations whose bodies start with a quoted text are exported here, so every export line stays easy to scan.
-export { defaultLlmModel, anthropicApiKeyVariable, anthropicSdkPackage, anthropicConnectorName, anthropicOperationName, createAnthropicLlmClient };
-export type { RuntimeMode };

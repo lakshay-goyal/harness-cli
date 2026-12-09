@@ -6,6 +6,7 @@ export interface Clock {
   sleep(milliseconds: number): Promise<void>;
 }
 
+const maxTimerMilliseconds = 2147483647;
 const badMillisecondsMessage = "milliseconds must be a finite whole number that is not negative";
 
 /** Throws a RangeError unless the value is a finite whole number that is not negative. */
@@ -27,10 +28,24 @@ export class SystemClock implements Clock {
     } catch (error) {
       return Promise.reject(error);
     }
-    return new Promise((resolve) => {
-      setTimeout(resolve, milliseconds);
-    });
+    return sleepInChunks(milliseconds);
   }
+}
+
+// setTimeout treats delays above 2^31-1 ms as 1 ms, so long waits are made of several timers.
+async function sleepInChunks(milliseconds: number): Promise<void> {
+  let remaining = milliseconds;
+  while (remaining > maxTimerMilliseconds) {
+    await waitOnTimer(maxTimerMilliseconds);
+    remaining = remaining - maxTimerMilliseconds;
+  }
+  await waitOnTimer(remaining);
+}
+
+function waitOnTimer(milliseconds: number): Promise<void> {
+  return new Promise((resolve) => {
+    setTimeout(resolve, milliseconds);
+  });
 }
 
 /** A fake clock for tests and simulations. Sleeping moves its time forward at once. */
@@ -57,6 +72,7 @@ export class VirtualClock implements Clock {
     return Promise.resolve();
   }
 
+  /** Moves virtual time forward by whole milliseconds; RangeError on bad input. */
   advanceBy(milliseconds: number): void {
     requireSleepMilliseconds(milliseconds);
     const target = this.currentMilliseconds + milliseconds;
@@ -66,6 +82,7 @@ export class VirtualClock implements Clock {
     this.currentMilliseconds = target;
   }
 
+  /** Sets virtual time to an instant not earlier than now(); RangeError otherwise. */
   advanceTo(instant: Date): void {
     if (Number.isNaN(instant.getTime())) {
       throw new RangeError("instant must be a valid date");

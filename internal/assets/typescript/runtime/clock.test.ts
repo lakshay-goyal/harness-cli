@@ -94,3 +94,19 @@ test("virtual clock copies its start and refuses to leave the valid Date range",
   target.setUTCFullYear(1999);
   assert.equal(clock.now().toISOString(), "2026-06-01T00:00:00.000Z");
 });
+
+// F04 (R03): a wait above the timer limit is made of several timers, never one clamped to 1 ms.
+test("system clock splits waits above the timer limit", async () => {
+  const realSetTimeout = globalThis.setTimeout;
+  const requestedDelays: number[] = [];
+  globalThis.setTimeout = ((callback: () => void, delay: number) => {
+    requestedDelays.push(delay);
+    return realSetTimeout(callback, 0);
+  }) as typeof setTimeout;
+  try {
+    await new SystemClock().sleep(2147483647 * 2 + 5);
+  } finally {
+    globalThis.setTimeout = realSetTimeout;
+  }
+  assert.deepEqual(requestedDelays, [2147483647, 2147483647, 5]);
+});

@@ -347,6 +347,17 @@ test("the fixture client replays responses in order and records requests", async
   assert.equal(emptyError.reason, "fixture_exhausted");
 });
 
+// Returns every module specifier that the patterns find in the source text.
+function llmTestFindSpecifiers(source: string, patterns: RegExp[]): string[] {
+  const specifiers: string[] = [];
+  for (const pattern of patterns) {
+    for (const match of source.matchAll(pattern)) {
+      specifiers.push(match[1]!);
+    }
+  }
+  return specifiers;
+}
+
 // T40 (R25, R33): no runtime module imports the SDK or a non-built-in package statically.
 test("no runtime module imports the SDK or a non-built-in package statically", () => {
   const runtimeFolder = fileURLToPath(new URL(".", import.meta.url));
@@ -354,11 +365,18 @@ test("no runtime module imports the SDK or a non-built-in package statically", (
   for (const expected of ["errors.ts", "clock.ts", "cron.ts", "retry.ts", "llm_client.ts"]) {
     assert.ok(fileNames.includes(expected), `${expected} must exist`);
   }
-  const importPattern = /(?:^|\n)[ \t]*(?:import|export)\b[^"';]*?(?:\bfrom\s*)?["']([^"']+)["']/g;
+  // Real import statements only: "from" imports and exports, side-effect imports and literal dynamic imports.
+  // The text between the keyword and "from" may not hold ; = ( ) or a quote, so a string after `export const x =` is never read as an import.
+  const importPatterns = [
+    /^[ \t]*(?:import|export)\b[^"';=()]*\bfrom\s*["']([^"']+)["']/gm,
+    /^[ \t]*import\s*["']([^"']+)["']/gm,
+    /\bimport\s*\(\s*["']([^"']+)["']/g,
+  ];
+  assert.deepEqual(llmTestFindSpecifiers('export const sample = "x";', importPatterns), []);
+  assert.deepEqual(llmTestFindSpecifiers('import { a } from "./a.ts";', importPatterns), ["./a.ts"]);
   for (const fileName of fileNames) {
     const source = readFileSync(`${runtimeFolder}${fileName}`, "utf8");
-    for (const match of source.matchAll(importPattern)) {
-      const specifier = match[1]!;
+    for (const specifier of llmTestFindSpecifiers(source, importPatterns)) {
       const allowed = specifier.startsWith("./") || specifier.startsWith("node:");
       assert.ok(allowed, `${fileName} imports ${specifier}, which is not a relative or node: module`);
       if (specifier.startsWith("./")) {

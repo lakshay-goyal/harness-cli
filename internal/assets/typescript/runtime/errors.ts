@@ -81,7 +81,7 @@ export class MalformedResponseError extends Error {
   }
 }
 
-type RetryStopReason = "attempts_exhausted" | "retry_after_too_long";
+export type RetryStopReason = "attempts_exhausted" | "retry_after_too_long";
 
 /** withRetry stopped retrying. The last error is kept as lastError and as cause. */
 export class RetryExhaustedError extends Error {
@@ -119,8 +119,8 @@ export class RetryPolicyError extends Error {
   }
 }
 
-type ScheduleErrorField = "expression" | "minute" | "hour" | "day_of_month" | "month" | "day_of_week" | "time" | "interval";
-type ScheduleErrorKind = "empty" | "too_long" | "field_count" | "syntax" | "out_of_range" | "reversed_range" | "never_fires" | "uneven_interval";
+export type ScheduleErrorField = "expression" | "minute" | "hour" | "day_of_month" | "month" | "day_of_week" | "time" | "interval";
+export type ScheduleErrorKind = "empty" | "too_long" | "field_count" | "syntax" | "out_of_range" | "reversed_range" | "never_fires" | "uneven_interval";
 
 /** A schedule expression is invalid. The field and kind use the same strings as the Go cron package. */
 export class ScheduleError extends Error {
@@ -159,7 +159,7 @@ export class ZoneError extends Error {
   }
 }
 
-type LlmConfigurationReason = "not_live" | "missing_api_key" | "sdk_missing";
+export type LlmConfigurationReason = "not_live" | "missing_api_key" | "sdk_missing";
 
 /** The LLM client cannot be built (not live mode, no key, or no SDK). */
 export class LlmConfigurationError extends Error {
@@ -207,6 +207,3 @@ export class LlmOutputError extends Error {
     this.reason = reason;
   }
 }
-
-// The types are exported here, after their declarations, so every export line in this folder is easy to scan.
-export type { RetryStopReason, ScheduleErrorField, ScheduleErrorKind, LlmConfigurationReason };

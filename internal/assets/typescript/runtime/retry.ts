@@ -2,7 +2,7 @@
 import type { Clock } from "./clock.ts";
 import { ConnectorError, RetryExhaustedError, RetryPolicyError, TimeoutError } from "./errors.ts";
 
-type RetryBackoff = "exponential" | "fixed" | "none";
+export type RetryBackoff = "exponential" | "fixed" | "none";
 
 /** How a failing call is retried. */
 export interface RetryPolicy {
@@ -33,7 +33,7 @@ const retryOnWords = ["429", "5xx", timeoutWord];
 const imfFixdatePattern = /^(Mon|Tue|Wed|Thu|Fri|Sat|Sun), [0-9]{2} (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) [0-9]{4} [0-9]{2}:[0-9]{2}:[0-9]{2} GMT$/;
 
 /** The policy that matches the spec's retry example. */
-const defaultRetryPolicy: RetryPolicy = {
+export const defaultRetryPolicy: RetryPolicy = {
   retryOn: ["429", "5xx", "timeout"],
   maxRetries: 3,
   backoff: "exponential",
@@ -45,7 +45,7 @@ const defaultRetryPolicy: RetryPolicy = {
 };
 
 /** Throws a RetryPolicyError that names the first bad field. */
-function validateRetryPolicy(policy: RetryPolicy): void {
+export function validateRetryPolicy(policy: RetryPolicy): void {
   if (!allowedBackoffs.includes(policy.backoff)) {
     throw new RetryPolicyError("backoff", "must be exponential, fixed or none");
   }
@@ -174,7 +174,8 @@ export async function withRetry<T>(
       await clock.sleep(delayMilliseconds);
     }
   }
-  throw new RetryPolicyError("maxRetries", "the retry loop ended without a result");
+  // Cannot be reached: the loop always returns or throws. This line only satisfies TypeScript's return check.
+  throw new Error("unreachable: the retry loop ended without a result");
 }
 
 // Returns the Retry-After seconds of a failure when the policy respects them and the value is usable.
@@ -204,7 +205,3 @@ function chooseDelayMilliseconds(failure: ConnectorError | TimeoutError, retryNu
   }
   return Math.max(Math.ceil(seconds * millisecondsInSecond), backoffDelay);
 }
-
-// Declarations whose bodies start with a quoted text are exported here, so every export line stays easy to scan.
-export { defaultRetryPolicy, validateRetryPolicy };
-export type { RetryBackoff };
