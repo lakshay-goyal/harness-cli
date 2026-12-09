@@ -141,6 +141,7 @@ func TestN8nActionUsesConnectorNodeOrHTTPRequest(t *testing.T) {
 	catalog := n8nTestCatalog(t)
 	sheetOne := n8nTestAction("sheet_one", "mcp:google_sheets/read_rows")
 	sheetTwo := n8nTestAction("sheet_two", "mcp:google_sheets/update_row")
+	// sheetTwo comes first in the spec, so only sorting can put sheet_one first in used_by.
 	spec := n8nTestSpec([]models.SpecNode{
 		{ID: "post", Kind: models.NodeKindAction, Uses: "mcp:x/create_post", Effects: models.NodeEffectExternalWrite},
 		{ID: "hub", Kind: models.NodeKindAction, Uses: "mcp:hubspot/create_contact", Effects: models.NodeEffectExternalWrite},
@@ -149,7 +150,7 @@ func TestN8nActionUsesConnectorNodeOrHTTPRequest(t *testing.T) {
 		{ID: "writer", Kind: models.NodeKindAction, Uses: "mcp:hubspot/save", Effects: models.NodeEffectWrite},
 		{ID: "odd", Kind: models.NodeKindAction, Uses: "mcp:hubspot/odd", Effects: "surprise"},
 		{ID: "upper", Kind: models.NodeKindAction, Uses: "mcp:Gmail/send", Effects: models.NodeEffectRead},
-		sheetOne, sheetTwo,
+		sheetTwo, sheetOne,
 	}, nil)
 
 	output := n8nTestCompile(t, spec, nil)
@@ -421,19 +422,39 @@ func TestN8nConnectionsAndPositionsFollowTheGraph(t *testing.T) {
 			t.Errorf("%s: expected position %v, got %v", name, position, got)
 		}
 	}
-	main := func(name string) []string {
-		names := []string{}
-		for _, connection := range output.Workflow.Connections[name]["main"][0] {
-			names = append(names, connection.Node)
-		}
-		return names
-	}
-	if !reflect.DeepEqual(main("Trigger"), []string{"a"}) || !reflect.DeepEqual(main("a"), []string{"b", "c"}) ||
-		!reflect.DeepEqual(main("b"), []string{"d"}) || !reflect.DeepEqual(main("c"), []string{"d"}) {
+	if !reflect.DeepEqual(n8nTestMainTargetNames(output.Workflow, "Trigger"), []string{"a"}) ||
+		!reflect.DeepEqual(n8nTestMainTargetNames(output.Workflow, "a"), []string{"b", "c"}) ||
+		!reflect.DeepEqual(n8nTestMainTargetNames(output.Workflow, "b"), []string{"d"}) ||
+		!reflect.DeepEqual(n8nTestMainTargetNames(output.Workflow, "c"), []string{"d"}) {
 		t.Errorf("unexpected connections %+v", output.Workflow.Connections)
 	}
 	if _, hasOutputs := output.Workflow.Connections["d"]; hasOutputs {
 		t.Error("expected no connection entry for a node without outputs")
+	}
+}
+
+// n8nTestMainTargetNames lists the nodes that the named node connects to on its main output.
+func n8nTestMainTargetNames(workflow models.N8nWorkflow, name string) []string {
+	names := []string{}
+	for _, connection := range workflow.Connections[name]["main"][0] {
+		names = append(names, connection.Node)
+	}
+	return names
+}
+
+// T10 (R13): depth is the longest path from the trigger, not the shortest.
+func TestN8nDepthIsTheLongestPathFromTheTrigger(t *testing.T) {
+	spec := n8nTestSpec([]models.SpecNode{
+		n8nTestAction("a", "mcp:x/p"), n8nTestAction("b", "mcp:x/p"), n8nTestAction("c", "mcp:x/p"),
+	}, [][2]string{{"a", "b"}, {"b", "c"}, {"a", "c"}})
+
+	output := n8nTestCompile(t, spec, nil)
+
+	expectedPositions := map[string][2]int{"a": {500, 300}, "b": {750, 300}, "c": {1000, 300}}
+	for name, position := range expectedPositions {
+		if got := n8nTestNode(t, output.Workflow, name).Position; got != position {
+			t.Errorf("%s: expected position %v, got %v", name, position, got)
+		}
 	}
 }
 

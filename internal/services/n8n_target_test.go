@@ -274,6 +274,13 @@ func TestNewN8nTargetRejectsBrokenCatalog(t *testing.T) {
 			if testCase.expectedReason != "" && invalidError.Reason != testCase.expectedReason {
 				t.Errorf("expected reason %q, got %q", testCase.expectedReason, invalidError.Reason)
 			}
+			if expectedText := "the embedded n8n node-type catalog is broken: " + invalidError.Reason; err.Error() != expectedText {
+				t.Errorf("expected message %q, got %q", expectedText, err.Error())
+			}
+			var errorCoder apperrors.ErrorCoder
+			if !errors.As(err, &errorCoder) || errorCoder.ErrorCode() != "n8n_node_types_invalid" {
+				t.Errorf("expected error code n8n_node_types_invalid, got %v", err)
+			}
 		})
 	}
 }
@@ -286,16 +293,8 @@ func TestN8nCompileRefusesUnsupportedConstructsAndWritesNothing(t *testing.T) {
 		spec             *models.WorkflowSpec
 		expectedProblems []string
 	}{
-		{name: "poll trigger", spec: func() *models.WorkflowSpec {
-			spec := n8nTestSpec(nil, nil)
-			spec.Trigger = models.SpecTrigger{Type: models.SpecTriggerPoll, Every: "5m"}
-			return spec
-		}(), expectedProblems: []string{"trigger: poll triggers have no n8n form; use a schedule trigger and a read action"}},
-		{name: "every schedule", spec: func() *models.WorkflowSpec {
-			spec := n8nTestSpec(nil, nil)
-			spec.Trigger = models.SpecTrigger{Type: models.SpecTriggerSchedule, Every: "weekday 08:00"}
-			return spec
-		}(), expectedProblems: []string{"trigger: n8n needs a cron schedule; write the trigger with cron instead of every"}},
+		{name: "poll trigger", spec: n8nTestWithTrigger(models.SpecTrigger{Type: models.SpecTriggerPoll, Every: "5m"}, nil), expectedProblems: []string{"trigger: poll triggers have no n8n form; use a schedule trigger and a read action"}},
+		{name: "every schedule", spec: n8nTestWithTrigger(models.SpecTrigger{Type: models.SpecTriggerSchedule, Every: "weekday 08:00"}, nil), expectedProblems: []string{"trigger: n8n needs a cron schedule; write the trigger with cron instead of every"}},
 		{name: "agent branch map", spec: n8nTestSpec([]models.SpecNode{
 			{ID: "r", Kind: models.NodeKindAgent}, {ID: "b", Kind: models.NodeKindBranch}, {ID: "m", Kind: models.NodeKindMap},
 		}, nil), expectedProblems: []string{
