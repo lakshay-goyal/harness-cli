@@ -1205,6 +1205,30 @@ func TestJudgeSimulationReturnsOtherErrorsAndCancellation(t *testing.T) {
 		}
 	})
 
+	t.Run("cancelled after an invalid verdict stops before attempt 2", func(t *testing.T) {
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		missingSC2 := `{"criteria":[{"id":"SC1","verdict":"pass","evidence":"","output_ids":[]}],"unstated_expectation_risks":[],"outputs":[]}`
+		invalidThenCancelled := holisticJudgeAnswer{verdict: missingSC2, cancel: cancel}
+		rig := newHolisticStandardRig(t, invalidThenCancelled, holisticVerdictAnswer(holisticAllPassVerdict(t)))
+
+		_, err := rig.service.JudgeSimulation(ctx, holisticTestRunID)
+
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("expected context.Canceled, got %v", err)
+		}
+		if len(rig.judge.requests) != 1 {
+			t.Errorf("expected no second attempt, got %d attempts", len(rig.judge.requests))
+		}
+		record, _ := holisticReadRecord(t, rig.memoryStore)
+		if record["status"] != "cancelled" {
+			t.Errorf("expected record status cancelled, got %#v", record["status"])
+		}
+		if outcomes := holisticAttemptOutcomes(t, record); !reflect.DeepEqual(outcomes, []string{"invalid_verdict"}) {
+			t.Errorf("expected one invalid_verdict attempt, got %v", outcomes)
+		}
+	})
+
 	t.Run("a label source error is returned unchanged before the judge", func(t *testing.T) {
 		labelError := errors.New("labels.jsonl is unreadable")
 		rig := newHolisticStandardRig(t, holisticVerdictAnswer(holisticAllPassVerdict(t)))
@@ -1509,6 +1533,43 @@ func TestJudgeSimulationLogsOneSummaryLineWithoutMaterials(t *testing.T) {
 			t.Errorf("the log holds %q", forbiddenText)
 		}
 	}
+}
+
+// T20 (R21; review F04): a call that stops before the judge is asked still ends with one summary line.
+func TestJudgeSimulationLogsOneSummaryLineWhenItStopsEarly(t *testing.T) {
+	t.Run("an aborted simulation logs its error code", func(t *testing.T) {
+		memoryStore := storage.NewMemoryFileStore()
+		holisticWriteStandardProject(t, memoryStore)
+		holisticWriteSimulationFixture(t, memoryStore, holisticTestRunID, nil, nil, holisticSummaryJSON(t, holisticTestRunID, models.SimulationStatusAborted, nil))
+		rig := newHolisticRigOnStore(memoryStore, memoryStore)
+
+		_, err := rig.service.JudgeSimulation(context.Background(), holisticTestRunID)
+
+		if err == nil {
+			t.Fatalf("expected ErrSimulationNotCompleted, got nil")
+		}
+		expectedParts := []string{`msg="holistic judge finished"`, "level=INFO", "simulation_run_id=" + holisticTestRunID,
+			`judge_run_id=""`, "status=simulation_not_completed", "attempts=0", "fell_back=false", `model_family=""`}
+		if count := holisticCountLogLines(rig.logs.String(), expectedParts...); count != 1 {
+			t.Errorf("expected one finished line holding %v, got %q", expectedParts, rig.logs.String())
+		}
+	})
+
+	t.Run("a cancelled call logs cancelled", func(t *testing.T) {
+		rig := newHolisticStandardRig(t)
+		ctx, cancel := context.WithCancel(context.Background())
+		cancel()
+
+		_, err := rig.service.JudgeSimulation(ctx, holisticTestRunID)
+
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("expected context.Canceled, got %v", err)
+		}
+		expectedParts := []string{`msg="holistic judge finished"`, "simulation_run_id=" + holisticTestRunID, "status=cancelled", "attempts=0"}
+		if count := holisticCountLogLines(rig.logs.String(), expectedParts...); count != 1 {
+			t.Errorf("expected one finished line holding %v, got %q", expectedParts, rig.logs.String())
+		}
+	})
 }
 
 // T21 (R02, R06; finder E08, E11): intent and gap errors come back unchanged, raw gap read errors become

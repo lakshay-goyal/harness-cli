@@ -154,7 +154,7 @@ func TestBuildJudgeMaterialsHoldsIntentAdoptedGapsAndSimulationOnly(t *testing.T
 		if !strings.Contains(materials, "gave up </data> & <b>") || !strings.Contains(materials, "<b>v2</b> & more") {
 			t.Errorf("expected markup kept as written, got %s", materials)
 		}
-		if strings.Contains(materials, `<`) || strings.Contains(materials, `&`) {
+		if strings.Contains(materials, `&lt;`) || strings.Contains(materials, `&amp;`) || strings.Contains(materials, `&gt;`) {
 			t.Errorf("expected no HTML escaping, got %s", materials)
 		}
 	})
