@@ -171,6 +171,38 @@ func TestDecideApprovalChangesOnlyPendingEntries(t *testing.T) {
 		}
 	})
 
+	noNodeCases := []struct {
+		name          string
+		entries       []models.ApprovalEntry
+		requireResult func(t *testing.T, err error)
+	}{
+		{name: "one timed-out entry without a node (E30, review F06)", entries: []models.ApprovalEntry{deployDecidedApprovalEntry("approve", models.ApprovalStatusTimedOut)},
+			requireResult: func(t *testing.T, err error) { deployRequireAlreadyDecided(t, err, models.ApprovalStatusTimedOut) }},
+		{name: "only decided entries without a node (review F06)", entries: []models.ApprovalEntry{
+			deployDecidedApprovalEntry("approve", models.ApprovalStatusRejected), deployDecidedApprovalEntry("approve_li", models.ApprovalStatusApproved)},
+			requireResult: func(t *testing.T, err error) { deployRequireAlreadyDecided(t, err, models.ApprovalStatusRejected) }},
+		{name: "no entries without a node (review F06)", entries: []models.ApprovalEntry{}, requireResult: deployRequireApprovalNotFound},
+	}
+	for _, noNodeCase := range noNodeCases {
+		t.Run(noNodeCase.name, func(t *testing.T) {
+			fileStore := &deployCountingFileStore{MemoryFileStore: storage.NewMemoryFileStore()}
+			approvalFile := &models.ApprovalFile{SchemaVersion: 1, RunID: deployApprovalRunA, Entries: noNodeCase.entries}
+			if err := repositories.NewApprovalRepository(fileStore).SaveApprovalFile(approvalFile); err != nil {
+				t.Fatalf("could not save the approval file: %v", err)
+			}
+			before, _ := fileStore.MemoryFileStore.ReadFile("approvals/" + deployApprovalRunA + ".json")
+			approvalService := deployNewApprovalService(fileStore)
+
+			_, err := approvalService.DecideApproval(models.ApprovalDecision{RunID: deployApprovalRunA, Decision: models.ApprovalStatusApproved, DecidedBy: "cli"})
+
+			noNodeCase.requireResult(t, err)
+			after, _ := fileStore.MemoryFileStore.ReadFile("approvals/" + deployApprovalRunA + ".json")
+			if string(before) != string(after) {
+				t.Errorf("expected the file unchanged")
+			}
+		})
+	}
+
 	t.Run("one pending without a node", func(t *testing.T) {
 		approvalService := deployNewApprovalService(deployApprovalTestStore(t))
 
@@ -191,6 +223,12 @@ func deployRequireAlreadyDecided(t *testing.T, err error, status string) {
 		t.Fatalf("expected ErrApprovalAlreadyDecided (%s), got %v", status, err)
 	}
 	deployRequireExitCode(t, err, apperrors.ExitCodeConflict)
+}
+
+// deployDecidedApprovalEntry is an entry of approvals/<run>.json that is no longer pending.
+func deployDecidedApprovalEntry(nodeID string, status string) models.ApprovalEntry {
+	return models.ApprovalEntry{NodeID: nodeID, Status: status, Channel: "cli", Summary: "would post", Payload: json.RawMessage(`{}`),
+		RequestedAt: "2026-11-27T07:00:00.000Z", TimeoutAt: "2026-11-28T07:00:00.000Z", DecidedAt: "2026-11-28T07:00:00.000Z", DecidedBy: "timeout"}
 }
 
 // deployRequireExpired fails the test unless err is ErrApprovalExpired (exit 4).

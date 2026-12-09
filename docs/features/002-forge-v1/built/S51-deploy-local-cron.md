@@ -33,9 +33,9 @@ before any service call.
 | config | `internal/config/deploy_config.go` | `LoadDeployConfig`, `ResolveDeployerName`, `DeployerCrontab/Launchd/Fake` |
 | adapter | `internal/adapters/deployer.go` | `SchedulerEntry`, `CalendarInterval`, `Deployer`, `SchedulerProgramError`, `CheckSchedulerEntry`, the 30 s program call, the atomic write with a file mode |
 | adapter | `internal/adapters/crontab_deployer.go` | `RenderCrontabBlock`, `ReplaceManagedBlock`, `RemoveManagedBlock`, `NewCrontabDeployer` (`crontab -l`, backup 0600, `crontab -`) |
-| adapter | `internal/adapters/launchd_deployer.go` | `RenderLaunchdPlist`, `NewLaunchdDeployer` (plist 0644, `bootout`, `bootstrap`) |
+| adapter | `internal/adapters/launchd_deployer.go` | `RenderLaunchdPlist`, `NewLaunchdDeployer` (plist 0644, `bootout`, `bootstrap`; a plist launchd did not load is removed again) |
 | adapter | `internal/adapters/fake_deployer.go` | `NewFakeDeployer` (`deploy/fake_scheduler.json`, no program) |
-| adapter | `internal/adapters/deployer_run_lock.go` | `RunLock`, `NewFileRunLock` (exclusive create, `ReplaceStale` under `run.lock.takeover`) |
+| adapter | `internal/adapters/deployer_run_lock.go` | `RunLock`, `NewFileRunLock` (exclusive create: content written to a temporary file, then hard-linked, so the lock is never seen empty; `ReplaceStale` under `run.lock.takeover`) |
 | repository | `internal/repositories/deployment_repository.go`, `run_repository.go`, `approval_repository.go` | `deploy/deployment.json`; `deploy/runs.jsonl` + `runs/<id>/{run.json,trace.jsonl,output.log}`; `approvals/<id>.json` |
 | service | `internal/services/deploy_service.go` + `deploy_service_guards.go` | `Deploy`, `Undeploy`, `StartRun`, `DecideRun`, `PlanSchedule`, `NewLiveRunID`, `DeployEntryID`, `CanaryRunsRequired` (§5's `_schedule` and `_run` files are merged in, D39) |
 | service | `internal/services/approval_service.go` + `approval_service_guards.go` | `ListPendingApprovals`, `DecideApproval`, `PendingNodeIDs` |
@@ -63,7 +63,9 @@ before any service call.
   `crontab -r`.
 - **Runs:** a scheduled tick that is not due writes nothing and takes no lock. A due tick or a manual run takes
   `deploy/run.lock`; a fresh holder makes a tick `skipped` and a manual run exit 4; a holder older than the run timeout
-  + 5 min (or unreadable) is replaced through `ReplaceStale`. Under the lock: `last_fire_at` saved (failure stops the
+  + 5 min (or unreadable) is replaced through `ReplaceStale`. The lock's `started_at` is the time the lock is taken
+  (also for a resumed run), it is refreshed through `ReplaceStale` before every auto-approval round (a refused refresh
+  stops the rounds), and it is removed at the end only while it still holds this run's bytes. Under the lock: `last_fire_at` saved (failure stops the
   run), spec hash checked (changed → `refused`, exit 4), required secrets checked (missing → `failed secret_missing`,
   exit 9), then `running`, node, output (redacted), final entry. Status comes from this run's `RunSummary` line, else
   exit 0/3/other; a timeout is `timeout`, a cancel is `cancelled` (the context error comes back), node that cannot
@@ -72,7 +74,8 @@ before any service call.
   (intent `canary_runs`, at least 1) Forge approves `canary_slo` as verifier, completes phase deploy, sets `live` and
   audits `canary_passed`; if the phase cannot pass, the error is logged and the deployment stays canary.
 - **Approvals:** only `pending` entries change; `approve` refuses an expired entry, `reject` allows it; two pending
-  without `--node` is exit 2. `approve`/`reject` take the run lock, check the spec hash and secrets **before** writing
+  without `--node` is exit 2; with nothing pending and no `--node`, a decided entry is exit 4 (already decided), and
+  only a file without entries is exit 3. `approve`/`reject` take the run lock, check the spec hash and secrets **before** writing
   the decision, then resume the same run id (trigger `resume`). After the canary, L2/L3 auto-approve pending, unexpired
   entries as `autonomy` for at most 10 rounds; L0/L1 and canary deployments never decide anything.
 

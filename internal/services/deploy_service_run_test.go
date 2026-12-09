@@ -241,6 +241,7 @@ func TestStartRunHonoursAndTakesOverTheRunLock(t *testing.T) {
 		{name: "fresh holder, scheduled (E20)", holder: freshHolder, scheduled: true, expectedReason: "run " + deployOtherRunID + " is still running"},
 		{name: "stale holder (E21)", holder: staleHolder, scheduled: true, expectRun: true},
 		{name: "garbage holder (E22)", holder: []byte("garbage"), scheduled: true, expectRun: true},
+		{name: "empty holder left by an older forge (review F05)", holder: []byte{}, scheduled: true, expectRun: true},
 		{name: "holder without started_at (finder E25)", holder: []byte(`{"run_id":"` + deployOtherRunID + `"}`), scheduled: true, expectRun: true},
 		{name: "holder from the future (finder E25)", holder: deployLockHolder(deployOtherRunID, deployTestMonday.Add(time.Hour)), scheduled: true,
 			expectedReason: "run " + deployOtherRunID + " is still running"},
@@ -705,6 +706,82 @@ func TestAutoApprovalOnlyAfterCanaryForL2AndL3(t *testing.T) {
 			}
 		}
 	})
+
+	t.Run("each round refreshes the run lock (review F03)", func(t *testing.T) {
+		fixture := deployLiveTwoRoundFixture(t)
+		fixture.nodeRunner.clock = fixture.clock
+		fixture.nodeRunner.runDuration = 20 * time.Minute
+		deployService := fixture.build()
+
+		outcome, err := deployService.StartRun(context.Background(), false)
+
+		if err != nil || outcome.Status != models.RunStatusSucceeded || outcome.AutoApproved != 2 {
+			t.Fatalf("expected succeeded after two rounds, got %+v (%v)", outcome, err)
+		}
+		expectedContents := [][]byte{
+			deployLockHolder(outcome.RunID, testutil.FixedTime),
+			deployLockHolder(outcome.RunID, testutil.FixedTime.Add(20*time.Minute)),
+			deployLockHolder(outcome.RunID, testutil.FixedTime.Add(40*time.Minute)),
+		}
+		if !reflect.DeepEqual(fixture.runLock.acquiredContents, expectedContents) {
+			t.Errorf("expected the lock refreshed with the time of each round, got %q", fixture.runLock.acquiredContents)
+		}
+		if !reflect.DeepEqual(fixture.runLock.expectedHolders, expectedContents[:2]) {
+			t.Errorf("expected each refresh to replace our own last content, got %q", fixture.runLock.expectedHolders)
+		}
+		deployRequireLockReleased(t, fixture)
+	})
+
+	t.Run("a lock that cannot be refreshed stops the rounds (review F03)", func(t *testing.T) {
+		fixture := deployLiveTwoRoundFixture(t)
+		fixture.runLock.takeoverBlocked = true
+		deployService := fixture.build()
+
+		outcome, err := deployService.StartRun(context.Background(), false)
+
+		if err != nil || outcome.Status != models.RunStatusWaitingApproval || outcome.AutoApproved != 0 || len(fixture.nodeRunner.requests) != 1 {
+			t.Errorf("expected the run to stop waiting with no auto-approval, got %+v, %d runs (%v)", outcome, len(fixture.nodeRunner.requests), err)
+		}
+		if fixture.approvalEntry(t, outcome.RunID, "approve").Status != models.ApprovalStatusPending {
+			t.Errorf("expected the approval left pending")
+		}
+		if !deployLogHasLevel(fixture.logOutput.String(), "WARN") {
+			t.Errorf("expected a warning that the lock could not be refreshed")
+		}
+	})
+
+	t.Run("release leaves a lock another run took over (review F03)", func(t *testing.T) {
+		fixture := deployLiveTwoRoundFixture(t)
+		otherHolder := deployLockHolder(deployOtherRunID, testutil.FixedTime)
+		fixture.runLock.takenOverBy = otherHolder
+		fixture.nodeRunner.steps = []deployNodeStep{{exitCode: 0, stdout: deploySummaryLine(models.RunStatusSucceeded, "", "")}}
+		deployService := fixture.build()
+
+		outcome, err := deployService.StartRun(context.Background(), false)
+
+		if err != nil || outcome.Status != models.RunStatusSucceeded {
+			t.Fatalf("expected the run to succeed, got %+v (%v)", outcome, err)
+		}
+		if fixture.runLock.releaseCalls != 0 || !bytes.Equal(fixture.runLock.holder, otherHolder) {
+			t.Errorf("expected the other run's lock kept, got %d releases and holder %q", fixture.runLock.releaseCalls, fixture.runLock.holder)
+		}
+	})
+}
+
+// deployLiveTwoRoundFixture is a live L2 deployment whose run waits at approve, then at approve_li, then succeeds.
+func deployLiveTwoRoundFixture(t *testing.T) *deployServiceFixture {
+	t.Helper()
+
+	fixture := newDeployServiceFixture(t)
+	deployment := fixture.canaryDeployment(t)
+	deployment.Status = models.DeploymentStatusLive
+	fixture.writeDeployment(t, deployment)
+	fixture.nodeRunner.steps = []deployNodeStep{
+		{exitCode: 3, stdout: deploySummaryLine(models.RunStatusWaitingApproval, "", ""), pendingNodeID: "approve"},
+		{exitCode: 3, stdout: deploySummaryLine(models.RunStatusWaitingApproval, "", ""), pendingNodeID: "approve_li"},
+		{exitCode: 0, stdout: deploySummaryLine(models.RunStatusSucceeded, "", "")},
+	}
+	return fixture
 }
 
 // T61 (R26, §4.4 maxAutoApprovalRounds; finder E36): a run that keeps asking stops after 10 auto-approval rounds,
@@ -758,6 +835,27 @@ func deployWaitingRunFixture(t *testing.T) *deployServiceFixture {
 	return fixture
 }
 
+// deployRewriteFirstStart rewrites the waiting run's index so it first started at startedAt.
+func deployRewriteFirstStart(t *testing.T, fixture *deployServiceFixture, startedAt time.Time) {
+	t.Helper()
+
+	if err := fixture.forgeMemory.DeleteFile("deploy/runs.jsonl"); err != nil {
+		t.Fatalf("could not clear the index: %v", err)
+	}
+	runRepository := repositories.NewRunRepository(fixture.forgeMemory)
+	exitCode := 3
+	for _, status := range []string{models.RunStatusRunning, models.RunStatusWaitingApproval} {
+		entry := models.RunIndexEntry{SchemaVersion: 1, RunID: deployTestRunID, Status: status, Trigger: models.RunTriggerManual, Canary: true,
+			StartedAt: startedAt, RecordedAt: startedAt}
+		if status == models.RunStatusWaitingApproval {
+			entry.ExitCode = &exitCode
+		}
+		if err := runRepository.AppendRunIndexEntry(entry); err != nil {
+			t.Fatalf("could not write the index: %v", err)
+		}
+	}
+}
+
 // deployApproveDecision is `forge approve <run> --node approve`.
 func deployApproveDecision() models.ApprovalDecision {
 	return models.ApprovalDecision{RunID: deployTestRunID, NodeID: "approve", Decision: models.ApprovalStatusApproved, DecidedBy: models.ApprovalDeciderCLI}
@@ -808,6 +906,36 @@ func TestDecideRunHoldsTheLockAndResumesTheRun(t *testing.T) {
 			t.Errorf("expected the resumed canary run to count")
 		}
 		deployRequireLockReleased(t, fixture)
+	})
+
+	t.Run("resumed run's lock starts now (review F02)", func(t *testing.T) {
+		fixture := deployWaitingRunFixture(t)
+		deployRewriteFirstStart(t, fixture, testutil.FixedTime.Add(-2*time.Hour))
+		deployService := fixture.build()
+
+		_, err := deployService.DecideRun(context.Background(), deployApproveDecision())
+
+		if err != nil {
+			t.Fatalf("expected no error, got %v", err)
+		}
+		expectedHolder := deployLockHolder(deployTestRunID, testutil.FixedTime)
+		if len(fixture.runLock.acquiredContents) == 0 || !bytes.Equal(fixture.runLock.acquiredContents[0], expectedHolder) {
+			t.Fatalf("expected the lock to start at the clock's now %s, got %q", expectedHolder, fixture.runLock.acquiredContents)
+		}
+
+		// A minute tick while the resumed run still holds that lock must give way, not take the lock over.
+		fixture.runLock.holder = fixture.runLock.acquiredContents[0]
+		fixture.clock.advance(time.Minute)
+		nodeRunsBefore := len(fixture.nodeRunner.requests)
+
+		outcome, err := deployService.StartRun(context.Background(), true)
+
+		if err != nil || outcome.Status != models.RunStatusSkipped || outcome.Reason != "run "+deployTestRunID+" is still running" {
+			t.Errorf("expected the tick skipped because the resumed run is still running, got %+v (%v)", outcome, err)
+		}
+		if fixture.runLock.replaceStaleCalls != 0 || len(fixture.nodeRunner.requests) != nodeRunsBefore || !bytes.Equal(fixture.runLock.holder, expectedHolder) {
+			t.Errorf("expected no takeover, no node run and the resumed run's lock untouched")
+		}
 	})
 
 	t.Run("reject resumes and fails", func(t *testing.T) {
