@@ -75,7 +75,7 @@ func checkDraftOnlyWrites(spec *models.WorkflowSpec) []models.LintFinding {
 }
 
 // checkGatedWrites reports every external write that some path from a start node reaches without
-// passing a human node (R06). A write with a blank id has no edges, so nothing gates it.
+// passing a human node (R06).
 func checkGatedWrites(spec *models.WorkflowSpec, autonomy string) []models.LintFinding {
 	if spec == nil {
 		return nil
@@ -86,13 +86,24 @@ func checkGatedWrites(spec *models.WorkflowSpec, autonomy string) []models.LintF
 	var findings []models.LintFinding
 	for _, index := range externalWriteReportIndexes(spec, graph) {
 		nodeID := spec.Nodes[index].ID
-		if !isBlank(nodeID) && !ungated[nodeID] {
+		if isGatedWrite(spec, graph, ungated, nodeID) {
 			continue
 		}
 		message := fmt.Sprintf("%s makes an external write that can run without passing a human node (autonomy %s needs one)", DisplayName(nodeID), autonomy)
 		findings = append(findings, newAutonomyGateError(nodeID, nodePath(index), message))
 	}
 	return findings
+}
+
+// isGatedWrite reports whether every path from a start node to the external write with this id passes a
+// human node. It fails closed in two cases: a blank id has no edges, so nothing gates it; and when the
+// first node with the id is a human node while a later copy is the write, the walk cannot tell the copies
+// apart, so the write counts as ungated.
+func isGatedWrite(spec *models.WorkflowSpec, graph specGraph, ungated map[string]bool, nodeID string) bool {
+	if isBlank(nodeID) || isHumanNode(spec, graph, nodeID) {
+		return false
+	}
+	return !ungated[nodeID]
 }
 
 // checkFinancialActions reports every irreversible financial action, because L3 is not allowed with one (R07).
