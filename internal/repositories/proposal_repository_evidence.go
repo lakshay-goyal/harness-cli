@@ -3,6 +3,7 @@ package repositories
 import (
 	"errors"
 	"io/fs"
+	"syscall"
 
 	"harness_cli/internal/models"
 	"harness_cli/internal/storage"
@@ -34,6 +35,10 @@ func OpenLocalFileStore(rootDirectory string) storage.FileStore {
 func (repository *projectEvidenceRepository) FindProjectEvidence(projectDirectory string, forgeDirectory string) (*models.ProjectEvidence, error) {
 	forgeStore := repository.openFileStore(forgeDirectory)
 	stateExists, err := forgeStore.FileExists(projectStateFileName)
+	if errors.Is(err, syscall.ENOTDIR) {
+		// The folder is a plain file, so it holds no state.json.
+		return nil, nil
+	}
 	if err != nil {
 		return nil, err
 	}

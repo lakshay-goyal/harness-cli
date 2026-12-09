@@ -2,6 +2,8 @@ package repositories
 
 import (
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -118,5 +120,19 @@ func TestFindProjectEvidenceReturnsAnErrorForACorruptLock(t *testing.T) {
 
 	if err == nil || evidence != nil {
 		t.Errorf("expected an error and no evidence, got %+v and %v", evidence, err)
+	}
+}
+
+// T11b (R02, F01): a --from path that is a plain file holds no state.json, so the answer is nil, nil (not a raw error).
+func TestFindProjectEvidenceTreatsAPlainFileAsNotAProject(t *testing.T) {
+	plainFile := filepath.Join(t.TempDir(), "notes.txt")
+	if err := os.WriteFile(plainFile, []byte("just notes"), 0o600); err != nil {
+		t.Fatalf("seeding the plain file failed: %v", err)
+	}
+
+	evidence, err := NewProjectEvidenceRepository(OpenLocalFileStore).FindProjectEvidence(plainFile, filepath.Join(plainFile, ".forge"))
+
+	if err != nil || evidence != nil {
+		t.Errorf("expected nil, nil for a plain file, got %+v and %v", evidence, err)
 	}
 }

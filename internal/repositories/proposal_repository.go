@@ -164,7 +164,21 @@ func proposalProblem(proposal models.RecipeProposal, filePath string) string {
 	if proposal.ID != expectedID {
 		return fmt.Sprintf("id %q does not match its path", proposal.ID)
 	}
-	return proposalShapeProblem(proposal)
+	if reason := proposalShapeProblem(proposal); reason != "" {
+		return reason
+	}
+	return proposalNameProblem(proposal)
+}
+
+// proposalNameProblem checks that recipe_id and target_version agree with the id (D?? in the S60 review).
+func proposalNameProblem(proposal models.RecipeProposal) string {
+	if !strings.HasPrefix(proposal.ID, proposal.RecipeID+"/") {
+		return fmt.Sprintf("recipe_id %q does not match its id", proposal.RecipeID)
+	}
+	if !strings.HasSuffix(proposal.ID, "/"+proposal.TargetVersion) {
+		return fmt.Sprintf("target_version %q does not match its id", proposal.TargetVersion)
+	}
+	return ""
 }
 
 // proposalShapeProblem checks the version shapes, the hash and that there is something to review.

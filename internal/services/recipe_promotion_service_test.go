@@ -508,7 +508,8 @@ func TestDetectProposalsDropsKnownRejectedLongAndAngledClaims(t *testing.T) {
 	angledText := "Never post <script>alert(1)</script> into the queue."
 	emptyText := "... --- !!!"
 	goodText := "Always keep a buffer queue of approved posts."
-	texts := []string{knownText, rejectedText, longText, angledText, emptyText, goodText}
+	checklistText := "KEEP a buffer queue, and a human kill switch - avoid identical cadence across accounts"
+	texts := []string{knownText, rejectedText, longText, angledText, emptyText, goodText, checklistText}
 	for _, directory := range []string{recipePromotionCurrentDirectory, recipePromotionSecondDirectory, recipePromotionThirdDirectory} {
 		claims := []models.Claim{}
 		for _, text := range texts {
@@ -530,7 +531,7 @@ func TestDetectProposalsDropsKnownRejectedLongAndAngledClaims(t *testing.T) {
 		t.Errorf("expected only the good claim in v1.2.0, got %+v", proposal)
 	}
 	logText := harness.logBuffer.String()
-	for _, droppedText := range []string{knownText, rejectedText, angledText, "<script>"} {
+	for _, droppedText := range []string{knownText, rejectedText, angledText, "<script>", checklistText} {
 		if strings.Contains(logText, droppedText) {
 			t.Errorf("the log must not hold claim text %q", droppedText)
 		}
