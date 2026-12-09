@@ -1,0 +1,179 @@
+package cli
+
+import (
+	"encoding/json"
+	"fmt"
+	"io"
+
+	"github.com/spf13/cobra"
+
+	"harness_cli/internal/adapters"
+	"harness_cli/internal/apperrors"
+	"harness_cli/internal/dtos"
+	"harness_cli/internal/mappers"
+	"harness_cli/internal/services"
+)
+
+// Flags and defaults of forge design.
+const (
+	designAnswersFlag         = "answers"
+	designNoPickFlag          = "no-pick"
+	designDefaultVariantCount = 3
+)
+
+// newDesignCommand builds `forge design [--variants <n>] [--answers <file>] [--no-pick] [--json]`
+// with `forge design pick <letter>` as its sub-command.
+// It prints the outcome whenever variants were proposed (also before an error), then returns the
+// service error unchanged, so Execute prints one error line and exits with its code.
+func newDesignCommand(designService services.DesignService) *cobra.Command {
+	var variantCount int
+	var answersPath string
+	var noPick bool
+	var printJSON bool
+
+	designCommand := &cobra.Command{
+		Use:   "design",
+		Short: "Propose 2 or 3 spec variants, score them and pick one",
+		Args:  requireNoDesignArguments,
+		RunE: func(command *cobra.Command, arguments []string) error {
+			// 1. Check that the flags fit together.
+			if err := checkDesignFlags(noPick, command.Flags().Changed(designAnswersFlag)); err != nil {
+				return err
+			}
+
+			// 2. Choose who answers the pick question: nobody, an answer file or the terminal.
+			prompter, err := chooseDesignPrompter(command, noPick, answersPath, printJSON)
+			if err != nil {
+				return err
+			}
+
+			// 3. Call the service.
+			outcome, runError := designService.RunDesign(command.Context(), variantCount, prompter)
+
+			// 4. Nothing was proposed: print nothing but the error.
+			if len(outcome.Variants) == 0 {
+				return runError
+			}
+
+			// 5. Map to a DTO and print it (also a partial outcome), then hand back the service's error.
+			resultDTO := mappers.ToDesignResultDTO(outcome)
+			if printJSON {
+				if printError := printDesignJSON(command.OutOrStdout(), resultDTO); printError != nil {
+					return printError
+				}
+				return runError
+			}
+			printDesignResultText(command.OutOrStdout(), resultDTO)
+			return runError
+		},
+	}
+
+	designCommand.Flags().IntVar(&variantCount, "variants", designDefaultVariantCount, "how many variants to propose (2 or 3)")
+	designCommand.Flags().StringVar(&answersPath, designAnswersFlag, "", "answer the pick question from a JSON or YAML answer file")
+	designCommand.Flags().BoolVar(&noPick, designNoPickFlag, false, "only propose the variants; pick later with forge design pick")
+	designCommand.Flags().BoolVar(&printJSON, "json", false, "print the result as JSON")
+	designCommand.AddCommand(newDesignPickCommand(designService))
+	return designCommand
+}
+
+// newDesignPickCommand builds `forge design pick <letter> [--json]`.
+func newDesignPickCommand(designService services.DesignService) *cobra.Command {
+	var printJSON bool
+
+	pickCommand := &cobra.Command{
+		Use:   "pick <letter>",
+		Short: "Make one design variant the project's spec.yaml",
+		Args:  requireOneVariantLetter,
+		RunE: func(command *cobra.Command, arguments []string) error {
+			// 1. Call the service: it checks the letter, the variant files, the hash and the lint.
+			if err := designService.PickVariant(arguments[0]); err != nil {
+				return err
+			}
+
+			// 2. Map to a DTO and print.
+			pickDTO := mappers.ToPickResultDTO(arguments[0])
+			if printJSON {
+				return printDesignJSON(command.OutOrStdout(), pickDTO)
+			}
+			fmt.Fprintf(command.OutOrStdout(), "picked variant %s → %s (gate %s approved)\n", pickDTO.Picked, pickDTO.SpecPath, pickDTO.Gate)
+			return nil
+		},
+	}
+
+	pickCommand.Flags().BoolVar(&printJSON, "json", false, "print the result as JSON")
+	return pickCommand
+}
+
+// requireNoDesignArguments refuses positional arguments: forge design is configured with flags only.
+func requireNoDesignArguments(command *cobra.Command, arguments []string) error {
+	if len(arguments) == 0 {
+		return nil
+	}
+	return apperrors.NewErrInvalidInput("arguments", "forge design takes no arguments (use forge design pick <letter> to pick)")
+}
+
+// requireOneVariantLetter accepts exactly one argument, the letter to pick.
+func requireOneVariantLetter(command *cobra.Command, arguments []string) error {
+	if len(arguments) == 1 {
+		return nil
+	}
+	return apperrors.NewErrInvalidInput("variant", "forge design pick takes exactly one letter: a, b or c")
+}
+
+// checkDesignFlags refuses --answers together with --no-pick: with no pick there is no question to answer.
+func checkDesignFlags(noPick bool, answersGiven bool) error {
+	if noPick && answersGiven {
+		return apperrors.NewErrInvalidInput("answers", "cannot be used together with --no-pick")
+	}
+	return nil
+}
+
+// chooseDesignPrompter returns no prompter for --no-pick, the answer-file prompter for --answers
+// (its errors unchanged), and otherwise the terminal prompter. With --json the questions go to stderr,
+// so stdout stays one JSON document.
+func chooseDesignPrompter(command *cobra.Command, noPick bool, answersPath string, printJSON bool) (services.Prompter, error) {
+	if noPick {
+		return nil, nil
+	}
+	if command.Flags().Changed(designAnswersFlag) {
+		answerFilePrompter, err := adapters.NewAnswerFilePrompter(answersPath)
+		if err != nil {
+			return nil, err
+		}
+		return answerFilePrompter, nil
+	}
+	questionOutput := command.OutOrStdout()
+	if printJSON {
+		questionOutput = command.ErrOrStderr()
+	}
+	return NewTerminalPrompter(command.InOrStdin(), questionOutput), nil
+}
+
+// printDesignResultText prints the variant table, the recommendation and the pick line (spec S38 §4.9).
+func printDesignResultText(output io.Writer, resultDTO dtos.DesignResultDTO) {
+	fmt.Fprintf(output, "design · %d variants · run %s\n", len(resultDTO.Variants), resultDTO.DesignRunID)
+	for _, summary := range resultDTO.Variants {
+		fmt.Fprintf(output, "  %s %-12s score %.2f  %s  %s  lint %s  review %s\n",
+			summary.Letter, summary.Style, summary.Score, summary.CostText, summary.ApprovalsText, summary.LintText, summary.ReviewText)
+	}
+	if resultDTO.Recommended != "" {
+		fmt.Fprintf(output, "recommended: %s\n", resultDTO.Recommended)
+	}
+	if resultDTO.Picked != "" {
+		fmt.Fprintf(output, "picked: %s → %s\n", resultDTO.Picked, resultDTO.SpecPath)
+		return
+	}
+	if resultDTO.Recommended != "" {
+		fmt.Fprintln(output, "pick one with: forge design pick <letter>")
+	}
+}
+
+// printDesignJSON prints one DTO as indented JSON and nothing else (design, pick and diff share it).
+func printDesignJSON(output io.Writer, value any) error {
+	encoded, err := json.MarshalIndent(value, "", "  ")
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(output, "%s\n", encoded)
+	return nil
+}
