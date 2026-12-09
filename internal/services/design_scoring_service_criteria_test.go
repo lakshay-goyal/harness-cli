@@ -312,6 +312,18 @@ func TestScoreVariantRiskTreatsASecondPathAroundTheHumanNodeAsUngated(t *testing
 	if len(ghost.UngatedExternalWrites) != 0 {
 		t.Errorf("expected the edge to an unknown node to be skipped, got %v", ghost.UngatedExternalWrites)
 	}
+
+	// An edge FROM an unknown node must not give `send` an incoming edge.
+	fromGhost := scoringTestSpecWith([]models.SpecNode{
+		{ID: "fetch", Kind: models.NodeKindTransform},
+		{ID: "send", Kind: models.NodeKindAction, Effects: models.NodeEffectExternalWrite},
+	}, [][2]string{{"ghost", "send"}})
+	automaticIntent := scoringTestIntentWith()
+	automaticIntent.Autonomy = models.AutonomyAutomatic
+	fromGhostScore := service.ScoreVariant(fromGhost, automaticIntent, nil, nil)
+	if !reflect.DeepEqual(fromGhostScore.UngatedExternalWrites, []string{"send"}) {
+		t.Errorf("expected the edge from an unknown node to be skipped, got %v", fromGhostScore.UngatedExternalWrites)
+	}
 }
 
 // T11 (E20, E21)
@@ -475,10 +487,8 @@ func TestScoreVariantRunCostScalesAgainstTheBudget(t *testing.T) {
 				t.Errorf("expected %d points, known %v, monthly %v; got %d, %v, %v",
 					testCase.wantPoints, testCase.wantCostKnown, testCase.wantMonthly, runCost.Points, score.CostKnown, score.MonthlyCostUSD)
 			}
-			if testCase.cost == nil || testCase.budget > 0 {
-				if runCost.Measured != testCase.wantMeasured {
-					t.Errorf("expected measured %q, got %q", testCase.wantMeasured, runCost.Measured)
-				}
+			if runCost.Measured != testCase.wantMeasured {
+				t.Errorf("expected measured %q, got %q", testCase.wantMeasured, runCost.Measured)
 			}
 			if testCase.wantNote != "" && !scoringTestHasNote(runCost, testCase.wantNote) {
 				t.Errorf("expected note %q, got %v", testCase.wantNote, runCost.Notes)
@@ -582,5 +592,25 @@ func TestScoreVariantHumanEffortHandlesZeroRunsAndZeroCanaryRuns(t *testing.T) {
 	}
 	if score.OneTimeApprovals != 0 {
 		t.Errorf("expected 0 one-time approvals, got %d", score.OneTimeApprovals)
+	}
+}
+
+// T30 (negative inputs): negative runs and negative canary runs count as zero.
+func TestScoreVariantHumanEffortTreatsNegativeRunsAndNegativeCanaryRunsAsZero(t *testing.T) {
+	service := scoringTestDefaultService(t)
+	intent := scoringTestIntentWith()
+	intent.Autonomy = models.AutonomyApproveFirstRuns
+	intent.CanaryRuns = 10
+
+	negativeRuns := service.ScoreVariant(scoringTestEffortSpec(1, 0), intent, nil, &models.CostProjection{RunsPerMonth: -30})
+	effort := scoringTestCriterion(t, negativeRuns, models.DesignCriterionHumanEffort)
+	if negativeRuns.ApprovalsPerWeek != 0 || effort.Points != 10000 {
+		t.Errorf("expected 0 per week and 10000 points, got %v and %d", negativeRuns.ApprovalsPerWeek, effort.Points)
+	}
+
+	intent.CanaryRuns = -5
+	negativeCanary := service.ScoreVariant(scoringTestEffortSpec(0, 2), intent, nil, &models.CostProjection{RunsPerMonth: 30})
+	if negativeCanary.OneTimeApprovals != 0 {
+		t.Errorf("expected 0 one-time approvals, got %d", negativeCanary.OneTimeApprovals)
 	}
 }
