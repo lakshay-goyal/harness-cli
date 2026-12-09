@@ -243,3 +243,13 @@ Format: `- YYYY-MM-DD HH:MM · <skill> · done|blocked|skipped · <summary>`
 - 2026-12-10 · feature-execute · done · S63: 45/49 rows green (T23, T24, T26 red as test disputes; T33 handed to wire-wave-8); verify fmt-check, vet, build, e2e, sidecars and runtime passed, test and cover failed only on the 3 disputed tests (coverage 91.7%), lint NOT RUN
 - 2026-12-09 · feature-review · done · S63: ready, 9 findings (9 fixed), verify passed (lint not run)
 - 2026-12-10 · build-feature · done · wave 8 built (workflow wf_749ea708-f95, 48 agents): S61–S67 all ready (S61 settled its eval-connector finding by giving eval runs S27 fixture connectors, as S35 does); merged with no clashes; integration make verify: fmt-check, vet, build, test, test-race, test-e2e, typescript-sidecar, python-sidecar, typescript-runtime, cover (92.2%) passed; lint NOT RUN; open item D1353
+- 2026-12-09 · feature-tdd · done · S68: 27 rows red, 12 new rows, guard ok
+- 2026-12-09 · feature-tdd · done · S70: 37 rows red (T01-T30, T32-T38; T31 e2e handed to wire-wave-9/S71), 7 new rows, guard ok
+- 2026-12-09 · feature-execute · done · S68: 23/28 rows green (T01-T05, T06-T07, T09-T17 green; T08 red, disputed); verify: fmt/vet/build/test/cover passed, test_e2e failed (4 deploy tests, exit 9 from claim re-check), lint not run
+- 2026-12-09 · feature-tdd · done · S69: 44 rows red (T24–T28 e2e handed to wire-wave-9, not written), 19 new rows, guard ok
+- 2026-12-09 · feature-execute · done · S70: 37/38 rows green (T31 e2e handed to S71); verify passed (fmt, vet, build, test, race, e2e, sidecars, runtime, cover 92.3%), lint NOT RUN
+- 2026-12-09 · feature-execute · done · S69: 44/49 rows green (T24-T28 e2e handed to wire-wave-9); verify fmt-check/vet/build/test/test-race/e2e/sidecars(ts+py)/runtime/cover 92.2% passed, lint NOT RUN (golangci-lint missing); guard ok; commit c88195d
+- 2026-12-09 · feature-review · done · S68: ready, 3 findings (3 fixed), verify all passed (lint not run)
+- 2026-12-09 · feature-review · done · S69: ready, 4 findings (4 fixed), verify all passed, lint not run
+- 2026-12-09 · feature-review · done · S70: ready, 5 findings (5 fixed), verify passed (lint not run)
+- 2026-12-10 · build-feature · done · wave 9 built (workflow wf_5dff8162-b46, 18 agents): S68–S70 all ready (S68 also fixed an S63 CopyLive bug for nested fixtures and scripted the S65 deploy re-check in earlier deploy e2e tests); merged; integration make verify: fmt-check, vet, build, test, test-race, test-e2e, typescript-sidecar, python-sidecar, typescript-runtime, cover (92.3%) passed; lint NOT RUN. Next: wave 10 (S71, S72) with prepare_wave.py 10 and the build-wave workflow script
