@@ -28,13 +28,18 @@ var (
 	updateOptionalForgeFiles     = []string{"traceability.json", "research/claims.jsonl", "research/reference.json", "research/gaps.json", "acceptance/labels.jsonl"}
 	updateForgeDirectories       = []string{"profiles", "judge", "regressions"}
 	updateOptionalProjectFiles   = []string{"package.json", "tsconfig.json", "forge.lock"}
-	updateProjectDirectories     = []string{"src", "src/forge", "src/runtime", "src/runtime/sim", "prompts", "tests/nodes", "tests/edges", "tests/fixtures"}
+	updateProjectDirectories     = []string{"src", "src/forge", "src/runtime", "src/runtime/sim", "prompts", "tests/nodes", "tests/edges", "tests/evals", "tests/fixtures", "rubrics"}
 	updateInstalledForgeFiles    = []string{"spec.yaml", "state.json", "traceability.json"}
 	updatePerNodeProjectPrefixes = []string{"src/nodes/", "evals/", "tests/fixtures/"}
 	// updateSweptForgeDirectories are the workspace Forge folders a sweep empties: the folder itself ("") and every
 	// folder CopyLive, the build and the verification write files directly into.
 	updateSweptForgeDirectories = []string{"", "research", "acceptance", "profiles", "judge", "judge/holistic", "regressions", "reports", "sessions"}
 )
+
+// The node fixture folders that sit one level below tests/fixtures/<node>.
+const updateFixturesPrefix = "tests/fixtures/"
+
+var updateFixtureSubfolders = []string{"/recorded", "/mutants"}
 
 // The per-node Forge folders the judge and the evals write: judge/<id>, judge/<id>/run and evals/<id>.
 const (
@@ -195,6 +200,10 @@ func updateProjectDirectoriesFor(nodeIDs []string) []string {
 	for _, nodeID := range nodeIDs {
 		for _, prefix := range updatePerNodeProjectPrefixes {
 			directories = append(directories, prefix+nodeID)
+		}
+		// Recorded connector answers and filled mutants live one folder deeper, and a listing is not recursive.
+		for _, subfolder := range updateFixtureSubfolders {
+			directories = append(directories, updateFixturesPrefix+nodeID+subfolder)
 		}
 	}
 	return directories

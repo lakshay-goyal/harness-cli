@@ -12,6 +12,7 @@
 | 2 | S20 (wire-wave-2) | `forge lint`, `forge recipes list`, `forge recipes show` | SpecLintService, RecipeService, SecretScanner, ProcessRunner, CoreAdapter, JudgeAdapter |
 | 3 | S28 (wire-wave-3) | none (`forge lint` now runs all nine L0 rules) | CostService, SlotEngine, UsePolicyService |
 | 7 | S61 (wire-wave-7) | `forge verify`, `forge monitor`, `forge history`, `forge rollback`, `forge recipes promote` | VerifyService, MonitorService, VersionService, RecipePromotionService |
+| 8 | S68 (wire-wave-8) | `forge update`, `forge adopt`, `forge claims recheck`, `forge bench run`, `forge bench score`; `forge verify` now runs the fix loop (`--fix-budget`) | FixLoopService, ClaimRecheckService, AdoptService, BenchRunnerService, BenchScorecardService, UpdateService, CandidateServicesFactory; `forge deploy` re-checks claims first |
 
 ### Handed-on rows
 
@@ -54,3 +55,5 @@ Run `.claude/scripts/stage_status.sh docs/features/002-forge-v1` for live status
 | 12 | Per spec: worktree → red tests → green → review → insight | feature-worktree, feature-tdd, feature-execute, feature-review, feature-insight | specs/*.tests.md, reviews/, insight/ |
 | 13 | Whole-feature review | feature-review-branch | reviews/branch-review.md |
 | 14 | Final docs | docs-writing | this README |
+
+Wave 8 is wired (S68): see `built/S68-wire-wave-8.md`. `forge new`, `forge resume` and `forge research` (S69) are wired by S71, and `forge bench ab` (S70) is added to the same `bench` command by S71.

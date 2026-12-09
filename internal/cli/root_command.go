@@ -23,6 +23,9 @@ func NewRootCommand(application *app.App) *cobra.Command {
 	recipesCommand := newRecipesCommand(application.RecipeService)
 	recipesCommand.AddCommand(newRecipesPromoteCommand(application.RecipePromotionService))
 
+	benchCommand := newBenchCommand(application.BenchRunnerService)                  // S67: has "run"
+	benchCommand.AddCommand(newBenchScoreCommand(application.BenchScorecardService)) // S66
+
 	rootCommand.AddCommand(
 		newVersionCommand(),
 		newInitCommand(application.ProjectService),
@@ -47,10 +50,14 @@ func NewRootCommand(application *app.App) *cobra.Command {
 		newApprovalsCommand(application.ApprovalService),
 		newApproveCommand(application.DeployService),
 		newRejectCommand(application.DeployService),
-		newVerifyCommand(application.VerifyService),
+		newVerifyCommandWithFixLoop(application.VerifyService, application.FixLoopService), // S62
 		newMonitorCommand(application.MonitorService),
 		newHistoryCommand(application.VersionService),
 		newRollbackCommand(application.VersionService),
+		newUpdateCommand(application.UpdateService),       // S63
+		newAdoptCommand(application.AdoptService),         // S64
+		newClaimsCommand(application.ClaimRecheckService), // S65: adds "recheck"
+		benchCommand,
 	)
 
 	return rootCommand

@@ -5,6 +5,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io/fs"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -1143,5 +1145,433 @@ func TestAppBuildsWithABadSidecarSettingAndNoAgentEvalRunner(t *testing.T) {
 	}
 	if versionResult := runForge(application, "version"); versionResult.exitCode != 0 {
 		t.Errorf("forge version must still work, got exit %d: %s", versionResult.exitCode, versionResult.errorOutput)
+	}
+}
+
+// waveEightCandidateWorkspace is the S63 candidate workspace of the update named "candidate".
+var waveEightCandidateWorkspace = models.UpdateWorkspace{
+	Name:             "candidate",
+	ForgeDirectory:   "updates/current/candidate/project/.forge",
+	ProjectDirectory: "updates/current/candidate/project",
+}
+
+// waveEightNewLiveApp builds the App over a real FORGE_DIR in a temp folder (the factory needs real folders) and
+// returns it with the root folder that holds FORGE_DIR and its absolute path.
+func waveEightNewLiveApp(t *testing.T) (*app.App, string, string) {
+	t.Helper()
+
+	t.Setenv("FORGE_CORE", "scripted")
+	t.Setenv("FORGE_DEPLOYER", "fake")
+	rootDirectory := t.TempDir()
+	forgeDirectory := filepath.Join(rootDirectory, ".forge")
+	liveConfig := config.Config{ForgeDirectory: forgeDirectory, ProjectDirectory: filepath.Join(rootDirectory, "project")}
+	application, err := app.NewAppWithDependencies(liveConfig, storage.NewLocalFileStore(forgeDirectory),
+		storage.NewLocalFileStore(liveConfig.ProjectDirectory), testutil.DiscardLogger())
+	if err != nil {
+		t.Fatalf("could not build the live app: %v", err)
+	}
+	return application, rootDirectory, forgeDirectory
+}
+
+// waveEightListTree returns every file and folder under root, sorted, so a test can see that nothing was created.
+func waveEightListTree(t *testing.T, root string) []string {
+	t.Helper()
+
+	names := []string{}
+	walkError := filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		names = append(names, path)
+		return nil
+	})
+	if walkError != nil {
+		t.Fatalf("could not list %s: %v", root, walkError)
+	}
+	return names
+}
+
+// waveEightRequireWorkspaceRefused fails unless err is an ErrInvalidInput for field "workspace" with exit code 2.
+func waveEightRequireWorkspaceRefused(t *testing.T, err error) {
+	t.Helper()
+
+	var invalidInput *apperrors.ErrInvalidInput
+	if !errors.As(err, &invalidInput) || invalidInput.Field != "workspace" {
+		t.Fatalf("expected ErrInvalidInput for field workspace, got %T: %v", err, err)
+	}
+	if invalidInput.ExitCode() != apperrors.ExitCodeInvalidInput {
+		t.Errorf("expected exit %d, got %d", apperrors.ExitCodeInvalidInput, invalidInput.ExitCode())
+	}
+}
+
+// waveEightSeedCandidateProject writes the x-posting spec and a fresh project state into the workspace folders.
+func waveEightSeedCandidateProject(t *testing.T, forgeDirectory string, workspace models.UpdateWorkspace) {
+	t.Helper()
+
+	candidateForgeStore := storage.NewLocalFileStore(filepath.Join(forgeDirectory, workspace.ForgeDirectory))
+	if err := candidateForgeStore.WriteFile("spec.yaml", testutil.SpecTestdata(t, "x_posting_valid.yaml")); err != nil {
+		t.Fatalf("could not write the candidate spec: %v", err)
+	}
+	projectService := services.NewProjectService(repositories.NewProjectRepository(candidateForgeStore), testutil.DiscardLogger(), testutil.FixedClock())
+	if _, err := projectService.InitProject(requests.InitProjectRequest{Name: "candidate", Goal: "post to X"}); err != nil {
+		t.Fatalf("could not init the candidate project: %v", err)
+	}
+}
+
+// S68 T01 (R01, R02, R04, R05, R06, R07, R11): the App builds the wave 8 services and the deploy wrapper.
+func TestNewAppWithDependenciesBuildsEveryWaveEightService(t *testing.T) {
+	t.Setenv("FORGE_CORE", "scripted")
+	t.Setenv("FORGE_DEPLOYER", "fake")
+
+	application, err := app.NewAppWithDependencies(config.Config{}, storage.NewMemoryFileStore(), storage.NewMemoryFileStore(), testutil.DiscardLogger())
+
+	if err != nil {
+		t.Fatalf("expected no error, got %v", err)
+	}
+	if application.FixLoopService == nil || application.ClaimRecheckService == nil || application.AdoptService == nil ||
+		application.BenchRunnerService == nil || application.BenchScorecardService == nil ||
+		application.CandidateServicesFactory == nil || application.UpdateService == nil || application.DeployService == nil {
+		t.Errorf("a wave 8 service is nil: %+v", application)
+	}
+}
+
+// S68 T02 (R03, E01, D08): a bad FORGE_FIX_MAX_TRIES never stops start-up; forge verify reaches the stand-in and exits 2.
+func TestAppBuildsWithABadFixBudgetAndVerifyReportsIt(t *testing.T) {
+	t.Setenv("FORGE_CORE", "scripted")
+	t.Setenv("FORGE_DEPLOYER", "fake")
+	t.Setenv("FORGE_FIX_MAX_TRIES", "99")
+
+	application, err := app.NewAppWithDependencies(config.Config{}, storage.NewMemoryFileStore(), storage.NewMemoryFileStore(), testutil.DiscardLogger())
+
+	if err != nil {
+		t.Fatalf("expected the app to build, got %v", err)
+	}
+	if versionResult := runForge(application, "version"); versionResult.exitCode != 0 {
+		t.Errorf("forge version must still work, got exit %d: %s", versionResult.exitCode, versionResult.errorOutput)
+	}
+	result := runForge(application, "verify", "--fix-budget", "1")
+	if result.exitCode != apperrors.ExitCodeInvalidInput {
+		t.Fatalf("expected exit %d, got %d: %s", apperrors.ExitCodeInvalidInput, result.exitCode, result.errorOutput)
+	}
+	if !strings.Contains(result.errorOutput, "FORGE_FIX_MAX_TRIES") || !strings.Contains(result.errorOutput, "must be between 0 and 10") {
+		t.Errorf("expected the variable and its range in %q", result.errorOutput)
+	}
+}
+
+// S68 T03 (R08, R10, E04, E19, E22): the factory opens services on the workspace folders and uses the given clock.
+func TestCandidateFactoryOpensServicesOnTheWorkspaceFolders(t *testing.T) {
+	application, _, forgeDirectory := waveEightNewLiveApp(t)
+	waveEightSeedCandidateProject(t, forgeDirectory, waveEightCandidateWorkspace)
+
+	candidate, err := application.CandidateServicesFactory.OpenWorkspace(waveEightCandidateWorkspace, testutil.FixedClock())
+
+	if err != nil {
+		t.Fatalf("expected no error, got %v", err)
+	}
+	if candidate.PhaseService == nil || candidate.SpecService == nil || candidate.BuildService == nil ||
+		candidate.VerifyService == nil || candidate.SimulationService == nil || candidate.SimulationRepository == nil ||
+		candidate.LockRepository == nil || candidate.SpecRepository == nil {
+		t.Fatalf("a candidate service is nil: %+v", candidate)
+	}
+	if _, err := candidate.SpecRepository.FindSpec("spec.yaml"); err != nil {
+		t.Errorf("expected the candidate spec from the workspace, got %v", err)
+	}
+	liveSpecRepository := repositories.NewSpecRepository(storage.NewLocalFileStore(forgeDirectory))
+	if _, err := liveSpecRepository.FindSpec("spec.yaml"); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("expected the live store to hold no spec, got %v", err)
+	}
+	if err := candidate.PhaseService.StartPhase(models.PhaseIntake); err != nil {
+		t.Fatalf("could not start a phase through the candidate: %v", err)
+	}
+	candidateForgeStore := storage.NewLocalFileStore(filepath.Join(forgeDirectory, waveEightCandidateWorkspace.ForgeDirectory))
+	state, err := repositories.NewProjectRepository(candidateForgeStore).FindProjectState()
+	if err != nil {
+		t.Fatalf("could not read the candidate state: %v", err)
+	}
+	startedAt := state.Phases[models.PhaseIntake].StartedAt
+	if startedAt == nil || !startedAt.Equal(testutil.FixedTime) {
+		t.Errorf("expected the fixed clock time %v in the candidate state, got %v", testutil.FixedTime, startedAt)
+	}
+	liveStateExists, err := storage.NewLocalFileStore(forgeDirectory).FileExists("state.json")
+	if err != nil || liveStateExists {
+		t.Errorf("expected no live state.json (exists %v, error %v)", liveStateExists, err)
+	}
+}
+
+// S68 T04 (R09, E02, E03, D06): blank, absolute and escaping folders in either field are refused and nothing is created.
+func TestCandidateFactoryRefusesWorkspaceFoldersOutsideForgeDirectory(t *testing.T) {
+	application, rootDirectory, _ := waveEightNewLiveApp(t)
+	badFolders := []string{"../outside", "/tmp/x", ""}
+	treeBefore := waveEightListTree(t, rootDirectory)
+
+	for _, badFolder := range badFolders {
+		for _, badField := range []string{"forge", "project"} {
+			workspace := waveEightCandidateWorkspace
+			if badField == "forge" {
+				workspace.ForgeDirectory = badFolder
+			} else {
+				workspace.ProjectDirectory = badFolder
+			}
+			t.Run(badField+" folder "+badFolder, func(t *testing.T) {
+				_, err := application.CandidateServicesFactory.OpenWorkspace(workspace, testutil.FixedClock())
+
+				waveEightRequireWorkspaceRefused(t, err)
+			})
+		}
+	}
+
+	if treeAfter := waveEightListTree(t, rootDirectory); strings.Join(treeAfter, "\n") != strings.Join(treeBefore, "\n") {
+		t.Errorf("expected no folder to be created, before %v after %v", treeBefore, treeAfter)
+	}
+}
+
+// S68 T05 (R13, E08, E33): the wave 8 commands resolve, verify keeps its S54 flags and --fix-budget, bench lists run and score only.
+func TestRootCommandRegistersWaveEightCommands(t *testing.T) {
+	rootCommand := NewRootCommand(newTestApp(t))
+
+	for _, path := range [][]string{{"update"}, {"adopt"}, {"claims", "recheck"}, {"bench", "run"}, {"bench", "score"}} {
+		found, _, err := rootCommand.Find(path)
+		if err != nil || found == nil || found.Name() != path[len(path)-1] {
+			t.Errorf("expected command for path %v, got %v (error %v)", path, found, err)
+		}
+	}
+	verifyCommand, _, _ := rootCommand.Find([]string{"verify"})
+	for _, flagName := range []string{"layer", "node", "k", "full", "json", "fix-budget"} {
+		if verifyCommand.Flags().Lookup(flagName) == nil {
+			t.Errorf("expected forge verify to keep the flag --%s", flagName)
+		}
+	}
+	benchCommand, _, _ := rootCommand.Find([]string{"bench"})
+	subCommandNames := []string{}
+	for _, child := range benchCommand.Commands() {
+		subCommandNames = append(subCommandNames, child.Name())
+	}
+	if strings.Join(subCommandNames, ",") != "run,score" && strings.Join(subCommandNames, ",") != "score,run" {
+		t.Errorf("expected bench to list run and score only (ab arrives with S71), got %v", subCommandNames)
+	}
+	rootNameCounts := map[string]int{}
+	for _, child := range rootCommand.Commands() {
+		rootNameCounts[child.Name()]++
+	}
+	for _, name := range []string{"verify", "update", "adopt", "claims", "bench"} {
+		if rootNameCounts[name] != 1 {
+			t.Errorf("expected exactly one root command %q, got %d", name, rootNameCounts[name])
+		}
+	}
+}
+
+// S68 T18 (R03, E02, E03): a non-numeric or out-of-range fix setting names its own variable and still lets the App build.
+func TestAppBuildsWithEachBadFixSettingAndVerifyNamesIt(t *testing.T) {
+	testCases := []struct {
+		name         string
+		variableName string
+		value        string
+	}{
+		{"max tries not a number", "FORGE_FIX_MAX_TRIES", "abc"},
+		{"max tries negative", "FORGE_FIX_MAX_TRIES", "-1"},
+		{"token budget not a number", "FORGE_FIX_TOKEN_BUDGET", "lots"},
+		{"token budget too small", "FORGE_FIX_TOKEN_BUDGET", "999"},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Setenv("FORGE_CORE", "scripted")
+			t.Setenv("FORGE_DEPLOYER", "fake")
+			t.Setenv(testCase.variableName, testCase.value)
+
+			application, err := app.NewAppWithDependencies(config.Config{}, storage.NewMemoryFileStore(), storage.NewMemoryFileStore(), testutil.DiscardLogger())
+
+			if err != nil {
+				t.Fatalf("expected the app to build, got %v", err)
+			}
+			result := runForge(application, "verify")
+			if result.exitCode != apperrors.ExitCodeInvalidInput || !strings.Contains(result.errorOutput, testCase.variableName) {
+				t.Errorf("expected exit 2 naming %s, got %d: %s", testCase.variableName, result.exitCode, result.errorOutput)
+			}
+		})
+	}
+}
+
+// S68 T19 (R03, E04): the stand-in fix loop returns the same ErrInvalidInput (exit 2) from both methods.
+func TestStandInFixLoopServiceReturnsTheConfigErrorFromBothMethods(t *testing.T) {
+	t.Setenv("FORGE_CORE", "scripted")
+	t.Setenv("FORGE_DEPLOYER", "fake")
+	t.Setenv("FORGE_FIX_MAX_TRIES", "99")
+	application, err := app.NewAppWithDependencies(config.Config{}, storage.NewMemoryFileStore(), storage.NewMemoryFileStore(), testutil.DiscardLogger())
+	if err != nil {
+		t.Fatalf("expected the app to build, got %v", err)
+	}
+
+	_, _, verifyError := application.FixLoopService.VerifyUntilGreen(context.Background(), requests.VerifyRequest{})
+	_, loopError := application.FixLoopService.RunFixLoop(context.Background(), services.FixLoopRequest{})
+
+	for name, methodError := range map[string]error{"VerifyUntilGreen": verifyError, "RunFixLoop": loopError} {
+		var invalidInput *apperrors.ErrInvalidInput
+		if !errors.As(methodError, &invalidInput) || invalidInput.Field != "FORGE_FIX_MAX_TRIES" {
+			t.Errorf("%s: expected ErrInvalidInput for FORGE_FIX_MAX_TRIES, got %T: %v", name, methodError, methodError)
+			continue
+		}
+		if invalidInput.ExitCode() != apperrors.ExitCodeInvalidInput {
+			t.Errorf("%s: expected exit %d, got %d", name, apperrors.ExitCodeInvalidInput, invalidInput.ExitCode())
+		}
+	}
+}
+
+// S68 T20 (R13, E07, E11): forge verify --fix-budget out of range exits 2 for the fix-budget field, from the fix loop command.
+func TestVerifyFixBudgetOutOfRangeExitsTwoThroughTheWiredCommand(t *testing.T) {
+	for _, flagArgument := range []string{"--fix-budget=11", "--fix-budget=-1"} {
+		t.Run(flagArgument, func(t *testing.T) {
+			result := runForge(newTestApp(t), "verify", flagArgument)
+
+			if result.exitCode != apperrors.ExitCodeInvalidInput {
+				t.Errorf("expected exit %d, got %d: %s", apperrors.ExitCodeInvalidInput, result.exitCode, result.errorOutput)
+			}
+			if !strings.Contains(result.errorOutput, "fix-budget") {
+				t.Errorf("expected the fix-budget field in %q", result.errorOutput)
+			}
+			if strings.Contains(result.errorOutput, "not available in this build") {
+				t.Errorf("expected the fix loop command, not the plain S54 command: %q", result.errorOutput)
+			}
+		})
+	}
+}
+
+// S68 T21 (R09, E12, D06): folders that clean to FORGE_DIR itself (".", "x/..", "./") are refused: a candidate must never open the live folder.
+func TestCandidateFactoryRefusesFoldersThatCleanToTheForgeDirectoryItself(t *testing.T) {
+	application, rootDirectory, _ := waveEightNewLiveApp(t)
+	treeBefore := waveEightListTree(t, rootDirectory)
+
+	for _, rootFolder := range []string{".", "x/..", "./", "updates/.."} {
+		t.Run(rootFolder, func(t *testing.T) {
+			workspace := models.UpdateWorkspace{Name: "candidate", ForgeDirectory: rootFolder, ProjectDirectory: "updates/current/candidate/project"}
+
+			_, err := application.CandidateServicesFactory.OpenWorkspace(workspace, testutil.FixedClock())
+
+			waveEightRequireWorkspaceRefused(t, err)
+		})
+	}
+
+	if treeAfter := waveEightListTree(t, rootDirectory); strings.Join(treeAfter, "\n") != strings.Join(treeBefore, "\n") {
+		t.Errorf("expected no folder to be created, before %v after %v", treeBefore, treeAfter)
+	}
+}
+
+// S68 T22 (E14): workspace folders with spaces and non-ASCII letters open, and the candidate writes inside them.
+func TestCandidateFactoryOpensWorkspaceFoldersWithSpacesAndUnicode(t *testing.T) {
+	application, _, forgeDirectory := waveEightNewLiveApp(t)
+	workspace := models.UpdateWorkspace{
+		Name:             "candidate",
+		ForgeDirectory:   "updates/current/my candidate/projet été/.forge",
+		ProjectDirectory: "updates/current/my candidate/projet été",
+	}
+	waveEightSeedCandidateProject(t, forgeDirectory, workspace)
+
+	candidate, err := application.CandidateServicesFactory.OpenWorkspace(workspace, testutil.FixedClock())
+
+	if err != nil {
+		t.Fatalf("expected no error, got %v", err)
+	}
+	if _, err := candidate.SpecRepository.FindSpec("spec.yaml"); err != nil {
+		t.Errorf("expected the candidate spec, got %v", err)
+	}
+	if err := candidate.PhaseService.StartPhase(models.PhaseIntake); err != nil {
+		t.Errorf("expected the candidate phase service to work, got %v", err)
+	}
+}
+
+// S68 T23 (D11, E15): a relative FORGE_DIR is made absolute when the App is built, so a later change of the working folder
+// does not move the candidate.
+func TestCandidateFactoryWithARelativeForgeDirectoryKeepsTheBuildTimeFolder(t *testing.T) {
+	t.Setenv("FORGE_CORE", "scripted")
+	t.Setenv("FORGE_DEPLOYER", "fake")
+	buildFolder := t.TempDir()
+	t.Chdir(buildFolder)
+	application, err := app.NewAppWithDependencies(config.Config{ForgeDirectory: "relative-forge"},
+		storage.NewMemoryFileStore(), storage.NewMemoryFileStore(), testutil.DiscardLogger())
+	if err != nil {
+		t.Fatalf("expected the app to build, got %v", err)
+	}
+	otherFolder := t.TempDir()
+	t.Chdir(otherFolder)
+
+	candidate, err := application.CandidateServicesFactory.OpenWorkspace(waveEightCandidateWorkspace, testutil.FixedClock())
+
+	if err != nil {
+		t.Fatalf("expected no error, got %v", err)
+	}
+	spec, err := repositories.NewSpecRepository(testutil.NewMemoryStoreWithSpec(t, "x_posting_valid.yaml", "spec.yaml")).FindSpec("spec.yaml")
+	if err != nil {
+		t.Fatalf("could not load the fixture spec: %v", err)
+	}
+	if err := candidate.SpecRepository.SaveSpec("spec.yaml", spec); err != nil {
+		t.Fatalf("could not save through the candidate: %v", err)
+	}
+	expectedPath := filepath.Join(buildFolder, "relative-forge", waveEightCandidateWorkspace.ForgeDirectory, "spec.yaml")
+	if _, err := os.Stat(expectedPath); err != nil {
+		t.Errorf("expected the spec under the build-time folder at %s: %v", expectedPath, err)
+	}
+	if _, err := os.Stat(filepath.Join(otherFolder, "relative-forge")); err == nil {
+		t.Error("expected nothing under the folder the process moved to")
+	}
+}
+
+// S68 T24 (R08, E18, E26): opening a workspace that does not exist yet does no I/O, and opening it twice is fine.
+func TestCandidateFactoryOpensAMissingWorkspaceTwiceWithoutCreatingFolders(t *testing.T) {
+	application, rootDirectory, _ := waveEightNewLiveApp(t)
+	treeBefore := waveEightListTree(t, rootDirectory)
+
+	for attempt := 1; attempt <= 2; attempt++ {
+		_, err := application.CandidateServicesFactory.OpenWorkspace(waveEightCandidateWorkspace, testutil.FixedClock())
+		if err != nil {
+			t.Fatalf("attempt %d: expected no error, got %v", attempt, err)
+		}
+	}
+
+	if treeAfter := waveEightListTree(t, rootDirectory); strings.Join(treeAfter, "\n") != strings.Join(treeBefore, "\n") {
+		t.Errorf("expected building a candidate to create nothing, before %v after %v", treeBefore, treeAfter)
+	}
+}
+
+// S68 T25 (D04, E22): a clock in another time zone reaches the candidate state as the same instant.
+func TestCandidateFactoryUsesTheGivenClockInAnyTimeZone(t *testing.T) {
+	application, _, forgeDirectory := waveEightNewLiveApp(t)
+	waveEightSeedCandidateProject(t, forgeDirectory, waveEightCandidateWorkspace)
+	clockTime := time.Date(2026, 11, 28, 14, 30, 0, 0, time.FixedZone("IST", 5*60*60+30*60))
+	candidate, err := application.CandidateServicesFactory.OpenWorkspace(waveEightCandidateWorkspace, func() time.Time { return clockTime })
+	if err != nil {
+		t.Fatalf("expected no error, got %v", err)
+	}
+
+	if err := candidate.PhaseService.StartPhase(models.PhaseIntake); err != nil {
+		t.Fatalf("could not start a phase: %v", err)
+	}
+
+	candidateForgeStore := storage.NewLocalFileStore(filepath.Join(forgeDirectory, waveEightCandidateWorkspace.ForgeDirectory))
+	state, err := repositories.NewProjectRepository(candidateForgeStore).FindProjectState()
+	if err != nil {
+		t.Fatalf("could not read the candidate state: %v", err)
+	}
+	startedAt := state.Phases[models.PhaseIntake].StartedAt
+	if startedAt == nil || !startedAt.Equal(clockTime) {
+		t.Errorf("expected the instant %v in the candidate state, got %v", clockTime, startedAt)
+	}
+}
+
+// S68 T26 (R12, E36): the deploy wrapper does not block a project that has no research claims.
+func TestDeployWrapperDoesNotBlockAProjectWithoutClaims(t *testing.T) {
+	t.Setenv("FORGE_CORE", "scripted")
+	t.Setenv("FORGE_DEPLOYER", "fake")
+	application := newTestApp(t)
+	if result := runForge(application, "init", "demo", "--goal", "post to X"); result.exitCode != 0 {
+		t.Fatalf("could not init: %s", result.errorOutput)
+	}
+
+	_, deployError := application.DeployService.Deploy(context.Background(), models.DeployTargetLocalCron)
+
+	var blocked *apperrors.ErrClaimsBlockDeploy
+	if errors.As(deployError, &blocked) {
+		t.Errorf("a project without claims must not be blocked by claims, got %v", deployError)
+	}
+	if application.ClaimRecheckService == nil {
+		t.Error("expected the claim re-check service behind the deploy wrapper")
 	}
 }
