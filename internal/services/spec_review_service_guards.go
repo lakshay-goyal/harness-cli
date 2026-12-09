@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"sort"
 	"strings"
 	"unicode/utf8"
 
@@ -19,6 +20,14 @@ const (
 	maximumSpecReviewFindings = 50
 	maximumFindingTextLength  = 1000
 	specReviewAttempts        = 2
+	// maximumReportedFieldNameLength cuts a field name from the model before it goes into a reason.
+	maximumReportedFieldNameLength = 64
+)
+
+// Field names a verdict and a finding may have.
+var (
+	specReviewVerdictFieldNames = []string{"findings"}
+	specReviewFindingFieldNames = []string{"severity", "node", "problem", "fix"}
 )
 
 // ParseSpecReviewVerdict checks a verdict against the strict shape and returns the findings in model order.
@@ -48,10 +57,9 @@ func splitSpecReviewVerdict(verdictJSON []byte) ([]json.RawMessage, error) {
 	if err != nil {
 		return nil, apperrors.NewErrSpecReviewVerdictInvalid("the verdict must be exactly one JSON object")
 	}
-	for fieldName := range fields {
-		if fieldName != "findings" {
-			return nil, apperrors.NewErrSpecReviewVerdictInvalid(fmt.Sprintf("%s is not allowed", fieldName))
-		}
+	extraNames := specReviewExtraFieldNames(fields, specReviewVerdictFieldNames)
+	if len(extraNames) > 0 {
+		return nil, apperrors.NewErrSpecReviewVerdictInvalid(fmt.Sprintf("%q is not allowed", shortenSpecReviewFieldName(extraNames[0])))
 	}
 	rawList, found := fields["findings"]
 	if !found {
@@ -96,8 +104,9 @@ func parseSpecReviewFinding(rawFinding json.RawMessage, position int, nodeIdenti
 	if err != nil {
 		return models.SpecReviewFinding{}, apperrors.NewErrSpecReviewVerdictInvalid(label + " must be an object")
 	}
-	for _, fieldName := range specReviewExtraFieldNames(fields) {
-		return models.SpecReviewFinding{}, apperrors.NewErrSpecReviewVerdictInvalid(fmt.Sprintf("%s.%s is not allowed", label, fieldName))
+	extraNames := specReviewExtraFieldNames(fields, specReviewFindingFieldNames)
+	if len(extraNames) > 0 {
+		return models.SpecReviewFinding{}, apperrors.NewErrSpecReviewVerdictInvalid(fmt.Sprintf("%s.%s is not allowed", label, shortenSpecReviewFieldName(extraNames[0])))
 	}
 	texts := map[string]string{}
 	for _, fieldName := range []string{"severity", "node", "problem", "fix"} {
@@ -114,24 +123,31 @@ func parseSpecReviewFinding(rawFinding json.RawMessage, position int, nodeIdenti
 	return finding, nil
 }
 
-// specReviewExtraFieldNames returns the field names of a finding that are not allowed, in alphabetical order.
-func specReviewExtraFieldNames(fields map[string]json.RawMessage) []string {
+// specReviewExtraFieldNames returns the field names that are not in allowedNames, in alphabetical order.
+func specReviewExtraFieldNames(fields map[string]json.RawMessage, allowedNames []string) []string {
 	extraNames := []string{}
 	for fieldName := range fields {
-		switch fieldName {
-		case "severity", "node", "problem", "fix":
-		default:
+		isAllowed := false
+		for _, allowedName := range allowedNames {
+			if fieldName == allowedName {
+				isAllowed = true
+			}
+		}
+		if !isAllowed {
 			extraNames = append(extraNames, fieldName)
 		}
 	}
-	for first := 0; first < len(extraNames); first++ {
-		for second := first + 1; second < len(extraNames); second++ {
-			if extraNames[second] < extraNames[first] {
-				extraNames[first], extraNames[second] = extraNames[second], extraNames[first]
-			}
-		}
-	}
+	sort.Strings(extraNames)
 	return extraNames
+}
+
+// shortenSpecReviewFieldName cuts a field name chosen by the model so a long one cannot flood a reason.
+func shortenSpecReviewFieldName(fieldName string) string {
+	runes := []rune(fieldName)
+	if len(runes) <= maximumReportedFieldNameLength {
+		return fieldName
+	}
+	return string(runes[:maximumReportedFieldNameLength])
 }
 
 // readSpecReviewText returns one string field of a finding, or says it is missing or not a string.
