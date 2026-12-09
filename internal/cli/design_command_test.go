@@ -262,9 +262,13 @@ func TestDesignCommandPrintsThePartialOutcomeBeforeTheError(t *testing.T) {
 		runError          error
 		exitCode          int
 		expectRecommended bool
+		expectedEnding    string
 	}{
-		{name: "no pickable variant", outcome: noPickableOutcome, runError: &apperrors.ErrNoPickableVariant{Letters: []string{"a", "b", "c"}}, exitCode: apperrors.ExitCodeCheckFailed},
-		{name: "input closed", outcome: designCommandTestOutcome(), runError: apperrors.NewErrPromptInputClosed("design.pick_variant"), exitCode: apperrors.ExitCodeCancelled, expectRecommended: true},
+		// Nothing is pickable, so there is no recommended line and no pick hint: the table is the whole output.
+		{name: "no pickable variant", outcome: noPickableOutcome, runError: &apperrors.ErrNoPickableVariant{Letters: []string{"a", "b", "c"}}, exitCode: apperrors.ExitCodeCheckFailed,
+			expectedEnding: designCommandExpectedTable},
+		{name: "input closed", outcome: designCommandTestOutcome(), runError: apperrors.NewErrPromptInputClosed("design.pick_variant"), exitCode: apperrors.ExitCodeCancelled, expectRecommended: true,
+			expectedEnding: "recommended: b\npick one with: forge design pick <letter>\n"},
 	}
 
 	for _, testCase := range testCases {
@@ -278,6 +282,9 @@ func TestDesignCommandPrintsThePartialOutcomeBeforeTheError(t *testing.T) {
 			}
 			if !strings.HasPrefix(result.Stdout, designCommandExpectedTable) {
 				t.Errorf("expected the variant table before the error, got %q", result.Stdout)
+			}
+			if !strings.HasSuffix(result.Stdout, testCase.expectedEnding) {
+				t.Errorf("expected the output to end with %q, got %q", testCase.expectedEnding, result.Stdout)
 			}
 			if strings.Contains(result.Stdout, "recommended: b\n") != testCase.expectRecommended {
 				t.Errorf("expected the recommended line only when a variant is pickable, got %q", result.Stdout)

@@ -152,6 +152,8 @@ func TestCheckProposalReportsEveryProblemInOrder(t *testing.T) {
 			"schema_version must be 1", `style must be "balanced"`, "title must be 1 to 80 characters",
 			"summary contains a control character", "tradeoffs must have 1 to 5 entries", "spec is missing",
 		}},
+		{name: "edge with three entries", reply: designCoreReply{structuredOutput: strings.Replace(validB, `["draft","guard"]`, `["draft","guard","publish"]`, 1)},
+			expectedProblems: []string{"spec: edges[1]: must have exactly 2 entries"}},
 		{name: "run stopped with a valid proposal", reply: designCoreReply{structuredOutput: validB, stopReason: "max_turns"},
 			expectedProblems: []string{"the run stopped: max_turns"}},
 		{name: "run stopped without output", reply: designCoreReply{stopReason: "error_max_budget_usd"},
