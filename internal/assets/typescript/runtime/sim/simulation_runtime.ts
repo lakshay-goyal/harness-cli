@@ -38,8 +38,8 @@ export function runtimePaths(projectDirectory: string, runId: string): RuntimePa
   };
 }
 
-/** Builds a fresh runtime for one attempt: the idempotency store is read back from disk every time. The connector
- * comes from the simulation's shared parts (one per simulation); without them it is a new fixture connector. */
+/** Builds a fresh runtime for one attempt: the idempotency store is read back from disk every time. The connector and
+ * the LLM client come from the simulation's shared parts (one each per simulation); without them they are new. */
 export function createSimulationRuntime(
   paths: RuntimePaths,
   clock: Clock,
@@ -52,15 +52,20 @@ export function createSimulationRuntime(
     effectGate: new EffectGate({ mode: simulateMode, now, ledgerPath: paths.ledgerFile, simulateResult }),
     idempotencyStore: new IdempotencyStore(paths.idempotencyFile, now),
     connectorClient: shared.connectorClient,
-    llm: loadFixtureLlmClient(paths.fixturesDirectory),
+    llm: shared.llm,
     traceFile: paths.traceFile,
   };
 }
 
-/** Builds what every attempt of one simulation shares: one fixture connector from <fixtures>/connector_responses.json,
- * whose recorded answers advance across fires, and the output schemas of the generated project. */
+/** Builds what every attempt of one simulation shares: one fixture connector from <fixtures>/connector_responses.json
+ * and one fixture LLM client from <fixtures>/llm_responses.json, whose recorded answers advance across fires, and the
+ * output schemas of the generated project. */
 export function createSharedSimulationParts(fixturesDirectory: string, outputSchemas: OutputSchemas): SharedSimulationParts {
-  return { connectorClient: loadFixtureConnectorClient(fixturesDirectory), outputSchemas };
+  return {
+    connectorClient: loadFixtureConnectorClient(fixturesDirectory),
+    llm: loadFixtureLlmClient(fixturesDirectory),
+    outputSchemas,
+  };
 }
 
 /** Builds the S26 fixture LLM client from <fixtures>/llm_responses.json; a missing file means no responses. */

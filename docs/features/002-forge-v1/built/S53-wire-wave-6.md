@@ -63,14 +63,41 @@ S35's files are outside S53's Owns; the orchestrator let this branch fix two run
 
 With these, T10, T15 and T30 are green (25 of 30 rows).
 
-## Not green (blocked, see the result)
-- T11: `--seed 42` gives the kill rule fire 13 call 1, but the 429 rule (checked first by S35 `drawFault`) draws 0.065 <
-  0.2 on that same call, so no `process_killed` can occur. Also `next_post` and `draft` have `maxRetries` 0, so every
-  injected 429/timeout fails a fire (9 of 15), and no generated code ever sends a failure notification, so
-  `failures_notified` cannot pass and the run exits 7.
-- T12, T13, T29: `forge accept` shows 5 samples, not 7. Every fire publishes the same payload (the LLM fixture client is
-  fresh per attempt, so it always answers response 1), so the largest/smallest-output edges both pick ledger index 0,
-  which is already a representative. Tried in a scratch copy: even a shared LLM client gives 5 (longest at index 9 and
-  shortest at index 0 are both representatives).
-- T16: `forge runs start` exits 9 (`run_secret_missing`): the deployed run is `--run-once` in live mode and needs
-  `ANTHROPIC_API_KEY`, `GOOGLE_SHEETS_TOKEN` and `X_API_TOKEN`; setting them would aim the draft node at the live LLM.
+## Integration fix in S35, third orchestrator decision (C, D, E)
+- (C) `sim/fault_injector.ts` `drawFault`: exact rules (fire + call, attempt 1) are checked before probability rules,
+  so a planned kill is never masked by a 429 or timeout drawn on the same call. Probability draws keep their plan index
+  in the seed, so every other draw is unchanged. New TS test "an exact kill wins over a probability rule listed before
+  it on the same call" (red before, green after). S35's T11 assertion `probabilityFirst` now expects the kill rule
+  (it encoded S35 EC16, "a probability rule listed before an exact kill wins", which the decision reverses).
+- (D) `SharedSimulationParts` also holds one fixture LLM client (`createSharedSimulationParts` builds it;
+  `createSimulationRuntime` hands it out), so recorded LLM answers advance from fire to fire. The effect gate and the
+  idempotency store stay fresh per attempt. New TS tests "recorded LLM answers advance from fire to fire" and "a fourth
+  fire finds the recorded LLM answers used up" (red before, green after); the fix-B test's `notEqual(llm)` became
+  `equal(shared.llm)`. All 662 runtime tests pass. No runtime file was added, so the golden `files.txt` are unchanged.
+
+## E2E changes from the third decision
+- `waveSixBuildableSpec`: `next_post` and `draft` get `retry: {on: [429, 5xx, timeout], max: 3, backoff: exponential,
+  respect_retry_after: true}` (`waveSixReadRetryPolicy`), and the copy sets `on_error.notify: slack:#ops`
+  (`waveSixNotifyTarget`) so `failures_notified` is decidable. `publish` and `record` are unchanged.
+- `llm_responses.json`: the 20 answers have distinct lengths (`waveSixPostPadding`): number 2 is the shortest and
+  number 14 the longest, so with the representatives at ledger 0, 3, 6, 9, 12 the smallest- and largest-output edges
+  add two new samples and `forge accept` shows 7. The rows' 7 / 14 label assertions are unchanged.
+- T16 is skipped (decision E): `t.Skip("NOT RUN: a deployed run-once executes live connectors; there is no fixture mode
+  for deployed runs yet (open item for S73 closeout)")`. `src/main.ts --run-once` always builds live MCP connectors and
+  the Anthropic client, and S51's runner has no fixture switch; no secret is faked and no live service is called.
+
+With these, T12, T13 and T29 are green (28 of 30 rows green, T16 not run, T11 red).
+
+## Not green
+- T11 (red, blocked): with (C) the kill now lands (fire 13 attempt 1 call 1, `process_killed`, attempt 2 succeeds) and
+  the retries recover every 429 and timeout on `next_post` and `draft`. One fire still fails: the seed-42 plan's 5%
+  timeout rule hits `publish` (x.create_post) on fire 4, call 4. `publish` is `replay: unsafe`; its key stays begun
+  after a timeout, so it is correctly not retried (no double post), and the fire fails `uncaught_error`. No generated
+  code sends a failure notification (S34 compile emits nothing for `on_error.notify`), so `failures_notified` is
+  `fail 0/1` with `slack:#ops` (it was `unknown ?/1` without a scheme) and simulate exits 7, not 0.
+
+## Open items
+- T16: a fixture (offline) mode for deployed `--run-once` runs, so `forge runs start` can be tested end to end
+  without live services (open item for S73 closeout).
+- T11: a failure-notification path in the generated workflow (on a failed run, send one write to the `on_error.notify`
+  connector carrying the run id through the effect gate), owned by S34's compile/run_workflow.

@@ -588,8 +588,9 @@ async function runFireAttempt(run: SimulationRun, fireAttempt: FireAttempt): Pro
 }
 
 // sharedPartsOf builds the run's shared parts on the first attempt and returns the same ones on every later attempt,
-// so the one fixture connector's recorded answers advance across fires (S53 integration fix). It is called inside the
-// attempt, so a broken connector_responses.json still fails each fire instead of the whole run.
+// so the recorded answers of the one fixture connector and the one fixture LLM client advance across fires (S53
+// integration fixes B and D). It is called inside the attempt, so a broken connector_responses.json or
+// llm_responses.json still fails each fire instead of the whole run.
 function sharedPartsOf(run: SimulationRun): SharedSimulationParts {
   if (run.sharedParts === undefined) {
     run.sharedParts = createSharedSimulationParts(run.paths.fixturesDirectory, run.outputSchemas);
