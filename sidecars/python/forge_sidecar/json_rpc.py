@@ -17,6 +17,7 @@ ERROR_CODE_BUDGET_EXCEEDED = -32004
 JSONRPC_VERSION = "2.0"
 PARSE_ERROR_MESSAGE = "parse error"
 INVALID_REQUEST_MESSAGE = "invalid request"
+MALFORMED_ERROR_OBJECT_MESSAGE = "malformed error object"
 
 FRAME_KIND_REQUEST = "request"
 FRAME_KIND_NOTIFICATION = "notification"
@@ -31,6 +32,10 @@ class RpcError:
     code: int
     message: str
     data: object | None = None
+
+
+# The error a waiting request gets when Forge answers it with an error object the host cannot read.
+MALFORMED_ERROR_OBJECT = RpcError(ERROR_CODE_INTERNAL, MALFORMED_ERROR_OBJECT_MESSAGE)
 
 
 @dataclass(frozen=True)
@@ -104,14 +109,16 @@ def parse_request_or_notification(value: dict, request_id: str | int | None) -> 
 
 
 def parse_response(value: dict, request_id: str | int | None) -> IncomingFrame:
-    """Reads Forge's answer to a request the host sent."""
+    """Reads Forge's answer to a request the host sent. A response is never answered, even a malformed one."""
     if request_id is None:
-        return invalid_frame(None, ERROR_CODE_INVALID_REQUEST, INVALID_REQUEST_MESSAGE)
+        # No request of the host has this id, so the host drops the answer (R28).
+        return IncomingFrame(kind=FRAME_KIND_RESPONSE, request_id=None)
     if "error" not in value:
         return IncomingFrame(kind=FRAME_KIND_RESPONSE, request_id=request_id, result=value["result"])
     error = read_error_object(value["error"])
     if error is None:
-        return invalid_frame(request_id, ERROR_CODE_INVALID_REQUEST, INVALID_REQUEST_MESSAGE)
+        # Fail closed: the request waiting for this answer ends at once with an error.
+        error = MALFORMED_ERROR_OBJECT
     return IncomingFrame(kind=FRAME_KIND_RESPONSE, request_id=request_id, error=error)
 
 

@@ -22,7 +22,7 @@ from fakes.fake_sdk import (
 )
 from fakes.host_builder import ALLOW_ANSWER, build_test_services, run_params
 from forge_sidecar.agent_runner import RunOutcome, run_agent
-from forge_sidecar.host_services import RunHandle
+from forge_sidecar.host_services import ABORT_REASON_ABORTED, GATE_DENY_RUN_ABORTED, RunHandle, request_run_abort
 
 RUN_ID = "run-20261128T090000-a1b2c3"
 PROMPT_WITH_UNUSUAL_TEXT = "Write the body \U0001f600 and keep this line"
@@ -37,9 +37,24 @@ def run_one(session: FakeAgentSession, params: dict | None = None) -> tuple[RunO
     return outcome, forge, log, agent_sdk
 
 
-# T19
-def test_run_agent_streams_events_then_returns_completed_result():
-    session = FakeAgentSession(
+AGENT_RUNNER_COMPLETED_RESULT = {
+    "session_id": "sess-1",
+    "final_text": "Done",
+    "usage": {
+        "model": "claude-opus-5-5",
+        "input_tokens": 20,
+        "output_tokens": 10,
+        "cache_read_tokens": 0,
+        "cache_write_tokens": 0,
+        "cost_usd": 0.002,
+    },
+    "stop_reason": "completed",
+}
+
+
+def agent_runner_streaming_session() -> FakeAgentSession:
+    """A session that reads a file through the gate, says Done and ends with a successful result."""
+    return FakeAgentSession(
         [
             init_message("sess-1", "claude-opus-5-5"),
             assistant_message(
@@ -55,22 +70,15 @@ def test_run_agent_streams_events_then_returns_completed_result():
         ]
     )
 
+
+# T19
+def test_run_agent_streams_events_then_returns_completed_result():
+    session = agent_runner_streaming_session()
+
     outcome, forge, _, agent_sdk = run_one(session, run_params(prompt=PROMPT_WITH_UNUSUAL_TEXT, allowed_tools=["Read"]))
 
     assert outcome.error is None
-    assert outcome.result == {
-        "session_id": "sess-1",
-        "final_text": "Done",
-        "usage": {
-            "model": "claude-opus-5-5",
-            "input_tokens": 20,
-            "output_tokens": 10,
-            "cache_read_tokens": 0,
-            "cache_write_tokens": 0,
-            "cost_usd": 0.002,
-        },
-        "stop_reason": "completed",
-    }
+    assert outcome.result == AGENT_RUNNER_COMPLETED_RESULT
     events = forge.events()
     assert [event["type"] for event in events] == ["assistant_text", "tool_call", "gate_decision", "tool_result", "assistant_text"]
     for method, params in forge.notifications:
@@ -192,3 +200,42 @@ def test_run_agent_ignores_messages_after_the_first_result():
     assert outcome.error is None
     assert outcome.result["final_text"] == "First"
     assert [event for event in forge.events() if event["type"] == "assistant_text"] == []
+
+
+class AgentRunnerStalledErrorEventForge:
+    """Plays Forge's stdout under backpressure: the run's `error` event write waits until the run is cancelled."""
+
+    def __init__(self) -> None:
+        self.error_event_waiting = asyncio.Event()
+
+    async def send_notification(self, method: str, params: dict) -> None:
+        """Waits forever on the error event; other notifications go through at once."""
+        if params["event"]["type"] != "error":
+            return
+        self.error_event_waiting.set()
+        await asyncio.Event().wait()
+
+
+async def agent_runner_abort_while_error_event_waits(session: FakeAgentSession) -> RunOutcome:
+    """Runs run_agent until it sends its error event, aborts it there, and returns its outcome."""
+    services, _, _ = build_test_services(agent_sdk=FakeAgentSdk([session]))
+    stalled_forge = AgentRunnerStalledErrorEventForge()
+    services.send_notification = stalled_forge.send_notification
+    handle = RunHandle()
+    handle.task = asyncio.create_task(run_agent(run_params(), services, handle))
+    await asyncio.wait_for(stalled_forge.error_event_waiting.wait(), 2.0)
+    request_run_abort(handle, ABORT_REASON_ABORTED, GATE_DENY_RUN_ABORTED)
+    return await asyncio.wait_for(handle.task, 2.0)
+
+
+# F01 (review): run_agent never raises, even when it is aborted while it sends its error event.
+def test_run_agent_answers_aborted_when_aborted_while_sending_its_error_event():
+    session = FakeAgentSession([init_message("sess-26"), RaiseStep(ProcessError("exit code 1"))])
+
+    outcome = asyncio.run(agent_runner_abort_while_error_event_waits(session))
+
+    assert outcome.error.code == -32002
+    assert outcome.error.message == "run aborted"
+    assert outcome.result["stop_reason"] == "aborted"
+    assert outcome.result["session_id"] == "sess-26"
+    assert outcome.error.data == outcome.result
