@@ -43,6 +43,11 @@ type App struct {
 	ProcessRunner    adapters.ProcessRunner       // S18
 	CoreAdapter      adapters.ClosableCoreAdapter // S17; never nil
 	JudgeAdapter     adapters.JudgeAdapter        // S18; never nil
+	// Wave 3.
+	CostService              services.CostService      // S22
+	SlotEngine               services.SlotEngine       // S25
+	UsePolicyService         services.UsePolicyService // S24
+	AbsoluteProjectDirectory string                    // Config.ProjectDirectory made absolute (D11)
 }
 
 // NewApp builds the real application that stores files on disk.
@@ -67,9 +72,21 @@ func NewAppWithDependencies(appConfig config.Config, forgeFileStore storage.File
 	if err != nil {
 		return nil, err
 	}
+	err = addCostService(application)
+	if err != nil {
+		return nil, err
+	}
 	addLintService(application, builtRepositories)
 	addRecipeService(application, builtRepositories)
 	addAgentAdapters(application)
+	err = addSlotEngine(application)
+	if err != nil {
+		return nil, err
+	}
+	err = addUsePolicyService(application)
+	if err != nil {
+		return nil, err
+	}
 	return application, nil
 }
 
@@ -168,14 +185,31 @@ func (redactor scannerEventRedactor) RedactText(text string) string {
 func addLintService(application *App, builtRepositories repositorySet) {
 	application.SpecLintService = services.NewSpecLintService(builtRepositories.specRepository,
 		builtRepositories.intentRepository, builtRepositories.researchRepository,
-		newLintRules(), time.Now, application.Logger)
+		newLintRules(application.CostService, application.SecretScanner), time.Now, application.Logger)
 }
 
-// newLintRules lists every L0 rule, in report order. Each wire spec appends its wave's rules here.
-func newLintRules() []lintrules.Rule {
+// addCostService builds the cost service from the embedded price table (S22).
+func addCostService(application *App) error {
+	costService, err := services.NewCostService(assets.ModelPricesJSON, time.Now)
+	if err != nil {
+		return apperrors.NewErrBuildingApplication(modelPricesPart, err)
+	}
+	application.CostService = costService
+	return nil
+}
+
+// newLintRules lists every L0 rule in rule-id order (D01). Each wire spec appends its wave's rules here.
+func newLintRules(costService services.CostService, secretScanner services.SecretScanner) []lintrules.Rule {
 	return []lintrules.Rule{
-		lintrules.NewDAGRule(),
-		lintrules.NewBindingsRule(),
+		lintrules.NewDAGRule(),                         // L0-01 (S12)
+		lintrules.NewBindingsRule(),                    // L0-02 (S12)
+		lintrules.NewExternalWriteRule(),               // L0-03 (S23)
+		lintrules.NewAutonomyGateRule(),                // L0-04 (S23)
+		lintrules.NewLiteralSecretsRule(secretScanner), // L0-05 (S23)
+		lintrules.NewRateLimitClaimRule(),              // L0-06 (S23)
+		lintrules.NewTraceabilityRule(),                // L0-07 (S23)
+		lintrules.NewCostBudgetRule(costService),       // L0-08 (S22)
+		lintrules.NewDataEgressRule(),                  // L0-09 (S23)
 	}
 }
 
@@ -255,3 +289,47 @@ type unavailableJudgeAdapter struct {
 func (adapter unavailableJudgeAdapter) Judge(ctx context.Context, request adapters.JudgeRequest) (adapters.JudgeResult, error) {
 	return adapters.JudgeResult{}, adapter.reason
 }
+
+// addSlotEngine loads the embedded intent slot catalog and builds the slot engine (S25).
+func addSlotEngine(application *App) error {
+	catalog, err := services.LoadIntentSlotCatalog(assets.IntentSlotsYAML)
+	if err != nil {
+		return apperrors.NewErrBuildingApplication(intentSlotCatalogPart, err)
+	}
+	application.SlotEngine = services.NewSlotEngine(catalog)
+	return nil
+}
+
+// addUsePolicyService builds the use-policy classifier. It needs CoreAdapter and EventLogService,
+// so it runs after addAgentAdapters. Its run needs an absolute working directory (S24, S17 R04; D11).
+func addUsePolicyService(application *App) error {
+	workingDirectory, err := filepath.Abs(application.Config.ProjectDirectory)
+	if err != nil {
+		return apperrors.NewErrBuildingApplication(config.ProjectDirectoryEnvName, err)
+	}
+	application.AbsoluteProjectDirectory = workingDirectory
+	usePolicySettings := services.UsePolicySettings{
+		RulesJSON:         assets.UsePolicyRulesJSON,
+		VerdictSchemaJSON: assets.UsePolicyVerdictSchemaJSON,
+		HelperModel:       helperModelName(),
+		WorkingDirectory:  workingDirectory,
+	}
+	application.UsePolicyService = services.NewUsePolicyService(application.CoreAdapter,
+		application.EventLogService, usePolicySettings, application.Logger, time.Now)
+	return nil
+}
+
+// helperModelName returns FORGE_HELPER_MODEL. With bad core settings it returns the default model:
+// the core stand-in already fails the first call with that setting's error (D05).
+func helperModelName() string {
+	coreConfig, err := config.LoadCoreConfig()
+	if err != nil {
+		return config.DefaultHelperModel
+	}
+	return coreConfig.HelperModel
+}
+
+const (
+	modelPricesPart       = "model prices"
+	intentSlotCatalogPart = "intent slot catalog"
+)
