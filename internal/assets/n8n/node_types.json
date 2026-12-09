@@ -1,0 +1,20 @@
+{
+  "schema_version": 1,
+  "nodes": {
+    "schedule_trigger":     { "type": "n8n-nodes-base.scheduleTrigger", "type_version": 1.2, "docs": "https://docs.n8n.io/integrations/builtin/core-nodes/n8n-nodes-base.scheduletrigger/" },
+    "webhook":              { "type": "n8n-nodes-base.webhook", "type_version": 2, "docs": "https://docs.n8n.io/integrations/builtin/core-nodes/n8n-nodes-base.webhook/" },
+    "manual_trigger":       { "type": "n8n-nodes-base.manualTrigger", "type_version": 1, "docs": "https://docs.n8n.io/integrations/builtin/core-nodes/n8n-nodes-base.manualworkflowtrigger/" },
+    "http_request":         { "type": "n8n-nodes-base.httpRequest", "type_version": 4.2, "docs": "https://docs.n8n.io/integrations/builtin/core-nodes/n8n-nodes-base.httprequest/" },
+    "code":                 { "type": "n8n-nodes-base.code", "type_version": 2, "docs": "https://docs.n8n.io/integrations/builtin/core-nodes/n8n-nodes-base.code/" },
+    "wait":                 { "type": "n8n-nodes-base.wait", "type_version": 1.1, "docs": "https://docs.n8n.io/integrations/builtin/core-nodes/n8n-nodes-base.wait/" },
+    "llm_chain":            { "type": "@n8n/n8n-nodes-langchain.chainLlm", "type_version": 1.4, "docs": "https://docs.n8n.io/integrations/builtin/cluster-nodes/root-nodes/n8n-nodes-langchain.chainllm/" },
+    "anthropic_chat_model": { "type": "@n8n/n8n-nodes-langchain.lmChatAnthropic", "type_version": 1.2, "credential_type": "anthropicApi", "docs": "https://docs.n8n.io/integrations/builtin/cluster-nodes/sub-nodes/n8n-nodes-langchain.lmchatanthropic/" },
+    "data_table":           { "type": "n8n-nodes-base.dataTable", "type_version": 1, "docs": "https://docs.n8n.io/integrations/builtin/core-nodes/n8n-nodes-base.datatable/" }
+  },
+  "connectors": {
+    "gmail":         { "type": "n8n-nodes-base.gmail", "type_version": 2.1, "credential_type": "gmailOAuth2", "docs": "https://docs.n8n.io/integrations/builtin/app-nodes/n8n-nodes-base.gmail/" },
+    "google_sheets": { "type": "n8n-nodes-base.googleSheets", "type_version": 4.5, "credential_type": "googleSheetsOAuth2Api", "docs": "https://docs.n8n.io/integrations/builtin/app-nodes/n8n-nodes-base.googlesheets/" },
+    "slack":         { "type": "n8n-nodes-base.slack", "type_version": 2.2, "credential_type": "slackApi", "docs": "https://docs.n8n.io/integrations/builtin/app-nodes/n8n-nodes-base.slack/" },
+    "x":             { "type": "n8n-nodes-base.twitter", "type_version": 2, "credential_type": "twitterOAuth2Api", "docs": "https://docs.n8n.io/integrations/builtin/app-nodes/n8n-nodes-base.twitter/" }
+  }
+}
