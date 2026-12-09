@@ -26,16 +26,16 @@ import (
 const waveFiveGoal = "Post my content calendar to X three times a weekday"
 
 // waveFiveGapsAdoptAnswers adopts the must gap and defers the should gap (S45 section 4.3).
-const waveFiveGapsAdoptAnswers = `{"adopt_all":"no","G1":"adopt","G2":"defer"}`
+const waveFiveGapsAdoptAnswers = `{"schema_version":1,"answers":{"adopt_all":"no","G1":"adopt","G2":"defer"}}`
 
 // waveFiveGapsRejectAnswers rejects the must gap without an override.
-const waveFiveGapsRejectAnswers = `{"adopt_all":"no","G1":"reject","G1_reason":"Not needed for this test","G1_override":"no","G2":"adopt"}`
+const waveFiveGapsRejectAnswers = `{"schema_version":1,"answers":{"adopt_all":"no","G1":"reject","G1_reason":"Not needed for this test","G1_override":"no","G2":"adopt"}}`
 
 // waveFiveGapsOverrideAnswers rejects the must gap with an override.
-const waveFiveGapsOverrideAnswers = `{"adopt_all":"no","G1":"reject","G1_reason":"Not needed for this test","G1_override":"yes","G2":"adopt"}`
+const waveFiveGapsOverrideAnswers = `{"schema_version":1,"answers":{"adopt_all":"no","G1":"reject","G1_reason":"Not needed for this test","G1_override":"yes","G2":"adopt"}}`
 
 // waveFiveDesignPickBAnswers answers the design gate with variant b.
-const waveFiveDesignPickBAnswers = `{"design.pick_variant":"b"}`
+const waveFiveDesignPickBAnswers = `{"schema_version":1,"answers":{"design.pick_variant":"b"}}`
 
 // waveFiveUsage is the usage block of every scripted core result.
 var waveFiveUsage = map[string]any{
@@ -442,9 +442,8 @@ func TestWiredLayerServicesRunOnACompiledProject(t *testing.T) {
 func TestDesignPickRefusesAVariantThatFailedLint(t *testing.T) {
 	workingDirectory := t.TempDir()
 	environment := waveFiveSeedGapsAndDecide(t, workingDirectory, true)
-	answersPath := waveFiveWriteAnswers(t, workingDirectory, "design_answers.json", waveFiveDesignPickBAnswers)
 
-	waveFiveRunExpecting(t, workingDirectory, environment, 0, "design", "--no-pick", "--answers", answersPath)
+	waveFiveRunExpecting(t, workingDirectory, environment, 0, "design", "--no-pick")
 
 	if _, err := os.Stat(filepath.Join(workingDirectory, ".forge", "variants", "c", "lint.json")); err != nil {
 		t.Errorf("missing variants/c/lint.json: %v", err)
@@ -457,9 +456,8 @@ func TestDesignPickRefusesAVariantThatFailedLint(t *testing.T) {
 func TestDesignReviewsEachVariantWithTheScriptedJudge(t *testing.T) {
 	workingDirectory := t.TempDir()
 	environment := waveFiveSeedGapsAndDecide(t, workingDirectory, false)
-	answersPath := waveFiveWriteAnswers(t, workingDirectory, "design_answers.json", waveFiveDesignPickBAnswers)
 
-	waveFiveRunExpecting(t, workingDirectory, environment, 0, "design", "--no-pick", "--answers", answersPath)
+	waveFiveRunExpecting(t, workingDirectory, environment, 0, "design", "--no-pick")
 
 	for _, letter := range []string{"a", "b", "c"} {
 		var review models.SpecReview
@@ -520,14 +518,14 @@ func TestGapsDecideTwiceExitsFourAndWritesNoSecondGate(t *testing.T) {
 	}
 }
 
-// S45 T19 (E19): decide with a missing answers file exits 2.
-func TestGapsDecideWithAMissingAnswersFileExitsTwo(t *testing.T) {
+// S45 T19 (E19): decide with a missing answers file exits 3 (S19 R17 ErrAnswerFileNotFound).
+func TestGapsDecideWithAMissingAnswersFileExitsThree(t *testing.T) {
 	workingDirectory := t.TempDir()
 	waveFiveSeedSignedXPostingProject(t, workingDirectory)
 	environment := waveFiveWriteScript(t, workingDirectory, waveFiveBuildDesignScript(t, false))
 	waveFiveRunExpecting(t, workingDirectory, environment, 0, "gaps")
 
-	waveFiveRunExpecting(t, workingDirectory, environment, 2, "gaps", "decide", "--answers", filepath.Join(workingDirectory, "nope.json"))
+	waveFiveRunExpecting(t, workingDirectory, environment, 3, "gaps", "decide", "--answers", filepath.Join(workingDirectory, "nope.json"))
 }
 
 // S45 T20 (E23): design before research has passed exits 5 and writes no variants.

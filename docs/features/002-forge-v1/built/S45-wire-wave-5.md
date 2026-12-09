@@ -29,3 +29,7 @@ Tests: `go test ./internal/cli/...` and `go test -tags e2e ./tests/e2e/ -run 'Ga
 Answer-file fixtures in `wave_05_e2e_test.go` are flat JSON, but the real answer-file reader needs
 `{"schema_version":1,"answers":{...}}`; `forge design --no-pick --answers` is rejected by S38 (exit 2); a missing answers
 file exits 3 while a test expects 2.
+
+## Accepted gaps (review F04)
+
+The R04 error branches of absoluteForgeDirectory and addNodeTestServices have no test. T04 is review-only and no seam exists to inject a failure. The wrapping (ErrBuildingApplication, cause kept) was checked by review.

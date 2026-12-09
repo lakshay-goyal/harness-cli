@@ -19,7 +19,7 @@
 | T16 | R03, E03, E14, E15 | TestForgeStartsWithASpacedProjectFolderAndARelativeForgeDirectory | tests/e2e/wave_05_e2e_test.go | red: compile (same package); green-before once compiled (guards start-up that already works) |
 | T17 | R05, E17 | TestGapsRunTwiceKeepsOneValidGapsFile | tests/e2e/wave_05_e2e_test.go | red: compile (same package) |
 | T18 | R05, E18 | TestGapsDecideTwiceExitsFourAndWritesNoSecondGate | tests/e2e/wave_05_e2e_test.go | red: compile (same package) |
-| T19 | R05, E19 | TestGapsDecideWithAMissingAnswersFileExitsTwo | tests/e2e/wave_05_e2e_test.go | red: compile (same package) |
+| T19 | R05, E19 | TestGapsDecideWithAMissingAnswersFileExitsThree | tests/e2e/wave_05_e2e_test.go | red: compile (same package) |
 | T20 | R07, E23 | TestDesignBeforeResearchPassedExitsFive | tests/e2e/wave_05_e2e_test.go | red: compile (same package) |
 | T21 | R07, E24 | TestDesignWithAnUnsupportedVariantCountExitsTwo | tests/e2e/wave_05_e2e_test.go | red: compile (same package) |
 | T22 | R07, E25, E26 | TestDesignPickWithABadLetterExitsTwoAndWithoutVariantsExitsThree | tests/e2e/wave_05_e2e_test.go | red: compile (same package) |
