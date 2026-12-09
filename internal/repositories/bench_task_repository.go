@@ -21,7 +21,7 @@ const maxBenchFileBytes = 1 << 20
 const (
 	benchReasonTooLarge          = "is larger than 1048576 bytes"
 	benchReasonNotValidYAML      = "is not valid YAML: %s"
-	benchReasonWrongVersion      = "schema_version is %d, expected 1"
+	benchReasonWrongVersion      = "schema_version is %d, expected %d"
 	benchReasonIDNotFolder       = "id %q does not match its folder %q"
 	benchReasonBadTaskID         = "task id %q must match [a-z0-9][a-z0-9-]*"
 	benchReasonBadFolderName     = "folder name %q must match [a-z0-9][a-z0-9-]*"
@@ -93,7 +93,7 @@ func (repository *benchTaskRepository) ListTaskIDs() ([]string, error) {
 func (repository *benchTaskRepository) FindTask(taskID string) (*models.BenchTask, error) {
 	// 1. Refuse an unsafe id before any file is opened.
 	if !benchTaskIDPattern.MatchString(taskID) {
-		return nil, apperrors.NewErrBenchTaskFileInvalid(taskID, fmt.Sprintf(benchReasonBadTaskID, taskID), nil)
+		return nil, apperrors.NewErrBenchTaskFileInvalid(repository.rootDirectory, fmt.Sprintf(benchReasonBadTaskID, taskID), nil)
 	}
 	folderPath := path.Join(repository.rootDirectory, taskID)
 	taskPath := path.Join(folderPath, models.BenchTaskFileName)
@@ -103,7 +103,7 @@ func (repository *benchTaskRepository) FindTask(taskID string) (*models.BenchTas
 		return nil, err
 	}
 	// 3. Check its format version and that its id matches its folder.
-	if err := checkBenchSchemaVersion(taskPath, task.SchemaVersion); err != nil {
+	if err := checkBenchSchemaVersion(taskPath, task.SchemaVersion, models.CurrentBenchTaskSchemaVersion); err != nil {
 		return nil, err
 	}
 	if task.ID != taskID {
@@ -161,7 +161,7 @@ func (repository *benchTaskRepository) readPersonaFile(personaPath string) (*mod
 	if err := repository.readBenchFile(personaPath, persona); err != nil {
 		return nil, err
 	}
-	if err := checkBenchSchemaVersion(personaPath, persona.SchemaVersion); err != nil {
+	if err := checkBenchSchemaVersion(personaPath, persona.SchemaVersion, models.CurrentPersonaSchemaVersion); err != nil {
 		return nil, err
 	}
 	return persona, nil
@@ -201,12 +201,12 @@ func (repository *benchTaskRepository) readLimitedFile(filePath string) ([]byte,
 	return io.ReadAll(io.LimitReader(file, maxBenchFileBytes+1))
 }
 
-// checkBenchSchemaVersion refuses a task or persona whose schema_version is not 1.
-func checkBenchSchemaVersion(filePath string, schemaVersion int) error {
-	if schemaVersion == models.CurrentBenchTaskSchemaVersion {
+// checkBenchSchemaVersion refuses a task or persona whose schema_version is not the version its format expects.
+func checkBenchSchemaVersion(filePath string, schemaVersion int, expectedVersion int) error {
+	if schemaVersion == expectedVersion {
 		return nil
 	}
-	return apperrors.NewErrBenchTaskFileInvalid(filePath, fmt.Sprintf(benchReasonWrongVersion, schemaVersion), nil)
+	return apperrors.NewErrBenchTaskFileInvalid(filePath, fmt.Sprintf(benchReasonWrongVersion, schemaVersion, expectedVersion), nil)
 }
 
 // chooseBenchFileName returns the named file, or the default when the name is blank, and refuses a name
