@@ -1,0 +1,64 @@
+// protocol_types.ts holds the wire types of the sidecar protocol (sidecars/protocol/README.md §2).
+// Field names are snake_case because they are written to Forge exactly as they are here.
+
+// HelloParams are the params of sidecar.hello.
+export type HelloParams = { forge_version: string; protocol_version: number };
+
+// HelloResult is the answer to sidecar.hello.
+export type HelloResult = { protocol_version: 1; language: "typescript"; sdk_version: string; capabilities: string[] };
+
+// AgentRunParams are the validated params of agent.run (spec §4.4).
+export type AgentRunParams = {
+  run_id: string;
+  phase: string;
+  profile_name: string;
+  prompt: string;
+  model: string;
+  system_prompt?: string;
+  allowed_tools?: string[];
+  write_allowlist?: string[];
+  max_turns?: number;
+  token_budget?: number;
+  output_schema_json?: Record<string, unknown> | null;
+  resume_session_id?: string;
+  working_directory?: string;
+};
+
+// ForkParams are the validated params of agent.fork.
+export type ForkParams = { session_id: string; working_directory?: string };
+
+// AbortParams are the validated params of agent.abort.
+export type AbortParams = { run_id: string };
+
+// Usage is what one run cost.
+export type Usage = {
+  model: string;
+  input_tokens: number;
+  output_tokens: number;
+  cache_read_tokens: number;
+  cache_write_tokens: number;
+  cost_usd: number;
+};
+
+// StopReason says why a run ended.
+export type StopReason = "completed" | "max_turns" | "budget" | "aborted" | "error";
+
+// AgentRunResult is the answer to agent.run (also the "data" of its -32002/-32003/-32004 errors).
+export type AgentRunResult = {
+  session_id: string;
+  final_text: string;
+  structured_output_json?: unknown;
+  usage: Usage;
+  stop_reason: StopReason;
+};
+
+// ForgeEvent is one event of a run, sent to Forge inside an agent.event notification.
+export type ForgeEvent = { at: string; run_id: string; type: string; data: Record<string, unknown>; schema_version: 1 };
+
+// ToolCallRequestParams are the params of the gate.decide_tool_call request the host sends to Forge.
+export type ToolCallRequestParams = { run_id: string; phase: string; profile_name: string; tool_name: string; input_json: unknown };
+
+// The reasons the host passes to AbortController.abort(reason) (spec §4.3). They are not on the wire.
+export const abortReasonAborted = "aborted";
+export const abortReasonShutdown = "shutdown";
+export const abortReasonBudget = "budget";
