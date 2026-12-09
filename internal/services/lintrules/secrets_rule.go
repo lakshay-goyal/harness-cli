@@ -65,9 +65,18 @@ func (rule literalSecretsRule) Check(input LintInput) []models.LintFinding {
 			continue
 		}
 		message := fmt.Sprintf("%s holds a literal secret (rule %s); replace it with a secret reference such as $NAME", text.Path, DisplayName(matches[0].Rule))
-		findings = append(findings, newLiteralSecretsError(text.NodeID, text.Path, message))
+		findings = append(findings, newLiteralSecretsError(rule.secretFreeNodeID(text.NodeID), text.Path, message))
 	}
 	return findings
+}
+
+// secretFreeNodeID returns the node id to put in a finding, or "" when the id itself holds a literal
+// secret, so that no finding of that node repeats the secret in its node id field.
+func (rule literalSecretsRule) secretFreeNodeID(nodeID string) string {
+	if nodeID == "" || len(rule.finder.FindLiteralSecrets(nodeID)) > 0 {
+		return ""
+	}
+	return nodeID
 }
 
 // newLiteralSecretsError builds one L0-05 error finding.
@@ -137,8 +146,7 @@ func collectNodeTexts(index int, node models.SpecNode) []specText {
 	prefix := nodePath(index)
 	nodeID := node.ID
 
-	// The id itself may be the secret, so that finding does not repeat it in its node id field.
-	texts := appendSpecText(nil, "", prefix+".id", node.ID)
+	texts := appendSpecText(nil, nodeID, prefix+".id", node.ID)
 	texts = appendSpecText(texts, nodeID, prefix+".uses", node.Uses)
 	texts = appendSpecText(texts, nodeID, prefix+".model", node.Model)
 	texts = appendSpecText(texts, nodeID, prefix+".prompt", node.Prompt)

@@ -251,6 +251,7 @@ func TestPolicyRulesNeverPanicOnNilOrEmptySpecs(t *testing.T) {
 	}{
 		{name: "nil spec without intent", input: LintInput{}},
 		{name: "nil spec with intent", input: LintInput{Intent: testutil.NewXPostingIntent(), Now: testutil.FixedTime}},
+		{name: "nil spec with a draft-only intent", input: LintInput{Intent: &models.IntentContract{Autonomy: models.AutonomyDraftOnly}}},
 		{name: "empty spec", input: LintInput{Spec: &models.WorkflowSpec{}, Intent: testutil.NewXPostingIntent()}},
 		{name: "empty node list", input: LintInput{Spec: policyInlineSpec([]models.SpecNode{}, nil), Intent: testutil.NewXPostingIntent()}},
 		{name: "node with nil lists and maps", input: LintInput{Spec: specWithNilLists, Intent: &models.IntentContract{Autonomy: models.AutonomyApproveEach}}},

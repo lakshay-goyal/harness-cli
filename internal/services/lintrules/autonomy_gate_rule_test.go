@@ -247,6 +247,23 @@ func TestAutonomyGateRuleReportsADuplicatedIDOnceAtItsFirstIndex(t *testing.T) {
 			}, [][2]string{{"read_rows", "publish"}}, models.AutonomyApproveEach),
 			expected: []models.LintFinding{autonomyGateUngated("publish", "nodes[1]", "L1")},
 		},
+		{
+			name: "first copy is a human node, later copy is the external write",
+			input: autonomyGateInlineInput([]models.SpecNode{
+				autonomyGateNode("publish", models.NodeKindHuman, models.NodeEffectNone),
+				autonomyGateNode("publish", models.NodeKindAction, models.NodeEffectExternalWrite),
+			}, nil, models.AutonomyApproveEach),
+			expected: []models.LintFinding{autonomyGateUngated("publish", "nodes[0]", "L1")},
+		},
+		{
+			name: "first copy is a human node behind a human gate, later copy is the external write",
+			input: autonomyGateInlineInput([]models.SpecNode{
+				autonomyGateNode("approve", models.NodeKindHuman, models.NodeEffectNone),
+				autonomyGateNode("publish", models.NodeKindHuman, models.NodeEffectNone),
+				autonomyGateNode("publish", models.NodeKindAction, models.NodeEffectExternalWrite),
+			}, [][2]string{{"approve", "publish"}}, models.AutonomyApproveFirstRuns),
+			expected: []models.LintFinding{autonomyGateUngated("publish", "nodes[1]", "L2")},
+		},
 	})
 }
 
