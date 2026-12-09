@@ -71,6 +71,9 @@ export const MAX_QUOTED_VALUE_CHARACTERS = 200;
 const MAX_OUTPUT_BYTES = 8 * 1024 * 1024;
 const DEFAULT_STRING_LENGTH_WITHOUT_MAXIMUM = 64;
 const TYPICAL_STRING_LENGTH_WITHOUT_MAXIMUM = 40;
+const DEFAULT_FORMAT_LETTERS = 8;
+const URI_PREFIX = "https://example.com/";
+const EMAIL_SUFFIX = "@example.com";
 const MAXIMAL_ARRAY_ITEMS = 3;
 const MINUTES_IN_A_YEAR = 525_600;
 const LETTERS = "abcdefghijklmnopqrstuvwxyz";
@@ -125,12 +128,21 @@ function generateString(schema: JsonSchema, random: () => number, variant: Sampl
     return new Date(Date.UTC(2026, 0, 1) + minutes * 60_000).toISOString();
   }
   if (schema.format === "uri") {
-    return `https://example.com/${randomLetters(random, 8)}`;
+    return `${URI_PREFIX}${randomLetters(random, formatLetterCount(schema, random, variant, URI_PREFIX.length))}`;
   }
   if (schema.format === "email") {
-    return `${randomLetters(random, 8)}@example.com`;
+    return `${randomLetters(random, formatLetterCount(schema, random, variant, EMAIL_SUFFIX.length))}${EMAIL_SUFFIX}`;
   }
   return randomLetters(random, chooseStringLength(schema, random, variant));
+}
+
+// How many random letters a uri or email needs so the whole value meets minLength and maxLength (at least 1).
+// Without any length rule the shape keeps its usual 8 letters.
+function formatLetterCount(schema: JsonSchema, random: () => number, variant: SampleVariant, fixedLength: number): number {
+  if (schema.minLength === undefined && schema.maxLength === undefined) {
+    return DEFAULT_FORMAT_LETTERS;
+  }
+  return Math.max(1, chooseStringLength(schema, random, variant) - fixedLength);
 }
 
 // The length of a plain string: minimum for "minimal", maximum for "maximal", in between for "typical".
@@ -144,7 +156,8 @@ function chooseStringLength(schema: JsonSchema, random: () => number, variant: S
     return maximum ?? Math.max(minimum, DEFAULT_STRING_LENGTH_WITHOUT_MAXIMUM);
   }
   const typicalLow = Math.min(Math.max(minimum, 1), maximum ?? Number.MAX_SAFE_INTEGER);
-  const typicalHigh = Math.min(maximum ?? TYPICAL_STRING_LENGTH_WITHOUT_MAXIMUM, Math.max(typicalLow, TYPICAL_STRING_LENGTH_WITHOUT_MAXIMUM));
+  // Never below typicalLow, so a large minLength with no maxLength still gives a long enough string.
+  const typicalHigh = Math.max(typicalLow, Math.min(maximum ?? TYPICAL_STRING_LENGTH_WITHOUT_MAXIMUM, TYPICAL_STRING_LENGTH_WITHOUT_MAXIMUM));
   return typicalLow + Math.floor(random() * (typicalHigh - typicalLow + 1));
 }
 

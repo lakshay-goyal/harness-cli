@@ -2,7 +2,6 @@ package services
 
 import (
 	"fmt"
-	"regexp"
 	"sort"
 	"strings"
 
@@ -11,9 +10,6 @@ import (
 
 // schemaCompatibilityAssertionText is the assertion name of every compatibility failure.
 const schemaCompatibilityAssertionText = "schema compatibility"
-
-// schemaOutputBindingPattern matches "<producer>.out" and "<producer>.out.<field>..." (a producer id is lower case).
-var schemaOutputBindingPattern = regexp.MustCompile(`^([a-z][a-z0-9_-]*)\.out((?:\.[A-Za-z0-9_-]+)*)$`)
 
 // EdgeBinding is one consumer input bound to a producer's output.
 type EdgeBinding struct {
@@ -34,15 +30,12 @@ type EdgeCompatibility struct {
 
 // ParseOutputBinding splits "draft.out.text" into ("draft", ["text"]); ok is false for any other shape.
 func ParseOutputBinding(binding string) (producer string, path []string, ok bool) {
-	match := schemaOutputBindingPattern.FindStringSubmatch(binding)
-	if match == nil {
+	// The shape check is S05's bindingPattern, so L0, L2 and `spec validate` never disagree.
+	if !bindingPattern.MatchString(binding) {
 		return "", nil, false
 	}
-	path = []string{}
-	if match[2] != "" {
-		path = strings.Split(strings.TrimPrefix(match[2], "."), ".")
-	}
-	return match[1], path, true
+	parts := strings.Split(binding, ".")
+	return parts[0], parts[2:], true
 }
 
 // NodeInputBindings returns every parseable binding of a node, in input-name order.
@@ -124,6 +117,10 @@ func schemaFindNode(spec *models.WorkflowSpec, nodeID string) *models.SpecNode {
 // schemaEdgeEndsProblem returns the problem with the two ends of an edge, or "" when they are fine.
 func schemaEdgeEndsProblem(spec *models.WorkflowSpec, from string, to string) string {
 	for _, nodeID := range []string{from, to} {
+		// Ids end up in a test file path, so an unsafe id is a failure before any file is written.
+		if err := guardEdgeNodeIDIsSafe(nodeID); err != nil {
+			return fmt.Sprintf("edge names node %q: %s", nodeID, err.Error())
+		}
 		if schemaFindNode(spec, nodeID) == nil {
 			return fmt.Sprintf("edge names unknown node %q", nodeID)
 		}

@@ -968,3 +968,27 @@ func TestRunEdgeTestsLogsStatusesButNotTestOutput(t *testing.T) {
 		t.Errorf("expected the log not to hold test output, got:\n%s", logText)
 	}
 }
+
+// F02: a consumer id with "/" or ".." never reaches a file path: the edge fails and nothing is written or run.
+func TestRunEdgeTestsFailsAnEdgeWhoseConsumerIdIsNotSafeForAFilePath(t *testing.T) {
+	unsafeID := "x/../../evil"
+	specText := strings.Replace(edgeServiceSpecYAML("[draft, publish]"), "  - id: record", "  - id: \""+unsafeID+"\"", 1)
+	specText = strings.Replace(specText, "[draft, publish]", "[publish, \""+unsafeID+"\"]", 1)
+	runner := newEdgeFakeRunner()
+
+	layer, projectStore, err := edgeRunWithDefaults(t, specText, runner)
+
+	if err != nil {
+		t.Fatalf("expected no error, got %v", err)
+	}
+	if len(layer.Edges) != 1 || layer.Edges[0].Status != models.CheckStatusFail {
+		t.Fatalf("expected one failed edge, got %+v", layer.Edges)
+	}
+	if !strings.Contains(layer.Edges[0].Failures[0].Message, unsafeID) {
+		t.Errorf("expected the failure to name the bad id, got %q", layer.Edges[0].Failures[0].Message)
+	}
+	if runner.CheckVersionCalls != 0 || len(runner.RunPaths) != 0 {
+		t.Errorf("expected nothing to run, got %d version calls and %v", runner.CheckVersionCalls, runner.RunPaths)
+	}
+	edgeAssertNoFiles(t, projectStore)
+}
