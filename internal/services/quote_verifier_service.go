@@ -208,6 +208,7 @@ func (service *quoteVerifierService) CheckClaim(ctx context.Context, claim model
 // startRun makes the run id ("run-<UTC time>-<6 hex>") and the empty per-run memory.
 func (service *quoteVerifierService) startRun() (*quoteVerificationRun, error) {
 	startedAt := service.currentTime().UTC()
+	// newPolicyRunID is shared with the use-policy feature (use_policy_service.go); it makes run-<UTC>-<6 hex>.
 	runID, err := newPolicyRunID(startedAt)
 	if err != nil {
 		return nil, service.abortRun(quoteRunIDAbortReason, err)
@@ -308,7 +309,7 @@ func (service *quoteVerifierService) loadSourcePage(ctx context.Context, run *qu
 func (service *quoteVerifierService) readOrFetchPage(ctx context.Context, run *quoteVerificationRun, pageURL string) (quoteSourcePage, error) {
 	cachedText, err := service.pageCacheRepository.FindPageText(pageURL)
 	if err == nil {
-		return quoteSourcePage{normalizedText: NormalizeForMatching(cachedText), finalURL: pageURL, extractor: quotePageExtractorCache}, nil
+		return service.cachedSourcePage(pageURL, cachedText)
 	}
 	if !errors.Is(err, fs.ErrNotExist) {
 		return quoteSourcePage{}, service.failRun(apperrors.NewErrLoadingPageCache(pageURL, err))
@@ -316,8 +317,19 @@ func (service *quoteVerifierService) readOrFetchPage(ctx context.Context, run *q
 	return service.fetchAndCachePage(ctx, run, pageURL)
 }
 
-// fetchAndCachePage fetches the page, extracts its text and saves the text before it is matched.
-// A failed fetch is not cached.
+// cachedSourcePage builds a page from its cached text and the final URL saved beside it, so the primary-https
+// rule gives the same answer as on the first run (E29). With no saved final URL it stays unknown, and a
+// primary source on that page does not count (fail closed).
+func (service *quoteVerifierService) cachedSourcePage(pageURL string, cachedText string) (quoteSourcePage, error) {
+	finalURL, err := service.pageCacheRepository.FindPageFinalURL(pageURL)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return quoteSourcePage{}, service.failRun(apperrors.NewErrLoadingPageCache(pageURL, err))
+	}
+	return quoteSourcePage{normalizedText: NormalizeForMatching(cachedText), finalURL: finalURL, extractor: quotePageExtractorCache}, nil
+}
+
+// fetchAndCachePage fetches the page, extracts its text and saves the final URL and the text before it is
+// matched. A failed fetch is not cached.
 func (service *quoteVerifierService) fetchAndCachePage(ctx context.Context, run *quoteVerificationRun, pageURL string) (quoteSourcePage, error) {
 	fetchedPage, err := service.webFetcher.Fetch(ctx, pageURL)
 	if err != nil {
@@ -329,12 +341,16 @@ func (service *quoteVerifierService) fetchAndCachePage(ctx context.Context, run 
 	if err != nil {
 		return quoteSourcePage{}, service.cancelRun(err)
 	}
-	if err := service.pageCacheRepository.SavePageText(pageURL, extracted.Text); err != nil {
-		return quoteSourcePage{}, service.failRun(apperrors.NewErrSavingPageCache(pageURL, err))
-	}
 	finalURL := fetchedPage.FinalURL
 	if finalURL == "" {
 		finalURL = pageURL
+	}
+	// The final URL is saved before the text, so a cached text always has its final URL.
+	if err := service.pageCacheRepository.SavePageFinalURL(pageURL, finalURL); err != nil {
+		return quoteSourcePage{}, service.failRun(apperrors.NewErrSavingPageCache(pageURL, err))
+	}
+	if err := service.pageCacheRepository.SavePageText(pageURL, extracted.Text); err != nil {
+		return quoteSourcePage{}, service.failRun(apperrors.NewErrSavingPageCache(pageURL, err))
 	}
 	return quoteSourcePage{normalizedText: NormalizeForMatching(extracted.Text), finalURL: finalURL, extractor: extracted.Extractor}, nil
 }
@@ -484,6 +500,7 @@ func isHTTPSQuoteSource(pageURL string) bool {
 
 // failRun logs a failure by its error code only (error texts can hold URLs) and returns it.
 func (service *quoteVerifierService) failRun(err error) error {
+	// policyErrorCode is shared with the use-policy feature (use_policy_service.go); it reads ErrorCode() of any error.
 	service.logger.Error("quote verification failed", "error_code", policyErrorCode(err))
 	return err
 }

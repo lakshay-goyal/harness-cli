@@ -18,7 +18,8 @@ Exit codes 1, 2, 9 and 10 already existed (S02).
 - `internal/adapters/web_fetcher_robots.go`: `RobotsAllows` (RFC 9309) and the per-fetcher robots cache.
 - `internal/adapters/text_extractor.go`: `TextExtractor`, `ExtractedText`, `NewTextExtractor` (sidecar routing + Go fallback).
 - `internal/adapters/text_extractor_html.go`: `ExtractTextFromHTML`, a hand-written tag scanner that never fails.
-- `internal/repositories/page_cache_repository.go`: `PageCacheRepository`, `PageCacheDirectory`, `PageCacheFileName`.
+- `internal/repositories/page_cache_repository.go`: `PageCacheRepository`, `PageCacheDirectory`, `PageCacheFileName`,
+  plus `FindPageFinalURL`, `SavePageFinalURL` and `PageCacheFinalURLFileName` (review F04, see Deviations).
 - `internal/services/quote_verifier_service.go`: the interface, `ClaimCheck`, `SourceCheck`, the `SourceOutcome*`
   constants, the two feature functions `VerifyClaims` and `CheckClaim`, then their helpers in call order (run start,
   claim check, source check, page cache/fetch, judge call, materials, excerpt, merge, logging).
@@ -42,9 +43,12 @@ Exit codes 1, 2, 9 and 10 already existed (S02).
   (remembered), a network error is returned as it is and the page is not fetched.
 - Extraction: `text/plain` as is (`plain`); HTML up to 1 MiB goes to the Python sidecar when it announces
   `text.extract` (`python`); otherwise, or when the call fails or answers blank text, the Go extractor (`go`,
-  `FellBack` true after a failed call). A cancelled context returns the context error.
+  `FellBack` true after a failed call). A cancelled context returns the context error. Both extractors close the
+  head at the first start tag that cannot live there (anything but `html head title meta link base style script
+  noscript template`), as a browser does, so a page that leaves out `</head>` and `<body>` keeps its text (review F01).
 - Page cache: `research/pages/<sha256 of the normalised URL>.txt` (lower-case scheme and host, no fragment, no default
-  port); a present file is a hit; a failed fetch is not cached; each normalised URL is loaded once per run.
+  port), and beside it `<same hash>.url` holding the final URL after redirects (written first); a present `.txt` is a
+  hit; a failed fetch is not cached; each normalised URL is loaded once per run.
 - Matching: typography folded on both sides; quotes split on `...`/`[...]`; segments found in order; exact first,
   then fuzzy (token similarity ≥ 0.90) only for segments of 8+ tokens; quotes with fewer than 4 or more than 200
   tokens are `quote_unusable` and never judged.
@@ -68,6 +72,7 @@ Exit codes 1, 2, 9 and 10 already existed (S02).
 
 ## Data on disk
 - `research/pages/<64 hex>.txt`: exactly the extracted UTF-8 text of one page.
+- `research/pages/<64 hex>.url`: exactly the URL that page was finally fetched from, after redirects.
 - `research/claims.jsonl`: the S06 claim lines, now with `status`, `confidence`, `corroboration`, `stale`, `checked_at`.
 
 ## How to try it
@@ -85,7 +90,16 @@ Wiring is handed to wire-wave-4 (spec §8): build `repositories.NewPageCacheRepo
 The e2e rows T34 and T35 are handed to S69, which adds `forge research`.
 
 ## Deviations
-- A source whose page came from the cache reports extractor `cache`, and its final URL is taken to be the source URL
-  (the primary-https rule then looks at the source URL).
+- A source whose page came from the cache reports extractor `cache`. Its final URL is read from the `<hash>.url` file
+  beside the text, so the primary-https rule (§4.9, Q04) gives the same answer on a rerun as on the first run (E29).
+  With no `.url` file the final URL is unknown and a primary source on that page does not count (fail closed). §4.11
+  caches only the text; the `.url` file and the two repository methods are added, nothing in §4 is changed (review F04).
 - Blank text from the sidecar counts as a failed call: the Go extractor runs and `FellBack` is true.
 - `ErrPageFetchRefused` for unsupported content has an empty `Detail` (the manifest's T06 expects it).
+- Outside the Owns cell: `sidecars/python/tests/test_sidecar_host_dispatch.py` (S16). Besides the capability list
+  that §9 Q11 allows, T07's hello result and T08's expectations changed: without the SDK, `text.extract` is now
+  announced and answered (from a request task) instead of refused with -32001, so T08 waits for request tasks, finds
+  frames by id, and still checks that the synchronous refusals for ids 2, 4 and 5 come in request order (review F05).
+- The run id and the error-code log field use the use-policy feature's helpers `newPolicyRunID` and `policyErrorCode`
+  (`internal/services/use_policy_service.go`), shared rather than copied. Both call sites say so; moving them to a
+  neutral `run_identifier.go` is left to a later cleanup, because that file is outside S31's Owns cell (review F06).
