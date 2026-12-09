@@ -176,6 +176,23 @@ func TestImpactMarksNodesForRemovedNodesEdgesSchemasAndClaims(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("a removed edge listed twice by the caller gives one reason", func(t *testing.T) {
+		service := NewSpecDiffService()
+		newSpec := impactAnalysisChainSpec("b2")
+		diff := service.Diff(impactAnalysisChainSpec("b"), newSpec)
+		diff.RemovedEdges = append(diff.RemovedEdges, [2]string{"b", "c"})
+
+		impact := service.Impact(diff, newSpec)
+
+		expectedChanged := []models.ChangedNode{
+			{NodeID: "b2", Reasons: []string{"added"}},
+			{NodeID: "c", Reasons: []string{"input from removed node b"}},
+		}
+		if !reflect.DeepEqual(impact.ChangedNodes, expectedChanged) {
+			t.Errorf("expected changed nodes %+v, got %+v", expectedChanged, impact.ChangedNodes)
+		}
+	})
 }
 
 // impactAnalysisBindingSpec is a (llm) with b bound to a.out.text without an edge, b → c by edge,
@@ -314,6 +331,18 @@ func TestImpactIgnoresRemovedNodesBlankSchemasAndMalformedClaims(t *testing.T) {
 			impactAnalysisAssertList(t, "changed", impactAnalysisChangedIDs(impact), nil)
 		})
 	}
+
+	t.Run("a claim reference with an extra slash cites no claim, even one named like the rest (EC27)", func(t *testing.T) {
+		service := NewSpecDiffService()
+		spec := loadTestdataSpec(t, specDiffValidFixture)
+		specDiffNode(t, spec, "publish").RateLimit = "research://claims/C7/extra"
+		diff := service.Diff(spec, spec)
+		diff.ChangedClaims = []string{"C7/extra"}
+
+		impact := service.Impact(diff, spec)
+
+		impactAnalysisAssertList(t, "changed", impactAnalysisChangedIDs(impact), nil)
+	})
 }
 
 // impactAnalysisLoopSpec has a self-loop on a, an edge to one unknown node and from another, a

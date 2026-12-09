@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"math"
 	"reflect"
 	"strings"
 	"testing"
@@ -1111,6 +1112,7 @@ func TestDiffKeepsListOrderInsideRetryAndVerify(t *testing.T) {
 	testCases := []struct {
 		name         string
 		nodeID       string
+		prepareBoth  func(spec *models.WorkflowSpec) // nil when only the shared fixtures are set
 		changeNew    func(spec *models.WorkflowSpec)
 		expectedPath string
 	}{
@@ -1131,12 +1133,24 @@ func TestDiffKeepsListOrderInsideRetryAndVerify(t *testing.T) {
 				nextPost.Verify.Fixtures = []string{"tests/fixtures/b.csv", "tests/fixtures/a.csv"}
 			},
 		},
+		{
+			name: "verify with a NaN threshold on both sides still shows a fixtures change", nodeID: "next_post", expectedPath: "verify",
+			prepareBoth: func(spec *models.WorkflowSpec) {
+				specDiffNode(t, spec, "next_post").Verify.Thresholds = map[string]float64{"rubric_pass": math.NaN()}
+			},
+			changeNew: func(spec *models.WorkflowSpec) {
+				specDiffNode(t, spec, "next_post").Verify.Fixtures = []string{"tests/fixtures/c.csv"}
+			},
+		},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
 			service := NewSpecDiffService()
 			prepareBoth := func(spec *models.WorkflowSpec) {
 				specDiffNode(t, spec, "next_post").Verify.Fixtures = []string{"tests/fixtures/a.csv", "tests/fixtures/b.csv"}
+				if testCase.prepareBoth != nil {
+					testCase.prepareBoth(spec)
+				}
 			}
 			oldSpec, newSpec := specDiffPair(t, prepareBoth, testCase.changeNew)
 

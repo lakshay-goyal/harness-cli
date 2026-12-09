@@ -2,6 +2,7 @@ package services
 
 import (
 	"encoding/json"
+	"fmt"
 	"sort"
 	"strconv"
 	"strings"
@@ -90,18 +91,7 @@ func (service *specDiffService) Diff(oldSpec, newSpec *models.WorkflowSpec) mode
 
 	// 3. A node in both specs is changed when any field of the contract list differs. A changed
 	//    prompt, model or uses also gets its own entry, so callers need not parse field text.
-	for _, newNode := range newSpec.Nodes {
-		oldNode, foundInOldSpec := findSpecNode(oldSpec, newNode.ID)
-		if !foundInOldSpec {
-			continue
-		}
-		nodeChange := compareNodes(oldNode, newNode)
-		if len(nodeChange.Fields) == 0 {
-			continue
-		}
-		diff.ChangedNodes = append(diff.ChangedNodes, nodeChange)
-		addPromptModelAndConnectorChanges(&diff, oldNode, newNode)
-	}
+	addChangedNodes(&diff, oldSpec, newSpec)
 
 	// 4. Edges are compared as sets: order and duplicates do not count.
 	diff.AddedEdges = edgesMissingFrom(newSpec.Edges, oldSpec.Edges)
@@ -167,6 +157,23 @@ func effectsOrNone(effects string) string {
 		return models.NodeEffectNone
 	}
 	return effects
+}
+
+// addChangedNodes adds every node that is in both specs and has a changed field, in new spec
+// order, with its prompt, model and connector entries.
+func addChangedNodes(diff *models.SpecDiff, oldSpec *models.WorkflowSpec, newSpec *models.WorkflowSpec) {
+	for _, newNode := range newSpec.Nodes {
+		oldNode, foundInOldSpec := findSpecNode(oldSpec, newNode.ID)
+		if !foundInOldSpec {
+			continue
+		}
+		nodeChange := compareNodes(oldNode, newNode)
+		if len(nodeChange.Fields) == 0 {
+			continue
+		}
+		diff.ChangedNodes = append(diff.ChangedNodes, nodeChange)
+		addPromptModelAndConnectorChanges(diff, oldNode, newNode)
+	}
 }
 
 // findSpecNode returns the node of spec with that id.
@@ -321,11 +328,23 @@ func listFieldText(values []string) string {
 // objectFieldText is the JSON text of a block or map (keys sorted by encoding/json), or "" when it is
 // missing or empty, so an empty block and no block are the same.
 func objectFieldText(value any) string {
-	text := jsonText(value)
+	text := specDiffEncodedText(value)
 	if text == "{}" || text == "null" {
 		return ""
 	}
 	return text
+}
+
+// specDiffEncodedText is the JSON text of value. JSON cannot hold a NaN or infinite number (a verify
+// threshold may be one in a spec that skipped validation), so then the value is printed with fmt
+// instead: a block that cannot be encoded must never read as absent and hide a change (D01).
+// fmt prints map keys sorted, so the text stays the same for the same value.
+func specDiffEncodedText(value any) string {
+	encoded, err := json.Marshal(value)
+	if err != nil {
+		return fmt.Sprint(value)
+	}
+	return string(encoded)
 }
 
 // sortedCopy returns a sorted copy of values; the input list is never changed.
@@ -661,12 +680,16 @@ func impactInSpecOrder(spec *models.WorkflowSpec, reasonsByNode map[string][]str
 	for _, node := range spec.Nodes {
 		impact.SpecNodes = append(impact.SpecNodes, nodeSummaryOf(node))
 		reasons := reasonsByNode[node.ID]
-		if len(reasons) > 0 {
-			impact.ChangedNodes = append(impact.ChangedNodes, models.ChangedNode{NodeID: node.ID, Reasons: reasons})
-		} else if reachableNodeIDs[node.ID] {
-			impact.DownstreamNodes = append(impact.DownstreamNodes, node.ID)
-		} else {
+		isChanged := len(reasons) > 0
+		isDownstream := !isChanged && reachableNodeIDs[node.ID]
+		if !isChanged && !isDownstream {
 			continue
+		}
+		if isChanged {
+			impact.ChangedNodes = append(impact.ChangedNodes, models.ChangedNode{NodeID: node.ID, Reasons: reasons})
+		}
+		if isDownstream {
+			impact.DownstreamNodes = append(impact.DownstreamNodes, node.ID)
 		}
 		impact.ImpactedNodes = append(impact.ImpactedNodes, node.ID)
 		impactedNodeIDs[node.ID] = true
