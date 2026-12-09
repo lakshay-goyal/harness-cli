@@ -1,0 +1,199 @@
+package mappers
+
+import (
+	"encoding/json"
+	"strings"
+	"testing"
+
+	"harness_cli/internal/dtos"
+	"harness_cli/internal/models"
+)
+
+// designMapperTestVariant is a pickable variant b with a known cost, ~15 approvals a week and a passing review.
+func designMapperTestVariant() models.DesignVariant {
+	return models.DesignVariant{
+		Record: models.VariantRecord{
+			SchemaVersion: models.CurrentVariantRecordSchemaVersion,
+			Letter:        models.VariantLetterB,
+			Style:         models.VariantStyleBalanced,
+			Title:         "Auto-post after 10 approved drafts",
+		},
+		Spec:   &models.WorkflowSpec{Nodes: []models.SpecNode{{ID: "draft", Kind: "llm"}, {ID: "publish", Kind: "action"}}},
+		Lint:   models.VariantLint{SchemaVersion: models.CurrentVariantLintSchemaVersion, Passed: true},
+		Review: models.SpecReview{Verdict: models.SpecReviewVerdictPass, Findings: []models.SpecReviewFinding{}},
+		Score: models.DesignScore{
+			Total:            0.88,
+			CostKnown:        true,
+			MonthlyCostUSD:   2.1,
+			ApprovalsKnown:   true,
+			ApprovalsPerWeek: 15,
+		},
+	}
+}
+
+// designMapperFindings returns review findings with the given number of each severity.
+func designMapperFindings(blockCount int, majorCount int, minorCount int) []models.SpecReviewFinding {
+	findings := []models.SpecReviewFinding{}
+	for index := 0; index < blockCount; index++ {
+		findings = append(findings, models.SpecReviewFinding{Severity: models.SpecReviewSeverityBlock})
+	}
+	for index := 0; index < majorCount; index++ {
+		findings = append(findings, models.SpecReviewFinding{Severity: models.SpecReviewSeverityMajor})
+	}
+	for index := 0; index < minorCount; index++ {
+		findings = append(findings, models.SpecReviewFinding{Severity: models.SpecReviewSeverityMinor})
+	}
+	return findings
+}
+
+// T39 (R24, §4.9, edge case E-64): every cost, approvals, lint and review text branch of the variant summary.
+func TestDesignMapperFormatsCostApprovalsLintAndReview(t *testing.T) {
+	testCases := []struct {
+		name     string
+		change   func(variant *models.DesignVariant)
+		field    func(summary dtos.VariantSummaryDTO) string
+		expected string
+	}{
+		{name: "known cost", change: func(variant *models.DesignVariant) {}, field: designMapperCostText, expected: "$2.10/mo"},
+		{name: "zero cost", change: func(variant *models.DesignVariant) { variant.Score.MonthlyCostUSD = 0 }, field: designMapperCostText, expected: "$0.00/mo"},
+		{name: "large cost", change: func(variant *models.DesignVariant) { variant.Score.MonthlyCostUSD = 12345.678 }, field: designMapperCostText, expected: "$12345.68/mo"},
+		{name: "unknown cost", change: func(variant *models.DesignVariant) { variant.Score.CostKnown = false }, field: designMapperCostText, expected: "cost unknown"},
+		{name: "approvals unknown", change: func(variant *models.DesignVariant) { variant.Score.ApprovalsKnown = false }, field: designMapperApprovalsText, expected: "approvals unknown"},
+		{name: "one-time approvals then none", change: func(variant *models.DesignVariant) {
+			variant.Score.OneTimeApprovals = 10
+			variant.Score.ApprovalsPerWeek = 0
+		}, field: designMapperApprovalsText, expected: "10 approvals then 0"},
+		{name: "one-time approvals then weekly", change: func(variant *models.DesignVariant) {
+			variant.Score.OneTimeApprovals = 10
+			variant.Score.ApprovalsPerWeek = 2.4
+		}, field: designMapperApprovalsText, expected: "10 approvals then ~2/wk"},
+		{name: "no approvals", change: func(variant *models.DesignVariant) { variant.Score.ApprovalsPerWeek = 0 }, field: designMapperApprovalsText, expected: "0 approvals"},
+		{name: "weekly approvals", change: func(variant *models.DesignVariant) {}, field: designMapperApprovalsText, expected: "~15 approvals/wk"},
+		{name: "lint pass", change: func(variant *models.DesignVariant) {}, field: designMapperLintText, expected: "pass"},
+		{name: "lint pass with warnings", change: func(variant *models.DesignVariant) { variant.Lint.WarningCount = 3 }, field: designMapperLintText, expected: "pass (3 warnings)"},
+		{name: "lint fail", change: func(variant *models.DesignVariant) {
+			variant.Lint.Passed = false
+			variant.Lint.ErrorCount = 2
+		}, field: designMapperLintText, expected: "fail (2 errors)"},
+		{name: "review pass", change: func(variant *models.DesignVariant) {}, field: designMapperReviewText, expected: "pass"},
+		{name: "review fix with every severity", change: func(variant *models.DesignVariant) {
+			variant.Review.Verdict = models.SpecReviewVerdictFix
+			variant.Review.Findings = designMapperFindings(1, 2, 1)
+		}, field: designMapperReviewText, expected: "fix (1 block, 2 major, 1 minor)"},
+		{name: "review fix with one major", change: func(variant *models.DesignVariant) {
+			variant.Review.Verdict = models.SpecReviewVerdictFix
+			variant.Review.Findings = designMapperFindings(0, 1, 0)
+		}, field: designMapperReviewText, expected: "fix (1 major)"},
+	}
+
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			variant := designMapperTestVariant()
+			testCase.change(&variant)
+
+			summary := ToVariantSummaryDTO(variant)
+
+			if testCase.field(summary) != testCase.expected {
+				t.Errorf("expected %q, got %q", testCase.expected, testCase.field(summary))
+			}
+		})
+	}
+}
+
+func designMapperCostText(summary dtos.VariantSummaryDTO) string      { return summary.CostText }
+func designMapperApprovalsText(summary dtos.VariantSummaryDTO) string { return summary.ApprovalsText }
+func designMapperLintText(summary dtos.VariantSummaryDTO) string      { return summary.LintText }
+func designMapperReviewText(summary dtos.VariantSummaryDTO) string    { return summary.ReviewText }
+
+// T39 (R24, §4.9): the summary copies letter, style, title, score, cost, pickable and node count; nil spec and unknown cost are safe.
+func TestDesignMapperCopiesTheVariantSummaryFields(t *testing.T) {
+	variant := designMapperTestVariant()
+	unknownVariant := designMapperTestVariant()
+	unknownVariant.Spec = nil
+	unknownVariant.Score.CostKnown = false
+	unknownVariant.Lint.Passed = false
+
+	summary := ToVariantSummaryDTO(variant)
+	unknownSummary := ToVariantSummaryDTO(unknownVariant)
+
+	if summary.Letter != "b" || summary.Style != "balanced" || summary.Title != "Auto-post after 10 approved drafts" || summary.Score != 0.88 {
+		t.Errorf("unexpected summary header %+v", summary)
+	}
+	if summary.MonthlyCostUSD == nil || *summary.MonthlyCostUSD != 2.1 || !summary.Pickable || summary.NodeCount != 2 {
+		t.Errorf("unexpected cost, pickable or node count %+v", summary)
+	}
+	if unknownSummary.MonthlyCostUSD != nil || unknownSummary.Pickable || unknownSummary.NodeCount != 0 {
+		t.Errorf("expected a nil cost, not pickable and 0 nodes, got %+v", unknownSummary)
+	}
+	encoded, err := json.Marshal(unknownSummary)
+	if err != nil {
+		t.Fatalf("could not encode the summary: %v", err)
+	}
+	if !strings.Contains(string(encoded), `"monthly_cost_usd":null`) {
+		t.Errorf("expected monthly_cost_usd null, got %s", encoded)
+	}
+}
+
+// §4.8: the variant line after the letter and style, shared by the design table and the pick question.
+func TestDesignMapperWritesTheVariantLineText(t *testing.T) {
+	summary := ToVariantSummaryDTO(designMapperTestVariant())
+
+	lineText := ToVariantLineText(summary)
+
+	if lineText != "score 0.88  $2.10/mo  ~15 approvals/wk  lint pass  review pass" {
+		t.Errorf("unexpected variant line %q", lineText)
+	}
+}
+
+// T39 (R24, §4.9): the design result, pick result and diff DTOs; diff criteria come from the left in S33 order, missing ones are null.
+func TestDesignMapperBuildsResultPickAndDiffDTOs(t *testing.T) {
+	pickedOutcome := models.DesignOutcome{DesignRunID: "run-1", Variants: []models.DesignVariant{designMapperTestVariant()}, Recommended: "b", Picked: "b"}
+	unpickedOutcome := models.DesignOutcome{DesignRunID: "run-1", Variants: []models.DesignVariant{}, Recommended: "", Picked: ""}
+	leftVariant := designMapperTestVariant()
+	leftVariant.Score.Criteria = []models.DesignCriterionScore{
+		{Criterion: models.DesignCriterionIntentCoverage, Weight: 30, Score: 0.33},
+		{Criterion: models.DesignCriterionHumanEffort, Weight: 10, Score: 0.65},
+	}
+	rightVariant := designMapperTestVariant()
+	rightVariant.Score.Criteria = []models.DesignCriterionScore{{Criterion: models.DesignCriterionIntentCoverage, Weight: 30, Score: 0.67}}
+	diff := models.VariantDiff{
+		Left: leftVariant, Right: rightVariant,
+		NodesOnlyInLeft: []string{"notify_owner"}, NodesOnlyInRight: []string{},
+		ChangedNodes:    []models.NodeFieldChange{{NodeID: "send", Fields: []string{"effects", "human"}}},
+		EdgesOnlyInLeft: []string{"draft->notify_owner"}, EdgesOnlyInRight: []string{},
+	}
+
+	pickedDTO := ToDesignResultDTO(pickedOutcome)
+	unpickedDTO := ToDesignResultDTO(unpickedOutcome)
+	pickDTO := ToPickResultDTO("b")
+	diffDTO := ToVariantDiffDTO(diff)
+
+	if pickedDTO.DesignRunID != "run-1" || pickedDTO.Picked != "b" || pickedDTO.Recommended != "b" || pickedDTO.SpecPath != ".forge/spec.yaml" || len(pickedDTO.Variants) != 1 {
+		t.Errorf("unexpected picked result %+v", pickedDTO)
+	}
+	if unpickedDTO.SpecPath != "" || unpickedDTO.Variants == nil {
+		t.Errorf("expected no spec path and a non-nil variant list, got %+v", unpickedDTO)
+	}
+	if pickDTO != (dtos.PickResultDTO{Picked: "b", SpecPath: ".forge/spec.yaml", Gate: "variant_picked"}) {
+		t.Errorf("unexpected pick result %+v", pickDTO)
+	}
+	if len(diffDTO.Criteria) != 2 || diffDTO.Criteria[0].Criterion != models.DesignCriterionIntentCoverage || diffDTO.Criteria[1].Criterion != models.DesignCriterionHumanEffort {
+		t.Fatalf("expected the left criteria in order, got %+v", diffDTO.Criteria)
+	}
+	first := diffDTO.Criteria[0]
+	if first.Weight != 30 || first.LeftScore == nil || *first.LeftScore != 0.33 || first.RightScore == nil || *first.RightScore != 0.67 {
+		t.Errorf("unexpected first criterion %+v", first)
+	}
+	if diffDTO.Criteria[1].RightScore != nil {
+		t.Errorf("expected a null right score for a criterion the right variant lacks")
+	}
+	if diffDTO.Left.Letter != "b" || strings.Join(diffDTO.NodesOnlyInLeft, ",") != "notify_owner" || diffDTO.NodesOnlyInRight == nil {
+		t.Errorf("unexpected diff lists %+v", diffDTO)
+	}
+	if len(diffDTO.ChangedNodes) != 1 || diffDTO.ChangedNodes[0].NodeID != "send" || strings.Join(diffDTO.ChangedNodes[0].Fields, ",") != "effects,human" {
+		t.Errorf("unexpected changed nodes %+v", diffDTO.ChangedNodes)
+	}
+	if strings.Join(diffDTO.EdgesOnlyInLeft, ",") != "draft->notify_owner" || diffDTO.EdgesOnlyInRight == nil {
+		t.Errorf("unexpected edge lists %+v", diffDTO)
+	}
+}
