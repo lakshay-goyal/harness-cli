@@ -141,3 +141,71 @@ func TestFileRunLockReplaceStaleIsCompareAndSwap(t *testing.T) {
 		}
 	})
 }
+
+// T14c (R18, D20; review F05): the lock appears with its whole content at once (written to a temporary file, then
+// linked), so it is never seen empty. Taking, refusing and replacing the lock leave no temporary file behind, the lock
+// has mode 0644, and an empty lock file left by an older forge is replaced like any stale holder.
+func TestFileRunLockAppearsWithItsContentAndLeavesNoTemporaryFile(t *testing.T) {
+	holder := []byte(`{"run_id":"run-20261128T090000-0a1b2c","started_at":"2026-11-28T09:00:00Z"}`)
+	newHolder := []byte(`{"run_id":"run-20261128T100000-0b1c2d","started_at":"2026-11-28T10:00:00Z"}`)
+
+	t.Run("take, refuse and replace", func(t *testing.T) {
+		lockPath := deployerLockPath(t)
+		runLock := adapters.NewFileRunLock(lockPath)
+
+		firstAcquired, firstError := runLock.TryAcquire(holder)
+		secondAcquired, secondError := runLock.TryAcquire(newHolder)
+		replaced, replaceError := runLock.ReplaceStale(holder, newHolder)
+
+		if firstError != nil || secondError != nil || replaceError != nil || !firstAcquired || secondAcquired || !replaced {
+			t.Fatalf("expected taken, held, replaced; got %v %v %v (%v %v %v)", firstAcquired, secondAcquired, replaced, firstError, secondError, replaceError)
+		}
+		if deployerReadFile(t, lockPath) != string(newHolder) {
+			t.Errorf("expected the new holder in the lock")
+		}
+		deployerRequireOnlyLockFile(t, lockPath)
+	})
+
+	t.Run("an empty lock file is replaced", func(t *testing.T) {
+		lockPath := deployerLockPath(t)
+		if err := os.MkdirAll(filepath.Dir(lockPath), 0o755); err != nil {
+			t.Fatalf("could not make the deploy folder: %v", err)
+		}
+		if err := os.WriteFile(lockPath, nil, 0o644); err != nil {
+			t.Fatalf("could not write the empty lock: %v", err)
+		}
+		runLock := adapters.NewFileRunLock(lockPath)
+
+		acquired, acquireError := runLock.TryAcquire(holder)
+		replaced, replaceError := runLock.ReplaceStale([]byte{}, holder)
+
+		if acquireError != nil || replaceError != nil || acquired || !replaced {
+			t.Fatalf("expected held, then replaced; got %v %v (%v %v)", acquired, replaced, acquireError, replaceError)
+		}
+		if deployerReadFile(t, lockPath) != string(holder) {
+			t.Errorf("expected the holder in the lock")
+		}
+		deployerRequireOnlyLockFile(t, lockPath)
+	})
+}
+
+// deployerRequireOnlyLockFile fails the test unless the lock's folder holds only the lock file, with mode 0644.
+func deployerRequireOnlyLockFile(t *testing.T, lockPath string) {
+	t.Helper()
+
+	folderEntries, err := os.ReadDir(filepath.Dir(lockPath))
+	if err != nil {
+		t.Fatalf("could not list the lock folder: %v", err)
+	}
+	if len(folderEntries) != 1 || folderEntries[0].Name() != filepath.Base(lockPath) {
+		names := []string{}
+		for _, folderEntry := range folderEntries {
+			names = append(names, folderEntry.Name())
+		}
+		t.Errorf("expected only %s in the folder, got %v", filepath.Base(lockPath), names)
+	}
+	info, err := os.Stat(lockPath)
+	if err != nil || info.Mode().Perm() != 0o644 {
+		t.Errorf("expected the lock with mode 0644, got %v (%v)", info, err)
+	}
+}

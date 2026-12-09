@@ -157,6 +157,15 @@ func readLiveRunLockHolder(holder []byte, now time.Time, runTimeout time.Duratio
 	return lockContent.RunID, now.After(staleAfter)
 }
 
+// shouldAutoApproveAgain says whether Forge may run another auto-approval round: the run waits for approval, fewer
+// than 10 rounds have run, and the deployment is live at L2 or L3 (R26).
+func shouldAutoApproveAgain(result liveRunResult, deployment *models.Deployment, rounds int) bool {
+	if result.status != models.RunStatusWaitingApproval || rounds >= maxAutoApprovalRounds {
+		return false
+	}
+	return mayAutoApproveAfterCanary(deployment)
+}
+
 // mayAutoApproveAfterCanary says whether Forge may decide approvals itself: only for a live deployment at L2 or L3.
 func mayAutoApproveAfterCanary(deployment *models.Deployment) bool {
 	if deployment.Status != models.DeploymentStatusLive {

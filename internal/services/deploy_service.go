@@ -1,6 +1,7 @@
 package services
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -91,6 +92,7 @@ const (
 	canaryGateNoteFormat             = "%d of %d canary runs succeeded"
 	autoApprovalReasonFormat         = "auto-approved after the canary (%s)"
 	deployNodeNotFoundReason         = "not found on PATH"
+	deploySchedulerNotFoundReason    = "not found on PATH"
 	deployNodeCannotStartReason      = "cannot be started"
 	liveRunRandomSourceProgram       = "random source"
 	liveRunRandomSourceReason        = "cannot read random bytes for a run id"
@@ -216,6 +218,12 @@ type liveRunLockContent struct {
 	StartedAt string `json:"started_at"`
 }
 
+// heldRunLock is the run lock this process took: the exact bytes it wrote, so a refresh or a release only touches our
+// own lock, never one another process took over.
+type heldRunLock struct {
+	content []byte
+}
+
 // Deploy is `forge deploy`: it installs the workflow in the local scheduler as a canary deployment.
 func (service *deployService) Deploy(ctx context.Context, target string) (*models.Deployment, error) {
 	// 1. Check the target, that nothing is deployed yet (an undeployed deployment may be replaced), and that
@@ -338,14 +346,14 @@ func (service *deployService) StartRun(ctx context.Context, scheduled bool) (mod
 	if err != nil {
 		return models.RunOutcome{}, err
 	}
-	skipReason, err := service.takeRunLock(run, scheduled)
+	heldLock, skipReason, err := service.takeRunLock(run, scheduled)
 	if err != nil {
 		return models.RunOutcome{}, err
 	}
 	if skipReason != "" {
 		return service.recordSkippedRun(deployment, run, skipReason)
 	}
-	defer service.releaseRunLock()
+	defer service.releaseRunLock(heldLock)
 
 	// 4. Under the lock, read the deployment again and (scheduled) claim the due fire time.
 	deployment, err = service.loadActiveDeployment()
@@ -368,7 +376,7 @@ func (service *deployService) StartRun(ctx context.Context, scheduled bool) (mod
 	}
 
 	// 6. Run node, record the outcome, count the canary run and auto-approve after the canary.
-	return service.runAndRecord(ctx, deployment, run)
+	return service.runAndRecord(ctx, deployment, run, heldLock)
 }
 
 // DecideRun is `forge approve` / `forge reject`: it decides a waiting run's approval and resumes the run.
@@ -388,10 +396,11 @@ func (service *deployService) DecideRun(ctx context.Context, decision models.App
 	}
 
 	// 3. Take the run lock; another run holding it means "try again when it ends".
-	if _, err := service.takeRunLock(run, false); err != nil {
+	heldLock, _, err := service.takeRunLock(run, false)
+	if err != nil {
 		return models.RunOutcome{}, err
 	}
-	defer service.releaseRunLock()
+	defer service.releaseRunLock(heldLock)
 
 	// 4. Under the lock, read the deployment again; refuse a changed spec or a missing secret before deciding.
 	deployment, err := service.loadActiveDeployment()
@@ -411,7 +420,7 @@ func (service *deployService) DecideRun(ctx context.Context, decision models.App
 	}
 
 	// 6. Run the same run id again and record the outcome.
-	return service.runAndRecord(ctx, deployment, run)
+	return service.runAndRecord(ctx, deployment, run, heldLock)
 }
 
 // NewLiveRunID makes "run-<UTC yyyymmddThhmmss>-<6 hex>" from the time and 3 random bytes.
@@ -591,10 +600,10 @@ func (service *deployService) schedulerError(operation string, err error) error 
 	schedulerName := service.deployer.Name()
 	var startError *exec.Error
 	if errors.As(err, &startError) {
-		return apperrors.NewErrDeployDependencyUnavailable(startError.Name, deployNodeNotFoundReason, err)
+		return apperrors.NewErrDeployDependencyUnavailable(startError.Name, schedulerUnavailableReason(startError), err)
 	}
 	if errors.Is(err, exec.ErrNotFound) {
-		return apperrors.NewErrDeployDependencyUnavailable(schedulerName, deployNodeNotFoundReason, err)
+		return apperrors.NewErrDeployDependencyUnavailable(schedulerName, deploySchedulerNotFoundReason, err)
 	}
 	var programError *adapters.SchedulerProgramError
 	if errors.As(err, &programError) {
@@ -606,6 +615,15 @@ func (service *deployService) schedulerError(operation string, err error) error 
 		return err
 	}
 	return apperrors.NewErrSchedulerFailed(schedulerName, operation, err.Error(), err)
+}
+
+// schedulerUnavailableReason is "not found on PATH" for a missing scheduler program, else the start error's own words
+// (for example "permission denied" for a file that is not executable).
+func schedulerUnavailableReason(startError *exec.Error) string {
+	if errors.Is(startError.Err, exec.ErrNotFound) {
+		return deploySchedulerNotFoundReason
+	}
+	return startError.Err.Error()
 }
 
 // blockDeployPhase blocks phase deploy with the install failure as the reason and returns that failure.
@@ -699,31 +717,48 @@ func (service *deployService) resumedRun(runID string) (liveRun, error) {
 	return liveRun{runID: runID, trigger: models.RunTriggerResume, startedAt: service.currentTime()}, nil
 }
 
-// takeRunLock takes the one-run lock. It returns a skip reason when a scheduled tick must give way; a manual run, an
-// approve or a reject gets ErrRunInProgress instead. A lock that vanishes while it is checked is tried once more.
-func (service *deployService) takeRunLock(run liveRun, scheduled bool) (string, error) {
-	content, err := json.Marshal(liveRunLockContent{RunID: run.runID, StartedAt: run.startedAt.UTC().Format(time.RFC3339)})
+// takeRunLock takes the one-run lock and returns it. It returns a skip reason (and no lock) when a scheduled tick must
+// give way; a manual run, an approve or a reject gets ErrRunInProgress instead. A lock that vanishes while it is
+// checked is tried once more.
+func (service *deployService) takeRunLock(run liveRun, scheduled bool) (*heldRunLock, string, error) {
+	content, err := service.runLockContent(run.runID)
 	if err != nil {
-		return "", apperrors.NewErrSavingDeployment(err)
+		return nil, "", err
 	}
 	for attempt := 1; attempt <= 2; attempt++ {
 		taken, err := service.runLock.TryAcquire(content)
 		if err != nil {
-			return "", savingDeployFilesError(service.logger, err)
+			return nil, "", savingDeployFilesError(service.logger, err)
 		}
 		if taken {
-			return "", nil
+			return &heldRunLock{content: content}, "", nil
 		}
 		holder, err := service.runLock.ReadHolder()
 		if errors.Is(err, fs.ErrNotExist) {
 			continue
 		}
 		if err != nil {
-			return "", loadingDeployFilesError(service.logger, err)
+			return nil, "", loadingDeployFilesError(service.logger, err)
 		}
-		return service.handleHeldRunLock(holder, content, scheduled)
+		skipReason, err := service.handleHeldRunLock(holder, content, scheduled)
+		if skipReason != "" || err != nil {
+			return nil, skipReason, err
+		}
+		return &heldRunLock{content: content}, "", nil
 	}
-	return liveRunLockHeldAnswer("", scheduled, liveRunLockBusyReason)
+	skipReason, err := liveRunLockHeldAnswer("", scheduled, liveRunLockBusyReason)
+	return nil, skipReason, err
+}
+
+// runLockContent is the lock file's JSON: the run id and the time the lock is taken. It is the time of taking, not the
+// run's first start, so the lock of a run resumed hours later does not look stale the moment it is taken (R19).
+func (service *deployService) runLockContent(runID string) ([]byte, error) {
+	lockContent := liveRunLockContent{RunID: runID, StartedAt: service.currentTime().UTC().Format(time.RFC3339)}
+	content, err := json.Marshal(lockContent)
+	if err != nil {
+		return nil, apperrors.NewErrSavingDeployment(err)
+	}
+	return content, nil
 }
 
 // handleHeldRunLock decides what to do with a lock another run holds: a fresh holder wins; a stale one is replaced
@@ -754,11 +789,44 @@ func liveRunLockHeldAnswer(holderRunID string, scheduled bool, skipReason string
 	return "", apperrors.NewErrRunInProgress(holderRunID)
 }
 
-// releaseRunLock gives the lock back. It runs deferred, so a failure is logged: the next run treats the lock as stale.
-func (service *deployService) releaseRunLock() {
+// releaseRunLock gives our lock back. It removes the lock file only while it still holds our own bytes, so a lock
+// another process took over is never deleted. It runs deferred, so a failure is logged: the next run treats the lock
+// as stale.
+func (service *deployService) releaseRunLock(heldLock *heldRunLock) {
+	holder, err := service.runLock.ReadHolder()
+	if errors.Is(err, fs.ErrNotExist) {
+		return
+	}
+	if err != nil {
+		service.logger.Error("reading the run lock before releasing it failed; leaving it in place", "error", err)
+		return
+	}
+	if !bytes.Equal(holder, heldLock.content) {
+		service.logger.Warn("the run lock now belongs to another run; leaving it in place")
+		return
+	}
 	if err := service.runLock.Release(); err != nil {
 		service.logger.Error("releasing the run lock failed", "error", err)
 	}
+}
+
+// refreshRunLock writes a new start time into our lock before another auto-approval round, so a run with several
+// rounds never looks stale to a tick (R19). False means the lock is no longer ours, and the rounds stop.
+func (service *deployService) refreshRunLock(heldLock *heldRunLock, runID string) (bool, error) {
+	freshContent, err := service.runLockContent(runID)
+	if err != nil {
+		return false, err
+	}
+	refreshed, err := service.runLock.ReplaceStale(heldLock.content, freshContent)
+	if err != nil {
+		return false, savingDeployFilesError(service.logger, err)
+	}
+	if !refreshed {
+		service.logger.Warn("the run lock could not be refreshed; stopping the auto-approval rounds", "run_id", runID)
+		return false, nil
+	}
+	heldLock.content = freshContent
+	return true, nil
 }
 
 // recordSkippedRun writes a skipped index entry for a scheduled tick that gave way to another run.
@@ -822,11 +890,11 @@ func (service *deployService) refuseMissingSecrets(deployment *models.Deployment
 
 // runAndRecord records the run as running, runs node (with auto-approval rounds), writes the final entry and counts
 // the canary run. A failed workflow run is a result, not an error (Q03).
-func (service *deployService) runAndRecord(ctx context.Context, deployment *models.Deployment, run liveRun) (models.RunOutcome, error) {
+func (service *deployService) runAndRecord(ctx context.Context, deployment *models.Deployment, run liveRun, heldLock *heldRunLock) (models.RunOutcome, error) {
 	if err := service.appendRunEntry(run, liveRunResult{status: models.RunStatusRunning}); err != nil {
 		return models.RunOutcome{}, err
 	}
-	result, stopError := service.runNodeWithAutoApproval(ctx, deployment, run)
+	result, stopError := service.runNodeWithAutoApproval(ctx, deployment, run, heldLock)
 	outcome, err := service.finishRun(deployment, run, result)
 	if stopError != nil {
 		return outcome, stopError
@@ -834,13 +902,18 @@ func (service *deployService) runAndRecord(ctx context.Context, deployment *mode
 	return outcome, err
 }
 
-// runNodeWithAutoApproval runs node; while the run waits for approval and the autonomy level allows it, it approves
-// the pending entries and runs the same run id again, at most 10 rounds (R26).
-func (service *deployService) runNodeWithAutoApproval(ctx context.Context, deployment *models.Deployment, run liveRun) (liveRunResult, error) {
+// runNodeWithAutoApproval runs node; while the run waits for approval and the autonomy level allows it, it refreshes
+// the run lock, approves the pending entries and runs the same run id again, at most 10 rounds (R26).
+func (service *deployService) runNodeWithAutoApproval(ctx context.Context, deployment *models.Deployment, run liveRun, heldLock *heldRunLock) (liveRunResult, error) {
 	result, err := service.runNodeOnce(ctx, run, run.trigger)
 	autoApproved := 0
 	rounds := 0
-	for err == nil && result.status == models.RunStatusWaitingApproval && mayAutoApproveAfterCanary(deployment) && rounds < maxAutoApprovalRounds {
+	for err == nil && shouldAutoApproveAgain(result, deployment, rounds) {
+		refreshed, refreshError := service.refreshRunLock(heldLock, run.runID)
+		if refreshError != nil || !refreshed {
+			err = refreshError
+			break
+		}
 		decided, decideError := service.autoApprovePending(run.runID, deployment.Autonomy)
 		if decideError != nil || decided == 0 {
 			err = decideError
@@ -1009,7 +1082,11 @@ func (service *deployService) countCanaryRun(deployment *models.Deployment, run 
 	default:
 		return nil
 	}
-	wentLive := deployment.GoodCanaryRuns >= deployment.CanaryRunsRequired && service.passCanary(deployment)
+	// Enough good runs in a row: record gate canary_slo, complete phase deploy and go live.
+	wentLive := false
+	if deployment.GoodCanaryRuns >= deployment.CanaryRunsRequired {
+		wentLive = service.passCanary(deployment)
+	}
 	if err := service.saveDeployment(deployment); err != nil {
 		return err
 	}

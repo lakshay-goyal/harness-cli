@@ -118,11 +118,16 @@ type deployFakeNodeRunner struct {
 	cancelRun   context.CancelFunc
 	requests    []adapters.NodeRunRequest
 	writeErrors []error
+	clock       *testClock    // when set, each run moves the clock on by runDuration
+	runDuration time.Duration // how long each fake run takes on clock
 }
 
 // Run records the request, writes the step's approval and returns the step's result.
 func (runner *deployFakeNodeRunner) Run(ctx context.Context, request adapters.NodeRunRequest) (adapters.NodeRunResult, error) {
 	runner.requests = append(runner.requests, request)
+	if runner.clock != nil {
+		runner.clock.advance(runner.runDuration)
+	}
 	step := deployNodeStep{stdout: deploySummaryLine(models.RunStatusSucceeded, "", "")}
 	if len(runner.steps) > 0 {
 		stepIndex := len(runner.requests) - 1
@@ -217,8 +222,9 @@ func deployAddPendingApproval(fileStore storage.FileStore, runID string, nodeID 
 // deployFakeRunLock is an in-memory RunLock: holder nil means free.
 type deployFakeRunLock struct {
 	holder            []byte
-	takeoverBlocked   bool // ReplaceStale answers false (another process or a takeover file)
-	vanishBeforeRead  bool // the holder disappears right before the first ReadHolder (finder E26)
+	takeoverBlocked   bool   // ReplaceStale answers false (another process or a takeover file)
+	vanishBeforeRead  bool   // the holder disappears right before the first ReadHolder (finder E26)
+	takenOverBy       []byte // when set, another process holds the lock from the next ReadHolder on (review F03)
 	tryAcquireCalls   int
 	acquiredContents  [][]byte
 	releaseCalls      int
@@ -239,6 +245,9 @@ func (runLock *deployFakeRunLock) TryAcquire(content []byte) (bool, error) {
 
 // ReadHolder returns the holder, or fs.ErrNotExist when the lock is free.
 func (runLock *deployFakeRunLock) ReadHolder() ([]byte, error) {
+	if runLock.takenOverBy != nil {
+		runLock.holder = runLock.takenOverBy
+	}
 	if runLock.vanishBeforeRead {
 		runLock.vanishBeforeRead = false
 		runLock.holder = nil
