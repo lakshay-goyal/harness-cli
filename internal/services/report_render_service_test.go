@@ -557,15 +557,17 @@ func TestStatusViewGivesASymbolAndWordForEveryStatus(t *testing.T) {
 		{models.CheckStatusSkipped, "–", "skipped", "status-skipped"},
 	}
 	for _, testCase := range cases {
-		report := reportRenderMinimalReport(models.VerdictPass)
-		report.Layers = map[string]models.LayerResult{models.LayerL1: {Status: models.CheckStatusPass, Nodes: []models.NodeResult{{ID: "n", Kind: "llm", Status: testCase.status}}}}
+		t.Run(string(testCase.status), func(t *testing.T) {
+			report := reportRenderMinimalReport(models.VerdictPass)
+			report.Layers = map[string]models.LayerResult{models.LayerL1: {Status: models.CheckStatusPass, Nodes: []models.NodeResult{{ID: "n", Kind: "llm", Status: testCase.status}}}}
 
-		section, _ := reportRenderFindSection(buildReportPageView(report), "L1")
+			section, _ := reportRenderFindSection(buildReportPageView(report), "L1")
 
-		got := section.Nodes[0].Status
-		if got.Symbol != testCase.symbol || got.Word != testCase.word || got.ClassName != testCase.className {
-			t.Errorf("status %q = %+v, want %s %s %s", testCase.status, got, testCase.symbol, testCase.word, testCase.className)
-		}
+			got := section.Nodes[0].Status
+			if got.Symbol != testCase.symbol || got.Word != testCase.word || got.ClassName != testCase.className {
+				t.Errorf("status %q = %+v, want %s %s %s", testCase.status, got, testCase.symbol, testCase.word, testCase.className)
+			}
+		})
 	}
 	if !strings.Contains(reportRenderPage(t, testutil.NewTestVerifyReport()), `aria-hidden="true"`) {
 		t.Errorf("the status symbol must be marked aria-hidden")
@@ -646,21 +648,23 @@ func TestRenderReportFileWritesAGivenReportAsASiblingPage(t *testing.T) {
 func TestRenderReportFileSiblingPageKeepsOddPaths(t *testing.T) {
 	cases := map[string]string{
 		"x.json.json":         "x.json.html",
-		"./x.json":            "./x.json" + "", // replaced below
+		"./x.json":            "./x.html",
 		"my reports/a b.json": "my reports/a b.html",
 	}
 	for reportPath, wantPath := range cases {
-		fixture := newReportRenderFixture()
-		fixture.projectRepository.reportsByPath[reportPath] = testutil.NewTestVerifyReport()
+		t.Run(reportPath, func(t *testing.T) {
+			fixture := newReportRenderFixture()
+			fixture.projectRepository.reportsByPath[reportPath] = testutil.NewTestVerifyReport()
 
-		result, err := fixture.service.RenderReportFile(ReportRenderOptions{ReportFile: reportPath, ReportFileGiven: true})
+			result, err := fixture.service.RenderReportFile(ReportRenderOptions{ReportFile: reportPath, ReportFileGiven: true})
 
-		if err != nil {
-			t.Fatalf("%q: %v", reportPath, err)
-		}
-		if result.OutputPath != wantPath {
-			t.Errorf("%q: output path = %q, want %q", reportPath, result.OutputPath, wantPath)
-		}
+			if err != nil {
+				t.Fatalf("%q: %v", reportPath, err)
+			}
+			if result.OutputPath != wantPath {
+				t.Errorf("%q: output path = %q, want %q", reportPath, result.OutputPath, wantPath)
+			}
+		})
 	}
 }
 
@@ -764,16 +768,21 @@ func TestRenderReportFileMapsLoadErrors(t *testing.T) {
 	if !errors.As(err, &unsupported) || unsupported.Found != 2 || apperrors.ExitCodeFor(err) != apperrors.ExitCodeInternalError {
 		t.Errorf("want ErrUnsupportedReportVersion for version 2, got %v", err)
 	}
+	if _, isVersionError := err.(*apperrors.ErrUnsupportedReportVersion); !isVersionError {
+		t.Errorf("the version error must be returned unchanged, not wrapped, got %T", err)
+	}
 
 	for name, content := range map[string]string{"bad.json": "{bad", "empty.json": ""} {
-		if err := fixture.projectStore.WriteFile(name, []byte(content)); err != nil {
-			t.Fatalf("setup: %v", err)
-		}
-		_, err = fixture.service.RenderReportFile(ReportRenderOptions{ReportFile: name, ReportFileGiven: true})
-		var loading *apperrors.ErrLoadingReport
-		if !errors.As(err, &loading) || loading.Path != name || apperrors.ExitCodeFor(err) != apperrors.ExitCodeInternalError {
-			t.Errorf("%s: want ErrLoadingReport with the path, got %v", name, err)
-		}
+		t.Run(name, func(t *testing.T) {
+			if err := fixture.projectStore.WriteFile(name, []byte(content)); err != nil {
+				t.Fatalf("setup: %v", err)
+			}
+			_, err := fixture.service.RenderReportFile(ReportRenderOptions{ReportFile: name, ReportFileGiven: true})
+			var loading *apperrors.ErrLoadingReport
+			if !errors.As(err, &loading) || loading.Path != name || apperrors.ExitCodeFor(err) != apperrors.ExitCodeInternalError {
+				t.Errorf("%s: want ErrLoadingReport with the path, got %v", name, err)
+			}
+		})
 	}
 }
 
@@ -976,5 +985,66 @@ func TestBuildReportPageViewShowsAZeroCreatedAtInUTC(t *testing.T) {
 
 	if view.CreatedAt != "0001-01-01 00:00 UTC" {
 		t.Errorf("created at = %q", view.CreatedAt)
+	}
+}
+
+// T16b (E21): the page name uses the report time in UTC, whatever zone the time carries.
+func TestRenderReportFilePageNameUsesUTC(t *testing.T) {
+	fixture := newReportRenderFixture()
+	latestReport := testutil.NewTestVerifyReport()
+	latestReport.CreatedAt = time.Date(2026, 11, 27, 23, 30, 0, 0, time.FixedZone("UTC-5", -5*3600))
+	fixture.forgeRepository.latestReport = latestReport
+
+	result, err := fixture.service.RenderReportFile(ReportRenderOptions{})
+
+	if err != nil {
+		t.Fatalf("RenderReportFile returned an error: %v", err)
+	}
+	if result.OutputPath != "reports/verify-2026-11-28T04-30.html" {
+		t.Errorf("output path = %q, want the UTC time in the name", result.OutputPath)
+	}
+}
+
+// A failing layer with no failure and no note says "no message recorded", never a pass-like text.
+func TestBuildReportPageViewFailingItemWithoutMessageSaysNoMessageRecorded(t *testing.T) {
+	report := reportRenderMinimalReport(models.VerdictBlocked)
+	report.Layers = map[string]models.LayerResult{models.LayerL2: {Status: models.CheckStatusFail}}
+
+	item, found := reportRenderFindAttention(buildReportPageView(report), "L2")
+
+	if !found || item.Message != "no message recorded" {
+		t.Errorf("attention item = %+v found=%v, want the message %q", item, found, "no message recorded")
+	}
+}
+
+// The two report page errors keep the message, code and exit code of spec section 4.2.
+func TestReportRenderErrorsHaveTheSpecTextCodeAndExitCode(t *testing.T) {
+	renderingError := apperrors.NewErrRenderingReport(testutil.ErrDiskFull)
+	savingError := apperrors.NewErrSavingReportPage("out/page.html", testutil.ErrDiskFull)
+	cases := []struct {
+		name        string
+		err         error
+		wantMessage string
+		wantCode    string
+	}{
+		{"rendering", renderingError, "could not render the verification report page: " + testutil.ErrDiskFull.Error(), "report_render_failed"},
+		{"saving", savingError, "could not save the report page out/page.html: " + testutil.ErrDiskFull.Error(), "report_page_save_failed"},
+	}
+	for _, testCase := range cases {
+		t.Run(testCase.name, func(t *testing.T) {
+			if testCase.err.Error() != testCase.wantMessage {
+				t.Errorf("message = %q, want %q", testCase.err.Error(), testCase.wantMessage)
+			}
+			codedError, hasCode := testCase.err.(interface{ ErrorCode() string })
+			if !hasCode || codedError.ErrorCode() != testCase.wantCode {
+				t.Errorf("error code of %T is not %q", testCase.err, testCase.wantCode)
+			}
+			if apperrors.ExitCodeFor(testCase.err) != 1 {
+				t.Errorf("exit code = %d, want 1", apperrors.ExitCodeFor(testCase.err))
+			}
+			if !errors.Is(testCase.err, testutil.ErrDiskFull) {
+				t.Errorf("the error must unwrap to its cause")
+			}
+		})
 	}
 }
