@@ -170,17 +170,6 @@ func (service *traceabilityService) loadGapList() (*models.GapList, bool, error)
 	return nil, false, apperrors.NewErrLoadingResearch(repositories.ResearchGapsFile, err)
 }
 
-// saveMatrix writes traceability.json; a failed write is logged and becomes ErrSavingTraceability.
-func (service *traceabilityService) saveMatrix(matrix *models.TraceabilityMatrix, status models.CheckStatus, gapCheckCount int) error {
-	if err := service.traceabilityRepository.SaveMatrix(matrix); err != nil {
-		service.logger.Error("saving traceability matrix failed", "file", repositories.TraceabilityFile, "error", err)
-		return apperrors.NewErrSavingTraceability(err)
-	}
-	service.logger.Info("traceability matrix saved",
-		"criteria", len(matrix.Criteria), "status", string(status), "gap_checks", gapCheckCount)
-	return nil
-}
-
 // buildTracedCriteria builds one traced criterion per intent success criterion, in intent order, with no evidence.
 func buildTracedCriteria(intent *models.IntentContract, spec *models.WorkflowSpec) []models.TracedCriterion {
 	tracedCriteria := []models.TracedCriterion{}
@@ -313,20 +302,6 @@ func unknownWhenSkipped(status models.CheckStatus) models.CheckStatus {
 	return status
 }
 
-// checkGaps re-checks every adopted or pending gap, in gap-list order. Rejected, deferred and other gaps are left out.
-func checkGaps(gapList *models.GapList, spec *models.WorkflowSpec, evidence TraceabilityEvidence) []GapCheck {
-	gapChecks := []GapCheck{}
-	for _, gap := range gapList.Gaps {
-		if gap.Decision == models.GapDecisionAdopted {
-			gapChecks = append(gapChecks, checkAdoptedGap(gap, spec, evidence))
-		}
-		if gap.Decision == models.GapDecisionPending {
-			gapChecks = append(gapChecks, checkPendingGap(gap))
-		}
-	}
-	return gapChecks
-}
-
 // buildTraceabilityLayer collects the criterion results, the notes in R14 order and the combined status.
 func buildTraceabilityLayer(intent *models.IntentContract, spec *models.WorkflowSpec, criterionResults []models.CriterionResult, gapChecks []GapCheck, gapListFound bool) models.LayerResult {
 	notes := []string{}
@@ -373,6 +348,17 @@ func orphanCoverNotes(intent *models.IntentContract, spec *models.WorkflowSpec) 
 		}
 	}
 	return notes
+}
+
+// saveMatrix writes traceability.json; a failed write is logged and becomes ErrSavingTraceability.
+func (service *traceabilityService) saveMatrix(matrix *models.TraceabilityMatrix, status models.CheckStatus, gapCheckCount int) error {
+	if err := service.traceabilityRepository.SaveMatrix(matrix); err != nil {
+		service.logger.Error("saving traceability matrix failed", "file", repositories.TraceabilityFile, "error", err)
+		return apperrors.NewErrSavingTraceability(err)
+	}
+	service.logger.Info("traceability matrix saved",
+		"criteria", len(matrix.Criteria), "status", string(status), "gap_checks", gapCheckCount)
+	return nil
 }
 
 // containsTraceabilityText reports whether the list holds the exact text.
