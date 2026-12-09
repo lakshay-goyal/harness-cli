@@ -219,3 +219,27 @@ Format: `- YYYY-MM-DD HH:MM · <skill> · done|blocked|skipped · <summary>`
 - 2026-12-09 · feature-review · done · S54: ready, 7 findings (7 fixed), verify exit 0 (lint NOT RUN)
 - 2026-12-09 · feature-review · done · S55: ready, 9 findings (9 fixed), verify exit 0 (lint NOT RUN, T21 e2e handed to S61)
 - 2026-12-09 · build-feature · done · wave 7 built (workflow wf_f91cf25f-50c, 45 agents; S53 repair runs wf_e8442ccc-2d0, wf_15b62fbc-426, wf_5a9ceb64-093, wf_310299d7-edc): S54–S60 ready in the workflow; S53 ready after integration decisions A–F (D1194), 29/30 rows green, T16 NOT RUN (open item D1195); all 8 merged; integration make verify: fmt-check, vet, build, test, test-race, test-e2e (T16 skipped NOT RUN), typescript-sidecar, python-sidecar, typescript-runtime, cover (92.1%) passed; lint NOT RUN
+- 2026-12-09 · feature-tdd · done · S61: 24 rows red, 4 new rows, guard ok
+- 2026-12-09 · feature-tdd · done · S65: 26 rows red, 5 new rows, guard ok
+- 2026-12-09 · feature-tdd · done · S66: 30 rows red, 9 new rows, guard ok
+- 2026-12-09 · feature-tdd · done · S64: 53 rows red, 28 new rows, guard ok
+- 2026-12-09 · feature-execute · done · S61: 17/26 rows green (T21 is a docs row, done); 9 test disputes left red; verify: fmt/vet/build passed, test failed on T05 only, e2e/cover not run via make, lint not run
+- 2026-12-09 · feature-execute · done · S65: 26/26 rows green; verify passed (lint not run: golangci-lint missing), cover 92.1%
+- 2026-12-09 · feature-tdd · done · S67: 38 rows red (compile: undefined S67 names only; T31/T32 e2e handed to S68), 8 new rows (T33–T40), guard ok
+- 2026-12-09 · feature-execute · done · S66: 31/31 rows green (T21 e2e handed to S68); verify all passed, lint not run
+- 2026-12-09 · feature-tdd · done · S62: 52 rows red (all compile: undefined S62 names; 53 test funcs also fail on assertions with no panics against throwaway §4 stubs in a scratch copy), 18 new rows (T37–T54), T35–T36 handed to wire-wave-8 e2e, guard ok · manifest specs/S62-fix-loop.tests.md · commit 07a3a36
+- 2026-12-09 · feature-review · done · S61: not ready, 8 findings (6 fixed), verify fails at test-e2e (4 tests, L2 connector gap outside Owns cell)
+- 2026-12-09 · feature-review · done · S65: ready, 9 findings (9 fixed), verify all passed except lint not run
+- 2026-12-09 · feature-execute · done · S64: 53/54 rows green (T25 e2e is wire-wave-8; T06 has 3 disputed subtests); verify: fmt/vet/build/e2e/typescript/python pass, test+cover fail only on the 3 disputed T06 subtests, lint not run
+- 2026-12-09 · feature-execute · done · S67: 38/40 rows green (T31, T32 are e2e rows handed to S68); verify passed: fmt-check, vet, build, test, test-race, e2e, sidecars (ts, py), runtime and cover (92.0%) passed; lint NOT RUN (golangci-lint not installed)
+- 2026-12-09 · feature-review · done · S61: not ready, 2 findings (1 fixed), verify red at test-e2e (4 rows, connector_not_configured; F01 needs an orchestrator decision)
+- 2026-12-09 · feature-tdd · done · S63: 48 rows red, 11 new rows, guard ok
+- 2026-12-09 · feature-execute · done · S62: 52/54 rows green (T35, T36 are e2e rows handed to S68); verify fmt-check/vet/build/test/test-race/e2e/sidecars/runtime/cover(92.2%) passed, lint NOT RUN (golangci-lint missing)
+- 2026-12-09 · feature-review · done · S66: ready, 7 findings (7 fixed), verify passed (lint not run)
+- 2026-12-09 · feature-review · done · S61: ready, 2 findings (2 fixed), verify exit 0 (lint NOT RUN)
+- 2026-12-09 · feature-review · done · S67: ready, 10 findings (9 fixed), verify all passed (lint not run), cover 92.2%
+- 2026-12-09 · feature-review · done · S64: ready, 13 findings (10 fixed), verify passed (lint not run)
+- 2026-12-10 · feature-review · done · S62: ready, 9 findings (8 fixed, F05 nit open), verify all passed, lint not run
+- 2026-12-10 · feature-execute · done · S63: 45/49 rows green (T23, T24, T26 red as test disputes; T33 handed to wire-wave-8); verify fmt-check, vet, build, e2e, sidecars and runtime passed, test and cover failed only on the 3 disputed tests (coverage 91.7%), lint NOT RUN
+- 2026-12-09 · feature-review · done · S63: ready, 9 findings (9 fixed), verify passed (lint not run)
+- 2026-12-10 · build-feature · done · wave 8 built (workflow wf_749ea708-f95, 48 agents): S61–S67 all ready (S61 settled its eval-connector finding by giving eval runs S27 fixture connectors, as S35 does); merged with no clashes; integration make verify: fmt-check, vet, build, test, test-race, test-e2e, typescript-sidecar, python-sidecar, typescript-runtime, cover (92.2%) passed; lint NOT RUN; open item D1353
