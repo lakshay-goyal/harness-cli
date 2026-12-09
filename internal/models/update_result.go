@@ -44,6 +44,9 @@ type UpdateWorkspace struct {
 	ForgeDirectory   string   `json:"forge_directory"`   // updates/current/candidate/project/.forge
 	ProjectDirectory string   `json:"project_directory"` // updates/current/candidate/project
 	Files            []string `json:"files"`             // every file written, FORGE_DIR-relative, sorted
+	// NodeIDs are the nodes whose per-node folders the workspace may hold, so deleting the workspace also deletes
+	// what the build generated for them.
+	NodeIDs []string `json:"node_ids,omitempty"`
 }
 
 // UpdateTrigger is what asked for the update.

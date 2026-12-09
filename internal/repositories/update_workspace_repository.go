@@ -31,6 +31,16 @@ var (
 	updateProjectDirectories     = []string{"src", "src/forge", "src/runtime", "src/runtime/sim", "prompts", "tests/nodes", "tests/edges", "tests/fixtures"}
 	updateInstalledForgeFiles    = []string{"spec.yaml", "state.json", "traceability.json"}
 	updatePerNodeProjectPrefixes = []string{"src/nodes/", "evals/", "tests/fixtures/"}
+	// updateSweptForgeDirectories are the workspace Forge folders a sweep empties: the folder itself ("") and every
+	// folder CopyLive, the build and the verification write files directly into.
+	updateSweptForgeDirectories = []string{"", "research", "acceptance", "profiles", "judge", "judge/holistic", "regressions", "reports", "sessions"}
+)
+
+// The per-node Forge folders the judge and the evals write: judge/<id>, judge/<id>/run and evals/<id>.
+const (
+	updateJudgeDirectoryPrefix = "judge/"
+	updateJudgeRunFolderSuffix = "/run"
+	updateEvalsDirectoryPrefix = "evals/"
 )
 
 // Report files copied into a workspace: reports/verify-*.json only.
@@ -136,9 +146,14 @@ func (repository *updateWorkspaceRepository) writeRecord(recordPath string, reco
 	return repository.forgeFileStore.WriteFile(recordPath, append(data, '\n'))
 }
 
-// CopyLive copies the live files into the workspace. When a copy fails halfway, Files lists what was already
+// CopyLive first empties the workspace folders, so a file an earlier update left behind can never reach a new
+// candidate, then copies the live files into the workspace. When a copy fails halfway, Files lists what was already
 // written, so the caller can delete it and no half workspace is left behind.
 func (repository *updateWorkspaceRepository) CopyLive(workspace models.UpdateWorkspace, nodeIDs []string) (models.UpdateWorkspace, error) {
+	workspace.NodeIDs = addUpdateNodeIDs(workspace.NodeIDs, nodeIDs)
+	if err := repository.sweepWorkspace(workspace); err != nil {
+		return workspace, err
+	}
 	written, err := repository.copyLiveFiles(workspace, nodeIDs)
 	sort.Strings(written)
 	workspace.Files = written
@@ -355,20 +370,90 @@ func (mirror updateMirror) mirrorDirectory(directory string) error {
 	return nil
 }
 
-// DeleteWorkspace deletes every file of the workspace. A path outside updates/current/ (a damaged or edited record)
-// is refused before anything is deleted, so a record can never delete live files.
+// DeleteWorkspace deletes every file in Files, then sweeps the workspace folders, so the files the build and the
+// verification generated go too. A path outside updates/current/ (a damaged or edited record) is refused before
+// anything is deleted, so a record can never delete live files.
 func (repository *updateWorkspaceRepository) DeleteWorkspace(workspace models.UpdateWorkspace) error {
-	for _, filePath := range workspace.Files {
-		if path.Clean(filePath) != filePath || !strings.HasPrefix(filePath, updateCurrentDirectoryPrefix) {
-			return apperrors.NewErrUpdateRecordCorrupt(currentUpdatePath, "workspace file "+filePath+" is outside updates/current/")
-		}
+	if err := checkInsideUpdateWorkspaces(workspace.Files); err != nil {
+		return err
+	}
+	if err := checkInsideUpdateWorkspaces(workspaceSweepDirectories(workspace)); err != nil {
+		return err
 	}
 	for _, filePath := range workspace.Files {
 		if err := repository.forgeFileStore.DeleteFile(filePath); err != nil {
 			return err
 		}
 	}
+	return repository.sweepWorkspace(workspace)
+}
+
+// checkInsideUpdateWorkspaces refuses any path that is not written in clean form under updates/current/.
+func checkInsideUpdateWorkspaces(workspacePaths []string) error {
+	for _, workspacePath := range workspacePaths {
+		if path.Clean(workspacePath) != workspacePath || !strings.HasPrefix(workspacePath, updateCurrentDirectoryPrefix) {
+			return apperrors.NewErrUpdateRecordCorrupt(currentUpdatePath, "workspace path "+workspacePath+" is outside updates/current/")
+		}
+	}
 	return nil
+}
+
+// sweepWorkspace deletes every file directly in each workspace folder an update writes. The folders are checked
+// first, so nothing is deleted when one of them lies outside updates/current/.
+func (repository *updateWorkspaceRepository) sweepWorkspace(workspace models.UpdateWorkspace) error {
+	sweepDirectories := workspaceSweepDirectories(workspace)
+	if err := checkInsideUpdateWorkspaces(sweepDirectories); err != nil {
+		return err
+	}
+	for _, directory := range sweepDirectories {
+		filePaths, err := repository.forgeFileStore.ListFiles(directory)
+		if err != nil {
+			return err
+		}
+		for _, filePath := range filePaths {
+			if err := repository.forgeFileStore.DeleteFile(filePath); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// workspaceSweepDirectories lists, FORGE_DIR-relative, the workspace's Forge and project folders an update writes:
+// the fixed folders plus the per-node folders of the workspace's nodes.
+func workspaceSweepDirectories(workspace models.UpdateWorkspace) []string {
+	directories := []string{}
+	forgeDirectories := append([]string{}, updateSweptForgeDirectories...)
+	for _, nodeID := range workspace.NodeIDs {
+		judgeDirectory := updateJudgeDirectoryPrefix + nodeID
+		forgeDirectories = append(forgeDirectories, judgeDirectory, judgeDirectory+updateJudgeRunFolderSuffix, updateEvalsDirectoryPrefix+nodeID)
+	}
+	for _, directory := range forgeDirectories {
+		directories = append(directories, path.Join(workspace.ForgeDirectory, directory))
+	}
+	projectDirectories := append([]string{""}, updateProjectDirectoriesFor(workspace.NodeIDs)...)
+	for _, directory := range projectDirectories {
+		directories = append(directories, path.Join(workspace.ProjectDirectory, directory))
+	}
+	return directories
+}
+
+// addUpdateNodeIDs adds each node id once, keeping the order.
+func addUpdateNodeIDs(nodeIDs []string, addedNodeIDs []string) []string {
+	merged := append([]string{}, nodeIDs...)
+	for _, nodeID := range addedNodeIDs {
+		found := false
+		for _, existing := range merged {
+			if existing == nodeID {
+				found = true
+				break
+			}
+		}
+		if !found {
+			merged = append(merged, nodeID)
+		}
+	}
+	return merged
 }
 
 // RestoreVersionFiles checks every path first, so nothing is written when one path is unsafe.

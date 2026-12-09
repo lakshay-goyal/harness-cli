@@ -1361,6 +1361,29 @@ func TestUpdatePassesExpectedNodesToShadow(t *testing.T) {
 		kit.assertFailedHistory(t, "internal_error")
 		kit.assertLiveUnchanged(t, before)
 	})
+
+	t.Run("finder F04 failed shadow keeps its comparison in history", func(t *testing.T) {
+		kit := newUpdateTestKit(t)
+		comparison := updatePassingComparison(0)
+		comparison.CandidateStatus = "pass"
+		comparison.UnexpectedDifferences = 1
+		comparison.Passed = false
+		comparison.Differences = []models.ShadowDifference{{At: testutil.FixedTime, NodeID: "record", Connector: "sheets", Operation: "append_row", BaselineCount: 1, Expected: false}}
+		kit.shadow.comparison = comparison
+		kit.shadow.err = apperrors.NewErrShadowRunFailed("pass", 1)
+
+		_, err := kit.runUpdate(t, UpdateRequest{Change: updateTestChange})
+
+		var shadowFailed *apperrors.ErrShadowRunFailed
+		if !errors.As(err, &shadowFailed) {
+			t.Fatalf("expected ErrShadowRunFailed, got %v", err)
+		}
+		kit.assertFailedHistory(t, "shadow_run_failed")
+		shadow := kit.record(t, updateTestHistoryPath).Shadow
+		if shadow == nil || shadow.UnexpectedDifferences != 1 || len(shadow.Differences) != 1 || shadow.Differences[0].NodeID != "record" {
+			t.Errorf("expected the unexpected record difference in the history record, got %+v", shadow)
+		}
+	})
 }
 
 // T20 (R25, R26; spec E24, E25, E26; finder E37): the user is asked update_accept (confirm, default no) when the plan's
@@ -1703,20 +1726,21 @@ func TestUpdateCancelledBeforeInstallLeavesLiveUntouched(t *testing.T) {
 
 	stageCancellations := []struct {
 		name    string
-		arrange func(kit *updateTestKit)
+		arrange func(t *testing.T, kit *updateTestKit)
 	}{
-		{name: "shadow returns the cancellation", arrange: func(kit *updateTestKit) {
+		{name: "shadow returns the cancellation", arrange: func(t *testing.T, kit *updateTestKit) {
+			kit.core.replies[0].structuredOutput = updateTestProposalJSON(t, updateTestCandidateSpec(t))
 			kit.shadow.cancel = kit.cancel
 			kit.shadow.returnCancelled = true
 		}},
-		{name: "finder E38 architect returns the cancellation", arrange: func(kit *updateTestKit) {
+		{name: "finder E38 architect returns the cancellation", arrange: func(t *testing.T, kit *updateTestKit) {
 			kit.core.replies = []updateCoreReply{{cancel: kit.cancel}}
 		}},
 	}
 	for _, testCase := range stageCancellations {
 		t.Run(testCase.name, func(t *testing.T) {
 			kit := newUpdateTestKit(t)
-			testCase.arrange(kit)
+			testCase.arrange(t, kit)
 			before := kit.liveSnapshot(t)
 
 			_, err := kit.rawService(t).UpdateWithRequest(kit.ctx, UpdateRequest{Change: updateTestChange}, kit.prompter)
@@ -1729,6 +1753,29 @@ func TestUpdateCancelledBeforeInstallLeavesLiveUntouched(t *testing.T) {
 			kit.assertLiveUnchanged(t, before)
 		})
 	}
+
+	t.Run("finder F03 cancel while the accept question waits", func(t *testing.T) {
+		kit := newUpdateTestKit(t)
+		kit.prompter.cancel = kit.cancel
+		before := kit.liveSnapshot(t)
+
+		_, err := kit.runUpdate(t, UpdateRequest{Change: updateTestChange})
+
+		var cancelled *apperrors.ErrUpdateCancelled
+		if !errors.As(err, &cancelled) || !errors.Is(err, context.Canceled) {
+			t.Fatalf("expected ErrUpdateCancelled wrapping context.Canceled, got %v", err)
+		}
+		updateTestAssertExit(t, err, apperrors.ExitCodeCancelled)
+		if len(kit.prompter.questions) != 1 {
+			t.Fatalf("expected the accept question to be asked once, got %d", len(kit.prompter.questions))
+		}
+		if kit.deployService.undeployCalls != 0 || kit.deployService.deployCalls != 0 {
+			t.Errorf("expected no Undeploy or Deploy after the cancel, got %v", kit.callOrder)
+		}
+		kit.assertFailedHistory(t, "update_cancelled")
+		kit.assertNoCurrentFiles(t)
+		kit.assertLiveUnchanged(t, before)
+	})
 
 	t.Run("E31 Ctrl-C during install", func(t *testing.T) {
 		kit := newUpdateTestKit(t)
@@ -2542,6 +2589,76 @@ func TestUpdateErrorsHaveExitAndErrorCodes(t *testing.T) {
 					t.Errorf("expected %q to hold %q", err.Error(), part)
 				}
 			}
+		}
+	})
+}
+
+// F02 (R30): a failed update deletes what its candidate build generated, not only the copied files, so a later
+// update starts from a clean copy of live and never installs the rejected update's files.
+func TestUpdateAfterFailedUpdateInstallsNoStaleFile(t *testing.T) {
+	kit := newUpdateTestKit(t)
+	candidateBuild := kit.factory.buildServices["candidate"]
+	rejectedFiles := map[string]string{
+		"prompts/publish_linkedin.md":                 "rejected prompt",
+		"tests/nodes/publish_linkedin.test.ts":        "rejected node test",
+		"tests/edges/draft__publish_linkedin.test.ts": "rejected edge test",
+		"src/nodes/publish_linkedin/index.ts":         "rejected node",
+	}
+	candidateBuild.generatedFiles = rejectedFiles
+	kit.shadow.err = apperrors.NewErrShadowRunFailed("pass", 1)
+	if _, err := kit.runUpdate(t, UpdateRequest{Change: updateTestChange}); err == nil {
+		t.Fatal("expected the first update to fail at the shadow")
+	}
+	for filePath := range rejectedFiles {
+		if kit.read(t, "updates/current/candidate/project/"+filePath) != updateTestMissingFile {
+			t.Errorf("expected the failed update's %s deleted with its workspace", filePath)
+		}
+	}
+	candidateBuild.generatedFiles = nil
+	kit.shadow.err = nil
+
+	_, err := kit.runUpdate(t, UpdateRequest{Change: updateTestChange})
+
+	if err != nil {
+		t.Fatalf("expected the second update to reach the canary, got %v", err)
+	}
+	for filePath := range rejectedFiles {
+		if updateTestRead(t, kit.projectStore, filePath) != updateTestMissingFile {
+			t.Errorf("expected the rejected %s not installed into live", filePath)
+		}
+	}
+}
+
+// F05 (R25, R26; spec §8): an automated caller passes no prompter. When the plan needs re-acceptance nobody can say
+// yes, so the update fails with ErrUpdateNotAccepted before install; when it does not, the update reaches the canary.
+func TestUpdateWithoutPrompterNeedsNoQuestionToProceed(t *testing.T) {
+	t.Run("question needed", func(t *testing.T) {
+		kit := newUpdateTestKit(t)
+		before := kit.liveSnapshot(t)
+
+		_, err := kit.service(t).UpdateWithRequest(kit.ctx, UpdateRequest{Change: updateTestChange, TriggerKind: models.VersionTriggerMonitorAlert}, nil)
+
+		var notAccepted *apperrors.ErrUpdateNotAccepted
+		if !errors.As(err, &notAccepted) {
+			t.Fatalf("expected ErrUpdateNotAccepted, got %v", err)
+		}
+		updateTestAssertExit(t, err, apperrors.ExitCodeBlocked)
+		kit.assertFailedHistory(t, "update_not_accepted")
+		kit.assertNoCurrentFiles(t)
+		kit.assertLiveUnchanged(t, before)
+		if kit.deployService.undeployCalls != 0 {
+			t.Errorf("expected no Undeploy, got %v", kit.callOrder)
+		}
+	})
+
+	t.Run("no question needed", func(t *testing.T) {
+		kit := newUpdateTestKit(t)
+		kit.specDiffService.overrideReaccept = models.ReacceptNever
+
+		result, err := kit.service(t).UpdateWithRequest(kit.ctx, UpdateRequest{Change: updateTestChange, TriggerKind: models.VersionTriggerMonitorAlert}, nil)
+
+		if err != nil || result.Status != models.UpdateStatusCanary {
+			t.Fatalf("expected the canary, got %+v and %v", result, err)
 		}
 	})
 }
