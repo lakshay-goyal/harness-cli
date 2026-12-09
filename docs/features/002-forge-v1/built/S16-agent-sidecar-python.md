@@ -44,8 +44,19 @@ notifications, asks Forge's gate before every tool call and answers with an `Age
 - Stop reasons: `completed` and `max_turns` are results. `aborted` (-32002), `error` (-32003) and `budget`
   (-32004) are errors whose `data` is the partial result. A raise after the result keeps the result. A raise
   before it, or no result at all, emits one `error` event, and the message is cut to 2 000 characters.
+- Two error messages are not in spec §4.10. An `error` stop that comes from the `ResultMessage` itself (no
+  exception, for example E22 `success` with `is_error: True` or E23 `error_max_structured_output_retries`) is
+  answered -32003 `upstream SDK error: ResultMessage: <subtype>`. The SDK's own `error_max_budget_usd` stop has
+  no token numbers, so it is answered -32004 `budget exceeded`; only the host's `token_budget` stop says
+  `token budget exceeded: <used> > <budget>`.
+- A run that is cancelled while it sends its `error` event is still answered: with the abort's stop reason
+  (-32002 `run aborted`), never left without a response.
+- Forge's answers are never answered back. An answer whose error object is malformed ends the waiting request at
+  once as -32603 `malformed error object` (a gate ask is denied `gate error -32603: malformed error object`).
+  An answer without a usable id is dropped with a debug log, like an answer to an unknown id (R28).
 - Shutdown, end of input, SIGTERM/SIGINT and a lost stdout reader (`BrokenPipeError`/`ConnectionResetError`)
-  all abort every run, deny pending gate asks, wait at most `shutdown_wait_seconds` (1 s) and exit 0.
+  all abort every run, deny pending gate asks, wait at most `shutdown_wait_seconds` (1 s) and exit 0. A lost
+  stdout also wakes the stdin reader (`SidecarHost.on_stop`), so the host exits even when Forge keeps stdin open.
 
 ## Data on disk
 None. The host reads stdin and writes stdout and stderr only. The SDK keeps its own session files.
@@ -62,6 +73,8 @@ make test-sidecars                                     # NOT RUN (pytest missing
 
 ## Results
 - 54/54 manifest rows written here are green: T01–T29 and T31–T55. T30 is handed to S20.
-- Python 3.14.6 with `pytest==9.2.0` in a throwaway venv: 212 passed and 1 skipped. The skip is T13 (needs
-  `claude-agent-sdk`). With `claude-agent-sdk==0.2.189` also installed: 213 passed, T13 included.
+- Python 3.14.6 with `pytest==9.2.0` in a throwaway venv: 227 passed and 1 skipped. The skip is T13 (needs
+  `claude-agent-sdk`). With `claude-agent-sdk==0.2.189` also installed: 228 passed, T13 included. After the
+  review fixes, the SDK bridge (`sdk_loader.py`) is tested through a stub SDK module, so it is 81% covered
+  without the SDK and 95% with it.
 - The host machine has no pytest, so `make test-sidecars` prints `python-sidecar: NOT RUN (pytest is not installed)`.

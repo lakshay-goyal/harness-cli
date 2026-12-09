@@ -64,6 +64,29 @@ def test_line_splitter_limit_is_exact_reported_once_and_dropped_at_eof():
     assert carriage_return_items == []
 
 
+async def line_transport_open_pipe_pair() -> tuple[FrameWriter, asyncio.StreamReader, asyncio.BaseTransport]:
+    """Connects a FrameWriter and a StreamReader to the two ends of a real os.pipe()."""
+    loop = asyncio.get_running_loop()
+    read_descriptor, write_descriptor = os.pipe()
+    write_file = os.fdopen(write_descriptor, "wb", buffering=0)
+    read_file = os.fdopen(read_descriptor, "rb", buffering=0)
+    transport, protocol = await loop.connect_write_pipe(asyncio.streams.FlowControlMixin, write_file)
+    stream_writer = asyncio.StreamWriter(transport, protocol, None, loop)
+    stream_reader = asyncio.StreamReader(limit=1024 * 1024)
+    read_transport, _ = await loop.connect_read_pipe(lambda: asyncio.StreamReaderProtocol(stream_reader), read_file)
+    return FrameWriter(stream_writer), stream_reader, read_transport
+
+
+async def line_transport_send_through_memory(frames: list[dict]) -> tuple[int, bool]:
+    """Sends frames through a FrameWriter on a MemoryStreamWriter, closes it and returns its drain count and closed flag."""
+    memory_writer = MemoryStreamWriter()
+    memory_frame_writer = FrameWriter(memory_writer)
+    for frame in frames:
+        await memory_frame_writer.send(frame)
+    await memory_frame_writer.close()
+    return memory_writer.drain_count, memory_writer.closed
+
+
 # T04
 def test_frame_writer_writes_compact_frames_in_order_and_drains():
     frames = [
@@ -76,15 +99,7 @@ def test_frame_writer_writes_compact_frames_in_order_and_drains():
     ]
 
     async def scenario() -> tuple[list[bytes], int, bool]:
-        loop = asyncio.get_running_loop()
-        read_descriptor, write_descriptor = os.pipe()
-        write_file = os.fdopen(write_descriptor, "wb", buffering=0)
-        read_file = os.fdopen(read_descriptor, "rb", buffering=0)
-        transport, protocol = await loop.connect_write_pipe(asyncio.streams.FlowControlMixin, write_file)
-        stream_writer = asyncio.StreamWriter(transport, protocol, None, loop)
-        stream_reader = asyncio.StreamReader(limit=1024 * 1024)
-        read_transport, _ = await loop.connect_read_pipe(lambda: asyncio.StreamReaderProtocol(stream_reader), read_file)
-        frame_writer = FrameWriter(stream_writer)
+        frame_writer, stream_reader, read_transport = await line_transport_open_pipe_pair()
 
         async def write_all() -> None:
             for frame in frames:
@@ -96,12 +111,8 @@ def test_frame_writer_writes_compact_frames_in_order_and_drains():
         _, lines = await asyncio.gather(write_all(), read_all())
         await frame_writer.close()
         read_transport.close()
-        memory_writer = MemoryStreamWriter()
-        memory_frame_writer = FrameWriter(memory_writer)
-        for frame in frames[:3]:
-            await memory_frame_writer.send(frame)
-        await memory_frame_writer.close()
-        return lines, memory_writer.drain_count, memory_writer.closed
+        drain_count, memory_closed = await line_transport_send_through_memory(frames[:3])
+        return lines, drain_count, memory_closed
 
     lines, drain_count, memory_closed = asyncio.run(scenario())
 

@@ -5,6 +5,8 @@ import json
 
 from fakes.fake_sdk import FakeAgentSdk, FirstVersionReadFailsAgentSdk
 from fakes.host_builder import HELLO_PARAMS, build_test_host, notification_line, request_line, run_params
+from forge_sidecar import capabilities as capabilities_module
+from forge_sidecar.capabilities import Capability, registered_capabilities as original_registered_capabilities
 
 HELLO_RESULT_WITH_SDK = {
     "protocol_version": 1,
@@ -159,3 +161,44 @@ def test_host_answers_the_reserved_test_method_with_capability_not_supported():
             "id": 2,
             "error": {"code": -32001, "message": "capability not supported: test.not_a_capability"},
         }
+
+
+class SidecarHostTaskCrashError(Exception):
+    """A failure no capability handler wraps in RequestFailed."""
+
+
+async def sidecar_host_crashing_fork_handler(services, params: dict) -> dict:
+    """An agent.fork handler that crashes inside its task."""
+    raise SidecarHostTaskCrashError("secret detail that must not reach stdout")
+
+
+def sidecar_host_registry_with_crashing_fork() -> list[Capability]:
+    """The real registry with agent.fork swapped for a handler that crashes."""
+    capabilities = []
+    for capability in original_registered_capabilities():
+        if capability.method == "agent.fork":
+            capability = Capability("agent.fork", True, sidecar_host_crashing_fork_handler, True)
+        capabilities.append(capability)
+    return capabilities
+
+
+# T09 (F05 review): a crash inside a capability that runs as a task is answered -32603 and the host keeps serving.
+def test_host_answers_internal_error_when_a_task_capability_crashes(monkeypatch):
+    monkeypatch.setattr(capabilities_module, "registered_capabilities", sidecar_host_registry_with_crashing_fork)
+    under_test = build_test_host(FakeAgentSdk())
+
+    async def scenario() -> list[dict]:
+        await under_test.host.handle_line(request_line(1, "sidecar.hello", HELLO_PARAMS))
+        await under_test.host.handle_line(request_line(2, "agent.fork", {"session_id": "sess-1"}))
+        await under_test.writer.wait_for_response(2)
+        await under_test.host.handle_line(request_line(3, "agent.abort", {"run_id": "run-unknown"}))
+        return under_test.writer.frames
+
+    frames = asyncio.run(scenario())
+
+    assert frames[1] == {"jsonrpc": "2.0", "id": 2, "error": {"code": -32603, "message": "internal error"}}
+    assert frames[2] == {"jsonrpc": "2.0", "id": 3, "result": {"aborted": False}}
+    assert len(frames) == 3
+    assert "SidecarHostTaskCrashError" in under_test.log.text()
+    assert "Traceback" not in under_test.log.text()
+    assert "secret detail" not in json.dumps(frames) + under_test.log.text()

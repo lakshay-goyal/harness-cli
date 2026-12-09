@@ -146,8 +146,21 @@ async def upstream_failure_outcome(run: AgentRun, result: AgentRunResult, sdk_fa
     """Emits one error event and answers -32003 with the SDK's failure (R16)."""
     message = upstream_error_message(type(sdk_failure).__name__, str(sdk_failure))
     run.services.logger.warning("run failed in the SDK: %s", type(sdk_failure).__name__)
-    await run.send_event(EVENT_ERROR, {"message": message, "code": UPSTREAM_ERROR_CODE_NAME})
+    try:
+        await run.send_event(EVENT_ERROR, {"message": message, "code": UPSTREAM_ERROR_CODE_NAME})
+    except asyncio.CancelledError:
+        # The run was stopped while its error event was being sent; run_agent must still answer (R20, R22, R23).
+        return stopped_while_finishing_outcome(run)
     return RunOutcome(result, RpcError(ERROR_CODE_UPSTREAM_SDK, message, result))
+
+
+def stopped_while_finishing_outcome(run: AgentRun) -> RunOutcome:
+    """The answer of a run that was cancelled after the SDK was done: the stop reason of the abort (R14)."""
+    if run.handle.abort_reason == "":
+        run.handle.abort_reason = ABORT_REASON_SHUTDOWN
+    run.run_state.abort_reason = run.handle.abort_reason
+    result = to_agent_run_result(run.result_message, run.run_state)
+    return RunOutcome(result, error_for_stop_reason(run, result))
 
 
 def upstream_error_message(error_type: str, error_text: str) -> str:

@@ -103,6 +103,24 @@ def test_parse_frame_rejects_bad_ids_non_json_numbers_and_deep_nesting(case_name
     assert frame.error.code == expected_code, case_name
 
 
+# T32 (F04 review): a response from Forge is never answered, even when it is malformed.
+@pytest.mark.parametrize(
+    "case_name, line, expected_request_id, expected_error",
+    [
+        ("error code not an integer", '{"jsonrpc":"2.0","id":3,"error":{"code":"x"}}', 3, RpcError(-32603, "malformed error object")),
+        ("error not an object", '{"jsonrpc":"2.0","id":3,"error":"boom"}', 3, RpcError(-32603, "malformed error object")),
+        ("error with a null id", '{"jsonrpc":"2.0","id":null,"error":{"code":-32700,"message":"parse error"}}', None, None),
+        ("result with a bool id", '{"jsonrpc":"2.0","id":true,"result":{}}', None, None),
+    ],
+)
+def test_parse_frame_keeps_malformed_responses_as_responses(case_name, line, expected_request_id, expected_error):
+    frame = parse_frame(line)
+
+    assert frame.kind == "response", case_name
+    assert frame.request_id == expected_request_id, case_name
+    assert frame.error == expected_error, case_name
+
+
 # T33
 def test_frame_builders_write_jsonrpc_envelopes():
     error_codes = [
