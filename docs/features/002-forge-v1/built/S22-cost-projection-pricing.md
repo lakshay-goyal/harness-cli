@@ -36,9 +36,7 @@ go test ./internal/assets/... ./internal/services/... ./internal/services/lintru
 The CLI path (`forge lint` with L0-08) is wired and e2e tested by wire-wave-3 (T19).
 
 ## Checks
-See the result of the feature-execute stage. Known problem: `go vet` rejects line 31 of
-`internal/assets/pricing_assets_test.go` (`x != Const || x != 1`, where the constant is 1), so `make vet`,
-`make test`, `make test-race` and `make cover` fail until that test line is fixed (a test-stage fix).
+The vet failure in `internal/assets/pricing_assets_test.go` is fixed: the schema-version check is two plain checks.
 
 ## Decisions made while building
 - The projection window is `[now, now + 720h)`: the cron package counts `(from, until]`, so both ends move back one
@@ -46,3 +44,6 @@ See the result of the feature-execute stage. Known problem: `go vet` rejects lin
 - `priceNodeForMonth` also takes the node index (it is needed for the `nodes[i]` key of blank ids).
 - The stale-price warning in L0-08 states 365 days as a constant, because `CostProjection` does not carry the period.
 - The rule's helper is named `costNodePath` because `nodePath(index)` already exists in the package.
+- `countRunsPerMonth` also returns the loaded `*time.Location` (instead of `startAssumptions` loading the zone a second time and ignoring the error).
+- L0-08 compares whole cents with `cost*100 > budget*80` (`costBudgetWarningPercent`) instead of a 0.8 float ratio, to avoid float error.
+- Non-spec helpers in package services carry a `cost` prefix so parallel specs cannot clash.
