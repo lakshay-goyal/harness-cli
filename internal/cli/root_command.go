@@ -34,6 +34,16 @@ func NewRootCommand(application *app.App) *cobra.Command {
 		newDesignCommand(application.DesignService),
 		newDiffCommand(application.DesignService),
 		newSimulateCommand(application.SimulationService),
+		newBuildCommand(application.BuildService),
+		newAcceptCommand(application.AcceptanceService),
+		newReportCommand(application.ReportRenderService),
+		newDeployCommand(application.DeployService),
+		newUndeployCommand(application.DeployService),
+		newRunsCommand(application.RunQueryService, application.DeployService), // adds "start"
+		newLogsCommand(application.RunQueryService),
+		newApprovalsCommand(application.ApprovalService),
+		newApproveCommand(application.DeployService),
+		newRejectCommand(application.DeployService),
 	)
 
 	return rootCommand

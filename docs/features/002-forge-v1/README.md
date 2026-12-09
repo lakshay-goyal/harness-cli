@@ -27,6 +27,8 @@ Wave 4 is wired (S36): `forge intake`, `forge intent sign` and `forge compile` a
 
 Wave 5 is wired (S45): `forge gaps` (with `decide`), `forge design` (with `pick`), `forge diff` and `forge simulate` are available. The App also holds the test-generation, LLM-eval, trajectory-eval, L1 runner and edge-test services for `forge build` and `forge verify`.
 
+Wave 6 is wired (S53): `forge build`, `forge accept`, `forge report`, `forge deploy`, `forge undeploy`, `forge runs` (with `start`), `forge logs`, `forge approvals`, `forge approve` and `forge reject` are available. The App also holds the traceability, holistic judge and spec diff services for `forge verify`. Rows that need a built x-posting project are blocked, see `built/S53-wire-wave-6.md`.
+
 `make test-runtime` (changed by wire-wave-3) now runs every `*.test.ts` under `internal/assets/typescript`, not only `runtime/`.
 
 ## Stages
