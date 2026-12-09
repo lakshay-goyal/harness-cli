@@ -1,0 +1,7 @@
+{"type":"object","additionalProperties":false,"required":["findings"],
+ "properties":{"findings":{"type":"array","maxItems":50,"items":{
+   "type":"object","additionalProperties":false,"required":["severity","node","problem","fix"],
+   "properties":{"severity":{"type":"string","enum":["block","major","minor"]},
+                 "node":{"type":"string","maxLength":64},
+                 "problem":{"type":"string","minLength":1,"maxLength":1000},
+                 "fix":{"type":"string","minLength":1,"maxLength":1000}}}}}}
