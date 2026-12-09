@@ -179,21 +179,21 @@ func (service *holisticJudgeService) JudgeSimulation(ctx context.Context, simula
 		return HolisticJudgeOutcome{}, err
 	}
 	if err := ctx.Err(); err != nil {
-		return HolisticJudgeOutcome{}, err
+		return HolisticJudgeOutcome{}, service.logHolisticJudgeStopped(simulationRunID, err)
 	}
 	// 2. Load what the judge may see: the intent, the gaps and the simulation output (R02, R05, R06).
 	inputs, err := service.loadJudgeInputs(simulationRunID)
 	if err != nil {
-		return HolisticJudgeOutcome{}, err
+		return HolisticJudgeOutcome{}, service.logHolisticJudgeStopped(simulationRunID, err)
 	}
 	// 3. The judge needs a completed simulation of this very run (R04).
 	if err := guardSimulationCanBeJudged(simulationRunID, inputs.simulation.Summary); err != nil {
-		return HolisticJudgeOutcome{}, err
+		return HolisticJudgeOutcome{}, service.logHolisticJudgeStopped(simulationRunID, err)
 	}
 	// 4. Load the human labels. They are compared after the verdict and never shown to the judge (D03).
 	humanLabels, err := service.humanLabelSource.FindHumanLabels(simulationRunID)
 	if err != nil {
-		return HolisticJudgeOutcome{}, err
+		return HolisticJudgeOutcome{}, service.logHolisticJudgeStopped(simulationRunID, err)
 	}
 	// 5. Without success criteria there is nothing to judge (R03).
 	if len(inputs.intent.SuccessCriteria) == 0 {
@@ -203,7 +203,7 @@ func (service *holisticJudgeService) JudgeSimulation(ctx context.Context, simula
 	inputs.selectedLedgerLines = selectLedgerLines(len(inputs.simulation.Ledger), labelledLedgerLines(humanLabels))
 	request, err := service.newHolisticJudgeRequest(inputs)
 	if err != nil {
-		return HolisticJudgeOutcome{}, err
+		return HolisticJudgeOutcome{}, service.logHolisticJudgeStopped(simulationRunID, err)
 	}
 	// 7. Ask the judge, retrying infrastructure failures and invalid verdicts (R11–R15).
 	judgeRun := service.askHolisticJudge(ctx, request, holisticCriterionIDs(inputs.intent), holisticMaterialOutputIDs(inputs))
@@ -650,6 +650,26 @@ func (service *holisticJudgeService) logHolisticJudgeFinished(simulationRunID st
 	}
 	service.logger.Info("holistic judge finished", "simulation_run_id", simulationRunID, "judge_run_id", judgeRun.judgeRunID,
 		"status", status, "attempts", len(judgeRun.attempts), "fell_back", judgeRun.lastResult.FellBack, "model_family", judgeRun.lastResult.ModelFamily)
+}
+
+// logHolisticJudgeStopped logs the summary line for a call that ended before the judge was asked, and returns
+// the same error (R21). The status is the error's code, "cancelled" for a cancellation, or "error".
+func (service *holisticJudgeService) logHolisticJudgeStopped(simulationRunID string, err error) error {
+	service.logger.Info("holistic judge finished", "simulation_run_id", simulationRunID, "judge_run_id", "",
+		"status", holisticStoppedStatus(err), "attempts", 0, "fell_back", false, "model_family", "")
+	return err
+}
+
+// holisticStoppedStatus is the status logged for a call that stopped early.
+func holisticStoppedStatus(err error) string {
+	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		return holisticRunCancelled
+	}
+	var errorCoder apperrors.ErrorCoder
+	if errors.As(err, &errorCoder) {
+		return errorCoder.ErrorCode()
+	}
+	return holisticRunError
 }
 
 // logHolisticFailure logs a failure and returns the same error, so a caller can log and return in one line.

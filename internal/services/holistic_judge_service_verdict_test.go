@@ -395,6 +395,12 @@ func TestJudgeHumanAgreementCountsOnlyComparedLabels(t *testing.T) {
 			expectedAgreement: map[string]any{"compared": float64(8), "both_accept": float64(5), "both_reject": float64(2), "judge_accept_human_reject": float64(1), "judge_reject_human_accept": float64(0), "value": 0.88},
 		},
 		{
+			name: "each cell of the 2x2 table counts once", ledgerCount: 4,
+			ratings: holisticRatings(4, map[int]bool{2: true, 4: true}), labels: holisticLabels(4, map[int]bool{2: true, 3: true}),
+			expectedValue: holisticFloat(0.5), expectedNote: "judge–human agreement 0.50 over 4 labelled outputs",
+			expectedAgreement: map[string]any{"compared": float64(4), "both_accept": float64(1), "both_reject": float64(1), "judge_accept_human_reject": float64(1), "judge_reject_human_accept": float64(1), "value": 0.5},
+		},
+		{
 			name: "no labels", ledgerCount: 3, ratings: holisticRatings(3, nil), labels: nil,
 			expectedNote:      holisticNoAgreementNote,
 			expectedAgreement: map[string]any{"compared": float64(0), "both_accept": float64(0), "both_reject": float64(0), "judge_accept_human_reject": float64(0), "judge_reject_human_accept": float64(0), "value": nil},
