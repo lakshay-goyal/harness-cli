@@ -311,6 +311,8 @@ func TestRecordVersionRefusesReportThatDidNotPass(t *testing.T) {
 	}{
 		{name: "E07 not JSON", data: []byte("not json {")},
 		{name: "unknown schema version", data: []byte(`{"schema_version": 9, "verdict": "pass", "layers": {}}`)},
+		{name: "created_at is not a time", data: []byte(`{"schema_version": 1, "created_at": "yesterday", "verdict": "pass", "layers": {}}`)},
+		{name: "created_at is a number", data: []byte(`{"schema_version": 1, "created_at": 5, "verdict": "pass", "layers": {}}`)},
 	}
 	for _, testCase := range invalidReports {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -328,6 +330,9 @@ func TestRecordVersionRefusesReportThatDidNotPass(t *testing.T) {
 			}
 			if !harness.forgeFileExists("versions/v1.0.0/report.json") {
 				t.Error("expected the copies to be written before the check (E07)")
+			}
+			if strings.Contains(harness.logBuffer.String(), "reading the version store failed") {
+				t.Error("expected a bad report not to be logged as a storage failure")
 			}
 			if harness.forgeFileExists("versions/index.json") || harness.forgeFileExists("versions/v1.0.0/meta.json") {
 				t.Error("expected no index.json and no meta.json")
@@ -592,6 +597,8 @@ func TestVersionServiceRejectsDamagedStoreFiles(t *testing.T) {
 			wantCode: "version_store_corrupt", wantPath: "versions/v1.0.0/meta.json"},
 		{name: "meta schema 2", damagedPath: "versions/v1.0.0/meta.json", damagedContent: `{"schema_version": 2, "version": "v1.0.0"}`, methods: []string{"history", "rollback"},
 			wantCode: "version_store_corrupt", wantPath: "versions/v1.0.0/meta.json", wantReason: "schema_version 2 is not supported (want 1)"},
+		{name: "meta names another version", damagedPath: "versions/v1.0.0/meta.json", damagedContent: `{"schema_version": 1, "version": "v9.9.9"}`, methods: []string{"history", "rollback"},
+			wantCode: "version_store_corrupt", wantPath: "versions/v1.0.0/meta.json", wantReason: `it names version "v9.9.9"`},
 		{name: "index unreadable", failingReadPath: "versions/index.json", methods: allMethods, wantCode: "version_store_load_failed"},
 		{name: "live unreadable", failingReadPath: "versions/live.json", methods: allMethods, wantCode: "version_store_load_failed"},
 	}
@@ -856,6 +863,27 @@ func TestVersionServiceRejectsLivePointerToUnknownVersion(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("a change names a version not in the index", func(t *testing.T) {
+		harness := newVersionTestHarness(t)
+		harness.seedPromotedVersions(t, 2)
+		pointer := harness.livePointer(t)
+		pointer.Changes[0].ToVersion = "v9.9.9"
+		harness.writeForgeFile(t, "versions/live.json", versionTestJSON(t, pointer))
+
+		_, historyError := harness.service.History()
+		_, rollbackError := harness.service.Rollback(RollbackRequest{Cause: models.RollbackCauseUser})
+
+		for _, err := range []error{historyError, rollbackError} {
+			var corruptError *apperrors.ErrVersionStoreCorrupt
+			if !errors.As(err, &corruptError) || corruptError.Path != "versions/live.json" || !strings.Contains(corruptError.Reason, "v9.9.9") {
+				t.Errorf("expected ErrVersionStoreCorrupt for versions/live.json naming v9.9.9, got %v", err)
+			}
+		}
+		if len(harness.forgeStore.writtenPaths) != 0 {
+			t.Errorf("expected no write, got %v", harness.forgeStore.writtenPaths)
+		}
+	})
 }
 
 // T42 (R11; finder E30): when the live parent's stored spec is gone, the record fails with a typed error and writes
@@ -1036,6 +1064,33 @@ func TestPromoteFailsClosedWhenAStoredReportIsDamaged(t *testing.T) {
 			t.Errorf("expected exit 1 and live.json unchanged, got %d", apperrors.ExitCodeFor(err))
 		}
 	})
+
+	badLiveReports := []struct {
+		name string
+		data []byte
+	}{
+		{name: "live report created_at is not a time", data: []byte(`{"schema_version": 1, "created_at": "yesterday", "verdict": "pass", "layers": {}}`)},
+		{name: "live report created_at is a number", data: []byte(`{"schema_version": 1, "created_at": 5, "verdict": "pass", "layers": {}}`)},
+	}
+	for _, testCase := range badLiveReports {
+		t.Run(testCase.name, func(t *testing.T) {
+			harness := newVersionTestHarness(t)
+			harness.seedPromotedVersions(t, 1)
+			harness.recordVersion(t, models.WorkflowVersionBumpMinor, models.VersionTriggerUserRequest)
+			harness.writeForgeFile(t, "versions/v1.0.0/report.json", testCase.data)
+			liveBytesBefore := harness.readForgeFile(t, "versions/live.json")
+
+			_, err := harness.service.Promote(PromoteRequest{Version: "v1.1.0", Evidence: promotionGoodEvidence()})
+
+			var corruptError *apperrors.ErrVersionCorrupt
+			if !errors.As(err, &corruptError) || corruptError.Version != "v1.0.0" || corruptError.Path != "report.json" {
+				t.Fatalf("expected ErrVersionCorrupt for v1.0.0 report.json, got %v", err)
+			}
+			if apperrors.ExitCodeFor(err) != apperrors.ExitCodeInternalError || !bytes.Equal(harness.readForgeFile(t, "versions/live.json"), liveBytesBefore) {
+				t.Errorf("expected exit 1 and live.json unchanged, got %d", apperrors.ExitCodeFor(err))
+			}
+		})
+	}
 
 	t.Run("live report missing", func(t *testing.T) {
 		harness := newVersionTestHarness(t)
@@ -1400,6 +1455,93 @@ func TestRollbackWriteFailureKeepsOldPointer(t *testing.T) {
 	}
 	if !bytes.Equal(harness.readForgeFile(t, "versions/live.json"), liveBytesBefore) {
 		t.Error("expected the old pointer to stay")
+	}
+}
+
+// T22/T46 (R14, R20): when live.json cannot be written the promotion is ErrSavingVersion and the old pointer stays.
+func TestPromoteWriteFailureKeepsOldPointer(t *testing.T) {
+	harness := newVersionTestHarness(t)
+	harness.seedPromotedVersions(t, 1)
+	harness.recordVersion(t, models.WorkflowVersionBumpMinor, models.VersionTriggerUserRequest)
+	liveBytesBefore := harness.readForgeFile(t, "versions/live.json")
+	harness.forgeStore.failingWritePath = "versions/live.json"
+
+	_, err := harness.service.Promote(PromoteRequest{Version: "v1.1.0", Evidence: promotionGoodEvidence()})
+
+	var savingError *apperrors.ErrSavingVersion
+	if !errors.As(err, &savingError) || !errors.Is(err, testutil.ErrDiskFull) {
+		t.Fatalf("expected ErrSavingVersion keeping the disk error, got %v", err)
+	}
+	if apperrors.ExitCodeFor(err) != apperrors.ExitCodeInternalError {
+		t.Errorf("expected exit code 1, got %d", apperrors.ExitCodeFor(err))
+	}
+	if !bytes.Equal(harness.readForgeFile(t, "versions/live.json"), liveBytesBefore) {
+		t.Error("expected the old pointer to stay")
+	}
+}
+
+// T20/T28 (R14, R25): a storage failure while reading a stored version file is ErrLoadingVersionStore keeping the
+// cause and logged at error level, never blamed on the file's bytes; live.json and meta.json are not written.
+func TestVersionServiceStoreReadFailuresAreLoadingErrors(t *testing.T) {
+	testCases := []struct {
+		name            string
+		seedCount       int
+		recordCandidate bool
+		failingReadPath string
+		method          string
+	}{
+		{name: "record: meta.json existence check", failingReadPath: "versions/v1.0.0/meta.json", method: "record first"},
+		{name: "record: stored report.json", failingReadPath: "versions/v1.0.0/report.json", method: "record first"},
+		{name: "record: diff.json read-back", seedCount: 1, failingReadPath: "versions/v1.1.0/diff.json", method: "record minor"},
+		{name: "promote: live version's report.json", seedCount: 1, recordCandidate: true, failingReadPath: "versions/v1.0.0/report.json", method: "promote"},
+		{name: "promote: a listed file", seedCount: 1, recordCandidate: true, failingReadPath: "versions/v1.1.0/prompts/draft.md", method: "promote"},
+		{name: "rollback: a listed file", seedCount: 3, failingReadPath: "versions/v1.1.0/spec.yaml", method: "rollback"},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			harness := newVersionTestHarness(t)
+			if testCase.seedCount > 0 {
+				harness.seedPromotedVersions(t, testCase.seedCount)
+			}
+			if testCase.recordCandidate {
+				harness.recordVersion(t, models.WorkflowVersionBumpMinor, models.VersionTriggerUserRequest)
+				harness.resetRecording()
+			}
+			harness.forgeStore.failingReadPath = testCase.failingReadPath
+
+			err := versionTestCallReadFailureMethod(harness, testCase.method)
+
+			versionTestRequireCode(t, err, "version_store_load_failed", apperrors.ExitCodeInternalError)
+			if !errors.Is(err, testutil.ErrDiskFull) {
+				t.Errorf("expected the disk error kept, got %v", err)
+			}
+			if !strings.Contains(harness.logBuffer.String(), `"level":"ERROR"`) {
+				t.Error("expected an error-level log line")
+			}
+			for _, writtenPath := range harness.forgeStore.writtenPaths {
+				if writtenPath == "versions/live.json" || strings.HasSuffix(writtenPath, "/meta.json") {
+					t.Errorf("expected no live.json or meta.json write, got %s", writtenPath)
+				}
+			}
+		})
+	}
+}
+
+// versionTestCallReadFailureMethod runs one service call for TestVersionServiceStoreReadFailuresAreLoadingErrors.
+func versionTestCallReadFailureMethod(harness *versionTestHarness, method string) error {
+	switch method {
+	case "record first":
+		_, err := harness.service.RecordVersion(versionTestRecordRequest(models.WorkflowVersionBumpInitial, models.VersionTriggerInitial))
+		return err
+	case "record minor":
+		_, err := harness.service.RecordVersion(versionTestRecordRequest(models.WorkflowVersionBumpMinor, models.VersionTriggerUserRequest))
+		return err
+	case "promote":
+		_, err := harness.service.Promote(PromoteRequest{Version: "v1.1.0", Evidence: promotionGoodEvidence()})
+		return err
+	default:
+		_, err := harness.service.Rollback(RollbackRequest{Cause: models.RollbackCauseUser})
+		return err
 	}
 }
 

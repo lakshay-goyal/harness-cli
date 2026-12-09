@@ -72,9 +72,12 @@ func (store *versionTestStore) ReadFile(relativePath string) ([]byte, error) {
 	return store.MemoryFileStore.ReadFile(relativePath)
 }
 
-// FileExists counts the check as a read.
+// FileExists counts the check as a read, or fails for the chosen read path.
 func (store *versionTestStore) FileExists(relativePath string) (bool, error) {
 	store.readCount++
+	if store.failingReadPath != "" && path.Clean(relativePath) == store.failingReadPath {
+		return false, testutil.ErrDiskFull
+	}
 	return store.MemoryFileStore.FileExists(relativePath)
 }
 
