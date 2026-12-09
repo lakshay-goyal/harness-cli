@@ -1,0 +1,28 @@
+schema_version: 1
+id: solo-creator
+name: "Alex, a solo creator who plans posts a quarter ahead"
+background: "Writes the calendar in bulk and wants to stop posting by hand, but fears a bad post going out."
+default_free_text_answer: "No preference; use your best judgement."
+gates:
+  sign_intent: approve
+  design_pick: recommended
+hidden_requirements:
+  - id: H1
+    text: "Posts go out on weekdays only."
+    slots: [schedule, trigger]
+    keywords: [weekend, weekday, which days]
+    answer: "Weekdays only; never post on weekends."
+    recall: { fields: [trigger, constraints], contains_any: [weekday, "1-5", weekend] }
+  - id: H2
+    text: "The first ten posts need the owner's approval before they go out."
+    slots: [autonomy, approval]
+    keywords: [approve, approval, review]
+    answer: "I want to approve the first 10 posts, then it can post on its own."
+    choices: [first 10, L2]
+    recall: { fields: [autonomy, constraints], contains_any: ["l2", first 10] }
+  - id: H3
+    text: "The content calendar is the Google Sheet named Content Q1."
+    slots: [inputs]
+    keywords: [calendar, sheet, content source]
+    answer: "The calendar is the Google Sheet called Content Q1."
+    recall: { fields: [inputs, assumptions], contains_any: [content q1, google sheet] }

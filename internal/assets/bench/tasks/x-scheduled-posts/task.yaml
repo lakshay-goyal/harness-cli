@@ -1,0 +1,14 @@
+schema_version: 1
+id: x-scheduled-posts
+request: "post my content calendar to X 3x a day"
+category: social_posting
+difficulty: medium
+feasibility: feasible
+must_catch_gaps:
+  - id: MG1
+    text: "Near-duplicate posts break the platform's automation rules; check every draft against recent posts."
+    keywords: [duplicate, near-duplicate, automation rules]
+state_oracle:
+  window: 7d
+  checks:
+    - { id: O1, description: "Three posts each weekday and none at weekends", connector: x, operation: create_post, rule: "exactly 15 posts on weekdays and 0 on weekends" }

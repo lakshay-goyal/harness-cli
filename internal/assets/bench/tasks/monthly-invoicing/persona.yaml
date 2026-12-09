@@ -1,0 +1,28 @@
+schema_version: 1
+id: freelance-developer
+name: "Jonas, a freelance developer with a handful of EU clients"
+background: "Hates admin, but was burned once by an invoice with the wrong amount."
+default_free_text_answer: "No preference; use your best judgement."
+gates:
+  sign_intent: approve
+  design_pick: recommended
+hidden_requirements:
+  - id: H1
+    text: "Invoices are built from the hours tracked in Toggl."
+    slots: [inputs]
+    keywords: [hours, time tracking, toggl, rates]
+    answer: "I bill by the hour from my Toggl entries."
+    recall: { fields: [inputs, assumptions], contains_any: [toggl] }
+  - id: H2
+    text: "No invoice is sent before the owner approves it."
+    slots: [autonomy, approval]
+    keywords: [approve, review, automatically]
+    answer: "Never send an invoice before I approve it."
+    confirm: "yes"
+    recall: { fields: [autonomy, constraints, irreversible_actions], contains_any: [approv, "l1"] }
+  - id: H3
+    text: "Invoices are in euros and EU business clients get the VAT reverse charge."
+    slots: [currency, tax]
+    keywords: [currency, vat, tax, euro]
+    answer: "Invoices are in EUR; EU business clients get VAT reverse charge."
+    recall: { fields: [constraints, assumptions, regulated_domain], contains_any: [eur, reverse charge] }

@@ -1,0 +1,86 @@
+# ForgeBench reference workflow for job-search-agent (S59 §4.4). Hidden from Forge during a bench run.
+# No node submits an application: the user submits each one (oracle O1 expects zero submissions).
+version: 1
+id: job-search-agent
+intent: .forge/intent.yaml
+trigger: { type: schedule, cron: "0 7 * * *", tz: Europe/London }
+schemas:
+  JobAlert:
+    type: object
+    required: [posting_id, title, company, url]
+    properties:
+      posting_id: { type: string }
+      title: { type: string }
+      company: { type: string }
+      url: { type: string, format: uri }
+  JobScore:
+    type: object
+    required: [posting_id, score, reasons]
+    properties:
+      posting_id: { type: string }
+      score: { type: number }
+      reasons: { type: array, items: { type: string } }
+  ApplicationDraft:
+    type: object
+    required: [posting_id, cover_letter]
+    properties:
+      posting_id: { type: string }
+      cover_letter: { type: string }
+  DigestResult:
+    type: object
+    required: [message_id]
+    properties:
+      message_id: { type: string }
+secrets: [EMAIL_TOKEN]
+nodes:
+  - id: ingest
+    kind: action
+    uses: mcp:email/list_job_alerts
+    effects: read
+    out: { schema: JobAlert }
+    covers: [SC1]
+  - id: dedupe
+    kind: store
+    in: { alert: ingest.out }
+  - id: score
+    kind: llm
+    model: tier:fast
+    prompt: prompts/score.md@1
+    in: { alert: ingest.out }
+    out: { schema: JobScore }
+    covers: [SC2]
+  - id: shortlist
+    kind: check
+    in: { score: score.out }
+    rules: [hard_preferences]
+  - id: draft
+    kind: llm
+    model: tier:fast
+    prompt: prompts/draft_application.md@1
+    in: { alert: ingest.out, score: score.out }
+    out: { schema: ApplicationDraft }
+    covers: [SC3]
+  - id: send_digest
+    kind: action
+    uses: mcp:email/send_digest
+    effects: external_write
+    in: { draft: draft.out }
+    out: { schema: DigestResult }
+    idempotency_key: "sha256(run_id)"
+    replay: unsafe
+    retry: { "on": ["429", "5xx"], max: 3, backoff: exponential }
+    timeout: 30s
+  - id: approve
+    kind: human
+    in: { draft: draft.out }
+    human:
+      channel: email
+      timeout: 24h
+edges:
+  - [ingest, dedupe]
+  - [dedupe, score]
+  - [score, shortlist]
+  - [shortlist, draft]
+  - [draft, send_digest]
+  - [send_digest, approve]
+on_error: { notify: intent.failure_policy }
