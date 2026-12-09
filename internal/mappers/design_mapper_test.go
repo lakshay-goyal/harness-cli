@@ -134,6 +134,17 @@ func TestDesignMapperCopiesTheVariantSummaryFields(t *testing.T) {
 	}
 }
 
+// §4.8: the variant line after the letter and style, shared by the design table and the pick question.
+func TestDesignMapperWritesTheVariantLineText(t *testing.T) {
+	summary := ToVariantSummaryDTO(designMapperTestVariant())
+
+	lineText := ToVariantLineText(summary)
+
+	if lineText != "score 0.88  $2.10/mo  ~15 approvals/wk  lint pass  review pass" {
+		t.Errorf("unexpected variant line %q", lineText)
+	}
+}
+
 // T39 (R24, §4.9): the design result, pick result and diff DTOs; diff criteria come from the left in S33 order, missing ones are null.
 func TestDesignMapperBuildsResultPickAndDiffDTOs(t *testing.T) {
 	pickedOutcome := models.DesignOutcome{DesignRunID: "run-1", Variants: []models.DesignVariant{designMapperTestVariant()}, Recommended: "b", Picked: "b"}

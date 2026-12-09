@@ -153,8 +153,7 @@ func chooseDesignPrompter(command *cobra.Command, noPick bool, answersPath strin
 func printDesignResultText(output io.Writer, resultDTO dtos.DesignResultDTO) {
 	fmt.Fprintf(output, "design · %d variants · run %s\n", len(resultDTO.Variants), resultDTO.DesignRunID)
 	for _, summary := range resultDTO.Variants {
-		fmt.Fprintf(output, "  %s %-12s score %.2f  %s  %s  lint %s  review %s\n",
-			summary.Letter, summary.Style, summary.Score, summary.CostText, summary.ApprovalsText, summary.LintText, summary.ReviewText)
+		fmt.Fprintf(output, "  %s %-12s %s\n", summary.Letter, summary.Style, mappers.ToVariantLineText(summary))
 	}
 	if resultDTO.Recommended != "" {
 		fmt.Fprintf(output, "recommended: %s\n", resultDTO.Recommended)

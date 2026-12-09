@@ -129,7 +129,7 @@ func TestProposeVariantsPassesTypedLoadErrorsThroughAndBlocksThePhase(t *testing
 			_, err := harness.newService().ProposeVariants(context.Background(), 3)
 
 			assertExitCodeAndErrorCode(t, err, testCase.exitCode, testCase.errorCode)
-			designRequireBlockedWithCode(t, harness.phaseService, testCase.errorCode)
+			designRequireBlockedBeforeRunWithCode(t, harness.phaseService, testCase.errorCode)
 			if len(harness.coreAdapter.requests) != 0 {
 				t.Errorf("expected no core call, got %d", len(harness.coreAdapter.requests))
 			}
@@ -171,7 +171,7 @@ func TestProposeVariantsReturnsProfileErrorsUnchanged(t *testing.T) {
 			if len(harness.coreAdapter.requests) != 0 {
 				t.Errorf("expected no core call")
 			}
-			designRequireBlockedWithCode(t, harness.phaseService, testCase.errorCode)
+			designRequireBlockedBeforeRunWithCode(t, harness.phaseService, testCase.errorCode)
 		})
 	}
 }
@@ -207,7 +207,7 @@ func TestProposeVariantsFailsWithDesignInternalWhenTheRandomSourceFails(t *testi
 			if len(harness.coreAdapter.requests) != 0 {
 				t.Errorf("expected no core call")
 			}
-			designRequireBlockedWithCode(t, harness.phaseService, "design_internal")
+			designRequireBlockedBeforeRunWithCode(t, harness.phaseService, "design_internal")
 		})
 	}
 }
@@ -668,7 +668,7 @@ func TestProposeVariantsReportsCorruptOrUnreadableResearchFiles(t *testing.T) {
 			if len(harness.coreAdapter.requests) != 0 {
 				t.Errorf("expected no core call")
 			}
-			designRequireBlockedWithCode(t, harness.phaseService, testCase.errorCode)
+			designRequireBlockedBeforeRunWithCode(t, harness.phaseService, testCase.errorCode)
 		})
 	}
 }

@@ -25,20 +25,24 @@ the pick is the `variant_picked` gate and copies the variant's spec to `.forge/s
   functions `ProposeVariants`, `RunDesign`, `PickVariant`, `DiffVariants`, and their helpers below them in call order
   (inputs, run id, prompts, proposal check and repair, lint/review/cost/score, pick question, variant loading, diff).
 - `internal/services/design_service_guards.go`: count, letter, different letters, pickable, some pickable, unchanged hash.
-- `internal/dtos/design_dto.go`, `internal/mappers/design_mapper.go`: table texts (cost, approvals, lint, review), pick and diff DTOs.
+- `internal/dtos/design_dto.go`, `internal/mappers/design_mapper.go`: table texts (cost, approvals, lint, review), the variant
+  line shared by the table and the pick question (`ToVariantLineText`), pick and diff DTOs. When nothing is pickable the
+  text output ends after the table: no `recommended:` line and no `pick one with` hint.
 - `internal/cli/design_command.go`, `internal/cli/diff_command.go`.
 
 **Rules**
 - Count 2 or 3, checked before `StartPhase(design)`; a `StartPhase` error comes back unchanged and nothing is touched.
 - After `StartPhase` every failure blocks the design phase with `design run <run id> failed: <error code>` and returns the
-  original error (a failing `BlockPhase` is logged only).
+  original error (a failing `BlockPhase` is logged only). A failure before the run id exists (inputs, profile, random
+  source) uses `design run failed: <error code>`.
 - Every old file of `a`, `b` and `c` is deleted before the first agent call. Run id: `run-<UTC yyyymmddThhmmss>-<6 hex>`.
 - Prompts quote every file or model value as `json.Marshal` output inside `<data name="…">` blocks; the lint rule list is sorted by id.
 - Proposal problems use the exact §4.5 texts; text fields are counted in runes after trimming, control characters are refused.
+  An edge without exactly two entries is the problem `spec: edges[<i>]: must have exactly 2 entries`.
 - A failed lint is kept (`lint.json` `passed: false`) and the run goes on; other lint, review and cost errors stop the run.
   Cost that cannot be projected is `cost unknown` (nil projection to scoring).
 - `variant.json` is written last; a variant without it is "not found".
-- Pick order: letter, the four JSON files (missing → exit 3, corrupt → exit 2), `spec.yaml` (missing → exit 3),
+- Pick order: letter, the four JSON files (missing → exit 3, corrupt → exit 2, unreadable → exit 1), `spec.yaml` (missing → exit 3),
   hash equal to record and review (exit 4), lint passed (exit 6); then gate → `spec.yaml` → complete phase.
 - Logs carry only run ids, letters, counts, hashes and error codes.
 

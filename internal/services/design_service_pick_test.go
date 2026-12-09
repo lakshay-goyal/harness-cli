@@ -3,6 +3,7 @@ package services
 import (
 	"context"
 	"errors"
+	"io/fs"
 	"strings"
 	"testing"
 
@@ -409,6 +410,42 @@ func TestPickVariantReportsAMissingOrCorruptVariantSpec(t *testing.T) {
 			requireExitCode(t, err, testCase.exitCode)
 			if testCase.exitCode == apperrors.ExitCodeNotFound {
 				designRequirePathInError(t, err, "variants/b/spec.yaml")
+			}
+			designRequireNothingPicked(t, harness)
+		})
+	}
+}
+
+// §4.8: any other failure while loading a variant file is ErrLoadingVariant (exit 1) naming the file, and nothing is picked.
+func TestPickVariantReturnsLoadingVariantForAnUnreadableVariantFile(t *testing.T) {
+	testCases := []struct {
+		name         string
+		arrange      func(harness *designTestHarness)
+		expectedPath string
+	}{
+		{name: "lint.json unreadable", arrange: func(harness *designTestHarness) {
+			harness.fileStore.readErrors["variants/b/lint.json"] = fs.ErrPermission
+		}, expectedPath: "variants/b/lint.json"},
+		{name: "spec.yaml existence check fails", arrange: func(harness *designTestHarness) {
+			harness.fileStore.existsErrors["variants/b/spec.yaml"] = fs.ErrPermission
+		}, expectedPath: "variants/b/spec.yaml"},
+	}
+
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			harness := newDesignTestHarness(t)
+			designSaveThreeVariants(t, harness)
+			testCase.arrange(harness)
+
+			err := harness.newService().PickVariant(models.VariantLetterB)
+
+			assertExitCodeAndErrorCode(t, err, apperrors.ExitCodeInternalError, "variant_load_failed")
+			var loadingError *apperrors.ErrLoadingVariant
+			if !errors.As(err, &loadingError) || loadingError.Path != testCase.expectedPath || loadingError.Letter != models.VariantLetterB {
+				t.Errorf("expected ErrLoadingVariant for b naming %s, got %v", testCase.expectedPath, err)
+			}
+			if !errors.Is(err, fs.ErrPermission) {
+				t.Errorf("expected the storage error to be wrapped, got %v", err)
 			}
 			designRequireNothingPicked(t, harness)
 		})
