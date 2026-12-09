@@ -124,6 +124,20 @@ func TestListBenchTaskIDsReturnsFoldersInByteOrder(t *testing.T) {
 	}
 }
 
+// T01b (R03, review F02): a missing task root is returned raw, so callers see fs.ErrNotExist and never an empty list.
+func TestListBenchTaskIDsReturnsAMissingRootAsNotExist(t *testing.T) {
+	repository := NewBenchTaskRepository(fstest.MapFS{}, benchTaskTestRoot)
+
+	taskIDs, err := repository.ListTaskIDs()
+
+	if !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("expected errors.Is(err, fs.ErrNotExist), got %v", err)
+	}
+	if taskIDs != nil {
+		t.Errorf("expected no task ids, got %v", taskIDs)
+	}
+}
+
 // T02 (R03, E02, E03): a badly named folder, or a folder without task.yaml, is an error naming that folder.
 func TestListBenchTaskIDsRejectsBadFolders(t *testing.T) {
 	testCases := []struct {
@@ -216,6 +230,9 @@ func TestFindBenchTaskRejectsUnsafeIDsAndReportsMissingTasks(t *testing.T) {
 			expectedReason := `task id "` + unsafeID + `" must match [a-z0-9][a-z0-9-]*`
 			if fileError.Reason != expectedReason {
 				t.Errorf("expected reason %q, got %q", expectedReason, fileError.Reason)
+			}
+			if fileError.Path != benchTaskTestRoot {
+				t.Errorf("expected the task root %q as the path, got %q", benchTaskTestRoot, fileError.Path)
 			}
 			if len(recordingFS.openedNames) != 0 {
 				t.Errorf("expected no file to be opened, got %v", recordingFS.openedNames)
@@ -444,6 +461,9 @@ func TestFindBenchTaskRejectsEveryIDOutsideTheFolderPattern(t *testing.T) {
 			expectedReason := `task id "` + unsafeID + `" must match [a-z0-9][a-z0-9-]*`
 			if fileError.Reason != expectedReason {
 				t.Errorf("expected reason %q, got %q", expectedReason, fileError.Reason)
+			}
+			if fileError.Path != benchTaskTestRoot {
+				t.Errorf("expected the task root %q as the path, got %q", benchTaskTestRoot, fileError.Path)
 			}
 			if len(recordingFS.openedNames) != 0 {
 				t.Errorf("expected no file to be opened, got %v", recordingFS.openedNames)

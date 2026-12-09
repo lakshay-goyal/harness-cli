@@ -10,8 +10,12 @@ import (
 	"harness_cli/internal/adapters"
 	"harness_cli/internal/apperrors"
 	"harness_cli/internal/models"
+	"harness_cli/internal/services"
 	"harness_cli/internal/testutil"
 )
+
+// The persona prompter must stay usable wherever a services.Prompter is expected (spec D06).
+var _ services.Prompter = (*adapters.PersonaPrompter)(nil)
 
 // personaTestRunID is the run id every persona prompter test uses.
 const personaTestRunID = "run-20261128T090000-bench01"
@@ -158,6 +162,8 @@ func TestNewPersonaPrompterRefusesAnInvalidPersona(t *testing.T) {
 func TestPersonaAnswersTouchedQuestionsByKind(t *testing.T) {
 	sharedChoicePersona := personaTestJobSearchPersona()
 	sharedChoicePersona.HiddenRequirements[2].Choices = []string{"remote"}
+	twoConfirmsPersona := personaTestJobSearchPersona()
+	twoConfirmsPersona.HiddenRequirements[0].Confirm = "no"
 	testCases := []struct {
 		name             string
 		persona          *models.Persona
@@ -189,6 +195,16 @@ func TestPersonaAnswersTouchedQuestionsByKind(t *testing.T) {
 			"multi choice with every accepted choice", personaTestJobSearchPersona(),
 			models.Question{ID: "q6", Slot: "autonomy", Kind: models.QuestionKindMultiChoice, Text: "Which modes are fine?", Options: []models.QuestionOption{{Value: "draft", Label: "Draft only"}, {Value: "L1"}, {Value: "L3"}}},
 			[]string{"draft", "L1"}, []string{"H2"},
+		},
+		{
+			"single choice touching two requirements takes the first one's choice", personaTestJobSearchPersona(),
+			models.Question{ID: "q7", Kind: models.QuestionKindSingleChoice, Text: "Which location and approval mode?", Options: personaTestOptions("remote", "L1")},
+			[]string{"remote"}, []string{"H1"},
+		},
+		{
+			"confirm touching two requirements takes the first one's confirm", twoConfirmsPersona,
+			models.Question{ID: "q8", Kind: models.QuestionKindConfirm, Text: "Should remote roles wait for your approval?"},
+			[]string{"no"}, []string{"H1"},
 		},
 	}
 	for _, testCase := range testCases {
@@ -330,6 +346,32 @@ func TestPersonaPassesInvalidQuestionErrorsThrough(t *testing.T) {
 	}
 	if len(sink.Events) != 0 {
 		t.Errorf("expected no events, got %d", len(sink.Events))
+	}
+}
+
+// T17b (R10, review F02): free-text answers that are too long once joined return ErrInvalidAnswer, record nothing and emit no answer.
+func TestPersonaReturnsTheAnswerErrorWhenJoinedFreeTextIsTooLong(t *testing.T) {
+	persona := personaTestJobSearchPersona()
+	persona.HiddenRequirements[0].Answer = strings.Repeat("a", 40000)
+	persona.HiddenRequirements[2].Answer = strings.Repeat("b", 40000)
+	sink := &testutil.RecordingEventSink{}
+	prompter := personaTestNewPrompter(t, persona, sink)
+	question := models.Question{ID: "q4", Kind: models.QuestionKindFreeText, Text: "Which location and sources should I use?"}
+
+	_, err := prompter.Ask(question)
+
+	var invalidAnswer *apperrors.ErrInvalidAnswer
+	if !errors.As(err, &invalidAnswer) {
+		t.Fatalf("expected *apperrors.ErrInvalidAnswer, got %T: %v", err, err)
+	}
+	if invalidAnswer.Reason != adapters.ReasonTextIsTooLong {
+		t.Errorf("expected reason %q, got %q", adapters.ReasonTextIsTooLong, invalidAnswer.Reason)
+	}
+	if len(personaTestEventsOfType(sink.Events, adapters.EventTypeAnswer)) != 0 {
+		t.Errorf("expected no answer event")
+	}
+	if len(prompter.Transcript()) != 0 || len(prompter.RevealedRequirementIDs()) != 0 {
+		t.Errorf("expected nothing recorded, got %+v", prompter.Transcript())
 	}
 }
 
