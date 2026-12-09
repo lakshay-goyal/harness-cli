@@ -114,7 +114,7 @@ func printPromotionJSON(output io.Writer, promotionDTO dtos.RecipePromotionDTO) 
 
 // printPromotionText prints one line per item. The last line always prints.
 func printPromotionText(output io.Writer, promotionDTO dtos.RecipePromotionDTO) {
-	fmt.Fprintf(output, "Scanned %d %s.\n", promotionDTO.ProjectsScanned, pluralWord(promotionDTO.ProjectsScanned, "project", "projects"))
+	fmt.Fprintf(output, "Scanned %d %s.\n", promotionDTO.ProjectsScanned, promotionPluralWord(promotionDTO.ProjectsScanned, "project", "projects"))
 	for _, skipped := range promotionDTO.SkippedProjects {
 		fmt.Fprintf(output, "Skipped %s: %s\n", skipped.Directory, skipped.Reason)
 	}
@@ -126,10 +126,10 @@ func printPromotionText(output io.Writer, promotionDTO dtos.RecipePromotionDTO) 
 	}
 	for _, created := range promotionDTO.CreatedProposals {
 		fmt.Fprintf(output, "Created proposal %s with %d %s (%d deferred): %s\n",
-			created.ProposalID, created.AdditionCount, pluralWord(created.AdditionCount, "addition", "additions"), created.DeferredCount, created.Location)
+			created.ProposalID, created.AdditionCount, promotionPluralWord(created.AdditionCount, "addition", "additions"), created.DeferredCount, created.Location)
 	}
 	pendingIDs := printPromotionDecisions(output, promotionDTO.Decisions)
-	fmt.Fprintf(output, "Left pending: %s\n", joinOrNone(pendingIDs))
+	fmt.Fprintf(output, "Left pending: %s\n", promotionJoinOrNone(pendingIDs))
 }
 
 // printPromotionDecisions prints the approved, rejected and stale lines and returns the ids still pending.
@@ -150,16 +150,16 @@ func printPromotionDecisions(output io.Writer, decisions []dtos.ProposalDecision
 	return pendingIDs
 }
 
-// pluralWord returns the singular word for 1 and the plural word otherwise.
-func pluralWord(count int, singular string, plural string) string {
+// promotionPluralWord returns the singular word for 1 and the plural word otherwise.
+func promotionPluralWord(count int, singular string, plural string) string {
 	if count == 1 {
 		return singular
 	}
 	return plural
 }
 
-// joinOrNone joins the texts with ", ", or returns "none" for an empty list.
-func joinOrNone(texts []string) string {
+// promotionJoinOrNone joins the texts with ", ", or returns "none" for an empty list.
+func promotionJoinOrNone(texts []string) string {
 	if len(texts) == 0 {
 		return "none"
 	}

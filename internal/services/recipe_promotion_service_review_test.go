@@ -466,6 +466,11 @@ func TestPromotionStopsOnABrokenProposalFile(t *testing.T) {
 		var invalidError *apperrors.ErrRecipeProposalInvalid
 		if !errors.As(err, &invalidError) || apperrors.ExitCodeFor(err) != apperrors.ExitCodeInternalError {
 			t.Errorf("expected ErrRecipeProposalInvalid, got %v", err)
+			continue
+		}
+		// Not double-wrapped: the invalid-file error keeps its own code and message.
+		if invalidError.ErrorCode() != "recipe_proposal_invalid" || strings.Contains(err.Error(), "could not read recipe proposals") {
+			t.Errorf("expected the plain ErrRecipeProposalInvalid, got code %q and message %q", invalidError.ErrorCode(), err.Error())
 		}
 	}
 }

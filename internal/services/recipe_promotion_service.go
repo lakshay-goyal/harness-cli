@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"harness_cli/internal/apperrors"
+	"harness_cli/internal/config"
 	"harness_cli/internal/models"
 	"harness_cli/internal/repositories"
 )
@@ -31,9 +32,6 @@ const (
 	MaxProposedTextLength = 500
 	DefaultRejectReason   = "rejected by reviewer"
 )
-
-// forgeFolderName is the Forge folder inside every project.
-const forgeFolderName = ".forge"
 
 // RecipePromotionService finds recurring verified claims and runs the human review of recipe proposals.
 type RecipePromotionService interface {
@@ -108,8 +106,12 @@ func (service *recipePromotionService) DetectProposals(ctx context.Context, requ
 	if err != nil {
 		return result, err
 	}
+	recipesByID, err := service.loadLibraryRecipes(summaries)
+	if err != nil {
+		return result, err
+	}
 	// 3. Find proposals whose recipe changed (read only; nothing is saved yet).
-	staleProposals, err := service.findStaleProposals(summaries)
+	staleProposals, err := service.findStaleProposals(summaries, recipesByID)
 	if err != nil {
 		return result, err
 	}
@@ -123,24 +125,33 @@ func (service *recipePromotionService) DetectProposals(ctx context.Context, requ
 		return result, err
 	}
 	// 6. Save one proposal for each recipe that has recurring claims.
-	err = service.proposeForEachRecipe(summaries, candidatesByRecipe, request.MinimumRuns, &result)
+	err = service.proposeForEachRecipe(summaries, recipesByID, candidatesByRecipe, request.MinimumRuns, &result)
 	return result, err
 }
 
-// findStaleProposals returns the pending proposals whose base hash differs from the library recipe, already marked stale.
-func (service *recipePromotionService) findStaleProposals(summaries []models.RecipeSummary) ([]models.RecipeProposal, error) {
-	staleProposals := []models.RecipeProposal{}
+// loadLibraryRecipes loads every library recipe once, so the later steps do not fetch them again.
+func (service *recipePromotionService) loadLibraryRecipes(summaries []models.RecipeSummary) (map[string]*models.Recipe, error) {
+	recipesByID := map[string]*models.Recipe{}
 	for _, summary := range summaries {
 		recipe, err := service.dependencies.RecipeService.GetRecipe(summary.ID)
 		if err != nil {
 			return nil, err
 		}
+		recipesByID[summary.ID] = recipe
+	}
+	return recipesByID, nil
+}
+
+// findStaleProposals returns the pending proposals whose base hash differs from the library recipe, already marked stale.
+func (service *recipePromotionService) findStaleProposals(summaries []models.RecipeSummary, recipesByID map[string]*models.Recipe) ([]models.RecipeProposal, error) {
+	staleProposals := []models.RecipeProposal{}
+	for _, summary := range summaries {
 		proposals, err := service.listProposals(summary.ID)
 		if err != nil {
 			return nil, err
 		}
 		for _, proposal := range proposals {
-			if proposal.Status == models.ProposalStatusPending && proposal.BaseHash != recipe.ContentHash {
+			if proposalIsStale(proposal, recipesByID[summary.ID]) {
 				staleProposals = append(staleProposals, service.markDecided(proposal, models.ProposalStatusStale))
 			}
 		}
@@ -194,13 +205,16 @@ func (service *recipePromotionService) directoriesToScan(request PromoteRecipesR
 
 // findEvidence reads one project, turning "no state.json" and read failures into typed errors.
 func (service *recipePromotionService) findEvidence(directory string) (*models.ProjectEvidence, error) {
-	forgeDirectory := filepath.Join(directory, forgeFolderName)
+	forgeDirectory := filepath.Join(directory, config.DefaultForgeDirectory)
 	if directory == filepath.Clean(service.settings.CurrentProjectDirectory) {
 		forgeDirectory = service.settings.CurrentForgeDirectory
 	}
 	evidence, err := service.dependencies.ProjectEvidenceRepository.FindProjectEvidence(directory, forgeDirectory)
 	if err != nil {
-		return nil, apperrors.NewErrLoadingPromotionEvidence(directory, err)
+		wrappedError := &apperrors.ErrLoadingPromotionEvidence{Directory: directory, Err: err}
+		// The cause is not logged: a corrupt claims line must never put claim text in the log (D11).
+		service.dependencies.Logger.Error("could not read research evidence", "directory", directory, "code", wrappedError.ErrorCode())
+		return nil, wrappedError
 	}
 	if evidence == nil {
 		return nil, apperrors.NewErrPromotionSourceNotProject(directory)
@@ -221,7 +235,7 @@ func (service *recipePromotionService) countClaims(candidatesByRecipe map[string
 		signature := ClaimSignature(claim.Claim)
 		candidate := candidatesByRecipe[recipeID][signature]
 		if candidate == nil {
-			candidate = &recipePromotionCandidate{signature: signature, text: collapseWhitespace(claim.Claim), level: claim.Level, facet: claim.Facet}
+			candidate = &recipePromotionCandidate{signature: signature, text: recipePromotionCollapseWhitespace(claim.Claim), level: claim.Level, facet: claim.Facet}
 			candidatesByRecipe[recipeID][signature] = candidate
 		}
 		if !countedInThisProject[signature] {
@@ -238,7 +252,7 @@ func addSourceURLs(candidate *recipePromotionCandidate, claim models.Claim) {
 		if len(candidate.sourceURLs) >= MaxProposalSourceURLs {
 			return
 		}
-		if strings.TrimSpace(source.URL) == "" || containsText(candidate.sourceURLs, source.URL) {
+		if strings.TrimSpace(source.URL) == "" || recipePromotionContainsText(candidate.sourceURLs, source.URL) {
 			continue
 		}
 		candidate.sourceURLs = append(candidate.sourceURLs, source.URL)
@@ -258,15 +272,13 @@ func (service *recipePromotionService) saveStaleProposals(staleProposals []model
 }
 
 // proposeForEachRecipe walks the recipes in id order and saves a proposal where there is something to propose.
-func (service *recipePromotionService) proposeForEachRecipe(summaries []models.RecipeSummary, candidatesByRecipe map[string]map[string]*recipePromotionCandidate, minimumRuns int, result *models.RecipePromotionResult) error {
+func (service *recipePromotionService) proposeForEachRecipe(summaries []models.RecipeSummary, recipesByID map[string]*models.Recipe, candidatesByRecipe map[string]map[string]*recipePromotionCandidate, minimumRuns int, result *models.RecipePromotionResult) error {
 	for _, summary := range summaries {
 		if len(candidatesByRecipe[summary.ID]) == 0 {
 			continue
 		}
-		recipe, err := service.dependencies.RecipeService.GetRecipe(summary.ID)
-		if err != nil {
-			return err
-		}
+		recipe := recipesByID[summary.ID]
+		// Listed again on purpose: the stale marks were saved after the first listing.
 		proposals, err := service.listProposals(summary.ID)
 		if err != nil {
 			return err
@@ -375,7 +387,7 @@ func (service *recipePromotionService) buildProposal(recipe *models.Recipe, targ
 			Facet:      candidate.facet,
 			RunCount:   len(candidate.projects),
 			Projects:   candidate.projects,
-			SourceURLs: nonNilTexts(candidate.sourceURLs),
+			SourceURLs: recipePromotionNonNilTexts(candidate.sourceURLs),
 		})
 	}
 	return models.RecipeProposal{
@@ -430,7 +442,7 @@ func (service *recipePromotionService) reviewOneProposal(ctx context.Context, pr
 	if err := ctx.Err(); err != nil {
 		return models.ProposalDecision{}, err
 	}
-	if proposal.BaseHash != recipe.ContentHash {
+	if proposalIsStale(proposal, recipe) {
 		staleProposal := service.markDecided(proposal, models.ProposalStatusStale)
 		err := service.saveProposal(&staleProposal)
 		return models.ProposalDecision{ProposalID: proposal.ID, Status: models.ProposalStatusStale}, err
@@ -479,6 +491,7 @@ func (service *recipePromotionService) approveProposal(libraryRecipe *models.Rec
 	newRecipe := applyProposalToRecipe(libraryRecipe, proposal)
 	if err := service.dependencies.ProposalRepository.SaveApprovedRecipe(proposal.ID, &newRecipe); err != nil {
 		location := service.dependencies.ProposalRepository.ApprovedRecipeLocation(proposal.ID)
+		service.dependencies.Logger.Error("could not save the approved recipe", "proposal", proposal.ID, "path", location, "error", err)
 		return models.ProposalDecision{}, apperrors.NewErrSavingRecipeProposal(location, err)
 	}
 
@@ -523,7 +536,7 @@ func (service *recipePromotionService) rejectProposal(prompter Prompter, proposa
 
 	rejectedProposal := service.markDecided(proposal, models.ProposalStatusRejected)
 	rejectedProposal.RejectReason = DefaultRejectReason
-	if len(reasonAnswer.Values) > 0 {
+	if len(reasonAnswer.Values) > 0 && strings.TrimSpace(reasonAnswer.Values[0]) != "" {
 		rejectedProposal.RejectReason = reasonAnswer.Values[0]
 	}
 	if err := service.saveProposal(&rejectedProposal); err != nil {
@@ -540,6 +553,7 @@ func (service *recipePromotionService) listProposals(recipeID string) ([]models.
 		return nil, err
 	}
 	if err != nil {
+		service.dependencies.Logger.Error("could not read recipe proposals", "recipe", recipeID, "error", err)
 		return nil, apperrors.NewErrLoadingRecipeProposals(err)
 	}
 	return proposals, nil
@@ -549,6 +563,7 @@ func (service *recipePromotionService) listProposals(recipeID string) ([]models.
 func (service *recipePromotionService) saveProposal(proposal *models.RecipeProposal) error {
 	if err := service.dependencies.ProposalRepository.SaveRecipeProposal(proposal); err != nil {
 		location := service.dependencies.ProposalRepository.ProposalLocation(proposal.ID)
+		service.dependencies.Logger.Error("could not save the recipe proposal", "proposal", proposal.ID, "path", location, "error", err)
 		return apperrors.NewErrSavingRecipeProposal(location, err)
 	}
 	service.dependencies.Logger.Info("recipe proposal saved", "proposal", proposal.ID, "status", proposal.Status)
@@ -568,13 +583,13 @@ func (service *recipePromotionService) now() time.Time {
 	return service.dependencies.CurrentTime().UTC().Truncate(time.Second)
 }
 
-// collapseWhitespace turns every run of whitespace into one space and trims the ends.
-func collapseWhitespace(text string) string {
+// recipePromotionCollapseWhitespace turns every run of whitespace into one space and trims the ends.
+func recipePromotionCollapseWhitespace(text string) string {
 	return strings.Join(strings.Fields(text), " ")
 }
 
-// containsText reports whether the list holds the text.
-func containsText(texts []string, text string) bool {
+// recipePromotionContainsText reports whether the list holds the text.
+func recipePromotionContainsText(texts []string, text string) bool {
 	for _, existingText := range texts {
 		if existingText == text {
 			return true
@@ -583,8 +598,8 @@ func containsText(texts []string, text string) bool {
 	return false
 }
 
-// nonNilTexts returns an empty list for nil, so YAML shows [].
-func nonNilTexts(texts []string) []string {
+// recipePromotionNonNilTexts returns an empty list for nil, so YAML shows [].
+func recipePromotionNonNilTexts(texts []string) []string {
 	if texts == nil {
 		return []string{}
 	}

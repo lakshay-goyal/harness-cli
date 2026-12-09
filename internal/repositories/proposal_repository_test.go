@@ -203,6 +203,8 @@ func TestListRecipeProposalsRejectsBrokenFiles(t *testing.T) {
 		{"prefixed base hash", proposalRepositoryBrokenFile("base_hash: "+proposalRepositoryTestBaseHash, "base_hash: sha256:"+proposalRepositoryTestBaseHash), "base_hash must be 64 lowercase hex characters"},
 		{"short base hash", proposalRepositoryBrokenFile("base_hash: "+proposalRepositoryTestBaseHash, "base_hash: abc123"), "base_hash must be 64 lowercase hex characters"},
 		{"uppercase base hash", proposalRepositoryBrokenFile("base_hash: "+proposalRepositoryTestBaseHash, "base_hash: "+strings.ToUpper(proposalRepositoryTestBaseHash)), "base_hash must be 64 lowercase hex characters"},
+		{"recipe id differs from id", proposalRepositoryBrokenFile("recipe_id: social/x-posting", "recipe_id: social/other"), `recipe_id "social/other" does not match its id`},
+		{"target version differs from id", proposalRepositoryBrokenFile("target_version: v1.1.0", "target_version: v1.2.0"), `target_version "v1.2.0" does not match its id`},
 		{"no additions", strings.Split(proposalRepositoryExpectedFile, "additions:\n")[0] + "additions: []\n---\nbody\n", "has no additions"},
 	}
 	for _, testCase := range testCases {

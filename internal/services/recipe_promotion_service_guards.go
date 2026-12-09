@@ -96,3 +96,8 @@ func findKnownSignatures(recipe *models.Recipe, proposals []models.RecipeProposa
 	}
 	return signatures
 }
+
+// proposalIsStale is true when a pending proposal was made for an older version of the recipe than the library holds (R19).
+func proposalIsStale(proposal models.RecipeProposal, recipe *models.Recipe) bool {
+	return proposal.Status == models.ProposalStatusPending && proposal.BaseHash != recipe.ContentHash
+}
