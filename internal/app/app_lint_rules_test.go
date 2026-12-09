@@ -1,15 +1,29 @@
 package app
 
-import "testing"
+import (
+	"testing"
+	"time"
 
-// T27 (E29, R02, D02): newLintRules lists the DAG rule first and the bindings rule second.
-func TestNewLintRulesListsTheDAGRuleThenTheBindingsRule(t *testing.T) {
-	rules := newLintRules()
+	"harness_cli/internal/assets"
+	"harness_cli/internal/services"
+)
 
-	if len(rules) != 2 {
-		t.Fatalf("expected 2 rules, got %d", len(rules))
+// T27 (E29, R02, D02) and S28 T11 (R02, D01, E15, E16): newLintRules lists the nine L0 rules in rule-id order.
+func TestNewLintRulesListsTheNineRulesInRuleIdOrder(t *testing.T) {
+	costService, err := services.NewCostService(assets.ModelPricesJSON, time.Now)
+	if err != nil {
+		t.Fatalf("could not build the cost service: %v", err)
 	}
-	if rules[0].ID() != "L0-01" || rules[1].ID() != "L0-02" {
-		t.Errorf("expected rule order L0-01, L0-02, got %s, %s", rules[0].ID(), rules[1].ID())
+
+	rules := newLintRules(costService, services.NewSecretScanner())
+
+	expectedIDs := []string{"L0-01", "L0-02", "L0-03", "L0-04", "L0-05", "L0-06", "L0-07", "L0-08", "L0-09"}
+	if len(rules) != len(expectedIDs) {
+		t.Fatalf("expected %d rules, got %d", len(expectedIDs), len(rules))
+	}
+	for index, expectedID := range expectedIDs {
+		if rules[index].ID() != expectedID {
+			t.Errorf("rule %d: expected %s, got %s", index, expectedID, rules[index].ID())
+		}
 	}
 }
