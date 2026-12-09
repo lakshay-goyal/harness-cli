@@ -46,4 +46,14 @@ func TestResearchCommandCallsRunResearch(t *testing.T) {
 			t.Errorf("expected a failure without a service call, got exit %d and calls %v", result.ExitCode, service.calledMethods)
 		}
 	})
+
+	t.Run("a missing answer file is refused without a service call", func(t *testing.T) {
+		service := &pipelineCommandFakeService{}
+
+		result := runCommandForTest(t, newResearchCommand(service), "", "--answers", "missing.yaml")
+
+		if result.ExitCode == apperrors.ExitCodeSuccess || len(service.calledMethods) != 0 {
+			t.Errorf("expected a failure without a service call, got exit %d and calls %v", result.ExitCode, service.calledMethods)
+		}
+	})
 }
