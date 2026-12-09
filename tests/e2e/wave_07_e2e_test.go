@@ -338,9 +338,19 @@ func TestVerifyWritesAReportThatDecodes(t *testing.T) {
 		}
 	}
 	// The real binary reads the real clock, so a minute rollover between the runs is allowed (E07).
-	if firstMinute == secondMinute && !strings.HasSuffix(strings.Join(reports, " "), "-2.json") {
+	if firstMinute == secondMinute && !waveSevenAnyNameHasSuffix(reports, "-2.json") {
 		t.Errorf("expected the same-minute report to end in -2.json, got %v", reports)
 	}
+}
+
+// waveSevenAnyNameHasSuffix reports whether at least one of the names ends with the suffix.
+func waveSevenAnyNameHasSuffix(names []string, suffix string) bool {
+	for _, name := range names {
+		if strings.HasSuffix(name, suffix) {
+			return true
+		}
+	}
+	return false
 }
 
 // waveSevenFullLadderEnvironment prepares the built x-posting project with the scripted core and judge, the fixture LLM
@@ -350,9 +360,23 @@ func waveSevenFullLadderEnvironment(t *testing.T, workingDirectory string, extra
 
 	waveSixPrepareBuiltXPostingProject(t, workingDirectory)
 	waveSevenWriteDraftEvalSet(t, workingDirectory)
+	waveSevenWriteVoiceRubric(t, workingDirectory)
 	fixturePath := waveSevenWriteEvalFixture(t, workingDirectory)
 	judgeEnvironment := scriptedWaveSevenEnvironment(t, workingDirectory, waveSevenVerifyScript(t), "FORGE_EVAL_LLM_FIXTURE="+fixturePath)
 	return append(judgeEnvironment, extra...)
+}
+
+// waveSevenWriteVoiceRubric writes the rubric file the draft node names in verify.rubric.
+func waveSevenWriteVoiceRubric(t *testing.T, workingDirectory string) {
+	t.Helper()
+
+	rubricPath := filepath.Join(workingDirectory, "rubrics", "voice.md")
+	if err := os.MkdirAll(filepath.Dir(rubricPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(rubricPath, []byte("A post sounds warm, short and in the brand voice.\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 }
 
 // waveSevenWriteDraftEvalSet writes the visible eval set of the draft node: one golden case with a queued row.
@@ -360,7 +384,7 @@ func waveSevenWriteDraftEvalSet(t *testing.T, workingDirectory string) {
 	t.Helper()
 
 	evalCase := `{"schema_version":1,"id":"golden-01","node_id":"draft","category":"golden","source":"user_example",` +
-		`"input":{"row":{"row_id":"r7","text":"Launch day: our tracker is live","link":"https://example.com/launch","status":"queued","scheduled_for":"2026-12-01T09:00:00Z"}}}` + "\n"
+		`"allowed_links":["https://example.com/launch"],"input":{"row":{"row_id":"r7","text":"Launch day: our tracker is live","link":"https://example.com/launch","status":"queued","scheduled_for":"2026-12-01T09:00:00Z"}}}` + "\n"
 	evalPath := filepath.Join(workingDirectory, "tests", "evals", "draft.jsonl")
 	if err := os.MkdirAll(filepath.Dir(evalPath), 0o755); err != nil {
 		t.Fatal(err)
@@ -733,17 +757,17 @@ func TestCompileToN8nWritesImportableFiles(t *testing.T) {
 	if exitCode != 0 {
 		t.Fatalf("expected exit 0, got %d\nstdout: %s\nstderr: %s", exitCode, standardOutput, errorOutput)
 	}
-	entries, err := os.ReadDir(filepath.Join(workingDirectory, "n8n-out"))
+	entries, err := os.ReadDir(filepath.Join(workingDirectory, "n8n-out", "n8n"))
 	if err != nil || len(entries) != 3 {
-		t.Fatalf("expected three files in n8n-out, got %d (error %v)", len(entries), err)
+		t.Fatalf("expected three files in n8n-out/n8n, got %d (error %v)", len(entries), err)
 	}
 	var workflow struct {
 		Nodes       []any          `json:"nodes"`
 		Connections map[string]any `json:"connections"`
 	}
-	content, err := os.ReadFile(filepath.Join(workingDirectory, "n8n-out", "workflow.json"))
+	content, err := os.ReadFile(filepath.Join(workingDirectory, "n8n-out", "n8n", "workflow.json"))
 	if err != nil {
-		t.Fatalf("expected n8n-out/workflow.json: %v", err)
+		t.Fatalf("expected n8n-out/n8n/workflow.json: %v", err)
 	}
 	if err := json.Unmarshal(content, &workflow); err != nil || len(workflow.Nodes) == 0 || workflow.Connections == nil {
 		t.Errorf("expected nodes and connections in workflow.json (error %v):\n%s", err, content)
@@ -869,7 +893,7 @@ func TestRecipesPromoteWithoutAnAnswerChangesNoRecipe(t *testing.T) {
 		"--from", secondDirectory, "--from", thirdDirectory, "--answers", answersPath)
 
 	waveFiveRequireNoFile(t, filepath.Join(workingDirectory, ".forge", "proposals", "recipes", "social", "x-posting", "v1.1.0", "RECIPE.md"))
-	proposalPath := filepath.Join(workingDirectory, ".forge", "proposals", "recipes", "social", "x-posting", "v1.1.0.json")
+	proposalPath := filepath.Join(workingDirectory, ".forge", "proposals", "recipes", "social", "x-posting", "v1.1.0.md")
 	proposalText, err := os.ReadFile(proposalPath)
 	if err != nil {
 		t.Fatalf("expected the pending proposal at %s: %v", proposalPath, err)
