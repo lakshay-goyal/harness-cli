@@ -72,6 +72,27 @@ func TestCompileCommandPrintsTheSummary(t *testing.T) {
 	}
 }
 
+// T34 (R01, F03): a target without a node check prints "check: not run" instead of the node line.
+func TestCompileCommandPrintsCheckNotRunForAnUncheckedTarget(t *testing.T) {
+	uncheckedResult := compileCommandSuccessResult()
+	uncheckedResult.Target = "n8n"
+	uncheckedResult.Checked = false
+	uncheckedResult.NodeVersion = ""
+	compileService := &compileCommandFakeService{result: uncheckedResult}
+
+	result := runCommandForTest(t, newCompileCommand(compileService), "", "--target", "n8n")
+
+	if result.ExitCode != apperrors.ExitCodeSuccess || result.Stderr != "" {
+		t.Fatalf("expected success, got exit %d and stderr %q", result.ExitCode, result.Stderr)
+	}
+	expectedText := "Compiled spec x-scheduled-posts to n8n in /home/user/my-x-scheduler\n" +
+		"  files:  41 (templated 38, LLM-owned 3, kept 0)\n" +
+		"  check:  not run (the n8n target has no node check)\n"
+	if result.Stdout != expectedText {
+		t.Errorf("expected:\n%s\ngot:\n%s", expectedText, result.Stdout)
+	}
+}
+
 // T35 (R02, R03, E03, E07): --target and --out reach the service as given (default typescript and no folder);
 // an extra argument is a usage error (exit 2) and the service is not called.
 func TestCompileCommandPassesTargetAndOutFlags(t *testing.T) {

@@ -7,8 +7,8 @@ import type { WorkflowModule, WorkflowTrigger } from "./forge/run_workflow.ts";
 import { toSimulationWorkflow } from "./forge/simulation_adapter.ts";
 <% range .Nodes %>import * as node_<% .ID %> from "./nodes/<% .ID %>/node.ts";
 <% end %>
-export const specHash = "<% .SpecHash %>";
-export const version = "<% .Version %>";
+export const specHash = <% .SpecHashJSON %>;
+export const version = <% .VersionJSON %>;
 export const trigger: WorkflowTrigger = <% .TriggerJSON %>;
 export const order: string[] = <% .OrderJSON %>;
 export const edges: [string, string][] = <% .EdgesJSON %>;

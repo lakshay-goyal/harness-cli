@@ -1,9 +1,9 @@
 // run_workflow.test.ts tests the run loop, main.ts and the simulation seam of a generated project
-// (spec S34 T40, T41, T45, T46). It runs inside a compiled project (S34 T42).
+// (spec S34 T40, T41, T45, T46) and the live connectors of §4.9. It runs inside a compiled project (S34 T42).
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -17,11 +17,13 @@ import { IdempotencyStore } from "../../src/runtime/idempotency_store.ts";
 import { readLedger } from "../../src/runtime/ledger.ts";
 import { createFixtureLlmClient } from "../../src/runtime/llm_client.ts";
 import { readRunRecord, readTrace, runRecordPath, runTracePath } from "../../src/runtime/tracing.ts";
+import { LiveEffectGate, loadLiveConnectors } from "../../src/forge/connectors.ts";
 import type { NodeContext, NodeDefinition } from "../../src/forge/node_context.ts";
 import { runActionNode, runBranchNode, runCheckNode, runHumanNode, runTransformNode } from "../../src/forge/run_node.ts";
 import { runWorkflowOnce } from "../../src/forge/run_workflow.ts";
 import type { WorkflowModule } from "../../src/forge/run_workflow.ts";
 import { toSimulationTrigger, toSimulationWorkflow } from "../../src/forge/simulation_adapter.ts";
+import { WorkflowError } from "../../src/forge/workflow_errors.ts";
 import {
   fixtureContextOptions,
   fixtureDefinition,
@@ -267,9 +269,10 @@ test("a connector 401 ends the run with error code unauthorized", async () => {
   }
 });
 
-// runWorkflowMain runs `node src/main.ts …` in a project folder.
+// runWorkflowMain runs `node src/main.ts …` in a project folder, with FORGE_DIR set to the default .forge.
 function runWorkflowMain(projectFolder: string, mainArguments: string[]): { status: number | null; stdout: string; stderr: string } {
-  const result = spawnSync(process.execPath, ["src/main.ts", ...mainArguments], { cwd: projectFolder, encoding: "utf8", timeout: 60000 });
+  const environment = { ...process.env, FORGE_DIR: ".forge" };
+  const result = spawnSync(process.execPath, ["src/main.ts", ...mainArguments], { cwd: projectFolder, encoding: "utf8", timeout: 60000, env: environment });
   return { status: result.status, stdout: result.stdout, stderr: result.stderr };
 }
 
@@ -308,6 +311,83 @@ test("main.ts modes exit 2 when their module is missing", () => {
   assert.match(simulateResult.stderr, /is not part of this project/);
   assert.equal(evalResult.status, 2, evalResult.stderr);
   assert.match(evalResult.stderr, /is not part of this project/);
+});
+
+// runWorkflowProjectWithConnectors returns a new project folder whose connectors.json holds the given text,
+// or that has no connectors.json when the text is undefined.
+function runWorkflowProjectWithConnectors(connectorsText: string | undefined): string {
+  const projectFolder = runWorkflowNewFolder();
+  if (connectorsText !== undefined) {
+    writeFileSync(join(projectFolder, "connectors.json"), connectorsText);
+  }
+  return projectFolder;
+}
+
+// §4.9, Q05: a live registry refuses a missing, unreadable or malformed connectors.json, and a connector without
+// a usable entry, with WorkflowError connector_not_configured.
+test("loadLiveConnectors refuses a missing or malformed connectors.json", async () => {
+  const cases: Array<{ name: string; connectorsText: string | undefined }> = [
+    { name: "no connectors.json", connectorsText: undefined },
+    { name: "not JSON", connectorsText: "{not json" },
+    { name: "wrong schema_version", connectorsText: JSON.stringify({ schema_version: 2, connectors: { x: { command: "npx", args: [] } } }) },
+    { name: "no connectors object", connectorsText: JSON.stringify({ schema_version: 1 }) },
+    { name: "no entry for the connector", connectorsText: JSON.stringify({ schema_version: 1, connectors: { sheets: { command: "npx", args: [] } } }) },
+    { name: "entry without args", connectorsText: JSON.stringify({ schema_version: 1, connectors: { x: { command: "npx" } } }) },
+    { name: "entry without command", connectorsText: JSON.stringify({ schema_version: 1, connectors: { x: { args: [] } } }) },
+  ];
+  for (const testCase of cases) {
+    const registry = loadLiveConnectors(runWorkflowProjectWithConnectors(testCase.connectorsText), fixtureVersion);
+
+    const result = registry.get("x");
+
+    await assert.rejects(result, (error: unknown) => {
+      assert.ok(error instanceof WorkflowError, `${testCase.name}: expected a WorkflowError`);
+      assert.equal(error.code, "connector_not_configured", testCase.name);
+      return true;
+    });
+    await registry.closeAll();
+  }
+});
+
+// §4.9: the live gate of a workflow sends each write exactly once, with its key, to the connector the write names.
+test("LiveEffectGate sends a write once to the connector it names", async () => {
+  const xClient = createFixtureConnectorClient({ schema_version: 1, connector: "x", calls: [{ operation: "create_post", result: { post_id: "p1" } }] });
+  const sheetsClient = runWorkflowSheets([]);
+  const gate = new LiveEffectGate(fixtureRegistry([sheetsClient, xClient]), () => fixtureStart);
+  const key = "a".repeat(64);
+
+  const effectResult = await gate.perform({
+    run_id: fixtureRunId,
+    node_id: "publish",
+    connector: "x",
+    operation: "create_post",
+    effects: "external_write",
+    payload: { text: "hello" },
+    idempotency_key: key,
+  });
+
+  assert.equal(effectResult.mode, "live");
+  assert.equal(effectResult.status, "performed");
+  assert.deepEqual(effectResult.result, { post_id: "p1" });
+  assert.equal(xClient.calls.length, 1);
+  assert.equal(xClient.calls[0].idempotencyKey, key);
+  assert.deepEqual(xClient.calls[0].input, { text: "hello" });
+  assert.equal(sheetsClient.calls.length, 0);
+});
+
+// T41 (R30, R31): --run-once without connectors.json fails at the first connector node, prints the RunSummary line
+// with error code connector_not_configured and exits 1.
+test("main.ts --run-once without connectors.json exits 1 with a failed summary", () => {
+  const projectCopy = runWorkflowCopyProjectWithout("connectors.json");
+
+  const runResult = runWorkflowMain(projectCopy, ["--run-once", "--run-id", fixtureRunId]);
+
+  assert.equal(runResult.status, 1, runResult.stderr);
+  const summary = JSON.parse(runResult.stdout.split("\n")[0]);
+  assert.equal(summary.run_id, fixtureRunId);
+  assert.equal(summary.status, "failed");
+  assert.equal(summary.error_code, "connector_not_configured");
+  assert.equal(readRunRecord(runRecordPath(join(projectCopy, ".forge"), fixtureRunId))?.status, "failed");
 });
 
 // T45 (D20): schedule and poll triggers keep their schedule and zone; webhook and manual triggers get no events and UTC.
