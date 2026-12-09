@@ -112,7 +112,8 @@ test("exact rules hit only their call on the first attempt and the first match w
   assert.equal(onSecondAttempt, undefined);
   assert.equal(onOtherCall, undefined);
   assert.equal(onOtherFire, undefined);
-  assert.equal(probabilityFirst, probabilityRule);
+  // S53 integration fix (orchestrator decision C): the exact kill wins even though the probability rule is listed first.
+  assert.equal(probabilityFirst, killRule);
   assert.equal(otherConnector, undefined);
   assert.equal(sameConnector, filteredPlan.faults[0]);
   assert.equal(otherOperation, undefined);
@@ -281,4 +282,26 @@ test("a kill on a failed call never lands on the next call", () => {
 
   assert.equal(underTest.injector.isKilled(), false);
   assert.deepEqual(underTest.events, []);
+});
+
+// S53 integration fix (orchestrator decision C): exact rules are checked before probability rules, so a planned kill
+// is never masked by a probabilistic 429 or timeout drawn on the same call. Probability draws still use the rule's index.
+test("an exact kill wins over a probability rule listed before it on the same call", () => {
+  const probabilityRule: FaultRule = { kind: "429", probability: 1 };
+  const timeoutRule: FaultRule = { kind: "timeout", probability: 1 };
+  const killRule: FaultRule = { kind: "kill", fire: 13, call: 1 };
+  const plan = injectorPlan([probabilityRule, timeoutRule, killRule]);
+  const killed = injectorBuild([probabilityRule, timeoutRule, killRule], 13, 1);
+
+  const onKillCall = drawFault(plan, 42, 13, 1, 1, injectorWriteSite);
+  const onNextCall = drawFault(plan, 42, 13, 1, 2, injectorWriteSite);
+  const onRestart = drawFault(plan, 42, 13, 2, 1, injectorWriteSite);
+  killed.injector.beforeCall(injectorWriteSite);
+
+  assert.equal(onKillCall, killRule);
+  assert.equal(onNextCall, probabilityRule);
+  assert.equal(onRestart, probabilityRule);
+  assert.throws(() => killed.injector.afterCall(injectorWriteSite), injectorIsKillError(13, 1, 1));
+  assert.equal(killed.events.length, 1);
+  assert.equal(killed.events[0].data.kind, "kill");
 });
