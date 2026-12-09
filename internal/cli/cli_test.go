@@ -2,9 +2,13 @@ package cli
 
 import (
 	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 
+	"harness_cli/internal/adapters"
 	"harness_cli/internal/app"
 	"harness_cli/internal/apperrors"
 	"harness_cli/internal/config"
@@ -257,5 +261,311 @@ func TestNewAppWithDependenciesDoesNotTouchTheStore(t *testing.T) {
 	result := runForge(application, "version")
 	if result.exitCode != apperrors.ExitCodeSuccess {
 		t.Errorf("version should work on a failing store, got %d: %s", result.exitCode, result.errorOutput)
+	}
+}
+
+// wireSyntheticSecret is the S13 example key. It matches rule anthropic_api_key and is not a real key.
+const wireSyntheticSecret = "sk-ant-a1B2a1B2a1B2a1B2a1B2a1B2"
+
+// wireRecordingCoreAdapter is a fake core that counts Close calls and can make Close fail.
+type wireRecordingCoreAdapter struct {
+	closeCalls int
+	closeError error
+}
+
+func (adapter *wireRecordingCoreAdapter) Run(ctx context.Context, request adapters.AgentRunRequest, sink adapters.EventSink) (adapters.AgentRunResult, error) {
+	return adapters.AgentRunResult{}, nil
+}
+
+func (adapter *wireRecordingCoreAdapter) Fork(ctx context.Context, sessionID string) (string, error) {
+	return "", nil
+}
+
+func (adapter *wireRecordingCoreAdapter) Close(ctx context.Context) error {
+	adapter.closeCalls++
+	return adapter.closeError
+}
+
+// wireRunAndClose runs runAndClose and captures what it printed, like runForge does for RunWithApp.
+func wireRunAndClose(application *app.App, arguments ...string) commandResult {
+	var standardOutput, errorOutput bytes.Buffer
+	exitCode := runAndClose(application, arguments, &standardOutput, &errorOutput)
+	return commandResult{exitCode: exitCode, standardOutput: standardOutput.String(), errorOutput: errorOutput.String()}
+}
+
+// wireAppWithRecordingCore builds a test app whose core is the recording fake.
+func wireAppWithRecordingCore(t *testing.T, closeError error) (*app.App, *wireRecordingCoreAdapter) {
+	t.Helper()
+	application := newTestApp(t)
+	recordingCore := &wireRecordingCoreAdapter{closeError: closeError}
+	application.CoreAdapter = recordingCore
+	return application, recordingCore
+}
+
+// wireRequireExitCodeAndText fails the test unless err has the exit code and its message names the text.
+func wireRequireExitCodeAndText(t *testing.T, err error, wantExitCode int, wantText string) {
+	t.Helper()
+	if err == nil {
+		t.Fatalf("expected an error naming %s, got nil", wantText)
+	}
+	if apperrors.ExitCodeFor(err) != wantExitCode {
+		t.Errorf("expected exit code %d, got %d (%v)", wantExitCode, apperrors.ExitCodeFor(err), err)
+	}
+	if !strings.Contains(err.Error(), wantText) {
+		t.Errorf("expected the error to name %s, got %q", wantText, err.Error())
+	}
+}
+
+// T01 (R01, R02, R06): the App builds every wave 2 service and the root command finds the new commands.
+func TestNewAppWithDependenciesBuildsEveryWaveTwoService(t *testing.T) {
+	application := newTestApp(t)
+
+	if application.SecretScanner == nil || application.SpecLintService == nil || application.RecipeService == nil ||
+		application.ProcessRunner == nil || application.CoreAdapter == nil || application.JudgeAdapter == nil {
+		t.Fatalf("a wave 2 field of the App is nil: %+v", application)
+	}
+	rootCommand := NewRootCommand(application)
+	for _, path := range [][]string{{"lint"}, {"recipes", "list"}, {"recipes", "show"}} {
+		foundCommand, _, err := rootCommand.Find(path)
+		if err != nil || foundCommand == nil || foundCommand.Name() != path[len(path)-1] {
+			t.Errorf("the root command does not resolve %v: %v", path, err)
+		}
+	}
+}
+
+// T02 (R07, E01): a bad FORGE_CORE does not stop the App; the core fails on first use with exit 2.
+func TestBadCoreSettingGivesACoreThatFailsOnFirstUse(t *testing.T) {
+	t.Setenv("FORGE_CORE", "nope")
+	application := newTestApp(t)
+
+	_, runError := application.CoreAdapter.Run(context.Background(), adapters.AgentRunRequest{}, nil)
+	_, forkError := application.CoreAdapter.Fork(context.Background(), "session")
+
+	wireRequireExitCodeAndText(t, runError, apperrors.ExitCodeInvalidInput, "FORGE_CORE")
+	wireRequireExitCodeAndText(t, forkError, apperrors.ExitCodeInvalidInput, "FORGE_CORE")
+	if err := application.CoreAdapter.Close(context.Background()); err != nil {
+		t.Errorf("Close of the stand-in core must return nil, got %v", err)
+	}
+}
+
+// T03 (R08, E02): a bad FORGE_JUDGE does not stop the App; the judge fails on first use with exit 2.
+func TestBadJudgeSettingGivesAJudgeThatFailsOnFirstUse(t *testing.T) {
+	t.Setenv("FORGE_JUDGE", "gpt")
+	application := newTestApp(t)
+
+	_, judgeError := application.JudgeAdapter.Judge(context.Background(), adapters.JudgeRequest{})
+
+	wireRequireExitCodeAndText(t, judgeError, apperrors.ExitCodeInvalidInput, "FORGE_JUDGE")
+	if result := runForge(application, "version"); result.exitCode != apperrors.ExitCodeSuccess {
+		t.Errorf("version must still work, got exit %d: %s", result.exitCode, result.errorOutput)
+	}
+}
+
+// T04 (R09, D06, E18): runAndClose closes the core once; RunWithApp never closes.
+func TestRunAndCloseClosesTheCoreOnce(t *testing.T) {
+	application, recordingCore := wireAppWithRecordingCore(t, nil)
+
+	runForge(application, "version")
+	if recordingCore.closeCalls != 0 {
+		t.Fatalf("RunWithApp must not close the core, got %d calls", recordingCore.closeCalls)
+	}
+	result := wireRunAndClose(application, "version")
+
+	if result.exitCode != apperrors.ExitCodeSuccess {
+		t.Errorf("expected exit 0, got %d: %s", result.exitCode, result.errorOutput)
+	}
+	if recordingCore.closeCalls != 1 {
+		t.Errorf("expected one Close call, got %d", recordingCore.closeCalls)
+	}
+}
+
+// T05 (R09, E05): a close failure after a successful command is printed and sets the exit code.
+func TestRunAndCloseReportsACloseFailure(t *testing.T) {
+	closeError := apperrors.NewErrBuildingApplication("core", errors.New("stuck"))
+	application, _ := wireAppWithRecordingCore(t, closeError)
+
+	result := wireRunAndClose(application, "version")
+
+	if result.exitCode != apperrors.ExitCodeInternalError {
+		t.Errorf("expected exit %d, got %d", apperrors.ExitCodeInternalError, result.exitCode)
+	}
+	if !strings.Contains(result.errorOutput, "Error: could not start forge: core: stuck") {
+		t.Errorf("unexpected stderr %q", result.errorOutput)
+	}
+}
+
+// T06 (R09, E06, E07): the command's exit code wins when Close also fails; a working Close changes nothing.
+func TestRunAndCloseKeepsTheCommandExitCodeWhenCloseAlsoFails(t *testing.T) {
+	closeError := apperrors.NewErrBuildingApplication("core", errors.New("stuck"))
+	failingApplication, _ := wireAppWithRecordingCore(t, closeError)
+
+	failingResult := wireRunAndClose(failingApplication, "status")
+
+	if failingResult.exitCode != apperrors.ExitCodeNotFound {
+		t.Errorf("expected exit %d, got %d", apperrors.ExitCodeNotFound, failingResult.exitCode)
+	}
+	if strings.Count(failingResult.errorOutput, "Error:") != 1 {
+		t.Errorf("expected one Error: block, got %q", failingResult.errorOutput)
+	}
+	if !strings.Contains(failingResult.errorOutput, "core: stuck") || !strings.Contains(failingResult.errorOutput, "no forge project found") {
+		t.Errorf("stderr must hold both messages, got %q", failingResult.errorOutput)
+	}
+
+	workingApplication, _ := wireAppWithRecordingCore(t, nil)
+	closedResult := wireRunAndClose(workingApplication, "status")
+	plainResult := runForge(newTestApp(t), "status")
+	if closedResult != plainResult {
+		t.Errorf("a working Close must not change the output: %+v vs %+v", closedResult, plainResult)
+	}
+}
+
+// T07 (R05, E08): the error line never shows a literal secret.
+func TestErrorLineRedactsLiteralSecrets(t *testing.T) {
+	result := runForge(newTestApp(t), "spec", "validate", "--file", wireSyntheticSecret+".yaml")
+
+	if result.exitCode != apperrors.ExitCodeNotFound {
+		t.Errorf("expected exit %d, got %d", apperrors.ExitCodeNotFound, result.exitCode)
+	}
+	if !strings.Contains(result.errorOutput, "[REDACTED]") {
+		t.Errorf("expected [REDACTED] in stderr, got %q", result.errorOutput)
+	}
+	if strings.Contains(result.errorOutput, wireSyntheticSecret) {
+		t.Errorf("the key reached stderr: %q", result.errorOutput)
+	}
+}
+
+// T08 (R04): the App's event log redacts the text of an event.
+func TestEventLogThroughTheAppRedactsSecrets(t *testing.T) {
+	application := newTestApp(t)
+	eventData, _ := json.Marshal(map[string]string{"text": "my key is " + wireSyntheticSecret})
+	runID := "run-20261128T090000-a1b2c3"
+
+	emitError := application.EventLogService.Emit(adapters.Event{RunID: runID, Type: adapters.EventTypeAssistantText, Data: eventData})
+	events, listError := application.EventLogService.ListEvents(runID)
+
+	if emitError != nil || listError != nil || len(events) != 1 {
+		t.Fatalf("emit %v, list %v, events %d", emitError, listError, len(events))
+	}
+	if strings.Contains(string(events[0].Data), wireSyntheticSecret) || !strings.Contains(string(events[0].Data), "[REDACTED]") {
+		t.Errorf("event data was not redacted: %s", events[0].Data)
+	}
+}
+
+// T19 (E01): with a bad core, the commands that never run an agent still work.
+func TestBadCoreSettingDoesNotBreakCommandsThatDoNotRunAnAgent(t *testing.T) {
+	t.Setenv("FORGE_CORE", "nope")
+	application := newTestApp(t)
+
+	for _, arguments := range [][]string{{"version"}, {"init", "demo", "--goal", "x"}, {"status"}, {"recipes", "list"}} {
+		result := runForge(application, arguments...)
+		if result.exitCode != apperrors.ExitCodeSuccess {
+			t.Errorf("%v exited %d: %s", arguments, result.exitCode, result.errorOutput)
+		}
+	}
+}
+
+// T20 (E03): a bad FORGE_SIDECAR_TIMEOUT also turns the core into the stand-in, even when FORGE_CORE is valid.
+func TestBadSidecarTimeoutGivesACoreThatFailsOnFirstUse(t *testing.T) {
+	for _, badTimeout := range []string{"abc", "-5s", "0"} {
+		t.Setenv("FORGE_CORE", "sidecar-ts")
+		t.Setenv("FORGE_SIDECAR_TIMEOUT", badTimeout)
+		application := newTestApp(t)
+
+		_, runError := application.CoreAdapter.Run(context.Background(), adapters.AgentRunRequest{}, nil)
+
+		wireRequireExitCodeAndText(t, runError, apperrors.ExitCodeInvalidInput, "FORGE_SIDECAR_TIMEOUT")
+	}
+}
+
+// T21 (E04): with a bad core and a bad judge together, the judge error still names FORGE_JUDGE.
+func TestBadCoreAndBadJudgeTogetherStillNameTheJudgeSetting(t *testing.T) {
+	t.Setenv("FORGE_CORE", "nope")
+	t.Setenv("FORGE_JUDGE", "gpt")
+	application := newTestApp(t)
+
+	_, judgeError := application.JudgeAdapter.Judge(context.Background(), adapters.JudgeRequest{})
+
+	wireRequireExitCodeAndText(t, judgeError, apperrors.ExitCodeInvalidInput, "FORGE_JUDGE")
+}
+
+// T22 (E06): a corrupt judge profile keeps the App building; the judge returns the profile error on first use.
+func TestCorruptJudgeProfileGivesAJudgeThatFailsOnFirstUse(t *testing.T) {
+	forgeFileStore := storage.NewMemoryFileStore()
+	if err := forgeFileStore.WriteFile("profiles/judge.yaml", []byte("name: [unclosed\n  : :")); err != nil {
+		t.Fatal(err)
+	}
+
+	application, err := app.NewAppWithDependencies(config.Config{}, forgeFileStore, storage.NewMemoryFileStore(), testutil.DiscardLogger())
+	if err != nil {
+		t.Fatalf("a corrupt judge profile must not stop the App: %v", err)
+	}
+	_, judgeError := application.JudgeAdapter.Judge(context.Background(), adapters.JudgeRequest{})
+
+	if judgeError == nil {
+		t.Fatal("expected the judge stand-in to return the profile error")
+	}
+	if apperrors.ExitCodeFor(judgeError) != apperrors.ExitCodeInvalidInput || !strings.Contains(judgeError.Error(), "judge") {
+		t.Errorf("expected an invalid-profile error naming judge, got %v", judgeError)
+	}
+}
+
+// T23 (E12, E13): a failing command (unknown command) still closes the core exactly once.
+func TestRunAndCloseClosesTheCoreWhenTheCommandFails(t *testing.T) {
+	application, recordingCore := wireAppWithRecordingCore(t, nil)
+
+	result := wireRunAndClose(application, "no-such-command")
+
+	if result.exitCode == apperrors.ExitCodeSuccess {
+		t.Errorf("an unknown command must fail, got exit 0")
+	}
+	if recordingCore.closeCalls != 1 {
+		t.Errorf("expected one Close call, got %d", recordingCore.closeCalls)
+	}
+}
+
+// T24 (E16): a plain close error (no typed code) exits with the generic code.
+func TestRunAndCloseGivesAPlainCloseErrorTheGenericExitCode(t *testing.T) {
+	application, _ := wireAppWithRecordingCore(t, errors.New("plain failure"))
+
+	result := wireRunAndClose(application, "version")
+
+	if result.exitCode != apperrors.ExitCodeInternalError {
+		t.Errorf("expected exit %d, got %d", apperrors.ExitCodeInternalError, result.exitCode)
+	}
+	if !strings.Contains(result.errorOutput, "Error: plain failure") {
+		t.Errorf("unexpected stderr %q", result.errorOutput)
+	}
+}
+
+// T25 (E20): every secret in a multi-line joined error is redacted.
+func TestErrorLineRedactsEverySecretInAJoinedError(t *testing.T) {
+	otherSecret := "sk-ant-Z9y8Z9y8Z9y8Z9y8Z9y8Z9y8"
+	joinedError := errors.Join(errors.New("first "+wireSyntheticSecret), errors.New("second "+otherSecret+" and "+wireSyntheticSecret))
+	var errorOutput bytes.Buffer
+
+	printErrorAndGetExitCode(&errorOutput, joinedError)
+
+	if strings.Contains(errorOutput.String(), wireSyntheticSecret) || strings.Contains(errorOutput.String(), otherSecret) {
+		t.Errorf("a secret reached stderr: %q", errorOutput.String())
+	}
+	if strings.Count(errorOutput.String(), "[REDACTED]") != 3 {
+		t.Errorf("expected three redactions, got %q", errorOutput.String())
+	}
+}
+
+// T26 (E25): the event log redacts a secret inside a nested, non-text field too.
+func TestEventLogThroughTheAppRedactsASecretInANestedField(t *testing.T) {
+	application := newTestApp(t)
+	eventData := []byte(`{"tool":"Bash","input":{"command":"curl -H ` + wireSyntheticSecret + `"}}`)
+	runID := "run-20261128T090000-a1b2c3"
+
+	emitError := application.EventLogService.Emit(adapters.Event{RunID: runID, Type: adapters.EventTypeToolCall, Data: eventData})
+	events, listError := application.EventLogService.ListEvents(runID)
+
+	if emitError != nil || listError != nil || len(events) != 1 {
+		t.Fatalf("emit %v, list %v, events %d", emitError, listError, len(events))
+	}
+	if strings.Contains(string(events[0].Data), wireSyntheticSecret) {
+		t.Errorf("the nested secret was stored: %s", events[0].Data)
 	}
 }
