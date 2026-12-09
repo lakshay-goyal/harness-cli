@@ -59,13 +59,15 @@ func nodeTestReportNestedSuites(depth int) string {
 func TestParseNodeTestReportReadsCasesSuitesSkipsAndFailures(t *testing.T) {
 	samples := map[string]string{"node22": nodeTestReportSample, "node24": nodeTestReportSampleNode24}
 	for sampleName, sampleXML := range samples {
-		report, err := ParseNodeTestReport([]byte(sampleXML))
-		if err != nil {
-			t.Fatalf("%s: unexpected error: %v", sampleName, err)
-		}
-		if !reflect.DeepEqual(report.Cases, nodeTestReportExpectedSampleCases()) {
-			t.Errorf("%s: cases = %+v, want %+v", sampleName, report.Cases, nodeTestReportExpectedSampleCases())
-		}
+		t.Run(sampleName, func(t *testing.T) {
+			report, err := ParseNodeTestReport([]byte(sampleXML))
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if !reflect.DeepEqual(report.Cases, nodeTestReportExpectedSampleCases()) {
+				t.Errorf("cases = %+v, want %+v", report.Cases, nodeTestReportExpectedSampleCases())
+			}
+		})
 	}
 }
 
@@ -109,15 +111,16 @@ func TestParseNodeTestReportRejectsMalformedReports(t *testing.T) {
 		"text only no root": "warning: something",
 	}
 	for caseName, reportXML := range rejected {
-		_, err := ParseNodeTestReport([]byte(reportXML))
-		var reportError *NodeTestReportError
-		if !errors.As(err, &reportError) {
-			t.Errorf("%s: err = %v, want *NodeTestReportError", caseName, err)
-			continue
-		}
-		if !strings.HasPrefix(err.Error(), "node test report is malformed:") {
-			t.Errorf("%s: message = %q", caseName, err.Error())
-		}
+		t.Run("rejects "+caseName, func(t *testing.T) {
+			_, err := ParseNodeTestReport([]byte(reportXML))
+			var reportError *NodeTestReportError
+			if !errors.As(err, &reportError) {
+				t.Fatalf("err = %v, want *NodeTestReportError", err)
+			}
+			if !strings.HasPrefix(err.Error(), "node test report is malformed:") {
+				t.Errorf("message = %q", err.Error())
+			}
+		})
 	}
 
 	accepted := map[string]string{
@@ -126,9 +129,11 @@ func TestParseNodeTestReportRejectsMalformedReports(t *testing.T) {
 		"empty testsuites": `<testsuites/>`,
 	}
 	for caseName, reportXML := range accepted {
-		if _, err := ParseNodeTestReport([]byte(reportXML)); err != nil {
-			t.Errorf("%s: unexpected error: %v", caseName, err)
-		}
+		t.Run("accepts "+caseName, func(t *testing.T) {
+			if _, err := ParseNodeTestReport([]byte(reportXML)); err != nil {
+				t.Errorf("unexpected error: %v", err)
+			}
+		})
 	}
 }
 
@@ -152,8 +157,10 @@ func TestClassifyNodeTestCaseMapsEachOutcome(t *testing.T) {
 		{"empty message is a fail", NodeTestCase{Failed: true, FailureType: "testCodeFailure"}, models.CheckStatusFail},
 	}
 	for _, testRow := range testRows {
-		if got := ClassifyNodeTestCase(testRow.testCase); got != testRow.want {
-			t.Errorf("%s: status = %q, want %q", testRow.name, got, testRow.want)
-		}
+		t.Run(testRow.name, func(t *testing.T) {
+			if got := ClassifyNodeTestCase(testRow.testCase); got != testRow.want {
+				t.Errorf("status = %q, want %q", got, testRow.want)
+			}
+		})
 	}
 }

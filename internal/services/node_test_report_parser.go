@@ -3,6 +3,7 @@ package services
 import (
 	"bytes"
 	"encoding/xml"
+	"strconv"
 	"strings"
 
 	"harness_cli/internal/models"
@@ -106,9 +107,9 @@ func collectCasesOfSuites(suites []junitSuite, parentNames []string, depth int) 
 	collectedCases := []NodeTestCase{}
 	for _, suite := range suites {
 		if depth > MaxNodeTestSuiteDepth {
-			return nil, &NodeTestReportError{Reason: "suites are nested deeper than 32 levels"}
+			return nil, &NodeTestReportError{Reason: "suites are nested deeper than " + strconv.Itoa(MaxNodeTestSuiteDepth) + " levels"}
 		}
-		suiteNames := append(append([]string{}, parentNames...), suite.Name)
+		suiteNames := joinSuiteName(parentNames, suite.Name)
 		collectedCases = append(collectedCases, collectNodeTestCases(suite.Cases, suiteNames, false)...)
 		innerCases, err := collectCasesOfSuites(suite.Suites, suiteNames, depth+1)
 		if err != nil {
@@ -119,12 +120,20 @@ func collectCasesOfSuites(suites []junitSuite, parentNames []string, depth int) 
 	return collectedCases, nil
 }
 
+// joinSuiteName returns a new list: parentNames followed by name. The parent list is not changed.
+func joinSuiteName(parentNames []string, name string) []string {
+	joinedNames := make([]string, 0, len(parentNames)+1)
+	joinedNames = append(joinedNames, parentNames...)
+	joinedNames = append(joinedNames, name)
+	return joinedNames
+}
+
 // collectNodeTestCases turns decoded cases into NodeTestCase values named after their suites.
 func collectNodeTestCases(cases []junitCase, suiteNames []string, atRoot bool) []NodeTestCase {
 	collectedCases := []NodeTestCase{}
 	for _, decodedCase := range cases {
 		testCase := NodeTestCase{
-			Name:    strings.Join(append(append([]string{}, suiteNames...), decodedCase.Name), NodeTestNameSeparator),
+			Name:    strings.Join(joinSuiteName(suiteNames, decodedCase.Name), NodeTestNameSeparator),
 			AtRoot:  atRoot,
 			Skipped: decodedCase.Skipped != nil,
 		}

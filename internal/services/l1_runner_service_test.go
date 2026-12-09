@@ -72,7 +72,7 @@ func newL1FixtureOnSpecStore(t *testing.T, specStore storage.FileStore, filesWit
 	testLogger := logger.NewWithWriter(&logOutput, "debug")
 	specService := NewSpecService(repositories.NewSpecRepository(specStore), testutil.DiscardLogger())
 	projectFile := storage.NewMemoryFileStore()
-	fakeRunner := &fakeL1NodeRunner{version: "v22.18.0", resultsByPath: map[string]adapters.NodeRunResult{}}
+	fakeRunner := &fakeL1NodeRunner{version: "v22.18.0", recordRuns: workerLimit == 1, resultsByPath: map[string]adapters.NodeRunResult{}}
 	for nodeID, report := range filesWithReports {
 		path := NodeTestFilePath(nodeID)
 		if err := projectFile.WriteFile(path, []byte("// test")); err != nil {
@@ -150,8 +150,9 @@ func TestRunNodeTestsRunsOnlyTheChosenNodesOnce(t *testing.T) {
 		t.Errorf("ids = %v", l1NodeIDs(layer))
 	}
 	gotPaths := l1RunPaths(fixture.fakeRunner)
-	if len(gotPaths) != 2 || len(fixture.fakeRunner.runRequests) != 2 {
-		t.Errorf("Run paths = %v", gotPaths)
+	wantPaths := []string{NodeTestFilePath("draft"), NodeTestFilePath("publish")}
+	if !reflect.DeepEqual(gotPaths, wantPaths) {
+		t.Errorf("Run paths = %v, want %v", gotPaths, wantPaths)
 	}
 }
 
@@ -171,24 +172,26 @@ func TestRunNodeTestsRejectsBlankAndUnknownNodeIDs(t *testing.T) {
 		{"long unicode id", []string{longID}, `unknown node "` + longID + `"`},
 	}
 	for _, testRow := range testRows {
-		fixture := newL1Fixture(t, l1ThreeNodeSpecYAML, l1AllPassing(), 1)
+		t.Run(testRow.name, func(t *testing.T) {
+			fixture := newL1Fixture(t, l1ThreeNodeSpecYAML, l1AllPassing(), 1)
 
-		layer, err := fixture.service.RunNodeTests(context.Background(), testRow.nodeIDs)
+			layer, err := fixture.service.RunNodeTests(context.Background(), testRow.nodeIDs)
 
-		var invalidInput *apperrors.ErrInvalidInput
-		if !errors.As(err, &invalidInput) {
-			t.Errorf("%s: err = %v, want ErrInvalidInput", testRow.name, err)
-			continue
-		}
-		if invalidInput.Field != "node" || invalidInput.Reason != testRow.wantReason || invalidInput.ExitCode() != 2 {
-			t.Errorf("%s: error = %+v", testRow.name, invalidInput)
-		}
-		if !reflect.DeepEqual(layer, models.LayerResult{}) {
-			t.Errorf("%s: layer = %+v", testRow.name, layer)
-		}
-		if fixture.fakeRunner.versionCalls != 0 || len(fixture.fakeRunner.runRequests) != 0 {
-			t.Errorf("%s: node was used", testRow.name)
-		}
+			var invalidInput *apperrors.ErrInvalidInput
+			if !errors.As(err, &invalidInput) {
+				t.Errorf("err = %v, want ErrInvalidInput", err)
+				return
+			}
+			if invalidInput.Field != "node" || invalidInput.Reason != testRow.wantReason || invalidInput.ExitCode() != 2 {
+				t.Errorf("error = %+v", invalidInput)
+			}
+			if !reflect.DeepEqual(layer, models.LayerResult{}) {
+				t.Errorf("layer = %+v", layer)
+			}
+			if fixture.fakeRunner.versionCalls != 0 || len(fixture.fakeRunner.runRequests) != 0 {
+				t.Errorf("node was used")
+			}
+		})
 	}
 }
 
@@ -249,17 +252,19 @@ func TestRunNodeTestsCombinesNodeStatusesIntoTheLayer(t *testing.T) {
 		{"pass and unknown", map[string]string{"draft": l1Report(false), "publish": l1Report(false)}, models.CheckStatusUnknown},
 	}
 	for _, testRow := range testRows {
-		fixture := newL1Fixture(t, l1ThreeNodeSpecYAML, testRow.reports, 1)
+		t.Run(testRow.name, func(t *testing.T) {
+			fixture := newL1Fixture(t, l1ThreeNodeSpecYAML, testRow.reports, 1)
 
-		layer, err := fixture.service.RunNodeTests(context.Background(), nil)
+			layer, err := fixture.service.RunNodeTests(context.Background(), nil)
 
-		if err != nil || layer.Status != testRow.wantStatus {
-			t.Errorf("%s: status = %q, err = %v, want %q", testRow.name, layer.Status, err, testRow.wantStatus)
-		}
-		wantNotes := []string{"node v22.18.0", "ran 3 node test files"}
-		if !reflect.DeepEqual(layer.Notes, wantNotes) {
-			t.Errorf("%s: notes = %v, want %v", testRow.name, layer.Notes, wantNotes)
-		}
+			if err != nil || layer.Status != testRow.wantStatus {
+				t.Errorf("status = %q, err = %v, want %q", layer.Status, err, testRow.wantStatus)
+			}
+			wantNotes := []string{"node v22.18.0", "ran 3 node test files"}
+			if !reflect.DeepEqual(layer.Notes, wantNotes) {
+				t.Errorf("notes = %v, want %v", layer.Notes, wantNotes)
+			}
+		})
 	}
 }
 
@@ -277,6 +282,9 @@ func TestRunNodeTestsOnASpecWithoutNodesReturnsUnknown(t *testing.T) {
 	}
 	if fixture.fakeRunner.versionCalls != 0 {
 		t.Errorf("CheckVersion called")
+	}
+	if !strings.Contains(fixture.logOutput.String(), "l1 tests finished") {
+		t.Errorf("no finish record in %q", fixture.logOutput.String())
 	}
 }
 
@@ -418,6 +426,45 @@ func TestRunNodeTestsReturnsTheContextErrorWhenTheVersionCheckIsCancelled(t *tes
 	layer, err := fixture.service.RunNodeTests(versionContext, nil)
 
 	if !errors.Is(err, context.Canceled) || !reflect.DeepEqual(layer, models.LayerResult{}) {
+		t.Errorf("layer = %+v, err = %v", layer, err)
+	}
+}
+
+// The default settings carry the documented values (S45 wiring relies on them).
+func TestDefaultL1RunnerSettingsHoldTheDocumentedValues(t *testing.T) {
+	want := L1RunnerSettings{SpecPath: models.DefaultSpecPath, WorkerLimit: 4}
+	if DefaultL1RunnerSettings() != want {
+		t.Errorf("settings = %+v", DefaultL1RunnerSettings())
+	}
+}
+
+// workerLimit uses the default below 1 and keeps a valid limit (E28).
+func TestL1WorkerLimitFallsBackToTheDefaultBelowOne(t *testing.T) {
+	for limit, want := range map[int]int{0: DefaultL1WorkerLimit, -3: DefaultL1WorkerLimit, 2: 2} {
+		service := &l1RunnerService{settings: L1RunnerSettings{WorkerLimit: limit}}
+		if service.workerLimit() != want {
+			t.Errorf("limit %d: workerLimit = %d, want %d", limit, service.workerLimit(), want)
+		}
+	}
+}
+
+// R01: a custom SpecPath is the file the nodes come from.
+func TestRunNodeTestsReadsTheSpecFromACustomPath(t *testing.T) {
+	specStore := storage.NewMemoryFileStore()
+	if err := specStore.WriteFile("specs/other.yaml", []byte(l1ThreeNodeSpecYAML)); err != nil {
+		t.Fatalf("could not write the spec: %v", err)
+	}
+	fixture := newL1FixtureOnSpecStore(t, specStore, l1AllPassing(), 1)
+	customService := NewL1RunnerService(
+		NewSpecService(repositories.NewSpecRepository(specStore), testutil.DiscardLogger()),
+		fixture.service.(*l1RunnerService).testFileRunner,
+		L1RunnerSettings{SpecPath: "specs/other.yaml", WorkerLimit: 1},
+		testutil.DiscardLogger(),
+	)
+
+	layer, err := customService.RunNodeTests(context.Background(), nil)
+
+	if err != nil || !reflect.DeepEqual(l1NodeIDs(layer), []string{"draft", "publish", "notify"}) {
 		t.Errorf("layer = %+v, err = %v", layer, err)
 	}
 }
