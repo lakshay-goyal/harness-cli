@@ -102,6 +102,12 @@ func copyGapClaimIDs(claimIDs []string) []string {
 	return copied
 }
 
+// ToPlainGapText makes model text safe for a terminal with the same rule as every gap DTO, so the gap
+// questions the service asks are cleaned exactly like the rows `forge gaps` prints.
+func ToPlainGapText(text string) string {
+	return sanitizeGapText(text)
+}
+
 // sanitizeGapText makes model text safe for a terminal: newlines and tabs become one space, every other
 // control character (ESC, BEL, carriage return, DEL, C1 codes) is dropped, and the ends are trimmed.
 func sanitizeGapText(text string) string {

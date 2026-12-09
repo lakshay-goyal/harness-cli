@@ -16,12 +16,13 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	"unicode"
 	"unicode/utf8"
 
 	"harness_cli/internal/adapters"
 	"harness_cli/internal/apperrors"
 	"harness_cli/internal/assets"
+	"harness_cli/internal/dtos"
+	"harness_cli/internal/mappers"
 	"harness_cli/internal/models"
 	"harness_cli/internal/repositories"
 )
@@ -34,6 +35,8 @@ type GapService interface {
 	LoadOrAnalyzeGaps(ctx context.Context, refresh bool) (GapAnalysis, error)
 	// DecideGaps asks the user about every open gap and records the gaps_acknowledged gate.
 	DecideGaps(prompter Prompter) error
+	// LoadSavedGaps returns the saved gaps.json only: no analysis, no state change (ErrResearchArtifactNotFound when missing).
+	LoadSavedGaps() (*models.GapList, error)
 }
 
 // GapAnalysis is what LoadOrAnalyzeGaps returns.
@@ -210,12 +213,18 @@ func (service *gapService) runGapAnalysis(ctx context.Context) (GapAnalysis, err
 	// 7. Number the steps and gaps; every gap starts pending.
 	reference, gapList := toGapModels(filteredProposal)
 	citedClaims := selectCitedGapClaims(verifiedClaims, reference, gapList)
-	// 8. A refresh that throws decisions away says so in the audit log first.
-	if err := service.auditGapRefresh(); err != nil {
+	// 8. Keep the saved analysis, then say so in the audit log first when a refresh throws decisions away.
+	previousAnalysis, err := service.loadPreviousGapAnalysis()
+	if err != nil {
+		return GapAnalysis{}, err
+	}
+	if err := service.auditGapRefresh(previousAnalysis.Gaps); err != nil {
 		return GapAnalysis{}, err
 	}
 	// 9. Save reference.json, then brief.md, then gaps.json (last, so a missing gaps.json means "not analysed").
+	// When a save fails, put the earlier reference and brief back, so they still match the saved gaps.json.
 	if err := service.saveGapAnalysis(intent.Goal, reference, gapList, citedClaims); err != nil {
+		service.restorePreviousGapAnalysis(intent.Goal, previousAnalysis)
 		return GapAnalysis{}, err
 	}
 	service.logGapAnalysisSaved(request.RunID, reference, gapList)
@@ -660,11 +669,29 @@ func toGapModels(proposal gapProposal) (*models.ReferenceWorkflow, *models.GapLi
 	return reference, gapList
 }
 
-// auditGapRefresh writes a gaps_refreshed audit entry when the saved list holds decided gaps (R12).
-func (service *gapService) auditGapRefresh() error {
+// loadPreviousGapAnalysis loads the saved reference.json and gaps.json before a new analysis replaces them.
+// Without gaps.json nothing was analysed, so it returns an empty analysis. Without reference.json only the
+// gaps are known, and there is no earlier reference to put back.
+func (service *gapService) loadPreviousGapAnalysis() (GapAnalysis, error) {
 	previousGaps, found, err := service.findSavedGaps()
 	if err != nil || !found {
-		return err
+		return GapAnalysis{}, err
+	}
+	previousReference, err := service.dependencies.ResearchRepository.FindReference()
+	if errors.Is(err, fs.ErrNotExist) {
+		return GapAnalysis{Gaps: previousGaps}, nil
+	}
+	if err != nil {
+		return GapAnalysis{}, service.logGapFailure("loading reference.json failed", apperrors.NewErrLoadingResearch(repositories.ResearchReferenceFile, err))
+	}
+	return GapAnalysis{Reference: previousReference, Gaps: previousGaps}, nil
+}
+
+// auditGapRefresh writes a gaps_refreshed audit entry when the saved list holds decided gaps (R12).
+// previousGaps is nil when nothing was saved before.
+func (service *gapService) auditGapRefresh(previousGaps *models.GapList) error {
+	if previousGaps == nil {
+		return nil
 	}
 	decidedCount := 0
 	for _, gap := range previousGaps.Gaps {
@@ -696,6 +723,30 @@ func (service *gapService) saveGapAnalysis(goal string, reference *models.Refere
 		return service.logGapFailure("saving brief.md failed", apperrors.NewErrSavingResearch(repositories.ResearchBriefFile, err))
 	}
 	return service.saveDecidedGaps(gapList)
+}
+
+// restorePreviousGapAnalysis writes the earlier reference.json and brief.md back after a failed save. Writes
+// are atomic, so a save that failed left its file as it was and gaps.json still holds the earlier list; the
+// restore makes the reference and brief match it again (R11). A restore failure is only logged, because the
+// save error is the one the user must see. The gaps_refreshed audit entry stays, so it may over-report.
+func (service *gapService) restorePreviousGapAnalysis(goal string, previousAnalysis GapAnalysis) {
+	if previousAnalysis.Reference == nil || previousAnalysis.Gaps == nil {
+		return
+	}
+	if err := service.dependencies.ResearchRepository.SaveReference(previousAnalysis.Reference); err != nil {
+		service.logger.Error("putting the earlier reference.json back failed", "error", err)
+		return
+	}
+	citedClaims, err := service.loadCitedGapClaims(previousAnalysis.Reference, previousAnalysis.Gaps)
+	if err != nil {
+		return
+	}
+	earlierBrief := renderGapBrief(goal, previousAnalysis.Reference, previousAnalysis.Gaps, citedClaims)
+	if err := service.dependencies.ResearchRepository.SaveBrief(earlierBrief); err != nil {
+		service.logger.Error("putting the earlier brief.md back failed", "error", err)
+		return
+	}
+	service.logger.Warn("a gap analysis save failed; the earlier analysis was kept")
 }
 
 // logGapAnalysisSaved logs the run id and the counts of a saved analysis.
@@ -758,6 +809,12 @@ func (service *gapService) DecideGaps(prompter Prompter) error {
 	}
 	// 6. Re-render the brief, record the gate, and pass or block research.
 	return service.finishGapDecisions(gapList)
+}
+
+// LoadSavedGaps returns the saved gaps.json only, so `forge gaps decide` can print its summary without
+// ever starting an analysis. A missing file is ErrResearchArtifactNotFound.
+func (service *gapService) LoadSavedGaps() (*models.GapList, error) {
+	return service.loadGapsToDecide()
 }
 
 // loadGapsToDecide loads gaps.json; a missing file is ErrResearchArtifactNotFound.
@@ -881,7 +938,7 @@ func gapDecisionQuestion(gap models.Gap) models.Question {
 	return models.Question{
 		ID: gap.ID,
 		Text: fmt.Sprintf("%s (%s): your request says %q, practice says %q [%s]",
-			gap.ID, gap.Severity, plainGapText(gap.RequestSays), plainGapText(gap.PracticeSays), strings.Join(gap.ClaimIDs, ", ")),
+			gap.ID, gap.Severity, mappers.ToPlainGapText(gap.RequestSays), mappers.ToPlainGapText(gap.PracticeSays), strings.Join(gap.ClaimIDs, ", ")),
 		Kind:        models.QuestionKindSingleChoice,
 		Options:     options,
 		Recommended: gapAnswerAdopt,
@@ -988,8 +1045,8 @@ func (service *gapService) finishGapDecisions(gapList *models.GapList) error {
 	if err := service.dependencies.PhaseService.CompletePhase(models.PhaseResearch); err != nil {
 		return service.logGapFailure("completing research failed", err)
 	}
-	service.logger.Info("gaps decided", "adopted", counts.adopted, "rejected", counts.rejected,
-		"deferred", counts.deferred, "overrides", counts.overrides, "gate", models.GateDecisionApproved)
+	service.logger.Info("gaps decided", "adopted", counts.Adopted, "rejected", counts.Rejected,
+		"deferred", counts.Deferred, "overrides", counts.Overrides, "gate", models.GateDecisionApproved)
 	return nil
 }
 
@@ -1045,54 +1102,16 @@ func (service *gapService) blockResearchForRejectedMustGaps(gapIDs []string) err
 	return service.blockResearchForGaps(blockReason, apperrors.NewErrMustGapRejected(gapIDs))
 }
 
-// gapDecisionCounts counts the decisions of a gap list.
-type gapDecisionCounts struct {
-	adopted   int
-	rejected  int
-	deferred  int
-	overrides int
-}
-
-// countGapDecisions counts the adopted, rejected, deferred and overridden gaps.
-func countGapDecisions(gapList *models.GapList) gapDecisionCounts {
-	counts := gapDecisionCounts{}
-	for _, gap := range gapList.Gaps {
-		switch gap.Decision {
-		case models.GapDecisionAdopted:
-			counts.adopted++
-		case models.GapDecisionRejected:
-			counts.rejected++
-		case models.GapDecisionDeferred:
-			counts.deferred++
-		}
-		if gap.Override {
-			counts.overrides++
-		}
-	}
-	return counts
+// countGapDecisions counts the adopted, rejected, deferred and overridden gaps. The counting rule has one
+// home, the mapper, so the gate note and the `forge gaps decide` summary line always agree.
+func countGapDecisions(gapList *models.GapList) dtos.GapDecisionCountsDTO {
+	return mappers.ToGapDecisionCountsDTO(gapList)
 }
 
 // gapGateApprovedNote is the note of an approved gate: the counts, or "no gaps".
-func gapGateApprovedNote(gapList *models.GapList, counts gapDecisionCounts) string {
+func gapGateApprovedNote(gapList *models.GapList, counts dtos.GapDecisionCountsDTO) string {
 	if len(gapList.Gaps) == 0 {
 		return gapGateNoteNoGaps
 	}
-	return fmt.Sprintf("adopted %d, rejected %d, deferred %d, overrides %d", counts.adopted, counts.rejected, counts.deferred, counts.overrides)
-}
-
-// plainGapText makes model text safe for a question shown in a terminal: newlines and tabs become a space,
-// other control characters (such as ESC) are removed.
-func plainGapText(text string) string {
-	var cleaned strings.Builder
-	for _, character := range text {
-		if character == '\n' || character == '\t' {
-			cleaned.WriteRune(' ')
-			continue
-		}
-		if unicode.IsControl(character) {
-			continue
-		}
-		cleaned.WriteRune(character)
-	}
-	return strings.TrimSpace(cleaned.String())
+	return fmt.Sprintf("adopted %d, rejected %d, deferred %d, overrides %d", counts.Adopted, counts.Rejected, counts.Deferred, counts.Overrides)
 }

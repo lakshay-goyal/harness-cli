@@ -76,12 +76,12 @@ func newGapsDecideCommand(gapService services.GapService) *cobra.Command {
 				return err
 			}
 
-			// 3. Load the saved decisions (gaps.json exists now, so this never analyses) and print the summary.
-			analysis, err := gapService.LoadOrAnalyzeGaps(command.Context(), false)
+			// 3. Read back only the saved decisions (never an analysis) and print the summary.
+			gapList, err := gapService.LoadSavedGaps()
 			if err != nil {
 				return err
 			}
-			printGapsDecidedLine(command.OutOrStdout(), mappers.ToGapDecisionCountsDTO(analysis.Gaps))
+			printGapsDecidedLine(command.OutOrStdout(), mappers.ToGapDecisionCountsDTO(gapList))
 			return nil
 		},
 	}

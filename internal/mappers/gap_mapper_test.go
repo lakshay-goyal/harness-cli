@@ -123,9 +123,14 @@ func TestSanitizeGapTextDropsControlCharacters(t *testing.T) {
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
 			actual := sanitizeGapText(testCase.text)
+			plainText := ToPlainGapText(testCase.text)
 
 			if actual != testCase.expected {
 				t.Errorf("expected %q, got %q", testCase.expected, actual)
+			}
+			// Review F12: the gap service cleans its question text with this same rule.
+			if plainText != testCase.expected {
+				t.Errorf("expected ToPlainGapText to give %q, got %q", testCase.expected, plainText)
 			}
 		})
 	}
