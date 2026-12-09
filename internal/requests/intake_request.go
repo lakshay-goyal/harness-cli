@@ -55,12 +55,12 @@ func (request SignIntentRequest) Validate() error {
 	if err := validators.RequireMaxLength("signed_by", request.SignedBy, maxSignerNameLength); err != nil {
 		return err
 	}
-	return requireNoControlCharacters("signed_by", request.SignedBy)
+	return requireIntakeNoControlCharacters("signed_by", request.SignedBy)
 }
 
-// requireNoControlCharacters fails when the value holds a control character such as a tab or ESC.
+// requireIntakeNoControlCharacters fails when the value holds a control character such as a tab or ESC.
 // It lives here, not in validators/, because only the signer name needs it so far (spec S29 §4.1).
-func requireNoControlCharacters(field string, value string) error {
+func requireIntakeNoControlCharacters(field string, value string) error {
 	for _, character := range value {
 		if unicode.IsControl(character) {
 			return apperrors.NewErrInvalidInput(field, "must not contain control characters")

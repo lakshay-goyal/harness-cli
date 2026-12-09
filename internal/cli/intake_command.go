@@ -31,12 +31,7 @@ func newIntakeCommand(intakeService services.IntakeService) *cobra.Command {
 		Args:  cobra.ExactArgs(1),
 		RunE: func(command *cobra.Command, arguments []string) error {
 			// 1. Read input into a request.
-			request := requests.IntakeRequest{
-				Goal:             arguments[0],
-				AnswersPath:      answersPath,
-				AnswersFlagGiven: command.Flags().Changed(intakeAnswersFlag),
-				UseDefaults:      useDefaults,
-			}
+			request := buildIntakeRequest(command, arguments[0], answersPath, useDefaults)
 
 			// 2. Check the shape of the input.
 			if err := request.Validate(); err != nil {
@@ -64,6 +59,17 @@ func newIntakeCommand(intakeService services.IntakeService) *cobra.Command {
 	intakeCommand.Flags().StringVar(&answersPath, intakeAnswersFlag, "", "answer the questions from a JSON or YAML answer file instead of the terminal")
 	intakeCommand.Flags().BoolVar(&useDefaults, "use-defaults", false, "take every default and ask only the required questions that have none")
 	return intakeCommand
+}
+
+// buildIntakeRequest reads the goal and the flags into a request; AnswersFlagGiven tells a blank
+// --answers "" apart from no --answers at all.
+func buildIntakeRequest(command *cobra.Command, goal string, answersPath string, useDefaults bool) requests.IntakeRequest {
+	return requests.IntakeRequest{
+		Goal:             goal,
+		AnswersPath:      answersPath,
+		AnswersFlagGiven: command.Flags().Changed(intakeAnswersFlag),
+		UseDefaults:      useDefaults,
+	}
 }
 
 // chooseIntakePrompter returns the answer-file prompter for --answers (its errors unchanged), else the terminal prompter.
