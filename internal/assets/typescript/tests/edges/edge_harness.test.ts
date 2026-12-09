@@ -73,6 +73,12 @@ describe("generateSample", () => {
   const schemas: Record<string, JsonSchema> = {
     "plain string": { type: "string" },
     "bounded string": { type: "string", minLength: 2, maxLength: 10 },
+    "long minimum, no maximum": { type: "string", minLength: 50 },
+    "long minimum and maximum": { type: "string", minLength: 100, maxLength: 120 },
+    "uri with maximum": { type: "string", format: "uri", maxLength: 30 },
+    "uri with minimum": { type: "string", format: "uri", minLength: 40 },
+    "email with minimum": { type: "string", format: "email", minLength: 30 },
+    "email with maximum": { type: "string", format: "email", maxLength: 15 },
     "max length zero": { type: "string", maxLength: 0 },
     "one member enum": { type: "string", enum: ["only"] },
     "enum": { type: "string", enum: ["a", "b", "c"] },

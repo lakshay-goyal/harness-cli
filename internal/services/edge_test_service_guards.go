@@ -2,6 +2,7 @@ package services
 
 import (
 	"context"
+	"errors"
 
 	"harness_cli/internal/models"
 )
@@ -17,4 +18,12 @@ func guardEdgeIsTestable(compatibility EdgeCompatibility) bool {
 		return false
 	}
 	return compatibility.Status == models.CheckStatusPass || compatibility.Status == models.CheckStatusWarn
+}
+
+// guardEdgeNodeIDIsSafe checks a node id against S05's nodeIDPattern, so it is safe inside a file path.
+func guardEdgeNodeIDIsSafe(nodeID string) error {
+	if !nodeIDPattern.MatchString(nodeID) {
+		return errors.New("the node id must match " + nodeIDPattern.String())
+	}
+	return nil
 }
