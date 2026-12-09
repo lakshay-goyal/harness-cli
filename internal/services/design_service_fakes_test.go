@@ -575,11 +575,13 @@ func (designFailingRandomSource) Read(buffer []byte) (int, error) {
 
 // designFailingStore is a memory store that fails WriteFile for some paths (failuresLeft times each,
 // or always when the count is negative), ReadFile for others, and every DeleteFile when deleteError is set.
+// It also fails FileExists for the paths in existsErrors.
 // It also counts every write, append and delete, and records writes of spec.yaml in the shared call order.
 type designFailingStore struct {
 	*storage.MemoryFileStore
 	writeFailures map[string]int
 	readErrors    map[string]error
+	existsErrors  map[string]error
 	deleteError   error
 	touches       *int
 	callOrder     *[]string
@@ -616,6 +618,13 @@ func (store designFailingStore) ReadFile(relativePath string) ([]byte, error) {
 		return nil, err
 	}
 	return store.MemoryFileStore.ReadFile(relativePath)
+}
+
+func (store designFailingStore) FileExists(relativePath string) (bool, error) {
+	if err, found := store.existsErrors[relativePath]; found {
+		return false, err
+	}
+	return store.MemoryFileStore.FileExists(relativePath)
 }
 
 // designTestHarness holds the real repositories' store and every fake the design service is built with.
@@ -668,6 +677,7 @@ func newDesignTestHarness(t *testing.T) *designTestHarness {
 		MemoryFileStore: memoryStore,
 		writeFailures:   map[string]int{},
 		readErrors:      map[string]error{},
+		existsErrors:    map[string]error{},
 		touches:         &harness.touches,
 		callOrder:       &harness.callOrder,
 	}
@@ -785,16 +795,31 @@ func (harness *designTestHarness) saveVariantFilesForSpec(t *testing.T, letter s
 	}
 }
 
-// designRequireBlockedWithCode checks that the design phase was blocked once with a reason ending in the code.
+// designRequireBlockedWithCode checks that the design phase was blocked once with the reason
+// "design run <run id> failed: <code>" (R17), for failures after the run id exists.
 func designRequireBlockedWithCode(t *testing.T, phaseService *designFakePhaseService, errorCode string) {
+	t.Helper()
+
+	designRequireBlockedWithReason(t, phaseService, "design run "+designTestRunID+" failed: "+errorCode)
+}
+
+// designRequireBlockedBeforeRunWithCode checks that the design phase was blocked once with the reason
+// "design run failed: <code>", for failures before the run id exists (inputs, profile, random source).
+func designRequireBlockedBeforeRunWithCode(t *testing.T, phaseService *designFakePhaseService, errorCode string) {
+	t.Helper()
+
+	designRequireBlockedWithReason(t, phaseService, "design run failed: "+errorCode)
+}
+
+// designRequireBlockedWithReason checks that the design phase was blocked exactly once with the reason.
+func designRequireBlockedWithReason(t *testing.T, phaseService *designFakePhaseService, expectedReason string) {
 	t.Helper()
 
 	if len(phaseService.blockReasons) != 1 {
 		t.Fatalf("expected BlockPhase once, got reasons %q", phaseService.blockReasons)
 	}
-	reason := phaseService.blockReasons[0]
-	if !strings.HasPrefix(reason, "design run ") || !strings.HasSuffix(reason, " failed: "+errorCode) {
-		t.Errorf("expected a reason \"design run <run id> failed: %s\", got %q", errorCode, reason)
+	if phaseService.blockReasons[0] != expectedReason {
+		t.Errorf("expected the block reason %q, got %q", expectedReason, phaseService.blockReasons[0])
 	}
 }
 

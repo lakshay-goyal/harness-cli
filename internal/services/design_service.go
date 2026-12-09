@@ -39,6 +39,8 @@ const (
 	pickQuestionSlot                = "variant"
 	auditKindDesignVariantsProposed = "design_variants_proposed"
 	specFilePath                    = "spec.yaml"
+	workflowEdgeEntryCount          = 2
+	gateNoteHashLength              = 12
 )
 
 // More fixed values of the design phase.
@@ -665,6 +667,7 @@ func (service *designService) checkProposal(result adapters.AgentRunResult, lett
 		problems = append(problems, checkProposalHeader(proposal, letter, style)...)
 		problems = append(problems, checkProposalText(proposal)...)
 		problems = append(problems, service.checkProposalSpec(proposal.Spec)...)
+		problems = append(problems, checkProposalEdgeLengths(result.StructuredOutputJSON)...)
 	}
 	if result.StopReason != adapters.StopReasonCompleted {
 		problems = append(problems, "the run stopped: "+result.StopReason)
@@ -754,6 +757,36 @@ func (service *designService) checkProposalSpec(spec *models.WorkflowSpec) []str
 	problems := []string{}
 	for _, specProblem := range service.specService.CheckSpec(spec) {
 		problems = append(problems, "spec: "+specProblem.Path+": "+specProblem.Message)
+	}
+	return problems
+}
+
+// proposalEdgesOnly holds just the spec of a proposal, to read its edges at any length.
+type proposalEdgesOnly struct {
+	Spec *proposalSpecEdgesOnly `json:"spec"`
+}
+
+// proposalSpecEdgesOnly holds just the edges of a spec, each as a list of any length.
+type proposalSpecEdgesOnly struct {
+	Edges [][]string `json:"edges"`
+}
+
+// checkProposalEdgeLengths reports every edge that does not have exactly two entries.
+// The strict decode cannot see this: a [2]string silently drops extra entries.
+func checkProposalEdgeLengths(structuredOutput json.RawMessage) []string {
+	problems := []string{}
+	var edgesOnly proposalEdgesOnly
+	if err := json.Unmarshal(structuredOutput, &edgesOnly); err != nil {
+		// The strict decode already reported why the output does not decode.
+		return problems
+	}
+	if edgesOnly.Spec == nil {
+		return problems
+	}
+	for index, edge := range edgesOnly.Spec.Edges {
+		if len(edge) != workflowEdgeEntryCount {
+			problems = append(problems, fmt.Sprintf("spec: edges[%d]: must have exactly %d entries", index, workflowEdgeEntryCount))
+		}
 	}
 	return problems
 }
@@ -900,7 +933,7 @@ func buildPickQuestion(variants []models.DesignVariant, recommended string) mode
 		options = append(options, models.QuestionOption{
 			Value:       summary.Letter,
 			Label:       summary.Letter + " " + summary.Style,
-			Description: fmt.Sprintf("score %.2f  %s  %s  lint %s  review %s", summary.Score, summary.CostText, summary.ApprovalsText, summary.LintText, summary.ReviewText),
+			Description: mappers.ToVariantLineText(summary),
 		})
 	}
 	return models.Question{
@@ -978,8 +1011,8 @@ func (service *designService) loadVariantSpec(letter string) (*models.WorkflowSp
 // buildVariantPickedGate is the approved variant_picked gate, decided by the user now (R21).
 func (service *designService) buildVariantPickedGate(variant models.DesignVariant) models.GateRecord {
 	shortHash := variant.Record.SpecHash
-	if len(shortHash) > 12 {
-		shortHash = shortHash[:12]
+	if len(shortHash) > gateNoteHashLength {
+		shortHash = shortHash[:gateNoteHashLength]
 	}
 	return models.GateRecord{
 		Gate:      models.GateVariantPicked,
