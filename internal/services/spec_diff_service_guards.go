@@ -49,10 +49,10 @@ const (
 
 // Version format rules for NextVersion (D11).
 const (
-	versionPrefix   = "v"
-	versionPartsLen = 3
-	maxVersionPart  = 999999
-	maxVersionDigit = 6 // 999999 has six digits
+	versionPrefix        = "v"
+	versionPartCount     = 3
+	maxVersionPart       = 999999
+	maxVersionPartDigits = 6 // 999999 has six digits
 )
 
 // classifyNodeField gives the class of one changed node field (spec §4.3). Paths not named below
@@ -235,7 +235,7 @@ func parseVersionParts(currentVersion string) (semanticVersionParts, error) {
 		return semanticVersionParts{}, invalidVersion
 	}
 	partTexts := strings.Split(strings.TrimPrefix(currentVersion, versionPrefix), ".")
-	if len(partTexts) != versionPartsLen {
+	if len(partTexts) != versionPartCount {
 		return semanticVersionParts{}, invalidVersion
 	}
 	numbers := []int{}
@@ -251,7 +251,7 @@ func parseVersionParts(currentVersion string) (semanticVersionParts, error) {
 
 // versionPartNumber reads one version part: digits only, no leading zero, at most six digits.
 func versionPartNumber(partText string) (int, bool) {
-	if !isDigitsOnly(partText) || len(partText) > maxVersionDigit {
+	if !isDigitsOnly(partText) || len(partText) > maxVersionPartDigits {
 		return 0, false
 	}
 	if len(partText) > 1 && partText[0] == '0' {

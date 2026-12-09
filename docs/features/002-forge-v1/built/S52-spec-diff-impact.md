@@ -85,3 +85,5 @@ The worked example in spec §4.5 is T01, T10 and T15. They compare `x_posting_va
   order they were made. Claim findings are sorted by id.
 - `trigger_fake_clock_tests` is added only for `trigger.cron`, `trigger.every` and `trigger.tz`, as §4.3
   says. `trigger.type` is not included.
+- A block that JSON cannot encode (a NaN or infinite verify threshold, possible only in a spec that skipped
+  S05 validation) is compared as its `fmt` text, not as absent, so a change next to it is still reported (D01).
