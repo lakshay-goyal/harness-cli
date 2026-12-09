@@ -2,7 +2,6 @@ package services
 
 import (
 	"encoding/json"
-	"errors"
 	"io/fs"
 	"sort"
 	"strings"
@@ -139,6 +138,7 @@ func (target *agentSDKTarget) Compile(spec *models.WorkflowSpec, intent *models.
 }
 
 // buildAgentDefinition checks the whole spec and builds the agent definition (R02 to R11).
+// It finds the agent root again on purpose: the §4.1 signature carries only the spec, so it must not trust its caller.
 func buildAgentDefinition(spec *models.WorkflowSpec, intent *models.IntentContract, specHash string) (agentDefinition, error) {
 	agentNode, triggerNodeIdentifier, err := findAgentRoot(spec)
 	if err != nil {
@@ -260,9 +260,7 @@ func buildAgentConnectorsExampleJSON(connectors []string) string {
 func (target *agentSDKTarget) discoverTemplates() error {
 	templateFolder := assets.AgentSDKProjectTemplateDirectory
 	if _, err := fs.Stat(target.templateFiles, templateFolder); err != nil {
-		if errors.Is(err, fs.ErrNotExist) {
-			return nil
-		}
+		// A template set without the project folder must fail closed, not compile to zero files.
 		return apperrors.NewErrRenderingTemplate(templateFolder, err)
 	}
 	return fs.WalkDir(target.templateFiles, templateFolder, func(templatePath string, entry fs.DirEntry, walkError error) error {

@@ -42,7 +42,7 @@ async function main(commandArguments: string[]): Promise<number> {
       return await runOnce(modeArguments);
     }
     if (mode === "--eval-case") {
-      return await evaluateCase(modeArguments);
+      return await evaluateCase(commandArguments);
     }
     return usageFailure();
   } catch (thrown) {
@@ -65,8 +65,9 @@ async function runOnce(modeArguments: string[]): Promise<number> {
 }
 
 // evaluateCase runs the agent once on an eval case: inputs from the case file, fixture servers, workspace/ as the folder.
-async function evaluateCase(modeArguments: string[]): Promise<number> {
-  const flags = readFlags(modeArguments, ["--eval-case", "--run-id", "--fixtures"]);
+// It takes the whole argument list, because --eval-case <file> is itself a flag/value pair.
+async function evaluateCase(caseArguments: string[]): Promise<number> {
+  const flags = readFlags(caseArguments, ["--eval-case", "--run-id", "--fixtures"]);
   const caseFile = flags?.get("--eval-case");
   const runId = flags?.get("--run-id");
   const fixturesDirectory = flags?.get("--fixtures");

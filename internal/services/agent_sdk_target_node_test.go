@@ -118,3 +118,53 @@ func TestCompiledAgentProjectRunOnceWithoutTheSDKExitsTwoWithRealNode(t *testing
 		t.Errorf("expected exit 2 and the install hint, got %d\nstdout:\n%s\nstderr:\n%s", exitCode, standardOutput, standardError)
 	}
 }
+
+// agentEvalNodeRun runs `node src/main.ts --eval-case ...` in a compiled project and returns stdout, stderr and the exit code.
+func agentEvalNodeRun(t *testing.T, nodeCommand string, projectFolder string, caseFile string, runID string, fixturesFolder string) (string, string, int) {
+	t.Helper()
+
+	return typeScriptNodeRun(t, nodeCommand, projectFolder, "src/main.ts", "--eval-case", caseFile, "--run-id", runID, "--fixtures", fixturesFolder)
+}
+
+// T56 (R39, E56): `--eval-case` reads its case file, run id and fixtures, and stops with the §4.9 message for each bad input.
+func TestCompiledAgentProjectEvalCaseModeWithRealNode(t *testing.T) {
+	nodeCommand := typeScriptNodeCommandOrSkip(t)
+	minimalFolder := t.TempDir()
+	agentSDKNodeCompileInto(t, minimalFolder, true)
+	jobSearchFolder := t.TempDir()
+	agentSDKNodeCompileInto(t, jobSearchFolder, false)
+	emptyFixtures := t.TempDir()
+	goodCase := `{"inputs":{}}`
+	for _, folder := range []string{minimalFolder, jobSearchFolder} {
+		if err := os.WriteFile(filepath.Join(folder, "eval_case.json"), []byte(goodCase), 0o644); err != nil {
+			t.Fatalf("could not write the case file: %v", err)
+		}
+	}
+	badCaseFolder := t.TempDir()
+	agentSDKNodeCompileInto(t, badCaseFolder, true)
+	if err := os.WriteFile(filepath.Join(badCaseFolder, "eval_case.json"), []byte(`{"input":{}}`), 0o644); err != nil {
+		t.Fatalf("could not write the case file: %v", err)
+	}
+	testCases := []struct {
+		name            string
+		projectFolder   string
+		caseFile        string
+		runID           string
+		expectedMessage string
+	}{
+		{"reaches the SDK load", minimalFolder, "eval_case.json", "agent-eval-x", "@anthropic-ai/claude-agent-sdk is not installed; run npm install"},
+		{"missing case file", minimalFolder, "nothing.json", "agent-eval-x", "nothing.json is missing"},
+		{"bad case shape", badCaseFolder, "eval_case.json", "agent-eval-x", `eval case file must be {"inputs": {…}}`},
+		{"bad run id", minimalFolder, "eval_case.json", "run-1", "--run-id must look like agent-eval-<hash>-<node>-<case>"},
+		{"connector without a fixture file", jobSearchFolder, "eval_case.json", "agent-eval-x", `no fixture file for connector "`},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			standardOutput, standardError, exitCode := agentEvalNodeRun(t, nodeCommand, testCase.projectFolder, testCase.caseFile, testCase.runID, emptyFixtures)
+
+			if exitCode != 2 || !strings.Contains(standardError, testCase.expectedMessage) || strings.Contains(standardError, "usage: node") {
+				t.Errorf("expected exit 2 and %q, got %d\nstdout:\n%s\nstderr:\n%s", testCase.expectedMessage, exitCode, standardOutput, standardError)
+			}
+		})
+	}
+}

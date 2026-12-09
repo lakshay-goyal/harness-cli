@@ -3,6 +3,7 @@ package services
 import (
 	"bytes"
 	"encoding/json"
+	"path/filepath"
 	"strings"
 
 	"harness_cli/internal/apperrors"
@@ -45,7 +46,7 @@ func checkAgentEvalDependencies(dependencies AgentSDKEvalRunnerDependencies) err
 
 // isAbsoluteDirectory reports whether the text is a non-blank absolute path.
 func isAbsoluteDirectory(directory string) bool {
-	return strings.TrimSpace(directory) != "" && strings.HasPrefix(directory, "/")
+	return strings.TrimSpace(directory) != "" && filepath.IsAbs(directory)
 }
 
 // checkAgentEvalRequest checks the node, the run id, the case id and the case input (R32).
