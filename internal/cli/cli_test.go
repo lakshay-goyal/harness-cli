@@ -13,6 +13,7 @@ import (
 	"harness_cli/internal/app"
 	"harness_cli/internal/apperrors"
 	"harness_cli/internal/config"
+	"harness_cli/internal/models"
 	"harness_cli/internal/repositories"
 	"harness_cli/internal/requests"
 	"harness_cli/internal/storage"
@@ -781,5 +782,156 @@ func TestWaveFourCommandsStillRegisteredAfterWaveFive(t *testing.T) {
 	_, _, err := rootCommand.Find([]string{"gaps"})
 	if err != nil {
 		t.Errorf("gaps must resolve for T03 to be meaningful: %v", err)
+	}
+}
+
+// wireSixNewAppWithDeployer builds the App on memory stores with FORGE_DEPLOYER set (E13: never left to "auto").
+func wireSixNewAppWithDeployer(t *testing.T, deployerName string) (*app.App, error) {
+	t.Helper()
+	t.Setenv("FORGE_CORE", "scripted")
+	t.Setenv("FORGE_DEPLOYER", deployerName)
+	return app.NewAppWithDependencies(config.Config{}, storage.NewMemoryFileStore(), storage.NewMemoryFileStore(), testutil.DiscardLogger())
+}
+
+// S53 T03 (R01, R05, E23): the App builds the nine wave 6 services once each.
+func TestNewAppWithDependenciesBuildsWaveSixServices(t *testing.T) {
+	application, err := wireSixNewAppWithDeployer(t, "fake")
+
+	if err != nil {
+		t.Fatalf("expected no error, got %v", err)
+	}
+	if application.BuildService == nil || application.TraceabilityService == nil || application.HolisticJudgeService == nil ||
+		application.AcceptanceService == nil || application.ReportRenderService == nil || application.ApprovalService == nil ||
+		application.RunQueryService == nil || application.DeployService == nil || application.SpecDiffService == nil {
+		t.Errorf("a wave 6 service is nil: %+v", application)
+	}
+}
+
+// S53 T04 (R04, E24): the ten wave 6 commands and runs start resolve, each exactly once at the root.
+func TestRootCommandRegistersWaveSixCommands(t *testing.T) {
+	rootCommand := NewRootCommand(newTestApp(t))
+
+	paths := [][]string{{"build"}, {"accept"}, {"report"}, {"deploy"}, {"undeploy"}, {"runs"}, {"runs", "start"},
+		{"logs"}, {"approvals"}, {"approve"}, {"reject"}}
+	for _, path := range paths {
+		found, _, err := rootCommand.Find(path)
+		wantName := path[len(path)-1]
+		if err != nil || found == nil || found.Name() != wantName {
+			t.Fatalf("expected command %q for path %v, got %v (error %v)", wantName, path, found, err)
+		}
+	}
+	startCommand, _, _ := rootCommand.Find([]string{"runs", "start"})
+	if startCommand.Parent() == nil || startCommand.Parent().Name() != "runs" {
+		t.Errorf("expected start to be a child of runs, got parent %v", startCommand.Parent())
+	}
+	rootNameCounts := map[string]int{}
+	for _, child := range rootCommand.Commands() {
+		rootNameCounts[child.Name()]++
+	}
+	for _, name := range []string{"build", "accept", "report", "deploy", "undeploy", "runs", "logs", "approvals", "approve", "reject"} {
+		if rootNameCounts[name] != 1 {
+			t.Errorf("expected exactly one root command %q, got %d", name, rootNameCounts[name])
+		}
+	}
+}
+
+// S53 T05 (R05, E10, E11, E18): a bad FORGE_DEPLOYER does not stop start-up; the four deploy methods fail with exit 2.
+func TestNewAppWithABadDeployerUsesAStandInDeployService(t *testing.T) {
+	application, err := wireSixNewAppWithDeployer(t, "bogus")
+
+	if err != nil {
+		t.Fatalf("expected no start-up error, got %v", err)
+	}
+	if application.ApprovalService == nil || application.RunQueryService == nil {
+		t.Fatal("approvals and runs must stay real")
+	}
+	if application.DeployService == nil {
+		t.Fatal("expected a stand-in deploy service")
+	}
+	ctx := context.Background()
+	_, deployError := application.DeployService.Deploy(ctx, models.DeployTargetLocalCron)
+	_, undeployError := application.DeployService.Undeploy(ctx)
+	_, startError := application.DeployService.StartRun(ctx, false)
+	_, decideError := application.DeployService.DecideRun(ctx, models.ApprovalDecision{})
+	for name, methodError := range map[string]error{"Deploy": deployError, "Undeploy": undeployError, "StartRun": startError, "DecideRun": decideError} {
+		var invalidInput *apperrors.ErrInvalidInput
+		if !errors.As(methodError, &invalidInput) || !strings.Contains(methodError.Error(), "FORGE_DEPLOYER") {
+			t.Errorf("%s: expected ErrInvalidInput naming FORGE_DEPLOYER, got %v", name, methodError)
+			continue
+		}
+		if invalidInput.ExitCode() != apperrors.ExitCodeInvalidInput {
+			t.Errorf("%s: expected exit %d, got %d", name, apperrors.ExitCodeInvalidInput, invalidInput.ExitCode())
+		}
+	}
+	if versionResult := runForge(application, "version"); versionResult.exitCode != 0 {
+		t.Errorf("forge version must still work, got exit %d: %s", versionResult.exitCode, versionResult.errorOutput)
+	}
+}
+
+// S53 T20 (E10, E11): through the root command a bad deploy setting exits 2 on deploy and approve, while approvals still works.
+func TestBadDeployerExitsTwoOnDeployCommandsAndKeepsApprovalsWorking(t *testing.T) {
+	application, err := wireSixNewAppWithDeployer(t, "bogus")
+	if err != nil {
+		t.Fatalf("expected no start-up error, got %v", err)
+	}
+
+	for _, arguments := range [][]string{{"deploy"}, {"undeploy"}, {"runs", "start"}, {"approve", "run-1"}, {"reject", "run-1", "--reason", "not now"}} {
+		result := runForge(application, arguments...)
+		if result.exitCode != apperrors.ExitCodeInvalidInput || !strings.Contains(result.errorOutput, "FORGE_DEPLOYER") {
+			t.Errorf("forge %s: expected exit 2 naming FORGE_DEPLOYER, got %d: %s", strings.Join(arguments, " "), result.exitCode, result.errorOutput)
+		}
+	}
+	if approvalsResult := runForge(application, "approvals"); approvalsResult.exitCode != 0 {
+		t.Errorf("forge approvals must still work, got exit %d: %s", approvalsResult.exitCode, approvalsResult.errorOutput)
+	}
+}
+
+// S53 T21 (E13, E12): every deployer name the App accepts builds without touching the machine's scheduler.
+func TestNewAppWithDependenciesBuildsWithEachDeployerChoice(t *testing.T) {
+	launchAgentsDirectory := t.TempDir()
+	t.Setenv("FORGE_LAUNCH_AGENTS_DIR", launchAgentsDirectory)
+	t.Setenv("FORGE_CRONTAB_COMMAND", filepath.Join(t.TempDir(), "not-installed-crontab"))
+	t.Setenv("FORGE_LAUNCHCTL_COMMAND", filepath.Join(t.TempDir(), "not-installed-launchctl"))
+
+	for _, deployerName := range []string{"crontab", "launchd", "fake"} {
+		application, err := wireSixNewAppWithDeployer(t, deployerName)
+		if err != nil || application.DeployService == nil {
+			t.Errorf("FORGE_DEPLOYER=%s: expected a built App, got %v", deployerName, err)
+			continue
+		}
+		_, deployError := application.DeployService.Undeploy(context.Background())
+		var invalidInput *apperrors.ErrInvalidInput
+		if errors.As(deployError, &invalidInput) {
+			t.Errorf("FORGE_DEPLOYER=%s must not give the stand-in service, got %v", deployerName, deployError)
+		}
+	}
+	entries, _ := filepath.Glob(filepath.Join(launchAgentsDirectory, "*"))
+	if len(entries) != 0 {
+		t.Errorf("building the App must not install anything, found %v", entries)
+	}
+}
+
+// S53 T22 (E14, E17): a relative FORGE_DIR still builds the App.
+func TestNewAppWithDependenciesBuildsWithARelativeForgeDirectory(t *testing.T) {
+	t.Chdir(t.TempDir())
+	t.Setenv("FORGE_CORE", "scripted")
+	t.Setenv("FORGE_DEPLOYER", "fake")
+
+	application, err := app.NewAppWithDependencies(config.Config{ForgeDirectory: "relative-forge"}, storage.NewMemoryFileStore(), storage.NewMemoryFileStore(), testutil.DiscardLogger())
+
+	if err != nil || application == nil || application.DeployService == nil {
+		t.Fatalf("expected a built App, got %v", err)
+	}
+}
+
+// S53 T23 (E24): the wave 5 and wave 4 commands still resolve after wave 6 is added.
+func TestEarlierWaveCommandsStillRegisteredAfterWaveSix(t *testing.T) {
+	rootCommand := NewRootCommand(newTestApp(t))
+
+	for _, path := range [][]string{{"intake"}, {"compile"}, {"gaps", "decide"}, {"design", "pick"}, {"diff"}, {"simulate"}, {"build"}} {
+		found, _, err := rootCommand.Find(path)
+		if err != nil || found == nil || found.Name() != path[len(path)-1] {
+			t.Errorf("expected command for path %v, got %v (error %v)", path, found, err)
+		}
 	}
 }

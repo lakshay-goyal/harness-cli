@@ -1072,3 +1072,56 @@ func TestTypeScriptTargetStopsWhenStubExistenceCannotBeChecked(t *testing.T) {
 		t.Errorf("expected nothing written, got %v", failingStore.writtenPaths)
 	}
 }
+
+// S53 decision F: workflow.ts carries the failure notify target the generated run_workflow notifies on a failed run:
+// the spec's on_error.notify, else the intent's failure_policy.notify, else "" (trimmed, always a JSON string).
+func TestTypeScriptTargetRendersTheFailureNotifyTarget(t *testing.T) {
+	testCases := []struct {
+		name           string
+		specOnError    *models.SpecErrorPolicy
+		intentNotify   string
+		expectedTarget string
+	}{
+		{name: "spec on_error wins", specOnError: &models.SpecErrorPolicy{Notify: " slack:#ops "}, intentNotify: "email:me", expectedTarget: `"slack:#ops"`},
+		{name: "intent failure_policy when on_error is blank", specOnError: &models.SpecErrorPolicy{Notify: "  "}, intentNotify: "email:me", expectedTarget: `"email:me"`},
+		{name: "intent failure_policy without on_error", specOnError: nil, intentNotify: "email", expectedTarget: `"email"`},
+		{name: "neither", specOnError: nil, intentNotify: "", expectedTarget: `""`},
+		{name: "quotes are escaped", specOnError: &models.SpecErrorPolicy{Notify: `slack:"#ops"`}, intentNotify: "", expectedTarget: `"slack:\"#ops\""`},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			spec := typeScriptTargetSpecWithNodes(typeScriptTargetTransformNodes("only"), nil)
+			spec.OnError = testCase.specOnError
+			intent := testutil.NewJobSearchIntent()
+			intent.FailurePolicy.Notify = testCase.intentNotify
+			target := newTypeScriptTargetForTest(t, typeScriptTargetTestTemplatesWith("typescript/project/notify.json.tmpl", "<% .NotifyTargetJSON %>"))
+			outputStore := newTypeScriptTargetRecordingStore()
+
+			_, err := target.Compile(spec, intent, outputStore)
+
+			if err != nil {
+				t.Fatalf("expected no error, got %v", err)
+			}
+			if rendered := typeScriptTargetReadFile(t, outputStore, "notify.json"); rendered != testCase.expectedTarget {
+				t.Errorf("expected notify target %s, got %s", testCase.expectedTarget, rendered)
+			}
+		})
+	}
+}
+
+// S53 decision F: a nil intent (no failure_policy) still renders an empty notify target.
+func TestTypeScriptTargetRendersAnEmptyNotifyTargetWithoutAnIntent(t *testing.T) {
+	spec := typeScriptTargetSpecWithNodes(typeScriptTargetTransformNodes("only"), nil)
+	spec.Trigger = models.SpecTrigger{Type: models.SpecTriggerWebhook}
+	target := newTypeScriptTargetForTest(t, typeScriptTargetTestTemplatesWith("typescript/project/notify.json.tmpl", "<% .NotifyTargetJSON %>"))
+	outputStore := newTypeScriptTargetRecordingStore()
+
+	_, err := target.Compile(spec, nil, outputStore)
+
+	if err != nil {
+		t.Fatalf("expected no error, got %v", err)
+	}
+	if rendered := typeScriptTargetReadFile(t, outputStore, "notify.json"); rendered != `""` {
+		t.Errorf("expected an empty notify target, got %s", rendered)
+	}
+}
