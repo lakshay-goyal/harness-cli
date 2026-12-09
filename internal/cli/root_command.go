@@ -17,14 +17,19 @@ func NewRootCommand(application *app.App) *cobra.Command {
 		SilenceUsage:  true,
 	}
 
+	intentCommand := newIntentCommand(application.IntentService)
+	intentCommand.AddCommand(newIntentSignCommand(application.IntakeService))
+
 	rootCommand.AddCommand(
 		newVersionCommand(),
 		newInitCommand(application.ProjectService),
 		newStatusCommand(application.ProjectService),
-		newIntentCommand(application.IntentService),
+		intentCommand,
 		newSpecCommand(application.SpecService),
 		newLintCommand(application.SpecLintService),
 		newRecipesCommand(application.RecipeService),
+		newIntakeCommand(application.IntakeService),
+		newCompileCommand(application.CompileService),
 	)
 
 	return rootCommand
