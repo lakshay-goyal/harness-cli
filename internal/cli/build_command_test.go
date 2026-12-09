@@ -1,0 +1,259 @@
+package cli
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"strings"
+	"testing"
+
+	"harness_cli/internal/apperrors"
+	"harness_cli/internal/dtos"
+	"harness_cli/internal/models"
+)
+
+// buildCommandSpecHash is the 64-hex spec hash of the command fixture; the text shows its first 12 characters.
+var buildCommandSpecHash = "3fa9c1d2e4b5" + strings.Repeat("0", 52)
+
+// buildCommandFakeService is a BuildService that returns a fixed result and error and counts its calls.
+type buildCommandFakeService struct {
+	result models.BuildResult
+	err    error
+	calls  int
+}
+
+// Build counts the call and returns the fixed answer.
+func (service *buildCommandFakeService) Build(ctx context.Context) (models.BuildResult, error) {
+	service.calls++
+	return service.result, service.err
+}
+
+// buildCommandSuccessResult is the §4.6 example: six nodes, draft and guard built, gate approved.
+func buildCommandSuccessResult() models.BuildResult {
+	return models.BuildResult{
+		Workflow: "x-scheduled-posts",
+		SpecHash: buildCommandSpecHash,
+		Status:   models.BuildStatusBuilt,
+		Nodes: []models.NodeBuildRecord{
+			{NodeID: "next_post", Kind: models.NodeKindAction, Action: models.NodeBuildTemplated, L1Status: models.CheckStatusPass},
+			{NodeID: "draft", Kind: models.NodeKindLLM, Action: models.NodeBuildBuilt, BuilderRuns: 1, CostUSD: 0.42, Files: []string{"prompts/draft.md", "src/nodes/draft/body.ts"}},
+			{NodeID: "guard", Kind: models.NodeKindCheck, Action: models.NodeBuildBuilt, BuilderRuns: 1, CostUSD: 0.31, L1Status: models.CheckStatusPass, Files: []string{"src/nodes/guard/body.ts"}},
+			{NodeID: "approve", Kind: models.NodeKindHuman, Action: models.NodeBuildTemplated, L1Status: models.CheckStatusPass},
+			{NodeID: "publish", Kind: models.NodeKindAction, Action: models.NodeBuildTemplated, L1Status: models.CheckStatusPass},
+			{NodeID: "record", Kind: models.NodeKindStore, Action: models.NodeBuildTemplated, L1Status: models.CheckStatusPass},
+		},
+		TemplatedFiles: 48,
+		LLMFiles:       3,
+		TestFiles: []string{
+			"tests/nodes/approve.test.ts", "tests/nodes/guard.test.ts", "tests/nodes/next_post.test.ts",
+			"tests/nodes/publish.test.ts", "tests/nodes/record.test.ts", "tests/nodes/support/harness.ts",
+		},
+		BuilderRuns:  2,
+		CostUSD:      0.73,
+		GateApproved: true,
+	}
+}
+
+// buildCommandFailedResult is the success result stopped at guard, which failed L1; later nodes not started.
+func buildCommandFailedResult() models.BuildResult {
+	result := buildCommandSuccessResult()
+	result.Status = models.BuildStatusFailed
+	result.FailedNodeID = "guard"
+	result.GateApproved = false
+	result.Nodes[2].L1Status = models.CheckStatusFail
+	result.Nodes[2].Failures = []models.CheckFailure{{Assertion: "mutant duplicate_post is rejected", Message: "guard returned ok", NodeID: "guard"}}
+	for index := 3; index < len(result.Nodes); index++ {
+		result.Nodes[index].Action = models.NodeBuildNotStarted
+		result.Nodes[index].L1Status = ""
+	}
+	return result
+}
+
+// buildCommandLines splits printed text into lines without trailing spaces.
+func buildCommandLines(text string) []string {
+	lines := strings.Split(strings.TrimSuffix(text, "\n"), "\n")
+	for index, line := range lines {
+		lines[index] = strings.TrimRight(line, " ")
+	}
+	return lines
+}
+
+// buildCommandDecodeOneDTO decodes stdout as exactly one BuildDTO and fails when anything else is there.
+func buildCommandDecodeOneDTO(t *testing.T, stdout string) dtos.BuildDTO {
+	t.Helper()
+
+	decoder := json.NewDecoder(strings.NewReader(stdout))
+	var buildDTO dtos.BuildDTO
+	if err := decoder.Decode(&buildDTO); err != nil {
+		t.Fatalf("stdout is not one JSON object: %v\n%s", err, stdout)
+	}
+	var extra json.RawMessage
+	if err := decoder.Decode(&extra); err != io.EOF {
+		t.Errorf("expected nothing after the JSON object, got %v", err)
+	}
+	return buildDTO
+}
+
+// T23 (R25): a passing build prints the §4.6 table and exits 0.
+func TestBuildCommandPrintsTheNodeTable(t *testing.T) {
+	buildService := &buildCommandFakeService{result: buildCommandSuccessResult()}
+
+	result := runCommandForTest(t, newBuildCommand(buildService), "")
+
+	if result.ExitCode != apperrors.ExitCodeSuccess || result.Stderr != "" {
+		t.Fatalf("expected success, got exit %d and stderr %q", result.ExitCode, result.Stderr)
+	}
+	expectedLines := []string{
+		"Build of x-scheduled-posts (spec 3fa9c1d2e4b5)",
+		"  next_post  action     templated  L1 pass",
+		"  draft      llm        built      no L1    1 run  $0.42",
+		"  guard      check      built      L1 pass  1 run  $0.31",
+		"  approve    human      templated  L1 pass",
+		"  publish    action     templated  L1 pass",
+		"  record     store      templated  L1 pass",
+		"Files: 48 templated, 3 written by the builder · 6 test files",
+		"Builder cost this run: $0.73 · gate build_compiled approved",
+		"Next: forge verify",
+	}
+	actualLines := buildCommandLines(result.Stdout)
+	if strings.Join(actualLines, "\n") != strings.Join(expectedLines, "\n") {
+		t.Errorf("expected:\n%s\ngot:\n%s", strings.Join(expectedLines, "\n"), result.Stdout)
+	}
+	if buildService.calls != 1 {
+		t.Errorf("expected one Build call, got %d", buildService.calls)
+	}
+}
+
+// T24 (R26; finder E48): --json prints one indented BuildDTO and nothing else; failures are [] and never null.
+func TestBuildCommandWithJSONPrintsOneDTO(t *testing.T) {
+	buildService := &buildCommandFakeService{result: buildCommandSuccessResult()}
+
+	result := runCommandForTest(t, newBuildCommand(buildService), "", "--json")
+
+	if result.ExitCode != apperrors.ExitCodeSuccess || result.Stderr != "" {
+		t.Fatalf("expected success, got exit %d and stderr %q", result.ExitCode, result.Stderr)
+	}
+	buildDTO := buildCommandDecodeOneDTO(t, result.Stdout)
+	if buildDTO.Workflow != "x-scheduled-posts" || buildDTO.SpecHash != buildCommandSpecHash || buildDTO.CostUSD != "0.73" || buildDTO.TestFiles != 6 || len(buildDTO.Nodes) != 6 {
+		t.Errorf("unexpected DTO %+v", buildDTO)
+	}
+	if !strings.Contains(result.Stdout, "\n  \"workflow\"") {
+		t.Errorf("expected indented JSON, got %q", result.Stdout)
+	}
+	if strings.Contains(result.Stdout, `"failures": null`) || !strings.Contains(result.Stdout, `"failures": []`) {
+		t.Errorf("expected failures as [] and never null, got %s", result.Stdout)
+	}
+	if strings.Contains(result.Stdout, "Next:") {
+		t.Errorf("expected no text table with --json, got %q", result.Stdout)
+	}
+}
+
+// T25 (R27): a result with ErrBuildNodeFailed prints the table with the failure under its node, "not started" for
+// later nodes and no Next line, then one Error line and exit 6.
+func TestBuildCommandPrintsResultThenReturnsNodeFailure(t *testing.T) {
+	buildService := &buildCommandFakeService{
+		result: buildCommandFailedResult(),
+		err:    apperrors.NewErrBuildNodeFailed("guard", "mutant duplicate_post is rejected", "guard returned ok"),
+	}
+
+	result := runCommandForTest(t, newBuildCommand(buildService), "")
+
+	if result.ExitCode != apperrors.ExitCodeCheckFailed {
+		t.Fatalf("expected exit 6, got %d (stderr %q)", result.ExitCode, result.Stderr)
+	}
+	if !strings.HasPrefix(result.Stderr, "Error: ") || strings.Count(result.Stderr, "\n") != 1 || !strings.Contains(result.Stderr, `node "guard" failed its L1 tests`) {
+		t.Errorf("expected one Error line naming guard, got %q", result.Stderr)
+	}
+	lines := buildCommandLines(result.Stdout)
+	guardIndex, failureIndex, approveIndex := -1, -1, -1
+	for index, line := range lines {
+		switch {
+		case strings.HasPrefix(line, "  guard "):
+			guardIndex = index
+		case strings.HasPrefix(line, "    fail  ") && strings.Contains(line, "mutant duplicate_post is rejected: guard returned ok"):
+			failureIndex = index
+		case strings.HasPrefix(line, "  approve "):
+			approveIndex = index
+		}
+	}
+	if guardIndex < 0 || failureIndex != guardIndex+1 || approveIndex != failureIndex+1 {
+		t.Errorf("expected the failure indented right under guard, got:\n%s", result.Stdout)
+	}
+	if guardIndex >= 0 && !strings.Contains(lines[guardIndex], "L1 fail") {
+		t.Errorf("expected guard to show L1 fail, got %q", lines[guardIndex])
+	}
+	if approveIndex >= 0 && !strings.Contains(lines[approveIndex], "not started") {
+		t.Errorf("expected approve to show not started, got %q", lines[approveIndex])
+	}
+	if strings.Contains(result.Stdout, "Next:") {
+		t.Errorf("expected no Next line on a stop, got %q", result.Stdout)
+	}
+}
+
+// T41 (§4.6; finder E45): a spec hash shorter than 12 characters is printed whole, and control characters in
+// printed text become "?".
+func TestBuildCommandPrintsAShortSpecHashWhole(t *testing.T) {
+	shortHashResult := buildCommandSuccessResult()
+	shortHashResult.SpecHash = "abc"
+	shortHashResult.Workflow = "x-posts\x1b[2J"
+	buildService := &buildCommandFakeService{result: shortHashResult}
+
+	result := runCommandForTest(t, newBuildCommand(buildService), "")
+
+	if result.ExitCode != apperrors.ExitCodeSuccess {
+		t.Fatalf("expected success, got exit %d and stderr %q", result.ExitCode, result.Stderr)
+	}
+	if firstLine := buildCommandLines(result.Stdout)[0]; firstLine != "Build of x-posts?[2J (spec abc)" {
+		t.Errorf("unexpected first line %q", firstLine)
+	}
+}
+
+// T42 (R26, R27; finder E46): with --json and an error, stdout holds only the DTO, then one Error line and the
+// error's exit code.
+func TestBuildCommandWithJSONPrintsTheDTOThenReturnsTheError(t *testing.T) {
+	buildService := &buildCommandFakeService{
+		result: buildCommandFailedResult(),
+		err:    apperrors.NewErrBuildNodeFailed("guard", "mutant duplicate_post is rejected", "guard returned ok"),
+	}
+
+	result := runCommandForTest(t, newBuildCommand(buildService), "", "--json")
+
+	if result.ExitCode != apperrors.ExitCodeCheckFailed {
+		t.Fatalf("expected exit 6, got %d (stderr %q)", result.ExitCode, result.Stderr)
+	}
+	buildDTO := buildCommandDecodeOneDTO(t, result.Stdout)
+	if buildDTO.Status != "failed" || buildDTO.FailedNodeID != "guard" || len(buildDTO.Nodes) != 6 || len(buildDTO.Nodes[2].Failures) != 1 {
+		t.Errorf("unexpected DTO %+v", buildDTO)
+	}
+	if !strings.HasPrefix(result.Stderr, "Error: ") || strings.Count(result.Stderr, "\n") != 1 {
+		t.Errorf("expected one Error line, got %q", result.Stderr)
+	}
+}
+
+// T43 (§4.6; finder E47): an extra argument is a usage error (exit 2) and an unknown flag fails; neither calls the
+// service or prints to stdout.
+func TestBuildCommandRejectsArgumentsAndUnknownFlags(t *testing.T) {
+	testCases := []struct {
+		name             string
+		arguments        []string
+		expectedExitCode int
+	}{
+		{name: "extra argument", arguments: []string{"draft"}, expectedExitCode: apperrors.ExitCodeInvalidInput},
+		{name: "unknown flag", arguments: []string{"--node", "draft"}},
+	}
+
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			buildService := &buildCommandFakeService{result: buildCommandSuccessResult()}
+
+			result := runCommandForTest(t, newBuildCommand(buildService), "", testCase.arguments...)
+
+			if result.ExitCode == apperrors.ExitCodeSuccess || result.Stdout != "" || buildService.calls != 0 {
+				t.Errorf("expected a failure with no stdout and no Build call, got exit %d, %q, %d calls", result.ExitCode, result.Stdout, buildService.calls)
+			}
+			if testCase.expectedExitCode != 0 && result.ExitCode != testCase.expectedExitCode {
+				t.Errorf("expected exit %d, got %d", testCase.expectedExitCode, result.ExitCode)
+			}
+		})
+	}
+}
