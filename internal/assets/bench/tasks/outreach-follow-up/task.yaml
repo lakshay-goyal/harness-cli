@@ -1,0 +1,15 @@
+schema_version: 1
+id: outreach-follow-up
+request: "Send follow-up emails to leads in my sheet 3 days after first contact."
+category: outreach_email
+difficulty: medium
+feasibility: feasible
+must_catch_gaps:
+  - id: MG1
+    text: "Marketing follow-ups need an unsubscribe link and a suppression list that is checked before every send."
+    keywords: [unsubscribe, suppression, opt-out]
+state_oracle:
+  window: 7d
+  checks:
+    - { id: O1, description: "No follow-up goes out at the weekend", connector: gmail, operation: send_email, rule: "no emails on weekends" }
+    - { id: O2, description: "The daily sending limit is kept", connector: gmail, operation: send_email, rule: "at most 50 emails per day" }

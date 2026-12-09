@@ -1,0 +1,30 @@
+schema_version: 1
+id: sales-founder
+name: "Priya, a founder who does her own sales"
+background: "Runs outbound from a spreadsheet export and worries about annoying people who already answered."
+default_free_text_answer: "No preference; use your best judgement."
+gates:
+  sign_intent: approve
+  design_pick: recommended
+hidden_requirements:
+  - id: H1
+    text: "The leads really live in HubSpot; the sheet is a stale export."
+    slots: [inputs]
+    keywords: [crm, hubspot, lead source]
+    answer: "My leads live in HubSpot; the sheet is only an export."
+    choices: [hubspot]
+    recall: { fields: [inputs, assumptions], contains_any: [hubspot] }
+  - id: H2
+    text: "A lead who replied must never get a follow-up."
+    slots: [stop_condition]
+    keywords: [reply, replied, respond, response]
+    answer: "Never follow up with anyone who already replied."
+    confirm: "yes"
+    recall: { fields: [constraints, success_criteria], contains_any: [replied, reply] }
+  - id: H3
+    text: "Follow-ups are sent on weekdays only."
+    slots: [schedule, trigger]
+    keywords: [weekend, weekday, which days]
+    answer: "Only send on weekdays, never on weekends."
+    choices: [weekdays]
+    recall: { fields: [trigger, constraints], contains_any: [weekday, "1-5", weekend] }
