@@ -14,6 +14,15 @@ const (
 	literalSecretReason        = "must be a secret reference ($NAME or !command), not a literal value"
 )
 
+// CredentialKeySuffixes lists, space-separated, the credential names PRD §14 ("logs and reports are
+// redacted") needs on top of spec S13's key lists (rule 12, R14): env-style names like DB_PASSWORD or
+// OPENAI_API_KEY. Orchestrator decision 2026-12-09 (D44), review F03. It is the one home of this list.
+const CredentialKeySuffixes = "password passwd secret secret_key secret_access_key api_key apikey " +
+	"access_token refresh_token auth_token token private_key client_secret credentials"
+
+// credentialKeySeparator joins the words of a normalised key name.
+const credentialKeySeparator = "_"
+
 // environmentNamePattern is the portable shell rule for variable names.
 var environmentNamePattern = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 
@@ -56,4 +65,18 @@ func RequireSecretReference(field string, value string) error {
 		return apperrors.NewErrInvalidInput(field, literalSecretReason)
 	}
 	return nil
+}
+
+// IsCredentialKeyName says whether a key name is one of CredentialKeySuffixes, or ends with "_" and one of
+// them, after lower-casing and turning "-" and "." into "_". So "github-token" counts and "tokens_used" does not.
+func IsCredentialKeyName(key string) bool {
+	normalised := strings.ToLower(key)
+	normalised = strings.ReplaceAll(normalised, "-", credentialKeySeparator)
+	normalised = strings.ReplaceAll(normalised, ".", credentialKeySeparator)
+	for _, suffix := range strings.Fields(CredentialKeySuffixes) {
+		if normalised == suffix || strings.HasSuffix(normalised, credentialKeySeparator+suffix) {
+			return true
+		}
+	}
+	return false
 }
