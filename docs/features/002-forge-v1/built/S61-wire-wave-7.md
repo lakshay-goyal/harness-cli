@@ -20,3 +20,12 @@
 
 ## Disputes (tests that contradict the spec or other specs; left red)
 After review round 2, T05, T08, T16 and T20 pass. T09, T10, T13 and T14 stay red: the real x-posting full ladder stops at L2, because eval runs have no connectors (S40 `createMissingConnectorRegistry`), so the edge next_post to draft cannot run.
+
+## Open items
+These four e2e rows are **not passing**, so `make test-e2e` (and `make verify`) stays red until they are settled:
+- T09 `TestVerifyWritesTraceabilityWithL4Criteria`
+- T10 `TestVerifyRunsTheHolisticJudgeAndMarksAFallback`
+- T13 `TestBuildVerifySimulateRunWithoutSeededPhases`
+- T14 `TestMonitorTripsAndCapturesARegressionFixtureAfterAFailedRun`
+
+Cause (an open product gap outside the S61 Owns cell): `forge verify` exits 6 at L2. The S40 eval runner (`eval_runner.ts.tmpl`, `createMissingConnectorRegistry`) refuses every connector in an eval run, so the edge next_post to draft fails with `connector_not_configured` and the edge publish to record fails with `missing_input`. The fix needs an orchestrator decision: give eval runs fixture connectors (S40/S43), or change the e2e fixture spec so the L2 data edges use no connector node. The test assertions stay as written.
