@@ -1,0 +1,66 @@
+"""Tests for the agent.run params to QueryOptions mapping (R12, section 4.6, D02, D05)."""
+
+import asyncio
+
+from fakes.host_builder import ALLOW_ANSWER, build_test_services, memory_logger, run_params
+from forge_sidecar.options_mapper import to_query_options
+from forge_sidecar.tool_gate import ToolGate
+
+FULL_PARAMS = run_params(
+    system_prompt="You build Forge workflows.",
+    allowed_tools=["Read", "Write"],
+    write_allowlist=["src/**"],
+    max_turns=60,
+    token_budget=300000,
+    output_schema_json={"type": "object"},
+    resume_session_id="sess-0",
+    working_directory="/home/a/project",
+)
+
+
+async def record_event(event_type: str, data: dict) -> None:
+    """Gate events are not under test here."""
+    return None
+
+
+# T12
+def test_to_query_options_maps_request_and_never_preapproves_tools():
+    services, forge, _ = build_test_services(answers=[ALLOW_ANSWER, ALLOW_ANSWER])
+    gate = ToolGate(services, FULL_PARAMS["run_id"], "build", "builder", record_event)
+    logger, log = memory_logger()
+
+    full = to_query_options(FULL_PARAMS, gate, logger)
+    minimal = to_query_options(run_params(), gate, logger)
+    blanks = to_query_options(
+        run_params(system_prompt="", resume_session_id="", working_directory="", output_schema_json=None),
+        gate,
+        logger,
+    )
+
+    async def ask_through_both_callbacks():
+        from_can_use_tool = await full.can_use_tool("Read", {"file_path": "spec.yaml"}, "toolu_1")
+        hook_input = {"hook_event_name": "PreToolUse", "tool_name": "Write", "tool_input": {"file_path": "src/a.ts"}}
+        from_hook = await full.pre_tool_use_hook(hook_input, "toolu_2")
+        return from_can_use_tool, from_hook
+
+    from_can_use_tool, from_hook = asyncio.run(ask_through_both_callbacks())
+    full.on_sdk_stderr("secret stderr text")
+
+    assert full.tools == ["Read", "Write"]
+    assert full.system_prompt == "You build Forge workflows."
+    assert full.model == "claude-opus-5-5"
+    assert full.max_turns == 60
+    assert full.output_schema == {"type": "object"}
+    assert full.resume == "sess-0"
+    assert full.cwd == "/home/a/project"
+    assert not hasattr(full, "allowed_tools")
+    assert not hasattr(full, "permission_mode")
+    assert (minimal.tools, minimal.system_prompt, minimal.max_turns) == ([], None, None)
+    assert (minimal.output_schema, minimal.resume, minimal.cwd) == (None, None, None)
+    assert (blanks.system_prompt, blanks.resume, blanks.cwd, blanks.output_schema) == (None, None, None, None)
+    assert from_can_use_tool.allow is True
+    assert from_hook.allow is True
+    assert [params["tool_name"] for method, params in forge.asks] == ["Read", "Write"]
+    assert [method for method, params in forge.asks] == ["gate.decide_tool_call", "gate.decide_tool_call"]
+    assert "sdk stderr bytes=18" in log.text()
+    assert "secret stderr text" not in log.text()

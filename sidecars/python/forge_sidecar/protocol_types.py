@@ -1,0 +1,78 @@
+"""The wire shapes of the messages this host reads and writes (S09 section 4.2), as TypedDicts."""
+
+from typing import NotRequired, TypedDict
+
+
+class HelloParams(TypedDict):
+    """Params of sidecar.hello."""
+
+    forge_version: str
+    protocol_version: int
+
+
+class HelloResult(TypedDict):
+    """Result of sidecar.hello."""
+
+    protocol_version: int
+    language: str
+    sdk_version: str
+    capabilities: list[str]
+
+
+class AgentRunParams(TypedDict):
+    """Params of agent.run; the five required fields first."""
+
+    run_id: str
+    phase: str
+    profile_name: str
+    prompt: str
+    model: str
+    system_prompt: NotRequired[str]
+    allowed_tools: NotRequired[list[str]]
+    write_allowlist: NotRequired[list[str]]
+    max_turns: NotRequired[int]
+    token_budget: NotRequired[int]
+    output_schema_json: NotRequired[dict | None]
+    resume_session_id: NotRequired[str]
+    working_directory: NotRequired[str]
+
+
+class RunUsage(TypedDict):
+    """Tokens and cost of one run."""
+
+    model: str
+    input_tokens: int
+    output_tokens: int
+    cache_read_tokens: int
+    cache_write_tokens: int
+    cost_usd: float
+
+
+class AgentRunResult(TypedDict):
+    """Result of agent.run (also the data of its -32002/-32003/-32004 errors)."""
+
+    session_id: str
+    final_text: str
+    structured_output_json: NotRequired[object]
+    usage: RunUsage
+    stop_reason: str
+
+
+class ForgeEvent(TypedDict):
+    """One agent.event the host streams while a run is going."""
+
+    at: str
+    run_id: str
+    type: str
+    data: dict
+    schema_version: int
+
+
+class ToolCallRequestParams(TypedDict):
+    """Params of gate.decide_tool_call, the request the host sends before every tool call."""
+
+    run_id: str
+    phase: str
+    profile_name: str
+    tool_name: str
+    input_json: object

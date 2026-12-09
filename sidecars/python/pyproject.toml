@@ -1,0 +1,22 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "forge-sidecar"
+version = "0.1.0"
+requires-python = ">=3.11"
+dependencies = ["claude-agent-sdk==0.2.189"]
+
+[project.optional-dependencies]
+test = ["pytest==9.2.0"]
+
+[project.scripts]
+forge-sidecar = "forge_sidecar.main:main"
+
+[tool.setuptools]
+packages = ["forge_sidecar"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
