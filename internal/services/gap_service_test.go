@@ -675,6 +675,50 @@ func TestRefreshOverPendingGapsWritesNoRefreshAudit(t *testing.T) {
 	}
 }
 
+// Review F01 (S37 R11, R12, E14): when a save fails during --refresh over decided gaps, the earlier
+// reference.json, brief.md and gaps.json are kept, so the next `forge gaps` shows one coherent analysis and
+// the saved decisions still match the reference they were made against.
+func TestRefreshWhenASaveFailsKeepsTheEarlierAnalysis(t *testing.T) {
+	testCases := []struct {
+		name              string
+		failPath          string
+		expectedBriefText string
+	}{
+		{name: "brief save fails", failPath: repositories.ResearchBriefFile, expectedBriefText: "# Research brief"},
+		{name: "gaps save fails", failPath: repositories.ResearchGapsFile, expectedBriefText: "First step"},
+	}
+
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			harness := newGapTestHarness(t, gapTestOptions{})
+			harness.seedSavedAnalysis(t, []models.Gap{gapTestDecidedGap("G1", models.GapSeverityMust, models.GapDecisionAdopted, "", false)})
+			harness.passPhase(t, models.PhaseResearch, models.GateGapsAcknowledged)
+			referenceBefore := readStoredBytes(t, harness.store, repositories.ResearchReferenceFile)
+			gapsBefore := readStoredBytes(t, harness.store, repositories.ResearchGapsFile)
+			harness.store.failWritePath = testCase.failPath
+
+			_, err := harness.service.LoadOrAnalyzeGaps(context.Background(), true)
+
+			requireGapSavingResearchFile(t, err, testCase.failPath)
+			harness.store.failWritePath = ""
+			requireStoredBytesUnchanged(t, harness.store, repositories.ResearchReferenceFile, referenceBefore)
+			requireStoredBytesUnchanged(t, harness.store, repositories.ResearchGapsFile, gapsBefore)
+			brief := string(readStoredBytes(t, harness.store, repositories.ResearchBriefFile))
+			if strings.Contains(brief, "one-click unsubscribe header") || !strings.Contains(brief, testCase.expectedBriefText) {
+				t.Errorf("expected brief.md of the earlier analysis (with %q), got\n%s", testCase.expectedBriefText, brief)
+			}
+			analysis, err := harness.service.LoadOrAnalyzeGaps(context.Background(), false)
+			requireNoError(t, err, "loading the kept analysis")
+			if analysis.Analyzed || len(harness.core.requests) != 1 {
+				t.Errorf("expected the kept analysis without a new call, got Analyzed=%v and %d calls", analysis.Analyzed, len(harness.core.requests))
+			}
+			if analysis.Reference == nil || !reflect.DeepEqual(analysis.Reference.Steps, testutil.NewTestReferenceWorkflow().Steps) {
+				t.Errorf("expected the earlier reference next to the earlier gaps, got %+v", analysis.Reference)
+			}
+		})
+	}
+}
+
 // T15 (S37 R01, R13, E13; edge case E34): LoadOrAnalyzeGaps analyses when nothing is saved or refresh is set,
 // and otherwise returns the saved files and the claims they cite, with no agent call and no state change.
 func TestLoadOrAnalyzeGapsUsesSavedGapsUnlessRefreshIsSet(t *testing.T) {
@@ -985,6 +1029,39 @@ func requireGapOptionValues(t *testing.T, question models.Question, expectedValu
 	if !reflect.DeepEqual(values, expectedValues) {
 		t.Errorf("expected %s to offer %v, got %v", question.ID, expectedValues, values)
 	}
+}
+
+// Review F05: LoadSavedGaps only reads gaps.json: it returns the saved list, or ErrResearchArtifactNotFound
+// when there is none, and never calls the agent or changes the state.
+func TestLoadSavedGapsReadsOnlyTheSavedList(t *testing.T) {
+	t.Run("saved list", func(t *testing.T) {
+		harness := newGapTestHarness(t, gapTestOptions{})
+		harness.seedSavedAnalysis(t, []models.Gap{gapTestDecidedGap("G1", models.GapSeverityMust, models.GapDecisionAdopted, "", false)})
+		stateBefore := readStoredBytes(t, harness.store, testStateFileName)
+
+		gapList, err := harness.service.LoadSavedGaps()
+
+		requireNoError(t, err, "loading the saved gaps")
+		if gapList == nil || !reflect.DeepEqual(gapList.Gaps, harness.savedGaps(t).Gaps) {
+			t.Errorf("expected the saved gaps, got %+v", gapList)
+		}
+		harness.requireCoreNotCalled(t)
+		requireStoredBytesUnchanged(t, harness.store, testStateFileName, stateBefore)
+	})
+
+	t.Run("no gaps.json", func(t *testing.T) {
+		harness := newGapTestHarness(t, gapTestOptions{})
+		harness.seedVerifiedClaims(t, "C1", "C2")
+
+		_, err := harness.service.LoadSavedGaps()
+
+		var notFoundError *apperrors.ErrResearchArtifactNotFound
+		if !errors.As(err, &notFoundError) || notFoundError.FileName != repositories.ResearchGapsFile {
+			t.Fatalf("expected ErrResearchArtifactNotFound for %s, got %v", repositories.ResearchGapsFile, err)
+		}
+		harness.requireCoreNotCalled(t)
+		harness.requireNoResearchFilesWritten(t)
+	})
 }
 
 // T17 (S37 R15, E16): decide with no gaps.json returns ErrResearchArtifactNotFound (exit 3) and asks nothing.

@@ -35,14 +35,21 @@ const gapsCommandNextLine = "Next: forge gaps decide"
 // gapsCommandFakeService records what the gap commands pass and returns a scripted analysis and errors.
 // With askQuestion set, DecideGaps asks it once through the given prompter.
 type gapsCommandFakeService struct {
-	analysis      services.GapAnalysis
-	loadError     error
-	decideError   error
-	askQuestion   *models.Question
-	refreshValues []bool
-	prompters     []services.Prompter
-	answers       []models.Answer
-	analyzeCalls  int
+	analysis       services.GapAnalysis
+	loadError      error
+	decideError    error
+	askQuestion    *models.Question
+	refreshValues  []bool
+	prompters      []services.Prompter
+	answers        []models.Answer
+	analyzeCalls   int
+	loadSavedCalls int
+}
+
+// LoadSavedGaps counts calls and returns the scripted gap list.
+func (service *gapsCommandFakeService) LoadSavedGaps() (*models.GapList, error) {
+	service.loadSavedCalls++
+	return service.analysis.Gaps, service.loadError
 }
 
 // AnalyzeGaps is not called by the commands; it counts calls so a test can prove that.
@@ -319,6 +326,10 @@ func TestGapsDecideCommandUsesTheAnswerFileAndPrintsTheSummary(t *testing.T) {
 	}
 	if gapService.analyzeCalls != 0 {
 		t.Errorf("expected decide never to run an analysis")
+	}
+	// Review F05: the summary only reads the saved gaps.json; it never goes through LoadOrAnalyzeGaps.
+	if len(gapService.refreshValues) != 0 || gapService.loadSavedCalls != 1 {
+		t.Errorf("expected one LoadSavedGaps call and no LoadOrAnalyzeGaps call, got %d and %d", gapService.loadSavedCalls, len(gapService.refreshValues))
 	}
 }
 
