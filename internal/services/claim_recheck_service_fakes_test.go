@@ -301,11 +301,15 @@ type claimRecheckVerifierOutcome struct {
 type claimRecheckFakeVerifier struct {
 	outcomes   map[string]claimRecheckVerifierOutcome
 	candidates []models.Claim
+	onCheck    func() // runs at the start of CheckClaim (tests cancel the caller's context here)
 }
 
 // CheckClaim records the candidate and returns it with the scripted status.
 func (verifier *claimRecheckFakeVerifier) CheckClaim(ctx context.Context, claim models.Claim) (ClaimCheck, error) {
 	verifier.candidates = append(verifier.candidates, claim)
+	if verifier.onCheck != nil {
+		verifier.onCheck()
+	}
 	outcome, scripted := verifier.outcomes[claim.ID]
 	if outcome.err != nil {
 		return ClaimCheck{}, outcome.err

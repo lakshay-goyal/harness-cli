@@ -1,9 +1,6 @@
 package services
 
 import (
-	"bytes"
-	"encoding/json"
-	"io"
 	"strings"
 	"time"
 
@@ -90,28 +87,6 @@ const (
 	claimRecheckProblemSeparator = ": "
 )
 
-// claimRecheckOutput mirrors S30's facet output for one claim.
-type claimRecheckOutput struct {
-	Facet  string                    `json:"facet"`
-	Claims []claimRecheckOutputClaim `json:"claims"`
-}
-
-// claimRecheckOutputClaim is the one claim the researcher wrote. Forge sets every other field.
-type claimRecheckOutputClaim struct {
-	Claim     string                     `json:"claim"`
-	Level     string                     `json:"level"`
-	Sources   []claimRecheckOutputSource `json:"sources"`
-	AppliesTo []string                   `json:"applies_to"`
-}
-
-// claimRecheckOutputSource is one source of the answered claim.
-type claimRecheckOutputSource struct {
-	URL       string `json:"url"`
-	Quote     string `json:"quote"`
-	Published string `json:"published"`
-	Primary   bool   `json:"primary"`
-}
-
 // decodeClaimRecheckOutput returns the one claim, nil for an empty list, or the first broken rule's path.
 func decodeClaimRecheckOutput(outputJSON []byte, facet string) (*claimRecheckOutputClaim, string) {
 	output, isOneObject := decodeClaimRecheckObject(outputJSON)
@@ -133,24 +108,6 @@ func decodeClaimRecheckOutput(outputJSON []byte, facet string) (*claimRecheckOut
 	return &output.Claims[0], ""
 }
 
-// decodeClaimRecheckObject reads exactly one JSON object, with no unknown field and no data after it.
-func decodeClaimRecheckObject(outputJSON []byte) (claimRecheckOutput, bool) {
-	if strings.TrimSpace(string(outputJSON)) == "null" {
-		return claimRecheckOutput{}, false
-	}
-	decoder := json.NewDecoder(bytes.NewReader(outputJSON))
-	decoder.DisallowUnknownFields()
-	var output claimRecheckOutput
-	if err := decoder.Decode(&output); err != nil {
-		return claimRecheckOutput{}, false
-	}
-	var trailingValue json.RawMessage
-	if err := decoder.Decode(&trailingValue); err != io.EOF {
-		return claimRecheckOutput{}, false
-	}
-	return output, true
-}
-
 // checkClaimRecheckAnswer applies S30's field rules to the answered claim and returns the broken path, or "".
 func checkClaimRecheckAnswer(answer claimRecheckOutputClaim) string {
 	facetClaim := facetClaimOutput{Claim: answer.Claim, Level: answer.Level, AppliesTo: answer.AppliesTo}
@@ -163,36 +120,6 @@ func checkClaimRecheckAnswer(answer claimRecheckOutputClaim) string {
 	}
 	brokenPath, _, _ := strings.Cut(problem, claimRecheckProblemSeparator)
 	return brokenPath
-}
-
-// newClaimRecheckCandidate builds the claim given to CheckClaim: the old identity with the answer's text,
-// level, sources and applies_to, and every verification field reset.
-func newClaimRecheckCandidate(oldClaim models.Claim, answer claimRecheckOutputClaim, now time.Time) models.Claim {
-	retrievedDate := now.UTC().Format(researchDateLayout)
-	candidateSources := []models.ClaimSource{}
-	for _, source := range answer.Sources {
-		candidateSources = append(candidateSources, models.ClaimSource{
-			URL: source.URL, Quote: source.Quote, Retrieved: retrievedDate, Published: source.Published, Primary: source.Primary,
-		})
-	}
-	appliesTo := answer.AppliesTo
-	if len(appliesTo) == 0 {
-		appliesTo = oldClaim.AppliesTo
-	}
-	return models.Claim{
-		ID:            oldClaim.ID,
-		Facet:         oldClaim.Facet,
-		Claim:         strings.TrimSpace(answer.Claim),
-		Level:         answer.Level,
-		Sources:       candidateSources,
-		Corroboration: 0,
-		Confidence:    models.ClaimConfidenceLow,
-		AppliesTo:     appliesTo,
-		Status:        models.ClaimStatusUnverified,
-		CheckedAt:     nil,
-		Stale:         false,
-		SchemaVersion: oldClaim.SchemaVersion,
-	}
 }
 
 // ClaimValueChanged reports whether the claim's level or normalised text differs.
