@@ -87,7 +87,7 @@ func (repository *benchRunRepository) FindBenchRun(outputDirectory string, runID
 		return nil, err
 	}
 	if run.SchemaVersion != models.CurrentBenchRunSchemaVersion {
-		return nil, apperrors.NewErrUnsupportedBenchRunVersion(runFilePath, run.SchemaVersion)
+		return nil, apperrors.NewErrUnsupportedBenchRunVersion(runFilePath, run.SchemaVersion, models.CurrentBenchRunSchemaVersion)
 	}
 	return &run, nil
 }

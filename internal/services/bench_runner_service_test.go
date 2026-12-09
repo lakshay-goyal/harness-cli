@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -128,6 +129,50 @@ func TestRunBenchWithBadOptionsReturnsInvalidInput(t *testing.T) {
 	})
 }
 
+// R01, §4.6 (review F01): RunTasks re-runs the option guard, because S70 calls it directly with tasks it loaded
+// itself; a bad option is ErrInvalidInput naming its field, the binary is never looked up and nothing is written.
+func TestRunTasksWithBadOptionsReturnsInvalidInput(t *testing.T) {
+	testCases := []struct {
+		name          string
+		parallelism   int
+		taskTimeout   time.Duration
+		out           string
+		label         string
+		expectedField string
+	}{
+		{name: "parallel 0", parallelism: 0, taskTimeout: 30 * time.Minute, out: ".forge-bench", expectedField: "parallel"},
+		{name: "timeout 30s", parallelism: 2, taskTimeout: 30 * time.Second, out: ".forge-bench", expectedField: "task-timeout"},
+		{name: "out outside the project", parallelism: 2, taskTimeout: 30 * time.Minute, out: "../x", expectedField: "out"},
+		{name: "out inside the Forge folder", parallelism: 2, taskTimeout: 30 * time.Minute, out: ".forge/bench", expectedField: "out"},
+		{name: "label with upper case", parallelism: 2, taskTimeout: 30 * time.Minute, out: ".forge-bench", label: "Bad", expectedField: "label"},
+	}
+
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			fixture := newBenchRunnerFixture(t)
+			options := models.BenchRunOptions{OutputDirectory: testCase.out, Parallelism: testCase.parallelism,
+				TaskTimeout: testCase.taskTimeout, Label: testCase.label}
+
+			run, err := fixture.service().RunTasks(fixture.runContext, options, benchRunnerTwoTasks())
+
+			var invalidInputError *apperrors.ErrInvalidInput
+			if !errors.As(err, &invalidInputError) {
+				t.Fatalf("expected ErrInvalidInput, got %v", err)
+			}
+			if invalidInputError.Field != testCase.expectedField {
+				t.Errorf("expected field %q, got %q (%s)", testCase.expectedField, invalidInputError.Field, invalidInputError.Reason)
+			}
+			if apperrors.ExitCodeFor(err) != apperrors.ExitCodeInvalidInput || run != nil {
+				t.Errorf("expected exit 2 and no run, got %d and %+v", apperrors.ExitCodeFor(err), run)
+			}
+			if len(fixture.processRunner.lookPathed) != 0 {
+				t.Errorf("expected the options checked before the binary, got LookPath %v", fixture.processRunner.lookPathed)
+			}
+			benchRunnerRequireNothingWritten(t, fixture)
+		})
+	}
+}
+
 // T35 (R01; finder E06, E07, E08, E10, E11): the inclusive limits of every option pass, and so do an out folder with
 // a space or unicode, a sibling of the Forge folder whose name starts the same, and a Forge folder outside the project.
 func TestRunTasksAcceptsOptionsAtTheirLimits(t *testing.T) {
@@ -211,6 +256,12 @@ func TestRunBenchWithMissingBinaryReturnsForgeBinaryUnavailable(t *testing.T) {
 			}
 			if testCase.expectedLookPath != "" && binaryError.Path != testCase.expectedLookPath {
 				t.Errorf("expected the error to name %q, got %q", testCase.expectedLookPath, binaryError.Path)
+			}
+			if testCase.expectedLookPath != "" && !errors.Is(err, exec.ErrNotFound) {
+				t.Errorf("expected LookPath's exec.ErrNotFound kept inside, got %v", err)
+			}
+			if binaryError.ErrorCode() != "forge_binary_unavailable" {
+				t.Errorf("expected error code forge_binary_unavailable, got %q", binaryError.ErrorCode())
 			}
 			if testCase.expectedLookPath != "" && !reflect.DeepEqual(fixture.processRunner.lookPathed, []string{testCase.expectedLookPath}) {
 				t.Errorf("expected LookPath(%q) once, got %v", testCase.expectedLookPath, fixture.processRunner.lookPathed)
@@ -309,6 +360,17 @@ func TestLoadBenchTasksMapsRepositoryErrors(t *testing.T) {
 		var fileError *apperrors.ErrBenchTaskFileInvalid
 		if !errors.As(err, &fileError) {
 			t.Errorf("expected S59's ErrBenchTaskFileInvalid inside, got %v", err)
+		}
+	})
+
+	t.Run("an invalid task file found while listing is named by its path (review F09)", func(t *testing.T) {
+		fixture := newBenchRunnerFixture(t, benchRunnerTwoTasks()...)
+		fixture.embeddedRepository.listError = apperrors.NewErrBenchTaskFileInvalid("tasks/BAD", "is not a valid task id", nil)
+
+		_, err := fixture.service().LoadBenchTasks("", "")
+
+		if err == nil || err.Error() != `bench task "tasks/BAD": is not a valid task id` {
+			t.Errorf("expected the file path to name the task, got %v", err)
 		}
 	})
 }
@@ -415,6 +477,9 @@ func TestLoadBenchTasksRejectsBadEnumsAndPersonas(t *testing.T) {
 			}
 			if !strings.Contains(err.Error(), `bench task "job-search-agent": `) {
 				t.Errorf("expected the §4.7 message, got %q", err.Error())
+			}
+			if !strings.Contains(fixture.logOutput.String(), "task_id=job-search-agent") {
+				t.Errorf("expected the failure logged with its task id, got %q", fixture.logOutput.String())
 			}
 			if apperrors.ExitCodeFor(err) != apperrors.ExitCodeInvalidInput || run != nil {
 				t.Errorf("expected exit 2 and no run, got %d and %+v", apperrors.ExitCodeFor(err), run)
@@ -787,6 +852,15 @@ func TestRunBenchCancelledMidRunMarksRemainingTasksCancelled(t *testing.T) {
 		if taskRun.Status != models.BenchTaskStatusCancelled || taskRun.ExitCode != -1 {
 			t.Errorf("task %s: expected cancelled with exit -1, got %+v", taskID, taskRun)
 		}
+		for _, fileName := range []string{"task.json", "stdout.jsonl", "stderr.log"} {
+			exists, err := fixture.fileStore.FileExists(benchRunnerRunFolder + "/" + taskID + "/" + fileName)
+			if err != nil || !exists {
+				t.Errorf("task %s: expected %s saved for a cancelled task (R19, R20), got exists=%v (%v)", taskID, fileName, exists, err)
+			}
+		}
+	}
+	if endedLines := strings.Count(fixture.logOutput.String(), "bench task ended"); endedLines != 4 {
+		t.Errorf("expected one 'bench task ended' Info line per task, got %d", endedLines)
 	}
 	if fixture.processRunner.runCount() != 1 {
 		t.Errorf("expected only the first child started, got %d", fixture.processRunner.runCount())
