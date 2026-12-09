@@ -30,6 +30,10 @@ func NewRootCommand(application *app.App) *cobra.Command {
 		newRecipesCommand(application.RecipeService),
 		newIntakeCommand(application.IntakeService),
 		newCompileCommand(application.CompileService),
+		newGapsCommand(application.GapService),
+		newDesignCommand(application.DesignService),
+		newDiffCommand(application.DesignService),
+		newSimulateCommand(application.SimulationService),
 	)
 
 	return rootCommand

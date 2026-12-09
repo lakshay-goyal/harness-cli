@@ -7,6 +7,7 @@ package app
 
 import (
 	"context"
+	"crypto/rand"
 	"log/slog"
 	"path/filepath"
 	"time"
@@ -58,6 +59,15 @@ type App struct {
 	CompileService       services.CompileService       // S34
 	NodeConfig           config.NodeConfig             // S34; shared with later waves
 	NodeRunner           adapters.NodeRunner           // S34; the one Node runner of the App
+	// Wave 5.
+	GapService            services.GapService            // S37
+	DesignService         services.DesignService         // S38
+	TestGenerationService services.TestGenerationService // S39, for S46
+	LLMEvalService        services.LLMEvalService        // S40, for S46, S54
+	TrajectoryEvalService services.TrajectoryEvalService // S41, for S54
+	L1RunnerService       services.L1RunnerService       // S42, for S46, S54
+	EdgeTestService       services.EdgeTestService       // S43, for S54
+	SimulationService     services.SimulationService     // S44
 }
 
 // NewApp builds the real application that stores files on disk.
@@ -101,6 +111,10 @@ func NewAppWithDependencies(appConfig config.Config, forgeFileStore storage.File
 	if err != nil {
 		return nil, err
 	}
+	err = addWaveFiveServices(application, builtRepositories)
+	if err != nil {
+		return nil, err
+	}
 	return application, nil
 }
 
@@ -121,6 +135,10 @@ type repositorySet struct {
 	// Wave 4: research progress and the page cache use the .forge store.
 	facetProgressRepository repositories.FacetProgressRepository
 	pageCacheRepository     repositories.PageCacheRepository
+	// Wave 5: design variants, eval sets and simulation output.
+	variantRepository    repositories.VariantRepository
+	evalRepository       repositories.EvalRepository
+	simulationRepository repositories.SimulationRepository
 }
 
 // newRepositorySet builds every repository. Most use the .forge store; the lock repository uses the project store.
@@ -140,6 +158,10 @@ func newRepositorySet(forgeFileStore storage.FileStore, projectFileStore storage
 
 		facetProgressRepository: repositories.NewFacetProgressRepository(forgeFileStore),
 		pageCacheRepository:     repositories.NewPageCacheRepository(forgeFileStore),
+
+		variantRepository:    repositories.NewVariantRepository(forgeFileStore),
+		evalRepository:       repositories.NewEvalRepository(projectFileStore, forgeFileStore),
+		simulationRepository: repositories.NewSimulationRepository(forgeFileStore, projectFileStore),
 	}
 }
 
@@ -356,6 +378,7 @@ const (
 	typeScriptTemplatesPart = "typescript templates"
 	compileTargetsPart      = "compile targets"
 	designWeightsPart       = "design weights"
+	nodeTestTemplatesPart   = "node test templates"
 )
 
 // addWaveFourServices builds the wave 4 services (S29-S34) in dependency order.
@@ -434,4 +457,98 @@ func addCompileService(application *App) error {
 // openLocalFileStore opens a disk store rooted at directory; compile uses it for --out.
 func openLocalFileStore(directory string) storage.FileStore {
 	return storage.NewLocalFileStore(directory)
+}
+
+// addWaveFiveServices builds the wave 5 services (S37-S44). It needs the wave 4 NodeRunner,
+// SpecReviewService and DesignScoringService, so it runs after addWaveFourServices.
+func addWaveFiveServices(application *App, builtRepositories repositorySet) error {
+	projectDirectory := application.AbsoluteProjectDirectory // S28 D11: already absolute
+	forgeDirectory, err := absoluteForgeDirectory(application.Config)
+	if err != nil {
+		return err
+	}
+	addGapAndDesignServices(application, builtRepositories, projectDirectory)
+	err = addNodeTestServices(application)
+	if err != nil {
+		return err
+	}
+	addEvalServices(application, builtRepositories, projectDirectory, forgeDirectory)
+	addSimulationService(application, builtRepositories, projectDirectory, forgeDirectory)
+	return nil
+}
+
+// absoluteForgeDirectory returns FORGE_DIR made absolute (S40 and S44 need absolute folders).
+func absoluteForgeDirectory(appConfig config.Config) (string, error) {
+	forgeDirectory, err := filepath.Abs(appConfig.ForgeDirectory)
+	if err != nil {
+		return "", apperrors.NewErrBuildingApplication(config.ForgeDirectoryEnvName, err)
+	}
+	return forgeDirectory, nil
+}
+
+// builderModelName returns FORGE_BUILDER_MODEL, or the default model when the core settings are bad.
+func builderModelName() string {
+	coreConfig, err := config.LoadCoreConfig()
+	if err != nil {
+		return config.DefaultBuilderModel
+	}
+	return coreConfig.BuilderModel
+}
+
+// addGapAndDesignServices builds gap analysis (S37) and design variants (S38).
+func addGapAndDesignServices(application *App, builtRepositories repositorySet, projectDirectory string) {
+	application.GapService = services.NewGapService(services.GapDependencies{
+		PhaseService: application.PhaseService, IntentService: application.IntentService,
+		ResearchRepository: builtRepositories.researchRepository, ProfileService: application.ProfileService,
+		CoreAdapter: application.CoreAdapter, EventSink: application.EventLogService,
+	}, services.GapSettings{WorkingDirectory: projectDirectory}, application.Logger, time.Now)
+	application.DesignService = services.NewDesignService(services.DesignServiceDependencies{
+		PhaseService: application.PhaseService, IntentService: application.IntentService,
+		ResearchRepository: builtRepositories.researchRepository, SpecService: application.SpecService,
+		SpecRepository: builtRepositories.specRepository, VariantRepository: builtRepositories.variantRepository,
+		ProfileService: application.ProfileService, CoreAdapter: application.CoreAdapter,
+		EventSink: application.EventLogService, SpecLintService: application.SpecLintService,
+		LintRules:         newLintRules(application.CostService, application.SecretScanner), // same rules, same order
+		SpecReviewService: application.SpecReviewService, CostService: application.CostService,
+		DesignScoringService: application.DesignScoringService, WorkingDirectory: projectDirectory,
+		Logger: application.Logger, Clock: time.Now, RandomSource: rand.Reader,
+	})
+}
+
+// addNodeTestServices builds test generation (S39), the one shared test-file runner, L1 (S42) and L2 (S43).
+func addNodeTestServices(application *App) error {
+	testGenerationService, err := services.NewTestGenerationService(assets.NodeTestTemplateFiles, application.Logger)
+	if err != nil {
+		return apperrors.NewErrBuildingApplication(nodeTestTemplatesPart, err)
+	}
+	application.TestGenerationService = testGenerationService
+	nodeTestFileRunner := services.NewNodeTestFileRunner(application.NodeRunner, application.ProjectFileStore,
+		services.DefaultNodeTestFileRunnerSettings())
+	application.L1RunnerService = services.NewL1RunnerService(application.SpecService, nodeTestFileRunner,
+		services.DefaultL1RunnerSettings(), application.Logger)
+	application.EdgeTestService = services.NewEdgeTestService(application.SpecService, nodeTestFileRunner,
+		application.ProjectFileStore, services.DefaultEdgeTestSettings(), application.Logger)
+	return nil
+}
+
+// addEvalServices builds LLM node evals (S40) and agent trajectory evals (S41).
+func addEvalServices(application *App, builtRepositories repositorySet, projectDirectory string, forgeDirectory string) {
+	evalSetGenerator := services.NewEvalSetGenerator(application.CoreAdapter, application.Logger)
+	application.LLMEvalService = services.NewLLMEvalService(application.SpecService,
+		builtRepositories.intentRepository, builtRepositories.researchRepository, builtRepositories.evalRepository,
+		evalSetGenerator, application.NodeRunner, application.JudgeAdapter,
+		services.LLMEvalSettings{ProjectDirectory: projectDirectory, ForgeDirectory: forgeDirectory,
+			GoldenCaseModel: builderModelName()}, application.Logger, time.Now)
+	application.TrajectoryEvalService = services.NewTrajectoryEvalService(application.SpecService,
+		builtRepositories.intentRepository, services.NewNoTrajectorySource(), application.JudgeAdapter, application.Logger)
+}
+
+// addSimulationService builds the L3 simulation service (S44).
+func addSimulationService(application *App, builtRepositories repositorySet, projectDirectory string, forgeDirectory string) {
+	application.SimulationService = services.NewSimulationService(services.SimulationDependencies{
+		PhaseService: application.PhaseService, SpecService: application.SpecService,
+		IntentService: application.IntentService, SimulationRepository: builtRepositories.simulationRepository,
+		NodeRunner: application.NodeRunner,
+	}, services.SimulationSettings{ProjectDirectory: projectDirectory, StateDirectory: forgeDirectory,
+		RandomSource: rand.Reader, NodeCommand: application.NodeConfig.Command}, application.Logger, time.Now)
 }
