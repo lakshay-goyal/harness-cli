@@ -3,6 +3,7 @@
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -508,4 +509,105 @@ test("toSimulationWorkflow rethrows runtime errors after writing the run record"
   );
 
   assert.equal(readRunRecord(runRecordPath(runDirectory, fixtureRunId))?.status, "failed");
+});
+
+// runWorkflowNotifyRunIdKey is the key a failure notice of fixtureRunId must carry: sha256 of ["notify_failure", run id].
+const runWorkflowNotifyRunIdKey = createHash("sha256").update(JSON.stringify(["notify_failure", fixtureRunId]), "utf8").digest("hex");
+
+// runWorkflowStoppedReview is a workflow whose only check fails and stops the run with check_failed, with the
+// given failure notify target (S53 decision F: S44 decides "failure notified" from this write).
+function runWorkflowStoppedReview(notifyTarget: string | undefined): WorkflowModule {
+  const workflow = fixtureWorkflow([runWorkflowFailingCheck("review", "stop", [])], []);
+  return { ...workflow, notifyTarget };
+}
+
+// S53 decision F: a failed run with a "<connector>:<target>" notify target writes exactly one failure notice
+// through the effect gate: connector slack, operation notify, the run id, and the failed node in the payload.
+test("a failed run sends one failure notice through the effect gate", async () => {
+  const stateFolder = runWorkflowNewFolder();
+
+  const summary = await runWorkflowOnce(runWorkflowStoppedReview("slack:#ops"), fixtureContextOptions(stateFolder));
+
+  assert.equal(summary.status, "failed");
+  assert.equal(summary.failed_node, "review");
+  assert.equal(summary.error_code, "check_failed");
+  const ledger = readLedger(join(stateFolder, "ledger.jsonl"));
+  assert.equal(ledger.length, 1);
+  assert.equal(ledger[0].run_id, fixtureRunId);
+  assert.equal(ledger[0].node_id, "on_error");
+  assert.equal(ledger[0].connector, "slack");
+  assert.equal(ledger[0].operation, "notify");
+  assert.equal(ledger[0].effects, "external_write");
+  assert.equal(ledger[0].idempotency_key, runWorkflowNotifyRunIdKey);
+  const payload = ledger[0].payload as Record<string, unknown>;
+  assert.equal(payload.run_id, fixtureRunId);
+  assert.equal(payload.failed_node, "review");
+  assert.equal(payload.error_code, "check_failed");
+  assert.equal(payload.target, "#ops");
+  assert.match(String(payload.message), /check review failed/);
+});
+
+// S53 decision F: the notice is keyed on the run id, so running the same failed run again never notifies twice.
+test("a replayed failed run does not notify twice", async () => {
+  const stateFolder = runWorkflowNewFolder();
+  const options = fixtureContextOptions(stateFolder);
+
+  await runWorkflowOnce(runWorkflowStoppedReview("slack:#ops"), options);
+  const replayed = await runWorkflowOnce(runWorkflowStoppedReview("slack:#ops"), options);
+
+  assert.equal(replayed.status, "failed");
+  assert.equal(readLedger(join(stateFolder, "ledger.jsonl")).length, 1);
+});
+
+// S53 decision F: no notice without a target, for a target without a scheme, or for a run that did not fail.
+test("no failure notice without a connector scheme or without a failure", async () => {
+  const cases: Array<{ name: string; workflow: WorkflowModule }> = [
+    { name: "no target", workflow: runWorkflowStoppedReview(undefined) },
+    { name: "blank target", workflow: runWorkflowStoppedReview("") },
+    { name: "no scheme", workflow: runWorkflowStoppedReview("email") },
+    { name: "blank scheme", workflow: runWorkflowStoppedReview(":#ops") },
+    { name: "succeeded run", workflow: { ...fixtureWorkflow([runWorkflowTransform("a", [])], []), notifyTarget: "slack:#ops" } },
+  ];
+  for (const testCase of cases) {
+    const stateFolder = runWorkflowNewFolder();
+
+    await runWorkflowOnce(testCase.workflow, fixtureContextOptions(stateFolder));
+
+    assert.equal(readLedger(join(stateFolder, "ledger.jsonl")).length, 0, testCase.name);
+  }
+});
+
+// S53 decision F: a notice that cannot be sent does not hide the failure: the summary keeps the node's error, and
+// a simulation still gets the node's own runtime error back.
+test("a failed failure notice keeps the original failure", async () => {
+  const stateFolder = runWorkflowNewFolder();
+  const brokenGate = { mode: "simulate", perform: async () => { throw new Error("slack is down"); } } as unknown as EffectGate;
+  const summary = await runWorkflowOnce(runWorkflowStoppedReview("slack:#ops"), fixtureContextOptions(stateFolder, { effectGate: brokenGate }));
+
+  const simulationFolder = runWorkflowNewFolder();
+  const client = runWorkflowSheets([{ operation: "read_rows", failure: { status: 503 }, repeat: true }]);
+  const failingRead = { ...fixtureWorkflow([runWorkflowRead("fetch", { retryOn: ["5xx"], maxRetries: 1 })], []), notifyTarget: "slack:#ops" };
+  const simulationOptions = fixtureContextOptions(simulationFolder, { effectGate: brokenGate, connectors: fixtureRegistry([client]), rethrowRuntimeErrors: true });
+
+  assert.equal(summary.status, "failed");
+  assert.equal(summary.failed_node, "review");
+  assert.equal(summary.error_code, "check_failed");
+  assert.equal(readRunRecord(runRecordPath(stateFolder, fixtureRunId))?.status, "failed");
+  await assert.rejects(runWorkflowOnce(failingRead, simulationOptions), (error: unknown) => error instanceof Error && error.name === "RetryExhaustedError");
+});
+
+// S53 decision F: in live mode the notice goes through the live gate to the notify connector, once, with its key.
+test("a live failed run sends the failure notice to the notify connector", async () => {
+  const stateFolder = runWorkflowNewFolder();
+  const slackClient = createFixtureConnectorClient({ schema_version: 1, connector: "slack", calls: [{ operation: "notify", result: { ok: true } }] });
+  const registry = fixtureRegistry([slackClient]);
+  const options = fixtureContextOptions(stateFolder, { mode: "live", connectors: registry, effectGate: new LiveEffectGate(registry, () => fixtureStart) });
+
+  const summary = await runWorkflowOnce(runWorkflowStoppedReview("slack:#ops"), options);
+
+  assert.equal(summary.status, "failed");
+  assert.equal(slackClient.calls.length, 1);
+  assert.equal(slackClient.calls[0].operation, "notify");
+  assert.equal(slackClient.calls[0].idempotencyKey, runWorkflowNotifyRunIdKey);
+  assert.equal((slackClient.calls[0].input as Record<string, unknown>).target, "#ops");
 });

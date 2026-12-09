@@ -42,6 +42,7 @@ type projectTemplateData struct {
 	SchemaTypes           string
 	SchemasJSON           string
 	ConnectorsExampleJSON string // connectors.example.json: one empty entry per connector used
+	NotifyTargetJSON      string // where a failed run is reported, e.g. "slack:#ops", as a JSON string ("" for none)
 }
 
 // nodeTemplateData is what every node template may use.
@@ -144,8 +145,21 @@ func buildProjectTemplateData(spec *models.WorkflowSpec, intent *models.IntentCo
 		SchemaTypes:           schemaTypes,
 		SchemasJSON:           schemasJSON,
 		ConnectorsExampleJSON: connectorsExampleJSON,
+		NotifyTargetJSON:      jsonText(failureNotifyTarget(spec, intent)),
 	}
 	return projectData, nodeDataByID, nil
+}
+
+// failureNotifyTarget is where the generated workflow reports a failed run: the spec's on_error.notify, else the
+// intent's failure_policy.notify, else "" (S53 decision F; S44 looks for this notice in the ledger).
+func failureNotifyTarget(spec *models.WorkflowSpec, intent *models.IntentContract) string {
+	if spec.OnError != nil && strings.TrimSpace(spec.OnError.Notify) != "" {
+		return strings.TrimSpace(spec.OnError.Notify)
+	}
+	if intent != nil {
+		return strings.TrimSpace(intent.FailurePolicy.Notify)
+	}
+	return ""
 }
 
 // buildEveryNodeTemplateData builds the template data of every node, in spec order.
