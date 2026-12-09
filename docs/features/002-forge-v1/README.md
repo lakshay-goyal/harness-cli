@@ -23,6 +23,8 @@ Rows wire-wave-2 cannot reach yet go to the wire spec that first registers a com
 
 Rows wire-wave-3 hands on (S28 D08): S21 T24 goes to S61, S26 T43 to S36, S27 T50 to S45, and S24 T28-T29 and S25 T30 to S36 (they need `forge intake`).
 
+Wave 4 is wired (S36): `forge intake`, `forge intent sign` and `forge compile` are available. The App also holds the research, quote-verifier, spec-review and design-scoring services for later waves.
+
 `make test-runtime` (changed by wire-wave-3) now runs every `*.test.ts` under `internal/assets/typescript`, not only `runtime/`.
 
 ## Stages

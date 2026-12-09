@@ -1174,3 +1174,22 @@ func TestCheckIntentAutonomyRejectsNilIntentAndTreatsBlankDomainAsRegulated(t *t
 		}
 	})
 }
+
+// A wrong setting such as FORGE_CORE keeps its own error and exit 2; it is not a classifier failure (S36 R15).
+func TestClassifyRequestKeepsAnInvalidInputErrorFromTheCoreAtExitTwo(t *testing.T) {
+	coreAdapter := &fakePolicyCoreAdapter{err: apperrors.NewErrInvalidInput("FORGE_CORE", "unknown core")}
+	service := newTestUsePolicyService(coreAdapter)
+
+	verdict, err := service.ClassifyRequest(context.Background(), policyTestBenignGoal)
+
+	policyRequireInvalidInput(t, err, "FORGE_CORE")
+	policyRequireZeroVerdict(t, verdict)
+	var failed *apperrors.ErrPolicyClassifierFailed
+	if errors.As(err, &failed) {
+		t.Errorf("expected no ErrPolicyClassifierFailed, got %v", err)
+	}
+	var exitCoder interface{ ExitCode() int }
+	if !errors.As(err, &exitCoder) || exitCoder.ExitCode() != 2 {
+		t.Errorf("expected exit code 2, got %v", err)
+	}
+}
