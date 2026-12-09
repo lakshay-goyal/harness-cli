@@ -156,7 +156,7 @@ test("ConnectorError code is unauthorized for 401 and 403", () => {
   }
 });
 
-// T45 (E-H06; R01): no cause is given, no own cause property exists; a cause of any kind is kept; RetryExhaustedError keeps lastError.
+// T54 (E-H06; R01): no cause is given, no own cause property exists; a cause of any kind is kept; RetryExhaustedError keeps lastError.
 test("errors only set cause when one is given and keep falsy or non-Error causes", () => {
   const withoutCause = new ConnectorError({ connector: "gmail", operation: "send", status: 500 });
   assert.equal(Object.hasOwn(withoutCause, "cause"), false);
@@ -177,7 +177,7 @@ test("errors only set cause when one is given and keep falsy or non-Error causes
   assert.equal(new LlmOutputError("a", "b").name, "LlmOutputError");
 });
 
-// T46 (E-H07; R02): the 80 character cut never splits a surrogate pair.
+// T55 (E-H07; R02): the 80 character cut never splits a surrogate pair.
 test("a cut expression never ends in half of a surrogate pair", () => {
   for (let prefixLength = 76; prefixLength <= 82; prefixLength = prefixLength + 1) {
     const expression = "a".repeat(prefixLength) + "😀".repeat(20);
