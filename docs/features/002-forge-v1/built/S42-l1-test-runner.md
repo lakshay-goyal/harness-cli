@@ -18,10 +18,17 @@ No command is added; S45 (wire-wave-5) wires it and S54 / S46 call it.
 Reads `tests/nodes/<node-id>.test.ts` from the project FileStore. Writes nothing.
 
 ## How to try it
-`go test -vet=off ./internal/services/ -run 'NodeTestReport|ClassifyNodeTestCase|RunTestFile|RunNodeTests'`
+`go test ./internal/services/ -run 'NodeTestReport|ClassifyNodeTestCase|RunTestFile|RunNodeTests'`
 
 ## Checks
-- fmt-check, build, test (with `-vet=off`), test-e2e, cover (91.7%): passed.
-- vet: FAILED, caused by the red test file `l1_runner_service_test_file_runner_test.go:109` (`suspect or`, a redundant `||`). Tests were not edited.
-- test with `-race`: FAILED on T23 only, caused by `fakeL1NodeRunner` appending to `runRequests` without a lock while 4 workers run. Production code is race-free.
-- lint: not run (golangci-lint not installed). Sidecar suites: not touched.
+`make verify` exits 0.
+- fmt-check: passed
+- vet: passed
+- build: passed
+- test: passed
+- test-race: passed
+- test-e2e: passed
+- test-sidecars: passed (typescript-sidecar, python-sidecar)
+- test-runtime: passed (typescript-runtime)
+- cover: passed (91.8%, minimum 60%)
+- lint: not run (golangci-lint is not installed)
