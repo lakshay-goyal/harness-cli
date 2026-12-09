@@ -396,6 +396,11 @@ func (service *usePolicyService) runClassifier(ctx context.Context, ruleSet *mod
 	if errors.Is(runError, context.DeadlineExceeded) {
 		return classifierAnswer{}, apperrors.NewErrPolicyClassifierFailed("timeout", runError)
 	}
+	var invalidSetting *apperrors.ErrInvalidInput
+	if errors.As(runError, &invalidSetting) {
+		// A wrong setting such as FORGE_CORE is the user's to fix: keep its exit 2 (S36 R15).
+		return classifierAnswer{}, runError
+	}
 	if runError != nil {
 		return classifierAnswer{}, apperrors.NewErrPolicyClassifierFailed("core_error", runError)
 	}

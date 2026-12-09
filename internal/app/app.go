@@ -21,6 +21,7 @@ import (
 	"harness_cli/internal/services"
 	"harness_cli/internal/services/lintrules"
 	"harness_cli/internal/storage"
+	"harness_cli/internal/version"
 )
 
 // App holds everything a command may need.
@@ -48,6 +49,15 @@ type App struct {
 	SlotEngine               services.SlotEngine       // S25
 	UsePolicyService         services.UsePolicyService // S24
 	AbsoluteProjectDirectory string                    // Config.ProjectDirectory made absolute (D11)
+	// Wave 4.
+	IntakeService        services.IntakeService        // S29
+	ResearchFacetService services.ResearchFacetService // S30, for S69 `forge research`
+	QuoteVerifierService services.QuoteVerifierService // S31, for S69
+	SpecReviewService    services.SpecReviewService    // S32, for S38 via S45
+	DesignScoringService services.DesignScoringService // S33, for S38 via S45
+	CompileService       services.CompileService       // S34
+	NodeConfig           config.NodeConfig             // S34; shared with later waves
+	NodeRunner           adapters.NodeRunner           // S34; the one Node runner of the App
 }
 
 // NewApp builds the real application that stores files on disk.
@@ -87,6 +97,10 @@ func NewAppWithDependencies(appConfig config.Config, forgeFileStore storage.File
 	if err != nil {
 		return nil, err
 	}
+	err = addWaveFourServices(application, builtRepositories)
+	if err != nil {
+		return nil, err
+	}
 	return application, nil
 }
 
@@ -104,6 +118,9 @@ type repositorySet struct {
 	researchRepository repositories.ResearchRepository
 	recipeRepository   repositories.RecipeRepository
 	lockRepository     repositories.LockRepository
+	// Wave 4: research progress and the page cache use the .forge store.
+	facetProgressRepository repositories.FacetProgressRepository
+	pageCacheRepository     repositories.PageCacheRepository
 }
 
 // newRepositorySet builds every repository. Most use the .forge store; the lock repository uses the project store.
@@ -120,6 +137,9 @@ func newRepositorySet(forgeFileStore storage.FileStore, projectFileStore storage
 		researchRepository: repositories.NewResearchRepository(forgeFileStore),
 		recipeRepository:   repositories.NewRecipeRepository(assets.RecipeFiles, assets.RecipeLibraryDirectory),
 		lockRepository:     repositories.NewLockRepository(projectFileStore),
+
+		facetProgressRepository: repositories.NewFacetProgressRepository(forgeFileStore),
+		pageCacheRepository:     repositories.NewPageCacheRepository(forgeFileStore),
 	}
 }
 
@@ -332,4 +352,86 @@ func helperModelName() string {
 const (
 	modelPricesPart       = "model prices"
 	intentSlotCatalogPart = "intent slot catalog"
+
+	typeScriptTemplatesPart = "typescript templates"
+	compileTargetsPart      = "compile targets"
+	designWeightsPart       = "design weights"
 )
+
+// addWaveFourServices builds the wave 4 services (S29-S34) in dependency order.
+func addWaveFourServices(application *App, builtRepositories repositorySet) error {
+	projectDirectory := application.AbsoluteProjectDirectory // S28 D11: already absolute
+	addIntakeInterviewer(application, builtRepositories, projectDirectory)
+	addResearchHelpers(application, builtRepositories, projectDirectory)
+	err := addDesignHelpers(application)
+	if err != nil {
+		return err
+	}
+	return addCompileService(application)
+}
+
+// addIntakeInterviewer builds the intake interviewer (S29) on S28's slot engine and use-policy service.
+func addIntakeInterviewer(application *App, builtRepositories repositorySet, projectDirectory string) {
+	application.IntakeService = services.NewIntakeService(services.IntakeDependencies{
+		PhaseService: application.PhaseService, UsePolicyService: application.UsePolicyService,
+		RecipeService: application.RecipeService, SlotEngine: application.SlotEngine,
+		IntentService: application.IntentService, IntentRepository: builtRepositories.intentRepository,
+		ProfileService: application.ProfileService, CoreAdapter: application.CoreAdapter,
+		EventSink: application.EventLogService,
+	}, services.IntakeSettings{WorkingDirectory: projectDirectory}, application.Logger, time.Now)
+}
+
+// addResearchHelpers builds the facet researcher (S30) and the quote verifier (S31). No command uses them yet.
+func addResearchHelpers(application *App, builtRepositories repositorySet, projectDirectory string) {
+	application.ResearchFacetService = services.NewResearchFacetService(services.ResearchFacetDependencies{
+		PhaseService: application.PhaseService, IntentService: application.IntentService,
+		ProfileService: application.ProfileService, CoreAdapter: application.CoreAdapter,
+		EventSink: application.EventLogService, ResearchRepository: builtRepositories.researchRepository,
+		FacetProgressRepository: builtRepositories.facetProgressRepository,
+	}, services.ResearchFacetSettings{WorkingDirectory: projectDirectory}, application.Logger, time.Now)
+	webFetcher := adapters.NewWebFetcher(adapters.DefaultWebFetcherSettings(version.Version))
+	textExtractor := adapters.NewTextExtractor(nil) // D05: Go extractor until S69 wires the Python sidecar
+	application.QuoteVerifierService = services.NewQuoteVerifierService(builtRepositories.researchRepository,
+		builtRepositories.pageCacheRepository, webFetcher, textExtractor, application.JudgeAdapter,
+		services.QuoteVerifierSettings{HelperModel: helperModelName()}, application.Logger, time.Now)
+}
+
+// addDesignHelpers builds the spec reviewer (S32) and the design scorer (S33).
+func addDesignHelpers(application *App) error {
+	application.SpecReviewService = services.NewSpecReviewService(application.SpecService,
+		application.ProfileService, application.JudgeAdapter, application.Logger, time.Now)
+	designScoringService, err := services.NewDesignScoringService(services.DefaultDesignWeights())
+	if err != nil {
+		return apperrors.NewErrBuildingApplication(designWeightsPart, err)
+	}
+	application.DesignScoringService = designScoringService
+	return nil
+}
+
+// addCompileService builds the Node runner, the TypeScript target and the compile service (S34).
+func addCompileService(application *App) error {
+	nodeConfig, err := config.LoadNodeConfig()
+	if err != nil {
+		return apperrors.NewErrBuildingApplication(config.NodeCommandEnvName, err)
+	}
+	application.NodeConfig = nodeConfig
+	application.NodeRunner = adapters.NewNodeRunner(nodeConfig.Command, application.ProcessRunner, time.Now)
+	typeScriptTarget, err := services.NewTypeScriptTarget(assets.TypeScriptTemplateFiles,
+		assets.TypeScriptRuntimeFiles, application.SpecService.SpecHash)
+	if err != nil {
+		return apperrors.NewErrBuildingApplication(typeScriptTemplatesPart, err)
+	}
+	compileService, err := services.NewCompileService(application.SpecService, application.IntentService,
+		[]services.CompileTarget{typeScriptTarget}, application.ProjectFileStore, openLocalFileStore,
+		application.NodeRunner, config.NodeCheckTimeout, application.Logger)
+	if err != nil {
+		return apperrors.NewErrBuildingApplication(compileTargetsPart, err)
+	}
+	application.CompileService = compileService
+	return nil
+}
+
+// openLocalFileStore opens a disk store rooted at directory; compile uses it for --out.
+func openLocalFileStore(directory string) storage.FileStore {
+	return storage.NewLocalFileStore(directory)
+}
