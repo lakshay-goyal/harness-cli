@@ -151,7 +151,9 @@ func decodeN8nExport(data []byte) (n8nImportExport, error) {
 		return n8nImportExport{}, err
 	}
 	export := n8nImportExport{Nodes: nodes, Connections: connections}
-	_ = json.Unmarshal(document["name"], &export.Name)
+	if err := json.Unmarshal(document["name"], &export.Name); err != nil {
+		export.Name = "" // a missing or non-string name counts as absent
+	}
 	export.Timezone = readN8nTimezone(document["settings"])
 	return export, nil
 }
@@ -267,16 +269,23 @@ func listN8nSourceArrows(sourceName string, sourceValue any) []n8nImportConnecti
 	for _, typeName := range typeNames {
 		outputs, _ := byType[typeName].([]any)
 		for outputIndex, output := range outputs {
-			targets, _ := output.([]any)
-			for _, targetValue := range targets {
-				target, isTarget := targetValue.(map[string]any)
-				targetName, _ := target["node"].(string)
-				if !isTarget || targetName == "" {
-					continue
-				}
-				arrows = append(arrows, n8nImportConnection{Source: sourceName, Type: typeName, Output: outputIndex, Target: targetName})
-			}
+			arrows = append(arrows, listN8nOutputArrows(sourceName, typeName, outputIndex, output)...)
 		}
+	}
+	return arrows
+}
+
+// listN8nOutputArrows turns the targets of one output into arrows, skipping malformed targets.
+func listN8nOutputArrows(sourceName string, typeName string, outputIndex int, output any) []n8nImportConnection {
+	arrows := []n8nImportConnection{}
+	targets, _ := output.([]any)
+	for _, targetValue := range targets {
+		target, isTarget := targetValue.(map[string]any)
+		targetName, _ := target["node"].(string)
+		if !isTarget || targetName == "" {
+			continue
+		}
+		arrows = append(arrows, n8nImportConnection{Source: sourceName, Type: typeName, Output: outputIndex, Target: targetName})
 	}
 	return arrows
 }

@@ -381,7 +381,7 @@ func TestCheckIntentReportsBudgetAndFailurePolicyProblems(t *testing.T) {
 
 // T16 (R17): assumption slot rules V30, V31.
 func TestCheckIntentReportsBadAssumptionSlots(t *testing.T) {
-	const slotProblem = "slot must be lowercase letters, digits and _ and start with a letter"
+	const slotProblem = "slot must be lowercase words (letters, digits, _) joined by dots, starting with a letter"
 	runIntentRuleTestCases(t, []intentRuleTestCase{
 		{name: "upper-case slot", changeIntent: func(intent *models.IntentContract) {
 			intent.Assumptions = []models.Assumption{{Slot: "Budget", Value: "15", Assumed: true}}
