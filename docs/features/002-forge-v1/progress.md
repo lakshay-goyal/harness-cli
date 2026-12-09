@@ -61,3 +61,33 @@ Format: `- YYYY-MM-DD HH:MM · <skill> · done|blocked|skipped · <summary>`
 - 2026-12-09 · feature-review · done · S09: not ready, 7 findings (5 fixed), verify passed (lint not run)
 - 2026-12-09 · feature-review · done · S09: not ready, 8 findings (6 fixed), verify passed (lint not run)
 - 2026-12-09 · build-feature · done · wave 1 built (workflow wf_9d78e99a-9e6, 66 agents + 3 repair fixers): S03 S06 S07 S08 S10 ready in the workflow; S04, S05, S09 ready after an orchestrator decision round (D221–D223); all 8 merged; name clashes renamed (D224); integration make verify: fmt-check, vet, build, test, test-race, test-e2e, cover (88.7%) passed; sidecar/runtime suites NOT RUN (none yet); lint NOT RUN
+- 2026-12-09 · feature-tdd · done · S11: 13 rows red, 5 new rows, guard ok
+- 2026-12-09 · feature-tdd · done · S14: 42 rows red (T31 e2e handed to S20), 13 new rows (T32-T43 plus T32 split), guard ok
+- 2026-12-09 · feature-tdd · done · S19: 34 rows red, 4 new rows, guard ok
+- 2026-12-09 · feature-tdd · done · S18: 36 rows red, 11 new rows, guard ok
+- 2026-12-09 · feature-execute · done · S11: 18/18 rows green; verify fmt/vet/build/test/e2e/cover passed, lint not run
+- 2026-12-09 · feature-tdd · done · S13: 53 rows red, 23 new rows, guard ok
+- 2026-12-09 · feature-execute · done · S19: 34/34 rows green (T31, T32 handed to wire-wave-4); verify: fmt/vet/build/test/e2e/cover passed, lint not run
+- 2026-12-09 · feature-execute · done · S18: 36/36 rows green; verify fmt/vet/build/test/e2e/cover passed, lint not run
+- 2026-12-09 · feature-review · done · S11: ready, 1 findings (1 fixed), verify passed (lint and sidecar tests not run)
+- 2026-12-09 · feature-execute · done · S14: 42/42 rows green (T31 e2e is owned by S20); verify passed except lint not run (golangci-lint not installed)
+- 2026-12-09 · feature-execute · done · S13: 53/53 rows green (T31 e2e deferred to S20); verify passed, lint not run
+- 2026-12-09 · feature-tdd · done · S12: 35 rows red (compile; T30-T32 e2e handed to wire-wave-2), 6 new rows (T33-T38), guard ok
+- 2026-12-09 · feature-tdd · done · S17: 45 rows red, 9 new rows, guard ok (T01–T36 and T38–T46 red: compile, undefined S17 §4 names; T37 e2e handed to wire-wave-2)
+- 2026-12-09 · feature-review · done · S19: ready, 8 findings (8 fixed), verify passed (lint not run)
+- 2026-12-09 · feature-review · done · S14: ready, 10 findings (10 fixed), verify all passed except lint not run
+- 2026-12-09 · feature-review · done · S13: not ready, 8 findings (7 fixed), verify passed (lint not run)
+- 2026-12-09 · feature-review · done · S18: ready, 9 findings (9 fixed), verify all passed except lint not run
+- 2026-12-09 · feature-execute · done · S12: 35/38 rows green (T30-T32 e2e handed to S20); verify exit 0 (fmt-check, vet, build, test, race, e2e, cover 89.0% passed; lint NOT RUN, no golangci-lint; sidecar/runtime suites NOT RUN, no tests)
+- 2026-12-09 · feature-tdd · done · S15: 50 rows red, 23 new rows, guard ok (T28 e2e handed to S20; manifest docs/features/002-forge-v1/specs/S15-agent-sidecar-typescript.tests.md)
+- 2026-12-09 · feature-review · done · S13: not ready, 12 findings (9 fixed), verify exit 0 (lint NOT RUN); F03 and F04 (human majors) and F06 (manifest row) open
+- 2026-12-09 · feature-tdd · done · S16: 54 rows red, 25 new rows, guard ok (T30 e2e handed to wire-wave-2/S20; pytest 9.2.0 run in a scratch venv because the host has no pytest, so make test-sidecars prints NOT RUN; the tests were also checked against a throwaway scratch implementation outside the worktree: 212 passed, 1 skipped (T13 needs claude-agent-sdk))
+- 2026-12-09 · feature-execute · done · S17: 45/46 rows green (T37 e2e handed to wire-wave-2); verify exit 0: fmt-check, vet, build, test, test-race, e2e and cover (89.4%) passed, lint NOT RUN, sidecar and runtime suites NOT RUN (no tests); path guard flags 1 test file that had to change to break an import cycle (internal/sidecar/fake_sidecar_test.go)
+- 2026-12-09 · feature-review · done · S12: ready, 6 findings (6 fixed), verify exit 0 (lint not run)
+- 2026-12-09 · feature-review · done · S13: not ready, 5 findings (2 fixed), verify passed (lint not run)
+- 2026-12-09 · feature-review · done · S17: ready, 7 findings (7 fixed), verify passed (lint NOT RUN)
+- 2026-12-09 · feature-execute · done · S15: 50/51 rows green (T28 is the e2e row handed to S20); verify exit 0: fmt-check, vet, build, test, test-race, test-e2e, typescript-sidecar, cover 88.7% passed; python-sidecar and typescript-runtime NOT RUN (no tests); lint NOT RUN (golangci-lint is not installed); npm typecheck passed
+- 2026-12-09 · feature-execute · done · S16: 54/55 rows green (T30 handed to S20); verify exit 0 (fmt-check, vet, build, test, race, e2e, cover 88.7% passed; lint NOT RUN; test-sidecars NOT RUN: no pytest on host; pytest in a scratch venv: 212 passed + T13 skipped without the SDK, 213 passed with claude-agent-sdk 0.2.189)
+- 2026-12-09 · feature-review · done · S15: ready, 7 findings (7 fixed), verify passed (lint not run)
+- 2026-12-09 · feature-review · done · S16: ready, 7 findings (7 fixed), verify fmt/vet/build/test/e2e/cover passed, lint not run, python suite 227 passed + 1 skipped in scratch venv
+- 2026-12-09 · build-feature · done · wave 2 built (workflow wf_48253b40-f7b, 60 agents + 1 repair fixer): S11 S12 S14–S19 ready in the workflow; S13 ready after an orchestrator decision round (D396, D397); all 9 merged with no name clashes; integration make verify with pytest on PATH (D398): fmt-check, vet, build, test, test-race, test-e2e, typescript-sidecar, python-sidecar, cover (89.8%) passed; typescript-runtime NOT RUN (no suite yet); lint NOT RUN
