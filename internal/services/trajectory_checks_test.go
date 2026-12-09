@@ -654,13 +654,13 @@ func TestSegmentToolCallIndexesSplitsIntoTwenties(t *testing.T) {
 				}
 			}
 			if testCase.callCount > 0 {
-				// Call number n has step index 2n-1: the first segment starts at 1, the second at 39.
+				// Call number n has step index 2n-1: the first segment starts at 1, the second at 41.
 				if segments[0][0] != 1 {
 					t.Errorf("expected the first segment to start at step index 1, got %d", segments[0][0])
 				}
 			}
-			if testCase.callCount > 20 && segments[1][0] != 39 {
-				t.Errorf("expected the second segment to start at step index 39, got %d", segments[1][0])
+			if testCase.callCount > 20 && segments[1][0] != 41 {
+				t.Errorf("expected the second segment to start at step index 41, got %d", segments[1][0])
 			}
 		})
 	}
