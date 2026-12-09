@@ -21,11 +21,18 @@
 ## Disputes (tests that contradict the spec or other specs; left red)
 After review round 2, T05, T08, T16 and T20 pass. T09, T10, T13 and T14 stay red: the real x-posting full ladder stops at L2, because eval runs have no connectors (S40 `createMissingConnectorRegistry`), so the edge next_post to draft cannot run.
 
-## Open items
-These four e2e rows are **not passing**, so `make test-e2e` (and `make verify`) stays red until they are settled:
-- T09 `TestVerifyWritesTraceabilityWithL4Criteria`
-- T10 `TestVerifyRunsTheHolisticJudgeAndMarksAFallback`
-- T13 `TestBuildVerifySimulateRunWithoutSeededPhases`
-- T14 `TestMonitorTripsAndCapturesARegressionFixtureAfterAFailedRun`
+## Eval runs answer from recorded fixtures (review fix, F01)
+Rows T09, T10, T13 and T14 used to fail at L2: the S40 eval runner refused every connector in an eval run, and a write
+node's idempotency key could not bind a node that had not run. Following S43 Q06 ("a later spec should give
+`--eval-node` S27's fixture connectors, as S35 does"), `eval_runner.ts.tmpl` now:
+- answers every connector from `tests/fixtures/connector_responses.json` (S27's fixture connector, the file S35
+  simulations read). Without that file it still throws `connector_not_configured` (error_infra, fail closed);
+- gives each node named by an idempotency key part a stand-in output (`eval:<case>` in the bound field), so a write in
+  an eval run gets a per-case key. The write only reaches the simulate ledger under `<FORGE_DIR>/evals/<node>/run/`;
+- shapes a simulated write's result after the node's output schema (S35's `buildSimulatedResult`), so the next node
+  can bind its fields.
 
-Cause (an open product gap outside the S61 Owns cell): `forge verify` exits 6 at L2. The S40 eval runner (`eval_runner.ts.tmpl`, `createMissingConnectorRegistry`) refuses every connector in an eval run, so the edge next_post to draft fails with `connector_not_configured` and the edge publish to record fails with `missing_input`. The fix needs an orchestrator decision: give eval runs fixture connectors (S40/S43), or change the e2e fixture spec so the L2 data edges use no connector node. The test assertions stay as written.
+Tests: `internal/services/llm_eval_runner_node_test.go` (real Node, skipped without Node 22.18 or newer) covers the fixture read, the
+simulated write, and the no-fixture `connector_not_configured` path. Goldens were rewritten with `-update`.
+T13 now ends with `forge accept` because S49 R24 passes the simulate phase on acceptance. T14's seeded runs start
+after the deploy, because S55 only counts runs since `DeployedAt`.

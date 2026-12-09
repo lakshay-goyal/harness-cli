@@ -561,7 +561,8 @@ func TestVerifyLayerL1EvaluatesTheDraftNodeWithAFixtureLLM(t *testing.T) {
 	}
 }
 
-// S61 T13 (R12): build, verify and simulate on the real binary, with no verify phase seeded in Go.
+// S61 T13 (R12): build, verify and simulate on the real binary, with no verify phase seeded in Go. The simulate phase
+// passes when forge accept approves the sample (S49 R24), so the journey ends with accept.
 func TestBuildVerifySimulateRunWithoutSeededPhases(t *testing.T) {
 	workingDirectory := t.TempDir()
 	environment := waveSevenFullLadderEnvironment(t, workingDirectory)
@@ -570,7 +571,9 @@ func TestBuildVerifySimulateRunWithoutSeededPhases(t *testing.T) {
 	if exitCode != 0 {
 		t.Fatalf("expected verify exit 0, got %d\nstdout: %s\nstderr: %s", exitCode, standardOutput, errorOutput)
 	}
-	waveSixSimulate(t, workingDirectory, environment)
+	_, runID := waveSixSimulate(t, workingDirectory, environment)
+	answersPath := waveFiveWriteAnswers(t, workingDirectory, "accept_answers.json", waveSixAnswersText("yes"))
+	waveFiveRunExpecting(t, workingDirectory, environment, 0, "accept", "--run", runID, "--answers", answersPath)
 
 	if verifyStatus := waveSevenPhaseStatus(t, workingDirectory, environment, "verify"); verifyStatus != "passed" {
 		t.Errorf("expected verify passed, got %q", verifyStatus)
@@ -594,10 +597,11 @@ func waveSevenAcceptedProject(t *testing.T, workingDirectory string) []string {
 
 // waveSevenWriteRunLines appends run index lines to deploy/runs.jsonl as the fake deployer writes them: five succeeded
 // runs, then one failed run with an auth error code (newest). The failed run also gets a run.json record.
+// The runs start after the deploy that has just run, because the monitor only counts runs since DeployedAt (S55).
 func waveSevenWriteRunLines(t *testing.T, workingDirectory string) {
 	t.Helper()
 
-	start := time.Now().UTC().Add(-2 * time.Hour).Truncate(time.Second)
+	start := time.Now().UTC().Add(time.Second).Truncate(time.Second)
 	lines := []string{}
 	for runNumber := 1; runNumber <= 6; runNumber++ {
 		startedAt := start.Add(time.Duration(runNumber) * 10 * time.Minute)
