@@ -52,18 +52,26 @@ and signature is unchanged.
   blocks at once with `not_fixable`.
 - **Try.** Before each try the tries and tokens are checked (tries first; fewer than 1000 tokens left stops). The
   builder gets S46's request (read-only tools, the node's own paths, `node_body` schema, fresh session) with
-  `TokenBudget` = min(profile budget, tokens left) and `BuildNodePrompt` holding ≤ 10 failures (200/500 rune cuts)
+  `TokenBudget` = min(profile budget, tokens left; a profile budget ≤ 0 gets the tokens left) and `BuildNodePrompt` holding ≤ 10 failures (200/500 rune cuts)
   plus earlier tries' outcomes and the last answer problem. Tokens of every run count.
-- **Answer.** `max_turns` / `budget` stops and invalid answers count a try and write nothing. An answer whose
-  `FixBodyHash` matches the node's starting body or an earlier try for that node is `repeated_fix` and stops.
+- **Answer.** `max_turns` / `budget` stops and invalid answers count a try and write nothing. Leading builder
+  marker lines are dropped from the starting body and from the answer before hashing, diffing and writing (an answer
+  that is only the marker is `invalid_answer`). An answer whose `FixBodyHash` matches the node's starting body or an
+  earlier try for that node is `repeated_fix` and stops.
 - **Write and re-verify.** The body is written with the spec-hash marker; verify re-runs with `TopLayer` = the
   target layer (skipped when it is the request's top layer), then the original request. The try is `passed`,
-  `still_failing` (the newest report targets the same node in the same layer) or `moved_on`.
+  `still_failing` (the target node still has a failing result in its layer of the newest report: its L1 node result,
+  an L2 edge from it or naming it, an L3 failure naming it, an L4 criterion it covers) or `moved_on`.
 - **Blocked.** The report is saved; on a full run one audit entry `fix_loop_blocked` (subject `verify`, by
   `forge`) is added, `BlockPhase` is never called (S54 already blocked the phase). Then `ErrFixBudgetExhausted`.
-- **Cancel.** A done context or an `aborted` builder stop returns `ErrVerificationCancelled` (exit 10).
+- **Cancel.** A done context (checked at the top of every loop pass, so a verify run that finished during a cancel
+  never leads to a blocked report) or an `aborted` builder stop returns `ErrVerificationCancelled` (exit 10).
+- **Run id.** A random source that fails is S46's `ErrPreparingBuild` (exit 1), not `ErrFixBuilderUnavailable`.
+- **One range rule.** `services.ValidateFixTries` holds the `--fix-budget` range (0 to `config.MaxFixTriesLimit`)
+  and its message; the command and `FixLoopRequest.Validate` both call it.
 - **Logs.** One info line per try (node, layer, try, outcome, tokens), one warn line on a block (stop reason,
-  report path); never prompts, bodies or failure messages.
+  report path), and one error line before every load, write or audit error is returned; never prompts, bodies or
+  failure messages.
 - **Output.** Text mode prints S54's report of the last run, then `fix loop: <used> of <max> tries used,
   <tokens> of <budget> tokens` when a try ran, then `blocked report: <path>` when one was saved. `--json` prints
   S54's JSON only.

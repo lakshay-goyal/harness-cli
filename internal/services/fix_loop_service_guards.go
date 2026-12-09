@@ -35,8 +35,9 @@ const (
 	fixAttemptNoteAssertion   = "earlier try %d"
 	fixHashSeparator          = "\x00"
 	fixBudgetFlagField        = "fix-budget"
-	fixBudgetRangeReason      = "must be between 0 and 10"
+	fixBudgetRangeFormat      = "must be between %d and %d"
 	fixMinimumTriesValue      = 0
+	fixProblemOnlyMarker      = "body_ts holds only the builder marker line"
 	fixUnknownStopReasonCause = "the builder run stopped with reason "
 )
 
@@ -54,8 +55,14 @@ func (request FixLoopRequest) Validate() error {
 	if request.MaxTries == UseConfiguredFixTries {
 		return nil
 	}
-	if request.MaxTries < fixMinimumTriesValue || request.MaxTries > config.MaxFixTriesLimit {
-		return apperrors.NewErrInvalidInput(fixBudgetFlagField, fixBudgetRangeReason)
+	return ValidateFixTries(request.MaxTries)
+}
+
+// ValidateFixTries checks a tries value the user gave (--fix-budget): 0 to config.MaxFixTriesLimit (R25).
+// It is the one home of this range rule and its message, so the command and the service never disagree.
+func ValidateFixTries(maxTries int) error {
+	if maxTries < fixMinimumTriesValue || maxTries > config.MaxFixTriesLimit {
+		return apperrors.NewErrInvalidInput(fixBudgetFlagField, fmt.Sprintf(fixBudgetRangeFormat, fixMinimumTriesValue, config.MaxFixTriesLimit))
 	}
 	return nil
 }
@@ -128,6 +135,18 @@ func fixCancelCause(ctx context.Context) error {
 		return ctx.Err()
 	}
 	return errFixBuilderAborted
+}
+
+// fixBuilderStopOutcome is the try outcome of a builder stop that leaves no answer to read: builder_turn_limit for
+// max_turns and builder_budget for budget (R12), or "" when the builder completed.
+func fixBuilderStopOutcome(runResult adapters.AgentRunResult) string {
+	switch runResult.StopReason {
+	case adapters.StopReasonMaxTurns:
+		return models.FixOutcomeBuilderTurnLimit
+	case adapters.StopReasonBudget:
+		return models.FixOutcomeBuilderBudget
+	}
+	return ""
 }
 
 // fixBuilderFailure returns the cause when the builder run failed for an infrastructure reason (a call error, an
@@ -389,20 +408,104 @@ func fixSplitLines(text string) []string {
 	return strings.Split(strings.TrimSuffix(text, "\n"), "\n")
 }
 
-// fixBodyWithoutMarker removes the builder marker line this loop writes, so a body the builder wrote earlier hashes
-// the same as the builder's answer that produced it (R14).
+// fixBodyWithoutMarker removes every leading builder marker line for this node and spec hash. The body on disk
+// carries the marker WriteNodeBody adds, and a builder may echo the body it was shown with that marker; without the
+// markers both hash the same as the answer that produced them, so a repeated fix is caught (R14).
 func fixBodyWithoutMarker(body string, nodeID string, specHash string) string {
-	return strings.TrimPrefix(body, BuilderMarkerLine(nodeID, specHash)+"\n")
+	markerLine := BuilderMarkerLine(nodeID, specHash) + "\n"
+	for strings.HasPrefix(body, markerLine) {
+		body = strings.TrimPrefix(body, markerLine)
+	}
+	return body
 }
 
-// fixOutcomeAfterRerun is still_failing when the newest report still targets the same node in the same layer,
-// and moved_on otherwise (R16).
-func fixOutcomeAfterRerun(report *models.VerifyReport, target FixTarget, spec *models.WorkflowSpec, intent *models.IntentContract) string {
-	newTarget, _, _ := PickFixTarget(report, spec, intent)
-	if newTarget.Layer == target.Layer && newTarget.NodeID == target.NodeID {
+// fixOutcomeAfterRerun is still_failing when the target node still fails in the target's layer of the newest
+// report, and moved_on otherwise (R16).
+func fixOutcomeAfterRerun(report *models.VerifyReport, target FixTarget, spec *models.WorkflowSpec) string {
+	if fixNodeStillFailsInLayer(report, target, spec) {
 		return models.FixOutcomeStillFailing
 	}
 	return models.FixOutcomeMovedOn
+}
+
+// fixNodeStillFailsInLayer says whether the target's layer still fails and one of its failing results points at the
+// target node: its L1 node result, an L2 edge from it or naming it, an L3 failure naming it, or an L4 criterion it
+// covers.
+func fixNodeStillFailsInLayer(report *models.VerifyReport, target FixTarget, spec *models.WorkflowSpec) bool {
+	if report == nil {
+		return false
+	}
+	layer, present := report.Layers[target.Layer]
+	if !present || EffectiveLayerStatus(layer) != models.CheckStatusFail {
+		return false
+	}
+	switch target.Layer {
+	case models.LayerL1:
+		return fixNodeResultFails(layer, target.NodeID)
+	case models.LayerL2:
+		return fixEdgeOfNodeFails(layer, target.NodeID)
+	case models.LayerL3:
+		return fixSimulationNamesNode(layer, target.NodeID)
+	case models.LayerL4:
+		return fixCoveredCriterionFails(layer, target.NodeID, spec)
+	}
+	return false
+}
+
+// fixNodeResultFails says whether the L1 result of the node has status fail.
+func fixNodeResultFails(layer models.LayerResult, nodeID string) bool {
+	for _, nodeResult := range layer.Nodes {
+		if nodeResult.ID == nodeID && NormalizeCheckStatus(nodeResult.Status) == models.CheckStatusFail {
+			return true
+		}
+	}
+	return false
+}
+
+// fixEdgeOfNodeFails says whether a failing L2 edge starts at the node or has a failure naming it.
+func fixEdgeOfNodeFails(layer models.LayerResult, nodeID string) bool {
+	for _, edge := range layer.Edges {
+		if NormalizeCheckStatus(edge.Status) != models.CheckStatusFail {
+			continue
+		}
+		if edge.From == nodeID || fixFailuresNameNode(edge.Failures, nodeID) {
+			return true
+		}
+	}
+	return false
+}
+
+// fixSimulationNamesNode says whether an L3 simulation failure names the node.
+func fixSimulationNamesNode(layer models.LayerResult, nodeID string) bool {
+	simulationFailures := layer.Failures
+	if layer.Simulation != nil {
+		simulationFailures = layer.Simulation.Failures
+	}
+	return fixFailuresNameNode(simulationFailures, nodeID)
+}
+
+// fixCoveredCriterionFails says whether a failing L4 criterion is one the node's covers list holds.
+func fixCoveredCriterionFails(layer models.LayerResult, nodeID string, spec *models.WorkflowSpec) bool {
+	node, found := fixFindSpecNode(spec, nodeID)
+	if !found {
+		return false
+	}
+	for _, criterionResult := range layer.Criteria {
+		if NormalizeCheckStatus(criterionResult.Status) == models.CheckStatusFail && fixCoversCriterion(node, criterionResult.ID) {
+			return true
+		}
+	}
+	return false
+}
+
+// fixFailuresNameNode says whether any failure names the node.
+func fixFailuresNameNode(failures []models.CheckFailure, nodeID string) bool {
+	for _, failure := range failures {
+		if failure.NodeID == nodeID {
+			return true
+		}
+	}
+	return false
 }
 
 // fixFirstFailure is the target's first failure, or an empty one.

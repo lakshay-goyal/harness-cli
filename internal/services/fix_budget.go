@@ -40,7 +40,8 @@ func FixTryAllowed(budget FixBudget, usage FixBudgetUsage) (allowed bool, stopRe
 }
 
 // FixTokensForTry is the builder token budget for the next try: the smaller of the profile's budget and what
-// remains. It is never negative. A profile without a budget of its own (0) gets what remains.
+// remains. It is never negative. A profile budget of 0 or less means "no budget of its own" and gets what remains;
+// S08 refuses such a profile at load, so this only keeps a builder from ever being sent a budget of 0.
 func FixTokensForTry(budget FixBudget, usage FixBudgetUsage, profileBudget int) int {
 	remainingTokens := fixRemainingTokens(budget, usage)
 	if profileBudget > 0 && profileBudget < remainingTokens {

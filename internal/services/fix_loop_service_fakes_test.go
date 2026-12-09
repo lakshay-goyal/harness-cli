@@ -98,8 +98,9 @@ func fixLoopReport(verdict string, layers map[string]models.LayerResult) *models
 
 // fixLoopVerifyAnswer is one scripted verify run.
 type fixLoopVerifyAnswer struct {
-	outcome VerifyOutcome
-	err     error
+	outcome     VerifyOutcome
+	err         error
+	cancelFirst bool // cancel the loop context, then still answer (a run that finished as the user pressed Ctrl-C)
 }
 
 // fixLoopNodeFailAnswer is a fail verdict with one node failing L1 with one assertion.
@@ -163,6 +164,7 @@ func fixLoopInfraAnswer(reportPath string) fixLoopVerifyAnswer {
 type fixLoopFakeVerifyService struct {
 	t        *testing.T
 	answers  []fixLoopVerifyAnswer
+	cancel   context.CancelFunc
 	requests []requests.VerifyRequest
 }
 
@@ -181,6 +183,9 @@ func (service *fixLoopFakeVerifyService) RunVerification(ctx context.Context, re
 	}
 	answer := service.answers[0]
 	service.answers = service.answers[1:]
+	if answer.cancelFirst {
+		service.cancel()
+	}
 	return answer.outcome, answer.err
 }
 
@@ -207,10 +212,11 @@ func (service *fixLoopFakePhaseService) BlockPhase(phase models.ProjectPhase, re
 // fixLoopFakeSpecService returns a fixed spec and hash, or a canned error.
 type fixLoopFakeSpecService struct {
 	SpecService
-	spec     *models.WorkflowSpec
-	specHash string
-	getError error
-	getCalls int
+	spec      *models.WorkflowSpec
+	specHash  string
+	getError  error
+	hashError error
+	getCalls  int
 }
 
 // GetSpec counts the call and returns the spec or the error.
@@ -222,8 +228,11 @@ func (service *fixLoopFakeSpecService) GetSpec(path string) (*models.WorkflowSpe
 	return service.spec, nil
 }
 
-// SpecHash returns the fixed hash.
+// SpecHash returns the fixed hash or the canned error.
 func (service *fixLoopFakeSpecService) SpecHash(spec *models.WorkflowSpec) (string, error) {
+	if service.hashError != nil {
+		return "", service.hashError
+	}
 	return service.specHash, nil
 }
 
@@ -345,11 +354,18 @@ func fixLoopDraftBody(version string) string {
 	return "export async function run(input) {\n  return { text: input.text.slice(0, 280) }; // fix " + version + "\n}\n"
 }
 
+// fixLoopFailingRandomSource is a random source that always fails with testutil.ErrDiskFull.
+type fixLoopFailingRandomSource struct{}
+
+// Read always fails.
+func (fixLoopFailingRandomSource) Read([]byte) (int, error) { return 0, testutil.ErrDiskFull }
+
 // fixLoopProjectStore is a memory store that records writes and can fail reads or writes, or cancel on write.
 type fixLoopProjectStore struct {
 	*storage.MemoryFileStore
 	writeError    error
 	readError     error
+	readErrorPath string // "" = readError fails every read; else only this path
 	cancelOnWrite context.CancelFunc
 	writtenPaths  []string
 }
@@ -366,9 +382,9 @@ func (store *fixLoopProjectStore) WriteFile(relativePath string, data []byte) er
 	return store.MemoryFileStore.WriteFile(relativePath, data)
 }
 
-// ReadFile fails when asked, else reads from memory.
+// ReadFile fails when asked (every path, or only readErrorPath), else reads from memory.
 func (store *fixLoopProjectStore) ReadFile(relativePath string) ([]byte, error) {
-	if store.readError != nil {
+	if store.readError != nil && (store.readErrorPath == "" || store.readErrorPath == relativePath) {
 		return nil, store.readError
 	}
 	return store.MemoryFileStore.ReadFile(relativePath)
@@ -412,7 +428,7 @@ func newFixLoopFixture(t *testing.T) *fixLoopFixture {
 		t:              t,
 		ctx:            ctx,
 		cancel:         cancel,
-		verifyService:  &fixLoopFakeVerifyService{t: t},
+		verifyService:  &fixLoopFakeVerifyService{t: t, cancel: cancel},
 		phaseService:   &fixLoopFakePhaseService{},
 		specService:    &fixLoopFakeSpecService{spec: fixLoopXPostingSpec(), specHash: fixLoopSpecHash},
 		intentService:  &fixLoopFakeIntentService{intent: testutil.NewXPostingIntent()},
