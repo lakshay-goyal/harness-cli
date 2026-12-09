@@ -62,9 +62,10 @@ func isPipelineStepPhase(phase models.ProjectPhase) bool {
 }
 
 // guardPipelineNotStarted stops `forge new` on a project where any pipeline phase is no longer pending (R03).
-// A missing state (no project yet) has not started.
-func guardPipelineNotStarted(state *models.ProjectState) error {
-	if state == nil {
+// forge resume and forge research are meant for a started project, and a missing state (no project yet) has
+// not started.
+func guardPipelineNotStarted(mode models.PipelineMode, state *models.ProjectState) error {
+	if mode != models.PipelineModeNew || state == nil {
 		return nil
 	}
 	for _, phase := range models.PipelineStepPhases() {

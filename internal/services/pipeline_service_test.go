@@ -348,6 +348,9 @@ func TestRunNewWithSignAnsweredNoPausesAtIntake(t *testing.T) {
 			if paused.ExitCode != apperrors.ExitCodeGateNotPassed || paused.ErrorCode != "pipeline_paused" || paused.Hint != pipelineIntakeHint {
 				t.Errorf("expected exit 5, pipeline_paused and the intake hint, got %+v", paused)
 			}
+			if logText := fixture.logOutput.String(); strings.Contains(logText, "level=ERROR") || !strings.Contains(logText, "level=INFO") {
+				t.Errorf("expected the pause logged at info and never as an error, got %q", logText)
+			}
 		})
 	}
 }
@@ -367,10 +370,16 @@ func TestRunNewPassesStepErrorsThroughUnchanged(t *testing.T) {
 			stepError: apperrors.NewErrRequestRefused("spam", []string{"P1"}, []string{"bulk unsolicited messages"}, nil), expectedExitCode: apperrors.ExitCodePolicyRefused},
 		{name: "signing fails (EC14)", phase: models.PhaseIntake, finalStatus: models.PhaseStatusRunning,
 			stepError: apperrors.NewErrIntentNotSignable([]string{"trigger is missing"}), expectedExitCode: apperrors.ExitCodeGateNotPassed},
+		{name: "intent unreadable is not read as no intent", phase: models.PhaseIntake, failingCall: "GetIntent",
+			stepError: apperrors.NewErrIntentMalformed(".forge/intent.yaml", testutil.ErrDiskFull), expectedExitCode: apperrors.ExitCodeInvalidInput},
+		{name: "research facets fail", phase: models.PhaseResearch, failingCall: "RunFacets",
+			stepError: apperrors.NewErrResearchFacetsFailed([]string{"platform"}, []string{"timeout"}), expectedExitCode: apperrors.ExitCodeBlocked},
 		{name: "claims cannot be read (EC42)", phase: models.PhaseResearch, failingCall: "FindClaims",
 			stepError: apperrors.NewErrLoadingResearch("claims.jsonl", testutil.ErrDiskFull), expectedExitCode: apperrors.ExitCodeInternalError},
 		{name: "quote check aborted (EC42)", phase: models.PhaseResearch, failingCall: "VerifyClaims",
 			stepError: apperrors.NewErrQuoteVerificationAborted("judge down", testutil.ErrDiskFull), expectedExitCode: apperrors.ExitCodeDependencyUnavailable},
+		{name: "gap analysis fails", phase: models.PhaseResearch, failingCall: "LoadOrAnalyzeGaps",
+			stepError: apperrors.NewErrGapOutputInvalid("gaps[0].id", "is missing", nil), expectedExitCode: apperrors.ExitCodeInternalError},
 		{name: "must gap rejected (E16)", phase: models.PhaseResearch, finalStatus: models.PhaseStatusBlocked,
 			stepError: apperrors.NewErrMustGapRejected([]string{"G1"}), expectedExitCode: apperrors.ExitCodeBlocked},
 		{name: "step error although the phase passed (EC39)", phase: models.PhaseDesign, finalStatus: models.PhaseStatusPassed,
@@ -410,6 +419,9 @@ func TestRunNewPassesStepErrorsThroughUnchanged(t *testing.T) {
 			errors.As(testCase.stepError, &errorCoder)
 			if stopped.ExitCode != testCase.expectedExitCode || stopped.ErrorCode != errorCoder.ErrorCode() {
 				t.Errorf("expected exit %d and code %q on the stopped event, got %+v", testCase.expectedExitCode, errorCoder.ErrorCode(), stopped)
+			}
+			if !strings.Contains(fixture.logOutput.String(), "level=ERROR") {
+				t.Errorf("expected the step error logged as an error, got %q", fixture.logOutput.String())
 			}
 			for index, phase := range pipelineTestOrderedPhases {
 				if index > pipelineTestPhaseIndex(testCase.phase) && pipelineHasStartedStep(steps, phase) {
@@ -683,6 +695,27 @@ func TestRunResearchResetsFacetsAndRefreshesGaps(t *testing.T) {
 		pipelineAssertExitCode(t, err, apperrors.ExitCodeGateNotPassed)
 		if pipelineCallsContain(fixture.calls, "ResetFacets") {
 			t.Errorf("expected no reset, got %v", fixture.calls)
+		}
+	})
+
+	t.Run("a failed reset stops research before the facets run", func(t *testing.T) {
+		fixture := newPipelineTestFixture(t)
+		fixture.saveStatuses(pipelinePassedUpTo(models.PhaseDesign))
+		fixture.intentService.intent = pipelineSignedIntent()
+		resetError := apperrors.NewErrSavingFacetProgress("facet_progress.json", testutil.ErrDiskFull)
+		fixture.failingCalls["ResetFacets"] = resetError
+
+		err := fixture.newService().RunResearch(context.Background(), fixture.prompter, fixture.sink)
+
+		if !errors.Is(err, resetError) {
+			t.Fatalf("expected the reset error unchanged, got %v", err)
+		}
+		pipelineAssertExitCode(t, err, apperrors.ExitCodeInternalError)
+		if _, found := pipelineFindStep(pipelineStepEvents(t, fixture.sink.Events), models.PhaseResearch, models.PipelineStepStatusStopped); !found {
+			t.Errorf("expected a stopped event for research, got %+v", fixture.sink.Events)
+		}
+		if pipelineCallsContain(fixture.calls, "RunFacets") || pipelineCallsContain(fixture.calls, "DecideGaps") {
+			t.Errorf("expected no facets and no gap decision after a failed reset, got %v", fixture.calls)
 		}
 	})
 
@@ -1003,6 +1036,22 @@ func TestRunPipelinePassesProjectAndStateErrorsThroughUnchanged(t *testing.T) {
 				fixture.outcomes[models.PhaseBuild] = pipelineStepOutcome{afterStep: func() { fixture.phaseService.stateError = expectedError }}
 			},
 			act: resume, forbidden: "VerifyUntilGreen"},
+		{name: "state unreadable at the start of a step", expectedError: apperrors.NewErrLoadingProject(testutil.ErrDiskFull),
+			arrange: func(fixture *pipelineTestFixture, expectedError error) {
+				fixture.saveStatuses(pipelinePassedUpTo(models.PhaseIntake))
+				fixture.intentService.intent = pipelineSignedIntent()
+				fixture.phaseService.stateError = expectedError
+				fixture.phaseService.stateErrorOnRead = 2 // read 1 plans the run, read 2 starts the research step
+			},
+			act: resume, forbidden: "StartPhase(research)"},
+		{name: "state unreadable before the gap decision", expectedError: apperrors.NewErrLoadingProject(testutil.ErrDiskFull),
+			arrange: func(fixture *pipelineTestFixture, expectedError error) {
+				fixture.saveStatuses(pipelinePassedUpTo(models.PhaseIntake))
+				fixture.intentService.intent = pipelineSignedIntent()
+				fixture.phaseService.stateError = expectedError
+				fixture.phaseService.stateErrorOnRead = 3 // read 3 checks research just before DecideGaps
+			},
+			act: resume, forbidden: "DecideGaps"},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {

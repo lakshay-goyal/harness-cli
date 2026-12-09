@@ -341,17 +341,19 @@ func (service *pipelineRecordingProjectService) GetProjectStatus() (*models.Proj
 // pipelineRecordingPhaseService wraps the real phase service. It records every call the pipeline makes
 // except CurrentState, and can fail or edit CurrentState.
 type pipelineRecordingPhaseService struct {
-	fixture      *pipelineTestFixture
-	stateError   error
-	returnNil    bool
-	editState    func(state *models.ProjectState)
-	currentReads int
+	fixture          *pipelineTestFixture
+	stateError       error
+	stateErrorOnRead int // 0 = every read returns stateError; N > 0 = only read number N fails
+	returnNil        bool
+	editState        func(state *models.ProjectState)
+	currentReads     int
 }
 
 // CurrentState returns the real state, or the scripted error, nil state or edited state.
 func (service *pipelineRecordingPhaseService) CurrentState() (*models.ProjectState, error) {
 	service.currentReads++
-	if service.stateError != nil {
+	failsThisRead := service.stateErrorOnRead == 0 || service.stateErrorOnRead == service.currentReads
+	if service.stateError != nil && failsThisRead {
 		return nil, service.stateError
 	}
 	if service.returnNil {
