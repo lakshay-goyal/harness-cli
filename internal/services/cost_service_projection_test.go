@@ -79,6 +79,7 @@ func costTestRequireNotProjectable(t *testing.T, projection models.CostProjectio
 }
 
 // costTestExpectedRuns counts the runs the cron package itself finds over 720 hours.
+// The window is [now, now + 720h): both ends move back one nanosecond, exactly like the service.
 func costTestExpectedRuns(t *testing.T, expression string, zoneName string, now time.Time) int {
 	t.Helper()
 
@@ -90,7 +91,7 @@ func costTestExpectedRuns(t *testing.T, expression string, zoneName string, now 
 	if err != nil {
 		t.Fatalf("test zone %q must load: %v", zoneName, err)
 	}
-	return cron.CountFireTimes(schedule, location, now, now.Add(720*time.Hour))
+	return cron.CountFireTimes(schedule, location, now.Add(-time.Nanosecond), now.Add(720*time.Hour-time.Nanosecond))
 }
 
 // costTestContainsText says whether the list holds exactly this text.
@@ -139,7 +140,10 @@ func TestProjectMonthlyCostCountsRunsFromTheTriggerSchedule(t *testing.T) {
 		if err != nil {
 			t.Fatalf("expected no error, got %v", err)
 		}
-		location, _ := cron.LoadZone("America/New_York")
+		location, locationErr := cron.LoadZone("America/New_York")
+		if locationErr != nil {
+			t.Fatalf("expected the test zone to load, got %v", locationErr)
+		}
 		expectedFirst := "runs counted over the 720 hours from " + testutil.FixedTime.In(location).Format(time.RFC3339) + " in America/New_York: " +
 			strconv.Itoa(costTestExpectedRuns(t, "0 9 * * *", "America/New_York", testutil.FixedTime)) + " runs"
 		if len(projection.Assumptions) == 0 || projection.Assumptions[0] != expectedFirst {
@@ -344,7 +348,10 @@ func TestProjectMonthlyCostFlagsPricesOlderThanTheRecheckPeriod(t *testing.T) {
 // T27 (D08, E14): the service is pure: the spec is not changed and every result is fresh.
 func TestProjectMonthlyCostIsPureAndReturnsFreshResults(t *testing.T) {
 	spec := costTestSpec(costTestDailyTrigger, models.SpecNode{ID: "draft", Kind: models.NodeKindLLM, Model: "tier:fast"})
-	before, _ := json.Marshal(spec)
+	before, beforeErr := json.Marshal(spec)
+	if beforeErr != nil {
+		t.Fatalf("expected the spec to encode, got %v", beforeErr)
+	}
 	service := costTestNewService(t)
 	intent := testutil.NewJobSearchIntent()
 
@@ -356,7 +363,10 @@ func TestProjectMonthlyCostIsPureAndReturnsFreshResults(t *testing.T) {
 	if firstErr != nil || secondErr != nil {
 		t.Fatalf("expected no errors, got %v and %v", firstErr, secondErr)
 	}
-	after, _ := json.Marshal(spec)
+	after, afterErr := json.Marshal(spec)
+	if afterErr != nil {
+		t.Fatalf("expected the spec to encode, got %v", afterErr)
+	}
 	if string(before) != string(after) {
 		t.Errorf("the spec was changed:\n%s\n%s", before, after)
 	}

@@ -28,8 +28,11 @@ func TestEmbeddedPriceTableMatchesTheOfficialListPrices(t *testing.T) {
 		t.Fatalf("expected the embedded price table to decode strictly, got %v", err)
 	}
 
-	if priceTable.SchemaVersion != models.CurrentPriceTableSchemaVersion || priceTable.SchemaVersion != 1 {
-		t.Errorf("expected schema version 1, got %d", priceTable.SchemaVersion)
+	if models.CurrentPriceTableSchemaVersion != 1 {
+		t.Errorf("expected the current schema version to be 1, got %d", models.CurrentPriceTableSchemaVersion)
+	}
+	if priceTable.SchemaVersion != models.CurrentPriceTableSchemaVersion {
+		t.Errorf("expected schema version %d, got %d", models.CurrentPriceTableSchemaVersion, priceTable.SchemaVersion)
 	}
 	if priceTable.Source != "https://platform.claude.com/docs/en/about-claude/pricing" {
 		t.Errorf("unexpected source %q", priceTable.Source)

@@ -56,16 +56,30 @@ func (rule costBudgetRule) Check(input LintInput) []models.LintFinding {
 		return []models.LintFinding{finding}
 	}
 	// 3. The projected cost must be a real amount.
-	if math.IsNaN(projection.TotalUSDPerMonth) || math.IsInf(projection.TotalUSDPerMonth, 0) || projection.TotalUSDPerMonth < 0 {
-		return []models.LintFinding{costBudgetError("", "spec", "cannot check the cost: the projected cost is not a valid amount")}
+	if finding, found := checkProjectedCostIsValid(projection); found {
+		return []models.LintFinding{finding}
 	}
 	// 4. Compare in whole cents: error over budget, warning near it, then the stale-price warning.
 	findings := compareCostWithBudget(input, projection, !input.CostKnown)
 	if projection.PricesStale {
-		message := fmt.Sprintf("the price table is from %s, more than %d days ago; re-check the prices", projection.PricesAsOf, costBudgetRecheckDays)
-		findings = append(findings, newLintFinding(CostBudgetRuleID, models.LintSeverityWarning, "", "budget", message))
+		findings = append(findings, stalePriceWarning(projection))
 	}
 	return findings
+}
+
+// checkProjectedCostIsValid returns an error finding when the projected cost is NaN, infinite or negative.
+func checkProjectedCostIsValid(projection models.CostProjection) (models.LintFinding, bool) {
+	total := projection.TotalUSDPerMonth
+	if math.IsNaN(total) || math.IsInf(total, 0) || total < 0 {
+		return costBudgetError("", "spec", "cannot check the cost: the projected cost is not a valid amount"), true
+	}
+	return models.LintFinding{}, false
+}
+
+// stalePriceWarning builds the warning that the price table is old.
+func stalePriceWarning(projection models.CostProjection) models.LintFinding {
+	message := fmt.Sprintf("the price table is from %s, more than %d days ago; re-check the prices", projection.PricesAsOf, costBudgetRecheckDays)
+	return newLintFinding(CostBudgetRuleID, models.LintSeverityWarning, "", "budget", message)
 }
 
 // checkCostBudgetIntent returns an error finding when the intent is missing or its budget is not a number above 0.

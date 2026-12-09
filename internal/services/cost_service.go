@@ -20,8 +20,8 @@ import (
 // projectionWindow is how far ahead runs are counted: 720 hours, the "month" of the projection.
 const projectionWindow = 720 * time.Hour
 
-// tokensPerPricedUnit is the number of tokens a price is quoted for (USD per million tokens).
-const tokensPerPricedUnit = 1000000.0
+// costTokensPerPricedUnit is the number of tokens a price is quoted for (USD per million tokens).
+const costTokensPerPricedUnit = 1000000.0
 
 // CostService prices model usage and projects a workflow's monthly run cost. It does no I/O and no logging.
 type CostService interface {
@@ -75,12 +75,12 @@ func (service *costService) ProjectMonthlyCost(spec *models.WorkflowSpec, intent
 	}
 	// 2. Count the runs in the next 720 hours.
 	now := service.clock()
-	runsPerMonth, zoneName, err := service.countRunsPerMonth(spec, intent, now)
+	runsPerMonth, zoneName, location, err := service.countRunsPerMonth(spec, intent, now)
 	if err != nil {
 		return models.CostProjection{}, err
 	}
 	// 3. Start the assumptions list with the facts that are always true.
-	assumptions := service.startAssumptions(spec, now, zoneName, runsPerMonth)
+	assumptions := service.startAssumptions(spec, now, zoneName, location, runsPerMonth)
 	// 4. Price every llm and agent node, in node order.
 	perNode := map[string]float64{}
 	totalUSD := 0.0
@@ -101,7 +101,7 @@ func (service *costService) ProjectMonthlyCost(spec *models.WorkflowSpec, intent
 	assumptions = append(assumptions, "connector and API calls are not priced; api_usd_per_month is 0")
 	isStale := pricesAreStale(service.priceTable, now)
 	if isStale {
-		assumptions = append(assumptions, fmt.Sprintf("prices are older than %d days; re-check them at %s", service.priceTable.RecheckAfterDays, service.priceTable.Source))
+		assumptions = append(assumptions, staleAssumption(service.priceTable))
 	}
 	return models.CostProjection{
 		RunsPerMonth:     runsPerMonth,
@@ -167,28 +167,33 @@ func priceTokens(price models.ModelPrice, input, output, cacheRead, cacheWrite i
 		float64(output)*price.OutputPerMillionUSD +
 		float64(cacheRead)*price.CacheReadPerMillionUSD +
 		float64(cacheWrite)*price.CacheWritePerMillionUSD
-	return totalUSD / tokensPerPricedUnit
+	return totalUSD / costTokensPerPricedUnit
 }
 
 // pricesAreStale reports whether now is later than prices_as_of plus the re-check period.
 func pricesAreStale(priceTable models.PriceTable, now time.Time) bool {
-	pricesAsOf, err := time.Parse(priceDateLayout, priceTable.PricesAsOf)
+	pricesAsOf, err := time.Parse(costPriceDateLayout, priceTable.PricesAsOf)
 	if err != nil {
 		return true // the table was checked at construction; an unreadable date is never trusted
 	}
 	return now.UTC().After(pricesAsOf.AddDate(0, 0, priceTable.RecheckAfterDays))
 }
 
+// staleAssumption is the assumption text that tells the user to re-check old prices.
+func staleAssumption(priceTable models.PriceTable) string {
+	return fmt.Sprintf("prices are older than %d days; re-check them at %s", priceTable.RecheckAfterDays, priceTable.Source)
+}
+
 // countRunsPerMonth counts the schedule's fire times from now to now + 720 hours.
-// It returns the count and the name of the zone it counted in.
-func (service *costService) countRunsPerMonth(spec *models.WorkflowSpec, intent *models.IntentContract, now time.Time) (int, string, error) {
+// It returns the count, the name of the zone and the loaded zone, so nobody loads it twice.
+func (service *costService) countRunsPerMonth(spec *models.WorkflowSpec, intent *models.IntentContract, now time.Time) (int, string, *time.Location, error) {
 	expression, err := scheduleExpression(spec.Trigger)
 	if err != nil {
-		return 0, "", err
+		return 0, "", nil, err
 	}
 	schedule, err := cron.Parse(expression)
 	if err != nil {
-		return 0, "", apperrors.NewErrCostNotProjectable("the trigger schedule cannot be read", err)
+		return 0, "", nil, apperrors.NewErrCostNotProjectable("the trigger schedule cannot be read", err)
 	}
 	zoneName := spec.Trigger.Timezone
 	if strings.TrimSpace(zoneName) == "" {
@@ -196,13 +201,13 @@ func (service *costService) countRunsPerMonth(spec *models.WorkflowSpec, intent 
 	}
 	location, err := cron.LoadZone(zoneName)
 	if err != nil {
-		return 0, "", apperrors.NewErrCostNotProjectable("the time zone cannot be used", err)
+		return 0, "", nil, apperrors.NewErrCostNotProjectable("the time zone cannot be used", err)
 	}
 	// CountFireTimes counts (from, until]. Both ends move back one nanosecond, so the window is
 	// [now, now + 720 hours): a run exactly at now counts and one exactly at the end does not.
 	windowStart := now.Add(-time.Nanosecond)
 	windowEnd := now.Add(projectionWindow - time.Nanosecond)
-	return cron.CountFireTimes(schedule, location, windowStart, windowEnd), zoneName, nil
+	return cron.CountFireTimes(schedule, location, windowStart, windowEnd), zoneName, location, nil
 }
 
 // scheduleExpression returns the trigger's cron text, else its every text.
@@ -218,24 +223,23 @@ func scheduleExpression(trigger models.SpecTrigger) (string, error) {
 }
 
 // startAssumptions writes assumptions 1 to 4: the window, the prices and the token estimates used.
-func (service *costService) startAssumptions(spec *models.WorkflowSpec, now time.Time, zoneName string, runsPerMonth int) []string {
-	location, _ := cron.LoadZone(zoneName) // the zone loaded a moment ago, so this cannot fail
+func (service *costService) startAssumptions(spec *models.WorkflowSpec, now time.Time, zoneName string, location *time.Location, runsPerMonth int) []string {
 	assumptions := []string{
 		fmt.Sprintf("runs counted over the 720 hours from %s in %s: %d runs", now.In(location).Format(time.RFC3339), zoneName, runsPerMonth),
 		fmt.Sprintf("prices are list prices as of %s from %s", service.priceTable.PricesAsOf, service.priceTable.Source),
 	}
 	estimates := service.priceTable.Estimates
-	if hasNodeOfKind(spec, models.NodeKindLLM) {
+	if costHasNodeOfKind(spec, models.NodeKindLLM) {
 		assumptions = append(assumptions, fmt.Sprintf("each llm call is estimated at %d input and %d output tokens", estimates.LLMCall.InputTokens, estimates.LLMCall.OutputTokens))
 	}
-	if hasNodeOfKind(spec, models.NodeKindAgent) {
+	if costHasNodeOfKind(spec, models.NodeKindAgent) {
 		assumptions = append(assumptions, fmt.Sprintf("each agent step is estimated at %d input and %d output tokens", estimates.AgentStep.InputTokens, estimates.AgentStep.OutputTokens))
 	}
 	return assumptions
 }
 
-// hasNodeOfKind reports whether the spec has a node of exactly this kind.
-func hasNodeOfKind(spec *models.WorkflowSpec, kind string) bool {
+// costHasNodeOfKind reports whether the spec has a node of exactly this kind.
+func costHasNodeOfKind(spec *models.WorkflowSpec, kind string) bool {
 	for _, node := range spec.Nodes {
 		if node.Kind == kind {
 			return true
