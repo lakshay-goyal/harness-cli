@@ -135,25 +135,34 @@ func (service *pipelineService) RunPipeline(ctx context.Context, request models.
 		return models.PipelineResult{}, err
 	}
 
-	// 3. Read the project and plan the phases to walk (forge new refuses a project that already started).
-	plan, err := service.planPipelineRun(run)
+	// 3. Read the project. Only forge new may start in a folder without one (forge resume exits 3).
+	state, projectMissing, err := service.readStateAtStart(run)
 	if err != nil {
 		return service.endPipelineRun(run, err)
 	}
 
-	// 4. forge new in an empty folder creates the project first (never after Ctrl-C).
+	// 4. forge new refuses a project that already started (exit 4): the user wants forge resume.
+	if err := guardPipelineNotStarted(run.request.Mode, state); err != nil {
+		return service.endPipelineRun(run, err)
+	}
+
+	// 5. Plan the phases to walk: from intake for forge new, from the first phase not passed for forge resume,
+	// and only research for forge research.
+	plan := service.planPipelineRun(run, state, projectMissing)
+
+	// 6. forge new in an empty folder creates the project first (never after Ctrl-C).
 	if err := service.createProjectWhenMissing(ctx, run, plan); err != nil {
 		return service.endPipelineRun(run, err)
 	}
 
-	// 5. Run each phase in order. A step that fails, pauses or blocks ends the run with its error.
+	// 7. Run each phase in order. A step that fails, pauses or blocks ends the run with its error.
 	for _, phase := range plan.phases {
 		if err := service.runPipelineStep(ctx, run, phase); err != nil {
 			return service.endPipelineRun(run, err)
 		}
 	}
 
-	// 6. Report how the run ended and the next command to type: deploying is the user's choice.
+	// 8. Report how the run ended and the next command to type: deploying is the user's choice.
 	service.emitPipelineFinished(run, plan)
 	return run.result, nil
 }
@@ -171,21 +180,30 @@ func (service *pipelineService) startPipelineRun(request models.PipelineRequest,
 	return run, nil
 }
 
-// planPipelineRun reads state.json and chooses the phases to walk: from intake for forge new, from the first phase
-// not passed for forge resume, and research only for forge research.
-func (service *pipelineService) planPipelineRun(run *pipelineRun) (pipelinePlan, error) {
-	state, projectMissing, err := service.readStateAtStart(run)
-	if err != nil {
-		return pipelinePlan{}, err
+// readStateAtStart loads state.json and reports whether the project is missing. Only forge new may start without
+// a project; every other error is returned unchanged (for example exit 3 for forge resume in an empty folder).
+func (service *pipelineService) readStateAtStart(run *pipelineRun) (*models.ProjectState, bool, error) {
+	state, err := service.dependencies.PhaseService.CurrentState()
+	if err == nil {
+		return state, false, nil
 	}
+	var notFoundError *apperrors.ErrProjectNotFound
+	if run.request.Mode == models.PipelineModeNew && errors.As(err, &notFoundError) {
+		return nil, true, nil
+	}
+	return nil, false, err
+}
+
+// planPipelineRun chooses the phases to walk from the state read at the start, and takes the cost so far (and,
+// for forge resume, the saved goal) from that state.
+func (service *pipelineService) planPipelineRun(run *pipelineRun, state *models.ProjectState, projectMissing bool) pipelinePlan {
 	run.result.TotalCostUSD = pipelineTotalCost(state)
 
-	startPhase, found := models.PhaseIntake, true
+	// forge new starts at intake, so that is the default.
+	startPhase := models.PhaseIntake
+	// found is false only when forge resume finds every phase passed: then there is nothing left to run.
+	found := true
 	switch run.request.Mode {
-	case models.PipelineModeNew:
-		if err := guardPipelineNotStarted(state); err != nil {
-			return pipelinePlan{}, err
-		}
 	case models.PipelineModeResume:
 		startPhase, found = NextPipelinePhase(state)
 		run.goal = pipelineSavedGoal(state)
@@ -198,21 +216,7 @@ func (service *pipelineService) planPipelineRun(run *pipelineRun) (pipelinePlan,
 		plan.endStatus = models.PipelineStatusFinished
 	}
 	plan.phases = pipelinePhasesToRun(startPhase, found, plan.lastPhase)
-	return plan, nil
-}
-
-// readStateAtStart loads state.json. Only forge new may start without a project; every other error is returned
-// unchanged (for example exit 3 for forge resume in an empty folder).
-func (service *pipelineService) readStateAtStart(run *pipelineRun) (*models.ProjectState, bool, error) {
-	state, err := service.dependencies.PhaseService.CurrentState()
-	if err == nil {
-		return state, false, nil
-	}
-	var notFoundError *apperrors.ErrProjectNotFound
-	if run.request.Mode == models.PipelineModeNew && errors.As(err, &notFoundError) {
-		return nil, true, nil
-	}
-	return nil, false, err
+	return plan
 }
 
 // pipelineLastPhase returns the phase a run ends after: research for forge research, else StopAfter or simulate.
@@ -530,11 +534,14 @@ func (service *pipelineService) endPipelineStep(run *pipelineRun, phase models.P
 // endPipelineRun logs the error that ended the run, fills the result and returns both. The error itself is
 // returned unchanged, so `forge new` exits with the phase's own code (D04).
 func (service *pipelineService) endPipelineRun(run *pipelineRun, err error) (models.PipelineResult, error) {
-	service.dependencies.Logger.Error("pipeline run ended early", "run_id", run.result.RunID, "phase", run.result.LastPhase, "error", err)
-	run.result.Status = models.PipelineStatusStopped
 	var pausedError *apperrors.ErrPipelinePaused
 	if errors.As(err, &pausedError) {
+		// A pause waits for the user at a gate: that is expected, so it is not logged as a failure.
+		service.dependencies.Logger.Info("pipeline run paused", "run_id", run.result.RunID, "phase", run.result.LastPhase, "reason", err)
 		run.result.Status = models.PipelineStatusPaused
+	} else {
+		service.dependencies.Logger.Error("pipeline run ended early", "run_id", run.result.RunID, "phase", run.result.LastPhase, "error", err)
+		run.result.Status = models.PipelineStatusStopped
 	}
 	run.result.FinishedAt = service.dependencies.Clock()
 	return run.result, err
