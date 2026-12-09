@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src 'none'; base-uri 'none'; form-action 'none'">
+<title>Forge verification report · {{.Workflow}}</title>
+<style>
+body { font-family: system-ui, sans-serif; color: #1a1a1a; background: #ffffff; margin: 0 auto; max-width: 60rem; padding: 1rem; line-height: 1.45; }
+h1, h2, h3 { line-height: 1.2; }
+table { border-collapse: collapse; width: 100%; margin: 0.5rem 0 1rem 0; }
+caption { text-align: left; font-weight: bold; padding: 0.25rem 0; }
+th, td { border: 1px solid #8a8a8a; padding: 0.35rem 0.5rem; text-align: left; vertical-align: top; overflow-wrap: anywhere; white-space: pre-wrap; }
+th { background: #efefef; }
+dl { display: grid; grid-template-columns: max-content 1fr; gap: 0.25rem 1rem; }
+dt { font-weight: bold; }
+dd { margin: 0; overflow-wrap: anywhere; }
+li { overflow-wrap: anywhere; white-space: pre-wrap; }
+.status-pass { color: #0b6b2f; background: #e7f5ec; padding: 0 0.3rem; }
+.status-warn { color: #7a4a00; background: #fff4d6; padding: 0 0.3rem; }
+.status-fail { color: #9b1c1c; background: #fde8e8; padding: 0 0.3rem; }
+.status-error { color: #5b1f7a; background: #f3e8fb; padding: 0 0.3rem; }
+.status-unknown { color: #5b1f7a; background: #f3e8fb; padding: 0 0.3rem; }
+.status-skipped { color: #3d3d3d; background: #efefef; padding: 0 0.3rem; }
+.banner { border: 2px solid #1a1a1a; padding: 0.5rem 1rem; margin: 1rem 0; }
+.warning { border: 2px solid #7a4a00; color: #7a4a00; background: #fff4d6; padding: 0.5rem 1rem; margin: 1rem 0; }
+@media print { * { -webkit-print-color-adjust: exact; print-color-adjust: exact; } }
+</style>
+</head>
+<body>
+<main>
+<header>
+<h1>Verification report: {{.Workflow}}</h1>
+<dl>
+<dt>Spec hash</dt><dd>{{.SpecHash}}</dd>
+<dt>Created</dt><dd>{{.CreatedAt}}</dd>
+<dt>Mandatory layers</dt><dd>{{.MandatoryLayers}}</dd>
+<dt>Verdict</dt><dd><span class="{{.Verdict.ClassName}}"><span aria-hidden="true">{{.Verdict.Symbol}}</span> {{.Verdict.Word}}</span></dd>
+</dl>
+</header>
+{{if .ShowBanner}}
+<section class="banner">
+<p><strong>Verdict: {{.Verdict.Word}}.</strong> {{.VerdictMeaning}}</p>
+</section>
+{{end}}
+{{if .JudgeFellBack}}
+<section class="warning">
+<p>The codex judge was not available, so the core model judged this report (fell_back: true). Judge scores may be less independent; check them by hand.</p>
+</section>
+{{end}}
+<section>
+<h2>Needs attention</h2>
+{{if .Attention}}
+<table>
+<caption>Everything that is not a pass</caption>
+<thead><tr><th scope="col">Subject</th><th scope="col">Status</th><th scope="col">Detail</th></tr></thead>
+<tbody>
+{{range .Attention}}<tr><th scope="row">{{.Subject}}</th><td><span class="{{.Status.ClassName}}"><span aria-hidden="true">{{.Status.Symbol}}</span> {{.Status.Word}}</span></td><td>{{.Message}}</td></tr>
+{{end}}</tbody>
+</table>
+{{else}}
+<p>Nothing needs attention.</p>
+{{end}}
+</section>
+<section>
+<h2>Verification ladder</h2>
+<table>
+<caption>The six verification layers</caption>
+<thead><tr><th scope="col">Layer</th><th scope="col">Status</th><th scope="col">Mandatory</th><th scope="col">Summary</th></tr></thead>
+<tbody>
+{{range .Ladder}}<tr><th scope="row">{{.LayerID}} · {{.Name}}</th><td><span class="{{.Status.ClassName}}"><span aria-hidden="true">{{.Status.Symbol}}</span> {{.Status.Word}}</span></td><td>{{.Mandatory}}</td><td>{{.Summary}}</td></tr>
+{{end}}</tbody>
+</table>
+</section>
+{{range .LayerSections}}
+<section>
+<h2>{{.LayerID}} · {{.Name}}</h2>
+{{if .Nodes}}
+<h3>Nodes</h3>
+<table>
+<caption>Nodes of {{.LayerID}}</caption>
+<thead><tr><th scope="col">Node</th><th scope="col">Kind</th><th scope="col">Status</th><th scope="col">Metrics</th><th scope="col">Failures</th></tr></thead>
+<tbody>
+{{range .Nodes}}<tr><th scope="row">{{.ID}}</th><td>{{.Kind}}</td><td><span class="{{.Status.ClassName}}"><span aria-hidden="true">{{.Status.Symbol}}</span> {{.Status.Word}}</span></td><td>{{range .Metrics}}{{.}}<br>{{end}}</td><td>{{range .Failures}}{{.}}<br>{{end}}</td></tr>
+{{end}}</tbody>
+</table>
+{{end}}
+{{if .Edges}}
+<h3>Edges</h3>
+<table>
+<caption>Edges of {{.LayerID}}</caption>
+<thead><tr><th scope="col">Edge</th><th scope="col">Status</th><th scope="col">Failures</th></tr></thead>
+<tbody>
+{{range .Edges}}<tr><th scope="row">{{.From}} → {{.To}}</th><td><span class="{{.Status.ClassName}}"><span aria-hidden="true">{{.Status.Symbol}}</span> {{.Status.Word}}</span></td><td>{{range .Failures}}{{.}}<br>{{end}}</td></tr>
+{{end}}</tbody>
+</table>
+{{end}}
+{{if .Simulation}}
+<h3>Simulation</h3>
+<dl>
+<dt>Run</dt><dd>{{.Simulation.RunID}}</dd>
+<dt>Window</dt><dd>{{.Simulation.Window}}</dd>
+</dl>
+{{if .Simulation.Ledger}}
+<table>
+<caption>Ledger</caption>
+<thead><tr><th scope="col">Metric</th></tr></thead>
+<tbody>
+{{range .Simulation.Ledger}}<tr><th scope="row">{{.}}</th></tr>
+{{end}}</tbody>
+</table>
+{{end}}
+{{if .Simulation.Failures}}
+<h3>Simulation failures</h3>
+<ul>
+{{range .Simulation.Failures}}<li>{{.}}</li>
+{{end}}</ul>
+{{end}}
+{{end}}
+{{if .Criteria}}
+<h3>Criteria</h3>
+<table>
+<caption>Success criteria</caption>
+<thead><tr><th scope="col">Criterion</th><th scope="col">Status</th><th scope="col">Note</th></tr></thead>
+<tbody>
+{{range .Criteria}}<tr><th scope="row">{{.ID}}</th><td><span class="{{.Status.ClassName}}"><span aria-hidden="true">{{.Status.Symbol}}</span> {{.Status.Word}}</span></td><td>{{.Note}}</td></tr>
+{{end}}</tbody>
+</table>
+{{end}}
+{{if .Notes}}
+<h3>Notes</h3>
+<ul>
+{{range .Notes}}<li>{{.}}</li>
+{{end}}</ul>
+{{end}}
+{{if .Agreement}}
+<p>Judge–human agreement: {{.Agreement}}</p>
+{{end}}
+</section>
+{{end}}
+<section>
+<h2>Cost</h2>
+<dl>
+<dt>Build</dt><dd>{{.BuildCost}}</dd>
+<dt>Projected run cost</dt><dd>{{.MonthlyCost}}</dd>
+</dl>
+</section>
+</main>
+<footer>
+<p>Made by forge report from the report JSON. This page runs no scripts.</p>
+</footer>
+</body>
+</html>
