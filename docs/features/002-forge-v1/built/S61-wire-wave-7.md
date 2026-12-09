@@ -12,10 +12,11 @@
 - The HTML writer calls `RenderReportFile(ReportRenderOptions{})`, so the page goes to `.forge/reports/` next to the JSON report.
 - The trajectory eval gets `NewEventLogTrajectorySource` instead of the no-source value.
 - A bad `FORGE_DEPLOY_RUN_TIMEOUT` gives the monitor 30 minutes; a bad sidecar setting gives a nil agent eval runner (agent nodes stay `unknown`). Neither stops start-up.
+- Accepted exception to R10: `NewApp` builds one extra `services.NewSecretScanner()` for the redacting logger, because the logger must exist before the App. Both use the default rules.
 - `VerifyDependencies` also needs `EvalRepository` and `EventRepository` (the merged S54 shape; spec section 4.1 omitted them).
 
 ## How to try it
 `make build && ./bin/forge compile --target nope` (exit 2, lists `agent-sdk, n8n, typescript`); `./bin/forge verify` in a built project.
 
 ## Disputes (tests that contradict the spec or other specs; left red)
-See the S61 result report: T05, T08, T09 to T14, T16, T20.
+After review round 2, T05, T08, T16 and T20 pass. T09, T10, T13 and T14 stay red: the real x-posting full ladder stops at L2, because eval runs have no connectors (S40 `createMissingConnectorRegistry`), so the edge next_post to draft cannot run.

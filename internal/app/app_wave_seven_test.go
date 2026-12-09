@@ -1,0 +1,36 @@
+package app
+
+import (
+	"errors"
+	"testing"
+
+	"harness_cli/internal/models"
+	"harness_cli/internal/services"
+)
+
+// waveSevenFailingRenderService is a ReportRenderService whose render always fails with a known error.
+type waveSevenFailingRenderService struct {
+	renderError error
+}
+
+// RenderHTML is not used by the page writer.
+func (stub waveSevenFailingRenderService) RenderHTML(report *models.VerifyReport) ([]byte, error) {
+	return nil, stub.renderError
+}
+
+// RenderReportFile returns the known error.
+func (stub waveSevenFailingRenderService) RenderReportFile(options services.ReportRenderOptions) (services.RenderedReportFile, error) {
+	return services.RenderedReportFile{}, stub.renderError
+}
+
+// S61 F08 (R03): the page writer returns the render error unchanged.
+func TestReportPageWriterReturnsTheRenderErrorUnchanged(t *testing.T) {
+	renderError := errors.New("render failed")
+	writer := reportPageWriter{renderService: waveSevenFailingRenderService{renderError: renderError}}
+
+	pagePath, err := writer.WriteHTMLReport(&models.VerifyReport{})
+
+	if !errors.Is(err, renderError) || pagePath != "" {
+		t.Errorf("expected the render error and no path, got %q and %v", pagePath, err)
+	}
+}
