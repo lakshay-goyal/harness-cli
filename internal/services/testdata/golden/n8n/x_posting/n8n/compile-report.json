@@ -1,0 +1,107 @@
+{
+  "schema_version": 1,
+  "target": "n8n",
+  "workflow": "x-scheduled-posts",
+  "spec_hash": "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210",
+  "nodes": [
+    {
+      "node_id": "Trigger",
+      "kind": "trigger",
+      "n8n_name": "Trigger",
+      "n8n_type": "n8n-nodes-base.scheduleTrigger",
+      "status": "mapped",
+      "notes": []
+    },
+    {
+      "node_id": "next_post",
+      "kind": "action",
+      "n8n_name": "next_post",
+      "n8n_type": "n8n-nodes-base.httpRequest",
+      "status": "needs_setup",
+      "notes": [
+        "set the URL and authentication for google-sheets/read_rows in n8n",
+        "data egress list not enforced by n8n: sheets.googleapis.com"
+      ]
+    },
+    {
+      "node_id": "draft",
+      "kind": "llm",
+      "n8n_name": "draft",
+      "n8n_type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "status": "needs_setup",
+      "notes": [
+        "paste the prompt text of prompts/draft.md@3 into the node",
+        "data egress list not enforced by n8n: api.anthropic.com"
+      ]
+    },
+    {
+      "node_id": "guard",
+      "kind": "check",
+      "n8n_name": "guard",
+      "n8n_type": "n8n-nodes-base.code",
+      "status": "needs_setup",
+      "notes": [
+        "write the check logic in the Code node; it throws until you do",
+        "on failure the spec says: route(approve)"
+      ]
+    },
+    {
+      "node_id": "approve",
+      "kind": "human",
+      "n8n_name": "approve",
+      "n8n_type": "n8n-nodes-base.wait",
+      "status": "needs_setup",
+      "notes": [
+        "approval: send the resume URL to email; the spec allows 4h"
+      ]
+    },
+    {
+      "node_id": "publish",
+      "kind": "action",
+      "n8n_name": "publish",
+      "n8n_type": "n8n-nodes-base.twitter",
+      "status": "needs_setup",
+      "notes": [
+        "choose the create_post operation of x in n8n",
+        "idempotency key not enforced: n8n does not de-duplicate, so a retried execution can repeat this write",
+        "retry policy not carried over: set Retry On Fail in the node settings",
+        "rate limit research://claims/C7 not enforced by n8n",
+        "data egress list not enforced by n8n: api.x.com"
+      ]
+    },
+    {
+      "node_id": "record",
+      "kind": "action",
+      "n8n_name": "record",
+      "n8n_type": "n8n-nodes-base.httpRequest",
+      "status": "needs_setup",
+      "notes": [
+        "set the URL and authentication for google-sheets/update_row in n8n",
+        "idempotency key not enforced: n8n does not de-duplicate, so a retried execution can repeat this write",
+        "retry policy not carried over: set Retry On Fail in the node settings",
+        "data egress list not enforced by n8n: sheets.googleapis.com"
+      ]
+    }
+  ],
+  "credentials": [
+    {
+      "name": "forge anthropic",
+      "type": "anthropicApi",
+      "used_by": [
+        "draft model"
+      ]
+    },
+    {
+      "name": "forge x",
+      "type": "twitterOAuth2Api",
+      "used_by": [
+        "publish"
+      ]
+    }
+  ],
+  "notes": [
+    "Forge verification (L1-L4) covers the TypeScript target only; this n8n workflow is not verified by Forge",
+    "secret X_API_TOKEN: create an n8n credential for it; Forge writes no secret values",
+    "secret GOOGLE_SHEETS_TOKEN: create an n8n credential for it; Forge writes no secret values"
+  ]
+}
