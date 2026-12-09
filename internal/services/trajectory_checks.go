@@ -224,7 +224,8 @@ func trajectoryResultErrors(trajectory AgentTrajectory) map[string]bool {
 	resultWasError := map[string]bool{}
 	seenResults := map[string]bool{}
 	for _, step := range trajectory.Steps {
-		if step.Kind != TrajectoryStepToolResult || seenResults[step.ToolUseID] {
+		// A result with no tool_use_id cannot be matched to a call, so it is skipped (D??).
+		if step.Kind != TrajectoryStepToolResult || step.ToolUseID == "" || seenResults[step.ToolUseID] {
 			continue
 		}
 		seenResults[step.ToolUseID] = true
