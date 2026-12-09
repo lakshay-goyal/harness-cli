@@ -1,0 +1,56 @@
+package mappers
+
+import (
+	"fmt"
+
+	"harness_cli/internal/dtos"
+	"harness_cli/internal/models"
+)
+
+// buildCostFormat prints dollars with two decimals: 0.4213 → "0.42".
+const buildCostFormat = "%.2f"
+
+// ToBuildDTO maps a build result to what `forge build` prints. Costs get two decimals, failures become
+// "<assertion>: <message>", and every text has its control characters replaced by '?'. The spec hash stays whole;
+// the text output shortens it.
+func ToBuildDTO(result models.BuildResult) dtos.BuildDTO {
+	nodeDTOs := []dtos.BuildNodeDTO{}
+	for _, record := range result.Nodes {
+		nodeDTOs = append(nodeDTOs, toBuildNodeDTO(record))
+	}
+	return dtos.BuildDTO{
+		Workflow:       buildPrintableText(result.Workflow),
+		SpecHash:       buildPrintableText(result.SpecHash),
+		Status:         result.Status,
+		Nodes:          nodeDTOs,
+		FailedNodeID:   buildPrintableText(result.FailedNodeID),
+		TemplatedFiles: result.TemplatedFiles,
+		LLMFiles:       result.LLMFiles,
+		TestFiles:      len(result.TestFiles),
+		BuilderRuns:    result.BuilderRuns,
+		CostUSD:        fmt.Sprintf(buildCostFormat, result.CostUSD),
+		GateApproved:   result.GateApproved,
+	}
+}
+
+// toBuildNodeDTO maps one node's record, with a failures list that is never nil.
+func toBuildNodeDTO(record models.NodeBuildRecord) dtos.BuildNodeDTO {
+	failureLines := []string{}
+	for _, failure := range record.Failures {
+		failureLines = append(failureLines, buildPrintableText(failure.Assertion+": "+failure.Message))
+	}
+	return dtos.BuildNodeDTO{
+		NodeID:      buildPrintableText(record.NodeID),
+		Kind:        buildPrintableText(record.Kind),
+		Action:      record.Action,
+		BuilderRuns: record.BuilderRuns,
+		CostUSD:     fmt.Sprintf(buildCostFormat, record.CostUSD),
+		L1Status:    string(record.L1Status),
+		Failures:    failureLines,
+	}
+}
+
+// buildPrintableText replaces every control character with '?', using the same rule as the intent output.
+func buildPrintableText(text string) string {
+	return intentPrintableText(text)
+}
