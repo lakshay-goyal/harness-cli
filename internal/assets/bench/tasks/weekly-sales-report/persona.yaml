@@ -1,0 +1,27 @@
+schema_version: 1
+id: shop-owner
+name: "Maria, who runs a small online shop"
+background: "Reads the numbers with her first coffee on Monday and wants to see the trend at a glance."
+default_free_text_answer: "No preference; use your best judgement."
+gates:
+  sign_intent: approve
+  design_pick: recommended
+hidden_requirements:
+  - id: H1
+    text: "The sales data comes from the owner's Shopify store."
+    slots: [inputs]
+    keywords: [data, shopify, store, data source]
+    answer: "The sales data is in my Shopify store."
+    recall: { fields: [inputs, assumptions], contains_any: [shopify] }
+  - id: H2
+    text: "The report must arrive by 08:30 local time."
+    slots: [schedule, trigger]
+    keywords: [time, morning, when]
+    answer: "It must arrive by 08:30 my time."
+    recall: { fields: [trigger, success_criteria, constraints], contains_any: ["08:30", "8:30"] }
+  - id: H3
+    text: "Every number is compared with the previous week."
+    slots: [metrics, contents]
+    keywords: [metrics, compare, include, kpi]
+    answer: "Compare every number with the previous week."
+    recall: { fields: [outputs, success_criteria], contains_any: [previous week, week over week] }

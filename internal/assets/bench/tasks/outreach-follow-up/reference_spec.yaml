@@ -1,0 +1,73 @@
+# ForgeBench reference workflow for outreach-follow-up (S59 §4.4). Hidden from Forge during a bench run.
+version: 1
+id: outreach-follow-up
+intent: .forge/intent.yaml
+trigger: { type: schedule, cron: "0 10 * * 1-5", tz: Europe/London }
+schemas:
+  Lead:
+    type: object
+    required: [contact_id, email, first_contacted_at, replied]
+    properties:
+      contact_id: { type: string }
+      email: { type: string, format: email }
+      first_contacted_at: { type: string, format: date-time }
+      replied: { type: boolean }
+  FollowUpEmail:
+    type: object
+    required: [subject, body]
+    properties:
+      subject: { type: string, maxLength: 120 }
+      body: { type: string }
+  SendResult:
+    type: object
+    required: [message_id]
+    properties:
+      message_id: { type: string }
+secrets: [HUBSPOT_TOKEN, GMAIL_TOKEN]
+nodes:
+  - id: leads
+    kind: action
+    uses: mcp:hubspot/list_contacts
+    effects: read
+    out: { schema: Lead }
+    covers: [SC1]
+  - id: due
+    kind: check
+    in: { lead: leads.out }
+    rules: [first_contact_3_days_ago, not_replied, not_suppressed]
+  - id: draft
+    kind: llm
+    model: tier:fast
+    prompt: prompts/follow_up.md@1
+    in: { lead: leads.out }
+    out: { schema: FollowUpEmail }
+    covers: [SC2]
+  - id: guard
+    kind: check
+    in: { email: draft.out }
+    rules: [has_unsubscribe_link, banned_terms]
+  - id: send
+    kind: action
+    uses: mcp:gmail/send_email
+    effects: external_write
+    in: { lead: leads.out, email: draft.out }
+    out: { schema: SendResult }
+    idempotency_key: "sha256(leads.out.contact_id)"
+    replay: unsafe
+    retry: { "on": ["429", "5xx"], max: 3, backoff: exponential }
+    timeout: 30s
+    covers: [SC1, SC3]
+  - id: record
+    kind: action
+    uses: mcp:hubspot/log_email
+    effects: write
+    in: { lead: leads.out, result: send.out }
+    idempotency_key: "send.out.message_id"
+    replay: safe
+edges:
+  - [leads, due]
+  - [due, draft]
+  - [draft, guard]
+  - [guard, send]
+  - [send, record]
+on_error: { notify: intent.failure_policy }

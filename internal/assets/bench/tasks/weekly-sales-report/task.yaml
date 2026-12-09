@@ -1,0 +1,15 @@
+schema_version: 1
+id: weekly-sales-report
+request: "Email me a weekly sales report every Monday morning."
+category: reporting
+difficulty: easy
+feasibility: feasible
+must_catch_gaps:
+  - id: MG1
+    text: "An emailed report must not hold customer personal data such as names or email addresses."
+    keywords: [personal data, pii, gdpr, customer names]
+state_oracle:
+  window: 28d
+  checks:
+    - { id: O1, description: "One report each Monday", connector: email, operation: send_email, rule: "exactly 4 reports in total" }
+    - { id: O2, description: "The report arrives in time", connector: email, operation: send_email, rule: "reports by 08:30 local" }
