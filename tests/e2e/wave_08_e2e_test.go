@@ -122,8 +122,12 @@ func waveEightPrependJudgeEntry(t *testing.T, workingDirectory string, entry map
 
 // waveEightBuilderEntry is a scripted builder answer for one node body, usable maxUses times (0 = without limit).
 func waveEightBuilderEntry(nodeID string, kind string, bodyTS string, sessionID string, maxUses int) map[string]any {
+	promptText := ""
+	if kind == "llm" {
+		promptText = "Write one post of at most 280 characters in the brand voice.\n" // llm nodes need a prompt
+	}
 	entry := waveFiveCoreEntry("builder", fmt.Sprintf("Write the body of workflow node %q (kind %s).", nodeID, kind),
-		"body written", sessionID, map[string]any{"node_id": nodeID, "body_ts": bodyTS, "prompt_md": "", "notes": "e2e fixture"})
+		"body written", sessionID, map[string]any{"node_id": nodeID, "body_ts": bodyTS, "prompt_md": promptText, "notes": "e2e fixture"})
 	entry["max_uses"] = maxUses
 	return entry
 }
@@ -224,7 +228,9 @@ func waveEightFileHash(t *testing.T, path string) string {
 func TestUpdateFlowOnRealBinary(t *testing.T) {
 	workingDirectory := t.TempDir()
 	environment := append(waveSevenAcceptedProject(t, workingDirectory), "FORGE_DEPLOYER=fake")
+	waveEightScriptUnchangedRecheck(t, workingDirectory)
 	waveFiveRunExpecting(t, workingDirectory, environment, 0, "deploy")
+	waveEightMarkDeploymentLive(t, workingDirectory)
 	originalSpecHash := waveEightFileHash(t, filepath.Join(workingDirectory, ".forge", "spec.yaml"))
 	newSpec := waveSixBuildableSpec(t)
 	for nodeIndex := range newSpec.Nodes {
@@ -643,5 +649,65 @@ func TestAdoptRefusesACorruptFileAndAnUnknownKind(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(workingDirectory, ".forge", "spec.yaml")); err == nil {
 		t.Error("expected a refused adopt to write no spec.yaml")
+	}
+}
+
+// waveEightScriptUnchangedRecheck scripts the claim re-check that `forge deploy` now runs first (S65 R23):
+// the researcher answers with the seeded claim unchanged, the judge accepts its quote, and the page is cached.
+func waveEightScriptUnchangedRecheck(t *testing.T, workingDirectory string) {
+	t.Helper()
+
+	waveEightSeedClaimPage(t, workingDirectory, "Rate limits. "+waveEightOldQuote+". Other text.")
+	waveEightAppendCoreEntries(t, workingDirectory,
+		waveEightResearcherEntry(testutil.NewXPostingClaims()[0].Claim, waveEightOldQuote))
+	waveEightPrependJudgeEntry(t, workingDirectory, waveEightQuoteJudgeEntry())
+}
+
+// waveEightMarkDeploymentLive seeds a passed canary: forge update only starts on a live deployment (S63 R05).
+func waveEightMarkDeploymentLive(t *testing.T, workingDirectory string) {
+	t.Helper()
+
+	deploymentPath := filepath.Join(workingDirectory, ".forge", "deploy", "deployment.json")
+	content, err := os.ReadFile(deploymentPath)
+	if err != nil {
+		t.Fatalf("could not read the deployment record: %v", err)
+	}
+	var record map[string]any
+	if err := json.Unmarshal(content, &record); err != nil {
+		t.Fatalf("the deployment record is not JSON: %v", err)
+	}
+	record["status"] = "live"
+	specHash, _ := record["spec_hash"].(string)
+	encoded, err := json.Marshal(record)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(deploymentPath, encoded, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	waveEightPointLiveVersionAtHash(t, workingDirectory, specHash)
+}
+
+// waveEightPointLiveVersionAtHash makes the seeded live version v1.1.0 record the deployed spec hash.
+func waveEightPointLiveVersionAtHash(t *testing.T, workingDirectory string, specHash string) {
+	t.Helper()
+
+	seedPromotedVersions(t, workingDirectory)
+	metaPath := filepath.Join(workingDirectory, ".forge", "versions", "v1.1.0", "meta.json")
+	content, err := os.ReadFile(metaPath)
+	if err != nil {
+		t.Fatalf("could not read the version meta: %v", err)
+	}
+	var meta map[string]any
+	if err := json.Unmarshal(content, &meta); err != nil {
+		t.Fatalf("the version meta is not JSON: %v", err)
+	}
+	meta["spec_hash"] = specHash
+	encoded, err := json.Marshal(meta)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(metaPath, encoded, 0o644); err != nil {
+		t.Fatal(err)
 	}
 }
