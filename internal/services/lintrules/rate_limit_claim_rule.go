@@ -111,7 +111,7 @@ func describeClaimTrustProblem(claim models.Claim, now time.Time) string {
 		return "which has no readable source date"
 	}
 	if newestDate.Before(now.AddDate(0, -platformClaimMaxAgeMonths, 0)) {
-		return fmt.Sprintf("whose newest source is from %s, more than 12 months ago; re-check it", newestDate.Format(claimDayLayout))
+		return fmt.Sprintf("whose newest source is from %s, more than %d months ago; re-check it", newestDate.Format(claimDayLayout), platformClaimMaxAgeMonths)
 	}
 	return ""
 }

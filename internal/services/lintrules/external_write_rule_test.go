@@ -224,7 +224,7 @@ func TestExternalWriteRuleNamesOnlyTheFirstVolatileTokenAndMatchesInsideWords(t 
 		{name: "uuid before now in the text, now first in the list", node: externalWriteNodeWithKey("uuid() + now()"), expected: []models.LintFinding{externalWriteKeyWarning("now(")}},
 		{name: "attempt and random", node: externalWriteNodeWithKey("attempt_random"), expected: []models.LintFinding{externalWriteKeyWarning("random")}},
 		{name: "attempt inside a longer word", node: externalWriteNodeWithKey("sha256(attempted_rows)"), expected: []models.LintFinding{externalWriteKeyWarning("attempt")}},
-		{name: "now( inside a longer word", node: externalWriteNodeWithKey("unknown(row_id)"), expected: []models.LintFinding{externalWriteKeyWarning("now(")}},
+		{name: "now( inside a longer word", node: externalWriteNodeWithKey("renow(row_id)"), expected: []models.LintFinding{externalWriteKeyWarning("now(")}},
 		{name: "now without a bracket is fine", node: externalWriteNodeWithKey("snowflake_id"), expected: nil},
 	})
 }

@@ -124,6 +124,7 @@ func TestLiteralSecretsRuleRejectsSecretsEntriesThatAreNotNames(t *testing.T) {
 }
 
 // T10 (R10, R11, E16, E17, E18): every text field is scanned, each path is reported once, and no message holds the secret.
+// A node whose id holds a secret gets a blank node id on every one of its findings, so the id is never printed.
 func TestLiteralSecretsRuleScansEveryTextFieldOncePerPath(t *testing.T) {
 	input := policyTestInput(t, "x_posting_valid.yaml")
 	spec := input.Spec
@@ -131,27 +132,27 @@ func TestLiteralSecretsRuleScansEveryTextFieldOncePerPath(t *testing.T) {
 	spec.Nodes[3].Human.Channel = secretsMarker
 	spec.Nodes[4].In["token"] = secretsMarker
 	spec.Nodes[5].ID = secretsMarker + "_record"
+	spec.Nodes[5].Timeout = secretsMarker
 	textProperty := spec.Schemas["PostRow"].Properties["text"]
 	textProperty.Description = secretsMarker
 	spec.Schemas["PostRow"].Properties["text"] = textProperty
 
 	findings := policyCheckWithoutPanic(t, NewLiteralSecretsRule(substringSecretFinder{marker: secretsMarker}), input)
 
-	if len(findings) != 5 {
-		t.Fatalf("expected 5 findings, one per path, got %+v", findings)
-	}
 	policyAssertFindings(t, []models.LintFinding{
 		secretsFound("", "schemas.PostRow.properties.text.description"),
 		secretsFound("draft", "nodes[1].prompt"),
 		secretsFound("approve", "nodes[3].human.channel"),
 		secretsFound("publish", "nodes[4].in.token"),
-	}, findings[:4])
-	nodeIDFinding := findings[4]
-	expectedNodeIDFinding := secretsFound("", "nodes[5].id")
-	if nodeIDFinding.Path != expectedNodeIDFinding.Path || nodeIDFinding.Message != expectedNodeIDFinding.Message || nodeIDFinding.RuleID != LiteralSecretsRuleID || nodeIDFinding.Severity != models.LintSeverityError {
-		t.Errorf("expected %+v (node id aside), got %+v", expectedNodeIDFinding, nodeIDFinding)
-	}
+		secretsFound("", "nodes[5].id"),
+		secretsFound("", "nodes[5].timeout"),
+	}, findings)
 	secretsAssertNoMessageHolds(t, findings, secretsMarker)
+	for _, finding := range findings {
+		if strings.Contains(finding.NodeID, secretsMarker) {
+			t.Errorf("node id must not hold the secret: %+v", finding)
+		}
+	}
 }
 
 // T29 (R09, R10, D09; finder EC21): a valid name that looks like a key is scanned; a bad name is not, so no path has two findings.
