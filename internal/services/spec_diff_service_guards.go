@@ -1,0 +1,283 @@
+package services
+
+import (
+	"strconv"
+	"strings"
+
+	"harness_cli/internal/apperrors"
+	"harness_cli/internal/models"
+)
+
+// Node field paths, in contract order (spec §4.3).
+const (
+	nodeFieldKind           = "kind"
+	nodeFieldUses           = "uses"
+	nodeFieldEffects        = "effects"
+	nodeFieldModel          = "model"
+	nodeFieldPrompt         = "prompt"
+	nodeFieldIn             = "in"
+	nodeFieldOut            = "out"
+	nodeFieldRules          = "rules"
+	nodeFieldOnFail         = "on_fail"
+	nodeFieldHumanWhen      = "human.when"
+	nodeFieldHumanChannel   = "human.channel"
+	nodeFieldHumanTimeout   = "human.timeout"
+	nodeFieldIdempotencyKey = "idempotency_key"
+	nodeFieldReplay         = "replay"
+	nodeFieldRetry          = "retry"
+	nodeFieldRateLimit      = "rate_limit"
+	nodeFieldTimeout        = "timeout"
+	nodeFieldStepCap        = "step_cap"
+	nodeFieldTools          = "tools"
+	nodeFieldDataEgress     = "data_egress"
+	nodeFieldCovers         = "covers"
+	nodeFieldVerify         = "verify"
+)
+
+// Spec-level field paths, in contract order (spec §4.3); schemas follow as "schemas.<Name>".
+const (
+	specFieldVersion         = "version"
+	specFieldID              = "id"
+	specFieldIntent          = "intent"
+	specFieldTriggerType     = "trigger.type"
+	specFieldTriggerCron     = "trigger.cron"
+	specFieldTriggerEvery    = "trigger.every"
+	specFieldTriggerTimezone = "trigger.tz"
+	specFieldSecrets         = "secrets"
+	specFieldOnError         = "on_error"
+)
+
+// Version format rules for NextVersion (D11).
+const (
+	versionPrefix        = "v"
+	versionPartCount     = 3
+	maxVersionPart       = 999999
+	maxVersionPartDigits = 6 // 999999 has six digits
+)
+
+// classifyNodeField gives the class of one changed node field (spec §4.3). Paths not named below
+// (in, out, rules, on_fail, human.when, idempotency_key, replay, tools, data_egress, covers, and
+// any path added later) are logic changes: the larger bump is the safe choice.
+func classifyNodeField(path string, change models.NodeChange) string {
+	switch path {
+	case nodeFieldKind:
+		if change.OldKind == models.NodeKindHuman {
+			return models.ChangeClassAutonomy // the human gate is gone (D07)
+		}
+		return models.ChangeClassLogic
+	case nodeFieldUses:
+		if change.NewEffects == models.NodeEffectExternalWrite {
+			return models.ChangeClassExternalEffect // a new outside write (D08)
+		}
+		return models.ChangeClassConnector
+	case nodeFieldEffects:
+		if change.NewEffects == models.NodeEffectExternalWrite {
+			return models.ChangeClassExternalEffect
+		}
+		return models.ChangeClassLogic
+	case nodeFieldModel:
+		return models.ChangeClassModelSwap
+	case nodeFieldPrompt:
+		return models.ChangeClassPrompt
+	case nodeFieldRateLimit:
+		return models.ChangeClassStaleClaim
+	case nodeFieldHumanChannel, nodeFieldHumanTimeout, nodeFieldRetry, nodeFieldTimeout, nodeFieldStepCap, nodeFieldVerify:
+		return models.ChangeClassConfigTuning
+	default:
+		return models.ChangeClassLogic
+	}
+}
+
+// classifySpecField gives the class of one changed spec-level field (spec §4.3). Trigger timing,
+// secrets and on_error are tuning; version, id, intent, trigger.type and schemas are logic.
+func classifySpecField(path string) string {
+	switch path {
+	case specFieldTriggerCron, specFieldTriggerEvery, specFieldTriggerTimezone, specFieldSecrets, specFieldOnError:
+		return models.ChangeClassConfigTuning
+	default:
+		return models.ChangeClassLogic
+	}
+}
+
+// isTriggerTimingPath reports whether a path is a trigger timing field, which needs fake-clock tests.
+func isTriggerTimingPath(path string) bool {
+	return path == specFieldTriggerCron || path == specFieldTriggerEvery || path == specFieldTriggerTimezone
+}
+
+// classifyAddedNode: a new node with an external write is a new external effect (D08), else logic.
+func classifyAddedNode(addedNode models.NodeSummary) string {
+	if addedNode.Effects == models.NodeEffectExternalWrite {
+		return models.ChangeClassExternalEffect
+	}
+	return models.ChangeClassLogic
+}
+
+// classifyRemovedNode: removing a human node removes a gate, so it is an autonomy change (D07), else logic.
+func classifyRemovedNode(removedNode models.NodeSummary) string {
+	if removedNode.Kind == models.NodeKindHuman {
+		return models.ChangeClassAutonomy
+	}
+	return models.ChangeClassLogic
+}
+
+// changeClassRule is one row of the spec §4.4 table.
+type changeClassRule struct {
+	Bump           string
+	Reaccept       string
+	ExtraCheck     string // "" when the class adds no extra check of its own
+	RunsEveryLayer bool   // every layer full, L1 with every node and L2 with every edge
+	AddsModelNodes bool   // L1 also gets every llm and agent node
+}
+
+// changeClassRules is the spec §4.4 table: class → bump, re-accept rule and extra check.
+// config_tuning's trigger_fake_clock_tests depends on the path, so isTriggerTimingPath adds it.
+func changeClassRules() map[string]changeClassRule {
+	return map[string]changeClassRule{
+		models.ChangeClassAutonomy:       {Bump: models.VersionBumpMajor, Reaccept: models.ReacceptAlways, RunsEveryLayer: true},
+		models.ChangeClassExternalEffect: {Bump: models.VersionBumpMajor, Reaccept: models.ReacceptAlways, RunsEveryLayer: true},
+		models.ChangeClassModelSwap:      {Bump: models.VersionBumpMinor, Reaccept: models.ReacceptAlways, AddsModelNodes: true},
+		models.ChangeClassPrompt:         {Bump: models.VersionBumpMinor, Reaccept: models.ReacceptIfOutputsChange, ExtraCheck: models.ExtraCheckCompareWithPrevious},
+		models.ChangeClassConnector:      {Bump: models.VersionBumpMinor, Reaccept: models.ReacceptNever, ExtraCheck: models.ExtraCheckLiveReadProbe},
+		models.ChangeClassStaleClaim:     {Bump: models.VersionBumpMinor, Reaccept: models.ReacceptIfLimitTightened, ExtraCheck: models.ExtraCheckReResearchClaims},
+		models.ChangeClassLogic:          {Bump: models.VersionBumpMinor, Reaccept: models.ReacceptIfOutputsChange},
+		models.ChangeClassConfigTuning:   {Bump: models.VersionBumpPatch, Reaccept: models.ReacceptNever},
+	}
+}
+
+// extraCheckOfClass returns the extra check a class asks for, or "".
+func extraCheckOfClass(className string) string {
+	return changeClassRules()[className].ExtraCheck
+}
+
+// anyClassRunsEveryLayer reports whether one of the classes makes every layer run in full.
+func anyClassRunsEveryLayer(classes []string) bool {
+	rules := changeClassRules()
+	for _, className := range classes {
+		if rules[className].RunsEveryLayer {
+			return true
+		}
+	}
+	return false
+}
+
+// anyClassAddsModelNodes reports whether one of the classes adds every llm and agent node to L1.
+func anyClassAddsModelNodes(classes []string) bool {
+	rules := changeClassRules()
+	for _, className := range classes {
+		if rules[className].AddsModelNodes {
+			return true
+		}
+	}
+	return false
+}
+
+// strongestBump returns the largest bump of the classes (major > minor > patch > none).
+func strongestBump(classes []string) string {
+	bumpOrder := []string{models.VersionBumpNone, models.VersionBumpPatch, models.VersionBumpMinor, models.VersionBumpMajor}
+	rules := changeClassRules()
+	strongest := models.VersionBumpNone
+	for _, className := range classes {
+		if rankInOrder(bumpOrder, rules[className].Bump) > rankInOrder(bumpOrder, strongest) {
+			strongest = rules[className].Bump
+		}
+	}
+	return strongest
+}
+
+// strongestReaccept returns the strongest re-accept rule of the classes
+// (always > if_limit_tightened > if_outputs_change > never).
+func strongestReaccept(classes []string) string {
+	reacceptOrder := []string{models.ReacceptNever, models.ReacceptIfOutputsChange, models.ReacceptIfLimitTightened, models.ReacceptAlways}
+	rules := changeClassRules()
+	strongest := models.ReacceptNever
+	for _, className := range classes {
+		if rankInOrder(reacceptOrder, rules[className].Reaccept) > rankInOrder(reacceptOrder, strongest) {
+			strongest = rules[className].Reaccept
+		}
+	}
+	return strongest
+}
+
+// rankInOrder returns the position of value in order, or -1 when it is not there.
+func rankInOrder(order []string, value string) int {
+	for position, orderedValue := range order {
+		if orderedValue == value {
+			return position
+		}
+	}
+	return -1
+}
+
+// claimIDFromRateLimit returns <id> for a rate limit "research://claims/<id>"; any other form cites no claim.
+func claimIDFromRateLimit(rateLimit string) (string, bool) {
+	if !strings.HasPrefix(rateLimit, claimReferencePrefix) {
+		return "", false
+	}
+	claimID := strings.TrimPrefix(rateLimit, claimReferencePrefix)
+	if claimID == "" || strings.Contains(claimID, "/") {
+		return "", false
+	}
+	return claimID, true
+}
+
+// semanticVersionParts are the three numbers of a vMAJOR.MINOR.PATCH version.
+type semanticVersionParts struct {
+	Major int
+	Minor int
+	Patch int
+}
+
+// parseVersionParts reads "vMAJOR.MINOR.PATCH": a lower-case v, three whole numbers without leading
+// zeros, each at most 999999, and nothing else (no pre-release or build suffix).
+func parseVersionParts(currentVersion string) (semanticVersionParts, error) {
+	invalidVersion := apperrors.NewErrInvalidInput("version", "must look like vMAJOR.MINOR.PATCH, for example v1.2.0")
+	if !strings.HasPrefix(currentVersion, versionPrefix) {
+		return semanticVersionParts{}, invalidVersion
+	}
+	partTexts := strings.Split(strings.TrimPrefix(currentVersion, versionPrefix), ".")
+	if len(partTexts) != versionPartCount {
+		return semanticVersionParts{}, invalidVersion
+	}
+	numbers := []int{}
+	for _, partText := range partTexts {
+		number, isValidPart := versionPartNumber(partText)
+		if !isValidPart {
+			return semanticVersionParts{}, invalidVersion
+		}
+		numbers = append(numbers, number)
+	}
+	return semanticVersionParts{Major: numbers[0], Minor: numbers[1], Patch: numbers[2]}, nil
+}
+
+// versionPartNumber reads one version part: digits only, no leading zero, at most six digits.
+func versionPartNumber(partText string) (int, bool) {
+	if !isDigitsOnly(partText) || len(partText) > maxVersionPartDigits {
+		return 0, false
+	}
+	if len(partText) > 1 && partText[0] == '0' {
+		return 0, false
+	}
+	number, err := strconv.Atoi(partText)
+	if err != nil {
+		return 0, false
+	}
+	return number, true
+}
+
+// guardKnownBump refuses any bump other than none, patch, minor and major.
+func guardKnownBump(bump string) error {
+	switch bump {
+	case models.VersionBumpNone, models.VersionBumpPatch, models.VersionBumpMinor, models.VersionBumpMajor:
+		return nil
+	default:
+		return apperrors.NewErrInvalidInput("bump", "must be none, patch, minor or major")
+	}
+}
+
+// guardVersionPartsWithinLimit refuses a bumped version with a part over 999999.
+func guardVersionPartsWithinLimit(versionParts semanticVersionParts) error {
+	if versionParts.Major > maxVersionPart || versionParts.Minor > maxVersionPart || versionParts.Patch > maxVersionPart {
+		return apperrors.NewErrInvalidInput("version", "the bump would take a part of the version past 999999")
+	}
+	return nil
+}
