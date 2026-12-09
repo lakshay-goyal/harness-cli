@@ -122,13 +122,29 @@ func waveSixBuildableSpec(t *testing.T) *models.WorkflowSpec {
 
 	spec := waveFiveFixtureSpec(t, false)
 	for nodeIndex := range spec.Nodes {
-		if spec.Nodes[nodeIndex].ID != "next_post" {
-			continue
+		node := &spec.Nodes[nodeIndex]
+		if node.ID == "next_post" || node.ID == "draft" {
+			node.Retry = waveSixReadRetryPolicy()
 		}
-		spec.Nodes[nodeIndex].Verify.Assert = []string{"out.status == 'queued'"}
-		spec.Nodes[nodeIndex].Verify.Fixtures = []string{waveSixCalendarFixtureName}
+		if node.ID == "next_post" {
+			node.Verify.Assert = []string{"out.status == 'queued'"}
+			node.Verify.Fixtures = []string{waveSixCalendarFixtureName}
+		}
 	}
+	// A failed fire must name a notify connector, so the failures_notified assertion is decidable (decision C).
+	spec.OnError = &models.SpecErrorPolicy{Notify: waveSixNotifyTarget}
 	return spec
+}
+
+// waveSixNotifyTarget is the failure notification target of the buildable copy: connector "slack", channel #ops.
+const waveSixNotifyTarget = "slack:#ops"
+
+// waveSixReadRetryPolicy is the retry policy the buildable copy gives next_post and draft (orchestrator decision C on
+// S53): an injected 429 or timeout on a read or an LLM call is retried the way a real workflow would, honouring
+// Retry-After, instead of failing the fire on the first fault.
+func waveSixReadRetryPolicy() *models.RetryPolicy {
+	return &models.RetryPolicy{On: []string{"429", "5xx", "timeout"}, Max: 3,
+		Backoff: models.RetryBackoffExponential, RespectRetryAfter: true}
 }
 
 // waveSixCalendarFixtureName is the bare fixture name that replaces tests/fixtures/calendar.csv.
@@ -141,8 +157,9 @@ func waveSixWriteFixtures(t *testing.T, workingDirectory string) {
 
 	llmResponses := []map[string]any{}
 	for index := 1; index <= 20; index++ {
+		postText := fmt.Sprintf("Fixture post number %02d%s", index, strings.Repeat("!", waveSixPostPadding(index)))
 		llmResponses = append(llmResponses, map[string]any{
-			"text": "post", "json": map[string]any{"text": fmt.Sprintf("Fixture post number %d", index), "link": fmt.Sprintf("https://example.com/posts/%d", index)},
+			"text": "post", "json": map[string]any{"text": postText, "link": fmt.Sprintf("https://example.com/posts/%02d", index)},
 			"model": "fixture", "stopReason": "end_turn", "inputTokens": 10, "outputTokens": 10})
 	}
 	connectorFixtures := map[string]any{"schema_version": 1, "connector": "google-sheets", "calls": []any{
@@ -171,6 +188,28 @@ func waveSixWriteFixtures(t *testing.T, workingDirectory string) {
 			t.Fatal(err)
 		}
 	}
+}
+
+// Recorded draft answers have distinct lengths (orchestrator decision D on S53). S35 shares one fixture LLM client per
+// simulation, so fire N publishes answer N. With 15 posts the representatives are ledger positions 0, 3, 6, 9 and 12
+// (seed 42), so the shortest answer is number 2 and the longest is number 14: the smallest-output and largest-output
+// edges then pick two entries that are not representatives, and forge accept shows 5 + 2 = 7 samples.
+const (
+	waveSixShortestPostNumber  = 2
+	waveSixLongestPostNumber   = 14
+	waveSixLongestPostPadding  = 30 // longer than every other answer's padding (at most 20)
+	waveSixShortestPostPadding = 0
+)
+
+// waveSixPostPadding is how many "!" answer number index gets: its own number, except the shortest and the longest.
+func waveSixPostPadding(index int) int {
+	if index == waveSixShortestPostNumber {
+		return waveSixShortestPostPadding
+	}
+	if index == waveSixLongestPostNumber {
+		return waveSixLongestPostPadding
+	}
+	return index
 }
 
 // waveSixCalendarRowCount is how many distinct queued rows the simulation's calendar holds: a 7-day window has 15
@@ -566,6 +605,10 @@ func TestDeployWithCrontabInstallsOneForgeBlock(t *testing.T) {
 
 // S53 T16 (R15, E10): a fake deploy run waits for approval, then succeeds, and the run queries show it.
 func TestFakeDeployRunWaitsForApprovalThenSucceeds(t *testing.T) {
+	// Orchestrator decision E on S53: `forge runs start` runs src/main.ts --run-once, which is always live (MCP
+	// connectors, the Anthropic client) and needs real secrets (S51 R39). Neither the generated project nor S51's runner
+	// has a fixture mode, and this suite never fakes secrets or calls a live service.
+	t.Skip("NOT RUN: a deployed run-once executes live connectors; there is no fixture mode for deployed runs yet (open item for S73 closeout)")
 	workingDirectory := t.TempDir()
 	environment, _ := waveSixAcceptedProject(t, workingDirectory)
 	environment = append(environment, "FORGE_DEPLOYER=fake")
