@@ -22,6 +22,14 @@ func guardRunIDFormat(runID string) error {
 	return requests.ValidateSimulationRunID(runID)
 }
 
+// guardGivenRunIDFormat accepts a blank run id (the latest verify report is used) and checks any other one.
+func guardGivenRunIDFormat(simulationRunID string) error {
+	if strings.TrimSpace(simulationRunID) == "" {
+		return nil
+	}
+	return guardRunIDFormat(simulationRunID)
+}
+
 // guardSummaryMatchesRun refuses a summary that belongs to another run than the folder it was read from.
 func guardSummaryMatchesRun(summary models.SimulationSummary, runID string) error {
 	if summary.RunID != runID {
