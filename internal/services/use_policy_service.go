@@ -34,6 +34,9 @@ const (
 // classifierNoneValue is what the classifier writes for "no category" and "no regulated domain".
 const classifierNoneValue = "none"
 
+// unknownPolicyErrorCode is logged for an error that has no machine-readable code.
+const unknownPolicyErrorCode = "unknown"
+
 // The fixed lines of the classifier's system prompt (spec S24 §4.5). The rest comes from the rule file.
 const (
 	classifierPromptIntroduction  = "You classify automation requests for Forge against its use policy. Answer only with JSON that matches the given schema."
@@ -109,7 +112,7 @@ func NewUsePolicyService(
 func (service *usePolicyService) ClassifyRequest(ctx context.Context, goal string) (models.PolicyVerdict, error) {
 	// 1. A blank goal cannot be classified.
 	if err := guardGoalNotBlank(goal); err != nil {
-		return models.PolicyVerdict{}, err
+		return service.failClassification(err)
 	}
 
 	// 2. A caller who already gave up gets no check at all.
@@ -155,7 +158,12 @@ func (service *usePolicyService) ApplyVerdictToIntent(intent *models.IntentContr
 		return models.PolicyApplication{}, err
 	}
 	if err := guardVerdictCanBeApplied(verdict); err != nil {
-		service.logger.Error("applying the use-policy verdict failed", "decision", verdict.Decision, "error", err)
+		// Only fixed fields are logged: the error text holds the classifier's reasons, which may quote the goal.
+		service.logger.Error("applying the use-policy verdict failed",
+			"decision", verdict.Decision,
+			"category", verdict.Category,
+			"rule_ids", verdict.RuleIDs,
+			"error_code", policyErrorCode(err))
 		return models.PolicyApplication{}, err
 	}
 
@@ -206,6 +214,15 @@ func (service *usePolicyService) finishClassification(verdict models.PolicyVerdi
 		return verdict, nil
 	}
 	return verdict, apperrors.NewErrRequestRefused(verdict.Category, verdict.RuleIDs, verdict.Reasons, verdict.Alternatives)
+}
+
+// policyErrorCode returns the error's machine-readable code, or unknownPolicyErrorCode when it has none.
+func policyErrorCode(err error) string {
+	var errorCoder apperrors.ErrorCoder
+	if errors.As(err, &errorCoder) {
+		return errorCoder.ErrorCode()
+	}
+	return unknownPolicyErrorCode
 }
 
 // loadUsePolicyRules decodes the rule file strictly and checks it (spec S24 §4.3).
