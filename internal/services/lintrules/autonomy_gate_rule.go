@@ -1,0 +1,183 @@
+package lintrules
+
+import (
+	"fmt"
+
+	"harness_cli/internal/models"
+)
+
+// AutonomyGateRuleID is the id of the rule that checks human gates against the autonomy level.
+const AutonomyGateRuleID = "L0-04"
+
+// autonomyGateRuleTitle is the short name of L0-04.
+const autonomyGateRuleTitle = "autonomy-human-gate"
+
+// autonomyGateRule is L0-04: external writes have a human gate when the intent's autonomy level needs one
+// (PRD §10.1, §14). L0 allows no external write, L1 and L2 need a human node before every external write,
+// and L3 needs none but refuses irreversible financial actions (D05).
+type autonomyGateRule struct{}
+
+// NewAutonomyGateRule builds the L0-04 rule.
+func NewAutonomyGateRule() Rule {
+	return autonomyGateRule{}
+}
+
+// ID returns "L0-04".
+func (rule autonomyGateRule) ID() string { return AutonomyGateRuleID }
+
+// Title returns "autonomy-human-gate".
+func (rule autonomyGateRule) Title() string { return autonomyGateRuleTitle }
+
+// Check reads the autonomy level from the intent and runs the check that level needs.
+// Without a known level it fails closed with one error (R04).
+func (rule autonomyGateRule) Check(input LintInput) []models.LintFinding {
+	// 1. The autonomy level must be known.
+	if input.Intent == nil {
+		message := "cannot check human gates: intent.yaml is missing, so the autonomy level is unknown"
+		return []models.LintFinding{newAutonomyGateError("", "intent", message)}
+	}
+	autonomy := input.Intent.Autonomy
+
+	// 2. Each level has its own check.
+	switch autonomy {
+	case models.AutonomyDraftOnly:
+		return checkDraftOnlyWrites(input.Spec)
+	case models.AutonomyApproveEach, models.AutonomyApproveFirstRuns:
+		return checkGatedWrites(input.Spec, string(autonomy))
+	case models.AutonomyAutomatic:
+		return checkFinancialActions(input.Intent.IrreversibleActions)
+	}
+
+	// 3. Any other value is not a level.
+	message := fmt.Sprintf("cannot check human gates: autonomy %s is not L0, L1, L2 or L3", DisplayName(string(autonomy)))
+	return []models.LintFinding{newAutonomyGateError("", "intent.autonomy", message)}
+}
+
+// newAutonomyGateError builds one L0-04 error finding.
+func newAutonomyGateError(nodeID string, path string, message string) models.LintFinding {
+	return newLintFinding(AutonomyGateRuleID, models.LintSeverityError, nodeID, path, message)
+}
+
+// checkDraftOnlyWrites reports every external write, because L0 is draft-only (R05).
+func checkDraftOnlyWrites(spec *models.WorkflowSpec) []models.LintFinding {
+	if spec == nil {
+		return nil
+	}
+	graph := buildSpecGraph(spec)
+
+	var findings []models.LintFinding
+	for _, index := range externalWriteReportIndexes(spec, graph) {
+		nodeID := spec.Nodes[index].ID
+		message := fmt.Sprintf("autonomy L0 is draft-only, but %s makes an external write", DisplayName(nodeID))
+		findings = append(findings, newAutonomyGateError(nodeID, nodePath(index), message))
+	}
+	return findings
+}
+
+// checkGatedWrites reports every external write that some path from a start node reaches without
+// passing a human node (R06). A write with a blank id has no edges, so nothing gates it.
+func checkGatedWrites(spec *models.WorkflowSpec, autonomy string) []models.LintFinding {
+	if spec == nil {
+		return nil
+	}
+	graph := buildSpecGraph(spec)
+	ungated := ungatedNodes(spec, graph)
+
+	var findings []models.LintFinding
+	for _, index := range externalWriteReportIndexes(spec, graph) {
+		nodeID := spec.Nodes[index].ID
+		if !isBlank(nodeID) && !ungated[nodeID] {
+			continue
+		}
+		message := fmt.Sprintf("%s makes an external write that can run without passing a human node (autonomy %s needs one)", DisplayName(nodeID), autonomy)
+		findings = append(findings, newAutonomyGateError(nodeID, nodePath(index), message))
+	}
+	return findings
+}
+
+// checkFinancialActions reports every irreversible financial action, because L3 is not allowed with one (R07).
+func checkFinancialActions(actions []models.IrreversibleAction) []models.LintFinding {
+	var findings []models.LintFinding
+	for index, action := range actions {
+		if !action.Financial {
+			continue
+		}
+		path := fmt.Sprintf("intent.irreversible_actions[%d]", index)
+		message := fmt.Sprintf("autonomy L3 is not allowed with the irreversible financial action %s", DisplayName(action.Action))
+		findings = append(findings, newAutonomyGateError("", path, message))
+	}
+	return findings
+}
+
+// externalWriteReportIndexes returns, in node order, the index to report for each external write that is not
+// a human node. A node id is reported once, at the first index of that id; a blank id at its own index.
+func externalWriteReportIndexes(spec *models.WorkflowSpec, graph specGraph) []int {
+	var reportIndexes []int
+	reportedIDs := map[string]bool{}
+	for index, node := range spec.Nodes {
+		if node.Effects != models.NodeEffectExternalWrite || node.Kind == models.NodeKindHuman {
+			continue
+		}
+		if isBlank(node.ID) {
+			reportIndexes = append(reportIndexes, index)
+			continue
+		}
+		if reportedIDs[node.ID] {
+			continue
+		}
+		reportedIDs[node.ID] = true
+		reportIndexes = append(reportIndexes, graph.nodeIndex[node.ID])
+	}
+	return reportIndexes
+}
+
+// ungatedNodes returns the ids that a walk along edges reaches from a start node without entering a human node.
+// A human start node is never walked from, so it gates everything after it (D04, D06).
+func ungatedNodes(spec *models.WorkflowSpec, graph specGraph) map[string]bool {
+	reached := map[string]bool{}
+	queue := []string{}
+	for _, startNodeID := range gateStartNodes(spec, graph) {
+		if isHumanNode(spec, graph, startNodeID) || reached[startNodeID] {
+			continue
+		}
+		reached[startNodeID] = true
+		queue = append(queue, startNodeID)
+	}
+	for len(queue) > 0 {
+		current := queue[0]
+		queue = queue[1:]
+		for _, next := range graph.successors[current] {
+			if reached[next] || isHumanNode(spec, graph, next) {
+				continue
+			}
+			reached[next] = true
+			queue = append(queue, next)
+		}
+	}
+	return reached
+}
+
+// gateStartNodes returns, in node order, the ids with no incoming edge. When every node has one (a cycle),
+// every id is a start, so the check fails closed (D06).
+func gateStartNodes(spec *models.WorkflowSpec, graph specGraph) []string {
+	var startNodeIDs []string
+	var allNodeIDs []string
+	for index, node := range spec.Nodes {
+		if !graph.isFirstNodeWithID(index, node.ID) {
+			continue
+		}
+		allNodeIDs = append(allNodeIDs, node.ID)
+		if graph.incomingCount[node.ID] == 0 {
+			startNodeIDs = append(startNodeIDs, node.ID)
+		}
+	}
+	if len(startNodeIDs) == 0 {
+		return allNodeIDs
+	}
+	return startNodeIDs
+}
+
+// isHumanNode reports whether the node the graph uses for this id is a human node.
+func isHumanNode(spec *models.WorkflowSpec, graph specGraph, nodeID string) bool {
+	return spec.Nodes[graph.nodeIndex[nodeID]].Kind == models.NodeKindHuman
+}
