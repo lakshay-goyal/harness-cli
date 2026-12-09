@@ -250,3 +250,120 @@ func TestPickFixTargetHandlesUnknownNodesMixedNodeIDsAndMixedCovers(t *testing.T
 		})
 	}
 }
+
+// F06 (R06): PickFixTarget without a report names no target and is not fixable.
+func TestPickFixTargetWithoutAReportIsNotFixable(t *testing.T) {
+	target, ok, reason := PickFixTarget(nil, fixLoopXPostingSpec(), testutil.NewXPostingIntent())
+
+	if ok || reason != "the report has no failing layer" || !reflect.DeepEqual(target, FixTarget{}) {
+		t.Errorf("expected (empty target, false, no failing layer), got (%+v, %v, %q)", target, ok, reason)
+	}
+}
+
+// F03 (R16): a re-run is still_failing whenever the target node still fails in the target's layer, even when an
+// earlier node or edge of that layer now fails first, and moved_on otherwise.
+func TestFixOutcomeAfterRerunChecksTheTargetNodeInItsLayer(t *testing.T) {
+	draftFailure := models.CheckFailure{Assertion: "out.text.length <= 280", Message: "got 312 characters", NodeID: "draft"}
+	guardFailure := models.CheckFailure{Assertion: "no duplicate", Message: "row 7 posted twice", NodeID: "guard"}
+	unnamedFailure := models.CheckFailure{Assertion: "draft.out matches guard.in", Message: "missing field text"}
+	draftInL1 := FixTarget{Layer: models.LayerL1, NodeID: "draft", NodeKind: models.NodeKindLLM}
+	draftInL2 := FixTarget{Layer: models.LayerL2, NodeID: "draft", NodeKind: models.NodeKindLLM}
+	draftInL3 := FixTarget{Layer: models.LayerL3, NodeID: "draft", NodeKind: models.NodeKindLLM}
+	draftInL4 := FixTarget{Layer: models.LayerL4, NodeID: "draft", NodeKind: models.NodeKindLLM}
+	testCases := []struct {
+		name     string
+		target   FixTarget
+		layers   map[string]models.LayerResult
+		expected string
+	}{
+		{
+			name: "L1 draft still fails after an earlier node", target: draftInL1, expected: models.FixOutcomeStillFailing,
+			layers: map[string]models.LayerResult{models.LayerL1: {Status: models.CheckStatusFail, Nodes: []models.NodeResult{
+				{ID: "guard", Kind: models.NodeKindCheck, Status: models.CheckStatusFail, Failures: []models.CheckFailure{guardFailure}},
+				{ID: "draft", Kind: models.NodeKindLLM, Status: models.CheckStatusFail, Failures: []models.CheckFailure{draftFailure}},
+			}}},
+		},
+		{
+			name: "L1 only another node fails", target: draftInL1, expected: models.FixOutcomeMovedOn,
+			layers: map[string]models.LayerResult{models.LayerL1: {Status: models.CheckStatusFail, Nodes: []models.NodeResult{
+				{ID: "draft", Kind: models.NodeKindLLM, Status: models.CheckStatusPass},
+				{ID: "guard", Kind: models.NodeKindCheck, Status: models.CheckStatusFail, Failures: []models.CheckFailure{guardFailure}},
+			}}},
+		},
+		{
+			name: "L1 passes and L2 fails", target: draftInL1, expected: models.FixOutcomeMovedOn,
+			layers: fixTargetPassLayers(map[string]models.LayerResult{models.LayerL2: {Status: models.CheckStatusFail, Edges: []models.EdgeResult{
+				{From: "draft", To: "guard", Status: models.CheckStatusFail, Failures: []models.CheckFailure{unnamedFailure}},
+			}}}),
+		},
+		{
+			name: "L2 draft's edge still fails after an earlier edge", target: draftInL2, expected: models.FixOutcomeStillFailing,
+			layers: fixTargetPassLayers(map[string]models.LayerResult{models.LayerL2: {Status: models.CheckStatusFail, Edges: []models.EdgeResult{
+				{From: "next_post", To: "guard", Status: models.CheckStatusFail, Failures: []models.CheckFailure{guardFailure}},
+				{From: "draft", To: "guard", Status: models.CheckStatusFail, Failures: []models.CheckFailure{unnamedFailure}},
+			}}}),
+		},
+		{
+			name: "L2 an edge failure names draft", target: draftInL2, expected: models.FixOutcomeStillFailing,
+			layers: fixTargetPassLayers(map[string]models.LayerResult{models.LayerL2: {Status: models.CheckStatusFail, Edges: []models.EdgeResult{
+				{From: "next_post", To: "draft", Status: models.CheckStatusFail, Failures: []models.CheckFailure{draftFailure}},
+			}}}),
+		},
+		{
+			name: "L2 only another node's edge fails", target: draftInL2, expected: models.FixOutcomeMovedOn,
+			layers: fixTargetPassLayers(map[string]models.LayerResult{models.LayerL2: {Status: models.CheckStatusFail, Edges: []models.EdgeResult{
+				{From: "draft", To: "guard", Status: models.CheckStatusPass},
+				{From: "guard", To: "approve", Status: models.CheckStatusFail, Failures: []models.CheckFailure{guardFailure}},
+			}}}),
+		},
+		{
+			name: "L3 a later simulation failure names draft", target: draftInL3, expected: models.FixOutcomeStillFailing,
+			layers: fixTargetPassLayers(map[string]models.LayerResult{models.LayerL3: {Status: models.CheckStatusFail, Simulation: &models.SimulationResult{
+				Window: "7d", Failures: []models.CheckFailure{guardFailure, draftFailure},
+			}}}),
+		},
+		{
+			name: "L3 failures name only another node", target: draftInL3, expected: models.FixOutcomeMovedOn,
+			layers: fixTargetPassLayers(map[string]models.LayerResult{models.LayerL3: {Status: models.CheckStatusFail, Simulation: &models.SimulationResult{
+				Window: "7d", Failures: []models.CheckFailure{guardFailure},
+			}}}),
+		},
+		{
+			name: "L4 a criterion draft covers still fails", target: draftInL4, expected: models.FixOutcomeStillFailing,
+			layers: fixTargetPassLayers(map[string]models.LayerResult{models.LayerL4: {Status: models.CheckStatusFail, Criteria: []models.CriterionResult{
+				{ID: "SC1", Status: models.CheckStatusFail},
+				{ID: "SC3", Status: models.CheckStatusFail},
+			}}}),
+		},
+		{
+			name: "L4 only a criterion draft does not cover fails", target: draftInL4, expected: models.FixOutcomeMovedOn,
+			layers: fixTargetPassLayers(map[string]models.LayerResult{models.LayerL4: {Status: models.CheckStatusFail, Criteria: []models.CriterionResult{
+				{ID: "SC1", Status: models.CheckStatusFail},
+				{ID: "SC3", Status: models.CheckStatusPass},
+			}}}),
+		},
+		{
+			name: "the target's layer is missing", target: draftInL3, expected: models.FixOutcomeMovedOn,
+			layers: fixTargetPassLayers(nil),
+		},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			report := fixLoopReport(models.VerdictFail, testCase.layers)
+
+			outcome := fixOutcomeAfterRerun(report, testCase.target, fixLoopXPostingSpec())
+
+			if outcome != testCase.expected {
+				t.Errorf("expected %q, got %q", testCase.expected, outcome)
+			}
+		})
+	}
+
+	t.Run("no report", func(t *testing.T) {
+		outcome := fixOutcomeAfterRerun(nil, draftInL1, fixLoopXPostingSpec())
+
+		if outcome != models.FixOutcomeMovedOn {
+			t.Errorf("expected moved_on without a report, got %q", outcome)
+		}
+	})
+}

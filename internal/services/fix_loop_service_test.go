@@ -348,6 +348,12 @@ func fixLoopExpectTriesExhaustedReport(t *testing.T, saved models.BlockedReport)
 	if saved.Attempts[0].RunID == saved.Attempts[1].RunID {
 		t.Errorf("expected a new run id per try, got %q twice", saved.Attempts[0].RunID)
 	}
+	for index := 1; index < len(saved.Attempts); index++ {
+		if saved.Attempts[index].BodyHashBefore != saved.Attempts[index-1].BodyHashAfter {
+			t.Errorf("expected try %d to start from try %d's body (marker dropped), got %q and %q", index+1, index,
+				saved.Attempts[index].BodyHashBefore, saved.Attempts[index-1].BodyHashAfter)
+		}
+	}
 }
 
 // T16 (R18; spec E15): after a try that used 199500 of 200000 tokens, the loop stops before the next try.
@@ -824,6 +830,7 @@ func TestRunFixLoopReturnsSaveAndPhaseErrors(t *testing.T) {
 			t.Fatalf("expected the audit error unchanged, got %v", err)
 		}
 		fixture.savedBlockedReport(fixLoopBlockedPath)
+		fixLoopExpectErrorLogged(t, fixture)
 	})
 }
 
@@ -882,8 +889,15 @@ func TestRunFixLoopReturnsWriterAndLoadErrorsUnchanged(t *testing.T) {
 		{name: "reading the current body fails", arrange: func(fixture *fixLoopFixture) {
 			fixture.projectStore.readError = testutil.ErrDiskFull
 		}, expectedExitCode: apperrors.ExitCodeInternalError, expectedErrorType: "loading_node_body"},
+		{name: "reading the current prompt fails", arrange: func(fixture *fixLoopFixture) {
+			fixture.projectStore.readError = testutil.ErrDiskFull
+			fixture.projectStore.readErrorPath = "prompts/draft.md"
+		}, expectedExitCode: apperrors.ExitCodeInternalError, expectedErrorType: "loading_node_body"},
 		{name: "spec load fails", arrange: func(fixture *fixLoopFixture) {
 			fixture.specService.getError = loadError
+		}, expectedExitCode: apperrors.ExitCodeInternalError, expectSameError: true},
+		{name: "spec hash fails", arrange: func(fixture *fixLoopFixture) {
+			fixture.specService.hashError = loadError
 		}, expectedExitCode: apperrors.ExitCodeInternalError, expectSameError: true},
 		{name: "intent load fails", arrange: func(fixture *fixLoopFixture) {
 			fixture.intentService.getError = loadError
@@ -921,8 +935,20 @@ func TestRunFixLoopReturnsWriterAndLoadErrorsUnchanged(t *testing.T) {
 				t.Errorf("expected no blocked report and no re-run, got %+v and %d runs", outcome.Blocked, len(fixture.verifyService.requests))
 			}
 			fixture.expectNoBlockedReport()
+			fixLoopExpectErrorLogged(t, fixture)
 		})
 	}
+}
+
+// fixLoopExpectErrorLogged fails the test unless the service logged at least one error line (it logs and returns).
+func fixLoopExpectErrorLogged(t *testing.T, fixture *fixLoopFixture) {
+	t.Helper()
+	for _, logLine := range fixLoopLogLines(t, fixture.logOutput.String()) {
+		if logLine["level"] == "ERROR" {
+			return
+		}
+	}
+	t.Errorf("expected an error log line, got\n%s", fixture.logOutput.String())
 }
 
 // fixLoopExpectErrorType checks the S46 error type named by expectedType ("" = no check).
@@ -1427,5 +1453,203 @@ func TestRunFixLoopTwiceAfterABlockSavesASecondReportAndAudit(t *testing.T) {
 	fixture.savedBlockedReport(secondPath)
 	if len(fixture.phaseService.auditEntries) != 2 || fixture.phaseService.auditEntries[1].Detail != "fix budget spent: see "+secondPath {
 		t.Errorf("expected a second audit entry for %s, got %+v", secondPath, fixture.phaseService.auditEntries)
+	}
+}
+
+// F01 (R14; spec E08): when the starting body was written by forge build (it carries the builder marker line) and
+// the builder echoes it, with or without the marker, the try is repeated_fix: nothing is written and verify is not
+// re-run.
+func TestRunFixLoopStopsOnARepeatedFixOfABuilderWrittenBody(t *testing.T) {
+	markerLine := BuilderMarkerLine("draft", fixLoopSpecHash) + "\n"
+	markedStartBody := markerLine + fixLoopStartBody
+	testCases := []struct {
+		name       string
+		answerBody string
+	}{
+		{name: "echoes the marked body", answerBody: markedStartBody},
+		{name: "echoes the body without the marker", answerBody: fixLoopStartBody},
+		{name: "echoes the body with the marker twice", answerBody: markerLine + markedStartBody},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			fixture := newFixLoopFixture(t)
+			fixLoopWriteProjectFile(t, fixture.projectStore.MemoryFileStore, "src/nodes/draft/body.ts", markedStartBody)
+			fixture.queueVerify(fixLoopDraftFailAnswer(fixLoopFirstReportPath, fixLoopDraftMessage))
+			fixture.queueBuilder(fixLoopAnswer(t, "draft", testCase.answerBody, fixLoopStartPrompt))
+
+			outcome, err := fixture.run(requests.VerifyRequest{}, UseConfiguredFixTries)
+
+			fixLoopExpectBudgetExhausted(t, err, models.BlockedStopRepeatedFix)
+			if outcome.Blocked == nil || !reflect.DeepEqual(fixLoopAttemptOutcomes(outcome.Blocked.Attempts), []string{"repeated_fix"}) {
+				t.Fatalf("expected one repeated_fix attempt, got %+v", outcome.Blocked)
+			}
+			if outcome.Blocked.Attempts[0].BodyHashBefore != FixBodyHash(fixLoopStartBody, fixLoopStartPrompt) {
+				t.Errorf("expected the starting hash taken without the marker, got %q", outcome.Blocked.Attempts[0].BodyHashBefore)
+			}
+			if len(fixture.projectStore.writtenPaths) != 0 || len(fixture.verifyService.requests) != 1 {
+				t.Errorf("expected nothing written and no re-run, got writes %v and %d verify runs", fixture.projectStore.writtenPaths, len(fixture.verifyService.requests))
+			}
+			if fixture.projectFile("src/nodes/draft/body.ts") != markedStartBody {
+				t.Errorf("expected the starting body kept, got %q", fixture.projectFile("src/nodes/draft/body.ts"))
+			}
+		})
+	}
+}
+
+// F01 (R11, R15): a new answer that copies the marker line is written with exactly one marker, and an answer that
+// is only the marker line is an invalid_answer that writes nothing.
+func TestRunFixLoopWritesOneMarkerAndRefusesAMarkerOnlyAnswer(t *testing.T) {
+	markerLine := BuilderMarkerLine("draft", fixLoopSpecHash) + "\n"
+
+	t.Run("new body with a copied marker", func(t *testing.T) {
+		fixture := newFixLoopFixture(t)
+		fixture.queueVerify(
+			fixLoopDraftFailAnswer(fixLoopFirstReportPath, fixLoopDraftMessage),
+			fixLoopPassAnswer("reports/verify-2026-11-28T09-00-2.json", false),
+			fixLoopPassAnswer("reports/verify-2026-11-28T09-00-3.json", true),
+		)
+		fixture.queueBuilder(fixLoopAnswer(t, "draft", markerLine+fixLoopDraftBody("1"), fixLoopFixedPrompt))
+
+		_, err := fixture.run(requests.VerifyRequest{}, UseConfiguredFixTries)
+
+		if err != nil {
+			t.Fatalf("expected no error, got %v", err)
+		}
+		if fixture.projectFile("src/nodes/draft/body.ts") != markerLine+fixLoopDraftBody("1") {
+			t.Errorf("expected exactly one marker line, got %q", fixture.projectFile("src/nodes/draft/body.ts"))
+		}
+	})
+
+	t.Run("only the marker", func(t *testing.T) {
+		fixture := newFixLoopFixture(t)
+		fixture.queueVerify(fixLoopDraftFailAnswer(fixLoopFirstReportPath, fixLoopDraftMessage))
+		fixture.queueBuilder(fixLoopAnswer(t, "draft", markerLine, fixLoopFixedPrompt))
+
+		outcome, err := fixture.run(requests.VerifyRequest{}, 1)
+
+		fixLoopExpectBudgetExhausted(t, err, models.BlockedStopTriesExhausted)
+		if outcome.Blocked == nil || !reflect.DeepEqual(fixLoopAttemptOutcomes(outcome.Blocked.Attempts), []string{"invalid_answer"}) {
+			t.Fatalf("expected one invalid_answer attempt, got %+v", outcome.Blocked)
+		}
+		if outcome.Blocked.Attempts[0].Problem != "body_ts holds only the builder marker line" {
+			t.Errorf("unexpected problem %q", outcome.Blocked.Attempts[0].Problem)
+		}
+		if len(fixture.projectStore.writtenPaths) != 0 || len(fixture.verifyService.requests) != 1 {
+			t.Errorf("expected nothing written and no re-run, got writes %v and %d verify runs", fixture.projectStore.writtenPaths, len(fixture.verifyService.requests))
+		}
+	})
+}
+
+// F02, F06 (R22): a cancel that arrives while a verify run still finishes with a fail stops the loop before the next
+// step: ErrVerificationCancelled (exit 10), no further builder run, no blocked report and no audit entry.
+func TestRunFixLoopStopsWhenCancelledDuringAVerifyRun(t *testing.T) {
+	testCases := []struct {
+		name                 string
+		verifyAnswers        []fixLoopVerifyAnswer
+		builderAnswers       []fixLoopCoreAnswer
+		maxTries             int
+		expectedBuilderRuns  int
+		expectedVerifyRuns   int
+		expectedTriesCounted int
+	}{
+		{
+			name:          "cancelled during the first run, before the first try",
+			verifyAnswers: []fixLoopVerifyAnswer{fixLoopDraftFailAnswer(fixLoopFirstReportPath, fixLoopDraftMessage)},
+			maxTries:      3, expectedBuilderRuns: 0, expectedVerifyRuns: 1, expectedTriesCounted: 0,
+		},
+		{
+			name: "cancelled during the last re-run of the last try",
+			verifyAnswers: []fixLoopVerifyAnswer{
+				fixLoopDraftFailAnswer(fixLoopFirstReportPath, fixLoopDraftMessage),
+				fixLoopDraftFailAnswer("reports/verify-2026-11-28T09-00-2.json", fixLoopDraftMessage),
+			},
+			builderAnswers: []fixLoopCoreAnswer{fixLoopDraftAnswer(t, "1")},
+			maxTries:       1, expectedBuilderRuns: 1, expectedVerifyRuns: 2, expectedTriesCounted: 1,
+		},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			fixture := newFixLoopFixture(t)
+			testCase.verifyAnswers[len(testCase.verifyAnswers)-1].cancelFirst = true
+			fixture.queueVerify(testCase.verifyAnswers...)
+			fixture.queueBuilder(testCase.builderAnswers...)
+
+			outcome, err := fixture.run(requests.VerifyRequest{}, testCase.maxTries)
+
+			var cancelled *apperrors.ErrVerificationCancelled
+			if !errors.As(err, &cancelled) || !errors.Is(err, context.Canceled) {
+				t.Fatalf("expected ErrVerificationCancelled wrapping context.Canceled, got %v", err)
+			}
+			if apperrors.ExitCodeFor(err) != apperrors.ExitCodeCancelled {
+				t.Errorf("expected exit 10, got %d", apperrors.ExitCodeFor(err))
+			}
+			if len(fixture.coreAdapter.requests) != testCase.expectedBuilderRuns || len(fixture.verifyService.requests) != testCase.expectedVerifyRuns {
+				t.Errorf("expected %d builder and %d verify runs, got %d and %d", testCase.expectedBuilderRuns, testCase.expectedVerifyRuns,
+					len(fixture.coreAdapter.requests), len(fixture.verifyService.requests))
+			}
+			if outcome.Blocked != nil || outcome.TriesUsed != testCase.expectedTriesCounted || len(fixture.phaseService.auditEntries) != 0 {
+				t.Errorf("expected no blocked report, %d tries and no audit, got %+v", testCase.expectedTriesCounted, outcome)
+			}
+			fixture.expectNoBlockedReport()
+		})
+	}
+}
+
+// F06 (decision: a run id that cannot be made is S46's ErrPreparingBuild): a failing random source stops before the
+// builder runs with exit 1, keeping the cause, using no try and saving no blocked report.
+func TestRunFixLoopReturnsAPreparingErrorWhenTheRandomSourceFails(t *testing.T) {
+	fixture := newFixLoopFixture(t)
+	fixture.queueVerify(fixLoopDraftFailAnswer(fixLoopFirstReportPath, fixLoopDraftMessage))
+	dependencies := fixture.dependencies()
+	dependencies.RandomSource = fixLoopFailingRandomSource{}
+	service, err := NewFixLoopService(dependencies, fixture.settings)
+	if err != nil {
+		t.Fatalf("expected the service to build, got %v", err)
+	}
+
+	outcome, err := service.RunFixLoop(fixture.ctx, FixLoopRequest{Verify: requests.VerifyRequest{}, MaxTries: UseConfiguredFixTries})
+
+	var preparingError *apperrors.ErrPreparingBuild
+	if !errors.As(err, &preparingError) || !errors.Is(err, testutil.ErrDiskFull) {
+		t.Fatalf("expected ErrPreparingBuild keeping disk full, got %v", err)
+	}
+	if apperrors.ExitCodeFor(err) != apperrors.ExitCodeInternalError {
+		t.Errorf("expected exit 1, got %d", apperrors.ExitCodeFor(err))
+	}
+	if len(fixture.coreAdapter.requests) != 0 || outcome.TriesUsed != 0 || outcome.Blocked != nil {
+		t.Errorf("expected no builder run, no try and no blocked report, got %d runs and %+v", len(fixture.coreAdapter.requests), outcome)
+	}
+	fixture.expectNoBlockedReport()
+	fixLoopExpectErrorLogged(t, fixture)
+}
+
+// F04 (R25): ValidateFixTries is the one range rule of --fix-budget: 0 to 10 pass, anything else, -1 included, is
+// ErrInvalidInput for field fix-budget (exit 2).
+func TestValidateFixTriesAcceptsZeroToTenOnly(t *testing.T) {
+	testCases := []struct {
+		name      string
+		maxTries  int
+		expectBad bool
+	}{
+		{name: "0", maxTries: 0},
+		{name: "10", maxTries: 10},
+		{name: "-1", maxTries: -1, expectBad: true},
+		{name: "11", maxTries: 11, expectBad: true},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			err := ValidateFixTries(testCase.maxTries)
+
+			if !testCase.expectBad {
+				if err != nil {
+					t.Errorf("expected no error, got %v", err)
+				}
+				return
+			}
+			var invalidInput *apperrors.ErrInvalidInput
+			if !errors.As(err, &invalidInput) || err.Error() != "invalid fix-budget: must be between 0 and 10" {
+				t.Errorf("expected ErrInvalidInput for fix-budget, got %v", err)
+			}
+		})
 	}
 }
