@@ -1,0 +1,5 @@
+{"$schema":"https://json-schema.org/draft/2020-12/schema","title":"Forge agent trajectory subgoal verdict","type":"object",
+ "additionalProperties":false,"required":["steps"],
+ "properties":{"steps":{"type":"array","items":{"type":"object","additionalProperties":false,
+   "required":["index","subgoal_id","reason"],
+   "properties":{"index":{"type":"integer"},"subgoal_id":{"type":"string"},"reason":{"type":"string","maxLength":500}}}}}}
