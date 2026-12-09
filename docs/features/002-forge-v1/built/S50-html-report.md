@@ -20,4 +20,8 @@
 
 ## Deviations
 - The view code lives in `report_render_service.go`, not a separate `_view.go` (D39 one-file rule).
-- Test T36 case `./x.json` expects `./x.json` as output; the spec (R20) gives `./x.html`. Left red (dispute).
+- A fail or error_infra item with no failure and no note shows "no message recorded" (R09 names only the unknown fallback). Tested; recorded as a decision.
+- A mandatory layer with no result is shown as "Not run" and is never a pass.
+
+## Tests
+T01-T26 and T29-T38 are in `internal/services/report_render_service_test.go` (T36 covers the sibling page path, `./x.json` gives `./x.html`). T27-T28 are handed to wire-wave-6. Extra tests: page name in UTC (E21), the no-message text, and the code, message and exit code of both report page errors.

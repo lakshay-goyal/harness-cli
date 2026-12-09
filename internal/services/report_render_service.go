@@ -142,30 +142,31 @@ func (service *reportRenderService) RenderHTML(report *models.VerifyReport) ([]b
 func (service *reportRenderService) loadReport(options ReportRenderOptions) (*models.VerifyReport, error) {
 	if options.ReportFileGiven {
 		report, err := service.projectReportRepository.FindReport(options.ReportFile)
-		return service.checkLoadedReport(report, err, options.ReportFile, options.ReportFile)
+		return service.checkLoadedReport(report, err, options.ReportFile)
 	}
 	report, err := service.forgeReportRepository.FindLatestReport()
-	return service.checkLoadedReport(report, err, reportPageDirectory, reportPageDirectory)
+	return service.checkLoadedReport(report, err, reportPageDirectory)
 }
 
 // checkLoadedReport turns a load failure into the typed error the spec names.
-func (service *reportRenderService) checkLoadedReport(report *models.VerifyReport, loadError error, notFoundName string, loadedPath string) (*models.VerifyReport, error) {
+func (service *reportRenderService) checkLoadedReport(report *models.VerifyReport, loadError error, reportPath string) (*models.VerifyReport, error) {
 	if loadError == nil && report != nil {
 		return report, nil
 	}
 	if loadError == nil {
+		// A JSON null decodes to a nil report; treat it as a load failure.
 		loadError = fs.ErrInvalid
 	}
-	service.logger.Error("loading the report failed", "path", loadedPath, "error", loadError)
+	service.logger.Error("loading the report failed", "path", reportPath, "error", loadError)
 
 	if errors.Is(loadError, fs.ErrNotExist) {
-		return nil, apperrors.NewErrReportNotFound(notFoundName)
+		return nil, apperrors.NewErrReportNotFound(reportPath)
 	}
 	var unsupportedVersion *apperrors.ErrUnsupportedReportVersion
 	if errors.As(loadError, &unsupportedVersion) {
 		return nil, loadError
 	}
-	return nil, apperrors.NewErrLoadingReport(loadedPath, loadError)
+	return nil, apperrors.NewErrLoadingReport(reportPath, loadError)
 }
 
 // pickOutputPlace returns the page path and the store it is written to.
@@ -265,7 +266,8 @@ type reportViewBuilder struct {
 	secretScanner SecretScanner
 }
 
-// buildReportPageView builds the view with the built-in secret scanner.
+// buildReportPageView builds the view with the built-in secret scanner. RenderHTML does not call it;
+// it exists so view tests can build a view without a service.
 func buildReportPageView(report *models.VerifyReport) reportPageView {
 	return reportViewBuilder{}.buildPageView(report)
 }
