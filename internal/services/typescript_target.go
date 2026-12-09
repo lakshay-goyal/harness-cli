@@ -31,7 +31,9 @@ type projectTemplateData struct {
 	SpecID                string
 	SpecIDJSON            string
 	SpecHash              string
+	SpecHashJSON          string // SpecHash as a JSON string, so templates never paste raw text into code (D19)
 	Version               string // "spec-" + the first 12 hex of the spec hash
+	VersionJSON           string // Version as a JSON string
 	NodeCount             int
 	Nodes                 []nodeTemplateData // in run order
 	TriggerJSON           string
@@ -131,7 +133,9 @@ func buildProjectTemplateData(spec *models.WorkflowSpec, intent *models.IntentCo
 		SpecID:                spec.ID,
 		SpecIDJSON:            jsonText(spec.ID),
 		SpecHash:              specHash,
+		SpecHashJSON:          jsonText(specHash),
 		Version:               specVersionFor(specHash),
+		VersionJSON:           jsonText(specVersionFor(specHash)),
 		NodeCount:             len(spec.Nodes),
 		Nodes:                 nodeDataInRunOrder(orderedNodes, nodeDataByID),
 		TriggerJSON:           triggerJSON,
@@ -323,6 +327,7 @@ func buildConnectorsExampleJSON(spec *models.WorkflowSpec) (string, error) {
 		if strings.TrimSpace(node.Uses) == "" {
 			continue
 		}
+		// buildEveryNodeTemplateData has already refused a bad uses; the check stays so no error is ignored.
 		connector, _, err := parseUses(node)
 		if err != nil {
 			return "", err

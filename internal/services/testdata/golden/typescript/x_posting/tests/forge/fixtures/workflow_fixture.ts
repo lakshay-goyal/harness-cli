@@ -18,7 +18,7 @@ export const fixtureRunId = "run-20261209T090000-0a1b2c";
 export const fixtureOtherRunId = "run-20261209T100000-0a1b2d";
 export const fixtureSpecHash = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 export const fixtureVersion = "spec-0123456789ab";
-export const fixtureStart = new Date("2026-12-09T09:00:00.000Z");
+export const fixtureStart = new Date(Date.UTC(2026, 11, 9, 9, 0, 0));
 
 // fixtureRetryPolicy returns the policy of a node without retry (S34 R19), with any fields replaced.
 export function fixtureRetryPolicy(overrides: Partial<RetryPolicy> = {}): RetryPolicy {

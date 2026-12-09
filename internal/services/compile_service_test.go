@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io/fs"
 	"log/slog"
 	"os/exec"
 	"reflect"
@@ -408,6 +409,8 @@ func compileExpectOutputStore(t *testing.T, fixture *compileServiceFixture, outD
 // anything is written; the runner's ErrNodeVersionUnreadable comes back unchanged.
 func TestCompileStopsBeforeWritingWhenNodeIsMissingOrOld(t *testing.T) {
 	startError := &exec.Error{Name: "node", Err: exec.ErrNotFound}
+	pathStartError := &fs.PathError{Op: "fork/exec", Path: "/opt/node22/bin/node", Err: fs.ErrNotExist}
+	plainStartError := errors.New("permission denied")
 	unreadableError := apperrors.NewErrNodeVersionUnreadable("node", "bad option")
 	testCases := []struct {
 		name         string
@@ -416,10 +419,13 @@ func TestCompileStopsBeforeWritingWhenNodeIsMissingOrOld(t *testing.T) {
 		checkError   func(t *testing.T, err error)
 	}{
 		{name: "start error", versionError: startError, checkError: func(t *testing.T, err error) {
-			var notInstalledError *apperrors.ErrNodeNotInstalled
-			if !errors.As(err, &notInstalledError) || !errors.Is(err, startError) {
-				t.Errorf("expected ErrNodeNotInstalled keeping the start error, got %v", err)
-			}
+			compileExpectNodeNotInstalled(t, err, startError, "node")
+		}},
+		{name: "start error naming a path", versionError: pathStartError, checkError: func(t *testing.T, err error) {
+			compileExpectNodeNotInstalled(t, err, pathStartError, "/opt/node22/bin/node")
+		}},
+		{name: "start error naming no program", versionError: plainStartError, checkError: func(t *testing.T, err error) {
+			compileExpectNodeNotInstalled(t, err, plainStartError, "node")
 		}},
 		{name: "too old", version: "v20.11.1", checkError: func(t *testing.T, err error) {
 			var tooOldError *apperrors.ErrNodeTooOld
@@ -449,6 +455,19 @@ func TestCompileStopsBeforeWritingWhenNodeIsMissingOrOld(t *testing.T) {
 				t.Error("expected no --check run")
 			}
 		})
+	}
+}
+
+// compileExpectNodeNotInstalled fails the test unless err is ErrNodeNotInstalled naming that program and keeping the cause.
+func compileExpectNodeNotInstalled(t *testing.T, err error, cause error, expectedCommand string) {
+	t.Helper()
+
+	var notInstalledError *apperrors.ErrNodeNotInstalled
+	if !errors.As(err, &notInstalledError) || !errors.Is(err, cause) {
+		t.Fatalf("expected ErrNodeNotInstalled keeping the start error, got %v", err)
+	}
+	if notInstalledError.Command != expectedCommand {
+		t.Errorf("expected the command %q, got %q", expectedCommand, notInstalledError.Command)
 	}
 }
 
@@ -808,6 +827,35 @@ func TestCompileLogsFailureOnceAndSuccessAtInfo(t *testing.T) {
 	infoRecords := compileRecordsAtLevel(goodRecords, "INFO")
 	if len(infoRecords) == 0 || !compileRecordHasValue(infoRecords[len(infoRecords)-1], "typescript") || !compileRecordHasValue(infoRecords[len(infoRecords)-1], float64(1)) {
 		t.Errorf("expected an info record with the target and the file count, got %s", goodFixture.logOutput.String())
+	}
+}
+
+// T32 (R34, F03): an error from the target comes back unchanged (exit 2 for an unsupported spec), is logged once
+// at error level with the target and its code, and no --check runs.
+func TestCompileReturnsTheTargetErrorUnchangedAndLogsItOnce(t *testing.T) {
+	fixture := newCompileServiceFixture()
+	targetError := apperrors.NewErrCompileSpecUnsupported("publish", "uses", "uses must look like mcp:<connector>/<operation>")
+	fixture.typeScriptTarget.err = targetError
+	compileService := fixture.build(t)
+
+	result, err := compileService.Compile(context.Background(), "typescript", "")
+
+	if err != targetError {
+		t.Fatalf("expected the target's error unchanged, got %v", err)
+	}
+	compileExpectExitCode(t, err, apperrors.ExitCodeInvalidInput)
+	if !reflect.DeepEqual(result, models.CompileResult{}) {
+		t.Errorf("expected an empty result, got %+v", result)
+	}
+	if len(fixture.nodeRunner.runRequests) != 0 {
+		t.Error("expected no --check run after a failed target")
+	}
+	errorRecords := compileRecordsAtLevel(compileLogRecords(t, fixture.logOutput), "ERROR")
+	if len(errorRecords) != 1 {
+		t.Fatalf("expected exactly one error record, got %d: %s", len(errorRecords), fixture.logOutput.String())
+	}
+	if !compileRecordHasValue(errorRecords[0], "typescript") || !compileRecordHasValue(errorRecords[0], "compile_spec_unsupported") {
+		t.Errorf("expected the error record to hold the target and the error code, got %v", errorRecords[0])
 	}
 }
 
