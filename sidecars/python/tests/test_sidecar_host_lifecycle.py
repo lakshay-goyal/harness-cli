@@ -7,6 +7,7 @@ import pytest
 from fakes.fake_sdk import FakeAgentSdk, FakeAgentSession, IgnoreCancelStep, ToolCallStep, WaitForCancelStep, init_message
 from fakes.host_builder import HELLO_PARAMS, build_test_host, request_line, run_params
 from fakes.memory_streams import wait_until
+from forge_sidecar.main import read_until_stopped
 
 RUN_ID = "run-20261128T090000-a1b2c3"
 
@@ -59,6 +60,26 @@ def test_host_shuts_down_after_aborting_runs():
     assert stubborn_exit == 0
 
 
+async def host_lifecycle_end_input_while_a_gate_ask_waits(ended) -> int:
+    """Starts a run, waits for its gate ask, then ends the input and returns the exit code."""
+    await ended.host.handle_line(request_line(1, "sidecar.hello", HELLO_PARAMS))
+    await ended.host.handle_line(request_line(2, "agent.run", run_params(RUN_ID)))
+    await ended.writer.wait_for_request("gate.decide_tool_call")
+    return await ended.host.handle_end()
+
+
+async def host_lifecycle_break_stdout_while_a_run_waits(broken, session: FakeAgentSession, pipe_error) -> tuple[bool, int]:
+    """Starts a run, breaks stdout, writes once more, then returns wants_to_stop() and the exit code."""
+    await broken.host.handle_line(request_line(1, "sidecar.hello", HELLO_PARAMS))
+    await broken.host.handle_line(request_line(2, "agent.run", run_params(RUN_ID)))
+    await wait_until(lambda: session.steps_started >= 2)
+    broken.writer.break_pipe(pipe_error)
+    await broken.host.handle_line(request_line(3, "agent.abort", {"run_id": "run-unknown"}))
+    await wait_until(lambda: session.was_cancelled)
+    wants_to_stop = broken.host.wants_to_stop()
+    return wants_to_stop, await broken.host.handle_end()
+
+
 # T26
 @pytest.mark.parametrize("pipe_error", [BrokenPipeError("reader gone"), ConnectionResetError("reset")])
 def test_host_aborts_runs_on_end_and_broken_pipe(pipe_error):
@@ -67,24 +88,9 @@ def test_host_aborts_runs_on_end_and_broken_pipe(pipe_error):
     broken_session = waiting_session()
     broken = build_test_host(FakeAgentSdk([broken_session]), shutdown_wait_seconds=1.0)
 
-    async def end_of_input() -> int:
-        await ended.host.handle_line(request_line(1, "sidecar.hello", HELLO_PARAMS))
-        await ended.host.handle_line(request_line(2, "agent.run", run_params(RUN_ID)))
-        await ended.writer.wait_for_request("gate.decide_tool_call")
-        return await ended.host.handle_end()
-
-    async def stdout_reader_gone() -> tuple[bool, int]:
-        await broken.host.handle_line(request_line(1, "sidecar.hello", HELLO_PARAMS))
-        await broken.host.handle_line(request_line(2, "agent.run", run_params(RUN_ID)))
-        await wait_until(lambda: broken_session.steps_started >= 2)
-        broken.writer.break_pipe(pipe_error)
-        await broken.host.handle_line(request_line(3, "agent.abort", {"run_id": "run-unknown"}))
-        await wait_until(lambda: broken_session.was_cancelled)
-        wants_to_stop = broken.host.wants_to_stop()
-        return wants_to_stop, await broken.host.handle_end()
-
     async def scenario():
-        return await end_of_input(), await stdout_reader_gone()
+        end_exit_code = await host_lifecycle_end_input_while_a_gate_ask_waits(ended)
+        return end_exit_code, await host_lifecycle_break_stdout_while_a_run_waits(broken, broken_session, pipe_error)
 
     end_exit_code, (broken_wants_to_stop, broken_exit_code) = asyncio.run(scenario())
 
@@ -145,3 +151,31 @@ def test_host_end_is_idempotent():
     assert (first_exit_code, second_exit_code) == (0, 0)
     assert len(under_test.writer.responses_for(2)) == 1
     assert under_test.writer.responses_for(2)[0]["error"]["code"] == -32002
+
+
+# F03 (review): a run that loses stdout stops the host even while stdin stays open and sends nothing.
+def test_host_stops_reading_open_stdin_when_a_run_loses_stdout():
+    session = FakeAgentSession([init_message("sess-1"), IgnoreCancelStep(0.1)])
+    under_test = build_test_host(FakeAgentSdk([session]), shutdown_wait_seconds=1.0)
+    stdin_lines = request_line(1, "sidecar.hello", HELLO_PARAMS) + b"\n" + request_line(2, "agent.run", run_params(RUN_ID)) + b"\n"
+
+    async def scenario() -> tuple[bool, int]:
+        stdin_reader = asyncio.StreamReader()
+        stdin_reader.feed_data(stdin_lines)
+        reading = asyncio.create_task(read_until_stopped(stdin_reader, under_test.host, under_test.services[0].logger))
+        await under_test.writer.wait_for_response(1)
+        await wait_until(lambda: session.steps_started >= 2)
+        under_test.writer.break_pipe(BrokenPipeError("reader gone"))
+        # asyncio.wait never cancels the reading, so a reader that stays parked on stdin shows up as not done.
+        finished, _ = await asyncio.wait({reading}, timeout=2.0)
+        reading.cancel()
+        await reading
+        return reading in finished, await under_test.host.handle_end()
+
+    stopped_by_itself, exit_code = asyncio.run(scenario())
+
+    assert stopped_by_itself is True
+    assert exit_code == 0
+    assert under_test.host.wants_to_stop() is True
+    assert under_test.services[0].running_runs == {}
+    assert "stdout reader is gone (BrokenPipeError)" in under_test.log.text()

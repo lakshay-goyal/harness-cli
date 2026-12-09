@@ -34,6 +34,24 @@ def completing_session(session_id: str = "sess-1") -> FakeAgentSession:
     return FakeAgentSession([init_message(session_id), result_message(session_id=session_id)])
 
 
+async def host_runs_duplicate_then_abort_twice(host, writer) -> None:
+    """Starts a run, sends a duplicate run_id, aborts it twice, then sends bad aborts and a run without params."""
+    await host.handle_line(request_line(1, "sidecar.hello", HELLO_PARAMS))
+    await host.handle_line(request_line(2, "agent.run", run_params(RUN_ID)))
+    await writer.wait_for_request("gate.decide_tool_call")
+    await host.handle_line(request_line(3, "agent.run", run_params(RUN_ID)))
+    await writer.wait_for_response(3)
+    await host.handle_line(request_line(4, "agent.abort", {"run_id": RUN_ID}))
+    await writer.wait_for_response(2)
+    await host.handle_line(request_line(5, "agent.abort", {"run_id": RUN_ID}))
+    await host.handle_line(request_line(6, "agent.abort", {"run_id": "run-unknown"}))
+    await host.handle_line(request_line(7, "agent.abort", {"run_id": "  "}))
+    await host.handle_line(request_line(8, "agent.abort", {}))
+    await host.handle_line(request_line(9, "agent.run"))
+    await writer.wait_for_response(9)
+    await asyncio.sleep(0.05)
+
+
 # T22
 def test_host_aborts_a_running_run_and_refuses_duplicate_run_ids():
     waiting_session = FakeAgentSession([init_message("sess-1"), ToolCallStep("toolu_1", "Write", WRITE_INPUT)])
@@ -41,23 +59,7 @@ def test_host_aborts_a_running_run_and_refuses_duplicate_run_ids():
     under_test = build_test_host(agent_sdk, gate_timeout_seconds=5.0)
     host, writer = under_test.host, under_test.writer
 
-    async def scenario() -> None:
-        await host.handle_line(request_line(1, "sidecar.hello", HELLO_PARAMS))
-        await host.handle_line(request_line(2, "agent.run", run_params(RUN_ID)))
-        await writer.wait_for_request("gate.decide_tool_call")
-        await host.handle_line(request_line(3, "agent.run", run_params(RUN_ID)))
-        await writer.wait_for_response(3)
-        await host.handle_line(request_line(4, "agent.abort", {"run_id": RUN_ID}))
-        await writer.wait_for_response(2)
-        await host.handle_line(request_line(5, "agent.abort", {"run_id": RUN_ID}))
-        await host.handle_line(request_line(6, "agent.abort", {"run_id": "run-unknown"}))
-        await host.handle_line(request_line(7, "agent.abort", {"run_id": "  "}))
-        await host.handle_line(request_line(8, "agent.abort", {}))
-        await host.handle_line(request_line(9, "agent.run"))
-        await writer.wait_for_response(9)
-        await asyncio.sleep(0.05)
-
-    asyncio.run(scenario())
+    asyncio.run(host_runs_duplicate_then_abort_twice(host, writer))
 
     duplicate = writer.responses_for(3)[0]
     assert duplicate["error"]["code"] == -32602
@@ -147,6 +149,36 @@ def test_host_drops_answers_to_unknown_requests():
     assert frames_after == frames_before + 1
     assert session.gate_decisions[0].allow is False
     assert under_test.log.has_level(logging.DEBUG)
+
+
+# T32 (F04 review): a malformed answer from Forge denies the waiting gate ask at once and is never answered.
+def test_host_denies_a_gate_ask_answered_with_a_malformed_error_and_never_replies():
+    session = FakeAgentSession([init_message("sess-1"), ToolCallStep("toolu_1", "Write", WRITE_INPUT), result_message()])
+    under_test = build_test_host(FakeAgentSdk([session]), gate_timeout_seconds=5.0)
+    host, writer = under_test.host, under_test.writer
+    malformed_answer = b'{"jsonrpc":"2.0","id":%d,"error":{"code":"x"}}'
+    null_id_answer = b'{"jsonrpc":"2.0","id":null,"error":{"code":-32700,"message":"parse error"}}'
+
+    async def scenario() -> None:
+        await host.handle_line(request_line(1, "sidecar.hello", HELLO_PARAMS))
+        await host.handle_line(request_line(2, "agent.run", run_params(RUN_ID)))
+        gate_request = await writer.wait_for_request("gate.decide_tool_call")
+        await host.handle_line(malformed_answer % gate_request["id"])
+        await writer.wait_for_response(2, timeout_seconds=1.0)
+        await host.handle_line(null_id_answer)
+        await host.handle_line(request_line(3, "sidecar.hello", HELLO_PARAMS))
+        await writer.wait_for_response(3)
+
+    asyncio.run(scenario())
+
+    gate_events = writer.events_of_type("gate_decision")
+    assert [(event["data"]["decision"], event["data"]["reason"]) for event in gate_events] == [
+        ("deny", "gate error -32603: malformed error object")
+    ]
+    assert writer.responses_for(2)[0]["result"]["stop_reason"] == "completed"
+    assert writer.responses_for(1) == [writer.frames[0]]
+    assert writer.responses_for(None) == []
+    assert len(writer.responses_for(3)) == 1
 
 
 # T49

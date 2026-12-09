@@ -74,6 +74,8 @@ class SidecarHost:
         self.next_request_id = 1
         self.waiting_answers: dict[int, asyncio.Future] = {}
         self.request_tasks: set[asyncio.Task] = set()
+        # Called once when stdout is gone, so main() stops waiting for stdin (R23); main sets it.
+        self.on_stop: Callable[[], None] | None = None
         self.services = services_factory(self)
 
     async def handle_line(self, line: bytes) -> None:
@@ -247,6 +249,8 @@ class SidecarHost:
             self.stopping = True
             self.abort_every_run()
             self.fail_waiting_answers()
+            if self.on_stop is not None:
+                self.on_stop()
 
     def fail_waiting_answers(self) -> None:
         """Ends every wait for a Forge answer: no answer can come once stdout is gone."""

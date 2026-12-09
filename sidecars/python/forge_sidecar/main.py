@@ -62,19 +62,26 @@ async def serve(private_stdout: int, sdk_load: AgentSdkLoad, logger: logging.Log
     stdin_reader, stdin_transport = await open_stdin_reader(loop)
     services_factory = functools.partial(build_host_services, sdk_load.agent_sdk, logger)
     host = SidecarHost(services_factory, sdk_load, writer, logger)
-    # 2. Read stdin until shutdown or end of input; SIGTERM and SIGINT stop the reading.
-    reading = asyncio.create_task(read_lines_into_host(stdin_reader, host))
-    for stop_signal in STOP_SIGNALS:
-        loop.add_signal_handler(stop_signal, reading.cancel)
-    try:
-        await reading
-    except asyncio.CancelledError:
-        logger.info("stopping on a signal")
+    # 2. Read stdin until shutdown, end of input, a signal or a lost stdout.
+    await read_until_stopped(stdin_reader, host, logger)
     # 3. Abort what still runs, flush stdout and return the exit code.
     exit_code = await host.handle_end()
     await writer.close()
     stdin_transport.close()
     return exit_code
+
+
+async def read_until_stopped(stdin_reader: asyncio.StreamReader, host: SidecarHost, logger: logging.Logger) -> None:
+    """Reads stdin into the host; SIGTERM, SIGINT and a lost stdout stop the reading even while it waits (R23)."""
+    loop = asyncio.get_running_loop()
+    reading = asyncio.create_task(read_lines_into_host(stdin_reader, host))
+    host.on_stop = reading.cancel
+    for stop_signal in STOP_SIGNALS:
+        loop.add_signal_handler(stop_signal, reading.cancel)
+    try:
+        await reading
+    except asyncio.CancelledError:
+        logger.info("stopping on a signal or a lost stdout")
 
 
 async def open_frame_writer(loop: asyncio.AbstractEventLoop, private_stdout: int) -> FrameWriter:

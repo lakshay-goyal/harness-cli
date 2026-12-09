@@ -31,16 +31,20 @@ def tool_input_of_json_bytes(byte_count: int) -> dict:
     return {"content": "x" * (byte_count - overhead)}
 
 
-# T14
-def test_to_forge_events_maps_assistant_user_and_other_messages():
+def event_mapper_assistant_with_thinking() -> dict:
+    """An assistant message with a text block, a thinking block and a tool_use block."""
     thinking_block = {"type": "thinking", "thinking": "I should read the spec.", "signature": "sig"}
-    assistant = assistant_message(
+    return assistant_message(
         "msg_1",
         [text_block("Reading the spec."), thinking_block, tool_use_block("toolu_1", "Read", {"file_path": "spec.yaml"})],
         10,
         5,
     )
-    user = user_message(
+
+
+def event_mapper_user_with_tool_results() -> dict:
+    """A user message with a plain tool result and one whose parts mix text and an image (E39)."""
+    return user_message(
         [
             tool_result_block("toolu_1", "file body", None),
             tool_result_block(
@@ -50,6 +54,12 @@ def test_to_forge_events_maps_assistant_user_and_other_messages():
             ),
         ]
     )
+
+
+# T14
+def test_to_forge_events_maps_assistant_user_and_other_messages():
+    assistant = event_mapper_assistant_with_thinking()
+    user = event_mapper_user_with_tool_results()
     long_text = assistant_message("msg_2", [text_block("a" * 20000)])
     big_input = tool_input_of_json_bytes(40000)
     big_tool_call = assistant_message("msg_3", [tool_use_block("toolu_3", "Write", big_input)])
