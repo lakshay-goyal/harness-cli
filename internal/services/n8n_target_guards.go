@@ -12,7 +12,8 @@ import (
 
 // n8nRequiredNodeKeys are the catalog entries every n8n compile needs, in the order they are checked.
 var n8nRequiredNodeKeys = []string{
-	"schedule_trigger", "webhook", "manual_trigger", "http_request", "code", "wait", "llm_chain", "anthropic_chat_model", "data_table",
+	n8nCatalogKeyScheduleTrigger, n8nCatalogKeyWebhook, n8nCatalogKeyManualTrigger, n8nCatalogKeyHTTPRequest, n8nCatalogKeyCode,
+	n8nCatalogKeyWait, n8nCatalogKeyLLMChain, n8nCatalogKeyAnthropicChatModel, n8nCatalogKeyDataTable,
 }
 
 // n8nExpressionPrefix starts a parameter string that n8n evaluates as an expression when the workflow runs.
@@ -54,7 +55,7 @@ func findN8nCatalogProblem(catalog models.N8nNodeTypeCatalog) string {
 			return reason
 		}
 	}
-	if catalog.Nodes["anthropic_chat_model"].CredentialType == "" {
+	if catalog.Nodes[n8nCatalogKeyAnthropicChatModel].CredentialType == "" {
 		return "nodes.anthropic_chat_model credential_type is blank"
 	}
 	for _, key := range sortedN8nConnectorKeys(catalog.Connectors) {

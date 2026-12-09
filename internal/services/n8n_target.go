@@ -24,6 +24,25 @@ const (
 	n8nSampleMaxDepth   = 8
 )
 
+// Keys of the node-type catalog entries the target looks up; the catalog check requires all of them.
+const (
+	n8nCatalogKeyScheduleTrigger    = "schedule_trigger"
+	n8nCatalogKeyWebhook            = "webhook"
+	n8nCatalogKeyManualTrigger      = "manual_trigger"
+	n8nCatalogKeyHTTPRequest        = "http_request"
+	n8nCatalogKeyCode               = "code"
+	n8nCatalogKeyWait               = "wait"
+	n8nCatalogKeyLLMChain           = "llm_chain"
+	n8nCatalogKeyAnthropicChatModel = "anthropic_chat_model"
+	n8nCatalogKeyDataTable          = "data_table"
+)
+
+// The HTTP methods the target writes.
+const (
+	n8nHTTPMethodGet  = "GET"
+	n8nHTTPMethodPost = "POST"
+)
+
 // Layout of the visual editor canvas: node (depth, row) sits at (start + step * depth, start + step * row).
 const (
 	n8nPositionStartX   = 250
@@ -90,9 +109,9 @@ func (target *n8nTarget) Compile(spec *models.WorkflowSpec, intent *models.Inten
 		return models.CompileResult{}, err
 	}
 	// 4. Map every spec node to its n8n node, then connect and place them.
-	triggerName := findN8nTriggerName(spec)
-	mappedNodes := target.mapEveryNode(spec, triggerName)
-	workflow := target.assembleWorkflow(spec, intent, triggerName, mappedNodes)
+	triggerNode := findN8nTriggerNode(spec)
+	mappedNodes := target.mapEveryNode(spec, triggerNode)
+	workflow := target.assembleWorkflow(spec, intent, triggerNode.ID, mappedNodes)
 	// 5. Build the three files in memory: report, import file, mock file with pinned data.
 	report := target.buildReport(spec, intent, specHash, mappedNodes, workflow)
 	mockWorkflow := addN8nPinData(workflow, spec, mappedNodes)
@@ -104,25 +123,18 @@ func (target *n8nTarget) Compile(spec *models.WorkflowSpec, intent *models.Inten
 	return buildN8nCompileResult(spec, specHash, out.RootDirectory()), nil
 }
 
-// findN8nTriggerName returns the name of the n8n trigger node: a spec node of kind trigger, else "Trigger".
-func findN8nTriggerName(spec *models.WorkflowSpec) string {
+// findN8nTriggerNode returns the spec node of kind trigger, else a synthesized one named "Trigger".
+func findN8nTriggerNode(spec *models.WorkflowSpec) models.SpecNode {
 	for _, node := range spec.Nodes {
 		if node.Kind == models.NodeKindTrigger {
-			return node.ID
+			return node
 		}
 	}
-	return n8nTriggerName
+	return models.SpecNode{ID: n8nTriggerName, Kind: models.NodeKindTrigger}
 }
 
 // mapEveryNode maps the trigger first, then every other spec node in spec order.
-func (target *n8nTarget) mapEveryNode(spec *models.WorkflowSpec, triggerName string) []n8nMappedNode {
-	triggerNode := models.SpecNode{ID: triggerName, Kind: models.NodeKindTrigger}
-	for _, node := range spec.Nodes {
-		if node.Kind == models.NodeKindTrigger {
-			triggerNode = node
-			break
-		}
-	}
+func (target *n8nTarget) mapEveryNode(spec *models.WorkflowSpec, triggerNode models.SpecNode) []n8nMappedNode {
 	mappedNodes := []n8nMappedNode{target.mapN8nTrigger(spec, triggerNode)}
 	for _, node := range spec.Nodes {
 		if node.Kind == models.NodeKindTrigger {
@@ -135,19 +147,19 @@ func (target *n8nTarget) mapEveryNode(spec *models.WorkflowSpec, triggerName str
 
 // mapN8nTrigger maps the top-level trigger (rows 1 to 3 of the mapping table).
 func (target *n8nTarget) mapN8nTrigger(spec *models.WorkflowSpec, triggerNode models.SpecNode) n8nMappedNode {
-	entry := target.catalog.Nodes["manual_trigger"]
+	entry := target.catalog.Nodes[n8nCatalogKeyManualTrigger]
 	parameters := map[string]any{}
 	notes := []string{}
 	webhookID := ""
 	switch spec.Trigger.Type {
 	case models.SpecTriggerSchedule:
-		entry = target.catalog.Nodes["schedule_trigger"]
+		entry = target.catalog.Nodes[n8nCatalogKeyScheduleTrigger]
 		parameters["rule"] = map[string]any{"interval": []any{
 			map[string]any{"field": "cronExpression", "expression": spec.Trigger.Cron},
 		}}
 	case models.SpecTriggerWebhook:
-		entry = target.catalog.Nodes["webhook"]
-		parameters = map[string]any{"path": spec.ID, "httpMethod": "POST", "responseMode": "onReceived"}
+		entry = target.catalog.Nodes[n8nCatalogKeyWebhook]
+		parameters = map[string]any{"path": spec.ID, "httpMethod": n8nHTTPMethodPost, "responseMode": "onReceived"}
 		notes = append(notes, n8nNoteWebhookActive)
 		webhookID = n8nUUIDFromText("forge-n8n-webhook:" + spec.ID)
 	}
@@ -170,7 +182,10 @@ func (target *n8nTarget) mapN8nSpecNode(spec *models.WorkflowSpec, node models.S
 		return target.mapN8nHuman(spec, node)
 	case models.NodeKindStore:
 		return target.mapN8nStore(spec, node)
+	case models.NodeKindCheck, models.NodeKindTransform:
+		return target.mapN8nCodeStub(spec, node)
 	}
+	// S05 already rejects unknown kinds (D02), so this is only a safe fallback.
 	return target.mapN8nCodeStub(spec, node)
 }
 
@@ -179,11 +194,11 @@ func (target *n8nTarget) mapN8nAction(spec *models.WorkflowSpec, node models.Spe
 	connectorName, operation, _ := splitN8nConnectorUses(node.Uses)
 	connector, isKnown := target.catalog.Connectors[connectorName]
 	if !isKnown {
-		method := "POST"
+		method := n8nHTTPMethodPost
 		if node.Effects == "" || node.Effects == models.NodeEffectNone || node.Effects == models.NodeEffectRead {
-			method = "GET"
+			method = n8nHTTPMethodGet
 		}
-		httpNode := newN8nNode(spec.ID, node.ID, target.catalog.Nodes["http_request"], map[string]any{"method": method, "url": ""})
+		httpNode := newN8nNode(spec.ID, node.ID, target.catalog.Nodes[n8nCatalogKeyHTTPRequest], map[string]any{"method": method, "url": ""})
 		note := "set the URL and authentication for " + connectorName + "/" + operation + " in n8n"
 		return finishN8nNode(n8nMappedNode{mainNode: httpNode}, node, node.Kind, models.N8nNodeStatusNeedsSetup, []string{note})
 	}
@@ -197,7 +212,7 @@ func (target *n8nTarget) mapN8nAction(spec *models.WorkflowSpec, node models.Spe
 // mapN8nLLM maps an llm node to a chain node plus an Anthropic chat-model sub-node.
 func (target *n8nTarget) mapN8nLLM(spec *models.WorkflowSpec, node models.SpecNode) n8nMappedNode {
 	chainParameters := map[string]any{"promptType": "define", "text": "Use the Forge prompt " + node.Prompt + " here."}
-	chainNode := newN8nNode(spec.ID, node.ID, target.catalog.Nodes["llm_chain"], chainParameters)
+	chainNode := newN8nNode(spec.ID, node.ID, target.catalog.Nodes[n8nCatalogKeyLLMChain], chainParameters)
 	notes := []string{"paste the prompt text of " + node.Prompt + " into the node"}
 	modelParameters := map[string]any{}
 	if node.Model != "" {
@@ -205,7 +220,7 @@ func (target *n8nTarget) mapN8nLLM(spec *models.WorkflowSpec, node models.SpecNo
 	} else {
 		notes = append(notes, n8nNoteChooseModel)
 	}
-	modelEntry := target.catalog.Nodes["anthropic_chat_model"]
+	modelEntry := target.catalog.Nodes[n8nCatalogKeyAnthropicChatModel]
 	modelNode := newN8nNode(spec.ID, node.ID+n8nModelNameSuffix, modelEntry, modelParameters)
 	modelNode.Credentials = newN8nCredential(modelEntry.CredentialType, "anthropic")
 	mapped := n8nMappedNode{mainNode: chainNode, modelNode: &modelNode}
@@ -221,7 +236,7 @@ func (target *n8nTarget) mapN8nCodeStub(spec *models.WorkflowSpec, node models.S
 	stub := "// Forge: write the " + node.Kind + " logic of node \"" + node.ID + "\" here (see spec.yaml).\n" +
 		"const forgeRules = " + jsonText(rules) + ";\n" +
 		"throw new Error(\"Forge: node " + node.ID + " is not implemented in n8n yet\");"
-	codeNode := newN8nNode(spec.ID, node.ID, target.catalog.Nodes["code"], map[string]any{"jsCode": stub})
+	codeNode := newN8nNode(spec.ID, node.ID, target.catalog.Nodes[n8nCatalogKeyCode], map[string]any{"jsCode": stub})
 	notes := []string{"write the " + node.Kind + " logic in the Code node; it throws until you do"}
 	if node.Kind == models.NodeKindCheck && node.OnFail != "" {
 		notes = append(notes, "on failure the spec says: "+node.OnFail)
@@ -233,10 +248,10 @@ func (target *n8nTarget) mapN8nCodeStub(spec *models.WorkflowSpec, node models.S
 func (target *n8nTarget) mapN8nWait(spec *models.WorkflowSpec, node models.SpecNode) n8nMappedNode {
 	amount, unit, isKnown := splitN8nWaitDuration(node.Timeout)
 	if !isKnown {
-		waitNode := newN8nNode(spec.ID, node.ID, target.catalog.Nodes["wait"], map[string]any{})
+		waitNode := newN8nNode(spec.ID, node.ID, target.catalog.Nodes[n8nCatalogKeyWait], map[string]any{})
 		return finishN8nNode(n8nMappedNode{mainNode: waitNode}, node, node.Kind, models.N8nNodeStatusNeedsSetup, []string{n8nNoteWaitSetup})
 	}
-	waitNode := newN8nNode(spec.ID, node.ID, target.catalog.Nodes["wait"], map[string]any{"amount": amount, "unit": unit})
+	waitNode := newN8nNode(spec.ID, node.ID, target.catalog.Nodes[n8nCatalogKeyWait], map[string]any{"amount": amount, "unit": unit})
 	return finishN8nNode(n8nMappedNode{mainNode: waitNode}, node, node.Kind, models.N8nNodeStatusMapped, nil)
 }
 
@@ -267,14 +282,14 @@ func (target *n8nTarget) mapN8nHuman(spec *models.WorkflowSpec, node models.Spec
 	if node.Human != nil && strings.TrimSpace(node.Human.Timeout) != "" {
 		timeout = node.Human.Timeout
 	}
-	waitNode := newN8nNode(spec.ID, node.ID, target.catalog.Nodes["wait"], map[string]any{"resume": "webhook"})
+	waitNode := newN8nNode(spec.ID, node.ID, target.catalog.Nodes[n8nCatalogKeyWait], map[string]any{"resume": "webhook"})
 	note := "approval: send the resume URL to " + channel + "; the spec allows " + timeout
 	return finishN8nNode(n8nMappedNode{mainNode: waitNode}, node, node.Kind, models.N8nNodeStatusNeedsSetup, []string{note})
 }
 
 // mapN8nStore maps a store node to a Data Table node.
 func (target *n8nTarget) mapN8nStore(spec *models.WorkflowSpec, node models.SpecNode) n8nMappedNode {
-	tableNode := newN8nNode(spec.ID, node.ID, target.catalog.Nodes["data_table"], map[string]any{})
+	tableNode := newN8nNode(spec.ID, node.ID, target.catalog.Nodes[n8nCatalogKeyDataTable], map[string]any{})
 	return finishN8nNode(n8nMappedNode{mainNode: tableNode}, node, node.Kind, models.N8nNodeStatusNeedsSetup, []string{n8nNoteStoreSetup})
 }
 
@@ -344,7 +359,8 @@ func n8nUUIDFromText(text string) string {
 
 // assembleWorkflow puts the mapped nodes, connections, positions and settings into one workflow.
 func (target *n8nTarget) assembleWorkflow(spec *models.WorkflowSpec, intent *models.IntentContract, triggerName string, mappedNodes []n8nMappedNode) models.N8nWorkflow {
-	positions := assignN8nPositions(spec, triggerName)
+	rootNames := findN8nRoots(spec)
+	positions := assignN8nPositions(spec, triggerName, rootNames)
 	nodes := []models.N8nNode{}
 	for _, mapped := range mappedNodes {
 		mainNode := mapped.mainNode
@@ -359,7 +375,7 @@ func (target *n8nTarget) assembleWorkflow(spec *models.WorkflowSpec, intent *mod
 	return models.N8nWorkflow{
 		Name:        spec.ID,
 		Nodes:       nodes,
-		Connections: buildN8nConnections(spec, triggerName),
+		Connections: buildN8nConnections(spec, triggerName, rootNames),
 		Settings:    models.N8nSettings{Timezone: findN8nTimezone(spec, intent)},
 	}
 }
@@ -392,12 +408,12 @@ func findN8nRoots(spec *models.WorkflowSpec) []string {
 
 // buildN8nConnections keys connections by source node name: spec edges, the trigger to every root,
 // and each chat-model sub-node to its llm node.
-func buildN8nConnections(spec *models.WorkflowSpec, triggerName string) map[string]models.N8nNodeConnections {
+func buildN8nConnections(spec *models.WorkflowSpec, triggerName string, rootNames []string) map[string]models.N8nNodeConnections {
 	connections := map[string]models.N8nNodeConnections{}
 	for _, edge := range spec.Edges {
 		addN8nMainConnection(connections, edge[0], edge[1])
 	}
-	for _, rootName := range findN8nRoots(spec) {
+	for _, rootName := range rootNames {
 		addN8nMainConnection(connections, triggerName, rootName)
 	}
 	for _, node := range spec.Nodes {
@@ -427,8 +443,8 @@ func addN8nMainConnection(connections map[string]models.N8nNodeConnections, from
 }
 
 // assignN8nPositions places each node at [250 + 250*depth, 300 + 300*row]; depth is the longest path from the trigger.
-func assignN8nPositions(spec *models.WorkflowSpec, triggerName string) map[string][2]int {
-	depthByName := findN8nDepths(spec, triggerName)
+func assignN8nPositions(spec *models.WorkflowSpec, triggerName string, rootNames []string) map[string][2]int {
+	depthByName := findN8nDepths(spec, triggerName, rootNames)
 	orderedNames := []string{triggerName}
 	for _, node := range spec.Nodes {
 		if node.Kind != models.NodeKindTrigger {
@@ -448,9 +464,9 @@ func assignN8nPositions(spec *models.WorkflowSpec, triggerName string) map[strin
 
 // findN8nDepths returns the longest path length from the trigger to every node. The trigger is 0, roots are 1.
 // The cycle guard already ran, so the passes always settle before the pass limit.
-func findN8nDepths(spec *models.WorkflowSpec, triggerName string) map[string]int {
+func findN8nDepths(spec *models.WorkflowSpec, triggerName string, rootNames []string) map[string]int {
 	depthByName := map[string]int{triggerName: 0}
-	for _, rootName := range findN8nRoots(spec) {
+	for _, rootName := range rootNames {
 		depthByName[rootName] = 1
 	}
 	for pass := 0; pass <= len(spec.Nodes); pass++ {

@@ -19,6 +19,21 @@ it is not registered yet. Wiring (S61, wire-wave-7) must call
 | service | `internal/services/n8n_target.go` (Compile and mapping), `internal/services/n8n_target_guards.go` (catalog and unsupported-construct checks) |
 | goldens | `internal/services/testdata/golden/n8n/{x_posting,supported_kinds}/n8n/` |
 
+## Mapping table (spec construct to n8n node)
+| spec construct | n8n node (catalog key) | status | note |
+|---|---|---|---|
+| trigger `schedule` with `cron` | Schedule Trigger (`schedule_trigger`) | mapped | cron expression, spec time zone |
+| trigger `webhook` | Webhook (`webhook`) | mapped | works only while the workflow is active |
+| trigger `manual` (or no trigger) | Manual Trigger (`manual_trigger`) | mapped | |
+| action on a known connector | the connector's own node (catalog `connectors`) | needs_setup | choose the operation; credential by name |
+| action on any other connector | HTTP Request (`http_request`) | needs_setup | GET for read or no effects, POST otherwise; set URL and auth |
+| llm | Basic LLM Chain (`llm_chain`) plus Anthropic Chat Model (`anthropic_chat_model`) | needs_setup | paste the prompt; choose a model if the spec has none |
+| check, transform | Code (`code`) | needs_setup | stub that throws until the logic is written |
+| wait | Wait (`wait`) | mapped, or needs_setup when the timeout cannot be read | |
+| human | Wait (`wait`), resume by webhook | needs_setup | send the resume URL to the approver |
+| store | Data Table (`data_table`) | needs_setup | choose the table and operation |
+| poll or `every` trigger, agent, branch, map | none | refused | listed in the error; nothing written |
+
 ## Rules
 - Unsupported: `poll` and `every` triggers, `agent`, `branch`, `map` nodes, malformed `uses`, text starting with `=`
   (`cron`, llm `model`), edge cycles. All reasons are listed; nothing is written.
