@@ -121,3 +121,50 @@ func TestPageCacheSavesAndFindsTextByNormalisedURL(t *testing.T) {
 		}
 	})
 }
+
+// T14 (review F04): the final URL is cached beside the text, so a rerun applies the primary-https rule the same way.
+func TestPageCacheSavesAndFindsTheFinalURLBesideTheText(t *testing.T) {
+	t.Run("save then find by the normalised URL", func(t *testing.T) {
+		fileStore := storage.NewMemoryFileStore()
+		repository := NewPageCacheRepository(fileStore)
+		finalURL := "http://support.google.com/a/answer/81126"
+
+		saveError := repository.SavePageFinalURL("https://Support.Google.com/a/answer/81126", finalURL)
+		foundURL, findError := repository.FindPageFinalURL("https://support.google.com:443/a/answer/81126#frag")
+
+		if saveError != nil || findError != nil {
+			t.Fatalf("expected save and find to succeed, got %v and %v", saveError, findError)
+		}
+		if foundURL != finalURL {
+			t.Errorf("expected %q, got %q", finalURL, foundURL)
+		}
+		digest := sha256.Sum256([]byte("https://support.google.com/a/answer/81126"))
+		expectedFileName := "research/pages/" + hex.EncodeToString(digest[:]) + ".url"
+		if PageCacheFinalURLFileName("https://support.google.com/a/answer/81126") != expectedFileName {
+			t.Errorf("expected %s, got %s", expectedFileName, PageCacheFinalURLFileName("https://support.google.com/a/answer/81126"))
+		}
+		if storedURL := readStoredText(t, fileStore, expectedFileName); storedURL != finalURL {
+			t.Errorf("expected the file to hold exactly the final URL, got %q", storedURL)
+		}
+	})
+
+	t.Run("a missing final URL matches fs.ErrNotExist", func(t *testing.T) {
+		repository := NewPageCacheRepository(storage.NewMemoryFileStore())
+
+		_, err := repository.FindPageFinalURL("https://example.com/never-saved")
+
+		if !errors.Is(err, fs.ErrNotExist) {
+			t.Errorf("expected fs.ErrNotExist, got %v", err)
+		}
+	})
+
+	t.Run("a failing store returns the raw error", func(t *testing.T) {
+		repository := NewPageCacheRepository(writeFailingFileStore{storage.NewMemoryFileStore()})
+
+		err := repository.SavePageFinalURL("https://example.com/page", "https://example.com/page")
+
+		if err == nil {
+			t.Fatal("expected the write error to be returned")
+		}
+	})
+}

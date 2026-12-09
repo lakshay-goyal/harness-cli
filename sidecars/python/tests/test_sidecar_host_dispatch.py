@@ -73,6 +73,8 @@ def test_host_without_sdk_announces_no_agent_capabilities():
     assert frames_by_id[3] == {"jsonrpc": "2.0", "id": 3, "result": {"text": "x", "title": ""}}
     assert frames_by_id[4]["error"] == {"code": -32001, "message": "capability not supported: agent.fork"}
     assert frames_by_id[5]["error"] == {"code": -32001, "message": "capability not supported: agent.abort"}
+    # The refusals are answered at once, in request order; only text.extract's answer comes from a task.
+    assert [frame["id"] for frame in frames if "error" in frame] == [2, 4, 5]
     assert len(frames) == 5
 
 

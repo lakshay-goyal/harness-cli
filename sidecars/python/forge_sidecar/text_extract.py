@@ -16,6 +16,12 @@ MAX_EXTRACT_HTML_BYTES = 1024 * 1024
 # Elements whose content is never visible text. The head is handled apart, because its title is kept.
 HIDDEN_ELEMENTS = frozenset({"script", "style", "noscript", "template", "svg"})
 
+# Start tags that may appear inside the head without closing it. The html and head tags are listed too,
+# because a browser ignores them there.
+HEAD_ELEMENTS = frozenset(
+    {"html", "head", "title", "meta", "link", "base", "style", "script", "noscript", "template"}
+)
+
 # Tags that start a new line (section 4.5).
 BLOCK_TAGS = frozenset(
     {
@@ -54,6 +60,7 @@ class _VisibleTextParser(HTMLParser):
         self.title_found = False
 
     def handle_starttag(self, tag: str, attrs: list) -> None:
+        self._close_head_unless_allowed(tag)
         if tag == "title":
             self.inside_title = True
         elif tag == "head":
@@ -66,6 +73,7 @@ class _VisibleTextParser(HTMLParser):
 
     def handle_startendtag(self, tag: str, attrs: list) -> None:
         # A tag like <svg/> has no content, so it opens nothing.
+        self._close_head_unless_allowed(tag)
         self._add_separator(tag)
 
     def handle_endtag(self, tag: str) -> None:
@@ -86,6 +94,12 @@ class _VisibleTextParser(HTMLParser):
         if self.hidden_depth > 0 or self.inside_head:
             return
         self.text_parts.append(ASCII_WHITESPACE_RUN.sub(" ", data))
+
+    def _close_head_unless_allowed(self, tag: str) -> None:
+        # HTML5 lets a page leave out </head> and <body>; like a browser, the first tag that cannot live
+        # in the head closes it, so the page's text is not lost.
+        if tag not in HEAD_ELEMENTS:
+            self.inside_head = False
 
     def _add_separator(self, tag: str) -> None:
         self.text_parts.append("\n" if tag in BLOCK_TAGS else " ")

@@ -86,6 +86,11 @@ func (scanner *htmlTextScanner) scanMarkup(rest string) {
 func (scanner *htmlTextScanner) scanStartTag() {
 	tagName, tagEnd, selfClosing := readHTMLTag(scanner.content, scanner.position+1)
 	scanner.position = tagEnd
+	// HTML5 lets a page leave out </head> and <body>; like a browser, the first tag that cannot live
+	// in the head closes it, so the page's text is not lost.
+	if !canStayInHTMLHead(tagName) {
+		scanner.insideHead = false
+	}
 	switch {
 	case selfClosing:
 		// A tag like <svg/> has no content to skip.
@@ -259,6 +264,16 @@ func indexIgnoringASCIICase(text string, from int, needle string) int {
 func isHiddenHTMLElement(tagName string) bool {
 	switch tagName {
 	case "script", "style", "noscript", "template", "svg":
+		return true
+	}
+	return false
+}
+
+// canStayInHTMLHead reports whether a start tag may appear inside the head without closing it.
+// The html and head tags are listed too, because a browser ignores them there.
+func canStayInHTMLHead(tagName string) bool {
+	switch tagName {
+	case "html", "head", "title", "meta", "link", "base", "style", "script", "noscript", "template":
 		return true
 	}
 	return false

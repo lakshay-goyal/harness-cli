@@ -99,6 +99,12 @@ func TestExtractTextFromHTMLKeepsVisibleTextOnly(t *testing.T) {
 		{"whitespace collapses and empty lines drop", "<p>  lots   of \n\t space  </p><div>  </div><p>next</p>", "lots of space\nnext", ""},
 		{"doctype and processing instructions dropped", `<!DOCTYPE html><?xml version="1.0"?><p>doc</p>`, "doc", ""},
 		{"upper case tags", "<P>Up</P><SCRIPT>hidden()</SCRIPT>", "Up", ""},
+		{
+			"a body content tag ends an open head",
+			"<!doctype html><html><head><meta charset=utf-8><title>T</title><p>Bulk senders must support one-click unsubscribe",
+			"Bulk senders must support one-click unsubscribe",
+			"T",
+		},
 		{"empty input", "", "", ""},
 	}
 
