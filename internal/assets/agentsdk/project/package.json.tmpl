@@ -1,0 +1,18 @@
+{
+  "name": <% .SpecIDJSON %>,
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22.18.0" },
+  "scripts": {
+    "check": "node src/main.ts --check",
+    "start": "node src/main.ts --run-once"
+  },
+  "dependencies": {
+    "@anthropic-ai/claude-agent-sdk": "0.3.332",
+    "@anthropic-ai/sdk": "1.14.0",
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "zod": "4.6.7"
+  },
+  "forge": { "schema_version": 1, "target": "agent-sdk", "spec_hash": <% .SpecHashJSON %> }
+}
