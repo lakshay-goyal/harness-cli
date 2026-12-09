@@ -10,26 +10,26 @@ import (
 
 // Numbers and texts the scoring rules use.
 const (
-	claimCitationPrefix             = "research://claims/"
-	approvalHundredthsPerApproval   = 100
-	pointsLostPerApprovalHundredth  = 5
-	runCostPointsLostAtTheBudget    = 5000
-	daysInScoringMonth              = 30
-	daysInScoringWeek               = 7
-	scoringPointsPerWholeScore      = 10000
-	scoringWeightedScoreDivisor     = 1000000
-	scoringReliabilitySubCheckCount = 4
-	scoringRiskHalfCount            = 2
-	noSpecNote                      = "no spec to score"
-	noIntentNote                    = "no intent to score against"
-	noSuccessCriteriaNote           = "intent has no success criteria"
-	noMustClaimsNote                = "no must claims to implement"
-	noStartNodeNote                 = "no start node, so no path can be proven gated"
-	noCostProjectionNote            = "run cost unknown: no cost projection"
-	noBudgetNote                    = "intent has no monthly budget"
-	pricesStaleNote                 = "prices may be out of date"
-	runsPerMonthUnknownNote         = "approvals per week unknown: runs per month unknown"
-	noFailureNotificationNote       = "no failure notification in on_error"
+	claimCitationPrefix               = "research://claims/"
+	approvalHundredthsPerApproval     = 100
+	humanEffortZeroAtApprovalsPerWeek = 20
+	pointsLostPerApprovalHundredth    = models.MaxDesignPoints / (humanEffortZeroAtApprovalsPerWeek * approvalHundredthsPerApproval)
+	runCostPointsLostAtTheBudget      = 5000
+	daysInScoringMonth                = 30
+	daysInScoringWeek                 = 7
+	scoringWeightedScoreDivisor       = 1000000
+	scoringReliabilitySubCheckCount   = 4
+	scoringRiskHalfCount              = 2
+	noSpecNote                        = "no spec to score"
+	noIntentNote                      = "no intent to score against"
+	noSuccessCriteriaNote             = "intent has no success criteria"
+	noMustClaimsNote                  = "no must claims to implement"
+	noStartNodeNote                   = "no start node, so no path can be proven gated"
+	noCostProjectionNote              = "run cost unknown: no cost projection"
+	noBudgetNote                      = "intent has no monthly budget"
+	pricesStaleNote                   = "prices may be out of date"
+	runsPerMonthUnknownNote           = "approvals per week unknown: runs per month unknown"
+	noFailureNotificationNote         = "no failure notification in on_error"
 )
 
 // DesignScoringService scores a spec variant on the weighted design rubric (PRD §8 phase 2).
@@ -163,7 +163,7 @@ func newDesignCriterion(name string, points int, measured string, notes []string
 	return models.DesignCriterionScore{
 		Criterion: name,
 		Points:    points,
-		Score:     float64(points) / scoringPointsPerWholeScore,
+		Score:     float64(points) / models.MaxDesignPoints,
 		Measured:  measured,
 		Notes:     notes,
 	}

@@ -12,10 +12,7 @@ const requiredDesignWeightSum = 100
 
 // checkDesignWeights makes sure no weight is negative and the six weights add up to 100.
 func checkDesignWeights(weights models.DesignWeights) error {
-	names := []string{
-		models.DesignCriterionIntentCoverage, models.DesignCriterionReliability, models.DesignCriterionBestPractice,
-		models.DesignCriterionRiskCompliance, models.DesignCriterionRunCost, models.DesignCriterionHumanEffort,
-	}
+	names := designCriterionNames()
 	values := designWeightValues(weights)
 	sum := 0
 	for position, value := range values {
