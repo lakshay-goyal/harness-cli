@@ -147,7 +147,10 @@ func TestSaveReportWritesTheCanonicalFileUnderAUTCName(t *testing.T) {
 			repository := NewReportRepository(fileStore)
 			report := testutil.NewTestVerifyReport()
 			report.CreatedAt = testCase.createdAt
-			expectedBytes, _ := json.MarshalIndent(report, "", "  ")
+			expectedBytes, encodeErr := json.MarshalIndent(report, "", "  ")
+			if encodeErr != nil {
+				t.Fatalf("could not encode the expected report: %v", encodeErr)
+			}
 
 			savedPath, err := repository.SaveReport(report)
 
@@ -193,13 +196,13 @@ func TestSaveReportInTheSameMinuteUsesTheNextFreeName(t *testing.T) {
 		if firstPath != reportCanonicalPath || secondPath != "reports/verify-2026-11-28T09-00-2.json" {
 			t.Errorf("expected the plain name then -2, got %q and %q", firstPath, secondPath)
 		}
-		firstData, _ := fileStore.ReadFile(firstPath)
-		if string(firstData) != testutil.CanonicalVerifyReportJSON {
-			t.Errorf("the first report was overwritten: %s", firstData)
+		firstData, firstReadErr := fileStore.ReadFile(firstPath)
+		if firstReadErr != nil || string(firstData) != testutil.CanonicalVerifyReportJSON {
+			t.Errorf("the first report was overwritten: %s (err %v)", firstData, firstReadErr)
 		}
-		secondData, _ := fileStore.ReadFile(secondPath)
-		if !strings.Contains(string(secondData), `"workflow": "second"`) {
-			t.Errorf("expected the second report in the -2 file, got %s", secondData)
+		secondData, secondReadErr := fileStore.ReadFile(secondPath)
+		if secondReadErr != nil || !strings.Contains(string(secondData), `"workflow": "second"`) {
+			t.Errorf("expected the second report in the -2 file, got %s (err %v)", secondData, secondReadErr)
 		}
 	})
 
@@ -227,14 +230,14 @@ func TestSaveReportInTheSameMinuteUsesTheNextFreeName(t *testing.T) {
 		if !errors.Is(err, fs.ErrExist) {
 			t.Fatalf("expected fs.ErrExist, got %v", err)
 		}
-		files, _ := fileStore.ListFiles("reports")
-		if len(files) != 99 {
-			t.Errorf("expected still 99 files, got %d", len(files))
+		files, listErr := fileStore.ListFiles("reports")
+		if listErr != nil || len(files) != 99 {
+			t.Errorf("expected still 99 files, got %d (err %v)", len(files), listErr)
 		}
 		for _, file := range files {
-			data, _ := fileStore.ReadFile(file)
-			if string(data) != "taken" {
-				t.Errorf("expected %s unchanged, got %s", file, data)
+			data, readErr := fileStore.ReadFile(file)
+			if readErr != nil || string(data) != "taken" {
+				t.Errorf("expected %s unchanged, got %s (err %v)", file, data, readErr)
 			}
 		}
 		reportExpectMissing(t, fileStore, "reports/verify-2026-11-28T09-00-1.json")
@@ -283,6 +286,7 @@ func TestFindLatestReportPicksTheNewestReportName(t *testing.T) {
 			"verify-2026-12-31T23-59-x.json", "verify-2026-13-40T09-00.json", "verify-2027-02-30T09-00.json",
 			"verify-2026-12-31T24-00.json", "verify-2026-12-31T23-60.json", "verify-2026-12-31T23-59.html",
 			"blocked-2026-12-31T23-59.json", "VERIFY-2026-12-31T23-59.json", "verify-2026-12-31T23-59.json.bak",
+			"verify-.json", "verify-x.json", "verify-2026-12-31T23-592.json",
 		}, "verify-2026-11-28T09-00.json"},
 	}
 
@@ -325,6 +329,7 @@ func TestFindLatestReportWithoutReportsReturnsNotExist(t *testing.T) {
 			"verify-2026-11-28T09-00.html", "blocked-2026-11-28T09-00.json", "verify-2026-13-40T09-00.json",
 			"verify-2026-11-28T09-00-1.json", "verify-2026-11-28T09-00-0.json", "verify-2026-11-28T09-00-100.json",
 			"verify-2026-11-28T09-00-x.json", "VERIFY-2026-11-28T09-00.json", ".verify-2026-11-28T09-00.json.tmp",
+			"verify-.json", "verify-x.json", "verify-2026-11-28T09-002.json",
 		})
 		reportTestWriteFile(t, fileStore, "reports/sub/verify-2026-11-28T09-00.json", reportTestJSON(t, "nested", 1))
 		reportTestWriteFile(t, fileStore, "verify-2026-11-28T09-00.json", reportTestJSON(t, "in the root", 1))
@@ -380,9 +385,9 @@ func TestFindReportReadsOneReportByPath(t *testing.T) {
 			t.Fatalf("expected the report, got %v and %v", firstErr, secondErr)
 		}
 		for _, report := range []*models.VerifyReport{firstReport, secondReport} {
-			encoded, _ := json.MarshalIndent(report, "", "  ")
-			if string(encoded) != testutil.CanonicalVerifyReportJSON {
-				t.Errorf("expected the canonical report, got %s", encoded)
+			encoded, encodeErr := json.MarshalIndent(report, "", "  ")
+			if encodeErr != nil || string(encoded) != testutil.CanonicalVerifyReportJSON {
+				t.Errorf("expected the canonical report, got %s (err %v)", encoded, encodeErr)
 			}
 		}
 	})
@@ -516,9 +521,9 @@ func TestReportFixturesMatchTheCanonicalText(t *testing.T) {
 			t.Errorf("layer %s: expected only Status %q, got %+v", layerName, status, layers[layerName])
 		}
 	}
-	freshEncoded, _ := json.MarshalIndent(testutil.NewTestVerifyReport(), "", "  ")
-	if string(freshEncoded) != testutil.CanonicalVerifyReportJSON {
-		t.Errorf("changing one fixture report changed the next one")
+	freshEncoded, freshErr := json.MarshalIndent(testutil.NewTestVerifyReport(), "", "  ")
+	if freshErr != nil || string(freshEncoded) != testutil.CanonicalVerifyReportJSON {
+		t.Errorf("changing one fixture report changed the next one (err %v)", freshErr)
 	}
 	matrix := testutil.NewTestTraceabilityMatrix()
 	if len(matrix.Criteria) != 3 || matrix.Criteria[0].ID != "SC1" || matrix.Criteria[1].ID != "SC2" || matrix.Criteria[2].ID != "SC3" {
