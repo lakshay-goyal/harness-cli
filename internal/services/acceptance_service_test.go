@@ -975,3 +975,52 @@ func TestCollectAcceptanceLogsCountsButNoOutputText(t *testing.T) {
 		}
 	}
 }
+
+// TestAcceptanceErrorsHaveExitCodeCodeAndMessage checks the exit code, error code and text of all nine acceptance errors.
+func TestAcceptanceErrorsHaveExitCodeCodeAndMessage(t *testing.T) {
+	cause := errors.New("boom")
+	cases := []struct {
+		name         string
+		err          error
+		wantExitCode int
+		wantCode     string
+		wantMessage  string
+	}{
+		{"no run", apperrors.NewErrNoSimulationRun(), 3, "no_simulation_run",
+			"no simulation run to accept: the latest verify report has no L3 simulation; run forge verify, or pass --run <run-id>"},
+		{"run not found", apperrors.NewErrSimulationRunNotFound("sim-1"), 3, "simulation_run_not_found",
+			`simulation run "sim-1" not found (no sim/sim-1/summary.json)`},
+		{"incomplete", apperrors.NewErrAcceptanceRunIncomplete("sim-1", "failed", "bad"), 6, "acceptance_run_incomplete",
+			`simulation run "sim-1" did not complete (status "failed"): bad; run forge simulate again`},
+		{"no samples", apperrors.NewErrNoAcceptanceSamples("sim-1"), 7, "no_acceptance_samples",
+			`simulation run "sim-1" produced no outputs or failures to review`},
+		{"loading", apperrors.NewErrLoadingAcceptanceInput("verify report", cause), 1, "loading_acceptance_input_failed",
+			"could not read verify report: boom"},
+		{"corrupt", apperrors.NewErrAcceptanceLabelsCorrupt("labels.jsonl", 2, cause), 1, "acceptance_labels_corrupt",
+			"acceptance labels labels.jsonl are not valid (line 2): boom"},
+		{"saving", apperrors.NewErrSavingAcceptanceLabels(cause), 1, "saving_acceptance_labels_failed",
+			"could not save acceptance labels: boom"},
+		{"rejected", apperrors.NewErrSimulationRejected("sim-1", 1, 4), 7, "simulation_rejected",
+			`simulation run "sim-1" was not accepted (1 of 4 samples passed); fix the workflow and run forge simulate again`},
+		{"cancelled", apperrors.NewErrAcceptanceCancelled(cause), 10, "acceptance_cancelled", ""},
+	}
+	for _, testCase := range cases {
+		exitCoder, isExitCoder := testCase.err.(apperrors.ExitCoder)
+		errorCoder, isErrorCoder := testCase.err.(apperrors.ErrorCoder)
+		if !isExitCoder || !isErrorCoder {
+			t.Fatalf("%s: error must have an exit code and an error code", testCase.name)
+		}
+		if exitCoder.ExitCode() != testCase.wantExitCode {
+			t.Errorf("%s: exit code %d, want %d", testCase.name, exitCoder.ExitCode(), testCase.wantExitCode)
+		}
+		if errorCoder.ErrorCode() != testCase.wantCode {
+			t.Errorf("%s: error code %q, want %q", testCase.name, errorCoder.ErrorCode(), testCase.wantCode)
+		}
+		if testCase.wantMessage != "" && testCase.err.Error() != testCase.wantMessage {
+			t.Errorf("%s: message %q, want %q", testCase.name, testCase.err.Error(), testCase.wantMessage)
+		}
+		if testCase.wantMessage == "" && !strings.Contains(testCase.err.Error(), "boom") {
+			t.Errorf("%s: message %q should mention the cause", testCase.name, testCase.err.Error())
+		}
+	}
+}

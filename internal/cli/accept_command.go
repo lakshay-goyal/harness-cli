@@ -16,6 +16,9 @@ import (
 // acceptAnswersFlag is the flag of `forge accept` that names a headless answer file.
 const acceptAnswersFlag = "answers"
 
+// acceptRunFlag is the flag of `forge accept` that names the simulation run.
+const acceptRunFlag = "run"
+
 // newAcceptCommand builds `forge accept [--answers <file>] [--run <run-id>]`. The wiring spec registers it.
 func newAcceptCommand(acceptanceService services.AcceptanceService) *cobra.Command {
 	var answersPath string
@@ -45,7 +48,7 @@ func newAcceptCommand(acceptanceService services.AcceptanceService) *cobra.Comma
 	}
 
 	acceptCommand.Flags().StringVar(&answersPath, acceptAnswersFlag, "", "answer the acceptance questions from a JSON or YAML answer file instead of the terminal")
-	acceptCommand.Flags().StringVar(&simulationRunID, "run", "", "simulation run id to accept (default: the L3 run of the latest verify report)")
+	acceptCommand.Flags().StringVar(&simulationRunID, acceptRunFlag, "", "simulation run id to accept (default: the L3 run of the latest verify report)")
 	return acceptCommand
 }
 
