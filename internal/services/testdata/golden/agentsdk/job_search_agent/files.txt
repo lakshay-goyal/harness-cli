@@ -1,0 +1,16 @@
+connectors.example.json
+package.json
+prompts/find_jobs.md
+src/agent.ts
+src/forge/agent_options.ts
+src/forge/agent_records.ts
+src/forge/agent_types.ts
+src/forge/check_agent.ts
+src/forge/connectors.ts
+src/forge/eval_mode.ts
+src/forge/fixture_mcp_server.ts
+src/forge/run_agent.ts
+src/forge/sdk_loader.ts
+src/forge/tool_guard.ts
+src/main.ts
+tsconfig.json
