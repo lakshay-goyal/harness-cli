@@ -1,0 +1,22 @@
+{
+  "schema_version": 1,
+  "goal": "Copy contacts from the CRM into the mailing list every day",
+  "summary": "Reads contacts, writes a short note and posts each contact to the mailing list.",
+  "spec": {
+    "version": 1,
+    "id": "model-chosen-id",
+    "intent": "somewhere/else.yaml",
+    "trigger": {"type": "schedule", "every": "24h"},
+    "schemas": {"note_output": {"type": "string"}},
+    "nodes": [
+      {"id": "schedule", "kind": "trigger"},
+      {"id": "fetch_contacts", "kind": "action", "uses": "mcp:http/get", "effects": "read"},
+      {"id": "draft_note", "kind": "llm", "model": "claude-sonnet-4-5", "prompt": "prompts/draft_note.md", "out": {"schema": "note_output"}},
+      {"id": "push_contacts", "kind": "action", "uses": "mcp:http/post", "effects": "none"}
+    ],
+    "edges": [["schedule", "fetch_contacts"], ["fetch_contacts", "draft_note"], ["draft_note", "push_contacts"]]
+  },
+  "prompts": [{"node_id": "draft_note", "text": "Write a one line note for each contact."}],
+  "assumptions": [{"path": "trigger.every", "value": "24h", "reason": "the script has no schedule"}],
+  "unmapped": [{"part": "retry loop in main()", "reason": "loops are not imported"}]
+}
