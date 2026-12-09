@@ -40,8 +40,9 @@ export function fixtureMcpServers(projectDirectory: string, fixturesDirectory: s
     if (!existsSync(fixturePath)) {
       throw new AgentSetupError(`no fixture file for connector "${name}" in ${fixturesDirectory}`);
     }
-    // The server runs in the project folder (the folder of node's own working directory), so the script path is relative.
-    servers[name] = { type: "stdio", command: process.execPath, args: ["src/forge/fixture_mcp_server.ts", name, fixturePath] };
+    // The SDK's working directory is workspace/, so the script path is built from the project folder, never relative.
+    const serverScript = join(projectDirectory, "src", "forge", "fixture_mcp_server.ts");
+    servers[name] = { type: "stdio", command: process.execPath, args: [serverScript, name, fixturePath] };
   }
   return servers;
 }

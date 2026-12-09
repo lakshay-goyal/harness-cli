@@ -146,7 +146,9 @@ test("the eval guard keeps file tools inside the workspace", () => {
   const workspace = fs.mkdtempSync(path.join(os.tmpdir(), "guard-ws-"));
   const outside = fs.mkdtempSync(path.join(os.tmpdir(), "guard-out-"));
   fs.symlinkSync(outside, path.join(workspace, "link"));
-  const { guard } = guardTestRecord(guardTestDefinition({ step_cap: 50 }), workspace);
+  // Edit must be on the allowlist: the allowlist rule runs before the sandbox rule (R21).
+  const editableDefinition = guardTestDefinition({ step_cap: 50, builtin_tools: ["Read", "Write", "Edit"], allowed_tools: ["Read", "Write", "Edit"], effects: "write" });
+  const { guard } = guardTestRecord(editableDefinition, workspace);
 
   const inside = guard.decide("Write", { file_path: path.join(workspace, "notes", "a.md") }, "t1");
   const relativeInside = guard.decide("Edit", { file_path: "notes/a.md" }, "t2");

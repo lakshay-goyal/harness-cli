@@ -270,6 +270,16 @@ func TestAgentSDKTargetRefusesTwoTemplatesForOnePath(t *testing.T) {
 	}
 }
 
+// Review F12: a template set without agentsdk/project fails closed instead of compiling to zero files.
+func TestAgentSDKTargetRefusesATemplateSetWithoutTheProjectFolder(t *testing.T) {
+	_, err := NewAgentSDKTarget(fstest.MapFS{}, typeScriptTargetFixedHash)
+
+	var renderingError *apperrors.ErrRenderingTemplate
+	if !errors.As(err, &renderingError) {
+		t.Fatalf("expected ErrRenderingTemplate, got %v", err)
+	}
+}
+
 // T18 (R15, E23): when the third write fails, the error names that path and keeps the cause; the first two files stay.
 func TestAgentSDKTargetReturnsWritingErrorWhenTheThirdWriteFails(t *testing.T) {
 	fullResult, _ := agentSDKCompileOrFail(t, newAgentSDKJobSearchSpec())

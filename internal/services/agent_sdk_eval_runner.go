@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -33,6 +34,13 @@ const (
 	agentEvalProcessExitFailed   = 1 // exit 1 means the agent's run failed; it is still a recorded run
 	OutcomeAssertionOutputSchema = "output_schema"
 	OutcomeAssertionEffects      = "effects"
+)
+
+// Causes of a run that left unreadable results behind; they show in the error text of ErrAgentEvalRunFailed.
+var (
+	errAgentEvalBadSummary    = errors.New("the summary has a wrong schema_version or no status")
+	errAgentEvalNoRunFinished = errors.New("agent_events.jsonl has no run_finished event")
+	errAgentEvalBadEventLine  = errors.New("an event line has a wrong schema_version or its data is not an object")
 )
 
 // AgentSDKEvalRunnerDependencies are what the eval runner needs. All are required (R31).
@@ -142,6 +150,9 @@ func (runner *AgentSDKEvalRunner) prepareSandbox(definition agentDefinition, nod
 	if err != nil {
 		return "", apperrors.NewErrAgentEvalRunFailed(runID, "could not render the project", err)
 	}
+	if err := guardOneSourcePerOutputPath(renderedFiles); err != nil {
+		return "", apperrors.NewErrAgentEvalRunFailed(runID, "could not render the project", err)
+	}
 	if err := writeRenderedFiles(renderedFiles, map[string]bool{}, sandboxStore); err != nil {
 		return "", apperrors.NewErrAgentEvalRunFailed(runID, "could not write the project", err)
 	}
@@ -230,7 +241,7 @@ func parseAgentEvalSummary(standardOutput []byte) (agentEvalParsedSummary, error
 		return agentEvalParsedSummary{}, err
 	}
 	if summary.SchemaVersion != agentEvalSummarySchema || summary.Status == "" {
-		return agentEvalParsedSummary{}, os.ErrInvalid
+		return agentEvalParsedSummary{}, errAgentEvalBadSummary
 	}
 	return summary, nil
 }
@@ -253,16 +264,20 @@ func readAgentEvalEvents(sandboxDirectory string, runID string) ([]adapters.Even
 		if err := json.Unmarshal([]byte(line), &event); err != nil {
 			return nil, err
 		}
+		if event.SchemaVersion != adapters.CurrentEventSchemaVersion || !adapters.IsJSONObject(event.Data) {
+			return nil, errAgentEvalBadEventLine
+		}
 		hasRunFinished = hasRunFinished || event.Type == adapters.EventTypeRunFinished
 		events = append(events, event)
 	}
 	if !hasRunFinished {
-		return nil, os.ErrInvalid
+		return nil, errAgentEvalNoRunFinished
 	}
 	return events, nil
 }
 
 // countAgentEvalWorkspaceFiles counts the regular files under workspace/, nested folders included.
+// It walks the real folder on purpose: FileStore.ListFiles hides *.tmp files and sub-folders, which would undercount writes.
 func countAgentEvalWorkspaceFiles(workspaceDirectory string) (int, error) {
 	fileCount := 0
 	walkError := filepath.WalkDir(workspaceDirectory, func(entryPath string, entry fs.DirEntry, err error) error {
@@ -325,7 +340,7 @@ func orderAgentEvalEvents(runID string, output agentEvalRunOutput, checks []adap
 	}
 	for index := range ordered {
 		ordered[index].RunID = runID
-		ordered[index].SchemaVersion = 1
+		ordered[index].SchemaVersion = adapters.CurrentEventSchemaVersion
 	}
 	return ordered, nil
 }
