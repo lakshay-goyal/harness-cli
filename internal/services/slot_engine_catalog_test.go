@@ -89,12 +89,12 @@ func TestLoadIntentSlotCatalogRejectsBrokenDocuments(t *testing.T) {
 		{"unknown key inside a slot", slotEngineDocumentWithSlots(`{"id": "goal", "question": "Q?", "options": [], "default": "", "leverage": 1, "required": true, "intent_field": "goal", "why": "x"}`), `unknown field "why"`},
 		{"version zero", `{"schema_version": 0, "slots": [` + slotEngineGoodSlotJSON + `], "vague_terms": []}`, "schema_version must be 1, got 0"},
 		{"no slots", `{"schema_version": 1, "slots": [], "vague_terms": []}`, "has no slots"},
-		{"bad id", slotEngineDocumentWithSlots(`{"id": "Goal", "question": "Q?", "options": [], "default": "", "leverage": 1, "required": true, "intent_field": "goal"}`), "slots[0] (Goal)"},
+		{"bad id", slotEngineDocumentWithSlots(`{"id": "Goal", "question": "Q?", "options": [], "default": "", "leverage": 1, "required": true, "intent_field": "goal"}`), `slots[0] (Goal): id "Goal" does not match`},
 		{"repeated id", slotEngineDocumentWithSlots(slotEngineGoodSlotJSON + "," + slotEngineGoodSlotJSON), `slots[1] (goal): id "goal" is repeated`},
-		{"blank question", slotEngineDocumentWithSlots(`{"id": "goal", "question": "  ", "options": [], "default": "", "leverage": 1, "required": true, "intent_field": "goal"}`), "slots[0] (goal)"},
-		{"unknown intent field", slotEngineDocumentWithSlots(`{"id": "goal", "question": "Q?", "options": [], "default": "", "leverage": 1, "required": true, "intent_field": "colour"}`), "slots[0] (goal)"},
-		{"default not in options", slotEngineDocumentWithSlots(`{"id": "goal", "question": "Q?", "options": ["a", "b"], "default": "c", "leverage": 1, "required": true, "intent_field": "goal"}`), "slots[0] (goal)"},
-		{"negative leverage", slotEngineDocumentWithSlots(`{"id": "goal", "question": "Q?", "options": [], "default": "", "leverage": -1, "required": true, "intent_field": "goal"}`), "slots[0] (goal)"},
+		{"blank question", slotEngineDocumentWithSlots(`{"id": "goal", "question": "  ", "options": [], "default": "", "leverage": 1, "required": true, "intent_field": "goal"}`), "slots[0] (goal): question is blank"},
+		{"unknown intent field", slotEngineDocumentWithSlots(`{"id": "goal", "question": "Q?", "options": [], "default": "", "leverage": 1, "required": true, "intent_field": "colour"}`), `slots[0] (goal): unknown intent field "colour"`},
+		{"default not in options", slotEngineDocumentWithSlots(`{"id": "goal", "question": "Q?", "options": ["a", "b"], "default": "c", "leverage": 1, "required": true, "intent_field": "goal"}`), `slots[0] (goal): default "c" is not one of the options`},
+		{"negative leverage", slotEngineDocumentWithSlots(`{"id": "goal", "question": "Q?", "options": [], "default": "", "leverage": -1, "required": true, "intent_field": "goal"}`), "slots[0] (goal): leverage must not be negative"},
 		{"blank vague term", `{"schema_version": 1, "slots": [` + slotEngineGoodSlotJSON + `], "vague_terms": ["good", " "]}`, "vague_terms[1] is blank"},
 	}
 	for _, testCase := range cases {
