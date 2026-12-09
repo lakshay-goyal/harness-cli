@@ -395,6 +395,7 @@ type updateFakeBuildService struct {
 	projectStore   storage.FileStore // the workspace project folder, set by the factory
 	lockToWrite    *models.ForgeLock
 	deleteLock     bool
+	generatedFiles map[string]string // project-relative files the build writes, like S46's prompts and tests
 	specsAtBuild   []string
 	contextsAtCall []error
 }
@@ -415,6 +416,11 @@ func (build *updateFakeBuildService) Build(ctx context.Context) (models.BuildRes
 	}
 	if build.deleteLock {
 		if err := build.projectStore.DeleteFile("forge.lock"); err != nil {
+			return models.BuildResult{}, err
+		}
+	}
+	for filePath, content := range build.generatedFiles {
+		if err := build.projectStore.WriteFile(filePath, []byte(content)); err != nil {
 			return models.BuildResult{}, err
 		}
 	}
@@ -864,10 +870,14 @@ type updateFakePrompter struct {
 	answerValues []string
 	err          error
 	questions    []models.Question
+	cancel       context.CancelFunc // when set, cancel the update's context while the question waits
 }
 
 func (prompter *updateFakePrompter) Ask(question models.Question) (models.Answer, error) {
 	prompter.questions = append(prompter.questions, question)
+	if prompter.cancel != nil {
+		prompter.cancel()
+	}
 	if prompter.err != nil {
 		return models.Answer{}, prompter.err
 	}
@@ -1018,6 +1028,8 @@ func (kit *updateTestKit) runUpdateToCanary(t *testing.T) models.UpdateResult {
 	kit.forgeStore.resetTracking()
 	kit.projectStore.resetTracking()
 	kit.callOrder = nil
+	// Only the Undeploy count starts again: scripted deployErrors count the install's Deploy too.
+	kit.deployService.undeployCalls = 0
 	return result
 }
 
