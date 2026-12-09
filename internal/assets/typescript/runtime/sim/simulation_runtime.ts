@@ -8,11 +8,13 @@ import type { Clock } from "../clock.ts";
 import { createFixtureConnectorClient } from "../connector_client.ts";
 import type { ConnectorClient, ConnectorFixtureFile } from "../connector_client.ts";
 import { EffectGate } from "../effect_gate.ts";
+import type { EffectRequest } from "../effect_gate.ts";
 import { IdempotencyStore, simulationIdempotencyStorePath } from "../idempotency_store.ts";
 import { simulationLedgerPath } from "../ledger.ts";
 import { createFixtureLlmClient } from "../llm_client.ts";
 import type { LlmClient, LlmResponse } from "../llm_client.ts";
-import type { RuntimePaths, SimulationRuntime } from "./simulation_types.ts";
+import { buildSimulatedResult } from "./simulated_result.ts";
+import type { OutputSchemas, RuntimePaths, SharedSimulationParts, SimulationRuntime } from "./simulation_types.ts";
 
 // simulateMode is the only effect gate mode a simulation uses.
 const simulateMode = "simulate";
@@ -36,16 +38,29 @@ export function runtimePaths(projectDirectory: string, runId: string): RuntimePa
   };
 }
 
-/** Builds a fresh runtime for one attempt: the idempotency store is read back from disk every time. */
-export function createSimulationRuntime(paths: RuntimePaths, clock: Clock): SimulationRuntime {
+/** Builds a fresh runtime for one attempt: the idempotency store is read back from disk every time. The connector
+ * comes from the simulation's shared parts (one per simulation); without them it is a new fixture connector. */
+export function createSimulationRuntime(
+  paths: RuntimePaths,
+  clock: Clock,
+  shared: SharedSimulationParts = createSharedSimulationParts(paths.fixturesDirectory, {}),
+): SimulationRuntime {
   const now = (): Date => clock.now();
+  // A simulated write answers like the writing node's output schema, so a later node can bind its fields.
+  const simulateResult = (request: EffectRequest): unknown => buildSimulatedResult(request, shared.outputSchemas, clock.now());
   return {
-    effectGate: new EffectGate({ mode: simulateMode, now, ledgerPath: paths.ledgerFile }),
+    effectGate: new EffectGate({ mode: simulateMode, now, ledgerPath: paths.ledgerFile, simulateResult }),
     idempotencyStore: new IdempotencyStore(paths.idempotencyFile, now),
-    connectorClient: loadFixtureConnectorClient(paths.fixturesDirectory),
+    connectorClient: shared.connectorClient,
     llm: loadFixtureLlmClient(paths.fixturesDirectory),
     traceFile: paths.traceFile,
   };
+}
+
+/** Builds what every attempt of one simulation shares: one fixture connector from <fixtures>/connector_responses.json,
+ * whose recorded answers advance across fires, and the output schemas of the generated project. */
+export function createSharedSimulationParts(fixturesDirectory: string, outputSchemas: OutputSchemas): SharedSimulationParts {
+  return { connectorClient: loadFixtureConnectorClient(fixturesDirectory), outputSchemas };
 }
 
 /** Builds the S26 fixture LLM client from <fixtures>/llm_responses.json; a missing file means no responses. */

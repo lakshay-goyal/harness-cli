@@ -16,7 +16,8 @@ import type { FaultInjector } from "./fault_injector.ts";
 import { emptyFaultPlan, maxSeed, readFaultPlanFile } from "./fault_plan.ts";
 import { wrapRuntimeForFaults } from "./faulting_clients.ts";
 import { SimulatedKillError, SimulationError, messageOfFailure, quoteUserValue } from "./simulation_errors.ts";
-import { createSimulationRuntime, runtimePaths } from "./simulation_runtime.ts";
+import { loadOutputSchemas } from "./simulated_result.ts";
+import { createSharedSimulationParts, createSimulationRuntime, runtimePaths } from "./simulation_runtime.ts";
 import { createTranscriptWriter } from "./transcript.ts";
 import type { TranscriptWriter } from "./transcript.ts";
 import type {
@@ -25,7 +26,9 @@ import type {
   FireFailure,
   FireFailureReason,
   LedgerStats,
+  OutputSchemas,
   RuntimePaths,
+  SharedSimulationParts,
   SimulationOptions,
   SimulationResult,
   SimulationRunContext,
@@ -352,7 +355,10 @@ interface SimulationRun {
   plannedFires: number;
   clock: VirtualClock;
   transcript: TranscriptWriter;
-  createRuntime: (paths: RuntimePaths, clock: VirtualClock) => SimulationRuntime;
+  createRuntime: (paths: RuntimePaths, clock: VirtualClock, shared: SharedSimulationParts) => SimulationRuntime;
+  // outputSchemas shape the fake result of a simulated write; sharedParts is built on the first attempt and reused.
+  outputSchemas: OutputSchemas;
+  sharedParts: SharedSimulationParts | undefined;
   // outputError is the first failed transcript write, even one the workflow caught; it stops the run.
   outputError: unknown;
   firesSucceeded: number;
@@ -383,15 +389,16 @@ interface AttemptResult {
 
 /** Runs the workflow over the window and writes the run's files; throws SimulationError for refused input. */
 export async function runSimulation(options: SimulationOptions): Promise<SimulationResult> {
-  // 1. Check the input and plan the fires: every refusal happens here, before anything is written.
+  // 1. Check the input, plan the fires and read the output schemas: every refusal happens here, before anything is written.
   requireValidOptions(options);
   const end = new Date(options.start.getTime() + options.windowMilliseconds);
   const fireTimes = planFireTimes(options.workflow.trigger, options.start, end);
+  const outputSchemas = await loadOutputSchemas(options.projectDirectory);
   // 2. Create the run folder; an existing one is refused and left as it is.
   const paths = runtimePaths(options.projectDirectory, options.runId);
   createRunDirectory(paths.runDirectory, options.runId);
   // 3. Start the one virtual clock and the transcript.
-  const run = startRun(options, paths, end, fireTimes.length);
+  const run = startRun(options, paths, end, fireTimes.length, outputSchemas);
   try {
     // 4. Record the start, then run the fires one after another in scheduled order.
     recordEvent(run, simulationStartedEvent(run));
@@ -467,7 +474,7 @@ function hasErrorCode(error: unknown, code: string): boolean {
 }
 
 // startRun builds the state of a new run: the clock starts at the window start.
-function startRun(options: SimulationOptions, paths: RuntimePaths, end: Date, plannedFires: number): SimulationRun {
+function startRun(options: SimulationOptions, paths: RuntimePaths, end: Date, plannedFires: number, outputSchemas: OutputSchemas): SimulationRun {
   const clock = new VirtualClock(options.start);
   return {
     options,
@@ -477,6 +484,8 @@ function startRun(options: SimulationOptions, paths: RuntimePaths, end: Date, pl
     clock,
     transcript: createTranscriptWriter(join(paths.runDirectory, "transcript.jsonl"), () => clock.now()),
     createRuntime: options.createRuntime ?? createSimulationRuntime,
+    outputSchemas,
+    sharedParts: undefined,
     outputError: undefined,
     firesSucceeded: 0,
     failures: [],
@@ -562,7 +571,7 @@ async function runFireAttempt(run: SimulationRun, fireAttempt: FireAttempt): Pro
   let failure: FailureDetails | undefined;
   let thrown: unknown = undefined;
   try {
-    const runtime = wrapRuntimeForFaults(run.createRuntime(run.paths, run.clock), injector);
+    const runtime = wrapRuntimeForFaults(run.createRuntime(run.paths, run.clock, sharedPartsOf(run)), injector);
     const outcome = await run.options.workflow.runOnce(buildContext(run, fireAttempt, runtime, injector));
     failure = classifyResult(outcome);
   } catch (error) {
@@ -576,6 +585,16 @@ async function runFireAttempt(run: SimulationRun, fireAttempt: FireAttempt): Pro
   }
   // 4. A killed attempt is restarted, whatever runOnce returned or threw.
   return { killError: killErrorOf(injector, thrown), failure };
+}
+
+// sharedPartsOf builds the run's shared parts on the first attempt and returns the same ones on every later attempt,
+// so the one fixture connector's recorded answers advance across fires (S53 integration fix). It is called inside the
+// attempt, so a broken connector_responses.json still fails each fire instead of the whole run.
+function sharedPartsOf(run: SimulationRun): SharedSimulationParts {
+  if (run.sharedParts === undefined) {
+    run.sharedParts = createSharedSimulationParts(run.paths.fixturesDirectory, run.outputSchemas);
+  }
+  return run.sharedParts;
 }
 
 // keepRuntimeWriteFailure keeps a failed S27 write to a file in the run folder (ledger.jsonl, idempotency.jsonl) as the
