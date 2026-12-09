@@ -67,6 +67,7 @@ type LayerResult struct {
 	Criteria            []CriterionResult `json:"criteria,omitempty"`   // L4
 	Notes               []string          `json:"notes,omitempty"`
 	JudgeHumanAgreement *float64          `json:"judge_human_agreement,omitempty"` // L4
+	Failures            []CheckFailure    `json:"failures,omitempty"`              // layer-level failures (S54: L0 lint errors, <layer>_not_run)
 }
 
 // NodeResult is the L1 result of one workflow node. Metric values are text ("0.92", "9/9", "true").
