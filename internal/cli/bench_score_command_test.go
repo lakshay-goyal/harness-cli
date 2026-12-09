@@ -132,6 +132,21 @@ func TestBenchScoreCommandPrintsScorecard(t *testing.T) {
 			t.Errorf("expected 'Citation support: not run', got:\n%s", result.Stdout)
 		}
 	})
+	t.Run("a task without oracle checks prints oracle n/a", func(t *testing.T) {
+		scorecard := benchScoreCommandExampleScorecard()
+		scorecard.Tasks[0].OracleChecks = benchScoreCommandRate(0, 0)
+		scorecard.Tasks[0].OracleSuccess = false
+		fakeService := &benchScoreCommandFakeService{scorecard: scorecard}
+
+		result := runCommandForTest(t, newBenchScoreCommand(fakeService), "", "runs/r1")
+
+		if result.ExitCode != 0 {
+			t.Fatalf("expected exit 0, got %d (%s)", result.ExitCode, result.Stderr)
+		}
+		if !strings.Contains(result.Stdout, "verified yes · oracle n/a · false pass no") {
+			t.Errorf("expected 'oracle n/a' for a task without checks, got:\n%s", result.Stdout)
+		}
+	})
 	t.Run("a service error is returned with its exit code and nothing is printed", func(t *testing.T) {
 		fakeService := &benchScoreCommandFakeService{err: apperrors.NewErrScorecardTaskNotFound("ghost")}
 
@@ -170,6 +185,26 @@ func TestBenchScoreCommandWithheldHeadlineExitsBlocked(t *testing.T) {
 		}
 		if strings.Count(result.Stderr, "Error:") != 1 || !strings.Contains(result.Stderr, "no headline published") {
 			t.Errorf("expected one Error: line naming the blocked task, got %q", result.Stderr)
+		}
+	})
+	t.Run("two blocked tasks use the plural form", func(t *testing.T) {
+		scorecard := &models.Scorecard{
+			SchemaVersion: models.CurrentScorecardSchemaVersion, RunDirectory: "runs/r1", CitationCheck: models.ScorecardCitationCheckRun,
+			Tasks: []models.ScorecardTask{
+				{TaskID: "task-a", Status: models.ScorecardTaskInfraBlocked, BlockedReason: "no_events"},
+				{TaskID: "task-b", Status: models.ScorecardTaskInfraBlocked, BlockedReason: "no_project_state"},
+			},
+			BlockedTaskIDs: []string{"task-a", "task-b"},
+		}
+		fakeService := &benchScoreCommandFakeService{scorecard: scorecard}
+
+		result := runCommandForTest(t, newBenchScoreCommand(fakeService), "", "runs/r1")
+
+		if result.ExitCode != apperrors.ExitCodeBlocked {
+			t.Errorf("expected exit 7, got %d", result.ExitCode)
+		}
+		if !strings.Contains(result.Stdout, "Headline withheld: 2 tasks blocked by infrastructure (fail-closed).\n") {
+			t.Errorf("expected the plural withheld line, got:\n%s", result.Stdout)
 		}
 	})
 	t.Run("the wrong number of arguments", func(t *testing.T) {

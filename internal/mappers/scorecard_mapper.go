@@ -5,8 +5,8 @@ import (
 	"harness_cli/internal/models"
 )
 
-// secondsPerMinute turns a wall time in seconds into minutes.
-const secondsPerMinute = 60
+// scorecardMapperSecondsPerMinute turns a wall time in seconds into minutes.
+const scorecardMapperSecondsPerMinute = 60
 
 // ToScorecardDTO copies a scorecard into its printed shape (counts scored and blocked rows; no I/O).
 func ToScorecardDTO(scorecard *models.Scorecard) dtos.ScorecardDTO {
@@ -51,7 +51,7 @@ func toScorecardTaskDTO(task models.ScorecardTask) dtos.ScorecardTaskDTO {
 		WithinLatencyTarget:  task.WithinLatencyTarget,
 		OracleFailedCheckIDs: task.OracleFailedCheckIDs,
 		CostUSD:              task.CostUSD,
-		WallMinutes:          task.WallSeconds / secondsPerMinute,
+		WallMinutes:          task.WallSeconds / scorecardMapperSecondsPerMinute,
 	}
 }
 

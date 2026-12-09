@@ -86,7 +86,7 @@ func findEvidenceBlockedReason(task *models.BenchTask, evidence *scorecardTaskEv
 	if evidence.simulationRun == nil {
 		return findMissingSimulationReason(task, evidence)
 	}
-	return findSimulationBlockedReason(task, evidence.simulationRun)
+	return findSimulationBlockedReason(task, evidence)
 }
 
 // findRunningPhase returns the first pipeline phase whose status is running, or "".
@@ -109,7 +109,9 @@ func findMissingSimulationReason(task *models.BenchTask, evidence *scorecardTask
 }
 
 // findSimulationBlockedReason checks the latest simulation run: infra error, window and time zone.
-func findSimulationBlockedReason(task *models.BenchTask, run *models.SimulationRun) string {
+// When the task has oracle checks and the time zone loads, it keeps the location on the evidence for scoring.
+func findSimulationBlockedReason(task *models.BenchTask, evidence *scorecardTaskEvidence) string {
+	run := evidence.simulationRun
 	if run.Layer.Status == models.CheckStatusErrorInfra {
 		return ScorecardBlockedSimulationInfraError
 	}
@@ -119,8 +121,10 @@ func findSimulationBlockedReason(task *models.BenchTask, run *models.SimulationR
 	if task.StateOracle.Window != "" && task.StateOracle.Window != run.Window {
 		return ScorecardBlockedOracleWindowMismatch
 	}
-	if _, err := time.LoadLocation(run.TimeZone); err != nil {
+	location, err := time.LoadLocation(run.TimeZone)
+	if err != nil {
 		return ScorecardBlockedSimulationTimeZone
 	}
+	evidence.simulationLocation = location
 	return ""
 }

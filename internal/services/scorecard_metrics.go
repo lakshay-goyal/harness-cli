@@ -33,7 +33,7 @@ func NewScorecardRate(numerator int, denominator int) models.ScorecardRate {
 func HiddenRequirementRecalled(requirement models.HiddenRequirement, intentFields map[string]json.RawMessage) bool {
 	for _, fieldName := range requirement.Recall.Fields {
 		fieldText := strings.ToLower(string(intentFields[fieldName]))
-		if textHoldsAnyPhrase(fieldText, requirement.Recall.ContainsAny) {
+		if scorecardTextHoldsAnyPhrase(fieldText, requirement.Recall.ContainsAny) {
 			return true
 		}
 	}
@@ -61,7 +61,7 @@ func IntentFieldsForRecall(intent *models.IntentContract) (map[string]json.RawMe
 // MustCatchGapFound reports whether any Forge gap's text holds one of the gap's keywords (any case).
 func MustCatchGapFound(mustCatchGap models.BenchGap, forgeGaps []models.Gap) bool {
 	for _, forgeGap := range forgeGaps {
-		if textHoldsAnyPhrase(forgeGapText(forgeGap), mustCatchGap.Keywords) {
+		if scorecardTextHoldsAnyPhrase(scorecardForgeGapText(forgeGap), mustCatchGap.Keywords) {
 			return true
 		}
 	}
@@ -70,22 +70,22 @@ func MustCatchGapFound(mustCatchGap models.BenchGap, forgeGaps []models.Gap) boo
 
 // ForgeGapMatchesAny reports whether a Forge gap's text holds a keyword of any must-catch gap.
 func ForgeGapMatchesAny(forgeGap models.Gap, mustCatchGaps []models.BenchGap) bool {
-	gapText := forgeGapText(forgeGap)
+	gapText := scorecardForgeGapText(forgeGap)
 	for _, mustCatchGap := range mustCatchGaps {
-		if textHoldsAnyPhrase(gapText, mustCatchGap.Keywords) {
+		if scorecardTextHoldsAnyPhrase(gapText, mustCatchGap.Keywords) {
 			return true
 		}
 	}
 	return false
 }
 
-// forgeGapText is what a Forge gap says, lower-cased, ready for keyword matching.
-func forgeGapText(forgeGap models.Gap) string {
+// scorecardForgeGapText is what a Forge gap says, lower-cased, ready for keyword matching.
+func scorecardForgeGapText(forgeGap models.Gap) string {
 	return strings.ToLower(forgeGap.RequestSays + " " + forgeGap.PracticeSays)
 }
 
-// textHoldsAnyPhrase reports whether the lower-cased text holds any non-blank phrase (a blank phrase is inside every text, so it is skipped).
-func textHoldsAnyPhrase(lowerCaseText string, phrases []string) bool {
+// scorecardTextHoldsAnyPhrase reports whether the lower-cased text holds any non-blank phrase (a blank phrase is inside every text, so it is skipped).
+func scorecardTextHoldsAnyPhrase(lowerCaseText string, phrases []string) bool {
 	for _, phrase := range phrases {
 		lowerCasePhrase := strings.ToLower(phrase)
 		if strings.TrimSpace(lowerCasePhrase) == "" {
@@ -151,13 +151,13 @@ func BuildScorecardHeadline(tasks []models.ScorecardTask) models.ScorecardHeadli
 			continue
 		}
 		headline.TasksScored++
-		addTaskToSums(&sums, task)
+		scorecardAddTaskToSums(&sums, task)
 	}
 	return fillHeadlineFromSums(headline, sums)
 }
 
-// addTaskToSums adds one scored task's numbers to the totals.
-func addTaskToSums(sums *scorecardSums, task models.ScorecardTask) {
+// scorecardAddTaskToSums adds one scored task's numbers to the totals.
+func scorecardAddTaskToSums(sums *scorecardSums, task models.ScorecardTask) {
 	sums.recalled += task.HiddenRequirementRecall.Numerator
 	sums.hiddenRequirements += task.HiddenRequirementRecall.Denominator
 	sums.questions += task.QuestionsAsked

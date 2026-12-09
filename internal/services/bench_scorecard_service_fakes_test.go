@@ -2,6 +2,7 @@ package services
 
 import (
 	"context"
+	"errors"
 	"io/fs"
 	"math"
 	"path/filepath"
@@ -22,10 +23,14 @@ type scorecardTestTaskRepository struct {
 	tasks         map[string]*models.BenchTask
 	findErrors    map[string]error
 	findCalls     []string
+	listError     error
 }
 
 // ListTaskIDs returns the prepared ids in the order they were added.
 func (repository *scorecardTestTaskRepository) ListTaskIDs() ([]string, error) {
+	if repository.listError != nil {
+		return nil, repository.listError
+	}
 	return repository.listedTaskIDs, nil
 }
 
@@ -265,4 +270,14 @@ func scorecardTestRequireBlockedRow(t *testing.T, row models.ScorecardTask, expe
 	if hasMetrics {
 		t.Errorf("a blocked row must not carry metrics, got %+v", row)
 	}
+}
+
+// scorecardTestExistsFailingStore is a FileStore whose FileExists always fails.
+type scorecardTestExistsFailingStore struct {
+	storage.FileStore
+}
+
+// FileExists fails like a folder without the right to look inside.
+func (store scorecardTestExistsFailingStore) FileExists(relativePath string) (bool, error) {
+	return false, errors.New("permission denied")
 }

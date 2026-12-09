@@ -33,3 +33,13 @@ Reads `<run-dir>/<task-id>/workspace/.forge/` only. Writes nothing.
 ## How to try it
 Unit level: `go test ./internal/services/ ./internal/mappers/ ./internal/cli/ -run 'Scorecard|ScoreRun|BenchScore'`.
 End to end needs S68's wiring.
+
+## Decisions taken
+- Step helpers of spec §4.3 were renamed or inlined: `validateScoreRunRequest` is `guardScoreRunRequest`, `resolveTaskIDs` is `resolveScorecardTaskIDs`,
+  `loadBenchTask` is inlined in `scoreOneTask`, `classifyTask` is `findEvidenceBlockedReason`, `checkOracle` is `scoreOracle`.
+- `ErrScorecardInternal` has the extra reason `list_tasks` (the task set cannot be listed; exit 1). R03 only names `load_task`.
+- The oracle window mismatch and the time-zone block apply only to tasks that have oracle checks. A task without checks is scored even when its run window or zone is odd.
+- A task without oracle checks prints `oracle n/a` in the task row (spec §4.6 says `n/d` only for rates; this is a flag, not a rate).
+- Failures that are not the user's fault (`list_tasks`, `load_task`) are logged with `logger.Error` before they are returned. Each unreadable artifact logs one Warn line with the task id, the file label and the error, never file contents.
+- The run's time-zone location is loaded once by the guards and kept on the evidence, so scoring has no time-zone error path.
+- New package-level names carry the domain prefix (`scorecard…`, `benchScore…`) so parallel wave-8 specs cannot clash.

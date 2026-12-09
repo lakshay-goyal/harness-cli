@@ -76,6 +76,11 @@ type scorecardTaskEvidence struct {
 	report        *models.VerifyReport
 	simulationRun *models.SimulationRun
 	ledger        []models.LedgerEntry
+	// simulationLocation is the run's time zone, set once the guards have checked that it loads.
+	simulationLocation *time.Location
+	// unreadableFileName and unreadableError say which artifact could not be read and why (for the log only).
+	unreadableFileName string
+	unreadableError    error
 }
 
 // scorecardVariantLetters are the variant letters Forge can emit.
@@ -89,7 +94,7 @@ func (service *benchScorecardService) ScoreRun(ctx context.Context, request Scor
 	}
 	// 2. Open the task set and decide which tasks to score, in which order.
 	taskRepository := service.dependencies.OpenBenchTasks(request.TasksDirectory)
-	taskIDs, err := resolveScorecardTaskIDs(taskRepository, request)
+	taskIDs, err := service.resolveScorecardTaskIDs(taskRepository, request)
 	if err != nil {
 		return nil, err
 	}
@@ -113,12 +118,13 @@ func (service *benchScorecardService) ScoreRun(ctx context.Context, request Scor
 }
 
 // resolveScorecardTaskIDs returns the given ids, or every id of the task set when none were given (R02).
-func resolveScorecardTaskIDs(taskRepository repositories.BenchTaskRepository, request ScoreRunRequest) ([]string, error) {
+func (service *benchScorecardService) resolveScorecardTaskIDs(taskRepository repositories.BenchTaskRepository, request ScoreRunRequest) ([]string, error) {
 	if len(request.TaskIDs) > 0 {
 		return request.TaskIDs, nil
 	}
 	taskIDs, err := taskRepository.ListTaskIDs()
 	if err != nil {
+		service.logger.Error("scoring failed", "reason", "list_tasks", "error", err)
 		return nil, apperrors.NewErrScorecardInternal("list_tasks", err)
 	}
 	return taskIDs, nil
@@ -126,22 +132,27 @@ func resolveScorecardTaskIDs(taskRepository repositories.BenchTaskRepository, re
 
 // scoreOneTask loads one task, reads its artifacts, and returns its row: scored or infra-blocked.
 func (service *benchScorecardService) scoreOneTask(ctx context.Context, taskRepository repositories.BenchTaskRepository, request ScoreRunRequest, taskID string) (models.ScorecardTask, error) {
+	// 1. Load the task definition.
 	task, err := taskRepository.FindTask(taskID)
 	if err != nil {
-		return models.ScorecardTask{}, scorecardTaskLoadError(taskID, err)
+		return models.ScorecardTask{}, service.logTaskLoadError(taskID, err)
 	}
-	// The runner's own report of an infra problem wins; the artifacts are not even opened.
+	// 2. The runner's own report of an infra problem wins; the artifacts are not even opened.
 	if runnerReason := findRunnerBlockedReason(request, taskID); runnerReason != "" {
-		return service.logTaskRow(blockedScorecardRow(task, runnerReason)), nil
+		return service.logTaskRow(newScorecardRow(task, models.ScorecardTaskInfraBlocked, runnerReason)), nil
 	}
+	// 3. Read the artifacts of the task.
 	forgeDirectory := scorecardForgeDirectory(request.RunDirectory, taskID)
 	evidence, blockedReason := service.loadTaskEvidence(service.dependencies.OpenTaskArtifacts(forgeDirectory))
+	service.logUnreadableArtifact(task.ID, evidence)
+	// 4. Look for an infra problem in what was read.
 	if blockedReason == "" {
 		blockedReason = findEvidenceBlockedReason(task, evidence)
 	}
 	if blockedReason != "" {
-		return service.logTaskRow(blockedScorecardRow(task, blockedReason)), nil
+		return service.logTaskRow(newScorecardRow(task, models.ScorecardTaskInfraBlocked, blockedReason)), nil
 	}
+	// 5. Score the task.
 	taskRow, err := service.scoreTask(ctx, request, task, evidence)
 	if err != nil {
 		return models.ScorecardTask{}, err
@@ -149,13 +160,31 @@ func (service *benchScorecardService) scoreOneTask(ctx context.Context, taskRepo
 	return service.logTaskRow(taskRow), nil
 }
 
-// blockedScorecardRow is the row of an infra-blocked task: identity and reason only, no metrics.
-func blockedScorecardRow(task *models.BenchTask, blockedReason string) models.ScorecardTask {
+// logTaskLoadError maps the error of FindTask to its typed error, and logs it when it is not the user's fault.
+func (service *benchScorecardService) logTaskLoadError(taskID string, loadError error) error {
+	typedError := scorecardTaskLoadError(taskID, loadError)
+	var internalError *apperrors.ErrScorecardInternal
+	if errors.As(typedError, &internalError) {
+		service.logger.Error("scoring failed", "reason", "load_task", "task_id", taskID, "error", loadError)
+	}
+	return typedError
+}
+
+// logUnreadableArtifact logs one warning for the artifact that could not be read (task id, file label and error; no file contents).
+func (service *benchScorecardService) logUnreadableArtifact(taskID string, evidence *scorecardTaskEvidence) {
+	if evidence.unreadableError == nil {
+		return
+	}
+	service.logger.Warn("unreadable artifact", "task_id", taskID, "file", evidence.unreadableFileName, "error", evidence.unreadableError)
+}
+
+// newScorecardRow is a row with the task's identity, a status and no metrics yet.
+func newScorecardRow(task *models.BenchTask, status string, blockedReason string) models.ScorecardTask {
 	return models.ScorecardTask{
 		TaskID:                 task.ID,
 		Category:               task.Category,
 		Difficulty:             task.Difficulty,
-		Status:                 models.ScorecardTaskInfraBlocked,
+		Status:                 status,
 		BlockedReason:          blockedReason,
 		RecalledRequirementIDs: []string{},
 		FoundGapIDs:            []string{},
@@ -203,22 +232,41 @@ func (service *benchScorecardService) logScorecard(scorecard *models.Scorecard) 
 }
 
 // loadTaskEvidence reads every artifact of one task. It returns a blocked reason when one is missing or unreadable (R05).
+// The evidence is never nil: when an artifact is unreadable it says which one and why.
 func (service *benchScorecardService) loadTaskEvidence(artifacts ScorecardTaskArtifacts) (*scorecardTaskEvidence, string) {
 	evidence := &scorecardTaskEvidence{}
-	loadSteps := []func(ScorecardTaskArtifacts, *scorecardTaskEvidence) string{
-		loadStateEvidence, loadIntentEvidence, loadEventEvidence, loadGapEvidence,
-		loadClaimEvidence, loadVariantEvidence, loadReportEvidence, loadSimulationEvidence,
+	if blockedReason := loadStateEvidence(artifacts, evidence); blockedReason != "" {
+		return evidence, blockedReason
 	}
-	for _, loadStep := range loadSteps {
-		if blockedReason := loadStep(artifacts, evidence); blockedReason != "" {
-			return nil, blockedReason
-		}
+	if blockedReason := loadIntentEvidence(artifacts, evidence); blockedReason != "" {
+		return evidence, blockedReason
+	}
+	if blockedReason := loadEventEvidence(artifacts, evidence); blockedReason != "" {
+		return evidence, blockedReason
+	}
+	if blockedReason := loadGapEvidence(artifacts, evidence); blockedReason != "" {
+		return evidence, blockedReason
+	}
+	if blockedReason := loadClaimEvidence(artifacts, evidence); blockedReason != "" {
+		return evidence, blockedReason
+	}
+	if blockedReason := loadVariantEvidence(artifacts, evidence); blockedReason != "" {
+		return evidence, blockedReason
+	}
+	if blockedReason := loadReportEvidence(artifacts, evidence); blockedReason != "" {
+		return evidence, blockedReason
+	}
+	if blockedReason := loadSimulationEvidence(artifacts, evidence); blockedReason != "" {
+		return evidence, blockedReason
 	}
 	return evidence, ""
 }
 
-// unreadableReason builds the blocked reason of a file that exists but cannot be read.
-func unreadableReason(fileName string) string {
+// scorecardUnreadableReason builds the blocked reason of a file that exists but cannot be read.
+// It keeps the file label and the cause on the evidence so the caller can log them.
+func scorecardUnreadableReason(evidence *scorecardTaskEvidence, fileName string, readError error) string {
+	evidence.unreadableFileName = fileName
+	evidence.unreadableError = readError
 	return ScorecardBlockedUnreadablePrefix + fileName
 }
 
@@ -226,14 +274,14 @@ func unreadableReason(fileName string) string {
 func loadStateEvidence(artifacts ScorecardTaskArtifacts, evidence *scorecardTaskEvidence) string {
 	stateExists, err := artifacts.ProjectRepository.ProjectStateExists()
 	if err != nil {
-		return unreadableReason("state.json")
+		return scorecardUnreadableReason(evidence, "state.json", err)
 	}
 	if !stateExists {
 		return ScorecardBlockedNoProjectState
 	}
 	state, err := artifacts.ProjectRepository.FindProjectState()
 	if err != nil {
-		return unreadableReason("state.json")
+		return scorecardUnreadableReason(evidence, "state.json", err)
 	}
 	evidence.state = state
 	return ""
@@ -245,11 +293,11 @@ func loadIntentEvidence(artifacts ScorecardTaskArtifacts, evidence *scorecardTas
 	if errors.Is(err, fs.ErrNotExist) {
 		intent = nil
 	} else if err != nil {
-		return unreadableReason("intent.yaml")
+		return scorecardUnreadableReason(evidence, "intent.yaml", err)
 	}
 	intentFields, err := IntentFieldsForRecall(intent)
 	if err != nil {
-		return unreadableReason("intent.yaml")
+		return scorecardUnreadableReason(evidence, "intent.yaml", err)
 	}
 	evidence.intentFields = intentFields
 	return ""
@@ -259,7 +307,7 @@ func loadIntentEvidence(artifacts ScorecardTaskArtifacts, evidence *scorecardTas
 func loadEventEvidence(artifacts ScorecardTaskArtifacts, evidence *scorecardTaskEvidence) string {
 	events, err := artifacts.EventRepository.ListEvents()
 	if err != nil {
-		return unreadableReason("events.jsonl")
+		return scorecardUnreadableReason(evidence, "events.jsonl", err)
 	}
 	evidence.events = events
 	return ""
@@ -272,7 +320,7 @@ func loadGapEvidence(artifacts ScorecardTaskArtifacts, evidence *scorecardTaskEv
 		return ""
 	}
 	if err != nil {
-		return unreadableReason("research/gaps.json")
+		return scorecardUnreadableReason(evidence, "research/gaps.json", err)
 	}
 	evidence.forgeGaps = gapList.Gaps
 	return ""
@@ -282,7 +330,7 @@ func loadGapEvidence(artifacts ScorecardTaskArtifacts, evidence *scorecardTaskEv
 func loadClaimEvidence(artifacts ScorecardTaskArtifacts, evidence *scorecardTaskEvidence) string {
 	claims, err := artifacts.ResearchRepository.FindClaims()
 	if err != nil {
-		return unreadableReason("research/claims.jsonl")
+		return scorecardUnreadableReason(evidence, "research/claims.jsonl", err)
 	}
 	evidence.claims = claims
 	return ""
@@ -291,9 +339,9 @@ func loadClaimEvidence(artifacts ScorecardTaskArtifacts, evidence *scorecardTask
 // loadVariantEvidence reads variants a, b and c. A variant without variant.json was never emitted.
 func loadVariantEvidence(artifacts ScorecardTaskArtifacts, evidence *scorecardTaskEvidence) string {
 	for _, letter := range scorecardVariantLetters {
-		variantEvidence, isEmitted, err := loadOneVariant(artifacts.VariantRepository, letter)
+		variantEvidence, isEmitted, err := scorecardLoadOneVariant(artifacts.VariantRepository, letter)
 		if err != nil {
-			return unreadableReason("variants/" + letter)
+			return scorecardUnreadableReason(evidence, "variants/"+letter, err)
 		}
 		if isEmitted {
 			evidence.variants = append(evidence.variants, variantEvidence)
@@ -302,8 +350,8 @@ func loadVariantEvidence(artifacts ScorecardTaskArtifacts, evidence *scorecardTa
 	return ""
 }
 
-// loadOneVariant reads variant.json and lint.json of one letter. A missing lint.json means the lint did not pass.
-func loadOneVariant(variantRepository repositories.VariantRepository, letter string) (scorecardVariantEvidence, bool, error) {
+// scorecardLoadOneVariant reads variant.json and lint.json of one letter. A missing lint.json means the lint did not pass.
+func scorecardLoadOneVariant(variantRepository repositories.VariantRepository, letter string) (scorecardVariantEvidence, bool, error) {
 	record, err := variantRepository.FindVariantRecord(letter)
 	if errors.Is(err, fs.ErrNotExist) {
 		return scorecardVariantEvidence{}, false, nil
@@ -328,7 +376,7 @@ func loadReportEvidence(artifacts ScorecardTaskArtifacts, evidence *scorecardTas
 		return ""
 	}
 	if err != nil {
-		return unreadableReason("reports")
+		return scorecardUnreadableReason(evidence, "reports", err)
 	}
 	evidence.report = report
 	return ""
@@ -341,11 +389,11 @@ func loadSimulationEvidence(artifacts ScorecardTaskArtifacts, evidence *scorecar
 		return ""
 	}
 	if err != nil {
-		return unreadableReason("sim")
+		return scorecardUnreadableReason(evidence, "sim", err)
 	}
 	outputs, err := artifacts.SimulationRepository.FindOutputs(run.RunID)
 	if err != nil {
-		return unreadableReason("sim")
+		return scorecardUnreadableReason(evidence, "sim", err)
 	}
 	evidence.simulationRun = run
 	evidence.ledger = outputs.Ledger
@@ -360,8 +408,7 @@ func scorecardForgeDirectory(runDirectory string, taskID string) string {
 // scoreTask fills every metric of one task whose evidence is complete (R06-R14).
 func (service *benchScorecardService) scoreTask(ctx context.Context, request ScoreRunRequest, task *models.BenchTask, evidence *scorecardTaskEvidence) (models.ScorecardTask, error) {
 	// 1. Identity and the simple counts.
-	taskRow := blockedScorecardRow(task, "")
-	taskRow.Status = models.ScorecardTaskScored
+	taskRow := newScorecardRow(task, models.ScorecardTaskScored, "")
 	taskRow.QuestionsAsked = CountQuestionEvents(evidence.events)
 	taskRow.CostUSD = evidence.state.BuildCostUSD
 	// 2. What the persona hoped for, and what Forge's gaps caught.
@@ -377,7 +424,7 @@ func (service *benchScorecardService) scoreTask(ctx context.Context, request Sco
 		taskRow.CitationSupport = citationRate
 	}
 	// 4. Did Forge verify, and does the real ledger agree?
-	taskRow.VerifyVerdict = verdictOfReport(evidence.report)
+	taskRow.VerifyVerdict = scorecardVerdictOfReport(evidence.report)
 	taskRow.Verified = IsForgeVerified(evidence.report)
 	if err := scoreOracle(&taskRow, task, evidence); err != nil {
 		return models.ScorecardTask{}, err
@@ -390,8 +437,8 @@ func (service *benchScorecardService) scoreTask(ctx context.Context, request Sco
 	return taskRow, nil
 }
 
-// verdictOfReport returns the verdict of a report, or "" when there is none.
-func verdictOfReport(report *models.VerifyReport) string {
+// scorecardVerdictOfReport returns the verdict of a report, or "" when there is none.
+func scorecardVerdictOfReport(report *models.VerifyReport) string {
 	if report == nil {
 		return ""
 	}
@@ -462,15 +509,15 @@ func (service *benchScorecardService) checkCitations(ctx context.Context, claims
 			return models.ScorecardRate{}, err
 		}
 		checkedCount++
-		if anySourceSupports(claimCheck.Sources) {
+		if scorecardAnySourceSupports(claimCheck.Sources) {
 			supportedCount++
 		}
 	}
 	return NewScorecardRate(supportedCount, checkedCount), nil
 }
 
-// anySourceSupports reports whether at least one source has the outcome "supported".
-func anySourceSupports(sources []SourceCheck) bool {
+// scorecardAnySourceSupports reports whether at least one source has the outcome "supported".
+func scorecardAnySourceSupports(sources []SourceCheck) bool {
 	for _, source := range sources {
 		if source.Outcome == SourceOutcomeSupported {
 			return true
@@ -510,17 +557,15 @@ func oracleCheckPasses(taskID string, check models.BenchOracleCheck, evidence *s
 	if run == nil {
 		return false, nil
 	}
-	location, err := time.LoadLocation(run.TimeZone)
-	if err != nil {
-		return false, apperrors.NewErrScorecardInternal("simulation_time_zone", err)
-	}
+	// The guards already blocked every task whose time zone does not load, so the location is set here.
+	location := evidence.simulationLocation
 	window := SimulationWindow{Start: run.Start, End: run.End, Location: location}
-	outcome := EvaluateLedgerRules(rules, ledgerEntriesOf(evidence.ledger, check), window)
+	outcome := EvaluateLedgerRules(rules, scorecardLedgerEntriesOf(evidence.ledger, check), window)
 	return outcome.Status == models.CheckStatusPass, nil
 }
 
-// ledgerEntriesOf keeps the ledger entries of the check's connector and operation.
-func ledgerEntriesOf(ledger []models.LedgerEntry, check models.BenchOracleCheck) []models.LedgerEntry {
+// scorecardLedgerEntriesOf keeps the ledger entries of the check's connector and operation.
+func scorecardLedgerEntriesOf(ledger []models.LedgerEntry, check models.BenchOracleCheck) []models.LedgerEntry {
 	entries := []models.LedgerEntry{}
 	for _, entry := range ledger {
 		if entry.Connector == check.Connector && entry.Operation == check.Operation {

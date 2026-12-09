@@ -71,14 +71,14 @@ func printScorecard(output io.Writer, scorecardDTO dtos.ScorecardDTO) {
 		fmt.Fprintln(output, formatScorecardTaskLine(taskDTO, scorecardDTO.CitationCheck))
 	}
 	if scorecardDTO.Headline == nil {
-		fmt.Fprintf(output, "Headline withheld: %s blocked by infrastructure (fail-closed).\n", countTasksText(scorecardDTO.BlockedCount))
+		fmt.Fprintf(output, "Headline withheld: %s blocked by infrastructure (fail-closed).\n", benchScoreCountTasksText(scorecardDTO.BlockedCount))
 		return
 	}
 	printScorecardHeadline(output, *scorecardDTO.Headline, scorecardDTO.CitationCheck)
 }
 
-// countTasksText writes "1 task" or "2 tasks".
-func countTasksText(taskCount int) string {
+// benchScoreCountTasksText writes "1 task" or "2 tasks".
+func benchScoreCountTasksText(taskCount int) string {
 	if taskCount == 1 {
 		return "1 task"
 	}
@@ -90,34 +90,34 @@ func formatScorecardTaskLine(taskDTO dtos.ScorecardTaskDTO, citationCheck string
 	if taskDTO.Status == models.ScorecardTaskInfraBlocked {
 		return fmt.Sprintf("%s: BLOCKED (%s)", taskDTO.TaskID, taskDTO.BlockedReason)
 	}
-	citationsText := "citations " + formatRatioText(taskDTO.Citations)
+	citationsText := "citations " + benchScoreRatioText(taskDTO.Citations)
 	if citationCheck == models.ScorecardCitationCheckSkipped {
 		citationsText = "citations skipped"
 	}
 	parts := []string{
-		"recall " + formatRatioText(taskDTO.Recall),
+		"recall " + benchScoreRatioText(taskDTO.Recall),
 		fmt.Sprintf("questions %d", taskDTO.QuestionsAsked),
-		"gaps found " + formatRatioText(taskDTO.GapRecall),
-		"gap precision " + formatRatioText(taskDTO.GapPrecision),
+		"gaps found " + benchScoreRatioText(taskDTO.GapRecall),
+		"gap precision " + benchScoreRatioText(taskDTO.GapPrecision),
 		citationsText,
-		"spec valid " + formatRatioText(taskDTO.SpecValidity),
-		"verified " + yesNoText(taskDTO.Verified, "yes", "no"),
-		formatOracleText(taskDTO),
-		"false pass " + yesNoText(taskDTO.FalsePass, "YES", "no"),
+		"spec valid " + benchScoreRatioText(taskDTO.SpecValidity),
+		"verified " + benchScoreYesNoText(taskDTO.Verified, "yes", "no"),
+		benchScoreOracleText(taskDTO),
+		"false pass " + benchScoreYesNoText(taskDTO.FalsePass, "YES", "no"),
 		fmt.Sprintf("$%.2f", taskDTO.CostUSD),
-		formatWallTimeText(taskDTO),
+		benchScoreWallTimeText(taskDTO),
 	}
 	return taskDTO.TaskID + ": " + strings.Join(parts, " · ")
 }
 
-// formatOracleText writes "oracle 2/2 pass", "oracle 1/2 fail (O2)" or "oracle n/a" for a task without checks.
-func formatOracleText(taskDTO dtos.ScorecardTaskDTO) string {
+// benchScoreOracleText writes "oracle 2/2 pass", "oracle 1/2 fail (O2)" or "oracle n/a" for a task without checks.
+func benchScoreOracleText(taskDTO dtos.ScorecardTaskDTO) string {
 	if taskDTO.OracleChecks.Denominator == 0 {
 		return "oracle " + benchScoreNotAvailableText
 	}
-	oracleText := "oracle " + formatRatioText(taskDTO.OracleChecks) + " pass"
+	oracleText := "oracle " + benchScoreRatioText(taskDTO.OracleChecks) + " pass"
 	if !taskDTO.OracleSuccess {
-		oracleText = "oracle " + formatRatioText(taskDTO.OracleChecks) + " fail"
+		oracleText = "oracle " + benchScoreRatioText(taskDTO.OracleChecks) + " fail"
 		if len(taskDTO.OracleFailedCheckIDs) > 0 {
 			oracleText += " (" + strings.Join(taskDTO.OracleFailedCheckIDs, ", ") + ")"
 		}
@@ -125,8 +125,8 @@ func formatOracleText(taskDTO dtos.ScorecardTaskDTO) string {
 	return oracleText
 }
 
-// formatWallTimeText writes "11.5 min", plus "(over 15 min)" when the task missed the latency target.
-func formatWallTimeText(taskDTO dtos.ScorecardTaskDTO) string {
+// benchScoreWallTimeText writes "11.5 min", plus "(over 15 min)" when the task missed the latency target.
+func benchScoreWallTimeText(taskDTO dtos.ScorecardTaskDTO) string {
 	wallTimeText := fmt.Sprintf("%.1f min", taskDTO.WallMinutes)
 	if !taskDTO.WithinLatencyTarget {
 		wallTimeText += " (over " + benchScoreLatencyTargetText + ")"
@@ -134,25 +134,25 @@ func formatWallTimeText(taskDTO dtos.ScorecardTaskDTO) string {
 	return wallTimeText
 }
 
-// yesNoText picks one of two words.
-func yesNoText(isTrue bool, trueText string, falseText string) string {
+// benchScoreYesNoText picks one of two words.
+func benchScoreYesNoText(isTrue bool, trueText string, falseText string) string {
 	if isTrue {
 		return trueText
 	}
 	return falseText
 }
 
-// formatRatioText writes a rate as "n/d".
-func formatRatioText(rate dtos.ScorecardRateDTO) string {
+// benchScoreRatioText writes a rate as "n/d".
+func benchScoreRatioText(rate dtos.ScorecardRateDTO) string {
 	return fmt.Sprintf("%d/%d", rate.Numerator, rate.Denominator)
 }
 
 // formatHeadlineRateText writes a rate as "0.75 (3/4)" or "n/a (0/0)".
 func formatHeadlineRateText(rate dtos.ScorecardRateDTO) string {
 	if rate.Value == nil {
-		return fmt.Sprintf("%s (%s)", benchScoreNotAvailableText, formatRatioText(rate))
+		return fmt.Sprintf("%s (%s)", benchScoreNotAvailableText, benchScoreRatioText(rate))
 	}
-	return fmt.Sprintf("%.2f (%s)", *rate.Value, formatRatioText(rate))
+	return fmt.Sprintf("%.2f (%s)", *rate.Value, benchScoreRatioText(rate))
 }
 
 // printScorecardHeadline writes the headline lines.
