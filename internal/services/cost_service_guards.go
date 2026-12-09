@@ -12,8 +12,8 @@ import (
 	"harness_cli/internal/models"
 )
 
-// priceDateLayout is how prices_as_of is written: 2026-11-03.
-const priceDateLayout = "2006-01-02"
+// costPriceDateLayout is how prices_as_of is written: 2026-11-03.
+const costPriceDateLayout = "2006-01-02"
 
 // guardUsage refuses a usage with a blank model or a negative token count.
 func guardUsage(usage adapters.Usage) error {
@@ -79,7 +79,7 @@ func guardPriceTableHeader(priceTable models.PriceTable) error {
 	if priceTable.Currency != "USD" {
 		return apperrors.NewErrPricingTableInvalid("currency must be USD", nil)
 	}
-	if _, err := time.Parse(priceDateLayout, priceTable.PricesAsOf); err != nil {
+	if _, err := time.Parse(costPriceDateLayout, priceTable.PricesAsOf); err != nil {
 		return apperrors.NewErrPricingTableInvalid("prices_as_of must be a date like 2026-11-03", nil)
 	}
 	if priceTable.RecheckAfterDays <= 0 {
@@ -113,16 +113,16 @@ func guardPriceTableModels(priceTable models.PriceTable) error {
 
 // guardModelPriceValues checks P07: input and output prices are above 0, cache prices are 0 or more, all finite.
 func guardModelPriceValues(modelPrice models.ModelPrice) error {
-	if !isPositiveAndFinite(modelPrice.InputPerMillionUSD) {
+	if !costPriceIsPositiveAndFinite(modelPrice.InputPerMillionUSD) {
 		return apperrors.NewErrPricingTableInvalid(fmt.Sprintf("model %q: input_per_million_usd must be above 0", modelPrice.Model), nil)
 	}
-	if !isPositiveAndFinite(modelPrice.OutputPerMillionUSD) {
+	if !costPriceIsPositiveAndFinite(modelPrice.OutputPerMillionUSD) {
 		return apperrors.NewErrPricingTableInvalid(fmt.Sprintf("model %q: output_per_million_usd must be above 0", modelPrice.Model), nil)
 	}
-	if !isZeroOrMoreAndFinite(modelPrice.CacheReadPerMillionUSD) {
+	if !costPriceIsZeroOrMoreAndFinite(modelPrice.CacheReadPerMillionUSD) {
 		return apperrors.NewErrPricingTableInvalid(fmt.Sprintf("model %q: cache_read_per_million_usd must be 0 or more", modelPrice.Model), nil)
 	}
-	if !isZeroOrMoreAndFinite(modelPrice.CacheWritePerMillionUSD) {
+	if !costPriceIsZeroOrMoreAndFinite(modelPrice.CacheWritePerMillionUSD) {
 		return apperrors.NewErrPricingTableInvalid(fmt.Sprintf("model %q: cache_write_per_million_usd must be 0 or more", modelPrice.Model), nil)
 	}
 	return nil
@@ -130,7 +130,7 @@ func guardModelPriceValues(modelPrice models.ModelPrice) error {
 
 // guardPriceTableDefaults checks P08 and P09: the default model and every alias point at a listed model.
 func guardPriceTableDefaults(priceTable models.PriceTable) error {
-	if !isListedModel(priceTable, priceTable.DefaultModel) {
+	if !costTableListsModel(priceTable, priceTable.DefaultModel) {
 		return apperrors.NewErrPricingTableInvalid(fmt.Sprintf("default_model %q is not in models", priceTable.DefaultModel), nil)
 	}
 	aliasNames := make([]string, 0, len(priceTable.Aliases))
@@ -142,10 +142,10 @@ func guardPriceTableDefaults(priceTable models.PriceTable) error {
 		if strings.TrimSpace(aliasName) == "" {
 			return apperrors.NewErrPricingTableInvalid("alias name is blank", nil)
 		}
-		if isListedModel(priceTable, aliasName) {
+		if costTableListsModel(priceTable, aliasName) {
 			return apperrors.NewErrPricingTableInvalid(fmt.Sprintf("alias %q hides a model id", aliasName), nil)
 		}
-		if !isListedModel(priceTable, priceTable.Aliases[aliasName]) {
+		if !costTableListsModel(priceTable, priceTable.Aliases[aliasName]) {
 			reason := fmt.Sprintf("alias %q points to unknown model %q", aliasName, priceTable.Aliases[aliasName])
 			return apperrors.NewErrPricingTableInvalid(reason, nil)
 		}
@@ -173,8 +173,8 @@ func guardPriceTableEstimates(estimates models.CostEstimates) error {
 	return nil
 }
 
-// isListedModel reports whether the table lists a model with exactly this id.
-func isListedModel(priceTable models.PriceTable, model string) bool {
+// costTableListsModel reports whether the table lists a model with exactly this id.
+func costTableListsModel(priceTable models.PriceTable, model string) bool {
 	for _, modelPrice := range priceTable.Models {
 		if modelPrice.Model == model {
 			return true
@@ -183,12 +183,12 @@ func isListedModel(priceTable models.PriceTable, model string) bool {
 	return false
 }
 
-// isPositiveAndFinite reports whether the number is above 0 and is not NaN or infinite.
-func isPositiveAndFinite(value float64) bool {
+// costPriceIsPositiveAndFinite reports whether the number is above 0 and is not NaN or infinite.
+func costPriceIsPositiveAndFinite(value float64) bool {
 	return value > 0 && !math.IsInf(value, 0)
 }
 
-// isZeroOrMoreAndFinite reports whether the number is 0 or more and is not NaN or infinite.
-func isZeroOrMoreAndFinite(value float64) bool {
+// costPriceIsZeroOrMoreAndFinite reports whether the number is 0 or more and is not NaN or infinite.
+func costPriceIsZeroOrMoreAndFinite(value float64) bool {
 	return value >= 0 && !math.IsInf(value, 0)
 }
