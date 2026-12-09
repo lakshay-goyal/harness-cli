@@ -2,6 +2,7 @@
 // Every refusal is a SimulationError "invalid_fault_plan" whose message starts with the JSON path of the bad value.
 import { readFileSync, statSync } from "node:fs";
 
+import { nodeIdPattern } from "../ledger.ts";
 import { SimulationError, quoteUserValue } from "./simulation_errors.ts";
 import type { ApprovalDecision, FaultKind, FaultPlan, FaultRule } from "./simulation_types.ts";
 
@@ -14,11 +15,13 @@ export const maxFaultPlanBytes = 1024 * 1024;
 /** How long an injected timeout takes when its rule names no timeout_seconds. */
 export const defaultTimeoutSeconds = 30;
 
+/** The largest seed, from the plan or the --seed flag: an unsigned 32-bit integer. */
+export const maxSeed = 4294967295;
+
 /** The plan used when no --faults file is given: no faults, every approval "approved". */
 export const emptyFaultPlan: FaultPlan = { faults: [], approvals: {} };
 
 const faultPlanSchemaVersion = 1;
-const maxSeed = 4294967295;
 const maxFilterCharacters = 100;
 const maxRetryAfterSeconds = 3600;
 const maxTimeoutSeconds = 600;
@@ -27,7 +30,6 @@ const rootKeys = ["schema_version", "seed", "faults", "approvals"];
 const ruleKeys = ["kind", "probability", "fire", "call", "connector", "operation", "retry_after_seconds", "timeout_seconds"];
 const faultKinds = ["429", "timeout", "kill"];
 const approvalDecisions = ["approved", "rejected", "timed_out"];
-const nodeIdPattern = /^[a-z][a-z0-9_]*$/;
 
 /** Reads a fault plan from JSON text; throws SimulationError invalid_fault_plan naming the bad JSON path. */
 export function parseFaultPlan(text: string): FaultPlan {

@@ -5,15 +5,15 @@
 // Exit codes: 0 completed (fires may have failed; judging is S44's job), 1 aborted, 2 refused input.
 import { closeSync, fsyncSync, mkdirSync, openSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { randomBytes } from "node:crypto";
-import { dirname, join, resolve } from "node:path";
+import { basename, dirname, join, resolve, sep } from "node:path";
 
 import { VirtualClock } from "../clock.ts";
 import { checkTimeZone, nextFireTimes, parseSchedule } from "../cron.ts";
-import { readLedger, runIdPattern } from "../ledger.ts";
+import { isBlankText, isJsonObject, readLedger, runIdPattern } from "../ledger.ts";
 import { seedFromText } from "../retry.ts";
 import { createFaultInjector } from "./fault_injector.ts";
 import type { FaultInjector } from "./fault_injector.ts";
-import { emptyFaultPlan, readFaultPlanFile } from "./fault_plan.ts";
+import { emptyFaultPlan, maxSeed, readFaultPlanFile } from "./fault_plan.ts";
 import { wrapRuntimeForFaults } from "./faulting_clients.ts";
 import { SimulatedKillError, SimulationError, messageOfFailure, quoteUserValue } from "./simulation_errors.ts";
 import { createSimulationRuntime, runtimePaths } from "./simulation_runtime.ts";
@@ -78,7 +78,6 @@ const valueFlags = ["--window", "--start", "--run-id", "--faults", "--seed", "--
 const windowPattern = /^([1-9][0-9]{0,3})(h|d)$/;
 const rfc3339Pattern = /^([0-9]{4})-([0-9]{2})-([0-9]{2})T([0-9]{2}):([0-9]{2}):([0-9]{2})(\.[0-9]+)?(Z|[+-]([0-9]{2}):([0-9]{2}))$/;
 const seedFlagPattern = /^[0-9]{1,10}$/;
-const maxSeed = 4294967295;
 const defaultSeed = 1;
 const runIdRandomBytes = 3;
 const maxFailureMessageCharacters = 300;
@@ -421,6 +420,27 @@ function requireValidOptions(options: SimulationOptions): void {
   if (!Number.isInteger(window) || window <= 0 || window > maxWindowMilliseconds) {
     throw new SimulationError("invalid_window", "invalid window: must be above 0 and at most 90d");
   }
+  requireValidWorkflow(options.workflow);
+}
+
+// requireValidWorkflow refuses a workflow export that misses part of the seam (§4.2), so a broken
+// simulationWorkflow is an exit-2 refusal that names the field instead of a TypeError later on.
+function requireValidWorkflow(workflow: SimulationWorkflow): void {
+  if (!isJsonObject(workflow)) {
+    throw new SimulationError("invalid_workflow", "invalid workflow: must be an object");
+  }
+  if (isBlankText(workflow.name)) {
+    throw new SimulationError("invalid_workflow", "invalid workflow: name must be a non-blank string");
+  }
+  if (isBlankText(workflow.version)) {
+    throw new SimulationError("invalid_workflow", "invalid workflow: version must be a non-blank string");
+  }
+  if (!isJsonObject(workflow.trigger)) {
+    throw new SimulationError("invalid_workflow", "invalid workflow: trigger must be an object");
+  }
+  if (typeof workflow.runOnce !== "function") {
+    throw new SimulationError("invalid_workflow", "invalid workflow: runOnce must be a function");
+  }
 }
 
 // createRunDirectory makes .forge/sim/ and then the run folder itself, which must not exist yet.
@@ -465,12 +485,9 @@ function startRun(options: SimulationOptions, paths: RuntimePaths, end: Date, pl
   };
 }
 
-// recordEvent appends one transcript event and counts injected faults. A failed write is kept on the run,
-// so the driver still stops when the workflow catches the error.
+// recordEvent appends one transcript event and counts injected faults once their event is written. A failed write
+// is kept on the run, so the driver still stops when the workflow catches the error.
 function recordEvent(run: SimulationRun, event: TranscriptEventInput): void {
-  if (event.type === "fault_injected") {
-    countFault(run, event.data.kind);
-  }
   try {
     run.transcript.append(event);
   } catch (error) {
@@ -478,6 +495,9 @@ function recordEvent(run: SimulationRun, event: TranscriptEventInput): void {
       run.outputError = error;
     }
     throw error;
+  }
+  if (event.type === "fault_injected") {
+    countFault(run, event.data.kind);
   }
 }
 
@@ -548,13 +568,31 @@ async function runFireAttempt(run: SimulationRun, fireAttempt: FireAttempt): Pro
   } catch (error) {
     thrown = error;
     failure = classifyFailure(error);
+    keepRuntimeWriteFailure(run, error);
   }
-  // 3. A transcript write that failed during the attempt stops the whole run.
+  // 3. An output write that failed during the attempt (transcript, ledger or idempotency file) stops the whole run.
   if (run.outputError !== undefined) {
     throw run.outputError;
   }
   // 4. A killed attempt is restarted, whatever runOnce returned or threw.
   return { killError: killErrorOf(injector, thrown), failure };
+}
+
+// keepRuntimeWriteFailure keeps a failed S27 write to a file in the run folder (ledger.jsonl, idempotency.jsonl) as the
+// run's output error (R28), so a full disk aborts the run instead of failing every later fire. The error is matched by
+// name, like classifyFailure (D15).
+function keepRuntimeWriteFailure(run: SimulationRun, error: unknown): void {
+  if (run.outputError !== undefined || !(error instanceof Error) || error.name !== "RuntimeFileError") {
+    return;
+  }
+  const details = error as Error & { reason?: unknown; path?: unknown };
+  if (details.reason !== "write_failed" || typeof details.path !== "string") {
+    return;
+  }
+  if (!details.path.startsWith(`${run.paths.runDirectory}${sep}`)) {
+    return;
+  }
+  run.outputError = new SimulationError("output_failed", `cannot write ${basename(details.path)}: ${messageOfFailure(error)}`, error);
 }
 
 // moveClockToFire advances the clock to the scheduled time, or returns how late the fire starts.
@@ -778,9 +816,9 @@ function writeSummary(summaryFile: string, summary: SimulationSummary): void {
   }
 }
 
-// writeAndSyncFile writes a whole file and fsyncs it before it is closed.
+// writeAndSyncFile creates a new file ("wx": never over an existing one), writes it whole and fsyncs it before it is closed.
 function writeAndSyncFile(path: string, content: string): void {
-  const fileDescriptor = openSync(path, "w");
+  const fileDescriptor = openSync(path, "wx");
   try {
     writeFileSync(fileDescriptor, content, "utf8");
     fsyncSync(fileDescriptor);

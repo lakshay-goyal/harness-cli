@@ -68,18 +68,27 @@ function ruleMatchesSite(rule: FaultRule, site: CallSite): boolean {
   return rule.operation === undefined || rule.operation === site.operation;
 }
 
+// CallInFlight is a call that passed beforeCall and has not reached afterCall yet.
+interface CallInFlight {
+  call: number;
+  site: CallSite;
+  // killWhenDone is set when a kill rule picked this call: the kill lands when this very call finishes.
+  killWhenDone: boolean;
+}
+
 // SeededFaultInjector counts the calls of one attempt and injects the faults drawFault picks.
 class SeededFaultInjector implements FaultInjector {
   private readonly settings: InjectorSettings;
   private callCount: number;
-  // pendingKillCall is the call a kill rule picked; the kill lands when that call finishes.
-  private pendingKillCall: number | undefined;
+  // callsInFlight keeps each started call with its own number, so a kill stays bound to its call even when a
+  // workflow runs calls side by side (Promise.all). A call whose inner method failed never reaches afterCall and stays here.
+  private readonly callsInFlight: CallInFlight[];
   private killError: SimulatedKillError | undefined;
 
   constructor(settings: InjectorSettings) {
     this.settings = settings;
     this.callCount = 0;
-    this.pendingKillCall = undefined;
+    this.callsInFlight = [];
     this.killError = undefined;
   }
 
@@ -87,33 +96,43 @@ class SeededFaultInjector implements FaultInjector {
   beforeCall(site: CallSite): void {
     this.requireAlive();
     this.callCount = this.callCount + 1;
-    // A kill picked for an earlier call that failed never lands.
-    this.pendingKillCall = undefined;
     const settings = this.settings;
     const rule = drawFault(settings.plan, settings.seed, settings.fire, settings.attempt, this.callCount, site);
-    if (rule === undefined) {
-      return;
-    }
-    if (rule.kind === "kill") {
-      this.pendingKillCall = this.callCount;
+    if (rule === undefined || rule.kind === "kill") {
+      this.callsInFlight.push({ call: this.callCount, site, killWhenDone: rule !== undefined });
       return;
     }
     if (rule.kind === "429") {
-      this.recordFault(rule, site);
+      this.recordFault(rule, site, this.callCount);
       throw new ConnectorError({ connector: site.connector, operation: site.operation, status: tooManyRequestsStatus, retryAfterSeconds: rule.retryAfterSeconds });
     }
     this.injectTimeout(rule, site);
   }
 
   // afterCall lands a kill picked for the call that just finished: the call's effect stays, the attempt is over.
+  // A call that finishes after the attempt was killed throws the kill too, so its result never reaches the workflow.
   afterCall(site: CallSite): void {
-    if (this.pendingKillCall === undefined || this.pendingKillCall !== this.callCount) {
+    this.requireAlive();
+    const finishedCall = this.takeCallInFlight(site);
+    if (finishedCall === undefined || !finishedCall.killWhenDone) {
       return;
     }
-    this.pendingKillCall = undefined;
-    this.recordFault({ kind: "kill" }, site);
-    this.killError = new SimulatedKillError(this.settings.fire, this.settings.attempt, this.callCount);
+    this.recordFault({ kind: "kill" }, site, finishedCall.call);
+    this.killError = new SimulatedKillError(this.settings.fire, this.settings.attempt, finishedCall.call);
     throw this.killError;
+  }
+
+  // takeCallInFlight removes and returns the newest started call at this site. Newest first, so a call that failed
+  // earlier (and never reached afterCall) is never mistaken for the call that is finishing now.
+  private takeCallInFlight(site: CallSite): CallInFlight | undefined {
+    for (let index = this.callsInFlight.length - 1; index >= 0; index -= 1) {
+      const callInFlight = this.callsInFlight[index];
+      if (callInFlight.site.connector === site.connector && callInFlight.site.operation === site.operation) {
+        this.callsInFlight.splice(index, 1);
+        return callInFlight;
+      }
+    }
+    return undefined;
   }
 
   requireAlive(): void {
@@ -129,18 +148,18 @@ class SeededFaultInjector implements FaultInjector {
   // injectTimeout lets the virtual clock run for the timeout, then throws TimeoutError.
   private injectTimeout(rule: FaultRule, site: CallSite): void {
     const timeoutMilliseconds = (rule.timeoutSeconds ?? defaultTimeoutSeconds) * millisecondsInSecond;
-    this.recordFault(rule, site);
+    this.recordFault(rule, site, this.callCount);
     this.settings.clock.advanceBy(timeoutMilliseconds);
     throw new TimeoutError({ connector: site.connector, operation: site.operation, timeoutMilliseconds });
   }
 
   // recordFault appends a fault_injected event; retry_after_seconds is only there when the rule has it.
-  private recordFault(rule: FaultRule, site: CallSite): void {
+  private recordFault(rule: FaultRule, site: CallSite, call: number): void {
     const settings = this.settings;
     const data: Record<string, unknown> = {
       fire: settings.fire,
       attempt: settings.attempt,
-      call: this.callCount,
+      call,
       kind: rule.kind,
       connector: site.connector,
       operation: site.operation,
