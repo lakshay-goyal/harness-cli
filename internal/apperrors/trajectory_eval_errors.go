@@ -111,3 +111,17 @@ func (e *ErrTrajectoryEvalCancelled) Error() string {
 func (e *ErrTrajectoryEvalCancelled) Unwrap() error     { return e.Err }
 func (e *ErrTrajectoryEvalCancelled) ExitCode() int     { return ExitCodeCancelled }
 func (e *ErrTrajectoryEvalCancelled) ErrorCode() string { return "trajectory_eval_cancelled" }
+
+// ErrTrajectoryVerdictInvalid means the judge gave no usable verdict, or its materials could not be built.
+type ErrTrajectoryVerdictInvalid struct {
+	Reason string
+}
+
+// NewErrTrajectoryVerdictInvalid creates an ErrTrajectoryVerdictInvalid.
+func NewErrTrajectoryVerdictInvalid(reason string) error {
+	return &ErrTrajectoryVerdictInvalid{Reason: reason}
+}
+
+func (e *ErrTrajectoryVerdictInvalid) Error() string     { return e.Reason }
+func (e *ErrTrajectoryVerdictInvalid) ExitCode() int     { return ExitCodeInternalError }
+func (e *ErrTrajectoryVerdictInvalid) ErrorCode() string { return "trajectory_verdict_invalid" }

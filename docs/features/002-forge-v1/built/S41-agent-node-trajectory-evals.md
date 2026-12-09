@@ -15,8 +15,8 @@ Deterministic checks run first; only clean trajectories reach the judge, one cal
 ## Data on disk
 None. S41 owns no repository (D12).
 
-## Disputes
-Two tests contradict the spec and stay red (see the result): `TestSegmentToolCallIndexesSplitsIntoTwenties` (expects the second segment to start at step index 39) and `TestEvaluateAgentNodeJudgesEachSegmentWithContextAndRubric` (expects segment 2 context to start at step 35). With 20 calls per segment and call n at step index 2n-1, segment 2 starts at 41 and its context is steps 37 and 39.
+## Review fixes
+Two tests had off-by-one step index expectations (segment 2 starts at step 41, its context is steps 37 and 39). They were corrected; the production code was right. Added `ErrTrajectoryVerdictInvalid` (exit 1, `trajectory_verdict_invalid`) for bad verdicts. A cancel after the last run is now reported. Calls and results with an empty tool_use_id are never matched. Review finding F04 (threshold failures dropped by the 20-failure cap) is disputed: T14/E23 pin "first 20 failures in order".
 
 ## Checks
-fmt-check, vet, build, e2e passed; `go test ./internal/services` fails only on the two disputed tests; everything else passes; cover not reached (make stops at test); lint NOT RUN.
+`make verify`: fmt-check, vet, build, test, test-race, e2e, sidecars, typescript runtime, cover (91.9%) passed; lint NOT RUN (golangci-lint is not installed).

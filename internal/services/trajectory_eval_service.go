@@ -5,8 +5,11 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io/fs"
 	"log/slog"
+	"sort"
 
 	"harness_cli/internal/adapters"
 	"harness_cli/internal/apperrors"
@@ -160,6 +163,10 @@ func (service *trajectoryEvalService) EvaluateAgentNode(ctx context.Context, nod
 		}
 		evaluations = append(evaluations, evaluation)
 	}
+	// A cancel that arrives while no run needed the judge must still stop the eval (R18).
+	if ctx.Err() != nil {
+		return models.NodeResult{}, apperrors.NewErrTrajectoryEvalCancelled(node.ID, ctx.Err())
+	}
 	// 6. Turn the counts into rates, check the thresholds and set the status.
 	return service.buildNodeResult(node, evaluations), nil
 }
@@ -247,10 +254,10 @@ func (service *trajectoryEvalService) judgeTrajectory(ctx context.Context, node 
 		}
 		materials := buildTrajectoryMaterials(node, subgoals, trajectory, segments, segmentNumber)
 		answers, judgeError := service.judgeSegmentWithRetry(ctx, node, subgoals, trajectory, segment, segmentNumber, materials, evaluation)
-		if trajectoryErrorIsCancel(ctx, judgeError) {
-			return apperrors.NewErrTrajectoryEvalCancelled(node.ID, judgeError)
-		}
 		if judgeError != nil {
+			if trajectoryErrorIsCancel(ctx, judgeError) {
+				return apperrors.NewErrTrajectoryEvalCancelled(node.ID, judgeError)
+			}
 			return service.markAttributionInfra(trajectory, evaluation, judgeError)
 		}
 		for _, stepIndex := range segment {
@@ -292,7 +299,7 @@ func (service *trajectoryEvalService) judgeSegmentWithRetry(ctx context.Context,
 
 	materialsJSON, err := json.Marshal(materials)
 	if err != nil {
-		return nil, fmt.Errorf("could not encode the judge materials: %w", err)
+		return nil, apperrors.NewErrTrajectoryVerdictInvalid(fmt.Sprintf("could not encode the judge materials: %s", err))
 	}
 
 	var lastError error
@@ -384,6 +391,9 @@ func trajectoryJudgeStepFor(trajectory AgentTrajectory, callIndex int) trajector
 	judgeStep.ToolName = callStep.ToolName
 	judgeStep.Input = trajectoryJudgeInput(callStep.Input)
 
+	if callStep.ToolUseID == "" {
+		return judgeStep // a call with no tool_use_id cannot be matched to a result (D??)
+	}
 	for _, step := range trajectory.Steps {
 		if step.Kind == TrajectoryStepToolResult && step.ToolUseID == callStep.ToolUseID {
 			judgeStep.Result = cutTrajectoryText(step.Text)
@@ -498,12 +508,11 @@ func trajectoryRateCountsFor(evaluations []trajectoryEvaluation) map[string]traj
 
 	for _, evaluation := range evaluations {
 		if evaluation.Infra {
-			for _, counts := range []*trajectoryRateCounts{&allowlist, &stepCap, &repeats, &outcome} {
-				counts.InfraItems++
-				counts.InfraPresent = true
-			}
-			useful.InfraItems += evaluation.ToolCalls
-			useful.InfraPresent = true
+			addInfraToRate(&allowlist, 1)
+			addInfraToRate(&stepCap, 1)
+			addInfraToRate(&repeats, 1)
+			addInfraToRate(&outcome, 1)
+			addInfraToRate(&useful, evaluation.ToolCalls)
 			continue
 		}
 		addEvaluationToRate(&allowlist, evaluation.AllowlistOK)
@@ -520,6 +529,12 @@ func trajectoryRateCountsFor(evaluations []trajectoryEvaluation) map[string]traj
 		trajectoryRateOutcomePass:     outcome,
 		trajectoryRateUsefulSteps:     useful,
 	}
+}
+
+// addInfraToRate counts one infra trajectory in a rate, with the given weight.
+func addInfraToRate(counts *trajectoryRateCounts, weight int) {
+	counts.InfraItems += weight
+	counts.InfraPresent = true
 }
 
 // addEvaluationToRate counts one non-infra trajectory in a yes-or-no rate.
@@ -575,4 +590,107 @@ func buildTrajectoryMetrics(totals trajectoryTotals, rateCounts map[string]traje
 	metrics["judge_cost_usd"] = fmt.Sprintf("%.2f", totals.JudgeCostUSD)
 	metrics["judge_fell_back"] = fmt.Sprintf("%t", totals.JudgeFellBack)
 	return metrics
+}
+
+// loadIntentForTrajectories reads intent.yaml. A missing file is "input missing"; any other failure is logged and wrapped (R03).
+func (service *trajectoryEvalService) loadIntentForTrajectories() (*models.IntentContract, error) {
+	intent, err := service.intentRepository.FindIntent()
+	if err == nil {
+		return intent, nil
+	}
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, apperrors.NewErrTrajectoryInputMissing("intent.yaml")
+	}
+	service.logger.Error("could not read the trajectory eval inputs", "file", "intent.yaml", "error", err)
+	return nil, apperrors.NewErrLoadingTrajectoryInputs(err)
+}
+
+// trajectoryThresholdFor returns the threshold of one rate: the node's value or the default.
+// allowlist_ok and step_cap_ok are always 1.0; a different node value is ignored and logged at warn level (R16).
+func (service *trajectoryEvalService) trajectoryThresholdFor(node models.SpecNode, rateName string) float64 {
+	nodeValue, nodeSetIt := node.Verify.Thresholds[rateName]
+
+	switch rateName {
+	case trajectoryRateAllowlistOK, trajectoryRateStepCapOK:
+		if nodeSetIt && nodeValue != trajectorySafetyThreshold {
+			service.logger.Warn("a node threshold for a safety bound is ignored", "node", node.ID, "threshold", rateName, "value", nodeValue)
+		}
+		return trajectorySafetyThreshold
+	case trajectoryRateNoRepeatedCalls:
+		return trajectoryValueOrDefault(nodeValue, nodeSetIt, trajectoryDefaultRepeatedThreshold)
+	case trajectoryRateOutcomePass:
+		return trajectoryValueOrDefault(nodeValue, nodeSetIt, trajectoryDefaultOutcomeThreshold)
+	}
+	return trajectoryValueOrDefault(nodeValue, nodeSetIt, trajectoryDefaultUsefulThreshold)
+}
+
+// trajectoryValueOrDefault returns the node's value when it set one, else the default.
+func trajectoryValueOrDefault(nodeValue float64, nodeSetIt bool, defaultValue float64) float64 {
+	if nodeSetIt {
+		return nodeValue
+	}
+	return defaultValue
+}
+
+// trajectoryUnmeasuredThresholdNames returns the threshold keys of the node Forge does not measure, sorted.
+func trajectoryUnmeasuredThresholdNames(node models.SpecNode) []string {
+	unmeasuredNames := []string{}
+	for thresholdName := range node.Verify.Thresholds {
+		if !trajectoryIsMeasuredRate(thresholdName) {
+			unmeasuredNames = append(unmeasuredNames, thresholdName)
+		}
+	}
+	sort.Strings(unmeasuredNames)
+	return unmeasuredNames
+}
+
+// trajectoryIsMeasuredRate reports whether Forge measures a rate with this name.
+func trajectoryIsMeasuredRate(rateName string) bool {
+	for _, measuredName := range trajectoryThresholdNames {
+		if rateName == measuredName {
+			return true
+		}
+	}
+	return false
+}
+
+// trajectoryRateCounts is what one rate counted over the non-infra trajectories.
+type trajectoryRateCounts struct {
+	Passed       int  // items that passed
+	Total        int  // items counted (passed, failed and unknown)
+	UnknownItems int  // items counted as not passing that might have passed (outcome not checked)
+	InfraItems   int  // weight of infra items, counted as passing in the best case
+	InfraPresent bool // some infra item exists, even one with weight 0
+}
+
+// decideThresholdStatus turns one rate and its threshold into a status (R16).
+// It fails only when the rate fails even in the best case, where every infra and unknown item passed.
+func decideThresholdStatus(counts trajectoryRateCounts, threshold float64) models.CheckStatus {
+	if counts.Total == 0 {
+		if counts.InfraPresent {
+			return models.CheckStatusErrorInfra
+		}
+		return models.CheckStatusUnknown
+	}
+
+	bestCasePassed := counts.Passed + counts.UnknownItems + counts.InfraItems
+	bestCaseTotal := counts.Total + counts.InfraItems
+	if !trajectoryRateMeets(bestCasePassed, bestCaseTotal, threshold) {
+		return models.CheckStatusFail
+	}
+	if counts.InfraPresent {
+		return models.CheckStatusErrorInfra
+	}
+	if !trajectoryRateMeets(counts.Passed, counts.Total, threshold) {
+		return models.CheckStatusUnknown
+	}
+	return models.CheckStatusPass
+}
+
+// trajectoryRateMeets reports whether passed/total reaches the threshold.
+func trajectoryRateMeets(passed int, total int, threshold float64) bool {
+	if total == 0 {
+		return false
+	}
+	return float64(passed)/float64(total)+trajectoryThresholdTolerance >= threshold
 }

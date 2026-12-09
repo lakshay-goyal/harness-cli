@@ -518,7 +518,7 @@ func TestEvaluateAgentNodeJudgesEachSegmentWithContextAndRubric(t *testing.T) {
 		t.Fatalf("expected 3 judge calls, got %d", len(harness.judge.requests))
 	}
 	expectedStepCounts := []int{20, 20, 1}
-	expectedContextFirstIndexes := []int{0, 35, 77}
+	expectedContextFirstIndexes := []int{0, 37, 77}
 	seenRunIdentifiers := map[string]bool{}
 	for position, request := range harness.judge.requests {
 		materials := trajectoryReadMaterials(t, request)
@@ -1036,5 +1036,52 @@ func trajectoryAssertStrictObject(t *testing.T, label string, schema map[string]
 	required, _ := schema["required"].([]any)
 	if len(properties) == 0 || len(required) != len(properties) {
 		t.Errorf("%s must require every property: %d properties, %d required", label, len(properties), len(required))
+	}
+}
+
+// Review F06 (R12): tool input that is not JSON, or is longer than 2000 characters, reaches the judge as a cut JSON string.
+func TestTrajectoryJudgeInputCutsLongAndNonJSONInput(t *testing.T) {
+	spec, _ := trajectoryTestSpecWithAgentNode()
+	trajectory := trajectoryGoodRun("run1", 2)
+	trajectory.Steps[0].Input = json.RawMessage("not json")
+	trajectory.Steps[2].Input = json.RawMessage(`"` + strings.Repeat("é", 3000) + `"`)
+	harness := newTrajectoryHarness(t, spec, []AgentTrajectory{trajectory}, trajectoryAnswerAll)
+
+	_, err := harness.service.EvaluateAgentNode(context.Background(), "researcher")
+
+	if err != nil {
+		t.Fatalf("expected no error, got %v", err)
+	}
+	if len(harness.judge.requests) != 1 {
+		t.Fatalf("expected 1 judge call, got %d", len(harness.judge.requests))
+	}
+	materials := trajectoryReadMaterials(t, harness.judge.requests[0])
+	for position, step := range materials.Steps {
+		var inputText string
+		if err := json.Unmarshal(step.Input, &inputText); err != nil {
+			t.Fatalf("step %d: expected the input to be a JSON string, got %s", position, string(step.Input))
+		}
+		if utf8.RuneCountInString(inputText) > MaxJudgedStepTextLength {
+			t.Errorf("step %d: expected at most %d characters, got %d", position, MaxJudgedStepTextLength, utf8.RuneCountInString(inputText))
+		}
+	}
+}
+
+// Review F08 (R18): a cancel is reported even when no run needed the judge.
+func TestEvaluateAgentNodeReportsACancelWhenNoRunNeedsJudging(t *testing.T) {
+	spec, _ := trajectoryTestSpecWithAgentNode()
+	spec.Nodes[0].StepCap = 1
+	cancelledContext, cancel := context.WithCancel(context.Background())
+	cancel()
+	harness := newTrajectoryHarness(t, spec, []AgentTrajectory{trajectoryGoodRun("run1", 4)}, trajectoryAnswerAll)
+
+	_, err := harness.service.EvaluateAgentNode(cancelledContext, "researcher")
+
+	var cancelled *apperrors.ErrTrajectoryEvalCancelled
+	if !errors.As(err, &cancelled) {
+		t.Fatalf("expected ErrTrajectoryEvalCancelled, got %v", err)
+	}
+	if !errors.Is(err, context.Canceled) {
+		t.Errorf("expected the cause to be context.Canceled")
 	}
 }
