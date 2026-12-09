@@ -132,6 +132,9 @@ func TestFindBenchRunWithUnknownSchemaVersionReturnsUnsupported(t *testing.T) {
 	if unsupportedError.Version != 2 || !strings.Contains(unsupportedError.Path, "run.json") {
 		t.Errorf("expected version 2 and the run.json path, got %+v", unsupportedError)
 	}
+	if unsupportedError.Supported != models.CurrentBenchRunSchemaVersion || unsupportedError.ErrorCode() != "bench_run_version_unsupported" {
+		t.Errorf("expected the supported version %d and code bench_run_version_unsupported, got %+v", models.CurrentBenchRunSchemaVersion, unsupportedError)
+	}
 	if apperrors.ExitCodeFor(err) != apperrors.ExitCodeInternalError {
 		t.Errorf("expected exit 1, got %d", apperrors.ExitCodeFor(err))
 	}

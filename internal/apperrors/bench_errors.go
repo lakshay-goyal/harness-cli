@@ -152,18 +152,20 @@ func (e *ErrSavingBenchRun) ExitCode() int     { return ExitCodeInternalError }
 func (e *ErrSavingBenchRun) ErrorCode() string { return "bench_run_save_failed" }
 
 // ErrUnsupportedBenchRunVersion means run.json has a schema version this binary cannot read.
+// Supported is the version this binary reads (models.CurrentBenchRunSchemaVersion).
 type ErrUnsupportedBenchRunVersion struct {
-	Path    string
-	Version int
+	Path      string
+	Version   int
+	Supported int
 }
 
 // NewErrUnsupportedBenchRunVersion creates an ErrUnsupportedBenchRunVersion.
-func NewErrUnsupportedBenchRunVersion(path string, version int) error {
-	return &ErrUnsupportedBenchRunVersion{Path: path, Version: version}
+func NewErrUnsupportedBenchRunVersion(path string, version int, supported int) error {
+	return &ErrUnsupportedBenchRunVersion{Path: path, Version: version, Supported: supported}
 }
 
 func (e *ErrUnsupportedBenchRunVersion) Error() string {
-	return fmt.Sprintf("%s has schema_version %d; this forge reads 1", e.Path, e.Version)
+	return fmt.Sprintf("%s has schema_version %d; this forge reads %d", e.Path, e.Version, e.Supported)
 }
 
 func (e *ErrUnsupportedBenchRunVersion) ExitCode() int     { return ExitCodeInternalError }
