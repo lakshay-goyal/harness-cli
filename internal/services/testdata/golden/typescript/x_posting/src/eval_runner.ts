@@ -2,18 +2,23 @@
 // forge verify writes a case file, runs `node src/main.ts --eval-node <id> --case <file>` and reads the last
 // line this module prints. The run is always in simulate mode: no write ever reaches the outside world, and the
 // live .forge/ state (for example .forge/idempotency.jsonl) is never touched.
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { SystemClock } from "./runtime/clock.ts";
+import { createFixtureConnectorClient } from "./runtime/connector_client.ts";
+import type { ConnectorClient, ConnectorFixtureFile } from "./runtime/connector_client.ts";
 import { EffectGate } from "./runtime/effect_gate.ts";
+import type { EffectRequest } from "./runtime/effect_gate.ts";
 import { IdempotencyStore } from "./runtime/idempotency_store.ts";
 import { isJsonObject, newRunId } from "./runtime/ledger.ts";
 import { createAnthropicLlmClient, createFixtureLlmClient } from "./runtime/llm_client.ts";
 import type { LlmClient, LlmRequest, LlmResponse } from "./runtime/llm_client.ts";
+import { buildSimulatedResult, loadOutputSchemas } from "./runtime/sim/simulated_result.ts";
+import type { OutputSchemas } from "./runtime/sim/simulation_types.ts";
 import { createNodeContext } from "./forge/node_context.ts";
-import type { ConnectorRegistry, NodeContextOptions } from "./forge/node_context.ts";
+import type { ConnectorRegistry, NodeContextOptions, NodeDefinition } from "./forge/node_context.ts";
 import type { WorkflowModule } from "./forge/run_workflow.ts";
 import { WorkflowError } from "./forge/workflow_errors.ts";
 
@@ -59,6 +64,9 @@ const defaultStateFolder = ".forge";
 
 // fallbackCaseId names the case in seeds when the case file has no case_id.
 const fallbackCaseId = "case";
+
+// connectorFixturePath is S35's recorded connector answers file; an eval run answers connector reads from it.
+const connectorFixturePath = join("tests", "fixtures", "connector_responses.json");
 
 // maxCauseDepth bounds how far classifyEvalError follows error causes.
 const maxCauseDepth = 5;
@@ -132,8 +140,9 @@ export async function runEvalCase(nodeId: string, casePath: string, workflow: Wo
   }
   // 3. Run the node on the case input, with its own seed.
   const caseOptions: NodeContextOptions = { ...options, seedBase: `eval:${caseFile.caseId ?? fallbackCaseId}` };
+  const earlierOutputs = standInKeyOutputs(workflow.nodes[nodeId].definition, caseOptions.seedBase);
   try {
-    const output = await workflow.nodes[nodeId].run(createNodeContext(caseOptions, nodeId, new Map()), caseFile.inputs);
+    const output = await workflow.nodes[nodeId].run(createNodeContext(caseOptions, nodeId, earlierOutputs), caseFile.inputs);
     return { schema_version: 1, node_id: nodeId, case_id: caseId, status: "ok", output: output === undefined ? null : output };
   } catch (error) {
     // 4. Sort the failure: the node's own fault, or the infrastructure's.
@@ -171,13 +180,36 @@ export async function runEvalCommand(argumentList: string[], workflow: WorkflowM
   return exitPrinted;
 }
 
+// standInKeyOutputs gives every node an idempotency key part names a stand-in output ("eval:<case>" in the bound
+// field), because an eval run runs one node and no earlier node ran. Eval writes only reach the simulate ledger.
+export function standInKeyOutputs(definition: NodeDefinition, seedBase: string): Map<string, unknown> {
+  const outputs = new Map<string, unknown>();
+  for (const part of definition.idempotency_key ?? []) {
+    if ("run_id" in part) {
+      continue;
+    }
+    if (part.field === undefined) {
+      outputs.set(part.node, seedBase);
+      continue;
+    }
+    const earlier = outputs.get(part.node);
+    const fields: Record<string, unknown> = isJsonObject(earlier) ? earlier : {};
+    fields[part.field] = seedBase;
+    outputs.set(part.node, fields);
+  }
+  return outputs;
+}
+
 // buildEvalOptions builds the context options of an eval run: simulate mode, a state folder of its own under
-// <FORGE_DIR>/evals/<node-id>/run/, no connectors, and the fixture or the live LLM client.
+// <FORGE_DIR>/evals/<node-id>/run/, the recorded connector answers, and the fixture or the live LLM client.
 async function buildEvalOptions(nodeId: string, workflow: WorkflowModule): Promise<NodeContextOptions> {
   const clock = new SystemClock();
   const now = (): Date => clock.now();
   const runId = newRunId(now);
   const stateDirectory = resolve(evalProjectDirectory, process.env.FORGE_DIR || defaultStateFolder, "evals", nodeId, "run");
+  // A simulated write answers like the writing node's output schema, so the next node can bind its fields (S35).
+  const outputSchemas: OutputSchemas = await loadOutputSchemas(evalProjectDirectory);
+  const simulateResult = (request: EffectRequest): unknown => buildSimulatedResult(request, outputSchemas, clock.now());
   return {
     runId,
     mode: "simulate",
@@ -186,8 +218,8 @@ async function buildEvalOptions(nodeId: string, workflow: WorkflowModule): Promi
     projectDirectory: evalProjectDirectory,
     version: workflow.version,
     llm: createEvalLlmClient(),
-    connectors: createMissingConnectorRegistry(nodeId),
-    effectGate: new EffectGate({ mode: "simulate", now, ledgerPath: join(stateDirectory, "ledger.jsonl") }),
+    connectors: createEvalConnectorRegistry(nodeId),
+    effectGate: new EffectGate({ mode: "simulate", now, ledgerPath: join(stateDirectory, "ledger.jsonl"), simulateResult }),
     idempotencyStore: new IdempotencyStore(join(stateDirectory, "idempotency.jsonl"), now),
     seedBase: `eval:${fallbackCaseId}`,
     traceFile: join(stateDirectory, "trace.jsonl"),
@@ -214,11 +246,18 @@ function createEvalLlmClient(): LlmClient {
   };
 }
 
-// createMissingConnectorRegistry refuses every connector: eval runs have none (connector_not_configured).
-function createMissingConnectorRegistry(nodeId: string): ConnectorRegistry {
+// createEvalConnectorRegistry answers every connector from tests/fixtures/connector_responses.json (S27's fixture
+// connector, as S35 simulations do). Without that file eval runs have no connector (connector_not_configured).
+function createEvalConnectorRegistry(nodeId: string): ConnectorRegistry {
+  const fixtureFile = join(evalProjectDirectory, connectorFixturePath);
+  let fixtureClient: ConnectorClient | undefined = undefined;
   return {
     get: async (name: string) => {
-      throw new WorkflowError("connector_not_configured", nodeId, `connector ${name} is not available in an eval run`);
+      if (!existsSync(fixtureFile)) {
+        throw new WorkflowError("connector_not_configured", nodeId, `connector ${name} is not available in an eval run`);
+      }
+      fixtureClient = fixtureClient ?? createFixtureConnectorClient(JSON.parse(readFileSync(fixtureFile, "utf8")) as ConnectorFixtureFile);
+      return fixtureClient;
     },
   };
 }
