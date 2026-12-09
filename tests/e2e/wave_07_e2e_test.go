@@ -631,6 +631,7 @@ func TestMonitorTripsAndCapturesARegressionFixtureAfterAFailedRun(t *testing.T) 
 	workingDirectory := t.TempDir()
 	environment := waveSevenAcceptedProject(t, workingDirectory)
 	environment = append(environment, "FORGE_DEPLOYER=fake")
+	waveEightScriptUnchangedRecheck(t, workingDirectory)
 	waveFiveRunExpecting(t, workingDirectory, environment, 0, "deploy")
 	waveSevenWriteRunLines(t, workingDirectory)
 
