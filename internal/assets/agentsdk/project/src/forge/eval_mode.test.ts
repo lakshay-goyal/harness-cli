@@ -64,7 +64,7 @@ test("fixtureMcpServers starts one fixture server per connector and refuses a mi
   const servers = fixtureMcpServers(project, fixtures, ["job-feed"]);
   const none = fixtureMcpServers(project, fixtures, []);
 
-  assert.deepEqual(servers, { "job-feed": { type: "stdio", command: process.execPath, args: ["src/forge/fixture_mcp_server.ts", "job-feed", path.join(fixtures, "job-feed.json")] } });
+  assert.deepEqual(servers, { "job-feed": { type: "stdio", command: process.execPath, args: [path.join(project, "src", "forge", "fixture_mcp_server.ts"), "job-feed", path.join(fixtures, "job-feed.json")] } });
   assert.deepEqual(none, {});
   assert.equal(evalTestMessage(() => fixtureMcpServers(project, fixtures, ["crm"])), `no fixture file for connector "crm" in ${fixtures}`);
 });

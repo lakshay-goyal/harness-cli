@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -474,6 +475,30 @@ func TestRunAgentEvalPreparesTheSandbox(t *testing.T) {
 			t.Errorf("expected the project file text, got %q and %v", prompt, err)
 		}
 	})
+	t.Run("a prompt file missing from the project is ErrAgentEvalRunFailed", func(t *testing.T) {
+		environment := newAgentEvalEnvironment(t, agentEvalScript{events: agentEvalDefaultEvents()})
+		node := agentEvalTriageNode()
+		node.Prompt = "prompts/missing.md"
+
+		err := environment.run(context.Background(), node)
+
+		agentEvalExpectRunFailed(t, err)
+		if !errors.Is(err, fs.ErrNotExist) || len(environment.nodeRunner.requests) != 0 {
+			t.Errorf("expected a not-exist cause and nothing run, got %v", err)
+		}
+	})
+	t.Run("two template files for one output path are ErrAgentEvalRunFailed", func(t *testing.T) {
+		dependencies, nodeRunner, eventStore := agentEvalDefaultDependencies(t, agentEvalScript{events: agentEvalDefaultEvents()})
+		dependencies.TemplateFiles = agentSDKSmallTemplatesWith("agentsdk/project/src/agent.ts", "// clash\n")
+		environment := newAgentEvalEnvironmentFrom(t, dependencies, nodeRunner, eventStore)
+
+		err := environment.run(context.Background(), agentEvalTriageNode())
+
+		agentEvalExpectRunFailed(t, err)
+		if len(nodeRunner.requests) != 0 {
+			t.Errorf("expected nothing run")
+		}
+	})
 	t.Run("a tool the rules refuse is ErrCompileSpecUnsupported and nothing runs", func(t *testing.T) {
 		environment := newAgentEvalEnvironment(t, agentEvalScript{events: agentEvalDefaultEvents()})
 		node := agentEvalTriageNode()
@@ -579,6 +604,8 @@ func TestRunAgentEvalRunsNodeOnceWithTheEvalFlags(t *testing.T) {
 		{name: "exit code 3", script: agentEvalScript{exitCode: 3, events: agentEvalDefaultEvents()}},
 		{name: "no run_finished event", script: agentEvalScript{events: agentEvalDefaultEvents()[:3]}},
 		{name: "a line that is not JSON", script: agentEvalScript{rawEventsFile: "not json\n"}},
+		{name: "an event line with schema_version 2", script: agentEvalScript{rawEventsFile: `{"schema_version":2,"at":"2026-11-28T07:00:00Z","type":"run_finished","data":{}}` + "\n"}},
+		{name: "an event line whose data is not an object", script: agentEvalScript{rawEventsFile: `{"schema_version":1,"at":"2026-11-28T07:00:00Z","type":"run_finished","data":"text"}` + "\n"}},
 		{name: "a missing events file", script: agentEvalScript{skipEventsFile: true}},
 		{name: "the last stdout line is not a summary", script: agentEvalScript{events: agentEvalDefaultEvents(), stdout: "hello\n"}},
 		{name: "the node runner fails", script: agentEvalScript{runnerError: errors.New("node cannot start")}},

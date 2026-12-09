@@ -33,7 +33,10 @@ func NewErrAgentEvalRunFailed(runID string, reason string, err error) error {
 }
 
 func (e *ErrAgentEvalRunFailed) Error() string {
-	return fmt.Sprintf("agent eval run %s failed: %s; retry", e.RunID, e.Reason)
+	if e.Err == nil {
+		return fmt.Sprintf("agent eval run %s failed: %s; retry", e.RunID, e.Reason)
+	}
+	return fmt.Sprintf("agent eval run %s failed: %s (%v); retry", e.RunID, e.Reason, e.Err)
 }
 
 func (e *ErrAgentEvalRunFailed) Unwrap() error     { return e.Err }
