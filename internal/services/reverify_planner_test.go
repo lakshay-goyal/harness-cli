@@ -228,6 +228,28 @@ func TestPlanClassifiesEachKindOfChange(t *testing.T) {
 			},
 			expectedClasses: []string{models.ChangeClassLogic}, expectedBump: models.VersionBumpMinor, expectedReaccept: models.ReacceptIfOutputsChange,
 		},
+		{
+			name: "prompt and retry.max together: minor outranks patch (R14)",
+			changeNew: func(spec *models.WorkflowSpec) {
+				publish := specDiffNode(t, spec, "publish")
+				publish.Prompt = "prompts/publish.md@1"
+				publish.Retry.Max = 5
+			},
+			expectedClasses: []string{models.ChangeClassPrompt, models.ChangeClassConfigTuning}, expectedBump: models.VersionBumpMinor, expectedReaccept: models.ReacceptIfOutputsChange,
+		},
+		{
+			name: "rate_limit claim and rules together: if_limit_tightened outranks if_outputs_change (R14)",
+			changeNew: func(spec *models.WorkflowSpec) {
+				specDiffNode(t, spec, "publish").RateLimit = "research://claims/C8"
+				specDiffNode(t, spec, "draft").Rules = []string{"no_links"}
+			},
+			expectedClasses: []string{models.ChangeClassStaleClaim, models.ChangeClassLogic}, expectedBump: models.VersionBumpMinor, expectedReaccept: models.ReacceptIfLimitTightened,
+		},
+		{
+			name:            "only trigger.type",
+			changeNew:       func(spec *models.WorkflowSpec) { spec.Trigger.Type = models.SpecTriggerWebhook },
+			expectedClasses: []string{models.ChangeClassLogic}, expectedBump: models.VersionBumpMinor, expectedReaccept: models.ReacceptIfOutputsChange,
+		},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -262,6 +284,13 @@ func TestPlanScopesLayersAndAddsExtraChecks(t *testing.T) {
 			expectedLayers: reverifyPlannerLayers(models.LayerScopeFull,
 				models.LayerPlan{Scope: models.LayerScopeSkip}, models.LayerPlan{Scope: models.LayerScopeSkip}),
 			expectedChecks: append(reverifyPlannerBaseChecks(), models.ExtraCheckTriggerFakeClockTests),
+		},
+		{
+			name:      "only trigger.type adds no fake-clock tests",
+			changeNew: func(spec *models.WorkflowSpec) { spec.Trigger.Type = models.SpecTriggerWebhook },
+			expectedLayers: reverifyPlannerLayers(models.LayerScopeFull,
+				models.LayerPlan{Scope: models.LayerScopeSkip}, models.LayerPlan{Scope: models.LayerScopeSkip}),
+			expectedChecks: reverifyPlannerBaseChecks(),
 		},
 		{
 			name:      "retry.max scopes L1 to the node and its downstream (E13)",
@@ -539,6 +568,7 @@ func TestPlanGivesOneFindingPerChangedField(t *testing.T) {
 		name             string
 		changeNew        func(spec *models.WorkflowSpec)
 		expectedFindings []string
+		expectedDetails  []string // nil when the case does not check details
 	}{
 		{
 			name: "uses and effects change to external_write together (EC15)",
@@ -558,6 +588,18 @@ func TestPlanGivesOneFindingPerChangedField(t *testing.T) {
 			},
 			expectedFindings: []string{"connector_change publish uses", "logic_change publish effects"},
 		},
+		{
+			name:             "a model set where there was none reads (none) as the old value",
+			changeNew:        func(spec *models.WorkflowSpec) { specDiffNode(t, spec, "publish").Model = "tier:smart" },
+			expectedFindings: []string{"model_swap publish model"},
+			expectedDetails:  []string{"(none) → tier:smart"},
+		},
+		{
+			name:             "a model taken away reads (none) as the new value",
+			changeNew:        func(spec *models.WorkflowSpec) { specDiffNode(t, spec, "draft").Model = "" },
+			expectedFindings: []string{"model_swap draft model"},
+			expectedDetails:  []string{"tier:fast → (none)"},
+		},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -566,8 +608,20 @@ func TestPlanGivesOneFindingPerChangedField(t *testing.T) {
 			plan := reverifyPlannerRun(oldSpec, newSpec)
 
 			reverifyPlannerAssertStrings(t, "findings", reverifyPlannerFindingKeys(plan), testCase.expectedFindings)
+			if testCase.expectedDetails != nil {
+				reverifyPlannerAssertStrings(t, "details", reverifyPlannerFindingDetails(plan), testCase.expectedDetails)
+			}
 		})
 	}
+}
+
+// reverifyPlannerFindingDetails returns the detail of every finding, in order.
+func reverifyPlannerFindingDetails(plan models.ReverifyPlan) []string {
+	details := []string{}
+	for _, finding := range plan.Findings {
+		details = append(details, finding.Detail)
+	}
+	return details
 }
 
 // T29
@@ -616,6 +670,16 @@ func TestPlanClaimsToRecheckAreSortedAndUnique(t *testing.T) {
 	if claimFindings != 2 {
 		t.Errorf("expected one claim finding per distinct claim (2), got %d in %+v", claimFindings, plan.Findings)
 	}
+
+	t.Run("a claim reference with an extra slash cites no claim", func(t *testing.T) {
+		oldSpecWithClaim, newSpecWithExtraPath := specDiffPair(t, nil, func(spec *models.WorkflowSpec) {
+			specDiffNode(t, spec, "publish").RateLimit = "research://claims/C7/extra"
+		})
+
+		extraPathPlan := reverifyPlannerRun(oldSpecWithClaim, newSpecWithExtraPath)
+
+		reverifyPlannerAssertStrings(t, "claims to recheck", extraPathPlan.ClaimsToRecheck, []string{"C7"})
+	})
 }
 
 // T35
