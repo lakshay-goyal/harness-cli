@@ -9,6 +9,16 @@
 | wave | wired by | commands added | services added |
 |---|---|---|---|
 | 1 | S11 | `forge intent show`, `forge intent validate`, `forge spec show`, `forge spec validate`, `forge spec schema` | PhaseService, IntentService, SpecService, EventLogService, ProfileService, ToolGateService |
+| 2 | S20 (wire-wave-2) | `forge lint`, `forge recipes list`, `forge recipes show` | SpecLintService, RecipeService, SecretScanner, ProcessRunner, CoreAdapter, JudgeAdapter |
+
+### Handed-on rows
+
+Rows wire-wave-2 cannot reach yet go to the wire spec that first registers a command that runs an agent or judges (S36 or later):
+
+- S17 T37 second part: the first command that runs an agent exits 9.
+- S18 T25 second part: a judging command reports `fell_back: true`; with `FORGE_JUDGE=gpt` the first judging command exits 2 naming `FORGE_JUDGE`.
+- S07 T33 second part (from S11).
+- S19 T31-T32 (already addressed to S36).
 
 ## Stages
 
