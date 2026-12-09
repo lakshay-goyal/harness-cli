@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"encoding/json"
 	"reflect"
 	"testing"
 
@@ -53,8 +54,13 @@ func TestDeployCommandPrintsSummaryAndJSON(t *testing.T) {
 			t.Fatalf("expected success, got %d (%q)", result.ExitCode, result.Stderr)
 		}
 		object := deployCommandRequireOneJSONObject(t, result.Stdout)
-		if string(object["entry_id"]) != `"forge-1a2b3c4d5e6f"` || string(object["required_secrets"]) != `["ANTHROPIC_API_KEY","X_API_TOKEN"]` {
-			t.Errorf("unexpected JSON %s", result.Stdout)
+		entryID := ""
+		if err := json.Unmarshal(object["entry_id"], &entryID); err != nil || entryID != "forge-1a2b3c4d5e6f" {
+			t.Errorf("expected entry_id forge-1a2b3c4d5e6f, got %q (%v) in %s", entryID, err, result.Stdout)
+		}
+		requiredSecrets := []string{}
+		if err := json.Unmarshal(object["required_secrets"], &requiredSecrets); err != nil || !reflect.DeepEqual(requiredSecrets, []string{"ANTHROPIC_API_KEY", "X_API_TOKEN"}) {
+			t.Errorf("expected required_secrets [ANTHROPIC_API_KEY X_API_TOKEN], got %v (%v) in %s", requiredSecrets, err, result.Stdout)
 		}
 	})
 

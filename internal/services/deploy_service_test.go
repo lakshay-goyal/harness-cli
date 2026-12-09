@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"io/fs"
 	"os/exec"
 	"reflect"
 	"strings"
@@ -502,9 +503,29 @@ func TestDeployMapsSchedulerFailuresAndBlocksThePhase(t *testing.T) {
 			t.Fatalf("expected ErrDeployDependencyUnavailable for crontab, got %v", err)
 		}
 		deployRequireExitCode(t, err, apperrors.ExitCodeDependencyUnavailable)
+		if dependencyError.Reason != "not found on PATH" {
+			t.Errorf("expected the reason not found on PATH, got %q", dependencyError.Reason)
+		}
 		if fixture.deploymentFileExists(t) {
 			t.Errorf("expected deployment.json not to be written")
 		}
+	})
+
+	t.Run("scheduler program not executable (review F07)", func(t *testing.T) {
+		fixture := newDeployServiceFixture(t)
+		fixture.deployer.installError = &exec.Error{Name: "/opt/tools/crontab", Err: fs.ErrPermission}
+		deployService := fixture.build()
+
+		_, err := deployService.Deploy(context.Background(), models.DeployTargetLocalCron)
+
+		var dependencyError *apperrors.ErrDeployDependencyUnavailable
+		if !errors.As(err, &dependencyError) || dependencyError.Program != "/opt/tools/crontab" {
+			t.Fatalf("expected ErrDeployDependencyUnavailable for the crontab path, got %v", err)
+		}
+		if dependencyError.Reason != fs.ErrPermission.Error() {
+			t.Errorf("expected the start error's own reason %q, got %q", fs.ErrPermission.Error(), dependencyError.Reason)
+		}
+		deployRequireExitCode(t, err, apperrors.ExitCodeDependencyUnavailable)
 	})
 
 	testCases := []struct {

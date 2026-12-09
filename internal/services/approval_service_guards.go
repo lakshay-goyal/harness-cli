@@ -53,7 +53,9 @@ func guardApprovalDecisionShape(decision models.ApprovalDecision) error {
 	return nil
 }
 
-// pickApprovalEntry finds the entry to decide: the named node, or the only pending entry when no node is named.
+// pickApprovalEntry finds the entry to decide: the named node, or the only pending entry when no node is named. When
+// no node is named and nothing is pending, it returns the first entry, so the caller reports it as already decided
+// (R30, E30); only a file without entries is ErrApprovalNotFound.
 func pickApprovalEntry(approvalFile *models.ApprovalFile, nodeID string) (int, error) {
 	if nodeID != "" {
 		for entryIndex, entry := range approvalFile.Entries {
@@ -72,8 +74,11 @@ func pickApprovalEntry(approvalFile *models.ApprovalFile, nodeID string) (int, e
 	if len(pendingIndexes) > 1 {
 		return 0, apperrors.NewErrInvalidInput("node", approvalNodeNeededReason)
 	}
-	if len(pendingIndexes) == 0 {
+	if len(pendingIndexes) == 0 && len(approvalFile.Entries) == 0 {
 		return 0, apperrors.NewErrApprovalNotFound(approvalFile.RunID, "")
+	}
+	if len(pendingIndexes) == 0 {
+		return 0, nil
 	}
 	return pendingIndexes[0], nil
 }

@@ -151,7 +151,8 @@ func TestLaunchdDeployerBootsOutThenBootstraps(t *testing.T) {
 		processRunner := &deployerScriptedProcessRunner{answers: []deployerScriptedAnswer{
 			deployerExitAnswer(0, "", ""), deployerExitAnswer(5, "", "Bootstrap failed: 5: Input/output error\n"),
 		}}
-		deployer := adapters.NewLaunchdDeployer("launchctl", processRunner, t.TempDir(), deployerLaunchdUserID)
+		launchAgentsDirectory := t.TempDir()
+		deployer := adapters.NewLaunchdDeployer("launchctl", processRunner, launchAgentsDirectory, deployerLaunchdUserID)
 
 		err := deployer.Install(context.Background(), entry)
 
@@ -162,16 +163,25 @@ func TestLaunchdDeployerBootsOutThenBootstraps(t *testing.T) {
 		if programError.Program != "launchctl" || programError.ExitCode != 5 || !strings.Contains(programError.Stderr, "Bootstrap failed: 5: Input/output error") {
 			t.Errorf("expected launchctl exit 5 with the stderr, got %+v", programError)
 		}
+		plistPath := filepath.Join(launchAgentsDirectory, entry.ID+".plist")
+		if _, statError := os.Stat(plistPath); !errors.Is(statError, os.ErrNotExist) {
+			t.Errorf("expected the plist launchd did not load to be removed (review F04), got %v", statError)
+		}
 	})
 
 	t.Run("launchctl missing", func(t *testing.T) {
 		processRunner := &deployerScriptedProcessRunner{answers: []deployerScriptedAnswer{{err: &exec.Error{Name: "launchctl", Err: exec.ErrNotFound}}}}
-		deployer := adapters.NewLaunchdDeployer("launchctl", processRunner, t.TempDir(), deployerLaunchdUserID)
+		launchAgentsDirectory := t.TempDir()
+		deployer := adapters.NewLaunchdDeployer("launchctl", processRunner, launchAgentsDirectory, deployerLaunchdUserID)
 
 		err := deployer.Install(context.Background(), entry)
 
 		if !errors.Is(err, exec.ErrNotFound) {
 			t.Errorf("expected the start error unchanged, got %v", err)
+		}
+		plistPath := filepath.Join(launchAgentsDirectory, entry.ID+".plist")
+		if _, statError := os.Stat(plistPath); !errors.Is(statError, os.ErrNotExist) {
+			t.Errorf("expected the plist launchd did not load to be removed (review F04), got %v", statError)
 		}
 	})
 

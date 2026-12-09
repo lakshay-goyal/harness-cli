@@ -87,26 +87,47 @@ func (runLock *fileRunLock) replaceIfHolderIs(expectedHolder, content []byte) (b
 	return createFileExclusively(runLock.lockPath, content)
 }
 
-// createFileExclusively creates path with content (O_CREATE|O_EXCL), creating its folder. False means it exists.
-// When writing the content fails, the half-made file is removed so the lock is not left held.
+// createFileExclusively creates path with content, creating its folder. False means it exists. The content is written
+// to a temporary file first and then hard-linked to path (the link fails when path exists), so nobody can ever read
+// the file while it is still empty.
 func createFileExclusively(path string, content []byte) (bool, error) {
 	if err := os.MkdirAll(filepath.Dir(path), schedulerFolderPermission); err != nil {
 		return false, err
 	}
-	file, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, runLockFilePermission)
-	if errors.Is(err, fs.ErrExist) {
-		return false, nil
-	}
+	temporaryPath, err := writeTemporaryLockFile(path, content)
 	if err != nil {
 		return false, err
 	}
-	_, writeError := file.Write(content)
-	closeError := file.Close()
-	if writeError != nil || closeError != nil {
-		removeError := os.Remove(path)
-		return false, errors.Join(writeError, closeError, removeError)
+	linkError := os.Link(temporaryPath, path)
+	removeError := os.Remove(temporaryPath)
+	if errors.Is(linkError, fs.ErrExist) {
+		return false, removeError
+	}
+	if linkError != nil {
+		return false, errors.Join(linkError, removeError)
+	}
+	if removeError != nil {
+		// The lock is ours but the temporary file stayed; give the lock back so it is not left held.
+		return false, errors.Join(removeError, os.Remove(path))
 	}
 	return true, nil
+}
+
+// writeTemporaryLockFile writes content to a new temporary file next to path (mode 0644) and returns its path. A
+// temporary file that cannot be written whole is removed.
+func writeTemporaryLockFile(path string, content []byte) (string, error) {
+	file, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".*.tmp")
+	if err != nil {
+		return "", err
+	}
+	_, writeError := file.Write(content)
+	chmodError := file.Chmod(runLockFilePermission)
+	closeError := file.Close()
+	if writeError != nil || chmodError != nil || closeError != nil {
+		removeError := os.Remove(file.Name())
+		return "", errors.Join(writeError, chmodError, closeError, removeError)
+	}
+	return file.Name(), nil
 }
 
 // removeFileIfPresent removes path; a missing file is not an error.

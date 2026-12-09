@@ -73,11 +73,22 @@ func (deployer *launchdDeployer) Install(ctx context.Context, entry SchedulerEnt
 		return err
 	}
 	if err := deployer.bootOut(ctx, entry.ID); err != nil {
-		return err
+		return removePlistAfterFailedLoad(plistPath, err)
 	}
 	bootstrapCommand := []string{deployer.launchctlCommand, launchctlBootstrap, deployer.domain(), plistPath}
-	_, err = runSchedulerProgram(ctx, deployer.processRunner, bootstrapCommand, nil)
-	return err
+	if _, err := runSchedulerProgram(ctx, deployer.processRunner, bootstrapCommand, nil); err != nil {
+		return removePlistAfterFailedLoad(plistPath, err)
+	}
+	return nil
+}
+
+// removePlistAfterFailedLoad deletes a plist launchd did not load, so launchd does not load it at the next login while
+// Forge has no deployment for it. The load error stays findable with errors.As and errors.Is.
+func removePlistAfterFailedLoad(plistPath string, loadError error) error {
+	if removeError := removeFileIfPresent(plistPath); removeError != nil {
+		return errors.Join(loadError, removeError)
+	}
+	return loadError
 }
 
 // Uninstall unloads the agent and deletes its plist. A missing agent or plist is not an error.
