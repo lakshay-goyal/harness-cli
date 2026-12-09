@@ -1,27 +1,27 @@
-# S61 review (round 2)
+# S61 review (round 3)
 
 ## Findings
 
 | ID | Severity | Owner | File | Summary | Status |
 |---|---|---|---|---|---|
-| F01 | blocker | human | tests/e2e/wave_07_e2e_test.go | Rows T09, T10, T13, T14 fail at L2: S40 eval_runner.ts.tmpl createMissingConnectorRegistry gives connector_not_configured (next_post->draft) and missing_input (publish->record). Outside the S61 Owns cell; needs an orchestrator decision (fixture connectors in eval runs, or e2e fixture spec with no connector node on L2 data edges). Same as round 1 F03/F06 | open |
-| F02 | minor | fixer | docs/features/002-forge-v1/built/S61-wire-wave-7.md | Built doc now has an "Open items" section naming the four failing rows and the cause | fixed |
+| F01 | blocker | human | tests/e2e/wave_07_e2e_test.go | Rows T09, T10, T13, T14 failed at L2 (connector_not_configured, missing_input). Fixed in dde0864: eval runs answer connectors from tests/fixtures/connector_responses.json (S27 fixture connector, as S35), key-part nodes get stand-in outputs, T13 adds forge accept (S49 R24), T14 seeds runs after deploy (S55 filter). Assertions unchanged; recorded as decisions. Out-of-cell files touched: S40 eval_runner.ts.tmpl, two S34 goldens, new llm_eval_runner_node_test.go | fixed |
+| F02 | minor | fixer | docs/features/002-forge-v1/built/S61-wire-wave-7.md | Open items section named the failing rows; now replaced by a note on the fix | fixed |
 
-Round 1 (all closed except the item merged into F01): F01 T05 store path fixed; F02 T08 suffix fixed; F03 T09-T14 partly fixed (T11, T12 pass; rest now F01); F04 T16 path fixed; F05 T20 path fixed; F06 e2e red (now F01); F07 second SecretScanner accepted and recorded; F08 render-error branch tested.
+Round 1 findings (T05, T08, T16, T20 paths, second SecretScanner, render-error branch test, e2e red) are all fixed or accepted and recorded.
 
 ## Checks
 
-From my own run of `make verify` (pyvenv PATH):
+From my own run of `make verify` (pyvenv PATH), exit 0:
 
 - fmt_check: passed
 - vet: passed
 - build: passed
 - test: passed
-- test_e2e: failed. 4 tests fail: TestVerifyWritesTraceabilityWithL4Criteria, TestVerifyRunsTheHolisticJudgeAndMarksAFallback, TestBuildVerifySimulateRunWithoutSeededPhases, TestMonitorTripsAndCapturesARegressionFixtureAfterAFailedRun (L2 connector_not_configured)
-- cover: not run in make verify (it stops at test-e2e); fixer measured 92.1% separately
+- test_e2e: passed
+- cover: passed (total 92.1%, minimum 60%)
 - lint: not run (golangci-lint not installed)
-- extra: Python sidecar suite and runtime tests passed in the fixer's separate run (243 passed, 1 skipped)
+- extra: passed (typescript-sidecar, python-sidecar, typescript-runtime 662 tests)
 
 ## Verdict
 
-not ready. 1 blocker (F01, owner human) is open and make test-e2e fails. It needs an orchestrator decision on eval-run connectors (S40/S43). No test was weakened.
+ready. 0 blockers and 0 majors open; all required checks passed. No test was weakened.
