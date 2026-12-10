@@ -2,6 +2,7 @@ package services
 
 import (
 	"errors"
+	"fmt"
 	"reflect"
 	"strings"
 	"testing"
@@ -314,7 +315,7 @@ func TestLintEvalSetPathUsesTheDefaultAndRejectsBadPaths(t *testing.T) {
 	if customErr != nil || customPath != "tests/evals/draft.jsonl" {
 		t.Errorf("expected the custom path, got %q, %v", customPath, customErr)
 	}
-	for _, badPath := range []string{"/abs/x.jsonl", "a/../x.jsonl", "evals/x.txt", "evals/x"} {
+	for _, badPath := range []string{"/abs/x.jsonl", "a/../x.jsonl", `..\\x.jsonl`, `\\x.jsonl`, "evals/x.txt", "evals/x"} {
 		_, err := lintEvalSetPath(models.SpecNode{ID: "draft", Verify: models.NodeVerify{Evals: badPath}})
 		var invalidInput *apperrors.ErrInvalidInput
 		if !errors.As(err, &invalidInput) || invalidInput.Field != "nodes.draft.verify.eval_set" {
@@ -453,7 +454,7 @@ func TestBuildLintTestIndexChecksLayerTwoArtifactsOnlyAfterVerifyPassed(t *testi
 	})
 
 	for _, checkLayerTwo := range []bool{false, true} {
-		t.Run("deleted node test file fails in both modes", func(t *testing.T) {
+		t.Run(fmt.Sprintf("deleted node test file, check layer two %v", checkLayerTwo), func(t *testing.T) {
 			index, _, err := buildLintTestIndex(buildSpec(), lintIndexEvidence(storage.NewMemoryFileStore(), NewNoTrajectorySource()), checkLayerTwo)
 
 			if err != nil || len(index["SC1"]) != 0 || index["SC1"] == nil {

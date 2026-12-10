@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"io/fs"
-	"path/filepath"
 	"sort"
 	"strings"
 
@@ -22,7 +21,6 @@ type LintBuildStateReader interface {
 const (
 	lintNodeTestDirectory = "tests/nodes/"
 	lintNodeTestSuffix    = ".test.ts"
-	lintEvalSetSuffix     = ".jsonl"
 	lintEvalSetFieldStart = "nodes."
 	lintEvalSetFieldEnd   = ".verify.eval_set"
 	lintAgentArtifactText = "agent trajectories of "
@@ -40,15 +38,9 @@ func lintEvalSetPath(node models.SpecNode) (string, error) {
 	if chosenPath == "" {
 		return EvalSetPath(node), nil
 	}
-	field := lintEvalSetFieldStart + node.ID + lintEvalSetFieldEnd
-	if strings.HasPrefix(chosenPath, "/") || filepath.IsAbs(chosenPath) {
-		return "", apperrors.NewErrInvalidInput(field, "must be a relative path")
-	}
-	if hasParentFolderSegment(chosenPath) {
-		return "", apperrors.NewErrInvalidInput(field, "must not contain a .. segment")
-	}
-	if !strings.HasSuffix(chosenPath, lintEvalSetSuffix) {
-		return "", apperrors.NewErrInvalidInput(field, "must end in "+lintEvalSetSuffix)
+	if isEscapingProjectPath(chosenPath) || !strings.HasSuffix(chosenPath, evalSetFileSuffix) {
+		field := lintEvalSetFieldStart + node.ID + lintEvalSetFieldEnd
+		return "", apperrors.NewErrInvalidInput(field, "must be a relative .jsonl path inside the project")
 	}
 	return chosenPath, nil
 }
@@ -120,9 +112,10 @@ func buildLintTestIndex(spec *models.WorkflowSpec, evidence lintTestEvidence, ch
 	return sortedLintTestIndex(idsByCriterion), pendingCount, nil
 }
 
-// checkNodeEvidence decides whether one node counts as tested. Layer-two kinds count without a read
-// until verify has passed, because verify's own layer two creates those artifacts.
-func (evidence lintTestEvidence) checkNodeEvidence(spec *models.WorkflowSpec, node models.SpecNode, checkLayerTwoArtifacts bool) (bool, bool, error) {
+// checkNodeEvidence decides whether one node counts as tested (isTested) and whether it was only counted
+// without a read (isPending). Layer-two kinds count without a read until verify has passed, because
+// verify's own layer two creates those artifacts.
+func (evidence lintTestEvidence) checkNodeEvidence(spec *models.WorkflowSpec, node models.SpecNode, checkLayerTwoArtifacts bool) (isTested bool, isPending bool, err error) {
 	if isLayerTwoKind(node.Kind) && !checkLayerTwoArtifacts {
 		return true, true, nil
 	}
