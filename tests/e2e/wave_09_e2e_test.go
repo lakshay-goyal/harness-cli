@@ -90,6 +90,7 @@ func waveNinePipelineScript() string {
 		panic("wave 4 script is not JSON: " + err.Error())
 	}
 	coreEntries := script["core"].([]any)
+	waveNineUseXPostingCriteria(coreEntries)
 	for _, facet := range waveNineFacets {
 		coreEntries = append(coreEntries, waveNineFacetEntry(facet, []string{waveNineSourceQuote}, 0))
 	}
@@ -101,6 +102,23 @@ func waveNinePipelineScript() string {
 		panic("could not encode the pipeline script: " + err.Error())
 	}
 	return string(encoded)
+}
+
+// waveNineUseXPostingCriteria makes the scripted intake draft the three success criteria of the x-posting spec the
+// design entries reuse (SC1 and SC2 are ledger checks, SC3 is judged), so every later layer finds its criteria.
+func waveNineUseXPostingCriteria(coreEntries []any) {
+	for _, coreEntry := range coreEntries {
+		entry := coreEntry.(map[string]any)
+		if entry["prompt_contains"] != "Task: draft_criteria." {
+			continue
+		}
+		structuredOutput := entry["result"].(map[string]any)["structured_output"].(map[string]any)
+		structuredOutput["criteria"] = []any{
+			map[string]any{"id": "SC1", "text": "every queued row that is due is posted", "check": "deterministic"},
+			map[string]any{"id": "SC2", "text": "no row is posted twice", "check": "deterministic"},
+			map[string]any{"id": "SC3", "text": "drafts match the brand voice", "check": "judge", "rubric": "rubrics/voice.md"},
+		}
+	}
 }
 
 // waveNineMergedScript puts the design, builder and verify entries of waves 5 to 7 behind the pipeline entries.
@@ -119,15 +137,44 @@ func waveNineMergedScript(t *testing.T) string {
 	if err := json.Unmarshal([]byte(waveSevenVerifyScript(t)), &verifyScript); err != nil {
 		t.Fatal(err)
 	}
+	waveNineFitDesignSpecsToThePipeline(laterScript["core"].([]any))
 	coreEntries := append(pipelineScript["core"].([]any), laterScript["core"].([]any)...)
 	coreEntries = append(coreEntries, verifyScript["core"].([]any)...)
-	judgeEntries := append(pipelineScript["judge"].([]any), verifyScript["judge"].([]any)...)
-	judgeEntries = append(judgeEntries, laterScript["judge"].([]any)...)
+	// The design review entry answers every rubric, so it is limited to the spec review rubric.
+	// Otherwise it would also answer the holistic and node judges of verify.
+	designJudgeEntries := laterScript["judge"].([]any)
+	for _, designJudgeEntry := range designJudgeEntries {
+		designJudgeEntry.(map[string]any)["rubric_contains"] = "Workflow spec review"
+	}
+	judgeEntries := append(pipelineScript["judge"].([]any), designJudgeEntries...)
+	judgeEntries = append(judgeEntries, verifyScript["judge"].([]any)...)
 	encoded, err := json.Marshal(map[string]any{"schema_version": 1, "core": coreEntries, "judge": judgeEntries})
 	if err != nil {
 		t.Fatal(err)
 	}
 	return string(encoded)
+}
+
+// waveNineFitDesignSpecsToThePipeline changes the x-posting spec of every design variant so it fits the job-search
+// run: research writes claims C1 to C6, so the rate limit claim C7 becomes C1.
+func waveNineFitDesignSpecsToThePipeline(coreEntries []any) {
+	for _, coreEntry := range coreEntries {
+		result := coreEntry.(map[string]any)["result"].(map[string]any)
+		proposal, isProposal := result["structured_output"].(map[string]any)
+		if !isProposal || proposal["spec"] == nil {
+			continue
+		}
+		encodedSpec, err := json.Marshal(proposal["spec"])
+		if err != nil {
+			panic("could not encode a design spec: " + err.Error())
+		}
+		fittedSpec := strings.ReplaceAll(string(encodedSpec), "research://claims/C7", "research://claims/C1")
+		decodedSpec := map[string]any{}
+		if err := json.Unmarshal([]byte(fittedSpec), &decodedSpec); err != nil {
+			panic("could not decode a design spec: " + err.Error())
+		}
+		proposal["spec"] = decodedSpec
+	}
 }
 
 // writeAllGatesApprovedAnswers writes an --answers file that approves every gate and picks variant "a".
@@ -146,6 +193,7 @@ func waveNineWriteAnswers(t *testing.T, directory string, pickVariant bool) stri
 		"outputs": "a shortlist file", "budget": "$5 per month", "failure_notify": "forge status",
 		"constraints": "Use only public job boards", "pipeline.sign_intent": "yes",
 		"adopt_all": "yes", "acceptance.decision": "yes",
+		"job_feeds": "rss feeds", "hard_preferences": "remote Go roles", "resume_source": "resume.pdf", "daily_top_n": "5", "G1": "adopt",
 	}
 	if pickVariant {
 		answers["design.pick_variant"] = "a"
@@ -197,13 +245,25 @@ func waveNineEnvironment(t *testing.T, workingDirectory string, scriptJSON strin
 	return scriptedWaveEightEnvironment(t, workingDirectory, scriptJSON, extra...)
 }
 
+// waveNineWriteBuildFixtures writes the build, eval and rubric fixtures a full run needs and returns the
+// FORGE_EVAL_LLM_FIXTURE setting that points at the eval answers.
+func waveNineWriteBuildFixtures(t *testing.T, workingDirectory string) string {
+	t.Helper()
+
+	waveSixWriteFixtures(t, workingDirectory)
+	waveSevenWriteDraftEvalSet(t, workingDirectory)
+	waveSevenWriteVoiceRubric(t, workingDirectory)
+	return "FORGE_EVAL_LLM_FIXTURE=" + waveSevenWriteEvalFixture(t, workingDirectory)
+}
+
 // waveNineRunFullPipeline runs forge new with every gate approved and returns the environment of the project.
 func waveNineRunFullPipeline(t *testing.T, workingDirectory string) ([]string, string) {
 	t.Helper()
 
 	waveSixRequireNode(t)
 	waveEightSeedClaimPage(t, workingDirectory, waveNinePageText)
-	environment := waveNineEnvironment(t, workingDirectory, waveNineMergedScript(t))
+	evalFixtureSetting := waveNineWriteBuildFixtures(t, workingDirectory)
+	environment := waveNineEnvironment(t, workingDirectory, waveNineMergedScript(t), evalFixtureSetting)
 	answersPath := writeAllGatesApprovedAnswers(t, workingDirectory)
 	standardOutput, errorOutput, exitCode := runForgeWithEnvironment(t, workingDirectory, environment, "new", waveNineGoal, "--answers", answersPath)
 	if exitCode != 0 {
@@ -244,11 +304,13 @@ func waveNinePauseAtDesign(t *testing.T, workingDirectory string) ([]string, str
 
 	waveSixRequireNode(t)
 	waveEightSeedClaimPage(t, workingDirectory, waveNinePageText)
-	environment := waveNineEnvironment(t, workingDirectory, waveNineMergedScript(t))
+	evalFixtureSetting := waveNineWriteBuildFixtures(t, workingDirectory)
+	environment := waveNineEnvironment(t, workingDirectory, waveNineMergedScript(t), evalFixtureSetting)
 	answersPath := waveNineWriteAnswers(t, workingDirectory, false)
-	_, errorOutput, exitCode := runForgeWithEnvironment(t, workingDirectory, environment, "new", waveNineGoal, "--answers", answersPath)
-	if exitCode != 2 || !strings.Contains(errorOutput, "answer_missing") {
-		t.Fatalf("expected exit 2 answer_missing, got %d: %s", exitCode, errorOutput)
+	standardOutput, errorOutput, exitCode := runForgeWithEnvironment(t, workingDirectory, environment, "new", waveNineGoal, "--answers", answersPath)
+	// The progress line on standard output names the code answer_missing; the error on stderr names the question.
+	if exitCode != 2 || !strings.Contains(standardOutput, "answer_missing") {
+		t.Fatalf("expected exit 2 answer_missing, got %d\nstdout: %s\nstderr: %s", exitCode, standardOutput, errorOutput)
 	}
 	return environment, answersPath
 }
@@ -318,7 +380,7 @@ func waveNineResearchProject(t *testing.T, workingDirectory string, scriptJSON s
 func waveNineGapAnswers(t *testing.T, workingDirectory string) string {
 	t.Helper()
 
-	return waveFiveWriteAnswers(t, workingDirectory, "gap_answers.json", `{"schema_version":1,"answers":{"adopt_all":"yes"}}`)
+	return waveFiveWriteAnswers(t, workingDirectory, "gap_answers.json", `{"schema_version":1,"answers":{"adopt_all":"yes","G1":"adopt"}}`)
 }
 
 // S30 T25 / S71 T07 (R07): forge research writes claims.jsonl and lists all six facets in facets.json.
@@ -341,7 +403,7 @@ func TestResearchFacetsWithScriptedCoreWritesClaims(t *testing.T) {
 	}
 }
 
-// S30 T26 / S71 T08 (R07, D07, E06): one facet fails once (exit 9); the rerun runs only that facet.
+// S30 T26 / S71 T08 (R07, D07, E06): one facet fails once (exit 7, S30 D07); the rerun runs only that facet.
 func TestResearchResumesAfterAFailedFacet(t *testing.T) {
 	workingDirectory := t.TempDir()
 	failure := map[string]any{"profile": "researcher", "prompt_contains": "Research facet: legal.", "max_uses": 1,
@@ -351,16 +413,26 @@ func TestResearchResumesAfterAFailedFacet(t *testing.T) {
 
 	_, errorOutput, firstExit := runForgeWithEnvironment(t, workingDirectory, environment, "research", "--answers", answersPath)
 	claimsAfterFailure := string(readForgeFile(t, workingDirectory, "research/claims.jsonl"))
-	_, rerunError, secondExit := runForgeWithEnvironment(t, workingDirectory, environment, "resume", "--answers", answersPath)
+	// Every forge run is a new process and counts script uses again, so the rerun gets a script with only the failed
+	// facet: if any other facet were called again, the script would have no entry for it and that facet would fail.
+	rerunScript, err := json.Marshal(map[string]any{"schema_version": 1,
+		"core":  []any{waveNineFacetEntry("legal", []string{waveNineSourceQuote}, 0), waveNineGapEntry()},
+		"judge": []any{waveEightQuoteJudgeEntry()}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rerunEnvironment := waveNineEnvironment(t, workingDirectory, string(rerunScript))
+	_, rerunError, secondExit := runForgeWithEnvironment(t, workingDirectory, rerunEnvironment, "resume", "--answers", answersPath)
 
-	if firstExit != 9 {
-		t.Fatalf("expected exit 9 from the failed facet, got %d: %s", firstExit, errorOutput)
+	if firstExit != 7 {
+		t.Fatalf("expected exit 7 (blocked) from the failed facet, got %d: %s", firstExit, errorOutput)
 	}
 	if strings.Contains(claimsAfterFailure, "legal a") {
 		t.Error("expected the failed facet to have written no claims")
 	}
-	if strings.Contains(rerunError, "no scripted") || strings.Contains(rerunError, "unmatched") {
-		t.Errorf("expected the rerun to call only the failed facet (others have max_uses 1), got: %s", rerunError)
+	// The resume goes on to the design phase, which has no entries in this script, so only a researcher miss is a fault.
+	if strings.Contains(rerunError, `profile "researcher"`) {
+		t.Errorf("expected the rerun to call only the failed facet, got: %s", rerunError)
 	}
 	facetsText := string(readForgeFile(t, workingDirectory, "research/facets.json"))
 	if strings.Contains(facetsText, `"failed"`) {
@@ -450,7 +522,8 @@ func TestNewWithABadFixBudgetStopsAtVerifyWithExit2(t *testing.T) {
 	workingDirectory := t.TempDir()
 	waveSixRequireNode(t)
 	waveEightSeedClaimPage(t, workingDirectory, waveNinePageText)
-	environment := waveNineEnvironment(t, workingDirectory, waveNineMergedScript(t), "FORGE_FIX_MAX_TRIES=99")
+	evalFixtureSetting := waveNineWriteBuildFixtures(t, workingDirectory)
+	environment := waveNineEnvironment(t, workingDirectory, waveNineMergedScript(t), evalFixtureSetting, "FORGE_FIX_MAX_TRIES=99")
 	answersPath := writeAllGatesApprovedAnswers(t, workingDirectory)
 
 	_, errorOutput, exitCode := runForgeWithEnvironment(t, workingDirectory, environment, "new", waveNineGoal, "--answers", answersPath)
@@ -460,16 +533,16 @@ func TestNewWithABadFixBudgetStopsAtVerifyWithExit2(t *testing.T) {
 	}
 }
 
-// S71 T20 (E12; new row): a missing --answers file exits 2 for new, resume and research, and creates no project.
-func TestWaveNineCommandsWithAMissingAnswersFileExitTwo(t *testing.T) {
+// S71 T20 (E12; new row): a missing --answers file exits 3 for new, resume and research, and creates no project.
+func TestWaveNineCommandsWithAMissingAnswersFileExitThree(t *testing.T) {
 	workingDirectory := t.TempDir()
 	environment := waveNineEnvironment(t, workingDirectory, waveNineResearchScript(t, []string{waveNineSourceQuote}))
 	missingPath := filepath.Join(workingDirectory, "no_such_answers.json")
 
 	for _, arguments := range [][]string{{"new", waveNineGoal, "--answers", missingPath}, {"resume", "--answers", missingPath}, {"research", "--answers", missingPath}} {
 		_, errorOutput, exitCode := runForgeWithEnvironment(t, workingDirectory, environment, arguments...)
-		if exitCode != 2 {
-			t.Errorf("forge %s: expected exit 2, got %d: %s", arguments[0], exitCode, errorOutput)
+		if exitCode != 3 {
+			t.Errorf("forge %s: expected exit 3, got %d: %s", arguments[0], exitCode, errorOutput)
 		}
 	}
 	waveFiveRequireNoFile(t, filepath.Join(workingDirectory, ".forge", "state.json"))
