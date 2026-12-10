@@ -145,6 +145,28 @@ li { overflow-wrap: anywhere; white-space: pre-wrap; }
 <dt>Projected run cost</dt><dd>{{.MonthlyCost}}</dd>
 </dl>
 </section>
+{{- if .Diagram}}
+<section>
+<h2>Workflow diagram</h2>
+{{if .Diagram.Note}}<p>{{.Diagram.Note}}</p>
+{{else}}<p>{{.Diagram.Intro}}</p>
+<pre tabindex="0" aria-label="Mermaid source of the workflow">{{.Diagram.Source}}</pre>
+<table>
+<caption>Steps in the diagram</caption>
+<thead><tr><th scope="col">Step</th><th scope="col">Kind</th><th scope="col">Effects</th><th scope="col">Human gate</th></tr></thead>
+<tbody>
+{{range .Diagram.Nodes}}<tr><th scope="row">{{.ID}}</th><td>{{.Kind}}</td><td>{{.Effects}}</td><td>{{.Gate}}</td></tr>
+{{end}}</tbody>
+</table>
+<table>
+<caption>Connections in the diagram</caption>
+<thead><tr><th scope="col">From</th><th scope="col">To</th></tr></thead>
+<tbody>
+{{range .Diagram.Connections}}<tr><th scope="row">{{.From}}</th><td>{{.To}}</td></tr>
+{{end}}</tbody>
+</table>
+{{end}}</section>
+{{- end}}
 </main>
 <footer>
 <p>Made by forge report from the report JSON. This page runs no scripts.</p>
