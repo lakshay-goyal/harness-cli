@@ -14,7 +14,8 @@ import (
 	"harness_cli/internal/dtos"
 	"harness_cli/internal/mappers"
 	"harness_cli/internal/models"
-	"harness_cli/internal/services"
+	"harness_cli/internal/services/research"
+	"harness_cli/internal/services/shared"
 )
 
 // gapsCommandExpectedText is the exact S37 §4.7 text of `forge gaps` for gapsCommandTestAnalysis.
@@ -35,12 +36,12 @@ const gapsCommandNextLine = "Next: forge gaps decide"
 // gapsCommandFakeService records what the gap commands pass and returns a scripted analysis and errors.
 // With askQuestion set, DecideGaps asks it once through the given prompter.
 type gapsCommandFakeService struct {
-	analysis       services.GapAnalysis
+	analysis       research.GapAnalysis
 	loadError      error
 	decideError    error
 	askQuestion    *models.Question
 	refreshValues  []bool
-	prompters      []services.Prompter
+	prompters      []shared.Prompter
 	answers        []models.Answer
 	analyzeCalls   int
 	loadSavedCalls int
@@ -59,13 +60,13 @@ func (service *gapsCommandFakeService) AnalyzeGaps(ctx context.Context) (*models
 }
 
 // LoadOrAnalyzeGaps records the refresh flag and returns the script.
-func (service *gapsCommandFakeService) LoadOrAnalyzeGaps(ctx context.Context, refresh bool) (services.GapAnalysis, error) {
+func (service *gapsCommandFakeService) LoadOrAnalyzeGaps(ctx context.Context, refresh bool) (research.GapAnalysis, error) {
 	service.refreshValues = append(service.refreshValues, refresh)
 	return service.analysis, service.loadError
 }
 
 // DecideGaps records the prompter, optionally asks one question, and returns the script.
-func (service *gapsCommandFakeService) DecideGaps(prompter services.Prompter) error {
+func (service *gapsCommandFakeService) DecideGaps(prompter shared.Prompter) error {
 	service.prompters = append(service.prompters, prompter)
 	if service.askQuestion != nil {
 		answer, err := prompter.Ask(*service.askQuestion)
@@ -78,8 +79,8 @@ func (service *gapsCommandFakeService) DecideGaps(prompter services.Prompter) er
 }
 
 // gapsCommandTestAnalysis is the saved analysis of the §4.7 text example: two steps, two pending gaps.
-func gapsCommandTestAnalysis() services.GapAnalysis {
-	return services.GapAnalysis{
+func gapsCommandTestAnalysis() research.GapAnalysis {
+	return research.GapAnalysis{
 		Reference: &models.ReferenceWorkflow{
 			SchemaVersion: models.CurrentReferenceWorkflowSchemaVersion,
 			Steps: []models.ReferenceStep{
@@ -101,7 +102,7 @@ func gapsCommandTestAnalysis() services.GapAnalysis {
 }
 
 // gapsCommandDecidedAnalysis is the saved analysis after a decide run: one gap of every decision.
-func gapsCommandDecidedAnalysis() services.GapAnalysis {
+func gapsCommandDecidedAnalysis() research.GapAnalysis {
 	analysis := gapsCommandTestAnalysis()
 	analysis.Gaps = &models.GapList{
 		SchemaVersion: models.CurrentGapListSchemaVersion,
@@ -159,7 +160,7 @@ func TestGapsCommandPrintsReferenceAndGaps(t *testing.T) {
 func TestGapsCommandEndsWithResearchPassedOnlyWhenNothingIsPending(t *testing.T) {
 	testCases := []struct {
 		name             string
-		analysis         services.GapAnalysis
+		analysis         research.GapAnalysis
 		researchPassed   bool
 		expectedLastLine string
 	}{

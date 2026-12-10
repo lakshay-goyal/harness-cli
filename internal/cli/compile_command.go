@@ -8,14 +8,14 @@ import (
 
 	"harness_cli/internal/apperrors"
 	"harness_cli/internal/models"
-	"harness_cli/internal/services"
+	"harness_cli/internal/services/build"
 )
 
 // compileCheckedMainFile is the file the compile check loads, named in the summary.
 const compileCheckedMainFile = "src/main.ts"
 
 // newCompileCommand builds `forge compile [--target <name>] [--out <dir>]`.
-func newCompileCommand(compileService services.CompileService) *cobra.Command {
+func newCompileCommand(compileService build.CompileService) *cobra.Command {
 	var targetName string
 	var outDirectory string
 

@@ -8,14 +8,14 @@ import (
 
 	"harness_cli/internal/apperrors"
 	"harness_cli/internal/models"
-	"harness_cli/internal/services"
+	"harness_cli/internal/services/verify"
 )
 
 // evalLabelsArgumentsField is the field an invalid-input error of `forge eval labels` names.
 const evalLabelsArgumentsField = "arguments"
 
 // newEvalCommand groups eval sub-commands; it adds "labels".
-func newEvalCommand(labelEvalCaseService services.LabelEvalCaseService) *cobra.Command {
+func newEvalCommand(labelEvalCaseService verify.LabelEvalCaseService) *cobra.Command {
 	evalCommand := &cobra.Command{
 		Use:   "eval",
 		Short: "Work with the eval sets of llm nodes",
@@ -25,7 +25,7 @@ func newEvalCommand(labelEvalCaseService services.LabelEvalCaseService) *cobra.C
 }
 
 // newEvalLabelsCommand turns acceptance labels into eval cases.
-func newEvalLabelsCommand(labelEvalCaseService services.LabelEvalCaseService) *cobra.Command {
+func newEvalLabelsCommand(labelEvalCaseService verify.LabelEvalCaseService) *cobra.Command {
 	labelsCommand := &cobra.Command{
 		Use:   "labels",
 		Short: "Turn your acceptance labels into eval cases of the llm node behind each output",

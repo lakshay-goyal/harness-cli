@@ -14,7 +14,7 @@ import (
 	"harness_cli/internal/apperrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/repositories"
-	"harness_cli/internal/services"
+	"harness_cli/internal/services/bench"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
 )
@@ -62,9 +62,9 @@ func (benchRunCommandFakeProcessRunner) Run(ctx context.Context, request adapter
 }
 
 // benchRunCommandRealService builds the real runner on a memory store, with no tasks and a binary that is missing.
-func benchRunCommandRealService() services.BenchRunnerService {
+func benchRunCommandRealService() bench.BenchRunnerService {
 	emptyTasks := repositories.NewBenchTaskRepository(fstest.MapFS{}, ".")
-	dependencies := services.BenchRunnerDependencies{
+	dependencies := bench.BenchRunnerDependencies{
 		ProcessRunner:          benchRunCommandFakeProcessRunner{},
 		BenchRunRepository:     repositories.NewBenchRunRepository(storage.NewMemoryFileStore()),
 		EmbeddedTaskRepository: emptyTasks,
@@ -73,13 +73,13 @@ func benchRunCommandRealService() services.BenchRunnerService {
 		Clock:                  testutil.FixedClock(),
 		RandomSource:           bytes.NewReader([]byte{0x0a, 0x1b, 0x2c}),
 	}
-	settings := services.BenchRunnerSettings{
+	settings := bench.BenchRunnerSettings{
 		ProjectDirectory: "/work/bench project",
 		ForgeDirectory:   "/work/bench project/.forge",
 		ForgeBinaryPath:  "/opt/forge/bin/forge",
 		BaseEnvironment:  []string{"PATH=/usr/bin"},
 	}
-	return services.NewBenchRunnerService(dependencies, settings)
+	return bench.NewBenchRunnerService(dependencies, settings)
 }
 
 // benchRunCommandOpenNoTasks returns a task repository with no tasks for any folder.

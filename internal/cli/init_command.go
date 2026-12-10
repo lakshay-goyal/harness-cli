@@ -7,14 +7,14 @@ import (
 
 	"harness_cli/internal/mappers"
 	"harness_cli/internal/requests"
-	"harness_cli/internal/services"
+	"harness_cli/internal/services/shared"
 )
 
 // newInitCommand builds `forge init <name> [--goal "..."]`.
 //
 // This is the REFERENCE EXAMPLE for every new command: copy its shape.
 // A command takes only the service it calls, so a test can build it without the whole App.
-func newInitCommand(projectService services.ProjectService) *cobra.Command {
+func newInitCommand(projectService shared.ProjectService) *cobra.Command {
 	var goal string
 
 	initCommand := &cobra.Command{

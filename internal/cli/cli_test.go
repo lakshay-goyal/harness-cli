@@ -13,6 +13,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/spf13/cobra"
+
 	"harness_cli/internal/adapters"
 	"harness_cli/internal/app"
 	"harness_cli/internal/apperrors"
@@ -20,11 +22,13 @@ import (
 	"harness_cli/internal/models"
 	"harness_cli/internal/repositories"
 	"harness_cli/internal/requests"
-	"harness_cli/internal/services"
+	"harness_cli/internal/services/deploy"
+	"harness_cli/internal/services/design"
+	"harness_cli/internal/services/intake"
+	"harness_cli/internal/services/shared"
+	"harness_cli/internal/services/verify"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
-
-	"github.com/spf13/cobra"
 )
 
 // commandResult is what one CLI run printed and returned.
@@ -1013,7 +1017,7 @@ func waveSevenNewAppWithBuiltReadOnlyProject(t *testing.T) (*app.App, storage.Fi
 	intent := testutil.NewXPostingIntent()
 	intent.IrreversibleActions = nil
 	intent.SuccessCriteria = intent.SuccessCriteria[:1]
-	contentHash, err := services.NewIntentService(intentRepository, testutil.DiscardLogger()).IntentHash(intent)
+	contentHash, err := intake.NewIntentService(intentRepository, testutil.DiscardLogger()).IntentHash(intent)
 	if err != nil {
 		t.Fatalf("could not hash the intent: %v", err)
 	}
@@ -1022,11 +1026,11 @@ func waveSevenNewAppWithBuiltReadOnlyProject(t *testing.T) (*app.App, storage.Fi
 		t.Fatalf("could not save the intent: %v", err)
 	}
 	projectRepository := repositories.NewProjectRepository(forgeFileStore)
-	projectService := services.NewProjectService(projectRepository, testutil.DiscardLogger(), time.Now)
+	projectService := shared.NewProjectService(projectRepository, testutil.DiscardLogger(), time.Now)
 	if _, err := projectService.InitProject(requests.InitProjectRequest{Name: "demo", Goal: "digest rows"}); err != nil {
 		t.Fatalf("could not init the project: %v", err)
 	}
-	phaseService := services.NewPhaseService(projectRepository, repositories.NewAuditRepository(forgeFileStore), testutil.DiscardLogger(), time.Now)
+	phaseService := shared.NewPhaseService(projectRepository, repositories.NewAuditRepository(forgeFileStore), testutil.DiscardLogger(), time.Now)
 	for _, phaseGate := range models.PipelinePhases() {
 		if phaseGate.Phase == models.PhaseVerify {
 			break
@@ -1047,7 +1051,7 @@ func waveSevenNewAppWithBuiltReadOnlyProject(t *testing.T) (*app.App, storage.Fi
 }
 
 // waveSevenPassPhase starts a phase, approves its gate as the user and completes it.
-func waveSevenPassPhase(t *testing.T, phaseService services.PhaseService, phaseGate models.PhaseGate) {
+func waveSevenPassPhase(t *testing.T, phaseService shared.PhaseService, phaseGate models.PhaseGate) {
 	t.Helper()
 
 	if err := phaseService.StartPhase(phaseGate.Phase); err != nil {
@@ -1244,7 +1248,7 @@ func waveEightSeedCandidateProject(t *testing.T, forgeDirectory string, workspac
 	if err := candidateForgeStore.WriteFile("spec.yaml", testutil.SpecTestdata(t, "x_posting_valid.yaml")); err != nil {
 		t.Fatalf("could not write the candidate spec: %v", err)
 	}
-	projectService := services.NewProjectService(repositories.NewProjectRepository(candidateForgeStore), testutil.DiscardLogger(), testutil.FixedClock())
+	projectService := shared.NewProjectService(repositories.NewProjectRepository(candidateForgeStore), testutil.DiscardLogger(), testutil.FixedClock())
 	if _, err := projectService.InitProject(requests.InitProjectRequest{Name: "candidate", Goal: "post to X"}); err != nil {
 		t.Fatalf("could not init the candidate project: %v", err)
 	}
@@ -1435,7 +1439,7 @@ func TestStandInFixLoopServiceReturnsTheConfigErrorFromBothMethods(t *testing.T)
 	}
 
 	_, _, verifyError := application.FixLoopService.VerifyUntilGreen(context.Background(), requests.VerifyRequest{})
-	_, loopError := application.FixLoopService.RunFixLoop(context.Background(), services.FixLoopRequest{})
+	_, loopError := application.FixLoopService.RunFixLoop(context.Background(), verify.FixLoopRequest{})
 
 	for name, methodError := range map[string]error{"VerifyUntilGreen": verifyError, "RunFixLoop": loopError} {
 		var invalidInput *apperrors.ErrInvalidInput
@@ -1913,11 +1917,11 @@ func waveTwelveFindingsOfRule(report models.LintReport, ruleID string) []models.
 func TestDesignServiceIsTheDisclosingDecoratorAndDeployServiceIsTheProbeChain(t *testing.T) {
 	application := waveTwelveNewScriptedApp(t)
 
-	if application.DisclosingDesignService == nil || application.DesignService != services.DesignService(application.DisclosingDesignService) {
+	if application.DisclosingDesignService == nil || application.DesignService != design.DesignService(application.DisclosingDesignService) {
 		t.Error("expected App.DesignService to be App.DisclosingDesignService")
 	}
 	if application.ProbeDeployService == nil || application.DeployService == nil ||
-		application.DeployService != services.DeployService(application.ProbeDeployService) {
+		application.DeployService != deploy.DeployService(application.ProbeDeployService) {
 		t.Error("expected App.DeployService to be App.ProbeDeployService")
 	}
 }
@@ -1926,7 +1930,7 @@ func TestDesignServiceIsTheDisclosingDecoratorAndDeployServiceIsTheProbeChain(t 
 func waveTwelveSeedAblatedVerifyApproval(t *testing.T, forgeFileStore storage.FileStore, notes ...string) {
 	t.Helper()
 
-	phaseService := services.NewPhaseService(repositories.NewProjectRepository(forgeFileStore),
+	phaseService := shared.NewPhaseService(repositories.NewProjectRepository(forgeFileStore),
 		repositories.NewAuditRepository(forgeFileStore), testutil.DiscardLogger(), time.Now)
 	if err := phaseService.StartPhase(models.PhaseVerify); err != nil {
 		t.Fatalf("could not start verify: %v", err)

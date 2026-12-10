@@ -8,18 +8,18 @@ import (
 
 	"harness_cli/internal/apperrors"
 	"harness_cli/internal/models"
-	"harness_cli/internal/services"
+	"harness_cli/internal/services/bench"
 )
 
 // benchScoreCommandFakeService is a BenchScorecardService that returns a fixed scorecard and remembers the requests.
 type benchScoreCommandFakeService struct {
 	scorecard *models.Scorecard
 	err       error
-	requests  []services.ScoreRunRequest
+	requests  []bench.ScoreRunRequest
 }
 
 // ScoreRun remembers the request and returns the fixed answer.
-func (service *benchScoreCommandFakeService) ScoreRun(ctx context.Context, request services.ScoreRunRequest) (*models.Scorecard, error) {
+func (service *benchScoreCommandFakeService) ScoreRun(ctx context.Context, request bench.ScoreRunRequest) (*models.Scorecard, error) {
 	service.requests = append(service.requests, request)
 	return service.scorecard, service.err
 }
@@ -104,7 +104,7 @@ func TestBenchScoreCommandPrintsScorecard(t *testing.T) {
 		if result.Stdout != benchScoreCommandExpectedExample {
 			t.Errorf("expected:\n%s\ngot:\n%s", benchScoreCommandExpectedExample, result.Stdout)
 		}
-		expectedRequest := services.ScoreRunRequest{RunDirectory: ".forge-bench/runs/run-20261128T090000-ab12cd"}
+		expectedRequest := bench.ScoreRunRequest{RunDirectory: ".forge-bench/runs/run-20261128T090000-ab12cd"}
 		if len(fakeService.requests) != 1 || !reflect.DeepEqual(fakeService.requests[0], expectedRequest) {
 			t.Errorf("expected one request %+v, got %+v", expectedRequest, fakeService.requests)
 		}
@@ -121,7 +121,7 @@ func TestBenchScoreCommandPrintsScorecard(t *testing.T) {
 		if result.ExitCode != 0 {
 			t.Fatalf("expected exit 0, got %d (%s)", result.ExitCode, result.Stderr)
 		}
-		expectedRequest := services.ScoreRunRequest{RunDirectory: "my runs/r1", TasksDirectory: "my tasks", TaskIDs: []string{"a", "b"}, SkipCitationCheck: true}
+		expectedRequest := bench.ScoreRunRequest{RunDirectory: "my runs/r1", TasksDirectory: "my tasks", TaskIDs: []string{"a", "b"}, SkipCitationCheck: true}
 		if len(fakeService.requests) != 1 || !reflect.DeepEqual(fakeService.requests[0], expectedRequest) {
 			t.Errorf("expected one request %+v, got %+v", expectedRequest, fakeService.requests)
 		}

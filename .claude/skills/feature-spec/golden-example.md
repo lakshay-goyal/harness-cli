@@ -40,7 +40,7 @@ type InitProjectRequest struct { Name string; Goal string }
 | 2 | internal/apperrors/project_errors.go | new | errors | AlreadyInitialized, NotFound, Saving, Loading | validation_errors.go |
 | 3 | internal/repositories/project_repository.go | new | repository | save/find/exists on FileStore | — |
 | 4 | internal/requests/init_project_request.go | new | request | Validate() | — |
-| 5 | internal/services/project_service.go (+ guards) | new | service | InitProject | — |
+| 5 | internal/services/shared/project_service.go (+ guards) | new | service | InitProject | — |
 | 6 | internal/cli/init_command.go | new | cli | the command | version_command.go |
 | 7 | internal/app/app.go | changed | wiring | build repo + service | — |
 
@@ -55,9 +55,9 @@ type InitProjectRequest struct { Name string; Goal string }
 | id | requirement | level | test name | file | proves |
 |---|---|---|---|---|---|
 | T01 | R03 | unit | TestInitProjectRequestRejectsBadInput | internal/requests/init_project_request_test.go | each bad name is rejected for the right field |
-| T02 | R01 | unit | TestInitProjectCreatesAProjectInTheIntakePhase | internal/services/project_service_test.go | phase and time are set |
-| T03 | R02 | unit | TestInitProjectTwiceReturnsAlreadyInitialized | internal/services/project_service_test.go | guard works |
-| T04 | R01 | unit | TestInitProjectReturnsSavingErrorWhenStorageFails | internal/services/project_service_test.go | E02 |
+| T02 | R01 | unit | TestInitProjectCreatesAProjectInTheIntakePhase | internal/services/shared/project_service_test.go | phase and time are set |
+| T03 | R02 | unit | TestInitProjectTwiceReturnsAlreadyInitialized | internal/services/shared/project_service_test.go | guard works |
+| T04 | R01 | unit | TestInitProjectReturnsSavingErrorWhenStorageFails | internal/services/shared/project_service_test.go | E02 |
 | T05 | R03 | command | TestInitWithInvalidNameExitsWithInvalidInput | internal/cli/cli_test.go | exit 2 + message |
 | T06 | R01 | e2e | TestUserCanInitAndSeeStatus | tests/e2e/forge_e2e_test.go | the real binary writes the file |
 | T07 | R02 | e2e | TestInitTwiceFailsWithConflictExitCode | tests/e2e/forge_e2e_test.go | exit 4 |

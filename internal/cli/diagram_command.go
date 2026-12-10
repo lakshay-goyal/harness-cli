@@ -5,14 +5,14 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"harness_cli/internal/services"
+	"harness_cli/internal/services/design"
 )
 
 // diagramHashDisplayLength must equal the service constant of the same name, so the command and the report agree.
 const diagramHashDisplayLength = 12
 
 // newDiagramCommand builds `forge diagram`. The wiring spec registers it.
-func newDiagramCommand(specDiagramService services.SpecDiagramService) *cobra.Command {
+func newDiagramCommand(specDiagramService design.SpecDiagramService) *cobra.Command {
 	var variant string
 	var outputFile string
 
@@ -22,7 +22,7 @@ func newDiagramCommand(specDiagramService services.SpecDiagramService) *cobra.Co
 		Args:  cobra.NoArgs,
 		RunE: func(command *cobra.Command, arguments []string) error {
 			// 1. Read the flags. A flag given empty still counts as given, so the service can reject it.
-			options := services.SpecDiagramOptions{
+			options := design.SpecDiagramOptions{
 				Variant:         variant,
 				VariantGiven:    command.Flags().Changed("variant"),
 				OutputFile:      outputFile,

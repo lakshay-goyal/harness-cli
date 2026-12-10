@@ -10,7 +10,7 @@ import (
 
 	"harness_cli/internal/adapters"
 	"harness_cli/internal/apperrors"
-	"harness_cli/internal/services"
+	"harness_cli/internal/services/shared"
 	"harness_cli/internal/testutil"
 )
 
@@ -695,7 +695,7 @@ func TestScriptedCoreIsSafeUnderConcurrentRuns(t *testing.T) {
 		tasks = append(tasks, run.execute)
 	}
 
-	taskErrors := services.RunBounded(context.Background(), tasks, concurrentRunLimit)
+	taskErrors := shared.RunBounded(context.Background(), tasks, concurrentRunLimit)
 
 	servedSessions := map[string]bool{}
 	for runIndex, run := range runs {

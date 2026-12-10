@@ -12,7 +12,8 @@ import (
 	"harness_cli/internal/dtos"
 	"harness_cli/internal/mappers"
 	"harness_cli/internal/models"
-	"harness_cli/internal/services"
+	"harness_cli/internal/services/monitor"
+	"harness_cli/internal/services/shared"
 )
 
 // The lines forge update prints (spec S63 §4.8).
@@ -66,7 +67,7 @@ const (
 
 // newUpdateCommand builds `forge update`: ship a change through shadow and canary, check or abort the running
 // update, or reinstall the version `forge rollback` made live.
-func newUpdateCommand(updateService services.UpdateService) *cobra.Command {
+func newUpdateCommand(updateService monitor.UpdateService) *cobra.Command {
 	options := &updateCommandOptions{}
 
 	updateCommand := &cobra.Command{
@@ -148,7 +149,7 @@ func changeFlagsUsed(command *cobra.Command) bool {
 }
 
 // runUpdateAction calls the one service method of the action.
-func runUpdateAction(command *cobra.Command, updateService services.UpdateService, action string, arguments []string, options *updateCommandOptions, prompter services.Prompter) (models.UpdateResult, error) {
+func runUpdateAction(command *cobra.Command, updateService monitor.UpdateService, action string, arguments []string, options *updateCommandOptions, prompter shared.Prompter) (models.UpdateResult, error) {
 	switch action {
 	case updateActionCheck:
 		return updateService.CheckUpdate(command.Context())
@@ -157,7 +158,7 @@ func runUpdateAction(command *cobra.Command, updateService services.UpdateServic
 	case updateActionReinstall:
 		return updateService.ReinstallLiveVersion(command.Context())
 	}
-	request := services.UpdateRequest{Change: arguments[0], TriggerKind: options.triggerKind, TriggerDetail: options.triggerDetail}
+	request := monitor.UpdateRequest{Change: arguments[0], TriggerKind: options.triggerKind, TriggerDetail: options.triggerDetail}
 	if command.Flags().Changed(updateClaimsFlagName) {
 		request.ChangedClaims = strings.Split(options.claims, updateClaimsSeparator)
 	}

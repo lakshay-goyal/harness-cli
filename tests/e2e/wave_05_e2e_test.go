@@ -17,7 +17,8 @@ import (
 	"harness_cli/internal/config"
 	"harness_cli/internal/models"
 	"harness_cli/internal/repositories"
-	"harness_cli/internal/services"
+	"harness_cli/internal/services/intake"
+	"harness_cli/internal/services/shared"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
 )
@@ -75,7 +76,7 @@ func waveFiveSaveSignedIntent(t *testing.T, forgeFileStore storage.FileStore) {
 	t.Helper()
 
 	intentRepository := repositories.NewIntentRepository(forgeFileStore)
-	intentService := services.NewIntentService(intentRepository, testutil.DiscardLogger())
+	intentService := intake.NewIntentService(intentRepository, testutil.DiscardLogger())
 	intent := testutil.NewXPostingIntent()
 	contentHash, err := intentService.IntentHash(intent)
 	if err != nil {
@@ -108,7 +109,7 @@ func waveFiveSaveTodayClaims(t *testing.T, forgeFileStore storage.FileStore) {
 func waveFivePassIntake(t *testing.T, forgeFileStore storage.FileStore) {
 	t.Helper()
 
-	phaseService := services.NewPhaseService(repositories.NewProjectRepository(forgeFileStore),
+	phaseService := shared.NewPhaseService(repositories.NewProjectRepository(forgeFileStore),
 		repositories.NewAuditRepository(forgeFileStore), testutil.DiscardLogger(), time.Now)
 	if err := phaseService.StartPhase(models.PhaseIntake); err != nil {
 		t.Fatalf("could not start intake: %v", err)

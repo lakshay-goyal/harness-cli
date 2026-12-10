@@ -16,7 +16,8 @@ import (
 
 	"harness_cli/internal/models"
 	"harness_cli/internal/repositories"
-	"harness_cli/internal/services"
+	"harness_cli/internal/services/intake"
+	"harness_cli/internal/services/shared"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
 )
@@ -114,7 +115,7 @@ func waveSevenSignedReadOnlyIntent(t *testing.T, forgeFileStore storage.FileStor
 	intent := testutil.NewXPostingIntent()
 	intent.IrreversibleActions = nil
 	intent.SuccessCriteria = intent.SuccessCriteria[:1]
-	contentHash, err := services.NewIntentService(intentRepository, testutil.DiscardLogger()).IntentHash(intent)
+	contentHash, err := intake.NewIntentService(intentRepository, testutil.DiscardLogger()).IntentHash(intent)
 	if err != nil {
 		t.Fatalf("could not hash the intent: %v", err)
 	}
@@ -128,7 +129,7 @@ func waveSevenSignedReadOnlyIntent(t *testing.T, forgeFileStore storage.FileStor
 func waveSevenPassPhasesUpToVerify(t *testing.T, forgeFileStore storage.FileStore) {
 	t.Helper()
 
-	phaseService := services.NewPhaseService(repositories.NewProjectRepository(forgeFileStore),
+	phaseService := shared.NewPhaseService(repositories.NewProjectRepository(forgeFileStore),
 		repositories.NewAuditRepository(forgeFileStore), testutil.DiscardLogger(), time.Now)
 	for _, phaseGate := range models.PipelinePhases() {
 		if phaseGate.Phase == models.PhaseVerify {

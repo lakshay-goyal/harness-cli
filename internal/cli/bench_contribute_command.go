@@ -12,12 +12,12 @@ import (
 	"harness_cli/internal/mappers"
 	"harness_cli/internal/models"
 	"harness_cli/internal/requests"
-	"harness_cli/internal/services"
+	"harness_cli/internal/services/bench"
 )
 
 // newBenchContributeCommand builds `forge bench contribute <run-id> --consent --category <c> --difficulty <d>
 // [--feasibility <f>] [--redact <term>]…` (child of S67's `bench`, added by the wiring spec).
-func newBenchContributeCommand(benchContributionService services.BenchContributionService) *cobra.Command {
+func newBenchContributeCommand(benchContributionService bench.BenchContributionService) *cobra.Command {
 	request := requests.BenchContributeRequest{}
 
 	contributeCommand := &cobra.Command{

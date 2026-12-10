@@ -7,7 +7,7 @@ import (
 
 	"harness_cli/internal/apperrors"
 	"harness_cli/internal/models"
-	"harness_cli/internal/services"
+	"harness_cli/internal/services/deploy"
 )
 
 // versionCommandRollbackOutput is the exact output of a rollback from v1.3.0 to v1.2.0 (R29, D22).
@@ -26,11 +26,11 @@ func TestRollbackCommandSwapsPointerAndPrints(t *testing.T) {
 	requestCases := []struct {
 		name        string
 		arguments   []string
-		wantRequest services.RollbackRequest
+		wantRequest deploy.RollbackRequest
 	}{
-		{name: "no flag", arguments: []string{}, wantRequest: services.RollbackRequest{ToVersion: "", Cause: models.RollbackCauseUser}},
-		{name: "--to", arguments: []string{"--to", "v1.2.0"}, wantRequest: services.RollbackRequest{ToVersion: "v1.2.0", Cause: models.RollbackCauseUser}},
-		{name: "--to=", arguments: []string{"--to="}, wantRequest: services.RollbackRequest{ToVersion: "", Cause: models.RollbackCauseUser}},
+		{name: "no flag", arguments: []string{}, wantRequest: deploy.RollbackRequest{ToVersion: "", Cause: models.RollbackCauseUser}},
+		{name: "--to", arguments: []string{"--to", "v1.2.0"}, wantRequest: deploy.RollbackRequest{ToVersion: "v1.2.0", Cause: models.RollbackCauseUser}},
+		{name: "--to=", arguments: []string{"--to="}, wantRequest: deploy.RollbackRequest{ToVersion: "", Cause: models.RollbackCauseUser}},
 	}
 	for _, testCase := range requestCases {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -44,7 +44,7 @@ func TestRollbackCommandSwapsPointerAndPrints(t *testing.T) {
 			if result.Stdout != versionCommandRollbackOutput {
 				t.Errorf("unexpected output %q, want %q", result.Stdout, versionCommandRollbackOutput)
 			}
-			if !reflect.DeepEqual(versionService.rollbackRequests, []services.RollbackRequest{testCase.wantRequest}) {
+			if !reflect.DeepEqual(versionService.rollbackRequests, []deploy.RollbackRequest{testCase.wantRequest}) {
 				t.Errorf("expected one request %+v, got %+v", testCase.wantRequest, versionService.rollbackRequests)
 			}
 		})

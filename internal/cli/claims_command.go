@@ -8,14 +8,14 @@ import (
 	"github.com/spf13/cobra"
 
 	"harness_cli/internal/apperrors"
-	"harness_cli/internal/services"
+	"harness_cli/internal/services/monitor"
 )
 
 // claimsListSeparator joins node and claim ids in the printed lines.
 const claimsListSeparator = ", "
 
 // newClaimsCommand returns "forge claims" with its "recheck" sub-command.
-func newClaimsCommand(claimRecheckService services.ClaimRecheckService) *cobra.Command {
+func newClaimsCommand(claimRecheckService monitor.ClaimRecheckService) *cobra.Command {
 	claimsCommand := &cobra.Command{
 		Use:   "claims",
 		Short: "Work with the research claims",
@@ -25,7 +25,7 @@ func newClaimsCommand(claimRecheckService services.ClaimRecheckService) *cobra.C
 }
 
 // newClaimsRecheckCommand builds `forge claims recheck [--all]`.
-func newClaimsRecheckCommand(claimRecheckService services.ClaimRecheckService) *cobra.Command {
+func newClaimsRecheckCommand(claimRecheckService monitor.ClaimRecheckService) *cobra.Command {
 	var recheckAll bool
 
 	recheckCommand := &cobra.Command{
@@ -34,7 +34,7 @@ func newClaimsRecheckCommand(claimRecheckService services.ClaimRecheckService) *
 		Args:  requireNoClaimsArguments,
 		RunE: func(command *cobra.Command, arguments []string) error {
 			// 1. Ask the service to re-check the claims that are due.
-			result, err := claimRecheckService.RecheckClaims(command.Context(), services.ClaimRecheckRequest{All: recheckAll})
+			result, err := claimRecheckService.RecheckClaims(command.Context(), monitor.ClaimRecheckRequest{All: recheckAll})
 
 			// 2. Print what happened, even when the service also returns "claims unconfirmed".
 			if err == nil || len(result.Items) > 0 {
@@ -59,7 +59,7 @@ func requireNoClaimsArguments(command *cobra.Command, arguments []string) error 
 }
 
 // printClaimRecheckResult prints the result in the spec S65 §4.7 format.
-func printClaimRecheckResult(output io.Writer, result services.ClaimRecheckResult) {
+func printClaimRecheckResult(output io.Writer, result monitor.ClaimRecheckResult) {
 	if result.TotalClaims == 0 {
 		fmt.Fprintln(output, "No research claims yet. Run \"forge research\" first.")
 		return
@@ -76,7 +76,7 @@ func printClaimRecheckResult(output io.Writer, result services.ClaimRecheckResul
 }
 
 // printClaimRecheckItem prints one claim line, and the old and new text when the claim changed.
-func printClaimRecheckItem(output io.Writer, item services.ClaimRecheckItem) {
+func printClaimRecheckItem(output io.Writer, item monitor.ClaimRecheckItem) {
 	line := item.ClaimID + "  " + item.Outcome
 	if len(item.BoundNodes) > 0 {
 		line += "  bound to: " + strings.Join(item.BoundNodes, claimsListSeparator)
@@ -85,14 +85,14 @@ func printClaimRecheckItem(output io.Writer, item services.ClaimRecheckItem) {
 		line += "  " + item.Reason
 	}
 	fmt.Fprintln(output, line)
-	if item.Outcome == services.ClaimRecheckOutcomeChanged {
+	if item.Outcome == monitor.ClaimRecheckOutcomeChanged {
 		fmt.Fprintln(output, "  was: "+item.OldText)
 		fmt.Fprintln(output, "  now: "+item.NewText)
 	}
 }
 
 // printClaimRecheckNextSteps prints the nodes to re-verify and the update command, when a plan says so.
-func printClaimRecheckNextSteps(output io.Writer, result services.ClaimRecheckResult) {
+func printClaimRecheckNextSteps(output io.Writer, result monitor.ClaimRecheckResult) {
 	if result.Plan == nil || result.Impact == nil || len(result.Impact.ImpactedNodes) == 0 {
 		return
 	}

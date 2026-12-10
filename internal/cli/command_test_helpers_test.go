@@ -11,7 +11,7 @@ import (
 
 	"harness_cli/internal/apperrors"
 	"harness_cli/internal/repositories"
-	"harness_cli/internal/services"
+	"harness_cli/internal/services/shared"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
 )
@@ -49,9 +49,9 @@ func runCommandForTest(t *testing.T, command *cobra.Command, standardInput strin
 }
 
 // newTestProjectService builds a real project service on top of the given store.
-func newTestProjectService(fileStore storage.FileStore) services.ProjectService {
+func newTestProjectService(fileStore storage.FileStore) shared.ProjectService {
 	projectRepository := repositories.NewProjectRepository(fileStore)
-	return services.NewProjectService(projectRepository, testutil.DiscardLogger(), testutil.FixedClock())
+	return shared.NewProjectService(projectRepository, testutil.DiscardLogger(), testutil.FixedClock())
 }
 
 // T29 (R19, E27): the helper returns standard output on success, and the error line and exit code on failure.

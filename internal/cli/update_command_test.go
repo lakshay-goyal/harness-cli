@@ -10,7 +10,8 @@ import (
 
 	"harness_cli/internal/apperrors"
 	"harness_cli/internal/models"
-	"harness_cli/internal/services"
+	"harness_cli/internal/services/monitor"
+	"harness_cli/internal/services/shared"
 )
 
 // updateCommandTestUpdateID is the update id of the spec §4.1 example.
@@ -35,7 +36,7 @@ var updateCommandAcceptQuestion = models.Question{
 // updateCommandFakeService records every call and answers scripted results and errors.
 type updateCommandFakeService struct {
 	calls           []string
-	updateRequests  []services.UpdateRequest
+	updateRequests  []monitor.UpdateRequest
 	updateResult    models.UpdateResult
 	updateError     error
 	checkResult     models.UpdateResult
@@ -48,11 +49,11 @@ type updateCommandFakeService struct {
 	answers         []models.Answer
 }
 
-func (service *updateCommandFakeService) Update(ctx context.Context, change string, prompter services.Prompter) (models.UpdateResult, error) {
-	return service.UpdateWithRequest(ctx, services.UpdateRequest{Change: change}, prompter)
+func (service *updateCommandFakeService) Update(ctx context.Context, change string, prompter shared.Prompter) (models.UpdateResult, error) {
+	return service.UpdateWithRequest(ctx, monitor.UpdateRequest{Change: change}, prompter)
 }
 
-func (service *updateCommandFakeService) UpdateWithRequest(ctx context.Context, request services.UpdateRequest, prompter services.Prompter) (models.UpdateResult, error) {
+func (service *updateCommandFakeService) UpdateWithRequest(ctx context.Context, request monitor.UpdateRequest, prompter shared.Prompter) (models.UpdateResult, error) {
 	service.calls = append(service.calls, "update")
 	service.updateRequests = append(service.updateRequests, request)
 	if service.askQuestion {

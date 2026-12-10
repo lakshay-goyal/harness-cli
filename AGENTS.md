@@ -39,7 +39,7 @@ still safe to ship. Details are in [`.claude/rules/simple-code.md`](.claude/rule
 | `internal/cli/` | Cobra commands, one file per command: `<name>_command.go`; each command's constructor takes the service interfaces it calls | business rules |
 | `internal/requests/` | Input structs + `Validate()` (shape rules) | business rules, I/O |
 | `internal/validators/` | Reusable one-rule checks (`RequireNotBlank` …) | domain knowledge |
-| `internal/services/` | Business logic: guards, decisions, logging, typed errors | flag parsing, printing |
+| `internal/services/<phase>/` | Business logic: guards, decisions, logging, typed errors. One folder per pipeline phase, in this order: `shared`, `intake`, `research`, `design`, `build`, `simulate`, `verify`, `deploy`, `monitor`, `pipeline`, `bench`, `adopt`, `execution`. A phase may import only phases **before** it, never one after it (no import cycles; `make lint` enforces it). A helper two phases need goes in the earlier one | flag parsing, printing; an import of a later phase |
 | `internal/repositories/` | Load and save models. Nothing else | logging, validation, decisions |
 | `internal/storage/` | `FileStore` interface + local and in-memory versions | domain knowledge |
 | `internal/models/` | Plain data structs saved to disk | methods with logic |
@@ -85,12 +85,12 @@ To add anything, open the matching file of the `project` domain and copy its sha
 |---|---|
 | a command | `internal/cli/init_command.go` |
 | a request | `internal/requests/init_project_request.go` |
-| a service | `internal/services/project_service.go` + `project_service_guards.go` |
+| a service | `internal/services/shared/project_service.go` + `project_service_guards.go` |
 | a repository | `internal/repositories/project_repository.go` |
 | errors | `internal/apperrors/project_errors.go` |
 | a mapper / DTO | `internal/mappers/project_mapper.go`, `internal/dtos/project_status_dto.go` |
 | wiring | `internal/app/app.go` |
-| tests | `internal/services/project_service_test.go`, `internal/cli/cli_test.go`, `internal/cli/<name>_command_test.go` (via `runCommandForTest`), `tests/e2e/forge_e2e_test.go` |
+| tests | `internal/services/shared/project_service_test.go`, `internal/cli/cli_test.go`, `internal/cli/<name>_command_test.go` (via `runCommandForTest`), `tests/e2e/forge_e2e_test.go` |
 | feature docs | `docs/features/001-project-init/` |
 | a sidecar capability | `docs/architecture/polyglot-sidecars.md` |
 

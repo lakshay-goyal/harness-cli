@@ -17,7 +17,7 @@ import (
 	"testing"
 
 	"harness_cli/internal/repositories"
-	"harness_cli/internal/services"
+	"harness_cli/internal/services/design"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
 )
@@ -352,7 +352,7 @@ func waveFourWriteFakeNode(t *testing.T, workingDirectory string) string {
 	if err != nil {
 		t.Fatalf("could not read the spec: %v", err)
 	}
-	specHash, err := services.NewSpecService(specRepository, testutil.DiscardLogger()).SpecHash(spec)
+	specHash, err := design.NewSpecService(specRepository, testutil.DiscardLogger()).SpecHash(spec)
 	if err != nil {
 		t.Fatalf("could not hash the spec: %v", err)
 	}

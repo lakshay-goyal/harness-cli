@@ -16,7 +16,7 @@ import (
 
 	"harness_cli/internal/models"
 	"harness_cli/internal/repositories"
-	"harness_cli/internal/services"
+	"harness_cli/internal/services/design"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
 )
@@ -53,7 +53,7 @@ func waveTwelveWriteSpec(t *testing.T, workingDirectory string, relativePath str
 	}
 	writeForgeFile(t, workingDirectory, relativePath, specBytes)
 	forgeFileStore := storage.NewLocalFileStore(filepath.Join(workingDirectory, ".forge"))
-	specService := services.NewSpecService(repositories.NewSpecRepository(forgeFileStore), testutil.DiscardLogger())
+	specService := design.NewSpecService(repositories.NewSpecRepository(forgeFileStore), testutil.DiscardLogger())
 	spec, err := specService.GetSpec(relativePath)
 	if err != nil {
 		t.Fatalf("could not load the spec: %v", err)
@@ -731,7 +731,7 @@ func TestDesignShowsDataHandlingAndRecordsThePickedVariant(t *testing.T) {
 	}
 	record := string(readForgeFile(t, workingDirectory, "data_handling.json"))
 	forgeFileStore := storage.NewLocalFileStore(filepath.Join(workingDirectory, ".forge"))
-	specService := services.NewSpecService(repositories.NewSpecRepository(forgeFileStore), testutil.DiscardLogger())
+	specService := design.NewSpecService(repositories.NewSpecRepository(forgeFileStore), testutil.DiscardLogger())
 	spec, err := specService.GetSpec("spec.yaml")
 	if err != nil {
 		t.Fatalf("could not load the picked spec: %v", err)
@@ -1140,7 +1140,7 @@ func waveTwelveSeedPassedReport(t *testing.T, workingDirectory string) {
 	t.Helper()
 
 	forgeFileStore := storage.NewLocalFileStore(filepath.Join(workingDirectory, ".forge"))
-	specService := services.NewSpecService(repositories.NewSpecRepository(forgeFileStore), testutil.DiscardLogger())
+	specService := design.NewSpecService(repositories.NewSpecRepository(forgeFileStore), testutil.DiscardLogger())
 	spec, err := specService.GetSpec(models.DefaultSpecPath)
 	if err != nil {
 		t.Fatalf("could not load the spec: %v", err)

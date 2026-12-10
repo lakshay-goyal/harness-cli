@@ -11,22 +11,22 @@ import (
 	"harness_cli/internal/dtos"
 	"harness_cli/internal/mappers"
 	"harness_cli/internal/models"
-	"harness_cli/internal/services"
+	"harness_cli/internal/services/deploy"
 )
 
 // newDeployCommand keeps S51's signature; --probe on it fails with ErrLiveProbeUnavailable (S77 R27).
-func newDeployCommand(deployService services.DeployService) *cobra.Command {
+func newDeployCommand(deployService deploy.DeployService) *cobra.Command {
 	return buildDeployCommand(deployService, nil)
 }
 
 // newDeployCommandWithProbe is what S85 registers; --probe calls DeployWithProbe, otherwise Deploy (S77 R26).
-func newDeployCommandWithProbe(probeDeployService services.ProbeDeployService) *cobra.Command {
+func newDeployCommandWithProbe(probeDeployService deploy.ProbeDeployService) *cobra.Command {
 	return buildDeployCommand(probeDeployService, probeDeployService)
 }
 
 // buildDeployCommand builds `forge deploy [--target local-cron] [--json] [--probe]`. probeDeployService is nil when
 // this forge was built without the live read probe.
-func buildDeployCommand(deployService services.DeployService, probeDeployService services.ProbeDeployService) *cobra.Command {
+func buildDeployCommand(deployService deploy.DeployService, probeDeployService deploy.ProbeDeployService) *cobra.Command {
 	var target string
 	var printAsJSON bool
 	var probeFirst bool
@@ -69,7 +69,7 @@ func buildDeployCommand(deployService services.DeployService, probeDeployService
 
 // runDeployWithProbe calls DeployWithProbe once and prints the probe block (when a record came back), then S51's
 // lines when it deployed; with --json it prints one ProbedDeploymentDTO. The service's error is returned after printing.
-func runDeployWithProbe(command *cobra.Command, probeDeployService services.ProbeDeployService, target string, printAsJSON bool) error {
+func runDeployWithProbe(command *cobra.Command, probeDeployService deploy.ProbeDeployService, target string, printAsJSON bool) error {
 	probed, err := probeDeployService.DeployWithProbe(command.Context(), target)
 	if probed == nil || probed.Probe == nil {
 		return err
@@ -89,7 +89,7 @@ func runDeployWithProbe(command *cobra.Command, probeDeployService services.Prob
 }
 
 // newUndeployCommand builds `forge undeploy`.
-func newUndeployCommand(deployService services.DeployService) *cobra.Command {
+func newUndeployCommand(deployService deploy.DeployService) *cobra.Command {
 	undeployCommand := &cobra.Command{
 		Use:   "undeploy",
 		Short: "Remove the workflow from the local scheduler",

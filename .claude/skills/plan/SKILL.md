@@ -18,7 +18,7 @@ argument-hint: "<what you want to change>"
    | 4 | repository                | internal/repositories/…    |
    | 5 | storage                   | internal/storage/…         |
    | 6 | request + validators      | internal/requests/…        |
-   | 7 | service + guards          | internal/services/…        |
+   | 7 | service + guards          | internal/services/<phase>/… |
    | 8 | DTO + mapper              | internal/dtos/…, mappers/… |
    | 9 | command                   | internal/cli/…             |
    | 10 | wiring                   | internal/app/app.go, root_command.go |

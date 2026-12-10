@@ -10,7 +10,7 @@ import (
 	"harness_cli/internal/apperrors"
 	"harness_cli/internal/dtos"
 	"harness_cli/internal/models"
-	"harness_cli/internal/services"
+	"harness_cli/internal/services/shared"
 )
 
 // dataHandlingCommandHash is the spec hash of the §4.7 example.
@@ -28,7 +28,7 @@ type dataHandlingCommandFakeService struct {
 	disclosed            models.DisclosedDesignOutcome
 	disclosedError       error
 	disclosedCounts      []int
-	disclosedPrompters   []services.Prompter
+	disclosedPrompters   []shared.Prompter
 	disclosedPickRecord  models.DataHandlingRecord
 	disclosedPickError   error
 	disclosedPickLetters []string
@@ -38,7 +38,7 @@ type dataHandlingCommandFakeService struct {
 }
 
 // RunDesignDisclosed records the count and prompter and returns the script.
-func (service *dataHandlingCommandFakeService) RunDesignDisclosed(ctx context.Context, count int, prompter services.Prompter) (models.DisclosedDesignOutcome, error) {
+func (service *dataHandlingCommandFakeService) RunDesignDisclosed(ctx context.Context, count int, prompter shared.Prompter) (models.DisclosedDesignOutcome, error) {
 	service.disclosedCounts = append(service.disclosedCounts, count)
 	service.disclosedPrompters = append(service.disclosedPrompters, prompter)
 	return service.disclosed, service.disclosedError

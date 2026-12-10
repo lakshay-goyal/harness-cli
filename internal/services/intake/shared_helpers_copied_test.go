@@ -1,0 +1,80 @@
+package intake
+
+import (
+	"testing"
+	"time"
+
+	"harness_cli/internal/apperrors"
+	"harness_cli/internal/models"
+	"harness_cli/internal/repositories"
+	"harness_cli/internal/requests"
+	"harness_cli/internal/services/shared"
+	"harness_cli/internal/storage"
+	"harness_cli/internal/testutil"
+)
+
+// Test helpers copied from the shared phase tests, because a test can only use helpers of its own package.
+
+// File names the phase service reads and writes inside the forge folder.
+const (
+	testStateFileName = "state.json"
+	testAuditFileName = "audit.jsonl"
+)
+
+// newTestPhaseService builds a real phase service on top of any FileStore.
+func newTestPhaseService(fileStore storage.FileStore, currentTime func() time.Time) shared.PhaseService {
+	projectRepository := repositories.NewProjectRepository(fileStore)
+	auditRepository := repositories.NewAuditRepository(fileStore)
+	return shared.NewPhaseService(projectRepository, auditRepository, testutil.DiscardLogger(), currentTime)
+}
+
+// newInitializedStore returns a memory store that holds a project made by `forge init`.
+func newInitializedStore(t *testing.T) *storage.MemoryFileStore {
+	t.Helper()
+
+	fileStore := storage.NewMemoryFileStore()
+	_, err := newTestProjectService(fileStore).InitProject(requests.InitProjectRequest{Name: "demo", Goal: "post to X"})
+	if err != nil {
+		t.Fatalf("init failed: %v", err)
+	}
+	return fileStore
+}
+
+// requireNoError stops the test when a setup or action step failed.
+func requireNoError(t *testing.T, err error, action string) {
+	t.Helper()
+
+	if err != nil {
+		t.Fatalf("%s failed: %v", action, err)
+	}
+}
+
+// isJSONFalse reports whether a decoded JSON value is the boolean false.
+func isJSONFalse(value any) bool {
+	flag, isBool := value.(bool)
+	return isBool && !flag
+}
+
+// requireExitCode checks the exit code the CLI would use for err.
+func requireExitCode(t *testing.T, err error, expectedExitCode int) {
+	t.Helper()
+
+	if apperrors.ExitCodeFor(err) != expectedExitCode {
+		t.Errorf("expected exit code %d, got %d (error: %v)", expectedExitCode, apperrors.ExitCodeFor(err), err)
+	}
+}
+
+// loadStoredState reads state.json back through a fresh repository.
+func loadStoredState(t *testing.T, fileStore storage.FileStore) *models.ProjectState {
+	t.Helper()
+
+	state, err := repositories.NewProjectRepository(fileStore).FindProjectState()
+	requireNoError(t, err, "loading the stored state")
+	return state
+}
+
+// newTestProjectService builds a real service on top of any FileStore.
+func newTestProjectService(fileStore storage.FileStore) shared.ProjectService {
+	projectRepository := repositories.NewProjectRepository(fileStore)
+	return shared.NewProjectService(projectRepository, testutil.DiscardLogger(), testutil.FixedClock())
+}

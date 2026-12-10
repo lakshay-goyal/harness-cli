@@ -10,12 +10,12 @@ import (
 	"harness_cli/internal/adapters"
 	"harness_cli/internal/apperrors"
 	"harness_cli/internal/models"
-	"harness_cli/internal/services"
+	"harness_cli/internal/services/shared"
 	"harness_cli/internal/testutil"
 )
 
 // The persona prompter must stay usable wherever a services.Prompter is expected (spec D06).
-var _ services.Prompter = (*adapters.PersonaPrompter)(nil)
+var _ shared.Prompter = (*adapters.PersonaPrompter)(nil)
 
 // personaTestRunID is the run id every persona prompter test uses.
 const personaTestRunID = "run-20261128T090000-bench01"

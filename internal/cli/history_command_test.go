@@ -7,7 +7,7 @@ import (
 
 	"harness_cli/internal/apperrors"
 	"harness_cli/internal/models"
-	"harness_cli/internal/services"
+	"harness_cli/internal/services/deploy"
 )
 
 // versionCommandFakeService is a VersionService that returns fixed answers and remembers what it was asked.
@@ -17,16 +17,16 @@ type versionCommandFakeService struct {
 	rollbackChange   models.LiveVersionChange
 	rollbackError    error
 	historyCalls     int
-	rollbackRequests []services.RollbackRequest
+	rollbackRequests []deploy.RollbackRequest
 }
 
 // RecordVersion is not used by the history and rollback commands.
-func (service *versionCommandFakeService) RecordVersion(request services.RecordVersionRequest) (*models.WorkflowVersionMeta, error) {
+func (service *versionCommandFakeService) RecordVersion(request deploy.RecordVersionRequest) (*models.WorkflowVersionMeta, error) {
 	return nil, nil
 }
 
 // Promote is not used by the history and rollback commands.
-func (service *versionCommandFakeService) Promote(request services.PromoteRequest) (models.PromotionDecision, error) {
+func (service *versionCommandFakeService) Promote(request deploy.PromoteRequest) (models.PromotionDecision, error) {
 	return models.PromotionDecision{}, nil
 }
 
@@ -42,7 +42,7 @@ func (service *versionCommandFakeService) History() (models.VersionHistory, erro
 }
 
 // Rollback remembers the request and returns the fixed change.
-func (service *versionCommandFakeService) Rollback(request services.RollbackRequest) (models.LiveVersionChange, error) {
+func (service *versionCommandFakeService) Rollback(request deploy.RollbackRequest) (models.LiveVersionChange, error) {
 	service.rollbackRequests = append(service.rollbackRequests, request)
 	return service.rollbackChange, service.rollbackError
 }

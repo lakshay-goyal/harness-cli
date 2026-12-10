@@ -7,7 +7,7 @@ import (
 
 	"harness_cli/internal/apperrors"
 	"harness_cli/internal/models"
-	"harness_cli/internal/services"
+	"harness_cli/internal/services/deploy"
 )
 
 // The two lines forge rollback prints. The second says plainly that the deployed schedule did not change (D22).
@@ -17,7 +17,7 @@ const (
 )
 
 // newRollbackCommand builds `forge rollback [--to vX.Y.Z]`: move the live pointer back to an earlier version.
-func newRollbackCommand(versionService services.VersionService) *cobra.Command {
+func newRollbackCommand(versionService deploy.VersionService) *cobra.Command {
 	var toVersion string
 
 	rollbackCommand := &cobra.Command{
@@ -30,7 +30,7 @@ func newRollbackCommand(versionService services.VersionService) *cobra.Command {
 			}
 
 			// 2. Call the service; a rollback the user asks for always has the cause "user".
-			request := services.RollbackRequest{ToVersion: toVersion, Cause: models.RollbackCauseUser}
+			request := deploy.RollbackRequest{ToVersion: toVersion, Cause: models.RollbackCauseUser}
 			change, err := versionService.Rollback(request)
 			if err != nil {
 				return err

@@ -6,25 +6,25 @@ import (
 
 	"harness_cli/internal/apperrors"
 	"harness_cli/internal/models"
-	"harness_cli/internal/services"
+	"harness_cli/internal/services/design"
 )
 
 // diagramCommandFakeService returns a fixed result and error and remembers every options value it got.
 type diagramCommandFakeService struct {
-	result          services.SpecDiagramResult
+	result          design.SpecDiagramResult
 	err             error
-	receivedOptions []services.SpecDiagramOptions
+	receivedOptions []design.SpecDiagramOptions
 }
 
 // RenderDiagram remembers the options and returns the fixed result and error.
-func (service *diagramCommandFakeService) RenderDiagram(options services.SpecDiagramOptions) (services.SpecDiagramResult, error) {
+func (service *diagramCommandFakeService) RenderDiagram(options design.SpecDiagramOptions) (design.SpecDiagramResult, error) {
 	service.receivedOptions = append(service.receivedOptions, options)
 	return service.result, service.err
 }
 
 // DrawSpec is not used by the command.
-func (service *diagramCommandFakeService) DrawSpec(spec *models.WorkflowSpec) (services.SpecDiagramResult, error) {
-	return services.SpecDiagramResult{}, apperrors.NewErrInvalidInput("spec", "DrawSpec must not be called by forge diagram")
+func (service *diagramCommandFakeService) DrawSpec(spec *models.WorkflowSpec) (design.SpecDiagramResult, error) {
+	return design.SpecDiagramResult{}, apperrors.NewErrInvalidInput("spec", "DrawSpec must not be called by forge diagram")
 }
 
 // diagramCommandSource is a small Mermaid source for the fake service.
@@ -32,7 +32,7 @@ const diagramCommandSource = "flowchart TD\n    trigger([\"Trigger: manual\"])\n
 
 // T31 (R23, R17): without --out the command prints only the source and exits 0.
 func TestDiagramCommandPrintsOnlyTheMermaidSource(t *testing.T) {
-	fakeService := &diagramCommandFakeService{result: services.SpecDiagramResult{Source: diagramCommandSource, SpecHash: strings.Repeat("a", 64)}}
+	fakeService := &diagramCommandFakeService{result: design.SpecDiagramResult{Source: diagramCommandSource, SpecHash: strings.Repeat("a", 64)}}
 
 	result := runCommandForTest(t, newDiagramCommand(fakeService), "")
 
@@ -42,14 +42,14 @@ func TestDiagramCommandPrintsOnlyTheMermaidSource(t *testing.T) {
 	if result.Stdout != diagramCommandSource {
 		t.Errorf("stdout = %q, want exactly the source", result.Stdout)
 	}
-	if len(fakeService.receivedOptions) != 1 || fakeService.receivedOptions[0] != (services.SpecDiagramOptions{}) {
+	if len(fakeService.receivedOptions) != 1 || fakeService.receivedOptions[0] != (design.SpecDiagramOptions{}) {
 		t.Errorf("options = %+v, want one call with nothing given", fakeService.receivedOptions)
 	}
 }
 
 // T32 (R23, R17): with --out the command prints where it wrote and the first 12 hash characters, and no source.
 func TestDiagramCommandWithOutPrintsWhereItWrote(t *testing.T) {
-	fakeService := &diagramCommandFakeService{result: services.SpecDiagramResult{
+	fakeService := &diagramCommandFakeService{result: design.SpecDiagramResult{
 		Source: diagramCommandSource, SpecHash: "0123456789abcdef" + strings.Repeat("0", 48), OutputPath: "d.mmd", DisplayPath: "/work/d.mmd",
 	}}
 
@@ -61,7 +61,7 @@ func TestDiagramCommandWithOutPrintsWhereItWrote(t *testing.T) {
 	if result.Stdout != "Diagram written to /work/d.mmd (spec hash 0123456789ab).\n" {
 		t.Errorf("stdout = %q", result.Stdout)
 	}
-	want := services.SpecDiagramOptions{Variant: "b", VariantGiven: true, OutputFile: "d.mmd", OutputFileGiven: true}
+	want := design.SpecDiagramOptions{Variant: "b", VariantGiven: true, OutputFile: "d.mmd", OutputFileGiven: true}
 	if len(fakeService.receivedOptions) != 1 || fakeService.receivedOptions[0] != want {
 		t.Errorf("options = %+v, want one call with %+v", fakeService.receivedOptions, want)
 	}
@@ -130,7 +130,7 @@ func TestDiagramCommandRejectsArguments(t *testing.T) {
 func TestDiagramCommandWithOutHandlesShortHashes(t *testing.T) {
 	for _, hash := range []string{"abc", ""} {
 		t.Run("hash "+hash, func(t *testing.T) {
-			fakeService := &diagramCommandFakeService{result: services.SpecDiagramResult{SpecHash: hash, OutputPath: "d.mmd", DisplayPath: "/work/d.mmd"}}
+			fakeService := &diagramCommandFakeService{result: design.SpecDiagramResult{SpecHash: hash, OutputPath: "d.mmd", DisplayPath: "/work/d.mmd"}}
 
 			result := runCommandForTest(t, newDiagramCommand(fakeService), "", "--out", "d.mmd")
 

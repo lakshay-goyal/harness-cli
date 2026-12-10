@@ -10,7 +10,7 @@ import (
 	"harness_cli/internal/apperrors"
 	"harness_cli/internal/dtos"
 	"harness_cli/internal/mappers"
-	"harness_cli/internal/services"
+	"harness_cli/internal/services/design"
 )
 
 // Fixed texts of the data-handling output (spec S80 §4.7).
@@ -24,7 +24,7 @@ const (
 
 // newDisclosedDesignCommand builds `forge design` like S38, plus the data handling of every variant.
 // It has the sub-commands `pick` and `data-handling`. S85 registers it instead of newDesignCommand.
-func newDisclosedDesignCommand(designService services.DisclosingDesignService) *cobra.Command {
+func newDisclosedDesignCommand(designService design.DisclosingDesignService) *cobra.Command {
 	var variantCount int
 	var answersPath string
 	var noPick bool
@@ -71,7 +71,7 @@ func newDisclosedDesignCommand(designService services.DisclosingDesignService) *
 }
 
 // newDisclosedDesignPickCommand builds `forge design pick <letter> [--json]`: it records the data handling, then picks.
-func newDisclosedDesignPickCommand(designService services.DisclosingDesignService) *cobra.Command {
+func newDisclosedDesignPickCommand(designService design.DisclosingDesignService) *cobra.Command {
 	var printJSON bool
 
 	pickCommand := &cobra.Command{
@@ -102,7 +102,7 @@ func newDisclosedDesignPickCommand(designService services.DisclosingDesignServic
 }
 
 // newDesignDataHandlingCommand builds `forge design data-handling [--json]`: it shows the record of the picked spec.
-func newDesignDataHandlingCommand(designService services.DisclosingDesignService) *cobra.Command {
+func newDesignDataHandlingCommand(designService design.DisclosingDesignService) *cobra.Command {
 	var printJSON bool
 
 	dataHandlingCommand := &cobra.Command{

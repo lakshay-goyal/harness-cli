@@ -10,14 +10,14 @@ import (
 	"harness_cli/internal/apperrors"
 	"harness_cli/internal/dtos"
 	"harness_cli/internal/mappers"
-	"harness_cli/internal/services"
+	"harness_cli/internal/services/adopt"
 )
 
 // adoptNextStepText is the last line of the summary.
 const adoptNextStepText = "next: review the assumed values in intent.yaml, then continue with forge build and forge verify"
 
 // newAdoptCommand builds `forge adopt <path>`.
-func newAdoptCommand(adoptService services.AdoptService) *cobra.Command {
+func newAdoptCommand(adoptService adopt.AdoptService) *cobra.Command {
 	var kind, name string
 	var printAsJSON bool
 
@@ -27,7 +27,7 @@ func newAdoptCommand(adoptService services.AdoptService) *cobra.Command {
 		Args:  requireOneAdoptArgument,
 		RunE: func(command *cobra.Command, arguments []string) error {
 			// 1. Read the argument and the flags into one request.
-			request := services.AdoptRequest{SourcePath: arguments[0], Kind: kind, Name: name}
+			request := adopt.AdoptRequest{SourcePath: arguments[0], Kind: kind, Name: name}
 
 			// 2. Call the service once. An L0 failure comes back together with the outcome.
 			outcome, err := adoptService.Adopt(command.Context(), request)
@@ -43,7 +43,7 @@ func newAdoptCommand(adoptService services.AdoptService) *cobra.Command {
 		},
 	}
 
-	adoptCommand.Flags().StringVar(&kind, "kind", services.AdoptKindAuto, "what the file is: auto, n8n or script")
+	adoptCommand.Flags().StringVar(&kind, "kind", adopt.AdoptKindAuto, "what the file is: auto, n8n or script")
 	adoptCommand.Flags().StringVar(&name, "name", "", "the spec id (default: from the workflow name or the file name)")
 	adoptCommand.Flags().BoolVar(&printAsJSON, "json", false, "print the summary as JSON")
 	adoptCommand.SetFlagErrorFunc(adoptFlagError)
@@ -90,7 +90,7 @@ func printAdoptText(output io.Writer, outcome dtos.AdoptOutcomeDTO) {
 
 // describeAdoptKind names the kind of file for the first line.
 func describeAdoptKind(kind string) string {
-	if kind == services.AdoptKindN8n {
+	if kind == adopt.AdoptKindN8n {
 		return "n8n workflow"
 	}
 	return kind

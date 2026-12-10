@@ -11,7 +11,7 @@ import (
 	"harness_cli/internal/apperrors"
 	"harness_cli/internal/dtos"
 	"harness_cli/internal/models"
-	"harness_cli/internal/services"
+	"harness_cli/internal/services/shared"
 )
 
 // designCommandExpectedTable is the §4.9 variant table of designCommandTestOutcome.
@@ -41,7 +41,7 @@ type designCommandFakeService struct {
 	diff            models.VariantDiff
 	diffError       error
 	counts          []int
-	prompters       []services.Prompter
+	prompters       []shared.Prompter
 	pickedLetters   []string
 	diffedLetters   [][2]string
 }
@@ -52,7 +52,7 @@ func (service *designCommandFakeService) ProposeVariants(ctx context.Context, co
 }
 
 // RunDesign records the count and prompter, optionally asks the pick question, and returns the script.
-func (service *designCommandFakeService) RunDesign(ctx context.Context, count int, prompter services.Prompter) (models.DesignOutcome, error) {
+func (service *designCommandFakeService) RunDesign(ctx context.Context, count int, prompter shared.Prompter) (models.DesignOutcome, error) {
 	service.counts = append(service.counts, count)
 	service.prompters = append(service.prompters, prompter)
 	outcome := service.outcome

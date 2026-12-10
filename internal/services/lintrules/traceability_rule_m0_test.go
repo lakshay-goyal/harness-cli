@@ -7,8 +7,8 @@ import (
 
 	"harness_cli/internal/models"
 	"harness_cli/internal/repositories"
-	"harness_cli/internal/services"
 	"harness_cli/internal/services/lintrules"
+	"harness_cli/internal/services/shared"
 	"harness_cli/internal/testutil"
 )
 
@@ -30,7 +30,7 @@ func policyM0Rules() []lintrules.Rule {
 		lintrules.NewBindingsRule(),
 		lintrules.NewExternalWriteRule(),
 		lintrules.NewAutonomyGateRule(),
-		lintrules.NewLiteralSecretsRule(services.NewSecretScanner()),
+		lintrules.NewLiteralSecretsRule(shared.NewSecretScanner()),
 		lintrules.NewRateLimitClaimRule(),
 		lintrules.NewTraceabilityRule(),
 		lintrules.NewDataEgressRule(),
@@ -133,7 +133,7 @@ func TestPolicyAndGraphRulesPassTheXPostingSpecAndCatchEachSeededDefect(t *testi
 		})
 	}
 
-	secretFindings := lintrules.NewLiteralSecretsRule(services.NewSecretScanner()).Check(policyM0Input(t, "lint_l0_05_literal_secret.yaml"))
+	secretFindings := lintrules.NewLiteralSecretsRule(shared.NewSecretScanner()).Check(policyM0Input(t, "lint_l0_05_literal_secret.yaml"))
 	for _, finding := range secretFindings {
 		if strings.Contains(finding.Message, "sk-ant") {
 			t.Errorf("an L0-05 message must never hold the key text: %+v", finding)

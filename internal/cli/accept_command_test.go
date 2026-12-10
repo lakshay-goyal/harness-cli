@@ -10,7 +10,7 @@ import (
 	"harness_cli/internal/adapters"
 	"harness_cli/internal/apperrors"
 	"harness_cli/internal/models"
-	"harness_cli/internal/services"
+	"harness_cli/internal/services/shared"
 )
 
 // acceptCommandRunID is the run id of every accept command fixture.
@@ -25,11 +25,11 @@ type acceptCommandFakeService struct {
 	result    models.AcceptanceResult
 	err       error
 	runIDs    []string
-	prompters []services.Prompter
+	prompters []shared.Prompter
 }
 
 // CollectAcceptance records the run id and prompter and returns the script.
-func (service *acceptCommandFakeService) CollectAcceptance(ctx context.Context, simulationRunID string, prompter services.Prompter) (models.AcceptanceResult, error) {
+func (service *acceptCommandFakeService) CollectAcceptance(ctx context.Context, simulationRunID string, prompter shared.Prompter) (models.AcceptanceResult, error) {
 	service.runIDs = append(service.runIDs, simulationRunID)
 	service.prompters = append(service.prompters, prompter)
 	return service.result, service.err
