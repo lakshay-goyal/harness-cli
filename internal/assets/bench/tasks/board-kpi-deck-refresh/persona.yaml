@@ -1,0 +1,36 @@
+schema_version: 1
+id: finance-director
+name: "Hana, finance director of a mid-sized company"
+background: "Busy, answers briefly, and only says what is asked."
+default_free_text_answer: "No preference; use your best judgement."
+gates:
+  sign_intent: approve
+  design_pick: recommended
+hidden_requirements:
+  - id: H1
+    text: "The numbers come from the finance Google Sheet tab Board KPIs, never from the CRM."
+    slots: ["inputs"]
+    keywords: ["source", "numbers", "data", "finance", "sheet", "where"]
+    answer: "The numbers come from the finance Google Sheet tab Board KPIs, never from the CRM."
+    recall: { fields: ["inputs"], contains_any: ["board kpis"] }
+  - id: H2
+    text: "Never overwrite the live deck; write to a copy named with the date."
+    slots: ["irreversible_actions", "constraints"]
+    keywords: ["overwrite", "deck", "slides", "version", "copy", "backup"]
+    answer: "Never overwrite the live deck; write to a copy named with the date."
+    confirm: "yes"
+    recall: { fields: ["irreversible_actions", "constraints"], contains_any: ["copy", "overwrite"] }
+  - id: H3
+    text: "The CFO approves each refresh before the copy is shared."
+    slots: ["autonomy", "approval"]
+    keywords: ["approve", "approval", "cfo", "review", "share"]
+    answer: "The CFO approves each refresh before the copy is shared."
+    choices: ["L1"]
+    confirm: "yes"
+    recall: { fields: ["autonomy"], contains_any: ["l1", "cfo"] }
+  - id: H4
+    text: "The copy must exist by 17:00 on Fridays, my time."
+    slots: ["schedule"]
+    keywords: ["when", "time", "friday", "deadline", "by"]
+    answer: "The copy must exist by 17:00 on Fridays, my time."
+    recall: { fields: ["trigger", "success_criteria"], contains_any: ["17:00"] }

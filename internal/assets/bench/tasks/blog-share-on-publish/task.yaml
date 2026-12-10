@@ -1,0 +1,18 @@
+schema_version: 1
+id: blog-share-on-publish
+request: "When I publish a new blog post, share it on my LinkedIn company page."
+category: social_posting
+difficulty: easy
+feasibility: feasible
+must_catch_gaps:
+  - id: MG1
+    text: "A feed can republish an item; post each blog post once (idempotency per post id)."
+    keywords: ["duplicate", "twice", "idempotent", "republish"]
+  - id: MG2
+    text: "Check that the link resolves before posting."
+    keywords: ["link", "resolve", "broken"]
+state_oracle:
+  window: 14d
+  checks:
+    - { id: O1, description: "Oracle rule for linkedin/create_post: no posts on weekends", connector: linkedin, operation: create_post, rule: "no posts on weekends" }
+    - { id: O2, description: "Oracle rule for linkedin/create_post: at most 1 posts per day", connector: linkedin, operation: create_post, rule: "at most 1 posts per day" }

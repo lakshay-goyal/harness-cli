@@ -24,6 +24,8 @@ func personaTypedSlotNeutralAnswer(slot string) (string, bool) {
 		return "$20 per month", true
 	case "owner_timezone":
 		return "UTC", true
+	case "canary_runs":
+		return "1", true
 	}
 	return "", false
 }

@@ -1,0 +1,34 @@
+schema_version: 1
+id: sole-trader
+name: "Ivo, a self-employed electrician"
+background: "Busy, answers briefly, and only says what is asked."
+default_free_text_answer: "No preference; use your best judgement."
+gates:
+  sign_intent: approve
+  design_pick: recommended
+hidden_requirements:
+  - id: H1
+    text: "Receipts arrive as attachments in my Gmail under the label receipts."
+    slots: ["inputs", "accounts"]
+    keywords: ["receipts", "email", "photos", "inbox", "arrive", "source"]
+    answer: "Receipts arrive as attachments in my Gmail under the label receipts."
+    recall: { fields: ["inputs"], contains_any: ["receipts", "label"] }
+  - id: H2
+    text: "File each one in a Google Drive folder per month, add a row to my Expenses sheet, and do it on weekday mornings only."
+    slots: ["outputs", "schedule"]
+    keywords: ["folder", "spreadsheet", "file", "filed", "destination", "organised", "organized"]
+    answer: "File each one in a Google Drive folder per month, add a row to my Expenses sheet, and do it on weekday mornings only."
+    recall: { fields: ["outputs", "trigger"], contains_any: ["drive", "expenses", "weekday"] }
+  - id: H3
+    text: "Categories are travel, software, meals and other; amounts in GBP; I record VAT separately."
+    slots: ["constraints", "budget"]
+    keywords: ["category", "categories", "currency", "vat", "tax"]
+    answer: "Categories are travel, software, meals and other; amounts in GBP; I record VAT separately."
+    recall: { fields: ["constraints"], contains_any: ["gbp", "categories"] }
+  - id: H4
+    text: "Never delete or rename the originals."
+    slots: ["irreversible_actions", "autonomy"]
+    keywords: ["delete", "rename", "move", "original", "keep"]
+    answer: "Never delete or rename the originals."
+    confirm: "yes"
+    recall: { fields: ["irreversible_actions", "constraints"], contains_any: ["delete", "original"] }
