@@ -24,6 +24,7 @@ const UseConfiguredFixTries = -1
 const (
 	fixSpecPathForDefault   = "" // GetSpec("") loads the project's spec.yaml
 	fixAuditKindLoopBlocked = "fix_loop_blocked"
+	fixLoopAction           = "the verify fix loop"
 	fixAuditDetailPrefix    = "fix budget spent: see "
 )
 
@@ -70,6 +71,7 @@ type FixLoopDependencies struct {
 	EventSink               adapters.EventSink   // S07 EventLogService
 	ProjectFileStore        storage.FileStore    // for NewNodeBodyWriter (S46)
 	BlockedReportRepository repositories.BlockedReportRepository
+	DeploymentRepository    repositories.DeploymentRepository // S51; a canary or live deployment is never repaired in place
 	Clock                   func() time.Time
 	RandomSource            io.Reader // run id suffix; crypto/rand.Reader in wiring
 	Logger                  *slog.Logger
@@ -91,6 +93,7 @@ type fixLoopService struct {
 	eventSink               adapters.EventSink
 	projectFileStore        storage.FileStore
 	blockedReportRepository repositories.BlockedReportRepository
+	deploymentRepository    repositories.DeploymentRepository
 	clock                   func() time.Time
 	randomSource            io.Reader
 	logger                  *slog.Logger
@@ -112,6 +115,7 @@ func NewFixLoopService(dependencies FixLoopDependencies, settings FixLoopSetting
 		eventSink:               dependencies.EventSink,
 		projectFileStore:        dependencies.ProjectFileStore,
 		blockedReportRepository: dependencies.BlockedReportRepository,
+		deploymentRepository:    dependencies.DeploymentRepository,
 		clock:                   dependencies.Clock,
 		randomSource:            dependencies.RandomSource,
 		logger:                  dependencies.Logger,
@@ -159,6 +163,11 @@ func (service *fixLoopService) RunFixLoop(ctx context.Context, request FixLoopRe
 	// 3. A pass, a blocked verdict, any other error, zero tries or a fail without a report ends here unchanged.
 	if !fixIsFailWithReport(verifyError, loop.latest.Report) || loop.budget.MaxTries == 0 {
 		return loop.outcome(), verifyError
+	}
+
+	// 3b. Never rewrite the node files of a canary or live deployment; forge update repairs in a workspace.
+	if err := guardNoActiveDeployment(service.deploymentRepository, service.logger, fixLoopAction); err != nil {
+		return loop.outcome(), err
 	}
 
 	// 4. Load the spec, the intent, the builder profile, its system prompt and the body writer once.
