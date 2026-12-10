@@ -32,8 +32,15 @@ const (
 // statusEmptyCell is shown in the table for monitor, which has no gate.
 const statusEmptyCell = "-"
 
-// statusResumeHint ends every Running: line.
+// statusResumeHint ends every Running: line but the deploy phase's.
 const statusResumeHint = "If no forge command is still running, it stopped early; run the phase command again to resume."
+
+// statusDeployRunningHint ends the deploy phase's Running: line. After forge deploy the phase stays running until the
+// canary passes, so the resume hint would send the user to a command that refuses (branch review B14).
+const statusDeployRunningHint = "The canary is running: forge runs shows its runs, and deploy passes when enough of them succeed in a row."
+
+// statusDeployPhase is the phase whose running state means "canary in progress".
+const statusDeployPhase = "deploy"
 
 // statusUnknownTime is shown when a running phase has no start time (a hand-edited file).
 const statusUnknownTime = "an unknown time"
@@ -124,9 +131,17 @@ func printBlockedAndRunningLines(output io.Writer, phaseRows []dtos.PhaseStatusD
 			if startedAt == "" {
 				startedAt = statusUnknownTime
 			}
-			fmt.Fprintf(output, "Running: %s since %s (attempt %d). %s\n", phaseRow.Phase, startedAt, phaseRow.Attempts, statusResumeHint)
+			fmt.Fprintf(output, "Running: %s since %s (attempt %d). %s\n", phaseRow.Phase, startedAt, phaseRow.Attempts, runningHintFor(phaseRow.Phase))
 		}
 	}
+}
+
+// runningHintFor is the text that ends a phase's Running: line.
+func runningHintFor(phase string) string {
+	if phase == statusDeployPhase {
+		return statusDeployRunningHint
+	}
+	return statusResumeHint
 }
 
 // cellOrDash shows "-" for an empty table cell.
