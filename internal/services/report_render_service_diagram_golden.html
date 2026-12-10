@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src 'none'; base-uri 'none'; form-action 'none'">
+<title>Forge verification report · x-scheduled-posts</title>
+<style>
+body { font-family: system-ui, sans-serif; color: #1a1a1a; background: #ffffff; margin: 0 auto; max-width: 60rem; padding: 1rem; line-height: 1.45; }
+h1, h2, h3 { line-height: 1.2; }
+table { border-collapse: collapse; width: 100%; margin: 0.5rem 0 1rem 0; }
+caption { text-align: left; font-weight: bold; padding: 0.25rem 0; }
+th, td { border: 1px solid #8a8a8a; padding: 0.35rem 0.5rem; text-align: left; vertical-align: top; overflow-wrap: anywhere; white-space: pre-wrap; }
+th { background: #efefef; }
+dl { display: grid; grid-template-columns: max-content 1fr; gap: 0.25rem 1rem; }
+dt { font-weight: bold; }
+dd { margin: 0; overflow-wrap: anywhere; }
+li { overflow-wrap: anywhere; white-space: pre-wrap; }
+.status-pass { color: #0b6b2f; background: #e7f5ec; padding: 0 0.3rem; }
+.status-warn { color: #7a4a00; background: #fff4d6; padding: 0 0.3rem; }
+.status-fail { color: #9b1c1c; background: #fde8e8; padding: 0 0.3rem; }
+.status-error { color: #5b1f7a; background: #f3e8fb; padding: 0 0.3rem; }
+.status-unknown { color: #5b1f7a; background: #f3e8fb; padding: 0 0.3rem; }
+.status-skipped { color: #3d3d3d; background: #efefef; padding: 0 0.3rem; }
+.banner { border: 2px solid #1a1a1a; padding: 0.5rem 1rem; margin: 1rem 0; }
+.warning { border: 2px solid #7a4a00; color: #7a4a00; background: #fff4d6; padding: 0.5rem 1rem; margin: 1rem 0; }
+@media print { * { -webkit-print-color-adjust: exact; print-color-adjust: exact; } }
+</style>
+</head>
+<body>
+<main>
+<header>
+<h1>Verification report: x-scheduled-posts</h1>
+<dl>
+<dt>Spec hash</dt><dd>4e29c763f64654078613dbed33c85f1b1cddb789acf7cffedf65dbd6f2576e54</dd>
+<dt>Created</dt><dd>2026-11-28 09:00 UTC</dd>
+<dt>Mandatory layers</dt><dd>L0, L1, L3, L4</dd>
+<dt>Verdict</dt><dd><span class="status-warn"><span aria-hidden="true">⚠</span> pass with warnings</span></dd>
+</dl>
+</header>
+
+
+<section>
+<h2>Needs attention</h2>
+
+<p>Nothing needs attention.</p>
+
+</section>
+<section>
+<h2>Verification ladder</h2>
+<table>
+<caption>The six verification layers</caption>
+<thead><tr><th scope="col">Layer</th><th scope="col">Status</th><th scope="col">Mandatory</th><th scope="col">Summary</th></tr></thead>
+<tbody>
+<tr><th scope="row">L0 · Spec lint</th><td><span class="status-pass"><span aria-hidden="true">✔</span> pass</span></td><td>yes</td><td>14 rules</td></tr>
+<tr><th scope="row">L1 · Node tests and evals</th><td><span class="status-pass"><span aria-hidden="true">✔</span> pass</span></td><td>yes</td><td>3/3 nodes pass</td></tr>
+<tr><th scope="row">L2 · Edges</th><td><span class="status-skipped"><span aria-hidden="true">–</span> not run</span></td><td>no</td><td></td></tr>
+<tr><th scope="row">L3 · Simulation</th><td><span class="status-pass"><span aria-hidden="true">✔</span> pass</span></td><td>yes</td><td>window 7d</td></tr>
+<tr><th scope="row">L4 · Intent conformance</th><td><span class="status-warn"><span aria-hidden="true">⚠</span> warn</span></td><td>yes</td><td>1/2 criteria pass · judge–human agreement 0.88</td></tr>
+<tr><th scope="row">L5 · Production canary</th><td><span class="status-skipped"><span aria-hidden="true">–</span> not run</span></td><td>no</td><td></td></tr>
+</tbody>
+</table>
+</section>
+
+<section>
+<h2>L1 · Node tests and evals</h2>
+
+<h3>Nodes</h3>
+<table>
+<caption>Nodes of L1</caption>
+<thead><tr><th scope="col">Node</th><th scope="col">Kind</th><th scope="col">Status</th><th scope="col">Metrics</th><th scope="col">Failures</th></tr></thead>
+<tbody>
+<tr><th scope="row">draft</th><td>llm</td><td><span class="status-pass"><span aria-hidden="true">✔</span> pass</span></td><td>consistency_k5: 0.86<br>rubric_pass: 0.92<br>schema_valid: 1.0<br></td><td></td></tr>
+<tr><th scope="row">guard</th><td>check</td><td><span class="status-pass"><span aria-hidden="true">✔</span> pass</span></td><td>mutants_killed: 9/9<br></td><td></td></tr>
+<tr><th scope="row">publish</th><td>action</td><td><span class="status-pass"><span aria-hidden="true">✔</span> pass</span></td><td>error_paths: 6/6<br>idempotent: true<br></td><td></td></tr>
+</tbody>
+</table>
+
+
+
+
+
+
+</section>
+
+<section>
+<h2>L3 · Simulation</h2>
+
+
+
+<h3>Simulation</h3>
+<dl>
+<dt>Run</dt><dd></dd>
+<dt>Window</dt><dd>7d</dd>
+</dl>
+
+<table>
+<caption>Ledger</caption>
+<thead><tr><th scope="col">Metric</th></tr></thead>
+<tbody>
+<tr><th scope="row">duplicates: 0</th></tr>
+<tr><th scope="row">failures_notified: 2/2</th></tr>
+<tr><th scope="row">posts: 15</th></tr>
+</tbody>
+</table>
+
+
+
+
+
+
+</section>
+
+<section>
+<h2>L4 · Intent conformance</h2>
+
+
+
+
+<h3>Criteria</h3>
+<table>
+<caption>Success criteria</caption>
+<thead><tr><th scope="col">Criterion</th><th scope="col">Status</th><th scope="col">Note</th></tr></thead>
+<tbody>
+<tr><th scope="row">SC1</th><td><span class="status-pass"><span aria-hidden="true">✔</span> pass</span></td><td></td></tr>
+<tr><th scope="row">SC3</th><td><span class="status-warn"><span aria-hidden="true">⚠</span> warn</span></td><td>2/12 drafts below voice rubric</td></tr>
+</tbody>
+</table>
+
+
+
+<p>Judge–human agreement: 0.88</p>
+
+</section>
+
+<section>
+<h2>Cost</h2>
+<dl>
+<dt>Build</dt><dd>$1.42</dd>
+<dt>Projected run cost</dt><dd>$3.10 / month</dd>
+</dl>
+</section>
+<section>
+<h2>Workflow diagram</h2>
+<p>Diagram of the workflow spec (hash 4e29c763f646). It is Mermaid source for review only; paste it into a Mermaid viewer. This page runs no scripts.</p>
+<pre tabindex="0" aria-label="Mermaid source of the workflow">flowchart TD
+    trigger([&#34;Trigger: schedule 0 9,13,18 * * 1-5, tz Europe/London&#34;])
+    n1[&#34;next_post: action, read&#34;]
+    n2[[&#34;draft: llm, none&#34;]]
+    n3[&#34;guard: check, none&#34;]
+    n4{{&#34;approve: human, none, human gate&#34;}}
+    n5[&#34;publish: action, external_write&#34;]
+    n6[&#34;record: action, write&#34;]
+    trigger --&gt; n1
+    n1 --&gt; n2
+    n2 --&gt; n3
+    n3 --&gt; n4
+    n4 --&gt; n5
+    n5 --&gt; n6
+    classDef gate stroke:#9b1c1c,stroke-width:4px
+    classDef externalwrite stroke:#7a4a00,stroke-width:3px,stroke-dasharray:5 3
+    class n4 gate
+    class n5 externalwrite
+</pre>
+<table>
+<caption>Steps in the diagram</caption>
+<thead><tr><th scope="col">Step</th><th scope="col">Kind</th><th scope="col">Effects</th><th scope="col">Human gate</th></tr></thead>
+<tbody>
+<tr><th scope="row">next_post</th><td>action</td><td>read</td><td>no</td></tr>
+<tr><th scope="row">draft</th><td>llm</td><td>none</td><td>no</td></tr>
+<tr><th scope="row">guard</th><td>check</td><td>none</td><td>no</td></tr>
+<tr><th scope="row">approve</th><td>human</td><td>none</td><td>yes</td></tr>
+<tr><th scope="row">publish</th><td>action</td><td>external_write</td><td>no</td></tr>
+<tr><th scope="row">record</th><td>action</td><td>write</td><td>no</td></tr>
+</tbody>
+</table>
+<table>
+<caption>Connections in the diagram</caption>
+<thead><tr><th scope="col">From</th><th scope="col">To</th></tr></thead>
+<tbody>
+<tr><th scope="row">(trigger)</th><td>next_post</td></tr>
+<tr><th scope="row">next_post</th><td>draft</td></tr>
+<tr><th scope="row">draft</th><td>guard</td></tr>
+<tr><th scope="row">guard</th><td>approve</td></tr>
+<tr><th scope="row">approve</th><td>publish</td></tr>
+<tr><th scope="row">publish</th><td>record</td></tr>
+</tbody>
+</table>
+</section>
+</main>
+<footer>
+<p>Made by forge report from the report JSON. This page runs no scripts.</p>
+</footer>
+</body>
+</html>
