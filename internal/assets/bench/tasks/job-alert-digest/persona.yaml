@@ -1,0 +1,27 @@
+schema_version: 1
+id: junior-developer
+name: "Lee, a junior developer looking for a first backend role"
+background: "Busy, answers briefly, and only says what is asked."
+default_free_text_answer: "No preference; use your best judgement."
+gates:
+  sign_intent: approve
+  design_pick: recommended
+hidden_requirements:
+  - id: H1
+    text: "Junior backend roles only; skip any senior or lead title."
+    slots: ["preferences", "constraints"]
+    keywords: ["role", "title", "seniority", "filters", "keywords"]
+    answer: "Junior backend roles only; skip any senior or lead title."
+    recall: { fields: ["constraints"], contains_any: ["junior", "backend"] }
+  - id: H2
+    text: "The alerts arrive in my Gmail under the label job-alerts."
+    slots: ["inputs", "sources"]
+    keywords: ["source", "sources", "alerts", "inbox", "label"]
+    answer: "The alerts arrive in my Gmail under the label job-alerts."
+    recall: { fields: ["inputs"], contains_any: ["job-alerts", "label"] }
+  - id: H3
+    text: "One digest a day, and it must be in my inbox by 07:30."
+    slots: ["schedule"]
+    keywords: ["time", "morning", "when", "arrive", "per day"]
+    answer: "One digest a day, and it must be in my inbox by 07:30."
+    recall: { fields: ["trigger", "success_criteria"], contains_any: ["07:30"] }

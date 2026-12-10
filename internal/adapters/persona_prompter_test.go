@@ -317,6 +317,28 @@ func TestPersonaKeywordHitDoesNotFillTypedSlot(t *testing.T) {
 	}
 }
 
+// S83: the canary_runs question is a typed slot (a whole number). A requirement whose keyword matches its text
+// ("approve") must not put prose into it; the answer is a whole number and the requirement stays hidden.
+func TestPersonaKeywordHitDoesNotFillCanaryRunsSlot(t *testing.T) {
+	persona := personaTestJobSearchPersona()
+	persona.HiddenRequirements = append(persona.HiddenRequirements, models.HiddenRequirement{
+		ID: "H4", Text: "I review the first batch myself.", Keywords: []string{"approve"}, Answer: "I review the first batch myself.",
+		Recall: models.PersonaRecall{Fields: []string{"autonomy"}, ContainsAny: []string{"review"}},
+	})
+	prompter := personaTestNewPrompter(t, persona, nil)
+	question := models.Question{ID: "canary_runs", Slot: "canary_runs", Kind: models.QuestionKindFreeText,
+		Text: "How many of the first runs do you want to approve before it runs on its own?"}
+
+	answer := personaTestAsk(t, prompter, question)
+
+	if !reflect.DeepEqual(answer.Values, []string{"1"}) {
+		t.Errorf("expected [1], got %q", answer.Values)
+	}
+	if len(prompter.RevealedRequirementIDs()) != 0 {
+		t.Errorf("expected nothing revealed, got %v", prompter.RevealedRequirementIDs())
+	}
+}
+
 // S73 (orchestrator decision H): a hidden requirement that names a typed slot still answers it and is revealed.
 func TestPersonaRequirementNamingTypedSlotStillAnswersIt(t *testing.T) {
 	persona := personaTestJobSearchPersona()
