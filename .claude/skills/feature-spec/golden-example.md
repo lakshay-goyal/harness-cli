@@ -41,7 +41,7 @@ type InitProjectRequest struct { Name string; Goal string }
 | 3 | internal/repositories/sharedrepositories/project_repository.go | new | repository | save/find/exists on FileStore | — |
 | 4 | internal/requests/init_project_request.go | new | request | Validate() | — |
 | 5 | internal/services/shared/project_service.go (+ guards) | new | service | InitProject | — |
-| 6 | internal/cli/init_command.go | new | cli | the command | version_command.go |
+| 6 | internal/cli/sharedcommands/init_command.go | new | cli | the command | version_command.go |
 | 7 | internal/app/app.go | changed | wiring | build repo + service | — |
 
 ## 6. Edge cases

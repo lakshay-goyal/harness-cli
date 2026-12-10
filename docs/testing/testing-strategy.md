@@ -10,7 +10,7 @@ has a test that fails when the change is removed.
 | **Unit** | One function or type works alone | `*_test.go` beside the code | `make test` | `validators/string_validators_test.go` |
 | **Service** | Business rules with a real repository on `MemoryFileStore` | `internal/services/<phase>/*_test.go` | `make test` | `project_service_test.go` |
 | **Contract** | Every implementation of an interface behaves the same | the interface's package | `make test` | `storage/file_store_test.go` |
-| **Command** | A command parses input, prints output, exits with the right code | `internal/cli/<name>_command_test.go` | `make test` | `status_command_test.go` |
+| **Command** | A command parses input, prints output, exits with the right code | `internal/cli/<phase>commands/<name>_command_test.go` | `make test` | `status_command_test.go` |
 | **Sidecar (TS / Python)** | A sidecar host speaks the protocol and passes the conformance transcripts | `sidecars/*/` | `make test-sidecars` | `sidecars/typescript` tests |
 | **Runtime (TS)** | The embedded TypeScript runtime of generated workflows works | `internal/assets/typescript/**` | `make test-runtime` | effect gate tests |
 | **Conformance** | Both hosts give the same answers to the same JSON-RPC transcripts | `sidecars/protocol/conformance/` | `make test-sidecars` | `sidecar.hello` transcript |

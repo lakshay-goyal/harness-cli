@@ -19,6 +19,7 @@ import (
 	"harness_cli/internal/app"
 	"harness_cli/internal/apperrors/monitorerrors"
 	"harness_cli/internal/apperrors/sharederrors"
+	"harness_cli/internal/cli/sharedcommands"
 	"harness_cli/internal/config"
 	"harness_cli/internal/models"
 	"harness_cli/internal/repositories/designrepositories"
@@ -111,7 +112,7 @@ func TestInitCommandBuiltFromAServiceCreatesTheProject(t *testing.T) {
 	fileStore := storage.NewMemoryFileStore()
 	projectService := newTestProjectService(fileStore)
 
-	result := runCommandForTest(t, newInitCommand(projectService), "", "demo", "--goal", "post to X")
+	result := runCommandForTest(t, sharedcommands.NewInitCommand(projectService), "", "demo", "--goal", "post to X")
 
 	if result.ExitCode != sharederrors.ExitCodeSuccess {
 		t.Fatalf("expected success, got exit %d and stderr %q", result.ExitCode, result.Stderr)
@@ -133,7 +134,7 @@ func TestStatusCommandBuiltFromAServiceShowsTheProject(t *testing.T) {
 			t.Fatalf("init failed: %v", err)
 		}
 
-		result := runCommandForTest(t, newStatusCommand(projectService), "")
+		result := runCommandForTest(t, sharedcommands.NewStatusCommand(projectService), "")
 
 		// S03 D16: the four lines stay word for word at the top; the phase table follows them (status_command_test.go).
 		expectedOutput := "Project: demo\nGoal:    post to X\nPhase:   intake\nCreated: 2026-11-28 09:00 UTC\n"
@@ -145,7 +146,7 @@ func TestStatusCommandBuiltFromAServiceShowsTheProject(t *testing.T) {
 	t.Run("no project", func(t *testing.T) {
 		projectService := newTestProjectService(storage.NewMemoryFileStore())
 
-		result := runCommandForTest(t, newStatusCommand(projectService), "")
+		result := runCommandForTest(t, sharedcommands.NewStatusCommand(projectService), "")
 
 		if result.ExitCode != sharederrors.ExitCodeNotFound {
 			t.Errorf("expected exit code %d, got %d", sharederrors.ExitCodeNotFound, result.ExitCode)
@@ -200,7 +201,7 @@ func TestNewAppWithDependenciesBuildsEveryWaveOneService(t *testing.T) {
 
 // T03 (R02): the real root command knows every wave 1 sub-command.
 func TestRootCommandRegistersIntentAndSpecSubCommands(t *testing.T) {
-	rootCommand := NewRootCommand(newTestApp(t))
+	rootCommand := newRootCommand(newTestApp(t))
 	testCases := [][]string{
 		{"intent", "show"}, {"intent", "validate"}, {"spec", "show"}, {"spec", "validate"}, {"spec", "schema"},
 	}
@@ -346,7 +347,7 @@ func TestNewAppWithDependenciesBuildsEveryWaveTwoService(t *testing.T) {
 		application.ProcessRunner == nil || application.CoreAdapter == nil || application.JudgeAdapter == nil {
 		t.Fatalf("a wave 2 field of the App is nil: %+v", application)
 	}
-	rootCommand := NewRootCommand(application)
+	rootCommand := newRootCommand(application)
 	for _, path := range [][]string{{"lint"}, {"recipes", "list"}, {"recipes", "show"}} {
 		foundCommand, _, err := rootCommand.Find(path)
 		if err != nil || foundCommand == nil || foundCommand.Name() != path[len(path)-1] {
@@ -586,7 +587,7 @@ func TestErrorLineRedactsEverySecretInAJoinedError(t *testing.T) {
 	joinedError := errors.Join(errors.New("first "+wireSyntheticSecret), errors.New("second "+otherSecret+" and "+wireSyntheticSecret))
 	var errorOutput bytes.Buffer
 
-	printErrorAndGetExitCode(&errorOutput, joinedError)
+	sharedcommands.PrintErrorAndGetExitCode(&errorOutput, joinedError)
 
 	if strings.Contains(errorOutput.String(), wireSyntheticSecret) || strings.Contains(errorOutput.String(), otherSecret) {
 		t.Errorf("a secret reached stderr: %q", errorOutput.String())
@@ -705,7 +706,7 @@ func TestNewAppWithDependenciesBuildsWaveFourServices(t *testing.T) {
 
 // S36 T02 (R02): intake, compile and intent sign are registered on the root command.
 func TestRootCommandRegistersWaveFourCommands(t *testing.T) {
-	rootCommand := NewRootCommand(newTestApp(t))
+	rootCommand := newRootCommand(newTestApp(t))
 
 	for _, path := range [][]string{{"intake"}, {"compile"}, {"intent", "sign"}} {
 		found, _, err := rootCommand.Find(path)
@@ -722,7 +723,7 @@ func TestRootCommandRegistersWaveFourCommands(t *testing.T) {
 
 // S36 T03 (R02, E08): intent show and intent validate still resolve after sign is added.
 func TestIntentCommandKeepsShowAndValidate(t *testing.T) {
-	rootCommand := NewRootCommand(newTestApp(t))
+	rootCommand := newRootCommand(newTestApp(t))
 
 	for _, name := range []string{"show", "validate", "sign"} {
 		found, _, err := rootCommand.Find([]string{"intent", name})
@@ -764,7 +765,7 @@ func TestNewAppWithDependenciesBuildsWaveFiveServicesWithABrokenCoreSetting(t *t
 
 // S45 T02 (R03): gaps, gaps decide, design, design pick, diff and simulate are registered.
 func TestRootCommandRegistersWaveFiveCommands(t *testing.T) {
-	rootCommand := NewRootCommand(newTestApp(t))
+	rootCommand := newRootCommand(newTestApp(t))
 
 	for _, path := range [][]string{{"gaps"}, {"gaps", "decide"}, {"design"}, {"design", "pick"}, {"diff"}, {"simulate"}} {
 		found, _, err := rootCommand.Find(path)
@@ -785,7 +786,7 @@ func TestRootCommandRegistersWaveFiveCommands(t *testing.T) {
 
 // S45 T25 (E35): design has exactly one pick child and the root has exactly one command of each wave 5 name.
 func TestRootCommandRegistersEachWaveFiveCommandOnce(t *testing.T) {
-	rootCommand := NewRootCommand(newTestApp(t))
+	rootCommand := newRootCommand(newTestApp(t))
 
 	rootNameCounts := map[string]int{}
 	for _, child := range rootCommand.Commands() {
@@ -810,7 +811,7 @@ func TestRootCommandRegistersEachWaveFiveCommandOnce(t *testing.T) {
 
 // S45 T03 (R03): the wave 4 commands still resolve after wave 5 is added.
 func TestWaveFourCommandsStillRegisteredAfterWaveFive(t *testing.T) {
-	rootCommand := NewRootCommand(newTestApp(t))
+	rootCommand := newRootCommand(newTestApp(t))
 
 	for _, path := range [][]string{{"intake"}, {"intent", "sign"}, {"compile"}} {
 		found, _, err := rootCommand.Find(path)
@@ -849,7 +850,7 @@ func TestNewAppWithDependenciesBuildsWaveSixServices(t *testing.T) {
 
 // S53 T04 (R04, E24): the ten wave 6 commands and runs start resolve, each exactly once at the root.
 func TestRootCommandRegistersWaveSixCommands(t *testing.T) {
-	rootCommand := NewRootCommand(newTestApp(t))
+	rootCommand := newRootCommand(newTestApp(t))
 
 	paths := [][]string{{"build"}, {"accept"}, {"report"}, {"deploy"}, {"undeploy"}, {"runs"}, {"runs", "start"},
 		{"logs"}, {"approvals"}, {"approve"}, {"reject"}}
@@ -966,7 +967,7 @@ func TestNewAppWithDependenciesBuildsWithARelativeForgeDirectory(t *testing.T) {
 
 // S53 T23 (E24): the wave 5 and wave 4 commands still resolve after wave 6 is added.
 func TestEarlierWaveCommandsStillRegisteredAfterWaveSix(t *testing.T) {
-	rootCommand := NewRootCommand(newTestApp(t))
+	rootCommand := newRootCommand(newTestApp(t))
 
 	for _, path := range [][]string{{"intake"}, {"compile"}, {"gaps", "decide"}, {"design", "pick"}, {"diff"}, {"simulate"}, {"build"}} {
 		found, _, err := rootCommand.Find(path)
@@ -1124,7 +1125,7 @@ func TestCompileListsEveryTarget(t *testing.T) {
 
 // S61 T04 (R09, D10, E34, E35): the four wave 7 commands and recipes promote resolve once; recipes keeps list and show.
 func TestRootCommandRegistersWaveSevenCommands(t *testing.T) {
-	rootCommand := NewRootCommand(newTestApp(t))
+	rootCommand := newRootCommand(newTestApp(t))
 
 	paths := [][]string{{"verify"}, {"monitor"}, {"history"}, {"rollback"}, {"recipes", "promote"}, {"recipes", "list"}, {"recipes", "show"}}
 	for _, path := range paths {
@@ -1369,7 +1370,7 @@ func TestCandidateFactoryRefusesWorkspaceFoldersOutsideForgeDirectory(t *testing
 
 // S68 T05 (R13, E08, E33): the wave 8 commands resolve, verify keeps its S54 flags and --fix-budget, bench lists run and score only.
 func TestRootCommandRegistersWaveEightCommands(t *testing.T) {
-	rootCommand := NewRootCommand(newTestApp(t))
+	rootCommand := newRootCommand(newTestApp(t))
 
 	for _, path := range [][]string{{"update"}, {"adopt"}, {"claims", "recheck"}, {"bench", "run"}, {"bench", "score"}} {
 		found, _, err := rootCommand.Find(path)
@@ -1665,7 +1666,7 @@ func TestNewAppWithDependenciesBuildsEveryWaveNineService(t *testing.T) {
 
 // S71 T02 (R05, E01, E27): the root command registers new, resume, research and bench ab, and bench lists ab, run, score.
 func TestRootCommandRegistersWaveNineCommands(t *testing.T) {
-	rootCommand := NewRootCommand(newTestApp(t))
+	rootCommand := newRootCommand(newTestApp(t))
 
 	for _, path := range [][]string{{"new"}, {"resume"}, {"research"}, {"bench", "ab"}} {
 		found, _, err := rootCommand.Find(path)
@@ -1738,7 +1739,7 @@ func TestResumeAndResearchWithoutAProjectExitNotFound(t *testing.T) {
 
 // S71 T15 (R05, E27; new row): every wave 9 command is registered once, and forge --help still works.
 func TestRootCommandRegistersEachWaveNineCommandOnce(t *testing.T) {
-	rootCommand := NewRootCommand(newTestApp(t))
+	rootCommand := newRootCommand(newTestApp(t))
 
 	rootNameCounts := map[string]int{}
 	for _, child := range rootCommand.Commands() {
@@ -1819,7 +1820,7 @@ func TestNewAppWithDependenciesBuildsTheExecService(t *testing.T) {
 // S73 T02 (R03, E01): the root command has exec with its five flags; exec without --json exits 2 with no stdout.
 func TestRootCommandRegistersExec(t *testing.T) {
 	application := newTestApp(t)
-	rootCommand := NewRootCommand(application)
+	rootCommand := newRootCommand(application)
 
 	execCommand, _, findError := rootCommand.Find([]string{"exec"})
 
@@ -2031,7 +2032,7 @@ func TestLiveProbeServiceIsBuiltAndCandidateAppsBuildToo(t *testing.T) {
 
 // S85 T06 (R07, R14): the root command has every new command and flag.
 func TestRootCommandRegistersWaveTwelveCommands(t *testing.T) {
-	rootCommand := NewRootCommand(newTestApp(t))
+	rootCommand := newRootCommand(newTestApp(t))
 
 	for _, path := range [][]string{{"probe"}, {"diagram"}, {"metrics", "north-star"}, {"eval", "labels"},
 		{"bench", "contribute"}, {"design", "pick"}, {"design", "data-handling"}} {
@@ -2053,7 +2054,7 @@ func TestRootCommandRegistersWaveTwelveCommands(t *testing.T) {
 
 // S85 T07 (R14, E02): at every level of the command tree each name appears once.
 func TestNoCommandNameIsRegisteredTwice(t *testing.T) {
-	rootCommand := NewRootCommand(newTestApp(t))
+	rootCommand := newRootCommand(newTestApp(t))
 
 	waveTwelveCountNames(t, rootCommand, "forge")
 }
