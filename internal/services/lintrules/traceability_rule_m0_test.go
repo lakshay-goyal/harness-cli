@@ -5,10 +5,10 @@ import (
 	"strings"
 	"testing"
 
-	"harness_cli/internal/models"
-	"harness_cli/internal/repositories"
-	"harness_cli/internal/services"
+	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/repositories/designrepositories"
 	"harness_cli/internal/services/lintrules"
+	"harness_cli/internal/services/shared"
 	"harness_cli/internal/testutil"
 )
 
@@ -30,7 +30,7 @@ func policyM0Rules() []lintrules.Rule {
 		lintrules.NewBindingsRule(),
 		lintrules.NewExternalWriteRule(),
 		lintrules.NewAutonomyGateRule(),
-		lintrules.NewLiteralSecretsRule(services.NewSecretScanner()),
+		lintrules.NewLiteralSecretsRule(shared.NewSecretScanner()),
 		lintrules.NewRateLimitClaimRule(),
 		lintrules.NewTraceabilityRule(),
 		lintrules.NewDataEgressRule(),
@@ -42,7 +42,7 @@ func policyM0Input(t *testing.T, fileName string) lintrules.LintInput {
 	t.Helper()
 
 	fileStore := testutil.NewMemoryStoreWithSpec(t, fileName, policyM0SpecPath)
-	spec, err := repositories.NewSpecRepository(fileStore).FindSpec(policyM0SpecPath)
+	spec, err := designrepositories.NewSpecRepository(fileStore).FindSpec(policyM0SpecPath)
 	if err != nil {
 		t.Fatalf("could not load spec test data %q: %v", fileName, err)
 	}
@@ -62,7 +62,7 @@ func policyM0ErrorsOf(t *testing.T, input lintrules.LintInput) []policyM0Error {
 	var foundErrors []policyM0Error
 	for _, rule := range policyM0Rules() {
 		for _, finding := range lintCheckWithoutPanic(t, rule, input) {
-			if finding.Severity != models.LintSeverityError {
+			if finding.Severity != designmodels.LintSeverityError {
 				continue
 			}
 			foundErrors = append(foundErrors, policyM0Error{ruleID: finding.RuleID, nodeID: finding.NodeID, path: finding.Path})
@@ -133,7 +133,7 @@ func TestPolicyAndGraphRulesPassTheXPostingSpecAndCatchEachSeededDefect(t *testi
 		})
 	}
 
-	secretFindings := lintrules.NewLiteralSecretsRule(services.NewSecretScanner()).Check(policyM0Input(t, "lint_l0_05_literal_secret.yaml"))
+	secretFindings := lintrules.NewLiteralSecretsRule(shared.NewSecretScanner()).Check(policyM0Input(t, "lint_l0_05_literal_secret.yaml"))
 	for _, finding := range secretFindings {
 		if strings.Contains(finding.Message, "sk-ant") {
 			t.Errorf("an L0-05 message must never hold the key text: %+v", finding)

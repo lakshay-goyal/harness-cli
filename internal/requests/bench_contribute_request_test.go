@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
 )
 
 // The fixed reasons of the bench contribute request (S76 §4.4).
@@ -39,7 +39,7 @@ func benchContributeRequestTestValid() BenchContributeRequest {
 // benchContributeRequestTestRequireInvalid fails the test unless err is ErrInvalidInput for the field and reason.
 func benchContributeRequestTestRequireInvalid(t *testing.T, err error, expectedField string, expectedReason string) {
 	t.Helper()
-	var invalidInputError *apperrors.ErrInvalidInput
+	var invalidInputError *sharederrors.ErrInvalidInput
 	if !errors.As(err, &invalidInputError) {
 		t.Fatalf("expected ErrInvalidInput, got %v", err)
 	}
@@ -49,8 +49,8 @@ func benchContributeRequestTestRequireInvalid(t *testing.T, err error, expectedF
 	if invalidInputError.Reason != expectedReason {
 		t.Errorf("expected reason %q, got %q", expectedReason, invalidInputError.Reason)
 	}
-	if apperrors.ExitCodeFor(err) != apperrors.ExitCodeInvalidInput {
-		t.Errorf("expected exit code 2, got %d", apperrors.ExitCodeFor(err))
+	if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeInvalidInput {
+		t.Errorf("expected exit code 2, got %d", sharederrors.ExitCodeFor(err))
 	}
 }
 

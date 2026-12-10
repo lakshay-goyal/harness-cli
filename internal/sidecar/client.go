@@ -13,7 +13,7 @@ import (
 	"sync"
 	"time"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/validators"
 	"harness_cli/internal/version"
 )
@@ -120,7 +120,7 @@ func Start(ctx context.Context, spec ProcessSpec, handlers Handlers) (Client, er
 	// 3. Start the process. The reader goroutine starts reading its stdout.
 	client, err := startProcess(ctx, spec, handlers)
 	if err != nil {
-		return nil, apperrors.NewErrSidecarUnavailable(spec.Language, "could not start "+spec.Command[0]+": "+err.Error(), err)
+		return nil, sharederrors.NewErrSidecarUnavailable(spec.Language, "could not start "+spec.Command[0]+": "+err.Error(), err)
 	}
 
 	// 4. Say hello and wait for the answer, at most HandshakeTimeout.
@@ -191,9 +191,9 @@ func (client *sidecarClient) handshakeError(callError error) error {
 		return errorForDoneContext(helloMethod, client.startContext.Err())
 	}
 
-	var crashedError *apperrors.ErrSidecarCrashed
-	var timedOutError *apperrors.ErrSidecarCallTimedOut
-	var tooLargeError *apperrors.ErrSidecarMessageTooLarge
+	var crashedError *sharederrors.ErrSidecarCrashed
+	var timedOutError *sharederrors.ErrSidecarCallTimedOut
+	var tooLargeError *sharederrors.ErrSidecarMessageTooLarge
 	reason := "sidecar.hello failed: " + callError.Error()
 	switch {
 	case errors.As(callError, &crashedError):
@@ -203,7 +203,7 @@ func (client *sidecarClient) handshakeError(callError error) error {
 	case errors.As(callError, &tooLargeError):
 		reason = "the sidecar.hello request is longer than the line limit"
 	}
-	return apperrors.NewErrSidecarUnavailable(client.spec.Language, reason, callError)
+	return sharederrors.NewErrSidecarUnavailable(client.spec.Language, reason, callError)
 }
 
 // describeExitStatus turns an exit status into words; -1 means a signal killed the process.
@@ -219,12 +219,12 @@ func describeExitStatus(exitStatus int) string {
 func (client *sidecarClient) decodeHelloResult(rawHello json.RawMessage) (HelloResult, error) {
 	trimmedHello := bytes.TrimSpace(rawHello)
 	if len(trimmedHello) == 0 || trimmedHello[0] != '{' {
-		return HelloResult{}, apperrors.NewErrSidecarUnavailable(client.spec.Language, invalidHelloResultReason, nil)
+		return HelloResult{}, sharederrors.NewErrSidecarUnavailable(client.spec.Language, invalidHelloResultReason, nil)
 	}
 
 	var hello HelloResult
 	if err := json.Unmarshal(trimmedHello, &hello); err != nil {
-		return HelloResult{}, apperrors.NewErrSidecarUnavailable(client.spec.Language, invalidHelloResultReason+": "+err.Error(), err)
+		return HelloResult{}, sharederrors.NewErrSidecarUnavailable(client.spec.Language, invalidHelloResultReason+": "+err.Error(), err)
 	}
 	return hello, nil
 }
@@ -232,10 +232,10 @@ func (client *sidecarClient) decodeHelloResult(rawHello json.RawMessage) (HelloR
 // guardHelloMatches checks the protocol version first, then the language (spec R05).
 func guardHelloMatches(language string, hello HelloResult) error {
 	if hello.ProtocolVersion != ProtocolVersion {
-		return apperrors.NewErrSidecarProtocolMismatch(language, protocolVersionFieldName, strconv.Itoa(ProtocolVersion), strconv.Itoa(hello.ProtocolVersion))
+		return sharederrors.NewErrSidecarProtocolMismatch(language, protocolVersionFieldName, strconv.Itoa(ProtocolVersion), strconv.Itoa(hello.ProtocolVersion))
 	}
 	if hello.Language != language {
-		return apperrors.NewErrSidecarProtocolMismatch(language, languageFieldName, language, hello.Language)
+		return sharederrors.NewErrSidecarProtocolMismatch(language, languageFieldName, language, hello.Language)
 	}
 	return nil
 }
@@ -264,7 +264,7 @@ func (client *sidecarClient) guardMethodIsOffered(method string) error {
 			return nil
 		}
 	}
-	return apperrors.NewErrCapabilityNotSupported(client.spec.Language, method)
+	return sharederrors.NewErrCapabilityNotSupported(client.spec.Language, method)
 }
 
 // call is Call without the capability check; Start uses it for sidecar.hello.
@@ -295,7 +295,7 @@ func encodeParams(params any) (json.RawMessage, error) {
 	}
 	encodedParams, err := json.Marshal(params)
 	if err != nil {
-		return nil, apperrors.NewErrInvalidInput(paramsFieldName, "cannot be encoded as JSON: "+err.Error())
+		return nil, sharederrors.NewErrInvalidInput(paramsFieldName, "cannot be encoded as JSON: "+err.Error())
 	}
 	if string(encodedParams) == jsonNull {
 		return json.RawMessage(emptyParams), nil
@@ -311,7 +311,7 @@ func (client *sidecarClient) sendAndWait(ctx context.Context, method string, par
 	}
 
 	err = client.writeMessage(newRequestMessage(id, method, params), method)
-	var tooLargeError *apperrors.ErrSidecarMessageTooLarge
+	var tooLargeError *sharederrors.ErrSidecarMessageTooLarge
 	if errors.As(err, &tooLargeError) {
 		client.calls.remove(id)
 		return wireMessage{}, err
@@ -355,7 +355,7 @@ func (client *sidecarClient) resultOf(method string, response wireMessage) (json
 	hasError := response.Error != nil
 	if hasResult == hasError {
 		reason := "its answer to " + method + " has both or neither of result and error"
-		return nil, apperrors.NewErrSidecarProtocolViolation(client.spec.Language, reason)
+		return nil, sharederrors.NewErrSidecarProtocolViolation(client.spec.Language, reason)
 	}
 	if hasError {
 		return nil, remoteError(client.spec.Language, method, *response.Error)
@@ -370,7 +370,7 @@ func (client *sidecarClient) decodeResult(method string, responseResult json.Raw
 	}
 	if err := json.Unmarshal(responseResult, result); err != nil {
 		reason := "its result for " + method + " does not fit the expected shape: " + err.Error()
-		return apperrors.NewErrSidecarProtocolViolation(client.spec.Language, reason)
+		return sharederrors.NewErrSidecarProtocolViolation(client.spec.Language, reason)
 	}
 	return nil
 }

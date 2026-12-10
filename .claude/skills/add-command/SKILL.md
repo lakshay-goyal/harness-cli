@@ -6,18 +6,18 @@ argument-hint: "<command, e.g. 'research' or 'verify --node'>"
 
 # add-command: a new CLI command
 
-**Copy:** `internal/cli/init_command.go`
+**Copy:** `internal/cli/sharedcommands/init_command.go`
 
 ## Steps
 1. **Read the other side of the contract first.** Which service method will the command call? Does it exist?
    If it doesn't, write it first, using `new-service` or the plan.
-2. Create `internal/cli/<name>_command.go` with `func new<Name>Command(application *app.App) *cobra.Command`:
+2. Create `internal/cli/<phase>commands/<name>_command.go` with `func New<Name>Command(<domain>Service <phase>.<Domain>Service) *cobra.Command`; the phase folder is the latest service phase the command calls:
    - `Use`, `Short`, and `Args` (`cobra.NoArgs` / `ExactArgs(n)`)
    - flags bound to local variables
    - `RunE`: **1** build the request · **2** `Validate()` · **3** one service call · **4** map to a DTO and print to `command.OutOrStdout()`
    - return errors as they are. `cli.Execute` prints them and picks the exit code.
-3. Register it in `NewRootCommand` in `internal/cli/root_command.go`.
-4. Command tests in `internal/cli/cli_test.go`: the happy path output, plus each error exit code (use `runForge`).
+3. Register it in `newRootCommand` in `internal/cli/root_command.go`.
+4. Command tests in `internal/cli/<phase>commands/<name>_command_test.go`: the happy path output, plus each error exit code (use `clitest.RunCommand`, see `.claude/rules/testing.md`).
 5. E2E test for the main user flow (the `e2e-test` skill).
 6. Document the command in the feature README (a table: command | args | flags | output | exit codes).
 

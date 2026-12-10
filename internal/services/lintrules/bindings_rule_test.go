@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/services/lintrules"
 	"harness_cli/internal/testutil"
 )
@@ -12,13 +12,13 @@ import (
 // bindingsTestCase is one spec and the exact L0-02 findings it must give.
 type bindingsTestCase struct {
 	name     string
-	spec     *models.WorkflowSpec
-	expected []models.LintFinding
+	spec     *designmodels.WorkflowSpec
+	expected []designmodels.LintFinding
 }
 
 // bindingsFinding builds one expected L0-02 finding.
-func bindingsFinding(severity string, nodeIdentifier string, path string, message string) models.LintFinding {
-	return models.LintFinding{
+func bindingsFinding(severity string, nodeIdentifier string, path string, message string) designmodels.LintFinding {
+	return designmodels.LintFinding{
 		RuleID:   lintrules.BindingsRuleID,
 		Severity: severity,
 		NodeID:   nodeIdentifier,
@@ -28,12 +28,12 @@ func bindingsFinding(severity string, nodeIdentifier string, path string, messag
 }
 
 // bindingsDraftError builds the expected error on input "row" of draft (nodes[1] of the linear spec).
-func bindingsDraftError(message string) models.LintFinding {
-	return bindingsFinding(models.LintSeverityError, "draft", "nodes[1].in.row", message)
+func bindingsDraftError(message string) designmodels.LintFinding {
+	return bindingsFinding(designmodels.LintSeverityError, "draft", "nodes[1].in.row", message)
 }
 
 // bindingsSpecWithDraftRow returns the linear spec with draft's input "row" bound to binding.
-func bindingsSpecWithDraftRow(binding string) *models.WorkflowSpec {
+func bindingsSpecWithDraftRow(binding string) *designmodels.WorkflowSpec {
 	spec := testutil.LintLinearSpec()
 	spec.Nodes[1].In = map[string]string{"row": binding}
 	return spec
@@ -59,15 +59,15 @@ func TestBindingsRuleAcceptsBoundTypedRequiredFields(t *testing.T) {
 	specWithWholeOutput := testutil.LintLinearSpec()
 	specWithWholeOutput.Nodes[2].In = map[string]string{"text": "draft.out.text", "row": "read_rows.out"}
 	specWithNestedField := testutil.LintLinearSpec()
-	specWithNestedField.Schemas["Row"] = models.JSONSchemaSubset{
+	specWithNestedField.Schemas["Row"] = designmodels.JSONSchemaSubset{
 		Type:     "object",
 		Required: []string{"title", "author"},
-		Properties: map[string]models.JSONSchemaSubset{
+		Properties: map[string]designmodels.JSONSchemaSubset{
 			"title": {Type: "string"},
 			"author": {
 				Type:       "object",
 				Required:   []string{"name"},
-				Properties: map[string]models.JSONSchemaSubset{"name": {Type: "string"}},
+				Properties: map[string]designmodels.JSONSchemaSubset{"name": {Type: "string"}},
 			},
 		},
 	}
@@ -94,28 +94,28 @@ func TestBindingsRuleRejectsBlankMalformedUnknownAndSelfBindings(t *testing.T) {
 	// so only the first draft's broken binding is reported here.
 	specWithDuplicateAndBlankIDs := bindingsSpecWithDraftRow("ghost.out")
 	specWithDuplicateAndBlankIDs.Nodes = append(specWithDuplicateAndBlankIDs.Nodes,
-		models.SpecNode{ID: "draft", Kind: models.NodeKindLLM, In: map[string]string{"row": "ghost.out"}},
-		models.SpecNode{ID: "", Kind: models.NodeKindLLM, In: map[string]string{"row": "ghost.out"}})
+		designmodels.SpecNode{ID: "draft", Kind: designmodels.NodeKindLLM, In: map[string]string{"row": "ghost.out"}},
+		designmodels.SpecNode{ID: "", Kind: designmodels.NodeKindLLM, In: map[string]string{"row": "ghost.out"}})
 
 	bindingsRunCases(t, []bindingsTestCase{
 		{name: "blank binding", spec: bindingsSpecWithDraftRow(""),
-			expected: []models.LintFinding{bindingsDraftError("input row of draft is not bound")}},
+			expected: []designmodels.LintFinding{bindingsDraftError("input row of draft is not bound")}},
 		{name: "missing out", spec: bindingsSpecWithDraftRow("read_rows.text"),
-			expected: []models.LintFinding{bindingsDraftError("input row of draft binds read_rows.text" + notOutputShape)}},
+			expected: []designmodels.LintFinding{bindingsDraftError("input row of draft binds read_rows.text" + notOutputShape)}},
 		{name: "trailing dot", spec: bindingsSpecWithDraftRow("read_rows.out."),
-			expected: []models.LintFinding{bindingsDraftError("input row of draft binds read_rows.out." + notOutputShape)}},
+			expected: []designmodels.LintFinding{bindingsDraftError("input row of draft binds read_rows.out." + notOutputShape)}},
 		{name: "no node", spec: bindingsSpecWithDraftRow(".out"),
-			expected: []models.LintFinding{bindingsDraftError("input row of draft binds .out" + notOutputShape)}},
+			expected: []designmodels.LintFinding{bindingsDraftError("input row of draft binds .out" + notOutputShape)}},
 		{name: "output instead of out", spec: bindingsSpecWithDraftRow("read_rows.output"),
-			expected: []models.LintFinding{bindingsDraftError("input row of draft binds read_rows.output" + notOutputShape)}},
+			expected: []designmodels.LintFinding{bindingsDraftError("input row of draft binds read_rows.output" + notOutputShape)}},
 		{name: "binding with a control byte is quoted", spec: bindingsSpecWithDraftRow("read\x1b.out"),
-			expected: []models.LintFinding{bindingsDraftError(`input row of draft binds "read\x1b.out"` + notOutputShape)}},
+			expected: []designmodels.LintFinding{bindingsDraftError(`input row of draft binds "read\x1b.out"` + notOutputShape)}},
 		{name: "unknown node", spec: bindingsSpecWithDraftRow("ghost.out"),
-			expected: []models.LintFinding{bindingsDraftError("input row of draft binds unknown node ghost")}},
+			expected: []designmodels.LintFinding{bindingsDraftError("input row of draft binds unknown node ghost")}},
 		{name: "own output", spec: bindingsSpecWithDraftRow("draft.out"),
-			expected: []models.LintFinding{bindingsDraftError("input row of draft binds its own output")}},
+			expected: []designmodels.LintFinding{bindingsDraftError("input row of draft binds its own output")}},
 		{name: "duplicate and blank node ids are skipped", spec: specWithDuplicateAndBlankIDs,
-			expected: []models.LintFinding{bindingsDraftError("input row of draft binds unknown node ghost")}},
+			expected: []designmodels.LintFinding{bindingsDraftError("input row of draft binds unknown node ghost")}},
 	})
 }
 
@@ -123,52 +123,52 @@ func TestBindingsRuleRejectsBlankMalformedUnknownAndSelfBindings(t *testing.T) {
 func TestBindingsRuleRejectsProducersThatAreNotUpstream(t *testing.T) {
 	specWithIsolatedProducer := bindingsSpecWithDraftRow("archive.out")
 	specWithIsolatedProducer.Nodes = append(specWithIsolatedProducer.Nodes,
-		models.SpecNode{ID: "archive", Kind: models.NodeKindAction, Out: models.NodeOutput{Schema: "Row"}})
+		designmodels.SpecNode{ID: "archive", Kind: designmodels.NodeKindAction, Out: designmodels.NodeOutput{Schema: "Row"}})
 
 	bindingsRunCases(t, []bindingsTestCase{
 		{name: "downstream producer", spec: bindingsSpecWithDraftRow("publish.out"),
-			expected: []models.LintFinding{bindingsDraftError("input row of draft binds publish, but publish is not upstream of draft (no edge path)")}},
+			expected: []designmodels.LintFinding{bindingsDraftError("input row of draft binds publish, but publish is not upstream of draft (no edge path)")}},
 		{name: "producer with no edges", spec: specWithIsolatedProducer,
-			expected: []models.LintFinding{bindingsDraftError("input row of draft binds archive, but archive is not upstream of draft (no edge path)")}},
+			expected: []designmodels.LintFinding{bindingsDraftError("input row of draft binds archive, but archive is not upstream of draft (no edge path)")}},
 	})
 }
 
 // T10 (R16, E14, E15, E16): missing schemas, unknown fields, steps into arrays and untyped fields give one error per binding.
 func TestBindingsRuleRejectsMissingSchemasFieldsAndTypes(t *testing.T) {
 	specWithoutOutput := bindingsSpecWithDraftRow("read_rows.out")
-	specWithoutOutput.Nodes[0].Out = models.NodeOutput{}
+	specWithoutOutput.Nodes[0].Out = designmodels.NodeOutput{}
 	specWithMissingSchema := bindingsSpecWithDraftRow("read_rows.out")
-	specWithMissingSchema.Nodes[0].Out = models.NodeOutput{Schema: "Missing"}
+	specWithMissingSchema.Nodes[0].Out = designmodels.NodeOutput{Schema: "Missing"}
 	specWithNilSchemas := bindingsSpecWithDraftRow("read_rows.out")
 	specWithNilSchemas.Schemas = nil
 	specWithArrayOutput := bindingsSpecWithDraftRow("read_rows.out.items.title")
-	specWithArrayOutput.Schemas["Row"] = models.JSONSchemaSubset{Type: "array", Items: &models.JSONSchemaSubset{Type: "object"}}
+	specWithArrayOutput.Schemas["Row"] = designmodels.JSONSchemaSubset{Type: "array", Items: &designmodels.JSONSchemaSubset{Type: "object"}}
 	specWithUntypedField := bindingsSpecWithDraftRow("read_rows.out.title")
-	specWithUntypedField.Schemas["Row"] = models.JSONSchemaSubset{
-		Type: "object", Required: []string{"title"}, Properties: map[string]models.JSONSchemaSubset{"title": {}},
+	specWithUntypedField.Schemas["Row"] = designmodels.JSONSchemaSubset{
+		Type: "object", Required: []string{"title"}, Properties: map[string]designmodels.JSONSchemaSubset{"title": {}},
 	}
 	specWithUntypedSchema := bindingsSpecWithDraftRow("read_rows.out")
-	specWithUntypedSchema.Schemas["Row"] = models.JSONSchemaSubset{}
+	specWithUntypedSchema.Schemas["Row"] = designmodels.JSONSchemaSubset{}
 
 	bindingsRunCases(t, []bindingsTestCase{
 		{name: "producer declares no output schema", spec: specWithoutOutput,
-			expected: []models.LintFinding{bindingsDraftError("input row of draft binds read_rows, which declares no output schema")}},
+			expected: []designmodels.LintFinding{bindingsDraftError("input row of draft binds read_rows, which declares no output schema")}},
 		{name: "schema not in schemas", spec: specWithMissingSchema,
-			expected: []models.LintFinding{bindingsDraftError("input row of draft binds read_rows, whose schema Missing is not in schemas")}},
-		{name: "nil schemas map", spec: specWithNilSchemas, expected: []models.LintFinding{
+			expected: []designmodels.LintFinding{bindingsDraftError("input row of draft binds read_rows, whose schema Missing is not in schemas")}},
+		{name: "nil schemas map", spec: specWithNilSchemas, expected: []designmodels.LintFinding{
 			bindingsDraftError("input row of draft binds read_rows, whose schema Row is not in schemas"),
-			bindingsFinding(models.LintSeverityError, "publish", "nodes[2].in.text", "input text of publish binds draft, whose schema Draft is not in schemas"),
+			bindingsFinding(designmodels.LintSeverityError, "publish", "nodes[2].in.text", "input text of publish binds draft, whose schema Draft is not in schemas"),
 		}},
 		{name: "unknown field", spec: bindingsSpecWithDraftRow("read_rows.out.body"),
-			expected: []models.LintFinding{bindingsDraftError("input row of draft binds read_rows.out.body: Row has no field body")}},
+			expected: []designmodels.LintFinding{bindingsDraftError("input row of draft binds read_rows.out.body: Row has no field body")}},
 		{name: "only the first problem of a deep path", spec: bindingsSpecWithDraftRow("read_rows.out.body.deeper.more"),
-			expected: []models.LintFinding{bindingsDraftError("input row of draft binds read_rows.out.body.deeper.more: Row has no field body")}},
+			expected: []designmodels.LintFinding{bindingsDraftError("input row of draft binds read_rows.out.body.deeper.more: Row has no field body")}},
 		{name: "field inside an array", spec: specWithArrayOutput,
-			expected: []models.LintFinding{bindingsDraftError("input row of draft binds read_rows.out.items.title: cannot select items inside an array")}},
+			expected: []designmodels.LintFinding{bindingsDraftError("input row of draft binds read_rows.out.items.title: cannot select items inside an array")}},
 		{name: "field without a type", spec: specWithUntypedField,
-			expected: []models.LintFinding{bindingsDraftError("input row of draft binds read_rows.out.title: read_rows.out.title has no declared type")}},
+			expected: []designmodels.LintFinding{bindingsDraftError("input row of draft binds read_rows.out.title: read_rows.out.title has no declared type")}},
 		{name: "whole output without a type", spec: specWithUntypedSchema,
-			expected: []models.LintFinding{bindingsDraftError("input row of draft binds read_rows.out: read_rows.out has no declared type")}},
+			expected: []designmodels.LintFinding{bindingsDraftError("input row of draft binds read_rows.out: read_rows.out has no declared type")}},
 	})
 }
 
@@ -182,7 +182,7 @@ func TestBindingsRuleRejectsAFieldStepInsideANonObject(t *testing.T) {
 		t.Fatalf("expected exactly one finding, got %+v", findings)
 	}
 	finding := findings[0]
-	if finding.RuleID != lintrules.BindingsRuleID || finding.Severity != models.LintSeverityError || finding.NodeID != "draft" || finding.Path != "nodes[1].in.row" {
+	if finding.RuleID != lintrules.BindingsRuleID || finding.Severity != designmodels.LintSeverityError || finding.NodeID != "draft" || finding.Path != "nodes[1].in.row" {
 		t.Errorf("expected an L0-02 error on draft at nodes[1].in.row, got %+v", finding)
 	}
 	if !strings.HasPrefix(finding.Message, "input row of draft binds read_rows.out.title.length: ") || !strings.Contains(finding.Message, "length") {
@@ -196,8 +196,8 @@ func TestBindingsRuleWarnsWhenABoundFieldIsOptional(t *testing.T) {
 	spec.Nodes[2].In = map[string]string{"text": "draft.out.text", "link": "draft.out.link"}
 
 	bindingsRunCases(t, []bindingsTestCase{
-		{name: "optional link", spec: spec, expected: []models.LintFinding{
-			bindingsFinding(models.LintSeverityWarning, "publish", "nodes[2].in.link",
+		{name: "optional link", spec: spec, expected: []designmodels.LintFinding{
+			bindingsFinding(designmodels.LintSeverityWarning, "publish", "nodes[2].in.link",
 				"input link of publish binds draft.out.link, which Draft does not require; publish may receive no value"),
 		}},
 	})
@@ -211,9 +211,9 @@ func TestBindingsRuleRejectsTriggerAndNonSimpleNodeBindings(t *testing.T) {
 
 	bindingsRunCases(t, []bindingsTestCase{
 		{name: "top-level trigger output", spec: bindingsSpecWithDraftRow("trigger.out.x"),
-			expected: []models.LintFinding{bindingsDraftError("input row of draft binds unknown node trigger")}},
+			expected: []designmodels.LintFinding{bindingsDraftError("input row of draft binds unknown node trigger")}},
 		{name: "node id with capitals and a hyphen", spec: specWithCapitalNodeID,
-			expected: []models.LintFinding{bindingsDraftError("input row of draft binds Read-Rows.out, which is not <node>.out or <node>.out.<field>")}},
+			expected: []designmodels.LintFinding{bindingsDraftError("input row of draft binds Read-Rows.out, which is not <node>.out or <node>.out.<field>")}},
 	})
 }
 
@@ -223,7 +223,7 @@ func TestBindingsRuleIgnoresInvalidEdgesWhenCheckingUpstream(t *testing.T) {
 	spec.Edges = [][2]string{{"read_rows", "ghost"}, {"ghost", "draft"}, {"draft", "publish"}}
 
 	bindingsRunCases(t, []bindingsTestCase{
-		{name: "path only through an unknown node", spec: spec, expected: []models.LintFinding{
+		{name: "path only through an unknown node", spec: spec, expected: []designmodels.LintFinding{
 			bindingsDraftError("input row of draft binds read_rows, but read_rows is not upstream of draft (no edge path)"),
 		}},
 	})
@@ -232,14 +232,14 @@ func TestBindingsRuleIgnoresInvalidEdgesWhenCheckingUpstream(t *testing.T) {
 // T36 (R17, E20 of the edge-case list): a nested path with several optional steps gives exactly one warning.
 func TestBindingsRuleWarnsOnceForANestedOptionalPath(t *testing.T) {
 	spec := bindingsSpecWithDraftRow("read_rows.out.author.name")
-	spec.Schemas["Row"] = models.JSONSchemaSubset{
+	spec.Schemas["Row"] = designmodels.JSONSchemaSubset{
 		Type:     "object",
 		Required: []string{"title"},
-		Properties: map[string]models.JSONSchemaSubset{
+		Properties: map[string]designmodels.JSONSchemaSubset{
 			"title": {Type: "string"},
 			"author": {
 				Type:       "object",
-				Properties: map[string]models.JSONSchemaSubset{"name": {Type: "string"}},
+				Properties: map[string]designmodels.JSONSchemaSubset{"name": {Type: "string"}},
 			},
 		},
 	}
@@ -250,7 +250,7 @@ func TestBindingsRuleWarnsOnceForANestedOptionalPath(t *testing.T) {
 		t.Fatalf("expected exactly one finding, got %+v", findings)
 	}
 	finding := findings[0]
-	if finding.Severity != models.LintSeverityWarning || finding.NodeID != "draft" || finding.Path != "nodes[1].in.row" {
+	if finding.Severity != designmodels.LintSeverityWarning || finding.NodeID != "draft" || finding.Path != "nodes[1].in.row" {
 		t.Errorf("expected one warning on draft at nodes[1].in.row, got %+v", finding)
 	}
 	if !strings.HasPrefix(finding.Message, "input row of draft binds read_rows.out.author.name, which ") ||

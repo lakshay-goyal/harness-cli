@@ -1,7 +1,7 @@
 package testutil
 
 import (
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/storage"
 )
 
@@ -34,13 +34,13 @@ failure_policy: { notify: email, on: [auth_error, 3_consecutive_failures] }
 `
 
 // NewJobSearchIntent returns the contract that JobSearchIntentYAML describes, as a new struct on every call.
-func NewJobSearchIntent() *models.IntentContract {
-	return &models.IntentContract{
+func NewJobSearchIntent() *intakemodels.IntentContract {
+	return &intakemodels.IntentContract{
 		SchemaVersion: 1,
 		Goal:          "Apply to remote senior backend roles that fit me, with tailored materials",
 		OwnerTimezone: "Europe/Berlin",
-		Trigger:       models.IntentTrigger{Type: models.IntentTriggerSchedule, Every: "weekday 08:00"},
-		Inputs: []models.NamedSource{
+		Trigger:       intakemodels.IntentTrigger{Type: intakemodels.IntentTriggerSchedule, Every: "weekday 08:00"},
+		Inputs: []intakemodels.NamedSource{
 			{Name: "resume", Value: "file://resume.pdf"},
 			{Name: "preferences", Settings: map[string]any{
 				"roles":      []any{"backend", "platform"},
@@ -49,24 +49,24 @@ func NewJobSearchIntent() *models.IntentContract {
 				"min_salary": "ask",
 			}},
 		},
-		Outputs: []models.NamedSource{
+		Outputs: []intakemodels.NamedSource{
 			{Name: "tracker", Value: "google_sheets://Job Search/Applications"},
 			{Name: "drafts", Value: "per-job tailored resume + cover letter (markdown)"},
 		},
-		Autonomy: models.AutonomyApproveEach,
+		Autonomy: intakemodels.AutonomyApproveEach,
 		Constraints: []string{
 			"never submit an application without my approval",
 			"max 10 new matches per day",
 			"only use sources whose terms allow automated access",
 		},
-		SuccessCriteria: []models.SuccessCriterion{
-			{ID: fixtureCriterionOneID, Text: "≥80% of surfaced jobs match all hard preferences", Check: models.CriterionCheckDeterministic},
-			{ID: "SC2", Text: "no job is surfaced twice", Check: models.CriterionCheckDeterministic},
-			{ID: fixtureCriterionThreeID, Text: "cover letters cite 2+ specifics from the posting", Check: models.CriterionCheckJudge, Rubric: "rubric/cover-letter.md"},
-			{ID: "SC4", Text: "daily digest arrives by 08:30 local", Check: models.CriterionCheckSimulatedClock},
+		SuccessCriteria: []intakemodels.SuccessCriterion{
+			{ID: fixtureCriterionOneID, Text: "≥80% of surfaced jobs match all hard preferences", Check: intakemodels.CriterionCheckDeterministic},
+			{ID: "SC2", Text: "no job is surfaced twice", Check: intakemodels.CriterionCheckDeterministic},
+			{ID: fixtureCriterionThreeID, Text: "cover letters cite 2+ specifics from the posting", Check: intakemodels.CriterionCheckJudge, Rubric: "rubric/cover-letter.md"},
+			{ID: "SC4", Text: "daily digest arrives by 08:30 local", Check: intakemodels.CriterionCheckSimulatedClock},
 		},
-		Budget:        models.IntentBudget{LLMUSDPerMonth: 15},
-		FailurePolicy: models.FailurePolicy{Notify: "email", On: []string{"auth_error", "3_consecutive_failures"}},
+		Budget:        intakemodels.IntentBudget{LLMUSDPerMonth: 15},
+		FailurePolicy: intakemodels.FailurePolicy{Notify: "email", On: []string{"auth_error", "3_consecutive_failures"}},
 	}
 }
 

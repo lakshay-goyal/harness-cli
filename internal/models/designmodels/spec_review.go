@@ -1,0 +1,42 @@
+package designmodels
+
+import "time"
+
+// Constants of a spec review record.
+const (
+	SpecReviewSchemaVersion = 1
+	SpecReviewTag           = "spec_review"
+	SpecReviewVerdictPass   = "pass"
+	SpecReviewVerdictFix    = "fix"
+	SpecReviewSeverityBlock = "block"
+	SpecReviewSeverityMajor = "major"
+	SpecReviewSeverityMinor = "minor"
+)
+
+// SpecReview is the tagged record of one spec review. S38 saves it as variants/<x>/review.json.
+type SpecReview struct {
+	SchemaVersion int                 `json:"schema_version"`
+	Tag           string              `json:"tag"`
+	Reviewer      string              `json:"reviewer"`
+	SpecPath      string              `json:"spec_path"`
+	SpecHash      string              `json:"spec_hash"`
+	Verdict       string              `json:"verdict"`
+	Findings      []SpecReviewFinding `json:"findings"`
+	RunID         string              `json:"run_id"`
+	ModelFamily   string              `json:"model_family"`
+	FellBack      bool                `json:"fell_back"`
+	RubricHash    string              `json:"rubric_hash"`
+	InputTokens   int                 `json:"input_tokens"`
+	OutputTokens  int                 `json:"output_tokens"`
+	CostUSD       float64             `json:"cost_usd"`
+	ReviewedAt    time.Time           `json:"reviewed_at"`
+}
+
+// SpecReviewFinding is one problem the reviewer found.
+type SpecReviewFinding struct {
+	ID       string `json:"id"`
+	Severity string `json:"severity"`
+	Node     string `json:"node"`
+	Problem  string `json:"problem"`
+	Fix      string `json:"fix"`
+}

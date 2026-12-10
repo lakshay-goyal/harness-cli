@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
 )
 
 // T10 (R12; spec E06; finder E30): node ids must match ^[a-z][a-z0-9_]*$ and be unique, the trigger must be manual or
@@ -49,15 +49,15 @@ func TestProbeRequestRejectsBadNodeIDsAndTriggers(t *testing.T) {
 		t.Run("invalid: "+testCase.name, func(t *testing.T) {
 			err := testCase.request.Validate()
 
-			var invalidInputError *apperrors.ErrInvalidInput
+			var invalidInputError *sharederrors.ErrInvalidInput
 			if !errors.As(err, &invalidInputError) {
 				t.Fatalf("expected ErrInvalidInput, got %v", err)
 			}
 			if invalidInputError.Field != testCase.expectedField {
 				t.Errorf("expected field %q, got %q", testCase.expectedField, invalidInputError.Field)
 			}
-			if apperrors.ExitCodeFor(err) != apperrors.ExitCodeInvalidInput {
-				t.Errorf("expected exit 2, got %d", apperrors.ExitCodeFor(err))
+			if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeInvalidInput {
+				t.Errorf("expected exit 2, got %d", sharederrors.ExitCodeFor(err))
 			}
 		})
 	}

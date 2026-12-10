@@ -6,23 +6,25 @@ import (
 	"strconv"
 	"testing"
 
-	"harness_cli/internal/apperrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/apperrors/sharederrors"
+	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/models/intakemodels"
+	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/services/lintrules"
 	"harness_cli/internal/testutil"
 )
 
 // costFakeProjector is a cost projector that returns a fixed answer and counts its calls.
 type costFakeProjector struct {
-	projection models.CostProjection
+	projection sharedmodels.CostProjection
 	err        error
 	callCount  int
-	seenSpec   *models.WorkflowSpec
-	seenIntent *models.IntentContract
+	seenSpec   *designmodels.WorkflowSpec
+	seenIntent *intakemodels.IntentContract
 }
 
 // ProjectMonthlyCost counts the call and returns the fixed answer.
-func (projector *costFakeProjector) ProjectMonthlyCost(spec *models.WorkflowSpec, intent *models.IntentContract) (models.CostProjection, error) {
+func (projector *costFakeProjector) ProjectMonthlyCost(spec *designmodels.WorkflowSpec, intent *intakemodels.IntentContract) (sharedmodels.CostProjection, error) {
 	projector.callCount++
 	projector.seenSpec = spec
 	projector.seenIntent = intent
@@ -30,28 +32,28 @@ func (projector *costFakeProjector) ProjectMonthlyCost(spec *models.WorkflowSpec
 }
 
 // costBudgetIntent returns the job-search intent with the given monthly budget.
-func costBudgetIntent(budget float64) *models.IntentContract {
+func costBudgetIntent(budget float64) *intakemodels.IntentContract {
 	intent := testutil.NewJobSearchIntent()
 	intent.Budget.LLMUSDPerMonth = budget
 	return intent
 }
 
 // costBudgetSpec returns a manual spec with llm nodes of the given ids.
-func costBudgetSpec(nodeIDs ...string) *models.WorkflowSpec {
-	spec := &models.WorkflowSpec{Version: models.CurrentWorkflowSpecVersion, ID: "cost-rule", Trigger: models.SpecTrigger{Type: models.SpecTriggerManual}}
+func costBudgetSpec(nodeIDs ...string) *designmodels.WorkflowSpec {
+	spec := &designmodels.WorkflowSpec{Version: designmodels.CurrentWorkflowSpecVersion, ID: "cost-rule", Trigger: designmodels.SpecTrigger{Type: designmodels.SpecTriggerManual}}
 	for _, nodeID := range nodeIDs {
-		spec.Nodes = append(spec.Nodes, models.SpecNode{ID: nodeID, Kind: models.NodeKindLLM})
+		spec.Nodes = append(spec.Nodes, designmodels.SpecNode{ID: nodeID, Kind: designmodels.NodeKindLLM})
 	}
 	return spec
 }
 
 // costBudgetFinding builds one expected L0-08 finding.
-func costBudgetFinding(severity string, nodeID string, path string, message string) models.LintFinding {
-	return models.LintFinding{RuleID: "L0-08", Severity: severity, NodeID: nodeID, Path: path, Message: message}
+func costBudgetFinding(severity string, nodeID string, path string, message string) designmodels.LintFinding {
+	return designmodels.LintFinding{RuleID: "L0-08", Severity: severity, NodeID: nodeID, Path: path, Message: message}
 }
 
 // costBudgetCheck runs a rule and fails the test if it panics.
-func costBudgetCheck(t *testing.T, rule lintrules.Rule, input lintrules.LintInput) []models.LintFinding {
+func costBudgetCheck(t *testing.T, rule lintrules.Rule, input lintrules.LintInput) []designmodels.LintFinding {
 	t.Helper()
 
 	defer func() {
@@ -63,7 +65,7 @@ func costBudgetCheck(t *testing.T, rule lintrules.Rule, input lintrules.LintInpu
 }
 
 // costBudgetExpect fails the test unless the findings are exactly the expected ones.
-func costBudgetExpect(t *testing.T, expected []models.LintFinding, actual []models.LintFinding) {
+func costBudgetExpect(t *testing.T, expected []designmodels.LintFinding, actual []designmodels.LintFinding) {
 	t.Helper()
 
 	if len(expected) == 0 && len(actual) == 0 {
@@ -94,14 +96,14 @@ func TestCostBudgetRuleUsesAKnownCostWithoutCallingTheProjector(t *testing.T) {
 
 // T14 (R15, R16, E24, E25, E27, E28): unknown cost or budget gives exactly one error and stops.
 func TestCostBudgetRuleFailsClosedWhenCostOrBudgetIsUnknown(t *testing.T) {
-	unknownModelError := &apperrors.ErrUnknownModelPrice{Model: "gpt-x", NodeID: "draft", KnownNames: []string{"claude-opus-5-5"}}
+	unknownModelError := &sharederrors.ErrUnknownModelPrice{Model: "gpt-x", NodeID: "draft", KnownNames: []string{"claude-opus-5-5"}}
 	budgetFinding := costBudgetFinding("error", "", "intent.budget.llm_usd_per_month",
 		"cannot check the cost: the intent's monthly LLM budget must be a number above 0")
 	testCases := []struct {
 		name      string
 		rule      lintrules.Rule
 		input     lintrules.LintInput
-		expected  models.LintFinding
+		expected  designmodels.LintFinding
 		wantCalls int
 	}{
 		{"intent nil", lintrules.NewCostBudgetRule(&costFakeProjector{}), lintrules.LintInput{Spec: costBudgetSpec("a"), CostKnown: true, ProjectedMonthlyCostUSD: 1},
@@ -115,7 +117,7 @@ func TestCostBudgetRuleFailsClosedWhenCostOrBudgetIsUnknown(t *testing.T) {
 			costBudgetFinding("error", "", "spec", "cannot check the cost: no cost projector is configured"), 0},
 		{"projector error", lintrules.NewCostBudgetRule(&costFakeProjector{err: unknownModelError}), lintrules.LintInput{Spec: costBudgetSpec("a"), Intent: costBudgetIntent(15)},
 			costBudgetFinding("error", "", "spec", "cannot check the cost: "+unknownModelError.Error()), 1},
-		{"projected NaN", lintrules.NewCostBudgetRule(&costFakeProjector{projection: models.CostProjection{TotalUSDPerMonth: math.NaN()}}), lintrules.LintInput{Spec: costBudgetSpec("a"), Intent: costBudgetIntent(15)},
+		{"projected NaN", lintrules.NewCostBudgetRule(&costFakeProjector{projection: sharedmodels.CostProjection{TotalUSDPerMonth: math.NaN()}}), lintrules.LintInput{Spec: costBudgetSpec("a"), Intent: costBudgetIntent(15)},
 			costBudgetFinding("error", "", "spec", "cannot check the cost: the projected cost is not a valid amount"), 1},
 	}
 
@@ -123,7 +125,7 @@ func TestCostBudgetRuleFailsClosedWhenCostOrBudgetIsUnknown(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			findings := costBudgetCheck(t, testCase.rule, testCase.input)
 
-			costBudgetExpect(t, []models.LintFinding{testCase.expected}, findings)
+			costBudgetExpect(t, []designmodels.LintFinding{testCase.expected}, findings)
 		})
 	}
 }
@@ -131,20 +133,20 @@ func TestCostBudgetRuleFailsClosedWhenCostOrBudgetIsUnknown(t *testing.T) {
 // T15 (R17, R20, E29, E30, E34): over budget in cents is an error at the most expensive node.
 func TestCostBudgetRuleReportsAnOverBudgetSpecAtItsMostExpensiveNode(t *testing.T) {
 	t.Run("a tie goes to the smaller id", func(t *testing.T) {
-		projector := &costFakeProjector{projection: models.CostProjection{TotalUSDPerMonth: 80, PerNode: map[string]float64{"b": 40, "a": 40}}}
+		projector := &costFakeProjector{projection: sharedmodels.CostProjection{TotalUSDPerMonth: 80, PerNode: map[string]float64{"b": 40, "a": 40}}}
 		spec := costBudgetSpec("b", "a")
 
 		findings := costBudgetCheck(t, lintrules.NewCostBudgetRule(projector), lintrules.LintInput{Spec: spec, Intent: costBudgetIntent(15)})
 
-		costBudgetExpect(t, []models.LintFinding{costBudgetFinding("error", "a", "nodes[1]",
+		costBudgetExpect(t, []designmodels.LintFinding{costBudgetFinding("error", "a", "nodes[1]",
 			"projected cost $80.00 per month is over the budget of $15.00 (most expensive node: a at $40.00)")}, findings)
 		if projector.callCount != 1 || projector.seenSpec != spec {
 			t.Errorf("expected one call with the input spec, got %d calls", projector.callCount)
 		}
 	})
 	t.Run("15.004 passes and 15.006 fails (whole cents)", func(t *testing.T) {
-		passing := &costFakeProjector{projection: models.CostProjection{TotalUSDPerMonth: 15.004, PerNode: map[string]float64{"a": 15.004}}}
-		failing := &costFakeProjector{projection: models.CostProjection{TotalUSDPerMonth: 15.006, PerNode: map[string]float64{"a": 15.006}}}
+		passing := &costFakeProjector{projection: sharedmodels.CostProjection{TotalUSDPerMonth: 15.004, PerNode: map[string]float64{"a": 15.004}}}
+		failing := &costFakeProjector{projection: sharedmodels.CostProjection{TotalUSDPerMonth: 15.006, PerNode: map[string]float64{"a": 15.006}}}
 
 		passFindings := costBudgetCheck(t, lintrules.NewCostBudgetRule(passing), lintrules.LintInput{Spec: costBudgetSpec("a"), Intent: costBudgetIntent(15)})
 		failFindings := costBudgetCheck(t, lintrules.NewCostBudgetRule(failing), lintrules.LintInput{Spec: costBudgetSpec("a"), Intent: costBudgetIntent(15)})
@@ -154,24 +156,24 @@ func TestCostBudgetRuleReportsAnOverBudgetSpecAtItsMostExpensiveNode(t *testing.
 				t.Errorf("expected no error for 15.004, got %+v", passFindings)
 			}
 		}
-		costBudgetExpect(t, []models.LintFinding{costBudgetFinding("error", "a", "nodes[0]",
+		costBudgetExpect(t, []designmodels.LintFinding{costBudgetFinding("error", "a", "nodes[0]",
 			"projected cost $15.01 per month is over the budget of $15.00 (most expensive node: a at $15.01)")}, failFindings)
 	})
 	t.Run("a hostile node id is quoted", func(t *testing.T) {
 		hostileID := "a\x1bb"
-		projector := &costFakeProjector{projection: models.CostProjection{TotalUSDPerMonth: 20, PerNode: map[string]float64{hostileID: 20}}}
+		projector := &costFakeProjector{projection: sharedmodels.CostProjection{TotalUSDPerMonth: 20, PerNode: map[string]float64{hostileID: 20}}}
 
 		findings := costBudgetCheck(t, lintrules.NewCostBudgetRule(projector), lintrules.LintInput{Spec: costBudgetSpec(hostileID), Intent: costBudgetIntent(15)})
 
 		expectedMessage := "projected cost $20.00 per month is over the budget of $15.00 (most expensive node: " + strconv.Quote(hostileID) + " at $20.00)"
-		costBudgetExpect(t, []models.LintFinding{costBudgetFinding("error", hostileID, "nodes[0]", expectedMessage)}, findings)
+		costBudgetExpect(t, []designmodels.LintFinding{costBudgetFinding("error", hostileID, "nodes[0]", expectedMessage)}, findings)
 	})
 	t.Run("a known cost names no node", func(t *testing.T) {
 		findings := costBudgetCheck(t, lintrules.NewCostBudgetRule(nil), lintrules.LintInput{
 			Spec: costBudgetSpec("a"), Intent: costBudgetIntent(15), CostKnown: true, ProjectedMonthlyCostUSD: 20,
 		})
 
-		costBudgetExpect(t, []models.LintFinding{costBudgetFinding("error", "", "budget",
+		costBudgetExpect(t, []designmodels.LintFinding{costBudgetFinding("error", "", "budget",
 			"projected cost $20.00 per month is over the budget of $15.00")}, findings)
 	})
 }
@@ -180,24 +182,24 @@ func TestCostBudgetRuleReportsAnOverBudgetSpecAtItsMostExpensiveNode(t *testing.
 func TestCostBudgetRuleWarnsNearTheBudgetAndOnStalePrices(t *testing.T) {
 	staleMessage := "the price table is from 2026-11-03, more than 365 days ago; re-check the prices"
 	nearBudgetMessage := "projected cost $12.50 per month is over 80% of the budget of $15.00"
-	check := func(projection models.CostProjection) []models.LintFinding {
+	check := func(projection sharedmodels.CostProjection) []designmodels.LintFinding {
 		rule := lintrules.NewCostBudgetRule(&costFakeProjector{projection: projection})
 		return costBudgetCheck(t, rule, lintrules.LintInput{Spec: costBudgetSpec("a"), Intent: costBudgetIntent(15)})
 	}
 
-	costBudgetExpect(t, []models.LintFinding{costBudgetFinding("warning", "", "budget", nearBudgetMessage)},
-		check(models.CostProjection{TotalUSDPerMonth: 12.50}))
-	costBudgetExpect(t, nil, check(models.CostProjection{TotalUSDPerMonth: 12.00}))
-	costBudgetExpect(t, []models.LintFinding{costBudgetFinding("warning", "", "budget", staleMessage)},
-		check(models.CostProjection{TotalUSDPerMonth: 5, PricesStale: true, PricesAsOf: "2026-11-03"}))
-	costBudgetExpect(t, []models.LintFinding{
+	costBudgetExpect(t, []designmodels.LintFinding{costBudgetFinding("warning", "", "budget", nearBudgetMessage)},
+		check(sharedmodels.CostProjection{TotalUSDPerMonth: 12.50}))
+	costBudgetExpect(t, nil, check(sharedmodels.CostProjection{TotalUSDPerMonth: 12.00}))
+	costBudgetExpect(t, []designmodels.LintFinding{costBudgetFinding("warning", "", "budget", staleMessage)},
+		check(sharedmodels.CostProjection{TotalUSDPerMonth: 5, PricesStale: true, PricesAsOf: "2026-11-03"}))
+	costBudgetExpect(t, []designmodels.LintFinding{
 		costBudgetFinding("warning", "", "budget", nearBudgetMessage),
 		costBudgetFinding("warning", "", "budget", staleMessage),
-	}, check(models.CostProjection{TotalUSDPerMonth: 12.50, PricesStale: true, PricesAsOf: "2026-11-03"}))
+	}, check(sharedmodels.CostProjection{TotalUSDPerMonth: 12.50, PricesStale: true, PricesAsOf: "2026-11-03"}))
 
 	input := lintrules.LintInput{Spec: costBudgetSpec("a"), Intent: costBudgetIntent(15)}
 	snapshot := lintrules.LintInput{Spec: costBudgetSpec("a"), Intent: costBudgetIntent(15)}
-	rule := lintrules.NewCostBudgetRule(&costFakeProjector{projection: models.CostProjection{TotalUSDPerMonth: 12.50}})
+	rule := lintrules.NewCostBudgetRule(&costFakeProjector{projection: sharedmodels.CostProjection{TotalUSDPerMonth: 12.50}})
 	first := costBudgetCheck(t, rule, input)
 	second := costBudgetCheck(t, rule, input)
 	if !reflect.DeepEqual(first, second) || !reflect.DeepEqual(input, snapshot) {
@@ -212,13 +214,13 @@ func TestCostBudgetRuleRejectsAnInvalidKnownCost(t *testing.T) {
 			Spec: costBudgetSpec("a"), Intent: costBudgetIntent(15), CostKnown: true, ProjectedMonthlyCostUSD: value,
 		})
 
-		costBudgetExpect(t, []models.LintFinding{costBudgetFinding("error", "", "spec", "cannot check the cost: the projected cost is not a valid amount")}, findings)
+		costBudgetExpect(t, []designmodels.LintFinding{costBudgetFinding("error", "", "spec", "cannot check the cost: the projected cost is not a valid amount")}, findings)
 	}
 }
 
 // T43 (R17, R18, E36): a budget that rounds to 0 cents passes only a cost that rounds to 0 cents.
 func TestCostBudgetRuleComparesTinyBudgetsInWholeCents(t *testing.T) {
-	checkCost := func(cost float64) []models.LintFinding {
+	checkCost := func(cost float64) []designmodels.LintFinding {
 		return costBudgetCheck(t, lintrules.NewCostBudgetRule(nil), lintrules.LintInput{
 			Spec: costBudgetSpec("a"), Intent: costBudgetIntent(0.004), CostKnown: true, ProjectedMonthlyCostUSD: cost,
 		})
@@ -254,18 +256,18 @@ func TestCostBudgetRuleDoesNotWarnExactlyAtEightyPercent(t *testing.T) {
 
 // T45 (R17, E38): over budget with no per-node costs names no node and points at the budget.
 func TestCostBudgetRuleNamesNoNodeWhenThereAreNoNodeCosts(t *testing.T) {
-	projector := &costFakeProjector{projection: models.CostProjection{TotalUSDPerMonth: 20, PerNode: map[string]float64{}}}
+	projector := &costFakeProjector{projection: sharedmodels.CostProjection{TotalUSDPerMonth: 20, PerNode: map[string]float64{}}}
 
 	findings := costBudgetCheck(t, lintrules.NewCostBudgetRule(projector), lintrules.LintInput{Spec: costBudgetSpec("a"), Intent: costBudgetIntent(15)})
 
-	costBudgetExpect(t, []models.LintFinding{costBudgetFinding("error", "", "budget",
+	costBudgetExpect(t, []designmodels.LintFinding{costBudgetFinding("error", "", "budget",
 		"projected cost $20.00 per month is over the budget of $15.00")}, findings)
 }
 
 // T46 (R17, E39): the path is the first node with that id, or "nodes" when the spec has no such node.
 func TestCostBudgetRuleFindsTheFirstNodeWithTheMostExpensiveID(t *testing.T) {
-	duplicated := &costFakeProjector{projection: models.CostProjection{TotalUSDPerMonth: 20, PerNode: map[string]float64{"a": 20}}}
-	missing := &costFakeProjector{projection: models.CostProjection{TotalUSDPerMonth: 20, PerNode: map[string]float64{"ghost": 20}}}
+	duplicated := &costFakeProjector{projection: sharedmodels.CostProjection{TotalUSDPerMonth: 20, PerNode: map[string]float64{"a": 20}}}
+	missing := &costFakeProjector{projection: sharedmodels.CostProjection{TotalUSDPerMonth: 20, PerNode: map[string]float64{"ghost": 20}}}
 	message := func(nodeID string) string {
 		return "projected cost $20.00 per month is over the budget of $15.00 (most expensive node: " + nodeID + " at $20.00)"
 	}
@@ -273,6 +275,6 @@ func TestCostBudgetRuleFindsTheFirstNodeWithTheMostExpensiveID(t *testing.T) {
 	duplicatedFindings := costBudgetCheck(t, lintrules.NewCostBudgetRule(duplicated), lintrules.LintInput{Spec: costBudgetSpec("x", "a", "a"), Intent: costBudgetIntent(15)})
 	missingFindings := costBudgetCheck(t, lintrules.NewCostBudgetRule(missing), lintrules.LintInput{Spec: costBudgetSpec("x"), Intent: costBudgetIntent(15)})
 
-	costBudgetExpect(t, []models.LintFinding{costBudgetFinding("error", "a", "nodes[1]", message("a"))}, duplicatedFindings)
-	costBudgetExpect(t, []models.LintFinding{costBudgetFinding("error", "ghost", "nodes", message("ghost"))}, missingFindings)
+	costBudgetExpect(t, []designmodels.LintFinding{costBudgetFinding("error", "a", "nodes[1]", message("a"))}, duplicatedFindings)
+	costBudgetExpect(t, []designmodels.LintFinding{costBudgetFinding("error", "ghost", "nodes", message("ghost"))}, missingFindings)
 }

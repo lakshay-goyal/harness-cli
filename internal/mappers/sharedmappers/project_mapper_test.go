@@ -1,0 +1,138 @@
+package sharedmappers
+
+import (
+	"testing"
+	"time"
+
+	"harness_cli/internal/models/sharedmodels"
+	"harness_cli/internal/requests"
+)
+
+// T11 (R02): a new project is version 2, in intake, with eight pending phases, no gates and no cost.
+func TestToNewProjectStateStartsInTheIntakePhase(t *testing.T) {
+	createdAt := time.Date(2026, 11, 28, 9, 0, 0, 0, time.UTC)
+	request := requests.InitProjectRequest{Name: "demo", Goal: "a goal"}
+
+	state := ToNewProjectState(request, createdAt)
+
+	if state.Phase != sharedmodels.PhaseIntake {
+		t.Errorf("expected phase %q, got %q", sharedmodels.PhaseIntake, state.Phase)
+	}
+	if state.SchemaVersion != 2 {
+		t.Errorf("expected schema version 2, got %d", state.SchemaVersion)
+	}
+	if !state.CreatedAt.Equal(createdAt) || !state.UpdatedAt.Equal(createdAt) {
+		t.Error("expected created and updated time to be the given time")
+	}
+	if len(state.Phases) != 8 {
+		t.Fatalf("expected 8 phase records, got %d", len(state.Phases))
+	}
+	for _, phaseGate := range sharedmodels.PipelinePhases() {
+		record, found := state.Phases[phaseGate.Phase]
+		if !found || record.Status != sharedmodels.PhaseStatusPending || record.Attempts != 0 || record.StartedAt != nil {
+			t.Errorf("phase %s: expected a pending record with 0 attempts, got %+v (found %v)", phaseGate.Phase, record, found)
+		}
+	}
+	if state.Gates == nil || len(state.Gates) != 0 {
+		t.Errorf("expected an empty, non-nil gate list, got %#v", state.Gates)
+	}
+	if state.BuildCostUSD != 0 {
+		t.Errorf("expected build cost 0, got %v", state.BuildCostUSD)
+	}
+}
+
+// T12 (R25, E07, E08): the DTO lists all eight phases in pipeline order with the newest decision per gate.
+func TestToProjectStatusDTOListsEveryPhaseInPipelineOrder(t *testing.T) {
+	decidedAt := time.Date(2026, 11, 28, 9, 4, 0, 0, time.UTC)
+	state := &sharedmodels.ProjectState{
+		Name:  "demo",
+		Phase: sharedmodels.PhaseResearch,
+		Phases: map[sharedmodels.ProjectPhase]sharedmodels.PhaseRecord{
+			sharedmodels.PhaseIntake:   {Status: sharedmodels.PhaseStatusPassed, Attempts: 1},
+			sharedmodels.PhaseResearch: {Status: sharedmodels.PhaseStatusRunning, Attempts: 2},
+			sharedmodels.PhaseBuild:    {Status: sharedmodels.PhaseStatus("done"), Attempts: 1},
+		},
+		Gates: []sharedmodels.GateRecord{
+			{Gate: sharedmodels.GateIntentSigned, Decision: sharedmodels.GateDecisionApproved, DecidedBy: sharedmodels.GateDeciderUser, DecidedAt: decidedAt},
+			{Gate: sharedmodels.GateGapsAcknowledged, Decision: sharedmodels.GateDecisionApproved, DecidedBy: sharedmodels.GateDeciderUser, DecidedAt: decidedAt},
+			{Gate: sharedmodels.GateGapsAcknowledged, Decision: sharedmodels.GateDecisionRejected, DecidedBy: sharedmodels.GateDeciderVerifier, DecidedAt: decidedAt},
+		},
+	}
+
+	statusDTO := ToProjectStatusDTO(state)
+
+	expectedRows := []struct {
+		phase          string
+		status         string
+		attempts       int
+		gate           string
+		latestDecision string
+	}{
+		{"intake", "passed", 1, "intent_signed", "approved by user"},
+		{"research", "running", 2, "gaps_acknowledged", "rejected by verifier"},
+		{"design", "pending", 0, "variant_picked", "none"},
+		{"build", "done", 1, "build_compiled", "none"},
+		{"verify", "pending", 0, "verify_thresholds", "none"},
+		{"simulate", "pending", 0, "simulation_accepted", "none"},
+		{"deploy", "pending", 0, "canary_slo", "none"},
+		{"monitor", "pending", 0, "", ""},
+	}
+	if len(statusDTO.Phases) != len(expectedRows) {
+		t.Fatalf("expected %d rows, got %d", len(expectedRows), len(statusDTO.Phases))
+	}
+	for index, expectedRow := range expectedRows {
+		row := statusDTO.Phases[index]
+		if row.Phase != expectedRow.phase || row.Status != expectedRow.status || row.Attempts != expectedRow.attempts || row.Gate != expectedRow.gate || row.LatestDecision != expectedRow.latestDecision {
+			t.Errorf("row %d: expected %+v, got %+v", index, expectedRow, row)
+		}
+	}
+	if len(statusDTO.Gates) != 3 || statusDTO.Gates[2].Decision != "rejected" || statusDTO.Gates[2].DecidedBy != "verifier" {
+		t.Errorf("expected every gate record, oldest first, got %+v", statusDTO.Gates)
+	}
+}
+
+// T13 (R25): dates use the display format, and an unset time is "".
+func TestToProjectStatusDTOFormatsTheDate(t *testing.T) {
+	startedAt := time.Date(2026, 11, 28, 9, 6, 0, 0, time.UTC)
+	finishedAt := time.Date(2026, 11, 28, 9, 50, 0, 0, time.UTC)
+	state := &sharedmodels.ProjectState{
+		Name:      "demo",
+		Phase:     sharedmodels.PhaseDesign,
+		CreatedAt: time.Date(2026, 11, 28, 9, 30, 0, 0, time.UTC),
+		UpdatedAt: time.Date(2026, 11, 28, 10, 15, 0, 0, time.UTC),
+		Phases: map[sharedmodels.ProjectPhase]sharedmodels.PhaseRecord{
+			sharedmodels.PhaseIntake: {Status: sharedmodels.PhaseStatusBlocked, Attempts: 1, StartedAt: &startedAt, FinishedAt: &finishedAt, BlockedReason: "no sources"},
+		},
+		Gates: []sharedmodels.GateRecord{
+			{Gate: sharedmodels.GateIntentSigned, Decision: sharedmodels.GateDecisionRejected, DecidedBy: sharedmodels.GateDeciderUser, DecidedAt: finishedAt, Note: "too vague"},
+		},
+	}
+
+	statusDTO := ToProjectStatusDTO(state)
+
+	if statusDTO.CreatedAt != "2026-11-28 09:30 UTC" {
+		t.Errorf("unexpected date format: %q", statusDTO.CreatedAt)
+	}
+	if statusDTO.UpdatedAt != "2026-11-28 10:15 UTC" {
+		t.Errorf("unexpected updated date: %q", statusDTO.UpdatedAt)
+	}
+	if statusDTO.Phase != "design" {
+		t.Errorf("expected phase design, got %q", statusDTO.Phase)
+	}
+	if len(statusDTO.Phases) != 8 {
+		t.Fatalf("expected 8 phase rows, got %d", len(statusDTO.Phases))
+	}
+	intakeRow := statusDTO.Phases[0]
+	if intakeRow.StartedAt != "2026-11-28 09:06 UTC" || intakeRow.FinishedAt != "2026-11-28 09:50 UTC" || intakeRow.ResumedAt != "" {
+		t.Errorf("unexpected intake times %+v", intakeRow)
+	}
+	if intakeRow.BlockedReason != "no sources" {
+		t.Errorf("expected the blocked reason, got %q", intakeRow.BlockedReason)
+	}
+	if statusDTO.Phases[1].StartedAt != "" || statusDTO.Phases[1].FinishedAt != "" {
+		t.Errorf("expected unset times to be empty, got %+v", statusDTO.Phases[1])
+	}
+	if len(statusDTO.Gates) != 1 || statusDTO.Gates[0].DecidedAt != "2026-11-28 09:50 UTC" || statusDTO.Gates[0].Note != "too vague" {
+		t.Errorf("unexpected gate rows %+v", statusDTO.Gates)
+	}
+}

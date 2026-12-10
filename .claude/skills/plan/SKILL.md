@@ -12,15 +12,15 @@ argument-hint: "<what you want to change>"
 3. Go through **every layer in this order** and write what changes in each, or "none":
    ```
    | # | layer | file | new/changed/none | what | copies (reference example) |
-   | 1 | model / file format      | internal/models/…          |
+   | 1 | model / file format      | internal/models/<phase>models/… |
    | 2 | migration needed?         | (migration skill)          |
-   | 3 | errors                    | internal/apperrors/…       |
-   | 4 | repository                | internal/repositories/…    |
+   | 3 | errors                    | internal/apperrors/<phase>errors/… |
+   | 4 | repository                | internal/repositories/<phase>repositories/…    |
    | 5 | storage                   | internal/storage/…         |
    | 6 | request + validators      | internal/requests/…        |
-   | 7 | service + guards          | internal/services/…        |
-   | 8 | DTO + mapper              | internal/dtos/…, mappers/… |
-   | 9 | command                   | internal/cli/…             |
+   | 7 | service + guards          | internal/services/<phase>/… |
+   | 8 | DTO + mapper              | internal/dtos/<phase>dtos/…, mappers/<phase>mappers/… |
+   | 9 | command                   | internal/cli/<phase>commands/… |
    | 10 | wiring                   | internal/app/app.go, root_command.go |
    | 11 | background work?         | (add-job skill)            |
    | 12 | tests: unit / command / e2e |                          |

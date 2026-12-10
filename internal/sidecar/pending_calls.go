@@ -5,7 +5,7 @@ import (
 	"errors"
 	"sync"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
 )
 
 // callAnswer is what a waiting call receives: the sidecar's response, or the error that ended the call.
@@ -40,9 +40,9 @@ func (failure clientFailure) errorForCall(method string) error {
 // ErrSidecarCallTimedOut, anything else is ErrSidecarCallCancelled (spec R11).
 func errorForDoneContext(method string, contextError error) error {
 	if errors.Is(contextError, context.DeadlineExceeded) {
-		return apperrors.NewErrSidecarCallTimedOut(method, contextError)
+		return sharederrors.NewErrSidecarCallTimedOut(method, contextError)
 	}
-	return apperrors.NewErrSidecarCallCancelled(method, contextError)
+	return sharederrors.NewErrSidecarCallCancelled(method, contextError)
 }
 
 // pendingCalls hands out request ids and keeps the calls that wait for a response.
@@ -67,7 +67,7 @@ func (calls *pendingCalls) add(method string) (int64, chan callAnswer, error) {
 	defer calls.mutex.Unlock()
 
 	if calls.closing {
-		return 0, nil, apperrors.NewErrSidecarClosed(calls.language)
+		return 0, nil, sharederrors.NewErrSidecarClosed(calls.language)
 	}
 	if calls.failure != nil {
 		return 0, nil, calls.failure.errorForCall(method)
@@ -141,7 +141,7 @@ func (calls *pendingCalls) beginClosing() bool {
 	}
 	calls.closing = true
 	for id, call := range calls.waiting {
-		call.answerChannel <- callAnswer{err: apperrors.NewErrSidecarClosed(calls.language)}
+		call.answerChannel <- callAnswer{err: sharederrors.NewErrSidecarClosed(calls.language)}
 		delete(calls.waiting, id)
 	}
 	return false

@@ -3,7 +3,7 @@ package config
 import (
 	"fmt"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
 )
 
 // Environment variable names, defaults and limits of the fix loop budget.
@@ -51,7 +51,7 @@ func readIntEnvInRange(name string, defaultValue int, lowest int, highest int) (
 		return 0, err
 	}
 	if number < lowest || number > highest {
-		return 0, apperrors.NewErrInvalidInput(name, fmt.Sprintf("must be between %d and %d", lowest, highest))
+		return 0, sharederrors.NewErrInvalidInput(name, fmt.Sprintf("must be between %d and %d", lowest, highest))
 	}
 	return number, nil
 }

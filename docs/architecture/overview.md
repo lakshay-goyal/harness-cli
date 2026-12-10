@@ -8,7 +8,7 @@
 └─────────┬──────────┘
           ▼
 ┌────────────────────┐
-│ services           │  guards (business rules) → repository calls → log → typed errors
+│ services/<phase>   │  guards (business rules) → repository calls → log → typed errors
 └─────────┬──────────┘
           ▼
 ┌────────────────────┐
@@ -42,16 +42,34 @@ The sidecar hosts are explained in [`polyglot-sidecars.md`](polyglot-sidecars.md
 A layer only calls the layer directly below it. A command never touches a repository, and a
 repository never logs.
 
+
+### Service phase folders
+
+`internal/services/` has one folder (one Go package) per pipeline phase. The phases form a chain, and a
+phase imports only the phases before it:
+
+```
+shared → intake → research → design → build → simulate → verify → deploy → monitor → pipeline → bench → adopt → execution
+```
+
+`shared` holds the project, the phase state machine, the event log, profiles, tool gates, costs and the small helpers
+several phases need. `pipeline` runs the phases in order, so it comes after all of them. Because Go forbids import
+cycles, a helper that an earlier phase needs must live in that earlier phase (or in `shared`), never in a later one.
+`make lint` checks the order (depguard rules `services-<phase>-imports-only-earlier-phases`).
+
+A test can use only the helpers of its own package. Where two phases' tests need the same fake, each phase keeps its
+own copy in `<source package>_helpers_copied_test.go`.
+
 ## The flow of `forge init demo`
 
 1. `main.go` calls `cli.Execute(os.Args[1:])`.
 2. `Execute` loads `config`, builds the services with `app.NewApp` (the factory), passes each command the service interfaces it calls, and runs Cobra.
 3. `init_command.go` builds `requests.InitProjectRequest{Name: "demo"}` and calls `Validate()`.
-4. It then calls `projectService.InitProject(request)` (the service given to `newInitCommand`).
-5. The service runs `guardProjectDoesNotExist()`, builds the model with `mappers.ToNewProjectState`,
+4. It then calls `projectService.InitProject(request)` (the service given to `NewInitCommand`).
+5. The service runs `guardProjectDoesNotExist()`, builds the model with `sharedmappers.ToNewProjectState`,
    and saves it through `ProjectRepository`.
 6. The repository turns the model into JSON and calls `FileStore.WriteFile("state.json", …)`.
-7. On success, the command maps the model to `dtos.ProjectStatusDTO` and prints it.
+7. On success, the command maps the model to `shareddtos.ProjectStatusDTO` and prints it.
 8. On failure, the typed error goes back up to `Execute`. `Execute` prints it once and exits with `err.ExitCode()`.
 
 ## Dependency injection, by hand
@@ -59,25 +77,25 @@ repository never logs.
 There is no DI framework. `internal/app/app.go` builds everything in order:
 
 ```go
-projectRepository := repositories.NewProjectRepository(fileStore)
-projectService    := services.NewProjectService(projectRepository, appLogger, time.Now)
+projectRepository := sharedrepositories.NewProjectRepository(fileStore)
+projectService    := shared.NewProjectService(projectRepository, appLogger, time.Now)
 ```
 
-Services receive **interfaces** (`repositories.ProjectRepository`), never concrete structs. Tests
-can therefore pass an in-memory store and a fixed clock: see `internal/services/project_service_test.go`.
+Services receive **interfaces** (`sharedrepositories.ProjectRepository`), never concrete structs. Tests
+can therefore pass an in-memory store and a fixed clock: see `internal/services/shared/project_service_test.go`.
 
 ## Adding a new domain (for example `intent`)
 
 Use the `new-service` skill. It creates these files, in this order:
 
-1. `internal/models/intent_contract.go`
-2. `internal/apperrors/intent_errors.go`
-3. `internal/repositories/intent_repository.go` (+ test)
+1. `internal/models/intakemodels/intent_contract.go`
+2. `internal/apperrors/intakeerrors/intent_errors.go`
+3. `internal/repositories/intakerepositories/intent_repository.go` (+ test)
 4. `internal/requests/<action>_intent_request.go` (+ test)
-5. `internal/services/intent_service.go` + `intent_service_guards.go` (+ test)
-6. `internal/dtos/intent_<view>_dto.go`, `internal/mappers/intent_mapper.go` (+ test)
-7. `internal/cli/<action>_command.go`: the constructor takes the service interfaces it calls
-8. command test `internal/cli/<name>_command_test.go`, run with `runCommandForTest`
+5. `internal/services/intake/intent_service.go` + `intent_service_guards.go` (+ test)
+6. `internal/dtos/intakedtos/intent_<view>_dto.go`, `internal/mappers/intakemappers/intent_mapper.go` (+ test)
+7. `internal/cli/<phase>commands/<action>_command.go`: the constructor takes the service interfaces it calls
+8. command test `internal/cli/<phase>commands/<name>_command_test.go`, run with `clitest.RunCommand`
 9. wiring in `internal/app/app.go` and `root_command.go`, done by the wire-wave spec of that wave (ADR 0006), which also adds the e2e test in `tests/e2e/`
 10. `docs/features/<NNN>-<slug>/README.md`
 
@@ -129,18 +147,18 @@ Files are under `internal/`.
 
 | PRD component | Package(s) and files |
 |---|---|
-| Phase orchestrator (state machine) | `services/phase_service.go`, `models/project_state.go` |
-| Pipeline (`forge new`, `resume`, `exec`) | `services/pipeline_service.go`, `services/exec_service.go` |
-| Intent Contract / Workflow Spec | `models/intent_contract.go`, `models/workflow_spec.go` |
-| Intake and use policy | `services/intake_service.go`, `services/slot_engine.go`, `services/use_policy_service.go` |
-| Research, claims and gaps | `services/research_facet_service.go`, `services/quote_verifier_service.go`, `services/gap_service.go`, `services/claim_recheck_service.go` |
-| L0 spec lint | `services/spec_lint_service.go`, one rule per file in `services/lintrules/` |
-| CoreAdapter (agent SDK sidecars, scripted fake) | `adapters/core_adapter.go` (interface), `adapters/sidecar_core_adapter.go`, `adapters/scripted_core_adapter.go` |
-| Compile targets | `services/compile_service.go`, `services/typescript_target.go`, `services/n8n_target.go`, `services/agent_sdk_target.go` |
-| Verifier ladder L0–L4 | `services/verify_service.go` (the ladder), `services/l1_runner_service.go` (L1), `services/edge_test_service.go` (L2), `services/simulation_service.go` (L3), `services/traceability_service.go` and `services/holistic_judge_service.go` (L4), `services/fix_loop_service.go` |
-| Deploy and scheduler | `services/deploy_service.go`, `adapters/crontab_deployer.go`, `adapters/launchd_deployer.go`, `adapters/fake_deployer.go` |
-| Monitors, versions, update | `services/monitor_service.go`, `services/version_service.go`, `services/update_service.go` |
-| ForgeBench | `services/bench_runner_service.go`, `services/bench_scorecard_service.go`, `services/bench_ab_service.go`, tasks in `assets/bench/tasks/` |
-| Recipes | `repositories/recipe_repository.go`, `services/recipe_service.go`, `assets/recipes/` |
+| Phase orchestrator (state machine) | `services/shared/phase_service.go`, `models/sharedmodels/project_state.go` |
+| Pipeline (`forge new`, `resume`, `exec`) | `services/pipeline/pipeline_service.go`, `services/execution/exec_service.go` |
+| Intent Contract / Workflow Spec | `models/intakemodels/intent_contract.go`, `models/designmodels/workflow_spec.go` |
+| Intake and use policy | `services/intake/intake_service.go`, `services/intake/slot_engine.go`, `services/shared/use_policy_service.go` |
+| Research, claims and gaps | `services/research/research_facet_service.go`, `services/research/quote_verifier_service.go`, `services/research/gap_service.go`, `services/monitor/claim_recheck_service.go` |
+| L0 spec lint | `services/design/spec_lint_service.go`, one rule per file in `services/lintrules/` |
+| CoreAdapter (agent SDK sidecars, scripted fake) | `adapters/coreadapters/core_adapter.go` (interface), `adapters/coreadapters/sidecar_core_adapter.go`, `adapters/scriptedadapters/scripted_core_adapter.go` |
+| Compile targets | `services/build/compile_service.go`, `services/build/typescript_target.go`, `services/build/n8n_target.go`, `services/build/agent_sdk_target.go` |
+| Verifier ladder L0–L4 | `services/verify/verify_service.go` (the ladder), `services/build/l1_runner_service.go` (L1), `services/build/edge_test_service.go` (L2), `services/simulate/simulation_service.go` (L3), `services/design/traceability_service.go` and `services/verify/holistic_judge_service.go` (L4), `services/verify/fix_loop_service.go` |
+| Deploy and scheduler | `services/deploy/deploy_service.go`, `adapters/deployadapters/crontab_deployer.go`, `adapters/deployadapters/launchd_deployer.go`, `adapters/deployadapters/fake_deployer.go` |
+| Monitors, versions, update | `services/monitor/monitor_service.go`, `services/deploy/version_service.go`, `services/monitor/update_service.go` |
+| ForgeBench | `services/bench/bench_runner_service.go`, `services/bench/bench_scorecard_service.go`, `services/bench/bench_ab_service.go`, tasks in `assets/bench/tasks/` |
+| Recipes | `repositories/intakerepositories/recipe_repository.go`, `services/intake/recipe_service.go`, `assets/recipes/` |
 
 The package homes are listed in `AGENTS.md` section 3 and in `05-architecture.md` section 2 of feature 002. The `plan` skill confirms them per feature.

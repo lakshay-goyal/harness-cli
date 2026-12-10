@@ -5,7 +5,9 @@ import (
 	"strings"
 	"time"
 
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/benchmodels"
+	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/models/researchmodels"
 )
 
 // RateLimitClaimRuleID is the id of the rule that checks every rate limit is bound to a verified claim.
@@ -43,13 +45,13 @@ func (rule rateLimitClaimRule) Title() string { return rateLimitClaimRuleTitle }
 
 // Check gives each node with a rate_limit at most one finding: the first problem of its claim, or a warning
 // when the claim applies to other nodes.
-func (rule rateLimitClaimRule) Check(input LintInput) []models.LintFinding {
+func (rule rateLimitClaimRule) Check(input LintInput) []designmodels.LintFinding {
 	spec := input.Spec
 	if spec == nil {
 		return nil
 	}
 
-	var findings []models.LintFinding
+	var findings []designmodels.LintFinding
 	for index, node := range spec.Nodes {
 		if isBlank(node.RateLimit) {
 			continue
@@ -64,7 +66,7 @@ func (rule rateLimitClaimRule) Check(input LintInput) []models.LintFinding {
 }
 
 // noResearchRateLimitPrefix starts every L0-06 message the no-research ablation turns into a warning (S75 R17).
-const noResearchRateLimitPrefix = models.AblationNotePrefix + models.AblationNoResearch + "): "
+const noResearchRateLimitPrefix = benchmodels.AblationNotePrefix + benchmodels.AblationNoResearch + "): "
 
 // noResearchRateLimitClaimRule is L0-06 under the no-research ablation: with no research there are no claims,
 // so every L0-06 error becomes a warning marked as ablated, never a pass (S75 D07).
@@ -75,7 +77,7 @@ type noResearchRateLimitClaimRule struct {
 // NewAblatedRateLimitClaimRule returns L0-06 with errors turned into "ablated (<name>): " warnings for
 // no-research only (S75 R17). For any other name it returns the plain S23 rule.
 func NewAblatedRateLimitClaimRule(ablation string) Rule {
-	if ablation != models.AblationNoResearch {
+	if ablation != benchmodels.AblationNoResearch {
 		return NewRateLimitClaimRule()
 	}
 	return noResearchRateLimitClaimRule{plainRule: rateLimitClaimRule{}}
@@ -88,56 +90,56 @@ func (rule noResearchRateLimitClaimRule) ID() string { return RateLimitClaimRule
 func (rule noResearchRateLimitClaimRule) Title() string { return rateLimitClaimRuleTitle }
 
 // Check runs the S23 check and turns each error into a warning whose message starts with the ablated prefix.
-func (rule noResearchRateLimitClaimRule) Check(input LintInput) []models.LintFinding {
+func (rule noResearchRateLimitClaimRule) Check(input LintInput) []designmodels.LintFinding {
 	findings := rule.plainRule.Check(input)
 	for index, finding := range findings {
-		if finding.Severity != models.LintSeverityError {
+		if finding.Severity != designmodels.LintSeverityError {
 			continue
 		}
-		findings[index].Severity = models.LintSeverityWarning
+		findings[index].Severity = designmodels.LintSeverityWarning
 		findings[index].Message = noResearchRateLimitPrefix + finding.Message
 	}
 	return findings
 }
 
 // checkRateLimitClaim returns the severity and message of the node's first rate-limit problem, or "" when there is none.
-func checkRateLimitClaim(node models.SpecNode, input LintInput) (string, string) {
+func checkRateLimitClaim(node designmodels.SpecNode, input LintInput) (string, string) {
 	shownNodeID := DisplayName(node.ID)
 	// 1. The value must name a claim by its id.
 	claimID, isReference := parseClaimReference(node.RateLimit)
 	if !isReference {
-		return models.LintSeverityError, fmt.Sprintf("rate_limit of %s must look like research://claims/C7", shownNodeID)
+		return designmodels.LintSeverityError, fmt.Sprintf("rate_limit of %s must look like research://claims/C7", shownNodeID)
 	}
 	binding := fmt.Sprintf("rate_limit of %s binds claim %s, ", shownNodeID, DisplayName(claimID))
 	// 2. The claim must exist.
 	claim, found := findClaim(input.Claims, claimID)
 	if !found {
-		return models.LintSeverityError, binding + "which is not in research/claims.jsonl"
+		return designmodels.LintSeverityError, binding + "which is not in research/claims.jsonl"
 	}
 	// 3. The claim must be verified, current and recent enough.
 	if problem := describeClaimTrustProblem(claim, input.Now); problem != "" {
-		return models.LintSeverityError, binding + problem
+		return designmodels.LintSeverityError, binding + problem
 	}
 	// 4. The claim should be about this node.
 	if len(claim.AppliesTo) > 0 && !containsText(claim.AppliesTo, node.ID) {
-		return models.LintSeverityWarning, binding + fmt.Sprintf("which applies to %s, not %s", joinDisplayNames(claim.AppliesTo), shownNodeID)
+		return designmodels.LintSeverityWarning, binding + fmt.Sprintf("which applies to %s, not %s", joinDisplayNames(claim.AppliesTo), shownNodeID)
 	}
 	return "", ""
 }
 
 // describeClaimTrustProblem returns why the claim cannot set a rate limit, or "" when it can (D10, D11).
-func describeClaimTrustProblem(claim models.Claim, now time.Time) string {
-	if claim.Status != models.ClaimStatusVerified {
+func describeClaimTrustProblem(claim researchmodels.Claim, now time.Time) string {
+	if claim.Status != researchmodels.ClaimStatusVerified {
 		status := claim.Status
 		if status == "" {
-			status = models.ClaimStatusUnverified
+			status = researchmodels.ClaimStatusUnverified
 		}
 		return fmt.Sprintf("which is %s, not verified", DisplayName(status))
 	}
 	if claim.Stale {
 		return "which is marked stale; re-check it"
 	}
-	if claim.Facet != models.ClaimFacetPlatform {
+	if claim.Facet != researchmodels.ClaimFacetPlatform {
 		return ""
 	}
 	if now.IsZero() {
@@ -171,18 +173,18 @@ func parseClaimReference(value string) (string, bool) {
 }
 
 // findClaim returns the first claim with this id.
-func findClaim(claims []models.Claim, claimID string) (models.Claim, bool) {
+func findClaim(claims []researchmodels.Claim, claimID string) (researchmodels.Claim, bool) {
 	for _, claim := range claims {
 		if claim.ID == claimID {
 			return claim, true
 		}
 	}
-	return models.Claim{}, false
+	return researchmodels.Claim{}, false
 }
 
 // newestClaimDate returns the newest readable source date of the claim. Each source uses published when it
 // is set, else retrieved; a set but unreadable published date does not fall back to retrieved.
-func newestClaimDate(claim models.Claim) (time.Time, bool) {
+func newestClaimDate(claim researchmodels.Claim) (time.Time, bool) {
 	var newestDate time.Time
 	found := false
 	for _, source := range claim.Sources {

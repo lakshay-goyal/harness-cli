@@ -5,17 +5,17 @@ import (
 	"time"
 
 	"harness_cli/internal/assets"
-	"harness_cli/internal/services"
+	"harness_cli/internal/services/shared"
 )
 
 // T27 (E29, R02, D02) and S28 T11 (R02, D01, E15, E16): newLintRules lists the nine L0 rules in rule-id order.
 func TestNewLintRulesListsTheNineRulesInRuleIdOrder(t *testing.T) {
-	costService, err := services.NewCostService(assets.ModelPricesJSON, time.Now)
+	costService, err := shared.NewCostService(assets.ModelPricesJSON, time.Now)
 	if err != nil {
 		t.Fatalf("could not build the cost service: %v", err)
 	}
 
-	rules := newLintRules(costService, services.NewSecretScanner())
+	rules := newLintRules(costService, shared.NewSecretScanner())
 
 	expectedIDs := []string{"L0-01", "L0-02", "L0-03", "L0-04", "L0-05", "L0-06", "L0-07", "L0-08", "L0-09"}
 	if len(rules) != len(expectedIDs) {

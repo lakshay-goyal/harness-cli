@@ -36,20 +36,20 @@ still safe to ship. Details are in [`.claude/rules/simple-code.md`](.claude/rule
 | Path | What lives there | Must NOT contain |
 |---|---|---|
 | `cmd/forge/` | `main.go`: calls `cli.Execute` | anything else |
-| `internal/cli/` | Cobra commands, one file per command: `<name>_command.go`; each command's constructor takes the service interfaces it calls | business rules |
+| `internal/cli/` | `execute.go` and `root_command.go`, which registers every command. The commands live in `internal/cli/<phase>commands/`, one file per command: `<name>_command.go`, in the folder of the latest service phase it calls; each command's constructor takes the service interfaces it calls | business rules |
 | `internal/requests/` | Input structs + `Validate()` (shape rules) | business rules, I/O |
 | `internal/validators/` | Reusable one-rule checks (`RequireNotBlank` …) | domain knowledge |
-| `internal/services/` | Business logic: guards, decisions, logging, typed errors | flag parsing, printing |
-| `internal/repositories/` | Load and save models. Nothing else | logging, validation, decisions |
+| `internal/services/<phase>/` | Business logic: guards, decisions, logging, typed errors. One folder per pipeline phase, in this order: `shared`, `intake`, `research`, `design`, `build`, `simulate`, `verify`, `deploy`, `monitor`, `pipeline`, `bench`, `adopt`, `execution`. A phase may import only phases **before** it, never one after it (no import cycles; `make lint` enforces it). A helper two phases need goes in the earlier one | flag parsing, printing; an import of a later phase |
+| `internal/repositories/<phase>repositories/` | Load and save models. Nothing else. One folder per phase, same phases as `services` (`sharedrepositories`, `designrepositories` …) | logging, validation, decisions |
 | `internal/storage/` | `FileStore` interface + local and in-memory versions | domain knowledge |
-| `internal/models/` | Plain data structs saved to disk | methods with logic |
-| `internal/dtos/` | Output structs that commands print | models |
-| `internal/mappers/` | `ToXxx` functions: request→model, model→DTO | I/O |
-| `internal/apperrors/` | One `<domain>_errors.go` per domain; every error knows its exit code | `fmt.Errorf` domain errors elsewhere |
+| `internal/models/<phase>models/` | Plain data structs saved to disk, one folder per phase (`sharedmodels`, `designmodels` …) | methods with logic; imports of other layers |
+| `internal/dtos/<phase>dtos/` | Output structs that commands print, one folder per phase (`shareddtos`, `designdtos` …) | models |
+| `internal/mappers/<phase>mappers/` | `ToXxx` functions: request→model, model→DTO, one folder per phase (`sharedmappers`, `designmappers` …) | I/O |
+| `internal/apperrors/<phase>errors/` | One `<domain>_errors.go` per domain, in the folder of its phase (`sharederrors`, `designerrors`, `deployerrors` …, same phases as `services`); exit codes and the error interfaces live in `sharederrors`; every error knows its exit code | `fmt.Errorf` domain errors elsewhere |
 | `internal/app/` | **The factory**: builds every repository and service once | logic |
 | `internal/config/`, `logger/`, `version/` | Settings (one `<domain>_config.go` per domain), the shared `slog` logger, build info | — |
 | `internal/testutil/` | Test helpers (fixed clock, failing store; per-domain fakes in `<domain>_fakes.go`) | production code |
-| `internal/adapters/` | Interfaces to things outside the process (agent core, judge, node, web, OS scheduler) and their implementations, including the scripted fakes used by e2e tests | business rules, logging, printing |
+| `internal/adapters/<kind>adapters/` | Interfaces to things outside the process and their implementations, one folder per kind: `coreadapters` (agent core), `judgeadapters`, `scriptedadapters` (the scripted fakes used by e2e tests), `deployadapters` (OS scheduler), `prompteradapters`, `processadapters` (node and other programs), `webadapters`, `eventadapters`; the factories that pick one stay in `internal/adapters` | business rules, logging, printing |
 | `internal/sidecar/` | The generic JSON-RPC 2.0 stdio client: start a sidecar, hello/capabilities, calls, notifications, sidecar→Forge requests, shutdown | domain knowledge (no "agent", no "claim") |
 | `internal/assets/` | `//go:embed` files only: JSON Schemas, default profiles, recipes, rubrics, TS runtime + templates, bench tasks, conformance cases. One `<area>_assets.go` per area | logic |
 | `internal/cron/` | Pure functions: parse cron / schedule shorthands, next fire times in a time zone, count runs in a window | I/O |
@@ -70,7 +70,7 @@ cli command ──▶ request.Validate() ──▶ service (guards → repositor
 cli.Execute prints the error once and exits with err.ExitCode()
 ```
 
-Commands are `new<Action>Command(<domain>Service services.<Domain>Service) *cobra.Command`: a command
+Commands are `New<Action>Command(<domain>Service <phase>.<Domain>Service) *cobra.Command` in `internal/cli/<phase>commands/` (exported, because `root_command.go` in `internal/cli` registers them): a command
 receives the service interfaces it calls, not the whole app. `app.go` builds the services and
 `root_command.go` registers the commands. In a wave program only the `wire-wave-N` spec edits those two
 files (ADR 0006).
@@ -83,14 +83,14 @@ To add anything, open the matching file of the `project` domain and copy its sha
 
 | You are adding | Copy |
 |---|---|
-| a command | `internal/cli/init_command.go` |
+| a command | `internal/cli/sharedcommands/init_command.go` |
 | a request | `internal/requests/init_project_request.go` |
-| a service | `internal/services/project_service.go` + `project_service_guards.go` |
-| a repository | `internal/repositories/project_repository.go` |
-| errors | `internal/apperrors/project_errors.go` |
-| a mapper / DTO | `internal/mappers/project_mapper.go`, `internal/dtos/project_status_dto.go` |
+| a service | `internal/services/shared/project_service.go` + `project_service_guards.go` |
+| a repository | `internal/repositories/sharedrepositories/project_repository.go` |
+| errors | `internal/apperrors/sharederrors/project_errors.go` |
+| a mapper / DTO | `internal/mappers/sharedmappers/project_mapper.go`, `internal/dtos/shareddtos/project_status_dto.go` |
 | wiring | `internal/app/app.go` |
-| tests | `internal/services/project_service_test.go`, `internal/cli/cli_test.go`, `internal/cli/<name>_command_test.go` (via `runCommandForTest`), `tests/e2e/forge_e2e_test.go` |
+| tests | `internal/services/shared/project_service_test.go`, `internal/cli/cli_test.go`, `internal/cli/<phase>commands/<name>_command_test.go` (via `clitest.RunCommand` from `internal/cli/clitest`), `tests/e2e/forge_e2e_test.go` |
 | feature docs | `docs/features/001-project-init/` |
 | a sidecar capability | `docs/architecture/polyglot-sidecars.md` |
 
