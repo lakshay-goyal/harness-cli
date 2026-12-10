@@ -7,6 +7,7 @@ import (
 
 	"harness_cli/internal/apperrors/monitorerrors"
 	"harness_cli/internal/apperrors/sharederrors"
+	"harness_cli/internal/cli/clitest"
 	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/models/researchmodels"
 	"harness_cli/internal/services/monitor"
@@ -67,7 +68,7 @@ func TestClaimsRecheckCommandPrintsOutcomesAndNextStep(t *testing.T) {
 	t.Run("§4.7 output, then the exit 7 error", func(t *testing.T) {
 		claimsService := &claimsCommandFakeService{result: claimsCommandResult(), err: monitorerrors.NewErrClaimsUnconfirmed([]string{"C9"})}
 
-		result := runCommandForTest(t, NewClaimsCommand(claimsService), "", "recheck")
+		result := clitest.RunCommand(t, NewClaimsCommand(claimsService), "", "recheck")
 
 		if result.Stdout != claimsCommandExpectedText {
 			t.Errorf("expected:\n%s\ngot:\n%s", claimsCommandExpectedText, result.Stdout)
@@ -82,7 +83,7 @@ func TestClaimsRecheckCommandPrintsOutcomesAndNextStep(t *testing.T) {
 	t.Run("--all reaches the request", func(t *testing.T) {
 		claimsService := &claimsCommandFakeService{result: monitor.ClaimRecheckResult{TotalClaims: 2}}
 
-		result := runCommandForTest(t, NewClaimsCommand(claimsService), "", "recheck", "--all")
+		result := clitest.RunCommand(t, NewClaimsCommand(claimsService), "", "recheck", "--all")
 
 		if result.ExitCode != sharederrors.ExitCodeSuccess || len(claimsService.requests) != 1 || !claimsService.requests[0].All {
 			t.Errorf("expected All true, got %+v and exit %d", claimsService.requests, result.ExitCode)
@@ -91,7 +92,7 @@ func TestClaimsRecheckCommandPrintsOutcomesAndNextStep(t *testing.T) {
 	t.Run("--all=false keeps All false", func(t *testing.T) {
 		claimsService := &claimsCommandFakeService{result: monitor.ClaimRecheckResult{TotalClaims: 2}}
 
-		runCommandForTest(t, NewClaimsCommand(claimsService), "", "recheck", "--all=false")
+		clitest.RunCommand(t, NewClaimsCommand(claimsService), "", "recheck", "--all=false")
 
 		if len(claimsService.requests) != 1 || claimsService.requests[0].All {
 			t.Errorf("expected All false, got %+v", claimsService.requests)
@@ -100,7 +101,7 @@ func TestClaimsRecheckCommandPrintsOutcomesAndNextStep(t *testing.T) {
 	t.Run("no claims yet", func(t *testing.T) {
 		claimsService := &claimsCommandFakeService{}
 
-		result := runCommandForTest(t, NewClaimsCommand(claimsService), "", "recheck")
+		result := clitest.RunCommand(t, NewClaimsCommand(claimsService), "", "recheck")
 
 		if result.Stdout != "No research claims yet. Run \"forge research\" first.\n" || result.ExitCode != sharederrors.ExitCodeSuccess {
 			t.Errorf("unexpected output %q (exit %d)", result.Stdout, result.ExitCode)
@@ -109,7 +110,7 @@ func TestClaimsRecheckCommandPrintsOutcomesAndNextStep(t *testing.T) {
 	t.Run("nothing due", func(t *testing.T) {
 		claimsService := &claimsCommandFakeService{result: monitor.ClaimRecheckResult{TotalClaims: 9}}
 
-		result := runCommandForTest(t, NewClaimsCommand(claimsService), "", "recheck")
+		result := clitest.RunCommand(t, NewClaimsCommand(claimsService), "", "recheck")
 
 		if result.Stdout != "All 9 research claims are current. Nothing to re-check.\n" || result.ExitCode != sharederrors.ExitCodeSuccess {
 			t.Errorf("unexpected output %q (exit %d)", result.Stdout, result.ExitCode)
@@ -119,7 +120,7 @@ func TestClaimsRecheckCommandPrintsOutcomesAndNextStep(t *testing.T) {
 		resultData := claimsCommandResult()
 		resultData.Impact = &designmodels.ImpactAnalysis{ImpactedNodes: []string{}}
 
-		result := runCommandForTest(t, NewClaimsCommand(&claimsCommandFakeService{result: resultData}), "", "recheck")
+		result := clitest.RunCommand(t, NewClaimsCommand(&claimsCommandFakeService{result: resultData}), "", "recheck")
 
 		if strings.Contains(result.Stdout, "Nodes to re-verify:") || strings.Contains(result.Stdout, "Next:") {
 			t.Errorf("expected no Nodes or Next line, got:\n%s", result.Stdout)
@@ -130,7 +131,7 @@ func TestClaimsRecheckCommandPrintsOutcomesAndNextStep(t *testing.T) {
 		resultData.Impact = nil
 		resultData.Plan = nil
 
-		result := runCommandForTest(t, NewClaimsCommand(&claimsCommandFakeService{result: resultData}), "", "recheck")
+		result := clitest.RunCommand(t, NewClaimsCommand(&claimsCommandFakeService{result: resultData}), "", "recheck")
 
 		if strings.Contains(result.Stdout, "Nodes to re-verify:") || strings.Contains(result.Stdout, "Next:") {
 			t.Errorf("expected no Nodes or Next line, got:\n%s", result.Stdout)
@@ -143,7 +144,7 @@ func TestClaimsRecheckCommandRejectsArgsAndPassesErrors(t *testing.T) {
 	t.Run("E03 a positional argument is exit 2", func(t *testing.T) {
 		claimsService := &claimsCommandFakeService{}
 
-		result := runCommandForTest(t, NewClaimsCommand(claimsService), "", "recheck", "extra")
+		result := clitest.RunCommand(t, NewClaimsCommand(claimsService), "", "recheck", "extra")
 
 		if result.ExitCode != sharederrors.ExitCodeInvalidInput || result.Stderr != "Error: invalid arguments: claims recheck takes no arguments\n" || len(claimsService.requests) != 0 {
 			t.Errorf("expected exit 2 with the arguments message and no call, got %d %q", result.ExitCode, result.Stderr)
@@ -152,7 +153,7 @@ func TestClaimsRecheckCommandRejectsArgsAndPassesErrors(t *testing.T) {
 	t.Run("E34 an empty-string argument is still an argument", func(t *testing.T) {
 		claimsService := &claimsCommandFakeService{}
 
-		result := runCommandForTest(t, NewClaimsCommand(claimsService), "", "recheck", "")
+		result := clitest.RunCommand(t, NewClaimsCommand(claimsService), "", "recheck", "")
 
 		if result.ExitCode != sharederrors.ExitCodeInvalidInput || len(claimsService.requests) != 0 {
 			t.Errorf("expected exit 2 and no call, got %d", result.ExitCode)
@@ -161,7 +162,7 @@ func TestClaimsRecheckCommandRejectsArgsAndPassesErrors(t *testing.T) {
 	t.Run("E33 an unknown flag fails without a call", func(t *testing.T) {
 		claimsService := &claimsCommandFakeService{}
 
-		result := runCommandForTest(t, NewClaimsCommand(claimsService), "", "recheck", "--al")
+		result := clitest.RunCommand(t, NewClaimsCommand(claimsService), "", "recheck", "--al")
 
 		if result.ExitCode == sharederrors.ExitCodeSuccess || !strings.HasPrefix(result.Stderr, "Error: ") || len(claimsService.requests) != 0 {
 			t.Errorf("expected a failure with no call, got %d %q", result.ExitCode, result.Stderr)
@@ -170,7 +171,7 @@ func TestClaimsRecheckCommandRejectsArgsAndPassesErrors(t *testing.T) {
 	t.Run("E36 a service error with an empty result prints no table", func(t *testing.T) {
 		claimsService := &claimsCommandFakeService{err: sharederrors.NewErrCoreUpstream("overloaded")}
 
-		result := runCommandForTest(t, NewClaimsCommand(claimsService), "", "recheck")
+		result := clitest.RunCommand(t, NewClaimsCommand(claimsService), "", "recheck")
 
 		if result.ExitCode != sharederrors.ExitCodeDependencyUnavailable || result.Stdout != "" || strings.Count(result.Stderr, "Error: ") != 1 {
 			t.Errorf("expected exit 9, no stdout and one error line, got %d %q %q", result.ExitCode, result.Stdout, result.Stderr)
@@ -179,7 +180,7 @@ func TestClaimsRecheckCommandRejectsArgsAndPassesErrors(t *testing.T) {
 	t.Run("no project is exit 3", func(t *testing.T) {
 		claimsService := &claimsCommandFakeService{err: sharederrors.NewErrProjectNotFound("/x")}
 
-		result := runCommandForTest(t, NewClaimsCommand(claimsService), "", "recheck")
+		result := clitest.RunCommand(t, NewClaimsCommand(claimsService), "", "recheck")
 
 		if result.ExitCode != sharederrors.ExitCodeNotFound || result.Stdout != "" {
 			t.Errorf("expected exit 3 and no stdout, got %d %q", result.ExitCode, result.Stdout)
@@ -188,7 +189,7 @@ func TestClaimsRecheckCommandRejectsArgsAndPassesErrors(t *testing.T) {
 	t.Run("E35 forge claims alone prints help that lists recheck", func(t *testing.T) {
 		claimsService := &claimsCommandFakeService{}
 
-		result := runCommandForTest(t, NewClaimsCommand(claimsService), "")
+		result := clitest.RunCommand(t, NewClaimsCommand(claimsService), "")
 
 		if result.ExitCode != sharederrors.ExitCodeSuccess || !strings.Contains(result.Stdout, "recheck") || len(claimsService.requests) != 0 {
 			t.Errorf("expected help with recheck and exit 0, got %d %q", result.ExitCode, result.Stdout)

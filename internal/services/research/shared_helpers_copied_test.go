@@ -17,7 +17,7 @@ import (
 	"harness_cli/internal/testutil"
 )
 
-// Test helpers copied from the shared phase tests, because a test can only use helpers of its own package.
+// Test helpers copied from the shared package tests, because a test can only use helpers of its own package.
 
 // File names the phase service reads and writes inside the forge folder.
 const (

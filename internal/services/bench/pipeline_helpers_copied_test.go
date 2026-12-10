@@ -30,7 +30,7 @@ import (
 	"harness_cli/internal/testutil"
 )
 
-// Test helpers copied from the pipeline phase tests, because a test can only use helpers of its own package.
+// Test helpers copied from the pipeline package tests, because a test can only use helpers of its own package.
 
 // pipelineTestProjectDirectory is the FORGE_PROJECT_DIR every pipeline test uses (spec S69 E03).
 const pipelineTestProjectDirectory = "/home/a/My Weekly Posts!"

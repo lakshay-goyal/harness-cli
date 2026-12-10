@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"harness_cli/internal/apperrors/sharederrors"
+	"harness_cli/internal/cli/clitest"
 	"harness_cli/internal/dtos/intakedtos"
 	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/repositories/intakerepositories"
@@ -68,7 +69,7 @@ func TestIntentShowPrintsTheContract(t *testing.T) {
 		writeIntentFileForCommandTest(t, fileStore, testutil.JobSearchIntentYAML)
 		location := intakerepositories.NewIntentRepository(fileStore).StorageLocation()
 
-		result := runCommandForTest(t, NewIntentCommand(newTestIntentService(fileStore)), "", "show")
+		result := clitest.RunCommand(t, NewIntentCommand(newTestIntentService(fileStore)), "", "show")
 
 		expectedOutput := "Intent:   " + location + "\n" +
 			"Goal:     Apply to remote senior backend roles that fit me, with tailored materials\n" +
@@ -97,7 +98,7 @@ func TestIntentShowPrintsTheContract(t *testing.T) {
 		fileStore := storage.NewMemoryFileStore()
 		writeIntentFileForCommandTest(t, fileStore, strings.Replace(testutil.JobSearchIntentYAML, "autonomy: L1", "autonomy: L9", 1))
 
-		result := runCommandForTest(t, NewIntentCommand(newTestIntentService(fileStore)), "", "show")
+		result := clitest.RunCommand(t, NewIntentCommand(newTestIntentService(fileStore)), "", "show")
 
 		if result.ExitCode != sharederrors.ExitCodeSuccess {
 			t.Fatalf("expected exit 0, got %d and %q", result.ExitCode, result.Stderr)
@@ -116,7 +117,7 @@ func TestIntentShowPrintsTheContract(t *testing.T) {
 		cronIntentYAML = strings.Replace(cronIntentYAML, outputsBlock, "", 1)
 		writeIntentFileForCommandTest(t, fileStore, cronIntentYAML)
 
-		result := runCommandForTest(t, NewIntentCommand(newTestIntentService(fileStore)), "", "show")
+		result := clitest.RunCommand(t, NewIntentCommand(newTestIntentService(fileStore)), "", "show")
 
 		if result.ExitCode != sharederrors.ExitCodeSuccess {
 			t.Fatalf("expected exit 0, got %d and %q", result.ExitCode, result.Stderr)
@@ -133,7 +134,7 @@ func TestIntentShowPrintsTheContract(t *testing.T) {
 		fileStore := storage.NewMemoryFileStore()
 		saveSignedIntentForCommandTest(t, fileStore, "")
 
-		result := runCommandForTest(t, NewIntentCommand(newTestIntentService(fileStore)), "", "show")
+		result := clitest.RunCommand(t, NewIntentCommand(newTestIntentService(fileStore)), "", "show")
 
 		if !strings.Contains(result.Stdout, "Signed:   yes, by user at 2026-11-28T09:00:00Z\n") {
 			t.Errorf("expected a matching signature line, got:\n%s", result.Stdout)
@@ -144,7 +145,7 @@ func TestIntentShowPrintsTheContract(t *testing.T) {
 		fileStore := storage.NewMemoryFileStore()
 		saveSignedIntentForCommandTest(t, fileStore, "a goal edited by hand")
 
-		result := runCommandForTest(t, NewIntentCommand(newTestIntentService(fileStore)), "", "show")
+		result := clitest.RunCommand(t, NewIntentCommand(newTestIntentService(fileStore)), "", "show")
 
 		if result.ExitCode != sharederrors.ExitCodeSuccess {
 			t.Fatalf("expected exit 0, got %d and %q", result.ExitCode, result.Stderr)
@@ -161,7 +162,7 @@ func TestIntentShowJSONPrintsOnlyTheDTO(t *testing.T) {
 		fileStore := storage.NewMemoryFileStore()
 		writeIntentFileForCommandTest(t, fileStore, testutil.JobSearchIntentYAML)
 
-		result := runCommandForTest(t, NewIntentCommand(newTestIntentService(fileStore)), "", "show", "--json")
+		result := clitest.RunCommand(t, NewIntentCommand(newTestIntentService(fileStore)), "", "show", "--json")
 
 		if result.ExitCode != sharederrors.ExitCodeSuccess || result.Stderr != "" {
 			t.Fatalf("expected exit 0 and no stderr, got exit %d and %q", result.ExitCode, result.Stderr)
@@ -185,7 +186,7 @@ func TestIntentShowJSONPrintsOnlyTheDTO(t *testing.T) {
 		fileStore := storage.NewMemoryFileStore()
 		writeIntentFileForCommandTest(t, fileStore, "schema_version: 1\ngoal: g\nautonomy: L0\n")
 
-		result := runCommandForTest(t, NewIntentCommand(newTestIntentService(fileStore)), "", "show", "--json")
+		result := clitest.RunCommand(t, NewIntentCommand(newTestIntentService(fileStore)), "", "show", "--json")
 
 		if result.ExitCode != sharederrors.ExitCodeSuccess {
 			t.Fatalf("expected exit 0, got %d and %q", result.ExitCode, result.Stderr)
@@ -204,7 +205,7 @@ func TestIntentValidatePrintsOKOrProblems(t *testing.T) {
 		fileStore := storage.NewMemoryFileStore()
 		writeIntentFileForCommandTest(t, fileStore, testutil.JobSearchIntentYAML)
 
-		result := runCommandForTest(t, NewIntentCommand(newTestIntentService(fileStore)), "", "validate")
+		result := clitest.RunCommand(t, NewIntentCommand(newTestIntentService(fileStore)), "", "validate")
 
 		expectedOutput := "Intent contract is valid (content hash " + fixtureContentHashForCommandTest(t) + ").\n"
 		if result.ExitCode != sharederrors.ExitCodeSuccess || result.Stdout != expectedOutput || result.Stderr != "" {
@@ -219,8 +220,8 @@ func TestIntentValidatePrintsOKOrProblems(t *testing.T) {
 		fileStore := storage.NewMemoryFileStore()
 		writeIntentFileForCommandTest(t, fileStore, brokenYAML)
 
-		firstResult := runCommandForTest(t, NewIntentCommand(newTestIntentService(fileStore)), "", "validate")
-		secondResult := runCommandForTest(t, NewIntentCommand(newTestIntentService(fileStore)), "", "validate")
+		firstResult := clitest.RunCommand(t, NewIntentCommand(newTestIntentService(fileStore)), "", "validate")
+		secondResult := clitest.RunCommand(t, NewIntentCommand(newTestIntentService(fileStore)), "", "validate")
 
 		expectedOutput := "goal: goal is required\nautonomy: autonomy must be one of L0, L1, L2, L3\n"
 		expectedError := "Error: the intent contract has 2 problem(s); fix them and run \"forge intent validate\" again\n"
@@ -273,7 +274,7 @@ func TestIntentValidateReadsTheFileOnce(t *testing.T) {
 				LaterContent: testCase.laterContent,
 			}
 
-			result := runCommandForTest(t, NewIntentCommand(newTestIntentService(fileStore)), "", "validate")
+			result := clitest.RunCommand(t, NewIntentCommand(newTestIntentService(fileStore)), "", "validate")
 
 			if result.ExitCode != testCase.expectedExitCode {
 				t.Errorf("expected exit code %d, got %d (stderr %q)", testCase.expectedExitCode, result.ExitCode, result.Stderr)
@@ -319,7 +320,7 @@ func TestIntentCommandsExitCodesOnErrors(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			intentService := newTestIntentService(testCase.fileStore(t))
 
-			result := runCommandForTest(t, NewIntentCommand(intentService), "", testCase.arguments...)
+			result := clitest.RunCommand(t, NewIntentCommand(intentService), "", testCase.arguments...)
 
 			if result.ExitCode != testCase.expectedExitCode {
 				t.Errorf("expected exit code %d, got %d (stderr %q)", testCase.expectedExitCode, result.ExitCode, result.Stderr)
@@ -372,7 +373,7 @@ func unreadableStoreForCommandTest(t *testing.T) storage.FileStore {
 func TestIntentWithoutSubcommandPrintsHelp(t *testing.T) {
 	intentService := newTestIntentService(storage.NewMemoryFileStore())
 
-	result := runCommandForTest(t, NewIntentCommand(intentService), "")
+	result := clitest.RunCommand(t, NewIntentCommand(intentService), "")
 
 	if result.ExitCode != sharederrors.ExitCodeSuccess {
 		t.Fatalf("expected exit 0, got %d and %q", result.ExitCode, result.Stderr)
@@ -397,7 +398,7 @@ func TestIntentCommandsRejectUnknownFlags(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			fileStore := fixtureStoreForCommandTest(t)
 
-			result := runCommandForTest(t, NewIntentCommand(newTestIntentService(fileStore)), "", testCase.arguments...)
+			result := clitest.RunCommand(t, NewIntentCommand(newTestIntentService(fileStore)), "", testCase.arguments...)
 
 			if result.ExitCode == sharederrors.ExitCodeSuccess {
 				t.Errorf("expected a non-zero exit code, got 0 with stdout %q", result.Stdout)
@@ -420,7 +421,7 @@ func TestIntentValidateReplacesControlCharactersInProblemLines(t *testing.T) {
 		t.Fatalf("could not save the intent for the test: %v", err)
 	}
 
-	result := runCommandForTest(t, NewIntentCommand(newTestIntentService(fileStore)), "", "validate")
+	result := clitest.RunCommand(t, NewIntentCommand(newTestIntentService(fileStore)), "", "validate")
 
 	if result.ExitCode != sharederrors.ExitCodeInvalidInput {
 		t.Errorf("expected exit code %d, got %d", sharederrors.ExitCodeInvalidInput, result.ExitCode)
@@ -449,7 +450,7 @@ func TestIntentShowPrintsTheLocationAsGiven(t *testing.T) {
 	fileStore := rootedMemoryFileStore{MemoryFileStore: storage.NewMemoryFileStore(), rootDirectory: "/work/my forge/.forge"}
 	writeIntentFileForCommandTest(t, fileStore, testutil.JobSearchIntentYAML)
 
-	result := runCommandForTest(t, NewIntentCommand(newTestIntentService(fileStore)), "", "show")
+	result := clitest.RunCommand(t, NewIntentCommand(newTestIntentService(fileStore)), "", "show")
 
 	if result.ExitCode != sharederrors.ExitCodeSuccess {
 		t.Fatalf("expected exit 0, got %d and %q", result.ExitCode, result.Stderr)

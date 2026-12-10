@@ -9,6 +9,7 @@ import (
 	"harness_cli/internal/adapters/eventadapters"
 	"harness_cli/internal/apperrors/pipelineerrors"
 	"harness_cli/internal/apperrors/sharederrors"
+	"harness_cli/internal/cli/clitest"
 	"harness_cli/internal/requests"
 )
 
@@ -60,7 +61,7 @@ func TestExecCommandPassesGoalAfterDoubleDashAndFlags(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			execService := &execCommandFakeService{}
 
-			result := runCommandForTest(t, NewExecCommand(execService), "", testCase.arguments...)
+			result := clitest.RunCommand(t, NewExecCommand(execService), "", testCase.arguments...)
 
 			if result.ExitCode != sharederrors.ExitCodeSuccess || result.Stderr != "" {
 				t.Fatalf("expected success, got exit %d and stderr %q", result.ExitCode, result.Stderr)
@@ -80,7 +81,7 @@ func TestExecCommandPassesGoalAfterDoubleDashAndFlags(t *testing.T) {
 func TestExecCommandReturnsTheServiceErrorUnchanged(t *testing.T) {
 	execService := &execCommandFakeService{err: pipelineerrors.NewErrPipelinePhaseBlocked("research", "blocked", "must gap G3 rejected")}
 
-	result := runCommandForTest(t, NewExecCommand(execService), "", "--json", "--", "Track job applications")
+	result := clitest.RunCommand(t, NewExecCommand(execService), "", "--json", "--", "Track job applications")
 
 	if result.ExitCode != sharederrors.ExitCodeBlocked {
 		t.Errorf("expected exit 7, got %d", result.ExitCode)
@@ -116,7 +117,7 @@ func TestExecCommandWithoutJSONFlagReturnsInvalidInput(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			execService := &execCommandFakeService{}
 
-			result := runCommandForTest(t, NewExecCommand(execService), "", testCase.arguments...)
+			result := clitest.RunCommand(t, NewExecCommand(execService), "", testCase.arguments...)
 
 			if result.ExitCode != sharederrors.ExitCodeInvalidInput {
 				t.Errorf("expected exit 2, got %d (stderr %q)", result.ExitCode, result.Stderr)
@@ -150,7 +151,7 @@ func TestExecCommandRequiresExactlyOneGoal(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			execService := &execCommandFakeService{}
 
-			result := runCommandForTest(t, NewExecCommand(execService), "", testCase.arguments...)
+			result := clitest.RunCommand(t, NewExecCommand(execService), "", testCase.arguments...)
 
 			if result.ExitCode != sharederrors.ExitCodeInvalidInput {
 				t.Errorf("expected exit 2, got %d (stderr %q)", result.ExitCode, result.Stderr)
@@ -201,7 +202,7 @@ func TestExecCommandPassesTheAblationFlag(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			execService := &execCommandFakeService{}
 
-			result := runCommandForTest(t, NewExecCommand(execService), "", testCase.arguments...)
+			result := clitest.RunCommand(t, NewExecCommand(execService), "", testCase.arguments...)
 
 			if result.ExitCode != sharederrors.ExitCodeSuccess || result.Stderr != "" {
 				t.Fatalf("expected success, got exit %d and stderr %q", result.ExitCode, result.Stderr)
@@ -227,7 +228,7 @@ func TestExecCommandPassesTheAblationFlag(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			execService := &execCommandFakeService{}
 
-			result := runCommandForTest(t, NewExecCommand(execService), "", testCase.arguments...)
+			result := clitest.RunCommand(t, NewExecCommand(execService), "", testCase.arguments...)
 
 			if result.ExitCode != sharederrors.ExitCodeInvalidInput {
 				t.Errorf("expected exit 2, got %d (%s)", result.ExitCode, result.Stderr)

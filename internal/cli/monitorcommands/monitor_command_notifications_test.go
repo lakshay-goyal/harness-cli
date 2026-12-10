@@ -8,6 +8,7 @@ import (
 
 	"harness_cli/internal/apperrors/monitorerrors"
 	"harness_cli/internal/apperrors/sharederrors"
+	"harness_cli/internal/cli/clitest"
 	"harness_cli/internal/models/monitormodels"
 	"harness_cli/internal/testutil"
 )
@@ -39,13 +40,13 @@ func postRunTrippedMonitorService() *postRunFakeMonitorCommandService {
 // a `notifications` field after `tripped` in one object; no unseen notices means S55's output; a nil service makes
 // no call.
 func TestMonitorCommandPrintsUnseenNotificationsAfterTheReport(t *testing.T) {
-	baselineText := runCommandForTest(t, newMonitorCommand(postRunTrippedMonitorService()), "")
-	baselineJSON := runCommandForTest(t, newMonitorCommand(postRunTrippedMonitorService()), "", "--json")
+	baselineText := clitest.RunCommand(t, newMonitorCommand(postRunTrippedMonitorService()), "")
+	baselineJSON := clitest.RunCommand(t, newMonitorCommand(postRunTrippedMonitorService()), "", "--json")
 
 	t.Run("E36 report, block, exit 6", func(t *testing.T) {
 		queryService := &postRunFakeQueryService{notifications: postRunOneNotice()}
 
-		result := runCommandForTest(t, NewMonitorCommandWithNotifications(postRunTrippedMonitorService(), queryService), "")
+		result := clitest.RunCommand(t, NewMonitorCommandWithNotifications(postRunTrippedMonitorService(), queryService), "")
 
 		expectedBlock := "Notifications (1 new):\n  2026-12-09T03:05:00Z  auth_error (email)  credentials stopped working in run-20261209T030000-d4e5f6 (unauthorized); re-authenticate the connector\n"
 		if result.ExitCode != sharederrors.ExitCodeCheckFailed {
@@ -62,7 +63,7 @@ func TestMonitorCommandPrintsUnseenNotificationsAfterTheReport(t *testing.T) {
 	t.Run("json has one object with notifications after tripped", func(t *testing.T) {
 		queryService := &postRunFakeQueryService{notifications: postRunOneNotice()}
 
-		result := runCommandForTest(t, NewMonitorCommandWithNotifications(postRunTrippedMonitorService(), queryService), "", "--json")
+		result := clitest.RunCommand(t, NewMonitorCommandWithNotifications(postRunTrippedMonitorService(), queryService), "", "--json")
 
 		object := postRunDecodeOneJSONObject(t, result.Stdout)
 		if _, found := object["notifications"]; !found || result.ExitCode != sharederrors.ExitCodeCheckFailed {
@@ -76,8 +77,8 @@ func TestMonitorCommandPrintsUnseenNotificationsAfterTheReport(t *testing.T) {
 	t.Run("none unseen is S55's output", func(t *testing.T) {
 		queryService := &postRunFakeQueryService{}
 
-		textResult := runCommandForTest(t, NewMonitorCommandWithNotifications(postRunTrippedMonitorService(), queryService), "")
-		jsonResult := runCommandForTest(t, NewMonitorCommandWithNotifications(postRunTrippedMonitorService(), queryService), "", "--json")
+		textResult := clitest.RunCommand(t, NewMonitorCommandWithNotifications(postRunTrippedMonitorService(), queryService), "")
+		jsonResult := clitest.RunCommand(t, NewMonitorCommandWithNotifications(postRunTrippedMonitorService(), queryService), "", "--json")
 
 		if textResult.Stdout != baselineText.Stdout || jsonResult.Stdout != baselineJSON.Stdout {
 			t.Errorf("expected S55's output")
@@ -88,7 +89,7 @@ func TestMonitorCommandPrintsUnseenNotificationsAfterTheReport(t *testing.T) {
 	})
 
 	t.Run("a nil service makes no call", func(t *testing.T) {
-		result := runCommandForTest(t, NewMonitorCommandWithNotifications(postRunTrippedMonitorService(), nil), "")
+		result := clitest.RunCommand(t, NewMonitorCommandWithNotifications(postRunTrippedMonitorService(), nil), "")
 
 		if result.Stdout != baselineText.Stdout || result.ExitCode != sharederrors.ExitCodeCheckFailed {
 			t.Errorf("expected S55's output and exit 6, got %d and %q", result.ExitCode, result.Stdout)
@@ -99,7 +100,7 @@ func TestMonitorCommandPrintsUnseenNotificationsAfterTheReport(t *testing.T) {
 		monitorService := &postRunFakeMonitorCommandService{report: monitorCommandReport()}
 		queryService := &postRunFakeQueryService{notifications: postRunOneNotice()}
 
-		result := runCommandForTest(t, NewMonitorCommandWithNotifications(monitorService, queryService), "")
+		result := clitest.RunCommand(t, NewMonitorCommandWithNotifications(monitorService, queryService), "")
 
 		if result.ExitCode != sharederrors.ExitCodeSuccess || !strings.HasSuffix(result.Stdout, "re-authenticate the connector\n") {
 			t.Errorf("expected exit 0 and the block, got %d and %q", result.ExitCode, result.Stdout)
@@ -114,7 +115,7 @@ func TestMonitorCommandSkipsNotificationsWhenNoReportCameBack(t *testing.T) {
 		monitorService := &postRunFakeMonitorCommandService{err: monitorerrors.NewErrNothingDeployed("")}
 		queryService := &postRunFakeQueryService{notifications: postRunOneNotice()}
 
-		result := runCommandForTest(t, NewMonitorCommandWithNotifications(monitorService, queryService), "")
+		result := clitest.RunCommand(t, NewMonitorCommandWithNotifications(monitorService, queryService), "")
 
 		if result.ExitCode != sharederrors.ExitCodeNotFound || result.Stdout != "" || queryService.calls != 0 {
 			t.Errorf("expected exit 3, no output and no notification call, got %d, %q, %d", result.ExitCode, result.Stdout, queryService.calls)
@@ -128,7 +129,7 @@ func TestMonitorCommandSkipsNotificationsWhenNoReportCameBack(t *testing.T) {
 		savingError := monitorerrors.NewErrSavingNotificationSeen(testutil.ErrDiskFull)
 		queryService := &postRunFakeQueryService{notifications: postRunOneNotice(), err: savingError}
 
-		result := runCommandForTest(t, NewMonitorCommandWithNotifications(postRunTrippedMonitorService(), queryService), "")
+		result := clitest.RunCommand(t, NewMonitorCommandWithNotifications(postRunTrippedMonitorService(), queryService), "")
 
 		if result.ExitCode != sharederrors.ExitCodeCheckFailed {
 			t.Errorf("expected exit 6, got %d", result.ExitCode)
@@ -145,7 +146,7 @@ func TestMonitorCommandSkipsNotificationsWhenNoReportCameBack(t *testing.T) {
 		monitorService := &postRunFakeMonitorCommandService{report: monitorCommandReport()}
 		queryService := &postRunFakeQueryService{err: monitorerrors.NewErrNotificationLogCorrupt(2, "not JSON")}
 
-		result := runCommandForTest(t, NewMonitorCommandWithNotifications(monitorService, queryService), "")
+		result := clitest.RunCommand(t, NewMonitorCommandWithNotifications(monitorService, queryService), "")
 
 		if result.ExitCode != sharederrors.ExitCodeSuccess || result.Stdout != monitorCommandExpectedText {
 			t.Errorf("expected exit 0 and S55's text, got %d and %q", result.ExitCode, result.Stdout)
@@ -160,7 +161,7 @@ func TestMonitorCommandSkipsNotificationsWhenNoReportCameBack(t *testing.T) {
 		monitorService := &postRunFakeMonitorCommandService{report: monitorCommandReport(), err: otherError}
 		queryService := &postRunFakeQueryService{notifications: postRunOneNotice()}
 
-		result := runCommandForTest(t, NewMonitorCommandWithNotifications(monitorService, queryService), "", "--json")
+		result := clitest.RunCommand(t, NewMonitorCommandWithNotifications(monitorService, queryService), "", "--json")
 
 		postRunDecodeOneJSONObject(t, result.Stdout)
 		if result.ExitCode != sharederrors.ExitCodeInternalError || queryService.calls != 1 {

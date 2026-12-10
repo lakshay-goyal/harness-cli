@@ -17,7 +17,7 @@ import (
 	"harness_cli/internal/services/build"
 )
 
-// Test helpers copied from the build phase tests, because a test can only use helpers of its own package.
+// Test helpers copied from the build package tests, because a test can only use helpers of its own package.
 
 // typeScriptGoldenContains reports whether a list holds a value.
 func typeScriptGoldenContains(values []string, wanted string) bool {

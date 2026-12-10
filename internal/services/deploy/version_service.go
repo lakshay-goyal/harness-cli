@@ -23,7 +23,7 @@ const maxVersionTextLength = 500
 
 // How the files of one version are named inside versions/<version>/, and where the store files live.
 // versionIndexStorePath and versionLivePointerStorePath name the store files in errors only; they must match
-// versionIndexFileName and liveVersionFileName in repositories/version_repository.go.
+// versionIndexFileName and liveVersionFileName in repositories/deployrepositories/version_repository.go.
 const (
 	versionStoredSpecFileName   = "spec.yaml"
 	versionStoredReportFileName = "report.json"

@@ -21,6 +21,7 @@ import (
 	"harness_cli/internal/app"
 	"harness_cli/internal/apperrors/monitorerrors"
 	"harness_cli/internal/apperrors/sharederrors"
+	"harness_cli/internal/cli/clitest"
 	"harness_cli/internal/cli/sharedcommands"
 	"harness_cli/internal/config"
 	"harness_cli/internal/models/benchmodels"
@@ -119,7 +120,7 @@ func TestInitCommandBuiltFromAServiceCreatesTheProject(t *testing.T) {
 	fileStore := storage.NewMemoryFileStore()
 	projectService := newTestProjectService(fileStore)
 
-	result := runCommandForTest(t, sharedcommands.NewInitCommand(projectService), "", "demo", "--goal", "post to X")
+	result := clitest.RunCommand(t, sharedcommands.NewInitCommand(projectService), "", "demo", "--goal", "post to X")
 
 	if result.ExitCode != sharederrors.ExitCodeSuccess {
 		t.Fatalf("expected success, got exit %d and stderr %q", result.ExitCode, result.Stderr)
@@ -141,7 +142,7 @@ func TestStatusCommandBuiltFromAServiceShowsTheProject(t *testing.T) {
 			t.Fatalf("init failed: %v", err)
 		}
 
-		result := runCommandForTest(t, sharedcommands.NewStatusCommand(projectService), "")
+		result := clitest.RunCommand(t, sharedcommands.NewStatusCommand(projectService), "")
 
 		// S03 D16: the four lines stay word for word at the top; the phase table follows them (status_command_test.go).
 		expectedOutput := "Project: demo\nGoal:    post to X\nPhase:   intake\nCreated: 2026-11-28 09:00 UTC\n"
@@ -153,7 +154,7 @@ func TestStatusCommandBuiltFromAServiceShowsTheProject(t *testing.T) {
 	t.Run("no project", func(t *testing.T) {
 		projectService := newTestProjectService(storage.NewMemoryFileStore())
 
-		result := runCommandForTest(t, sharedcommands.NewStatusCommand(projectService), "")
+		result := clitest.RunCommand(t, sharedcommands.NewStatusCommand(projectService), "")
 
 		if result.ExitCode != sharederrors.ExitCodeNotFound {
 			t.Errorf("expected exit code %d, got %d", sharederrors.ExitCodeNotFound, result.ExitCode)

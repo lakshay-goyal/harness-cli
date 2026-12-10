@@ -9,6 +9,7 @@ import (
 
 	"harness_cli/internal/apperrors/designerrors"
 	"harness_cli/internal/apperrors/sharederrors"
+	"harness_cli/internal/cli/clitest"
 	"harness_cli/internal/dtos/designdtos"
 	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/services/shared"
@@ -110,7 +111,7 @@ const dataHandlingCommandExpectedBlock = "data handling\n" +
 func TestDisclosedDesignCommandPrintsTheDataHandlingBlockAfterTheS38Text(t *testing.T) {
 	service := &dataHandlingCommandFakeService{disclosed: dataHandlingCommandDisclosedOutcome(designCommandPickedOutcome())}
 
-	result := runCommandForTest(t, NewDisclosedDesignCommand(service), "")
+	result := clitest.RunCommand(t, NewDisclosedDesignCommand(service), "")
 
 	if result.ExitCode != sharederrors.ExitCodeSuccess {
 		t.Fatalf("expected success, got exit %d and stderr %q", result.ExitCode, result.Stderr)
@@ -129,7 +130,7 @@ func TestDisclosedDesignCommandJsonAddsDataHandlingAndPrintsPartialResultOnError
 	t.Run("json with no pick", func(t *testing.T) {
 		service := &dataHandlingCommandFakeService{disclosed: dataHandlingCommandDisclosedOutcome(designCommandTestOutcome())}
 
-		result := runCommandForTest(t, NewDisclosedDesignCommand(service), "", "--json", "--no-pick")
+		result := clitest.RunCommand(t, NewDisclosedDesignCommand(service), "", "--json", "--no-pick")
 
 		decoder := json.NewDecoder(strings.NewReader(result.Stdout))
 		decoder.DisallowUnknownFields()
@@ -148,10 +149,10 @@ func TestDisclosedDesignCommandJsonAddsDataHandlingAndPrintsPartialResultOnError
 		proposeError := sharederrors.NewErrInvalidInput("count", "must be 2 or 3")
 		service := &dataHandlingCommandFakeService{disclosedError: proposeError}
 
-		textResult := runCommandForTest(t, NewDisclosedDesignCommand(service), "", "--no-pick")
-		jsonResult := runCommandForTest(t, NewDisclosedDesignCommand(service), "", "--json", "--no-pick")
+		textResult := clitest.RunCommand(t, NewDisclosedDesignCommand(service), "", "--no-pick")
+		jsonResult := clitest.RunCommand(t, NewDisclosedDesignCommand(service), "", "--json", "--no-pick")
 
-		for _, result := range []commandTestResult{textResult, jsonResult} {
+		for _, result := range []clitest.CommandResult{textResult, jsonResult} {
 			if result.Stdout != "" || result.ExitCode != sharederrors.ExitCodeInvalidInput || !strings.Contains(result.Stderr, "must be 2 or 3") {
 				t.Errorf("expected empty stdout and the unchanged error, got %d %q %q", result.ExitCode, result.Stdout, result.Stderr)
 			}
@@ -161,10 +162,10 @@ func TestDisclosedDesignCommandJsonAddsDataHandlingAndPrintsPartialResultOnError
 		undeclaredError := designerrors.NewErrDataHandlingUndeclared("c", []string{"notify"})
 		service := &dataHandlingCommandFakeService{disclosed: dataHandlingCommandDisclosedOutcome(designCommandTestOutcome()), disclosedError: undeclaredError}
 
-		textResult := runCommandForTest(t, NewDisclosedDesignCommand(service), "", "--no-pick")
-		jsonResult := runCommandForTest(t, NewDisclosedDesignCommand(service), "", "--json", "--no-pick")
+		textResult := clitest.RunCommand(t, NewDisclosedDesignCommand(service), "", "--no-pick")
+		jsonResult := clitest.RunCommand(t, NewDisclosedDesignCommand(service), "", "--json", "--no-pick")
 
-		for _, result := range []commandTestResult{textResult, jsonResult} {
+		for _, result := range []clitest.CommandResult{textResult, jsonResult} {
 			if result.ExitCode != sharederrors.ExitCodeCheckFailed || !strings.HasPrefix(result.Stderr, "Error: variant \"c\" cannot be picked") {
 				t.Errorf("expected exit 6 and the unchanged error, got %d %q", result.ExitCode, result.Stderr)
 			}
@@ -180,7 +181,7 @@ func TestDisclosedDesignPickPrintsTheRecordLineAndTheSection(t *testing.T) {
 	t.Run("picked", func(t *testing.T) {
 		service := &dataHandlingCommandFakeService{disclosedPickRecord: dataHandlingCommandRecordB()}
 
-		result := runCommandForTest(t, NewDisclosedDesignCommand(service), "", "pick", "b")
+		result := clitest.RunCommand(t, NewDisclosedDesignCommand(service), "", "pick", "b")
 
 		expected := "picked variant b → .forge/spec.yaml (gate variant_picked approved)\n" +
 			"data handling recorded → .forge/data_handling.json\n" +
@@ -195,7 +196,7 @@ func TestDisclosedDesignPickPrintsTheRecordLineAndTheSection(t *testing.T) {
 	t.Run("json", func(t *testing.T) {
 		service := &dataHandlingCommandFakeService{disclosedPickRecord: dataHandlingCommandRecordB()}
 
-		result := runCommandForTest(t, NewDisclosedDesignCommand(service), "", "pick", "b", "--json")
+		result := clitest.RunCommand(t, NewDisclosedDesignCommand(service), "", "pick", "b", "--json")
 
 		decoder := json.NewDecoder(strings.NewReader(result.Stdout))
 		decoder.DisallowUnknownFields()
@@ -210,7 +211,7 @@ func TestDisclosedDesignPickPrintsTheRecordLineAndTheSection(t *testing.T) {
 	t.Run("undeclared", func(t *testing.T) {
 		service := &dataHandlingCommandFakeService{disclosedPickError: designerrors.NewErrDataHandlingUndeclared("c", []string{"notify"})}
 
-		result := runCommandForTest(t, NewDisclosedDesignCommand(service), "", "pick", "c")
+		result := clitest.RunCommand(t, NewDisclosedDesignCommand(service), "", "pick", "c")
 
 		if result.ExitCode != sharederrors.ExitCodeCheckFailed || result.Stdout != "" || !strings.HasPrefix(result.Stderr, "Error: ") {
 			t.Errorf("expected exit 6, no stdout and one error line, got %d %q %q", result.ExitCode, result.Stdout, result.Stderr)
@@ -223,7 +224,7 @@ func TestDesignDataHandlingCommandPrintsTheRecordedSection(t *testing.T) {
 	t.Run("text", func(t *testing.T) {
 		service := &dataHandlingCommandFakeService{recorded: dataHandlingCommandRecordB()}
 
-		result := runCommandForTest(t, NewDisclosedDesignCommand(service), "", "data-handling")
+		result := clitest.RunCommand(t, NewDisclosedDesignCommand(service), "", "data-handling")
 
 		expected := "data handling · variant b (balanced) · spec 3f1c0d4e9a1b · recorded 2026-12-09T09:00:00Z\n" + dataHandlingCommandSectionB
 		if result.ExitCode != sharederrors.ExitCodeSuccess || result.Stdout != expected {
@@ -236,7 +237,7 @@ func TestDesignDataHandlingCommandPrintsTheRecordedSection(t *testing.T) {
 	t.Run("json", func(t *testing.T) {
 		service := &dataHandlingCommandFakeService{recorded: dataHandlingCommandRecordB()}
 
-		result := runCommandForTest(t, NewDisclosedDesignCommand(service), "", "data-handling", "--json")
+		result := clitest.RunCommand(t, NewDisclosedDesignCommand(service), "", "data-handling", "--json")
 
 		decoder := json.NewDecoder(strings.NewReader(result.Stdout))
 		decoder.DisallowUnknownFields()
@@ -260,7 +261,7 @@ func TestDesignDataHandlingCommandPrintsTheRecordedSection(t *testing.T) {
 		t.Run(errorCase.name, func(t *testing.T) {
 			service := &dataHandlingCommandFakeService{recordedError: errorCase.err}
 
-			result := runCommandForTest(t, NewDisclosedDesignCommand(service), "", "data-handling")
+			result := clitest.RunCommand(t, NewDisclosedDesignCommand(service), "", "data-handling")
 
 			if result.ExitCode != errorCase.exitCode || result.Stdout != "" {
 				t.Errorf("expected exit %d and no stdout, got %d %q", errorCase.exitCode, result.ExitCode, result.Stdout)
@@ -273,9 +274,9 @@ func TestDesignDataHandlingCommandPrintsTheRecordedSection(t *testing.T) {
 func TestS38DesignConstructorsStillBehaveAsBefore(t *testing.T) {
 	designService := &designCommandFakeService{outcome: designCommandPickedOutcome()}
 
-	designResult := runCommandForTest(t, newDesignCommand(designService), "")
-	pickResult := runCommandForTest(t, newDesignPickCommand(designService), "", "b")
-	dataHandlingResult := runCommandForTest(t, newDesignCommand(designService), "", "data-handling")
+	designResult := clitest.RunCommand(t, newDesignCommand(designService), "")
+	pickResult := clitest.RunCommand(t, newDesignPickCommand(designService), "", "b")
+	dataHandlingResult := clitest.RunCommand(t, newDesignCommand(designService), "", "data-handling")
 
 	if designResult.Stdout != designCommandExpectedTable+"recommended: b\npicked: b → .forge/spec.yaml\n" {
 		t.Errorf("unexpected S38 design output %q", designResult.Stdout)
@@ -309,7 +310,7 @@ func TestDisclosedDesignCommandsRejectBadArgumentsBeforeTheService(t *testing.T)
 		t.Run(testCase.name, func(t *testing.T) {
 			service := &dataHandlingCommandFakeService{}
 
-			result := runCommandForTest(t, NewDisclosedDesignCommand(service), "", testCase.arguments...)
+			result := clitest.RunCommand(t, NewDisclosedDesignCommand(service), "", testCase.arguments...)
 
 			if result.ExitCode == sharederrors.ExitCodeSuccess || result.Stdout != "" {
 				t.Errorf("expected a failure with no stdout, got exit %d and %q", result.ExitCode, result.Stdout)

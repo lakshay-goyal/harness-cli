@@ -8,6 +8,7 @@ import (
 
 	"harness_cli/internal/apperrors/deployerrors"
 	"harness_cli/internal/apperrors/sharederrors"
+	"harness_cli/internal/cli/clitest"
 	"harness_cli/internal/models/deploymodels"
 )
 
@@ -18,7 +19,7 @@ func TestDeployCommandPrintsSummaryAndJSON(t *testing.T) {
 	t.Run("text", func(t *testing.T) {
 		deployService := &deployCommandFakeDeployService{deployment: deployCommandDeployment()}
 
-		result := runCommandForTest(t, newDeployCommand(deployService), "")
+		result := clitest.RunCommand(t, newDeployCommand(deployService), "")
 
 		if result.ExitCode != sharederrors.ExitCodeSuccess {
 			t.Fatalf("expected success, got %d (%q)", result.ExitCode, result.Stderr)
@@ -39,7 +40,7 @@ func TestDeployCommandPrintsSummaryAndJSON(t *testing.T) {
 		deployment.RequiredSecrets = []string{}
 		deployService := &deployCommandFakeDeployService{deployment: deployment}
 
-		result := runCommandForTest(t, newDeployCommand(deployService), "")
+		result := clitest.RunCommand(t, newDeployCommand(deployService), "")
 
 		lines := deployCommandNormalisedLines(result.Stdout)
 		if result.ExitCode != sharederrors.ExitCodeSuccess || len(lines) != 2 {
@@ -50,7 +51,7 @@ func TestDeployCommandPrintsSummaryAndJSON(t *testing.T) {
 	t.Run("json", func(t *testing.T) {
 		deployService := &deployCommandFakeDeployService{deployment: deployCommandDeployment()}
 
-		result := runCommandForTest(t, newDeployCommand(deployService), "", "--json")
+		result := clitest.RunCommand(t, newDeployCommand(deployService), "", "--json")
 
 		if result.ExitCode != sharederrors.ExitCodeSuccess {
 			t.Fatalf("expected success, got %d (%q)", result.ExitCode, result.Stderr)
@@ -70,7 +71,7 @@ func TestDeployCommandPrintsSummaryAndJSON(t *testing.T) {
 		t.Run("target "+target, func(t *testing.T) {
 			deployService := &deployCommandFakeDeployService{deployment: deployCommandDeployment(), rejectBadTargets: true}
 
-			result := runCommandForTest(t, newDeployCommand(deployService), "", "--target", target)
+			result := clitest.RunCommand(t, newDeployCommand(deployService), "", "--target", target)
 
 			if result.ExitCode != sharederrors.ExitCodeInvalidInput || result.Stdout != "" {
 				t.Errorf("expected exit 2 and no stdout, got %d and %q", result.ExitCode, result.Stdout)
@@ -81,7 +82,7 @@ func TestDeployCommandPrintsSummaryAndJSON(t *testing.T) {
 	t.Run("service error", func(t *testing.T) {
 		deployService := &deployCommandFakeDeployService{err: sharederrors.NewErrGateNotApproved("simulation_accepted", "deploy", "none")}
 
-		result := runCommandForTest(t, newDeployCommand(deployService), "")
+		result := clitest.RunCommand(t, newDeployCommand(deployService), "")
 
 		if result.ExitCode != sharederrors.ExitCodeGateNotPassed || result.Stdout != "" {
 			t.Errorf("expected exit 5 and no stdout, got %d and %q", result.ExitCode, result.Stdout)
@@ -97,7 +98,7 @@ func TestUndeployCommandPrintsResult(t *testing.T) {
 		deployment.Status = deploymodels.DeploymentStatusUndeployed
 		deployService := &deployCommandFakeDeployService{deployment: deployment}
 
-		result := runCommandForTest(t, NewUndeployCommand(deployService), "")
+		result := clitest.RunCommand(t, NewUndeployCommand(deployService), "")
 
 		if result.ExitCode != sharederrors.ExitCodeSuccess || result.Stdout != "Undeployed forge-1a2b3c4d5e6f (crontab)\n" {
 			t.Errorf("expected the undeploy line, got %d and %q (%q)", result.ExitCode, result.Stdout, result.Stderr)
@@ -107,7 +108,7 @@ func TestUndeployCommandPrintsResult(t *testing.T) {
 	t.Run("nothing deployed", func(t *testing.T) {
 		deployService := &deployCommandFakeDeployService{err: deployerrors.NewErrDeploymentNotFound(".forge/deploy/deployment.json")}
 
-		result := runCommandForTest(t, NewUndeployCommand(deployService), "")
+		result := clitest.RunCommand(t, NewUndeployCommand(deployService), "")
 
 		if result.ExitCode != sharederrors.ExitCodeNotFound || result.Stdout != "" {
 			t.Errorf("expected exit 3 and no stdout, got %d and %q", result.ExitCode, result.Stdout)
@@ -118,7 +119,7 @@ func TestUndeployCommandPrintsResult(t *testing.T) {
 		t.Run("refuses "+arguments[0], func(t *testing.T) {
 			deployService := &deployCommandFakeDeployService{deployment: deployCommandDeployment()}
 
-			result := runCommandForTest(t, NewUndeployCommand(deployService), "", arguments...)
+			result := clitest.RunCommand(t, NewUndeployCommand(deployService), "", arguments...)
 
 			if result.ExitCode == sharederrors.ExitCodeSuccess || deployService.totalCalls() != 0 {
 				t.Errorf("expected a failure before the service, got %d with %d calls", result.ExitCode, deployService.totalCalls())
@@ -144,7 +145,7 @@ func TestDeployCommandProbeFlag(t *testing.T) {
 	t.Run("E23 without --probe the output is S51's", func(t *testing.T) {
 		service := newDeployCommandFakeProbeDeployService()
 
-		result := runCommandForTest(t, NewDeployCommandWithProbe(service), "")
+		result := clitest.RunCommand(t, NewDeployCommandWithProbe(service), "")
 
 		if result.ExitCode != sharederrors.ExitCodeSuccess || result.Stdout != deployCommandS51Text {
 			t.Errorf("expected S51's output byte for byte, got %d and\n%s", result.ExitCode, result.Stdout)
@@ -155,8 +156,8 @@ func TestDeployCommandProbeFlag(t *testing.T) {
 	})
 
 	t.Run("E23 without --probe, --json is S51's object", func(t *testing.T) {
-		probeAware := runCommandForTest(t, NewDeployCommandWithProbe(newDeployCommandFakeProbeDeployService()), "", "--json")
-		plain := runCommandForTest(t, newDeployCommand(&deployCommandFakeDeployService{deployment: deployCommandDeployment()}), "", "--json")
+		probeAware := clitest.RunCommand(t, NewDeployCommandWithProbe(newDeployCommandFakeProbeDeployService()), "", "--json")
+		plain := clitest.RunCommand(t, newDeployCommand(&deployCommandFakeDeployService{deployment: deployCommandDeployment()}), "", "--json")
 
 		if probeAware.ExitCode != sharederrors.ExitCodeSuccess || probeAware.Stdout != plain.Stdout {
 			t.Errorf("expected the same JSON as S51, got\n%s\nand\n%s", probeAware.Stdout, plain.Stdout)
@@ -167,7 +168,7 @@ func TestDeployCommandProbeFlag(t *testing.T) {
 		service := newDeployCommandFakeProbeDeployService()
 		service.probed = &deploymodels.ProbedDeployment{Probe: probeCommandPassedRecord(), Deployment: deployCommandDeployment()}
 
-		result := runCommandForTest(t, NewDeployCommandWithProbe(service), "", "--probe")
+		result := clitest.RunCommand(t, NewDeployCommandWithProbe(service), "", "--probe")
 
 		if result.ExitCode != sharederrors.ExitCodeSuccess || result.Stdout != probeCommandPassedText+deployCommandS51Text {
 			t.Errorf("expected the probe block then S51's lines, got %d and\n%s", result.ExitCode, result.Stdout)
@@ -181,7 +182,7 @@ func TestDeployCommandProbeFlag(t *testing.T) {
 		service := newDeployCommandFakeProbeDeployService()
 		service.probed = &deploymodels.ProbedDeployment{Probe: probeCommandPassedRecord(), Deployment: deployCommandDeployment()}
 
-		result := runCommandForTest(t, NewDeployCommandWithProbe(service), "", "--probe", "--json")
+		result := clitest.RunCommand(t, NewDeployCommandWithProbe(service), "", "--probe", "--json")
 
 		object := deployCommandRequireOneJSONObject(t, result.Stdout)
 		probe := map[string]json.RawMessage{}
@@ -198,7 +199,7 @@ func TestDeployCommandProbeFlag(t *testing.T) {
 		service := newDeployCommandFakeProbeDeployService()
 		service.probeErr = sharederrors.NewErrInvalidInput("target", "must be local-cron")
 
-		result := runCommandForTest(t, NewDeployCommandWithProbe(service), "", "--probe", "--target", "n8n")
+		result := clitest.RunCommand(t, NewDeployCommandWithProbe(service), "", "--probe", "--target", "n8n")
 
 		if result.ExitCode != sharederrors.ExitCodeInvalidInput || !reflect.DeepEqual(service.probeTargets, []string{"n8n"}) {
 			t.Errorf("expected exit 2 after DeployWithProbe(n8n), got %d and %v", result.ExitCode, service.probeTargets)
@@ -210,7 +211,7 @@ func TestDeployCommandProbeFlag(t *testing.T) {
 		service.probed = &deploymodels.ProbedDeployment{Probe: probeCommandFailedRecord()}
 		service.probeErr = deployerrors.NewErrLiveProbeFailed(probeCommandRunID, deploymodels.LiveProbeStatusFailed, []string{"fetch_mentions scope_missing (unauthorized 403)"})
 
-		result := runCommandForTest(t, NewDeployCommandWithProbe(service), "", "--probe")
+		result := clitest.RunCommand(t, NewDeployCommandWithProbe(service), "", "--probe")
 
 		if result.ExitCode != sharederrors.ExitCodeCheckFailed || result.Stdout != probeCommandFailedText {
 			t.Errorf("expected exit 6 and only the probe block, got %d and\n%s", result.ExitCode, result.Stdout)
@@ -222,7 +223,7 @@ func TestDeployCommandProbeFlag(t *testing.T) {
 		service.probed = &deploymodels.ProbedDeployment{Probe: probeCommandPassedRecord()}
 		service.probeErr = deployerrors.NewErrAlreadyDeployed("forge-1a2b3c4d5e6f", deploymodels.DeploymentStatusLive)
 
-		result := runCommandForTest(t, NewDeployCommandWithProbe(service), "", "--probe")
+		result := clitest.RunCommand(t, NewDeployCommandWithProbe(service), "", "--probe")
 
 		if result.ExitCode != sharederrors.ExitCodeConflict || result.Stdout != probeCommandPassedText {
 			t.Errorf("expected exit 4 after the probe block, got %d and\n%s", result.ExitCode, result.Stdout)
@@ -241,7 +242,7 @@ func TestDeployCommandProbeFlag(t *testing.T) {
 			service := newDeployCommandFakeProbeDeployService()
 			service.probeErr = deployerrors.NewErrLiveProbeSecretMissing([]string{"X_API_TOKEN"})
 
-			result := runCommandForTest(t, NewDeployCommandWithProbe(service), "", noRecordCase.arguments...)
+			result := clitest.RunCommand(t, NewDeployCommandWithProbe(service), "", noRecordCase.arguments...)
 
 			if result.ExitCode != sharederrors.ExitCodeDependencyUnavailable || result.Stdout != "" {
 				t.Errorf("expected exit 9 and no stdout, got %d and %q", result.ExitCode, result.Stdout)
@@ -252,7 +253,7 @@ func TestDeployCommandProbeFlag(t *testing.T) {
 	t.Run("E24 --probe on a command built without a probe service is exit 9 with no call", func(t *testing.T) {
 		service := &deployCommandFakeDeployService{deployment: deployCommandDeployment()}
 
-		result := runCommandForTest(t, newDeployCommand(service), "", "--probe")
+		result := clitest.RunCommand(t, newDeployCommand(service), "", "--probe")
 
 		var unavailableError *deployerrors.ErrLiveProbeUnavailable
 		if result.ExitCode != sharederrors.ExitCodeDependencyUnavailable || result.Stdout != "" || service.totalCalls() != 0 {

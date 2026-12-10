@@ -10,6 +10,7 @@ import (
 	"harness_cli/internal/apperrors/builderrors"
 	"harness_cli/internal/apperrors/designerrors"
 	"harness_cli/internal/apperrors/sharederrors"
+	"harness_cli/internal/cli/clitest"
 	"harness_cli/internal/models/buildmodels"
 )
 
@@ -61,7 +62,7 @@ func compileCommandSuccessResult() buildmodels.CompileResult {
 func TestCompileCommandPrintsTheSummary(t *testing.T) {
 	compileService := &compileCommandFakeService{result: compileCommandSuccessResult()}
 
-	result := runCommandForTest(t, NewCompileCommand(compileService), "")
+	result := clitest.RunCommand(t, NewCompileCommand(compileService), "")
 
 	if result.ExitCode != sharederrors.ExitCodeSuccess || result.Stderr != "" {
 		t.Fatalf("expected success, got exit %d and stderr %q", result.ExitCode, result.Stderr)
@@ -82,7 +83,7 @@ func TestCompileCommandPrintsCheckNotRunForAnUncheckedTarget(t *testing.T) {
 	uncheckedResult.NodeVersion = ""
 	compileService := &compileCommandFakeService{result: uncheckedResult}
 
-	result := runCommandForTest(t, NewCompileCommand(compileService), "", "--target", "n8n")
+	result := clitest.RunCommand(t, NewCompileCommand(compileService), "", "--target", "n8n")
 
 	if result.ExitCode != sharederrors.ExitCodeSuccess || result.Stderr != "" {
 		t.Fatalf("expected success, got exit %d and stderr %q", result.ExitCode, result.Stderr)
@@ -112,7 +113,7 @@ func TestCompileCommandPassesTargetAndOutFlags(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			compileService := &compileCommandFakeService{result: compileCommandSuccessResult()}
 
-			result := runCommandForTest(t, NewCompileCommand(compileService), "", testCase.arguments...)
+			result := clitest.RunCommand(t, NewCompileCommand(compileService), "", testCase.arguments...)
 
 			if result.ExitCode != sharederrors.ExitCodeSuccess {
 				t.Fatalf("expected success, got exit %d and stderr %q", result.ExitCode, result.Stderr)
@@ -124,7 +125,7 @@ func TestCompileCommandPassesTargetAndOutFlags(t *testing.T) {
 	}
 	compileService := &compileCommandFakeService{result: compileCommandSuccessResult()}
 
-	extraArgumentResult := runCommandForTest(t, NewCompileCommand(compileService), "", "x")
+	extraArgumentResult := clitest.RunCommand(t, NewCompileCommand(compileService), "", "x")
 
 	if extraArgumentResult.ExitCode != sharederrors.ExitCodeInvalidInput || compileService.calls != 0 {
 		t.Errorf("expected exit 2 without calling the service, got exit %d and %d calls", extraArgumentResult.ExitCode, compileService.calls)
@@ -150,7 +151,7 @@ func TestCompileCommandMapsErrorsToExitCodes(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			compileService := &compileCommandFakeService{err: testCase.err}
 
-			result := runCommandForTest(t, NewCompileCommand(compileService), "")
+			result := clitest.RunCommand(t, NewCompileCommand(compileService), "")
 
 			if result.ExitCode != testCase.expectedExitCode {
 				t.Errorf("expected exit %d, got %d", testCase.expectedExitCode, result.ExitCode)

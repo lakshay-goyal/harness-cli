@@ -1,7 +1,5 @@
 package adapters_test
 
-// Test helpers copied from the coreadapters tests, because a test can only use helpers of its own package.
-
 import (
 	"errors"
 	"path/filepath"
@@ -14,6 +12,8 @@ import (
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/testutil"
 )
+
+// Test helpers copied from the coreadapters package tests, because a test can only use helpers of its own package.
 
 // Wire names the fake host understands (S09 §4.2).
 const (

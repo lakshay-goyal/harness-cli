@@ -5,7 +5,7 @@ import (
 	"time"
 )
 
-// Test helpers copied from the monitor phase tests, because a test can only use helpers of its own package.
+// Test helpers copied from the monitor package tests, because a test can only use helpers of its own package.
 
 // updateTestRandomBytes are the three random bytes of the spec example id (0a1b2c).
 var updateTestRandomBytes = []byte{0x0a, 0x1b, 0x2c}

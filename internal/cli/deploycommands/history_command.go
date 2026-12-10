@@ -70,7 +70,7 @@ func printVersionHistory(output io.Writer, history deploymodels.VersionHistory) 
 }
 
 // printHistoryEntry prints one summary line, then a detail line for every value that is set.
-// Stored text goes through statusPrintableText, so a hand-edited file cannot send escape sequences.
+// Stored text goes through sharedcommands.StatusPrintableText, so a hand-edited file cannot send escape sequences.
 func printHistoryEntry(output io.Writer, entry deploymodels.VersionHistoryEntry) {
 	if entry.Status == deploymodels.VersionStatusIncomplete {
 		fmt.Fprintf(output, historyIncompleteFormat, sharedcommands.StatusPrintableText(entry.Version), entry.Status)

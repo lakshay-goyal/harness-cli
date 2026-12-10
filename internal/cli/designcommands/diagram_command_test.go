@@ -6,6 +6,7 @@ import (
 
 	"harness_cli/internal/apperrors/designerrors"
 	"harness_cli/internal/apperrors/sharederrors"
+	"harness_cli/internal/cli/clitest"
 	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/services/design"
 )
@@ -35,7 +36,7 @@ const diagramCommandSource = "flowchart TD\n    trigger([\"Trigger: manual\"])\n
 func TestDiagramCommandPrintsOnlyTheMermaidSource(t *testing.T) {
 	fakeService := &diagramCommandFakeService{result: design.SpecDiagramResult{Source: diagramCommandSource, SpecHash: strings.Repeat("a", 64)}}
 
-	result := runCommandForTest(t, NewDiagramCommand(fakeService), "")
+	result := clitest.RunCommand(t, NewDiagramCommand(fakeService), "")
 
 	if result.ExitCode != sharederrors.ExitCodeSuccess || result.Stderr != "" {
 		t.Fatalf("exit code = %d, stderr = %q", result.ExitCode, result.Stderr)
@@ -54,7 +55,7 @@ func TestDiagramCommandWithOutPrintsWhereItWrote(t *testing.T) {
 		Source: diagramCommandSource, SpecHash: "0123456789abcdef" + strings.Repeat("0", 48), OutputPath: "d.mmd", DisplayPath: "/work/d.mmd",
 	}}
 
-	result := runCommandForTest(t, NewDiagramCommand(fakeService), "", "--variant", "b", "--out", "d.mmd")
+	result := clitest.RunCommand(t, NewDiagramCommand(fakeService), "", "--variant", "b", "--out", "d.mmd")
 
 	if result.ExitCode != sharederrors.ExitCodeSuccess {
 		t.Fatalf("exit code = %d, stderr = %q", result.ExitCode, result.Stderr)
@@ -73,8 +74,8 @@ func TestDiagramCommandWithEmptyFlagsReachesTheServiceAsGiven(t *testing.T) {
 	variantService := &diagramCommandFakeService{err: sharederrors.NewErrInvalidInput("variant", "must be a, b or c")}
 	outService := &diagramCommandFakeService{err: sharederrors.NewErrInvalidInput("out", "must not be blank")}
 
-	variantResult := runCommandForTest(t, NewDiagramCommand(variantService), "", "--variant", "")
-	outResult := runCommandForTest(t, NewDiagramCommand(outService), "", "--out", "")
+	variantResult := clitest.RunCommand(t, NewDiagramCommand(variantService), "", "--variant", "")
+	outResult := clitest.RunCommand(t, NewDiagramCommand(outService), "", "--out", "")
 
 	if variantResult.ExitCode != sharederrors.ExitCodeInvalidInput || outResult.ExitCode != sharederrors.ExitCodeInvalidInput {
 		t.Errorf("exit codes = %d and %d, want 2", variantResult.ExitCode, outResult.ExitCode)
@@ -94,7 +95,7 @@ func TestDiagramCommandWithEmptyFlagsReachesTheServiceAsGiven(t *testing.T) {
 func TestDiagramCommandWithoutASpecExitsNotFound(t *testing.T) {
 	fakeService := &diagramCommandFakeService{err: designerrors.NewErrSpecNotFound("spec.yaml")}
 
-	result := runCommandForTest(t, NewDiagramCommand(fakeService), "")
+	result := clitest.RunCommand(t, NewDiagramCommand(fakeService), "")
 
 	if result.ExitCode != sharederrors.ExitCodeNotFound || !strings.Contains(result.Stderr, "spec.yaml") {
 		t.Errorf("exit code = %d, stderr = %q", result.ExitCode, result.Stderr)
@@ -115,7 +116,7 @@ func TestDiagramCommandRejectsArguments(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			fakeService := &diagramCommandFakeService{}
 
-			result := runCommandForTest(t, NewDiagramCommand(fakeService), "", testCase.arguments...)
+			result := clitest.RunCommand(t, NewDiagramCommand(fakeService), "", testCase.arguments...)
 
 			if result.ExitCode == sharederrors.ExitCodeSuccess || result.Stderr == "" {
 				t.Errorf("want an error, got exit %d stderr %q", result.ExitCode, result.Stderr)
@@ -133,7 +134,7 @@ func TestDiagramCommandWithOutHandlesShortHashes(t *testing.T) {
 		t.Run("hash "+hash, func(t *testing.T) {
 			fakeService := &diagramCommandFakeService{result: design.SpecDiagramResult{SpecHash: hash, OutputPath: "d.mmd", DisplayPath: "/work/d.mmd"}}
 
-			result := runCommandForTest(t, NewDiagramCommand(fakeService), "", "--out", "d.mmd")
+			result := clitest.RunCommand(t, NewDiagramCommand(fakeService), "", "--out", "d.mmd")
 
 			if result.ExitCode != sharederrors.ExitCodeSuccess || !strings.HasPrefix(result.Stdout, "Diagram written to /work/d.mmd (spec hash "+hash) {
 				t.Errorf("exit code = %d, stdout = %q, stderr = %q", result.ExitCode, result.Stdout, result.Stderr)

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"harness_cli/internal/apperrors/monitorerrors"
+	"harness_cli/internal/cli/clitest"
 	"harness_cli/internal/dtos/monitordtos"
 	"harness_cli/internal/mappers/monitormappers"
 	"harness_cli/internal/models/monitormodels"
@@ -86,7 +87,7 @@ func TestMetricsNorthStarPrintsTextReport(t *testing.T) {
 	service := &metricsCommandFakeService{result: metricsCommandExampleResult()}
 	command := NewMetricsCommand(service, metricsCommandDefaultFolder)
 
-	result := runCommandForTest(t, command, "", "north-star", "/work/x-poster", "/work/lead-gen")
+	result := clitest.RunCommand(t, command, "", "north-star", "/work/x-poster", "/work/lead-gen")
 
 	if result.ExitCode != 0 {
 		t.Fatalf("expected exit 0, got %d (stderr: %q)", result.ExitCode, result.Stderr)
@@ -109,7 +110,7 @@ func TestMetricsNorthStarPrintsFolderNamesWithSpacesAndLettersAsTheyAre(t *testi
 	result.Workflows[0].Name = "café"
 	service := &metricsCommandFakeService{result: result}
 
-	run := runCommandForTest(t, NewMetricsCommand(service, metricsCommandDefaultFolder), "", "north-star", "/work/mes projets/café été")
+	run := clitest.RunCommand(t, NewMetricsCommand(service, metricsCommandDefaultFolder), "", "north-star", "/work/mes projets/café été")
 
 	if run.ExitCode != 0 {
 		t.Fatalf("expected exit 0, got %d (stderr: %q)", run.ExitCode, run.Stderr)
@@ -123,7 +124,7 @@ func TestMetricsNorthStarPrintsFolderNamesWithSpacesAndLettersAsTheyAre(t *testi
 func TestMetricsWithoutSubcommandPrintsHelp(t *testing.T) {
 	service := &metricsCommandFakeService{result: metricsCommandExampleResult()}
 
-	run := runCommandForTest(t, NewMetricsCommand(service, metricsCommandDefaultFolder), "")
+	run := clitest.RunCommand(t, NewMetricsCommand(service, metricsCommandDefaultFolder), "")
 
 	if run.ExitCode != 0 {
 		t.Fatalf("expected exit 0, got %d (stderr: %q)", run.ExitCode, run.Stderr)
@@ -140,7 +141,7 @@ func TestMetricsWithoutSubcommandPrintsHelp(t *testing.T) {
 func TestMetricsNorthStarJsonPrintsTheDTO(t *testing.T) {
 	service := &metricsCommandFakeService{result: metricsCommandExampleResult()}
 
-	run := runCommandForTest(t, NewMetricsCommand(service, metricsCommandDefaultFolder), "", "north-star", "--json", "/work/x-poster")
+	run := clitest.RunCommand(t, NewMetricsCommand(service, metricsCommandDefaultFolder), "", "north-star", "--json", "/work/x-poster")
 
 	if run.ExitCode != 0 {
 		t.Fatalf("expected exit 0, got %d (stderr: %q)", run.ExitCode, run.Stderr)
@@ -165,7 +166,7 @@ func TestMetricsNorthStarJsonPrintsTheDTO(t *testing.T) {
 func TestMetricsNorthStarJsonWithNoEligibleWorkflowPrintsNullRate(t *testing.T) {
 	service := &metricsCommandFakeService{result: metricsCommandNoEligibleResult()}
 
-	run := runCommandForTest(t, NewMetricsCommand(service, metricsCommandDefaultFolder), "", "north-star", "--json")
+	run := clitest.RunCommand(t, NewMetricsCommand(service, metricsCommandDefaultFolder), "", "north-star", "--json")
 
 	if run.ExitCode != 0 {
 		t.Fatalf("expected exit 0, got %d (stderr: %q)", run.ExitCode, run.Stderr)
@@ -184,7 +185,7 @@ func TestMetricsNorthStarJsonKeepsFolderNamesWithQuotesAndLetters(t *testing.T) 
 	result.Workflows[0].Directory = "/work/café \"quoted\" été"
 	service := &metricsCommandFakeService{result: result}
 
-	run := runCommandForTest(t, NewMetricsCommand(service, metricsCommandDefaultFolder), "", "north-star", "--json", "x")
+	run := clitest.RunCommand(t, NewMetricsCommand(service, metricsCommandDefaultFolder), "", "north-star", "--json", "x")
 
 	var printed monitordtos.NorthStarDTO
 	if err := json.Unmarshal(bytes.TrimSpace([]byte(run.Stdout)), &printed); err != nil {
@@ -199,8 +200,8 @@ func TestMetricsNorthStarJsonKeepsFolderNamesWithQuotesAndLetters(t *testing.T) 
 func TestMetricsNorthStarUsesDefaultFolderWhenNoArgument(t *testing.T) {
 	service := &metricsCommandFakeService{result: metricsCommandNoEligibleResult()}
 
-	withoutArguments := runCommandForTest(t, NewMetricsCommand(service, metricsCommandDefaultFolder), "", "north-star")
-	withArguments := runCommandForTest(t, NewMetricsCommand(service, metricsCommandDefaultFolder), "", "north-star", "a", "b")
+	withoutArguments := clitest.RunCommand(t, NewMetricsCommand(service, metricsCommandDefaultFolder), "", "north-star")
+	withArguments := clitest.RunCommand(t, NewMetricsCommand(service, metricsCommandDefaultFolder), "", "north-star", "a", "b")
 
 	if withoutArguments.ExitCode != 0 || withArguments.ExitCode != 0 {
 		t.Fatalf("expected exit 0 twice, got %d and %d", withoutArguments.ExitCode, withArguments.ExitCode)
@@ -236,7 +237,7 @@ func TestMetricsNorthStarMapsErrorsToExitCodes(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			service := &metricsCommandFakeService{err: testCase.serviceError}
 
-			run := runCommandForTest(t, NewMetricsCommand(service, testCase.defaultFolder), "", testCase.arguments...)
+			run := clitest.RunCommand(t, NewMetricsCommand(service, testCase.defaultFolder), "", testCase.arguments...)
 
 			if run.ExitCode != testCase.expectedExitCode {
 				t.Errorf("expected exit %d, got %d (stderr: %q)", testCase.expectedExitCode, run.ExitCode, run.Stderr)
@@ -261,7 +262,7 @@ func TestMetricsNorthStarWithZeroPercentRateExitsZero(t *testing.T) {
 	result.Generated = 2
 	service := &metricsCommandFakeService{result: result}
 
-	run := runCommandForTest(t, NewMetricsCommand(service, metricsCommandDefaultFolder), "", "north-star", "a", "b")
+	run := clitest.RunCommand(t, NewMetricsCommand(service, metricsCommandDefaultFolder), "", "north-star", "a", "b")
 
 	if run.ExitCode != 0 {
 		t.Fatalf("expected exit 0, got %d (stderr: %q)", run.ExitCode, run.Stderr)

@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-// Test helpers copied from the shared phase tests, because a test can only use helpers of its own package.
+// Test helpers copied from the shared package tests, because a test can only use helpers of its own package.
 
 // requireMarshalJSON encodes a test value as JSON and stops the test when that fails.
 func requireMarshalJSON(t *testing.T, value any) []byte {

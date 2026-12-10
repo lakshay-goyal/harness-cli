@@ -9,6 +9,7 @@ import (
 
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/apperrors/verifyerrors"
+	"harness_cli/internal/cli/clitest"
 	"harness_cli/internal/dtos/verifydtos"
 	"harness_cli/internal/mappers/verifymappers"
 	"harness_cli/internal/models/verifymodels"
@@ -79,7 +80,7 @@ func TestVerifyCommandPassesFlagsAndPrintsTheReport(t *testing.T) {
 		for _, flagCase := range flagCases {
 			service := &verifyCommandFakeService{outcome: verifyCommandOutcome(true)}
 
-			result := runCommandForTest(t, newVerifyCommand(service), "", flagCase.arguments...)
+			result := clitest.RunCommand(t, newVerifyCommand(service), "", flagCase.arguments...)
 
 			if result.ExitCode != sharederrors.ExitCodeSuccess {
 				t.Fatalf("expected success for %v, got exit %d and %q", flagCase.arguments, result.ExitCode, result.Stderr)
@@ -98,7 +99,7 @@ func TestVerifyCommandPassesFlagsAndPrintsTheReport(t *testing.T) {
 		command := newVerifyCommand(service)
 		command.SetContext(context.WithValue(context.Background(), verifyCommandContextKey{}, "from the test"))
 
-		runCommandForTest(t, command, "")
+		clitest.RunCommand(t, command, "")
 
 		if len(service.receivedMarks) != 1 || service.receivedMarks[0] != "from the test" {
 			t.Errorf("expected the command context passed to the service, got %v", service.receivedMarks)
@@ -108,7 +109,7 @@ func TestVerifyCommandPassesFlagsAndPrintsTheReport(t *testing.T) {
 	t.Run("text", func(t *testing.T) {
 		service := &verifyCommandFakeService{outcome: verifyCommandOutcome(true)}
 
-		result := runCommandForTest(t, newVerifyCommand(service), "")
+		result := clitest.RunCommand(t, newVerifyCommand(service), "")
 
 		lines := strings.Split(result.Stdout, "\n")
 		if lines[0] != "verdict: pass_with_warnings (x-scheduled-posts, spec 9f2c41aa07be)" {
@@ -140,7 +141,7 @@ func TestVerifyCommandPassesFlagsAndPrintsTheReport(t *testing.T) {
 	t.Run("gate not recorded", func(t *testing.T) {
 		service := &verifyCommandFakeService{outcome: verifyCommandOutcome(false)}
 
-		result := runCommandForTest(t, newVerifyCommand(service), "", "--layer", "L1")
+		result := clitest.RunCommand(t, newVerifyCommand(service), "", "--layer", "L1")
 
 		if !verifyCommandHasLine(strings.Split(result.Stdout, "\n"), "gate verify_thresholds: not recorded") {
 			t.Errorf("expected the not-recorded gate line, got\n%s", result.Stdout)
@@ -151,7 +152,7 @@ func TestVerifyCommandPassesFlagsAndPrintsTheReport(t *testing.T) {
 		outcome := verifyCommandOutcome(true)
 		service := &verifyCommandFakeService{outcome: outcome}
 
-		result := runCommandForTest(t, newVerifyCommand(service), "", "--json")
+		result := clitest.RunCommand(t, newVerifyCommand(service), "", "--json")
 
 		var printed verifydtos.VerifyReportDTO
 		if err := json.Unmarshal([]byte(result.Stdout), &printed); err != nil {
@@ -174,7 +175,7 @@ func TestVerifyCommandPrintsTheReportAndReturnsTheVerdictError(t *testing.T) {
 		outcome.Report.Verdict = verifymodels.VerdictBlocked
 		service := &verifyCommandFakeService{outcome: outcome, err: verifyerrors.NewErrVerificationBlocked(outcome.ReportPath, []string{"L2"})}
 
-		result := runCommandForTest(t, newVerifyCommand(service), "")
+		result := clitest.RunCommand(t, newVerifyCommand(service), "")
 
 		if result.ExitCode != sharederrors.ExitCodeBlocked {
 			t.Fatalf("expected exit 7, got %d and %q", result.ExitCode, result.Stderr)
@@ -197,7 +198,7 @@ func TestVerifyCommandPrintsTheReportAndReturnsTheVerdictError(t *testing.T) {
 		t.Run(strings.Join(arguments, " "), func(t *testing.T) {
 			service := &verifyCommandFakeService{outcome: verifyCommandOutcome(true)}
 
-			result := runCommandForTest(t, newVerifyCommand(service), "", arguments...)
+			result := clitest.RunCommand(t, newVerifyCommand(service), "", arguments...)
 
 			if result.ExitCode != sharederrors.ExitCodeInvalidInput {
 				t.Errorf("expected exit 2, got %d", result.ExitCode)
@@ -215,7 +216,7 @@ func TestVerifyCommandRejectsUnparsableFlagsAndArguments(t *testing.T) {
 	t.Run("--k abc", func(t *testing.T) {
 		service := &verifyCommandFakeService{outcome: verifyCommandOutcome(true)}
 
-		result := runCommandForTest(t, newVerifyCommand(service), "", "--k", "abc")
+		result := clitest.RunCommand(t, newVerifyCommand(service), "", "--k", "abc")
 
 		if result.ExitCode != sharederrors.ExitCodeInvalidInput {
 			t.Errorf("expected exit 2, got %d (%q)", result.ExitCode, result.Stderr)
@@ -228,7 +229,7 @@ func TestVerifyCommandRejectsUnparsableFlagsAndArguments(t *testing.T) {
 	t.Run("extra argument", func(t *testing.T) {
 		service := &verifyCommandFakeService{outcome: verifyCommandOutcome(true)}
 
-		result := runCommandForTest(t, newVerifyCommand(service), "", "extra")
+		result := clitest.RunCommand(t, newVerifyCommand(service), "", "extra")
 
 		if result.ExitCode == sharederrors.ExitCodeSuccess {
 			t.Errorf("expected a failure for a positional argument")

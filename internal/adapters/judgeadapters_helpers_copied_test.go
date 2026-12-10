@@ -1,7 +1,5 @@
 package adapters_test
 
-// Test helpers copied from the judgeadapters tests, because a test can only use helpers of its own package.
-
 import (
 	"context"
 	"encoding/json"
@@ -14,6 +12,8 @@ import (
 	"harness_cli/internal/adapters/processadapters"
 	"harness_cli/internal/models/sharedmodels"
 )
+
+// Test helpers copied from the judgeadapters package tests, because a test can only use helpers of its own package.
 
 // codexJudgeFakeCoreAdapter records the run request and answers as programmed.
 type codexJudgeFakeCoreAdapter struct {

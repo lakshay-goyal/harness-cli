@@ -87,7 +87,7 @@ const (
 	claimRecheckPathFacet  = "facet"
 	claimRecheckPathClaims = "claims"
 	claimRecheckPathFirst  = "claims[0]"
-	// claimRecheckProblemSeparator splits "<path>: <problem>" lines made by checkFacetClaim.
+	// claimRecheckProblemSeparator splits "<path>: <problem>" lines made by research.CheckFacetClaim.
 	claimRecheckProblemSeparator = ": "
 )
 

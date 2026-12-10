@@ -10,7 +10,7 @@ import (
 	"harness_cli/internal/models/deploymodels"
 )
 
-// Test helpers copied from the deploycommands tests, because a test can only use helpers of its own package.
+// Test helpers copied from the deploycommands package tests, because a test can only use helpers of its own package.
 
 // deployCommandRunID is the run id of the command fixtures.
 const deployCommandRunID = "run-20261130T120002-0a1b2c"

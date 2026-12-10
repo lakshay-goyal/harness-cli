@@ -11,6 +11,7 @@ import (
 	"harness_cli/internal/adapters/prompteradapters"
 	"harness_cli/internal/apperrors/bencherrors"
 	"harness_cli/internal/apperrors/sharederrors"
+	"harness_cli/internal/cli/clitest"
 	"harness_cli/internal/models/benchmodels"
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/services/bench"
@@ -111,7 +112,7 @@ func TestRecipesPromoteCommandUsesTheAnswerFileAndPrintsTheSummary(t *testing.T)
 		t.Fatalf("Getwd failed: %v", err)
 	}
 
-	result := runCommandForTest(t, NewRecipesPromoteCommand(service), "", "--from", "relative dir", "--from", "/work/ünï projet", "--min-runs", "4", "--answers", answerPath)
+	result := clitest.RunCommand(t, NewRecipesPromoteCommand(service), "", "--from", "relative dir", "--from", "/work/ünï projet", "--min-runs", "4", "--answers", answerPath)
 
 	if result.ExitCode != sharederrors.ExitCodeSuccess {
 		t.Fatalf("expected success, got exit %d and stderr %q", result.ExitCode, result.Stderr)
@@ -156,7 +157,7 @@ func TestRecipesPromoteCommandPrintsSingularPluralAndPendingLines(t *testing.T) 
 		t.Run(testCase.name, func(t *testing.T) {
 			service := &recipePromotionCommandFakeService{result: testCase.result}
 
-			result := runCommandForTest(t, NewRecipesPromoteCommand(service), "")
+			result := clitest.RunCommand(t, NewRecipesPromoteCommand(service), "")
 
 			if result.ExitCode != sharederrors.ExitCodeSuccess || result.Stdout != testCase.expected {
 				t.Errorf("expected exit 0 and %q, got exit %d and %q", testCase.expected, result.ExitCode, result.Stdout)
@@ -173,7 +174,7 @@ func TestRecipesPromoteCommandPrintsSingularPluralAndPendingLines(t *testing.T) 
 func TestRecipesPromoteCommandPrintsJSONOnlyOnStdout(t *testing.T) {
 	service := &recipePromotionCommandFakeService{result: benchmodels.RecipePromotionResult{ProjectsScanned: 1}, askQuestion: recipePromotionCommandQuestion()}
 
-	result := runCommandForTest(t, NewRecipesPromoteCommand(service), "approve\n", "--json")
+	result := clitest.RunCommand(t, NewRecipesPromoteCommand(service), "approve\n", "--json")
 
 	if result.ExitCode != sharederrors.ExitCodeSuccess {
 		t.Fatalf("expected success, got exit %d and stderr %q", result.ExitCode, result.Stderr)
@@ -197,7 +198,7 @@ func TestRecipesPromoteCommandPrintsJSONOnlyOnStdout(t *testing.T) {
 
 	answerPath := recipePromotionCommandWriteAnswers(t, `{"schema_version":1,"answers":{}}`)
 	answerService := &recipePromotionCommandFakeService{result: benchmodels.RecipePromotionResult{ProjectsScanned: 1}, askQuestion: recipePromotionCommandQuestion()}
-	answerResult := runCommandForTest(t, NewRecipesPromoteCommand(answerService), "", "--json", "--answers", answerPath)
+	answerResult := clitest.RunCommand(t, NewRecipesPromoteCommand(answerService), "", "--json", "--answers", answerPath)
 	if err := json.Unmarshal([]byte(answerResult.Stdout), &decoded); err != nil || answerResult.ExitCode != sharederrors.ExitCodeSuccess {
 		t.Errorf("expected only JSON on stdout with --answers, got exit %d and %q", answerResult.ExitCode, answerResult.Stdout)
 	}
@@ -218,7 +219,7 @@ func TestRecipesPromoteCommandExitsWithTheServiceErrorCode(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			service := &recipePromotionCommandFakeService{promoteErr: testCase.err}
 
-			result := runCommandForTest(t, NewRecipesPromoteCommand(service), "")
+			result := clitest.RunCommand(t, NewRecipesPromoteCommand(service), "")
 
 			if result.ExitCode != testCase.expectedExit || result.Stdout != "" {
 				t.Errorf("expected exit %d and no stdout, got exit %d and %q", testCase.expectedExit, result.ExitCode, result.Stdout)
@@ -245,7 +246,7 @@ func TestRecipesPromoteCommandRejectsUsageErrorsBeforeCallingTheService(t *testi
 		t.Run(testCase.name, func(t *testing.T) {
 			service := &recipePromotionCommandFakeService{}
 
-			result := runCommandForTest(t, NewRecipesPromoteCommand(service), "", testCase.arguments...)
+			result := clitest.RunCommand(t, NewRecipesPromoteCommand(service), "", testCase.arguments...)
 
 			if result.ExitCode == sharederrors.ExitCodeSuccess || result.Stdout != "" || !strings.HasPrefix(result.Stderr, "Error: ") {
 				t.Errorf("expected a usage error, got exit %d, stdout %q, stderr %q", result.ExitCode, result.Stdout, result.Stderr)
@@ -262,7 +263,7 @@ func TestRecipesPromoteCommandFailsBeforeTheServiceWhenTheAnswerFileIsMissing(t 
 	service := &recipePromotionCommandFakeService{}
 	missingPath := filepath.Join(t.TempDir(), "missing.json")
 
-	result := runCommandForTest(t, NewRecipesPromoteCommand(service), "", "--answers", missingPath)
+	result := clitest.RunCommand(t, NewRecipesPromoteCommand(service), "", "--answers", missingPath)
 
 	if result.ExitCode == sharederrors.ExitCodeSuccess || len(service.requests) != 0 || !strings.HasPrefix(result.Stderr, "Error: ") {
 		t.Errorf("expected an error and no service call, got exit %d, stderr %q, calls %d", result.ExitCode, result.Stderr, len(service.requests))
