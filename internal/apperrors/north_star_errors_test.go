@@ -1,0 +1,45 @@
+package apperrors
+
+import (
+	"errors"
+	"testing"
+)
+
+// northStarErrorsTestCause is the wrapped cause of the north-star error tests.
+var northStarErrorsTestCause = errors.New("disk full")
+
+// S74 §4.6 (review F02): every north-star error has its documented error code, exit code and message.
+func TestNorthStarErrorsHaveTheDocumentedCodesAndMessages(t *testing.T) {
+	testCases := []struct {
+		name             string
+		err              error
+		expectedCode     string
+		expectedExitCode int
+		expectedMessage  string
+		expectedCause    error
+	}{
+		{"project not found", NewErrNorthStarProjectNotFound("/work/a"), "north_star_project_not_found", ExitCodeNotFound, "no forge project found in /work/a (expected /work/a/.forge/state.json)", nil},
+		{"reading project", NewErrReadingNorthStarProject("/work/a", northStarErrorsTestCause), "north_star_read_failed", ExitCodeInternalError, "could not read the forge project in /work/a: disk full", northStarErrorsTestCause},
+		{"read only", NewErrNorthStarReadOnly(".forge/state.json"), "north_star_read_only", ExitCodeInternalError, "refusing to write .forge/state.json: the north-star metric only reads projects", nil},
+		{"no deployed_at", NewErrNorthStarNoDeployedAt(), "north_star_no_deployed_at", ExitCodeInternalError, "deployment.json has no deployed_at", nil},
+	}
+
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			codedError, isCoded := testCase.err.(interface{ ErrorCode() string })
+
+			if !isCoded || codedError.ErrorCode() != testCase.expectedCode {
+				t.Errorf("expected error code %q, got %v", testCase.expectedCode, testCase.err)
+			}
+			if ExitCodeFor(testCase.err) != testCase.expectedExitCode {
+				t.Errorf("expected exit code %d, got %d", testCase.expectedExitCode, ExitCodeFor(testCase.err))
+			}
+			if testCase.err.Error() != testCase.expectedMessage {
+				t.Errorf("expected message %q, got %q", testCase.expectedMessage, testCase.err.Error())
+			}
+			if errors.Unwrap(testCase.err) != testCase.expectedCause {
+				t.Errorf("expected Unwrap to give %v, got %v", testCase.expectedCause, errors.Unwrap(testCase.err))
+			}
+		})
+	}
+}

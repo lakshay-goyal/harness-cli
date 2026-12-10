@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"strings"
 
 	"github.com/spf13/cobra"
 
@@ -77,16 +78,19 @@ func printNorthStarJSON(output io.Writer, northStarDTO dtos.NorthStarDTO) error 
 }
 
 // printNorthStarText prints the header, the rate, the counts and one block per workflow.
+// The text is built in memory first, so a failed write (a closed pipe) is returned once.
 func printNorthStarText(output io.Writer, northStarDTO dtos.NorthStarDTO) error {
-	fmt.Fprintf(output, metricsNorthStarTitle, northStarDTO.KeepDays, northStarDTO.MeasuredAt)
-	fmt.Fprintf(output, "Rate: %s\n", northStarDTO.RateText)
-	fmt.Fprintf(output, "Generated %d · eligible %d · kept %d · too young %d · not deployed %d\n",
+	var text strings.Builder
+	fmt.Fprintf(&text, metricsNorthStarTitle, northStarDTO.KeepDays, northStarDTO.MeasuredAt)
+	fmt.Fprintf(&text, "Rate: %s\n", northStarDTO.RateText)
+	fmt.Fprintf(&text, "Generated %d · eligible %d · kept %d · too young %d · not deployed %d\n",
 		northStarDTO.Generated, northStarDTO.Eligible, northStarDTO.Kept, northStarDTO.TooYoung, northStarDTO.NotDeployed)
-	fmt.Fprintln(output)
+	fmt.Fprintln(&text)
 	for _, workflow := range northStarDTO.Workflows {
-		printNorthStarWorkflow(output, workflow)
+		printNorthStarWorkflow(&text, workflow)
 	}
-	return nil
+	_, err := fmt.Fprint(output, text.String())
+	return err
 }
 
 // printNorthStarWorkflow prints one workflow: its status line, then its details.
