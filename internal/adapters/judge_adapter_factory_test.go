@@ -10,7 +10,9 @@ import (
 	"time"
 
 	"harness_cli/internal/adapters"
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/adapters/coreadapters"
+	"harness_cli/internal/apperrors/sharederrors"
+	"harness_cli/internal/apperrors/verifyerrors"
 	"harness_cli/internal/config"
 )
 
@@ -25,22 +27,22 @@ func TestJudgeErrorsHaveMessagesExitCodesAndErrorCodes(t *testing.T) {
 		expectedCode    string
 		expectedWrapped error
 	}{
-		{"unavailable", apperrors.NewErrJudgeUnavailable("codex", `"codex" was not found on PATH`, cause), `the codex judge is unavailable: "codex" was not found on PATH`, 9, "judge_unavailable", cause},
-		{"none available", apperrors.NewErrNoJudgeAvailable(`"codex" was not found on PATH`, "the sidecar is unavailable"), `no judge is available: codex: "codex" was not found on PATH; fallback: the sidecar is unavailable`, 9, "no_judge_available", nil},
-		{"failed", apperrors.NewErrJudgeFailed("codex", 1, "Not logged in"), "the codex judge failed (exit code 1): Not logged in", 9, "judge_failed", nil},
-		{"timed out", apperrors.NewErrJudgeTimedOut("codex", 10*time.Minute), "the codex judge did not answer within 10m0s", 9, "judge_timed_out", nil},
-		{"verdict invalid", apperrors.NewErrJudgeVerdictInvalid("core", "stop reason max_turns"), "the core judge gave no usable verdict: stop reason max_turns", 9, "judge_verdict_invalid", nil},
-		{"preparing", apperrors.NewErrPreparingJudge(cause), "could not prepare the judge folder: disk full", 1, "judge_prepare_failed", cause},
+		{"unavailable", verifyerrors.NewErrJudgeUnavailable("codex", `"codex" was not found on PATH`, cause), `the codex judge is unavailable: "codex" was not found on PATH`, 9, "judge_unavailable", cause},
+		{"none available", verifyerrors.NewErrNoJudgeAvailable(`"codex" was not found on PATH`, "the sidecar is unavailable"), `no judge is available: codex: "codex" was not found on PATH; fallback: the sidecar is unavailable`, 9, "no_judge_available", nil},
+		{"failed", verifyerrors.NewErrJudgeFailed("codex", 1, "Not logged in"), "the codex judge failed (exit code 1): Not logged in", 9, "judge_failed", nil},
+		{"timed out", verifyerrors.NewErrJudgeTimedOut("codex", 10*time.Minute), "the codex judge did not answer within 10m0s", 9, "judge_timed_out", nil},
+		{"verdict invalid", verifyerrors.NewErrJudgeVerdictInvalid("core", "stop reason max_turns"), "the core judge gave no usable verdict: stop reason max_turns", 9, "judge_verdict_invalid", nil},
+		{"preparing", verifyerrors.NewErrPreparingJudge(cause), "could not prepare the judge folder: disk full", 1, "judge_prepare_failed", cause},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
 			if testCase.err.Error() != testCase.expectedMessage {
 				t.Errorf("expected message %q, got %q", testCase.expectedMessage, testCase.err.Error())
 			}
-			if apperrors.ExitCodeFor(testCase.err) != testCase.expectedExit {
-				t.Errorf("expected exit %d, got %d", testCase.expectedExit, apperrors.ExitCodeFor(testCase.err))
+			if sharederrors.ExitCodeFor(testCase.err) != testCase.expectedExit {
+				t.Errorf("expected exit %d, got %d", testCase.expectedExit, sharederrors.ExitCodeFor(testCase.err))
 			}
-			errorCoder, isCoder := testCase.err.(apperrors.ErrorCoder)
+			errorCoder, isCoder := testCase.err.(sharederrors.ErrorCoder)
 			if !isCoder || errorCoder.ErrorCode() != testCase.expectedCode {
 				t.Errorf("expected error code %q", testCase.expectedCode)
 			}
@@ -51,7 +53,7 @@ func TestJudgeErrorsHaveMessagesExitCodesAndErrorCodes(t *testing.T) {
 	}
 
 	t.Run("unavailable keeps exec.ErrNotFound reachable (E54)", func(t *testing.T) {
-		err := apperrors.NewErrJudgeUnavailable("codex", "missing", &exec.Error{Name: "codex", Err: exec.ErrNotFound})
+		err := verifyerrors.NewErrJudgeUnavailable("codex", "missing", &exec.Error{Name: "codex", Err: exec.ErrNotFound})
 
 		if !errors.Is(err, exec.ErrNotFound) {
 			t.Errorf("expected errors.Is to reach exec.ErrNotFound")
@@ -127,7 +129,7 @@ func TestNewJudgeAdapterFromConfigPicksTheJudge(t *testing.T) {
 	t.Run("an unknown judge names FORGE_JUDGE", func(t *testing.T) {
 		_, err := adapters.NewJudgeAdapterFromConfig(codexJudgeConfigFor("gpt", ""), codexJudgeOkRunner(), nil, codexJudgeProfile())
 
-		var invalidInput *apperrors.ErrInvalidInput
+		var invalidInput *sharederrors.ErrInvalidInput
 		if !errors.As(err, &invalidInput) || invalidInput.Field != "FORGE_JUDGE" {
 			t.Errorf("expected ErrInvalidInput for FORGE_JUDGE, got %v", err)
 		}
@@ -136,7 +138,7 @@ func TestNewJudgeAdapterFromConfigPicksTheJudge(t *testing.T) {
 	t.Run("core with a nil core names core", func(t *testing.T) {
 		_, err := adapters.NewJudgeAdapterFromConfig(codexJudgeConfigFor("core", ""), codexJudgeOkRunner(), nil, codexJudgeProfile())
 
-		var invalidInput *apperrors.ErrInvalidInput
+		var invalidInput *sharederrors.ErrInvalidInput
 		if !errors.As(err, &invalidInput) || invalidInput.Field != "core" {
 			t.Errorf("expected ErrInvalidInput for core, got %v", err)
 		}
@@ -191,7 +193,7 @@ func TestCodexJudgeFallsBackToCoreWhenCodexIsMissing(t *testing.T) {
 
 		_, err := judge.Judge(context.Background(), codexJudgeValidRequest())
 
-		var unavailable *apperrors.ErrJudgeUnavailable
+		var unavailable *verifyerrors.ErrJudgeUnavailable
 		if !errors.As(err, &unavailable) {
 			t.Fatalf("expected ErrJudgeUnavailable, got %v", err)
 		}
@@ -234,16 +236,16 @@ func TestCodexJudgeFallsBackToCoreWhenCodexIsMissing(t *testing.T) {
 
 // T23 (R22, E33-E36, E45): exit 9 only when codex and the core are both missing; other core errors pass through.
 func TestNoJudgeAvailableWhenCodexAndCoreAreMissing(t *testing.T) {
-	sidecarUnavailable := apperrors.NewErrSidecarUnavailable("typescript", "node not found", nil)
+	sidecarUnavailable := sharederrors.NewErrSidecarUnavailable("typescript", "node not found", nil)
 	testCases := []struct {
 		name          string
-		core          adapters.CoreAdapter
+		core          coreadapters.CoreAdapter
 		expectNoJudge bool
 		expectedError error
 	}{
 		{name: "nil core", core: nil, expectNoJudge: true},
 		{name: "sidecar unavailable", core: &codexJudgeFakeCoreAdapter{RunError: sidecarUnavailable}, expectNoJudge: true},
-		{name: "sidecar crashed", core: &codexJudgeFakeCoreAdapter{RunError: apperrors.NewErrSidecarCrashed("typescript", 1, nil)}},
+		{name: "sidecar crashed", core: &codexJudgeFakeCoreAdapter{RunError: sharederrors.NewErrSidecarCrashed("typescript", 1, nil)}},
 		{name: "context cancelled", core: &codexJudgeFakeCoreAdapter{RunError: context.Canceled}, expectedError: context.Canceled},
 		{name: "bad verdict", core: &codexJudgeFakeCoreAdapter{Result: codexJudgeCompletedResult(`[1]`)}},
 	}
@@ -254,11 +256,11 @@ func TestNoJudgeAvailableWhenCodexAndCoreAreMissing(t *testing.T) {
 
 			result, err := judge.Judge(context.Background(), codexJudgeValidRequest())
 
-			var noJudge *apperrors.ErrNoJudgeAvailable
+			var noJudge *verifyerrors.ErrNoJudgeAvailable
 			if errors.As(err, &noJudge) != testCase.expectNoJudge || err == nil {
 				t.Fatalf("expected ErrNoJudgeAvailable=%v, got %v", testCase.expectNoJudge, err)
 			}
-			if testCase.expectNoJudge && (apperrors.ExitCodeFor(err) != 9 || noJudge.PrimaryReason == "" || (testCase.core != nil && noJudge.FallbackReason == "")) {
+			if testCase.expectNoJudge && (sharederrors.ExitCodeFor(err) != 9 || noJudge.PrimaryReason == "" || (testCase.core != nil && noJudge.FallbackReason == "")) {
 				t.Errorf("expected exit 9 naming both reasons, got %+v", noJudge)
 			}
 			if testCase.expectedError != nil && !errors.Is(err, testCase.expectedError) {
@@ -280,7 +282,7 @@ func TestInstalledCodexThatFailsDoesNotFallBack(t *testing.T) {
 
 	_, err := judge.Judge(context.Background(), codexJudgeValidRequest())
 
-	var failed *apperrors.ErrJudgeFailed
+	var failed *verifyerrors.ErrJudgeFailed
 	if !errors.As(err, &failed) || len(core.Requests) != 0 {
 		t.Errorf("expected ErrJudgeFailed and no core run, got %v, %d", err, len(core.Requests))
 	}

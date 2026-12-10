@@ -23,7 +23,7 @@ cleverness pull apart, readability wins, as long as the code stays safe (see "Pr
 - **Checks live elsewhere; the feature function only calls them.** Each check is one line in the feature
   function, and its body lives in its own home:
   input shape → `requests/` (`request.Validate()`) using `validators/`; business rules and if/else guards →
-  `<domain>_service_guards.go`; typed errors → `apperrors/<domain>_errors.go`; file reads and writes →
+  `<domain>_service_guards.go`; typed errors → `apperrors/<phase>errors/<domain>_errors.go`; file reads and writes →
   `repositories/`; printing → `mappers/` + `dtos/`. Edge cases are still handled, inside those helpers,
   so the feature function stays short.
 - **Don't scatter a feature across files.** A feature's service code is one file, `<domain>_service.go`,
@@ -41,18 +41,18 @@ The shape (names are illustrative; the spec's section 4 gives the real ones):
 
 ```go
 // PickVariant makes the picked design variant the project's spec.
-func (service *designService) PickVariant(ctx context.Context, request requests.PickVariantRequest) (models.DesignOutcome, error) {
+func (service *designService) PickVariant(ctx context.Context, request requests.PickVariantRequest) (designmodels.DesignOutcome, error) {
 	// 1. Check the input and that the design phase may run.
 	if err := request.Validate(); err != nil {
-		return models.DesignOutcome{}, err
+		return designmodels.DesignOutcome{}, err
 	}
 	if err := service.guardDesignCanBePicked(); err != nil {
-		return models.DesignOutcome{}, err
+		return designmodels.DesignOutcome{}, err
 	}
 	// 2. Load the variant the user picked.
 	variant, err := service.variantRepository.FindVariant(request.VariantID)
 	if err != nil {
-		return models.DesignOutcome{}, apperrors.NewErrLoadingVariant(request.VariantID, err)
+		return designmodels.DesignOutcome{}, designerrors.NewErrLoadingVariant(request.VariantID, err)
 	}
 	// 3. Save it as spec.yaml and record the gate.
 	// … one call per step, until the outcome is returned.

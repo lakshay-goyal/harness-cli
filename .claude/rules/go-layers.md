@@ -25,6 +25,15 @@ paths:
 | `cron` | pure schedule functions | I/O |
 | `lintrules` | one L0 rule per file implementing `lintrules.Rule` | I/O, logging |
 
+- Every layer is split into feature folders. `services/<phase>`, `apperrors/<phase>errors`, `repositories/<phase>repositories`,
+  `models/<phase>models`, `dtos/<phase>dtos`, `mappers/<phase>mappers` and `cli/<phase>commands` use the same phases:
+  `shared → intake → research → design → build → simulate → verify → deploy → monitor → pipeline → bench → adopt → execution`.
+  `adapters/<kind>adapters` is split by what it talks to (core, judge, scripted, deploy, prompter, process, web, event).
+- A service phase imports only phases **before** it in that chain (Go forbids import cycles; depguard
+  `services-<phase>-imports-only-earlier-phases` checks it). A helper two phases need goes in the earlier one, or in `shared`.
+- A command goes in `cli/<phase>commands`, where `<phase>` is the latest service phase it calls. Its constructor is
+  exported (`New<Action>Command`) because `internal/cli/root_command.go` registers it.
+- A model package imports only other model packages; a DTO package only other DTO packages.
 - A service depends on repository **interfaces**, given through its constructor.
 - A new domain's services are built in `internal/app/app.go` and its commands registered in `internal/cli/root_command.go`. In a wave program only the `wire-wave-N` spec edits those files (ADR 0006).
 - Services depend on adapter interfaces through constructors. Adapters return raw errors; the service wraps and logs them.

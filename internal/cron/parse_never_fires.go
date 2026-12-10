@@ -3,7 +3,7 @@ package cron
 import (
 	"fmt"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
 )
 
 // longestDaysInMonth is read-only: never change it. It lists the most days each month can have; February counts 29.
@@ -23,5 +23,5 @@ func guardScheduleCanFire(schedule Schedule) error {
 		}
 	}
 	reason := fmt.Sprintf("no selected month has the selected day of month %v", schedule.DaysOfMonth)
-	return apperrors.NewErrInvalidSchedule(schedule.Expression, FieldDayOfMonth, KindNeverFires, reason)
+	return sharederrors.NewErrInvalidSchedule(schedule.Expression, FieldDayOfMonth, KindNeverFires, reason)
 }

@@ -1,0 +1,115 @@
+package simulate
+
+import (
+	"encoding/json"
+	"reflect"
+	"testing"
+
+	"harness_cli/internal/models/verifymodels"
+)
+
+// faultPlanExampleJSON is the §4.2 example: BuildFaultPlan(1, 15) as written to sim/fault-plans/<run-id>.json.
+const faultPlanExampleJSON = `{
+  "schema_version": 1,
+  "seed": 1,
+  "faults": [
+    {
+      "kind": "429",
+      "probability": 0.2,
+      "retry_after_seconds": 30
+    },
+    {
+      "kind": "timeout",
+      "probability": 0.05,
+      "timeout_seconds": 20
+    },
+    {
+      "kind": "kill",
+      "fire": 2,
+      "call": 1
+    }
+  ]
+}
+`
+
+// faultPlanKillRule returns the kill rule of a plan and whether there is one.
+func faultPlanKillRule(plan verifymodels.FaultPlan) (verifymodels.FaultRule, bool) {
+	for _, rule := range plan.Faults {
+		if rule.Kind == verifymodels.FaultKindKill {
+			return rule, true
+		}
+	}
+	return verifymodels.FaultRule{}, false
+}
+
+// T05 (R12, R10; finder E14): the plan is pure and seeded: (1, 15) is the §4.2 example, the same input gives the
+// same plan, seed 16 kills fire 2 call 2, and boundary seeds keep fire and call in range.
+func TestBuildFaultPlanIsSeededAndPure(t *testing.T) {
+	firstPlan := BuildFaultPlan(1, 15)
+	secondPlan := BuildFaultPlan(1, 15)
+
+	encodedPlan, err := json.MarshalIndent(firstPlan, "", "  ")
+	if err != nil {
+		t.Fatalf("could not encode the plan: %v", err)
+	}
+	if string(encodedPlan)+"\n" != faultPlanExampleJSON {
+		t.Errorf("expected the §4.2 example:\n%s\ngot:\n%s", faultPlanExampleJSON, encodedPlan)
+	}
+	if !reflect.DeepEqual(firstPlan, secondPlan) {
+		t.Errorf("expected the same plan twice, got %+v and %+v", firstPlan, secondPlan)
+	}
+	if DefaultSimulationSeed != 1 {
+		t.Errorf("expected the default seed 1, got %d", DefaultSimulationSeed)
+	}
+
+	testCases := []struct {
+		name         string
+		seed         int64
+		plannedFires int
+		expectedFire int
+		expectedCall int
+	}{
+		{name: "seed 16 of 15", seed: 16, plannedFires: 15, expectedFire: 2, expectedCall: 2},
+		{name: "seed 0 of 15", seed: 0, plannedFires: 15, expectedFire: 1, expectedCall: 1},
+		{name: "seed 15 of 15", seed: 15, plannedFires: 15, expectedFire: 1, expectedCall: 2},
+		{name: "largest seed of 1", seed: 4294967295, plannedFires: 1, expectedFire: 1, expectedCall: 2},
+		{name: "largest seed of 2", seed: 4294967295, plannedFires: 2, expectedFire: 2, expectedCall: 2},
+		{name: "largest seed of 10000", seed: 4294967295, plannedFires: 10000, expectedFire: 7296, expectedCall: 1},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			plan := BuildFaultPlan(testCase.seed, testCase.plannedFires)
+
+			killRule, found := faultPlanKillRule(plan)
+			if !found {
+				t.Fatalf("expected a kill rule, got %+v", plan.Faults)
+			}
+			if killRule.Fire != testCase.expectedFire || killRule.Call != testCase.expectedCall {
+				t.Errorf("expected kill fire %d call %d, got fire %d call %d", testCase.expectedFire, testCase.expectedCall, killRule.Fire, killRule.Call)
+			}
+			if plan.Seed != testCase.seed || plan.SchemaVersion != verifymodels.CurrentSimulationSchemaVersion {
+				t.Errorf("expected seed %d and schema version 1, got %d and %d", testCase.seed, plan.Seed, plan.SchemaVersion)
+			}
+		})
+	}
+}
+
+// T06 (R12, E28; finder E13): with no planned fires (webhook trigger, no schedule) there is no kill rule and no
+// division by zero; the 429 and timeout rules stay.
+func TestBuildFaultPlanWithoutFiresHasNoKillRule(t *testing.T) {
+	plan := BuildFaultPlan(42, 0)
+
+	if _, found := faultPlanKillRule(plan); found {
+		t.Errorf("expected no kill rule with 0 planned fires, got %+v", plan.Faults)
+	}
+	expectedFaults := []verifymodels.FaultRule{
+		{Kind: verifymodels.FaultKindTooManyRequests, Probability: 0.2, RetryAfterSeconds: 30},
+		{Kind: verifymodels.FaultKindTimeout, Probability: 0.05, TimeoutSeconds: 20},
+	}
+	if !reflect.DeepEqual(plan.Faults, expectedFaults) {
+		t.Errorf("expected only the 429 and timeout rules, got %+v", plan.Faults)
+	}
+	if plan.Seed != 42 {
+		t.Errorf("expected seed 42, got %d", plan.Seed)
+	}
+}

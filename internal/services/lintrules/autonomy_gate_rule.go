@@ -3,7 +3,8 @@ package lintrules
 import (
 	"fmt"
 
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/models/intakemodels"
 )
 
 // AutonomyGateRuleID is the id of the rule that checks human gates against the autonomy level.
@@ -30,42 +31,42 @@ func (rule autonomyGateRule) Title() string { return autonomyGateRuleTitle }
 
 // Check reads the autonomy level from the intent and runs the check that level needs.
 // Without a known level it fails closed with one error (R04).
-func (rule autonomyGateRule) Check(input LintInput) []models.LintFinding {
+func (rule autonomyGateRule) Check(input LintInput) []designmodels.LintFinding {
 	// 1. The autonomy level must be known.
 	if input.Intent == nil {
 		message := "cannot check human gates: intent.yaml is missing, so the autonomy level is unknown"
-		return []models.LintFinding{newAutonomyGateError("", "intent", message)}
+		return []designmodels.LintFinding{newAutonomyGateError("", "intent", message)}
 	}
 	autonomy := input.Intent.Autonomy
 
 	// 2. Each level has its own check.
 	switch autonomy {
-	case models.AutonomyDraftOnly:
+	case intakemodels.AutonomyDraftOnly:
 		return checkDraftOnlyWrites(input.Spec)
-	case models.AutonomyApproveEach, models.AutonomyApproveFirstRuns:
+	case intakemodels.AutonomyApproveEach, intakemodels.AutonomyApproveFirstRuns:
 		return checkGatedWrites(input.Spec, string(autonomy))
-	case models.AutonomyAutomatic:
+	case intakemodels.AutonomyAutomatic:
 		return checkFinancialActions(input.Intent.IrreversibleActions)
 	}
 
 	// 3. Any other value is not a level.
 	message := fmt.Sprintf("cannot check human gates: autonomy %s is not L0, L1, L2 or L3", DisplayName(string(autonomy)))
-	return []models.LintFinding{newAutonomyGateError("", "intent.autonomy", message)}
+	return []designmodels.LintFinding{newAutonomyGateError("", "intent.autonomy", message)}
 }
 
 // newAutonomyGateError builds one L0-04 error finding.
-func newAutonomyGateError(nodeID string, path string, message string) models.LintFinding {
-	return newLintFinding(AutonomyGateRuleID, models.LintSeverityError, nodeID, path, message)
+func newAutonomyGateError(nodeID string, path string, message string) designmodels.LintFinding {
+	return newLintFinding(AutonomyGateRuleID, designmodels.LintSeverityError, nodeID, path, message)
 }
 
 // checkDraftOnlyWrites reports every external write, because L0 is draft-only (R05).
-func checkDraftOnlyWrites(spec *models.WorkflowSpec) []models.LintFinding {
+func checkDraftOnlyWrites(spec *designmodels.WorkflowSpec) []designmodels.LintFinding {
 	if spec == nil {
 		return nil
 	}
 	graph := buildSpecGraph(spec)
 
-	var findings []models.LintFinding
+	var findings []designmodels.LintFinding
 	for _, index := range externalWriteReportIndexes(spec, graph) {
 		nodeID := spec.Nodes[index].ID
 		message := fmt.Sprintf("autonomy L0 is draft-only, but %s makes an external write", DisplayName(nodeID))
@@ -76,14 +77,14 @@ func checkDraftOnlyWrites(spec *models.WorkflowSpec) []models.LintFinding {
 
 // checkGatedWrites reports every external write that some path from a start node reaches without
 // passing a human node (R06).
-func checkGatedWrites(spec *models.WorkflowSpec, autonomy string) []models.LintFinding {
+func checkGatedWrites(spec *designmodels.WorkflowSpec, autonomy string) []designmodels.LintFinding {
 	if spec == nil {
 		return nil
 	}
 	graph := buildSpecGraph(spec)
 	ungated := ungatedNodes(spec, graph)
 
-	var findings []models.LintFinding
+	var findings []designmodels.LintFinding
 	for _, index := range externalWriteReportIndexes(spec, graph) {
 		nodeID := spec.Nodes[index].ID
 		if isGatedWrite(spec, graph, ungated, nodeID) {
@@ -99,7 +100,7 @@ func checkGatedWrites(spec *models.WorkflowSpec, autonomy string) []models.LintF
 // human node. It fails closed in two cases: a blank id has no edges, so nothing gates it; and when the
 // first node with the id is a human node while a later copy is the write, the walk cannot tell the copies
 // apart, so the write counts as ungated.
-func isGatedWrite(spec *models.WorkflowSpec, graph specGraph, ungated map[string]bool, nodeID string) bool {
+func isGatedWrite(spec *designmodels.WorkflowSpec, graph specGraph, ungated map[string]bool, nodeID string) bool {
 	if isBlank(nodeID) || isHumanNode(spec, graph, nodeID) {
 		return false
 	}
@@ -107,8 +108,8 @@ func isGatedWrite(spec *models.WorkflowSpec, graph specGraph, ungated map[string
 }
 
 // checkFinancialActions reports every irreversible financial action, because L3 is not allowed with one (R07).
-func checkFinancialActions(actions []models.IrreversibleAction) []models.LintFinding {
-	var findings []models.LintFinding
+func checkFinancialActions(actions []intakemodels.IrreversibleAction) []designmodels.LintFinding {
+	var findings []designmodels.LintFinding
 	for index, action := range actions {
 		if !action.Financial {
 			continue
@@ -122,11 +123,11 @@ func checkFinancialActions(actions []models.IrreversibleAction) []models.LintFin
 
 // externalWriteReportIndexes returns, in node order, the index to report for each external write that is not
 // a human node. A node id is reported once, at the first index of that id; a blank id at its own index.
-func externalWriteReportIndexes(spec *models.WorkflowSpec, graph specGraph) []int {
+func externalWriteReportIndexes(spec *designmodels.WorkflowSpec, graph specGraph) []int {
 	var reportIndexes []int
 	reportedIDs := map[string]bool{}
 	for index, node := range spec.Nodes {
-		if node.Effects != models.NodeEffectExternalWrite || node.Kind == models.NodeKindHuman {
+		if node.Effects != designmodels.NodeEffectExternalWrite || node.Kind == designmodels.NodeKindHuman {
 			continue
 		}
 		if isBlank(node.ID) {
@@ -144,7 +145,7 @@ func externalWriteReportIndexes(spec *models.WorkflowSpec, graph specGraph) []in
 
 // ungatedNodes returns the ids that a walk along edges reaches from a start node without entering a human node.
 // A human start node is never walked from, so it gates everything after it (D04, D06).
-func ungatedNodes(spec *models.WorkflowSpec, graph specGraph) map[string]bool {
+func ungatedNodes(spec *designmodels.WorkflowSpec, graph specGraph) map[string]bool {
 	reached := map[string]bool{}
 	queue := []string{}
 	for _, startNodeID := range gateStartNodes(spec, graph) {
@@ -170,7 +171,7 @@ func ungatedNodes(spec *models.WorkflowSpec, graph specGraph) map[string]bool {
 
 // gateStartNodes returns, in node order, the ids with no incoming edge. When every node has one (a cycle),
 // every id is a start, so the check fails closed (D06).
-func gateStartNodes(spec *models.WorkflowSpec, graph specGraph) []string {
+func gateStartNodes(spec *designmodels.WorkflowSpec, graph specGraph) []string {
 	var startNodeIDs []string
 	var allNodeIDs []string
 	for index, node := range spec.Nodes {
@@ -189,6 +190,6 @@ func gateStartNodes(spec *models.WorkflowSpec, graph specGraph) []string {
 }
 
 // isHumanNode reports whether the node the graph uses for this id is a human node.
-func isHumanNode(spec *models.WorkflowSpec, graph specGraph, nodeID string) bool {
-	return spec.Nodes[graph.nodeIndex[nodeID]].Kind == models.NodeKindHuman
+func isHumanNode(spec *designmodels.WorkflowSpec, graph specGraph, nodeID string) bool {
+	return spec.Nodes[graph.nodeIndex[nodeID]].Kind == designmodels.NodeKindHuman
 }

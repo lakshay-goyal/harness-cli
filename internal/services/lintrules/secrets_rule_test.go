@@ -5,7 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/testutil"
 )
 
@@ -21,27 +22,27 @@ type secretsRecordingFinder struct {
 }
 
 // FindLiteralSecrets records the text and reports no match.
-func (finder *secretsRecordingFinder) FindLiteralSecrets(text string) []models.SecretMatch {
+func (finder *secretsRecordingFinder) FindLiteralSecrets(text string) []sharedmodels.SecretMatch {
 	finder.scannedTexts = append(finder.scannedTexts, text)
 	return nil
 }
 
 // secretsFound is the expected L0-05 error for a literal secret found at path by the fake finder.
-func secretsFound(nodeID string, path string) models.LintFinding {
+func secretsFound(nodeID string, path string) designmodels.LintFinding {
 	message := path + " holds a literal secret (rule fake_rule); replace it with a secret reference such as $NAME"
-	return policyFinding(LiteralSecretsRuleID, models.LintSeverityError, nodeID, path, message)
+	return policyFinding(LiteralSecretsRuleID, designmodels.LintSeverityError, nodeID, path, message)
 }
 
 // secretsBadName is the expected L0-05 error for a secrets entry that is not an environment variable name.
-func secretsBadName(index string) models.LintFinding {
+func secretsBadName(index string) designmodels.LintFinding {
 	path := "secrets[" + index + "]"
 	message := path + " is not an environment variable name; keep the secret outside the spec and list only its name"
-	return policyFinding(LiteralSecretsRuleID, models.LintSeverityError, "", path, message)
+	return policyFinding(LiteralSecretsRuleID, designmodels.LintSeverityError, "", path, message)
 }
 
 // secretsSortedByPath returns a copy of the findings sorted by path, for checks that do not pin the order.
-func secretsSortedByPath(findings []models.LintFinding) []models.LintFinding {
-	sortedFindings := append([]models.LintFinding{}, findings...)
+func secretsSortedByPath(findings []designmodels.LintFinding) []designmodels.LintFinding {
+	sortedFindings := append([]designmodels.LintFinding{}, findings...)
 	sort.SliceStable(sortedFindings, func(first, second int) bool {
 		return sortedFindings[first].Path < sortedFindings[second].Path
 	})
@@ -49,7 +50,7 @@ func secretsSortedByPath(findings []models.LintFinding) []models.LintFinding {
 }
 
 // secretsAssertNoMessageHolds fails the test when any message contains the text.
-func secretsAssertNoMessageHolds(t *testing.T, findings []models.LintFinding, text string) {
+func secretsAssertNoMessageHolds(t *testing.T, findings []designmodels.LintFinding, text string) {
 	t.Helper()
 
 	for _, finding := range findings {
@@ -81,8 +82,8 @@ func TestLiteralSecretsRuleFailsClosedWithoutAFinder(t *testing.T) {
 	if rule.Title() != "no-literal-secrets" {
 		t.Errorf("expected title no-literal-secrets, got %q", rule.Title())
 	}
-	policyAssertFindings(t, []models.LintFinding{
-		policyFinding(LiteralSecretsRuleID, models.LintSeverityError, "", "spec", "cannot check for literal secrets: no secret scanner is configured"),
+	policyAssertFindings(t, []designmodels.LintFinding{
+		policyFinding(LiteralSecretsRuleID, designmodels.LintSeverityError, "", "spec", "cannot check for literal secrets: no secret scanner is configured"),
 	}, findings)
 }
 
@@ -90,7 +91,7 @@ func TestLiteralSecretsRuleFailsClosedWithoutAFinder(t *testing.T) {
 func TestLiteralSecretsRuleRejectsSecretsEntriesThatAreNotNames(t *testing.T) {
 	seededFindings := NewLiteralSecretsRule(substringSecretFinder{marker: "sk-ant-"}).Check(policyTestInput(t, "lint_l0_05_literal_secret.yaml"))
 
-	policyAssertFindings(t, []models.LintFinding{secretsBadName("2")}, seededFindings)
+	policyAssertFindings(t, []designmodels.LintFinding{secretsBadName("2")}, seededFindings)
 	secretsAssertNoMessageHolds(t, seededFindings, "sk-ant")
 
 	badNames := []struct {
@@ -107,12 +108,12 @@ func TestLiteralSecretsRuleRejectsSecretsEntriesThatAreNotNames(t *testing.T) {
 	for _, testCase := range badNames {
 		t.Run(testCase.name, func(t *testing.T) {
 			finder := &secretsRecordingFinder{}
-			spec := policyInlineSpec([]models.SpecNode{{ID: "work", Kind: models.NodeKindAction}}, nil)
+			spec := policyInlineSpec([]designmodels.SpecNode{{ID: "work", Kind: designmodels.NodeKindAction}}, nil)
 			spec.Secrets = []string{testCase.entry}
 
 			findings := policyCheckWithoutPanic(t, NewLiteralSecretsRule(finder), LintInput{Spec: spec})
 
-			policyAssertFindings(t, []models.LintFinding{secretsBadName("0")}, findings)
+			policyAssertFindings(t, []designmodels.LintFinding{secretsBadName("0")}, findings)
 			secretsAssertNoMessageHolds(t, findings, testCase.entry)
 			for _, scannedText := range finder.scannedTexts {
 				if scannedText == testCase.entry && testCase.entry != "" {
@@ -139,7 +140,7 @@ func TestLiteralSecretsRuleScansEveryTextFieldOncePerPath(t *testing.T) {
 
 	findings := policyCheckWithoutPanic(t, NewLiteralSecretsRule(substringSecretFinder{marker: secretsMarker}), input)
 
-	policyAssertFindings(t, []models.LintFinding{
+	policyAssertFindings(t, []designmodels.LintFinding{
 		secretsFound("", "schemas.PostRow.properties.text.description"),
 		secretsFound("draft", "nodes[1].prompt"),
 		secretsFound("approve", "nodes[3].human.channel"),
@@ -157,12 +158,12 @@ func TestLiteralSecretsRuleScansEveryTextFieldOncePerPath(t *testing.T) {
 
 // T29 (R09, R10, D09; finder EC21): a valid name that looks like a key is scanned; a bad name is not, so no path has two findings.
 func TestLiteralSecretsRuleScansValidSecretNamesButNeverBadOnes(t *testing.T) {
-	spec := policyInlineSpec([]models.SpecNode{{ID: "work", Kind: models.NodeKindAction}}, nil)
+	spec := policyInlineSpec([]designmodels.SpecNode{{ID: "work", Kind: designmodels.NodeKindAction}}, nil)
 	spec.Secrets = []string{"sk_ant_abc", "sk-ant-bad"}
 
 	findings := policyCheckWithoutPanic(t, NewLiteralSecretsRule(substringSecretFinder{marker: "ant"}), LintInput{Spec: spec})
 
-	policyAssertFindings(t, []models.LintFinding{
+	policyAssertFindings(t, []designmodels.LintFinding{
 		secretsFound("", "secrets[0]"),
 		secretsBadName("1"),
 	}, secretsSortedByPath(findings))
@@ -172,45 +173,45 @@ func TestLiteralSecretsRuleScansValidSecretNamesButNeverBadOnes(t *testing.T) {
 
 // T30 (R10; finder EC23): every §4.4 path, in §4.4 order, with map names sorted and nested schemas walked.
 func TestLiteralSecretsRuleReportsEveryPathInTheDocumentedOrder(t *testing.T) {
-	innerSchema := models.JSONSchemaSubset{Type: "string", Description: secretsMarker}
-	itemSchema := models.JSONSchemaSubset{Type: "string", Description: secretsMarker}
-	spec := &models.WorkflowSpec{
-		Version: models.CurrentWorkflowSpecVersion,
+	innerSchema := designmodels.JSONSchemaSubset{Type: "string", Description: secretsMarker}
+	itemSchema := designmodels.JSONSchemaSubset{Type: "string", Description: secretsMarker}
+	spec := &designmodels.WorkflowSpec{
+		Version: designmodels.CurrentWorkflowSpecVersion,
 		ID:      secretsMarked("spec"),
 		Intent:  secretsMarked("intent"),
-		Trigger: models.SpecTrigger{Type: models.SpecTriggerSchedule, Cron: secretsMarker, Every: secretsMarker, Timezone: secretsMarker},
-		Schemas: map[string]models.JSONSchemaSubset{
+		Trigger: designmodels.SpecTrigger{Type: designmodels.SpecTriggerSchedule, Cron: secretsMarker, Every: secretsMarker, Timezone: secretsMarker},
+		Schemas: map[string]designmodels.JSONSchemaSubset{
 			"Zeta": {Type: "string", Description: secretsMarker},
 			"Alpha": {
 				Type:        "object",
 				Description: secretsMarker,
-				Properties: map[string]models.JSONSchemaSubset{
-					"outer": {Type: "object", Properties: map[string]models.JSONSchemaSubset{"inner": innerSchema}},
+				Properties: map[string]designmodels.JSONSchemaSubset{
+					"outer": {Type: "object", Properties: map[string]designmodels.JSONSchemaSubset{"inner": innerSchema}},
 					"b":     {Type: "string", Enum: secretsMarkedList()},
 				},
 				Items: &itemSchema,
 			},
 		},
 		Secrets: []string{"CLEAN_NAME", secretsMarker + "_NAME"},
-		OnError: &models.SpecErrorPolicy{Notify: secretsMarker},
-		Nodes: []models.SpecNode{
+		OnError: &designmodels.SpecErrorPolicy{Notify: secretsMarker},
+		Nodes: []designmodels.SpecNode{
 			{
 				ID:             "worker",
-				Kind:           models.NodeKindAgent,
+				Kind:           designmodels.NodeKindAgent,
 				Uses:           secretsMarked("uses"),
 				Model:          secretsMarked("model"),
 				Prompt:         secretsMarked("prompt"),
 				In:             map[string]string{"zulu": secretsMarker, "alpha": secretsMarker, "clean": "read.out"},
 				Rules:          secretsMarkedList(),
 				OnFail:         secretsMarked("on_fail"),
-				Human:          &models.HumanGate{When: secretsMarker, Channel: secretsMarker, Timeout: secretsMarker},
+				Human:          &designmodels.HumanGate{When: secretsMarker, Channel: secretsMarker, Timeout: secretsMarker},
 				IdempotencyKey: secretsMarker,
 				RateLimit:      secretsMarker,
 				Timeout:        secretsMarker,
 				Tools:          secretsMarkedList(),
 				DataEgress:     secretsMarkedList(),
 				Covers:         secretsMarkedList(),
-				Verify: models.NodeVerify{
+				Verify: designmodels.NodeVerify{
 					Fixtures:      secretsMarkedList(),
 					Assert:        secretsMarkedList(),
 					Evals:         secretsMarker,
@@ -219,7 +220,7 @@ func TestLiteralSecretsRuleReportsEveryPathInTheDocumentedOrder(t *testing.T) {
 					Mutants:       secretsMarkedList(),
 				},
 			},
-			{ID: "clean_node", Kind: models.NodeKindTransform},
+			{ID: "clean_node", Kind: designmodels.NodeKindTransform},
 		},
 	}
 	expectedPaths := []string{
@@ -235,7 +236,7 @@ func TestLiteralSecretsRuleReportsEveryPathInTheDocumentedOrder(t *testing.T) {
 		"nodes[0].data_egress[1]", "nodes[0].covers[1]", "nodes[0].verify.fixtures[1]", "nodes[0].verify.assert[1]",
 		"nodes[0].verify.eval_set", "nodes[0].verify.rubric", "nodes[0].verify.contract_tests[1]", "nodes[0].verify.mutants[1]",
 	}
-	var expected []models.LintFinding
+	var expected []designmodels.LintFinding
 	for _, path := range expectedPaths {
 		nodeID := ""
 		if strings.HasPrefix(path, "nodes[0]") {
@@ -252,15 +253,15 @@ func TestLiteralSecretsRuleReportsEveryPathInTheDocumentedOrder(t *testing.T) {
 // T31 (R10, R21; finder EC25): very long and non-ASCII text is scanned without trouble, and non-ASCII ids are quoted.
 func TestPolicyRulesHandleLongAndUnicodeText(t *testing.T) {
 	longPrompt := strings.Repeat("é", secretsLongTextRepeat) + secretsMarker
-	longSpec := policyInlineSpec([]models.SpecNode{{ID: "draft", Kind: models.NodeKindLLM, Prompt: longPrompt, DataEgress: []string{"api.anthropic.com"}}}, nil)
+	longSpec := policyInlineSpec([]designmodels.SpecNode{{ID: "draft", Kind: designmodels.NodeKindLLM, Prompt: longPrompt, DataEgress: []string{"api.anthropic.com"}}}, nil)
 	unicodeNode := policyProtectedWrite("nœud")
 	unicodeNode.Replay = ""
 
 	secretFindings := policyCheckWithoutPanic(t, NewLiteralSecretsRule(substringSecretFinder{marker: secretsMarker}), LintInput{Spec: longSpec})
-	writeFindings := policyCheckWithoutPanic(t, NewExternalWriteRule(), LintInput{Spec: policyInlineSpec([]models.SpecNode{unicodeNode}, nil), Now: testutil.FixedTime})
+	writeFindings := policyCheckWithoutPanic(t, NewExternalWriteRule(), LintInput{Spec: policyInlineSpec([]designmodels.SpecNode{unicodeNode}, nil), Now: testutil.FixedTime})
 
-	policyAssertFindings(t, []models.LintFinding{secretsFound("draft", "nodes[0].prompt")}, secretFindings)
-	policyAssertFindings(t, []models.LintFinding{
-		policyFinding(ExternalWriteRuleID, models.LintSeverityError, "nœud", "nodes[0].replay", `external write "nœud" does not declare replay (safe or unsafe)`),
+	policyAssertFindings(t, []designmodels.LintFinding{secretsFound("draft", "nodes[0].prompt")}, secretFindings)
+	policyAssertFindings(t, []designmodels.LintFinding{
+		policyFinding(ExternalWriteRuleID, designmodels.LintSeverityError, "nœud", "nodes[0].replay", `external write "nœud" does not declare replay (safe or unsafe)`),
 	}, writeFindings)
 }

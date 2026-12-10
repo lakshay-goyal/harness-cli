@@ -5,8 +5,9 @@ import (
 	"strings"
 	"testing"
 
-	"harness_cli/internal/models"
-	"harness_cli/internal/repositories"
+	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/models/sharedmodels"
+	"harness_cli/internal/repositories/designrepositories"
 	"harness_cli/internal/testutil"
 )
 
@@ -17,11 +18,11 @@ const policyTestSpecPath = "spec.yaml"
 const policyFakeSecretRule = "fake_rule"
 
 // loadPolicyTestSpec reads one S05 test-data spec through the real spec repository. Any error fails the test.
-func loadPolicyTestSpec(t *testing.T, fileName string) *models.WorkflowSpec {
+func loadPolicyTestSpec(t *testing.T, fileName string) *designmodels.WorkflowSpec {
 	t.Helper()
 
 	fileStore := testutil.NewMemoryStoreWithSpec(t, fileName, policyTestSpecPath)
-	spec, err := repositories.NewSpecRepository(fileStore).FindSpec(policyTestSpecPath)
+	spec, err := designrepositories.NewSpecRepository(fileStore).FindSpec(policyTestSpecPath)
 	if err != nil {
 		t.Fatalf("could not load spec test data %q: %v", fileName, err)
 	}
@@ -46,8 +47,8 @@ func policyTestInput(t *testing.T, fileName string) LintInput {
 type substringSecretFinder struct{ marker string }
 
 // FindLiteralSecrets returns one match per occurrence of the marker, in text order.
-func (finder substringSecretFinder) FindLiteralSecrets(text string) []models.SecretMatch {
-	var matches []models.SecretMatch
+func (finder substringSecretFinder) FindLiteralSecrets(text string) []sharedmodels.SecretMatch {
+	var matches []sharedmodels.SecretMatch
 	if finder.marker == "" {
 		return matches
 	}
@@ -59,19 +60,19 @@ func (finder substringSecretFinder) FindLiteralSecrets(text string) []models.Sec
 		}
 		start := searchFrom + offset
 		end := start + len(finder.marker)
-		matches = append(matches, models.SecretMatch{Rule: policyFakeSecretRule, Start: start, End: end})
+		matches = append(matches, sharedmodels.SecretMatch{Rule: policyFakeSecretRule, Start: start, End: end})
 		searchFrom = end
 	}
 }
 
 // policyFinding builds one expected finding.
-func policyFinding(ruleID string, severity string, nodeID string, path string, message string) models.LintFinding {
-	return models.LintFinding{RuleID: ruleID, Severity: severity, NodeID: nodeID, Path: path, Message: message}
+func policyFinding(ruleID string, severity string, nodeID string, path string, message string) designmodels.LintFinding {
+	return designmodels.LintFinding{RuleID: ruleID, Severity: severity, NodeID: nodeID, Path: path, Message: message}
 }
 
 // policyAssertFindings fails the test when the findings are not exactly the expected ones, in the same order.
 // A nil and an empty list count as the same.
-func policyAssertFindings(t *testing.T, expected []models.LintFinding, actual []models.LintFinding) {
+func policyAssertFindings(t *testing.T, expected []designmodels.LintFinding, actual []designmodels.LintFinding) {
 	t.Helper()
 
 	if len(expected) == 0 && len(actual) == 0 {
@@ -83,7 +84,7 @@ func policyAssertFindings(t *testing.T, expected []models.LintFinding, actual []
 }
 
 // policyCheckWithoutPanic runs the rule and turns a panic into a test failure instead of a crash.
-func policyCheckWithoutPanic(t *testing.T, rule Rule, input LintInput) (findings []models.LintFinding) {
+func policyCheckWithoutPanic(t *testing.T, rule Rule, input LintInput) (findings []designmodels.LintFinding) {
 	t.Helper()
 
 	defer func() {
@@ -107,26 +108,26 @@ func policyAllRules(finder LiteralSecretFinder) []Rule {
 }
 
 // policyInlineSpec builds a spec with a manual trigger, the given nodes and edges, and nothing else.
-func policyInlineSpec(nodes []models.SpecNode, edges [][2]string) *models.WorkflowSpec {
-	return &models.WorkflowSpec{
-		Version: models.CurrentWorkflowSpecVersion,
+func policyInlineSpec(nodes []designmodels.SpecNode, edges [][2]string) *designmodels.WorkflowSpec {
+	return &designmodels.WorkflowSpec{
+		Version: designmodels.CurrentWorkflowSpecVersion,
 		ID:      "policy-test",
-		Trigger: models.SpecTrigger{Type: models.SpecTriggerManual},
+		Trigger: designmodels.SpecTrigger{Type: designmodels.SpecTriggerManual},
 		Nodes:   nodes,
 		Edges:   edges,
 	}
 }
 
 // policyProtectedWrite returns an external write node that has a stable key, a replay value and a retry block.
-func policyProtectedWrite(nodeID string) models.SpecNode {
-	return models.SpecNode{
+func policyProtectedWrite(nodeID string) designmodels.SpecNode {
+	return designmodels.SpecNode{
 		ID:             nodeID,
-		Kind:           models.NodeKindAction,
+		Kind:           designmodels.NodeKindAction,
 		Uses:           "mcp:x/create_post",
-		Effects:        models.NodeEffectExternalWrite,
+		Effects:        designmodels.NodeEffectExternalWrite,
 		IdempotencyKey: "sha256(next_post.out.row_id)",
-		Replay:         models.NodeReplayUnsafe,
-		Retry:          &models.RetryPolicy{On: []string{"429"}, Max: 3, Backoff: models.RetryBackoffExponential},
+		Replay:         designmodels.NodeReplayUnsafe,
+		Retry:          &designmodels.RetryPolicy{On: []string{"429"}, Max: 3, Backoff: designmodels.RetryBackoffExponential},
 		DataEgress:     []string{"api.x.com"},
 	}
 }

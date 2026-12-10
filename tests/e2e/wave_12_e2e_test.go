@@ -14,9 +14,19 @@ import (
 	"testing"
 	"time"
 
-	"harness_cli/internal/models"
-	"harness_cli/internal/repositories"
-	"harness_cli/internal/services"
+	"harness_cli/internal/models/deploymodels"
+	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/models/intakemodels"
+	"harness_cli/internal/models/researchmodels"
+	"harness_cli/internal/models/sharedmodels"
+	"harness_cli/internal/models/verifymodels"
+	"harness_cli/internal/repositories/benchrepositories"
+	"harness_cli/internal/repositories/deployrepositories"
+	"harness_cli/internal/repositories/designrepositories"
+	"harness_cli/internal/repositories/intakerepositories"
+	"harness_cli/internal/repositories/sharedrepositories"
+	"harness_cli/internal/repositories/verifyrepositories"
+	"harness_cli/internal/services/design"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
 )
@@ -53,7 +63,7 @@ func waveTwelveWriteSpec(t *testing.T, workingDirectory string, relativePath str
 	}
 	writeForgeFile(t, workingDirectory, relativePath, specBytes)
 	forgeFileStore := storage.NewLocalFileStore(filepath.Join(workingDirectory, ".forge"))
-	specService := services.NewSpecService(repositories.NewSpecRepository(forgeFileStore), testutil.DiscardLogger())
+	specService := design.NewSpecService(designrepositories.NewSpecRepository(forgeFileStore), testutil.DiscardLogger())
 	spec, err := specService.GetSpec(relativePath)
 	if err != nil {
 		t.Fatalf("could not load the spec: %v", err)
@@ -76,28 +86,28 @@ func waveTwelveSeedNorthStarFolder(t *testing.T, projectDirectory string, deploy
 	now := time.Now().UTC()
 	forgeFileStore := storage.NewLocalFileStore(filepath.Join(projectDirectory, ".forge"))
 	specHash := strings.Repeat("ab", 32)
-	state := &models.ProjectState{SchemaVersion: models.CurrentProjectStateSchemaVersion, Name: filepath.Base(projectDirectory),
-		Goal: "goal", Phase: models.PhaseMonitor, Phases: map[models.ProjectPhase]models.PhaseRecord{},
-		Gates: []models.GateRecord{{Gate: models.GateSimulationAccepted, Decision: models.GateDecisionApproved,
-			DecidedBy: models.GateDeciderUser, DecidedAt: now.Add(-30 * 24 * time.Hour)}},
+	state := &sharedmodels.ProjectState{SchemaVersion: sharedmodels.CurrentProjectStateSchemaVersion, Name: filepath.Base(projectDirectory),
+		Goal: "goal", Phase: sharedmodels.PhaseMonitor, Phases: map[sharedmodels.ProjectPhase]sharedmodels.PhaseRecord{},
+		Gates: []sharedmodels.GateRecord{{Gate: sharedmodels.GateSimulationAccepted, Decision: sharedmodels.GateDecisionApproved,
+			DecidedBy: sharedmodels.GateDeciderUser, DecidedAt: now.Add(-30 * 24 * time.Hour)}},
 		CreatedAt: now.Add(-40 * 24 * time.Hour), UpdatedAt: now.Add(-30 * 24 * time.Hour)}
-	if err := repositories.NewProjectRepository(forgeFileStore).SaveProjectState(state); err != nil {
+	if err := sharedrepositories.NewProjectRepository(forgeFileStore).SaveProjectState(state); err != nil {
 		t.Fatalf("could not save the state: %v", err)
 	}
-	report := &models.VerifyReport{SchemaVersion: models.CurrentVerifyReportSchemaVersion, Workflow: "demo", SpecHash: specHash,
-		Verdict: models.VerdictPass, Layers: map[string]models.LayerResult{}, CreatedAt: now.Add(-25 * 24 * time.Hour)}
-	if _, err := repositories.NewReportRepository(forgeFileStore).SaveReport(report); err != nil {
+	report := &verifymodels.VerifyReport{SchemaVersion: verifymodels.CurrentVerifyReportSchemaVersion, Workflow: "demo", SpecHash: specHash,
+		Verdict: verifymodels.VerdictPass, Layers: map[string]verifymodels.LayerResult{}, CreatedAt: now.Add(-25 * 24 * time.Hour)}
+	if _, err := verifyrepositories.NewReportRepository(forgeFileStore).SaveReport(report); err != nil {
 		t.Fatalf("could not save the report: %v", err)
 	}
-	deployment := &models.Deployment{SchemaVersion: models.CurrentDeploymentSchemaVersion, Target: models.DeployTargetLocalCron,
-		Status: models.DeploymentStatusLive, SpecHash: specHash, DeployedAt: now.Add(-time.Duration(deployedDaysAgo) * 24 * time.Hour)}
-	if err := repositories.NewDeploymentRepository(forgeFileStore).SaveDeployment(deployment); err != nil {
+	deployment := &deploymodels.Deployment{SchemaVersion: deploymodels.CurrentDeploymentSchemaVersion, Target: deploymodels.DeployTargetLocalCron,
+		Status: deploymodels.DeploymentStatusLive, SpecHash: specHash, DeployedAt: now.Add(-time.Duration(deployedDaysAgo) * 24 * time.Hour)}
+	if err := deployrepositories.NewDeploymentRepository(forgeFileStore).SaveDeployment(deployment); err != nil {
 		t.Fatalf("could not save the deployment: %v", err)
 	}
 	waveTwelveSeedRuns(t, forgeFileStore, now, deployedDaysAgo, lastRunStatus)
-	label := models.AcceptanceLabel{SchemaVersion: models.CurrentAcceptanceLabelSchemaVersion, Session: 1, SampleID: "S01",
-		OutputID: "ledger:1", Kind: models.AcceptanceSampleKindRepresentative, Shown: "shown", Verdict: models.AcceptanceVerdictPass, Accepted: true}
-	if err := repositories.NewAcceptanceRepository(forgeFileStore).AppendAcceptanceLabels([]models.AcceptanceLabel{label}); err != nil {
+	label := verifymodels.AcceptanceLabel{SchemaVersion: verifymodels.CurrentAcceptanceLabelSchemaVersion, Session: 1, SampleID: "S01",
+		OutputID: "ledger:1", Kind: verifymodels.AcceptanceSampleKindRepresentative, Shown: "shown", Verdict: verifymodels.AcceptanceVerdictPass, Accepted: true}
+	if err := verifyrepositories.NewAcceptanceRepository(forgeFileStore).AppendAcceptanceLabels([]verifymodels.AcceptanceLabel{label}); err != nil {
 		t.Fatalf("could not save the labels: %v", err)
 	}
 }
@@ -106,18 +116,18 @@ func waveTwelveSeedNorthStarFolder(t *testing.T, projectDirectory string, deploy
 func waveTwelveSeedRuns(t *testing.T, forgeFileStore storage.FileStore, now time.Time, deployedDaysAgo int, lastRunStatus string) {
 	t.Helper()
 
-	runRepository := repositories.NewRunRepository(forgeFileStore)
+	runRepository := deployrepositories.NewRunRepository(forgeFileStore)
 	for dayNumber := 6; dayNumber >= 1; dayNumber-- {
 		if dayNumber > deployedDaysAgo {
 			continue
 		}
-		status := models.RunStatusSucceeded
+		status := deploymodels.RunStatusSucceeded
 		if dayNumber == 1 {
 			status = lastRunStatus
 		}
 		startedAt := now.Add(-time.Duration(dayNumber) * 24 * time.Hour)
-		entry := models.RunIndexEntry{SchemaVersion: models.CurrentRunIndexSchemaVersion, RunID: "run-0" + string(rune('0'+dayNumber)),
-			Status: status, Trigger: models.RunTriggerSchedule, StartedAt: startedAt, RecordedAt: startedAt}
+		entry := deploymodels.RunIndexEntry{SchemaVersion: deploymodels.CurrentRunIndexSchemaVersion, RunID: "run-0" + string(rune('0'+dayNumber)),
+			Status: status, Trigger: deploymodels.RunTriggerSchedule, StartedAt: startedAt, RecordedAt: startedAt}
 		if err := runRepository.AppendRunIndexEntry(entry); err != nil {
 			t.Fatalf("could not append a run: %v", err)
 		}
@@ -149,9 +159,9 @@ func TestNorthStarMetricOverThreeProjectFolders(t *testing.T) {
 	keptFolder := filepath.Join(workingDirectory, "kept")
 	notKeptFolder := filepath.Join(workingDirectory, "not-kept")
 	youngFolder := filepath.Join(workingDirectory, "young")
-	waveTwelveSeedNorthStarFolder(t, keptFolder, 20, models.RunStatusSucceeded)
-	waveTwelveSeedNorthStarFolder(t, notKeptFolder, 20, models.RunStatusFailed)
-	waveTwelveSeedNorthStarFolder(t, youngFolder, 3, models.RunStatusSucceeded)
+	waveTwelveSeedNorthStarFolder(t, keptFolder, 20, deploymodels.RunStatusSucceeded)
+	waveTwelveSeedNorthStarFolder(t, notKeptFolder, 20, deploymodels.RunStatusFailed)
+	waveTwelveSeedNorthStarFolder(t, youngFolder, 3, deploymodels.RunStatusSucceeded)
 	environment := forgeEnvironment(workingDirectory, "FORGE_PROJECT_DIR="+workingDirectory)
 	before := waveTwelveFileBytes(t, workingDirectory)
 
@@ -194,7 +204,7 @@ func waveTwelveExecWithAblation(t *testing.T, ablation string) (string, []string
 	t.Helper()
 
 	workspaceDirectory, layoutEnvironment := prepareBenchChildLayout(t, t.TempDir(), "job-search-agent")
-	markerPath := filepath.Join(workspaceDirectory, repositories.BenchWorkspaceMarkerFileName)
+	markerPath := filepath.Join(workspaceDirectory, benchrepositories.BenchWorkspaceMarkerFileName)
 	if err := os.WriteFile(markerPath, []byte("job-search-agent\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -229,14 +239,14 @@ func TestExecNoResearchRunsToSimulate(t *testing.T) {
 func waveTwelveRequireEmptyResearch(t *testing.T, researchDirectory string) {
 	t.Helper()
 
-	var reference models.ReferenceWorkflow
+	var reference researchmodels.ReferenceWorkflow
 	if err := json.Unmarshal(waveTwelveReadFileOrFail(t, filepath.Join(researchDirectory, "reference.json")), &reference); err != nil {
 		t.Fatalf("reference.json is not a reference workflow: %v", err)
 	}
 	if len(reference.Steps) != 0 {
 		t.Errorf("expected no reference steps, got %v", reference.Steps)
 	}
-	var gapList models.GapList
+	var gapList researchmodels.GapList
 	if err := json.Unmarshal(waveTwelveReadFileOrFail(t, filepath.Join(researchDirectory, "gaps.json")), &gapList); err != nil {
 		t.Fatalf("gaps.json is not a gap list: %v", err)
 	}
@@ -255,7 +265,7 @@ func TestExecL1OnlyRunsToSimulate(t *testing.T) {
 	workingDirectory, environment := waveTwelveExecWithAblation(t, "l1-only")
 
 	report := waveSevenLatestReport(t, workingDirectory)
-	if _, hasLayerThree := report.Layers[models.LayerL3]; hasLayerThree || len(report.Layers) != 2 {
+	if _, hasLayerThree := report.Layers[verifymodels.LayerL3]; hasLayerThree || len(report.Layers) != 2 {
 		t.Errorf("expected the report to hold the layers L0 and L1 only, got %v", report.Layers)
 	}
 	if auditText := waveFiveAuditText(t, workingDirectory); !strings.Contains(auditText, "ablated (l1-only)") {
@@ -493,14 +503,14 @@ func waveTwelveReplaceIntentGoal(t *testing.T, workingDirectory string, goal str
 func waveTwelveAddContributionEvidence(t *testing.T, workingDirectory string) {
 	t.Helper()
 
-	intentRepository := repositories.NewIntentRepository(storage.NewLocalFileStore(filepath.Join(workingDirectory, ".forge")))
+	intentRepository := intakerepositories.NewIntentRepository(storage.NewLocalFileStore(filepath.Join(workingDirectory, ".forge")))
 	intent, err := intentRepository.FindIntent()
 	if err != nil {
 		t.Fatalf("could not load the intent: %v", err)
 	}
 	intent.Constraints = append(intent.Constraints, "Never post more than three times a day")
 	intent.SuccessCriteria[0].Text = "at most 3 per weekday"
-	intent.SuccessCriteria[0].Check = models.CriterionCheckSimulatedClock
+	intent.SuccessCriteria[0].Check = intakemodels.CriterionCheckSimulatedClock
 	if err := intentRepository.SaveIntent(intent); err != nil {
 		t.Fatalf("could not save the intent: %v", err)
 	}
@@ -731,7 +741,7 @@ func TestDesignShowsDataHandlingAndRecordsThePickedVariant(t *testing.T) {
 	}
 	record := string(readForgeFile(t, workingDirectory, "data_handling.json"))
 	forgeFileStore := storage.NewLocalFileStore(filepath.Join(workingDirectory, ".forge"))
-	specService := services.NewSpecService(repositories.NewSpecRepository(forgeFileStore), testutil.DiscardLogger())
+	specService := design.NewSpecService(designrepositories.NewSpecRepository(forgeFileStore), testutil.DiscardLogger())
 	spec, err := specService.GetSpec("spec.yaml")
 	if err != nil {
 		t.Fatalf("could not load the picked spec: %v", err)
@@ -1140,8 +1150,8 @@ func waveTwelveSeedPassedReport(t *testing.T, workingDirectory string) {
 	t.Helper()
 
 	forgeFileStore := storage.NewLocalFileStore(filepath.Join(workingDirectory, ".forge"))
-	specService := services.NewSpecService(repositories.NewSpecRepository(forgeFileStore), testutil.DiscardLogger())
-	spec, err := specService.GetSpec(models.DefaultSpecPath)
+	specService := design.NewSpecService(designrepositories.NewSpecRepository(forgeFileStore), testutil.DiscardLogger())
+	spec, err := specService.GetSpec(designmodels.DefaultSpecPath)
 	if err != nil {
 		t.Fatalf("could not load the spec: %v", err)
 	}
@@ -1149,9 +1159,9 @@ func waveTwelveSeedPassedReport(t *testing.T, workingDirectory string) {
 	if err != nil {
 		t.Fatalf("could not hash the spec: %v", err)
 	}
-	report := &models.VerifyReport{SchemaVersion: models.CurrentVerifyReportSchemaVersion, Workflow: spec.ID,
-		SpecHash: specHash, Verdict: models.VerdictPass, Layers: map[string]models.LayerResult{}, CreatedAt: time.Now().UTC()}
-	if _, err := repositories.NewReportRepository(forgeFileStore).SaveReport(report); err != nil {
+	report := &verifymodels.VerifyReport{SchemaVersion: verifymodels.CurrentVerifyReportSchemaVersion, Workflow: spec.ID,
+		SpecHash: specHash, Verdict: verifymodels.VerdictPass, Layers: map[string]verifymodels.LayerResult{}, CreatedAt: time.Now().UTC()}
+	if _, err := verifyrepositories.NewReportRepository(forgeFileStore).SaveReport(report); err != nil {
 		t.Fatalf("could not save the report: %v", err)
 	}
 }

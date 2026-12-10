@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
 )
 
 // Fixed paths the sidecar config tests use instead of the real binary and folder.
@@ -103,15 +103,15 @@ func TestLoadSidecarConfigRejectsBadTimeout(t *testing.T) {
 
 			_, err := loadSidecarConfigWith(executableAt(testExecutablePath), noFolders, testWorkingDirectory)
 
-			var invalidInputError *apperrors.ErrInvalidInput
+			var invalidInputError *sharederrors.ErrInvalidInput
 			if !errors.As(err, &invalidInputError) {
 				t.Fatalf("expected ErrInvalidInput, got %v", err)
 			}
 			if invalidInputError.Field != "FORGE_SIDECAR_TIMEOUT" || invalidInputError.Reason != "must be a positive duration such as 30s" {
 				t.Errorf("expected FORGE_SIDECAR_TIMEOUT with S02's reason, got %q / %q", invalidInputError.Field, invalidInputError.Reason)
 			}
-			if apperrors.ExitCodeFor(err) != apperrors.ExitCodeInvalidInput {
-				t.Errorf("expected exit code 2, got %d", apperrors.ExitCodeFor(err))
+			if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeInvalidInput {
+				t.Errorf("expected exit code 2, got %d", sharederrors.ExitCodeFor(err))
 			}
 		})
 	}
@@ -180,7 +180,7 @@ func TestLoadSidecarConfigReturnsHomeUnknownWhenWorkingDirectoryLookupFails(t *t
 
 	sidecarConfig, err := loadSidecarConfigFrom(failingWorkingDirectoryLookup)
 
-	var homeUnknownError *apperrors.ErrSidecarHomeUnknown
+	var homeUnknownError *sharederrors.ErrSidecarHomeUnknown
 	if !errors.As(err, &homeUnknownError) {
 		t.Fatalf("expected ErrSidecarHomeUnknown, got %v (config %+v)", err, sidecarConfig)
 	}

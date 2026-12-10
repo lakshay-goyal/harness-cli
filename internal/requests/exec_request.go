@@ -4,8 +4,8 @@ import (
 	"fmt"
 	"strings"
 
-	"harness_cli/internal/apperrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/apperrors/sharederrors"
+	"harness_cli/internal/models/benchmodels"
 	"harness_cli/internal/validators"
 )
 
@@ -32,7 +32,7 @@ type ExecRequest struct {
 // Validate checks the shape of the request, rule by rule in the order of spec S72 §4.2.
 func (request ExecRequest) Validate() error {
 	if !request.JSON {
-		return apperrors.NewErrInvalidInput("json", "forge exec needs --json (it is the only output mode)")
+		return sharederrors.NewErrInvalidInput("json", "forge exec needs --json (it is the only output mode)")
 	}
 	if err := validators.RequireNotBlank("goal", request.Goal); err != nil {
 		return err
@@ -41,7 +41,7 @@ func (request ExecRequest) Validate() error {
 		return err
 	}
 	if request.AnswersPath != "" && request.PersonaPath != "" {
-		return apperrors.NewErrInvalidInput("answers", "use --answers or --persona, not both")
+		return sharederrors.NewErrInvalidInput("answers", "use --answers or --persona, not both")
 	}
 	if err := validateExecPath("answers", request.AnswersPath); err != nil {
 		return err
@@ -62,10 +62,10 @@ func (request ExecRequest) Validate() error {
 func validateExecPath(field string, path string) error {
 	if len(path) > maxExecPathLength {
 		reason := fmt.Sprintf("must be at most %d bytes", maxExecPathLength)
-		return apperrors.NewErrInvalidInput(field, reason)
+		return sharederrors.NewErrInvalidInput(field, reason)
 	}
 	if strings.Contains(path, "\x00") {
-		return apperrors.NewErrInvalidInput(field, "must not contain a NUL byte")
+		return sharederrors.NewErrInvalidInput(field, "must not contain a NUL byte")
 	}
 	return nil
 }
@@ -81,7 +81,7 @@ func validateExecStopAfter(stopAfter string) error {
 		}
 	}
 	reason := "must be one of " + strings.Join(ExecStopAfterPhases, ", ")
-	return apperrors.NewErrInvalidInput("stop-after", reason)
+	return sharederrors.NewErrInvalidInput("stop-after", reason)
 }
 
 // requireKnownAblation accepts a blank name or one that is exactly a name in models.Ablations (S75 R02).
@@ -91,12 +91,12 @@ func requireKnownAblation(field string, name string) error {
 		return nil
 	}
 	knownNames := []string{}
-	for _, ablation := range models.Ablations {
+	for _, ablation := range benchmodels.Ablations {
 		if name == ablation.Name {
 			return nil
 		}
 		knownNames = append(knownNames, ablation.Name)
 	}
 	reason := "must be one of " + strings.Join(knownNames, ", ")
-	return apperrors.NewErrInvalidInput(field, reason)
+	return sharederrors.NewErrInvalidInput(field, reason)
 }

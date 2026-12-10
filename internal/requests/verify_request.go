@@ -1,6 +1,6 @@
 package requests
 
-import "harness_cli/internal/apperrors"
+import "harness_cli/internal/apperrors/sharederrors"
 
 // MaxVerifySamples is the largest --k (matches S40 MaxEvalSamples).
 const MaxVerifySamples = 20
@@ -38,10 +38,10 @@ func (request VerifyRequest) Validate() error {
 // validateLayerAndNodeNames checks the shape of --layer and --node.
 func (request VerifyRequest) validateLayerAndNodeNames() error {
 	if request.TopLayer != "" && !isVerifyLayerName(request.TopLayer) {
-		return apperrors.NewErrInvalidInput("layer", "must be one of L0, L1, L2, L3, L4")
+		return sharederrors.NewErrInvalidInput("layer", "must be one of L0, L1, L2, L3, L4")
 	}
 	if request.NodeID != "" && !isNodeIdentifier(request.NodeID) {
-		return apperrors.NewErrInvalidInput("node", "must be a node id like draft_post")
+		return sharederrors.NewErrInvalidInput("node", "must be a node id like draft_post")
 	}
 	return nil
 }
@@ -49,10 +49,10 @@ func (request VerifyRequest) validateLayerAndNodeNames() error {
 // validateNodeCombinations checks that --node is not mixed with a layer above L1 or with a scoped re-verify.
 func (request VerifyRequest) validateNodeCombinations() error {
 	if request.NodeID != "" && request.TopLayer != "" && request.TopLayer != verifyLayerL1 {
-		return apperrors.NewErrInvalidInput("node", "--node runs layers L0 and L1 only")
+		return sharederrors.NewErrInvalidInput("node", "--node runs layers L0 and L1 only")
 	}
 	if request.NodeID != "" && len(request.ScopedNodeIDs) > 0 {
-		return apperrors.NewErrInvalidInput("node", "cannot be combined with a scoped re-verify")
+		return sharederrors.NewErrInvalidInput("node", "cannot be combined with a scoped re-verify")
 	}
 	return nil
 }
@@ -60,11 +60,11 @@ func (request VerifyRequest) validateNodeCombinations() error {
 // validateSamplesAndScope checks --k and the scoped node ids.
 func (request VerifyRequest) validateSamplesAndScope() error {
 	if request.K < 0 || request.K > MaxVerifySamples {
-		return apperrors.NewErrInvalidInput("k", "must be between 0 and 20")
+		return sharederrors.NewErrInvalidInput("k", "must be between 0 and 20")
 	}
 	for _, scopedNodeID := range request.ScopedNodeIDs {
 		if !isNodeIdentifier(scopedNodeID) {
-			return apperrors.NewErrInvalidInput("scoped_node_ids", "must be node ids like draft_post")
+			return sharederrors.NewErrInvalidInput("scoped_node_ids", "must be node ids like draft_post")
 		}
 	}
 	return nil

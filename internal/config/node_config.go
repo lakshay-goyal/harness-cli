@@ -5,7 +5,7 @@ import (
 	"strings"
 	"time"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
 )
 
 // NodeCommandEnvName names the variable that says which program runs generated TypeScript.
@@ -34,7 +34,7 @@ func LoadNodeConfig() (NodeConfig, error) {
 		return NodeConfig{Command: DefaultNodeCommand}, nil
 	}
 	if strings.ContainsAny(commandValue, "\x00\r\n") {
-		return NodeConfig{}, apperrors.NewErrInvalidInput(NodeCommandEnvName, nodeCommandLineBreakReason)
+		return NodeConfig{}, sharederrors.NewErrInvalidInput(NodeCommandEnvName, nodeCommandLineBreakReason)
 	}
 	return NodeConfig{Command: commandValue}, nil
 }

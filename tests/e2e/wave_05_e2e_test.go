@@ -15,9 +15,16 @@ import (
 
 	"harness_cli/internal/app"
 	"harness_cli/internal/config"
-	"harness_cli/internal/models"
-	"harness_cli/internal/repositories"
-	"harness_cli/internal/services"
+	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/models/intakemodels"
+	"harness_cli/internal/models/researchmodels"
+	"harness_cli/internal/models/sharedmodels"
+	"harness_cli/internal/repositories/designrepositories"
+	"harness_cli/internal/repositories/intakerepositories"
+	"harness_cli/internal/repositories/researchrepositories"
+	"harness_cli/internal/repositories/sharedrepositories"
+	"harness_cli/internal/services/intake"
+	"harness_cli/internal/services/shared"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
 )
@@ -74,14 +81,14 @@ func waveFiveSeedSignedXPostingProject(t *testing.T, workingDirectory string) {
 func waveFiveSaveSignedIntent(t *testing.T, forgeFileStore storage.FileStore) {
 	t.Helper()
 
-	intentRepository := repositories.NewIntentRepository(forgeFileStore)
-	intentService := services.NewIntentService(intentRepository, testutil.DiscardLogger())
+	intentRepository := intakerepositories.NewIntentRepository(forgeFileStore)
+	intentService := intake.NewIntentService(intentRepository, testutil.DiscardLogger())
 	intent := testutil.NewXPostingIntent()
 	contentHash, err := intentService.IntentHash(intent)
 	if err != nil {
 		t.Fatalf("could not hash the intent: %v", err)
 	}
-	intent.Signature = &models.IntentSignature{SignedBy: "user", SignedAt: time.Now().UTC(), ContentHash: contentHash}
+	intent.Signature = &intakemodels.IntentSignature{SignedBy: "user", SignedAt: time.Now().UTC(), ContentHash: contentHash}
 	if err := intentRepository.SaveIntent(intent); err != nil {
 		t.Fatalf("could not save the intent: %v", err)
 	}
@@ -99,7 +106,7 @@ func waveFiveSaveTodayClaims(t *testing.T, forgeFileStore storage.FileStore) {
 			claims[claimIndex].Sources[sourceIndex].Published = today
 		}
 	}
-	if err := repositories.NewResearchRepository(forgeFileStore).AppendClaims(claims); err != nil {
+	if err := researchrepositories.NewResearchRepository(forgeFileStore).AppendClaims(claims); err != nil {
 		t.Fatalf("could not append the claims: %v", err)
 	}
 }
@@ -108,16 +115,16 @@ func waveFiveSaveTodayClaims(t *testing.T, forgeFileStore storage.FileStore) {
 func waveFivePassIntake(t *testing.T, forgeFileStore storage.FileStore) {
 	t.Helper()
 
-	phaseService := services.NewPhaseService(repositories.NewProjectRepository(forgeFileStore),
-		repositories.NewAuditRepository(forgeFileStore), testutil.DiscardLogger(), time.Now)
-	if err := phaseService.StartPhase(models.PhaseIntake); err != nil {
+	phaseService := shared.NewPhaseService(sharedrepositories.NewProjectRepository(forgeFileStore),
+		sharedrepositories.NewAuditRepository(forgeFileStore), testutil.DiscardLogger(), time.Now)
+	if err := phaseService.StartPhase(sharedmodels.PhaseIntake); err != nil {
 		t.Fatalf("could not start intake: %v", err)
 	}
-	gate := models.GateRecord{Gate: models.GateIntentSigned, Decision: "approved", DecidedBy: "user", DecidedAt: time.Now().UTC()}
+	gate := sharedmodels.GateRecord{Gate: sharedmodels.GateIntentSigned, Decision: "approved", DecidedBy: "user", DecidedAt: time.Now().UTC()}
 	if err := phaseService.RecordGate(gate); err != nil {
 		t.Fatalf("could not record the intent gate: %v", err)
 	}
-	if err := phaseService.CompletePhase(models.PhaseIntake); err != nil {
+	if err := phaseService.CompletePhase(sharedmodels.PhaseIntake); err != nil {
 		t.Fatalf("could not complete intake: %v", err)
 	}
 }
@@ -181,14 +188,14 @@ func waveFiveVariantEntry(t *testing.T, letter string, style string, title strin
 }
 
 // waveFiveFixtureSpec loads x_posting_valid.yaml; with dropIdempotencyKey the external_write node loses its key (S45 D11).
-func waveFiveFixtureSpec(t *testing.T, dropIdempotencyKey bool) *models.WorkflowSpec {
+func waveFiveFixtureSpec(t *testing.T, dropIdempotencyKey bool) *designmodels.WorkflowSpec {
 	t.Helper()
 
 	specDirectory := t.TempDir()
 	if err := os.WriteFile(filepath.Join(specDirectory, "spec.yaml"), testutil.SpecTestdata(t, "x_posting_valid.yaml"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	spec, err := repositories.NewSpecRepository(storage.NewLocalFileStore(specDirectory)).FindSpec("spec.yaml")
+	spec, err := designrepositories.NewSpecRepository(storage.NewLocalFileStore(specDirectory)).FindSpec("spec.yaml")
 	if err != nil {
 		t.Fatalf("could not load the fixture spec: %v", err)
 	}
@@ -196,7 +203,7 @@ func waveFiveFixtureSpec(t *testing.T, dropIdempotencyKey bool) *models.Workflow
 		return spec
 	}
 	for nodeIndex := range spec.Nodes {
-		if spec.Nodes[nodeIndex].Effects == models.NodeEffectExternalWrite {
+		if spec.Nodes[nodeIndex].Effects == designmodels.NodeEffectExternalWrite {
 			spec.Nodes[nodeIndex].IdempotencyKey = ""
 		}
 	}
@@ -422,7 +429,7 @@ func TestWiredLayerServicesRunOnACompiledProject(t *testing.T) {
 		t.Errorf("expected %d node results, got %d", len(spec.Nodes), len(l1Layer.Nodes))
 	}
 	for _, nodeResult := range l1Layer.Nodes {
-		if nodeResult.Status == models.CheckStatusPass {
+		if nodeResult.Status == sharedmodels.CheckStatusPass {
 			t.Errorf("node %s must not pass without test files", nodeResult.ID)
 		}
 	}
@@ -460,7 +467,7 @@ func TestDesignReviewsEachVariantWithTheScriptedJudge(t *testing.T) {
 	waveFiveRunExpecting(t, workingDirectory, environment, 0, "design", "--no-pick")
 
 	for _, letter := range []string{"a", "b", "c"} {
-		var review models.SpecReview
+		var review designmodels.SpecReview
 		reviewBytes := readForgeFile(t, workingDirectory, filepath.Join("variants", letter, "review.json"))
 		if err := json.Unmarshal(reviewBytes, &review); err != nil {
 			t.Fatalf("variants/%s/review.json does not decode: %v", letter, err)
@@ -495,7 +502,7 @@ func TestGapsRunTwiceKeepsOneValidGapsFile(t *testing.T) {
 	waveFiveRunExpecting(t, workingDirectory, environment, 0, "gaps")
 	waveFiveRunExpecting(t, workingDirectory, environment, 0, "gaps", "--refresh")
 
-	var gapList models.GapList
+	var gapList researchmodels.GapList
 	if err := json.Unmarshal(readForgeFile(t, workingDirectory, filepath.Join("research", "gaps.json")), &gapList); err != nil {
 		t.Fatalf("gaps.json does not decode: %v", err)
 	}

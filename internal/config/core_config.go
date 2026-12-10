@@ -3,7 +3,7 @@ package config
 import (
 	"strings"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
 )
 
 // Core names FORGE_CORE accepts.
@@ -58,7 +58,7 @@ func LoadCoreConfig() (CoreConfig, error) {
 	}
 
 	if coreConfig.Core == CoreScripted && strings.TrimSpace(coreConfig.ScriptPath) == "" {
-		return CoreConfig{}, apperrors.NewErrInvalidInput(CoreScriptEnvName, coreScriptRequiredReason)
+		return CoreConfig{}, sharederrors.NewErrInvalidInput(CoreScriptEnvName, coreScriptRequiredReason)
 	}
 	return coreConfig, nil
 }

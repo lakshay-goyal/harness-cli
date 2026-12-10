@@ -1,13 +1,5 @@
 package sidecar
 
-// The fake sidecar (D14): this test binary starts itself again with -test.run=^TestHelperProcess$
-// and plays a sidecar on its own stdin and stdout. Go tests never need Node or Python.
-//
-// Roles:
-//   - script: answers hello, then answers the test.* methods below, one message at a time.
-//   - transcript: replays the sidecar side of one conformance transcript and checks the Forge side (T24).
-//   - sleeper: a child process of the fake that only sleeps while holding the fake's stdout open (T35).
-
 import (
 	"bufio"
 	"bytes"
@@ -25,9 +17,17 @@ import (
 	"testing"
 	"time"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/logger"
 )
+
+// The fake sidecar (D14): this test binary starts itself again with -test.run=^TestHelperProcess$
+// and plays a sidecar on its own stdin and stdout. Go tests never need Node or Python.
+//
+// Roles:
+//   - script: answers hello, then answers the test.* methods below, one message at a time.
+//   - transcript: replays the sidecar side of one conformance transcript and checks the Forge side (T24).
+//   - sleeper: a child process of the fake that only sleeps while holding the fake's stdout open (T35).
 
 // Environment variables that tell the fake what to do.
 const (
@@ -634,7 +634,7 @@ func logLinesContaining(logText string, marker string) []string {
 
 // errorCodeOf returns the ErrorCode of a typed error, or "" when the error has none.
 func errorCodeOf(err error) string {
-	var errorCoder apperrors.ErrorCoder
+	var errorCoder sharederrors.ErrorCoder
 	if errors.As(err, &errorCoder) {
 		return errorCoder.ErrorCode()
 	}

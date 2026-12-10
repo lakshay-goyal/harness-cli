@@ -7,7 +7,7 @@ import (
 	"testing"
 
 	"harness_cli/internal/assets"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/sharedmodels"
 )
 
 // pricingAssetClose says whether two prices are equal enough.
@@ -21,18 +21,18 @@ func TestEmbeddedPriceTableMatchesTheOfficialListPrices(t *testing.T) {
 		t.Fatal("expected the embedded price table to be non-empty")
 	}
 
-	var priceTable models.PriceTable
+	var priceTable sharedmodels.PriceTable
 	decoder := json.NewDecoder(bytes.NewReader(assets.ModelPricesJSON))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&priceTable); err != nil {
 		t.Fatalf("expected the embedded price table to decode strictly, got %v", err)
 	}
 
-	if models.CurrentPriceTableSchemaVersion != 1 {
-		t.Errorf("expected the current schema version to be 1, got %d", models.CurrentPriceTableSchemaVersion)
+	if sharedmodels.CurrentPriceTableSchemaVersion != 1 {
+		t.Errorf("expected the current schema version to be 1, got %d", sharedmodels.CurrentPriceTableSchemaVersion)
 	}
-	if priceTable.SchemaVersion != models.CurrentPriceTableSchemaVersion {
-		t.Errorf("expected schema version %d, got %d", models.CurrentPriceTableSchemaVersion, priceTable.SchemaVersion)
+	if priceTable.SchemaVersion != sharedmodels.CurrentPriceTableSchemaVersion {
+		t.Errorf("expected schema version %d, got %d", sharedmodels.CurrentPriceTableSchemaVersion, priceTable.SchemaVersion)
 	}
 	if priceTable.Source != "https://platform.claude.com/docs/en/about-claude/pricing" {
 		t.Errorf("unexpected source %q", priceTable.Source)
@@ -47,7 +47,7 @@ func TestEmbeddedPriceTableMatchesTheOfficialListPrices(t *testing.T) {
 		t.Errorf("expected only the alias tier:fast -> claude-haiku-5-5, got %v", priceTable.Aliases)
 	}
 
-	expectedPrices := []models.ModelPrice{
+	expectedPrices := []sharedmodels.ModelPrice{
 		{Model: "claude-haiku-5-5", InputPerMillionUSD: 0.10, OutputPerMillionUSD: 0.50, CacheReadPerMillionUSD: 0.01, CacheWritePerMillionUSD: 0.125},
 		{Model: "claude-opus-5-5", InputPerMillionUSD: 4.00, OutputPerMillionUSD: 20.00, CacheReadPerMillionUSD: 0.20, CacheWritePerMillionUSD: 5.00},
 		{Model: "claude-sonnet-5-5", InputPerMillionUSD: 2.00, OutputPerMillionUSD: 10.00, CacheReadPerMillionUSD: 0.10, CacheWritePerMillionUSD: 2.50},
@@ -66,9 +66,9 @@ func TestEmbeddedPriceTableMatchesTheOfficialListPrices(t *testing.T) {
 		}
 	}
 
-	expectedEstimates := models.CostEstimates{
-		LLMCall:           models.TokenEstimate{InputTokens: 2000, OutputTokens: 500},
-		AgentStep:         models.TokenEstimate{InputTokens: 4000, OutputTokens: 800},
+	expectedEstimates := sharedmodels.CostEstimates{
+		LLMCall:           sharedmodels.TokenEstimate{InputTokens: 2000, OutputTokens: 500},
+		AgentStep:         sharedmodels.TokenEstimate{InputTokens: 4000, OutputTokens: 800},
 		DefaultAgentSteps: 10,
 	}
 	if priceTable.Estimates != expectedEstimates {

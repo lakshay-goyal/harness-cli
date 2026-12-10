@@ -5,7 +5,9 @@ import (
 	"math"
 	"sort"
 
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/models/intakemodels"
+	"harness_cli/internal/models/sharedmodels"
 )
 
 // CostBudgetRuleID is the id of the rule that checks the projected monthly cost against the budget.
@@ -25,7 +27,7 @@ const maxCostBudgetCents = math.MaxInt64 / 1000
 
 // MonthlyCostProjector projects a spec's monthly run cost. services.CostService satisfies it.
 type MonthlyCostProjector interface {
-	ProjectMonthlyCost(spec *models.WorkflowSpec, intent *models.IntentContract) (models.CostProjection, error)
+	ProjectMonthlyCost(spec *designmodels.WorkflowSpec, intent *intakemodels.IntentContract) (sharedmodels.CostProjection, error)
 }
 
 // costBudgetRule is L0-08: the projected monthly cost stays within the intent's budget (PRD §10.1).
@@ -45,19 +47,19 @@ func (rule costBudgetRule) ID() string { return CostBudgetRuleID }
 func (rule costBudgetRule) Title() string { return costBudgetRuleTitle }
 
 // Check compares the projected monthly cost with the budget. Anything unknown is an error (fail closed).
-func (rule costBudgetRule) Check(input LintInput) []models.LintFinding {
+func (rule costBudgetRule) Check(input LintInput) []designmodels.LintFinding {
 	// 1. There must be an intent with a usable budget.
 	if finding, found := checkCostBudgetIntent(input.Intent); found {
-		return []models.LintFinding{finding}
+		return []designmodels.LintFinding{finding}
 	}
 	// 2. Get the projection: the known cost, or ask the projector once.
 	projection, finding, found := rule.findProjection(input)
 	if found {
-		return []models.LintFinding{finding}
+		return []designmodels.LintFinding{finding}
 	}
 	// 3. The projected cost must be a real amount.
 	if finding, found := checkProjectedCostIsValid(projection); found {
-		return []models.LintFinding{finding}
+		return []designmodels.LintFinding{finding}
 	}
 	// 4. Compare in whole cents: error over budget, warning near it, then the stale-price warning.
 	findings := compareCostWithBudget(input, projection, !input.CostKnown)
@@ -68,22 +70,22 @@ func (rule costBudgetRule) Check(input LintInput) []models.LintFinding {
 }
 
 // checkProjectedCostIsValid returns an error finding when the projected cost is NaN, infinite or negative.
-func checkProjectedCostIsValid(projection models.CostProjection) (models.LintFinding, bool) {
+func checkProjectedCostIsValid(projection sharedmodels.CostProjection) (designmodels.LintFinding, bool) {
 	total := projection.TotalUSDPerMonth
 	if math.IsNaN(total) || math.IsInf(total, 0) || total < 0 {
 		return costBudgetError("", "spec", "cannot check the cost: the projected cost is not a valid amount"), true
 	}
-	return models.LintFinding{}, false
+	return designmodels.LintFinding{}, false
 }
 
 // stalePriceWarning builds the warning that the price table is old.
-func stalePriceWarning(projection models.CostProjection) models.LintFinding {
+func stalePriceWarning(projection sharedmodels.CostProjection) designmodels.LintFinding {
 	message := fmt.Sprintf("the price table is from %s, more than %d days ago; re-check the prices", projection.PricesAsOf, costBudgetRecheckDays)
-	return newLintFinding(CostBudgetRuleID, models.LintSeverityWarning, "", "budget", message)
+	return newLintFinding(CostBudgetRuleID, designmodels.LintSeverityWarning, "", "budget", message)
 }
 
 // checkCostBudgetIntent returns an error finding when the intent is missing or its budget is not a number above 0.
-func checkCostBudgetIntent(intent *models.IntentContract) (models.LintFinding, bool) {
+func checkCostBudgetIntent(intent *intakemodels.IntentContract) (designmodels.LintFinding, bool) {
 	if intent == nil {
 		return costBudgetError("", "intent", "cannot check the cost: intent.yaml is missing, so there is no budget"), true
 	}
@@ -92,27 +94,27 @@ func checkCostBudgetIntent(intent *models.IntentContract) (models.LintFinding, b
 		message := "cannot check the cost: the intent's monthly LLM budget must be a number above 0"
 		return costBudgetError("", "intent.budget.llm_usd_per_month", message), true
 	}
-	return models.LintFinding{}, false
+	return designmodels.LintFinding{}, false
 }
 
 // findProjection returns the projection to judge. When it cannot, it returns an error finding and true.
-func (rule costBudgetRule) findProjection(input LintInput) (models.CostProjection, models.LintFinding, bool) {
+func (rule costBudgetRule) findProjection(input LintInput) (sharedmodels.CostProjection, designmodels.LintFinding, bool) {
 	if input.CostKnown {
-		return models.CostProjection{TotalUSDPerMonth: input.ProjectedMonthlyCostUSD}, models.LintFinding{}, false
+		return sharedmodels.CostProjection{TotalUSDPerMonth: input.ProjectedMonthlyCostUSD}, designmodels.LintFinding{}, false
 	}
 	if rule.projector == nil {
 		finding := costBudgetError("", "spec", "cannot check the cost: no cost projector is configured")
-		return models.CostProjection{}, finding, true
+		return sharedmodels.CostProjection{}, finding, true
 	}
 	projection, err := rule.projector.ProjectMonthlyCost(input.Spec, input.Intent)
 	if err != nil {
-		return models.CostProjection{}, costBudgetError("", "spec", "cannot check the cost: "+err.Error()), true
+		return sharedmodels.CostProjection{}, costBudgetError("", "spec", "cannot check the cost: "+err.Error()), true
 	}
-	return projection, models.LintFinding{}, false
+	return projection, designmodels.LintFinding{}, false
 }
 
 // compareCostWithBudget returns the over-budget error or the near-budget warning, or nothing.
-func compareCostWithBudget(input LintInput, projection models.CostProjection, projectorRan bool) []models.LintFinding {
+func compareCostWithBudget(input LintInput, projection sharedmodels.CostProjection, projectorRan bool) []designmodels.LintFinding {
 	costCents := toCents(projection.TotalUSDPerMonth)
 	budgetCents := toCents(input.Intent.Budget.LLMUSDPerMonth)
 	costText := formatUSD(projection.TotalUSDPerMonth)
@@ -122,21 +124,21 @@ func compareCostWithBudget(input LintInput, projection models.CostProjection, pr
 		message := fmt.Sprintf("projected cost %s per month is over the budget of %s", costText, budgetText)
 		nodeID, hasNode := mostExpensiveNode(projection.PerNode)
 		if !projectorRan || !hasNode {
-			return []models.LintFinding{costBudgetError("", "budget", message)}
+			return []designmodels.LintFinding{costBudgetError("", "budget", message)}
 		}
 		message += fmt.Sprintf(" (most expensive node: %s at %s)", DisplayName(nodeID), formatUSD(projection.PerNode[nodeID]))
-		return []models.LintFinding{costBudgetError(nodeID, costNodePath(input.Spec, nodeID), message)}
+		return []designmodels.LintFinding{costBudgetError(nodeID, costNodePath(input.Spec, nodeID), message)}
 	}
 	if costCents*100 > budgetCents*costBudgetWarningPercent {
 		message := fmt.Sprintf("projected cost %s per month is over %d%% of the budget of %s", costText, costBudgetWarningPercent, budgetText)
-		return []models.LintFinding{newLintFinding(CostBudgetRuleID, models.LintSeverityWarning, "", "budget", message)}
+		return []designmodels.LintFinding{newLintFinding(CostBudgetRuleID, designmodels.LintSeverityWarning, "", "budget", message)}
 	}
 	return nil
 }
 
 // costBudgetError builds one L0-08 error finding.
-func costBudgetError(nodeID string, path string, message string) models.LintFinding {
-	return newLintFinding(CostBudgetRuleID, models.LintSeverityError, nodeID, path, message)
+func costBudgetError(nodeID string, path string, message string) designmodels.LintFinding {
+	return newLintFinding(CostBudgetRuleID, designmodels.LintSeverityError, nodeID, path, message)
 }
 
 // toCents turns USD into whole cents, rounded, and never larger than maxCostBudgetCents.
@@ -173,7 +175,7 @@ func mostExpensiveNode(perNode map[string]float64) (string, bool) {
 }
 
 // costNodePath is "nodes[i]" of the first node with that id, else "nodes".
-func costNodePath(spec *models.WorkflowSpec, nodeID string) string {
+func costNodePath(spec *designmodels.WorkflowSpec, nodeID string) string {
 	if spec == nil {
 		return "nodes"
 	}

@@ -4,7 +4,9 @@ import (
 	"testing"
 	"time"
 
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/benchmodels"
+	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/models/researchmodels"
 	"harness_cli/internal/testutil"
 )
 
@@ -15,26 +17,26 @@ const rateLimitBindsC7 = "rate_limit of publish binds claim C7, "
 type rateLimitTestCase struct {
 	name     string
 	input    LintInput
-	expected []models.LintFinding
+	expected []designmodels.LintFinding
 }
 
 // rateLimitError builds one expected L0-06 error on publish (nodes[4] of the x-posting spec).
-func rateLimitError(message string) models.LintFinding {
-	return policyFinding(RateLimitClaimRuleID, models.LintSeverityError, "publish", "nodes[4].rate_limit", message)
+func rateLimitError(message string) designmodels.LintFinding {
+	return policyFinding(RateLimitClaimRuleID, designmodels.LintSeverityError, "publish", "nodes[4].rate_limit", message)
 }
 
 // rateLimitWarning builds one expected L0-06 warning on publish.
-func rateLimitWarning(message string) models.LintFinding {
-	return policyFinding(RateLimitClaimRuleID, models.LintSeverityWarning, "publish", "nodes[4].rate_limit", message)
+func rateLimitWarning(message string) designmodels.LintFinding {
+	return policyFinding(RateLimitClaimRuleID, designmodels.LintSeverityWarning, "publish", "nodes[4].rate_limit", message)
 }
 
 // rateLimitTooOld is the error for a platform claim whose newest source date is shownDate.
-func rateLimitTooOld(shownDate string) models.LintFinding {
+func rateLimitTooOld(shownDate string) designmodels.LintFinding {
 	return rateLimitError(rateLimitBindsC7 + "whose newest source is from " + shownDate + ", more than 12 months ago; re-check it")
 }
 
 // rateLimitNoReadableDate is the error for a platform claim without a readable source date.
-func rateLimitNoReadableDate() models.LintFinding {
+func rateLimitNoReadableDate() designmodels.LintFinding {
 	return rateLimitError(rateLimitBindsC7 + "which has no readable source date")
 }
 
@@ -54,7 +56,7 @@ func rateLimitRunCases(t *testing.T, testCases []rateLimitTestCase) {
 }
 
 // rateLimitInput is the x-posting input with these claims and this lint time.
-func rateLimitInput(t *testing.T, claims []models.Claim, now time.Time) LintInput {
+func rateLimitInput(t *testing.T, claims []researchmodels.Claim, now time.Time) LintInput {
 	t.Helper()
 
 	input := policyTestInput(t, "x_posting_valid.yaml")
@@ -73,19 +75,19 @@ func rateLimitInputWithValue(t *testing.T, rateLimit string) LintInput {
 }
 
 // rateLimitClaim returns the x-posting claim C7.
-func rateLimitClaim() models.Claim {
+func rateLimitClaim() researchmodels.Claim {
 	return testutil.NewXPostingClaims()[0]
 }
 
 // rateLimitClaimWithStatus returns C7 with this status.
-func rateLimitClaimWithStatus(status string) models.Claim {
+func rateLimitClaimWithStatus(status string) researchmodels.Claim {
 	claim := rateLimitClaim()
 	claim.Status = status
 	return claim
 }
 
 // rateLimitClaimWithSources returns C7 with this facet and these sources.
-func rateLimitClaimWithSources(facet string, sources []models.ClaimSource) models.Claim {
+func rateLimitClaimWithSources(facet string, sources []researchmodels.ClaimSource) researchmodels.Claim {
 	claim := rateLimitClaim()
 	claim.Facet = facet
 	claim.Sources = sources
@@ -93,27 +95,27 @@ func rateLimitClaimWithSources(facet string, sources []models.ClaimSource) model
 }
 
 // rateLimitSource returns one source with these published and retrieved dates.
-func rateLimitSource(published string, retrieved string) models.ClaimSource {
-	return models.ClaimSource{URL: "https://example.com/x-api/rate-limits", Quote: "Posts are limited", Published: published, Retrieved: retrieved}
+func rateLimitSource(published string, retrieved string) researchmodels.ClaimSource {
+	return researchmodels.ClaimSource{URL: "https://example.com/x-api/rate-limits", Quote: "Posts are limited", Published: published, Retrieved: retrieved}
 }
 
 // rateLimitPlatformClaim returns C7 as a platform claim with one source of these dates.
-func rateLimitPlatformClaim(published string, retrieved string) []models.Claim {
-	return []models.Claim{rateLimitClaimWithSources(models.ClaimFacetPlatform, []models.ClaimSource{rateLimitSource(published, retrieved)})}
+func rateLimitPlatformClaim(published string, retrieved string) []researchmodels.Claim {
+	return []researchmodels.Claim{rateLimitClaimWithSources(researchmodels.ClaimFacetPlatform, []researchmodels.ClaimSource{rateLimitSource(published, retrieved)})}
 }
 
 // rateLimitClaimWithAppliesTo returns C7 with this applies_to list.
-func rateLimitClaimWithAppliesTo(appliesTo []string) []models.Claim {
+func rateLimitClaimWithAppliesTo(appliesTo []string) []researchmodels.Claim {
 	claim := rateLimitClaim()
 	claim.AppliesTo = appliesTo
-	return []models.Claim{claim}
+	return []researchmodels.Claim{claim}
 }
 
 // T11 (R12, E19, E20, E30; finder EC26, EC27, EC28): the value must name a claim that exists; the first copy of an id wins.
 func TestRateLimitClaimRuleRejectsBadOrMissingClaimReferences(t *testing.T) {
 	rule := NewRateLimitClaimRule()
 	badForm := rateLimitError("rate_limit of publish must look like research://claims/C7")
-	rejectedCopy := rateLimitClaimWithStatus(models.ClaimStatusRejected)
+	rejectedCopy := rateLimitClaimWithStatus(researchmodels.ClaimStatusRejected)
 
 	if rule.ID() != "L0-06" || RateLimitClaimRuleID != "L0-06" {
 		t.Errorf("expected rule id L0-06, got %q (constant %q)", rule.ID(), RateLimitClaimRuleID)
@@ -125,32 +127,32 @@ func TestRateLimitClaimRuleRejectsBadOrMissingClaimReferences(t *testing.T) {
 		{
 			name:     "seeded spec binds C99",
 			input:    policyTestInput(t, "lint_l0_06_rate_limit_unknown_claim.yaml"),
-			expected: []models.LintFinding{rateLimitError("rate_limit of publish binds claim C99, which is not in research/claims.jsonl")},
+			expected: []designmodels.LintFinding{rateLimitError("rate_limit of publish binds claim C99, which is not in research/claims.jsonl")},
 		},
 		{name: "valid spec", input: policyTestInput(t, "x_posting_valid.yaml"), expected: nil},
 		{name: "blank rate_limit is not checked", input: rateLimitInputWithValue(t, "   "), expected: nil},
 		{name: "empty rate_limit is not checked", input: rateLimitInputWithValue(t, ""), expected: nil},
-		{name: "named claim", input: rateLimitInputWithValue(t, "research://claims/x-post-limits"), expected: []models.LintFinding{badForm}},
-		{name: "web address", input: rateLimitInputWithValue(t, "https://api.x.com/limits"), expected: []models.LintFinding{badForm}},
-		{name: "claim zero", input: rateLimitInputWithValue(t, "research://claims/C0"), expected: []models.LintFinding{badForm}},
-		{name: "leading zero", input: rateLimitInputWithValue(t, "research://claims/C01"), expected: []models.LintFinding{badForm}},
-		{name: "lower-case c", input: rateLimitInputWithValue(t, "research://claims/c7"), expected: []models.LintFinding{badForm}},
-		{name: "trailing slash", input: rateLimitInputWithValue(t, "research://claims/C7/"), expected: []models.LintFinding{badForm}},
-		{name: "trailing space", input: rateLimitInputWithValue(t, "research://claims/C7 "), expected: []models.LintFinding{badForm}},
+		{name: "named claim", input: rateLimitInputWithValue(t, "research://claims/x-post-limits"), expected: []designmodels.LintFinding{badForm}},
+		{name: "web address", input: rateLimitInputWithValue(t, "https://api.x.com/limits"), expected: []designmodels.LintFinding{badForm}},
+		{name: "claim zero", input: rateLimitInputWithValue(t, "research://claims/C0"), expected: []designmodels.LintFinding{badForm}},
+		{name: "leading zero", input: rateLimitInputWithValue(t, "research://claims/C01"), expected: []designmodels.LintFinding{badForm}},
+		{name: "lower-case c", input: rateLimitInputWithValue(t, "research://claims/c7"), expected: []designmodels.LintFinding{badForm}},
+		{name: "trailing slash", input: rateLimitInputWithValue(t, "research://claims/C7/"), expected: []designmodels.LintFinding{badForm}},
+		{name: "trailing space", input: rateLimitInputWithValue(t, "research://claims/C7 "), expected: []designmodels.LintFinding{badForm}},
 		{
 			name:     "claims empty",
 			input:    rateLimitInput(t, nil, testutil.FixedTime),
-			expected: []models.LintFinding{rateLimitError(rateLimitBindsC7 + "which is not in research/claims.jsonl")},
+			expected: []designmodels.LintFinding{rateLimitError(rateLimitBindsC7 + "which is not in research/claims.jsonl")},
 		},
 		{
 			name:     "first of two C7 claims is verified",
-			input:    rateLimitInput(t, []models.Claim{rateLimitClaim(), rejectedCopy}, testutil.FixedTime),
+			input:    rateLimitInput(t, []researchmodels.Claim{rateLimitClaim(), rejectedCopy}, testutil.FixedTime),
 			expected: nil,
 		},
 		{
 			name:     "first of two C7 claims is rejected",
-			input:    rateLimitInput(t, []models.Claim{rejectedCopy, rateLimitClaim()}, testutil.FixedTime),
-			expected: []models.LintFinding{rateLimitError(rateLimitBindsC7 + "which is rejected, not verified")},
+			input:    rateLimitInput(t, []researchmodels.Claim{rejectedCopy, rateLimitClaim()}, testutil.FixedTime),
+			expected: []designmodels.LintFinding{rateLimitError(rateLimitBindsC7 + "which is rejected, not verified")},
 		},
 	})
 }
@@ -159,45 +161,45 @@ func TestRateLimitClaimRuleRejectsBadOrMissingClaimReferences(t *testing.T) {
 func TestRateLimitClaimRuleNeedsAVerifiedFreshClaim(t *testing.T) {
 	staleClaim := rateLimitClaim()
 	staleClaim.Stale = true
-	staleLegalClaim := rateLimitClaimWithSources(models.ClaimFacetLegal, []models.ClaimSource{rateLimitSource("2026-06", "2026-11-27")})
+	staleLegalClaim := rateLimitClaimWithSources(researchmodels.ClaimFacetLegal, []researchmodels.ClaimSource{rateLimitSource("2026-06", "2026-11-27")})
 	staleLegalClaim.Stale = true
-	oldLegalClaim := rateLimitClaimWithSources(models.ClaimFacetLegal, []models.ClaimSource{rateLimitSource("2019-01", "2026-11-27")})
+	oldLegalClaim := rateLimitClaimWithSources(researchmodels.ClaimFacetLegal, []researchmodels.ClaimSource{rateLimitSource("2019-01", "2026-11-27")})
 
 	rateLimitRunCases(t, []rateLimitTestCase{
 		{
 			name:     "blank status shows as unverified",
-			input:    rateLimitInput(t, []models.Claim{rateLimitClaimWithStatus("")}, testutil.FixedTime),
-			expected: []models.LintFinding{rateLimitError(rateLimitBindsC7 + "which is unverified, not verified")},
+			input:    rateLimitInput(t, []researchmodels.Claim{rateLimitClaimWithStatus("")}, testutil.FixedTime),
+			expected: []designmodels.LintFinding{rateLimitError(rateLimitBindsC7 + "which is unverified, not verified")},
 		},
 		{
 			name:     "single source",
-			input:    rateLimitInput(t, []models.Claim{rateLimitClaimWithStatus(models.ClaimStatusSingleSource)}, testutil.FixedTime),
-			expected: []models.LintFinding{rateLimitError(rateLimitBindsC7 + "which is single_source, not verified")},
+			input:    rateLimitInput(t, []researchmodels.Claim{rateLimitClaimWithStatus(researchmodels.ClaimStatusSingleSource)}, testutil.FixedTime),
+			expected: []designmodels.LintFinding{rateLimitError(rateLimitBindsC7 + "which is single_source, not verified")},
 		},
 		{
 			name:     "rejected",
-			input:    rateLimitInput(t, []models.Claim{rateLimitClaimWithStatus(models.ClaimStatusRejected)}, testutil.FixedTime),
-			expected: []models.LintFinding{rateLimitError(rateLimitBindsC7 + "which is rejected, not verified")},
+			input:    rateLimitInput(t, []researchmodels.Claim{rateLimitClaimWithStatus(researchmodels.ClaimStatusRejected)}, testutil.FixedTime),
+			expected: []designmodels.LintFinding{rateLimitError(rateLimitBindsC7 + "which is rejected, not verified")},
 		},
 		{
 			name:     "capitalised Verified is not verified",
-			input:    rateLimitInput(t, []models.Claim{rateLimitClaimWithStatus("Verified")}, testutil.FixedTime),
-			expected: []models.LintFinding{rateLimitError(rateLimitBindsC7 + "which is Verified, not verified")},
+			input:    rateLimitInput(t, []researchmodels.Claim{rateLimitClaimWithStatus("Verified")}, testutil.FixedTime),
+			expected: []designmodels.LintFinding{rateLimitError(rateLimitBindsC7 + "which is Verified, not verified")},
 		},
 		{
 			name:     "stale platform claim",
-			input:    rateLimitInput(t, []models.Claim{staleClaim}, testutil.FixedTime),
-			expected: []models.LintFinding{rateLimitError(rateLimitBindsC7 + "which is marked stale; re-check it")},
+			input:    rateLimitInput(t, []researchmodels.Claim{staleClaim}, testutil.FixedTime),
+			expected: []designmodels.LintFinding{rateLimitError(rateLimitBindsC7 + "which is marked stale; re-check it")},
 		},
 		{
 			name:     "stale legal claim",
-			input:    rateLimitInput(t, []models.Claim{staleLegalClaim}, testutil.FixedTime),
-			expected: []models.LintFinding{rateLimitError(rateLimitBindsC7 + "which is marked stale; re-check it")},
+			input:    rateLimitInput(t, []researchmodels.Claim{staleLegalClaim}, testutil.FixedTime),
+			expected: []designmodels.LintFinding{rateLimitError(rateLimitBindsC7 + "which is marked stale; re-check it")},
 		},
 		{
 			name:     "platform claim published 2025-10 is too old",
 			input:    rateLimitInput(t, rateLimitPlatformClaim("2025-10", "2026-11-27"), testutil.FixedTime),
-			expected: []models.LintFinding{rateLimitTooOld("2025-10-01")},
+			expected: []designmodels.LintFinding{rateLimitTooOld("2025-10-01")},
 		},
 		{
 			name:     "platform claim published 2025-12 is recent enough",
@@ -212,21 +214,21 @@ func TestRateLimitClaimRuleNeedsAVerifiedFreshClaim(t *testing.T) {
 		{
 			name:     "unreadable dates only",
 			input:    rateLimitInput(t, rateLimitPlatformClaim("soon", "soon"), testutil.FixedTime),
-			expected: []models.LintFinding{rateLimitNoReadableDate()},
+			expected: []designmodels.LintFinding{rateLimitNoReadableDate()},
 		},
 		{
 			name:     "legal claim from 2019 has no age limit",
-			input:    rateLimitInput(t, []models.Claim{oldLegalClaim}, testutil.FixedTime),
+			input:    rateLimitInput(t, []researchmodels.Claim{oldLegalClaim}, testutil.FixedTime),
 			expected: nil,
 		},
 		{
 			name:     "lint time not set for a platform claim",
 			input:    rateLimitInput(t, testutil.NewXPostingClaims(), time.Time{}),
-			expected: []models.LintFinding{rateLimitError(rateLimitBindsC7 + "but the lint time is not set, so its age is unknown")},
+			expected: []designmodels.LintFinding{rateLimitError(rateLimitBindsC7 + "but the lint time is not set, so its age is unknown")},
 		},
 		{
 			name:     "lint time not set for a legal claim",
-			input:    rateLimitInput(t, []models.Claim{oldLegalClaim}, time.Time{}),
+			input:    rateLimitInput(t, []researchmodels.Claim{oldLegalClaim}, time.Time{}),
 			expected: nil,
 		},
 	})
@@ -238,17 +240,17 @@ func TestRateLimitClaimRuleWarnsWhenTheClaimAppliesToOtherNodes(t *testing.T) {
 		{
 			name:     "applies to draft only",
 			input:    rateLimitInput(t, rateLimitClaimWithAppliesTo([]string{"draft"}), testutil.FixedTime),
-			expected: []models.LintFinding{rateLimitWarning(rateLimitBindsC7 + "which applies to draft, not publish")},
+			expected: []designmodels.LintFinding{rateLimitWarning(rateLimitBindsC7 + "which applies to draft, not publish")},
 		},
 		{
 			name:     "applies to two other nodes",
 			input:    rateLimitInput(t, rateLimitClaimWithAppliesTo([]string{"draft", "record"}), testutil.FixedTime),
-			expected: []models.LintFinding{rateLimitWarning(rateLimitBindsC7 + "which applies to draft, record, not publish")},
+			expected: []designmodels.LintFinding{rateLimitWarning(rateLimitBindsC7 + "which applies to draft, record, not publish")},
 		},
 		{
 			name:     "name with a control character is quoted",
 			input:    rateLimitInput(t, rateLimitClaimWithAppliesTo([]string{"dr\x1baft"}), testutil.FixedTime),
-			expected: []models.LintFinding{rateLimitWarning(rateLimitBindsC7 + `which applies to "dr\x1baft", not publish`)},
+			expected: []designmodels.LintFinding{rateLimitWarning(rateLimitBindsC7 + `which applies to "dr\x1baft", not publish`)},
 		},
 		{name: "empty applies_to", input: rateLimitInput(t, rateLimitClaimWithAppliesTo([]string{}), testutil.FixedTime), expected: nil},
 		{name: "nil applies_to", input: rateLimitInput(t, rateLimitClaimWithAppliesTo(nil), testutil.FixedTime), expected: nil},
@@ -266,21 +268,21 @@ func TestRateLimitClaimRuleAppliesTheTwelveMonthLimitExactly(t *testing.T) {
 		{
 			name:     "same day one year earlier is older than 09:00 on that day",
 			input:    rateLimitInput(t, rateLimitPlatformClaim("2025-11-28", ""), testutil.FixedTime),
-			expected: []models.LintFinding{rateLimitTooOld("2025-11-28")},
+			expected: []designmodels.LintFinding{rateLimitTooOld("2025-11-28")},
 		},
 		{name: "one day later passes", input: rateLimitInput(t, rateLimitPlatformClaim("2025-11-29", ""), testutil.FixedTime), expected: nil},
 		{name: "exact limit at midnight passes", input: rateLimitInput(t, rateLimitPlatformClaim("2025-11-28", ""), midnightNow), expected: nil},
 		{
 			name:     "leap day now: 2027-02-28 is before 2027-03-01",
 			input:    rateLimitInput(t, rateLimitPlatformClaim("2027-02-28", ""), leapDayNow),
-			expected: []models.LintFinding{rateLimitTooOld("2027-02-28")},
+			expected: []designmodels.LintFinding{rateLimitTooOld("2027-02-28")},
 		},
 		{name: "leap day now: 2027-03-01 passes", input: rateLimitInput(t, rateLimitPlatformClaim("2027-03-01", ""), leapDayNow), expected: nil},
 		{name: "now in another zone: 2025-11-28 passes", input: rateLimitInput(t, rateLimitPlatformClaim("2025-11-28", ""), plusFiveHoursNow), expected: nil},
 		{
 			name:     "now in another zone: 2025-11-27 is too old",
 			input:    rateLimitInput(t, rateLimitPlatformClaim("2025-11-27", ""), plusFiveHoursNow),
-			expected: []models.LintFinding{rateLimitTooOld("2025-11-27")},
+			expected: []designmodels.LintFinding{rateLimitTooOld("2025-11-27")},
 		},
 	})
 }
@@ -289,31 +291,31 @@ func TestRateLimitClaimRuleAppliesTheTwelveMonthLimitExactly(t *testing.T) {
 // does not fall back to retrieved.
 func TestRateLimitClaimRuleReadsOnlyDayAndMonthDates(t *testing.T) {
 	rateLimitRunCases(t, []rateLimitTestCase{
-		{name: "month without a leading zero", input: rateLimitInput(t, rateLimitPlatformClaim("2026-6", ""), testutil.FixedTime), expected: []models.LintFinding{rateLimitNoReadableDate()}},
-		{name: "day that does not exist", input: rateLimitInput(t, rateLimitPlatformClaim("2026-06-31", ""), testutil.FixedTime), expected: []models.LintFinding{rateLimitNoReadableDate()}},
-		{name: "RFC 3339 time", input: rateLimitInput(t, rateLimitPlatformClaim("2026-06-01T00:00:00Z", ""), testutil.FixedTime), expected: []models.LintFinding{rateLimitNoReadableDate()}},
-		{name: "unreadable published, readable retrieved", input: rateLimitInput(t, rateLimitPlatformClaim("soon", "2026-11-27"), testutil.FixedTime), expected: []models.LintFinding{rateLimitNoReadableDate()}},
-		{name: "no source at all", input: rateLimitInput(t, []models.Claim{rateLimitClaimWithSources(models.ClaimFacetPlatform, nil)}, testutil.FixedTime), expected: []models.LintFinding{rateLimitNoReadableDate()}},
+		{name: "month without a leading zero", input: rateLimitInput(t, rateLimitPlatformClaim("2026-6", ""), testutil.FixedTime), expected: []designmodels.LintFinding{rateLimitNoReadableDate()}},
+		{name: "day that does not exist", input: rateLimitInput(t, rateLimitPlatformClaim("2026-06-31", ""), testutil.FixedTime), expected: []designmodels.LintFinding{rateLimitNoReadableDate()}},
+		{name: "RFC 3339 time", input: rateLimitInput(t, rateLimitPlatformClaim("2026-06-01T00:00:00Z", ""), testutil.FixedTime), expected: []designmodels.LintFinding{rateLimitNoReadableDate()}},
+		{name: "unreadable published, readable retrieved", input: rateLimitInput(t, rateLimitPlatformClaim("soon", "2026-11-27"), testutil.FixedTime), expected: []designmodels.LintFinding{rateLimitNoReadableDate()}},
+		{name: "no source at all", input: rateLimitInput(t, []researchmodels.Claim{rateLimitClaimWithSources(researchmodels.ClaimFacetPlatform, nil)}, testutil.FixedTime), expected: []designmodels.LintFinding{rateLimitNoReadableDate()}},
 		{name: "day date", input: rateLimitInput(t, rateLimitPlatformClaim("2026-06-15", ""), testutil.FixedTime), expected: nil},
 	})
 }
 
 // T34 (R12, D11; finder EC33): with several sources the newest readable date counts.
 func TestRateLimitClaimRuleUsesTheNewestReadableSourceDate(t *testing.T) {
-	oldThenNew := []models.ClaimSource{rateLimitSource("2019-01", ""), rateLimitSource("2026-06", "")}
-	newThenOld := []models.ClaimSource{rateLimitSource("2026-06", ""), rateLimitSource("2019-01", "")}
-	oldThenUnreadable := []models.ClaimSource{rateLimitSource("2019-01", ""), rateLimitSource("soon", "")}
-	unreadableThenRetrieved := []models.ClaimSource{rateLimitSource("soon", ""), rateLimitSource("", "2026-11-27")}
+	oldThenNew := []researchmodels.ClaimSource{rateLimitSource("2019-01", ""), rateLimitSource("2026-06", "")}
+	newThenOld := []researchmodels.ClaimSource{rateLimitSource("2026-06", ""), rateLimitSource("2019-01", "")}
+	oldThenUnreadable := []researchmodels.ClaimSource{rateLimitSource("2019-01", ""), rateLimitSource("soon", "")}
+	unreadableThenRetrieved := []researchmodels.ClaimSource{rateLimitSource("soon", ""), rateLimitSource("", "2026-11-27")}
 
 	rateLimitRunCases(t, []rateLimitTestCase{
-		{name: "old then new", input: rateLimitInput(t, []models.Claim{rateLimitClaimWithSources(models.ClaimFacetPlatform, oldThenNew)}, testutil.FixedTime), expected: nil},
-		{name: "new then old", input: rateLimitInput(t, []models.Claim{rateLimitClaimWithSources(models.ClaimFacetPlatform, newThenOld)}, testutil.FixedTime), expected: nil},
+		{name: "old then new", input: rateLimitInput(t, []researchmodels.Claim{rateLimitClaimWithSources(researchmodels.ClaimFacetPlatform, oldThenNew)}, testutil.FixedTime), expected: nil},
+		{name: "new then old", input: rateLimitInput(t, []researchmodels.Claim{rateLimitClaimWithSources(researchmodels.ClaimFacetPlatform, newThenOld)}, testutil.FixedTime), expected: nil},
 		{
 			name:     "old then unreadable",
-			input:    rateLimitInput(t, []models.Claim{rateLimitClaimWithSources(models.ClaimFacetPlatform, oldThenUnreadable)}, testutil.FixedTime),
-			expected: []models.LintFinding{rateLimitTooOld("2019-01-01")},
+			input:    rateLimitInput(t, []researchmodels.Claim{rateLimitClaimWithSources(researchmodels.ClaimFacetPlatform, oldThenUnreadable)}, testutil.FixedTime),
+			expected: []designmodels.LintFinding{rateLimitTooOld("2019-01-01")},
 		},
-		{name: "unreadable then retrieved", input: rateLimitInput(t, []models.Claim{rateLimitClaimWithSources(models.ClaimFacetPlatform, unreadableThenRetrieved)}, testutil.FixedTime), expected: nil},
+		{name: "unreadable then retrieved", input: rateLimitInput(t, []researchmodels.Claim{rateLimitClaimWithSources(researchmodels.ClaimFacetPlatform, unreadableThenRetrieved)}, testutil.FixedTime), expected: nil},
 	})
 }
 
@@ -330,25 +332,25 @@ func TestAblatedRateLimitClaimRuleTurnsErrorsIntoAblatedWarnings(t *testing.T) {
 	testCases := []struct {
 		name     string
 		input    LintInput
-		expected []models.LintFinding
+		expected []designmodels.LintFinding
 	}{
 		{name: "rate_limit 100/day (E10)", input: rateLimitInputWithValue(t, "100/day"),
-			expected: []models.LintFinding{rateLimitWarning(ablationRateLimitPrefix + badForm)}},
+			expected: []designmodels.LintFinding{rateLimitWarning(ablationRateLimitPrefix + badForm)}},
 		{name: "claim not in claims.jsonl", input: rateLimitInput(t, nil, testutil.FixedTime),
-			expected: []models.LintFinding{rateLimitWarning(ablationRateLimitPrefix + rateLimitBindsC7 + "which is not in research/claims.jsonl")}},
+			expected: []designmodels.LintFinding{rateLimitWarning(ablationRateLimitPrefix + rateLimitBindsC7 + "which is not in research/claims.jsonl")}},
 		{name: "unknown claim C99", input: policyTestInput(t, "lint_l0_06_rate_limit_unknown_claim.yaml"),
-			expected: []models.LintFinding{rateLimitWarning(ablationRateLimitPrefix + "rate_limit of publish binds claim C99, which is not in research/claims.jsonl")}},
-		{name: "rejected claim", input: rateLimitInput(t, []models.Claim{rateLimitClaimWithStatus(models.ClaimStatusRejected)}, testutil.FixedTime),
-			expected: []models.LintFinding{rateLimitWarning(ablationRateLimitPrefix + rateLimitBindsC7 + "which is rejected, not verified")}},
+			expected: []designmodels.LintFinding{rateLimitWarning(ablationRateLimitPrefix + "rate_limit of publish binds claim C99, which is not in research/claims.jsonl")}},
+		{name: "rejected claim", input: rateLimitInput(t, []researchmodels.Claim{rateLimitClaimWithStatus(researchmodels.ClaimStatusRejected)}, testutil.FixedTime),
+			expected: []designmodels.LintFinding{rateLimitWarning(ablationRateLimitPrefix + rateLimitBindsC7 + "which is rejected, not verified")}},
 		{name: "warning stays as S23 wrote it", input: rateLimitInput(t, rateLimitClaimWithAppliesTo([]string{"draft"}), testutil.FixedTime),
-			expected: []models.LintFinding{rateLimitWarning(rateLimitBindsC7 + "which applies to draft, not publish")}},
+			expected: []designmodels.LintFinding{rateLimitWarning(rateLimitBindsC7 + "which applies to draft, not publish")}},
 		{name: "valid spec gives nothing", input: policyTestInput(t, "x_posting_valid.yaml"), expected: nil},
 		{name: "empty rate_limit gives nothing (finder E33)", input: rateLimitInputWithValue(t, ""), expected: nil},
 	}
 
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
-			rule := NewAblatedRateLimitClaimRule(models.AblationNoResearch)
+			rule := NewAblatedRateLimitClaimRule(benchmodels.AblationNoResearch)
 
 			findings := policyCheckWithoutPanic(t, rule, testCase.input)
 
@@ -359,7 +361,7 @@ func TestAblatedRateLimitClaimRuleTurnsErrorsIntoAblatedWarnings(t *testing.T) {
 		})
 	}
 
-	staleInput := rateLimitInput(t, []models.Claim{staleClaim}, testutil.FixedTime)
+	staleInput := rateLimitInput(t, []researchmodels.Claim{staleClaim}, testutil.FixedTime)
 	otherInputs := []LintInput{
 		rateLimitInputWithValue(t, "100/day"),
 		rateLimitInput(t, nil, testutil.FixedTime),
@@ -367,7 +369,7 @@ func TestAblatedRateLimitClaimRuleTurnsErrorsIntoAblatedWarnings(t *testing.T) {
 		rateLimitInput(t, rateLimitClaimWithAppliesTo([]string{"draft"}), testutil.FixedTime),
 		policyTestInput(t, "x_posting_valid.yaml"),
 	}
-	for _, name := range []string{models.AblationL1Only, "", "No-Research", "bogus"} {
+	for _, name := range []string{benchmodels.AblationL1Only, "", "No-Research", "bogus"} {
 		t.Run("ablation ["+name+"] equals the S23 rule", func(t *testing.T) {
 			rule := NewAblatedRateLimitClaimRule(name)
 			plainRule := NewRateLimitClaimRule()

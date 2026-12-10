@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"strings"
 
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/designmodels"
 )
 
 // ExternalWriteRuleID is the id of the rule that checks every external write is safe to retry.
@@ -30,15 +30,15 @@ func (rule externalWriteRule) Title() string { return externalWriteRuleTitle }
 
 // Check looks at every external write in node order and reports each missing reliability field,
 // then warns when the idempotency key changes between attempts.
-func (rule externalWriteRule) Check(input LintInput) []models.LintFinding {
+func (rule externalWriteRule) Check(input LintInput) []designmodels.LintFinding {
 	spec := input.Spec
 	if spec == nil {
 		return nil
 	}
 
-	var findings []models.LintFinding
+	var findings []designmodels.LintFinding
 	for index, node := range spec.Nodes {
-		if node.Effects != models.NodeEffectExternalWrite {
+		if node.Effects != designmodels.NodeEffectExternalWrite {
 			continue
 		}
 		findings = append(findings, checkExternalWrite(index, node)...)
@@ -47,11 +47,11 @@ func (rule externalWriteRule) Check(input LintInput) []models.LintFinding {
 }
 
 // checkExternalWrite returns the findings of one external write, in the §4.2 row order.
-func checkExternalWrite(index int, node models.SpecNode) []models.LintFinding {
+func checkExternalWrite(index int, node designmodels.SpecNode) []designmodels.LintFinding {
 	shownNodeID := DisplayName(node.ID)
 	path := nodePath(index)
 
-	var findings []models.LintFinding
+	var findings []designmodels.LintFinding
 	// 1. The idempotency key must be there.
 	if isBlank(node.IdempotencyKey) {
 		message := fmt.Sprintf("external write %s has no idempotency_key, so a retry could repeat the effect", shownNodeID)
@@ -69,19 +69,19 @@ func checkExternalWrite(index int, node models.SpecNode) []models.LintFinding {
 	// 4. The key must not change between attempts.
 	if token, found := volatileKeyToken(node.IdempotencyKey); found {
 		message := fmt.Sprintf("idempotency_key of %s uses %s, which changes between attempts; derive the key from the node's input", shownNodeID, token)
-		findings = append(findings, newLintFinding(ExternalWriteRuleID, models.LintSeverityWarning, node.ID, path+".idempotency_key", message))
+		findings = append(findings, newLintFinding(ExternalWriteRuleID, designmodels.LintSeverityWarning, node.ID, path+".idempotency_key", message))
 	}
 	return findings
 }
 
 // newExternalWriteError builds one L0-03 error finding.
-func newExternalWriteError(nodeID string, path string, message string) models.LintFinding {
-	return newLintFinding(ExternalWriteRuleID, models.LintSeverityError, nodeID, path, message)
+func newExternalWriteError(nodeID string, path string, message string) designmodels.LintFinding {
+	return newLintFinding(ExternalWriteRuleID, designmodels.LintSeverityError, nodeID, path, message)
 }
 
 // describeReplayProblem returns the message for a replay value that is not exactly safe or unsafe, or "" when it is.
 func describeReplayProblem(shownNodeID string, replay string) string {
-	if replay == models.NodeReplaySafe || replay == models.NodeReplayUnsafe {
+	if replay == designmodels.NodeReplaySafe || replay == designmodels.NodeReplayUnsafe {
 		return ""
 	}
 	if isBlank(replay) {

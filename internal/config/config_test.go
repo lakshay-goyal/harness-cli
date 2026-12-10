@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
 )
 
 func TestLoadUsesDefaultsWhenNothingIsSet(t *testing.T) {
@@ -174,7 +174,7 @@ type envReaderErrorCase struct {
 func expectInvalidInputForVariable(t *testing.T, err error, testCase envReaderErrorCase) {
 	t.Helper()
 
-	var invalidInputError *apperrors.ErrInvalidInput
+	var invalidInputError *sharederrors.ErrInvalidInput
 	if !errors.As(err, &invalidInputError) {
 		t.Fatalf("expected ErrInvalidInput, got %v", err)
 	}
@@ -184,8 +184,8 @@ func expectInvalidInputForVariable(t *testing.T, err error, testCase envReaderEr
 	if invalidInputError.Reason != testCase.expectedReason {
 		t.Errorf("expected reason %q, got %q", testCase.expectedReason, invalidInputError.Reason)
 	}
-	if apperrors.ExitCodeFor(err) != apperrors.ExitCodeInvalidInput {
-		t.Errorf("expected exit code %d, got %d", apperrors.ExitCodeInvalidInput, apperrors.ExitCodeFor(err))
+	if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeInvalidInput {
+		t.Errorf("expected exit code %d, got %d", sharederrors.ExitCodeInvalidInput, sharederrors.ExitCodeFor(err))
 	}
 }
 
@@ -243,7 +243,7 @@ func TestLoadWithBadLogLevelKeepsItsMessage(t *testing.T) {
 
 	_, err := Load()
 
-	var invalidInputError *apperrors.ErrInvalidInput
+	var invalidInputError *sharederrors.ErrInvalidInput
 	if !errors.As(err, &invalidInputError) {
 		t.Fatalf("expected ErrInvalidInput, got %v", err)
 	}

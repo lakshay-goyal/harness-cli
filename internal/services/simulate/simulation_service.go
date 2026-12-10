@@ -1,0 +1,549 @@
+package simulate
+
+import (
+	"bytes"
+	"context"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"log/slog"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
+	"unicode"
+
+	"harness_cli/internal/adapters/processadapters"
+	"harness_cli/internal/apperrors/builderrors"
+	"harness_cli/internal/apperrors/simulateerrors"
+	"harness_cli/internal/cron"
+	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/models/intakemodels"
+	"harness_cli/internal/models/sharedmodels"
+	"harness_cli/internal/models/verifymodels"
+	"harness_cli/internal/repositories/simulaterepositories"
+	"harness_cli/internal/requests"
+	"harness_cli/internal/services/build"
+	"harness_cli/internal/services/design"
+	"harness_cli/internal/services/intake"
+	"harness_cli/internal/services/shared"
+)
+
+// DefaultSimulationHarnessTimeout bounds one harness run when SimulationSettings.HarnessTimeout is not set (D14).
+const DefaultSimulationHarnessTimeout = 10 * time.Minute
+
+// Fixed values of a simulation run.
+const (
+	simulationRandomByteCount             = 3
+	simulationRunIDTimeLayout             = "20060102T150405"
+	simulationLocalTimeLayout             = "Mon 02 Jan 15:04"
+	simulationFallbackZone                = "UTC"
+	maxPayloadPreviewRunes                = 120
+	harnessExitAborted                    = 1
+	harnessExitRefused                    = 2
+	simulationStateFolderName             = ".forge"
+	emptyStderrDescription                = "the harness printed nothing on stderr"
+	simulationControlCharacterReplacement = '?'
+	simulationSpecPathForDefault          = ""
+)
+
+// SimulationService runs the L3 simulation: the generated project's harness on a virtual clock, then the
+// ledger assertions over what it wrote.
+type SimulationService interface {
+	// Simulate runs one simulation and returns its L3 layer and run id. It never touches the phase (D01).
+	Simulate(ctx context.Context, request requests.SimulateRequest) (verifymodels.LayerResult, string, error)
+	// SimulatePhase is `forge simulate`: it starts the simulate phase, simulates and blocks the phase on fail or unknown.
+	SimulatePhase(ctx context.Context, request requests.SimulateRequest) (*verifymodels.SimulationRun, error)
+	// FindLatestSimulation returns the newest saved simulation run.
+	FindLatestSimulation() (*verifymodels.SimulationRun, error)
+}
+
+// SimulationDependencies are the services, repository and adapter the simulation service calls.
+type SimulationDependencies struct {
+	PhaseService         shared.PhaseService
+	SpecService          design.SpecService
+	IntentService        intake.IntentService
+	SimulationRepository simulaterepositories.SimulationRepository
+	NodeRunner           processadapters.NodeRunner
+}
+
+// SimulationSettings are the folders, limits and random source of a simulation.
+type SimulationSettings struct {
+	ProjectDirectory string        // absolute FORGE_PROJECT_DIR
+	StateDirectory   string        // absolute FORGE_DIR; must be <ProjectDirectory>/.forge
+	HarnessTimeout   time.Duration // ≤ 0 → DefaultSimulationHarnessTimeout
+	RandomSource     io.Reader     // crypto/rand.Reader in wiring; a fixed reader in tests
+	NodeCommand      string        // FORGE_NODE_COMMAND, used only in node error messages; blank → "node"
+}
+
+type simulationService struct {
+	phaseService         shared.PhaseService
+	specService          design.SpecService
+	intentService        intake.IntentService
+	simulationRepository simulaterepositories.SimulationRepository
+	nodeRunner           processadapters.NodeRunner
+	settings             SimulationSettings
+	logger               *slog.Logger
+	currentTime          func() time.Time
+}
+
+// NewSimulationService is the factory for SimulationService.
+func NewSimulationService(dependencies SimulationDependencies, settings SimulationSettings, logger *slog.Logger, currentTime func() time.Time) SimulationService {
+	return &simulationService{
+		phaseService:         dependencies.PhaseService,
+		specService:          dependencies.SpecService,
+		intentService:        dependencies.IntentService,
+		simulationRepository: dependencies.SimulationRepository,
+		nodeRunner:           dependencies.NodeRunner,
+		settings:             settings,
+		logger:               logger,
+		currentTime:          currentTime,
+	}
+}
+
+// Simulate runs one simulation for the verify ladder and returns its L3 layer and run id.
+func (service *simulationService) Simulate(ctx context.Context, request requests.SimulateRequest) (verifymodels.LayerResult, string, error) {
+	run, err := service.runSimulation(ctx, request)
+	if err != nil {
+		return verifymodels.LayerResult{}, "", err
+	}
+	return run.Layer, run.RunID, nil
+}
+
+// SimulatePhase is `forge simulate`: start the phase, simulate, then block the phase when the simulation
+// failed or was inconclusive. The run comes back together with the error, so the user still sees the forecast.
+func (service *simulationService) SimulatePhase(ctx context.Context, request requests.SimulateRequest) (*verifymodels.SimulationRun, error) {
+	// 1. Start (or resume) the simulate phase; its error passes through unchanged.
+	if err := service.phaseService.StartPhase(sharedmodels.PhaseSimulate); err != nil {
+		return nil, err
+	}
+	// 2. Run the simulation.
+	run, err := service.runSimulation(ctx, request)
+	if err != nil {
+		return nil, err
+	}
+	// 3. Turn the layer status into the exit error, and block the phase on fail or unknown.
+	blockReason, outcomeError := simulationPhaseOutcome(run)
+	if blockReason == "" {
+		return run, outcomeError
+	}
+	if err := service.phaseService.BlockPhase(sharedmodels.PhaseSimulate, blockReason); err != nil {
+		service.logger.Error("blocking the simulate phase failed", "run_id", run.RunID, "error", err)
+		return run, err
+	}
+	return run, outcomeError
+}
+
+// FindLatestSimulation loads the run sim/latest.json points at.
+func (service *simulationService) FindLatestSimulation() (*verifymodels.SimulationRun, error) {
+	run, err := service.simulationRepository.FindLatestRun()
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, simulateerrors.NewErrSimulationNotFound()
+	}
+	if err != nil {
+		service.logger.Error("loading the latest simulation failed", "error", err)
+		return nil, simulateerrors.NewErrLoadingSimulation(err)
+	}
+	return run, nil
+}
+
+// runSimulation is the story of one simulation, from the request to the saved run.
+func (service *simulationService) runSimulation(ctx context.Context, request requests.SimulateRequest) (*verifymodels.SimulationRun, error) {
+	// 1. Check the input and the settings.
+	if err := service.guardSimulationInput(request); err != nil {
+		return nil, err
+	}
+	// 2. Load the spec and the intent; their errors pass through unchanged.
+	spec, intent, err := service.loadSpecAndIntent()
+	if err != nil {
+		return nil, err
+	}
+	// 3. Make sure the project was built and node is new enough.
+	if err := service.guardProjectAndNodeAreReady(ctx); err != nil {
+		return nil, err
+	}
+	// 4. Choose the time zone, the run id and the simulated window.
+	location, err := chooseSimulationZone(spec, intent)
+	if err != nil {
+		return nil, err
+	}
+	runID, start, err := service.makeRunIdentity()
+	if err != nil {
+		return nil, err
+	}
+	window := SimulationWindow{Start: start, End: start.Add(request.WindowDuration()), Location: location}
+	// 5. Save the fault plan before the harness starts, when faults are on.
+	faultPlanPath, err := service.saveFaultPlanWhenAsked(request, spec, runID, window)
+	if err != nil {
+		return nil, err
+	}
+	// 6. Run the harness once. Only a cancel by the caller stops here; other problems are judged below.
+	harnessResult, runError := service.nodeRunner.Run(ctx, service.harnessRunRequest(request, runID, start, faultPlanPath))
+	if runError != nil && ctx.Err() != nil {
+		service.logger.Info("simulation cancelled", "run_id", runID)
+		return nil, simulateerrors.NewErrSimulationCancelled(ctx.Err())
+	}
+	// 7. Judge what the harness did and wrote: layer status, assertions and timeline.
+	run := service.newSimulationRun(request, runID, window, faultPlanPath)
+	assertionInputs := simulationAssertionInputs{spec: spec, intent: intent, window: window, notifyConnector: findNotifyConnector(spec, intent)}
+	service.judgeHarnessRun(run, harnessResult, runError, assertionInputs)
+	// 8. Save the run (result.json, then latest.json) and log how it went.
+	if err := service.saveSimulationRun(run); err != nil {
+		return nil, err
+	}
+	return run, nil
+}
+
+// guardSimulationInput checks the request and the settings.
+func (service *simulationService) guardSimulationInput(request requests.SimulateRequest) error {
+	if err := request.Validate(); err != nil {
+		return err
+	}
+	return service.guardSimulationSettings()
+}
+
+// loadSpecAndIntent loads the spec and the intent; their errors pass through unchanged.
+func (service *simulationService) loadSpecAndIntent() (*designmodels.WorkflowSpec, *intakemodels.IntentContract, error) {
+	spec, err := service.specService.GetSpec(simulationSpecPathForDefault)
+	if err != nil {
+		return nil, nil, err
+	}
+	intent, err := service.intentService.GetIntent()
+	if err != nil {
+		return nil, nil, err
+	}
+	return spec, intent, nil
+}
+
+// guardProjectAndNodeAreReady makes sure the project was built and node is new enough.
+func (service *simulationService) guardProjectAndNodeAreReady(ctx context.Context) error {
+	if err := service.guardProjectIsBuilt(); err != nil {
+		return err
+	}
+	return service.checkNodeIsReady(ctx)
+}
+
+// checkNodeIsReady asks node for its version and refuses a missing, unreadable or too old node (R06).
+func (service *simulationService) checkNodeIsReady(ctx context.Context) error {
+	nodeCommand := service.nodeCommandName()
+	versionText, err := service.nodeRunner.CheckVersion(ctx)
+	if err == nil {
+		return build.GuardNodeVersion(nodeCommand, versionText)
+	}
+	service.logger.Error("checking the node version failed", "node_command", nodeCommand, "error", err)
+	if ctx.Err() != nil {
+		return simulateerrors.NewErrSimulationCancelled(ctx.Err())
+	}
+	var unreadableError *builderrors.ErrNodeVersionUnreadable
+	if errors.As(err, &unreadableError) {
+		return err
+	}
+	return builderrors.NewErrNodeNotInstalled(nodeCommand, err)
+}
+
+// nodeCommandName is the node program named in error messages.
+func (service *simulationService) nodeCommandName() string {
+	if strings.TrimSpace(service.settings.NodeCommand) == "" {
+		return build.DefaultNodeProgramName
+	}
+	return service.settings.NodeCommand
+}
+
+// chooseSimulationZone takes the spec's tz, else the intent's owner_timezone, else UTC (blank text counts as unset).
+func chooseSimulationZone(spec *designmodels.WorkflowSpec, intent *intakemodels.IntentContract) (*time.Location, error) {
+	zoneName := strings.TrimSpace(spec.Trigger.Timezone)
+	if zoneName == "" {
+		zoneName = strings.TrimSpace(intent.OwnerTimezone)
+	}
+	if zoneName == "" {
+		zoneName = simulationFallbackZone
+	}
+	location, err := cron.LoadZone(zoneName)
+	if err != nil {
+		return nil, simulateerrors.NewErrSimulationMisconfigured("time_zone", fmt.Sprintf("%q cannot be loaded: %v", zoneName, err))
+	}
+	return location, nil
+}
+
+// makeRunIdentity returns run-<UTC yyyymmddThhmmss>-<6 hex> and the start: the clock in UTC, cut to the minute.
+func (service *simulationService) makeRunIdentity() (string, time.Time, error) {
+	randomBytes := make([]byte, simulationRandomByteCount)
+	if _, err := io.ReadFull(service.settings.RandomSource, randomBytes); err != nil {
+		service.logger.Error("reading the random source failed", "error", err)
+		return "", time.Time{}, simulateerrors.NewErrPreparingSimulation(err)
+	}
+	now := service.currentTime().UTC()
+	runID := "run-" + now.Format(simulationRunIDTimeLayout) + "-" + hex.EncodeToString(randomBytes)
+	return runID, now.Truncate(time.Minute), nil
+}
+
+// saveFaultPlanWhenAsked saves the seeded fault plan when faults are on and returns its .forge-relative path.
+func (service *simulationService) saveFaultPlanWhenAsked(request requests.SimulateRequest, spec *designmodels.WorkflowSpec, runID string, window SimulationWindow) (string, error) {
+	if !request.Faults {
+		return "", nil
+	}
+	plan := BuildFaultPlan(request.Seed, countSimulationPlannedFires(spec.Trigger, window))
+	planPath, err := service.simulationRepository.SaveFaultPlan(runID, plan)
+	if err != nil {
+		service.logger.Error("saving the fault plan failed", "run_id", runID, "error", err)
+		return "", simulateerrors.NewErrPreparingSimulation(err)
+	}
+	return planPath, nil
+}
+
+// countSimulationPlannedFires counts the schedule's fire times in (start, end]; 0 when there is no schedule or it
+// does not parse.
+func countSimulationPlannedFires(trigger designmodels.SpecTrigger, window SimulationWindow) int {
+	scheduleText := simulationTriggerScheduleText(trigger)
+	if scheduleText == "" {
+		return 0
+	}
+	schedule, err := cron.Parse(scheduleText)
+	if err != nil {
+		return 0
+	}
+	return cron.CountFireTimes(schedule, window.Location, window.Start, window.End)
+}
+
+// simulationTriggerScheduleText is the trigger's cron, else its every text: the same choice the harness makes
+// (simulation_adapter.ts runs on `trigger.cron ?? trigger.every`).
+func simulationTriggerScheduleText(trigger designmodels.SpecTrigger) string {
+	cronText := strings.TrimSpace(trigger.Cron)
+	if cronText != "" {
+		return cronText
+	}
+	return strings.TrimSpace(trigger.Every)
+}
+
+// harnessRunRequest builds the one node run of §4.5: `node src/main.ts --simulate …`, no shell involved.
+func (service *simulationService) harnessRunRequest(request requests.SimulateRequest, runID string, start time.Time, faultPlanPath string) processadapters.NodeRunRequest {
+	arguments := []string{
+		verifymodels.CompiledEntryFile, "--simulate",
+		"--window", request.Window,
+		"--start", start.Format(time.RFC3339),
+		"--run-id", runID,
+		"--seed", strconv.FormatInt(request.Seed, 10),
+		"--project", service.settings.ProjectDirectory,
+	}
+	if faultPlanPath != "" {
+		absolutePlanPath := filepath.Join(filepath.Clean(service.settings.StateDirectory), filepath.FromSlash(faultPlanPath))
+		arguments = append(arguments, "--faults", absolutePlanPath)
+	}
+	timeout := service.settings.HarnessTimeout
+	if timeout <= 0 {
+		timeout = DefaultSimulationHarnessTimeout
+	}
+	return processadapters.NodeRunRequest{Directory: service.settings.ProjectDirectory, Arguments: arguments, Timeout: timeout}
+}
+
+// newSimulationRun returns the run record before the harness outcome is judged.
+func (service *simulationService) newSimulationRun(request requests.SimulateRequest, runID string, window SimulationWindow, faultPlanPath string) *verifymodels.SimulationRun {
+	return &verifymodels.SimulationRun{
+		SchemaVersion: verifymodels.CurrentSimulationSchemaVersion,
+		RunID:         runID,
+		Window:        request.Window,
+		Start:         window.Start,
+		End:           window.End,
+		TimeZone:      window.Location.String(),
+		Seed:          request.Seed,
+		Faults:        request.Faults,
+		FaultPlanPath: faultPlanPath,
+		Assertions:    []verifymodels.LedgerAssertionResult{},
+		Timeline:      []verifymodels.TimelineEntry{},
+		CreatedAt:     service.currentTime().UTC(),
+	}
+}
+
+// judgeHarnessRun fills the run's exit code, layer, assertions and timeline. Harness problems become a layer
+// status (error_infra or unknown), never an error (D02), and then no assertion runs.
+func (service *simulationService) judgeHarnessRun(run *verifymodels.SimulationRun, harnessResult processadapters.NodeRunResult, runError error, inputs simulationAssertionInputs) {
+	run.HarnessExitCode = harnessResult.ExitCode
+	problemStatus, problemNote := describeSimulationHarnessProblem(harnessResult, runError)
+	if problemNote != "" {
+		run.Layer = buildSimulationProblemLayer(run, problemStatus, problemNote)
+		return
+	}
+	outputs, outputsNote := service.readHarnessOutputs(run.RunID)
+	if outputsNote != "" {
+		run.Layer = buildSimulationProblemLayer(run, sharedmodels.CheckStatusErrorInfra, outputsNote)
+		return
+	}
+	run.Timeline = buildSimulationTimeline(outputs.Ledger, inputs.window)
+	if summaryNote := describeSummaryProblem(outputs.Summary); summaryNote != "" {
+		run.Layer = buildSimulationProblemLayer(run, sharedmodels.CheckStatusErrorInfra, summaryNote)
+		return
+	}
+	inputs.outputs = outputs
+	run.Assertions = buildLedgerAssertions(inputs)
+	run.Layer = buildAssertionLayer(run, outputs, inputs)
+}
+
+// describeSimulationHarnessProblem returns the layer status and note for a runner error or a non-zero exit, or "" for exit 0.
+func describeSimulationHarnessProblem(harnessResult processadapters.NodeRunResult, runError error) (sharedmodels.CheckStatus, string) {
+	if runError != nil {
+		return sharedmodels.CheckStatusErrorInfra, "the harness could not run: " + cleanSimulationNoteText(runError.Error())
+	}
+	switch harnessResult.ExitCode {
+	case 0:
+		return sharedmodels.CheckStatusPass, ""
+	case harnessExitAborted:
+		return sharedmodels.CheckStatusErrorInfra, "simulation aborted: " + lastHarnessStderrLine(harnessResult.Stderr)
+	case harnessExitRefused:
+		return sharedmodels.CheckStatusUnknown, "the harness refused the input: " + lastHarnessStderrLine(harnessResult.Stderr)
+	}
+	return sharedmodels.CheckStatusErrorInfra, fmt.Sprintf("the harness exited with code %d", harnessResult.ExitCode)
+}
+
+// lastHarnessStderrLine is the last non-blank stderr line, at most 200 characters, with control characters as '?'.
+func lastHarnessStderrLine(stderr []byte) string {
+	line := build.LastNonBlankLine(string(stderr))
+	if line == "" {
+		return emptyStderrDescription
+	}
+	return replaceSimulationControlCharacters(line)
+}
+
+// cleanSimulationNoteText cuts text from outside Forge to 200 characters and writes control characters as '?',
+// because the note is also printed in the single `Error:` line (R36).
+func cleanSimulationNoteText(text string) string {
+	return replaceSimulationControlCharacters(build.FirstCharactersOfCheckOutput(text))
+}
+
+// replaceSimulationControlCharacters writes every control character as '?', so a note cannot move the terminal.
+func replaceSimulationControlCharacters(text string) string {
+	var cleanText strings.Builder
+	for _, character := range text {
+		if unicode.IsControl(character) {
+			cleanText.WriteRune(simulationControlCharacterReplacement)
+			continue
+		}
+		cleanText.WriteRune(character)
+	}
+	return cleanText.String()
+}
+
+// readHarnessOutputs reads the run's three files and returns a note instead when they cannot be used.
+func (service *simulationService) readHarnessOutputs(runID string) (*verifymodels.SimulationOutputs, string) {
+	outputs, err := service.simulationRepository.FindOutputs(runID)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, "cannot read " + verifymodels.SimulationSummaryFileName + ": the harness did not write it"
+	}
+	if err != nil {
+		service.logger.Warn("reading the simulation outputs failed", "run_id", runID, "error", err)
+		return nil, err.Error()
+	}
+	if outputs.Summary.RunID != runID {
+		return nil, fmt.Sprintf("cannot read %s: it belongs to run %q, not %s", verifymodels.SimulationSummaryFileName, outputs.Summary.RunID, runID)
+	}
+	return outputs, ""
+}
+
+// describeSummaryProblem returns a note when the summary says the run did not complete, or "".
+func describeSummaryProblem(summary verifymodels.SimulationSummary) string {
+	if summary.Status == verifymodels.SimulationStatusAborted {
+		return "simulation aborted: " + cleanSimulationNoteText(summary.Error)
+	}
+	if summary.Status != verifymodels.SimulationStatusCompleted {
+		return fmt.Sprintf("cannot read %s: unknown status %q", verifymodels.SimulationSummaryFileName, summary.Status)
+	}
+	return ""
+}
+
+// buildSimulationProblemLayer is the layer of a run whose assertions could not run.
+func buildSimulationProblemLayer(run *verifymodels.SimulationRun, status sharedmodels.CheckStatus, note string) verifymodels.LayerResult {
+	return verifymodels.LayerResult{
+		Status:     status,
+		Simulation: &verifymodels.SimulationResult{RunID: run.RunID, Window: run.Window},
+		Notes:      []string{simulationSettingsNote(run), note},
+	}
+}
+
+// buildAssertionLayer combines every assertion status into the layer, with metrics, failures and criteria.
+func buildAssertionLayer(run *verifymodels.SimulationRun, outputs *verifymodels.SimulationOutputs, inputs simulationAssertionInputs) verifymodels.LayerResult {
+	statuses := []sharedmodels.CheckStatus{}
+	failures := []sharedmodels.CheckFailure{}
+	criteria := []verifymodels.CriterionResult{}
+	notes := []string{simulationSettingsNote(run)}
+	for _, assertion := range run.Assertions {
+		statuses = append(statuses, assertion.Status)
+		if assertion.Status == sharedmodels.CheckStatusFail {
+			failures = append(failures, sharedmodels.CheckFailure{Assertion: assertion.ID, Message: assertion.Message, NodeID: assertion.NodeID})
+		}
+		if assertion.Status == sharedmodels.CheckStatusUnknown {
+			notes = append(notes, assertion.ID+": "+assertion.Message)
+		}
+		if assertion.Source == verifymodels.AssertionSourceCriterion {
+			criteria = append(criteria, verifymodels.CriterionResult{ID: assertion.ID, Status: assertion.Status, Note: simulationCriterionNote(assertion)})
+		}
+	}
+	return verifymodels.LayerResult{
+		Status: shared.CombineCheckStatuses(statuses),
+		Simulation: &verifymodels.SimulationResult{
+			RunID: run.RunID, Window: run.Window, Failures: failures,
+			Ledger: buildSimulationMetrics(outputs, inputs.notifyConnector, inputs.window),
+		},
+		Criteria: criteria,
+		Notes:    notes,
+	}
+}
+
+// simulationCriterionNote is the message of a failed or unknown criterion, else what was observed.
+func simulationCriterionNote(assertion verifymodels.LedgerAssertionResult) string {
+	if assertion.Message != "" {
+		return assertion.Message
+	}
+	return assertion.Observed
+}
+
+// simulationSettingsNote is "zone <name> · seed <n> · faults on|off".
+func simulationSettingsNote(run *verifymodels.SimulationRun) string {
+	faultsState := "off"
+	if run.Faults {
+		faultsState = "on"
+	}
+	return fmt.Sprintf("zone %s · seed %d · faults %s", run.TimeZone, run.Seed, faultsState)
+}
+
+// buildSimulationTimeline makes one "it would …" entry per ledger entry, in file order, in the workflow's zone.
+func buildSimulationTimeline(entries []verifymodels.LedgerEntry, window SimulationWindow) []verifymodels.TimelineEntry {
+	timeline := []verifymodels.TimelineEntry{}
+	for _, entry := range entries {
+		timeline = append(timeline, verifymodels.TimelineEntry{
+			At:             entry.At,
+			LocalTime:      entry.At.In(simulationWindowLocation(window)).Format(simulationLocalTimeLayout),
+			NodeID:         entry.NodeID,
+			Connector:      entry.Connector,
+			Operation:      entry.Operation,
+			Effects:        entry.Effects,
+			PayloadPreview: previewLedgerPayload(entry.Payload),
+		})
+	}
+	return timeline
+}
+
+// previewLedgerPayload is the payload as compact JSON, cut after 120 characters with "…".
+func previewLedgerPayload(payload json.RawMessage) string {
+	previewText := string(payload)
+	var compactPayload bytes.Buffer
+	if err := json.Compact(&compactPayload, payload); err == nil {
+		previewText = compactPayload.String()
+	}
+	previewRunes := []rune(previewText)
+	if len(previewRunes) <= maxPayloadPreviewRunes {
+		return previewText
+	}
+	return string(previewRunes[:maxPayloadPreviewRunes]) + simulationEllipsis
+}
+
+// saveSimulationRun writes result.json and latest.json, and logs the outcome.
+func (service *simulationService) saveSimulationRun(run *verifymodels.SimulationRun) error {
+	if err := service.simulationRepository.SaveRun(run); err != nil {
+		service.logger.Error("saving the simulation failed", "run_id", run.RunID, "error", err)
+		return simulateerrors.NewErrSavingSimulation(err)
+	}
+	service.logger.Info("simulation finished", "run_id", run.RunID, "status", string(run.Layer.Status))
+	return nil
+}

@@ -5,7 +5,7 @@ import (
 	"strconv"
 	"strings"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
 )
 
 // fieldBounds describes one of the five cron fields.
@@ -222,5 +222,5 @@ func foldSundaySevenIntoZero(daysOfWeek []int) []int {
 
 // newFieldError builds the typed error for one bad field.
 func newFieldError(expression string, bounds fieldBounds, kind string, reason string) error {
-	return apperrors.NewErrInvalidSchedule(expression, bounds.name, kind, reason)
+	return sharederrors.NewErrInvalidSchedule(expression, bounds.name, kind, reason)
 }

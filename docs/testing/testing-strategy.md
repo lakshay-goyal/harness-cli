@@ -8,9 +8,9 @@ has a test that fails when the change is removed.
 | Level | What it proves | Where | Run with | Example |
 |---|---|---|---|---|
 | **Unit** | One function or type works alone | `*_test.go` beside the code | `make test` | `validators/string_validators_test.go` |
-| **Service** | Business rules with a real repository on `MemoryFileStore` | `internal/services/*_test.go` | `make test` | `project_service_test.go` |
+| **Service** | Business rules with a real repository on `MemoryFileStore` | `internal/services/<phase>/*_test.go` | `make test` | `project_service_test.go` |
 | **Contract** | Every implementation of an interface behaves the same | the interface's package | `make test` | `storage/file_store_test.go` |
-| **Command** | A command parses input, prints output, exits with the right code | `internal/cli/<name>_command_test.go` | `make test` | `status_command_test.go` |
+| **Command** | A command parses input, prints output, exits with the right code | `internal/cli/<phase>commands/<name>_command_test.go` | `make test` | `status_command_test.go` |
 | **Sidecar (TS / Python)** | A sidecar host speaks the protocol and passes the conformance transcripts | `sidecars/*/` | `make test-sidecars` | `sidecars/typescript` tests |
 | **Runtime (TS)** | The embedded TypeScript runtime of generated workflows works | `internal/assets/typescript/**` | `make test-runtime` | effect gate tests |
 | **Conformance** | Both hosts give the same answers to the same JSON-RPC transcripts | `sidecars/protocol/conformance/` | `make test-sidecars` | `sidecar.hello` transcript |
@@ -53,8 +53,8 @@ switches:
 
 | Golden files of | Tests | Regenerate with |
 |---|---|---|
-| the generated TypeScript project and the node tests | `typescript_target_golden_test.go`, `test_generation_service_golden_test.go` | `go test ./internal/services/ -run Golden -update` |
-| the HTML report page and the Mermaid diagram | `report_render_service_test.go`, `report_render_service_diagram_test.go`, `mermaid_renderer_test.go` | `FORGE_UPDATE_GOLDEN=1 go test ./internal/services/ -run Golden` |
+| the generated TypeScript project and the node tests | `typescript_target_golden_test.go`, `test_generation_service_golden_test.go` | `go test ./internal/services/build/ -run Golden -update` |
+| the HTML report page and the Mermaid diagram | `report_render_service_test.go`, `report_render_service_diagram_test.go`, `mermaid_renderer_test.go` | `FORGE_UPDATE_GOLDEN=1 go test ./internal/services/... -run Golden` |
 
 Running only one of the two commands leaves the other goldens unchanged.
 
@@ -92,6 +92,7 @@ that AGENTS.md or `.claude/rules/simple-code.md` already states, so review does 
 | Functions stay short and shallow | `funlen` (60 lines / 40 statements), `gocyclo` (10), `gocognit` (15), `nestif` (4), `maintidx` |
 | Standard library, Cobra and yaml.v3 only; yaml.v3 in repositories only (ADR 0002/0003) | `depguard` |
 | One kind of code, one home: no logging in repositories, plain models/DTOs, pure cron/mappers/requests/validators, commands never touch repositories or storage, Cobra only in `cli` | `depguard` layer rules |
+| Service phases import only earlier phases (`shared → intake → … → execution`); models import only models, DTOs only DTOs | `depguard` (`services-<phase>-imports-only-earlier-phases`, `models-are-plain-data`, `dtos-are-plain-data`) |
 | No `panic`, no `os.Exit` outside `main`, no `fmt.Errorf` outside `apperrors`, no `init()` | `forbidigo`, `gochecknoinits` |
 | Doc comment on every exported thing | `revive` (`exported`) |
 | One `slog` style: key/value pairs, snake_case keys | `sloglint` |

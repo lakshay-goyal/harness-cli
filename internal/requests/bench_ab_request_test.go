@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
 )
 
 // benchABRequestTestBaseline is the baseline binary of the A/B request fixtures.
@@ -29,7 +29,7 @@ func benchABRequestTestValid() BenchABRequest {
 // benchABRequestTestRequireInvalid fails the test unless err is ErrInvalidInput for the field and reason.
 func benchABRequestTestRequireInvalid(t *testing.T, err error, expectedField string, expectedReason string) {
 	t.Helper()
-	var invalidInputError *apperrors.ErrInvalidInput
+	var invalidInputError *sharederrors.ErrInvalidInput
 	if !errors.As(err, &invalidInputError) {
 		t.Fatalf("expected ErrInvalidInput, got %v", err)
 	}
@@ -39,8 +39,8 @@ func benchABRequestTestRequireInvalid(t *testing.T, err error, expectedField str
 	if invalidInputError.Reason != expectedReason {
 		t.Errorf("expected reason %q, got %q", expectedReason, invalidInputError.Reason)
 	}
-	if apperrors.ExitCodeFor(err) != apperrors.ExitCodeInvalidInput {
-		t.Errorf("expected exit code 2, got %d", apperrors.ExitCodeFor(err))
+	if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeInvalidInput {
+		t.Errorf("expected exit code 2, got %d", sharederrors.ExitCodeFor(err))
 	}
 }
 

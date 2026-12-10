@@ -7,10 +7,10 @@ argument-hint: "<which file/model changes and how>"
 # migration: change a stored file format
 
 Forge has no database. Its "schema" is the set of files in `.forge/`. Each model has a `SchemaVersion` constant
-(for example `models.CurrentProjectStateSchemaVersion`).
+(for example `sharedmodels.CurrentProjectStateSchemaVersion`).
 
 ## Steps (all in one change)
-1. **Model.** Change the struct in `internal/models/<thing>.go` and bump its `Current…SchemaVersion` by 1.
+1. **Model.** Change the struct in `internal/models/<phase>models/<thing>.go` and bump its `Current…SchemaVersion` by 1.
 2. **Up-migration.** Add `internal/migrations/<thing>_v<old>_to_v<new>.go`. It holds one function that turns
    old JSON into new JSON (a `map[string]any`), sets defaults for new fields, and sets the new version.
    (The first migration also creates `internal/migrations/` and a small `Upgrade<Thing>(data []byte) ([]byte, error)`
