@@ -45,6 +45,24 @@ Go tests never need Node, Python, codex or the network. The sidecar and runtime 
   need the agent SDK), the line reads `<label>: passed (<N> skipped: NOT RUN)`. Report those N tests as
   not run.
 
+## Golden files
+
+A golden test compares generated output with a file checked into the repo. Golden files are **never
+hand-edited**. When a template change is on purpose, regenerate them and review the diff. There are two
+switches:
+
+| Golden files of | Tests | Regenerate with |
+|---|---|---|
+| the generated TypeScript project and the node tests | `typescript_target_golden_test.go`, `test_generation_service_golden_test.go` | `go test ./internal/services/ -run Golden -update` |
+| the HTML report page and the Mermaid diagram | `report_render_service_test.go`, `report_render_service_diagram_test.go`, `mermaid_renderer_test.go` | `FORGE_UPDATE_GOLDEN=1 go test ./internal/services/ -run Golden` |
+
+Running only one of the two commands leaves the other goldens unchanged.
+
+## Race detector
+
+`make test-race` runs the Go tests with `-race`. It guards the few places ADR 0005 allows goroutines and
+`sync`. It is part of `make verify`.
+
 ## Coverage gates
 
 - Total coverage of `internal/` must be **≥ 60%** (`make cover`).
