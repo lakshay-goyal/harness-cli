@@ -663,3 +663,90 @@ func TestDisclosingServiceLogsOnlyLettersHashesAndCounts(t *testing.T) {
 		}
 	}
 }
+
+// R16: RunDesign, PickVariant and FindRecordedDataHandling go through the same disclosure and guard as the S80 calls.
+func TestDisclosingServiceRoutesRunDesignAndPickVariantThroughTheDisclosure(t *testing.T) {
+	t.Run("PickVariant refuses undeclared nodes and skips the inner pick", func(t *testing.T) {
+		harness := newDataHandlingHarness(t)
+		dataHandlingSaveABC(t, harness)
+		inner := harness.newInner()
+		var service DesignService = harness.newDisclosingService(inner, harness.summaryService)
+
+		err := service.PickVariant("c")
+
+		var undeclaredError *apperrors.ErrDataHandlingUndeclared
+		if !errors.As(err, &undeclaredError) {
+			t.Fatalf("expected ErrDataHandlingUndeclared, got %v", err)
+		}
+		if len(inner.pickedLetters) != 0 || harness.hasFile(t, dataHandlingRecordFile) {
+			t.Errorf("expected no inner pick and no record file")
+		}
+	})
+	t.Run("PickVariant writes the record before the inner pick", func(t *testing.T) {
+		harness := newDataHandlingHarness(t)
+		dataHandlingSaveABC(t, harness)
+		inner := harness.newInner()
+		var service DesignService = harness.newDisclosingService(inner, harness.summaryService)
+
+		err := service.PickVariant("b")
+
+		requireNoError(t, err, "PickVariant")
+		if len(inner.textAtPick) != 1 || !strings.Contains(inner.textAtPick[0], `"variant": "b"`) {
+			t.Errorf("expected the record of b on disk at the inner pick, got %q", inner.textAtPick)
+		}
+	})
+	t.Run("RunDesign shows the data text in the option descriptions", func(t *testing.T) {
+		harness := newDataHandlingHarness(t)
+		dataHandlingSaveABC(t, harness)
+		inner := harness.newInner()
+		inner.question = dataHandlingPickQuestion("a", "b")
+		prompter := &dataHandlingFakePrompter{answer: models.Answer{Values: []string{"b"}}}
+		var service DesignService = harness.newDisclosingService(inner, harness.summaryService)
+
+		_, err := service.RunDesign(context.Background(), 2, prompter)
+
+		requireNoError(t, err, "RunDesign")
+		if len(prompter.questions) != 1 {
+			t.Fatalf("expected one question, got %d", len(prompter.questions))
+		}
+		for letter, description := range dataHandlingOptionDescriptions(prompter.questions[0]) {
+			if !strings.Contains(description, " · data: ") {
+				t.Errorf("option %s: expected the data text, got %q", letter, description)
+			}
+		}
+	})
+	t.Run("FindRecordedDataHandling returns what FindRecorded returns", func(t *testing.T) {
+		harness := newDataHandlingHarness(t)
+		harness.saveProjectSpec(t, dataHandlingTestDeclaredSpec())
+		service := harness.newDisclosingService(harness.newInner(), harness.summaryService)
+
+		_, wantError := harness.summaryService.FindRecorded()
+		_, gotError := service.FindRecordedDataHandling()
+
+		var notRecordedError *apperrors.ErrDataHandlingNotRecorded
+		if !errors.As(gotError, &notRecordedError) || gotError.Error() != wantError.Error() {
+			t.Errorf("expected %v, got %v", wantError, gotError)
+		}
+	})
+}
+
+// E11/E12: a variant whose spec changed after it was recorded is refused by the pick; nothing is written.
+func TestPickVariantWhenTheVariantSpecChangedWritesNothingAndSkipsThePick(t *testing.T) {
+	harness := newDataHandlingHarness(t)
+	dataHandlingSaveABC(t, harness)
+	changed := dataHandlingTestDeclaredSpec()
+	changed.Intent = "changed after the hash was recorded"
+	requireNoError(t, harness.specRepository.SaveSpec("variants/b/spec.yaml", changed), "SaveSpec")
+	inner := harness.newInner()
+
+	_, err := harness.newDisclosingService(inner, harness.summaryService).PickVariantDisclosed("b")
+
+	var changedError *apperrors.ErrVariantChanged
+	if !errors.As(err, &changedError) {
+		t.Fatalf("expected ErrVariantChanged, got %v", err)
+	}
+	requireExitCode(t, err, apperrors.ExitCodeConflict)
+	if len(inner.pickedLetters) != 0 || harness.hasFile(t, dataHandlingRecordFile) {
+		t.Errorf("expected no inner pick and no record file")
+	}
+}

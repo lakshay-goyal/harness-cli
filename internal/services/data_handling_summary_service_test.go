@@ -28,6 +28,19 @@ func (store dataHandlingPathReadFailingStore) ReadFile(relativePath string) ([]b
 	return store.FileStore.ReadFile(relativePath)
 }
 
+// dataHandlingSpecExistsFailingStore fails FileExists for spec.yaml only.
+type dataHandlingSpecExistsFailingStore struct {
+	storage.FileStore
+}
+
+// FileExists fails for spec.yaml and answers normally for every other path.
+func (store dataHandlingSpecExistsFailingStore) FileExists(relativePath string) (bool, error) {
+	if relativePath == "spec.yaml" {
+		return false, errors.New("permission denied")
+	}
+	return store.FileStore.FileExists(relativePath)
+}
+
 // dataHandlingTestRecord builds a record of variant b for the given spec hash.
 func dataHandlingTestRecord(specHash string) models.DataHandlingRecord {
 	return models.DataHandlingRecord{
@@ -175,6 +188,19 @@ func TestFindRecordedRejectsMissingStaleAndCorruptRecords(t *testing.T) {
 			requireNoError(t, harness.summaryService.SaveRecord(dataHandlingTestRecord(hash)), "SaveRecord")
 			return harness.newSummaryServiceOn(dataHandlingPathReadFailingStore{FileStore: harness.store, failingPath: "data_handling.json"})
 		}, apperrors.ExitCodeInternalError, &apperrors.ErrLoadingDataHandling{}},
+		{"spec.yaml cannot be checked", func(t *testing.T, harness *dataHandlingHarness) DataHandlingSummaryService {
+			hash := harness.saveProjectSpec(t, dataHandlingTestDeclaredSpec())
+			requireNoError(t, harness.summaryService.SaveRecord(dataHandlingTestRecord(hash)), "SaveRecord")
+			failingSpecRepository := repositories.NewSpecRepository(dataHandlingSpecExistsFailingStore{FileStore: harness.store})
+			return NewDataHandlingSummaryService(DataHandlingSummaryServiceDependencies{
+				SpecRepository:         failingSpecRepository,
+				SpecService:            harness.specService,
+				VariantRepository:      harness.variantRepository,
+				DataHandlingRepository: harness.dataHandlingRepository,
+				Logger:                 testutil.DiscardLogger(),
+				Clock:                  func() time.Time { return harness.clockTime },
+			})
+		}, apperrors.ExitCodeInternalError, &apperrors.ErrLoadingSpec{}},
 		{"spec.yaml malformed", func(t *testing.T, harness *dataHandlingHarness) DataHandlingSummaryService {
 			requireNoError(t, harness.summaryService.SaveRecord(dataHandlingTestRecord("abc")), "SaveRecord")
 			if err := harness.store.WriteFile("spec.yaml", []byte("nodes: [unclosed")); err != nil {
