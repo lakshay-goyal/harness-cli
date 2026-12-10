@@ -960,7 +960,7 @@ func TestNewRecipeSlotOptionsStayStrings(t *testing.T) {
 	}
 }
 
-// T04 (S82 R04, M-E19, M-E21, M-E22): new slots never reuse a base slot id, have leverage 0-89, an empty intent_field and at least four per recipe.
+// T04 (S82 R04, E15, M-E19, M-E21, M-E22): new slots never reuse a base slot id, have leverage 0-89, an empty intent_field and at least four per recipe.
 func TestRecipeSlotsNeverReuseABaseSlotID(t *testing.T) {
 	baseSlotIDs := map[string]bool{
 		"autonomy": true, "irreversible_actions": true, "accounts": true, "goal": true, "schedule": true,
@@ -1001,7 +1001,7 @@ func recipeExpansionTextsWithoutAllowedDigits(recipe *models.Recipe) []string {
 	return cleanedTexts
 }
 
-// T05 (S82 R05, M-E16, M-E24, M-E26): the seven new recipes hold no digit outside the allowed forms,
+// T05 (S82 R05, E16, M-E24, M-E26): the seven new recipes hold no digit outside the allowed forms,
 // and a recipe that speaks of limits, quotas, rules or tiers says to re-verify or re-check them.
 func TestNewRecipesStateNoPlatformNumbers(t *testing.T) {
 	digitPattern := regexp.MustCompile(`[0-9]`)
@@ -1100,7 +1100,7 @@ func TestMatchRecipeFindsEachRecipeFromItsSampleRequest(t *testing.T) {
 	}
 }
 
-// T09 (S82 R09, E01, E03 to E09): requests that matched or did not match before give the same result with ten recipes.
+// T09 (S82 R09, M-E01, E03 to E09): requests that matched or did not match before give the same result with ten recipes.
 func TestMatchRecipeKeepsEarlierResultsWithTenRecipes(t *testing.T) {
 	recipeService := recipeServiceOnEmbedded(storage.NewMemoryFileStore(), testutil.DiscardLogger())
 	testCases := []struct {
@@ -1185,7 +1185,7 @@ func TestMatchRecipeNormalisesCaseAndHyphensForNewKeywords(t *testing.T) {
 	}
 }
 
-// T11 (S82 R10, M-E32): pinning all ten gives ten entries sorted by id with the content hashes,
+// T11 (S82 R10, M-E32, M-E35): pinning all ten gives ten entries sorted by id with the content hashes,
 // and a second pass writes nothing.
 func TestPinRecipeWritesAnEntryForEveryEmbeddedRecipe(t *testing.T) {
 	countingStore := &recipeServiceCountingStore{MemoryFileStore: storage.NewMemoryFileStore()}
@@ -1228,7 +1228,7 @@ func TestPinRecipeWritesAnEntryForEveryEmbeddedRecipe(t *testing.T) {
 	}
 }
 
-// T11b (S82 R10, M-E34, M-E35): a new recipe refuses a well formed other version and a badly shaped version.
+// T11b (S82 R10, M-E34): a new recipe refuses a well formed other version and a badly shaped version.
 func TestPinRecipeRefusesAnotherVersionOfANewRecipe(t *testing.T) {
 	recipeService := recipeServiceOnEmbedded(storage.NewMemoryFileStore(), testutil.DiscardLogger())
 
