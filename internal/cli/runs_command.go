@@ -20,8 +20,15 @@ const (
 	runsCanaryWord       = "canary"
 )
 
-// newRunsCommand builds `forge runs [--limit n] [--json]` and its sub-command `forge runs start [--scheduled]`.
+// newRunsCommand builds `forge runs` without failure notifications (S51's shape).
 func newRunsCommand(runQueryService services.RunQueryService, deployService services.DeployService) *cobra.Command {
+	return newRunsCommandWithNotifications(runQueryService, deployService, nil)
+}
+
+// newRunsCommandWithNotifications builds `forge runs [--limit n] [--json]` and its sub-command
+// `forge runs start [--scheduled]`. A nil notification service means no notifications are shown.
+func newRunsCommandWithNotifications(runQueryService services.RunQueryService, deployService services.DeployService,
+	notificationQueryService services.FailureNotificationQueryService) *cobra.Command {
 	var limit int
 	var printAsJSON bool
 
@@ -36,12 +43,16 @@ func newRunsCommand(runQueryService services.RunQueryService, deployService serv
 				return err
 			}
 
-			// 2. Map to a DTO and print it as JSON or as one row per run.
+			// 2. Map to a DTO, with the notifications the user has not seen yet.
 			runListDTO := mappers.ToRunListDTO(entries)
+			runListDTO.Notifications = takeUnseenNotificationDTOs(command, notificationQueryService)
+
+			// 3. Print it as JSON or as one row per run, then the notification block.
 			if printAsJSON {
 				return printDeployJSON(command.OutOrStdout(), runListDTO)
 			}
 			printRunListText(command.OutOrStdout(), runListDTO)
+			printNotificationBlock(command.OutOrStdout(), runListDTO.Notifications)
 			return nil
 		},
 	}
@@ -120,4 +131,32 @@ func runsOutcomeText(outcomeDTO dtos.RunOutcomeDTO) string {
 		text += fmt.Sprintf(" (canary %d of %d)", outcomeDTO.GoodCanaryRuns, outcomeDTO.CanaryRunsRequired)
 	}
 	return statusPrintableText(text)
+}
+
+// takeUnseenNotificationDTOs asks the notification service once for the unseen notifications. A failure is a
+// `warning:` line on the error output and never changes the exit code (R25). A nil service asks for nothing.
+func takeUnseenNotificationDTOs(command *cobra.Command, notificationQueryService services.FailureNotificationQueryService) []dtos.NotificationDTO {
+	if notificationQueryService == nil {
+		return nil
+	}
+	notifications, err := notificationQueryService.TakeUnseenNotifications(command.Context())
+	if err != nil {
+		fmt.Fprintf(command.ErrOrStderr(), "warning: %v\n", err)
+	}
+	return mappers.ToNotificationDTOs(notifications)
+}
+
+// printNotificationBlock prints the "Notifications (n new):" block, or nothing when there are none (§4.6).
+func printNotificationBlock(output io.Writer, notificationDTOs []dtos.NotificationDTO) {
+	if len(notificationDTOs) == 0 {
+		return
+	}
+	countText := fmt.Sprintf("%d new", len(notificationDTOs))
+	if len(notificationDTOs) >= services.MaxUnseenNotificationsShown {
+		countText += ", more to come"
+	}
+	fmt.Fprintf(output, "Notifications (%s):\n", countText)
+	for _, notificationDTO := range notificationDTOs {
+		fmt.Fprintf(output, "  %s  %s (%s)  %s\n", notificationDTO.At, notificationDTO.Event, notificationDTO.Channel, notificationDTO.Message)
+	}
 }
