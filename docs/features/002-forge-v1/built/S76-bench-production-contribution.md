@@ -58,8 +58,11 @@ beginner-first rule (D39) requires. Every §4 name and signature is kept.
   covering `simulated-clock` criteria that `ParseLedgerRules` accepts, de-duplicated, window `7d`.
 - Any failure after the first write deletes the draft files (a failed delete is logged with `Warn`, and the first error
   is still returned). A folder without `contribution.json` is a crashed attempt and is rewritten on the next call.
-- Logs and error messages hold ids, hashes, statuses, error codes and counts only, never a text from the intent,
-  fixture or spec.
+- Logs hold ids, hashes, statuses, error codes and counts only, never a text from the intent, fixture or spec.
+  Error messages are built from those values too. The one exception is `ErrLoadingBenchContributionInput`, which
+  ends with its cause's text as spec §4.9 says (`… for the contribution: <err>`). For a malformed `intent.yaml`, that
+  is S04's decode reason, and it may quote a short piece of the bad value, exactly as S04's own intent errors do. It
+  is printed only to the local terminal and never logged or written to the draft.
 
 ## Data on disk
 `.forge/contributions/bench/prod-<12 hex of sha256(run id)>/`: `task.yaml`, `persona.yaml`, `reference_spec.yaml`

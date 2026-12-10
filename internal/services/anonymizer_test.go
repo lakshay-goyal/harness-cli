@@ -104,6 +104,9 @@ func TestAnonymizeTextIsIdempotentAndKeepsMarkers(t *testing.T) {
 		{"terms inside marker words", []string{"Sonal", "red"}, "Sonal is red", "[PERSONAL] is [PERSONAL]"},
 		{"terms next to markers", []string{"Sonal", "red"}, "red[REDACTED]Sonal[PERSONAL]", "[PERSONAL][REDACTED][PERSONAL][PERSONAL]"},
 		{"the §4.3 example", anonymizerTestExampleTerms, anonymizerTestExampleInput, anonymizerTestExampleOutput},
+		{"known term after a credential key", []string{"Fluffy"}, "token: Fluffy", "token: [PERSONAL]"},
+		{"known term with a space after a credential key", []string{"Jane Doe"}, "password=Jane Doe", "password=[PERSONAL]"},
+		{"known term glued to text after a credential key", []string{"acme"}, "api_key: acmeX", "api_key: [PERSONAL]X"},
 	}
 
 	for _, testCase := range testCases {

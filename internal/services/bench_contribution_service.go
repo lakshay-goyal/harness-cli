@@ -31,7 +31,6 @@ const (
 	contributionRegressionsFolder   = "regressions/"
 	contributionRunIndexArtifact    = "deploy/runs.jsonl"
 	contributionIntentArtifact      = "intent.yaml"
-	contributionInputLoadErrorCode  = "bench_contribution_input_load_failed"
 )
 
 // BenchContributionService turns one failed production run into a local, anonymized ForgeBench draft.
@@ -207,8 +206,9 @@ func (service *benchContributionService) inputLoadError(artifact string, err err
 	if errors.As(err, &exitCoder) {
 		return err
 	}
-	service.logger.Error("bench contribution input could not be read", "artifact", artifact, "error_code", contributionInputLoadErrorCode)
-	return apperrors.NewErrLoadingBenchContributionInput(artifact, err)
+	loadingError := &apperrors.ErrLoadingBenchContributionInput{Artifact: artifact, Err: err}
+	service.logger.Error("bench contribution input could not be read", "artifact", artifact, "error_code", loadingError.ErrorCode())
+	return loadingError
 }
 
 // buildDraft anonymizes the spec, then builds the oracle, the task and the persona from it (§4.5). It returns the
@@ -218,8 +218,9 @@ func (service *benchContributionService) buildDraft(taskID string, request reque
 	knownTerms := CollectKnownTerms(intent, service.homeDirectory, request.RedactTerms)
 	anonymizer, err := NewAnonymizer(service.secretScanner, knownTerms)
 	if err != nil {
-		service.logger.Error("bench contribution anonymizer could not be built", "error_code", "bench_contribution_anonymizer_failed")
-		return models.BenchContributionDraft{}, nil, apperrors.NewErrBenchContributionAnonymizerFailed(err)
+		anonymizerError := &apperrors.ErrBenchContributionAnonymizerFailed{Err: err}
+		service.logger.Error("bench contribution anonymizer could not be built", "error_code", anonymizerError.ErrorCode())
+		return models.BenchContributionDraft{}, nil, anonymizerError
 	}
 	referenceSpec := AnonymizeReferenceSpec(spec, taskID, anonymizer)
 	oracle := BuildContributionOracle(referenceSpec, intent, fixture.FailedNode, anonymizer)
@@ -232,15 +233,14 @@ func (service *benchContributionService) buildDraft(taskID string, request reque
 // saveDraftFiles writes task.yaml, persona.yaml and reference_spec.yaml, each with one atomic write. When a write
 // fails, the files of this draft are removed (R17, R18).
 func (service *benchContributionService) saveDraftFiles(task *models.BenchTask) error {
-	err := service.benchContributionRepository.SaveTaskFile(task)
-	if err == nil {
-		err = service.benchContributionRepository.SavePersonaFile(task.ID, task.Persona)
+	if err := service.benchContributionRepository.SaveTaskFile(task); err != nil {
+		return service.removeDraftFiles(task.ID, service.savingError(task.ID, err))
 	}
-	if err == nil {
-		referenceSpecPath := repositories.BenchContributionFilePath(task.ID, models.DefaultReferenceSpecFileName)
-		err = service.specRepository.SaveSpec(referenceSpecPath, task.ReferenceSpec)
+	if err := service.benchContributionRepository.SavePersonaFile(task.ID, task.Persona); err != nil {
+		return service.removeDraftFiles(task.ID, service.savingError(task.ID, err))
 	}
-	if err != nil {
+	referenceSpecPath := repositories.BenchContributionFilePath(task.ID, models.DefaultReferenceSpecFileName)
+	if err := service.specRepository.SaveSpec(referenceSpecPath, task.ReferenceSpec); err != nil {
 		return service.removeDraftFiles(task.ID, service.savingError(task.ID, err))
 	}
 	return nil
@@ -282,8 +282,9 @@ func (service *benchContributionService) saveContributionRecord(taskID string, a
 
 // savingError logs a failed write (task id and error code only) and wraps it as ErrSavingBenchContribution.
 func (service *benchContributionService) savingError(taskID string, err error) error {
-	service.logger.Error("bench contribution draft could not be saved", "task_id", taskID, "error_code", "bench_contribution_save_failed")
-	return apperrors.NewErrSavingBenchContribution(taskID, err)
+	savingFailure := &apperrors.ErrSavingBenchContribution{TaskID: taskID, Err: err}
+	service.logger.Error("bench contribution draft could not be saved", "task_id", taskID, "error_code", savingFailure.ErrorCode())
+	return savingFailure
 }
 
 // removeDraftFiles deletes the draft files and returns cause. A failed delete is logged with Warn; the first
