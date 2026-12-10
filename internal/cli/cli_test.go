@@ -1762,3 +1762,39 @@ func TestFeatureReadmeRecordsWaveNineWiringAndTheNotRunRow(t *testing.T) {
 		}
 	}
 }
+
+// S73 T01 (R01, R02): the App builds the exec service.
+func TestNewAppWithDependenciesBuildsTheExecService(t *testing.T) {
+	application, err := app.NewAppWithDependencies(config.Config{}, storage.NewMemoryFileStore(), storage.NewMemoryFileStore(), testutil.DiscardLogger())
+
+	if err != nil {
+		t.Fatalf("expected no error, got %v", err)
+	}
+	if application.ExecService == nil {
+		t.Fatal("the ExecService field of the App is nil")
+	}
+}
+
+// S73 T02 (R03, E01): the root command has exec with its five flags; exec without --json exits 2 with no stdout.
+func TestRootCommandRegistersExec(t *testing.T) {
+	application := newTestApp(t)
+	rootCommand := NewRootCommand(application)
+
+	execCommand, _, findError := rootCommand.Find([]string{"exec"})
+
+	if findError != nil || execCommand == nil || execCommand.Name() != "exec" {
+		t.Fatalf("the root command does not resolve exec: %v", findError)
+	}
+	for _, flagName := range []string{"json", "answers", "persona", "output-schema", "stop-after"} {
+		if execCommand.Flags().Lookup(flagName) == nil {
+			t.Errorf("exec has no --%s flag", flagName)
+		}
+	}
+	result := runForge(application, "exec", "goal")
+	if result.exitCode != 2 {
+		t.Errorf("expected exit 2 without --json, got %d (stderr %q)", result.exitCode, result.errorOutput)
+	}
+	if result.standardOutput != "" {
+		t.Errorf("expected empty stdout, got %q", result.standardOutput)
+	}
+}
