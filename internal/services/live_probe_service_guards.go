@@ -47,11 +47,10 @@ const (
 	maxLiveProbeProblems       = 10
 )
 
-// The field patterns of a report line (§4.6).
+// The field patterns of a report line (§4.6). A node id uses the spec's own nodeIDPattern (spec_service_guards.go).
 var (
 	liveProbeSpecHashPattern  = regexp.MustCompile(`^[0-9a-f]{64}$`)
 	liveProbeVersionPattern   = regexp.MustCompile(`^spec-[0-9a-f]{12}$`)
-	liveProbeNodeIDPattern    = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
 	liveProbeNamePattern      = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$`)
 	liveProbeErrorCodePattern = regexp.MustCompile(`^[a-z][a-z0-9_]{0,63}$`)
 )
@@ -153,7 +152,7 @@ func (service *liveProbeService) checkProbeEntry(plan liveProbePlan) error {
 	found, err := plan.entryFileStore.FileExists(plan.entryPath)
 	if err != nil {
 		service.dependencies.Logger.Error("could not look for the probe entry", "error", err)
-		return apperrors.NewErrLiveProbeRunFailed(liveProbeReasonNodeNotStarted, "", err)
+		return apperrors.NewErrCheckingLiveProbeFile(plan.entryPath, err)
 	}
 	if !found {
 		return apperrors.NewErrLiveProbeEntryNotFound(plan.runDirectory)
@@ -166,7 +165,7 @@ func (service *liveProbeService) checkConnectorsFile() error {
 	found, err := service.dependencies.ProjectFileStore.FileExists(liveProbeConnectorsFile)
 	if err != nil {
 		service.dependencies.Logger.Error("could not look for connectors.json", "error", err)
-		return apperrors.NewErrLiveProbeRunFailed(liveProbeReasonNodeNotStarted, "", err)
+		return apperrors.NewErrCheckingLiveProbeFile(liveProbeConnectorsFile, err)
 	}
 	if !found {
 		return apperrors.NewErrLiveProbeConnectorsNotFound(service.settings.ProjectDirectory)
@@ -176,6 +175,7 @@ func (service *liveProbeService) checkConnectorsFile() error {
 
 // checkSecretNames refuses when a required secret is unset or blank, naming the missing ones sorted, once each.
 // A value is read only to test that it is not blank; it is never kept, logged or printed (R14, D08).
+// containsUpdateText (update_service.go) is a plain "does this list hold this text" helper; the probe reuses it.
 func (service *liveProbeService) checkSecretNames(secretNames []string) error {
 	missingNames := []string{}
 	for _, name := range secretNames {
@@ -274,7 +274,7 @@ func isValidLiveProbeReport(report liveProbeReport, runID string, requestedNodeI
 
 // isValidLiveProbeNodeReport checks one node line: patterns, ranges, and an error code exactly when not ok.
 func isValidLiveProbeNodeReport(node liveProbeNodeReport) bool {
-	namesValid := liveProbeNodeIDPattern.MatchString(node.NodeID) && liveProbeNamePattern.MatchString(node.Connector) &&
+	namesValid := nodeIDPattern.MatchString(node.NodeID) && liveProbeNamePattern.MatchString(node.Connector) &&
 		liveProbeNamePattern.MatchString(node.Operation) && containsUpdateText(liveProbeNodeStatuses, node.Status)
 	if !namesValid || node.LatencyMilliseconds < 0 {
 		return false

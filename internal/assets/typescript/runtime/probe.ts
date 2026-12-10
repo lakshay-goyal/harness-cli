@@ -180,6 +180,8 @@ function requireFlagValue(argv: string[], index: number): string {
 }
 
 // requireFirstUse returns the value of a flag that may be given only once.
+// A repeat is reported as "unknown_flag" because ProbeUsageReason (spec S77 §4.2) has no "duplicate_flag";
+// the message says the flag was given more than once, and the exit code (2) is the same.
 function requireFirstUse(previous: string | undefined, flag: string, value: string): string {
   if (previous !== undefined) {
     throw new ProbeUsageError("unknown_flag", `flag ${flag} is given more than once`);

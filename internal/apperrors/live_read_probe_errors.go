@@ -185,6 +185,26 @@ func (e *ErrSavingLiveProbe) Unwrap() error     { return e.Err }
 func (e *ErrSavingLiveProbe) ExitCode() int     { return ExitCodeInternalError }
 func (e *ErrSavingLiveProbe) ErrorCode() string { return "live_probe_save_failed" }
 
+// ErrCheckingLiveProbeFile wraps a storage failure while checking that src/probe.ts or connectors.json exists.
+// It is a storage bug, so exit 1 (D17), not a missing dependency.
+type ErrCheckingLiveProbeFile struct {
+	Path string
+	Err  error
+}
+
+// NewErrCheckingLiveProbeFile creates an ErrCheckingLiveProbeFile.
+func NewErrCheckingLiveProbeFile(path string, err error) error {
+	return &ErrCheckingLiveProbeFile{Path: path, Err: err}
+}
+
+func (e *ErrCheckingLiveProbeFile) Error() string {
+	return fmt.Sprintf("could not check whether %s exists: %v", e.Path, e.Err)
+}
+
+func (e *ErrCheckingLiveProbeFile) Unwrap() error     { return e.Err }
+func (e *ErrCheckingLiveProbeFile) ExitCode() int     { return ExitCodeInternalError }
+func (e *ErrCheckingLiveProbeFile) ErrorCode() string { return "live_probe_file_check_failed" }
+
 // ErrLiveProbeRecordCorrupt means a probes/<run-id>.json file is not a valid probe record.
 type ErrLiveProbeRecordCorrupt struct {
 	Path string

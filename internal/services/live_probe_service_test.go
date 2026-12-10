@@ -219,6 +219,17 @@ func TestProbeLiveChecksEntryConnectorsAndSecretsBeforeRunning(t *testing.T) {
 		}
 	})
 
+	for _, failPath := range []string{liveProbeTestEntryPath, liveProbeTestConnectorsPath} {
+		t.Run("a storage error while looking for "+failPath+" is exit 1", func(t *testing.T) {
+			fixture := newLiveProbeFixture(t)
+			fixture.dependencies.ProjectFileStore = liveProbeExistsFailingStore{FileStore: fixture.projectStore, failPath: failPath}
+
+			_, err := fixture.probeLive(t)
+
+			liveProbeRequireFileCheckFailure(t, fixture, err, failPath)
+		})
+	}
+
 	secretCases := []struct {
 		name        string
 		secrets     []string // nil = keep the x-posting secrets
@@ -279,6 +290,27 @@ func TestProbeLiveChecksEntryConnectorsAndSecretsBeforeRunning(t *testing.T) {
 			t.Errorf("expected one probe run and no error, got %d runs and %v", len(fixture.runner.requests), err)
 		}
 	})
+}
+
+// liveProbeRequireFileCheckFailure checks that a failed existence check is ErrCheckingLiveProbeFile (exit 1, D17)
+// naming the path and wrapping the storage error, that it was logged at Error, and that no node process started.
+func liveProbeRequireFileCheckFailure(t *testing.T, fixture *liveProbeFixture, err error, wantPath string) {
+	t.Helper()
+
+	var checkError *apperrors.ErrCheckingLiveProbeFile
+	if !errors.As(err, &checkError) || checkError.Path != wantPath {
+		t.Fatalf("expected ErrCheckingLiveProbeFile for %s, got %v", wantPath, err)
+	}
+	liveProbeRequireExit(t, err, apperrors.ExitCodeInternalError)
+	if !errors.Is(err, testutil.ErrDiskFull) || checkError.ErrorCode() != "live_probe_file_check_failed" {
+		t.Errorf("expected live_probe_file_check_failed wrapping the storage error, got %s: %v", checkError.ErrorCode(), err)
+	}
+	if len(liveProbeLogLines(fixture.logBuffer.String(), "level=ERROR")) == 0 {
+		t.Error("expected an Error log line")
+	}
+	if len(fixture.runner.requests) != 0 || len(fixture.savedProbeFiles(t)) != 0 {
+		t.Error("expected no node process and no record")
+	}
 }
 
 // liveProbeDelete removes one file or stops the test.
@@ -571,6 +603,17 @@ func TestProbeWorkspaceProbesCandidateWithLiveConnectors(t *testing.T) {
 		if !errors.As(err, &entryError) || len(fixture.runner.requests) != 0 {
 			t.Errorf("expected ErrLiveProbeEntryNotFound and no node run, got %v and %d runs", err, len(fixture.runner.requests))
 		}
+	})
+
+	t.Run("a storage error while looking for the workspace entry is exit 1", func(t *testing.T) {
+		fixture := newLiveProbeFixture(t)
+		workspaceEntryPath := liveProbeTestWorkspace + "/src/probe.ts"
+		liveProbeWrite(t, fixture.forgeStore, workspaceEntryPath, "// candidate probe entry")
+		fixture.dependencies.ForgeFileStore = liveProbeExistsFailingStore{FileStore: fixture.forgeStore, failPath: workspaceEntryPath}
+
+		_, err := fixture.service(t).ProbeWorkspace(context.Background(), workspaceTarget(liveProbeTestWorkspace))
+
+		liveProbeRequireFileCheckFailure(t, fixture, err, workspaceEntryPath)
 	})
 
 	t.Run("the target's secret names are checked, not the spec's", func(t *testing.T) {
