@@ -167,12 +167,79 @@ func TestExecJSONWithScriptedCoreStopsAfterResearchAndPrintsResult(t *testing.T)
 	waveTenRequireNoJSONLine(t, errorOutput)
 }
 
+// waveTenGapAnalysisPromptLine is the prompt line that picks the scripted gap analysis entry (S37 §4.4).
+const waveTenGapAnalysisPromptLine = "Task: draft_reference_and_gaps."
+
+// waveTenMustGapKeyword is the phrase of the must gap that only the T04 persona's extra requirement listens for.
+const waveTenMustGapKeyword = "posting retention"
+
+// waveTenMustGapPersonaRequirement is the hidden requirement T04 adds to its persona copy: it touches the must gap
+// question through waveTenMustGapKeyword and chooses reject, so the pipeline asks the gap's _override question.
+const waveTenMustGapPersonaRequirement = `  - id: H4
+    text: "Keep every saved posting; never delete old ones."
+    keywords: ["` + waveTenMustGapKeyword + `"]
+    answer: "Keep every posting I saved."
+    choices: [reject]
+    recall: { fields: [constraints], contains_any: [retention] }
+`
+
+// waveTenMustGapScript is the merged pipeline script with its gap analysis changed to yield one must gap (G1),
+// so a persona that rejects it is asked the G1_override question (orchestrator decision J).
+func waveTenMustGapScript(t *testing.T) string {
+	t.Helper()
+
+	script := map[string]any{}
+	if err := json.Unmarshal([]byte(waveNineMergedScript(t)), &script); err != nil {
+		t.Fatal(err)
+	}
+	mustGap := map[string]any{"severity": "must", "request_says": "keep every saved job forever",
+		"practice_says": "follow the " + waveTenMustGapKeyword + " rule of the board terms", "claim_ids": []string{"C1"}}
+	foundGapEntry := false
+	for _, coreEntry := range script["core"].([]any) {
+		entry := coreEntry.(map[string]any)
+		if entry["prompt_contains"] != waveTenGapAnalysisPromptLine {
+			continue
+		}
+		entry["result"].(map[string]any)["structured_output"].(map[string]any)["gaps"] = []any{mustGap}
+		foundGapEntry = true
+	}
+	if !foundGapEntry {
+		t.Fatal("the merged script has no gap analysis entry")
+	}
+	encoded, err := json.Marshal(script)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(encoded)
+}
+
+// waveTenWriteMustGapRejectingPersona writes the journey persona copy plus waveTenMustGapPersonaRequirement.
+// hidden_requirements is the last block of the seed persona, so the requirement is appended at the end.
+func waveTenWriteMustGapRejectingPersona(t *testing.T, directory string, gateNames []string) string {
+	t.Helper()
+
+	personaPath := writeJourneyPersona(t, directory, gateNames)
+	personaBytes, err := os.ReadFile(personaPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	personaText := strings.TrimRight(string(personaBytes), "\n") + "\n" + waveTenMustGapPersonaRequirement
+	if err := os.WriteFile(personaPath, []byte(personaText), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return personaPath
+}
+
 // S72 T26 / S73 T04 (R05, R10, E12): a persona never overrides a must gap: exit 7 and the override is listed.
+// The row uses its own fixtures (orchestrator decision J): a gap analysis with one must gap and a persona copy
+// whose extra hidden requirement rejects that gap.
 func TestExecWithPersonaNeverOverridesMustGap(t *testing.T) {
 	waveSixRequireNode(t)
 	workingDirectory := t.TempDir()
-	environment := waveTenPreparePipelineProject(t, workingDirectory)
-	personaPath := writeJourneyPersona(t, t.TempDir(), []string{"sign_intent", "design_pick"})
+	waveEightSeedClaimPage(t, workingDirectory, waveNinePageText)
+	evalFixtureSetting := waveNineWriteBuildFixtures(t, workingDirectory)
+	environment := waveNineEnvironment(t, workingDirectory, waveTenMustGapScript(t), evalFixtureSetting)
+	personaPath := waveTenWriteMustGapRejectingPersona(t, t.TempDir(), []string{"sign_intent", "design_pick"})
 
 	standardOutput, errorOutput, exitCode := runForgeWithEnvironment(t, workingDirectory, environment,
 		"exec", "--json", "--persona", personaPath, "--", waveTenGoal)
