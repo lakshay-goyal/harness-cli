@@ -112,3 +112,21 @@ func (e *ErrSavingNotificationSeen) Error() string {
 func (e *ErrSavingNotificationSeen) Unwrap() error     { return e.Err }
 func (e *ErrSavingNotificationSeen) ExitCode() int     { return ExitCodeInternalError }
 func (e *ErrSavingNotificationSeen) ErrorCode() string { return "notification_seen_save_failed" }
+
+// ErrUnsupportedIntentVersion means intent.yaml has a schema_version this forge cannot read.
+type ErrUnsupportedIntentVersion struct {
+	Found     int
+	Supported int
+}
+
+// NewErrUnsupportedIntentVersion creates an ErrUnsupportedIntentVersion.
+func NewErrUnsupportedIntentVersion(found int, supported int) error {
+	return &ErrUnsupportedIntentVersion{Found: found, Supported: supported}
+}
+
+func (e *ErrUnsupportedIntentVersion) Error() string {
+	return fmt.Sprintf("intent.yaml has schema_version %d; this forge reads version %d", e.Found, e.Supported)
+}
+
+func (e *ErrUnsupportedIntentVersion) ExitCode() int     { return ExitCodeInternalError }
+func (e *ErrUnsupportedIntentVersion) ErrorCode() string { return "intent_version_unsupported" }

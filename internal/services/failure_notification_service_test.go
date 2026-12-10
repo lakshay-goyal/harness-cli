@@ -150,6 +150,10 @@ func TestNotifyAfterRunHandlesMissingAndBrokenIntent(t *testing.T) {
 		if !errors.As(err, &loadError) {
 			t.Errorf("expected ErrLoadingFailureNotificationInput, got %v", err)
 		}
+		var versionError *apperrors.ErrUnsupportedIntentVersion
+		if !errors.As(err, &versionError) || versionError.Found != 99 || versionError.Supported != models.CurrentIntentSchemaVersion {
+			t.Errorf("expected ErrUnsupportedIntentVersion for version 99 as the cause, got %v", err)
+		}
 	})
 
 	t.Run("unreadable intent", func(t *testing.T) {
@@ -416,6 +420,34 @@ func TestNotifyAfterRunRecordsOneLinePerFailureStreak(t *testing.T) {
 		expected := "3 production runs in a row failed since " + postRunRunID(1) + "; latest " + postRunRunID(3)
 		if len(result.Recorded) != 1 || result.Recorded[0].Message != expected || result.Recorded[0].RunID != postRunRunID(3) {
 			t.Errorf("expected message %q, got %+v", expected, result.Recorded)
+		}
+	})
+
+	t.Run("R11 the streak line carries the report's spec hash", func(t *testing.T) {
+		harness := postRunNewHarness(t, nil, postRunPolicy(models.NotificationEventConsecutiveFailures))
+		postRunAppendIndex(t, harness, failed(1), failed(2), failed(3))
+
+		result, err := postRunNotify(harness, postRunFailedOutcome(postRunRunID(3), "runtime_exit_1"), postRunReport(models.MonitorStatusOK))
+
+		if err != nil || len(result.Recorded) != 1 {
+			t.Fatalf("expected one line, got %+v and %v", result, err)
+		}
+		if result.Recorded[0].SpecHash != postRunTestSpecHash {
+			t.Errorf("expected spec hash %q, got %q", postRunTestSpecHash, result.Recorded[0].SpecHash)
+		}
+	})
+
+	t.Run("R11 the streak line has no spec hash without a report", func(t *testing.T) {
+		harness := postRunNewHarness(t, nil, postRunPolicy(models.NotificationEventConsecutiveFailures))
+		postRunAppendIndex(t, harness, failed(1), failed(2), failed(3))
+
+		result, err := postRunNotify(harness, postRunFailedOutcome(postRunRunID(3), "runtime_exit_1"), nil)
+
+		if err != nil || len(result.Recorded) != 1 {
+			t.Fatalf("expected one line, got %+v and %v", result, err)
+		}
+		if result.Recorded[0].SpecHash != "" {
+			t.Errorf("expected no spec hash, got %q", result.Recorded[0].SpecHash)
 		}
 	})
 }

@@ -13,7 +13,7 @@ import (
 const maxUnseenNotificationsShown = 20
 
 // MaxUnseenNotificationsShown is the same limit under an exported name: the runs and monitor commands need it to
-// say "more to come" (decision D?? in the fixer result).
+// say "more to come".
 const MaxUnseenNotificationsShown = maxUnseenNotificationsShown
 
 // Log lines of the unseen-notifications query.
