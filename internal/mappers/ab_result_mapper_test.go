@@ -102,3 +102,51 @@ func TestToABResultDTOCopiesFieldsAndEmptySlices(t *testing.T) {
 		}
 	})
 }
+
+// T35 (S75 R28, R33, D10, E03, E17; finder E15): the DTO copies the ablation and the "ablated" verdict, encodes
+// to the same JSON as the model, puts "ablation" right after "candidate", and a result without an ablation has no
+// "ablation" key at all.
+func TestToABResultDTOCopiesTheAblation(t *testing.T) {
+	t.Run("ablated result", func(t *testing.T) {
+		result := abResultMapperFullResult()
+		result.Ablation = models.AblationL1Only
+		result.Verdict = models.ABVerdictAblated
+
+		resultDTO := ToABResultDTO(result)
+
+		if resultDTO.Ablation != "l1-only" || resultDTO.Verdict != "ablated" {
+			t.Errorf("expected ablation l1-only and verdict ablated, got %q %q", resultDTO.Ablation, resultDTO.Verdict)
+		}
+		modelJSON, modelError := json.Marshal(result)
+		dtoJSON, dtoError := json.Marshal(resultDTO)
+		if modelError != nil || dtoError != nil {
+			t.Fatalf("expected both to encode, got %v and %v", modelError, dtoError)
+		}
+		if string(dtoJSON) != string(modelJSON) {
+			t.Errorf("expected the DTO JSON to equal the model JSON:\nwant %s\ngot  %s", modelJSON, dtoJSON)
+		}
+		candidateIndex := strings.Index(string(dtoJSON), `"candidate":`)
+		ablationIndex := strings.Index(string(dtoJSON), `"ablation":"l1-only"`)
+		taskDirectoryIndex := strings.Index(string(dtoJSON), `"task_directory":`)
+		if candidateIndex < 0 || ablationIndex < candidateIndex || taskDirectoryIndex < ablationIndex {
+			t.Errorf("expected \"ablation\" right after \"candidate\", got %s", dtoJSON)
+		}
+		if !strings.Contains(string(dtoJSON), `"verdict":"ablated"`) {
+			t.Errorf("expected the verdict ablated in %s", dtoJSON)
+		}
+	})
+
+	t.Run("blank ablation leaves no key (E03)", func(t *testing.T) {
+		result := abResultMapperFullResult()
+		result.Ablation = ""
+
+		dtoJSON, err := json.Marshal(ToABResultDTO(result))
+
+		if err != nil {
+			t.Fatalf("expected the DTO to encode, got %v", err)
+		}
+		if strings.Contains(string(dtoJSON), `"ablation"`) {
+			t.Errorf("expected no ablation key, got %s", dtoJSON)
+		}
+	})
+}

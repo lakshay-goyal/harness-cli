@@ -202,3 +202,82 @@ func TestOpenPersonaWithAnUnreadableFileReturnsPersonaInvalid(t *testing.T) {
 
 	execTestRequirePersonaInvalid(t, err, path)
 }
+
+// T47 (S75 R36, §4.7; finder E20, E21, E22): the real opener's BenchWorkspaceMarkerExists is true only for a
+// regular .forge-bench-workspace file in an absolute folder (spaces allowed); a missing marker, a folder named like
+// the marker, a dangling link, a blank or a relative folder are false (fail closed); a folder that cannot be read
+// is an error.
+func TestBenchWorkspaceMarkerExistsNeedsARegularMarkerFile(t *testing.T) {
+	opener := NewExecInputOpener()
+	root := t.TempDir()
+	withMarker := filepath.Join(root, "bench task", "workspace")
+	withoutMarker := filepath.Join(root, "plain project")
+	markerIsFolder := filepath.Join(root, "folder marker")
+	danglingLink := filepath.Join(root, "dangling link")
+	for _, folder := range []string{withMarker, withoutMarker, markerIsFolder, danglingLink} {
+		if err := os.MkdirAll(folder, 0o755); err != nil {
+			t.Fatalf("could not make %s: %v", folder, err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(withMarker, ".forge-bench-workspace"), []byte("job-search-agent\n"), 0o644); err != nil {
+		t.Fatalf("could not write the marker: %v", err)
+	}
+	if err := os.Mkdir(filepath.Join(markerIsFolder, ".forge-bench-workspace"), 0o755); err != nil {
+		t.Fatalf("could not make the marker folder: %v", err)
+	}
+	if err := os.Symlink(filepath.Join(root, "nowhere"), filepath.Join(danglingLink, ".forge-bench-workspace")); err != nil {
+		t.Fatalf("could not make the dangling link: %v", err)
+	}
+	testCases := []struct {
+		name     string
+		folder   string
+		expected bool
+	}{
+		{name: "marker file in a folder with spaces (finder E21)", folder: withMarker, expected: true},
+		{name: "no marker", folder: withoutMarker, expected: false},
+		{name: "marker is a folder (finder E20)", folder: markerIsFolder, expected: false},
+		{name: "marker is a dangling link (finder E20)", folder: danglingLink, expected: false},
+		{name: "blank folder (finder E22)", folder: "", expected: false},
+	}
+
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			exists, err := opener.BenchWorkspaceMarkerExists(testCase.folder)
+
+			if err != nil || exists != testCase.expected {
+				t.Errorf("expected (%t, nil), got (%t, %v)", testCase.expected, exists, err)
+			}
+		})
+	}
+
+	t.Run("a relative folder is never trusted (finder E20)", func(t *testing.T) {
+		t.Chdir(filepath.Join(root, "bench task"))
+
+		exists, err := opener.BenchWorkspaceMarkerExists("workspace")
+
+		if err != nil || exists {
+			t.Errorf("expected (false, nil) for a relative folder, got (%t, %v)", exists, err)
+		}
+	})
+
+	t.Run("a folder that cannot be read is an error", func(t *testing.T) {
+		lockedParent := filepath.Join(root, "locked")
+		lockedFolder := filepath.Join(lockedParent, "workspace")
+		if err := os.MkdirAll(lockedFolder, 0o755); err != nil {
+			t.Fatalf("could not make %s: %v", lockedFolder, err)
+		}
+		if err := os.Chmod(lockedParent, 0o000); err != nil {
+			t.Fatalf("could not lock %s: %v", lockedParent, err)
+		}
+		t.Cleanup(func() { _ = os.Chmod(lockedParent, 0o755) })
+		if os.Geteuid() == 0 {
+			t.Skip("root can read every folder, so the permission error cannot happen")
+		}
+
+		exists, err := opener.BenchWorkspaceMarkerExists(lockedFolder)
+
+		if err == nil || exists {
+			t.Errorf("expected an error, got (%t, %v)", exists, err)
+		}
+	})
+}

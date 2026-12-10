@@ -3,6 +3,7 @@ package services
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -945,4 +946,152 @@ func TestScoreRunTwiceGivesTheSameScorecard(t *testing.T) {
 	if world.changeCount(scorecardTestTaskID) != 0 {
 		t.Errorf("expected no writes, saw %d", world.changeCount(scorecardTestTaskID))
 	}
+}
+
+// ablationSeedMandatoryReport replaces every report with one report that has mandatory layers and no L4 layer,
+// the way an l1-only run leaves it.
+func ablationSeedMandatoryReport(t *testing.T, store storage.FileStore, verdict string, mandatoryLayers ...string) {
+	t.Helper()
+	oldReports, err := store.ListFiles("reports")
+	scorecardTestStopOnError(t, "reports", err)
+	for _, oldReport := range oldReports {
+		scorecardTestStopOnError(t, "reports", store.DeleteFile(oldReport))
+	}
+	report := &models.VerifyReport{
+		SchemaVersion:   models.CurrentVerifyReportSchemaVersion,
+		Workflow:        "bench",
+		SpecHash:        "hash",
+		Verdict:         verdict,
+		MandatoryLayers: mandatoryLayers,
+		Layers:          map[string]models.LayerResult{models.LayerL0: {Status: models.CheckStatusPass}, models.LayerL1: {Status: models.CheckStatusPass}},
+		CreatedAt:       testutil.FixedTime,
+	}
+	_, err = repositories.NewReportRepository(store).SaveReport(report)
+	scorecardTestStopOnError(t, "report", err)
+}
+
+// ablationSeedL1OnlyTask seeds the ledger task (oracle check O1 fails) as an l1-only run: an ablation_applied
+// event first and a passing report on L0, L1 without L4.
+func ablationSeedL1OnlyTask(t *testing.T, world *scorecardTestWorld, eventAblations ...string) {
+	t.Helper()
+	scorecardServiceLedgerTask(t, world)
+	events := []adapters.Event{}
+	for _, name := range eventAblations {
+		events = append(events, ablationAppliedEvent(name))
+	}
+	events = append(events, scorecardTestStandardEvents()...)
+	scorecardTestSeedEvents(t, world.taskStore(scorecardTestTaskID), events)
+	ablationSeedMandatoryReport(t, world.taskStore(scorecardTestTaskID), models.VerdictPass, "L0", "L1")
+}
+
+// T26 (S75 R25, R26, R27, D09, D11, E19, E20, E21; finder E37): ScoreRun labels an l1-only task, counts it verified
+// on its own mandatory set so a failing oracle makes it a false pass, blocks a task whose events disagree with the
+// request or name an unknown ablation (after the no_events check), reads the ablation from the events when the
+// request has none, and a run without an ablation writes no "ablation" key.
+func TestScoreRunLabelsAblatedTasksAndCountsFalsePasses(t *testing.T) {
+	t.Run("l1-only task verified on L0 L1 and a false pass", func(t *testing.T) {
+		world := newScorecardTestWorld()
+		ablationSeedL1OnlyTask(t, world, "l1-only")
+		request := scorecardTestRequest(scorecardTestTaskID)
+		request.Ablation = "l1-only"
+
+		scorecard, err := world.newService().ScoreRun(context.Background(), request)
+
+		if err != nil {
+			t.Fatalf("expected no error, got %v", err)
+		}
+		row := scorecardTestFindRow(t, scorecard, scorecardTestTaskID)
+		if row.Status != models.ScorecardTaskScored || row.Ablation != "l1-only" || !row.Verified || row.VerifiedBasis != "ablated_mandatory_layers" {
+			t.Errorf("expected a scored l1-only row verified on its mandatory layers, got %+v", row)
+		}
+		if row.OracleSuccess || !row.FalsePass {
+			t.Errorf("expected the failing oracle to make a false pass, got oracle %t false pass %t", row.OracleSuccess, row.FalsePass)
+		}
+		if scorecard.Ablation != "l1-only" || scorecard.Headline == nil || scorecard.Headline.Ablation != "l1-only" {
+			t.Errorf("expected the scorecard and headline labelled l1-only, got %q / %+v", scorecard.Ablation, scorecard.Headline)
+		}
+		scorecardTestRequireRate(t, "false pass rate", scorecard.Headline.FalsePassRate, 1, 1)
+	})
+
+	t.Run("ablation read from the events when the request has none (E21)", func(t *testing.T) {
+		world := newScorecardTestWorld()
+		ablationSeedL1OnlyTask(t, world, "l1-only")
+
+		scorecard, err := world.newService().ScoreRun(context.Background(), scorecardTestRequest(scorecardTestTaskID))
+
+		if err != nil {
+			t.Fatalf("expected no error, got %v", err)
+		}
+		row := scorecardTestFindRow(t, scorecard, scorecardTestTaskID)
+		if row.Ablation != "l1-only" || !row.Verified || row.VerifiedBasis != "ablated_mandatory_layers" || scorecard.Ablation != "l1-only" {
+			t.Errorf("expected the row labelled from the events and verified by R26, got %+v (scorecard %q)", row, scorecard.Ablation)
+		}
+	})
+
+	blockedCases := []struct {
+		name            string
+		requestAblation string
+		eventAblations  []string
+		expectedReason  string
+	}{
+		{name: "request l1-only, no ablation event (E19)", requestAblation: "l1-only", expectedReason: "ablation_mismatch:l1-only/none"},
+		{name: "request l1-only, event no-research", requestAblation: "l1-only", eventAblations: []string{"no-research"}, expectedReason: "ablation_mismatch:l1-only/no-research"},
+		{name: "event names an unknown ablation (E20)", requestAblation: "", eventAblations: []string{"no-tests"}, expectedReason: "unknown_ablation:no-tests"},
+		{name: "two events disagree (E20)", requestAblation: "l1-only", eventAblations: []string{"l1-only", "no-research"}, expectedReason: "unknown_ablation:conflicting"},
+	}
+	for _, testCase := range blockedCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			world := newScorecardTestWorld()
+			ablationSeedL1OnlyTask(t, world, testCase.eventAblations...)
+			request := scorecardTestRequest(scorecardTestTaskID)
+			request.Ablation = testCase.requestAblation
+
+			scorecard, err := world.newService().ScoreRun(context.Background(), request)
+
+			if err != nil {
+				t.Fatalf("expected no error, got %v", err)
+			}
+			scorecardTestRequireBlockedRow(t, scorecardTestFindRow(t, scorecard, scorecardTestTaskID), testCase.expectedReason)
+			if scorecard.HeadlinePublished {
+				t.Error("expected the headline withheld for a blocked task")
+			}
+		})
+	}
+
+	t.Run("an empty event log is no_events first", func(t *testing.T) {
+		world := newScorecardTestWorld()
+		ablationSeedL1OnlyTask(t, world)
+		scorecardTestSeedEvents(t, world.taskStore(scorecardTestTaskID), nil)
+		request := scorecardTestRequest(scorecardTestTaskID)
+		request.Ablation = "l1-only"
+
+		scorecard, err := world.newService().ScoreRun(context.Background(), request)
+
+		if err != nil {
+			t.Fatalf("expected no error, got %v", err)
+		}
+		scorecardTestRequireBlockedRow(t, scorecardTestFindRow(t, scorecard, scorecardTestTaskID), "no_events")
+	})
+
+	t.Run("a run without an ablation writes no ablation key", func(t *testing.T) {
+		world := newScorecardTestWorld()
+		world.addCompleteTask(t, scorecardTestTaskID)
+
+		scorecard, err := world.newService().ScoreRun(context.Background(), scorecardTestRequest(scorecardTestTaskID))
+
+		if err != nil {
+			t.Fatalf("expected no error, got %v", err)
+		}
+		row := scorecardTestFindRow(t, scorecard, scorecardTestTaskID)
+		if row.Ablation != "" || !row.Verified || row.VerifiedBasis != "full_ladder" {
+			t.Errorf("expected an unablated row verified on the full ladder, got %+v", row)
+		}
+		encoded, encodeError := json.Marshal(scorecard)
+		if encodeError != nil {
+			t.Fatalf("expected the scorecard to encode, got %v", encodeError)
+		}
+		if strings.Contains(string(encoded), `"ablation"`) {
+			t.Errorf("expected no ablation key in an unablated scorecard, got %s", encoded)
+		}
+	})
 }

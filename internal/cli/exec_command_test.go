@@ -160,3 +160,92 @@ func TestExecCommandRequiresExactlyOneGoal(t *testing.T) {
 		})
 	}
 }
+
+// T38 (S75 R32, E01, D14; finder E04, E05): --ablation fills ExecRequest.Ablation (default ""), also next to the
+// other flags; "--ablation" typed after "--" is goal text; an unknown or capitalised value is exit 2 with no service
+// call; a missing value is a flag error (exit 2); given twice, the last value is the one that is checked.
+func TestExecCommandPassesTheAblationFlag(t *testing.T) {
+	passingCases := []struct {
+		name            string
+		arguments       []string
+		expectedRequest requests.ExecRequest
+	}{
+		{
+			name:            "l1-only as the bench runner starts it",
+			arguments:       []string{"--ablation", "l1-only", "--json", "--persona", "/tmp/task/persona.yaml", "--stop-after", "simulate", "--", "Track job applications"},
+			expectedRequest: requests.ExecRequest{Goal: "Track job applications", JSON: true, PersonaPath: "/tmp/task/persona.yaml", StopAfter: "simulate", Ablation: "l1-only"},
+		},
+		{
+			name:            "no flag means no ablation",
+			arguments:       []string{"--json", "Track job applications"},
+			expectedRequest: requests.ExecRequest{Goal: "Track job applications", JSON: true},
+		},
+		{
+			name:            "an empty value means no ablation (E03)",
+			arguments:       []string{"--json", "--ablation", "", "Track job applications"},
+			expectedRequest: requests.ExecRequest{Goal: "Track job applications", JSON: true},
+		},
+		{
+			name:            "--ablation after -- is goal text (finder E05)",
+			arguments:       []string{"--json", "--", "--ablation no-research"},
+			expectedRequest: requests.ExecRequest{Goal: "--ablation no-research", JSON: true},
+		},
+		{
+			name:            "given twice, the last value counts (finder E04)",
+			arguments:       []string{"--json", "--ablation", "bogus", "--ablation", "no-research", "Track job applications"},
+			expectedRequest: requests.ExecRequest{Goal: "Track job applications", JSON: true, Ablation: "no-research"},
+		},
+	}
+	for _, testCase := range passingCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			execService := &execCommandFakeService{}
+
+			result := runCommandForTest(t, newExecCommand(execService), "", testCase.arguments...)
+
+			if result.ExitCode != apperrors.ExitCodeSuccess || result.Stderr != "" {
+				t.Fatalf("expected success, got exit %d and stderr %q", result.ExitCode, result.Stderr)
+			}
+			if len(execService.requests) != 1 || execService.requests[0] != testCase.expectedRequest {
+				t.Fatalf("expected request %#v, got %#v", testCase.expectedRequest, execService.requests)
+			}
+		})
+	}
+
+	refusedCases := []struct {
+		name          string
+		arguments     []string
+		expectedError string // "" = only the exit code and the single Error: line are checked
+	}{
+		{name: "unknown name", arguments: []string{"--json", "--ablation", "bogus", "goal"}, expectedError: "ablation: must be one of no-research, l1-only"},
+		{name: "capitalised name (E01)", arguments: []string{"--json", "--ablation", "No-Research", "goal"}, expectedError: "ablation: must be one of no-research, l1-only"},
+		{name: "padded name (E01)", arguments: []string{"--json", "--ablation", " no-research", "goal"}, expectedError: "ablation: must be one of no-research, l1-only"},
+		{name: "last value unknown (finder E04)", arguments: []string{"--json", "--ablation", "l1-only", "--ablation", "bogus", "goal"}, expectedError: "ablation: must be one of no-research, l1-only"},
+		{name: "missing value (finder E04)", arguments: []string{"--json", "goal", "--ablation"}},
+	}
+	for _, testCase := range refusedCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			execService := &execCommandFakeService{}
+
+			result := runCommandForTest(t, newExecCommand(execService), "", testCase.arguments...)
+
+			if result.ExitCode != apperrors.ExitCodeInvalidInput {
+				t.Errorf("expected exit 2, got %d (%s)", result.ExitCode, result.Stderr)
+			}
+			if strings.Count(result.Stderr, "Error:") != 1 || !strings.Contains(result.Stderr, testCase.expectedError) {
+				t.Errorf("expected one Error: line with %q, got %q", testCase.expectedError, result.Stderr)
+			}
+			if len(execService.requests) != 0 || result.Stdout != "" {
+				t.Errorf("expected no service call and empty stdout, got %d calls and %q", len(execService.requests), result.Stdout)
+			}
+		})
+	}
+	t.Run("help names the closed list", func(t *testing.T) {
+		command := newExecCommand(&execCommandFakeService{})
+
+		flag := command.Flags().Lookup("ablation")
+
+		if flag == nil || flag.DefValue != "" || flag.Usage != "switch off one part of Forge for this run: no-research, l1-only" {
+			t.Errorf("expected the --ablation flag with an empty default and the §4.9 help, got %+v", flag)
+		}
+	})
+}
