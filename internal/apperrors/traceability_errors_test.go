@@ -60,7 +60,7 @@ func TestTraceabilityErrorsHaveTheirExitCodesAndMessages(t *testing.T) {
 			if testCase.err.Error() != testCase.expectedMessage {
 				t.Errorf("expected message %q, got %q", testCase.expectedMessage, testCase.err.Error())
 			}
-			if errors.Unwrap(testCase.err) != testCase.expectedCause {
+			if !errors.Is(errors.Unwrap(testCase.err), testCase.expectedCause) {
 				t.Errorf("expected Unwrap to return %v, got %v", testCase.expectedCause, errors.Unwrap(testCase.err))
 			}
 		})

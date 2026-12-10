@@ -5,8 +5,8 @@ import (
 	"testing"
 )
 
-// liveReadProbeErrorsCause is a plain error used as the wrapped cause.
-var liveReadProbeErrorsCause = errors.New("disk full")
+// errLiveReadProbeErrorsCause is a plain error used as the wrapped cause.
+var errLiveReadProbeErrorsCause = errors.New("disk full")
 
 // TestLiveReadProbeErrorsHaveTheDocumentedCodesAndMessages checks the spec S77 §4.5 table: message, exit code and
 // error code of each live read probe error.
@@ -18,15 +18,15 @@ func TestLiveReadProbeErrorsHaveTheDocumentedCodesAndMessages(t *testing.T) {
 		expectedExitCode int
 		expectedMessage  string
 	}{
-		{"run failed timed out with a cause", NewErrLiveProbeRunFailed("timed_out", "", liveReadProbeErrorsCause), "live_probe_run_failed", ExitCodeDependencyUnavailable, "the live read probe could not run (timed_out): disk full"},
-		{"run failed node not started with a cause", NewErrLiveProbeRunFailed("node_not_started", "", liveReadProbeErrorsCause), "live_probe_run_failed", ExitCodeDependencyUnavailable, "the live read probe could not run (node_not_started): disk full"},
-		{"run failed detail wins over the cause", NewErrLiveProbeRunFailed("bad_report", "forge probe: unexpected Error", liveReadProbeErrorsCause), "live_probe_run_failed", ExitCodeDependencyUnavailable, "the live read probe could not run (bad_report): forge probe: unexpected Error"},
+		{"run failed timed out with a cause", NewErrLiveProbeRunFailed("timed_out", "", errLiveReadProbeErrorsCause), "live_probe_run_failed", ExitCodeDependencyUnavailable, "the live read probe could not run (timed_out): disk full"},
+		{"run failed node not started with a cause", NewErrLiveProbeRunFailed("node_not_started", "", errLiveReadProbeErrorsCause), "live_probe_run_failed", ExitCodeDependencyUnavailable, "the live read probe could not run (node_not_started): disk full"},
+		{"run failed detail wins over the cause", NewErrLiveProbeRunFailed("bad_report", "forge probe: unexpected Error", errLiveReadProbeErrorsCause), "live_probe_run_failed", ExitCodeDependencyUnavailable, "the live read probe could not run (bad_report): forge probe: unexpected Error"},
 		{"run failed without detail or cause", NewErrLiveProbeRunFailed("bad_exit", "", nil), "live_probe_run_failed", ExitCodeDependencyUnavailable, "the live read probe could not run (bad_exit)"},
 		{"misconfigured", NewErrLiveProbeMisconfigured("NodeRunner"), "live_probe_misconfigured", ExitCodeInternalError, "live read probe is not wired: NodeRunner is missing or invalid"},
-		{"saving", NewErrSavingLiveProbe(liveReadProbeErrorsCause), "live_probe_save_failed", ExitCodeInternalError, "could not save the live read probe record: disk full"},
+		{"saving", NewErrSavingLiveProbe(errLiveReadProbeErrorsCause), "live_probe_save_failed", ExitCodeInternalError, "could not save the live read probe record: disk full"},
 		{"record corrupt", NewErrLiveProbeRecordCorrupt("probes/run-20261128T090000-0a1b2c.json"), "live_probe_record_corrupt", ExitCodeInternalError, "probes/run-20261128T090000-0a1b2c.json is not a valid probe record"},
 		{"unsupported version", NewErrUnsupportedLiveProbeVersion(2, 1), "live_probe_version_unsupported", ExitCodeInternalError, "probe record has schema_version 2, but this forge reads up to 1"},
-		{"checking a file", NewErrCheckingLiveProbeFile("connectors.json", liveReadProbeErrorsCause), "live_probe_file_check_failed", ExitCodeInternalError, "could not check whether connectors.json exists: disk full"},
+		{"checking a file", NewErrCheckingLiveProbeFile("connectors.json", errLiveReadProbeErrorsCause), "live_probe_file_check_failed", ExitCodeInternalError, "could not check whether connectors.json exists: disk full"},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -48,12 +48,12 @@ func TestLiveReadProbeErrorsHaveTheDocumentedCodesAndMessages(t *testing.T) {
 // TestLiveReadProbeWrappingErrorsUnwrapToTheirCause checks that the wrapping probe errors keep their cause (§4.5).
 func TestLiveReadProbeWrappingErrorsUnwrapToTheirCause(t *testing.T) {
 	wrappingErrors := []error{
-		NewErrLiveProbeRunFailed("node_not_started", "", liveReadProbeErrorsCause),
-		NewErrSavingLiveProbe(liveReadProbeErrorsCause),
-		NewErrCheckingLiveProbeFile("src/probe.ts", liveReadProbeErrorsCause),
+		NewErrLiveProbeRunFailed("node_not_started", "", errLiveReadProbeErrorsCause),
+		NewErrSavingLiveProbe(errLiveReadProbeErrorsCause),
+		NewErrCheckingLiveProbeFile("src/probe.ts", errLiveReadProbeErrorsCause),
 	}
 	for _, wrappingError := range wrappingErrors {
-		isCause := errors.Is(wrappingError, liveReadProbeErrorsCause)
+		isCause := errors.Is(wrappingError, errLiveReadProbeErrorsCause)
 
 		if !isCause {
 			t.Errorf("expected %v to unwrap to its cause", wrappingError)

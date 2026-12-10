@@ -9,6 +9,14 @@ import (
 	"harness_cli/internal/requests"
 )
 
+// guardAcceptanceInput checks the run id format and that a prompter is present, before any file is read.
+func guardAcceptanceInput(simulationRunID string, prompter Prompter) error {
+	if err := guardGivenRunIDFormat(simulationRunID); err != nil {
+		return err
+	}
+	return guardPrompterIsPresent(prompter)
+}
+
 // guardPrompterIsPresent refuses a missing prompter before any file is read.
 func guardPrompterIsPresent(prompter Prompter) error {
 	if prompter == nil {

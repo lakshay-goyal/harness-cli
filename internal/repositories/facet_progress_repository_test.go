@@ -161,7 +161,7 @@ func TestFacetProgressRepositoryRoundTripsAndRejectsBadFiles(t *testing.T) {
 				facetProgressRequireUnsupported(t, err, facetProgressTestFile, 2)
 				return
 			}
-			facetProgressRequireCorrupt(t, err, facetProgressTestFile)
+			_ = facetProgressRequireCorrupt(t, err, facetProgressTestFile)
 		})
 	}
 
@@ -189,7 +189,7 @@ func TestFacetProgressRepositoryRoundTripsAndRejectsBadFiles(t *testing.T) {
 				facetProgressRequireUnsupported(t, err, facetProgressTestLegalFile, 2)
 				return
 			}
-			facetProgressRequireCorrupt(t, err, facetProgressTestLegalFile)
+			_ = facetProgressRequireCorrupt(t, err, facetProgressTestLegalFile)
 		})
 	}
 

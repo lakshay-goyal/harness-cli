@@ -3,6 +3,7 @@ package services
 import (
 	"errors"
 	"log/slog"
+	"slices"
 	"sort"
 	"strings"
 	"unicode"
@@ -266,12 +267,10 @@ func containsWordRun(words []string, run []string) bool {
 
 // wordsStartWith reports whether words begins with exactly the words of run.
 func wordsStartWith(words []string, run []string) bool {
-	for runIndex, runWord := range run {
-		if words[runIndex] != runWord {
-			return false
-		}
+	if len(words) < len(run) {
+		return false
 	}
-	return true
+	return slices.Equal(words[:len(run)], run)
 }
 
 // scoreRecipe adds the word count of every keyword found in the goal; each keyword counts once.

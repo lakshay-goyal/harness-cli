@@ -5,6 +5,7 @@ package e2e
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -39,7 +40,7 @@ func forgeEnvironment(workingDirectory string, extraVariables ...string) []strin
 func runForgeWithEnvironment(t *testing.T, workingDirectory string, environment []string, arguments ...string) (string, string, int) {
 	t.Helper()
 
-	command := exec.Command(forgeBinaryPath, arguments...)
+	command := exec.CommandContext(t.Context(), forgeBinaryPath, arguments...)
 	command.Dir = workingDirectory
 	command.Env = environment
 
@@ -50,8 +51,8 @@ func runForgeWithEnvironment(t *testing.T, workingDirectory string, environment 
 	err := command.Run()
 	exitCode := 0
 	if err != nil {
-		exitError, isExitError := err.(*exec.ExitError)
-		if !isExitError {
+		var exitError *exec.ExitError
+		if !errors.As(err, &exitError) {
 			t.Fatalf("could not run forge: %v", err)
 		}
 		exitCode = exitError.ExitCode()

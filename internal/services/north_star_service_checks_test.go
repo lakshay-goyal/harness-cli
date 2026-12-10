@@ -297,15 +297,23 @@ func TestOutputsAcceptedWithCorruptLabelsOrStateIsUnknown(t *testing.T) {
 		expectedName   string
 	}{
 		{name: "bad labels line", breakFixture: func(t *testing.T, fixture *northStarFixture) {
+			t.Helper()
+
 			fixture.writeRaw(t, models.AcceptanceLabelsFile, "not json at all\n")
 		}, expectedReason: "could not read the acceptance labels:", expectedName: "corrupt"},
 		{name: "one good and one bad labels line", breakFixture: func(t *testing.T, fixture *northStarFixture) {
+			t.Helper()
+
 			fixture.writeRaw(t, models.AcceptanceLabelsFile, `{"schema_version":1,"session":1,"verdict":"pass","accepted":true}`+"\nbad line\n")
 		}, expectedReason: "could not read the acceptance labels:", expectedName: "corrupt"},
 		{name: "corrupt state.json", breakFixture: func(t *testing.T, fixture *northStarFixture) {
+			t.Helper()
+
 			fixture.writeRaw(t, "state.json", "{broken")
 		}, expectedReason: "could not read the project state:", expectedName: "corrupt"},
 		{name: "newer state schema", breakFixture: func(t *testing.T, fixture *northStarFixture) {
+			t.Helper()
+
 			fixture.writeRaw(t, "state.json", `{"schema_version":99,"name":"future"}`)
 		}, expectedReason: "could not read the project state:", expectedName: "corrupt"},
 	}

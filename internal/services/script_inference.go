@@ -141,7 +141,7 @@ func (service *adoptService) buildScriptPrompt(sourcePath string, sourceText str
 	safeText := strings.ReplaceAll(redacted, adoptScriptCloseTag, adoptScriptCloseTagSafe)
 	safePath := strings.NewReplacer(`"`, "_", "<", "_", ">", "_", "\n", "_", "\r", "_").Replace(RedactText(sourcePath, service.secretScanner))
 	language := ScriptLanguage(path.Ext(sourcePath))
-	return fmt.Sprintf("%s<script_source language=\"%s\" file=\"%s\">\n%s\n</script_source>\n", adoptScriptPromptHeader, language, safePath, safeText)
+	return fmt.Sprintf("%s<script_source language=%q file=%q>\n%s\n</script_source>\n", adoptScriptPromptHeader, language, safePath, safeText)
 }
 
 // buildScriptRunRequest fills one architect request. The write allowlist is empty: the model writes no file.
@@ -262,20 +262,27 @@ func findProposalPromptProblems(proposal adoptScriptProposal) []string {
 	}
 	proposed := map[string]bool{}
 	for _, prompt := range proposal.Prompts {
-		if nodeKinds[prompt.NodeID] != models.NodeKindLLM {
-			problems = append(problems, fmt.Sprintf("prompt for unknown llm node %q", prompt.NodeID))
-		} else if proposed[prompt.NodeID] {
-			problems = append(problems, fmt.Sprintf("two prompts for node %q", prompt.NodeID))
-		}
-		if utf8.RuneCountInString(prompt.Text) > maxAdoptPromptTextRunes {
-			problems = append(problems, fmt.Sprintf("prompt for node %q is longer than 20000 characters", prompt.NodeID))
-		}
+		problems = append(problems, findOnePromptProblems(prompt, nodeKinds, proposed)...)
 		proposed[prompt.NodeID] = true
 	}
 	for _, node := range proposal.Spec.Nodes {
 		if node.Kind == models.NodeKindLLM && !proposed[node.ID] && node.Prompt != "" && !isAdoptPromptPath(node.Prompt) {
 			problems = append(problems, fmt.Sprintf("the prompt of node %q must be a file inside prompts/", node.ID))
 		}
+	}
+	return problems
+}
+
+// findOnePromptProblems checks one proposed prompt: it belongs to an llm node, once, and is not too long.
+func findOnePromptProblems(prompt adoptProposedPrompt, nodeKinds map[string]string, proposed map[string]bool) []string {
+	problems := []string{}
+	if nodeKinds[prompt.NodeID] != models.NodeKindLLM {
+		problems = append(problems, fmt.Sprintf("prompt for unknown llm node %q", prompt.NodeID))
+	} else if proposed[prompt.NodeID] {
+		problems = append(problems, fmt.Sprintf("two prompts for node %q", prompt.NodeID))
+	}
+	if utf8.RuneCountInString(prompt.Text) > maxAdoptPromptTextRunes {
+		problems = append(problems, fmt.Sprintf("prompt for node %q is longer than 20000 characters", prompt.NodeID))
 	}
 	return problems
 }

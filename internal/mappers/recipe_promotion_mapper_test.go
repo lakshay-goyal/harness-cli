@@ -43,7 +43,10 @@ func TestToRecipePromotionDTOWritesEmptyListsAsArrays(t *testing.T) {
 		len(dto.Decisions) != 2 || dto.Decisions[0].RecipeLocation != "/f/a/b/v1.1.0/RECIPE.md" || dto.Decisions[1].Status != "pending" {
 		t.Errorf("a field was not copied: %+v", dto)
 	}
-	fullJSON, _ := json.Marshal(dto)
+	fullJSON, marshalError := json.Marshal(dto)
+	if marshalError != nil {
+		t.Fatalf("could not encode: %v", marshalError)
+	}
 	if strings.Count(string(fullJSON), "recipe_location") != 1 {
 		t.Errorf("recipe_location must appear only for the approved decision: %s", fullJSON)
 	}

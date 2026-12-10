@@ -116,8 +116,9 @@ func PipelineResumeHint(phase models.ProjectPhase) string {
 		return pipelineDesignResumeHint
 	case models.PhaseSimulate:
 		return pipelineSimulateResumeHint
+	default:
+		return pipelinePlainResumeHint
 	}
-	return pipelinePlainResumeHint
 }
 
 // pipelineSignAnswerIsYes reports whether the sign question was answered with exactly one "yes" (§4.5).

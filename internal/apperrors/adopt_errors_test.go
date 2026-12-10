@@ -5,16 +5,28 @@ import (
 	"testing"
 )
 
-// adoptErrorsCause is the wrapped error used by the adopt error table.
-var adoptErrorsCause = errors.New("cause")
+// errAdoptErrorsCause is the wrapped error used by the adopt error table.
+var errAdoptErrorsCause = errors.New("cause")
+
+// adoptErrorCode is what every adopt error offers: a message, an exit code and an error code.
+type adoptErrorCode interface {
+	error
+	ExitCode() int
+	ErrorCode() string
+}
+
+// asAdoptErrorCode turns a returned error into the adoptErrorCode view, or fails the test.
+func asAdoptErrorCode(t *testing.T, err error) adoptErrorCode {
+	t.Helper()
+	var coded adoptErrorCode
+	if !errors.As(err, &coded) {
+		t.Fatalf("expected an error with an exit code and an error code, got %T", err)
+	}
+	return coded
+}
 
 // Every adopt error keeps its message, exit code and error code (spec 4.7).
 func TestAdoptErrorsKeepMessagesAndCodes(t *testing.T) {
-	type adoptErrorCode interface {
-		error
-		ExitCode() int
-		ErrorCode() string
-	}
 	tests := []struct {
 		name         string
 		err          adoptErrorCode
@@ -23,18 +35,18 @@ func TestAdoptErrorsKeepMessagesAndCodes(t *testing.T) {
 		wantCode     string
 		wantWrapped  bool
 	}{
-		{"not found", NewErrAdoptSourceNotFound("a.json").(adoptErrorCode), "cannot adopt a.json: the file does not exist in the project folder", ExitCodeNotFound, "adopt_source_not_found", false},
-		{"too large", NewErrAdoptSourceTooLarge("a.sh", 20, 10).(adoptErrorCode), "a.sh is 20 bytes; adopt reads at most 10", ExitCodeInvalidInput, "adopt_source_too_large", false},
-		{"unsupported", NewErrAdoptUnsupportedSource("a.txt", ".txt").(adoptErrorCode), "cannot tell what a.txt is (.txt); use --kind n8n or --kind script", ExitCodeInvalidInput, "adopt_source_unsupported", false},
-		{"invalid", NewErrAdoptSourceInvalid("a.json", "no nodes").(adoptErrorCode), "a.json is not an n8n workflow export: no nodes", ExitCodeInvalidInput, "adopt_source_invalid", false},
-		{"would overwrite", NewErrAdoptWouldOverwrite("spec.yaml").(adoptErrorCode), "adopt would overwrite spec.yaml; adopt only into a new project", ExitCodeConflict, "adopt_would_overwrite", false},
-		{"inference failed", NewErrAdoptInferenceFailed([]string{"a", "b"}).(adoptErrorCode), "could not infer a spec from the script: a; b", ExitCodeBlocked, "adopt_inference_failed", false},
-		{"spec invalid", NewErrAdoptedSpecInvalid([]string{"a", "b"}).(adoptErrorCode), "the adopted spec is not valid: a; b", ExitCodeBlocked, "adopted_spec_invalid", false},
-		{"intent invalid", NewErrAdoptedIntentInvalid([]string{"a", "b"}).(adoptErrorCode), "the adopted intent is not valid: a; b", ExitCodeInternalError, "adopted_intent_invalid", false},
-		{"loading source", NewErrLoadingAdoptSource("a.json", adoptErrorsCause).(adoptErrorCode), "could not read a.json: cause", ExitCodeInternalError, "adopt_source_load_failed", true},
-		{"checking target", NewErrCheckingAdoptTarget("spec.yaml", adoptErrorsCause).(adoptErrorCode), "could not check whether spec.yaml already exists: cause", ExitCodeInternalError, "adopt_target_check_failed", true},
-		{"saving", NewErrSavingAdoption("spec.yaml", adoptErrorsCause).(adoptErrorCode), "could not save spec.yaml: cause; nothing was kept", ExitCodeInternalError, "adopt_save_failed", true},
-		{"cancelled", NewErrAdoptCancelled(adoptErrorsCause).(adoptErrorCode), "adopt cancelled: cause; nothing was written", ExitCodeCancelled, "adopt_cancelled", true},
+		{"not found", asAdoptErrorCode(t, NewErrAdoptSourceNotFound("a.json")), "cannot adopt a.json: the file does not exist in the project folder", ExitCodeNotFound, "adopt_source_not_found", false},
+		{"too large", asAdoptErrorCode(t, NewErrAdoptSourceTooLarge("a.sh", 20, 10)), "a.sh is 20 bytes; adopt reads at most 10", ExitCodeInvalidInput, "adopt_source_too_large", false},
+		{"unsupported", asAdoptErrorCode(t, NewErrAdoptUnsupportedSource("a.txt", ".txt")), "cannot tell what a.txt is (.txt); use --kind n8n or --kind script", ExitCodeInvalidInput, "adopt_source_unsupported", false},
+		{"invalid", asAdoptErrorCode(t, NewErrAdoptSourceInvalid("a.json", "no nodes")), "a.json is not an n8n workflow export: no nodes", ExitCodeInvalidInput, "adopt_source_invalid", false},
+		{"would overwrite", asAdoptErrorCode(t, NewErrAdoptWouldOverwrite("spec.yaml")), "adopt would overwrite spec.yaml; adopt only into a new project", ExitCodeConflict, "adopt_would_overwrite", false},
+		{"inference failed", asAdoptErrorCode(t, NewErrAdoptInferenceFailed([]string{"a", "b"})), "could not infer a spec from the script: a; b", ExitCodeBlocked, "adopt_inference_failed", false},
+		{"spec invalid", asAdoptErrorCode(t, NewErrAdoptedSpecInvalid([]string{"a", "b"})), "the adopted spec is not valid: a; b", ExitCodeBlocked, "adopted_spec_invalid", false},
+		{"intent invalid", asAdoptErrorCode(t, NewErrAdoptedIntentInvalid([]string{"a", "b"})), "the adopted intent is not valid: a; b", ExitCodeInternalError, "adopted_intent_invalid", false},
+		{"loading source", asAdoptErrorCode(t, NewErrLoadingAdoptSource("a.json", errAdoptErrorsCause)), "could not read a.json: cause", ExitCodeInternalError, "adopt_source_load_failed", true},
+		{"checking target", asAdoptErrorCode(t, NewErrCheckingAdoptTarget("spec.yaml", errAdoptErrorsCause)), "could not check whether spec.yaml already exists: cause", ExitCodeInternalError, "adopt_target_check_failed", true},
+		{"saving", asAdoptErrorCode(t, NewErrSavingAdoption("spec.yaml", errAdoptErrorsCause)), "could not save spec.yaml: cause; nothing was kept", ExitCodeInternalError, "adopt_save_failed", true},
+		{"cancelled", asAdoptErrorCode(t, NewErrAdoptCancelled(errAdoptErrorsCause)), "adopt cancelled: cause; nothing was written", ExitCodeCancelled, "adopt_cancelled", true},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
@@ -47,7 +59,7 @@ func TestAdoptErrorsKeepMessagesAndCodes(t *testing.T) {
 			if test.wantCode != "" && test.err.ErrorCode() != test.wantCode {
 				t.Errorf("expected error code %q, got %q", test.wantCode, test.err.ErrorCode())
 			}
-			if test.wantWrapped && !errors.Is(test.err, adoptErrorsCause) {
+			if test.wantWrapped && !errors.Is(test.err, errAdoptErrorsCause) {
 				t.Errorf("expected the error to wrap its cause")
 			}
 		})

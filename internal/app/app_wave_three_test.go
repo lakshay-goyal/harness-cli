@@ -62,7 +62,7 @@ func TestAppKeepsTheProjectDirectoryAsOneAbsolutePath(t *testing.T) {
 		projectDirectory string
 		expectedPath     string
 	}{
-		{name: "relative", projectDirectory: "out/project", expectedPath: filepath.Join(baseDirectory, "out/project")},
+		{name: "relative", projectDirectory: "out/project", expectedPath: filepath.Join(baseDirectory, "out", "project")},
 		{name: "space and unicode", projectDirectory: "with space é", expectedPath: filepath.Join(baseDirectory, "with space é")},
 		{name: "absolute is unchanged", projectDirectory: filepath.Join(baseDirectory, "abs dir"), expectedPath: filepath.Join(baseDirectory, "abs dir")},
 	}

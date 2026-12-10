@@ -198,7 +198,7 @@ func (service *edgeTestService) prepareNodeAndHarness(ctx context.Context, plans
 	if versionError != nil {
 		message := "node is not available: " + versionError.Error()
 		edgeMarkTestablePlansAsInfra(plans, edgeNodeAvailableAssertionText, message)
-		return "", nil
+		return "", nil //nolint:nilerr // an unavailable node is recorded on the plans as an infra result
 	}
 
 	writeError := service.projectFileStore.WriteFile(EdgeHarnessFilePath, assets.EdgeHarnessTS)
@@ -230,7 +230,7 @@ func (service *edgeTestService) writeAndRunOneEdge(ctx context.Context, spec *mo
 	fileBytes, buildError := service.buildEdgeTestFile(spec, plan.compatibility)
 	if buildError != nil {
 		edgeMarkPlanAsInfra(plan, edgeFileWriteAssertionText, "cannot write "+testFilePath+": "+buildError.Error())
-		return nil
+		return nil //nolint:nilerr // a failed test-file build is recorded on the plan as an infra result
 	}
 
 	writeError := service.projectFileStore.WriteFile(testFilePath, fileBytes)
@@ -239,7 +239,7 @@ func (service *edgeTestService) writeAndRunOneEdge(ctx context.Context, spec *mo
 	}
 	if writeError != nil {
 		edgeMarkPlanAsInfra(plan, edgeFileWriteAssertionText, "cannot write "+testFilePath+": "+writeError.Error())
-		return nil
+		return nil //nolint:nilerr // a failed test-file write is recorded on the plan as an infra result
 	}
 
 	runResult, runError := service.testFileRunner.RunTestFile(ctx, testFilePath)
@@ -248,7 +248,7 @@ func (service *edgeTestService) writeAndRunOneEdge(ctx context.Context, spec *mo
 	}
 	if runError != nil {
 		edgeMarkPlanAsInfra(plan, edgeRunAssertionText, "cannot run "+testFilePath+": "+runError.Error())
-		return nil
+		return nil //nolint:nilerr // a failed test run is recorded on the plan as an infra result
 	}
 	plan.ran = true
 	edgeApplyRunResult(plan, runResult)

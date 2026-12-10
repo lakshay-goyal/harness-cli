@@ -229,13 +229,7 @@ type heldRunLock struct {
 func (service *deployService) Deploy(ctx context.Context, target string) (*models.Deployment, error) {
 	// 1. Check the target, that nothing is deployed yet (an undeployed deployment may be replaced), and that
 	//    verify and simulate passed with their gates approved.
-	if err := guardDeployTarget(target); err != nil {
-		return nil, err
-	}
-	if err := service.guardNotDeployed(); err != nil {
-		return nil, err
-	}
-	if err := service.guardVerifyAndSimulationPassed(); err != nil {
+	if err := service.guardDeployCanStart(target); err != nil {
 		return nil, err
 	}
 
@@ -246,11 +240,7 @@ func (service *deployService) Deploy(ctx context.Context, target string) (*model
 	}
 
 	// 3. Load the spec and turn its trigger into a schedule and a time zone.
-	spec, err := service.specService.GetSpec(models.DefaultSpecPath)
-	if err != nil {
-		return nil, err
-	}
-	schedule, workflowZone, err := deployScheduleOfSpec(spec, intent)
+	spec, schedule, workflowZone, err := service.loadSpecAndSchedule(intent)
 	if err != nil {
 		return nil, err
 	}
@@ -262,11 +252,7 @@ func (service *deployService) Deploy(ctx context.Context, target string) (*model
 	}
 
 	// 5. Build the scheduler entry (every path in it checked) and the canary deployment.
-	entry, err := service.buildSchedulerEntry(schedule, workflowZone, nodePath)
-	if err != nil {
-		return nil, err
-	}
-	deployment, err := service.newCanaryDeployment(intent, spec, schedule, workflowZone, entry)
+	entry, deployment, err := service.buildEntryAndDeployment(intent, spec, schedule, workflowZone, nodePath)
 	if err != nil {
 		return nil, err
 	}
@@ -290,6 +276,43 @@ func (service *deployService) Deploy(ctx context.Context, target string) (*model
 	}
 	service.logger.Info("deployed", "entry_id", deployment.EntryID, "scheduler", deployment.Scheduler, "schedule_mode", deployment.ScheduleMode)
 	return deployment, nil
+}
+
+// guardDeployCanStart checks the target, that nothing is deployed yet, and that verify and simulate passed.
+func (service *deployService) guardDeployCanStart(target string) error {
+	if err := guardDeployTarget(target); err != nil {
+		return err
+	}
+	if err := service.guardNotDeployed(); err != nil {
+		return err
+	}
+	return service.guardVerifyAndSimulationPassed()
+}
+
+// loadSpecAndSchedule loads the spec and turns its trigger into a schedule and a time zone.
+func (service *deployService) loadSpecAndSchedule(intent *models.IntentContract) (*models.WorkflowSpec, cron.Schedule, *time.Location, error) {
+	spec, err := service.specService.GetSpec(models.DefaultSpecPath)
+	if err != nil {
+		return nil, cron.Schedule{}, nil, err
+	}
+	schedule, workflowZone, err := deployScheduleOfSpec(spec, intent)
+	if err != nil {
+		return nil, cron.Schedule{}, nil, err
+	}
+	return spec, schedule, workflowZone, nil
+}
+
+// buildEntryAndDeployment builds the scheduler entry (every path in it checked) and the canary deployment.
+func (service *deployService) buildEntryAndDeployment(intent *models.IntentContract, spec *models.WorkflowSpec, schedule cron.Schedule, workflowZone *time.Location, nodePath string) (adapters.SchedulerEntry, *models.Deployment, error) {
+	entry, err := service.buildSchedulerEntry(schedule, workflowZone, nodePath)
+	if err != nil {
+		return adapters.SchedulerEntry{}, nil, err
+	}
+	deployment, err := service.newCanaryDeployment(intent, spec, schedule, workflowZone, entry)
+	if err != nil {
+		return adapters.SchedulerEntry{}, nil, err
+	}
+	return entry, deployment, nil
 }
 
 // Undeploy is `forge undeploy`: it removes the scheduler entry and marks the deployment undeployed.
@@ -357,11 +380,9 @@ func (service *deployService) StartRun(ctx context.Context, scheduled bool) (mod
 	}
 
 	// 2. A scheduled tick that is not due stops here: no lock is taken and no file is written.
-	if scheduled {
-		dueFireTimes, err := service.dueFireTimes(deployment)
-		if err != nil || len(dueFireTimes) == 0 {
-			return models.RunOutcome{}, err
-		}
+	isDue, err := service.isScheduledTickDue(deployment, scheduled)
+	if err != nil || !isDue {
+		return models.RunOutcome{}, err
 	}
 
 	// 3. Make the run and take the run lock; a scheduled tick that finds it held is recorded as skipped.
@@ -379,27 +400,56 @@ func (service *deployService) StartRun(ctx context.Context, scheduled bool) (mod
 	defer service.releaseRunLock(heldLock)
 
 	// 4. Under the lock, read the deployment again and (scheduled) claim the due fire time.
-	deployment, err = service.loadActiveDeployment()
-	if err != nil {
+	deployment, claimed, err := service.reloadAndClaimDeployment(scheduled)
+	if err != nil || !claimed {
 		return models.RunOutcome{}, err
-	}
-	if scheduled {
-		claimed, err := service.claimFireTime(deployment)
-		if err != nil || !claimed {
-			return models.RunOutcome{}, err
-		}
 	}
 
 	// 5. Refuse a changed spec and a missing secret before node starts.
-	if err := service.refuseChangedSpec(deployment, run); err != nil {
-		return models.RunOutcome{}, err
-	}
-	if err := service.refuseMissingSecrets(deployment, run); err != nil {
+	if err := service.refuseUnrunnableDeployment(deployment, run); err != nil {
 		return models.RunOutcome{}, err
 	}
 
 	// 6. Run node, record the outcome, count the canary run and auto-approve after the canary.
 	return service.runAndRecord(ctx, deployment, run, heldLock)
+}
+
+// isScheduledTickDue is true for a manual run; a scheduled tick is due when at least one fire time is due.
+func (service *deployService) isScheduledTickDue(deployment *models.Deployment, scheduled bool) (bool, error) {
+	if !scheduled {
+		return true, nil
+	}
+	dueFireTimes, err := service.dueFireTimes(deployment)
+	if err != nil {
+		return false, err
+	}
+	return len(dueFireTimes) > 0, nil
+}
+
+// reloadAndClaimDeployment reads the active deployment again and, for a scheduled tick, claims the due fire time.
+func (service *deployService) reloadAndClaimDeployment(scheduled bool) (*models.Deployment, bool, error) {
+	deployment, err := service.loadActiveDeployment()
+	if err != nil {
+		return nil, false, err
+	}
+	claimed, err := service.claimWhenScheduled(deployment, scheduled)
+	return deployment, claimed, err
+}
+
+// claimWhenScheduled claims the due fire time of a scheduled tick; a manual run needs no claim.
+func (service *deployService) claimWhenScheduled(deployment *models.Deployment, scheduled bool) (bool, error) {
+	if !scheduled {
+		return true, nil
+	}
+	return service.claimFireTime(deployment)
+}
+
+// refuseUnrunnableDeployment refuses a changed spec and a missing secret.
+func (service *deployService) refuseUnrunnableDeployment(deployment *models.Deployment, run liveRun) error {
+	if err := service.refuseChangedSpec(deployment, run); err != nil {
+		return err
+	}
+	return service.refuseMissingSecrets(deployment, run)
 }
 
 // DecideRun is `forge approve` / `forge reject`: it decides a waiting run's approval and resumes the run.

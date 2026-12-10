@@ -384,7 +384,7 @@ func TestLedgerOutputTruncatesLargeEntriesOnARuneBoundary(t *testing.T) {
 func holisticExpectTruncatedOutput(t *testing.T, output map[string]any, entryBytes int, expectedPrefix string) {
 	t.Helper()
 
-	if output["output_id"] != "ledger:3" || output["truncated"] != true {
+	if output["output_id"] != "ledger:3" || !isJSONTrue(output["truncated"]) {
 		t.Errorf("expected a truncated ledger:3 output, got keys %v", holisticObjectKeys(output))
 	}
 	if output["entry_bytes"] != float64(entryBytes) {

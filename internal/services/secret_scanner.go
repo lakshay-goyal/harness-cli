@@ -174,6 +174,14 @@ func isHighEntropyToken(token string) bool {
 	if len(token) < minimumHighEntropyLength {
 		return false
 	}
+	if !hasUpperLowerAndDigit(token) {
+		return false
+	}
+	return shannonEntropy(token) >= minimumEntropyBitsPerCharacter
+}
+
+// hasUpperLowerAndDigit says whether the token has at least one upper-case letter, one lower-case letter and one digit.
+func hasUpperLowerAndDigit(token string) bool {
 	hasUpper, hasLower, hasDigit := false, false, false
 	for index := 0; index < len(token); index++ {
 		character := token[index]
@@ -181,10 +189,7 @@ func isHighEntropyToken(token string) bool {
 		hasLower = hasLower || (character >= 'a' && character <= 'z')
 		hasDigit = hasDigit || (character >= '0' && character <= '9')
 	}
-	if !hasUpper || !hasLower || !hasDigit {
-		return false
-	}
-	return shannonEntropy(token) >= minimumEntropyBitsPerCharacter
+	return hasUpper && hasLower && hasDigit
 }
 
 // shannonEntropy returns the entropy in bits per byte: -sum(p * log2(p)).

@@ -286,23 +286,34 @@ func TestLintSpecClassifiesLoadFailures(t *testing.T) {
 		expectedCause     error
 	}{
 		{name: "malformed spec", expectedExitCode: apperrors.ExitCodeInvalidInput, expectedArtifact: "spec.yaml", expectedMalformed: true,
-			fileStore: func(t *testing.T) storage.FileStore { return newLintSpecStore(t, "broken_unknown_field.yaml") }},
+			fileStore: func(t *testing.T) storage.FileStore {
+				t.Helper()
+				return newLintSpecStore(t, "broken_unknown_field.yaml")
+			}},
 		{name: "malformed intent", expectedExitCode: apperrors.ExitCodeInvalidInput, expectedArtifact: "intent.yaml", expectedMalformed: true,
 			fileStore: func(t *testing.T) storage.FileStore {
+				t.Helper()
+
 				fileStore := newLintSpecStore(t, "x_posting_valid.yaml")
 				lintWriteFile(t, fileStore, "intent.yaml", "goal: [unclosed\n")
 				return fileStore
 			}},
 		{name: "unreadable spec", expectedExitCode: apperrors.ExitCodeInternalError, expectedArtifact: "spec.yaml", expectedCause: testutil.ErrDiskFull,
 			fileStore: func(t *testing.T) storage.FileStore {
+				t.Helper()
+
 				return testutil.UnreadableSpecFileStore{FileStore: newLintSpecStore(t, "x_posting_valid.yaml")}
 			}},
 		{name: "unreadable intent", expectedExitCode: apperrors.ExitCodeInternalError, expectedArtifact: "intent.yaml", expectedCause: testutil.ErrDiskFull,
 			fileStore: func(t *testing.T) storage.FileStore {
+				t.Helper()
+
 				return testutil.UnreadableIntentFileStore{FileStore: newLintSpecStore(t, "x_posting_valid.yaml")}
 			}},
 		{name: "unreadable claims", expectedExitCode: apperrors.ExitCodeInternalError, expectedArtifact: lintClaimsFile, expectedCause: testutil.ErrDiskFull,
 			fileStore: func(t *testing.T) storage.FileStore {
+				t.Helper()
+
 				return lintUnreadableClaimsFileStore{FileStore: newLintSpecStore(t, "x_posting_valid.yaml")}
 			}},
 	}
@@ -318,7 +329,7 @@ func TestLintSpecClassifiesLoadFailures(t *testing.T) {
 				t.Errorf("expected exit %d, got %d (%v)", testCase.expectedExitCode, apperrors.ExitCodeFor(err), err)
 			}
 			lintAssertLoadErrorArtifact(t, err, testCase.expectedMalformed, testCase.expectedArtifact)
-			if testCase.expectedCause != nil && errors.Unwrap(err) != testCase.expectedCause {
+			if testCase.expectedCause != nil && errors.Unwrap(err) != testCase.expectedCause { //nolint:errorlint // errors.Unwrap must give exactly this cause
 				t.Errorf("expected errors.Unwrap to give %v, got %v", testCase.expectedCause, errors.Unwrap(err))
 			}
 			if report.RulesRun != 0 || report.Passed {
@@ -347,7 +358,7 @@ func TestLintSpecClassifiesLoadFailures(t *testing.T) {
 
 		_, err := service.LintSpec("spec.yaml")
 
-		if _, isCorrupt := err.(*apperrors.ErrResearchFileCorrupt); !isCorrupt {
+		if _, isCorrupt := err.(*apperrors.ErrResearchFileCorrupt); !isCorrupt { //nolint:errorlint // the test checks the error is returned unwrapped
 			t.Errorf("expected *ErrResearchFileCorrupt unchanged, got %T: %v", err, err)
 		}
 	})

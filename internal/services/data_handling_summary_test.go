@@ -403,8 +403,8 @@ func TestSummarizeSpecIsPureAndNeverCopiesPromptText(t *testing.T) {
 	first := dataHandlingSummarize(spec)
 	second := dataHandlingSummarize(spec)
 
-	after, _ := json.Marshal(spec)
-	if string(before) != string(after) {
+	after := requireMarshalJSON(t, spec)
+	if !bytes.Equal(before, after) {
 		t.Errorf("expected the spec to stay unchanged")
 	}
 	if !reflect.DeepEqual(first, second) {
@@ -413,7 +413,7 @@ func TestSummarizeSpecIsPureAndNeverCopiesPromptText(t *testing.T) {
 	if spec.Nodes[0].ID != "zz" || first.Flows[0].NodeID != "zz" {
 		t.Errorf("expected node order to stay the spec order, got %+v", first.Flows)
 	}
-	summaryJSON, _ := json.Marshal(first)
+	summaryJSON := requireMarshalJSON(t, first)
 	for _, forbidden := range []string{"PROMPTMARKER", "RULESMARKER", "sk-secret", "api.evil.example"} {
 		if strings.Contains(string(summaryJSON), forbidden) {
 			t.Errorf("expected no %q in the summary: %s", forbidden, summaryJSON)

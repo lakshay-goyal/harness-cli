@@ -78,7 +78,7 @@ func (printer *pipelineProgressPrinter) Emit(event adapters.Event) error {
 	}
 	var data models.PipelineStepData
 	if err := json.Unmarshal(event.Data, &data); err != nil {
-		return nil
+		return nil //nolint:nilerr // data the printer cannot read prints nothing: progress lines are best-effort
 	}
 	line := formatPipelineProgressLine(event.Type, data)
 	if line == "" {
@@ -115,6 +115,8 @@ func formatPipelineFinishedLine(data models.PipelineStepData) string {
 		return fmt.Sprintf("Done: workflow verified and simulated · total $%.2f · next: %s", data.TotalCostUSD, data.Hint)
 	case models.PipelineStatusStoppedAfter:
 		return fmt.Sprintf("Stopped after %s · total $%.2f", data.Phase, data.TotalCostUSD)
+	case models.PipelineStatusPaused, models.PipelineStatusStopped:
+		return ""
 	}
 	return ""
 }

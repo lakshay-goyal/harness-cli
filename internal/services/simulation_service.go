@@ -145,26 +145,16 @@ func (service *simulationService) FindLatestSimulation() (*models.SimulationRun,
 // runSimulation is the story of one simulation, from the request to the saved run.
 func (service *simulationService) runSimulation(ctx context.Context, request requests.SimulateRequest) (*models.SimulationRun, error) {
 	// 1. Check the input and the settings.
-	if err := request.Validate(); err != nil {
-		return nil, err
-	}
-	if err := service.guardSimulationSettings(); err != nil {
+	if err := service.guardSimulationInput(request); err != nil {
 		return nil, err
 	}
 	// 2. Load the spec and the intent; their errors pass through unchanged.
-	spec, err := service.specService.GetSpec(simulationSpecPathForDefault)
-	if err != nil {
-		return nil, err
-	}
-	intent, err := service.intentService.GetIntent()
+	spec, intent, err := service.loadSpecAndIntent()
 	if err != nil {
 		return nil, err
 	}
 	// 3. Make sure the project was built and node is new enough.
-	if err := service.guardProjectIsBuilt(); err != nil {
-		return nil, err
-	}
-	if err := service.checkNodeIsReady(ctx); err != nil {
+	if err := service.guardProjectAndNodeAreReady(ctx); err != nil {
 		return nil, err
 	}
 	// 4. Choose the time zone, the run id and the simulated window.
@@ -197,6 +187,35 @@ func (service *simulationService) runSimulation(ctx context.Context, request req
 		return nil, err
 	}
 	return run, nil
+}
+
+// guardSimulationInput checks the request and the settings.
+func (service *simulationService) guardSimulationInput(request requests.SimulateRequest) error {
+	if err := request.Validate(); err != nil {
+		return err
+	}
+	return service.guardSimulationSettings()
+}
+
+// loadSpecAndIntent loads the spec and the intent; their errors pass through unchanged.
+func (service *simulationService) loadSpecAndIntent() (*models.WorkflowSpec, *models.IntentContract, error) {
+	spec, err := service.specService.GetSpec(simulationSpecPathForDefault)
+	if err != nil {
+		return nil, nil, err
+	}
+	intent, err := service.intentService.GetIntent()
+	if err != nil {
+		return nil, nil, err
+	}
+	return spec, intent, nil
+}
+
+// guardProjectAndNodeAreReady makes sure the project was built and node is new enough.
+func (service *simulationService) guardProjectAndNodeAreReady(ctx context.Context) error {
+	if err := service.guardProjectIsBuilt(); err != nil {
+		return err
+	}
+	return service.checkNodeIsReady(ctx)
 }
 
 // checkNodeIsReady asks node for its version and refuses a missing, unreadable or too old node (R06).

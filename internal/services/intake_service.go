@@ -134,16 +134,9 @@ func (service *intakeService) RunIntake(ctx context.Context, request requests.In
 		return nil, err
 	}
 	goal := strings.TrimSpace(request.Goal)
-	// 2. The project must exist.
-	if _, err := service.dependencies.PhaseService.CurrentState(); err != nil {
-		return nil, err
-	}
-	// 3. A signed intent is never replaced by a new interview.
-	if err := service.guardIntentNotSigned(); err != nil {
-		return nil, err
-	}
-	// 4. Start the intake phase (or resume it after an interrupted run).
-	if err := service.startIntakePhase(); err != nil {
+	// 2. The project must exist, a signed intent is never replaced by a new interview, and the intake phase
+	//    starts (or resumes after an interrupted run).
+	if err := service.prepareIntakePhase(); err != nil {
 		return nil, err
 	}
 	// 5. Ask the use policy before anything else; a refusal blocks the phase.
@@ -162,12 +155,9 @@ func (service *intakeService) RunIntake(ctx context.Context, request requests.In
 	if err != nil {
 		return nil, err
 	}
-	// 8. Interview the user, round by round (with --use-defaults, every default is taken first).
-	if err := service.runInterview(ctx, intent, recipe, request.UseDefaults, prompter, progress); err != nil {
-		return nil, err
-	}
-	// 9. Take the default of every slot the interview left open.
-	if err := service.assumeIntakeDefaults(intent, recipe); err != nil {
+	// 8. Interview the user, round by round (with --use-defaults, every default is taken first), then take the
+	//    default of every slot the interview left open.
+	if err := service.interviewAndAssumeDefaults(ctx, intent, recipe, request.UseDefaults, prompter, progress); err != nil {
 		return nil, err
 	}
 	// 10. Turn the answers into the structured intent fields.
@@ -177,10 +167,7 @@ func (service *intakeService) RunIntake(ctx context.Context, request requests.In
 		return nil, err
 	}
 	// 12. Draft the success criteria, then rewrite the ones that cannot be tested.
-	if err := service.draftCriteria(ctx, intent, progress); err != nil {
-		return nil, err
-	}
-	if err := service.rewriteUntestableCriteria(ctx, intent, progress); err != nil {
+	if err := service.draftAndRewriteCriteria(ctx, intent, progress); err != nil {
 		return nil, err
 	}
 	// 13. Save intent.yaml once, at the very end.
@@ -189,6 +176,33 @@ func (service *intakeService) RunIntake(ctx context.Context, request requests.In
 	}
 	// 14. Report what still stops the draft from being signed.
 	return service.finishIntakeDraft(intent, recipe, progress)
+}
+
+// prepareIntakePhase checks the project exists and the intent is not signed, then starts the intake phase.
+func (service *intakeService) prepareIntakePhase() error {
+	if _, err := service.dependencies.PhaseService.CurrentState(); err != nil {
+		return err
+	}
+	if err := service.guardIntentNotSigned(); err != nil {
+		return err
+	}
+	return service.startIntakePhase()
+}
+
+// interviewAndAssumeDefaults interviews the user, then takes the default of every slot left open.
+func (service *intakeService) interviewAndAssumeDefaults(ctx context.Context, intent *models.IntentContract, recipe *models.Recipe, useDefaults bool, prompter Prompter, progress *intakeProgress) error {
+	if err := service.runInterview(ctx, intent, recipe, useDefaults, prompter, progress); err != nil {
+		return err
+	}
+	return service.assumeIntakeDefaults(intent, recipe)
+}
+
+// draftAndRewriteCriteria drafts the success criteria, then rewrites the ones that cannot be tested.
+func (service *intakeService) draftAndRewriteCriteria(ctx context.Context, intent *models.IntentContract, progress *intakeProgress) error {
+	if err := service.draftCriteria(ctx, intent, progress); err != nil {
+		return err
+	}
+	return service.rewriteUntestableCriteria(ctx, intent, progress)
 }
 
 // intakeRecipeID is the recipe's id, or "" when no recipe matched.
@@ -1028,16 +1042,9 @@ func (service *intakeService) SignIntent(ctx context.Context, request requests.S
 	if intent.Signature != nil && intent.Signature.ContentHash == contentHash {
 		return service.repairIntentSignedGate(intent, contentHash)
 	}
-	// 5. The draft must have no signing problem.
-	recipe, err := service.loadIntakeRecipe(intent)
-	if err != nil {
-		return nil, err
-	}
-	if err := service.guardIntentSignable(intent, recipe); err != nil {
-		return nil, err
-	}
-	// 6. Re-run the use policy on the goal in the file; the user may have edited it.
-	if err := service.guardUsePolicyStillAllows(ctx, intent); err != nil {
+	// 5. The draft must have no signing problem, and the use policy must still allow the goal in the file
+	//    (the user may have edited it).
+	if err := service.guardDraftCanBeSigned(ctx, intent); err != nil {
 		return nil, err
 	}
 	// 7. Sign and save the intent first, so a crash after this point is repaired by the next sign.
@@ -1051,6 +1058,18 @@ func (service *intakeService) SignIntent(ctx context.Context, request requests.S
 	}
 	service.logger.Info("intent signed", "content_hash", contentHash)
 	return intent, nil
+}
+
+// guardDraftCanBeSigned checks the draft has no signing problem, then re-runs the use policy on its goal.
+func (service *intakeService) guardDraftCanBeSigned(ctx context.Context, intent *models.IntentContract) error {
+	recipe, err := service.loadIntakeRecipe(intent)
+	if err != nil {
+		return err
+	}
+	if err := service.guardIntentSignable(intent, recipe); err != nil {
+		return err
+	}
+	return service.guardUsePolicyStillAllows(ctx, intent)
 }
 
 // intentWithoutSignature returns a shallow copy of the intent with no signature.

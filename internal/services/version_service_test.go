@@ -250,12 +250,22 @@ func TestRecordVersionReportsMissingOrUnreadableSources(t *testing.T) {
 		name    string
 		arrange func(t *testing.T, harness *versionTestHarness)
 	}{
-		{name: "lock unreadable", arrange: func(t *testing.T, harness *versionTestHarness) { harness.projectStore.failingReadPath = "forge.lock" }},
-		{name: "spec unreadable", arrange: func(t *testing.T, harness *versionTestHarness) { harness.forgeStore.failingReadPath = "spec.yaml" }},
+		{name: "lock unreadable", arrange: func(t *testing.T, harness *versionTestHarness) {
+			t.Helper()
+			harness.projectStore.failingReadPath = "forge.lock"
+		}},
+		{name: "spec unreadable", arrange: func(t *testing.T, harness *versionTestHarness) {
+			t.Helper()
+			harness.forgeStore.failingReadPath = "spec.yaml"
+		}},
 		{name: "prompt unreadable", arrange: func(t *testing.T, harness *versionTestHarness) {
+			t.Helper()
+
 			harness.projectStore.failingReadPath = "prompts/draft.md"
 		}},
 		{name: "prompts is a file", arrange: func(t *testing.T, harness *versionTestHarness) {
+			t.Helper()
+
 			harness.deleteProjectFile(t, "prompts/draft.md")
 			harness.writeProjectFile(t, "prompts", []byte("not a folder"))
 		}},
@@ -1285,9 +1295,13 @@ func TestRollbackRefusesTamperedVersion(t *testing.T) {
 		wantReason string
 	}{
 		{name: "E21 spec edited", tamper: func(t *testing.T, harness *versionTestHarness) {
+			t.Helper()
+
 			harness.writeForgeFile(t, "versions/v1.1.0/spec.yaml", []byte("edited: true\n"))
 		}, wantPath: "spec.yaml", wantReason: "sha256 differs"},
 		{name: "E22 prompt deleted", tamper: func(t *testing.T, harness *versionTestHarness) {
+			t.Helper()
+
 			harness.deleteForgeFile(t, "versions/v1.1.0/prompts/draft.md")
 		}, wantPath: "prompts/draft.md", wantReason: "is missing"},
 	}

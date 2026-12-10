@@ -1040,6 +1040,8 @@ func TestExtendEvalSetsHandlesMissingInvalidAndCorruptEvalSets(t *testing.T) {
 		{
 			name: "visible line 4 is not JSON (E17)",
 			arrange: func(t *testing.T, rig *labelEvalTestRig) {
+				t.Helper()
+
 				validLine := labelEvalReadText(rig.projectStore, labelEvalVisiblePath)
 				labelEvalWrite(t, rig.projectStore.MemoryFileStore, labelEvalVisiblePath, validLine+validLine+validLine+"not json\n")
 			},
@@ -1049,6 +1051,8 @@ func TestExtendEvalSetsHandlesMissingInvalidAndCorruptEvalSets(t *testing.T) {
 		{
 			name: "held-out line 1 is not JSON (finder E39)",
 			arrange: func(t *testing.T, rig *labelEvalTestRig) {
+				t.Helper()
+
 				labelEvalWrite(t, rig.forgeStore.MemoryFileStore, labelEvalHeldOutPath, "{bad\n")
 			},
 			expectedPath: labelEvalHeldOutPath,
@@ -1117,6 +1121,8 @@ func TestExtendEvalSetsWithCancelledContextWritesNothing(t *testing.T) {
 // re-run finishes the rest.
 func TestExtendEvalSetsReturnsSavingErrorWhenTheEvalSetCannotBeWritten(t *testing.T) {
 	arrange := func(t *testing.T) *labelEvalTestRig {
+		t.Helper()
+
 		rig := newLabelEvalXPostingRig(t)
 		rig.writeLabels(t, labelEvalLabel("S01", labelEvalFireRunIDFor(1)), labelEvalLabel("S02", labelEvalFireRunIDFor(2)))
 		rig.writeDraftInput(t, labelEvalSimulationRunID, labelEvalFireRunIDFor(1), labelEvalVisibleRowID)
@@ -1124,6 +1130,8 @@ func TestExtendEvalSetsReturnsSavingErrorWhenTheEvalSetCannotBeWritten(t *testin
 		return rig
 	}
 	requireSavingError := func(t *testing.T, rig *labelEvalTestRig, err error) {
+		t.Helper()
+
 		var savingError *apperrors.ErrSavingLabelEvalCases
 		labelEvalRequireAs(t, err, &savingError)
 		if savingError.NodeID != "draft" || !errors.Is(err, testutil.ErrDiskFull) {

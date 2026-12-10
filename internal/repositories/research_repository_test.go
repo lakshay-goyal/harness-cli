@@ -668,14 +668,14 @@ func TestResearchTestBuildersRoundTripThroughTheRepository(t *testing.T) {
 	claim.SchemaVersion = models.CurrentClaimSchemaVersion
 	foundClaimJSON := marshalForCompare(t, foundClaims[0])
 	expectedClaimJSON := marshalForCompare(t, claim)
-	if string(foundClaimJSON) != string(expectedClaimJSON) {
+	if foundClaimJSON != expectedClaimJSON {
 		t.Errorf("claim changed: %s vs %s", foundClaimJSON, expectedClaimJSON)
 	}
 	foundGapsJSON := marshalForCompare(t, foundGaps)
 	expectedGapsJSON := marshalForCompare(t, gapList)
 	foundReferenceJSON := marshalForCompare(t, foundReference)
 	expectedReferenceJSON := marshalForCompare(t, reference)
-	if string(foundGapsJSON) != string(expectedGapsJSON) || string(foundReferenceJSON) != string(expectedReferenceJSON) {
+	if foundGapsJSON != expectedGapsJSON || foundReferenceJSON != expectedReferenceJSON {
 		t.Error("gap list or reference workflow changed in the round trip")
 	}
 }

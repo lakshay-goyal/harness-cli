@@ -50,10 +50,10 @@ const (
 
 // SpecDiffIsEmpty reports whether nothing changed, caller-set AutonomyChange and ChangedClaims included.
 func SpecDiffIsEmpty(diff models.SpecDiff) bool {
-	nothingInTheSpecChanged := len(diff.AddedNodes) == 0 && len(diff.RemovedNodes) == 0 &&
-		len(diff.ChangedNodes) == 0 && len(diff.AddedEdges) == 0 && len(diff.RemovedEdges) == 0 &&
-		len(diff.ChangedSchemas) == 0 && len(diff.SpecChanges) == 0 && len(diff.PromptChanges) == 0 &&
-		len(diff.ModelChanges) == 0 && len(diff.ConnectorChanges) == 0
+	changeCount := len(diff.AddedNodes) + len(diff.RemovedNodes) + len(diff.ChangedNodes) +
+		len(diff.AddedEdges) + len(diff.RemovedEdges) + len(diff.ChangedSchemas) + len(diff.SpecChanges) +
+		len(diff.PromptChanges) + len(diff.ModelChanges) + len(diff.ConnectorChanges)
+	nothingInTheSpecChanged := changeCount == 0
 	nothingSetByTheCaller := diff.AutonomyChange == nil && len(diff.ChangedClaims) == 0
 	return nothingInTheSpecChanged && nothingSetByTheCaller
 }
@@ -329,7 +329,7 @@ func listFieldText(values []string) string {
 // missing or empty, so an empty block and no block are the same.
 func objectFieldText(value any) string {
 	text := specDiffEncodedText(value)
-	if text == "{}" || text == "null" {
+	if text == "{}" || text == approvalNullPayload {
 		return ""
 	}
 	return text

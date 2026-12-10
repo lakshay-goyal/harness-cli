@@ -80,7 +80,7 @@ func TestEvalNodeAnswersConnectorReadsFromRecordedFixturesAndSimulatesWrites(t *
 	if readOutput.Status != "ok" || readOutput.Output["row_id"] != "row-1" {
 		t.Errorf("expected next_post to read the recorded row, got %+v", readOutput)
 	}
-	if writeOutput.Status != "ok" || writeOutput.Output["simulated"] != true {
+	if writeOutput.Status != "ok" || !isJSONTrue(writeOutput.Output["simulated"]) {
 		t.Errorf("expected publish to be simulated, got %+v", writeOutput)
 	}
 }

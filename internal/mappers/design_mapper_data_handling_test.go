@@ -123,7 +123,10 @@ func TestToDisclosedDesignResultDTOKeepsTheS38FieldsAndAddsDataHandling(t *testi
 	if len(picked.DataHandling) != 1 || picked.DataHandling[0].Variant != "b" {
 		t.Errorf("unexpected data handling %+v", picked.DataHandling)
 	}
-	encoded, _ := json.Marshal(picked)
+	encoded, marshalError := json.Marshal(picked)
+	if marshalError != nil {
+		t.Fatalf("could not encode: %v", marshalError)
+	}
 	var decoded map[string]any
 	if err := json.Unmarshal(encoded, &decoded); err != nil {
 		t.Fatalf("could not decode: %v", err)

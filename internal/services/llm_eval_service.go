@@ -157,35 +157,24 @@ type llmEvalEarlyStop struct {
 // EvaluateNode runs every case of the node's eval set k times, scores the samples and saves results.json.
 func (service *llmEvalService) EvaluateNode(ctx context.Context, nodeID string, k int) (models.NodeResult, error) {
 	// 1. Check the node id and k before anything is read.
-	if err := guardEvalNodeIdentifier(nodeID); err != nil {
+	if err := guardEvalRequest(nodeID, k); err != nil {
 		return models.NodeResult{}, err
 	}
-	if err := guardRequestedSampleCount(k); err != nil {
-		return models.NodeResult{}, err
-	}
-	// 2. Load the spec, the node, the intent and the claims about the node.
-	inputs, err := service.loadEvalInputs(nodeID)
+	// 2. Load the spec, the node, the intent and the claims about the node, and decide how many samples each
+	//    case gets: k, else the node's verify.k, else the default.
+	run, err := service.newLLMEvalRun(nodeID, k)
 	if err != nil {
 		return models.NodeResult{}, err
 	}
-	// 3. Decide how many samples each case gets: k, else the node's verify.k, else the default.
-	sampleCount, err := chooseSampleCount(k, inputs.node.Verify.K)
+	inputs := run.inputs
+	// 3. Use the saved eval set, or generate one. A generation that cannot run, and an eval set without cases,
+	//    are reported as a saved result, not returned.
+	evalSet, earlyStop, err := service.findEvalSetOrEarlyStop(ctx, inputs)
 	if err != nil {
 		return models.NodeResult{}, err
 	}
-	run := &llmEvalRun{inputs: inputs, sampleCount: sampleCount, criteria: service.buildEvalCriteria(inputs)}
-	// 4. Use the saved eval set, or generate one; a generation that cannot run is reported, not returned.
-	evalSet, err := service.findOrGenerateEvalSet(ctx, inputs)
-	if err != nil {
-		// ErrGoldenCasesUnavailable and ErrNoValidGoldenCases become a saved NodeResult (D16), not a Go error.
-		if earlyStop, isReported := goldenGenerationEarlyStop(err); isReported {
-			return service.finishWithoutSamples(run, earlyStop)
-		}
-		return models.NodeResult{}, err
-	}
-	// 5. An eval set without cases proves nothing, so the node stays unknown.
-	if len(evalSet.Visible)+len(evalSet.HeldOut) == 0 {
-		return service.finishWithoutSamples(run, newEarlyStop(models.CheckStatusUnknown, evalAssertionEvalSet, "the eval set has no cases"))
+	if earlyStop != nil {
+		return service.finishWithoutSamples(run, *earlyStop)
 	}
 	// 6. Read the rubric; a node rubric file that does not exist leaves the node unknown.
 	rubricText, rubricFound, err := service.loadRubricText(inputs.node)
@@ -210,6 +199,44 @@ func (service *llmEvalService) EvaluateNode(ctx context.Context, nodeID string, 
 	}
 	// 9. Compute the metrics, check the thresholds and save results.json.
 	return service.finishWithSamples(run, caseResults)
+}
+
+// guardEvalRequest checks the node id and k before anything is read.
+func guardEvalRequest(nodeID string, k int) error {
+	if err := guardEvalNodeIdentifier(nodeID); err != nil {
+		return err
+	}
+	return guardRequestedSampleCount(k)
+}
+
+// newLLMEvalRun loads the inputs of the node and decides how many samples each case gets.
+func (service *llmEvalService) newLLMEvalRun(nodeID string, k int) (*llmEvalRun, error) {
+	inputs, err := service.loadEvalInputs(nodeID)
+	if err != nil {
+		return nil, err
+	}
+	sampleCount, err := chooseSampleCount(k, inputs.node.Verify.K)
+	if err != nil {
+		return nil, err
+	}
+	return &llmEvalRun{inputs: inputs, sampleCount: sampleCount, criteria: service.buildEvalCriteria(inputs)}, nil
+}
+
+// findEvalSetOrEarlyStop uses the saved eval set or generates one. It returns an early stop when the generation
+// cannot run (ErrGoldenCasesUnavailable, ErrNoValidGoldenCases: D16) or when the set has no cases, which proves nothing.
+func (service *llmEvalService) findEvalSetOrEarlyStop(ctx context.Context, inputs llmEvalInputs) (*models.EvalSet, *llmEvalEarlyStop, error) {
+	evalSet, err := service.findOrGenerateEvalSet(ctx, inputs)
+	if err != nil {
+		if earlyStop, isReported := goldenGenerationEarlyStop(err); isReported {
+			return nil, &earlyStop, nil
+		}
+		return nil, nil, err
+	}
+	if len(evalSet.Visible)+len(evalSet.HeldOut) == 0 {
+		earlyStop := newEarlyStop(models.CheckStatusUnknown, evalAssertionEvalSet, "the eval set has no cases")
+		return nil, &earlyStop, nil
+	}
+	return evalSet, nil, nil
 }
 
 // EnsureEvalSet returns the node's eval set without running samples, so the build can create it (PRD §9).
@@ -640,7 +667,7 @@ func (service *llmEvalService) judgeSample(ctx context.Context, run *llmEvalRun,
 	if err != nil {
 		sample.Status = models.CheckStatusErrorInfra
 		sample.InfraReason = "could not encode the judge materials: " + err.Error()
-		return sample, nil
+		return sample, nil //nolint:nilerr // an encoding failure is recorded on the sample as an infra reason
 	}
 	request := adapters.JudgeRequest{RubricText: run.rubricText, MaterialsJSON: materialsJSON, OutputSchemaJSON: json.RawMessage(assets.EvalVerdictSchemaJSON)}
 	infraReason := ""

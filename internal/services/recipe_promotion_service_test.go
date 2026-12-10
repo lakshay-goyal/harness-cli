@@ -358,6 +358,8 @@ func TestDetectProposalsScansARepeatedDirectoryOnce(t *testing.T) {
 // T16 (R05, R06, E07, E08): only verified, fresh claims count, and once per project.
 func TestDetectProposalsCountsOnlyVerifiedFreshClaimsOncePerProject(t *testing.T) {
 	buildHarness := func(t *testing.T) *recipePromotionHarness {
+		t.Helper()
+
 		harness := newRecipePromotionHarness(t)
 		verified := recipePromotionClaim(recipePromotionRecurringText, models.ClaimFacetPlatform)
 		repeated := recipePromotionClaim(strings.ToUpper(recipePromotionRecurringText), models.ClaimFacetPlatform)
@@ -776,7 +778,7 @@ func TestDetectProposalsStopsWhenTheContextIsCancelled(t *testing.T) {
 
 	_, err := harness.service.DetectProposals(ctx, recipePromotionRequest(recipePromotionSecondDirectory, recipePromotionThirdDirectory))
 
-	if err != context.Canceled {
+	if !errors.Is(err, context.Canceled) {
 		t.Errorf("expected context.Canceled unchanged, got %v", err)
 	}
 	if len(harness.writes) != 0 {

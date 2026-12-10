@@ -105,11 +105,7 @@ func (service *benchContributionService) ContributeProductionFailure(request req
 	if err != nil {
 		return nil, err
 	}
-	intent, err := service.loadIntent()
-	if err != nil {
-		return nil, err
-	}
-	spec, err := service.loadMatchingSpec(fixture)
+	intent, spec, err := service.loadIntentAndSpec(fixture)
 	if err != nil {
 		return nil, err
 	}
@@ -127,10 +123,7 @@ func (service *benchContributionService) ContributeProductionFailure(request req
 		return nil, err
 	}
 	// 6. Write the three YAML files, then make sure S59's own loader reads them back.
-	if err := service.saveDraftFiles(draft.Task); err != nil {
-		return nil, err
-	}
-	if err := service.confirmDraftReloads(taskID); err != nil {
+	if err := service.saveDraftAndConfirmReload(draft.Task, taskID); err != nil {
 		return nil, err
 	}
 	// 7. Write contribution.json last: its presence marks a complete draft.
@@ -142,6 +135,27 @@ func (service *benchContributionService) ContributeProductionFailure(request req
 	service.logDraftWritten(request.RunID, taskID, anonymizationCounts)
 	folder := service.benchContributionRepository.ContributionFolder(taskID)
 	return &models.BenchContributionResult{Record: *record, Folder: folder}, nil
+}
+
+// loadIntentAndSpec loads intent.yaml, then the spec the failed run used.
+func (service *benchContributionService) loadIntentAndSpec(fixture *models.RegressionFixture) (*models.IntentContract, *models.WorkflowSpec, error) {
+	intent, err := service.loadIntent()
+	if err != nil {
+		return nil, nil, err
+	}
+	spec, err := service.loadMatchingSpec(fixture)
+	if err != nil {
+		return nil, nil, err
+	}
+	return intent, spec, nil
+}
+
+// saveDraftAndConfirmReload writes the three YAML files, then reads them back with S59's own loader.
+func (service *benchContributionService) saveDraftAndConfirmReload(task *models.BenchTask, taskID string) error {
+	if err := service.saveDraftFiles(task); err != nil {
+		return err
+	}
+	return service.confirmDraftReloads(taskID)
 }
 
 // loadFailedRun reads the run index once and checks the last line of the run (R03).
@@ -298,7 +312,7 @@ func (service *benchContributionService) removeDraftFiles(taskID string, cause e
 
 // logDraftWritten logs one Info line with the run id, the task id and one attribute per rule count (R22).
 func (service *benchContributionService) logDraftWritten(runID string, taskID string, anonymizationCounts []models.AnonymizationCount) {
-	attributes := []any{"run_id", runID, "task_id", taskID}
+	attributes := []any{logKeyRunID, runID, "task_id", taskID}
 	for _, count := range anonymizationCounts {
 		attributes = append(attributes, count.Rule, count.Count)
 	}

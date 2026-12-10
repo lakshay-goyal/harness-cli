@@ -191,10 +191,10 @@ func TestLocalDeleteOfASymlinkToAFolderRemovesOnlyTheLink(t *testing.T) {
 	if err := fileStore.WriteFile("target/claims.jsonl", []byte("line\n")); err != nil {
 		t.Fatalf("write failed: %v", err)
 	}
-	if err := os.MkdirAll(filepath.Join(rootDirectory, "research/pages"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(rootDirectory, "research", "pages"), 0o755); err != nil {
 		t.Fatalf("mkdir failed: %v", err)
 	}
-	linkPath := filepath.Join(rootDirectory, "research/pages/link")
+	linkPath := filepath.Join(rootDirectory, "research", "pages", "link")
 	if err := os.Symlink(filepath.Join(rootDirectory, "target"), linkPath); err != nil {
 		t.Skipf("symlinks are not supported here: %v", err)
 	}

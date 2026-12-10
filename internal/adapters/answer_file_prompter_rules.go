@@ -1,6 +1,7 @@
 package adapters
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 
@@ -187,8 +188,8 @@ func brokenDefaultOrRecommendedRule(question models.Question) string {
 
 // InvalidAnswerReason returns the reason text of an ErrInvalidAnswer, or the error text for any other error.
 func InvalidAnswerReason(err error) string {
-	invalidAnswer, isInvalidAnswer := err.(*apperrors.ErrInvalidAnswer)
-	if isInvalidAnswer {
+	var invalidAnswer *apperrors.ErrInvalidAnswer
+	if errors.As(err, &invalidAnswer) {
 		return invalidAnswer.Reason
 	}
 	return err.Error()

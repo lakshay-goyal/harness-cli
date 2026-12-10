@@ -31,7 +31,7 @@ const compileTestMainFile = "src/main.ts"
 
 // compileCheckLine returns the line `node src/main.ts --check` prints for a good project.
 func compileCheckLine(nodeCount int, specHash string) string {
-	encodedHash, _ := json.Marshal(specHash)
+	encodedHash, _ := json.Marshal(specHash) //nolint:errchkjson // marshalling a plain test fixture cannot fail, and this helper has no *testing.T
 	return `{"ok":true,"nodes":` + strconv.Itoa(nodeCount) + `,"spec_hash":` + string(encodedHash) + `}`
 }
 
@@ -419,22 +419,32 @@ func TestCompileStopsBeforeWritingWhenNodeIsMissingOrOld(t *testing.T) {
 		checkError   func(t *testing.T, err error)
 	}{
 		{name: "start error", versionError: startError, checkError: func(t *testing.T, err error) {
+			t.Helper()
+
 			compileExpectNodeNotInstalled(t, err, startError, "node")
 		}},
 		{name: "start error naming a path", versionError: pathStartError, checkError: func(t *testing.T, err error) {
+			t.Helper()
+
 			compileExpectNodeNotInstalled(t, err, pathStartError, "/opt/node22/bin/node")
 		}},
 		{name: "start error naming no program", versionError: plainStartError, checkError: func(t *testing.T, err error) {
+			t.Helper()
+
 			compileExpectNodeNotInstalled(t, err, plainStartError, "node")
 		}},
 		{name: "too old", version: "v20.11.1", checkError: func(t *testing.T, err error) {
+			t.Helper()
+
 			var tooOldError *apperrors.ErrNodeTooOld
 			if !errors.As(err, &tooOldError) {
 				t.Errorf("expected ErrNodeTooOld, got %v", err)
 			}
 		}},
 		{name: "version exits 1", versionError: unreadableError, checkError: func(t *testing.T, err error) {
-			if err != unreadableError {
+			t.Helper()
+
+			if !errors.Is(err, unreadableError) {
 				t.Errorf("expected the runner's ErrNodeVersionUnreadable unchanged, got %v", err)
 			}
 		}},
@@ -503,11 +513,15 @@ func TestCompilePassesSpecAndIntentErrorsThrough(t *testing.T) {
 		checkError       func(t *testing.T, err error)
 	}{
 		{name: "spec missing", prepare: func(fixture *compileServiceFixture) { fixture.specService.getError = specNotFound }, expectedExitCode: apperrors.ExitCodeNotFound, checkError: func(t *testing.T, err error) {
-			if err != specNotFound {
+			t.Helper()
+
+			if !errors.Is(err, specNotFound) {
 				t.Errorf("expected ErrSpecNotFound unchanged, got %v", err)
 			}
 		}},
 		{name: "spec invalid", prepare: func(fixture *compileServiceFixture) { fixture.specService.problems = problems }, expectedExitCode: apperrors.ExitCodeInvalidInput, checkError: func(t *testing.T, err error) {
+			t.Helper()
+
 			var invalidError *apperrors.ErrCompileSpecInvalid
 			if !errors.As(err, &invalidError) || invalidError.ProblemCount != 3 || invalidError.FirstPath != "nodes[2].effects" || invalidError.FirstMessage != problems[0].Message {
 				t.Errorf("expected ErrCompileSpecInvalid with 3 problems and the first one, got %v", err)
@@ -518,7 +532,9 @@ func TestCompilePassesSpecAndIntentErrorsThrough(t *testing.T) {
 			}
 		}},
 		{name: "intent missing", prepare: func(fixture *compileServiceFixture) { fixture.intentService.getError = intentNotFound }, expectedExitCode: apperrors.ExitCodeNotFound, checkError: func(t *testing.T, err error) {
-			if err != intentNotFound {
+			t.Helper()
+
+			if !errors.Is(err, intentNotFound) {
 				t.Errorf("expected ErrIntentNotFound unchanged, got %v", err)
 			}
 		}},
@@ -840,7 +856,7 @@ func TestCompileReturnsTheTargetErrorUnchangedAndLogsItOnce(t *testing.T) {
 
 	result, err := compileService.Compile(context.Background(), "typescript", "")
 
-	if err != targetError {
+	if !errors.Is(err, targetError) {
 		t.Fatalf("expected the target's error unchanged, got %v", err)
 	}
 	compileExpectExitCode(t, err, apperrors.ExitCodeInvalidInput)

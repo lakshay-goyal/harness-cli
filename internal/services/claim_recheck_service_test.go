@@ -404,6 +404,8 @@ func TestRecheckClaimsAbortsWithoutSavingOnDependencyErrors(t *testing.T) {
 // T14 (R15, E13, E19, E20): a cancelled caller context returns exit 10 and saves nothing.
 func TestRecheckClaimsCancelledSavesNothing(t *testing.T) {
 	newThreeClaims := func(t *testing.T) *claimRecheckFixture {
+		t.Helper()
+
 		claims := []models.Claim{claimRecheckTestDueClaim("C1", "first"), claimRecheckTestDueClaim("C2", "second"), claimRecheckTestDueClaim("C3", "third")}
 		fixture := newClaimRecheckFixture(t, claims, nil)
 		fixture.core.answers["C1"] = claimRecheckCoreAnswer{output: claimRecheckTestAnswer(models.ClaimFacetPlatform, "a changed text", models.ClaimLevelMust)}
@@ -491,6 +493,8 @@ func TestRecheckClaimsCancelledSavesNothing(t *testing.T) {
 // T15 (R17, D09, E21, E22): the audit is written before the claims; failures leave the right things behind.
 func TestRecheckClaimsWritesAuditBeforeClaimsAndReportsSaveFailures(t *testing.T) {
 	threeChanges := func(t *testing.T) *claimRecheckFixture {
+		t.Helper()
+
 		claims := []models.Claim{claimRecheckTestDueClaim("C1", "one"), claimRecheckTestDueClaim("C2", "two"), claimRecheckTestDueClaim("C3", "three")}
 		fixture := newClaimRecheckFixture(t, claims, nil)
 		for _, identifier := range []string{"C1", "C2", "C3"} {

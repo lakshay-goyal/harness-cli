@@ -1,6 +1,7 @@
 package services
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -29,20 +30,34 @@ func TestRunVerificationReturnsInputErrorsBeforeAnyLayer(t *testing.T) {
 	}{
 		{
 			name: "bad layer shape", request: requests.VerifyRequest{TopLayer: "L9"}, expectedExit: apperrors.ExitCodeInvalidInput,
-			checkError: func(t *testing.T, err error) { verifyLadderRequireInvalidField(t, err, "layer") },
+			checkError: func(t *testing.T, err error) {
+				t.Helper()
+				verifyLadderRequireInvalidField(t, err, "layer")
+			},
 		},
 		{
 			name: "E04 unknown node", request: requests.VerifyRequest{NodeID: "ghost"}, expectedExit: apperrors.ExitCodeInvalidInput,
-			checkError: func(t *testing.T, err error) { verifyLadderRequireInvalidField(t, err, "node") },
+			checkError: func(t *testing.T, err error) {
+				t.Helper()
+				verifyLadderRequireInvalidField(t, err, "node")
+			},
 		},
 		{
 			name: "unknown scoped node", request: requests.VerifyRequest{ScopedNodeIDs: []string{"draft", "ghost"}}, expectedExit: apperrors.ExitCodeInvalidInput,
-			checkError: func(t *testing.T, err error) { verifyLadderRequireInvalidField(t, err, "scoped_node_ids") },
+			checkError: func(t *testing.T, err error) {
+				t.Helper()
+				verifyLadderRequireInvalidField(t, err, "scoped_node_ids")
+			},
 		},
 		{
 			name: "E05 no spec.yaml", expectedExit: apperrors.ExitCodeNotFound,
-			arrange: func(t *testing.T, fixture *verifyLadderServiceFixture) { fixture.spec = nil },
+			arrange: func(t *testing.T, fixture *verifyLadderServiceFixture) {
+				t.Helper()
+				fixture.spec = nil
+			},
 			checkError: func(t *testing.T, err error) {
+				t.Helper()
+
 				var notFoundError *apperrors.ErrSpecNotFound
 				if !errors.As(err, &notFoundError) {
 					t.Errorf("expected ErrSpecNotFound unchanged, got %v", err)
@@ -51,8 +66,13 @@ func TestRunVerificationReturnsInputErrorsBeforeAnyLayer(t *testing.T) {
 		},
 		{
 			name: "E06 no intent.yaml", expectedExit: apperrors.ExitCodeNotFound,
-			arrange: func(t *testing.T, fixture *verifyLadderServiceFixture) { fixture.intent = nil },
+			arrange: func(t *testing.T, fixture *verifyLadderServiceFixture) {
+				t.Helper()
+				fixture.intent = nil
+			},
 			checkError: func(t *testing.T, err error) {
+				t.Helper()
+
 				var missingError *apperrors.ErrVerifyInputMissing
 				if !errors.As(err, &missingError) {
 					t.Errorf("expected ErrVerifyInputMissing, got %v", err)
@@ -62,9 +82,13 @@ func TestRunVerificationReturnsInputErrorsBeforeAnyLayer(t *testing.T) {
 		{
 			name: "spec hash fails", expectedExit: apperrors.ExitCodeInvalidInput,
 			arrange: func(t *testing.T, fixture *verifyLadderServiceFixture) {
+				t.Helper()
+
 				fixture.specHashError = apperrors.NewErrSpecUnhashable(errors.New("cannot encode the spec"))
 			},
 			checkError: func(t *testing.T, err error) {
+				t.Helper()
+
 				var unhashableError *apperrors.ErrSpecUnhashable
 				if !errors.As(err, &unhashableError) {
 					t.Errorf("expected ErrSpecUnhashable unchanged, got %v", err)
@@ -74,12 +98,16 @@ func TestRunVerificationReturnsInputErrorsBeforeAnyLayer(t *testing.T) {
 		{
 			name: "corrupt intent.yaml", expectedExit: apperrors.ExitCodeInternalError,
 			arrange: func(t *testing.T, fixture *verifyLadderServiceFixture) {
+				t.Helper()
+
 				fixture.intent = nil
 				if err := fixture.forgeStore.WriteFile("intent.yaml", []byte("goal: [unclosed\n")); err != nil {
 					t.Fatalf("could not write intent.yaml: %v", err)
 				}
 			},
 			checkError: func(t *testing.T, err error) {
+				t.Helper()
+
 				var decodeError *repositories.IntentDecodeError
 				if !errors.As(err, &decodeError) {
 					t.Errorf("expected the IntentDecodeError unchanged, got %v", err)
@@ -270,7 +298,7 @@ func TestRunVerificationTurnsLintErrorsIntoL0Failures(t *testing.T) {
 		if !reflect.DeepEqual(lintLayer.Failures, expectedFailures) {
 			t.Errorf("expected %+v, got %+v", expectedFailures, lintLayer.Failures)
 		}
-		if fixture.phaseService.blockReasons == nil || !strings.HasPrefix(fixture.phaseService.blockReasons[0], "fail: see ") {
+		if len(fixture.phaseService.blockReasons) == 0 || !strings.HasPrefix(fixture.phaseService.blockReasons[0], "fail: see ") {
 			t.Errorf("expected the phase blocked with a fail reason, got %v", fixture.phaseService.blockReasons)
 		}
 	})
@@ -1901,7 +1929,7 @@ func verifyLadderRequireSameJSON(t *testing.T, actual *models.VerifyReport, expe
 	if actualErr != nil || expectedErr != nil {
 		t.Fatalf("could not encode the reports: %v %v", actualErr, expectedErr)
 	}
-	if string(actualJSON) != string(expectedJSON) {
+	if !bytes.Equal(actualJSON, expectedJSON) {
 		t.Errorf("expected the same report\nactual:   %s\nexpected: %s", actualJSON, expectedJSON)
 	}
 }

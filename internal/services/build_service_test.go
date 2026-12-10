@@ -198,15 +198,14 @@ func (service *buildServiceFakeProfileService) GetSystemPrompt(profile models.Ag
 
 // buildServiceFakeCompileService writes S34-like stubs for body nodes when absent and returns a fixed result.
 type buildServiceFakeCompileService struct {
-	callLog         *buildServiceCallLog
-	spec            *models.WorkflowSpec
-	memoryStore     *storage.MemoryFileStore
-	specHash        string
-	errorsByCall    map[int]error // 1-based call number → error
-	calls           int
-	targetNames     []string
-	outDirectories  []string
-	compileContexts []context.Context
+	callLog        *buildServiceCallLog
+	spec           *models.WorkflowSpec
+	memoryStore    *storage.MemoryFileStore
+	specHash       string
+	errorsByCall   map[int]error // 1-based call number → error
+	calls          int
+	targetNames    []string
+	outDirectories []string
 }
 
 // Compile records the arguments, writes missing stubs and returns the result or the canned error for this call.
@@ -393,6 +392,8 @@ const buildServiceValidPrompt = "Write one post in the brand voice.\n"
 
 // buildServiceValidAnswer is a valid node_body answer for a node of the given kind.
 func buildServiceValidAnswer(t *testing.T, nodeID string, kind string) json.RawMessage {
+	t.Helper()
+
 	promptText := ""
 	if kind == models.NodeKindLLM {
 		promptText = buildServiceValidPrompt
@@ -625,7 +626,7 @@ func TestBuildXPostingWritesOnlyBodiesAndPassesTheGate(t *testing.T) {
 	if fixture.compileService.calls != 2 || !reflect.DeepEqual(fixture.compileService.targetNames, []string{"", ""}) || !reflect.DeepEqual(fixture.compileService.outDirectories, []string{"", ""}) {
 		t.Errorf("expected two compiles with default target and folder, got %d: %v %v", fixture.compileService.calls, fixture.compileService.targetNames, fixture.compileService.outDirectories)
 	}
-	if len(fixture.testGenerationService.receivedStores) != 1 || fixture.testGenerationService.receivedStores[0] != storage.FileStore(fixture.projectStore) {
+	if len(fixture.testGenerationService.receivedStores) != 1 || fixture.testGenerationService.receivedStores[0] != fixture.projectStore {
 		t.Errorf("expected one test generation into the project store, got %d", len(fixture.testGenerationService.receivedStores))
 	}
 	if !reflect.DeepEqual(fixture.specService.specPaths, []string{""}) || !reflect.DeepEqual(fixture.profileService.requestedNames, []string{"builder"}) {
@@ -802,7 +803,7 @@ func TestBuildPassesPhaseAndLoadErrorsThrough(t *testing.T) {
 
 			result, err := fixture.run()
 
-			if err != testCase.expectedError {
+			if !errors.Is(err, testCase.expectedError) {
 				t.Fatalf("expected the error unchanged (%v), got %v", testCase.expectedError, err)
 			}
 			if fixture.compileService.calls != 0 || len(fixture.coreAdapter.requests) != 0 {
@@ -860,7 +861,7 @@ func TestBuildStopsOnCompileOrTestGenerationErrors(t *testing.T) {
 
 			result, err := fixture.run()
 
-			if err != testCase.expectedError {
+			if !errors.Is(err, testCase.expectedError) {
 				t.Fatalf("expected the error unchanged (%v), got %v", testCase.expectedError, err)
 			}
 			if len(fixture.testGenerationService.receivedStores) != testCase.expectedGenerateCalls || len(fixture.coreAdapter.requests) != testCase.expectedBuilderRuns {
@@ -995,6 +996,8 @@ func TestBuildMapsBuilderStopsAndErrors(t *testing.T) {
 		{
 			name: "max turns", answer: buildServiceCoreAnswer{stopReason: adapters.StopReasonMaxTurns}, expectedExitCode: apperrors.ExitCodeBlocked,
 			check: func(t *testing.T, err error) {
+				t.Helper()
+
 				var typedError *apperrors.ErrBuilderTurnLimit
 				if !errors.As(err, &typedError) || typedError.NodeID != "draft" {
 					t.Errorf("expected ErrBuilderTurnLimit for draft, got %v", err)
@@ -1004,6 +1007,8 @@ func TestBuildMapsBuilderStopsAndErrors(t *testing.T) {
 		{
 			name: "budget", answer: buildServiceCoreAnswer{stopReason: adapters.StopReasonBudget}, expectedExitCode: apperrors.ExitCodeCancelled,
 			check: func(t *testing.T, err error) {
+				t.Helper()
+
 				var typedError *apperrors.ErrBuilderBudgetExhausted
 				if !errors.As(err, &typedError) || typedError.NodeID != "draft" {
 					t.Errorf("expected ErrBuilderBudgetExhausted for draft, got %v", err)
@@ -1013,6 +1018,8 @@ func TestBuildMapsBuilderStopsAndErrors(t *testing.T) {
 		{
 			name: "aborted", answer: buildServiceCoreAnswer{stopReason: adapters.StopReasonAborted}, expectedExitCode: apperrors.ExitCodeCancelled,
 			check: func(t *testing.T, err error) {
+				t.Helper()
+
 				var typedError *apperrors.ErrBuildCancelled
 				if !errors.As(err, &typedError) {
 					t.Errorf("expected ErrBuildCancelled, got %v", err)
@@ -1022,6 +1029,8 @@ func TestBuildMapsBuilderStopsAndErrors(t *testing.T) {
 		{
 			name: "error stop", answer: buildServiceCoreAnswer{stopReason: adapters.StopReasonError}, expectedExitCode: apperrors.ExitCodeDependencyUnavailable,
 			check: func(t *testing.T, err error) {
+				t.Helper()
+
 				var typedError *apperrors.ErrBuilderFailed
 				if !errors.As(err, &typedError) || typedError.NodeID != "draft" {
 					t.Errorf("expected ErrBuilderFailed for draft, got %v", err)
@@ -1031,6 +1040,8 @@ func TestBuildMapsBuilderStopsAndErrors(t *testing.T) {
 		{
 			name: "unknown stop reason", answer: buildServiceCoreAnswer{stopReason: "paused", structuredOutput: buildServiceValidAnswer(t, "draft", models.NodeKindLLM)}, expectedExitCode: apperrors.ExitCodeDependencyUnavailable,
 			check: func(t *testing.T, err error) {
+				t.Helper()
+
 				var typedError *apperrors.ErrBuilderFailed
 				if !errors.As(err, &typedError) || typedError.NodeID != "draft" {
 					t.Errorf("expected ErrBuilderFailed for an unknown stop reason, got %v", err)
@@ -1040,6 +1051,8 @@ func TestBuildMapsBuilderStopsAndErrors(t *testing.T) {
 		{
 			name: "empty stop reason", answer: buildServiceCoreAnswer{stopReason: "", structuredOutput: buildServiceValidAnswer(t, "draft", models.NodeKindLLM)}, expectedExitCode: apperrors.ExitCodeDependencyUnavailable,
 			check: func(t *testing.T, err error) {
+				t.Helper()
+
 				var typedError *apperrors.ErrBuilderFailed
 				if !errors.As(err, &typedError) {
 					t.Errorf("expected ErrBuilderFailed for an empty stop reason, got %v", err)
@@ -1049,7 +1062,9 @@ func TestBuildMapsBuilderStopsAndErrors(t *testing.T) {
 		{
 			name: "typed core error", answer: buildServiceCoreAnswer{err: upstreamError}, expectedExitCode: apperrors.ExitCodeDependencyUnavailable,
 			check: func(t *testing.T, err error) {
-				if err != upstreamError {
+				t.Helper()
+
+				if !errors.Is(err, upstreamError) {
 					t.Errorf("expected ErrCoreUpstream unchanged, got %v", err)
 				}
 			},
@@ -1057,6 +1072,8 @@ func TestBuildMapsBuilderStopsAndErrors(t *testing.T) {
 		{
 			name: "plain core error", answer: buildServiceCoreAnswer{err: plainError}, expectedExitCode: apperrors.ExitCodeDependencyUnavailable,
 			check: func(t *testing.T, err error) {
+				t.Helper()
+
 				var typedError *apperrors.ErrBuilderFailed
 				if !errors.As(err, &typedError) || typedError.NodeID != "draft" || !errors.Is(err, plainError) {
 					t.Errorf("expected ErrBuilderFailed wrapping the cause, got %v", err)
@@ -1066,6 +1083,8 @@ func TestBuildMapsBuilderStopsAndErrors(t *testing.T) {
 		{
 			name: "context done with an error", answer: buildServiceCoreAnswer{err: context.Canceled, cancelFirst: true}, expectedExitCode: apperrors.ExitCodeCancelled,
 			check: func(t *testing.T, err error) {
+				t.Helper()
+
 				var typedError *apperrors.ErrBuildCancelled
 				if !errors.As(err, &typedError) {
 					t.Errorf("expected ErrBuildCancelled, got %v", err)
@@ -1075,6 +1094,8 @@ func TestBuildMapsBuilderStopsAndErrors(t *testing.T) {
 		{
 			name: "context done with a completed stop", answer: buildServiceCoreAnswer{err: errors.New("stream ended"), stopReason: adapters.StopReasonCompleted, cancelFirst: true}, expectedExitCode: apperrors.ExitCodeCancelled,
 			check: func(t *testing.T, err error) {
+				t.Helper()
+
 				var typedError *apperrors.ErrBuildCancelled
 				if !errors.As(err, &typedError) {
 					t.Errorf("expected the error checked before the stop reason (ErrBuildCancelled), got %v", err)
@@ -1240,7 +1261,7 @@ func TestBuildPassesL1RunnerErrorsThrough(t *testing.T) {
 
 			result, err := fixture.run()
 
-			if err != runnerError {
+			if !errors.Is(err, runnerError) {
 				t.Fatalf("expected the runner error unchanged, got %v", err)
 			}
 			buildServiceRequireExitCode(t, err, apperrors.ExitCodeInvalidInput)
@@ -1429,7 +1450,7 @@ func TestBuildCancelledDuringCompileReturnsCancelled(t *testing.T) {
 
 		_, err := fixture.run()
 
-		if err != context.DeadlineExceeded {
+		if !errors.Is(err, context.DeadlineExceeded) {
 			t.Fatalf("expected the context error unchanged, got %v", err)
 		}
 	})
@@ -1459,7 +1480,7 @@ func TestBuildPassesGateErrorsThrough(t *testing.T) {
 
 			result, err := fixture.run()
 
-			if err != expectedError {
+			if !errors.Is(err, expectedError) {
 				t.Fatalf("expected the error unchanged, got %v", err)
 			}
 			if result.GateApproved || len(result.Nodes) != 6 {

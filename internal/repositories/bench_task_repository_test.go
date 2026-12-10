@@ -440,7 +440,7 @@ func TestBenchTaskRepositoryRejectsAFolderWhereAFileIsExpected(t *testing.T) {
 				_, err = repository.FindPersona(testCase.find)
 			}
 
-			benchTaskTestRequireFileError(t, err)
+			_ = benchTaskTestRequireFileError(t, err)
 			if errors.Is(err, fs.ErrNotExist) {
 				t.Errorf("a folder exists, so the error must not be fs.ErrNotExist: %v", err)
 			}

@@ -333,10 +333,15 @@ func TestAblatedDecideGapsRefusesWhenItCannotDecide(t *testing.T) {
 		checkError       func(t *testing.T, err error)
 	}{
 		{
-			name:             "gaps.json missing",
-			arrange:          func(t *testing.T, harness *ablationGapHarness) { harness.startResearch(t) },
+			name: "gaps.json missing",
+			arrange: func(t *testing.T, harness *ablationGapHarness) {
+				t.Helper()
+				harness.startResearch(t)
+			},
 			expectedExitCode: apperrors.ExitCodeNotFound,
 			checkError: func(t *testing.T, err error) {
+				t.Helper()
+
 				var notFoundError *apperrors.ErrResearchArtifactNotFound
 				if !errors.As(err, &notFoundError) {
 					t.Errorf("expected ErrResearchArtifactNotFound, got %v", err)
@@ -346,6 +351,8 @@ func TestAblatedDecideGapsRefusesWhenItCannotDecide(t *testing.T) {
 		{
 			name: "research already passed (finder E30)",
 			arrange: func(t *testing.T, harness *ablationGapHarness) {
+				t.Helper()
+
 				harness.startResearch(t)
 				_, err := harness.ablated.LoadOrAnalyzeGaps(context.Background(), false)
 				requireNoError(t, err, "writing the empty research")
@@ -353,6 +360,8 @@ func TestAblatedDecideGapsRefusesWhenItCannotDecide(t *testing.T) {
 			},
 			expectedExitCode: apperrors.ExitCodeConflict,
 			checkError: func(t *testing.T, err error) {
+				t.Helper()
+
 				var alreadyDecidedError *apperrors.ErrGapsAlreadyDecided
 				if !errors.As(err, &alreadyDecidedError) {
 					t.Errorf("expected ErrGapsAlreadyDecided, got %v", err)
@@ -362,11 +371,15 @@ func TestAblatedDecideGapsRefusesWhenItCannotDecide(t *testing.T) {
 		{
 			name: "two gaps already analysed (E13)",
 			arrange: func(t *testing.T, harness *ablationGapHarness) {
+				t.Helper()
+
 				harness.seedSavedAnalysis(t, []models.Gap{gapTestPendingGap("G1", models.GapSeverityMust), gapTestPendingGap("G2", models.GapSeverityShould)})
 				harness.startResearch(t)
 			},
 			expectedExitCode: apperrors.ExitCodeConflict,
 			checkError: func(t *testing.T, err error) {
+				t.Helper()
+
 				var hasGapsError *apperrors.ErrAblatedResearchHasGaps
 				if !errors.As(err, &hasGapsError) || hasGapsError.GapCount != 2 {
 					t.Errorf("expected ErrAblatedResearchHasGaps with 2 gaps, got %v", err)
@@ -497,6 +510,8 @@ func TestAblatedGapServiceReturnsTypedErrorsOnEveryFailure(t *testing.T) {
 		{
 			name: "AnalyzeGaps with a failing store",
 			arrange: func(t *testing.T, harness *ablationGapHarness) {
+				t.Helper()
+
 				harness.startResearch(t)
 				harness.store.failWritePath = repositories.ResearchGapsFile
 			},
@@ -506,6 +521,8 @@ func TestAblatedGapServiceReturnsTypedErrorsOnEveryFailure(t *testing.T) {
 			},
 			expectedExitCode: apperrors.ExitCodeInternalError,
 			checkError: func(t *testing.T, err error) {
+				t.Helper()
+
 				var savingError *apperrors.ErrSavingResearch
 				if !errors.As(err, &savingError) || savingError.FileName != repositories.ResearchGapsFile {
 					t.Errorf("expected ErrSavingResearch for gaps.json, got %v", err)
@@ -515,6 +532,8 @@ func TestAblatedGapServiceReturnsTypedErrorsOnEveryFailure(t *testing.T) {
 		{
 			name: "DecideGaps when the state cannot be read",
 			arrange: func(t *testing.T, harness *ablationGapHarness) {
+				t.Helper()
+
 				harness.startResearch(t)
 				_, err := harness.ablated.LoadOrAnalyzeGaps(context.Background(), false)
 				requireNoError(t, err, "writing the empty research")
@@ -525,6 +544,8 @@ func TestAblatedGapServiceReturnsTypedErrorsOnEveryFailure(t *testing.T) {
 			},
 			expectedExitCode: apperrors.ExitCodeFor(testutil.ErrDiskFull),
 			checkError: func(t *testing.T, err error) {
+				t.Helper()
+
 				if !errors.Is(err, testutil.ErrDiskFull) {
 					t.Errorf("expected the CurrentState error unchanged, got %v", err)
 				}
@@ -533,6 +554,8 @@ func TestAblatedGapServiceReturnsTypedErrorsOnEveryFailure(t *testing.T) {
 		{
 			name: "saved gaps.json without reference.json",
 			arrange: func(t *testing.T, harness *ablationGapHarness) {
+				t.Helper()
+
 				requireNoError(t, harness.researchRepository.SaveGaps(testutil.NewTestGapList(nil)), "seeding gaps.json")
 			},
 			act: func(harness *ablationGapHarness) error {
@@ -541,6 +564,8 @@ func TestAblatedGapServiceReturnsTypedErrorsOnEveryFailure(t *testing.T) {
 			},
 			expectedExitCode: apperrors.ExitCodeNotFound,
 			checkError: func(t *testing.T, err error) {
+				t.Helper()
+
 				var notFoundError *apperrors.ErrResearchArtifactNotFound
 				if !errors.As(err, &notFoundError) || notFoundError.FileName != repositories.ResearchReferenceFile {
 					t.Errorf("expected ErrResearchArtifactNotFound for reference.json, got %v", err)
@@ -550,6 +575,8 @@ func TestAblatedGapServiceReturnsTypedErrorsOnEveryFailure(t *testing.T) {
 		{
 			name: "saved analysis with unreadable claims",
 			arrange: func(t *testing.T, harness *ablationGapHarness) {
+				t.Helper()
+
 				harness.seedSavedAnalysis(t, nil)
 				requireNoError(t, harness.store.MemoryFileStore.WriteFile(repositories.ResearchClaimsFile, []byte("not json\n")), "corrupting claims.jsonl")
 			},
@@ -559,6 +586,8 @@ func TestAblatedGapServiceReturnsTypedErrorsOnEveryFailure(t *testing.T) {
 			},
 			expectedExitCode: apperrors.ExitCodeInternalError,
 			checkError: func(t *testing.T, err error) {
+				t.Helper()
+
 				var loadingError *apperrors.ErrLoadingResearch
 				if !errors.As(err, &loadingError) || loadingError.FileName != repositories.ResearchClaimsFile {
 					t.Errorf("expected ErrLoadingResearch for claims.jsonl, got %v", err)
@@ -568,6 +597,8 @@ func TestAblatedGapServiceReturnsTypedErrorsOnEveryFailure(t *testing.T) {
 		{
 			name: "saved analysis when the state cannot be read",
 			arrange: func(t *testing.T, harness *ablationGapHarness) {
+				t.Helper()
+
 				harness.seedSavedAnalysis(t, nil)
 				harness.phaseService.failing["CurrentState"] = testutil.ErrDiskFull
 			},
@@ -577,6 +608,8 @@ func TestAblatedGapServiceReturnsTypedErrorsOnEveryFailure(t *testing.T) {
 			},
 			expectedExitCode: apperrors.ExitCodeFor(testutil.ErrDiskFull),
 			checkError: func(t *testing.T, err error) {
+				t.Helper()
+
 				if !errors.Is(err, testutil.ErrDiskFull) {
 					t.Errorf("expected the CurrentState error unchanged, got %v", err)
 				}

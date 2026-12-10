@@ -194,7 +194,7 @@ func parseFieldValue(expression string, text string, bounds fieldBounds) (int, e
 
 // isShortNumber says whether the text is 1 or 2 ASCII digits and nothing else.
 func isShortNumber(text string) bool {
-	if len(text) == 0 || len(text) > maxDigitsInNumber {
+	if text == "" || len(text) > maxDigitsInNumber {
 		return false
 	}
 	for index := 0; index < len(text); index++ {

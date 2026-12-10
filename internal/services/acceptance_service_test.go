@@ -90,7 +90,7 @@ func TestCollectAcceptanceReadsTheRunOnlyThroughTheSimulationOutputReader(t *tes
 	outputs := acceptanceDefaultOutputs()
 	outputs.Ledger = nil
 	acceptanceWriteRun(t, noLedgerSetup.memoryStore, acceptanceTestRunID, outputs)
-	noLedgerSetup.memoryStore.DeleteFile("sim/" + acceptanceTestRunID + "/ledger.jsonl")
+	_ = noLedgerSetup.memoryStore.DeleteFile("sim/" + acceptanceTestRunID + "/ledger.jsonl")
 
 	result, err := noLedgerSetup.collect(acceptanceTestRunID)
 
@@ -278,18 +278,24 @@ func TestCollectAcceptanceRefusesMissingCorruptOrAbortedRuns(t *testing.T) {
 		check        func(t *testing.T, err error)
 	}{
 		{name: "aborted", outputs: &abortedOutputs, expectedExit: apperrors.ExitCodeCheckFailed, check: func(t *testing.T, err error) {
+			t.Helper()
+
 			var incomplete *apperrors.ErrAcceptanceRunIncomplete
 			if !errors.As(err, &incomplete) || incomplete.RunID != acceptanceTestRunID || incomplete.Status != "aborted" || incomplete.Message != "disk full" {
 				t.Errorf("expected ErrAcceptanceRunIncomplete with the message, got %v", err)
 			}
 		}},
 		{name: "run id differs from the folder", outputs: &otherRunOutputs, expectedExit: apperrors.ExitCodeInternalError, check: func(t *testing.T, err error) {
+			t.Helper()
+
 			var unreadable *apperrors.ErrSimulationOutputUnreadable
 			if !errors.As(err, &unreadable) || unreadable.File != "sim/"+acceptanceTestRunID+"/summary.json" || unreadable.Line != 0 || unreadable.Reason != "run_id is run-20261130T000000-ffffff" {
 				t.Errorf("expected the run_id mismatch error, got %v", err)
 			}
 		}},
 		{name: "summary is not json", summaryText: "{bad", expectedExit: apperrors.ExitCodeInternalError, check: func(t *testing.T, err error) {
+			t.Helper()
+
 			var unreadable *apperrors.ErrSimulationOutputUnreadable
 			if !errors.As(err, &unreadable) {
 				t.Errorf("expected ErrSimulationOutputUnreadable, got %v", err)
@@ -393,7 +399,7 @@ func TestCollectAcceptanceWithNothingToReviewReturnsNoSamples(t *testing.T) {
 	outputs := acceptanceDefaultOutputs()
 	outputs.Ledger, outputs.Summary.Failures = nil, nil
 	acceptanceWriteRun(t, setup.memoryStore, acceptanceTestRunID, outputs)
-	setup.memoryStore.DeleteFile("sim/" + acceptanceTestRunID + "/ledger.jsonl")
+	_ = setup.memoryStore.DeleteFile("sim/" + acceptanceTestRunID + "/ledger.jsonl")
 
 	_, err := setup.collect(acceptanceTestRunID)
 
@@ -595,7 +601,7 @@ func TestCollectAcceptanceStartsTheSimulatePhaseOnlyWhenNotRunning(t *testing.T)
 	failingSetup := newAcceptanceSetup(t)
 	failingSetup.phase.startError = orderError
 	_, startErr := failingSetup.collect(acceptanceTestRunID)
-	if startErr != orderError {
+	if !errors.Is(startErr, orderError) {
 		t.Errorf("expected the phase error unchanged, got %v", startErr)
 	}
 	acceptanceExpectExitCode(t, startErr, apperrors.ExitCodeGateNotPassed)
@@ -667,7 +673,7 @@ func TestCollectAcceptanceStopsWithoutSavingWhenCancelledOrPromptFails(t *testin
 
 		_, err := setup.collect(acceptanceTestRunID)
 
-		if err != scriptedError {
+		if !errors.Is(err, scriptedError) {
 			t.Errorf("expected the prompter error unchanged, got %v", err)
 		}
 		if setup.labelStore.appendCalls != 0 || len(setup.phase.gates) != 0 {
@@ -926,7 +932,7 @@ func TestCollectAcceptanceReturnsGateErrorsUnchangedAfterSaving(t *testing.T) {
 
 	_, err := setup.collect(acceptanceTestRunID)
 
-	if err != gateError {
+	if !errors.Is(err, gateError) {
 		t.Errorf("expected the gate error unchanged, got %v", err)
 	}
 	if len(setup.savedLabels(t)) != 7 {
@@ -941,7 +947,7 @@ func TestCollectAcceptanceReturnsPhaseErrorsAfterTheGateWasRecorded(t *testing.T
 	completeSetup := newAcceptanceSetup(t)
 	completeSetup.phase.completeError = phaseError
 	_, completeErr := completeSetup.collect(acceptanceTestRunID)
-	if completeErr != phaseError || len(completeSetup.phase.gates) != 1 || len(completeSetup.savedLabels(t)) != 7 {
+	if !errors.Is(completeErr, phaseError) || len(completeSetup.phase.gates) != 1 || len(completeSetup.savedLabels(t)) != 7 {
 		t.Errorf("complete: expected the error unchanged, one gate and 7 labels, got %v", completeErr)
 	}
 
@@ -949,7 +955,7 @@ func TestCollectAcceptanceReturnsPhaseErrorsAfterTheGateWasRecorded(t *testing.T
 	blockSetup.phase.blockError = phaseError
 	blockSetup.prompter.answers = map[string]string{"acceptance.decision": "no"}
 	_, blockErr := blockSetup.collect(acceptanceTestRunID)
-	if blockErr != phaseError || len(blockSetup.phase.gates) != 1 || len(blockSetup.savedLabels(t)) != 7 {
+	if !errors.Is(blockErr, phaseError) || len(blockSetup.phase.gates) != 1 || len(blockSetup.savedLabels(t)) != 7 {
 		t.Errorf("block: expected the error unchanged, one gate and 7 labels, got %v", blockErr)
 	}
 }

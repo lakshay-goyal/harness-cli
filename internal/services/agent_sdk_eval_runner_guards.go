@@ -31,7 +31,7 @@ func checkAgentEvalDependencies(dependencies AgentSDKEvalRunnerDependencies) err
 		{"HashSpec", dependencies.HashSpec == nil},
 		{"NodeRunner", dependencies.NodeRunner == nil},
 		{"EventRepository", dependencies.EventRepository == nil},
-		{"ProjectFileStore", dependencies.ProjectFileStore == nil},
+		{dependencyNameProjectFileStore, dependencies.ProjectFileStore == nil},
 		{"SandboxDirectory", !isAbsoluteDirectory(dependencies.SandboxDirectory)},
 		{"FixturesDirectory", !isAbsoluteDirectory(dependencies.FixturesDirectory)},
 		{"SDKModulesDirectory", !isAbsoluteDirectory(dependencies.SDKModulesDirectory)},

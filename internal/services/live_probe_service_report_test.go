@@ -87,74 +87,151 @@ func TestDecodeLiveProbeReportRefusesBadOrInconsistentReports(t *testing.T) {
 		requested []string
 	}{
 		{name: "E17 an extra field", stdout: func(t *testing.T) string {
+			t.Helper()
+
 			return liveProbeReportWith(t, `"schema_version":1`, `"schema_version":1,"extra":1`)
 		}},
 		{name: "E17 two JSON lines", stdout: func(t *testing.T) string {
+			t.Helper()
+
 			line := liveProbeReportWith(t, `"version"`, `"version"`)
 			return line + "\n" + line + "\n"
 		}},
 		{name: "E17 2 MiB", stdout: func(t *testing.T) string {
+			t.Helper()
+
 			return liveProbeReportWith(t, `"version":"`+liveProbeTestVersion+`"`, `"version":"`+liveProbeTestVersion+`","padding":"`+strings.Repeat("x", 2<<20)+`"`)
 		}},
-		{name: "finder E41 empty stdout", stdout: func(t *testing.T) string { return "" }},
-		{name: "finder E41 a byte order mark", stdout: func(t *testing.T) string { return "\ufeff" + liveProbeReportWith(t, `"version"`, `"version"`) }},
-		{name: "finder E41 a blank first line", stdout: func(t *testing.T) string { return "\n" + liveProbeReportWith(t, `"version"`, `"version"`) }},
-		{name: "finder E41 garbage after the line", stdout: func(t *testing.T) string { return liveProbeReportWith(t, `"version"`, `"version"`) + "\nDone.\n" }},
+		{name: "finder E41 empty stdout", stdout: func(t *testing.T) string {
+			t.Helper()
+			return ""
+		}},
+		{name: "finder E41 a byte order mark", stdout: func(t *testing.T) string {
+			t.Helper()
+			return "\ufeff" + liveProbeReportWith(t, `"version"`, `"version"`)
+		}},
+		{name: "finder E41 a blank first line", stdout: func(t *testing.T) string {
+			t.Helper()
+			return "\n" + liveProbeReportWith(t, `"version"`, `"version"`)
+		}},
+		{name: "finder E41 garbage after the line", stdout: func(t *testing.T) string {
+			t.Helper()
+			return liveProbeReportWith(t, `"version"`, `"version"`) + "\nDone.\n"
+		}},
 		{name: "a second JSON value on the same line", stdout: func(t *testing.T) string {
+			t.Helper()
+
 			return liveProbeReportWith(t, `"version"`, `"version"`) + " {}\n"
 		}},
-		{name: "not JSON", stdout: func(t *testing.T) string { return "hello\n" }},
-		{name: "finder E43 schema_version 2", stdout: func(t *testing.T) string { return liveProbeReportWith(t, `"schema_version":1`, `"schema_version":2`) }},
+		{name: "not JSON", stdout: func(t *testing.T) string {
+			t.Helper()
+			return "hello\n"
+		}},
+		{name: "finder E43 schema_version 2", stdout: func(t *testing.T) string {
+			t.Helper()
+			return liveProbeReportWith(t, `"schema_version":1`, `"schema_version":2`)
+		}},
 		{name: "finder E43 another run id", stdout: func(t *testing.T) string {
+			t.Helper()
+
 			return liveProbeReportWith(t, liveProbeTestRunID, "run-20261128T090000-ffffff")
 		}},
 		{name: "upper-case spec_hash", stdout: func(t *testing.T) string {
+			t.Helper()
+
 			return liveProbeReportWith(t, liveProbeTestSpecHash, strings.ToUpper(liveProbeTestSpecHash))
 		}},
-		{name: "short spec_hash", stdout: func(t *testing.T) string { return liveProbeReportWith(t, liveProbeTestSpecHash, "9f2c") }},
-		{name: "bad version", stdout: func(t *testing.T) string { return liveProbeReportWith(t, liveProbeTestVersion, "v1.2.0") }},
+		{name: "short spec_hash", stdout: func(t *testing.T) string {
+			t.Helper()
+			return liveProbeReportWith(t, liveProbeTestSpecHash, "9f2c")
+		}},
+		{name: "bad version", stdout: func(t *testing.T) string {
+			t.Helper()
+			return liveProbeReportWith(t, liveProbeTestVersion, "v1.2.0")
+		}},
 		{name: "bad node id", stdout: func(t *testing.T) string {
+			t.Helper()
+
 			return liveProbeReportWith(t, `"node_id":"next_post"`, `"node_id":"Next_post"`)
 		}},
 		{name: "bad connector", stdout: func(t *testing.T) string {
+			t.Helper()
+
 			return liveProbeReportWith(t, `"connector":"google-sheets"`, `"connector":"-sheets"`)
 		}},
 		{name: "connector with a newline", stdout: func(t *testing.T) string {
+			t.Helper()
+
 			return liveProbeReportWith(t, `"connector":"google-sheets"`, `"connector":"google\nsheets"`)
 		}},
-		{name: "empty operation", stdout: func(t *testing.T) string { return liveProbeReportWith(t, `"operation":"read_rows"`, `"operation":""`) }},
-		{name: "unknown node status", stdout: func(t *testing.T) string { return liveProbeReportWith(t, `"status":"ok"`, `"status":"fine"`) }},
-		{name: "unknown report status", stdout: func(t *testing.T) string { return liveProbeReportWith(t, `"status":"passed"`, `"status":"great"`) }},
-		{name: "finder E42 negative latency", stdout: func(t *testing.T) string { return liveProbeReportWith(t, `"latency_ms":412`, `"latency_ms":-1`) }},
-		{name: "fractional latency", stdout: func(t *testing.T) string { return liveProbeReportWith(t, `"latency_ms":412`, `"latency_ms":4.5`) }},
+		{name: "empty operation", stdout: func(t *testing.T) string {
+			t.Helper()
+			return liveProbeReportWith(t, `"operation":"read_rows"`, `"operation":""`)
+		}},
+		{name: "unknown node status", stdout: func(t *testing.T) string {
+			t.Helper()
+			return liveProbeReportWith(t, `"status":"ok"`, `"status":"fine"`)
+		}},
+		{name: "unknown report status", stdout: func(t *testing.T) string {
+			t.Helper()
+			return liveProbeReportWith(t, `"status":"passed"`, `"status":"great"`)
+		}},
+		{name: "finder E42 negative latency", stdout: func(t *testing.T) string {
+			t.Helper()
+			return liveProbeReportWith(t, `"latency_ms":412`, `"latency_ms":-1`)
+		}},
+		{name: "fractional latency", stdout: func(t *testing.T) string {
+			t.Helper()
+			return liveProbeReportWith(t, `"latency_ms":412`, `"latency_ms":4.5`)
+		}},
 		{name: "finder E42 an ok node with an error code", stdout: func(t *testing.T) string {
+			t.Helper()
+
 			return liveProbeReportWith(t, `"status":"ok"`, `"status":"ok","error_code":"timeout"`)
 		}},
 		{name: "finder E42 a failed node without an error code", stdout: func(t *testing.T) string {
+			t.Helper()
+
 			return liveProbeReportOfNodes(t, models.LiveProbeStatusFailed, liveProbeFailedNode("fetch_mentions", models.LiveProbeNodeError, "", 0))
 		}},
 		{name: "a bad error code", stdout: func(t *testing.T) string {
+			t.Helper()
+
 			return liveProbeReportOfNodes(t, models.LiveProbeStatusFailed, liveProbeFailedNode("fetch_mentions", models.LiveProbeNodeError, "Bad Code", 0))
 		}},
 		{name: "finder E42 http_status 99", stdout: func(t *testing.T) string {
+			t.Helper()
+
 			return liveProbeReportOfNodes(t, models.LiveProbeStatusFailed, liveProbeFailedNode("fetch_mentions", models.LiveProbeNodeError, "connector_error", 99))
 		}},
 		{name: "http_status 600", stdout: func(t *testing.T) string {
+			t.Helper()
+
 			return liveProbeReportOfNodes(t, models.LiveProbeStatusFailed, liveProbeFailedNode("fetch_mentions", models.LiveProbeNodeError, "connector_error", 600))
 		}},
 		{name: "finder E42 nodes null", stdout: func(t *testing.T) string {
+			t.Helper()
+
 			return strings.Replace(liveProbeReportOfNodes(t, models.LiveProbeStatusNoReadNodes), `"nodes":[]`, `"nodes":null`, 1)
 		}},
 		{name: "finder E43 a node id twice", stdout: func(t *testing.T) string {
+			t.Helper()
+
 			return liveProbeReportOfNodes(t, models.LiveProbeStatusPassed, liveProbeOKNode("next_post", "google-sheets", "read_rows"), liveProbeOKNode("next_post", "google-sheets", "read_rows"))
 		}},
 		{name: "an unrequested node id", requested: []string{"next_post"}, stdout: func(t *testing.T) string {
+			t.Helper()
+
 			return liveProbeReportOfNodes(t, models.LiveProbeStatusPassed, liveProbeOKNode("next_post", "google-sheets", "read_rows"), liveProbeOKNode("fetch_mentions", "x", "list_mentions"))
 		}},
 		{name: "E17 passed with an error node", stdout: func(t *testing.T) string {
+			t.Helper()
+
 			return liveProbeReportOfNodes(t, models.LiveProbeStatusPassed, liveProbeFailedNode("fetch_mentions", models.LiveProbeNodeError, "connector_error", 500))
 		}},
 		{name: "incomplete with only ok nodes", stdout: func(t *testing.T) string {
+			t.Helper()
+
 			return liveProbeReportOfNodes(t, models.LiveProbeStatusIncomplete, liveProbeOKNode("next_post", "google-sheets", "read_rows"))
 		}},
 	}
@@ -180,9 +257,13 @@ func liveProbeCheckReportsThroughProbeLive(t *testing.T) {
 	t.Helper()
 
 	passedLine := func(t *testing.T) string {
+		t.Helper()
+
 		return liveProbeReportOfNodes(t, models.LiveProbeStatusPassed, liveProbeOKNode("next_post", "google-sheets", "read_rows"))
 	}
 	failedLine := func(t *testing.T) string {
+		t.Helper()
+
 		return liveProbeReportOfNodes(t, models.LiveProbeStatusFailed, liveProbeFailedNode("next_post", models.LiveProbeNodeAuthFailed, "unauthorized", 401))
 	}
 	testCases := []struct {
@@ -196,31 +277,63 @@ func liveProbeCheckReportsThroughProbeLive(t *testing.T) {
 		notDetail  []string
 	}{
 		{name: "E17 an extra field", stdout: func(t *testing.T) string {
+			t.Helper()
+
 			return liveProbeReportWith(t, `"schema_version":1`, `"schema_version":1,"extra":1`)
 		}, wantReason: "bad_report"},
-		{name: "E17 two JSON lines", stdout: func(t *testing.T) string { return passedLine(t) + "\n" + passedLine(t) }, wantReason: "bad_report"},
-		{name: "E17 2 MiB", stdout: func(t *testing.T) string { return strings.Repeat(" ", 2<<20) + passedLine(t) }, wantReason: "bad_report"},
-		{name: "finder E41 empty stdout", stdout: func(t *testing.T) string { return "\n" }, wantReason: "bad_report"},
-		{name: "a second JSON value on the same line", stdout: func(t *testing.T) string { return passedLine(t) + " {}\n" }, wantReason: "bad_report"},
+		{name: "E17 two JSON lines", stdout: func(t *testing.T) string {
+			t.Helper()
+			return passedLine(t) + "\n" + passedLine(t)
+		}, wantReason: "bad_report"},
+		{name: "E17 2 MiB", stdout: func(t *testing.T) string {
+			t.Helper()
+			return strings.Repeat(" ", 2<<20) + passedLine(t)
+		}, wantReason: "bad_report"},
+		{name: "finder E41 empty stdout", stdout: func(t *testing.T) string {
+			t.Helper()
+			return "\n"
+		}, wantReason: "bad_report"},
+		{name: "a second JSON value on the same line", stdout: func(t *testing.T) string {
+			t.Helper()
+			return passedLine(t) + " {}\n"
+		}, wantReason: "bad_report"},
 		{name: "E17 exit 3", stdout: passedLine, exitCode: 3, wantReason: "bad_exit"},
 		{name: "E17 exit 0 with status failed", stdout: failedLine, exitCode: 0, wantReason: "inconsistent_report"},
 		{name: "exit 1 with status passed", stdout: passedLine, exitCode: 1, wantReason: "inconsistent_report"},
 		{name: "E17 passed with an error node", exitCode: 0, wantReason: "inconsistent_report", stdout: func(t *testing.T) string {
+			t.Helper()
+
 			return liveProbeReportOfNodes(t, models.LiveProbeStatusPassed, liveProbeFailedNode("next_post", models.LiveProbeNodeError, "connector_error", 500))
 		}},
 		{name: "finder E43 another run id", stdout: func(t *testing.T) string {
+			t.Helper()
+
 			return liveProbeReportWith(t, liveProbeTestRunID, "run-20261128T090000-ffffff")
 		}, wantReason: "bad_report"},
 		{name: "an unrequested node", nodeIDs: []string{"next_post"}, wantReason: "bad_report", stdout: func(t *testing.T) string {
+			t.Helper()
+
 			return liveProbeReportOfNodes(t, models.LiveProbeStatusPassed, liveProbeOKNode("next_post", "google-sheets", "read_rows"), liveProbeOKNode("record", "google-sheets", "update_row"))
 		}},
-		{name: "finder E33 E44 a usage error (exit 2) shows its forge probe line", stdout: func(t *testing.T) string { return "\n" }, exitCode: 2,
+		{name: "finder E33 E44 a usage error (exit 2) shows its forge probe line", stdout: func(t *testing.T) string {
+			t.Helper()
+			return "\n"
+		}, exitCode: 2,
 			stderr: "(node:123) ExperimentalWarning: type stripping\nforge probe: unknown node \"fetch_mentions\"\n", wantReason: "bad_exit", wantDetail: `unknown node "fetch_mentions"`},
-		{name: "E18 a key in the forge probe line is redacted", stdout: func(t *testing.T) string { return "\n" }, exitCode: 1,
+		{name: "E18 a key in the forge probe line is redacted", stdout: func(t *testing.T) string {
+			t.Helper()
+			return "\n"
+		}, exitCode: 1,
 			stderr: "forge probe: unexpected " + liveProbeReportFakeKey + "\n", wantReason: "bad_report", wantDetail: "[REDACTED]", notDetail: []string{liveProbeReportFakeKey}},
-		{name: "E18 an MCP server's last line never reaches the detail", stdout: func(t *testing.T) string { return "\n" }, exitCode: 1,
+		{name: "E18 an MCP server's last line never reaches the detail", stdout: func(t *testing.T) string {
+			t.Helper()
+			return "\n"
+		}, exitCode: 1,
 			stderr: "{\"email\":\"jane@example.com\"}\n", wantReason: "bad_report", notDetail: []string{"jane@example.com"}},
-		{name: "E18 the last forge probe line wins over later server output", stdout: func(t *testing.T) string { return "\n" }, exitCode: 2,
+		{name: "E18 the last forge probe line wins over later server output", stdout: func(t *testing.T) string {
+			t.Helper()
+			return "\n"
+		}, exitCode: 2,
 			stderr: "forge probe: first\nforge probe: missing value for --node\n{\"email\":\"jane@example.com\"}\n", wantReason: "bad_exit", wantDetail: "missing value for --node", notDetail: []string{"jane@example.com", "first"}},
 	}
 	for _, testCase := range testCases {

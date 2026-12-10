@@ -12,6 +12,8 @@ import (
 // Both FileStore versions must behave the same way (Liskov substitution),
 // so every test below runs against both of them.
 func fileStoresUnderTest(t *testing.T) map[string]FileStore {
+	t.Helper()
+
 	return map[string]FileStore{
 		"local":  NewLocalFileStore(filepath.Join(t.TempDir(), ".forge")),
 		"memory": NewMemoryFileStore(),

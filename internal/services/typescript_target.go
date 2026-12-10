@@ -317,7 +317,7 @@ func edgesOrEmpty(edges [][2]string) [][2]string {
 func jsonText(value any) string {
 	encoded, err := json.Marshal(value)
 	if err != nil {
-		return "null"
+		return approvalNullPayload
 	}
 	return string(encoded)
 }

@@ -92,7 +92,7 @@ type HelloResult struct {
 type sidecarClient struct {
 	spec         ProcessSpec
 	handlers     Handlers
-	startContext context.Context // when it ends, os/exec kills the process group (spec R17)
+	startContext context.Context //nolint:containedctx // deliberate: the Start context is the process lifetime, and the reader reads it after Start returns; when it ends, os/exec kills the process group (spec R17)
 	command      *exec.Cmd
 	stdin        io.WriteCloser
 	stdout       io.ReadCloser
@@ -124,15 +124,15 @@ func Start(ctx context.Context, spec ProcessSpec, handlers Handlers) (Client, er
 	}
 
 	// 4. Say hello and wait for the answer, at most HandshakeTimeout.
-	hello, err := client.sayHello()
+	hello, err := client.sayHello(ctx)
 	if err != nil {
-		client.stopProcess()
+		client.stopProcess(ctx)
 		return nil, err
 	}
 
 	// 5. Check that the sidecar speaks our protocol version and is the language we asked for.
 	if err := guardHelloMatches(spec.Language, hello); err != nil {
-		client.stopProcess()
+		client.stopProcess(ctx)
 		return nil, err
 	}
 
@@ -173,8 +173,8 @@ func startProcess(startContext context.Context, spec ProcessSpec, handlers Handl
 
 // sayHello sends sidecar.hello and decodes the answer. Every failure becomes ErrSidecarUnavailable, except a
 // Start context that ended, which gives the same error as a Call would.
-func (client *sidecarClient) sayHello() (HelloResult, error) {
-	handshakeContext, cancel := context.WithTimeout(client.startContext, client.spec.HandshakeTimeout)
+func (client *sidecarClient) sayHello(ctx context.Context) (HelloResult, error) {
+	handshakeContext, cancel := context.WithTimeout(ctx, client.spec.HandshakeTimeout)
 	defer cancel()
 
 	helloParams := HelloParams{ForgeVersion: version.Version, ProtocolVersion: ProtocolVersion}
@@ -407,7 +407,7 @@ func (client *sidecarClient) Close(ctx context.Context) error {
 	}
 
 	// 4. Then kill its whole process group and wait until the reader has collected it.
-	client.stopProcess()
+	client.stopProcess(ctx)
 	return nil
 }
 
@@ -453,13 +453,14 @@ func (client *sidecarClient) waitForReader(ctx context.Context, grace time.Durat
 
 // stopProcess kills the process group and waits until the reader has collected the process. If something
 // outside the group still holds stdout open after the grace, closing Forge's end stops the reader.
-func (client *sidecarClient) stopProcess() {
+func (client *sidecarClient) stopProcess(ctx context.Context) {
 	client.killProcessGroupIfRunning()
-	if client.waitForReader(context.Background(), client.spec.ShutdownGrace) {
+	// WithoutCancel: the wait must run its full grace even when ctx has already ended.
+	if client.waitForReader(context.WithoutCancel(ctx), client.spec.ShutdownGrace) {
 		return
 	}
 	if err := client.stdout.Close(); err != nil {
-		client.spec.Logger.Warn("could not close the sidecar's stdout", slog.String("language", client.spec.Language), slog.String("error", err.Error()))
+		client.spec.Logger.Warn("could not close the sidecar's stdout", "language", client.spec.Language, "error", err.Error())
 	}
 	<-client.readerDone
 }
@@ -471,7 +472,7 @@ func (client *sidecarClient) killProcessGroupIfRunning() {
 		return
 	}
 	if err := killProcessGroup(client.command.Process); err != nil {
-		client.spec.Logger.Warn("could not kill the sidecar", slog.String("language", client.spec.Language), slog.String("error", err.Error()))
+		client.spec.Logger.Warn("could not kill the sidecar", "language", client.spec.Language, "error", err.Error())
 	}
 }
 

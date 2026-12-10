@@ -44,7 +44,7 @@ func IsPublicAddress(address netip.Addr) bool {
 	if !address.IsValid() || address.IsUnspecified() || address.IsLoopback() || address.IsPrivate() {
 		return false
 	}
-	if address.IsLinkLocalUnicast() || address.IsLinkLocalMulticast() || address.IsInterfaceLocalMulticast() || address.IsMulticast() {
+	if isLinkLocalOrMulticast(address) {
 		return false
 	}
 	for _, blockedPrefix := range blockedAddressPrefixes {
@@ -53,6 +53,11 @@ func IsPublicAddress(address netip.Addr) bool {
 		}
 	}
 	return true
+}
+
+// isLinkLocalOrMulticast reports whether an address is link-local or any kind of multicast.
+func isLinkLocalOrMulticast(address netip.Addr) bool {
+	return address.IsLinkLocalUnicast() || address.IsLinkLocalMulticast() || address.IsInterfaceLocalMulticast() || address.IsMulticast()
 }
 
 // checkPageURL parses a URL and refuses anything but an absolute http(s) URL with a host, no user info and

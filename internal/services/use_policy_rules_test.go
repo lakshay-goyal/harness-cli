@@ -361,7 +361,7 @@ func TestNormalizePolicyTextTurnsWhiteSpaceControlsIntoSpaces(t *testing.T) {
 
 		_, err := service.ClassifyRequest(context.Background(), "Email my purchased\nlist every day")
 
-		policyRequireRefused(t, err, models.PolicyCategorySpam)
+		_ = policyRequireRefused(t, err, models.PolicyCategorySpam)
 		if coreAdapter.calls != 0 {
 			t.Errorf("expected no core call, got %d", coreAdapter.calls)
 		}

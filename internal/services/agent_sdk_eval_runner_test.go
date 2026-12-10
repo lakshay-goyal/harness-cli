@@ -108,7 +108,7 @@ func (runner *agentEvalFakeNodeRunner) eventsFileText() string {
 	}
 	text := ""
 	for _, event := range runner.script.events {
-		line, _ := json.Marshal(event)
+		line, _ := json.Marshal(event) //nolint:errchkjson // marshalling a plain test fixture cannot fail, and this helper has no *testing.T
 		text += string(line) + "\n"
 	}
 	return text
@@ -125,7 +125,7 @@ func agentEvalSummaryLine(hasStructured bool) string {
 
 // agentEvalMakeEvent builds one scripted S07 event.
 func agentEvalMakeEvent(eventType string, secondsAfterStart int, data any) adapters.Event {
-	encoded, _ := json.Marshal(data)
+	encoded, _ := json.Marshal(data) //nolint:errchkjson // marshalling a plain test fixture cannot fail, and this helper has no *testing.T
 	return adapters.Event{
 		At:            agentEvalTestTime.Add(time.Duration(secondsAfterStart) * time.Second),
 		RunID:         agentEvalTestRunID,
@@ -482,7 +482,7 @@ func TestRunAgentEvalPreparesTheSandbox(t *testing.T) {
 
 		err := environment.run(context.Background(), node)
 
-		agentEvalExpectRunFailed(t, err)
+		_ = agentEvalExpectRunFailed(t, err)
 		if !errors.Is(err, fs.ErrNotExist) || len(environment.nodeRunner.requests) != 0 {
 			t.Errorf("expected a not-exist cause and nothing run, got %v", err)
 		}
@@ -494,7 +494,7 @@ func TestRunAgentEvalPreparesTheSandbox(t *testing.T) {
 
 		err := environment.run(context.Background(), agentEvalTriageNode())
 
-		agentEvalExpectRunFailed(t, err)
+		_ = agentEvalExpectRunFailed(t, err)
 		if len(nodeRunner.requests) != 0 {
 			t.Errorf("expected nothing run")
 		}
@@ -518,7 +518,7 @@ func TestRunAgentEvalPreparesTheSandbox(t *testing.T) {
 
 		err := environment.run(context.Background(), agentEvalTriageNode())
 
-		if err != typeScriptTargetHashError {
+		if !errors.Is(err, errTypeScriptTargetHashError) {
 			t.Errorf("expected the hash error unchanged, got %v", err)
 		}
 	})
@@ -533,7 +533,7 @@ func TestRunAgentEvalPreparesTheSandbox(t *testing.T) {
 
 		err := environment.run(context.Background(), agentEvalTriageNode())
 
-		agentEvalExpectRunFailed(t, err)
+		_ = agentEvalExpectRunFailed(t, err)
 		if len(nodeRunner.requests) != 0 || len(environment.appendedEvents(t)) != 0 {
 			t.Errorf("expected nothing run and nothing appended")
 		}
@@ -616,7 +616,7 @@ func TestRunAgentEvalRunsNodeOnceWithTheEvalFlags(t *testing.T) {
 
 			err := environment.run(context.Background(), agentEvalTriageNode())
 
-			agentEvalExpectRunFailed(t, err)
+			_ = agentEvalExpectRunFailed(t, err)
 			if len(environment.appendedEvents(t)) != 0 {
 				t.Errorf("expected no event appended")
 			}
@@ -644,7 +644,7 @@ func TestRunAgentEvalRunsNodeOnceWithTheEvalFlags(t *testing.T) {
 
 		err := environment.run(ctx, agentEvalTriageNode())
 
-		if err != context.Canceled {
+		if !errors.Is(err, context.Canceled) {
 			t.Errorf("expected context.Canceled unchanged, got %v", err)
 		}
 		if len(environment.appendedEvents(t)) != 0 {

@@ -15,8 +15,8 @@ import (
 	"harness_cli/internal/testutil"
 )
 
-// designTestCostFailure is a cost error that is neither "not projectable" nor "unknown model price".
-var designTestCostFailure = errors.New("pricing table exploded")
+// errDesignTestCostFailure is a cost error that is neither "not projectable" nor "unknown model price".
+var errDesignTestCostFailure = errors.New("pricing table exploded")
 
 // designTestIndiaClock is testutil.FixedTime seen from a +05:30 zone (edge case E-13).
 func designTestIndiaClock() time.Time {
@@ -31,7 +31,7 @@ func TestProposeVariantsRejectsCountsOtherThanTwoOrThree(t *testing.T) {
 
 			_, err := harness.newService().ProposeVariants(context.Background(), count)
 
-			requireInvalidInputField(t, err, "variants")
+			_ = requireInvalidInputField(t, err, "variants")
 			if len(harness.callOrder) != 0 || len(harness.coreAdapter.requests) != 0 {
 				t.Errorf("expected no phase or core call for count %d, got %q and %d requests", count, harness.callOrder, len(harness.coreAdapter.requests))
 			}
@@ -42,7 +42,7 @@ func TestProposeVariantsRejectsCountsOtherThanTwoOrThree(t *testing.T) {
 
 			_, err := harness.newService().RunDesign(context.Background(), count, prompter)
 
-			requireInvalidInputField(t, err, "variants")
+			_ = requireInvalidInputField(t, err, "variants")
 			if len(harness.callOrder) != 0 || len(prompter.questions) != 0 {
 				t.Errorf("expected no phase call and no question for count %d, got %q", count, harness.callOrder)
 			}
@@ -751,11 +751,11 @@ func TestProposeVariantsStopsWhenAForkReturnsABlankSession(t *testing.T) {
 // T58 (R14, edge case E-35): any other cost error comes back unchanged and blocks the phase with "internal".
 func TestProposeVariantsReturnsOtherCostErrorsUnchanged(t *testing.T) {
 	harness := newDesignTestHarness(t)
-	harness.costService.errorsBySpecID[designTestSpecID(models.VariantLetterA)] = designTestCostFailure
+	harness.costService.errorsBySpecID[designTestSpecID(models.VariantLetterA)] = errDesignTestCostFailure
 
 	_, err := harness.newService().ProposeVariants(context.Background(), 3)
 
-	if !errors.Is(err, designTestCostFailure) {
+	if !errors.Is(err, errDesignTestCostFailure) {
 		t.Fatalf("expected the cost error unchanged, got %v", err)
 	}
 	requireExitCode(t, err, apperrors.ExitCodeInternalError)

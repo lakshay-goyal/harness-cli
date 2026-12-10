@@ -110,11 +110,7 @@ func buildLintTestIndex(spec *models.WorkflowSpec, evidence lintTestEvidence, ch
 
 	for _, node := range spec.Nodes {
 		// Every covered criterion is a key, even when it gets no test id.
-		for _, criterionID := range node.Covers {
-			if idsByCriterion[criterionID] == nil {
-				idsByCriterion[criterionID] = map[string]bool{}
-			}
-		}
+		addCoveredCriterionKeys(idsByCriterion, node)
 		if len(node.Covers) == 0 || !lintNodeHasVerifyBlock(node.Verify) {
 			continue
 		}
@@ -133,6 +129,15 @@ func buildLintTestIndex(spec *models.WorkflowSpec, evidence lintTestEvidence, ch
 		}
 	}
 	return sortedLintTestIndex(idsByCriterion), pendingCount, nil
+}
+
+// addCoveredCriterionKeys makes every criterion the node covers a key, even when it gets no test id.
+func addCoveredCriterionKeys(idsByCriterion map[string]map[string]bool, node models.SpecNode) {
+	for _, criterionID := range node.Covers {
+		if idsByCriterion[criterionID] == nil {
+			idsByCriterion[criterionID] = map[string]bool{}
+		}
+	}
 }
 
 // checkNodeEvidence decides whether one node counts as tested (isTested) and whether it was only counted

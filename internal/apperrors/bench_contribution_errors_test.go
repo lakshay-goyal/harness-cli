@@ -5,8 +5,8 @@ import (
 	"testing"
 )
 
-// benchContributionErrorsTestCause is the wrapped cause of the bench contribution error tests.
-var benchContributionErrorsTestCause = errors.New("disk full")
+// errBenchContributionErrorsTestCause is the wrapped cause of the bench contribution error tests.
+var errBenchContributionErrorsTestCause = errors.New("disk full")
 
 // The run id, task id and spec hashes of the bench contribution error tests (S76 §4.2 example).
 const (
@@ -38,8 +38,8 @@ func TestBenchContributionErrorsHaveExitCodesCodesAndMessages(t *testing.T) {
 			"run run-20261128T130000-a1b2c3 has no regression fixture (regressions/run-20261128T130000-a1b2c3.json); run forge monitor to capture it first", nil},
 		{"input missing", NewErrBenchContributionInputMissing("intent.yaml"), "bench_contribution_input_missing", ExitCodeNotFound,
 			"no intent.yaml found; a contribution needs the deployed workflow's intent.yaml", nil},
-		{"loading input", NewErrLoadingBenchContributionInput("intent.yaml", benchContributionErrorsTestCause), "bench_contribution_input_load_failed", ExitCodeInternalError,
-			"could not read intent.yaml for the contribution: disk full", benchContributionErrorsTestCause},
+		{"loading input", NewErrLoadingBenchContributionInput("intent.yaml", errBenchContributionErrorsTestCause), "bench_contribution_input_load_failed", ExitCodeInternalError,
+			"could not read intent.yaml for the contribution: disk full", errBenchContributionErrorsTestCause},
 		{"spec changed", NewErrBenchContributionSpecChanged(benchContributionErrorsTestFixtureHash, benchContributionErrorsTestCurrentHash), "bench_contribution_spec_changed", ExitCodeConflict,
 			"spec.yaml changed since the run failed (9f2c41aa07be → 0a1b2c3d4e5f); a contribution must use the spec that failed", nil},
 		{"spec changed with a blank fixture hash", NewErrBenchContributionSpecChanged("", benchContributionErrorsTestCurrentHash), "bench_contribution_spec_changed", ExitCodeConflict,
@@ -48,10 +48,10 @@ func TestBenchContributionErrorsHaveExitCodesCodesAndMessages(t *testing.T) {
 			"a draft for this run already exists in /home/user/project/.forge/contributions/bench/prod-157f0f67e47d; review or delete it first", nil},
 		{"draft invalid", NewErrBenchContributionDraftInvalid(benchContributionErrorsTestTaskID, "request is blank"), "bench_contribution_draft_invalid", ExitCodeCheckFailed,
 			"draft ForgeBench task prod-157f0f67e47d does not pass the task checks: request is blank; no draft was kept", nil},
-		{"saving", NewErrSavingBenchContribution(benchContributionErrorsTestTaskID, benchContributionErrorsTestCause), "bench_contribution_save_failed", ExitCodeInternalError,
-			"could not save draft ForgeBench task prod-157f0f67e47d: disk full; the partial draft was removed", benchContributionErrorsTestCause},
-		{"anonymizer failed", NewErrBenchContributionAnonymizerFailed(benchContributionErrorsTestCause), "bench_contribution_anonymizer_failed", ExitCodeInternalError,
-			"could not prepare the anonymizer: disk full; nothing was written", benchContributionErrorsTestCause},
+		{"saving", NewErrSavingBenchContribution(benchContributionErrorsTestTaskID, errBenchContributionErrorsTestCause), "bench_contribution_save_failed", ExitCodeInternalError,
+			"could not save draft ForgeBench task prod-157f0f67e47d: disk full; the partial draft was removed", errBenchContributionErrorsTestCause},
+		{"anonymizer failed", NewErrBenchContributionAnonymizerFailed(errBenchContributionErrorsTestCause), "bench_contribution_anonymizer_failed", ExitCodeInternalError,
+			"could not prepare the anonymizer: disk full; nothing was written", errBenchContributionErrorsTestCause},
 	}
 
 	for _, testCase := range testCases {
@@ -68,7 +68,7 @@ func TestBenchContributionErrorsHaveExitCodesCodesAndMessages(t *testing.T) {
 			if testCase.err.Error() != testCase.expectedMessage {
 				t.Errorf("expected message %q, got %q", testCase.expectedMessage, testCase.err.Error())
 			}
-			if cause != testCase.expectedCause {
+			if !errors.Is(cause, testCase.expectedCause) {
 				t.Errorf("expected Unwrap to give %v, got %v", testCase.expectedCause, cause)
 			}
 		})
@@ -78,7 +78,7 @@ func TestBenchContributionErrorsHaveExitCodesCodesAndMessages(t *testing.T) {
 // T01 (R24, §4.9): the typed fields keep the values the constructors were given, so callers can read them.
 func TestBenchContributionErrorsKeepTheirFields(t *testing.T) {
 	notFailedError := NewErrBenchContributionRunNotFailed(benchContributionErrorsTestRunID, "refused")
-	inputError := NewErrLoadingBenchContributionInput("deploy/runs.jsonl", benchContributionErrorsTestCause)
+	inputError := NewErrLoadingBenchContributionInput("deploy/runs.jsonl", errBenchContributionErrorsTestCause)
 	changedError := NewErrBenchContributionSpecChanged(benchContributionErrorsTestFixtureHash, benchContributionErrorsTestCurrentHash)
 	invalidError := NewErrBenchContributionDraftInvalid(benchContributionErrorsTestTaskID, "persona is missing")
 
@@ -87,7 +87,7 @@ func TestBenchContributionErrorsKeepTheirFields(t *testing.T) {
 		t.Errorf("expected RunID and Status to be kept, got %#v", notFailedError)
 	}
 	var loading *ErrLoadingBenchContributionInput
-	if !errors.As(inputError, &loading) || loading.Artifact != "deploy/runs.jsonl" || loading.Err != benchContributionErrorsTestCause {
+	if !errors.As(inputError, &loading) || loading.Artifact != "deploy/runs.jsonl" || !errors.Is(loading.Err, errBenchContributionErrorsTestCause) {
 		t.Errorf("expected Artifact and Err to be kept, got %#v", inputError)
 	}
 	var changed *ErrBenchContributionSpecChanged

@@ -88,14 +88,14 @@ func firstBadLiveProbeField(dependencies LiveProbeDependencies, settings LivePro
 		name string
 		bad  bool
 	}{
-		{"SpecService", dependencies.SpecService == nil},
+		{dependencyNameSpecService, dependencies.SpecService == nil},
 		{"LiveProbeRepository", dependencies.LiveProbeRepository == nil},
 		{"NodeRunner", dependencies.NodeRunner == nil},
-		{"ProjectFileStore", dependencies.ProjectFileStore == nil},
+		{dependencyNameProjectFileStore, dependencies.ProjectFileStore == nil},
 		{"ForgeFileStore", dependencies.ForgeFileStore == nil},
 		{"SecretScanner", dependencies.SecretScanner == nil},
 		{"LookupEnvironment", dependencies.LookupEnvironment == nil},
-		{"Logger", dependencies.Logger == nil},
+		{dependencyNameLogger, dependencies.Logger == nil},
 		{"CurrentTime", dependencies.CurrentTime == nil},
 		{"RandomSource", dependencies.RandomSource == nil},
 		{"ForgeDirectory", !filepath.IsAbs(settings.ForgeDirectory)},
@@ -253,10 +253,7 @@ func badLiveProbeReport() error {
 
 // isValidLiveProbeReport checks the header fields and every node line against §4.6.
 func isValidLiveProbeReport(report liveProbeReport, runID string, requestedNodeIDs []string) bool {
-	headerValid := report.SchemaVersion == models.CurrentLiveProbeSchemaVersion && report.RunID == runID &&
-		liveProbeSpecHashPattern.MatchString(report.SpecHash) && liveProbeVersionPattern.MatchString(report.Version) &&
-		containsUpdateText(liveProbeStatuses, report.Status) && report.Nodes != nil
-	if !headerValid {
+	if !isValidLiveProbeHeader(report, runID) {
 		return false
 	}
 	seenNodeIDs := []string{}
@@ -272,6 +269,13 @@ func isValidLiveProbeReport(report liveProbeReport, runID string, requestedNodeI
 	return true
 }
 
+// isValidLiveProbeHeader checks the schema version, run id, spec hash, version and status of a report.
+func isValidLiveProbeHeader(report liveProbeReport, runID string) bool {
+	return report.SchemaVersion == models.CurrentLiveProbeSchemaVersion && report.RunID == runID &&
+		liveProbeSpecHashPattern.MatchString(report.SpecHash) && liveProbeVersionPattern.MatchString(report.Version) &&
+		containsUpdateText(liveProbeStatuses, report.Status) && report.Nodes != nil
+}
+
 // isValidLiveProbeNodeReport checks one node line: patterns, ranges, and an error code exactly when not ok.
 func isValidLiveProbeNodeReport(node liveProbeNodeReport) bool {
 	namesValid := nodeIDPattern.MatchString(node.NodeID) && liveProbeNamePattern.MatchString(node.Connector) &&
@@ -279,7 +283,7 @@ func isValidLiveProbeNodeReport(node liveProbeNodeReport) bool {
 	if !namesValid || node.LatencyMilliseconds < 0 {
 		return false
 	}
-	if node.HTTPStatus != 0 && (node.HTTPStatus < lowestLiveProbeHTTPStatus || node.HTTPStatus > highestLiveProbeHTTPStatus) {
+	if !isValidLiveProbeHTTPStatus(node.HTTPStatus) {
 		return false
 	}
 	if node.ErrorCode != "" && !liveProbeErrorCodePattern.MatchString(node.ErrorCode) {
@@ -360,4 +364,12 @@ func liveProbeProblem(node models.LiveProbeNodeResult) string {
 		reason = fmt.Sprintf("%s %d", node.ErrorCode, node.HTTPStatus)
 	}
 	return fmt.Sprintf("%s %s (%s)", node.NodeID, node.Status, reason)
+}
+
+// isValidLiveProbeHTTPStatus allows no status at all (0) or a status in the HTTP range.
+func isValidLiveProbeHTTPStatus(httpStatus int) bool {
+	if httpStatus == 0 {
+		return true
+	}
+	return httpStatus >= lowestLiveProbeHTTPStatus && httpStatus <= highestLiveProbeHTTPStatus
 }

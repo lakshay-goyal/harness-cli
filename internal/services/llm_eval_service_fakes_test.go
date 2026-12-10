@@ -218,7 +218,7 @@ func (judge *llmEvalFakeJudge) verdictFor(materialsJSON json.RawMessage) adapter
 		}
 		verdicts = append(verdicts, models.CriterionVerdict{ID: criterion.ID, Verdict: verdict, Reason: "quoted the output"})
 	}
-	verdictJSON, _ := json.Marshal(map[string]any{"criteria": verdicts})
+	verdictJSON, _ := json.Marshal(map[string]any{"criteria": verdicts}) //nolint:errchkjson // marshalling a plain test fixture cannot fail, and this helper has no *testing.T
 	return adapters.JudgeResult{
 		VerdictJSON: verdictJSON,
 		ModelFamily: "openai",
@@ -597,7 +597,7 @@ func llmEvalSameJSON(t *testing.T, first []byte, second []byte) bool {
 	if err := json.Unmarshal(second, &secondValue); err != nil {
 		t.Fatalf("not JSON: %v\n%s", err, second)
 	}
-	firstText, _ := json.Marshal(firstValue)
-	secondText, _ := json.Marshal(secondValue)
+	firstText := requireMarshalJSON(t, firstValue)
+	secondText := requireMarshalJSON(t, secondValue)
 	return bytes.Equal(firstText, secondText)
 }

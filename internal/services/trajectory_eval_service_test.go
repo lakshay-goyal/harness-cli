@@ -219,18 +219,24 @@ func TestEvaluateAgentNodeRejectsBadInputWithTypedErrors(t *testing.T) {
 		{name: "empty id", nodeID: "", expectedExit: 2, expectedCode: "invalid_input"},
 		{name: "capital letter", nodeID: "Agent", expectedExit: 2, expectedCode: "invalid_input"},
 		{name: "slash", nodeID: "a/b", expectedExit: 2, expectedCode: "invalid_input", extraCheck: func(t *testing.T, err error) {
+			t.Helper()
+
 			var invalidInput *apperrors.ErrInvalidInput
 			if !errors.As(err, &invalidInput) || invalidInput.Field != "node_id" {
 				t.Errorf("expected ErrInvalidInput on node_id, got %v", err)
 			}
 		}},
 		{name: "unknown node", nodeID: "ghost", expectedExit: 3, expectedCode: "trajectory_node_not_found", extraCheck: func(t *testing.T, err error) {
+			t.Helper()
+
 			var notFound *apperrors.ErrTrajectoryNodeNotFound
 			if !errors.As(err, &notFound) || notFound.NodeID != "ghost" {
 				t.Errorf("expected ErrTrajectoryNodeNotFound for ghost, got %v", err)
 			}
 		}},
 		{name: "llm node", nodeID: "draft", expectedExit: 2, expectedCode: "trajectory_node_kind_unsupported", extraCheck: func(t *testing.T, err error) {
+			t.Helper()
+
 			var unsupported *apperrors.ErrTrajectoryNodeKindUnsupported
 			if !errors.As(err, &unsupported) || unsupported.Kind != models.NodeKindLLM {
 				t.Errorf("expected ErrTrajectoryNodeKindUnsupported with kind llm, got %v", err)
@@ -238,18 +244,24 @@ func TestEvaluateAgentNodeRejectsBadInputWithTypedErrors(t *testing.T) {
 		}},
 		{name: "kind error wins over missing intent", nodeID: "draft", fileStore: storage.NewMemoryFileStore(), expectedExit: 2, expectedCode: "trajectory_node_kind_unsupported"},
 		{name: "intent.yaml missing", nodeID: "researcher", fileStore: storage.NewMemoryFileStore(), expectedExit: 3, expectedCode: "trajectory_input_missing", extraCheck: func(t *testing.T, err error) {
+			t.Helper()
+
 			var missing *apperrors.ErrTrajectoryInputMissing
 			if !errors.As(err, &missing) || missing.File != "intent.yaml" {
 				t.Errorf("expected ErrTrajectoryInputMissing for intent.yaml, got %v", err)
 			}
 		}},
 		{name: "intent.yaml unreadable", nodeID: "researcher", fileStore: testutil.UnreadableIntentFileStore{FileStore: storage.NewMemoryFileStore()}, expectedExit: 1, expectedCode: "trajectory_load_failed", extraCheck: func(t *testing.T, err error) {
+			t.Helper()
+
 			if !errors.Is(err, testutil.ErrDiskFull) {
 				t.Errorf("expected the storage cause to be kept, got %v", err)
 			}
 		}},
 		{name: "spec error is returned unchanged", nodeID: "researcher", specError: sentinelSpecError, expectedExit: 1, extraCheck: func(t *testing.T, err error) {
-			if err != sentinelSpecError {
+			t.Helper()
+
+			if !errors.Is(err, sentinelSpecError) {
 				t.Errorf("expected the GetSpec error unchanged, got %v", err)
 			}
 		}},
@@ -436,9 +448,9 @@ func TestEvaluateAgentNodeCallsTheSourceOnceAndIsRepeatable(t *testing.T) {
 	if firstErr != nil || secondErr != nil {
 		t.Fatalf("expected no errors, got %v and %v", firstErr, secondErr)
 	}
-	firstJSON, _ := json.Marshal(first)
-	secondJSON, _ := json.Marshal(second)
-	if string(firstJSON) != string(secondJSON) {
+	firstJSON := requireMarshalJSON(t, first)
+	secondJSON := requireMarshalJSON(t, second)
+	if !bytes.Equal(firstJSON, secondJSON) {
 		t.Errorf("expected identical results, got %s and %s", firstJSON, secondJSON)
 	}
 }
@@ -1029,7 +1041,7 @@ func TestTrajectoryAssetsAreEmbeddedAndStrict(t *testing.T) {
 func trajectoryAssertStrictObject(t *testing.T, label string, schema map[string]any) {
 	t.Helper()
 
-	if schema["additionalProperties"] != false {
+	if !isJSONFalse(schema["additionalProperties"]) {
 		t.Errorf("%s must set additionalProperties to false", label)
 	}
 	properties, _ := schema["properties"].(map[string]any)

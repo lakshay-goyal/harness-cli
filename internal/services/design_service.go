@@ -214,17 +214,26 @@ func (service *designService) ProposeVariants(ctx context.Context, count int) ([
 		return nil, service.blockDesign(runIdentifier, err)
 	}
 	// 7. Propose, check and save each variant in its own fork of the base session, in letter order.
-	variants := []models.DesignVariant{}
-	for _, letter := range allVariantLetters()[:count] {
-		variant, err := service.proposeAndSaveVariant(ctx, run, letter)
-		if err != nil {
-			return nil, service.blockDesign(runIdentifier, err)
-		}
-		variants = append(variants, variant)
+	variants, err := service.proposeAllVariants(ctx, run, count)
+	if err != nil {
+		return nil, service.blockDesign(runIdentifier, err)
 	}
 	// 8. Audit and log the run. The phase stays running until the user picks a variant.
 	if err := service.recordVariantsProposed(runIdentifier, variants); err != nil {
 		return nil, service.blockDesign(runIdentifier, err)
+	}
+	return variants, nil
+}
+
+// proposeAllVariants proposes, checks and saves the first count variants, in letter order.
+func (service *designService) proposeAllVariants(ctx context.Context, run designRun, count int) ([]models.DesignVariant, error) {
+	variants := []models.DesignVariant{}
+	for _, letter := range allVariantLetters()[:count] {
+		variant, err := service.proposeAndSaveVariant(ctx, run, letter)
+		if err != nil {
+			return nil, err
+		}
+		variants = append(variants, variant)
 	}
 	return variants, nil
 }
@@ -679,7 +688,7 @@ func (service *designService) checkProposal(result adapters.AgentRunResult, lett
 // It returns the problem text, or "" when the output decoded.
 func decodeProposal(structuredOutput json.RawMessage) (models.VariantProposal, string) {
 	trimmedOutput := bytes.TrimSpace(structuredOutput)
-	if len(trimmedOutput) == 0 || string(trimmedOutput) == "null" {
+	if len(trimmedOutput) == 0 || string(trimmedOutput) == approvalNullPayload {
 		return models.VariantProposal{}, "structured output is missing"
 	}
 	if len(structuredOutput) > maximumProposalBytes {

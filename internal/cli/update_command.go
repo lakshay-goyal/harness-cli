@@ -113,6 +113,18 @@ func updateActionOf(command *cobra.Command, arguments []string, options *updateC
 	if len(arguments) > updateMaximumPositionalArgs {
 		return "", invalidArguments
 	}
+	actions := requestedUpdateActions(arguments, options)
+	if len(actions) != 1 {
+		return "", invalidArguments
+	}
+	if changeFlagsUsed(command) && actions[0] != updateActionChange {
+		return "", invalidArguments
+	}
+	return actions[0], nil
+}
+
+// requestedUpdateActions lists every action the arguments and flags ask for, in a fixed order.
+func requestedUpdateActions(arguments []string, options *updateCommandOptions) []string {
 	actions := []string{}
 	if len(arguments) == 1 {
 		actions = append(actions, updateActionChange)
@@ -126,14 +138,13 @@ func updateActionOf(command *cobra.Command, arguments []string, options *updateC
 	if options.reinstall {
 		actions = append(actions, updateActionReinstall)
 	}
-	if len(actions) != 1 {
-		return "", invalidArguments
-	}
-	changeFlagsUsed := command.Flags().Changed(updateTriggerFlagName) || command.Flags().Changed(updateDetailFlagName) || command.Flags().Changed(updateClaimsFlagName)
-	if changeFlagsUsed && actions[0] != updateActionChange {
-		return "", invalidArguments
-	}
-	return actions[0], nil
+	return actions
+}
+
+// changeFlagsUsed reports whether the user set a flag that only a change can use.
+func changeFlagsUsed(command *cobra.Command) bool {
+	flags := command.Flags()
+	return flags.Changed(updateTriggerFlagName) || flags.Changed(updateDetailFlagName) || flags.Changed(updateClaimsFlagName)
 }
 
 // runUpdateAction calls the one service method of the action.

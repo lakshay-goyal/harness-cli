@@ -116,6 +116,7 @@ make test-race  # Go tests with the race detector (ADR 0005)
 make test-sidecars  # TypeScript and Python sidecar suites; prints NOT RUN when node or python is missing
 make test-runtime   # tests of the embedded TypeScript runtime; prints NOT RUN when node is missing
 make cover      # coverage, fails below 60%
+make lint       # strict golangci-lint (.golangci.yml, pinned version); rules: docs/testing/testing-strategy.md#linting
 make verify     # EVERYTHING: fmt-check, vet, build, test, test-race, e2e, test-sidecars, test-runtime, cover, lint
 make hooks      # enable the pre-commit hook
 ```

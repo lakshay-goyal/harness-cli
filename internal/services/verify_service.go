@@ -131,21 +131,7 @@ func (service *verifyService) RunVerification(ctx context.Context, request reque
 
 	// 3. Run the ladder bottom-up. A layer starts only after the mandatory ones below it pass or warn.
 	//    Only a cancellation stops the run here; every other layer error becomes that layer's status.
-	if err := service.runLintLayer(run); err != nil {
-		return VerifyOutcome{}, err
-	}
-	service.decideVerifyFastPath(run)
-	if err := service.runNodeLayer(ctx, run); err != nil {
-		return VerifyOutcome{}, err
-	}
-	if err := service.runEdgeLayer(ctx, run); err != nil {
-		return VerifyOutcome{}, err
-	}
-	service.fillBranchNodesFromEdges(run)
-	if err := service.runSimulationLayer(ctx, run); err != nil {
-		return VerifyOutcome{}, err
-	}
-	if err := service.runIntentLayer(ctx, run); err != nil {
+	if err := service.runLayersBottomUp(ctx, run); err != nil {
 		return VerifyOutcome{}, err
 	}
 
@@ -164,6 +150,26 @@ func (service *verifyService) RunVerification(ctx context.Context, request reque
 	// 6. Turn the verdict into its typed error (none for a pass).
 	service.logger.Info("verify finished", "verdict", report.Verdict, "report_path", outcome.ReportPath)
 	return outcome, VerdictError(report, outcome.ReportPath)
+}
+
+// runLayersBottomUp runs lint, node, edge, simulation and intent layers in that order. Only a cancellation
+// stops the run here; every other layer error becomes that layer's status.
+func (service *verifyService) runLayersBottomUp(ctx context.Context, run *verifyRun) error {
+	if err := service.runLintLayer(run); err != nil {
+		return err
+	}
+	service.decideVerifyFastPath(run)
+	if err := service.runNodeLayer(ctx, run); err != nil {
+		return err
+	}
+	if err := service.runEdgeLayer(ctx, run); err != nil {
+		return err
+	}
+	service.fillBranchNodesFromEdges(run)
+	if err := service.runSimulationLayer(ctx, run); err != nil {
+		return err
+	}
+	return service.runIntentLayer(ctx, run)
 }
 
 // loadVerifyRun loads the spec, its hash and the intent (R03). Their errors come back unchanged, except that a

@@ -67,39 +67,70 @@ func TrajectoryFromEvents(runID string, caseID string, events []adapters.Event) 
 func addEventToTrajectory(trajectory *AgentTrajectory, event adapters.Event, position int) error {
 	switch event.Type {
 	case adapters.EventTypeToolCall:
-		var data adapters.ToolCallData
-		if err := decodeTrajectoryEventData(trajectory.RunID, position, event, &data); err != nil {
-			return err
-		}
-		step := TrajectoryStep{Kind: TrajectoryStepToolCall, ToolUseID: data.ToolUseID, ToolName: data.ToolName, Input: data.Input}
-		appendTrajectoryStep(trajectory, step)
+		return addToolCallToTrajectory(trajectory, event, position)
 	case adapters.EventTypeToolResult:
-		var data adapters.ToolResultData
-		if err := decodeTrajectoryEventData(trajectory.RunID, position, event, &data); err != nil {
-			return err
-		}
-		step := TrajectoryStep{Kind: TrajectoryStepToolResult, ToolUseID: data.ToolUseID, IsError: data.IsError, Text: data.Text}
-		appendTrajectoryStep(trajectory, step)
+		return addToolResultToTrajectory(trajectory, event, position)
 	case adapters.EventTypeAssistantText:
-		var data adapters.AssistantTextData
-		if err := decodeTrajectoryEventData(trajectory.RunID, position, event, &data); err != nil {
-			return err
-		}
-		appendTrajectoryStep(trajectory, TrajectoryStep{Kind: TrajectoryStepAssistantText, Text: data.Text})
-		trajectory.FinalText = data.Text
+		return addAssistantTextToTrajectory(trajectory, event, position)
 	case adapters.EventTypeRunFinished:
-		var data adapters.RunFinishedData
-		if err := decodeTrajectoryEventData(trajectory.RunID, position, event, &data); err != nil {
-			return err
-		}
-		trajectory.StopReason = data.StopReason
+		return addRunFinishedToTrajectory(trajectory, event, position)
 	case adapters.EventTypeError:
-		var data adapters.ErrorData
-		if err := decodeTrajectoryEventData(trajectory.RunID, position, event, &data); err != nil {
-			return err
-		}
-		setFirstInfraReason(trajectory, data.Message)
+		return addErrorToTrajectory(trajectory, event, position)
+	default:
+		return nil
 	}
+}
+
+// addToolCallToTrajectory adds a tool_call event as a step.
+func addToolCallToTrajectory(trajectory *AgentTrajectory, event adapters.Event, position int) error {
+	var data adapters.ToolCallData
+	if err := decodeTrajectoryEventData(trajectory.RunID, position, event, &data); err != nil {
+		return err
+	}
+	step := TrajectoryStep{Kind: TrajectoryStepToolCall, ToolUseID: data.ToolUseID, ToolName: data.ToolName, Input: data.Input}
+	appendTrajectoryStep(trajectory, step)
+	return nil
+}
+
+// addToolResultToTrajectory adds a tool_result event as a step.
+func addToolResultToTrajectory(trajectory *AgentTrajectory, event adapters.Event, position int) error {
+	var data adapters.ToolResultData
+	if err := decodeTrajectoryEventData(trajectory.RunID, position, event, &data); err != nil {
+		return err
+	}
+	step := TrajectoryStep{Kind: TrajectoryStepToolResult, ToolUseID: data.ToolUseID, IsError: data.IsError, Text: data.Text}
+	appendTrajectoryStep(trajectory, step)
+	return nil
+}
+
+// addAssistantTextToTrajectory adds an assistant_text event as a step and keeps its text as the final text.
+func addAssistantTextToTrajectory(trajectory *AgentTrajectory, event adapters.Event, position int) error {
+	var data adapters.AssistantTextData
+	if err := decodeTrajectoryEventData(trajectory.RunID, position, event, &data); err != nil {
+		return err
+	}
+	appendTrajectoryStep(trajectory, TrajectoryStep{Kind: TrajectoryStepAssistantText, Text: data.Text})
+	trajectory.FinalText = data.Text
+	return nil
+}
+
+// addRunFinishedToTrajectory keeps the stop reason of a run_finished event.
+func addRunFinishedToTrajectory(trajectory *AgentTrajectory, event adapters.Event, position int) error {
+	var data adapters.RunFinishedData
+	if err := decodeTrajectoryEventData(trajectory.RunID, position, event, &data); err != nil {
+		return err
+	}
+	trajectory.StopReason = data.StopReason
+	return nil
+}
+
+// addErrorToTrajectory keeps the message of the first error event as the infrastructure reason.
+func addErrorToTrajectory(trajectory *AgentTrajectory, event adapters.Event, position int) error {
+	var data adapters.ErrorData
+	if err := decodeTrajectoryEventData(trajectory.RunID, position, event, &data); err != nil {
+		return err
+	}
+	setFirstInfraReason(trajectory, data.Message)
 	return nil
 }
 
@@ -124,7 +155,7 @@ func setFirstInfraReason(trajectory *AgentTrajectory, message string) {
 // Empty data and the JSON value null are malformed, because a real event always has a payload object.
 func decodeTrajectoryEventData(runID string, position int, event adapters.Event, payload any) error {
 	trimmedData := bytes.TrimSpace(event.Data)
-	if len(trimmedData) == 0 || string(trimmedData) == "null" {
+	if len(trimmedData) == 0 || string(trimmedData) == approvalNullPayload {
 		return apperrors.NewErrTrajectoryMalformed(runID, position, fmt.Sprintf("%s event has no data", event.Type))
 	}
 	if err := json.Unmarshal(trimmedData, payload); err != nil {

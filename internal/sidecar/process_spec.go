@@ -1,7 +1,6 @@
 package sidecar
 
 import (
-	"io"
 	"log/slog"
 	"os"
 	"strings"
@@ -64,7 +63,7 @@ func withDefaults(spec ProcessSpec) ProcessSpec {
 		spec.MaxLineBytes = defaultMaxLineBytes
 	}
 	if spec.Logger == nil {
-		spec.Logger = slog.New(slog.NewTextHandler(io.Discard, nil))
+		spec.Logger = slog.New(slog.DiscardHandler)
 	}
 	return spec
 }

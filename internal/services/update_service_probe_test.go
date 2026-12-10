@@ -57,7 +57,7 @@ func liveProbeCandidateWithChangedUses(t *testing.T, nodeID string) *models.Work
 	spec := updateTestLiveSpec(t)
 	for index := range spec.Nodes {
 		if spec.Nodes[index].ID == nodeID {
-			spec.Nodes[index].Uses = spec.Nodes[index].Uses + "_v2"
+			spec.Nodes[index].Uses += "_v2"
 		}
 	}
 	return spec
@@ -97,13 +97,13 @@ func TestUpdateRunsLiveProbeWhenPlanListsIt(t *testing.T) {
 		shadowing := liveProbeIndex(recorder.savedStatuses, models.UpdateStatusShadowing)
 		probing := liveProbeIndex(recorder.savedStatuses, models.UpdateStatusProbing)
 		accepting := liveProbeIndex(recorder.savedStatuses, models.UpdateStatusAccepting)
-		if shadowing < 0 || probing < 0 || accepting < 0 || !(shadowing < probing && probing < accepting) {
+		if shadowing < 0 || probing < 0 || accepting < 0 || (shadowing >= probing || probing >= accepting) {
 			t.Errorf("expected shadowing → probing → accepting, got %v", recorder.savedStatuses)
 		}
 		shadowCall := updateTestIndexOf(kit.callOrder, "RunShadow")
 		probeCall := updateTestIndexOf(kit.callOrder, "ProbeWorkspace")
 		acceptCall := updateTestIndexOf(kit.callOrder, "candidate RecordGate")
-		if shadowCall < 0 || probeCall < 0 || acceptCall < 0 || !(shadowCall < probeCall && probeCall < acceptCall) {
+		if shadowCall < 0 || probeCall < 0 || acceptCall < 0 || (shadowCall >= probeCall || probeCall >= acceptCall) {
 			t.Errorf("expected RunShadow → ProbeWorkspace → accept gate, got %v", kit.callOrder)
 		}
 		wantTarget := models.LiveProbeTarget{
@@ -141,7 +141,7 @@ func TestUpdateRunsLiveProbeWhenPlanListsIt(t *testing.T) {
 
 			_, err := kit.runUpdate(t, UpdateRequest{Change: updateTestChange})
 
-			if err != failureCase.probeError {
+			if !errors.Is(err, failureCase.probeError) {
 				t.Fatalf("expected the probe error unchanged, got %v", err)
 			}
 			updateTestAssertExit(t, err, failureCase.wantExitCode)

@@ -158,9 +158,9 @@ func (state *n8nImportState) addChatModel(node n8nImportNode) {
 // nodePart is the finding text that names a node: `node "Name"`, or `node "Name" (type)` when withType is true.
 func (state *n8nImportState) nodePart(node n8nImportNode, withType bool) string {
 	if withType {
-		return fmt.Sprintf(`node "%s" (%s)`, state.displayName(node.Name), state.displayName(node.Type))
+		return fmt.Sprintf(`node %q (%s)`, state.displayName(node.Name), state.displayName(node.Type))
 	}
-	return fmt.Sprintf(`node "%s"`, state.displayName(node.Name))
+	return fmt.Sprintf(`node %q`, state.displayName(node.Name))
 }
 
 // attachChatModels links each chat model node to the chain it feeds (R13): the first linked model wins.
@@ -208,6 +208,13 @@ func (state *n8nImportState) mapNodeByRole(kept n8nKeptNode, role string) models
 		return state.mapHTTPNode(kept)
 	case n8nRoleChain:
 		return state.mapChainNode(kept)
+	}
+	return state.mapNodeByLocalRole(kept, role)
+}
+
+// mapNodeByLocalRole builds the spec node of the table rows that need no call to a service or connector.
+func (state *n8nImportState) mapNodeByLocalRole(kept n8nKeptNode, role string) models.SpecNode {
+	switch role {
 	case n8nRoleCode:
 		return state.mapTransformNode(kept, "the code body is not imported")
 	case n8nRoleFilter:
@@ -248,7 +255,7 @@ func (state *n8nImportState) readTextFromMap(node n8nImportNode, values map[stri
 
 // addExpressionFinding says a parameter was an n8n expression and was not imported (R26).
 func (state *n8nImportState) addExpressionFinding(node n8nImportNode, key string) {
-	part := fmt.Sprintf(`%s of node "%s"`, key, state.displayName(node.Name))
+	part := fmt.Sprintf(`%s of node %q`, key, state.displayName(node.Name))
 	state.addFinding(part, "is an n8n expression and was not imported")
 }
 
@@ -302,7 +309,7 @@ func (state *n8nImportState) mapScheduleTrigger(kept n8nKeptNode) models.SpecNod
 	switch field {
 	case "cronExpression":
 		trigger.Cron = adoptCronFromN8n(state.readTextFromMap(kept.Node, interval, "expression"))
-	case "minutes", "hours", "days":
+	case timeUnitMinutes, timeUnitHours, "days":
 		trigger.Every = adoptEveryFromN8n(field, interval[field+"Interval"])
 	}
 	if trigger.Cron == "" && trigger.Every == "" {
@@ -348,9 +355,9 @@ func adoptEveryFromN8n(field string, value any) string {
 		return ""
 	}
 	switch field {
-	case "minutes":
+	case timeUnitMinutes:
 		return fmt.Sprintf("%dm", number)
-	case "hours":
+	case timeUnitHours:
 		return fmt.Sprintf("%dh", number)
 	}
 	return fmt.Sprintf("%dh", number*24)
@@ -482,9 +489,9 @@ func (state *n8nImportState) readWaitTimeout(node n8nImportNode) string {
 	switch state.readTextParameter(node, "unit") {
 	case "seconds":
 		return fmt.Sprintf("%ds", amount)
-	case "minutes":
+	case timeUnitMinutes:
 		return fmt.Sprintf("%dm", amount)
-	case "hours":
+	case timeUnitHours:
 		return fmt.Sprintf("%dh", amount)
 	case "days":
 		return fmt.Sprintf("%dh", amount*24)
@@ -521,7 +528,7 @@ func (state *n8nImportState) mapChainNode(kept n8nKeptNode) models.SpecNode {
 	if state.workflow.Spec.Schemas == nil {
 		state.workflow.Spec.Schemas = map[string]models.JSONSchemaSubset{}
 	}
-	state.workflow.Spec.Schemas[schemaName] = models.JSONSchemaSubset{Type: "string"}
+	state.workflow.Spec.Schemas[schemaName] = models.JSONSchemaSubset{Type: schemaTypeString}
 	state.addAssumption("nodes."+kept.ID+".out.schema", schemaName)
 	return specNode
 }
@@ -630,7 +637,7 @@ func (state *n8nImportState) checkModelArrow(arrow n8nImportConnection) {
 
 // dropArrow records a connection that was not imported.
 func (state *n8nImportState) dropArrow(arrow n8nImportConnection, reason string) {
-	part := fmt.Sprintf(`connection "%s" → "%s"`, state.displayName(arrow.Source), state.displayName(arrow.Target))
+	part := fmt.Sprintf(`connection %q → %q`, state.displayName(arrow.Source), state.displayName(arrow.Target))
 	state.addFinding(part, reason)
 }
 

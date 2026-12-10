@@ -157,7 +157,7 @@ func mapAgentTools(node models.SpecNode) (agentToolSet, error) {
 func mapOneAgentTool(node models.SpecNode, toolName string) (string, string, error) {
 	if strings.HasPrefix(toolName, agentMCPToolPrefix) {
 		match := agentSDKMCPToolPattern.FindStringSubmatch(toolName)
-		if match == nil || strings.Contains(match[2], agentMCPSDKToolSeparator) {
+		if len(match) == 0 || strings.Contains(match[2], agentMCPSDKToolSeparator) {
 			return "", "", apperrors.NewErrCompileSpecUnsupported(node.ID, "tools", agentUnsupportedMCPGrammarReason)
 		}
 		return agentMCPSDKToolPrefix + match[1] + agentMCPSDKToolSeparator + match[2], match[1], nil

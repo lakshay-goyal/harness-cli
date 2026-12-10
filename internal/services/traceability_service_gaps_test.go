@@ -269,6 +269,8 @@ func TestScoreMatrixHandlesMissingAndUnreadableGapLists(t *testing.T) {
 			name:        "E20 corrupt gap list",
 			gapFileData: `{bad`,
 			checkError: func(t *testing.T, err error) {
+				t.Helper()
+
 				var corruptError *apperrors.ErrResearchFileCorrupt
 				if !errors.As(err, &corruptError) {
 					t.Fatalf("expected ErrResearchFileCorrupt, got %v", err)
@@ -279,6 +281,8 @@ func TestScoreMatrixHandlesMissingAndUnreadableGapLists(t *testing.T) {
 			name:        "E20 newer gap list",
 			gapFileData: `{"schema_version": 2, "gaps": []}`,
 			checkError: func(t *testing.T, err error) {
+				t.Helper()
+
 				var unsupportedError *apperrors.ErrUnsupportedResearchVersion
 				if !errors.As(err, &unsupportedError) || unsupportedError.FoundVersion != 2 {
 					t.Fatalf("expected ErrUnsupportedResearchVersion for 2, got %v", err)
@@ -289,6 +293,8 @@ func TestScoreMatrixHandlesMissingAndUnreadableGapLists(t *testing.T) {
 			name:       "E21 raw read error",
 			unreadable: true,
 			checkError: func(t *testing.T, err error) {
+				t.Helper()
+
 				var loadingError *apperrors.ErrLoadingResearch
 				if !errors.As(err, &loadingError) || loadingError.FileName != repositories.ResearchGapsFile {
 					t.Fatalf("expected ErrLoadingResearch naming research/gaps.json, got %v", err)

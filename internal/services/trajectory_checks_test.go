@@ -61,8 +61,9 @@ func trajectoryTestDistinctCalls(runID string, callCount int) AgentTrajectory {
 	for callNumber := 1; callNumber <= callCount; callNumber++ {
 		toolUseID := fmt.Sprintf("tu%d", callNumber)
 		input := fmt.Sprintf(`{"query":"company %d"}`, callNumber)
-		steps = append(steps, trajectoryTestCallStep(2*callNumber-1, toolUseID, "WebSearch", input))
-		steps = append(steps, trajectoryTestResultStep(2*callNumber, toolUseID, false, "ok"))
+		steps = append(steps,
+			trajectoryTestCallStep(2*callNumber-1, toolUseID, "WebSearch", input),
+			trajectoryTestResultStep(2*callNumber, toolUseID, false, "ok"))
 	}
 	return AgentTrajectory{RunID: runID, CaseID: "case1", Steps: steps, StopReason: "completed"}
 }

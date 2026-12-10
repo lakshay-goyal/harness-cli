@@ -1,6 +1,7 @@
 package services
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"reflect"
@@ -111,7 +112,7 @@ func TestSignIntentWithProblemsReturnsNotSignable(t *testing.T) {
 			_, err := harness.signIntent()
 
 			intakeRequireNotSignable(t, err, testCase.expectedProblems)
-			if string(harness.fileBytes(t, intakeTestIntentFileName)) != string(fileBefore) {
+			if !bytes.Equal(harness.fileBytes(t, intakeTestIntentFileName), fileBefore) {
 				t.Errorf("expected intent.yaml unchanged")
 			}
 			if len(harness.policy.classifiedGoals) != 0 {
@@ -135,21 +136,29 @@ func TestSignIntentRerunsUsePolicy(t *testing.T) {
 		check            func(t *testing.T, err error)
 	}{
 		{name: "refused", verdict: refusedVerdict, classifyError: refusal, expectedExitCode: apperrors.ExitCodePolicyRefused, check: func(t *testing.T, err error) {
+			t.Helper()
+
 			if !errors.Is(err, refusal) {
 				t.Errorf("expected the refusal unchanged, got %v", err)
 			}
 		}},
 		{name: "classifier failed", classifyError: classifierFailed, expectedExitCode: apperrors.ExitCodeDependencyUnavailable, check: func(t *testing.T, err error) {
+			t.Helper()
+
 			if !errors.Is(err, classifierFailed) {
 				t.Errorf("expected the classifier error unchanged, got %v", err)
 			}
 		}},
 		{name: "cancelled", classifyError: checkCancelled, expectedExitCode: apperrors.ExitCodeCancelled, check: func(t *testing.T, err error) {
+			t.Helper()
+
 			if !errors.Is(err, checkCancelled) {
 				t.Errorf("expected the cancellation unchanged, got %v", err)
 			}
 		}},
 		{name: "regulated domain mismatch", verdict: intakeRegulatedVerdict(models.RegulatedDomainFinance), expectedExitCode: apperrors.ExitCodeGateNotPassed, check: func(t *testing.T, err error) {
+			t.Helper()
+
 			intakeRequireNotSignable(t, err, []string{`regulated_domain: the use policy marks this goal as "finance"; run "forge intake" again`})
 		}},
 		{name: "regulated L3 hand-edited", verdict: intakeRegulatedVerdict(models.RegulatedDomainFinance), edit: func(intent *models.IntentContract) {
@@ -157,6 +166,8 @@ func TestSignIntentRerunsUsePolicy(t *testing.T) {
 			intent.Autonomy = models.AutonomyAutomatic
 			intent.Assumptions[0].Value = "L3"
 		}, expectedExitCode: apperrors.ExitCodePolicyRefused, check: func(t *testing.T, err error) {
+			t.Helper()
+
 			if !errors.As(err, new(*apperrors.ErrRegulatedAutonomyTooHigh)) {
 				t.Errorf("expected ErrRegulatedAutonomyTooHigh, got %v", err)
 			}
@@ -244,10 +255,10 @@ func TestSignIntentTwiceChangesNothing(t *testing.T) {
 	if signed == nil || signed.Signature == nil {
 		t.Fatalf("expected the signed intent returned, got %+v", signed)
 	}
-	if string(harness.fileBytes(t, intakeTestIntentFileName)) != string(intentBefore) {
+	if !bytes.Equal(harness.fileBytes(t, intakeTestIntentFileName), intentBefore) {
 		t.Errorf("expected intent.yaml unchanged")
 	}
-	if string(harness.fileBytes(t, testStateFileName)) != string(stateBefore) {
+	if !bytes.Equal(harness.fileBytes(t, testStateFileName), stateBefore) {
 		t.Errorf("expected state.json unchanged")
 	}
 }
@@ -269,7 +280,7 @@ func TestSignIntentRepairsGateAfterCrash(t *testing.T) {
 	if status := harness.intakeStatus(t); status != models.PhaseStatusPassed {
 		t.Errorf("expected intake passed, got %q", status)
 	}
-	if string(harness.fileBytes(t, intakeTestIntentFileName)) != string(intentBefore) {
+	if !bytes.Equal(harness.fileBytes(t, intakeTestIntentFileName), intentBefore) {
 		t.Errorf("expected intent.yaml unchanged")
 	}
 }
@@ -360,7 +371,7 @@ func TestSignIntentReturnsRecipeErrorsUnchanged(t *testing.T) {
 		t.Fatalf("expected the recipe error unchanged, got %v", err)
 	}
 	requireExitCode(t, err, apperrors.ExitCodeNotFound)
-	if string(harness.fileBytes(t, intakeTestIntentFileName)) != string(fileBefore) {
+	if !bytes.Equal(harness.fileBytes(t, intakeTestIntentFileName), fileBefore) {
 		t.Errorf("expected intent.yaml unchanged")
 	}
 	if gates := intakeApprovedIntentGates(t, harness.memoryStore); len(gates) != 0 {
@@ -374,8 +385,12 @@ func TestSignIntentRepairsGateWhenPhaseIsPendingOrBlocked(t *testing.T) {
 		name    string
 		prepare func(t *testing.T, phaseService PhaseService)
 	}{
-		{name: "pending", prepare: func(t *testing.T, phaseService PhaseService) {}},
+		{name: "pending", prepare: func(t *testing.T, phaseService PhaseService) {
+			t.Helper()
+		}},
 		{name: "blocked", prepare: func(t *testing.T, phaseService PhaseService) {
+			t.Helper()
+
 			requireNoError(t, phaseService.StartPhase(models.PhaseIntake), "starting intake")
 			requireNoError(t, phaseService.BlockPhase(models.PhaseIntake, "waiting for the user"), "blocking intake")
 		}},
@@ -397,7 +412,7 @@ func TestSignIntentRepairsGateWhenPhaseIsPendingOrBlocked(t *testing.T) {
 			if len(intakeApprovedIntentGates(t, harness.memoryStore)) != 1 {
 				t.Errorf("expected one approved gate")
 			}
-			if string(harness.fileBytes(t, intakeTestIntentFileName)) != string(intentBefore) {
+			if !bytes.Equal(harness.fileBytes(t, intakeTestIntentFileName), intentBefore) {
 				t.Errorf("expected intent.yaml unchanged")
 			}
 		})

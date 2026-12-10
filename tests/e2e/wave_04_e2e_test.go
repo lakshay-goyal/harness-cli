@@ -3,7 +3,9 @@
 package e2e
 
 import (
+	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io/fs"
 	"os"
@@ -324,7 +326,7 @@ func TestIntentSignPassesTheGate(t *testing.T) {
 	if secondExit != 0 {
 		t.Errorf("second sign expected exit 0, got %d: %s", secondExit, secondError)
 	}
-	if string(readForgeFile(t, workingDirectory, "intent.yaml")) != string(bytesBefore) {
+	if !bytes.Equal(readForgeFile(t, workingDirectory, "intent.yaml"), bytesBefore) {
 		t.Error("second sign changed intent.yaml")
 	}
 }
@@ -425,7 +427,7 @@ func TestCompileWithoutNodeExitsNine(t *testing.T) {
 
 // S36 T14 (R13): the compiled project runs the simulation harness with real Node.
 func TestCompiledProjectRunsTheSimulationHarness(t *testing.T) {
-	output, nodeError := exec.Command("node", "--version").Output()
+	output, nodeError := exec.CommandContext(t.Context(), "node", "--version").Output()
 	if nodeError != nil || !waveTwoVersionIsAtLeast(string(output), 22, 18) {
 		t.Skip("node >= 22.18 not available")
 	}
@@ -440,7 +442,7 @@ func TestCompiledProjectRunsTheSimulationHarness(t *testing.T) {
 	if compileExit != 0 {
 		t.Fatalf("compile exited %d: %s", compileExit, compileError)
 	}
-	simulation := exec.Command("node", "src/main.ts", "--simulate", "--window", "7d", "--start", "2026-11-30T00:00:00Z", "--seed", "42")
+	simulation := exec.CommandContext(t.Context(), "node", "src/main.ts", "--simulate", "--window", "7d", "--start", "2026-11-30T00:00:00Z", "--seed", "42")
 	simulation.Dir = workingDirectory
 	simulation.Env = environment
 	simulationOutput, simulationError := simulation.CombinedOutput()
@@ -463,8 +465,8 @@ func TestCompiledProjectRunsTheSimulationHarness(t *testing.T) {
 	}
 	lines := strings.Split(strings.TrimSpace(string(transcript)), "\n")
 	var first, last struct {
-		Type string                 `json:"type"`
-		Data map[string]interface{} `json:"data"`
+		Type string         `json:"type"`
+		Data map[string]any `json:"data"`
 	}
 	if err := json.Unmarshal([]byte(lines[0]), &first); err != nil {
 		t.Fatal(err)
@@ -483,12 +485,12 @@ func TestCompiledProjectRunsTheSimulationHarness(t *testing.T) {
 		t.Errorf("missing summary.json: %v", err)
 	}
 
-	withoutWindow := exec.Command("node", "src/main.ts", "--simulate", "--start", "2026-11-30T00:00:00Z", "--seed", "42")
+	withoutWindow := exec.CommandContext(t.Context(), "node", "src/main.ts", "--simulate", "--start", "2026-11-30T00:00:00Z", "--seed", "42")
 	withoutWindow.Dir = workingDirectory
 	withoutWindow.Env = environment
 	err = withoutWindow.Run()
-	exitError, isExitError := err.(*exec.ExitError)
-	if !isExitError || exitError.ExitCode() != 2 {
+	var exitError *exec.ExitError
+	if !errors.As(err, &exitError) || exitError.ExitCode() != 2 {
 		t.Errorf("expected exit 2 without --window, got %v", err)
 	}
 }

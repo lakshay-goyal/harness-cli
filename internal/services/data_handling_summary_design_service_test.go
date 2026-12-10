@@ -277,7 +277,7 @@ func TestRunDesignDisclosedPassesOtherQuestionsAndANilPrompterThrough(t *testing
 	closedInner.outcome = dataHandlingOutcomeOf([]string{"a", "b"}, map[string]*models.WorkflowSpec{"a": dataHandlingTestLocalSpec(), "b": dataHandlingTestDeclaredSpec()})
 	closedPrompter := &dataHandlingFakePrompter{err: closedError}
 	partial, partialError := service(closedInner).RunDesignDisclosed(context.Background(), 2, closedPrompter)
-	if partialError != closedError {
+	if !errors.Is(partialError, closedError) {
 		t.Errorf("expected the prompter error unchanged, got %v", partialError)
 	}
 	requireExitCode(t, partialError, apperrors.ExitCodeCancelled)
@@ -375,7 +375,7 @@ func TestRunDesignDisclosedReturnsSummariesInLetterOrderEvenWhenTheInnerCallFail
 
 		disclosed, err := harness.newDisclosingService(inner, harness.summaryService).RunDesignDisclosed(context.Background(), 3, nil)
 
-		if err != innerError {
+		if !errors.Is(err, innerError) {
 			t.Errorf("expected the inner error unchanged, got %v", err)
 		}
 		letters := []string{}
@@ -404,7 +404,7 @@ func TestRunDesignDisclosedReturnsSummariesInLetterOrderEvenWhenTheInnerCallFail
 
 		_, err := harness.newDisclosingService(inner, harness.summaryService).RunDesignDisclosed(context.Background(), 2, prompter)
 
-		if err != inner.pickError {
+		if !errors.Is(err, inner.pickError) {
 			t.Errorf("expected the inner error unchanged, got %v", err)
 		}
 		if harness.fileText(dataHandlingRecordFile) != previousText {
@@ -421,7 +421,7 @@ func TestRunDesignDisclosedReturnsSummariesInLetterOrderEvenWhenTheInnerCallFail
 
 		_, err := harness.newDisclosingService(inner, harness.summaryService).RunDesignDisclosed(context.Background(), 2, prompter)
 
-		if err != inner.pickError || harness.hasFile(t, dataHandlingRecordFile) {
+		if !errors.Is(err, inner.pickError) || harness.hasFile(t, dataHandlingRecordFile) {
 			t.Errorf("expected the inner error and no record file, got %v", err)
 		}
 	})
@@ -474,7 +474,7 @@ func TestPickVariantWhenTheInnerPickFailsRestoresThePreviousRecordAndReturnsTheI
 
 		_, err := harness.newDisclosingService(inner, harness.summaryService).PickVariantDisclosed("b")
 
-		if err != inner.pickError || harness.fileText(dataHandlingRecordFile) != previousText {
+		if !errors.Is(err, inner.pickError) || harness.fileText(dataHandlingRecordFile) != previousText {
 			t.Errorf("expected the inner error and the previous bytes back, got %v", err)
 		}
 	})
@@ -486,7 +486,7 @@ func TestPickVariantWhenTheInnerPickFailsRestoresThePreviousRecordAndReturnsTheI
 
 		_, err := harness.newDisclosingService(inner, harness.summaryService).PickVariantDisclosed("b")
 
-		if err != inner.pickError || harness.hasFile(t, dataHandlingRecordFile) {
+		if !errors.Is(err, inner.pickError) || harness.hasFile(t, dataHandlingRecordFile) {
 			t.Errorf("expected the inner error and no file, got %v", err)
 		}
 	})
@@ -504,7 +504,7 @@ func TestPickVariantWhenTheInnerPickFailsRestoresThePreviousRecordAndReturnsTheI
 
 		_, err := harness.newDisclosingService(inner, summaryService).PickVariantDisclosed("b")
 
-		if err != inner.pickError {
+		if !errors.Is(err, inner.pickError) {
 			t.Errorf("expected the inner error unchanged, got %v", err)
 		}
 		if !strings.Contains(harness.logBuffer.String(), "level=WARN") {
@@ -547,7 +547,7 @@ func TestPickVariantWithACorruptPreviousRecordDeletesItWhenTheInnerPickFails(t *
 
 	_, err := harness.newDisclosingService(inner, harness.summaryService).PickVariantDisclosed("b")
 
-	if err != inner.pickError || harness.hasFile(t, dataHandlingRecordFile) {
+	if !errors.Is(err, inner.pickError) || harness.hasFile(t, dataHandlingRecordFile) {
 		t.Errorf("expected the inner error and the corrupt file removed, got %v", err)
 	}
 }
@@ -573,7 +573,7 @@ func TestPickVariantTwiceOverwritesTheRecordAndAFailedRepeatRestoresTheFirst(t *
 	harness.clockTime = testutil.FixedTime.Add(2 * time.Hour)
 	inner.pickError = errors.New("design is already complete")
 	_, err = service.PickVariantDisclosed("b")
-	if err != inner.pickError || harness.fileText(dataHandlingRecordFile) != secondText {
+	if !errors.Is(err, inner.pickError) || harness.fileText(dataHandlingRecordFile) != secondText {
 		t.Errorf("expected the failed repeat to restore the second record, got %v", err)
 	}
 }
@@ -607,7 +607,7 @@ func TestPickVariantWithABadLetterIsLeftToTheInnerService(t *testing.T) {
 
 		_, err := harness.newDisclosingService(inner, harness.summaryService).PickVariantDisclosed(letter)
 
-		if err != inner.pickError {
+		if !errors.Is(err, inner.pickError) {
 			t.Errorf("letter %q: expected the inner error unchanged, got %v", letter, err)
 		}
 		if !reflect.DeepEqual(inner.pickedLetters, []string{letter}) || harness.hasFile(t, dataHandlingRecordFile) {

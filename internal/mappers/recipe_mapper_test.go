@@ -38,8 +38,14 @@ func TestRecipeMappersCopyEveryField(t *testing.T) {
 		t.Errorf("lists differ: %+v", detailDTO)
 	}
 
-	emptyListText, _ := json.Marshal(ToRecipeListDTO(nil))
-	emptyDetailText, _ := json.Marshal(ToRecipeDetailDTO(&models.Recipe{Slots: []models.RecipeSlot{{ID: "s"}}}))
+	emptyListText, listError := json.Marshal(ToRecipeListDTO(nil))
+	if listError != nil {
+		t.Fatalf("could not encode the list: %v", listError)
+	}
+	emptyDetailText, detailError := json.Marshal(ToRecipeDetailDTO(&models.Recipe{Slots: []models.RecipeSlot{{ID: "s"}}}))
+	if detailError != nil {
+		t.Fatalf("could not encode the detail: %v", detailError)
+	}
 	if string(emptyListText) != `{"recipes":[]}` {
 		t.Errorf("nil list must print as an empty list, got %s", emptyListText)
 	}

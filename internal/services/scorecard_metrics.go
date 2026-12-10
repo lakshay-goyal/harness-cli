@@ -114,7 +114,9 @@ func EventWallTime(events []adapters.Event) (time.Duration, bool) {
 	if len(events) == 0 {
 		return 0, false
 	}
-	return events[len(events)-1].At.Sub(events[0].At), true
+	firstEvent := events[0] //nolint:gosec // events is not empty: checked above
+	lastEvent := events[len(events)-1]
+	return lastEvent.At.Sub(firstEvent.At), true
 }
 
 // IsForgeVerified applies R11: a pass verdict and an L4 layer of pass or warn.

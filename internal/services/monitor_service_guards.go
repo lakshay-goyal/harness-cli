@@ -58,35 +58,25 @@ const (
 
 // guardMonitorDependencies refuses a nil dependency, naming its field (R22).
 func guardMonitorDependencies(dependencies MonitorDependencies) error {
-	if dependencies.DeploymentRepository == nil {
-		return apperrors.NewErrMonitorMisconfigured("DeploymentRepository")
+	checks := []struct {
+		name      string
+		isMissing bool
+	}{
+		{"DeploymentRepository", dependencies.DeploymentRepository == nil},
+		{"RunRepository", dependencies.RunRepository == nil},
+		{"IntentRepository", dependencies.IntentRepository == nil},
+		{"ReportRepository", dependencies.ReportRepository == nil},
+		{"AlertRepository", dependencies.AlertRepository == nil},
+		{"RegressionFixtureRepository", dependencies.RegressionFixtureRepository == nil},
+		{"JudgeAdapter", dependencies.JudgeAdapter == nil},
+		{"SecretScanner", dependencies.SecretScanner == nil},
+		{"Clock", dependencies.Clock == nil},
+		{dependencyNameLogger, dependencies.Logger == nil},
 	}
-	if dependencies.RunRepository == nil {
-		return apperrors.NewErrMonitorMisconfigured("RunRepository")
-	}
-	if dependencies.IntentRepository == nil {
-		return apperrors.NewErrMonitorMisconfigured("IntentRepository")
-	}
-	if dependencies.ReportRepository == nil {
-		return apperrors.NewErrMonitorMisconfigured("ReportRepository")
-	}
-	if dependencies.AlertRepository == nil {
-		return apperrors.NewErrMonitorMisconfigured("AlertRepository")
-	}
-	if dependencies.RegressionFixtureRepository == nil {
-		return apperrors.NewErrMonitorMisconfigured("RegressionFixtureRepository")
-	}
-	if dependencies.JudgeAdapter == nil {
-		return apperrors.NewErrMonitorMisconfigured("JudgeAdapter")
-	}
-	if dependencies.SecretScanner == nil {
-		return apperrors.NewErrMonitorMisconfigured("SecretScanner")
-	}
-	if dependencies.Clock == nil {
-		return apperrors.NewErrMonitorMisconfigured("Clock")
-	}
-	if dependencies.Logger == nil {
-		return apperrors.NewErrMonitorMisconfigured("Logger")
+	for _, check := range checks {
+		if check.isMissing {
+			return apperrors.NewErrMonitorMisconfigured(check.name)
+		}
 	}
 	return nil
 }
@@ -94,31 +84,45 @@ func guardMonitorDependencies(dependencies MonitorDependencies) error {
 // guardMonitorThresholds refuses a threshold outside its §4.3 range, naming its field (R22). Every float test is
 // written so that NaN fails it.
 func guardMonitorThresholds(thresholds MonitorThresholds) error {
-	if !(thresholds.MinimumSuccessRate > 0 && thresholds.MinimumSuccessRate <= 1) {
-		return apperrors.NewErrMonitorMisconfigured("MinimumSuccessRate")
+	checks := []struct {
+		name    string
+		isValid bool
+	}{
+		{"MinimumSuccessRate", isAboveZeroUpToOne(thresholds.MinimumSuccessRate)},
+		{"WindowRuns", isWholeInRange(thresholds.WindowRuns, monitorMaximumWindowRuns)},
+		{"MinimumRunsForRates", isWholeInRange(thresholds.MinimumRunsForRates, thresholds.WindowRuns)},
+		{"LatencyFractionOfRunTimeout", isAboveZeroUpToOne(thresholds.LatencyFractionOfRunTimeout)},
+		{"CostWarningFraction", isAboveZeroBelowOne(thresholds.CostWarningFraction)},
+		{"AllowedDriftDrop", isZeroUpToBelowOne(thresholds.AllowedDriftDrop)},
+		{"DriftSamples", isWholeInRange(thresholds.DriftSamples, monitorMaximumDriftSamples)},
+		{"MaxFixturesPerCheck", isWholeInRange(thresholds.MaxFixturesPerCheck, monitorMaximumFixturesPerCheck)},
 	}
-	if thresholds.WindowRuns < 1 || thresholds.WindowRuns > monitorMaximumWindowRuns {
-		return apperrors.NewErrMonitorMisconfigured("WindowRuns")
-	}
-	if thresholds.MinimumRunsForRates < 1 || thresholds.MinimumRunsForRates > thresholds.WindowRuns {
-		return apperrors.NewErrMonitorMisconfigured("MinimumRunsForRates")
-	}
-	if !(thresholds.LatencyFractionOfRunTimeout > 0 && thresholds.LatencyFractionOfRunTimeout <= 1) {
-		return apperrors.NewErrMonitorMisconfigured("LatencyFractionOfRunTimeout")
-	}
-	if !(thresholds.CostWarningFraction > 0 && thresholds.CostWarningFraction < 1) {
-		return apperrors.NewErrMonitorMisconfigured("CostWarningFraction")
-	}
-	if !(thresholds.AllowedDriftDrop >= 0 && thresholds.AllowedDriftDrop < 1) {
-		return apperrors.NewErrMonitorMisconfigured("AllowedDriftDrop")
-	}
-	if thresholds.DriftSamples < 1 || thresholds.DriftSamples > monitorMaximumDriftSamples {
-		return apperrors.NewErrMonitorMisconfigured("DriftSamples")
-	}
-	if thresholds.MaxFixturesPerCheck < 1 || thresholds.MaxFixturesPerCheck > monitorMaximumFixturesPerCheck {
-		return apperrors.NewErrMonitorMisconfigured("MaxFixturesPerCheck")
+	for _, check := range checks {
+		if !check.isValid {
+			return apperrors.NewErrMonitorMisconfigured(check.name)
+		}
 	}
 	return nil
+}
+
+// isAboveZeroUpToOne is true for 0 < value <= 1; NaN is false.
+func isAboveZeroUpToOne(value float64) bool {
+	return value > 0 && value <= 1
+}
+
+// isAboveZeroBelowOne is true for 0 < value < 1; NaN is false.
+func isAboveZeroBelowOne(value float64) bool {
+	return value > 0 && value < 1
+}
+
+// isZeroUpToBelowOne is true for 0 <= value < 1; NaN is false.
+func isZeroUpToBelowOne(value float64) bool {
+	return value >= 0 && value < 1
+}
+
+// isWholeInRange is true for 1 <= value <= highest.
+func isWholeInRange(value int, highest int) bool {
+	return value >= 1 && value <= highest
 }
 
 // guardDeploymentIsMonitored allows only a canary or live deployment to be monitored (R01).

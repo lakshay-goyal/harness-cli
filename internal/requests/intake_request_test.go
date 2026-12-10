@@ -55,7 +55,7 @@ func TestIntakeRequestValidateRejectsBadShapes(t *testing.T) {
 				}
 				return
 			}
-			intakeRequestRequireField(t, err, testCase.expectedField)
+			_ = intakeRequestRequireField(t, err, testCase.expectedField)
 		})
 	}
 }

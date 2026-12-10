@@ -5,6 +5,7 @@ package e2e
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -609,7 +610,7 @@ func TestDiagramPrintsMermaidForThePickedSpec(t *testing.T) {
 	if exitCode != 0 || !strings.HasPrefix(standardOutput, "flowchart TD") || !strings.Contains(standardOutput, "human gate") {
 		t.Errorf("expected a flowchart with a human gate, got %d:\n%s\n%s", exitCode, standardOutput, errorOutput)
 	}
-	if string(readForgeFile(t, workingDirectory, "spec.yaml")) != string(specBefore) {
+	if !bytes.Equal(readForgeFile(t, workingDirectory, "spec.yaml"), specBefore) {
 		t.Error("forge diagram changed spec.yaml")
 	}
 }
@@ -652,7 +653,10 @@ func TestReportPageContainsTheWorkflowDiagram(t *testing.T) {
 		t.Errorf("expected the page to hold the diagram, got %.200q", page)
 	}
 	report.SpecHash = strings.Repeat("0", 64)
-	otherBytes, _ := json.MarshalIndent(report, "", "  ")
+	otherBytes, marshalError := json.MarshalIndent(report, "", "  ")
+	if marshalError != nil {
+		t.Fatalf("could not encode the report: %v", marshalError)
+	}
 	waveSixWriteForgeSubfolderFile(t, workingDirectory, filepath.Join("reports", "verify-2026-11-28T09-00.json"), string(otherBytes))
 	waveFiveRunExpecting(t, workingDirectory, environment, 0, "report")
 	if page := string(readForgeFile(t, workingDirectory, "reports/verify-2026-11-28T09-00.html")); !strings.Contains(page, "Diagram not shown") {
@@ -815,7 +819,7 @@ func TestDesignPickRefusesAVariantWhoseLlmNodeDeclaresNoEgress(t *testing.T) {
 		t.Errorf("expected exit 6 for an undeclared egress, got %d: %s", exitCode, errorOutput)
 	}
 	recordAfter, _ := os.ReadFile(filepath.Join(workingDirectory, ".forge", "data_handling.json"))
-	if string(recordAfter) != string(recordBefore) {
+	if !bytes.Equal(recordAfter, recordBefore) {
 		t.Error("expected the refused pick to leave the data handling record unchanged")
 	}
 }
@@ -1199,7 +1203,7 @@ func TestBuildOnADeployedWorkflowIsRefusedAndChangesNoBody(t *testing.T) {
 		t.Errorf("expected exit 4 pointing to forge update, got %d: %s", exitCode, errorOutput)
 	}
 	bodyAfter, err := os.ReadFile(bodyPath)
-	if err != nil || string(bodyAfter) != string(bodyBefore) {
+	if err != nil || !bytes.Equal(bodyAfter, bodyBefore) {
 		t.Errorf("expected the draft body unchanged, got %v", err)
 	}
 }
@@ -1219,7 +1223,7 @@ func TestInterruptDuringBuildExitsWithTheCancelledCode(t *testing.T) {
 	if err := os.WriteFile(slowNodePath, []byte("#!/bin/sh\nsleep 30\nexec "+nodePath+" \"$@\"\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	command := exec.Command(forgeBinaryPath, "build")
+	command := exec.CommandContext(t.Context(), forgeBinaryPath, "build")
 	command.Dir = workingDirectory
 	command.Env = append(append([]string{}, environment...), "FORGE_NODE_COMMAND="+slowNodePath)
 	var standardOutput, errorOutput bytes.Buffer
@@ -1236,7 +1240,8 @@ func TestInterruptDuringBuildExitsWithTheCancelledCode(t *testing.T) {
 	waitError := command.Wait()
 
 	exitCode := 0
-	if exitError, isExitError := waitError.(*exec.ExitError); isExitError {
+	var exitError *exec.ExitError
+	if errors.As(waitError, &exitError) {
 		exitCode = exitError.ExitCode()
 	}
 	if exitCode != 10 {

@@ -312,7 +312,7 @@ func TestAgentSDKTargetReturnsTheHashErrorAndWritesNothing(t *testing.T) {
 
 	_, compileError := target.Compile(newAgentSDKJobSearchSpec(), agentSDKJobSearchIntent(), outputStore)
 
-	if compileError != typeScriptTargetHashError {
+	if !errors.Is(compileError, errTypeScriptTargetHashError) {
 		t.Errorf("expected the hash error unchanged, got %v", compileError)
 	}
 	typeScriptTargetExpectNothingWritten(t, outputStore)

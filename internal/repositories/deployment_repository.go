@@ -67,6 +67,8 @@ func (repository *deploymentRepository) StorageLocation() string {
 // checkDeployFileVersion reads only the schema_version of a deploy file (or one line of it): bad JSON or a missing
 // version is ErrDeployFileCorrupt, a version above supported is ErrUnsupportedDeployFileVersion. The deployment,
 // run and approval repositories share it. lineNumber 0 means the whole file.
+//
+//nolint:unparam // every caller passes its own file's current schema version constant; they are equal today but change one at a time
 func checkDeployFileVersion(data []byte, file string, lineNumber int, supported int) error {
 	var versionOnly struct {
 		SchemaVersion *int `json:"schema_version"`

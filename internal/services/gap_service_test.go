@@ -1227,7 +1227,7 @@ func TestDecideGapsRejectStoresTheReasonAndRefusesBlankOnes(t *testing.T) {
 				t.Errorf("expected G1_reason to be a free-text question")
 			}
 			if testCase.expectError {
-				requireInvalidInputField(t, err, "G1_reason")
+				_ = requireInvalidInputField(t, err, "G1_reason")
 				requireGapDecision(t, harness, "G1", models.GapDecisionPending, "", false)
 				requireNoGapGate(t, harness)
 				return
@@ -1382,7 +1382,7 @@ func TestDecideGapsKeepsEarlierDecisionsWhenThePrompterFails(t *testing.T) {
 
 			err := harness.service.DecideGaps(prompter)
 
-			if testCase.failError != nil && err != testCase.failError {
+			if testCase.failError != nil && !errors.Is(err, testCase.failError) {
 				t.Errorf("expected the prompter error unchanged, got %v", err)
 			}
 			var missingError *apperrors.ErrAnswerMissing
@@ -1422,7 +1422,7 @@ func TestDecideGapsWithAnswerOutsideTheOptionsReturnsInvalidInput(t *testing.T) 
 
 			err := harness.service.DecideGaps(prompter)
 
-			requireInvalidInputField(t, err, "G2")
+			_ = requireInvalidInputField(t, err, "G2")
 			requireGapDecision(t, harness, "G1", models.GapDecisionAdopted, "", false)
 			requireGapDecision(t, harness, "G2", models.GapDecisionPending, "", false)
 			requireNoGapGate(t, harness)

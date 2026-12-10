@@ -108,3 +108,19 @@ func (e *ErrIntentUnhashable) Error() string {
 func (e *ErrIntentUnhashable) Unwrap() error     { return e.Err }
 func (e *ErrIntentUnhashable) ExitCode() int     { return ExitCodeInvalidInput }
 func (e *ErrIntentUnhashable) ErrorCode() string { return "intent_unhashable" }
+
+// ErrIntentFileShape means one entry of intent.yaml cannot be converted to or from the model, for example a
+// source with both a value and settings. The reason names the field and the entry.
+type ErrIntentFileShape struct {
+	Reason string
+}
+
+// NewErrIntentFileShape creates an ErrIntentFileShape with the reason text.
+func NewErrIntentFileShape(reason string) error {
+	return &ErrIntentFileShape{Reason: reason}
+}
+
+func (e *ErrIntentFileShape) Error() string { return e.Reason }
+
+func (e *ErrIntentFileShape) ExitCode() int     { return ExitCodeInternalError }
+func (e *ErrIntentFileShape) ErrorCode() string { return "intent_file_shape_invalid" }

@@ -486,7 +486,7 @@ func TestRunFacetsRerunsOnlyTheFacetThatDidNotFinish(t *testing.T) {
 
 		claims, err := fixture.runFacets()
 
-		researchFacetRequireFacetsFailed(t, firstError, []string{models.ClaimFacetPlatform})
+		_ = researchFacetRequireFacetsFailed(t, firstError, []string{models.ClaimFacetPlatform})
 		if err != nil {
 			t.Fatalf("expected the second run to finish, got %v", err)
 		}

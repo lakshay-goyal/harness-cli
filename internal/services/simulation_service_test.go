@@ -1089,7 +1089,7 @@ func TestSimulateNodeErrorsKeepTheirCause(t *testing.T) {
 	if !errors.As(missingError, &notInstalledError) || !errors.Is(missingError, notFoundCause) {
 		t.Errorf("expected ErrNodeNotInstalled keeping the cause, got %v", missingError)
 	}
-	if unreadableResult != unreadableError {
+	if !errors.Is(unreadableResult, unreadableError) {
 		t.Errorf("expected the runner's ErrNodeVersionUnreadable unchanged, got %v", unreadableResult)
 	}
 	var notBuiltError *apperrors.ErrSimulationNotBuilt
@@ -1264,7 +1264,7 @@ func TestSimulatePhaseStartsThePhaseFirst(t *testing.T) {
 
 	run, err := fixture.build().SimulatePhase(context.Background(), simulationDefaultRequest())
 
-	if err != outOfOrderError {
+	if !errors.Is(err, outOfOrderError) {
 		t.Errorf("expected the phase error unchanged, got %v", err)
 	}
 	if apperrors.ExitCodeFor(err) != apperrors.ExitCodeGateNotPassed {
@@ -1315,7 +1315,7 @@ func TestSimulatePhaseMapsLayerStatusToPhaseAndError(t *testing.T) {
 			if apperrors.ExitCodeFor(err) != testCase.expectedExitCode {
 				t.Errorf("expected exit %d, got %d (%v)", testCase.expectedExitCode, apperrors.ExitCodeFor(err), err)
 			}
-			if testCase.blockError != nil && err != testCase.blockError {
+			if testCase.blockError != nil && !errors.Is(err, testCase.blockError) {
 				t.Errorf("expected the BlockPhase error unchanged, got %v", err)
 			}
 			if testCase.blockError == nil && simulationErrorCodeOf(err) != testCase.expectedErrorCode {

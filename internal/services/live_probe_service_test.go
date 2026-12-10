@@ -118,6 +118,8 @@ func TestProbeLiveRejectsUnknownAndWriteNodesBeforeRunning(t *testing.T) {
 		{name: "E06 a node listed twice", nodeIDs: []string{"next_post", "next_post"}},
 		{name: "an unknown node after a good one", nodeIDs: []string{"next_post", "ghost"}, wantMessage: `no node "ghost" in spec.yaml`},
 		{name: "finder E32 a read action with a blank uses", nodeIDs: []string{"next_post"}, arrange: func(t *testing.T, fixture *liveProbeFixture) {
+			t.Helper()
+
 			spec := loadTestdataSpec(t, "x_posting_valid.yaml")
 			spec.Nodes[0].Uses = "  "
 			fixture.replaceSpec(t, spec)

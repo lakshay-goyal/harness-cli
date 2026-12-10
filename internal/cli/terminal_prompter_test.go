@@ -535,9 +535,9 @@ func TestIsInteractiveInputDetectsCharacterDevices(t *testing.T) {
 // T28 (R15, E10): shown text is cleaned of control characters; the returned value is kept as typed.
 func TestTerminalPrompterCleansControlCharactersFromShownText(t *testing.T) {
 	question := prompterTestSimpleQuestion(models.QuestionKindFreeText)
-	question.Text = "Hi\x1b[2J‮evil"
+	question.Text = "Hi\x1b[2J\u202eevil"
 	question.Why = "why\x07here"
-	question.Recommended = "rec⁦x"
+	question.Recommended = "rec\u2066x"
 	question.Default = "def\x00ault"
 
 	answer, actualOutput, err := prompterTestAsk(question, "typed\x01text\n")
@@ -550,7 +550,7 @@ func TestTerminalPrompterCleansControlCharactersFromShownText(t *testing.T) {
 			t.Fatalf("expected the output to contain %q, got %q", expectedPart, actualOutput)
 		}
 	}
-	if strings.ContainsAny(actualOutput, "\x1b\x07\x00\x01‮⁦") {
+	if strings.ContainsAny(actualOutput, "\x1b\x07\x00\x01\u202e\u2066") {
 		t.Fatalf("expected no control characters in the output, got %q", actualOutput)
 	}
 	if !reflect.DeepEqual(answer.Values, []string{"typed\x01text"}) {

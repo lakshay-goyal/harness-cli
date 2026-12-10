@@ -470,7 +470,7 @@ func TestEmitCapsDataAtExactlyTheLimitAndReadsItBack(t *testing.T) {
 			if !testCase.expectedTruncated && len(listedEvents[0].Data) != testCase.expectedBytes {
 				t.Errorf("expected %d bytes kept, got %d", testCase.expectedBytes, len(listedEvents[0].Data))
 			}
-			if testCase.expectedTruncated && (storedData["truncated"] != true || storedData["original_bytes"] != float64(testCase.expectedBytes)) {
+			if testCase.expectedTruncated && (!isJSONTrue(storedData["truncated"]) || storedData["original_bytes"] != float64(testCase.expectedBytes)) {
 				t.Errorf("expected a truncation marker with original_bytes %d, got %v", testCase.expectedBytes, storedData)
 			}
 		})

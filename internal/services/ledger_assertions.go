@@ -224,18 +224,23 @@ func checkLedgerLocalDays(localDays []ledgerLocalDay, count int, weekdaysOnly bo
 		if localDay.IsWhole && (lowest < 0 || localDay.Count < lowest) {
 			lowest = localDay.Count
 		}
-		if firstMessage != "" {
-			continue
-		}
-		mustBeExact := exactly && localDay.IsWhole
-		if localDay.Count > count || (mustBeExact && localDay.Count != count) {
-			firstMessage = ledgerDayViolationMessage(localDay, count, mustBeExact)
+		if firstMessage == "" {
+			firstMessage = ledgerDayViolation(localDay, count, exactly)
 		}
 	}
 	if exactly {
 		return fmt.Sprintf("min %d max %d per %s", max(lowest, 0), highest, period), firstMessage
 	}
 	return fmt.Sprintf("max %d per %s", highest, period), firstMessage
+}
+
+// ledgerDayViolation returns the message of a day that breaks the count, or "" when the day is fine.
+func ledgerDayViolation(localDay ledgerLocalDay, count int, exactly bool) string {
+	mustBeExact := exactly && localDay.IsWhole
+	if localDay.Count > count || (mustBeExact && localDay.Count != count) {
+		return ledgerDayViolationMessage(localDay, count, mustBeExact)
+	}
+	return ""
 }
 
 // ledgerDayViolationMessage is "Sat 28 Nov has 2 entries (expected 0)" or "(expected at most 1)".

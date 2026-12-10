@@ -28,7 +28,7 @@ func researchFacetSchemaProblems(path string, node any) []string {
 	problems := []string{}
 	switch value := node.(type) {
 	case map[string]any:
-		if value["type"] == "object" && value["additionalProperties"] != false {
+		if value["type"] == "object" && !isJSONFalse(value["additionalProperties"]) {
 			problems = append(problems, path+" is an object without additionalProperties: false")
 		}
 		if _, hasFormat := value["format"]; hasFormat {
@@ -251,7 +251,7 @@ func TestFacetOutputRulesRejectBadOutput(t *testing.T) {
 				researchFacetRequireStatus(t, progress, models.ClaimFacetLegal, models.FacetStatusAppended)
 				return
 			}
-			researchFacetRequireFacetsFailed(t, err, []string{models.ClaimFacetLegal})
+			_ = researchFacetRequireFacetsFailed(t, err, []string{models.ClaimFacetLegal})
 			if legalRecord.Status != models.FacetStatusFailed || legalRecord.FailureCode != "invalid_output" {
 				t.Fatalf("expected legal failed with invalid_output, got %+v", legalRecord)
 			}

@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"strings"
@@ -15,7 +16,7 @@ import (
 )
 
 // The stand-in must satisfy the whole DeployService interface (E19); a changed interface breaks this line at compile time.
-var waveSixStandInIsADeployService services.DeployService = unavailableDeployService{}
+var _ services.DeployService = unavailableDeployService{}
 
 // S53 T24 (R05, E12): newDeployer picks the adapter FORGE_DEPLOYER resolved to, using fakes only.
 func TestNewDeployerPicksTheAdapterOfTheResolvedChoice(t *testing.T) {
@@ -73,7 +74,7 @@ func TestUnavailableDeployServiceReturnsItsReasonEverywhere(t *testing.T) {
 		t.Error("expected no deployment")
 	}
 	for _, err := range []error{deployError, undeployError, startError, decideError} {
-		if err != reason {
+		if !errors.Is(err, reason) {
 			t.Errorf("expected the reason unchanged, got %v", err)
 		}
 	}

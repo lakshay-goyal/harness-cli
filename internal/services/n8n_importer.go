@@ -202,7 +202,7 @@ func readN8nNode(fields map[string]any) n8nImportNode {
 
 // decodeN8nConnectionMap reads "connections": absent or null is fine, anything but an object is not.
 func decodeN8nConnectionMap(raw json.RawMessage) (map[string]any, error) {
-	if len(raw) == 0 || string(raw) == "null" {
+	if len(raw) == 0 || string(raw) == approvalNullPayload {
 		return map[string]any{}, nil
 	}
 	var connections map[string]any

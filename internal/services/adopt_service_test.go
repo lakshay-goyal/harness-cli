@@ -513,85 +513,135 @@ func TestAdoptGuardsRefuseUnsafeStarts(t *testing.T) {
 	tooLargeScript := strings.Repeat("x", maxAdoptScriptBytes+1)
 	tests := []struct {
 		name     string
-		prepare  func(harness *adoptTestHarness, t *testing.T)
+		prepare  func(t *testing.T, harness *adoptTestHarness)
 		request  AdoptRequest
 		wantCode int
 		check    func(t *testing.T, err error)
 	}{
 		{name: "no project", request: AdoptRequest{SourcePath: "a.json"}, wantCode: apperrors.ExitCodeNotFound,
-			prepare: func(harness *adoptTestHarness, t *testing.T) {
+			prepare: func(t *testing.T, harness *adoptTestHarness) {
+				t.Helper()
 				harness.phase.stateError = apperrors.NewErrProjectNotFound("/work/demo")
 			},
 			check: func(t *testing.T, err error) {
+				t.Helper()
+
 				var notFound *apperrors.ErrProjectNotFound
 				if !errors.As(err, &notFound) {
 					t.Errorf("expected S03's ErrProjectNotFound unchanged, got %T", err)
 				}
 			}},
 		{name: "intake already passed", request: adoptTestLeadReplyRequest(), wantCode: apperrors.ExitCodeConflict,
-			prepare: func(harness *adoptTestHarness, t *testing.T) {
+			prepare: func(t *testing.T, harness *adoptTestHarness) {
+				t.Helper()
 				harness.putFixture(t, "lead_reply.n8n.json", "flows/lead_reply.n8n.json")
 				harness.phase.state.Phases[models.PhaseIntake] = models.PhaseRecord{Status: models.PhaseStatusPassed}
 			},
-			check: func(t *testing.T, err error) { adoptTestExpectOverwritePath(t, err, "intake") }},
+			check: func(t *testing.T, err error) {
+				t.Helper()
+				adoptTestExpectOverwritePath(t, err, "intake")
+			}},
 		{name: "spec.yaml exists", request: adoptTestLeadReplyRequest(), wantCode: apperrors.ExitCodeConflict,
-			prepare: func(harness *adoptTestHarness, t *testing.T) {
+			prepare: func(t *testing.T, harness *adoptTestHarness) {
+				t.Helper()
 				harness.putFixture(t, "lead_reply.n8n.json", "flows/lead_reply.n8n.json")
 				if err := harness.forgeStore.WriteFile("spec.yaml", []byte("version: 1\n")); err != nil {
 					t.Fatal(err)
 				}
 			},
-			check: func(t *testing.T, err error) { adoptTestExpectOverwritePath(t, err, "spec.yaml") }},
+			check: func(t *testing.T, err error) {
+				t.Helper()
+				adoptTestExpectOverwritePath(t, err, "spec.yaml")
+			}},
 		{name: "intent.yaml exists", request: adoptTestLeadReplyRequest(), wantCode: apperrors.ExitCodeConflict,
-			prepare: func(harness *adoptTestHarness, t *testing.T) {
+			prepare: func(t *testing.T, harness *adoptTestHarness) {
+				t.Helper()
 				harness.putFixture(t, "lead_reply.n8n.json", "flows/lead_reply.n8n.json")
 				if err := harness.forgeStore.WriteFile("intent.yaml", []byte("goal: x\n")); err != nil {
 					t.Fatal(err)
 				}
 			},
-			check: func(t *testing.T, err error) { adoptTestExpectOverwritePath(t, err, "intent.yaml") }},
+			check: func(t *testing.T, err error) {
+				t.Helper()
+				adoptTestExpectOverwritePath(t, err, "intent.yaml")
+			}},
 		{name: "prompt file exists", request: adoptTestLeadReplyRequest(), wantCode: apperrors.ExitCodeConflict,
-			prepare: func(harness *adoptTestHarness, t *testing.T) {
+			prepare: func(t *testing.T, harness *adoptTestHarness) {
+				t.Helper()
 				harness.putFixture(t, "lead_reply.n8n.json", "flows/lead_reply.n8n.json")
 				harness.putSource(t, "prompts/draft_reply.md", []byte("my own prompt"))
 			},
-			check: func(t *testing.T, err error) { adoptTestExpectOverwritePath(t, err, "prompts/draft_reply.md") }},
+			check: func(t *testing.T, err error) {
+				t.Helper()
+				adoptTestExpectOverwritePath(t, err, "prompts/draft_reply.md")
+			}},
 		{name: "file missing", request: AdoptRequest{SourcePath: "missing.json"}, wantCode: apperrors.ExitCodeNotFound,
 			check: func(t *testing.T, err error) {
+				t.Helper()
+
 				var notFound *apperrors.ErrAdoptSourceNotFound
 				if !errors.As(err, &notFound) || notFound.Path != "missing.json" {
 					t.Errorf("expected ErrAdoptSourceNotFound for missing.json, got %T: %v", err, err)
 				}
 			}},
 		{name: "n8n file too large", request: AdoptRequest{SourcePath: "big.json"}, wantCode: apperrors.ExitCodeInvalidInput,
-			prepare: func(harness *adoptTestHarness, t *testing.T) { harness.putSource(t, "big.json", []byte(tooLargeN8n)) },
+			prepare: func(t *testing.T, harness *adoptTestHarness) {
+				t.Helper()
+				harness.putSource(t, "big.json", []byte(tooLargeN8n))
+			},
 			check: func(t *testing.T, err error) {
+				t.Helper()
+
 				adoptTestExpectTooLarge(t, err, int64(maxAdoptN8nBytes+1), int64(maxAdoptN8nBytes))
 			}},
 		{name: "script too large", request: AdoptRequest{SourcePath: "big.py"}, wantCode: apperrors.ExitCodeInvalidInput,
-			prepare: func(harness *adoptTestHarness, t *testing.T) { harness.putSource(t, "big.py", []byte(tooLargeScript)) },
+			prepare: func(t *testing.T, harness *adoptTestHarness) {
+				t.Helper()
+				harness.putSource(t, "big.py", []byte(tooLargeScript))
+			},
 			check: func(t *testing.T, err error) {
+				t.Helper()
+
 				adoptTestExpectTooLarge(t, err, int64(maxAdoptScriptBytes+1), int64(maxAdoptScriptBytes))
 			}},
 		{name: "yaml with kind auto", request: AdoptRequest{SourcePath: "workflow.yaml"}, wantCode: apperrors.ExitCodeInvalidInput,
-			prepare: func(harness *adoptTestHarness, t *testing.T) {
+			prepare: func(t *testing.T, harness *adoptTestHarness) {
+				t.Helper()
 				harness.putSource(t, "workflow.yaml", []byte("nodes: []"))
 			},
-			check: func(t *testing.T, err error) { adoptTestExpectUnsupported(t, err, ".yaml") }},
+			check: func(t *testing.T, err error) {
+				t.Helper()
+				adoptTestExpectUnsupported(t, err, ".yaml")
+			}},
 		{name: "no extension (E07)", request: AdoptRequest{SourcePath: "flow"}, wantCode: apperrors.ExitCodeInvalidInput,
-			prepare: func(harness *adoptTestHarness, t *testing.T) { harness.putSource(t, "flow", []byte("{}")) },
-			check:   func(t *testing.T, err error) { adoptTestExpectUnsupported(t, err, "") }},
+			prepare: func(t *testing.T, harness *adoptTestHarness) {
+				t.Helper()
+				harness.putSource(t, "flow", []byte("{}"))
+			},
+			check: func(t *testing.T, err error) {
+				t.Helper()
+				adoptTestExpectUnsupported(t, err, "")
+			}},
 		{name: "text file (E07)", request: AdoptRequest{SourcePath: "notes.txt"}, wantCode: apperrors.ExitCodeInvalidInput,
-			prepare: func(harness *adoptTestHarness, t *testing.T) { harness.putSource(t, "notes.txt", []byte("hello")) },
-			check:   func(t *testing.T, err error) { adoptTestExpectUnsupported(t, err, ".txt") }},
+			prepare: func(t *testing.T, harness *adoptTestHarness) {
+				t.Helper()
+				harness.putSource(t, "notes.txt", []byte("hello"))
+			},
+			check: func(t *testing.T, err error) {
+				t.Helper()
+				adoptTestExpectUnsupported(t, err, ".txt")
+			}},
 		{name: "invalid shape is refused before reading", request: AdoptRequest{SourcePath: "../x.json"}, wantCode: apperrors.ExitCodeInvalidInput,
-			check: func(t *testing.T, err error) { adoptTestExpectInvalidField(t, err, "path") }},
+			check: func(t *testing.T, err error) {
+				t.Helper()
+				adoptTestExpectInvalidField(t, err, "path")
+			}},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			harness := newAdoptTestHarness(t)
 			if test.prepare != nil {
-				test.prepare(harness, t)
+				test.prepare(t, harness)
 			}
 
 			_, err := harness.adopt(t, test.request)
@@ -767,7 +817,7 @@ func TestAdoptPassesStateLoadErrorsThrough(t *testing.T) {
 
 	_, err := harness.adopt(t, adoptTestLeadReplyRequest())
 
-	if err != loadError {
+	if !errors.Is(err, loadError) {
 		t.Errorf("expected S03's error unchanged, got %T: %v", err, err)
 	}
 	harness.expectNothingWritten(t)
@@ -1162,7 +1212,7 @@ func TestAdoptReturnsL0ErrorAndKeepsFiles(t *testing.T) {
 
 		outcome, err := harness.adopt(t, adoptTestLeadReplyRequest())
 
-		if err != failure {
+		if !errors.Is(err, failure) {
 			t.Errorf("expected the S54 error unchanged, got %T: %v", err, err)
 		}
 		adoptTestExpectExitCode(t, err, apperrors.ExitCodeCheckFailed)
@@ -1183,7 +1233,7 @@ func TestAdoptReturnsL0ErrorAndKeepsFiles(t *testing.T) {
 
 		outcome, err := harness.adopt(t, adoptTestLeadReplyRequest())
 
-		if err != infraError {
+		if !errors.Is(err, infraError) {
 			t.Errorf("expected exit 9 unchanged, got %T: %v", err, err)
 		}
 		if outcome.VerifyVerdict != "" || outcome.ReportPath != "" {
@@ -1199,7 +1249,7 @@ func TestAdoptReturnsL0ErrorAndKeepsFiles(t *testing.T) {
 
 		_, err := harness.adopt(t, adoptTestLeadReplyRequest())
 
-		if err != cancelError {
+		if !errors.Is(err, cancelError) {
 			t.Errorf("expected the S54 error unchanged, got %v", err)
 		}
 		harness.expectFilesKept(t)

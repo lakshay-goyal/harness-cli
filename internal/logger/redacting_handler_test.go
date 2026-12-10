@@ -171,7 +171,7 @@ func TestRedactingHandlerResolvesLogValuersBeforeRedacting(t *testing.T) {
 	key := redactionSyntheticKey()
 	valuer := redactionValuer{value: slog.StringValue(key)}
 	groupValuer := redactionValuer{value: slog.GroupValue(slog.String("inner", key))}
-	redactionJSONLogger(&buffer).Info("m", "valuer", valuer, "groupValuer", groupValuer)
+	redactionJSONLogger(&buffer).Info("m", "valuer", valuer, "group_valuer", groupValuer)
 	if strings.Contains(buffer.String(), key) {
 		t.Errorf("the key leaked: %s", buffer.String())
 	}
@@ -264,8 +264,8 @@ func TestRedactingHandlerKeepsNonStringValuesUnchanged(t *testing.T) {
 func TestRedactingHandlerRedactsAnyValuesThroughTheirStringForm(t *testing.T) {
 	key := redactionSyntheticKey()
 	attrs := redactionHandleOne(t, redactionFixedScanner{},
-		slog.Any("secretConfig", redactionConfig{Key: key}),
-		slog.Any("cleanConfig", redactionConfig{Key: "fine"}))
+		slog.Any("secret_config", redactionConfig{Key: key}),
+		slog.Any("clean_config", redactionConfig{Key: "fine"}))
 	if attrs[0].Value.Kind() != slog.KindString || strings.Contains(attrs[0].Value.String(), key) {
 		t.Errorf("a struct holding a key must become a redacted string, got %v", attrs[0].Value)
 	}
@@ -282,7 +282,7 @@ func TestRedactingHandlerSurvivesBrokenStringers(t *testing.T) {
 		}
 	}()
 	var typedNil *redactionPanicStringer
-	redactionHandleOne(t, redactionFixedScanner{}, slog.Any("nilStringer", typedNil))
+	redactionHandleOne(t, redactionFixedScanner{}, slog.Any("nil_stringer", typedNil))
 }
 
 // T23 (R13, E33)
@@ -430,7 +430,7 @@ func TestRedactingHandlerDelegatesEnabledAndHandleErrors(t *testing.T) {
 	sentinelError := errors.New("next handler failed")
 	recorder.state.errorToReturn = sentinelError
 	record := slog.NewRecord(time.Now(), slog.LevelWarn, "m", 0)
-	if err := handler.Handle(context.Background(), record); err != sentinelError {
+	if err := handler.Handle(context.Background(), record); !errors.Is(err, sentinelError) {
 		t.Errorf("expected the next handler's error, got %v", err)
 	}
 }

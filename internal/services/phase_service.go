@@ -324,7 +324,7 @@ func startedPhaseRecord(record models.PhaseRecord, now time.Time) models.PhaseRe
 
 // resumedPhaseRecord continues a running phase: one more attempt, the start time kept.
 func resumedPhaseRecord(record models.PhaseRecord, now time.Time) models.PhaseRecord {
-	record.Attempts = record.Attempts + 1
+	record.Attempts++
 	record.ResumedAt = &now
 	return record
 }

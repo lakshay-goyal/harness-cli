@@ -140,7 +140,7 @@ func TestProjectRepositoryFindReportsWrongFieldTypesAsCorrupt(t *testing.T) {
 
 			_, err := repository.FindProjectState()
 
-			requireProjectStateCorrupt(t, err)
+			_ = requireProjectStateCorrupt(t, err)
 		})
 	}
 }

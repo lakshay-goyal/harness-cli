@@ -17,13 +17,13 @@ func agentSDKNotAllowedReasonOf(toolName string) string {
 // agentSDKMCPGrammarReason is the §4.4 reason for an mcp tool that breaks the grammar.
 const agentSDKMCPGrammarReason = `mcp tool must look like mcp:<connector>/<operation> with connector [a-z0-9][a-z0-9-]* and operation [A-Za-z0-9][A-Za-z0-9_-]*, without "__"`
 
-// agentSDKCompileForRefusal compiles a spec on the small templates and returns the error and the store.
-func agentSDKCompileForRefusal(t *testing.T, spec *models.WorkflowSpec) (error, *typeScriptTargetRecordingStore) {
+// agentSDKCompileForRefusal compiles a spec on the small templates and returns the store and the error.
+func agentSDKCompileForRefusal(t *testing.T, spec *models.WorkflowSpec) (*typeScriptTargetRecordingStore, error) {
 	t.Helper()
 
 	outputStore := newTypeScriptTargetRecordingStore()
 	_, err := newAgentSDKTargetForTest(t, agentSDKSmallTemplates()).Compile(spec, agentSDKJobSearchIntent(), outputStore)
-	return err, outputStore
+	return outputStore, err
 }
 
 // T03 (R02, E01–E04): a spec that is not one agent node plus at most one trigger node is refused; the store stays empty.
@@ -55,7 +55,7 @@ func TestAgentSDKTargetRefusesSpecsThatAreNotOneAgentNode(t *testing.T) {
 			spec.Nodes = testCase.nodes
 			spec.Edges = nil
 
-			err, outputStore := agentSDKCompileForRefusal(t, spec)
+			outputStore, err := agentSDKCompileForRefusal(t, spec)
 
 			typeScriptTargetExpectUnsupported(t, err, testCase.expectedNode, testCase.expectedField, testCase.expectedReason)
 			typeScriptTargetExpectNothingWritten(t, outputStore)
@@ -89,7 +89,7 @@ func TestAgentSDKTargetAcceptsOnlyTheTriggerToAgentEdge(t *testing.T) {
 			spec := newAgentSDKJobSearchSpec()
 			testCase.changeSpec(spec)
 
-			err, outputStore := agentSDKCompileForRefusal(t, spec)
+			outputStore, err := agentSDKCompileForRefusal(t, spec)
 
 			typeScriptTargetExpectUnsupported(t, err, "edges", "edges", testCase.expectedReason)
 			typeScriptTargetExpectNothingWritten(t, outputStore)
@@ -102,7 +102,7 @@ func TestAgentSDKTargetAcceptsOnlyTheTriggerToAgentEdge(t *testing.T) {
 		aloneSpec.Edges = nil
 
 		for _, spec := range []*models.WorkflowSpec{newAgentSDKJobSearchSpec(), aloneSpec} {
-			if err, _ := agentSDKCompileForRefusal(t, spec); err != nil {
+			if _, err := agentSDKCompileForRefusal(t, spec); err != nil {
 				t.Errorf("expected the spec to compile, got %v", err)
 			}
 		}
@@ -128,7 +128,7 @@ func TestAgentSDKTargetRefusesFieldsItCannotCompile(t *testing.T) {
 			spec := newAgentSDKJobSearchSpec()
 			testCase.changeNode(&spec.Nodes[1])
 
-			err, outputStore := agentSDKCompileForRefusal(t, spec)
+			outputStore, err := agentSDKCompileForRefusal(t, spec)
 
 			typeScriptTargetExpectUnsupported(t, err, "find_jobs", testCase.field, "field "+testCase.field+" cannot be compiled by the agent-sdk target")
 			typeScriptTargetExpectNothingWritten(t, outputStore)
@@ -263,12 +263,12 @@ func TestAgentOutputSchemaIsStrictJSONSchemaOrRefused(t *testing.T) {
 			t.Fatalf("expected no error, got %v", err)
 		}
 		decoded := agentSDKJSONOf(t, schema).(map[string]any)
-		if decoded["type"] != "object" || decoded["additionalProperties"] != false {
+		if decoded["type"] != "object" || !isJSONFalse(decoded["additionalProperties"]) {
 			t.Errorf("expected a strict object, got %v", decoded)
 		}
 		jobs := decoded["properties"].(map[string]any)["jobs"].(map[string]any)
 		item := jobs["items"].(map[string]any)
-		if item["additionalProperties"] != false {
+		if !isJSONFalse(item["additionalProperties"]) {
 			t.Errorf("expected array item objects to be strict, got %v", item)
 		}
 	})
@@ -339,7 +339,7 @@ func TestAgentDefinitionInputsAreSortedAndNeverNil(t *testing.T) {
 	if err != nil {
 		t.Fatalf("expected no error, got %v", err)
 	}
-	encoded, _ := json.Marshal(definition)
+	encoded := requireMarshalJSON(t, definition)
 	emptySpec := newAgentSDKMinimalSpec()
 	emptyDefinition, emptyError := buildAgentDefinition(emptySpec, agentSDKJobSearchIntent(), typeScriptTargetTestHash)
 
@@ -381,7 +381,7 @@ func TestAgentTimeoutBecomesMillisecondsOrIsRefused(t *testing.T) {
 	}
 	t.Run("a blank timeout leaves timeout_ms out of the JSON", func(t *testing.T) {
 		definition, err := buildAgentDefinition(newAgentSDKMinimalSpec(), agentSDKJobSearchIntent(), typeScriptTargetTestHash)
-		encoded, _ := json.Marshal(definition)
+		encoded := requireMarshalJSON(t, definition)
 
 		if err != nil || strings.Contains(string(encoded), "timeout_ms") {
 			t.Errorf("expected no timeout_ms, got %s and %v", encoded, err)

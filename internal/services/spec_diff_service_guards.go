@@ -60,6 +60,25 @@ const (
 // any path added later) are logic changes: the larger bump is the safe choice.
 func classifyNodeField(path string, change models.NodeChange) string {
 	switch path {
+	case nodeFieldKind, nodeFieldUses, nodeFieldEffects:
+		return classifyEffectBearingField(path, change)
+	case nodeFieldModel:
+		return models.ChangeClassModelSwap
+	case nodeFieldPrompt:
+		return models.ChangeClassPrompt
+	case nodeFieldRateLimit:
+		return models.ChangeClassStaleClaim
+	case nodeFieldHumanChannel, nodeFieldHumanTimeout, nodeFieldRetry, nodeFieldTimeout, nodeFieldStepCap, nodeFieldVerify:
+		return models.ChangeClassConfigTuning
+	default:
+		return models.ChangeClassLogic
+	}
+}
+
+// classifyEffectBearingField gives the class of a changed kind, uses or effects field: the ones whose class
+// depends on what the node does to the outside world.
+func classifyEffectBearingField(path string, change models.NodeChange) string {
+	switch path {
 	case nodeFieldKind:
 		if change.OldKind == models.NodeKindHuman {
 			return models.ChangeClassAutonomy // the human gate is gone (D07)
@@ -70,20 +89,10 @@ func classifyNodeField(path string, change models.NodeChange) string {
 			return models.ChangeClassExternalEffect // a new outside write (D08)
 		}
 		return models.ChangeClassConnector
-	case nodeFieldEffects:
+	default:
 		if change.NewEffects == models.NodeEffectExternalWrite {
 			return models.ChangeClassExternalEffect
 		}
-		return models.ChangeClassLogic
-	case nodeFieldModel:
-		return models.ChangeClassModelSwap
-	case nodeFieldPrompt:
-		return models.ChangeClassPrompt
-	case nodeFieldRateLimit:
-		return models.ChangeClassStaleClaim
-	case nodeFieldHumanChannel, nodeFieldHumanTimeout, nodeFieldRetry, nodeFieldTimeout, nodeFieldStepCap, nodeFieldVerify:
-		return models.ChangeClassConfigTuning
-	default:
 		return models.ChangeClassLogic
 	}
 }

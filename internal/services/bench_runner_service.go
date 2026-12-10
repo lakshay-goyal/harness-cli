@@ -446,8 +446,8 @@ func (service *benchRunnerService) runBenchExec(ctx context.Context, task models
 func (service *benchRunnerService) saveBenchTaskResult(outputDirectory string, taskRun models.BenchTaskRun, startedAt time.Time, outcome benchTaskOutcome, environment []string, ablation string) (models.BenchTaskRun, error) {
 	recordBenchTaskOutcome(&taskRun, outcome, startedAt, service.clock().UTC())
 	saveError := service.saveBenchTaskFiles(outputDirectory, taskRun, outcome.result, environment)
-	logAttributes := []any{"run_id", taskRun.RunID, "task_id", taskRun.TaskID, "status", string(taskRun.Status),
-		"reason", string(taskRun.InfraReason), "exit_code", taskRun.ExitCode}
+	logAttributes := []any{logKeyRunID, taskRun.RunID, "task_id", taskRun.TaskID, "status", string(taskRun.Status),
+		logKeyReason, string(taskRun.InfraReason), "exit_code", taskRun.ExitCode}
 	if ablation != "" {
 		logAttributes = append(logAttributes, "ablation", ablation)
 	}
@@ -508,6 +508,8 @@ func finishBenchRun(run *models.BenchRun, taskRuns []models.BenchTaskRun, runCon
 			run.Counts.ErrorInfra++
 		case models.BenchTaskStatusCancelled:
 			run.Counts.Cancelled++
+		default:
+			// Pending tasks are not counted.
 		}
 	}
 	run.Status = models.BenchRunStatusCompleted
@@ -527,6 +529,7 @@ func benchRunStatusError(run *models.BenchRun) error {
 		return apperrors.NewErrBenchTasksInfraFailed(run.RunID, run.Counts.ErrorInfra, summaryPath)
 	case models.BenchRunStatusCancelled:
 		return apperrors.NewErrBenchRunCancelled(run.RunID, summaryPath)
+	default:
+		return nil
 	}
-	return nil
 }

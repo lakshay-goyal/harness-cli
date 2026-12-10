@@ -74,18 +74,18 @@ func guardFixLoopWiring(dependencies FixLoopDependencies, settings FixLoopSettin
 		missing bool
 	}{
 		{name: "VerifyService", missing: dependencies.VerifyService == nil},
-		{name: "PhaseService", missing: dependencies.PhaseService == nil},
-		{name: "SpecService", missing: dependencies.SpecService == nil},
+		{name: dependencyNamePhaseService, missing: dependencies.PhaseService == nil},
+		{name: dependencyNameSpecService, missing: dependencies.SpecService == nil},
 		{name: "IntentService", missing: dependencies.IntentService == nil},
 		{name: "ProfileService", missing: dependencies.ProfileService == nil},
 		{name: "CoreAdapter", missing: dependencies.CoreAdapter == nil},
 		{name: "EventSink", missing: dependencies.EventSink == nil},
-		{name: "ProjectFileStore", missing: dependencies.ProjectFileStore == nil},
+		{name: dependencyNameProjectFileStore, missing: dependencies.ProjectFileStore == nil},
 		{name: "BlockedReportRepository", missing: dependencies.BlockedReportRepository == nil},
 		{name: "DeploymentRepository", missing: dependencies.DeploymentRepository == nil},
 		{name: "Clock", missing: dependencies.Clock == nil},
 		{name: "RandomSource", missing: dependencies.RandomSource == nil},
-		{name: "Logger", missing: dependencies.Logger == nil},
+		{name: dependencyNameLogger, missing: dependencies.Logger == nil},
 	}
 	for _, dependency := range requiredDependencies {
 		if dependency.missing {

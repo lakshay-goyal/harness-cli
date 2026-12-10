@@ -185,7 +185,7 @@ func findFirstSchemaEnum(rootSchema map[string]any, node any) []string {
 func collectOpenObjectPaths(node any, path string, openObjectPaths *[]string) {
 	switch typedNode := node.(type) {
 	case map[string]any:
-		if _, hasProperties := typedNode["properties"]; hasProperties && typedNode["additionalProperties"] != false {
+		if _, hasProperties := typedNode["properties"]; hasProperties && !isJSONFalse(typedNode["additionalProperties"]) {
 			*openObjectPaths = append(*openObjectPaths, path)
 		}
 		for key, child := range typedNode {

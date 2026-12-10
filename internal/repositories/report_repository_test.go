@@ -342,7 +342,7 @@ func TestFindLatestReportPathReturnsTheNewestReportPath(t *testing.T) {
 
 		_, err := NewReportRepository(fileStore).FindLatestReportPath()
 
-		if !errors.Is(err, reportProbeError) {
+		if !errors.Is(err, errReportProbe) {
 			t.Errorf("expected the list error, got %v", err)
 		}
 	})
@@ -527,7 +527,7 @@ func TestReportErrorsReportTheirExitAndErrorCodes(t *testing.T) {
 			if testCase.err.Error() != testCase.expectedText {
 				t.Errorf("expected message %q, got %q", testCase.expectedText, testCase.err.Error())
 			}
-			if cause := errors.Unwrap(testCase.err); cause != testCase.expectedCause {
+			if cause := errors.Unwrap(testCase.err); !errors.Is(cause, testCase.expectedCause) {
 				t.Errorf("expected cause %v, got %v", testCase.expectedCause, cause)
 			}
 		})
@@ -588,7 +588,7 @@ func TestSaveReportReturnsTheFreeNameCheckErrorAndWritesNothing(t *testing.T) {
 
 	savedPath, err := NewReportRepository(fileStore).SaveReport(testutil.NewTestVerifyReport())
 
-	if !errors.Is(err, reportProbeError) {
+	if !errors.Is(err, errReportProbe) {
 		t.Errorf("expected the store's probe error, got %q (err %v)", savedPath, err)
 	}
 	reportExpectNoReports(t, memoryStore)
@@ -612,7 +612,7 @@ func TestFindLatestReportReturnsStoreErrorsUnchanged(t *testing.T) {
 
 		report, err := NewReportRepository(reportReadFailingFileStore{MemoryFileStore: memoryStore}).FindLatestReport()
 
-		if !errors.Is(err, reportReadError) || report != nil {
+		if !errors.Is(err, errReportRead) || report != nil {
 			t.Errorf("expected the store's read error and no report, got %+v (err %v)", report, err)
 		}
 	})
@@ -793,8 +793,8 @@ func (store reportBareNameListFileStore) ListFiles(relativeDirectory string) ([]
 	return bareNames, nil
 }
 
-// reportProbeError is the fake failure of every way to check whether a report name is free.
-var reportProbeError = errors.New("could not check the report name")
+// errReportProbe is the fake failure of every way to check whether a report name is free.
+var errReportProbe = errors.New("could not check the report name")
 
 // reportProbeFailingFileStore fails FileExists, ReadFile and ListFiles but still accepts writes.
 type reportProbeFailingFileStore struct {
@@ -802,16 +802,16 @@ type reportProbeFailingFileStore struct {
 }
 
 // FileExists always fails.
-func (reportProbeFailingFileStore) FileExists(string) (bool, error) { return false, reportProbeError }
+func (reportProbeFailingFileStore) FileExists(string) (bool, error) { return false, errReportProbe }
 
 // ReadFile always fails.
-func (reportProbeFailingFileStore) ReadFile(string) ([]byte, error) { return nil, reportProbeError }
+func (reportProbeFailingFileStore) ReadFile(string) ([]byte, error) { return nil, errReportProbe }
 
 // ListFiles always fails.
-func (reportProbeFailingFileStore) ListFiles(string) ([]string, error) { return nil, reportProbeError }
+func (reportProbeFailingFileStore) ListFiles(string) ([]string, error) { return nil, errReportProbe }
 
-// reportReadError is the fake failure of reading a report file.
-var reportReadError = errors.New("could not read the report")
+// errReportRead is the fake failure of reading a report file.
+var errReportRead = errors.New("could not read the report")
 
 // reportReadFailingFileStore lists files normally but fails every read.
 type reportReadFailingFileStore struct {
@@ -819,4 +819,4 @@ type reportReadFailingFileStore struct {
 }
 
 // ReadFile always fails.
-func (reportReadFailingFileStore) ReadFile(string) ([]byte, error) { return nil, reportReadError }
+func (reportReadFailingFileStore) ReadFile(string) ([]byte, error) { return nil, errReportRead }

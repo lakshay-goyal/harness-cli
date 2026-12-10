@@ -125,8 +125,8 @@ func promotionCompareMetric(nodeID string, metricName string, liveValue string, 
 		reason.Detail = fmt.Sprintf("candidate has no value, live %s", liveValue)
 		return reason, true
 	}
-	comparison, comparable := promotionCompareValues(metricName, candidateValue, liveValue)
-	if !comparable {
+	comparison, isComparable := promotionCompareValues(metricName, candidateValue, liveValue)
+	if !isComparable {
 		reason.Rule = models.PromotionRuleMetricNotComparable
 		reason.Detail = fmt.Sprintf("candidate %s, live %s", candidateValue, liveValue)
 		return reason, true

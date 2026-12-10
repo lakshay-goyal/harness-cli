@@ -1,6 +1,7 @@
 package services
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"strings"
@@ -124,9 +125,15 @@ func TestDecideApprovalChangesOnlyPendingEntries(t *testing.T) {
 		requireResult func(t *testing.T, err error)
 	}{
 		{name: "timed out (E30)", decision: models.ApprovalDecision{RunID: deployApprovalRunB, NodeID: "notify", Decision: models.ApprovalStatusApproved, DecidedBy: "cli"},
-			requireResult: func(t *testing.T, err error) { deployRequireAlreadyDecided(t, err, models.ApprovalStatusTimedOut) }},
+			requireResult: func(t *testing.T, err error) {
+				t.Helper()
+				deployRequireAlreadyDecided(t, err, models.ApprovalStatusTimedOut)
+			}},
 		{name: "already approved", decision: models.ApprovalDecision{RunID: deployApprovalRunA, NodeID: "approve_li", Decision: models.ApprovalStatusRejected, DecidedBy: "cli", Reason: "no"},
-			requireResult: func(t *testing.T, err error) { deployRequireAlreadyDecided(t, err, models.ApprovalStatusApproved) }},
+			requireResult: func(t *testing.T, err error) {
+				t.Helper()
+				deployRequireAlreadyDecided(t, err, models.ApprovalStatusApproved)
+			}},
 		{name: "approve at timeout_at (E31)", decision: models.ApprovalDecision{RunID: deployApprovalRunB, NodeID: "publish", Decision: models.ApprovalStatusApproved, DecidedBy: "cli"},
 			requireResult: deployRequireExpired},
 		{name: "missing file", decision: models.ApprovalDecision{RunID: "run-20261128T060000-cccccc", NodeID: "approve", Decision: models.ApprovalStatusApproved, DecidedBy: "cli"},
@@ -146,7 +153,7 @@ func TestDecideApprovalChangesOnlyPendingEntries(t *testing.T) {
 			errorCase.requireResult(t, err)
 			afterA, _ := fileStore.MemoryFileStore.ReadFile("approvals/" + deployApprovalRunA + ".json")
 			afterB, _ := fileStore.MemoryFileStore.ReadFile("approvals/" + deployApprovalRunB + ".json")
-			if string(beforeA) != string(afterA) || string(beforeB) != string(afterB) {
+			if !bytes.Equal(beforeA, afterA) || !bytes.Equal(beforeB, afterB) {
 				t.Errorf("expected the approval files unchanged")
 			}
 		})
@@ -166,7 +173,7 @@ func TestDecideApprovalChangesOnlyPendingEntries(t *testing.T) {
 
 		deployRequireInvalidField(t, err, "node")
 		after, _ := fileStore.MemoryFileStore.ReadFile("approvals/" + deployApprovalRunA + ".json")
-		if string(before) != string(after) {
+		if !bytes.Equal(before, after) {
 			t.Errorf("expected the file unchanged")
 		}
 	})
@@ -177,10 +184,16 @@ func TestDecideApprovalChangesOnlyPendingEntries(t *testing.T) {
 		requireResult func(t *testing.T, err error)
 	}{
 		{name: "one timed-out entry without a node (E30, review F06)", entries: []models.ApprovalEntry{deployDecidedApprovalEntry("approve", models.ApprovalStatusTimedOut)},
-			requireResult: func(t *testing.T, err error) { deployRequireAlreadyDecided(t, err, models.ApprovalStatusTimedOut) }},
+			requireResult: func(t *testing.T, err error) {
+				t.Helper()
+				deployRequireAlreadyDecided(t, err, models.ApprovalStatusTimedOut)
+			}},
 		{name: "only decided entries without a node (review F06)", entries: []models.ApprovalEntry{
 			deployDecidedApprovalEntry("approve", models.ApprovalStatusRejected), deployDecidedApprovalEntry("approve_li", models.ApprovalStatusApproved)},
-			requireResult: func(t *testing.T, err error) { deployRequireAlreadyDecided(t, err, models.ApprovalStatusRejected) }},
+			requireResult: func(t *testing.T, err error) {
+				t.Helper()
+				deployRequireAlreadyDecided(t, err, models.ApprovalStatusRejected)
+			}},
 		{name: "no entries without a node (review F06)", entries: []models.ApprovalEntry{}, requireResult: deployRequireApprovalNotFound},
 	}
 	for _, noNodeCase := range noNodeCases {
@@ -197,7 +210,7 @@ func TestDecideApprovalChangesOnlyPendingEntries(t *testing.T) {
 
 			noNodeCase.requireResult(t, err)
 			after, _ := fileStore.MemoryFileStore.ReadFile("approvals/" + deployApprovalRunA + ".json")
-			if string(before) != string(after) {
+			if !bytes.Equal(before, after) {
 				t.Errorf("expected the file unchanged")
 			}
 		})
@@ -313,13 +326,18 @@ func TestApprovalStorageFailuresReturnTypedErrors(t *testing.T) {
 		expectSavingError bool
 	}{
 		{name: "list fails",
-			fileStore: func(t *testing.T) storage.FileStore { return testutil.FailingFileStore{} },
+			fileStore: func(t *testing.T) storage.FileStore {
+				t.Helper()
+				return testutil.FailingFileStore{}
+			},
 			action: func(approvalService ApprovalService) error {
 				_, err := approvalService.ListPendingApprovals()
 				return err
 			}},
 		{name: "list finds a file it cannot read",
 			fileStore: func(t *testing.T) storage.FileStore {
+				t.Helper()
+
 				return deployUnreadableFileStore{MemoryFileStore: deployApprovalTestStore(t).MemoryFileStore}
 			},
 			action: func(approvalService ApprovalService) error {
@@ -328,6 +346,8 @@ func TestApprovalStorageFailuresReturnTypedErrors(t *testing.T) {
 			}},
 		{name: "decide cannot read the file",
 			fileStore: func(t *testing.T) storage.FileStore {
+				t.Helper()
+
 				return deployUnreadableFileStore{MemoryFileStore: deployApprovalTestStore(t).MemoryFileStore}
 			},
 			action: func(approvalService ApprovalService) error {
@@ -336,6 +356,8 @@ func TestApprovalStorageFailuresReturnTypedErrors(t *testing.T) {
 			}},
 		{name: "decide cannot save the file",
 			fileStore: func(t *testing.T) storage.FileStore {
+				t.Helper()
+
 				return &deployPathFailingFileStore{MemoryFileStore: deployApprovalTestStore(t).MemoryFileStore,
 					failingWritePath: "approvals/" + deployApprovalRunA + ".json"}
 			},
@@ -346,6 +368,8 @@ func TestApprovalStorageFailuresReturnTypedErrors(t *testing.T) {
 			expectSavingError: true},
 		{name: "pending node ids cannot read the file",
 			fileStore: func(t *testing.T) storage.FileStore {
+				t.Helper()
+
 				return deployUnreadableFileStore{MemoryFileStore: deployApprovalTestStore(t).MemoryFileStore}
 			},
 			action: func(approvalService ApprovalService) error {

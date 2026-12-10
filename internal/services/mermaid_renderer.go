@@ -253,7 +253,7 @@ func escapeLabel(text string) string {
 			escaped.WriteRune(character)
 			continue
 		}
-		escaped.WriteString(fmt.Sprintf("#%d;", character))
+		fmt.Fprintf(&escaped, "#%d;", character)
 	}
 	return escaped.String()
 }

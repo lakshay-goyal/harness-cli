@@ -234,10 +234,14 @@ func evalTypeMatches(schemaType string, value any, actualType string) bool {
 	if schemaType == "" || schemaType == actualType {
 		return true
 	}
-	if schemaType != "integer" || actualType != "number" {
+	if schemaType != schemaTypeInteger || actualType != schemaTypeNumber {
 		return false
 	}
-	number, err := value.(json.Number).Float64()
+	jsonNumber, isNumber := value.(json.Number)
+	if !isNumber {
+		return false
+	}
+	number, err := jsonNumber.Float64()
 	return err == nil && number == math.Trunc(number)
 }
 
@@ -245,19 +249,19 @@ func evalTypeMatches(schemaType string, value any, actualType string) bool {
 func evalJSONTypeName(value any) string {
 	switch value.(type) {
 	case nil:
-		return "null"
+		return schemaTypeNull
 	case bool:
-		return "boolean"
+		return schemaTypeBoolean
 	case json.Number:
-		return "number"
+		return schemaTypeNumber
 	case string:
-		return "string"
+		return schemaTypeString
 	case []any:
-		return "array"
+		return schemaTypeArray
 	case map[string]any:
-		return "object"
+		return schemaTypeObject
 	}
-	return "unknown"
+	return unknownValueText
 }
 
 // evalJoinPath adds a field name to a path ("" + "text" = "text", "row" + "text" = "row.text").

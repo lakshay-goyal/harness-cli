@@ -185,6 +185,8 @@ func decodeVariantFile(path string, data []byte, target any) error {
 }
 
 // checkVariantFileVersion accepts only the schema_version this forge writes.
+//
+//nolint:unparam // every caller passes its own file's current schema version constant; they are equal today but change one at a time
 func checkVariantFileVersion(path string, version int, supportedVersion int) error {
 	if version == supportedVersion {
 		return nil

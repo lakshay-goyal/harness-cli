@@ -179,30 +179,19 @@ func (service *gapService) runGapAnalysis(ctx context.Context) (GapAnalysis, err
 		return GapAnalysis{}, service.blockResearchForGaps(gapBlockReasonNoClaims, err)
 	}
 	// 3. Read what the user asked for.
-	intent, err := service.dependencies.IntentService.GetIntent()
-	if err != nil {
-		return GapAnalysis{}, service.logGapFailure("loading the intent for the gap analysis failed", err)
-	}
-	// 4. Ask the researcher once, with the request and the claims as data only.
-	prompt, err := buildGapAnalysisPrompt(intent, verifiedClaims)
-	if err != nil {
-		return GapAnalysis{}, service.logGapFailure("building the gap prompt failed", err)
-	}
-	request, err := service.buildGapRunRequest(prompt)
+	intent, request, err := service.prepareGapRequest(verifiedClaims)
 	if err != nil {
 		return GapAnalysis{}, err
 	}
+	// 4. Ask the researcher once, with the request and the claims as data only.
 	structuredOutput, err := service.runGapAnalysisCall(ctx, request)
 	if err != nil {
 		return GapAnalysis{}, err
 	}
 	// 5. Check the answer against every rule of the output schema.
-	proposal, err := decodeGapProposal(structuredOutput)
+	proposal, err := service.decodeAndCheckGapProposal(structuredOutput)
 	if err != nil {
-		return GapAnalysis{}, service.logGapFailure("the gap output cannot be decoded", err)
-	}
-	if err := checkGapProposal(proposal); err != nil {
-		return GapAnalysis{}, service.logGapFailure("the gap output breaks a schema rule", err)
+		return GapAnalysis{}, err
 	}
 	// 6. Keep only citations of verified claims; a reference with no step left is useless.
 	filteredProposal, droppedCitations := filterGapCitations(proposal, verifiedClaims)
@@ -214,11 +203,8 @@ func (service *gapService) runGapAnalysis(ctx context.Context) (GapAnalysis, err
 	reference, gapList := toGapModels(filteredProposal)
 	citedClaims := selectCitedGapClaims(verifiedClaims, reference, gapList)
 	// 8. Keep the saved analysis, then say so in the audit log first when a refresh throws decisions away.
-	previousAnalysis, err := service.loadPreviousGapAnalysis()
+	previousAnalysis, err := service.loadPreviousAndAuditRefresh()
 	if err != nil {
-		return GapAnalysis{}, err
-	}
-	if err := service.auditGapRefresh(previousAnalysis.Gaps); err != nil {
 		return GapAnalysis{}, err
 	}
 	// 9. Save reference.json, then brief.md, then gaps.json (last, so a missing gaps.json means "not analysed").
@@ -229,6 +215,47 @@ func (service *gapService) runGapAnalysis(ctx context.Context) (GapAnalysis, err
 	}
 	service.logGapAnalysisSaved(request.RunID, reference, gapList)
 	return GapAnalysis{Reference: reference, Gaps: gapList, Claims: citedClaims, Analyzed: true}, nil
+}
+
+// prepareGapRequest reads the intent, builds the prompt and makes the run request of the researcher.
+func (service *gapService) prepareGapRequest(verifiedClaims []models.Claim) (*models.IntentContract, adapters.AgentRunRequest, error) {
+	intent, err := service.dependencies.IntentService.GetIntent()
+	if err != nil {
+		return nil, adapters.AgentRunRequest{}, service.logGapFailure("loading the intent for the gap analysis failed", err)
+	}
+	prompt, err := buildGapAnalysisPrompt(intent, verifiedClaims)
+	if err != nil {
+		return nil, adapters.AgentRunRequest{}, service.logGapFailure("building the gap prompt failed", err)
+	}
+	request, err := service.buildGapRunRequest(prompt)
+	if err != nil {
+		return nil, adapters.AgentRunRequest{}, err
+	}
+	return intent, request, nil
+}
+
+// decodeAndCheckGapProposal decodes the researcher's answer and checks it against every rule of the output schema.
+func (service *gapService) decodeAndCheckGapProposal(structuredOutput json.RawMessage) (gapProposal, error) {
+	proposal, err := decodeGapProposal(structuredOutput)
+	if err != nil {
+		return gapProposal{}, service.logGapFailure("the gap output cannot be decoded", err)
+	}
+	if err := checkGapProposal(proposal); err != nil {
+		return gapProposal{}, service.logGapFailure("the gap output breaks a schema rule", err)
+	}
+	return proposal, nil
+}
+
+// loadPreviousAndAuditRefresh loads the saved analysis, then audits a refresh that throws decisions away.
+func (service *gapService) loadPreviousAndAuditRefresh() (GapAnalysis, error) {
+	previousAnalysis, err := service.loadPreviousGapAnalysis()
+	if err != nil {
+		return GapAnalysis{}, err
+	}
+	if err := service.auditGapRefresh(previousAnalysis.Gaps); err != nil {
+		return GapAnalysis{}, err
+	}
+	return previousAnalysis, nil
 }
 
 // findSavedGaps loads gaps.json. found is false when the file does not exist yet.

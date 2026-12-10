@@ -39,10 +39,10 @@ func HeadlineMetrics(headline models.ScorecardHeadline) []ShipRuleMetric {
 		shipRuleRateMetric("verified_rate", models.MetricDirectionHigherIsBetter, headline.VerifiedRate),
 		shipRuleRateMetric("oracle_success_rate", models.MetricDirectionHigherIsBetter, headline.OracleSuccessRate),
 		shipRuleRateMetric("latency_target_met_rate", models.MetricDirectionHigherIsBetter, headline.LatencyTargetMetRate),
-		shipRuleNumberMetric("total_cost_usd", models.MetricDirectionLowerIsBetter, headline.TotalCostUSD),
-		shipRuleNumberMetric("mean_cost_usd", models.MetricDirectionLowerIsBetter, headline.MeanCostUSD),
-		shipRuleNumberMetric("mean_wall_minutes", models.MetricDirectionLowerIsBetter, headline.MeanWallMinutes),
-		shipRuleNumberMetric("max_wall_minutes", models.MetricDirectionLowerIsBetter, headline.MaxWallMinutes),
+		shipRuleNumberMetric("total_cost_usd", headline.TotalCostUSD),
+		shipRuleNumberMetric("mean_cost_usd", headline.MeanCostUSD),
+		shipRuleNumberMetric("mean_wall_minutes", headline.MeanWallMinutes),
+		shipRuleNumberMetric("max_wall_minutes", headline.MaxWallMinutes),
 	}
 }
 
@@ -72,9 +72,9 @@ func shipRuleRateMetric(name string, direction string, rate models.ScorecardRate
 	return ShipRuleMetric{Name: name, Direction: direction, Available: true, Value: *rate.Value}
 }
 
-// shipRuleNumberMetric turns a plain S66 number (cost, wall time) into a metric; it is always available.
-func shipRuleNumberMetric(name string, direction string, value float64) ShipRuleMetric {
-	return ShipRuleMetric{Name: name, Direction: direction, Available: true, Value: value}
+// shipRuleNumberMetric turns a plain S66 number (cost, wall time) into a lower-is-better metric; it is always available.
+func shipRuleNumberMetric(name string, value float64) ShipRuleMetric {
+	return ShipRuleMetric{Name: name, Direction: models.MetricDirectionLowerIsBetter, Available: true, Value: value}
 }
 
 // compareShipRuleMetric applies the case table to one metric; the first matching case wins.

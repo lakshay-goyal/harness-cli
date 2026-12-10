@@ -128,7 +128,7 @@ func TestNewCostServiceRejectsInvalidPriceTables(t *testing.T) {
 
 			service, err := NewCostService(costTestMarshal(t, priceTable), testutil.FixedClock())
 
-			costTestRequireInvalidTable(t, service, err, testCase.expectedReason)
+			_ = costTestRequireInvalidTable(t, service, err, testCase.expectedReason)
 		})
 	}
 }
@@ -158,7 +158,7 @@ func TestNewCostServiceDecodesThePriceJSONStrictly(t *testing.T) {
 		t.Run(badInput.name, func(t *testing.T) {
 			service, err := NewCostService(badInput.data, testutil.FixedClock())
 
-			costTestRequireInvalidTable(t, service, err, "")
+			_ = costTestRequireInvalidTable(t, service, err, "")
 		})
 	}
 
@@ -191,7 +191,7 @@ func TestNewCostServiceReportsTheFirstBrokenRule(t *testing.T) {
 
 	service, err := NewCostService(costTestMarshal(t, priceTable), testutil.FixedClock())
 
-	costTestRequireInvalidTable(t, service, err, "source is empty")
+	_ = costTestRequireInvalidTable(t, service, err, "source is empty")
 	var invalidTable *apperrors.ErrPricingTableInvalid
 	errors.As(err, &invalidTable)
 	if strings.Contains(invalidTable.Reason, "default_model") {

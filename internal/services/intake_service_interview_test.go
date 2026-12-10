@@ -559,38 +559,52 @@ func TestFillStructuredFieldsFromAssumptions(t *testing.T) {
 		check   func(t *testing.T, intent *models.IntentContract)
 	}{
 		{name: "budget with dollar sign and per month", answers: map[string]string{"budget": "$20 per month"}, check: func(t *testing.T, intent *models.IntentContract) {
+			t.Helper()
+
 			if intent.Budget.LLMUSDPerMonth != 20 {
 				t.Errorf("expected budget 20, got %v", intent.Budget.LLMUSDPerMonth)
 			}
 		}},
 		{name: "inputs none in any case", answers: map[string]string{"inputs": "NONE"}, check: func(t *testing.T, intent *models.IntentContract) {
+			t.Helper()
+
 			if intent.Inputs != nil {
 				t.Errorf("expected no inputs, got %+v", intent.Inputs)
 			}
 		}},
 		{name: "inputs named source", answers: map[string]string{"inputs": "my content sheet"}, check: func(t *testing.T, intent *models.IntentContract) {
+			t.Helper()
+
 			if !reflect.DeepEqual(intent.Inputs, []models.NamedSource{{Name: "source", Value: "my content sheet"}}) {
 				t.Errorf("expected one source input, got %+v", intent.Inputs)
 			}
 		}},
 		{name: "outputs destination", answers: map[string]string{}, check: func(t *testing.T, intent *models.IntentContract) {
+			t.Helper()
+
 			if !reflect.DeepEqual(intent.Outputs, []models.NamedSource{{Name: "destination", Value: "x.com/me"}}) {
 				t.Errorf("expected one destination output, got %+v", intent.Outputs)
 			}
 		}},
 		{name: "irreversible actions split and financial marked", answers: map[string]string{"irreversible_actions": "send email; pay invoice"}, check: func(t *testing.T, intent *models.IntentContract) {
+			t.Helper()
+
 			expected := []models.IrreversibleAction{{Action: "send email"}, {Action: "pay invoice", Financial: true}}
 			if !reflect.DeepEqual(intent.IrreversibleActions, expected) {
 				t.Errorf("expected %+v, got %+v", expected, intent.IrreversibleActions)
 			}
 		}},
 		{name: "commas, blanks and fail-closed financial words", answers: map[string]string{"irreversible_actions": "upload payload, , delete files;"}, check: func(t *testing.T, intent *models.IntentContract) {
+			t.Helper()
+
 			expected := []models.IrreversibleAction{{Action: "upload payload", Financial: true}, {Action: "delete files"}}
 			if !reflect.DeepEqual(intent.IrreversibleActions, expected) {
 				t.Errorf("expected %+v, got %+v", expected, intent.IrreversibleActions)
 			}
 		}},
 		{name: "no failure_notify gets the forge status default", answers: map[string]string{}, check: func(t *testing.T, intent *models.IntentContract) {
+			t.Helper()
+
 			expected := models.FailurePolicy{Notify: "forge status", On: []string{"run_failed"}}
 			if !reflect.DeepEqual(intent.FailurePolicy, expected) {
 				t.Errorf("expected %+v, got %+v", expected, intent.FailurePolicy)

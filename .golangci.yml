@@ -1,27 +1,323 @@
-# golangci-lint v2 config. These limits keep the code simple to read.
+# golangci-lint v2 config: strict. Every rule here enforces something AGENTS.md or
+# .claude/rules/simple-code.md already says, so a reviewer never has to check it by hand.
+# Run it with `make lint`. The pinned linter version lives in the Makefile (GOLANGCI_LINT_VERSION).
 version: "2"
 
+run:
+  # Lint the end-to-end tests too; they sit behind the e2e build tag.
+  build-tags: [e2e]
+  tests: true
+
+issues:
+  # Show every problem, never a sample.
+  max-issues-per-linter: 0
+  max-same-issues: 0
+
 linters:
-  default: standard        # errcheck, govet, ineffassign, staticcheck, unused
+  default: none
   enable:
-    - gocyclo              # functions must stay simple
-    - funlen               # functions must stay short
-    - nestif               # no deep if-nesting
+    # --- Correctness: bugs and unhandled errors ("Never ignore an error") ---
+    - errcheck
+    - govet
+    - staticcheck
+    - ineffassign
+    - unused
+    - bodyclose          # an HTTP response body is always closed
+    - noctx              # outbound HTTP and exec calls carry a context
+    - contextcheck
+    - containedctx       # a context is passed, never stored in a struct
+    - durationcheck
+    - errchkjson
+    - errorlint          # errors.Is / errors.As, never == or a type switch on a wrapped error
+    - nilerr             # never return nil after checking err != nil
+    - forcetypeassert
+    - exhaustive         # a switch on an enum names every value
+    - makezero
+    - reassign
+    - copyloopvar
+    - gosec
+    - musttag            # structs written as JSON carry json tags
+    - unparam
+    - wastedassign
+    - asciicheck
+    - bidichk
+
+    # --- Simple code: size and nesting limits from simple-code.md ---
+    - funlen
+    - gocyclo
+    - gocognit
+    - nestif
+    - nakedret
+    - maintidx
+
+    # --- Repo rules (layers, banned constructs) ---
+    - depguard           # only the standard library, Cobra and yaml.v3 (repositories); layer boundaries
+    - forbidigo          # no panic, no fmt.Errorf domain errors outside apperrors
+    - gochecknoinits     # no init()
+    - nolintlint         # every //nolint names its linter and says why
+
+    # --- Style and readability ---
+    - revive
     - misspell
-    - revive               # naming and doc-comment style
+    - dupword
+    - goconst
+    - unconvert
+    - usestdlibvars
+    - predeclared
+    - whitespace
+    - sloglint           # one consistent slog style
+    - thelper            # test helpers call t.Helper()
+    - usetesting         # t.TempDir / t.Context in tests
+    - gocritic
+
   settings:
+    errcheck:
+      check-type-assertions: false   # forcetypeassert covers this in production code
+      check-blank: false
+      # Printing to a command's writer is the one place where a failed write cannot be
+      # reported anywhere better, so these are allowed to go unchecked.
+      exclude-functions:
+        - fmt.Fprint
+        - fmt.Fprintf
+        - fmt.Fprintln
+        - (io.Writer).Write
+        - (*strings.Builder).WriteString
+        - (*strings.Builder).WriteByte
+        - (*strings.Builder).WriteRune
+        - (*bytes.Buffer).WriteString
+        - (*bytes.Buffer).Write
+
+    staticcheck:
+      checks:
+        - all
+        - -ST1000          # package comments: revive's package-comments covers this
+        - -ST1003          # naming: revive's var-naming covers this
+        - -QF1008          # `store.MemoryFileStore.ReadFile` is deliberate when a wrapper overrides ReadFile
+
+    govet:
+      enable-all: true
+      disable:
+        - fieldalignment   # field order follows readability, not memory layout
+        - shadow           # `err` re-use in early-return style is intended
+
+    funlen:
+      lines: 60            # a feature function may reach about 60 lines
+      statements: 40
+      ignore-comments: true
+
     gocyclo:
       min-complexity: 10
-    funlen:
-      lines: 60
-      statements: 40
+    gocognit:
+      min-complexity: 15
     nestif:
       min-complexity: 4
+    nakedret:
+      max-func-lines: 0    # no naked returns at all
+    maintidx:
+      under: 20
+
+    exhaustive:
+      default-signifies-exhaustive: true
+
+    gosec:
+      excludes:
+        - G304             # reading a file from a variable path is what a CLI does
+        - G204             # starting a sidecar subprocess from config is by design (ADR 0004)
+        - G101             # names like "secret_ref" are not credentials; L0 lint rule secrets_rule scans for real ones
+        - G301             # project folders are 0755 so the user's other tools can read them
+        - G302             # project files are 0644 for the same reason
+        - G306
+
+    goconst:
+      min-len: 3
+      min-occurrences: 4
+      ignore-string-values: ["^\\s*$"]
+
+    depguard:
+      rules:
+        dependencies:
+          # ADR 0002 / 0003: standard library, Cobra and yaml.v3 only.
+          files: ["$all"]
+          allow:
+            - $gostd
+            - harness_cli
+            - github.com/spf13/cobra
+            - gopkg.in/yaml.v3
+        yaml-in-repositories-only:
+          files: ["$all", "!**/internal/repositories/**", "!**/internal/assets/**"]
+          deny:
+            - pkg: gopkg.in/yaml.v3
+              desc: "yaml.v3 is used in repositories only (ADR 0003)"
+        cobra-in-cli-only:
+          files: ["$all", "!**/internal/cli/**", "!**/cmd/**", "!**/tests/**"]
+          deny:
+            - pkg: github.com/spf13/cobra
+              desc: "Cobra belongs in internal/cli only"
+        no-logging-in-repositories:
+          files: ["**/internal/repositories/**", "!$test"]
+          deny:
+            - pkg: log
+              desc: "never log in a repository"
+            - pkg: log/slog
+              desc: "never log in a repository"
+            - pkg: harness_cli/internal/logger
+              desc: "never log in a repository"
+        models-are-plain-data:
+          files: ["**/internal/models/**", "**/internal/dtos/**", "!$test"]
+          deny:
+            - pkg: harness_cli/internal/
+              desc: "models and DTOs are plain structs with no internal imports"
+            - pkg: os
+              desc: "models and DTOs do no I/O"
+        pure-packages-do-no-io:
+          files:
+            - "**/internal/cron/**"
+            - "**/internal/mappers/**"
+            - "**/internal/requests/**"
+            - "**/internal/validators/**"
+            - "!$test"
+          deny:
+            - pkg: os
+              desc: "this layer is pure: no I/O"
+            - pkg: net
+              desc: "this layer is pure: no I/O"
+            - pkg: harness_cli/internal/storage
+              desc: "this layer is pure: no I/O"
+            - pkg: harness_cli/internal/repositories
+              desc: "this layer is pure: no I/O"
+            - pkg: harness_cli/internal/services
+              desc: "lower layers never call services"
+        commands-call-services:
+          files: ["**/internal/cli/**", "!$test"]
+          deny:
+            - pkg: harness_cli/internal/repositories
+              desc: "a command receives service interfaces, never a repository"
+            - pkg: harness_cli/internal/storage
+              desc: "a command receives service interfaces, never storage"
+        storage-has-no-domain:
+          files: ["**/internal/storage/**", "**/internal/sidecar/**", "!$test"]
+          deny:
+            - pkg: harness_cli/internal/models
+              desc: "storage and the sidecar client carry no domain knowledge"
+            - pkg: harness_cli/internal/services
+              desc: "storage and the sidecar client carry no domain knowledge"
+            - pkg: harness_cli/internal/repositories
+              desc: "storage and the sidecar client carry no domain knowledge"
+
+    forbidigo:
+      analyze-types: true
+      forbid:
+        - pattern: ^panic$
+          msg: "return an error instead of panicking (simple-code.md)"
+        - pattern: ^fmt\.Errorf$
+          msg: "add a typed error in internal/apperrors instead (AGENTS.md §9)"
+        - pattern: ^os\.Exit$
+          msg: "only cmd/forge/main.go exits the process"
+
+    revive:
+      enable-all-rules: false
+      rules:
+        - name: exported
+          arguments: ["disableStutteringCheck"]
+        - name: package-comments
+        - name: blank-imports
+        - name: context-as-argument
+        - name: context-keys-type
+        - name: dot-imports
+        - name: error-return
+        - name: error-strings
+        - name: error-naming
+        - name: errorf
+        - name: increment-decrement
+        - name: var-declaration
+        - name: var-naming
+        - name: range
+        - name: receiver-naming
+        - name: time-naming
+        - name: indent-error-flow
+        - name: superfluous-else
+        - name: early-return
+        - name: unreachable-code
+        - name: redefines-builtin-id
+        - name: unexported-return
+        - name: empty-block
+        - name: defer
+        - name: identical-branches
+        - name: unconditional-recursion
+        - name: useless-break
+        - name: modifies-value-receiver
+        - name: bool-literal-in-expr
+        - name: constant-logical-expr
+        - name: deep-exit
+        - name: datarace
+        - name: struct-tag
+        - name: atomic
+        - name: waitgroup-by-value
+        - name: use-any
+
+    gocritic:
+      enabled-tags: [diagnostic, style, performance]
+      disabled-checks:
+        - hugeParam        # pass-by-value structs keep the code obvious
+        - rangeValCopy
+        - unnamedResult
+        - whyNoLint        # nolintlint already enforces this
+        - commentedOutCode
+        - paramTypeCombine # `a string, b string` is the clearer form
+        - regexpSimplify   # `[0-9]` reads clearer to a newcomer than `\d`
+
+    sloglint:
+      kv-only: true
+      no-global: ""
+      context: ""
+      key-naming-case: snake
+
+    nolintlint:
+      require-explanation: true
+      require-specific: true
+      allow-unused: false
+
+    misspell:
+      # The repo writes British English ("behaviour", "cancelled"), so no locale is forced.
+      mode: default
+
   exclusions:
+    generated: strict
+    presets: [std-error-handling]
     rules:
+      # Table-driven tests and scripted fakes are long and branchy on purpose.
       - path: _test\.go
-        linters: [funlen]
+        linters: [funlen, gocyclo, gocognit, maintidx, goconst, dupword, forcetypeassert, gosec, containedctx, unparam, nestif]
+      - path: tests/e2e/
+        linters: [funlen, gocyclo, gocognit, maintidx, goconst, gosec, nestif]
+      # Tests feed dangerous Unicode on purpose to prove the prompter escapes it, and
+      # re-exec the test binary as a helper process that must call os.Exit.
+      - path: _test\.go
+        linters: [bidichk]
+      - path: _test\.go
+        text: "deep-exit"
+        linters: [revive]
+      # Test code may panic and build ad-hoc errors; production code may not.
+      - path: (_test\.go|internal/testutil/)
+        linters: [forbidigo]
+      # main is the one place allowed to exit.
+      - path: cmd/forge/main\.go
+        text: "os.Exit"
+        linters: [forbidigo, revive]
+      # ExitCode and ErrorCode are documented once, on the ExitCoder and ErrorCoder
+      # interfaces in error_interfaces.go; repeating that on 400 error types adds nothing.
+      - path: internal/apperrors/
+        text: "exported method \\w+\\.(ExitCode|ErrorCode) should have comment"
+        linters: [revive]
+      # Typed errors are built with fmt.Errorf inside their own home.
+      - path: internal/apperrors/
+        text: "fmt.Errorf"
+        linters: [forbidigo]
 
 formatters:
   enable:
     - gofmt
+    - goimports
+  settings:
+    goimports:
+      local-prefixes: [harness_cli]

@@ -692,6 +692,8 @@ func TestJudgeSimulationReportsMissingCorruptAndIncompleteSimulations(t *testing
 		{
 			name: "aborted summary", summaryStatus: models.SimulationStatusAborted, expectedExitCode: apperrors.ExitCodeGateNotPassed,
 			checkError: func(t *testing.T, err error) {
+				t.Helper()
+
 				var notCompletedError *apperrors.ErrSimulationNotCompleted
 				if !errors.As(err, &notCompletedError) {
 					t.Fatalf("expected ErrSimulationNotCompleted, got %v", err)
@@ -704,6 +706,8 @@ func TestJudgeSimulationReportsMissingCorruptAndIncompleteSimulations(t *testing
 		{
 			name: "blank status", summaryStatus: "", expectedExitCode: apperrors.ExitCodeGateNotPassed,
 			checkError: func(t *testing.T, err error) {
+				t.Helper()
+
 				var notCompletedError *apperrors.ErrSimulationNotCompleted
 				if !errors.As(err, &notCompletedError) {
 					t.Fatalf("expected ErrSimulationNotCompleted, got %v", err)
@@ -713,6 +717,8 @@ func TestJudgeSimulationReportsMissingCorruptAndIncompleteSimulations(t *testing
 		{
 			name: "unknown status running", summaryStatus: "running", expectedExitCode: apperrors.ExitCodeGateNotPassed,
 			checkError: func(t *testing.T, err error) {
+				t.Helper()
+
 				var notCompletedError *apperrors.ErrSimulationNotCompleted
 				if !errors.As(err, &notCompletedError) {
 					t.Fatalf("expected ErrSimulationNotCompleted, got %v", err)
@@ -722,6 +728,8 @@ func TestJudgeSimulationReportsMissingCorruptAndIncompleteSimulations(t *testing
 		{
 			name: "summary of another run", summaryStatus: models.SimulationStatusCompleted, summaryRunID: "run-20261201T000000-ffffff", expectedExitCode: apperrors.ExitCodeInternalError,
 			checkError: func(t *testing.T, err error) {
+				t.Helper()
+
 				var unreadableError *apperrors.ErrSimulationOutputUnreadable
 				if !errors.As(err, &unreadableError) {
 					t.Fatalf("expected ErrSimulationOutputUnreadable, got %v", err)
@@ -735,6 +743,8 @@ func TestJudgeSimulationReportsMissingCorruptAndIncompleteSimulations(t *testing
 		{
 			name: "summary schema version 2", summaryOverride: `{"schema_version":2,"run_id":"` + holisticTestRunID + `","status":"completed"}`, expectedExitCode: apperrors.ExitCodeInternalError,
 			checkError: func(t *testing.T, err error) {
+				t.Helper()
+
 				var unreadableError *apperrors.ErrSimulationOutputUnreadable
 				if !errors.As(err, &unreadableError) {
 					t.Fatalf("expected ErrSimulationOutputUnreadable, got %v", err)
@@ -747,6 +757,8 @@ func TestJudgeSimulationReportsMissingCorruptAndIncompleteSimulations(t *testing
 		{
 			name: "summary missing", summaryOverride: "-", expectedExitCode: apperrors.ExitCodeNotFound,
 			checkError: func(t *testing.T, err error) {
+				t.Helper()
+
 				var notFoundError *apperrors.ErrSimulationOutputNotFound
 				if !errors.As(err, &notFoundError) {
 					t.Fatalf("expected ErrSimulationOutputNotFound, got %v", err)
@@ -759,30 +771,40 @@ func TestJudgeSimulationReportsMissingCorruptAndIncompleteSimulations(t *testing
 		{
 			name: "ledger line 3 is an array", summaryStatus: models.SimulationStatusCompleted, ledgerLines: []string{holisticLedgerLine(1), holisticLedgerLine(2), "[1]"}, expectedExitCode: apperrors.ExitCodeInternalError,
 			checkError: func(t *testing.T, err error) {
+				t.Helper()
+
 				holisticExpectUnreadableLine(t, err, models.SimulationLedgerFileName, 3)
 			},
 		},
 		{
 			name: "blank line between ledger objects", summaryStatus: models.SimulationStatusCompleted, ledgerLines: []string{holisticLedgerLine(1), "", holisticLedgerLine(3)}, expectedExitCode: apperrors.ExitCodeInternalError,
 			checkError: func(t *testing.T, err error) {
+				t.Helper()
+
 				holisticExpectUnreadableLine(t, err, models.SimulationLedgerFileName, 2)
 			},
 		},
 		{
 			name: "truncated last ledger line", summaryStatus: models.SimulationStatusCompleted, ledgerLines: []string{holisticLedgerLine(1), `{"schema_version":1,"at"`}, expectedExitCode: apperrors.ExitCodeInternalError,
 			checkError: func(t *testing.T, err error) {
+				t.Helper()
+
 				holisticExpectUnreadableLine(t, err, models.SimulationLedgerFileName, 2)
 			},
 		},
 		{
 			name: "corrupt transcript line 1", summaryStatus: models.SimulationStatusCompleted, transcriptLines: []string{`{bad`}, expectedExitCode: apperrors.ExitCodeInternalError,
 			checkError: func(t *testing.T, err error) {
+				t.Helper()
+
 				holisticExpectUnreadableLine(t, err, models.SimulationTranscriptFileName, 1)
 			},
 		},
 		{
 			name: "unreadable ledger file", summaryStatus: models.SimulationStatusCompleted, failingReadPath: holisticTestSimulationFolder + models.SimulationLedgerFileName, expectedExitCode: apperrors.ExitCodeInternalError,
 			checkError: func(t *testing.T, err error) {
+				t.Helper()
+
 				var loadingError *apperrors.ErrLoadingSimulationOutput
 				if !errors.As(err, &loadingError) {
 					t.Fatalf("expected ErrLoadingSimulationOutput, got %v", err)
@@ -960,6 +982,8 @@ func TestJudgeSimulationRetriesInfraFailuresThenReportsErrorInfra(t *testing.T) 
 		{
 			name: "timed out then a valid verdict",
 			answers: func(t *testing.T) []holisticJudgeAnswer {
+				t.Helper()
+
 				return []holisticJudgeAnswer{holisticErrorAnswer(apperrors.NewErrJudgeTimedOut("codex", 10*time.Minute)), holisticVerdictAnswer(holisticAllPassVerdict(t))}
 			},
 			expectedAttempts: 2, expectedStatus: models.CheckStatusPass, minimumWarnings: 1,
@@ -967,6 +991,8 @@ func TestJudgeSimulationRetriesInfraFailuresThenReportsErrorInfra(t *testing.T) 
 		{
 			name: "preparing the judge failed then a valid verdict",
 			answers: func(t *testing.T) []holisticJudgeAnswer {
+				t.Helper()
+
 				return []holisticJudgeAnswer{holisticErrorAnswer(apperrors.NewErrPreparingJudge(testutil.ErrDiskFull)), holisticVerdictAnswer(holisticAllPassVerdict(t))}
 			},
 			expectedAttempts: 2, expectedStatus: models.CheckStatusPass, minimumWarnings: 1,
@@ -974,6 +1000,8 @@ func TestJudgeSimulationRetriesInfraFailuresThenReportsErrorInfra(t *testing.T) 
 		{
 			name: "judge failed three times",
 			answers: func(t *testing.T) []holisticJudgeAnswer {
+				t.Helper()
+
 				return []holisticJudgeAnswer{holisticErrorAnswer(judgeFailed), holisticErrorAnswer(judgeFailed), holisticErrorAnswer(judgeFailed), holisticVerdictAnswer(holisticAllPassVerdict(t))}
 			},
 			expectedAttempts: 3, expectedStatus: models.CheckStatusErrorInfra, expectedErrorText: judgeFailed.Error(), minimumWarnings: 2,
@@ -981,6 +1009,8 @@ func TestJudgeSimulationRetriesInfraFailuresThenReportsErrorInfra(t *testing.T) 
 		{
 			name: "wrapped timeout three times",
 			answers: func(t *testing.T) []holisticJudgeAnswer {
+				t.Helper()
+
 				wrapped := fmt.Errorf("asking the judge: %w", apperrors.NewErrJudgeTimedOut("codex", time.Minute))
 				return []holisticJudgeAnswer{holisticErrorAnswer(wrapped), holisticErrorAnswer(wrapped), holisticErrorAnswer(wrapped)}
 			},
@@ -989,6 +1019,8 @@ func TestJudgeSimulationRetriesInfraFailuresThenReportsErrorInfra(t *testing.T) 
 		{
 			name: "verdict invalid error three times",
 			answers: func(t *testing.T) []holisticJudgeAnswer {
+				t.Helper()
+
 				invalid := apperrors.NewErrJudgeVerdictInvalid("codex", "not JSON")
 				return []holisticJudgeAnswer{holisticErrorAnswer(invalid), holisticErrorAnswer(invalid), holisticErrorAnswer(invalid)}
 			},
@@ -997,6 +1029,8 @@ func TestJudgeSimulationRetriesInfraFailuresThenReportsErrorInfra(t *testing.T) 
 		{
 			name: "three invalid verdicts",
 			answers: func(t *testing.T) []holisticJudgeAnswer {
+				t.Helper()
+
 				return []holisticJudgeAnswer{holisticVerdictAnswer(missingSC2), holisticVerdictAnswer(repeatsSC1), holisticVerdictAnswer(namesSC9), holisticVerdictAnswer(holisticAllPassVerdict(t))}
 			},
 			expectedAttempts: 3, expectedStatus: models.CheckStatusErrorInfra, minimumWarnings: 2,
@@ -1004,6 +1038,8 @@ func TestJudgeSimulationRetriesInfraFailuresThenReportsErrorInfra(t *testing.T) 
 		{
 			name: "score key, blank evidence on fail and unknown output id are invalid too",
 			answers: func(t *testing.T) []holisticJudgeAnswer {
+				t.Helper()
+
 				return []holisticJudgeAnswer{holisticVerdictAnswer(scoreKey), holisticVerdictAnswer(blankEvidenceOnFail), holisticVerdictAnswer(unknownOutput)}
 			},
 			expectedAttempts: 3, expectedStatus: models.CheckStatusErrorInfra, minimumWarnings: 2,
@@ -1011,6 +1047,8 @@ func TestJudgeSimulationRetriesInfraFailuresThenReportsErrorInfra(t *testing.T) 
 		{
 			name: "no judge available is not retried",
 			answers: func(t *testing.T) []holisticJudgeAnswer {
+				t.Helper()
+
 				noJudge := apperrors.NewErrNoJudgeAvailable("codex is not on PATH", "the core is not configured")
 				return []holisticJudgeAnswer{holisticErrorAnswer(noJudge), holisticVerdictAnswer(holisticAllPassVerdict(t))}
 			},
@@ -1020,6 +1058,8 @@ func TestJudgeSimulationRetriesInfraFailuresThenReportsErrorInfra(t *testing.T) 
 		{
 			name: "judge unavailable is not retried",
 			answers: func(t *testing.T) []holisticJudgeAnswer {
+				t.Helper()
+
 				unavailable := apperrors.NewErrJudgeUnavailable("codex", "not on PATH", nil)
 				return []holisticJudgeAnswer{holisticErrorAnswer(unavailable), holisticVerdictAnswer(holisticAllPassVerdict(t))}
 			},
@@ -1416,9 +1456,13 @@ func TestJudgeSimulationReturnsSavingErrorWhenTheRecordCannotBeWritten(t *testin
 		answers func(t *testing.T) []holisticJudgeAnswer
 	}{
 		{"after a valid verdict", func(t *testing.T) []holisticJudgeAnswer {
+			t.Helper()
+
 			return []holisticJudgeAnswer{holisticVerdictAnswer(holisticAllPassVerdict(t))}
 		}},
 		{"after error_infra", func(t *testing.T) []holisticJudgeAnswer {
+			t.Helper()
+
 			judgeFailed := apperrors.NewErrJudgeFailed("codex", 2, "boom")
 			return []holisticJudgeAnswer{holisticErrorAnswer(judgeFailed), holisticErrorAnswer(judgeFailed), holisticErrorAnswer(judgeFailed)}
 		}},
@@ -1584,6 +1628,8 @@ func TestJudgeSimulationPassesIntentAndGapErrorsThrough(t *testing.T) {
 		{
 			name: "intent missing",
 			prepare: func(t *testing.T, memoryStore *storage.MemoryFileStore) storage.FileStore {
+				t.Helper()
+
 				if err := memoryStore.DeleteFile("intent.yaml"); err != nil {
 					t.Fatalf("could not delete the intent: %v", err)
 				}
@@ -1591,6 +1637,8 @@ func TestJudgeSimulationPassesIntentAndGapErrorsThrough(t *testing.T) {
 			},
 			expectedExitCode: apperrors.ExitCodeNotFound,
 			checkError: func(t *testing.T, err error) {
+				t.Helper()
+
 				var notFoundError *apperrors.ErrIntentNotFound
 				if !errors.As(err, &notFoundError) {
 					t.Fatalf("expected ErrIntentNotFound, got %v", err)
@@ -1600,11 +1648,15 @@ func TestJudgeSimulationPassesIntentAndGapErrorsThrough(t *testing.T) {
 		{
 			name: "intent malformed",
 			prepare: func(t *testing.T, memoryStore *storage.MemoryFileStore) storage.FileStore {
+				t.Helper()
+
 				holisticWriteTestFile(t, memoryStore, "intent.yaml", "goal: [\n")
 				return memoryStore
 			},
 			expectedExitCode: apperrors.ExitCodeFor(apperrors.NewErrIntentMalformed("intent.yaml", errors.New("bad"))),
 			checkError: func(t *testing.T, err error) {
+				t.Helper()
+
 				var malformedError *apperrors.ErrIntentMalformed
 				if !errors.As(err, &malformedError) {
 					t.Fatalf("expected ErrIntentMalformed, got %v", err)
@@ -1614,11 +1666,15 @@ func TestJudgeSimulationPassesIntentAndGapErrorsThrough(t *testing.T) {
 		{
 			name: "gaps corrupt",
 			prepare: func(t *testing.T, memoryStore *storage.MemoryFileStore) storage.FileStore {
+				t.Helper()
+
 				holisticWriteTestFile(t, memoryStore, "research/gaps.json", "{not json")
 				return memoryStore
 			},
 			expectedExitCode: apperrors.ExitCodeInternalError,
 			checkError: func(t *testing.T, err error) {
+				t.Helper()
+
 				var corruptError *apperrors.ErrResearchFileCorrupt
 				if !errors.As(err, &corruptError) {
 					t.Fatalf("expected ErrResearchFileCorrupt, got %v", err)
@@ -1628,11 +1684,15 @@ func TestJudgeSimulationPassesIntentAndGapErrorsThrough(t *testing.T) {
 		{
 			name: "gaps from a newer forge",
 			prepare: func(t *testing.T, memoryStore *storage.MemoryFileStore) storage.FileStore {
+				t.Helper()
+
 				holisticWriteTestFile(t, memoryStore, "research/gaps.json", `{"schema_version":9,"gaps":[]}`)
 				return memoryStore
 			},
 			expectedExitCode: apperrors.ExitCodeFor(apperrors.NewErrUnsupportedResearchVersion("research/gaps.json", 0, 9, 1)),
 			checkError: func(t *testing.T, err error) {
+				t.Helper()
+
 				var versionError *apperrors.ErrUnsupportedResearchVersion
 				if !errors.As(err, &versionError) {
 					t.Fatalf("expected ErrUnsupportedResearchVersion, got %v", err)
@@ -1642,10 +1702,14 @@ func TestJudgeSimulationPassesIntentAndGapErrorsThrough(t *testing.T) {
 		{
 			name: "gaps unreadable",
 			prepare: func(t *testing.T, memoryStore *storage.MemoryFileStore) storage.FileStore {
+				t.Helper()
+
 				return holisticReadFailingStore{FileStore: memoryStore, failingPath: "research/gaps.json", failure: fs.ErrPermission}
 			},
 			expectedExitCode: apperrors.ExitCodeInternalError,
 			checkError: func(t *testing.T, err error) {
+				t.Helper()
+
 				var loadingError *apperrors.ErrLoadingResearch
 				if !errors.As(err, &loadingError) {
 					t.Fatalf("expected ErrLoadingResearch, got %v", err)
@@ -1702,7 +1766,7 @@ func TestJudgeSimulationWithAnEmptyGapListRecordsGapsWithoutTheMissingNote(t *te
 				t.Fatalf("expected no error, got %v", err)
 			}
 			materials := holisticMaterialsOf(t, rig.judge, 0)
-			if materials["gaps_recorded"] != true {
+			if !isJSONTrue(materials["gaps_recorded"]) {
 				t.Errorf("expected gaps_recorded true, got %#v", materials["gaps_recorded"])
 			}
 			if adopted := holisticListField(t, materials, "adopted_gaps"); len(adopted) != 0 {

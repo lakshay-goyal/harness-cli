@@ -198,35 +198,53 @@ func TestPickVariantGuardsInOrder(t *testing.T) {
 		{name: "letter with a trailing space", letter: "a ", exitCode: apperrors.ExitCodeInvalidInput, errorCode: "invalid_input"},
 		{name: "two letters", letter: "ab", exitCode: apperrors.ExitCodeInvalidInput, errorCode: "invalid_input"},
 		{name: "c after a 2-variant run", letter: "c", arrange: func(t *testing.T, harness *designTestHarness) {
+			t.Helper()
+
 			requireNoError(t, harness.memoryStore.DeleteFile("variants/c/variant.json"), "arrange")
 			requireNoError(t, harness.memoryStore.DeleteFile("variants/c/spec.yaml"), "arrange")
 		}, exitCode: apperrors.ExitCodeNotFound, errorCode: "variant_not_found", expectedPath: "variants/c/variant.json"},
 		{name: "review.json deleted", letter: "b", arrange: func(t *testing.T, harness *designTestHarness) {
+			t.Helper()
+
 			requireNoError(t, harness.memoryStore.DeleteFile("variants/b/review.json"), "arrange")
 		}, exitCode: apperrors.ExitCodeNotFound, errorCode: "variant_not_found", expectedPath: "variants/b/review.json"},
 		{name: "lint.json and review.json deleted names lint.json first", letter: "b", arrange: func(t *testing.T, harness *designTestHarness) {
+			t.Helper()
+
 			requireNoError(t, harness.memoryStore.DeleteFile("variants/b/review.json"), "arrange")
 			requireNoError(t, harness.memoryStore.DeleteFile("variants/b/lint.json"), "arrange")
 		}, exitCode: apperrors.ExitCodeNotFound, errorCode: "variant_not_found", expectedPath: "variants/b/lint.json"},
 		{name: "score.json deleted", letter: "b", arrange: func(t *testing.T, harness *designTestHarness) {
+			t.Helper()
+
 			requireNoError(t, harness.memoryStore.DeleteFile("variants/b/score.json"), "arrange")
 		}, exitCode: apperrors.ExitCodeNotFound, errorCode: "variant_not_found", expectedPath: "variants/b/score.json"},
 		{name: "variant.json and score.json deleted names variant.json first", letter: "b", arrange: func(t *testing.T, harness *designTestHarness) {
+			t.Helper()
+
 			requireNoError(t, harness.memoryStore.DeleteFile("variants/b/score.json"), "arrange")
 			requireNoError(t, harness.memoryStore.DeleteFile("variants/b/variant.json"), "arrange")
 		}, exitCode: apperrors.ExitCodeNotFound, errorCode: "variant_not_found", expectedPath: "variants/b/variant.json"},
 		{name: "score.json version 2", letter: "b", arrange: func(t *testing.T, harness *designTestHarness) {
+			t.Helper()
+
 			designReplaceInFile(t, harness, "variants/b/score.json", `"schema_version": 1`, `"schema_version": 2`)
 		}, exitCode: apperrors.ExitCodeInvalidInput, errorCode: "variant_file_corrupt", expectedPath: "variants/b/score.json"},
 		{name: "score.json unknown field", letter: "b", arrange: func(t *testing.T, harness *designTestHarness) {
+			t.Helper()
+
 			designReplaceInFile(t, harness, "variants/b/score.json", "{", `{"bonus": 1,`)
 		}, exitCode: apperrors.ExitCodeInvalidInput, errorCode: "variant_file_corrupt", expectedPath: "variants/b/score.json"},
 		{name: "spec edited after design", letter: "b", arrange: func(t *testing.T, harness *designTestHarness) {
+			t.Helper()
+
 			editedSpec := designTestSpec(t, models.VariantLetterB)
 			editedSpec.Nodes[1].Prompt = "prompts/draft.md@4"
 			requireNoError(t, repositories.NewSpecRepository(harness.memoryStore).SaveSpec("variants/b/spec.yaml", editedSpec), "arrange")
 		}, exitCode: apperrors.ExitCodeConflict, errorCode: "variant_changed", expectedPath: "variants/b/spec.yaml"},
 		{name: "review hash differs from the record", letter: "b", arrange: func(t *testing.T, harness *designTestHarness) {
+			t.Helper()
+
 			otherReview := designTestReview("variants/b/spec.yaml", strings.Repeat("f", 64))
 			requireNoError(t, harness.variantRepository().SaveVariantReview(models.VariantLetterB, &otherReview), "arrange")
 		}, exitCode: apperrors.ExitCodeConflict, errorCode: "variant_changed", expectedPath: "variants/b/spec.yaml"},
@@ -246,7 +264,7 @@ func TestPickVariantGuardsInOrder(t *testing.T) {
 			assertExitCodeAndErrorCode(t, err, testCase.exitCode, testCase.errorCode)
 			designRequirePathInError(t, err, testCase.expectedPath)
 			if testCase.errorCode == "invalid_input" {
-				requireInvalidInputField(t, err, "variant")
+				_ = requireInvalidInputField(t, err, "variant")
 			}
 			if testCase.errorCode == "variant_not_pickable" {
 				var notPickableError *apperrors.ErrVariantNotPickable
@@ -392,9 +410,13 @@ func TestPickVariantReportsAMissingOrCorruptVariantSpec(t *testing.T) {
 		exitCode int
 	}{
 		{name: "missing", arrange: func(t *testing.T, harness *designTestHarness) {
+			t.Helper()
+
 			requireNoError(t, harness.memoryStore.DeleteFile("variants/b/spec.yaml"), "arrange")
 		}, exitCode: apperrors.ExitCodeNotFound},
 		{name: "corrupt", arrange: func(t *testing.T, harness *designTestHarness) {
+			t.Helper()
+
 			requireNoError(t, harness.memoryStore.WriteFile("variants/b/spec.yaml", []byte("nodes: [unclosed\n")), "arrange")
 		}, exitCode: apperrors.ExitCodeInvalidInput},
 	}

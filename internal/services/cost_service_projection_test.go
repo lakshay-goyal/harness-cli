@@ -1,6 +1,7 @@
 package services
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"reflect"
@@ -190,7 +191,7 @@ func TestProjectMonthlyCostRejectsTriggersWithoutAUsableSchedule(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			projection, err := costTestNewService(t).ProjectMonthlyCost(testCase.spec, testCase.intent)
 
-			costTestRequireNotProjectable(t, projection, err, testCase.reason)
+			_ = costTestRequireNotProjectable(t, projection, err, testCase.reason)
 			var invalidSchedule *apperrors.ErrInvalidSchedule
 			var invalidZone *apperrors.ErrInvalidTimeZone
 			if errors.As(err, &invalidSchedule) != testCase.invalidSched {
@@ -367,7 +368,7 @@ func TestProjectMonthlyCostIsPureAndReturnsFreshResults(t *testing.T) {
 	if afterErr != nil {
 		t.Fatalf("expected the spec to encode, got %v", afterErr)
 	}
-	if string(before) != string(after) {
+	if !bytes.Equal(before, after) {
 		t.Errorf("the spec was changed:\n%s\n%s", before, after)
 	}
 	if !costTestClose(second.PerNode["draft"], 30*0.00045) || second.Assumptions[0] == "changed by the caller" {
@@ -382,7 +383,7 @@ func TestProjectMonthlyCostMatchesTriggerTypesExactly(t *testing.T) {
 
 		projection, err := costTestProject(t, spec)
 
-		costTestRequireNotProjectable(t, projection, err, "a "+strconv.Quote(triggerType)+" trigger has no schedule, so runs per month are unknown")
+		_ = costTestRequireNotProjectable(t, projection, err, "a "+strconv.Quote(triggerType)+" trigger has no schedule, so runs per month are unknown")
 	}
 
 	pollSpec := costTestSpec(models.SpecTrigger{Type: models.SpecTriggerPoll, Every: "every 1 hours", Timezone: "UTC"})
@@ -392,7 +393,7 @@ func TestProjectMonthlyCostMatchesTriggerTypesExactly(t *testing.T) {
 
 	emptyPollSpec := costTestSpec(models.SpecTrigger{Type: models.SpecTriggerPoll, Timezone: "UTC"})
 	projection, err := costTestProject(t, emptyPollSpec)
-	costTestRequireNotProjectable(t, projection, err, `the "poll" trigger has neither cron nor every`)
+	_ = costTestRequireNotProjectable(t, projection, err, `the "poll" trigger has neither cron nor every`)
 }
 
 // T29 (R07, E17, E18): a blank cron (even only spaces) falls back to every; a set cron wins over every.
@@ -415,7 +416,7 @@ func TestProjectMonthlyCostKeepsTheScheduleErrorOfARefusedEveryForm(t *testing.T
 
 		projection, err := costTestProject(t, spec)
 
-		costTestRequireNotProjectable(t, projection, err, "the trigger schedule cannot be read")
+		_ = costTestRequireNotProjectable(t, projection, err, "the trigger schedule cannot be read")
 		var invalidSchedule *apperrors.ErrInvalidSchedule
 		if !errors.As(err, &invalidSchedule) {
 			t.Errorf("%q: expected an ErrInvalidSchedule cause, got %v", every, err)
@@ -430,7 +431,7 @@ func TestProjectMonthlyCostQuotesAHostileTimeZoneName(t *testing.T) {
 
 		projection, err := costTestProject(t, spec)
 
-		costTestRequireNotProjectable(t, projection, err, "the time zone cannot be used")
+		_ = costTestRequireNotProjectable(t, projection, err, "the time zone cannot be used")
 		var invalidZone *apperrors.ErrInvalidTimeZone
 		if !errors.As(err, &invalidZone) {
 			t.Errorf("zone %q: expected an ErrInvalidTimeZone cause, got %v", zone, err)

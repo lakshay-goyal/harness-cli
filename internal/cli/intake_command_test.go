@@ -215,12 +215,18 @@ func TestIntakeCommandReturnsAnswerFileErrorsUnchanged(t *testing.T) {
 		expectedExitCode int
 	}{
 		{name: "not JSON", answerFilePath: func(t *testing.T) string {
+			t.Helper()
+
 			return writeIntakeAnswerFile(t, "answers.json", "this is not json")
 		}, expectedExitCode: apperrors.ExitCodeInvalidInput},
 		{name: "unknown key", answerFilePath: func(t *testing.T) string {
+			t.Helper()
+
 			return writeIntakeAnswerFile(t, "answers.json", `{"schema_version":1,"answers":{},"extra":true}`)
 		}, expectedExitCode: apperrors.ExitCodeInvalidInput},
 		{name: "a folder", answerFilePath: func(t *testing.T) string {
+			t.Helper()
+
 			return t.TempDir()
 		}, expectedExitCode: apperrors.ExitCodeInternalError},
 	}

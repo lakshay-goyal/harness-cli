@@ -171,7 +171,7 @@ func holisticCheckStrictObjects(t *testing.T, location string, node map[string]a
 	t.Helper()
 
 	if node["type"] == "object" {
-		if node["additionalProperties"] != false {
+		if !isJSONFalse(node["additionalProperties"]) {
 			t.Errorf("%s: additionalProperties must be false", location)
 		}
 		properties, _ := node["properties"].(map[string]any)

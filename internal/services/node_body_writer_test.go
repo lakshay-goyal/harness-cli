@@ -123,7 +123,7 @@ func TestNodeBodySchemaIsStrictAndUsesOnlySupportedKeywords(t *testing.T) {
 	if err != nil {
 		t.Fatalf("the schema is not valid JSON: %v", err)
 	}
-	if schema["type"] != "object" || schema["additionalProperties"] != false {
+	if schema["type"] != "object" || !isJSONFalse(schema["additionalProperties"]) {
 		t.Errorf("expected an object with additionalProperties false, got type %v and additionalProperties %v", schema["type"], schema["additionalProperties"])
 	}
 	expectedFields := []any{"node_id", "body_ts", "prompt_md", "notes"}

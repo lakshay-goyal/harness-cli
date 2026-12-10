@@ -5,8 +5,8 @@ import (
 	"testing"
 )
 
-// forgebenchErrorsTestCause is the wrapped cause of the bench task file error tests.
-var forgebenchErrorsTestCause = errors.New("yaml: line 3: field hidden not found in type models.BenchTask")
+// errForgebenchErrorsTestCause is the wrapped cause of the bench task file error tests.
+var errForgebenchErrorsTestCause = errors.New("yaml: line 3: field hidden not found in type models.BenchTask")
 
 // T29 (S59 §4.7, §5 row 2): every ForgeBench task and persona error has its documented code, exit code and message.
 func TestForgebenchTaskAndPersonaErrorsHaveTheDocumentedCodesAndMessages(t *testing.T) {
@@ -40,7 +40,7 @@ func TestForgebenchTaskAndPersonaErrorsHaveTheDocumentedCodesAndMessages(t *test
 
 // T29 (S59 §4.7): the bench task file error keeps its path, reason and cause, and unwraps to the cause.
 func TestForgebenchTaskFileErrorKeepsItsFieldsAndUnwrapsTheCause(t *testing.T) {
-	err := NewErrBenchTaskFileInvalid("tasks/a-task/task.yaml", "is not valid YAML: cause", forgebenchErrorsTestCause)
+	err := NewErrBenchTaskFileInvalid("tasks/a-task/task.yaml", "is not valid YAML: cause", errForgebenchErrorsTestCause)
 
 	var fileError *ErrBenchTaskFileInvalid
 	isFileError := errors.As(err, &fileError)
@@ -51,7 +51,7 @@ func TestForgebenchTaskFileErrorKeepsItsFieldsAndUnwrapsTheCause(t *testing.T) {
 	if fileError.Path != "tasks/a-task/task.yaml" || fileError.Reason != "is not valid YAML: cause" {
 		t.Errorf("expected the path and reason to be kept, got %+v", fileError)
 	}
-	if !errors.Is(err, forgebenchErrorsTestCause) {
+	if !errors.Is(err, errForgebenchErrorsTestCause) {
 		t.Errorf("expected the error to unwrap to its cause")
 	}
 	if errors.Unwrap(NewErrBenchTaskFileInvalid("p", "r", nil)) != nil {

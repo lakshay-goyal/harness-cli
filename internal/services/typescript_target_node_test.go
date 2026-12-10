@@ -3,6 +3,7 @@ package services
 import (
 	"bytes"
 	"context"
+	"errors"
 	"os"
 	"os/exec"
 	"regexp"
@@ -29,7 +30,7 @@ func typeScriptNodeCommandOrSkip(t *testing.T) string {
 	if strings.TrimSpace(nodeCommand) == "" {
 		nodeCommand = "node"
 	}
-	output, err := exec.Command(nodeCommand, "--version").Output()
+	output, err := exec.CommandContext(context.Background(), nodeCommand, "--version").Output()
 	if err != nil {
 		t.Skip("node ≥ 22.18 not available")
 	}
@@ -60,8 +61,8 @@ func typeScriptNodeRun(t *testing.T, nodeCommand string, folder string, argument
 	if err == nil {
 		return standardOutput.String(), errorOutput.String(), 0
 	}
-	exitError, isExitError := err.(*exec.ExitError)
-	if !isExitError {
+	var exitError *exec.ExitError
+	if !errors.As(err, &exitError) {
 		t.Fatalf("could not run node %v: %v", arguments, err)
 	}
 	return standardOutput.String(), errorOutput.String(), exitError.ExitCode()

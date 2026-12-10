@@ -467,7 +467,10 @@ func TestErrorLineRedactsLiteralSecrets(t *testing.T) {
 // T08 (R04): the App's event log redacts the text of an event.
 func TestEventLogThroughTheAppRedactsSecrets(t *testing.T) {
 	application := newTestApp(t)
-	eventData, _ := json.Marshal(map[string]string{"text": "my key is " + wireSyntheticSecret})
+	eventData, marshalError := json.Marshal(map[string]string{"text": "my key is " + wireSyntheticSecret})
+	if marshalError != nil {
+		t.Fatalf("could not encode the event data: %v", marshalError)
+	}
 	runID := "run-20261128T090000-a1b2c3"
 
 	emitError := application.EventLogService.Emit(adapters.Event{RunID: runID, Type: adapters.EventTypeAssistantText, Data: eventData})

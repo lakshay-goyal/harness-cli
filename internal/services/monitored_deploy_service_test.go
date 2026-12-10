@@ -117,7 +117,7 @@ func TestMonitoredDeployServicePassesDeployAndUndeployThrough(t *testing.T) {
 	if deployed != world.inner.deployment || undeployed != world.inner.deployment {
 		t.Errorf("expected the inner deployment back from both calls")
 	}
-	if deployError != world.inner.err || undeployError != world.inner.err {
+	if !errors.Is(deployError, world.inner.err) || !errors.Is(undeployError, world.inner.err) {
 		t.Errorf("expected the inner error back unchanged, got %v and %v", deployError, undeployError)
 	}
 	if !reflect.DeepEqual(world.inner.deployTargets, []string{models.DeployTargetLocalCron}) || world.inner.undeployCalls != 1 {
@@ -143,7 +143,7 @@ func TestMonitoredDeployServiceReturnsInnerResultUnchanged(t *testing.T) {
 
 			outcome, err := method.call(world.service)
 
-			if outcome != failedOutcome || err != innerError {
+			if outcome != failedOutcome || !errors.Is(err, innerError) {
 				t.Errorf("expected the inner outcome and error unchanged, got %+v and %v", outcome, err)
 			}
 			if len(world.inner.startScheduled)+len(world.inner.decisions) != 1 {
@@ -194,7 +194,7 @@ func TestMonitoredDeployServiceRunsOnlyAfterFinishedRuns(t *testing.T) {
 
 				outcome, err := method.call(world.service)
 
-				if outcome != testCase.outcome || err != testCase.innerError {
+				if outcome != testCase.outcome || !errors.Is(err, testCase.innerError) {
 					t.Errorf("expected the inner result unchanged, got %+v and %v", outcome, err)
 				}
 				expectedCalls := 0
@@ -244,7 +244,7 @@ func TestMonitoredDeployServiceUsesTrippedReportAndLogsOtherMonitorErrors(t *tes
 		world := postRunNewDecoratorWorld(t, failedOutcome, nil)
 		world.monitor.report, world.monitor.err = trippedReport, tripped
 
-		world.service.StartRun(context.Background(), false)
+		_, _ = world.service.StartRun(context.Background(), false)
 
 		if len(world.notifier.requests) != 1 || world.notifier.requests[0].Report == nil || world.notifier.requests[0].Report.SpecHash != postRunTestSpecHash {
 			t.Fatalf("expected one request with the report, got %+v", world.notifier.requests)
@@ -258,7 +258,7 @@ func TestMonitoredDeployServiceUsesTrippedReportAndLogsOtherMonitorErrors(t *tes
 		world := postRunNewDecoratorWorld(t, failedOutcome, nil)
 		world.monitor.report = trippedReport
 
-		world.service.StartRun(context.Background(), false)
+		_, _ = world.service.StartRun(context.Background(), false)
 
 		if len(world.notifier.requests) != 1 || world.notifier.requests[0].Report == nil {
 			t.Errorf("expected the report to reach the notifier, got %+v", world.notifier.requests)
@@ -275,7 +275,7 @@ func TestMonitoredDeployServiceUsesTrippedReportAndLogsOtherMonitorErrors(t *tes
 			world := postRunNewDecoratorWorld(t, failedOutcome, nil)
 			world.monitor.report, world.monitor.err = trippedReport, monitorError
 
-			world.service.StartRun(context.Background(), false)
+			_, _ = world.service.StartRun(context.Background(), false)
 
 			if len(world.notifier.requests) != 1 || world.notifier.requests[0].Report != nil {
 				t.Fatalf("expected one request with a nil report, got %+v", world.notifier.requests)
@@ -290,7 +290,7 @@ func TestMonitoredDeployServiceUsesTrippedReportAndLogsOtherMonitorErrors(t *tes
 		world := postRunNewDecoratorWorld(t, failedOutcome, nil)
 		world.monitor.err = apperrors.NewErrNothingDeployed("")
 
-		world.service.StartRun(context.Background(), false)
+		_, _ = world.service.StartRun(context.Background(), false)
 
 		if !strings.Contains(world.logBuffer.String(), "nothing_deployed") {
 			t.Errorf("expected the error code in the Warn line, got:\n%s", world.logBuffer.String())
@@ -321,7 +321,7 @@ func TestMonitoredDeployServiceLogsNotifierErrorAndReturnsNothing(t *testing.T) 
 	t.Run("debug summary with nothing recorded", func(t *testing.T) {
 		world := postRunNewDecoratorWorld(t, failedOutcome, nil)
 
-		world.service.StartRun(context.Background(), false)
+		_, _ = world.service.StartRun(context.Background(), false)
 
 		debugLines := postRunLogLinesWith(world.logBuffer, "level=DEBUG", "run-a-01")
 		if len(debugLines) != 1 {
@@ -334,7 +334,7 @@ func TestMonitoredDeployServiceLogsNotifierErrorAndReturnsNothing(t *testing.T) 
 		world.monitor.report = *postRunReport(models.MonitorStatusOK)
 		world.notifier.result = FailureNotificationResult{Recorded: []models.Notification{{Key: "a"}, {Key: "b"}}}
 
-		world.service.StartRun(context.Background(), false)
+		_, _ = world.service.StartRun(context.Background(), false)
 
 		debugLines := postRunLogLinesWith(world.logBuffer, "level=DEBUG", "run-a-01")
 		if len(debugLines) != 1 || !strings.Contains(debugLines[0], "2") || !strings.Contains(debugLines[0], "true") {

@@ -341,8 +341,9 @@ func TestAggregateVerdictIsPureAndOrderIndependent(t *testing.T) {
 	firstVerdict := AggregateVerdict(layers, mandatoryLayers)
 	verdicts := []string{}
 	for run := 0; run < 20; run++ {
-		verdicts = append(verdicts, AggregateVerdict(layers, mandatoryLayers))
-		verdicts = append(verdicts, AggregateVerdict(layers, reversedMandatoryLayers))
+		verdicts = append(verdicts,
+			AggregateVerdict(layers, mandatoryLayers),
+			AggregateVerdict(layers, reversedMandatoryLayers))
 	}
 	for _, layer := range layers {
 		EffectiveLayerStatus(layer)

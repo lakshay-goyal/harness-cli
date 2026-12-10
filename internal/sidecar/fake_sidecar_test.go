@@ -425,7 +425,7 @@ func startFakeChildIfAsked() {
 	if err != nil {
 		os.Exit(fakeWriteFailedExitCode)
 	}
-	child := exec.Command(executablePath, fakeHelperTestRunPattern)
+	child := exec.CommandContext(context.Background(), executablePath, fakeHelperTestRunPattern)
 	child.Env = append(os.Environ(), fakeRoleEnvName+"="+fakeRoleSleeper)
 	child.Stdout = os.Stdout
 	if err := child.Start(); err != nil {
@@ -487,6 +487,8 @@ func startFakeSidecar(t *testing.T, spec ProcessSpec, handlers Handlers) Client 
 
 // closeClientAtTestEnd closes a client. Close is idempotent, so a test may already have closed it.
 func closeClientAtTestEnd(t *testing.T, client Client) {
+	t.Helper()
+
 	if err := client.Close(context.Background()); err != nil {
 		t.Errorf("expected Close to return nil, got %v", err)
 	}

@@ -114,7 +114,7 @@ func TestGapAnalysisFailedKeepsTheInnerExitCode(t *testing.T) {
 			if ExitCodeFor(err) != testCase.expectedExitCode {
 				t.Errorf("expected exit code %d, got %d", testCase.expectedExitCode, ExitCodeFor(err))
 			}
-			if errors.Unwrap(err) != testCase.cause {
+			if !errors.Is(errors.Unwrap(err), testCase.cause) {
 				t.Errorf("expected Unwrap to return %v, got %v", testCase.cause, errors.Unwrap(err))
 			}
 			if !strings.HasPrefix(err.Error(), "gap analysis failed: ") {
@@ -134,7 +134,7 @@ func TestGapOutputInvalidUnwrapsToItsCause(t *testing.T) {
 	withCause := NewErrGapOutputInvalid("", "cannot decode: unexpected end of JSON input", cause)
 	withoutCause := NewErrGapOutputInvalid("gaps[0].claim_ids[1]", `"X9" is not a claim id`, nil)
 
-	if errors.Unwrap(withCause) != cause {
+	if !errors.Is(errors.Unwrap(withCause), cause) {
 		t.Errorf("expected Unwrap to return the cause, got %v", errors.Unwrap(withCause))
 	}
 	if errors.Unwrap(withoutCause) != nil {

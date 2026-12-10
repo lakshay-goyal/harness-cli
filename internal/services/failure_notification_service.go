@@ -62,7 +62,7 @@ func NewFailureNotificationService(dependencies FailureNotificationDependencies)
 		return nil, apperrors.NewErrPostRunMonitorsMisconfigured("Clock")
 	}
 	if dependencies.Logger == nil {
-		return nil, apperrors.NewErrPostRunMonitorsMisconfigured("Logger")
+		return nil, apperrors.NewErrPostRunMonitorsMisconfigured(dependencyNameLogger)
 	}
 	return &failureNotificationService{
 		intentRepository:       dependencies.IntentRepository,
@@ -143,7 +143,7 @@ func (service *failureNotificationService) buildNotificationForEvent(event strin
 		notification, found := consecutiveFailureNotification(channel, entries, request.Report, now)
 		return notification, found, nil
 	default:
-		service.logger.Info(failureNotificationUnsupportedLog, slog.String("event", event))
+		service.logger.Info(failureNotificationUnsupportedLog, "event", event)
 		return models.Notification{}, false, nil
 	}
 }
@@ -161,9 +161,9 @@ func (service *failureNotificationService) appendNewNotifications(wanted []model
 		}
 		result.Recorded = append(result.Recorded, notification)
 		service.logger.Info(failureNotificationRecordedLog,
-			slog.String("event", notification.Event),
-			slog.String("run_id", notification.RunID),
-			slog.String("channel", notification.Channel))
+			"event", notification.Event,
+			"run_id", notification.RunID,
+			"channel", notification.Channel)
 	}
 	return result, nil
 }

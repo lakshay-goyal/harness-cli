@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -101,8 +102,8 @@ func llmEvalNodeRun(t *testing.T, nodeCommand string, projectFolder string, envi
 	if err == nil {
 		return result
 	}
-	exitError, isExitError := err.(*exec.ExitError)
-	if !isExitError {
+	var exitError *exec.ExitError
+	if !errors.As(err, &exitError) {
 		t.Fatalf("could not run node %v: %v", arguments, err)
 	}
 	result.exitCode = exitError.ExitCode()

@@ -57,7 +57,7 @@ func (service *failureNotificationQueryService) TakeUnseenNotifications(ctx cont
 	// 2. Read the seen count. A damaged marker counts as 0 and is rewritten below.
 	seenCount, markerIsBroken := service.loadSeenCount()
 	if seenCount > len(allNotifications) {
-		service.logger.Warn(seenMarkerTooLargeLog, slog.Int("seen_count", seenCount), slog.Int("lines", len(allNotifications)))
+		service.logger.Warn(seenMarkerTooLargeLog, "seen_count", seenCount, "lines", len(allNotifications))
 		seenCount, markerIsBroken = len(allNotifications), true
 	}
 
@@ -70,7 +70,7 @@ func (service *failureNotificationQueryService) TakeUnseenNotifications(ctx cont
 	// 4. Save the new count. If that fails the user still gets the notifications.
 	err = service.notificationRepository.SaveSeenCount(seenCount + len(unseenNotifications))
 	if err != nil {
-		service.logger.Warn(seenMarkerNotSavedLog, slog.String("error", err.Error()))
+		service.logger.Warn(seenMarkerNotSavedLog, "error", err.Error())
 		return unseenNotifications, apperrors.NewErrSavingNotificationSeen(err)
 	}
 	return unseenNotifications, nil
@@ -80,7 +80,7 @@ func (service *failureNotificationQueryService) TakeUnseenNotifications(ctx cont
 func (service *failureNotificationQueryService) loadSeenCount() (int, bool) {
 	seenCount, err := service.notificationRepository.FindSeenCount()
 	if err != nil {
-		service.logger.Warn(seenMarkerBrokenLog, slog.String("error", err.Error()))
+		service.logger.Warn(seenMarkerBrokenLog, "error", err.Error())
 		return 0, true
 	}
 	return seenCount, false

@@ -231,7 +231,7 @@ func TestReviewSpecReturnsSpecAndProfileErrorsUnchanged(t *testing.T) {
 			if expectedError == nil {
 				expectedError = testCase.profileError
 			}
-			if err != expectedError {
+			if !errors.Is(err, expectedError) {
 				t.Errorf("expected the very same error %v, got %v", expectedError, err)
 			}
 			if apperrors.ExitCodeFor(err) != testCase.expectedExit {
@@ -434,7 +434,7 @@ func TestReviewSpecMapsJudgeErrors(t *testing.T) {
 
 			_, err := service.ReviewSpec(context.Background(), specReviewTestSpecPath)
 
-			if err != testCase.judgeError {
+			if !errors.Is(err, testCase.judgeError) {
 				t.Errorf("expected the same error value, got %v", err)
 			}
 			if testCase.expectedTarget != nil && !errors.Is(err, testCase.expectedTarget) {
@@ -513,7 +513,7 @@ func TestSpecReviewLogsCountsButNeverSpecText(t *testing.T) {
 		lines := readLines(&buffer)
 		info := findLine(lines, "INFO")
 		if info == nil || info["spec_path"] != specReviewTestSpecPath || info["verdict"] != "fix" || info["block"] != float64(1) ||
-			info["major"] != float64(0) || info["minor"] != float64(1) || info["model_family"] != "codex" || info["fell_back"] != false {
+			info["major"] != float64(0) || info["minor"] != float64(1) || info["model_family"] != "codex" || !isJSONFalse(info["fell_back"]) {
 			t.Errorf("wrong info line: %v", info)
 		}
 		if countLines(lines, "WARN") != 1 || countLines(lines, "INFO") != 1 || countLines(lines, "ERROR") != 0 {
@@ -606,7 +606,7 @@ func TestSpecReviewAssetsAreEmbeddedAndStrict(t *testing.T) {
 func specReviewCheckStrictObjects(t *testing.T, location string, node map[string]any) {
 	t.Helper()
 	if node["type"] == "object" {
-		if node["additionalProperties"] != false {
+		if !isJSONFalse(node["additionalProperties"]) {
 			t.Errorf("%s: additionalProperties must be false", location)
 		}
 		properties, _ := node["properties"].(map[string]any)

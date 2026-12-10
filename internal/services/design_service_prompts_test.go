@@ -3,6 +3,7 @@ package services
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -69,7 +70,7 @@ func TestDesignPromptsQuoteEveryInputAsDataAndListTheLintRules(t *testing.T) {
 	requireNoError(t, err, "arrange reference")
 	savedGaps, err := researchRepository.FindGaps()
 	requireNoError(t, err, "arrange gaps")
-	sortedRules := append(harness.lintRules[:0:0], harness.lintRules...)
+	sortedRules := slices.Clone(harness.lintRules)
 	sort.Slice(sortedRules, func(left, right int) bool { return sortedRules[left].ID() < sortedRules[right].ID() })
 	ruleLines := "Every spec must pass these lint rules:\n"
 	for _, rule := range sortedRules {

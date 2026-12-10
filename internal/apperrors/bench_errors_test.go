@@ -5,8 +5,8 @@ import (
 	"testing"
 )
 
-// benchErrorsTestCause is the wrapped cause of the bench runner error tests.
-var benchErrorsTestCause = errors.New("disk full")
+// errBenchErrorsTestCause is the wrapped cause of the bench runner error tests.
+var errBenchErrorsTestCause = errors.New("disk full")
 
 // S67 §4.7 (review F05): every bench runner error has its documented error code, exit code and message, and a
 // wrapping error unwraps to its cause, so scripts and S70 can rely on them.
@@ -19,14 +19,14 @@ func TestBenchErrorsHaveTheDocumentedCodesAndMessages(t *testing.T) {
 		expectedMessage  string
 		expectedCause    error // nil = the error wraps nothing
 	}{
-		{"forge binary unavailable", NewErrForgeBinaryUnavailable("/opt/forge", benchErrorsTestCause), "forge_binary_unavailable", ExitCodeDependencyUnavailable, `forge binary "/opt/forge" cannot be run: disk full`, benchErrorsTestCause},
-		{"bench tasks not found", NewErrBenchTasksNotFound("embedded tasks", benchErrorsTestCause), "bench_tasks_not_found", ExitCodeNotFound, "no bench tasks found in embedded tasks", benchErrorsTestCause},
-		{"invalid bench task", NewErrInvalidBenchTask("job-search-agent", "request is blank", benchErrorsTestCause), "bench_task_invalid", ExitCodeInvalidInput, `bench task "job-search-agent": request is blank`, benchErrorsTestCause},
-		{"loading bench tasks", NewErrLoadingBenchTasks("/data/tasks", benchErrorsTestCause), "bench_tasks_load_failed", ExitCodeInternalError, "could not load bench tasks from /data/tasks: disk full", benchErrorsTestCause},
+		{"forge binary unavailable", NewErrForgeBinaryUnavailable("/opt/forge", errBenchErrorsTestCause), "forge_binary_unavailable", ExitCodeDependencyUnavailable, `forge binary "/opt/forge" cannot be run: disk full`, errBenchErrorsTestCause},
+		{"bench tasks not found", NewErrBenchTasksNotFound("embedded tasks", errBenchErrorsTestCause), "bench_tasks_not_found", ExitCodeNotFound, "no bench tasks found in embedded tasks", errBenchErrorsTestCause},
+		{"invalid bench task", NewErrInvalidBenchTask("job-search-agent", "request is blank", errBenchErrorsTestCause), "bench_task_invalid", ExitCodeInvalidInput, `bench task "job-search-agent": request is blank`, errBenchErrorsTestCause},
+		{"loading bench tasks", NewErrLoadingBenchTasks("/data/tasks", errBenchErrorsTestCause), "bench_tasks_load_failed", ExitCodeInternalError, "could not load bench tasks from /data/tasks: disk full", errBenchErrorsTestCause},
 		{"no bench tasks", NewErrNoBenchTasks("nothing", "embedded tasks"), "bench_tasks_none_match", ExitCodeNotFound, `no bench task in embedded tasks matches filter "nothing"`, nil},
-		{"preparing bench run", NewErrPreparingBenchRun(benchErrorsTestCause), "bench_run_prepare_failed", ExitCodeInternalError, "could not prepare the bench run: disk full", benchErrorsTestCause},
+		{"preparing bench run", NewErrPreparingBenchRun(errBenchErrorsTestCause), "bench_run_prepare_failed", ExitCodeInternalError, "could not prepare the bench run: disk full", errBenchErrorsTestCause},
 		{"bench run exists", NewErrBenchRunExists("run-20261128T090000-0a1b2c"), "bench_run_exists", ExitCodeConflict, "bench run run-20261128T090000-0a1b2c already exists", nil},
-		{"saving bench run", NewErrSavingBenchRun(".forge-bench/runs/r/run.json", benchErrorsTestCause), "bench_run_save_failed", ExitCodeInternalError, "could not save .forge-bench/runs/r/run.json: disk full", benchErrorsTestCause},
+		{"saving bench run", NewErrSavingBenchRun(".forge-bench/runs/r/run.json", errBenchErrorsTestCause), "bench_run_save_failed", ExitCodeInternalError, "could not save .forge-bench/runs/r/run.json: disk full", errBenchErrorsTestCause},
 		{"unsupported bench run version", NewErrUnsupportedBenchRunVersion(".forge-bench/runs/r/run.json", 2, 1), "bench_run_version_unsupported", ExitCodeInternalError, ".forge-bench/runs/r/run.json has schema_version 2; this forge reads 1", nil},
 		{"bench tasks infra failed", NewErrBenchTasksInfraFailed("r", 2, ".forge-bench/runs/r/run.json"), "bench_tasks_infra_failed", ExitCodeDependencyUnavailable, "2 bench task(s) hit an infrastructure error; see .forge-bench/runs/r/run.json", nil},
 		{"bench run cancelled", NewErrBenchRunCancelled("r", ".forge-bench/runs/r/run.json"), "bench_run_cancelled", ExitCodeCancelled, "bench run r was cancelled; see .forge-bench/runs/r/run.json", nil},
@@ -46,7 +46,7 @@ func TestBenchErrorsHaveTheDocumentedCodesAndMessages(t *testing.T) {
 			if testCase.err.Error() != testCase.expectedMessage {
 				t.Errorf("expected message %q, got %q", testCase.expectedMessage, testCase.err.Error())
 			}
-			if cause != testCase.expectedCause {
+			if !errors.Is(cause, testCase.expectedCause) {
 				t.Errorf("expected Unwrap to give %v, got %v", testCase.expectedCause, cause)
 			}
 		})
