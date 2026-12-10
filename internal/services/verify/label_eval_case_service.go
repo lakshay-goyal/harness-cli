@@ -11,7 +11,8 @@ import (
 	"log/slog"
 	"strings"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/simulateerrors"
+	"harness_cli/internal/apperrors/verifyerrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/repositories"
 	"harness_cli/internal/services/design"
@@ -118,7 +119,7 @@ func (service *labelEvalCaseService) ExtendEvalSets(ctx context.Context) (models
 	}
 	// 7. Stop before the first write when the run was cancelled.
 	if err := ctx.Err(); err != nil {
-		return models.LabelEvalCaseResult{}, apperrors.NewErrLabelEvalCasesCancelled(err)
+		return models.LabelEvalCaseResult{}, verifyerrors.NewErrLabelEvalCasesCancelled(err)
 	}
 	// 8. Write only the files that changed, in spec node order.
 	if err := service.saveNodePlans(plans); err != nil {
@@ -136,9 +137,9 @@ func (service *labelEvalCaseService) labelsReadFailed(err error) error {
 	service.logger.Error("could not read the acceptance labels", "error", err)
 	var decodeError *repositories.AcceptanceDecodeError
 	if errors.As(err, &decodeError) {
-		return apperrors.NewErrAcceptanceLabelsCorrupt(decodeError.Path, decodeError.Line, decodeError.Err)
+		return verifyerrors.NewErrAcceptanceLabelsCorrupt(decodeError.Path, decodeError.Line, decodeError.Err)
 	}
-	return apperrors.NewErrLoadingLabelEvalInputs(labelEvalWhatAcceptanceLabels, err)
+	return verifyerrors.NewErrLoadingLabelEvalInputs(labelEvalWhatAcceptanceLabels, err)
 }
 
 // newestSessionLabels keeps, for each simulation run, the labels of its highest session, in file order (R10).
@@ -204,11 +205,11 @@ func (service *labelEvalCaseService) candidateForLabel(spec *models.WorkflowSpec
 // nodeInputsReadFailed returns an unreadable inputs line unchanged and wraps any other failure (R15).
 func (service *labelEvalCaseService) nodeInputsReadFailed(err error) error {
 	service.logger.Error("could not read the recorded node inputs", "error", err)
-	var unreadableError *apperrors.ErrSimulationOutputUnreadable
+	var unreadableError *simulateerrors.ErrSimulationOutputUnreadable
 	if errors.As(err, &unreadableError) {
 		return err
 	}
-	return apperrors.NewErrLoadingLabelEvalInputs(labelEvalWhatNodeInputs, err)
+	return verifyerrors.NewErrLoadingLabelEvalInputs(labelEvalWhatNodeInputs, err)
 }
 
 // canonicalJSON decodes an input (numbers kept exactly), redacts every string value at every depth, and encodes
@@ -444,9 +445,9 @@ func (service *labelEvalCaseService) evalSetReadFailed(evalSetPath string, err e
 	service.logger.Error("could not read an eval set", "path", evalSetPath, "error", err)
 	var decodeError *repositories.EvalDecodeError
 	if errors.As(err, &decodeError) {
-		return apperrors.NewErrEvalSetCorrupt(decodeError.Path, decodeError.Line, decodeError.Err.Error())
+		return verifyerrors.NewErrEvalSetCorrupt(decodeError.Path, decodeError.Line, decodeError.Err.Error())
 	}
-	return apperrors.NewErrLoadingLabelEvalInputs(evalSetPath, err)
+	return verifyerrors.NewErrLoadingLabelEvalInputs(evalSetPath, err)
 }
 
 // mergeNodeCases merges one candidate into its node's plan (R23, R24). A stored case keeps its file and is
@@ -550,7 +551,7 @@ func (service *labelEvalCaseService) saveNodePlans(plans []labelledCaseNodePlan)
 // savingFailed logs a failed save and returns ErrSavingLabelEvalCases with its cause.
 func (service *labelEvalCaseService) savingFailed(nodeID string, err error) error {
 	service.logger.Error("could not save labelled eval cases", "node_id", nodeID, "error", err)
-	return apperrors.NewErrSavingLabelEvalCases(nodeID, err)
+	return verifyerrors.NewErrSavingLabelEvalCases(nodeID, err)
 }
 
 // buildLabelEvalCaseResult adds up the counts, lists the skips in label file order and the changed nodes in

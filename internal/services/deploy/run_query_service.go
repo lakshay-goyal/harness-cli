@@ -6,7 +6,8 @@ import (
 	"log/slog"
 	"sort"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/deployerrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/repositories"
 	"harness_cli/internal/services/shared"
@@ -44,7 +45,7 @@ func NewRunQueryService(runRepository repositories.RunRepository, secretScanner 
 func (service *runQueryService) ListRuns(limit int) ([]models.RunIndexEntry, error) {
 	// 1. Check the limit.
 	if limit < 1 || limit > MaxRunListLimit {
-		return nil, apperrors.NewErrInvalidInput("limit", runListLimitReason)
+		return nil, sharederrors.NewErrInvalidInput("limit", runListLimitReason)
 	}
 
 	// 2. Read the run index (a missing index means no runs yet).
@@ -78,7 +79,7 @@ func (service *runQueryService) GetRunLog(runID string) (*models.RunLog, error) 
 		return nil, err
 	}
 	if len(entries) == 0 && record == nil {
-		return nil, apperrors.NewErrRunNotFound(runID)
+		return nil, deployerrors.NewErrRunNotFound(runID)
 	}
 
 	// 3. Read the trace and the output, with every literal secret hidden.

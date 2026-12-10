@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
 )
 
 // T01 (R02, R03; spec E01, E02, E03; finder E01, E03, E04): ValidateUpdateRequest refuses every bad shape with
@@ -40,15 +40,15 @@ func TestValidateUpdateRequestRejectsBadShapes(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			err := ValidateUpdateRequest(testCase.request)
 
-			var invalidInput *apperrors.ErrInvalidInput
+			var invalidInput *sharederrors.ErrInvalidInput
 			if !errors.As(err, &invalidInput) {
 				t.Fatalf("expected ErrInvalidInput, got %v", err)
 			}
 			if invalidInput.Field != testCase.wantField {
 				t.Errorf("expected field %q, got %q", testCase.wantField, invalidInput.Field)
 			}
-			if apperrors.ExitCodeFor(err) != apperrors.ExitCodeInvalidInput {
-				t.Errorf("expected exit 2, got %d", apperrors.ExitCodeFor(err))
+			if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeInvalidInput {
+				t.Errorf("expected exit 2, got %d", sharederrors.ExitCodeFor(err))
 			}
 		})
 	}

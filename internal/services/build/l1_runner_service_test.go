@@ -10,7 +10,8 @@ import (
 	"testing"
 
 	"harness_cli/internal/adapters"
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/designerrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/logger"
 	"harness_cli/internal/models"
 	"harness_cli/internal/repositories"
@@ -178,7 +179,7 @@ func TestRunNodeTestsRejectsBlankAndUnknownNodeIDs(t *testing.T) {
 
 			layer, err := fixture.service.RunNodeTests(context.Background(), testRow.nodeIDs)
 
-			var invalidInput *apperrors.ErrInvalidInput
+			var invalidInput *sharederrors.ErrInvalidInput
 			if !errors.As(err, &invalidInput) {
 				t.Errorf("err = %v, want ErrInvalidInput", err)
 				return
@@ -200,14 +201,14 @@ func TestRunNodeTestsRejectsBlankAndUnknownNodeIDs(t *testing.T) {
 func TestRunNodeTestsReturnsTheSpecErrorUnchanged(t *testing.T) {
 	missing := newL1FixtureOnSpecStore(t, storage.NewMemoryFileStore(), nil, 1)
 	_, err := missing.service.RunNodeTests(context.Background(), nil)
-	var notFound *apperrors.ErrSpecNotFound
+	var notFound *designerrors.ErrSpecNotFound
 	if !errors.As(err, &notFound) || notFound.ExitCode() != 3 {
 		t.Errorf("missing spec: err = %v", err)
 	}
 
 	broken := newL1Fixture(t, "version: [1\n nodes: {", nil, 1)
 	_, err = broken.service.RunNodeTests(context.Background(), nil)
-	var malformed *apperrors.ErrSpecMalformed
+	var malformed *designerrors.ErrSpecMalformed
 	if !errors.As(err, &malformed) {
 		t.Errorf("malformed spec: err = %v", err)
 	}
@@ -379,7 +380,7 @@ func TestRunNodeTestsReportsABlankIDBeforeAnUnknownOne(t *testing.T) {
 
 	_, err := fixture.service.RunNodeTests(context.Background(), []string{"nope", " "})
 
-	var invalidInput *apperrors.ErrInvalidInput
+	var invalidInput *sharederrors.ErrInvalidInput
 	if !errors.As(err, &invalidInput) || invalidInput.Reason != "node id is blank" {
 		t.Errorf("err = %v", err)
 	}
@@ -391,7 +392,7 @@ func TestRunNodeTestsRejectsChosenIDsWhenTheSpecHasNoNodes(t *testing.T) {
 
 	_, err := fixture.service.RunNodeTests(context.Background(), []string{"draft"})
 
-	var invalidInput *apperrors.ErrInvalidInput
+	var invalidInput *sharederrors.ErrInvalidInput
 	if !errors.As(err, &invalidInput) || invalidInput.Reason != `unknown node "draft"` {
 		t.Errorf("err = %v", err)
 	}

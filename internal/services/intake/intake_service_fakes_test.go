@@ -11,7 +11,8 @@ import (
 	"time"
 
 	"harness_cli/internal/adapters"
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/intakeerrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/repositories"
 	"harness_cli/internal/requests"
@@ -85,7 +86,7 @@ func (prompter *intakeScriptedPrompter) Ask(question models.Question) (models.An
 	if len(texts) == 0 {
 		answer, hasDefault := adapters.DefaultAnswer(question)
 		if !hasDefault {
-			return models.Answer{}, apperrors.NewErrAnswerMissing(question.ID, question.Slot, intakeTestAnswersPath)
+			return models.Answer{}, sharederrors.NewErrAnswerMissing(question.ID, question.Slot, intakeTestAnswersPath)
 		}
 		return answer, nil
 	}
@@ -332,7 +333,7 @@ func intakeSpamRefusal() (models.PolicyVerdict, error) {
 		RuleIDs:       []string{"spam-purchased-list"},
 		PolicyVersion: "1.0.0",
 	}
-	refusal := apperrors.NewErrRequestRefused(verdict.Category, verdict.RuleIDs, verdict.Reasons, verdict.Alternatives)
+	refusal := sharederrors.NewErrRequestRefused(verdict.Category, verdict.RuleIDs, verdict.Reasons, verdict.Alternatives)
 	return verdict, refusal
 }
 
@@ -359,7 +360,7 @@ func (recipes *intakeFakeRecipeService) GetRecipe(id string) (*models.Recipe, er
 		return nil, recipes.getError
 	}
 	if recipes.recipe == nil || recipes.recipe.ID != id {
-		return nil, apperrors.NewErrRecipeNotFound(id)
+		return nil, intakeerrors.NewErrRecipeNotFound(id)
 	}
 	return recipes.recipe, nil
 }
@@ -651,13 +652,13 @@ func intakeEngineQuestions(t *testing.T) map[string]models.Question {
 }
 
 // intakeRequireDraftIncomplete fails unless err is ErrIntakeDraftIncomplete (exit 5) and returns it.
-func intakeRequireDraftIncomplete(t *testing.T, err error) *apperrors.ErrIntakeDraftIncomplete {
+func intakeRequireDraftIncomplete(t *testing.T, err error) *intakeerrors.ErrIntakeDraftIncomplete {
 	t.Helper()
-	var incompleteError *apperrors.ErrIntakeDraftIncomplete
+	var incompleteError *intakeerrors.ErrIntakeDraftIncomplete
 	if !errors.As(err, &incompleteError) {
 		t.Fatalf("expected ErrIntakeDraftIncomplete, got %v", err)
 	}
-	requireExitCode(t, err, apperrors.ExitCodeGateNotPassed)
+	requireExitCode(t, err, sharederrors.ExitCodeGateNotPassed)
 	return incompleteError
 }
 

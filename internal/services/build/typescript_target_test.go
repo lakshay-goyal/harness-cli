@@ -13,7 +13,8 @@ import (
 	"testing"
 	"testing/fstest"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/builderrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/assets"
 	"harness_cli/internal/models"
 	"harness_cli/internal/storage"
@@ -252,7 +253,7 @@ func typeScriptTargetDefinitionOf(t *testing.T, fileStore storage.FileStore, nod
 func typeScriptTargetExpectUnsupported(t *testing.T, err error, nodeIdentifier string, field string, reason string) {
 	t.Helper()
 
-	var unsupportedError *apperrors.ErrCompileSpecUnsupported
+	var unsupportedError *builderrors.ErrCompileSpecUnsupported
 	if !errors.As(err, &unsupportedError) {
 		t.Fatalf("expected ErrCompileSpecUnsupported, got %v", err)
 	}
@@ -265,8 +266,8 @@ func typeScriptTargetExpectUnsupported(t *testing.T, err error, nodeIdentifier s
 	if reason != "" && unsupportedError.Reason != reason {
 		t.Errorf("expected reason %q, got %q", reason, unsupportedError.Reason)
 	}
-	if apperrors.ExitCodeFor(err) != apperrors.ExitCodeInvalidInput {
-		t.Errorf("expected exit code %d, got %d", apperrors.ExitCodeInvalidInput, apperrors.ExitCodeFor(err))
+	if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeInvalidInput {
+		t.Errorf("expected exit code %d, got %d", sharederrors.ExitCodeInvalidInput, sharederrors.ExitCodeFor(err))
 	}
 }
 
@@ -361,7 +362,7 @@ func TestTypeScriptTargetRejectsTwoTemplatesForOnePath(t *testing.T) {
 
 			_, err := target.Compile(newXPostingCompileSpec(), testutil.NewJobSearchIntent(), outputStore)
 
-			var renderingError *apperrors.ErrRenderingTemplate
+			var renderingError *builderrors.ErrRenderingTemplate
 			if !errors.As(err, &renderingError) {
 				t.Fatalf("expected ErrRenderingTemplate, got %v", err)
 			}
@@ -931,15 +932,15 @@ func TestTypeScriptTargetWritesInPathOrderAndReportsTheFailingPath(t *testing.T)
 	if !sort.StringsAreSorted(recordingStore.writtenPaths) || !reflect.DeepEqual(recordingStore.writtenPaths, result.Files) {
 		t.Errorf("expected every file written once in byte order %v, got %v", result.Files, recordingStore.writtenPaths)
 	}
-	var writingError *apperrors.ErrWritingCompiledProject
+	var writingError *builderrors.ErrWritingCompiledProject
 	if !errors.As(failingError, &writingError) {
 		t.Fatalf("expected ErrWritingCompiledProject, got %v", failingError)
 	}
 	if writingError.Path != result.Files[2] {
 		t.Errorf("expected the failing path %q, got %q", result.Files[2], writingError.Path)
 	}
-	if !errors.Is(failingError, testutil.ErrDiskFull) || apperrors.ExitCodeFor(failingError) != apperrors.ExitCodeInternalError {
-		t.Errorf("expected the disk error kept and exit 1, got %v (exit %d)", failingError, apperrors.ExitCodeFor(failingError))
+	if !errors.Is(failingError, testutil.ErrDiskFull) || sharederrors.ExitCodeFor(failingError) != sharederrors.ExitCodeInternalError {
+		t.Errorf("expected the disk error kept and exit 1, got %v (exit %d)", failingError, sharederrors.ExitCodeFor(failingError))
 	}
 	if !reflect.DeepEqual(failingStore.writtenPaths, result.Files[:2]) {
 		t.Errorf("expected the first two files to stay, got %v", failingStore.writtenPaths)
@@ -992,13 +993,13 @@ func TestTypeScriptTargetReportsAWriteErrorWhenTheOutRootIsAFile(t *testing.T) {
 
 	_, err := target.Compile(newXPostingCompileSpec(), testutil.NewJobSearchIntent(), storage.NewLocalFileStore(notAFolder))
 
-	var writingError *apperrors.ErrWritingCompiledProject
+	var writingError *builderrors.ErrWritingCompiledProject
 	if !errors.As(err, &writingError) {
 		t.Fatalf("expected ErrWritingCompiledProject, got %v", err)
 	}
 	// The stub check (FileExists) or the first write fails first; either way the error names the path.
-	if writingError.Path == "" || !strings.Contains(err.Error(), writingError.Path) || apperrors.ExitCodeFor(err) != apperrors.ExitCodeInternalError {
-		t.Errorf("expected a named path and exit 1, got %q and %d", writingError.Path, apperrors.ExitCodeFor(err))
+	if writingError.Path == "" || !strings.Contains(err.Error(), writingError.Path) || sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeInternalError {
+		t.Errorf("expected a named path and exit 1, got %q and %d", writingError.Path, sharederrors.ExitCodeFor(err))
 	}
 }
 
@@ -1061,7 +1062,7 @@ func TestTypeScriptTargetStopsWhenStubExistenceCannotBeChecked(t *testing.T) {
 
 	_, err := target.Compile(newXPostingCompileSpec(), testutil.NewJobSearchIntent(), failingStore)
 
-	var writingError *apperrors.ErrWritingCompiledProject
+	var writingError *builderrors.ErrWritingCompiledProject
 	if !errors.As(err, &writingError) {
 		t.Fatalf("expected ErrWritingCompiledProject, got %v", err)
 	}

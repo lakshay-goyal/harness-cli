@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/researcherrors"
 )
 
 // The production limits of the web fetcher (spec S31 R04, R06).
@@ -144,7 +144,7 @@ func (fetcher *webFetcher) Fetch(ctx context.Context, pageURL string) (FetchedPa
 		return FetchedPage{}, err
 	}
 	if tooLarge {
-		return FetchedPage{}, apperrors.NewErrPageFetchRefused(pageURL, apperrors.FetchRefusedTooLarge, "")
+		return FetchedPage{}, researcherrors.NewErrPageFetchRefused(pageURL, researcherrors.FetchRefusedTooLarge, "")
 	}
 	return FetchedPage{
 		RequestedURL: pageURL,
@@ -158,7 +158,7 @@ func (fetcher *webFetcher) Fetch(ctx context.Context, pageURL string) (FetchedPa
 // checkRedirect is the client's redirect hook: at most MaxRedirects hops, each one checked like the first URL.
 func (fetcher *webFetcher) checkRedirect(request *http.Request, via []*http.Request) error {
 	if len(via) > fetcher.settings.MaxRedirects {
-		return apperrors.NewErrPageFetchRefused(request.URL.String(), apperrors.FetchRefusedTooManyRedirects, strconv.Itoa(len(via)))
+		return researcherrors.NewErrPageFetchRefused(request.URL.String(), researcherrors.FetchRefusedTooManyRedirects, strconv.Itoa(len(via)))
 	}
 	_, err := checkPageURL(request.URL.String(), fetcher.settings.AllowLoopbackForTests)
 	return err
@@ -169,7 +169,7 @@ func (fetcher *webFetcher) checkRedirect(request *http.Request, via []*http.Requ
 func (fetcher *webFetcher) send(ctx context.Context, targetURL string) (*http.Response, error) {
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, targetURL, http.NoBody)
 	if err != nil {
-		return nil, apperrors.NewErrPageFetchRefused(targetURL, apperrors.FetchRefusedUnsupportedURL, "request")
+		return nil, researcherrors.NewErrPageFetchRefused(targetURL, researcherrors.FetchRefusedUnsupportedURL, "request")
 	}
 	request.Header.Set("User-Agent", fetcher.settings.UserAgent)
 	request.Header.Set("Accept", fetchAcceptHeader)
@@ -182,28 +182,28 @@ func (fetcher *webFetcher) send(ctx context.Context, targetURL string) (*http.Re
 
 // refusalForURL returns a refusal found inside err, re-addressed to pageURL, or err itself when there is none.
 func refusalForURL(pageURL string, err error) error {
-	var refusedError *apperrors.ErrPageFetchRefused
+	var refusedError *researcherrors.ErrPageFetchRefused
 	if !errors.As(err, &refusedError) {
 		return err
 	}
-	return apperrors.NewErrPageFetchRefused(pageURL, refusedError.Reason, refusedError.Detail)
+	return researcherrors.NewErrPageFetchRefused(pageURL, refusedError.Reason, refusedError.Detail)
 }
 
 // checkPageResponse accepts only status 2xx, an HTML, XHTML or plain-text media type and a known charset (R05).
 func checkPageResponse(pageURL string, response *http.Response) (string, string, error) {
 	if response.StatusCode < http.StatusOK || response.StatusCode >= http.StatusMultipleChoices {
-		return "", "", apperrors.NewErrPageFetchRefused(pageURL, apperrors.FetchRefusedHTTPStatus, strconv.Itoa(response.StatusCode))
+		return "", "", researcherrors.NewErrPageFetchRefused(pageURL, researcherrors.FetchRefusedHTTPStatus, strconv.Itoa(response.StatusCode))
 	}
 	mediaType, parameters, err := mime.ParseMediaType(response.Header.Get(contentTypeHeader))
 	if err != nil {
-		return "", "", apperrors.NewErrPageFetchRefused(pageURL, apperrors.FetchRefusedUnsupportedContent, "")
+		return "", "", researcherrors.NewErrPageFetchRefused(pageURL, researcherrors.FetchRefusedUnsupportedContent, "")
 	}
 	if !isSupportedMediaType(mediaType) {
-		return "", "", apperrors.NewErrPageFetchRefused(pageURL, apperrors.FetchRefusedUnsupportedContent, "")
+		return "", "", researcherrors.NewErrPageFetchRefused(pageURL, researcherrors.FetchRefusedUnsupportedContent, "")
 	}
 	charset := strings.ToLower(parameters[charsetParameter])
 	if !isSupportedCharset(charset) {
-		return "", "", apperrors.NewErrPageFetchRefused(pageURL, apperrors.FetchRefusedUnsupportedContent, "")
+		return "", "", researcherrors.NewErrPageFetchRefused(pageURL, researcherrors.FetchRefusedUnsupportedContent, "")
 	}
 	return mediaType, charset, nil
 }

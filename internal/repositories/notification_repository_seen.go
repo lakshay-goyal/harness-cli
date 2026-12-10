@@ -5,7 +5,7 @@ import (
 	"errors"
 	"io/fs"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/monitorerrors"
 	"harness_cli/internal/models"
 )
 
@@ -33,13 +33,13 @@ func (repository *notificationRepository) FindSeenCount() (int, error) {
 
 	var seenFile notificationSeenFile
 	if err := json.Unmarshal(data, &seenFile); err != nil {
-		return 0, apperrors.NewErrNotificationSeenCorrupt(err.Error())
+		return 0, monitorerrors.NewErrNotificationSeenCorrupt(err.Error())
 	}
 	if seenFile.SchemaVersion != models.CurrentNotificationSchemaVersion {
-		return 0, apperrors.NewErrNotificationSeenCorrupt(notificationSeenVersionReason)
+		return 0, monitorerrors.NewErrNotificationSeenCorrupt(notificationSeenVersionReason)
 	}
 	if seenFile.SeenCount < 0 {
-		return 0, apperrors.NewErrNotificationSeenCorrupt(notificationSeenNegativeReason)
+		return 0, monitorerrors.NewErrNotificationSeenCorrupt(notificationSeenNegativeReason)
 	}
 	return seenFile.SeenCount, nil
 }

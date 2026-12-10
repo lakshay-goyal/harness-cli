@@ -8,7 +8,7 @@ import (
 	"strings"
 
 	"harness_cli/internal/adapters"
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 )
 
@@ -69,7 +69,7 @@ func (service *eventLogService) guardRunFinishedIsValid(event adapters.Event) (a
 // guardSessionIdentifierIsSafe checks a session id given to FindSession.
 func guardSessionIdentifierIsSafe(sessionID string) error {
 	if !isSafeSessionIdentifier(sessionID) {
-		return apperrors.NewErrInvalidInput("session_id", unsafeSessionIDReason)
+		return sharederrors.NewErrInvalidInput("session_id", unsafeSessionIDReason)
 	}
 	return nil
 }
@@ -77,7 +77,7 @@ func guardSessionIdentifierIsSafe(sessionID string) error {
 // rejectEvent logs and returns ErrInvalidEvent for one field.
 func (service *eventLogService) rejectEvent(field string, reason string) error {
 	service.logger.Error("an invalid event was refused", "field", field, "reason", reason)
-	return apperrors.NewErrInvalidEvent(field, reason)
+	return sharederrors.NewErrInvalidEvent(field, reason)
 }
 
 // isKnownEventType reports whether eventType is exactly one of the twelve event types.

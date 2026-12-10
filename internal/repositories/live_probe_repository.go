@@ -3,7 +3,7 @@ package repositories
 import (
 	"encoding/json"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/deployerrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/storage"
 )
@@ -53,7 +53,7 @@ func (repository *liveProbeRepository) FindLiveProbe(runID string) (*models.Live
 	}
 	var record models.LiveProbeRecord
 	if err := json.Unmarshal(data, &record); err != nil {
-		return nil, apperrors.NewErrLiveProbeRecordCorrupt(recordPath)
+		return nil, deployerrors.NewErrLiveProbeRecordCorrupt(recordPath)
 	}
 	return &record, nil
 }
@@ -69,13 +69,13 @@ func checkLiveProbeVersion(data []byte, recordPath string) error {
 		SchemaVersion *int `json:"schema_version"`
 	}
 	if err := json.Unmarshal(data, &versionOnly); err != nil {
-		return apperrors.NewErrLiveProbeRecordCorrupt(recordPath)
+		return deployerrors.NewErrLiveProbeRecordCorrupt(recordPath)
 	}
 	if versionOnly.SchemaVersion == nil || *versionOnly.SchemaVersion < 1 {
-		return apperrors.NewErrLiveProbeRecordCorrupt(recordPath)
+		return deployerrors.NewErrLiveProbeRecordCorrupt(recordPath)
 	}
 	if *versionOnly.SchemaVersion > models.CurrentLiveProbeSchemaVersion {
-		return apperrors.NewErrUnsupportedLiveProbeVersion(*versionOnly.SchemaVersion, models.CurrentLiveProbeSchemaVersion)
+		return deployerrors.NewErrUnsupportedLiveProbeVersion(*versionOnly.SchemaVersion, models.CurrentLiveProbeSchemaVersion)
 	}
 	return nil
 }

@@ -8,7 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/designerrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/repositories"
 	"harness_cli/internal/services/build"
@@ -245,11 +246,11 @@ func TestTestIndexedLintWithANilDependencyIsMisconfigured(t *testing.T) {
 			for _, specPath := range []string{"spec.yaml", "../x.yaml"} {
 				report, err := service.LintSpec(specPath)
 
-				var misconfigured *apperrors.ErrLintRulesMisconfigured
+				var misconfigured *designerrors.ErrLintRulesMisconfigured
 				if !errors.As(err, &misconfigured) || !strings.Contains(strings.ToLower(err.Error()), testCase.expectedWord) {
 					t.Errorf("expected ErrLintRulesMisconfigured naming %q for %s, got %v", testCase.expectedWord, specPath, err)
 				}
-				lintIndexAssertExitCode(t, err, apperrors.ExitCodeInternalError)
+				lintIndexAssertExitCode(t, err, sharederrors.ExitCodeInternalError)
 				if report.Passed {
 					t.Errorf("expected no pass for %s", specPath)
 				}
@@ -266,11 +267,11 @@ func TestTestIndexedLintFailsClosedWhenTheStateCannotBeRead(t *testing.T) {
 
 		report, err := rig.service().LintSpec("spec.yaml")
 
-		var loadingError *apperrors.ErrLoadingLintInput
+		var loadingError *designerrors.ErrLoadingLintInput
 		if !errors.As(err, &loadingError) || loadingError.Artifact != "state.json" || !errors.Is(err, testutil.ErrDiskFull) {
 			t.Errorf("expected ErrLoadingLintInput for state.json with the cause kept, got %v", err)
 		}
-		lintIndexAssertExitCode(t, err, apperrors.ExitCodeInternalError)
+		lintIndexAssertExitCode(t, err, sharederrors.ExitCodeInternalError)
 		if report.Passed || report.Findings == nil || len(report.Findings) != 0 || report.SpecPath != "spec.yaml" {
 			t.Errorf("expected an empty failed report with non-nil findings, got %+v", report)
 		}
@@ -281,7 +282,7 @@ func TestTestIndexedLintFailsClosedWhenTheStateCannotBeRead(t *testing.T) {
 
 	t.Run("error with its own exit code", func(t *testing.T) {
 		rig := newLintIndexRig(t)
-		notFound := apperrors.NewErrProjectNotFound("/somewhere")
+		notFound := sharederrors.NewErrProjectNotFound("/somewhere")
 		rig.stateReader.err = notFound
 
 		report, err := rig.service().LintSpec("spec.yaml")
@@ -302,7 +303,7 @@ func TestTestIndexedLintFailsClosedWhenTheStateReaderReturnsNothing(t *testing.T
 
 	report, err := rig.service().LintSpec("spec.yaml")
 
-	var loadingError *apperrors.ErrLoadingLintInput
+	var loadingError *designerrors.ErrLoadingLintInput
 	if !errors.As(err, &loadingError) || loadingError.Artifact != "state.json" {
 		t.Errorf("expected ErrLoadingLintInput for state.json, got %v", err)
 	}
@@ -352,7 +353,7 @@ func TestTestIndexedLintClassifiesSpecLoadFailuresAfterABuild(t *testing.T) {
 		report, err := rig.service().LintSpec("spec.yaml")
 
 		lintAssertLoadErrorArtifact(t, err, true, "spec.yaml")
-		lintIndexAssertExitCode(t, err, apperrors.ExitCodeInvalidInput)
+		lintIndexAssertExitCode(t, err, sharederrors.ExitCodeInvalidInput)
 		if report.Passed {
 			t.Errorf("expected no pass")
 		}
@@ -365,7 +366,7 @@ func TestTestIndexedLintClassifiesSpecLoadFailuresAfterABuild(t *testing.T) {
 		_, err := rig.serviceWith(unreadable, rig.stateReader).LintSpec("spec.yaml")
 
 		lintAssertLoadErrorArtifact(t, err, false, "spec.yaml")
-		lintIndexAssertExitCode(t, err, apperrors.ExitCodeInternalError)
+		lintIndexAssertExitCode(t, err, sharederrors.ExitCodeInternalError)
 	})
 
 	t.Run("nil spec without an error", func(t *testing.T) {
@@ -374,7 +375,7 @@ func TestTestIndexedLintClassifiesSpecLoadFailuresAfterABuild(t *testing.T) {
 		_, err := rig.serviceWith(lintNilSpecRepository{}, rig.stateReader).LintSpec("spec.yaml")
 
 		lintAssertLoadErrorArtifact(t, err, false, "spec.yaml")
-		lintIndexAssertExitCode(t, err, apperrors.ExitCodeInternalError)
+		lintIndexAssertExitCode(t, err, sharederrors.ExitCodeInternalError)
 	})
 }
 
@@ -388,11 +389,11 @@ func TestTestIndexedLintAfterABuildReportsACriterionWithoutATestFile(t *testing.
 
 	report, err := rig.service().LintSpec("spec.yaml")
 
-	var lintFailed *apperrors.ErrLintFailed
+	var lintFailed *designerrors.ErrLintFailed
 	if !errors.As(err, &lintFailed) || lintFailed.ErrorCount != 1 {
 		t.Fatalf("expected ErrLintFailed with 1 error, got %v", err)
 	}
-	lintIndexAssertExitCode(t, err, apperrors.ExitCodeCheckFailed)
+	lintIndexAssertExitCode(t, err, sharederrors.ExitCodeCheckFailed)
 	if report.Passed || !lintIndexHasText(lintIndexFindingTexts(report), "SC2", "has no test in the test index") {
 		t.Errorf("expected the L0-07 error for SC2, got %+v", report.Findings)
 	}
@@ -561,7 +562,7 @@ func TestTestIndexedLintFailsClosedWhenThePlainChecksFailOnlyOnce(t *testing.T) 
 
 	report, err := rig.serviceWith(flakyRepository, rig.stateReader).LintSpec("spec.yaml")
 
-	var loadingError *apperrors.ErrLoadingLintInput
+	var loadingError *designerrors.ErrLoadingLintInput
 	if !errors.As(err, &loadingError) {
 		t.Fatalf("expected ErrLoadingLintInput, got %v", err)
 	}
@@ -577,11 +578,11 @@ func TestTestIndexedLintFailsClosedWhenATestFileCheckFails(t *testing.T) {
 
 	report, err := rig.service().LintSpec("spec.yaml")
 
-	var loadingError *apperrors.ErrLoadingLintInput
+	var loadingError *designerrors.ErrLoadingLintInput
 	if !errors.As(err, &loadingError) || loadingError.Artifact != lintNodeTestFilePath("guard") {
 		t.Fatalf("expected ErrLoadingLintInput for the guard test file, got %v", err)
 	}
-	lintIndexAssertExitCode(t, err, apperrors.ExitCodeInternalError)
+	lintIndexAssertExitCode(t, err, sharederrors.ExitCodeInternalError)
 	if report.Passed || report.Findings == nil || len(report.Findings) != 0 {
 		t.Errorf("expected an empty failed report with non-nil findings, got %+v", report)
 	}

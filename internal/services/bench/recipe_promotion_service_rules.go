@@ -7,7 +7,7 @@ import (
 	"strings"
 	"unicode"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/repositories"
 )
@@ -48,7 +48,7 @@ func ProposalTargetFor(facet string) string {
 func NextMinorVersion(version string) (string, error) {
 	major, minor, _, isValid := repositories.ParseRecipeVersion(version)
 	if !isValid {
-		return "", apperrors.NewErrInvalidInput("recipe version", fmt.Sprintf("%q must look like v1.0.0", version))
+		return "", sharederrors.NewErrInvalidInput("recipe version", fmt.Sprintf("%q must look like v1.0.0", version))
 	}
 	return fmt.Sprintf("v%d.%d.0", major, minor+1), nil
 }
@@ -78,7 +78,7 @@ func CompareRecipeVersions(left string, right string) (int, error) {
 func recipeVersionParts(version string) ([3]int, error) {
 	major, minor, patch, isValid := repositories.ParseRecipeVersion(version)
 	if !isValid {
-		return [3]int{}, apperrors.NewErrInvalidInput("recipe version", fmt.Sprintf("%q must look like v1.0.0", version))
+		return [3]int{}, sharederrors.NewErrInvalidInput("recipe version", fmt.Sprintf("%q must look like v1.0.0", version))
 	}
 	return [3]int{major, minor, patch}, nil
 }

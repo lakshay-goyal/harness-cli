@@ -6,7 +6,7 @@ import (
 	"strconv"
 	"testing"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/services/lintrules"
 	"harness_cli/internal/testutil"
@@ -94,7 +94,7 @@ func TestCostBudgetRuleUsesAKnownCostWithoutCallingTheProjector(t *testing.T) {
 
 // T14 (R15, R16, E24, E25, E27, E28): unknown cost or budget gives exactly one error and stops.
 func TestCostBudgetRuleFailsClosedWhenCostOrBudgetIsUnknown(t *testing.T) {
-	unknownModelError := &apperrors.ErrUnknownModelPrice{Model: "gpt-x", NodeID: "draft", KnownNames: []string{"claude-opus-5-5"}}
+	unknownModelError := &sharederrors.ErrUnknownModelPrice{Model: "gpt-x", NodeID: "draft", KnownNames: []string{"claude-opus-5-5"}}
 	budgetFinding := costBudgetFinding("error", "", "intent.budget.llm_usd_per_month",
 		"cannot check the cost: the intent's monthly LLM budget must be a number above 0")
 	testCases := []struct {

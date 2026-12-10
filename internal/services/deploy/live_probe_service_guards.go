@@ -12,7 +12,8 @@ import (
 	"unicode/utf8"
 
 	"harness_cli/internal/adapters"
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/deployerrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/services/design"
 	"harness_cli/internal/services/shared"
@@ -117,10 +118,10 @@ func checkReadNodes(spec *models.WorkflowSpec, nodeIDs []string) error {
 	for _, nodeID := range nodeIDs {
 		node, found := findLiveProbeSpecNode(spec, nodeID)
 		if !found {
-			return apperrors.NewErrInvalidInput("node", fmt.Sprintf("no node %q in spec.yaml", nodeID))
+			return sharederrors.NewErrInvalidInput("node", fmt.Sprintf("no node %q in spec.yaml", nodeID))
 		}
 		if !IsLiveProbeReadNode(node) {
-			return apperrors.NewErrInvalidInput("node", fmt.Sprintf("node %q has effects %s; the live read probe runs read nodes only", nodeID, node.Effects))
+			return sharederrors.NewErrInvalidInput("node", fmt.Sprintf("node %q has effects %s; the live read probe runs read nodes only", nodeID, node.Effects))
 		}
 	}
 	return nil
@@ -144,7 +145,7 @@ func IsLiveProbeReadNode(node models.SpecNode) bool {
 // checkWorkspaceDirectory refuses a workspace folder that is not a local relative path inside FORGE_DIR (R20).
 func checkWorkspaceDirectory(workspaceDirectory string) error {
 	if !filepath.IsLocal(workspaceDirectory) {
-		return apperrors.NewErrInvalidInput("project_directory", fmt.Sprintf("%q must be a folder inside the Forge folder", workspaceDirectory))
+		return sharederrors.NewErrInvalidInput("project_directory", fmt.Sprintf("%q must be a folder inside the Forge folder", workspaceDirectory))
 	}
 	return nil
 }
@@ -154,10 +155,10 @@ func (service *liveProbeService) checkProbeEntry(plan liveProbePlan) error {
 	found, err := plan.entryFileStore.FileExists(plan.entryPath)
 	if err != nil {
 		service.dependencies.Logger.Error("could not look for the probe entry", "error", err)
-		return apperrors.NewErrCheckingLiveProbeFile(plan.entryPath, err)
+		return deployerrors.NewErrCheckingLiveProbeFile(plan.entryPath, err)
 	}
 	if !found {
-		return apperrors.NewErrLiveProbeEntryNotFound(plan.runDirectory)
+		return deployerrors.NewErrLiveProbeEntryNotFound(plan.runDirectory)
 	}
 	return nil
 }
@@ -167,10 +168,10 @@ func (service *liveProbeService) checkConnectorsFile() error {
 	found, err := service.dependencies.ProjectFileStore.FileExists(liveProbeConnectorsFile)
 	if err != nil {
 		service.dependencies.Logger.Error("could not look for connectors.json", "error", err)
-		return apperrors.NewErrCheckingLiveProbeFile(liveProbeConnectorsFile, err)
+		return deployerrors.NewErrCheckingLiveProbeFile(liveProbeConnectorsFile, err)
 	}
 	if !found {
-		return apperrors.NewErrLiveProbeConnectorsNotFound(service.settings.ProjectDirectory)
+		return deployerrors.NewErrLiveProbeConnectorsNotFound(service.settings.ProjectDirectory)
 	}
 	return nil
 }
@@ -193,7 +194,7 @@ func (service *liveProbeService) checkSecretNames(secretNames []string) error {
 		return nil
 	}
 	sort.Strings(missingNames)
-	return apperrors.NewErrLiveProbeSecretMissing(missingNames)
+	return deployerrors.NewErrLiveProbeSecretMissing(missingNames)
 }
 
 // acceptLiveProbeReport accepts a run's report only when the exit code, the line and the status all agree (R16).
@@ -201,7 +202,7 @@ func (service *liveProbeService) checkSecretNames(secretNames []string) error {
 func acceptLiveProbeReport(result adapters.NodeRunResult, runID string, requestedNodeIDs []string, scanner shared.SecretScanner) (liveProbeReport, error) {
 	detail := lastStderrLine(result.Stderr, scanner)
 	if result.ExitCode != liveProbeExitPassed && result.ExitCode != liveProbeExitNotPassed {
-		return liveProbeReport{}, apperrors.NewErrLiveProbeRunFailed(liveProbeReasonBadExit, detail, nil)
+		return liveProbeReport{}, deployerrors.NewErrLiveProbeRunFailed(liveProbeReasonBadExit, detail, nil)
 	}
 	report, err := decodeLiveProbeReport(result.Stdout, runID, requestedNodeIDs)
 	if err != nil {
@@ -209,14 +210,14 @@ func acceptLiveProbeReport(result adapters.NodeRunResult, runID string, requeste
 	}
 	passed := report.Status == models.LiveProbeStatusPassed
 	if passed != (result.ExitCode == liveProbeExitPassed) {
-		return liveProbeReport{}, apperrors.NewErrLiveProbeRunFailed(liveProbeReasonInconsistentReport, detail, nil)
+		return liveProbeReport{}, deployerrors.NewErrLiveProbeRunFailed(liveProbeReasonInconsistentReport, detail, nil)
 	}
 	return report, nil
 }
 
 // withLiveProbeDetail adds the stderr detail to a refusal from decodeLiveProbeReport.
 func withLiveProbeDetail(err error, detail string) error {
-	var runFailedError *apperrors.ErrLiveProbeRunFailed
+	var runFailedError *deployerrors.ErrLiveProbeRunFailed
 	if errors.As(err, &runFailedError) {
 		runFailedError.Detail = detail
 	}
@@ -243,14 +244,14 @@ func decodeLiveProbeReport(stdout []byte, runID string, requestedNodeIDs []strin
 		return liveProbeReport{}, badLiveProbeReport()
 	}
 	if overallLiveProbeStatus(liveProbeNodeResultsOf(report.Nodes)) != report.Status {
-		return liveProbeReport{}, apperrors.NewErrLiveProbeRunFailed(liveProbeReasonInconsistentReport, "", nil)
+		return liveProbeReport{}, deployerrors.NewErrLiveProbeRunFailed(liveProbeReasonInconsistentReport, "", nil)
 	}
 	return report, nil
 }
 
 // badLiveProbeReport is the refusal of a report that is not the §4.6 shape.
 func badLiveProbeReport() error {
-	return apperrors.NewErrLiveProbeRunFailed(liveProbeReasonBadReport, "", nil)
+	return deployerrors.NewErrLiveProbeRunFailed(liveProbeReasonBadReport, "", nil)
 }
 
 // isValidLiveProbeReport checks the header fields and every node line against §4.6.

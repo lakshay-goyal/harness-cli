@@ -10,7 +10,8 @@ import (
 	"testing"
 
 	"harness_cli/internal/adapters"
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
+	"harness_cli/internal/apperrors/verifyerrors"
 )
 
 // T19 (R16, E28, E41): one fresh run with no tools, no resume, an empty absolute folder that is removed afterwards.
@@ -99,7 +100,7 @@ func TestCoreJudgeVerdictRules(t *testing.T) {
 
 			_, err := adapters.NewCoreJudgeAdapter(core, codexJudgeProfile()).Judge(context.Background(), codexJudgeValidRequest())
 
-			var invalid *apperrors.ErrJudgeVerdictInvalid
+			var invalid *verifyerrors.ErrJudgeVerdictInvalid
 			if !errors.As(err, &invalid) || invalid.Judge != "core" || invalid.Reason == "" {
 				t.Fatalf("expected ErrJudgeVerdictInvalid for core, got %v", err)
 			}
@@ -117,7 +118,7 @@ func TestCoreJudgeVerdictRules(t *testing.T) {
 	})
 
 	t.Run("a run error is returned unchanged and the partial result is dropped", func(t *testing.T) {
-		upstream := apperrors.NewErrSidecarUnavailable("typescript", "no node", nil)
+		upstream := sharederrors.NewErrSidecarUnavailable("typescript", "no node", nil)
 		core := &codexJudgeFakeCoreAdapter{Result: codexJudgeCompletedResult(`{"score":1}`), RunError: upstream}
 
 		result, err := adapters.NewCoreJudgeAdapter(core, codexJudgeProfile()).Judge(context.Background(), codexJudgeValidRequest())
@@ -138,7 +139,7 @@ func TestCoreJudgeWithUnwritableTempFolderReturnsPreparingError(t *testing.T) {
 
 	_, err := adapters.NewCoreJudgeAdapter(core, codexJudgeProfile()).Judge(context.Background(), codexJudgeValidRequest())
 
-	var preparing *apperrors.ErrPreparingJudge
+	var preparing *verifyerrors.ErrPreparingJudge
 	if !errors.As(err, &preparing) || len(core.Requests) != 0 {
 		t.Errorf("expected ErrPreparingJudge and no run, got %v, %d runs", err, len(core.Requests))
 	}

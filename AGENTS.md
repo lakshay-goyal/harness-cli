@@ -45,7 +45,7 @@ still safe to ship. Details are in [`.claude/rules/simple-code.md`](.claude/rule
 | `internal/models/` | Plain data structs saved to disk | methods with logic |
 | `internal/dtos/` | Output structs that commands print | models |
 | `internal/mappers/` | `ToXxx` functions: request→model, model→DTO | I/O |
-| `internal/apperrors/` | One `<domain>_errors.go` per domain; every error knows its exit code | `fmt.Errorf` domain errors elsewhere |
+| `internal/apperrors/<phase>errors/` | One `<domain>_errors.go` per domain, in the folder of its phase (`sharederrors`, `designerrors`, `deployerrors` …, same phases as `services`); exit codes and the error interfaces live in `sharederrors`; every error knows its exit code | `fmt.Errorf` domain errors elsewhere |
 | `internal/app/` | **The factory**: builds every repository and service once | logic |
 | `internal/config/`, `logger/`, `version/` | Settings (one `<domain>_config.go` per domain), the shared `slog` logger, build info | — |
 | `internal/testutil/` | Test helpers (fixed clock, failing store; per-domain fakes in `<domain>_fakes.go`) | production code |
@@ -87,7 +87,7 @@ To add anything, open the matching file of the `project` domain and copy its sha
 | a request | `internal/requests/init_project_request.go` |
 | a service | `internal/services/shared/project_service.go` + `project_service_guards.go` |
 | a repository | `internal/repositories/project_repository.go` |
-| errors | `internal/apperrors/project_errors.go` |
+| errors | `internal/apperrors/sharederrors/project_errors.go` |
 | a mapper / DTO | `internal/mappers/project_mapper.go`, `internal/dtos/project_status_dto.go` |
 | wiring | `internal/app/app.go` |
 | tests | `internal/services/shared/project_service_test.go`, `internal/cli/cli_test.go`, `internal/cli/<name>_command_test.go` (via `runCommandForTest`), `tests/e2e/forge_e2e_test.go` |

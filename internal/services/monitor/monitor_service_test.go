@@ -16,7 +16,9 @@ import (
 	"testing"
 	"time"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/deployerrors"
+	"harness_cli/internal/apperrors/monitorerrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/assets"
 	"harness_cli/internal/models"
 	"harness_cli/internal/repositories"
@@ -34,7 +36,7 @@ const monitorDriftRubricExactText = "You score production outputs of a deployed 
 
 // monitorErrorCode returns the machine code of a typed error, or "" for nil or an untyped error.
 func monitorErrorCode(err error) string {
-	var errorCoder apperrors.ErrorCoder
+	var errorCoder sharederrors.ErrorCoder
 	if errors.As(err, &errorCoder) {
 		return errorCoder.ErrorCode()
 	}
@@ -47,16 +49,16 @@ func monitorRequireError(t *testing.T, err error, expectedCode string, expectedE
 	if monitorErrorCode(err) != expectedCode {
 		t.Fatalf("expected error code %q, got %q (%v)", expectedCode, monitorErrorCode(err), err)
 	}
-	if apperrors.ExitCodeFor(err) != expectedExitCode {
-		t.Errorf("expected exit %d, got %d", expectedExitCode, apperrors.ExitCodeFor(err))
+	if sharederrors.ExitCodeFor(err) != expectedExitCode {
+		t.Errorf("expected exit %d, got %d", expectedExitCode, sharederrors.ExitCodeFor(err))
 	}
 }
 
 // monitorRequireNoLoadOrSaveError fails unless the call ended with exit 0 or 6 (a trip is allowed).
 func monitorRequireNoLoadOrSaveError(t *testing.T, err error) {
 	t.Helper()
-	exitCode := apperrors.ExitCodeFor(err)
-	if exitCode != apperrors.ExitCodeSuccess && exitCode != apperrors.ExitCodeCheckFailed {
+	exitCode := sharederrors.ExitCodeFor(err)
+	if exitCode != sharederrors.ExitCodeSuccess && exitCode != sharederrors.ExitCodeCheckFailed {
 		t.Fatalf("expected exit 0 or 6, got %d (%v)", exitCode, err)
 	}
 }
@@ -97,15 +99,15 @@ func TestCheckMonitorsReturnsInputErrorsAndWritesNothing(t *testing.T) {
 		expectedMessage    string
 		expectDiskFullKept bool
 	}{
-		{name: "no deployment", removeDeployment: true, expectedCode: "nothing_deployed", expectedExitCode: apperrors.ExitCodeNotFound, expectedMessage: "nothing is deployed (run forge deploy first)"},
-		{name: "undeployed", setStatus: true, deploymentStatus: models.DeploymentStatusUndeployed, expectedCode: "nothing_deployed", expectedExitCode: apperrors.ExitCodeNotFound, expectedStatus: models.DeploymentStatusUndeployed, expectedMessage: "the deployment is undeployed; nothing to monitor"},
-		{name: "unknown status", setStatus: true, deploymentStatus: "building", expectedCode: "nothing_deployed", expectedExitCode: apperrors.ExitCodeNotFound, expectedStatus: "building"},
-		{name: "blank status", setStatus: true, deploymentStatus: "", expectedCode: "nothing_deployed", expectedExitCode: apperrors.ExitCodeNotFound},
-		{name: "deployment unreadable", failReadPath: "deploy/deployment.json", expectedCode: "monitor_input_load_failed", expectedExitCode: apperrors.ExitCodeInternalError, expectDiskFullKept: true},
-		{name: "deployment corrupt", deploymentContent: "{not json", expectedCode: "monitor_input_load_failed", expectedExitCode: apperrors.ExitCodeInternalError},
-		{name: "no intent", removeIntent: true, expectedCode: "monitor_input_missing", expectedExitCode: apperrors.ExitCodeNotFound, expectedMessage: "no intent.yaml found; monitors need the intent budget and criteria"},
-		{name: "intent corrupt", intentContent: "goal: [unclosed", expectedCode: "monitor_input_load_failed", expectedExitCode: apperrors.ExitCodeInternalError},
-		{name: "intent unreadable", failReadPath: "intent.yaml", expectedCode: "monitor_input_load_failed", expectedExitCode: apperrors.ExitCodeInternalError, expectDiskFullKept: true},
+		{name: "no deployment", removeDeployment: true, expectedCode: "nothing_deployed", expectedExitCode: sharederrors.ExitCodeNotFound, expectedMessage: "nothing is deployed (run forge deploy first)"},
+		{name: "undeployed", setStatus: true, deploymentStatus: models.DeploymentStatusUndeployed, expectedCode: "nothing_deployed", expectedExitCode: sharederrors.ExitCodeNotFound, expectedStatus: models.DeploymentStatusUndeployed, expectedMessage: "the deployment is undeployed; nothing to monitor"},
+		{name: "unknown status", setStatus: true, deploymentStatus: "building", expectedCode: "nothing_deployed", expectedExitCode: sharederrors.ExitCodeNotFound, expectedStatus: "building"},
+		{name: "blank status", setStatus: true, deploymentStatus: "", expectedCode: "nothing_deployed", expectedExitCode: sharederrors.ExitCodeNotFound},
+		{name: "deployment unreadable", failReadPath: "deploy/deployment.json", expectedCode: "monitor_input_load_failed", expectedExitCode: sharederrors.ExitCodeInternalError, expectDiskFullKept: true},
+		{name: "deployment corrupt", deploymentContent: "{not json", expectedCode: "monitor_input_load_failed", expectedExitCode: sharederrors.ExitCodeInternalError},
+		{name: "no intent", removeIntent: true, expectedCode: "monitor_input_missing", expectedExitCode: sharederrors.ExitCodeNotFound, expectedMessage: "no intent.yaml found; monitors need the intent budget and criteria"},
+		{name: "intent corrupt", intentContent: "goal: [unclosed", expectedCode: "monitor_input_load_failed", expectedExitCode: sharederrors.ExitCodeInternalError},
+		{name: "intent unreadable", failReadPath: "intent.yaml", expectedCode: "monitor_input_load_failed", expectedExitCode: sharederrors.ExitCodeInternalError, expectDiskFullKept: true},
 	}
 
 	for _, testCase := range testCases {
@@ -137,7 +139,7 @@ func TestCheckMonitorsReturnsInputErrorsAndWritesNothing(t *testing.T) {
 				t.Errorf("expected message %q, got %q", testCase.expectedMessage, err.Error())
 			}
 			if testCase.expectedStatus != "" {
-				var nothingDeployedError *apperrors.ErrNothingDeployed
+				var nothingDeployedError *monitorerrors.ErrNothingDeployed
 				if !errors.As(err, &nothingDeployedError) || nothingDeployedError.Status != testCase.expectedStatus {
 					t.Errorf("expected ErrNothingDeployed naming %q, got %v", testCase.expectedStatus, err)
 				}
@@ -160,7 +162,7 @@ func TestCheckMonitorsReturnsLoadingErrorWhenTheRunIndexFails(t *testing.T) {
 		name      string
 		listError error
 	}{
-		{name: "corrupt line", listError: apperrors.NewErrDeployFileCorrupt("deploy/runs.jsonl", 3, "invalid character 'x'")},
+		{name: "corrupt line", listError: deployerrors.NewErrDeployFileCorrupt("deploy/runs.jsonl", 3, "invalid character 'x'")},
 		{name: "read failure", listError: testutil.ErrDiskFull},
 	}
 
@@ -172,7 +174,7 @@ func TestCheckMonitorsReturnsLoadingErrorWhenTheRunIndexFails(t *testing.T) {
 
 			_, err := harness.service(t).CheckMonitors(context.Background())
 
-			monitorRequireError(t, err, "monitor_input_load_failed", apperrors.ExitCodeInternalError)
+			monitorRequireError(t, err, "monitor_input_load_failed", sharederrors.ExitCodeInternalError)
 			if !errors.Is(err, testCase.listError) {
 				t.Errorf("expected the run index error to be kept, got %v", err)
 			}
@@ -415,8 +417,8 @@ func TestCheckMonitorsCapturesFixturesBeforeAnyCheckOrAlert(t *testing.T) {
 
 		_, err := harness.service(t).CheckMonitors(context.Background())
 
-		monitorRequireError(t, err, "regression_fixture_save_failed", apperrors.ExitCodeInternalError)
-		var savingError *apperrors.ErrSavingRegressionFixture
+		monitorRequireError(t, err, "regression_fixture_save_failed", sharederrors.ExitCodeInternalError)
+		var savingError *monitorerrors.ErrSavingRegressionFixture
 		if !errors.As(err, &savingError) || savingError.RunID != monitorTestRunID(2) || !errors.Is(err, testutil.ErrDiskFull) {
 			t.Errorf("expected ErrSavingRegressionFixture for run-002 wrapping the disk error, got %v", err)
 		}
@@ -436,7 +438,7 @@ func TestCheckMonitorsCapturesFixturesBeforeAnyCheckOrAlert(t *testing.T) {
 
 		_, err := harness.service(t).CheckMonitors(context.Background())
 
-		monitorRequireError(t, err, "monitor_input_load_failed", apperrors.ExitCodeInternalError)
+		monitorRequireError(t, err, "monitor_input_load_failed", sharederrors.ExitCodeInternalError)
 		harness.requireNothingWritten(t)
 	})
 
@@ -448,7 +450,7 @@ func TestCheckMonitorsCapturesFixturesBeforeAnyCheckOrAlert(t *testing.T) {
 
 		_, err := harness.service(t).CheckMonitors(context.Background())
 
-		monitorRequireError(t, err, "monitor_input_load_failed", apperrors.ExitCodeInternalError)
+		monitorRequireError(t, err, "monitor_input_load_failed", sharederrors.ExitCodeInternalError)
 		if !errors.Is(err, testutil.ErrDiskFull) {
 			t.Errorf("expected the read error to be kept, got %v", err)
 		}
@@ -463,8 +465,8 @@ func TestCheckMonitorsCapturesFixturesBeforeAnyCheckOrAlert(t *testing.T) {
 
 		_, err := harness.service(t).CheckMonitors(context.Background())
 
-		var corruptError *apperrors.ErrRegressionFixtureCorrupt
-		if !errors.As(err, &corruptError) || apperrors.ExitCodeFor(err) != apperrors.ExitCodeInternalError {
+		var corruptError *monitorerrors.ErrRegressionFixtureCorrupt
+		if !errors.As(err, &corruptError) || sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeInternalError {
 			t.Fatalf("expected ErrRegressionFixtureCorrupt with exit 1, got %v", err)
 		}
 		if harness.alertsFileContent(t) != "" || len(harness.judge.requests) != 0 {
@@ -794,8 +796,8 @@ func TestCheckMonitorsWritesEachAlertKeyOnce(t *testing.T) {
 		contentAfterFirstCall := harness.alertsFileContent(t)
 		secondReport, secondError := harness.service(t).CheckMonitors(context.Background())
 
-		monitorRequireError(t, firstError, "monitor_tripped", apperrors.ExitCodeCheckFailed)
-		monitorRequireError(t, secondError, "monitor_tripped", apperrors.ExitCodeCheckFailed)
+		monitorRequireError(t, firstError, "monitor_tripped", sharederrors.ExitCodeCheckFailed)
+		monitorRequireError(t, secondError, "monitor_tripped", sharederrors.ExitCodeCheckFailed)
 		alerts := harness.listAlerts(t)
 		keys := monitorAlertKeys(alerts)
 		sort.Strings(keys)
@@ -823,7 +825,7 @@ func TestCheckMonitorsWritesEachAlertKeyOnce(t *testing.T) {
 
 		_, err := harness.service(t).CheckMonitors(context.Background())
 
-		monitorRequireError(t, err, "alert_save_failed", apperrors.ExitCodeInternalError)
+		monitorRequireError(t, err, "alert_save_failed", sharederrors.ExitCodeInternalError)
 		if !errors.Is(err, testutil.ErrDiskFull) {
 			t.Error("expected the storage error to be kept")
 		}
@@ -840,8 +842,8 @@ func TestCheckMonitorsWritesEachAlertKeyOnce(t *testing.T) {
 
 		_, err := harness.service(t).CheckMonitors(context.Background())
 
-		var corruptError *apperrors.ErrAlertLogCorrupt
-		if !errors.As(err, &corruptError) || corruptError.Line != 3 || apperrors.ExitCodeFor(err) != apperrors.ExitCodeInternalError {
+		var corruptError *monitorerrors.ErrAlertLogCorrupt
+		if !errors.As(err, &corruptError) || corruptError.Line != 3 || sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeInternalError {
 			t.Fatalf("expected ErrAlertLogCorrupt on line 3 with exit 1, got %v", err)
 		}
 		if harness.alertsFileContent(t) != contentBefore {
@@ -862,7 +864,7 @@ func TestCheckMonitorsWritesEachAlertKeyOnce(t *testing.T) {
 		harness.store.failAlertAppendNumber = 0
 		secondReport, _ := harness.service(t).CheckMonitors(context.Background())
 
-		monitorRequireError(t, firstError, "alert_save_failed", apperrors.ExitCodeInternalError)
+		monitorRequireError(t, firstError, "alert_save_failed", sharederrors.ExitCodeInternalError)
 		if len(alertsAfterFailure) != 1 {
 			t.Errorf("expected the first alert kept, got %v", monitorAlertKeys(alertsAfterFailure))
 		}
@@ -899,8 +901,8 @@ func TestCheckMonitorsReturnsTrippedErrorOnlyForTrippedChecks(t *testing.T) {
 
 		report, err := harness.service(t).CheckMonitors(context.Background())
 
-		monitorRequireError(t, err, "monitor_tripped", apperrors.ExitCodeCheckFailed)
-		var trippedError *apperrors.ErrMonitorTripped
+		monitorRequireError(t, err, "monitor_tripped", sharederrors.ExitCodeCheckFailed)
+		var trippedError *monitorerrors.ErrMonitorTripped
 		if !errors.As(err, &trippedError) || !reflect.DeepEqual(trippedError.Checks, []string{models.MonitorCheckSuccessRate, models.MonitorCheckAuth}) {
 			t.Errorf("expected success_rate then auth, got %v", err)
 		}
@@ -957,7 +959,7 @@ func TestCheckMonitorsStopsOnCancellation(t *testing.T) {
 
 		_, err := harness.service(t).CheckMonitors(cancelledContext)
 
-		monitorRequireError(t, err, "monitor_cancelled", apperrors.ExitCodeCancelled)
+		monitorRequireError(t, err, "monitor_cancelled", sharederrors.ExitCodeCancelled)
 		if !errors.Is(err, context.Canceled) {
 			t.Error("expected the context error to be kept")
 		}
@@ -977,7 +979,7 @@ func TestCheckMonitorsStopsOnCancellation(t *testing.T) {
 
 		_, err := harness.service(t).CheckMonitors(cancellableContext)
 
-		monitorRequireError(t, err, "monitor_cancelled", apperrors.ExitCodeCancelled)
+		monitorRequireError(t, err, "monitor_cancelled", sharederrors.ExitCodeCancelled)
 		if fixtureFiles := harness.fixtureFiles(t); !reflect.DeepEqual(fixtureFiles, monitorFixturePaths(monitorTestRunID(1))) {
 			t.Errorf("expected only the first fixture, kept, got %v", fixtureFiles)
 		}
@@ -995,7 +997,7 @@ func TestCheckMonitorsStopsOnCancellation(t *testing.T) {
 
 		_, err := harness.service(t).CheckMonitors(cancelledContext)
 
-		monitorRequireError(t, err, "monitor_cancelled", apperrors.ExitCodeCancelled)
+		monitorRequireError(t, err, "monitor_cancelled", sharederrors.ExitCodeCancelled)
 		harness.requireNothingWritten(t)
 	})
 
@@ -1009,7 +1011,7 @@ func TestCheckMonitorsStopsOnCancellation(t *testing.T) {
 
 		_, err := harness.service(t).CheckMonitors(cancellableContext)
 
-		monitorRequireError(t, err, "monitor_cancelled", apperrors.ExitCodeCancelled)
+		monitorRequireError(t, err, "monitor_cancelled", sharederrors.ExitCodeCancelled)
 		if harness.alertsFileContent(t) != "" {
 			t.Error("expected no alert")
 		}
@@ -1022,7 +1024,7 @@ func TestCheckMonitorsStopsOnCancellation(t *testing.T) {
 
 		_, err := harness.service(t).CheckMonitors(context.Background())
 
-		monitorRequireError(t, err, "monitor_cancelled", apperrors.ExitCodeCancelled)
+		monitorRequireError(t, err, "monitor_cancelled", sharederrors.ExitCodeCancelled)
 		if !errors.Is(err, context.Canceled) || harness.alertsFileContent(t) != "" {
 			t.Errorf("expected the cancel kept and no alert, got %v", err)
 		}
@@ -1038,7 +1040,7 @@ func TestCheckMonitorsStopsOnCancellation(t *testing.T) {
 
 		_, err := harness.service(t).CheckMonitors(cancellableContext)
 
-		monitorRequireError(t, err, "monitor_cancelled", apperrors.ExitCodeCancelled)
+		monitorRequireError(t, err, "monitor_cancelled", sharederrors.ExitCodeCancelled)
 		if fixtureFiles := harness.fixtureFiles(t); !reflect.DeepEqual(fixtureFiles, monitorFixturePathsFromTo(1, 2)) {
 			t.Errorf("expected the fixtures kept, got %v", fixtureFiles)
 		}
@@ -1190,8 +1192,8 @@ func TestNewMonitorServiceRejectsMissingDependenciesAndBadThresholds(t *testing.
 // monitorRequireMisconfigured fails unless construction returned no service and ErrMonitorMisconfigured naming the setting.
 func monitorRequireMisconfigured(t *testing.T, monitorService MonitorService, err error, setting string) {
 	t.Helper()
-	monitorRequireError(t, err, "monitor_misconfigured", apperrors.ExitCodeInternalError)
-	var misconfiguredError *apperrors.ErrMonitorMisconfigured
+	monitorRequireError(t, err, "monitor_misconfigured", sharederrors.ExitCodeInternalError)
+	var misconfiguredError *monitorerrors.ErrMonitorMisconfigured
 	if !errors.As(err, &misconfiguredError) || misconfiguredError.Setting != setting {
 		t.Errorf("expected the setting %q named, got %v", setting, err)
 	}
@@ -1295,7 +1297,7 @@ func TestCheckMonitorsLogsChecksButNoProductionText(t *testing.T) {
 
 	_, err := monitorBuildService(t, dependencies).CheckMonitors(context.Background())
 
-	monitorRequireError(t, err, "monitor_tripped", apperrors.ExitCodeCheckFailed)
+	monitorRequireError(t, err, "monitor_tripped", sharederrors.ExitCodeCheckFailed)
 	logText := logBuffer.String()
 	if !strings.Contains(logText, "monitors checked") || !strings.Contains(logText, "level=WARN") || !strings.Contains(logText, models.MonitorCheckSuccessRate) {
 		t.Errorf("expected the info line and a warning naming success_rate, got:\n%s", logText)

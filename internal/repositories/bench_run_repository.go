@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"path"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/bencherrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/storage"
 )
@@ -87,7 +87,7 @@ func (repository *benchRunRepository) FindBenchRun(outputDirectory string, runID
 		return nil, err
 	}
 	if run.SchemaVersion != models.CurrentBenchRunSchemaVersion {
-		return nil, apperrors.NewErrUnsupportedBenchRunVersion(runFilePath, run.SchemaVersion, models.CurrentBenchRunSchemaVersion)
+		return nil, bencherrors.NewErrUnsupportedBenchRunVersion(runFilePath, run.SchemaVersion, models.CurrentBenchRunSchemaVersion)
 	}
 	return &run, nil
 }

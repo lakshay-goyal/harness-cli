@@ -4,7 +4,7 @@ import (
 	"log/slog"
 	"time"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/mappers"
 	"harness_cli/internal/models"
 	"harness_cli/internal/repositories"
@@ -49,7 +49,7 @@ func (service *projectService) InitProject(request requests.InitProjectRequest) 
 
 	if err := service.projectRepository.SaveProjectState(newState); err != nil {
 		service.logger.Error("saving project state failed", "project", request.Name, "error", err)
-		return nil, apperrors.NewErrSavingProject(err)
+		return nil, sharederrors.NewErrSavingProject(err)
 	}
 
 	service.logger.Info("project initialized", "project", newState.Name)
@@ -65,7 +65,7 @@ func (service *projectService) GetProjectStatus() (*models.ProjectState, error) 
 	state, err := service.projectRepository.FindProjectState()
 	if err != nil {
 		service.logger.Error("loading project state failed", "error", err)
-		return nil, apperrors.NewErrLoadingProject(err)
+		return nil, sharederrors.NewErrLoadingProject(err)
 	}
 
 	return state, nil

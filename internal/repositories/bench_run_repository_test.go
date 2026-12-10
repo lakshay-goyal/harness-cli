@@ -10,7 +10,8 @@ import (
 	"testing/fstest"
 	"time"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/bencherrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
@@ -125,7 +126,7 @@ func TestFindBenchRunWithUnknownSchemaVersionReturnsUnsupported(t *testing.T) {
 
 	_, err := repository.FindBenchRun(benchRunTestOutputDirectory, benchRunTestRunID)
 
-	var unsupportedError *apperrors.ErrUnsupportedBenchRunVersion
+	var unsupportedError *bencherrors.ErrUnsupportedBenchRunVersion
 	if !errors.As(err, &unsupportedError) {
 		t.Fatalf("expected ErrUnsupportedBenchRunVersion, got %v", err)
 	}
@@ -135,8 +136,8 @@ func TestFindBenchRunWithUnknownSchemaVersionReturnsUnsupported(t *testing.T) {
 	if unsupportedError.Supported != models.CurrentBenchRunSchemaVersion || unsupportedError.ErrorCode() != "bench_run_version_unsupported" {
 		t.Errorf("expected the supported version %d and code bench_run_version_unsupported, got %+v", models.CurrentBenchRunSchemaVersion, unsupportedError)
 	}
-	if apperrors.ExitCodeFor(err) != apperrors.ExitCodeInternalError {
-		t.Errorf("expected exit 1, got %d", apperrors.ExitCodeFor(err))
+	if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeInternalError {
+		t.Errorf("expected exit 1, got %d", sharederrors.ExitCodeFor(err))
 	}
 }
 
@@ -171,7 +172,7 @@ func TestFindBenchRunWithCorruptFileReturnsAnError(t *testing.T) {
 			if errors.Is(err, fs.ErrNotExist) {
 				t.Errorf("a file that exists must not read as missing, got %v", err)
 			}
-			var unsupportedError *apperrors.ErrUnsupportedBenchRunVersion
+			var unsupportedError *bencherrors.ErrUnsupportedBenchRunVersion
 			if errors.As(err, &unsupportedError) != testCase.expectedUnsupported {
 				t.Errorf("expected unsupported=%v, got %v", testCase.expectedUnsupported, err)
 			}

@@ -5,7 +5,7 @@ import (
 	"strings"
 	"time"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/validators"
 )
 
@@ -43,7 +43,7 @@ func (request BenchABRequest) Validate() error {
 	}
 	if request.Workers < minBenchABWorkers || request.Workers > maxBenchABWorkers {
 		reason := fmt.Sprintf("must be between %d and %d", minBenchABWorkers, maxBenchABWorkers)
-		return apperrors.NewErrInvalidInput("workers", reason)
+		return sharederrors.NewErrInvalidInput("workers", reason)
 	}
 	return requireKnownAblation("ablation", request.Ablation)
 }
@@ -55,10 +55,10 @@ func validateBenchABBinary(field string, binaryPath string) error {
 	}
 	if len(binaryPath) > maxBenchABPathLength {
 		reason := fmt.Sprintf("must be at most %d bytes", maxBenchABPathLength)
-		return apperrors.NewErrInvalidInput(field, reason)
+		return sharederrors.NewErrInvalidInput(field, reason)
 	}
 	if strings.Contains(binaryPath, "\x00") {
-		return apperrors.NewErrInvalidInput(field, "must not contain a NUL byte")
+		return sharederrors.NewErrInvalidInput(field, "must not contain a NUL byte")
 	}
 	return nil
 }

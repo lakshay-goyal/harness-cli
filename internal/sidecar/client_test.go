@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/version"
 )
 
@@ -58,15 +58,15 @@ func TestStartRejectsInvalidProcessSpec(t *testing.T) {
 
 			client, err := Start(context.Background(), spec, Handlers{})
 
-			var invalidInputError *apperrors.ErrInvalidInput
+			var invalidInputError *sharederrors.ErrInvalidInput
 			if !errors.As(err, &invalidInputError) {
 				t.Fatalf("expected ErrInvalidInput, got %v", err)
 			}
 			if invalidInputError.Field != testCase.expectedField {
 				t.Errorf("expected field %q, got %q", testCase.expectedField, invalidInputError.Field)
 			}
-			if apperrors.ExitCodeFor(err) != apperrors.ExitCodeInvalidInput {
-				t.Errorf("expected exit code 2, got %d", apperrors.ExitCodeFor(err))
+			if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeInvalidInput {
+				t.Errorf("expected exit code 2, got %d", sharederrors.ExitCodeFor(err))
 			}
 			if client != nil {
 				t.Error("expected no client")
@@ -146,7 +146,7 @@ func TestStartReturnsUnavailableWhenSidecarFailsHandshake(t *testing.T) {
 
 			client, err := Start(context.Background(), spec, Handlers{})
 
-			var unavailableError *apperrors.ErrSidecarUnavailable
+			var unavailableError *sharederrors.ErrSidecarUnavailable
 			if !errors.As(err, &unavailableError) {
 				t.Fatalf("expected ErrSidecarUnavailable, got %v", err)
 			}
@@ -156,8 +156,8 @@ func TestStartReturnsUnavailableWhenSidecarFailsHandshake(t *testing.T) {
 			if testCase.expectedCause != nil && !errors.Is(err, testCase.expectedCause) {
 				t.Errorf("expected the cause %v to be kept, got %v", testCase.expectedCause, err)
 			}
-			if apperrors.ExitCodeFor(err) != apperrors.ExitCodeDependencyUnavailable || client != nil {
-				t.Errorf("expected exit code 9 and no client, got %d / %v", apperrors.ExitCodeFor(err), client)
+			if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeDependencyUnavailable || client != nil {
+				t.Errorf("expected exit code 9 and no client, got %d / %v", sharederrors.ExitCodeFor(err), client)
 			}
 			if time.Since(startedAt) > 3*time.Second {
 				t.Errorf("expected Start to give up quickly, it took %v", time.Since(startedAt))
@@ -197,7 +197,7 @@ func TestStartReturnsProtocolMismatchForWrongVersionOrLanguage(t *testing.T) {
 
 			_, err := Start(context.Background(), spec, Handlers{})
 
-			var mismatchError *apperrors.ErrSidecarProtocolMismatch
+			var mismatchError *sharederrors.ErrSidecarProtocolMismatch
 			if !errors.As(err, &mismatchError) {
 				t.Fatalf("expected ErrSidecarProtocolMismatch, got %v", err)
 			}
@@ -207,8 +207,8 @@ func TestStartReturnsProtocolMismatchForWrongVersionOrLanguage(t *testing.T) {
 			if mismatchError.Expected != testCase.expectedExpected || mismatchError.Got != testCase.expectedGot {
 				t.Errorf("expected %q got %q, error says %v / %v", testCase.expectedExpected, testCase.expectedGot, mismatchError.Expected, mismatchError.Got)
 			}
-			if apperrors.ExitCodeFor(err) != apperrors.ExitCodeDependencyUnavailable {
-				t.Errorf("expected exit code 9, got %d", apperrors.ExitCodeFor(err))
+			if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeDependencyUnavailable {
+				t.Errorf("expected exit code 9, got %d", sharederrors.ExitCodeFor(err))
 			}
 			requireProcessGone(t, pidFilePath)
 		})
@@ -224,11 +224,11 @@ func TestStartWithTinyMaxLineFailsAndStopsTheProcess(t *testing.T) {
 
 	client, err := Start(context.Background(), spec, Handlers{})
 
-	var unavailableError *apperrors.ErrSidecarUnavailable
+	var unavailableError *sharederrors.ErrSidecarUnavailable
 	if !errors.As(err, &unavailableError) || client != nil {
 		t.Fatalf("expected ErrSidecarUnavailable and no client, got %v", err)
 	}
-	var tooLargeError *apperrors.ErrSidecarMessageTooLarge
+	var tooLargeError *sharederrors.ErrSidecarMessageTooLarge
 	if !errors.As(err, &tooLargeError) || tooLargeError.Method != "sidecar.hello" || tooLargeError.Limit != 10 {
 		t.Errorf("expected the cause ErrSidecarMessageTooLarge for sidecar.hello with limit 10, got %v", err)
 	}
@@ -268,7 +268,7 @@ func TestHelloCapabilitiesAreCopiedAndMayBeEmpty(t *testing.T) {
 			if len(capabilities) != 0 {
 				t.Errorf("expected no capabilities, got %v", capabilities)
 			}
-			var notSupportedError *apperrors.ErrCapabilityNotSupported
+			var notSupportedError *sharederrors.ErrCapabilityNotSupported
 			if !errors.As(err, &notSupportedError) {
 				t.Errorf("expected ErrCapabilityNotSupported, got %v", err)
 			}
@@ -285,9 +285,9 @@ func TestStartContextDoneDuringHandshakeReturnsTypedError(t *testing.T) {
 		expectedErrorCode string
 		expectedExitCode  int
 	}{
-		{name: "cancelled before Start", makeContext: alreadyCancelledContext, expectedErrorCode: "sidecar_call_cancelled", expectedExitCode: apperrors.ExitCodeCancelled},
-		{name: "cancelled during the handshake", makeContext: contextCancelledAfter100Milliseconds, expectedErrorCode: "sidecar_call_cancelled", expectedExitCode: apperrors.ExitCodeCancelled},
-		{name: "deadline during the handshake", makeContext: contextWithDeadlineIn100Milliseconds, expectedErrorCode: "sidecar_call_timed_out", expectedExitCode: apperrors.ExitCodeDependencyUnavailable},
+		{name: "cancelled before Start", makeContext: alreadyCancelledContext, expectedErrorCode: "sidecar_call_cancelled", expectedExitCode: sharederrors.ExitCodeCancelled},
+		{name: "cancelled during the handshake", makeContext: contextCancelledAfter100Milliseconds, expectedErrorCode: "sidecar_call_cancelled", expectedExitCode: sharederrors.ExitCodeCancelled},
+		{name: "deadline during the handshake", makeContext: contextWithDeadlineIn100Milliseconds, expectedErrorCode: "sidecar_call_timed_out", expectedExitCode: sharederrors.ExitCodeDependencyUnavailable},
 	}
 
 	for _, testCase := range testCases {
@@ -303,8 +303,8 @@ func TestStartContextDoneDuringHandshakeReturnsTypedError(t *testing.T) {
 			if errorCodeOf(err) != testCase.expectedErrorCode || client != nil {
 				t.Fatalf("expected %s and no client, got %v", testCase.expectedErrorCode, err)
 			}
-			if apperrors.ExitCodeFor(err) != testCase.expectedExitCode {
-				t.Errorf("expected exit code %d, got %d", testCase.expectedExitCode, apperrors.ExitCodeFor(err))
+			if sharederrors.ExitCodeFor(err) != testCase.expectedExitCode {
+				t.Errorf("expected exit code %d, got %d", testCase.expectedExitCode, sharederrors.ExitCodeFor(err))
 			}
 			if time.Since(startedAt) > 3*time.Second {
 				t.Errorf("expected Start to stop at once, it took %v", time.Since(startedAt))
@@ -440,15 +440,15 @@ func TestCallRejectsMessageLargerThanMaxLine(t *testing.T) {
 
 	err := client.Call(context.Background(), "test.echo", map[string]string{"text": hugeText}, nil)
 
-	var tooLargeError *apperrors.ErrSidecarMessageTooLarge
+	var tooLargeError *sharederrors.ErrSidecarMessageTooLarge
 	if !errors.As(err, &tooLargeError) {
 		t.Fatalf("expected ErrSidecarMessageTooLarge, got %v", err)
 	}
 	if tooLargeError.Method != "test.echo" || tooLargeError.Limit != defaultMaxLineBytes || tooLargeError.Size <= defaultMaxLineBytes {
 		t.Errorf("expected method test.echo, limit %d and a larger size, got %+v", defaultMaxLineBytes, tooLargeError)
 	}
-	if apperrors.ExitCodeFor(err) != apperrors.ExitCodeInternalError {
-		t.Errorf("expected exit code 1, got %d", apperrors.ExitCodeFor(err))
+	if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeInternalError {
+		t.Errorf("expected exit code 1, got %d", sharederrors.ExitCodeFor(err))
 	}
 	if count := countReceivedMethod(receivedMessages(t, client), "test.echo"); count != 0 {
 		t.Errorf("expected nothing to be written, the fake read %d test.echo messages", count)
@@ -504,12 +504,12 @@ func TestOverlongLineBreaksTheClient(t *testing.T) {
 	laterErr := client.Call(context.Background(), "test.echo", nil, nil)
 
 	for _, err := range []error{pendingErr, laterErr} {
-		var violationError *apperrors.ErrSidecarProtocolViolation
+		var violationError *sharederrors.ErrSidecarProtocolViolation
 		if !errors.As(err, &violationError) {
 			t.Errorf("expected ErrSidecarProtocolViolation, got %v", err)
 		}
-		if apperrors.ExitCodeFor(err) != apperrors.ExitCodeDependencyUnavailable {
-			t.Errorf("expected exit code 9, got %d", apperrors.ExitCodeFor(err))
+		if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeDependencyUnavailable {
+			t.Errorf("expected exit code 9, got %d", sharederrors.ExitCodeFor(err))
 		}
 	}
 	requireProcessGone(t, pidFilePath)
@@ -549,15 +549,15 @@ func TestCallToMissingCapabilityFailsWithoutSending(t *testing.T) {
 
 	err := client.Call(context.Background(), "text.extract", map[string]string{"html": "<p>x</p>", "url": "https://example.com"}, nil)
 
-	var notSupportedError *apperrors.ErrCapabilityNotSupported
+	var notSupportedError *sharederrors.ErrCapabilityNotSupported
 	if !errors.As(err, &notSupportedError) {
 		t.Fatalf("expected ErrCapabilityNotSupported, got %v", err)
 	}
 	if notSupportedError.Capability != "text.extract" || notSupportedError.Language != LanguageTypeScript {
 		t.Errorf("expected capability text.extract for typescript, got %+v", notSupportedError)
 	}
-	if apperrors.ExitCodeFor(err) != apperrors.ExitCodeDependencyUnavailable {
-		t.Errorf("expected exit code 9, got %d", apperrors.ExitCodeFor(err))
+	if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeDependencyUnavailable {
+		t.Errorf("expected exit code 9, got %d", sharederrors.ExitCodeFor(err))
 	}
 	if count := countReceivedMethod(receivedMessages(t, client), "text.extract"); count != 0 {
 		t.Errorf("expected nothing sent, the fake read %d text.extract messages", count)
@@ -614,8 +614,8 @@ func TestRemoteErrorsBecomeTypedErrors(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			err := client.Call(context.Background(), "test.reply_with", map[string]string{"members": testCase.members}, nil)
 
-			if errorCodeOf(err) != testCase.expectedErrorCode || apperrors.ExitCodeFor(err) != testCase.expectedExitCode {
-				t.Fatalf("expected %s with exit %d, got %v (exit %d)", testCase.expectedErrorCode, testCase.expectedExitCode, err, apperrors.ExitCodeFor(err))
+			if errorCodeOf(err) != testCase.expectedErrorCode || sharederrors.ExitCodeFor(err) != testCase.expectedExitCode {
+				t.Fatalf("expected %s with exit %d, got %v (exit %d)", testCase.expectedErrorCode, testCase.expectedExitCode, err, sharederrors.ExitCodeFor(err))
 			}
 			requireErrorData(t, err, testCase.expectedData)
 			if echoErr := client.Call(context.Background(), "test.echo", nil, nil); echoErr != nil {
@@ -666,12 +666,12 @@ func TestCallCancelledOrTimedOutReturnsTypedError(t *testing.T) {
 		}
 		nextErr := client.Call(context.Background(), "test.echo", map[string]string{"text": "next"}, &nextAnswer)
 
-		var cancelledError *apperrors.ErrSidecarCallCancelled
+		var cancelledError *sharederrors.ErrSidecarCallCancelled
 		if !errors.As(err, &cancelledError) || cancelledError.Method != "test.slow_echo" || !errors.Is(err, context.Canceled) {
 			t.Errorf("expected ErrSidecarCallCancelled for test.slow_echo wrapping context.Canceled, got %v", err)
 		}
-		if apperrors.ExitCodeFor(err) != apperrors.ExitCodeCancelled {
-			t.Errorf("expected exit code 10, got %d", apperrors.ExitCodeFor(err))
+		if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeCancelled {
+			t.Errorf("expected exit code 10, got %d", sharederrors.ExitCodeFor(err))
 		}
 		if nextErr != nil || nextAnswer.Text != "next" {
 			t.Errorf("expected the next call to get its own answer, got %v / %q", nextErr, nextAnswer.Text)
@@ -685,12 +685,12 @@ func TestCallCancelledOrTimedOutReturnsTypedError(t *testing.T) {
 
 		err := client.Call(callContext, "test.slow_echo", map[string]any{"delay_ms": 400}, nil)
 
-		var timedOutError *apperrors.ErrSidecarCallTimedOut
+		var timedOutError *sharederrors.ErrSidecarCallTimedOut
 		if !errors.As(err, &timedOutError) || timedOutError.Method != "test.slow_echo" || !errors.Is(err, context.DeadlineExceeded) {
 			t.Errorf("expected ErrSidecarCallTimedOut wrapping context.DeadlineExceeded, got %v", err)
 		}
-		if apperrors.ExitCodeFor(err) != apperrors.ExitCodeDependencyUnavailable {
-			t.Errorf("expected exit code 9, got %d", apperrors.ExitCodeFor(err))
+		if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeDependencyUnavailable {
+			t.Errorf("expected exit code 9, got %d", sharederrors.ExitCodeFor(err))
 		}
 	})
 
@@ -733,7 +733,7 @@ func TestCallRejectsBlankMethodAndUnencodableParams(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			err := client.Call(context.Background(), testCase.method, testCase.params, nil)
 
-			var invalidInputError *apperrors.ErrInvalidInput
+			var invalidInputError *sharederrors.ErrInvalidInput
 			if !errors.As(err, &invalidInputError) || invalidInputError.Field != testCase.expectedField {
 				t.Errorf("expected ErrInvalidInput for %q, got %v", testCase.expectedField, err)
 			}
@@ -756,7 +756,7 @@ func TestCallWithResultThatDoesNotFitReturnsProtocolViolation(t *testing.T) {
 	err := client.Call(context.Background(), "test.reply_with", map[string]string{"members": `,"result":"not an object"`}, &answer)
 	echoErr := client.Call(context.Background(), "test.echo", nil, nil)
 
-	var violationError *apperrors.ErrSidecarProtocolViolation
+	var violationError *sharederrors.ErrSidecarProtocolViolation
 	if !errors.As(err, &violationError) {
 		t.Errorf("expected ErrSidecarProtocolViolation, got %v", err)
 	}
@@ -939,15 +939,15 @@ func TestCrashFailsPendingAndLaterCalls(t *testing.T) {
 			laterErr := client.Call(context.Background(), "test.echo", nil, nil)
 
 			for _, err := range []error{pendingErr, laterErr} {
-				var crashedError *apperrors.ErrSidecarCrashed
+				var crashedError *sharederrors.ErrSidecarCrashed
 				if !errors.As(err, &crashedError) {
 					t.Fatalf("expected ErrSidecarCrashed, got %v", err)
 				}
 				if crashedError.ExitStatus != testCase.expectedExitStatus || !strings.Contains(err.Error(), testCase.expectedText) {
 					t.Errorf("expected exit status %d and %q in the message, got %d / %q", testCase.expectedExitStatus, testCase.expectedText, crashedError.ExitStatus, err.Error())
 				}
-				if apperrors.ExitCodeFor(err) != apperrors.ExitCodeDependencyUnavailable {
-					t.Errorf("expected exit code 9, got %d", apperrors.ExitCodeFor(err))
+				if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeDependencyUnavailable {
+					t.Errorf("expected exit code 9, got %d", sharederrors.ExitCodeFor(err))
 				}
 			}
 			requireProcessGone(t, pidFilePath)
@@ -976,12 +976,12 @@ func TestCloseShutsDownGracefullyThenKills(t *testing.T) {
 		if closeDuration > 5*time.Second {
 			t.Errorf("expected a sidecar that exits on shutdown not to wait for the grace, took %v", closeDuration)
 		}
-		var closedError *apperrors.ErrSidecarClosed
+		var closedError *sharederrors.ErrSidecarClosed
 		if !errors.As(callErr, &closedError) || closedError.Language != LanguageTypeScript {
 			t.Errorf("expected ErrSidecarClosed for typescript, got %v", callErr)
 		}
-		if apperrors.ExitCodeFor(callErr) != apperrors.ExitCodeInternalError {
-			t.Errorf("expected exit code 1, got %d", apperrors.ExitCodeFor(callErr))
+		if sharederrors.ExitCodeFor(callErr) != sharederrors.ExitCodeInternalError {
+			t.Errorf("expected exit code 1, got %d", sharederrors.ExitCodeFor(callErr))
 		}
 		requireProcessGone(t, pidFilePath)
 	})
@@ -1024,7 +1024,7 @@ func TestCloseDuringInFlightCallsFailsThemWithClosed(t *testing.T) {
 	for index := 0; index < callCount; index++ {
 		select {
 		case err := <-callErrors:
-			var closedError *apperrors.ErrSidecarClosed
+			var closedError *sharederrors.ErrSidecarClosed
 			if !errors.As(err, &closedError) {
 				t.Errorf("expected ErrSidecarClosed, got %v", err)
 			}
@@ -1124,7 +1124,7 @@ func TestStartContextCancelKillsSidecar(t *testing.T) {
 
 	select {
 	case pendingErr := <-pendingErrors:
-		var cancelledError *apperrors.ErrSidecarCallCancelled
+		var cancelledError *sharederrors.ErrSidecarCallCancelled
 		if !errors.As(pendingErr, &cancelledError) {
 			t.Errorf("expected ErrSidecarCallCancelled, got %v", pendingErr)
 		}

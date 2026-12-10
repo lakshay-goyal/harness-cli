@@ -11,7 +11,8 @@ import (
 	"strings"
 	"time"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/intakeerrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/repositories"
 	"harness_cli/internal/services/shared"
@@ -42,7 +43,7 @@ func (service *intakeService) guardIntentNotSigned() error {
 	exists, err := intentRepository.IntentExists()
 	if err != nil {
 		service.logger.Error("checking for the intent contract failed", "error", err)
-		return apperrors.NewErrLoadingIntent(err)
+		return intakeerrors.NewErrLoadingIntent(err)
 	}
 	if !exists {
 		return nil
@@ -54,10 +55,10 @@ func (service *intakeService) guardIntentNotSigned() error {
 	}
 	if err != nil {
 		service.logger.Error("loading the intent contract failed", "error", err)
-		return apperrors.NewErrLoadingIntent(err)
+		return intakeerrors.NewErrLoadingIntent(err)
 	}
 	if intent.Signature != nil {
-		return apperrors.NewErrIntentAlreadySigned(intentRepository.StorageLocation())
+		return intakeerrors.NewErrIntentAlreadySigned(intentRepository.StorageLocation())
 	}
 	return nil
 }
@@ -74,7 +75,7 @@ func (service *intakeService) checkUsePolicy(ctx context.Context, goal string) (
 	if err == nil {
 		return verdict, nil
 	}
-	var refusal *apperrors.ErrRequestRefused
+	var refusal *sharederrors.ErrRequestRefused
 	if !errors.As(err, &refusal) {
 		return models.PolicyVerdict{}, err
 	}
@@ -109,7 +110,7 @@ func (service *intakeService) matchAndPinRecipe(ctx context.Context, goal string
 // isIntakeCancelled returns ErrIntakeCancelled when the context is done, else nil.
 func isIntakeCancelled(ctx context.Context) error {
 	if ctx.Err() != nil {
-		return apperrors.NewErrIntakeCancelled(ctx.Err())
+		return intakeerrors.NewErrIntakeCancelled(ctx.Err())
 	}
 	return nil
 }
@@ -221,7 +222,7 @@ func (service *intakeService) collectSigningProblems(intent *models.IntentContra
 func (service *intakeService) guardIntentSignable(intent *models.IntentContract, recipe *models.Recipe) error {
 	problems := service.collectSigningProblems(intent, recipe)
 	if len(problems) > 0 {
-		return apperrors.NewErrIntentNotSignable(problems)
+		return intakeerrors.NewErrIntentNotSignable(problems)
 	}
 	return nil
 }
@@ -237,7 +238,7 @@ func (service *intakeService) guardUsePolicyStillAllows(ctx context.Context, int
 	}
 	if verdict.RegulatedDomain != intent.RegulatedDomain {
 		problem := fmt.Sprintf("regulated_domain: the use policy marks this goal as %q; run \"forge intake\" again", verdict.RegulatedDomain)
-		return apperrors.NewErrIntentNotSignable([]string{problem})
+		return intakeerrors.NewErrIntentNotSignable([]string{problem})
 	}
 	return usePolicyService.CheckIntentAutonomy(intent)
 }

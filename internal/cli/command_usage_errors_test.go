@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
 )
 
 // Branch review B17: every usage mistake exits 2 (ErrInvalidInput) through the root command, whichever command it
@@ -30,7 +30,7 @@ func TestUsageMistakesExitTwoForEveryCommand(t *testing.T) {
 
 			result := runForge(application, testCase.arguments...)
 
-			if result.exitCode != apperrors.ExitCodeInvalidInput {
+			if result.exitCode != sharederrors.ExitCodeInvalidInput {
 				t.Errorf("expected exit 2, got %d: %s", result.exitCode, result.errorOutput)
 			}
 			if !strings.HasPrefix(result.errorOutput, testCase.expectedText) {
@@ -46,7 +46,7 @@ func TestForgeWithoutACommandPrintsTheHelp(t *testing.T) {
 
 	result := runForge(application, []string{}...)
 
-	if result.exitCode != apperrors.ExitCodeSuccess || !strings.Contains(result.standardOutput, "Available Commands:") {
+	if result.exitCode != sharederrors.ExitCodeSuccess || !strings.Contains(result.standardOutput, "Available Commands:") {
 		t.Errorf("expected the help and exit 0, got %d:\n%s%s", result.exitCode, result.standardOutput, result.errorOutput)
 	}
 }

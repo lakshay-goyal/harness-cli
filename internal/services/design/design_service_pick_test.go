@@ -7,7 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/designerrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/repositories"
 	"harness_cli/internal/testutil"
@@ -136,14 +137,14 @@ func TestRunDesignWithNoPickableVariantReturnsNoPickableVariant(t *testing.T) {
 
 	outcome, err := harness.newService().RunDesign(context.Background(), 3, prompter)
 
-	var noPickableError *apperrors.ErrNoPickableVariant
+	var noPickableError *designerrors.ErrNoPickableVariant
 	if !errors.As(err, &noPickableError) {
 		t.Fatalf("expected ErrNoPickableVariant, got %v", err)
 	}
 	if strings.Join(noPickableError.Letters, ",") != "a,b,c" {
 		t.Errorf("expected every letter, got %v", noPickableError.Letters)
 	}
-	assertExitCodeAndErrorCode(t, err, apperrors.ExitCodeCheckFailed, "no_pickable_variant")
+	assertExitCodeAndErrorCode(t, err, sharederrors.ExitCodeCheckFailed, "no_pickable_variant")
 	if len(prompter.questions) != 0 {
 		t.Errorf("expected no question")
 	}
@@ -159,7 +160,7 @@ func TestRunDesignWithNoPickableVariantReturnsNoPickableVariant(t *testing.T) {
 // T32 (R19, E28, edge case E-58): a prompter error comes back unchanged with the outcome; variants stay, phase stays running.
 func TestRunDesignReturnsPrompterErrorsAndKeepsVariants(t *testing.T) {
 	harness := newDesignTestHarness(t)
-	promptError := apperrors.NewErrPromptInputClosed(designTestPickQuestionID)
+	promptError := sharederrors.NewErrPromptInputClosed(designTestPickQuestionID)
 	prompter := &designScriptedPrompter{err: promptError}
 
 	outcome, err := harness.newService().RunDesign(context.Background(), 3, prompter)
@@ -167,7 +168,7 @@ func TestRunDesignReturnsPrompterErrorsAndKeepsVariants(t *testing.T) {
 	if !errors.Is(err, promptError) {
 		t.Fatalf("expected the prompter error unchanged, got %v", err)
 	}
-	requireExitCode(t, err, apperrors.ExitCodeCancelled)
+	requireExitCode(t, err, sharederrors.ExitCodeCancelled)
 	if len(outcome.Variants) != 3 || outcome.Recommended != models.VariantLetterB || outcome.Picked != "" {
 		t.Errorf("expected the outcome without a pick, got %+v", outcome)
 	}
@@ -192,63 +193,63 @@ func TestPickVariantGuardsInOrder(t *testing.T) {
 		errorCode    string
 		expectedPath string
 	}{
-		{name: "letter d", letter: "d", exitCode: apperrors.ExitCodeInvalidInput, errorCode: "invalid_input"},
-		{name: "upper case B", letter: "B", exitCode: apperrors.ExitCodeInvalidInput, errorCode: "invalid_input"},
-		{name: "empty letter", letter: "", exitCode: apperrors.ExitCodeInvalidInput, errorCode: "invalid_input"},
-		{name: "letter with a trailing space", letter: "a ", exitCode: apperrors.ExitCodeInvalidInput, errorCode: "invalid_input"},
-		{name: "two letters", letter: "ab", exitCode: apperrors.ExitCodeInvalidInput, errorCode: "invalid_input"},
+		{name: "letter d", letter: "d", exitCode: sharederrors.ExitCodeInvalidInput, errorCode: "invalid_input"},
+		{name: "upper case B", letter: "B", exitCode: sharederrors.ExitCodeInvalidInput, errorCode: "invalid_input"},
+		{name: "empty letter", letter: "", exitCode: sharederrors.ExitCodeInvalidInput, errorCode: "invalid_input"},
+		{name: "letter with a trailing space", letter: "a ", exitCode: sharederrors.ExitCodeInvalidInput, errorCode: "invalid_input"},
+		{name: "two letters", letter: "ab", exitCode: sharederrors.ExitCodeInvalidInput, errorCode: "invalid_input"},
 		{name: "c after a 2-variant run", letter: "c", arrange: func(t *testing.T, harness *designTestHarness) {
 			t.Helper()
 
 			requireNoError(t, harness.memoryStore.DeleteFile("variants/c/variant.json"), "arrange")
 			requireNoError(t, harness.memoryStore.DeleteFile("variants/c/spec.yaml"), "arrange")
-		}, exitCode: apperrors.ExitCodeNotFound, errorCode: "variant_not_found", expectedPath: "variants/c/variant.json"},
+		}, exitCode: sharederrors.ExitCodeNotFound, errorCode: "variant_not_found", expectedPath: "variants/c/variant.json"},
 		{name: "review.json deleted", letter: "b", arrange: func(t *testing.T, harness *designTestHarness) {
 			t.Helper()
 
 			requireNoError(t, harness.memoryStore.DeleteFile("variants/b/review.json"), "arrange")
-		}, exitCode: apperrors.ExitCodeNotFound, errorCode: "variant_not_found", expectedPath: "variants/b/review.json"},
+		}, exitCode: sharederrors.ExitCodeNotFound, errorCode: "variant_not_found", expectedPath: "variants/b/review.json"},
 		{name: "lint.json and review.json deleted names lint.json first", letter: "b", arrange: func(t *testing.T, harness *designTestHarness) {
 			t.Helper()
 
 			requireNoError(t, harness.memoryStore.DeleteFile("variants/b/review.json"), "arrange")
 			requireNoError(t, harness.memoryStore.DeleteFile("variants/b/lint.json"), "arrange")
-		}, exitCode: apperrors.ExitCodeNotFound, errorCode: "variant_not_found", expectedPath: "variants/b/lint.json"},
+		}, exitCode: sharederrors.ExitCodeNotFound, errorCode: "variant_not_found", expectedPath: "variants/b/lint.json"},
 		{name: "score.json deleted", letter: "b", arrange: func(t *testing.T, harness *designTestHarness) {
 			t.Helper()
 
 			requireNoError(t, harness.memoryStore.DeleteFile("variants/b/score.json"), "arrange")
-		}, exitCode: apperrors.ExitCodeNotFound, errorCode: "variant_not_found", expectedPath: "variants/b/score.json"},
+		}, exitCode: sharederrors.ExitCodeNotFound, errorCode: "variant_not_found", expectedPath: "variants/b/score.json"},
 		{name: "variant.json and score.json deleted names variant.json first", letter: "b", arrange: func(t *testing.T, harness *designTestHarness) {
 			t.Helper()
 
 			requireNoError(t, harness.memoryStore.DeleteFile("variants/b/score.json"), "arrange")
 			requireNoError(t, harness.memoryStore.DeleteFile("variants/b/variant.json"), "arrange")
-		}, exitCode: apperrors.ExitCodeNotFound, errorCode: "variant_not_found", expectedPath: "variants/b/variant.json"},
+		}, exitCode: sharederrors.ExitCodeNotFound, errorCode: "variant_not_found", expectedPath: "variants/b/variant.json"},
 		{name: "score.json version 2", letter: "b", arrange: func(t *testing.T, harness *designTestHarness) {
 			t.Helper()
 
 			designReplaceInFile(t, harness, "variants/b/score.json", `"schema_version": 1`, `"schema_version": 2`)
-		}, exitCode: apperrors.ExitCodeInvalidInput, errorCode: "variant_file_corrupt", expectedPath: "variants/b/score.json"},
+		}, exitCode: sharederrors.ExitCodeInvalidInput, errorCode: "variant_file_corrupt", expectedPath: "variants/b/score.json"},
 		{name: "score.json unknown field", letter: "b", arrange: func(t *testing.T, harness *designTestHarness) {
 			t.Helper()
 
 			designReplaceInFile(t, harness, "variants/b/score.json", "{", `{"bonus": 1,`)
-		}, exitCode: apperrors.ExitCodeInvalidInput, errorCode: "variant_file_corrupt", expectedPath: "variants/b/score.json"},
+		}, exitCode: sharederrors.ExitCodeInvalidInput, errorCode: "variant_file_corrupt", expectedPath: "variants/b/score.json"},
 		{name: "spec edited after design", letter: "b", arrange: func(t *testing.T, harness *designTestHarness) {
 			t.Helper()
 
 			editedSpec := designTestSpec(t, models.VariantLetterB)
 			editedSpec.Nodes[1].Prompt = "prompts/draft.md@4"
 			requireNoError(t, repositories.NewSpecRepository(harness.memoryStore).SaveSpec("variants/b/spec.yaml", editedSpec), "arrange")
-		}, exitCode: apperrors.ExitCodeConflict, errorCode: "variant_changed", expectedPath: "variants/b/spec.yaml"},
+		}, exitCode: sharederrors.ExitCodeConflict, errorCode: "variant_changed", expectedPath: "variants/b/spec.yaml"},
 		{name: "review hash differs from the record", letter: "b", arrange: func(t *testing.T, harness *designTestHarness) {
 			t.Helper()
 
 			otherReview := designTestReview("variants/b/spec.yaml", strings.Repeat("f", 64))
 			requireNoError(t, harness.variantRepository().SaveVariantReview(models.VariantLetterB, &otherReview), "arrange")
-		}, exitCode: apperrors.ExitCodeConflict, errorCode: "variant_changed", expectedPath: "variants/b/spec.yaml"},
-		{name: "lint failed", letter: "c", exitCode: apperrors.ExitCodeCheckFailed, errorCode: "variant_not_pickable"},
+		}, exitCode: sharederrors.ExitCodeConflict, errorCode: "variant_changed", expectedPath: "variants/b/spec.yaml"},
+		{name: "lint failed", letter: "c", exitCode: sharederrors.ExitCodeCheckFailed, errorCode: "variant_not_pickable"},
 	}
 
 	for _, testCase := range testCases {
@@ -267,7 +268,7 @@ func TestPickVariantGuardsInOrder(t *testing.T) {
 				_ = requireInvalidInputField(t, err, "variant")
 			}
 			if testCase.errorCode == "variant_not_pickable" {
-				var notPickableError *apperrors.ErrVariantNotPickable
+				var notPickableError *designerrors.ErrVariantNotPickable
 				if !errors.As(err, &notPickableError) || notPickableError.LintErrors != 2 || notPickableError.Letter != "c" {
 					t.Errorf("expected ErrVariantNotPickable for c with 2 lint errors, got %v", err)
 				}
@@ -296,9 +297,9 @@ func designRequirePathInError(t *testing.T, err error, expectedPath string) {
 	if expectedPath == "" {
 		return
 	}
-	var notFoundError *apperrors.ErrVariantNotFound
-	var corruptError *apperrors.ErrVariantFileCorrupt
-	var changedError *apperrors.ErrVariantChanged
+	var notFoundError *designerrors.ErrVariantNotFound
+	var corruptError *designerrors.ErrVariantFileCorrupt
+	var changedError *designerrors.ErrVariantChanged
 	actualPath := ""
 	switch {
 	case errors.As(err, &notFoundError):
@@ -355,7 +356,7 @@ func TestPickVariantReturnsPhaseErrorsAndWritesNothing(t *testing.T) {
 
 	err := harness.newService().PickVariant(models.VariantLetterB)
 
-	assertExitCodeAndErrorCode(t, err, apperrors.ExitCodeGateNotPassed, "phase_not_running")
+	assertExitCodeAndErrorCode(t, err, sharederrors.ExitCodeGateNotPassed, "phase_not_running")
 	designRequireNothingPicked(t, harness)
 }
 
@@ -368,11 +369,11 @@ func TestPickVariantSaveFailureLeavesThePhaseRunningAndCanBeRepeated(t *testing.
 
 	firstError := service.PickVariant(models.VariantLetterB)
 
-	var savingError *apperrors.ErrSavingVariant
+	var savingError *designerrors.ErrSavingVariant
 	if !errors.As(firstError, &savingError) || savingError.Path != "spec.yaml" || savingError.Letter != models.VariantLetterB {
 		t.Fatalf("expected ErrSavingVariant for spec.yaml, got %v", firstError)
 	}
-	assertExitCodeAndErrorCode(t, firstError, apperrors.ExitCodeInternalError, "variant_save_failed")
+	assertExitCodeAndErrorCode(t, firstError, sharederrors.ExitCodeInternalError, "variant_save_failed")
 	if len(harness.phaseService.gates) != 1 || len(harness.phaseService.completedPhases) != 0 || harness.fileExists(t, "spec.yaml") {
 		t.Errorf("expected the gate recorded, no spec.yaml and the phase not completed")
 	}
@@ -396,7 +397,7 @@ func TestPickAndDiffTreatAHalfWrittenVariantAsNotFound(t *testing.T) {
 	_, diffError := service.DiffVariants(models.VariantLetterA, models.VariantLetterB)
 
 	for _, err := range []error{pickError, diffError} {
-		assertExitCodeAndErrorCode(t, err, apperrors.ExitCodeNotFound, "variant_not_found")
+		assertExitCodeAndErrorCode(t, err, sharederrors.ExitCodeNotFound, "variant_not_found")
 		designRequirePathInError(t, err, "variants/b/variant.json")
 	}
 	designRequireNothingPicked(t, harness)
@@ -413,12 +414,12 @@ func TestPickVariantReportsAMissingOrCorruptVariantSpec(t *testing.T) {
 			t.Helper()
 
 			requireNoError(t, harness.memoryStore.DeleteFile("variants/b/spec.yaml"), "arrange")
-		}, exitCode: apperrors.ExitCodeNotFound},
+		}, exitCode: sharederrors.ExitCodeNotFound},
 		{name: "corrupt", arrange: func(t *testing.T, harness *designTestHarness) {
 			t.Helper()
 
 			requireNoError(t, harness.memoryStore.WriteFile("variants/b/spec.yaml", []byte("nodes: [unclosed\n")), "arrange")
-		}, exitCode: apperrors.ExitCodeInvalidInput},
+		}, exitCode: sharederrors.ExitCodeInvalidInput},
 	}
 
 	for _, testCase := range testCases {
@@ -430,7 +431,7 @@ func TestPickVariantReportsAMissingOrCorruptVariantSpec(t *testing.T) {
 			err := harness.newService().PickVariant(models.VariantLetterB)
 
 			requireExitCode(t, err, testCase.exitCode)
-			if testCase.exitCode == apperrors.ExitCodeNotFound {
+			if testCase.exitCode == sharederrors.ExitCodeNotFound {
 				designRequirePathInError(t, err, "variants/b/spec.yaml")
 			}
 			designRequireNothingPicked(t, harness)
@@ -461,8 +462,8 @@ func TestPickVariantReturnsLoadingVariantForAnUnreadableVariantFile(t *testing.T
 
 			err := harness.newService().PickVariant(models.VariantLetterB)
 
-			assertExitCodeAndErrorCode(t, err, apperrors.ExitCodeInternalError, "variant_load_failed")
-			var loadingError *apperrors.ErrLoadingVariant
+			assertExitCodeAndErrorCode(t, err, sharederrors.ExitCodeInternalError, "variant_load_failed")
+			var loadingError *designerrors.ErrLoadingVariant
 			if !errors.As(err, &loadingError) || loadingError.Path != testCase.expectedPath || loadingError.Letter != models.VariantLetterB {
 				t.Errorf("expected ErrLoadingVariant for b naming %s, got %v", testCase.expectedPath, err)
 			}
@@ -483,7 +484,7 @@ func TestPickVariantTwiceReturnsPhaseNotRunning(t *testing.T) {
 
 	err := service.PickVariant(models.VariantLetterB)
 
-	assertExitCodeAndErrorCode(t, err, apperrors.ExitCodeGateNotPassed, "phase_not_running")
+	assertExitCodeAndErrorCode(t, err, sharederrors.ExitCodeGateNotPassed, "phase_not_running")
 	if len(harness.phaseService.gates) != 1 || len(harness.phaseService.completedPhases) != 1 {
 		t.Errorf("expected one gate and one completion, got %d and %d", len(harness.phaseService.gates), len(harness.phaseService.completedPhases))
 	}
@@ -493,7 +494,7 @@ func TestPickVariantTwiceReturnsPhaseNotRunning(t *testing.T) {
 func TestPickVariantReturnsCompletePhaseErrorsAfterSavingTheSpec(t *testing.T) {
 	harness := newDesignTestHarness(t)
 	designSaveThreeVariants(t, harness)
-	completeError := apperrors.NewErrGateNotApproved(string(models.GateVariantPicked), string(models.PhaseDesign), "")
+	completeError := sharederrors.NewErrGateNotApproved(string(models.GateVariantPicked), string(models.PhaseDesign), "")
 	harness.phaseService.completeError = completeError
 
 	err := harness.newService().PickVariant(models.VariantLetterB)
@@ -539,7 +540,7 @@ func TestRunDesignReturnsThePickErrorForAnAnswerOutsideTheOptions(t *testing.T) 
 
 	outcome, err := harness.newService().RunDesign(context.Background(), 3, prompter)
 
-	assertExitCodeAndErrorCode(t, err, apperrors.ExitCodeCheckFailed, "variant_not_pickable")
+	assertExitCodeAndErrorCode(t, err, sharederrors.ExitCodeCheckFailed, "variant_not_pickable")
 	if outcome.Picked != "" || len(outcome.Variants) != 3 {
 		t.Errorf("expected the outcome without a pick, got %+v", outcome)
 	}

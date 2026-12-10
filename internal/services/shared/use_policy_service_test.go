@@ -13,7 +13,7 @@ import (
 	"time"
 
 	"harness_cli/internal/adapters"
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/assets"
 	"harness_cli/internal/logger"
 	"harness_cli/internal/models"
@@ -128,32 +128,32 @@ func policyRuleReason(ruleID string, phrase string) string {
 }
 
 // policyRequireRefused fails unless err is ErrRequestRefused for the category with exit code 8.
-func policyRequireRefused(t *testing.T, err error, expectedCategory string) *apperrors.ErrRequestRefused {
+func policyRequireRefused(t *testing.T, err error, expectedCategory string) *sharederrors.ErrRequestRefused {
 	t.Helper()
-	var refusedError *apperrors.ErrRequestRefused
+	var refusedError *sharederrors.ErrRequestRefused
 	if !errors.As(err, &refusedError) {
 		t.Fatalf("expected ErrRequestRefused, got %v", err)
 	}
 	if refusedError.Category != expectedCategory {
 		t.Errorf("expected refused category %q, got %q", expectedCategory, refusedError.Category)
 	}
-	if exitCode := apperrors.ExitCodeFor(err); exitCode != apperrors.ExitCodePolicyRefused {
+	if exitCode := sharederrors.ExitCodeFor(err); exitCode != sharederrors.ExitCodePolicyRefused {
 		t.Errorf("expected exit code 8, got %d", exitCode)
 	}
 	return refusedError
 }
 
 // policyRequireClassifierFailed fails unless err is ErrPolicyClassifierFailed with the reason and exit code 9.
-func policyRequireClassifierFailed(t *testing.T, err error, expectedReason string) *apperrors.ErrPolicyClassifierFailed {
+func policyRequireClassifierFailed(t *testing.T, err error, expectedReason string) *sharederrors.ErrPolicyClassifierFailed {
 	t.Helper()
-	var failedError *apperrors.ErrPolicyClassifierFailed
+	var failedError *sharederrors.ErrPolicyClassifierFailed
 	if !errors.As(err, &failedError) {
 		t.Fatalf("expected ErrPolicyClassifierFailed, got %v", err)
 	}
 	if failedError.Reason != expectedReason {
 		t.Errorf("expected reason %q, got %q", expectedReason, failedError.Reason)
 	}
-	if exitCode := apperrors.ExitCodeFor(err); exitCode != apperrors.ExitCodeDependencyUnavailable {
+	if exitCode := sharederrors.ExitCodeFor(err); exitCode != sharederrors.ExitCodeDependencyUnavailable {
 		t.Errorf("expected exit code 9, got %d", exitCode)
 	}
 	return failedError
@@ -162,11 +162,11 @@ func policyRequireClassifierFailed(t *testing.T, err error, expectedReason strin
 // policyRequireCancelled fails unless err is ErrPolicyCheckCancelled with exit code 10.
 func policyRequireCancelled(t *testing.T, err error) {
 	t.Helper()
-	var cancelledError *apperrors.ErrPolicyCheckCancelled
+	var cancelledError *sharederrors.ErrPolicyCheckCancelled
 	if !errors.As(err, &cancelledError) {
 		t.Fatalf("expected ErrPolicyCheckCancelled, got %v", err)
 	}
-	if exitCode := apperrors.ExitCodeFor(err); exitCode != apperrors.ExitCodeCancelled {
+	if exitCode := sharederrors.ExitCodeFor(err); exitCode != sharederrors.ExitCodeCancelled {
 		t.Errorf("expected exit code 10, got %d", exitCode)
 	}
 }
@@ -174,14 +174,14 @@ func policyRequireCancelled(t *testing.T, err error) {
 // policyRequireInvalidInput fails unless err is ErrInvalidInput for the field with exit code 2.
 func policyRequireInvalidInput(t *testing.T, err error, expectedField string) {
 	t.Helper()
-	var invalidInputError *apperrors.ErrInvalidInput
+	var invalidInputError *sharederrors.ErrInvalidInput
 	if !errors.As(err, &invalidInputError) {
 		t.Fatalf("expected ErrInvalidInput, got %v", err)
 	}
 	if invalidInputError.Field != expectedField {
 		t.Errorf("expected field %q, got %q", expectedField, invalidInputError.Field)
 	}
-	if exitCode := apperrors.ExitCodeFor(err); exitCode != apperrors.ExitCodeInvalidInput {
+	if exitCode := sharederrors.ExitCodeFor(err); exitCode != sharederrors.ExitCodeInvalidInput {
 		t.Errorf("expected exit code 2, got %d", exitCode)
 	}
 }
@@ -563,11 +563,11 @@ func TestClassifyRequestWithBrokenRulesReturnsRulesInvalid(t *testing.T) {
 
 	verdict, err := service.ClassifyRequest(context.Background(), policyTestBenignGoal)
 
-	var rulesInvalidError *apperrors.ErrPolicyRulesInvalid
+	var rulesInvalidError *sharederrors.ErrPolicyRulesInvalid
 	if !errors.As(err, &rulesInvalidError) {
 		t.Fatalf("expected ErrPolicyRulesInvalid, got %v", err)
 	}
-	if exitCode := apperrors.ExitCodeFor(err); exitCode != apperrors.ExitCodeInternalError {
+	if exitCode := sharederrors.ExitCodeFor(err); exitCode != sharederrors.ExitCodeInternalError {
 		t.Errorf("expected exit code 1, got %d", exitCode)
 	}
 	policyRequireZeroVerdict(t, verdict)
@@ -699,14 +699,14 @@ func TestCheckIntentAutonomyRejectsHighAutonomyInRegulatedDomains(t *testing.T) 
 				}
 				return
 			}
-			var tooHighError *apperrors.ErrRegulatedAutonomyTooHigh
+			var tooHighError *sharederrors.ErrRegulatedAutonomyTooHigh
 			if !errors.As(err, &tooHighError) {
 				t.Fatalf("expected ErrRegulatedAutonomyTooHigh, got %v", err)
 			}
 			if tooHighError.Domain != testCase.regulatedDomain || tooHighError.Autonomy != testCase.autonomy {
 				t.Errorf("expected domain %q and autonomy %q, got %+v", testCase.regulatedDomain, testCase.autonomy, tooHighError)
 			}
-			if exitCode := apperrors.ExitCodeFor(err); exitCode != apperrors.ExitCodePolicyRefused {
+			if exitCode := sharederrors.ExitCodeFor(err); exitCode != sharederrors.ExitCodePolicyRefused {
 				t.Errorf("expected exit code 8, got %d", exitCode)
 			}
 		})
@@ -801,14 +801,14 @@ func TestRequestRefusedErrorMessageNamesCategoryAndAlternatives(t *testing.T) {
 	}{
 		{
 			name:              "request refused",
-			err:               apperrors.NewErrRequestRefused("spam", []string{"spam.purchased_list"}, []string{policyRuleReason("spam.purchased_list", "purchased list"), "Bulk mail."}, []string{"Alt one.", "Alt two."}),
+			err:               sharederrors.NewErrRequestRefused("spam", []string{"spam.purchased_list"}, []string{policyRuleReason("spam.purchased_list", "purchased list"), "Bulk mail."}, []string{"Alt one.", "Alt two."}),
 			expectedMessage:   `the request was refused by the use policy (spam): rule spam.purchased_list matched "purchased list"; Bulk mail.. Permitted alternatives: Alt one. | Alt two.`,
 			expectedExitCode:  8,
 			expectedErrorCode: "request_refused",
 		},
 		{
 			name:              "classifier failed with a cause",
-			err:               apperrors.NewErrPolicyClassifierFailed("timeout", cause),
+			err:               sharederrors.NewErrPolicyClassifierFailed("timeout", cause),
 			expectedMessage:   "the use-policy check could not run (timeout), so nothing will be built: deadline",
 			expectedExitCode:  9,
 			expectedErrorCode: "policy_classifier_failed",
@@ -816,14 +816,14 @@ func TestRequestRefusedErrorMessageNamesCategoryAndAlternatives(t *testing.T) {
 		},
 		{
 			name:              "classifier failed without a cause",
-			err:               apperrors.NewErrPolicyClassifierFailed("malformed_output", nil),
+			err:               sharederrors.NewErrPolicyClassifierFailed("malformed_output", nil),
 			expectedMessage:   "the use-policy check could not run (malformed_output), so nothing will be built",
 			expectedExitCode:  9,
 			expectedErrorCode: "policy_classifier_failed",
 		},
 		{
 			name:              "check cancelled",
-			err:               apperrors.NewErrPolicyCheckCancelled(context.Canceled),
+			err:               sharederrors.NewErrPolicyCheckCancelled(context.Canceled),
 			expectedMessage:   "the use-policy check was cancelled, so nothing will be built",
 			expectedExitCode:  10,
 			expectedErrorCode: "policy_check_cancelled",
@@ -831,7 +831,7 @@ func TestRequestRefusedErrorMessageNamesCategoryAndAlternatives(t *testing.T) {
 		},
 		{
 			name:              "rules invalid",
-			err:               apperrors.NewErrPolicyRulesInvalid("schema_version must be 1", cause),
+			err:               sharederrors.NewErrPolicyRulesInvalid("schema_version must be 1", cause),
 			expectedMessage:   "the embedded use-policy rules are invalid: schema_version must be 1",
 			expectedExitCode:  1,
 			expectedErrorCode: "policy_rules_invalid",
@@ -839,7 +839,7 @@ func TestRequestRefusedErrorMessageNamesCategoryAndAlternatives(t *testing.T) {
 		},
 		{
 			name:              "regulated autonomy too high",
-			err:               apperrors.NewErrRegulatedAutonomyTooHigh("finance", "L2"),
+			err:               sharederrors.NewErrRegulatedAutonomyTooHigh("finance", "L2"),
 			expectedMessage:   `autonomy "L2" is not allowed for the regulated domain finance; the use policy allows at most L1 (approve every external effect)`,
 			expectedExitCode:  8,
 			expectedErrorCode: "regulated_autonomy_too_high",
@@ -852,10 +852,10 @@ func TestRequestRefusedErrorMessageNamesCategoryAndAlternatives(t *testing.T) {
 			if message != testCase.expectedMessage {
 				t.Errorf("expected message\n%s\ngot\n%s", testCase.expectedMessage, message)
 			}
-			if exitCode := apperrors.ExitCodeFor(testCase.err); exitCode != testCase.expectedExitCode {
+			if exitCode := sharederrors.ExitCodeFor(testCase.err); exitCode != testCase.expectedExitCode {
 				t.Errorf("expected exit code %d, got %d", testCase.expectedExitCode, exitCode)
 			}
-			var errorCoder apperrors.ErrorCoder
+			var errorCoder sharederrors.ErrorCoder
 			if !errors.As(testCase.err, &errorCoder) || errorCoder.ErrorCode() != testCase.expectedErrorCode {
 				t.Errorf("expected error code %q, got %v", testCase.expectedErrorCode, testCase.err)
 			}
@@ -1032,7 +1032,7 @@ func TestClassifyRequestTwiceGivesTheSameResult(t *testing.T) {
 		_, firstError := service.ClassifyRequest(context.Background(), policyTestBenignGoal)
 		_, secondError := service.ClassifyRequest(context.Background(), policyTestBenignGoal)
 
-		if apperrors.ExitCodeFor(firstError) != apperrors.ExitCodeInternalError || apperrors.ExitCodeFor(secondError) != apperrors.ExitCodeInternalError {
+		if sharederrors.ExitCodeFor(firstError) != sharederrors.ExitCodeInternalError || sharederrors.ExitCodeFor(secondError) != sharederrors.ExitCodeInternalError {
 			t.Errorf("expected exit code 1 on both calls, got %v and %v", firstError, secondError)
 		}
 	})
@@ -1055,7 +1055,7 @@ func TestApplyVerdictToIntentTreatsLowercaseOrPaddedAutonomyAsUnknown(t *testing
 			if intent.Autonomy != models.AutonomyApproveEach || !application.AutonomyLowered || application.PreviousAutonomy != autonomy {
 				t.Errorf("expected autonomy lowered to L1 from %q, got %q and %+v", autonomy, intent.Autonomy, application)
 			}
-			var tooHighError *apperrors.ErrRegulatedAutonomyTooHigh
+			var tooHighError *sharederrors.ErrRegulatedAutonomyTooHigh
 			if !errors.As(checkError, &tooHighError) {
 				t.Errorf("expected ErrRegulatedAutonomyTooHigh for %q, got %v", autonomy, checkError)
 			}
@@ -1168,7 +1168,7 @@ func TestCheckIntentAutonomyRejectsNilIntentAndTreatsBlankDomainAsRegulated(t *t
 
 		err := service.CheckIntentAutonomy(intent)
 
-		var tooHighError *apperrors.ErrRegulatedAutonomyTooHigh
+		var tooHighError *sharederrors.ErrRegulatedAutonomyTooHigh
 		if !errors.As(err, &tooHighError) {
 			t.Fatalf("expected ErrRegulatedAutonomyTooHigh, got %v", err)
 		}
@@ -1177,14 +1177,14 @@ func TestCheckIntentAutonomyRejectsNilIntentAndTreatsBlankDomainAsRegulated(t *t
 
 // A wrong setting such as FORGE_CORE keeps its own error and exit 2; it is not a classifier failure (S36 R15).
 func TestClassifyRequestKeepsAnInvalidInputErrorFromTheCoreAtExitTwo(t *testing.T) {
-	coreAdapter := &fakePolicyCoreAdapter{err: apperrors.NewErrInvalidInput("FORGE_CORE", "unknown core")}
+	coreAdapter := &fakePolicyCoreAdapter{err: sharederrors.NewErrInvalidInput("FORGE_CORE", "unknown core")}
 	service := newTestUsePolicyService(coreAdapter)
 
 	verdict, err := service.ClassifyRequest(context.Background(), policyTestBenignGoal)
 
 	policyRequireInvalidInput(t, err, "FORGE_CORE")
 	policyRequireZeroVerdict(t, verdict)
-	var failed *apperrors.ErrPolicyClassifierFailed
+	var failed *sharederrors.ErrPolicyClassifierFailed
 	if errors.As(err, &failed) {
 		t.Errorf("expected no ErrPolicyClassifierFailed, got %v", err)
 	}

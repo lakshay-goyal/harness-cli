@@ -11,7 +11,10 @@ import (
 	"testing"
 	"time"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/designerrors"
+	"harness_cli/internal/apperrors/sharederrors"
+	"harness_cli/internal/apperrors/simulateerrors"
+	"harness_cli/internal/apperrors/verifyerrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/repositories"
 	"harness_cli/internal/requests"
@@ -31,28 +34,28 @@ func TestRunVerificationReturnsInputErrorsBeforeAnyLayer(t *testing.T) {
 		checkError   func(t *testing.T, err error)
 	}{
 		{
-			name: "bad layer shape", request: requests.VerifyRequest{TopLayer: "L9"}, expectedExit: apperrors.ExitCodeInvalidInput,
+			name: "bad layer shape", request: requests.VerifyRequest{TopLayer: "L9"}, expectedExit: sharederrors.ExitCodeInvalidInput,
 			checkError: func(t *testing.T, err error) {
 				t.Helper()
 				verifyLadderRequireInvalidField(t, err, "layer")
 			},
 		},
 		{
-			name: "E04 unknown node", request: requests.VerifyRequest{NodeID: "ghost"}, expectedExit: apperrors.ExitCodeInvalidInput,
+			name: "E04 unknown node", request: requests.VerifyRequest{NodeID: "ghost"}, expectedExit: sharederrors.ExitCodeInvalidInput,
 			checkError: func(t *testing.T, err error) {
 				t.Helper()
 				verifyLadderRequireInvalidField(t, err, "node")
 			},
 		},
 		{
-			name: "unknown scoped node", request: requests.VerifyRequest{ScopedNodeIDs: []string{"draft", "ghost"}}, expectedExit: apperrors.ExitCodeInvalidInput,
+			name: "unknown scoped node", request: requests.VerifyRequest{ScopedNodeIDs: []string{"draft", "ghost"}}, expectedExit: sharederrors.ExitCodeInvalidInput,
 			checkError: func(t *testing.T, err error) {
 				t.Helper()
 				verifyLadderRequireInvalidField(t, err, "scoped_node_ids")
 			},
 		},
 		{
-			name: "E05 no spec.yaml", expectedExit: apperrors.ExitCodeNotFound,
+			name: "E05 no spec.yaml", expectedExit: sharederrors.ExitCodeNotFound,
 			arrange: func(t *testing.T, fixture *verifyLadderServiceFixture) {
 				t.Helper()
 				fixture.spec = nil
@@ -60,14 +63,14 @@ func TestRunVerificationReturnsInputErrorsBeforeAnyLayer(t *testing.T) {
 			checkError: func(t *testing.T, err error) {
 				t.Helper()
 
-				var notFoundError *apperrors.ErrSpecNotFound
+				var notFoundError *designerrors.ErrSpecNotFound
 				if !errors.As(err, &notFoundError) {
 					t.Errorf("expected ErrSpecNotFound unchanged, got %v", err)
 				}
 			},
 		},
 		{
-			name: "E06 no intent.yaml", expectedExit: apperrors.ExitCodeNotFound,
+			name: "E06 no intent.yaml", expectedExit: sharederrors.ExitCodeNotFound,
 			arrange: func(t *testing.T, fixture *verifyLadderServiceFixture) {
 				t.Helper()
 				fixture.intent = nil
@@ -75,30 +78,30 @@ func TestRunVerificationReturnsInputErrorsBeforeAnyLayer(t *testing.T) {
 			checkError: func(t *testing.T, err error) {
 				t.Helper()
 
-				var missingError *apperrors.ErrVerifyInputMissing
+				var missingError *verifyerrors.ErrVerifyInputMissing
 				if !errors.As(err, &missingError) {
 					t.Errorf("expected ErrVerifyInputMissing, got %v", err)
 				}
 			},
 		},
 		{
-			name: "spec hash fails", expectedExit: apperrors.ExitCodeInvalidInput,
+			name: "spec hash fails", expectedExit: sharederrors.ExitCodeInvalidInput,
 			arrange: func(t *testing.T, fixture *verifyLadderServiceFixture) {
 				t.Helper()
 
-				fixture.specHashError = apperrors.NewErrSpecUnhashable(errors.New("cannot encode the spec"))
+				fixture.specHashError = designerrors.NewErrSpecUnhashable(errors.New("cannot encode the spec"))
 			},
 			checkError: func(t *testing.T, err error) {
 				t.Helper()
 
-				var unhashableError *apperrors.ErrSpecUnhashable
+				var unhashableError *designerrors.ErrSpecUnhashable
 				if !errors.As(err, &unhashableError) {
 					t.Errorf("expected ErrSpecUnhashable unchanged, got %v", err)
 				}
 			},
 		},
 		{
-			name: "corrupt intent.yaml", expectedExit: apperrors.ExitCodeInternalError,
+			name: "corrupt intent.yaml", expectedExit: sharederrors.ExitCodeInternalError,
 			arrange: func(t *testing.T, fixture *verifyLadderServiceFixture) {
 				t.Helper()
 
@@ -131,8 +134,8 @@ func TestRunVerificationReturnsInputErrorsBeforeAnyLayer(t *testing.T) {
 				t.Fatal("expected an error")
 			}
 			testCase.checkError(t, err)
-			if apperrors.ExitCodeFor(err) != testCase.expectedExit {
-				t.Errorf("expected exit %d, got %d", testCase.expectedExit, apperrors.ExitCodeFor(err))
+			if sharederrors.ExitCodeFor(err) != testCase.expectedExit {
+				t.Errorf("expected exit %d, got %d", testCase.expectedExit, sharederrors.ExitCodeFor(err))
 			}
 			if len(fixture.log.entries) != 0 {
 				t.Errorf("expected no layer or phase call, got %v", fixture.log.entries)
@@ -163,7 +166,7 @@ func TestRunVerificationStartsThePhaseOnlyOnFullRuns(t *testing.T) {
 
 	t.Run("E07 build not passed", func(t *testing.T) {
 		fixture := newVerifyLadderServiceFixture(t)
-		startError := apperrors.NewErrPhaseOutOfOrder("verify", "build", "passed")
+		startError := sharederrors.NewErrPhaseOutOfOrder("verify", "build", "passed")
 		fixture.phaseService.startError = startError
 
 		_, err := fixture.run(t, requests.VerifyRequest{})
@@ -171,8 +174,8 @@ func TestRunVerificationStartsThePhaseOnlyOnFullRuns(t *testing.T) {
 		if !errors.Is(err, startError) {
 			t.Fatalf("expected the StartPhase error unchanged, got %v", err)
 		}
-		if apperrors.ExitCodeFor(err) != apperrors.ExitCodeGateNotPassed {
-			t.Errorf("expected exit 5, got %d", apperrors.ExitCodeFor(err))
+		if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeGateNotPassed {
+			t.Errorf("expected exit 5, got %d", sharederrors.ExitCodeFor(err))
 		}
 		if fixture.log.count("LintSpec") != 0 || len(fixture.reportFiles(t)) != 0 {
 			t.Errorf("expected no layer and no report, got %v", fixture.log.entries)
@@ -217,10 +220,10 @@ func TestRunVerificationStopsTheLadderAtTheFirstLayerThatDoesNotPass(t *testing.
 			name: "E08 L0 fail",
 			arrange: func(fixture *verifyLadderServiceFixture) {
 				fixture.lintService.report = verifyLadderLintReport(3, 0)
-				fixture.lintService.err = apperrors.NewErrLintFailed("spec.yaml", 3)
+				fixture.lintService.err = designerrors.NewErrLintFailed("spec.yaml", 3)
 			},
 			expectedLayers: []string{"L0"}, stoppingLayer: "L0", expectedNote: "not run: L0 is fail",
-			expectedVerdict: models.VerdictFail, expectedExit: apperrors.ExitCodeCheckFailed, notCalled: "RunNodeTests",
+			expectedVerdict: models.VerdictFail, expectedExit: sharederrors.ExitCodeCheckFailed, notCalled: "RunNodeTests",
 		},
 		{
 			name: "E13 L1 unknown",
@@ -228,7 +231,7 @@ func TestRunVerificationStopsTheLadderAtTheFirstLayerThatDoesNotPass(t *testing.
 				fixture.spec.Nodes = append(fixture.spec.Nodes, models.SpecNode{ID: "triage", Kind: models.NodeKindAgent, Effects: models.NodeEffectNone})
 			},
 			expectedLayers: []string{"L0", "L1"}, stoppingLayer: "L1", expectedNote: "not run: L1 is unknown",
-			expectedVerdict: models.VerdictBlocked, expectedExit: apperrors.ExitCodeBlocked, notCalled: "RunEdgeTests",
+			expectedVerdict: models.VerdictBlocked, expectedExit: sharederrors.ExitCodeBlocked, notCalled: "RunEdgeTests",
 		},
 		{
 			name: "L2 fail",
@@ -238,7 +241,7 @@ func TestRunVerificationStopsTheLadderAtTheFirstLayerThatDoesNotPass(t *testing.
 				}}
 			},
 			expectedLayers: []string{"L0", "L1", "L2"}, stoppingLayer: "L2", expectedNote: "not run: L2 is fail",
-			expectedVerdict: models.VerdictFail, expectedExit: apperrors.ExitCodeCheckFailed, notCalled: "Simulate",
+			expectedVerdict: models.VerdictFail, expectedExit: sharederrors.ExitCodeCheckFailed, notCalled: "Simulate",
 		},
 		{
 			name: "E20 L3 error_infra",
@@ -246,7 +249,7 @@ func TestRunVerificationStopsTheLadderAtTheFirstLayerThatDoesNotPass(t *testing.
 				fixture.simulationService.err = verifyLadderNewExitCodeError(9, "node is missing")
 			},
 			expectedLayers: []string{"L0", "L1", "L2", "L3"}, stoppingLayer: "L3", expectedNote: "not run: L3 is error_infra",
-			expectedVerdict: models.VerdictError, expectedExit: apperrors.ExitCodeDependencyUnavailable, notCalled: "JudgeSimulation",
+			expectedVerdict: models.VerdictError, expectedExit: sharederrors.ExitCodeDependencyUnavailable, notCalled: "JudgeSimulation",
 		},
 	}
 
@@ -257,8 +260,8 @@ func TestRunVerificationStopsTheLadderAtTheFirstLayerThatDoesNotPass(t *testing.
 
 			outcome, err := fixture.runWithReport(t, requests.VerifyRequest{})
 
-			if apperrors.ExitCodeFor(err) != testCase.expectedExit {
-				t.Fatalf("expected exit %d, got %d (%v)", testCase.expectedExit, apperrors.ExitCodeFor(err), err)
+			if sharederrors.ExitCodeFor(err) != testCase.expectedExit {
+				t.Fatalf("expected exit %d, got %d (%v)", testCase.expectedExit, sharederrors.ExitCodeFor(err), err)
 			}
 			if outcome.Report == nil {
 				t.Fatal("expected the report with the error")
@@ -284,7 +287,7 @@ func TestRunVerificationTurnsLintErrorsIntoL0Failures(t *testing.T) {
 	t.Run("E08 three errors", func(t *testing.T) {
 		fixture := newVerifyLadderServiceFixture(t)
 		fixture.lintService.report = verifyLadderLintReport(3, 1)
-		fixture.lintService.err = apperrors.NewErrLintFailed("spec.yaml", 3)
+		fixture.lintService.err = designerrors.NewErrLintFailed("spec.yaml", 3)
 
 		outcome, _ := fixture.runWithReport(t, requests.VerifyRequest{})
 
@@ -308,7 +311,7 @@ func TestRunVerificationTurnsLintErrorsIntoL0Failures(t *testing.T) {
 	t.Run("E37 27 errors", func(t *testing.T) {
 		fixture := newVerifyLadderServiceFixture(t)
 		fixture.lintService.report = verifyLadderLintReport(27, 0)
-		fixture.lintService.err = apperrors.NewErrLintFailed("spec.yaml", 27)
+		fixture.lintService.err = designerrors.NewErrLintFailed("spec.yaml", 27)
 
 		outcome, _ := fixture.runWithReport(t, requests.VerifyRequest{})
 
@@ -541,8 +544,8 @@ func TestRunVerificationBuildsL1FromRunnerAndEvalsInSpecOrder(t *testing.T) {
 		if node.Status != models.CheckStatusFail {
 			t.Errorf("expected draft fail below its threshold, got %+v", node)
 		}
-		if apperrors.ExitCodeFor(err) != apperrors.ExitCodeCheckFailed {
-			t.Errorf("expected exit 6, got %d", apperrors.ExitCodeFor(err))
+		if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeCheckFailed {
+			t.Errorf("expected exit 6, got %d", sharederrors.ExitCodeFor(err))
 		}
 	})
 }
@@ -684,44 +687,44 @@ func TestRunVerificationTurnsLayerErrorsIntoLayerStatuses(t *testing.T) {
 		{
 			name: "E19 simulation not built",
 			arrange: func(fixture *verifyLadderServiceFixture) {
-				fixture.simulationService.err = apperrors.NewErrSimulationNotBuilt("src/main.ts")
+				fixture.simulationService.err = simulateerrors.NewErrSimulationNotBuilt("src/main.ts")
 			},
-			layer: "L3", expectedStatus: models.CheckStatusErrorInfra, expectedVerdict: models.VerdictError, expectedExit: apperrors.ExitCodeDependencyUnavailable,
+			layer: "L3", expectedStatus: models.CheckStatusErrorInfra, expectedVerdict: models.VerdictError, expectedExit: sharederrors.ExitCodeDependencyUnavailable,
 		},
 		{
 			name: "E20 simulation exit 9",
 			arrange: func(fixture *verifyLadderServiceFixture) {
 				fixture.simulationService.err = verifyLadderNewExitCodeError(9, "node is missing")
 			},
-			layer: "L3", expectedStatus: models.CheckStatusErrorInfra, expectedVerdict: models.VerdictError, expectedExit: apperrors.ExitCodeDependencyUnavailable,
+			layer: "L3", expectedStatus: models.CheckStatusErrorInfra, expectedVerdict: models.VerdictError, expectedExit: sharederrors.ExitCodeDependencyUnavailable,
 		},
 		{
 			name: "E23 traceability plain error",
 			arrange: func(fixture *verifyLadderServiceFixture) {
 				fixture.traceabilityService.err = errors.New("matrix broke")
 			},
-			layer: "L4", expectedStatus: models.CheckStatusUnknown, expectedVerdict: models.VerdictBlocked, expectedExit: apperrors.ExitCodeBlocked,
+			layer: "L4", expectedStatus: models.CheckStatusUnknown, expectedVerdict: models.VerdictBlocked, expectedExit: sharederrors.ExitCodeBlocked,
 		},
 		{
 			name: "E23 traceability exit 9",
 			arrange: func(fixture *verifyLadderServiceFixture) {
 				fixture.traceabilityService.err = verifyLadderNewExitCodeError(9, "disk")
 			},
-			layer: "L4", expectedStatus: models.CheckStatusErrorInfra, expectedVerdict: models.VerdictError, expectedExit: apperrors.ExitCodeDependencyUnavailable,
+			layer: "L4", expectedStatus: models.CheckStatusErrorInfra, expectedVerdict: models.VerdictError, expectedExit: sharederrors.ExitCodeDependencyUnavailable,
 		},
 		{
 			name: "edge tests exit 9",
 			arrange: func(fixture *verifyLadderServiceFixture) {
 				fixture.edgeTestService.err = verifyLadderNewExitCodeError(9, "node is missing")
 			},
-			layer: "L2", expectedStatus: models.CheckStatusErrorInfra, expectedVerdict: models.VerdictError, expectedExit: apperrors.ExitCodeDependencyUnavailable,
+			layer: "L2", expectedStatus: models.CheckStatusErrorInfra, expectedVerdict: models.VerdictError, expectedExit: sharederrors.ExitCodeDependencyUnavailable,
 		},
 		{
 			name: "lint exit 9",
 			arrange: func(fixture *verifyLadderServiceFixture) {
 				fixture.lintService.err = verifyLadderNewExitCodeError(9, "lint tool broken")
 			},
-			layer: "L0", expectedStatus: models.CheckStatusErrorInfra, expectedVerdict: models.VerdictError, expectedExit: apperrors.ExitCodeDependencyUnavailable,
+			layer: "L0", expectedStatus: models.CheckStatusErrorInfra, expectedVerdict: models.VerdictError, expectedExit: sharederrors.ExitCodeDependencyUnavailable,
 		},
 	}
 
@@ -732,8 +735,8 @@ func TestRunVerificationTurnsLayerErrorsIntoLayerStatuses(t *testing.T) {
 
 			outcome, err := fixture.runWithReport(t, requests.VerifyRequest{})
 
-			if apperrors.ExitCodeFor(err) != testCase.expectedExit {
-				t.Fatalf("expected exit %d, got %d (%v)", testCase.expectedExit, apperrors.ExitCodeFor(err), err)
+			if sharederrors.ExitCodeFor(err) != testCase.expectedExit {
+				t.Fatalf("expected exit %d, got %d (%v)", testCase.expectedExit, sharederrors.ExitCodeFor(err), err)
 			}
 			layer := outcome.Report.Layers[testCase.layer]
 			if layer.Status != testCase.expectedStatus {
@@ -753,7 +756,7 @@ func TestRunVerificationTurnsLayerErrorsIntoLayerStatuses(t *testing.T) {
 
 	t.Run("E19 L4 not run after an L3 infra error", func(t *testing.T) {
 		fixture := newVerifyLadderServiceFixture(t)
-		fixture.simulationService.err = apperrors.NewErrSimulationNotBuilt("src/main.ts")
+		fixture.simulationService.err = simulateerrors.NewErrSimulationNotBuilt("src/main.ts")
 
 		outcome, _ := fixture.runWithReport(t, requests.VerifyRequest{})
 
@@ -780,8 +783,8 @@ func TestRunVerificationTurnsLayerErrorsIntoLayerStatuses(t *testing.T) {
 		if !reflect.DeepEqual(outcome.Report.Layers[models.LayerL4].Criteria, fixture.traceabilityService.outcome.Layer.Criteria) {
 			t.Errorf("expected L4 from S47, got %+v", outcome.Report.Layers[models.LayerL4])
 		}
-		if apperrors.ExitCodeFor(err) != apperrors.ExitCodeBlocked {
-			t.Errorf("expected exit 7, got %d", apperrors.ExitCodeFor(err))
+		if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeBlocked {
+			t.Errorf("expected exit 7, got %d", sharederrors.ExitCodeFor(err))
 		}
 	})
 
@@ -807,12 +810,12 @@ func TestRunVerificationTurnsLayerErrorsIntoLayerStatuses(t *testing.T) {
 
 			_, err := fixture.run(t, requests.VerifyRequest{})
 
-			var cancelledError *apperrors.ErrVerificationCancelled
+			var cancelledError *verifyerrors.ErrVerificationCancelled
 			if !errors.As(err, &cancelledError) {
 				t.Fatalf("expected ErrVerificationCancelled, got %v", err)
 			}
-			if apperrors.ExitCodeFor(err) != apperrors.ExitCodeCancelled {
-				t.Errorf("expected exit 10, got %d", apperrors.ExitCodeFor(err))
+			if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeCancelled {
+				t.Errorf("expected exit 10, got %d", sharederrors.ExitCodeFor(err))
 			}
 			if files := fixture.reportFiles(t); len(files) != 0 {
 				t.Errorf("expected no report, got %v", files)
@@ -850,13 +853,13 @@ func TestRunVerificationTurnsEvalErrorsIntoNodeStatuses(t *testing.T) {
 		expectedExit    int
 	}{
 		{name: "llm eval exit 9", newFixture: newVerifyLadderServiceFixture, nodeID: "draft", evalError: verifyLadderNewExitCodeError(9, "judge is down"),
-			expectedStatus: models.CheckStatusErrorInfra, expectedVerdict: models.VerdictError, expectedExit: apperrors.ExitCodeDependencyUnavailable},
+			expectedStatus: models.CheckStatusErrorInfra, expectedVerdict: models.VerdictError, expectedExit: sharederrors.ExitCodeDependencyUnavailable},
 		{name: "llm eval plain error", newFixture: newVerifyLadderServiceFixture, nodeID: "draft", evalError: errors.New("rubric broke"),
-			expectedStatus: models.CheckStatusUnknown, expectedVerdict: models.VerdictBlocked, expectedExit: apperrors.ExitCodeBlocked},
+			expectedStatus: models.CheckStatusUnknown, expectedVerdict: models.VerdictBlocked, expectedExit: sharederrors.ExitCodeBlocked},
 		{name: "agent eval exit 9", newFixture: newVerifyLadderAgentFixture, nodeID: "triage", evalError: verifyLadderNewExitCodeError(9, "judge is down"),
-			expectedStatus: models.CheckStatusErrorInfra, expectedVerdict: models.VerdictError, expectedExit: apperrors.ExitCodeDependencyUnavailable},
+			expectedStatus: models.CheckStatusErrorInfra, expectedVerdict: models.VerdictError, expectedExit: sharederrors.ExitCodeDependencyUnavailable},
 		{name: "agent eval plain error", newFixture: newVerifyLadderAgentFixture, nodeID: "triage", evalError: errors.New("trajectory broke"),
-			expectedStatus: models.CheckStatusUnknown, expectedVerdict: models.VerdictBlocked, expectedExit: apperrors.ExitCodeBlocked},
+			expectedStatus: models.CheckStatusUnknown, expectedVerdict: models.VerdictBlocked, expectedExit: sharederrors.ExitCodeBlocked},
 	}
 
 	for _, testCase := range testCases {
@@ -868,8 +871,8 @@ func TestRunVerificationTurnsEvalErrorsIntoNodeStatuses(t *testing.T) {
 
 			outcome, err := fixture.runWithReport(t, requests.VerifyRequest{})
 
-			if apperrors.ExitCodeFor(err) != testCase.expectedExit {
-				t.Fatalf("expected exit %d, got %d (%v)", testCase.expectedExit, apperrors.ExitCodeFor(err), err)
+			if sharederrors.ExitCodeFor(err) != testCase.expectedExit {
+				t.Fatalf("expected exit %d, got %d (%v)", testCase.expectedExit, sharederrors.ExitCodeFor(err), err)
 			}
 			node, _ := verifyLadderFindNode(outcome.Report, testCase.nodeID)
 			failure, found := verifyLadderFindFailure(node.Failures, "L1_not_run")
@@ -904,8 +907,8 @@ func TestRunVerificationTurnsEvalErrorsIntoNodeStatuses(t *testing.T) {
 
 			_, err := fixture.run(t, requests.VerifyRequest{})
 
-			var cancelledError *apperrors.ErrVerificationCancelled
-			if !errors.As(err, &cancelledError) || apperrors.ExitCodeFor(err) != apperrors.ExitCodeCancelled {
+			var cancelledError *verifyerrors.ErrVerificationCancelled
+			if !errors.As(err, &cancelledError) || sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeCancelled {
 				t.Fatalf("expected ErrVerificationCancelled with exit 10, got %v", err)
 			}
 			if files := fixture.reportFiles(t); len(files) != 0 {
@@ -1170,8 +1173,8 @@ func TestRunVerificationSavesReportThenHTML(t *testing.T) {
 
 		_, err := fixture.run(t, requests.VerifyRequest{})
 
-		if !errors.Is(err, testutil.ErrDiskFull) || apperrors.ExitCodeFor(err) != apperrors.ExitCodeInternalError {
-			t.Fatalf("expected the save error with exit 1, got %v (exit %d)", err, apperrors.ExitCodeFor(err))
+		if !errors.Is(err, testutil.ErrDiskFull) || sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeInternalError {
+			t.Fatalf("expected the save error with exit 1, got %v (exit %d)", err, sharederrors.ExitCodeFor(err))
 		}
 		for _, call := range []string{"WriteHTMLReport", "RecordGate", "CompletePhase", "BlockPhase"} {
 			if fixture.log.count(call) != 0 {
@@ -1187,12 +1190,12 @@ func TestRunVerificationSavesReportThenHTML(t *testing.T) {
 
 		_, err := fixture.run(t, requests.VerifyRequest{})
 
-		var htmlError *apperrors.ErrWritingVerifyHTML
+		var htmlError *verifyerrors.ErrWritingVerifyHTML
 		if !errors.As(err, &htmlError) || !errors.Is(err, writeError) {
 			t.Fatalf("expected ErrWritingVerifyHTML wrapping the writer error, got %v", err)
 		}
-		if htmlError.ReportPath != verifyLadderTestReportPath || apperrors.ExitCodeFor(err) != apperrors.ExitCodeInternalError {
-			t.Errorf("expected path %s and exit 1, got %s and %d", verifyLadderTestReportPath, htmlError.ReportPath, apperrors.ExitCodeFor(err))
+		if htmlError.ReportPath != verifyLadderTestReportPath || sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeInternalError {
+			t.Errorf("expected path %s and exit 1, got %s and %d", verifyLadderTestReportPath, htmlError.ReportPath, sharederrors.ExitCodeFor(err))
 		}
 		if files := fixture.reportFiles(t); len(files) != 1 {
 			t.Errorf("expected the JSON report kept, got %v", files)
@@ -1304,7 +1307,7 @@ func TestRunVerificationRecordsTheGateOnlyForPassingFullRuns(t *testing.T) {
 
 	t.Run("E26 RecordGate fails", func(t *testing.T) {
 		fixture := newVerifyLadderServiceFixture(t)
-		recordError := apperrors.NewErrPhaseNotRunning("verify", "pending")
+		recordError := sharederrors.NewErrPhaseNotRunning("verify", "pending")
 		fixture.phaseService.recordError = recordError
 
 		_, err := fixture.run(t, requests.VerifyRequest{})
@@ -1322,7 +1325,7 @@ func TestRunVerificationRecordsTheGateOnlyForPassingFullRuns(t *testing.T) {
 func TestRunVerificationReturnsPhaseErrorsAfterTheReportIsSaved(t *testing.T) {
 	t.Run("CompletePhase fails", func(t *testing.T) {
 		fixture := newVerifyLadderServiceFixture(t)
-		completeError := apperrors.NewErrPhaseNotRunning("verify", "passed")
+		completeError := sharederrors.NewErrPhaseNotRunning("verify", "passed")
 		fixture.phaseService.completeError = completeError
 
 		_, err := fixture.run(t, requests.VerifyRequest{})
@@ -1337,7 +1340,7 @@ func TestRunVerificationReturnsPhaseErrorsAfterTheReportIsSaved(t *testing.T) {
 
 	t.Run("BlockPhase fails", func(t *testing.T) {
 		fixture := newVerifyLadderServiceFixture(t)
-		blockError := apperrors.NewErrPhaseNotRunning("verify", "blocked")
+		blockError := sharederrors.NewErrPhaseNotRunning("verify", "blocked")
 		fixture.phaseService.blockError = blockError
 		fixture.edgeTestService.layer = models.LayerResult{Status: models.CheckStatusFail}
 
@@ -1384,8 +1387,8 @@ func TestVerifyReturnsTheReportAndTheVerdictError(t *testing.T) {
 
 		report, verifyErr := verifyFixture.build(t).Verify(context.Background(), requests.VerifyRequest{})
 
-		var blockedError *apperrors.ErrVerificationBlocked
-		if !errors.As(verifyErr, &blockedError) || apperrors.ExitCodeFor(verifyErr) != apperrors.ExitCodeBlocked {
+		var blockedError *verifyerrors.ErrVerificationBlocked
+		if !errors.As(verifyErr, &blockedError) || sharederrors.ExitCodeFor(verifyErr) != sharederrors.ExitCodeBlocked {
 			t.Fatalf("expected ErrVerificationBlocked (exit 7), got %v", verifyErr)
 		}
 		if runErr == nil || runErr.Error() != verifyErr.Error() {
@@ -1413,12 +1416,12 @@ func TestVerifyReturnsTheReportAndTheVerdictError(t *testing.T) {
 
 			service, err := NewVerifyService(dependencies)
 
-			var misconfiguredError *apperrors.ErrVerifyMisconfigured
+			var misconfiguredError *verifyerrors.ErrVerifyMisconfigured
 			if !errors.As(err, &misconfiguredError) || misconfiguredError.Dependency != nilCase.dependency {
 				t.Fatalf("expected ErrVerifyMisconfigured for %s, got %v", nilCase.dependency, err)
 			}
-			if apperrors.ExitCodeFor(err) != apperrors.ExitCodeInternalError || service != nil {
-				t.Errorf("expected exit 1 and no service, got %d and %v", apperrors.ExitCodeFor(err), service)
+			if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeInternalError || service != nil {
+				t.Errorf("expected exit 1 and no service, got %d and %v", sharederrors.ExitCodeFor(err), service)
 			}
 		})
 	}
@@ -1480,7 +1483,7 @@ func TestRunVerificationSendsOnlyTestedKindsToTheRunnerAndFillsBranchesFromL2(t 
 		if _, found := verifyLadderFindFailure(route.Failures, "schema"); !found {
 			t.Errorf("expected the edge failure copied to route, got %+v", route.Failures)
 		}
-		if fixture.log.count("Simulate") != 0 || apperrors.ExitCodeFor(err) != apperrors.ExitCodeCheckFailed {
+		if fixture.log.count("Simulate") != 0 || sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeCheckFailed {
 			t.Errorf("expected the ladder to stop before L3 with exit 6, got %v and %v", fixture.log.entries, err)
 		}
 	})
@@ -1508,7 +1511,7 @@ func TestRunVerificationSendsOnlyTestedKindsToTheRunnerAndFillsBranchesFromL2(t 
 			if !verifyLadderHasNote(outcome.Report.Layers[models.LayerL1].Notes, "not run: L1 is unknown") {
 				t.Errorf("expected the stop note on L1, got %v", outcome.Report.Layers[models.LayerL1].Notes)
 			}
-			if fixture.log.count("Simulate") != 0 || apperrors.ExitCodeFor(err) != apperrors.ExitCodeBlocked {
+			if fixture.log.count("Simulate") != 0 || sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeBlocked {
 				t.Errorf("expected the ladder blocked before L3, got %v and %v", fixture.log.entries, err)
 			}
 		})
@@ -1534,7 +1537,7 @@ func TestRunVerificationSendsOnlyTestedKindsToTheRunnerAndFillsBranchesFromL2(t 
 		if outcome.Report.Layers[models.LayerL2].Status != models.CheckStatusSkipped || fixture.log.count("Simulate") != 0 {
 			t.Errorf("expected L2 skipped and no L3, got %v", fixture.log.entries)
 		}
-		if outcome.Report.Verdict != models.VerdictBlocked || apperrors.ExitCodeFor(err) != apperrors.ExitCodeBlocked {
+		if outcome.Report.Verdict != models.VerdictBlocked || sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeBlocked {
 			t.Errorf("expected blocked, got %s and %v", outcome.Report.Verdict, err)
 		}
 	})
@@ -1554,7 +1557,7 @@ func TestRunVerificationSendsOnlyTestedKindsToTheRunnerAndFillsBranchesFromL2(t 
 		if !verifyLadderHasNote(verifyLadderAllNotes(outcome.Report), "branch node needs L2; run the full ladder") {
 			t.Errorf("expected the branch note, got %v", verifyLadderAllNotes(outcome.Report))
 		}
-		if outcome.Report.Verdict != models.VerdictBlocked || outcome.GateRecorded || apperrors.ExitCodeFor(err) != apperrors.ExitCodeBlocked {
+		if outcome.Report.Verdict != models.VerdictBlocked || outcome.GateRecorded || sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeBlocked {
 			t.Errorf("expected blocked and no gate, got %s %v %v", outcome.Report.Verdict, outcome.GateRecorded, err)
 		}
 	})
@@ -1691,7 +1694,7 @@ func TestRunVerificationRecordsMissingAgentEvalRunsBeforeScoring(t *testing.T) {
 			t.Errorf("expected the node scored from the event log without loading cases, got %v", fixture.log.entries)
 		}
 		triage, _ := verifyLadderFindNode(outcome.Report, "triage")
-		if triage.Status != models.CheckStatusUnknown || apperrors.ExitCodeFor(err) != apperrors.ExitCodeBlocked {
+		if triage.Status != models.CheckStatusUnknown || sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeBlocked {
 			t.Errorf("expected triage unknown and exit 7, got %+v and %v", triage, err)
 		}
 	})
@@ -1717,7 +1720,7 @@ func TestRunVerificationTurnsAgentEvalRunnerErrorsIntoErrorInfra(t *testing.T) {
 		if triage.Status != models.CheckStatusErrorInfra || !verifyLadderSameAssertionsAndMessages(triage.Failures, expectedFailures) {
 			t.Errorf("expected triage error_infra with %+v, got %+v", expectedFailures, triage)
 		}
-		if outcome.Report.Verdict != models.VerdictError || apperrors.ExitCodeFor(err) != apperrors.ExitCodeDependencyUnavailable {
+		if outcome.Report.Verdict != models.VerdictError || sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeDependencyUnavailable {
 			t.Errorf("expected verdict error and exit 9, got %s and %v", outcome.Report.Verdict, err)
 		}
 	})
@@ -1730,7 +1733,7 @@ func TestRunVerificationTurnsAgentEvalRunnerErrorsIntoErrorInfra(t *testing.T) {
 
 			_, err := fixture.run(t, requests.VerifyRequest{})
 
-			if apperrors.ExitCodeFor(err) != apperrors.ExitCodeCancelled {
+			if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeCancelled {
 				t.Fatalf("expected exit 10, got %v", err)
 			}
 			if len(fixture.reportFiles(t)) != 0 || fixture.log.count("BlockPhase") != 0 {
@@ -1754,7 +1757,7 @@ func TestRunVerificationTurnsAgentEvalRunnerErrorsIntoErrorInfra(t *testing.T) {
 		if _, found := verifyLadderFindFailure(triage.Failures, "agent_eval_cases"); triage.Status != models.CheckStatusUnknown || !found {
 			t.Errorf("expected triage unknown with agent_eval_cases, got %+v", triage)
 		}
-		if apperrors.ExitCodeFor(err) != apperrors.ExitCodeBlocked {
+		if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeBlocked {
 			t.Errorf("expected exit 7, got %v", err)
 		}
 	})
@@ -1775,7 +1778,7 @@ func TestRunVerificationTurnsAgentEvalRunnerErrorsIntoErrorInfra(t *testing.T) {
 		if _, found := verifyLadderFindFailure(triage.Failures, "agent_eval_infra"); triage.Status != models.CheckStatusErrorInfra || !found {
 			t.Errorf("expected triage error_infra with agent_eval_infra, got %+v", triage)
 		}
-		if apperrors.ExitCodeFor(err) != apperrors.ExitCodeDependencyUnavailable {
+		if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeDependencyUnavailable {
 			t.Errorf("expected exit 9, got %v", err)
 		}
 	})
@@ -1797,7 +1800,7 @@ func TestRunVerificationTurnsAgentEvalRunnerErrorsIntoErrorInfra(t *testing.T) {
 func verifyLadderRequireInvalidField(t *testing.T, err error, field string) {
 	t.Helper()
 
-	var invalidInputError *apperrors.ErrInvalidInput
+	var invalidInputError *sharederrors.ErrInvalidInput
 	if !errors.As(err, &invalidInputError) || invalidInputError.Field != field {
 		t.Errorf("expected ErrInvalidInput for %q, got %v", field, err)
 	}

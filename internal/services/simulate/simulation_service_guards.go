@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"path/filepath"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/simulateerrors"
 	"harness_cli/internal/models"
 )
 
@@ -12,17 +12,17 @@ import (
 func (service *simulationService) guardSimulationSettings() error {
 	settings := service.settings
 	if !filepath.IsAbs(settings.ProjectDirectory) {
-		return apperrors.NewErrSimulationMisconfigured("FORGE_PROJECT_DIR", "must be an absolute path")
+		return simulateerrors.NewErrSimulationMisconfigured("FORGE_PROJECT_DIR", "must be an absolute path")
 	}
 	if !filepath.IsAbs(settings.StateDirectory) {
-		return apperrors.NewErrSimulationMisconfigured("FORGE_DIR", "must be an absolute path")
+		return simulateerrors.NewErrSimulationMisconfigured("FORGE_DIR", "must be an absolute path")
 	}
 	expectedStateDirectory := filepath.Join(filepath.Clean(settings.ProjectDirectory), simulationStateFolderName)
 	if filepath.Clean(settings.StateDirectory) != expectedStateDirectory {
-		return apperrors.NewErrSimulationMisconfigured("FORGE_DIR", "must be "+expectedStateDirectory+" for simulate")
+		return simulateerrors.NewErrSimulationMisconfigured("FORGE_DIR", "must be "+expectedStateDirectory+" for simulate")
 	}
 	if settings.RandomSource == nil {
-		return apperrors.NewErrSimulationMisconfigured("random_source", "is not set")
+		return simulateerrors.NewErrSimulationMisconfigured("random_source", "is not set")
 	}
 	return nil
 }
@@ -32,10 +32,10 @@ func (service *simulationService) guardProjectIsBuilt() error {
 	exists, err := service.simulationRepository.CompiledEntryExists()
 	if err != nil {
 		service.logger.Error("checking for the compiled project failed", "error", err)
-		return apperrors.NewErrPreparingSimulation(err)
+		return simulateerrors.NewErrPreparingSimulation(err)
 	}
 	if !exists {
-		return apperrors.NewErrSimulationNotBuilt(filepath.Join(service.settings.ProjectDirectory, models.CompiledEntryFile))
+		return simulateerrors.NewErrSimulationNotBuilt(filepath.Join(service.settings.ProjectDirectory, models.CompiledEntryFile))
 	}
 	return nil
 }
@@ -50,11 +50,11 @@ func simulationPhaseOutcome(run *models.SimulationRun) (string, error) {
 		return "", nil
 	case models.CheckStatusFail:
 		failedCount := countFailedLedgerAssertions(run.Assertions)
-		return fmt.Sprintf("L3 simulation failed: %d assertion(s)", failedCount), apperrors.NewErrSimulationFailed(run.RunID, failedCount)
+		return fmt.Sprintf("L3 simulation failed: %d assertion(s)", failedCount), simulateerrors.NewErrSimulationFailed(run.RunID, failedCount)
 	case models.CheckStatusErrorInfra:
-		return "", apperrors.NewErrSimulationInfrastructure(run.RunID, reason)
+		return "", simulateerrors.NewErrSimulationInfrastructure(run.RunID, reason)
 	default:
-		return reason, apperrors.NewErrSimulationInconclusive(run.RunID, reason)
+		return reason, simulateerrors.NewErrSimulationInconclusive(run.RunID, reason)
 	}
 }
 

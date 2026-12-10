@@ -9,7 +9,8 @@ import (
 	"strconv"
 	"strings"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
+	"harness_cli/internal/apperrors/verifyerrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/services/build"
 	"harness_cli/internal/services/shared"
@@ -264,12 +265,12 @@ func LayerResultFromError(layer string, err error) (result models.LayerResult, o
 		return models.LayerResult{}, false
 	}
 	status := models.CheckStatusUnknown
-	exitCode := apperrors.ExitCodeFor(err)
-	if exitCode == apperrors.ExitCodeDependencyUnavailable {
+	exitCode := sharederrors.ExitCodeFor(err)
+	if exitCode == sharederrors.ExitCodeDependencyUnavailable {
 		status = models.CheckStatusErrorInfra
 	}
 	// A full run already passed StartPhase(verify), so a simulation precondition error means a broken environment (D10).
-	if layer == models.LayerL3 && exitCode == apperrors.ExitCodeGateNotPassed {
+	if layer == models.LayerL3 && exitCode == sharederrors.ExitCodeGateNotPassed {
 		status = models.CheckStatusErrorInfra
 	}
 	failure := models.CheckFailure{Assertion: layer + verifyNotRunAssertionSuffix, Message: err.Error()}
@@ -281,8 +282,8 @@ func IsVerifyCancellation(err error) bool {
 	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 		return true
 	}
-	var exitCoder apperrors.ExitCoder
-	return errors.As(err, &exitCoder) && exitCoder.ExitCode() == apperrors.ExitCodeCancelled
+	var exitCoder sharederrors.ExitCoder
+	return errors.As(err, &exitCoder) && exitCoder.ExitCode() == sharederrors.ExitCodeCancelled
 }
 
 // VerdictError returns the typed error for a verdict (nil for pass and pass_with_warnings).
@@ -291,12 +292,12 @@ func VerdictError(report *models.VerifyReport, reportPath string) error {
 	case models.VerdictPass, models.VerdictPassWithWarnings:
 		return nil
 	case models.VerdictFail:
-		return apperrors.NewErrVerificationFailed(reportPath, failingVerifyLayers(report))
+		return verifyerrors.NewErrVerificationFailed(reportPath, failingVerifyLayers(report))
 	case models.VerdictError:
-		return apperrors.NewErrVerificationInfrastructure(reportPath, mandatoryVerifyLayersWith(report, models.CheckStatusErrorInfra))
+		return verifyerrors.NewErrVerificationInfrastructure(reportPath, mandatoryVerifyLayersWith(report, models.CheckStatusErrorInfra))
 	default:
 		// blocked, and any verdict Forge does not know, fails closed as blocked.
-		return apperrors.NewErrVerificationBlocked(reportPath, mandatoryVerifyLayersWith(report, models.CheckStatusUnknown, models.CheckStatusSkipped))
+		return verifyerrors.NewErrVerificationBlocked(reportPath, mandatoryVerifyLayersWith(report, models.CheckStatusUnknown, models.CheckStatusSkipped))
 	}
 }
 

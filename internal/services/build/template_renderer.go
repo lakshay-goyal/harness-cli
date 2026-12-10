@@ -8,7 +8,7 @@ import (
 	"strings"
 	"text/template"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/builderrors"
 	"harness_cli/internal/assets"
 )
 
@@ -70,11 +70,11 @@ func (renderer *templateRenderer) discoverFolder(templateFolder string) error {
 		if errors.Is(err, fs.ErrNotExist) {
 			return nil
 		}
-		return apperrors.NewErrRenderingTemplate(templateFolder, err)
+		return builderrors.NewErrRenderingTemplate(templateFolder, err)
 	}
 	return fs.WalkDir(renderer.files, templateFolder, func(templatePath string, entry fs.DirEntry, walkError error) error {
 		if walkError != nil {
-			return apperrors.NewErrRenderingTemplate(templatePath, walkError)
+			return builderrors.NewErrRenderingTemplate(templatePath, walkError)
 		}
 		if entry.IsDir() {
 			return nil
@@ -91,11 +91,11 @@ func (renderer *templateRenderer) discoverFolder(templateFolder string) error {
 func (renderer *templateRenderer) parseTemplate(templatePath string) error {
 	content, err := fs.ReadFile(renderer.files, templatePath)
 	if err != nil {
-		return apperrors.NewErrRenderingTemplate(templatePath, err)
+		return builderrors.NewErrRenderingTemplate(templatePath, err)
 	}
 	parsed, err := template.New(templatePath).Delims(templateLeftDelimiter, templateRightDelimiter).Option(templateMissingKeyOption).Parse(string(content))
 	if err != nil {
-		return apperrors.NewErrRenderingTemplate(templatePath, err)
+		return builderrors.NewErrRenderingTemplate(templatePath, err)
 	}
 	renderer.templates[templatePath] = parsed
 	return nil
@@ -134,13 +134,13 @@ func (renderer *templateRenderer) renderOneFile(templatePath string, data any) (
 	if !isTemplate {
 		content, err := fs.ReadFile(renderer.files, templatePath)
 		if err != nil {
-			return nil, apperrors.NewErrRenderingTemplate(templatePath, err)
+			return nil, builderrors.NewErrRenderingTemplate(templatePath, err)
 		}
 		return content, nil
 	}
 	var output bytes.Buffer
 	if err := parsed.Execute(&output, data); err != nil {
-		return nil, apperrors.NewErrRenderingTemplate(templatePath, err)
+		return nil, builderrors.NewErrRenderingTemplate(templatePath, err)
 	}
 	return output.Bytes(), nil
 }
@@ -151,14 +151,14 @@ func copyRuntimeFiles(runtimeFiles fs.FS, runtimeDirectory string) ([]RenderedFi
 	copiedFiles := []RenderedFile{}
 	walkError := fs.WalkDir(runtimeFiles, runtimeDirectory, func(runtimePath string, entry fs.DirEntry, err error) error {
 		if err != nil {
-			return apperrors.NewErrRenderingTemplate(runtimePath, err)
+			return builderrors.NewErrRenderingTemplate(runtimePath, err)
 		}
 		if entry.IsDir() || strings.HasSuffix(entry.Name(), runtimeTestFileSuffix) {
 			return nil
 		}
 		content, err := fs.ReadFile(runtimeFiles, runtimePath)
 		if err != nil {
-			return apperrors.NewErrRenderingTemplate(runtimePath, err)
+			return builderrors.NewErrRenderingTemplate(runtimePath, err)
 		}
 		relativePath := strings.TrimPrefix(runtimePath, runtimeDirectory+"/")
 		copiedFiles = append(copiedFiles, RenderedFile{Path: runtimeOutputFolder + "/" + relativePath, Content: content, Source: runtimePath})

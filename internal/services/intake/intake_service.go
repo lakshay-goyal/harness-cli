@@ -15,7 +15,7 @@ import (
 	"unicode"
 
 	"harness_cli/internal/adapters"
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/intakeerrors"
 	"harness_cli/internal/assets"
 	"harness_cli/internal/models"
 	"harness_cli/internal/repositories"
@@ -218,7 +218,7 @@ func intakeRecipeID(recipe *models.Recipe) string {
 func (service *intakeService) newIntakeProgress() (*intakeProgress, error) {
 	runIdentifier, err := newIntakeRunID(service.currentTime())
 	if err != nil {
-		return nil, apperrors.NewErrIntakeInternal("run_id", err)
+		return nil, intakeerrors.NewErrIntakeInternal("run_id", err)
 	}
 	progress := &intakeProgress{
 		reworded:            map[string]models.Question{},
@@ -409,7 +409,7 @@ func (service *intakeService) askWithRetries(ctx context.Context, intent *models
 			return nil
 		}
 	}
-	return apperrors.NewErrIntakeAnswerRejected(slot.ID, maxAnswerAttempts, rejectionReason)
+	return intakeerrors.NewErrIntakeAnswerRejected(slot.ID, maxAnswerAttempts, rejectionReason)
 }
 
 // recordConfirmedPrefill forgets a pre-fill once its slot is answered. Keeping the pre-filled value with
@@ -479,7 +479,7 @@ func (service *intakeService) emitAnswerEvent(question models.Question, answer m
 func (service *intakeService) emitIntakeEvent(eventType string, data any, progress *intakeProgress) error {
 	encodedData, err := json.Marshal(data)
 	if err != nil {
-		return apperrors.NewErrIntakeInternal("event", err)
+		return intakeerrors.NewErrIntakeInternal("event", err)
 	}
 	event := adapters.Event{
 		At:            service.currentTime(),
@@ -668,7 +668,7 @@ func (service *intakeService) runInterviewerCall(ctx context.Context, task strin
 	}
 	runIdentifier, err := newIntakeRunID(service.currentTime())
 	if err != nil {
-		return nil, false, apperrors.NewErrIntakeInternal("run_id", err)
+		return nil, false, intakeerrors.NewErrIntakeInternal("run_id", err)
 	}
 	// 3. Run it with its own time limit; the caller's cancellation always wins.
 	request := service.buildInterviewerRequest(profile, systemPrompt, prompt, schemaJSON, runIdentifier, tokensLeft)
@@ -750,7 +750,7 @@ func buildIntakePrompt(task string, data any, taskRules string) (string, error) 
 func buildIntakeDataBlock(data any) (string, error) {
 	encodedData, err := json.Marshal(data)
 	if err != nil {
-		return "", apperrors.NewErrIntakeInternal("prompt", err)
+		return "", intakeerrors.NewErrIntakeInternal("prompt", err)
 	}
 	return intakeDataOpenTag + string(encodedData) + intakeDataCloseTag, nil
 }
@@ -1001,7 +1001,7 @@ func (service *intakeService) saveIntakeDraft(ctx context.Context, intent *model
 func (service *intakeService) saveIntent(intent *models.IntentContract) error {
 	if err := service.dependencies.IntentRepository.SaveIntent(intent); err != nil {
 		service.logger.Error("saving intent failed", "error", err)
-		return apperrors.NewErrSavingIntent(err)
+		return intakeerrors.NewErrSavingIntent(err)
 	}
 	return nil
 }
@@ -1010,7 +1010,7 @@ func (service *intakeService) saveIntent(intent *models.IntentContract) error {
 func (service *intakeService) finishIntakeDraft(intent *models.IntentContract, recipe *models.Recipe, progress *intakeProgress) (*models.IntentContract, error) {
 	problems := service.collectSigningProblems(intent, recipe)
 	if len(problems) > 0 {
-		return intent, apperrors.NewErrIntakeDraftIncomplete(service.dependencies.IntentRepository.StorageLocation(), problems)
+		return intent, intakeerrors.NewErrIntakeDraftIncomplete(service.dependencies.IntentRepository.StorageLocation(), problems)
 	}
 	assumedSlots := 0
 	for _, assumption := range intent.Assumptions {

@@ -10,7 +10,8 @@ import (
 	"strings"
 
 	"harness_cli/internal/adapters"
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
+	"harness_cli/internal/apperrors/verifyerrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/services/design"
 )
@@ -56,7 +57,7 @@ const (
 // guardEvalNodeIdentifier refuses a node id that is not ^[a-z][a-z0-9_]*$ (S40 R01).
 func guardEvalNodeIdentifier(nodeID string) error {
 	if !design.NodeIDPattern.MatchString(nodeID) {
-		return apperrors.NewErrInvalidInput(evalFieldNodeID, "must match ^[a-z][a-z0-9_]*$")
+		return sharederrors.NewErrInvalidInput(evalFieldNodeID, "must match ^[a-z][a-z0-9_]*$")
 	}
 	return nil
 }
@@ -64,7 +65,7 @@ func guardEvalNodeIdentifier(nodeID string) error {
 // guardRequestedSampleCount refuses a k below 0 or above MaxEvalSamples (S40 R02).
 func guardRequestedSampleCount(k int) error {
 	if k < 0 || k > MaxEvalSamples {
-		return apperrors.NewErrInvalidInput(evalFieldK, fmt.Sprintf("must be from 0 to %d", MaxEvalSamples))
+		return sharederrors.NewErrInvalidInput(evalFieldK, fmt.Sprintf("must be from 0 to %d", MaxEvalSamples))
 	}
 	return nil
 }
@@ -76,7 +77,7 @@ func chooseSampleCount(k int, verifyK int) (int, error) {
 		return k, nil
 	}
 	if verifyK > MaxEvalSamples {
-		return 0, apperrors.NewErrInvalidInput(evalFieldK, fmt.Sprintf("verify.k %d is above %d", verifyK, MaxEvalSamples))
+		return 0, sharederrors.NewErrInvalidInput(evalFieldK, fmt.Sprintf("verify.k %d is above %d", verifyK, MaxEvalSamples))
 	}
 	if verifyK > 0 {
 		return verifyK, nil
@@ -92,11 +93,11 @@ func findLLMEvalNode(spec *models.WorkflowSpec, nodeID string) (models.SpecNode,
 			continue
 		}
 		if node.Kind != models.NodeKindLLM {
-			return models.SpecNode{}, apperrors.NewErrEvalNodeKindUnsupported(nodeID, node.Kind)
+			return models.SpecNode{}, verifyerrors.NewErrEvalNodeKindUnsupported(nodeID, node.Kind)
 		}
 		return node, nil
 	}
-	return models.SpecNode{}, apperrors.NewErrEvalNodeNotFound(nodeID)
+	return models.SpecNode{}, verifyerrors.NewErrEvalNodeNotFound(nodeID)
 }
 
 // guardEvalNodePaths refuses an eval set or rubric path that leaves the project folder, and an eval set that
@@ -105,11 +106,11 @@ func guardEvalNodePaths(node models.SpecNode) error {
 	evalSetPath := node.Verify.Evals
 	if evalSetPath != "" && (isEscapingProjectPath(evalSetPath) || !strings.HasSuffix(evalSetPath, evalSetFileSuffix)) {
 		field := fmt.Sprintf("nodes.%s.verify.eval_set", node.ID)
-		return apperrors.NewErrInvalidInput(field, "must be a relative .jsonl path inside the project")
+		return sharederrors.NewErrInvalidInput(field, "must be a relative .jsonl path inside the project")
 	}
 	if node.Verify.Rubric != "" && isEscapingProjectPath(node.Verify.Rubric) {
 		field := fmt.Sprintf("nodes.%s.verify.rubric", node.ID)
-		return apperrors.NewErrInvalidInput(field, "must be a relative path inside the project")
+		return sharederrors.NewErrInvalidInput(field, "must be a relative path inside the project")
 	}
 	return nil
 }
@@ -139,12 +140,12 @@ func guardEvalCases(nodeID string, visiblePath string, visibleCases []models.Eva
 	seenIdentifiers := map[string]bool{}
 	for _, evalCase := range visibleCases {
 		if problem := evalCaseProblem(evalCase, nodeID, false, seenIdentifiers); problem != "" {
-			return apperrors.NewErrEvalSetCorrupt(visiblePath, evalCase.Line, problem)
+			return verifyerrors.NewErrEvalSetCorrupt(visiblePath, evalCase.Line, problem)
 		}
 	}
 	for _, evalCase := range heldOutCases {
 		if problem := evalCaseProblem(evalCase, nodeID, true, seenIdentifiers); problem != "" {
-			return apperrors.NewErrEvalSetCorrupt(heldOutPath, evalCase.Line, problem)
+			return verifyerrors.NewErrEvalSetCorrupt(heldOutPath, evalCase.Line, problem)
 		}
 	}
 	return nil

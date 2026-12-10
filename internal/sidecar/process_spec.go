@@ -5,7 +5,7 @@ import (
 	"os"
 	"strings"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
 )
 
 // Reasons given when a ProcessSpec field is not acceptable.
@@ -25,22 +25,22 @@ const (
 // validateProcessSpec checks every field of the spec, in order, and names the first bad one (spec R03).
 func validateProcessSpec(spec ProcessSpec) error {
 	if spec.Language != LanguageTypeScript && spec.Language != LanguagePython {
-		return apperrors.NewErrInvalidInput(languageFieldName, unknownLanguageReason)
+		return sharederrors.NewErrInvalidInput(languageFieldName, unknownLanguageReason)
 	}
 	if len(spec.Command) == 0 || strings.TrimSpace(spec.Command[0]) == "" {
-		return apperrors.NewErrInvalidInput(commandFieldName, blankCommandReason)
+		return sharederrors.NewErrInvalidInput(commandFieldName, blankCommandReason)
 	}
 	if spec.WorkingDirectory != "" && !isFolder(spec.WorkingDirectory) {
-		return apperrors.NewErrInvalidInput(workingDirectoryFieldName, notAFolderReason)
+		return sharederrors.NewErrInvalidInput(workingDirectoryFieldName, notAFolderReason)
 	}
 	if spec.HandshakeTimeout < 0 {
-		return apperrors.NewErrInvalidInput(handshakeTimeoutFieldName, negativeValueReason)
+		return sharederrors.NewErrInvalidInput(handshakeTimeoutFieldName, negativeValueReason)
 	}
 	if spec.ShutdownGrace < 0 {
-		return apperrors.NewErrInvalidInput(shutdownGraceFieldName, negativeValueReason)
+		return sharederrors.NewErrInvalidInput(shutdownGraceFieldName, negativeValueReason)
 	}
 	if spec.MaxLineBytes < 0 {
-		return apperrors.NewErrInvalidInput(maxLineBytesFieldName, negativeValueReason)
+		return sharederrors.NewErrInvalidInput(maxLineBytesFieldName, negativeValueReason)
 	}
 	return nil
 }

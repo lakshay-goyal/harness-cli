@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
 )
 
 // T07
@@ -169,7 +169,7 @@ func TestParseUnevenIntervalReasonListsTheAllowedValues(t *testing.T) {
 		t.Run(testCase.expression, func(t *testing.T) {
 			_, err := Parse(testCase.expression)
 
-			var scheduleError *apperrors.ErrInvalidSchedule
+			var scheduleError *sharederrors.ErrInvalidSchedule
 			if !errors.As(err, &scheduleError) {
 				t.Fatalf("expected ErrInvalidSchedule, got %v", err)
 			}
@@ -214,7 +214,7 @@ func TestParseRejectsOddIntervalNumbers(t *testing.T) {
 		t.Run(expression, func(t *testing.T) {
 			_, err := Parse(expression)
 
-			var scheduleError *apperrors.ErrInvalidSchedule
+			var scheduleError *sharederrors.ErrInvalidSchedule
 			if !errors.As(err, &scheduleError) {
 				t.Fatalf("expected ErrInvalidSchedule, got %v", err)
 			}

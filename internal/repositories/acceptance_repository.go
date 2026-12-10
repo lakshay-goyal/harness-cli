@@ -8,7 +8,7 @@ import (
 	"io/fs"
 	"strings"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/verifyerrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/storage"
 )
@@ -108,7 +108,7 @@ func decodeAcceptanceLabelLine(line []byte) (models.AcceptanceLabel, error) {
 		return models.AcceptanceLabel{}, errors.New("more than one JSON value on the line")
 	}
 	if label.SchemaVersion != models.CurrentAcceptanceLabelSchemaVersion {
-		return models.AcceptanceLabel{}, apperrors.NewErrAcceptanceLabelVersionUnsupported(label.SchemaVersion)
+		return models.AcceptanceLabel{}, verifyerrors.NewErrAcceptanceLabelVersionUnsupported(label.SchemaVersion)
 	}
 	return label, nil
 }

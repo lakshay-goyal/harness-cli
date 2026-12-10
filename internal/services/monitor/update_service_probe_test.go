@@ -6,7 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/deployerrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/repositories"
 	"harness_cli/internal/services/design"
@@ -128,9 +129,9 @@ func TestUpdateRunsLiveProbeWhenPlanListsIt(t *testing.T) {
 		wantExitCode  int
 		wantErrorCode string
 	}{
-		{name: "E26 scope_missing", probeError: apperrors.NewErrLiveProbeFailed(liveProbeTestRunID, models.LiveProbeStatusFailed, []string{"next_post scope_missing (unauthorized 403)"}), wantExitCode: apperrors.ExitCodeCheckFailed, wantErrorCode: "live_probe_failed"},
-		{name: "finder E62 cancelled during the probe", probeError: apperrors.NewErrLiveProbeCancelled(liveProbeTestRunID), wantExitCode: apperrors.ExitCodeCancelled, wantErrorCode: "live_probe_cancelled"},
-		{name: "a secret is missing", probeError: apperrors.NewErrLiveProbeSecretMissing([]string{"X_API_TOKEN"}), wantExitCode: apperrors.ExitCodeDependencyUnavailable, wantErrorCode: "live_probe_secret_missing"},
+		{name: "E26 scope_missing", probeError: deployerrors.NewErrLiveProbeFailed(liveProbeTestRunID, models.LiveProbeStatusFailed, []string{"next_post scope_missing (unauthorized 403)"}), wantExitCode: sharederrors.ExitCodeCheckFailed, wantErrorCode: "live_probe_failed"},
+		{name: "finder E62 cancelled during the probe", probeError: deployerrors.NewErrLiveProbeCancelled(liveProbeTestRunID), wantExitCode: sharederrors.ExitCodeCancelled, wantErrorCode: "live_probe_cancelled"},
+		{name: "a secret is missing", probeError: deployerrors.NewErrLiveProbeSecretMissing([]string{"X_API_TOKEN"}), wantExitCode: sharederrors.ExitCodeDependencyUnavailable, wantErrorCode: "live_probe_secret_missing"},
 	}
 	for _, failureCase := range failureCases {
 		t.Run(failureCase.name+" fails the update and leaves live untouched", func(t *testing.T) {
@@ -255,11 +256,11 @@ func TestUpdateWithoutLiveProbeServiceFailsClosedOnlyWhenAReadNodeMustBeProbed(t
 
 		_, err := kit.runUpdate(t, UpdateRequest{Change: updateTestChange})
 
-		var unavailableError *apperrors.ErrLiveProbeUnavailable
+		var unavailableError *deployerrors.ErrLiveProbeUnavailable
 		if !errors.As(err, &unavailableError) {
 			t.Fatalf("expected ErrLiveProbeUnavailable, got %v", err)
 		}
-		updateTestAssertExit(t, err, apperrors.ExitCodeDependencyUnavailable)
+		updateTestAssertExit(t, err, sharederrors.ExitCodeDependencyUnavailable)
 		kit.assertFailedHistory(t, "live_probe_unavailable")
 		kit.assertLiveUnchanged(t, before)
 		if kit.deployService.undeployCalls != 0 {

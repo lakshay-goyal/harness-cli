@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/monitorerrors"
 	"harness_cli/internal/dtos"
 	"harness_cli/internal/mappers"
 	"harness_cli/internal/models"
@@ -229,8 +229,8 @@ func TestMetricsNorthStarMapsErrorsToExitCodes(t *testing.T) {
 		{name: "blank folder", arguments: []string{"north-star", " "}, defaultFolder: metricsCommandDefaultFolder, expectedExitCode: 2, expectedCalls: 0},
 		{name: "duplicate folders", arguments: []string{"north-star", "a", "./a/"}, defaultFolder: metricsCommandDefaultFolder, expectedExitCode: 2, expectedCalls: 0},
 		{name: "blank default folder", arguments: []string{"north-star"}, defaultFolder: "", expectedExitCode: 2, expectedCalls: 0},
-		{name: "folder without a project", arguments: []string{"north-star", "/nope"}, defaultFolder: metricsCommandDefaultFolder, serviceError: apperrors.NewErrNorthStarProjectNotFound("/nope"), expectedExitCode: 3, expectedCalls: 1},
-		{name: "storage failure", arguments: []string{"north-star", "/x"}, defaultFolder: metricsCommandDefaultFolder, serviceError: apperrors.NewErrReadingNorthStarProject("/x", apperrors.NewErrNorthStarReadOnly("p")), expectedExitCode: 1, expectedCalls: 1},
+		{name: "folder without a project", arguments: []string{"north-star", "/nope"}, defaultFolder: metricsCommandDefaultFolder, serviceError: monitorerrors.NewErrNorthStarProjectNotFound("/nope"), expectedExitCode: 3, expectedCalls: 1},
+		{name: "storage failure", arguments: []string{"north-star", "/x"}, defaultFolder: metricsCommandDefaultFolder, serviceError: monitorerrors.NewErrReadingNorthStarProject("/x", monitorerrors.NewErrNorthStarReadOnly("p")), expectedExitCode: 1, expectedCalls: 1},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {

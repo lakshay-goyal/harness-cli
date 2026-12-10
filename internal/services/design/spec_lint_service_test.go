@@ -8,7 +8,9 @@ import (
 	"strings"
 	"testing"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/designerrors"
+	"harness_cli/internal/apperrors/researcherrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/repositories"
 	"harness_cli/internal/services/lintrules"
@@ -162,12 +164,12 @@ func TestLintSpecWithNoRulesOrDuplicateRuleIDsReturnsMisconfigured(t *testing.T)
 
 			report, err := service.LintSpec("spec.yaml")
 
-			var misconfiguredError *apperrors.ErrLintRulesMisconfigured
+			var misconfiguredError *designerrors.ErrLintRulesMisconfigured
 			if !errors.As(err, &misconfiguredError) {
 				t.Fatalf("expected ErrLintRulesMisconfigured, got %v", err)
 			}
-			if apperrors.ExitCodeFor(err) != apperrors.ExitCodeInternalError || misconfiguredError.ErrorCode() != "lint_rules_misconfigured" {
-				t.Errorf("expected exit 1 and code lint_rules_misconfigured, got %d and %q", apperrors.ExitCodeFor(err), misconfiguredError.ErrorCode())
+			if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeInternalError || misconfiguredError.ErrorCode() != "lint_rules_misconfigured" {
+				t.Errorf("expected exit 1 and code lint_rules_misconfigured, got %d and %q", sharederrors.ExitCodeFor(err), misconfiguredError.ErrorCode())
 			}
 			if err.Error() != testCase.expectedMessage {
 				t.Errorf("expected message %q, got %q", testCase.expectedMessage, err.Error())
@@ -194,12 +196,12 @@ func TestLintSpecRejectsPathsOutsideTheProject(t *testing.T) {
 
 			report, err := service.LintSpec(refusedPath)
 
-			var invalidInputError *apperrors.ErrInvalidInput
+			var invalidInputError *sharederrors.ErrInvalidInput
 			if !errors.As(err, &invalidInputError) || invalidInputError.Field != "file" {
 				t.Fatalf("expected ErrInvalidInput for field file, got %v", err)
 			}
-			if apperrors.ExitCodeFor(err) != apperrors.ExitCodeInvalidInput {
-				t.Errorf("expected exit 2, got %d", apperrors.ExitCodeFor(err))
+			if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeInvalidInput {
+				t.Errorf("expected exit 2, got %d", sharederrors.ExitCodeFor(err))
 			}
 			if report.RulesRun != 0 || report.Passed {
 				t.Errorf("expected an empty report, got %+v", report)
@@ -253,22 +255,22 @@ func TestLintSpecWithoutASpecFileReturnsNotFound(t *testing.T) {
 	missingReport, missingErr := missingService.LintSpec("spec.yaml")
 	failingReport, failingErr := failingService.LintSpec("spec.yaml")
 
-	var notFoundError *apperrors.ErrLintSpecNotFound
+	var notFoundError *designerrors.ErrLintSpecNotFound
 	if !errors.As(missingErr, &notFoundError) || notFoundError.SpecPath != "spec.yaml" {
 		t.Fatalf("expected ErrLintSpecNotFound for spec.yaml, got %v", missingErr)
 	}
-	if apperrors.ExitCodeFor(missingErr) != apperrors.ExitCodeNotFound || missingErr.Error() != "no workflow spec at spec.yaml" {
-		t.Errorf("expected exit 3 and \"no workflow spec at spec.yaml\", got %d and %q", apperrors.ExitCodeFor(missingErr), missingErr.Error())
+	if sharederrors.ExitCodeFor(missingErr) != sharederrors.ExitCodeNotFound || missingErr.Error() != "no workflow spec at spec.yaml" {
+		t.Errorf("expected exit 3 and \"no workflow spec at spec.yaml\", got %d and %q", sharederrors.ExitCodeFor(missingErr), missingErr.Error())
 	}
 	if missingReport.RulesRun != 0 || missingReport.Passed {
 		t.Errorf("expected an empty report, got %+v", missingReport)
 	}
-	var loadingError *apperrors.ErrLoadingLintInput
+	var loadingError *designerrors.ErrLoadingLintInput
 	if !errors.As(failingErr, &loadingError) || errors.As(failingErr, &notFoundError) {
 		t.Fatalf("expected ErrLoadingLintInput (not not-found), got %v", failingErr)
 	}
-	if apperrors.ExitCodeFor(failingErr) != apperrors.ExitCodeInternalError || !errors.Is(failingErr, testutil.ErrDiskFull) {
-		t.Errorf("expected exit 1 that keeps the disk error, got %d and %v", apperrors.ExitCodeFor(failingErr), failingErr)
+	if sharederrors.ExitCodeFor(failingErr) != sharederrors.ExitCodeInternalError || !errors.Is(failingErr, testutil.ErrDiskFull) {
+		t.Errorf("expected exit 1 that keeps the disk error, got %d and %v", sharederrors.ExitCodeFor(failingErr), failingErr)
 	}
 	if failingReport.RulesRun != 0 || failingReport.Passed {
 		t.Errorf("expected an empty report, got %+v", failingReport)
@@ -285,12 +287,12 @@ func TestLintSpecClassifiesLoadFailures(t *testing.T) {
 		expectedMalformed bool
 		expectedCause     error
 	}{
-		{name: "malformed spec", expectedExitCode: apperrors.ExitCodeInvalidInput, expectedArtifact: "spec.yaml", expectedMalformed: true,
+		{name: "malformed spec", expectedExitCode: sharederrors.ExitCodeInvalidInput, expectedArtifact: "spec.yaml", expectedMalformed: true,
 			fileStore: func(t *testing.T) storage.FileStore {
 				t.Helper()
 				return newLintSpecStore(t, "broken_unknown_field.yaml")
 			}},
-		{name: "malformed intent", expectedExitCode: apperrors.ExitCodeInvalidInput, expectedArtifact: "intent.yaml", expectedMalformed: true,
+		{name: "malformed intent", expectedExitCode: sharederrors.ExitCodeInvalidInput, expectedArtifact: "intent.yaml", expectedMalformed: true,
 			fileStore: func(t *testing.T) storage.FileStore {
 				t.Helper()
 
@@ -298,19 +300,19 @@ func TestLintSpecClassifiesLoadFailures(t *testing.T) {
 				lintWriteFile(t, fileStore, "intent.yaml", "goal: [unclosed\n")
 				return fileStore
 			}},
-		{name: "unreadable spec", expectedExitCode: apperrors.ExitCodeInternalError, expectedArtifact: "spec.yaml", expectedCause: testutil.ErrDiskFull,
+		{name: "unreadable spec", expectedExitCode: sharederrors.ExitCodeInternalError, expectedArtifact: "spec.yaml", expectedCause: testutil.ErrDiskFull,
 			fileStore: func(t *testing.T) storage.FileStore {
 				t.Helper()
 
 				return testutil.UnreadableSpecFileStore{FileStore: newLintSpecStore(t, "x_posting_valid.yaml")}
 			}},
-		{name: "unreadable intent", expectedExitCode: apperrors.ExitCodeInternalError, expectedArtifact: "intent.yaml", expectedCause: testutil.ErrDiskFull,
+		{name: "unreadable intent", expectedExitCode: sharederrors.ExitCodeInternalError, expectedArtifact: "intent.yaml", expectedCause: testutil.ErrDiskFull,
 			fileStore: func(t *testing.T) storage.FileStore {
 				t.Helper()
 
 				return testutil.UnreadableIntentFileStore{FileStore: newLintSpecStore(t, "x_posting_valid.yaml")}
 			}},
-		{name: "unreadable claims", expectedExitCode: apperrors.ExitCodeInternalError, expectedArtifact: lintClaimsFile, expectedCause: testutil.ErrDiskFull,
+		{name: "unreadable claims", expectedExitCode: sharederrors.ExitCodeInternalError, expectedArtifact: lintClaimsFile, expectedCause: testutil.ErrDiskFull,
 			fileStore: func(t *testing.T) storage.FileStore {
 				t.Helper()
 
@@ -325,8 +327,8 @@ func TestLintSpecClassifiesLoadFailures(t *testing.T) {
 
 			report, err := service.LintSpec("spec.yaml")
 
-			if apperrors.ExitCodeFor(err) != testCase.expectedExitCode {
-				t.Errorf("expected exit %d, got %d (%v)", testCase.expectedExitCode, apperrors.ExitCodeFor(err), err)
+			if sharederrors.ExitCodeFor(err) != testCase.expectedExitCode {
+				t.Errorf("expected exit %d, got %d (%v)", testCase.expectedExitCode, sharederrors.ExitCodeFor(err), err)
 			}
 			lintAssertLoadErrorArtifact(t, err, testCase.expectedMalformed, testCase.expectedArtifact)
 			if testCase.expectedCause != nil && errors.Unwrap(err) != testCase.expectedCause { //nolint:errorlint // errors.Unwrap must give exactly this cause
@@ -358,7 +360,7 @@ func TestLintSpecClassifiesLoadFailures(t *testing.T) {
 
 		_, err := service.LintSpec("spec.yaml")
 
-		if _, isCorrupt := err.(*apperrors.ErrResearchFileCorrupt); !isCorrupt { //nolint:errorlint // the test checks the error is returned unwrapped
+		if _, isCorrupt := err.(*researcherrors.ErrResearchFileCorrupt); !isCorrupt { //nolint:errorlint // the test checks the error is returned unwrapped
 			t.Errorf("expected *ErrResearchFileCorrupt unchanged, got %T: %v", err, err)
 		}
 	})
@@ -371,12 +373,12 @@ func TestLintSpecClassifiesLoadFailures(t *testing.T) {
 
 		report, err := service.LintSpec("spec.yaml")
 
-		var loadingError *apperrors.ErrLoadingLintInput
+		var loadingError *designerrors.ErrLoadingLintInput
 		if !errors.As(err, &loadingError) || loadingError.Artifact != "spec.yaml" || loadingError.Cause != nil {
 			t.Fatalf("expected ErrLoadingLintInput for spec.yaml with no cause, got %v", err)
 		}
-		if apperrors.ExitCodeFor(err) != apperrors.ExitCodeInternalError || !strings.Contains(err.Error(), "no data returned") {
-			t.Errorf("expected exit 1 and \"no data returned\", got %d and %q", apperrors.ExitCodeFor(err), err.Error())
+		if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeInternalError || !strings.Contains(err.Error(), "no data returned") {
+			t.Errorf("expected exit 1 and \"no data returned\", got %d and %q", sharederrors.ExitCodeFor(err), err.Error())
 		}
 		if report.RulesRun != 0 || logOutput.Len() == 0 {
 			t.Errorf("expected an empty report and a log line, got %+v and log %q", report, logOutput.String())
@@ -389,13 +391,13 @@ func lintAssertLoadErrorArtifact(t *testing.T, err error, expectedMalformed bool
 	t.Helper()
 
 	if expectedMalformed {
-		var malformedError *apperrors.ErrLintInputMalformed
+		var malformedError *designerrors.ErrLintInputMalformed
 		if !errors.As(err, &malformedError) || malformedError.Artifact != expectedArtifact {
 			t.Errorf("expected ErrLintInputMalformed for %s, got %v", expectedArtifact, err)
 		}
 		return
 	}
-	var loadingError *apperrors.ErrLoadingLintInput
+	var loadingError *designerrors.ErrLoadingLintInput
 	if !errors.As(err, &loadingError) || loadingError.Artifact != expectedArtifact {
 		t.Errorf("expected ErrLoadingLintInput for %s, got %v", expectedArtifact, err)
 	}
@@ -510,7 +512,7 @@ func TestLintSpecRunsRulesInIDOrderAndSortsFindings(t *testing.T) {
 	if report.RulesRun != 2 || report.SpecPath != "spec.yaml" || report.Passed {
 		t.Errorf("expected 2 rules run on spec.yaml and a failed report, got %+v", report)
 	}
-	var lintFailedError *apperrors.ErrLintFailed
+	var lintFailedError *designerrors.ErrLintFailed
 	if !errors.As(err, &lintFailedError) || lintFailedError.ErrorCount != 4 {
 		t.Errorf("expected ErrLintFailed with 4 errors, got %v", err)
 	}
@@ -559,15 +561,15 @@ func TestLintSpecWithAnErrorFindingReturnsReportAndLintFailed(t *testing.T) {
 
 			report, err := service.LintSpec("spec.yaml")
 
-			var lintFailedError *apperrors.ErrLintFailed
+			var lintFailedError *designerrors.ErrLintFailed
 			if !errors.As(err, &lintFailedError) {
 				t.Fatalf("expected ErrLintFailed, got %v", err)
 			}
 			if lintFailedError.SpecPath != "spec.yaml" || lintFailedError.ErrorCount != testCase.errorCount {
 				t.Errorf("expected spec.yaml with %d errors, got %+v", testCase.errorCount, lintFailedError)
 			}
-			if apperrors.ExitCodeFor(err) != apperrors.ExitCodeCheckFailed || lintFailedError.ErrorCode() != "lint_failed" || err.Error() != testCase.expectedMessage {
-				t.Errorf("expected exit 6, code lint_failed and %q, got %d, %q and %q", testCase.expectedMessage, apperrors.ExitCodeFor(err), lintFailedError.ErrorCode(), err.Error())
+			if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeCheckFailed || lintFailedError.ErrorCode() != "lint_failed" || err.Error() != testCase.expectedMessage {
+				t.Errorf("expected exit 6, code lint_failed and %q, got %d, %q and %q", testCase.expectedMessage, sharederrors.ExitCodeFor(err), lintFailedError.ErrorCode(), err.Error())
 			}
 			if report.Passed || report.RulesRun != 1 || len(report.Findings) != testCase.errorCount+1 || report.SpecPath != "spec.yaml" {
 				t.Errorf("expected the full failed report, got %+v", report)
@@ -647,7 +649,7 @@ func lintAssertFailedErrorCount(t *testing.T, err error, expectedErrors int) {
 		}
 		return
 	}
-	var lintFailedError *apperrors.ErrLintFailed
+	var lintFailedError *designerrors.ErrLintFailed
 	if !errors.As(err, &lintFailedError) || lintFailedError.ErrorCount != expectedErrors {
 		t.Errorf("expected ErrLintFailed with %d errors, got %v", expectedErrors, err)
 	}

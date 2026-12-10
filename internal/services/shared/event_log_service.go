@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"harness_cli/internal/adapters"
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/repositories"
 )
 
@@ -106,7 +106,7 @@ func (service *eventLogService) Emit(event adapters.Event) error {
 	// 3. Append the event as one line. The log is the record of what happened, so it is written first.
 	if err := service.eventRepository.AppendEvent(event); err != nil {
 		service.logger.Error("appending an event failed", "run_id", event.RunID, "type", event.Type, "error", err)
-		return apperrors.NewErrSavingEvent(err)
+		return sharederrors.NewErrSavingEvent(err)
 	}
 
 	// 4. Only a finished run has a session record and a cost.
@@ -125,7 +125,7 @@ func (service *eventLogService) Emit(event adapters.Event) error {
 	sessionRecord := service.updatedSessionRecord(ownRecord, event.RunID, finishedRun)
 	if err := service.sessionRepository.SaveSession(sessionRecord); err != nil {
 		service.logger.Error("saving a session record failed", "session_id", finishedRun.SessionID, "error", err)
-		return apperrors.NewErrSavingSession(finishedRun.SessionID, err)
+		return sharederrors.NewErrSavingSession(finishedRun.SessionID, err)
 	}
 
 	// 7. Add the run's new cost to the build cost (an estimate, never billing data).
@@ -137,7 +137,7 @@ func (service *eventLogService) ListEvents(runID string) ([]adapters.Event, erro
 	allEvents, err := service.eventRepository.ListEvents()
 	if err != nil {
 		service.logger.Error("loading events failed", "error", err)
-		return nil, apperrors.NewErrLoadingEvents(err)
+		return nil, sharederrors.NewErrLoadingEvents(err)
 	}
 
 	if strings.TrimSpace(runID) == "" {
@@ -160,11 +160,11 @@ func (service *eventLogService) FindSession(sessionID string) (*adapters.Session
 
 	record, err := service.sessionRepository.FindSession(sessionID)
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil, apperrors.NewErrSessionNotFound(sessionID)
+		return nil, sharederrors.NewErrSessionNotFound(sessionID)
 	}
 	if err != nil {
 		service.logger.Error("loading a session record failed", "session_id", sessionID, "error", err)
-		return nil, apperrors.NewErrLoadingSession(sessionID, err)
+		return nil, sharederrors.NewErrLoadingSession(sessionID, err)
 	}
 	return record, nil
 }
@@ -218,7 +218,7 @@ func (service *eventLogService) findSessionRecordIfSaved(sessionID string) (*ada
 	}
 	if err != nil {
 		service.logger.Error("loading a session record failed", "session_id", sessionID, "error", err)
-		return nil, apperrors.NewErrLoadingSession(sessionID, err)
+		return nil, sharederrors.NewErrLoadingSession(sessionID, err)
 	}
 	return record, nil
 }
@@ -269,7 +269,7 @@ func (service *eventLogService) addBuildCost(costUSD float64) error {
 	}
 	if err := service.buildCostRecorder.AddBuildCost(costUSD); err != nil {
 		service.logger.Error("adding the run cost to the build cost failed", "cost_usd", costUSD, "error", err)
-		return apperrors.NewErrRecordingBuildCost(err)
+		return sharederrors.NewErrRecordingBuildCost(err)
 	}
 	return nil
 }

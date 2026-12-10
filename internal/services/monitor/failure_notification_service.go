@@ -7,7 +7,7 @@ import (
 	"log/slog"
 	"time"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/monitorerrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/repositories"
 	"harness_cli/internal/services/shared"
@@ -51,19 +51,19 @@ type failureNotificationService struct {
 // NewFailureNotificationService builds the service, or returns ErrPostRunMonitorsMisconfigured (R17).
 func NewFailureNotificationService(dependencies FailureNotificationDependencies) (FailureNotificationService, error) {
 	if dependencies.IntentRepository == nil {
-		return nil, apperrors.NewErrPostRunMonitorsMisconfigured("IntentRepository")
+		return nil, monitorerrors.NewErrPostRunMonitorsMisconfigured("IntentRepository")
 	}
 	if dependencies.RunRepository == nil {
-		return nil, apperrors.NewErrPostRunMonitorsMisconfigured("RunRepository")
+		return nil, monitorerrors.NewErrPostRunMonitorsMisconfigured("RunRepository")
 	}
 	if dependencies.NotificationRepository == nil {
-		return nil, apperrors.NewErrPostRunMonitorsMisconfigured("NotificationRepository")
+		return nil, monitorerrors.NewErrPostRunMonitorsMisconfigured("NotificationRepository")
 	}
 	if dependencies.Clock == nil {
-		return nil, apperrors.NewErrPostRunMonitorsMisconfigured("Clock")
+		return nil, monitorerrors.NewErrPostRunMonitorsMisconfigured("Clock")
 	}
 	if dependencies.Logger == nil {
-		return nil, apperrors.NewErrPostRunMonitorsMisconfigured(shared.DependencyNameLogger)
+		return nil, monitorerrors.NewErrPostRunMonitorsMisconfigured(shared.DependencyNameLogger)
 	}
 	return &failureNotificationService{
 		intentRepository:       dependencies.IntentRepository,
@@ -83,7 +83,7 @@ func (service *failureNotificationService) NotifyAfterRun(ctx context.Context, r
 		return FailureNotificationResult{}, nil
 	}
 	if err != nil {
-		return FailureNotificationResult{}, apperrors.NewErrLoadingFailureNotificationInput(failureNotificationIntentArtifactName, err)
+		return FailureNotificationResult{}, monitorerrors.NewErrLoadingFailureNotificationInput(failureNotificationIntentArtifactName, err)
 	}
 	if err := guardFailureNotificationIntentVersion(intent); err != nil {
 		return FailureNotificationResult{}, err
@@ -139,7 +139,7 @@ func (service *failureNotificationService) buildNotificationForEvent(event strin
 	case models.NotificationEventConsecutiveFailures:
 		entries, err := service.runRepository.ListRunIndexEntries()
 		if err != nil {
-			return models.Notification{}, false, apperrors.NewErrLoadingFailureNotificationInput(failureNotificationRunIndexArtifactName, err)
+			return models.Notification{}, false, monitorerrors.NewErrLoadingFailureNotificationInput(failureNotificationRunIndexArtifactName, err)
 		}
 		notification, found := consecutiveFailureNotification(channel, entries, request.Report, now)
 		return notification, found, nil
@@ -158,7 +158,7 @@ func (service *failureNotificationService) appendNewNotifications(wanted []model
 			continue
 		}
 		if err := service.notificationRepository.AppendNotification(notification); err != nil {
-			return result, apperrors.NewErrSavingNotification(err)
+			return result, monitorerrors.NewErrSavingNotification(err)
 		}
 		result.Recorded = append(result.Recorded, notification)
 		service.logger.Info(failureNotificationRecordedLog,

@@ -17,7 +17,8 @@ import (
 	"unicode/utf8"
 
 	"harness_cli/internal/adapters"
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/designerrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/assets"
 	"harness_cli/internal/mappers"
 	"harness_cli/internal/models"
@@ -300,7 +301,7 @@ func (service *designService) PickVariant(letter string) error {
 	// 5. Save the variant's spec as the project's spec.yaml.
 	if err := service.specRepository.SaveSpec(specFilePath, variant.Spec); err != nil {
 		service.logger.Error("saving the picked spec failed", "letter", letter)
-		return apperrors.NewErrSavingVariant(letter, specFilePath, err)
+		return designerrors.NewErrSavingVariant(letter, specFilePath, err)
 	}
 	// 6. Pass the design phase and log the pick.
 	if err := service.phaseService.CompletePhase(models.PhaseDesign); err != nil {
@@ -334,7 +335,7 @@ func (service *designService) DiffVariants(leftLetter string, rightLetter string
 	// 3. Compare the nodes that both specs have.
 	changedNodes, err := diffNodes(leftVariant.Spec, rightVariant.Spec)
 	if err != nil {
-		return models.VariantDiff{}, apperrors.NewErrDesignInternal("diff", err)
+		return models.VariantDiff{}, designerrors.NewErrDesignInternal("diff", err)
 	}
 	// 4. List the nodes and edges only one side has.
 	return models.VariantDiff{
@@ -368,7 +369,7 @@ func (service *designService) blockDesign(runIdentifier string, originalError er
 
 // designErrorCode returns the error's machine-readable code, or "internal" when it has none.
 func designErrorCode(err error) string {
-	var errorCoder apperrors.ErrorCoder
+	var errorCoder sharederrors.ErrorCoder
 	if errors.As(err, &errorCoder) {
 		return errorCoder.ErrorCode()
 	}
@@ -398,11 +399,11 @@ func (service *designService) loadDesignInputs() (designInputs, error) {
 
 // designInputLoadError keeps an error that already has an exit code, and wraps any other one naming the file.
 func designInputLoadError(fileName string, err error) error {
-	var exitCoder apperrors.ExitCoder
+	var exitCoder sharederrors.ExitCoder
 	if errors.As(err, &exitCoder) {
 		return err
 	}
-	return apperrors.NewErrLoadingDesignInput(fileName, err)
+	return designerrors.NewErrLoadingDesignInput(fileName, err)
 }
 
 // loadArchitect loads the architect profile and its system prompt; their errors come back unchanged (R04).
@@ -422,7 +423,7 @@ func (service *designService) loadArchitect() (models.AgentProfile, string, erro
 func newDesignRunIdentifier(startedAt time.Time, randomSource io.Reader) (string, error) {
 	randomBytes := make([]byte, designRunRandomByteCount)
 	if _, err := io.ReadFull(randomSource, randomBytes); err != nil {
-		return "", apperrors.NewErrDesignInternal("run_id", err)
+		return "", designerrors.NewErrDesignInternal("run_id", err)
 	}
 	return "run-" + startedAt.UTC().Format(designRunTimeLayout) + "-" + hex.EncodeToString(randomBytes), nil
 }
@@ -431,7 +432,7 @@ func newDesignRunIdentifier(startedAt time.Time, randomSource io.Reader) (string
 func (service *designService) deleteOldVariants() error {
 	for _, letter := range allVariantLetters() {
 		if err := service.variantRepository.DeleteVariant(letter); err != nil {
-			return apperrors.NewErrSavingVariant(letter, designVariantsDirectory+"/"+letter, err)
+			return designerrors.NewErrSavingVariant(letter, designVariantsDirectory+"/"+letter, err)
 		}
 	}
 	return nil
@@ -449,7 +450,7 @@ func (service *designService) runDesignContext(ctx context.Context, run designRu
 		return "", err
 	}
 	if result.StopReason != adapters.StopReasonCompleted || strings.TrimSpace(result.SessionID) == "" {
-		return "", apperrors.NewErrDesignAgentStopped(designContextStage, result.StopReason)
+		return "", designerrors.NewErrDesignAgentStopped(designContextStage, result.StopReason)
 	}
 	return result.SessionID, nil
 }
@@ -496,7 +497,7 @@ func (service *designService) buildDesignContextPrompt(run designRun) (string, e
 		writeDataBlock(&prompt, "gaps", gapsValue),
 	)
 	if blockErrors != nil {
-		return "", apperrors.NewErrDesignInternal("prompt", blockErrors)
+		return "", designerrors.NewErrDesignInternal("prompt", blockErrors)
 	}
 	return prompt.String(), nil
 }
@@ -561,7 +562,7 @@ func (service *designService) proposeAndSaveVariant(ctx context.Context, run des
 	// 5. Save variant.json last: a variant without it is never treated as complete (D16).
 	record := buildVariantRecord(run, letter, specPath, specHash, accepted, costProjection, costUnknownReason)
 	if err := service.variantRepository.SaveVariantRecord(&record); err != nil {
-		return models.DesignVariant{}, apperrors.NewErrSavingVariant(letter, service.variantRepository.VariantFilePath(letter, designVariantRecordFileName), err)
+		return models.DesignVariant{}, designerrors.NewErrSavingVariant(letter, service.variantRepository.VariantFilePath(letter, designVariantRecordFileName), err)
 	}
 	return models.DesignVariant{Record: record, Spec: spec, Lint: lint, Review: review, Score: score}, nil
 }
@@ -570,7 +571,7 @@ func (service *designService) proposeAndSaveVariant(ctx context.Context, run des
 func (service *designService) saveVariantSpec(letter string, spec *models.WorkflowSpec) (string, string, error) {
 	specPath := service.variantRepository.VariantSpecPath(letter)
 	if err := service.specRepository.SaveSpec(specPath, spec); err != nil {
-		return "", "", apperrors.NewErrSavingVariant(letter, specPath, err)
+		return "", "", designerrors.NewErrSavingVariant(letter, specPath, err)
 	}
 	specHash, err := service.specService.SpecHash(spec)
 	if err != nil {
@@ -586,7 +587,7 @@ func (service *designService) forkBaseSession(ctx context.Context, run designRun
 		return "", err
 	}
 	if strings.TrimSpace(forkSessionIdentifier) == "" {
-		return "", apperrors.NewErrDesignAgentStopped("fork of variant "+letter, "no session id")
+		return "", designerrors.NewErrDesignAgentStopped("fork of variant "+letter, "no session id")
 	}
 	return forkSessionIdentifier, nil
 }
@@ -616,7 +617,7 @@ func (service *designService) proposeVariant(ctx context.Context, run designRun,
 		}
 		request = service.buildAgentRequest(run, run.runIdentifier+"-"+letter+"-repair", repairPrompt, attemptSession, assets.VariantProposalSchemaJSON)
 	}
-	return acceptedProposal{}, apperrors.NewErrVariantProposalInvalid(letter, style, problems)
+	return acceptedProposal{}, designerrors.NewErrVariantProposalInvalid(letter, style, problems)
 }
 
 // sessionToResume is the session a run returned, or the session it resumed when it returned none.
@@ -662,7 +663,7 @@ func buildRepairPrompt(letter string, problems []string) (string, error) {
 	prompt.WriteString("variant: " + letter + " · repair\n")
 	prompt.WriteString(fmt.Sprintf(repairPromptRejectedLine, letter) + "\n")
 	if err := writeDataBlock(&prompt, "problems", problems); err != nil {
-		return "", apperrors.NewErrDesignInternal("prompt", err)
+		return "", designerrors.NewErrDesignInternal("prompt", err)
 	}
 	return prompt.String(), nil
 }
@@ -805,19 +806,19 @@ func checkProposalEdgeLengths(structuredOutput json.RawMessage) []string {
 // lintVariant lints the saved variant spec and saves lint.json. A failed lint is kept, not returned (R12).
 func (service *designService) lintVariant(letter string, specPath string) (models.VariantLint, error) {
 	report, err := service.specLintService.LintSpec(specPath)
-	var lintFailed *apperrors.ErrLintFailed
+	var lintFailed *designerrors.ErrLintFailed
 	if err != nil && !errors.As(err, &lintFailed) {
 		return models.VariantLint{}, err
 	}
 	lint := buildVariantLint(specPath, report, lintFailed)
 	if err := service.variantRepository.SaveVariantLint(letter, &lint); err != nil {
-		return models.VariantLint{}, apperrors.NewErrSavingVariant(letter, service.variantRepository.VariantFilePath(letter, designVariantLintFileName), err)
+		return models.VariantLint{}, designerrors.NewErrSavingVariant(letter, service.variantRepository.VariantFilePath(letter, designVariantLintFileName), err)
 	}
 	return lint, nil
 }
 
 // buildVariantLint counts the findings of a report. lintFailed is nil when the lint passed.
-func buildVariantLint(specPath string, report models.LintReport, lintFailed *apperrors.ErrLintFailed) models.VariantLint {
+func buildVariantLint(specPath string, report models.LintReport, lintFailed *designerrors.ErrLintFailed) models.VariantLint {
 	if report.SpecPath == "" {
 		report.SpecPath = specPath
 	}
@@ -846,7 +847,7 @@ func (service *designService) reviewVariant(ctx context.Context, letter string, 
 		return models.SpecReview{}, err
 	}
 	if err := service.variantRepository.SaveVariantReview(letter, &review); err != nil {
-		return models.SpecReview{}, apperrors.NewErrSavingVariant(letter, service.variantRepository.VariantFilePath(letter, designVariantReviewFileName), err)
+		return models.SpecReview{}, designerrors.NewErrSavingVariant(letter, service.variantRepository.VariantFilePath(letter, designVariantReviewFileName), err)
 	}
 	return review, nil
 }
@@ -857,8 +858,8 @@ func (service *designService) projectVariantCost(spec *models.WorkflowSpec, inte
 	if err == nil {
 		return &projection, "", nil
 	}
-	var notProjectable *apperrors.ErrCostNotProjectable
-	var unknownModelPrice *apperrors.ErrUnknownModelPrice
+	var notProjectable *sharederrors.ErrCostNotProjectable
+	var unknownModelPrice *sharederrors.ErrUnknownModelPrice
 	if errors.As(err, &notProjectable) || errors.As(err, &unknownModelPrice) {
 		return nil, err.Error(), nil
 	}
@@ -869,7 +870,7 @@ func (service *designService) projectVariantCost(spec *models.WorkflowSpec, inte
 func (service *designService) scoreAndSaveVariant(letter string, spec *models.WorkflowSpec, inputs designInputs, costProjection *models.CostProjection) (models.DesignScore, error) {
 	score := service.designScoringService.ScoreVariant(spec, inputs.intent, inputs.claims, costProjection)
 	if err := service.variantRepository.SaveVariantScore(letter, &score); err != nil {
-		return models.DesignScore{}, apperrors.NewErrSavingVariant(letter, service.variantRepository.VariantFilePath(letter, designVariantScoreFileName), err)
+		return models.DesignScore{}, designerrors.NewErrSavingVariant(letter, service.variantRepository.VariantFilePath(letter, designVariantScoreFileName), err)
 	}
 	return score, nil
 }
@@ -996,14 +997,14 @@ func (service *designService) loadVariant(letter string) (models.DesignVariant, 
 func (service *designService) variantLoadError(letter string, fileName string, err error) error {
 	path := service.variantRepository.VariantFilePath(letter, fileName)
 	if errors.Is(err, fs.ErrNotExist) {
-		return apperrors.NewErrVariantNotFound(letter, path)
+		return designerrors.NewErrVariantNotFound(letter, path)
 	}
-	var corruptError *apperrors.ErrVariantFileCorrupt
+	var corruptError *designerrors.ErrVariantFileCorrupt
 	if errors.As(err, &corruptError) {
 		return err
 	}
 	service.logger.Error("reading a variant file failed", "letter", letter, "file", fileName)
-	return apperrors.NewErrLoadingVariant(letter, path, err)
+	return designerrors.NewErrLoadingVariant(letter, path, err)
 }
 
 // loadVariantSpec loads variants/<x>/spec.yaml: missing is not found (exit 3), a bad file keeps S05's error.
@@ -1011,10 +1012,10 @@ func (service *designService) loadVariantSpec(letter string) (*models.WorkflowSp
 	specPath := service.variantRepository.VariantSpecPath(letter)
 	exists, err := service.specRepository.SpecExists(specPath)
 	if err != nil {
-		return nil, apperrors.NewErrLoadingVariant(letter, specPath, err)
+		return nil, designerrors.NewErrLoadingVariant(letter, specPath, err)
 	}
 	if !exists {
-		return nil, apperrors.NewErrVariantNotFound(letter, specPath)
+		return nil, designerrors.NewErrVariantNotFound(letter, specPath)
 	}
 	return service.specService.GetSpec(specPath)
 }

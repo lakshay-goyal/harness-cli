@@ -19,7 +19,8 @@ import (
 	"time"
 
 	"harness_cli/internal/adapters"
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/deployerrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/cron"
 	"harness_cli/internal/models"
 	"harness_cli/internal/repositories"
@@ -503,7 +504,7 @@ func (service *deployService) DecideRun(ctx context.Context, decision models.App
 func NewLiveRunID(now time.Time, randomSource io.Reader) (string, error) {
 	randomBytes := make([]byte, liveRunIDRandomByteCount)
 	if _, err := io.ReadFull(randomSource, randomBytes); err != nil {
-		return "", apperrors.NewErrDeployDependencyUnavailable(liveRunRandomSourceProgram, liveRunRandomSourceReason, err)
+		return "", deployerrors.NewErrDeployDependencyUnavailable(liveRunRandomSourceProgram, liveRunRandomSourceReason, err)
 	}
 	return liveRunIDPrefix + now.UTC().Format(liveRunIDTimeLayout) + "-" + hex.EncodeToString(randomBytes), nil
 }
@@ -580,7 +581,7 @@ func deployScheduleOfSpec(spec *models.WorkflowSpec, intent *models.IntentContra
 func (service *deployService) findRunnableProject() (string, error) {
 	nodePath, err := service.processRunner.LookPath(service.settings.NodeCommand)
 	if err != nil {
-		return "", apperrors.NewErrDeployDependencyUnavailable(deployNodeProgramName, deployNodeNotFoundReason, err)
+		return "", deployerrors.NewErrDeployDependencyUnavailable(deployNodeProgramName, deployNodeNotFoundReason, err)
 	}
 	if err := service.guardCompiledProjectExists(); err != nil {
 		return "", err
@@ -676,21 +677,21 @@ func (service *deployService) schedulerError(operation string, err error) error 
 	schedulerName := service.deployer.Name()
 	var startError *exec.Error
 	if errors.As(err, &startError) {
-		return apperrors.NewErrDeployDependencyUnavailable(startError.Name, schedulerUnavailableReason(startError), err)
+		return deployerrors.NewErrDeployDependencyUnavailable(startError.Name, schedulerUnavailableReason(startError), err)
 	}
 	if errors.Is(err, exec.ErrNotFound) {
-		return apperrors.NewErrDeployDependencyUnavailable(schedulerName, deploySchedulerNotFoundReason, err)
+		return deployerrors.NewErrDeployDependencyUnavailable(schedulerName, deploySchedulerNotFoundReason, err)
 	}
 	var programError *adapters.SchedulerProgramError
 	if errors.As(err, &programError) {
 		detail := fmt.Sprintf("exit %d: %q", programError.ExitCode, programError.Stderr)
-		return apperrors.NewErrSchedulerFailed(schedulerName, operation, detail, err)
+		return deployerrors.NewErrSchedulerFailed(schedulerName, operation, detail, err)
 	}
-	var typedError apperrors.ExitCoder
+	var typedError sharederrors.ExitCoder
 	if errors.As(err, &typedError) {
 		return err
 	}
-	return apperrors.NewErrSchedulerFailed(schedulerName, operation, err.Error(), err)
+	return deployerrors.NewErrSchedulerFailed(schedulerName, operation, err.Error(), err)
 }
 
 // schedulerUnavailableReason is "not found on PATH" for a missing scheduler program, else the start error's own words
@@ -717,7 +718,7 @@ func (service *deployService) uninstallAfterSaveFailed(ctx context.Context, entr
 	if err := service.deployer.Uninstall(ctx, entryID); err != nil {
 		service.logger.Error("removing the scheduler entry failed", "entry_id", entryID, "error", err)
 	}
-	return apperrors.NewErrSavingDeployment(saveError)
+	return deployerrors.NewErrSavingDeployment(saveError)
 }
 
 // appendDeployAudit writes one deploy event (deployed, undeployed, canary_passed) to the audit log.
@@ -736,13 +737,13 @@ func (service *deployService) appendDeployAudit(kind string, deployment *models.
 func (service *deployService) loadActiveDeployment() (*models.Deployment, error) {
 	deployment, err := service.deploymentRepository.FindDeployment()
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil, apperrors.NewErrDeploymentNotFound(service.deploymentRepository.StorageLocation())
+		return nil, deployerrors.NewErrDeploymentNotFound(service.deploymentRepository.StorageLocation())
 	}
 	if err != nil {
 		return nil, shared.LoadingDeployFilesError(service.logger, err)
 	}
 	if deployment.Status == models.DeploymentStatusUndeployed {
-		return nil, apperrors.NewErrDeploymentNotFound(service.deploymentRepository.StorageLocation())
+		return nil, deployerrors.NewErrDeploymentNotFound(service.deploymentRepository.StorageLocation())
 	}
 	return deployment, nil
 }
@@ -832,7 +833,7 @@ func (service *deployService) runLockContent(runID string) ([]byte, error) {
 	lockContent := liveRunLockContent{RunID: runID, StartedAt: service.currentTime().UTC().Format(time.RFC3339)}
 	content, err := json.Marshal(lockContent)
 	if err != nil {
-		return nil, apperrors.NewErrSavingDeployment(err)
+		return nil, deployerrors.NewErrSavingDeployment(err)
 	}
 	return content, nil
 }
@@ -862,7 +863,7 @@ func liveRunLockHeldAnswer(holderRunID string, scheduled bool, skipReason string
 	if scheduled {
 		return skipReason, nil
 	}
-	return "", apperrors.NewErrRunInProgress(holderRunID)
+	return "", deployerrors.NewErrRunInProgress(holderRunID)
 }
 
 // releaseRunLock gives our lock back. It removes the lock file only while it still holds our own bytes, so a lock
@@ -943,7 +944,7 @@ func (service *deployService) refuseChangedSpec(deployment *models.Deployment, r
 	if currentHash == deployment.SpecHash {
 		return nil
 	}
-	changedError := apperrors.NewErrDeployedSpecChanged(deployment.SpecHash, currentHash)
+	changedError := deployerrors.NewErrDeployedSpecChanged(deployment.SpecHash, currentHash)
 	if err := service.appendRunEntry(run, liveRunResult{status: models.RunStatusRefused, reason: changedError.Error()}); err != nil {
 		return err
 	}
@@ -961,7 +962,7 @@ func (service *deployService) refuseMissingSecrets(deployment *models.Deployment
 	if _, err := service.finishRun(deployment, run, result); err != nil {
 		return err
 	}
-	return apperrors.NewErrRunSecretMissing(missingNames)
+	return deployerrors.NewErrRunSecretMissing(missingNames)
 }
 
 // runAndRecord records the run as running, runs node (with auto-approval rounds), writes the final entry and counts
@@ -1045,7 +1046,7 @@ func liveRunNodeStartFailure(ctx context.Context, err error) (liveRunResult, err
 	if errors.Is(err, context.DeadlineExceeded) {
 		return liveRunResult{status: models.RunStatusFailed, errorCode: liveRunErrorTimeout}, nil
 	}
-	dependencyError := apperrors.NewErrDeployDependencyUnavailable(deployNodeProgramName, deployNodeCannotStartReason, err)
+	dependencyError := deployerrors.NewErrDeployDependencyUnavailable(deployNodeProgramName, deployNodeCannotStartReason, err)
 	return liveRunResult{status: models.RunStatusFailed, errorCode: liveRunErrorNodeUnavailable}, dependencyError
 }
 
@@ -1118,7 +1119,7 @@ func (service *deployService) autoApprovePending(runID string, autonomy string) 
 		decision := models.ApprovalDecision{RunID: runID, NodeID: nodeID, Decision: models.ApprovalStatusApproved,
 			DecidedBy: models.ApprovalDeciderAutonomy, Reason: fmt.Sprintf(autoApprovalReasonFormat, autonomy)}
 		_, err := service.approvalService.DecideApproval(decision)
-		var expiredError *apperrors.ErrApprovalExpired
+		var expiredError *deployerrors.ErrApprovalExpired
 		if errors.As(err, &expiredError) {
 			service.logger.Info("not auto-approving an expired approval", "run_id", runID, "node_id", nodeID)
 			continue
@@ -1358,10 +1359,10 @@ func calendarValuePointer(value int) *int {
 
 // savingDeployFilesError logs a failed write of a deploy file and wraps it in ErrSavingDeployment.
 func savingDeployFilesError(logger *slog.Logger, err error) error {
-	var typedError apperrors.ExitCoder
+	var typedError sharederrors.ExitCoder
 	if errors.As(err, &typedError) {
 		return err
 	}
 	logger.Error("writing a deploy file failed", "error", err)
-	return apperrors.NewErrSavingDeployment(err)
+	return deployerrors.NewErrSavingDeployment(err)
 }

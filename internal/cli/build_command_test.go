@@ -7,7 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/builderrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/dtos"
 	"harness_cli/internal/models"
 )
@@ -100,7 +101,7 @@ func TestBuildCommandPrintsTheNodeTable(t *testing.T) {
 
 	result := runCommandForTest(t, newBuildCommand(buildService), "")
 
-	if result.ExitCode != apperrors.ExitCodeSuccess || result.Stderr != "" {
+	if result.ExitCode != sharederrors.ExitCodeSuccess || result.Stderr != "" {
 		t.Fatalf("expected success, got exit %d and stderr %q", result.ExitCode, result.Stderr)
 	}
 	expectedLines := []string{
@@ -130,7 +131,7 @@ func TestBuildCommandWithJSONPrintsOneDTO(t *testing.T) {
 
 	result := runCommandForTest(t, newBuildCommand(buildService), "", "--json")
 
-	if result.ExitCode != apperrors.ExitCodeSuccess || result.Stderr != "" {
+	if result.ExitCode != sharederrors.ExitCodeSuccess || result.Stderr != "" {
 		t.Fatalf("expected success, got exit %d and stderr %q", result.ExitCode, result.Stderr)
 	}
 	buildDTO := buildCommandDecodeOneDTO(t, result.Stdout)
@@ -153,12 +154,12 @@ func TestBuildCommandWithJSONPrintsOneDTO(t *testing.T) {
 func TestBuildCommandPrintsResultThenReturnsNodeFailure(t *testing.T) {
 	buildService := &buildCommandFakeService{
 		result: buildCommandFailedResult(),
-		err:    apperrors.NewErrBuildNodeFailed("guard", "mutant duplicate_post is rejected", "guard returned ok"),
+		err:    builderrors.NewErrBuildNodeFailed("guard", "mutant duplicate_post is rejected", "guard returned ok"),
 	}
 
 	result := runCommandForTest(t, newBuildCommand(buildService), "")
 
-	if result.ExitCode != apperrors.ExitCodeCheckFailed {
+	if result.ExitCode != sharederrors.ExitCodeCheckFailed {
 		t.Fatalf("expected exit 6, got %d (stderr %q)", result.ExitCode, result.Stderr)
 	}
 	if !strings.HasPrefix(result.Stderr, "Error: ") || strings.Count(result.Stderr, "\n") != 1 || !strings.Contains(result.Stderr, `node "guard" failed its L1 tests`) {
@@ -200,7 +201,7 @@ func TestBuildCommandPrintsAShortSpecHashWhole(t *testing.T) {
 
 	result := runCommandForTest(t, newBuildCommand(buildService), "")
 
-	if result.ExitCode != apperrors.ExitCodeSuccess {
+	if result.ExitCode != sharederrors.ExitCodeSuccess {
 		t.Fatalf("expected success, got exit %d and stderr %q", result.ExitCode, result.Stderr)
 	}
 	if firstLine := buildCommandLines(result.Stdout)[0]; firstLine != "Build of x-posts?[2J (spec abc)" {
@@ -213,12 +214,12 @@ func TestBuildCommandPrintsAShortSpecHashWhole(t *testing.T) {
 func TestBuildCommandWithJSONPrintsTheDTOThenReturnsTheError(t *testing.T) {
 	buildService := &buildCommandFakeService{
 		result: buildCommandFailedResult(),
-		err:    apperrors.NewErrBuildNodeFailed("guard", "mutant duplicate_post is rejected", "guard returned ok"),
+		err:    builderrors.NewErrBuildNodeFailed("guard", "mutant duplicate_post is rejected", "guard returned ok"),
 	}
 
 	result := runCommandForTest(t, newBuildCommand(buildService), "", "--json")
 
-	if result.ExitCode != apperrors.ExitCodeCheckFailed {
+	if result.ExitCode != sharederrors.ExitCodeCheckFailed {
 		t.Fatalf("expected exit 6, got %d (stderr %q)", result.ExitCode, result.Stderr)
 	}
 	buildDTO := buildCommandDecodeOneDTO(t, result.Stdout)
@@ -239,10 +240,10 @@ func TestBuildCommandPrintsNothingWhenTheBuildStopsBeforeCompile(t *testing.T) {
 		err              error
 		expectedExitCode int
 	}{
-		{name: "phase out of order", err: apperrors.NewErrPhaseOutOfOrder("build", "design", "passed"), expectedExitCode: apperrors.ExitCodeGateNotPassed},
-		{name: "phase out of order with json", arguments: []string{"--json"}, err: apperrors.NewErrPhaseOutOfOrder("build", "design", "passed"), expectedExitCode: apperrors.ExitCodeGateNotPassed},
-		{name: "misconfigured", err: apperrors.NewErrBuildMisconfigured("RandomSource", "must be set"), expectedExitCode: apperrors.ExitCodeInvalidInput},
-		{name: "misconfigured with json", arguments: []string{"--json"}, err: apperrors.NewErrBuildMisconfigured("RandomSource", "must be set"), expectedExitCode: apperrors.ExitCodeInvalidInput},
+		{name: "phase out of order", err: sharederrors.NewErrPhaseOutOfOrder("build", "design", "passed"), expectedExitCode: sharederrors.ExitCodeGateNotPassed},
+		{name: "phase out of order with json", arguments: []string{"--json"}, err: sharederrors.NewErrPhaseOutOfOrder("build", "design", "passed"), expectedExitCode: sharederrors.ExitCodeGateNotPassed},
+		{name: "misconfigured", err: builderrors.NewErrBuildMisconfigured("RandomSource", "must be set"), expectedExitCode: sharederrors.ExitCodeInvalidInput},
+		{name: "misconfigured with json", arguments: []string{"--json"}, err: builderrors.NewErrBuildMisconfigured("RandomSource", "must be set"), expectedExitCode: sharederrors.ExitCodeInvalidInput},
 	}
 
 	for _, testCase := range testCases {
@@ -272,7 +273,7 @@ func TestBuildCommandRejectsArgumentsAndUnknownFlags(t *testing.T) {
 		arguments        []string
 		expectedExitCode int
 	}{
-		{name: "extra argument", arguments: []string{"draft"}, expectedExitCode: apperrors.ExitCodeInvalidInput},
+		{name: "extra argument", arguments: []string{"draft"}, expectedExitCode: sharederrors.ExitCodeInvalidInput},
 		{name: "unknown flag", arguments: []string{"--node", "draft"}},
 	}
 
@@ -282,7 +283,7 @@ func TestBuildCommandRejectsArgumentsAndUnknownFlags(t *testing.T) {
 
 			result := runCommandForTest(t, newBuildCommand(buildService), "", testCase.arguments...)
 
-			if result.ExitCode == apperrors.ExitCodeSuccess || result.Stdout != "" || buildService.calls != 0 {
+			if result.ExitCode == sharederrors.ExitCodeSuccess || result.Stdout != "" || buildService.calls != 0 {
 				t.Errorf("expected a failure with no stdout and no Build call, got exit %d, %q, %d calls", result.ExitCode, result.Stdout, buildService.calls)
 			}
 			if testCase.expectedExitCode != 0 && result.ExitCode != testCase.expectedExitCode {

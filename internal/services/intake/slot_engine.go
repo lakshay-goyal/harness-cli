@@ -10,7 +10,7 @@ import (
 	"strings"
 	"unicode"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/services/shared"
 )
@@ -205,7 +205,7 @@ func (engine *slotEngine) ApplyAnswer(intent *models.IntentContract, slot models
 // AssumeDefaults answers every unfilled slot that has a default, in state order, and returns the slot ids.
 func (engine *slotEngine) AssumeDefaults(intent *models.IntentContract, states []models.SlotState) ([]string, error) {
 	if intent == nil {
-		return nil, apperrors.NewErrInvalidInput("intent", "is required")
+		return nil, sharederrors.NewErrInvalidInput("intent", "is required")
 	}
 	assumedSlotIDs := []string{}
 	for _, state := range states {
@@ -261,11 +261,11 @@ func decodeSlotCatalog(document []byte) (models.IntentSlotCatalog, error) {
 	decoder.DisallowUnknownFields()
 	var catalog models.IntentSlotCatalog
 	if err := decoder.Decode(&catalog); err != nil {
-		return models.IntentSlotCatalog{}, apperrors.NewErrInvalidInput(slotCatalogFieldName, "is not a valid slot catalog: "+err.Error())
+		return models.IntentSlotCatalog{}, sharederrors.NewErrInvalidInput(slotCatalogFieldName, "is not a valid slot catalog: "+err.Error())
 	}
 	var extraData json.RawMessage
 	if err := decoder.Decode(&extraData); err != io.EOF {
-		return models.IntentSlotCatalog{}, apperrors.NewErrInvalidInput(slotCatalogFieldName, "is not a valid slot catalog: data after the JSON object")
+		return models.IntentSlotCatalog{}, sharederrors.NewErrInvalidInput(slotCatalogFieldName, "is not a valid slot catalog: data after the JSON object")
 	}
 	return catalog, nil
 }

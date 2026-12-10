@@ -12,7 +12,7 @@ import (
 	"testing"
 
 	"harness_cli/internal/adapters"
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/testutil"
 )
 
@@ -91,7 +91,7 @@ func compactJSON(t *testing.T, rawJSON []byte) string {
 // assertScriptInvalid checks the error is ErrCoreScriptInvalid for that path, with that reason, exit 2.
 func assertScriptInvalid(t *testing.T, err error, expectedPath string, expectedReason string, reasonIsPrefix bool) {
 	t.Helper()
-	var scriptInvalidError *apperrors.ErrCoreScriptInvalid
+	var scriptInvalidError *sharederrors.ErrCoreScriptInvalid
 	if !errors.As(err, &scriptInvalidError) {
 		t.Fatalf("expected ErrCoreScriptInvalid, got %v", err)
 	}
@@ -104,8 +104,8 @@ func assertScriptInvalid(t *testing.T, err error, expectedPath string, expectedR
 	if !reasonIsPrefix && scriptInvalidError.Reason != expectedReason {
 		t.Errorf("expected reason %q, got %q", expectedReason, scriptInvalidError.Reason)
 	}
-	if apperrors.ExitCodeFor(err) != apperrors.ExitCodeInvalidInput {
-		t.Errorf("expected exit code %d, got %d", apperrors.ExitCodeInvalidInput, apperrors.ExitCodeFor(err))
+	if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeInvalidInput {
+		t.Errorf("expected exit code %d, got %d", sharederrors.ExitCodeInvalidInput, sharederrors.ExitCodeFor(err))
 	}
 }
 

@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"time"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
 )
 
 // Names and defaults of the sidecar settings.
@@ -34,7 +34,7 @@ func LoadSidecarConfig() (SidecarConfig, error) {
 func loadSidecarConfigFrom(workingDirectoryLookup func() (string, error)) (SidecarConfig, error) {
 	workingDirectory, err := workingDirectoryLookup()
 	if err != nil {
-		return SidecarConfig{}, apperrors.NewErrSidecarHomeUnknown(err)
+		return SidecarConfig{}, sharederrors.NewErrSidecarHomeUnknown(err)
 	}
 	return loadSidecarConfigWith(os.Executable, isExistingDirectory, workingDirectory)
 }

@@ -13,7 +13,10 @@ import (
 	"time"
 
 	"harness_cli/internal/adapters"
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/builderrors"
+	"harness_cli/internal/apperrors/designerrors"
+	"harness_cli/internal/apperrors/intakeerrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/assets"
 	"harness_cli/internal/logger"
 	"harness_cli/internal/models"
@@ -552,8 +555,8 @@ func buildServiceRequireNothingWrittenFor(t *testing.T, fixture *buildServiceFix
 func buildServiceRequireExitCode(t *testing.T, err error, expectedExitCode int) {
 	t.Helper()
 
-	if apperrors.ExitCodeFor(err) != expectedExitCode {
-		t.Errorf("expected exit code %d, got %d (%v)", expectedExitCode, apperrors.ExitCodeFor(err), err)
+	if sharederrors.ExitCodeFor(err) != expectedExitCode {
+		t.Errorf("expected exit code %d, got %d (%v)", expectedExitCode, sharederrors.ExitCodeFor(err), err)
 	}
 }
 
@@ -703,11 +706,11 @@ func TestBuildRejectsMisconfiguredSettings(t *testing.T) {
 
 			_, err := fixture.run()
 
-			var misconfiguredError *apperrors.ErrBuildMisconfigured
+			var misconfiguredError *builderrors.ErrBuildMisconfigured
 			if !errors.As(err, &misconfiguredError) || misconfiguredError.Setting == "" {
 				t.Fatalf("expected ErrBuildMisconfigured naming the setting, got %v", err)
 			}
-			buildServiceRequireExitCode(t, err, apperrors.ExitCodeInvalidInput)
+			buildServiceRequireExitCode(t, err, sharederrors.ExitCodeInvalidInput)
 			if len(fixture.callLog.calls) != 0 {
 				t.Errorf("expected no dependency call, got %v", fixture.callLog.calls)
 			}
@@ -750,7 +753,7 @@ func TestBuildRefusesToRebuildADeployedWorkflow(t *testing.T) {
 				}
 				return
 			}
-			var errorCoder apperrors.ErrorCoder
+			var errorCoder sharederrors.ErrorCoder
 			if !errors.As(err, &errorCoder) || errorCoder.ErrorCode() != testCase.expectedCode {
 				t.Fatalf("expected %s, got %v", testCase.expectedCode, err)
 			}
@@ -770,29 +773,29 @@ func TestBuildPassesPhaseAndLoadErrorsThrough(t *testing.T) {
 		arrange       func(fixture *buildServiceFixture, expectedError error)
 	}{
 		{
-			name: "design phase not passed", expectedError: apperrors.NewErrPhaseOutOfOrder("build", "design", "running"),
+			name: "design phase not passed", expectedError: sharederrors.NewErrPhaseOutOfOrder("build", "design", "running"),
 			arrange: func(fixture *buildServiceFixture, expectedError error) {
 				fixture.phaseService.startError = expectedError
 			},
 		},
 		{
-			name: "spec missing", expectedError: apperrors.NewErrSpecNotFound(".forge/spec.yaml"),
+			name: "spec missing", expectedError: designerrors.NewErrSpecNotFound(".forge/spec.yaml"),
 			arrange: func(fixture *buildServiceFixture, expectedError error) { fixture.specService.getError = expectedError },
 		},
 		{
-			name: "intent missing", expectedError: apperrors.NewErrIntentNotFound(".forge/intent.yaml"),
+			name: "intent missing", expectedError: intakeerrors.NewErrIntentNotFound(".forge/intent.yaml"),
 			arrange: func(fixture *buildServiceFixture, expectedError error) {
 				fixture.intentService.getError = expectedError
 			},
 		},
 		{
-			name: "builder profile missing", expectedError: apperrors.NewErrProfileNotFound("builder"),
+			name: "builder profile missing", expectedError: sharederrors.NewErrProfileNotFound("builder"),
 			arrange: func(fixture *buildServiceFixture, expectedError error) {
 				fixture.profileService.profileError = expectedError
 			},
 		},
 		{
-			name: "system prompt unreadable", expectedError: apperrors.NewErrLoadingSystemPrompt("builder", "builder.md", testutil.ErrDiskFull),
+			name: "system prompt unreadable", expectedError: sharederrors.NewErrLoadingSystemPrompt("builder", "builder.md", testutil.ErrDiskFull),
 			arrange: func(fixture *buildServiceFixture, expectedError error) {
 				fixture.profileService.promptError = expectedError
 			},
@@ -830,26 +833,26 @@ func TestBuildStopsOnCompileOrTestGenerationErrors(t *testing.T) {
 		expectedBuilderRuns   int
 	}{
 		{
-			name: "first compile check fails", expectedError: apperrors.NewErrCompileCheckFailed(1, "SyntaxError"),
+			name: "first compile check fails", expectedError: builderrors.NewErrCompileCheckFailed(1, "SyntaxError"),
 			arrange: func(fixture *buildServiceFixture, expectedError error) {
 				fixture.compileService.errorsByCall[1] = expectedError
 			},
 		},
 		{
-			name: "node not installed", expectedError: apperrors.NewErrNodeNotInstalled("node", testutil.ErrDiskFull),
+			name: "node not installed", expectedError: builderrors.NewErrNodeNotInstalled("node", testutil.ErrDiskFull),
 			arrange: func(fixture *buildServiceFixture, expectedError error) {
 				fixture.compileService.errorsByCall[1] = expectedError
 			},
 		},
 		{
-			name: "test generation fails", expectedError: apperrors.NewErrInvalidInput("spec", "bad"),
+			name: "test generation fails", expectedError: sharederrors.NewErrInvalidInput("spec", "bad"),
 			arrange: func(fixture *buildServiceFixture, expectedError error) {
 				fixture.testGenerationService.generateError = expectedError
 			},
 			expectedGenerateCalls: 1,
 		},
 		{
-			name: "final compile check fails", expectedError: apperrors.NewErrCompileCheckFailed(1, "draft body does not load"),
+			name: "final compile check fails", expectedError: builderrors.NewErrCompileCheckFailed(1, "draft body does not load"),
 			arrange: func(fixture *buildServiceFixture, expectedError error) {
 				fixture.compileService.errorsByCall[2] = expectedError
 			},
@@ -967,14 +970,14 @@ func TestBuildRetriesOnceOnAnInvalidAnswer(t *testing.T) {
 
 		_, err := fixture.run()
 
-		var invalidError *apperrors.ErrBuilderOutputInvalid
+		var invalidError *builderrors.ErrBuilderOutputInvalid
 		if !errors.As(err, &invalidError) {
 			t.Fatalf("expected ErrBuilderOutputInvalid, got %v", err)
 		}
 		if invalidError.NodeID != "draft" || invalidError.Reason != `node_id must be "draft", got "guard"` {
 			t.Errorf("expected the node and the rule, got %+v", invalidError)
 		}
-		buildServiceRequireExitCode(t, err, apperrors.ExitCodeDependencyUnavailable)
+		buildServiceRequireExitCode(t, err, sharederrors.ExitCodeDependencyUnavailable)
 		if len(fixture.coreAdapter.requests) != 2 {
 			t.Errorf("expected exactly two runs, got %d", len(fixture.coreAdapter.requests))
 		}
@@ -988,7 +991,7 @@ func TestBuildRetriesOnceOnAnInvalidAnswer(t *testing.T) {
 // T15 (R16, R17, E11, E13; finder E29, E30): stop reasons and adapter errors map to their typed errors; nothing is
 // written for the node and the earlier node is kept in the result.
 func TestBuildMapsBuilderStopsAndErrors(t *testing.T) {
-	upstreamError := apperrors.NewErrCoreUpstream("overloaded")
+	upstreamError := sharederrors.NewErrCoreUpstream("overloaded")
 	plainError := errors.New("pipe closed")
 	testCases := []struct {
 		name             string
@@ -997,73 +1000,73 @@ func TestBuildMapsBuilderStopsAndErrors(t *testing.T) {
 		check            func(t *testing.T, err error)
 	}{
 		{
-			name: "max turns", answer: buildServiceCoreAnswer{stopReason: adapters.StopReasonMaxTurns}, expectedExitCode: apperrors.ExitCodeBlocked,
+			name: "max turns", answer: buildServiceCoreAnswer{stopReason: adapters.StopReasonMaxTurns}, expectedExitCode: sharederrors.ExitCodeBlocked,
 			check: func(t *testing.T, err error) {
 				t.Helper()
 
-				var typedError *apperrors.ErrBuilderTurnLimit
+				var typedError *builderrors.ErrBuilderTurnLimit
 				if !errors.As(err, &typedError) || typedError.NodeID != "draft" {
 					t.Errorf("expected ErrBuilderTurnLimit for draft, got %v", err)
 				}
 			},
 		},
 		{
-			name: "budget", answer: buildServiceCoreAnswer{stopReason: adapters.StopReasonBudget}, expectedExitCode: apperrors.ExitCodeCancelled,
+			name: "budget", answer: buildServiceCoreAnswer{stopReason: adapters.StopReasonBudget}, expectedExitCode: sharederrors.ExitCodeCancelled,
 			check: func(t *testing.T, err error) {
 				t.Helper()
 
-				var typedError *apperrors.ErrBuilderBudgetExhausted
+				var typedError *builderrors.ErrBuilderBudgetExhausted
 				if !errors.As(err, &typedError) || typedError.NodeID != "draft" {
 					t.Errorf("expected ErrBuilderBudgetExhausted for draft, got %v", err)
 				}
 			},
 		},
 		{
-			name: "aborted", answer: buildServiceCoreAnswer{stopReason: adapters.StopReasonAborted}, expectedExitCode: apperrors.ExitCodeCancelled,
+			name: "aborted", answer: buildServiceCoreAnswer{stopReason: adapters.StopReasonAborted}, expectedExitCode: sharederrors.ExitCodeCancelled,
 			check: func(t *testing.T, err error) {
 				t.Helper()
 
-				var typedError *apperrors.ErrBuildCancelled
+				var typedError *builderrors.ErrBuildCancelled
 				if !errors.As(err, &typedError) {
 					t.Errorf("expected ErrBuildCancelled, got %v", err)
 				}
 			},
 		},
 		{
-			name: "error stop", answer: buildServiceCoreAnswer{stopReason: adapters.StopReasonError}, expectedExitCode: apperrors.ExitCodeDependencyUnavailable,
+			name: "error stop", answer: buildServiceCoreAnswer{stopReason: adapters.StopReasonError}, expectedExitCode: sharederrors.ExitCodeDependencyUnavailable,
 			check: func(t *testing.T, err error) {
 				t.Helper()
 
-				var typedError *apperrors.ErrBuilderFailed
+				var typedError *builderrors.ErrBuilderFailed
 				if !errors.As(err, &typedError) || typedError.NodeID != "draft" {
 					t.Errorf("expected ErrBuilderFailed for draft, got %v", err)
 				}
 			},
 		},
 		{
-			name: "unknown stop reason", answer: buildServiceCoreAnswer{stopReason: "paused", structuredOutput: buildServiceValidAnswer(t, "draft", models.NodeKindLLM)}, expectedExitCode: apperrors.ExitCodeDependencyUnavailable,
+			name: "unknown stop reason", answer: buildServiceCoreAnswer{stopReason: "paused", structuredOutput: buildServiceValidAnswer(t, "draft", models.NodeKindLLM)}, expectedExitCode: sharederrors.ExitCodeDependencyUnavailable,
 			check: func(t *testing.T, err error) {
 				t.Helper()
 
-				var typedError *apperrors.ErrBuilderFailed
+				var typedError *builderrors.ErrBuilderFailed
 				if !errors.As(err, &typedError) || typedError.NodeID != "draft" {
 					t.Errorf("expected ErrBuilderFailed for an unknown stop reason, got %v", err)
 				}
 			},
 		},
 		{
-			name: "empty stop reason", answer: buildServiceCoreAnswer{stopReason: "", structuredOutput: buildServiceValidAnswer(t, "draft", models.NodeKindLLM)}, expectedExitCode: apperrors.ExitCodeDependencyUnavailable,
+			name: "empty stop reason", answer: buildServiceCoreAnswer{stopReason: "", structuredOutput: buildServiceValidAnswer(t, "draft", models.NodeKindLLM)}, expectedExitCode: sharederrors.ExitCodeDependencyUnavailable,
 			check: func(t *testing.T, err error) {
 				t.Helper()
 
-				var typedError *apperrors.ErrBuilderFailed
+				var typedError *builderrors.ErrBuilderFailed
 				if !errors.As(err, &typedError) {
 					t.Errorf("expected ErrBuilderFailed for an empty stop reason, got %v", err)
 				}
 			},
 		},
 		{
-			name: "typed core error", answer: buildServiceCoreAnswer{err: upstreamError}, expectedExitCode: apperrors.ExitCodeDependencyUnavailable,
+			name: "typed core error", answer: buildServiceCoreAnswer{err: upstreamError}, expectedExitCode: sharederrors.ExitCodeDependencyUnavailable,
 			check: func(t *testing.T, err error) {
 				t.Helper()
 
@@ -1073,33 +1076,33 @@ func TestBuildMapsBuilderStopsAndErrors(t *testing.T) {
 			},
 		},
 		{
-			name: "plain core error", answer: buildServiceCoreAnswer{err: plainError}, expectedExitCode: apperrors.ExitCodeDependencyUnavailable,
+			name: "plain core error", answer: buildServiceCoreAnswer{err: plainError}, expectedExitCode: sharederrors.ExitCodeDependencyUnavailable,
 			check: func(t *testing.T, err error) {
 				t.Helper()
 
-				var typedError *apperrors.ErrBuilderFailed
+				var typedError *builderrors.ErrBuilderFailed
 				if !errors.As(err, &typedError) || typedError.NodeID != "draft" || !errors.Is(err, plainError) {
 					t.Errorf("expected ErrBuilderFailed wrapping the cause, got %v", err)
 				}
 			},
 		},
 		{
-			name: "context done with an error", answer: buildServiceCoreAnswer{err: context.Canceled, cancelFirst: true}, expectedExitCode: apperrors.ExitCodeCancelled,
+			name: "context done with an error", answer: buildServiceCoreAnswer{err: context.Canceled, cancelFirst: true}, expectedExitCode: sharederrors.ExitCodeCancelled,
 			check: func(t *testing.T, err error) {
 				t.Helper()
 
-				var typedError *apperrors.ErrBuildCancelled
+				var typedError *builderrors.ErrBuildCancelled
 				if !errors.As(err, &typedError) {
 					t.Errorf("expected ErrBuildCancelled, got %v", err)
 				}
 			},
 		},
 		{
-			name: "context done with a completed stop", answer: buildServiceCoreAnswer{err: errors.New("stream ended"), stopReason: adapters.StopReasonCompleted, cancelFirst: true}, expectedExitCode: apperrors.ExitCodeCancelled,
+			name: "context done with a completed stop", answer: buildServiceCoreAnswer{err: errors.New("stream ended"), stopReason: adapters.StopReasonCompleted, cancelFirst: true}, expectedExitCode: sharederrors.ExitCodeCancelled,
 			check: func(t *testing.T, err error) {
 				t.Helper()
 
-				var typedError *apperrors.ErrBuildCancelled
+				var typedError *builderrors.ErrBuildCancelled
 				if !errors.As(err, &typedError) {
 					t.Errorf("expected the error checked before the stop reason (ErrBuildCancelled), got %v", err)
 				}
@@ -1135,14 +1138,14 @@ func TestBuildStopsAtTheFirstFailingNodeAndBlocksThePhase(t *testing.T) {
 
 	result, err := fixture.run()
 
-	var nodeFailedError *apperrors.ErrBuildNodeFailed
+	var nodeFailedError *builderrors.ErrBuildNodeFailed
 	if !errors.As(err, &nodeFailedError) {
 		t.Fatalf("expected ErrBuildNodeFailed, got %v", err)
 	}
 	if nodeFailedError.NodeID != "guard" || nodeFailedError.Assertion != "mutant duplicate_post is rejected" || nodeFailedError.Message != "guard returned ok" {
 		t.Errorf("unexpected error fields %+v", nodeFailedError)
 	}
-	buildServiceRequireExitCode(t, err, apperrors.ExitCodeCheckFailed)
+	buildServiceRequireExitCode(t, err, sharederrors.ExitCodeCheckFailed)
 	if !reflect.DeepEqual(fixture.phaseService.blockReasons, []string{"node guard failed L1: mutant duplicate_post is rejected"}) || !reflect.DeepEqual(fixture.phaseService.blockedPhases, []models.ProjectPhase{models.PhaseBuild}) {
 		t.Errorf("unexpected block %v %v", fixture.phaseService.blockedPhases, fixture.phaseService.blockReasons)
 	}
@@ -1177,13 +1180,13 @@ func TestBuildMapsUnknownAndInfraL1Results(t *testing.T) {
 		expectedBlocked  bool
 		inconclusive     bool
 	}{
-		{name: "unknown", layer: guardWithNote(models.CheckStatusUnknown), expectedExitCode: apperrors.ExitCodeBlocked, expectedBlocked: true, inconclusive: true},
-		{name: "skipped", layer: guardWithNote(models.CheckStatusSkipped), expectedExitCode: apperrors.ExitCodeBlocked, expectedBlocked: true, inconclusive: true},
-		{name: "error infra", layer: models.LayerResult{Status: models.CheckStatusErrorInfra, Nodes: []models.NodeResult{{ID: "guard", Status: models.CheckStatusErrorInfra}}}, expectedExitCode: apperrors.ExitCodeDependencyUnavailable},
-		{name: "no entry for the node", layer: models.LayerResult{Status: models.CheckStatusPass}, expectedExitCode: apperrors.ExitCodeDependencyUnavailable},
-		{name: "another node only", layer: models.LayerResult{Status: models.CheckStatusPass, Nodes: []models.NodeResult{{ID: "approve", Status: models.CheckStatusPass}}}, expectedExitCode: apperrors.ExitCodeDependencyUnavailable},
+		{name: "unknown", layer: guardWithNote(models.CheckStatusUnknown), expectedExitCode: sharederrors.ExitCodeBlocked, expectedBlocked: true, inconclusive: true},
+		{name: "skipped", layer: guardWithNote(models.CheckStatusSkipped), expectedExitCode: sharederrors.ExitCodeBlocked, expectedBlocked: true, inconclusive: true},
+		{name: "error infra", layer: models.LayerResult{Status: models.CheckStatusErrorInfra, Nodes: []models.NodeResult{{ID: "guard", Status: models.CheckStatusErrorInfra}}}, expectedExitCode: sharederrors.ExitCodeDependencyUnavailable},
+		{name: "no entry for the node", layer: models.LayerResult{Status: models.CheckStatusPass}, expectedExitCode: sharederrors.ExitCodeDependencyUnavailable},
+		{name: "another node only", layer: models.LayerResult{Status: models.CheckStatusPass, Nodes: []models.NodeResult{{ID: "approve", Status: models.CheckStatusPass}}}, expectedExitCode: sharederrors.ExitCodeDependencyUnavailable},
 		{
-			name: "two nodes", expectedExitCode: apperrors.ExitCodeDependencyUnavailable,
+			name: "two nodes", expectedExitCode: sharederrors.ExitCodeDependencyUnavailable,
 			layer: models.LayerResult{Status: models.CheckStatusPass, Nodes: []models.NodeResult{{ID: "guard", Status: models.CheckStatusPass}, {ID: "approve", Status: models.CheckStatusPass}}},
 		},
 	}
@@ -1197,13 +1200,13 @@ func TestBuildMapsUnknownAndInfraL1Results(t *testing.T) {
 
 			buildServiceRequireExitCode(t, err, testCase.expectedExitCode)
 			if testCase.inconclusive {
-				var inconclusiveError *apperrors.ErrBuildInconclusive
+				var inconclusiveError *builderrors.ErrBuildInconclusive
 				if !errors.As(err, &inconclusiveError) || inconclusiveError.NodeID != "guard" {
 					t.Errorf("expected ErrBuildInconclusive for guard, got %v", err)
 				}
 			}
 			if !testCase.inconclusive {
-				var infraError *apperrors.ErrBuildInfrastructure
+				var infraError *builderrors.ErrBuildInfrastructure
 				if !errors.As(err, &infraError) || infraError.NodeID != "guard" {
 					t.Errorf("expected ErrBuildInfrastructure for guard, got %v", err)
 				}
@@ -1226,7 +1229,7 @@ func TestBuildMapsUnknownAndInfraL1Results(t *testing.T) {
 	t.Run("block phase fails", func(t *testing.T) {
 		fixture := newBuildServiceFixture(t, buildServiceXPostingSpec())
 		fixture.l1Runner.layersByNode["guard"] = guardWithNote(models.CheckStatusUnknown)
-		blockError := apperrors.NewErrInvalidInput("reason", "too long")
+		blockError := sharederrors.NewErrInvalidInput("reason", "too long")
 		fixture.phaseService.blockError = blockError
 
 		result, err := fixture.run()
@@ -1259,7 +1262,7 @@ func TestBuildPassesL1RunnerErrorsThrough(t *testing.T) {
 				fixture.markBody(t, "draft", nodeBodyTestSpecHash)
 				fixture.markBody(t, "guard", nodeBodyTestSpecHash)
 			}
-			runnerError := apperrors.NewErrInvalidInput("node_ids", `unknown node "guard"`)
+			runnerError := sharederrors.NewErrInvalidInput("node_ids", `unknown node "guard"`)
 			fixture.l1Runner.errorsByNode["guard"] = runnerError
 
 			result, err := fixture.run()
@@ -1267,7 +1270,7 @@ func TestBuildPassesL1RunnerErrorsThrough(t *testing.T) {
 			if !errors.Is(err, runnerError) {
 				t.Fatalf("expected the runner error unchanged, got %v", err)
 			}
-			buildServiceRequireExitCode(t, err, apperrors.ExitCodeInvalidInput)
+			buildServiceRequireExitCode(t, err, sharederrors.ExitCodeInvalidInput)
 			if result.FailedNodeID != "guard" || len(result.Nodes) != 6 {
 				t.Errorf("expected the result returned with guard failed, got %+v", result)
 			}
@@ -1373,7 +1376,7 @@ func TestBuildResumesNodesWhoseMarkedBodyStillPasses(t *testing.T) {
 
 		_, err := fixture.run()
 
-		var infraError *apperrors.ErrBuildInfrastructure
+		var infraError *builderrors.ErrBuildInfrastructure
 		if !errors.As(err, &infraError) || infraError.NodeID != "guard" {
 			t.Fatalf("expected ErrBuildInfrastructure for guard, got %v", err)
 		}
@@ -1415,11 +1418,11 @@ func TestBuildCancelledDuringTestsReturnsCancelled(t *testing.T) {
 
 			result, err := fixture.run()
 
-			var cancelledError *apperrors.ErrBuildCancelled
+			var cancelledError *builderrors.ErrBuildCancelled
 			if !errors.As(err, &cancelledError) {
 				t.Fatalf("expected ErrBuildCancelled, got %v", err)
 			}
-			buildServiceRequireExitCode(t, err, apperrors.ExitCodeCancelled)
+			buildServiceRequireExitCode(t, err, sharederrors.ExitCodeCancelled)
 			if buildServiceNodeRecord(t, result, testCase.expectedLastNode).Action == models.NodeBuildNotStarted {
 				t.Errorf("expected %s kept in the result, got %+v", testCase.expectedLastNode, result.Nodes)
 			}
@@ -1440,11 +1443,11 @@ func TestBuildCancelledDuringCompileReturnsCancelled(t *testing.T) {
 
 		_, err := fixture.run()
 
-		var cancelledError *apperrors.ErrBuildCancelled
+		var cancelledError *builderrors.ErrBuildCancelled
 		if !errors.As(err, &cancelledError) {
 			t.Fatalf("expected ErrBuildCancelled, got %v", err)
 		}
-		buildServiceRequireExitCode(t, err, apperrors.ExitCodeCancelled)
+		buildServiceRequireExitCode(t, err, sharederrors.ExitCodeCancelled)
 	})
 
 	t.Run("not cancelled", func(t *testing.T) {
@@ -1478,7 +1481,7 @@ func TestBuildPassesGateErrorsThrough(t *testing.T) {
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
 			fixture := newBuildServiceFixture(t, buildServiceXPostingSpec())
-			expectedError := apperrors.NewErrPhaseOutOfOrder("build", "design", "running")
+			expectedError := sharederrors.NewErrPhaseOutOfOrder("build", "design", "running")
 			testCase.arrange(fixture, expectedError)
 
 			result, err := fixture.run()
@@ -1515,11 +1518,11 @@ func TestBuildReturnsPreparingErrorWhenRandomSourceFails(t *testing.T) {
 
 			_, err := fixture.run()
 
-			var preparingError *apperrors.ErrPreparingBuild
+			var preparingError *builderrors.ErrPreparingBuild
 			if !errors.As(err, &preparingError) {
 				t.Fatalf("expected ErrPreparingBuild, got %v", err)
 			}
-			buildServiceRequireExitCode(t, err, apperrors.ExitCodeInternalError)
+			buildServiceRequireExitCode(t, err, sharederrors.ExitCodeInternalError)
 			if testCase.keepsCause && !errors.Is(err, testutil.ErrDiskFull) {
 				t.Errorf("expected the cause kept, got %v", err)
 			}
@@ -1540,11 +1543,11 @@ func TestBuildStopsAtACheckNodeWithAnUnfilledFixtureStub(t *testing.T) {
 
 	_, firstError := fixture.run()
 
-	var nodeFailedError *apperrors.ErrBuildNodeFailed
+	var nodeFailedError *builderrors.ErrBuildNodeFailed
 	if !errors.As(firstError, &nodeFailedError) || !strings.Contains(nodeFailedError.Assertion, stubFile) {
 		t.Fatalf("expected ErrBuildNodeFailed naming %s, got %v", stubFile, firstError)
 	}
-	buildServiceRequireExitCode(t, firstError, apperrors.ExitCodeCheckFailed)
+	buildServiceRequireExitCode(t, firstError, sharederrors.ExitCodeCheckFailed)
 	if len(fixture.phaseService.blockReasons) != 1 || !strings.Contains(fixture.phaseService.blockReasons[0], stubFile) {
 		t.Errorf("expected the phase blocked naming the stub, got %v", fixture.phaseService.blockReasons)
 	}
@@ -1608,14 +1611,14 @@ func TestBuildRefusesANarrowedAllowlistBeforeAnyRun(t *testing.T) {
 
 			_, err := fixture.run()
 
-			var notAllowedError *apperrors.ErrBuildWriteNotAllowed
+			var notAllowedError *builderrors.ErrBuildWriteNotAllowed
 			if !errors.As(err, &notAllowedError) {
 				t.Fatalf("expected ErrBuildWriteNotAllowed, got %v", err)
 			}
 			if testCase.expectedPath != "" && notAllowedError.Path != testCase.expectedPath {
 				t.Errorf("expected path %q, got %q", testCase.expectedPath, notAllowedError.Path)
 			}
-			buildServiceRequireExitCode(t, err, apperrors.ExitCodeInvalidInput)
+			buildServiceRequireExitCode(t, err, sharederrors.ExitCodeInvalidInput)
 			if fixture.compileService.calls != 0 || len(fixture.coreAdapter.requests) != 0 || len(fixture.recordingStore.writtenPaths) != 0 {
 				t.Errorf("expected no compile, no builder run and no write, got %v", fixture.callLog.calls)
 			}
@@ -1685,16 +1688,16 @@ func TestBuildTreatsAnUnknownKindAsTemplatedWithoutL1(t *testing.T) {
 // T35 (R12, R16, R17; finder E27): when the first answer is invalid, the retry run's stop reason and error map the
 // same way as a first run, and nothing is written.
 func TestBuildMapsTheRetryRunStopsLikeTheFirstRun(t *testing.T) {
-	upstreamError := apperrors.NewErrCoreUpstream("overloaded")
+	upstreamError := sharederrors.NewErrCoreUpstream("overloaded")
 	invalidAnswer := buildServiceAnswer(`null`, 0.1)
 	testCases := []struct {
 		name             string
 		retryAnswer      buildServiceCoreAnswer
 		expectedExitCode int
 	}{
-		{name: "retry hits the turn limit", retryAnswer: buildServiceCoreAnswer{stopReason: adapters.StopReasonMaxTurns}, expectedExitCode: apperrors.ExitCodeBlocked},
-		{name: "retry budget runs out", retryAnswer: buildServiceCoreAnswer{stopReason: adapters.StopReasonBudget}, expectedExitCode: apperrors.ExitCodeCancelled},
-		{name: "retry gets a typed core error", retryAnswer: buildServiceCoreAnswer{err: upstreamError}, expectedExitCode: apperrors.ExitCodeDependencyUnavailable},
+		{name: "retry hits the turn limit", retryAnswer: buildServiceCoreAnswer{stopReason: adapters.StopReasonMaxTurns}, expectedExitCode: sharederrors.ExitCodeBlocked},
+		{name: "retry budget runs out", retryAnswer: buildServiceCoreAnswer{stopReason: adapters.StopReasonBudget}, expectedExitCode: sharederrors.ExitCodeCancelled},
+		{name: "retry gets a typed core error", retryAnswer: buildServiceCoreAnswer{err: upstreamError}, expectedExitCode: sharederrors.ExitCodeDependencyUnavailable},
 	}
 
 	for _, testCase := range testCases {
@@ -1705,7 +1708,7 @@ func TestBuildMapsTheRetryRunStopsLikeTheFirstRun(t *testing.T) {
 			_, err := fixture.run()
 
 			buildServiceRequireExitCode(t, err, testCase.expectedExitCode)
-			var invalidError *apperrors.ErrBuilderOutputInvalid
+			var invalidError *builderrors.ErrBuilderOutputInvalid
 			if errors.As(err, &invalidError) {
 				t.Errorf("expected the retry's stop mapped, not ErrBuilderOutputInvalid: %v", err)
 			}
@@ -1748,11 +1751,11 @@ func TestBuildCancelledBetweenNodesStopsBeforeTheNextNode(t *testing.T) {
 
 	result, err := fixture.run()
 
-	var cancelledError *apperrors.ErrBuildCancelled
+	var cancelledError *builderrors.ErrBuildCancelled
 	if !errors.As(err, &cancelledError) {
 		t.Fatalf("expected ErrBuildCancelled, got %v", err)
 	}
-	buildServiceRequireExitCode(t, err, apperrors.ExitCodeCancelled)
+	buildServiceRequireExitCode(t, err, sharederrors.ExitCodeCancelled)
 	buildServiceRequireNothingWrittenFor(t, fixture, "draft")
 	if len(result.Nodes) == 0 || result.Nodes[0].NodeID != "next_post" || fixture.callLog.count("RecordGate") != 0 {
 		t.Errorf("expected next_post in the result and no gate, got %+v", result.Nodes)
@@ -1786,11 +1789,11 @@ func TestBuildReturnsSavingErrorWhenABodyWriteFails(t *testing.T) {
 
 	result, err := fixture.run()
 
-	var savingError *apperrors.ErrSavingNodeBody
+	var savingError *builderrors.ErrSavingNodeBody
 	if !errors.As(err, &savingError) || savingError.Path != "src/nodes/draft/body.ts" {
 		t.Fatalf("expected ErrSavingNodeBody for the draft body, got %v", err)
 	}
-	buildServiceRequireExitCode(t, err, apperrors.ExitCodeInternalError)
+	buildServiceRequireExitCode(t, err, sharederrors.ExitCodeInternalError)
 	if !strings.Contains(fixture.logOutput.String(), "level=ERROR") {
 		t.Errorf("expected an error log line, got %q", fixture.logOutput.String())
 	}
@@ -1839,14 +1842,14 @@ func TestBuildReturnsLoadingErrorWhenABodyOrPromptReadFails(t *testing.T) {
 
 			result, err := fixture.run()
 
-			var loadingError *apperrors.ErrLoadingNodeBody
+			var loadingError *builderrors.ErrLoadingNodeBody
 			if !errors.As(err, &loadingError) || loadingError.Path != testCase.failingPath {
 				t.Fatalf("expected ErrLoadingNodeBody for %s, got %v", testCase.failingPath, err)
 			}
 			if !errors.Is(err, testutil.ErrDiskFull) {
 				t.Errorf("expected the read error kept as the cause, got %v", err)
 			}
-			buildServiceRequireExitCode(t, err, apperrors.ExitCodeInternalError)
+			buildServiceRequireExitCode(t, err, sharederrors.ExitCodeInternalError)
 			if !strings.Contains(fixture.logOutput.String(), "level=ERROR") {
 				t.Errorf("expected an error log line, got %q", fixture.logOutput.String())
 			}
@@ -1916,13 +1919,13 @@ func TestBuildResultStatusFollowsTheOutcome(t *testing.T) {
 		{
 			name: "final compile check fails", expectedStatus: models.BuildStatusFailed,
 			arrange: func(fixture *buildServiceFixture) {
-				fixture.compileService.errorsByCall[2] = apperrors.NewErrCompileCheckFailed(1, "does not load")
+				fixture.compileService.errorsByCall[2] = builderrors.NewErrCompileCheckFailed(1, "does not load")
 			},
 		},
 		{
 			name: "final compile without node", expectedStatus: models.BuildStatusError,
 			arrange: func(fixture *buildServiceFixture) {
-				fixture.compileService.errorsByCall[2] = apperrors.NewErrNodeNotInstalled("node", testutil.ErrDiskFull)
+				fixture.compileService.errorsByCall[2] = builderrors.NewErrNodeNotInstalled("node", testutil.ErrDiskFull)
 			},
 		},
 		{name: "gate fails", arrange: func(fixture *buildServiceFixture) { fixture.phaseService.recordGateError = testutil.ErrDiskFull }, expectedStatus: models.BuildStatusError},

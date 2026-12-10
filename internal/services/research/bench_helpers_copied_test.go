@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/services/shared"
 )
@@ -153,12 +153,12 @@ const ablationTestReason = "must be one of no-research, l1-only"
 // ablationRequireInvalidAblation fails unless err is ErrInvalidInput for the field "ablation" (exit 2).
 func ablationRequireInvalidAblation(t *testing.T, err error) {
 	t.Helper()
-	var invalidInputError *apperrors.ErrInvalidInput
+	var invalidInputError *sharederrors.ErrInvalidInput
 	if !errors.As(err, &invalidInputError) {
 		t.Fatalf("expected ErrInvalidInput, got %v", err)
 	}
 	if invalidInputError.Field != "ablation" || invalidInputError.Reason != ablationTestReason {
 		t.Errorf("expected ablation: %s, got %s: %s", ablationTestReason, invalidInputError.Field, invalidInputError.Reason)
 	}
-	requireExitCode(t, err, apperrors.ExitCodeInvalidInput)
+	requireExitCode(t, err, sharederrors.ExitCodeInvalidInput)
 }

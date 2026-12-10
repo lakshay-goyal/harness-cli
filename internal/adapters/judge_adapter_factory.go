@@ -6,7 +6,8 @@ import (
 	"io/fs"
 	"os/exec"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
+	"harness_cli/internal/apperrors/verifyerrors"
 	"harness_cli/internal/config"
 	"harness_cli/internal/models"
 )
@@ -21,13 +22,13 @@ func NewJudgeAdapterFromConfig(judgeConfig config.JudgeConfig, runner ProcessRun
 		return newFallbackJudgeAdapter(judgeConfig, runner, core, judgeProfile), nil
 	case config.JudgeCore:
 		if core == nil {
-			return nil, apperrors.NewErrInvalidInput("core", "is required when FORGE_JUDGE is core")
+			return nil, sharederrors.NewErrInvalidInput("core", "is required when FORGE_JUDGE is core")
 		}
 		return NewCoreJudgeAdapter(core, judgeProfile), nil
 	case config.JudgeScripted:
 		return NewScriptedJudgeAdapter(judgeConfig.ScriptPath)
 	}
-	return nil, apperrors.NewErrInvalidInput(config.JudgeEnvName, "must be one of codex, core, scripted")
+	return nil, sharederrors.NewErrInvalidInput(config.JudgeEnvName, "must be one of codex, core, scripted")
 }
 
 // newFallbackJudgeAdapter builds the codex judge with the core judge (on the fallback model) behind it.
@@ -69,7 +70,7 @@ func (adapter *fallbackJudgeAdapter) Judge(ctx context.Context, request JudgeReq
 // askCodex asks codex. A codex that vanished before it started (not found) counts as missing; any other failure is returned.
 func (adapter *fallbackJudgeAdapter) askCodex(ctx context.Context, request JudgeRequest) (JudgeResult, error) {
 	result, err := adapter.primary.Judge(ctx, request)
-	var unavailable *apperrors.ErrJudgeUnavailable
+	var unavailable *verifyerrors.ErrJudgeUnavailable
 	if errors.As(err, &unavailable) && codexWasNotFound(err) {
 		return adapter.askFallback(ctx, request, unavailable.Reason)
 	}
@@ -85,12 +86,12 @@ func codexWasNotFound(err error) bool {
 // askFallback asks the core judge. Exit 9 comes only when the core is missing too.
 func (adapter *fallbackJudgeAdapter) askFallback(ctx context.Context, request JudgeRequest, primaryReason string) (JudgeResult, error) {
 	if adapter.fallback == nil {
-		return JudgeResult{}, apperrors.NewErrNoJudgeAvailable(primaryReason, noCoreForFallbackReason)
+		return JudgeResult{}, verifyerrors.NewErrNoJudgeAvailable(primaryReason, noCoreForFallbackReason)
 	}
 	result, err := adapter.fallback.Judge(ctx, request)
-	var sidecarUnavailable *apperrors.ErrSidecarUnavailable
+	var sidecarUnavailable *sharederrors.ErrSidecarUnavailable
 	if errors.As(err, &sidecarUnavailable) {
-		return JudgeResult{}, apperrors.NewErrNoJudgeAvailable(primaryReason, sidecarUnavailable.Error())
+		return JudgeResult{}, verifyerrors.NewErrNoJudgeAvailable(primaryReason, sidecarUnavailable.Error())
 	}
 	if err != nil {
 		return JudgeResult{}, err

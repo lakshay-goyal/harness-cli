@@ -4,7 +4,7 @@ import (
 	"context"
 	"strings"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 )
 
@@ -20,7 +20,7 @@ func guardContextIsNotDone(ctx context.Context) error {
 func guardNodeIDsAreNotBlank(nodeIDs []string) error {
 	for _, nodeID := range nodeIDs {
 		if strings.TrimSpace(nodeID) == "" {
-			return apperrors.NewErrInvalidInput(nodeIDField, "node id is blank")
+			return sharederrors.NewErrInvalidInput(nodeIDField, "node id is blank")
 		}
 	}
 	return nil
@@ -31,7 +31,7 @@ func guardNodeIDsExistInSpec(spec *models.WorkflowSpec, nodeIDs []string) error 
 	for _, nodeID := range nodeIDs {
 		trimmedID := strings.TrimSpace(nodeID)
 		if !SpecHasNode(spec, trimmedID) {
-			return apperrors.NewErrInvalidInput(nodeIDField, `unknown node "`+trimmedID+`"`)
+			return sharederrors.NewErrInvalidInput(nodeIDField, `unknown node "`+trimmedID+`"`)
 		}
 	}
 	return nil

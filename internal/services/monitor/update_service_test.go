@@ -12,7 +12,10 @@ import (
 	"unicode/utf8"
 
 	"harness_cli/internal/adapters"
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/deployerrors"
+	"harness_cli/internal/apperrors/monitorerrors"
+	"harness_cli/internal/apperrors/sharederrors"
+	"harness_cli/internal/apperrors/verifyerrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/repositories"
 	"harness_cli/internal/services/deploy"
@@ -55,7 +58,7 @@ func TestNewUpdateServiceWithNilDependencyReturnsMisconfigured(t *testing.T) {
 
 			updateService, err := NewUpdateService(dependencies)
 
-			var misconfigured *apperrors.ErrUpdateMisconfigured
+			var misconfigured *monitorerrors.ErrUpdateMisconfigured
 			if !errors.As(err, &misconfigured) || misconfigured.Dependency != testCase.field {
 				t.Fatalf("expected ErrUpdateMisconfigured naming %s, got %v", testCase.field, err)
 			}
@@ -73,7 +76,7 @@ func TestNewUpdateServiceWithNilDependencyReturnsMisconfigured(t *testing.T) {
 
 		_, err := NewUpdateService(dependencies)
 
-		var misconfigured *apperrors.ErrUpdateMisconfigured
+		var misconfigured *monitorerrors.ErrUpdateMisconfigured
 		if !errors.As(err, &misconfigured) || misconfigured.Dependency != "SpecDiffService" {
 			t.Fatalf("expected the first nil field SpecDiffService, got %v", err)
 		}
@@ -96,11 +99,11 @@ func TestUpdateGuardsRefuseWhenNotSafeToStart(t *testing.T) {
 
 				kit.saveRecord(t, updateTestRecordWithStatus(kit, models.UpdateStatusShadowing))
 			},
-			wantExitCode: apperrors.ExitCodeConflict,
+			wantExitCode: sharederrors.ExitCodeConflict,
 			check: func(t *testing.T, err error) {
 				t.Helper()
 
-				var inProgress *apperrors.ErrUpdateInProgress
+				var inProgress *monitorerrors.ErrUpdateInProgress
 				if !errors.As(err, &inProgress) || inProgress.UpdateID != updateTestUpdateID || inProgress.Status != models.UpdateStatusShadowing {
 					t.Errorf("expected ErrUpdateInProgress naming the id and status, got %v", err)
 				}
@@ -113,7 +116,7 @@ func TestUpdateGuardsRefuseWhenNotSafeToStart(t *testing.T) {
 
 				kit.saveRecord(t, updateTestRecordWithStatus(kit, models.UpdateStatusCanary))
 			},
-			wantExitCode: apperrors.ExitCodeConflict,
+			wantExitCode: sharederrors.ExitCodeConflict,
 		},
 		{
 			name: "no deployment",
@@ -122,11 +125,11 @@ func TestUpdateGuardsRefuseWhenNotSafeToStart(t *testing.T) {
 
 				updateTestDelete(t, kit.forgeStore, "deploy/deployment.json")
 			},
-			wantExitCode: apperrors.ExitCodeNotFound,
+			wantExitCode: sharederrors.ExitCodeNotFound,
 			check: func(t *testing.T, err error) {
 				t.Helper()
 
-				var notFound *apperrors.ErrDeploymentNotFound
+				var notFound *deployerrors.ErrDeploymentNotFound
 				if !errors.As(err, &notFound) {
 					t.Errorf("expected S51 ErrDeploymentNotFound, got %v", err)
 				}
@@ -139,11 +142,11 @@ func TestUpdateGuardsRefuseWhenNotSafeToStart(t *testing.T) {
 
 				updateTestWrite(t, kit.forgeStore, "deploy/deployment.json", "{")
 			},
-			wantExitCode: apperrors.ExitCodeInternalError,
+			wantExitCode: sharederrors.ExitCodeInternalError,
 			check: func(t *testing.T, err error) {
 				t.Helper()
 
-				var corrupt *apperrors.ErrDeployFileCorrupt
+				var corrupt *deployerrors.ErrDeployFileCorrupt
 				if !errors.As(err, &corrupt) {
 					t.Errorf("expected S51 ErrDeployFileCorrupt unchanged, got %v", err)
 				}
@@ -155,11 +158,11 @@ func TestUpdateGuardsRefuseWhenNotSafeToStart(t *testing.T) {
 				t.Helper()
 				kit.setDeployment(t, models.DeploymentStatusCanary, 1)
 			},
-			wantExitCode: apperrors.ExitCodeGateNotPassed,
+			wantExitCode: sharederrors.ExitCodeGateNotPassed,
 			check: func(t *testing.T, err error) {
 				t.Helper()
 
-				var needsLive *apperrors.ErrUpdateNeedsLiveDeployment
+				var needsLive *monitorerrors.ErrUpdateNeedsLiveDeployment
 				if !errors.As(err, &needsLive) || needsLive.Status != models.DeploymentStatusCanary {
 					t.Errorf("expected ErrUpdateNeedsLiveDeployment naming canary, got %v", err)
 				}
@@ -171,7 +174,7 @@ func TestUpdateGuardsRefuseWhenNotSafeToStart(t *testing.T) {
 				t.Helper()
 				kit.setDeployment(t, models.DeploymentStatusUndeployed, 3)
 			},
-			wantExitCode: apperrors.ExitCodeGateNotPassed,
+			wantExitCode: sharederrors.ExitCodeGateNotPassed,
 		},
 		{
 			name: "E06 spec.yaml edited by hand",
@@ -180,7 +183,7 @@ func TestUpdateGuardsRefuseWhenNotSafeToStart(t *testing.T) {
 
 				updateTestWrite(t, kit.forgeStore, models.DefaultSpecPath, string(testutil.SpecTestdata(t, updateTestCandidateSpecFile)))
 			},
-			wantExitCode: apperrors.ExitCodeConflict,
+			wantExitCode: sharederrors.ExitCodeConflict,
 			check: func(t *testing.T, err error) {
 				t.Helper()
 
@@ -197,11 +200,11 @@ func TestUpdateGuardsRefuseWhenNotSafeToStart(t *testing.T) {
 
 				updateTestDelete(t, kit.forgeStore, "versions/live.json")
 			},
-			wantExitCode: apperrors.ExitCodeNotFound,
+			wantExitCode: sharederrors.ExitCodeNotFound,
 			check: func(t *testing.T, err error) {
 				t.Helper()
 
-				var noLive *apperrors.ErrNoLiveVersion
+				var noLive *deployerrors.ErrNoLiveVersion
 				if !errors.As(err, &noLive) {
 					t.Errorf("expected S56 ErrNoLiveVersion, got %v", err)
 				}
@@ -213,7 +216,7 @@ func TestUpdateGuardsRefuseWhenNotSafeToStart(t *testing.T) {
 				t.Helper()
 				kit.seedRolledBackVersion(t, "")
 			},
-			wantExitCode: apperrors.ExitCodeConflict,
+			wantExitCode: sharederrors.ExitCodeConflict,
 			check: func(t *testing.T, err error) {
 				t.Helper()
 
@@ -231,7 +234,7 @@ func TestUpdateGuardsRefuseWhenNotSafeToStart(t *testing.T) {
 				kit.seedRolledBackVersion(t, strings.Repeat("e", 64))
 				updateTestWrite(t, kit.forgeStore, models.DefaultSpecPath, string(testutil.SpecTestdata(t, updateTestCandidateSpecFile)))
 			},
-			wantExitCode: apperrors.ExitCodeConflict,
+			wantExitCode: sharederrors.ExitCodeConflict,
 			check: func(t *testing.T, err error) {
 				t.Helper()
 
@@ -387,11 +390,11 @@ func TestUpdateMissingLiveSourceFailsAndCleansUp(t *testing.T) {
 
 			_, err := kit.runUpdate(t, UpdateRequest{Change: updateTestChange})
 
-			var missing *apperrors.ErrUpdateSourceMissing
+			var missing *monitorerrors.ErrUpdateSourceMissing
 			if !errors.As(err, &missing) || !strings.Contains(missing.Path, requiredPath) {
 				t.Fatalf("expected ErrUpdateSourceMissing naming %s, got %v", requiredPath, err)
 			}
-			updateTestAssertExit(t, err, apperrors.ExitCodeNotFound)
+			updateTestAssertExit(t, err, sharederrors.ExitCodeNotFound)
 			kit.assertFailedHistory(t, "update_source_missing")
 			kit.assertNoCurrentFiles(t)
 			kit.assertLiveUnchanged(t, before)
@@ -499,11 +502,11 @@ func TestUpdateRecordLoadFailureReturnsLoadingError(t *testing.T) {
 
 			err := entryPoint.run(kit, kit.service(t))
 
-			var loadingError *apperrors.ErrLoadingUpdate
+			var loadingError *monitorerrors.ErrLoadingUpdate
 			if !errors.As(err, &loadingError) || !errors.Is(err, testutil.ErrDiskFull) {
 				t.Fatalf("expected ErrLoadingUpdate keeping the cause, got %v", err)
 			}
-			updateTestAssertExit(t, err, apperrors.ExitCodeInternalError)
+			updateTestAssertExit(t, err, sharederrors.ExitCodeInternalError)
 			kit.assertNothingWritten(t)
 		})
 	}
@@ -554,11 +557,11 @@ func TestUpdateRecordSaveFailureReturnsSavingError(t *testing.T) {
 
 		_, err := kit.runUpdate(t, UpdateRequest{Change: updateTestChange})
 
-		var savingError *apperrors.ErrSavingUpdate
+		var savingError *monitorerrors.ErrSavingUpdate
 		if !errors.As(err, &savingError) || !errors.Is(err, testutil.ErrDiskFull) {
 			t.Fatalf("expected ErrSavingUpdate keeping the cause, got %v", err)
 		}
-		updateTestAssertExit(t, err, apperrors.ExitCodeInternalError)
+		updateTestAssertExit(t, err, sharederrors.ExitCodeInternalError)
 		kit.assertNothingWritten(t)
 		kit.assertLiveUnchanged(t, before)
 		if len(kit.core.requests) != 0 {
@@ -573,7 +576,7 @@ func TestUpdateRecordSaveFailureReturnsSavingError(t *testing.T) {
 
 		_, err := kit.runUpdate(t, UpdateRequest{Change: updateTestChange})
 
-		var savingError *apperrors.ErrSavingUpdate
+		var savingError *monitorerrors.ErrSavingUpdate
 		if !errors.As(err, &savingError) {
 			t.Fatalf("expected ErrSavingUpdate, got %v", err)
 		}
@@ -605,7 +608,7 @@ func updateTestRecordWithStatus(kit *updateTestKit, status string) *models.Updat
 func updateTestAssertMismatch(t *testing.T, err error, wantFirst string, wantSecond string) {
 	t.Helper()
 
-	var mismatch *apperrors.ErrUpdateLiveMismatch
+	var mismatch *monitorerrors.ErrUpdateLiveMismatch
 	if !errors.As(err, &mismatch) {
 		t.Fatalf("expected ErrUpdateLiveMismatch, got %v", err)
 	}
@@ -826,7 +829,7 @@ func TestUpdateRepairsProposalOnceThenFails(t *testing.T) {
 		_, err := kit.rawService(t).UpdateWithRequest(kit.ctx, UpdateRequest{Change: updateTestChange}, kit.prompter)
 
 		updateTestAssertProposalInvalid(t, err, "spec: ", 20)
-		var invalid *apperrors.ErrUpdateProposalInvalid
+		var invalid *monitorerrors.ErrUpdateProposalInvalid
 		if errors.As(err, &invalid) && len(invalid.Problems) != 20 {
 			t.Errorf("expected exactly 20 problems kept, got %d", len(invalid.Problems))
 		}
@@ -878,11 +881,11 @@ func updateTestAssertCandidateSaved(t *testing.T, kit *updateTestKit, err error)
 func updateTestAssertProposalInvalid(t *testing.T, err error, wantProblem string, maxProblems int) {
 	t.Helper()
 
-	var invalid *apperrors.ErrUpdateProposalInvalid
+	var invalid *monitorerrors.ErrUpdateProposalInvalid
 	if !errors.As(err, &invalid) {
 		t.Fatalf("expected ErrUpdateProposalInvalid, got %v", err)
 	}
-	updateTestAssertExit(t, err, apperrors.ExitCodeBlocked)
+	updateTestAssertExit(t, err, sharederrors.ExitCodeBlocked)
 	if len(invalid.Problems) == 0 || len(invalid.Problems) > maxProblems {
 		t.Errorf("expected 1 to %d problems, got %d", maxProblems, len(invalid.Problems))
 	}
@@ -922,11 +925,11 @@ func TestUpdatePlanSetsChangedClaimsAndRefusesEmptyPlans(t *testing.T) {
 
 		_, err := kit.runUpdate(t, UpdateRequest{Change: updateTestChange})
 
-		var noChange *apperrors.ErrUpdateNoChange
+		var noChange *monitorerrors.ErrUpdateNoChange
 		if !errors.As(err, &noChange) {
 			t.Fatalf("expected ErrUpdateNoChange, got %v", err)
 		}
-		updateTestAssertExit(t, err, apperrors.ExitCodeConflict)
+		updateTestAssertExit(t, err, sharederrors.ExitCodeConflict)
 		kit.assertFailedHistory(t, "update_no_change")
 		kit.assertLiveUnchanged(t, before)
 	})
@@ -940,11 +943,11 @@ func TestUpdatePlanSetsChangedClaimsAndRefusesEmptyPlans(t *testing.T) {
 
 			_, err := kit.runUpdate(t, UpdateRequest{Change: updateTestChange})
 
-			var planInvalid *apperrors.ErrUpdatePlanInvalid
+			var planInvalid *monitorerrors.ErrUpdatePlanInvalid
 			if !errors.As(err, &planInvalid) {
 				t.Fatalf("expected ErrUpdatePlanInvalid, got %v", err)
 			}
-			updateTestAssertExit(t, err, apperrors.ExitCodeInternalError)
+			updateTestAssertExit(t, err, sharederrors.ExitCodeInternalError)
 			kit.assertFailedHistory(t, "update_plan_invalid")
 		})
 	}
@@ -1225,7 +1228,7 @@ func TestUpdateScopesVerifyToPlanAndRegressionNodes(t *testing.T) {
 // T17 (R18, R30; spec E19): a verify error is returned unchanged (S54 exit 7) and its error code is recorded.
 func TestUpdateVerifyErrorIsReturnedUnchanged(t *testing.T) {
 	kit := newUpdateTestKit(t)
-	verifyError := apperrors.NewErrVerificationBlocked(updateTestReportPath, []string{models.LayerL3})
+	verifyError := verifyerrors.NewErrVerificationBlocked(updateTestReportPath, []string{models.LayerL3})
 	kit.factory.verifyServices["candidate"].err = verifyError
 	before := kit.liveSnapshot(t)
 
@@ -1234,7 +1237,7 @@ func TestUpdateVerifyErrorIsReturnedUnchanged(t *testing.T) {
 	if !errors.Is(err, verifyError) {
 		t.Fatalf("expected the verify error itself, got %v", err)
 	}
-	updateTestAssertExit(t, err, apperrors.ExitCodeBlocked)
+	updateTestAssertExit(t, err, sharederrors.ExitCodeBlocked)
 	kit.assertFailedHistory(t, "verification_blocked")
 	kit.assertLiveUnchanged(t, before)
 	if len(kit.shadow.requests) != 0 {
@@ -1304,11 +1307,11 @@ func TestUpdateCountsRegressionFixtures(t *testing.T) {
 				updateTestAssertRegressionCounts(t, kit, err, testCase.wantRun, testCase.wantPassed)
 				return
 			}
-			var regressionsFailed *apperrors.ErrUpdateRegressionsFailed
+			var regressionsFailed *monitorerrors.ErrUpdateRegressionsFailed
 			if !errors.As(err, &regressionsFailed) {
 				t.Fatalf("expected ErrUpdateRegressionsFailed, got %v", err)
 			}
-			updateTestAssertExit(t, err, apperrors.ExitCodeCheckFailed)
+			updateTestAssertExit(t, err, sharederrors.ExitCodeCheckFailed)
 			if regressionsFailed.Run != testCase.wantRun || regressionsFailed.Passed != testCase.wantPassed || strings.Join(regressionsFailed.RunIDs, ",") != strings.Join(testCase.wantFailing, ",") {
 				t.Errorf("expected %d run, %d passed, failing %v; got %+v", testCase.wantRun, testCase.wantPassed, testCase.wantFailing, regressionsFailed)
 			}
@@ -1339,7 +1342,7 @@ func TestUpdateCountsRegressionFixtures(t *testing.T) {
 
 		_, err := kit.runUpdate(t, UpdateRequest{Change: updateTestChange})
 
-		var corrupt *apperrors.ErrRegressionFixtureCorrupt
+		var corrupt *monitorerrors.ErrRegressionFixtureCorrupt
 		if !errors.As(err, &corrupt) {
 			t.Fatalf("expected S55 ErrRegressionFixtureCorrupt unchanged, got %v", err)
 		}
@@ -1424,11 +1427,11 @@ func TestUpdatePassesExpectedNodesToShadow(t *testing.T) {
 		comparison.Passed = false
 		comparison.Differences = []models.ShadowDifference{{At: testutil.FixedTime, NodeID: "record", Connector: "sheets", Operation: "append_row", BaselineCount: 1, Expected: false}}
 		kit.shadow.comparison = comparison
-		kit.shadow.err = apperrors.NewErrShadowRunFailed("pass", 1)
+		kit.shadow.err = monitorerrors.NewErrShadowRunFailed("pass", 1)
 
 		_, err := kit.runUpdate(t, UpdateRequest{Change: updateTestChange})
 
-		var shadowFailed *apperrors.ErrShadowRunFailed
+		var shadowFailed *monitorerrors.ErrShadowRunFailed
 		if !errors.As(err, &shadowFailed) {
 			t.Fatalf("expected ErrShadowRunFailed, got %v", err)
 		}
@@ -1484,11 +1487,11 @@ func TestUpdateAsksForReacceptanceByPlan(t *testing.T) {
 				t.Fatalf("expected the prompter error unchanged, got %v", err)
 			}
 			if testCase.prompterErr == nil {
-				var notAccepted *apperrors.ErrUpdateNotAccepted
+				var notAccepted *monitorerrors.ErrUpdateNotAccepted
 				if !errors.As(err, &notAccepted) {
 					t.Fatalf("expected ErrUpdateNotAccepted, got %v", err)
 				}
-				updateTestAssertExit(t, err, apperrors.ExitCodeBlocked)
+				updateTestAssertExit(t, err, sharederrors.ExitCodeBlocked)
 				kit.assertFailedHistory(t, "update_not_accepted")
 			}
 			kit.assertLiveUnchanged(t, before)
@@ -1688,11 +1691,11 @@ func TestUpdateInstallFailureRestoresBaseline(t *testing.T) {
 
 		_, err := kit.runUpdate(t, UpdateRequest{Change: updateTestChange})
 
-		var installFailed *apperrors.ErrUpdateInstallFailed
+		var installFailed *monitorerrors.ErrUpdateInstallFailed
 		if !errors.As(err, &installFailed) || installFailed.Step != "undeploy" || !errors.Is(err, stepError) {
 			t.Fatalf("expected ErrUpdateInstallFailed step undeploy keeping the cause, got %v", err)
 		}
-		updateTestAssertExit(t, err, apperrors.ExitCodeInternalError)
+		updateTestAssertExit(t, err, sharederrors.ExitCodeInternalError)
 		kit.assertLiveUnchanged(t, before)
 		if kit.deployService.deployCalls != 0 {
 			t.Error("expected no Deploy after a failed Undeploy")
@@ -1717,7 +1720,7 @@ func TestUpdateInstallFailureRestoresBaseline(t *testing.T) {
 
 			_, err := kit.runUpdate(t, UpdateRequest{Change: updateTestChange})
 
-			var installFailed *apperrors.ErrUpdateInstallFailed
+			var installFailed *monitorerrors.ErrUpdateInstallFailed
 			if !errors.As(err, &installFailed) || installFailed.Step == "" || installFailed.Step == "undeploy" || !errors.Is(err, stepError) {
 				t.Fatalf("expected ErrUpdateInstallFailed naming the step and keeping the cause, got %v", err)
 			}
@@ -1740,11 +1743,11 @@ func TestUpdateInstallFailureRestoresBaseline(t *testing.T) {
 
 		_, err := kit.runUpdate(t, UpdateRequest{Change: updateTestChange})
 
-		var recoveryFailed *apperrors.ErrUpdateRecoveryFailed
+		var recoveryFailed *monitorerrors.ErrUpdateRecoveryFailed
 		if !errors.As(err, &recoveryFailed) || !strings.Contains(err.Error(), "forge update --abort") {
 			t.Fatalf("expected ErrUpdateRecoveryFailed pointing to --abort, got %v", err)
 		}
-		updateTestAssertExit(t, err, apperrors.ExitCodeInternalError)
+		updateTestAssertExit(t, err, sharederrors.ExitCodeInternalError)
 		if kit.record(t, updateTestCurrentPath).Status != models.UpdateStatusRecoveryFailed {
 			t.Errorf("expected the current record recovery_failed, got %q", kit.record(t, updateTestCurrentPath).Status)
 		}
@@ -1765,11 +1768,11 @@ func TestUpdateCancelledBeforeInstallLeavesLiveUntouched(t *testing.T) {
 
 		_, err := kit.runUpdate(t, UpdateRequest{Change: updateTestChange})
 
-		var cancelled *apperrors.ErrUpdateCancelled
+		var cancelled *monitorerrors.ErrUpdateCancelled
 		if !errors.As(err, &cancelled) || !errors.Is(err, context.Canceled) {
 			t.Fatalf("expected ErrUpdateCancelled wrapping context.Canceled, got %v", err)
 		}
-		updateTestAssertExit(t, err, apperrors.ExitCodeCancelled)
+		updateTestAssertExit(t, err, sharederrors.ExitCodeCancelled)
 		kit.assertFailedHistory(t, "update_cancelled")
 		kit.assertNoCurrentFiles(t)
 		kit.assertLiveUnchanged(t, before)
@@ -1803,7 +1806,7 @@ func TestUpdateCancelledBeforeInstallLeavesLiveUntouched(t *testing.T) {
 
 			_, err := kit.rawService(t).UpdateWithRequest(kit.ctx, UpdateRequest{Change: updateTestChange}, kit.prompter)
 
-			var cancelled *apperrors.ErrUpdateCancelled
+			var cancelled *monitorerrors.ErrUpdateCancelled
 			if !errors.Is(err, context.Canceled) || errors.As(err, &cancelled) {
 				t.Fatalf("expected the stage's cancellation unchanged (not wrapped again), got %v", err)
 			}
@@ -1819,11 +1822,11 @@ func TestUpdateCancelledBeforeInstallLeavesLiveUntouched(t *testing.T) {
 
 		_, err := kit.runUpdate(t, UpdateRequest{Change: updateTestChange})
 
-		var cancelled *apperrors.ErrUpdateCancelled
+		var cancelled *monitorerrors.ErrUpdateCancelled
 		if !errors.As(err, &cancelled) || !errors.Is(err, context.Canceled) {
 			t.Fatalf("expected ErrUpdateCancelled wrapping context.Canceled, got %v", err)
 		}
-		updateTestAssertExit(t, err, apperrors.ExitCodeCancelled)
+		updateTestAssertExit(t, err, sharederrors.ExitCodeCancelled)
 		if len(kit.prompter.questions) != 1 {
 			t.Fatalf("expected the accept question to be asked once, got %d", len(kit.prompter.questions))
 		}
@@ -1910,11 +1913,11 @@ func TestCheckUpdateWaitsDuringCanary(t *testing.T) {
 
 			_, err := kit.service(t).CheckUpdate(kit.ctx)
 
-			var changed *apperrors.ErrUpdateDeploymentChanged
+			var changed *monitorerrors.ErrUpdateDeploymentChanged
 			if !errors.As(err, &changed) {
 				t.Fatalf("expected ErrUpdateDeploymentChanged, got %v", err)
 			}
-			updateTestAssertExit(t, err, apperrors.ExitCodeConflict)
+			updateTestAssertExit(t, err, sharederrors.ExitCodeConflict)
 			kit.assertNothingWritten(t)
 			if kit.monitorService.calls != 0 {
 				t.Error("expected no monitor check")
@@ -1927,11 +1930,11 @@ func TestCheckUpdateWaitsDuringCanary(t *testing.T) {
 
 		_, err := kit.service(t).CheckUpdate(kit.ctx)
 
-		var noUpdate *apperrors.ErrNoUpdateInProgress
+		var noUpdate *monitorerrors.ErrNoUpdateInProgress
 		if !errors.As(err, &noUpdate) {
 			t.Fatalf("expected ErrNoUpdateInProgress, got %v", err)
 		}
-		updateTestAssertExit(t, err, apperrors.ExitCodeNotFound)
+		updateTestAssertExit(t, err, sharederrors.ExitCodeNotFound)
 	})
 
 	t.Run("E04 record shadowing", func(t *testing.T) {
@@ -1940,11 +1943,11 @@ func TestCheckUpdateWaitsDuringCanary(t *testing.T) {
 
 		_, err := kit.service(t).CheckUpdate(kit.ctx)
 
-		var notInCanary *apperrors.ErrUpdateNotInCanary
+		var notInCanary *monitorerrors.ErrUpdateNotInCanary
 		if !errors.As(err, &notInCanary) || notInCanary.Status != models.UpdateStatusShadowing || !strings.Contains(err.Error(), "forge update --abort") {
 			t.Fatalf("expected ErrUpdateNotInCanary naming shadowing and --abort, got %v", err)
 		}
-		updateTestAssertExit(t, err, apperrors.ExitCodeConflict)
+		updateTestAssertExit(t, err, sharederrors.ExitCodeConflict)
 		kit.assertNothingWritten(t)
 	})
 }
@@ -2023,11 +2026,11 @@ func TestCheckUpdateRollsBackWhenMonitorTrips(t *testing.T) {
 
 		result, err := kit.service(t).CheckUpdate(kit.ctx)
 
-		var rolledBack *apperrors.ErrUpdateRolledBack
+		var rolledBack *monitorerrors.ErrUpdateRolledBack
 		if !errors.As(err, &rolledBack) || rolledBack.Cause != models.UpdateCauseMonitorTrip || rolledBack.CandidateVersion != updateTestCandidateVersion {
 			t.Fatalf("expected ErrUpdateRolledBack of v2.0.0 for monitor_trip, got %v", err)
 		}
-		updateTestAssertExit(t, err, apperrors.ExitCodeCheckFailed)
+		updateTestAssertExit(t, err, sharederrors.ExitCodeCheckFailed)
 		if strings.Join(rolledBack.Reasons, "|") != "judge_drift: judge agreement fell to 0.71" {
 			t.Errorf("expected the reason <check>: <message>, got %v", rolledBack.Reasons)
 		}
@@ -2066,7 +2069,7 @@ func TestCheckUpdateRollsBackWhenMonitorTrips(t *testing.T) {
 
 		_, err := kit.service(t).CheckUpdate(kit.ctx)
 
-		var recoveryFailed *apperrors.ErrUpdateRecoveryFailed
+		var recoveryFailed *monitorerrors.ErrUpdateRecoveryFailed
 		if !errors.As(err, &recoveryFailed) || !errors.Is(err, restoreError) {
 			t.Fatalf("expected ErrUpdateRecoveryFailed keeping the cause, got %v", err)
 		}
@@ -2107,7 +2110,7 @@ func TestCheckUpdatePromotesOrRollsBack(t *testing.T) {
 
 		_, secondErr := kit.service(t).CheckUpdate(kit.ctx)
 
-		updateTestAssertExit(t, secondErr, apperrors.ExitCodeNotFound)
+		updateTestAssertExit(t, secondErr, sharederrors.ExitCodeNotFound)
 	})
 
 	t.Run("E34 monitors unknown, promote attempted", func(t *testing.T) {
@@ -2128,7 +2131,7 @@ func TestCheckUpdatePromotesOrRollsBack(t *testing.T) {
 		decision models.PromotionDecision
 		err      error
 	}{
-		{name: "E35 refused with ErrPromotionRefused", err: apperrors.NewErrPromotionRefused(updateTestCandidateVersion, []string{models.PromotionRuleMetricRegressed})},
+		{name: "E35 refused with ErrPromotionRefused", err: deployerrors.NewErrPromotionRefused(updateTestCandidateVersion, []string{models.PromotionRuleMetricRegressed})},
 		{name: "finder E44 Allowed false", decision: models.PromotionDecision{Allowed: false, Reasons: []models.PromotionReason{{Rule: models.PromotionRuleMetricRegressed}}}},
 	}
 	for _, refusal := range refusals {
@@ -2143,11 +2146,11 @@ func TestCheckUpdatePromotesOrRollsBack(t *testing.T) {
 
 			_, err := kit.service(t).CheckUpdate(kit.ctx)
 
-			var rolledBack *apperrors.ErrUpdateRolledBack
+			var rolledBack *monitorerrors.ErrUpdateRolledBack
 			if !errors.As(err, &rolledBack) || rolledBack.Cause != models.UpdateCausePromotionRefused || strings.Join(rolledBack.Reasons, ",") != models.PromotionRuleMetricRegressed {
 				t.Fatalf("expected a rollback for promotion_refused with reason metric_regressed, got %v", err)
 			}
-			updateTestAssertExit(t, err, apperrors.ExitCodeCheckFailed)
+			updateTestAssertExit(t, err, sharederrors.ExitCodeCheckFailed)
 			updateTestAssertRolledBack(t, kit, canaryRecord, livePointerBefore, models.UpdateStatusRolledBack, models.UpdateCausePromotionRefused)
 		})
 	}
@@ -2156,7 +2159,7 @@ func TestCheckUpdatePromotesOrRollsBack(t *testing.T) {
 		kit := newUpdateTestKit(t)
 		kit.runUpdateToCanary(t)
 		kit.setDeployment(t, models.DeploymentStatusLive, updateTestCanaryRuns)
-		promoteError := apperrors.NewErrSavingVersion("v2.0.0", testutil.ErrDiskFull)
+		promoteError := deployerrors.NewErrSavingVersion("v2.0.0", testutil.ErrDiskFull)
 		kit.versionService.promoteError = promoteError
 
 		_, err := kit.service(t).CheckUpdate(kit.ctx)
@@ -2190,7 +2193,7 @@ func TestAbortUpdateByStatus(t *testing.T) {
 
 		_, secondErr := kit.service(t).AbortUpdate(kit.ctx)
 
-		var noUpdate *apperrors.ErrNoUpdateInProgress
+		var noUpdate *monitorerrors.ErrNoUpdateInProgress
 		if !errors.As(secondErr, &noUpdate) {
 			t.Errorf("expected the second abort to find no update, got %v", secondErr)
 		}
@@ -2241,11 +2244,11 @@ func TestAbortUpdateByStatus(t *testing.T) {
 
 		_, err := kit.service(t).AbortUpdate(kit.ctx)
 
-		var recoveryFailed *apperrors.ErrUpdateRecoveryFailed
+		var recoveryFailed *monitorerrors.ErrUpdateRecoveryFailed
 		if !errors.As(err, &recoveryFailed) {
 			t.Fatalf("expected ErrUpdateRecoveryFailed, got %v", err)
 		}
-		updateTestAssertExit(t, err, apperrors.ExitCodeInternalError)
+		updateTestAssertExit(t, err, sharederrors.ExitCodeInternalError)
 		if kit.record(t, updateTestCurrentPath).Status != models.UpdateStatusRecoveryFailed {
 			t.Error("expected the record still recovery_failed")
 		}
@@ -2257,7 +2260,7 @@ func TestAbortUpdateByStatus(t *testing.T) {
 
 		_, err := kit.service(t).AbortUpdate(kit.ctx)
 
-		updateTestAssertExit(t, err, apperrors.ExitCodeNotFound)
+		updateTestAssertExit(t, err, sharederrors.ExitCodeNotFound)
 	})
 }
 
@@ -2275,7 +2278,7 @@ func TestRollbackAndAbortIgnoreCancellation(t *testing.T) {
 
 		_, err := kit.service(t).CheckUpdate(kit.ctx)
 
-		var rolledBack *apperrors.ErrUpdateRolledBack
+		var rolledBack *monitorerrors.ErrUpdateRolledBack
 		if !errors.As(err, &rolledBack) {
 			t.Fatalf("expected the rollback to finish despite the cancel, got %v", err)
 		}
@@ -2405,25 +2408,25 @@ func TestReinstallLiveVersionRefusesOrDoesNothing(t *testing.T) {
 			t.Helper()
 
 			kit.saveRecord(t, updateTestRecordWithStatus(kit, models.UpdateStatusCanary))
-		}, wantExitCode: apperrors.ExitCodeConflict},
+		}, wantExitCode: sharederrors.ExitCodeConflict},
 		{name: "no deployment", arrange: func(t *testing.T, kit *updateTestKit) {
 			t.Helper()
 			updateTestDelete(t, kit.forgeStore, "deploy/deployment.json")
-		}, wantExitCode: apperrors.ExitCodeNotFound},
+		}, wantExitCode: sharederrors.ExitCodeNotFound},
 		{name: "undeployed", arrange: func(t *testing.T, kit *updateTestKit) {
 			t.Helper()
 			kit.setDeployment(t, models.DeploymentStatusUndeployed, 0)
-		}, wantExitCode: apperrors.ExitCodeGateNotPassed},
+		}, wantExitCode: sharederrors.ExitCodeGateNotPassed},
 		{name: "E43 no live pointer", arrange: func(t *testing.T, kit *updateTestKit) {
 			t.Helper()
 			updateTestDelete(t, kit.forgeStore, "versions/live.json")
-		}, wantExitCode: apperrors.ExitCodeNotFound},
+		}, wantExitCode: sharederrors.ExitCodeNotFound},
 		{name: "spec.yaml edited by hand", arrange: func(t *testing.T, kit *updateTestKit) {
 			t.Helper()
 
 			kit.seedRolledBackVersion(t, "")
 			updateTestWrite(t, kit.forgeStore, models.DefaultSpecPath, string(testutil.SpecTestdata(t, updateTestCandidateSpecFile)))
-		}, wantExitCode: apperrors.ExitCodeConflict},
+		}, wantExitCode: sharederrors.ExitCodeConflict},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -2527,7 +2530,7 @@ func updateTestAssertReinstallOrder(t *testing.T, kit *updateTestKit) {
 // and an unreadable stored file fail before install with live untouched; a failing Deploy restores the baseline.
 func TestReinstallLiveVersionFailuresLeaveLiveUntouched(t *testing.T) {
 	readError := errors.New("versions/v1.1.0/spec.yaml unreadable")
-	verifyError := apperrors.NewErrVerificationBlocked(updateTestReportPath, []string{models.LayerL1})
+	verifyError := verifyerrors.NewErrVerificationBlocked(updateTestReportPath, []string{models.LayerL1})
 	beforeInstallCases := []struct {
 		name         string
 		metaSpecHash string
@@ -2541,7 +2544,7 @@ func TestReinstallLiveVersionFailuresLeaveLiveUntouched(t *testing.T) {
 				t.Helper()
 
 				updateTestAssertMismatch(t, err, "spec.yaml", "meta.json")
-				updateTestAssertExit(t, err, apperrors.ExitCodeConflict)
+				updateTestAssertExit(t, err, sharederrors.ExitCodeConflict)
 			},
 		},
 		{
@@ -2598,7 +2601,7 @@ func TestReinstallLiveVersionFailuresLeaveLiveUntouched(t *testing.T) {
 
 		_, err := kit.service(t).ReinstallLiveVersion(kit.ctx)
 
-		var installFailed *apperrors.ErrUpdateInstallFailed
+		var installFailed *monitorerrors.ErrUpdateInstallFailed
 		if !errors.As(err, &installFailed) || !errors.Is(err, deployError) {
 			t.Fatalf("expected ErrUpdateInstallFailed keeping the cause, got %v", err)
 		}
@@ -2618,42 +2621,42 @@ func TestUpdateErrorsHaveExitAndErrorCodes(t *testing.T) {
 		wantCode     string
 		wraps        bool
 	}{
-		{err: apperrors.NewErrUpdateInProgress(updateTestUpdateID, models.UpdateStatusShadowing), wantExitCode: apperrors.ExitCodeConflict, wantCode: "update_in_progress"},
-		{err: apperrors.NewErrNoUpdateInProgress(), wantExitCode: apperrors.ExitCodeNotFound, wantCode: "no_update_in_progress"},
-		{err: apperrors.NewErrUpdateNotInCanary(models.UpdateStatusShadowing), wantExitCode: apperrors.ExitCodeConflict, wantCode: "update_not_in_canary"},
-		{err: apperrors.NewErrUpdateNeedsLiveDeployment(models.DeploymentStatusCanary), wantExitCode: apperrors.ExitCodeGateNotPassed, wantCode: "update_needs_live_deployment"},
-		{err: apperrors.NewErrUpdateLiveMismatch("spec.yaml", "deployment", strings.Repeat("9f", 32), strings.Repeat("4d", 32)), wantExitCode: apperrors.ExitCodeConflict, wantCode: "update_live_mismatch"},
-		{err: apperrors.NewErrUpdateSourceMissing("state.json"), wantExitCode: apperrors.ExitCodeNotFound, wantCode: "update_source_missing"},
-		{err: apperrors.NewErrUpdateProposalInvalid([]string{"spec is missing"}), wantExitCode: apperrors.ExitCodeBlocked, wantCode: "update_proposal_invalid"},
-		{err: apperrors.NewErrUpdateNoChange(), wantExitCode: apperrors.ExitCodeConflict, wantCode: "update_no_change"},
-		{err: apperrors.NewErrUpdatePlanInvalid("bump none"), wantExitCode: apperrors.ExitCodeInternalError, wantCode: "update_plan_invalid"},
-		{err: apperrors.NewErrUpdateRegressionsFailed(2, 1, []string{"run-1"}), wantExitCode: apperrors.ExitCodeCheckFailed, wantCode: "update_regressions_failed"},
-		{err: apperrors.NewErrShadowRunInfrastructure("baseline", cause), wantExitCode: apperrors.ExitCodeDependencyUnavailable, wantCode: "shadow_run_infra_error", wraps: true},
-		{err: apperrors.NewErrShadowBaselineUnusable("fail"), wantExitCode: apperrors.ExitCodeBlocked, wantCode: "shadow_baseline_unusable"},
-		{err: apperrors.NewErrShadowRunFailed("fail", 2), wantExitCode: apperrors.ExitCodeCheckFailed, wantCode: "shadow_run_failed"},
-		{err: apperrors.NewErrUpdateNotAccepted(updateTestCandidateVersion), wantExitCode: apperrors.ExitCodeBlocked, wantCode: "update_not_accepted"},
-		{err: apperrors.NewErrUpdateInstallFailed("deploy", cause), wantExitCode: apperrors.ExitCodeInternalError, wantCode: "update_install_failed", wraps: true},
-		{err: apperrors.NewErrUpdateRecoveryFailed("deploy", cause), wantExitCode: apperrors.ExitCodeInternalError, wantCode: "update_recovery_failed", wraps: true},
-		{err: apperrors.NewErrUpdateDeploymentChanged(strings.Repeat("4d", 32), strings.Repeat("00", 32)), wantExitCode: apperrors.ExitCodeConflict, wantCode: "update_deployment_changed"},
-		{err: apperrors.NewErrUpdateRolledBack(updateTestCandidateVersion, models.UpdateCauseMonitorTrip, []string{"llm_cost: month to date 112% of budget"}), wantExitCode: apperrors.ExitCodeCheckFailed, wantCode: "update_rolled_back"},
-		{err: apperrors.NewErrUpdateCancelled(cause), wantExitCode: apperrors.ExitCodeCancelled, wantCode: "update_cancelled", wraps: true},
-		{err: apperrors.NewErrUpdateRecordCorrupt(updateTestCurrentPath, "unexpected end of JSON input"), wantExitCode: apperrors.ExitCodeInternalError, wantCode: "update_record_corrupt"},
-		{err: apperrors.NewErrUnsupportedUpdateRecordVersion(updateTestCurrentPath, 2), wantExitCode: apperrors.ExitCodeInternalError, wantCode: "update_record_version_unsupported"},
-		{err: apperrors.NewErrLoadingUpdate(cause), wantExitCode: apperrors.ExitCodeInternalError, wantCode: "update_load_failed", wraps: true},
-		{err: apperrors.NewErrSavingUpdate(cause), wantExitCode: apperrors.ExitCodeInternalError, wantCode: "update_save_failed", wraps: true},
-		{err: apperrors.NewErrUpdateMisconfigured("CoreAdapter"), wantExitCode: apperrors.ExitCodeInternalError, wantCode: "update_misconfigured"},
+		{err: monitorerrors.NewErrUpdateInProgress(updateTestUpdateID, models.UpdateStatusShadowing), wantExitCode: sharederrors.ExitCodeConflict, wantCode: "update_in_progress"},
+		{err: monitorerrors.NewErrNoUpdateInProgress(), wantExitCode: sharederrors.ExitCodeNotFound, wantCode: "no_update_in_progress"},
+		{err: monitorerrors.NewErrUpdateNotInCanary(models.UpdateStatusShadowing), wantExitCode: sharederrors.ExitCodeConflict, wantCode: "update_not_in_canary"},
+		{err: monitorerrors.NewErrUpdateNeedsLiveDeployment(models.DeploymentStatusCanary), wantExitCode: sharederrors.ExitCodeGateNotPassed, wantCode: "update_needs_live_deployment"},
+		{err: monitorerrors.NewErrUpdateLiveMismatch("spec.yaml", "deployment", strings.Repeat("9f", 32), strings.Repeat("4d", 32)), wantExitCode: sharederrors.ExitCodeConflict, wantCode: "update_live_mismatch"},
+		{err: monitorerrors.NewErrUpdateSourceMissing("state.json"), wantExitCode: sharederrors.ExitCodeNotFound, wantCode: "update_source_missing"},
+		{err: monitorerrors.NewErrUpdateProposalInvalid([]string{"spec is missing"}), wantExitCode: sharederrors.ExitCodeBlocked, wantCode: "update_proposal_invalid"},
+		{err: monitorerrors.NewErrUpdateNoChange(), wantExitCode: sharederrors.ExitCodeConflict, wantCode: "update_no_change"},
+		{err: monitorerrors.NewErrUpdatePlanInvalid("bump none"), wantExitCode: sharederrors.ExitCodeInternalError, wantCode: "update_plan_invalid"},
+		{err: monitorerrors.NewErrUpdateRegressionsFailed(2, 1, []string{"run-1"}), wantExitCode: sharederrors.ExitCodeCheckFailed, wantCode: "update_regressions_failed"},
+		{err: monitorerrors.NewErrShadowRunInfrastructure("baseline", cause), wantExitCode: sharederrors.ExitCodeDependencyUnavailable, wantCode: "shadow_run_infra_error", wraps: true},
+		{err: monitorerrors.NewErrShadowBaselineUnusable("fail"), wantExitCode: sharederrors.ExitCodeBlocked, wantCode: "shadow_baseline_unusable"},
+		{err: monitorerrors.NewErrShadowRunFailed("fail", 2), wantExitCode: sharederrors.ExitCodeCheckFailed, wantCode: "shadow_run_failed"},
+		{err: monitorerrors.NewErrUpdateNotAccepted(updateTestCandidateVersion), wantExitCode: sharederrors.ExitCodeBlocked, wantCode: "update_not_accepted"},
+		{err: monitorerrors.NewErrUpdateInstallFailed("deploy", cause), wantExitCode: sharederrors.ExitCodeInternalError, wantCode: "update_install_failed", wraps: true},
+		{err: monitorerrors.NewErrUpdateRecoveryFailed("deploy", cause), wantExitCode: sharederrors.ExitCodeInternalError, wantCode: "update_recovery_failed", wraps: true},
+		{err: monitorerrors.NewErrUpdateDeploymentChanged(strings.Repeat("4d", 32), strings.Repeat("00", 32)), wantExitCode: sharederrors.ExitCodeConflict, wantCode: "update_deployment_changed"},
+		{err: monitorerrors.NewErrUpdateRolledBack(updateTestCandidateVersion, models.UpdateCauseMonitorTrip, []string{"llm_cost: month to date 112% of budget"}), wantExitCode: sharederrors.ExitCodeCheckFailed, wantCode: "update_rolled_back"},
+		{err: monitorerrors.NewErrUpdateCancelled(cause), wantExitCode: sharederrors.ExitCodeCancelled, wantCode: "update_cancelled", wraps: true},
+		{err: monitorerrors.NewErrUpdateRecordCorrupt(updateTestCurrentPath, "unexpected end of JSON input"), wantExitCode: sharederrors.ExitCodeInternalError, wantCode: "update_record_corrupt"},
+		{err: monitorerrors.NewErrUnsupportedUpdateRecordVersion(updateTestCurrentPath, 2), wantExitCode: sharederrors.ExitCodeInternalError, wantCode: "update_record_version_unsupported"},
+		{err: monitorerrors.NewErrLoadingUpdate(cause), wantExitCode: sharederrors.ExitCodeInternalError, wantCode: "update_load_failed", wraps: true},
+		{err: monitorerrors.NewErrSavingUpdate(cause), wantExitCode: sharederrors.ExitCodeInternalError, wantCode: "update_save_failed", wraps: true},
+		{err: monitorerrors.NewErrUpdateMisconfigured("CoreAdapter"), wantExitCode: sharederrors.ExitCodeInternalError, wantCode: "update_misconfigured"},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.wantCode, func(t *testing.T) {
-			var coder apperrors.ErrorCoder
+			var coder sharederrors.ErrorCoder
 
 			ok := errors.As(testCase.err, &coder)
 
 			if !ok || coder.ErrorCode() != testCase.wantCode {
 				t.Errorf("expected error code %s, got %v", testCase.wantCode, testCase.err)
 			}
-			if apperrors.ExitCodeFor(testCase.err) != testCase.wantExitCode {
-				t.Errorf("expected exit %d, got %d", testCase.wantExitCode, apperrors.ExitCodeFor(testCase.err))
+			if sharederrors.ExitCodeFor(testCase.err) != testCase.wantExitCode {
+				t.Errorf("expected exit %d, got %d", testCase.wantExitCode, sharederrors.ExitCodeFor(testCase.err))
 			}
 			if testCase.wraps != errors.Is(testCase.err, cause) {
 				t.Errorf("expected wraps=%v for %v", testCase.wraps, testCase.err)
@@ -2666,10 +2669,10 @@ func TestUpdateErrorsHaveExitAndErrorCodes(t *testing.T) {
 
 	t.Run("messages", func(t *testing.T) {
 		messageCases := map[error][]string{
-			apperrors.NewErrUpdateInProgress(updateTestUpdateID, models.UpdateStatusShadowing):                                                              {updateTestUpdateID, "shadowing", "forge update --check", "forge update --abort"},
-			apperrors.NewErrUpdateRecoveryFailed("deploy", cause):                                                                                           {"NOT deployed", "forge update --abort"},
-			apperrors.NewErrUpdateRolledBack(updateTestCandidateVersion, models.UpdateCauseMonitorTrip, []string{"llm_cost: month to date 112% of budget"}): {"v2.0.0 was rolled back (monitor_trip)", "llm_cost: month to date 112% of budget"},
-			apperrors.NewErrUpdateLiveMismatch("spec.yaml", "deployment", strings.Repeat("9f", 32), strings.Repeat("4d", 32)):                               {"spec.yaml (9f9f9f9f9f9f)", "(4d4d4d4d4d4d)"},
+			monitorerrors.NewErrUpdateInProgress(updateTestUpdateID, models.UpdateStatusShadowing):                                                              {updateTestUpdateID, "shadowing", "forge update --check", "forge update --abort"},
+			monitorerrors.NewErrUpdateRecoveryFailed("deploy", cause):                                                                                           {"NOT deployed", "forge update --abort"},
+			monitorerrors.NewErrUpdateRolledBack(updateTestCandidateVersion, models.UpdateCauseMonitorTrip, []string{"llm_cost: month to date 112% of budget"}): {"v2.0.0 was rolled back (monitor_trip)", "llm_cost: month to date 112% of budget"},
+			monitorerrors.NewErrUpdateLiveMismatch("spec.yaml", "deployment", strings.Repeat("9f", 32), strings.Repeat("4d", 32)):                               {"spec.yaml (9f9f9f9f9f9f)", "(4d4d4d4d4d4d)"},
 		}
 		for err, wantParts := range messageCases {
 			for _, part := range wantParts {
@@ -2693,7 +2696,7 @@ func TestUpdateAfterFailedUpdateInstallsNoStaleFile(t *testing.T) {
 		"src/nodes/publish_linkedin/index.ts":         "rejected node",
 	}
 	candidateBuild.generatedFiles = rejectedFiles
-	kit.shadow.err = apperrors.NewErrShadowRunFailed("pass", 1)
+	kit.shadow.err = monitorerrors.NewErrShadowRunFailed("pass", 1)
 	if _, err := kit.runUpdate(t, UpdateRequest{Change: updateTestChange}); err == nil {
 		t.Fatal("expected the first update to fail at the shadow")
 	}
@@ -2726,11 +2729,11 @@ func TestUpdateWithoutPrompterNeedsNoQuestionToProceed(t *testing.T) {
 
 		_, err := kit.service(t).UpdateWithRequest(kit.ctx, UpdateRequest{Change: updateTestChange, TriggerKind: models.VersionTriggerMonitorAlert}, nil)
 
-		var notAccepted *apperrors.ErrUpdateNotAccepted
+		var notAccepted *monitorerrors.ErrUpdateNotAccepted
 		if !errors.As(err, &notAccepted) {
 			t.Fatalf("expected ErrUpdateNotAccepted, got %v", err)
 		}
-		updateTestAssertExit(t, err, apperrors.ExitCodeBlocked)
+		updateTestAssertExit(t, err, sharederrors.ExitCodeBlocked)
 		kit.assertFailedHistory(t, "update_not_accepted")
 		kit.assertNoCurrentFiles(t)
 		kit.assertLiveUnchanged(t, before)

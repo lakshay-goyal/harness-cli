@@ -7,7 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/deployerrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 )
 
@@ -32,7 +33,7 @@ func TestLogsCommandNeedsOneRunIDAndPrintsLog(t *testing.T) {
 
 		result := runCommandForTest(t, newLogsCommand(runQueryService), "", arguments...)
 
-		if result.ExitCode != apperrors.ExitCodeInvalidInput || len(runQueryService.loggedRunIDs) != 0 {
+		if result.ExitCode != sharederrors.ExitCodeInvalidInput || len(runQueryService.loggedRunIDs) != 0 {
 			t.Errorf("%d arguments: expected exit 2 before the service, got %d", len(arguments), result.ExitCode)
 		}
 	}
@@ -42,7 +43,7 @@ func TestLogsCommandNeedsOneRunIDAndPrintsLog(t *testing.T) {
 
 		result := runCommandForTest(t, newLogsCommand(runQueryService), "", deployCommandRunID)
 
-		if result.ExitCode != apperrors.ExitCodeSuccess {
+		if result.ExitCode != sharederrors.ExitCodeSuccess {
 			t.Fatalf("expected success, got %d (%q)", result.ExitCode, result.Stderr)
 		}
 		if !reflect.DeepEqual(runQueryService.loggedRunIDs, []string{deployCommandRunID}) {
@@ -78,11 +79,11 @@ func TestLogsCommandNeedsOneRunIDAndPrintsLog(t *testing.T) {
 	})
 
 	t.Run("unknown run", func(t *testing.T) {
-		runQueryService := &deployCommandFakeRunQueryService{err: apperrors.NewErrRunNotFound(deployCommandRunID)}
+		runQueryService := &deployCommandFakeRunQueryService{err: deployerrors.NewErrRunNotFound(deployCommandRunID)}
 
 		result := runCommandForTest(t, newLogsCommand(runQueryService), "", deployCommandRunID)
 
-		if result.ExitCode != apperrors.ExitCodeNotFound || result.Stdout != "" {
+		if result.ExitCode != sharederrors.ExitCodeNotFound || result.Stdout != "" {
 			t.Errorf("expected exit 3 and no stdout, got %d and %q", result.ExitCode, result.Stdout)
 		}
 	})

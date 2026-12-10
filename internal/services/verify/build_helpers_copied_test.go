@@ -15,7 +15,8 @@ import (
 	"testing/fstest"
 	"time"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/builderrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/assets"
 	"harness_cli/internal/models"
 	"harness_cli/internal/services/build"
@@ -284,7 +285,7 @@ func newRealTypeScriptTargetForTest(t *testing.T) build.CompileTarget {
 func typeScriptTargetExpectUnsupported(t *testing.T, err error, nodeIdentifier string, field string, reason string) {
 	t.Helper()
 
-	var unsupportedError *apperrors.ErrCompileSpecUnsupported
+	var unsupportedError *builderrors.ErrCompileSpecUnsupported
 	if !errors.As(err, &unsupportedError) {
 		t.Fatalf("expected ErrCompileSpecUnsupported, got %v", err)
 	}
@@ -297,8 +298,8 @@ func typeScriptTargetExpectUnsupported(t *testing.T, err error, nodeIdentifier s
 	if reason != "" && unsupportedError.Reason != reason {
 		t.Errorf("expected reason %q, got %q", reason, unsupportedError.Reason)
 	}
-	if apperrors.ExitCodeFor(err) != apperrors.ExitCodeInvalidInput {
-		t.Errorf("expected exit code %d, got %d", apperrors.ExitCodeInvalidInput, apperrors.ExitCodeFor(err))
+	if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeInvalidInput {
+		t.Errorf("expected exit code %d, got %d", sharederrors.ExitCodeInvalidInput, sharederrors.ExitCodeFor(err))
 	}
 }
 

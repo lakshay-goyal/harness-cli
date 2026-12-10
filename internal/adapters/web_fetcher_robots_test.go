@@ -9,7 +9,7 @@ import (
 	"testing"
 
 	"harness_cli/internal/adapters"
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/researcherrors"
 )
 
 // robotsForgeOverStarBody is the E24 robots.txt: a Forge group and a "*" group that disallows everything.
@@ -101,8 +101,8 @@ func TestFetchAppliesRobotsAndCachesItPerHost(t *testing.T) {
 		_, firstError := fetcher.Fetch(context.Background(), recordingServer.URL+"/public")
 		_, secondError := fetcher.Fetch(context.Background(), recordingServer.URL+"/public2")
 
-		if reason := webFetcherRefusalReason(t, refusedError); reason != apperrors.FetchRefusedRobotsDisallowed {
-			t.Errorf("expected reason %q, got %q", apperrors.FetchRefusedRobotsDisallowed, reason)
+		if reason := webFetcherRefusalReason(t, refusedError); reason != researcherrors.FetchRefusedRobotsDisallowed {
+			t.Errorf("expected reason %q, got %q", researcherrors.FetchRefusedRobotsDisallowed, reason)
 		}
 		if recordingServer.requestCount("/private/page") != 0 {
 			t.Error("expected the disallowed page never to be requested")
@@ -139,8 +139,8 @@ func TestFetchAppliesRobotsAndCachesItPerHost(t *testing.T) {
 		_, secondError := fetcher.Fetch(context.Background(), recordingServer.URL+"/two")
 
 		for _, err := range []error{firstError, secondError} {
-			if reason := webFetcherRefusalReason(t, err); reason != apperrors.FetchRefusedRobotsDisallowed {
-				t.Errorf("expected reason %q, got %q", apperrors.FetchRefusedRobotsDisallowed, reason)
+			if reason := webFetcherRefusalReason(t, err); reason != researcherrors.FetchRefusedRobotsDisallowed {
+				t.Errorf("expected reason %q, got %q", researcherrors.FetchRefusedRobotsDisallowed, reason)
 			}
 		}
 		if recordingServer.requestCount("/one")+recordingServer.requestCount("/two") != 0 {
@@ -162,7 +162,7 @@ func TestFetchAppliesRobotsAndCachesItPerHost(t *testing.T) {
 		if err == nil {
 			t.Fatal("expected an error when robots.txt cannot be reached")
 		}
-		var refusedError *apperrors.ErrPageFetchRefused
+		var refusedError *researcherrors.ErrPageFetchRefused
 		if errors.As(err, &refusedError) {
 			t.Fatalf("expected the raw network error, got ErrPageFetchRefused %v", err)
 		}
@@ -181,7 +181,7 @@ func TestFetchAppliesRobotsAndCachesItPerHost(t *testing.T) {
 		_, earlyError := fetcher.Fetch(context.Background(), recordingServer.URL+"/early")
 		_, lateError := fetcher.Fetch(context.Background(), recordingServer.URL+"/late")
 
-		if reason := webFetcherRefusalReason(t, earlyError); reason != apperrors.FetchRefusedRobotsDisallowed {
+		if reason := webFetcherRefusalReason(t, earlyError); reason != researcherrors.FetchRefusedRobotsDisallowed {
 			t.Errorf("expected /early disallowed, got %q", reason)
 		}
 		if lateError != nil {
@@ -204,7 +204,7 @@ func TestFetchAppliesRobotsAndCachesItPerHost(t *testing.T) {
 
 		_, err := fetcher.Fetch(context.Background(), recordingServer.URL+"/x")
 
-		if reason := webFetcherRefusalReason(t, err); reason != apperrors.FetchRefusedRobotsDisallowed {
+		if reason := webFetcherRefusalReason(t, err); reason != researcherrors.FetchRefusedRobotsDisallowed {
 			t.Errorf("expected the redirected robots rules to apply, got %q", reason)
 		}
 	})
@@ -217,8 +217,8 @@ func TestFetchAppliesRobotsAndCachesItPerHost(t *testing.T) {
 
 		_, err := fetcher.Fetch(context.Background(), recordingServer.URL+"/page")
 
-		if reason := webFetcherRefusalReason(t, err); reason != apperrors.FetchRefusedRobotsDisallowed {
-			t.Errorf("expected reason %q, got %q", apperrors.FetchRefusedRobotsDisallowed, reason)
+		if reason := webFetcherRefusalReason(t, err); reason != researcherrors.FetchRefusedRobotsDisallowed {
+			t.Errorf("expected reason %q, got %q", researcherrors.FetchRefusedRobotsDisallowed, reason)
 		}
 		if recordingServer.requestCount("/page") != 0 {
 			t.Error("expected the page never to be requested")

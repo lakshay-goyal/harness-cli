@@ -8,7 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/monitorerrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/services/monitor"
 	"harness_cli/internal/services/shared"
@@ -150,7 +151,7 @@ func TestUpdateCommandRejectsBadArgumentCombinations(t *testing.T) {
 
 			result := runCommandForTest(t, newUpdateCommand(updateService), "", arguments...)
 
-			if result.ExitCode != apperrors.ExitCodeInvalidInput {
+			if result.ExitCode != sharederrors.ExitCodeInvalidInput {
 				t.Fatalf("expected exit 2, got %d (stderr %q)", result.ExitCode, result.Stderr)
 			}
 			if !strings.Contains(result.Stderr, "invalid arguments") || result.Stdout != "" {
@@ -167,7 +168,7 @@ func TestUpdateCommandRejectsBadArgumentCombinations(t *testing.T) {
 
 		result := runCommandForTest(t, newUpdateCommand(updateService), "", "--trigger", "research_expiry", "--detail", "claims went stale", "--claims", "C7,C12", "research claims C7 and C12 changed")
 
-		if result.ExitCode != apperrors.ExitCodeSuccess {
+		if result.ExitCode != sharederrors.ExitCodeSuccess {
 			t.Fatalf("expected success, got exit %d and stderr %q", result.ExitCode, result.Stderr)
 		}
 		if len(updateService.updateRequests) != 1 {
@@ -187,7 +188,7 @@ func TestUpdateCommandRejectsBadArgumentCombinations(t *testing.T) {
 
 		result := runCommandForTest(t, newUpdateCommand(updateService), "", "also post to LinkedIn")
 
-		if result.ExitCode != apperrors.ExitCodeSuccess || len(updateService.updateRequests) != 1 {
+		if result.ExitCode != sharederrors.ExitCodeSuccess || len(updateService.updateRequests) != 1 {
 			t.Fatalf("expected one update, got exit %d and %+v", result.ExitCode, updateService.updateRequests)
 		}
 		request := updateService.updateRequests[0]
@@ -205,7 +206,7 @@ func TestUpdateCommandPrintsCanarySummaryAndJSON(t *testing.T) {
 
 		result := runCommandForTest(t, newUpdateCommand(updateService), "", "also post to LinkedIn")
 
-		if result.ExitCode != apperrors.ExitCodeSuccess {
+		if result.ExitCode != sharederrors.ExitCodeSuccess {
 			t.Fatalf("expected success, got exit %d and stderr %q", result.ExitCode, result.Stderr)
 		}
 		if result.Stdout != updateCommandCanaryOutput {
@@ -227,7 +228,7 @@ func TestUpdateCommandPrintsCanarySummaryAndJSON(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			result := runCommandForTest(t, newUpdateCommand(testCase.service), "", testCase.arguments...)
 
-			if result.ExitCode != apperrors.ExitCodeSuccess || result.Stdout != testCase.want {
+			if result.ExitCode != sharederrors.ExitCodeSuccess || result.Stdout != testCase.want {
 				t.Errorf("expected exit 0 and %q, got %d and %q (stderr %q)", testCase.want, result.ExitCode, result.Stdout, result.Stderr)
 			}
 		})
@@ -238,7 +239,7 @@ func TestUpdateCommandPrintsCanarySummaryAndJSON(t *testing.T) {
 
 		result := runCommandForTest(t, newUpdateCommand(updateService), "", "--check", "--json")
 
-		if result.ExitCode != apperrors.ExitCodeSuccess {
+		if result.ExitCode != sharederrors.ExitCodeSuccess {
 			t.Fatalf("expected success, got exit %d and stderr %q", result.ExitCode, result.Stderr)
 		}
 		object := updateCommandDecodeOneObject(t, result.Stdout)
@@ -260,7 +261,7 @@ func TestUpdateCommandPrintsCanarySummaryAndJSON(t *testing.T) {
 
 		result := runCommandForTest(t, newUpdateCommand(updateService), "yes\n", "also post to LinkedIn", "--json")
 
-		if result.ExitCode != apperrors.ExitCodeSuccess {
+		if result.ExitCode != sharederrors.ExitCodeSuccess {
 			t.Fatalf("expected success, got exit %d and stderr %q", result.ExitCode, result.Stderr)
 		}
 		object := updateCommandDecodeOneObject(t, result.Stdout)
@@ -282,7 +283,7 @@ func TestUpdateCommandPrintsRollbackBeforeError(t *testing.T) {
 	rolledBackResult := updateCommandResultWith(models.UpdateStatusRolledBack, 1)
 	rolledBackResult.Cause = models.UpdateCauseMonitorTrip
 	rolledBackResult.Reasons = []string{"llm_cost: month to date 112% of budget"}
-	rolledBackError := apperrors.NewErrUpdateRolledBack("v2.0.0", models.UpdateCauseMonitorTrip, rolledBackResult.Reasons)
+	rolledBackError := monitorerrors.NewErrUpdateRolledBack("v2.0.0", models.UpdateCauseMonitorTrip, rolledBackResult.Reasons)
 
 	t.Run("text", func(t *testing.T) {
 		updateService := &updateCommandFakeService{checkResult: rolledBackResult, checkError: rolledBackError}
@@ -293,7 +294,7 @@ func TestUpdateCommandPrintsRollbackBeforeError(t *testing.T) {
 		if result.Stdout != wantOutput {
 			t.Errorf("unexpected output %q, want %q", result.Stdout, wantOutput)
 		}
-		if result.ExitCode != apperrors.ExitCodeCheckFailed || result.Stderr != "Error: "+rolledBackError.Error()+"\n" {
+		if result.ExitCode != sharederrors.ExitCodeCheckFailed || result.Stderr != "Error: "+rolledBackError.Error()+"\n" {
 			t.Errorf("expected exit 6 and the error once, got %d and %q", result.ExitCode, result.Stderr)
 		}
 	})
@@ -307,7 +308,7 @@ func TestUpdateCommandPrintsRollbackBeforeError(t *testing.T) {
 		if object["status"] != "rolled_back" || object["cause"] != "monitor_trip" {
 			t.Errorf("expected the rolled back result, got %v", object)
 		}
-		if result.ExitCode != apperrors.ExitCodeCheckFailed || strings.Count(result.Stderr, "Error: ") != 1 {
+		if result.ExitCode != sharederrors.ExitCodeCheckFailed || strings.Count(result.Stderr, "Error: ") != 1 {
 			t.Errorf("expected exit 6 and the error once, got %d and %q", result.ExitCode, result.Stderr)
 		}
 	})
@@ -318,9 +319,9 @@ func TestUpdateCommandPrintsRollbackBeforeError(t *testing.T) {
 		service   *updateCommandFakeService
 		wantExit  int
 	}{
-		{name: "check with no update", arguments: []string{"--check"}, service: &updateCommandFakeService{checkError: apperrors.NewErrNoUpdateInProgress()}, wantExit: apperrors.ExitCodeNotFound},
-		{name: "check --json with no update", arguments: []string{"--check", "--json"}, service: &updateCommandFakeService{checkError: apperrors.NewErrNoUpdateInProgress()}, wantExit: apperrors.ExitCodeNotFound},
-		{name: "update --json refused", arguments: []string{"x", "--json"}, service: &updateCommandFakeService{updateError: apperrors.NewErrUpdateNeedsLiveDeployment(models.DeploymentStatusCanary)}, wantExit: apperrors.ExitCodeGateNotPassed},
+		{name: "check with no update", arguments: []string{"--check"}, service: &updateCommandFakeService{checkError: monitorerrors.NewErrNoUpdateInProgress()}, wantExit: sharederrors.ExitCodeNotFound},
+		{name: "check --json with no update", arguments: []string{"--check", "--json"}, service: &updateCommandFakeService{checkError: monitorerrors.NewErrNoUpdateInProgress()}, wantExit: sharederrors.ExitCodeNotFound},
+		{name: "update --json refused", arguments: []string{"x", "--json"}, service: &updateCommandFakeService{updateError: monitorerrors.NewErrUpdateNeedsLiveDeployment(models.DeploymentStatusCanary)}, wantExit: sharederrors.ExitCodeGateNotPassed},
 	}
 	for _, testCase := range otherErrors {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -352,7 +353,7 @@ func TestUpdateCommandReinstallPrintsResult(t *testing.T) {
 
 			result := runCommandForTest(t, newUpdateCommand(updateService), "", "--reinstall")
 
-			if result.ExitCode != apperrors.ExitCodeSuccess || result.Stdout != testCase.want {
+			if result.ExitCode != sharederrors.ExitCodeSuccess || result.Stdout != testCase.want {
 				t.Errorf("expected exit 0 and %q, got %d and %q (stderr %q)", testCase.want, result.ExitCode, result.Stdout, result.Stderr)
 			}
 			if strings.Join(updateService.calls, ",") != "reinstall" {
@@ -366,18 +367,18 @@ func TestUpdateCommandReinstallPrintsResult(t *testing.T) {
 
 		result := runCommandForTest(t, newUpdateCommand(updateService), "", "--reinstall", "x")
 
-		if result.ExitCode != apperrors.ExitCodeInvalidInput || !strings.Contains(result.Stderr, "invalid arguments") || len(updateService.calls) != 0 {
+		if result.ExitCode != sharederrors.ExitCodeInvalidInput || !strings.Contains(result.Stderr, "invalid arguments") || len(updateService.calls) != 0 {
 			t.Errorf("expected exit 2 field arguments before the service, got %d, %q and %v", result.ExitCode, result.Stderr, updateService.calls)
 		}
 	})
 
 	t.Run("E44 update after a rollback", func(t *testing.T) {
-		mismatch := apperrors.NewErrUpdateLiveMismatch("the deployment", "versions/v1.1.0/meta.json", strings.Repeat("9f", 32), strings.Repeat("4d", 32))
+		mismatch := monitorerrors.NewErrUpdateLiveMismatch("the deployment", "versions/v1.1.0/meta.json", strings.Repeat("9f", 32), strings.Repeat("4d", 32))
 		updateService := &updateCommandFakeService{updateError: mismatch}
 
 		result := runCommandForTest(t, newUpdateCommand(updateService), "", "x")
 
-		if result.ExitCode != apperrors.ExitCodeConflict || result.Stdout != "" || result.Stderr != "Error: "+mismatch.Error()+"\n" {
+		if result.ExitCode != sharederrors.ExitCodeConflict || result.Stdout != "" || result.Stderr != "Error: "+mismatch.Error()+"\n" {
 			t.Errorf("expected exit 4 and the mismatch error once, got %d, %q and %q", result.ExitCode, result.Stdout, result.Stderr)
 		}
 	})

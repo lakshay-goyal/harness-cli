@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
 )
 
 // T01 (R32): FORGE_NODE_COMMAND unset or empty means "node"; a set value is used as it is.
@@ -63,15 +63,15 @@ func TestLoadNodeConfigRejectsLineBreaksAndNul(t *testing.T) {
 
 			_, err := LoadNodeConfig()
 
-			var invalidInputError *apperrors.ErrInvalidInput
+			var invalidInputError *sharederrors.ErrInvalidInput
 			if !errors.As(err, &invalidInputError) {
 				t.Fatalf("expected ErrInvalidInput, got %v", err)
 			}
 			if invalidInputError.Field != NodeCommandEnvName {
 				t.Errorf("expected field %q, got %q", NodeCommandEnvName, invalidInputError.Field)
 			}
-			if apperrors.ExitCodeFor(err) != apperrors.ExitCodeInvalidInput {
-				t.Errorf("expected exit code %d, got %d", apperrors.ExitCodeInvalidInput, apperrors.ExitCodeFor(err))
+			if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeInvalidInput {
+				t.Errorf("expected exit code %d, got %d", sharederrors.ExitCodeInvalidInput, sharederrors.ExitCodeFor(err))
 			}
 		})
 	}

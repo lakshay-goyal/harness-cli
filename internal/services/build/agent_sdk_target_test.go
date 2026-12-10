@@ -12,7 +12,7 @@ import (
 	"testing"
 	"testing/fstest"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/builderrors"
 	"harness_cli/internal/assets"
 	"harness_cli/internal/models"
 	"harness_cli/internal/storage"
@@ -177,7 +177,7 @@ func TestNewAgentSDKTargetRejectsATemplateThatDoesNotParse(t *testing.T) {
 
 	_, err := NewAgentSDKTarget(templateFiles, typeScriptTargetFixedHash)
 
-	var renderingError *apperrors.ErrRenderingTemplate
+	var renderingError *builderrors.ErrRenderingTemplate
 	if !errors.As(err, &renderingError) {
 		t.Fatalf("expected ErrRenderingTemplate, got %v", err)
 	}
@@ -258,7 +258,7 @@ func TestAgentSDKTargetRefusesTwoTemplatesForOnePath(t *testing.T) {
 
 			_, err := target.Compile(newAgentSDKJobSearchSpec(), agentSDKJobSearchIntent(), outputStore)
 
-			var renderingError *apperrors.ErrRenderingTemplate
+			var renderingError *builderrors.ErrRenderingTemplate
 			if !errors.As(err, &renderingError) {
 				t.Fatalf("expected ErrRenderingTemplate, got %v", err)
 			}
@@ -274,7 +274,7 @@ func TestAgentSDKTargetRefusesTwoTemplatesForOnePath(t *testing.T) {
 func TestAgentSDKTargetRefusesATemplateSetWithoutTheProjectFolder(t *testing.T) {
 	_, err := NewAgentSDKTarget(fstest.MapFS{}, typeScriptTargetFixedHash)
 
-	var renderingError *apperrors.ErrRenderingTemplate
+	var renderingError *builderrors.ErrRenderingTemplate
 	if !errors.As(err, &renderingError) {
 		t.Fatalf("expected ErrRenderingTemplate, got %v", err)
 	}
@@ -287,7 +287,7 @@ func TestAgentSDKTargetReturnsWritingErrorWhenTheThirdWriteFails(t *testing.T) {
 
 	_, err := newAgentSDKRealTargetForTest(t).Compile(newAgentSDKJobSearchSpec(), agentSDKJobSearchIntent(), failingStore)
 
-	var writingError *apperrors.ErrWritingCompiledProject
+	var writingError *builderrors.ErrWritingCompiledProject
 	if !errors.As(err, &writingError) {
 		t.Fatalf("expected ErrWritingCompiledProject, got %v", err)
 	}

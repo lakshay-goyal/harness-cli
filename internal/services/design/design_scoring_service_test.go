@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 )
 
@@ -158,7 +158,7 @@ func TestNewDesignScoringServiceChecksWeights(t *testing.T) {
 			if service != nil {
 				t.Errorf("expected a nil service, got %v", service)
 			}
-			var invalidInputError *apperrors.ErrInvalidInput
+			var invalidInputError *sharederrors.ErrInvalidInput
 			if !errors.As(err, &invalidInputError) {
 				t.Fatalf("expected ErrInvalidInput, got %v", err)
 			}
@@ -193,7 +193,7 @@ func TestNewDesignScoringServiceReportsTheFirstNegativeAndSumsAboveOneHundred(t 
 		t.Run(testCase.name, func(t *testing.T) {
 			service, err := NewDesignScoringService(testCase.weights)
 
-			var invalidInputError *apperrors.ErrInvalidInput
+			var invalidInputError *sharederrors.ErrInvalidInput
 			if !errors.As(err, &invalidInputError) {
 				t.Fatalf("expected ErrInvalidInput, got %v", err)
 			}

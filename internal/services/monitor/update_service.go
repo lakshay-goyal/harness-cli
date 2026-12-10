@@ -14,7 +14,9 @@ import (
 	"time"
 
 	"harness_cli/internal/adapters"
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/deployerrors"
+	"harness_cli/internal/apperrors/monitorerrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/repositories"
 	"harness_cli/internal/requests"
@@ -179,7 +181,7 @@ type updateService struct {
 // NewUpdateService creates an UpdateService. A nil dependency is ErrUpdateMisconfigured naming the first one (R42).
 func NewUpdateService(dependencies UpdateDependencies) (UpdateService, error) {
 	if missing := firstMissingUpdateDependency(dependencies); missing != "" {
-		return nil, apperrors.NewErrUpdateMisconfigured(missing)
+		return nil, monitorerrors.NewErrUpdateMisconfigured(missing)
 	}
 	return &updateService{dependencies: dependencies}, nil
 }
@@ -499,13 +501,13 @@ func (service *updateService) loadCurrentUpdate() (*models.UpdateRecord, error) 
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
 	}
-	var exitCoder apperrors.ExitCoder
+	var exitCoder sharederrors.ExitCoder
 	if errors.As(err, &exitCoder) {
 		return nil, err
 	}
 	if err != nil {
 		service.dependencies.Logger.Error("could not read the update record", "error", err)
-		return nil, apperrors.NewErrLoadingUpdate(err)
+		return nil, monitorerrors.NewErrLoadingUpdate(err)
 	}
 	return record, nil
 }
@@ -517,7 +519,7 @@ func (service *updateService) loadRunningUpdate() (*models.UpdateRecord, error) 
 		return nil, err
 	}
 	if record == nil {
-		return nil, apperrors.NewErrNoUpdateInProgress()
+		return nil, monitorerrors.NewErrNoUpdateInProgress()
 	}
 	return record, nil
 }
@@ -527,7 +529,7 @@ func (service *updateService) loadRunningUpdate() (*models.UpdateRecord, error) 
 func (service *updateService) loadDeployment() (*models.Deployment, error) {
 	deployment, err := service.dependencies.DeploymentRepository.FindDeployment()
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil, apperrors.NewErrDeploymentNotFound(service.dependencies.DeploymentRepository.StorageLocation())
+		return nil, deployerrors.NewErrDeploymentNotFound(service.dependencies.DeploymentRepository.StorageLocation())
 	}
 	if err != nil {
 		return nil, err
@@ -543,7 +545,7 @@ func (service *updateService) loadLiveVersionMeta() (*models.WorkflowVersionMeta
 		return nil, err
 	}
 	if pointer == nil {
-		return nil, apperrors.NewErrNoLiveVersion()
+		return nil, deployerrors.NewErrNoLiveVersion()
 	}
 	return service.dependencies.VersionRepository.FindVersionMeta(pointer.LiveVersion)
 }
@@ -633,7 +635,7 @@ func (service *updateService) runStages(ctx context.Context, run *updateRun, sta
 // runStage checks for a cancel at the stage boundary (R31), saves the new status, logs the stage and runs it.
 func (service *updateService) runStage(ctx context.Context, run *updateRun, stage updateStage) error {
 	if ctx.Err() != nil {
-		return apperrors.NewErrUpdateCancelled(ctx.Err())
+		return monitorerrors.NewErrUpdateCancelled(ctx.Err())
 	}
 	if run.record.Status != stage.status {
 		run.record.Status = stage.status
@@ -655,7 +657,7 @@ func (service *updateService) saveRecord(record *models.UpdateRecord) error {
 	record.UpdatedAt = service.now()
 	if err := service.dependencies.WorkspaceRepository.SaveCurrentUpdate(record); err != nil {
 		service.dependencies.Logger.Error("could not save the update record", "update_id", record.UpdateID, "error", err)
-		return apperrors.NewErrSavingUpdate(err)
+		return monitorerrors.NewErrSavingUpdate(err)
 	}
 	return nil
 }
@@ -675,7 +677,7 @@ func (service *updateService) failUpdate(record *models.UpdateRecord, cause erro
 
 // updateErrorCodeOf returns the error's own code, or internal_error when it has none.
 func updateErrorCodeOf(err error) string {
-	var errorCoder apperrors.ErrorCoder
+	var errorCoder sharederrors.ErrorCoder
 	if errors.As(err, &errorCoder) {
 		return errorCoder.ErrorCode()
 	}
@@ -698,7 +700,7 @@ func (service *updateService) finishUpdate(record *models.UpdateRecord, status s
 	record.Status = status
 	if err := service.closeRecord(record); err != nil {
 		service.dependencies.Logger.Error("could not archive the update", "update_id", record.UpdateID, "error", err)
-		return apperrors.NewErrSavingUpdate(err)
+		return monitorerrors.NewErrSavingUpdate(err)
 	}
 	if auditKind == "" {
 		return nil
@@ -852,7 +854,7 @@ func (service *updateService) runArchitect(ctx context.Context, run *updateRun, 
 // and a repair that still has problems is ErrUpdateProposalInvalid with at most 20 of them (R12).
 func (service *updateService) repairProposal(ctx context.Context, run *updateRun, architect updateArchitect, sessionID string, problems []string) (*models.WorkflowSpec, error) {
 	if sessionID == "" {
-		return nil, apperrors.NewErrUpdateProposalInvalid(limitUpdateProblems(problems))
+		return nil, monitorerrors.NewErrUpdateProposalInvalid(limitUpdateProblems(problems))
 	}
 	repairResult, err := service.runArchitect(ctx, run, architect, buildUpdateRepairPrompt(problems), sessionID)
 	if err != nil {
@@ -860,7 +862,7 @@ func (service *updateService) repairProposal(ctx context.Context, run *updateRun
 	}
 	candidateSpec, repairProblems := checkUpdateProposal(repairResult, run.liveSpec.ID, run.candidate.SpecService)
 	if len(repairProblems) > 0 {
-		return nil, apperrors.NewErrUpdateProposalInvalid(limitUpdateProblems(repairProblems))
+		return nil, monitorerrors.NewErrUpdateProposalInvalid(limitUpdateProblems(repairProblems))
 	}
 	return candidateSpec, nil
 }
@@ -1123,7 +1125,7 @@ func countRegressions(run *updateRun) error {
 		return nil
 	}
 	run.record.FailedRegressionRunIDs = failedRunIDs
-	return apperrors.NewErrUpdateRegressionsFailed(run.record.RegressionsRun, run.record.RegressionsPassed, failedRunIDs)
+	return monitorerrors.NewErrUpdateRegressionsFailed(run.record.RegressionsRun, run.record.RegressionsPassed, failedRunIDs)
 }
 
 // --- Stage: shadow (R20) ---
@@ -1188,7 +1190,7 @@ func (service *updateService) probeCandidate(ctx context.Context, run *updateRun
 	}
 	// 2. Without a probe service the update fails closed (R31).
 	if service.dependencies.LiveProbeService == nil {
-		return apperrors.NewErrLiveProbeUnavailable()
+		return deployerrors.NewErrLiveProbeUnavailable()
 	}
 	// 3. Probe the candidate workspace; the record links back through the update id.
 	_, err := service.dependencies.LiveProbeService.ProbeWorkspace(ctx, models.LiveProbeTarget{
@@ -1229,14 +1231,14 @@ func (service *updateService) acceptCandidate(ctx context.Context, run *updateRu
 	}
 	// An automated caller (an S55 alert, an S65 stale claim) has no terminal, so nobody can accept the change.
 	if run.prompter == nil {
-		return apperrors.NewErrUpdateNotAccepted(run.record.CandidateVersion)
+		return monitorerrors.NewErrUpdateNotAccepted(run.record.CandidateVersion)
 	}
 	answer, err := run.prompter.Ask(updateAcceptQuestion(run.record))
 	if err != nil {
 		return err
 	}
 	if !isConfirmYes(answer) {
-		return apperrors.NewErrUpdateNotAccepted(run.record.CandidateVersion)
+		return monitorerrors.NewErrUpdateNotAccepted(run.record.CandidateVersion)
 	}
 	return service.recordSimulateGate(run, models.GateDeciderUser, "")
 }
@@ -1278,7 +1280,7 @@ func (service *updateService) installCandidate(ctx context.Context, run *updateR
 	// A cancel during the last stage (for example while the accept question waits) still stops the update before
 	// live is touched: this is the last stage boundary (R31).
 	if ctx.Err() != nil {
-		return nil, service.failUpdate(run.record, apperrors.NewErrUpdateCancelled(ctx.Err()))
+		return nil, service.failUpdate(run.record, monitorerrors.NewErrUpdateCancelled(ctx.Err()))
 	}
 	installContext := context.WithoutCancel(ctx)
 	run.record.Status = models.UpdateStatusInstalling
@@ -1287,7 +1289,7 @@ func (service *updateService) installCandidate(ctx context.Context, run *updateR
 	}
 	service.logStage(run.record, updateStageInstall)
 	if _, err := service.dependencies.DeployService.Undeploy(installContext); err != nil {
-		return nil, service.failUpdate(run.record, apperrors.NewErrUpdateInstallFailed(updateStepUndeploy, err))
+		return nil, service.failUpdate(run.record, monitorerrors.NewErrUpdateInstallFailed(updateStepUndeploy, err))
 	}
 	candidateNodeIDs, liveNodeIDs := specNodeIDs(run.candidateSpec), specNodeIDs(run.liveSpec)
 	if err := service.dependencies.WorkspaceRepository.InstallIntoLive(run.record.Candidate, candidateNodeIDs, liveNodeIDs, run.record.ReportPath); err != nil {
@@ -1326,7 +1328,7 @@ func (service *updateService) recoverLive(ctx context.Context, run *updateRun, s
 	if err := service.restoreBaseline(ctx, run.record, specNodeIDs(run.liveSpec), specNodeIDs(run.candidateSpec)); err != nil {
 		return err
 	}
-	return service.failUpdate(run.record, apperrors.NewErrUpdateInstallFailed(step, cause))
+	return service.failUpdate(run.record, monitorerrors.NewErrUpdateInstallFailed(step, cause))
 }
 
 // restoreBaseline mirrors the baseline into the live folders (deleting the candidate's extra node folders) and
@@ -1344,7 +1346,7 @@ func (service *updateService) restoreBaseline(ctx context.Context, record *model
 // markRecoveryFailed saves status recovery_failed, keeps both workspaces for --abort, logs at Error and returns
 // ErrUpdateRecoveryFailed (R29). A failed save is logged by saveRecord; the recovery error matters more.
 func (service *updateService) markRecoveryFailed(record *models.UpdateRecord, step string, cause error) error {
-	recoveryError := apperrors.NewErrUpdateRecoveryFailed(step, cause)
+	recoveryError := monitorerrors.NewErrUpdateRecoveryFailed(step, cause)
 	record.Status = models.UpdateStatusRecoveryFailed
 	record.ErrorCode = updateErrorCodeOf(recoveryError)
 	service.dependencies.Logger.Error("update recovery failed; the live workflow is not deployed", "update_id", record.UpdateID, "step", step, "error", cause)
@@ -1371,7 +1373,7 @@ func (service *updateService) startCanary(run *updateRun, deployment *models.Dep
 // error comes back unchanged. An unknown check neither trips nor blocks (D15).
 func (service *updateService) trippedMonitorReasons(ctx context.Context) ([]string, error) {
 	report, err := service.dependencies.MonitorService.CheckMonitors(ctx)
-	var trippedError *apperrors.ErrMonitorTripped
+	var trippedError *monitorerrors.ErrMonitorTripped
 	if err != nil && !errors.As(err, &trippedError) {
 		return nil, err
 	}
@@ -1397,7 +1399,7 @@ func (service *updateService) promoteCandidate(record *models.UpdateRecord, depl
 			MonitorTripped:        false,
 		},
 	})
-	var refusedError *apperrors.ErrPromotionRefused
+	var refusedError *deployerrors.ErrPromotionRefused
 	if errors.As(err, &refusedError) {
 		return refusedError.Rules, true, nil
 	}
@@ -1443,7 +1445,7 @@ func (service *updateService) rollBackCanary(ctx context.Context, record *models
 	if cause == models.UpdateCauseUser {
 		return result, nil
 	}
-	return result, apperrors.NewErrUpdateRolledBack(record.CandidateVersion, cause, reasons)
+	return result, monitorerrors.NewErrUpdateRolledBack(record.CandidateVersion, cause, reasons)
 }
 
 // workspaceNodeIDs reads the node ids of the baseline and the candidate spec from their workspaces.
@@ -1521,7 +1523,7 @@ func (service *updateService) restoreLiveVersionFiles(ctx context.Context, run *
 	}
 	if candidateSpecHash != run.versionMeta.SpecHash {
 		storedSpecPath := "versions/" + run.versionMeta.Version + "/" + models.DefaultSpecPath
-		return apperrors.NewErrUpdateLiveMismatch(storedSpecPath, "meta.json", candidateSpecHash, run.versionMeta.SpecHash)
+		return monitorerrors.NewErrUpdateLiveMismatch(storedSpecPath, "meta.json", candidateSpecHash, run.versionMeta.SpecHash)
 	}
 	run.candidateSpec = candidateSpec
 	addCandidateNodeIDs(run)

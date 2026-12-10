@@ -6,7 +6,7 @@ import (
 	"strings"
 	"syscall"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/researcherrors"
 )
 
 // The only schemes, ports and networks the web fetcher uses (spec S31 R01, §4.3).
@@ -65,19 +65,19 @@ func isLinkLocalOrMulticast(address netip.Addr) bool {
 func checkPageURL(pageURL string, allowLoopbackForTests bool) (*url.URL, error) {
 	parsedURL, err := url.Parse(pageURL)
 	if err != nil {
-		return nil, apperrors.NewErrPageFetchRefused(pageURL, apperrors.FetchRefusedUnsupportedURL, "unparsable")
+		return nil, researcherrors.NewErrPageFetchRefused(pageURL, researcherrors.FetchRefusedUnsupportedURL, "unparsable")
 	}
 	if parsedURL.Scheme != schemeHTTP && parsedURL.Scheme != schemeHTTPS {
-		return nil, apperrors.NewErrPageFetchRefused(pageURL, apperrors.FetchRefusedUnsupportedURL, "scheme")
+		return nil, researcherrors.NewErrPageFetchRefused(pageURL, researcherrors.FetchRefusedUnsupportedURL, "scheme")
 	}
 	if strings.TrimSpace(parsedURL.Hostname()) == "" {
-		return nil, apperrors.NewErrPageFetchRefused(pageURL, apperrors.FetchRefusedUnsupportedURL, "host")
+		return nil, researcherrors.NewErrPageFetchRefused(pageURL, researcherrors.FetchRefusedUnsupportedURL, "host")
 	}
 	if parsedURL.User != nil {
-		return nil, apperrors.NewErrPageFetchRefused(pageURL, apperrors.FetchRefusedUnsupportedURL, "user info")
+		return nil, researcherrors.NewErrPageFetchRefused(pageURL, researcherrors.FetchRefusedUnsupportedURL, "user info")
 	}
 	if !allowLoopbackForTests && !isDefaultWebPort(parsedURL.Port()) {
-		return nil, apperrors.NewErrPageFetchRefused(pageURL, apperrors.FetchRefusedUnsupportedURL, unsupportedPort)
+		return nil, researcherrors.NewErrPageFetchRefused(pageURL, researcherrors.FetchRefusedUnsupportedURL, unsupportedPort)
 	}
 	return parsedURL, nil
 }
@@ -102,22 +102,22 @@ func (guard dialGuard) control(network string, address string, connection syscal
 // The returned refusal names the dialled address; the fetcher swaps in the page URL.
 func checkDialAddress(network string, address string, allowLoopbackForTests bool) error {
 	if network != networkTCPv4 && network != networkTCPv6 {
-		return apperrors.NewErrPageFetchRefused(address, apperrors.FetchRefusedBlockedAddress, network)
+		return researcherrors.NewErrPageFetchRefused(address, researcherrors.FetchRefusedBlockedAddress, network)
 	}
 	addressAndPort, err := netip.ParseAddrPort(address)
 	if err != nil {
-		return apperrors.NewErrPageFetchRefused(address, apperrors.FetchRefusedBlockedAddress, unknownAddress)
+		return researcherrors.NewErrPageFetchRefused(address, researcherrors.FetchRefusedBlockedAddress, unknownAddress)
 	}
 	dialledAddress := addressAndPort.Addr().Unmap()
 	if allowLoopbackForTests && dialledAddress.IsLoopback() {
 		return nil
 	}
 	if !IsPublicAddress(dialledAddress) {
-		return apperrors.NewErrPageFetchRefused(address, apperrors.FetchRefusedBlockedAddress, dialledAddress.String())
+		return researcherrors.NewErrPageFetchRefused(address, researcherrors.FetchRefusedBlockedAddress, dialledAddress.String())
 	}
 	port := addressAndPort.Port()
 	if !allowLoopbackForTests && port != portNumberHTTP && port != portNumberHTTPS {
-		return apperrors.NewErrPageFetchRefused(address, apperrors.FetchRefusedBlockedAddress, unsupportedPort)
+		return researcherrors.NewErrPageFetchRefused(address, researcherrors.FetchRefusedBlockedAddress, unsupportedPort)
 	}
 	return nil
 }

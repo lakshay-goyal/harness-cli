@@ -1,7 +1,7 @@
 package design
 
 import (
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/designerrors"
 	"harness_cli/internal/models"
 )
 
@@ -12,7 +12,7 @@ func (service *dataHandlingSummaryService) guardVariantSpecUnchanged(letter stri
 		return "", err
 	}
 	if currentHash != variantRecord.SpecHash {
-		return "", apperrors.NewErrVariantChanged(letter, service.variantRepository.VariantSpecPath(letter))
+		return "", designerrors.NewErrVariantChanged(letter, service.variantRepository.VariantSpecPath(letter))
 	}
 	return currentHash, nil
 }
@@ -22,7 +22,7 @@ func guardRecordMatchesSpec(record *models.DataHandlingRecord, currentSpecHash s
 	if record.SpecHash == currentSpecHash {
 		return nil
 	}
-	return apperrors.NewErrDataHandlingStale(record.SpecHash, currentSpecHash)
+	return designerrors.NewErrDataHandlingStale(record.SpecHash, currentSpecHash)
 }
 
 // guardDeclared refuses a variant that has nodes sending data out without a declared host (R14, fail closed).
@@ -30,7 +30,7 @@ func guardDeclared(record models.DataHandlingRecord) error {
 	if len(record.Summary.UndeclaredNodeIDs) == 0 {
 		return nil
 	}
-	return apperrors.NewErrDataHandlingUndeclared(record.Variant, record.Summary.UndeclaredNodeIDs)
+	return designerrors.NewErrDataHandlingUndeclared(record.Variant, record.Summary.UndeclaredNodeIDs)
 }
 
 // isVariantLetter reports whether the text is one of the three design variant letters.

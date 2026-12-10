@@ -6,7 +6,8 @@ import (
 	"testing"
 	"unicode/utf8"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/deployerrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 )
 
@@ -346,11 +347,11 @@ func liveProbeCheckReportsThroughProbeLive(t *testing.T) {
 
 			record, err := fixture.probeLive(t, testCase.nodeIDs...)
 
-			var runError *apperrors.ErrLiveProbeRunFailed
+			var runError *deployerrors.ErrLiveProbeRunFailed
 			if !errors.As(err, &runError) || runError.Reason != testCase.wantReason {
 				t.Fatalf("expected ErrLiveProbeRunFailed %s, got %v", testCase.wantReason, err)
 			}
-			liveProbeRequireExit(t, err, apperrors.ExitCodeDependencyUnavailable)
+			liveProbeRequireExit(t, err, sharederrors.ExitCodeDependencyUnavailable)
 			if runError.ErrorCode() != "live_probe_run_failed" {
 				t.Errorf("expected live_probe_run_failed, got %s", runError.ErrorCode())
 			}
@@ -379,7 +380,7 @@ func liveProbeCheckReportsThroughProbeLive(t *testing.T) {
 
 		_, err := fixture.probeLive(t)
 
-		var runError *apperrors.ErrLiveProbeRunFailed
+		var runError *deployerrors.ErrLiveProbeRunFailed
 		if !errors.As(err, &runError) {
 			t.Fatalf("expected ErrLiveProbeRunFailed, got %v", err)
 		}
@@ -395,7 +396,7 @@ func liveProbeCheckReportsThroughProbeLive(t *testing.T) {
 
 		record, err := fixture.probeLive(t)
 
-		var failedError *apperrors.ErrLiveProbeFailed
+		var failedError *deployerrors.ErrLiveProbeFailed
 		if !errors.As(err, &failedError) || record == nil {
 			t.Errorf("expected the record and ErrLiveProbeFailed, got %+v and %v", record, err)
 		}

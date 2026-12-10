@@ -10,7 +10,8 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/deployerrors"
+	"harness_cli/internal/apperrors/sharederrors"
 )
 
 // schedulerCommandTimeout bounds every crontab and launchctl call; both answer at once on a healthy machine.
@@ -60,7 +61,7 @@ type Deployer interface {
 }
 
 // ErrManagedBlockBroken means the crontab holds a forge block without its matching marker, or twice.
-var ErrManagedBlockBroken = apperrors.ErrManagedBlockBroken
+var ErrManagedBlockBroken = deployerrors.ErrManagedBlockBroken
 
 // SchedulerProgramError is a scheduler program that ran and failed.
 type SchedulerProgramError struct {
@@ -83,7 +84,7 @@ func CheckSchedulerEntry(entry SchedulerEntry) error {
 	textsToCheck = append(textsToCheck, entry.Environment...)
 	for _, text := range textsToCheck {
 		if strings.ContainsAny(text, schedulerForbiddenCharacters) {
-			return apperrors.NewErrInvalidInput("path", schedulerControlCharacterReason)
+			return sharederrors.NewErrInvalidInput("path", schedulerControlCharacterReason)
 		}
 	}
 	return nil

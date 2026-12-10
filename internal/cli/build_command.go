@@ -7,7 +7,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/dtos"
 	"harness_cli/internal/mappers"
 	"harness_cli/internal/models"
@@ -55,7 +55,7 @@ func requireNoBuildArguments(command *cobra.Command, arguments []string) error {
 	if len(arguments) == 0 {
 		return nil
 	}
-	return apperrors.NewErrInvalidInput("arguments", "forge build takes no arguments")
+	return sharederrors.NewErrInvalidInput("arguments", "forge build takes no arguments")
 }
 
 // printBuildResult prints the DTO as JSON or as the §4.6 table.

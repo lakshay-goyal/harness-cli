@@ -10,7 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/intakeerrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/assets"
 	"harness_cli/internal/models"
 	"harness_cli/internal/requests"
@@ -70,11 +71,11 @@ func TestRunIntakeWithoutProjectReturnsProjectNotFound(t *testing.T) {
 
 	intent, err := harness.runIntake(intakeTestRequest())
 
-	var notFoundError *apperrors.ErrProjectNotFound
+	var notFoundError *sharederrors.ErrProjectNotFound
 	if !errors.As(err, &notFoundError) {
 		t.Fatalf("expected ErrProjectNotFound, got %v", err)
 	}
-	requireExitCode(t, err, apperrors.ExitCodeNotFound)
+	requireExitCode(t, err, sharederrors.ExitCodeNotFound)
 	if intent != nil {
 		t.Errorf("expected no intent, got %+v", intent)
 	}
@@ -95,11 +96,11 @@ func TestRunIntakeWithSignedIntentReturnsAlreadySigned(t *testing.T) {
 
 	_, err := harness.runIntake(intakeTestRequest())
 
-	var alreadySignedError *apperrors.ErrIntentAlreadySigned
+	var alreadySignedError *intakeerrors.ErrIntentAlreadySigned
 	if !errors.As(err, &alreadySignedError) {
 		t.Fatalf("expected ErrIntentAlreadySigned, got %v", err)
 	}
-	requireExitCode(t, err, apperrors.ExitCodeConflict)
+	requireExitCode(t, err, sharederrors.ExitCodeConflict)
 	if alreadySignedError.Location != harness.intentRepository.StorageLocation() {
 		t.Errorf("expected location %q, got %q", harness.intentRepository.StorageLocation(), alreadySignedError.Location)
 	}
@@ -125,11 +126,11 @@ func TestRunIntakeRefusedGoalBlocksPhaseAndAsksNothing(t *testing.T) {
 		if !errors.Is(err, refusal) {
 			t.Fatalf("expected the refusal error unchanged, got %v", err)
 		}
-		var refusedError *apperrors.ErrRequestRefused
+		var refusedError *sharederrors.ErrRequestRefused
 		if !errors.As(err, &refusedError) {
 			t.Fatalf("expected ErrRequestRefused, got %v", err)
 		}
-		requireExitCode(t, err, apperrors.ExitCodePolicyRefused)
+		requireExitCode(t, err, sharederrors.ExitCodePolicyRefused)
 		intakeRecord := loadStoredState(t, harness.memoryStore).Phases[models.PhaseIntake]
 		if intakeRecord.Status != models.PhaseStatusBlocked || intakeRecord.BlockedReason != intakeTestBlockedReason {
 			t.Errorf("expected intake blocked with %q, got %q %q", intakeTestBlockedReason, intakeRecord.Status, intakeRecord.BlockedReason)
@@ -171,8 +172,8 @@ func TestRunIntakeClassifierFailureStopsBeforeAnyQuestion(t *testing.T) {
 		classifyError    error
 		expectedExitCode int
 	}{
-		{name: "classifier failed", classifyError: apperrors.NewErrPolicyClassifierFailed("core_error", errors.New("upstream down")), expectedExitCode: apperrors.ExitCodeDependencyUnavailable},
-		{name: "check cancelled", classifyError: apperrors.NewErrPolicyCheckCancelled(context.Canceled), expectedExitCode: apperrors.ExitCodeCancelled},
+		{name: "classifier failed", classifyError: sharederrors.NewErrPolicyClassifierFailed("core_error", errors.New("upstream down")), expectedExitCode: sharederrors.ExitCodeDependencyUnavailable},
+		{name: "check cancelled", classifyError: sharederrors.NewErrPolicyCheckCancelled(context.Canceled), expectedExitCode: sharederrors.ExitCodeCancelled},
 	}
 
 	for _, testCase := range testCases {
@@ -228,7 +229,7 @@ func TestRunIntakeMatchedRecipeIsPinnedAndRecorded(t *testing.T) {
 func TestRunIntakeRecipeLockConflictReturnsConflict(t *testing.T) {
 	harness := newTestIntakeService(t, intakeTestOptions{})
 	harness.recipes.recipe = intakeTestRecipe()
-	lockConflict := apperrors.NewErrRecipeLockConflict(intakeTestRecipeID, "v1.0.0", strings.Repeat("a", 64), intakeTestRecipeVersion)
+	lockConflict := intakeerrors.NewErrRecipeLockConflict(intakeTestRecipeID, "v1.0.0", strings.Repeat("a", 64), intakeTestRecipeVersion)
 	harness.recipes.pinError = lockConflict
 
 	_, err := harness.runIntake(intakeTestRequest())
@@ -236,7 +237,7 @@ func TestRunIntakeRecipeLockConflictReturnsConflict(t *testing.T) {
 	if !errors.Is(err, lockConflict) {
 		t.Fatalf("expected the lock conflict unchanged, got %v", err)
 	}
-	requireExitCode(t, err, apperrors.ExitCodeConflict)
+	requireExitCode(t, err, sharederrors.ExitCodeConflict)
 	if len(harness.prompter.asked) != 0 {
 		t.Errorf("expected no question, asked %v", harness.prompter.askedSlots())
 	}
@@ -253,11 +254,11 @@ func TestRunIntakeCancelledContextSavesNothing(t *testing.T) {
 
 	_, err := harness.service.RunIntake(ctx, intakeTestRequest(), harness.prompter)
 
-	var cancelledError *apperrors.ErrIntakeCancelled
+	var cancelledError *intakeerrors.ErrIntakeCancelled
 	if !errors.As(err, &cancelledError) {
 		t.Fatalf("expected ErrIntakeCancelled, got %v", err)
 	}
-	requireExitCode(t, err, apperrors.ExitCodeCancelled)
+	requireExitCode(t, err, sharederrors.ExitCodeCancelled)
 	harness.requireNoIntentFile(t)
 	if status := harness.intakeStatus(t); status != models.PhaseStatusRunning {
 		t.Errorf("expected intake running, got %q", status)
@@ -272,11 +273,11 @@ func TestRunIntakeSaveFailureReturnsSavingIntent(t *testing.T) {
 
 	_, err := harness.runIntake(intakeTestRequest())
 
-	var savingError *apperrors.ErrSavingIntent
+	var savingError *intakeerrors.ErrSavingIntent
 	if !errors.As(err, &savingError) {
 		t.Fatalf("expected ErrSavingIntent, got %v", err)
 	}
-	requireExitCode(t, err, apperrors.ExitCodeInternalError)
+	requireExitCode(t, err, sharederrors.ExitCodeInternalError)
 	if !strings.Contains(harness.logOutput.String(), "saving intent failed") || !strings.Contains(harness.logOutput.String(), "level=ERROR") {
 		t.Errorf("expected an Error log \"saving intent failed\", got %q", harness.logOutput.String())
 	}
@@ -322,18 +323,18 @@ func TestNewIntakeRunIDHasTheContractFormat(t *testing.T) {
 
 	utcRunID, utcError := newIntakeRunID(testutil.FixedTime)
 	zonedRunID, zonedError := newIntakeRunID(berlinTime)
-	internalError := apperrors.NewErrIntakeInternal("run_id", errors.New("no entropy"))
+	internalError := intakeerrors.NewErrIntakeInternal("run_id", errors.New("no entropy"))
 
 	requireNoError(t, utcError, "newIntakeRunID")
 	requireNoError(t, zonedError, "newIntakeRunID in another zone")
 	if !runIDPattern.MatchString(utcRunID) || !runIDPattern.MatchString(zonedRunID) {
 		t.Errorf("expected run ids matching %s, got %q and %q", intakeTestRunIDPattern, utcRunID, zonedRunID)
 	}
-	var intakeInternal *apperrors.ErrIntakeInternal
+	var intakeInternal *intakeerrors.ErrIntakeInternal
 	if !errors.As(internalError, &intakeInternal) || intakeInternal.Reason != "run_id" {
 		t.Fatalf("expected ErrIntakeInternal reason run_id, got %v", internalError)
 	}
-	requireExitCode(t, internalError, apperrors.ExitCodeInternalError)
+	requireExitCode(t, internalError, sharederrors.ExitCodeInternalError)
 	if internalError.Error() != "the intake failed (run_id): no entropy" {
 		t.Errorf("unexpected message %q", internalError.Error())
 	}
@@ -410,11 +411,11 @@ func TestRunIntakeWithUnreadableIntentStopsBeforeAnyChange(t *testing.T) {
 
 	_, err := harness.runIntake(intakeTestRequest())
 
-	var loadingError *apperrors.ErrLoadingIntent
+	var loadingError *intakeerrors.ErrLoadingIntent
 	if !errors.As(err, &loadingError) {
 		t.Fatalf("expected ErrLoadingIntent, got %v", err)
 	}
-	requireExitCode(t, err, apperrors.ExitCodeInternalError)
+	requireExitCode(t, err, sharederrors.ExitCodeInternalError)
 	if status := harness.intakeStatus(t); status != models.PhaseStatusPending {
 		t.Errorf("expected intake still pending, got %q", status)
 	}

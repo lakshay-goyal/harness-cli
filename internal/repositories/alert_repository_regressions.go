@@ -7,7 +7,7 @@ import (
 	"sort"
 	"strings"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/monitorerrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/storage"
 )
@@ -69,10 +69,10 @@ func (repository *regressionFixtureRepository) FindRegressionFixture(runID strin
 
 	var fixture models.RegressionFixture
 	if err := json.Unmarshal(data, &fixture); err != nil {
-		return nil, apperrors.NewErrRegressionFixtureCorrupt(runID, err.Error())
+		return nil, monitorerrors.NewErrRegressionFixtureCorrupt(runID, err.Error())
 	}
 	if fixture.SchemaVersion != models.CurrentRegressionFixtureSchemaVersion {
-		return nil, apperrors.NewErrRegressionFixtureCorrupt(runID, regressionFixtureVersionUnknownReason)
+		return nil, monitorerrors.NewErrRegressionFixtureCorrupt(runID, regressionFixtureVersionUnknownReason)
 	}
 	return &fixture, nil
 }

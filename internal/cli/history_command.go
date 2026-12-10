@@ -6,7 +6,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/services/deploy"
 )
@@ -33,7 +33,7 @@ func newHistoryCommand(versionService deploy.VersionService) *cobra.Command {
 		RunE: func(command *cobra.Command, arguments []string) error {
 			// 1. forge history takes no positional arguments.
 			if len(arguments) > 0 {
-				return apperrors.NewErrInvalidInput("arguments", "forge history takes no arguments")
+				return sharederrors.NewErrInvalidInput("arguments", "forge history takes no arguments")
 			}
 
 			// 2. Call the service.

@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 )
 
@@ -109,7 +109,7 @@ func TestRequireSecretReferenceRejectsLiteralWithoutEchoingIt(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected an error for a literal value")
 	}
-	var invalidInputError *apperrors.ErrInvalidInput
+	var invalidInputError *sharederrors.ErrInvalidInput
 	if !errors.As(err, &invalidInputError) {
 		t.Fatalf("expected ErrInvalidInput, got %T", err)
 	}

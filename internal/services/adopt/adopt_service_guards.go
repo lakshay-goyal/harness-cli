@@ -7,7 +7,8 @@ import (
 	"regexp"
 	"strings"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/adopterrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 )
 
@@ -31,13 +32,13 @@ func ValidateAdoptRequest(request AdoptRequest) error {
 	switch request.Kind {
 	case "", AdoptKindAuto, AdoptKindN8n, AdoptKindScript:
 	default:
-		return apperrors.NewErrInvalidInput("kind", "must be auto, n8n or script")
+		return sharederrors.NewErrInvalidInput("kind", "must be auto, n8n or script")
 	}
 	if request.Name == "" {
 		return nil
 	}
 	if len(request.Name) > maxAdoptSpecIDLength || !adoptSpecIDPattern.MatchString(request.Name) {
-		return apperrors.NewErrInvalidInput("name", "must be lowercase letters, digits and dashes, at most 60 characters")
+		return sharederrors.NewErrInvalidInput("name", "must be lowercase letters, digits and dashes, at most 60 characters")
 	}
 	return nil
 }
@@ -45,17 +46,17 @@ func ValidateAdoptRequest(request AdoptRequest) error {
 // validateAdoptPath refuses a blank, absolute or NUL path and any ".." element (a backslash counts as a separator).
 func validateAdoptPath(sourcePath string) error {
 	if strings.TrimSpace(sourcePath) == "" {
-		return apperrors.NewErrInvalidInput("path", "must not be blank")
+		return sharederrors.NewErrInvalidInput("path", "must not be blank")
 	}
 	if strings.ContainsRune(sourcePath, 0) {
-		return apperrors.NewErrInvalidInput("path", "must not contain a NUL character")
+		return sharederrors.NewErrInvalidInput("path", "must not contain a NUL character")
 	}
 	if strings.HasPrefix(sourcePath, "/") || strings.HasPrefix(sourcePath, `\`) || (len(sourcePath) > 1 && sourcePath[1] == ':') {
-		return apperrors.NewErrInvalidInput("path", "must be relative to the project folder")
+		return sharederrors.NewErrInvalidInput("path", "must be relative to the project folder")
 	}
 	for _, element := range strings.Split(strings.ReplaceAll(sourcePath, `\`, "/"), "/") {
 		if element == ".." {
-			return apperrors.NewErrInvalidInput("path", `must not contain ".."`)
+			return sharederrors.NewErrInvalidInput("path", `must not contain ".."`)
 		}
 	}
 	return nil
@@ -68,7 +69,7 @@ func (service *adoptService) guardAdoptCanStart() error {
 		return err
 	}
 	if intakeRecord, hasRecord := state.Phases[models.PhaseIntake]; hasRecord && intakeRecord.Status != models.PhaseStatusPending {
-		return apperrors.NewErrAdoptWouldOverwrite(adoptIntakeName)
+		return adopterrors.NewErrAdoptWouldOverwrite(adoptIntakeName)
 	}
 	intentExists, intentError := service.intentRepository.IntentExists()
 	if err := refuseWhenAdoptFileExists(intentExists, intentError, adoptIntentPath); err != nil {
@@ -81,10 +82,10 @@ func (service *adoptService) guardAdoptCanStart() error {
 // refuseWhenAdoptFileExists returns ErrAdoptWouldOverwrite when the file exists, or a check error.
 func refuseWhenAdoptFileExists(exists bool, err error, fileName string) error {
 	if err != nil {
-		return apperrors.NewErrCheckingAdoptTarget(fileName, err)
+		return adopterrors.NewErrCheckingAdoptTarget(fileName, err)
 	}
 	if exists {
-		return apperrors.NewErrAdoptWouldOverwrite(fileName)
+		return adopterrors.NewErrAdoptWouldOverwrite(fileName)
 	}
 	return nil
 }
@@ -124,28 +125,28 @@ func resolveAdoptKind(request AdoptRequest) (string, error) {
 			return AdoptKindScript, nil
 		}
 	}
-	return "", apperrors.NewErrAdoptUnsupportedSource(request.SourcePath, extension)
+	return "", adopterrors.NewErrAdoptUnsupportedSource(request.SourcePath, extension)
 }
 
 // readAdoptSource reads the file from the project folder and checks its size against the limit of its kind (R04).
 func (service *adoptService) readAdoptSource(sourcePath string, kind string) ([]byte, error) {
 	exists, err := service.projectFileStore.FileExists(sourcePath)
 	if err != nil {
-		return nil, apperrors.NewErrLoadingAdoptSource(sourcePath, err)
+		return nil, adopterrors.NewErrLoadingAdoptSource(sourcePath, err)
 	}
 	if !exists {
-		return nil, apperrors.NewErrAdoptSourceNotFound(sourcePath)
+		return nil, adopterrors.NewErrAdoptSourceNotFound(sourcePath)
 	}
 	data, err := service.projectFileStore.ReadFile(sourcePath)
 	if err != nil {
-		return nil, apperrors.NewErrLoadingAdoptSource(sourcePath, err)
+		return nil, adopterrors.NewErrLoadingAdoptSource(sourcePath, err)
 	}
 	limit := int64(maxAdoptN8nBytes)
 	if kind == AdoptKindScript {
 		limit = int64(maxAdoptScriptBytes)
 	}
 	if int64(len(data)) > limit {
-		return nil, apperrors.NewErrAdoptSourceTooLarge(sourcePath, int64(len(data)), limit)
+		return nil, adopterrors.NewErrAdoptSourceTooLarge(sourcePath, int64(len(data)), limit)
 	}
 	return data, nil
 }
@@ -159,7 +160,7 @@ func (service *adoptService) guardAdoptedSpecIsValid(spec *models.WorkflowSpec) 
 	if len(problems) == 0 {
 		return nil
 	}
-	return apperrors.NewErrAdoptedSpecInvalid(cutAdoptProblems(problems))
+	return adopterrors.NewErrAdoptedSpecInvalid(cutAdoptProblems(problems))
 }
 
 // guardAdoptedIntentIsValid runs the S04 rules on the built intent (R18).
@@ -171,7 +172,7 @@ func (service *adoptService) guardAdoptedIntentIsValid(intent *models.IntentCont
 	if len(problems) == 0 {
 		return nil
 	}
-	return apperrors.NewErrAdoptedIntentInvalid(cutAdoptProblems(problems))
+	return adopterrors.NewErrAdoptedIntentInvalid(cutAdoptProblems(problems))
 }
 
 // cutAdoptProblems keeps at most 20 problems for an error message.
@@ -187,10 +188,10 @@ func (service *adoptService) guardAdoptPromptsAreNew(prompts []models.AdoptPromp
 	for _, prompt := range prompts {
 		exists, err := service.projectFileStore.FileExists(prompt.Path)
 		if err != nil {
-			return apperrors.NewErrCheckingAdoptTarget(prompt.Path, err)
+			return adopterrors.NewErrCheckingAdoptTarget(prompt.Path, err)
 		}
 		if exists {
-			return apperrors.NewErrAdoptWouldOverwrite(prompt.Path)
+			return adopterrors.NewErrAdoptWouldOverwrite(prompt.Path)
 		}
 	}
 	return nil
@@ -199,7 +200,7 @@ func (service *adoptService) guardAdoptPromptsAreNew(prompts []models.AdoptPromp
 // guardAdoptNotCancelled turns a cancelled or timed out context into ErrAdoptCancelled (R23).
 func guardAdoptNotCancelled(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
-		return apperrors.NewErrAdoptCancelled(err)
+		return adopterrors.NewErrAdoptCancelled(err)
 	}
 	return nil
 }

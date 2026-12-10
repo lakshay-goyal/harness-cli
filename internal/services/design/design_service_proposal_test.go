@@ -9,7 +9,8 @@ import (
 	"strings"
 	"testing"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/designerrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/assets"
 	"harness_cli/internal/models"
 	"harness_cli/internal/storage"
@@ -278,7 +279,7 @@ func TestProposeVariantsFailsWhenTheRepairIsAlsoBad(t *testing.T) {
 
 			_, err := harness.newService().ProposeVariants(context.Background(), 3)
 
-			var invalidError *apperrors.ErrVariantProposalInvalid
+			var invalidError *designerrors.ErrVariantProposalInvalid
 			if !errors.As(err, &invalidError) {
 				t.Fatalf("expected ErrVariantProposalInvalid, got %v", err)
 			}
@@ -291,7 +292,7 @@ func TestProposeVariantsFailsWhenTheRepairIsAlsoBad(t *testing.T) {
 			if err.Error() != testCase.expectedMessage {
 				t.Errorf("expected message\n%s\ngot\n%s", testCase.expectedMessage, err.Error())
 			}
-			assertExitCodeAndErrorCode(t, err, apperrors.ExitCodeDependencyUnavailable, "variant_proposal_invalid")
+			assertExitCodeAndErrorCode(t, err, sharederrors.ExitCodeDependencyUnavailable, "variant_proposal_invalid")
 			if !harness.fileExists(t, "variants/a/variant.json") {
 				t.Errorf("expected variant a to stay saved")
 			}
@@ -309,7 +310,7 @@ func TestProposeVariantsFailsWhenTheRepairIsAlsoBad(t *testing.T) {
 // T18 (R08, E18): a core error on the proposal run is returned unchanged, without a repair.
 func TestProposeVariantsReturnsCoreErrorsWithoutRepair(t *testing.T) {
 	harness := newDesignTestHarness(t)
-	coreError := apperrors.NewErrCoreUpstream("overloaded")
+	coreError := sharederrors.NewErrCoreUpstream("overloaded")
 	harness.coreAdapter.replies[models.VariantLetterA] = []designCoreReply{{err: coreError}}
 
 	_, err := harness.newService().ProposeVariants(context.Background(), 3)
@@ -317,7 +318,7 @@ func TestProposeVariantsReturnsCoreErrorsWithoutRepair(t *testing.T) {
 	if !errors.Is(err, coreError) {
 		t.Fatalf("expected the core error unchanged, got %v", err)
 	}
-	requireExitCode(t, err, apperrors.ExitCodeDependencyUnavailable)
+	requireExitCode(t, err, sharederrors.ExitCodeDependencyUnavailable)
 	if len(harness.coreAdapter.requestsWithKey("a")) != 1 || len(harness.coreAdapter.requestsWithKey("a-repair")) != 0 {
 		t.Errorf("expected one proposal request for a and no repair, got %q", harness.coreAdapter.callOrder)
 	}

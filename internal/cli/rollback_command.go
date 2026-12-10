@@ -5,7 +5,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/services/deploy"
 )
@@ -26,7 +26,7 @@ func newRollbackCommand(versionService deploy.VersionService) *cobra.Command {
 		RunE: func(command *cobra.Command, arguments []string) error {
 			// 1. forge rollback takes no positional arguments.
 			if len(arguments) > 0 {
-				return apperrors.NewErrInvalidInput("arguments", "forge rollback takes no arguments (use --to vX.Y.Z)")
+				return sharederrors.NewErrInvalidInput("arguments", "forge rollback takes no arguments (use --to vX.Y.Z)")
 			}
 
 			// 2. Call the service; a rollback the user asks for always has the cause "user".

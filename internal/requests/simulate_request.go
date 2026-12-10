@@ -5,7 +5,7 @@ import (
 	"strconv"
 	"time"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
 )
 
 // Limits and defaults of `forge simulate`.
@@ -34,10 +34,10 @@ type SimulateRequest struct {
 // Validate checks that the window is <n>h or <n>d between 1 hour and 90 days and the seed is 0…4294967295.
 func (request SimulateRequest) Validate() error {
 	if simulationWindowHours(request.Window) == 0 {
-		return apperrors.NewErrInvalidInput("window", "must be <n>h or <n>d (a whole number without sign or leading zero) between 1h and 90d")
+		return sharederrors.NewErrInvalidInput("window", "must be <n>h or <n>d (a whole number without sign or leading zero) between 1h and 90d")
 	}
 	if request.Seed < 0 || request.Seed > maxSimulationSeed {
-		return apperrors.NewErrInvalidInput("seed", "must be a whole number from 0 to 4294967295")
+		return sharederrors.NewErrInvalidInput("seed", "must be a whole number from 0 to 4294967295")
 	}
 	return nil
 }
@@ -50,7 +50,7 @@ func (request SimulateRequest) WindowDuration() time.Duration {
 // ValidateSimulationRunID returns ErrInvalidInput naming run_id unless runID has the run id format.
 func ValidateSimulationRunID(runID string) error {
 	if !simulationRunIDPattern.MatchString(runID) {
-		return apperrors.NewErrInvalidInput("run_id", "must look like run-<yyyymmddThhmmss>-<6 lowercase hex>")
+		return sharederrors.NewErrInvalidInput("run_id", "must look like run-<yyyymmddThhmmss>-<6 lowercase hex>")
 	}
 	return nil
 }

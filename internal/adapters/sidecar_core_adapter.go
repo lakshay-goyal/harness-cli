@@ -10,7 +10,7 @@ import (
 	"sync"
 	"time"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/sidecar"
 )
@@ -273,7 +273,7 @@ func (adapter *sidecarCoreAdapter) ensureClient(ctx context.Context) (sidecar.Cl
 	defer adapter.startMutex.Unlock()
 
 	if adapter.closed {
-		return nil, apperrors.NewErrSidecarClosed(adapter.starter.Language())
+		return nil, sharederrors.NewErrSidecarClosed(adapter.starter.Language())
 	}
 	if adapter.client != nil {
 		return adapter.client, nil
@@ -408,7 +408,7 @@ func decideOutcome(ctx context.Context, request AgentRunRequest, wireResult agen
 func resultOutcome(request AgentRunRequest, wireResult agentRunWireResult, language string) runOutcome {
 	problem := agentRunResultProblem(wireResult, request)
 	if problem != "" {
-		return failedRunOutcome(request, nil, StopReasonError, apperrors.NewErrSidecarProtocolViolation(language, problem))
+		return failedRunOutcome(request, nil, StopReasonError, sharederrors.NewErrSidecarProtocolViolation(language, problem))
 	}
 	result := toAgentRunResult(wireResult, request.Model)
 	return runOutcome{result: result, recordedSessionID: result.SessionID}
@@ -441,11 +441,11 @@ func isMissingJSON(rawJSON json.RawMessage) bool {
 
 // hostErrorOutcome maps a host error to its stop reason and the error Run returns (rows 5 to 8, R19).
 func hostErrorOutcome(request AgentRunRequest, callError error) runOutcome {
-	var budgetError *apperrors.ErrSidecarBudgetExceeded
+	var budgetError *sharederrors.ErrSidecarBudgetExceeded
 	if errors.As(callError, &budgetError) {
 		return failedRunOutcome(request, callError, StopReasonBudget, nil)
 	}
-	var abortedError *apperrors.ErrSidecarRunAborted
+	var abortedError *sharederrors.ErrSidecarRunAborted
 	if errors.As(callError, &abortedError) {
 		return failedRunOutcome(request, callError, StopReasonAborted, callError)
 	}
@@ -499,9 +499,9 @@ func placeholderSessionID(request AgentRunRequest) string {
 // coreErrorFrom turns the host's upstream error into the same ErrCoreUpstream every core returns (D11).
 // Any other error is returned unchanged.
 func coreErrorFrom(callError error) error {
-	var upstreamError *apperrors.ErrSidecarUpstream
+	var upstreamError *sharederrors.ErrSidecarUpstream
 	if errors.As(callError, &upstreamError) {
-		return apperrors.NewErrCoreUpstream(upstreamError.Message)
+		return sharederrors.NewErrCoreUpstream(upstreamError.Message)
 	}
 	return callError
 }
@@ -576,7 +576,7 @@ func eventsOf(runID string, payloads []eventPayload) ([]Event, error) {
 
 // errorCodeOf returns the error's machine-readable code, or "sidecar_error" when it has none.
 func errorCodeOf(err error) string {
-	var errorCoder apperrors.ErrorCoder
+	var errorCoder sharederrors.ErrorCoder
 	if errors.As(err, &errorCoder) {
 		return errorCoder.ErrorCode()
 	}
@@ -629,7 +629,7 @@ func (adapter *sidecarCoreAdapter) handleNotification(method string, params json
 // handleRequest answers one sidecar request. Only gate.decide_tool_call is answered; it never returns an error.
 func (adapter *sidecarCoreAdapter) handleRequest(method string, params json.RawMessage) (any, error) {
 	if method != requestGateDecideToolCall {
-		return nil, apperrors.NewErrInvalidInput(methodField, fmt.Sprintf("%q %s", method, unknownRequestReason))
+		return nil, sharederrors.NewErrInvalidInput(methodField, fmt.Sprintf("%q %s", method, unknownRequestReason))
 	}
 	return adapter.handleGateRequest(params), nil
 }

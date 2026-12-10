@@ -10,7 +10,9 @@ import (
 	"strings"
 	"testing"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/designerrors"
+	"harness_cli/internal/apperrors/intakeerrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/repositories"
 	"harness_cli/internal/services/intake"
@@ -824,16 +826,16 @@ func TestBuildAndScoreMatrixReturnIntentAndSpecErrorsUnchanged(t *testing.T) {
 				_, err = service.ScoreMatrix(context.Background(), traceabilityPassingEvidence())
 			}
 
-			var intentNotFoundError *apperrors.ErrIntentNotFound
-			var specNotFoundError *apperrors.ErrSpecNotFound
+			var intentNotFoundError *intakeerrors.ErrIntentNotFound
+			var specNotFoundError *designerrors.ErrSpecNotFound
 			if testCase.intent == nil && !errors.As(err, &intentNotFoundError) {
 				t.Fatalf("expected ErrIntentNotFound, got %v", err)
 			}
 			if testCase.spec == nil && !errors.As(err, &specNotFoundError) {
 				t.Fatalf("expected ErrSpecNotFound, got %v", err)
 			}
-			if apperrors.ExitCodeFor(err) != apperrors.ExitCodeNotFound {
-				t.Errorf("expected exit code 3, got %d", apperrors.ExitCodeFor(err))
+			if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeNotFound {
+				t.Errorf("expected exit code 3, got %d", sharederrors.ExitCodeFor(err))
 			}
 			if exists, _ := fileStore.FileExists(repositories.TraceabilityFile); exists {
 				t.Error("expected traceability.json not to be written")
@@ -862,15 +864,15 @@ func TestScoreMatrixReturnsSavingErrorAndKeepsThePreviousFile(t *testing.T) {
 	_, buildError := service.BuildMatrix(context.Background())
 
 	for _, err := range []error{scoreError, buildError} {
-		var savingError *apperrors.ErrSavingTraceability
+		var savingError *designerrors.ErrSavingTraceability
 		if !errors.As(err, &savingError) {
 			t.Fatalf("expected ErrSavingTraceability, got %v", err)
 		}
 		if !errors.Is(err, testutil.ErrDiskFull) {
 			t.Errorf("expected the store error to be kept, got %v", err)
 		}
-		if apperrors.ExitCodeFor(err) != apperrors.ExitCodeInternalError {
-			t.Errorf("expected exit code 1, got %d", apperrors.ExitCodeFor(err))
+		if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeInternalError {
+			t.Errorf("expected exit code 1, got %d", sharederrors.ExitCodeFor(err))
 		}
 	}
 	storedData, _ := memoryStore.ReadFile(repositories.TraceabilityFile)

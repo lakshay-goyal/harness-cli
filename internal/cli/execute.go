@@ -19,7 +19,7 @@ import (
 	"syscall"
 
 	"harness_cli/internal/app"
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/config"
 	"harness_cli/internal/services/shared"
 )
@@ -52,7 +52,7 @@ func RunWithApp(application *app.App, arguments []string, standardOutput io.Writ
 	if err != nil {
 		return printErrorAndGetExitCode(errorOutput, err)
 	}
-	return apperrors.ExitCodeSuccess
+	return sharederrors.ExitCodeSuccess
 }
 
 // runAndClose runs one command, then closes the core once so no sidecar process is left behind. The core is closed
@@ -64,7 +64,7 @@ func runAndClose(ctx context.Context, application *app.App, arguments []string, 
 	if err != nil {
 		return printErrorAndGetExitCode(errorOutput, err)
 	}
-	return apperrors.ExitCodeSuccess
+	return sharederrors.ExitCodeSuccess
 }
 
 // executeRootCommand builds the root command, wires the streams and runs it with the given context.
@@ -79,5 +79,5 @@ func executeRootCommand(ctx context.Context, application *app.App, arguments []s
 // printErrorAndGetExitCode is the single place where errors reach the user. Secrets are redacted.
 func printErrorAndGetExitCode(errorOutput io.Writer, err error) int {
 	fmt.Fprintf(errorOutput, "Error: %s\n", shared.RedactText(err.Error(), nil))
-	return apperrors.ExitCodeFor(err)
+	return sharederrors.ExitCodeFor(err)
 }

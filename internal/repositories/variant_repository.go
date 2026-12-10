@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"io"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/designerrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/storage"
 )
@@ -175,11 +175,11 @@ func decodeVariantFile(path string, data []byte, target any) error {
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(target); err != nil {
-		return apperrors.NewErrVariantFileCorrupt(path, "cannot decode: "+err.Error(), err)
+		return designerrors.NewErrVariantFileCorrupt(path, "cannot decode: "+err.Error(), err)
 	}
 	var trailingValue json.RawMessage
 	if err := decoder.Decode(&trailingValue); err != io.EOF {
-		return apperrors.NewErrVariantFileCorrupt(path, "unexpected data after the JSON object", nil)
+		return designerrors.NewErrVariantFileCorrupt(path, "unexpected data after the JSON object", nil)
 	}
 	return nil
 }
@@ -191,5 +191,5 @@ func checkVariantFileVersion(path string, version int, supportedVersion int) err
 	if version == supportedVersion {
 		return nil
 	}
-	return apperrors.NewErrVariantFileCorrupt(path, fmt.Sprintf("unsupported schema_version %d", version), nil)
+	return designerrors.NewErrVariantFileCorrupt(path, fmt.Sprintf("unsupported schema_version %d", version), nil)
 }

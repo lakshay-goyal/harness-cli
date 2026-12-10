@@ -11,7 +11,7 @@ import (
 	"time"
 
 	"harness_cli/internal/adapters"
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/repositories"
 	"harness_cli/internal/services/shared"
@@ -277,7 +277,7 @@ func (prompter *scriptedGapPrompter) Ask(question models.Question) (models.Answe
 	if !found {
 		answer, hasDefault := adapters.DefaultAnswer(question)
 		if !hasDefault {
-			return models.Answer{}, apperrors.NewErrAnswerMissing(question.ID, question.Slot, gapTestAnswersPath)
+			return models.Answer{}, sharederrors.NewErrAnswerMissing(question.ID, question.Slot, gapTestAnswersPath)
 		}
 		return answer, nil
 	}

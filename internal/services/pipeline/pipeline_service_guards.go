@@ -2,7 +2,8 @@ package pipeline
 
 import (
 	"harness_cli/internal/adapters"
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/pipelineerrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/services/shared"
 	"harness_cli/internal/validators"
@@ -24,19 +25,19 @@ const (
 // The checks run in a fixed order: mode, goal, stop_after, prompter, sink.
 func guardPipelineRequest(request models.PipelineRequest, prompter shared.Prompter, sink adapters.EventSink) error {
 	if !isPipelineMode(request.Mode) {
-		return apperrors.NewErrInvalidInput("mode", `must be "new", "resume" or "research"`)
+		return sharederrors.NewErrInvalidInput("mode", `must be "new", "resume" or "research"`)
 	}
 	if err := guardPipelineGoal(request); err != nil {
 		return err
 	}
 	if request.StopAfter != "" && !isPipelineStepPhase(request.StopAfter) {
-		return apperrors.NewErrInvalidInput("stop_after", "must be one of intake, research, design, build, verify, simulate")
+		return sharederrors.NewErrInvalidInput("stop_after", "must be one of intake, research, design, build, verify, simulate")
 	}
 	if prompter == nil {
-		return apperrors.NewErrInvalidInput("prompter", "is required")
+		return sharederrors.NewErrInvalidInput("prompter", "is required")
 	}
 	if sink == nil {
-		return apperrors.NewErrInvalidInput("sink", "is required")
+		return sharederrors.NewErrInvalidInput("sink", "is required")
 	}
 	return nil
 }
@@ -72,7 +73,7 @@ func guardPipelineNotStarted(mode models.PipelineMode, state *models.ProjectStat
 	for _, phase := range models.PipelineStepPhases() {
 		status := state.Phases[phase].Status
 		if status != models.PhaseStatusPending {
-			return apperrors.NewErrPipelineAlreadyStarted(string(phase), string(status))
+			return pipelineerrors.NewErrPipelineAlreadyStarted(string(phase), string(status))
 		}
 	}
 	return nil
@@ -97,13 +98,13 @@ func checkPhaseAfterStep(phase models.ProjectPhase, state *models.ProjectState) 
 		return nil
 	}
 	if status == models.PhaseStatusRunning || status == models.PhaseStatusPending {
-		return apperrors.NewErrPipelinePaused(string(phase), string(pipelineGateOfPhase(phase)), PipelineResumeHint(phase))
+		return pipelineerrors.NewErrPipelinePaused(string(phase), string(pipelineGateOfPhase(phase)), PipelineResumeHint(phase))
 	}
 	reason := ""
 	if state != nil {
 		reason = state.Phases[phase].BlockedReason
 	}
-	return apperrors.NewErrPipelinePhaseBlocked(string(phase), string(status), reason)
+	return pipelineerrors.NewErrPipelinePhaseBlocked(string(phase), string(status), reason)
 }
 
 // PipelineResumeHint returns the hint printed when a phase pauses (§4.5).

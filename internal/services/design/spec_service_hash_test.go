@@ -9,7 +9,8 @@ import (
 	"regexp"
 	"testing"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/designerrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/storage"
 )
@@ -133,14 +134,14 @@ func TestSpecHashReturnsUnhashableForNaNThreshold(t *testing.T) {
 
 			hash, err := newTestSpecService(storage.NewMemoryFileStore()).SpecHash(spec)
 
-			var unhashableError *apperrors.ErrSpecUnhashable
+			var unhashableError *designerrors.ErrSpecUnhashable
 			if !errors.As(err, &unhashableError) || hash != "" {
 				t.Fatalf("expected ErrSpecUnhashable and no hash, got %q and %v", hash, err)
 			}
 			if unhashableError.Unwrap() == nil {
 				t.Error("expected the JSON error to be kept as the cause")
 			}
-			assertExitCodeAndErrorCode(t, err, apperrors.ExitCodeInvalidInput, "spec_unhashable")
+			assertExitCodeAndErrorCode(t, err, sharederrors.ExitCodeInvalidInput, "spec_unhashable")
 		})
 	}
 
@@ -149,7 +150,7 @@ func TestSpecHashReturnsUnhashableForNaNThreshold(t *testing.T) {
 
 	_, describeError := describeService.DescribeSpec(testSpecPath)
 
-	var describeUnhashableError *apperrors.ErrSpecUnhashable
+	var describeUnhashableError *designerrors.ErrSpecUnhashable
 	if !errors.As(describeError, &describeUnhashableError) {
 		t.Errorf("expected DescribeSpec to return ErrSpecUnhashable, got %v", describeError)
 	}

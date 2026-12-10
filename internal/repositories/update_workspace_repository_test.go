@@ -10,7 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/monitorerrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
@@ -130,15 +131,15 @@ func TestUpdateWorkspaceRepositoryFindCurrentUpdateRejectsCorruptAndNewerRecords
 
 			_, err := repository.FindCurrentUpdate()
 
-			var corruptError *apperrors.ErrUpdateRecordCorrupt
+			var corruptError *monitorerrors.ErrUpdateRecordCorrupt
 			if !errors.As(err, &corruptError) {
 				t.Fatalf("expected ErrUpdateRecordCorrupt, got %v", err)
 			}
 			if !strings.Contains(corruptError.Path, updateWorkspaceTestCurrentPath) {
 				t.Errorf("expected the path to name %s, got %q", updateWorkspaceTestCurrentPath, corruptError.Path)
 			}
-			if apperrors.ExitCodeFor(err) != apperrors.ExitCodeInternalError {
-				t.Errorf("expected exit 1, got %d", apperrors.ExitCodeFor(err))
+			if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeInternalError {
+				t.Errorf("expected exit 1, got %d", sharederrors.ExitCodeFor(err))
 			}
 		})
 	}
@@ -150,7 +151,7 @@ func TestUpdateWorkspaceRepositoryFindCurrentUpdateRejectsCorruptAndNewerRecords
 
 		_, err := repository.FindCurrentUpdate()
 
-		var versionError *apperrors.ErrUnsupportedUpdateRecordVersion
+		var versionError *monitorerrors.ErrUnsupportedUpdateRecordVersion
 		if !errors.As(err, &versionError) || versionError.Version != 2 {
 			t.Fatalf("expected ErrUnsupportedUpdateRecordVersion with version 2, got %v", err)
 		}
@@ -323,12 +324,12 @@ func TestUpdateWorkspaceRepositoryCopyLiveCopiesListedFilesAndSkipsMissing(t *te
 
 			_, err := repository.CopyLive(updateWorkspaceTestCandidate(), []string{"draft"})
 
-			var missingError *apperrors.ErrUpdateSourceMissing
+			var missingError *monitorerrors.ErrUpdateSourceMissing
 			if !errors.As(err, &missingError) || !strings.Contains(missingError.Path, requiredPath) {
 				t.Fatalf("expected ErrUpdateSourceMissing naming %s, got %v", requiredPath, err)
 			}
-			if apperrors.ExitCodeFor(err) != apperrors.ExitCodeNotFound {
-				t.Errorf("expected exit 3, got %d", apperrors.ExitCodeFor(err))
+			if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeNotFound {
+				t.Errorf("expected exit 3, got %d", sharederrors.ExitCodeFor(err))
 			}
 		})
 	}
@@ -725,7 +726,7 @@ func TestUpdateWorkspaceRepositoryDeleteWorkspaceRefusesFoldersOutsideCurrent(t 
 
 			err := repository.DeleteWorkspace(workspace)
 
-			var corruptError *apperrors.ErrUpdateRecordCorrupt
+			var corruptError *monitorerrors.ErrUpdateRecordCorrupt
 			if !errors.As(err, &corruptError) {
 				t.Fatalf("expected ErrUpdateRecordCorrupt, got %v", err)
 			}

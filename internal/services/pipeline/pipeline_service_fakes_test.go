@@ -11,7 +11,9 @@ import (
 	"testing"
 
 	"harness_cli/internal/adapters"
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/intakeerrors"
+	"harness_cli/internal/apperrors/researcherrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/repositories"
 	"harness_cli/internal/requests"
@@ -432,7 +434,7 @@ func (service *pipelineFakeIntentService) GetIntent() (*models.IntentContract, e
 		return nil, err
 	}
 	if service.intent == nil {
-		return nil, apperrors.NewErrIntentNotFound(".forge/intent.yaml")
+		return nil, intakeerrors.NewErrIntentNotFound(".forge/intent.yaml")
 	}
 	return service.intent, nil
 }
@@ -566,7 +568,7 @@ func (service *pipelineFakeGapService) DecideGaps(prompter shared.Prompter) erro
 	service.fixture.record("DecideGaps")
 	service.decidePrompters = append(service.decidePrompters, prompter)
 	if service.fixture.phaseStatus(models.PhaseResearch) == models.PhaseStatusPassed {
-		return apperrors.NewErrGapsAlreadyDecided()
+		return researcherrors.NewErrGapsAlreadyDecided()
 	}
 	return service.fixture.finishStep(models.PhaseResearch)
 }
@@ -771,7 +773,7 @@ func pipelineAssertExitCode(t *testing.T, err error, expectedExitCode int) {
 	if err == nil {
 		t.Fatalf("expected an error with exit code %d, got nil", expectedExitCode)
 	}
-	if exitCode := apperrors.ExitCodeFor(err); exitCode != expectedExitCode {
+	if exitCode := sharederrors.ExitCodeFor(err); exitCode != expectedExitCode {
 		t.Errorf("expected exit code %d, got %d (%v)", expectedExitCode, exitCode, err)
 	}
 }

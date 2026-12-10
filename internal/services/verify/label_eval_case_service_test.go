@@ -12,7 +12,10 @@ import (
 	"testing"
 	"time"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/designerrors"
+	"harness_cli/internal/apperrors/sharederrors"
+	"harness_cli/internal/apperrors/simulateerrors"
+	"harness_cli/internal/apperrors/verifyerrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/repositories"
 	"harness_cli/internal/services/design"
@@ -488,12 +491,12 @@ func TestExtendEvalSetsWithCorruptLabelsReturnsLabelsCorrupt(t *testing.T) {
 
 		_, err := rig.service().ExtendEvalSets(context.Background())
 
-		var corruptError *apperrors.ErrAcceptanceLabelsCorrupt
+		var corruptError *verifyerrors.ErrAcceptanceLabelsCorrupt
 		labelEvalRequireAs(t, err, &corruptError)
 		if corruptError.Path != labelEvalLabelsPath || corruptError.Line != 3 {
 			t.Errorf("expected %s line 3, got %s line %d", labelEvalLabelsPath, corruptError.Path, corruptError.Line)
 		}
-		requireExitCode(t, err, apperrors.ExitCodeInternalError)
+		requireExitCode(t, err, sharederrors.ExitCodeInternalError)
 		labelEvalRequireNoWrites(t, rig)
 	})
 
@@ -504,12 +507,12 @@ func TestExtendEvalSetsWithCorruptLabelsReturnsLabelsCorrupt(t *testing.T) {
 
 		_, err := rig.service().ExtendEvalSets(context.Background())
 
-		var loadingError *apperrors.ErrLoadingLabelEvalInputs
+		var loadingError *verifyerrors.ErrLoadingLabelEvalInputs
 		labelEvalRequireAs(t, err, &loadingError)
 		if loadingError.What != "acceptance labels" || !errors.Is(err, testutil.ErrDiskFull) {
 			t.Errorf("expected What \"acceptance labels\" with the disk error kept, got %q and %v", loadingError.What, err)
 		}
-		requireExitCode(t, err, apperrors.ExitCodeInternalError)
+		requireExitCode(t, err, sharederrors.ExitCodeInternalError)
 		labelEvalRequireNoWrites(t, rig)
 	})
 }
@@ -553,9 +556,9 @@ func TestExtendEvalSetsReturnsSpecErrorsUnchanged(t *testing.T) {
 
 	_, err := rig.service().ExtendEvalSets(context.Background())
 
-	var notFoundError *apperrors.ErrSpecNotFound
+	var notFoundError *designerrors.ErrSpecNotFound
 	labelEvalRequireAs(t, err, &notFoundError)
-	requireExitCode(t, err, apperrors.ExitCodeNotFound)
+	requireExitCode(t, err, sharederrors.ExitCodeNotFound)
 	labelEvalRequireNoWrites(t, rig)
 }
 
@@ -567,7 +570,7 @@ func TestExtendEvalSetsReturnsMalformedAndUnreadableSpecErrorsUnchanged(t *testi
 
 		_, err := rig.service().ExtendEvalSets(context.Background())
 
-		var malformedError *apperrors.ErrSpecMalformed
+		var malformedError *designerrors.ErrSpecMalformed
 		labelEvalRequireAs(t, err, &malformedError)
 		labelEvalRequireNoWrites(t, rig)
 	})
@@ -579,9 +582,9 @@ func TestExtendEvalSetsReturnsMalformedAndUnreadableSpecErrorsUnchanged(t *testi
 
 		_, err := rig.service().ExtendEvalSets(context.Background())
 
-		var loadingError *apperrors.ErrLoadingSpec
+		var loadingError *designerrors.ErrLoadingSpec
 		labelEvalRequireAs(t, err, &loadingError)
-		requireExitCode(t, err, apperrors.ExitCodeInternalError)
+		requireExitCode(t, err, sharederrors.ExitCodeInternalError)
 		labelEvalRequireNoWrites(t, rig)
 	})
 }
@@ -666,12 +669,12 @@ func TestExtendEvalSetsReturnsNodeInputReadErrors(t *testing.T) {
 
 		_, err := rig.service().ExtendEvalSets(context.Background())
 
-		var unreadableError *apperrors.ErrSimulationOutputUnreadable
+		var unreadableError *simulateerrors.ErrSimulationOutputUnreadable
 		labelEvalRequireAs(t, err, &unreadableError)
 		if unreadableError.File != labelEvalNodeInputsPath(labelEvalSimulationRunID, labelEvalFireRunID) || unreadableError.Line != 2 {
 			t.Errorf("expected the inputs file line 2, got %s line %d", unreadableError.File, unreadableError.Line)
 		}
-		requireExitCode(t, err, apperrors.ExitCodeInternalError)
+		requireExitCode(t, err, sharederrors.ExitCodeInternalError)
 		labelEvalRequireNoWrites(t, rig)
 	})
 
@@ -683,12 +686,12 @@ func TestExtendEvalSetsReturnsNodeInputReadErrors(t *testing.T) {
 
 		_, err := rig.service().ExtendEvalSets(context.Background())
 
-		var loadingError *apperrors.ErrLoadingLabelEvalInputs
+		var loadingError *verifyerrors.ErrLoadingLabelEvalInputs
 		labelEvalRequireAs(t, err, &loadingError)
 		if loadingError.What != "node inputs" || !errors.Is(err, testutil.ErrDiskFull) {
 			t.Errorf("expected What \"node inputs\" with the disk error kept, got %q and %v", loadingError.What, err)
 		}
-		requireExitCode(t, err, apperrors.ExitCodeInternalError)
+		requireExitCode(t, err, sharederrors.ExitCodeInternalError)
 		labelEvalRequireNoWrites(t, rig)
 	})
 }
@@ -1024,12 +1027,12 @@ func TestExtendEvalSetsHandlesMissingInvalidAndCorruptEvalSets(t *testing.T) {
 
 		_, err := rig.service().ExtendEvalSets(context.Background())
 
-		var invalidError *apperrors.ErrInvalidInput
+		var invalidError *sharederrors.ErrInvalidInput
 		labelEvalRequireAs(t, err, &invalidError)
 		if invalidError.Field != "nodes.draft.verify.eval_set" {
 			t.Errorf("expected field nodes.draft.verify.eval_set, got %q", invalidError.Field)
 		}
-		requireExitCode(t, err, apperrors.ExitCodeInvalidInput)
+		requireExitCode(t, err, sharederrors.ExitCodeInvalidInput)
 		labelEvalRequireNoWrites(t, rig)
 	})
 
@@ -1070,12 +1073,12 @@ func TestExtendEvalSetsHandlesMissingInvalidAndCorruptEvalSets(t *testing.T) {
 
 			_, err := rig.service().ExtendEvalSets(context.Background())
 
-			var corruptError *apperrors.ErrEvalSetCorrupt
+			var corruptError *verifyerrors.ErrEvalSetCorrupt
 			labelEvalRequireAs(t, err, &corruptError)
 			if !strings.HasSuffix(corruptError.Path, corruptCase.expectedPath) || corruptError.Line != corruptCase.expectedLine {
 				t.Errorf("expected %s line %d, got %s line %d", corruptCase.expectedPath, corruptCase.expectedLine, corruptError.Path, corruptError.Line)
 			}
-			requireExitCode(t, err, apperrors.ExitCodeInvalidInput)
+			requireExitCode(t, err, sharederrors.ExitCodeInvalidInput)
 			labelEvalRequireNoWrites(t, rig)
 		})
 	}
@@ -1112,9 +1115,9 @@ func TestExtendEvalSetsWithCancelledContextWritesNothing(t *testing.T) {
 
 	_, err := rig.service().ExtendEvalSets(ctx)
 
-	var cancelledError *apperrors.ErrLabelEvalCasesCancelled
+	var cancelledError *verifyerrors.ErrLabelEvalCasesCancelled
 	labelEvalRequireAs(t, err, &cancelledError)
-	requireExitCode(t, err, apperrors.ExitCodeCancelled)
+	requireExitCode(t, err, sharederrors.ExitCodeCancelled)
 	labelEvalRequireNoWrites(t, rig)
 }
 
@@ -1134,12 +1137,12 @@ func TestExtendEvalSetsReturnsSavingErrorWhenTheEvalSetCannotBeWritten(t *testin
 	requireSavingError := func(t *testing.T, rig *labelEvalTestRig, err error) {
 		t.Helper()
 
-		var savingError *apperrors.ErrSavingLabelEvalCases
+		var savingError *verifyerrors.ErrSavingLabelEvalCases
 		labelEvalRequireAs(t, err, &savingError)
 		if savingError.NodeID != "draft" || !errors.Is(err, testutil.ErrDiskFull) {
 			t.Errorf("expected node draft with the disk error kept, got %q and %v", savingError.NodeID, err)
 		}
-		requireExitCode(t, err, apperrors.ExitCodeInternalError)
+		requireExitCode(t, err, sharederrors.ExitCodeInternalError)
 		if !strings.Contains(rig.logs.String(), "level=ERROR") {
 			t.Errorf("expected an error log, got %s", rig.logs.String())
 		}
@@ -1278,12 +1281,12 @@ func TestExtendEvalSetsReturnsLoadingErrorWhenTheEvalSetCannotBeRead(t *testing.
 
 			_, err := rig.service().ExtendEvalSets(context.Background())
 
-			var loadingError *apperrors.ErrLoadingLabelEvalInputs
+			var loadingError *verifyerrors.ErrLoadingLabelEvalInputs
 			labelEvalRequireAs(t, err, &loadingError)
 			if loadingError.What != testCase.failingPath || !errors.Is(err, testutil.ErrDiskFull) {
 				t.Errorf("expected What %q with the disk error kept, got %q and %v", testCase.failingPath, loadingError.What, err)
 			}
-			requireExitCode(t, err, apperrors.ExitCodeInternalError)
+			requireExitCode(t, err, sharederrors.ExitCodeInternalError)
 			labelEvalRequireNoWrites(t, rig)
 		})
 	}

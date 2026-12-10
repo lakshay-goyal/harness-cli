@@ -13,7 +13,8 @@ import (
 	"unicode/utf8"
 
 	"harness_cli/internal/adapters"
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/researcherrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/assets"
 	"harness_cli/internal/models"
 	"harness_cli/internal/services/shared"
@@ -147,7 +148,7 @@ func TestRunFacetsUsesTheLatestIntentSignedGateDecision(t *testing.T) {
 
 // T28
 func TestRunFacetsReturnsLookupErrorsBeforeTouchingResearchFiles(t *testing.T) {
-	stateError := apperrors.NewErrProjectNotFound(".forge")
+	stateError := sharederrors.NewErrProjectNotFound(".forge")
 	hashError := errors.New("intent cannot be hashed")
 	testCases := []struct {
 		name          string
@@ -280,8 +281,8 @@ func TestRunFacetsWithUnsafeProfileRunsNothing(t *testing.T) {
 
 // T44
 func TestRunFacetsPassesProfileErrorsThroughUnchanged(t *testing.T) {
-	profileError := apperrors.NewErrProfileNotFound(models.ProfileResearcher)
-	promptError := apperrors.NewErrLoadingSystemPrompt(models.ProfileResearcher, "researcher.md", testutil.ErrDiskFull)
+	profileError := sharederrors.NewErrProfileNotFound(models.ProfileResearcher)
+	promptError := sharederrors.NewErrLoadingSystemPrompt(models.ProfileResearcher, "researcher.md", testutil.ErrDiskFull)
 	testCases := []struct {
 		name          string
 		arrange       func(fixture *researchFacetTestFixture)
@@ -882,7 +883,7 @@ func TestRunFacetsPicksTheErrorInTheStatedOrder(t *testing.T) {
 
 	t.Run("a sink failure wins over a failed facet", func(t *testing.T) {
 		fixture := newResearchFacetTestFixture()
-		sinkError := apperrors.NewErrSavingEvent(testutil.ErrDiskFull)
+		sinkError := sharederrors.NewErrSavingEvent(testutil.ErrDiskFull)
 		fixture.sink.failOnCall = 1
 		fixture.sink.failError = sinkError
 		fixture.core.answers[models.ClaimFacetPlatform] = facetFakeAnswer{stopReason: adapters.StopReasonMaxTurns, eventCount: 1}
@@ -934,7 +935,7 @@ func TestRunFacetsForwardsBufferedEventsInFacetOrder(t *testing.T) {
 
 	t.Run("a sink failure is returned unchanged after facets.json is saved", func(t *testing.T) {
 		fixture := newResearchFacetTestFixture()
-		sinkError := apperrors.NewErrSavingEvent(testutil.ErrDiskFull)
+		sinkError := sharederrors.NewErrSavingEvent(testutil.ErrDiskFull)
 		fixture.sink.failOnCall = 2
 		fixture.sink.failError = sinkError
 		fixture.sink.progressStore = fixture.memoryStore
@@ -1006,11 +1007,11 @@ func TestRunFacetsWrapsStorageFailures(t *testing.T) {
 			check: func(t *testing.T, fixture *researchFacetTestFixture, err error) {
 				t.Helper()
 
-				var loadingError *apperrors.ErrLoadingFacetProgress
+				var loadingError *researcherrors.ErrLoadingFacetProgress
 				if !errors.As(err, &loadingError) || loadingError.FileName != researchFacetProgressPath {
 					t.Fatalf("expected ErrLoadingFacetProgress for facets.json, got %v", err)
 				}
-				researchFacetRequireErrorCode(t, err, apperrors.ExitCodeInternalError, "facet_progress_load_failed")
+				researchFacetRequireErrorCode(t, err, sharederrors.ExitCodeInternalError, "facet_progress_load_failed")
 				if !errors.Is(err, testutil.ErrDiskFull) {
 					t.Error("expected the disk error to be kept")
 				}
@@ -1045,11 +1046,11 @@ func TestRunFacetsWrapsStorageFailures(t *testing.T) {
 			check: func(t *testing.T, fixture *researchFacetTestFixture, err error) {
 				t.Helper()
 
-				var savingError *apperrors.ErrSavingResearch
+				var savingError *researcherrors.ErrSavingResearch
 				if !errors.As(err, &savingError) || savingError.FileName != researchFacetClaimsPath {
 					t.Fatalf("expected ErrSavingResearch for claims.jsonl, got %v", err)
 				}
-				if !errors.Is(err, testutil.ErrDiskFull) || apperrors.ExitCodeFor(err) != apperrors.ExitCodeInternalError {
+				if !errors.Is(err, testutil.ErrDiskFull) || sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeInternalError {
 					t.Errorf("expected the disk error with exit 1, got %v", err)
 				}
 			},
@@ -1065,11 +1066,11 @@ func TestRunFacetsWrapsStorageFailures(t *testing.T) {
 			check: func(t *testing.T, fixture *researchFacetTestFixture, err error) {
 				t.Helper()
 
-				var loadingError *apperrors.ErrLoadingResearch
+				var loadingError *researcherrors.ErrLoadingResearch
 				if !errors.As(err, &loadingError) || loadingError.FileName != researchFacetClaimsPath {
 					t.Fatalf("expected ErrLoadingResearch for claims.jsonl, got %v", err)
 				}
-				if !errors.Is(err, testutil.ErrDiskFull) || apperrors.ExitCodeFor(err) != apperrors.ExitCodeInternalError {
+				if !errors.Is(err, testutil.ErrDiskFull) || sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeInternalError {
 					t.Errorf("expected the disk error with exit 1, got %v", err)
 				}
 			},
@@ -1086,7 +1087,7 @@ func TestRunFacetsWrapsStorageFailures(t *testing.T) {
 			check: func(t *testing.T, fixture *researchFacetTestFixture, err error) {
 				t.Helper()
 
-				var corruptError *apperrors.ErrResearchFileCorrupt
+				var corruptError *researcherrors.ErrResearchFileCorrupt
 				if !errors.As(err, &corruptError) || corruptError.LineNumber != 1 {
 					t.Fatalf("expected the S06 ErrResearchFileCorrupt for line 1 unchanged, got %v", err)
 				}
@@ -1168,11 +1169,11 @@ func TestResetFacetsReturnsStorageFailures(t *testing.T) {
 
 		err := fixture.service().ResetFacets()
 
-		var savingError *apperrors.ErrSavingFacetProgress
+		var savingError *researcherrors.ErrSavingFacetProgress
 		if !errors.As(err, &savingError) || !errors.Is(err, testutil.ErrDiskFull) {
 			t.Fatalf("expected ErrSavingFacetProgress keeping the disk error, got %v", err)
 		}
-		researchFacetRequireErrorCode(t, err, apperrors.ExitCodeInternalError, "facet_progress_save_failed")
+		researchFacetRequireErrorCode(t, err, sharederrors.ExitCodeInternalError, "facet_progress_save_failed")
 		if !strings.Contains(fixture.logBuffer.String(), `"level":"ERROR"`) {
 			t.Error("expected an Error log line")
 		}
@@ -1186,7 +1187,7 @@ func TestResetFacetsReturnsStorageFailures(t *testing.T) {
 
 		err := fixture.service().ResetFacets()
 
-		var savingError *apperrors.ErrSavingFacetProgress
+		var savingError *researcherrors.ErrSavingFacetProgress
 		if !errors.As(err, &savingError) || !errors.Is(err, testutil.ErrDiskFull) {
 			t.Fatalf("expected ErrSavingFacetProgress keeping the disk error, got %v", err)
 		}
@@ -1202,7 +1203,7 @@ func TestResetFacetsReturnsStorageFailures(t *testing.T) {
 
 		err := fixture.service().ResetFacets()
 
-		var savingError *apperrors.ErrSavingResearch
+		var savingError *researcherrors.ErrSavingResearch
 		if !errors.As(err, &savingError) || savingError.FileName != researchFacetClaimsPath || !errors.Is(err, testutil.ErrDiskFull) {
 			t.Fatalf("expected ErrSavingResearch for claims.jsonl keeping the disk error, got %v", err)
 		}
@@ -1317,7 +1318,7 @@ func TestNewResearchRunIDHasTheContractFormat(t *testing.T) {
 
 	firstRunID, firstError := newResearchRunID(testutil.FixedTime)
 	secondRunID, secondError := newResearchRunID(localTime)
-	internalError := apperrors.NewErrResearchInternal("run_id", testutil.ErrDiskFull)
+	internalError := researcherrors.NewErrResearchInternal("run_id", testutil.ErrDiskFull)
 
 	if firstError != nil || secondError != nil {
 		t.Fatalf("expected no errors, got %v and %v", firstError, secondError)
@@ -1325,11 +1326,11 @@ func TestNewResearchRunIDHasTheContractFormat(t *testing.T) {
 	if !researchFacetRunIDPattern.MatchString(firstRunID) || !researchFacetRunIDPattern.MatchString(secondRunID) {
 		t.Errorf("expected UTC run ids like run-20261128T090000-a1b2c3, got %q and %q", firstRunID, secondRunID)
 	}
-	var researchInternalError *apperrors.ErrResearchInternal
+	var researchInternalError *researcherrors.ErrResearchInternal
 	if !errors.As(internalError, &researchInternalError) || researchInternalError.Reason != "run_id" {
 		t.Fatalf("expected ErrResearchInternal with reason run_id, got %v", internalError)
 	}
-	researchFacetRequireErrorCode(t, internalError, apperrors.ExitCodeInternalError, "research_internal_error")
+	researchFacetRequireErrorCode(t, internalError, sharederrors.ExitCodeInternalError, "research_internal_error")
 	if internalError.Error() != "research failed (run_id): disk full" || !errors.Is(internalError, testutil.ErrDiskFull) {
 		t.Errorf("unexpected internal error %q", internalError.Error())
 	}
@@ -1395,11 +1396,11 @@ func TestGuardAllFacetsStagedOrAppendedRefusesHalfAResearchRun(t *testing.T) {
 				}
 				return
 			}
-			var internalError *apperrors.ErrResearchInternal
+			var internalError *researcherrors.ErrResearchInternal
 			if !errors.As(err, &internalError) || internalError.Reason != "facets_not_staged" {
 				t.Fatalf("expected ErrResearchInternal with reason facets_not_staged, got %T: %v", err, err)
 			}
-			researchFacetRequireErrorCode(t, err, apperrors.ExitCodeInternalError, "research_internal_error")
+			researchFacetRequireErrorCode(t, err, sharederrors.ExitCodeInternalError, "research_internal_error")
 			if !strings.Contains(err.Error(), "facet legal is "+testCase.legalStatus) {
 				t.Errorf("expected the message to name legal and its status, got %q", err.Error())
 			}

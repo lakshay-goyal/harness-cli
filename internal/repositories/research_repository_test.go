@@ -8,7 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/researcherrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
@@ -89,7 +90,7 @@ func writeStoredText(t *testing.T, store storage.FileStore, fileName string, con
 
 func requireCorruptError(t *testing.T, err error, fileName string, lineNumber int, reasonPrefix string) {
 	t.Helper()
-	var corruptError *apperrors.ErrResearchFileCorrupt
+	var corruptError *researcherrors.ErrResearchFileCorrupt
 	if !errors.As(err, &corruptError) {
 		t.Fatalf("expected ErrResearchFileCorrupt, got %T: %v", err, err)
 	}
@@ -99,14 +100,14 @@ func requireCorruptError(t *testing.T, err error, fileName string, lineNumber in
 	if !strings.HasPrefix(corruptError.Reason, reasonPrefix) {
 		t.Errorf("expected reason starting %q, got %q", reasonPrefix, corruptError.Reason)
 	}
-	if apperrors.ExitCodeFor(err) != 1 {
-		t.Errorf("expected exit code 1, got %d", apperrors.ExitCodeFor(err))
+	if sharederrors.ExitCodeFor(err) != 1 {
+		t.Errorf("expected exit code 1, got %d", sharederrors.ExitCodeFor(err))
 	}
 }
 
 func requireUnsupportedError(t *testing.T, err error, fileName string, lineNumber int, foundVersion int) {
 	t.Helper()
-	var unsupportedError *apperrors.ErrUnsupportedResearchVersion
+	var unsupportedError *researcherrors.ErrUnsupportedResearchVersion
 	if !errors.As(err, &unsupportedError) {
 		t.Fatalf("expected ErrUnsupportedResearchVersion, got %T: %v", err, err)
 	}
@@ -114,8 +115,8 @@ func requireUnsupportedError(t *testing.T, err error, fileName string, lineNumbe
 		unsupportedError.FoundVersion != foundVersion || unsupportedError.SupportedVersion != 1 {
 		t.Errorf("unexpected unsupported error: %+v", *unsupportedError)
 	}
-	if apperrors.ExitCodeFor(err) != 1 {
-		t.Errorf("expected exit code 1, got %d", apperrors.ExitCodeFor(err))
+	if sharederrors.ExitCodeFor(err) != 1 {
+		t.Errorf("expected exit code 1, got %d", sharederrors.ExitCodeFor(err))
 	}
 }
 
@@ -588,15 +589,15 @@ func TestSaveGapsAndReferenceWithNilReturnInvalidInput(t *testing.T) {
 		expectedField string
 	}{{gapsError, "gap_list"}, {referenceError, "reference"}}
 	for _, expectation := range expectations {
-		var invalidInput *apperrors.ErrInvalidInput
+		var invalidInput *sharederrors.ErrInvalidInput
 		if !errors.As(expectation.err, &invalidInput) {
 			t.Fatalf("expected ErrInvalidInput, got %v", expectation.err)
 		}
 		if invalidInput.Field != expectation.expectedField || invalidInput.Reason != "is required" {
 			t.Errorf("unexpected invalid input %+v", *invalidInput)
 		}
-		if apperrors.ExitCodeFor(expectation.err) != 2 {
-			t.Errorf("expected exit 2, got %d", apperrors.ExitCodeFor(expectation.err))
+		if sharederrors.ExitCodeFor(expectation.err) != 2 {
+			t.Errorf("expected exit 2, got %d", sharederrors.ExitCodeFor(expectation.err))
 		}
 	}
 	for _, fileName := range []string{ResearchGapsFile, ResearchReferenceFile} {

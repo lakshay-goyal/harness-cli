@@ -8,7 +8,7 @@ import (
 	"testing"
 	"unicode/utf8"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/repositories"
 	"harness_cli/internal/services/design"
@@ -375,12 +375,12 @@ func TestEvalSetPathForNodeAcceptsAndRefusesPathForms(t *testing.T) {
 
 			_, err := evalSetPathForNode(node)
 
-			var invalidError *apperrors.ErrInvalidInput
+			var invalidError *sharederrors.ErrInvalidInput
 			labelEvalRequireAs(t, err, &invalidError)
 			if invalidError.Field != "nodes.draft.verify.eval_set" {
 				t.Errorf("expected field nodes.draft.verify.eval_set, got %q", invalidError.Field)
 			}
-			requireExitCode(t, err, apperrors.ExitCodeInvalidInput)
+			requireExitCode(t, err, sharederrors.ExitCodeInvalidInput)
 		})
 	}
 }

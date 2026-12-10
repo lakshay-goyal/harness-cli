@@ -5,7 +5,8 @@ import (
 	"strings"
 	"time"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/deployerrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/validators"
 )
@@ -25,7 +26,7 @@ const (
 // guardLiveRunIDFormat refuses a run id that is not run-<yyyymmddThhmmss>-<6 hex>, so no path can be built from it.
 func guardLiveRunIDFormat(runID string) error {
 	if !liveRunIDExpression.MatchString(runID) {
-		return apperrors.NewErrInvalidInput("run_id", liveRunIDShapeReason)
+		return sharederrors.NewErrInvalidInput("run_id", liveRunIDShapeReason)
 	}
 	return nil
 }
@@ -37,7 +38,7 @@ func guardApprovalDecisionShape(decision models.ApprovalDecision) error {
 		return err
 	}
 	if decision.Decision != models.ApprovalStatusApproved && decision.Decision != models.ApprovalStatusRejected {
-		return apperrors.NewErrInvalidInput("decision", approvalDecisionValueReason)
+		return sharederrors.NewErrInvalidInput("decision", approvalDecisionValueReason)
 	}
 	if decision.Decision == models.ApprovalStatusRejected {
 		if err := validators.RequireNotBlank("reason", decision.Reason); err != nil {
@@ -48,7 +49,7 @@ func guardApprovalDecisionShape(decision models.ApprovalDecision) error {
 		return err
 	}
 	if strings.ContainsAny(decision.Reason, approvalLineBreakCharacters) {
-		return apperrors.NewErrInvalidInput("reason", approvalReasonLineBreakReason)
+		return sharederrors.NewErrInvalidInput("reason", approvalReasonLineBreakReason)
 	}
 	return nil
 }
@@ -63,7 +64,7 @@ func pickApprovalEntry(approvalFile *models.ApprovalFile, nodeID string) (int, e
 				return entryIndex, nil
 			}
 		}
-		return 0, apperrors.NewErrApprovalNotFound(approvalFile.RunID, nodeID)
+		return 0, deployerrors.NewErrApprovalNotFound(approvalFile.RunID, nodeID)
 	}
 	pendingIndexes := []int{}
 	for entryIndex, entry := range approvalFile.Entries {
@@ -72,10 +73,10 @@ func pickApprovalEntry(approvalFile *models.ApprovalFile, nodeID string) (int, e
 		}
 	}
 	if len(pendingIndexes) > 1 {
-		return 0, apperrors.NewErrInvalidInput("node", approvalNodeNeededReason)
+		return 0, sharederrors.NewErrInvalidInput("node", approvalNodeNeededReason)
 	}
 	if len(pendingIndexes) == 0 && len(approvalFile.Entries) == 0 {
-		return 0, apperrors.NewErrApprovalNotFound(approvalFile.RunID, "")
+		return 0, deployerrors.NewErrApprovalNotFound(approvalFile.RunID, "")
 	}
 	if len(pendingIndexes) == 0 {
 		return 0, nil
@@ -87,10 +88,10 @@ func pickApprovalEntry(approvalFile *models.ApprovalFile, nodeID string) (int, e
 // (a reject is still allowed: fail closed, S51 D12).
 func guardApprovalEntryCanBeDecided(runID string, entry models.ApprovalEntry, decision models.ApprovalDecision, now time.Time) error {
 	if entry.Status != models.ApprovalStatusPending {
-		return apperrors.NewErrApprovalAlreadyDecided(runID, entry.NodeID, entry.Status)
+		return deployerrors.NewErrApprovalAlreadyDecided(runID, entry.NodeID, entry.Status)
 	}
 	if decision.Decision == models.ApprovalStatusApproved && isApprovalExpired(entry, now) {
-		return apperrors.NewErrApprovalExpired(runID, entry.NodeID, entry.TimeoutAt)
+		return deployerrors.NewErrApprovalExpired(runID, entry.NodeID, entry.TimeoutAt)
 	}
 	return nil
 }

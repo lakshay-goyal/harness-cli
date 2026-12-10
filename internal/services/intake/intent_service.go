@@ -7,7 +7,7 @@ import (
 	"encoding/json"
 	"log/slog"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/intakeerrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/repositories"
 )
@@ -108,7 +108,7 @@ func (service *intentService) CheckIntentFile() (models.IntentCheck, error) {
 
 	// 4. Any problem makes the contract invalid; the caller still gets the full list to print.
 	if len(problems) > 0 {
-		return models.IntentCheck{Problems: problems}, apperrors.NewErrIntentInvalid(len(problems))
+		return models.IntentCheck{Problems: problems}, intakeerrors.NewErrIntentInvalid(len(problems))
 	}
 
 	// 5. A valid contract: return the hash a signature will carry.
@@ -126,7 +126,7 @@ func (service *intentService) CheckIntent(intent *models.IntentContract) []model
 func (service *intentService) IntentHash(intent *models.IntentContract) (string, error) {
 	contentHash, err := computeIntentContentHash(intent)
 	if err != nil {
-		return "", apperrors.NewErrIntentUnhashable(err)
+		return "", intakeerrors.NewErrIntentUnhashable(err)
 	}
 	return contentHash, nil
 }

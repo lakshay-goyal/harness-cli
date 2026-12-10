@@ -16,7 +16,8 @@ import (
 	"time"
 
 	"harness_cli/internal/adapters"
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/bencherrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/repositories"
 	"harness_cli/internal/testutil"
@@ -24,12 +25,12 @@ import (
 
 // benchRunnerErrorKind names the S67 error type err holds, so table tests can expect one by name.
 func benchRunnerErrorKind(err error) string {
-	var invalidInputError *apperrors.ErrInvalidInput
-	var binaryError *apperrors.ErrForgeBinaryUnavailable
-	var notFoundError *apperrors.ErrBenchTasksNotFound
-	var invalidTaskError *apperrors.ErrInvalidBenchTask
-	var loadingError *apperrors.ErrLoadingBenchTasks
-	var noTasksError *apperrors.ErrNoBenchTasks
+	var invalidInputError *sharederrors.ErrInvalidInput
+	var binaryError *bencherrors.ErrForgeBinaryUnavailable
+	var notFoundError *bencherrors.ErrBenchTasksNotFound
+	var invalidTaskError *bencherrors.ErrInvalidBenchTask
+	var loadingError *bencherrors.ErrLoadingBenchTasks
+	var noTasksError *bencherrors.ErrNoBenchTasks
 	switch {
 	case err == nil:
 		return "none"
@@ -99,15 +100,15 @@ func TestRunBenchWithBadOptionsReturnsInvalidInput(t *testing.T) {
 
 			run, err := fixture.service().RunBench(fixture.runContext, testCase.options)
 
-			var invalidInputError *apperrors.ErrInvalidInput
+			var invalidInputError *sharederrors.ErrInvalidInput
 			if !errors.As(err, &invalidInputError) {
 				t.Fatalf("expected ErrInvalidInput, got %v", err)
 			}
 			if invalidInputError.Field != testCase.expectedField {
 				t.Errorf("expected field %q, got %q (%s)", testCase.expectedField, invalidInputError.Field, invalidInputError.Reason)
 			}
-			if apperrors.ExitCodeFor(err) != apperrors.ExitCodeInvalidInput || run != nil {
-				t.Errorf("expected exit 2 and no run, got %d and %+v", apperrors.ExitCodeFor(err), run)
+			if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeInvalidInput || run != nil {
+				t.Errorf("expected exit 2 and no run, got %d and %+v", sharederrors.ExitCodeFor(err), run)
 			}
 			if len(fixture.processRunner.lookPathed) != 0 || len(fixture.embeddedRepository.findCalls) != 0 {
 				t.Errorf("expected the options checked first, got LookPath %v and FindTask %v", fixture.processRunner.lookPathed, fixture.embeddedRepository.findCalls)
@@ -123,7 +124,7 @@ func TestRunBenchWithBadOptionsReturnsInvalidInput(t *testing.T) {
 
 		_, err := fixture.service().RunBench(fixture.runContext, options)
 
-		var invalidInputError *apperrors.ErrInvalidInput
+		var invalidInputError *sharederrors.ErrInvalidInput
 		if !errors.As(err, &invalidInputError) || !strings.Contains(strings.ToLower(invalidInputError.Reason), "forge folder") {
 			t.Errorf("expected a reason naming the Forge folder, got %v", err)
 		}
@@ -156,15 +157,15 @@ func TestRunTasksWithBadOptionsReturnsInvalidInput(t *testing.T) {
 
 			run, err := fixture.service().RunTasks(fixture.runContext, options, benchRunnerTwoTasks())
 
-			var invalidInputError *apperrors.ErrInvalidInput
+			var invalidInputError *sharederrors.ErrInvalidInput
 			if !errors.As(err, &invalidInputError) {
 				t.Fatalf("expected ErrInvalidInput, got %v", err)
 			}
 			if invalidInputError.Field != testCase.expectedField {
 				t.Errorf("expected field %q, got %q (%s)", testCase.expectedField, invalidInputError.Field, invalidInputError.Reason)
 			}
-			if apperrors.ExitCodeFor(err) != apperrors.ExitCodeInvalidInput || run != nil {
-				t.Errorf("expected exit 2 and no run, got %d and %+v", apperrors.ExitCodeFor(err), run)
+			if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeInvalidInput || run != nil {
+				t.Errorf("expected exit 2 and no run, got %d and %+v", sharederrors.ExitCodeFor(err), run)
 			}
 			if len(fixture.processRunner.lookPathed) != 0 {
 				t.Errorf("expected the options checked before the binary, got LookPath %v", fixture.processRunner.lookPathed)
@@ -248,12 +249,12 @@ func TestRunBenchWithMissingBinaryReturnsForgeBinaryUnavailable(t *testing.T) {
 
 			run, err := fixture.service().RunBench(fixture.runContext, options)
 
-			var binaryError *apperrors.ErrForgeBinaryUnavailable
+			var binaryError *bencherrors.ErrForgeBinaryUnavailable
 			if !errors.As(err, &binaryError) {
 				t.Fatalf("expected ErrForgeBinaryUnavailable, got %v", err)
 			}
-			if apperrors.ExitCodeFor(err) != apperrors.ExitCodeDependencyUnavailable || run != nil {
-				t.Errorf("expected exit 9 and no run, got %d and %+v", apperrors.ExitCodeFor(err), run)
+			if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeDependencyUnavailable || run != nil {
+				t.Errorf("expected exit 9 and no run, got %d and %+v", sharederrors.ExitCodeFor(err), run)
 			}
 			if testCase.expectedLookPath != "" && binaryError.Path != testCase.expectedLookPath {
 				t.Errorf("expected the error to name %q, got %q", testCase.expectedLookPath, binaryError.Path)
@@ -297,7 +298,7 @@ func TestRunBenchWithMissingBinaryReturnsForgeBinaryUnavailable(t *testing.T) {
 // invalid task file is exit 2 (even when the filter would skip that task), anything else is exit 1; a tasks folder
 // is made absolute against the project folder and named in the error.
 func TestLoadBenchTasksMapsRepositoryErrors(t *testing.T) {
-	invalidFileError := apperrors.NewErrBenchTaskFileInvalid("tasks/social-weekly-post/task.yaml", "is not valid YAML: unknown key", nil)
+	invalidFileError := bencherrors.NewErrBenchTaskFileInvalid("tasks/social-weekly-post/task.yaml", "is not valid YAML: unknown key", nil)
 	missingError := &fs.PathError{Op: "open", Path: "tasks", Err: fs.ErrNotExist}
 	testCases := []struct {
 		name             string
@@ -337,8 +338,8 @@ func TestLoadBenchTasksMapsRepositoryErrors(t *testing.T) {
 			if kind := benchRunnerErrorKind(err); kind != testCase.expectedKind {
 				t.Fatalf("expected %s, got %s", testCase.expectedKind, kind)
 			}
-			if apperrors.ExitCodeFor(err) != testCase.expectedExitCode || tasks != nil {
-				t.Errorf("expected exit %d and no tasks, got %d and %v", testCase.expectedExitCode, apperrors.ExitCodeFor(err), tasks)
+			if sharederrors.ExitCodeFor(err) != testCase.expectedExitCode || tasks != nil {
+				t.Errorf("expected exit %d and no tasks, got %d and %v", testCase.expectedExitCode, sharederrors.ExitCodeFor(err), tasks)
 			}
 			if testCase.expectedSource != "" && !strings.Contains(err.Error(), testCase.expectedSource) {
 				t.Errorf("expected the message to name %q, got %q", testCase.expectedSource, err.Error())
@@ -358,7 +359,7 @@ func TestLoadBenchTasksMapsRepositoryErrors(t *testing.T) {
 
 		_, err := fixture.service().LoadBenchTasks("", "")
 
-		var fileError *apperrors.ErrBenchTaskFileInvalid
+		var fileError *bencherrors.ErrBenchTaskFileInvalid
 		if !errors.As(err, &fileError) {
 			t.Errorf("expected S59's ErrBenchTaskFileInvalid inside, got %v", err)
 		}
@@ -366,7 +367,7 @@ func TestLoadBenchTasksMapsRepositoryErrors(t *testing.T) {
 
 	t.Run("an invalid task file found while listing is named by its path (review F09)", func(t *testing.T) {
 		fixture := newBenchRunnerFixture(t, benchRunnerTwoTasks()...)
-		fixture.embeddedRepository.listError = apperrors.NewErrBenchTaskFileInvalid("tasks/BAD", "is not a valid task id", nil)
+		fixture.embeddedRepository.listError = bencherrors.NewErrBenchTaskFileInvalid("tasks/BAD", "is not a valid task id", nil)
 
 		_, err := fixture.service().LoadBenchTasks("", "")
 
@@ -425,15 +426,15 @@ func TestLoadBenchTasksFiltersByIDOrCategory(t *testing.T) {
 
 		run, err := fixture.service().RunBench(fixture.runContext, options)
 
-		var noTasksError *apperrors.ErrNoBenchTasks
+		var noTasksError *bencherrors.ErrNoBenchTasks
 		if !errors.As(err, &noTasksError) {
 			t.Fatalf("expected ErrNoBenchTasks, got %v", err)
 		}
 		if noTasksError.Filter != "nothing-matches" || noTasksError.Source != "embedded tasks" {
 			t.Errorf("expected the filter and the source named, got %+v", noTasksError)
 		}
-		if apperrors.ExitCodeFor(err) != apperrors.ExitCodeNotFound || run != nil {
-			t.Errorf("expected exit 3 and no run, got %d and %+v", apperrors.ExitCodeFor(err), run)
+		if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeNotFound || run != nil {
+			t.Errorf("expected exit 3 and no run, got %d and %+v", sharederrors.ExitCodeFor(err), run)
 		}
 		benchRunnerRequireNothingWritten(t, fixture)
 	})
@@ -469,7 +470,7 @@ func TestLoadBenchTasksRejectsBadEnumsAndPersonas(t *testing.T) {
 
 			run, err := fixture.service().RunBench(fixture.runContext, benchRunnerOptions())
 
-			var invalidTaskError *apperrors.ErrInvalidBenchTask
+			var invalidTaskError *bencherrors.ErrInvalidBenchTask
 			if !errors.As(err, &invalidTaskError) {
 				t.Fatalf("expected ErrInvalidBenchTask, got %v", err)
 			}
@@ -482,8 +483,8 @@ func TestLoadBenchTasksRejectsBadEnumsAndPersonas(t *testing.T) {
 			if !strings.Contains(fixture.logOutput.String(), "task_id=job-search-agent") {
 				t.Errorf("expected the failure logged with its task id, got %q", fixture.logOutput.String())
 			}
-			if apperrors.ExitCodeFor(err) != apperrors.ExitCodeInvalidInput || run != nil {
-				t.Errorf("expected exit 2 and no run, got %d and %+v", apperrors.ExitCodeFor(err), run)
+			if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeInvalidInput || run != nil {
+				t.Errorf("expected exit 2 and no run, got %d and %+v", sharederrors.ExitCodeFor(err), run)
 			}
 			benchRunnerRequireNothingWritten(t, fixture)
 		})
@@ -501,15 +502,15 @@ func TestRunTasksWithDuplicateIDsReturnsInvalidBenchTask(t *testing.T) {
 
 		run, err := fixture.service().RunTasks(fixture.runContext, benchRunnerOptions(), tasks)
 
-		var invalidTaskError *apperrors.ErrInvalidBenchTask
+		var invalidTaskError *bencherrors.ErrInvalidBenchTask
 		if !errors.As(err, &invalidTaskError) {
 			t.Fatalf("expected ErrInvalidBenchTask, got %v", err)
 		}
 		if invalidTaskError.TaskID != "job-search-agent" || !strings.Contains(invalidTaskError.Reason, "appears twice") {
 			t.Errorf("expected the duplicated id named, got %+v", invalidTaskError)
 		}
-		if apperrors.ExitCodeFor(err) != apperrors.ExitCodeInvalidInput || run != nil {
-			t.Errorf("expected exit 2 and no run, got %d and %+v", apperrors.ExitCodeFor(err), run)
+		if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeInvalidInput || run != nil {
+			t.Errorf("expected exit 2 and no run, got %d and %+v", sharederrors.ExitCodeFor(err), run)
 		}
 		benchRunnerRequireNothingWritten(t, fixture)
 	})
@@ -520,12 +521,12 @@ func TestRunTasksWithDuplicateIDsReturnsInvalidBenchTask(t *testing.T) {
 
 			run, err := fixture.service().RunTasks(fixture.runContext, benchRunnerOptions(), emptyTasks)
 
-			var noTasksError *apperrors.ErrNoBenchTasks
+			var noTasksError *bencherrors.ErrNoBenchTasks
 			if !errors.As(err, &noTasksError) {
 				t.Fatalf("expected ErrNoBenchTasks, got %v", err)
 			}
-			if apperrors.ExitCodeFor(err) != apperrors.ExitCodeNotFound || run != nil {
-				t.Errorf("expected exit 3 and no run, got %d and %+v", apperrors.ExitCodeFor(err), run)
+			if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeNotFound || run != nil {
+				t.Errorf("expected exit 3 and no run, got %d and %+v", sharederrors.ExitCodeFor(err), run)
 			}
 			benchRunnerRequireNothingWritten(t, fixture)
 		})
@@ -557,12 +558,12 @@ func TestRunTasksWithUnsafeTasksReturnsInvalidBenchTask(t *testing.T) {
 
 			run, err := fixture.service().RunTasks(fixture.runContext, benchRunnerOptions(), []models.BenchTask{testCase.task})
 
-			var invalidTaskError *apperrors.ErrInvalidBenchTask
+			var invalidTaskError *bencherrors.ErrInvalidBenchTask
 			if !errors.As(err, &invalidTaskError) {
 				t.Fatalf("expected ErrInvalidBenchTask, got %v", err)
 			}
-			if apperrors.ExitCodeFor(err) != apperrors.ExitCodeInvalidInput || run != nil {
-				t.Errorf("expected exit 2 and no run, got %d and %+v", apperrors.ExitCodeFor(err), run)
+			if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeInvalidInput || run != nil {
+				t.Errorf("expected exit 2 and no run, got %d and %+v", sharederrors.ExitCodeFor(err), run)
 			}
 			benchRunnerRequireNothingWritten(t, fixture)
 		})
@@ -761,15 +762,15 @@ func TestRunBenchWithInfraFailureReturnsInfraFailedWithTheRun(t *testing.T) {
 
 	run, err := fixture.service().RunBench(fixture.runContext, benchRunnerOptions())
 
-	var infraError *apperrors.ErrBenchTasksInfraFailed
+	var infraError *bencherrors.ErrBenchTasksInfraFailed
 	if !errors.As(err, &infraError) {
 		t.Fatalf("expected ErrBenchTasksInfraFailed, got %v", err)
 	}
 	if infraError.FailedCount != 5 || infraError.RunID != benchRunnerRunID || !strings.HasSuffix(infraError.SummaryPath, benchRunnerRunFilePath) {
 		t.Errorf("expected 5 failed tasks and the run.json path, got %+v", infraError)
 	}
-	if apperrors.ExitCodeFor(err) != apperrors.ExitCodeDependencyUnavailable {
-		t.Errorf("expected exit 9, got %d", apperrors.ExitCodeFor(err))
+	if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeDependencyUnavailable {
+		t.Errorf("expected exit 9, got %d", sharederrors.ExitCodeFor(err))
 	}
 	expectedCounts := models.BenchRunCounts{Completed: 1, ErrorInfra: 5}
 	if run == nil || run.Status != models.BenchRunStatusIncomplete || run.Counts != expectedCounts {
@@ -834,15 +835,15 @@ func TestRunBenchCancelledMidRunMarksRemainingTasksCancelled(t *testing.T) {
 
 	run, err := fixture.service().RunBench(fixture.runContext, options)
 
-	var cancelledError *apperrors.ErrBenchRunCancelled
+	var cancelledError *bencherrors.ErrBenchRunCancelled
 	if !errors.As(err, &cancelledError) {
 		t.Fatalf("expected ErrBenchRunCancelled, got %v", err)
 	}
 	if cancelledError.RunID != benchRunnerRunID || !strings.HasSuffix(cancelledError.SummaryPath, benchRunnerRunFilePath) {
 		t.Errorf("expected the run id and run.json path, got %+v", cancelledError)
 	}
-	if apperrors.ExitCodeFor(err) != apperrors.ExitCodeCancelled {
-		t.Errorf("expected exit 10, got %d", apperrors.ExitCodeFor(err))
+	if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeCancelled {
+		t.Errorf("expected exit 10, got %d", sharederrors.ExitCodeFor(err))
 	}
 	expectedCounts := models.BenchRunCounts{Cancelled: 4}
 	if run == nil || run.Status != models.BenchRunStatusCancelled || run.Counts != expectedCounts {
@@ -925,8 +926,8 @@ func TestRunBenchWithFailingStorageReturnsSavingError(t *testing.T) {
 
 		run, err := fixture.service().RunBench(fixture.runContext, benchRunnerOptions())
 
-		var infraError *apperrors.ErrBenchTasksInfraFailed
-		if !errors.As(err, &infraError) || apperrors.ExitCodeFor(err) != apperrors.ExitCodeDependencyUnavailable {
+		var infraError *bencherrors.ErrBenchTasksInfraFailed
+		if !errors.As(err, &infraError) || sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeDependencyUnavailable {
 			t.Fatalf("expected ErrBenchTasksInfraFailed (exit 9), got %v", err)
 		}
 		benchRunnerRequireWorkspaceFailed(t, fixture, run)
@@ -987,12 +988,12 @@ func TestRunBenchWithFailingStorageReturnsSavingError(t *testing.T) {
 func benchRunnerRequireSavingError(t *testing.T, err error, pathSuffix string) {
 	t.Helper()
 
-	var savingError *apperrors.ErrSavingBenchRun
+	var savingError *bencherrors.ErrSavingBenchRun
 	if !errors.As(err, &savingError) {
 		t.Fatalf("expected ErrSavingBenchRun, got %v", err)
 	}
-	if !errors.Is(err, testutil.ErrDiskFull) || apperrors.ExitCodeFor(err) != apperrors.ExitCodeInternalError {
-		t.Errorf("expected exit 1 around the storage error, got %d (%v)", apperrors.ExitCodeFor(err), err)
+	if !errors.Is(err, testutil.ErrDiskFull) || sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeInternalError {
+		t.Errorf("expected exit 1 around the storage error, got %d (%v)", sharederrors.ExitCodeFor(err), err)
 	}
 	if pathSuffix != "" && !strings.HasSuffix(savingError.Path, pathSuffix) {
 		t.Errorf("expected the first failed save %q named, got %q", pathSuffix, savingError.Path)
@@ -1022,12 +1023,12 @@ func TestRunBenchWithExistingRunIDReturnsBenchRunExists(t *testing.T) {
 
 	run, err := fixture.service().RunBench(fixture.runContext, benchRunnerOptions())
 
-	var existsError *apperrors.ErrBenchRunExists
+	var existsError *bencherrors.ErrBenchRunExists
 	if !errors.As(err, &existsError) {
 		t.Fatalf("expected ErrBenchRunExists, got %v", err)
 	}
-	if existsError.RunID != benchRunnerRunID || apperrors.ExitCodeFor(err) != apperrors.ExitCodeConflict || run != nil {
-		t.Errorf("expected run id %s, exit 4 and no run, got %+v, %d, %+v", benchRunnerRunID, existsError, apperrors.ExitCodeFor(err), run)
+	if existsError.RunID != benchRunnerRunID || sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeConflict || run != nil {
+		t.Errorf("expected run id %s, exit 4 and no run, got %+v, %d, %+v", benchRunnerRunID, existsError, sharederrors.ExitCodeFor(err), run)
 	}
 	storedContent, err := fixture.fileStore.ReadFile(benchRunnerRunFilePath)
 	if err != nil || !bytes.Equal(storedContent, existingContent) {
@@ -1067,12 +1068,12 @@ func TestRunBenchWithBrokenRunIDSourcesReturnsPreparingBenchRun(t *testing.T) {
 func benchRunnerRequirePreparingError(t *testing.T, err error, run *models.BenchRun) {
 	t.Helper()
 
-	var preparingError *apperrors.ErrPreparingBenchRun
+	var preparingError *bencherrors.ErrPreparingBenchRun
 	if !errors.As(err, &preparingError) {
 		t.Fatalf("expected ErrPreparingBenchRun, got %v", err)
 	}
-	if apperrors.ExitCodeFor(err) != apperrors.ExitCodeInternalError || run != nil {
-		t.Errorf("expected exit 1 and no run, got %d and %+v", apperrors.ExitCodeFor(err), run)
+	if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeInternalError || run != nil {
+		t.Errorf("expected exit 1 and no run, got %d and %+v", sharederrors.ExitCodeFor(err), run)
 	}
 }
 
@@ -1184,14 +1185,14 @@ func TestLoadBenchTasksFromRealFolders(t *testing.T) {
 			if kind := benchRunnerErrorKind(err); kind != testCase.expectedKind {
 				t.Fatalf("expected %s, got %s", testCase.expectedKind, kind)
 			}
-			if apperrors.ExitCodeFor(err) != testCase.expectedExitCode {
-				t.Errorf("expected exit %d, got %d", testCase.expectedExitCode, apperrors.ExitCodeFor(err))
+			if sharederrors.ExitCodeFor(err) != testCase.expectedExitCode {
+				t.Errorf("expected exit %d, got %d", testCase.expectedExitCode, sharederrors.ExitCodeFor(err))
 			}
 			absoluteFolder := filepath.Join(projectDirectory, testCase.tasksDirectory)
 			if !strings.Contains(err.Error(), absoluteFolder) {
 				t.Errorf("expected the message to name %q, got %q", absoluteFolder, err.Error())
 			}
-			var noTasksError *apperrors.ErrNoBenchTasks
+			var noTasksError *bencherrors.ErrNoBenchTasks
 			if errors.As(err, &noTasksError) && (noTasksError.Filter != "" || noTasksError.Source != absoluteFolder) {
 				t.Errorf("expected a blank filter and the folder as source, got %+v", noTasksError)
 			}

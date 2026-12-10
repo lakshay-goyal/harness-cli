@@ -7,7 +7,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/dtos"
 	"harness_cli/internal/mappers"
 	"harness_cli/internal/models"
@@ -64,7 +64,7 @@ func newSimulateCommand(simulationService simulate.SimulationService) *cobra.Com
 // simulateFlagError turns a flag that cannot be parsed (for example --seed=abc) into ErrInvalidInput (exit 2),
 // as R02 asks, instead of Cobra's plain error (exit 1). Cobra's message names the flag.
 func simulateFlagError(command *cobra.Command, err error) error {
-	return apperrors.NewErrInvalidInput(simulateFlagErrorField(err.Error()), err.Error())
+	return sharederrors.NewErrInvalidInput(simulateFlagErrorField(err.Error()), err.Error())
 }
 
 // simulateFlagErrorField is the request field a flag error is about (`seed` or `window`, R02), else "flags"

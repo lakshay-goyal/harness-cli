@@ -7,7 +7,8 @@ import (
 	"io/fs"
 	"strings"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/researcherrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/storage"
 )
@@ -91,7 +92,7 @@ func (repository *researchRepository) ReplaceClaims(claims []models.Claim) error
 // SaveReference writes reference.json as pretty JSON. The caller's value is not changed.
 func (repository *researchRepository) SaveReference(reference *models.ReferenceWorkflow) error {
 	if reference == nil {
-		return apperrors.NewErrInvalidInput("reference", "is required")
+		return sharederrors.NewErrInvalidInput("reference", "is required")
 	}
 	copied := *reference
 	copied.SchemaVersion = models.CurrentReferenceWorkflowSchemaVersion
@@ -127,7 +128,7 @@ func (repository *researchRepository) FindReference() (*models.ReferenceWorkflow
 // SaveGaps writes gaps.json as pretty JSON. The caller's value is not changed.
 func (repository *researchRepository) SaveGaps(gapList *models.GapList) error {
 	if gapList == nil {
-		return apperrors.NewErrInvalidInput("gap_list", "is required")
+		return sharederrors.NewErrInvalidInput("gap_list", "is required")
 	}
 	copied := *gapList
 	copied.SchemaVersion = models.CurrentGapListSchemaVersion
@@ -188,23 +189,23 @@ func encodeClaimLines(claims []models.Claim) ([]byte, error) {
 func decodeClaimLine(lineNumber int, line []byte) (models.Claim, error) {
 	trimmed := bytes.TrimSpace(line)
 	if len(trimmed) == 0 {
-		return models.Claim{}, apperrors.NewErrResearchFileCorrupt(ResearchClaimsFile, lineNumber, "line is blank", nil)
+		return models.Claim{}, researcherrors.NewErrResearchFileCorrupt(ResearchClaimsFile, lineNumber, "line is blank", nil)
 	}
 	if string(trimmed) == "null" {
-		return models.Claim{}, apperrors.NewErrResearchFileCorrupt(ResearchClaimsFile, lineNumber, "not a JSON object", nil)
+		return models.Claim{}, researcherrors.NewErrResearchFileCorrupt(ResearchClaimsFile, lineNumber, "not a JSON object", nil)
 	}
 	var claim models.Claim
 	if err := json.Unmarshal(line, &claim); err != nil {
-		return models.Claim{}, apperrors.NewErrResearchFileCorrupt(ResearchClaimsFile, lineNumber, "cannot decode: "+err.Error(), err)
+		return models.Claim{}, researcherrors.NewErrResearchFileCorrupt(ResearchClaimsFile, lineNumber, "cannot decode: "+err.Error(), err)
 	}
 	if strings.TrimSpace(claim.ID) == "" {
-		return models.Claim{}, apperrors.NewErrResearchFileCorrupt(ResearchClaimsFile, lineNumber, "id is missing", nil)
+		return models.Claim{}, researcherrors.NewErrResearchFileCorrupt(ResearchClaimsFile, lineNumber, "id is missing", nil)
 	}
 	if claim.SchemaVersion < 0 {
-		return models.Claim{}, apperrors.NewErrResearchFileCorrupt(ResearchClaimsFile, lineNumber, "schema_version is negative", nil)
+		return models.Claim{}, researcherrors.NewErrResearchFileCorrupt(ResearchClaimsFile, lineNumber, "schema_version is negative", nil)
 	}
 	if claim.SchemaVersion > models.CurrentClaimSchemaVersion {
-		return models.Claim{}, apperrors.NewErrUnsupportedResearchVersion(
+		return models.Claim{}, researcherrors.NewErrUnsupportedResearchVersion(
 			ResearchClaimsFile, lineNumber, claim.SchemaVersion, models.CurrentClaimSchemaVersion)
 	}
 	if claim.SchemaVersion == 0 {
@@ -235,7 +236,7 @@ func encodeJSON(value any, indent string) ([]byte, error) {
 // decodeWholeFile decodes a whole-file JSON object, turning bad bytes into a corrupt-file error.
 func decodeWholeFile(fileName string, data []byte, target any) error {
 	if err := json.Unmarshal(data, target); err != nil {
-		return apperrors.NewErrResearchFileCorrupt(fileName, 0, "cannot decode: "+err.Error(), err)
+		return researcherrors.NewErrResearchFileCorrupt(fileName, 0, "cannot decode: "+err.Error(), err)
 	}
 	return nil
 }
@@ -247,13 +248,13 @@ func checkFileSchemaVersion(fileName string, version int) error {
 		supportedVersion = models.CurrentReferenceWorkflowSchemaVersion
 	}
 	if version == 0 {
-		return apperrors.NewErrResearchFileCorrupt(fileName, 0, "schema_version is missing", nil)
+		return researcherrors.NewErrResearchFileCorrupt(fileName, 0, "schema_version is missing", nil)
 	}
 	if version < 0 {
-		return apperrors.NewErrResearchFileCorrupt(fileName, 0, "schema_version is negative", nil)
+		return researcherrors.NewErrResearchFileCorrupt(fileName, 0, "schema_version is negative", nil)
 	}
 	if version > supportedVersion {
-		return apperrors.NewErrUnsupportedResearchVersion(fileName, 0, version, supportedVersion)
+		return researcherrors.NewErrUnsupportedResearchVersion(fileName, 0, version, supportedVersion)
 	}
 	return nil
 }

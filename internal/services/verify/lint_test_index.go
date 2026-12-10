@@ -7,7 +7,8 @@ import (
 	"sort"
 	"strings"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/designerrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/repositories"
 	"harness_cli/internal/services/build"
@@ -37,7 +38,7 @@ func NewLintBuildStateReader(phaseService shared.PhaseService) LintBuildStateRea
 // CurrentState returns the project state, or an empty state when there is no project.
 func (reader lintBuildStateReader) CurrentState() (*models.ProjectState, error) {
 	state, err := reader.phaseService.CurrentState()
-	var projectNotFoundError *apperrors.ErrProjectNotFound
+	var projectNotFoundError *sharederrors.ErrProjectNotFound
 	if errors.As(err, &projectNotFoundError) {
 		return &models.ProjectState{}, nil
 	}
@@ -66,7 +67,7 @@ func lintEvalSetPath(node models.SpecNode) (string, error) {
 	}
 	if isEscapingProjectPath(chosenPath) || !strings.HasSuffix(chosenPath, evalSetFileSuffix) {
 		field := lintEvalSetFieldStart + node.ID + lintEvalSetFieldEnd
-		return "", apperrors.NewErrInvalidInput(field, "must be a relative .jsonl path inside the project")
+		return "", sharederrors.NewErrInvalidInput(field, "must be a relative .jsonl path inside the project")
 	}
 	return chosenPath, nil
 }
@@ -253,9 +254,9 @@ func (evidence lintTestEvidence) hasEdgeTests(spec *models.WorkflowSpec, node mo
 
 // wrapLintEvidenceError keeps an error that already has an exit code, and wraps any other as a load error.
 func wrapLintEvidenceError(artifact string, err error) error {
-	var exitCoder apperrors.ExitCoder
+	var exitCoder sharederrors.ExitCoder
 	if errors.As(err, &exitCoder) {
 		return err
 	}
-	return apperrors.NewErrLoadingLintInput(artifact, err)
+	return designerrors.NewErrLoadingLintInput(artifact, err)
 }

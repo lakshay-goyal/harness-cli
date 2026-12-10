@@ -9,7 +9,8 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/researcherrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 )
 
@@ -45,7 +46,7 @@ func guardClaimsCanBeChecked(claims []models.Claim) error {
 			return err
 		}
 		if seenIdentifiers[claim.ID] {
-			return apperrors.NewErrInvalidInput(fieldPrefix+".id", "is duplicated")
+			return sharederrors.NewErrInvalidInput(fieldPrefix+".id", "is duplicated")
 		}
 		seenIdentifiers[claim.ID] = true
 	}
@@ -55,14 +56,14 @@ func guardClaimsCanBeChecked(claims []models.Claim) error {
 // guardClaimCanBeChecked makes sure one claim has an id, at least one source and a URL on every source.
 func guardClaimCanBeChecked(fieldPrefix string, claim models.Claim) error {
 	if strings.TrimSpace(claim.ID) == "" {
-		return apperrors.NewErrInvalidInput(fieldPrefix+".id", "is required")
+		return sharederrors.NewErrInvalidInput(fieldPrefix+".id", "is required")
 	}
 	if len(claim.Sources) == 0 {
-		return apperrors.NewErrInvalidInput(fieldPrefix+".sources", "needs at least one source")
+		return sharederrors.NewErrInvalidInput(fieldPrefix+".sources", "needs at least one source")
 	}
 	for index, source := range claim.Sources {
 		if strings.TrimSpace(source.URL) == "" {
-			return apperrors.NewErrInvalidInput(fmt.Sprintf("%s.sources[%d].url", fieldPrefix, index), "is required")
+			return sharederrors.NewErrInvalidInput(fmt.Sprintf("%s.sources[%d].url", fieldPrefix, index), "is required")
 		}
 	}
 	return nil
@@ -114,11 +115,11 @@ func sourceOutcomeForVerdict(verdict string) string {
 }
 
 // sourceOutcomeForRefusal maps a fetch refusal to a source outcome and a detail without page text.
-func sourceOutcomeForRefusal(refusedError *apperrors.ErrPageFetchRefused) (string, string) {
+func sourceOutcomeForRefusal(refusedError *researcherrors.ErrPageFetchRefused) (string, string) {
 	switch refusedError.Reason {
-	case apperrors.FetchRefusedRobotsDisallowed:
+	case researcherrors.FetchRefusedRobotsDisallowed:
 		return SourceOutcomeRobotsDisallowed, refusedError.Reason
-	case apperrors.FetchRefusedHTTPStatus:
+	case researcherrors.FetchRefusedHTTPStatus:
 		return SourceOutcomeFetchFailed, refusedError.Detail
 	}
 	return SourceOutcomeUnsupportedContent, refusedError.Reason

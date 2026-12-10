@@ -13,7 +13,9 @@ import (
 	"time"
 
 	"harness_cli/internal/adapters"
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/intakeerrors"
+	"harness_cli/internal/apperrors/researcherrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/assets"
 	"harness_cli/internal/models"
 	"harness_cli/internal/repositories"
@@ -53,11 +55,11 @@ func TestAnalyzeGapsWithNoVerifiedClaimsBlocksResearchWithoutCallingTheAgent(t *
 
 			gapList, err := harness.analyze()
 
-			var noClaimsError *apperrors.ErrNoVerifiedClaims
+			var noClaimsError *researcherrors.ErrNoVerifiedClaims
 			if !errors.As(err, &noClaimsError) {
 				t.Fatalf("expected ErrNoVerifiedClaims, got %v", err)
 			}
-			requireExitCode(t, err, apperrors.ExitCodeBlocked)
+			requireExitCode(t, err, sharederrors.ExitCodeBlocked)
 			if gapList != nil {
 				t.Errorf("expected no gap list, got %+v", gapList)
 			}
@@ -206,10 +208,10 @@ func TestAnalyzeGapsWhenTheAdapterFailsKeepsTheInnerExitCode(t *testing.T) {
 		withResult       bool
 		expectedExitCode int
 	}{
-		{name: "sidecar unavailable", err: apperrors.NewErrSidecarUnavailable("typescript", "node is missing", nil), expectedExitCode: apperrors.ExitCodeDependencyUnavailable},
-		{name: "run cancelled", err: apperrors.NewErrSidecarCallCancelled("agent.run", context.Canceled), expectedExitCode: apperrors.ExitCodeCancelled},
-		{name: "plain error", err: errors.New("connection reset"), expectedExitCode: apperrors.ExitCodeInternalError},
-		{name: "error next to a valid result", err: errors.New("stream broke"), withResult: true, expectedExitCode: apperrors.ExitCodeInternalError},
+		{name: "sidecar unavailable", err: sharederrors.NewErrSidecarUnavailable("typescript", "node is missing", nil), expectedExitCode: sharederrors.ExitCodeDependencyUnavailable},
+		{name: "run cancelled", err: sharederrors.NewErrSidecarCallCancelled("agent.run", context.Canceled), expectedExitCode: sharederrors.ExitCodeCancelled},
+		{name: "plain error", err: errors.New("connection reset"), expectedExitCode: sharederrors.ExitCodeInternalError},
+		{name: "error next to a valid result", err: errors.New("stream broke"), withResult: true, expectedExitCode: sharederrors.ExitCodeInternalError},
 	}
 
 	for _, testCase := range testCases {
@@ -223,7 +225,7 @@ func TestAnalyzeGapsWhenTheAdapterFailsKeepsTheInnerExitCode(t *testing.T) {
 
 			_, err := harness.analyze()
 
-			var failedError *apperrors.ErrGapAnalysisFailed
+			var failedError *researcherrors.ErrGapAnalysisFailed
 			if !errors.As(err, &failedError) {
 				t.Fatalf("expected ErrGapAnalysisFailed, got %v", err)
 			}
@@ -265,11 +267,11 @@ func TestAnalyzeGapsWhenTheRunDidNotCompleteReturnsAnalysisFailed(t *testing.T) 
 
 			_, err := harness.analyze()
 
-			var failedError *apperrors.ErrGapAnalysisFailed
+			var failedError *researcherrors.ErrGapAnalysisFailed
 			if !errors.As(err, &failedError) {
 				t.Fatalf("expected ErrGapAnalysisFailed, got %v", err)
 			}
-			requireExitCode(t, err, apperrors.ExitCodeInternalError)
+			requireExitCode(t, err, sharederrors.ExitCodeInternalError)
 			if testCase.stopReason != adapters.StopReasonCompleted && !strings.Contains(err.Error(), `"`+testCase.stopReason+`"`) {
 				t.Errorf("expected the message to name the stop reason %q, got %q", testCase.stopReason, err.Error())
 			}
@@ -385,11 +387,11 @@ func TestAnalyzeGapsWithInvalidOutputReturnsTheFirstBrokenPath(t *testing.T) {
 
 			_, err := harness.analyze()
 
-			var outputError *apperrors.ErrGapOutputInvalid
+			var outputError *researcherrors.ErrGapOutputInvalid
 			if !errors.As(err, &outputError) {
 				t.Fatalf("expected ErrGapOutputInvalid, got %v", err)
 			}
-			requireExitCode(t, err, apperrors.ExitCodeInternalError)
+			requireExitCode(t, err, sharederrors.ExitCodeInternalError)
 			if testCase.checkPath && outputError.Path != testCase.expectedPath {
 				t.Errorf("expected path %q, got %q", testCase.expectedPath, outputError.Path)
 			}
@@ -479,14 +481,14 @@ func TestAnalyzeGapsWithNoStepLeftReturnsOutputInvalid(t *testing.T) {
 
 	_, err := harness.analyze()
 
-	var outputError *apperrors.ErrGapOutputInvalid
+	var outputError *researcherrors.ErrGapOutputInvalid
 	if !errors.As(err, &outputError) {
 		t.Fatalf("expected ErrGapOutputInvalid, got %v", err)
 	}
 	if outputError.Reason != "no step cites a verified claim" {
 		t.Errorf("expected reason %q, got %q", "no step cites a verified claim", outputError.Reason)
 	}
-	requireExitCode(t, err, apperrors.ExitCodeInternalError)
+	requireExitCode(t, err, sharederrors.ExitCodeInternalError)
 	harness.requireNoResearchFilesWritten(t)
 }
 
@@ -545,14 +547,14 @@ func TestAnalyzeGapsSavesReferenceBriefThenGaps(t *testing.T) {
 // requireGapSavingResearchFile fails unless err is ErrSavingResearch for the file, exit 1.
 func requireGapSavingResearchFile(t *testing.T, err error, fileName string) {
 	t.Helper()
-	var savingError *apperrors.ErrSavingResearch
+	var savingError *researcherrors.ErrSavingResearch
 	if !errors.As(err, &savingError) {
 		t.Fatalf("expected ErrSavingResearch, got %v", err)
 	}
 	if savingError.FileName != fileName {
 		t.Errorf("expected the error to name %s, got %s", fileName, savingError.FileName)
 	}
-	requireExitCode(t, err, apperrors.ExitCodeInternalError)
+	requireExitCode(t, err, sharederrors.ExitCodeInternalError)
 }
 
 // T13 (S37 R11, E14): when brief.md cannot be saved, gaps.json is not written, so the next `forge gaps`
@@ -806,11 +808,11 @@ func TestAnalyzeGapsBeforeIntakePassedReturnsPhaseOutOfOrder(t *testing.T) {
 
 	_, err := harness.analyze()
 
-	var outOfOrderError *apperrors.ErrPhaseOutOfOrder
+	var outOfOrderError *sharederrors.ErrPhaseOutOfOrder
 	if !errors.As(err, &outOfOrderError) {
 		t.Fatalf("expected ErrPhaseOutOfOrder, got %v", err)
 	}
-	requireExitCode(t, err, apperrors.ExitCodeGateNotPassed)
+	requireExitCode(t, err, sharederrors.ExitCodeGateNotPassed)
 	harness.requireCoreNotCalled(t)
 	harness.requireNoResearchFilesWritten(t)
 }
@@ -825,12 +827,12 @@ func TestAnalyzeGapsPassesIntentAndProfileErrorsThrough(t *testing.T) {
 		exitCode  int
 		checkCode bool
 	}{
-		{name: "no intent", err: apperrors.NewErrIntentNotFound("/work/.forge/intent.yaml"), exitCode: apperrors.ExitCodeNotFound,
+		{name: "no intent", err: intakeerrors.NewErrIntentNotFound("/work/.forge/intent.yaml"), exitCode: sharederrors.ExitCodeNotFound,
 			arrange: func(harness *gapTestHarness, err error) { harness.intents.getError = err }},
-		{name: "profile missing", err: apperrors.NewErrProfileNotFound(models.ProfileResearcher), exitCode: apperrors.ExitCodeFor(apperrors.NewErrProfileNotFound(models.ProfileResearcher)),
+		{name: "profile missing", err: sharederrors.NewErrProfileNotFound(models.ProfileResearcher), exitCode: sharederrors.ExitCodeFor(sharederrors.NewErrProfileNotFound(models.ProfileResearcher)),
 			arrange: func(harness *gapTestHarness, err error) { harness.profiles.getError = err }},
-		{name: "system prompt unreadable", err: apperrors.NewErrLoadingSystemPrompt(models.ProfileResearcher, "researcher.md", testutil.ErrDiskFull),
-			exitCode: apperrors.ExitCodeInternalError,
+		{name: "system prompt unreadable", err: sharederrors.NewErrLoadingSystemPrompt(models.ProfileResearcher, "researcher.md", testutil.ErrDiskFull),
+			exitCode: sharederrors.ExitCodeInternalError,
 			arrange:  func(harness *gapTestHarness, err error) { harness.profiles.promptError = err }},
 	}
 
@@ -951,11 +953,11 @@ func TestGapsWithCorruptGapsFileReturnsALoadingError(t *testing.T) {
 			_, loadError := harness.service.LoadOrAnalyzeGaps(context.Background(), false)
 
 			for _, err := range []error{decideError, loadError} {
-				var notFoundError *apperrors.ErrResearchArtifactNotFound
+				var notFoundError *researcherrors.ErrResearchArtifactNotFound
 				if err == nil || errors.As(err, &notFoundError) {
 					t.Fatalf("expected a load failure, got %v", err)
 				}
-				requireExitCode(t, err, apperrors.ExitCodeInternalError)
+				requireExitCode(t, err, sharederrors.ExitCodeInternalError)
 				if !strings.Contains(err.Error(), repositories.ResearchGapsFile) {
 					t.Errorf("expected the error to name %s, got %q", repositories.ResearchGapsFile, err.Error())
 				}
@@ -977,11 +979,11 @@ func TestLoadOrAnalyzeGapsWithoutReferenceFileReturnsNotFound(t *testing.T) {
 
 	analysis, err := harness.service.LoadOrAnalyzeGaps(context.Background(), false)
 
-	var notFoundError *apperrors.ErrResearchArtifactNotFound
+	var notFoundError *researcherrors.ErrResearchArtifactNotFound
 	if !errors.As(err, &notFoundError) || notFoundError.FileName != repositories.ResearchReferenceFile {
 		t.Fatalf("expected ErrResearchArtifactNotFound for %s, got %v (analysis %+v)", repositories.ResearchReferenceFile, err, analysis)
 	}
-	requireExitCode(t, err, apperrors.ExitCodeNotFound)
+	requireExitCode(t, err, sharederrors.ExitCodeNotFound)
 	harness.requireCoreNotCalled(t)
 }
 
@@ -1055,7 +1057,7 @@ func TestLoadSavedGapsReadsOnlyTheSavedList(t *testing.T) {
 
 		_, err := harness.service.LoadSavedGaps()
 
-		var notFoundError *apperrors.ErrResearchArtifactNotFound
+		var notFoundError *researcherrors.ErrResearchArtifactNotFound
 		if !errors.As(err, &notFoundError) || notFoundError.FileName != repositories.ResearchGapsFile {
 			t.Fatalf("expected ErrResearchArtifactNotFound for %s, got %v", repositories.ResearchGapsFile, err)
 		}
@@ -1071,11 +1073,11 @@ func TestDecideGapsWithoutGapsFileReturnsNotFound(t *testing.T) {
 
 	err := harness.service.DecideGaps(prompter)
 
-	var notFoundError *apperrors.ErrResearchArtifactNotFound
+	var notFoundError *researcherrors.ErrResearchArtifactNotFound
 	if !errors.As(err, &notFoundError) || notFoundError.FileName != repositories.ResearchGapsFile {
 		t.Fatalf("expected ErrResearchArtifactNotFound for %s, got %v", repositories.ResearchGapsFile, err)
 	}
-	requireExitCode(t, err, apperrors.ExitCodeNotFound)
+	requireExitCode(t, err, sharederrors.ExitCodeNotFound)
 	if len(prompter.asked) != 0 {
 		t.Errorf("expected no question, got %v", prompter.askedIDs())
 	}
@@ -1288,11 +1290,11 @@ func TestDecideGapsRejectedMustWithoutOverrideReturnsMustGapRejected(t *testing.
 
 		err := harness.service.DecideGaps(prompter)
 
-		var mustError *apperrors.ErrMustGapRejected
+		var mustError *researcherrors.ErrMustGapRejected
 		if !errors.As(err, &mustError) || !reflect.DeepEqual(mustError.GapIDs, []string{"G1"}) {
 			t.Fatalf("expected ErrMustGapRejected for G1, got %v", err)
 		}
-		requireExitCode(t, err, apperrors.ExitCodeBlocked)
+		requireExitCode(t, err, sharederrors.ExitCodeBlocked)
 		requireGapDecision(t, harness, "G1", models.GapDecisionRejected, gapTestRejectReason, false)
 		requireGapDecision(t, harness, "G2", models.GapDecisionAdopted, "", false)
 		requireLatestGapGate(t, harness, models.GateDecisionRejected, "must gap G1 rejected without override")
@@ -1317,7 +1319,7 @@ func TestDecideGapsRejectedMustWithoutOverrideReturnsMustGapRejected(t *testing.
 
 		err := harness.service.DecideGaps(prompter)
 
-		var mustError *apperrors.ErrMustGapRejected
+		var mustError *researcherrors.ErrMustGapRejected
 		if !errors.As(err, &mustError) || !reflect.DeepEqual(mustError.GapIDs, []string{"G1", "G2"}) {
 			t.Fatalf("expected ErrMustGapRejected for G1 and G2, got %v", err)
 		}
@@ -1337,7 +1339,7 @@ func TestDecideGapsAgainAfterBlockAsksOnlyOpenGaps(t *testing.T) {
 		"adopt_all": "no", "G1": "reject", "G1_reason": gapTestRejectReason, "G1_override": "no", "G2": "adopt", "G3": "defer",
 	})
 	firstError := harness.service.DecideGaps(firstPrompter)
-	requireExitCode(t, firstError, apperrors.ExitCodeBlocked)
+	requireExitCode(t, firstError, sharederrors.ExitCodeBlocked)
 	secondPrompter := newScriptedGapPrompter(map[string]string{"G1": "reject", "G1_reason": "still internal", "G1_override": "yes"})
 
 	secondError := harness.service.DecideGaps(secondPrompter)
@@ -1357,15 +1359,15 @@ func TestDecideGapsAgainAfterBlockAsksOnlyOpenGaps(t *testing.T) {
 // T24 (S37 R20, R21, E24; edge case E39): a prompter error is returned unchanged; every earlier decision is
 // already saved and no gate is recorded.
 func TestDecideGapsKeepsEarlierDecisionsWhenThePrompterFails(t *testing.T) {
-	inputClosed := apperrors.NewErrPromptInputClosed("G3")
+	inputClosed := sharederrors.NewErrPromptInputClosed("G3")
 	testCases := []struct {
 		name             string
 		failOnAsk        int
 		failError        error
 		expectedExitCode int
 	}{
-		{name: "input closed", failOnAsk: 4, failError: inputClosed, expectedExitCode: apperrors.ExitCodeCancelled},
-		{name: "answer missing", expectedExitCode: apperrors.ExitCodeInvalidInput},
+		{name: "input closed", failOnAsk: 4, failError: inputClosed, expectedExitCode: sharederrors.ExitCodeCancelled},
+		{name: "answer missing", expectedExitCode: sharederrors.ExitCodeInvalidInput},
 	}
 
 	for _, testCase := range testCases {
@@ -1385,7 +1387,7 @@ func TestDecideGapsKeepsEarlierDecisionsWhenThePrompterFails(t *testing.T) {
 			if testCase.failError != nil && !errors.Is(err, testCase.failError) {
 				t.Errorf("expected the prompter error unchanged, got %v", err)
 			}
-			var missingError *apperrors.ErrAnswerMissing
+			var missingError *sharederrors.ErrAnswerMissing
 			if testCase.failError == nil && !errors.As(err, &missingError) {
 				t.Errorf("expected ErrAnswerMissing unchanged, got %v", err)
 			}
@@ -1457,11 +1459,11 @@ func TestDecideGapsWhenOverrideAuditFailsDoesNotSaveTheOverride(t *testing.T) {
 
 	err := harness.service.DecideGaps(prompter)
 
-	var savingAuditError *apperrors.ErrSavingAudit
+	var savingAuditError *sharederrors.ErrSavingAudit
 	if !errors.As(err, &savingAuditError) {
 		t.Fatalf("expected ErrSavingAudit, got %v", err)
 	}
-	requireExitCode(t, err, apperrors.ExitCodeInternalError)
+	requireExitCode(t, err, sharederrors.ExitCodeInternalError)
 	if harness.savedGap(t, "G1").Override {
 		t.Errorf("expected no saved override without its audit line")
 	}
@@ -1533,11 +1535,11 @@ func TestDecideGapsAfterResearchPassedReturnsAlreadyDecided(t *testing.T) {
 
 	err := harness.service.DecideGaps(prompter)
 
-	var decidedError *apperrors.ErrGapsAlreadyDecided
+	var decidedError *researcherrors.ErrGapsAlreadyDecided
 	if !errors.As(err, &decidedError) {
 		t.Fatalf("expected ErrGapsAlreadyDecided, got %v", err)
 	}
-	requireExitCode(t, err, apperrors.ExitCodeConflict)
+	requireExitCode(t, err, sharederrors.ExitCodeConflict)
 	if !strings.Contains(harness.logOutput.String(), "level=ERROR") || !strings.Contains(harness.logOutput.String(), "every gap is already decided") {
 		t.Errorf("expected the refusal to be logged as an error, got %q", harness.logOutput.String())
 	}
@@ -1584,11 +1586,11 @@ func TestDecideGapsWithoutProjectReturnsTheStateError(t *testing.T) {
 
 	err := harness.service.DecideGaps(prompter)
 
-	var projectError *apperrors.ErrProjectNotFound
+	var projectError *sharederrors.ErrProjectNotFound
 	if !errors.As(err, &projectError) {
 		t.Fatalf("expected ErrProjectNotFound, got %v", err)
 	}
-	requireExitCode(t, err, apperrors.ExitCodeNotFound)
+	requireExitCode(t, err, sharederrors.ExitCodeNotFound)
 	if len(prompter.asked) != 0 {
 		t.Errorf("expected no question, got %v", prompter.askedIDs())
 	}

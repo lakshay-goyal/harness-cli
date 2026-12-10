@@ -7,7 +7,9 @@ import (
 	"testing"
 
 	"harness_cli/internal/adapters"
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/bencherrors"
+	"harness_cli/internal/apperrors/executionerrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/services/pipeline"
 	"harness_cli/internal/services/shared"
@@ -236,12 +238,12 @@ func TestDefaultsOnlyPrompterUsesDefaultOrReturnsAnswerRequired(t *testing.T) {
 	if defaultError != nil || strings.Join(defaultAnswer.Values, ",") != "L2" || !defaultAnswer.UsedDefault || defaultAnswer.QuestionID != "q3" {
 		t.Errorf("expected the default L2, got %#v and %v", defaultAnswer, defaultError)
 	}
-	var answerRequired *apperrors.ErrExecAnswerRequired
+	var answerRequired *executionerrors.ErrExecAnswerRequired
 	if !errors.As(missingError, &answerRequired) || answerRequired.QuestionID != "q4" || answerRequired.Slot != "accounts" {
 		t.Fatalf("expected ErrExecAnswerRequired for q4, got %T: %v", missingError, missingError)
 	}
-	if apperrors.ExitCodeFor(missingError) != apperrors.ExitCodeInvalidInput {
-		t.Errorf("expected exit 2, got %d", apperrors.ExitCodeFor(missingError))
+	if sharederrors.ExitCodeFor(missingError) != sharederrors.ExitCodeInvalidInput {
+		t.Errorf("expected exit 2, got %d", sharederrors.ExitCodeFor(missingError))
 	}
 	if defaultYesError != nil || strings.Join(defaultYesAnswer.Values, ",") != "no" {
 		t.Errorf("expected a default yes to become no, got %#v and %v", defaultYesAnswer, defaultYesError)
@@ -381,12 +383,12 @@ func TestHeadlessPrompterApprovesOnlyTheGatesThePersonaLists(t *testing.T) {
 		if signError != nil {
 			t.Fatalf("expected the sign question answered, got %v", signError)
 		}
-		var gateUnanswered *apperrors.ErrPersonaGateUnanswered
+		var gateUnanswered *bencherrors.ErrPersonaGateUnanswered
 		if !errors.As(pickError, &gateUnanswered) || gateUnanswered.Gate != models.PersonaGateDesignPick {
 			t.Fatalf("expected ErrPersonaGateUnanswered for design_pick, got %T: %v", pickError, pickError)
 		}
-		if apperrors.ExitCodeFor(pickError) != apperrors.ExitCodeGateNotPassed {
-			t.Errorf("expected exit 5, got %d", apperrors.ExitCodeFor(pickError))
+		if sharederrors.ExitCodeFor(pickError) != sharederrors.ExitCodeGateNotPassed {
+			t.Errorf("expected exit 5, got %d", sharederrors.ExitCodeFor(pickError))
 		}
 		if prompter.questionsAsked != 2 || len(prompter.overrides) != 0 || len(sink.events) != 0 {
 			t.Errorf("expected both questions counted, no override and no answer event, got %d, %v and %d events",

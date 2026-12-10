@@ -8,7 +8,8 @@ import (
 	"strings"
 	"time"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/builderrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/services/shared"
 	"harness_cli/internal/storage"
@@ -80,7 +81,7 @@ type n8nMappedNode struct {
 // hashSpec is S05's SpecService.SpecHash.
 func NewN8nTarget(nodeTypesJSON []byte, hashSpec func(*models.WorkflowSpec) (string, error)) (CompileTarget, error) {
 	if hashSpec == nil {
-		return nil, apperrors.NewErrInvalidInput("hashSpec", "the n8n target needs a function that hashes a spec")
+		return nil, sharederrors.NewErrInvalidInput("hashSpec", "the n8n target needs a function that hashes a spec")
 	}
 	catalog, err := DecodeN8nCatalog(nodeTypesJSON)
 	if err != nil {
@@ -98,11 +99,11 @@ func (target *n8nTarget) Name() string {
 func (target *n8nTarget) Compile(spec *models.WorkflowSpec, intent *models.IntentContract, out storage.FileStore) (models.CompileResult, error) {
 	// 1. A missing spec is a bug in the caller.
 	if spec == nil {
-		return models.CompileResult{}, apperrors.NewErrInvalidInput("spec", "there is no spec to compile")
+		return models.CompileResult{}, sharederrors.NewErrInvalidInput("spec", "there is no spec to compile")
 	}
 	// 2. Refuse constructs n8n cannot express, listing every reason; nothing is written.
 	if problems := findN8nUnsupported(spec); len(problems) > 0 {
-		return models.CompileResult{}, apperrors.NewErrN8nConstructsUnsupported(problems)
+		return models.CompileResult{}, builderrors.NewErrN8nConstructsUnsupported(problems)
 	}
 	// 3. Hash the spec: the hash goes into the report and the result.
 	specHash, err := target.hashSpec(spec)
@@ -638,10 +639,10 @@ func writeN8nFiles(out storage.FileStore, report models.N8nCompileReport, workfl
 	for _, file := range files {
 		content, err := json.MarshalIndent(file.value, "", "  ")
 		if err != nil {
-			return apperrors.NewErrWritingCompiledProject(file.path, err)
+			return builderrors.NewErrWritingCompiledProject(file.path, err)
 		}
 		if err := out.WriteFile(file.path, append(content, '\n')); err != nil {
-			return apperrors.NewErrWritingCompiledProject(file.path, err)
+			return builderrors.NewErrWritingCompiledProject(file.path, err)
 		}
 	}
 	return nil

@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/deployerrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/storage"
 )
@@ -56,10 +56,10 @@ func (repository *approvalRepository) FindApprovalFile(runID string) (*models.Ap
 	}
 	var approvalFile models.ApprovalFile
 	if err := json.Unmarshal(data, &approvalFile); err != nil {
-		return nil, apperrors.NewErrDeployFileCorrupt(filePath, 0, err.Error())
+		return nil, deployerrors.NewErrDeployFileCorrupt(filePath, 0, err.Error())
 	}
 	if reason := findApprovalFileProblem(&approvalFile, runID); reason != "" {
-		return nil, apperrors.NewErrDeployFileCorrupt(filePath, 0, reason)
+		return nil, deployerrors.NewErrDeployFileCorrupt(filePath, 0, reason)
 	}
 	return &approvalFile, nil
 }

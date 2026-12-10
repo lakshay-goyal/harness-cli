@@ -13,7 +13,10 @@ import (
 	"time"
 
 	"harness_cli/internal/adapters"
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/designerrors"
+	"harness_cli/internal/apperrors/monitorerrors"
+	"harness_cli/internal/apperrors/researcherrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/assets"
 	"harness_cli/internal/models"
 	"harness_cli/internal/repositories"
@@ -179,7 +182,7 @@ func (service *claimRecheckService) recheckClaimsWithSpec(ctx context.Context, r
 	result = fillRecheckResult(result, rechecked)
 	// A cancel that arrived while the last claim was checked must save nothing.
 	if ctx.Err() != nil {
-		return ClaimRecheckResult{}, spec, service.logRecheckFailure(apperrors.NewErrClaimRecheckCancelled(ctx.Err()))
+		return ClaimRecheckResult{}, spec, service.logRecheckFailure(monitorerrors.NewErrClaimRecheckCancelled(ctx.Err()))
 	}
 	// 6. Write the audit entries first, so a crash never hides a change from the deploy check.
 	if err := service.recordRecheckAudit(result.Items); err != nil {
@@ -195,7 +198,7 @@ func (service *claimRecheckService) recheckClaimsWithSpec(ctx context.Context, r
 	service.logRecheckResults(result)
 	// 10. Unconfirmed claims block: hand back the full result with the error.
 	if len(result.UnconfirmedClaims) > 0 {
-		return result, spec, apperrors.NewErrClaimsUnconfirmed(result.UnconfirmedClaims)
+		return result, spec, monitorerrors.NewErrClaimsUnconfirmed(result.UnconfirmedClaims)
 	}
 	return result, spec, nil
 }
@@ -203,7 +206,7 @@ func (service *claimRecheckService) recheckClaimsWithSpec(ctx context.Context, r
 // logRecheckFailure logs a failed re-check once, with the error code only (never claim text), and returns the error.
 func (service *claimRecheckService) logRecheckFailure(err error) error {
 	errorCode := build.UnknownErrorCode
-	var errorCoder apperrors.ErrorCoder
+	var errorCoder sharederrors.ErrorCoder
 	if errors.As(err, &errorCoder) {
 		errorCode = errorCoder.ErrorCode()
 	}
@@ -215,7 +218,7 @@ func (service *claimRecheckService) logRecheckFailure(err error) error {
 func (service *claimRecheckService) loadRecheckInputs() ([]models.Claim, *models.WorkflowSpec, error) {
 	claims, err := service.dependencies.ResearchRepository.FindClaims()
 	if err != nil {
-		return nil, nil, apperrors.NewErrLoadingResearch(repositories.ResearchClaimsFile, err)
+		return nil, nil, researcherrors.NewErrLoadingResearch(repositories.ResearchClaimsFile, err)
 	}
 	spec, err := service.loadLiveSpec()
 	if err != nil {
@@ -227,7 +230,7 @@ func (service *claimRecheckService) loadRecheckInputs() ([]models.Claim, *models
 // loadLiveSpec reads spec.yaml. A spec that does not exist yet gives nil and no error.
 func (service *claimRecheckService) loadLiveSpec() (*models.WorkflowSpec, error) {
 	spec, err := service.dependencies.SpecService.GetSpec(liveSpecPath)
-	var notFoundError *apperrors.ErrSpecNotFound
+	var notFoundError *designerrors.ErrSpecNotFound
 	if errors.As(err, &notFoundError) {
 		return nil, nil
 	}
@@ -272,7 +275,7 @@ func (service *claimRecheckService) recheckDueClaims(ctx context.Context, resear
 func (service *claimRecheckService) recheckOneClaim(ctx context.Context, researcher research.ResearcherRunSettings,
 	dueClaim DueClaim, now time.Time) (recheckedClaim, error) {
 	if ctx.Err() != nil {
-		return recheckedClaim{}, apperrors.NewErrClaimRecheckCancelled(ctx.Err())
+		return recheckedClaim{}, monitorerrors.NewErrClaimRecheckCancelled(ctx.Err())
 	}
 	oldClaim := dueClaim.Claim
 	// 1. Ask the researcher for the current state of this claim.
@@ -383,7 +386,7 @@ func (service *claimRecheckService) askResearcher(ctx context.Context, researche
 	defer cancelCall()
 	agentResult, runError := service.dependencies.CoreAdapter.Run(callContext, request, service.dependencies.EventSink)
 	if ctx.Err() != nil {
-		return adapters.AgentRunResult{}, "", apperrors.NewErrClaimRecheckCancelled(ctx.Err())
+		return adapters.AgentRunResult{}, "", monitorerrors.NewErrClaimRecheckCancelled(ctx.Err())
 	}
 	if runError != nil && errors.Is(callContext.Err(), context.DeadlineExceeded) {
 		return adapters.AgentRunResult{}, claimReasonTimeout, nil
@@ -408,7 +411,7 @@ func (service *claimRecheckService) claimRecheckCallTimeout() time.Duration {
 // cancelledOrUnchanged turns an error into the cancel error when the caller cancelled, else returns it as it is.
 func cancelledOrUnchanged(ctx context.Context, err error) error {
 	if ctx.Err() != nil {
-		return apperrors.NewErrClaimRecheckCancelled(ctx.Err())
+		return monitorerrors.NewErrClaimRecheckCancelled(ctx.Err())
 	}
 	return err
 }
@@ -423,7 +426,7 @@ func (service *claimRecheckService) buildClaimRecheckRequest(researcher research
 	}
 	prompt, err := buildClaimRecheckPrompt(oldClaim, now)
 	if err != nil {
-		return adapters.AgentRunRequest{}, apperrors.NewErrClaimRecheckInternal(claimRecheckPromptReason, err)
+		return adapters.AgentRunRequest{}, monitorerrors.NewErrClaimRecheckInternal(claimRecheckPromptReason, err)
 	}
 	return adapters.AgentRunRequest{
 		RunID:            runID,
@@ -448,7 +451,7 @@ func (service *claimRecheckService) newClaimRecheckRunID(now time.Time) (string,
 	}
 	randomBytes := make([]byte, claimRecheckRunIDRandomBytes)
 	if _, err := io.ReadFull(randomSource, randomBytes); err != nil {
-		return "", apperrors.NewErrClaimRecheckInternal(claimRecheckRunIDReason, err)
+		return "", monitorerrors.NewErrClaimRecheckInternal(claimRecheckRunIDReason, err)
 	}
 	return "run-" + now.UTC().Format(research.ResearchRunIDTimeLayout) + "-" + hex.EncodeToString(randomBytes), nil
 }
@@ -585,7 +588,7 @@ func (service *claimRecheckService) saveRecheckedClaims(claims []models.Claim, r
 		updatedClaims[oneResult.position] = oneResult.claimToStore
 	}
 	if err := service.dependencies.ResearchRepository.ReplaceClaims(updatedClaims); err != nil {
-		return apperrors.NewErrSavingResearch(repositories.ResearchClaimsFile, err)
+		return researcherrors.NewErrSavingResearch(repositories.ResearchClaimsFile, err)
 	}
 	return nil
 }
@@ -620,7 +623,7 @@ func (service *claimRecheckService) logRecheckResults(result ClaimRecheckResult)
 func (service *claimRecheckService) RecheckBeforeDeploy(ctx context.Context) (ClaimRecheckResult, error) {
 	// 1. Re-check what is due. An unconfirmed claim is not an error yet: it is judged in step 4.
 	result, spec, err := service.recheckClaimsWithSpec(ctx, ClaimRecheckRequest{})
-	var unconfirmedError *apperrors.ErrClaimsUnconfirmed
+	var unconfirmedError *monitorerrors.ErrClaimsUnconfirmed
 	if err != nil && !errors.As(err, &unconfirmedError) {
 		return result, err
 	}
@@ -635,7 +638,7 @@ func (service *claimRecheckService) RecheckBeforeDeploy(ctx context.Context) (Cl
 	}
 	// 4. Log the ids once and return the block error naming both lists.
 	service.logger.Warn(claimRecheckLogBlockDeploy, "changed", pendingChangedClaims, "unconfirmed", result.UnconfirmedClaims)
-	return result, apperrors.NewErrClaimsBlockDeploy(pendingChangedClaims, result.UnconfirmedClaims)
+	return result, monitorerrors.NewErrClaimsBlockDeploy(pendingChangedClaims, result.UnconfirmedClaims)
 }
 
 // findPendingChangedClaims lists the claims changed since the newest approved verify_thresholds gate that
@@ -643,11 +646,11 @@ func (service *claimRecheckService) RecheckBeforeDeploy(ctx context.Context) (Cl
 func (service *claimRecheckService) findPendingChangedClaims(spec *models.WorkflowSpec) ([]string, error) {
 	state, err := service.dependencies.PhaseService.CurrentState()
 	if err != nil {
-		return nil, apperrors.NewErrClaimRecheckInternal(claimRecheckCurrentStateReason, err)
+		return nil, monitorerrors.NewErrClaimRecheckInternal(claimRecheckCurrentStateReason, err)
 	}
 	auditEntries, err := service.dependencies.PhaseService.ListAudit()
 	if err != nil {
-		return nil, apperrors.NewErrClaimRecheckInternal(claimRecheckListAuditReason, err)
+		return nil, monitorerrors.NewErrClaimRecheckInternal(claimRecheckListAuditReason, err)
 	}
 	return pendingChangedClaimIDs(auditEntries, state.Gates, spec), nil
 }

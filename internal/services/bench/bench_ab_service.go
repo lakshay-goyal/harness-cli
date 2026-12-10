@@ -12,7 +12,7 @@ import (
 	"time"
 
 	"harness_cli/internal/adapters"
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/bencherrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/repositories"
 	"harness_cli/internal/requests"
@@ -128,7 +128,7 @@ func (service *benchABService) RunAB(ctx context.Context, request requests.Bench
 	// 5. A cancelled run publishes nothing.
 	if ctx.Err() != nil {
 		result.Verdict = models.ABVerdictCancelled
-		return service.finishABRun(result, apperrors.NewErrBenchABCancelled(result.RunID, result.ResultPath))
+		return service.finishABRun(result, bencherrors.NewErrBenchABCancelled(result.RunID, result.ResultPath))
 	}
 
 	// 6. A pair with an arm that did not complete blocks the headline (fail closed).
@@ -168,11 +168,11 @@ func (service *benchABService) preflightBothArms(ctx context.Context, request re
 func (service *benchABService) preflightArm(ctx context.Context, arm string, binaryPath string) (models.ABArm, error) {
 	resolvedPath, err := service.processRunner.LookPath(binaryPath)
 	if err != nil {
-		return models.ABArm{}, apperrors.NewErrBenchArmUnavailable(arm, binaryPath, "not found: "+err.Error(), err)
+		return models.ABArm{}, bencherrors.NewErrBenchArmUnavailable(arm, binaryPath, "not found: "+err.Error(), err)
 	}
 	absolutePath, err := filepath.Abs(resolvedPath)
 	if err != nil {
-		return models.ABArm{}, apperrors.NewErrBenchArmUnavailable(arm, binaryPath, "cannot make the path absolute: "+err.Error(), err)
+		return models.ABArm{}, bencherrors.NewErrBenchArmUnavailable(arm, binaryPath, "cannot make the path absolute: "+err.Error(), err)
 	}
 
 	versionRequest := adapters.ProcessRequest{
@@ -183,10 +183,10 @@ func (service *benchABService) preflightArm(ctx context.Context, arm string, bin
 	versionResult, err := service.processRunner.Run(ctx, versionRequest)
 	// A user's cancel is not a broken binary: it gets the cancel exit code (10), not exit 9.
 	if ctx.Err() != nil {
-		return models.ABArm{}, apperrors.NewErrBenchABCancelled("", "")
+		return models.ABArm{}, bencherrors.NewErrBenchABCancelled("", "")
 	}
 	if err != nil {
-		return models.ABArm{}, apperrors.NewErrBenchArmUnavailable(arm, absolutePath, benchABVersionRunFailure(err), err)
+		return models.ABArm{}, bencherrors.NewErrBenchArmUnavailable(arm, absolutePath, benchABVersionRunFailure(err), err)
 	}
 	if err := guardBenchABVersionAnswered(arm, absolutePath, versionResult); err != nil {
 		return models.ABArm{}, err
@@ -217,7 +217,7 @@ func (service *benchABService) newABResult(request requests.BenchABRequest, base
 	startedAt := service.currentTime().UTC()
 	runID, err := deploy.NewLiveRunID(startedAt, service.randomSource)
 	if err != nil {
-		return nil, apperrors.NewErrPreparingABRun(err)
+		return nil, bencherrors.NewErrPreparingABRun(err)
 	}
 
 	taskIDs := []string{}
@@ -398,7 +398,7 @@ func (service *benchABService) finishABRun(result *models.ABResult, verdictError
 	verdictError = applyAblationToResult(result, result.Ablation, verdictError)
 	result.FinishedAt = service.currentTime().UTC()
 	if err := service.abResultRepository.SaveABResult(result.OutputDirectory, result); err != nil {
-		return nil, service.logABFailure(result.RunID, apperrors.NewErrSavingABResult(err))
+		return nil, service.logABFailure(result.RunID, bencherrors.NewErrSavingABResult(err))
 	}
 	finishAttributes := []any{"run_id", result.RunID, "verdict", result.Verdict, "reason_count", len(result.Reasons)}
 	service.logger.Info("A/B run finished", withBenchABAblationAttribute(finishAttributes, result.Ablation)...)
@@ -420,7 +420,7 @@ func applyAblationToResult(result *models.ABResult, ablation string, verdictErro
 		return verdictError
 	}
 	result.Verdict = models.ABVerdictAblated
-	return apperrors.NewErrAblatedCandidateNotShippable(result.RunID, result.ResultPath, ablation, regressedMetricsOf(verdictError))
+	return bencherrors.NewErrAblatedCandidateNotShippable(result.RunID, result.ResultPath, ablation, regressedMetricsOf(verdictError))
 }
 
 // ablationReason is the first reason of every ablated A/B run.
@@ -430,7 +430,7 @@ func ablationReason(name string) string {
 
 // regressedMetricsOf returns the metrics an ErrCandidateMustNotShip names, or none for any other error.
 func regressedMetricsOf(verdictError error) []string {
-	var mustNotShipError *apperrors.ErrCandidateMustNotShip
+	var mustNotShipError *bencherrors.ErrCandidateMustNotShip
 	if errors.As(verdictError, &mustNotShipError) {
 		return mustNotShipError.RegressedMetrics
 	}

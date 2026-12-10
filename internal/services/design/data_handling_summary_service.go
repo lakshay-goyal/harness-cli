@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/designerrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/repositories"
 	"harness_cli/internal/services/intake"
@@ -132,7 +132,7 @@ func (service *dataHandlingSummaryService) DescribeVariant(letter string) (model
 func (service *dataHandlingSummaryService) SaveRecord(record models.DataHandlingRecord) error {
 	if err := service.dataHandlingRepository.SaveDataHandling(&record); err != nil {
 		service.logger.Error("saving the data handling record failed", "letter", record.Variant)
-		return apperrors.NewErrSavingDataHandling(err)
+		return designerrors.NewErrSavingDataHandling(err)
 	}
 	return nil
 }
@@ -162,11 +162,11 @@ func (service *dataHandlingSummaryService) FindPreviousRecord() (models.DataHand
 	if err == nil {
 		return *record, true, nil
 	}
-	var corruptError *apperrors.ErrDataHandlingFileCorrupt
+	var corruptError *designerrors.ErrDataHandlingFileCorrupt
 	if errors.Is(err, fs.ErrNotExist) || errors.As(err, &corruptError) {
 		return models.DataHandlingRecord{}, false, nil
 	}
-	return models.DataHandlingRecord{}, false, apperrors.NewErrLoadingDataHandling(err)
+	return models.DataHandlingRecord{}, false, designerrors.NewErrLoadingDataHandling(err)
 }
 
 // RestorePreviousRecord puts the old record back, or removes the new one when there was no old one.
@@ -187,14 +187,14 @@ const variantRecordFileNameForErrors = "variant.json"
 func (service *dataHandlingSummaryService) variantLoadError(letter string, fileName string, err error) error {
 	path := service.variantRepository.VariantFilePath(letter, fileName)
 	if errors.Is(err, fs.ErrNotExist) {
-		return apperrors.NewErrVariantNotFound(letter, path)
+		return designerrors.NewErrVariantNotFound(letter, path)
 	}
-	var corruptError *apperrors.ErrVariantFileCorrupt
+	var corruptError *designerrors.ErrVariantFileCorrupt
 	if errors.As(err, &corruptError) {
 		return err
 	}
 	service.logger.Error("reading a variant file failed", "letter", letter)
-	return apperrors.NewErrLoadingVariant(letter, path, err)
+	return designerrors.NewErrLoadingVariant(letter, path, err)
 }
 
 // loadVariantSpec copies the S38 loader (keep it in step with S38). It loads variants/<x>/spec.yaml: missing is not found, a bad file keeps the S05 error.
@@ -202,10 +202,10 @@ func (service *dataHandlingSummaryService) loadVariantSpec(letter string) (*mode
 	specPath := service.variantRepository.VariantSpecPath(letter)
 	exists, err := service.specRepository.SpecExists(specPath)
 	if err != nil {
-		return nil, apperrors.NewErrLoadingVariant(letter, specPath, err)
+		return nil, designerrors.NewErrLoadingVariant(letter, specPath, err)
 	}
 	if !exists {
-		return nil, apperrors.NewErrVariantNotFound(letter, specPath)
+		return nil, designerrors.NewErrVariantNotFound(letter, specPath)
 	}
 	return service.specService.GetSpec(specPath)
 }
@@ -220,24 +220,24 @@ func (service *dataHandlingSummaryService) loadRecordedRecord() (*models.DataHan
 		return record, nil
 	}
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil, apperrors.NewErrDataHandlingNotRecorded()
+		return nil, designerrors.NewErrDataHandlingNotRecorded()
 	}
-	var corruptError *apperrors.ErrDataHandlingFileCorrupt
+	var corruptError *designerrors.ErrDataHandlingFileCorrupt
 	if errors.As(err, &corruptError) {
 		return nil, err
 	}
 	service.logger.Error("reading the data handling record failed")
-	return nil, apperrors.NewErrLoadingDataHandling(err)
+	return nil, designerrors.NewErrLoadingDataHandling(err)
 }
 
 // hashProjectSpec loads spec.yaml and returns its hash. A missing spec means nothing is recorded.
 func (service *dataHandlingSummaryService) hashProjectSpec() (string, error) {
 	exists, err := service.specRepository.SpecExists(dataHandlingProjectSpecRef)
 	if err != nil {
-		return "", apperrors.NewErrLoadingSpec(err)
+		return "", designerrors.NewErrLoadingSpec(err)
 	}
 	if !exists {
-		return "", apperrors.NewErrDataHandlingNotRecorded()
+		return "", designerrors.NewErrDataHandlingNotRecorded()
 	}
 	spec, err := service.specService.GetSpec(dataHandlingProjectSpecRef)
 	if err != nil {

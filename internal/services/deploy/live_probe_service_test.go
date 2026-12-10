@@ -11,7 +11,9 @@ import (
 	"testing"
 	"time"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/deployerrors"
+	"harness_cli/internal/apperrors/designerrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/repositories"
 	"harness_cli/internal/requests"
@@ -38,8 +40,8 @@ func liveProbeRequireExit(t *testing.T, err error, wantExitCode int) {
 	if err == nil {
 		t.Fatalf("expected an error with exit %d, got nil", wantExitCode)
 	}
-	if apperrors.ExitCodeFor(err) != wantExitCode {
-		t.Fatalf("expected exit %d, got %d (%v)", wantExitCode, apperrors.ExitCodeFor(err), err)
+	if sharederrors.ExitCodeFor(err) != wantExitCode {
+		t.Fatalf("expected exit %d, got %d (%v)", wantExitCode, sharederrors.ExitCodeFor(err), err)
 	}
 }
 
@@ -79,15 +81,15 @@ func TestNewLiveProbeServiceRejectsMissingDependencies(t *testing.T) {
 
 			liveProbeService, err := NewLiveProbeService(fixture.dependencies, fixture.settings)
 
-			var misconfiguredError *apperrors.ErrLiveProbeMisconfigured
+			var misconfiguredError *deployerrors.ErrLiveProbeMisconfigured
 			if !errors.As(err, &misconfiguredError) || misconfiguredError.Field != testCase.wantField {
 				t.Fatalf("expected ErrLiveProbeMisconfigured naming %s, got %v", testCase.wantField, err)
 			}
 			if liveProbeService != nil {
 				t.Error("expected no service")
 			}
-			if apperrors.ExitCodeFor(err) != apperrors.ExitCodeInternalError || misconfiguredError.ErrorCode() != "live_probe_misconfigured" {
-				t.Errorf("expected exit 1 and live_probe_misconfigured, got %d and %s", apperrors.ExitCodeFor(err), misconfiguredError.ErrorCode())
+			if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeInternalError || misconfiguredError.ErrorCode() != "live_probe_misconfigured" {
+				t.Errorf("expected exit 1 and live_probe_misconfigured, got %d and %s", sharederrors.ExitCodeFor(err), misconfiguredError.ErrorCode())
 			}
 		})
 	}
@@ -135,7 +137,7 @@ func TestProbeLiveRejectsUnknownAndWriteNodesBeforeRunning(t *testing.T) {
 
 			record, err := fixture.probeLive(t, testCase.nodeIDs...)
 
-			var invalidInputError *apperrors.ErrInvalidInput
+			var invalidInputError *sharederrors.ErrInvalidInput
 			if !errors.As(err, &invalidInputError) || invalidInputError.Field != "node" {
 				t.Fatalf("expected ErrInvalidInput field node, got %v", err)
 			}
@@ -154,7 +156,7 @@ func TestProbeLiveRejectsUnknownAndWriteNodesBeforeRunning(t *testing.T) {
 
 		_, err := fixture.probeLive(t)
 
-		var notFoundError *apperrors.ErrSpecNotFound
+		var notFoundError *designerrors.ErrSpecNotFound
 		if !errors.As(err, &notFoundError) {
 			t.Fatalf("expected ErrSpecNotFound unchanged, got %v", err)
 		}
@@ -172,7 +174,7 @@ func TestProbeLiveRejectsUnknownAndWriteNodesBeforeRunning(t *testing.T) {
 
 		_, err := fixture.probeLive(t)
 
-		if err == nil || wantError == nil || err.Error() != wantError.Error() || apperrors.ExitCodeFor(err) != apperrors.ExitCodeFor(wantError) {
+		if err == nil || wantError == nil || err.Error() != wantError.Error() || sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeFor(wantError) {
 			t.Errorf("expected the GetSpec error %v unchanged, got %v", wantError, err)
 		}
 	})
@@ -189,11 +191,11 @@ func TestProbeLiveChecksEntryConnectorsAndSecretsBeforeRunning(t *testing.T) {
 
 		_, err := fixture.probeLive(t)
 
-		var entryError *apperrors.ErrLiveProbeEntryNotFound
+		var entryError *deployerrors.ErrLiveProbeEntryNotFound
 		if !errors.As(err, &entryError) {
 			t.Fatalf("expected ErrLiveProbeEntryNotFound, got %v", err)
 		}
-		liveProbeRequireExit(t, err, apperrors.ExitCodeNotFound)
+		liveProbeRequireExit(t, err, sharederrors.ExitCodeNotFound)
 		if entryError.ErrorCode() != "live_probe_entry_not_found" || !strings.Contains(err.Error(), "run forge build") {
 			t.Errorf("expected live_probe_entry_not_found with the forge build hint, got %s: %v", entryError.ErrorCode(), err)
 		}
@@ -209,11 +211,11 @@ func TestProbeLiveChecksEntryConnectorsAndSecretsBeforeRunning(t *testing.T) {
 
 		_, err := fixture.probeLive(t)
 
-		var connectorsError *apperrors.ErrLiveProbeConnectorsNotFound
+		var connectorsError *deployerrors.ErrLiveProbeConnectorsNotFound
 		if !errors.As(err, &connectorsError) {
 			t.Fatalf("expected ErrLiveProbeConnectorsNotFound, got %v", err)
 		}
-		liveProbeRequireExit(t, err, apperrors.ExitCodeNotFound)
+		liveProbeRequireExit(t, err, sharederrors.ExitCodeNotFound)
 		if connectorsError.ErrorCode() != "live_probe_connectors_not_found" || !strings.Contains(err.Error(), "connectors.json") {
 			t.Errorf("expected live_probe_connectors_not_found naming connectors.json, got %v", err)
 		}
@@ -258,11 +260,11 @@ func TestProbeLiveChecksEntryConnectorsAndSecretsBeforeRunning(t *testing.T) {
 
 			_, err := fixture.probeLive(t)
 
-			var secretError *apperrors.ErrLiveProbeSecretMissing
+			var secretError *deployerrors.ErrLiveProbeSecretMissing
 			if !errors.As(err, &secretError) {
 				t.Fatalf("expected ErrLiveProbeSecretMissing, got %v", err)
 			}
-			liveProbeRequireExit(t, err, apperrors.ExitCodeDependencyUnavailable)
+			liveProbeRequireExit(t, err, sharederrors.ExitCodeDependencyUnavailable)
 			if !reflect.DeepEqual(secretError.Names, secretCase.wantNames) || secretError.ErrorCode() != "live_probe_secret_missing" {
 				t.Errorf("expected names %v, got %v (%s)", secretCase.wantNames, secretError.Names, secretError.ErrorCode())
 			}
@@ -300,11 +302,11 @@ func TestProbeLiveChecksEntryConnectorsAndSecretsBeforeRunning(t *testing.T) {
 func liveProbeRequireFileCheckFailure(t *testing.T, fixture *liveProbeFixture, err error, wantPath string) {
 	t.Helper()
 
-	var checkError *apperrors.ErrCheckingLiveProbeFile
+	var checkError *deployerrors.ErrCheckingLiveProbeFile
 	if !errors.As(err, &checkError) || checkError.Path != wantPath {
 		t.Fatalf("expected ErrCheckingLiveProbeFile for %s, got %v", wantPath, err)
 	}
-	liveProbeRequireExit(t, err, apperrors.ExitCodeInternalError)
+	liveProbeRequireExit(t, err, sharederrors.ExitCodeInternalError)
 	if !errors.Is(err, testutil.ErrDiskFull) || checkError.ErrorCode() != "live_probe_file_check_failed" {
 		t.Errorf("expected live_probe_file_check_failed wrapping the storage error, got %s: %v", checkError.ErrorCode(), err)
 	}
@@ -402,18 +404,18 @@ func TestProbeLiveMapsRunnerErrorsToTypedErrors(t *testing.T) {
 				t.Errorf("expected no record, got %+v and %v", record, fixture.savedProbeFiles(t))
 			}
 			if testCase.wantCancelled {
-				var cancelledError *apperrors.ErrLiveProbeCancelled
+				var cancelledError *deployerrors.ErrLiveProbeCancelled
 				if !errors.As(err, &cancelledError) || cancelledError.RunID != liveProbeTestRunID {
 					t.Fatalf("expected ErrLiveProbeCancelled for %s, got %v", liveProbeTestRunID, err)
 				}
-				liveProbeRequireExit(t, err, apperrors.ExitCodeCancelled)
+				liveProbeRequireExit(t, err, sharederrors.ExitCodeCancelled)
 				return
 			}
-			var runError *apperrors.ErrLiveProbeRunFailed
+			var runError *deployerrors.ErrLiveProbeRunFailed
 			if !errors.As(err, &runError) || runError.Reason != testCase.wantReason {
 				t.Fatalf("expected ErrLiveProbeRunFailed %s, got %v", testCase.wantReason, err)
 			}
-			liveProbeRequireExit(t, err, apperrors.ExitCodeDependencyUnavailable)
+			liveProbeRequireExit(t, err, sharederrors.ExitCodeDependencyUnavailable)
 			if !errors.Is(err, testCase.runnerError) || errors.Unwrap(runError) == nil {
 				t.Errorf("expected the runner error kept as the cause, got %v", err)
 			}
@@ -492,11 +494,11 @@ func TestProbeLiveSavesRecordAndFailsUnlessPassed(t *testing.T) {
 				}
 				return
 			}
-			var failedError *apperrors.ErrLiveProbeFailed
+			var failedError *deployerrors.ErrLiveProbeFailed
 			if !errors.As(err, &failedError) || failedError.RunID != liveProbeTestRunID || failedError.Status != testCase.status {
 				t.Fatalf("expected ErrLiveProbeFailed %s %s, got %v", liveProbeTestRunID, testCase.status, err)
 			}
-			liveProbeRequireExit(t, err, apperrors.ExitCodeCheckFailed)
+			liveProbeRequireExit(t, err, sharederrors.ExitCodeCheckFailed)
 			if failedError.ErrorCode() != "live_probe_failed" {
 				t.Errorf("expected live_probe_failed, got %s", failedError.ErrorCode())
 			}
@@ -541,11 +543,11 @@ func TestProbeLiveReturnsSavingErrorWhenStorageFails(t *testing.T) {
 
 	record, err := fixture.probeLive(t)
 
-	var savingError *apperrors.ErrSavingLiveProbe
+	var savingError *deployerrors.ErrSavingLiveProbe
 	if !errors.As(err, &savingError) || !errors.Is(err, testutil.ErrDiskFull) {
 		t.Fatalf("expected ErrSavingLiveProbe wrapping the disk error, got %v", err)
 	}
-	liveProbeRequireExit(t, err, apperrors.ExitCodeInternalError)
+	liveProbeRequireExit(t, err, sharederrors.ExitCodeInternalError)
 	if savingError.ErrorCode() != "live_probe_save_failed" {
 		t.Errorf("expected live_probe_save_failed, got %s", savingError.ErrorCode())
 	}
@@ -602,7 +604,7 @@ func TestProbeWorkspaceProbesCandidateWithLiveConnectors(t *testing.T) {
 
 		_, err := fixture.service(t).ProbeWorkspace(context.Background(), workspaceTarget(liveProbeTestWorkspace))
 
-		var entryError *apperrors.ErrLiveProbeEntryNotFound
+		var entryError *deployerrors.ErrLiveProbeEntryNotFound
 		if !errors.As(err, &entryError) || len(fixture.runner.requests) != 0 {
 			t.Errorf("expected ErrLiveProbeEntryNotFound and no node run, got %v and %d runs", err, len(fixture.runner.requests))
 		}
@@ -628,7 +630,7 @@ func TestProbeWorkspaceProbesCandidateWithLiveConnectors(t *testing.T) {
 
 		_, err := fixture.service(t).ProbeWorkspace(context.Background(), target)
 
-		var secretError *apperrors.ErrLiveProbeSecretMissing
+		var secretError *deployerrors.ErrLiveProbeSecretMissing
 		if !errors.As(err, &secretError) || !reflect.DeepEqual(secretError.Names, []string{"LINKEDIN_TOKEN"}) {
 			t.Errorf("expected ErrLiveProbeSecretMissing naming LINKEDIN_TOKEN, got %v", err)
 		}
@@ -640,7 +642,7 @@ func TestProbeWorkspaceProbesCandidateWithLiveConnectors(t *testing.T) {
 
 			_, err := fixture.service(t).ProbeWorkspace(context.Background(), workspaceTarget(badDirectory))
 
-			var invalidInputError *apperrors.ErrInvalidInput
+			var invalidInputError *sharederrors.ErrInvalidInput
 			if !errors.As(err, &invalidInputError) || invalidInputError.Field != "project_directory" {
 				t.Fatalf("expected ErrInvalidInput field project_directory, got %v", err)
 			}
@@ -688,7 +690,7 @@ func TestProbeLiveLogsOutcomesWithoutValues(t *testing.T) {
 
 		_, err := fixture.probeLive(t)
 
-		var runError *apperrors.ErrLiveProbeRunFailed
+		var runError *deployerrors.ErrLiveProbeRunFailed
 		if !errors.As(err, &runError) {
 			t.Fatalf("expected ErrLiveProbeRunFailed, got %v", err)
 		}
@@ -713,8 +715,8 @@ func TestProbeLiveFailsBeforeRunningWhenNoRunIDCanBeMade(t *testing.T) {
 	if err == nil || record != nil {
 		t.Fatalf("expected an error and no record, got %+v and %v", record, err)
 	}
-	var errorCoder apperrors.ErrorCoder
-	if !errors.As(err, &errorCoder) || apperrors.ExitCodeFor(err) == apperrors.ExitCodeSuccess {
+	var errorCoder sharederrors.ErrorCoder
+	if !errors.As(err, &errorCoder) || sharederrors.ExitCodeFor(err) == sharederrors.ExitCodeSuccess {
 		t.Errorf("expected a typed error with a non-zero exit, got %v", err)
 	}
 	if len(fixture.runner.requests) != 0 || len(fixture.savedProbeFiles(t)) != 0 {

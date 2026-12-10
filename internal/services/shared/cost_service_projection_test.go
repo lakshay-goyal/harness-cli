@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/cron"
 	"harness_cli/internal/models"
 	"harness_cli/internal/testutil"
@@ -57,15 +57,15 @@ func costTestServiceWithClock(t *testing.T, now time.Time) CostService {
 }
 
 // costTestRequireNotProjectable fails the test unless the error is an ErrCostNotProjectable (exit 2) with the reason.
-func costTestRequireNotProjectable(t *testing.T, projection models.CostProjection, err error, expectedReason string) *apperrors.ErrCostNotProjectable {
+func costTestRequireNotProjectable(t *testing.T, projection models.CostProjection, err error, expectedReason string) *sharederrors.ErrCostNotProjectable {
 	t.Helper()
 
-	var notProjectable *apperrors.ErrCostNotProjectable
+	var notProjectable *sharederrors.ErrCostNotProjectable
 	if !errors.As(err, &notProjectable) {
 		t.Fatalf("expected *apperrors.ErrCostNotProjectable, got %T: %v", err, err)
 	}
-	if apperrors.ExitCodeFor(err) != 2 || notProjectable.ErrorCode() != "cost_not_projectable" {
-		t.Errorf("expected exit 2 and code cost_not_projectable, got %d and %q", apperrors.ExitCodeFor(err), notProjectable.ErrorCode())
+	if sharederrors.ExitCodeFor(err) != 2 || notProjectable.ErrorCode() != "cost_not_projectable" {
+		t.Errorf("expected exit 2 and code cost_not_projectable, got %d and %q", sharederrors.ExitCodeFor(err), notProjectable.ErrorCode())
 	}
 	if notProjectable.Reason != expectedReason {
 		t.Errorf("expected reason %q, got %q", expectedReason, notProjectable.Reason)
@@ -192,8 +192,8 @@ func TestProjectMonthlyCostRejectsTriggersWithoutAUsableSchedule(t *testing.T) {
 			projection, err := costTestNewService(t).ProjectMonthlyCost(testCase.spec, testCase.intent)
 
 			_ = costTestRequireNotProjectable(t, projection, err, testCase.reason)
-			var invalidSchedule *apperrors.ErrInvalidSchedule
-			var invalidZone *apperrors.ErrInvalidTimeZone
+			var invalidSchedule *sharederrors.ErrInvalidSchedule
+			var invalidZone *sharederrors.ErrInvalidTimeZone
 			if errors.As(err, &invalidSchedule) != testCase.invalidSched {
 				t.Errorf("expected an ErrInvalidSchedule cause: %v, got error %v", testCase.invalidSched, err)
 			}
@@ -417,7 +417,7 @@ func TestProjectMonthlyCostKeepsTheScheduleErrorOfARefusedEveryForm(t *testing.T
 		projection, err := costTestProject(t, spec)
 
 		_ = costTestRequireNotProjectable(t, projection, err, "the trigger schedule cannot be read")
-		var invalidSchedule *apperrors.ErrInvalidSchedule
+		var invalidSchedule *sharederrors.ErrInvalidSchedule
 		if !errors.As(err, &invalidSchedule) {
 			t.Errorf("%q: expected an ErrInvalidSchedule cause, got %v", every, err)
 		}
@@ -432,7 +432,7 @@ func TestProjectMonthlyCostQuotesAHostileTimeZoneName(t *testing.T) {
 		projection, err := costTestProject(t, spec)
 
 		_ = costTestRequireNotProjectable(t, projection, err, "the time zone cannot be used")
-		var invalidZone *apperrors.ErrInvalidTimeZone
+		var invalidZone *sharederrors.ErrInvalidTimeZone
 		if !errors.As(err, &invalidZone) {
 			t.Errorf("zone %q: expected an ErrInvalidTimeZone cause, got %v", zone, err)
 		}

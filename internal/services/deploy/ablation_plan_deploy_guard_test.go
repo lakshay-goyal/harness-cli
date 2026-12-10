@@ -6,7 +6,8 @@ import (
 	"reflect"
 	"testing"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/bencherrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/testutil"
 )
@@ -65,7 +66,7 @@ func ablationApproval(gate models.GateName, note string) models.GateRecord {
 // matching the prefix exactly; a newer plain approval clears it; a CurrentState error is returned unchanged; a
 // nil state never panics; the wrapped Deploy is only called when nothing refuses.
 func TestAblationGuardedDeployRefusesAblatedApprovals(t *testing.T) {
-	stateError := apperrors.NewErrLoadingProject(testutil.ErrDiskFull)
+	stateError := sharederrors.NewErrLoadingProject(testutil.ErrDiskFull)
 	testCases := []struct {
 		name          string
 		gates         []models.GateRecord
@@ -140,11 +141,11 @@ func TestAblationGuardedDeployRefusesAblatedApprovals(t *testing.T) {
 				}
 				return
 			}
-			var notDeployableError *apperrors.ErrAblatedGateNotDeployable
+			var notDeployableError *bencherrors.ErrAblatedGateNotDeployable
 			if !errors.As(err, &notDeployableError) || notDeployableError.Gate != testCase.expectedGate || notDeployableError.Note != testCase.expectedNote {
 				t.Fatalf("expected ErrAblatedGateNotDeployable for %s, got %v", testCase.expectedGate, err)
 			}
-			requireExitCode(t, err, apperrors.ExitCodeGateNotPassed)
+			requireExitCode(t, err, sharederrors.ExitCodeGateNotPassed)
 			if deployment != nil {
 				t.Errorf("expected no deployment, got %v", deployment)
 			}

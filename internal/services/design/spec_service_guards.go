@@ -12,13 +12,14 @@ import (
 	"time"
 	"unicode"
 
+	"harness_cli/internal/apperrors/designerrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/services/shared"
 
 	// The time zone database is built into the binary, so the tz rule (W08) gives the same
 	// answer on every machine, even one without system time zone files.
 	_ "time/tzdata"
 
-	"harness_cli/internal/apperrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/repositories"
 )
@@ -41,19 +42,19 @@ func (service *specService) guardSpecPath(path string) (string, error) {
 		return models.DefaultSpecPath, nil
 	}
 	if strings.TrimSpace(path) == "" {
-		return "", apperrors.NewErrInvalidInput("file", "the path is blank")
+		return "", sharederrors.NewErrInvalidInput("file", "the path is blank")
 	}
 	if HasControlCharacter(path) {
-		return "", apperrors.NewErrInvalidInput("file", "the path must not contain control characters")
+		return "", sharederrors.NewErrInvalidInput("file", "the path must not contain control characters")
 	}
 	if strings.HasPrefix(path, "/") || filepath.IsAbs(path) {
-		return "", apperrors.NewErrInvalidInput("file", "the path must be relative to the forge folder")
+		return "", sharederrors.NewErrInvalidInput("file", "the path must be relative to the forge folder")
 	}
 	if HasParentFolderSegment(path) {
-		return "", apperrors.NewErrInvalidInput("file", "the path must not contain a .. segment")
+		return "", sharederrors.NewErrInvalidInput("file", "the path must not contain a .. segment")
 	}
 	if !strings.HasSuffix(path, YAMLFileSuffix) && !strings.HasSuffix(path, YmlFileSuffix) {
-		return "", apperrors.NewErrInvalidInput("file", "the path must end in .yaml or .yml")
+		return "", sharederrors.NewErrInvalidInput("file", "the path must end in .yaml or .yml")
 	}
 	return path, nil
 }
@@ -83,10 +84,10 @@ func (service *specService) guardSpecExists(specPath string) error {
 	exists, err := service.specRepository.SpecExists(specPath)
 	if err != nil {
 		service.logger.Error("checking for the workflow spec failed", "path", specPath, "error", err)
-		return apperrors.NewErrLoadingSpec(err)
+		return designerrors.NewErrLoadingSpec(err)
 	}
 	if !exists {
-		return apperrors.NewErrSpecNotFound(service.specRepository.StorageLocation(specPath))
+		return designerrors.NewErrSpecNotFound(service.specRepository.StorageLocation(specPath))
 	}
 	return nil
 }
@@ -101,14 +102,14 @@ func (service *specService) loadSpec(specPath string) (*models.WorkflowSpec, err
 	location := service.specRepository.StorageLocation(specPath)
 	// The file can vanish between the exists check and the read.
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil, apperrors.NewErrSpecNotFound(location)
+		return nil, designerrors.NewErrSpecNotFound(location)
 	}
 	var decodeError *repositories.SpecDecodeError
 	if errors.As(err, &decodeError) {
-		return nil, apperrors.NewErrSpecMalformed(location, err)
+		return nil, designerrors.NewErrSpecMalformed(location, err)
 	}
 	service.logger.Error("reading the workflow spec failed", "path", specPath, "error", err)
-	return nil, apperrors.NewErrLoadingSpec(err)
+	return nil, designerrors.NewErrLoadingSpec(err)
 }
 
 // ---------------------------------------------------------------------------

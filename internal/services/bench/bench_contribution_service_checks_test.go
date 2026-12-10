@@ -5,7 +5,8 @@ import (
 	"fmt"
 	"testing"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/bencherrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/repositories"
 	"harness_cli/internal/services/design"
@@ -115,15 +116,15 @@ func TestCheckContributionDraftReportsTheFirstBrokenRule(t *testing.T) {
 				}
 				return
 			}
-			var invalidError *apperrors.ErrBenchContributionDraftInvalid
+			var invalidError *bencherrors.ErrBenchContributionDraftInvalid
 			if !errors.As(err, &invalidError) {
 				t.Fatalf("expected ErrBenchContributionDraftInvalid, got %v", err)
 			}
 			if invalidError.Reason != testCase.expectedReason {
 				t.Errorf("expected reason %q, got %q", testCase.expectedReason, invalidError.Reason)
 			}
-			if invalidError.TaskID != task.ID || apperrors.ExitCodeFor(err) != apperrors.ExitCodeCheckFailed {
-				t.Errorf("expected task id %q and exit 6, got %q and %d", task.ID, invalidError.TaskID, apperrors.ExitCodeFor(err))
+			if invalidError.TaskID != task.ID || sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeCheckFailed {
+				t.Errorf("expected task id %q and exit 6, got %q and %d", task.ID, invalidError.TaskID, sharederrors.ExitCodeFor(err))
 			}
 		})
 	}

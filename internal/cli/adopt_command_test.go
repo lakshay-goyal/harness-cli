@@ -7,7 +7,9 @@ import (
 	"strings"
 	"testing"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/adopterrors"
+	"harness_cli/internal/apperrors/sharederrors"
+	"harness_cli/internal/apperrors/verifyerrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/services/adopt"
 )
@@ -72,7 +74,7 @@ func TestAdoptCommandRejectsBadArguments(t *testing.T) {
 
 			result := runCommandForTest(t, newAdoptCommand(fakeService), "", test.arguments...)
 
-			if result.ExitCode != apperrors.ExitCodeInvalidInput {
+			if result.ExitCode != sharederrors.ExitCodeInvalidInput {
 				t.Errorf("expected exit 2, got %d with stderr %q", result.ExitCode, result.Stderr)
 			}
 			if !strings.Contains(result.Stderr, "arguments") && !strings.Contains(result.Stderr, "flags") {
@@ -91,7 +93,7 @@ func TestAdoptCommandPassesFlagsToTheService(t *testing.T) {
 
 	result := runCommandForTest(t, newAdoptCommand(fakeService), "", "scripts/a.sh", "--kind", "script", "--name", "my-bot")
 
-	if result.ExitCode != apperrors.ExitCodeSuccess {
+	if result.ExitCode != sharederrors.ExitCodeSuccess {
 		t.Fatalf("expected success, got exit %d and stderr %q", result.ExitCode, result.Stderr)
 	}
 	want := adopt.AdoptRequest{SourcePath: "scripts/a.sh", Kind: "script", Name: "my-bot"}
@@ -118,7 +120,7 @@ func TestAdoptCommandPrintsSummaryAndJSON(t *testing.T) {
 
 		result := runCommandForTest(t, newAdoptCommand(fakeService), "", "flows/lead_reply.n8n.json")
 
-		if result.ExitCode != apperrors.ExitCodeSuccess {
+		if result.ExitCode != sharederrors.ExitCodeSuccess {
 			t.Fatalf("expected success, got exit %d and stderr %q", result.ExitCode, result.Stderr)
 		}
 		if result.Stdout != adoptCommandExpectedText {
@@ -130,7 +132,7 @@ func TestAdoptCommandPrintsSummaryAndJSON(t *testing.T) {
 
 		result := runCommandForTest(t, newAdoptCommand(fakeService), "", "flows/lead_reply.n8n.json", "--json")
 
-		if result.ExitCode != apperrors.ExitCodeSuccess {
+		if result.ExitCode != sharederrors.ExitCodeSuccess {
 			t.Fatalf("expected success, got exit %d and stderr %q", result.ExitCode, result.Stderr)
 		}
 		decoded := adoptCommandDecodeSingleObject(t, result.Stdout)
@@ -166,14 +168,14 @@ func adoptCommandDecodeSingleObject(t *testing.T, stdout string) map[string]any 
 
 // T24 (R21, R22): with an L0 error the summary is printed first, then the error is returned with its exit code.
 func TestAdoptCommandPrintsOutcomeBeforeL0Error(t *testing.T) {
-	failure := apperrors.NewErrVerificationFailed("reports/verify-2026-11-28T09-00.json", []string{"L0"})
+	failure := verifyerrors.NewErrVerificationFailed("reports/verify-2026-11-28T09-00.json", []string{"L0"})
 
 	t.Run("text", func(t *testing.T) {
 		fakeService := &adoptCommandFakeService{outcome: adoptCommandTestOutcome(), err: failure}
 
 		result := runCommandForTest(t, newAdoptCommand(fakeService), "", "flows/lead_reply.n8n.json")
 
-		if result.ExitCode != apperrors.ExitCodeCheckFailed {
+		if result.ExitCode != sharederrors.ExitCodeCheckFailed {
 			t.Errorf("expected exit 6, got %d", result.ExitCode)
 		}
 		if result.Stdout != adoptCommandExpectedText {
@@ -188,7 +190,7 @@ func TestAdoptCommandPrintsOutcomeBeforeL0Error(t *testing.T) {
 
 		result := runCommandForTest(t, newAdoptCommand(fakeService), "", "flows/lead_reply.n8n.json", "--json")
 
-		if result.ExitCode != apperrors.ExitCodeCheckFailed {
+		if result.ExitCode != sharederrors.ExitCodeCheckFailed {
 			t.Errorf("expected exit 6, got %d", result.ExitCode)
 		}
 		decoded := adoptCommandDecodeSingleObject(t, result.Stdout)
@@ -203,12 +205,12 @@ func TestAdoptCommandPrintsOutcomeBeforeL0Error(t *testing.T) {
 
 // T24 (R21): an error without an outcome prints nothing on stdout and passes its exit code through.
 func TestAdoptCommandPrintsNothingWhenThereIsNoOutcome(t *testing.T) {
-	refusal := apperrors.NewErrAdoptWouldOverwrite("spec.yaml")
+	refusal := adopterrors.NewErrAdoptWouldOverwrite("spec.yaml")
 	fakeService := &adoptCommandFakeService{err: refusal}
 
 	result := runCommandForTest(t, newAdoptCommand(fakeService), "", "flow.json")
 
-	if result.ExitCode != apperrors.ExitCodeConflict || result.Stdout != "" {
+	if result.ExitCode != sharederrors.ExitCodeConflict || result.Stdout != "" {
 		t.Errorf("expected exit 4 and no stdout, got %d and %q", result.ExitCode, result.Stdout)
 	}
 	if !strings.Contains(result.Stderr, "spec.yaml") {
@@ -224,7 +226,7 @@ func TestAdoptCommandJSONPrintsEmptyListsAsArrays(t *testing.T) {
 
 	result := runCommandForTest(t, newAdoptCommand(fakeService), "", "flow.json", "--json")
 
-	if result.ExitCode != apperrors.ExitCodeSuccess {
+	if result.ExitCode != sharederrors.ExitCodeSuccess {
 		t.Fatalf("expected success, got exit %d and stderr %q", result.ExitCode, result.Stderr)
 	}
 	if strings.Contains(result.Stdout, "null") {

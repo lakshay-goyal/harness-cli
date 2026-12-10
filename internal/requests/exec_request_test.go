@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
 )
 
 // execRequestGoal is a valid goal used by every exec request case.
@@ -101,7 +101,7 @@ func TestExecRequestValidateRejectsEachBrokenRule(t *testing.T) {
 				}
 				return
 			}
-			var invalidInputError *apperrors.ErrInvalidInput
+			var invalidInputError *sharederrors.ErrInvalidInput
 			if !errors.As(err, &invalidInputError) {
 				t.Fatalf("expected ErrInvalidInput for %q, got %v", testCase.expectedField, err)
 			}
@@ -111,8 +111,8 @@ func TestExecRequestValidateRejectsEachBrokenRule(t *testing.T) {
 			if invalidInputError.Reason != testCase.expectedReason {
 				t.Errorf("expected reason %q, got %q", testCase.expectedReason, invalidInputError.Reason)
 			}
-			if apperrors.ExitCodeFor(err) != apperrors.ExitCodeInvalidInput {
-				t.Errorf("expected exit code 2, got %d", apperrors.ExitCodeFor(err))
+			if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeInvalidInput {
+				t.Errorf("expected exit code 2, got %d", sharederrors.ExitCodeFor(err))
 			}
 		})
 	}
@@ -177,15 +177,15 @@ func TestExecRequestValidateRejectsUnknownAblationLast(t *testing.T) {
 
 			err := request.Validate()
 
-			var invalidInputError *apperrors.ErrInvalidInput
+			var invalidInputError *sharederrors.ErrInvalidInput
 			if !errors.As(err, &invalidInputError) {
 				t.Fatalf("expected ErrInvalidInput, got %v", err)
 			}
 			if invalidInputError.Field != "ablation" || invalidInputError.Reason != ablationRequestTestReason {
 				t.Errorf("expected ablation: %s, got %s: %s", ablationRequestTestReason, invalidInputError.Field, invalidInputError.Reason)
 			}
-			if apperrors.ExitCodeFor(err) != apperrors.ExitCodeInvalidInput {
-				t.Errorf("expected exit code 2, got %d", apperrors.ExitCodeFor(err))
+			if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeInvalidInput {
+				t.Errorf("expected exit code 2, got %d", sharederrors.ExitCodeFor(err))
 			}
 		})
 	}
@@ -196,7 +196,7 @@ func TestExecRequestValidateRejectsUnknownAblationLast(t *testing.T) {
 
 		err := request.Validate()
 
-		var invalidInputError *apperrors.ErrInvalidInput
+		var invalidInputError *sharederrors.ErrInvalidInput
 		if !errors.As(err, &invalidInputError) || invalidInputError.Field != "stop-after" {
 			t.Errorf("expected the stop-after error first, got %v", err)
 		}
@@ -208,7 +208,7 @@ func TestExecRequestValidateRejectsUnknownAblationLast(t *testing.T) {
 
 		err := request.Validate()
 
-		var invalidInputError *apperrors.ErrInvalidInput
+		var invalidInputError *sharederrors.ErrInvalidInput
 		if !errors.As(err, &invalidInputError) || invalidInputError.Field != "json" {
 			t.Errorf("expected the json error first, got %v", err)
 		}

@@ -8,7 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/monitorerrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/services/deploy"
 	"harness_cli/internal/testutil"
@@ -86,7 +87,7 @@ func TestNewMonitoredDeployServiceRejectsNilArguments(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			service, err := testCase.build()
 
-			var misconfigured *apperrors.ErrPostRunMonitorsMisconfigured
+			var misconfigured *monitorerrors.ErrPostRunMonitorsMisconfigured
 			if !errors.As(err, &misconfigured) {
 				t.Fatalf("expected ErrPostRunMonitorsMisconfigured, got %v", err)
 			}
@@ -96,8 +97,8 @@ func TestNewMonitoredDeployServiceRejectsNilArguments(t *testing.T) {
 			if misconfigured.Setting != testCase.expectedSetting {
 				t.Errorf("expected the error to name %q, got %q", testCase.expectedSetting, misconfigured.Setting)
 			}
-			if apperrors.ExitCodeFor(err) != apperrors.ExitCodeInternalError || misconfigured.ErrorCode() != "post_run_monitors_misconfigured" {
-				t.Errorf("expected exit 1 and code post_run_monitors_misconfigured, got %d and %q", apperrors.ExitCodeFor(err), misconfigured.ErrorCode())
+			if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeInternalError || misconfigured.ErrorCode() != "post_run_monitors_misconfigured" {
+				t.Errorf("expected exit 1 and code post_run_monitors_misconfigured, got %d and %q", sharederrors.ExitCodeFor(err), misconfigured.ErrorCode())
 			}
 			expectedMessage := "post-run monitors are not set up: " + testCase.expectedSetting + " is missing"
 			if err.Error() != expectedMessage {
@@ -132,7 +133,7 @@ func TestMonitoredDeployServicePassesDeployAndUndeployThrough(t *testing.T) {
 // T05 (R02, R16, E01): StartRun and DecideRun pass the same arguments to inner once and first, and return inner's
 // failed outcome and error unchanged, even when the monitor and the notifier fail.
 func TestMonitoredDeployServiceReturnsInnerResultUnchanged(t *testing.T) {
-	innerError := apperrors.NewErrInvalidInput("run", "inner said no")
+	innerError := sharederrors.NewErrInvalidInput("run", "inner said no")
 	for _, method := range postRunBothMethods() {
 		t.Run(method.name, func(t *testing.T) {
 			failedOutcome := postRunFailedOutcome("run-a-01", "runtime_exit_1")
@@ -140,7 +141,7 @@ func TestMonitoredDeployServiceReturnsInnerResultUnchanged(t *testing.T) {
 			failedOutcome.GoodCanaryRuns = 2
 			world := postRunNewDecoratorWorld(t, failedOutcome, innerError)
 			world.monitor.err = errors.New("monitor exploded")
-			world.notifier.err = apperrors.NewErrSavingNotification(testutil.ErrDiskFull)
+			world.notifier.err = monitorerrors.NewErrSavingNotification(testutil.ErrDiskFull)
 
 			outcome, err := method.call(world.service)
 
@@ -239,7 +240,7 @@ func TestMonitoredDeployServiceSkipsWhenContextIsCancelled(t *testing.T) {
 func TestMonitoredDeployServiceUsesTrippedReportAndLogsOtherMonitorErrors(t *testing.T) {
 	failedOutcome := postRunFailedOutcome("run-a-01", "unauthorized")
 	trippedReport := *postRunReport(models.MonitorStatusTripped)
-	tripped := apperrors.NewErrMonitorTripped([]string{models.MonitorCheckAuth})
+	tripped := monitorerrors.NewErrMonitorTripped([]string{models.MonitorCheckAuth})
 
 	t.Run("tripped report is used and is not a failure", func(t *testing.T) {
 		world := postRunNewDecoratorWorld(t, failedOutcome, nil)
@@ -267,7 +268,7 @@ func TestMonitoredDeployServiceUsesTrippedReportAndLogsOtherMonitorErrors(t *tes
 	})
 
 	otherErrors := map[string]error{
-		"nothing deployed": apperrors.NewErrNothingDeployed(""),
+		"nothing deployed": monitorerrors.NewErrNothingDeployed(""),
 		"storage error":    testutil.ErrDiskFull,
 		"context error":    context.Canceled,
 	}
@@ -289,7 +290,7 @@ func TestMonitoredDeployServiceUsesTrippedReportAndLogsOtherMonitorErrors(t *tes
 
 	t.Run("nothing deployed logs its error code", func(t *testing.T) {
 		world := postRunNewDecoratorWorld(t, failedOutcome, nil)
-		world.monitor.err = apperrors.NewErrNothingDeployed("")
+		world.monitor.err = monitorerrors.NewErrNothingDeployed("")
 
 		_, _ = world.service.StartRun(context.Background(), false)
 
@@ -306,7 +307,7 @@ func TestMonitoredDeployServiceLogsNotifierErrorAndReturnsNothing(t *testing.T) 
 
 	t.Run("notifier error", func(t *testing.T) {
 		world := postRunNewDecoratorWorld(t, failedOutcome, nil)
-		world.notifier.err = apperrors.NewErrSavingNotification(testutil.ErrDiskFull)
+		world.notifier.err = monitorerrors.NewErrSavingNotification(testutil.ErrDiskFull)
 
 		outcome, err := world.service.StartRun(context.Background(), false)
 
@@ -350,7 +351,7 @@ func TestMonitoredDeployServiceEndToEndWithRealNotificationService(t *testing.T)
 	harness := postRunNewHarness(t, nil, postRunPolicy(models.NotificationEventConsecutiveFailures))
 	logger, _ := postRunLogger()
 	inner := &postRunFakeDeployService{}
-	monitor := &postRunFakeMonitorService{err: apperrors.NewErrNothingDeployed("")}
+	monitor := &postRunFakeMonitorService{err: monitorerrors.NewErrNothingDeployed("")}
 	decorated, err := NewMonitoredDeployService(inner, monitor, harness.service, logger)
 	if err != nil {
 		t.Fatalf("arrange: %v", err)

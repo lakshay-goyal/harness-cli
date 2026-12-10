@@ -9,7 +9,8 @@ import (
 	"strings"
 	"testing"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
+	"harness_cli/internal/apperrors/verifyerrors"
 	"harness_cli/internal/dtos"
 	"harness_cli/internal/mappers"
 	"harness_cli/internal/models"
@@ -70,7 +71,7 @@ func verifyFixCommandBlockedOutcome(stopReason string, triesUsed int, tokensUsed
 		Verify: verifyOutcome, Blocked: blockedReport, BlockedReportPath: verifyFixCommandBlockedPath,
 		TriesUsed: triesUsed, MaxTries: 3, TokensUsed: tokensUsed, TokenBudget: 200000,
 	}
-	err := apperrors.NewErrFixBudgetExhausted(verifyFixCommandBlockedPath, stopReason, "draft", models.LayerL1, "out.text.length <= 280", triesUsed)
+	err := verifyerrors.NewErrFixBudgetExhausted(verifyFixCommandBlockedPath, stopReason, "draft", models.LayerL1, "out.text.length <= 280", triesUsed)
 	return outcome, err
 }
 
@@ -99,15 +100,15 @@ func verifyFixCommandExecute(t *testing.T, verifyService verify.VerifyService, f
 // verifyFixCommandExpectFixBudgetError fails the test unless err is ErrInvalidInput for the fix-budget field.
 func verifyFixCommandExpectFixBudgetError(t *testing.T, err error, expectedReason string) {
 	t.Helper()
-	var invalidInput *apperrors.ErrInvalidInput
+	var invalidInput *sharederrors.ErrInvalidInput
 	if !errors.As(err, &invalidInput) || invalidInput.Field != "fix-budget" {
 		t.Fatalf("expected ErrInvalidInput for fix-budget, got %v", err)
 	}
 	if expectedReason != "" && invalidInput.Reason != expectedReason {
 		t.Errorf("expected reason %q, got %q", expectedReason, invalidInput.Reason)
 	}
-	if apperrors.ExitCodeFor(err) != apperrors.ExitCodeInvalidInput {
-		t.Errorf("expected exit 2, got %d", apperrors.ExitCodeFor(err))
+	if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeInvalidInput {
+		t.Errorf("expected exit 2, got %d", sharederrors.ExitCodeFor(err))
 	}
 }
 
@@ -135,7 +136,7 @@ func TestVerifyCommandWithFixBudgetPrintsTheFixLine(t *testing.T) {
 
 				result := runCommandForTest(t, newVerifyCommandWithFixLoop(verifyService, fixLoopService), "", flagCase.arguments...)
 
-				if result.ExitCode != apperrors.ExitCodeSuccess {
+				if result.ExitCode != sharederrors.ExitCodeSuccess {
 					t.Fatalf("expected success, got exit %d and %q", result.ExitCode, result.Stderr)
 				}
 				if !reflect.DeepEqual(fixLoopService.receivedRequests, []verify.FixLoopRequest{flagCase.expectedRequest}) {
@@ -167,7 +168,7 @@ func TestVerifyCommandWithFixBudgetPrintsTheFixLine(t *testing.T) {
 		result := runCommandForTest(t, newVerifyCommandWithFixLoop(&verifyCommandFakeService{}, fixLoopService), "", "--fix-budget", "2")
 
 		expectedStdout := verifyFixCommandS54Text(t, outcome.Verify) + "fix loop: 1 of 3 tries used, 5321 of 200000 tokens\n"
-		if result.ExitCode != apperrors.ExitCodeSuccess || result.Stdout != expectedStdout {
+		if result.ExitCode != sharederrors.ExitCodeSuccess || result.Stdout != expectedStdout {
 			t.Errorf("expected exit 0 and\n%s\ngot exit %d and\n%s", expectedStdout, result.ExitCode, result.Stdout)
 		}
 	})
@@ -193,7 +194,7 @@ func TestVerifyCommandRejectsAnOutOfRangeFixBudget(t *testing.T) {
 			result := runCommandForTest(t, newVerifyCommandWithFixLoop(&verifyCommandFakeService{}, fixLoopService), "", "--fix-budget", badValue)
 			stdout, err := verifyFixCommandExecute(t, &verifyCommandFakeService{}, fixLoopService, "--fix-budget", badValue)
 
-			if result.ExitCode != apperrors.ExitCodeInvalidInput {
+			if result.ExitCode != sharederrors.ExitCodeInvalidInput {
 				t.Errorf("expected exit 2, got %d", result.ExitCode)
 			}
 			if result.Stderr != "Error: invalid fix-budget: must be between 0 and 10\n" {
@@ -253,7 +254,7 @@ func TestVerifyCommandPrintsTheBlockedReportPathAndExitsSeven(t *testing.T) {
 
 		result := runCommandForTest(t, newVerifyCommandWithFixLoop(&verifyCommandFakeService{}, fixLoopService), "")
 
-		if result.ExitCode != apperrors.ExitCodeBlocked {
+		if result.ExitCode != sharederrors.ExitCodeBlocked {
 			t.Fatalf("expected exit 7, got %d and %q", result.ExitCode, result.Stderr)
 		}
 		expectedStdout := verifyFixCommandS54Text(t, outcome.Verify) +
@@ -274,13 +275,13 @@ func TestVerifyCommandPrintsTheBlockedReportPathAndExitsSeven(t *testing.T) {
 		result := runCommandForTest(t, newVerifyCommandWithFixLoop(&verifyCommandFakeService{}, fixLoopService), "")
 
 		expectedStdout := verifyFixCommandS54Text(t, outcome.Verify) + "blocked report: " + verifyFixCommandBlockedPath + "\n"
-		if result.ExitCode != apperrors.ExitCodeBlocked || result.Stdout != expectedStdout {
+		if result.ExitCode != sharederrors.ExitCodeBlocked || result.Stdout != expectedStdout {
 			t.Errorf("expected exit 7 and\n%s\ngot exit %d and\n%s", expectedStdout, result.ExitCode, result.Stdout)
 		}
 	})
 
 	t.Run("error before any report", func(t *testing.T) {
-		loopError := apperrors.NewErrVerifyInputMissing("intent.yaml")
+		loopError := verifyerrors.NewErrVerifyInputMissing("intent.yaml")
 		fixLoopService := &verifyFixCommandFakeFixLoopService{err: loopError}
 
 		result := runCommandForTest(t, newVerifyCommandWithFixLoop(&verifyCommandFakeService{}, fixLoopService), "")
@@ -288,7 +289,7 @@ func TestVerifyCommandPrintsTheBlockedReportPathAndExitsSeven(t *testing.T) {
 		if result.Stdout != "" {
 			t.Errorf("expected nothing on stdout, got %q", result.Stdout)
 		}
-		if result.ExitCode != apperrors.ExitCodeFor(loopError) || result.Stderr != "Error: "+loopError.Error()+"\n" {
+		if result.ExitCode != sharederrors.ExitCodeFor(loopError) || result.Stderr != "Error: "+loopError.Error()+"\n" {
 			t.Errorf("expected only the error, got exit %d and %q", result.ExitCode, result.Stderr)
 		}
 	})
@@ -302,7 +303,7 @@ func TestVerifyCommandWithoutFixLoopKeepsS54BehaviourAndRejectsFixBudget(t *test
 
 		result := runCommandForTest(t, newVerifyCommand(verifyService), "", "--layer", "L1")
 
-		if result.ExitCode != apperrors.ExitCodeSuccess {
+		if result.ExitCode != sharederrors.ExitCodeSuccess {
 			t.Fatalf("expected success, got exit %d and %q", result.ExitCode, result.Stderr)
 		}
 		if !reflect.DeepEqual(verifyService.receivedRequests, []requests.VerifyRequest{{TopLayer: "L1"}}) {
@@ -318,7 +319,7 @@ func TestVerifyCommandWithoutFixLoopKeepsS54BehaviourAndRejectsFixBudget(t *test
 
 		result := runCommandForTest(t, newVerifyCommand(verifyService), "", "--fix-budget", "0")
 
-		if result.ExitCode != apperrors.ExitCodeSuccess || len(verifyService.receivedRequests) != 1 {
+		if result.ExitCode != sharederrors.ExitCodeSuccess || len(verifyService.receivedRequests) != 1 {
 			t.Errorf("expected --fix-budget 0 to run plain verify, got exit %d (%q) and %d calls", result.ExitCode, result.Stderr, len(verifyService.receivedRequests))
 		}
 	})
@@ -329,7 +330,7 @@ func TestVerifyCommandWithoutFixLoopKeepsS54BehaviourAndRejectsFixBudget(t *test
 		result := runCommandForTest(t, newVerifyCommand(verifyService), "", "--fix-budget", "2")
 		_, err := verifyFixCommandExecute(t, verifyService, nil, "--fix-budget", "2")
 
-		if result.ExitCode != apperrors.ExitCodeInvalidInput {
+		if result.ExitCode != sharederrors.ExitCodeInvalidInput {
 			t.Errorf("expected exit 2, got %d", result.ExitCode)
 		}
 		if result.Stderr != "Error: invalid fix-budget: the fix loop is not available in this build\n" {
@@ -353,8 +354,8 @@ func TestVerifyCommandWithFixLoopPrintsOnlyJSONOnStdout(t *testing.T) {
 		err              error
 		expectedExitCode int
 	}{
-		{name: "repaired", outcome: repairedOutcome, expectedExitCode: apperrors.ExitCodeSuccess},
-		{name: "blocked", outcome: blockedOutcome, err: blockedError, expectedExitCode: apperrors.ExitCodeBlocked},
+		{name: "repaired", outcome: repairedOutcome, expectedExitCode: sharederrors.ExitCodeSuccess},
+		{name: "blocked", outcome: blockedOutcome, err: blockedError, expectedExitCode: sharederrors.ExitCodeBlocked},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {

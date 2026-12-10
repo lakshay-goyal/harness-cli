@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"harness_cli/internal/adapters"
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/sidecar"
 	"harness_cli/internal/testutil"
@@ -105,7 +105,7 @@ func (client *sidecarCoreFakeClient) Call(ctx context.Context, method string, pa
 	case sidecarCoreMethodAgentAbort:
 		return sidecarCoreDecodeOrFail(client.abortError, client.abortResult(), result)
 	}
-	return apperrors.NewErrCapabilityNotSupported(sidecar.LanguageTypeScript, method)
+	return sharederrors.NewErrCapabilityNotSupported(sidecar.LanguageTypeScript, method)
 }
 
 // Capabilities returns the announced methods.
@@ -164,13 +164,13 @@ func (client *sidecarCoreFakeClient) playRun(ctx context.Context, params any, re
 		client.playStep(ctx, step)
 	}
 	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-		return apperrors.NewErrSidecarCallTimedOut(sidecarCoreMethodAgentRun, ctx.Err())
+		return sharederrors.NewErrSidecarCallTimedOut(sidecarCoreMethodAgentRun, ctx.Err())
 	}
 	if ctx.Err() != nil {
-		return apperrors.NewErrSidecarCallCancelled(sidecarCoreMethodAgentRun, ctx.Err())
+		return sharederrors.NewErrSidecarCallCancelled(sidecarCoreMethodAgentRun, ctx.Err())
 	}
 	if client.isClosed() {
-		return apperrors.NewErrSidecarClosed(sidecar.LanguageTypeScript)
+		return sharederrors.NewErrSidecarClosed(sidecar.LanguageTypeScript)
 	}
 	return sidecarCoreDecodeOrFail(script.err, script.resultJSON, result)
 }
@@ -536,22 +536,22 @@ func sidecarCoreUsageEvent(t *testing.T, events []adapters.Event) adapters.Usage
 // sidecarCoreAssertInvalidInput checks err is ErrInvalidInput (exit 2) naming the field.
 func sidecarCoreAssertInvalidInput(t *testing.T, err error, expectedField string) {
 	t.Helper()
-	var invalidInputError *apperrors.ErrInvalidInput
+	var invalidInputError *sharederrors.ErrInvalidInput
 	if !errors.As(err, &invalidInputError) {
 		t.Fatalf("expected ErrInvalidInput naming %s, got %v", expectedField, err)
 	}
 	if invalidInputError.Field != expectedField {
 		t.Errorf("expected field %q, got %q", expectedField, invalidInputError.Field)
 	}
-	if invalidInputError.ExitCode() != apperrors.ExitCodeInvalidInput {
-		t.Errorf("expected exit code %d, got %d", apperrors.ExitCodeInvalidInput, invalidInputError.ExitCode())
+	if invalidInputError.ExitCode() != sharederrors.ExitCodeInvalidInput {
+		t.Errorf("expected exit code %d, got %d", sharederrors.ExitCodeInvalidInput, invalidInputError.ExitCode())
 	}
 }
 
 // sidecarCoreAssertExitCode checks the error knows the expected exit code.
 func sidecarCoreAssertExitCode(t *testing.T, err error, expectedExitCode int) {
 	t.Helper()
-	var exitCoder apperrors.ExitCoder
+	var exitCoder sharederrors.ExitCoder
 	if !errors.As(err, &exitCoder) {
 		t.Fatalf("expected an error with an exit code, got %v", err)
 	}

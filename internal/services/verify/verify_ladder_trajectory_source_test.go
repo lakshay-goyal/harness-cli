@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"harness_cli/internal/adapters"
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/repositories"
 	"harness_cli/internal/services/design"
@@ -220,7 +220,7 @@ func TestEventLogTrajectorySourceReadsOutcomeChecksAndFailsClosed(t *testing.T) 
 
 		_, err := rig.collect(t, "triage")
 
-		var corruptError *apperrors.ErrEventLogCorrupt
+		var corruptError *sharederrors.ErrEventLogCorrupt
 		if !errors.As(err, &corruptError) {
 			t.Errorf("expected ErrEventLogCorrupt, got %v", err)
 		}

@@ -8,7 +8,8 @@ import (
 	"testing"
 
 	"harness_cli/internal/adapters"
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/intakeerrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/requests"
 	"harness_cli/internal/services/shared"
@@ -106,7 +107,7 @@ func TestIntakeCommandPrintsDraftSummary(t *testing.T) {
 
 		result := runCommandForTest(t, newIntakeCommand(fakeService), "", intakeCommandTestGoal, "--use-defaults")
 
-		if result.ExitCode != apperrors.ExitCodeSuccess {
+		if result.ExitCode != sharederrors.ExitCodeSuccess {
 			t.Fatalf("expected success, got exit %d and stderr %q", result.ExitCode, result.Stderr)
 		}
 		if result.Stdout != intakeCommandExpectedOutput {
@@ -129,7 +130,7 @@ func TestIntakeCommandPrintsDraftSummary(t *testing.T) {
 
 		result := runCommandForTest(t, newIntakeCommand(fakeService), "", "post to X")
 
-		if result.ExitCode != apperrors.ExitCodeSuccess {
+		if result.ExitCode != sharederrors.ExitCodeSuccess {
 			t.Fatalf("expected success, got exit %d and stderr %q", result.ExitCode, result.Stderr)
 		}
 		for _, expectedLine := range []string{"recipe: none\n", "autonomy: L0\n", "answered: -\n", "assumed (defaults): -\n"} {
@@ -155,11 +156,11 @@ func TestIntakeCommandRejectsBadArgsAndAnswerFiles(t *testing.T) {
 		expectedExitCode int
 		expectedStderr   string
 	}{
-		{name: "no argument", arguments: []string{}, expectedExitCode: apperrors.ExitCodeInternalError},
-		{name: "two arguments", arguments: []string{"post", "to X"}, expectedExitCode: apperrors.ExitCodeInternalError},
-		{name: "blank goal", arguments: []string{"   "}, expectedExitCode: apperrors.ExitCodeInvalidInput, expectedStderr: "invalid goal"},
-		{name: "blank answers flag", arguments: []string{"post to X", "--answers", ""}, expectedExitCode: apperrors.ExitCodeInvalidInput, expectedStderr: "invalid answers"},
-		{name: "missing answers file", arguments: []string{"post to X", "--answers", missingAnswerFile}, expectedExitCode: apperrors.ExitCodeNotFound},
+		{name: "no argument", arguments: []string{}, expectedExitCode: sharederrors.ExitCodeInternalError},
+		{name: "two arguments", arguments: []string{"post", "to X"}, expectedExitCode: sharederrors.ExitCodeInternalError},
+		{name: "blank goal", arguments: []string{"   "}, expectedExitCode: sharederrors.ExitCodeInvalidInput, expectedStderr: "invalid goal"},
+		{name: "blank answers flag", arguments: []string{"post to X", "--answers", ""}, expectedExitCode: sharederrors.ExitCodeInvalidInput, expectedStderr: "invalid answers"},
+		{name: "missing answers file", arguments: []string{"post to X", "--answers", missingAnswerFile}, expectedExitCode: sharederrors.ExitCodeNotFound},
 	}
 
 	for _, testCase := range testCases {
@@ -193,7 +194,7 @@ func TestIntakeCommandUsesTerminalPrompterWithoutAnswersFlag(t *testing.T) {
 
 	result := runCommandForTest(t, newIntakeCommand(fakeService), "L1\n", intakeCommandTestGoal)
 
-	if result.ExitCode != apperrors.ExitCodeSuccess {
+	if result.ExitCode != sharederrors.ExitCodeSuccess {
 		t.Fatalf("expected success, got exit %d, stderr %q, ask error %v", result.ExitCode, result.Stderr, fakeService.askError)
 	}
 	if len(fakeService.answers) != 1 || len(fakeService.answers[0].Values) != 1 || fakeService.answers[0].Values[0] != "L1" {
@@ -218,17 +219,17 @@ func TestIntakeCommandReturnsAnswerFileErrorsUnchanged(t *testing.T) {
 			t.Helper()
 
 			return writeIntakeAnswerFile(t, "answers.json", "this is not json")
-		}, expectedExitCode: apperrors.ExitCodeInvalidInput},
+		}, expectedExitCode: sharederrors.ExitCodeInvalidInput},
 		{name: "unknown key", answerFilePath: func(t *testing.T) string {
 			t.Helper()
 
 			return writeIntakeAnswerFile(t, "answers.json", `{"schema_version":1,"answers":{},"extra":true}`)
-		}, expectedExitCode: apperrors.ExitCodeInvalidInput},
+		}, expectedExitCode: sharederrors.ExitCodeInvalidInput},
 		{name: "a folder", answerFilePath: func(t *testing.T) string {
 			t.Helper()
 
 			return t.TempDir()
-		}, expectedExitCode: apperrors.ExitCodeInternalError},
+		}, expectedExitCode: sharederrors.ExitCodeInternalError},
 	}
 
 	for _, testCase := range testCases {
@@ -259,7 +260,7 @@ func TestIntakeCommandWithUseDefaultsAndAnswersPassesBoth(t *testing.T) {
 
 	result := runCommandForTest(t, newIntakeCommand(fakeService), "", intakeCommandTestGoal, "--use-defaults", "--answers", answerFilePath)
 
-	if result.ExitCode != apperrors.ExitCodeSuccess {
+	if result.ExitCode != sharederrors.ExitCodeSuccess {
 		t.Fatalf("expected success, got exit %d and stderr %q", result.ExitCode, result.Stderr)
 	}
 	if len(fakeService.intakeRequests) != 1 {
@@ -279,12 +280,12 @@ func TestIntakeCommandWithUseDefaultsAndAnswersPassesBoth(t *testing.T) {
 
 // T59 (R27, D10, E-25, decision): a saved but incomplete draft exits 5; the error is printed once and stdout stays empty.
 func TestIntakeCommandDraftIncompleteReturnsExitFive(t *testing.T) {
-	draftError := apperrors.NewErrIntakeDraftIncomplete("/work/.forge/intent.yaml", []string{"slot accounts: required and still open"})
+	draftError := intakeerrors.NewErrIntakeDraftIncomplete("/work/.forge/intent.yaml", []string{"slot accounts: required and still open"})
 	fakeService := &intakeCommandFakeService{intent: intakeCommandTestIntent(), err: draftError}
 
 	result := runCommandForTest(t, newIntakeCommand(fakeService), "", intakeCommandTestGoal)
 
-	if result.ExitCode != apperrors.ExitCodeGateNotPassed {
+	if result.ExitCode != sharederrors.ExitCodeGateNotPassed {
 		t.Errorf("expected exit 5, got %d", result.ExitCode)
 	}
 	if result.Stderr != "Error: "+draftError.Error()+"\n" {

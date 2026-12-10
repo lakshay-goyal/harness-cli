@@ -7,7 +7,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/dtos"
 	"harness_cli/internal/mappers"
 	"harness_cli/internal/models"
@@ -63,7 +63,7 @@ func addBenchContributeFlags(contributeCommand *cobra.Command, request *requests
 
 // benchContributeFlagError turns a flag Cobra cannot parse (for example --consent=maybe) into bad input (exit 2).
 func benchContributeFlagError(command *cobra.Command, err error) error {
-	return apperrors.NewErrInvalidInput("flags", err.Error())
+	return sharederrors.NewErrInvalidInput("flags", err.Error())
 }
 
 // printBenchContribution prints the draft folder, its files, the anonymizer counts and the review notes.

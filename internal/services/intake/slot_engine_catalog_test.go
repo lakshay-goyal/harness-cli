@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/assets"
 	"harness_cli/internal/models"
 )
@@ -25,7 +25,7 @@ func slotEngineDocumentWithSlots(slotsJSON string) string {
 // slotEngineAssertInvalidInput checks that err is an ErrInvalidInput with the field and a reason part.
 func slotEngineAssertInvalidInput(t *testing.T, err error, wantField string, wantReasonPart string) {
 	t.Helper()
-	var invalidInput *apperrors.ErrInvalidInput
+	var invalidInput *sharederrors.ErrInvalidInput
 	if !errors.As(err, &invalidInput) {
 		t.Fatalf("want ErrInvalidInput, got %v", err)
 	}

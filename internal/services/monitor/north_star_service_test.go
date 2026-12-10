@@ -12,7 +12,8 @@ import (
 	"testing"
 	"time"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/monitorerrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/repositories"
 	"harness_cli/internal/requests"
@@ -287,15 +288,15 @@ func TestMeasureNorthStarWithMissingProjectReturnsNotFound(t *testing.T) {
 
 	result, err := northStarMeasureWithLogger(testutil.DiscardLogger(), opener, "/work/good", "/work/missing")
 
-	var notFound *apperrors.ErrNorthStarProjectNotFound
+	var notFound *monitorerrors.ErrNorthStarProjectNotFound
 	if !errors.As(err, &notFound) {
 		t.Fatalf("expected ErrNorthStarProjectNotFound, got %T: %v", err, err)
 	}
 	if notFound.Directory != "/work/missing" {
 		t.Errorf("expected the folder /work/missing, got %q", notFound.Directory)
 	}
-	if err.(apperrors.ExitCoder).ExitCode() != apperrors.ExitCodeNotFound {
-		t.Errorf("expected exit code 3, got %d", err.(apperrors.ExitCoder).ExitCode())
+	if err.(sharederrors.ExitCoder).ExitCode() != sharederrors.ExitCodeNotFound {
+		t.Errorf("expected exit code 3, got %d", err.(sharederrors.ExitCoder).ExitCode())
 	}
 	if !strings.Contains(err.Error(), "/work/missing/.forge/state.json") {
 		t.Errorf("expected the message to name the expected state file, got %q", err.Error())
@@ -312,7 +313,7 @@ func TestMeasureNorthStarWithStorageFailureReturnsReadingError(t *testing.T) {
 
 	result, err := northStarMeasure(fixture)
 
-	var readingError *apperrors.ErrReadingNorthStarProject
+	var readingError *monitorerrors.ErrReadingNorthStarProject
 	if !errors.As(err, &readingError) {
 		t.Fatalf("expected ErrReadingNorthStarProject, got %T: %v", err, err)
 	}
@@ -322,8 +323,8 @@ func TestMeasureNorthStarWithStorageFailureReturnsReadingError(t *testing.T) {
 	if !errors.Is(err, testutil.ErrDiskFull) {
 		t.Errorf("expected the cause to stay reachable with errors.Is, got %v", err)
 	}
-	if err.(apperrors.ExitCoder).ExitCode() != apperrors.ExitCodeInternalError {
-		t.Errorf("expected exit code 1, got %d", err.(apperrors.ExitCoder).ExitCode())
+	if err.(sharederrors.ExitCoder).ExitCode() != sharederrors.ExitCodeInternalError {
+		t.Errorf("expected exit code 1, got %d", err.(sharederrors.ExitCoder).ExitCode())
 	}
 	if result != nil {
 		t.Errorf("expected no result, got %+v", result)
@@ -722,7 +723,7 @@ func TestMeasureNorthStarChecksInputBeforeReadingAnything(t *testing.T) {
 
 			result, err := northStarMeasureWithLogger(testutil.DiscardLogger(), opener, testCase.directories...)
 
-			var invalidInput *apperrors.ErrInvalidInput
+			var invalidInput *sharederrors.ErrInvalidInput
 			if !errors.As(err, &invalidInput) || invalidInput.Field != "project-dir" {
 				t.Fatalf("expected ErrInvalidInput on project-dir, got %T: %v", err, err)
 			}
@@ -759,11 +760,11 @@ func TestMeasureNorthStarWithAFileOrMissingPathInsteadOfAFolderFailsCleanly(t *t
 			if err == nil {
 				t.Fatal("expected an error, got none")
 			}
-			exitCoder, isExitCoder := err.(apperrors.ExitCoder)
+			exitCoder, isExitCoder := err.(sharederrors.ExitCoder)
 			if !isExitCoder {
 				t.Fatalf("expected a typed error, got %T: %v", err, err)
 			}
-			if exitCoder.ExitCode() != apperrors.ExitCodeNotFound && exitCoder.ExitCode() != apperrors.ExitCodeInternalError {
+			if exitCoder.ExitCode() != sharederrors.ExitCodeNotFound && exitCoder.ExitCode() != sharederrors.ExitCodeInternalError {
 				t.Errorf("expected exit code 3 or 1, got %d", exitCoder.ExitCode())
 			}
 			if result != nil {

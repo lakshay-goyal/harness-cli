@@ -15,7 +15,10 @@ import (
 	"time"
 
 	"harness_cli/internal/adapters"
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/adopterrors"
+	"harness_cli/internal/apperrors/builderrors"
+	"harness_cli/internal/apperrors/sharederrors"
+	"harness_cli/internal/apperrors/verifyerrors"
 	"harness_cli/internal/assets"
 	"harness_cli/internal/models"
 	"harness_cli/internal/repositories"
@@ -451,7 +454,7 @@ func adoptTestExpectExitCode(t *testing.T, err error, wantCode int) {
 	if err == nil {
 		t.Fatalf("expected an error with exit code %d, got none", wantCode)
 	}
-	if got := apperrors.ExitCodeFor(err); got != wantCode {
+	if got := sharederrors.ExitCodeFor(err); got != wantCode {
 		t.Errorf("expected exit code %d, got %d (%v)", wantCode, got, err)
 	}
 }
@@ -484,7 +487,7 @@ func TestNewAdoptServiceWithNilDependencyReturnsMisconfigured(t *testing.T) {
 
 			service, err := NewAdoptService(harness.dependencies)
 
-			var misconfigured *apperrors.ErrAdoptMisconfigured
+			var misconfigured *adopterrors.ErrAdoptMisconfigured
 			if !errors.As(err, &misconfigured) {
 				t.Fatalf("expected ErrAdoptMisconfigured, got %T: %v", err, err)
 			}
@@ -503,7 +506,7 @@ func TestNewAdoptServiceWithNilDependencyReturnsMisconfigured(t *testing.T) {
 
 		_, err := NewAdoptService(harness.dependencies)
 
-		var catalogError *apperrors.ErrN8nNodeTypesInvalid
+		var catalogError *builderrors.ErrN8nNodeTypesInvalid
 		if !errors.As(err, &catalogError) {
 			t.Errorf("expected ErrN8nNodeTypesInvalid, got %T: %v", err, err)
 		}
@@ -521,20 +524,20 @@ func TestAdoptGuardsRefuseUnsafeStarts(t *testing.T) {
 		wantCode int
 		check    func(t *testing.T, err error)
 	}{
-		{name: "no project", request: AdoptRequest{SourcePath: "a.json"}, wantCode: apperrors.ExitCodeNotFound,
+		{name: "no project", request: AdoptRequest{SourcePath: "a.json"}, wantCode: sharederrors.ExitCodeNotFound,
 			prepare: func(t *testing.T, harness *adoptTestHarness) {
 				t.Helper()
-				harness.phase.stateError = apperrors.NewErrProjectNotFound("/work/demo")
+				harness.phase.stateError = sharederrors.NewErrProjectNotFound("/work/demo")
 			},
 			check: func(t *testing.T, err error) {
 				t.Helper()
 
-				var notFound *apperrors.ErrProjectNotFound
+				var notFound *sharederrors.ErrProjectNotFound
 				if !errors.As(err, &notFound) {
 					t.Errorf("expected S03's ErrProjectNotFound unchanged, got %T", err)
 				}
 			}},
-		{name: "intake already passed", request: adoptTestLeadReplyRequest(), wantCode: apperrors.ExitCodeConflict,
+		{name: "intake already passed", request: adoptTestLeadReplyRequest(), wantCode: sharederrors.ExitCodeConflict,
 			prepare: func(t *testing.T, harness *adoptTestHarness) {
 				t.Helper()
 				harness.putFixture(t, "lead_reply.n8n.json", "flows/lead_reply.n8n.json")
@@ -544,7 +547,7 @@ func TestAdoptGuardsRefuseUnsafeStarts(t *testing.T) {
 				t.Helper()
 				adoptTestExpectOverwritePath(t, err, "intake")
 			}},
-		{name: "spec.yaml exists", request: adoptTestLeadReplyRequest(), wantCode: apperrors.ExitCodeConflict,
+		{name: "spec.yaml exists", request: adoptTestLeadReplyRequest(), wantCode: sharederrors.ExitCodeConflict,
 			prepare: func(t *testing.T, harness *adoptTestHarness) {
 				t.Helper()
 				harness.putFixture(t, "lead_reply.n8n.json", "flows/lead_reply.n8n.json")
@@ -556,7 +559,7 @@ func TestAdoptGuardsRefuseUnsafeStarts(t *testing.T) {
 				t.Helper()
 				adoptTestExpectOverwritePath(t, err, "spec.yaml")
 			}},
-		{name: "intent.yaml exists", request: adoptTestLeadReplyRequest(), wantCode: apperrors.ExitCodeConflict,
+		{name: "intent.yaml exists", request: adoptTestLeadReplyRequest(), wantCode: sharederrors.ExitCodeConflict,
 			prepare: func(t *testing.T, harness *adoptTestHarness) {
 				t.Helper()
 				harness.putFixture(t, "lead_reply.n8n.json", "flows/lead_reply.n8n.json")
@@ -568,7 +571,7 @@ func TestAdoptGuardsRefuseUnsafeStarts(t *testing.T) {
 				t.Helper()
 				adoptTestExpectOverwritePath(t, err, "intent.yaml")
 			}},
-		{name: "prompt file exists", request: adoptTestLeadReplyRequest(), wantCode: apperrors.ExitCodeConflict,
+		{name: "prompt file exists", request: adoptTestLeadReplyRequest(), wantCode: sharederrors.ExitCodeConflict,
 			prepare: func(t *testing.T, harness *adoptTestHarness) {
 				t.Helper()
 				harness.putFixture(t, "lead_reply.n8n.json", "flows/lead_reply.n8n.json")
@@ -578,16 +581,16 @@ func TestAdoptGuardsRefuseUnsafeStarts(t *testing.T) {
 				t.Helper()
 				adoptTestExpectOverwritePath(t, err, "prompts/draft_reply.md")
 			}},
-		{name: "file missing", request: AdoptRequest{SourcePath: "missing.json"}, wantCode: apperrors.ExitCodeNotFound,
+		{name: "file missing", request: AdoptRequest{SourcePath: "missing.json"}, wantCode: sharederrors.ExitCodeNotFound,
 			check: func(t *testing.T, err error) {
 				t.Helper()
 
-				var notFound *apperrors.ErrAdoptSourceNotFound
+				var notFound *adopterrors.ErrAdoptSourceNotFound
 				if !errors.As(err, &notFound) || notFound.Path != "missing.json" {
 					t.Errorf("expected ErrAdoptSourceNotFound for missing.json, got %T: %v", err, err)
 				}
 			}},
-		{name: "n8n file too large", request: AdoptRequest{SourcePath: "big.json"}, wantCode: apperrors.ExitCodeInvalidInput,
+		{name: "n8n file too large", request: AdoptRequest{SourcePath: "big.json"}, wantCode: sharederrors.ExitCodeInvalidInput,
 			prepare: func(t *testing.T, harness *adoptTestHarness) {
 				t.Helper()
 				harness.putSource(t, "big.json", []byte(tooLargeN8n))
@@ -597,7 +600,7 @@ func TestAdoptGuardsRefuseUnsafeStarts(t *testing.T) {
 
 				adoptTestExpectTooLarge(t, err, int64(maxAdoptN8nBytes+1), int64(maxAdoptN8nBytes))
 			}},
-		{name: "script too large", request: AdoptRequest{SourcePath: "big.py"}, wantCode: apperrors.ExitCodeInvalidInput,
+		{name: "script too large", request: AdoptRequest{SourcePath: "big.py"}, wantCode: sharederrors.ExitCodeInvalidInput,
 			prepare: func(t *testing.T, harness *adoptTestHarness) {
 				t.Helper()
 				harness.putSource(t, "big.py", []byte(tooLargeScript))
@@ -607,7 +610,7 @@ func TestAdoptGuardsRefuseUnsafeStarts(t *testing.T) {
 
 				adoptTestExpectTooLarge(t, err, int64(maxAdoptScriptBytes+1), int64(maxAdoptScriptBytes))
 			}},
-		{name: "yaml with kind auto", request: AdoptRequest{SourcePath: "workflow.yaml"}, wantCode: apperrors.ExitCodeInvalidInput,
+		{name: "yaml with kind auto", request: AdoptRequest{SourcePath: "workflow.yaml"}, wantCode: sharederrors.ExitCodeInvalidInput,
 			prepare: func(t *testing.T, harness *adoptTestHarness) {
 				t.Helper()
 				harness.putSource(t, "workflow.yaml", []byte("nodes: []"))
@@ -616,7 +619,7 @@ func TestAdoptGuardsRefuseUnsafeStarts(t *testing.T) {
 				t.Helper()
 				adoptTestExpectUnsupported(t, err, ".yaml")
 			}},
-		{name: "no extension (E07)", request: AdoptRequest{SourcePath: "flow"}, wantCode: apperrors.ExitCodeInvalidInput,
+		{name: "no extension (E07)", request: AdoptRequest{SourcePath: "flow"}, wantCode: sharederrors.ExitCodeInvalidInput,
 			prepare: func(t *testing.T, harness *adoptTestHarness) {
 				t.Helper()
 				harness.putSource(t, "flow", []byte("{}"))
@@ -625,7 +628,7 @@ func TestAdoptGuardsRefuseUnsafeStarts(t *testing.T) {
 				t.Helper()
 				adoptTestExpectUnsupported(t, err, "")
 			}},
-		{name: "text file (E07)", request: AdoptRequest{SourcePath: "notes.txt"}, wantCode: apperrors.ExitCodeInvalidInput,
+		{name: "text file (E07)", request: AdoptRequest{SourcePath: "notes.txt"}, wantCode: sharederrors.ExitCodeInvalidInput,
 			prepare: func(t *testing.T, harness *adoptTestHarness) {
 				t.Helper()
 				harness.putSource(t, "notes.txt", []byte("hello"))
@@ -634,7 +637,7 @@ func TestAdoptGuardsRefuseUnsafeStarts(t *testing.T) {
 				t.Helper()
 				adoptTestExpectUnsupported(t, err, ".txt")
 			}},
-		{name: "invalid shape is refused before reading", request: AdoptRequest{SourcePath: "../x.json"}, wantCode: apperrors.ExitCodeInvalidInput,
+		{name: "invalid shape is refused before reading", request: AdoptRequest{SourcePath: "../x.json"}, wantCode: sharederrors.ExitCodeInvalidInput,
 			check: func(t *testing.T, err error) {
 				t.Helper()
 				adoptTestExpectInvalidField(t, err, "path")
@@ -665,7 +668,7 @@ func TestAdoptGuardsRefuseUnsafeStarts(t *testing.T) {
 func adoptTestExpectOverwritePath(t *testing.T, err error, wantPath string) {
 	t.Helper()
 
-	var overwriteError *apperrors.ErrAdoptWouldOverwrite
+	var overwriteError *adopterrors.ErrAdoptWouldOverwrite
 	if !errors.As(err, &overwriteError) || overwriteError.Path != wantPath {
 		t.Errorf("expected ErrAdoptWouldOverwrite naming %q, got %T: %v", wantPath, err, err)
 	}
@@ -675,7 +678,7 @@ func adoptTestExpectOverwritePath(t *testing.T, err error, wantPath string) {
 func adoptTestExpectTooLarge(t *testing.T, err error, wantSize int64, wantLimit int64) {
 	t.Helper()
 
-	var tooLarge *apperrors.ErrAdoptSourceTooLarge
+	var tooLarge *adopterrors.ErrAdoptSourceTooLarge
 	if !errors.As(err, &tooLarge) || tooLarge.Size != wantSize || tooLarge.Limit != wantLimit {
 		t.Errorf("expected ErrAdoptSourceTooLarge size %d limit %d, got %T: %v", wantSize, wantLimit, err, err)
 	}
@@ -685,7 +688,7 @@ func adoptTestExpectTooLarge(t *testing.T, err error, wantSize int64, wantLimit 
 func adoptTestExpectUnsupported(t *testing.T, err error, wantExtension string) {
 	t.Helper()
 
-	var unsupported *apperrors.ErrAdoptUnsupportedSource
+	var unsupported *adopterrors.ErrAdoptUnsupportedSource
 	if !errors.As(err, &unsupported) || unsupported.Extension != wantExtension {
 		t.Errorf("expected ErrAdoptUnsupportedSource with extension %q, got %T: %v", wantExtension, err, err)
 	}
@@ -760,11 +763,11 @@ func TestAdoptReadFailureReturnsLoadingError(t *testing.T) {
 
 	_, err := harness.adopt(t, adoptTestLeadReplyRequest())
 
-	var loadingError *apperrors.ErrLoadingAdoptSource
+	var loadingError *adopterrors.ErrLoadingAdoptSource
 	if !errors.As(err, &loadingError) || loadingError.Path != "flows/lead_reply.n8n.json" {
 		t.Fatalf("expected ErrLoadingAdoptSource, got %T: %v", err, err)
 	}
-	if !errors.Is(err, testutil.ErrDiskFull) || loadingError.ExitCode() != apperrors.ExitCodeInternalError {
+	if !errors.Is(err, testutil.ErrDiskFull) || loadingError.ExitCode() != sharederrors.ExitCodeInternalError {
 		t.Errorf("expected the disk error to be wrapped and exit 1, got %v / %d", err, loadingError.ExitCode())
 	}
 	harness.expectNothingWritten(t)
@@ -778,7 +781,7 @@ func TestAdoptAcceptsSourcesOfExactlyTheLimit(t *testing.T) {
 
 		_, err := harness.adopt(t, AdoptRequest{SourcePath: "exact.json"})
 
-		var tooLarge *apperrors.ErrAdoptSourceTooLarge
+		var tooLarge *adopterrors.ErrAdoptSourceTooLarge
 		if errors.As(err, &tooLarge) {
 			t.Errorf("a file of exactly 1 MiB must be accepted, got %v", err)
 		}
@@ -789,7 +792,7 @@ func TestAdoptAcceptsSourcesOfExactlyTheLimit(t *testing.T) {
 
 		_, err := harness.adopt(t, AdoptRequest{SourcePath: "scripts/exact.py"})
 
-		var tooLarge *apperrors.ErrAdoptSourceTooLarge
+		var tooLarge *adopterrors.ErrAdoptSourceTooLarge
 		if errors.As(err, &tooLarge) {
 			t.Errorf("a script of exactly 256 KiB must be accepted, got %v", err)
 		}
@@ -815,7 +818,7 @@ func adoptTestPaddedExport(t *testing.T, size int) []byte {
 func TestAdoptPassesStateLoadErrorsThrough(t *testing.T) {
 	harness := newAdoptTestHarness(t)
 	harness.putFixture(t, "lead_reply.n8n.json", "flows/lead_reply.n8n.json")
-	loadError := apperrors.NewErrLoadingProject(errors.New("state.json is corrupt"))
+	loadError := sharederrors.NewErrLoadingProject(errors.New("state.json is corrupt"))
 	harness.phase.stateError = loadError
 
 	_, err := harness.adopt(t, adoptTestLeadReplyRequest())
@@ -835,11 +838,11 @@ func TestAdoptRefusesInvalidSpecOrIntent(t *testing.T) {
 
 		_, err := harness.adopt(t, AdoptRequest{SourcePath: "bad.json"})
 
-		var specInvalid *apperrors.ErrAdoptedSpecInvalid
+		var specInvalid *adopterrors.ErrAdoptedSpecInvalid
 		if !errors.As(err, &specInvalid) {
 			t.Fatalf("expected ErrAdoptedSpecInvalid, got %T: %v", err, err)
 		}
-		if specInvalid.ExitCode() != apperrors.ExitCodeBlocked || len(specInvalid.Problems) == 0 || len(specInvalid.Problems) > maxAdoptProblemsShown {
+		if specInvalid.ExitCode() != sharederrors.ExitCodeBlocked || len(specInvalid.Problems) == 0 || len(specInvalid.Problems) > maxAdoptProblemsShown {
 			t.Errorf("expected exit 7 with 1 to 20 problems, got %d and %v", specInvalid.ExitCode(), specInvalid.Problems)
 		}
 		if !strings.Contains(specInvalid.Problems[0], ": ") {
@@ -857,11 +860,11 @@ func TestAdoptRefusesInvalidSpecOrIntent(t *testing.T) {
 
 		_, err := harness.adopt(t, adoptTestLeadReplyRequest())
 
-		var intentInvalid *apperrors.ErrAdoptedIntentInvalid
+		var intentInvalid *adopterrors.ErrAdoptedIntentInvalid
 		if !errors.As(err, &intentInvalid) {
 			t.Fatalf("expected ErrAdoptedIntentInvalid, got %T: %v", err, err)
 		}
-		if intentInvalid.ExitCode() != apperrors.ExitCodeInternalError || len(intentInvalid.Problems) == 0 {
+		if intentInvalid.ExitCode() != sharederrors.ExitCodeInternalError || len(intentInvalid.Problems) == 0 {
 			t.Errorf("expected exit 1 with problems, got %d and %v", intentInvalid.ExitCode(), intentInvalid.Problems)
 		}
 		harness.expectNothingWritten(t)
@@ -1118,11 +1121,11 @@ func TestAdoptSaveFailureDeletesWrittenFiles(t *testing.T) {
 
 		_, err := harness.adopt(t, adoptTestLeadReplyRequest())
 
-		var saveError *apperrors.ErrSavingAdoption
+		var saveError *adopterrors.ErrSavingAdoption
 		if !errors.As(err, &saveError) || saveError.Path != "spec.yaml" {
 			t.Fatalf("expected ErrSavingAdoption naming spec.yaml, got %T: %v", err, err)
 		}
-		if saveError.ExitCode() != apperrors.ExitCodeInternalError || !errors.Is(err, testutil.ErrDiskFull) {
+		if saveError.ExitCode() != sharederrors.ExitCodeInternalError || !errors.Is(err, testutil.ErrDiskFull) {
 			t.Errorf("expected exit 1 wrapping the disk error, got %d / %v", saveError.ExitCode(), err)
 		}
 		harness.expectNothingWritten(t)
@@ -1139,7 +1142,7 @@ func TestAdoptSaveFailureDeletesWrittenFiles(t *testing.T) {
 
 		_, err := harness.adopt(t, adoptTestLeadReplyRequest())
 
-		var saveError *apperrors.ErrSavingAdoption
+		var saveError *adopterrors.ErrSavingAdoption
 		if !errors.As(err, &saveError) || saveError.Path != "prompts/draft_reply.md" {
 			t.Fatalf("expected ErrSavingAdoption naming the prompt, got %T: %v", err, err)
 		}
@@ -1177,8 +1180,8 @@ func TestAdoptSaveFailureWithFailingCleanupStillReturnsSavingError(t *testing.T)
 
 	_, err := harness.adopt(t, adoptTestLeadReplyRequest())
 
-	var saveError *apperrors.ErrSavingAdoption
-	if !errors.As(err, &saveError) || saveError.Path != "spec.yaml" || saveError.ExitCode() != apperrors.ExitCodeInternalError {
+	var saveError *adopterrors.ErrSavingAdoption
+	if !errors.As(err, &saveError) || saveError.Path != "spec.yaml" || saveError.ExitCode() != sharederrors.ExitCodeInternalError {
 		t.Fatalf("expected ErrSavingAdoption naming spec.yaml with exit 1, got %T: %v", err, err)
 	}
 	if len(harness.phase.auditEntries) != 0 || len(harness.verify.requests) != 0 {
@@ -1209,7 +1212,7 @@ func TestAdoptReturnsL0ErrorAndKeepsFiles(t *testing.T) {
 	t.Run("L0 fails with a report", func(t *testing.T) {
 		harness := newAdoptTestHarness(t)
 		harness.putFixture(t, "lead_reply.n8n.json", "flows/lead_reply.n8n.json")
-		failure := apperrors.NewErrVerificationFailed(adoptTestReportPath, []string{"L0"})
+		failure := verifyerrors.NewErrVerificationFailed(adoptTestReportPath, []string{"L0"})
 		harness.verify.outcome = verify.VerifyOutcome{Report: &models.VerifyReport{Verdict: models.VerdictFail}, ReportPath: adoptTestReportPath}
 		harness.verify.err = failure
 
@@ -1218,7 +1221,7 @@ func TestAdoptReturnsL0ErrorAndKeepsFiles(t *testing.T) {
 		if !errors.Is(err, failure) {
 			t.Errorf("expected the S54 error unchanged, got %T: %v", err, err)
 		}
-		adoptTestExpectExitCode(t, err, apperrors.ExitCodeCheckFailed)
+		adoptTestExpectExitCode(t, err, sharederrors.ExitCodeCheckFailed)
 		if outcome.VerifyVerdict != models.VerdictFail || outcome.ReportPath != adoptTestReportPath || outcome.SpecID != "lead-reply" {
 			t.Errorf("expected the outcome with the report path next to the error, got %+v", outcome)
 		}
@@ -1230,7 +1233,7 @@ func TestAdoptReturnsL0ErrorAndKeepsFiles(t *testing.T) {
 	t.Run("L0 infrastructure error without an outcome", func(t *testing.T) {
 		harness := newAdoptTestHarness(t)
 		harness.putFixture(t, "lead_reply.n8n.json", "flows/lead_reply.n8n.json")
-		infraError := &adoptTestExitError{code: apperrors.ExitCodeDependencyUnavailable}
+		infraError := &adoptTestExitError{code: sharederrors.ExitCodeDependencyUnavailable}
 		harness.verify.outcome = verify.VerifyOutcome{}
 		harness.verify.err = infraError
 
@@ -1247,7 +1250,7 @@ func TestAdoptReturnsL0ErrorAndKeepsFiles(t *testing.T) {
 	t.Run("L0 cancelled after saving (E19)", func(t *testing.T) {
 		harness := newAdoptTestHarness(t)
 		harness.putFixture(t, "lead_reply.n8n.json", "flows/lead_reply.n8n.json")
-		cancelError := &adoptTestExitError{code: apperrors.ExitCodeCancelled}
+		cancelError := &adoptTestExitError{code: sharederrors.ExitCodeCancelled}
 		harness.verify.err = cancelError
 
 		_, err := harness.adopt(t, adoptTestLeadReplyRequest())
@@ -1302,11 +1305,11 @@ func TestAdoptCancelledBeforeSaveWritesNothing(t *testing.T) {
 func adoptTestExpectCancelled(t *testing.T, err error, wantCause error) {
 	t.Helper()
 
-	var cancelled *apperrors.ErrAdoptCancelled
+	var cancelled *adopterrors.ErrAdoptCancelled
 	if !errors.As(err, &cancelled) {
 		t.Fatalf("expected ErrAdoptCancelled, got %T: %v", err, err)
 	}
-	if cancelled.ExitCode() != apperrors.ExitCodeCancelled || !errors.Is(err, wantCause) {
+	if cancelled.ExitCode() != sharederrors.ExitCodeCancelled || !errors.Is(err, wantCause) {
 		t.Errorf("expected exit 10 wrapping %v, got %d / %v", wantCause, cancelled.ExitCode(), err)
 	}
 }
@@ -1387,7 +1390,7 @@ func TestAdoptReturnsCheckingTargetErrorWhenAnExistenceCheckFails(t *testing.T) 
 
 			_, err := harness.adopt(t, adoptTestLeadReplyRequest())
 
-			var checkError *apperrors.ErrCheckingAdoptTarget
+			var checkError *adopterrors.ErrCheckingAdoptTarget
 			if !errors.As(err, &checkError) || !errors.Is(err, testutil.ErrDiskFull) {
 				t.Errorf("expected ErrCheckingAdoptTarget wrapping the disk error, got %T: %v", err, err)
 			}

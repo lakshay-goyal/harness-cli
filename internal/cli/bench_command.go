@@ -7,7 +7,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/services/bench"
 )
@@ -68,7 +68,7 @@ func requireNoBenchArguments(command *cobra.Command, arguments []string) error {
 	if len(arguments) == 0 {
 		return nil
 	}
-	return apperrors.NewErrInvalidInput("arguments", "forge bench "+command.Name()+" takes no arguments (use the flags)")
+	return sharederrors.NewErrInvalidInput("arguments", "forge bench "+command.Name()+" takes no arguments (use the flags)")
 }
 
 // benchRunSummary is what forge bench run prints about a run.

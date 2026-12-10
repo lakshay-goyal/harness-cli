@@ -8,7 +8,7 @@ import (
 	"strings"
 	"unicode"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/intakeerrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/repositories"
 	"harness_cli/internal/validators"
@@ -78,7 +78,7 @@ func (service *recipeService) GetRecipe(id string) (*models.Recipe, error) {
 		return nil, service.wrapRecipeRepositoryError(err)
 	}
 	if recipe == nil {
-		return nil, apperrors.NewErrRecipeNotFound(id)
+		return nil, intakeerrors.NewErrRecipeNotFound(id)
 	}
 
 	// 3. Check the recipe against every content rule.
@@ -161,7 +161,7 @@ func (service *recipeService) PinRecipe(id string, version string) error {
 	sort.Slice(lock.Recipes, func(first int, second int) bool { return lock.Recipes[first].ID < lock.Recipes[second].ID })
 	if err := service.lockRepository.SaveLock(lock); err != nil {
 		service.logger.Error("saving forge.lock failed", "recipe_id", recipe.ID, "error", err)
-		return apperrors.NewErrSavingLock(err)
+		return intakeerrors.NewErrSavingLock(err)
 	}
 
 	service.logger.Info("recipe pinned", "recipe_id", recipe.ID, "version", recipe.Version)
@@ -174,9 +174,9 @@ func (service *recipeService) PinRecipe(id string, version string) error {
 func (service *recipeService) wrapRecipeRepositoryError(err error) error {
 	var decodeError *repositories.RecipeDecodeError
 	if errors.As(err, &decodeError) {
-		return service.logAndReturn(apperrors.NewErrRecipeInvalid(pathInsideLibrary(decodeError.Path), recipeFrontMatterField, decodeError.Err.Error()))
+		return service.logAndReturn(intakeerrors.NewErrRecipeInvalid(pathInsideLibrary(decodeError.Path), recipeFrontMatterField, decodeError.Err.Error()))
 	}
-	return service.logAndReturn(apperrors.NewErrLoadingRecipes(err))
+	return service.logAndReturn(intakeerrors.NewErrLoadingRecipes(err))
 }
 
 // pathInsideLibrary drops the library folder from a file path, so every recipe error names "<id>/RECIPE.md".
@@ -198,7 +198,7 @@ func (service *recipeService) logAndReturn(err error) error {
 func (service *recipeService) loadLockOrStartNew() (*models.ForgeLock, error) {
 	exists, err := service.lockRepository.LockExists()
 	if err != nil {
-		return nil, service.logAndReturn(apperrors.NewErrLoadingLock(err))
+		return nil, service.logAndReturn(intakeerrors.NewErrLoadingLock(err))
 	}
 	if !exists {
 		return &models.ForgeLock{SchemaVersion: models.CurrentForgeLockSchemaVersion}, nil
@@ -206,7 +206,7 @@ func (service *recipeService) loadLockOrStartNew() (*models.ForgeLock, error) {
 
 	lock, err := service.lockRepository.FindLock()
 	if err != nil {
-		return nil, service.logAndReturn(apperrors.NewErrLoadingLock(err))
+		return nil, service.logAndReturn(intakeerrors.NewErrLoadingLock(err))
 	}
 	if err := guardLockSchemaVersion(lock); err != nil {
 		return nil, service.logAndReturn(err)

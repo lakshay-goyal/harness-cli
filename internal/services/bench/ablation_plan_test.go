@@ -10,7 +10,9 @@ import (
 	"testing"
 
 	"harness_cli/internal/adapters"
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/bencherrors"
+	"harness_cli/internal/apperrors/sharederrors"
+	"harness_cli/internal/apperrors/verifyerrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/repositories"
 	"harness_cli/internal/requests"
@@ -33,27 +35,27 @@ const ablationTestVerifyAuditDetail = "L2, L3, L4 skipped: ablation l1-only; ver
 // ablationRequireInvalidAblation fails unless err is ErrInvalidInput for the field "ablation" (exit 2).
 func ablationRequireInvalidAblation(t *testing.T, err error) {
 	t.Helper()
-	var invalidInputError *apperrors.ErrInvalidInput
+	var invalidInputError *sharederrors.ErrInvalidInput
 	if !errors.As(err, &invalidInputError) {
 		t.Fatalf("expected ErrInvalidInput, got %v", err)
 	}
 	if invalidInputError.Field != "ablation" || invalidInputError.Reason != ablationTestReason {
 		t.Errorf("expected ablation: %s, got %s: %s", ablationTestReason, invalidInputError.Field, invalidInputError.Reason)
 	}
-	requireExitCode(t, err, apperrors.ExitCodeInvalidInput)
+	requireExitCode(t, err, sharederrors.ExitCodeInvalidInput)
 }
 
 // ablationRequireNotAvailable fails unless err is ErrAblationNotAvailable naming the ablation and the missing part.
 func ablationRequireNotAvailable(t *testing.T, err error, expectedAblation string, expectedMissing string) {
 	t.Helper()
-	var notAvailableError *apperrors.ErrAblationNotAvailable
+	var notAvailableError *bencherrors.ErrAblationNotAvailable
 	if !errors.As(err, &notAvailableError) {
 		t.Fatalf("expected ErrAblationNotAvailable, got %v", err)
 	}
 	if notAvailableError.Ablation != expectedAblation || notAvailableError.Missing != expectedMissing {
 		t.Errorf("expected ablation %q missing %q, got %q missing %q", expectedAblation, expectedMissing, notAvailableError.Ablation, notAvailableError.Missing)
 	}
-	requireExitCode(t, err, apperrors.ExitCodeInternalError)
+	requireExitCode(t, err, sharederrors.ExitCodeInternalError)
 }
 
 // T01 (S75 R01, D01, D15, §4.1, §4.3): the closed list is exactly no-research then l1-only, with their
@@ -419,9 +421,9 @@ func TestL1OnlyFixLoopPassDecidesTheGateOnMandatoryLayers(t *testing.T) {
 // when a report came back and blocks verify with "<verdict or error code> (ablation l1-only): …"; it never records
 // a gate, returns the wrapped results unchanged, only logs a BlockPhase failure, and a cancellation changes no phase.
 func TestL1OnlyFixLoopFailureBlocksVerify(t *testing.T) {
-	exhaustedError := apperrors.NewErrFixBudgetExhausted(".forge/reports/blocked.json", "tries_exhausted", "publish", "L1", "status 200", 3)
-	notFoundError := apperrors.NewErrVerifyInputMissing("intent.yaml")
-	saveError := apperrors.NewErrSavingProject(testutil.ErrDiskFull)
+	exhaustedError := verifyerrors.NewErrFixBudgetExhausted(".forge/reports/blocked.json", "tries_exhausted", "publish", "L1", "status 200", 3)
+	notFoundError := verifyerrors.NewErrVerifyInputMissing("intent.yaml")
+	saveError := sharederrors.NewErrSavingProject(testutil.ErrDiskFull)
 	blockedReport := &models.BlockedReport{SchemaVersion: 1, StopReason: "tries_exhausted", Layer: "L1"}
 	testCases := []struct {
 		name                string
@@ -448,7 +450,7 @@ func TestL1OnlyFixLoopFailureBlocksVerify(t *testing.T) {
 			expectedBlockReason: "*", expectedAudit: false},
 		{name: "context cancelled (E16)", innerError: context.Canceled},
 		{name: "deadline exceeded", innerError: context.DeadlineExceeded},
-		{name: "exit 10 error", report: ablationPassedReport(models.VerdictFail, "L0"), innerError: apperrors.NewErrVerificationCancelled(errors.New("stopped"))},
+		{name: "exit 10 error", report: ablationPassedReport(models.VerdictFail, "L0"), innerError: verifyerrors.NewErrVerificationCancelled(errors.New("stopped"))},
 		{name: "wrapped cancellation (finder E36)", innerError: fmt.Errorf("verify stopped: %w", context.Canceled)},
 	}
 
@@ -500,7 +502,7 @@ func TestL1OnlyFixLoopFailureBlocksVerify(t *testing.T) {
 func TestL1OnlyFixLoopReturnsStartPhaseErrorsUnchanged(t *testing.T) {
 	log := &ablationCallLog{}
 	phaseService := newAblationRecordingPhaseService(log, nil)
-	startError := apperrors.NewErrPhaseOutOfOrder("verify", "build", "pending")
+	startError := sharederrors.NewErrPhaseOutOfOrder("verify", "build", "pending")
 	phaseService.failing["StartPhase"] = startError
 	inner := &ablationFakeFixLoopService{log: log, report: ablationPassedReport(models.VerdictPass, "L0", "L1")}
 	logger, logOutput := ablationTestLogger()
@@ -512,7 +514,7 @@ func TestL1OnlyFixLoopReturnsStartPhaseErrorsUnchanged(t *testing.T) {
 		t.Errorf("expected the StartPhase error unchanged, got %v", err)
 	}
 	ablationRequireLogLine(t, logOutput, "level=ERROR", "ablation=l1-only")
-	requireExitCode(t, err, apperrors.ExitCodeGateNotPassed)
+	requireExitCode(t, err, sharederrors.ExitCodeGateNotPassed)
 	if report != nil || blocked != nil {
 		t.Errorf("expected no report, got %v %v", report, blocked)
 	}

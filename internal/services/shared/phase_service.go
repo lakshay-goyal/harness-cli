@@ -5,7 +5,7 @@ import (
 	"strings"
 	"time"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/repositories"
 	"harness_cli/internal/validators"
@@ -246,7 +246,7 @@ func (service *phaseService) ListAudit() ([]models.AuditEntry, error) {
 	entries, err := service.auditRepository.FindAuditEntries()
 	if err != nil {
 		service.logger.Error("loading the audit log failed", "error", err)
-		return nil, apperrors.NewErrLoadingAudit(err)
+		return nil, sharederrors.NewErrLoadingAudit(err)
 	}
 	return entries, nil
 }
@@ -259,7 +259,7 @@ func (service *phaseService) loadExistingState() (*models.ProjectState, error) {
 	state, err := service.projectRepository.FindProjectState()
 	if err != nil {
 		service.logger.Error("loading project state failed", "error", err)
-		return nil, apperrors.NewErrLoadingProject(err)
+		return nil, sharederrors.NewErrLoadingProject(err)
 	}
 	return state, nil
 }
@@ -269,7 +269,7 @@ func (service *phaseService) saveState(state *models.ProjectState, now time.Time
 	state.UpdatedAt = now
 	if err := service.projectRepository.SaveProjectState(state); err != nil {
 		service.logger.Error("saving project state failed", "error", err)
-		return apperrors.NewErrSavingProject(err)
+		return sharederrors.NewErrSavingProject(err)
 	}
 	return nil
 }
@@ -280,7 +280,7 @@ func (service *phaseService) appendAuditEntry(entry models.AuditEntry, now time.
 	entry.SchemaVersion = models.CurrentAuditEntrySchemaVersion
 	if err := service.auditRepository.AppendAuditEntry(entry); err != nil {
 		service.logger.Error("appending to the audit log failed", "kind", entry.Kind, "error", err)
-		return apperrors.NewErrSavingAudit(err)
+		return sharederrors.NewErrSavingAudit(err)
 	}
 	return nil
 }

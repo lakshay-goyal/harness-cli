@@ -11,7 +11,9 @@ import (
 	"testing"
 	"time"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/bencherrors"
+	"harness_cli/internal/apperrors/researcherrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/assets"
 	"harness_cli/internal/models"
 	"harness_cli/internal/repositories"
@@ -271,12 +273,12 @@ func TestDetectProposalsRejectsBadMinimumRunsAndBlankFrom(t *testing.T) {
 
 			_, err := harness.detect(testCase.request)
 
-			var invalidInput *apperrors.ErrInvalidInput
+			var invalidInput *sharederrors.ErrInvalidInput
 			if !errors.As(err, &invalidInput) || invalidInput.Field != testCase.expectedField {
 				t.Fatalf("expected invalid input for field %q, got %v", testCase.expectedField, err)
 			}
-			if apperrors.ExitCodeFor(err) != apperrors.ExitCodeInvalidInput {
-				t.Errorf("expected exit 2, got %d", apperrors.ExitCodeFor(err))
+			if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeInvalidInput {
+				t.Errorf("expected exit 2, got %d", sharederrors.ExitCodeFor(err))
 			}
 			if harness.openCount != 0 || len(harness.writes) != 0 {
 				t.Errorf("expected nothing read or written, got %d opens and writes %v", harness.openCount, harness.writes)
@@ -400,12 +402,12 @@ func TestDetectProposalsReturnsNotProjectForAFolderWithoutState(t *testing.T) {
 
 	_, err := harness.detect(recipePromotionRequest("/tmp/empty"))
 
-	var notProject *apperrors.ErrPromotionSourceNotProject
+	var notProject *bencherrors.ErrPromotionSourceNotProject
 	if !errors.As(err, &notProject) || notProject.Directory != "/tmp/empty" {
 		t.Fatalf("expected ErrPromotionSourceNotProject for /tmp/empty, got %v", err)
 	}
-	if apperrors.ExitCodeFor(err) != apperrors.ExitCodeNotFound || len(harness.writes) != 0 {
-		t.Errorf("expected exit 3 and no writes, got %d and %v", apperrors.ExitCodeFor(err), harness.writes)
+	if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeNotFound || len(harness.writes) != 0 {
+		t.Errorf("expected exit 3 and no writes, got %d and %v", sharederrors.ExitCodeFor(err), harness.writes)
 	}
 }
 
@@ -415,7 +417,7 @@ func TestDetectProposalsReturnsNotProjectWhenTheCurrentProjectIsNotInitialised(t
 
 	_, err := harness.detect(recipePromotionRequest())
 
-	var notProject *apperrors.ErrPromotionSourceNotProject
+	var notProject *bencherrors.ErrPromotionSourceNotProject
 	if !errors.As(err, &notProject) || notProject.Directory != recipePromotionCurrentDirectory || len(harness.writes) != 0 {
 		t.Errorf("expected ErrPromotionSourceNotProject for the current folder and no writes, got %v and %v", err, harness.writes)
 	}
@@ -435,12 +437,12 @@ func TestDetectProposalsWrapsEvidenceErrorsAndWritesNothing(t *testing.T) {
 
 			_, err := harness.detect(recipePromotionRequest(recipePromotionSecondDirectory))
 
-			var evidenceError *apperrors.ErrLoadingPromotionEvidence
+			var evidenceError *bencherrors.ErrLoadingPromotionEvidence
 			if !errors.As(err, &evidenceError) || evidenceError.Directory != corruptDirectory {
 				t.Fatalf("expected ErrLoadingPromotionEvidence for %s, got %v", corruptDirectory, err)
 			}
-			var corruptError *apperrors.ErrResearchFileCorrupt
-			if !errors.As(err, &corruptError) || apperrors.ExitCodeFor(err) != apperrors.ExitCodeInternalError {
+			var corruptError *researcherrors.ErrResearchFileCorrupt
+			if !errors.As(err, &corruptError) || sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeInternalError {
 				t.Errorf("expected the corrupt-file cause and exit 1, got %v", err)
 			}
 			if !strings.Contains(err.Error(), corruptDirectory) || len(harness.writes) != 0 {
@@ -460,7 +462,7 @@ func TestDetectProposalsReturnsAnEvidenceErrorForACorruptLock(t *testing.T) {
 
 	result, err := harness.detect(recipePromotionRequest(recipePromotionSecondDirectory))
 
-	var evidenceError *apperrors.ErrLoadingPromotionEvidence
+	var evidenceError *bencherrors.ErrLoadingPromotionEvidence
 	if !errors.As(err, &evidenceError) || evidenceError.Directory != recipePromotionSecondDirectory || len(result.SkippedProjects) != 0 || len(harness.writes) != 0 {
 		t.Errorf("expected ErrLoadingPromotionEvidence and no writes, got %v and %v", err, harness.writes)
 	}

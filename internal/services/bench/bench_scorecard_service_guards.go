@@ -8,7 +8,8 @@ import (
 	"time"
 
 	"harness_cli/internal/adapters"
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/bencherrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 )
 
@@ -32,15 +33,15 @@ const (
 // guardScoreRunRequest checks the shape of the request (R01). It reads nothing.
 func guardScoreRunRequest(request ScoreRunRequest) error {
 	if strings.TrimSpace(request.RunDirectory) == "" {
-		return apperrors.NewErrInvalidInput("run_directory", "must not be blank")
+		return sharederrors.NewErrInvalidInput("run_directory", "must not be blank")
 	}
 	seenTaskIDs := map[string]bool{}
 	for _, taskID := range request.TaskIDs {
 		if strings.TrimSpace(taskID) == "" {
-			return apperrors.NewErrInvalidInput("task", "must not be blank")
+			return sharederrors.NewErrInvalidInput("task", "must not be blank")
 		}
 		if seenTaskIDs[taskID] {
-			return apperrors.NewErrInvalidInput("task", "is given twice: "+taskID)
+			return sharederrors.NewErrInvalidInput("task", "is given twice: "+taskID)
 		}
 		seenTaskIDs[taskID] = true
 	}
@@ -50,7 +51,7 @@ func guardScoreRunRequest(request ScoreRunRequest) error {
 // guardScorecardNotCancelled returns ErrScorecardCancelled when the context is done (R17).
 func guardScorecardNotCancelled(ctx context.Context) error {
 	if ctx.Err() != nil {
-		return apperrors.NewErrScorecardCancelled(ctx.Err())
+		return bencherrors.NewErrScorecardCancelled(ctx.Err())
 	}
 	return nil
 }
@@ -58,13 +59,13 @@ func guardScorecardNotCancelled(ctx context.Context) error {
 // scorecardTaskLoadError turns an error of FindTask into the typed error of R03.
 func scorecardTaskLoadError(taskID string, loadError error) error {
 	if errors.Is(loadError, fs.ErrNotExist) {
-		return apperrors.NewErrScorecardTaskNotFound(taskID)
+		return bencherrors.NewErrScorecardTaskNotFound(taskID)
 	}
-	var invalidTaskFile *apperrors.ErrBenchTaskFileInvalid
+	var invalidTaskFile *bencherrors.ErrBenchTaskFileInvalid
 	if errors.As(loadError, &invalidTaskFile) {
-		return apperrors.NewErrScorecardTaskInvalid(taskID, loadError)
+		return bencherrors.NewErrScorecardTaskInvalid(taskID, loadError)
 	}
-	return apperrors.NewErrScorecardInternal("load_task", loadError)
+	return bencherrors.NewErrScorecardInternal("load_task", loadError)
 }
 
 // findRunnerBlockedReason returns the runner's reason for a task as a blocked reason, or "" when there is none.

@@ -4,7 +4,7 @@ import (
 	"context"
 	"log/slog"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/monitorerrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/repositories"
 )
@@ -37,10 +37,10 @@ type failureNotificationQueryService struct {
 // NewFailureNotificationQueryService builds the service, or returns ErrPostRunMonitorsMisconfigured (R27).
 func NewFailureNotificationQueryService(notificationRepository repositories.NotificationRepository, logger *slog.Logger) (FailureNotificationQueryService, error) {
 	if notificationRepository == nil {
-		return nil, apperrors.NewErrPostRunMonitorsMisconfigured("notificationRepository")
+		return nil, monitorerrors.NewErrPostRunMonitorsMisconfigured("notificationRepository")
 	}
 	if logger == nil {
-		return nil, apperrors.NewErrPostRunMonitorsMisconfigured("logger")
+		return nil, monitorerrors.NewErrPostRunMonitorsMisconfigured("logger")
 	}
 	return &failureNotificationQueryService{notificationRepository: notificationRepository, logger: logger}, nil
 }
@@ -71,7 +71,7 @@ func (service *failureNotificationQueryService) TakeUnseenNotifications(ctx cont
 	err = service.notificationRepository.SaveSeenCount(seenCount + len(unseenNotifications))
 	if err != nil {
 		service.logger.Warn(seenMarkerNotSavedLog, "error", err.Error())
-		return unseenNotifications, apperrors.NewErrSavingNotificationSeen(err)
+		return unseenNotifications, monitorerrors.NewErrSavingNotificationSeen(err)
 	}
 	return unseenNotifications, nil
 }

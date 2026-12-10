@@ -7,7 +7,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/dtos"
 	"harness_cli/internal/mappers"
 	"harness_cli/internal/services/adopt"
@@ -55,12 +55,12 @@ func requireOneAdoptArgument(command *cobra.Command, arguments []string) error {
 	if len(arguments) == 1 {
 		return nil
 	}
-	return apperrors.NewErrInvalidInput("arguments", "forge adopt takes exactly one argument: the path of the file to adopt")
+	return sharederrors.NewErrInvalidInput("arguments", "forge adopt takes exactly one argument: the path of the file to adopt")
 }
 
 // adoptFlagError turns a flag that cannot be parsed into ErrInvalidInput (exit 2).
 func adoptFlagError(command *cobra.Command, err error) error {
-	return apperrors.NewErrInvalidInput("flags", err.Error())
+	return sharederrors.NewErrInvalidInput("flags", err.Error())
 }
 
 // printAdoptOutcome prints the outcome as indented JSON or as the §4.6 text.

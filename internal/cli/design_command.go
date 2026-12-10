@@ -7,7 +7,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"harness_cli/internal/adapters"
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/dtos"
 	"harness_cli/internal/mappers"
 	"harness_cli/internal/services/design"
@@ -114,7 +114,7 @@ func requireNoDesignArguments(command *cobra.Command, arguments []string) error 
 	if len(arguments) == 0 {
 		return nil
 	}
-	return apperrors.NewErrInvalidInput("arguments", "forge design takes no arguments (use forge design pick <letter> to pick)")
+	return sharederrors.NewErrInvalidInput("arguments", "forge design takes no arguments (use forge design pick <letter> to pick)")
 }
 
 // requireOneVariantLetter accepts exactly one argument, the letter to pick.
@@ -122,13 +122,13 @@ func requireOneVariantLetter(command *cobra.Command, arguments []string) error {
 	if len(arguments) == 1 {
 		return nil
 	}
-	return apperrors.NewErrInvalidInput("variant", "forge design pick takes exactly one letter: a, b or c")
+	return sharederrors.NewErrInvalidInput("variant", "forge design pick takes exactly one letter: a, b or c")
 }
 
 // checkDesignFlags refuses --answers together with --no-pick: with no pick there is no question to answer.
 func checkDesignFlags(noPick bool, answersGiven bool) error {
 	if noPick && answersGiven {
-		return apperrors.NewErrInvalidInput("answers", "cannot be used together with --no-pick")
+		return sharederrors.NewErrInvalidInput("answers", "cannot be used together with --no-pick")
 	}
 	return nil
 }

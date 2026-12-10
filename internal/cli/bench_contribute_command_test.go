@@ -8,7 +8,7 @@ import (
 	"testing"
 	"testing/fstest"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/repositories"
 	"harness_cli/internal/requests"
@@ -142,7 +142,7 @@ func TestBenchContributeCommandPrintsTheDraftFolderAndReviewNotes(t *testing.T) 
 	result := runCommandForTest(t, newBenchContributeCommand(benchContributeCommandService(fileStore)), "",
 		benchContributeCommandRunID, "--consent", "--category", "social_posting", "--difficulty", "medium")
 
-	if result.ExitCode != apperrors.ExitCodeSuccess {
+	if result.ExitCode != sharederrors.ExitCodeSuccess {
 		t.Fatalf("expected exit 0, got %d: %s", result.ExitCode, result.Stderr)
 	}
 	folder := repositories.NewBenchContributionRepository(fileStore).ContributionFolder(benchContributeCommandTaskID)
@@ -187,7 +187,7 @@ func TestBenchContributeCommandWithoutConsentExitsFiveAndWritesNothing(t *testin
 
 			result := runCommandForTest(t, newBenchContributeCommand(benchContributeCommandService(fileStore)), "", arguments...)
 
-			if result.ExitCode != apperrors.ExitCodeGateNotPassed {
+			if result.ExitCode != sharederrors.ExitCodeGateNotPassed {
 				t.Errorf("expected exit 5, got %d (%s)", result.ExitCode, result.Stderr)
 			}
 			if strings.Count(result.Stderr, "needs your consent") != 1 || result.Stdout != "" {
@@ -219,7 +219,7 @@ func TestBenchContributeCommandRejectsBadArgumentsWithExitTwo(t *testing.T) {
 
 			result := runCommandForTest(t, newBenchContributeCommand(fakeService), "", testCase.arguments...)
 
-			if result.ExitCode != apperrors.ExitCodeInvalidInput || !strings.Contains(result.Stderr, testCase.expectedMessage) {
+			if result.ExitCode != sharederrors.ExitCodeInvalidInput || !strings.Contains(result.Stderr, testCase.expectedMessage) {
 				t.Errorf("expected exit 2 with %q, got %d / %q", testCase.expectedMessage, result.ExitCode, result.Stderr)
 			}
 			if len(fakeService.requests) != 0 {
@@ -249,7 +249,7 @@ func TestBenchContributeCommandChecksInputBeforeConsentAndKeepsFlagValues(t *tes
 
 			result := runCommandForTest(t, newBenchContributeCommand(fakeService), "", testCase.arguments...)
 
-			if result.ExitCode != apperrors.ExitCodeInvalidInput {
+			if result.ExitCode != sharederrors.ExitCodeInvalidInput {
 				t.Errorf("expected exit 2, got %d (%s)", result.ExitCode, result.Stderr)
 			}
 			if len(fakeService.requests) != 0 {
@@ -268,7 +268,7 @@ func TestBenchContributeCommandChecksInputBeforeConsentAndKeepsFlagValues(t *tes
 			RunID: benchContributeCommandRunID, ArgumentCount: 1, Consent: true, Category: "social_posting", Difficulty: "medium",
 			Feasibility: "feasible", RedactTerms: []string{"Doe, Jane", "Acme Corp"},
 		}
-		if result.ExitCode != apperrors.ExitCodeSuccess {
+		if result.ExitCode != sharederrors.ExitCodeSuccess {
 			t.Fatalf("expected exit 0, got %d (%s)", result.ExitCode, result.Stderr)
 		}
 		if len(fakeService.requests) != 1 || !reflect.DeepEqual(fakeService.requests[0], expectedRequest) {
