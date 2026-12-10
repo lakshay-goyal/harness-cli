@@ -12,7 +12,6 @@ package cli
 import (
 	"context"
 	"errors"
-	"fmt"
 	"io"
 	"os"
 	"os/signal"
@@ -20,20 +19,20 @@ import (
 
 	"harness_cli/internal/app"
 	"harness_cli/internal/apperrors/sharederrors"
+	"harness_cli/internal/cli/sharedcommands"
 	"harness_cli/internal/config"
-	"harness_cli/internal/services/shared"
 )
 
 // Execute runs the forge CLI with the given arguments and returns the exit code.
 func Execute(arguments []string) int {
 	appConfig, err := config.Load()
 	if err != nil {
-		return printErrorAndGetExitCode(os.Stderr, err)
+		return sharedcommands.PrintErrorAndGetExitCode(os.Stderr, err)
 	}
 
 	application, err := app.NewApp(appConfig)
 	if err != nil {
-		return printErrorAndGetExitCode(os.Stderr, err)
+		return sharedcommands.PrintErrorAndGetExitCode(os.Stderr, err)
 	}
 
 	// Ctrl-C (SIGINT) and SIGTERM cancel the command's context, so phases end with their cancelled error (exit 10)
@@ -50,7 +49,7 @@ func Execute(arguments []string) int {
 func RunWithApp(application *app.App, arguments []string, standardOutput io.Writer, errorOutput io.Writer) int {
 	err := executeRootCommand(context.Background(), application, arguments, standardOutput, errorOutput)
 	if err != nil {
-		return printErrorAndGetExitCode(errorOutput, err)
+		return sharedcommands.PrintErrorAndGetExitCode(errorOutput, err)
 	}
 	return sharederrors.ExitCodeSuccess
 }
@@ -62,22 +61,16 @@ func runAndClose(ctx context.Context, application *app.App, arguments []string, 
 	closeError := application.CoreAdapter.Close(context.WithoutCancel(ctx))
 	err := errors.Join(commandError, closeError)
 	if err != nil {
-		return printErrorAndGetExitCode(errorOutput, err)
+		return sharedcommands.PrintErrorAndGetExitCode(errorOutput, err)
 	}
 	return sharederrors.ExitCodeSuccess
 }
 
 // executeRootCommand builds the root command, wires the streams and runs it with the given context.
 func executeRootCommand(ctx context.Context, application *app.App, arguments []string, standardOutput io.Writer, errorOutput io.Writer) error {
-	rootCommand := NewRootCommand(application) //nolint:contextcheck // commands read the context from cobra (command.Context()), which ExecuteContext below sets to ctx
+	rootCommand := newRootCommand(application)
 	rootCommand.SetArgs(arguments)
 	rootCommand.SetOut(standardOutput)
 	rootCommand.SetErr(errorOutput)
 	return rootCommand.ExecuteContext(ctx)
-}
-
-// printErrorAndGetExitCode is the single place where errors reach the user. Secrets are redacted.
-func printErrorAndGetExitCode(errorOutput io.Writer, err error) int {
-	fmt.Fprintf(errorOutput, "Error: %s\n", shared.RedactText(err.Error(), nil))
-	return sharederrors.ExitCodeFor(err)
 }

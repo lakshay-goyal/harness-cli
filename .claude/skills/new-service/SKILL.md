@@ -21,7 +21,7 @@ argument-hint: "<domain name, e.g. intent> <short purpose>"
    | 5 | `internal/services/<phase>/<domain>_service.go` + `<domain>_service_guards.go` (+ `_test.go`); pick the phase folder by the rule in AGENTS.md §3 | `services/shared/project_service*.go` |
    | 6 | `internal/dtos/<domain>_<view>_dto.go` | `dtos/project_status_dto.go` |
    | 7 | `internal/mappers/<domain>_mapper.go` (+ `_test.go`) | `mappers/project_mapper.go` |
-   | 8 | `internal/cli/<action>_command.go` | `cli/init_command.go` (use the `add-command` skill) |
+   | 8 | `internal/cli/<action>_command.go` | `cli/sharedcommands/init_command.go` (use the `add-command` skill) |
 4. **Wire it**: add the repository and service to `internal/app/app.go` (a new field on `App`, built in
    `NewAppWithDependencies`) and the command to `internal/cli/root_command.go`.
 5. Add command tests to `internal/cli/cli_test.go` and an e2e test (the `e2e-test` skill).
