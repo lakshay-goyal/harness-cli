@@ -187,7 +187,7 @@ type l1OnlyFixLoopService struct {
 func (service *l1OnlyFixLoopService) VerifyUntilGreen(ctx context.Context, request requests.VerifyRequest) (*models.VerifyReport, *models.BlockedReport, error) {
 	// 1. Start verify, so a build that has not passed stops here.
 	if err := service.phaseService.StartPhase(models.PhaseVerify); err != nil {
-		return nil, nil, err
+		return nil, nil, service.logL1OnlyFailure("starting verify under the l1-only ablation failed", err)
 	}
 
 	// 2. Run the wrapped loop with the ladder capped at L1.
@@ -227,7 +227,7 @@ func isL1OnlyReportPassing(report *models.VerifyReport) bool {
 // approveL1OnlyVerify writes the audit entry, the ablated gate and completes verify, stopping at the first error.
 func (service *l1OnlyFixLoopService) approveL1OnlyVerify(report *models.VerifyReport) error {
 	if err := service.phaseService.AppendAudit(l1OnlyAuditEntry()); err != nil {
-		return err
+		return service.logL1OnlyFailure("writing the l1-only audit entry failed", err)
 	}
 	gate := models.GateRecord{
 		Gate:      models.GateVerifyThresholds,
@@ -236,9 +236,18 @@ func (service *l1OnlyFixLoopService) approveL1OnlyVerify(report *models.VerifyRe
 		Note:      l1OnlyGateNote(report),
 	}
 	if err := service.phaseService.RecordGate(gate); err != nil {
-		return err
+		return service.logL1OnlyFailure("recording the ablated verify gate failed", err)
 	}
-	return service.phaseService.CompletePhase(models.PhaseVerify)
+	if err := service.phaseService.CompletePhase(models.PhaseVerify); err != nil {
+		return service.logL1OnlyFailure("completing verify under the l1-only ablation failed", err)
+	}
+	return nil
+}
+
+// logL1OnlyFailure logs a failed phase call of the l1-only ablation and returns the error unchanged.
+func (service *l1OnlyFixLoopService) logL1OnlyFailure(message string, err error) error {
+	service.logger.Error(message, "ablation", models.AblationL1Only, "error", err)
+	return err
 }
 
 // blockL1OnlyVerify writes the audit entry when a report came back and blocks verify. Failures are only logged,
