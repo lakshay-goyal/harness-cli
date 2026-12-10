@@ -20,7 +20,7 @@ import (
 	"harness_cli/internal/apperrors/designerrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/assets"
-	"harness_cli/internal/mappers"
+	"harness_cli/internal/mappers/designmappers"
 	"harness_cli/internal/models"
 	"harness_cli/internal/repositories/designrepositories"
 	"harness_cli/internal/repositories/researchrepositories"
@@ -942,11 +942,11 @@ func buildPickQuestion(variants []models.DesignVariant, recommended string) mode
 		if !variant.Lint.Passed {
 			continue
 		}
-		summary := mappers.ToVariantSummaryDTO(variant)
+		summary := designmappers.ToVariantSummaryDTO(variant)
 		options = append(options, models.QuestionOption{
 			Value:       summary.Letter,
 			Label:       summary.Letter + " " + summary.Style,
-			Description: mappers.ToVariantLineText(summary),
+			Description: designmappers.ToVariantLineText(summary),
 		})
 	}
 	return models.Question{

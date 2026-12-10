@@ -13,8 +13,8 @@ import (
 	"harness_cli/internal/apperrors/researcherrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/cli/sharedcommands"
-	"harness_cli/internal/dtos"
-	"harness_cli/internal/mappers"
+	"harness_cli/internal/dtos/researchdtos"
+	"harness_cli/internal/mappers/researchmappers"
 	"harness_cli/internal/models"
 	"harness_cli/internal/services/research"
 	"harness_cli/internal/services/shared"
@@ -235,13 +235,13 @@ func TestGapsCommandWithJSONPrintsTheDTO(t *testing.T) {
 	if result.ExitCode != sharederrors.ExitCodeSuccess {
 		t.Fatalf("expected success, got exit %d and stderr %q", result.ExitCode, result.Stderr)
 	}
-	var printedDTO dtos.GapAnalysisDTO
+	var printedDTO researchdtos.GapAnalysisDTO
 	decoder := json.NewDecoder(strings.NewReader(result.Stdout))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&printedDTO); err != nil {
 		t.Fatalf("expected the output to decode into GapAnalysisDTO, got %v:\n%s", err, result.Stdout)
 	}
-	expectedDTO := mappers.ToGapAnalysisDTO(analysis.Reference, analysis.Gaps, true)
+	expectedDTO := researchmappers.ToGapAnalysisDTO(analysis.Reference, analysis.Gaps, true)
 	if !reflect.DeepEqual(printedDTO, expectedDTO) {
 		t.Errorf("expected %+v, got %+v", expectedDTO, printedDTO)
 	}

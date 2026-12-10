@@ -9,8 +9,8 @@ import (
 
 	"harness_cli/internal/apperrors/bencherrors"
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/dtos"
-	"harness_cli/internal/mappers"
+	"harness_cli/internal/dtos/benchdtos"
+	"harness_cli/internal/mappers/benchmappers"
 	"harness_cli/internal/models"
 	"harness_cli/internal/services/bench"
 )
@@ -48,7 +48,7 @@ func NewBenchScoreCommand(benchScorecardService bench.BenchScorecardService) *co
 				return err
 			}
 			// 3. Map to a DTO and print it.
-			scorecardDTO := mappers.ToScorecardDTO(scorecard)
+			scorecardDTO := benchmappers.ToScorecardDTO(scorecard)
 			printScorecard(command.OutOrStdout(), scorecardDTO)
 			// 4. A withheld headline is printed first, then it is reported as an error (exit 7).
 			if !scorecardDTO.HeadlinePublished {
@@ -65,7 +65,7 @@ func NewBenchScoreCommand(benchScorecardService bench.BenchScorecardService) *co
 }
 
 // printScorecard writes the header, one line per task, and the headline (or the withheld line).
-func printScorecard(output io.Writer, scorecardDTO dtos.ScorecardDTO) {
+func printScorecard(output io.Writer, scorecardDTO benchdtos.ScorecardDTO) {
 	fmt.Fprintf(output, "ForgeBench scorecard: %s (%d tasks: %d scored, %d blocked)\n",
 		scorecardDTO.RunDirectory, len(scorecardDTO.Tasks), scorecardDTO.ScoredCount, scorecardDTO.BlockedCount)
 	for _, taskDTO := range scorecardDTO.Tasks {
@@ -87,7 +87,7 @@ func benchScoreCountTasksText(taskCount int) string {
 }
 
 // formatScorecardTaskLine writes the one line of a task.
-func formatScorecardTaskLine(taskDTO dtos.ScorecardTaskDTO, citationCheck string) string {
+func formatScorecardTaskLine(taskDTO benchdtos.ScorecardTaskDTO, citationCheck string) string {
 	if taskDTO.Status == models.ScorecardTaskInfraBlocked {
 		return fmt.Sprintf("%s: BLOCKED (%s)", taskDTO.TaskID, taskDTO.BlockedReason)
 	}
@@ -112,7 +112,7 @@ func formatScorecardTaskLine(taskDTO dtos.ScorecardTaskDTO, citationCheck string
 }
 
 // benchScoreOracleText writes "oracle 2/2 pass", "oracle 1/2 fail (O2)" or "oracle n/a" for a task without checks.
-func benchScoreOracleText(taskDTO dtos.ScorecardTaskDTO) string {
+func benchScoreOracleText(taskDTO benchdtos.ScorecardTaskDTO) string {
 	if taskDTO.OracleChecks.Denominator == 0 {
 		return "oracle " + benchScoreNotAvailableText
 	}
@@ -127,7 +127,7 @@ func benchScoreOracleText(taskDTO dtos.ScorecardTaskDTO) string {
 }
 
 // benchScoreWallTimeText writes "11.5 min", plus "(over 15 min)" when the task missed the latency target.
-func benchScoreWallTimeText(taskDTO dtos.ScorecardTaskDTO) string {
+func benchScoreWallTimeText(taskDTO benchdtos.ScorecardTaskDTO) string {
 	wallTimeText := fmt.Sprintf("%.1f min", taskDTO.WallMinutes)
 	if !taskDTO.WithinLatencyTarget {
 		wallTimeText += " (over " + benchScoreLatencyTargetText + ")"
@@ -144,12 +144,12 @@ func benchScoreYesNoText(isTrue bool, trueText string, falseText string) string 
 }
 
 // benchScoreRatioText writes a rate as "n/d".
-func benchScoreRatioText(rate dtos.ScorecardRateDTO) string {
+func benchScoreRatioText(rate benchdtos.ScorecardRateDTO) string {
 	return fmt.Sprintf("%d/%d", rate.Numerator, rate.Denominator)
 }
 
 // formatHeadlineRateText writes a rate as "0.75 (3/4)" or "n/a (0/0)".
-func formatHeadlineRateText(rate dtos.ScorecardRateDTO) string {
+func formatHeadlineRateText(rate benchdtos.ScorecardRateDTO) string {
 	if rate.Value == nil {
 		return fmt.Sprintf("%s (%s)", benchScoreNotAvailableText, benchScoreRatioText(rate))
 	}
@@ -157,7 +157,7 @@ func formatHeadlineRateText(rate dtos.ScorecardRateDTO) string {
 }
 
 // printScorecardHeadline writes the headline lines.
-func printScorecardHeadline(output io.Writer, headline dtos.ScorecardHeadlineDTO, citationCheck string) {
+func printScorecardHeadline(output io.Writer, headline benchdtos.ScorecardHeadlineDTO, citationCheck string) {
 	citationText := formatHeadlineRateText(headline.CitationSupportRate)
 	if citationCheck == models.ScorecardCitationCheckSkipped {
 		citationText = "not run"

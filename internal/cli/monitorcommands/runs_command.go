@@ -8,8 +8,8 @@ import (
 	"github.com/spf13/cobra"
 
 	"harness_cli/internal/cli/sharedcommands"
-	"harness_cli/internal/dtos"
-	"harness_cli/internal/mappers"
+	"harness_cli/internal/dtos/deploydtos"
+	"harness_cli/internal/mappers/deploymappers"
 	"harness_cli/internal/models"
 	"harness_cli/internal/services/deploy"
 	"harness_cli/internal/services/monitor"
@@ -46,7 +46,7 @@ func NewRunsCommandWithNotifications(runQueryService deploy.RunQueryService, dep
 			}
 
 			// 2. Map to a DTO, with the notifications the user has not seen yet.
-			runListDTO := mappers.ToRunListDTO(entries)
+			runListDTO := deploymappers.ToRunListDTO(entries)
 			runListDTO.Notifications = takeUnseenNotificationDTOs(command, notificationQueryService)
 
 			// 3. Print it as JSON or as one row per run, then the notification block.
@@ -82,7 +82,7 @@ func newRunsStartCommand(deployService deploy.DeployService) *cobra.Command {
 			}
 
 			// 2. Map to a DTO and print one line.
-			fmt.Fprintln(command.OutOrStdout(), runsOutcomeText(mappers.ToRunOutcomeDTO(outcome)))
+			fmt.Fprintln(command.OutOrStdout(), runsOutcomeText(deploymappers.ToRunOutcomeDTO(outcome)))
 			return nil
 		},
 	}
@@ -93,7 +93,7 @@ func newRunsStartCommand(deployService deploy.DeployService) *cobra.Command {
 }
 
 // printRunListText prints one row per run, or "No runs yet.".
-func printRunListText(output io.Writer, runListDTO dtos.RunListDTO) {
+func printRunListText(output io.Writer, runListDTO deploydtos.RunListDTO) {
 	if len(runListDTO.Runs) == 0 {
 		fmt.Fprintln(output, runsNoRunsText)
 		return
@@ -104,7 +104,7 @@ func printRunListText(output io.Writer, runListDTO dtos.RunListDTO) {
 }
 
 // runsRowText is "run-… succeeded schedule canary 2026-11-30T12:00:02Z", with the error code at the end when set.
-func runsRowText(runRow dtos.RunRowDTO) string {
+func runsRowText(runRow deploydtos.RunRowDTO) string {
 	parts := []string{runRow.RunID, runRow.Status, runRow.Trigger}
 	if runRow.Canary {
 		parts = append(parts, runsCanaryWord)
@@ -118,7 +118,7 @@ func runsRowText(runRow dtos.RunRowDTO) string {
 
 // runsOutcomeText is the one line `runs start`, `approve` and `reject` print about a run:
 // "not a fire time", "Run run-… skipped: <reason>" or "Run run-… <status> (<error code>) (canary g of n)".
-func runsOutcomeText(outcomeDTO dtos.RunOutcomeDTO) string {
+func runsOutcomeText(outcomeDTO deploydtos.RunOutcomeDTO) string {
 	if outcomeDTO.RunID == "" {
 		return runsNotAFireTimeText
 	}

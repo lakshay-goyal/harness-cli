@@ -5,7 +5,7 @@ import (
 	"time"
 
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/mappers"
+	"harness_cli/internal/mappers/sharedmappers"
 	"harness_cli/internal/models"
 	"harness_cli/internal/repositories/sharedrepositories"
 	"harness_cli/internal/requests"
@@ -45,7 +45,7 @@ func (service *projectService) InitProject(request requests.InitProjectRequest) 
 		return nil, err
 	}
 
-	newState := mappers.ToNewProjectState(request, service.currentTime())
+	newState := sharedmappers.ToNewProjectState(request, service.currentTime())
 
 	if err := service.projectRepository.SaveProjectState(newState); err != nil {
 		service.logger.Error("saving project state failed", "project", request.Name, "error", err)

@@ -9,7 +9,7 @@ import (
 
 	"harness_cli/internal/apperrors/builderrors"
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/dtos"
+	"harness_cli/internal/dtos/builddtos"
 	"harness_cli/internal/models"
 )
 
@@ -80,11 +80,11 @@ func buildCommandLines(text string) []string {
 }
 
 // buildCommandDecodeOneDTO decodes stdout as exactly one BuildDTO and fails when anything else is there.
-func buildCommandDecodeOneDTO(t *testing.T, stdout string) dtos.BuildDTO {
+func buildCommandDecodeOneDTO(t *testing.T, stdout string) builddtos.BuildDTO {
 	t.Helper()
 
 	decoder := json.NewDecoder(strings.NewReader(stdout))
-	var buildDTO dtos.BuildDTO
+	var buildDTO builddtos.BuildDTO
 	if err := decoder.Decode(&buildDTO); err != nil {
 		t.Fatalf("stdout is not one JSON object: %v\n%s", err, stdout)
 	}

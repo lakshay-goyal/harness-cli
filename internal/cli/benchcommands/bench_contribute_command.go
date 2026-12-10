@@ -8,8 +8,8 @@ import (
 	"github.com/spf13/cobra"
 
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/dtos"
-	"harness_cli/internal/mappers"
+	"harness_cli/internal/dtos/benchdtos"
+	"harness_cli/internal/mappers/benchmappers"
 	"harness_cli/internal/models"
 	"harness_cli/internal/requests"
 	"harness_cli/internal/services/bench"
@@ -42,7 +42,7 @@ func NewBenchContributeCommand(benchContributionService bench.BenchContributionS
 			}
 
 			// 3. Map to a DTO and print where the draft is and what the user must review.
-			printBenchContribution(command.OutOrStdout(), mappers.ToBenchContributionDTO(result))
+			printBenchContribution(command.OutOrStdout(), benchmappers.ToBenchContributionDTO(result))
 			return nil
 		},
 	}
@@ -67,7 +67,7 @@ func benchContributeFlagError(command *cobra.Command, err error) error {
 }
 
 // printBenchContribution prints the draft folder, its files, the anonymizer counts and the review notes.
-func printBenchContribution(output io.Writer, contributionDTO dtos.BenchContributionDTO) {
+func printBenchContribution(output io.Writer, contributionDTO benchdtos.BenchContributionDTO) {
 	fmt.Fprintf(output, "Draft ForgeBench task %s written for your review (nothing was sent anywhere):\n", contributionDTO.TaskID)
 	fmt.Fprintf(output, "  %s/\n", strings.TrimSuffix(contributionDTO.Folder, "/"))
 	fmt.Fprintf(output, "  files: %s\n", strings.Join(contributionDTO.Files, ", "))

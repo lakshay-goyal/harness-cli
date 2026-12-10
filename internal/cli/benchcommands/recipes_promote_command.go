@@ -11,8 +11,8 @@ import (
 	"harness_cli/internal/adapters"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/cli/sharedcommands"
-	"harness_cli/internal/dtos"
-	"harness_cli/internal/mappers"
+	"harness_cli/internal/dtos/benchdtos"
+	"harness_cli/internal/mappers/benchmappers"
 	"harness_cli/internal/models"
 	"harness_cli/internal/services/bench"
 	"harness_cli/internal/services/shared"
@@ -53,7 +53,7 @@ func NewRecipesPromoteCommand(recipePromotionService bench.RecipePromotionServic
 			}
 
 			// 4. Map to a DTO and print it as JSON or as text.
-			promotionDTO := mappers.ToRecipePromotionDTO(result)
+			promotionDTO := benchmappers.ToRecipePromotionDTO(result)
 			if printAsJSON {
 				return sharedcommands.PrintIndentedJSON(command.OutOrStdout(), promotionDTO)
 			}
@@ -104,7 +104,7 @@ func choosePromotionPrompter(command *cobra.Command, answersPath string, printAs
 }
 
 // printPromotionText prints one line per item. The last line always prints.
-func printPromotionText(output io.Writer, promotionDTO dtos.RecipePromotionDTO) {
+func printPromotionText(output io.Writer, promotionDTO benchdtos.RecipePromotionDTO) {
 	fmt.Fprintf(output, "Scanned %d %s.\n", promotionDTO.ProjectsScanned, promotionPluralWord(promotionDTO.ProjectsScanned, "project", "projects"))
 	for _, skipped := range promotionDTO.SkippedProjects {
 		fmt.Fprintf(output, "Skipped %s: %s\n", skipped.Directory, skipped.Reason)
@@ -124,7 +124,7 @@ func printPromotionText(output io.Writer, promotionDTO dtos.RecipePromotionDTO) 
 }
 
 // printPromotionDecisions prints the approved, rejected and stale lines and returns the ids still pending.
-func printPromotionDecisions(output io.Writer, decisions []dtos.ProposalDecisionDTO) []string {
+func printPromotionDecisions(output io.Writer, decisions []benchdtos.ProposalDecisionDTO) []string {
 	pendingIDs := []string{}
 	for _, decision := range decisions {
 		switch decision.Status {

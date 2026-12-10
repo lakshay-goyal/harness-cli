@@ -11,8 +11,8 @@ import (
 	"harness_cli/internal/apperrors/monitorerrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/cli/sharedcommands"
-	"harness_cli/internal/dtos"
-	"harness_cli/internal/mappers"
+	"harness_cli/internal/dtos/monitordtos"
+	"harness_cli/internal/mappers/monitormappers"
 	"harness_cli/internal/models"
 	"harness_cli/internal/services/monitor"
 	"harness_cli/internal/services/shared"
@@ -91,7 +91,7 @@ func NewUpdateCommand(updateService monitor.UpdateService) *cobra.Command {
 			if err != nil && !errors.As(err, &rolledBack) {
 				return err
 			}
-			if printError := printUpdateResult(command.OutOrStdout(), action, mappers.ToUpdateResultDTO(result), options.json); printError != nil {
+			if printError := printUpdateResult(command.OutOrStdout(), action, monitormappers.ToUpdateResultDTO(result), options.json); printError != nil {
 				return printError
 			}
 			return err
@@ -168,7 +168,7 @@ func runUpdateAction(command *cobra.Command, updateService monitor.UpdateService
 }
 
 // printUpdateResult prints the result as JSON or as the text of the action.
-func printUpdateResult(output io.Writer, action string, result dtos.UpdateResultDTO, asJSON bool) error {
+func printUpdateResult(output io.Writer, action string, result monitordtos.UpdateResultDTO, asJSON bool) error {
 	if asJSON {
 		return sharedcommands.PrintIndentedJSON(output, result)
 	}
@@ -184,7 +184,7 @@ func printUpdateResult(output io.Writer, action string, result dtos.UpdateResult
 }
 
 // printUpdateCanarySummary prints the six lines after an update reached its canary.
-func printUpdateCanarySummary(output io.Writer, result dtos.UpdateResultDTO) {
+func printUpdateCanarySummary(output io.Writer, result monitordtos.UpdateResultDTO) {
 	fmt.Fprintf(output, updateCanaryHeadlineFormat, sharedcommands.StatusPrintableText(result.UpdateID), sharedcommands.StatusPrintableText(result.CandidateVersion), sharedcommands.StatusPrintableText(result.Bump),
 		result.GoodCanaryRuns, result.CanaryRunsRequired, sharedcommands.StatusPrintableText(result.LiveVersion))
 	fmt.Fprintf(output, updateChangedLineFormat, updateListText(result.ChangedNodeIDs))
@@ -199,7 +199,7 @@ func printUpdateCanarySummary(output io.Writer, result dtos.UpdateResultDTO) {
 }
 
 // printUpdateRollback prints the rollback line and one line per reason.
-func printUpdateRollback(output io.Writer, result dtos.UpdateResultDTO) {
+func printUpdateRollback(output io.Writer, result monitordtos.UpdateResultDTO) {
 	fmt.Fprintf(output, updateRolledBackFormat, sharedcommands.StatusPrintableText(result.CandidateVersion), sharedcommands.StatusPrintableText(result.Cause), sharedcommands.StatusPrintableText(result.LiveVersion))
 	for _, reason := range result.Reasons {
 		fmt.Fprintf(output, updateReasonFormat, sharedcommands.StatusPrintableText(reason))
@@ -207,7 +207,7 @@ func printUpdateRollback(output io.Writer, result dtos.UpdateResultDTO) {
 }
 
 // updateStatusLine is the one line of --check, --abort and --reinstall for every other status.
-func updateStatusLine(result dtos.UpdateResultDTO) string {
+func updateStatusLine(result monitordtos.UpdateResultDTO) string {
 	candidateVersion := sharedcommands.StatusPrintableText(result.CandidateVersion)
 	liveVersion := sharedcommands.StatusPrintableText(result.LiveVersion)
 	switch result.Status {

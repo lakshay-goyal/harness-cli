@@ -6,7 +6,7 @@ import (
 	"testing"
 
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/dtos"
+	"harness_cli/internal/dtos/intakedtos"
 	"harness_cli/internal/models"
 	"harness_cli/internal/repositories/intakerepositories"
 	"harness_cli/internal/services/intake"
@@ -166,7 +166,7 @@ func TestIntentShowJSONPrintsOnlyTheDTO(t *testing.T) {
 		if result.ExitCode != sharederrors.ExitCodeSuccess || result.Stderr != "" {
 			t.Fatalf("expected exit 0 and no stderr, got exit %d and %q", result.ExitCode, result.Stderr)
 		}
-		var intentDTO dtos.IntentDTO
+		var intentDTO intakedtos.IntentDTO
 		if err := json.Unmarshal([]byte(result.Stdout), &intentDTO); err != nil {
 			t.Fatalf("expected stdout to be only the JSON DTO, got %v for:\n%s", err, result.Stdout)
 		}
