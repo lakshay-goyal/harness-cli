@@ -35,7 +35,7 @@ func newRunsCommandWithNotifications(runQueryService services.RunQueryService, d
 	runsCommand := &cobra.Command{
 		Use:   "runs",
 		Short: "List the deployed workflow's runs, newest first",
-		Args:  requireNoDeployArguments,
+		Args:  requireNoCommandArguments,
 		RunE: func(command *cobra.Command, arguments []string) error {
 			// 1. Call the service once; it checks the limit.
 			entries, err := runQueryService.ListRuns(limit)
@@ -49,7 +49,7 @@ func newRunsCommandWithNotifications(runQueryService services.RunQueryService, d
 
 			// 3. Print it as JSON or as one row per run, then the notification block.
 			if printAsJSON {
-				return printDeployJSON(command.OutOrStdout(), runListDTO)
+				return printIndentedJSON(command.OutOrStdout(), runListDTO)
 			}
 			printRunListText(command.OutOrStdout(), runListDTO)
 			printNotificationBlock(command.OutOrStdout(), runListDTO.Notifications)
@@ -59,7 +59,7 @@ func newRunsCommandWithNotifications(runQueryService services.RunQueryService, d
 
 	runsCommand.Flags().IntVar(&limit, "limit", services.DefaultRunListLimit, "how many runs to show, 1 to 1000")
 	runsCommand.Flags().BoolVar(&printAsJSON, "json", false, "print the runs as JSON")
-	runsCommand.SetFlagErrorFunc(deployFlagError)
+	runsCommand.SetFlagErrorFunc(commandFlagError)
 	runsCommand.AddCommand(newRunsStartCommand(deployService))
 	return runsCommand
 }
@@ -71,7 +71,7 @@ func newRunsStartCommand(deployService services.DeployService) *cobra.Command {
 	startCommand := &cobra.Command{
 		Use:   "start",
 		Short: "Run the deployed workflow once (--scheduled: only when a fire time is due)",
-		Args:  requireNoDeployArguments,
+		Args:  requireNoCommandArguments,
 		RunE: func(command *cobra.Command, arguments []string) error {
 			// 1. Call the service once.
 			outcome, err := deployService.StartRun(command.Context(), scheduled)
@@ -86,7 +86,7 @@ func newRunsStartCommand(deployService services.DeployService) *cobra.Command {
 	}
 
 	startCommand.Flags().BoolVar(&scheduled, "scheduled", false, "started by the scheduler: run only when a fire time is due")
-	startCommand.SetFlagErrorFunc(deployFlagError)
+	startCommand.SetFlagErrorFunc(commandFlagError)
 	return startCommand
 }
 

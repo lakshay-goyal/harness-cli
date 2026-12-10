@@ -38,7 +38,7 @@ func newDiffCommand(designService services.DesignService) *cobra.Command {
 			// 2. Map to a DTO and print it as JSON or as text.
 			diffDTO := mappers.ToVariantDiffDTO(diff)
 			if printJSON {
-				return printDesignJSON(command.OutOrStdout(), diffDTO)
+				return printIndentedJSON(command.OutOrStdout(), diffDTO)
 			}
 			printDiffText(command.OutOrStdout(), diffDTO)
 			return nil

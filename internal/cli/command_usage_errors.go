@@ -73,3 +73,25 @@ func refuseUnknownCommand(command *cobra.Command, arguments []string) error {
 func showRootHelp(command *cobra.Command, arguments []string) error {
 	return command.Help()
 }
+
+// requireNoCommandArguments refuses positional arguments with exit 2. Commands that take no argument share it.
+func requireNoCommandArguments(command *cobra.Command, arguments []string) error {
+	if len(arguments) == 0 {
+		return nil
+	}
+	return apperrors.NewErrInvalidInput(usageArgumentsField, "forge "+command.Name()+" takes no arguments")
+}
+
+// requireOneRunID needs exactly one run id, with exit 2 otherwise (logs, approve, reject).
+func requireOneRunID(command *cobra.Command, arguments []string) error {
+	if len(arguments) == 1 {
+		return nil
+	}
+	return apperrors.NewErrInvalidInput("run_id", "forge "+command.Name()+" takes exactly one run id")
+}
+
+// commandFlagError turns a flag Cobra cannot parse (an unknown flag, --limit abc) into ErrInvalidInput (exit 2).
+// The root sets flagUsageError for every command; commands built alone (in their own tests) set this one.
+func commandFlagError(command *cobra.Command, err error) error {
+	return apperrors.NewErrInvalidInput(usageFlagsField, err.Error())
+}

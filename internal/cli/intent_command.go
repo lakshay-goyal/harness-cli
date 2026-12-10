@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"encoding/json"
 	"fmt"
 	"io"
 	"strings"
@@ -48,7 +47,7 @@ func newIntentShowCommand(intentService services.IntentService) *cobra.Command {
 			// 2. Map to a DTO and print it as JSON or as text.
 			intentDTO := mappers.ToIntentDTO(description)
 			if printJSON {
-				return printIntentJSON(command.OutOrStdout(), intentDTO)
+				return printIndentedJSON(command.OutOrStdout(), intentDTO)
 			}
 			printIntentText(command.OutOrStdout(), intentDTO)
 			return nil
@@ -91,16 +90,6 @@ func requireNoIntentArguments(command *cobra.Command, arguments []string) error 
 		return nil
 	}
 	return apperrors.NewErrInvalidInput("arguments", command.CommandPath()+" takes no arguments")
-}
-
-// printIntentJSON prints only the indented DTO, so scripts can read stdout as JSON.
-func printIntentJSON(output io.Writer, intentDTO dtos.IntentDTO) error {
-	encodedDTO, err := json.MarshalIndent(intentDTO, "", "  ")
-	if err != nil {
-		return err
-	}
-	fmt.Fprintf(output, "%s\n", encodedDTO)
-	return nil
 }
 
 // printIntentText prints the contract as labelled lines (labels padded to 10 columns).

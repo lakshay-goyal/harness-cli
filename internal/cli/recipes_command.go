@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"encoding/json"
 	"fmt"
 	"io"
 	"strings"
@@ -46,7 +45,7 @@ func newRecipesListCommand(recipeService services.RecipeService) *cobra.Command 
 			// 2. Map to a DTO and print it.
 			listDTO := mappers.ToRecipeListDTO(summaries)
 			if printJSON {
-				return printRecipeJSON(command.OutOrStdout(), listDTO)
+				return printIndentedJSON(command.OutOrStdout(), listDTO)
 			}
 			return printRecipeTable(command.OutOrStdout(), listDTO)
 		},
@@ -74,7 +73,7 @@ func newRecipesShowCommand(recipeService services.RecipeService) *cobra.Command 
 			// 2. Map to a DTO and print it.
 			detailDTO := mappers.ToRecipeDetailDTO(recipe)
 			if printJSON {
-				return printRecipeJSON(command.OutOrStdout(), detailDTO)
+				return printIndentedJSON(command.OutOrStdout(), detailDTO)
 			}
 			printRecipeDetail(command.OutOrStdout(), detailDTO)
 			return nil
@@ -83,16 +82,6 @@ func newRecipesShowCommand(recipeService services.RecipeService) *cobra.Command 
 
 	showCommand.Flags().BoolVar(&printJSON, "json", false, "print the recipe as JSON")
 	return showCommand
-}
-
-// printRecipeJSON prints only the indented DTO, so scripts can read stdout as JSON.
-func printRecipeJSON(output io.Writer, value any) error {
-	encodedValue, err := json.MarshalIndent(value, "", "  ")
-	if err != nil {
-		return err
-	}
-	fmt.Fprintf(output, "%s\n", encodedValue)
-	return nil
 }
 
 // printRecipeTable prints the header and one row per recipe: ID, VERSION, TITLE.
