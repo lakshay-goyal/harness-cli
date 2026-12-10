@@ -12,7 +12,8 @@ import (
 
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/apperrors/simulateerrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/sharedmodels"
+	"harness_cli/internal/models/verifymodels"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
 )
@@ -85,9 +86,9 @@ func simulationRepositoryWriteOutputs(t *testing.T, store storage.FileStore, fil
 }
 
 // simulationRepositoryTestRun returns a small saved-run fixture with the given id and creation time.
-func simulationRepositoryTestRun(runID string, createdAt time.Time) *models.SimulationRun {
-	return &models.SimulationRun{
-		SchemaVersion:   models.CurrentSimulationSchemaVersion,
+func simulationRepositoryTestRun(runID string, createdAt time.Time) *verifymodels.SimulationRun {
+	return &verifymodels.SimulationRun{
+		SchemaVersion:   verifymodels.CurrentSimulationSchemaVersion,
 		RunID:           runID,
 		Window:          "7d",
 		Start:           testutil.FixedTime,
@@ -95,16 +96,16 @@ func simulationRepositoryTestRun(runID string, createdAt time.Time) *models.Simu
 		TimeZone:        "Europe/London",
 		Seed:            1,
 		HarnessExitCode: 0,
-		Layer: models.LayerResult{
-			Status:     models.CheckStatusPass,
-			Simulation: &models.SimulationResult{RunID: runID, Window: "7d", Ledger: map[string]string{"entries": "15"}},
+		Layer: verifymodels.LayerResult{
+			Status:     sharedmodels.CheckStatusPass,
+			Simulation: &verifymodels.SimulationResult{RunID: runID, Window: "7d", Ledger: map[string]string{"entries": "15"}},
 			Notes:      []string{"zone Europe/London · seed 1 · faults off"},
 		},
-		Assertions: []models.LedgerAssertionResult{
-			{ID: models.AssertionNoDuplicateEffects, Source: models.AssertionSourceBuiltIn, Status: models.CheckStatusPass, Observed: "0 duplicate keys"},
+		Assertions: []verifymodels.LedgerAssertionResult{
+			{ID: verifymodels.AssertionNoDuplicateEffects, Source: verifymodels.AssertionSourceBuiltIn, Status: sharedmodels.CheckStatusPass, Observed: "0 duplicate keys"},
 		},
-		Timeline: []models.TimelineEntry{
-			{At: time.Date(2026, 11, 30, 9, 0, 0, 0, time.UTC), LocalTime: "Mon 30 Nov 09:00", NodeID: "publish", Connector: "x", Operation: "posts.create", Effects: models.EffectExternalWrite, PayloadPreview: `{"text":"hello"}`},
+		Timeline: []verifymodels.TimelineEntry{
+			{At: time.Date(2026, 11, 30, 9, 0, 0, 0, time.UTC), LocalTime: "Mon 30 Nov 09:00", NodeID: "publish", Connector: "x", Operation: "posts.create", Effects: sharedmodels.EffectExternalWrite, PayloadPreview: `{"text":"hello"}`},
 		},
 		CreatedAt: createdAt,
 	}
@@ -115,13 +116,13 @@ func simulationRepositoryTestRun(runID string, createdAt time.Time) *models.Simu
 func TestSimulationRepositorySavesFaultPlanAndRunAtomically(t *testing.T) {
 	forgeStore := &simulationRepositoryRecordingFileStore{MemoryFileStore: storage.NewMemoryFileStore()}
 	simulationRepository := NewSimulationRepository(forgeStore, storage.NewMemoryFileStore())
-	plan := models.FaultPlan{
+	plan := verifymodels.FaultPlan{
 		SchemaVersion: 1,
 		Seed:          1,
-		Faults: []models.FaultRule{
-			{Kind: models.FaultKindTooManyRequests, Probability: 0.2, RetryAfterSeconds: 30},
-			{Kind: models.FaultKindTimeout, Probability: 0.05, TimeoutSeconds: 20},
-			{Kind: models.FaultKindKill, Fire: 2, Call: 1},
+		Faults: []verifymodels.FaultRule{
+			{Kind: verifymodels.FaultKindTooManyRequests, Probability: 0.2, RetryAfterSeconds: 30},
+			{Kind: verifymodels.FaultKindTimeout, Probability: 0.05, TimeoutSeconds: 20},
+			{Kind: verifymodels.FaultKindKill, Fire: 2, Call: 1},
 		},
 	}
 	run := simulationRepositoryTestRun(simulationRepositoryRunID, testutil.FixedTime)
@@ -147,11 +148,11 @@ func TestSimulationRepositorySavesFaultPlanAndRunAtomically(t *testing.T) {
 	if err != nil {
 		t.Fatalf("expected latest.json, got %v", err)
 	}
-	var latest models.LatestSimulation
+	var latest verifymodels.LatestSimulation
 	if err := json.Unmarshal(latestBytes, &latest); err != nil {
 		t.Fatalf("latest.json is not JSON: %v", err)
 	}
-	expectedLatest := models.LatestSimulation{SchemaVersion: 1, RunID: simulationRepositoryRunID, CreatedAt: testutil.FixedTime}
+	expectedLatest := verifymodels.LatestSimulation{SchemaVersion: 1, RunID: simulationRepositoryRunID, CreatedAt: testutil.FixedTime}
 	if !reflect.DeepEqual(latest, expectedLatest) {
 		t.Errorf("expected %+v, got %+v", expectedLatest, latest)
 	}
@@ -239,7 +240,7 @@ func simulationRepositoryExpectUnreadable(t *testing.T, err error, expectedFile 
 }
 
 // simulationRepositoryExpectOutputs checks that the ledger keeps file order (Ledger[i] is line i+1).
-func simulationRepositoryExpectOutputs(t *testing.T, outputs *models.SimulationOutputs, err error, expectedKeys []string, expectedTranscript int) {
+func simulationRepositoryExpectOutputs(t *testing.T, outputs *verifymodels.SimulationOutputs, err error, expectedKeys []string, expectedTranscript int) {
 	t.Helper()
 
 	if err != nil || outputs == nil {
@@ -330,10 +331,10 @@ func TestSimulationRepositoryRefusesRunAndLatestOfAnotherSchemaVersion(t *testin
 		readLatest    bool
 		expectedFile  string
 	}{
-		{name: "FindRun with result.json version 2", resultVersion: 2, latestVersion: 1, expectedFile: models.SimulationResultFileName},
-		{name: "FindLatestRun with result.json version 2", resultVersion: 2, latestVersion: 1, readLatest: true, expectedFile: models.SimulationResultFileName},
-		{name: "FindLatestRun with latest.json version 2", resultVersion: 1, latestVersion: 2, readLatest: true, expectedFile: models.SimulationLatestFile},
-		{name: "FindRun with result.json version 0", resultVersion: 0, latestVersion: 1, expectedFile: models.SimulationResultFileName},
+		{name: "FindRun with result.json version 2", resultVersion: 2, latestVersion: 1, expectedFile: verifymodels.SimulationResultFileName},
+		{name: "FindLatestRun with result.json version 2", resultVersion: 2, latestVersion: 1, readLatest: true, expectedFile: verifymodels.SimulationResultFileName},
+		{name: "FindLatestRun with latest.json version 2", resultVersion: 1, latestVersion: 2, readLatest: true, expectedFile: verifymodels.SimulationLatestFile},
+		{name: "FindRun with result.json version 0", resultVersion: 0, latestVersion: 1, expectedFile: verifymodels.SimulationResultFileName},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -345,11 +346,11 @@ func TestSimulationRepositoryRefusesRunAndLatestOfAnotherSchemaVersion(t *testin
 				t.Fatalf("could not save the run: %v", err)
 			}
 			latestJSON := `{"schema_version":` + strconv.Itoa(testCase.latestVersion) + `,"run_id":"` + simulationRepositoryRunID + `"}`
-			if err := forgeStore.WriteFile(models.SimulationLatestFile, []byte(latestJSON)); err != nil {
+			if err := forgeStore.WriteFile(verifymodels.SimulationLatestFile, []byte(latestJSON)); err != nil {
 				t.Fatalf("could not write latest.json: %v", err)
 			}
 
-			var foundRun *models.SimulationRun
+			var foundRun *verifymodels.SimulationRun
 			var err error
 			if testCase.readLatest {
 				foundRun, err = simulationRepository.FindLatestRun()
@@ -412,8 +413,8 @@ func TestFindNodeInputsReadsRecordsInFileOrder(t *testing.T) {
 	if err != nil {
 		t.Fatalf("expected no error, got %v", err)
 	}
-	if models.SimulationNodeInputsFolder != "judge/sim-inputs" || models.SimulationNodeInputsFileName != "inputs.jsonl" {
-		t.Errorf("unexpected inputs location %q / %q", models.SimulationNodeInputsFolder, models.SimulationNodeInputsFileName)
+	if verifymodels.SimulationNodeInputsFolder != "judge/sim-inputs" || verifymodels.SimulationNodeInputsFileName != "inputs.jsonl" {
+		t.Errorf("unexpected inputs location %q / %q", verifymodels.SimulationNodeInputsFolder, verifymodels.SimulationNodeInputsFileName)
 	}
 	if len(records) != 3 || records[0].NodeID != "draft" || records[1].NodeID != "publish" || records[2].NodeID != "enrich" {
 		t.Fatalf("expected draft, publish, enrich in file order, got %+v", records)
@@ -421,13 +422,13 @@ func TestFindNodeInputsReadsRecordsInFileOrder(t *testing.T) {
 	first := records[0]
 	expectedStart := time.Date(2026, 12, 4, 13, 0, 0, 0, time.UTC)
 	if first.SchemaVersion != 1 || first.RunID != nodeInputsRepositoryFireRunID || !first.StartedAt.Equal(expectedStart) ||
-		first.InputsHash != strings.Repeat("4b", 32) || first.InputsStatus != models.NodeInputStatusRecorded {
+		first.InputsHash != strings.Repeat("4b", 32) || first.InputsStatus != verifymodels.NodeInputStatusRecorded {
 		t.Errorf("unexpected first record %+v", first)
 	}
 	if string(first.Inputs) != nodeInputsRepositoryDraftInputs {
 		t.Errorf("expected the raw inputs kept, got %s", first.Inputs)
 	}
-	if records[2].InputsStatus != models.NodeInputStatusTruncated || records[2].InputsBytes != 70211 || len(records[2].Inputs) != 0 {
+	if records[2].InputsStatus != verifymodels.NodeInputStatusTruncated || records[2].InputsBytes != 70211 || len(records[2].Inputs) != 0 {
 		t.Errorf("unexpected truncated record %+v", records[2])
 	}
 	if missingErr != nil || len(missingRecords) != 0 {

@@ -16,7 +16,12 @@ import (
 
 	"harness_cli/internal/adapters"
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/buildmodels"
+	"harness_cli/internal/models/deploymodels"
+	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/models/monitormodels"
+	"harness_cli/internal/models/sharedmodels"
+	"harness_cli/internal/models/verifymodels"
 	"harness_cli/internal/repositories/deployrepositories"
 	"harness_cli/internal/repositories/designrepositories"
 	"harness_cli/internal/repositories/monitorrepositories"
@@ -227,10 +232,10 @@ func (store updatePrefixFileStore) DeleteFile(relativePath string) error {
 type updateFakePhaseService struct {
 	name            string
 	callOrder       *[]string
-	startedPhases   []models.ProjectPhase
-	gates           []models.GateRecord
-	completedPhases []models.ProjectPhase
-	auditEntries    []models.AuditEntry
+	startedPhases   []sharedmodels.ProjectPhase
+	gates           []sharedmodels.GateRecord
+	completedPhases []sharedmodels.ProjectPhase
+	auditEntries    []sharedmodels.AuditEntry
 	startError      error
 	recordGateError error
 	completeError   error
@@ -242,17 +247,17 @@ func (phase *updateFakePhaseService) record(call string) {
 	}
 }
 
-func (phase *updateFakePhaseService) CurrentState() (*models.ProjectState, error) {
-	return &models.ProjectState{}, nil
+func (phase *updateFakePhaseService) CurrentState() (*sharedmodels.ProjectState, error) {
+	return &sharedmodels.ProjectState{}, nil
 }
 
-func (phase *updateFakePhaseService) StartPhase(projectPhase models.ProjectPhase) error {
+func (phase *updateFakePhaseService) StartPhase(projectPhase sharedmodels.ProjectPhase) error {
 	phase.record(phase.name + " StartPhase " + string(projectPhase))
 	phase.startedPhases = append(phase.startedPhases, projectPhase)
 	return phase.startError
 }
 
-func (phase *updateFakePhaseService) RecordGate(gate models.GateRecord) error {
+func (phase *updateFakePhaseService) RecordGate(gate sharedmodels.GateRecord) error {
 	phase.record(phase.name + " RecordGate " + string(gate.Gate))
 	if phase.recordGateError != nil {
 		return phase.recordGateError
@@ -261,7 +266,7 @@ func (phase *updateFakePhaseService) RecordGate(gate models.GateRecord) error {
 	return nil
 }
 
-func (phase *updateFakePhaseService) CompletePhase(projectPhase models.ProjectPhase) error {
+func (phase *updateFakePhaseService) CompletePhase(projectPhase sharedmodels.ProjectPhase) error {
 	phase.record(phase.name + " CompletePhase " + string(projectPhase))
 	if phase.completeError != nil {
 		return phase.completeError
@@ -270,7 +275,7 @@ func (phase *updateFakePhaseService) CompletePhase(projectPhase models.ProjectPh
 	return nil
 }
 
-func (phase *updateFakePhaseService) BlockPhase(projectPhase models.ProjectPhase, reason string) error {
+func (phase *updateFakePhaseService) BlockPhase(projectPhase sharedmodels.ProjectPhase, reason string) error {
 	phase.record(phase.name + " BlockPhase " + string(projectPhase))
 	return nil
 }
@@ -279,13 +284,13 @@ func (phase *updateFakePhaseService) AddBuildCost(costUSD float64) error {
 	return nil
 }
 
-func (phase *updateFakePhaseService) AppendAudit(entry models.AuditEntry) error {
+func (phase *updateFakePhaseService) AppendAudit(entry sharedmodels.AuditEntry) error {
 	phase.record(phase.name + " AppendAudit " + entry.Kind)
 	phase.auditEntries = append(phase.auditEntries, entry)
 	return nil
 }
 
-func (phase *updateFakePhaseService) ListAudit() ([]models.AuditEntry, error) {
+func (phase *updateFakePhaseService) ListAudit() ([]sharedmodels.AuditEntry, error) {
 	return phase.auditEntries, nil
 }
 
@@ -300,30 +305,30 @@ func (phase *updateFakePhaseService) auditKinds() []string {
 
 // updateFakeProfileService returns the architect profile and its system prompt.
 type updateFakeProfileService struct {
-	profile    models.AgentProfile
+	profile    sharedmodels.AgentProfile
 	askedNames []string
 }
 
 func newUpdateFakeProfileService() *updateFakeProfileService {
-	profile := testutil.TestAgentProfile(models.ProfileArchitect, models.ProfileModePlan, []string{"Read", "Grep"}, []string{".forge/**"}, []string{})
+	profile := testutil.TestAgentProfile(sharedmodels.ProfileArchitect, sharedmodels.ProfileModePlan, []string{"Read", "Grep"}, []string{".forge/**"}, []string{})
 	return &updateFakeProfileService{profile: profile}
 }
 
-func (service *updateFakeProfileService) GetProfile(name string) (*models.AgentProfile, error) {
+func (service *updateFakeProfileService) GetProfile(name string) (*sharedmodels.AgentProfile, error) {
 	service.askedNames = append(service.askedNames, name)
 	profile := service.profile
 	return &profile, nil
 }
 
-func (service *updateFakeProfileService) ListProfiles() ([]models.AgentProfile, error) {
-	return []models.AgentProfile{service.profile}, nil
+func (service *updateFakeProfileService) ListProfiles() ([]sharedmodels.AgentProfile, error) {
+	return []sharedmodels.AgentProfile{service.profile}, nil
 }
 
-func (service *updateFakeProfileService) GetSystemPrompt(profile models.AgentProfile) (string, error) {
+func (service *updateFakeProfileService) GetSystemPrompt(profile sharedmodels.AgentProfile) (string, error) {
 	return updateTestSystemPrompt, nil
 }
 
-func (service *updateFakeProfileService) GetToolCatalog() (*models.ToolCatalog, error) {
+func (service *updateFakeProfileService) GetToolCatalog() (*sharedmodels.ToolCatalog, error) {
 	catalog := testutil.TestToolCatalog()
 	return &catalog, nil
 }
@@ -400,38 +405,38 @@ type updateFakeBuildService struct {
 	err            error
 	forgeStore     storage.FileStore // the workspace Forge folder, set by the factory
 	projectStore   storage.FileStore // the workspace project folder, set by the factory
-	lockToWrite    *models.ForgeLock
+	lockToWrite    *sharedmodels.ForgeLock
 	deleteLock     bool
 	generatedFiles map[string]string // project-relative files the build writes, like S46's prompts and tests
 	specsAtBuild   []string
 	contextsAtCall []error
 }
 
-func (build *updateFakeBuildService) Build(ctx context.Context) (models.BuildResult, error) {
+func (build *updateFakeBuildService) Build(ctx context.Context) (buildmodels.BuildResult, error) {
 	build.calls++
 	*build.callOrder = append(*build.callOrder, build.name+" Build")
 	build.contextsAtCall = append(build.contextsAtCall, ctx.Err())
-	specBytes, _ := build.forgeStore.ReadFile(models.DefaultSpecPath)
+	specBytes, _ := build.forgeStore.ReadFile(designmodels.DefaultSpecPath)
 	build.specsAtBuild = append(build.specsAtBuild, string(specBytes))
 	if build.err != nil {
-		return models.BuildResult{}, build.err
+		return buildmodels.BuildResult{}, build.err
 	}
 	if build.lockToWrite != nil {
 		if err := sharedrepositories.NewLockRepository(build.projectStore).SaveLock(build.lockToWrite); err != nil {
-			return models.BuildResult{}, err
+			return buildmodels.BuildResult{}, err
 		}
 	}
 	if build.deleteLock {
 		if err := build.projectStore.DeleteFile("forge.lock"); err != nil {
-			return models.BuildResult{}, err
+			return buildmodels.BuildResult{}, err
 		}
 	}
 	for filePath, content := range build.generatedFiles {
 		if err := build.projectStore.WriteFile(filePath, []byte(content)); err != nil {
-			return models.BuildResult{}, err
+			return buildmodels.BuildResult{}, err
 		}
 	}
-	return models.BuildResult{Workflow: updateTestSpecID, Status: "passed"}, nil
+	return buildmodels.BuildResult{Workflow: updateTestSpecID, Status: "passed"}, nil
 }
 
 // updateFakeVerifyService records each request, writes the report into the workspace and answers L1 per node.
@@ -441,12 +446,12 @@ type updateFakeVerifyService struct {
 	forgeStore  storage.FileStore // the workspace Forge folder, set by the factory
 	requests    []requests.VerifyRequest
 	err         error
-	l1Statuses  map[string]models.CheckStatus // node id → status; nodes not listed pass
-	omitL1Nodes map[string]bool               // nodes with no L1 result at all (finder E34)
+	l1Statuses  map[string]sharedmodels.CheckStatus // node id → status; nodes not listed pass
+	omitL1Nodes map[string]bool                     // nodes with no L1 result at all (finder E34)
 	verdict     string
 }
 
-func (fakeVerify *updateFakeVerifyService) Verify(ctx context.Context, request requests.VerifyRequest) (*models.VerifyReport, error) {
+func (fakeVerify *updateFakeVerifyService) Verify(ctx context.Context, request requests.VerifyRequest) (*verifymodels.VerifyReport, error) {
 	return nil, errors.New("update fake fakeVerify: Verify must not be called")
 }
 
@@ -468,12 +473,12 @@ func (fakeVerify *updateFakeVerifyService) RunVerification(ctx context.Context, 
 }
 
 // report builds a verify report with one L1 result per scoped node (and per scripted node).
-func (fakeVerify *updateFakeVerifyService) report(scopedNodeIDs []string) *models.VerifyReport {
+func (fakeVerify *updateFakeVerifyService) report(scopedNodeIDs []string) *verifymodels.VerifyReport {
 	nodeIDs := append([]string{}, scopedNodeIDs...)
 	for nodeID := range fakeVerify.l1Statuses {
 		nodeIDs = append(nodeIDs, nodeID)
 	}
-	nodes := []models.NodeResult{}
+	nodes := []verifymodels.NodeResult{}
 	seen := map[string]bool{}
 	for _, nodeID := range nodeIDs {
 		if seen[nodeID] || fakeVerify.omitL1Nodes[nodeID] {
@@ -482,19 +487,19 @@ func (fakeVerify *updateFakeVerifyService) report(scopedNodeIDs []string) *model
 		seen[nodeID] = true
 		status, found := fakeVerify.l1Statuses[nodeID]
 		if !found {
-			status = models.CheckStatusPass
+			status = sharedmodels.CheckStatusPass
 		}
-		nodes = append(nodes, models.NodeResult{ID: nodeID, Status: status})
+		nodes = append(nodes, verifymodels.NodeResult{ID: nodeID, Status: status})
 	}
 	verdict := fakeVerify.verdict
 	if verdict == "" {
-		verdict = models.VerdictPass
+		verdict = verifymodels.VerdictPass
 	}
-	return &models.VerifyReport{
+	return &verifymodels.VerifyReport{
 		SchemaVersion: 1,
 		Workflow:      updateTestSpecID,
 		Verdict:       verdict,
-		Layers:        map[string]models.LayerResult{models.LayerL1: {Status: models.CheckStatusPass, Nodes: nodes}},
+		Layers:        map[string]verifymodels.LayerResult{verifymodels.LayerL1: {Status: sharedmodels.CheckStatusPass, Nodes: nodes}},
 		CreatedAt:     testutil.FixedTime,
 	}
 }
@@ -505,13 +510,13 @@ type updateFakeSpecRepository struct {
 	saveError error
 }
 
-func (repository updateFakeSpecRepository) SaveSpec(specPath string, spec *models.WorkflowSpec) error {
+func (repository updateFakeSpecRepository) SaveSpec(specPath string, spec *designmodels.WorkflowSpec) error {
 	return repository.saveError
 }
 
 // updateFactoryOpen is one recorded OpenWorkspace call.
 type updateFactoryOpen struct {
-	workspace  models.UpdateWorkspace
+	workspace  monitormodels.UpdateWorkspace
 	firstTime  time.Time
 	secondTime time.Time
 	services   CandidateServices
@@ -541,7 +546,7 @@ func newUpdateFakeCandidateFactory(forgeStore storage.FileStore, callOrder *[]st
 	for _, name := range []string{"baseline", "candidate"} {
 		factory.phaseServices[name] = &updateFakePhaseService{name: name, callOrder: callOrder}
 		factory.buildServices[name] = &updateFakeBuildService{name: name, callOrder: callOrder}
-		factory.verifyServices[name] = &updateFakeVerifyService{name: name, callOrder: callOrder, l1Statuses: map[string]models.CheckStatus{}, omitL1Nodes: map[string]bool{}}
+		factory.verifyServices[name] = &updateFakeVerifyService{name: name, callOrder: callOrder, l1Statuses: map[string]sharedmodels.CheckStatus{}, omitL1Nodes: map[string]bool{}}
 	}
 	return factory
 }
@@ -557,7 +562,7 @@ func (factory *updateFakeCandidateFactory) opensOf(name string) int {
 	return count
 }
 
-func (factory *updateFakeCandidateFactory) OpenWorkspace(workspace models.UpdateWorkspace, currentTime func() time.Time) (CandidateServices, error) {
+func (factory *updateFakeCandidateFactory) OpenWorkspace(workspace monitormodels.UpdateWorkspace, currentTime func() time.Time) (CandidateServices, error) {
 	open := updateFactoryOpen{workspace: workspace, firstTime: currentTime(), secondTime: currentTime()}
 	openNumber := factory.opensOf(workspace.Name) + 1
 	*factory.callOrder = append(*factory.callOrder, fmt.Sprintf("OpenWorkspace %s/%d", workspace.Name, openNumber))
@@ -594,31 +599,31 @@ func (factory *updateFakeCandidateFactory) OpenWorkspace(workspace models.Update
 type updateFakeShadowRunService struct {
 	callOrder       *[]string
 	requests        []simulate.ShadowRunRequest
-	comparison      models.ShadowComparison
+	comparison      monitormodels.ShadowComparison
 	err             error
 	cancel          context.CancelFunc // when set, cancel the update's context during the run
 	returnCancelled bool               // with cancel: return the context's error instead of a result
 }
 
-func (shadow *updateFakeShadowRunService) RunShadow(ctx context.Context, request simulate.ShadowRunRequest) (models.ShadowComparison, error) {
+func (shadow *updateFakeShadowRunService) RunShadow(ctx context.Context, request simulate.ShadowRunRequest) (monitormodels.ShadowComparison, error) {
 	*shadow.callOrder = append(*shadow.callOrder, "RunShadow")
 	shadow.requests = append(shadow.requests, request)
 	if shadow.cancel != nil {
 		shadow.cancel()
 		if shadow.returnCancelled {
-			return models.ShadowComparison{}, ctx.Err()
+			return monitormodels.ShadowComparison{}, ctx.Err()
 		}
 	}
 	return shadow.comparison, shadow.err
 }
 
 // updatePassingComparison is a passed shadow with the given number of expected differences.
-func updatePassingComparison(expectedDifferences int) models.ShadowComparison {
-	differences := []models.ShadowDifference{}
+func updatePassingComparison(expectedDifferences int) monitormodels.ShadowComparison {
+	differences := []monitormodels.ShadowDifference{}
 	for index := 0; index < expectedDifferences; index++ {
-		differences = append(differences, models.ShadowDifference{At: testutil.FixedTime, NodeID: "publish_linkedin", Connector: "linkedin", Operation: "create_post", CandidateCount: 1, Expected: true})
+		differences = append(differences, monitormodels.ShadowDifference{At: testutil.FixedTime, NodeID: "publish_linkedin", Connector: "linkedin", Operation: "create_post", CandidateCount: 1, Expected: true})
 	}
-	return models.ShadowComparison{
+	return monitormodels.ShadowComparison{
 		BaselineRunID:       "run-20261128T090000-111111",
 		CandidateRunID:      "run-20261128T090000-222222",
 		BaselineStatus:      "pass",
@@ -632,28 +637,28 @@ func updatePassingComparison(expectedDifferences int) models.ShadowComparison {
 // updateFakeSpecDiffService delegates to the real S52 service, records its inputs and can override the plan.
 type updateFakeSpecDiffService struct {
 	real             design.SpecDiffService
-	impactDiffs      []models.SpecDiff
-	planDiffs        []models.SpecDiff
+	impactDiffs      []designmodels.SpecDiff
+	planDiffs        []designmodels.SpecDiff
 	overrideBump     string
 	overrideReaccept string
 	clearL1          bool
-	overridePlan     *models.ReverifyPlan
+	overridePlan     *designmodels.ReverifyPlan
 }
 
 func newUpdateFakeSpecDiffService() *updateFakeSpecDiffService {
 	return &updateFakeSpecDiffService{real: design.NewSpecDiffService()}
 }
 
-func (service *updateFakeSpecDiffService) Diff(oldSpec, newSpec *models.WorkflowSpec) models.SpecDiff {
+func (service *updateFakeSpecDiffService) Diff(oldSpec, newSpec *designmodels.WorkflowSpec) designmodels.SpecDiff {
 	return service.real.Diff(oldSpec, newSpec)
 }
 
-func (service *updateFakeSpecDiffService) Impact(diff models.SpecDiff, spec *models.WorkflowSpec) models.ImpactAnalysis {
+func (service *updateFakeSpecDiffService) Impact(diff designmodels.SpecDiff, spec *designmodels.WorkflowSpec) designmodels.ImpactAnalysis {
 	service.impactDiffs = append(service.impactDiffs, diff)
 	return service.real.Impact(diff, spec)
 }
 
-func (service *updateFakeSpecDiffService) PlanReverify(diff models.SpecDiff, impact models.ImpactAnalysis) models.ReverifyPlan {
+func (service *updateFakeSpecDiffService) PlanReverify(diff designmodels.SpecDiff, impact designmodels.ImpactAnalysis) designmodels.ReverifyPlan {
 	service.planDiffs = append(service.planDiffs, diff)
 	if service.overridePlan != nil {
 		return *service.overridePlan
@@ -667,9 +672,9 @@ func (service *updateFakeSpecDiffService) PlanReverify(diff models.SpecDiff, imp
 	}
 	if service.clearL1 {
 		for index := range plan.Layers {
-			if plan.Layers[index].Layer == models.LayerL1 {
+			if plan.Layers[index].Layer == verifymodels.LayerL1 {
 				plan.Layers[index].NodeIDs = []string{}
-				plan.Layers[index].Scope = models.LayerScopeSkip
+				plan.Layers[index].Scope = designmodels.LayerScopeSkip
 			}
 		}
 	}
@@ -707,14 +712,14 @@ func updateScriptedError(errorsByCall []error, callNumber int) error {
 }
 
 func (fakeDeploy *updateFakeDeployService) liveSpec() string {
-	data, err := fakeDeploy.forgeStore.ReadFile(models.DefaultSpecPath)
+	data, err := fakeDeploy.forgeStore.ReadFile(designmodels.DefaultSpecPath)
 	if err != nil {
 		return updateTestMissingFile
 	}
 	return string(data)
 }
 
-func (fakeDeploy *updateFakeDeployService) Undeploy(ctx context.Context) (*models.Deployment, error) {
+func (fakeDeploy *updateFakeDeployService) Undeploy(ctx context.Context) (*deploymodels.Deployment, error) {
 	fakeDeploy.undeployCalls++
 	*fakeDeploy.callOrder = append(*fakeDeploy.callOrder, "Undeploy")
 	fakeDeploy.liveSpecAtUndeploy = append(fakeDeploy.liveSpecAtUndeploy, fakeDeploy.liveSpec())
@@ -729,11 +734,11 @@ func (fakeDeploy *updateFakeDeployService) Undeploy(ctx context.Context) (*model
 	if err != nil {
 		return nil, err
 	}
-	deployment.Status = models.DeploymentStatusUndeployed
+	deployment.Status = deploymodels.DeploymentStatusUndeployed
 	return deployment, fakeDeploy.deploymentRepository.SaveDeployment(deployment)
 }
 
-func (fakeDeploy *updateFakeDeployService) Deploy(ctx context.Context, target string) (*models.Deployment, error) {
+func (fakeDeploy *updateFakeDeployService) Deploy(ctx context.Context, target string) (*deploymodels.Deployment, error) {
 	fakeDeploy.deployCalls++
 	*fakeDeploy.callOrder = append(*fakeDeploy.callOrder, "Deploy "+target)
 	fakeDeploy.deployTargets = append(fakeDeploy.deployTargets, target)
@@ -742,7 +747,7 @@ func (fakeDeploy *updateFakeDeployService) Deploy(ctx context.Context, target st
 	if err := updateScriptedError(fakeDeploy.deployErrors, fakeDeploy.deployCalls); err != nil {
 		return nil, err
 	}
-	spec, err := fakeDeploy.specService.GetSpec(models.DefaultSpecPath)
+	spec, err := fakeDeploy.specService.GetSpec(designmodels.DefaultSpecPath)
 	if err != nil {
 		return nil, err
 	}
@@ -750,24 +755,24 @@ func (fakeDeploy *updateFakeDeployService) Deploy(ctx context.Context, target st
 	if err != nil {
 		return nil, err
 	}
-	deployment := updateTestDeployment(models.DeploymentStatusCanary, specHash)
+	deployment := updateTestDeployment(deploymodels.DeploymentStatusCanary, specHash)
 	deployment.GoodCanaryRuns = 0
 	return deployment, fakeDeploy.deploymentRepository.SaveDeployment(deployment)
 }
 
-func (fakeDeploy *updateFakeDeployService) StartRun(ctx context.Context, scheduled bool) (models.RunOutcome, error) {
-	return models.RunOutcome{}, errors.New("update fake fakeDeploy: StartRun must not be called")
+func (fakeDeploy *updateFakeDeployService) StartRun(ctx context.Context, scheduled bool) (deploymodels.RunOutcome, error) {
+	return deploymodels.RunOutcome{}, errors.New("update fake fakeDeploy: StartRun must not be called")
 }
 
-func (fakeDeploy *updateFakeDeployService) DecideRun(ctx context.Context, decision models.ApprovalDecision) (models.RunOutcome, error) {
-	return models.RunOutcome{}, errors.New("update fake fakeDeploy: DecideRun must not be called")
+func (fakeDeploy *updateFakeDeployService) DecideRun(ctx context.Context, decision deploymodels.ApprovalDecision) (deploymodels.RunOutcome, error) {
+	return deploymodels.RunOutcome{}, errors.New("update fake fakeDeploy: DecideRun must not be called")
 }
 
 // updateTestDeployment is a deployment of the local cron target with the given status and spec hash.
-func updateTestDeployment(status string, specHash string) *models.Deployment {
-	return &models.Deployment{
-		SchemaVersion:      models.CurrentDeploymentSchemaVersion,
-		Target:             models.DeployTargetLocalCron,
+func updateTestDeployment(status string, specHash string) *deploymodels.Deployment {
+	return &deploymodels.Deployment{
+		SchemaVersion:      deploymodels.CurrentDeploymentSchemaVersion,
+		Target:             deploymodels.DeployTargetLocalCron,
 		Scheduler:          "fake",
 		EntryID:            "forge-1a2b3c4d5e6f",
 		Status:             status,
@@ -778,7 +783,7 @@ func updateTestDeployment(status string, specHash string) *models.Deployment {
 		GoodCanaryRuns:     updateTestCanaryRuns,
 		Schedule:           "0 9,13,18 * * 1-5",
 		TimeZone:           "Europe/London",
-		ScheduleMode:       models.ScheduleModeCalendar,
+		ScheduleMode:       deploymodels.ScheduleModeCalendar,
 		InstalledSchedule:  "0 9,13,18 * * 1-5",
 		Command:            []string{"forge", "runs", "start", "--scheduled"},
 		DeployedAt:         testutil.FixedTime.Add(-72 * time.Hour),
@@ -794,15 +799,15 @@ type updateFakeVersionService struct {
 	liveSpecAtRecord []string
 	recordError      error
 	promoteRequests  []deploy.PromoteRequest
-	promoteDecision  models.PromotionDecision
+	promoteDecision  deploymodels.PromotionDecision
 	promoteError     error
 	rollbackRequests []deploy.RollbackRequest
 }
 
-func (service *updateFakeVersionService) RecordVersion(request deploy.RecordVersionRequest) (*models.WorkflowVersionMeta, error) {
+func (service *updateFakeVersionService) RecordVersion(request deploy.RecordVersionRequest) (*deploymodels.WorkflowVersionMeta, error) {
 	*service.callOrder = append(*service.callOrder, "RecordVersion")
 	service.recordRequests = append(service.recordRequests, request)
-	data, err := service.forgeStore.ReadFile(models.DefaultSpecPath)
+	data, err := service.forgeStore.ReadFile(designmodels.DefaultSpecPath)
 	if err != nil {
 		data = []byte(updateTestMissingFile)
 	}
@@ -810,27 +815,27 @@ func (service *updateFakeVersionService) RecordVersion(request deploy.RecordVers
 	if service.recordError != nil {
 		return nil, service.recordError
 	}
-	return &models.WorkflowVersionMeta{SchemaVersion: 1, Version: updateTestCandidateVersion, Bump: request.Bump, Trigger: request.Trigger}, nil
+	return &deploymodels.WorkflowVersionMeta{SchemaVersion: 1, Version: updateTestCandidateVersion, Bump: request.Bump, Trigger: request.Trigger}, nil
 }
 
-func (service *updateFakeVersionService) Promote(request deploy.PromoteRequest) (models.PromotionDecision, error) {
+func (service *updateFakeVersionService) Promote(request deploy.PromoteRequest) (deploymodels.PromotionDecision, error) {
 	*service.callOrder = append(*service.callOrder, "Promote")
 	service.promoteRequests = append(service.promoteRequests, request)
 	return service.promoteDecision, service.promoteError
 }
 
-func (service *updateFakeVersionService) CanPromote(candidate models.PromotionCandidate, live *models.VerifyReport) models.PromotionDecision {
-	return models.PromotionDecision{}
+func (service *updateFakeVersionService) CanPromote(candidate deploymodels.PromotionCandidate, live *verifymodels.VerifyReport) deploymodels.PromotionDecision {
+	return deploymodels.PromotionDecision{}
 }
 
-func (service *updateFakeVersionService) History() (models.VersionHistory, error) {
-	return models.VersionHistory{}, nil
+func (service *updateFakeVersionService) History() (deploymodels.VersionHistory, error) {
+	return deploymodels.VersionHistory{}, nil
 }
 
-func (service *updateFakeVersionService) Rollback(request deploy.RollbackRequest) (models.LiveVersionChange, error) {
+func (service *updateFakeVersionService) Rollback(request deploy.RollbackRequest) (deploymodels.LiveVersionChange, error) {
 	*service.callOrder = append(*service.callOrder, "Rollback")
 	service.rollbackRequests = append(service.rollbackRequests, request)
-	return models.LiveVersionChange{}, nil
+	return deploymodels.LiveVersionChange{}, nil
 }
 
 // updateRecordingVersionRepository records every ReadVersionFile and otherwise uses the real repository.
@@ -851,12 +856,12 @@ func (repository updateRecordingVersionRepository) ReadVersionFile(version strin
 // updateFakeMonitorService answers a scripted report and error.
 type updateFakeMonitorService struct {
 	callOrder *[]string
-	report    models.MonitorReport
+	report    monitormodels.MonitorReport
 	err       error
 	calls     int
 }
 
-func (service *updateFakeMonitorService) CheckMonitors(ctx context.Context) (models.MonitorReport, error) {
+func (service *updateFakeMonitorService) CheckMonitors(ctx context.Context) (monitormodels.MonitorReport, error) {
 	service.calls++
 	*service.callOrder = append(*service.callOrder, "CheckMonitors")
 	return service.report, service.err
@@ -876,19 +881,19 @@ func (repository updateFakeRegressionRepository) ListRegressionFixtureRunIDs() (
 type updateFakePrompter struct {
 	answerValues []string
 	err          error
-	questions    []models.Question
+	questions    []sharedmodels.Question
 	cancel       context.CancelFunc // when set, cancel the update's context while the question waits
 }
 
-func (prompter *updateFakePrompter) Ask(question models.Question) (models.Answer, error) {
+func (prompter *updateFakePrompter) Ask(question sharedmodels.Question) (sharedmodels.Answer, error) {
 	prompter.questions = append(prompter.questions, question)
 	if prompter.cancel != nil {
 		prompter.cancel()
 	}
 	if prompter.err != nil {
-		return models.Answer{}, prompter.err
+		return sharedmodels.Answer{}, prompter.err
 	}
-	return models.Answer{QuestionID: question.ID, Values: prompter.answerValues}, nil
+	return sharedmodels.Answer{QuestionID: question.ID, Values: prompter.answerValues}, nil
 }
 
 // updateTestKit is a live Forge folder and project with a live deployment of v1.2.0 and every update dependency.
@@ -938,10 +943,10 @@ func (kit *updateTestKit) seedLiveFolders(t *testing.T) {
 
 	kit.liveSpecText = string(testutil.SpecTestdata(t, updateTestLiveSpecFile))
 	forgeFiles := map[string]string{
-		models.DefaultSpecPath:    kit.liveSpecText,
-		"state.json":              `{"schema_version":2}`,
-		"intent.yaml":             "intent: live",
-		"profiles/architect.yaml": "name: architect",
+		designmodels.DefaultSpecPath: kit.liveSpecText,
+		"state.json":                 `{"schema_version":2}`,
+		"intent.yaml":                "intent: live",
+		"profiles/architect.yaml":    "name: architect",
 	}
 	for filePath, content := range forgeFiles {
 		updateTestWrite(t, kit.forgeStore, filePath, content)
@@ -959,7 +964,7 @@ func (kit *updateTestKit) seedLiveFolders(t *testing.T) {
 		t.Fatalf("could not save forge.lock: %v", err)
 	}
 	kit.liveSpecHash = updateTestSpecHashOfText(t, kit.liveSpecText)
-	if err := deployrepositories.NewDeploymentRepository(kit.forgeStore).SaveDeployment(updateTestDeployment(models.DeploymentStatusLive, kit.liveSpecHash)); err != nil {
+	if err := deployrepositories.NewDeploymentRepository(kit.forgeStore).SaveDeployment(updateTestDeployment(deploymodels.DeploymentStatusLive, kit.liveSpecHash)); err != nil {
 		t.Fatalf("could not save the deployment: %v", err)
 	}
 	updateTestSeedVersion(t, kit, updateTestLiveVersion, kit.liveSpecText, kit.liveSpecHash)
@@ -976,10 +981,10 @@ func (kit *updateTestKit) wireFakes() {
 	kit.specDiffService = newUpdateFakeSpecDiffService()
 	deploymentRepository := deployrepositories.NewDeploymentRepository(kit.forgeStore)
 	kit.deployService = &updateFakeDeployService{callOrder: &kit.callOrder, forgeStore: kit.forgeStore, deploymentRepository: deploymentRepository, specService: kit.liveSpecService}
-	kit.versionService = &updateFakeVersionService{callOrder: &kit.callOrder, forgeStore: kit.forgeStore, promoteDecision: models.PromotionDecision{Allowed: true}}
-	kit.monitorService = &updateFakeMonitorService{callOrder: &kit.callOrder, report: updateTestMonitorReport(models.MonitorStatusOK)}
+	kit.versionService = &updateFakeVersionService{callOrder: &kit.callOrder, forgeStore: kit.forgeStore, promoteDecision: deploymodels.PromotionDecision{Allowed: true}}
+	kit.monitorService = &updateFakeMonitorService{callOrder: &kit.callOrder, report: updateTestMonitorReport(monitormodels.MonitorStatusOK)}
 	kit.liveProbe = &liveProbeFakeService{callOrder: &kit.callOrder, record: liveProbeTestPassedRecord()}
-	kit.prompter = &updateFakePrompter{answerValues: []string{models.ConfirmAnswerYes}}
+	kit.prompter = &updateFakePrompter{answerValues: []string{sharedmodels.ConfirmAnswerYes}}
 	kit.eventSink = &testutil.RecordingEventSink{}
 	logger := slog.New(slog.NewTextHandler(kit.logBuffer, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	kit.dependencies = UpdateDependencies{
@@ -1021,14 +1026,14 @@ func (kit *updateTestKit) service(t *testing.T) UpdateService {
 }
 
 // runUpdate runs `forge update "<change>"` with the kit's prompter.
-func (kit *updateTestKit) runUpdate(t *testing.T, request UpdateRequest) (models.UpdateResult, error) {
+func (kit *updateTestKit) runUpdate(t *testing.T, request UpdateRequest) (monitormodels.UpdateResult, error) {
 	t.Helper()
 
 	return kit.service(t).UpdateWithRequest(kit.ctx, request, kit.prompter)
 }
 
 // runUpdateToCanary runs the default update and stops the test unless it reached the canary.
-func (kit *updateTestKit) runUpdateToCanary(t *testing.T) models.UpdateResult {
+func (kit *updateTestKit) runUpdateToCanary(t *testing.T) monitormodels.UpdateResult {
 	t.Helper()
 
 	result, err := kit.runUpdate(t, UpdateRequest{Change: updateTestChange})
@@ -1061,7 +1066,7 @@ func (kit *updateTestKit) setDeployment(t *testing.T, status string, goodCanaryR
 }
 
 // saveRecord writes a record as updates/current/update.json through the real repository.
-func (kit *updateTestKit) saveRecord(t *testing.T, record *models.UpdateRecord) {
+func (kit *updateTestKit) saveRecord(t *testing.T, record *monitormodels.UpdateRecord) {
 	t.Helper()
 
 	if err := monitorrepositories.NewUpdateWorkspaceRepository(kit.forgeStore, kit.projectStore).SaveCurrentUpdate(record); err != nil {
@@ -1071,29 +1076,29 @@ func (kit *updateTestKit) saveRecord(t *testing.T, record *models.UpdateRecord) 
 }
 
 // seedRecordWithWorkspaces copies the live folders into both workspaces and saves a record with the given status.
-func (kit *updateTestKit) seedRecordWithWorkspaces(t *testing.T, status string) *models.UpdateRecord {
+func (kit *updateTestKit) seedRecordWithWorkspaces(t *testing.T, status string) *monitormodels.UpdateRecord {
 	t.Helper()
 
 	repository := monitorrepositories.NewUpdateWorkspaceRepository(kit.forgeStore, kit.projectStore)
 	nodeIDs := []string{"next_post", "draft", "guard", "approve", "publish", "record"}
-	baseline, err := repository.CopyLive(models.UpdateWorkspace{Name: "baseline", ForgeDirectory: "updates/current/baseline/project/.forge", ProjectDirectory: "updates/current/baseline/project"}, nodeIDs)
+	baseline, err := repository.CopyLive(monitormodels.UpdateWorkspace{Name: "baseline", ForgeDirectory: "updates/current/baseline/project/.forge", ProjectDirectory: "updates/current/baseline/project"}, nodeIDs)
 	if err != nil {
 		t.Fatalf("could not copy the baseline: %v", err)
 	}
-	candidate, err := repository.CopyLive(models.UpdateWorkspace{Name: "candidate", ForgeDirectory: "updates/current/candidate/project/.forge", ProjectDirectory: "updates/current/candidate/project"}, nodeIDs)
+	candidate, err := repository.CopyLive(monitormodels.UpdateWorkspace{Name: "candidate", ForgeDirectory: "updates/current/candidate/project/.forge", ProjectDirectory: "updates/current/candidate/project"}, nodeIDs)
 	if err != nil {
 		t.Fatalf("could not copy the candidate: %v", err)
 	}
-	record := &models.UpdateRecord{
-		SchemaVersion: models.CurrentUpdateRecordSchemaVersion,
+	record := &monitormodels.UpdateRecord{
+		SchemaVersion: monitormodels.CurrentUpdateRecordSchemaVersion,
 		UpdateID:      updateTestUpdateID,
 		Status:        status,
-		Mode:          models.UpdateModeChange,
+		Mode:          monitormodels.UpdateModeChange,
 		Change:        updateTestChange,
-		Trigger:       models.UpdateTrigger{Kind: models.VersionTriggerUserRequest},
+		Trigger:       monitormodels.UpdateTrigger{Kind: deploymodels.VersionTriggerUserRequest},
 		LiveVersion:   updateTestLiveVersion,
 		LiveSpecHash:  kit.liveSpecHash,
-		DeployTarget:  models.DeployTargetLocalCron,
+		DeployTarget:  deploymodels.DeployTargetLocalCron,
 		Baseline:      baseline,
 		Candidate:     candidate,
 		StartedAt:     testutil.FixedTime,
@@ -1112,14 +1117,14 @@ func (kit *updateTestKit) read(t *testing.T, filePath string) string {
 }
 
 // record decodes a saved record (current or history), or stops the test.
-func (kit *updateTestKit) record(t *testing.T, filePath string) models.UpdateRecord {
+func (kit *updateTestKit) record(t *testing.T, filePath string) monitormodels.UpdateRecord {
 	t.Helper()
 
 	text := kit.read(t, filePath)
 	if text == updateTestMissingFile {
 		t.Fatalf("expected %s to exist", filePath)
 	}
-	var record models.UpdateRecord
+	var record monitormodels.UpdateRecord
 	if err := json.Unmarshal([]byte(text), &record); err != nil {
 		t.Fatalf("could not decode %s: %v", filePath, err)
 	}
@@ -1131,7 +1136,7 @@ func (kit *updateTestKit) liveSnapshot(t *testing.T) map[string]string {
 	t.Helper()
 
 	snapshot := map[string]string{}
-	for _, filePath := range []string{models.DefaultSpecPath, "state.json", "intent.yaml", "deploy/deployment.json", "versions/live.json"} {
+	for _, filePath := range []string{designmodels.DefaultSpecPath, "state.json", "intent.yaml", "deploy/deployment.json", "versions/live.json"} {
 		snapshot["forge:"+filePath] = updateTestRead(t, kit.forgeStore, filePath)
 	}
 	for _, filePath := range []string{"forge.lock", "src/main.ts", "src/nodes/draft/index.ts", "src/nodes/publish/index.ts", "prompts/draft.md"} {
@@ -1183,7 +1188,7 @@ func (kit *updateTestKit) assertFailedHistory(t *testing.T, wantErrorCode string
 	t.Helper()
 
 	historyRecord := kit.record(t, updateTestHistoryPath)
-	if historyRecord.Status != models.UpdateStatusFailed {
+	if historyRecord.Status != monitormodels.UpdateStatusFailed {
 		t.Errorf("expected the history record failed, got %q", historyRecord.Status)
 	}
 	if wantErrorCode != "" && historyRecord.ErrorCode != wantErrorCode {
@@ -1195,26 +1200,26 @@ func (kit *updateTestKit) assertFailedHistory(t *testing.T, wantErrorCode string
 }
 
 // updateTestLiveLock is the live forge.lock: x, google-sheets and a pinned linkedin connector.
-func updateTestLiveLock() *models.ForgeLock {
-	return &models.ForgeLock{
-		SchemaVersion: models.CurrentForgeLockSchemaVersion,
-		Recipes:       []models.LockedItem{},
-		Connectors: []models.LockedItem{
+func updateTestLiveLock() *sharedmodels.ForgeLock {
+	return &sharedmodels.ForgeLock{
+		SchemaVersion: sharedmodels.CurrentForgeLockSchemaVersion,
+		Recipes:       []sharedmodels.LockedItem{},
+		Connectors: []sharedmodels.LockedItem{
 			{ID: "google-sheets", Version: "2.0", Hash: strings.Repeat("a", 64)},
 			{ID: "linkedin", Version: "1.2", Hash: strings.Repeat("b", 64)},
 			{ID: "x", Version: "1.0", Hash: strings.Repeat("c", 64)},
 		},
-		Prompts: []models.LockedItem{},
+		Prompts: []sharedmodels.LockedItem{},
 	}
 }
 
 // updateTestMonitorReport is a report whose five checks all have one status.
-func updateTestMonitorReport(status string) models.MonitorReport {
-	checks := []models.MonitorCheck{}
+func updateTestMonitorReport(status string) monitormodels.MonitorReport {
+	checks := []monitormodels.MonitorCheck{}
 	for _, name := range []string{"failure_rate", "latency", "llm_cost", "judge_drift", "silent_failure"} {
-		checks = append(checks, models.MonitorCheck{Name: name, Status: status, Message: name + " is " + status})
+		checks = append(checks, monitormodels.MonitorCheck{Name: name, Status: status, Message: name + " is " + status})
 	}
-	return models.MonitorReport{DeploymentStatus: models.DeploymentStatusCanary, Checks: checks, NewRegressionFixtures: []string{}, Notes: []string{}}
+	return monitormodels.MonitorReport{DeploymentStatus: deploymodels.DeploymentStatusCanary, Checks: checks, NewRegressionFixtures: []string{}, Notes: []string{}}
 }
 
 // updateTestSeedVersion writes versions/<version>/ with spec.yaml, forge.lock, a prompt and meta.json.
@@ -1227,21 +1232,21 @@ func updateTestSeedVersion(t *testing.T, kit *updateTestKit, version string, spe
 		"forge.lock":       "schema_version: 1\nrecipes: []\nconnectors: []\nprompts: []\n",
 		"prompts/draft.md": "stored draft prompt of " + version,
 	}
-	records := []models.VersionFileRecord{}
+	records := []deploymodels.VersionFileRecord{}
 	for filePath, content := range files {
 		if err := versionRepository.WriteVersionFile(version, filePath, []byte(content)); err != nil {
 			t.Fatalf("could not write %s of %s: %v", filePath, version, err)
 		}
-		records = append(records, models.VersionFileRecord{Path: filePath, SHA256: strings.Repeat("0", 64)})
+		records = append(records, deploymodels.VersionFileRecord{Path: filePath, SHA256: strings.Repeat("0", 64)})
 	}
 	sort.Slice(records, func(left, right int) bool { return records[left].Path < records[right].Path })
-	meta := &models.WorkflowVersionMeta{
-		SchemaVersion: models.CurrentVersionStoreSchemaVersion,
+	meta := &deploymodels.WorkflowVersionMeta{
+		SchemaVersion: deploymodels.CurrentVersionStoreSchemaVersion,
 		Version:       version,
-		Bump:          models.WorkflowVersionBumpInitial,
-		Trigger:       models.VersionTrigger{Kind: models.VersionTriggerInitial},
+		Bump:          deploymodels.WorkflowVersionBumpInitial,
+		Trigger:       deploymodels.VersionTrigger{Kind: deploymodels.VersionTriggerInitial},
 		SpecHash:      specHash,
-		Verdict:       models.VerdictPass,
+		Verdict:       verifymodels.VerdictPass,
 		Files:         records,
 		CreatedAt:     testutil.FixedTime.Add(-96 * time.Hour),
 	}
@@ -1254,7 +1259,7 @@ func updateTestSeedVersion(t *testing.T, kit *updateTestKit, version string, spe
 func updateTestSetLivePointer(t *testing.T, kit *updateTestKit, version string) {
 	t.Helper()
 
-	pointer := &models.LiveVersionPointer{SchemaVersion: models.CurrentVersionStoreSchemaVersion, LiveVersion: version, UpdatedAt: testutil.FixedTime.Add(-48 * time.Hour), Changes: []models.LiveVersionChange{}}
+	pointer := &deploymodels.LiveVersionPointer{SchemaVersion: deploymodels.CurrentVersionStoreSchemaVersion, LiveVersion: version, UpdatedAt: testutil.FixedTime.Add(-48 * time.Hour), Changes: []deploymodels.LiveVersionChange{}}
 	if err := deployrepositories.NewVersionRepository(kit.forgeStore, kit.projectStore).SaveLivePointer(pointer); err != nil {
 		t.Fatalf("could not save live.json: %v", err)
 	}
@@ -1265,9 +1270,9 @@ func updateTestSpecHashOfText(t *testing.T, specText string) string {
 	t.Helper()
 
 	store := storage.NewMemoryFileStore()
-	updateTestWrite(t, store, models.DefaultSpecPath, specText)
+	updateTestWrite(t, store, designmodels.DefaultSpecPath, specText)
 	specService := design.NewSpecService(designrepositories.NewSpecRepository(store), testutil.DiscardLogger())
-	spec, err := specService.GetSpec(models.DefaultSpecPath)
+	spec, err := specService.GetSpec(designmodels.DefaultSpecPath)
 	if err != nil {
 		t.Fatalf("could not load the spec: %v", err)
 	}
@@ -1279,7 +1284,7 @@ func updateTestSpecHashOfText(t *testing.T, specText string) string {
 }
 
 // updateTestSpecHash hashes an in-memory spec with the real S05 service.
-func updateTestSpecHash(t *testing.T, spec *models.WorkflowSpec) string {
+func updateTestSpecHash(t *testing.T, spec *designmodels.WorkflowSpec) string {
 	t.Helper()
 
 	specHash, err := design.NewSpecService(designrepositories.NewSpecRepository(storage.NewMemoryFileStore()), testutil.DiscardLogger()).SpecHash(spec)
@@ -1290,25 +1295,25 @@ func updateTestSpecHash(t *testing.T, spec *models.WorkflowSpec) string {
 }
 
 // updateTestLiveSpec is the live x-posting spec (S05 test data).
-func updateTestLiveSpec(t *testing.T) *models.WorkflowSpec {
+func updateTestLiveSpec(t *testing.T) *designmodels.WorkflowSpec {
 	t.Helper()
 
 	return loadTestdataSpec(t, updateTestLiveSpecFile)
 }
 
 // updateTestCandidateSpec is the PRD §8.2 change: draft prompt @4 and a LinkedIn publish node.
-func updateTestCandidateSpec(t *testing.T) *models.WorkflowSpec {
+func updateTestCandidateSpec(t *testing.T) *designmodels.WorkflowSpec {
 	t.Helper()
 
 	return loadTestdataSpec(t, updateTestCandidateSpecFile)
 }
 
 // updateTestSpecWithoutNode is the live spec with one leaf node and its edges removed.
-func updateTestSpecWithoutNode(t *testing.T, removedNodeID string) *models.WorkflowSpec {
+func updateTestSpecWithoutNode(t *testing.T, removedNodeID string) *designmodels.WorkflowSpec {
 	t.Helper()
 
 	spec := updateTestLiveSpec(t)
-	keptNodes := []models.SpecNode{}
+	keptNodes := []designmodels.SpecNode{}
 	for _, node := range spec.Nodes {
 		if node.ID != removedNodeID {
 			keptNodes = append(keptNodes, node)
@@ -1326,7 +1331,7 @@ func updateTestSpecWithoutNode(t *testing.T, removedNodeID string) *models.Workf
 }
 
 // updateTestProposalJSON is the architect's structured output for a spec.
-func updateTestProposalJSON(t *testing.T, spec *models.WorkflowSpec) string {
+func updateTestProposalJSON(t *testing.T, spec *designmodels.WorkflowSpec) string {
 	t.Helper()
 
 	specJSON, err := json.Marshal(spec)
@@ -1411,15 +1416,15 @@ func (kit *updateTestKit) rawService(t *testing.T) UpdateService {
 }
 
 // replaceLiveSpec makes a spec the deployed live v1.2.0: spec.yaml, the deployment hash and meta.json all agree.
-func (kit *updateTestKit) replaceLiveSpec(t *testing.T, spec *models.WorkflowSpec) {
+func (kit *updateTestKit) replaceLiveSpec(t *testing.T, spec *designmodels.WorkflowSpec) {
 	t.Helper()
 
-	if err := designrepositories.NewSpecRepository(kit.forgeStore).SaveSpec(models.DefaultSpecPath, spec); err != nil {
+	if err := designrepositories.NewSpecRepository(kit.forgeStore).SaveSpec(designmodels.DefaultSpecPath, spec); err != nil {
 		t.Fatalf("could not save the live spec: %v", err)
 	}
-	kit.liveSpecText = kit.read(t, models.DefaultSpecPath)
+	kit.liveSpecText = kit.read(t, designmodels.DefaultSpecPath)
 	kit.liveSpecHash = updateTestSpecHash(t, spec)
-	if err := deployrepositories.NewDeploymentRepository(kit.forgeStore).SaveDeployment(updateTestDeployment(models.DeploymentStatusLive, kit.liveSpecHash)); err != nil {
+	if err := deployrepositories.NewDeploymentRepository(kit.forgeStore).SaveDeployment(updateTestDeployment(deploymodels.DeploymentStatusLive, kit.liveSpecHash)); err != nil {
 		t.Fatalf("could not save the deployment: %v", err)
 	}
 	updateTestSeedVersion(t, kit, updateTestLiveVersion, kit.liveSpecText, kit.liveSpecHash)
@@ -1445,7 +1450,7 @@ func (kit *updateTestKit) seedRolledBackVersion(t *testing.T, metaSpecHash strin
 }
 
 // finalRecord returns the archived record when there is one, else the current record.
-func (kit *updateTestKit) finalRecord(t *testing.T) models.UpdateRecord {
+func (kit *updateTestKit) finalRecord(t *testing.T) monitormodels.UpdateRecord {
 	t.Helper()
 
 	if kit.read(t, updateTestHistoryPath) != updateTestMissingFile {
@@ -1476,7 +1481,7 @@ const updateTestRolledBackVersion = "v1.1.0"
 func updateTestSaveFixture(t *testing.T, kit *updateTestKit, runID string, failedNode string) {
 	t.Helper()
 
-	fixture := &models.RegressionFixture{
+	fixture := &monitormodels.RegressionFixture{
 		SchemaVersion: 1,
 		RunID:         runID,
 		SpecHash:      kit.liveSpecHash,
@@ -1484,7 +1489,7 @@ func updateTestSaveFixture(t *testing.T, kit *updateTestKit, runID string, faile
 		FailedNode:    failedNode,
 		StartedAt:     testutil.FixedTime.Add(-24 * time.Hour),
 		CapturedAt:    testutil.FixedTime.Add(-23 * time.Hour),
-		Spans:         []models.RegressionSpan{},
+		Spans:         []monitormodels.RegressionSpan{},
 	}
 	if _, err := monitorrepositories.NewRegressionFixtureRepository(kit.forgeStore).SaveRegressionFixture(fixture); err != nil {
 		t.Fatalf("could not save the regression fixture %s: %v", runID, err)
@@ -1493,7 +1498,7 @@ func updateTestSaveFixture(t *testing.T, kit *updateTestKit, runID string, faile
 }
 
 // updateTestLockWith is the live lock with one connector's version and hash replaced.
-func updateTestLockWith(connectorID string, version string, hash string) *models.ForgeLock {
+func updateTestLockWith(connectorID string, version string, hash string) *sharedmodels.ForgeLock {
 	lock := updateTestLiveLock()
 	for index := range lock.Connectors {
 		if lock.Connectors[index].ID == connectorID {

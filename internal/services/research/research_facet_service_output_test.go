@@ -7,18 +7,18 @@ import (
 	"testing"
 
 	"harness_cli/internal/assets"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/researchmodels"
 )
 
 // researchFacetObjectives is the §4.6 objective of every facet, word for word from PRD §9.1.
 func researchFacetObjectives() map[string]string {
 	return map[string]string{
-		models.ClaimFacetBestPractice: "How experts run this process by hand: cadence, sequencing, personalization depth, follow-up timing.",
-		models.ClaimFacetPlatform:     "API availability and tier, rate limits, auth model, content limits, and terms on automation.",
-		models.ClaimFacetLegal:        "Anti-spam law, consent, privacy and PII, and disclosure rules for automated content.",
-		models.ClaimFacetFailureModes: "What goes wrong in practice: bans, spam folders, duplicates, stale data, token expiry.",
-		models.ClaimFacetPriorArt:     "Existing templates (n8n, Zapier) and open-source projects that do this.",
-		models.ClaimFacetBenchmarks:   "What \"good\" means numerically, such as reply rates or engagement norms, to calibrate expectations.",
+		researchmodels.ClaimFacetBestPractice: "How experts run this process by hand: cadence, sequencing, personalization depth, follow-up timing.",
+		researchmodels.ClaimFacetPlatform:     "API availability and tier, rate limits, auth model, content limits, and terms on automation.",
+		researchmodels.ClaimFacetLegal:        "Anti-spam law, consent, privacy and PII, and disclosure rules for automated content.",
+		researchmodels.ClaimFacetFailureModes: "What goes wrong in practice: bans, spam folders, duplicates, stale data, token expiry.",
+		researchmodels.ClaimFacetPriorArt:     "Existing templates (n8n, Zapier) and open-source projects that do this.",
+		researchmodels.ClaimFacetBenchmarks:   "What \"good\" means numerically, such as reply rates or engagement norms, to calibrate expectations.",
 	}
 }
 
@@ -156,7 +156,7 @@ func TestFacetOutputRulesRejectBadOutput(t *testing.T) {
 	longURL := "https://example.com/" + strings.Repeat("a", 1981)
 	exactURL := "https://example.com/" + strings.Repeat("a", 1980)
 	elevenTags := []string{"a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k"}
-	validLegal := researchFacetValidOutput(models.ClaimFacetLegal, 2)
+	validLegal := researchFacetValidOutput(researchmodels.ClaimFacetLegal, 2)
 	testCases := []struct {
 		name               string
 		mutate             func(output *facetTestOutput) // applied to a valid legal answer with two claims
@@ -164,13 +164,13 @@ func TestFacetOutputRulesRejectBadOutput(t *testing.T) {
 		expectedReasonPath string                        // "" with rejected=true means any reason
 		rejected           bool
 	}{
-		{name: "facet of another facet", mutate: func(output *facetTestOutput) { output.Facet = models.ClaimFacetPlatform }, expectedReasonPath: "facet: expected legal, got platform", rejected: true},
+		{name: "facet of another facet", mutate: func(output *facetTestOutput) { output.Facet = researchmodels.ClaimFacetPlatform }, expectedReasonPath: "facet: expected legal, got platform", rejected: true},
 		{name: "facet error wins over later rules", mutate: func(output *facetTestOutput) {
-			output.Facet = models.ClaimFacetPlatform
-			output.Claims = researchFacetTestOutput(models.ClaimFacetLegal, 21).Claims
+			output.Facet = researchmodels.ClaimFacetPlatform
+			output.Claims = researchFacetTestOutput(researchmodels.ClaimFacetLegal, 21).Claims
 		}, expectedReasonPath: "facet: expected legal, got platform", rejected: true},
 		{name: "21 claims", mutate: func(output *facetTestOutput) {
-			output.Claims = researchFacetTestOutput(models.ClaimFacetLegal, 21).Claims
+			output.Claims = researchFacetTestOutput(researchmodels.ClaimFacetLegal, 21).Claims
 		}, expectedReasonPath: "claims: ", rejected: true},
 		{name: "claims null", mutate: func(output *facetTestOutput) { output.Claims = nil }, expectedReasonPath: "claims: ", rejected: true},
 		{name: "claims missing", rawOutput: `{"facet":"legal"}`, expectedReasonPath: "claims: ", rejected: true},
@@ -208,7 +208,7 @@ func TestFacetOutputRulesRejectBadOutput(t *testing.T) {
 		{name: "an empty object", rawOutput: `{}`, expectedReasonPath: "facet: ", rejected: true},
 		{name: "zero claims is valid", mutate: func(output *facetTestOutput) { output.Claims = []facetTestClaim{} }},
 		{name: "20 claims is valid", mutate: func(output *facetTestOutput) {
-			output.Claims = researchFacetTestOutput(models.ClaimFacetLegal, 20).Claims
+			output.Claims = researchFacetTestOutput(researchmodels.ClaimFacetLegal, 20).Claims
 		}},
 		{name: "500 unicode letters are counted as runes", mutate: func(output *facetTestOutput) { output.Claims[0].Claim = strings.Repeat("é", 500) }},
 		{name: "quote of 1000 runes is valid", mutate: func(output *facetTestOutput) { output.Claims[0].Sources[0].Quote = strings.Repeat("é", 1000) }},
@@ -234,25 +234,25 @@ func TestFacetOutputRulesRejectBadOutput(t *testing.T) {
 			fixture := newResearchFacetTestFixture()
 			answer := testCase.rawOutput
 			if answer == "" {
-				output := researchFacetTestOutput(models.ClaimFacetLegal, 2)
+				output := researchFacetTestOutput(researchmodels.ClaimFacetLegal, 2)
 				testCase.mutate(&output)
 				answer = researchFacetMarshalOutput(output)
 			}
-			fixture.core.answers[models.ClaimFacetLegal] = facetFakeAnswer{structuredOutput: answer}
+			fixture.core.answers[researchmodels.ClaimFacetLegal] = facetFakeAnswer{structuredOutput: answer}
 
 			_, err := fixture.runFacets()
 
 			progress := researchFacetRequireProgress(t, fixture.memoryStore)
-			legalRecord := researchFacetRecord(t, progress, models.ClaimFacetLegal)
+			legalRecord := researchFacetRecord(t, progress, researchmodels.ClaimFacetLegal)
 			if !testCase.rejected {
 				if err != nil {
 					t.Fatalf("expected the answer to be accepted, got %v (legal record %+v)", err, legalRecord)
 				}
-				researchFacetRequireStatus(t, progress, models.ClaimFacetLegal, models.FacetStatusAppended)
+				researchFacetRequireStatus(t, progress, researchmodels.ClaimFacetLegal, researchmodels.FacetStatusAppended)
 				return
 			}
-			_ = researchFacetRequireFacetsFailed(t, err, []string{models.ClaimFacetLegal})
-			if legalRecord.Status != models.FacetStatusFailed || legalRecord.FailureCode != "invalid_output" {
+			_ = researchFacetRequireFacetsFailed(t, err, []string{researchmodels.ClaimFacetLegal})
+			if legalRecord.Status != researchmodels.FacetStatusFailed || legalRecord.FailureCode != "invalid_output" {
 				t.Fatalf("expected legal failed with invalid_output, got %+v", legalRecord)
 			}
 			if strings.TrimSpace(legalRecord.FailureReason) == "" {
@@ -261,7 +261,7 @@ func TestFacetOutputRulesRejectBadOutput(t *testing.T) {
 			if testCase.expectedReasonPath != "" && !strings.HasPrefix(legalRecord.FailureReason, testCase.expectedReasonPath) {
 				t.Errorf("expected reason starting %q, got %q", testCase.expectedReasonPath, legalRecord.FailureReason)
 			}
-			researchFacetRequireStatus(t, progress, models.ClaimFacetPlatform, models.FacetStatusStaged)
+			researchFacetRequireStatus(t, progress, researchmodels.ClaimFacetPlatform, researchmodels.FacetStatusStaged)
 		})
 	}
 }

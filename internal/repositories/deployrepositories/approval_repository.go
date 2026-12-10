@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"harness_cli/internal/apperrors/deployerrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/deploymodels"
 	"harness_cli/internal/storage"
 )
 
@@ -22,15 +22,15 @@ const (
 
 // knownApprovalStatuses lists every status an approval entry may have.
 var knownApprovalStatuses = []string{
-	models.ApprovalStatusPending, models.ApprovalStatusApproved, models.ApprovalStatusRejected, models.ApprovalStatusTimedOut,
+	deploymodels.ApprovalStatusPending, deploymodels.ApprovalStatusApproved, deploymodels.ApprovalStatusRejected, deploymodels.ApprovalStatusTimedOut,
 }
 
 // ApprovalRepository loads and saves approvals/<run-id>.json.
 type ApprovalRepository interface {
 	// FindApprovalFile returns an fs.ErrNotExist error when the run asked for no approval.
-	FindApprovalFile(runID string) (*models.ApprovalFile, error)
+	FindApprovalFile(runID string) (*deploymodels.ApprovalFile, error)
 	// SaveApprovalFile writes the file atomically with the entries sorted by node_id.
-	SaveApprovalFile(file *models.ApprovalFile) error
+	SaveApprovalFile(file *deploymodels.ApprovalFile) error
 	// ListApprovalRunIDs returns the run ids of every *.json file in approvals/, sorted.
 	ListApprovalRunIDs() ([]string, error)
 }
@@ -45,16 +45,16 @@ func NewApprovalRepository(fileStore storage.FileStore) ApprovalRepository {
 }
 
 // FindApprovalFile reads one approval file. A file Forge cannot trust is ErrDeployFileCorrupt naming it.
-func (repository *approvalRepository) FindApprovalFile(runID string) (*models.ApprovalFile, error) {
+func (repository *approvalRepository) FindApprovalFile(runID string) (*deploymodels.ApprovalFile, error) {
 	filePath := approvalFilePath(runID)
 	data, err := repository.fileStore.ReadFile(filePath)
 	if err != nil {
 		return nil, err
 	}
-	if err := checkDeployFileVersion(data, filePath, 0, models.CurrentApprovalFileSchemaVersion); err != nil {
+	if err := checkDeployFileVersion(data, filePath, 0, deploymodels.CurrentApprovalFileSchemaVersion); err != nil {
 		return nil, err
 	}
-	var approvalFile models.ApprovalFile
+	var approvalFile deploymodels.ApprovalFile
 	if err := json.Unmarshal(data, &approvalFile); err != nil {
 		return nil, deployerrors.NewErrDeployFileCorrupt(filePath, 0, err.Error())
 	}
@@ -65,9 +65,9 @@ func (repository *approvalRepository) FindApprovalFile(runID string) (*models.Ap
 }
 
 // SaveApprovalFile writes the file with the entries sorted by node_id. Only the known S27 v1 fields are written.
-func (repository *approvalRepository) SaveApprovalFile(file *models.ApprovalFile) error {
+func (repository *approvalRepository) SaveApprovalFile(file *deploymodels.ApprovalFile) error {
 	fileToSave := *file
-	fileToSave.Entries = append([]models.ApprovalEntry{}, file.Entries...)
+	fileToSave.Entries = append([]deploymodels.ApprovalEntry{}, file.Entries...)
 	sort.Slice(fileToSave.Entries, func(first, second int) bool {
 		return fileToSave.Entries[first].NodeID < fileToSave.Entries[second].NodeID
 	})
@@ -103,7 +103,7 @@ func (repository *approvalRepository) ListApprovalRunIDs() ([]string, error) {
 
 // findApprovalFileProblem returns why an approval file cannot be trusted, or "" when it can: its run_id must be its
 // file name, each node may appear once, each status must be known and each time must parse.
-func findApprovalFileProblem(approvalFile *models.ApprovalFile, runID string) string {
+func findApprovalFileProblem(approvalFile *deploymodels.ApprovalFile, runID string) string {
 	if approvalFile.RunID != runID {
 		return fmt.Sprintf("run_id %q does not match the file name", approvalFile.RunID)
 	}
@@ -121,7 +121,7 @@ func findApprovalFileProblem(approvalFile *models.ApprovalFile, runID string) st
 }
 
 // findApprovalEntryProblem returns why one entry cannot be trusted, or "" when it can.
-func findApprovalEntryProblem(entry models.ApprovalEntry) string {
+func findApprovalEntryProblem(entry deploymodels.ApprovalEntry) string {
 	if !isKnownApprovalStatus(entry.Status) {
 		return fmt.Sprintf("node %q has the unknown status %q", entry.NodeID, entry.Status)
 	}

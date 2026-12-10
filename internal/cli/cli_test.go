@@ -21,7 +21,12 @@ import (
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/cli/sharedcommands"
 	"harness_cli/internal/config"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/benchmodels"
+	"harness_cli/internal/models/deploymodels"
+	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/models/intakemodels"
+	"harness_cli/internal/models/monitormodels"
+	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/repositories/designrepositories"
 	"harness_cli/internal/repositories/intakerepositories"
 	"harness_cli/internal/repositories/monitorrepositories"
@@ -890,10 +895,10 @@ func TestNewAppWithABadDeployerUsesAStandInDeployService(t *testing.T) {
 		t.Fatal("expected a stand-in deploy service")
 	}
 	ctx := context.Background()
-	_, deployError := application.DeployService.Deploy(ctx, models.DeployTargetLocalCron)
+	_, deployError := application.DeployService.Deploy(ctx, deploymodels.DeployTargetLocalCron)
 	_, undeployError := application.DeployService.Undeploy(ctx)
 	_, startError := application.DeployService.StartRun(ctx, false)
-	_, decideError := application.DeployService.DecideRun(ctx, models.ApprovalDecision{})
+	_, decideError := application.DeployService.DecideRun(ctx, deploymodels.ApprovalDecision{})
 	for name, methodError := range map[string]error{"Deploy": deployError, "Undeploy": undeployError, "StartRun": startError, "DecideRun": decideError} {
 		var invalidInput *sharederrors.ErrInvalidInput
 		if !errors.As(methodError, &invalidInput) || !strings.Contains(methodError.Error(), "FORGE_DEPLOYER") {
@@ -1028,7 +1033,7 @@ func waveSevenNewAppWithBuiltReadOnlyProject(t *testing.T) (*app.App, storage.Fi
 	if err != nil {
 		t.Fatalf("could not hash the intent: %v", err)
 	}
-	intent.Signature = &models.IntentSignature{SignedBy: "user", SignedAt: time.Now().UTC(), ContentHash: contentHash}
+	intent.Signature = &intakemodels.IntentSignature{SignedBy: "user", SignedAt: time.Now().UTC(), ContentHash: contentHash}
 	if err := intentRepository.SaveIntent(intent); err != nil {
 		t.Fatalf("could not save the intent: %v", err)
 	}
@@ -1038,8 +1043,8 @@ func waveSevenNewAppWithBuiltReadOnlyProject(t *testing.T) (*app.App, storage.Fi
 		t.Fatalf("could not init the project: %v", err)
 	}
 	phaseService := shared.NewPhaseService(projectRepository, sharedrepositories.NewAuditRepository(forgeFileStore), testutil.DiscardLogger(), time.Now)
-	for _, phaseGate := range models.PipelinePhases() {
-		if phaseGate.Phase == models.PhaseVerify {
+	for _, phaseGate := range sharedmodels.PipelinePhases() {
+		if phaseGate.Phase == sharedmodels.PhaseVerify {
 			break
 		}
 		waveSevenPassPhase(t, phaseService, phaseGate)
@@ -1058,13 +1063,13 @@ func waveSevenNewAppWithBuiltReadOnlyProject(t *testing.T) (*app.App, storage.Fi
 }
 
 // waveSevenPassPhase starts a phase, approves its gate as the user and completes it.
-func waveSevenPassPhase(t *testing.T, phaseService shared.PhaseService, phaseGate models.PhaseGate) {
+func waveSevenPassPhase(t *testing.T, phaseService shared.PhaseService, phaseGate sharedmodels.PhaseGate) {
 	t.Helper()
 
 	if err := phaseService.StartPhase(phaseGate.Phase); err != nil {
 		t.Fatalf("could not start %s: %v", phaseGate.Phase, err)
 	}
-	gate := models.GateRecord{Gate: phaseGate.Gate, Decision: models.GateDecisionApproved, DecidedBy: models.GateDeciderUser, DecidedAt: time.Now().UTC()}
+	gate := sharedmodels.GateRecord{Gate: phaseGate.Gate, Decision: sharedmodels.GateDecisionApproved, DecidedBy: sharedmodels.GateDeciderUser, DecidedAt: time.Now().UTC()}
 	if err := phaseService.RecordGate(gate); err != nil {
 		t.Fatalf("could not record gate %s: %v", phaseGate.Gate, err)
 	}
@@ -1192,7 +1197,7 @@ func TestAppBuildsWithABadSidecarSettingAndNoAgentEvalRunner(t *testing.T) {
 }
 
 // waveEightCandidateWorkspace is the S63 candidate workspace of the update named "candidate".
-var waveEightCandidateWorkspace = models.UpdateWorkspace{
+var waveEightCandidateWorkspace = monitormodels.UpdateWorkspace{
 	Name:             "candidate",
 	ForgeDirectory:   "updates/current/candidate/project/.forge",
 	ProjectDirectory: "updates/current/candidate/project",
@@ -1248,7 +1253,7 @@ func waveEightRequireWorkspaceRefused(t *testing.T, err error) {
 }
 
 // waveEightSeedCandidateProject writes the x-posting spec and a fresh project state into the workspace folders.
-func waveEightSeedCandidateProject(t *testing.T, forgeDirectory string, workspace models.UpdateWorkspace) {
+func waveEightSeedCandidateProject(t *testing.T, forgeDirectory string, workspace monitormodels.UpdateWorkspace) {
 	t.Helper()
 
 	candidateForgeStore := storage.NewLocalFileStore(filepath.Join(forgeDirectory, workspace.ForgeDirectory))
@@ -1323,7 +1328,7 @@ func TestCandidateFactoryOpensServicesOnTheWorkspaceFolders(t *testing.T) {
 	if _, err := liveSpecRepository.FindSpec("spec.yaml"); !errors.Is(err, fs.ErrNotExist) {
 		t.Errorf("expected the live store to hold no spec, got %v", err)
 	}
-	if err := candidate.PhaseService.StartPhase(models.PhaseIntake); err != nil {
+	if err := candidate.PhaseService.StartPhase(sharedmodels.PhaseIntake); err != nil {
 		t.Fatalf("could not start a phase through the candidate: %v", err)
 	}
 	candidateForgeStore := storage.NewLocalFileStore(filepath.Join(forgeDirectory, waveEightCandidateWorkspace.ForgeDirectory))
@@ -1331,7 +1336,7 @@ func TestCandidateFactoryOpensServicesOnTheWorkspaceFolders(t *testing.T) {
 	if err != nil {
 		t.Fatalf("could not read the candidate state: %v", err)
 	}
-	startedAt := state.Phases[models.PhaseIntake].StartedAt
+	startedAt := state.Phases[sharedmodels.PhaseIntake].StartedAt
 	if startedAt == nil || !startedAt.Equal(testutil.FixedTime) {
 		t.Errorf("expected the fixed clock time %v in the candidate state, got %v", testutil.FixedTime, startedAt)
 	}
@@ -1486,7 +1491,7 @@ func TestCandidateFactoryRefusesFoldersThatCleanToTheForgeDirectoryItself(t *tes
 
 	for _, rootFolder := range []string{".", "x/..", "./", "updates/.."} {
 		t.Run(rootFolder, func(t *testing.T) {
-			workspace := models.UpdateWorkspace{Name: "candidate", ForgeDirectory: rootFolder, ProjectDirectory: "updates/current/candidate/project"}
+			workspace := monitormodels.UpdateWorkspace{Name: "candidate", ForgeDirectory: rootFolder, ProjectDirectory: "updates/current/candidate/project"}
 
 			_, err := application.CandidateServicesFactory.OpenWorkspace(workspace, testutil.FixedClock())
 
@@ -1502,7 +1507,7 @@ func TestCandidateFactoryRefusesFoldersThatCleanToTheForgeDirectoryItself(t *tes
 // S68 T22 (E14): workspace folders with spaces and non-ASCII letters open, and the candidate writes inside them.
 func TestCandidateFactoryOpensWorkspaceFoldersWithSpacesAndUnicode(t *testing.T) {
 	application, _, forgeDirectory := waveEightNewLiveApp(t)
-	workspace := models.UpdateWorkspace{
+	workspace := monitormodels.UpdateWorkspace{
 		Name:             "candidate",
 		ForgeDirectory:   "updates/current/my candidate/projet été/.forge",
 		ProjectDirectory: "updates/current/my candidate/projet été",
@@ -1517,7 +1522,7 @@ func TestCandidateFactoryOpensWorkspaceFoldersWithSpacesAndUnicode(t *testing.T)
 	if _, err := candidate.SpecRepository.FindSpec("spec.yaml"); err != nil {
 		t.Errorf("expected the candidate spec, got %v", err)
 	}
-	if err := candidate.PhaseService.StartPhase(models.PhaseIntake); err != nil {
+	if err := candidate.PhaseService.StartPhase(sharedmodels.PhaseIntake); err != nil {
 		t.Errorf("expected the candidate phase service to work, got %v", err)
 	}
 }
@@ -1585,7 +1590,7 @@ func TestCandidateFactoryUsesTheGivenClockInAnyTimeZone(t *testing.T) {
 		t.Fatalf("expected no error, got %v", err)
 	}
 
-	if err := candidate.PhaseService.StartPhase(models.PhaseIntake); err != nil {
+	if err := candidate.PhaseService.StartPhase(sharedmodels.PhaseIntake); err != nil {
 		t.Fatalf("could not start a phase: %v", err)
 	}
 
@@ -1594,7 +1599,7 @@ func TestCandidateFactoryUsesTheGivenClockInAnyTimeZone(t *testing.T) {
 	if err != nil {
 		t.Fatalf("could not read the candidate state: %v", err)
 	}
-	startedAt := state.Phases[models.PhaseIntake].StartedAt
+	startedAt := state.Phases[sharedmodels.PhaseIntake].StartedAt
 	if startedAt == nil || !startedAt.Equal(clockTime) {
 		t.Errorf("expected the instant %v in the candidate state, got %v", clockTime, startedAt)
 	}
@@ -1609,7 +1614,7 @@ func TestDeployWrapperDoesNotBlockAProjectWithoutClaims(t *testing.T) {
 		t.Fatalf("could not init: %s", result.errorOutput)
 	}
 
-	_, deployError := application.DeployService.Deploy(context.Background(), models.DeployTargetLocalCron)
+	_, deployError := application.DeployService.Deploy(context.Background(), deploymodels.DeployTargetLocalCron)
 
 	var blocked *monitorerrors.ErrClaimsBlockDeploy
 	if errors.As(deployError, &blocked) {
@@ -1864,10 +1869,10 @@ func TestNewAppWithDependenciesBuildsEveryWaveTwelveService(t *testing.T) {
 		application.FailureNotificationQueryService == nil || application.FailureNotificationService == nil {
 		t.Errorf("a wave 12 service is nil: %+v", application)
 	}
-	if len(application.AblatedPipelineServices) != len(models.Ablations) {
-		t.Fatalf("expected %d ablated pipelines, got %d", len(models.Ablations), len(application.AblatedPipelineServices))
+	if len(application.AblatedPipelineServices) != len(benchmodels.Ablations) {
+		t.Fatalf("expected %d ablated pipelines, got %d", len(benchmodels.Ablations), len(application.AblatedPipelineServices))
 	}
-	for _, ablation := range models.Ablations {
+	for _, ablation := range benchmodels.Ablations {
 		if application.AblatedPipelineServices[ablation.Name] == nil {
 			t.Errorf("no ablated pipeline for %q", ablation.Name)
 		}
@@ -1910,8 +1915,8 @@ func TestLintBeforeBuildIsUnchangedAndNoResearchLintWarnsOnlyOnRuleL006(t *testi
 }
 
 // waveTwelveFindingsOfRule returns the findings of one rule id.
-func waveTwelveFindingsOfRule(report models.LintReport, ruleID string) []models.LintFinding {
-	found := []models.LintFinding{}
+func waveTwelveFindingsOfRule(report designmodels.LintReport, ruleID string) []designmodels.LintFinding {
+	found := []designmodels.LintFinding{}
 	for _, finding := range report.Findings {
 		if finding.RuleID == ruleID {
 			found = append(found, finding)
@@ -1939,17 +1944,17 @@ func waveTwelveSeedAblatedVerifyApproval(t *testing.T, forgeFileStore storage.Fi
 
 	phaseService := shared.NewPhaseService(sharedrepositories.NewProjectRepository(forgeFileStore),
 		sharedrepositories.NewAuditRepository(forgeFileStore), testutil.DiscardLogger(), time.Now)
-	if err := phaseService.StartPhase(models.PhaseVerify); err != nil {
+	if err := phaseService.StartPhase(sharedmodels.PhaseVerify); err != nil {
 		t.Fatalf("could not start verify: %v", err)
 	}
 	for _, note := range notes {
-		gate := models.GateRecord{Gate: models.GateVerifyThresholds, Decision: models.GateDecisionApproved,
-			DecidedBy: models.GateDeciderVerifier, DecidedAt: time.Now().UTC(), Note: note}
+		gate := sharedmodels.GateRecord{Gate: sharedmodels.GateVerifyThresholds, Decision: sharedmodels.GateDecisionApproved,
+			DecidedBy: sharedmodels.GateDeciderVerifier, DecidedAt: time.Now().UTC(), Note: note}
 		if err := phaseService.RecordGate(gate); err != nil {
 			t.Fatalf("could not record the verify gate: %v", err)
 		}
 	}
-	if err := phaseService.CompletePhase(models.PhaseVerify); err != nil {
+	if err := phaseService.CompletePhase(sharedmodels.PhaseVerify); err != nil {
 		t.Fatalf("could not complete verify: %v", err)
 	}
 }
@@ -2084,8 +2089,8 @@ func TestRunsAndMonitorShowAnUnseenNotificationOnce(t *testing.T) {
 	if err != nil {
 		t.Fatalf("could not build the test app: %v", err)
 	}
-	notification := models.Notification{SchemaVersion: models.CurrentNotificationSchemaVersion, Key: "auth_error:run-1",
-		Event: models.NotificationEventAuthError, Channel: "email", Delivery: models.NotificationDeliveryLocalFile,
+	notification := monitormodels.Notification{SchemaVersion: monitormodels.CurrentNotificationSchemaVersion, Key: "auth_error:run-1",
+		Event: monitormodels.NotificationEventAuthError, Channel: "email", Delivery: monitormodels.NotificationDeliveryLocalFile,
 		RunID: "run-1", At: testutil.FixedTime, Message: "credentials stopped working in run-1 (unauthorized)"}
 	if err := monitorrepositories.NewNotificationRepository(forgeFileStore).AppendNotification(notification); err != nil {
 		t.Fatalf("could not append the notification: %v", err)

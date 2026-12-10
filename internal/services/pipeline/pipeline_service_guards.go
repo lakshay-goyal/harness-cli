@@ -4,7 +4,8 @@ import (
 	"harness_cli/internal/adapters"
 	"harness_cli/internal/apperrors/pipelineerrors"
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/pipelinemodels"
+	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/services/shared"
 	"harness_cli/internal/validators"
 )
@@ -23,7 +24,7 @@ const (
 
 // guardPipelineRequest checks the shape of a pipeline run before anything is written (R01).
 // The checks run in a fixed order: mode, goal, stop_after, prompter, sink.
-func guardPipelineRequest(request models.PipelineRequest, prompter shared.Prompter, sink adapters.EventSink) error {
+func guardPipelineRequest(request pipelinemodels.PipelineRequest, prompter shared.Prompter, sink adapters.EventSink) error {
 	if !isPipelineMode(request.Mode) {
 		return sharederrors.NewErrInvalidInput("mode", `must be "new", "resume" or "research"`)
 	}
@@ -43,8 +44,8 @@ func guardPipelineRequest(request models.PipelineRequest, prompter shared.Prompt
 }
 
 // guardPipelineGoal checks the goal of `forge new`: not blank and at most 500 runes. Other modes take no goal.
-func guardPipelineGoal(request models.PipelineRequest) error {
-	if request.Mode != models.PipelineModeNew {
+func guardPipelineGoal(request pipelinemodels.PipelineRequest) error {
+	if request.Mode != pipelinemodels.PipelineModeNew {
 		return nil
 	}
 	if err := validators.RequireNotBlank("goal", request.Goal); err != nil {
@@ -54,25 +55,25 @@ func guardPipelineGoal(request models.PipelineRequest) error {
 }
 
 // isPipelineMode reports whether the mode is one of the three commands that run the pipeline.
-func isPipelineMode(mode models.PipelineMode) bool {
-	return mode == models.PipelineModeNew || mode == models.PipelineModeResume || mode == models.PipelineModeResearch
+func isPipelineMode(mode pipelinemodels.PipelineMode) bool {
+	return mode == pipelinemodels.PipelineModeNew || mode == pipelinemodels.PipelineModeResume || mode == pipelinemodels.PipelineModeResearch
 }
 
 // isPipelineStepPhase reports whether the phase is one of the six phases the pipeline runs (exact match).
-func isPipelineStepPhase(phase models.ProjectPhase) bool {
+func isPipelineStepPhase(phase sharedmodels.ProjectPhase) bool {
 	return pipelineStepNumber(phase) > 0
 }
 
 // guardPipelineNotStarted stops `forge new` on a project where any pipeline phase is no longer pending (R03).
 // forge resume and forge research are meant for a started project, and a missing state (no project yet) has
 // not started.
-func guardPipelineNotStarted(mode models.PipelineMode, state *models.ProjectState) error {
-	if mode != models.PipelineModeNew || state == nil {
+func guardPipelineNotStarted(mode pipelinemodels.PipelineMode, state *sharedmodels.ProjectState) error {
+	if mode != pipelinemodels.PipelineModeNew || state == nil {
 		return nil
 	}
-	for _, phase := range models.PipelineStepPhases() {
+	for _, phase := range pipelinemodels.PipelineStepPhases() {
 		status := state.Phases[phase].Status
-		if status != models.PhaseStatusPending {
+		if status != sharedmodels.PhaseStatusPending {
 			return pipelineerrors.NewErrPipelineAlreadyStarted(string(phase), string(status))
 		}
 	}
@@ -81,9 +82,9 @@ func guardPipelineNotStarted(mode models.PipelineMode, state *models.ProjectStat
 
 // NextPipelinePhase returns the first phase of PipelineStepPhases whose status is not passed, and false when all
 // passed. A nil state, a missing record or a status Forge does not know never counts as passed.
-func NextPipelinePhase(state *models.ProjectState) (models.ProjectPhase, bool) {
-	for _, phase := range models.PipelineStepPhases() {
-		if pipelinePhaseStatus(state, phase) != models.PhaseStatusPassed {
+func NextPipelinePhase(state *sharedmodels.ProjectState) (sharedmodels.ProjectPhase, bool) {
+	for _, phase := range pipelinemodels.PipelineStepPhases() {
+		if pipelinePhaseStatus(state, phase) != sharedmodels.PhaseStatusPassed {
 			return phase, true
 		}
 	}
@@ -92,12 +93,12 @@ func NextPipelinePhase(state *models.ProjectState) (models.ProjectPhase, bool) {
 
 // checkPhaseAfterStep applies R14–R16 to a step that returned no error: passed goes on, running or pending is a
 // pause at the phase's user gate, and blocked, stale or any other status stops the run (fail closed, D03).
-func checkPhaseAfterStep(phase models.ProjectPhase, state *models.ProjectState) error {
+func checkPhaseAfterStep(phase sharedmodels.ProjectPhase, state *sharedmodels.ProjectState) error {
 	status := pipelinePhaseStatus(state, phase)
-	if status == models.PhaseStatusPassed {
+	if status == sharedmodels.PhaseStatusPassed {
 		return nil
 	}
-	if status == models.PhaseStatusRunning || status == models.PhaseStatusPending {
+	if status == sharedmodels.PhaseStatusRunning || status == sharedmodels.PhaseStatusPending {
 		return pipelineerrors.NewErrPipelinePaused(string(phase), string(pipelineGateOfPhase(phase)), PipelineResumeHint(phase))
 	}
 	reason := ""
@@ -108,15 +109,15 @@ func checkPhaseAfterStep(phase models.ProjectPhase, state *models.ProjectState) 
 }
 
 // PipelineResumeHint returns the hint printed when a phase pauses (§4.5).
-func PipelineResumeHint(phase models.ProjectPhase) string {
+func PipelineResumeHint(phase sharedmodels.ProjectPhase) string {
 	switch phase {
-	case models.PhaseIntake:
+	case sharedmodels.PhaseIntake:
 		return pipelineIntakeResumeHint
-	case models.PhaseResearch:
+	case sharedmodels.PhaseResearch:
 		return pipelineResearchResumeHint
-	case models.PhaseDesign:
+	case sharedmodels.PhaseDesign:
 		return pipelineDesignResumeHint
-	case models.PhaseSimulate:
+	case sharedmodels.PhaseSimulate:
 		return pipelineSimulateResumeHint
 	default:
 		return pipelinePlainResumeHint
@@ -125,12 +126,12 @@ func PipelineResumeHint(phase models.ProjectPhase) string {
 
 // pipelineSignAnswerIsYes reports whether the sign question was answered with exactly one "yes" (§4.5).
 // Anything else, including the default, is "no": signing must be an explicit choice (Q04).
-func pipelineSignAnswerIsYes(answer models.Answer) bool {
-	return len(answer.Values) == 1 && answer.Values[0] == models.ConfirmAnswerYes
+func pipelineSignAnswerIsYes(answer sharedmodels.Answer) bool {
+	return len(answer.Values) == 1 && answer.Values[0] == sharedmodels.ConfirmAnswerYes
 }
 
 // pipelinePhaseStatus returns the saved status of one phase, or "" when the state or the record is missing.
-func pipelinePhaseStatus(state *models.ProjectState, phase models.ProjectPhase) models.PhaseStatus {
+func pipelinePhaseStatus(state *sharedmodels.ProjectState, phase sharedmodels.ProjectPhase) sharedmodels.PhaseStatus {
 	if state == nil {
 		return ""
 	}
@@ -138,8 +139,8 @@ func pipelinePhaseStatus(state *models.ProjectState, phase models.ProjectPhase) 
 }
 
 // pipelineGateOfPhase returns the user gate of a phase from the S03 table.
-func pipelineGateOfPhase(phase models.ProjectPhase) models.GateName {
-	for _, phaseGate := range models.PipelinePhases() {
+func pipelineGateOfPhase(phase sharedmodels.ProjectPhase) sharedmodels.GateName {
+	for _, phaseGate := range sharedmodels.PipelinePhases() {
 		if phaseGate.Phase == phase {
 			return phaseGate.Gate
 		}
@@ -148,8 +149,8 @@ func pipelineGateOfPhase(phase models.ProjectPhase) models.GateName {
 }
 
 // pipelineStepNumber returns the 1-based position of a phase in PipelineStepPhases, or 0 when it is not one of them.
-func pipelineStepNumber(phase models.ProjectPhase) int {
-	for index, stepPhase := range models.PipelineStepPhases() {
+func pipelineStepNumber(phase sharedmodels.ProjectPhase) int {
+	for index, stepPhase := range pipelinemodels.PipelineStepPhases() {
 		if stepPhase == phase {
 			return index + 1
 		}

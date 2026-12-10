@@ -8,7 +8,7 @@ import (
 
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/cli/sharedcommands"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/deploymodels"
 	"harness_cli/internal/services/deploy"
 )
 
@@ -54,7 +54,7 @@ func NewHistoryCommand(versionService deploy.VersionService) *cobra.Command {
 }
 
 // printVersionHistory prints the header line, a blank line and every entry, or one line for an empty store.
-func printVersionHistory(output io.Writer, history models.VersionHistory) {
+func printVersionHistory(output io.Writer, history deploymodels.VersionHistory) {
 	if len(history.Entries) == 0 {
 		fmt.Fprintln(output, historyNoVersionsText)
 		return
@@ -71,8 +71,8 @@ func printVersionHistory(output io.Writer, history models.VersionHistory) {
 
 // printHistoryEntry prints one summary line, then a detail line for every value that is set.
 // Stored text goes through statusPrintableText, so a hand-edited file cannot send escape sequences.
-func printHistoryEntry(output io.Writer, entry models.VersionHistoryEntry) {
-	if entry.Status == models.VersionStatusIncomplete {
+func printHistoryEntry(output io.Writer, entry deploymodels.VersionHistoryEntry) {
+	if entry.Status == deploymodels.VersionStatusIncomplete {
 		fmt.Fprintf(output, historyIncompleteFormat, sharedcommands.StatusPrintableText(entry.Version), entry.Status)
 		return
 	}

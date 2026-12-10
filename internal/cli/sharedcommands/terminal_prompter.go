@@ -10,7 +10,7 @@ import (
 
 	"harness_cli/internal/adapters"
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/sharedmodels"
 )
 
 // maxTerminalReasks is how many times a question is asked again after an invalid answer.
@@ -42,29 +42,29 @@ func NewTerminalPrompter(input io.Reader, output io.Writer) *TerminalPrompter {
 }
 
 // Ask writes the question, reads answers until one is valid, and returns it.
-func (prompter *TerminalPrompter) Ask(question models.Question) (models.Answer, error) {
+func (prompter *TerminalPrompter) Ask(question sharedmodels.Question) (sharedmodels.Answer, error) {
 	// 1. Check the question before writing or reading anything.
 	if err := adapters.CheckQuestion(question); err != nil {
-		return models.Answer{}, err
+		return sharedmodels.Answer{}, err
 	}
 	// 2. Show the question once.
 	if err := prompter.writeText(renderQuestionBlock(question)); err != nil {
-		return models.Answer{}, err
+		return sharedmodels.Answer{}, err
 	}
 	// 3. Ask for an answer; after an invalid one write the reason and ask again.
 	for attempt := 0; attempt <= maxTerminalReasks; attempt++ {
 		answer, reason, err := prompter.askOnce(question)
 		if err != nil {
-			return models.Answer{}, err
+			return sharedmodels.Answer{}, err
 		}
 		if reason == "" {
 			return answer, nil
 		}
 		if err := prompter.reportInvalidAnswer(reason, attempt); err != nil {
-			return models.Answer{}, err
+			return sharedmodels.Answer{}, err
 		}
 	}
-	return models.Answer{}, sharederrors.NewErrTooManyInvalidAnswers(question.ID, maxTerminalReasks+1)
+	return sharedmodels.Answer{}, sharederrors.NewErrTooManyInvalidAnswers(question.ID, maxTerminalReasks+1)
 }
 
 // reportInvalidAnswer writes the reason, except after the last attempt, where the caller gives up.
@@ -77,17 +77,17 @@ func (prompter *TerminalPrompter) reportInvalidAnswer(reason string, attempt int
 
 // askOnce writes the answer line, reads one line and parses it.
 // A non-empty reason means the line was not a valid answer.
-func (prompter *TerminalPrompter) askOnce(question models.Question) (models.Answer, string, error) {
+func (prompter *TerminalPrompter) askOnce(question sharedmodels.Question) (sharedmodels.Answer, string, error) {
 	if err := prompter.writeText(renderAnswerLine(question)); err != nil {
-		return models.Answer{}, "", err
+		return sharedmodels.Answer{}, "", err
 	}
 	line, err := prompter.readLine(question)
 	if err != nil {
-		return models.Answer{}, "", err
+		return sharedmodels.Answer{}, "", err
 	}
 	if prompter.echoAnswers {
 		if err := prompter.writeText(sanitizeTerminalText(line) + "\n"); err != nil {
-			return models.Answer{}, "", err
+			return sharedmodels.Answer{}, "", err
 		}
 	}
 	return parseTerminalLine(question, line)
@@ -102,7 +102,7 @@ func (prompter *TerminalPrompter) writeText(text string) error {
 }
 
 // readLine reads the next line (without its line ending) from the one shared scanner.
-func (prompter *TerminalPrompter) readLine(question models.Question) (string, error) {
+func (prompter *TerminalPrompter) readLine(question sharedmodels.Question) (string, error) {
 	if prompter.lineScanner.Scan() {
 		line := prompter.lineScanner.Text()
 		if len(line) > adapters.MaxAnswerTextBytes {
@@ -121,7 +121,7 @@ func (prompter *TerminalPrompter) readLine(question models.Question) (string, er
 }
 
 // parseTerminalLine turns one typed line into an answer, or into a reason it is not valid.
-func parseTerminalLine(question models.Question, line string) (models.Answer, string, error) {
+func parseTerminalLine(question sharedmodels.Question, line string) (sharedmodels.Answer, string, error) {
 	if strings.TrimSpace(line) == "" {
 		defaultAnswer, hasDefault := adapters.DefaultAnswer(question)
 		if hasDefault {
@@ -132,20 +132,20 @@ func parseTerminalLine(question models.Question, line string) (models.Answer, st
 	if adapters.IsChoiceQuestionKind(question.Kind) {
 		numberedTexts, reason := turnOptionNumbersIntoValues(question, texts)
 		if reason != "" {
-			return models.Answer{}, reason, nil
+			return sharedmodels.Answer{}, reason, nil
 		}
 		texts = numberedTexts
 	}
 	values, err := adapters.ResolveAnswerTexts(question, texts)
 	if err != nil {
-		return models.Answer{}, adapters.InvalidAnswerReason(err), nil
+		return sharedmodels.Answer{}, adapters.InvalidAnswerReason(err), nil
 	}
-	return models.Answer{QuestionID: question.ID, Values: values, UsedDefault: false}, "", nil
+	return sharedmodels.Answer{QuestionID: question.ID, Values: values, UsedDefault: false}, "", nil
 }
 
 // turnOptionNumbersIntoValues replaces each digits-only token by the option at that 1-based position.
 // A token that already matches an option value or label is kept as it is.
-func turnOptionNumbersIntoValues(question models.Question, texts []string) ([]string, string) {
+func turnOptionNumbersIntoValues(question sharedmodels.Question, texts []string) ([]string, string) {
 	convertedTexts := make([]string, 0, len(texts))
 	for _, text := range texts {
 		_, matchesOption := adapters.MatchQuestionOption(question, text)

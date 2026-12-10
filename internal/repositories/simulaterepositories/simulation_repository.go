@@ -9,7 +9,7 @@ import (
 	"strings"
 
 	"harness_cli/internal/apperrors/simulateerrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/verifymodels"
 	"harness_cli/internal/storage"
 )
 
@@ -18,11 +18,11 @@ import (
 type SimulationOutputReader interface {
 	// FindOutputs reads the three harness files of a run. A missing summary is fs.ErrNotExist; a missing
 	// ledger or transcript is empty; bad JSON or a wrong version is *apperrors.ErrSimulationOutputUnreadable.
-	FindOutputs(runID string) (*models.SimulationOutputs, error)
+	FindOutputs(runID string) (*verifymodels.SimulationOutputs, error)
 	// FindRun reads sim/<run-id>/result.json; a missing file is fs.ErrNotExist.
-	FindRun(runID string) (*models.SimulationRun, error)
+	FindRun(runID string) (*verifymodels.SimulationRun, error)
 	// FindLatestRun reads the run sim/latest.json points at; no latest.json is fs.ErrNotExist.
-	FindLatestRun() (*models.SimulationRun, error)
+	FindLatestRun() (*verifymodels.SimulationRun, error)
 }
 
 // SimulationRepository is the reader plus the writes only S44 makes.
@@ -31,9 +31,9 @@ type SimulationRepository interface {
 	// CompiledEntryExists reports whether the project store has src/main.ts.
 	CompiledEntryExists() (bool, error)
 	// SaveFaultPlan writes sim/fault-plans/<run-id>.json and returns that .forge-relative path.
-	SaveFaultPlan(runID string, plan models.FaultPlan) (string, error)
+	SaveFaultPlan(runID string, plan verifymodels.FaultPlan) (string, error)
 	// SaveRun writes sim/<run-id>/result.json, then sim/latest.json.
-	SaveRun(run *models.SimulationRun) error
+	SaveRun(run *verifymodels.SimulationRun) error
 }
 
 type simulationRepository struct {
@@ -52,8 +52,8 @@ func NewSimulationOutputReader(forgeFileStore storage.FileStore) SimulationOutpu
 }
 
 // FindOutputs reads summary.json, ledger.jsonl and transcript.jsonl of one run.
-func (repository *simulationRepository) FindOutputs(runID string) (*models.SimulationOutputs, error) {
-	summaryBytes, err := repository.readRunFile(runID, models.SimulationSummaryFileName)
+func (repository *simulationRepository) FindOutputs(runID string) (*verifymodels.SimulationOutputs, error) {
+	summaryBytes, err := repository.readRunFile(runID, verifymodels.SimulationSummaryFileName)
 	if err != nil {
 		return nil, err
 	}
@@ -69,20 +69,20 @@ func (repository *simulationRepository) FindOutputs(runID string) (*models.Simul
 	if err != nil {
 		return nil, err
 	}
-	return &models.SimulationOutputs{Summary: summary, Ledger: ledger, Transcript: transcript}, nil
+	return &verifymodels.SimulationOutputs{Summary: summary, Ledger: ledger, Transcript: transcript}, nil
 }
 
 // FindRun reads and decodes sim/<run-id>/result.json.
-func (repository *simulationRepository) FindRun(runID string) (*models.SimulationRun, error) {
-	data, err := repository.readRunFile(runID, models.SimulationResultFileName)
+func (repository *simulationRepository) FindRun(runID string) (*verifymodels.SimulationRun, error) {
+	data, err := repository.readRunFile(runID, verifymodels.SimulationResultFileName)
 	if err != nil {
 		return nil, err
 	}
-	var run models.SimulationRun
+	var run verifymodels.SimulationRun
 	if err := json.Unmarshal(data, &run); err != nil {
-		return nil, simulateerrors.NewErrSimulationOutputUnreadable(models.SimulationResultFileName, 0, err.Error())
+		return nil, simulateerrors.NewErrSimulationOutputUnreadable(verifymodels.SimulationResultFileName, 0, err.Error())
 	}
-	if err := checkSimulationSchemaVersion(models.SimulationResultFileName, run.SchemaVersion); err != nil {
+	if err := checkSimulationSchemaVersion(verifymodels.SimulationResultFileName, run.SchemaVersion); err != nil {
 		return nil, err
 	}
 	return &run, nil
@@ -90,21 +90,21 @@ func (repository *simulationRepository) FindRun(runID string) (*models.Simulatio
 
 // FindLatestRun reads sim/latest.json and then the run it names. A pointer to a run without result.json is
 // unreadable, not "not found", so a caller never mistakes it for "no simulation yet".
-func (repository *simulationRepository) FindLatestRun() (*models.SimulationRun, error) {
-	data, err := repository.forgeFileStore.ReadFile(models.SimulationLatestFile)
+func (repository *simulationRepository) FindLatestRun() (*verifymodels.SimulationRun, error) {
+	data, err := repository.forgeFileStore.ReadFile(verifymodels.SimulationLatestFile)
 	if err != nil {
 		return nil, err
 	}
-	var latest models.LatestSimulation
+	var latest verifymodels.LatestSimulation
 	if err := json.Unmarshal(data, &latest); err != nil {
-		return nil, simulateerrors.NewErrSimulationOutputUnreadable(models.SimulationLatestFile, 0, err.Error())
+		return nil, simulateerrors.NewErrSimulationOutputUnreadable(verifymodels.SimulationLatestFile, 0, err.Error())
 	}
-	if err := checkSimulationSchemaVersion(models.SimulationLatestFile, latest.SchemaVersion); err != nil {
+	if err := checkSimulationSchemaVersion(verifymodels.SimulationLatestFile, latest.SchemaVersion); err != nil {
 		return nil, err
 	}
 	run, err := repository.FindRun(latest.RunID)
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil, simulateerrors.NewErrSimulationOutputUnreadable(models.SimulationLatestFile, 0, fmt.Sprintf("it names run %q, which has no result.json", latest.RunID))
+		return nil, simulateerrors.NewErrSimulationOutputUnreadable(verifymodels.SimulationLatestFile, 0, fmt.Sprintf("it names run %q, which has no result.json", latest.RunID))
 	}
 	return run, err
 }
@@ -114,15 +114,15 @@ func (repository *simulationRepository) CompiledEntryExists() (bool, error) {
 	if repository.projectFileStore == nil {
 		return false, fs.ErrInvalid
 	}
-	return repository.projectFileStore.FileExists(models.CompiledEntryFile)
+	return repository.projectFileStore.FileExists(verifymodels.CompiledEntryFile)
 }
 
 // SaveFaultPlan writes the plan as two-space indented JSON with a final newline.
-func (repository *simulationRepository) SaveFaultPlan(runID string, plan models.FaultPlan) (string, error) {
+func (repository *simulationRepository) SaveFaultPlan(runID string, plan verifymodels.FaultPlan) (string, error) {
 	if !isSafeSimulationRunFolder(runID) {
 		return "", unsafeSimulationRunError(runID)
 	}
-	planPath := path.Join(models.SimulationFaultPlanFolder, runID+".json")
+	planPath := path.Join(verifymodels.SimulationFaultPlanFolder, runID+".json")
 	if err := repository.writeIndentedJSON(planPath, plan); err != nil {
 		return "", err
 	}
@@ -130,19 +130,19 @@ func (repository *simulationRepository) SaveFaultPlan(runID string, plan models.
 }
 
 // SaveRun writes result.json first and latest.json only after it, so latest.json never names a missing run.
-func (repository *simulationRepository) SaveRun(run *models.SimulationRun) error {
+func (repository *simulationRepository) SaveRun(run *verifymodels.SimulationRun) error {
 	if run == nil {
 		return fs.ErrInvalid
 	}
 	if !isSafeSimulationRunFolder(run.RunID) {
 		return unsafeSimulationRunError(run.RunID)
 	}
-	resultPath := path.Join(models.SimulationDirectory, run.RunID, models.SimulationResultFileName)
+	resultPath := path.Join(verifymodels.SimulationDirectory, run.RunID, verifymodels.SimulationResultFileName)
 	if err := repository.writeIndentedJSON(resultPath, run); err != nil {
 		return err
 	}
-	latest := models.LatestSimulation{SchemaVersion: models.CurrentSimulationSchemaVersion, RunID: run.RunID, CreatedAt: run.CreatedAt}
-	return repository.writeIndentedJSON(models.SimulationLatestFile, latest)
+	latest := verifymodels.LatestSimulation{SchemaVersion: verifymodels.CurrentSimulationSchemaVersion, RunID: run.RunID, CreatedAt: run.CreatedAt}
+	return repository.writeIndentedJSON(verifymodels.SimulationLatestFile, latest)
 }
 
 // readRunFile reads one file of sim/<run-id>/, refusing a run id that would leave that folder.
@@ -150,19 +150,19 @@ func (repository *simulationRepository) readRunFile(runID string, fileName strin
 	if !isSafeSimulationRunFolder(runID) {
 		return nil, unsafeSimulationRunError(runID)
 	}
-	return repository.forgeFileStore.ReadFile(path.Join(models.SimulationDirectory, runID, fileName))
+	return repository.forgeFileStore.ReadFile(path.Join(verifymodels.SimulationDirectory, runID, fileName))
 }
 
 // findLedger reads ledger.jsonl; a missing file is an empty ledger.
-func (repository *simulationRepository) findLedger(runID string) ([]models.LedgerEntry, error) {
-	lines, err := repository.readJSONLines(runID, models.SimulationLedgerFileName)
+func (repository *simulationRepository) findLedger(runID string) ([]verifymodels.LedgerEntry, error) {
+	lines, err := repository.readJSONLines(runID, verifymodels.SimulationLedgerFileName)
 	if err != nil {
 		return nil, err
 	}
-	entries := []models.LedgerEntry{}
+	entries := []verifymodels.LedgerEntry{}
 	for index, line := range lines {
-		var entry models.LedgerEntry
-		if err := decodeSimulationLine(models.SimulationLedgerFileName, index+1, line, &entry); err != nil {
+		var entry verifymodels.LedgerEntry
+		if err := decodeSimulationLine(verifymodels.SimulationLedgerFileName, index+1, line, &entry); err != nil {
 			return nil, err
 		}
 		entries = append(entries, entry)
@@ -171,15 +171,15 @@ func (repository *simulationRepository) findLedger(runID string) ([]models.Ledge
 }
 
 // findTranscript reads transcript.jsonl; a missing file is an empty transcript.
-func (repository *simulationRepository) findTranscript(runID string) ([]models.TranscriptEvent, error) {
-	lines, err := repository.readJSONLines(runID, models.SimulationTranscriptFileName)
+func (repository *simulationRepository) findTranscript(runID string) ([]verifymodels.TranscriptEvent, error) {
+	lines, err := repository.readJSONLines(runID, verifymodels.SimulationTranscriptFileName)
 	if err != nil {
 		return nil, err
 	}
-	events := []models.TranscriptEvent{}
+	events := []verifymodels.TranscriptEvent{}
 	for index, line := range lines {
-		var event models.TranscriptEvent
-		if err := decodeSimulationLine(models.SimulationTranscriptFileName, index+1, line, &event); err != nil {
+		var event verifymodels.TranscriptEvent
+		if err := decodeSimulationLine(verifymodels.SimulationTranscriptFileName, index+1, line, &event); err != nil {
 			return nil, err
 		}
 		events = append(events, event)
@@ -219,13 +219,13 @@ type simulationVersionHeader struct {
 }
 
 // decodeSimulationSummary decodes summary.json and refuses any schema version other than 1.
-func decodeSimulationSummary(data []byte) (models.SimulationSummary, error) {
-	var summary models.SimulationSummary
+func decodeSimulationSummary(data []byte) (verifymodels.SimulationSummary, error) {
+	var summary verifymodels.SimulationSummary
 	if err := json.Unmarshal(data, &summary); err != nil {
-		return models.SimulationSummary{}, simulateerrors.NewErrSimulationOutputUnreadable(models.SimulationSummaryFileName, 0, err.Error())
+		return verifymodels.SimulationSummary{}, simulateerrors.NewErrSimulationOutputUnreadable(verifymodels.SimulationSummaryFileName, 0, err.Error())
 	}
-	if err := checkSimulationSchemaVersion(models.SimulationSummaryFileName, summary.SchemaVersion); err != nil {
-		return models.SimulationSummary{}, err
+	if err := checkSimulationSchemaVersion(verifymodels.SimulationSummaryFileName, summary.SchemaVersion); err != nil {
+		return verifymodels.SimulationSummary{}, err
 	}
 	return summary, nil
 }
@@ -233,10 +233,10 @@ func decodeSimulationSummary(data []byte) (models.SimulationSummary, error) {
 // checkSimulationSchemaVersion refuses a whole simulation file whose schema_version is not the one Forge knows,
 // so a file from a newer Forge is never read as half-empty data.
 func checkSimulationSchemaVersion(fileName string, schemaVersion int) error {
-	if schemaVersion == models.CurrentSimulationSchemaVersion {
+	if schemaVersion == verifymodels.CurrentSimulationSchemaVersion {
 		return nil
 	}
-	reason := fmt.Sprintf("schema_version %d is not %d", schemaVersion, models.CurrentSimulationSchemaVersion)
+	reason := fmt.Sprintf("schema_version %d is not %d", schemaVersion, verifymodels.CurrentSimulationSchemaVersion)
 	return simulateerrors.NewErrSimulationOutputUnreadable(fileName, 0, reason)
 }
 
@@ -250,8 +250,8 @@ func decodeSimulationLine(fileName string, lineNumber int, line string, target a
 	if err := json.Unmarshal([]byte(line), &header); err != nil {
 		return simulateerrors.NewErrSimulationOutputUnreadable(fileName, lineNumber, err.Error())
 	}
-	if header.SchemaVersion != models.CurrentSimulationSchemaVersion {
-		reason := fmt.Sprintf("schema_version %d is not %d", header.SchemaVersion, models.CurrentSimulationSchemaVersion)
+	if header.SchemaVersion != verifymodels.CurrentSimulationSchemaVersion {
+		reason := fmt.Sprintf("schema_version %d is not %d", header.SchemaVersion, verifymodels.CurrentSimulationSchemaVersion)
 		return simulateerrors.NewErrSimulationOutputUnreadable(fileName, lineNumber, reason)
 	}
 	if err := json.Unmarshal([]byte(line), target); err != nil {
@@ -279,7 +279,7 @@ type SimulationNodeInputReader interface {
 	// FindNodeInputs reads judge/sim-inputs/<simulationRunID>/<fireRunID>/inputs.jsonl. Missing file → empty, nil.
 	// Bad line → *apperrors.ErrSimulationOutputUnreadable{File, Line, Reason}. Callers validate the ids; an id that
 	// would leave its folder is still refused here as a path error (the same check S44 uses).
-	FindNodeInputs(simulationRunID string, fireRunID string) ([]models.NodeInputRecord, error)
+	FindNodeInputs(simulationRunID string, fireRunID string) ([]verifymodels.NodeInputRecord, error)
 }
 
 // NewSimulationNodeInputReader reads only the .forge store (same struct as the S44 repository).
@@ -288,17 +288,17 @@ func NewSimulationNodeInputReader(forgeFileStore storage.FileStore) SimulationNo
 }
 
 // FindNodeInputs reads the recorded inputs of one fire of one simulation, in file order.
-func (repository *simulationRepository) FindNodeInputs(simulationRunID string, fireRunID string) ([]models.NodeInputRecord, error) {
+func (repository *simulationRepository) FindNodeInputs(simulationRunID string, fireRunID string) ([]verifymodels.NodeInputRecord, error) {
 	if !isSafeSimulationRunFolder(simulationRunID) {
 		return nil, unsafeSimulationRunError(simulationRunID)
 	}
 	if !isSafeSimulationRunFolder(fireRunID) {
 		return nil, unsafeSimulationRunError(fireRunID)
 	}
-	inputsPath := path.Join(models.SimulationNodeInputsFolder, simulationRunID, fireRunID, models.SimulationNodeInputsFileName)
+	inputsPath := path.Join(verifymodels.SimulationNodeInputsFolder, simulationRunID, fireRunID, verifymodels.SimulationNodeInputsFileName)
 	data, err := repository.forgeFileStore.ReadFile(inputsPath)
 	if errors.Is(err, fs.ErrNotExist) {
-		return []models.NodeInputRecord{}, nil
+		return []verifymodels.NodeInputRecord{}, nil
 	}
 	if err != nil {
 		return nil, err
@@ -308,7 +308,7 @@ func (repository *simulationRepository) FindNodeInputs(simulationRunID string, f
 	if lines[len(lines)-1] == "" {
 		lines = lines[:len(lines)-1]
 	}
-	records := []models.NodeInputRecord{}
+	records := []verifymodels.NodeInputRecord{}
 	for index, line := range lines {
 		record, err := decodeNodeInputLine(inputsPath, index+1, line)
 		if err != nil {
@@ -321,22 +321,22 @@ func (repository *simulationRepository) FindNodeInputs(simulationRunID string, f
 
 // decodeNodeInputLine decodes one inputs.jsonl line strictly: a blank line, bad JSON, an unknown field or a
 // schema_version other than 1 is unreadable, naming the file and the 1-based line.
-func decodeNodeInputLine(inputsPath string, lineNumber int, line string) (models.NodeInputRecord, error) {
+func decodeNodeInputLine(inputsPath string, lineNumber int, line string) (verifymodels.NodeInputRecord, error) {
 	if strings.TrimSpace(line) == "" {
-		return models.NodeInputRecord{}, simulateerrors.NewErrSimulationOutputUnreadable(inputsPath, lineNumber, "the line is blank")
+		return verifymodels.NodeInputRecord{}, simulateerrors.NewErrSimulationOutputUnreadable(inputsPath, lineNumber, "the line is blank")
 	}
 	decoder := json.NewDecoder(strings.NewReader(line))
 	decoder.DisallowUnknownFields()
-	var record models.NodeInputRecord
+	var record verifymodels.NodeInputRecord
 	if err := decoder.Decode(&record); err != nil {
-		return models.NodeInputRecord{}, simulateerrors.NewErrSimulationOutputUnreadable(inputsPath, lineNumber, err.Error())
+		return verifymodels.NodeInputRecord{}, simulateerrors.NewErrSimulationOutputUnreadable(inputsPath, lineNumber, err.Error())
 	}
 	if decoder.More() {
-		return models.NodeInputRecord{}, simulateerrors.NewErrSimulationOutputUnreadable(inputsPath, lineNumber, "the line holds more than one JSON value")
+		return verifymodels.NodeInputRecord{}, simulateerrors.NewErrSimulationOutputUnreadable(inputsPath, lineNumber, "the line holds more than one JSON value")
 	}
-	if record.SchemaVersion != models.CurrentSimulationSchemaVersion {
-		reason := fmt.Sprintf("schema_version %d is not %d", record.SchemaVersion, models.CurrentSimulationSchemaVersion)
-		return models.NodeInputRecord{}, simulateerrors.NewErrSimulationOutputUnreadable(inputsPath, lineNumber, reason)
+	if record.SchemaVersion != verifymodels.CurrentSimulationSchemaVersion {
+		reason := fmt.Sprintf("schema_version %d is not %d", record.SchemaVersion, verifymodels.CurrentSimulationSchemaVersion)
+		return verifymodels.NodeInputRecord{}, simulateerrors.NewErrSimulationOutputUnreadable(inputsPath, lineNumber, reason)
 	}
 	return record, nil
 }

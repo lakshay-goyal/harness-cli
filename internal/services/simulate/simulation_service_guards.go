@@ -5,7 +5,8 @@ import (
 	"path/filepath"
 
 	"harness_cli/internal/apperrors/simulateerrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/sharedmodels"
+	"harness_cli/internal/models/verifymodels"
 )
 
 // guardSimulationSettings refuses settings that would make the harness write or read the wrong folder (D10).
@@ -35,7 +36,7 @@ func (service *simulationService) guardProjectIsBuilt() error {
 		return simulateerrors.NewErrPreparingSimulation(err)
 	}
 	if !exists {
-		return simulateerrors.NewErrSimulationNotBuilt(filepath.Join(service.settings.ProjectDirectory, models.CompiledEntryFile))
+		return simulateerrors.NewErrSimulationNotBuilt(filepath.Join(service.settings.ProjectDirectory, verifymodels.CompiledEntryFile))
 	}
 	return nil
 }
@@ -43,15 +44,15 @@ func (service *simulationService) guardProjectIsBuilt() error {
 // simulationPhaseOutcome turns the layer status into the reason to block the phase ("" = do not block) and the
 // error `forge simulate` exits with: fail (6) and unknown (7) block the phase, error_infra (9) does not, and pass
 // and warn are no error.
-func simulationPhaseOutcome(run *models.SimulationRun) (string, error) {
+func simulationPhaseOutcome(run *verifymodels.SimulationRun) (string, error) {
 	reason := firstSimulationExplainingNote(run.Layer.Notes)
 	switch run.Layer.Status {
-	case models.CheckStatusPass, models.CheckStatusWarn:
+	case sharedmodels.CheckStatusPass, sharedmodels.CheckStatusWarn:
 		return "", nil
-	case models.CheckStatusFail:
+	case sharedmodels.CheckStatusFail:
 		failedCount := countFailedLedgerAssertions(run.Assertions)
 		return fmt.Sprintf("L3 simulation failed: %d assertion(s)", failedCount), simulateerrors.NewErrSimulationFailed(run.RunID, failedCount)
-	case models.CheckStatusErrorInfra:
+	case sharedmodels.CheckStatusErrorInfra:
 		return "", simulateerrors.NewErrSimulationInfrastructure(run.RunID, reason)
 	default:
 		return reason, simulateerrors.NewErrSimulationInconclusive(run.RunID, reason)
@@ -67,10 +68,10 @@ func firstSimulationExplainingNote(notes []string) string {
 }
 
 // countFailedLedgerAssertions counts the assertions whose status is fail.
-func countFailedLedgerAssertions(assertions []models.LedgerAssertionResult) int {
+func countFailedLedgerAssertions(assertions []verifymodels.LedgerAssertionResult) int {
 	failedCount := 0
 	for _, assertion := range assertions {
-		if assertion.Status == models.CheckStatusFail {
+		if assertion.Status == sharedmodels.CheckStatusFail {
 			failedCount++
 		}
 	}

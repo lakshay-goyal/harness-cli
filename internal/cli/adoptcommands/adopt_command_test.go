@@ -10,7 +10,9 @@ import (
 	"harness_cli/internal/apperrors/adopterrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/apperrors/verifyerrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/adoptmodels"
+	"harness_cli/internal/models/intakemodels"
+	"harness_cli/internal/models/verifymodels"
 	"harness_cli/internal/services/adopt"
 )
 
@@ -25,34 +27,34 @@ next: review the assumed values in intent.yaml, then continue with forge build a
 
 // adoptCommandFakeService records every request and returns the scripted outcome and error.
 type adoptCommandFakeService struct {
-	outcome  models.AdoptOutcome
+	outcome  adoptmodels.AdoptOutcome
 	err      error
 	requests []adopt.AdoptRequest
 }
 
 // Adopt records the request and returns the script.
-func (service *adoptCommandFakeService) Adopt(ctx context.Context, request adopt.AdoptRequest) (models.AdoptOutcome, error) {
+func (service *adoptCommandFakeService) Adopt(ctx context.Context, request adopt.AdoptRequest) (adoptmodels.AdoptOutcome, error) {
 	service.requests = append(service.requests, request)
 	return service.outcome, service.err
 }
 
 // adoptCommandTestOutcome is the §4.6 example outcome.
-func adoptCommandTestOutcome() models.AdoptOutcome {
-	return models.AdoptOutcome{
+func adoptCommandTestOutcome() adoptmodels.AdoptOutcome {
+	return adoptmodels.AdoptOutcome{
 		SourcePath: "flows/lead_reply.n8n.json",
 		Kind:       adopt.AdoptKindN8n,
 		SourceName: "Lead reply",
 		SpecID:     "lead-reply",
 		NodeCount:  4,
 		EdgeCount:  3,
-		Assumptions: []models.Assumption{
+		Assumptions: []intakemodels.Assumption{
 			{Slot: "spec.nodes.send_reply.effects", Value: "external_write", Assumed: true},
 			{Slot: "intent.autonomy", Value: "L0", Assumed: true},
 			{Slot: "intent.success_criteria", Value: "SC1", Assumed: true},
 		},
-		NotImported:   []models.AdoptFinding{{Part: `node "Format" (n8n-nodes-base.code)`, Reason: "the code body is not imported"}},
+		NotImported:   []adoptmodels.AdoptFinding{{Part: `node "Format" (n8n-nodes-base.code)`, Reason: "the code body is not imported"}},
 		WrittenFiles:  []string{"prompts/draft_reply.md", "intent.yaml", "spec.yaml"},
-		VerifyVerdict: models.VerdictFail,
+		VerifyVerdict: verifymodels.VerdictFail,
 		ReportPath:    "reports/verify-2026-11-28T09-00.json",
 	}
 }
@@ -220,7 +222,7 @@ func TestAdoptCommandPrintsNothingWhenThereIsNoOutcome(t *testing.T) {
 
 // T54 (R22, E42, new row): empty lists print as [] and never as null in the JSON output.
 func TestAdoptCommandJSONPrintsEmptyListsAsArrays(t *testing.T) {
-	fakeService := &adoptCommandFakeService{outcome: models.AdoptOutcome{
+	fakeService := &adoptCommandFakeService{outcome: adoptmodels.AdoptOutcome{
 		SourcePath: "flow.json", Kind: adopt.AdoptKindN8n, SourceName: "Flow", SpecID: "flow", NodeCount: 1,
 	}}
 

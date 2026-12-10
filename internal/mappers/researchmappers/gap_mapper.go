@@ -5,12 +5,12 @@ import (
 	"unicode"
 
 	"harness_cli/internal/dtos/researchdtos"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/researchmodels"
 )
 
 // ToGapAnalysisDTO turns a reference workflow and a gap list into what `forge gaps` shows.
 // Every text from the model is sanitised, and the slices are never nil, so JSON shows [] and not null.
-func ToGapAnalysisDTO(reference *models.ReferenceWorkflow, gaps *models.GapList, analyzed bool) researchdtos.GapAnalysisDTO {
+func ToGapAnalysisDTO(reference *researchmodels.ReferenceWorkflow, gaps *researchmodels.GapList, analyzed bool) researchdtos.GapAnalysisDTO {
 	analysisDTO := researchdtos.GapAnalysisDTO{
 		Reference: toGapReferenceStepDTOs(reference),
 		Gaps:      []researchdtos.GapDTO{},
@@ -27,18 +27,18 @@ func ToGapAnalysisDTO(reference *models.ReferenceWorkflow, gaps *models.GapList,
 }
 
 // ToGapDecisionCountsDTO counts the adopted, rejected, deferred and overridden gaps of a list (nil counts as empty).
-func ToGapDecisionCountsDTO(gaps *models.GapList) researchdtos.GapDecisionCountsDTO {
+func ToGapDecisionCountsDTO(gaps *researchmodels.GapList) researchdtos.GapDecisionCountsDTO {
 	countsDTO := researchdtos.GapDecisionCountsDTO{}
 	if gaps == nil {
 		return countsDTO
 	}
 	for _, gap := range gaps.Gaps {
 		switch gap.Decision {
-		case models.GapDecisionAdopted:
+		case researchmodels.GapDecisionAdopted:
 			countsDTO.Adopted++
-		case models.GapDecisionRejected:
+		case researchmodels.GapDecisionRejected:
 			countsDTO.Rejected++
-		case models.GapDecisionDeferred:
+		case researchmodels.GapDecisionDeferred:
 			countsDTO.Deferred++
 		}
 		if gap.Override {
@@ -49,7 +49,7 @@ func ToGapDecisionCountsDTO(gaps *models.GapList) researchdtos.GapDecisionCounts
 }
 
 // toGapReferenceStepDTOs copies every step of the reference workflow, in order.
-func toGapReferenceStepDTOs(reference *models.ReferenceWorkflow) []researchdtos.ReferenceStepDTO {
+func toGapReferenceStepDTOs(reference *researchmodels.ReferenceWorkflow) []researchdtos.ReferenceStepDTO {
 	stepDTOs := []researchdtos.ReferenceStepDTO{}
 	if reference == nil {
 		return stepDTOs
@@ -65,7 +65,7 @@ func toGapReferenceStepDTOs(reference *models.ReferenceWorkflow) []researchdtos.
 }
 
 // toGapDTO copies one gap with every text sanitised.
-func toGapDTO(gap models.Gap) researchdtos.GapDTO {
+func toGapDTO(gap researchmodels.Gap) researchdtos.GapDTO {
 	return researchdtos.GapDTO{
 		ID:           sanitizeGapText(gap.ID),
 		Severity:     sanitizeGapText(gap.Severity),
@@ -79,16 +79,16 @@ func toGapDTO(gap models.Gap) researchdtos.GapDTO {
 }
 
 // addGapToCounts adds one gap to the severity counts and, when it waits for a decision, to the pending count.
-func addGapToCounts(analysisDTO *researchdtos.GapAnalysisDTO, gap models.Gap) {
+func addGapToCounts(analysisDTO *researchdtos.GapAnalysisDTO, gap researchmodels.Gap) {
 	switch gap.Severity {
-	case models.GapSeverityMust:
+	case researchmodels.GapSeverityMust:
 		analysisDTO.Counts.Must++
-	case models.GapSeverityShould:
+	case researchmodels.GapSeverityShould:
 		analysisDTO.Counts.Should++
-	case models.GapSeverityCould:
+	case researchmodels.GapSeverityCould:
 		analysisDTO.Counts.Could++
 	}
-	if gap.Decision == models.GapDecisionPending {
+	if gap.Decision == researchmodels.GapDecisionPending {
 		analysisDTO.Pending++
 	}
 }

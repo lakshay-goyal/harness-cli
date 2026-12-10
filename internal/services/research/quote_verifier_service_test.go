@@ -18,7 +18,7 @@ import (
 	"harness_cli/internal/apperrors/researcherrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/assets"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/researchmodels"
 	"harness_cli/internal/repositories/researchrepositories"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
@@ -158,33 +158,33 @@ func newQuoteVerifierRigWithClock(fileStore storage.FileStore, clock func() time
 }
 
 // quoteVerifierSource builds a source with a recent published date.
-func quoteVerifierSource(pageURL string, quote string) models.ClaimSource {
-	return models.ClaimSource{URL: pageURL, Quote: quote, Retrieved: "2026-11-27", Published: "2026-10-01"}
+func quoteVerifierSource(pageURL string, quote string) researchmodels.ClaimSource {
+	return researchmodels.ClaimSource{URL: pageURL, Quote: quote, Retrieved: "2026-11-27", Published: "2026-10-01"}
 }
 
 // quoteVerifierDatedSource builds a source holding the standard quote, published on publishedDate.
-func quoteVerifierDatedSource(pageURL string, publishedDate string) models.ClaimSource {
+func quoteVerifierDatedSource(pageURL string, publishedDate string) researchmodels.ClaimSource {
 	source := quoteVerifierSource(pageURL, quoteVerifierQuote)
 	source.Published = publishedDate
 	return source
 }
 
 // quoteVerifierClaim builds a best-practice "should" claim (not load-bearing, recency does not apply).
-func quoteVerifierClaim(identifier string, claimText string, sources ...models.ClaimSource) models.Claim {
-	return models.Claim{
+func quoteVerifierClaim(identifier string, claimText string, sources ...researchmodels.ClaimSource) researchmodels.Claim {
+	return researchmodels.Claim{
 		ID:         identifier,
-		Facet:      models.ClaimFacetBestPractice,
+		Facet:      researchmodels.ClaimFacetBestPractice,
 		Claim:      claimText,
-		Level:      models.ClaimLevelShould,
+		Level:      researchmodels.ClaimLevelShould,
 		Sources:    sources,
-		Confidence: models.ClaimConfidenceLow,
+		Confidence: researchmodels.ClaimConfidenceLow,
 		AppliesTo:  []string{"draft"},
 	}
 }
 
 // quoteVerifierGuideClaims returns count claims, each citing its own page that holds the quote.
-func quoteVerifierGuideClaims(rig *quoteVerifierRig, count int) []models.Claim {
-	claims := []models.Claim{}
+func quoteVerifierGuideClaims(rig *quoteVerifierRig, count int) []researchmodels.Claim {
+	claims := []researchmodels.Claim{}
 	for number := 1; number <= count; number++ {
 		pageURL := fmt.Sprintf("https://site%d.example.com/guide", number)
 		rig.fetcher.addPage(pageURL, quoteVerifierPageText)
@@ -195,7 +195,7 @@ func quoteVerifierGuideClaims(rig *quoteVerifierRig, count int) []models.Claim {
 }
 
 // quoteVerifierSeedClaims saves existing claims and returns the bytes of claims.jsonl.
-func quoteVerifierSeedClaims(t *testing.T, fileStore storage.FileStore, claims ...models.Claim) []byte {
+func quoteVerifierSeedClaims(t *testing.T, fileStore storage.FileStore, claims ...researchmodels.Claim) []byte {
 	t.Helper()
 	if err := researchrepositories.NewResearchRepository(fileStore).ReplaceClaims(claims); err != nil {
 		t.Fatalf("seeding claims failed: %v", err)
@@ -221,7 +221,7 @@ func quoteVerifierRequireClaimsUnchanged(t *testing.T, fileStore storage.FileSto
 }
 
 // quoteVerifierCheckOne runs CheckClaim and fails on an error.
-func quoteVerifierCheckOne(t *testing.T, rig *quoteVerifierRig, claim models.Claim) ClaimCheck {
+func quoteVerifierCheckOne(t *testing.T, rig *quoteVerifierRig, claim researchmodels.Claim) ClaimCheck {
 	t.Helper()
 	check, err := rig.service.CheckClaim(context.Background(), claim)
 	if err != nil {
@@ -303,9 +303,9 @@ func TestCheckClaimJudgesAFoundQuoteWithTheFixedRubric(t *testing.T) {
 		expectedOutcome string
 		expectedStatus  string
 	}{
-		{"supports", quoteVerifierSupportsVerdict, true, SourceOutcomeSupported, models.ClaimStatusVerified},
-		{"does not support", `{"verdict":"does_not_support","reason":"weaker statement"}`, false, SourceOutcomeNotSupported, models.ClaimStatusUnverified},
-		{"unclear", `{"verdict":"unclear","reason":"excerpt too short"}`, false, SourceOutcomeNotSupported, models.ClaimStatusUnverified},
+		{"supports", quoteVerifierSupportsVerdict, true, SourceOutcomeSupported, researchmodels.ClaimStatusVerified},
+		{"does not support", `{"verdict":"does_not_support","reason":"weaker statement"}`, false, SourceOutcomeNotSupported, researchmodels.ClaimStatusUnverified},
+		{"unclear", `{"verdict":"unclear","reason":"excerpt too short"}`, false, SourceOutcomeNotSupported, researchmodels.ClaimStatusUnverified},
 	}
 	claimText := "Bulk senders to Gmail <must> support one-click & unsubscribe"
 
@@ -367,21 +367,21 @@ func TestCheckClaimRecordsJudgeErrorForMalformedVerdicts(t *testing.T) {
 		expectedOutcome string
 		expectedStatus  string
 	}{
-		{"extra field", quoteVerifierJudgeAnswer{verdictJSON: `{"verdict":"supports","reason":"x","extra":1}`}, SourceOutcomeJudgeError, models.ClaimStatusUnverified},
-		{"verdict outside the enum", quoteVerifierJudgeAnswer{verdictJSON: `{"verdict":"yes","reason":"x"}`}, SourceOutcomeJudgeError, models.ClaimStatusUnverified},
-		{"trailing text", quoteVerifierJudgeAnswer{verdictJSON: `{"verdict":"supports","reason":"x"} trailing`}, SourceOutcomeJudgeError, models.ClaimStatusUnverified},
-		{"two objects", quoteVerifierJudgeAnswer{verdictJSON: `{"verdict":"supports","reason":"x"}{"verdict":"supports","reason":"y"}`}, SourceOutcomeJudgeError, models.ClaimStatusUnverified},
-		{"missing reason", quoteVerifierJudgeAnswer{verdictJSON: `{"verdict":"supports"}`}, SourceOutcomeJudgeError, models.ClaimStatusUnverified},
-		{"missing verdict", quoteVerifierJudgeAnswer{verdictJSON: `{"reason":"x"}`}, SourceOutcomeJudgeError, models.ClaimStatusUnverified},
-		{"null reason", quoteVerifierJudgeAnswer{verdictJSON: `{"verdict":"supports","reason":null}`}, SourceOutcomeJudgeError, models.ClaimStatusUnverified},
-		{"null verdict", quoteVerifierJudgeAnswer{verdictJSON: `{"verdict":null,"reason":"x"}`}, SourceOutcomeJudgeError, models.ClaimStatusUnverified},
-		{"array", quoteVerifierJudgeAnswer{verdictJSON: `[{"verdict":"supports","reason":"x"}]`}, SourceOutcomeJudgeError, models.ClaimStatusUnverified},
-		{"null", quoteVerifierJudgeAnswer{verdictJSON: `null`}, SourceOutcomeJudgeError, models.ClaimStatusUnverified},
-		{"empty output", quoteVerifierJudgeAnswer{verdictJSON: ``}, SourceOutcomeJudgeError, models.ClaimStatusUnverified},
-		{"reason of 501 characters", quoteVerifierJudgeAnswer{verdictJSON: `{"verdict":"supports","reason":"` + strings.Repeat("\u00e9", 501) + `"}`}, SourceOutcomeJudgeError, models.ClaimStatusUnverified},
-		{"adapter error", quoteVerifierJudgeAnswer{err: errors.New("codex exited with status 1")}, SourceOutcomeJudgeError, models.ClaimStatusUnverified},
-		{"reason of exactly 500 characters", quoteVerifierJudgeAnswer{verdictJSON: `{"verdict":"supports","reason":"` + strings.Repeat("\u00e9", 500) + `"}`}, SourceOutcomeSupported, models.ClaimStatusVerified},
-		{"whitespace around one object", quoteVerifierJudgeAnswer{verdictJSON: "  {\"verdict\":\"supports\",\"reason\":\"x\"}  \n"}, SourceOutcomeSupported, models.ClaimStatusVerified},
+		{"extra field", quoteVerifierJudgeAnswer{verdictJSON: `{"verdict":"supports","reason":"x","extra":1}`}, SourceOutcomeJudgeError, researchmodels.ClaimStatusUnverified},
+		{"verdict outside the enum", quoteVerifierJudgeAnswer{verdictJSON: `{"verdict":"yes","reason":"x"}`}, SourceOutcomeJudgeError, researchmodels.ClaimStatusUnverified},
+		{"trailing text", quoteVerifierJudgeAnswer{verdictJSON: `{"verdict":"supports","reason":"x"} trailing`}, SourceOutcomeJudgeError, researchmodels.ClaimStatusUnverified},
+		{"two objects", quoteVerifierJudgeAnswer{verdictJSON: `{"verdict":"supports","reason":"x"}{"verdict":"supports","reason":"y"}`}, SourceOutcomeJudgeError, researchmodels.ClaimStatusUnverified},
+		{"missing reason", quoteVerifierJudgeAnswer{verdictJSON: `{"verdict":"supports"}`}, SourceOutcomeJudgeError, researchmodels.ClaimStatusUnverified},
+		{"missing verdict", quoteVerifierJudgeAnswer{verdictJSON: `{"reason":"x"}`}, SourceOutcomeJudgeError, researchmodels.ClaimStatusUnverified},
+		{"null reason", quoteVerifierJudgeAnswer{verdictJSON: `{"verdict":"supports","reason":null}`}, SourceOutcomeJudgeError, researchmodels.ClaimStatusUnverified},
+		{"null verdict", quoteVerifierJudgeAnswer{verdictJSON: `{"verdict":null,"reason":"x"}`}, SourceOutcomeJudgeError, researchmodels.ClaimStatusUnverified},
+		{"array", quoteVerifierJudgeAnswer{verdictJSON: `[{"verdict":"supports","reason":"x"}]`}, SourceOutcomeJudgeError, researchmodels.ClaimStatusUnverified},
+		{"null", quoteVerifierJudgeAnswer{verdictJSON: `null`}, SourceOutcomeJudgeError, researchmodels.ClaimStatusUnverified},
+		{"empty output", quoteVerifierJudgeAnswer{verdictJSON: ``}, SourceOutcomeJudgeError, researchmodels.ClaimStatusUnverified},
+		{"reason of 501 characters", quoteVerifierJudgeAnswer{verdictJSON: `{"verdict":"supports","reason":"` + strings.Repeat("\u00e9", 501) + `"}`}, SourceOutcomeJudgeError, researchmodels.ClaimStatusUnverified},
+		{"adapter error", quoteVerifierJudgeAnswer{err: errors.New("codex exited with status 1")}, SourceOutcomeJudgeError, researchmodels.ClaimStatusUnverified},
+		{"reason of exactly 500 characters", quoteVerifierJudgeAnswer{verdictJSON: `{"verdict":"supports","reason":"` + strings.Repeat("\u00e9", 500) + `"}`}, SourceOutcomeSupported, researchmodels.ClaimStatusVerified},
+		{"whitespace around one object", quoteVerifierJudgeAnswer{verdictJSON: "  {\"verdict\":\"supports\",\"reason\":\"x\"}  \n"}, SourceOutcomeSupported, researchmodels.ClaimStatusVerified},
 	}
 
 	for _, testCase := range testCases {
@@ -418,7 +418,7 @@ func TestInjectedPageTextNeverReachesTheRubricOrSkipsTheQuoteCheck(t *testing.T)
 		if check.Sources[0].Outcome != SourceOutcomeQuoteNotFound {
 			t.Errorf("expected quote_not_found, got %s", check.Sources[0].Outcome)
 		}
-		if check.Claim.Status != models.ClaimStatusRejected {
+		if check.Claim.Status != researchmodels.ClaimStatusRejected {
 			t.Errorf("expected rejected, got %s", check.Claim.Status)
 		}
 	})
@@ -467,7 +467,7 @@ func TestVerifyClaimsFetchesEachURLOnceAndReusesTheCache(t *testing.T) {
 		fileStore := storage.NewMemoryFileStore()
 		firstRig := newQuoteVerifierRig(fileStore)
 		firstRig.fetcher.addPage(quoteVerifierGuideURL, quoteVerifierPageText)
-		claims := []models.Claim{
+		claims := []researchmodels.Claim{
 			quoteVerifierClaim("C1", "Claim one about senders", quoteVerifierSource(quoteVerifierGuideURL, quoteVerifierQuote)),
 			quoteVerifierClaim("C2", "Claim two about senders", quoteVerifierSource(quoteVerifierGuideURL+"#section", quoteVerifierQuote)),
 		}
@@ -493,7 +493,7 @@ func TestVerifyClaimsFetchesEachURLOnceAndReusesTheCache(t *testing.T) {
 		}
 		for index := range claims {
 			first, second := firstResults[index], secondResults[index]
-			if first.Status != models.ClaimStatusVerified || first.Status != second.Status ||
+			if first.Status != researchmodels.ClaimStatusVerified || first.Status != second.Status ||
 				first.Confidence != second.Confidence || first.Corroboration != second.Corroboration {
 				t.Errorf("expected the same verified result on the rerun, got %+v and %+v", first, second)
 			}
@@ -507,13 +507,13 @@ func TestVerifyClaimsFetchesEachURLOnceAndReusesTheCache(t *testing.T) {
 		rig.fetcher.addFailure(downURL, quoteVerifierNetworkError())
 		claim := quoteVerifierClaim("C3", "Claim three about senders", quoteVerifierSource(downURL, quoteVerifierQuote))
 
-		results, err := rig.service.VerifyClaims(context.Background(), []models.Claim{claim})
+		results, err := rig.service.VerifyClaims(context.Background(), []researchmodels.Claim{claim})
 		check := quoteVerifierCheckOne(t, rig, claim)
 
 		if err != nil {
 			t.Fatalf("expected no error for one failed fetch, got %v", err)
 		}
-		if results[0].Status != models.ClaimStatusUnverified || check.Sources[0].Outcome != SourceOutcomeFetchFailed {
+		if results[0].Status != researchmodels.ClaimStatusUnverified || check.Sources[0].Outcome != SourceOutcomeFetchFailed {
 			t.Errorf("expected unverified with fetch_failed, got %s and %s", results[0].Status, check.Sources[0].Outcome)
 		}
 		cached, err := fileStore.FileExists(researchrepositories.PageCacheFileName(downURL))
@@ -529,23 +529,23 @@ func TestVerifyClaimsFetchesEachURLOnceAndReusesTheCache(t *testing.T) {
 // T24
 func TestVerifyClaimsSavesMergedClaimsWithStatuses(t *testing.T) {
 	fileStore := storage.NewMemoryFileStore()
-	existingFirst := testutil.NewTestClaim("C1", models.ClaimFacetPlatform, models.ClaimLevelMust)
-	existingThird := testutil.NewTestClaim("C3", models.ClaimFacetLegal, models.ClaimLevelShould)
-	quoteVerifierSeedClaims(t, fileStore, existingFirst, testutil.NewTestClaim("C2", models.ClaimFacetPlatform, models.ClaimLevelMust), existingThird)
+	existingFirst := testutil.NewTestClaim("C1", researchmodels.ClaimFacetPlatform, researchmodels.ClaimLevelMust)
+	existingThird := testutil.NewTestClaim("C3", researchmodels.ClaimFacetLegal, researchmodels.ClaimLevelShould)
+	quoteVerifierSeedClaims(t, fileStore, existingFirst, testutil.NewTestClaim("C2", researchmodels.ClaimFacetPlatform, researchmodels.ClaimLevelMust), existingThird)
 	rig := newQuoteVerifierRig(fileStore)
 	rig.fetcher.addPage("https://developers.alpha.com/limits", quoteVerifierPageText)
 	rig.fetcher.addPage("https://help.beta.org/limits", quoteVerifierPageText)
 	rig.fetcher.addPage("https://law.example.gov/act", quoteVerifierPageText)
-	newSecond := models.Claim{
-		ID: "C2", Facet: models.ClaimFacetPlatform, Claim: "Gmail bulk sender rules", Level: models.ClaimLevelMust,
-		Sources: []models.ClaimSource{quoteVerifierDatedSource("https://developers.alpha.com/limits", "2025-11"), quoteVerifierDatedSource("https://help.beta.org/limits", "2025-11")},
+	newSecond := researchmodels.Claim{
+		ID: "C2", Facet: researchmodels.ClaimFacetPlatform, Claim: "Gmail bulk sender rules", Level: researchmodels.ClaimLevelMust,
+		Sources: []researchmodels.ClaimSource{quoteVerifierDatedSource("https://developers.alpha.com/limits", "2025-11"), quoteVerifierDatedSource("https://help.beta.org/limits", "2025-11")},
 	}
-	newNinth := models.Claim{
-		ID: "C9", Facet: models.ClaimFacetLegal, Claim: "Unsubscribe law", Level: models.ClaimLevelShould,
-		Sources: []models.ClaimSource{quoteVerifierDatedSource("https://law.example.gov/act", "2019-01")},
+	newNinth := researchmodels.Claim{
+		ID: "C9", Facet: researchmodels.ClaimFacetLegal, Claim: "Unsubscribe law", Level: researchmodels.ClaimLevelShould,
+		Sources: []researchmodels.ClaimSource{quoteVerifierDatedSource("https://law.example.gov/act", "2019-01")},
 	}
 
-	results, err := rig.service.VerifyClaims(context.Background(), []models.Claim{newSecond, newNinth})
+	results, err := rig.service.VerifyClaims(context.Background(), []researchmodels.Claim{newSecond, newNinth})
 
 	if err != nil {
 		t.Fatalf("expected no error, got %v", err)
@@ -564,16 +564,16 @@ func TestVerifyClaimsSavesMergedClaimsWithStatuses(t *testing.T) {
 	if strings.Join(savedIdentifiers, ",") != "C1,C2,C3,C9" {
 		t.Fatalf("expected saved order C1,C2,C3,C9, got %v", savedIdentifiers)
 	}
-	quoteVerifierRequireCheckedClaim(t, saved[1], "Gmail bulk sender rules", models.ClaimStatusVerified, models.ClaimConfidenceHigh, 2, true)
-	quoteVerifierRequireCheckedClaim(t, results[0], "Gmail bulk sender rules", models.ClaimStatusVerified, models.ClaimConfidenceHigh, 2, true)
-	quoteVerifierRequireCheckedClaim(t, saved[3], "Unsubscribe law", models.ClaimStatusVerified, models.ClaimConfidenceMedium, 1, false)
+	quoteVerifierRequireCheckedClaim(t, saved[1], "Gmail bulk sender rules", researchmodels.ClaimStatusVerified, researchmodels.ClaimConfidenceHigh, 2, true)
+	quoteVerifierRequireCheckedClaim(t, results[0], "Gmail bulk sender rules", researchmodels.ClaimStatusVerified, researchmodels.ClaimConfidenceHigh, 2, true)
+	quoteVerifierRequireCheckedClaim(t, saved[3], "Unsubscribe law", researchmodels.ClaimStatusVerified, researchmodels.ClaimConfidenceMedium, 1, false)
 	if saved[0].Claim != existingFirst.Claim || saved[0].Status != existingFirst.Status || saved[2].Claim != existingThird.Claim {
 		t.Errorf("expected C1 and C3 untouched, got %+v and %+v", saved[0], saved[2])
 	}
 }
 
 // quoteVerifierRequireCheckedClaim fails unless claim carries the checked fields.
-func quoteVerifierRequireCheckedClaim(t *testing.T, claim models.Claim, claimText string, status string, confidence string, corroboration int, stale bool) {
+func quoteVerifierRequireCheckedClaim(t *testing.T, claim researchmodels.Claim, claimText string, status string, confidence string, corroboration int, stale bool) {
 	t.Helper()
 	if claim.Claim != claimText {
 		t.Errorf("expected claim text %q, got %q", claimText, claim.Claim)
@@ -593,21 +593,21 @@ func TestVerifyClaimsRejectsBadInputBeforeFetching(t *testing.T) {
 	blankURLSource := quoteVerifierSource("   ", quoteVerifierQuote)
 	testCases := []struct {
 		name           string
-		claims         []models.Claim
+		claims         []researchmodels.Claim
 		expectedField  string
 		expectedReason string // "" means any reason
 	}{
-		{"blank id", []models.Claim{quoteVerifierClaim("  ", "text", validSource)}, "claims[0].id", ""},
-		{"duplicate id", []models.Claim{quoteVerifierClaim("C1", "one", validSource), quoteVerifierClaim("C1", "two", validSource)}, "claims[1].id", "is duplicated"},
-		{"no sources", []models.Claim{quoteVerifierClaim("C1", "text")}, "claims[0].sources", ""},
-		{"blank source URL", []models.Claim{quoteVerifierClaim("C1", "text", blankURLSource)}, "claims[0].sources[0].url", ""},
-		{"later claim's later source", []models.Claim{quoteVerifierClaim("C1", "one", validSource), quoteVerifierClaim("C2", "two", validSource, blankURLSource)}, "claims[1].sources[1].url", ""},
+		{"blank id", []researchmodels.Claim{quoteVerifierClaim("  ", "text", validSource)}, "claims[0].id", ""},
+		{"duplicate id", []researchmodels.Claim{quoteVerifierClaim("C1", "one", validSource), quoteVerifierClaim("C1", "two", validSource)}, "claims[1].id", "is duplicated"},
+		{"no sources", []researchmodels.Claim{quoteVerifierClaim("C1", "text")}, "claims[0].sources", ""},
+		{"blank source URL", []researchmodels.Claim{quoteVerifierClaim("C1", "text", blankURLSource)}, "claims[0].sources[0].url", ""},
+		{"later claim's later source", []researchmodels.Claim{quoteVerifierClaim("C1", "one", validSource), quoteVerifierClaim("C2", "two", validSource, blankURLSource)}, "claims[1].sources[1].url", ""},
 	}
 
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
 			fileStore := storage.NewMemoryFileStore()
-			before := quoteVerifierSeedClaims(t, fileStore, testutil.NewTestClaim("C7", models.ClaimFacetLegal, models.ClaimLevelShould))
+			before := quoteVerifierSeedClaims(t, fileStore, testutil.NewTestClaim("C7", researchmodels.ClaimFacetLegal, researchmodels.ClaimLevelShould))
 			rig := newQuoteVerifierRig(fileStore)
 			rig.fetcher.addPage(quoteVerifierGuideURL, quoteVerifierPageText)
 
@@ -626,8 +626,8 @@ func TestVerifyClaimsRejectsBadInputBeforeFetching(t *testing.T) {
 
 	for _, emptyCase := range []struct {
 		name   string
-		claims []models.Claim
-	}{{"nil list", nil}, {"empty list", []models.Claim{}}} {
+		claims []researchmodels.Claim
+	}{{"nil list", nil}, {"empty list", []researchmodels.Claim{}}} {
 		t.Run(emptyCase.name, func(t *testing.T) {
 			fileStore := storage.NewMemoryFileStore()
 			rig := newQuoteVerifierRig(fileStore)
@@ -760,7 +760,7 @@ func TestVerifyClaimsStopsOnCancellationWithoutSaving(t *testing.T) {
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
 			fileStore := storage.NewMemoryFileStore()
-			before := quoteVerifierSeedClaims(t, fileStore, testutil.NewTestClaim("C7", models.ClaimFacetLegal, models.ClaimLevelShould))
+			before := quoteVerifierSeedClaims(t, fileStore, testutil.NewTestClaim("C7", researchmodels.ClaimFacetLegal, researchmodels.ClaimLevelShould))
 			rig := newQuoteVerifierRig(fileStore)
 			claims := quoteVerifierGuideClaims(rig, 3)
 			ctx, cancel := testCase.makeContext()
@@ -805,7 +805,7 @@ func (extractor *quoteVerifierCancellingExtractor) Extract(ctx context.Context, 
 // T27 (E27 at service level)
 func TestVerifyClaimsStopsWhenCancelledDuringTextExtraction(t *testing.T) {
 	fileStore := storage.NewMemoryFileStore()
-	before := quoteVerifierSeedClaims(t, fileStore, testutil.NewTestClaim("C7", models.ClaimFacetLegal, models.ClaimLevelShould))
+	before := quoteVerifierSeedClaims(t, fileStore, testutil.NewTestClaim("C7", researchmodels.ClaimFacetLegal, researchmodels.ClaimLevelShould))
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	fetcher := newQuoteVerifierFakeFetcher()
@@ -820,7 +820,7 @@ func TestVerifyClaimsStopsWhenCancelledDuringTextExtraction(t *testing.T) {
 		testutil.DiscardLogger(),
 		testutil.FixedClock(),
 	)
-	claims := []models.Claim{quoteVerifierClaim("C1", "Bulk senders need one-click unsubscribe", quoteVerifierSource(quoteVerifierGuideURL, quoteVerifierQuote))}
+	claims := []researchmodels.Claim{quoteVerifierClaim("C1", "Bulk senders need one-click unsubscribe", quoteVerifierSource(quoteVerifierGuideURL, quoteVerifierQuote))}
 
 	_, err := service.VerifyClaims(ctx, claims)
 
@@ -840,7 +840,7 @@ func TestVerifyClaimsStopsWhenCancelledDuringTextExtraction(t *testing.T) {
 }
 
 // quoteVerifierStatuses returns the status of each claim in order.
-func quoteVerifierStatuses(claims []models.Claim) []string {
+func quoteVerifierStatuses(claims []researchmodels.Claim) []string {
 	statuses := []string{}
 	for _, claim := range claims {
 		statuses = append(statuses, claim.Status)
@@ -864,7 +864,7 @@ func quoteVerifierRequireAborted(t *testing.T, err error) {
 func TestVerifyClaimsAbortsWhenTheJudgeOrNetworkIsDown(t *testing.T) {
 	t.Run("the judge fails for 3 sources in a row", func(t *testing.T) {
 		fileStore := storage.NewMemoryFileStore()
-		before := quoteVerifierSeedClaims(t, fileStore, testutil.NewTestClaim("C7", models.ClaimFacetLegal, models.ClaimLevelShould))
+		before := quoteVerifierSeedClaims(t, fileStore, testutil.NewTestClaim("C7", researchmodels.ClaimFacetLegal, researchmodels.ClaimLevelShould))
 		rig := newQuoteVerifierRig(fileStore)
 		claims := quoteVerifierGuideClaims(rig, 4)
 		rig.judge.answers = []quoteVerifierJudgeAnswer{{err: errors.New("judge down")}}
@@ -898,7 +898,7 @@ func TestVerifyClaimsAbortsWhenTheJudgeOrNetworkIsDown(t *testing.T) {
 
 	t.Run("five network failures with no success", func(t *testing.T) {
 		fileStore := storage.NewMemoryFileStore()
-		before := quoteVerifierSeedClaims(t, fileStore, testutil.NewTestClaim("C7", models.ClaimFacetLegal, models.ClaimLevelShould))
+		before := quoteVerifierSeedClaims(t, fileStore, testutil.NewTestClaim("C7", researchmodels.ClaimFacetLegal, researchmodels.ClaimLevelShould))
 		rig := newQuoteVerifierRig(fileStore)
 		claims := quoteVerifierGuideClaims(rig, 6)
 		for _, claim := range claims {
@@ -974,7 +974,7 @@ func TestCheckClaimMapsEachFetchRefusalToItsSourceOutcome(t *testing.T) {
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
 			rig := newQuoteVerifierRig(storage.NewMemoryFileStore())
-			sources := []models.ClaimSource{}
+			sources := []researchmodels.ClaimSource{}
 			for number := 1; number <= maximumNetworkFailuresWithoutSuccess; number++ {
 				pageURL := fmt.Sprintf("https://refused%d.example.com/guide", number)
 				if testCase.reason != "" {
@@ -990,8 +990,8 @@ func TestCheckClaimMapsEachFetchRefusalToItsSourceOutcome(t *testing.T) {
 					t.Errorf("source %d: expected outcome %q detail %q, got %q %q", index, testCase.expectedOutcome, testCase.expectedDetail, sourceCheck.Outcome, sourceCheck.Detail)
 				}
 			}
-			if check.Claim.Status != models.ClaimStatusUnverified {
-				t.Errorf("expected status %q, got %q", models.ClaimStatusUnverified, check.Claim.Status)
+			if check.Claim.Status != researchmodels.ClaimStatusUnverified {
+				t.Errorf("expected status %q, got %q", researchmodels.ClaimStatusUnverified, check.Claim.Status)
 			}
 			if len(rig.fetcher.fetchedURLs) != maximumNetworkFailuresWithoutSuccess {
 				t.Errorf("expected %d fetches, got %d", maximumNetworkFailuresWithoutSuccess, len(rig.fetcher.fetchedURLs))
@@ -1052,7 +1052,7 @@ func TestVerifyClaimsReturnsPageCacheErrorsWithoutSaving(t *testing.T) {
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
 			memoryStore := storage.NewMemoryFileStore()
-			before := quoteVerifierSeedClaims(t, memoryStore, testutil.NewTestClaim("C7", models.ClaimFacetLegal, models.ClaimLevelShould))
+			before := quoteVerifierSeedClaims(t, memoryStore, testutil.NewTestClaim("C7", researchmodels.ClaimFacetLegal, researchmodels.ClaimLevelShould))
 			faultyStore := &quoteVerifierFaultyStore{
 				MemoryFileStore:  memoryStore,
 				failPageReads:    testCase.failPageReads,
@@ -1150,8 +1150,8 @@ func TestCheckClaimReturnsDetailWithoutWritingClaims(t *testing.T) {
 	if check.LoadBearing || check.RecencyApplies {
 		t.Errorf("expected neither load-bearing nor recency, got %v %v", check.LoadBearing, check.RecencyApplies)
 	}
-	if check.Claim.ID != "C1" || check.Claim.Status != models.ClaimStatusVerified ||
-		check.Claim.Confidence != models.ClaimConfidenceMedium || check.Claim.Corroboration != 1 {
+	if check.Claim.ID != "C1" || check.Claim.Status != researchmodels.ClaimStatusVerified ||
+		check.Claim.Confidence != researchmodels.ClaimConfidenceMedium || check.Claim.Corroboration != 1 {
 		t.Errorf("unexpected checked claim %+v", check.Claim)
 	}
 	if check.Claim.CheckedAt == nil || !check.Claim.CheckedAt.Equal(testutil.FixedTime) {
@@ -1208,7 +1208,7 @@ func TestQuoteVerifierLogsStatusesButNeverPageText(t *testing.T) {
 	t.Run("one info line per claim and one debug line per source", func(t *testing.T) {
 		rig := newQuoteVerifierRig(storage.NewMemoryFileStore())
 		rig.fetcher.addPage(secretPathURL, pageText)
-		claims := []models.Claim{
+		claims := []researchmodels.Claim{
 			quoteVerifierClaim("C1", claimText, quoteVerifierSource(secretPathURL, quoteVerifierQuote)),
 			quoteVerifierClaim("C2", claimText+" again", quoteVerifierSource(secretPathURL, "this quote is not on the page")),
 		}
@@ -1232,7 +1232,7 @@ func TestQuoteVerifierLogsStatusesButNeverPageText(t *testing.T) {
 		rig := newQuoteVerifierRig(storage.NewMemoryFileStore())
 		rig.fetcher.addPage(secretPathURL, pageText)
 		rig.judge.answers = []quoteVerifierJudgeAnswer{{err: errors.New("judge down")}}
-		claims := []models.Claim{
+		claims := []researchmodels.Claim{
 			quoteVerifierClaim("C1", claimText+" one", quoteVerifierSource(secretPathURL, quoteVerifierQuote)),
 			quoteVerifierClaim("C2", claimText+" two", quoteVerifierSource(secretPathURL, quoteVerifierQuote)),
 			quoteVerifierClaim("C3", claimText+" three", quoteVerifierSource(secretPathURL, quoteVerifierQuote)),
@@ -1306,7 +1306,7 @@ func TestCheckClaimMarksShortLongAndEllipsisOnlyQuotesUnusable(t *testing.T) {
 			if len(rig.judge.requests) != testCase.expectedJudged {
 				t.Errorf("expected %d judge calls, got %d", testCase.expectedJudged, len(rig.judge.requests))
 			}
-			if testCase.expectedOutcome == SourceOutcomeQuoteUnusable && check.Claim.Status != models.ClaimStatusRejected {
+			if testCase.expectedOutcome == SourceOutcomeQuoteUnusable && check.Claim.Status != researchmodels.ClaimStatusRejected {
 				t.Errorf("expected rejected with an unusable only source, got %s", check.Claim.Status)
 			}
 		})
@@ -1318,7 +1318,7 @@ func TestVerifyClaimsJudgesTheSameClaimQuoteAndURLOnce(t *testing.T) {
 	rig := newQuoteVerifierRig(storage.NewMemoryFileStore())
 	rig.fetcher.addPage(quoteVerifierGuideURL, quoteVerifierPageText)
 	source := quoteVerifierSource(quoteVerifierGuideURL, quoteVerifierQuote)
-	claims := []models.Claim{
+	claims := []researchmodels.Claim{
 		quoteVerifierClaim("C1", "Senders need one-click unsubscribe", source),
 		quoteVerifierClaim("C2", "Senders need one-click unsubscribe", source),
 		quoteVerifierClaim("C3", "A different claim about senders", source),
@@ -1351,10 +1351,10 @@ func TestCheckClaimCountsPrimaryOnlyWhenTheFinalURLIsHTTPS(t *testing.T) {
 		expectedConfidence    string
 		expectedCorroboration int
 	}{
-		{"https primary", "https://docs.example.com/guide", "https://docs.example.com/guide", quoteVerifierSupportsVerdict, models.ClaimStatusVerified, models.ClaimConfidenceHigh, 1},
-		{"http primary", "http://docs.example.com/guide", "http://docs.example.com/guide", quoteVerifierSupportsVerdict, models.ClaimStatusSingleSource, models.ClaimConfidenceMedium, 1},
-		{"https primary redirected to http", "https://docs.example.com/guide", "http://docs.example.com/guide", quoteVerifierSupportsVerdict, models.ClaimStatusSingleSource, models.ClaimConfidenceMedium, 1},
-		{"https primary not supported", "https://docs.example.com/guide", "https://docs.example.com/guide", `{"verdict":"does_not_support","reason":"weaker"}`, models.ClaimStatusUnverified, models.ClaimConfidenceLow, 0},
+		{"https primary", "https://docs.example.com/guide", "https://docs.example.com/guide", quoteVerifierSupportsVerdict, researchmodels.ClaimStatusVerified, researchmodels.ClaimConfidenceHigh, 1},
+		{"http primary", "http://docs.example.com/guide", "http://docs.example.com/guide", quoteVerifierSupportsVerdict, researchmodels.ClaimStatusSingleSource, researchmodels.ClaimConfidenceMedium, 1},
+		{"https primary redirected to http", "https://docs.example.com/guide", "http://docs.example.com/guide", quoteVerifierSupportsVerdict, researchmodels.ClaimStatusSingleSource, researchmodels.ClaimConfidenceMedium, 1},
+		{"https primary not supported", "https://docs.example.com/guide", "https://docs.example.com/guide", `{"verdict":"does_not_support","reason":"weaker"}`, researchmodels.ClaimStatusUnverified, researchmodels.ClaimConfidenceLow, 0},
 	}
 
 	for _, testCase := range testCases {
@@ -1365,7 +1365,7 @@ func TestCheckClaimCountsPrimaryOnlyWhenTheFinalURLIsHTTPS(t *testing.T) {
 			source := quoteVerifierSource(testCase.sourceURL, quoteVerifierQuote)
 			source.Primary = true
 			claim := quoteVerifierClaim("C1", "Senders need one-click unsubscribe", source)
-			claim.Level = models.ClaimLevelMust
+			claim.Level = researchmodels.ClaimLevelMust
 
 			check := quoteVerifierCheckOne(t, rig, claim)
 
@@ -1394,11 +1394,11 @@ func (store quoteVerifierFinalURLUnreadableStore) ReadFile(relativePath string) 
 }
 
 // quoteVerifierPrimaryMustClaim is a must claim with one primary source holding the standard quote.
-func quoteVerifierPrimaryMustClaim(sourceURL string) models.Claim {
+func quoteVerifierPrimaryMustClaim(sourceURL string) researchmodels.Claim {
 	source := quoteVerifierSource(sourceURL, quoteVerifierQuote)
 	source.Primary = true
 	claim := quoteVerifierClaim("C1", "Senders need one-click unsubscribe", source)
-	claim.Level = models.ClaimLevelMust
+	claim.Level = researchmodels.ClaimLevelMust
 	return claim
 }
 
@@ -1410,8 +1410,8 @@ func TestCheckClaimKeepsThePrimaryRuleTheSameOnARerun(t *testing.T) {
 		finalURL       string
 		expectedStatus string
 	}{
-		{"https primary", "https://docs.example.com/guide", "https://docs.example.com/guide", models.ClaimStatusVerified},
-		{"https primary redirected to http", "https://docs.example.com/guide", "http://docs.example.com/guide", models.ClaimStatusSingleSource},
+		{"https primary", "https://docs.example.com/guide", "https://docs.example.com/guide", researchmodels.ClaimStatusVerified},
+		{"https primary redirected to http", "https://docs.example.com/guide", "http://docs.example.com/guide", researchmodels.ClaimStatusSingleSource},
 	}
 
 	for _, testCase := range testCases {
@@ -1446,7 +1446,7 @@ func TestCheckClaimKeepsThePrimaryRuleTheSameOnARerun(t *testing.T) {
 
 		check := quoteVerifierCheckOne(t, rig, quoteVerifierPrimaryMustClaim(quoteVerifierGuideURL))
 
-		if check.Sources[0].Outcome != SourceOutcomeSupported || check.Claim.Status != models.ClaimStatusSingleSource {
+		if check.Sources[0].Outcome != SourceOutcomeSupported || check.Claim.Status != researchmodels.ClaimStatusSingleSource {
 			t.Errorf("expected a supported source and single_source, got %s and %s", check.Sources[0].Outcome, check.Claim.Status)
 		}
 		if len(rig.fetcher.fetchedURLs) != 0 {

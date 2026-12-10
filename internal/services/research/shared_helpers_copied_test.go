@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/repositories/sharedrepositories"
 	"harness_cli/internal/requests"
 	"harness_cli/internal/services/shared"
@@ -95,7 +95,7 @@ func requireInvalidInputField(t *testing.T, err error, field string) *sharederro
 }
 
 // loadStoredState reads state.json back through a fresh repository.
-func loadStoredState(t *testing.T, fileStore storage.FileStore) *models.ProjectState {
+func loadStoredState(t *testing.T, fileStore storage.FileStore) *sharedmodels.ProjectState {
 	t.Helper()
 
 	state, err := sharedrepositories.NewProjectRepository(fileStore).FindProjectState()
@@ -125,7 +125,7 @@ func requireStoredBytesUnchanged(t *testing.T, fileStore storage.FileStore, file
 }
 
 // listStoredAudit reads audit.jsonl back through a fresh repository.
-func listStoredAudit(t *testing.T, fileStore storage.FileStore) []models.AuditEntry {
+func listStoredAudit(t *testing.T, fileStore storage.FileStore) []sharedmodels.AuditEntry {
 	t.Helper()
 
 	entries, err := sharedrepositories.NewAuditRepository(fileStore).FindAuditEntries()
@@ -134,7 +134,7 @@ func listStoredAudit(t *testing.T, fileStore storage.FileStore) []models.AuditEn
 }
 
 // sameAuditEntry compares two audit entries field by field, with times compared as instants.
-func sameAuditEntry(got models.AuditEntry, want models.AuditEntry) bool {
+func sameAuditEntry(got sharedmodels.AuditEntry, want sharedmodels.AuditEntry) bool {
 	if !got.At.Equal(want.At) {
 		return false
 	}

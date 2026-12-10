@@ -10,7 +10,7 @@ import (
 
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/apperrors/verifyerrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/designmodels"
 )
 
 // The names of the thresholds an agent node can set, and their defaults (R16).
@@ -59,17 +59,17 @@ func guardTrajectoryNodeIdentifier(nodeID string) error {
 }
 
 // guardAgentNode finds the node in the spec and checks it is an agent node (R02).
-func guardAgentNode(spec *models.WorkflowSpec, nodeID string) (models.SpecNode, error) {
+func guardAgentNode(spec *designmodels.WorkflowSpec, nodeID string) (designmodels.SpecNode, error) {
 	for _, node := range spec.Nodes {
 		if node.ID != nodeID {
 			continue
 		}
-		if node.Kind != models.NodeKindAgent {
-			return models.SpecNode{}, verifyerrors.NewErrTrajectoryNodeKindUnsupported(nodeID, node.Kind)
+		if node.Kind != designmodels.NodeKindAgent {
+			return designmodels.SpecNode{}, verifyerrors.NewErrTrajectoryNodeKindUnsupported(nodeID, node.Kind)
 		}
 		return node, nil
 	}
-	return models.SpecNode{}, verifyerrors.NewErrTrajectoryNodeNotFound(nodeID)
+	return designmodels.SpecNode{}, verifyerrors.NewErrTrajectoryNodeNotFound(nodeID)
 }
 
 // trajectoryErrorIsCancel reports whether the error, or the context, says the work was cancelled.

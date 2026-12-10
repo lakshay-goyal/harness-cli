@@ -10,7 +10,9 @@ import (
 	"testing"
 	"testing/fstest"
 
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/benchmodels"
+	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/repositories/designrepositories"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
@@ -28,54 +30,54 @@ var benchContributionRepositoryTestReviewNotes = []string{
 }
 
 // benchContributionRepositoryTestTask is the S76 §4.5 example task.yaml.
-func benchContributionRepositoryTestTask() *models.BenchTask {
-	return &models.BenchTask{
+func benchContributionRepositoryTestTask() *benchmodels.BenchTask {
+	return &benchmodels.BenchTask{
 		SchemaVersion: 1,
 		ID:            benchContributionRepositoryTestTaskID,
 		Request:       "Post my content calendar to X 3x a day for [EMAIL]",
-		Category:      models.BenchCategorySocialPosting,
-		Difficulty:    models.BenchDifficultyMedium,
-		Feasibility:   models.BenchFeasibilityFeasible,
-		MustCatchGaps: []models.BenchGap{{
+		Category:      benchmodels.BenchCategorySocialPosting,
+		Difficulty:    benchmodels.BenchDifficultyMedium,
+		Feasibility:   benchmodels.BenchFeasibilityFeasible,
+		MustCatchGaps: []benchmodels.BenchGap{{
 			ID:       "MG1",
 			Text:     "The workflow failed in production at node publish with error unauthorized: x/create_post answered 401.",
 			Keywords: []string{"unauthorized", "publish"},
 		}},
-		StateOracle: models.BenchStateOracle{Window: "7d", Checks: []models.BenchOracleCheck{{
+		StateOracle: benchmodels.BenchStateOracle{Window: "7d", Checks: []benchmodels.BenchOracleCheck{{
 			ID: "O1", Description: "from node publish verify.assert", Connector: "x", Operation: "create_post", Rule: "at most 3 posts per day",
 		}}},
 	}
 }
 
 // benchContributionRepositoryTestPersona is the S76 §4.5 example persona.yaml.
-func benchContributionRepositoryTestPersona() *models.Persona {
-	return &models.Persona{
+func benchContributionRepositoryTestPersona() *sharedmodels.Persona {
+	return &sharedmodels.Persona{
 		SchemaVersion:         1,
 		ID:                    benchContributionRepositoryTestTaskID + "-user",
 		Name:                  "Production user (anonymized)",
 		Background:            "Built from a failed production run. A reviewer must check every answer before use.",
 		DefaultFreeTextAnswer: "No preference; use your best judgement.",
-		HiddenRequirements: []models.HiddenRequirement{
+		HiddenRequirements: []sharedmodels.HiddenRequirement{
 			{ID: "H1", Text: "never post on weekends", Slots: []string{"constraints"}, Answer: "never post on weekends",
-				Recall: models.PersonaRecall{Fields: []string{"constraints"}, ContainsAny: []string{"never post on weekends"}}},
+				Recall: sharedmodels.PersonaRecall{Fields: []string{"constraints"}, ContainsAny: []string{"never post on weekends"}}},
 			{ID: "H2", Text: "Call [PHONE] if it breaks", Slots: []string{"constraints"}, Answer: "Call [PHONE] if it breaks",
-				Recall: models.PersonaRecall{Fields: []string{"constraints"}, ContainsAny: []string{"call [phone] if it breaks"}}},
+				Recall: sharedmodels.PersonaRecall{Fields: []string{"constraints"}, ContainsAny: []string{"call [phone] if it breaks"}}},
 		},
-		Gates: map[string]string{models.PersonaGateDesignPick: models.PersonaGatePickRecommended, models.PersonaGateSignIntent: models.PersonaGateApprove},
+		Gates: map[string]string{sharedmodels.PersonaGateDesignPick: sharedmodels.PersonaGatePickRecommended, sharedmodels.PersonaGateSignIntent: sharedmodels.PersonaGateApprove},
 	}
 }
 
 // benchContributionRepositoryTestRecord is the S76 §4.2 example contribution.json.
-func benchContributionRepositoryTestRecord() *models.BenchContribution {
-	return &models.BenchContribution{
+func benchContributionRepositoryTestRecord() *benchmodels.BenchContribution {
+	return &benchmodels.BenchContribution{
 		SchemaVersion: 1,
 		TaskID:        benchContributionRepositoryTestTaskID,
 		Status:        "draft",
 		Source:        "production_failure",
-		Consent:       models.BenchContributionConsent{Given: true, Method: "--consent flag", GivenAt: testutil.FixedTime},
+		Consent:       benchmodels.BenchContributionConsent{Given: true, Method: "--consent flag", GivenAt: testutil.FixedTime},
 		CreatedAt:     testutil.FixedTime,
 		Files:         []string{"task.yaml", "persona.yaml", "reference_spec.yaml"},
-		Anonymization: []models.AnonymizationCount{
+		Anonymization: []benchmodels.AnonymizationCount{
 			{Rule: "secret", Count: 1}, {Rule: "known_term", Count: 2}, {Rule: "url", Count: 1}, {Rule: "email", Count: 1}, {Rule: "phone", Count: 1},
 		},
 		ReviewRequired: true,
@@ -84,7 +86,7 @@ func benchContributionRepositoryTestRecord() *models.BenchContribution {
 }
 
 // benchContributionRepositoryTestReferenceSpec loads the S05 x-posting spec with the task id as its id.
-func benchContributionRepositoryTestReferenceSpec(t *testing.T) *models.WorkflowSpec {
+func benchContributionRepositoryTestReferenceSpec(t *testing.T) *designmodels.WorkflowSpec {
 	t.Helper()
 	specRepository := designrepositories.NewSpecRepository(testutil.NewMemoryStoreWithSpec(t, "x_posting_valid.yaml", "spec.yaml"))
 	spec, err := specRepository.FindSpec("spec.yaml")
@@ -96,7 +98,7 @@ func benchContributionRepositoryTestReferenceSpec(t *testing.T) *models.Workflow
 }
 
 // benchContributionRepositoryTestSaveDraft saves task, persona and reference spec of one draft on the store.
-func benchContributionRepositoryTestSaveDraft(t *testing.T, fileStore storage.FileStore, task *models.BenchTask, persona *models.Persona) {
+func benchContributionRepositoryTestSaveDraft(t *testing.T, fileStore storage.FileStore, task *benchmodels.BenchTask, persona *sharedmodels.Persona) {
 	t.Helper()
 	contributionRepository := NewBenchContributionRepository(fileStore)
 	if err := contributionRepository.SaveTaskFile(task); err != nil {
@@ -105,7 +107,7 @@ func benchContributionRepositoryTestSaveDraft(t *testing.T, fileStore storage.Fi
 	if err := contributionRepository.SavePersonaFile(task.ID, persona); err != nil {
 		t.Fatalf("SavePersonaFile failed: %v", err)
 	}
-	referenceSpecPath := BenchContributionFilePath(task.ID, models.DefaultReferenceSpecFileName)
+	referenceSpecPath := BenchContributionFilePath(task.ID, benchmodels.DefaultReferenceSpecFileName)
 	if err := designrepositories.NewSpecRepository(fileStore).SaveSpec(referenceSpecPath, benchContributionRepositoryTestReferenceSpec(t)); err != nil {
 		t.Fatalf("SaveSpec failed: %v", err)
 	}
@@ -161,7 +163,7 @@ func TestBenchContributionRepositoryWritesFilesThatS59Loads(t *testing.T) {
 	if readError != nil || !strings.HasSuffix(string(recordBytes), "}\n") || !strings.Contains(string(recordBytes), "\n  \"task_id\"") {
 		t.Fatalf("expected indented JSON with a trailing newline, got %q (%v)", recordBytes, readError)
 	}
-	var decodedRecord models.BenchContribution
+	var decodedRecord benchmodels.BenchContribution
 	if err := json.Unmarshal(recordBytes, &decodedRecord); err != nil || !reflect.DeepEqual(&decodedRecord, record) {
 		t.Errorf("record changed on the round trip (%v):\nsaved  %#v\nloaded %#v", err, record, decodedRecord)
 	}
@@ -175,7 +177,7 @@ func TestBenchContributionRepositoryTaskFileOmitsDefaultFileNames(t *testing.T) 
 	fileStore := storage.NewMemoryFileStore()
 
 	err := NewBenchContributionRepository(fileStore).SaveTaskFile(benchContributionRepositoryTestTask())
-	taskBytes, readError := fileStore.ReadFile(BenchContributionFilePath(benchContributionRepositoryTestTaskID, models.BenchTaskFileName))
+	taskBytes, readError := fileStore.ReadFile(BenchContributionFilePath(benchContributionRepositoryTestTaskID, benchmodels.BenchTaskFileName))
 
 	if err != nil || readError != nil {
 		t.Fatalf("expected task.yaml to be saved, got %v / %v", err, readError)
@@ -242,8 +244,8 @@ func TestBenchContributionRepositoryDeletesOnlyItsOwnDraft(t *testing.T) {
 
 	err := contributionRepository.DeleteDraftFiles(benchContributionRepositoryTestTaskID)
 
-	ownExists, _ := fileStore.FileExists(BenchContributionFilePath(benchContributionRepositoryTestTaskID, models.BenchTaskFileName))
-	otherExists, _ := fileStore.FileExists(BenchContributionFilePath(otherTask.ID, models.BenchTaskFileName))
+	ownExists, _ := fileStore.FileExists(BenchContributionFilePath(benchContributionRepositoryTestTaskID, benchmodels.BenchTaskFileName))
+	otherExists, _ := fileStore.FileExists(BenchContributionFilePath(otherTask.ID, benchmodels.BenchTaskFileName))
 	if err != nil || ownExists || !otherExists {
 		t.Errorf("expected only the own task.yaml removed, got err=%v own=%v other=%v", err, ownExists, otherExists)
 	}

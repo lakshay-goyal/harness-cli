@@ -2,11 +2,11 @@ package adoptmappers
 
 import (
 	"harness_cli/internal/dtos/adoptdtos"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/adoptmodels"
 )
 
 // ToAdoptOutcomeDTO maps the adopt outcome to its DTO. Empty lists become [], never null.
-func ToAdoptOutcomeDTO(outcome models.AdoptOutcome) adoptdtos.AdoptOutcomeDTO {
+func ToAdoptOutcomeDTO(outcome adoptmodels.AdoptOutcome) adoptdtos.AdoptOutcomeDTO {
 	outcomeDTO := adoptdtos.AdoptOutcomeDTO{
 		SourcePath:    outcome.SourcePath,
 		Kind:          outcome.Kind,

@@ -7,7 +7,7 @@ import (
 	"io"
 
 	"harness_cli/internal/apperrors/designerrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/repositories/sharedrepositories"
 	"harness_cli/internal/storage"
 )
@@ -21,9 +21,9 @@ const dataHandlingFileName = "data_handling.json"
 // *apperrors.ErrDataHandlingFileCorrupt.
 type DataHandlingRepository interface {
 	// SaveDataHandling writes data_handling.json with one atomic write.
-	SaveDataHandling(record *models.DataHandlingRecord) error
+	SaveDataHandling(record *designmodels.DataHandlingRecord) error
 	// FindDataHandling reads data_handling.json strictly.
-	FindDataHandling() (*models.DataHandlingRecord, error)
+	FindDataHandling() (*designmodels.DataHandlingRecord, error)
 	// DeleteDataHandling removes data_handling.json; a missing file is not an error.
 	DeleteDataHandling() error
 }
@@ -38,7 +38,7 @@ func NewDataHandlingRepository(fileStore storage.FileStore) DataHandlingReposito
 }
 
 // SaveDataHandling writes the record as two-space-indented JSON with one atomic write.
-func (repository *dataHandlingRepository) SaveDataHandling(record *models.DataHandlingRecord) error {
+func (repository *dataHandlingRepository) SaveDataHandling(record *designmodels.DataHandlingRecord) error {
 	data, err := sharedrepositories.EncodePrettyJSON(record)
 	if err != nil {
 		return err
@@ -47,16 +47,16 @@ func (repository *dataHandlingRepository) SaveDataHandling(record *models.DataHa
 }
 
 // FindDataHandling reads the record strictly: unknown fields, trailing data and other versions are corrupt.
-func (repository *dataHandlingRepository) FindDataHandling() (*models.DataHandlingRecord, error) {
+func (repository *dataHandlingRepository) FindDataHandling() (*designmodels.DataHandlingRecord, error) {
 	data, err := repository.fileStore.ReadFile(dataHandlingFileName)
 	if err != nil {
 		return nil, err
 	}
-	var record models.DataHandlingRecord
+	var record designmodels.DataHandlingRecord
 	if err := decodeDataHandlingFile(data, &record); err != nil {
 		return nil, err
 	}
-	if record.SchemaVersion != models.CurrentDataHandlingSchemaVersion {
+	if record.SchemaVersion != designmodels.CurrentDataHandlingSchemaVersion {
 		reason := fmt.Sprintf("unsupported schema_version %d", record.SchemaVersion)
 		return nil, designerrors.NewErrDataHandlingFileCorrupt(dataHandlingFileName, reason, nil)
 	}
@@ -69,7 +69,7 @@ func (repository *dataHandlingRepository) DeleteDataHandling() error {
 }
 
 // decodeDataHandlingFile decodes exactly one JSON object with no unknown field and nothing after it.
-func decodeDataHandlingFile(data []byte, target *models.DataHandlingRecord) error {
+func decodeDataHandlingFile(data []byte, target *designmodels.DataHandlingRecord) error {
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(target); err != nil {

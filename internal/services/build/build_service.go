@@ -11,7 +11,11 @@ import (
 	"harness_cli/internal/adapters"
 	"harness_cli/internal/apperrors/builderrors"
 	"harness_cli/internal/assets"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/buildmodels"
+	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/models/intakemodels"
+	"harness_cli/internal/models/sharedmodels"
+	"harness_cli/internal/models/verifymodels"
 	"harness_cli/internal/repositories/deployrepositories"
 	"harness_cli/internal/services/design"
 	"harness_cli/internal/services/intake"
@@ -33,7 +37,7 @@ const (
 // BuildService is `forge build`: it compiles the spec, lets the builder write each node's body and tests each node.
 type BuildService interface {
 	// Build runs one build. After the compile step a result comes back for every outcome, together with any error.
-	Build(ctx context.Context) (models.BuildResult, error)
+	Build(ctx context.Context) (buildmodels.BuildResult, error)
 }
 
 // BuildDependencies are the services, adapters and store the build calls.
@@ -96,9 +100,9 @@ func NewBuildService(dependencies BuildDependencies, settings BuildSettings, log
 
 // buildRun is what every node of one build shares: the loaded inputs, the writer and the compiled spec hash.
 type buildRun struct {
-	spec         *models.WorkflowSpec
-	intent       *models.IntentContract
-	profile      *models.AgentProfile
+	spec         *designmodels.WorkflowSpec
+	intent       *intakemodels.IntentContract
+	profile      *sharedmodels.AgentProfile
 	systemPrompt string
 	writer       *NodeBodyWriter
 	specHash     string
@@ -107,28 +111,28 @@ type buildRun struct {
 // Build is `forge build`: compile, generate tests, then for each node in spec order let the builder write the body
 // and run the node's L1 tests, stopping at the first node that does not pass. When every node passed, the project is
 // compiled again (load check) and the build_compiled gate is recorded.
-func (service *buildService) Build(ctx context.Context) (models.BuildResult, error) {
+func (service *buildService) Build(ctx context.Context) (buildmodels.BuildResult, error) {
 	// 1. Check the settings, and that no canary or live deployment runs the files a build rewrites.
 	if err := service.guardBuildCanStart(); err != nil {
-		return models.BuildResult{}, err
+		return buildmodels.BuildResult{}, err
 	}
 	// 2. Start (or resume) the build phase; its error passes through unchanged.
-	if err := service.phaseService.StartPhase(models.PhaseBuild); err != nil {
-		return models.BuildResult{}, err
+	if err := service.phaseService.StartPhase(sharedmodels.PhaseBuild); err != nil {
+		return buildmodels.BuildResult{}, err
 	}
 	// 3. Load the spec, the intent, the builder profile and its system prompt.
 	run, err := service.loadBuildRun()
 	if err != nil {
-		return models.BuildResult{}, err
+		return buildmodels.BuildResult{}, err
 	}
 	// 4. Refuse before any builder run when the allowlist misses a path the build must write.
 	if err := guardBuilderMayWriteEveryBody(run.writer, run.spec); err != nil {
-		return models.BuildResult{}, err
+		return buildmodels.BuildResult{}, err
 	}
 	// 5. Compile the project: templates, plus stubs for bodies and prompts that do not exist yet.
 	compileResult, err := service.compileService.Compile(ctx, buildCompileDefaultTarget, buildCompileDefaultFolder)
 	if err != nil {
-		return models.BuildResult{}, buildCancelledWhenContextEnded(ctx, err)
+		return buildmodels.BuildResult{}, buildCancelledWhenContextEnded(ctx, err)
 	}
 	run.specHash = compileResult.SpecHash
 	result := newBuildResult(run.spec, compileResult)
@@ -163,11 +167,11 @@ func (service *buildService) guardBuildCanStart() error {
 }
 
 // recordGateAndCompletePhase records the build_compiled gate, then completes the build phase.
-func (service *buildService) recordGateAndCompletePhase(result models.BuildResult) error {
+func (service *buildService) recordGateAndCompletePhase(result buildmodels.BuildResult) error {
 	if err := service.phaseService.RecordGate(service.buildCompiledGate(result)); err != nil {
 		return err
 	}
-	return service.phaseService.CompletePhase(models.PhaseBuild)
+	return service.phaseService.CompletePhase(sharedmodels.PhaseBuild)
 }
 
 // loadBuildRun loads the spec, the intent, the builder profile and its system prompt; errors pass through unchanged.
@@ -180,7 +184,7 @@ func (service *buildService) loadBuildRun() (*buildRun, error) {
 	if err != nil {
 		return nil, err
 	}
-	profile, err := service.profileService.GetProfile(models.ProfileBuilder)
+	profile, err := service.profileService.GetProfile(sharedmodels.ProfileBuilder)
 	if err != nil {
 		return nil, err
 	}
@@ -193,12 +197,12 @@ func (service *buildService) loadBuildRun() (*buildRun, error) {
 }
 
 // newBuildResult is the result after the compile step: every node listed in spec order, not started yet.
-func newBuildResult(spec *models.WorkflowSpec, compileResult models.CompileResult) models.BuildResult {
-	nodeRecords := []models.NodeBuildRecord{}
+func newBuildResult(spec *designmodels.WorkflowSpec, compileResult buildmodels.CompileResult) buildmodels.BuildResult {
+	nodeRecords := []buildmodels.NodeBuildRecord{}
 	for _, node := range spec.Nodes {
-		nodeRecords = append(nodeRecords, models.NodeBuildRecord{NodeID: node.ID, Kind: node.Kind, Action: models.NodeBuildNotStarted})
+		nodeRecords = append(nodeRecords, buildmodels.NodeBuildRecord{NodeID: node.ID, Kind: node.Kind, Action: buildmodels.NodeBuildNotStarted})
 	}
-	return models.BuildResult{
+	return buildmodels.BuildResult{
 		Workflow:       spec.ID,
 		SpecHash:       compileResult.SpecHash,
 		Nodes:          nodeRecords,
@@ -209,7 +213,7 @@ func newBuildResult(spec *models.WorkflowSpec, compileResult models.CompileResul
 }
 
 // buildEveryNode builds the nodes in spec order and stops at the first one that does not pass.
-func (service *buildService) buildEveryNode(ctx context.Context, run *buildRun, result *models.BuildResult) error {
+func (service *buildService) buildEveryNode(ctx context.Context, run *buildRun, result *buildmodels.BuildResult) error {
 	for index, node := range run.spec.Nodes {
 		// A cancel between nodes stops before the next node's work starts.
 		if ctx.Err() != nil {
@@ -224,10 +228,10 @@ func (service *buildService) buildEveryNode(ctx context.Context, run *buildRun, 
 }
 
 // buildOneNode is one node's step: reuse a marked body that still passes, else ask the builder, write and test.
-func (service *buildService) buildOneNode(ctx context.Context, run *buildRun, node models.SpecNode, record *models.NodeBuildRecord) error {
+func (service *buildService) buildOneNode(ctx context.Context, run *buildRun, node designmodels.SpecNode, record *buildmodels.NodeBuildRecord) error {
 	// Templated nodes have no body: only their L1 tests run.
 	if !NodeKindHasBody(node.Kind) {
-		record.Action = models.NodeBuildTemplated
+		record.Action = buildmodels.NodeBuildTemplated
 		return service.testNode(ctx, node, record)
 	}
 	// A body this spec's builder already wrote is reused while it still passes.
@@ -244,9 +248,9 @@ func (service *buildService) buildOneNode(ctx context.Context, run *buildRun, no
 	if err := service.writeBodyFromBuilder(ctx, run, node, currentBody, earlierFailures, record); err != nil {
 		return err
 	}
-	record.Action = models.NodeBuildBuilt
+	record.Action = buildmodels.NodeBuildBuilt
 	if marked {
-		record.Action = models.NodeBuildRebuilt
+		record.Action = buildmodels.NodeBuildRebuilt
 	}
 	// Test the new body.
 	return service.testNode(ctx, node, record)
@@ -254,31 +258,31 @@ func (service *buildService) buildOneNode(ctx context.Context, run *buildRun, no
 
 // reuseMarkedBody decides whether a marked body is kept. A kind without L1 tests is reused at once; otherwise the
 // tests run first, and a failing body comes back with its failures so the builder can see them.
-func (service *buildService) reuseMarkedBody(ctx context.Context, node models.SpecNode, marked bool, record *models.NodeBuildRecord) (bool, []models.CheckFailure, error) {
+func (service *buildService) reuseMarkedBody(ctx context.Context, node designmodels.SpecNode, marked bool, record *buildmodels.NodeBuildRecord) (bool, []sharedmodels.CheckFailure, error) {
 	if !marked {
 		return false, nil, nil
 	}
 	if !NodeKindHasL1Tests(node.Kind) {
-		record.Action = models.NodeBuildReused
+		record.Action = buildmodels.NodeBuildReused
 		return true, nil, nil
 	}
 	layer, err := service.runNodeL1(ctx, node.ID)
 	if err != nil {
 		return false, nil, err
 	}
-	if layer.Nodes[0].Status == models.CheckStatusFail {
+	if layer.Nodes[0].Status == sharedmodels.CheckStatusFail {
 		return false, layer.Nodes[0].Failures, nil
 	}
 	recordL1Result(record, layer)
 	if err := service.stopUnlessL1Passed(node.ID, layer); err != nil {
 		return false, nil, err
 	}
-	record.Action = models.NodeBuildReused
+	record.Action = buildmodels.NodeBuildReused
 	return true, nil, nil
 }
 
 // writeBodyFromBuilder asks the builder for the node's files and writes the valid answer (prompt first, then body).
-func (service *buildService) writeBodyFromBuilder(ctx context.Context, run *buildRun, node models.SpecNode, currentBody string, earlierFailures []models.CheckFailure, record *models.NodeBuildRecord) error {
+func (service *buildService) writeBodyFromBuilder(ctx context.Context, run *buildRun, node designmodels.SpecNode, currentBody string, earlierFailures []sharedmodels.CheckFailure, record *buildmodels.NodeBuildRecord) error {
 	currentPrompt, err := CurrentPromptOf(run.writer, node)
 	if err != nil {
 		service.logger.Error("reading a node prompt failed", "node_id", node.ID, "error", err)
@@ -306,7 +310,7 @@ func (service *buildService) writeBodyFromBuilder(ctx context.Context, run *buil
 }
 
 // CurrentPromptOf returns the node's current prompt file for llm nodes, and "" for every other kind.
-func CurrentPromptOf(writer *NodeBodyWriter, node models.SpecNode) (string, error) {
+func CurrentPromptOf(writer *NodeBodyWriter, node designmodels.SpecNode) (string, error) {
 	if !NodeKindHasPrompt(node.Kind) {
 		return "", nil
 	}
@@ -314,7 +318,7 @@ func CurrentPromptOf(writer *NodeBodyWriter, node models.SpecNode) (string, erro
 }
 
 // askBuilderForBody runs the builder, and once more with the problem quoted when the first answer breaks a rule (D08).
-func (service *buildService) askBuilderForBody(ctx context.Context, run *buildRun, promptInput NodePromptInput, allowedPaths []string, record *models.NodeBuildRecord) (models.NodeBodyOutput, error) {
+func (service *buildService) askBuilderForBody(ctx context.Context, run *buildRun, promptInput NodePromptInput, allowedPaths []string, record *buildmodels.NodeBuildRecord) (buildmodels.NodeBodyOutput, error) {
 	output, problem, err := service.runBuilderOnce(ctx, run, promptInput, allowedPaths, record)
 	if err != nil || problem == "" {
 		return output, err
@@ -325,17 +329,17 @@ func (service *buildService) askBuilderForBody(ctx context.Context, run *buildRu
 		return output, err
 	}
 	service.logger.Error("the builder's answer is invalid twice", "node_id", promptInput.Node.ID, "reason", problem)
-	return models.NodeBodyOutput{}, builderrors.NewErrBuilderOutputInvalid(promptInput.Node.ID, problem)
+	return buildmodels.NodeBodyOutput{}, builderrors.NewErrBuilderOutputInvalid(promptInput.Node.ID, problem)
 }
 
 // runBuilderOnce runs one builder call. It returns the checked answer, or the answer's problem text (the rule it
 // broke, "" when the answer is valid), or the error that stops the build (a stop reason, a core error, a cancel).
-func (service *buildService) runBuilderOnce(ctx context.Context, run *buildRun, promptInput NodePromptInput, allowedPaths []string, record *models.NodeBuildRecord) (models.NodeBodyOutput, string, error) {
+func (service *buildService) runBuilderOnce(ctx context.Context, run *buildRun, promptInput NodePromptInput, allowedPaths []string, record *buildmodels.NodeBuildRecord) (buildmodels.NodeBodyOutput, string, error) {
 	nodeID := promptInput.Node.ID
 	runID, err := service.newBuildRunID()
 	if err != nil {
 		service.logger.Error("making a builder run id failed", "node_id", nodeID, "error", err)
-		return models.NodeBodyOutput{}, "", err
+		return buildmodels.NodeBodyOutput{}, "", err
 	}
 	request := service.builderRequest(run, runID, BuildNodePrompt(promptInput), allowedPaths)
 	runResult, runError := service.coreAdapter.Run(ctx, request, service.eventSink)
@@ -344,11 +348,11 @@ func (service *buildService) runBuilderOnce(ctx context.Context, run *buildRun, 
 	record.CostUSD += runResult.Usage.CostUSD
 	if err := guardBuilderRunFinished(ctx, nodeID, runResult, runError); err != nil {
 		service.logger.Error("the builder run stopped", "node_id", nodeID, "run_id", runID, "stop_reason", runResult.StopReason, "error", err)
-		return models.NodeBodyOutput{}, "", err
+		return buildmodels.NodeBodyOutput{}, "", err
 	}
 	output, problem := ParseNodeBodyOutput(runResult.StructuredOutputJSON, promptInput.Node)
 	if problem != nil {
-		return models.NodeBodyOutput{}, problem.Error(), nil //nolint:nilerr // an unparsable builder answer is a problem text for the retry, not a failure
+		return buildmodels.NodeBodyOutput{}, problem.Error(), nil //nolint:nilerr // an unparsable builder answer is a problem text for the retry, not a failure
 	}
 	return output, "", nil
 }
@@ -366,7 +370,7 @@ func (service *buildService) newBuildRunID() (string, error) {
 func (service *buildService) builderRequest(run *buildRun, runID string, prompt string, allowedPaths []string) adapters.AgentRunRequest {
 	return adapters.AgentRunRequest{
 		RunID:            runID,
-		ProfileName:      models.ProfileBuilder,
+		ProfileName:      sharedmodels.ProfileBuilder,
 		SystemPrompt:     run.systemPrompt,
 		Prompt:           prompt,
 		Model:            run.profile.Model,
@@ -380,7 +384,7 @@ func (service *buildService) builderRequest(run *buildRun, runID string, prompt 
 }
 
 // testNode runs the L1 tests of a node whose kind has them, and stops the build when they do not pass.
-func (service *buildService) testNode(ctx context.Context, node models.SpecNode, record *models.NodeBuildRecord) error {
+func (service *buildService) testNode(ctx context.Context, node designmodels.SpecNode, record *buildmodels.NodeBuildRecord) error {
 	if !NodeKindHasL1Tests(node.Kind) {
 		return nil
 	}
@@ -393,32 +397,32 @@ func (service *buildService) testNode(ctx context.Context, node models.SpecNode,
 }
 
 // runNodeL1 runs one node's L1 tests. The layer that comes back always holds exactly that node.
-func (service *buildService) runNodeL1(ctx context.Context, nodeID string) (models.LayerResult, error) {
+func (service *buildService) runNodeL1(ctx context.Context, nodeID string) (verifymodels.LayerResult, error) {
 	layer, err := service.l1RunnerService.RunNodeTests(ctx, []string{nodeID})
 	if err != nil && ctx.Err() != nil {
-		return models.LayerResult{}, builderrors.NewErrBuildCancelled(ctx.Err())
+		return verifymodels.LayerResult{}, builderrors.NewErrBuildCancelled(ctx.Err())
 	}
 	if err != nil {
 		service.logger.Error("running a node's L1 tests failed", "node_id", nodeID, "error", err)
-		return models.LayerResult{}, err
+		return verifymodels.LayerResult{}, err
 	}
 	return layerForOneNode(nodeID, layer), nil
 }
 
 // recordL1Result copies the node's L1 status and failures into its record.
-func recordL1Result(record *models.NodeBuildRecord, layer models.LayerResult) {
+func recordL1Result(record *buildmodels.NodeBuildRecord, layer verifymodels.LayerResult) {
 	record.L1Status = layer.Nodes[0].Status
 	record.Failures = layer.Nodes[0].Failures
 }
 
 // stopUnlessL1Passed returns nil for pass or warn; otherwise it blocks the phase when the stop needs a human
 // (fail, unknown, skipped) and returns the stop's error. A BlockPhase error is returned instead.
-func (service *buildService) stopUnlessL1Passed(nodeID string, layer models.LayerResult) error {
+func (service *buildService) stopUnlessL1Passed(nodeID string, layer verifymodels.LayerResult) error {
 	blockReason, stopError := l1StopFor(nodeID, layer)
 	if stopError == nil || blockReason == "" {
 		return stopError
 	}
-	if err := service.phaseService.BlockPhase(models.PhaseBuild, blockReason); err != nil {
+	if err := service.phaseService.BlockPhase(sharedmodels.PhaseBuild, blockReason); err != nil {
 		service.logger.Error("blocking the build phase failed", "node_id", nodeID, "error", err)
 		return err
 	}
@@ -426,20 +430,20 @@ func (service *buildService) stopUnlessL1Passed(nodeID string, layer models.Laye
 }
 
 // buildCompiledGate is the verifier's approval of the build, with the node counts as its note.
-func (service *buildService) buildCompiledGate(result models.BuildResult) models.GateRecord {
-	builtCount := countNodeActions(result, models.NodeBuildBuilt) + countNodeActions(result, models.NodeBuildRebuilt)
-	note := fmt.Sprintf(buildGateNoteFormat, len(result.Nodes), builtCount, countNodeActions(result, models.NodeBuildReused), countTestedNodes(result))
-	return models.GateRecord{
-		Gate:      models.GateBuildCompiled,
-		Decision:  models.GateDecisionApproved,
-		DecidedBy: models.GateDeciderVerifier,
+func (service *buildService) buildCompiledGate(result buildmodels.BuildResult) sharedmodels.GateRecord {
+	builtCount := countNodeActions(result, buildmodels.NodeBuildBuilt) + countNodeActions(result, buildmodels.NodeBuildRebuilt)
+	note := fmt.Sprintf(buildGateNoteFormat, len(result.Nodes), builtCount, countNodeActions(result, buildmodels.NodeBuildReused), countTestedNodes(result))
+	return sharedmodels.GateRecord{
+		Gate:      sharedmodels.GateBuildCompiled,
+		Decision:  sharedmodels.GateDecisionApproved,
+		DecidedBy: sharedmodels.GateDeciderVerifier,
 		DecidedAt: service.currentTime().UTC(),
 		Note:      note,
 	}
 }
 
 // countNodeActions counts the nodes whose action is the given one.
-func countNodeActions(result models.BuildResult, action string) int {
+func countNodeActions(result buildmodels.BuildResult, action string) int {
 	total := 0
 	for _, record := range result.Nodes {
 		if record.Action == action {
@@ -450,7 +454,7 @@ func countNodeActions(result models.BuildResult, action string) int {
 }
 
 // countTestedNodes counts the nodes that have an L1 status (kinds without L1 tests have none).
-func countTestedNodes(result models.BuildResult) int {
+func countTestedNodes(result buildmodels.BuildResult) int {
 	total := 0
 	for _, record := range result.Nodes {
 		if record.L1Status != "" {
@@ -470,7 +474,7 @@ func buildCancelledWhenContextEnded(ctx context.Context, err error) error {
 }
 
 // finishBuild adds up the runs and cost, sets the status from the error, logs one info line and returns.
-func (service *buildService) finishBuild(result models.BuildResult, err error) (models.BuildResult, error) {
+func (service *buildService) finishBuild(result buildmodels.BuildResult, err error) (buildmodels.BuildResult, error) {
 	for _, record := range result.Nodes {
 		result.BuilderRuns += record.BuilderRuns
 		result.CostUSD += record.CostUSD
@@ -480,8 +484,8 @@ func (service *buildService) finishBuild(result models.BuildResult, err error) (
 		"workflow", result.Workflow,
 		"status", result.Status,
 		"nodes", len(result.Nodes),
-		"built", countNodeActions(result, models.NodeBuildBuilt)+countNodeActions(result, models.NodeBuildRebuilt),
-		"reused", countNodeActions(result, models.NodeBuildReused),
+		"built", countNodeActions(result, buildmodels.NodeBuildBuilt)+countNodeActions(result, buildmodels.NodeBuildRebuilt),
+		"reused", countNodeActions(result, buildmodels.NodeBuildReused),
 		"builder_runs", result.BuilderRuns,
 		"cost_usd", result.CostUSD,
 	)

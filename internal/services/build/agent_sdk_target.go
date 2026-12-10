@@ -9,7 +9,9 @@ import (
 
 	"harness_cli/internal/apperrors/builderrors"
 	"harness_cli/internal/assets"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/buildmodels"
+	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/services/shared"
 	"harness_cli/internal/storage"
 )
@@ -25,7 +27,7 @@ type AgentSDKTarget struct {
 	templateFiles fs.FS
 	templates     map[string]*template.Template // template path → parsed template
 	templatePaths []string                      // every file to render or copy, in walk (byte) order
-	hashSpec      func(*models.WorkflowSpec) (string, error)
+	hashSpec      func(*designmodels.WorkflowSpec) (string, error)
 }
 
 // AgentSDKTemplateData is what every agent-sdk template may use.
@@ -73,7 +75,7 @@ type agentTriggerDefinition struct {
 
 // NewAgentSDKTarget builds the agent-sdk target. It parses every .tmpl file under
 // assets.AgentSDKProjectTemplateDirectory once; a parse error is ErrRenderingTemplate.
-func NewAgentSDKTarget(templateFiles fs.FS, hashSpec func(*models.WorkflowSpec) (string, error)) (CompileTarget, error) {
+func NewAgentSDKTarget(templateFiles fs.FS, hashSpec func(*designmodels.WorkflowSpec) (string, error)) (CompileTarget, error) {
 	target, err := NewAgentSDKTargetValue(templateFiles, hashSpec)
 	if err != nil {
 		return nil, err
@@ -82,7 +84,7 @@ func NewAgentSDKTarget(templateFiles fs.FS, hashSpec func(*models.WorkflowSpec) 
 }
 
 // NewAgentSDKTargetValue builds the target as its concrete type, so the eval runner can share the parsed templates.
-func NewAgentSDKTargetValue(templateFiles fs.FS, hashSpec func(*models.WorkflowSpec) (string, error)) (*AgentSDKTarget, error) {
+func NewAgentSDKTargetValue(templateFiles fs.FS, hashSpec func(*designmodels.WorkflowSpec) (string, error)) (*AgentSDKTarget, error) {
 	target := &AgentSDKTarget{templateFiles: templateFiles, templates: map[string]*template.Template{}, templatePaths: []string{}, hashSpec: hashSpec}
 	if err := target.discoverTemplates(); err != nil {
 		return nil, err
@@ -96,43 +98,43 @@ func (target *AgentSDKTarget) Name() string {
 }
 
 // Compile writes the Agent SDK project of a spec into out and says what it wrote.
-func (target *AgentSDKTarget) Compile(spec *models.WorkflowSpec, intent *models.IntentContract, out storage.FileStore) (models.CompileResult, error) {
+func (target *AgentSDKTarget) Compile(spec *designmodels.WorkflowSpec, intent *intakemodels.IntentContract, out storage.FileStore) (buildmodels.CompileResult, error) {
 	// 1. The spec's work must be one agent node, fed by at most one trigger node.
 	agentNode, triggerNodeIdentifier, err := findAgentRoot(spec)
 	if err != nil {
-		return models.CompileResult{}, err
+		return buildmodels.CompileResult{}, err
 	}
 	// 2. Only the edge [trigger, agent] may exist, and the agent may not use fields the target cannot compile.
 	if err := checkAgentEdges(spec, agentNode.ID, triggerNodeIdentifier); err != nil {
-		return models.CompileResult{}, err
+		return buildmodels.CompileResult{}, err
 	}
 	if err := checkAgentUnmappableFields(agentNode); err != nil {
-		return models.CompileResult{}, err
+		return buildmodels.CompileResult{}, err
 	}
 	// 3. Hash the spec: the hash goes into agent.ts, package.json and the result.
 	specHash, err := target.hashSpec(spec)
 	if err != nil {
-		return models.CompileResult{}, err
+		return buildmodels.CompileResult{}, err
 	}
 	// 4. Turn the spec into the agent definition; anything the target cannot map stops here, before any write.
 	definition, err := buildAgentDefinition(spec, intent, specHash)
 	if err != nil {
-		return models.CompileResult{}, err
+		return buildmodels.CompileResult{}, err
 	}
 	// 5. Render every output in memory.
 	templateData := BuildAgentSDKTemplateData(agentNode, definition)
 	renderedFiles, err := target.RenderProject(templateData, agentNode.ID)
 	if err != nil {
-		return models.CompileResult{}, err
+		return buildmodels.CompileResult{}, err
 	}
 	// 6. Two sources for one output path is an error.
 	if err := GuardOneSourcePerOutputPath(renderedFiles); err != nil {
-		return models.CompileResult{}, err
+		return buildmodels.CompileResult{}, err
 	}
 	// 7. Write the outputs in byte order; an existing LLM-owned prompt is kept.
 	keptPaths, err := writeAgentSDKOutputs(renderedFiles, out)
 	if err != nil {
-		return models.CompileResult{}, err
+		return buildmodels.CompileResult{}, err
 	}
 	// 8. Say what was written.
 	return buildAgentSDKCompileResult(spec, specHash, renderedFiles, keptPaths, out.RootDirectory()), nil
@@ -140,7 +142,7 @@ func (target *AgentSDKTarget) Compile(spec *models.WorkflowSpec, intent *models.
 
 // buildAgentDefinition checks the whole spec and builds the agent definition (R02 to R11).
 // It finds the agent root again on purpose: the §4.1 signature carries only the spec, so it must not trust its caller.
-func buildAgentDefinition(spec *models.WorkflowSpec, intent *models.IntentContract, specHash string) (AgentDefinition, error) {
+func buildAgentDefinition(spec *designmodels.WorkflowSpec, intent *intakemodels.IntentContract, specHash string) (AgentDefinition, error) {
 	agentNode, triggerNodeIdentifier, err := findAgentRoot(spec)
 	if err != nil {
 		return AgentDefinition{}, err
@@ -162,7 +164,7 @@ func buildAgentDefinition(spec *models.WorkflowSpec, intent *models.IntentContra
 
 // BuildAgentNodeDefinition builds the parts of the definition that belong to the agent node alone (R05 to R08, R10).
 // The eval runner uses it too, because an eval runs the node outside its workflow.
-func BuildAgentNodeDefinition(spec *models.WorkflowSpec, node models.SpecNode, specHash string) (AgentDefinition, error) {
+func BuildAgentNodeDefinition(spec *designmodels.WorkflowSpec, node designmodels.SpecNode, specHash string) (AgentDefinition, error) {
 	toolSet, err := mapAgentTools(node)
 	if err != nil {
 		return AgentDefinition{}, err
@@ -189,19 +191,19 @@ func BuildAgentNodeDefinition(spec *models.WorkflowSpec, node models.SpecNode, s
 		StepCap:          node.StepCap,
 		MaxTurns:         node.StepCap + agentSDKStepsPerTurnMargin,
 		TimeoutMS:        timeoutMilliseconds,
-		Effects:          textOrDefault(node.Effects, models.NodeEffectNone),
+		Effects:          textOrDefault(node.Effects, designmodels.NodeEffectNone),
 		OutputSchemaName: strings.TrimSpace(node.Out.Schema),
 		OutputSchema:     outputSchema,
 		Inputs:           map[string]agentInputBinding{},
 		DataEgress:       agentSDKLowerCaseList(node.DataEgress),
 		Secrets:          agentSDKTextListOrEmpty(spec.Secrets),
 		Covers:           agentSDKTextListOrEmpty(node.Covers),
-		Trigger:          agentTriggerDefinition{Type: models.SpecTriggerManual},
+		Trigger:          agentTriggerDefinition{Type: designmodels.SpecTriggerManual},
 	}, nil
 }
 
 // agentOutputSchema returns the node's output schema as strict JSON Schema, or nil when the node has none (R08).
-func agentOutputSchema(spec *models.WorkflowSpec, node models.SpecNode) (map[string]any, error) {
+func agentOutputSchema(spec *designmodels.WorkflowSpec, node designmodels.SpecNode) (map[string]any, error) {
 	schemaName := strings.TrimSpace(node.Out.Schema)
 	if schemaName == "" {
 		return nil, nil
@@ -223,7 +225,7 @@ func agentOutputSchema(spec *models.WorkflowSpec, node models.SpecNode) (map[str
 }
 
 // agentTrigger returns the spec trigger with its time zone (R11).
-func agentTrigger(spec *models.WorkflowSpec, intent *models.IntentContract) (agentTriggerDefinition, error) {
+func agentTrigger(spec *designmodels.WorkflowSpec, intent *intakemodels.IntentContract) (agentTriggerDefinition, error) {
 	timeZone, err := triggerTimeZone(spec.Trigger, intent)
 	if err != nil {
 		return agentTriggerDefinition{}, err
@@ -232,7 +234,7 @@ func agentTrigger(spec *models.WorkflowSpec, intent *models.IntentContract) (age
 }
 
 // BuildAgentSDKTemplateData turns the definition into the JSON texts and stub text the templates use (R18).
-func BuildAgentSDKTemplateData(agentNode models.SpecNode, definition AgentDefinition) AgentSDKTemplateData {
+func BuildAgentSDKTemplateData(agentNode designmodels.SpecNode, definition AgentDefinition) AgentSDKTemplateData {
 	return AgentSDKTemplateData{
 		SpecIDJSON:            shared.JSONText(definition.SpecID),
 		SpecHashJSON:          shared.JSONText(definition.SpecHash),
@@ -337,8 +339,8 @@ func writeAgentSDKOutputs(renderedFiles []RenderedFile, out storage.FileStore) (
 }
 
 // buildAgentSDKCompileResult lists every output and counts templated and LLM-owned files (R16).
-func buildAgentSDKCompileResult(spec *models.WorkflowSpec, specHash string, renderedFiles []RenderedFile, keptPaths map[string]bool, outDirectory string) models.CompileResult {
-	result := models.CompileResult{
+func buildAgentSDKCompileResult(spec *designmodels.WorkflowSpec, specHash string, renderedFiles []RenderedFile, keptPaths map[string]bool, outDirectory string) buildmodels.CompileResult {
+	result := buildmodels.CompileResult{
 		Target:        AgentSDKTargetName,
 		OutDirectory:  outDirectory,
 		Files:         []string{},

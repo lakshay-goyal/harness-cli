@@ -14,7 +14,8 @@ import (
 	"harness_cli/internal/apperrors/deployerrors"
 	"harness_cli/internal/apperrors/designerrors"
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/deploymodels"
+	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/repositories/deployrepositories"
 	"harness_cli/internal/repositories/designrepositories"
 	"harness_cli/internal/requests"
@@ -24,7 +25,7 @@ import (
 )
 
 // liveProbeMustReportLine builds one report line or stops the test.
-func liveProbeMustReportLine(t *testing.T, runID string, status string, nodes []models.LiveProbeNodeResult) string {
+func liveProbeMustReportLine(t *testing.T, runID string, status string, nodes []deploymodels.LiveProbeNodeResult) string {
 	t.Helper()
 
 	line, err := liveProbeReportLine(runID, status, nodes)
@@ -171,7 +172,7 @@ func TestProbeLiveRejectsUnknownAndWriteNodesBeforeRunning(t *testing.T) {
 		unreadableStore := testutil.UnreadableSpecFileStore{FileStore: storage.NewMemoryFileStore()}
 		specService := design.NewSpecService(designrepositories.NewSpecRepository(unreadableStore), testutil.DiscardLogger())
 		fixture.dependencies.SpecService = specService
-		_, wantError := specService.GetSpec(models.DefaultSpecPath)
+		_, wantError := specService.GetSpec(designmodels.DefaultSpecPath)
 
 		_, err := fixture.probeLive(t)
 
@@ -347,7 +348,7 @@ func TestProbeLiveRunsProbeEntryWithRunIDAndConnectorsFolder(t *testing.T) {
 			fixture := newLiveProbeFixture(t)
 			fixture.replaceSpec(t, liveProbeSpecWithMentions(t))
 			fixture.settings.ProjectDirectory = testCase.projectDirectory
-			fixture.runner.reportNodes = []models.LiveProbeNodeResult{liveProbeOKNode("next_post", "google-sheets", "read_rows")}
+			fixture.runner.reportNodes = []deploymodels.LiveProbeNodeResult{liveProbeOKNode("next_post", "google-sheets", "read_rows")}
 
 			_, err := fixture.probeLive(t, testCase.nodeIDs...)
 
@@ -426,42 +427,42 @@ func TestProbeLiveMapsRunnerErrorsToTypedErrors(t *testing.T) {
 
 // liveProbeManualRequest is `forge probe` with no --node.
 func liveProbeManualRequest() requests.ProbeRequest {
-	return requests.ProbeRequest{Trigger: models.LiveProbeTriggerManual}
+	return requests.ProbeRequest{Trigger: deploymodels.LiveProbeTriggerManual}
 }
 
 // T18 (R17, R18; finder E52, E65): an accepted report is saved with the clock's times; passed returns no error, every
 // other status returns the record and ErrLiveProbeFailed (exit 6) listing at most 10 problems.
 func TestProbeLiveSavesRecordAndFailsUnlessPassed(t *testing.T) {
-	elevenErrors := []models.LiveProbeNodeResult{}
+	elevenErrors := []deploymodels.LiveProbeNodeResult{}
 	for index := 1; index <= 11; index++ {
-		elevenErrors = append(elevenErrors, liveProbeFailedNode(fmt.Sprintf("node_%02d", index), models.LiveProbeNodeError, "connector_error", 0))
+		elevenErrors = append(elevenErrors, liveProbeFailedNode(fmt.Sprintf("node_%02d", index), deploymodels.LiveProbeNodeError, "connector_error", 0))
 	}
 	testCases := []struct {
 		name         string
 		status       string
-		nodes        []models.LiveProbeNodeResult
+		nodes        []deploymodels.LiveProbeNodeResult
 		exitCode     int
 		wantFailed   bool
 		wantContains []string
 		wantMissing  []string
 	}{
-		{name: "passed", status: models.LiveProbeStatusPassed, nodes: []models.LiveProbeNodeResult{liveProbeOKNode("next_post", "google-sheets", "read_rows")}},
-		{name: "failed", status: models.LiveProbeStatusFailed, exitCode: 1, wantFailed: true,
-			nodes:        []models.LiveProbeNodeResult{liveProbeOKNode("next_post", "google-sheets", "read_rows"), liveProbeFailedNode("fetch_mentions", models.LiveProbeNodeScopeMissing, "unauthorized", 403)},
+		{name: "passed", status: deploymodels.LiveProbeStatusPassed, nodes: []deploymodels.LiveProbeNodeResult{liveProbeOKNode("next_post", "google-sheets", "read_rows")}},
+		{name: "failed", status: deploymodels.LiveProbeStatusFailed, exitCode: 1, wantFailed: true,
+			nodes:        []deploymodels.LiveProbeNodeResult{liveProbeOKNode("next_post", "google-sheets", "read_rows"), liveProbeFailedNode("fetch_mentions", deploymodels.LiveProbeNodeScopeMissing, "unauthorized", 403)},
 			wantContains: []string{liveProbeTestRunID, "did not pass (failed)", "fetch_mentions scope_missing (unauthorized 403)", "nothing was written"},
 			wantMissing:  []string{"next_post ok"}},
-		{name: "finder E52 a problem without http status omits it", status: models.LiveProbeStatusFailed, exitCode: 1, wantFailed: true,
-			nodes:        []models.LiveProbeNodeResult{liveProbeFailedNode("fetch_mentions", models.LiveProbeNodeError, "timeout", 0)},
+		{name: "finder E52 a problem without http status omits it", status: deploymodels.LiveProbeStatusFailed, exitCode: 1, wantFailed: true,
+			nodes:        []deploymodels.LiveProbeNodeResult{liveProbeFailedNode("fetch_mentions", deploymodels.LiveProbeNodeError, "timeout", 0)},
 			wantContains: []string{"fetch_mentions error (timeout)"}},
-		{name: "incomplete", status: models.LiveProbeStatusIncomplete, exitCode: 1, wantFailed: true,
-			nodes:        []models.LiveProbeNodeResult{liveProbeOKNode("next_post", "google-sheets", "read_rows"), liveProbeFailedNode("fetch_mentions", models.LiveProbeNodeSkipped, "missing_input", 0)},
+		{name: "incomplete", status: deploymodels.LiveProbeStatusIncomplete, exitCode: 1, wantFailed: true,
+			nodes:        []deploymodels.LiveProbeNodeResult{liveProbeOKNode("next_post", "google-sheets", "read_rows"), liveProbeFailedNode("fetch_mentions", deploymodels.LiveProbeNodeSkipped, "missing_input", 0)},
 			wantContains: []string{"did not pass (incomplete)", "fetch_mentions skipped (missing_input)"}},
-		{name: "no_read_nodes", status: models.LiveProbeStatusNoReadNodes, exitCode: 1, wantFailed: true, nodes: []models.LiveProbeNodeResult{},
+		{name: "no_read_nodes", status: deploymodels.LiveProbeStatusNoReadNodes, exitCode: 1, wantFailed: true, nodes: []deploymodels.LiveProbeNodeResult{},
 			wantContains: []string{"found no read node to probe; nothing was confirmed"}},
-		{name: "11 problems", status: models.LiveProbeStatusFailed, exitCode: 1, wantFailed: true, nodes: elevenErrors,
+		{name: "11 problems", status: deploymodels.LiveProbeStatusFailed, exitCode: 1, wantFailed: true, nodes: elevenErrors,
 			wantContains: []string{"node_01 error (connector_error)", "node_10 error (connector_error)", "… and 1 more"},
 			wantMissing:  []string{"node_11"}},
-		{name: "finder E52 exactly 10 problems", status: models.LiveProbeStatusFailed, exitCode: 1, wantFailed: true, nodes: elevenErrors[:10],
+		{name: "finder E52 exactly 10 problems", status: deploymodels.LiveProbeStatusFailed, exitCode: 1, wantFailed: true, nodes: elevenErrors[:10],
 			wantContains: []string{"node_10 error (connector_error)"},
 			wantMissing:  []string{"more"}},
 	}
@@ -481,8 +482,8 @@ func TestProbeLiveSavesRecordAndFailsUnlessPassed(t *testing.T) {
 			if findError != nil || !reflect.DeepEqual(savedRecord, record) {
 				t.Errorf("expected the returned record saved as probes/%s.json, got %+v (%v)", liveProbeTestRunID, savedRecord, findError)
 			}
-			wantRecord := &models.LiveProbeRecord{
-				SchemaVersion: 1, RunID: liveProbeTestRunID, Trigger: models.LiveProbeTriggerManual, ProjectDirectory: ".",
+			wantRecord := &deploymodels.LiveProbeRecord{
+				SchemaVersion: 1, RunID: liveProbeTestRunID, Trigger: deploymodels.LiveProbeTriggerManual, ProjectDirectory: ".",
 				SpecHash: liveProbeTestSpecHash, Version: liveProbeTestVersion, Status: testCase.status, Nodes: testCase.nodes,
 				StartedAt: testutil.FixedTime, FinishedAt: testutil.FixedTime,
 			}
@@ -567,9 +568,9 @@ func TestProbeLiveReturnsSavingErrorWhenStorageFails(t *testing.T) {
 // runs node in <FORGE_DIR>/<workspace> with the live project as connectors folder and the target's nodes and secrets,
 // and refuses a workspace folder that is not local.
 func TestProbeWorkspaceProbesCandidateWithLiveConnectors(t *testing.T) {
-	workspaceTarget := func(workspaceDirectory string) models.LiveProbeTarget {
-		return models.LiveProbeTarget{
-			Trigger: models.LiveProbeTriggerUpdate, TriggerDetail: "upd-20261128T090000-0a1b2c", WorkspaceProjectDirectory: workspaceDirectory,
+	workspaceTarget := func(workspaceDirectory string) deploymodels.LiveProbeTarget {
+		return deploymodels.LiveProbeTarget{
+			Trigger: deploymodels.LiveProbeTriggerUpdate, TriggerDetail: "upd-20261128T090000-0a1b2c", WorkspaceProjectDirectory: workspaceDirectory,
 			NodeIDs: []string{"next_post"}, SecretNames: []string{"X_API_TOKEN"},
 		}
 	}
@@ -594,7 +595,7 @@ func TestProbeWorkspaceProbesCandidateWithLiveConnectors(t *testing.T) {
 			if request.Directory != wantDirectory || !reflect.DeepEqual(request.Arguments, wantArguments) {
 				t.Errorf("expected %s with %q, got %s with %q", wantDirectory, wantArguments, request.Directory, request.Arguments)
 			}
-			if record.Trigger != models.LiveProbeTriggerUpdate || record.TriggerDetail != "upd-20261128T090000-0a1b2c" || record.ProjectDirectory != workspaceDirectory {
+			if record.Trigger != deploymodels.LiveProbeTriggerUpdate || record.TriggerDetail != "upd-20261128T090000-0a1b2c" || record.ProjectDirectory != workspaceDirectory {
 				t.Errorf("expected an update record of %s, got %+v", workspaceDirectory, record)
 			}
 		})
@@ -671,10 +672,10 @@ func TestProbeLiveLogsOutcomesWithoutValues(t *testing.T) {
 		if len(infoLines) < 2 {
 			t.Fatalf("expected Info lines at start and end with the run id, got:\n%s", logText)
 		}
-		if len(liveProbeLogLines(logText, "level=INFO", liveProbeTestRunID, models.LiveProbeTriggerManual)) == 0 {
+		if len(liveProbeLogLines(logText, "level=INFO", liveProbeTestRunID, deploymodels.LiveProbeTriggerManual)) == 0 {
 			t.Errorf("expected the start line to name the trigger, got:\n%s", logText)
 		}
-		if len(liveProbeLogLines(logText, "level=INFO", liveProbeTestRunID, models.LiveProbeStatusPassed)) == 0 {
+		if len(liveProbeLogLines(logText, "level=INFO", liveProbeTestRunID, deploymodels.LiveProbeStatusPassed)) == 0 {
 			t.Errorf("expected the end line to name the status, got:\n%s", logText)
 		}
 		for _, secret := range []string{liveProbeTestSecretValue, "sheets-token-value", liveProbeTestStderrMarker, "jane@example.com"} {

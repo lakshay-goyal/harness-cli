@@ -15,7 +15,10 @@ import (
 	"harness_cli/internal/apperrors/researcherrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/assets"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/benchmodels"
+	"harness_cli/internal/models/intakemodels"
+	"harness_cli/internal/models/researchmodels"
+	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/repositories/benchrepositories"
 	"harness_cli/internal/repositories/intakerepositories"
 	"harness_cli/internal/repositories/researchrepositories"
@@ -109,12 +112,12 @@ func (harness *recipePromotionHarness) store(directory string) *recipePromotionR
 }
 
 // seedProject makes a Forge project that pins one recipe and holds the given claims.
-func (harness *recipePromotionHarness) seedProject(directory string, recipeID string, claims ...models.Claim) {
+func (harness *recipePromotionHarness) seedProject(directory string, recipeID string, claims ...researchmodels.Claim) {
 	harness.seedProjectFull(directory, []string{recipeID}, true, claims)
 }
 
 // seedProjectFull makes a Forge project with a chosen list of pinned recipes, with or without a forge.lock.
-func (harness *recipePromotionHarness) seedProjectFull(directory string, pinnedRecipeIDs []string, writeLock bool, claims []models.Claim) {
+func (harness *recipePromotionHarness) seedProjectFull(directory string, pinnedRecipeIDs []string, writeLock bool, claims []researchmodels.Claim) {
 	harness.t.Helper()
 
 	forgeStore := harness.store(directory + "/.forge")
@@ -129,25 +132,25 @@ func (harness *recipePromotionHarness) seedProjectFull(directory string, pinnedR
 	if !writeLock {
 		return
 	}
-	lockedItems := []models.LockedItem{}
+	lockedItems := []sharedmodels.LockedItem{}
 	for _, recipeID := range pinnedRecipeIDs {
 		recipe := harness.library(recipeID)
-		lockedItems = append(lockedItems, models.LockedItem{ID: recipeID, Version: recipe.Version, Hash: recipe.ContentHash})
+		lockedItems = append(lockedItems, sharedmodels.LockedItem{ID: recipeID, Version: recipe.Version, Hash: recipe.ContentHash})
 	}
-	lock := &models.ForgeLock{SchemaVersion: models.CurrentForgeLockSchemaVersion, Recipes: lockedItems}
+	lock := &sharedmodels.ForgeLock{SchemaVersion: sharedmodels.CurrentForgeLockSchemaVersion, Recipes: lockedItems}
 	if err := sharedrepositories.NewLockRepository(harness.store(directory).MemoryFileStore).SaveLock(lock); err != nil {
 		harness.t.Fatalf("seeding forge.lock failed: %v", err)
 	}
 }
 
 // library returns one embedded recipe, or the id alone when the recipe is not in this build.
-func (harness *recipePromotionHarness) library(recipeID string) *models.Recipe {
+func (harness *recipePromotionHarness) library(recipeID string) *intakemodels.Recipe {
 	harness.t.Helper()
 
 	recipe, err := harness.recipeService.GetRecipe(recipeID)
 	if err != nil {
 		if recipeID == "nope/missing" {
-			return &models.Recipe{ID: recipeID, Version: "v1.0.0", ContentHash: strings.Repeat("c", 64)}
+			return &intakemodels.Recipe{ID: recipeID, Version: "v1.0.0", ContentHash: strings.Repeat("c", 64)}
 		}
 		harness.t.Fatalf("could not load %s: %v", recipeID, err)
 	}
@@ -163,7 +166,7 @@ func (harness *recipePromotionHarness) seedRecurringClaim(text string, facet str
 }
 
 // saveProposal saves a proposal through the real repository without counting it as a service write.
-func (harness *recipePromotionHarness) saveProposal(proposal models.RecipeProposal) {
+func (harness *recipePromotionHarness) saveProposal(proposal benchmodels.RecipeProposal) {
 	harness.t.Helper()
 
 	if err := harness.proposalRepository.SaveRecipeProposal(&proposal); err != nil {
@@ -173,7 +176,7 @@ func (harness *recipePromotionHarness) saveProposal(proposal models.RecipePropos
 }
 
 // listProposals returns the saved proposals of one recipe.
-func (harness *recipePromotionHarness) listProposals(recipeID string) []models.RecipeProposal {
+func (harness *recipePromotionHarness) listProposals(recipeID string) []benchmodels.RecipeProposal {
 	harness.t.Helper()
 
 	proposals, err := harness.proposalRepository.ListRecipeProposals(recipeID)
@@ -193,13 +196,13 @@ func (harness *recipePromotionHarness) currentFileBytes(relativePath string) []b
 }
 
 // detect runs DetectProposals with a background context.
-func (harness *recipePromotionHarness) detect(request PromoteRecipesRequest) (models.RecipePromotionResult, error) {
+func (harness *recipePromotionHarness) detect(request PromoteRecipesRequest) (benchmodels.RecipePromotionResult, error) {
 	return harness.service.DetectProposals(context.Background(), request)
 }
 
 // recipePromotionClaim returns a verified, fresh claim with the given text and facet.
-func recipePromotionClaim(text string, facet string) models.Claim {
-	claim := testutil.NewTestClaim("C1", facet, models.ClaimLevelMust)
+func recipePromotionClaim(text string, facet string) researchmodels.Claim {
+	claim := testutil.NewTestClaim("C1", facet, researchmodels.ClaimLevelMust)
 	claim.Claim = text
 	return claim
 }
@@ -210,10 +213,10 @@ func recipePromotionRequest(extraDirectories ...string) PromoteRecipesRequest {
 }
 
 // recipePromotionProposal returns a one-addition proposal for the library recipe with the given base hash and status.
-func recipePromotionProposal(recipeID string, targetVersion string, status string, baseHash string) models.RecipeProposal {
+func recipePromotionProposal(recipeID string, targetVersion string, status string, baseHash string) benchmodels.RecipeProposal {
 	identifier := recipeID + "/" + targetVersion
-	proposal := models.RecipeProposal{
-		SchemaVersion: models.CurrentRecipeProposalSchemaVersion,
+	proposal := benchmodels.RecipeProposal{
+		SchemaVersion: benchmodels.CurrentRecipeProposalSchemaVersion,
 		ID:            identifier,
 		RecipeID:      recipeID,
 		BaseVersion:   "v1.0.0",
@@ -221,17 +224,17 @@ func recipePromotionProposal(recipeID string, targetVersion string, status strin
 		TargetVersion: targetVersion,
 		Status:        status,
 		CreatedAt:     testutil.FixedTime,
-		Additions: []models.ProposedAddition{{
+		Additions: []benchmodels.ProposedAddition{{
 			Signature: ClaimSignature("seeded addition of " + identifier),
-			Target:    models.ProposalTargetChecklist,
+			Target:    benchmodels.ProposalTargetChecklist,
 			Text:      "Seeded addition of " + identifier + ".",
-			Level:     models.ClaimLevelMust,
-			Facet:     models.ClaimFacetBestPractice,
+			Level:     researchmodels.ClaimLevelMust,
+			Facet:     researchmodels.ClaimFacetBestPractice,
 			RunCount:  3,
 			Projects:  []string{"/work/p1", "/work/p2", "/work/p3"},
 		}},
 	}
-	if status != models.ProposalStatusPending {
+	if status != benchmodels.ProposalStatusPending {
 		decidedAt := testutil.FixedTime
 		proposal.DecidedAt = &decidedAt
 	}
@@ -239,7 +242,7 @@ func recipePromotionProposal(recipeID string, targetVersion string, status strin
 }
 
 // recipePromotionAssertCreatedOne checks that exactly one proposal was created and returns it.
-func recipePromotionAssertCreatedOne(t *testing.T, harness *recipePromotionHarness, result models.RecipePromotionResult, recipeID string) models.RecipeProposal {
+func recipePromotionAssertCreatedOne(t *testing.T, harness *recipePromotionHarness, result benchmodels.RecipePromotionResult, recipeID string) benchmodels.RecipeProposal {
 	t.Helper()
 
 	if len(result.CreatedProposals) != 1 {
@@ -252,7 +255,7 @@ func recipePromotionAssertCreatedOne(t *testing.T, harness *recipePromotionHarne
 		}
 	}
 	t.Fatalf("the created proposal %s is not saved: %+v", result.CreatedProposals[0].ProposalID, proposals)
-	return models.RecipeProposal{}
+	return benchmodels.RecipeProposal{}
 }
 
 // T13 (R23, E04, E10, E11): a bad minimum or a blank --from value is invalid input (exit 2) with the field, before any store is opened.
@@ -307,7 +310,7 @@ func TestDetectProposalsAcceptsTheMinimumRunLimits(t *testing.T) {
 // T14 (R01, R07, R11, R12): a claim verified in three projects makes one pending proposal for the library recipe.
 func TestDetectProposalsCreatesAProposalForAClaimVerifiedInThreeProjects(t *testing.T) {
 	harness := newRecipePromotionHarness(t)
-	harness.seedRecurringClaim(recipePromotionRecurringText, models.ClaimFacetPlatform, recipePromotionSecondDirectory, recipePromotionThirdDirectory)
+	harness.seedRecurringClaim(recipePromotionRecurringText, researchmodels.ClaimFacetPlatform, recipePromotionSecondDirectory, recipePromotionThirdDirectory)
 
 	result, err := harness.detect(recipePromotionRequest(recipePromotionSecondDirectory, recipePromotionThirdDirectory))
 
@@ -319,7 +322,7 @@ func TestDetectProposalsCreatesAProposalForAClaimVerifiedInThreeProjects(t *test
 	if result.ProjectsScanned != 3 || len(result.SkippedProjects) != 0 {
 		t.Errorf("expected 3 scanned and none skipped, got %+v", result)
 	}
-	if proposal.ID != "social/x-posting/v1.1.0" || proposal.Status != models.ProposalStatusPending || proposal.TargetVersion != "v1.1.0" ||
+	if proposal.ID != "social/x-posting/v1.1.0" || proposal.Status != benchmodels.ProposalStatusPending || proposal.TargetVersion != "v1.1.0" ||
 		proposal.BaseVersion != library.Version || proposal.BaseHash != library.ContentHash || !proposal.CreatedAt.Equal(testutil.FixedTime) {
 		t.Errorf("unexpected proposal header: %+v", proposal)
 	}
@@ -328,8 +331,8 @@ func TestDetectProposalsCreatesAProposalForAClaimVerifiedInThreeProjects(t *test
 	}
 	addition := proposal.Additions[0]
 	expectedProjects := []string{recipePromotionCurrentDirectory, recipePromotionSecondDirectory, recipePromotionThirdDirectory}
-	if addition.Text != recipePromotionRecurringText || addition.Level != models.ClaimLevelMust || addition.Facet != models.ClaimFacetPlatform ||
-		addition.Target != models.ProposalTargetKnownLimits || addition.RunCount != 3 || addition.Signature != ClaimSignature(recipePromotionRecurringText) ||
+	if addition.Text != recipePromotionRecurringText || addition.Level != researchmodels.ClaimLevelMust || addition.Facet != researchmodels.ClaimFacetPlatform ||
+		addition.Target != benchmodels.ProposalTargetKnownLimits || addition.RunCount != 3 || addition.Signature != ClaimSignature(recipePromotionRecurringText) ||
 		strings.Join(addition.Projects, ",") != strings.Join(expectedProjects, ",") || len(addition.SourceURLs) != 1 {
 		t.Errorf("unexpected addition: %+v", addition)
 	}
@@ -342,7 +345,7 @@ func TestDetectProposalsCreatesAProposalForAClaimVerifiedInThreeProjects(t *test
 // T15 (R01, E02): a folder given twice, or equal to the current project, is scanned once (also with a trailing slash or dots).
 func TestDetectProposalsScansARepeatedDirectoryOnce(t *testing.T) {
 	harness := newRecipePromotionHarness(t)
-	harness.seedRecurringClaim(recipePromotionRecurringText, models.ClaimFacetPlatform, recipePromotionSecondDirectory)
+	harness.seedRecurringClaim(recipePromotionRecurringText, researchmodels.ClaimFacetPlatform, recipePromotionSecondDirectory)
 
 	result, err := harness.detect(PromoteRecipesRequest{
 		MinimumRuns: 2,
@@ -367,10 +370,10 @@ func TestDetectProposalsCountsOnlyVerifiedFreshClaimsOncePerProject(t *testing.T
 		t.Helper()
 
 		harness := newRecipePromotionHarness(t)
-		verified := recipePromotionClaim(recipePromotionRecurringText, models.ClaimFacetPlatform)
-		repeated := recipePromotionClaim(strings.ToUpper(recipePromotionRecurringText), models.ClaimFacetPlatform)
+		verified := recipePromotionClaim(recipePromotionRecurringText, researchmodels.ClaimFacetPlatform)
+		repeated := recipePromotionClaim(strings.ToUpper(recipePromotionRecurringText), researchmodels.ClaimFacetPlatform)
 		singleSource := verified
-		singleSource.Status = models.ClaimStatusSingleSource
+		singleSource.Status = researchmodels.ClaimStatusSingleSource
 		stale := verified
 		stale.Stale = true
 		harness.seedProject(recipePromotionCurrentDirectory, recipePromotionRecipeID, verified, repeated)
@@ -401,7 +404,7 @@ func TestDetectProposalsCountsOnlyVerifiedFreshClaimsOncePerProject(t *testing.T
 // T17 (R02, E03): a folder without state.json gives ErrPromotionSourceNotProject (exit 3) and nothing is written.
 func TestDetectProposalsReturnsNotProjectForAFolderWithoutState(t *testing.T) {
 	harness := newRecipePromotionHarness(t)
-	harness.seedRecurringClaim(recipePromotionRecurringText, models.ClaimFacetPlatform)
+	harness.seedRecurringClaim(recipePromotionRecurringText, researchmodels.ClaimFacetPlatform)
 
 	_, err := harness.detect(recipePromotionRequest("/tmp/empty"))
 
@@ -432,8 +435,8 @@ func TestDetectProposalsWrapsEvidenceErrorsAndWritesNothing(t *testing.T) {
 	for _, corruptDirectory := range []string{recipePromotionSecondDirectory, recipePromotionCurrentDirectory} {
 		t.Run(corruptDirectory, func(t *testing.T) {
 			harness := newRecipePromotionHarness(t)
-			harness.seedRecurringClaim(recipePromotionRecurringText, models.ClaimFacetPlatform, recipePromotionSecondDirectory)
-			harness.saveProposal(recipePromotionProposal(recipePromotionRecipeID, "v1.1.0", models.ProposalStatusPending, strings.Repeat("b", 64)))
+			harness.seedRecurringClaim(recipePromotionRecurringText, researchmodels.ClaimFacetPlatform, recipePromotionSecondDirectory)
+			harness.saveProposal(recipePromotionProposal(recipePromotionRecipeID, "v1.1.0", benchmodels.ProposalStatusPending, strings.Repeat("b", 64)))
 			if err := harness.store(corruptDirectory+"/.forge").MemoryFileStore.WriteFile("research/claims.jsonl", []byte("{broken\n")); err != nil {
 				t.Fatalf("seeding failed: %v", err)
 			}
@@ -458,7 +461,7 @@ func TestDetectProposalsWrapsEvidenceErrorsAndWritesNothing(t *testing.T) {
 // T46 (R03, E15): a corrupt forge.lock is an evidence error (exit 1), not a skipped project.
 func TestDetectProposalsReturnsAnEvidenceErrorForACorruptLock(t *testing.T) {
 	harness := newRecipePromotionHarness(t)
-	harness.seedRecurringClaim(recipePromotionRecurringText, models.ClaimFacetPlatform, recipePromotionSecondDirectory)
+	harness.seedRecurringClaim(recipePromotionRecurringText, researchmodels.ClaimFacetPlatform, recipePromotionSecondDirectory)
 	if err := harness.store(recipePromotionSecondDirectory).MemoryFileStore.WriteFile("forge.lock", []byte("schema_version: [broken")); err != nil {
 		t.Fatalf("seeding failed: %v", err)
 	}
@@ -495,7 +498,7 @@ func TestDetectProposalsSkipsProjectsWithoutExactlyOnePinnedRecipe(t *testing.T)
 			if err != nil {
 				t.Fatalf("DetectProposals failed: %v", err)
 			}
-			expected := []models.SkippedProject{{Directory: recipePromotionSecondDirectory, Reason: testCase.expectedReason}}
+			expected := []benchmodels.SkippedProject{{Directory: recipePromotionSecondDirectory, Reason: testCase.expectedReason}}
 			if len(result.SkippedProjects) != 1 || result.SkippedProjects[0] != expected[0] {
 				t.Errorf("expected %+v, got %+v", expected, result.SkippedProjects)
 			}
@@ -519,13 +522,13 @@ func TestDetectProposalsDropsKnownRejectedLongAndAngledClaims(t *testing.T) {
 	checklistText := "KEEP a buffer queue, and a human kill switch - avoid identical cadence across accounts"
 	texts := []string{knownText, rejectedText, longText, angledText, emptyText, goodText, checklistText}
 	for _, directory := range []string{recipePromotionCurrentDirectory, recipePromotionSecondDirectory, recipePromotionThirdDirectory} {
-		claims := []models.Claim{}
+		claims := []researchmodels.Claim{}
 		for _, text := range texts {
-			claims = append(claims, recipePromotionClaim(text, models.ClaimFacetBestPractice))
+			claims = append(claims, recipePromotionClaim(text, researchmodels.ClaimFacetBestPractice))
 		}
 		harness.seedProject(directory, recipePromotionRecipeID, claims...)
 	}
-	rejected := recipePromotionProposal(recipePromotionRecipeID, "v1.1.0", models.ProposalStatusRejected, strings.Repeat("a", 64))
+	rejected := recipePromotionProposal(recipePromotionRecipeID, "v1.1.0", benchmodels.ProposalStatusRejected, strings.Repeat("a", 64))
 	rejected.Additions[0].Signature = ClaimSignature(rejectedText)
 	harness.saveProposal(rejected)
 
@@ -565,7 +568,7 @@ func TestDetectProposalsMeasuresTheLengthCapInCharactersAfterCollapsingWhitespac
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
 			harness := newRecipePromotionHarness(t)
-			harness.seedRecurringClaim(testCase.text, models.ClaimFacetBestPractice, recipePromotionSecondDirectory, recipePromotionThirdDirectory)
+			harness.seedRecurringClaim(testCase.text, researchmodels.ClaimFacetBestPractice, recipePromotionSecondDirectory, recipePromotionThirdDirectory)
 
 			result, err := harness.detect(recipePromotionRequest(recipePromotionSecondDirectory, recipePromotionThirdDirectory))
 
@@ -602,15 +605,15 @@ func TestDetectProposalsCapsAdditionsAtTwentyAndReportsDeferred(t *testing.T) {
 			harness := newRecipePromotionHarness(t)
 			directories := []string{recipePromotionCurrentDirectory, recipePromotionSecondDirectory, recipePromotionThirdDirectory, recipePromotionFourthDirectory}
 			for directoryIndex, directory := range directories {
-				claims := []models.Claim{}
+				claims := []researchmodels.Claim{}
 				for candidateIndex := 0; candidateIndex < testCase.candidateCount; candidateIndex++ {
 					// The last candidates recur in 3 projects, the others in 4, so ordering by run count matters.
 					if directoryIndex == 3 && candidateIndex >= testCase.candidateCount-3 {
 						continue
 					}
-					facet := models.ClaimFacetBestPractice
+					facet := researchmodels.ClaimFacetBestPractice
 					if candidateIndex%2 == 0 {
-						facet = models.ClaimFacetFailureModes
+						facet = researchmodels.ClaimFacetFailureModes
 					}
 					claims = append(claims, recipePromotionClaim(fmt.Sprintf("Recurring claim number %d about posting", candidateIndex), facet))
 				}
@@ -650,34 +653,34 @@ func TestDetectProposalsHoldsBackRecipesWithPendingOrUnshippedApprovedProposals(
 	}
 	testCases := []struct {
 		name            string
-		proposals       func(hash string) []models.RecipeProposal
+		proposals       func(hash string) []benchmodels.RecipeProposal
 		claimText       string
 		expectedReason  string
 		expectedCreated bool
 	}{
-		{"pending", func(hash string) []models.RecipeProposal {
-			return []models.RecipeProposal{recipePromotionProposal(recipePromotionRecipeID, "v1.1.0", models.ProposalStatusPending, hash)}
+		{"pending", func(hash string) []benchmodels.RecipeProposal {
+			return []benchmodels.RecipeProposal{recipePromotionProposal(recipePromotionRecipeID, "v1.1.0", benchmodels.ProposalStatusPending, hash)}
 		}, recipePromotionRecurringText, "proposal social/x-posting/v1.1.0 is waiting for review", false},
-		{"approved above the library", func(hash string) []models.RecipeProposal {
-			return []models.RecipeProposal{recipePromotionProposal(recipePromotionRecipeID, "v1.1.0", models.ProposalStatusApproved, hash)}
+		{"approved above the library", func(hash string) []benchmodels.RecipeProposal {
+			return []benchmodels.RecipeProposal{recipePromotionProposal(recipePromotionRecipeID, "v1.1.0", benchmodels.ProposalStatusApproved, hash)}
 		}, recipePromotionRecurringText, "approved proposal social/x-posting/v1.1.0 is not in this Forge build yet", false},
-		{"pending and approved: pending reason wins", func(hash string) []models.RecipeProposal {
-			return []models.RecipeProposal{
-				recipePromotionProposal(recipePromotionRecipeID, "v1.1.0", models.ProposalStatusApproved, hash),
-				recipePromotionProposal(recipePromotionRecipeID, "v1.2.0", models.ProposalStatusPending, hash),
+		{"pending and approved: pending reason wins", func(hash string) []benchmodels.RecipeProposal {
+			return []benchmodels.RecipeProposal{
+				recipePromotionProposal(recipePromotionRecipeID, "v1.1.0", benchmodels.ProposalStatusApproved, hash),
+				recipePromotionProposal(recipePromotionRecipeID, "v1.2.0", benchmodels.ProposalStatusPending, hash),
 			}
 		}, recipePromotionRecurringText, "proposal social/x-posting/v1.2.0 is waiting for review", false},
-		{"approved at the library version does not hold back", func(hash string) []models.RecipeProposal {
-			return []models.RecipeProposal{recipePromotionProposal(recipePromotionRecipeID, "v1.0.0", models.ProposalStatusApproved, hash)}
+		{"approved at the library version does not hold back", func(hash string) []benchmodels.RecipeProposal {
+			return []benchmodels.RecipeProposal{recipePromotionProposal(recipePromotionRecipeID, "v1.0.0", benchmodels.ProposalStatusApproved, hash)}
 		}, recipePromotionRecurringText, "", true},
-		{"pending but every candidate is dropped", func(hash string) []models.RecipeProposal {
-			return []models.RecipeProposal{recipePromotionProposal(recipePromotionRecipeID, "v1.1.0", models.ProposalStatusPending, hash)}
+		{"pending but every candidate is dropped", func(hash string) []benchmodels.RecipeProposal {
+			return []benchmodels.RecipeProposal{recipePromotionProposal(recipePromotionRecipeID, "v1.1.0", benchmodels.ProposalStatusPending, hash)}
 		}, "Character limits differ by account type.", "", false},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
 			harness := newRecipePromotionHarness(t)
-			harness.seedRecurringClaim(testCase.claimText, models.ClaimFacetPlatform, recipePromotionSecondDirectory, recipePromotionThirdDirectory)
+			harness.seedRecurringClaim(testCase.claimText, researchmodels.ClaimFacetPlatform, recipePromotionSecondDirectory, recipePromotionThirdDirectory)
 			for _, proposal := range testCase.proposals(libraryHashFor(harness)) {
 				harness.saveProposal(proposal)
 			}
@@ -704,7 +707,7 @@ func TestDetectProposalsHoldsBackRecipesWithPendingOrUnshippedApprovedProposals(
 				}
 				return
 			}
-			expected := models.HeldBackRecipe{RecipeID: recipePromotionRecipeID, Reason: testCase.expectedReason}
+			expected := benchmodels.HeldBackRecipe{RecipeID: recipePromotionRecipeID, Reason: testCase.expectedReason}
 			if len(result.HeldBackRecipes) != 1 || result.HeldBackRecipes[0] != expected {
 				t.Errorf("expected %+v, got %+v", expected, result.HeldBackRecipes)
 			}
@@ -720,14 +723,14 @@ func TestDetectProposalsTargetsTheVersionAfterEveryExistingProposal(t *testing.T
 		existingStatus string
 		expected       string
 	}{
-		{"rejected v1.1.0", "v1.1.0", models.ProposalStatusRejected, "v1.2.0"},
-		{"stale v1.5.0", "v1.5.0", models.ProposalStatusStale, "v1.6.0"},
-		{"rejected v1.9.0 goes to v1.10.0", "v1.9.0", models.ProposalStatusRejected, "v1.10.0"},
+		{"rejected v1.1.0", "v1.1.0", benchmodels.ProposalStatusRejected, "v1.2.0"},
+		{"stale v1.5.0", "v1.5.0", benchmodels.ProposalStatusStale, "v1.6.0"},
+		{"rejected v1.9.0 goes to v1.10.0", "v1.9.0", benchmodels.ProposalStatusRejected, "v1.10.0"},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
 			harness := newRecipePromotionHarness(t)
-			harness.seedRecurringClaim(recipePromotionRecurringText, models.ClaimFacetPlatform, recipePromotionSecondDirectory, recipePromotionThirdDirectory)
+			harness.seedRecurringClaim(recipePromotionRecurringText, researchmodels.ClaimFacetPlatform, recipePromotionSecondDirectory, recipePromotionThirdDirectory)
 			harness.saveProposal(recipePromotionProposal(recipePromotionRecipeID, testCase.existingTarget, testCase.existingStatus, strings.Repeat("a", 64)))
 
 			result, err := harness.detect(recipePromotionRequest(recipePromotionSecondDirectory, recipePromotionThirdDirectory))
@@ -747,8 +750,8 @@ func TestDetectProposalsTargetsTheVersionAfterEveryExistingProposal(t *testing.T
 // so new candidates still get a proposal; the second run does not mark it again.
 func TestDetectProposalsMarksPendingProposalsWithAnOldBaseHashStale(t *testing.T) {
 	harness := newRecipePromotionHarness(t)
-	harness.seedRecurringClaim(recipePromotionRecurringText, models.ClaimFacetPlatform, recipePromotionSecondDirectory, recipePromotionThirdDirectory)
-	harness.saveProposal(recipePromotionProposal(recipePromotionRecipeID, "v1.1.0", models.ProposalStatusPending, strings.Repeat("b", 64)))
+	harness.seedRecurringClaim(recipePromotionRecurringText, researchmodels.ClaimFacetPlatform, recipePromotionSecondDirectory, recipePromotionThirdDirectory)
+	harness.saveProposal(recipePromotionProposal(recipePromotionRecipeID, "v1.1.0", benchmodels.ProposalStatusPending, strings.Repeat("b", 64)))
 
 	result, err := harness.detect(recipePromotionRequest(recipePromotionSecondDirectory, recipePromotionThirdDirectory))
 
@@ -759,10 +762,10 @@ func TestDetectProposalsMarksPendingProposalsWithAnOldBaseHashStale(t *testing.T
 		t.Errorf("expected the old proposal listed as stale and no hold back, got %+v", result)
 	}
 	proposals := harness.listProposals(recipePromotionRecipeID)
-	if len(proposals) != 2 || proposals[0].Status != models.ProposalStatusStale || proposals[0].DecidedAt == nil || !proposals[0].DecidedAt.Equal(testutil.FixedTime) {
+	if len(proposals) != 2 || proposals[0].Status != benchmodels.ProposalStatusStale || proposals[0].DecidedAt == nil || !proposals[0].DecidedAt.Equal(testutil.FixedTime) {
 		t.Fatalf("expected v1.1.0 stale with DecidedAt, got %+v", proposals)
 	}
-	if proposals[1].TargetVersion != "v1.2.0" || proposals[1].Status != models.ProposalStatusPending {
+	if proposals[1].TargetVersion != "v1.2.0" || proposals[1].Status != benchmodels.ProposalStatusPending {
 		t.Errorf("expected a new pending v1.2.0, got %+v", proposals[1])
 	}
 	harness.writes = nil
@@ -777,8 +780,8 @@ func TestDetectProposalsMarksPendingProposalsWithAnOldBaseHashStale(t *testing.T
 // T25 (R24, E23, E38): a cancelled context returns context.Canceled unchanged and writes nothing, not even stale marks.
 func TestDetectProposalsStopsWhenTheContextIsCancelled(t *testing.T) {
 	harness := newRecipePromotionHarness(t)
-	harness.seedRecurringClaim(recipePromotionRecurringText, models.ClaimFacetPlatform, recipePromotionSecondDirectory, recipePromotionThirdDirectory)
-	harness.saveProposal(recipePromotionProposal(recipePromotionRecipeID, "v1.1.0", models.ProposalStatusPending, strings.Repeat("b", 64)))
+	harness.seedRecurringClaim(recipePromotionRecurringText, researchmodels.ClaimFacetPlatform, recipePromotionSecondDirectory, recipePromotionThirdDirectory)
+	harness.saveProposal(recipePromotionProposal(recipePromotionRecipeID, "v1.1.0", benchmodels.ProposalStatusPending, strings.Repeat("b", 64)))
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 
@@ -795,7 +798,7 @@ func TestDetectProposalsStopsWhenTheContextIsCancelled(t *testing.T) {
 // T40 (R01, E01): with only the current project nothing recurs; one project is scanned and nothing is written.
 func TestDetectProposalsWithOnlyTheCurrentProjectFindsNothing(t *testing.T) {
 	harness := newRecipePromotionHarness(t)
-	harness.seedRecurringClaim(recipePromotionRecurringText, models.ClaimFacetPlatform)
+	harness.seedRecurringClaim(recipePromotionRecurringText, researchmodels.ClaimFacetPlatform)
 
 	result, err := harness.detect(recipePromotionRequest())
 
@@ -808,17 +811,17 @@ func TestDetectProposalsWithOnlyTheCurrentProjectFindsNothing(t *testing.T) {
 // non-blank, first-seen, at most 5; a project pinned to an older recipe version still counts.
 func TestDetectProposalsTakesTextFromTheFirstProjectAndCapsDistinctURLs(t *testing.T) {
 	harness := newRecipePromotionHarness(t)
-	first := recipePromotionClaim("Same claim, original wording.", models.ClaimFacetPlatform)
-	first.Sources = []models.ClaimSource{{URL: "https://e.com/1"}, {URL: "https://e.com/2"}}
-	second := recipePromotionClaim("same claim original wording", models.ClaimFacetLegal)
-	second.Level = models.ClaimLevelCould
-	second.Sources = []models.ClaimSource{{URL: "https://e.com/2"}, {URL: "https://e.com/3"}, {URL: ""}}
-	third := recipePromotionClaim("SAME CLAIM: ORIGINAL WORDING!", models.ClaimFacetBestPractice)
-	third.Sources = []models.ClaimSource{{URL: "https://e.com/4"}, {URL: "https://e.com/5"}, {URL: "https://e.com/6"}, {URL: "https://e.com/7"}}
+	first := recipePromotionClaim("Same claim, original wording.", researchmodels.ClaimFacetPlatform)
+	first.Sources = []researchmodels.ClaimSource{{URL: "https://e.com/1"}, {URL: "https://e.com/2"}}
+	second := recipePromotionClaim("same claim original wording", researchmodels.ClaimFacetLegal)
+	second.Level = researchmodels.ClaimLevelCould
+	second.Sources = []researchmodels.ClaimSource{{URL: "https://e.com/2"}, {URL: "https://e.com/3"}, {URL: ""}}
+	third := recipePromotionClaim("SAME CLAIM: ORIGINAL WORDING!", researchmodels.ClaimFacetBestPractice)
+	third.Sources = []researchmodels.ClaimSource{{URL: "https://e.com/4"}, {URL: "https://e.com/5"}, {URL: "https://e.com/6"}, {URL: "https://e.com/7"}}
 	harness.seedProject(recipePromotionCurrentDirectory, recipePromotionRecipeID, first)
 	harness.seedProject(recipePromotionSecondDirectory, recipePromotionRecipeID, second)
 	harness.seedProject(recipePromotionThirdDirectory, recipePromotionRecipeID, third)
-	oldPinLock := &models.ForgeLock{SchemaVersion: 1, Recipes: []models.LockedItem{{ID: recipePromotionRecipeID, Version: "v0.9.0", Hash: strings.Repeat("d", 64)}}}
+	oldPinLock := &sharedmodels.ForgeLock{SchemaVersion: 1, Recipes: []sharedmodels.LockedItem{{ID: recipePromotionRecipeID, Version: "v0.9.0", Hash: strings.Repeat("d", 64)}}}
 	if err := sharedrepositories.NewLockRepository(harness.store(recipePromotionThirdDirectory).MemoryFileStore).SaveLock(oldPinLock); err != nil {
 		t.Fatalf("seeding failed: %v", err)
 	}
@@ -830,7 +833,7 @@ func TestDetectProposalsTakesTextFromTheFirstProjectAndCapsDistinctURLs(t *testi
 	}
 	addition := recipePromotionAssertCreatedOne(t, harness, result, recipePromotionRecipeID).Additions[0]
 	expectedURLs := "https://e.com/1,https://e.com/2,https://e.com/3,https://e.com/4,https://e.com/5"
-	if addition.Text != "Same claim, original wording." || addition.Facet != models.ClaimFacetPlatform || addition.Level != models.ClaimLevelMust || addition.RunCount != 3 {
+	if addition.Text != "Same claim, original wording." || addition.Facet != researchmodels.ClaimFacetPlatform || addition.Level != researchmodels.ClaimLevelMust || addition.RunCount != 3 {
 		t.Errorf("expected the first project's text, level and facet, got %+v", addition)
 	}
 	if strings.Join(addition.SourceURLs, ",") != expectedURLs {
@@ -842,9 +845,9 @@ func TestDetectProposalsTakesTextFromTheFirstProjectAndCapsDistinctURLs(t *testi
 func TestDetectProposalsKeepsRejectedSignaturesPerRecipe(t *testing.T) {
 	harness := newRecipePromotionHarness(t)
 	for _, directory := range []string{recipePromotionCurrentDirectory, recipePromotionSecondDirectory, recipePromotionThirdDirectory} {
-		harness.seedProject(directory, recipePromotionOtherRecipeID, recipePromotionClaim(recipePromotionRecurringText, models.ClaimFacetBestPractice))
+		harness.seedProject(directory, recipePromotionOtherRecipeID, recipePromotionClaim(recipePromotionRecurringText, researchmodels.ClaimFacetBestPractice))
 	}
-	rejected := recipePromotionProposal(recipePromotionRecipeID, "v1.1.0", models.ProposalStatusRejected, strings.Repeat("a", 64))
+	rejected := recipePromotionProposal(recipePromotionRecipeID, "v1.1.0", benchmodels.ProposalStatusRejected, strings.Repeat("a", 64))
 	rejected.Additions[0].Signature = ClaimSignature(recipePromotionRecurringText)
 	harness.saveProposal(rejected)
 
@@ -854,7 +857,7 @@ func TestDetectProposalsKeepsRejectedSignaturesPerRecipe(t *testing.T) {
 		t.Fatalf("DetectProposals failed: %v", err)
 	}
 	proposal := recipePromotionAssertCreatedOne(t, harness, result, recipePromotionOtherRecipeID)
-	if proposal.RecipeID != recipePromotionOtherRecipeID || proposal.Additions[0].Target != models.ProposalTargetChecklist {
+	if proposal.RecipeID != recipePromotionOtherRecipeID || proposal.Additions[0].Target != benchmodels.ProposalTargetChecklist {
 		t.Errorf("expected a checklist proposal for the other recipe, got %+v", proposal)
 	}
 }
@@ -862,7 +865,7 @@ func TestDetectProposalsKeepsRejectedSignaturesPerRecipe(t *testing.T) {
 // T51 (R13, R11, E35): a second detection run holds the recipe back and leaves the proposal file byte for byte the same.
 func TestDetectProposalsIsIdempotent(t *testing.T) {
 	harness := newRecipePromotionHarness(t)
-	harness.seedRecurringClaim(recipePromotionRecurringText, models.ClaimFacetPlatform, recipePromotionSecondDirectory, recipePromotionThirdDirectory)
+	harness.seedRecurringClaim(recipePromotionRecurringText, researchmodels.ClaimFacetPlatform, recipePromotionSecondDirectory, recipePromotionThirdDirectory)
 	request := recipePromotionRequest(recipePromotionSecondDirectory, recipePromotionThirdDirectory)
 	if _, err := harness.detect(request); err != nil {
 		t.Fatalf("first run failed: %v", err)
@@ -887,7 +890,7 @@ func TestDetectProposalsWritesTimesInUTCWithoutSubSeconds(t *testing.T) {
 	localZone := time.FixedZone("local", 5*3600+1800)
 	messyClock := func() time.Time { return testutil.FixedTime.In(localZone).Add(123 * time.Millisecond) }
 	harness.service = harness.buildService(harness.proposalRepository, messyClock)
-	harness.seedRecurringClaim(recipePromotionRecurringText, models.ClaimFacetPlatform, recipePromotionSecondDirectory, recipePromotionThirdDirectory)
+	harness.seedRecurringClaim(recipePromotionRecurringText, researchmodels.ClaimFacetPlatform, recipePromotionSecondDirectory, recipePromotionThirdDirectory)
 
 	if _, err := harness.detect(recipePromotionRequest(recipePromotionSecondDirectory, recipePromotionThirdDirectory)); err != nil {
 		t.Fatalf("DetectProposals failed: %v", err)

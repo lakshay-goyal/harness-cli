@@ -8,7 +8,8 @@ import (
 	"strings"
 
 	"harness_cli/internal/apperrors/bencherrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/benchmodels"
+	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/repositories/intakerepositories"
 	"harness_cli/internal/repositories/sharedrepositories"
 	"harness_cli/internal/storage"
@@ -28,11 +29,11 @@ var (
 // ProposalRepository saves and loads recipe proposals and approved recipe files.
 type ProposalRepository interface {
 	// ListRecipeProposals returns the files directly in proposals/recipes/<recipe id>/, by target version.
-	ListRecipeProposals(recipeID string) ([]models.RecipeProposal, error)
+	ListRecipeProposals(recipeID string) ([]benchmodels.RecipeProposal, error)
 	// SaveRecipeProposal writes one proposal file atomically: front matter plus a rendered body.
-	SaveRecipeProposal(proposal *models.RecipeProposal) error
+	SaveRecipeProposal(proposal *benchmodels.RecipeProposal) error
 	// SaveApprovedRecipe writes proposals/recipes/<proposal id>/RECIPE.md atomically.
-	SaveApprovedRecipe(proposalID string, recipe *models.Recipe) error
+	SaveApprovedRecipe(proposalID string, recipe *intakemodels.Recipe) error
 	// ProposalLocation is the absolute path of the proposal .md file.
 	ProposalLocation(proposalID string) string
 	// ApprovedRecipeLocation is the absolute path of the approved RECIPE.md file.
@@ -64,13 +65,13 @@ func ParseRecipeVersion(version string) (major int, minor int, patch int, isVali
 }
 
 // ListRecipeProposals reads every .md file directly inside the recipe's proposal folder.
-func (repository *proposalRepository) ListRecipeProposals(recipeID string) ([]models.RecipeProposal, error) {
+func (repository *proposalRepository) ListRecipeProposals(recipeID string) ([]benchmodels.RecipeProposal, error) {
 	filePaths, err := repository.forgeFileStore.ListFiles(RecipeProposalsDirectory + "/" + recipeID)
 	if err != nil {
 		return nil, err
 	}
 
-	proposals := []models.RecipeProposal{}
+	proposals := []benchmodels.RecipeProposal{}
 	for _, filePath := range filePaths {
 		if !strings.HasSuffix(filePath, proposalFileExtension) {
 			continue
@@ -89,7 +90,7 @@ func (repository *proposalRepository) ListRecipeProposals(recipeID string) ([]mo
 }
 
 // SaveRecipeProposal renders the proposal file and writes it in one atomic write.
-func (repository *proposalRepository) SaveRecipeProposal(proposal *models.RecipeProposal) error {
+func (repository *proposalRepository) SaveRecipeProposal(proposal *benchmodels.RecipeProposal) error {
 	frontMatter, err := sharedrepositories.EncodeYAML(proposal)
 	if err != nil {
 		return err
@@ -99,7 +100,7 @@ func (repository *proposalRepository) SaveRecipeProposal(proposal *models.Recipe
 }
 
 // SaveApprovedRecipe writes the recipe as front matter plus its unchanged body.
-func (repository *proposalRepository) SaveApprovedRecipe(proposalID string, recipe *models.Recipe) error {
+func (repository *proposalRepository) SaveApprovedRecipe(proposalID string, recipe *intakemodels.Recipe) error {
 	frontMatter, err := sharedrepositories.EncodeYAML(recipe)
 	if err != nil {
 		return err
@@ -129,7 +130,7 @@ func approvedRecipePath(proposalID string) string {
 }
 
 // readProposalFile reads one file and checks every rule of R22.
-func (repository *proposalRepository) readProposalFile(filePath string) (*models.RecipeProposal, error) {
+func (repository *proposalRepository) readProposalFile(filePath string) (*benchmodels.RecipeProposal, error) {
 	data, err := repository.forgeFileStore.ReadFile(filePath)
 	if err != nil {
 		return nil, err
@@ -139,7 +140,7 @@ func (repository *proposalRepository) readProposalFile(filePath string) (*models
 	if err != nil {
 		return nil, bencherrors.NewErrRecipeProposalInvalid(filePath, "front matter: "+err.Error())
 	}
-	var proposal models.RecipeProposal
+	var proposal benchmodels.RecipeProposal
 	if err := sharedrepositories.DecodeYAMLStrict([]byte(frontMatter), &proposal); err != nil {
 		return nil, bencherrors.NewErrRecipeProposalInvalid(filePath, "front matter: "+err.Error())
 	}
@@ -150,15 +151,15 @@ func (repository *proposalRepository) readProposalFile(filePath string) (*models
 }
 
 // proposalProblem returns the first reason a decoded proposal is not usable, or "" when it is fine.
-func proposalProblem(proposal models.RecipeProposal, filePath string) string {
-	if proposal.SchemaVersion != models.CurrentRecipeProposalSchemaVersion {
-		return fmt.Sprintf("schema_version %d is not %d", proposal.SchemaVersion, models.CurrentRecipeProposalSchemaVersion)
+func proposalProblem(proposal benchmodels.RecipeProposal, filePath string) string {
+	if proposal.SchemaVersion != benchmodels.CurrentRecipeProposalSchemaVersion {
+		return fmt.Sprintf("schema_version %d is not %d", proposal.SchemaVersion, benchmodels.CurrentRecipeProposalSchemaVersion)
 	}
 	if !proposalStatusIsKnown(proposal.Status) {
 		return fmt.Sprintf("status %q is unknown", proposal.Status)
 	}
 	for index, addition := range proposal.Additions {
-		if addition.Target != models.ProposalTargetChecklist && addition.Target != models.ProposalTargetKnownLimits {
+		if addition.Target != benchmodels.ProposalTargetChecklist && addition.Target != benchmodels.ProposalTargetKnownLimits {
 			return fmt.Sprintf("addition %d target %q is unknown", index, addition.Target)
 		}
 	}
@@ -173,7 +174,7 @@ func proposalProblem(proposal models.RecipeProposal, filePath string) string {
 }
 
 // proposalNameProblem checks that recipe_id and target_version agree with the id (D?? in the S60 review).
-func proposalNameProblem(proposal models.RecipeProposal) string {
+func proposalNameProblem(proposal benchmodels.RecipeProposal) string {
 	if !strings.HasPrefix(proposal.ID, proposal.RecipeID+"/") {
 		return fmt.Sprintf("recipe_id %q does not match its id", proposal.RecipeID)
 	}
@@ -184,7 +185,7 @@ func proposalNameProblem(proposal models.RecipeProposal) string {
 }
 
 // proposalShapeProblem checks the version shapes, the hash and that there is something to review.
-func proposalShapeProblem(proposal models.RecipeProposal) string {
+func proposalShapeProblem(proposal benchmodels.RecipeProposal) string {
 	if _, _, _, isValid := ParseRecipeVersion(proposal.BaseVersion); !isValid {
 		return fmt.Sprintf("base_version %q must look like v1.0.0", proposal.BaseVersion)
 	}
@@ -203,7 +204,7 @@ func proposalShapeProblem(proposal models.RecipeProposal) string {
 // proposalStatusIsKnown reports whether the status is one of the four known ones.
 func proposalStatusIsKnown(status string) bool {
 	switch status {
-	case models.ProposalStatusPending, models.ProposalStatusApproved, models.ProposalStatusRejected, models.ProposalStatusStale:
+	case benchmodels.ProposalStatusPending, benchmodels.ProposalStatusApproved, benchmodels.ProposalStatusRejected, benchmodels.ProposalStatusStale:
 		return true
 	}
 	return false
@@ -224,9 +225,9 @@ func proposalVersionIsLower(first string, second string) bool {
 
 // RenderProposalDiff returns the diff lines: for each target with additions (checklist first),
 // a line " <target>:" and one "+  - <text>" line per addition.
-func RenderProposalDiff(proposal models.RecipeProposal) string {
+func RenderProposalDiff(proposal benchmodels.RecipeProposal) string {
 	var diff strings.Builder
-	for _, target := range []string{models.ProposalTargetChecklist, models.ProposalTargetKnownLimits} {
+	for _, target := range []string{benchmodels.ProposalTargetChecklist, benchmodels.ProposalTargetKnownLimits} {
 		var additionLines strings.Builder
 		for _, addition := range proposal.Additions {
 			if addition.Target == target {
@@ -241,7 +242,7 @@ func RenderProposalDiff(proposal models.RecipeProposal) string {
 }
 
 // renderProposalBody writes the human-readable part of the file. Forge never reads it back.
-func renderProposalBody(proposal models.RecipeProposal) string {
+func renderProposalBody(proposal benchmodels.RecipeProposal) string {
 	var body strings.Builder
 	body.WriteString("# Recipe update proposal: " + proposal.RecipeID + " " + proposal.BaseVersion + " to " + proposal.TargetVersion + "\n\n")
 	body.WriteString("Status: " + proposal.Status + ". Review it with `forge recipes promote`. Forge reads only the front matter above; editing this text changes nothing.\n\n")

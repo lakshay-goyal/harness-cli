@@ -5,7 +5,7 @@ import (
 	"regexp"
 	"strings"
 
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/researchmodels"
 )
 
 // Registrable-domain rules (spec S31 §4.8): a two-letter country label under one of these second labels
@@ -58,8 +58,8 @@ func isRegistrableCountrySecondLevel(label string) bool {
 
 // IsLoadBearingClaim reports whether a claim must be backed by two independent sources or one primary source:
 // its level is "must", or it sets a rate limit (§4.8, D15).
-func IsLoadBearingClaim(claim models.Claim) bool {
-	if claim.Level == models.ClaimLevelMust {
+func IsLoadBearingClaim(claim researchmodels.Claim) bool {
+	if claim.Level == researchmodels.ClaimLevelMust {
 		return true
 	}
 	normalizedClaim := NormalizeForMatching(claim.Claim)
@@ -77,18 +77,18 @@ func DecideClaimStatus(loadBearing bool, sources []SourceCheck, primaryHTTPSSupp
 	corroboration = countSupportedClaimDomains(sources)
 	if !hasSupportedClaimSource(sources) {
 		if everyClaimQuoteMissing(sources) {
-			return models.ClaimStatusRejected, models.ClaimConfidenceLow, 0
+			return researchmodels.ClaimStatusRejected, researchmodels.ClaimConfidenceLow, 0
 		}
-		return models.ClaimStatusUnverified, models.ClaimConfidenceLow, 0
+		return researchmodels.ClaimStatusUnverified, researchmodels.ClaimConfidenceLow, 0
 	}
 	stronglyBacked := corroboration >= minimumIndependentClaimDomains || primaryHTTPSSupported
 	if stronglyBacked {
-		return models.ClaimStatusVerified, models.ClaimConfidenceHigh, corroboration
+		return researchmodels.ClaimStatusVerified, researchmodels.ClaimConfidenceHigh, corroboration
 	}
 	if loadBearing {
-		return models.ClaimStatusSingleSource, models.ClaimConfidenceMedium, corroboration
+		return researchmodels.ClaimStatusSingleSource, researchmodels.ClaimConfidenceMedium, corroboration
 	}
-	return models.ClaimStatusVerified, models.ClaimConfidenceMedium, corroboration
+	return researchmodels.ClaimStatusVerified, researchmodels.ClaimConfidenceMedium, corroboration
 }
 
 // countSupportedClaimDomains counts the distinct domains of the supported sources.

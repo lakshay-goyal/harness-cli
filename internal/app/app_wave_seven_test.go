@@ -4,7 +4,7 @@ import (
 	"errors"
 	"testing"
 
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/verifymodels"
 	"harness_cli/internal/services/monitor"
 )
 
@@ -14,7 +14,7 @@ type waveSevenFailingRenderService struct {
 }
 
 // RenderHTML is not used by the page writer.
-func (stub waveSevenFailingRenderService) RenderHTML(report *models.VerifyReport) ([]byte, error) {
+func (stub waveSevenFailingRenderService) RenderHTML(report *verifymodels.VerifyReport) ([]byte, error) {
 	return nil, stub.renderError
 }
 
@@ -28,7 +28,7 @@ func TestReportPageWriterReturnsTheRenderErrorUnchanged(t *testing.T) {
 	renderError := errors.New("render failed")
 	writer := reportPageWriter{renderService: waveSevenFailingRenderService{renderError: renderError}}
 
-	pagePath, err := writer.WriteHTMLReport(&models.VerifyReport{})
+	pagePath, err := writer.WriteHTMLReport(&verifymodels.VerifyReport{})
 
 	if !errors.Is(err, renderError) || pagePath != "" {
 		t.Errorf("expected the render error and no path, got %q and %v", pagePath, err)

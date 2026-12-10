@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"harness_cli/internal/apperrors/builderrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/designmodels"
 )
 
 // The exact reasons of S58 §4.4 (node id and field are given where the error is made).
@@ -60,26 +60,26 @@ type agentInputBinding struct {
 }
 
 // findAgentRoot returns the one agent node and the id of the trigger node ("" when there is none) (R02).
-func findAgentRoot(spec *models.WorkflowSpec) (models.SpecNode, string, error) {
-	agentNodes := []models.SpecNode{}
+func findAgentRoot(spec *designmodels.WorkflowSpec) (designmodels.SpecNode, string, error) {
+	agentNodes := []designmodels.SpecNode{}
 	for _, node := range spec.Nodes {
-		if node.Kind == models.NodeKindAgent {
+		if node.Kind == designmodels.NodeKindAgent {
 			agentNodes = append(agentNodes, node)
 		}
 	}
 	if len(agentNodes) != 1 {
-		return models.SpecNode{}, "", builderrors.NewErrCompileSpecUnsupported(agentUnsupportedNodesName, "kind", fmt.Sprintf(agentUnsupportedNeedsOneAgentReason, len(agentNodes)))
+		return designmodels.SpecNode{}, "", builderrors.NewErrCompileSpecUnsupported(agentUnsupportedNodesName, "kind", fmt.Sprintf(agentUnsupportedNeedsOneAgentReason, len(agentNodes)))
 	}
 	triggerNodeIdentifier := ""
 	for _, node := range spec.Nodes {
-		if node.Kind == models.NodeKindAgent {
+		if node.Kind == designmodels.NodeKindAgent {
 			continue
 		}
-		if node.Kind != models.NodeKindTrigger {
-			return models.SpecNode{}, "", builderrors.NewErrCompileSpecUnsupported(node.ID, "kind", fmt.Sprintf(agentUnsupportedOtherKindReason, node.Kind))
+		if node.Kind != designmodels.NodeKindTrigger {
+			return designmodels.SpecNode{}, "", builderrors.NewErrCompileSpecUnsupported(node.ID, "kind", fmt.Sprintf(agentUnsupportedOtherKindReason, node.Kind))
 		}
 		if triggerNodeIdentifier != "" {
-			return models.SpecNode{}, "", builderrors.NewErrCompileSpecUnsupported(node.ID, "kind", agentUnsupportedSecondTriggerReason)
+			return designmodels.SpecNode{}, "", builderrors.NewErrCompileSpecUnsupported(node.ID, "kind", agentUnsupportedSecondTriggerReason)
 		}
 		triggerNodeIdentifier = node.ID
 	}
@@ -87,7 +87,7 @@ func findAgentRoot(spec *models.WorkflowSpec) (models.SpecNode, string, error) {
 }
 
 // checkAgentEdges accepts no edge, or the single edge [trigger, agent] (R03).
-func checkAgentEdges(spec *models.WorkflowSpec, agentIdentifier string, triggerNodeIdentifier string) error {
+func checkAgentEdges(spec *designmodels.WorkflowSpec, agentIdentifier string, triggerNodeIdentifier string) error {
 	if len(spec.Edges) == 0 {
 		return nil
 	}
@@ -101,7 +101,7 @@ func checkAgentEdges(spec *models.WorkflowSpec, agentIdentifier string, triggerN
 }
 
 // checkAgentUnmappableFields refuses the node fields the agent-sdk target cannot compile (R04).
-func checkAgentUnmappableFields(node models.SpecNode) error {
+func checkAgentUnmappableFields(node designmodels.SpecNode) error {
 	fieldIsSet := []struct {
 		name  string
 		isSet bool
@@ -123,7 +123,7 @@ func checkAgentUnmappableFields(node models.SpecNode) error {
 }
 
 // mapAgentTools maps the tool list to SDK names and checks the grammar, duplicates and effects (R05, R06).
-func mapAgentTools(node models.SpecNode) (agentToolSet, error) {
+func mapAgentTools(node designmodels.SpecNode) (agentToolSet, error) {
 	toolSet := agentToolSet{BuiltinTools: []string{}, AllowedTools: []string{}, SpecTools: append([]string{}, node.Tools...), MCPConnectors: []string{}}
 	seenTools := map[string]bool{}
 	connectorSeen := map[string]bool{}
@@ -154,7 +154,7 @@ func mapAgentTools(node models.SpecNode) (agentToolSet, error) {
 }
 
 // mapOneAgentTool returns the SDK name of one tool and, for an mcp tool, its connector ("" for a built-in tool).
-func mapOneAgentTool(node models.SpecNode, toolName string) (string, string, error) {
+func mapOneAgentTool(node designmodels.SpecNode, toolName string) (string, string, error) {
 	if strings.HasPrefix(toolName, agentMCPToolPrefix) {
 		match := agentSDKMCPToolPattern.FindStringSubmatch(toolName)
 		if len(match) == 0 || strings.Contains(match[2], agentMCPSDKToolSeparator) {
@@ -169,8 +169,8 @@ func mapOneAgentTool(node models.SpecNode, toolName string) (string, string, err
 }
 
 // checkAgentFileToolsHaveWriteEffects refuses a file-changing tool when effects is not write or external_write (R06).
-func checkAgentFileToolsHaveWriteEffects(node models.SpecNode) error {
-	if node.Effects == models.NodeEffectWrite || node.Effects == models.NodeEffectExternalWrite {
+func checkAgentFileToolsHaveWriteEffects(node designmodels.SpecNode) error {
+	if node.Effects == designmodels.NodeEffectWrite || node.Effects == designmodels.NodeEffectExternalWrite {
 		return nil
 	}
 	for _, toolName := range node.Tools {
@@ -182,7 +182,7 @@ func checkAgentFileToolsHaveWriteEffects(node models.SpecNode) error {
 }
 
 // mapAgentInputs accepts only <trigger>.out and <trigger>.out.fired_at, as a map the JSON sorts by input name (R09).
-func mapAgentInputs(node models.SpecNode, triggerNodeIdentifier string) (map[string]agentInputBinding, error) {
+func mapAgentInputs(node designmodels.SpecNode, triggerNodeIdentifier string) (map[string]agentInputBinding, error) {
 	bindings := map[string]agentInputBinding{}
 	for inputName, bindingText := range node.In {
 		binding, isValid := parseAgentInputBinding(bindingText, triggerNodeIdentifier)
@@ -212,7 +212,7 @@ func parseAgentInputBinding(bindingText string, triggerNodeIdentifier string) (a
 
 // agentTimeoutMilliseconds turns the node timeout into whole milliseconds; blank gives 0 (R10).
 // A positive timeout below one millisecond rounds up to 1, so a timeout never turns into "no timeout".
-func agentTimeoutMilliseconds(node models.SpecNode) (int64, error) {
+func agentTimeoutMilliseconds(node designmodels.SpecNode) (int64, error) {
 	if strings.TrimSpace(node.Timeout) == "" {
 		return 0, nil
 	}

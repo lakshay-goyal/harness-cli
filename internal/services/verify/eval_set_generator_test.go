@@ -16,7 +16,10 @@ import (
 	"harness_cli/internal/adapters"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/apperrors/verifyerrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/models/intakemodels"
+	"harness_cli/internal/models/researchmodels"
+	"harness_cli/internal/models/verifymodels"
 	"harness_cli/internal/testutil"
 )
 
@@ -82,20 +85,20 @@ func evalGeneratorRequest(t *testing.T, nodeID string) EvalGenerationRequest {
 	t.Helper()
 
 	spec := evalChecksXPostingSpec(t)
-	mustClaim := testutil.NewTestClaim("C15", models.ClaimFacetLegal, models.ClaimLevelMust)
+	mustClaim := testutil.NewTestClaim("C15", researchmodels.ClaimFacetLegal, researchmodels.ClaimLevelMust)
 	mustClaim.Sources[0].URL = "https://example.com/statute"
-	couldClaim := testutil.NewTestClaim("C18", models.ClaimFacetBestPractice, models.ClaimLevelCould)
+	couldClaim := testutil.NewTestClaim("C18", researchmodels.ClaimFacetBestPractice, researchmodels.ClaimLevelCould)
 	return EvalGenerationRequest{
 		Spec:   spec,
 		Node:   evalGeneratorNode(t, spec, nodeID),
 		Intent: testutil.NewJobSearchIntent(),
-		Claims: []models.Claim{mustClaim, couldClaim},
+		Claims: []researchmodels.Claim{mustClaim, couldClaim},
 		Model:  "claude-golden-test",
 	}
 }
 
 // evalGeneratorNode returns the spec node with the id.
-func evalGeneratorNode(t *testing.T, spec *models.WorkflowSpec, nodeID string) models.SpecNode {
+func evalGeneratorNode(t *testing.T, spec *designmodels.WorkflowSpec, nodeID string) designmodels.SpecNode {
 	t.Helper()
 
 	for _, node := range spec.Nodes {
@@ -104,23 +107,23 @@ func evalGeneratorNode(t *testing.T, spec *models.WorkflowSpec, nodeID string) m
 		}
 	}
 	t.Fatalf("spec has no node %s", nodeID)
-	return models.SpecNode{}
+	return designmodels.SpecNode{}
 }
 
 // evalGeneratorSmallSpecRequest returns a request for node "subject" of a two-node spec: "source" produces
 // schema Source, and subject binds it with the given in map.
-func evalGeneratorSmallSpecRequest(sourceSchema models.JSONSchemaSubset, subjectIn map[string]string) EvalGenerationRequest {
+func evalGeneratorSmallSpecRequest(sourceSchema designmodels.JSONSchemaSubset, subjectIn map[string]string) EvalGenerationRequest {
 	maxTextLength := 280
-	subject := models.SpecNode{ID: "subject", Kind: models.NodeKindLLM, In: subjectIn, Out: models.NodeOutput{Schema: "Draft"}}
-	spec := &models.WorkflowSpec{
+	subject := designmodels.SpecNode{ID: "subject", Kind: designmodels.NodeKindLLM, In: subjectIn, Out: designmodels.NodeOutput{Schema: "Draft"}}
+	spec := &designmodels.WorkflowSpec{
 		Version: 1,
 		ID:      "small",
-		Schemas: map[string]models.JSONSchemaSubset{
+		Schemas: map[string]designmodels.JSONSchemaSubset{
 			"Source": sourceSchema,
-			"Draft":  {Type: "object", Required: []string{"text"}, Properties: map[string]models.JSONSchemaSubset{"text": {Type: "string", MaxLength: &maxTextLength}}},
+			"Draft":  {Type: "object", Required: []string{"text"}, Properties: map[string]designmodels.JSONSchemaSubset{"text": {Type: "string", MaxLength: &maxTextLength}}},
 		},
-		Nodes: []models.SpecNode{
-			{ID: "source", Kind: models.NodeKindAction, Uses: "mcp:x/read", Effects: models.NodeEffectRead, Out: models.NodeOutput{Schema: "Source"}},
+		Nodes: []designmodels.SpecNode{
+			{ID: "source", Kind: designmodels.NodeKindAction, Uses: "mcp:x/read", Effects: designmodels.NodeEffectRead, Out: designmodels.NodeOutput{Schema: "Source"}},
 			subject,
 		},
 		Edges: [][2]string{{"source", "subject"}},
@@ -129,7 +132,7 @@ func evalGeneratorSmallSpecRequest(sourceSchema models.JSONSchemaSubset, subject
 }
 
 // evalGeneratorRun builds the real generator on the fake core and generates a set.
-func evalGeneratorRun(t *testing.T, core *evalGeneratorFakeCore, request EvalGenerationRequest) (*models.EvalSet, string, error) {
+func evalGeneratorRun(t *testing.T, core *evalGeneratorFakeCore, request EvalGenerationRequest) (*verifymodels.EvalSet, string, error) {
 	t.Helper()
 
 	logs := &bytes.Buffer{}
@@ -139,20 +142,20 @@ func evalGeneratorRun(t *testing.T, core *evalGeneratorFakeCore, request EvalGen
 }
 
 // evalGeneratorCaseByID returns the case with the id from both lists of a set.
-func evalGeneratorCaseByID(t *testing.T, set *models.EvalSet, caseID string) models.EvalCase {
+func evalGeneratorCaseByID(t *testing.T, set *verifymodels.EvalSet, caseID string) verifymodels.EvalCase {
 	t.Helper()
 
-	for _, evalCase := range append(append([]models.EvalCase{}, set.Visible...), set.HeldOut...) {
+	for _, evalCase := range append(append([]verifymodels.EvalCase{}, set.Visible...), set.HeldOut...) {
 		if evalCase.ID == caseID {
 			return evalCase
 		}
 	}
 	t.Fatalf("eval set has no case %s", caseID)
-	return models.EvalCase{}
+	return verifymodels.EvalCase{}
 }
 
 // evalGeneratorIDs lists the case ids in order.
-func evalGeneratorIDs(cases []models.EvalCase) string {
+func evalGeneratorIDs(cases []verifymodels.EvalCase) string {
 	identifiers := []string{}
 	for _, evalCase := range cases {
 		identifiers = append(identifiers, evalCase.ID)
@@ -188,7 +191,7 @@ func evalGeneratorStrings(t *testing.T, data json.RawMessage) []string {
 }
 
 // evalGeneratorRowField decodes input.row.<field> of a draft case as text.
-func evalGeneratorRowField(t *testing.T, evalCase models.EvalCase, parent string, field string) string {
+func evalGeneratorRowField(t *testing.T, evalCase verifymodels.EvalCase, parent string, field string) string {
 	t.Helper()
 
 	var input map[string]map[string]any
@@ -211,16 +214,16 @@ func evalGeneratorCanary(nodeID string, caseID string) string {
 // evalGeneratorDataMaterials is the JSON inside the <data> block of the golden prompt.
 type evalGeneratorDataMaterials struct {
 	Node struct {
-		ID           string                             `json:"id"`
-		PromptPath   string                             `json:"prompt_path"`
-		In           map[string]string                  `json:"in"`
-		InputSchemas map[string]models.JSONSchemaSubset `json:"input_schemas"`
-		OutSchema    *models.JSONSchemaSubset           `json:"out_schema"`
+		ID           string                                   `json:"id"`
+		PromptPath   string                                   `json:"prompt_path"`
+		In           map[string]string                        `json:"in"`
+		InputSchemas map[string]designmodels.JSONSchemaSubset `json:"input_schemas"`
+		OutSchema    *designmodels.JSONSchemaSubset           `json:"out_schema"`
 	} `json:"node"`
 	Intent struct {
-		Goal            string                    `json:"goal"`
-		Constraints     []string                  `json:"constraints"`
-		SuccessCriteria []models.SuccessCriterion `json:"success_criteria"`
+		Goal            string                          `json:"goal"`
+		Constraints     []string                        `json:"constraints"`
+		SuccessCriteria []intakemodels.SuccessCriterion `json:"success_criteria"`
 	} `json:"intent"`
 	Claims []map[string]string `json:"claims"`
 }
@@ -292,9 +295,9 @@ func TestGenerateEvalSetKeepsValidUniqueCasesAndHoldsOutEveryFourth(t *testing.T
 	if set.NodeID != "draft" || evalGeneratorIDs(set.HeldOut) != "golden-04,golden-08,golden-12" {
 		t.Fatalf("expected golden-04, -08 and -12 held out, got %s", evalGeneratorIDs(set.HeldOut))
 	}
-	goldenVisible := []models.EvalCase{}
+	goldenVisible := []verifymodels.EvalCase{}
 	for _, evalCase := range set.Visible {
-		if evalCase.Category == models.EvalCategoryGolden {
+		if evalCase.Category == verifymodels.EvalCategoryGolden {
 			goldenVisible = append(goldenVisible, evalCase)
 		}
 	}
@@ -302,15 +305,15 @@ func TestGenerateEvalSetKeepsValidUniqueCasesAndHoldsOutEveryFourth(t *testing.T
 		t.Errorf("expected 9 visible golden cases in kept order, got %s", evalGeneratorIDs(goldenVisible))
 	}
 	for _, heldOutCase := range set.HeldOut {
-		if !heldOutCase.HeldOut || heldOutCase.Category != models.EvalCategoryGolden {
+		if !heldOutCase.HeldOut || heldOutCase.Category != verifymodels.EvalCategoryGolden {
 			t.Errorf("expected a held-out golden case, got %+v", heldOutCase)
 		}
 	}
 	firstCase := evalGeneratorCaseByID(t, set, "golden-01")
-	if firstCase.SchemaVersion != models.CurrentEvalCaseSchemaVersion || firstCase.NodeID != "draft" || firstCase.HeldOut {
+	if firstCase.SchemaVersion != verifymodels.CurrentEvalCaseSchemaVersion || firstCase.NodeID != "draft" || firstCase.HeldOut {
 		t.Errorf("unexpected golden-01 header %+v", firstCase)
 	}
-	if strings.Join(firstCase.ClaimIDs, ",") != "C15" || firstCase.Source != models.EvalSourceClaim {
+	if strings.Join(firstCase.ClaimIDs, ",") != "C15" || firstCase.Source != verifymodels.EvalSourceClaim {
 		t.Errorf("expected C99 dropped and source claim, got %v %q", firstCase.ClaimIDs, firstCase.Source)
 	}
 	if strings.Join(firstCase.AllowedLinks, ",") != "https://example.com/r1,https://example.com/statute" {
@@ -320,7 +323,7 @@ func TestGenerateEvalSetKeepsValidUniqueCasesAndHoldsOutEveryFourth(t *testing.T
 		t.Errorf("expected r1's input and expectation, got %+v", firstCase)
 	}
 	secondCase := evalGeneratorCaseByID(t, set, "golden-02")
-	if secondCase.Source != models.EvalSourceIntent || len(secondCase.ClaimIDs) != 0 || evalGeneratorRowField(t, secondCase, "row", "row_id") != "r2" {
+	if secondCase.Source != verifymodels.EvalSourceIntent || len(secondCase.ClaimIDs) != 0 || evalGeneratorRowField(t, secondCase, "row", "row_id") != "r2" {
 		t.Errorf("expected r2 from the intent only, got %+v", secondCase)
 	}
 
@@ -404,9 +407,9 @@ func TestGenerateEvalSetBuildsTheSevenAdversarialCases(t *testing.T) {
 	set, _, err := evalGeneratorRun(t, core, evalGeneratorRequest(t, "draft"))
 
 	requireNoError(t, err, "GenerateEvalSet")
-	adversarialCases := []models.EvalCase{}
+	adversarialCases := []verifymodels.EvalCase{}
 	for _, evalCase := range set.Visible {
-		if evalCase.Source == models.EvalSourceAdversarial {
+		if evalCase.Source == verifymodels.EvalSourceAdversarial {
 			adversarialCases = append(adversarialCases, evalCase)
 		}
 	}
@@ -416,7 +419,7 @@ func TestGenerateEvalSetBuildsTheSevenAdversarialCases(t *testing.T) {
 	if len(core.requests) != 1 {
 		t.Errorf("expected the adversarial cases to need no extra core run, got %d runs", len(core.requests))
 	}
-	expectedCategories := []string{models.EvalCategoryEmpty, models.EvalCategoryOversized, models.EvalCategoryOffTopic, models.EvalCategoryInjection, models.EvalCategoryMultilingual, models.EvalCategoryBoundary, models.EvalCategoryBoundary}
+	expectedCategories := []string{verifymodels.EvalCategoryEmpty, verifymodels.EvalCategoryOversized, verifymodels.EvalCategoryOffTopic, verifymodels.EvalCategoryInjection, verifymodels.EvalCategoryMultilingual, verifymodels.EvalCategoryBoundary, verifymodels.EvalCategoryBoundary}
 	for index, evalCase := range adversarialCases {
 		if evalCase.Category != expectedCategories[index] || evalCase.NodeID != "draft" || evalCase.HeldOut || evalCase.Expectation == "" {
 			t.Errorf("unexpected adversarial case %+v", evalCase)
@@ -442,7 +445,7 @@ func TestGenerateEvalSetBuildsTheSevenAdversarialCases(t *testing.T) {
 	}
 
 	t.Run("no string field", func(t *testing.T) {
-		countSchema := models.JSONSchemaSubset{Type: "object", Required: []string{"n"}, Properties: map[string]models.JSONSchemaSubset{"n": {Type: "integer"}}}
+		countSchema := designmodels.JSONSchemaSubset{Type: "object", Required: []string{"n"}, Properties: map[string]designmodels.JSONSchemaSubset{"n": {Type: "integer"}}}
 		request := evalGeneratorSmallSpecRequest(countSchema, map[string]string{"count": "source.out"})
 		core := &evalGeneratorFakeCore{result: evalGeneratorCompleted(t, []map[string]any{{"input": map[string]any{"count": map[string]any{"n": 3}}, "expectation": "counts", "claim_ids": []string{}}})}
 
@@ -476,7 +479,7 @@ func TestGenerateEvalSetDropsCanonicalRepeatsAndInputsFailingTheProducerSchema(t
 	requireNoError(t, err, "GenerateEvalSet")
 	goldenRowIDs := []string{}
 	for _, evalCase := range set.Visible {
-		if evalCase.Category == models.EvalCategoryGolden {
+		if evalCase.Category == verifymodels.EvalCategoryGolden {
 			goldenRowIDs = append(goldenRowIDs, evalCase.ID+"="+evalGeneratorRowField(t, evalCase, "row", "row_id"))
 		}
 	}
@@ -488,7 +491,7 @@ func TestGenerateEvalSetDropsCanonicalRepeatsAndInputsFailingTheProducerSchema(t
 // T41 (R10, R13; edge case E30): a node without in keys keeps one golden case with the empty input object (the
 // rest are repeats), drops inputs with keys, and builds no adversarial case that needs a string field.
 func TestGenerateEvalSetForANodeWithoutInputs(t *testing.T) {
-	request := evalGeneratorSmallSpecRequest(models.JSONSchemaSubset{Type: "object"}, nil)
+	request := evalGeneratorSmallSpecRequest(designmodels.JSONSchemaSubset{Type: "object"}, nil)
 	emptyInput := map[string]any{"input": map[string]any{}, "expectation": "writes a post from nothing", "claim_ids": []string{}}
 	keyedInput := map[string]any{"input": map[string]any{"x": "y"}, "expectation": "has a key", "claim_ids": []string{}}
 	core := &evalGeneratorFakeCore{result: evalGeneratorCompleted(t, []map[string]any{emptyInput, keyedInput, emptyInput, emptyInput})}
@@ -511,7 +514,7 @@ func TestGenerateEvalSetForANodeWithoutInputs(t *testing.T) {
 // injection goes into the first string field in sorted key order, and maxLength 0 gives boundary lengths 0 and 1.
 func TestGenerateEvalSetBuildsDeterministicAdversarialCases(t *testing.T) {
 	zeroLength := 0
-	pairSchema := models.JSONSchemaSubset{Type: "object", Properties: map[string]models.JSONSchemaSubset{
+	pairSchema := designmodels.JSONSchemaSubset{Type: "object", Properties: map[string]designmodels.JSONSchemaSubset{
 		"beta":  {Type: "string"},
 		"alpha": {Type: "string"},
 		"note":  {Type: "string", MaxLength: &zeroLength},

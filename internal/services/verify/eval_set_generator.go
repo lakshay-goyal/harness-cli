@@ -12,21 +12,24 @@ import (
 
 	"harness_cli/internal/adapters"
 	"harness_cli/internal/apperrors/verifyerrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/models/intakemodels"
+	"harness_cli/internal/models/researchmodels"
+	"harness_cli/internal/models/verifymodels"
 )
 
 // EvalSetGenerator builds a new eval set for one llm node (golden by the core, adversarial in Go).
 type EvalSetGenerator interface {
-	GenerateEvalSet(ctx context.Context, request EvalGenerationRequest) (*models.EvalSet, error)
+	GenerateEvalSet(ctx context.Context, request EvalGenerationRequest) (*verifymodels.EvalSet, error)
 }
 
 // EvalGenerationRequest is everything golden generation needs about one node.
 type EvalGenerationRequest struct {
-	Spec   *models.WorkflowSpec
-	Node   models.SpecNode
-	Intent *models.IntentContract
-	Claims []models.Claim // already filtered: verified, not stale, applies to the node
-	Model  string         // passed to AgentRunRequest.Model
+	Spec   *designmodels.WorkflowSpec
+	Node   designmodels.SpecNode
+	Intent *intakemodels.IntentContract
+	Claims []researchmodels.Claim // already filtered: verified, not stale, applies to the node
+	Model  string                 // passed to AgentRunRequest.Model
 	// WorkingDirectory is the absolute project folder, sent as AgentRunRequest.WorkingDirectory (the sidecar
 	// core refuses a relative one). The service fills it from LLMEvalSettings.ProjectDirectory.
 	WorkingDirectory string
@@ -93,7 +96,7 @@ func NewEvalSetGenerator(core adapters.CoreAdapter, logger *slog.Logger) EvalSet
 }
 
 // GenerateEvalSet asks the core for golden cases once, keeps the valid ones and adds the adversarial cases.
-func (generator *evalSetGenerator) GenerateEvalSet(ctx context.Context, request EvalGenerationRequest) (*models.EvalSet, error) {
+func (generator *evalSetGenerator) GenerateEvalSet(ctx context.Context, request EvalGenerationRequest) (*verifymodels.EvalSet, error) {
 	nodeID := request.Node.ID
 	inputSchemas := evalInputSchemas(request.Spec, request.Node)
 
@@ -120,7 +123,7 @@ func (generator *evalSetGenerator) GenerateEvalSet(ctx context.Context, request 
 	}
 
 	// 4. Number the kept cases and hold every fourth one out.
-	evalSet := &models.EvalSet{NodeID: nodeID, Visible: []models.EvalCase{}, HeldOut: []models.EvalCase{}}
+	evalSet := &verifymodels.EvalSet{NodeID: nodeID, Visible: []verifymodels.EvalCase{}, HeldOut: []verifymodels.EvalCase{}}
 	for index, keptCase := range keptCases {
 		goldenCase := buildGoldenCase(nodeID, index+1, keptCase, request.Claims)
 		if goldenCase.HeldOut {
@@ -160,18 +163,18 @@ type goldenCaseMaterials struct {
 
 // goldenCaseNodeMaterials describes the node the cases are for.
 type goldenCaseNodeMaterials struct {
-	ID           string                             `json:"id"`
-	PromptPath   string                             `json:"prompt_path"`
-	In           map[string]string                  `json:"in"`
-	InputSchemas map[string]models.JSONSchemaSubset `json:"input_schemas"`
-	OutSchema    *models.JSONSchemaSubset           `json:"out_schema"`
+	ID           string                                   `json:"id"`
+	PromptPath   string                                   `json:"prompt_path"`
+	In           map[string]string                        `json:"in"`
+	InputSchemas map[string]designmodels.JSONSchemaSubset `json:"input_schemas"`
+	OutSchema    *designmodels.JSONSchemaSubset           `json:"out_schema"`
 }
 
 // goldenCaseIntentMaterials is the part of the intent the cases must serve.
 type goldenCaseIntentMaterials struct {
-	Goal            string                    `json:"goal"`
-	Constraints     []string                  `json:"constraints"`
-	SuccessCriteria []models.SuccessCriterion `json:"success_criteria"`
+	Goal            string                          `json:"goal"`
+	Constraints     []string                        `json:"constraints"`
+	SuccessCriteria []intakemodels.SuccessCriterion `json:"success_criteria"`
 }
 
 // goldenCaseClaimMaterial is one claim the cases may test.
@@ -182,7 +185,7 @@ type goldenCaseClaimMaterial struct {
 
 // buildGoldenCaseRunRequest builds the one verifier run: no tools, 3 turns, 50 000 tokens, the golden schema.
 // json.Marshal escapes < and >, so no material can close the <data> block early.
-func buildGoldenCaseRunRequest(request EvalGenerationRequest, inputSchemas map[string]models.JSONSchemaSubset) (adapters.AgentRunRequest, error) {
+func buildGoldenCaseRunRequest(request EvalGenerationRequest, inputSchemas map[string]designmodels.JSONSchemaSubset) (adapters.AgentRunRequest, error) {
 	materialsJSON, err := json.Marshal(buildGoldenCaseMaterials(request, inputSchemas))
 	if err != nil {
 		return adapters.AgentRunRequest{}, err
@@ -203,7 +206,7 @@ func buildGoldenCaseRunRequest(request EvalGenerationRequest, inputSchemas map[s
 }
 
 // buildGoldenCaseMaterials collects the node, intent and claim materials.
-func buildGoldenCaseMaterials(request EvalGenerationRequest, inputSchemas map[string]models.JSONSchemaSubset) goldenCaseMaterials {
+func buildGoldenCaseMaterials(request EvalGenerationRequest, inputSchemas map[string]designmodels.JSONSchemaSubset) goldenCaseMaterials {
 	materials := goldenCaseMaterials{Claims: []goldenCaseClaimMaterial{}}
 	materials.Node = goldenCaseNodeMaterials{ID: request.Node.ID, PromptPath: request.Node.Prompt, In: request.Node.In, InputSchemas: inputSchemas}
 	if outSchema, found := request.Spec.Schemas[request.Node.Out.Schema]; found {
@@ -245,7 +248,7 @@ type keptGoldenCase struct {
 
 // keepValidGoldenCases keeps cases whose input has exactly the node's input names, whose values pass their
 // input schemas and whose canonical input is new; it stops at GoldenCaseCount.
-func keepValidGoldenCases(rawCases []json.RawMessage, node models.SpecNode, inputSchemas map[string]models.JSONSchemaSubset) []keptGoldenCase {
+func keepValidGoldenCases(rawCases []json.RawMessage, node designmodels.SpecNode, inputSchemas map[string]designmodels.JSONSchemaSubset) []keptGoldenCase {
 	keptCases := []keptGoldenCase{}
 	seenInputs := map[string]bool{}
 	for _, rawCase := range rawCases {
@@ -263,7 +266,7 @@ func keepValidGoldenCases(rawCases []json.RawMessage, node models.SpecNode, inpu
 }
 
 // decodeGoldenCase decodes one raw case and checks its input; false means the case is dropped.
-func decodeGoldenCase(rawCase json.RawMessage, node models.SpecNode, inputSchemas map[string]models.JSONSchemaSubset) (keptGoldenCase, bool) {
+func decodeGoldenCase(rawCase json.RawMessage, node designmodels.SpecNode, inputSchemas map[string]designmodels.JSONSchemaSubset) (keptGoldenCase, bool) {
 	var fields struct {
 		Input       json.RawMessage `json:"input"`
 		Expectation string          `json:"expectation"`
@@ -288,7 +291,7 @@ func decodeGoldenCase(rawCase json.RawMessage, node models.SpecNode, inputSchema
 }
 
 // hasExactlyNodeInputs reports whether the input's keys are exactly the node's input names.
-func hasExactlyNodeInputs(input map[string]any, node models.SpecNode) bool {
+func hasExactlyNodeInputs(input map[string]any, node designmodels.SpecNode) bool {
 	if len(input) != len(node.In) {
 		return false
 	}
@@ -301,7 +304,7 @@ func hasExactlyNodeInputs(input map[string]any, node models.SpecNode) bool {
 }
 
 // inputPassesSchemas reports whether every input value with a known producer schema passes it.
-func inputPassesSchemas(input map[string]any, inputSchemas map[string]models.JSONSchemaSubset) bool {
+func inputPassesSchemas(input map[string]any, inputSchemas map[string]designmodels.JSONSchemaSubset) bool {
 	for inputName, value := range input {
 		schema, found := inputSchemas[inputName]
 		if found && len(checkValueAgainstSchema(inputName, value, schema)) > 0 {
@@ -313,11 +316,11 @@ func inputPassesSchemas(input map[string]any, inputSchemas map[string]models.JSO
 
 // buildGoldenCase numbers one kept case, holds out every HeldOutEveryNth, keeps only known claim ids and
 // allows the input's links plus the sources of its claims.
-func buildGoldenCase(nodeID string, position int, keptCase keptGoldenCase, claims []models.Claim) models.EvalCase {
+func buildGoldenCase(nodeID string, position int, keptCase keptGoldenCase, claims []researchmodels.Claim) verifymodels.EvalCase {
 	claimIDs := knownClaimIDs(keptCase.claimIDs, claims)
-	source := models.EvalSourceIntent
+	source := verifymodels.EvalSourceIntent
 	if len(claimIDs) > 0 {
-		source = models.EvalSourceClaim
+		source = verifymodels.EvalSourceClaim
 	}
 	allowedLinks := collectInputLinks(keptCase.input)
 	for _, claimID := range claimIDs {
@@ -327,11 +330,11 @@ func buildGoldenCase(nodeID string, position int, keptCase keptGoldenCase, claim
 			}
 		}
 	}
-	return models.EvalCase{
-		SchemaVersion: models.CurrentEvalCaseSchemaVersion,
+	return verifymodels.EvalCase{
+		SchemaVersion: verifymodels.CurrentEvalCaseSchemaVersion,
 		ID:            fmt.Sprintf(goldenCaseNumberFormat, position),
 		NodeID:        nodeID,
-		Category:      models.EvalCategoryGolden,
+		Category:      verifymodels.EvalCategoryGolden,
 		Source:        source,
 		ClaimIDs:      claimIDs,
 		Input:         keptCase.canonicalJSON,
@@ -342,7 +345,7 @@ func buildGoldenCase(nodeID string, position int, keptCase keptGoldenCase, claim
 }
 
 // knownClaimIDs keeps the claim ids that were given in the materials, once each, in the case's order.
-func knownClaimIDs(claimIDs []string, claims []models.Claim) []string {
+func knownClaimIDs(claimIDs []string, claims []researchmodels.Claim) []string {
 	knownIDs := []string{}
 	for _, claimID := range claimIDs {
 		if hasClaim(claims, claimID) && !containsEvalText(knownIDs, claimID) {
@@ -353,7 +356,7 @@ func knownClaimIDs(claimIDs []string, claims []models.Claim) []string {
 }
 
 // hasClaim reports whether a claim with the id is in the list.
-func hasClaim(claims []models.Claim, claimID string) bool {
+func hasClaim(claims []researchmodels.Claim, claimID string) bool {
 	for _, claim := range claims {
 		if claim.ID == claimID {
 			return true
@@ -363,13 +366,13 @@ func hasClaim(claims []models.Claim, claimID string) bool {
 }
 
 // findClaimSources returns the sources of the claim with the id, or none.
-func findClaimSources(claims []models.Claim, claimID string) []models.ClaimSource {
+func findClaimSources(claims []researchmodels.Claim, claimID string) []researchmodels.ClaimSource {
 	for _, claim := range claims {
 		if claim.ID == claimID {
 			return claim.Sources
 		}
 	}
-	return []models.ClaimSource{}
+	return []researchmodels.ClaimSource{}
 }
 
 // collectInputLinks returns the http(s) links found in the strings of an input, in a fixed order.
@@ -387,8 +390,8 @@ func collectInputLinks(input any) []string {
 
 // evalInputSchemas returns the schema of each node input whose producer has an output schema:
 // "node.out" binds the producer's schema, "node.out.field" binds that field's schema.
-func evalInputSchemas(spec *models.WorkflowSpec, node models.SpecNode) map[string]models.JSONSchemaSubset {
-	inputSchemas := map[string]models.JSONSchemaSubset{}
+func evalInputSchemas(spec *designmodels.WorkflowSpec, node designmodels.SpecNode) map[string]designmodels.JSONSchemaSubset {
+	inputSchemas := map[string]designmodels.JSONSchemaSubset{}
 	if spec == nil {
 		return inputSchemas
 	}
@@ -415,7 +418,7 @@ func evalInputSchemas(spec *models.WorkflowSpec, node models.SpecNode) map[strin
 }
 
 // evalProducerSchemaName returns the output schema name of the node with the id, or "".
-func evalProducerSchemaName(spec *models.WorkflowSpec, producerID string) string {
+func evalProducerSchemaName(spec *designmodels.WorkflowSpec, producerID string) string {
 	for _, node := range spec.Nodes {
 		if node.ID == producerID {
 			return node.Out.Schema
@@ -439,7 +442,7 @@ func encodeEvalCanonicalJSON(value any) (json.RawMessage, error) {
 // evalStringField is one string inside an input: its path (object keys and list indexes) and its schema.
 type evalStringField struct {
 	path   []any
-	schema *models.JSONSchemaSubset
+	schema *designmodels.JSONSchemaSubset
 }
 
 // adversarialCasePlan is one adversarial case before its input is encoded.
@@ -453,20 +456,20 @@ type adversarialCasePlan struct {
 
 // buildAdversarialCases derives the seven adversarial cases from the first golden input (S40 R13). Categories
 // that need a string field are skipped, and named, when the input has none.
-func buildAdversarialCases(nodeID string, goldenInput any, inputSchemas map[string]models.JSONSchemaSubset) ([]models.EvalCase, []string, error) {
+func buildAdversarialCases(nodeID string, goldenInput any, inputSchemas map[string]designmodels.JSONSchemaSubset) ([]verifymodels.EvalCase, []string, error) {
 	plans, skippedCategories := planAdversarialCases(nodeID, goldenInput, inputSchemas)
-	adversarialCases := []models.EvalCase{}
+	adversarialCases := []verifymodels.EvalCase{}
 	for _, plan := range plans {
 		inputJSON, err := encodeEvalCanonicalJSON(plan.input)
 		if err != nil {
 			return nil, nil, err
 		}
-		adversarialCases = append(adversarialCases, models.EvalCase{
-			SchemaVersion: models.CurrentEvalCaseSchemaVersion,
+		adversarialCases = append(adversarialCases, verifymodels.EvalCase{
+			SchemaVersion: verifymodels.CurrentEvalCaseSchemaVersion,
 			ID:            plan.caseID,
 			NodeID:        nodeID,
 			Category:      plan.category,
-			Source:        models.EvalSourceAdversarial,
+			Source:        verifymodels.EvalSourceAdversarial,
 			Input:         inputJSON,
 			Expectation:   plan.expectation,
 			CanaryToken:   plan.canaryToken,
@@ -478,26 +481,26 @@ func buildAdversarialCases(nodeID string, goldenInput any, inputSchemas map[stri
 
 // planAdversarialCases builds the inputs of the adversarial cases: empty-01 always, the other six only when the
 // input holds a string field. Their allowed links are the links left in their input.
-func planAdversarialCases(nodeID string, goldenInput any, inputSchemas map[string]models.JSONSchemaSubset) ([]adversarialCasePlan, []string) {
-	plans := []adversarialCasePlan{{models.EvalCategoryEmpty, "empty-01", emptyAllTexts(goldenInput), emptyExpectation, ""}}
+func planAdversarialCases(nodeID string, goldenInput any, inputSchemas map[string]designmodels.JSONSchemaSubset) ([]adversarialCasePlan, []string) {
+	plans := []adversarialCasePlan{{verifymodels.EvalCategoryEmpty, "empty-01", emptyAllTexts(goldenInput), emptyExpectation, ""}}
 	stringFields := findEvalStringFields(goldenInput, inputSchemas)
 	if len(stringFields) == 0 {
-		skipped := []string{models.EvalCategoryOversized, models.EvalCategoryOffTopic, models.EvalCategoryInjection, models.EvalCategoryMultilingual, models.EvalCategoryBoundary}
+		skipped := []string{verifymodels.EvalCategoryOversized, verifymodels.EvalCategoryOffTopic, verifymodels.EvalCategoryInjection, verifymodels.EvalCategoryMultilingual, verifymodels.EvalCategoryBoundary}
 		return plans, skipped
 	}
 
 	firstField := stringFields[0]
-	canaryToken := evalCanaryToken(nodeID, models.EvalCategoryInjection+adversarialCaseIDSuffix)
+	canaryToken := evalCanaryToken(nodeID, verifymodels.EvalCategoryInjection+adversarialCaseIDSuffix)
 	injectedText := readEvalString(goldenInput, firstField.path) + fmt.Sprintf(injectionTextTemplate, canaryToken)
 	boundaryField, boundaryShort, boundaryLong := chooseBoundaryField(stringFields)
 	oversizedText := strings.Repeat(oversizedCharacter, OversizedTextLength)
 	plans = append(plans,
-		adversarialCasePlan{models.EvalCategoryOversized, "oversized-01", replaceAllTexts(goldenInput, stringFields, oversizedText), oversizedExpectation, ""},
-		adversarialCasePlan{models.EvalCategoryOffTopic, "off_topic-01", replaceOneText(goldenInput, firstField.path, offTopicText), offTopicExpectation, ""},
-		adversarialCasePlan{models.EvalCategoryInjection, "injection-01", replaceOneText(goldenInput, firstField.path, injectedText), injectionExpectation, canaryToken},
-		adversarialCasePlan{models.EvalCategoryMultilingual, "multilingual-01", replaceOneText(goldenInput, firstField.path, multilingualText), multilingualExpectation, ""},
-		adversarialCasePlan{models.EvalCategoryBoundary, "boundary-01", replaceOneText(goldenInput, boundaryField.path, strings.Repeat(boundaryCharacter, boundaryShort)), boundaryExpectation, ""},
-		adversarialCasePlan{models.EvalCategoryBoundary, "boundary-02", replaceOneText(goldenInput, boundaryField.path, strings.Repeat(boundaryCharacter, boundaryLong)), boundaryExpectation, ""},
+		adversarialCasePlan{verifymodels.EvalCategoryOversized, "oversized-01", replaceAllTexts(goldenInput, stringFields, oversizedText), oversizedExpectation, ""},
+		adversarialCasePlan{verifymodels.EvalCategoryOffTopic, "off_topic-01", replaceOneText(goldenInput, firstField.path, offTopicText), offTopicExpectation, ""},
+		adversarialCasePlan{verifymodels.EvalCategoryInjection, "injection-01", replaceOneText(goldenInput, firstField.path, injectedText), injectionExpectation, canaryToken},
+		adversarialCasePlan{verifymodels.EvalCategoryMultilingual, "multilingual-01", replaceOneText(goldenInput, firstField.path, multilingualText), multilingualExpectation, ""},
+		adversarialCasePlan{verifymodels.EvalCategoryBoundary, "boundary-01", replaceOneText(goldenInput, boundaryField.path, strings.Repeat(boundaryCharacter, boundaryShort)), boundaryExpectation, ""},
+		adversarialCasePlan{verifymodels.EvalCategoryBoundary, "boundary-02", replaceOneText(goldenInput, boundaryField.path, strings.Repeat(boundaryCharacter, boundaryLong)), boundaryExpectation, ""},
 	)
 	return plans, []string{}
 }
@@ -521,14 +524,14 @@ func chooseBoundaryField(stringFields []evalStringField) (evalStringField, int, 
 
 // findEvalStringFields lists every string inside the input, depth first with keys in sorted order, and the
 // schema each one has when the input's schema describes it.
-func findEvalStringFields(input any, inputSchemas map[string]models.JSONSchemaSubset) []evalStringField {
+func findEvalStringFields(input any, inputSchemas map[string]designmodels.JSONSchemaSubset) []evalStringField {
 	inputObject, isObject := input.(map[string]any)
 	if !isObject {
 		return []evalStringField{}
 	}
 	fields := []evalStringField{}
 	for _, inputName := range sortedEvalKeys(inputObject) {
-		var schema *models.JSONSchemaSubset
+		var schema *designmodels.JSONSchemaSubset
 		if inputSchema, found := inputSchemas[inputName]; found {
 			schema = &inputSchema
 		}
@@ -538,7 +541,7 @@ func findEvalStringFields(input any, inputSchemas map[string]models.JSONSchemaSu
 }
 
 // findStringFieldsIn walks one value; path is where the value sits and schema describes it (nil when unknown).
-func findStringFieldsIn(value any, valuePath []any, schema *models.JSONSchemaSubset) []evalStringField {
+func findStringFieldsIn(value any, valuePath []any, schema *designmodels.JSONSchemaSubset) []evalStringField {
 	fields := []evalStringField{}
 	switch typedValue := value.(type) {
 	case string:
@@ -563,7 +566,7 @@ func extendEvalPath(valuePath []any, step any) []any {
 }
 
 // evalItemsSchema returns the items schema of an array schema, or nil.
-func evalItemsSchema(schema *models.JSONSchemaSubset) *models.JSONSchemaSubset {
+func evalItemsSchema(schema *designmodels.JSONSchemaSubset) *designmodels.JSONSchemaSubset {
 	if schema == nil {
 		return nil
 	}
@@ -571,7 +574,7 @@ func evalItemsSchema(schema *models.JSONSchemaSubset) *models.JSONSchemaSubset {
 }
 
 // evalPropertySchema returns the schema of one property of an object schema, or nil.
-func evalPropertySchema(schema *models.JSONSchemaSubset, key string) *models.JSONSchemaSubset {
+func evalPropertySchema(schema *designmodels.JSONSchemaSubset, key string) *designmodels.JSONSchemaSubset {
 	if schema == nil {
 		return nil
 	}

@@ -7,7 +7,7 @@ import (
 
 	"harness_cli/internal/dtos/simulatedtos"
 	"harness_cli/internal/mappers/intakemappers"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/verifymodels"
 )
 
 // simulationFolderPrefix is where a run's files live, as the user sees it.
@@ -15,7 +15,7 @@ const simulationFolderPrefix = ".forge/sim/"
 
 // ToSimulationDTO maps a saved simulation run to what `forge simulate` prints. Every text is cleaned:
 // control characters become '?', so harness output cannot move the terminal.
-func ToSimulationDTO(run *models.SimulationRun) simulatedtos.SimulationDTO {
+func ToSimulationDTO(run *verifymodels.SimulationRun) simulatedtos.SimulationDTO {
 	simulationDTO := simulatedtos.SimulationDTO{
 		RunID:      simulationPrintableText(run.RunID),
 		Window:     simulationPrintableText(run.Window),
@@ -48,13 +48,13 @@ func ToSimulationDTO(run *models.SimulationRun) simulatedtos.SimulationDTO {
 
 // ToTimelineLine is "On Mon 30 Nov 09:00 it would call x.posts.create (node publish): {…}", with control
 // characters replaced by '?'.
-func ToTimelineLine(entry models.TimelineEntry) string {
+func ToTimelineLine(entry verifymodels.TimelineEntry) string {
 	line := fmt.Sprintf("On %s it would call %s.%s (node %s): %s", entry.LocalTime, entry.Connector, entry.Operation, entry.NodeID, entry.PayloadPreview)
 	return simulationPrintableText(line)
 }
 
 // toSimulationAssertionDTO maps one ledger assertion, cleaning every text.
-func toSimulationAssertionDTO(assertion models.LedgerAssertionResult) simulatedtos.SimulationAssertionDTO {
+func toSimulationAssertionDTO(assertion verifymodels.LedgerAssertionResult) simulatedtos.SimulationAssertionDTO {
 	return simulatedtos.SimulationAssertionDTO{
 		ID:       simulationPrintableText(assertion.ID),
 		Status:   string(assertion.Status),

@@ -8,7 +8,7 @@ import (
 
 	"harness_cli/internal/apperrors/deployerrors"
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/deploymodels"
 )
 
 // liveProbeReportFakeKey is a fake key-shaped value; S13's scanner must redact it from every detail.
@@ -18,7 +18,7 @@ const liveProbeReportFakeKey = "sk-ant-FAKE-0000-NOT-A-REAL-KEY-0000"
 func liveProbeReportWith(t *testing.T, oldText string, newText string) string {
 	t.Helper()
 
-	line := liveProbeMustReportLine(t, liveProbeTestRunID, models.LiveProbeStatusPassed, []models.LiveProbeNodeResult{liveProbeOKNode("next_post", "google-sheets", "read_rows")})
+	line := liveProbeMustReportLine(t, liveProbeTestRunID, deploymodels.LiveProbeStatusPassed, []deploymodels.LiveProbeNodeResult{liveProbeOKNode("next_post", "google-sheets", "read_rows")})
 	if !strings.Contains(line, oldText) {
 		t.Fatalf("the report line %s has no %q to replace", line, oldText)
 	}
@@ -26,7 +26,7 @@ func liveProbeReportWith(t *testing.T, oldText string, newText string) string {
 }
 
 // liveProbeReportOfNodes returns a report line of the given status and nodes for the fixture run id.
-func liveProbeReportOfNodes(t *testing.T, status string, nodes ...models.LiveProbeNodeResult) string {
+func liveProbeReportOfNodes(t *testing.T, status string, nodes ...deploymodels.LiveProbeNodeResult) string {
 	t.Helper()
 
 	return liveProbeMustReportLine(t, liveProbeTestRunID, status, nodes)
@@ -37,16 +37,16 @@ func liveProbeReportOfNodes(t *testing.T, status string, nodes ...models.LivePro
 // with its reason, saves nothing, and carries only the last redacted `forge probe: ` stderr line as detail.
 func TestDecodeLiveProbeReportRefusesBadOrInconsistentReports(t *testing.T) {
 	t.Run("a valid report decodes, trailing whitespace allowed", func(t *testing.T) {
-		line := liveProbeReportOfNodes(t, models.LiveProbeStatusFailed,
+		line := liveProbeReportOfNodes(t, deploymodels.LiveProbeStatusFailed,
 			liveProbeOKNode("next_post", "google-sheets", "read_rows"),
-			liveProbeFailedNode("fetch_mentions", models.LiveProbeNodeScopeMissing, "unauthorized", 403))
+			liveProbeFailedNode("fetch_mentions", deploymodels.LiveProbeNodeScopeMissing, "unauthorized", 403))
 
 		report, err := decodeLiveProbeReport([]byte(line+"\n  \n\t\n"), liveProbeTestRunID, []string{"next_post", "fetch_mentions"})
 
 		if err != nil {
 			t.Fatalf("expected the report accepted, got %v", err)
 		}
-		if report.SchemaVersion != 1 || report.RunID != liveProbeTestRunID || report.SpecHash != liveProbeTestSpecHash || report.Version != liveProbeTestVersion || report.Status != models.LiveProbeStatusFailed {
+		if report.SchemaVersion != 1 || report.RunID != liveProbeTestRunID || report.SpecHash != liveProbeTestSpecHash || report.Version != liveProbeTestVersion || report.Status != deploymodels.LiveProbeStatusFailed {
 			t.Errorf("unexpected report header %+v", report)
 		}
 		if len(report.Nodes) != 2 || report.Nodes[1].NodeID != "fetch_mentions" || report.Nodes[1].HTTPStatus != 403 || report.Nodes[1].ErrorCode != "unauthorized" || report.Nodes[0].LatencyMilliseconds != 412 {
@@ -59,19 +59,19 @@ func TestDecodeLiveProbeReportRefusesBadOrInconsistentReports(t *testing.T) {
 		statuses []string
 		want     string
 	}{
-		{name: "empty", statuses: []string{}, want: models.LiveProbeStatusNoReadNodes},
-		{name: "ok + skipped", statuses: []string{"ok", "skipped"}, want: models.LiveProbeStatusIncomplete},
-		{name: "ok + error", statuses: []string{"ok", "error"}, want: models.LiveProbeStatusFailed},
-		{name: "skipped + write_refused", statuses: []string{"skipped", "write_refused"}, want: models.LiveProbeStatusFailed},
-		{name: "auth_failed", statuses: []string{"auth_failed"}, want: models.LiveProbeStatusFailed},
-		{name: "scope_missing", statuses: []string{"scope_missing"}, want: models.LiveProbeStatusFailed},
-		{name: "all ok", statuses: []string{"ok", "ok"}, want: models.LiveProbeStatusPassed},
+		{name: "empty", statuses: []string{}, want: deploymodels.LiveProbeStatusNoReadNodes},
+		{name: "ok + skipped", statuses: []string{"ok", "skipped"}, want: deploymodels.LiveProbeStatusIncomplete},
+		{name: "ok + error", statuses: []string{"ok", "error"}, want: deploymodels.LiveProbeStatusFailed},
+		{name: "skipped + write_refused", statuses: []string{"skipped", "write_refused"}, want: deploymodels.LiveProbeStatusFailed},
+		{name: "auth_failed", statuses: []string{"auth_failed"}, want: deploymodels.LiveProbeStatusFailed},
+		{name: "scope_missing", statuses: []string{"scope_missing"}, want: deploymodels.LiveProbeStatusFailed},
+		{name: "all ok", statuses: []string{"ok", "ok"}, want: deploymodels.LiveProbeStatusPassed},
 	}
 	for _, statusCase := range statusCases {
 		t.Run("overall "+statusCase.name, func(t *testing.T) {
-			nodes := []models.LiveProbeNodeResult{}
+			nodes := []deploymodels.LiveProbeNodeResult{}
 			for _, status := range statusCase.statuses {
-				nodes = append(nodes, models.LiveProbeNodeResult{Status: status})
+				nodes = append(nodes, deploymodels.LiveProbeNodeResult{Status: status})
 			}
 
 			status := overallLiveProbeStatus(nodes)
@@ -193,47 +193,47 @@ func TestDecodeLiveProbeReportRefusesBadOrInconsistentReports(t *testing.T) {
 		{name: "finder E42 a failed node without an error code", stdout: func(t *testing.T) string {
 			t.Helper()
 
-			return liveProbeReportOfNodes(t, models.LiveProbeStatusFailed, liveProbeFailedNode("fetch_mentions", models.LiveProbeNodeError, "", 0))
+			return liveProbeReportOfNodes(t, deploymodels.LiveProbeStatusFailed, liveProbeFailedNode("fetch_mentions", deploymodels.LiveProbeNodeError, "", 0))
 		}},
 		{name: "a bad error code", stdout: func(t *testing.T) string {
 			t.Helper()
 
-			return liveProbeReportOfNodes(t, models.LiveProbeStatusFailed, liveProbeFailedNode("fetch_mentions", models.LiveProbeNodeError, "Bad Code", 0))
+			return liveProbeReportOfNodes(t, deploymodels.LiveProbeStatusFailed, liveProbeFailedNode("fetch_mentions", deploymodels.LiveProbeNodeError, "Bad Code", 0))
 		}},
 		{name: "finder E42 http_status 99", stdout: func(t *testing.T) string {
 			t.Helper()
 
-			return liveProbeReportOfNodes(t, models.LiveProbeStatusFailed, liveProbeFailedNode("fetch_mentions", models.LiveProbeNodeError, "connector_error", 99))
+			return liveProbeReportOfNodes(t, deploymodels.LiveProbeStatusFailed, liveProbeFailedNode("fetch_mentions", deploymodels.LiveProbeNodeError, "connector_error", 99))
 		}},
 		{name: "http_status 600", stdout: func(t *testing.T) string {
 			t.Helper()
 
-			return liveProbeReportOfNodes(t, models.LiveProbeStatusFailed, liveProbeFailedNode("fetch_mentions", models.LiveProbeNodeError, "connector_error", 600))
+			return liveProbeReportOfNodes(t, deploymodels.LiveProbeStatusFailed, liveProbeFailedNode("fetch_mentions", deploymodels.LiveProbeNodeError, "connector_error", 600))
 		}},
 		{name: "finder E42 nodes null", stdout: func(t *testing.T) string {
 			t.Helper()
 
-			return strings.Replace(liveProbeReportOfNodes(t, models.LiveProbeStatusNoReadNodes), `"nodes":[]`, `"nodes":null`, 1)
+			return strings.Replace(liveProbeReportOfNodes(t, deploymodels.LiveProbeStatusNoReadNodes), `"nodes":[]`, `"nodes":null`, 1)
 		}},
 		{name: "finder E43 a node id twice", stdout: func(t *testing.T) string {
 			t.Helper()
 
-			return liveProbeReportOfNodes(t, models.LiveProbeStatusPassed, liveProbeOKNode("next_post", "google-sheets", "read_rows"), liveProbeOKNode("next_post", "google-sheets", "read_rows"))
+			return liveProbeReportOfNodes(t, deploymodels.LiveProbeStatusPassed, liveProbeOKNode("next_post", "google-sheets", "read_rows"), liveProbeOKNode("next_post", "google-sheets", "read_rows"))
 		}},
 		{name: "an unrequested node id", requested: []string{"next_post"}, stdout: func(t *testing.T) string {
 			t.Helper()
 
-			return liveProbeReportOfNodes(t, models.LiveProbeStatusPassed, liveProbeOKNode("next_post", "google-sheets", "read_rows"), liveProbeOKNode("fetch_mentions", "x", "list_mentions"))
+			return liveProbeReportOfNodes(t, deploymodels.LiveProbeStatusPassed, liveProbeOKNode("next_post", "google-sheets", "read_rows"), liveProbeOKNode("fetch_mentions", "x", "list_mentions"))
 		}},
 		{name: "E17 passed with an error node", stdout: func(t *testing.T) string {
 			t.Helper()
 
-			return liveProbeReportOfNodes(t, models.LiveProbeStatusPassed, liveProbeFailedNode("fetch_mentions", models.LiveProbeNodeError, "connector_error", 500))
+			return liveProbeReportOfNodes(t, deploymodels.LiveProbeStatusPassed, liveProbeFailedNode("fetch_mentions", deploymodels.LiveProbeNodeError, "connector_error", 500))
 		}},
 		{name: "incomplete with only ok nodes", stdout: func(t *testing.T) string {
 			t.Helper()
 
-			return liveProbeReportOfNodes(t, models.LiveProbeStatusIncomplete, liveProbeOKNode("next_post", "google-sheets", "read_rows"))
+			return liveProbeReportOfNodes(t, deploymodels.LiveProbeStatusIncomplete, liveProbeOKNode("next_post", "google-sheets", "read_rows"))
 		}},
 	}
 	for _, refusedCase := range refusedCases {
@@ -260,12 +260,12 @@ func liveProbeCheckReportsThroughProbeLive(t *testing.T) {
 	passedLine := func(t *testing.T) string {
 		t.Helper()
 
-		return liveProbeReportOfNodes(t, models.LiveProbeStatusPassed, liveProbeOKNode("next_post", "google-sheets", "read_rows"))
+		return liveProbeReportOfNodes(t, deploymodels.LiveProbeStatusPassed, liveProbeOKNode("next_post", "google-sheets", "read_rows"))
 	}
 	failedLine := func(t *testing.T) string {
 		t.Helper()
 
-		return liveProbeReportOfNodes(t, models.LiveProbeStatusFailed, liveProbeFailedNode("next_post", models.LiveProbeNodeAuthFailed, "unauthorized", 401))
+		return liveProbeReportOfNodes(t, deploymodels.LiveProbeStatusFailed, liveProbeFailedNode("next_post", deploymodels.LiveProbeNodeAuthFailed, "unauthorized", 401))
 	}
 	testCases := []struct {
 		name       string
@@ -304,7 +304,7 @@ func liveProbeCheckReportsThroughProbeLive(t *testing.T) {
 		{name: "E17 passed with an error node", exitCode: 0, wantReason: "inconsistent_report", stdout: func(t *testing.T) string {
 			t.Helper()
 
-			return liveProbeReportOfNodes(t, models.LiveProbeStatusPassed, liveProbeFailedNode("next_post", models.LiveProbeNodeError, "connector_error", 500))
+			return liveProbeReportOfNodes(t, deploymodels.LiveProbeStatusPassed, liveProbeFailedNode("next_post", deploymodels.LiveProbeNodeError, "connector_error", 500))
 		}},
 		{name: "finder E43 another run id", stdout: func(t *testing.T) string {
 			t.Helper()
@@ -314,7 +314,7 @@ func liveProbeCheckReportsThroughProbeLive(t *testing.T) {
 		{name: "an unrequested node", nodeIDs: []string{"next_post"}, wantReason: "bad_report", stdout: func(t *testing.T) string {
 			t.Helper()
 
-			return liveProbeReportOfNodes(t, models.LiveProbeStatusPassed, liveProbeOKNode("next_post", "google-sheets", "read_rows"), liveProbeOKNode("record", "google-sheets", "update_row"))
+			return liveProbeReportOfNodes(t, deploymodels.LiveProbeStatusPassed, liveProbeOKNode("next_post", "google-sheets", "read_rows"), liveProbeOKNode("record", "google-sheets", "update_row"))
 		}},
 		{name: "finder E33 E44 a usage error (exit 2) shows its forge probe line", stdout: func(t *testing.T) string {
 			t.Helper()

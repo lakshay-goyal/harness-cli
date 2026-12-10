@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/buildmodels"
 	"harness_cli/internal/storage"
 )
 
@@ -27,7 +27,7 @@ func agentSDKGoldenUpdateRequested() bool {
 
 // agentSDKGoldenCompare checks every output against the golden folder of the case and files.txt against Files.
 // With -update it rewrites the folder instead.
-func agentSDKGoldenCompare(t *testing.T, caseName string, result models.CompileResult, outputStore storage.FileStore) {
+func agentSDKGoldenCompare(t *testing.T, caseName string, result buildmodels.CompileResult, outputStore storage.FileStore) {
 	t.Helper()
 
 	goldenFolder := filepath.Join(agentSDKGoldenFolder, caseName)
@@ -56,7 +56,7 @@ func agentSDKGoldenCompare(t *testing.T, caseName string, result models.CompileR
 }
 
 // agentSDKGoldenRewrite replaces the golden folder with the current outputs and files.txt.
-func agentSDKGoldenRewrite(t *testing.T, goldenFolder string, fileList string, result models.CompileResult, outputStore storage.FileStore) {
+func agentSDKGoldenRewrite(t *testing.T, goldenFolder string, fileList string, result buildmodels.CompileResult, outputStore storage.FileStore) {
 	t.Helper()
 
 	if err := os.RemoveAll(goldenFolder); err != nil {

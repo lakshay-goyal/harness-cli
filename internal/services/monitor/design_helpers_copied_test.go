@@ -3,7 +3,7 @@ package monitor
 import (
 	"testing"
 
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/repositories/designrepositories"
 	"harness_cli/internal/services/design"
 	"harness_cli/internal/storage"
@@ -19,7 +19,7 @@ type specDiagramFakeSpecService struct {
 }
 
 // SpecHash returns the canned error, or the real hash when there is none.
-func (service *specDiagramFakeSpecService) SpecHash(spec *models.WorkflowSpec) (string, error) {
+func (service *specDiagramFakeSpecService) SpecHash(spec *designmodels.WorkflowSpec) (string, error) {
 	if service.hashError != nil {
 		return "", service.hashError
 	}
@@ -36,7 +36,7 @@ func newTestSpecService(fileStore storage.FileStore) design.SpecService {
 }
 
 // loadTestdataSpec loads one test-data file through the real repository.
-func loadTestdataSpec(t *testing.T, fileName string) *models.WorkflowSpec {
+func loadTestdataSpec(t *testing.T, fileName string) *designmodels.WorkflowSpec {
 	t.Helper()
 
 	specRepository := designrepositories.NewSpecRepository(testutil.NewMemoryStoreWithSpec(t, fileName, testSpecPath))
@@ -48,7 +48,7 @@ func loadTestdataSpec(t *testing.T, fileName string) *models.WorkflowSpec {
 }
 
 // loadSpecFromYAML loads a spec written as YAML text through the real repository.
-func loadSpecFromYAML(t *testing.T, yamlText string) *models.WorkflowSpec {
+func loadSpecFromYAML(t *testing.T, yamlText string) *designmodels.WorkflowSpec {
 	t.Helper()
 
 	specRepository := designrepositories.NewSpecRepository(newMemoryStoreWithText(t, testSpecPath, yamlText))

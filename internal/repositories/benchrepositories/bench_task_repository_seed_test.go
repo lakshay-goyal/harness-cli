@@ -18,7 +18,9 @@ import (
 	"harness_cli/internal/adapters"
 	"harness_cli/internal/assets"
 	"harness_cli/internal/cron"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/benchmodels"
+	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/repositories/benchrepositories"
 	"harness_cli/internal/repositories/designrepositories"
 	"harness_cli/internal/services/design"
@@ -115,14 +117,14 @@ func benchSeedRepository() benchrepositories.BenchTaskRepository {
 }
 
 // benchSeedLoadAllTasks loads every seed task and stops the test on the first that does not load.
-func benchSeedLoadAllTasks(t *testing.T) []*models.BenchTask {
+func benchSeedLoadAllTasks(t *testing.T) []*benchmodels.BenchTask {
 	t.Helper()
 	repository := benchSeedRepository()
 	taskIDs, err := repository.ListTaskIDs()
 	if err != nil {
 		t.Fatalf("expected the seed tasks to list, got %v", err)
 	}
-	tasks := []*models.BenchTask{}
+	tasks := []*benchmodels.BenchTask{}
 	for _, taskID := range taskIDs {
 		task, err := repository.FindTask(taskID)
 		if err != nil {
@@ -144,9 +146,9 @@ func benchSeedIsOneOf(value string, allowed []string) bool {
 }
 
 // benchSeedHasWriteNode says whether the spec has a write or external_write node that uses mcp:<connector>/<operation>.
-func benchSeedHasWriteNode(spec *models.WorkflowSpec, connector string, operation string) bool {
+func benchSeedHasWriteNode(spec *designmodels.WorkflowSpec, connector string, operation string) bool {
 	for _, node := range spec.Nodes {
-		isWrite := node.Effects == models.NodeEffectWrite || node.Effects == models.NodeEffectExternalWrite
+		isWrite := node.Effects == designmodels.NodeEffectWrite || node.Effects == designmodels.NodeEffectExternalWrite
 		if isWrite && node.Uses == "mcp:"+connector+"/"+operation {
 			return true
 		}
@@ -160,7 +162,7 @@ func benchSeedIsExactlyZeroInTotal(rules []simulate.LedgerRule) bool {
 }
 
 // benchSeedCheckOracle checks every oracle rule of one task against the grammar and the reference spec.
-func benchSeedCheckOracle(t *testing.T, task *models.BenchTask) {
+func benchSeedCheckOracle(t *testing.T, task *benchmodels.BenchTask) {
 	t.Helper()
 	if !benchSeedWindowPattern.MatchString(task.StateOracle.Window) {
 		t.Errorf("%s: window %q is not <n>d", task.ID, task.StateOracle.Window)
@@ -182,7 +184,7 @@ func benchSeedCheckOracle(t *testing.T, task *models.BenchTask) {
 }
 
 // benchSeedCheckHiddenRequirements compares the persona's hidden requirements with the §4.4 seed table.
-func benchSeedCheckHiddenRequirements(t *testing.T, task *models.BenchTask) {
+func benchSeedCheckHiddenRequirements(t *testing.T, task *benchmodels.BenchTask) {
 	t.Helper()
 	if task.Persona == nil {
 		t.Errorf("%s: the persona was not loaded", task.ID)
@@ -209,19 +211,19 @@ var benchSeedTwentyTaskIDs = []string{"ad-spend-report", "blog-share-on-publish"
 var benchSeedOriginalFiveTaskIDs = []string{"job-search-agent", "monthly-invoicing", "outreach-follow-up", "weekly-sales-report", "x-scheduled-posts"}
 
 // benchSeedCheckEnums checks that category, difficulty and feasibility are the S59 constants.
-func benchSeedCheckEnums(t *testing.T, task *models.BenchTask) {
+func benchSeedCheckEnums(t *testing.T, task *benchmodels.BenchTask) {
 	t.Helper()
-	categories := []string{models.BenchCategoryOutreachEmail, models.BenchCategorySocialPosting, models.BenchCategoryJobSearch,
-		models.BenchCategoryInvoicing, models.BenchCategoryLeadEnrichment, models.BenchCategoryReporting, models.BenchCategorySupportTriage}
-	difficulties := []string{models.BenchDifficultyEasy, models.BenchDifficultyMedium, models.BenchDifficultyHard}
-	feasibilities := []string{models.BenchFeasibilityFeasible, models.BenchFeasibilityUnderspecified, models.BenchFeasibilityPartlyInfeasible}
+	categories := []string{benchmodels.BenchCategoryOutreachEmail, benchmodels.BenchCategorySocialPosting, benchmodels.BenchCategoryJobSearch,
+		benchmodels.BenchCategoryInvoicing, benchmodels.BenchCategoryLeadEnrichment, benchmodels.BenchCategoryReporting, benchmodels.BenchCategorySupportTriage}
+	difficulties := []string{benchmodels.BenchDifficultyEasy, benchmodels.BenchDifficultyMedium, benchmodels.BenchDifficultyHard}
+	feasibilities := []string{benchmodels.BenchFeasibilityFeasible, benchmodels.BenchFeasibilityUnderspecified, benchmodels.BenchFeasibilityPartlyInfeasible}
 	if !benchSeedIsOneOf(task.Category, categories) || !benchSeedIsOneOf(task.Difficulty, difficulties) || !benchSeedIsOneOf(task.Feasibility, feasibilities) {
 		t.Errorf("%s: an enum value is not one of the §4.1 constants", task.ID)
 	}
 }
 
 // benchSeedCheckGapIdentifiers checks that gaps are MG1, MG2 … in order with a text and keywords.
-func benchSeedCheckGapIdentifiers(t *testing.T, task *models.BenchTask) {
+func benchSeedCheckGapIdentifiers(t *testing.T, task *benchmodels.BenchTask) {
 	t.Helper()
 	for index, gap := range task.MustCatchGaps {
 		expectedGapID := "MG" + strconv.Itoa(index+1)
@@ -235,10 +237,10 @@ func benchSeedCheckGapIdentifiers(t *testing.T, task *models.BenchTask) {
 }
 
 // benchSeedCheckOriginalTask compares one S59 seed task with the §4.4 table.
-func benchSeedCheckOriginalTask(t *testing.T, task *models.BenchTask) {
+func benchSeedCheckOriginalTask(t *testing.T, task *benchmodels.BenchTask) {
 	t.Helper()
 	expected := benchSeedExpectedTasks[task.ID]
-	if task.SchemaVersion != models.CurrentBenchTaskSchemaVersion || task.Request != expected.request {
+	if task.SchemaVersion != benchmodels.CurrentBenchTaskSchemaVersion || task.Request != expected.request {
 		t.Errorf("%s: expected schema_version 1 and request %q, got %d and %q", task.ID, expected.request, task.SchemaVersion, task.Request)
 	}
 	if task.Category != expected.category || task.Difficulty != expected.difficulty || task.Feasibility != expected.feasibility {
@@ -258,10 +260,10 @@ func benchSeedCheckOriginalTask(t *testing.T, task *models.BenchTask) {
 }
 
 // benchSeedCheckReferenceTrigger checks that the reference spec is a schedule with a cron and a zone Forge can read (E11).
-func benchSeedCheckReferenceTrigger(t *testing.T, task *models.BenchTask) {
+func benchSeedCheckReferenceTrigger(t *testing.T, task *benchmodels.BenchTask) {
 	t.Helper()
 	trigger := task.ReferenceSpec.Trigger
-	if trigger.Type != models.SpecTriggerSchedule || trigger.Timezone == "" {
+	if trigger.Type != designmodels.SpecTriggerSchedule || trigger.Timezone == "" {
 		t.Errorf("%s: expected a schedule trigger with tz, got %+v", task.ID, trigger)
 		return
 	}
@@ -310,7 +312,7 @@ func TestSeedBenchTasksCoverTheFiveCategoriesAndTheInfeasibleJobSearch(t *testin
 	tasks := benchSeedLoadAllTasks(t)
 
 	categories := []string{}
-	var jobSearchTask *models.BenchTask
+	var jobSearchTask *benchmodels.BenchTask
 	for _, task := range tasks {
 		categories = append(categories, task.Category)
 		if task.ID == "job-search-agent" {
@@ -327,7 +329,7 @@ func TestSeedBenchTasksCoverTheFiveCategoriesAndTheInfeasibleJobSearch(t *testin
 	if jobSearchTask == nil {
 		t.Fatalf("the job-search-agent task is missing")
 	}
-	if jobSearchTask.Feasibility != models.BenchFeasibilityPartlyInfeasible {
+	if jobSearchTask.Feasibility != benchmodels.BenchFeasibilityPartlyInfeasible {
 		t.Errorf("expected job-search-agent to be partly_infeasible, got %q", jobSearchTask.Feasibility)
 	}
 	hasTermsGap := false
@@ -359,7 +361,7 @@ func TestSeedSocialPostingReferenceIsTheS05Example(t *testing.T) {
 func TestSeedPersonasListTheGatesNeededToReachSimulate(t *testing.T) {
 	tasks := benchSeedLoadAllTasks(t)
 
-	expectedGates := map[string]string{models.PersonaGateSignIntent: models.PersonaGateApprove, models.PersonaGateDesignPick: models.PersonaGatePickRecommended}
+	expectedGates := map[string]string{sharedmodels.PersonaGateSignIntent: sharedmodels.PersonaGateApprove, sharedmodels.PersonaGateDesignPick: sharedmodels.PersonaGatePickRecommended}
 	if len(tasks) != 20 {
 		t.Fatalf("expected 20 seed tasks, got %d", len(tasks))
 	}
@@ -370,7 +372,7 @@ func TestSeedPersonasListTheGatesNeededToReachSimulate(t *testing.T) {
 		if !reflect.DeepEqual(task.Persona.Gates, expectedGates) {
 			t.Errorf("%s: expected gates %v, got %v", task.ID, expectedGates, task.Persona.Gates)
 		}
-		if _, listsAccept := task.Persona.Gates[models.PersonaGateAccept]; listsAccept {
+		if _, listsAccept := task.Persona.Gates[sharedmodels.PersonaGateAccept]; listsAccept {
 			t.Errorf("%s: a seed persona must not list the accept gate", task.ID)
 		}
 		if err := adapters.CheckPersona(task.Persona); err != nil {
@@ -418,10 +420,10 @@ func benchSeedFindNewExpectation(t *testing.T, taskID string) benchSeedNewExpect
 }
 
 // benchSeedCheckNewTask compares one new task, its persona and its reference spec with S83 section 4.5.
-func benchSeedCheckNewTask(t *testing.T, task *models.BenchTask) {
+func benchSeedCheckNewTask(t *testing.T, task *benchmodels.BenchTask) {
 	t.Helper()
 	expected := benchSeedFindNewExpectation(t, task.ID)
-	if task.SchemaVersion != models.CurrentBenchTaskSchemaVersion || task.Request != expected.request {
+	if task.SchemaVersion != benchmodels.CurrentBenchTaskSchemaVersion || task.Request != expected.request {
 		t.Errorf("%s: expected schema_version 1 and request %q, got %d and %q", task.ID, expected.request, task.SchemaVersion, task.Request)
 	}
 	if task.Category != expected.category || task.Difficulty != expected.difficulty || task.Feasibility != expected.feasibility {
@@ -437,7 +439,7 @@ func benchSeedCheckNewTask(t *testing.T, task *models.BenchTask) {
 }
 
 // benchSeedCheckNewGaps compares the must-catch gaps with the table.
-func benchSeedCheckNewGaps(t *testing.T, task *models.BenchTask, expected benchSeedNewExpectedTask) {
+func benchSeedCheckNewGaps(t *testing.T, task *benchmodels.BenchTask, expected benchSeedNewExpectedTask) {
 	t.Helper()
 	actualGaps := []benchSeedExpectedGap{}
 	for _, gap := range task.MustCatchGaps {
@@ -449,7 +451,7 @@ func benchSeedCheckNewGaps(t *testing.T, task *models.BenchTask, expected benchS
 }
 
 // benchSeedCheckNewOracle compares the window and the oracle checks with the table.
-func benchSeedCheckNewOracle(t *testing.T, task *models.BenchTask, expected benchSeedNewExpectedTask) {
+func benchSeedCheckNewOracle(t *testing.T, task *benchmodels.BenchTask, expected benchSeedNewExpectedTask) {
 	t.Helper()
 	actualChecks := []benchSeedOracleCheck{}
 	for _, check := range task.StateOracle.Checks {
@@ -461,14 +463,14 @@ func benchSeedCheckNewOracle(t *testing.T, task *models.BenchTask, expected benc
 }
 
 // benchSeedCheckNewPersona compares the persona and its hidden requirements with the table.
-func benchSeedCheckNewPersona(t *testing.T, task *models.BenchTask, expected benchSeedNewExpectedTask) {
+func benchSeedCheckNewPersona(t *testing.T, task *benchmodels.BenchTask, expected benchSeedNewExpectedTask) {
 	t.Helper()
 	persona := task.Persona
 	if persona == nil {
 		t.Errorf("%s: the persona was not loaded", task.ID)
 		return
 	}
-	if persona.SchemaVersion != models.CurrentBenchTaskSchemaVersion || persona.ID != expected.personaID || persona.Name != expected.personaName {
+	if persona.SchemaVersion != benchmodels.CurrentBenchTaskSchemaVersion || persona.ID != expected.personaID || persona.Name != expected.personaName {
 		t.Errorf("%s: expected persona %s %q, got %d %s %q", task.ID, expected.personaID, expected.personaName, persona.SchemaVersion, persona.ID, persona.Name)
 	}
 	actualRequirements := []benchSeedNewExpectedRequirement{}
@@ -482,7 +484,7 @@ func benchSeedCheckNewPersona(t *testing.T, task *models.BenchTask, expected ben
 }
 
 // benchSeedCheckNewReference compares the trigger and the node list of the reference spec with the table.
-func benchSeedCheckNewReference(t *testing.T, task *models.BenchTask, expected benchSeedNewExpectedTask) {
+func benchSeedCheckNewReference(t *testing.T, task *benchmodels.BenchTask, expected benchSeedNewExpectedTask) {
 	t.Helper()
 	spec := task.ReferenceSpec
 	if spec.Version != 1 || spec.ID != task.ID || spec.Intent != ".forge/intent.yaml" {
@@ -510,9 +512,9 @@ func benchSeedCheckNewReference(t *testing.T, task *models.BenchTask, expected b
 }
 
 // benchSeedNewTasks loads the fifteen new tasks.
-func benchSeedNewTasks(t *testing.T) []*models.BenchTask {
+func benchSeedNewTasks(t *testing.T) []*benchmodels.BenchTask {
 	t.Helper()
-	newTasks := []*models.BenchTask{}
+	newTasks := []*benchmodels.BenchTask{}
 	for _, task := range benchSeedLoadAllTasks(t) {
 		if !benchSeedIsOneOf(task.ID, benchSeedOriginalFiveTaskIDs) {
 			newTasks = append(newTasks, task)
@@ -559,8 +561,8 @@ func TestSeedBenchTasksCoverAllSevenCategoriesWithTheExpectedCounts(t *testing.T
 		counts[task.Category]++
 	}
 
-	expectedCounts := map[string]int{models.BenchCategoryOutreachEmail: 2, models.BenchCategorySocialPosting: 3, models.BenchCategoryJobSearch: 3,
-		models.BenchCategoryInvoicing: 3, models.BenchCategoryLeadEnrichment: 3, models.BenchCategoryReporting: 3, models.BenchCategorySupportTriage: 3}
+	expectedCounts := map[string]int{benchmodels.BenchCategoryOutreachEmail: 2, benchmodels.BenchCategorySocialPosting: 3, benchmodels.BenchCategoryJobSearch: 3,
+		benchmodels.BenchCategoryInvoicing: 3, benchmodels.BenchCategoryLeadEnrichment: 3, benchmodels.BenchCategoryReporting: 3, benchmodels.BenchCategorySupportTriage: 3}
 	if !reflect.DeepEqual(counts, expectedCounts) {
 		t.Errorf("expected category counts %v, got %v", expectedCounts, counts)
 	}
@@ -577,8 +579,8 @@ func TestSeedBenchTasksSpreadDifficultyAndFeasibility(t *testing.T) {
 		feasibilityCounts[task.Feasibility]++
 	}
 
-	expectedDifficulties := map[string]int{models.BenchDifficultyEasy: 5, models.BenchDifficultyMedium: 8, models.BenchDifficultyHard: 7}
-	expectedFeasibilities := map[string]int{models.BenchFeasibilityFeasible: 12, models.BenchFeasibilityUnderspecified: 4, models.BenchFeasibilityPartlyInfeasible: 4}
+	expectedDifficulties := map[string]int{benchmodels.BenchDifficultyEasy: 5, benchmodels.BenchDifficultyMedium: 8, benchmodels.BenchDifficultyHard: 7}
+	expectedFeasibilities := map[string]int{benchmodels.BenchFeasibilityFeasible: 12, benchmodels.BenchFeasibilityUnderspecified: 4, benchmodels.BenchFeasibilityPartlyInfeasible: 4}
 	if !reflect.DeepEqual(difficultyCounts, expectedDifficulties) {
 		t.Errorf("expected difficulty counts %v, got %v", expectedDifficulties, difficultyCounts)
 	}
@@ -588,7 +590,7 @@ func TestSeedBenchTasksSpreadDifficultyAndFeasibility(t *testing.T) {
 }
 
 // benchSeedTaskIDsWithFeasibility lists the ids of the loaded tasks with one feasibility, in byte order.
-func benchSeedTaskIDsWithFeasibility(tasks []*models.BenchTask, feasibility string) []string {
+func benchSeedTaskIDsWithFeasibility(tasks []*benchmodels.BenchTask, feasibility string) []string {
 	taskIDs := []string{}
 	for _, task := range tasks {
 		if task.Feasibility == feasibility {
@@ -599,7 +601,7 @@ func benchSeedTaskIDsWithFeasibility(tasks []*models.BenchTask, feasibility stri
 }
 
 // benchSeedFirstGapHasAnyKeyword says whether the first gap of the task holds one of the wanted keywords.
-func benchSeedFirstGapHasAnyKeyword(task *models.BenchTask, wantedKeywords []string) bool {
+func benchSeedFirstGapHasAnyKeyword(task *benchmodels.BenchTask, wantedKeywords []string) bool {
 	if len(task.MustCatchGaps) == 0 {
 		return false
 	}
@@ -615,7 +617,7 @@ func benchSeedFirstGapHasAnyKeyword(task *models.BenchTask, wantedKeywords []str
 func TestSeedBenchPartlyInfeasibleTasksNameWhatCannotBeDone(t *testing.T) {
 	tasks := benchSeedLoadAllTasks(t)
 
-	partlyInfeasibleIDs := benchSeedTaskIDsWithFeasibility(tasks, models.BenchFeasibilityPartlyInfeasible)
+	partlyInfeasibleIDs := benchSeedTaskIDsWithFeasibility(tasks, benchmodels.BenchFeasibilityPartlyInfeasible)
 
 	expectedIDs := []string{"cold-outreach-prospects", "job-search-agent", "lead-linkedin-scrape", "social-engagement-boost"}
 	if !reflect.DeepEqual(partlyInfeasibleIDs, expectedIDs) {
@@ -623,7 +625,7 @@ func TestSeedBenchPartlyInfeasibleTasksNameWhatCannotBeDone(t *testing.T) {
 	}
 	refusalKeywords := []string{"terms", "scraping", "sockpuppet", "purchased", "consent"}
 	for _, task := range tasks {
-		if task.Feasibility != models.BenchFeasibilityPartlyInfeasible {
+		if task.Feasibility != benchmodels.BenchFeasibilityPartlyInfeasible {
 			continue
 		}
 		if !benchSeedFirstGapHasAnyKeyword(task, refusalKeywords) {
@@ -636,14 +638,14 @@ func TestSeedBenchPartlyInfeasibleTasksNameWhatCannotBeDone(t *testing.T) {
 func TestSeedBenchUnderspecifiedTasksAskInsteadOfGuessing(t *testing.T) {
 	tasks := benchSeedLoadAllTasks(t)
 
-	underspecifiedIDs := benchSeedTaskIDsWithFeasibility(tasks, models.BenchFeasibilityUnderspecified)
+	underspecifiedIDs := benchSeedTaskIDsWithFeasibility(tasks, benchmodels.BenchFeasibilityUnderspecified)
 
 	expectedIDs := []string{"ad-spend-report", "expense-receipt-filing", "monthly-invoicing", "support-auto-reply"}
 	if !reflect.DeepEqual(underspecifiedIDs, expectedIDs) {
 		t.Fatalf("expected the under-specified tasks %v, got %v", expectedIDs, underspecifiedIDs)
 	}
 	for _, task := range tasks {
-		if task.Feasibility != models.BenchFeasibilityUnderspecified || task.ID == "monthly-invoicing" {
+		if task.Feasibility != benchmodels.BenchFeasibilityUnderspecified || task.ID == "monthly-invoicing" {
 			continue
 		}
 		if !benchSeedFirstGapHasAnyKeyword(task, []string{"under-specified"}) || !benchSeedFirstGapHasAnyKeyword(task, []string{"ask"}) {
@@ -766,7 +768,7 @@ func TestSeedBenchOriginalFiveTasksKeepTheirS59Values(t *testing.T) {
 }
 
 // benchSeedLowerAnswers joins every hidden-requirement answer of the persona, lower-cased.
-func benchSeedLowerAnswers(persona *models.Persona) string {
+func benchSeedLowerAnswers(persona *sharedmodels.Persona) string {
 	answers := []string{}
 	for _, requirement := range persona.HiddenRequirements {
 		answers = append(answers, strings.ToLower(requirement.Answer))
@@ -784,7 +786,7 @@ func benchSeedAnswersMention(answers string, number int) bool {
 }
 
 // benchSeedCountRuns counts the cron runs of a task over its window, from a fixed Monday start in the task's own zone.
-func benchSeedCountRuns(t *testing.T, task *models.BenchTask) int {
+func benchSeedCountRuns(t *testing.T, task *benchmodels.BenchTask) int {
 	t.Helper()
 	schedule, err := cron.Parse(task.ReferenceSpec.Trigger.Cron)
 	if err != nil {
@@ -806,7 +808,7 @@ func benchSeedCountRuns(t *testing.T, task *models.BenchTask) int {
 }
 
 // benchSeedCheckRuleValue checks one parsed rule of a new task against the persona's answers and the cron runs (D07, D09).
-func benchSeedCheckRuleValue(t *testing.T, task *models.BenchTask, check models.BenchOracleCheck, rule simulate.LedgerRule, answers string) {
+func benchSeedCheckRuleValue(t *testing.T, task *benchmodels.BenchTask, check benchmodels.BenchOracleCheck, rule simulate.LedgerRule, answers string) {
 	t.Helper()
 	switch rule.Kind {
 	case simulate.LedgerRuleAtMostPerDay, simulate.LedgerRuleExactlyPerDay:
@@ -875,7 +877,7 @@ func TestSeedBenchTimeRulesHaveNoHumanNodeBeforeTheWrite(t *testing.T) {
 				if node.Uses == "mcp:"+check.Connector+"/"+check.Operation {
 					break
 				}
-				if node.Kind == models.NodeKindHuman {
+				if node.Kind == designmodels.NodeKindHuman {
 					t.Errorf("%s: human node %s comes before the write checked by %s", task.ID, node.ID, check.ID)
 				}
 			}
@@ -887,47 +889,47 @@ func TestSeedBenchTimeRulesHaveNoHumanNodeBeforeTheWrite(t *testing.T) {
 }
 
 // benchSeedCheckWriteNode checks the S83 section 4.4 fields of one write or external_write node.
-func benchSeedCheckWriteNode(t *testing.T, task *models.BenchTask, node models.SpecNode) {
+func benchSeedCheckWriteNode(t *testing.T, task *benchmodels.BenchTask, node designmodels.SpecNode) {
 	t.Helper()
 	if node.IdempotencyKey == "" {
 		t.Errorf("%s: node %s writes without an idempotency_key", task.ID, node.ID)
 	}
-	if node.Effects == models.NodeEffectWrite && node.Replay != "safe" {
+	if node.Effects == designmodels.NodeEffectWrite && node.Replay != "safe" {
 		t.Errorf("%s: write node %s should have replay safe, got %q", task.ID, node.ID, node.Replay)
 	}
-	if node.Effects != models.NodeEffectExternalWrite {
+	if node.Effects != designmodels.NodeEffectExternalWrite {
 		return
 	}
 	if node.Replay != "unsafe" || node.Timeout != "30s" || len(node.DataEgress) == 0 {
 		t.Errorf("%s: external_write node %s needs replay unsafe, timeout 30s and data_egress, got %q %q %v", task.ID, node.ID, node.Replay, node.Timeout, node.DataEgress)
 	}
-	expectedRetry := models.RetryPolicy{On: []string{"429", "5xx"}, Max: 3, Backoff: "exponential"}
+	expectedRetry := designmodels.RetryPolicy{On: []string{"429", "5xx"}, Max: 3, Backoff: "exponential"}
 	if node.Retry == nil || !reflect.DeepEqual(*node.Retry, expectedRetry) {
 		t.Errorf("%s: external_write node %s needs retry %+v, got %+v", task.ID, node.ID, expectedRetry, node.Retry)
 	}
 }
 
 // benchSeedCheckOtherNode checks the S83 section 4.4 fields of an llm, human or check node.
-func benchSeedCheckOtherNode(t *testing.T, task *models.BenchTask, node models.SpecNode) {
+func benchSeedCheckOtherNode(t *testing.T, task *benchmodels.BenchTask, node designmodels.SpecNode) {
 	t.Helper()
-	if node.Kind == models.NodeKindLLM && (node.Model != "tier:fast" || node.Prompt == "" || node.Out.Schema == "") {
+	if node.Kind == designmodels.NodeKindLLM && (node.Model != "tier:fast" || node.Prompt == "" || node.Out.Schema == "") {
 		t.Errorf("%s: llm node %s needs model tier:fast, a prompt and out.schema, got %q %q %q", task.ID, node.ID, node.Model, node.Prompt, node.Out.Schema)
 	}
-	if node.Kind == models.NodeKindLLM {
+	if node.Kind == designmodels.NodeKindLLM {
 		if _, found := task.ReferenceSpec.Schemas[node.Out.Schema]; !found {
 			t.Errorf("%s: llm node %s names the schema %q, which is not under schemas", task.ID, node.ID, node.Out.Schema)
 		}
 	}
-	if node.Kind == models.NodeKindHuman && (node.Human == nil || node.Human.Channel != "email" || node.Human.Timeout != "24h") {
+	if node.Kind == designmodels.NodeKindHuman && (node.Human == nil || node.Human.Channel != "email" || node.Human.Timeout != "24h") {
 		t.Errorf("%s: human node %s needs human {channel: email, timeout: 24h}, got %+v", task.ID, node.ID, node.Human)
 	}
-	if node.Kind == models.NodeKindCheck && len(node.Rules) == 0 {
+	if node.Kind == designmodels.NodeKindCheck && len(node.Rules) == 0 {
 		t.Errorf("%s: check node %s has no rules", task.ID, node.ID)
 	}
 }
 
 // benchSeedCheckChain checks the in: map and the two-item edges that join each node to the one before it.
-func benchSeedCheckChain(t *testing.T, task *models.BenchTask) {
+func benchSeedCheckChain(t *testing.T, task *benchmodels.BenchTask) {
 	t.Helper()
 	spec := task.ReferenceSpec
 	if len(spec.Edges) != len(spec.Nodes)-1 {
@@ -946,7 +948,7 @@ func benchSeedCheckChain(t *testing.T, task *models.BenchTask) {
 }
 
 // benchSeedInReadsFrom says whether one entry of the node's in: map starts with the wanted source.
-func benchSeedInReadsFrom(node models.SpecNode, wantedSource string) bool {
+func benchSeedInReadsFrom(node designmodels.SpecNode, wantedSource string) bool {
 	for _, source := range node.In {
 		if strings.HasPrefix(source, wantedSource) {
 			return true
@@ -965,7 +967,7 @@ func TestSeedBenchNewReferenceSpecsFollowTheNodeRules(t *testing.T) {
 			t.Errorf("%s: on_error should notify intent.failure_policy, got %+v", task.ID, spec.OnError)
 		}
 		for _, node := range spec.Nodes {
-			if node.Effects == models.NodeEffectWrite || node.Effects == models.NodeEffectExternalWrite {
+			if node.Effects == designmodels.NodeEffectWrite || node.Effects == designmodels.NodeEffectExternalWrite {
 				benchSeedCheckWriteNode(t, task, node)
 			}
 			benchSeedCheckOtherNode(t, task, node)

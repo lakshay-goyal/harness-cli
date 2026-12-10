@@ -5,7 +5,7 @@ import (
 	"strings"
 
 	"harness_cli/internal/dtos/designdtos"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/designmodels"
 )
 
 // Fixed texts of the design output (spec S38 §4.9).
@@ -18,7 +18,7 @@ const (
 )
 
 // ToDesignResultDTO maps the outcome of forge design. SpecPath is set only when a variant was picked.
-func ToDesignResultDTO(outcome models.DesignOutcome) designdtos.DesignResultDTO {
+func ToDesignResultDTO(outcome designmodels.DesignOutcome) designdtos.DesignResultDTO {
 	resultDTO := designdtos.DesignResultDTO{
 		DesignRunID: outcome.DesignRunID,
 		Variants:    []designdtos.VariantSummaryDTO{},
@@ -35,7 +35,7 @@ func ToDesignResultDTO(outcome models.DesignOutcome) designdtos.DesignResultDTO 
 }
 
 // ToVariantSummaryDTO maps one variant to a table row with its cost, approvals, lint and review texts.
-func ToVariantSummaryDTO(variant models.DesignVariant) designdtos.VariantSummaryDTO {
+func ToVariantSummaryDTO(variant designmodels.DesignVariant) designdtos.VariantSummaryDTO {
 	summaryDTO := designdtos.VariantSummaryDTO{
 		Letter:        variant.Record.Letter,
 		Style:         variant.Record.Style,
@@ -66,7 +66,7 @@ func ToVariantLineText(summary designdtos.VariantSummaryDTO) string {
 }
 
 // ToVariantDiffDTO maps a comparison of two variants. Criteria follow the left variant's order.
-func ToVariantDiffDTO(diff models.VariantDiff) designdtos.VariantDiffDTO {
+func ToVariantDiffDTO(diff designmodels.VariantDiff) designdtos.VariantDiffDTO {
 	diffDTO := designdtos.VariantDiffDTO{
 		Left:             ToVariantSummaryDTO(diff.Left),
 		Right:            ToVariantSummaryDTO(diff.Right),
@@ -89,7 +89,7 @@ func ToPickResultDTO(letter string) designdtos.PickResultDTO {
 }
 
 // approvalsText describes how many human approvals the variant needs.
-func approvalsText(score models.DesignScore) string {
+func approvalsText(score designmodels.DesignScore) string {
 	if !score.ApprovalsKnown {
 		return approvalsUnknownText
 	}
@@ -106,7 +106,7 @@ func approvalsText(score models.DesignScore) string {
 }
 
 // lintText is "pass", "pass (N warnings)" or "fail (N errors)".
-func lintText(lint models.VariantLint) string {
+func lintText(lint designmodels.VariantLint) string {
 	if !lint.Passed {
 		return fmt.Sprintf("fail (%d errors)", lint.ErrorCount)
 	}
@@ -117,12 +117,12 @@ func lintText(lint models.VariantLint) string {
 }
 
 // reviewText is "pass", or the verdict with the count of each severity, leaving out severities with 0 findings.
-func reviewText(review models.SpecReview) string {
-	if review.Verdict == models.SpecReviewVerdictPass {
+func reviewText(review designmodels.SpecReview) string {
+	if review.Verdict == designmodels.SpecReviewVerdictPass {
 		return passText
 	}
 	counts := []string{}
-	for _, severity := range []string{models.SpecReviewSeverityBlock, models.SpecReviewSeverityMajor, models.SpecReviewSeverityMinor} {
+	for _, severity := range []string{designmodels.SpecReviewSeverityBlock, designmodels.SpecReviewSeverityMajor, designmodels.SpecReviewSeverityMinor} {
 		severityCount := countFindingsWithSeverity(review.Findings, severity)
 		if severityCount > 0 {
 			counts = append(counts, fmt.Sprintf("%d %s", severityCount, severity))
@@ -135,7 +135,7 @@ func reviewText(review models.SpecReview) string {
 }
 
 // countFindingsWithSeverity counts the review findings of one severity.
-func countFindingsWithSeverity(findings []models.SpecReviewFinding, severity string) int {
+func countFindingsWithSeverity(findings []designmodels.SpecReviewFinding, severity string) int {
 	count := 0
 	for _, finding := range findings {
 		if finding.Severity == severity {
@@ -146,7 +146,7 @@ func countFindingsWithSeverity(findings []models.SpecReviewFinding, severity str
 }
 
 // toCriterionComparisonDTOs pairs each left criterion with the right one of the same name; a missing one is nil.
-func toCriterionComparisonDTOs(leftCriteria []models.DesignCriterionScore, rightCriteria []models.DesignCriterionScore) []designdtos.CriterionComparisonDTO {
+func toCriterionComparisonDTOs(leftCriteria []designmodels.DesignCriterionScore, rightCriteria []designmodels.DesignCriterionScore) []designdtos.CriterionComparisonDTO {
 	comparisons := []designdtos.CriterionComparisonDTO{}
 	for _, leftCriterion := range leftCriteria {
 		leftScore := leftCriterion.Score
@@ -161,7 +161,7 @@ func toCriterionComparisonDTOs(leftCriteria []models.DesignCriterionScore, right
 }
 
 // findCriterionScore returns a copy of the named criterion's score, or nil when it is missing.
-func findCriterionScore(criteria []models.DesignCriterionScore, criterionName string) *float64 {
+func findCriterionScore(criteria []designmodels.DesignCriterionScore, criterionName string) *float64 {
 	for _, criterion := range criteria {
 		if criterion.Criterion == criterionName {
 			score := criterion.Score

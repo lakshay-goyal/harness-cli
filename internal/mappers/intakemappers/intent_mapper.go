@@ -6,7 +6,8 @@ import (
 	"unicode"
 
 	"harness_cli/internal/dtos/intakedtos"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/intakemodels"
+	"harness_cli/internal/models/sharedmodels"
 )
 
 // ControlCharacterReplacement stands in for every control character in text that came from intent.yaml,
@@ -14,7 +15,7 @@ import (
 const ControlCharacterReplacement = "?"
 
 // ToIntentDTO turns a described contract into what `forge intent show` prints.
-func ToIntentDTO(description models.IntentDescription) intakedtos.IntentDTO {
+func ToIntentDTO(description intakemodels.IntentDescription) intakedtos.IntentDTO {
 	intent := description.Intent
 	intentDTO := intakedtos.IntentDTO{
 		Location:          description.Location,
@@ -42,7 +43,7 @@ func ToIntentDTO(description models.IntentDescription) intakedtos.IntentDTO {
 }
 
 // ToValidationProblemDTOs turns validation problems into printable lines; the result is never nil.
-func ToValidationProblemDTOs(problems []models.ValidationProblem) []intakedtos.ValidationProblemDTO {
+func ToValidationProblemDTOs(problems []sharedmodels.ValidationProblem) []intakedtos.ValidationProblemDTO {
 	problemDTOs := []intakedtos.ValidationProblemDTO{}
 	for _, problem := range problems {
 		problemDTOs = append(problemDTOs, intakedtos.ValidationProblemDTO{
@@ -54,7 +55,7 @@ func ToValidationProblemDTOs(problems []models.ValidationProblem) []intakedtos.V
 }
 
 // toNamedSourceNames keeps only the names of the inputs or outputs.
-func toNamedSourceNames(sources []models.NamedSource) []string {
+func toNamedSourceNames(sources []intakemodels.NamedSource) []string {
 	names := []string{}
 	for _, source := range sources {
 		names = append(names, IntentPrintableText(source.Name))
@@ -72,7 +73,7 @@ func toPrintableTexts(texts []string) []string {
 }
 
 // toSuccessCriterionDTOs maps each criterion; the result is never nil.
-func toSuccessCriterionDTOs(criteria []models.SuccessCriterion) []intakedtos.SuccessCriterionDTO {
+func toSuccessCriterionDTOs(criteria []intakemodels.SuccessCriterion) []intakedtos.SuccessCriterionDTO {
 	criterionDTOs := []intakedtos.SuccessCriterionDTO{}
 	for _, criterion := range criteria {
 		criterionDTOs = append(criterionDTOs, intakedtos.SuccessCriterionDTO{

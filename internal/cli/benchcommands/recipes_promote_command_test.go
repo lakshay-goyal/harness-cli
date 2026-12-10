@@ -11,7 +11,8 @@ import (
 	"harness_cli/internal/adapters"
 	"harness_cli/internal/apperrors/bencherrors"
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/benchmodels"
+	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/services/bench"
 	"harness_cli/internal/services/shared"
 )
@@ -19,32 +20,32 @@ import (
 // recipePromotionCommandFakeService records the request and prompter of PromoteRecipes and returns a scripted result.
 // With askQuestion set it asks that question once through the prompter it was given.
 type recipePromotionCommandFakeService struct {
-	result      models.RecipePromotionResult
+	result      benchmodels.RecipePromotionResult
 	promoteErr  error
-	askQuestion *models.Question
+	askQuestion *sharedmodels.Question
 	requests    []bench.PromoteRecipesRequest
 	prompters   []shared.Prompter
-	answers     []models.Answer
+	answers     []sharedmodels.Answer
 }
 
 // DetectProposals is not called by the command.
-func (service *recipePromotionCommandFakeService) DetectProposals(ctx context.Context, request bench.PromoteRecipesRequest) (models.RecipePromotionResult, error) {
-	return models.RecipePromotionResult{}, nil
+func (service *recipePromotionCommandFakeService) DetectProposals(ctx context.Context, request bench.PromoteRecipesRequest) (benchmodels.RecipePromotionResult, error) {
+	return benchmodels.RecipePromotionResult{}, nil
 }
 
 // ReviewProposals is not called by the command.
-func (service *recipePromotionCommandFakeService) ReviewProposals(ctx context.Context, prompter shared.Prompter) ([]models.ProposalDecision, error) {
+func (service *recipePromotionCommandFakeService) ReviewProposals(ctx context.Context, prompter shared.Prompter) ([]benchmodels.ProposalDecision, error) {
 	return nil, nil
 }
 
 // PromoteRecipes records its input, optionally asks one question, and returns the script.
-func (service *recipePromotionCommandFakeService) PromoteRecipes(ctx context.Context, request bench.PromoteRecipesRequest, prompter shared.Prompter) (models.RecipePromotionResult, error) {
+func (service *recipePromotionCommandFakeService) PromoteRecipes(ctx context.Context, request bench.PromoteRecipesRequest, prompter shared.Prompter) (benchmodels.RecipePromotionResult, error) {
 	service.requests = append(service.requests, request)
 	service.prompters = append(service.prompters, prompter)
 	if service.askQuestion != nil {
 		answer, err := prompter.Ask(*service.askQuestion)
 		if err != nil {
-			return models.RecipePromotionResult{}, err
+			return benchmodels.RecipePromotionResult{}, err
 		}
 		service.answers = append(service.answers, answer)
 	}
@@ -52,29 +53,29 @@ func (service *recipePromotionCommandFakeService) PromoteRecipes(ctx context.Con
 }
 
 // recipePromotionCommandQuestion is the promote question of one proposal id (the id holds slashes).
-func recipePromotionCommandQuestion() *models.Question {
-	return &models.Question{
+func recipePromotionCommandQuestion() *sharedmodels.Question {
+	return &sharedmodels.Question{
 		ID:   "promote:social/x-posting/v1.1.0",
 		Text: "Promote social/x-posting/v1.1.0 into the recipe library?",
-		Kind: models.QuestionKindSingleChoice,
-		Options: []models.QuestionOption{
-			{Value: models.ProposalAnswerApprove}, {Value: models.ProposalAnswerReject}, {Value: models.ProposalAnswerLater},
+		Kind: sharedmodels.QuestionKindSingleChoice,
+		Options: []sharedmodels.QuestionOption{
+			{Value: benchmodels.ProposalAnswerApprove}, {Value: benchmodels.ProposalAnswerReject}, {Value: benchmodels.ProposalAnswerLater},
 		},
-		Default: models.ProposalAnswerLater,
+		Default: benchmodels.ProposalAnswerLater,
 	}
 }
 
 // recipePromotionCommandFullResult is the result behind the §4.6 text example.
-func recipePromotionCommandFullResult() models.RecipePromotionResult {
-	return models.RecipePromotionResult{
+func recipePromotionCommandFullResult() benchmodels.RecipePromotionResult {
+	return benchmodels.RecipePromotionResult{
 		ProjectsScanned:  3,
-		SkippedProjects:  []models.SkippedProject{{Directory: "/work/old-bot", Reason: "forge.lock pins no recipe"}},
+		SkippedProjects:  []benchmodels.SkippedProject{{Directory: "/work/old-bot", Reason: "forge.lock pins no recipe"}},
 		StaleProposals:   []string{"email/triage/v1.1.0"},
-		HeldBackRecipes:  []models.HeldBackRecipe{{RecipeID: "email/triage", Reason: "proposal email/triage/v1.2.0 is waiting for review"}},
-		CreatedProposals: []models.CreatedProposal{{ProposalID: "social/x-posting/v1.1.0", Location: "/work/x-poster-a/.forge/proposals/recipes/social/x-posting/v1.1.0.md", AdditionCount: 1, DeferredCount: 0}},
-		Decisions: []models.ProposalDecision{
-			{ProposalID: "social/x-posting/v1.1.0", Status: models.ProposalStatusApproved, RecipeLocation: "/work/x-poster-a/.forge/proposals/recipes/social/x-posting/v1.1.0/RECIPE.md"},
-			{ProposalID: "email/triage/v1.2.0", Status: models.ProposalStatusRejected},
+		HeldBackRecipes:  []benchmodels.HeldBackRecipe{{RecipeID: "email/triage", Reason: "proposal email/triage/v1.2.0 is waiting for review"}},
+		CreatedProposals: []benchmodels.CreatedProposal{{ProposalID: "social/x-posting/v1.1.0", Location: "/work/x-poster-a/.forge/proposals/recipes/social/x-posting/v1.1.0.md", AdditionCount: 1, DeferredCount: 0}},
+		Decisions: []benchmodels.ProposalDecision{
+			{ProposalID: "social/x-posting/v1.1.0", Status: benchmodels.ProposalStatusApproved, RecipeLocation: "/work/x-poster-a/.forge/proposals/recipes/social/x-posting/v1.1.0/RECIPE.md"},
+			{ProposalID: "email/triage/v1.2.0", Status: benchmodels.ProposalStatusRejected},
 		},
 	}
 }
@@ -125,7 +126,7 @@ func TestRecipesPromoteCommandUsesTheAnswerFileAndPrintsTheSummary(t *testing.T)
 	if _, isAnswerFile := service.prompters[0].(*adapters.AnswerFilePrompter); !isAnswerFile {
 		t.Errorf("expected an AnswerFilePrompter, got %T", service.prompters[0])
 	}
-	if len(service.answers) != 1 || strings.Join(service.answers[0].Values, ",") != models.ProposalAnswerApprove {
+	if len(service.answers) != 1 || strings.Join(service.answers[0].Values, ",") != benchmodels.ProposalAnswerApprove {
 		t.Errorf("expected the answer approve from the file, got %+v", service.answers)
 	}
 }
@@ -134,20 +135,20 @@ func TestRecipesPromoteCommandUsesTheAnswerFileAndPrintsTheSummary(t *testing.T)
 func TestRecipesPromoteCommandPrintsSingularPluralAndPendingLines(t *testing.T) {
 	testCases := []struct {
 		name     string
-		result   models.RecipePromotionResult
+		result   benchmodels.RecipePromotionResult
 		expected string
 	}{
-		{"one project and nothing else", models.RecipePromotionResult{ProjectsScanned: 1}, "Scanned 1 project.\nLeft pending: none\n"},
-		{"plural additions and two stale", models.RecipePromotionResult{
+		{"one project and nothing else", benchmodels.RecipePromotionResult{ProjectsScanned: 1}, "Scanned 1 project.\nLeft pending: none\n"},
+		{"plural additions and two stale", benchmodels.RecipePromotionResult{
 			ProjectsScanned:  2,
 			StaleProposals:   []string{"a/b/v1.1.0", "c/d/v1.1.0"},
-			CreatedProposals: []models.CreatedProposal{{ProposalID: "a/b/v1.2.0", Location: "/f/a.md", AdditionCount: 2, DeferredCount: 3}},
+			CreatedProposals: []benchmodels.CreatedProposal{{ProposalID: "a/b/v1.2.0", Location: "/f/a.md", AdditionCount: 2, DeferredCount: 3}},
 		}, "Scanned 2 projects.\nMarked stale: a/b/v1.1.0\nMarked stale: c/d/v1.1.0\nCreated proposal a/b/v1.2.0 with 2 additions (3 deferred): /f/a.md\nLeft pending: none\n"},
-		{"two pending", models.RecipePromotionResult{
+		{"two pending", benchmodels.RecipePromotionResult{
 			ProjectsScanned: 3,
-			Decisions: []models.ProposalDecision{
-				{ProposalID: "a/b/v1.1.0", Status: models.ProposalStatusPending},
-				{ProposalID: "c/d/v1.1.0", Status: models.ProposalStatusPending},
+			Decisions: []benchmodels.ProposalDecision{
+				{ProposalID: "a/b/v1.1.0", Status: benchmodels.ProposalStatusPending},
+				{ProposalID: "c/d/v1.1.0", Status: benchmodels.ProposalStatusPending},
 			},
 		}, "Scanned 3 projects.\nLeft pending: a/b/v1.1.0, c/d/v1.1.0\n"},
 	}
@@ -170,7 +171,7 @@ func TestRecipesPromoteCommandPrintsSingularPluralAndPendingLines(t *testing.T) 
 // T36 (R25, R26, E24, E54, E57): --json prints one JSON object on stdout and the terminal prompter writes to stderr;
 // with --answers and --json stdout is still only the JSON.
 func TestRecipesPromoteCommandPrintsJSONOnlyOnStdout(t *testing.T) {
-	service := &recipePromotionCommandFakeService{result: models.RecipePromotionResult{ProjectsScanned: 1}, askQuestion: recipePromotionCommandQuestion()}
+	service := &recipePromotionCommandFakeService{result: benchmodels.RecipePromotionResult{ProjectsScanned: 1}, askQuestion: recipePromotionCommandQuestion()}
 
 	result := runCommandForTest(t, NewRecipesPromoteCommand(service), "approve\n", "--json")
 
@@ -190,12 +191,12 @@ func TestRecipesPromoteCommandPrintsJSONOnlyOnStdout(t *testing.T) {
 	if !strings.Contains(result.Stdout, "\n  ") {
 		t.Errorf("expected indented JSON, got %q", result.Stdout)
 	}
-	if len(service.answers) != 1 || strings.Join(service.answers[0].Values, ",") != models.ProposalAnswerApprove {
+	if len(service.answers) != 1 || strings.Join(service.answers[0].Values, ",") != benchmodels.ProposalAnswerApprove {
 		t.Errorf("expected the terminal answer approve, got %+v", service.answers)
 	}
 
 	answerPath := recipePromotionCommandWriteAnswers(t, `{"schema_version":1,"answers":{}}`)
-	answerService := &recipePromotionCommandFakeService{result: models.RecipePromotionResult{ProjectsScanned: 1}, askQuestion: recipePromotionCommandQuestion()}
+	answerService := &recipePromotionCommandFakeService{result: benchmodels.RecipePromotionResult{ProjectsScanned: 1}, askQuestion: recipePromotionCommandQuestion()}
 	answerResult := runCommandForTest(t, NewRecipesPromoteCommand(answerService), "", "--json", "--answers", answerPath)
 	if err := json.Unmarshal([]byte(answerResult.Stdout), &decoded); err != nil || answerResult.ExitCode != sharederrors.ExitCodeSuccess {
 		t.Errorf("expected only JSON on stdout with --answers, got exit %d and %q", answerResult.ExitCode, answerResult.Stdout)

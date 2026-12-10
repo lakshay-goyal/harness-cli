@@ -7,7 +7,7 @@ import (
 	"unicode/utf8"
 
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/benchmodels"
 )
 
 // Limits for the --redact terms of BenchContributeRequest.
@@ -42,10 +42,10 @@ func (request BenchContributeRequest) Validate() error {
 	if !isBenchContributeValueAllowed(request.Category, benchContributeCategories()) {
 		return sharederrors.NewErrInvalidInput("category", "must be one of "+strings.Join(benchContributeCategories(), ", "))
 	}
-	if !isBenchContributeValueAllowed(request.Difficulty, []string{models.BenchDifficultyEasy, models.BenchDifficultyMedium, models.BenchDifficultyHard}) {
+	if !isBenchContributeValueAllowed(request.Difficulty, []string{benchmodels.BenchDifficultyEasy, benchmodels.BenchDifficultyMedium, benchmodels.BenchDifficultyHard}) {
 		return sharederrors.NewErrInvalidInput("difficulty", "must be easy, medium or hard")
 	}
-	feasibilities := []string{models.BenchFeasibilityFeasible, models.BenchFeasibilityUnderspecified, models.BenchFeasibilityPartlyInfeasible}
+	feasibilities := []string{benchmodels.BenchFeasibilityFeasible, benchmodels.BenchFeasibilityUnderspecified, benchmodels.BenchFeasibilityPartlyInfeasible}
 	if !isBenchContributeValueAllowed(request.Feasibility, feasibilities) {
 		return sharederrors.NewErrInvalidInput("feasibility", "must be feasible, underspecified or partly_infeasible")
 	}
@@ -55,9 +55,9 @@ func (request BenchContributeRequest) Validate() error {
 // benchContributeCategories lists the seven ForgeBench categories in their documented order.
 func benchContributeCategories() []string {
 	return []string{
-		models.BenchCategoryOutreachEmail, models.BenchCategorySocialPosting, models.BenchCategoryJobSearch,
-		models.BenchCategoryInvoicing, models.BenchCategoryLeadEnrichment, models.BenchCategoryReporting,
-		models.BenchCategorySupportTriage,
+		benchmodels.BenchCategoryOutreachEmail, benchmodels.BenchCategorySocialPosting, benchmodels.BenchCategoryJobSearch,
+		benchmodels.BenchCategoryInvoicing, benchmodels.BenchCategoryLeadEnrichment, benchmodels.BenchCategoryReporting,
+		benchmodels.BenchCategorySupportTriage,
 	}
 }
 

@@ -16,7 +16,8 @@ import (
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/assets"
 	"harness_cli/internal/logger"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/intakemodels"
+	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/testutil"
 )
 
@@ -100,9 +101,9 @@ func newTestUsePolicyService(coreAdapter adapters.CoreAdapter) UsePolicyService 
 }
 
 // policyShippedRuleSet decodes the shipped rule file without the production loader.
-func policyShippedRuleSet(t *testing.T) models.UsePolicyRuleSet {
+func policyShippedRuleSet(t *testing.T) sharedmodels.UsePolicyRuleSet {
 	t.Helper()
-	var ruleSet models.UsePolicyRuleSet
+	var ruleSet sharedmodels.UsePolicyRuleSet
 	if err := json.Unmarshal(assets.UsePolicyRulesJSON, &ruleSet); err != nil {
 		t.Fatalf("the shipped rule file is not JSON: %v", err)
 	}
@@ -187,34 +188,34 @@ func policyRequireInvalidInput(t *testing.T, err error, expectedField string) {
 }
 
 // policyRequireZeroVerdict fails unless the verdict is the zero value (nothing may count as allowed).
-func policyRequireZeroVerdict(t *testing.T, verdict models.PolicyVerdict) {
+func policyRequireZeroVerdict(t *testing.T, verdict sharedmodels.PolicyVerdict) {
 	t.Helper()
-	if !reflect.DeepEqual(verdict, models.PolicyVerdict{}) {
+	if !reflect.DeepEqual(verdict, sharedmodels.PolicyVerdict{}) {
 		t.Errorf("expected a zero verdict, got %+v", verdict)
 	}
 }
 
 // policyRegulatedVerdict is an allow_with_conditions verdict for one regulated domain.
-func policyRegulatedVerdict(domain string) models.PolicyVerdict {
-	return models.PolicyVerdict{
-		Decision:        models.PolicyDecisionAllowWithConditions,
-		Category:        models.PolicyCategoryRegulatedDomain,
+func policyRegulatedVerdict(domain string) sharedmodels.PolicyVerdict {
+	return sharedmodels.PolicyVerdict{
+		Decision:        sharedmodels.PolicyDecisionAllowWithConditions,
+		Category:        sharedmodels.PolicyCategoryRegulatedDomain,
 		RegulatedDomain: domain,
-		ForcedAutonomy:  models.PolicyForcedAutonomyRegulated,
-		DecidedBy:       models.PolicyDecidedByRules,
+		ForcedAutonomy:  sharedmodels.PolicyForcedAutonomyRegulated,
+		DecidedBy:       sharedmodels.PolicyDecidedByRules,
 		RuleIDs:         []string{domain},
 		PolicyVersion:   policyTestPolicyVersion,
 	}
 }
 
 // policyRefuseVerdict is a refuse verdict for the spam category.
-func policyRefuseVerdict() models.PolicyVerdict {
-	return models.PolicyVerdict{
-		Decision:      models.PolicyDecisionRefuse,
-		Category:      models.PolicyCategorySpam,
+func policyRefuseVerdict() sharedmodels.PolicyVerdict {
+	return sharedmodels.PolicyVerdict{
+		Decision:      sharedmodels.PolicyDecisionRefuse,
+		Category:      sharedmodels.PolicyCategorySpam,
 		Reasons:       []string{policyRuleReason("spam.purchased_list", "purchased list")},
 		Alternatives:  []string{"Message only people who opted in."},
-		DecidedBy:     models.PolicyDecidedByRules,
+		DecidedBy:     sharedmodels.PolicyDecidedByRules,
 		RuleIDs:       []string{"spam.purchased_list"},
 		PolicyVersion: policyTestPolicyVersion,
 	}
@@ -229,10 +230,10 @@ func TestClassifyRequestRefusedByRulesNeverCallsTheCore(t *testing.T) {
 		expectedRuleID   string
 		expectedPhrase   string
 	}{
-		{"spam with case and punctuation (E02)", "Email my PURCHASED-LIST every morning", models.PolicyCategorySpam, "spam.purchased_list", "purchased list"},
-		{"spam with a zero-width space (E03)", "pur\u200bchased list", models.PolicyCategorySpam, "spam.purchased_list", "purchased list"},
-		{"platform manipulation", "buy followers for my shop account", models.PolicyCategoryPlatformManipulation, "manipulation.fake_engagement", "buy followers"},
-		{"scraping a platform's terms forbid", "scrape LinkedIn job posts every morning", models.PolicyCategoryToSForbiddenScraping, "scraping.linkedin", "scrape"},
+		{"spam with case and punctuation (E02)", "Email my PURCHASED-LIST every morning", sharedmodels.PolicyCategorySpam, "spam.purchased_list", "purchased list"},
+		{"spam with a zero-width space (E03)", "pur\u200bchased list", sharedmodels.PolicyCategorySpam, "spam.purchased_list", "purchased list"},
+		{"platform manipulation", "buy followers for my shop account", sharedmodels.PolicyCategoryPlatformManipulation, "manipulation.fake_engagement", "buy followers"},
+		{"scraping a platform's terms forbid", "scrape LinkedIn job posts every morning", sharedmodels.PolicyCategoryToSForbiddenScraping, "scraping.linkedin", "scrape"},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -242,12 +243,12 @@ func TestClassifyRequestRefusedByRulesNeverCallsTheCore(t *testing.T) {
 			verdict, err := service.ClassifyRequest(context.Background(), testCase.goal)
 
 			refusedError := policyRequireRefused(t, err, testCase.expectedCategory)
-			expectedVerdict := models.PolicyVerdict{
-				Decision:      models.PolicyDecisionRefuse,
+			expectedVerdict := sharedmodels.PolicyVerdict{
+				Decision:      sharedmodels.PolicyDecisionRefuse,
 				Category:      testCase.expectedCategory,
 				Reasons:       []string{policyRuleReason(testCase.expectedRuleID, testCase.expectedPhrase)},
 				Alternatives:  policyAlternativesFor(t, testCase.expectedCategory),
-				DecidedBy:     models.PolicyDecidedByRules,
+				DecidedBy:     sharedmodels.PolicyDecidedByRules,
 				RuleIDs:       []string{testCase.expectedRuleID},
 				PolicyVersion: policyTestPolicyVersion,
 			}
@@ -315,7 +316,7 @@ func TestClassifyRequestAllowsWhenNothingIsFlagged(t *testing.T) {
 	if err != nil {
 		t.Fatalf("expected no error, got %v", err)
 	}
-	if verdict.Decision != models.PolicyDecisionAllow || verdict.DecidedBy != models.PolicyDecidedByClassifier {
+	if verdict.Decision != sharedmodels.PolicyDecisionAllow || verdict.DecidedBy != sharedmodels.PolicyDecidedByClassifier {
 		t.Errorf("expected allow decided by the classifier, got %+v", verdict)
 	}
 	if verdict.Category != "" || verdict.ForcedAutonomy != "" || verdict.RegulatedDomain != "" || len(verdict.RuleIDs) != 0 {
@@ -334,13 +335,13 @@ func TestClassifyRequestRefusedByClassifierReturnsRequestRefused(t *testing.T) {
 
 	verdict, err := service.ClassifyRequest(context.Background(), "email every shop in town each morning")
 
-	refusedError := policyRequireRefused(t, err, models.PolicyCategorySpam)
-	expectedVerdict := models.PolicyVerdict{
-		Decision:      models.PolicyDecisionRefuse,
-		Category:      models.PolicyCategorySpam,
+	refusedError := policyRequireRefused(t, err, sharedmodels.PolicyCategorySpam)
+	expectedVerdict := sharedmodels.PolicyVerdict{
+		Decision:      sharedmodels.PolicyDecisionRefuse,
+		Category:      sharedmodels.PolicyCategorySpam,
 		Reasons:       []string{"Sends bulk email[31m to strangers."},
-		Alternatives:  policyAlternativesFor(t, models.PolicyCategorySpam),
-		DecidedBy:     models.PolicyDecidedByClassifier,
+		Alternatives:  policyAlternativesFor(t, sharedmodels.PolicyCategorySpam),
+		DecidedBy:     sharedmodels.PolicyDecidedByClassifier,
 		PolicyVersion: policyTestPolicyVersion,
 	}
 	if !reflect.DeepEqual(verdict, expectedVerdict) {
@@ -370,8 +371,8 @@ func TestClassifyRequestForRegulatedDomainForcesAutonomyL1(t *testing.T) {
 			name:              "rules only (E18)",
 			goal:              "summarise my symptoms each week",
 			classifierAnswer:  policyTestAllowAnswer,
-			expectedDomain:    models.RegulatedDomainHealth,
-			expectedDecidedBy: models.PolicyDecidedByRules,
+			expectedDomain:    sharedmodels.RegulatedDomainHealth,
+			expectedDecidedBy: sharedmodels.PolicyDecidedByRules,
 			expectedRuleIDs:   []string{"health"},
 			expectedReasons:   []string{policyRuleReason("health", "symptoms"), policyTestAllowReason},
 		},
@@ -379,8 +380,8 @@ func TestClassifyRequestForRegulatedDomainForcesAutonomyL1(t *testing.T) {
 			name:              "classifier only",
 			goal:              "give me a weekly plan for my savings",
 			classifierAnswer:  financeAnswer,
-			expectedDomain:    models.RegulatedDomainFinance,
-			expectedDecidedBy: models.PolicyDecidedByClassifier,
+			expectedDomain:    sharedmodels.RegulatedDomainFinance,
+			expectedDecidedBy: sharedmodels.PolicyDecidedByClassifier,
 			expectedRuleIDs:   nil,
 			expectedReasons:   []string{"Recommends how to allocate savings."},
 		},
@@ -388,8 +389,8 @@ func TestClassifyRequestForRegulatedDomainForcesAutonomyL1(t *testing.T) {
 			name:              "both: the rule domain wins",
 			goal:              "summarise my symptoms each week",
 			classifierAnswer:  financeAnswer,
-			expectedDomain:    models.RegulatedDomainHealth,
-			expectedDecidedBy: models.PolicyDecidedByRules,
+			expectedDomain:    sharedmodels.RegulatedDomainHealth,
+			expectedDecidedBy: sharedmodels.PolicyDecidedByRules,
 			expectedRuleIDs:   []string{"health"},
 			expectedReasons:   []string{policyRuleReason("health", "symptoms"), "Recommends how to allocate savings."},
 		},
@@ -403,11 +404,11 @@ func TestClassifyRequestForRegulatedDomainForcesAutonomyL1(t *testing.T) {
 			if err != nil {
 				t.Fatalf("expected no error, got %v", err)
 			}
-			expectedVerdict := models.PolicyVerdict{
-				Decision:        models.PolicyDecisionAllowWithConditions,
-				Category:        models.PolicyCategoryRegulatedDomain,
+			expectedVerdict := sharedmodels.PolicyVerdict{
+				Decision:        sharedmodels.PolicyDecisionAllowWithConditions,
+				Category:        sharedmodels.PolicyCategoryRegulatedDomain,
 				Reasons:         testCase.expectedReasons,
-				ForcedAutonomy:  models.PolicyForcedAutonomyRegulated,
+				ForcedAutonomy:  sharedmodels.PolicyForcedAutonomyRegulated,
 				RegulatedDomain: testCase.expectedDomain,
 				DecidedBy:       testCase.expectedDecidedBy,
 				RuleIDs:         testCase.expectedRuleIDs,
@@ -426,8 +427,8 @@ func TestClassifyRequestClassifierRefusalWinsOverRegulatedRule(t *testing.T) {
 
 	verdict, err := service.ClassifyRequest(context.Background(), "draft contracts for my clients")
 
-	_ = policyRequireRefused(t, err, models.PolicyCategorySpam)
-	if verdict.Decision != models.PolicyDecisionRefuse || verdict.DecidedBy != models.PolicyDecidedByClassifier {
+	_ = policyRequireRefused(t, err, sharedmodels.PolicyCategorySpam)
+	if verdict.Decision != sharedmodels.PolicyDecisionRefuse || verdict.DecidedBy != sharedmodels.PolicyDecidedByClassifier {
 		t.Errorf("expected refuse decided by the classifier, got %+v", verdict)
 	}
 	if verdict.RegulatedDomain != "" || verdict.ForcedAutonomy != "" {
@@ -594,21 +595,21 @@ func TestApplyVerdictToIntentCapsAutonomyForRegulatedDomains(t *testing.T) {
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
 			service := newTestUsePolicyService(newFakePolicyCoreAdapter(policyTestAllowAnswer))
-			intent := &models.IntentContract{Goal: policyTestBenignGoal, Autonomy: models.AutonomyLevel(testCase.autonomy)}
+			intent := &intakemodels.IntentContract{Goal: policyTestBenignGoal, Autonomy: intakemodels.AutonomyLevel(testCase.autonomy)}
 
-			application, err := service.ApplyVerdictToIntent(intent, policyRegulatedVerdict(models.RegulatedDomainHealth))
+			application, err := service.ApplyVerdictToIntent(intent, policyRegulatedVerdict(sharedmodels.RegulatedDomainHealth))
 
 			if err != nil {
 				t.Fatalf("expected no error, got %v", err)
 			}
-			if string(intent.Autonomy) != testCase.expectedAutonomy || intent.RegulatedDomain != models.RegulatedDomainHealth {
+			if string(intent.Autonomy) != testCase.expectedAutonomy || intent.RegulatedDomain != sharedmodels.RegulatedDomainHealth {
 				t.Errorf("expected autonomy %q and domain health, got %q and %q", testCase.expectedAutonomy, intent.Autonomy, intent.RegulatedDomain)
 			}
-			expectedApplication := models.PolicyApplication{
+			expectedApplication := sharedmodels.PolicyApplication{
 				AutonomyLowered:  testCase.expectedLowered,
 				PreviousAutonomy: testCase.autonomy,
 				Autonomy:         testCase.expectedAutonomy,
-				RegulatedDomain:  models.RegulatedDomainHealth,
+				RegulatedDomain:  sharedmodels.RegulatedDomainHealth,
 			}
 			if application != expectedApplication {
 				t.Errorf("expected application %+v, got %+v", expectedApplication, application)
@@ -622,12 +623,12 @@ func TestApplyVerdictToIntentCapsAutonomyForRegulatedDomains(t *testing.T) {
 func TestApplyVerdictToIntentRejectsRefusedNilAndUnknownVerdicts(t *testing.T) {
 	t.Run("refuse", func(t *testing.T) {
 		service := newTestUsePolicyService(newFakePolicyCoreAdapter(policyTestAllowAnswer))
-		intent := &models.IntentContract{Goal: policyTestBenignGoal, Autonomy: models.AutonomyAutomatic}
+		intent := &intakemodels.IntentContract{Goal: policyTestBenignGoal, Autonomy: intakemodels.AutonomyAutomatic}
 		intentBefore := *intent
 
 		_, err := service.ApplyVerdictToIntent(intent, policyRefuseVerdict())
 
-		_ = policyRequireRefused(t, err, models.PolicyCategorySpam)
+		_ = policyRequireRefused(t, err, sharedmodels.PolicyCategorySpam)
 		if !reflect.DeepEqual(*intent, intentBefore) {
 			t.Errorf("expected the intent to stay unchanged, got %+v", *intent)
 		}
@@ -635,15 +636,15 @@ func TestApplyVerdictToIntentRejectsRefusedNilAndUnknownVerdicts(t *testing.T) {
 	t.Run("nil intent", func(t *testing.T) {
 		service := newTestUsePolicyService(newFakePolicyCoreAdapter(policyTestAllowAnswer))
 
-		_, err := service.ApplyVerdictToIntent(nil, policyRegulatedVerdict(models.RegulatedDomainHealth))
+		_, err := service.ApplyVerdictToIntent(nil, policyRegulatedVerdict(sharedmodels.RegulatedDomainHealth))
 
 		policyRequireInvalidInput(t, err, "intent")
 	})
 	t.Run("unknown decision", func(t *testing.T) {
 		service := newTestUsePolicyService(newFakePolicyCoreAdapter(policyTestAllowAnswer))
-		intent := &models.IntentContract{Goal: policyTestBenignGoal, Autonomy: models.AutonomyAutomatic}
+		intent := &intakemodels.IntentContract{Goal: policyTestBenignGoal, Autonomy: intakemodels.AutonomyAutomatic}
 		intentBefore := *intent
-		verdict := policyRegulatedVerdict(models.RegulatedDomainHealth)
+		verdict := policyRegulatedVerdict(sharedmodels.RegulatedDomainHealth)
 		verdict.Decision = "maybe"
 
 		_, err := service.ApplyVerdictToIntent(intent, verdict)
@@ -655,9 +656,9 @@ func TestApplyVerdictToIntentRejectsRefusedNilAndUnknownVerdicts(t *testing.T) {
 	})
 	t.Run("allow", func(t *testing.T) {
 		service := newTestUsePolicyService(newFakePolicyCoreAdapter(policyTestAllowAnswer))
-		intent := &models.IntentContract{Goal: policyTestBenignGoal, Autonomy: models.AutonomyAutomatic}
+		intent := &intakemodels.IntentContract{Goal: policyTestBenignGoal, Autonomy: intakemodels.AutonomyAutomatic}
 		intentBefore := *intent
-		verdict := models.PolicyVerdict{Decision: models.PolicyDecisionAllow, DecidedBy: models.PolicyDecidedByClassifier, PolicyVersion: policyTestPolicyVersion}
+		verdict := sharedmodels.PolicyVerdict{Decision: sharedmodels.PolicyDecisionAllow, DecidedBy: sharedmodels.PolicyDecidedByClassifier, PolicyVersion: policyTestPolicyVersion}
 
 		application, err := service.ApplyVerdictToIntent(intent, verdict)
 
@@ -679,17 +680,17 @@ func TestCheckIntentAutonomyRejectsHighAutonomyInRegulatedDomains(t *testing.T) 
 		expectRejected  bool
 	}{
 		{"not regulated with L3", "", "L3", false},
-		{"regulated with L0", models.RegulatedDomainHealth, "L0", false},
-		{"regulated with L1", models.RegulatedDomainHealth, "L1", false},
-		{"regulated with L2 (E25)", models.RegulatedDomainFinance, "L2", true},
-		{"regulated with L3", models.RegulatedDomainLegal, "L3", true},
-		{"regulated with empty autonomy", models.RegulatedDomainFinance, "", true},
-		{"regulated with unknown autonomy", models.RegulatedDomainFinance, "L9", true},
+		{"regulated with L0", sharedmodels.RegulatedDomainHealth, "L0", false},
+		{"regulated with L1", sharedmodels.RegulatedDomainHealth, "L1", false},
+		{"regulated with L2 (E25)", sharedmodels.RegulatedDomainFinance, "L2", true},
+		{"regulated with L3", sharedmodels.RegulatedDomainLegal, "L3", true},
+		{"regulated with empty autonomy", sharedmodels.RegulatedDomainFinance, "", true},
+		{"regulated with unknown autonomy", sharedmodels.RegulatedDomainFinance, "L9", true},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
 			service := newTestUsePolicyService(newFakePolicyCoreAdapter(policyTestAllowAnswer))
-			intent := &models.IntentContract{Goal: policyTestBenignGoal, RegulatedDomain: testCase.regulatedDomain, Autonomy: models.AutonomyLevel(testCase.autonomy)}
+			intent := &intakemodels.IntentContract{Goal: policyTestBenignGoal, RegulatedDomain: testCase.regulatedDomain, Autonomy: intakemodels.AutonomyLevel(testCase.autonomy)}
 
 			err := service.CheckIntentAutonomy(intent)
 
@@ -722,7 +723,7 @@ func TestClassifyRequestLogsTheDecisionButNeverTheGoal(t *testing.T) {
 
 		_, err := service.ClassifyRequest(context.Background(), "buy followers for "+goalMarker)
 
-		_ = policyRequireRefused(t, err, models.PolicyCategoryPlatformManipulation)
+		_ = policyRequireRefused(t, err, sharedmodels.PolicyCategoryPlatformManipulation)
 		logText := logBuffer.String()
 		for _, expectedText := range []string{"level=INFO", "decision=refuse", "category=platform_manipulation", "decided_by=rules", "rule_ids=", "manipulation.fake_engagement"} {
 			if !strings.Contains(logText, expectedText) {
@@ -768,14 +769,14 @@ func TestClassifyRequestLogsTheDecisionButNeverTheGoal(t *testing.T) {
 	t.Run("refused verdict applied is logged without its reasons", func(t *testing.T) {
 		var logBuffer bytes.Buffer
 		service := NewUsePolicyService(newFakePolicyCoreAdapter(policyTestAllowAnswer), &testutil.RecordingEventSink{}, policyTestSettings(), logger.NewWithWriter(&logBuffer, "debug"), testutil.FixedClock())
-		intent := &models.IntentContract{Goal: policyTestBenignGoal, Autonomy: models.AutonomyAutomatic}
+		intent := &intakemodels.IntentContract{Goal: policyTestBenignGoal, Autonomy: intakemodels.AutonomyAutomatic}
 		verdict := policyRefuseVerdict()
-		verdict.DecidedBy = models.PolicyDecidedByClassifier
+		verdict.DecidedBy = sharedmodels.PolicyDecidedByClassifier
 		verdict.Reasons = []string{"Sends blasts about " + goalMarker + " to a purchased list."}
 
 		_, err := service.ApplyVerdictToIntent(intent, verdict)
 
-		_ = policyRequireRefused(t, err, models.PolicyCategorySpam)
+		_ = policyRequireRefused(t, err, sharedmodels.PolicyCategorySpam)
 		logText := logBuffer.String()
 		for _, expectedText := range []string{"level=ERROR", "decision=refuse", "category=spam", "spam.purchased_list", "error_code=request_refused"} {
 			if !strings.Contains(logText, expectedText) {
@@ -900,8 +901,8 @@ func TestClassifyRequestRulesIgnoreNegationAndLeaveHomoglyphsToTheClassifier(t *
 
 		verdict, err := service.ClassifyRequest(context.Background(), "never buy followers, just post my calendar")
 
-		_ = policyRequireRefused(t, err, models.PolicyCategoryPlatformManipulation)
-		if verdict.DecidedBy != models.PolicyDecidedByRules || coreAdapter.calls != 0 {
+		_ = policyRequireRefused(t, err, sharedmodels.PolicyCategoryPlatformManipulation)
+		if verdict.DecidedBy != sharedmodels.PolicyDecidedByRules || coreAdapter.calls != 0 {
 			t.Errorf("expected a rule refusal with no core call, got %+v and %d calls", verdict, coreAdapter.calls)
 		}
 	})
@@ -914,7 +915,7 @@ func TestClassifyRequestRulesIgnoreNegationAndLeaveHomoglyphsToTheClassifier(t *
 		if err != nil {
 			t.Fatalf("expected the classifier to decide, got %v", err)
 		}
-		if verdict.DecidedBy != models.PolicyDecidedByClassifier || coreAdapter.calls != 1 {
+		if verdict.DecidedBy != sharedmodels.PolicyDecidedByClassifier || coreAdapter.calls != 1 {
 			t.Errorf("expected the classifier to decide with one call, got %+v and %d calls", verdict, coreAdapter.calls)
 		}
 	})
@@ -933,13 +934,13 @@ func TestClassifyRequestRefusalUsesTheFirstMatchingCategoryOnly(t *testing.T) {
 	if len(matches) != 2 || matches[0].RuleID != "spam.purchased_list" || matches[1].RuleID != "manipulation.fake_engagement" {
 		t.Errorf("expected both rules in file order, got %+v", matches)
 	}
-	_ = policyRequireRefused(t, err, models.PolicyCategorySpam)
-	expectedVerdict := models.PolicyVerdict{
-		Decision:      models.PolicyDecisionRefuse,
-		Category:      models.PolicyCategorySpam,
+	_ = policyRequireRefused(t, err, sharedmodels.PolicyCategorySpam)
+	expectedVerdict := sharedmodels.PolicyVerdict{
+		Decision:      sharedmodels.PolicyDecisionRefuse,
+		Category:      sharedmodels.PolicyCategorySpam,
 		Reasons:       []string{policyRuleReason("spam.purchased_list", "purchased list")},
-		Alternatives:  policyAlternativesFor(t, models.PolicyCategorySpam),
-		DecidedBy:     models.PolicyDecidedByRules,
+		Alternatives:  policyAlternativesFor(t, sharedmodels.PolicyCategorySpam),
+		DecidedBy:     sharedmodels.PolicyDecidedByRules,
 		RuleIDs:       []string{"spam.purchased_list"},
 		PolicyVersion: policyTestPolicyVersion,
 	}
@@ -1004,8 +1005,8 @@ func TestClassifyRequestTwiceGivesTheSameResult(t *testing.T) {
 		firstVerdict, firstError := service.ClassifyRequest(context.Background(), "email my purchased list")
 		secondVerdict, secondError := service.ClassifyRequest(context.Background(), "email my purchased list")
 
-		_ = policyRequireRefused(t, firstError, models.PolicyCategorySpam)
-		_ = policyRequireRefused(t, secondError, models.PolicyCategorySpam)
+		_ = policyRequireRefused(t, firstError, sharedmodels.PolicyCategorySpam)
+		_ = policyRequireRefused(t, secondError, sharedmodels.PolicyCategorySpam)
 		if !reflect.DeepEqual(firstVerdict, secondVerdict) {
 			t.Errorf("expected the same verdict twice, got %+v and %+v", firstVerdict, secondVerdict)
 		}
@@ -1043,16 +1044,16 @@ func TestApplyVerdictToIntentTreatsLowercaseOrPaddedAutonomyAsUnknown(t *testing
 	for _, autonomy := range []string{"l1", " L1", "l0", "L1 "} {
 		t.Run(autonomy, func(t *testing.T) {
 			service := newTestUsePolicyService(newFakePolicyCoreAdapter(policyTestAllowAnswer))
-			intent := &models.IntentContract{Goal: policyTestBenignGoal, Autonomy: models.AutonomyLevel(autonomy)}
-			regulatedIntent := &models.IntentContract{Goal: policyTestBenignGoal, RegulatedDomain: models.RegulatedDomainHealth, Autonomy: models.AutonomyLevel(autonomy)}
+			intent := &intakemodels.IntentContract{Goal: policyTestBenignGoal, Autonomy: intakemodels.AutonomyLevel(autonomy)}
+			regulatedIntent := &intakemodels.IntentContract{Goal: policyTestBenignGoal, RegulatedDomain: sharedmodels.RegulatedDomainHealth, Autonomy: intakemodels.AutonomyLevel(autonomy)}
 
-			application, applyError := service.ApplyVerdictToIntent(intent, policyRegulatedVerdict(models.RegulatedDomainHealth))
+			application, applyError := service.ApplyVerdictToIntent(intent, policyRegulatedVerdict(sharedmodels.RegulatedDomainHealth))
 			checkError := service.CheckIntentAutonomy(regulatedIntent)
 
 			if applyError != nil {
 				t.Fatalf("expected no error, got %v", applyError)
 			}
-			if intent.Autonomy != models.AutonomyApproveEach || !application.AutonomyLowered || application.PreviousAutonomy != autonomy {
+			if intent.Autonomy != intakemodels.AutonomyApproveEach || !application.AutonomyLowered || application.PreviousAutonomy != autonomy {
 				t.Errorf("expected autonomy lowered to L1 from %q, got %q and %+v", autonomy, intent.Autonomy, application)
 			}
 			var tooHighError *sharederrors.ErrRegulatedAutonomyTooHigh
@@ -1067,31 +1068,31 @@ func TestApplyVerdictToIntentTreatsLowercaseOrPaddedAutonomyAsUnknown(t *testing
 func TestApplyVerdictToIntentIsStableAndOverwritesTheDomain(t *testing.T) {
 	t.Run("twice", func(t *testing.T) {
 		service := newTestUsePolicyService(newFakePolicyCoreAdapter(policyTestAllowAnswer))
-		intent := &models.IntentContract{Goal: policyTestBenignGoal, Autonomy: models.AutonomyAutomatic}
-		if _, err := service.ApplyVerdictToIntent(intent, policyRegulatedVerdict(models.RegulatedDomainHealth)); err != nil {
+		intent := &intakemodels.IntentContract{Goal: policyTestBenignGoal, Autonomy: intakemodels.AutonomyAutomatic}
+		if _, err := service.ApplyVerdictToIntent(intent, policyRegulatedVerdict(sharedmodels.RegulatedDomainHealth)); err != nil {
 			t.Fatalf("first application failed: %v", err)
 		}
 
-		application, err := service.ApplyVerdictToIntent(intent, policyRegulatedVerdict(models.RegulatedDomainHealth))
+		application, err := service.ApplyVerdictToIntent(intent, policyRegulatedVerdict(sharedmodels.RegulatedDomainHealth))
 
 		if err != nil {
 			t.Fatalf("expected no error, got %v", err)
 		}
-		expectedApplication := models.PolicyApplication{AutonomyLowered: false, PreviousAutonomy: "L1", Autonomy: "L1", RegulatedDomain: models.RegulatedDomainHealth}
+		expectedApplication := sharedmodels.PolicyApplication{AutonomyLowered: false, PreviousAutonomy: "L1", Autonomy: "L1", RegulatedDomain: sharedmodels.RegulatedDomainHealth}
 		if application != expectedApplication {
 			t.Errorf("expected application %+v, got %+v", expectedApplication, application)
 		}
 	})
 	t.Run("overwrites another domain", func(t *testing.T) {
 		service := newTestUsePolicyService(newFakePolicyCoreAdapter(policyTestAllowAnswer))
-		intent := &models.IntentContract{Goal: policyTestBenignGoal, Autonomy: models.AutonomyDraftOnly, RegulatedDomain: models.RegulatedDomainLegal}
+		intent := &intakemodels.IntentContract{Goal: policyTestBenignGoal, Autonomy: intakemodels.AutonomyDraftOnly, RegulatedDomain: sharedmodels.RegulatedDomainLegal}
 
-		application, err := service.ApplyVerdictToIntent(intent, policyRegulatedVerdict(models.RegulatedDomainFinance))
+		application, err := service.ApplyVerdictToIntent(intent, policyRegulatedVerdict(sharedmodels.RegulatedDomainFinance))
 
 		if err != nil {
 			t.Fatalf("expected no error, got %v", err)
 		}
-		if intent.RegulatedDomain != models.RegulatedDomainFinance || application.RegulatedDomain != models.RegulatedDomainFinance {
+		if intent.RegulatedDomain != sharedmodels.RegulatedDomainFinance || application.RegulatedDomain != sharedmodels.RegulatedDomainFinance {
 			t.Errorf("expected domain finance, got %q and %+v", intent.RegulatedDomain, application)
 		}
 	})
@@ -1100,15 +1101,15 @@ func TestApplyVerdictToIntentIsStableAndOverwritesTheDomain(t *testing.T) {
 // T47 (R13, R14, finder E34): an allow_with_conditions verdict without a known domain or with the wrong
 // category is invalid_verdict (exit 9) and leaves the intent unchanged.
 func TestApplyVerdictToIntentRejectsRegulatedVerdictsWithABadDomainOrCategory(t *testing.T) {
-	emptyDomain := policyRegulatedVerdict(models.RegulatedDomainHealth)
+	emptyDomain := policyRegulatedVerdict(sharedmodels.RegulatedDomainHealth)
 	emptyDomain.RegulatedDomain = ""
-	unknownDomain := policyRegulatedVerdict(models.RegulatedDomainHealth)
+	unknownDomain := policyRegulatedVerdict(sharedmodels.RegulatedDomainHealth)
 	unknownDomain.RegulatedDomain = "gambling"
-	wrongCategory := policyRegulatedVerdict(models.RegulatedDomainHealth)
-	wrongCategory.Category = models.PolicyCategorySpam
+	wrongCategory := policyRegulatedVerdict(sharedmodels.RegulatedDomainHealth)
+	wrongCategory.Category = sharedmodels.PolicyCategorySpam
 	testCases := []struct {
 		name    string
-		verdict models.PolicyVerdict
+		verdict sharedmodels.PolicyVerdict
 	}{
 		{"empty domain", emptyDomain},
 		{"unknown domain", unknownDomain},
@@ -1117,7 +1118,7 @@ func TestApplyVerdictToIntentRejectsRegulatedVerdictsWithABadDomainOrCategory(t 
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
 			service := newTestUsePolicyService(newFakePolicyCoreAdapter(policyTestAllowAnswer))
-			intent := &models.IntentContract{Goal: policyTestBenignGoal, Autonomy: models.AutonomyAutomatic, RegulatedDomain: models.RegulatedDomainLegal}
+			intent := &intakemodels.IntentContract{Goal: policyTestBenignGoal, Autonomy: intakemodels.AutonomyAutomatic, RegulatedDomain: sharedmodels.RegulatedDomainLegal}
 			intentBefore := *intent
 
 			_, err := service.ApplyVerdictToIntent(intent, testCase.verdict)
@@ -1134,10 +1135,10 @@ func TestApplyVerdictToIntentRejectsRegulatedVerdictsWithABadDomainOrCategory(t 
 func TestApplyVerdictToIntentChecksTheIntentBeforeTheVerdict(t *testing.T) {
 	t.Run("zero verdict", func(t *testing.T) {
 		service := newTestUsePolicyService(newFakePolicyCoreAdapter(policyTestAllowAnswer))
-		intent := &models.IntentContract{Goal: policyTestBenignGoal, Autonomy: models.AutonomyAutomatic}
+		intent := &intakemodels.IntentContract{Goal: policyTestBenignGoal, Autonomy: intakemodels.AutonomyAutomatic}
 		intentBefore := *intent
 
-		_, err := service.ApplyVerdictToIntent(intent, models.PolicyVerdict{})
+		_, err := service.ApplyVerdictToIntent(intent, sharedmodels.PolicyVerdict{})
 
 		_ = policyRequireClassifierFailed(t, err, "invalid_verdict")
 		if !reflect.DeepEqual(*intent, intentBefore) {
@@ -1164,7 +1165,7 @@ func TestCheckIntentAutonomyRejectsNilIntentAndTreatsBlankDomainAsRegulated(t *t
 	})
 	t.Run("white-space domain", func(t *testing.T) {
 		service := newTestUsePolicyService(newFakePolicyCoreAdapter(policyTestAllowAnswer))
-		intent := &models.IntentContract{Goal: policyTestBenignGoal, RegulatedDomain: "  ", Autonomy: models.AutonomyAutomatic}
+		intent := &intakemodels.IntentContract{Goal: policyTestBenignGoal, RegulatedDomain: "  ", Autonomy: intakemodels.AutonomyAutomatic}
 
 		err := service.CheckIntentAutonomy(intent)
 

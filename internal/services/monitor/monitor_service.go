@@ -19,7 +19,9 @@ import (
 	"harness_cli/internal/apperrors/monitorerrors"
 	"harness_cli/internal/apperrors/verifyerrors"
 	"harness_cli/internal/assets"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/deploymodels"
+	"harness_cli/internal/models/intakemodels"
+	"harness_cli/internal/models/monitormodels"
 	"harness_cli/internal/repositories/deployrepositories"
 	"harness_cli/internal/repositories/intakerepositories"
 	"harness_cli/internal/repositories/monitorrepositories"
@@ -62,7 +64,7 @@ const (
 type MonitorService interface {
 	// CheckMonitors captures new run failures as regression fixtures, runs the five checks, writes alerts and
 	// returns the report. A tripped check returns the report together with ErrMonitorTripped (exit 6).
-	CheckMonitors(ctx context.Context) (models.MonitorReport, error)
+	CheckMonitors(ctx context.Context) (monitormodels.MonitorReport, error)
 }
 
 // MonitorDependencies are what the monitors read and write. None may be nil.
@@ -153,29 +155,29 @@ func NewMonitorService(dependencies MonitorDependencies, settings MonitorSetting
 
 // CheckMonitors runs `forge monitor`: it captures every new failed run as a regression fixture, runs the five
 // checks, writes one alert per new trip or failure, and returns the report.
-func (service *monitorService) CheckMonitors(ctx context.Context) (models.MonitorReport, error) {
+func (service *monitorService) CheckMonitors(ctx context.Context) (monitormodels.MonitorReport, error) {
 	// 1. Load the deployment and the intent. Without them there is nothing to monitor, and nothing is written.
 	deployment, err := service.loadDeployment()
 	if err != nil {
-		return models.MonitorReport{}, err
+		return monitormodels.MonitorReport{}, err
 	}
 	intent, err := service.loadIntent()
 	if err != nil {
-		return models.MonitorReport{}, err
+		return monitormodels.MonitorReport{}, err
 	}
 
 	// 2. Read the runs of this deployment: one per run id, oldest first.
 	runs, err := service.loadRunsSinceDeploy(deployment)
 	if err != nil {
-		return models.MonitorReport{}, err
+		return monitormodels.MonitorReport{}, err
 	}
 
 	// 3. Save a regression fixture for each new failed run, before any check or alert (R04). Each run's trace is
 	// read at most once per call and kept here, so the fixture, the cost sum and the drift sample see the same spans.
-	spansByRunID := map[string][]models.TraceSpan{}
+	spansByRunID := map[string][]deploymodels.TraceSpan{}
 	capture, err := service.captureRegressions(ctx, deployment, runs, spansByRunID)
 	if err != nil {
-		return models.MonitorReport{}, err
+		return monitormodels.MonitorReport{}, err
 	}
 
 	// 4. Run the five checks in report order. Only the drift check calls the judge.
@@ -183,9 +185,9 @@ func (service *monitorService) CheckMonitors(ctx context.Context) (models.Monito
 	finishedRuns := monitorFinishedRuns(runs)
 	driftCheck, err := service.judgeDrift(ctx, intent, finishedRuns, spansByRunID)
 	if err != nil {
-		return models.MonitorReport{}, err
+		return monitormodels.MonitorReport{}, err
 	}
-	checks := []models.MonitorCheck{
+	checks := []monitormodels.MonitorCheck{
 		CheckSuccessRate(finishedRuns, service.thresholds),
 		CheckLatency(finishedRuns, service.settings.RunTimeout, service.thresholds),
 		service.checkLLMCost(runs, intent, now, spansByRunID),
@@ -195,17 +197,17 @@ func (service *monitorService) CheckMonitors(ctx context.Context) (models.Monito
 
 	// 5. A cancel stops the call before any alert is written (R17).
 	if err := ctx.Err(); err != nil {
-		return models.MonitorReport{}, service.cancelled(err)
+		return monitormodels.MonitorReport{}, service.cancelled(err)
 	}
 
 	// 6. Write one alert per tripped check and per captured failed run; keys already in the log are skipped.
 	alertsWritten, err := service.writeAlerts(deployment, checks, capture.failures, now)
 	if err != nil {
-		return models.MonitorReport{}, err
+		return monitormodels.MonitorReport{}, err
 	}
 
 	// 7. Log the outcome and return the report, with ErrMonitorTripped when a check tripped (R16).
-	report := models.MonitorReport{
+	report := monitormodels.MonitorReport{
 		SpecHash:              deployment.SpecHash,
 		DeploymentStatus:      deployment.Status,
 		CheckedAt:             now,
@@ -220,7 +222,7 @@ func (service *monitorService) CheckMonitors(ctx context.Context) (models.Monito
 }
 
 // loadDeployment loads deploy/deployment.json and allows only a canary or live deployment (R01).
-func (service *monitorService) loadDeployment() (*models.Deployment, error) {
+func (service *monitorService) loadDeployment() (*deploymodels.Deployment, error) {
 	deployment, err := service.deploymentRepository.FindDeployment()
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, monitorerrors.NewErrNothingDeployed("")
@@ -235,7 +237,7 @@ func (service *monitorService) loadDeployment() (*models.Deployment, error) {
 }
 
 // loadIntent loads intent.yaml for the budget and the success criteria (R02).
-func (service *monitorService) loadIntent() (*models.IntentContract, error) {
+func (service *monitorService) loadIntent() (*intakemodels.IntentContract, error) {
 	intent, err := service.intentRepository.FindIntent()
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, monitorerrors.NewErrMonitorInputMissing(monitorIntentArtifact)
@@ -248,14 +250,14 @@ func (service *monitorService) loadIntent() (*models.IntentContract, error) {
 
 // loadRunsSinceDeploy reads the run index once, keeps the last line of each run id (file order), drops runs
 // that started before the deployment, and orders the rest by start time, then run id (R03, D10).
-func (service *monitorService) loadRunsSinceDeploy(deployment *models.Deployment) ([]models.RunIndexEntry, error) {
+func (service *monitorService) loadRunsSinceDeploy(deployment *deploymodels.Deployment) ([]deploymodels.RunIndexEntry, error) {
 	entries, err := service.runRepository.ListRunIndexEntries()
 	if err != nil {
 		return nil, service.loadFailed(monitorRunIndexArtifact, err)
 	}
 
 	positionByRunID := map[string]int{}
-	latestEntries := []models.RunIndexEntry{}
+	latestEntries := []deploymodels.RunIndexEntry{}
 	for _, entry := range entries {
 		position, seen := positionByRunID[entry.RunID]
 		if seen {
@@ -266,7 +268,7 @@ func (service *monitorService) loadRunsSinceDeploy(deployment *models.Deployment
 		latestEntries = append(latestEntries, entry)
 	}
 
-	runs := []models.RunIndexEntry{}
+	runs := []deploymodels.RunIndexEntry{}
 	for _, entry := range latestEntries {
 		if !entry.StartedAt.Before(deployment.DeployedAt) {
 			runs = append(runs, entry)
@@ -277,7 +279,7 @@ func (service *monitorService) loadRunsSinceDeploy(deployment *models.Deployment
 }
 
 // monitorRunStartsBefore orders runs by start time, then by run id when they started at the same time.
-func monitorRunStartsBefore(left models.RunIndexEntry, right models.RunIndexEntry) bool {
+func monitorRunStartsBefore(left deploymodels.RunIndexEntry, right deploymodels.RunIndexEntry) bool {
 	if !left.StartedAt.Equal(right.StartedAt) {
 		return left.StartedAt.Before(right.StartedAt)
 	}
@@ -293,19 +295,19 @@ type monitorCapture struct {
 
 // monitorCapturedFailure is one failed run and the path of its fixture.
 type monitorCapturedFailure struct {
-	entry       models.RunIndexEntry
+	entry       deploymodels.RunIndexEntry
 	fixturePath string
 }
 
 // captureRegressions saves a fixture for each failed run that has none yet, oldest first and at most
 // MaxFixturesPerCheck per call (R04, R06). An existing fixture is never rewritten. Any failure stops the call;
 // fixtures already saved stay.
-func (service *monitorService) captureRegressions(ctx context.Context, deployment *models.Deployment, runs []models.RunIndexEntry,
-	spansByRunID map[string][]models.TraceSpan) (monitorCapture, error) {
+func (service *monitorService) captureRegressions(ctx context.Context, deployment *deploymodels.Deployment, runs []deploymodels.RunIndexEntry,
+	spansByRunID map[string][]deploymodels.TraceSpan) (monitorCapture, error) {
 	capture := monitorCapture{newFixturePaths: []string{}, failures: []monitorCapturedFailure{}, notes: []string{}}
 	leftForNextCheck := 0
 	for _, run := range runs {
-		if run.Status != models.RunStatusFailed {
+		if run.Status != deploymodels.RunStatusFailed {
 			continue
 		}
 		fixtureExists, err := service.regressionFixtureExists(run.RunID)
@@ -347,8 +349,8 @@ func (service *monitorService) regressionFixtureExists(runID string) (bool, erro
 }
 
 // saveRegressionFixture reads the run's record and spans, builds the redacted fixture and saves it.
-func (service *monitorService) saveRegressionFixture(ctx context.Context, deployment *models.Deployment, run models.RunIndexEntry,
-	spansByRunID map[string][]models.TraceSpan) (string, error) {
+func (service *monitorService) saveRegressionFixture(ctx context.Context, deployment *deploymodels.Deployment, run deploymodels.RunIndexEntry,
+	spansByRunID map[string][]deploymodels.TraceSpan) (string, error) {
 	record, err := service.findRuntimeRunRecord(run.RunID)
 	if err != nil {
 		return "", err
@@ -372,7 +374,7 @@ func (service *monitorService) saveRegressionFixture(ctx context.Context, deploy
 
 // findRuntimeRunRecord loads runs/<id>/run.json. A missing record is nil, not an error: the fixture then uses
 // the deployment's spec hash (R05).
-func (service *monitorService) findRuntimeRunRecord(runID string) (*models.RuntimeRunRecord, error) {
+func (service *monitorService) findRuntimeRunRecord(runID string) (*deploymodels.RuntimeRunRecord, error) {
 	record, err := service.runRepository.FindRuntimeRunRecord(runID)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
@@ -385,7 +387,7 @@ func (service *monitorService) findRuntimeRunRecord(runID string) (*models.Runti
 
 // traceSpans returns the run's trace spans, reading runs/<id>/trace.jsonl only the first time in this call. A read
 // error is returned and not remembered; each caller decides what it means (exit 1, or an unknown check).
-func (service *monitorService) traceSpans(spansByRunID map[string][]models.TraceSpan, runID string) ([]models.TraceSpan, error) {
+func (service *monitorService) traceSpans(spansByRunID map[string][]deploymodels.TraceSpan, runID string) ([]deploymodels.TraceSpan, error) {
 	if spans, alreadyRead := spansByRunID[runID]; alreadyRead {
 		return spans, nil
 	}
@@ -400,10 +402,10 @@ func (service *monitorService) traceSpans(spansByRunID map[string][]models.Trace
 // BuildRegressionFixture turns a failed run into its fixture (R05): the final index entry, the runtime record's
 // version and spec hash (the deployment's hash when there is no record) and every trace span. Reasons and outputs
 // are redacted, and each output is cut to 16384 bytes.
-func BuildRegressionFixture(entry models.RunIndexEntry, record *models.RuntimeRunRecord, spans []models.TraceSpan,
-	deploymentSpecHash string, capturedAt time.Time, scanner shared.SecretScanner) *models.RegressionFixture {
-	fixture := &models.RegressionFixture{
-		SchemaVersion: models.CurrentRegressionFixtureSchemaVersion,
+func BuildRegressionFixture(entry deploymodels.RunIndexEntry, record *deploymodels.RuntimeRunRecord, spans []deploymodels.TraceSpan,
+	deploymentSpecHash string, capturedAt time.Time, scanner shared.SecretScanner) *monitormodels.RegressionFixture {
+	fixture := &monitormodels.RegressionFixture{
+		SchemaVersion: monitormodels.CurrentRegressionFixtureSchemaVersion,
 		RunID:         entry.RunID,
 		SpecHash:      deploymentSpecHash,
 		FailedNode:    entry.FailedNode,
@@ -411,7 +413,7 @@ func BuildRegressionFixture(entry models.RunIndexEntry, record *models.RuntimeRu
 		Reason:        shared.RedactText(entry.Reason, scanner),
 		StartedAt:     entry.StartedAt,
 		CapturedAt:    capturedAt,
-		Spans:         []models.RegressionSpan{},
+		Spans:         []monitormodels.RegressionSpan{},
 	}
 	if entry.FinishedAt != nil {
 		finishedAt := *entry.FinishedAt
@@ -424,7 +426,7 @@ func BuildRegressionFixture(entry models.RunIndexEntry, record *models.RuntimeRu
 		fixture.Version = record.Version
 	}
 	for _, span := range spans {
-		fixture.Spans = append(fixture.Spans, models.RegressionSpan{
+		fixture.Spans = append(fixture.Spans, monitormodels.RegressionSpan{
 			NodeID:     span.NodeID,
 			Status:     span.Status,
 			ErrorCode:  span.ErrorCode,
@@ -458,10 +460,10 @@ func TruncateUTF8(text string, maxBytes int) string {
 }
 
 // monitorFinishedRuns keeps the runs whose final status is succeeded or failed (R03).
-func monitorFinishedRuns(runs []models.RunIndexEntry) []models.RunIndexEntry {
-	finishedRuns := []models.RunIndexEntry{}
+func monitorFinishedRuns(runs []deploymodels.RunIndexEntry) []deploymodels.RunIndexEntry {
+	finishedRuns := []deploymodels.RunIndexEntry{}
 	for _, run := range runs {
-		if run.Status == models.RunStatusSucceeded || run.Status == models.RunStatusFailed {
+		if run.Status == deploymodels.RunStatusSucceeded || run.Status == deploymodels.RunStatusFailed {
 			finishedRuns = append(finishedRuns, run)
 		}
 	}
@@ -470,13 +472,13 @@ func monitorFinishedRuns(runs []models.RunIndexEntry) []models.RunIndexEntry {
 
 // checkLLMCost sums this month's LLM spend and compares it with the budget (R09). A span file that cannot be
 // read makes the check unknown, naming the run, and the other checks go on.
-func (service *monitorService) checkLLMCost(runs []models.RunIndexEntry, intent *models.IntentContract, now time.Time,
-	spansByRunID map[string][]models.TraceSpan) models.MonitorCheck {
+func (service *monitorService) checkLLMCost(runs []deploymodels.RunIndexEntry, intent *intakemodels.IntentContract, now time.Time,
+	spansByRunID map[string][]deploymodels.TraceSpan) monitormodels.MonitorCheck {
 	monthToDateUSD, unreadableRunID, err := service.monthToDateCost(runs, now, spansByRunID)
 	if err != nil {
 		// Start from the budget check so the threshold text is the same, then say why there is no value.
 		check := CheckLLMCost(0, intent.Budget.LLMUSDPerMonth, now, service.thresholds)
-		check.Status = models.MonitorStatusUnknown
+		check.Status = monitormodels.MonitorStatusUnknown
 		check.Value = ""
 		check.Message = fmt.Sprintf(monitorUnreadableTrace, unreadableRunID, err)
 		return check
@@ -486,7 +488,7 @@ func (service *monitorService) checkLLMCost(runs []models.RunIndexEntry, intent 
 
 // monthToDateCost sums cost_usd of every span of every run started in now's UTC month. The runs are already
 // the runs since the deployment. A cost that is negative, NaN or infinite is ignored (E14).
-func (service *monitorService) monthToDateCost(runs []models.RunIndexEntry, now time.Time, spansByRunID map[string][]models.TraceSpan) (float64, string, error) {
+func (service *monitorService) monthToDateCost(runs []deploymodels.RunIndexEntry, now time.Time, spansByRunID map[string][]deploymodels.TraceSpan) (float64, string, error) {
 	monthStart := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC)
 	totalUSD := 0.0
 	for _, run := range runs {
@@ -526,8 +528,8 @@ type monitorDriftJudgeMaterials struct {
 
 // judgeDrift re-scores recent production outputs with the judge and compares the pass rate with the verify
 // baseline (R11–R13). Every reason not to judge is an unknown check; only a cancel is an error.
-func (service *monitorService) judgeDrift(ctx context.Context, intent *models.IntentContract, finishedRuns []models.RunIndexEntry,
-	spansByRunID map[string][]models.TraceSpan) (models.MonitorCheck, error) {
+func (service *monitorService) judgeDrift(ctx context.Context, intent *intakemodels.IntentContract, finishedRuns []deploymodels.RunIndexEntry,
+	spansByRunID map[string][]deploymodels.TraceSpan) (monitormodels.MonitorCheck, error) {
 	baseline, source, unknownMessage := service.driftBaseline()
 	if unknownMessage != "" {
 		return monitorUnknownDriftCheck(source, unknownMessage, service.thresholds), nil
@@ -538,11 +540,11 @@ func (service *monitorService) judgeDrift(ctx context.Context, intent *models.In
 	}
 
 	if err := ctx.Err(); err != nil {
-		return models.MonitorCheck{}, service.cancelled(err)
+		return monitormodels.MonitorCheck{}, service.cancelled(err)
 	}
 	result, err := service.callDriftJudge(ctx, materials)
 	if err != nil && (ctx.Err() != nil || errors.Is(err, context.Canceled)) {
-		return models.MonitorCheck{}, service.cancelled(err)
+		return monitormodels.MonitorCheck{}, service.cancelled(err)
 	}
 	if err != nil {
 		return monitorUnknownDriftCheck(source, "the judge call failed: "+err.Error(), service.thresholds), nil //nolint:nilerr // a failed judge call becomes an unknown drift check
@@ -560,8 +562,8 @@ func (service *monitorService) judgeDrift(ctx context.Context, intent *models.In
 
 // collectDriftMaterials gathers the criteria and the samples the judge sees. It returns a message saying why
 // there is nothing to judge, or "" when there is.
-func (service *monitorService) collectDriftMaterials(intent *models.IntentContract, finishedRuns []models.RunIndexEntry,
-	spansByRunID map[string][]models.TraceSpan) (monitorDriftJudgeMaterials, string) {
+func (service *monitorService) collectDriftMaterials(intent *intakemodels.IntentContract, finishedRuns []deploymodels.RunIndexEntry,
+	spansByRunID map[string][]deploymodels.TraceSpan) (monitorDriftJudgeMaterials, string) {
 	criteria := monitorDriftCriteria(intent)
 	if len(criteria) == 0 {
 		return monitorDriftJudgeMaterials{}, monitorNoCriteriaMessage
@@ -595,7 +597,7 @@ func (service *monitorService) driftBaseline() (float64, string, string) {
 }
 
 // monitorUnknownDriftCheck is a judge_drift check that could not be scored.
-func monitorUnknownDriftCheck(source string, message string, thresholds MonitorThresholds) models.MonitorCheck {
+func monitorUnknownDriftCheck(source string, message string, thresholds MonitorThresholds) monitormodels.MonitorCheck {
 	check := CheckJudgeDrift(0, 0, 0, false, thresholds)
 	check.Source = source
 	check.Message = message
@@ -603,7 +605,7 @@ func monitorUnknownDriftCheck(source string, message string, thresholds MonitorT
 }
 
 // monitorDriftCriteria lists the intent's success criteria by id and text only.
-func monitorDriftCriteria(intent *models.IntentContract) []monitorDriftCriterion {
+func monitorDriftCriteria(intent *intakemodels.IntentContract) []monitorDriftCriterion {
 	criteria := []monitorDriftCriterion{}
 	for _, criterion := range intent.SuccessCriteria {
 		criteria = append(criteria, monitorDriftCriterion{ID: criterion.ID, Text: criterion.Text})
@@ -615,10 +617,10 @@ func monitorDriftCriteria(intent *models.IntentContract) []monitorDriftCriterion
 // redacted and cut (R12). A run with no spans or an empty last output is skipped, not replaced. A trace that
 // cannot be read stops the sampling and returns that run's id, so the check is unknown instead of judged on a
 // silently smaller sample (fail closed, like E15).
-func (service *monitorService) driftSamples(finishedRuns []models.RunIndexEntry, spansByRunID map[string][]models.TraceSpan) ([]monitorDriftSample, string, error) {
-	succeededRuns := []models.RunIndexEntry{}
+func (service *monitorService) driftSamples(finishedRuns []deploymodels.RunIndexEntry, spansByRunID map[string][]deploymodels.TraceSpan) ([]monitorDriftSample, string, error) {
+	succeededRuns := []deploymodels.RunIndexEntry{}
 	for _, run := range finishedRuns {
-		if run.Status == models.RunStatusSucceeded {
+		if run.Status == deploymodels.RunStatusSucceeded {
 			succeededRuns = append(succeededRuns, run)
 		}
 	}
@@ -695,7 +697,7 @@ func monitorCriterionIDs(criteria []monitorDriftCriterion) []string {
 
 // writeAlerts appends one alert per captured failed run and per tripped check, skipping every key already in
 // alerts.jsonl (R14, D08). It returns how many alerts it wrote.
-func (service *monitorService) writeAlerts(deployment *models.Deployment, checks []models.MonitorCheck, failures []monitorCapturedFailure, now time.Time) (int, error) {
+func (service *monitorService) writeAlerts(deployment *deploymodels.Deployment, checks []monitormodels.MonitorCheck, failures []monitorCapturedFailure, now time.Time) (int, error) {
 	existingAlerts, err := service.alertRepository.ListAlerts()
 	if err != nil {
 		return 0, service.loadFailed(monitorAlertsArtifact, err)
@@ -722,13 +724,13 @@ func (service *monitorService) writeAlerts(deployment *models.Deployment, checks
 
 // monitorNewAlerts builds the alerts this call wants: one run_failure per captured failed run (oldest first),
 // then one per tripped check, keyed by the UTC day of now.
-func monitorNewAlerts(deployment *models.Deployment, checks []models.MonitorCheck, failures []monitorCapturedFailure, now time.Time) []models.Alert {
-	alerts := []models.Alert{}
+func monitorNewAlerts(deployment *deploymodels.Deployment, checks []monitormodels.MonitorCheck, failures []monitorCapturedFailure, now time.Time) []monitormodels.Alert {
+	alerts := []monitormodels.Alert{}
 	for _, failure := range failures {
-		alerts = append(alerts, models.Alert{
-			SchemaVersion: models.CurrentAlertSchemaVersion,
-			Key:           models.AlertCheckRunFailure + ":" + failure.entry.RunID,
-			Check:         models.AlertCheckRunFailure,
+		alerts = append(alerts, monitormodels.Alert{
+			SchemaVersion: monitormodels.CurrentAlertSchemaVersion,
+			Key:           monitormodels.AlertCheckRunFailure + ":" + failure.entry.RunID,
+			Check:         monitormodels.AlertCheckRunFailure,
 			At:            now,
 			SpecHash:      deployment.SpecHash,
 			RunID:         failure.entry.RunID,
@@ -737,11 +739,11 @@ func monitorNewAlerts(deployment *models.Deployment, checks []models.MonitorChec
 		})
 	}
 	for _, check := range checks {
-		if check.Status != models.MonitorStatusTripped {
+		if check.Status != monitormodels.MonitorStatusTripped {
 			continue
 		}
-		alerts = append(alerts, models.Alert{
-			SchemaVersion: models.CurrentAlertSchemaVersion,
+		alerts = append(alerts, monitormodels.Alert{
+			SchemaVersion: monitormodels.CurrentAlertSchemaVersion,
 			Key:           check.Name + ":" + now.UTC().Format(monitorAlertKeyDateLayout),
 			Check:         check.Name,
 			At:            now,
@@ -756,7 +758,7 @@ func monitorNewAlerts(deployment *models.Deployment, checks []models.MonitorChec
 
 // monitorRunFailureMessage is "run <id> failed at <node>: <error code>". The free-text reason is left out on
 // purpose: it may hold production data, and the fixture keeps its redacted copy.
-func monitorRunFailureMessage(entry models.RunIndexEntry) string {
+func monitorRunFailureMessage(entry deploymodels.RunIndexEntry) string {
 	message := "run " + entry.RunID + " failed"
 	if entry.FailedNode != "" {
 		message += " at " + entry.FailedNode
@@ -769,14 +771,14 @@ func monitorRunFailureMessage(entry models.RunIndexEntry) string {
 
 // logReport logs one info line with every status, and a warning per tripped or unknown check. Only check
 // names, statuses and monitor messages are logged; never a run reason, an output text or a secret.
-func (service *monitorService) logReport(report models.MonitorReport) {
+func (service *monitorService) logReport(report monitormodels.MonitorReport) {
 	statusAttributes := []any{}
 	for _, check := range report.Checks {
 		statusAttributes = append(statusAttributes, check.Name, check.Status)
-		if check.Status == models.MonitorStatusTripped {
+		if check.Status == monitormodels.MonitorStatusTripped {
 			service.logger.Warn("monitor tripped", "check", check.Name, "value", check.Value, "threshold", check.Threshold)
 		}
-		if check.Status == models.MonitorStatusUnknown {
+		if check.Status == monitormodels.MonitorStatusUnknown {
 			service.logger.Warn("monitor unknown", "check", check.Name, "reason", check.Message)
 		}
 	}
@@ -785,10 +787,10 @@ func (service *monitorService) logReport(report models.MonitorReport) {
 }
 
 // monitorTrippedError is ErrMonitorTripped naming the tripped checks in check order, or nil (R16).
-func monitorTrippedError(checks []models.MonitorCheck) error {
+func monitorTrippedError(checks []monitormodels.MonitorCheck) error {
 	trippedChecks := []string{}
 	for _, check := range checks {
-		if check.Status == models.MonitorStatusTripped {
+		if check.Status == monitormodels.MonitorStatusTripped {
 			trippedChecks = append(trippedChecks, check.Name)
 		}
 	}

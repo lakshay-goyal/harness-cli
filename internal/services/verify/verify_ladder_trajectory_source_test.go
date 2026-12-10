@@ -11,7 +11,7 @@ import (
 
 	"harness_cli/internal/adapters"
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/repositories/designrepositories"
 	"harness_cli/internal/repositories/sharedrepositories"
 	"harness_cli/internal/services/design"
@@ -24,7 +24,7 @@ type verifyLadderTrajectoryRig struct {
 	forgeStore      *storage.MemoryFileStore
 	eventRepository sharedrepositories.EventRepository
 	specService     design.SpecService
-	spec            *models.WorkflowSpec
+	spec            *designmodels.WorkflowSpec
 	specHash        string
 	eventCount      int
 }
@@ -36,9 +36,9 @@ func newVerifyLadderTrajectoryRig(t *testing.T) *verifyLadderTrajectoryRig {
 	forgeStore := storage.NewMemoryFileStore()
 	specService := design.NewSpecService(designrepositories.NewSpecRepository(forgeStore), testutil.DiscardLogger())
 	spec := verifyLadderSpecWithNodes(
-		models.SpecNode{ID: "triage", Kind: models.NodeKindAgent},
-		models.SpecNode{ID: "tri", Kind: models.NodeKindAgent},
-		models.SpecNode{ID: "tri_age", Kind: models.NodeKindAgent},
+		designmodels.SpecNode{ID: "triage", Kind: designmodels.NodeKindAgent},
+		designmodels.SpecNode{ID: "tri", Kind: designmodels.NodeKindAgent},
+		designmodels.SpecNode{ID: "tri_age", Kind: designmodels.NodeKindAgent},
 	)
 	specHash, err := specService.SpecHash(spec)
 	if err != nil {

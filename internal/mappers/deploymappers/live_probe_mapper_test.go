@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"harness_cli/internal/dtos/deploydtos"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/deploymodels"
 )
 
 // liveProbeMapperRunID is the run id of the spec §4.4 example.
@@ -18,15 +18,15 @@ const liveProbeMapperRunID = "run-20261209T100000-0a1b2c"
 const liveProbeMapperRecordPath = "probes/" + liveProbeMapperRunID + ".json"
 
 // liveProbeMapperRecord is the §4.4 example record; its times are in Berlin time to prove the UTC output (finder E65).
-func liveProbeMapperRecord() *models.LiveProbeRecord {
+func liveProbeMapperRecord() *deploymodels.LiveProbeRecord {
 	berlin := time.FixedZone("CET", 60*60)
-	return &models.LiveProbeRecord{
-		SchemaVersion: 1, RunID: liveProbeMapperRunID, Trigger: models.LiveProbeTriggerDeploy, ProjectDirectory: ".",
+	return &deploymodels.LiveProbeRecord{
+		SchemaVersion: 1, RunID: liveProbeMapperRunID, Trigger: deploymodels.LiveProbeTriggerDeploy, ProjectDirectory: ".",
 		SpecHash: "9f2c41aa07be5d3e1c0b8a7f6e5d4c3b2a1908f7e6d5c4b3a29180f7e6d5c4b3", Version: "spec-9f2c41aa07be",
-		Status: models.LiveProbeStatusFailed,
-		Nodes: []models.LiveProbeNodeResult{
-			{NodeID: "next_post", Connector: "sheets", Operation: "read_rows", Status: models.LiveProbeNodeOK, LatencyMilliseconds: 412},
-			{NodeID: "fetch_mentions", Connector: "x", Operation: "list_mentions", Status: models.LiveProbeNodeScopeMissing, ErrorCode: "unauthorized", HTTPStatus: 403, LatencyMilliseconds: 98},
+		Status: deploymodels.LiveProbeStatusFailed,
+		Nodes: []deploymodels.LiveProbeNodeResult{
+			{NodeID: "next_post", Connector: "sheets", Operation: "read_rows", Status: deploymodels.LiveProbeNodeOK, LatencyMilliseconds: 412},
+			{NodeID: "fetch_mentions", Connector: "x", Operation: "list_mentions", Status: deploymodels.LiveProbeNodeScopeMissing, ErrorCode: "unauthorized", HTTPStatus: 403, LatencyMilliseconds: 98},
 		},
 		StartedAt:  time.Date(2026, 12, 9, 11, 0, 0, 0, berlin),
 		FinishedAt: time.Date(2026, 12, 9, 11, 0, 2, 0, berlin),
@@ -51,7 +51,7 @@ func TestLiveProbeMapperBuildsDTOs(t *testing.T) {
 		probeDTO := ToLiveProbeDTO(liveProbeMapperRecord(), liveProbeMapperRecordPath)
 
 		wantDTO := deploydtos.LiveProbeDTO{
-			RunID: liveProbeMapperRunID, Trigger: models.LiveProbeTriggerDeploy, Status: models.LiveProbeStatusFailed,
+			RunID: liveProbeMapperRunID, Trigger: deploymodels.LiveProbeTriggerDeploy, Status: deploymodels.LiveProbeStatusFailed,
 			SpecHash: "9f2c41aa07be5d3e1c0b8a7f6e5d4c3b2a1908f7e6d5c4b3a29180f7e6d5c4b3",
 			Nodes: []deploydtos.LiveProbeNodeDTO{
 				{NodeID: "next_post", Connector: "sheets", Operation: "read_rows", Status: "ok", LatencyMS: 412},
@@ -75,7 +75,7 @@ func TestLiveProbeMapperBuildsDTOs(t *testing.T) {
 
 	t.Run("no nodes prints an empty list", func(t *testing.T) {
 		record := liveProbeMapperRecord()
-		record.Status = models.LiveProbeStatusNoReadNodes
+		record.Status = deploymodels.LiveProbeStatusNoReadNodes
 		record.Nodes = nil
 
 		text := liveProbeMapperJSON(t, ToLiveProbeDTO(record, liveProbeMapperRecordPath))
@@ -89,15 +89,15 @@ func TestLiveProbeMapperBuildsDTOs(t *testing.T) {
 		record := liveProbeMapperRecord()
 
 		probeDTO := ToLiveProbeDTO(record, liveProbeMapperRecordPath)
-		record.Nodes[0].Status = models.LiveProbeNodeError
+		record.Nodes[0].Status = deploymodels.LiveProbeNodeError
 
-		if probeDTO.Nodes[0].Status != models.LiveProbeNodeOK {
+		if probeDTO.Nodes[0].Status != deploymodels.LiveProbeNodeOK {
 			t.Errorf("expected the DTO to keep its own copy, got %s", probeDTO.Nodes[0].Status)
 		}
 	})
 
 	t.Run("probed deployment without a deployment", func(t *testing.T) {
-		probed := &models.ProbedDeployment{Probe: liveProbeMapperRecord(), Deployment: nil}
+		probed := &deploymodels.ProbedDeployment{Probe: liveProbeMapperRecord(), Deployment: nil}
 
 		probedDTO := ToProbedDeploymentDTO(probed, liveProbeMapperRecordPath)
 
@@ -111,12 +111,12 @@ func TestLiveProbeMapperBuildsDTOs(t *testing.T) {
 	})
 
 	t.Run("probed deployment with a deployment uses S51's DTO", func(t *testing.T) {
-		deployment := &models.Deployment{
-			SchemaVersion: 1, Target: models.DeployTargetLocalCron, Scheduler: "crontab", EntryID: "forge-1a2b3c4d5e6f",
-			Status: models.DeploymentStatusCanary, CanaryRunsRequired: 3, RequiredSecrets: []string{"X_API_TOKEN"},
+		deployment := &deploymodels.Deployment{
+			SchemaVersion: 1, Target: deploymodels.DeployTargetLocalCron, Scheduler: "crontab", EntryID: "forge-1a2b3c4d5e6f",
+			Status: deploymodels.DeploymentStatusCanary, CanaryRunsRequired: 3, RequiredSecrets: []string{"X_API_TOKEN"},
 			DeployedAt: time.Date(2026, 12, 9, 10, 0, 3, 0, time.UTC),
 		}
-		probed := &models.ProbedDeployment{Probe: liveProbeMapperRecord(), Deployment: deployment}
+		probed := &deploymodels.ProbedDeployment{Probe: liveProbeMapperRecord(), Deployment: deployment}
 
 		probedDTO := ToProbedDeploymentDTO(probed, liveProbeMapperRecordPath)
 

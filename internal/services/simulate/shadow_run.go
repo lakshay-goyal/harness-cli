@@ -7,7 +7,9 @@ import (
 	"time"
 
 	"harness_cli/internal/apperrors/monitorerrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/monitormodels"
+	"harness_cli/internal/models/sharedmodels"
+	"harness_cli/internal/models/verifymodels"
 	"harness_cli/internal/repositories/simulaterepositories"
 	"harness_cli/internal/requests"
 )
@@ -39,7 +41,7 @@ type ShadowRunRequest struct {
 
 // ShadowRunService runs the candidate beside the live version and compares their effects.
 type ShadowRunService interface {
-	RunShadow(ctx context.Context, request ShadowRunRequest) (models.ShadowComparison, error)
+	RunShadow(ctx context.Context, request ShadowRunRequest) (monitormodels.ShadowComparison, error)
 }
 
 type shadowRunService struct {
@@ -53,27 +55,27 @@ func NewShadowRunService(logger *slog.Logger) ShadowRunService {
 
 // shadowSideOutcome is what one simulated side produced.
 type shadowSideOutcome struct {
-	status models.CheckStatus
+	status sharedmodels.CheckStatus
 	runID  string
-	ledger []models.LedgerEntry
+	ledger []verifymodels.LedgerEntry
 }
 
 // RunShadow simulates the live version and then the candidate on the same window and seed, and compares their
 // ledgers. The candidate must pass or warn and every difference must be on an expected node.
-func (service *shadowRunService) RunShadow(ctx context.Context, request ShadowRunRequest) (models.ShadowComparison, error) {
+func (service *shadowRunService) RunShadow(ctx context.Context, request ShadowRunRequest) (monitormodels.ShadowComparison, error) {
 	// 1. Simulate the live version; it must run and pass (or warn), or there is nothing to compare with.
 	baseline, err := simulateShadowSide(ctx, request.Baseline, shadowSideBaseline)
 	if err != nil {
-		return models.ShadowComparison{}, err
+		return monitormodels.ShadowComparison{}, err
 	}
 	if err := guardShadowBaselineUsable(baseline.status); err != nil {
-		return models.ShadowComparison{}, err
+		return monitormodels.ShadowComparison{}, err
 	}
 
 	// 2. Simulate the candidate the same way.
 	candidate, err := simulateShadowSide(ctx, request.Candidate, shadowSideCandidate)
 	if err != nil {
-		return models.ShadowComparison{}, err
+		return monitormodels.ShadowComparison{}, err
 	}
 
 	// 3. Compare the two ledgers by time, node, connector and operation.
@@ -100,7 +102,7 @@ func simulateShadowSide(ctx context.Context, side ShadowSide, sideName string) (
 	if err != nil {
 		return shadowSideOutcome{}, monitorerrors.NewErrShadowRunInfrastructure(sideName, err)
 	}
-	if layer.Status == models.CheckStatusErrorInfra {
+	if layer.Status == sharedmodels.CheckStatusErrorInfra {
 		return shadowSideOutcome{}, monitorerrors.NewErrShadowRunInfrastructure(sideName, nil)
 	}
 	outputs, err := side.SimulationRepository.FindOutputs(runID)
@@ -111,23 +113,23 @@ func simulateShadowSide(ctx context.Context, side ShadowSide, sideName string) (
 }
 
 // guardShadowBaselineUsable refuses a live simulation that did not pass or warn (fail, unknown or skipped).
-func guardShadowBaselineUsable(status models.CheckStatus) error {
-	if status == models.CheckStatusPass || status == models.CheckStatusWarn {
+func guardShadowBaselineUsable(status sharedmodels.CheckStatus) error {
+	if status == sharedmodels.CheckStatusPass || status == sharedmodels.CheckStatusWarn {
 		return nil
 	}
 	return monitorerrors.NewErrShadowBaselineUnusable(string(status))
 }
 
 // buildShadowComparison counts the differences, keeps the first 50 and decides whether the shadow passed.
-func buildShadowComparison(baseline shadowSideOutcome, candidate shadowSideOutcome, differences []models.ShadowDifference) models.ShadowComparison {
-	comparison := models.ShadowComparison{
+func buildShadowComparison(baseline shadowSideOutcome, candidate shadowSideOutcome, differences []monitormodels.ShadowDifference) monitormodels.ShadowComparison {
+	comparison := monitormodels.ShadowComparison{
 		BaselineRunID:    baseline.runID,
 		CandidateRunID:   candidate.runID,
 		BaselineStatus:   string(baseline.status),
 		CandidateStatus:  string(candidate.status),
 		BaselineEffects:  len(baseline.ledger),
 		CandidateEffects: len(candidate.ledger),
-		Differences:      []models.ShadowDifference{},
+		Differences:      []monitormodels.ShadowDifference{},
 	}
 	for _, difference := range differences {
 		if difference.Expected {
@@ -139,7 +141,7 @@ func buildShadowComparison(baseline shadowSideOutcome, candidate shadowSideOutco
 			comparison.Differences = append(comparison.Differences, difference)
 		}
 	}
-	candidatePassed := candidate.status == models.CheckStatusPass || candidate.status == models.CheckStatusWarn
+	candidatePassed := candidate.status == sharedmodels.CheckStatusPass || candidate.status == sharedmodels.CheckStatusWarn
 	comparison.Passed = candidatePassed && comparison.UnexpectedDifferences == 0
 	return comparison
 }
@@ -155,7 +157,7 @@ type shadowLedgerKey struct {
 // CompareShadowLedgers counts the writes of each ledger by (time in UTC, node, connector, operation) and returns one
 // difference per key whose counts differ, marked expected when its node is in expectedNodeIDs, sorted by time, node,
 // connector and operation.
-func CompareShadowLedgers(baseline []models.LedgerEntry, candidate []models.LedgerEntry, expectedNodeIDs []string) []models.ShadowDifference {
+func CompareShadowLedgers(baseline []verifymodels.LedgerEntry, candidate []verifymodels.LedgerEntry, expectedNodeIDs []string) []monitormodels.ShadowDifference {
 	baselineCounts := countShadowLedger(baseline)
 	candidateCounts := countShadowLedger(candidate)
 	expected := map[string]bool{}
@@ -163,12 +165,12 @@ func CompareShadowLedgers(baseline []models.LedgerEntry, candidate []models.Ledg
 		expected[nodeID] = true
 	}
 
-	var differences []models.ShadowDifference
+	var differences []monitormodels.ShadowDifference
 	for key := range unionShadowKeys(baselineCounts, candidateCounts) {
 		if baselineCounts[key] == candidateCounts[key] {
 			continue
 		}
-		differences = append(differences, models.ShadowDifference{
+		differences = append(differences, monitormodels.ShadowDifference{
 			At:             time.Unix(0, key.atUnixNano).UTC(),
 			NodeID:         key.nodeID,
 			Connector:      key.connector,
@@ -183,7 +185,7 @@ func CompareShadowLedgers(baseline []models.LedgerEntry, candidate []models.Ledg
 }
 
 // countShadowLedger counts the writes of one ledger by key.
-func countShadowLedger(ledger []models.LedgerEntry) map[shadowLedgerKey]int {
+func countShadowLedger(ledger []verifymodels.LedgerEntry) map[shadowLedgerKey]int {
 	counts := map[shadowLedgerKey]int{}
 	for _, entry := range ledger {
 		key := shadowLedgerKey{atUnixNano: entry.At.UnixNano(), nodeID: entry.NodeID, connector: entry.Connector, operation: entry.Operation}
@@ -205,7 +207,7 @@ func unionShadowKeys(first map[shadowLedgerKey]int, second map[shadowLedgerKey]i
 }
 
 // sortShadowDifferences orders differences by time, then node, then connector, then operation.
-func sortShadowDifferences(differences []models.ShadowDifference) {
+func sortShadowDifferences(differences []monitormodels.ShadowDifference) {
 	sort.Slice(differences, func(left int, right int) bool {
 		first, second := differences[left], differences[right]
 		if !first.At.Equal(second.At) {

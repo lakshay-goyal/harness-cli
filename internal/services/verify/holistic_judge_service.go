@@ -24,7 +24,10 @@ import (
 	"harness_cli/internal/apperrors/simulateerrors"
 	"harness_cli/internal/apperrors/verifyerrors"
 	"harness_cli/internal/assets"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/intakemodels"
+	"harness_cli/internal/models/researchmodels"
+	"harness_cli/internal/models/sharedmodels"
+	"harness_cli/internal/models/verifymodels"
 	"harness_cli/internal/repositories/researchrepositories"
 	"harness_cli/internal/repositories/simulaterepositories"
 	"harness_cli/internal/repositories/verifyrepositories"
@@ -83,14 +86,14 @@ const (
 // HolisticJudgeService runs the L4 holistic judge on one completed simulation (PRD §10.4).
 type HolisticJudgeService interface {
 	// JudgeWorkflow returns only the L4 layer part of JudgeSimulation.
-	JudgeWorkflow(ctx context.Context, simulationRunID string) (models.LayerResult, error)
+	JudgeWorkflow(ctx context.Context, simulationRunID string) (verifymodels.LayerResult, error)
 	// JudgeSimulation judges one simulation run and returns the layer part plus what the report needs.
 	JudgeSimulation(ctx context.Context, simulationRunID string) (HolisticJudgeOutcome, error)
 }
 
 // HolisticJudgeOutcome is the judge's L4 layer part plus what the report needs about the judge.
 type HolisticJudgeOutcome struct {
-	Layer       models.LayerResult // Status, Criteria, Notes, JudgeHumanAgreement
+	Layer       verifymodels.LayerResult // Status, Criteria, Notes, JudgeHumanAgreement
 	FellBack    bool
 	ModelFamily string // adapters.ModelFamilyOpenAI | ModelFamilyAnthropic | "" when the judge never answered
 	Attempts    int
@@ -119,7 +122,7 @@ type HolisticVerdict struct {
 // HolisticCriterionVerdict is the judge's answer for one success criterion.
 type HolisticCriterionVerdict struct {
 	ID        string
-	Status    models.CheckStatus
+	Status    sharedmodels.CheckStatus
 	Evidence  string
 	OutputIDs []string
 }
@@ -173,7 +176,7 @@ func NewHolisticJudgeService(
 }
 
 // JudgeWorkflow returns JudgeSimulation's layer and the same error (R20).
-func (service *holisticJudgeService) JudgeWorkflow(ctx context.Context, simulationRunID string) (models.LayerResult, error) {
+func (service *holisticJudgeService) JudgeWorkflow(ctx context.Context, simulationRunID string) (verifymodels.LayerResult, error) {
 	outcome, err := service.JudgeSimulation(ctx, simulationRunID)
 	return outcome.Layer, err
 }
@@ -232,9 +235,9 @@ func (service *holisticJudgeService) JudgeSimulation(ctx context.Context, simula
 // judgeInputs is everything loaded for one judge run.
 type judgeInputs struct {
 	simulationRunID     string
-	intent              *models.IntentContract
-	gapList             *models.GapList // nil when research/gaps.json is missing
-	simulation          *models.SimulationOutputs
+	intent              *intakemodels.IntentContract
+	gapList             *researchmodels.GapList // nil when research/gaps.json is missing
+	simulation          *verifymodels.SimulationOutputs
 	selectedLedgerLines []int // the 1-based ledger lines shown to the judge (R08)
 }
 
@@ -257,7 +260,7 @@ func (service *holisticJudgeService) loadJudgeInputs(simulationRunID string) (ju
 
 // findHolisticGapList loads research/gaps.json. A missing file is nil (no adopted gaps); a corrupt or newer
 // file comes back unchanged; any other read error becomes ErrLoadingResearch (R05, R06).
-func (service *holisticJudgeService) findHolisticGapList() (*models.GapList, error) {
+func (service *holisticJudgeService) findHolisticGapList() (*researchmodels.GapList, error) {
 	gapList, err := service.researchRepository.FindGaps()
 	if err == nil {
 		return gapList, nil
@@ -274,13 +277,13 @@ func (service *holisticJudgeService) findHolisticGapList() (*models.GapList, err
 }
 
 // findHolisticSimulationOutputs reads the simulation through S44's reader (R05, R06, D13).
-func (service *holisticJudgeService) findHolisticSimulationOutputs(simulationRunID string) (*models.SimulationOutputs, error) {
+func (service *holisticJudgeService) findHolisticSimulationOutputs(simulationRunID string) (*verifymodels.SimulationOutputs, error) {
 	simulation, err := service.simulationOutputReader.FindOutputs(simulationRunID)
 	if err == nil {
 		return simulation, nil
 	}
 	if errors.Is(err, fs.ErrNotExist) {
-		summaryPath := holisticSimulationFilePath(simulationRunID, models.SimulationSummaryFileName)
+		summaryPath := holisticSimulationFilePath(simulationRunID, verifymodels.SimulationSummaryFileName)
 		return nil, verifyerrors.NewErrSimulationOutputNotFound(simulationRunID, summaryPath)
 	}
 	var unreadableError *simulateerrors.ErrSimulationOutputUnreadable
@@ -294,7 +297,7 @@ func (service *holisticJudgeService) findHolisticSimulationOutputs(simulationRun
 
 // finishWithoutCriteria is the R03 outcome: unknown, one note, no judge call and no record.
 func (service *holisticJudgeService) finishWithoutCriteria(simulationRunID string) HolisticJudgeOutcome {
-	layer := models.LayerResult{Status: models.CheckStatusUnknown, Notes: []string{holisticNoCriteriaLayerNote}}
+	layer := verifymodels.LayerResult{Status: sharedmodels.CheckStatusUnknown, Notes: []string{holisticNoCriteriaLayerNote}}
 	service.logger.Info("holistic judge finished", "simulation_run_id", simulationRunID, "judge_run_id", "",
 		"status", layer.Status, "attempts", 0, "fell_back", false, "model_family", "")
 	return HolisticJudgeOutcome{Layer: layer}
@@ -346,7 +349,7 @@ func newHolisticJudgeRunID(now time.Time) (string, error) {
 }
 
 // holisticCriterionIDs lists the intent's success criterion ids in intent order.
-func holisticCriterionIDs(intent *models.IntentContract) []string {
+func holisticCriterionIDs(intent *intakemodels.IntentContract) []string {
 	criterionIDs := []string{}
 	for _, criterion := range intent.SuccessCriteria {
 		criterionIDs = append(criterionIDs, criterion.ID)
@@ -471,21 +474,21 @@ func buildHolisticOutcome(judgeRun holisticJudgeRun, inputs judgeInputs, humanLa
 }
 
 // holisticVerdictLayer maps a valid verdict to the L4 layer part (R16–R18).
-func holisticVerdictLayer(judgeRun holisticJudgeRun, inputs judgeInputs, agreement holisticAgreementRecord) models.LayerResult {
-	criteria := []models.CriterionResult{}
-	statuses := []models.CheckStatus{}
+func holisticVerdictLayer(judgeRun holisticJudgeRun, inputs judgeInputs, agreement holisticAgreementRecord) verifymodels.LayerResult {
+	criteria := []verifymodels.CriterionResult{}
+	statuses := []sharedmodels.CheckStatus{}
 	for _, criterion := range judgeRun.verdict.Criteria {
-		criterionResult := models.CriterionResult{ID: criterion.ID, Status: criterion.Status}
-		if criterion.Status != models.CheckStatusPass {
+		criterionResult := verifymodels.CriterionResult{ID: criterion.ID, Status: criterion.Status}
+		if criterion.Status != sharedmodels.CheckStatusPass {
 			criterionResult.Note = holisticShortenText(criterion.Evidence, maxCriterionNoteRunes)
 		}
 		criteria = append(criteria, criterionResult)
 		statuses = append(statuses, criterion.Status)
 	}
 	if len(judgeRun.verdict.Risks) > 0 {
-		statuses = append(statuses, models.CheckStatusWarn)
+		statuses = append(statuses, sharedmodels.CheckStatusWarn)
 	}
-	return models.LayerResult{
+	return verifymodels.LayerResult{
 		Status:              shared.CombineCheckStatuses(statuses),
 		Criteria:            criteria,
 		Notes:               holisticLayerNotes(judgeRun, inputs, agreement),
@@ -516,14 +519,14 @@ func holisticLayerNotes(judgeRun holisticJudgeRun, inputs judgeInputs, agreement
 }
 
 // holisticErrorInfraLayer is the R14 layer: every status error_infra, with the last error in every note.
-func holisticErrorInfraLayer(intent *models.IntentContract, attempts int, lastProblem error) models.LayerResult {
+func holisticErrorInfraLayer(intent *intakemodels.IntentContract, attempts int, lastProblem error) verifymodels.LayerResult {
 	detail := holisticShortenText(holisticErrorText(lastProblem), maxInfraDetailRunes)
-	criteria := []models.CriterionResult{}
+	criteria := []verifymodels.CriterionResult{}
 	for _, criterion := range intent.SuccessCriteria {
-		criteria = append(criteria, models.CriterionResult{ID: criterion.ID, Status: models.CheckStatusErrorInfra, Note: holisticInfraCriterionPrefix + detail})
+		criteria = append(criteria, verifymodels.CriterionResult{ID: criterion.ID, Status: sharedmodels.CheckStatusErrorInfra, Note: holisticInfraCriterionPrefix + detail})
 	}
-	return models.LayerResult{
-		Status:   models.CheckStatusErrorInfra,
+	return verifymodels.LayerResult{
+		Status:   sharedmodels.CheckStatusErrorInfra,
 		Criteria: criteria,
 		Notes:    []string{fmt.Sprintf("holistic judge: error_infra after %d attempt(s): %s", attempts, detail)},
 	}
@@ -692,7 +695,7 @@ func holisticJudgeRecordPath(simulationRunID string) string {
 
 // holisticSimulationFilePath is sim/<run id>/<file>, as shown in error messages; an empty file name gives the folder.
 func holisticSimulationFilePath(simulationRunID string, fileName string) string {
-	return models.SimulationDirectory + "/" + simulationRunID + "/" + fileName
+	return verifymodels.SimulationDirectory + "/" + simulationRunID + "/" + fileName
 }
 
 // holisticSHA256Hex is the lowercase hex SHA-256 of data.
@@ -731,10 +734,10 @@ type judgeMaterials struct {
 
 // judgedIntent is the part of the Intent Contract the judge sees.
 type judgedIntent struct {
-	Goal            string               `json:"goal"`
-	Autonomy        models.AutonomyLevel `json:"autonomy"`
-	Constraints     []string             `json:"constraints"`
-	SuccessCriteria []judgedCriterion    `json:"success_criteria"`
+	Goal            string                     `json:"goal"`
+	Autonomy        intakemodels.AutonomyLevel `json:"autonomy"`
+	Constraints     []string                   `json:"constraints"`
+	SuccessCriteria []judgedCriterion          `json:"success_criteria"`
 }
 
 // judgedCriterion is one success criterion; the rubric reference is sent as written (Q02).
@@ -755,21 +758,21 @@ type judgedGap struct {
 
 // judgedSimulation is the simulation part of the materials.
 type judgedSimulation struct {
-	Summary           judgedSummary            `json:"summary"`
-	LedgerTotal       int                      `json:"ledger_total"`
-	LedgerShown       int                      `json:"ledger_shown"`
-	Outputs           []any                    `json:"outputs"`
-	Failures          []judgedFailure          `json:"failures"`
-	TranscriptTotal   int                      `json:"transcript_total"`
-	TranscriptExcerpt []models.TranscriptEvent `json:"transcript_excerpt"`
+	Summary           judgedSummary                  `json:"summary"`
+	LedgerTotal       int                            `json:"ledger_total"`
+	LedgerShown       int                            `json:"ledger_shown"`
+	Outputs           []any                          `json:"outputs"`
+	Failures          []judgedFailure                `json:"failures"`
+	TranscriptTotal   int                            `json:"transcript_total"`
+	TranscriptExcerpt []verifymodels.TranscriptEvent `json:"transcript_excerpt"`
 }
 
 // judgedSummary keeps only status, window, fires and restarts of summary.json.
 type judgedSummary struct {
-	Status   string                      `json:"status"`
-	Window   string                      `json:"window"`
-	Fires    models.SimulationFireCounts `json:"fires"`
-	Restarts int                         `json:"restarts"`
+	Status   string                            `json:"status"`
+	Window   string                            `json:"window"`
+	Fires    verifymodels.SimulationFireCounts `json:"fires"`
+	Restarts int                               `json:"restarts"`
 }
 
 // judgedFailure is one failed fire, shown as output failure:<fire_run_id>.
@@ -781,8 +784,8 @@ type judgedFailure struct {
 
 // judgedLedgerEntry is one ledger output shown whole.
 type judgedLedgerEntry struct {
-	OutputID string             `json:"output_id"`
-	Entry    models.LedgerEntry `json:"entry"`
+	OutputID string                   `json:"output_id"`
+	Entry    verifymodels.LedgerEntry `json:"entry"`
 }
 
 // judgedTruncatedLedgerEntry is one ledger output too large to show whole (R09).
@@ -822,7 +825,7 @@ func buildJudgeMaterials(inputs judgeInputs) ([]byte, error) {
 }
 
 // judgedIntentOf copies the goal, autonomy, constraints and success criteria of the intent.
-func judgedIntentOf(intent *models.IntentContract) judgedIntent {
+func judgedIntentOf(intent *intakemodels.IntentContract) judgedIntent {
 	constraints := []string{}
 	constraints = append(constraints, intent.Constraints...)
 	criteria := []judgedCriterion{}
@@ -833,13 +836,13 @@ func judgedIntentOf(intent *models.IntentContract) judgedIntent {
 }
 
 // adoptedGaps keeps only the gaps the user adopted; no gap list gives none.
-func adoptedGaps(gapList *models.GapList) []judgedGap {
+func adoptedGaps(gapList *researchmodels.GapList) []judgedGap {
 	gaps := []judgedGap{}
 	if gapList == nil {
 		return gaps
 	}
 	for _, gap := range gapList.Gaps {
-		if gap.Decision == models.GapDecisionAdopted {
+		if gap.Decision == researchmodels.GapDecisionAdopted {
 			gaps = append(gaps, judgedGap{ID: gap.ID, Severity: gap.Severity, RequestSays: gap.RequestSays, PracticeSays: gap.PracticeSays})
 		}
 	}
@@ -847,7 +850,7 @@ func adoptedGaps(gapList *models.GapList) []judgedGap {
 }
 
 // judgedLedgerOutputs turns the selected 1-based lines into outputs; ledger:<n> is Ledger[n-1] (D13).
-func judgedLedgerOutputs(ledger []models.LedgerEntry, selectedLines []int) ([]any, error) {
+func judgedLedgerOutputs(ledger []verifymodels.LedgerEntry, selectedLines []int) ([]any, error) {
 	outputs := []any{}
 	for _, line := range selectedLines {
 		output, err := ledgerOutput(line, ledger[line-1])
@@ -860,7 +863,7 @@ func judgedLedgerOutputs(ledger []models.LedgerEntry, selectedLines []int) ([]an
 }
 
 // judgedSimulationFailures keeps the first maxJudgedFailures failures, each as output failure:<fire_run_id>.
-func judgedSimulationFailures(failures []models.SimulationFailure) []judgedFailure {
+func judgedSimulationFailures(failures []verifymodels.SimulationFailure) []judgedFailure {
 	judged := []judgedFailure{}
 	for _, failure := range failures {
 		if len(judged) == maxJudgedFailures {
@@ -908,7 +911,7 @@ func sortedHolisticLines(chosen map[int]bool) []int {
 
 // ledgerOutput is one ledger entry as the judge sees it: whole when its JSON is at most maxJudgedEntryBytes
 // bytes, otherwise a truncated form whose prefix ends on a whole UTF-8 character (R09).
-func ledgerOutput(line int, entry models.LedgerEntry) (any, error) {
+func ledgerOutput(line int, entry verifymodels.LedgerEntry) (any, error) {
 	outputID := holisticLedgerOutputPrefix + strconv.Itoa(line)
 	entryJSON, err := encodeHolisticJSON(entry, "")
 	if err != nil {
@@ -934,12 +937,12 @@ const (
 
 // transcriptExcerpt keeps, in seq order, the first maxTranscriptExcerptEvents faults, kills, restarts,
 // approvals and failed fires. It also returns how many events the transcript has in all.
-func transcriptExcerpt(events []models.TranscriptEvent) ([]models.TranscriptEvent, int) {
-	eventsBySeq := append([]models.TranscriptEvent{}, events...)
+func transcriptExcerpt(events []verifymodels.TranscriptEvent) ([]verifymodels.TranscriptEvent, int) {
+	eventsBySeq := append([]verifymodels.TranscriptEvent{}, events...)
 	sort.SliceStable(eventsBySeq, func(first int, second int) bool {
 		return eventsBySeq[first].Seq < eventsBySeq[second].Seq
 	})
-	excerpt := []models.TranscriptEvent{}
+	excerpt := []verifymodels.TranscriptEvent{}
 	for _, event := range eventsBySeq {
 		if len(excerpt) == maxTranscriptExcerptEvents {
 			break
@@ -952,16 +955,16 @@ func transcriptExcerpt(events []models.TranscriptEvent) ([]models.TranscriptEven
 }
 
 // isHolisticExcerptEvent reports whether the judge should see this transcript event.
-func isHolisticExcerptEvent(event models.TranscriptEvent) bool {
+func isHolisticExcerptEvent(event verifymodels.TranscriptEvent) bool {
 	switch event.Type {
 	case holisticFaultInjectedEvent, holisticProcessKilledEvent, holisticProcessRestartedEvent, holisticApprovalDecidedEvent:
 		return true
-	case models.TranscriptFireFinished:
-		var fireData models.FireFinishedData
+	case verifymodels.TranscriptFireFinished:
+		var fireData verifymodels.FireFinishedData
 		if err := json.Unmarshal(event.Data, &fireData); err != nil {
 			return false
 		}
-		return fireData.Status == models.FireStatusFailed
+		return fireData.Status == verifymodels.FireStatusFailed
 	}
 	return false
 }

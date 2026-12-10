@@ -5,17 +5,17 @@ import (
 	"testing"
 	"time"
 
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/monitormodels"
 )
 
 // postRunMapperNotification is a notification with the given message and channel.
-func postRunMapperNotification(channel string, message string) models.Notification {
-	return models.Notification{
-		SchemaVersion: models.CurrentNotificationSchemaVersion,
+func postRunMapperNotification(channel string, message string) monitormodels.Notification {
+	return monitormodels.Notification{
+		SchemaVersion: monitormodels.CurrentNotificationSchemaVersion,
 		Key:           "auth_error:run-a-01",
-		Event:         models.NotificationEventAuthError,
+		Event:         monitormodels.NotificationEventAuthError,
 		Channel:       channel,
-		Delivery:      models.NotificationDeliveryLocalFile,
+		Delivery:      monitormodels.NotificationDeliveryLocalFile,
 		RunID:         "run-a-01",
 		SpecHash:      "9f2c41aa07be5d3e1c0b8a7f6e5d4c3b2a1908f7e6d5c4b3a29180f7e6d5c4b3",
 		At:            time.Date(2026, 12, 9, 3, 5, 0, 0, time.UTC),
@@ -32,7 +32,7 @@ func TestToNotificationDTOsMapsFieldsAndCleansText(t *testing.T) {
 		second.Key = "auth_error:run-b-02"
 		second.At = time.Date(2026, 12, 9, 4, 5, 0, 0, time.FixedZone("UTC+2", 2*60*60))
 
-		notificationDTOs := ToNotificationDTOs([]models.Notification{first, second})
+		notificationDTOs := ToNotificationDTOs([]monitormodels.Notification{first, second})
 
 		if len(notificationDTOs) != 2 {
 			t.Fatalf("expected 2 DTOs, got %d", len(notificationDTOs))
@@ -55,7 +55,7 @@ func TestToNotificationDTOsMapsFieldsAndCleansText(t *testing.T) {
 		withoutRunID := postRunMapperNotification("email", "m")
 		withoutRunID.RunID = ""
 
-		notificationDTOs := ToNotificationDTOs([]models.Notification{withRunID, withoutRunID})
+		notificationDTOs := ToNotificationDTOs([]monitormodels.Notification{withRunID, withoutRunID})
 
 		firstKeys := deployMapperJSONKeys(t, notificationDTOs[0])
 		secondKeys := deployMapperJSONKeys(t, notificationDTOs[1])
@@ -82,7 +82,7 @@ func TestToNotificationDTOsMapsFieldsAndCleansText(t *testing.T) {
 	}
 	for name, dirtyText := range cleanedTexts {
 		t.Run("control character: "+name, func(t *testing.T) {
-			notificationDTOs := ToNotificationDTOs([]models.Notification{postRunMapperNotification(dirtyText, dirtyText)})
+			notificationDTOs := ToNotificationDTOs([]monitormodels.Notification{postRunMapperNotification(dirtyText, dirtyText)})
 
 			for _, shownText := range []string{notificationDTOs[0].Message, notificationDTOs[0].Channel} {
 				if strings.ContainsAny(shownText, "\n\r\t\x1b\x7f\x00") {

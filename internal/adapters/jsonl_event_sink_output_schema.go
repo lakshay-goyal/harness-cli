@@ -9,7 +9,7 @@ import (
 	"os"
 
 	"harness_cli/internal/apperrors/executionerrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/designmodels"
 )
 
 // MaxOutputSchemaFileBytes is the largest --output-schema file Forge reads (1 MiB).
@@ -27,7 +27,7 @@ const (
 
 // outputSchemaDocument is the top level of an --output-schema file: the subset plus three keys that only describe it.
 type outputSchemaDocument struct {
-	models.JSONSchemaSubset
+	designmodels.JSONSchemaSubset
 	SchemaURI string `json:"$schema,omitempty"`
 	SchemaID  string `json:"$id,omitempty"`
 	Title     string `json:"title,omitempty"`
@@ -35,20 +35,20 @@ type outputSchemaDocument struct {
 
 // ReadOutputSchemaFile reads a JSON Schema in S05's subset. The top level may also hold "$schema", "$id" and "title".
 // Keywords outside the subset are refused, never ignored.
-func ReadOutputSchemaFile(path string) (models.JSONSchemaSubset, error) {
+func ReadOutputSchemaFile(path string) (designmodels.JSONSchemaSubset, error) {
 	// 1. Read the whole file, never more than the size limit plus one byte.
 	fileBytes, err := readOutputSchemaBytes(path)
 	if err != nil {
-		return models.JSONSchemaSubset{}, err
+		return designmodels.JSONSchemaSubset{}, err
 	}
 	// 2. Decode it strictly: one JSON object, no unknown keyword, nothing after it.
 	document, err := decodeOutputSchemaDocument(path, fileBytes)
 	if err != nil {
-		return models.JSONSchemaSubset{}, err
+		return designmodels.JSONSchemaSubset{}, err
 	}
 	// 3. The result line is an object, so the schema must describe an object.
 	if document.Type != outputSchemaTopLevelType {
-		return models.JSONSchemaSubset{}, executionerrors.NewErrExecOutputSchemaInvalid(path, outputSchemaReasonTopNotObject, nil)
+		return designmodels.JSONSchemaSubset{}, executionerrors.NewErrExecOutputSchemaInvalid(path, outputSchemaReasonTopNotObject, nil)
 	}
 	return document.JSONSchemaSubset, nil
 }

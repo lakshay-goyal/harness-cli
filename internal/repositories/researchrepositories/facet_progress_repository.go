@@ -7,7 +7,7 @@ import (
 	"io"
 
 	"harness_cli/internal/apperrors/researcherrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/researchmodels"
 	"harness_cli/internal/storage"
 )
 
@@ -19,11 +19,11 @@ const (
 
 // FacetProgressRepository saves and loads research/facets.json and the staged facet outputs.
 type FacetProgressRepository interface {
-	FindFacetProgress() (*models.FacetProgress, error)         // fs.ErrNotExist when missing
-	SaveFacetProgress(progress *models.FacetProgress) error    // json.MarshalIndent + atomic WriteFile
-	FindFacetOutput(facet string) (*models.FacetOutput, error) // fs.ErrNotExist when missing
-	SaveFacetOutput(output *models.FacetOutput) error          // <FacetOutputDirectory>/<facet>.json
-	DeleteFacetProgress() error                                // facets.json + every file ListFiles finds in FacetOutputDirectory
+	FindFacetProgress() (*researchmodels.FacetProgress, error)         // fs.ErrNotExist when missing
+	SaveFacetProgress(progress *researchmodels.FacetProgress) error    // json.MarshalIndent + atomic WriteFile
+	FindFacetOutput(facet string) (*researchmodels.FacetOutput, error) // fs.ErrNotExist when missing
+	SaveFacetOutput(output *researchmodels.FacetOutput) error          // <FacetOutputDirectory>/<facet>.json
+	DeleteFacetProgress() error                                        // facets.json + every file ListFiles finds in FacetOutputDirectory
 }
 
 type facetProgressRepository struct {
@@ -41,12 +41,12 @@ func NewFacetProgressRepository(fileStore storage.FileStore) FacetProgressReposi
 }
 
 // FindFacetProgress reads research/facets.json. A missing file matches fs.ErrNotExist.
-func (repository *facetProgressRepository) FindFacetProgress() (*models.FacetProgress, error) {
+func (repository *facetProgressRepository) FindFacetProgress() (*researchmodels.FacetProgress, error) {
 	data, err := repository.fileStore.ReadFile(FacetProgressFile)
 	if err != nil {
 		return nil, err
 	}
-	var progress models.FacetProgress
+	var progress researchmodels.FacetProgress
 	if err := decodeFacetFile(FacetProgressFile, data, &progress); err != nil {
 		return nil, err
 	}
@@ -54,7 +54,7 @@ func (repository *facetProgressRepository) FindFacetProgress() (*models.FacetPro
 }
 
 // SaveFacetProgress writes research/facets.json as pretty JSON in one atomic write.
-func (repository *facetProgressRepository) SaveFacetProgress(progress *models.FacetProgress) error {
+func (repository *facetProgressRepository) SaveFacetProgress(progress *researchmodels.FacetProgress) error {
 	data, err := json.MarshalIndent(progress, "", "  ")
 	if err != nil {
 		return err
@@ -63,7 +63,7 @@ func (repository *facetProgressRepository) SaveFacetProgress(progress *models.Fa
 }
 
 // FindFacetOutput reads the staged output of one facet. A missing file matches fs.ErrNotExist.
-func (repository *facetProgressRepository) FindFacetOutput(facet string) (*models.FacetOutput, error) {
+func (repository *facetProgressRepository) FindFacetOutput(facet string) (*researchmodels.FacetOutput, error) {
 	outputPath, err := facetOutputPath(facet)
 	if err != nil {
 		return nil, err
@@ -72,7 +72,7 @@ func (repository *facetProgressRepository) FindFacetOutput(facet string) (*model
 	if err != nil {
 		return nil, err
 	}
-	var output models.FacetOutput
+	var output researchmodels.FacetOutput
 	if err := decodeFacetFile(outputPath, data, &output); err != nil {
 		return nil, err
 	}
@@ -80,7 +80,7 @@ func (repository *facetProgressRepository) FindFacetOutput(facet string) (*model
 }
 
 // SaveFacetOutput writes the staged output of one facet as pretty JSON in one atomic write.
-func (repository *facetProgressRepository) SaveFacetOutput(output *models.FacetOutput) error {
+func (repository *facetProgressRepository) SaveFacetOutput(output *researchmodels.FacetOutput) error {
 	outputPath, err := facetOutputPath(output.Facet)
 	if err != nil {
 		return err
@@ -112,7 +112,7 @@ func (repository *facetProgressRepository) DeleteFacetProgress() error {
 // facetOutputPath builds research/facet_outputs/<facet>.json, only for the six known facets,
 // so no path can ever be built from other text.
 func facetOutputPath(facet string) (string, error) {
-	for _, knownFacet := range models.ResearchFacetNames() {
+	for _, knownFacet := range researchmodels.ResearchFacetNames() {
 		if knownFacet == facet {
 			return FacetOutputDirectory + "/" + facet + ".json", nil
 		}
@@ -151,8 +151,8 @@ func checkFacetFileVersion(fileName string, data []byte) error {
 	if version < 1 {
 		return researcherrors.NewErrFacetProgressCorrupt(fileName, fmt.Sprintf("schema_version %d is not valid", version), nil)
 	}
-	if version > models.CurrentFacetProgressSchemaVersion {
-		return researcherrors.NewErrUnsupportedFacetProgressVersion(fileName, version, models.CurrentFacetProgressSchemaVersion)
+	if version > researchmodels.CurrentFacetProgressSchemaVersion {
+		return researcherrors.NewErrUnsupportedFacetProgressVersion(fileName, version, researchmodels.CurrentFacetProgressSchemaVersion)
 	}
 	return nil
 }

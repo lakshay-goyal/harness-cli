@@ -11,7 +11,7 @@ import (
 	"harness_cli/internal/cli/sharedcommands"
 	"harness_cli/internal/dtos/deploydtos"
 	"harness_cli/internal/mappers/deploymappers"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/deploymodels"
 	"harness_cli/internal/services/deploy"
 )
 
@@ -65,7 +65,7 @@ func NewApproveCommand(deployService deploy.DeployService) *cobra.Command {
 		Args:  sharedcommands.RequireOneRunID,
 		RunE: func(command *cobra.Command, arguments []string) error {
 			// 1. Call the service once with a cli approval.
-			decision := models.ApprovalDecision{RunID: arguments[0], NodeID: nodeID, Decision: models.ApprovalStatusApproved, DecidedBy: models.ApprovalDeciderCLI}
+			decision := deploymodels.ApprovalDecision{RunID: arguments[0], NodeID: nodeID, Decision: deploymodels.ApprovalStatusApproved, DecidedBy: deploymodels.ApprovalDeciderCLI}
 			outcome, err := deployService.DecideRun(command.Context(), decision)
 			if err != nil {
 				return err
@@ -98,8 +98,8 @@ func NewRejectCommand(deployService deploy.DeployService) *cobra.Command {
 			}
 
 			// 2. Call the service once with a cli rejection.
-			decision := models.ApprovalDecision{RunID: arguments[0], NodeID: nodeID, Decision: models.ApprovalStatusRejected,
-				DecidedBy: models.ApprovalDeciderCLI, Reason: reason}
+			decision := deploymodels.ApprovalDecision{RunID: arguments[0], NodeID: nodeID, Decision: deploymodels.ApprovalStatusRejected,
+				DecidedBy: deploymodels.ApprovalDeciderCLI, Reason: reason}
 			outcome, err := deployService.DecideRun(command.Context(), decision)
 			if err != nil {
 				return err
@@ -133,7 +133,7 @@ func printApprovalListText(output io.Writer, approvalListDTO deploydtos.Approval
 }
 
 // approvalDecidedRunText is "Approved run-…/approve; run succeeded" or "Rejected run-…/approve; run failed (approval_rejected)".
-func approvalDecidedRunText(verb string, decision models.ApprovalDecision, outcomeDTO deploydtos.RunOutcomeDTO) string {
+func approvalDecidedRunText(verb string, decision deploymodels.ApprovalDecision, outcomeDTO deploydtos.RunOutcomeDTO) string {
 	decidedItem := decision.RunID
 	if decision.NodeID != "" {
 		decidedItem += "/" + decision.NodeID

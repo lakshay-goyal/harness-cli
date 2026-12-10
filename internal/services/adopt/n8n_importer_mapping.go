@@ -5,7 +5,10 @@ import (
 	"net/url"
 	"strings"
 
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/adoptmodels"
+	"harness_cli/internal/models/buildmodels"
+	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/services/build"
 	"harness_cli/internal/services/shared"
 )
@@ -196,14 +199,14 @@ func (state *n8nImportState) mapKeptNodes() {
 }
 
 // mapNodeByRole builds the spec node of one table row.
-func (state *n8nImportState) mapNodeByRole(kept n8nKeptNode, role string) models.SpecNode {
+func (state *n8nImportState) mapNodeByRole(kept n8nKeptNode, role string) designmodels.SpecNode {
 	switch role {
 	case n8nRoleScheduleTrigger:
 		return state.mapScheduleTrigger(kept)
 	case n8nRoleWebhookTrigger:
-		return state.mapSimpleTrigger(kept, models.SpecTriggerWebhook)
+		return state.mapSimpleTrigger(kept, designmodels.SpecTriggerWebhook)
 	case n8nRoleManualTrigger:
-		return state.mapSimpleTrigger(kept, models.SpecTriggerManual)
+		return state.mapSimpleTrigger(kept, designmodels.SpecTriggerManual)
 	case n8nRoleConnector:
 		return state.mapConnectorNode(kept)
 	case n8nRoleHTTP:
@@ -215,7 +218,7 @@ func (state *n8nImportState) mapNodeByRole(kept n8nKeptNode, role string) models
 }
 
 // mapNodeByLocalRole builds the spec node of the table rows that need no call to a service or connector.
-func (state *n8nImportState) mapNodeByLocalRole(kept n8nKeptNode, role string) models.SpecNode {
+func (state *n8nImportState) mapNodeByLocalRole(kept n8nKeptNode, role string) designmodels.SpecNode {
 	switch role {
 	case n8nRoleCode:
 		return state.mapTransformNode(kept, "the code body is not imported")
@@ -226,11 +229,11 @@ func (state *n8nImportState) mapNodeByLocalRole(kept n8nKeptNode, role string) m
 	case n8nRoleDataTable:
 		return state.mapDataTableNode(kept)
 	case n8nRoleBranch:
-		return models.SpecNode{ID: kept.ID, Kind: models.NodeKindBranch}
+		return designmodels.SpecNode{ID: kept.ID, Kind: designmodels.NodeKindBranch}
 	case n8nRoleLoop:
-		return models.SpecNode{ID: kept.ID, Kind: models.NodeKindMap}
+		return designmodels.SpecNode{ID: kept.ID, Kind: designmodels.NodeKindMap}
 	case n8nRolePlainTransform:
-		return models.SpecNode{ID: kept.ID, Kind: models.NodeKindTransform}
+		return designmodels.SpecNode{ID: kept.ID, Kind: designmodels.NodeKindTransform}
 	}
 	return state.mapUnknownNode(kept)
 }
@@ -298,14 +301,14 @@ func adoptSnakeCase(text string) string {
 // --- Triggers (rows 1–3) ---
 
 // mapSimpleTrigger maps a webhook or manual trigger node.
-func (state *n8nImportState) mapSimpleTrigger(kept n8nKeptNode, triggerType string) models.SpecNode {
-	state.workflow.Spec.Trigger = models.SpecTrigger{Type: triggerType}
-	return models.SpecNode{ID: kept.ID, Kind: models.NodeKindTrigger}
+func (state *n8nImportState) mapSimpleTrigger(kept n8nKeptNode, triggerType string) designmodels.SpecNode {
+	state.workflow.Spec.Trigger = designmodels.SpecTrigger{Type: triggerType}
+	return designmodels.SpecNode{ID: kept.ID, Kind: designmodels.NodeKindTrigger}
 }
 
 // mapScheduleTrigger maps a schedule trigger to cron or every (R09).
-func (state *n8nImportState) mapScheduleTrigger(kept n8nKeptNode) models.SpecNode {
-	trigger := models.SpecTrigger{Type: models.SpecTriggerSchedule}
+func (state *n8nImportState) mapScheduleTrigger(kept n8nKeptNode) designmodels.SpecNode {
+	trigger := designmodels.SpecTrigger{Type: designmodels.SpecTriggerSchedule}
 	interval := state.firstScheduleInterval(kept.Node)
 	field := state.readTextFromMap(kept.Node, interval, "field")
 	switch field {
@@ -320,7 +323,7 @@ func (state *n8nImportState) mapScheduleTrigger(kept n8nKeptNode) models.SpecNod
 		state.addFinding(state.nodePart(kept.Node, true), "the schedule rule is not supported; every 24h was assumed ("+state.describeScheduleField(field)+")")
 	}
 	state.workflow.Spec.Trigger = trigger
-	return models.SpecNode{ID: kept.ID, Kind: models.NodeKindTrigger}
+	return designmodels.SpecNode{ID: kept.ID, Kind: designmodels.NodeKindTrigger}
 }
 
 // describeScheduleField names the rule field in a finding, or says there was none.
@@ -368,10 +371,10 @@ func adoptEveryFromN8n(field string, value any) string {
 // --- Actions (rows 4, 5, 15) ---
 
 // mapConnectorNode maps a gmail, google sheets, slack or X node (row 4).
-func (state *n8nImportState) mapConnectorNode(kept n8nKeptNode) models.SpecNode {
+func (state *n8nImportState) mapConnectorNode(kept n8nKeptNode) designmodels.SpecNode {
 	connectorKey, _ := state.findConnectorKey(kept.Node.Type)
 	operation := adoptSnakeCase(state.readTextParameter(kept.Node, "operation"))
-	specNode := models.SpecNode{ID: kept.ID, Kind: models.NodeKindAction}
+	specNode := designmodels.SpecNode{ID: kept.ID, Kind: designmodels.NodeKindAction}
 	if operation == "" {
 		operation = n8nImportUnknownName
 		state.addAssumption("nodes."+kept.ID+".uses", "mcp:"+connectorKey+"/"+operation)
@@ -392,19 +395,19 @@ func isAdoptReadOperation(operation string) bool {
 }
 
 // setEffectsFromRead sets effects read, or external_write (assumed) when the node is not clearly a read (R10).
-func (state *n8nImportState) setEffectsFromRead(specNode *models.SpecNode, isRead bool) {
+func (state *n8nImportState) setEffectsFromRead(specNode *designmodels.SpecNode, isRead bool) {
 	if isRead {
-		specNode.Effects = models.NodeEffectRead
+		specNode.Effects = designmodels.NodeEffectRead
 		return
 	}
-	specNode.Effects = models.NodeEffectExternalWrite
-	state.addAssumption("nodes."+specNode.ID+".effects", models.NodeEffectExternalWrite)
+	specNode.Effects = designmodels.NodeEffectExternalWrite
+	state.addAssumption("nodes."+specNode.ID+".effects", designmodels.NodeEffectExternalWrite)
 }
 
 // mapHTTPNode maps an HTTP request node (row 5).
-func (state *n8nImportState) mapHTTPNode(kept n8nKeptNode) models.SpecNode {
+func (state *n8nImportState) mapHTTPNode(kept n8nKeptNode) designmodels.SpecNode {
 	method := adoptSnakeCase(state.readTextParameter(kept.Node, "method"))
-	specNode := models.SpecNode{ID: kept.ID, Kind: models.NodeKindAction}
+	specNode := designmodels.SpecNode{ID: kept.ID, Kind: designmodels.NodeKindAction}
 	if method == "" {
 		method = n8nImportDefaultMethod
 		state.addAssumption("nodes."+kept.ID+".uses", "mcp:http/"+method)
@@ -433,14 +436,14 @@ func (state *n8nImportState) readHostOfURL(node n8nImportNode) []string {
 }
 
 // mapUnknownNode maps a node type Forge does not know to a dangerous action (row 15).
-func (state *n8nImportState) mapUnknownNode(kept n8nKeptNode) models.SpecNode {
+func (state *n8nImportState) mapUnknownNode(kept n8nKeptNode) designmodels.SpecNode {
 	typeName := kept.Node.Type
 	lastPart := typeName[strings.LastIndex(typeName, ".")+1:]
 	name := adoptSnakeCase(state.redact(lastPart))
 	if name == "" {
 		name = n8nImportUnknownName
 	}
-	specNode := models.SpecNode{ID: kept.ID, Kind: models.NodeKindAction, Uses: "mcp:n8n/" + name}
+	specNode := designmodels.SpecNode{ID: kept.ID, Kind: designmodels.NodeKindAction, Uses: "mcp:n8n/" + name}
 	state.addAssumption("nodes."+kept.ID+".uses", specNode.Uses)
 	state.setEffectsFromRead(&specNode, false)
 	state.addFinding(state.nodePart(kept.Node, true), "node type "+state.displayName(typeName)+" is not known to Forge")
@@ -450,27 +453,27 @@ func (state *n8nImportState) mapUnknownNode(kept n8nKeptNode) models.SpecNode {
 // --- Transform, wait, store (rows 8, 9, 10, 11, 13) ---
 
 // mapTransformNode maps a code or filter node to a transform marked assumed. A blank finding text adds no finding.
-func (state *n8nImportState) mapTransformNode(kept n8nKeptNode, findingReason string) models.SpecNode {
-	state.addAssumption("nodes."+kept.ID+".kind", models.NodeKindTransform)
+func (state *n8nImportState) mapTransformNode(kept n8nKeptNode, findingReason string) designmodels.SpecNode {
+	state.addAssumption("nodes."+kept.ID+".kind", designmodels.NodeKindTransform)
 	if findingReason != "" {
 		state.addFinding(state.nodePart(kept.Node, true), findingReason)
 	}
-	return models.SpecNode{ID: kept.ID, Kind: models.NodeKindTransform}
+	return designmodels.SpecNode{ID: kept.ID, Kind: designmodels.NodeKindTransform}
 }
 
 // mapDataTableNode maps a data table node to a store that writes (row 11).
-func (state *n8nImportState) mapDataTableNode(kept n8nKeptNode) models.SpecNode {
-	state.addAssumption("nodes."+kept.ID+".effects", models.NodeEffectWrite)
-	return models.SpecNode{ID: kept.ID, Kind: models.NodeKindStore, Effects: models.NodeEffectWrite}
+func (state *n8nImportState) mapDataTableNode(kept n8nKeptNode) designmodels.SpecNode {
+	state.addAssumption("nodes."+kept.ID+".effects", designmodels.NodeEffectWrite)
+	return designmodels.SpecNode{ID: kept.ID, Kind: designmodels.NodeKindStore, Effects: designmodels.NodeEffectWrite}
 }
 
 // mapWaitNode maps a wait node to a human gate or a timed wait (rows 9 and 10).
-func (state *n8nImportState) mapWaitNode(kept n8nKeptNode) models.SpecNode {
+func (state *n8nImportState) mapWaitNode(kept n8nKeptNode) designmodels.SpecNode {
 	if state.readTextParameter(kept.Node, "resume") == "webhook" {
 		state.addAssumption("nodes."+kept.ID+".human.channel", n8nImportHumanChannel)
-		return models.SpecNode{ID: kept.ID, Kind: models.NodeKindHuman, Human: &models.HumanGate{Channel: n8nImportHumanChannel}}
+		return designmodels.SpecNode{ID: kept.ID, Kind: designmodels.NodeKindHuman, Human: &designmodels.HumanGate{Channel: n8nImportHumanChannel}}
 	}
-	specNode := models.SpecNode{ID: kept.ID, Kind: models.NodeKindWait, Timeout: state.readWaitTimeout(kept.Node)}
+	specNode := designmodels.SpecNode{ID: kept.ID, Kind: designmodels.NodeKindWait, Timeout: state.readWaitTimeout(kept.Node)}
 	if specNode.Timeout == "" {
 		state.addFinding(state.nodePart(kept.Node, true), "set how long to wait")
 	}
@@ -504,7 +507,7 @@ func (state *n8nImportState) readWaitTimeout(node n8nImportNode) string {
 // --- Retry (R12) ---
 
 // addRetryPolicy turns retryOnFail into a fixed-backoff retry, marked assumed.
-func (state *n8nImportState) addRetryPolicy(kept n8nKeptNode, specNode *models.SpecNode) {
+func (state *n8nImportState) addRetryPolicy(kept n8nKeptNode, specNode *designmodels.SpecNode) {
 	if !kept.Node.RetryOnFail {
 		return
 	}
@@ -512,25 +515,25 @@ func (state *n8nImportState) addRetryPolicy(kept n8nKeptNode, specNode *models.S
 	if !isWhole || maxTries > n8nImportLargestMaxTries {
 		maxTries = n8nImportDefaultMaxTries
 	}
-	specNode.Retry = &models.RetryPolicy{On: []string{"429", "5xx", "timeout"}, Max: maxTries, Backoff: models.RetryBackoffFixed}
+	specNode.Retry = &designmodels.RetryPolicy{On: []string{"429", "5xx", "timeout"}, Max: maxTries, Backoff: designmodels.RetryBackoffFixed}
 	state.addAssumption("nodes."+kept.ID+".retry", fmt.Sprintf("on 429, 5xx, timeout; max %d; backoff fixed", maxTries))
 }
 
 // --- LLM chain (rows 6 and 7, R13) ---
 
 // mapChainNode maps a chain node: prompt file, output schema and the linked Anthropic model.
-func (state *n8nImportState) mapChainNode(kept n8nKeptNode) models.SpecNode {
+func (state *n8nImportState) mapChainNode(kept n8nKeptNode) designmodels.SpecNode {
 	promptPath := adoptPromptsFolder + "/" + kept.ID + ".md"
 	schemaName := kept.ID + "_output"
-	specNode := models.SpecNode{
-		ID: kept.ID, Kind: models.NodeKindLLM, Prompt: promptPath, Out: models.NodeOutput{Schema: schemaName},
+	specNode := designmodels.SpecNode{
+		ID: kept.ID, Kind: designmodels.NodeKindLLM, Prompt: promptPath, Out: designmodels.NodeOutput{Schema: schemaName},
 		Model: state.readLinkedModelName(kept),
 	}
-	state.workflow.Prompts = append(state.workflow.Prompts, models.AdoptPrompt{NodeID: kept.ID, Path: promptPath, Text: state.readChainPromptText(kept, promptPath)})
+	state.workflow.Prompts = append(state.workflow.Prompts, adoptmodels.AdoptPrompt{NodeID: kept.ID, Path: promptPath, Text: state.readChainPromptText(kept, promptPath)})
 	if state.workflow.Spec.Schemas == nil {
-		state.workflow.Spec.Schemas = map[string]models.JSONSchemaSubset{}
+		state.workflow.Spec.Schemas = map[string]designmodels.JSONSchemaSubset{}
 	}
-	state.workflow.Spec.Schemas[schemaName] = models.JSONSchemaSubset{Type: shared.SchemaTypeString}
+	state.workflow.Spec.Schemas[schemaName] = designmodels.JSONSchemaSubset{Type: shared.SchemaTypeString}
 	state.addAssumption("nodes."+kept.ID+".out.schema", schemaName)
 	return specNode
 }
@@ -571,7 +574,7 @@ func (state *n8nImportState) mapEdges(arrows []n8nImportConnection) {
 	outputCounts := countN8nMainOutputs(arrows)
 	for _, arrow := range arrows {
 		switch arrow.Type {
-		case models.N8nConnectionMain:
+		case buildmodels.N8nConnectionMain:
 			state.mapMainArrow(arrow, outputCounts[arrow.Source])
 		case n8nImportAIModelType:
 			state.checkModelArrow(arrow)
@@ -585,7 +588,7 @@ func (state *n8nImportState) mapEdges(arrows []n8nImportConnection) {
 func countN8nMainOutputs(arrows []n8nImportConnection) map[string]int {
 	counts := map[string]int{}
 	for _, arrow := range arrows {
-		if arrow.Type == models.N8nConnectionMain && arrow.Output+1 > counts[arrow.Source] {
+		if arrow.Type == buildmodels.N8nConnectionMain && arrow.Output+1 > counts[arrow.Source] {
 			counts[arrow.Source] = arrow.Output + 1
 		}
 	}
@@ -650,8 +653,8 @@ func (state *n8nImportState) addManualTriggerWhenMissing() {
 	}
 	triggerID := AdoptNodeID(adoptManualTriggerName, state.usedIDs)
 	state.usedIDs[triggerID] = true
-	state.workflow.Spec.Trigger = models.SpecTrigger{Type: models.SpecTriggerManual}
-	state.workflow.Assumptions = append([]models.Assumption{{Slot: "spec.trigger.type", Value: models.SpecTriggerManual, Assumed: true}}, state.workflow.Assumptions...)
+	state.workflow.Spec.Trigger = designmodels.SpecTrigger{Type: designmodels.SpecTriggerManual}
+	state.workflow.Assumptions = append([]intakemodels.Assumption{{Slot: "spec.trigger.type", Value: designmodels.SpecTriggerManual, Assumed: true}}, state.workflow.Assumptions...)
 
 	hasIncomingEdge := map[string]bool{}
 	for _, edge := range state.workflow.Spec.Edges {
@@ -669,7 +672,7 @@ func (state *n8nImportState) addManualTriggerWhenMissing() {
 			rootEdges = append(rootEdges, [2]string{triggerID, node.ID})
 		}
 	}
-	triggerNode := models.SpecNode{ID: triggerID, Kind: models.NodeKindTrigger}
-	state.workflow.Spec.Nodes = append([]models.SpecNode{triggerNode}, state.workflow.Spec.Nodes...)
+	triggerNode := designmodels.SpecNode{ID: triggerID, Kind: designmodels.NodeKindTrigger}
+	state.workflow.Spec.Nodes = append([]designmodels.SpecNode{triggerNode}, state.workflow.Spec.Nodes...)
 	state.workflow.Spec.Edges = append(rootEdges, state.workflow.Spec.Edges...)
 }

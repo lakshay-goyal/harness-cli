@@ -7,7 +7,10 @@ import (
 	"time"
 
 	"harness_cli/internal/apperrors/monitorerrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/deploymodels"
+	"harness_cli/internal/models/monitormodels"
+	"harness_cli/internal/models/sharedmodels"
+	"harness_cli/internal/models/verifymodels"
 )
 
 // northStarHashPrefixLength is how many characters of a spec hash are shown in a reason.
@@ -20,10 +23,10 @@ const northStarNoRunReason = "no finished run since deploy"
 const northStarNoDeploymentReason = "no deployment"
 
 // northStarTooYoungReason is the reason for a workflow deployed less than the keep window ago.
-var northStarTooYoungReason = fmt.Sprintf("deployed less than %d days ago", models.NorthStarKeepDays)
+var northStarTooYoungReason = fmt.Sprintf("deployed less than %d days ago", monitormodels.NorthStarKeepDays)
 
 // northStarNoRecentSuccessReason is the reason when no run succeeded inside the keep window.
-var northStarNoRecentSuccessReason = fmt.Sprintf("no succeeded run in the last %d days", models.NorthStarKeepDays)
+var northStarNoRecentSuccessReason = fmt.Sprintf("no succeeded run in the last %d days", monitormodels.NorthStarKeepDays)
 
 // guardNorthStarProjectExists makes sure the folder holds a forge project (R03).
 func (service *northStarService) guardNorthStarProjectExists(project NorthStarProject, projectDirectory string) error {
@@ -39,142 +42,142 @@ func (service *northStarService) guardNorthStarProjectExists(project NorthStarPr
 }
 
 // checkVerified passes when the latest verify report has the verdict pass or pass_with_warnings (R08).
-func checkVerified(inputs northStarInputs) models.NorthStarCheck {
+func checkVerified(inputs northStarInputs) monitormodels.NorthStarCheck {
 	if errors.Is(inputs.reportError, fs.ErrNotExist) {
-		return northStarCheck(models.NorthStarCheckVerified, models.NorthStarCheckFail, "no verify report")
+		return northStarCheck(monitormodels.NorthStarCheckVerified, monitormodels.NorthStarCheckFail, "no verify report")
 	}
 	if inputs.reportError != nil {
-		return northStarCheck(models.NorthStarCheckVerified, models.NorthStarCheckUnknown,
+		return northStarCheck(monitormodels.NorthStarCheckVerified, monitormodels.NorthStarCheckUnknown,
 			fmt.Sprintf("could not read the verify report: %v", inputs.reportError))
 	}
 	verdictReason := "verdict " + inputs.report.Verdict
-	if inputs.report.Verdict == models.VerdictPass || inputs.report.Verdict == models.VerdictPassWithWarnings {
-		return northStarCheck(models.NorthStarCheckVerified, models.NorthStarCheckPass, verdictReason)
+	if inputs.report.Verdict == verifymodels.VerdictPass || inputs.report.Verdict == verifymodels.VerdictPassWithWarnings {
+		return northStarCheck(monitormodels.NorthStarCheckVerified, monitormodels.NorthStarCheckPass, verdictReason)
 	}
-	return northStarCheck(models.NorthStarCheckVerified, models.NorthStarCheckFail, verdictReason)
+	return northStarCheck(monitormodels.NorthStarCheckVerified, monitormodels.NorthStarCheckFail, verdictReason)
 }
 
 // checkDeployedSpecMatches passes when the verified spec is the deployed spec (R09).
-func checkDeployedSpecMatches(inputs northStarInputs) models.NorthStarCheck {
+func checkDeployedSpecMatches(inputs northStarInputs) monitormodels.NorthStarCheck {
 	if inputs.deploymentError != nil {
-		return northStarCheck(models.NorthStarCheckDeployedSpecMatches, models.NorthStarCheckUnknown,
+		return northStarCheck(monitormodels.NorthStarCheckDeployedSpecMatches, monitormodels.NorthStarCheckUnknown,
 			fmt.Sprintf("could not compare: %v", inputs.deploymentError))
 	}
 	if errors.Is(inputs.reportError, fs.ErrNotExist) {
-		return northStarCheck(models.NorthStarCheckDeployedSpecMatches, models.NorthStarCheckFail, "no verify report to compare")
+		return northStarCheck(monitormodels.NorthStarCheckDeployedSpecMatches, monitormodels.NorthStarCheckFail, "no verify report to compare")
 	}
 	if inputs.reportError != nil {
-		return northStarCheck(models.NorthStarCheckDeployedSpecMatches, models.NorthStarCheckUnknown,
+		return northStarCheck(monitormodels.NorthStarCheckDeployedSpecMatches, monitormodels.NorthStarCheckUnknown,
 			fmt.Sprintf("could not compare: %v", inputs.reportError))
 	}
 	reportHash := inputs.report.SpecHash
 	deployedHash := inputs.deployment.SpecHash
 	if reportHash == "" || deployedHash == "" {
-		return northStarCheck(models.NorthStarCheckDeployedSpecMatches, models.NorthStarCheckFail, "a spec hash is missing, so the specs cannot be compared")
+		return northStarCheck(monitormodels.NorthStarCheckDeployedSpecMatches, monitormodels.NorthStarCheckFail, "a spec hash is missing, so the specs cannot be compared")
 	}
 	if reportHash != deployedHash {
-		return northStarCheck(models.NorthStarCheckDeployedSpecMatches, models.NorthStarCheckFail,
+		return northStarCheck(monitormodels.NorthStarCheckDeployedSpecMatches, monitormodels.NorthStarCheckFail,
 			fmt.Sprintf("report spec %s differs from deployed spec %s", northStarShortHash(reportHash), northStarShortHash(deployedHash)))
 	}
-	return northStarCheck(models.NorthStarCheckDeployedSpecMatches, models.NorthStarCheckPass, "spec hash "+northStarShortHash(reportHash))
+	return northStarCheck(monitormodels.NorthStarCheckDeployedSpecMatches, monitormodels.NorthStarCheckPass, "spec hash "+northStarShortHash(reportHash))
 }
 
 // checkDeploymentLive passes only when the deployment status is live (R10).
-func checkDeploymentLive(inputs northStarInputs) models.NorthStarCheck {
+func checkDeploymentLive(inputs northStarInputs) monitormodels.NorthStarCheck {
 	if inputs.deploymentError != nil {
-		return northStarCheck(models.NorthStarCheckDeploymentLive, models.NorthStarCheckUnknown,
+		return northStarCheck(monitormodels.NorthStarCheckDeploymentLive, monitormodels.NorthStarCheckUnknown,
 			fmt.Sprintf("could not read the deployment: %v", inputs.deploymentError))
 	}
 	status := inputs.deployment.Status
-	if status == models.DeploymentStatusLive {
-		return northStarCheck(models.NorthStarCheckDeploymentLive, models.NorthStarCheckPass, "status live")
+	if status == deploymodels.DeploymentStatusLive {
+		return northStarCheck(monitormodels.NorthStarCheckDeploymentLive, monitormodels.NorthStarCheckPass, "status live")
 	}
 	if status == "" {
 		status = "(empty)"
 	}
-	return northStarCheck(models.NorthStarCheckDeploymentLive, models.NorthStarCheckFail, "status "+status+", not live")
+	return northStarCheck(monitormodels.NorthStarCheckDeploymentLive, monitormodels.NorthStarCheckFail, "status "+status+", not live")
 }
 
 // checkStillRunning passes when the latest run succeeded, one run succeeded in the last 14 days and the
 // success rate is healthy (R11). Only the first failing part is reported.
-func checkStillRunning(inputs northStarInputs, now time.Time) models.NorthStarCheck {
+func checkStillRunning(inputs northStarInputs, now time.Time) monitormodels.NorthStarCheck {
 	if inputs.deploymentError != nil {
-		return northStarCheck(models.NorthStarCheckStillRunning, models.NorthStarCheckUnknown,
+		return northStarCheck(monitormodels.NorthStarCheckStillRunning, monitormodels.NorthStarCheckUnknown,
 			fmt.Sprintf("could not read the deployment: %v", inputs.deploymentError))
 	}
 	if inputs.runsError != nil {
-		return northStarCheck(models.NorthStarCheckStillRunning, models.NorthStarCheckUnknown,
+		return northStarCheck(monitormodels.NorthStarCheckStillRunning, monitormodels.NorthStarCheckUnknown,
 			fmt.Sprintf("could not read the run index: %v", inputs.runsError))
 	}
 	finishedRuns := finishedRunsInOrder(latestRunPerID(inputs.runs, inputs.deployment.DeployedAt))
 	if len(finishedRuns) == 0 {
-		return northStarCheck(models.NorthStarCheckStillRunning, models.NorthStarCheckFail, northStarNoRunReason)
+		return northStarCheck(monitormodels.NorthStarCheckStillRunning, monitormodels.NorthStarCheckFail, northStarNoRunReason)
 	}
 	latestRun := finishedRuns[len(finishedRuns)-1]
-	if latestRun.Status != models.RunStatusSucceeded {
-		return northStarCheck(models.NorthStarCheckStillRunning, models.NorthStarCheckFail,
+	if latestRun.Status != deploymodels.RunStatusSucceeded {
+		return northStarCheck(monitormodels.NorthStarCheckStillRunning, monitormodels.NorthStarCheckFail,
 			fmt.Sprintf("the latest finished run %s failed", latestRun.RunID))
 	}
 	recentSuccesses := countRecentSuccesses(finishedRuns, now)
 	if recentSuccesses == 0 {
-		return northStarCheck(models.NorthStarCheckStillRunning, models.NorthStarCheckFail, northStarNoRecentSuccessReason)
+		return northStarCheck(monitormodels.NorthStarCheckStillRunning, monitormodels.NorthStarCheckFail, northStarNoRecentSuccessReason)
 	}
 	return checkNorthStarSuccessRate(latestRun, recentSuccesses, finishedRuns)
 }
 
 // checkNorthStarSuccessRate applies S55's success-rate check, the last part of still_running.
-func checkNorthStarSuccessRate(latestRun models.RunIndexEntry, recentSuccesses int, finishedRuns []models.RunIndexEntry) models.NorthStarCheck {
+func checkNorthStarSuccessRate(latestRun deploymodels.RunIndexEntry, recentSuccesses int, finishedRuns []deploymodels.RunIndexEntry) monitormodels.NorthStarCheck {
 	rateCheck := CheckSuccessRate(finishedRuns, DefaultMonitorThresholds())
-	if rateCheck.Status == models.MonitorStatusTripped {
-		return northStarCheck(models.NorthStarCheckStillRunning, models.NorthStarCheckFail,
+	if rateCheck.Status == monitormodels.MonitorStatusTripped {
+		return northStarCheck(monitormodels.NorthStarCheckStillRunning, monitormodels.NorthStarCheckFail,
 			fmt.Sprintf("success rate %s is below the minimum", rateCheck.Value))
 	}
 	rateText := rateCheck.Value
-	if rateCheck.Status == models.MonitorStatusUnknown {
+	if rateCheck.Status == monitormodels.MonitorStatusUnknown {
 		rateText = "unknown: " + rateCheck.Message
 	}
-	return northStarCheck(models.NorthStarCheckStillRunning, models.NorthStarCheckPass,
-		fmt.Sprintf("latest run %s succeeded; %d succeeded in the last %d days; success rate %s", latestRun.RunID, recentSuccesses, models.NorthStarKeepDays, rateText))
+	return northStarCheck(monitormodels.NorthStarCheckStillRunning, monitormodels.NorthStarCheckPass,
+		fmt.Sprintf("latest run %s succeeded; %d succeeded in the last %d days; success rate %s", latestRun.RunID, recentSuccesses, monitormodels.NorthStarKeepDays, rateText))
 }
 
 // checkOutputsAccepted passes when the latest simulation_accepted gate was approved by the user
 // and the latest label session holds at least one label (R12).
-func checkOutputsAccepted(inputs northStarInputs) models.NorthStarCheck {
+func checkOutputsAccepted(inputs northStarInputs) monitormodels.NorthStarCheck {
 	if inputs.stateError != nil {
-		return northStarCheck(models.NorthStarCheckOutputsAccepted, models.NorthStarCheckUnknown,
+		return northStarCheck(monitormodels.NorthStarCheckOutputsAccepted, monitormodels.NorthStarCheckUnknown,
 			fmt.Sprintf("could not read the project state: %v", inputs.stateError))
 	}
 	gateFailure := northStarGateFailure(inputs.state.Gates)
 	if gateFailure != "" {
-		return northStarCheck(models.NorthStarCheckOutputsAccepted, models.NorthStarCheckFail, gateFailure)
+		return northStarCheck(monitormodels.NorthStarCheckOutputsAccepted, monitormodels.NorthStarCheckFail, gateFailure)
 	}
 	if inputs.labelsError != nil {
-		return northStarCheck(models.NorthStarCheckOutputsAccepted, models.NorthStarCheckUnknown,
+		return northStarCheck(monitormodels.NorthStarCheckOutputsAccepted, monitormodels.NorthStarCheckUnknown,
 			fmt.Sprintf("could not read the acceptance labels: %v", inputs.labelsError))
 	}
 	session, thumbsUp, total := latestLabelSession(inputs.labels)
 	if total == 0 {
-		return northStarCheck(models.NorthStarCheckOutputsAccepted, models.NorthStarCheckFail, "no acceptance labels")
+		return northStarCheck(monitormodels.NorthStarCheckOutputsAccepted, monitormodels.NorthStarCheckFail, "no acceptance labels")
 	}
-	return northStarCheck(models.NorthStarCheckOutputsAccepted, models.NorthStarCheckPass,
+	return northStarCheck(monitormodels.NorthStarCheckOutputsAccepted, monitormodels.NorthStarCheckPass,
 		fmt.Sprintf("gate simulation_accepted approved by user; %d of %d labels thumbs up (session %d)", thumbsUp, total, session))
 }
 
 // northStarGateFailure returns why the latest simulation_accepted record is not a user approval, or "" when it is one.
-func northStarGateFailure(gateRecords []models.GateRecord) string {
-	var latestRecord *models.GateRecord
+func northStarGateFailure(gateRecords []sharedmodels.GateRecord) string {
+	var latestRecord *sharedmodels.GateRecord
 	for index := range gateRecords {
-		if gateRecords[index].Gate == models.GateSimulationAccepted {
+		if gateRecords[index].Gate == sharedmodels.GateSimulationAccepted {
 			latestRecord = &gateRecords[index]
 		}
 	}
 	if latestRecord == nil {
 		return "no simulation_accepted gate decision"
 	}
-	if latestRecord.Decision != models.GateDecisionApproved {
+	if latestRecord.Decision != sharedmodels.GateDecisionApproved {
 		return "gate simulation_accepted was rejected"
 	}
-	if latestRecord.DecidedBy != models.GateDeciderUser {
+	if latestRecord.DecidedBy != sharedmodels.GateDeciderUser {
 		return "gate simulation_accepted was decided by " + latestRecord.DecidedBy + ", not by the user"
 	}
 	return ""
@@ -184,7 +187,7 @@ func northStarGateFailure(gateRecords []models.GateRecord) string {
 // it returns the status (not_deployed or too_young), the date it becomes eligible (too_young only) and the reason.
 func decideNorthStarEligibility(inputs northStarInputs, now time.Time) (string, *time.Time, string, bool) {
 	if inputs.deploymentMissing {
-		return models.NorthStarStatusNotDeployed, nil, northStarNoDeploymentReason, false
+		return monitormodels.NorthStarStatusNotDeployed, nil, northStarNoDeploymentReason, false
 	}
 	if inputs.deploymentError != nil {
 		return "", nil, "", true
@@ -194,5 +197,5 @@ func decideNorthStarEligibility(inputs northStarInputs, now time.Time) (string, 
 		return "", nil, "", true
 	}
 	eligibleAt := deployedAt.Add(northStarRequiredAge)
-	return models.NorthStarStatusTooYoung, &eligibleAt, northStarTooYoungReason, false
+	return monitormodels.NorthStarStatusTooYoung, &eligibleAt, northStarTooYoungReason, false
 }

@@ -13,7 +13,11 @@ import (
 	"harness_cli/internal/apperrors/adopterrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/assets"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/adoptmodels"
+	"harness_cli/internal/models/buildmodels"
+	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/models/intakemodels"
+	"harness_cli/internal/models/sharedmodels"
 )
 
 // adoptTestSecretPattern is the fake secret shape of every adopt test.
@@ -21,11 +25,11 @@ var adoptTestSecretPattern = regexp.MustCompile(`sk-test-[A-Za-z0-9]+`)
 
 // adoptTestRedact is the redact function the importer tests pass in: it hides sk-test- tokens.
 func adoptTestRedact(text string) string {
-	return adoptTestSecretPattern.ReplaceAllString(text, models.SecretRedactionMarker)
+	return adoptTestSecretPattern.ReplaceAllString(text, sharedmodels.SecretRedactionMarker)
 }
 
 // adoptTestCatalog decodes the embedded n8n catalog through the new parser.
-func adoptTestCatalog(t *testing.T) models.N8nNodeTypeCatalog {
+func adoptTestCatalog(t *testing.T) buildmodels.N8nNodeTypeCatalog {
 	t.Helper()
 
 	catalog, err := ParseN8nNodeTypeCatalog(assets.N8nNodeTypesJSON)
@@ -86,7 +90,7 @@ func adoptTestExportWithSettings(t *testing.T, nodes []map[string]any, connectio
 }
 
 // adoptTestImport imports bytes and fails the test on an error.
-func adoptTestImport(t *testing.T, data []byte) models.AdoptedWorkflow {
+func adoptTestImport(t *testing.T, data []byte) adoptmodels.AdoptedWorkflow {
 	t.Helper()
 
 	workflow, err := ImportN8nWorkflow(data, "test-flow", adoptTestCatalog(t), adoptTestRedact)
@@ -108,7 +112,7 @@ func adoptTestImportError(t *testing.T, data []byte) error {
 }
 
 // adoptTestFindNode returns the spec node with an id.
-func adoptTestFindNode(t *testing.T, workflow models.AdoptedWorkflow, nodeID string) models.SpecNode {
+func adoptTestFindNode(t *testing.T, workflow adoptmodels.AdoptedWorkflow, nodeID string) designmodels.SpecNode {
 	t.Helper()
 
 	for _, node := range workflow.Spec.Nodes {
@@ -117,11 +121,11 @@ func adoptTestFindNode(t *testing.T, workflow models.AdoptedWorkflow, nodeID str
 		}
 	}
 	t.Fatalf("expected a node %q, the spec has %v", nodeID, adoptTestNodeIDs(workflow))
-	return models.SpecNode{}
+	return designmodels.SpecNode{}
 }
 
 // adoptTestNodeIDs lists the node ids of a workflow in order.
-func adoptTestNodeIDs(workflow models.AdoptedWorkflow) []string {
+func adoptTestNodeIDs(workflow adoptmodels.AdoptedWorkflow) []string {
 	nodeIDs := []string{}
 	for _, node := range workflow.Spec.Nodes {
 		nodeIDs = append(nodeIDs, node.ID)
@@ -130,7 +134,7 @@ func adoptTestNodeIDs(workflow models.AdoptedWorkflow) []string {
 }
 
 // adoptTestHasAssumption says whether an assumed entry with the slot exists; a blank value matches any value.
-func adoptTestHasAssumption(assumptions []models.Assumption, slot string, value string) bool {
+func adoptTestHasAssumption(assumptions []intakemodels.Assumption, slot string, value string) bool {
 	for _, assumption := range assumptions {
 		if assumption.Slot == slot && assumption.Assumed && (value == "" || assumption.Value == value) {
 			return true
@@ -140,7 +144,7 @@ func adoptTestHasAssumption(assumptions []models.Assumption, slot string, value 
 }
 
 // adoptTestFindingsText joins every finding's part and reason into one searchable text.
-func adoptTestFindingsText(findings []models.AdoptFinding) string {
+func adoptTestFindingsText(findings []adoptmodels.AdoptFinding) string {
 	lines := []string{}
 	for _, finding := range findings {
 		lines = append(lines, finding.Part+" "+finding.Reason)
@@ -149,7 +153,7 @@ func adoptTestFindingsText(findings []models.AdoptFinding) string {
 }
 
 // adoptTestSpecText is everything a workflow would write to disk, as one JSON text.
-func adoptTestSpecText(t *testing.T, workflow models.AdoptedWorkflow) string {
+func adoptTestSpecText(t *testing.T, workflow adoptmodels.AdoptedWorkflow) string {
 	t.Helper()
 
 	data, err := json.Marshal(map[string]any{"spec": workflow.Spec, "prompts": workflow.Prompts, "assumptions": workflow.Assumptions})
@@ -160,7 +164,7 @@ func adoptTestSpecText(t *testing.T, workflow models.AdoptedWorkflow) string {
 }
 
 // adoptTestEveryOutputText is the spec, prompts, assumptions and findings as one text.
-func adoptTestEveryOutputText(t *testing.T, workflow models.AdoptedWorkflow) string {
+func adoptTestEveryOutputText(t *testing.T, workflow adoptmodels.AdoptedWorkflow) string {
 	t.Helper()
 
 	return adoptTestSpecText(t, workflow) + "\n" + adoptTestFindingsText(workflow.NotImported)
@@ -345,7 +349,7 @@ func TestImportN8nWorkflowMapsLeadReplyFixture(t *testing.T) {
 	if workflow.Spec.ID != "test-flow" {
 		t.Errorf("expected the given spec id, got %q", workflow.Spec.ID)
 	}
-	if workflow.Spec.Trigger.Type != models.SpecTriggerSchedule || workflow.Spec.Trigger.Cron != "0 9 * * 1-5" {
+	if workflow.Spec.Trigger.Type != designmodels.SpecTriggerSchedule || workflow.Spec.Trigger.Cron != "0 9 * * 1-5" {
 		t.Errorf("expected schedule with cron 0 9 * * 1-5, got %+v", workflow.Spec.Trigger)
 	}
 	wantIDs := []string{"every_morning", "fetch_emails", "draft_reply", "format", "send_reply"}
@@ -360,26 +364,26 @@ func TestImportN8nWorkflowMapsLeadReplyFixture(t *testing.T) {
 	}
 
 	fetchNode := adoptTestFindNode(t, workflow, "fetch_emails")
-	if fetchNode.Kind != models.NodeKindAction || fetchNode.Uses != "mcp:gmail/get_all" || fetchNode.Effects != models.NodeEffectRead {
+	if fetchNode.Kind != designmodels.NodeKindAction || fetchNode.Uses != "mcp:gmail/get_all" || fetchNode.Effects != designmodels.NodeEffectRead {
 		t.Errorf("unexpected fetch_emails node %+v", fetchNode)
 	}
 	sendNode := adoptTestFindNode(t, workflow, "send_reply")
-	if sendNode.Uses != "mcp:gmail/send" || sendNode.Effects != models.NodeEffectExternalWrite {
+	if sendNode.Uses != "mcp:gmail/send" || sendNode.Effects != designmodels.NodeEffectExternalWrite {
 		t.Errorf("unexpected send_reply node %+v", sendNode)
 	}
 	draftNode := adoptTestFindNode(t, workflow, "draft_reply")
-	if draftNode.Kind != models.NodeKindLLM || draftNode.Model != "claude-sonnet-4-5" ||
+	if draftNode.Kind != designmodels.NodeKindLLM || draftNode.Model != "claude-sonnet-4-5" ||
 		draftNode.Prompt != "prompts/draft_reply.md" || draftNode.Out.Schema != "draft_reply_output" {
 		t.Errorf("unexpected draft_reply node %+v", draftNode)
 	}
 	if workflow.Spec.Schemas["draft_reply_output"].Type != "string" {
 		t.Errorf("expected schema draft_reply_output of type string, got %+v", workflow.Spec.Schemas)
 	}
-	if adoptTestFindNode(t, workflow, "format").Kind != models.NodeKindTransform {
+	if adoptTestFindNode(t, workflow, "format").Kind != designmodels.NodeKindTransform {
 		t.Errorf("expected the code node to become a transform")
 	}
 
-	wantPrompts := []models.AdoptPrompt{{NodeID: "draft_reply", Path: "prompts/draft_reply.md", Text: "Reply politely to the email."}}
+	wantPrompts := []adoptmodels.AdoptPrompt{{NodeID: "draft_reply", Path: "prompts/draft_reply.md", Text: "Reply politely to the email."}}
 	if !reflect.DeepEqual(workflow.Prompts, wantPrompts) {
 		t.Errorf("expected prompts %+v, got %+v", wantPrompts, workflow.Prompts)
 	}
@@ -481,7 +485,7 @@ func TestImportN8nWorkflowMapsEachNodeTypeByTable(t *testing.T) {
 }
 
 // adoptTestCheckTableCase compares one imported node with its table row.
-func adoptTestCheckTableCase(t *testing.T, workflow models.AdoptedWorkflow, node models.SpecNode, test adoptNodeTableCase) {
+func adoptTestCheckTableCase(t *testing.T, workflow adoptmodels.AdoptedWorkflow, node designmodels.SpecNode, test adoptNodeTableCase) {
 	t.Helper()
 
 	if node.Kind != test.wantKind || node.Uses != test.wantUses || node.Effects != test.wantEffects || node.Timeout != test.wantTimeout {
@@ -515,9 +519,9 @@ func TestImportN8nWorkflowMapsTriggerTypes(t *testing.T) {
 		nodeType string
 		want     string
 	}{
-		{"n8n-nodes-base.scheduleTrigger", models.SpecTriggerSchedule},
-		{"n8n-nodes-base.webhook", models.SpecTriggerWebhook},
-		{"n8n-nodes-base.manualTrigger", models.SpecTriggerManual},
+		{"n8n-nodes-base.scheduleTrigger", designmodels.SpecTriggerSchedule},
+		{"n8n-nodes-base.webhook", designmodels.SpecTriggerWebhook},
+		{"n8n-nodes-base.manualTrigger", designmodels.SpecTriggerManual},
 	}
 	for _, test := range tests {
 		workflow := adoptTestImport(t, adoptTestExport(t, []map[string]any{adoptTestNode("Subject", test.nodeType, nil)}, nil))
@@ -525,7 +529,7 @@ func TestImportN8nWorkflowMapsTriggerTypes(t *testing.T) {
 		if workflow.Spec.Trigger.Type != test.want {
 			t.Errorf("%s: expected trigger %q, got %q", test.nodeType, test.want, workflow.Spec.Trigger.Type)
 		}
-		if adoptTestFindNode(t, workflow, "subject").Kind != models.NodeKindTrigger {
+		if adoptTestFindNode(t, workflow, "subject").Kind != designmodels.NodeKindTrigger {
 			t.Errorf("%s: expected the node to be a trigger", test.nodeType)
 		}
 	}
@@ -535,13 +539,13 @@ func TestImportN8nWorkflowMapsTriggerTypes(t *testing.T) {
 func TestImportN8nWorkflowMapsXPostingFixture(t *testing.T) {
 	workflow := adoptTestImport(t, adoptTestFixture(t, "x_posting.n8n.json"))
 
-	if workflow.Spec.Trigger.Type != models.SpecTriggerWebhook {
+	if workflow.Spec.Trigger.Type != designmodels.SpecTriggerWebhook {
 		t.Errorf("expected a webhook trigger, got %q", workflow.Spec.Trigger.Type)
 	}
-	if node := adoptTestFindNode(t, workflow, "post_to_x"); node.Uses != "mcp:x/create" || node.Effects != models.NodeEffectExternalWrite {
+	if node := adoptTestFindNode(t, workflow, "post_to_x"); node.Uses != "mcp:x/create" || node.Effects != designmodels.NodeEffectExternalWrite {
 		t.Errorf("unexpected post_to_x node %+v", node)
 	}
-	if node := adoptTestFindNode(t, workflow, "check_link"); node.Effects != models.NodeEffectRead || !reflect.DeepEqual(node.DataEgress, []string{"example.com"}) {
+	if node := adoptTestFindNode(t, workflow, "check_link"); node.Effects != designmodels.NodeEffectRead || !reflect.DeepEqual(node.DataEgress, []string{"example.com"}) {
 		t.Errorf("unexpected check_link node %+v", node)
 	}
 }
@@ -556,7 +560,7 @@ func TestImportN8nWorkflowChoosesOneTrigger(t *testing.T) {
 
 	workflow := adoptTestImport(t, data)
 
-	if workflow.Spec.Trigger.Type != models.SpecTriggerSchedule || workflow.Spec.Trigger.Every != "2h" {
+	if workflow.Spec.Trigger.Type != designmodels.SpecTriggerSchedule || workflow.Spec.Trigger.Every != "2h" {
 		t.Errorf("expected the first trigger (every 2h), got %+v", workflow.Spec.Trigger)
 	}
 	for _, nodeID := range adoptTestNodeIDs(workflow) {
@@ -574,10 +578,10 @@ func TestImportN8nWorkflowChoosesOneTrigger(t *testing.T) {
 func TestImportN8nWorkflowAddsManualTriggerWhenThereIsNone(t *testing.T) {
 	workflow := adoptTestImport(t, adoptTestFixture(t, "no_trigger.n8n.json"))
 
-	if workflow.Spec.Trigger.Type != models.SpecTriggerManual {
+	if workflow.Spec.Trigger.Type != designmodels.SpecTriggerManual {
 		t.Errorf("expected a manual trigger, got %q", workflow.Spec.Trigger.Type)
 	}
-	if node := adoptTestFindNode(t, workflow, "manual_trigger"); node.Kind != models.NodeKindTrigger {
+	if node := adoptTestFindNode(t, workflow, "manual_trigger"); node.Kind != designmodels.NodeKindTrigger {
 		t.Errorf("expected manual_trigger to be a trigger node, got %+v", node)
 	}
 	if !adoptTestHasAssumption(workflow.Assumptions, "spec.trigger.type", "manual") {
@@ -631,7 +635,7 @@ func TestImportN8nWorkflowKeepsIDsUniqueWhenAddingManualTrigger(t *testing.T) {
 		}
 		seen[nodeID] = true
 	}
-	if workflow.Spec.Trigger.Type != models.SpecTriggerManual || len(workflow.Spec.Nodes) != 2 {
+	if workflow.Spec.Trigger.Type != designmodels.SpecTriggerManual || len(workflow.Spec.Nodes) != 2 {
 		t.Errorf("expected a trigger plus the node, got %v", adoptTestNodeIDs(workflow))
 	}
 }
@@ -788,7 +792,7 @@ func TestImportN8nWorkflowMapsRetryOnFail(t *testing.T) {
 
 	workflow := adoptTestImport(t, adoptTestExport(t, []map[string]any{flaky, steady}, nil))
 
-	wantRetry := &models.RetryPolicy{On: []string{"429", "5xx", "timeout"}, Max: 3, Backoff: models.RetryBackoffFixed}
+	wantRetry := &designmodels.RetryPolicy{On: []string{"429", "5xx", "timeout"}, Max: 3, Backoff: designmodels.RetryBackoffFixed}
 	if got := adoptTestFindNode(t, workflow, "flaky").Retry; !reflect.DeepEqual(got, wantRetry) {
 		t.Errorf("expected retry %+v, got %+v", wantRetry, got)
 	}
@@ -866,7 +870,7 @@ func TestImportN8nWorkflowRedactsPromptsAndAttachesModel(t *testing.T) {
 	t.Run("secret is redacted and an object model is read", func(t *testing.T) {
 		workflow := adoptTestImport(t, adoptTestExport(t, chain(map[string]any{"promptType": "define", "text": "Use key sk-test-123 to answer."}), connections))
 
-		if len(workflow.Prompts) != 1 || strings.Contains(workflow.Prompts[0].Text, "sk-test-123") || !strings.Contains(workflow.Prompts[0].Text, models.SecretRedactionMarker) {
+		if len(workflow.Prompts) != 1 || strings.Contains(workflow.Prompts[0].Text, "sk-test-123") || !strings.Contains(workflow.Prompts[0].Text, sharedmodels.SecretRedactionMarker) {
 			t.Errorf("expected one redacted prompt, got %+v", workflow.Prompts)
 		}
 		if got := adoptTestFindNode(t, workflow, "chain").Model; got != "claude-haiku-4-5" {

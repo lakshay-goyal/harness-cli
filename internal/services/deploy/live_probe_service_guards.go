@@ -14,7 +14,8 @@ import (
 	"harness_cli/internal/adapters"
 	"harness_cli/internal/apperrors/deployerrors"
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/deploymodels"
+	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/services/design"
 	"harness_cli/internal/services/shared"
 )
@@ -59,10 +60,10 @@ var (
 )
 
 // liveProbeStatuses are the whole-probe statuses a report may hold.
-var liveProbeStatuses = []string{models.LiveProbeStatusPassed, models.LiveProbeStatusFailed, models.LiveProbeStatusIncomplete, models.LiveProbeStatusNoReadNodes}
+var liveProbeStatuses = []string{deploymodels.LiveProbeStatusPassed, deploymodels.LiveProbeStatusFailed, deploymodels.LiveProbeStatusIncomplete, deploymodels.LiveProbeStatusNoReadNodes}
 
 // liveProbeNodeStatuses are the node statuses a report may hold.
-var liveProbeNodeStatuses = []string{models.LiveProbeNodeOK, models.LiveProbeNodeAuthFailed, models.LiveProbeNodeScopeMissing, models.LiveProbeNodeError, models.LiveProbeNodeSkipped, models.LiveProbeNodeWriteRefused}
+var liveProbeNodeStatuses = []string{deploymodels.LiveProbeNodeOK, deploymodels.LiveProbeNodeAuthFailed, deploymodels.LiveProbeNodeScopeMissing, deploymodels.LiveProbeNodeError, deploymodels.LiveProbeNodeSkipped, deploymodels.LiveProbeNodeWriteRefused}
 
 // liveProbeReport is the strict decode of the src/probe.ts JSON line (§4.6).
 type liveProbeReport struct {
@@ -114,7 +115,7 @@ func firstBadLiveProbeField(dependencies LiveProbeDependencies, settings LivePro
 }
 
 // checkReadNodes refuses a requested node that is not in the spec, or is not a read node (R13).
-func checkReadNodes(spec *models.WorkflowSpec, nodeIDs []string) error {
+func checkReadNodes(spec *designmodels.WorkflowSpec, nodeIDs []string) error {
 	for _, nodeID := range nodeIDs {
 		node, found := findLiveProbeSpecNode(spec, nodeID)
 		if !found {
@@ -128,18 +129,18 @@ func checkReadNodes(spec *models.WorkflowSpec, nodeIDs []string) error {
 }
 
 // findLiveProbeSpecNode returns the spec node with this id.
-func findLiveProbeSpecNode(spec *models.WorkflowSpec, nodeID string) (models.SpecNode, bool) {
+func findLiveProbeSpecNode(spec *designmodels.WorkflowSpec, nodeID string) (designmodels.SpecNode, bool) {
 	for _, node := range spec.Nodes {
 		if node.ID == nodeID {
 			return node, true
 		}
 	}
-	return models.SpecNode{}, false
+	return designmodels.SpecNode{}, false
 }
 
 // IsLiveProbeReadNode reports whether a node is an action with effects read and a connector (D01).
-func IsLiveProbeReadNode(node models.SpecNode) bool {
-	return node.Kind == models.NodeKindAction && node.Effects == models.NodeEffectRead && strings.TrimSpace(node.Uses) != ""
+func IsLiveProbeReadNode(node designmodels.SpecNode) bool {
+	return node.Kind == designmodels.NodeKindAction && node.Effects == designmodels.NodeEffectRead && strings.TrimSpace(node.Uses) != ""
 }
 
 // checkWorkspaceDirectory refuses a workspace folder that is not a local relative path inside FORGE_DIR (R20).
@@ -208,7 +209,7 @@ func acceptLiveProbeReport(result adapters.NodeRunResult, runID string, requeste
 	if err != nil {
 		return liveProbeReport{}, withLiveProbeDetail(err, detail)
 	}
-	passed := report.Status == models.LiveProbeStatusPassed
+	passed := report.Status == deploymodels.LiveProbeStatusPassed
 	if passed != (result.ExitCode == liveProbeExitPassed) {
 		return liveProbeReport{}, deployerrors.NewErrLiveProbeRunFailed(liveProbeReasonInconsistentReport, detail, nil)
 	}
@@ -274,7 +275,7 @@ func isValidLiveProbeReport(report liveProbeReport, runID string, requestedNodeI
 
 // isValidLiveProbeHeader checks the schema version, run id, spec hash, version and status of a report.
 func isValidLiveProbeHeader(report liveProbeReport, runID string) bool {
-	return report.SchemaVersion == models.CurrentLiveProbeSchemaVersion && report.RunID == runID &&
+	return report.SchemaVersion == deploymodels.CurrentLiveProbeSchemaVersion && report.RunID == runID &&
 		liveProbeSpecHashPattern.MatchString(report.SpecHash) && liveProbeVersionPattern.MatchString(report.Version) &&
 		shared.ContainsUpdateText(liveProbeStatuses, report.Status) && report.Nodes != nil
 }
@@ -292,29 +293,29 @@ func isValidLiveProbeNodeReport(node liveProbeNodeReport) bool {
 	if node.ErrorCode != "" && !liveProbeErrorCodePattern.MatchString(node.ErrorCode) {
 		return false
 	}
-	isOK := node.Status == models.LiveProbeNodeOK
+	isOK := node.Status == deploymodels.LiveProbeNodeOK
 	return isOK == (node.ErrorCode == "")
 }
 
 // overallLiveProbeStatus is R08 in Go: nothing probed, or anything unknown, is never a pass (D05).
-func overallLiveProbeStatus(nodes []models.LiveProbeNodeResult) string {
+func overallLiveProbeStatus(nodes []deploymodels.LiveProbeNodeResult) string {
 	if len(nodes) == 0 {
-		return models.LiveProbeStatusNoReadNodes
+		return deploymodels.LiveProbeStatusNoReadNodes
 	}
 	anySkipped := false
 	for _, node := range nodes {
-		if node.Status == models.LiveProbeNodeSkipped {
+		if node.Status == deploymodels.LiveProbeNodeSkipped {
 			anySkipped = true
 			continue
 		}
-		if node.Status != models.LiveProbeNodeOK {
-			return models.LiveProbeStatusFailed
+		if node.Status != deploymodels.LiveProbeNodeOK {
+			return deploymodels.LiveProbeStatusFailed
 		}
 	}
 	if anySkipped {
-		return models.LiveProbeStatusIncomplete
+		return deploymodels.LiveProbeStatusIncomplete
 	}
-	return models.LiveProbeStatusPassed
+	return deploymodels.LiveProbeStatusPassed
 }
 
 // lastStderrLine returns the last `forge probe: ` stderr line, cut to 200 characters and redacted, or "".
@@ -341,11 +342,11 @@ func cutToCharacters(text string, maxCharacters int) string {
 
 // liveProbeProblems lists the nodes that are not ok as `<node> <status> (<error_code>[ <http_status>])`, at most 10,
 // then `… and <n> more` (R18).
-func liveProbeProblems(nodes []models.LiveProbeNodeResult) []string {
+func liveProbeProblems(nodes []deploymodels.LiveProbeNodeResult) []string {
 	problems := []string{}
 	moreCount := 0
 	for _, node := range nodes {
-		if node.Status == models.LiveProbeNodeOK {
+		if node.Status == deploymodels.LiveProbeNodeOK {
 			continue
 		}
 		if len(problems) == maxLiveProbeProblems {
@@ -361,7 +362,7 @@ func liveProbeProblems(nodes []models.LiveProbeNodeResult) []string {
 }
 
 // liveProbeProblem is one problem line, for example `fetch_mentions scope_missing (unauthorized 403)`.
-func liveProbeProblem(node models.LiveProbeNodeResult) string {
+func liveProbeProblem(node deploymodels.LiveProbeNodeResult) string {
 	reason := node.ErrorCode
 	if node.HTTPStatus != 0 {
 		reason = fmt.Sprintf("%s %d", node.ErrorCode, node.HTTPStatus)

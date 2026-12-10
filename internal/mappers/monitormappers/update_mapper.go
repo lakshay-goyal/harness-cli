@@ -2,12 +2,12 @@ package monitormappers
 
 import (
 	"harness_cli/internal/dtos/monitordtos"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/monitormodels"
 )
 
 // ToUpdateResultDTO maps the update result to its DTO. Lists are copied as they are (a missing list stays null in
 // JSON, as S63 printed it), and a missing shadow run stays nil.
-func ToUpdateResultDTO(result models.UpdateResult) monitordtos.UpdateResultDTO {
+func ToUpdateResultDTO(result monitormodels.UpdateResult) monitordtos.UpdateResultDTO {
 	return monitordtos.UpdateResultDTO{
 		UpdateID:           result.UpdateID,
 		Status:             result.Status,
@@ -26,7 +26,7 @@ func ToUpdateResultDTO(result models.UpdateResult) monitordtos.UpdateResultDTO {
 }
 
 // toShadowComparisonDTO maps one shadow run, or nil when none ran.
-func toShadowComparisonDTO(shadow *models.ShadowComparison) *monitordtos.ShadowComparisonDTO {
+func toShadowComparisonDTO(shadow *monitormodels.ShadowComparison) *monitordtos.ShadowComparisonDTO {
 	if shadow == nil {
 		return nil
 	}

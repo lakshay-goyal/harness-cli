@@ -11,7 +11,8 @@ import (
 	"unicode"
 
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/intakemodels"
+	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/services/shared"
 )
 
@@ -24,27 +25,27 @@ const slotAnswerSeparator = ", "
 // SlotEngine is the deterministic part of intake: which slots are open, how ambiguous the intent is,
 // what to ask next, how an answer lands in the intent, and which criteria are untestable.
 type SlotEngine interface {
-	OpenSlots(intent *models.IntentContract, recipe *models.Recipe) []models.SlotState
-	AmbiguityScore(states []models.SlotState) int
-	NextQuestions(states []models.SlotState, budgetLeft int) []models.Question
-	ApplyAnswer(intent *models.IntentContract, slot models.RecipeSlot, answer models.Answer) error
-	UntestableCriteria(intent *models.IntentContract) []string
+	OpenSlots(intent *intakemodels.IntentContract, recipe *intakemodels.Recipe) []intakemodels.SlotState
+	AmbiguityScore(states []intakemodels.SlotState) int
+	NextQuestions(states []intakemodels.SlotState, budgetLeft int) []sharedmodels.Question
+	ApplyAnswer(intent *intakemodels.IntentContract, slot intakemodels.RecipeSlot, answer sharedmodels.Answer) error
+	UntestableCriteria(intent *intakemodels.IntentContract) []string
 	// AssumeDefaults answers every unfilled slot that has a default and returns those slot ids.
-	AssumeDefaults(intent *models.IntentContract, states []models.SlotState) ([]string, error)
+	AssumeDefaults(intent *intakemodels.IntentContract, states []intakemodels.SlotState) ([]string, error)
 	// FindUntestableCriteria lists each success criterion that cannot be tested yet, with the reason.
-	FindUntestableCriteria(intent *models.IntentContract) []models.UntestableCriterion
+	FindUntestableCriteria(intent *intakemodels.IntentContract) []intakemodels.UntestableCriterion
 }
 
 type slotEngine struct {
-	baseSlots  []models.RecipeSlot // converted from the catalog, catalog order
-	vagueTerms [][]string          // each term split into lower-case words
+	baseSlots  []intakemodels.RecipeSlot // converted from the catalog, catalog order
+	vagueTerms [][]string                // each term split into lower-case words
 }
 
 // NewSlotEngine builds the engine from a catalog that LoadIntentSlotCatalog returned.
-func NewSlotEngine(catalog models.IntentSlotCatalog) SlotEngine {
-	baseSlots := []models.RecipeSlot{}
+func NewSlotEngine(catalog intakemodels.IntentSlotCatalog) SlotEngine {
+	baseSlots := []intakemodels.RecipeSlot{}
 	for _, definition := range catalog.Slots {
-		baseSlots = append(baseSlots, models.RecipeSlot{
+		baseSlots = append(baseSlots, intakemodels.RecipeSlot{
 			ID: definition.ID, Question: definition.Question, Options: copyTexts(definition.Options), Default: definition.Default,
 			Leverage: definition.Leverage, Required: definition.Required, IntentField: definition.IntentField,
 		})
@@ -60,11 +61,11 @@ func NewSlotEngine(catalog models.IntentSlotCatalog) SlotEngine {
 }
 
 // OpenSlots returns the base slots plus the recipe's slots, each with how far the intent already fills it.
-func (engine *slotEngine) OpenSlots(intent *models.IntentContract, recipe *models.Recipe) []models.SlotState {
+func (engine *slotEngine) OpenSlots(intent *intakemodels.IntentContract, recipe *intakemodels.Recipe) []intakemodels.SlotState {
 	// 1. Merge the base checklist with the recipe's slots.
 	slots := engine.mergeRecipeSlots(recipe)
 	// 2. Read each slot's value from the intent.
-	states := []models.SlotState{}
+	states := []intakemodels.SlotState{}
 	for _, slot := range slots {
 		states = append(states, buildSlotState(intent, slot))
 	}
@@ -72,8 +73,8 @@ func (engine *slotEngine) OpenSlots(intent *models.IntentContract, recipe *model
 }
 
 // mergeRecipeSlots returns copies of the base slots, with recipe overrides applied and new recipe slots appended.
-func (engine *slotEngine) mergeRecipeSlots(recipe *models.Recipe) []models.RecipeSlot {
-	slots := []models.RecipeSlot{}
+func (engine *slotEngine) mergeRecipeSlots(recipe *intakemodels.Recipe) []intakemodels.RecipeSlot {
+	slots := []intakemodels.RecipeSlot{}
 	for _, baseSlot := range engine.baseSlots {
 		baseSlot.Options = copyTexts(baseSlot.Options)
 		slots = append(slots, baseSlot)
@@ -93,7 +94,7 @@ func (engine *slotEngine) mergeRecipeSlots(recipe *models.Recipe) []models.Recip
 }
 
 // applyRecipeSlot replaces the matching slot's settings, or appends the recipe slot as a new slot.
-func applyRecipeSlot(slots []models.RecipeSlot, recipeSlot models.RecipeSlot) []models.RecipeSlot {
+func applyRecipeSlot(slots []intakemodels.RecipeSlot, recipeSlot intakemodels.RecipeSlot) []intakemodels.RecipeSlot {
 	recipeSlot.Options = copyTexts(recipeSlot.Options)
 	for index := range slots {
 		if slots[index].ID == recipeSlot.ID {
@@ -106,7 +107,7 @@ func applyRecipeSlot(slots []models.RecipeSlot, recipeSlot models.RecipeSlot) []
 
 // overrideSlot copies the settings the recipe sets onto the base slot. It keeps the base intent field
 // and never makes a required slot optional.
-func overrideSlot(baseSlot models.RecipeSlot, recipeSlot models.RecipeSlot) models.RecipeSlot {
+func overrideSlot(baseSlot intakemodels.RecipeSlot, recipeSlot intakemodels.RecipeSlot) intakemodels.RecipeSlot {
 	if !IsBlank(recipeSlot.Question) {
 		baseSlot.Question = recipeSlot.Question
 	}
@@ -124,8 +125,8 @@ func overrideSlot(baseSlot models.RecipeSlot, recipeSlot models.RecipeSlot) mode
 }
 
 // buildSlotState reads one slot's value from the intent. A nil intent leaves the slot open.
-func buildSlotState(intent *models.IntentContract, slot models.RecipeSlot) models.SlotState {
-	state := models.SlotState{Slot: slot, Confidence: models.SlotConfidenceLow}
+func buildSlotState(intent *intakemodels.IntentContract, slot intakemodels.RecipeSlot) intakemodels.SlotState {
+	state := intakemodels.SlotState{Slot: slot, Confidence: intakemodels.SlotConfidenceLow}
 	if intent == nil {
 		return state
 	}
@@ -133,14 +134,14 @@ func buildSlotState(intent *models.IntentContract, slot models.RecipeSlot) model
 	if !state.Filled {
 		return state
 	}
-	state.Confidence = models.SlotConfidenceHigh
+	state.Confidence = intakemodels.SlotConfidenceHigh
 	assumption, found := findAssumption(intent, slot.ID)
 	state.Assumed = found && assumption.Assumed
 	return state
 }
 
 // readSlotValue reads the slot from its intent field, or from the recorded assumption when it has no field.
-func readSlotValue(intent *models.IntentContract, slot models.RecipeSlot) (bool, string) {
+func readSlotValue(intent *intakemodels.IntentContract, slot intakemodels.RecipeSlot) (bool, string) {
 	if slot.IntentField != intentFieldNone && isIntentFieldKnown(slot.IntentField) {
 		return readIntentField(intent, slot.IntentField)
 	}
@@ -152,7 +153,7 @@ func readSlotValue(intent *models.IntentContract, slot models.RecipeSlot) (bool,
 }
 
 // AmbiguityScore counts the required slots that are unfilled or not high confidence.
-func (engine *slotEngine) AmbiguityScore(states []models.SlotState) int {
+func (engine *slotEngine) AmbiguityScore(states []intakemodels.SlotState) int {
 	score := 0
 	for _, state := range states {
 		if state.Slot.Required && isSlotStateOpen(state) {
@@ -163,12 +164,12 @@ func (engine *slotEngine) AmbiguityScore(states []models.SlotState) int {
 }
 
 // isSlotStateOpen is true for a slot that is unfilled or filled with a confidence that is not high.
-func isSlotStateOpen(state models.SlotState) bool {
-	return !state.Filled || state.Confidence != models.SlotConfidenceHigh
+func isSlotStateOpen(state intakemodels.SlotState) bool {
+	return !state.Filled || state.Confidence != intakemodels.SlotConfidenceHigh
 }
 
 // ApplyAnswer writes one answer into the intent and records it as an assumption.
-func (engine *slotEngine) ApplyAnswer(intent *models.IntentContract, slot models.RecipeSlot, answer models.Answer) error {
+func (engine *slotEngine) ApplyAnswer(intent *intakemodels.IntentContract, slot intakemodels.RecipeSlot, answer sharedmodels.Answer) error {
 	// 1. Check everything first, so a bad answer leaves the intent as it was.
 	if err := guardAnswerArguments(intent, slot); err != nil {
 		return err
@@ -203,7 +204,7 @@ func (engine *slotEngine) ApplyAnswer(intent *models.IntentContract, slot models
 }
 
 // AssumeDefaults answers every unfilled slot that has a default, in state order, and returns the slot ids.
-func (engine *slotEngine) AssumeDefaults(intent *models.IntentContract, states []models.SlotState) ([]string, error) {
+func (engine *slotEngine) AssumeDefaults(intent *intakemodels.IntentContract, states []intakemodels.SlotState) ([]string, error) {
 	if intent == nil {
 		return nil, sharederrors.NewErrInvalidInput("intent", "is required")
 	}
@@ -212,7 +213,7 @@ func (engine *slotEngine) AssumeDefaults(intent *models.IntentContract, states [
 		if state.Filled || IsBlank(state.Slot.Default) {
 			continue
 		}
-		answer := models.Answer{QuestionID: state.Slot.ID, UsedDefault: true}
+		answer := sharedmodels.Answer{QuestionID: state.Slot.ID, UsedDefault: true}
 		if err := engine.ApplyAnswer(intent, state.Slot, answer); err != nil {
 			return assumedSlotIDs, err
 		}
@@ -236,36 +237,36 @@ const slotCatalogFieldName = "intent_slots.yaml"
 var slotIdentifierPattern = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
 
 // LoadIntentSlotCatalog decodes and checks an intent_slots.yaml document.
-func LoadIntentSlotCatalog(document []byte) (models.IntentSlotCatalog, error) {
+func LoadIntentSlotCatalog(document []byte) (intakemodels.IntentSlotCatalog, error) {
 	// 1. Decode the document; unknown keys and data after the object are errors.
 	catalog, err := decodeSlotCatalog(document)
 	if err != nil {
-		return models.IntentSlotCatalog{}, err
+		return intakemodels.IntentSlotCatalog{}, err
 	}
 	// 2. Check the version, the slots and the vague terms.
 	if err := checkSlotCatalogVersion(catalog); err != nil {
-		return models.IntentSlotCatalog{}, err
+		return intakemodels.IntentSlotCatalog{}, err
 	}
 	if err := checkSlotCatalogSlots(catalog); err != nil {
-		return models.IntentSlotCatalog{}, err
+		return intakemodels.IntentSlotCatalog{}, err
 	}
 	if err := checkSlotCatalogVagueTerms(catalog); err != nil {
-		return models.IntentSlotCatalog{}, err
+		return intakemodels.IntentSlotCatalog{}, err
 	}
 	return catalog, nil
 }
 
 // decodeSlotCatalog reads one JSON object into a catalog and rejects anything else.
-func decodeSlotCatalog(document []byte) (models.IntentSlotCatalog, error) {
+func decodeSlotCatalog(document []byte) (intakemodels.IntentSlotCatalog, error) {
 	decoder := json.NewDecoder(bytes.NewReader(document))
 	decoder.DisallowUnknownFields()
-	var catalog models.IntentSlotCatalog
+	var catalog intakemodels.IntentSlotCatalog
 	if err := decoder.Decode(&catalog); err != nil {
-		return models.IntentSlotCatalog{}, sharederrors.NewErrInvalidInput(slotCatalogFieldName, "is not a valid slot catalog: "+err.Error())
+		return intakemodels.IntentSlotCatalog{}, sharederrors.NewErrInvalidInput(slotCatalogFieldName, "is not a valid slot catalog: "+err.Error())
 	}
 	var extraData json.RawMessage
 	if err := decoder.Decode(&extraData); err != io.EOF {
-		return models.IntentSlotCatalog{}, sharederrors.NewErrInvalidInput(slotCatalogFieldName, "is not a valid slot catalog: data after the JSON object")
+		return intakemodels.IntentSlotCatalog{}, sharederrors.NewErrInvalidInput(slotCatalogFieldName, "is not a valid slot catalog: data after the JSON object")
 	}
 	return catalog, nil
 }
@@ -277,19 +278,19 @@ const (
 )
 
 // NextQuestions returns the questions to ask next: open slots only, required first, then by leverage, then by id.
-func (engine *slotEngine) NextQuestions(states []models.SlotState, budgetLeft int) []models.Question {
+func (engine *slotEngine) NextQuestions(states []intakemodels.SlotState, budgetLeft int) []sharedmodels.Question {
 	// 1. Work out how many questions fit.
 	questionLimit := budgetLeft
 	if questionLimit > RoundOneQuestionBudget {
 		questionLimit = RoundOneQuestionBudget
 	}
 	if questionLimit <= 0 {
-		return []models.Question{}
+		return []sharedmodels.Question{}
 	}
 	// 2. Keep the open slots and put them in asking order (on a copy).
 	openStates := sortOpenStates(states)
 	// 3. Build one question per slot, up to the limit.
-	questions := []models.Question{}
+	questions := []sharedmodels.Question{}
 	for _, state := range openStates {
 		if len(questions) == questionLimit {
 			break
@@ -300,8 +301,8 @@ func (engine *slotEngine) NextQuestions(states []models.SlotState, budgetLeft in
 }
 
 // sortOpenStates copies the open states and sorts the copy: required first, leverage high to low, id A to Z.
-func sortOpenStates(states []models.SlotState) []models.SlotState {
-	openStates := []models.SlotState{}
+func sortOpenStates(states []intakemodels.SlotState) []intakemodels.SlotState {
+	openStates := []intakemodels.SlotState{}
 	for _, state := range states {
 		if isSlotStateOpen(state) {
 			openStates = append(openStates, state)
@@ -314,7 +315,7 @@ func sortOpenStates(states []models.SlotState) []models.SlotState {
 }
 
 // isAskedBefore says whether the first slot must be asked before the second.
-func isAskedBefore(first models.RecipeSlot, second models.RecipeSlot) bool {
+func isAskedBefore(first intakemodels.RecipeSlot, second intakemodels.RecipeSlot) bool {
 	if first.Required != second.Required {
 		return first.Required
 	}
@@ -325,20 +326,20 @@ func isAskedBefore(first models.RecipeSlot, second models.RecipeSlot) bool {
 }
 
 // buildQuestion turns one open slot into a typed question.
-func buildQuestion(state models.SlotState) models.Question {
+func buildQuestion(state intakemodels.SlotState) sharedmodels.Question {
 	slot := state.Slot
-	question := models.Question{
-		ID: slot.ID, Slot: slot.ID, Text: slot.Question, Kind: models.QuestionKindFreeText,
+	question := sharedmodels.Question{
+		ID: slot.ID, Slot: slot.ID, Text: slot.Question, Kind: sharedmodels.QuestionKindFreeText,
 		Default: slot.Default, Recommended: slot.Default, Why: slotWhyRequired,
 	}
 	if len(slot.Options) > 0 {
-		question.Kind = models.QuestionKindSingleChoice
+		question.Kind = sharedmodels.QuestionKindSingleChoice
 	}
 	for _, option := range slot.Options {
 		if isOneOfIgnoringCase(option, optionValuesOf(question.Options)) {
 			continue // a repeated option would make the question malformed
 		}
-		question.Options = append(question.Options, models.QuestionOption{Value: option, Label: option})
+		question.Options = append(question.Options, sharedmodels.QuestionOption{Value: option, Label: option})
 	}
 	if state.Filled {
 		question.Recommended = state.Value
@@ -355,7 +356,7 @@ func buildQuestion(state models.SlotState) models.Question {
 }
 
 // optionValuesOf lists the values of the question options.
-func optionValuesOf(options []models.QuestionOption) []string {
+func optionValuesOf(options []sharedmodels.QuestionOption) []string {
 	values := []string{}
 	for _, option := range options {
 		values = append(values, option.Value)
@@ -374,7 +375,7 @@ func isOneOfIgnoringCase(text string, values []string) bool {
 }
 
 // keepWhenAnOption returns the value when it is one of the options, else "".
-func keepWhenAnOption(value string, options []models.QuestionOption) string {
+func keepWhenAnOption(value string, options []sharedmodels.QuestionOption) string {
 	if shared.IsOneOf(value, optionValuesOf(options)) {
 		return value
 	}
@@ -382,8 +383,8 @@ func keepWhenAnOption(value string, options []models.QuestionOption) string {
 }
 
 // FindUntestableCriteria lists each success criterion that cannot be tested yet, in intent order.
-func (engine *slotEngine) FindUntestableCriteria(intent *models.IntentContract) []models.UntestableCriterion {
-	found := []models.UntestableCriterion{}
+func (engine *slotEngine) FindUntestableCriteria(intent *intakemodels.IntentContract) []intakemodels.UntestableCriterion {
+	found := []intakemodels.UntestableCriterion{}
 	if intent == nil {
 		return found
 	}
@@ -402,7 +403,7 @@ func (engine *slotEngine) FindUntestableCriteria(intent *models.IntentContract) 
 }
 
 // UntestableCriteria returns the ids of the criteria FindUntestableCriteria reports.
-func (engine *slotEngine) UntestableCriteria(intent *models.IntentContract) []string {
+func (engine *slotEngine) UntestableCriteria(intent *intakemodels.IntentContract) []string {
 	ids := []string{}
 	for _, problem := range engine.FindUntestableCriteria(intent) {
 		ids = append(ids, problem.ID)
@@ -411,39 +412,39 @@ func (engine *slotEngine) UntestableCriteria(intent *models.IntentContract) []st
 }
 
 // checkCriterion applies the first rule the criterion breaks. The id is filled in by the caller.
-func (engine *slotEngine) checkCriterion(criterion models.SuccessCriterion) (models.UntestableCriterion, bool) {
+func (engine *slotEngine) checkCriterion(criterion intakemodels.SuccessCriterion) (intakemodels.UntestableCriterion, bool) {
 	if IsBlank(criterion.Text) {
-		return untestableBecause(models.UntestableCodeEmptyText, "", "has no text"), true
+		return untestableBecause(intakemodels.UntestableCodeEmptyText, "", "has no text"), true
 	}
 	if IsBlank(criterion.Check) {
-		return untestableBecause(models.UntestableCodeMissingCheck, "", "has no check; use deterministic, judge or simulated-clock"), true
+		return untestableBecause(intakemodels.UntestableCodeMissingCheck, "", "has no check; use deterministic, judge or simulated-clock"), true
 	}
 	if !isKnownCriterionCheck(criterion.Check) {
 		reason := fmt.Sprintf("check %q is not one of deterministic, judge, simulated-clock", criterion.Check)
-		return untestableBecause(models.UntestableCodeUnknownCheck, "", reason), true
+		return untestableBecause(intakemodels.UntestableCodeUnknownCheck, "", reason), true
 	}
-	if criterion.Check == models.CriterionCheckJudge {
+	if criterion.Check == intakemodels.CriterionCheckJudge {
 		if IsBlank(criterion.Rubric) {
-			return untestableBecause(models.UntestableCodeJudgeWithoutRubric, "", "uses a judge but names no rubric"), true
+			return untestableBecause(intakemodels.UntestableCodeJudgeWithoutRubric, "", "uses a judge but names no rubric"), true
 		}
-		return models.UntestableCriterion{}, false
+		return intakemodels.UntestableCriterion{}, false
 	}
 	term, foundTerm := engine.findVagueTerm(criterion.Text)
 	if !foundTerm {
-		return models.UntestableCriterion{}, false
+		return intakemodels.UntestableCriterion{}, false
 	}
 	reason := fmt.Sprintf("uses the vague term %q; give a measurable threshold or check it with a judge rubric", term)
-	return untestableBecause(models.UntestableCodeVagueTerm, term, reason), true
+	return untestableBecause(intakemodels.UntestableCodeVagueTerm, term, reason), true
 }
 
 // untestableBecause builds one finding (without the criterion id).
-func untestableBecause(code string, term string, reason string) models.UntestableCriterion {
-	return models.UntestableCriterion{Code: code, Term: term, Reason: reason}
+func untestableBecause(code string, term string, reason string) intakemodels.UntestableCriterion {
+	return intakemodels.UntestableCriterion{Code: code, Term: term, Reason: reason}
 }
 
 // isKnownCriterionCheck says whether the check is one Forge knows.
 func isKnownCriterionCheck(check string) bool {
-	known := []string{models.CriterionCheckDeterministic, models.CriterionCheckJudge, models.CriterionCheckSimulatedClock}
+	known := []string{intakemodels.CriterionCheckDeterministic, intakemodels.CriterionCheckJudge, intakemodels.CriterionCheckSimulatedClock}
 	return shared.IsOneOf(check, known)
 }
 

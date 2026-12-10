@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"harness_cli/internal/apperrors/deployerrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/deploymodels"
 	"harness_cli/internal/storage"
 )
 
@@ -19,13 +19,13 @@ const deployRunID = "run-20261130T120002-0a1b2c"
 const deployRunIndexFile = "deploy/runs.jsonl"
 
 // deployRunIndexEntry returns one index entry of the fixture run with the given status.
-func deployRunIndexEntry(status string) models.RunIndexEntry {
+func deployRunIndexEntry(status string) deploymodels.RunIndexEntry {
 	startedAt := time.Date(2026, 11, 30, 12, 0, 2, 0, time.UTC)
-	return models.RunIndexEntry{
-		SchemaVersion: models.CurrentRunIndexSchemaVersion,
+	return deploymodels.RunIndexEntry{
+		SchemaVersion: deploymodels.CurrentRunIndexSchemaVersion,
 		RunID:         deployRunID,
 		Status:        status,
-		Trigger:       models.RunTriggerSchedule,
+		Trigger:       deploymodels.RunTriggerSchedule,
 		Canary:        true,
 		StartedAt:     startedAt,
 		RecordedAt:    startedAt,
@@ -54,8 +54,8 @@ func TestRunRepositoryAppendsAndReadsIndexTraceAndOutput(t *testing.T) {
 		repository := NewRunRepository(fileStore)
 		emptyEntries, emptyError := repository.ListRunIndexEntries()
 
-		firstError := repository.AppendRunIndexEntry(deployRunIndexEntry(models.RunStatusRunning))
-		secondError := repository.AppendRunIndexEntry(deployRunIndexEntry(models.RunStatusWaitingApproval))
+		firstError := repository.AppendRunIndexEntry(deployRunIndexEntry(deploymodels.RunStatusRunning))
+		secondError := repository.AppendRunIndexEntry(deployRunIndexEntry(deploymodels.RunStatusWaitingApproval))
 		entries, listError := repository.ListRunIndexEntries()
 
 		if emptyError != nil || len(emptyEntries) != 0 {
@@ -64,7 +64,7 @@ func TestRunRepositoryAppendsAndReadsIndexTraceAndOutput(t *testing.T) {
 		if firstError != nil || secondError != nil || listError != nil {
 			t.Fatalf("expected no errors, got %v %v %v", firstError, secondError, listError)
 		}
-		if len(entries) != 2 || entries[0].Status != models.RunStatusRunning || entries[1].Status != models.RunStatusWaitingApproval {
+		if len(entries) != 2 || entries[0].Status != deploymodels.RunStatusRunning || entries[1].Status != deploymodels.RunStatusWaitingApproval {
 			t.Errorf("expected running then waiting_approval, got %+v", entries)
 		}
 		data, err := fileStore.ReadFile(deployRunIndexFile)

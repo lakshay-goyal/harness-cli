@@ -19,7 +19,12 @@ import (
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/assets"
 	"harness_cli/internal/logger"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/buildmodels"
+	"harness_cli/internal/models/deploymodels"
+	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/models/intakemodels"
+	"harness_cli/internal/models/sharedmodels"
+	"harness_cli/internal/models/verifymodels"
 	"harness_cli/internal/repositories/deployrepositories"
 	"harness_cli/internal/services/design"
 	"harness_cli/internal/services/intake"
@@ -44,24 +49,24 @@ var buildServiceTestTestFiles = []string{
 }
 
 // buildServiceXPostingSpec is the §7 fixture: six nodes in the order next_post, draft, guard, approve, publish, record.
-func buildServiceXPostingSpec() *models.WorkflowSpec {
-	return &models.WorkflowSpec{
+func buildServiceXPostingSpec() *designmodels.WorkflowSpec {
+	return &designmodels.WorkflowSpec{
 		Version: 1,
 		ID:      "x-scheduled-posts",
 		Intent:  ".forge/intent.yaml",
-		Trigger: models.SpecTrigger{Type: models.SpecTriggerSchedule, Cron: "0 9,13,18 * * 1-5", Timezone: "Europe/London"},
-		Schemas: map[string]models.JSONSchemaSubset{
-			"PostRow":    {Type: "object", Required: []string{"row_id"}, Properties: map[string]models.JSONSchemaSubset{"row_id": {Type: "string"}}},
-			"DraftPost":  {Type: "object", Required: []string{"text"}, Properties: map[string]models.JSONSchemaSubset{"text": {Type: "string"}}},
-			"PostResult": {Type: "object", Required: []string{"post_id"}, Properties: map[string]models.JSONSchemaSubset{"post_id": {Type: "string"}}},
+		Trigger: designmodels.SpecTrigger{Type: designmodels.SpecTriggerSchedule, Cron: "0 9,13,18 * * 1-5", Timezone: "Europe/London"},
+		Schemas: map[string]designmodels.JSONSchemaSubset{
+			"PostRow":    {Type: "object", Required: []string{"row_id"}, Properties: map[string]designmodels.JSONSchemaSubset{"row_id": {Type: "string"}}},
+			"DraftPost":  {Type: "object", Required: []string{"text"}, Properties: map[string]designmodels.JSONSchemaSubset{"text": {Type: "string"}}},
+			"PostResult": {Type: "object", Required: []string{"post_id"}, Properties: map[string]designmodels.JSONSchemaSubset{"post_id": {Type: "string"}}},
 		},
-		Nodes: []models.SpecNode{
-			{ID: "next_post", Kind: models.NodeKindAction, Uses: "mcp:google-sheets/read_rows", Effects: models.NodeEffectRead, Out: models.NodeOutput{Schema: "PostRow"}, Covers: []string{"SC1"}},
-			{ID: "draft", Kind: models.NodeKindLLM, Model: "tier:fast", Prompt: "prompts/draft.md@3", Out: models.NodeOutput{Schema: "DraftPost"}, Covers: []string{"SC3"}},
-			{ID: "guard", Kind: models.NodeKindCheck, Rules: []string{"no_duplicate_last_30d"}, Covers: []string{"SC2"}, Verify: models.NodeVerify{Mutants: []string{"duplicate_post"}}},
-			{ID: "approve", Kind: models.NodeKindHuman},
-			{ID: "publish", Kind: models.NodeKindAction, Uses: "mcp:x/create_post", Effects: models.NodeEffectExternalWrite, Out: models.NodeOutput{Schema: "PostResult"}, Covers: []string{"SC1", "SC2"}},
-			{ID: "record", Kind: models.NodeKindStore},
+		Nodes: []designmodels.SpecNode{
+			{ID: "next_post", Kind: designmodels.NodeKindAction, Uses: "mcp:google-sheets/read_rows", Effects: designmodels.NodeEffectRead, Out: designmodels.NodeOutput{Schema: "PostRow"}, Covers: []string{"SC1"}},
+			{ID: "draft", Kind: designmodels.NodeKindLLM, Model: "tier:fast", Prompt: "prompts/draft.md@3", Out: designmodels.NodeOutput{Schema: "DraftPost"}, Covers: []string{"SC3"}},
+			{ID: "guard", Kind: designmodels.NodeKindCheck, Rules: []string{"no_duplicate_last_30d"}, Covers: []string{"SC2"}, Verify: designmodels.NodeVerify{Mutants: []string{"duplicate_post"}}},
+			{ID: "approve", Kind: designmodels.NodeKindHuman},
+			{ID: "publish", Kind: designmodels.NodeKindAction, Uses: "mcp:x/create_post", Effects: designmodels.NodeEffectExternalWrite, Out: designmodels.NodeOutput{Schema: "PostResult"}, Covers: []string{"SC1", "SC2"}},
+			{ID: "record", Kind: designmodels.NodeKindStore},
 		},
 		Edges: [][2]string{{"next_post", "draft"}, {"draft", "guard"}, {"guard", "approve"}, {"approve", "publish"}, {"publish", "record"}},
 	}
@@ -96,33 +101,33 @@ type buildServiceFakePhaseService struct {
 	recordGateError error
 	completeError   error
 	blockError      error
-	gates           []models.GateRecord
-	blockedPhases   []models.ProjectPhase
+	gates           []sharedmodels.GateRecord
+	blockedPhases   []sharedmodels.ProjectPhase
 	blockReasons    []string
 	addedBuildCosts []float64
 }
 
 // StartPhase records the phase and returns the canned error.
-func (phase *buildServiceFakePhaseService) StartPhase(projectPhase models.ProjectPhase) error {
+func (phase *buildServiceFakePhaseService) StartPhase(projectPhase sharedmodels.ProjectPhase) error {
 	phase.callLog.add("StartPhase " + string(projectPhase))
 	return phase.startError
 }
 
 // RecordGate records the gate and returns the canned error.
-func (phase *buildServiceFakePhaseService) RecordGate(gate models.GateRecord) error {
+func (phase *buildServiceFakePhaseService) RecordGate(gate sharedmodels.GateRecord) error {
 	phase.callLog.add("RecordGate " + string(gate.Gate))
 	phase.gates = append(phase.gates, gate)
 	return phase.recordGateError
 }
 
 // CompletePhase records the phase and returns the canned error.
-func (phase *buildServiceFakePhaseService) CompletePhase(projectPhase models.ProjectPhase) error {
+func (phase *buildServiceFakePhaseService) CompletePhase(projectPhase sharedmodels.ProjectPhase) error {
 	phase.callLog.add("CompletePhase " + string(projectPhase))
 	return phase.completeError
 }
 
 // BlockPhase records the phase and reason and returns the canned error.
-func (phase *buildServiceFakePhaseService) BlockPhase(projectPhase models.ProjectPhase, reason string) error {
+func (phase *buildServiceFakePhaseService) BlockPhase(projectPhase sharedmodels.ProjectPhase, reason string) error {
 	phase.callLog.add("BlockPhase " + string(projectPhase))
 	phase.blockedPhases = append(phase.blockedPhases, projectPhase)
 	phase.blockReasons = append(phase.blockReasons, reason)
@@ -140,13 +145,13 @@ func (phase *buildServiceFakePhaseService) AddBuildCost(costUSD float64) error {
 type buildServiceFakeSpecService struct {
 	design.SpecService
 	callLog   *buildServiceCallLog
-	spec      *models.WorkflowSpec
+	spec      *designmodels.WorkflowSpec
 	getError  error
 	specPaths []string
 }
 
 // GetSpec records the path and returns the fixed spec or error.
-func (service *buildServiceFakeSpecService) GetSpec(path string) (*models.WorkflowSpec, error) {
+func (service *buildServiceFakeSpecService) GetSpec(path string) (*designmodels.WorkflowSpec, error) {
 	service.callLog.add("GetSpec")
 	service.specPaths = append(service.specPaths, path)
 	if service.getError != nil {
@@ -159,12 +164,12 @@ func (service *buildServiceFakeSpecService) GetSpec(path string) (*models.Workfl
 type buildServiceFakeIntentService struct {
 	intake.IntentService
 	callLog  *buildServiceCallLog
-	intent   *models.IntentContract
+	intent   *intakemodels.IntentContract
 	getError error
 }
 
 // GetIntent returns the fixed intent or error.
-func (service *buildServiceFakeIntentService) GetIntent() (*models.IntentContract, error) {
+func (service *buildServiceFakeIntentService) GetIntent() (*intakemodels.IntentContract, error) {
 	service.callLog.add("GetIntent")
 	if service.getError != nil {
 		return nil, service.getError
@@ -176,14 +181,14 @@ func (service *buildServiceFakeIntentService) GetIntent() (*models.IntentContrac
 type buildServiceFakeProfileService struct {
 	shared.ProfileService
 	callLog        *buildServiceCallLog
-	profile        models.AgentProfile
+	profile        sharedmodels.AgentProfile
 	profileError   error
 	promptError    error
 	requestedNames []string
 }
 
 // GetProfile records the name and returns a copy of the fixed profile or the error.
-func (service *buildServiceFakeProfileService) GetProfile(name string) (*models.AgentProfile, error) {
+func (service *buildServiceFakeProfileService) GetProfile(name string) (*sharedmodels.AgentProfile, error) {
 	service.callLog.add("GetProfile " + name)
 	service.requestedNames = append(service.requestedNames, name)
 	if service.profileError != nil {
@@ -194,7 +199,7 @@ func (service *buildServiceFakeProfileService) GetProfile(name string) (*models.
 }
 
 // GetSystemPrompt returns the fixed system prompt or the error.
-func (service *buildServiceFakeProfileService) GetSystemPrompt(profile models.AgentProfile) (string, error) {
+func (service *buildServiceFakeProfileService) GetSystemPrompt(profile sharedmodels.AgentProfile) (string, error) {
 	service.callLog.add("GetSystemPrompt " + profile.Name)
 	if service.promptError != nil {
 		return "", service.promptError
@@ -205,7 +210,7 @@ func (service *buildServiceFakeProfileService) GetSystemPrompt(profile models.Ag
 // buildServiceFakeCompileService writes S34-like stubs for body nodes when absent and returns a fixed result.
 type buildServiceFakeCompileService struct {
 	callLog        *buildServiceCallLog
-	spec           *models.WorkflowSpec
+	spec           *designmodels.WorkflowSpec
 	memoryStore    *storage.MemoryFileStore
 	specHash       string
 	errorsByCall   map[int]error // 1-based call number → error
@@ -215,29 +220,29 @@ type buildServiceFakeCompileService struct {
 }
 
 // Compile records the arguments, writes missing stubs and returns the result or the canned error for this call.
-func (service *buildServiceFakeCompileService) Compile(ctx context.Context, targetName string, outDirectory string) (models.CompileResult, error) {
+func (service *buildServiceFakeCompileService) Compile(ctx context.Context, targetName string, outDirectory string) (buildmodels.CompileResult, error) {
 	service.calls++
 	service.callLog.add("Compile")
 	service.targetNames = append(service.targetNames, targetName)
 	service.outDirectories = append(service.outDirectories, outDirectory)
 	if err := service.errorsByCall[service.calls]; err != nil {
-		return models.CompileResult{}, err
+		return buildmodels.CompileResult{}, err
 	}
 	for _, node := range service.spec.Nodes {
 		service.writeStubWhenAbsent(NodeBodyPath(node.ID), node, "// body of "+node.ID+"\nexport const body = \"stub\";\n")
-		if node.Kind == models.NodeKindLLM {
+		if node.Kind == designmodels.NodeKindLLM {
 			service.writeStubWhenAbsent(NodePromptPath(node.ID), node, "prompt for "+node.ID+"\n")
 		}
 	}
-	return models.CompileResult{
-		Target: models.CompileTargetTypeScript, OutDirectory: buildServiceTestProjectDirectory,
+	return buildmodels.CompileResult{
+		Target: buildmodels.CompileTargetTypeScript, OutDirectory: buildServiceTestProjectDirectory,
 		TemplatedFiles: 48, LLMFiles: 3, LLMOwnedFiles: []string{}, KeptFiles: []string{},
 		SpecHash: service.specHash, SpecID: service.spec.ID, NodeCount: len(service.spec.Nodes), Checked: true,
 	}, nil
 }
 
 // writeStubWhenAbsent writes a stub for a body-kind node, like S34, only when the file is missing.
-func (service *buildServiceFakeCompileService) writeStubWhenAbsent(path string, node models.SpecNode, content string) {
+func (service *buildServiceFakeCompileService) writeStubWhenAbsent(path string, node designmodels.SpecNode, content string) {
 	if !nodeKindHasBody(node.Kind) {
 		return
 	}
@@ -249,7 +254,7 @@ func (service *buildServiceFakeCompileService) writeStubWhenAbsent(path string, 
 
 // TargetNames returns the one target.
 func (service *buildServiceFakeCompileService) TargetNames() []string {
-	return []string{models.CompileTargetTypeScript}
+	return []string{buildmodels.CompileTargetTypeScript}
 }
 
 // buildServiceFakeTestGenerationService returns fixed test paths or an error.
@@ -261,7 +266,7 @@ type buildServiceFakeTestGenerationService struct {
 }
 
 // GenerateNodeTests records the store and returns the fixed paths or the error.
-func (service *buildServiceFakeTestGenerationService) GenerateNodeTests(spec *models.WorkflowSpec, out storage.FileStore) ([]string, error) {
+func (service *buildServiceFakeTestGenerationService) GenerateNodeTests(spec *designmodels.WorkflowSpec, out storage.FileStore) ([]string, error) {
 	service.callLog.add("GenerateNodeTests")
 	service.receivedStores = append(service.receivedStores, out)
 	if service.generateError != nil {
@@ -274,8 +279,8 @@ func (service *buildServiceFakeTestGenerationService) GenerateNodeTests(spec *mo
 // without results passes. layersByNode replaces the whole layer, errorsByNode fails the call.
 type buildServiceFakeL1Runner struct {
 	callLog       *buildServiceCallLog
-	resultsByNode map[string][]models.NodeResult
-	layersByNode  map[string]models.LayerResult
+	resultsByNode map[string][]verifymodels.NodeResult
+	layersByNode  map[string]verifymodels.LayerResult
 	errorsByNode  map[string]error
 	cancelOnNode  string // cancel the build context when this node is tested
 	cancelAndFail bool   // after cancelling, return the context error instead of a pass
@@ -284,23 +289,23 @@ type buildServiceFakeL1Runner struct {
 }
 
 // RunNodeTests records the ids and returns the scripted layer for the one node asked for.
-func (runner *buildServiceFakeL1Runner) RunNodeTests(ctx context.Context, nodeIDs []string) (models.LayerResult, error) {
+func (runner *buildServiceFakeL1Runner) RunNodeTests(ctx context.Context, nodeIDs []string) (verifymodels.LayerResult, error) {
 	runner.requestedIDs = append(runner.requestedIDs, nodeIDs)
 	runner.callLog.add("RunNodeTests " + strings.Join(nodeIDs, ","))
 	nodeID := strings.Join(nodeIDs, ",")
 	if nodeID == runner.cancelOnNode && runner.cancel != nil {
 		runner.cancel()
 		if runner.cancelAndFail {
-			return models.LayerResult{}, ctx.Err()
+			return verifymodels.LayerResult{}, ctx.Err()
 		}
 	}
 	if err := runner.errorsByNode[nodeID]; err != nil {
-		return models.LayerResult{}, err
+		return verifymodels.LayerResult{}, err
 	}
 	if layer, found := runner.layersByNode[nodeID]; found {
 		return layer, nil
 	}
-	nodeResult := models.NodeResult{ID: nodeID, Status: models.CheckStatusPass}
+	nodeResult := verifymodels.NodeResult{ID: nodeID, Status: sharedmodels.CheckStatusPass}
 	queue := runner.resultsByNode[nodeID]
 	if len(queue) > 0 {
 		nodeResult = queue[0]
@@ -308,7 +313,7 @@ func (runner *buildServiceFakeL1Runner) RunNodeTests(ctx context.Context, nodeID
 	if len(queue) > 1 {
 		runner.resultsByNode[nodeID] = queue[1:]
 	}
-	return models.LayerResult{Status: nodeResult.Status, Nodes: []models.NodeResult{nodeResult}}, nil
+	return verifymodels.LayerResult{Status: nodeResult.Status, Nodes: []verifymodels.NodeResult{nodeResult}}, nil
 }
 
 // buildServiceCoreAnswer is one scripted builder run.
@@ -401,7 +406,7 @@ func buildServiceValidAnswer(t *testing.T, nodeID string, kind string) json.RawM
 	t.Helper()
 
 	promptText := ""
-	if kind == models.NodeKindLLM {
+	if kind == designmodels.NodeKindLLM {
 		promptText = buildServiceValidPrompt
 	}
 	return nodeBodyAnswer(t, nodeID, buildServiceValidBody(nodeID), promptText, "")
@@ -436,7 +441,7 @@ type buildServiceFixture struct {
 }
 
 // newBuildServiceFixture returns fakes for a passing build of the given spec with the default builder profile.
-func newBuildServiceFixture(t *testing.T, spec *models.WorkflowSpec) *buildServiceFixture {
+func newBuildServiceFixture(t *testing.T, spec *designmodels.WorkflowSpec) *buildServiceFixture {
 	t.Helper()
 
 	callLog := &buildServiceCallLog{}
@@ -448,7 +453,7 @@ func newBuildServiceFixture(t *testing.T, spec *models.WorkflowSpec) *buildServi
 	for _, node := range spec.Nodes {
 		kindsByNode[node.ID] = node.Kind
 	}
-	builderProfile := testutil.TestAgentProfile(models.ProfileBuilder, models.ProfileModeBuild,
+	builderProfile := testutil.TestAgentProfile(sharedmodels.ProfileBuilder, sharedmodels.ProfileModeBuild,
 		[]string{"Read", "Glob", "Grep", "Write", "Edit"}, []string{"src/nodes/*/body.ts", "prompts/**"}, []string{".forge/judge/**"})
 	builderProfile.MaxTurns = 60
 	builderProfile.TokenBudget = 300000
@@ -461,7 +466,7 @@ func newBuildServiceFixture(t *testing.T, spec *models.WorkflowSpec) *buildServi
 		compileService:        &buildServiceFakeCompileService{callLog: callLog, spec: spec, memoryStore: memoryStore, specHash: nodeBodyTestSpecHash, errorsByCall: map[int]error{}},
 		testGenerationService: &buildServiceFakeTestGenerationService{callLog: callLog, paths: buildServiceTestTestFiles},
 		l1Runner: &buildServiceFakeL1Runner{
-			callLog: callLog, resultsByNode: map[string][]models.NodeResult{}, layersByNode: map[string]models.LayerResult{},
+			callLog: callLog, resultsByNode: map[string][]verifymodels.NodeResult{}, layersByNode: map[string]verifymodels.LayerResult{},
 			errorsByNode: map[string]error{}, cancel: cancel,
 		},
 		coreAdapter: &buildServiceFakeCoreAdapter{
@@ -482,7 +487,7 @@ func newBuildServiceFixture(t *testing.T, spec *models.WorkflowSpec) *buildServi
 }
 
 // run builds the real service on the fixture's fakes and runs one build.
-func (fixture *buildServiceFixture) run() (models.BuildResult, error) {
+func (fixture *buildServiceFixture) run() (buildmodels.BuildResult, error) {
 	dependencies := BuildDependencies{
 		PhaseService:          fixture.phaseService,
 		SpecService:           fixture.specService,
@@ -512,14 +517,14 @@ func (fixture *buildServiceFixture) markBody(t *testing.T, nodeID string, specHa
 
 // failL1 makes a node's L1 tests fail with one assertion.
 func (fixture *buildServiceFixture) failL1(nodeID string, assertion string, message string) {
-	fixture.l1Runner.resultsByNode[nodeID] = []models.NodeResult{{
-		ID: nodeID, Status: models.CheckStatusFail,
-		Failures: []models.CheckFailure{{Assertion: assertion, Message: message, NodeID: nodeID}},
+	fixture.l1Runner.resultsByNode[nodeID] = []verifymodels.NodeResult{{
+		ID: nodeID, Status: sharedmodels.CheckStatusFail,
+		Failures: []sharedmodels.CheckFailure{{Assertion: assertion, Message: message, NodeID: nodeID}},
 	}}
 }
 
 // buildServiceActions returns every node's action in result order.
-func buildServiceActions(result models.BuildResult) []string {
+func buildServiceActions(result buildmodels.BuildResult) []string {
 	actions := []string{}
 	for _, record := range result.Nodes {
 		actions = append(actions, record.Action)
@@ -528,7 +533,7 @@ func buildServiceActions(result models.BuildResult) []string {
 }
 
 // buildServiceNodeRecord returns one node's record, failing the test when it is missing.
-func buildServiceNodeRecord(t *testing.T, result models.BuildResult, nodeID string) models.NodeBuildRecord {
+func buildServiceNodeRecord(t *testing.T, result buildmodels.BuildResult, nodeID string) buildmodels.NodeBuildRecord {
 	t.Helper()
 
 	for _, record := range result.Nodes {
@@ -537,7 +542,7 @@ func buildServiceNodeRecord(t *testing.T, result models.BuildResult, nodeID stri
 		}
 	}
 	t.Fatalf("no record for node %s in %+v", nodeID, result.Nodes)
-	return models.NodeBuildRecord{}
+	return buildmodels.NodeBuildRecord{}
 }
 
 // buildServiceRequireNothingWrittenFor fails the test when the build wrote one of the node's paths.
@@ -603,7 +608,7 @@ func TestBuildXPostingWritesOnlyBodiesAndPassesTheGate(t *testing.T) {
 	expectedAllowlists := [][]string{{"prompts/draft.md", "src/nodes/draft/body.ts"}, {"src/nodes/guard/body.ts"}}
 	expectedRunIDs := []string{"run-20261128T090000-0a1b2c", "run-20261128T090000-3d4e5f"}
 	for index, request := range fixture.coreAdapter.requests {
-		if request.RunID != expectedRunIDs[index] || request.ProfileName != models.ProfileBuilder || request.SystemPrompt != buildServiceTestSystemPrompt {
+		if request.RunID != expectedRunIDs[index] || request.ProfileName != sharedmodels.ProfileBuilder || request.SystemPrompt != buildServiceTestSystemPrompt {
 			t.Errorf("request %d: unexpected run id, profile or system prompt: %+v", index, request)
 		}
 		if request.Model != "claude-opus-5-5" || request.MaxTurns != 60 || request.TokenBudget != 300000 {
@@ -638,8 +643,8 @@ func TestBuildXPostingWritesOnlyBodiesAndPassesTheGate(t *testing.T) {
 	if !reflect.DeepEqual(fixture.specService.specPaths, []string{""}) || !reflect.DeepEqual(fixture.profileService.requestedNames, []string{"builder"}) {
 		t.Errorf("expected GetSpec(\"\") and GetProfile(builder), got %v and %v", fixture.specService.specPaths, fixture.profileService.requestedNames)
 	}
-	expectedGate := models.GateRecord{
-		Gate: models.GateBuildCompiled, Decision: models.GateDecisionApproved, DecidedBy: models.GateDeciderVerifier,
+	expectedGate := sharedmodels.GateRecord{
+		Gate: sharedmodels.GateBuildCompiled, Decision: sharedmodels.GateDecisionApproved, DecidedBy: sharedmodels.GateDeciderVerifier,
 		DecidedAt: testutil.FixedTime, Note: "6 nodes, 2 built, 0 reused, L1 pass on 5 tested nodes",
 	}
 	if len(fixture.phaseService.gates) != 1 || !reflect.DeepEqual(fixture.phaseService.gates[0], expectedGate) {
@@ -670,10 +675,10 @@ func TestBuildXPostingWritesOnlyBodiesAndPassesTheGate(t *testing.T) {
 	if !reflect.DeepEqual(draftRecord.Files, []string{"prompts/draft.md", "src/nodes/draft/body.ts"}) {
 		t.Errorf("expected draft's two files, got %v", draftRecord.Files)
 	}
-	if buildServiceNodeRecord(t, result, "guard").L1Status != models.CheckStatusPass || buildServiceNodeRecord(t, result, "record").L1Status != models.CheckStatusPass {
+	if buildServiceNodeRecord(t, result, "guard").L1Status != sharedmodels.CheckStatusPass || buildServiceNodeRecord(t, result, "record").L1Status != sharedmodels.CheckStatusPass {
 		t.Errorf("expected L1 pass on tested nodes, got %+v", result.Nodes)
 	}
-	if result.Workflow != "x-scheduled-posts" || result.SpecHash != nodeBodyTestSpecHash || result.Status != models.BuildStatusBuilt || !result.GateApproved {
+	if result.Workflow != "x-scheduled-posts" || result.SpecHash != nodeBodyTestSpecHash || result.Status != buildmodels.BuildStatusBuilt || !result.GateApproved {
 		t.Errorf("unexpected result header %+v", result)
 	}
 	if result.BuilderRuns != 2 || !buildServiceAlmostEqual(result.CostUSD, 0.73) || result.TemplatedFiles != 48 || result.LLMFiles != 3 {
@@ -682,7 +687,7 @@ func TestBuildXPostingWritesOnlyBodiesAndPassesTheGate(t *testing.T) {
 	if !reflect.DeepEqual(result.TestFiles, buildServiceTestTestFiles) || result.FailedNodeID != "" {
 		t.Errorf("unexpected test files or failed node %+v", result)
 	}
-	if !strings.Contains(fixture.logOutput.String(), "level=INFO") || !strings.Contains(fixture.logOutput.String(), models.BuildStatusBuilt) {
+	if !strings.Contains(fixture.logOutput.String(), "level=INFO") || !strings.Contains(fixture.logOutput.String(), buildmodels.BuildStatusBuilt) {
 		t.Errorf("expected one info line with the status, got %q", fixture.logOutput.String())
 	}
 }
@@ -727,10 +732,10 @@ func TestBuildRefusesToRebuildADeployedWorkflow(t *testing.T) {
 		failingStore bool
 		expectedCode string
 	}{
-		{name: "canary", status: models.DeploymentStatusCanary, expectedCode: "deployed_workflow_immutable"},
-		{name: "live", status: models.DeploymentStatusLive, expectedCode: "deployed_workflow_immutable"},
+		{name: "canary", status: deploymodels.DeploymentStatusCanary, expectedCode: "deployed_workflow_immutable"},
+		{name: "live", status: deploymodels.DeploymentStatusLive, expectedCode: "deployed_workflow_immutable"},
 		{name: "unreadable deployment", failingStore: true, expectedCode: "deployment_load_failed"},
-		{name: "undeployed", status: models.DeploymentStatusUndeployed, expectedCode: ""},
+		{name: "undeployed", status: deploymodels.DeploymentStatusUndeployed, expectedCode: ""},
 	}
 
 	for _, testCase := range testCases {
@@ -739,7 +744,7 @@ func TestBuildRefusesToRebuildADeployedWorkflow(t *testing.T) {
 			if testCase.failingStore {
 				fixture.deployStore = testutil.FailingFileStore{}
 			} else {
-				deployment := &models.Deployment{SchemaVersion: 1, EntryID: "forge-0123456789ab", Status: testCase.status}
+				deployment := &deploymodels.Deployment{SchemaVersion: 1, EntryID: "forge-0123456789ab", Status: testCase.status}
 				if err := deployrepositories.NewDeploymentRepository(fixture.deployStore).SaveDeployment(deployment); err != nil {
 					t.Fatal(err)
 				}
@@ -1044,7 +1049,7 @@ func TestBuildMapsBuilderStopsAndErrors(t *testing.T) {
 			},
 		},
 		{
-			name: "unknown stop reason", answer: buildServiceCoreAnswer{stopReason: "paused", structuredOutput: buildServiceValidAnswer(t, "draft", models.NodeKindLLM)}, expectedExitCode: sharederrors.ExitCodeDependencyUnavailable,
+			name: "unknown stop reason", answer: buildServiceCoreAnswer{stopReason: "paused", structuredOutput: buildServiceValidAnswer(t, "draft", designmodels.NodeKindLLM)}, expectedExitCode: sharederrors.ExitCodeDependencyUnavailable,
 			check: func(t *testing.T, err error) {
 				t.Helper()
 
@@ -1055,7 +1060,7 @@ func TestBuildMapsBuilderStopsAndErrors(t *testing.T) {
 			},
 		},
 		{
-			name: "empty stop reason", answer: buildServiceCoreAnswer{stopReason: "", structuredOutput: buildServiceValidAnswer(t, "draft", models.NodeKindLLM)}, expectedExitCode: sharederrors.ExitCodeDependencyUnavailable,
+			name: "empty stop reason", answer: buildServiceCoreAnswer{stopReason: "", structuredOutput: buildServiceValidAnswer(t, "draft", designmodels.NodeKindLLM)}, expectedExitCode: sharederrors.ExitCodeDependencyUnavailable,
 			check: func(t *testing.T, err error) {
 				t.Helper()
 
@@ -1120,7 +1125,7 @@ func TestBuildMapsBuilderStopsAndErrors(t *testing.T) {
 			testCase.check(t, err)
 			buildServiceRequireExitCode(t, err, testCase.expectedExitCode)
 			buildServiceRequireNothingWrittenFor(t, fixture, "draft")
-			if len(result.Nodes) == 0 || result.Nodes[0].NodeID != "next_post" || result.Nodes[0].L1Status != models.CheckStatusPass {
+			if len(result.Nodes) == 0 || result.Nodes[0].NodeID != "next_post" || result.Nodes[0].L1Status != sharedmodels.CheckStatusPass {
 				t.Errorf("expected next_post kept in the result, got %+v", result.Nodes)
 			}
 			if fixture.callLog.count("RecordGate") != 0 || len(fixture.coreAdapter.requests) != 1 {
@@ -1146,7 +1151,7 @@ func TestBuildStopsAtTheFirstFailingNodeAndBlocksThePhase(t *testing.T) {
 		t.Errorf("unexpected error fields %+v", nodeFailedError)
 	}
 	buildServiceRequireExitCode(t, err, sharederrors.ExitCodeCheckFailed)
-	if !reflect.DeepEqual(fixture.phaseService.blockReasons, []string{"node guard failed L1: mutant duplicate_post is rejected"}) || !reflect.DeepEqual(fixture.phaseService.blockedPhases, []models.ProjectPhase{models.PhaseBuild}) {
+	if !reflect.DeepEqual(fixture.phaseService.blockReasons, []string{"node guard failed L1: mutant duplicate_post is rejected"}) || !reflect.DeepEqual(fixture.phaseService.blockedPhases, []sharedmodels.ProjectPhase{sharedmodels.PhaseBuild}) {
 		t.Errorf("unexpected block %v %v", fixture.phaseService.blockedPhases, fixture.phaseService.blockReasons)
 	}
 	if !reflect.DeepEqual(buildServiceActions(result), []string{"templated", "built", "built", "not_started", "not_started", "not_started"}) {
@@ -1156,7 +1161,7 @@ func TestBuildStopsAtTheFirstFailingNodeAndBlocksThePhase(t *testing.T) {
 		t.Errorf("expected no L1 after guard, got %v", fixture.l1Runner.requestedIDs)
 	}
 	guardRecord := buildServiceNodeRecord(t, result, "guard")
-	if guardRecord.L1Status != models.CheckStatusFail || len(guardRecord.Failures) != 1 {
+	if guardRecord.L1Status != sharedmodels.CheckStatusFail || len(guardRecord.Failures) != 1 {
 		t.Errorf("expected guard's failure in the result, got %+v", guardRecord)
 	}
 	if result.FailedNodeID != "guard" || result.GateApproved || fixture.compileService.calls != 1 {
@@ -1168,26 +1173,26 @@ func TestBuildStopsAtTheFirstFailingNodeAndBlocksThePhase(t *testing.T) {
 // without exactly that node are exit 9 without a block; a BlockPhase error is returned with the result.
 func TestBuildMapsUnknownAndInfraL1Results(t *testing.T) {
 	const inconclusiveNote = "no test report for guard"
-	guardWithNote := func(status models.CheckStatus) models.LayerResult {
-		return models.LayerResult{Status: status, Notes: []string{inconclusiveNote}, Nodes: []models.NodeResult{{
-			ID: "guard", Status: status, Failures: []models.CheckFailure{{Assertion: "report", Message: inconclusiveNote, NodeID: "guard"}},
+	guardWithNote := func(status sharedmodels.CheckStatus) verifymodels.LayerResult {
+		return verifymodels.LayerResult{Status: status, Notes: []string{inconclusiveNote}, Nodes: []verifymodels.NodeResult{{
+			ID: "guard", Status: status, Failures: []sharedmodels.CheckFailure{{Assertion: "report", Message: inconclusiveNote, NodeID: "guard"}},
 		}}}
 	}
 	testCases := []struct {
 		name             string
-		layer            models.LayerResult
+		layer            verifymodels.LayerResult
 		expectedExitCode int
 		expectedBlocked  bool
 		inconclusive     bool
 	}{
-		{name: "unknown", layer: guardWithNote(models.CheckStatusUnknown), expectedExitCode: sharederrors.ExitCodeBlocked, expectedBlocked: true, inconclusive: true},
-		{name: "skipped", layer: guardWithNote(models.CheckStatusSkipped), expectedExitCode: sharederrors.ExitCodeBlocked, expectedBlocked: true, inconclusive: true},
-		{name: "error infra", layer: models.LayerResult{Status: models.CheckStatusErrorInfra, Nodes: []models.NodeResult{{ID: "guard", Status: models.CheckStatusErrorInfra}}}, expectedExitCode: sharederrors.ExitCodeDependencyUnavailable},
-		{name: "no entry for the node", layer: models.LayerResult{Status: models.CheckStatusPass}, expectedExitCode: sharederrors.ExitCodeDependencyUnavailable},
-		{name: "another node only", layer: models.LayerResult{Status: models.CheckStatusPass, Nodes: []models.NodeResult{{ID: "approve", Status: models.CheckStatusPass}}}, expectedExitCode: sharederrors.ExitCodeDependencyUnavailable},
+		{name: "unknown", layer: guardWithNote(sharedmodels.CheckStatusUnknown), expectedExitCode: sharederrors.ExitCodeBlocked, expectedBlocked: true, inconclusive: true},
+		{name: "skipped", layer: guardWithNote(sharedmodels.CheckStatusSkipped), expectedExitCode: sharederrors.ExitCodeBlocked, expectedBlocked: true, inconclusive: true},
+		{name: "error infra", layer: verifymodels.LayerResult{Status: sharedmodels.CheckStatusErrorInfra, Nodes: []verifymodels.NodeResult{{ID: "guard", Status: sharedmodels.CheckStatusErrorInfra}}}, expectedExitCode: sharederrors.ExitCodeDependencyUnavailable},
+		{name: "no entry for the node", layer: verifymodels.LayerResult{Status: sharedmodels.CheckStatusPass}, expectedExitCode: sharederrors.ExitCodeDependencyUnavailable},
+		{name: "another node only", layer: verifymodels.LayerResult{Status: sharedmodels.CheckStatusPass, Nodes: []verifymodels.NodeResult{{ID: "approve", Status: sharedmodels.CheckStatusPass}}}, expectedExitCode: sharederrors.ExitCodeDependencyUnavailable},
 		{
 			name: "two nodes", expectedExitCode: sharederrors.ExitCodeDependencyUnavailable,
-			layer: models.LayerResult{Status: models.CheckStatusPass, Nodes: []models.NodeResult{{ID: "guard", Status: models.CheckStatusPass}, {ID: "approve", Status: models.CheckStatusPass}}},
+			layer: verifymodels.LayerResult{Status: sharedmodels.CheckStatusPass, Nodes: []verifymodels.NodeResult{{ID: "guard", Status: sharedmodels.CheckStatusPass}, {ID: "approve", Status: sharedmodels.CheckStatusPass}}},
 		},
 	}
 
@@ -1210,7 +1215,7 @@ func TestBuildMapsUnknownAndInfraL1Results(t *testing.T) {
 				if !errors.As(err, &infraError) || infraError.NodeID != "guard" {
 					t.Errorf("expected ErrBuildInfrastructure for guard, got %v", err)
 				}
-				if buildServiceNodeRecord(t, result, "guard").L1Status != models.CheckStatusErrorInfra {
+				if buildServiceNodeRecord(t, result, "guard").L1Status != sharedmodels.CheckStatusErrorInfra {
 					t.Errorf("expected guard error_infra, got %+v", buildServiceNodeRecord(t, result, "guard"))
 				}
 			}
@@ -1228,7 +1233,7 @@ func TestBuildMapsUnknownAndInfraL1Results(t *testing.T) {
 
 	t.Run("block phase fails", func(t *testing.T) {
 		fixture := newBuildServiceFixture(t, buildServiceXPostingSpec())
-		fixture.l1Runner.layersByNode["guard"] = guardWithNote(models.CheckStatusUnknown)
+		fixture.l1Runner.layersByNode["guard"] = guardWithNote(sharedmodels.CheckStatusUnknown)
 		blockError := sharederrors.NewErrInvalidInput("reason", "too long")
 		fixture.phaseService.blockError = blockError
 
@@ -1318,9 +1323,9 @@ func TestBuildResumesNodesWhoseMarkedBodyStillPasses(t *testing.T) {
 		fixture := newBuildServiceFixture(t, buildServiceXPostingSpec())
 		fixture.markBody(t, "draft", nodeBodyTestSpecHash)
 		fixture.markBody(t, "guard", nodeBodyTestSpecHash)
-		fixture.l1Runner.resultsByNode["guard"] = []models.NodeResult{
-			{ID: "guard", Status: models.CheckStatusFail, Failures: []models.CheckFailure{{Assertion: "mutant duplicate_post is rejected", Message: "guard returned ok"}}},
-			{ID: "guard", Status: models.CheckStatusPass},
+		fixture.l1Runner.resultsByNode["guard"] = []verifymodels.NodeResult{
+			{ID: "guard", Status: sharedmodels.CheckStatusFail, Failures: []sharedmodels.CheckFailure{{Assertion: "mutant duplicate_post is rejected", Message: "guard returned ok"}}},
+			{ID: "guard", Status: sharedmodels.CheckStatusPass},
 		}
 
 		result, err := fixture.run()
@@ -1335,7 +1340,7 @@ func TestBuildResumesNodesWhoseMarkedBodyStillPasses(t *testing.T) {
 		if !present || !strings.Contains(failuresText, "mutant duplicate_post is rejected: guard returned ok") {
 			t.Errorf("expected the earlier failure quoted, got %q", failuresText)
 		}
-		if buildServiceNodeRecord(t, result, "guard").Action != models.NodeBuildRebuilt || buildServiceNodeRecord(t, result, "guard").L1Status != models.CheckStatusPass {
+		if buildServiceNodeRecord(t, result, "guard").Action != buildmodels.NodeBuildRebuilt || buildServiceNodeRecord(t, result, "guard").L1Status != sharedmodels.CheckStatusPass {
 			t.Errorf("expected guard rebuilt and passing, got %+v", buildServiceNodeRecord(t, result, "guard"))
 		}
 		if !reflect.DeepEqual(fixture.l1Runner.requestedIDs, [][]string{{"next_post"}, {"guard"}, {"guard"}, {"approve"}, {"publish"}, {"record"}}) {
@@ -1372,7 +1377,7 @@ func TestBuildResumesNodesWhoseMarkedBodyStillPasses(t *testing.T) {
 		fixture := newBuildServiceFixture(t, buildServiceXPostingSpec())
 		fixture.markBody(t, "draft", nodeBodyTestSpecHash)
 		fixture.markBody(t, "guard", nodeBodyTestSpecHash)
-		fixture.l1Runner.resultsByNode["guard"] = []models.NodeResult{{ID: "guard", Status: models.CheckStatusErrorInfra}}
+		fixture.l1Runner.resultsByNode["guard"] = []verifymodels.NodeResult{{ID: "guard", Status: sharedmodels.CheckStatusErrorInfra}}
 
 		_, err := fixture.run()
 
@@ -1423,10 +1428,10 @@ func TestBuildCancelledDuringTestsReturnsCancelled(t *testing.T) {
 				t.Fatalf("expected ErrBuildCancelled, got %v", err)
 			}
 			buildServiceRequireExitCode(t, err, sharederrors.ExitCodeCancelled)
-			if buildServiceNodeRecord(t, result, testCase.expectedLastNode).Action == models.NodeBuildNotStarted {
+			if buildServiceNodeRecord(t, result, testCase.expectedLastNode).Action == buildmodels.NodeBuildNotStarted {
 				t.Errorf("expected %s kept in the result, got %+v", testCase.expectedLastNode, result.Nodes)
 			}
-			if result.Status != models.BuildStatusCancelled || fixture.callLog.count("RecordGate") != 0 {
+			if result.Status != buildmodels.BuildStatusCancelled || fixture.callLog.count("RecordGate") != 0 {
 				t.Errorf("expected status cancelled and no gate, got %+v", result)
 			}
 		})
@@ -1556,7 +1561,7 @@ func TestBuildStopsAtACheckNodeWithAnUnfilledFixtureStub(t *testing.T) {
 			t.Errorf("the build must not write fixtures, wrote %s", path)
 		}
 	}
-	fixture.l1Runner.resultsByNode["guard"] = []models.NodeResult{{ID: "guard", Status: models.CheckStatusPass}}
+	fixture.l1Runner.resultsByNode["guard"] = []verifymodels.NodeResult{{ID: "guard", Status: sharedmodels.CheckStatusPass}}
 	fixture.settings.RandomSource = bytes.NewReader(buildServiceTestRandomBytes)
 	runsBefore := len(fixture.coreAdapter.requests)
 
@@ -1565,7 +1570,7 @@ func TestBuildStopsAtACheckNodeWithAnUnfilledFixtureStub(t *testing.T) {
 	if secondError != nil {
 		t.Fatalf("expected the re-run to pass, got %v", secondError)
 	}
-	if buildServiceNodeRecord(t, result, "guard").Action != models.NodeBuildReused || len(fixture.coreAdapter.requests) != runsBefore {
+	if buildServiceNodeRecord(t, result, "guard").Action != buildmodels.NodeBuildReused || len(fixture.coreAdapter.requests) != runsBefore {
 		t.Errorf("expected guard reused without a builder run, got %+v", buildServiceNodeRecord(t, result, "guard"))
 	}
 }
@@ -1627,7 +1632,7 @@ func TestBuildRefusesANarrowedAllowlistBeforeAnyRun(t *testing.T) {
 
 	t.Run("no body nodes", func(t *testing.T) {
 		spec := buildServiceXPostingSpec()
-		spec.Nodes = []models.SpecNode{spec.Nodes[0], spec.Nodes[3], spec.Nodes[5]}
+		spec.Nodes = []designmodels.SpecNode{spec.Nodes[0], spec.Nodes[3], spec.Nodes[5]}
 		fixture := newBuildServiceFixture(t, spec)
 		fixture.profileService.profile.WriteAllowlist = []string{}
 
@@ -1642,7 +1647,7 @@ func TestBuildRefusesANarrowedAllowlistBeforeAnyRun(t *testing.T) {
 // T33 (E06): a spec without body nodes runs no builder, tests every node, compiles twice and approves the gate at $0.
 func TestBuildWithoutBodyNodesOnlyTestsAndPassesTheGate(t *testing.T) {
 	spec := buildServiceXPostingSpec()
-	spec.Nodes = []models.SpecNode{spec.Nodes[0], spec.Nodes[3], spec.Nodes[5]}
+	spec.Nodes = []designmodels.SpecNode{spec.Nodes[0], spec.Nodes[3], spec.Nodes[5]}
 	fixture := newBuildServiceFixture(t, spec)
 
 	result, err := fixture.run()
@@ -1665,7 +1670,7 @@ func TestBuildWithoutBodyNodesOnlyTestsAndPassesTheGate(t *testing.T) {
 // empty L1 status and does not stop the build.
 func TestBuildTreatsAnUnknownKindAsTemplatedWithoutL1(t *testing.T) {
 	spec := buildServiceXPostingSpec()
-	spec.Nodes = []models.SpecNode{spec.Nodes[0], {ID: "reply", Kind: "webhook_reply"}}
+	spec.Nodes = []designmodels.SpecNode{spec.Nodes[0], {ID: "reply", Kind: "webhook_reply"}}
 	fixture := newBuildServiceFixture(t, spec)
 
 	result, err := fixture.run()
@@ -1674,7 +1679,7 @@ func TestBuildTreatsAnUnknownKindAsTemplatedWithoutL1(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 	replyRecord := buildServiceNodeRecord(t, result, "reply")
-	if replyRecord.Action != models.NodeBuildTemplated || replyRecord.L1Status != "" || replyRecord.BuilderRuns != 0 {
+	if replyRecord.Action != buildmodels.NodeBuildTemplated || replyRecord.L1Status != "" || replyRecord.BuilderRuns != 0 {
 		t.Errorf("expected reply templated without L1, got %+v", replyRecord)
 	}
 	if !reflect.DeepEqual(fixture.l1Runner.requestedIDs, [][]string{{"next_post"}}) || len(fixture.coreAdapter.requests) != 0 {
@@ -1723,7 +1728,7 @@ func TestBuildMapsTheRetryRunStopsLikeTheFirstRun(t *testing.T) {
 // T36 (R23; finder E28): both runs of a retried node count in its runs and cost, and the total sums every run.
 func TestBuildCountsBothRunsOfARetryInRunsAndCost(t *testing.T) {
 	fixture := newBuildServiceFixture(t, buildServiceXPostingSpec())
-	validDraft := string(buildServiceValidAnswer(t, "draft", models.NodeKindLLM))
+	validDraft := string(buildServiceValidAnswer(t, "draft", designmodels.NodeKindLLM))
 	fixture.coreAdapter.answersByNode["draft"] = []buildServiceCoreAnswer{buildServiceAnswer(`null`, 0.10), buildServiceAnswer(validDraft, 0.32)}
 
 	result, err := fixture.run()
@@ -1805,7 +1810,7 @@ func TestBuildReturnsSavingErrorWhenABodyWriteFails(t *testing.T) {
 
 	rerunResult, rerunError := fixture.run()
 
-	if rerunError != nil || buildServiceNodeRecord(t, rerunResult, "draft").Action != models.NodeBuildBuilt {
+	if rerunError != nil || buildServiceNodeRecord(t, rerunResult, "draft").Action != buildmodels.NodeBuildBuilt {
 		t.Errorf("expected the re-run to build draft again, got %v and %+v", rerunError, rerunResult.Nodes)
 	}
 }
@@ -1872,71 +1877,71 @@ func TestBuildResultStatusFollowsTheOutcome(t *testing.T) {
 		arrange        func(fixture *buildServiceFixture)
 		expectedStatus string
 	}{
-		{name: "success", arrange: func(fixture *buildServiceFixture) {}, expectedStatus: models.BuildStatusBuilt},
-		{name: "L1 fail", arrange: func(fixture *buildServiceFixture) { fixture.failL1("guard", "a", "b") }, expectedStatus: models.BuildStatusFailed},
+		{name: "success", arrange: func(fixture *buildServiceFixture) {}, expectedStatus: buildmodels.BuildStatusBuilt},
+		{name: "L1 fail", arrange: func(fixture *buildServiceFixture) { fixture.failL1("guard", "a", "b") }, expectedStatus: buildmodels.BuildStatusFailed},
 		{
-			name: "L1 unknown", expectedStatus: models.BuildStatusBlocked,
+			name: "L1 unknown", expectedStatus: buildmodels.BuildStatusBlocked,
 			arrange: func(fixture *buildServiceFixture) {
-				fixture.l1Runner.resultsByNode["guard"] = []models.NodeResult{{ID: "guard", Status: models.CheckStatusUnknown}}
+				fixture.l1Runner.resultsByNode["guard"] = []verifymodels.NodeResult{{ID: "guard", Status: sharedmodels.CheckStatusUnknown}}
 			},
 		},
 		{
-			name: "L1 error infra", expectedStatus: models.BuildStatusError,
+			name: "L1 error infra", expectedStatus: buildmodels.BuildStatusError,
 			arrange: func(fixture *buildServiceFixture) {
-				fixture.l1Runner.resultsByNode["guard"] = []models.NodeResult{{ID: "guard", Status: models.CheckStatusErrorInfra}}
+				fixture.l1Runner.resultsByNode["guard"] = []verifymodels.NodeResult{{ID: "guard", Status: sharedmodels.CheckStatusErrorInfra}}
 			},
 		},
 		{
-			name: "turn limit", expectedStatus: models.BuildStatusBlocked,
+			name: "turn limit", expectedStatus: buildmodels.BuildStatusBlocked,
 			arrange: func(fixture *buildServiceFixture) {
 				fixture.coreAdapter.answersByNode["draft"] = []buildServiceCoreAnswer{{stopReason: adapters.StopReasonMaxTurns}}
 			},
 		},
 		{
-			name: "budget", expectedStatus: models.BuildStatusCancelled,
+			name: "budget", expectedStatus: buildmodels.BuildStatusCancelled,
 			arrange: func(fixture *buildServiceFixture) {
 				fixture.coreAdapter.answersByNode["draft"] = []buildServiceCoreAnswer{{stopReason: adapters.StopReasonBudget}}
 			},
 		},
 		{
-			name: "aborted", expectedStatus: models.BuildStatusCancelled,
+			name: "aborted", expectedStatus: buildmodels.BuildStatusCancelled,
 			arrange: func(fixture *buildServiceFixture) {
 				fixture.coreAdapter.answersByNode["draft"] = []buildServiceCoreAnswer{{stopReason: adapters.StopReasonAborted}}
 			},
 		},
 		{
-			name: "error stop", expectedStatus: models.BuildStatusError,
+			name: "error stop", expectedStatus: buildmodels.BuildStatusError,
 			arrange: func(fixture *buildServiceFixture) {
 				fixture.coreAdapter.answersByNode["draft"] = []buildServiceCoreAnswer{{stopReason: adapters.StopReasonError}}
 			},
 		},
 		{
-			name: "invalid twice", expectedStatus: models.BuildStatusError,
+			name: "invalid twice", expectedStatus: buildmodels.BuildStatusError,
 			arrange: func(fixture *buildServiceFixture) {
 				fixture.coreAdapter.answersByNode["draft"] = []buildServiceCoreAnswer{invalidAnswer, invalidAnswer}
 			},
 		},
 		{
-			name: "final compile check fails", expectedStatus: models.BuildStatusFailed,
+			name: "final compile check fails", expectedStatus: buildmodels.BuildStatusFailed,
 			arrange: func(fixture *buildServiceFixture) {
 				fixture.compileService.errorsByCall[2] = builderrors.NewErrCompileCheckFailed(1, "does not load")
 			},
 		},
 		{
-			name: "final compile without node", expectedStatus: models.BuildStatusError,
+			name: "final compile without node", expectedStatus: buildmodels.BuildStatusError,
 			arrange: func(fixture *buildServiceFixture) {
 				fixture.compileService.errorsByCall[2] = builderrors.NewErrNodeNotInstalled("node", testutil.ErrDiskFull)
 			},
 		},
-		{name: "gate fails", arrange: func(fixture *buildServiceFixture) { fixture.phaseService.recordGateError = testutil.ErrDiskFull }, expectedStatus: models.BuildStatusError},
+		{name: "gate fails", arrange: func(fixture *buildServiceFixture) { fixture.phaseService.recordGateError = testutil.ErrDiskFull }, expectedStatus: buildmodels.BuildStatusError},
 		{
-			name: "body write fails", expectedStatus: models.BuildStatusError,
+			name: "body write fails", expectedStatus: buildmodels.BuildStatusError,
 			arrange: func(fixture *buildServiceFixture) {
 				fixture.projectStore = &nodeBodyPathFailingFileStore{MemoryFileStore: fixture.memoryStore, failingPath: "src/nodes/guard/body.ts"}
 			},
 		},
 		{
-			name: "cancelled during L1", expectedStatus: models.BuildStatusCancelled,
+			name: "cancelled during L1", expectedStatus: buildmodels.BuildStatusCancelled,
 			arrange: func(fixture *buildServiceFixture) {
 				fixture.l1Runner.cancelOnNode = "guard"
 				fixture.l1Runner.cancelAndFail = true

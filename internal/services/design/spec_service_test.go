@@ -14,7 +14,7 @@ import (
 
 	"harness_cli/internal/apperrors/designerrors"
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/repositories/designrepositories"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
@@ -38,7 +38,7 @@ func newTestSpecServiceWithLog(fileStore storage.FileStore) (SpecService, *bytes
 }
 
 // loadTestdataSpec loads one test-data file through the real repository.
-func loadTestdataSpec(t *testing.T, fileName string) *models.WorkflowSpec {
+func loadTestdataSpec(t *testing.T, fileName string) *designmodels.WorkflowSpec {
 	t.Helper()
 
 	specRepository := designrepositories.NewSpecRepository(testutil.NewMemoryStoreWithSpec(t, fileName, testSpecPath))
@@ -50,7 +50,7 @@ func loadTestdataSpec(t *testing.T, fileName string) *models.WorkflowSpec {
 }
 
 // loadSpecFromYAML loads a spec written as YAML text through the real repository.
-func loadSpecFromYAML(t *testing.T, yamlText string) *models.WorkflowSpec {
+func loadSpecFromYAML(t *testing.T, yamlText string) *designmodels.WorkflowSpec {
 	t.Helper()
 
 	specRepository := designrepositories.NewSpecRepository(newMemoryStoreWithText(t, testSpecPath, yamlText))
@@ -73,13 +73,13 @@ func newMemoryStoreWithText(t *testing.T, path string, text string) *storage.Mem
 }
 
 // newMinimalValidSpec returns a small spec that breaks no rule: fetch (action) → store (transform).
-func newMinimalValidSpec() *models.WorkflowSpec {
-	return &models.WorkflowSpec{
+func newMinimalValidSpec() *designmodels.WorkflowSpec {
+	return &designmodels.WorkflowSpec{
 		Version: 1,
 		ID:      "demo",
 		Intent:  ".forge/intent.yaml",
-		Trigger: models.SpecTrigger{Type: "manual"},
-		Nodes: []models.SpecNode{
+		Trigger: designmodels.SpecTrigger{Type: "manual"},
+		Nodes: []designmodels.SpecNode{
 			{ID: "fetch", Kind: "action", Uses: "mcp:demo/fetch", Effects: "read"},
 			{ID: "store", Kind: "transform", In: map[string]string{"row": "fetch.out"}},
 		},
@@ -88,12 +88,12 @@ func newMinimalValidSpec() *models.WorkflowSpec {
 }
 
 // problem builds one expected validation problem.
-func problem(path string, message string) models.SpecValidationProblem {
-	return models.SpecValidationProblem{Path: path, Message: message}
+func problem(path string, message string) designmodels.SpecValidationProblem {
+	return designmodels.SpecValidationProblem{Path: path, Message: message}
 }
 
 // emptySpecProblems are the problems of a spec with no values at all (a `{}` or `~` document, or nil).
-var emptySpecProblems = []models.SpecValidationProblem{
+var emptySpecProblems = []designmodels.SpecValidationProblem{
 	problem("version", "unsupported spec version 0 (this Forge reads version 1)"),
 	problem("id", "id must be lowercase letters, digits and dashes, at most 60 characters"),
 	problem("intent", "intent is required (the path of intent.yaml)"),
@@ -125,7 +125,7 @@ func TestValidateSpecReturnsProblemsWithInvalidError(t *testing.T) {
 	if validError != nil || len(validProblems) != 0 {
 		t.Fatalf("expected no problems and no error, got %v and %v", validProblems, validError)
 	}
-	expectedProblems := []models.SpecValidationProblem{
+	expectedProblems := []designmodels.SpecValidationProblem{
 		problem("nodes[1].prompt", "an llm node needs a prompt"),
 		problem("nodes[4].uses", "an action node needs uses"),
 	}
@@ -505,7 +505,7 @@ func TestValidateSpecFileReadsTheSpecOnceAndHashesTheCheckedContent(t *testing.T
 // Review F02 (R07, R08, R21): ValidateSpecFile returns the problems with ErrSpecInvalid, no hash, and logs the count.
 func TestValidateSpecFileReturnsProblemsWithInvalidError(t *testing.T) {
 	service, logOutput := newTestSpecServiceWithLog(testutil.NewMemoryStoreWithSpec(t, "broken_missing_kind_fields.yaml", testSpecPath))
-	expectedProblems := []models.SpecValidationProblem{
+	expectedProblems := []designmodels.SpecValidationProblem{
 		problem("nodes[1].prompt", "an llm node needs a prompt"),
 		problem("nodes[4].uses", "an action node needs uses"),
 	}
@@ -556,11 +556,11 @@ func TestValidateSpecFileUsesTheDefaultPathAndReturnsLoadErrors(t *testing.T) {
 		})
 	}
 
-	defaultService := newTestSpecService(testutil.NewMemoryStoreWithSpec(t, "x_posting_valid.yaml", models.DefaultSpecPath))
+	defaultService := newTestSpecService(testutil.NewMemoryStoreWithSpec(t, "x_posting_valid.yaml", designmodels.DefaultSpecPath))
 
 	specCheck, err := defaultService.ValidateSpecFile("")
 
-	if err != nil || specCheck.Path != models.DefaultSpecPath || len(specCheck.ContentHash) != 64 {
+	if err != nil || specCheck.Path != designmodels.DefaultSpecPath || len(specCheck.ContentHash) != 64 {
 		t.Errorf("expected the default spec to validate with a hash, got %+v and %v", specCheck, err)
 	}
 }

@@ -16,7 +16,9 @@ import (
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/apperrors/simulateerrors"
 	"harness_cli/internal/apperrors/verifyerrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/models/sharedmodels"
+	"harness_cli/internal/models/verifymodels"
 	"harness_cli/internal/repositories/designrepositories"
 	"harness_cli/internal/repositories/simulaterepositories"
 	"harness_cli/internal/repositories/verifyrepositories"
@@ -144,7 +146,7 @@ type labelEvalCountingNodeInputReader struct {
 }
 
 // FindNodeInputs records "<simulation run>/<fire run>" and reads through the real reader.
-func (reader *labelEvalCountingNodeInputReader) FindNodeInputs(simulationRunID string, fireRunID string) ([]models.NodeInputRecord, error) {
+func (reader *labelEvalCountingNodeInputReader) FindNodeInputs(simulationRunID string, fireRunID string) ([]verifymodels.NodeInputRecord, error) {
 	reader.calls = append(reader.calls, simulationRunID+"/"+fireRunID)
 	return reader.inner.FindNodeInputs(simulationRunID, fireRunID)
 }
@@ -170,7 +172,7 @@ func newLabelEvalTestRig(t *testing.T, specText string) *labelEvalTestRig {
 		logs:            &bytes.Buffer{},
 	}
 	if specText != "" {
-		labelEvalWrite(t, forgeStore.MemoryFileStore, models.DefaultSpecPath, specText)
+		labelEvalWrite(t, forgeStore.MemoryFileStore, designmodels.DefaultSpecPath, specText)
 	}
 	return rig
 }
@@ -194,7 +196,7 @@ func (rig *labelEvalTestRig) service() LabelEvalCaseService {
 }
 
 // writeLabels appends labels to acceptance/labels.jsonl with S49's repository, without recording the write.
-func (rig *labelEvalTestRig) writeLabels(t *testing.T, labels ...models.AcceptanceLabel) {
+func (rig *labelEvalTestRig) writeLabels(t *testing.T, labels ...verifymodels.AcceptanceLabel) {
 	t.Helper()
 
 	if err := verifyrepositories.NewAcceptanceRepository(rig.forgeStore.MemoryFileStore).AppendAcceptanceLabels(labels); err != nil {
@@ -219,7 +221,7 @@ func (rig *labelEvalTestRig) writeDraftInput(t *testing.T, simulationRunID strin
 }
 
 // writeVisibleCases saves a visible eval set in the project store without recording the write.
-func (rig *labelEvalTestRig) writeVisibleCases(t *testing.T, path string, cases ...models.EvalCase) {
+func (rig *labelEvalTestRig) writeVisibleCases(t *testing.T, path string, cases ...verifymodels.EvalCase) {
 	t.Helper()
 
 	evalRepository := verifyrepositories.NewEvalRepository(rig.projectStore.MemoryFileStore, rig.forgeStore.MemoryFileStore)
@@ -229,7 +231,7 @@ func (rig *labelEvalTestRig) writeVisibleCases(t *testing.T, path string, cases 
 }
 
 // writeHeldOutCases saves draft's held-out cases in the Forge store without recording the write.
-func (rig *labelEvalTestRig) writeHeldOutCases(t *testing.T, cases ...models.EvalCase) {
+func (rig *labelEvalTestRig) writeHeldOutCases(t *testing.T, cases ...verifymodels.EvalCase) {
 	t.Helper()
 
 	evalRepository := verifyrepositories.NewEvalRepository(rig.projectStore.MemoryFileStore, rig.forgeStore.MemoryFileStore)
@@ -239,7 +241,7 @@ func (rig *labelEvalTestRig) writeHeldOutCases(t *testing.T, cases ...models.Eva
 }
 
 // visibleCases reads a visible eval set back.
-func (rig *labelEvalTestRig) visibleCases(t *testing.T, path string) []models.EvalCase {
+func (rig *labelEvalTestRig) visibleCases(t *testing.T, path string) []verifymodels.EvalCase {
 	t.Helper()
 
 	cases, err := verifyrepositories.NewEvalRepository(rig.projectStore.MemoryFileStore, rig.forgeStore.MemoryFileStore).FindEvalCases(path)
@@ -250,7 +252,7 @@ func (rig *labelEvalTestRig) visibleCases(t *testing.T, path string) []models.Ev
 }
 
 // heldOutCases reads draft's held-out cases back.
-func (rig *labelEvalTestRig) heldOutCases(t *testing.T) []models.EvalCase {
+func (rig *labelEvalTestRig) heldOutCases(t *testing.T) []verifymodels.EvalCase {
 	t.Helper()
 
 	cases, err := verifyrepositories.NewEvalRepository(rig.projectStore.MemoryFileStore, rig.forgeStore.MemoryFileStore).FindHeldOutCases("draft")
@@ -364,16 +366,16 @@ func labelEvalSecret() string {
 }
 
 // labelEvalLabel is the §4.2 example label: the user rejected publish's post of fire fireRunID.
-func labelEvalLabel(sampleID string, fireRunID string) models.AcceptanceLabel {
-	return models.AcceptanceLabel{
-		SchemaVersion:   models.CurrentAcceptanceLabelSchemaVersion,
+func labelEvalLabel(sampleID string, fireRunID string) verifymodels.AcceptanceLabel {
+	return verifymodels.AcceptanceLabel{
+		SchemaVersion:   verifymodels.CurrentAcceptanceLabelSchemaVersion,
 		SimulationRunID: labelEvalSimulationRunID,
 		Session:         1,
 		Workflow:        "x-scheduled-posts",
 		WorkflowVersion: "v1",
 		SampleID:        sampleID,
 		OutputID:        "ledger:9",
-		Kind:            models.AcceptanceSampleKindRepresentative,
+		Kind:            verifymodels.AcceptanceSampleKindRepresentative,
 		FireRunID:       fireRunID,
 		NodeID:          "publish",
 		Connector:       "x",
@@ -381,34 +383,34 @@ func labelEvalLabel(sampleID string, fireRunID string) models.AcceptanceLabel {
 		At:              time.Date(2026, 12, 4, 13, 0, 2, 0, time.UTC),
 		Output:          labelEvalShownOutput,
 		Shown:           "On Fri 04 Dec 13:00 it would post on x",
-		Verdict:         models.AcceptanceVerdictFail,
+		Verdict:         verifymodels.AcceptanceVerdictFail,
 		Accepted:        false,
 		Reason:          labelEvalRejectReason,
 		LabeledAt:       testutil.FixedTime,
-		LabeledBy:       models.AcceptanceLabeledByUser,
+		LabeledBy:       verifymodels.AcceptanceLabeledByUser,
 	}
 }
 
 // labelEvalGoldenCase is an S40 golden case of draft with the given input.
-func labelEvalGoldenCase(caseID string, inputJSON string) models.EvalCase {
-	return models.EvalCase{
-		SchemaVersion: models.CurrentEvalCaseSchemaVersion,
+func labelEvalGoldenCase(caseID string, inputJSON string) verifymodels.EvalCase {
+	return verifymodels.EvalCase{
+		SchemaVersion: verifymodels.CurrentEvalCaseSchemaVersion,
 		ID:            caseID,
 		NodeID:        "draft",
-		Category:      models.EvalCategoryGolden,
-		Source:        models.EvalSourceIntent,
+		Category:      verifymodels.EvalCategoryGolden,
+		Source:        verifymodels.EvalSourceIntent,
 		Input:         []byte(inputJSON),
 		Expectation:   "A short post.",
 	}
 }
 
 // labelEvalSkip builds the skip a test expects.
-func labelEvalSkip(simulationRunID string, sampleID string, reason string) models.LabelEvalCaseSkip {
-	return models.LabelEvalCaseSkip{SimulationRunID: simulationRunID, SampleID: sampleID, Reason: reason}
+func labelEvalSkip(simulationRunID string, sampleID string, reason string) verifymodels.LabelEvalCaseSkip {
+	return verifymodels.LabelEvalCaseSkip{SimulationRunID: simulationRunID, SampleID: sampleID, Reason: reason}
 }
 
 // labelEvalRequireSkips fails unless the result's skips are exactly the expected ones, in order.
-func labelEvalRequireSkips(t *testing.T, result models.LabelEvalCaseResult, expected ...models.LabelEvalCaseSkip) {
+func labelEvalRequireSkips(t *testing.T, result verifymodels.LabelEvalCaseResult, expected ...verifymodels.LabelEvalCaseSkip) {
 	t.Helper()
 
 	if fmt.Sprint(result.Skipped) != fmt.Sprint(expected) {
@@ -417,7 +419,7 @@ func labelEvalRequireSkips(t *testing.T, result models.LabelEvalCaseResult, expe
 }
 
 // labelEvalCaseByID returns the case with the id, failing the test when there is none.
-func labelEvalCaseByID(t *testing.T, cases []models.EvalCase, caseID string) models.EvalCase {
+func labelEvalCaseByID(t *testing.T, cases []verifymodels.EvalCase, caseID string) verifymodels.EvalCase {
 	t.Helper()
 
 	for _, evalCase := range cases {
@@ -426,11 +428,11 @@ func labelEvalCaseByID(t *testing.T, cases []models.EvalCase, caseID string) mod
 		}
 	}
 	t.Fatalf("no case %s among %d cases", caseID, len(cases))
-	return models.EvalCase{}
+	return verifymodels.EvalCase{}
 }
 
 // labelEvalCaseIDs lists the case ids in order.
-func labelEvalCaseIDs(cases []models.EvalCase) string {
+func labelEvalCaseIDs(cases []verifymodels.EvalCase) string {
 	identifiers := []string{}
 	for _, evalCase := range cases {
 		identifiers = append(identifiers, evalCase.ID)
@@ -472,7 +474,7 @@ func TestExtendEvalSetsWithoutLabelsDoesNothing(t *testing.T) {
 				t.Errorf("expected an empty result, got %+v", result)
 			}
 			for _, path := range append(append([]string{}, rig.forgeStore.readPaths...), rig.forgeStore.checkedPaths...) {
-				if path == models.DefaultSpecPath {
+				if path == designmodels.DefaultSpecPath {
 					t.Errorf("expected spec.yaml never to be read, got %v", path)
 				}
 			}
@@ -580,7 +582,7 @@ func TestExtendEvalSetsReturnsMalformedAndUnreadableSpecErrorsUnchanged(t *testi
 	t.Run("unreadable spec", func(t *testing.T) {
 		rig := newLabelEvalXPostingRig(t)
 		rig.writeLabels(t, labelEvalLabel("S05", labelEvalFireRunID))
-		rig.forgeStore.failReadPath = models.DefaultSpecPath
+		rig.forgeStore.failReadPath = designmodels.DefaultSpecPath
 
 		_, err := rig.service().ExtendEvalSets(context.Background())
 
@@ -595,16 +597,16 @@ func TestExtendEvalSetsReturnsMalformedAndUnreadableSpecErrorsUnchanged(t *testi
 func TestExtendEvalSetsSkipsUnusableLabels(t *testing.T) {
 	testCases := []struct {
 		name           string
-		change         func(label *models.AcceptanceLabel)
+		change         func(label *verifymodels.AcceptanceLabel)
 		expectedReason string
 	}{
-		{name: "a failed fire (E04)", change: func(label *models.AcceptanceLabel) { label.OutputID = "failure:" + labelEvalFireRunID }, expectedReason: models.LabelSkipNoOutput},
-		{name: "a blank node", change: func(label *models.AcceptanceLabel) { label.NodeID = "" }, expectedReason: models.LabelSkipNoOutput},
-		{name: "a blank fire run id", change: func(label *models.AcceptanceLabel) { label.FireRunID = "" }, expectedReason: models.LabelSkipNoOutput},
-		{name: "verdict maybe (E33)", change: func(label *models.AcceptanceLabel) { label.Verdict = "maybe" }, expectedReason: models.LabelSkipInvalidLabel},
-		{name: "kind other (E33)", change: func(label *models.AcceptanceLabel) { label.Kind = "other" }, expectedReason: models.LabelSkipInvalidLabel},
-		{name: "a traversal fire run id (E05)", change: func(label *models.AcceptanceLabel) { label.FireRunID = "../../etc" }, expectedReason: models.LabelSkipInvalidRunID},
-		{name: "a bad simulation run id", change: func(label *models.AcceptanceLabel) { label.SimulationRunID = "sim-1" }, expectedReason: models.LabelSkipInvalidRunID},
+		{name: "a failed fire (E04)", change: func(label *verifymodels.AcceptanceLabel) { label.OutputID = "failure:" + labelEvalFireRunID }, expectedReason: verifymodels.LabelSkipNoOutput},
+		{name: "a blank node", change: func(label *verifymodels.AcceptanceLabel) { label.NodeID = "" }, expectedReason: verifymodels.LabelSkipNoOutput},
+		{name: "a blank fire run id", change: func(label *verifymodels.AcceptanceLabel) { label.FireRunID = "" }, expectedReason: verifymodels.LabelSkipNoOutput},
+		{name: "verdict maybe (E33)", change: func(label *verifymodels.AcceptanceLabel) { label.Verdict = "maybe" }, expectedReason: verifymodels.LabelSkipInvalidLabel},
+		{name: "kind other (E33)", change: func(label *verifymodels.AcceptanceLabel) { label.Kind = "other" }, expectedReason: verifymodels.LabelSkipInvalidLabel},
+		{name: "a traversal fire run id (E05)", change: func(label *verifymodels.AcceptanceLabel) { label.FireRunID = "../../etc" }, expectedReason: verifymodels.LabelSkipInvalidRunID},
+		{name: "a bad simulation run id", change: func(label *verifymodels.AcceptanceLabel) { label.SimulationRunID = "sim-1" }, expectedReason: verifymodels.LabelSkipInvalidRunID},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -635,8 +637,8 @@ func TestExtendEvalSetsSkipsLabelsWhoseNodeIsGoneOrHasNoLLMNode(t *testing.T) {
 		producerID     string
 		expectedReason string
 	}{
-		{name: "producer no longer in the spec (E06)", producerID: "post_v1", expectedReason: models.LabelSkipNodeNotInSpec},
-		{name: "no llm node upstream (E09)", producerID: "next_post", expectedReason: models.LabelSkipNoLLMNode},
+		{name: "producer no longer in the spec (E06)", producerID: "post_v1", expectedReason: verifymodels.LabelSkipNodeNotInSpec},
+		{name: "no llm node upstream (E09)", producerID: "next_post", expectedReason: verifymodels.LabelSkipNoLLMNode},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -708,7 +710,7 @@ func TestExtendEvalSetsSkipsLabelsWithoutARecordedInput(t *testing.T) {
 	if err != nil {
 		t.Fatalf("expected no error, got %v", err)
 	}
-	labelEvalRequireSkips(t, result, labelEvalSkip(labelEvalSimulationRunID, "S05", models.LabelSkipNoRecordedInput))
+	labelEvalRequireSkips(t, result, labelEvalSkip(labelEvalSimulationRunID, "S05", verifymodels.LabelSkipNoRecordedInput))
 	if len(rig.nodeInputReader.calls) != 1 {
 		t.Errorf("expected one inputs read, got %v", rig.nodeInputReader.calls)
 	}
@@ -742,7 +744,7 @@ func TestExtendEvalSetsAddsARejectedOutputAsAVisibleCaseOfTheDraftNode(t *testin
 	if result.LabelsRead != 1 || result.LabelsUsed != 1 || result.Added != 1 || result.AddedHeldOut != 0 || len(result.Skipped) != 0 {
 		t.Errorf("unexpected counts %+v", result)
 	}
-	expectedNodes := []models.LabelEvalCaseNodeChange{{NodeID: "draft", VisiblePath: labelEvalDefaultVisiblePath, VisibleAdded: 1}}
+	expectedNodes := []verifymodels.LabelEvalCaseNodeChange{{NodeID: "draft", VisiblePath: labelEvalDefaultVisiblePath, VisibleAdded: 1}}
 	if fmt.Sprint(result.Nodes) != fmt.Sprint(expectedNodes) {
 		t.Errorf("expected node changes %v, got %v", expectedNodes, result.Nodes)
 	}
@@ -778,7 +780,7 @@ func TestExtendEvalSetsKeepsHeldOutCasesOutOfTheVisibleFile(t *testing.T) {
 	if result.Added != 1 || result.AddedHeldOut != 1 {
 		t.Errorf("expected 1 added (1 held out), got %+v", result)
 	}
-	expectedNodes := []models.LabelEvalCaseNodeChange{{NodeID: "draft", VisiblePath: labelEvalVisiblePath, HeldOutAdded: 1}}
+	expectedNodes := []verifymodels.LabelEvalCaseNodeChange{{NodeID: "draft", VisiblePath: labelEvalVisiblePath, HeldOutAdded: 1}}
 	if fmt.Sprint(result.Nodes) != fmt.Sprint(expectedNodes) {
 		t.Errorf("expected node changes %v, got %v", expectedNodes, result.Nodes)
 	}
@@ -831,7 +833,7 @@ func TestExtendEvalSetsUpdatesACaseInPlaceWhenANewerSessionChangesTheVerdict(t *
 			labelEvalGoldenCase("golden-02", `{"row":{"row_id":"r2","text":"Later"}}`))...)
 		passLabel := labelEvalLabel("S05", labelEvalFireRunID)
 		passLabel.Session = 2
-		passLabel.Verdict = models.AcceptanceVerdictPass
+		passLabel.Verdict = verifymodels.AcceptanceVerdictPass
 		passLabel.Accepted = true
 		passLabel.Reason = "fine after all"
 		passLabel.LabeledAt = testutil.FixedTime.Add(24 * time.Hour)
@@ -848,7 +850,7 @@ func TestExtendEvalSetsUpdatesACaseInPlaceWhenANewerSessionChangesTheVerdict(t *
 			t.Fatalf("expected the case at the same position, got %s", labelEvalCaseIDs(visibleCases))
 		}
 		updatedCase := visibleCases[1]
-		if updatedCase.Label == nil || updatedCase.Label.Verdict != models.AcceptanceVerdictPass || updatedCase.Label.Session != 2 {
+		if updatedCase.Label == nil || updatedCase.Label.Verdict != verifymodels.AcceptanceVerdictPass || updatedCase.Label.Session != 2 {
 			t.Errorf("expected the session 2 pass label, got %+v", updatedCase.Label)
 		}
 		if !strings.HasPrefix(updatedCase.Expectation, "User accepted this output: fine after all") {
@@ -865,20 +867,20 @@ func TestExtendEvalSetsUpdatesACaseInPlaceWhenANewerSessionChangesTheVerdict(t *
 	t.Run("a case moved into held_out.jsonl stays held out (E23)", func(t *testing.T) {
 		rig := newLabelEvalXPostingRig(t)
 		storedLabel := labelEvalLabel("S05", labelEvalFireRunID)
-		rig.writeHeldOutCases(t, models.EvalCase{
-			SchemaVersion: models.CurrentEvalCaseSchemaVersion,
+		rig.writeHeldOutCases(t, verifymodels.EvalCase{
+			SchemaVersion: verifymodels.CurrentEvalCaseSchemaVersion,
 			ID:            caseID,
 			NodeID:        "draft",
-			Category:      models.EvalCategoryGolden,
-			Source:        models.EvalSourceUserExample,
+			Category:      verifymodels.EvalCategoryGolden,
+			Source:        verifymodels.EvalSourceUserExample,
 			Input:         []byte(labelEvalCanonicalDraftInput(labelEvalVisibleRowID)),
 			Expectation:   "User rejected this output: old reason",
 			HeldOut:       true,
-			Label: &models.EvalCaseLabel{SimulationRunID: labelEvalSimulationRunID, Session: 1, SampleID: "S05", OutputID: "ledger:9",
+			Label: &verifymodels.EvalCaseLabel{SimulationRunID: labelEvalSimulationRunID, Session: 1, SampleID: "S05", OutputID: "ledger:9",
 				FireRunID: labelEvalFireRunID, ProducerNodeID: "publish", Verdict: "fail", Reason: "old reason", LabeledAt: storedLabel.LabeledAt},
 		})
 		newerLabel := labelEvalLabel("S05", labelEvalFireRunID)
-		newerLabel.Verdict = models.AcceptanceVerdictPass
+		newerLabel.Verdict = verifymodels.AcceptanceVerdictPass
 		newerLabel.Accepted = true
 		newerLabel.Reason = "fine"
 		rig.writeLabels(t, newerLabel)
@@ -896,7 +898,7 @@ func TestExtendEvalSetsUpdatesACaseInPlaceWhenANewerSessionChangesTheVerdict(t *
 		if len(rig.projectStore.writtenPaths) != 0 || strings.Contains(labelEvalReadText(rig.projectStore, labelEvalVisiblePath), caseID) {
 			t.Errorf("expected the visible file untouched, got writes %v", rig.projectStore.writtenPaths)
 		}
-		expectedNodes := []models.LabelEvalCaseNodeChange{{NodeID: "draft", VisiblePath: labelEvalVisiblePath, HeldOutUpdated: 1}}
+		expectedNodes := []verifymodels.LabelEvalCaseNodeChange{{NodeID: "draft", VisiblePath: labelEvalVisiblePath, HeldOutUpdated: 1}}
 		if result.Updated != 1 || fmt.Sprint(result.Nodes) != fmt.Sprint(expectedNodes) {
 			t.Errorf("expected 1 held-out update %v, got %+v", expectedNodes, result)
 		}
@@ -909,43 +911,45 @@ func TestExtendEvalSetsKeepsTheNewestLabelForTheSameInput(t *testing.T) {
 	india := time.FixedZone("IST", 5*3600+30*60)
 	testCases := []struct {
 		name             string
-		firstRunLabel    func(label *models.AcceptanceLabel) // run A, sample S01
-		secondRunLabel   func(label *models.AcceptanceLabel) // run B, sample S03
-		firstRunInFile   bool                                // run A's label comes first in the file
+		firstRunLabel    func(label *verifymodels.AcceptanceLabel) // run A, sample S01
+		secondRunLabel   func(label *verifymodels.AcceptanceLabel) // run B, sample S03
+		firstRunInFile   bool                                      // run A's label comes first in the file
 		expectedWinnerID string
-		expectedLoser    models.LabelEvalCaseSkip
+		expectedLoser    verifymodels.LabelEvalCaseSkip
 	}{
 		{
 			name:             "the later labeled_at wins over the later position",
-			firstRunLabel:    func(label *models.AcceptanceLabel) {},
-			secondRunLabel:   func(label *models.AcceptanceLabel) { label.LabeledAt = testutil.FixedTime.Add(24 * time.Hour) },
+			firstRunLabel:    func(label *verifymodels.AcceptanceLabel) {},
+			secondRunLabel:   func(label *verifymodels.AcceptanceLabel) { label.LabeledAt = testutil.FixedTime.Add(24 * time.Hour) },
 			firstRunInFile:   false,
 			expectedWinnerID: "S03",
-			expectedLoser:    labelEvalSkip(labelEvalSimulationRunID, "S01", models.LabelSkipSuperseded),
+			expectedLoser:    labelEvalSkip(labelEvalSimulationRunID, "S01", verifymodels.LabelSkipSuperseded),
 		},
 		{
 			name:             "the same labeled_at: the higher session wins",
-			firstRunLabel:    func(label *models.AcceptanceLabel) { label.Session = 2 },
-			secondRunLabel:   func(label *models.AcceptanceLabel) {},
+			firstRunLabel:    func(label *verifymodels.AcceptanceLabel) { label.Session = 2 },
+			secondRunLabel:   func(label *verifymodels.AcceptanceLabel) {},
 			firstRunInFile:   true,
 			expectedWinnerID: "S01",
-			expectedLoser:    labelEvalSkip(labelEvalOtherSimulationRunID, "S03", models.LabelSkipSuperseded),
+			expectedLoser:    labelEvalSkip(labelEvalOtherSimulationRunID, "S03", verifymodels.LabelSkipSuperseded),
 		},
 		{
 			name:             "the same labeled_at and session: the later position wins",
-			firstRunLabel:    func(label *models.AcceptanceLabel) {},
-			secondRunLabel:   func(label *models.AcceptanceLabel) {},
+			firstRunLabel:    func(label *verifymodels.AcceptanceLabel) {},
+			secondRunLabel:   func(label *verifymodels.AcceptanceLabel) {},
 			firstRunInFile:   true,
 			expectedWinnerID: "S03",
-			expectedLoser:    labelEvalSkip(labelEvalSimulationRunID, "S01", models.LabelSkipSuperseded),
+			expectedLoser:    labelEvalSkip(labelEvalSimulationRunID, "S01", verifymodels.LabelSkipSuperseded),
 		},
 		{
-			name:             "labeled_at offsets are compared as instants",
-			firstRunLabel:    func(label *models.AcceptanceLabel) { label.LabeledAt = time.Date(2026, 11, 28, 14, 0, 0, 0, india) },
-			secondRunLabel:   func(label *models.AcceptanceLabel) {},
+			name: "labeled_at offsets are compared as instants",
+			firstRunLabel: func(label *verifymodels.AcceptanceLabel) {
+				label.LabeledAt = time.Date(2026, 11, 28, 14, 0, 0, 0, india)
+			},
+			secondRunLabel:   func(label *verifymodels.AcceptanceLabel) {},
 			firstRunInFile:   false,
 			expectedWinnerID: "S03",
-			expectedLoser:    labelEvalSkip(labelEvalSimulationRunID, "S01", models.LabelSkipSuperseded),
+			expectedLoser:    labelEvalSkip(labelEvalSimulationRunID, "S01", verifymodels.LabelSkipSuperseded),
 		},
 	}
 	for _, testCase := range testCases {
@@ -995,7 +999,7 @@ func TestExtendEvalSetsSkipsAnInputThatAnExistingCaseAlreadyHas(t *testing.T) {
 	if err != nil {
 		t.Fatalf("expected no error, got %v", err)
 	}
-	labelEvalRequireSkips(t, result, labelEvalSkip(labelEvalSimulationRunID, "S05", models.LabelSkipDuplicateInput))
+	labelEvalRequireSkips(t, result, labelEvalSkip(labelEvalSimulationRunID, "S05", verifymodels.LabelSkipDuplicateInput))
 	if result.Added != 0 || labelEvalReadText(rig.projectStore, labelEvalVisiblePath) != visibleBefore {
 		t.Errorf("expected the golden line untouched and nothing added, got %+v", result)
 	}
@@ -1015,7 +1019,7 @@ func TestExtendEvalSetsHandlesMissingInvalidAndCorruptEvalSets(t *testing.T) {
 		if err != nil {
 			t.Fatalf("expected no error, got %v", err)
 		}
-		labelEvalRequireSkips(t, result, labelEvalSkip(labelEvalSimulationRunID, "S05", models.LabelSkipNoEvalSet))
+		labelEvalRequireSkips(t, result, labelEvalSkip(labelEvalSimulationRunID, "S05", verifymodels.LabelSkipNoEvalSet))
 		if exists, _ := rig.projectStore.MemoryFileStore.FileExists(labelEvalVisiblePath); exists {
 			t.Error("expected the eval set not to be created")
 		}
@@ -1248,8 +1252,8 @@ func TestExtendEvalSetsReportsSkipsAndNodeChangesInOrder(t *testing.T) {
 		t.Fatalf("expected no error, got %v", err)
 	}
 	labelEvalRequireSkips(t, result,
-		labelEvalSkip(labelEvalSimulationRunID, "S02", models.LabelSkipNoOutput),
-		labelEvalSkip(labelEvalSimulationRunID, "S04", models.LabelSkipNodeNotInSpec))
+		labelEvalSkip(labelEvalSimulationRunID, "S02", verifymodels.LabelSkipNoOutput),
+		labelEvalSkip(labelEvalSimulationRunID, "S04", verifymodels.LabelSkipNodeNotInSpec))
 	if len(result.Nodes) != 2 || result.Nodes[0].NodeID != "draft" || result.Nodes[1].NodeID != "headline" {
 		t.Fatalf("expected node changes for draft then headline only, got %+v", result.Nodes)
 	}
@@ -1298,10 +1302,10 @@ func TestExtendEvalSetsReturnsLoadingErrorWhenTheEvalSetCannotBeRead(t *testing.
 // live under .forge/judge/. Moving models.SimulationNodeInputsFolder out of judge/ fails this test.
 func TestBuilderProfileCannotReadRecordedNodeInputs(t *testing.T) {
 	profileService := newTestProfileService(storage.NewMemoryFileStore())
-	inputsPath := ".forge/" + models.SimulationNodeInputsFolder + "/" + labelEvalSimulationRunID + "/" + labelEvalFireRunID + "/" + models.SimulationNodeInputsFileName
+	inputsPath := ".forge/" + verifymodels.SimulationNodeInputsFolder + "/" + labelEvalSimulationRunID + "/" + labelEvalFireRunID + "/" + verifymodels.SimulationNodeInputsFileName
 	testCases := []gateDecisionCase{
-		{name: "Read", request: toolCallForTest("build", "builder", "Read", `{"file_path":"`+inputsPath+`"}`), expectedRule: models.RuleReadDenied},
-		{name: "Grep", request: toolCallForTest("build", "builder", "Grep", `{"pattern":"meme","path":"`+inputsPath+`"}`), expectedRule: models.RuleReadDenied},
+		{name: "Read", request: toolCallForTest("build", "builder", "Read", `{"file_path":"`+inputsPath+`"}`), expectedRule: sharedmodels.RuleReadDenied},
+		{name: "Grep", request: toolCallForTest("build", "builder", "Grep", `{"pattern":"meme","path":"`+inputsPath+`"}`), expectedRule: sharedmodels.RuleReadDenied},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -1309,7 +1313,7 @@ func TestBuilderProfileCannotReadRecordedNodeInputs(t *testing.T) {
 
 			decision := decideForTest(testCase)
 
-			assertDecisionForTest(t, decision, false, false, models.RuleReadDenied)
+			assertDecisionForTest(t, decision, false, false, sharedmodels.RuleReadDenied)
 		})
 	}
 }

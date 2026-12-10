@@ -12,7 +12,7 @@ import (
 	"unicode"
 
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/sharedmodels"
 )
 
 // Pattern paths name the project root "." and the forge folder ".forge", wherever the forge folder lives.
@@ -27,7 +27,7 @@ const (
 // ToolGateService decides every agent tool call. It never returns an error: any failure is a deny.
 type ToolGateService interface {
 	// DecideToolCall answers allow, deny or capture for one tool call, and logs the answer.
-	DecideToolCall(request models.ToolCallRequest) models.ToolCallDecision
+	DecideToolCall(request sharedmodels.ToolCallRequest) sharedmodels.ToolCallDecision
 }
 
 // ToolGateSettings are the two folders paths are checked against. Both must be absolute.
@@ -68,7 +68,7 @@ func NewToolGateService(
 }
 
 // DecideToolCall runs the decision steps of spec §4.10 in order; the first step that decides wins.
-func (gate *toolGateService) DecideToolCall(request models.ToolCallRequest) models.ToolCallDecision {
+func (gate *toolGateService) DecideToolCall(request sharedmodels.ToolCallRequest) sharedmodels.ToolCallDecision {
 	// 1. The gate must know its two folders, and the request must be well formed.
 	if decision, decided := checkGateAndRequest(gate.settings, request); decided {
 		return gate.finish(request, decision, "")
@@ -88,7 +88,7 @@ func (gate *toolGateService) DecideToolCall(request models.ToolCallRequest) mode
 
 	// 4. The effect is the stronger of the catalog's and the request's. External writes are decided here.
 	effect := strongerEffect(tool.Effect, request.EffectClass)
-	if effect == models.EffectExternalWrite {
+	if effect == sharedmodels.EffectExternalWrite {
 		return gate.finish(request, decideExternalWrite(request, *profile), "")
 	}
 
@@ -122,7 +122,7 @@ func (gate *toolGateService) DecideToolCall(request models.ToolCallRequest) mode
 }
 
 // loadCatalogAndProfile loads the tool catalog and the agent's profile. Any failure is a deny.
-func (gate *toolGateService) loadCatalogAndProfile(profileName string) (*models.ToolCatalog, *models.AgentProfile, models.ToolCallDecision, bool) {
+func (gate *toolGateService) loadCatalogAndProfile(profileName string) (*sharedmodels.ToolCatalog, *sharedmodels.AgentProfile, sharedmodels.ToolCallDecision, bool) {
 	catalog, decision, decided := gate.loadToolCatalog()
 	if decided {
 		return nil, nil, decision, true
@@ -131,11 +131,11 @@ func (gate *toolGateService) loadCatalogAndProfile(profileName string) (*models.
 	if decided {
 		return nil, nil, decision, true
 	}
-	return catalog, profile, models.ToolCallDecision{}, false
+	return catalog, profile, sharedmodels.ToolCallDecision{}, false
 }
 
 // checkTargetPaths denies a path that goes through a symbolic link and a glob pattern that climbs out of its folder.
-func (gate *toolGateService) checkTargetPaths(toolName string, target toolTarget, patterns []string) (models.ToolCallDecision, bool) {
+func (gate *toolGateService) checkTargetPaths(toolName string, target toolTarget, patterns []string) (sharedmodels.ToolCallDecision, bool) {
 	if decision, decided := gate.checkSymbolicLinks(toolName, target); decided {
 		return decision, true
 	}
@@ -144,7 +144,7 @@ func (gate *toolGateService) checkTargetPaths(toolName string, target toolTarget
 
 // finish logs the decision (deny at warn, capture at info, allow at debug) and returns it.
 // The tool input is never logged: it may hold file contents or secrets.
-func (gate *toolGateService) finish(request models.ToolCallRequest, decision models.ToolCallDecision, targetPath string) models.ToolCallDecision {
+func (gate *toolGateService) finish(request sharedmodels.ToolCallRequest, decision sharedmodels.ToolCallDecision, targetPath string) sharedmodels.ToolCallDecision {
 	attributes := []any{
 		"phase", request.Phase,
 		"profile", request.ProfileName,
@@ -166,59 +166,59 @@ func (gate *toolGateService) finish(request models.ToolCallRequest, decision mod
 }
 
 // loadToolCatalog loads the tool catalog; a failure is a catalog_unavailable deny, logged at error level.
-func (gate *toolGateService) loadToolCatalog() (*models.ToolCatalog, models.ToolCallDecision, bool) {
+func (gate *toolGateService) loadToolCatalog() (*sharedmodels.ToolCatalog, sharedmodels.ToolCallDecision, bool) {
 	catalog, err := gate.profileService.GetToolCatalog()
 	if err == nil && catalog == nil {
 		err = errors.New("the profile service returned no tool catalog")
 	}
 	if err != nil {
 		gate.logger.Error("tool gate could not load the tool catalog", "error", err)
-		return nil, denyDecision(models.RuleCatalogUnavailable, "the tool catalog could not be loaded"), true
+		return nil, denyDecision(sharedmodels.RuleCatalogUnavailable, "the tool catalog could not be loaded"), true
 	}
-	return catalog, models.ToolCallDecision{}, false
+	return catalog, sharedmodels.ToolCallDecision{}, false
 }
 
 // loadProfile loads the agent's profile, again on every call so an edited override applies at once.
 // An unknown name is an unknown_profile deny; any other failure a profile_unavailable deny.
-func (gate *toolGateService) loadProfile(profileName string) (*models.AgentProfile, models.ToolCallDecision, bool) {
+func (gate *toolGateService) loadProfile(profileName string) (*sharedmodels.AgentProfile, sharedmodels.ToolCallDecision, bool) {
 	profile, err := gate.profileService.GetProfile(profileName)
 	if err == nil && profile == nil {
 		err = errors.New("the profile service returned no profile")
 	}
 	if err == nil {
-		return profile, models.ToolCallDecision{}, false
+		return profile, sharedmodels.ToolCallDecision{}, false
 	}
 
 	gate.logger.Error("tool gate could not load the agent profile", "profile", profileName, "error", err)
 	var notFoundError *sharederrors.ErrProfileNotFound
 	if errors.As(err, &notFoundError) {
-		return nil, denyDecision(models.RuleUnknownProfile, "there is no agent profile named "+quoted(profileName)), true
+		return nil, denyDecision(sharedmodels.RuleUnknownProfile, "there is no agent profile named "+quoted(profileName)), true
 	}
-	return nil, denyDecision(models.RuleProfileUnavailable, "agent profile "+quoted(profileName)+" could not be loaded"), true
+	return nil, denyDecision(sharedmodels.RuleProfileUnavailable, "agent profile "+quoted(profileName)+" could not be loaded"), true
 }
 
 // checkSymbolicLinks denies a path whose real location differs from its written location, which means
 // a symbolic link on the way (path_through_symlink), or whose real location cannot be found (path_unresolvable).
-func (gate *toolGateService) checkSymbolicLinks(toolName string, target toolTarget) (models.ToolCallDecision, bool) {
+func (gate *toolGateService) checkSymbolicLinks(toolName string, target toolTarget) (sharedmodels.ToolCallDecision, bool) {
 	absolutePath := absoluteTargetPath(gate.settings, target.writtenPath)
 	rootDirectory := targetRootDirectory(gate.settings, target.patternPath)
 	writtenRelativePath, err := filepath.Rel(rootDirectory, absolutePath)
 	if err != nil {
-		return denyDecision(models.RulePathUnresolvable, toolName+" path "+target.patternPath+" cannot be resolved"), true
+		return denyDecision(sharedmodels.RulePathUnresolvable, toolName+" path "+target.patternPath+" cannot be resolved"), true
 	}
 
 	realRootDirectory, rootError := gate.resolveRealPath(rootDirectory)
 	realTargetPath, targetError := gate.resolveRealPath(absolutePath)
 	if rootError != nil || targetError != nil {
 		gate.logger.Error("tool gate could not resolve a path", "root_error", rootError, "target_error", targetError)
-		return denyDecision(models.RulePathUnresolvable, toolName+" path "+target.patternPath+" cannot be resolved"), true
+		return denyDecision(sharedmodels.RulePathUnresolvable, toolName+" path "+target.patternPath+" cannot be resolved"), true
 	}
 
 	realRelativePath, err := filepath.Rel(realRootDirectory, realTargetPath)
 	if err != nil || realRelativePath != writtenRelativePath {
-		return denyDecision(models.RulePathThroughSymlink, toolName+" path "+target.patternPath+" goes through a symbolic link"), true
+		return denyDecision(sharedmodels.RulePathThroughSymlink, toolName+" path "+target.patternPath+" goes through a symbolic link"), true
 	}
-	return models.ToolCallDecision{}, false
+	return sharedmodels.ToolCallDecision{}, false
 }
 
 // classifyTargetPath turns a written path into its pattern path: "." and "src/a.ts" for the project

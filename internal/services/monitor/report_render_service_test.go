@@ -15,7 +15,8 @@ import (
 	"harness_cli/internal/apperrors/monitorerrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/assets"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/sharedmodels"
+	"harness_cli/internal/models/verifymodels"
 	"harness_cli/internal/repositories/verifyrepositories"
 	"harness_cli/internal/services/shared"
 	"harness_cli/internal/storage"
@@ -47,7 +48,7 @@ func newReportRenderFixture() *reportRenderFixture {
 		forgeStore:        storage.NewMemoryFileStore(),
 		projectStore:      storage.NewMemoryFileStore(),
 		forgeRepository:   &reportRenderFakeRepository{},
-		projectRepository: &reportRenderFakeRepository{reportsByPath: map[string]*models.VerifyReport{}},
+		projectRepository: &reportRenderFakeRepository{reportsByPath: map[string]*verifymodels.VerifyReport{}},
 		logOutput:         &bytes.Buffer{},
 	}
 	logger := slog.New(slog.NewTextHandler(fixture.logOutput, nil))
@@ -66,7 +67,7 @@ func newReportRenderRealFixture() *reportRenderFixture {
 }
 
 // reportRenderPage renders a report with a new fixture and returns the page text, failing on error.
-func reportRenderPage(t *testing.T, report *models.VerifyReport) string {
+func reportRenderPage(t *testing.T, report *verifymodels.VerifyReport) string {
 	t.Helper()
 	page, err := newReportRenderFixture().service.RenderHTML(report)
 	if err != nil {
@@ -102,9 +103,9 @@ func reportRenderFindSection(view reportPageView, layerID string) (layerSectionV
 }
 
 // reportRenderMinimalReport is a report with only a verdict and a workflow.
-func reportRenderMinimalReport(verdict string) *models.VerifyReport {
-	return &models.VerifyReport{
-		SchemaVersion: models.CurrentVerifyReportSchemaVersion,
+func reportRenderMinimalReport(verdict string) *verifymodels.VerifyReport {
+	return &verifymodels.VerifyReport{
+		SchemaVersion: verifymodels.CurrentVerifyReportSchemaVersion,
 		Workflow:      "minimal",
 		Verdict:       verdict,
 		CreatedAt:     testutil.FixedTime,
@@ -146,8 +147,8 @@ func TestRenderHTMLMatchesTheGoldenPage(t *testing.T) {
 func TestRenderHTMLIsByteIdenticalForTheSameReport(t *testing.T) {
 	t.Setenv("TZ", "America/New_York")
 	report := testutil.NewTestVerifyReport()
-	report.Layers[models.LayerL1].Nodes[0].Metrics["z"] = "1"
-	report.Layers[models.LayerL1].Nodes[0].Metrics["a"] = "2"
+	report.Layers[verifymodels.LayerL1].Nodes[0].Metrics["z"] = "1"
+	report.Layers[verifymodels.LayerL1].Nodes[0].Metrics["a"] = "2"
 	// 23:30 at UTC-5 is 04:30 UTC on the next day.
 	report.CreatedAt = time.Date(2026, 11, 27, 23, 30, 0, 0, time.FixedZone("UTC-5", -5*60*60))
 
@@ -179,11 +180,11 @@ func TestRenderHTMLWithNilReportReturnsInvalidInput(t *testing.T) {
 func TestRenderHTMLEscapesInjectedReportText(t *testing.T) {
 	report := testutil.NewTestVerifyReport()
 	report.Workflow = "<script>alert(1)</script>"
-	report.Layers[models.LayerL1].Nodes[0].ID = `"><img src=x onerror=alert(1)>`
-	report.Layers[models.LayerL1].Nodes[0].Metrics["rubric_pass"] = "javascript:alert(1)"
-	layerFour := report.Layers[models.LayerL4]
+	report.Layers[verifymodels.LayerL1].Nodes[0].ID = `"><img src=x onerror=alert(1)>`
+	report.Layers[verifymodels.LayerL1].Nodes[0].Metrics["rubric_pass"] = "javascript:alert(1)"
+	layerFour := report.Layers[verifymodels.LayerL4]
 	layerFour.Notes = []string{"</style><script>", "{{ .Workflow }}"}
-	report.Layers[models.LayerL4] = layerFour
+	report.Layers[verifymodels.LayerL4] = layerFour
 
 	page := reportRenderPage(t, report)
 
@@ -231,9 +232,9 @@ func TestRenderHTMLRedactsSecretsAndStripsControlCharacters(t *testing.T) {
 	service := NewReportRenderService(fixture.forgeRepository, fixture.projectRepository, fixture.forgeStore, fixture.projectStore, scanner, slog.New(slog.NewTextHandler(fixture.logOutput, nil)))
 	report := testutil.NewTestVerifyReport()
 	report.Workflow = "café-posts"
-	layerFour := report.Layers[models.LayerL4]
+	layerFour := report.Layers[verifymodels.LayerL4]
 	layerFour.Notes = []string{"token " + reportRenderTestSecret() + " leaked", "red\x1b[31mtext", "flip\u202eme"}
-	report.Layers[models.LayerL4] = layerFour
+	report.Layers[verifymodels.LayerL4] = layerFour
 
 	pageBytes, err := service.RenderHTML(report)
 	if err != nil {
@@ -241,7 +242,7 @@ func TestRenderHTMLRedactsSecretsAndStripsControlCharacters(t *testing.T) {
 	}
 	page := string(pageBytes)
 
-	if strings.Contains(page, reportRenderTestSecret()) || !strings.Contains(page, models.SecretRedactionMarker) {
+	if strings.Contains(page, reportRenderTestSecret()) || !strings.Contains(page, sharedmodels.SecretRedactionMarker) {
 		t.Errorf("the secret must be replaced by the redaction marker")
 	}
 	if strings.Contains(page, "\x1b") || strings.Contains(page, "\u202e") {
@@ -271,12 +272,12 @@ func TestBuildReportPageViewFormatsHeaderAndCosts(t *testing.T) {
 		t.Errorf("costs = %q and %q", view.BuildCost, view.MonthlyCost)
 	}
 
-	empty := buildReportPageView(reportRenderMinimalReport(models.VerdictBlocked))
+	empty := buildReportPageView(reportRenderMinimalReport(verifymodels.VerdictBlocked))
 	if empty.MandatoryLayers != "none recorded" {
 		t.Errorf("empty mandatory layers = %q", empty.MandatoryLayers)
 	}
-	zeroCost := reportRenderMinimalReport(models.VerdictPass)
-	zeroCost.Cost = models.ReportCost{BuildUSD: 0, ProjectedRunUSDMonth: 3.1}
+	zeroCost := reportRenderMinimalReport(verifymodels.VerdictPass)
+	zeroCost.Cost = verifymodels.ReportCost{BuildUSD: 0, ProjectedRunUSDMonth: 3.1}
 	zeroView := buildReportPageView(zeroCost)
 	if zeroView.BuildCost != "$0.00" || zeroView.MonthlyCost != "$3.10 / month" {
 		t.Errorf("zero costs = %q and %q", zeroView.BuildCost, zeroView.MonthlyCost)
@@ -292,11 +293,11 @@ func TestBuildReportPageViewShowsABannerForNonPassingVerdicts(t *testing.T) {
 		meaning     string
 		verdictName string
 	}{
-		{models.VerdictPass, false, "pass", "", "pass"},
-		{models.VerdictPassWithWarnings, false, "pass with warnings", "", "pass_with_warnings"},
-		{models.VerdictFail, true, "fail", "a check failed; see Needs attention", "fail"},
-		{models.VerdictBlocked, true, "blocked", "a mandatory layer is unknown, missing or skipped; a human must look", "blocked"},
-		{models.VerdictError, true, "error", "an infrastructure error stopped a mandatory layer; retry", "error"},
+		{verifymodels.VerdictPass, false, "pass", "", "pass"},
+		{verifymodels.VerdictPassWithWarnings, false, "pass with warnings", "", "pass_with_warnings"},
+		{verifymodels.VerdictFail, true, "fail", "a check failed; see Needs attention", "fail"},
+		{verifymodels.VerdictBlocked, true, "blocked", "a mandatory layer is unknown, missing or skipped; a human must look", "blocked"},
+		{verifymodels.VerdictError, true, "error", "an infrastructure error stopped a mandatory layer; retry", "error"},
 		{"shipped", true, "unknown", "the verdict is not recognised; treat it as not passed", "shipped"},
 		{"", true, "unknown", "the verdict is not recognised; treat it as not passed", "blank"},
 	}
@@ -331,20 +332,20 @@ func TestRenderHTMLShowsJudgeFallbackWarningOnlyWhenFellBack(t *testing.T) {
 // T11 (R09, E01-E04): everything that is not a pass is listed, in layer order.
 func TestBuildReportPageViewListsEverythingThatNeedsAttention(t *testing.T) {
 	report := testutil.NewTestVerifyReport()
-	report.Verdict = models.VerdictBlocked
-	report.MandatoryLayers = []string{models.LayerL0, models.LayerL1, models.LayerL2, models.LayerL3, models.LayerL4}
-	delete(report.Layers, models.LayerL3)
-	layerOne := report.Layers[models.LayerL1]
+	report.Verdict = verifymodels.VerdictBlocked
+	report.MandatoryLayers = []string{verifymodels.LayerL0, verifymodels.LayerL1, verifymodels.LayerL2, verifymodels.LayerL3, verifymodels.LayerL4}
+	delete(report.Layers, verifymodels.LayerL3)
+	layerOne := report.Layers[verifymodels.LayerL1]
 	layerOne.Nodes = append(layerOne.Nodes,
-		models.NodeResult{ID: "weirdnode", Kind: "llm", Status: "weird"},
-		models.NodeResult{ID: "badnode", Kind: "llm", Status: models.CheckStatusFail, Failures: []models.CheckFailure{{Assertion: "schema", Message: "bad shape"}}},
+		verifymodels.NodeResult{ID: "weirdnode", Kind: "llm", Status: "weird"},
+		verifymodels.NodeResult{ID: "badnode", Kind: "llm", Status: sharedmodels.CheckStatusFail, Failures: []sharedmodels.CheckFailure{{Assertion: "schema", Message: "bad shape"}}},
 	)
-	layerOne.Nodes[0].Status = models.CheckStatusUnknown
-	report.Layers[models.LayerL1] = layerOne
-	report.Layers[models.LayerL2] = models.LayerResult{Status: models.CheckStatusFail, Edges: []models.EdgeResult{{From: "draft", To: "publish", Status: models.CheckStatusErrorInfra}}}
-	layerFour := report.Layers[models.LayerL4]
-	layerFour.Criteria = append(layerFour.Criteria, models.CriterionResult{ID: "SC9", Status: models.CheckStatusUnknown})
-	report.Layers[models.LayerL4] = layerFour
+	layerOne.Nodes[0].Status = sharedmodels.CheckStatusUnknown
+	report.Layers[verifymodels.LayerL1] = layerOne
+	report.Layers[verifymodels.LayerL2] = verifymodels.LayerResult{Status: sharedmodels.CheckStatusFail, Edges: []verifymodels.EdgeResult{{From: "draft", To: "publish", Status: sharedmodels.CheckStatusErrorInfra}}}
+	layerFour := report.Layers[verifymodels.LayerL4]
+	layerFour.Criteria = append(layerFour.Criteria, verifymodels.CriterionResult{ID: "SC9", Status: sharedmodels.CheckStatusUnknown})
+	report.Layers[verifymodels.LayerL4] = layerFour
 
 	view := buildReportPageView(report)
 
@@ -392,7 +393,7 @@ func reportRenderAssertAttentionOrder(t *testing.T, view reportPageView) {
 
 // T11 (R09, E01) part 2: the verdict item and the all-clear sentence.
 func TestBuildReportPageViewAttentionForVerdictsWithoutItems(t *testing.T) {
-	blocked := buildReportPageView(reportRenderMinimalReport(models.VerdictBlocked))
+	blocked := buildReportPageView(reportRenderMinimalReport(verifymodels.VerdictBlocked))
 	if len(blocked.Attention) != 1 || !strings.HasPrefix(blocked.Attention[0].Subject, "Verdict blocked") && !strings.HasPrefix(blocked.Attention[0].Message, "Verdict blocked") {
 		t.Errorf("a blocked report with no items must hold the one verdict item, got %+v", blocked.Attention)
 	}
@@ -404,7 +405,7 @@ func TestBuildReportPageViewAttentionForVerdictsWithoutItems(t *testing.T) {
 	if !strings.Contains(page, "Nothing needs attention.") {
 		t.Errorf("a passing page must say Nothing needs attention.")
 	}
-	blockedPage := reportRenderPage(t, reportRenderMinimalReport(models.VerdictBlocked))
+	blockedPage := reportRenderPage(t, reportRenderMinimalReport(verifymodels.VerdictBlocked))
 	if strings.Contains(blockedPage, "Nothing needs attention.") {
 		t.Errorf("a blocked page must never say Nothing needs attention.")
 	}
@@ -413,10 +414,10 @@ func TestBuildReportPageViewAttentionForVerdictsWithoutItems(t *testing.T) {
 // T11 (R09) part 3: simulation failures are listed.
 func TestBuildReportPageViewListsSimulationFailures(t *testing.T) {
 	report := testutil.NewTestVerifyReport()
-	layerThree := report.Layers[models.LayerL3]
-	layerThree.Status = models.CheckStatusFail
-	layerThree.Simulation.Failures = []models.CheckFailure{{Assertion: "no_duplicate_effects", Message: "2 duplicates"}}
-	report.Layers[models.LayerL3] = layerThree
+	layerThree := report.Layers[verifymodels.LayerL3]
+	layerThree.Status = sharedmodels.CheckStatusFail
+	layerThree.Simulation.Failures = []sharedmodels.CheckFailure{{Assertion: "no_duplicate_effects", Message: "2 duplicates"}}
+	report.Layers[verifymodels.LayerL3] = layerThree
 
 	view := buildReportPageView(report)
 
@@ -427,7 +428,7 @@ func TestBuildReportPageViewListsSimulationFailures(t *testing.T) {
 
 // T12 (R10, E01, E02): six ladder rows in order, with the summaries of the spec.
 func TestBuildReportPageViewAlwaysHasSixLadderRows(t *testing.T) {
-	empty := buildReportPageView(reportRenderMinimalReport(models.VerdictBlocked))
+	empty := buildReportPageView(reportRenderMinimalReport(verifymodels.VerdictBlocked))
 	wantIDs := []string{"L0", "L1", "L2", "L3", "L4", "L5"}
 	if len(empty.Ladder) != 6 {
 		t.Fatalf("ladder rows = %d, want 6", len(empty.Ladder))
@@ -439,7 +440,7 @@ func TestBuildReportPageViewAlwaysHasSixLadderRows(t *testing.T) {
 	}
 
 	report := testutil.NewTestVerifyReport()
-	report.MandatoryLayers = append(report.MandatoryLayers, models.LayerL2)
+	report.MandatoryLayers = append(report.MandatoryLayers, verifymodels.LayerL2)
 	view := buildReportPageView(report)
 	if view.Ladder[2].Status.ClassName != "status-unknown" || view.Ladder[2].Mandatory != "yes" {
 		t.Errorf("a missing mandatory layer must be status-unknown: %+v", view.Ladder[2])
@@ -470,16 +471,16 @@ func reportRenderAssertSummaries(t *testing.T, view reportPageView) {
 // T13 (R11, E06, E13): sections with sorted metrics, failure text form and nil handling.
 func TestBuildReportPageViewBuildsLayerSections(t *testing.T) {
 	report := testutil.NewTestVerifyReport()
-	layerOne := report.Layers[models.LayerL1]
+	layerOne := report.Layers[verifymodels.LayerL1]
 	layerOne.Nodes[0].Metrics = map[string]string{"z": "1", "a": "2"}
-	layerOne.Nodes[1].Failures = []models.CheckFailure{
+	layerOne.Nodes[1].Failures = []sharedmodels.CheckFailure{
 		{Assertion: "kills", Message: "mutant lived", NodeID: "guard"},
 		{Assertion: "", Message: "only a message"},
 	}
-	report.Layers[models.LayerL1] = layerOne
-	report.Layers[models.LayerL2] = models.LayerResult{Status: models.CheckStatusPass, Edges: []models.EdgeResult{{From: "draft", To: "publish", Status: models.CheckStatusPass}}}
-	layerFive := models.LayerResult{Status: models.CheckStatusPass, Notes: []string{"first", "second"}}
-	report.Layers[models.LayerL5] = layerFive
+	report.Layers[verifymodels.LayerL1] = layerOne
+	report.Layers[verifymodels.LayerL2] = verifymodels.LayerResult{Status: sharedmodels.CheckStatusPass, Edges: []verifymodels.EdgeResult{{From: "draft", To: "publish", Status: sharedmodels.CheckStatusPass}}}
+	layerFive := verifymodels.LayerResult{Status: sharedmodels.CheckStatusPass, Notes: []string{"first", "second"}}
+	report.Layers[verifymodels.LayerL5] = layerFive
 
 	view := buildReportPageView(report)
 
@@ -519,11 +520,11 @@ func TestBuildReportPageViewBuildsLayerSections(t *testing.T) {
 
 // T13 (R11, E06) part 2 (E-A07, E-A08, E-A09): nil simulation, nil and zero agreement, nil collections.
 func TestBuildReportPageViewHandlesMissingDetails(t *testing.T) {
-	report := reportRenderMinimalReport(models.VerdictPass)
-	report.Layers = map[string]models.LayerResult{
-		models.LayerL3: {Status: models.CheckStatusPass, Notes: []string{"only a note"}},
-		models.LayerL4: {Status: models.CheckStatusPass, Notes: []string{"note"}},
-		models.LayerL1: {Status: models.CheckStatusPass, Nodes: []models.NodeResult{{ID: "n", Kind: "llm", Status: models.CheckStatusPass}}},
+	report := reportRenderMinimalReport(verifymodels.VerdictPass)
+	report.Layers = map[string]verifymodels.LayerResult{
+		verifymodels.LayerL3: {Status: sharedmodels.CheckStatusPass, Notes: []string{"only a note"}},
+		verifymodels.LayerL4: {Status: sharedmodels.CheckStatusPass, Notes: []string{"note"}},
+		verifymodels.LayerL1: {Status: sharedmodels.CheckStatusPass, Nodes: []verifymodels.NodeResult{{ID: "n", Kind: "llm", Status: sharedmodels.CheckStatusPass}}},
 	}
 
 	view := buildReportPageView(report)
@@ -545,23 +546,23 @@ func TestBuildReportPageViewHandlesMissingDetails(t *testing.T) {
 // T14 (R12, E03, E04): every status has a symbol and a word, and the symbol is hidden from screen readers.
 func TestStatusViewGivesASymbolAndWordForEveryStatus(t *testing.T) {
 	cases := []struct {
-		status    models.CheckStatus
+		status    sharedmodels.CheckStatus
 		symbol    string
 		word      string
 		className string
 	}{
-		{models.CheckStatusPass, "✔", "pass", "status-pass"},
-		{models.CheckStatusWarn, "⚠", "warn", "status-warn"},
-		{models.CheckStatusFail, "✖", "fail", "status-fail"},
-		{models.CheckStatusErrorInfra, "⛔", "infra error", "status-error"},
-		{models.CheckStatusUnknown, "?", "unknown", "status-unknown"},
+		{sharedmodels.CheckStatusPass, "✔", "pass", "status-pass"},
+		{sharedmodels.CheckStatusWarn, "⚠", "warn", "status-warn"},
+		{sharedmodels.CheckStatusFail, "✖", "fail", "status-fail"},
+		{sharedmodels.CheckStatusErrorInfra, "⛔", "infra error", "status-error"},
+		{sharedmodels.CheckStatusUnknown, "?", "unknown", "status-unknown"},
 		{"weird", "?", "unknown", "status-unknown"},
-		{models.CheckStatusSkipped, "–", "skipped", "status-skipped"},
+		{sharedmodels.CheckStatusSkipped, "–", "skipped", "status-skipped"},
 	}
 	for _, testCase := range cases {
 		t.Run(string(testCase.status), func(t *testing.T) {
-			report := reportRenderMinimalReport(models.VerdictPass)
-			report.Layers = map[string]models.LayerResult{models.LayerL1: {Status: models.CheckStatusPass, Nodes: []models.NodeResult{{ID: "n", Kind: "llm", Status: testCase.status}}}}
+			report := reportRenderMinimalReport(verifymodels.VerdictPass)
+			report.Layers = map[string]verifymodels.LayerResult{verifymodels.LayerL1: {Status: sharedmodels.CheckStatusPass, Nodes: []verifymodels.NodeResult{{ID: "n", Kind: "llm", Status: testCase.status}}}}
 
 			section, _ := reportRenderFindSection(buildReportPageView(report), "L1")
 
@@ -607,7 +608,7 @@ func TestRenderReportFileWritesTheLatestReportNextToTheReports(t *testing.T) {
 	if err != nil {
 		t.Fatalf("RenderReportFile returned an error: %v", err)
 	}
-	if result.OutputPath != reportRenderLatestPagePath || result.DisplayPath != filepath.Join(fixture.forgeStore.RootDirectory(), reportRenderLatestPagePath) || result.Verdict != models.VerdictPassWithWarnings {
+	if result.OutputPath != reportRenderLatestPagePath || result.DisplayPath != filepath.Join(fixture.forgeStore.RootDirectory(), reportRenderLatestPagePath) || result.Verdict != verifymodels.VerdictPassWithWarnings {
 		t.Errorf("result = %+v", result)
 	}
 	page, err := fixture.forgeStore.ReadFile(reportRenderLatestPagePath)
@@ -618,7 +619,7 @@ func TestRenderReportFileWritesTheLatestReportNextToTheReports(t *testing.T) {
 		t.Errorf("wrong repository calls: latest=%d find=%v", fixture.forgeRepository.latestCalls, fixture.projectRepository.findPaths)
 	}
 	logText := fixture.logOutput.String()
-	if !strings.Contains(logText, reportRenderLatestPagePath) || !strings.Contains(logText, models.VerdictPassWithWarnings) {
+	if !strings.Contains(logText, reportRenderLatestPagePath) || !strings.Contains(logText, verifymodels.VerdictPassWithWarnings) {
 		t.Errorf("the info line must hold the path and verdict, got %q", logText)
 	}
 }
@@ -852,8 +853,8 @@ func TestRenderReportFileReturnsSavingErrorWhenWriteFails(t *testing.T) {
 // T29 (R10, E-A05, E-A06): unknown layer ids, and mandatory ids outside L0-L5, never break the ladder.
 func TestBuildReportPageViewIgnoresLayerIdsOutsideTheLadder(t *testing.T) {
 	report := testutil.NewTestVerifyReport()
-	report.Layers["L9"] = models.LayerResult{Status: models.CheckStatusFail}
-	report.Layers["l1"] = models.LayerResult{Status: models.CheckStatusFail}
+	report.Layers["L9"] = verifymodels.LayerResult{Status: sharedmodels.CheckStatusFail}
+	report.Layers["l1"] = verifymodels.LayerResult{Status: sharedmodels.CheckStatusFail}
 	report.MandatoryLayers = append(report.MandatoryLayers, "L9", "", "L1")
 
 	view := buildReportPageView(report)
@@ -879,9 +880,9 @@ func TestBuildReportPageViewFormatsAgreementWithTwoDecimals(t *testing.T) {
 		want  string
 	}{{0.875, "0.88"}, {0, "0.00"}, {1, "1.00"}}
 	for _, testCase := range cases {
-		report := reportRenderMinimalReport(models.VerdictPass)
+		report := reportRenderMinimalReport(verifymodels.VerdictPass)
 		agreement := testCase.value
-		report.Layers = map[string]models.LayerResult{models.LayerL4: {Status: models.CheckStatusPass, JudgeHumanAgreement: &agreement}}
+		report.Layers = map[string]verifymodels.LayerResult{verifymodels.LayerL4: {Status: sharedmodels.CheckStatusPass, JudgeHumanAgreement: &agreement}}
 
 		section, found := reportRenderFindSection(buildReportPageView(report), "L4")
 
@@ -894,10 +895,10 @@ func TestBuildReportPageViewFormatsAgreementWithTwoDecimals(t *testing.T) {
 // T31 (R05, E-B03): DEL, C1 and carriage return are control characters too; newline and tab stay.
 func TestBuildReportPageViewStripsEveryControlCharacter(t *testing.T) {
 	report := testutil.NewTestVerifyReport()
-	layerOne := report.Layers[models.LayerL1]
-	layerOne.Nodes[0].Failures = []models.CheckFailure{{Assertion: "a", Message: "x\x7fy\u0085z\rw\nline\ttab"}}
-	layerOne.Nodes[0].Status = models.CheckStatusFail
-	report.Layers[models.LayerL1] = layerOne
+	layerOne := report.Layers[verifymodels.LayerL1]
+	layerOne.Nodes[0].Failures = []sharedmodels.CheckFailure{{Assertion: "a", Message: "x\x7fy\u0085z\rw\nline\ttab"}}
+	layerOne.Nodes[0].Status = sharedmodels.CheckStatusFail
+	report.Layers[verifymodels.LayerL1] = layerOne
 
 	section, _ := reportRenderFindSection(buildReportPageView(report), "L1")
 
@@ -913,17 +914,17 @@ func TestRenderHTMLRedactsEveryReportField(t *testing.T) {
 	fixture := newReportRenderFixture()
 	service := NewReportRenderService(fixture.forgeRepository, fixture.projectRepository, fixture.forgeStore, fixture.projectStore, scanner, slog.New(slog.NewTextHandler(fixture.logOutput, nil)))
 	agreement := 0.5
-	report := &models.VerifyReport{
-		SchemaVersion: 1, Workflow: "w" + secret, SpecHash: "h" + secret, Verdict: models.VerdictFail, CreatedAt: testutil.FixedTime,
-		MandatoryLayers: []string{models.LayerL1},
-		Layers: map[string]models.LayerResult{
-			models.LayerL1: {Status: models.CheckStatusFail, Nodes: []models.NodeResult{{
-				ID: "i" + secret, Kind: "k" + secret, Status: models.CheckStatusFail, Metrics: map[string]string{"n" + secret: "v" + secret},
-				Failures: []models.CheckFailure{{Assertion: "a" + secret, Message: "m\x1b" + secret, NodeID: "d" + secret}},
+	report := &verifymodels.VerifyReport{
+		SchemaVersion: 1, Workflow: "w" + secret, SpecHash: "h" + secret, Verdict: verifymodels.VerdictFail, CreatedAt: testutil.FixedTime,
+		MandatoryLayers: []string{verifymodels.LayerL1},
+		Layers: map[string]verifymodels.LayerResult{
+			verifymodels.LayerL1: {Status: sharedmodels.CheckStatusFail, Nodes: []verifymodels.NodeResult{{
+				ID: "i" + secret, Kind: "k" + secret, Status: sharedmodels.CheckStatusFail, Metrics: map[string]string{"n" + secret: "v" + secret},
+				Failures: []sharedmodels.CheckFailure{{Assertion: "a" + secret, Message: "m\x1b" + secret, NodeID: "d" + secret}},
 			}}},
-			models.LayerL2: {Status: models.CheckStatusFail, Edges: []models.EdgeResult{{From: "f" + secret, To: "t" + secret, Status: models.CheckStatusFail}}},
-			models.LayerL3: {Status: models.CheckStatusFail, Simulation: &models.SimulationResult{RunID: "r" + secret, Window: "w" + secret, Ledger: map[string]string{"l" + secret: "x" + secret}}},
-			models.LayerL4: {Status: models.CheckStatusFail, Criteria: []models.CriterionResult{{ID: "c" + secret, Status: models.CheckStatusFail, Note: "n" + secret}}, Notes: []string{"o" + secret}, JudgeHumanAgreement: &agreement},
+			verifymodels.LayerL2: {Status: sharedmodels.CheckStatusFail, Edges: []verifymodels.EdgeResult{{From: "f" + secret, To: "t" + secret, Status: sharedmodels.CheckStatusFail}}},
+			verifymodels.LayerL3: {Status: sharedmodels.CheckStatusFail, Simulation: &verifymodels.SimulationResult{RunID: "r" + secret, Window: "w" + secret, Ledger: map[string]string{"l" + secret: "x" + secret}}},
+			verifymodels.LayerL4: {Status: sharedmodels.CheckStatusFail, Criteria: []verifymodels.CriterionResult{{ID: "c" + secret, Status: sharedmodels.CheckStatusFail, Note: "n" + secret}}, Notes: []string{"o" + secret}, JudgeHumanAgreement: &agreement},
 		},
 	}
 
@@ -968,8 +969,8 @@ func TestRenderReportFileRedactsTheVerdict(t *testing.T) {
 
 // T34 (R14, E-A11): a large cost keeps two decimals.
 func TestBuildReportPageViewFormatsLargeCosts(t *testing.T) {
-	report := reportRenderMinimalReport(models.VerdictPass)
-	report.Cost = models.ReportCost{BuildUSD: 1234567.891, ProjectedRunUSDMonth: 0.004}
+	report := reportRenderMinimalReport(verifymodels.VerdictPass)
+	report.Cost = verifymodels.ReportCost{BuildUSD: 1234567.891, ProjectedRunUSDMonth: 0.004}
 
 	view := buildReportPageView(report)
 
@@ -980,7 +981,7 @@ func TestBuildReportPageViewFormatsLargeCosts(t *testing.T) {
 
 // T35 (R06, E-C03): a zero created_at gives year 0001 in the header and still renders.
 func TestBuildReportPageViewShowsAZeroCreatedAtInUTC(t *testing.T) {
-	report := reportRenderMinimalReport(models.VerdictPass)
+	report := reportRenderMinimalReport(verifymodels.VerdictPass)
 	report.CreatedAt = time.Time{}
 
 	view := buildReportPageView(report)
@@ -1009,8 +1010,8 @@ func TestRenderReportFilePageNameUsesUTC(t *testing.T) {
 
 // A failing layer with no failure and no note says "no message recorded", never a pass-like text.
 func TestBuildReportPageViewFailingItemWithoutMessageSaysNoMessageRecorded(t *testing.T) {
-	report := reportRenderMinimalReport(models.VerdictBlocked)
-	report.Layers = map[string]models.LayerResult{models.LayerL2: {Status: models.CheckStatusFail}}
+	report := reportRenderMinimalReport(verifymodels.VerdictBlocked)
+	report.Layers = map[string]verifymodels.LayerResult{verifymodels.LayerL2: {Status: sharedmodels.CheckStatusFail}}
 
 	item, found := reportRenderFindAttention(buildReportPageView(report), "L2")
 

@@ -20,7 +20,8 @@ import (
 	"harness_cli/internal/apperrors/designerrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/assets"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/services/shared"
 	"harness_cli/internal/testutil"
 )
@@ -43,7 +44,7 @@ const specReviewSessionIdentifier = "sess-7f3a9c"
 // specReviewFakeSpecService answers GetSpec and SpecHash from fixed values and counts the calls.
 type specReviewFakeSpecService struct {
 	SpecService
-	spec      *models.WorkflowSpec
+	spec      *designmodels.WorkflowSpec
 	getError  error
 	hashError error
 	paths     []string
@@ -52,12 +53,12 @@ type specReviewFakeSpecService struct {
 	sessionIdentifier string
 }
 
-func (fake *specReviewFakeSpecService) GetSpec(path string) (*models.WorkflowSpec, error) {
+func (fake *specReviewFakeSpecService) GetSpec(path string) (*designmodels.WorkflowSpec, error) {
 	fake.paths = append(fake.paths, path)
 	return fake.spec, fake.getError
 }
 
-func (fake *specReviewFakeSpecService) SpecHash(spec *models.WorkflowSpec) (string, error) {
+func (fake *specReviewFakeSpecService) SpecHash(spec *designmodels.WorkflowSpec) (string, error) {
 	fake.hashCalls++
 	if fake.hashError != nil {
 		return "", fake.hashError
@@ -68,12 +69,12 @@ func (fake *specReviewFakeSpecService) SpecHash(spec *models.WorkflowSpec) (stri
 // specReviewFakeProfileService answers GetProfile from a fixed profile and counts the calls.
 type specReviewFakeProfileService struct {
 	shared.ProfileService
-	profile *models.AgentProfile
+	profile *sharedmodels.AgentProfile
 	err     error
 	names   []string
 }
 
-func (fake *specReviewFakeProfileService) GetProfile(name string) (*models.AgentProfile, error) {
+func (fake *specReviewFakeProfileService) GetProfile(name string) (*sharedmodels.AgentProfile, error) {
 	fake.names = append(fake.names, name)
 	return fake.profile, fake.err
 }
@@ -121,12 +122,12 @@ func (specReviewTypedJudgeError) Error() string { return "codex is missing and t
 func (specReviewTypedJudgeError) ExitCode() int { return 9 }
 
 // specReviewTestSpec is a three-node spec. Nothing in it mentions a session.
-func specReviewTestSpec() *models.WorkflowSpec {
-	return &models.WorkflowSpec{
+func specReviewTestSpec() *designmodels.WorkflowSpec {
+	return &designmodels.WorkflowSpec{
 		Version: 1,
 		ID:      "job-search",
 		Intent:  "Find jobs. " + specReviewInjectionText,
-		Nodes: []models.SpecNode{
+		Nodes: []designmodels.SpecNode{
 			{ID: "trigger", Kind: "trigger"},
 			{ID: "fetch", Kind: "tool", Prompt: "NODEPROMPTTEXT"},
 			{ID: "send", Kind: "tool"},
@@ -136,7 +137,7 @@ func specReviewTestSpec() *models.WorkflowSpec {
 }
 
 // specReviewTestProfile is the spec_reviewer profile the fake profile service returns.
-func specReviewTestProfile() *models.AgentProfile {
+func specReviewTestProfile() *sharedmodels.AgentProfile {
 	profile := testutil.TestAgentProfile("spec_reviewer", "read_only", []string{"Read"}, nil, nil)
 	profile.Model = "claude-sonnet-5-5"
 	return &profile
@@ -160,7 +161,7 @@ func newSpecReviewServiceWith(specService SpecService, profileService shared.Pro
 }
 
 // newSpecReviewTestService builds the service with a fake spec service holding spec and a fake profile service.
-func newSpecReviewTestService(spec *models.WorkflowSpec, judge adapters.JudgeAdapter, logger *slog.Logger) SpecReviewService {
+func newSpecReviewTestService(spec *designmodels.WorkflowSpec, judge adapters.JudgeAdapter, logger *slog.Logger) SpecReviewService {
 	specService := &specReviewFakeSpecService{spec: spec, sessionIdentifier: specReviewSessionIdentifier}
 	profileService := &specReviewFakeProfileService{profile: specReviewTestProfile()}
 	return newSpecReviewServiceWith(specService, profileService, judge, logger, testutil.FixedClock())
@@ -319,7 +320,7 @@ func TestSpecReviewMaterialsHoldExactlyTheSpecFields(t *testing.T) {
 	if err := json.Unmarshal(fields["node_ids"], &nodeIdentifiers); err != nil || strings.Join(nodeIdentifiers, ",") != "trigger,fetch,send" {
 		t.Errorf("expected node ids in spec order, got %v (%v)", nodeIdentifiers, err)
 	}
-	var decodedSpec models.WorkflowSpec
+	var decodedSpec designmodels.WorkflowSpec
 	if err := json.Unmarshal(fields["spec"], &decodedSpec); err != nil || decodedSpec.ID != "job-search" || len(decodedSpec.Nodes) != 3 {
 		t.Errorf("expected the spec to decode back, got %+v (%v)", decodedSpec, err)
 	}
@@ -757,7 +758,7 @@ func TestSpecReviewMaterialsKeepKeyOrderAndDoNotEscapeText(t *testing.T) {
 	}
 
 	emptyJudge := specReviewEmptyJudge()
-	emptyService := newSpecReviewTestService(&models.WorkflowSpec{Version: 1, ID: "empty"}, emptyJudge, nil)
+	emptyService := newSpecReviewTestService(&designmodels.WorkflowSpec{Version: 1, ID: "empty"}, emptyJudge, nil)
 	if _, err := emptyService.ReviewSpec(context.Background(), specReviewTestSpecPath); err != nil {
 		t.Fatalf("expected no error, got %v", err)
 	}

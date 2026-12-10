@@ -12,7 +12,9 @@ import (
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/assets"
 	"harness_cli/internal/logger"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/models/sharedmodels"
+	"harness_cli/internal/models/verifymodels"
 	"harness_cli/internal/repositories/designrepositories"
 	"harness_cli/internal/services/design"
 	"harness_cli/internal/storage"
@@ -97,7 +99,7 @@ func edgeServiceSpecYAML(edgePairs ...string) string {
 type fakeEdgeTestFileRunner struct {
 	Version           string
 	VersionError      error
-	ResultsByPath     map[string]models.NodeResult
+	ResultsByPath     map[string]verifymodels.NodeResult
 	ErrorsByPath      map[string]error
 	OnCheckVersion    func()
 	OnRunTestFile     func(testFilePath string)
@@ -118,18 +120,18 @@ func (runner *fakeEdgeTestFileRunner) CheckVersion(ctx context.Context) (string,
 }
 
 // RunTestFile records the path and returns the scripted result, or a passing result.
-func (runner *fakeEdgeTestFileRunner) RunTestFile(ctx context.Context, testFilePath string) (models.NodeResult, error) {
+func (runner *fakeEdgeTestFileRunner) RunTestFile(ctx context.Context, testFilePath string) (verifymodels.NodeResult, error) {
 	runner.RunPaths = append(runner.RunPaths, testFilePath)
 	if runner.OnRunTestFile != nil {
 		runner.OnRunTestFile(testFilePath)
 	}
 	if runError, found := runner.ErrorsByPath[testFilePath]; found {
-		return models.NodeResult{}, runError
+		return verifymodels.NodeResult{}, runError
 	}
 	if result, found := runner.ResultsByPath[testFilePath]; found {
 		return result, nil
 	}
-	return models.NodeResult{Status: models.CheckStatusPass}, nil
+	return verifymodels.NodeResult{Status: sharedmodels.CheckStatusPass}, nil
 }
 
 // edgeWriteFailingFileStore is a memory store whose WriteFile fails for one chosen path (and calls a hook first).
@@ -168,7 +170,7 @@ func newEdgeServiceForTest(t *testing.T, specText string, runner EdgeTestFileRun
 }
 
 // edgeRunWithDefaults runs the edge tests of the spec text with default settings on a fresh project store.
-func edgeRunWithDefaults(t *testing.T, specText string, runner *fakeEdgeTestFileRunner) (models.LayerResult, *storage.MemoryFileStore, error) {
+func edgeRunWithDefaults(t *testing.T, specText string, runner *fakeEdgeTestFileRunner) (verifymodels.LayerResult, *storage.MemoryFileStore, error) {
 	t.Helper()
 
 	projectStore := storage.NewMemoryFileStore()
@@ -178,7 +180,7 @@ func edgeRunWithDefaults(t *testing.T, specText string, runner *fakeEdgeTestFile
 }
 
 // edgeAssertStatuses checks the From/To/Status of every edge result, in order.
-func edgeAssertStatuses(t *testing.T, edges []models.EdgeResult, expected []models.EdgeResult) {
+func edgeAssertStatuses(t *testing.T, edges []verifymodels.EdgeResult, expected []verifymodels.EdgeResult) {
 	t.Helper()
 
 	if len(edges) != len(expected) {
@@ -207,7 +209,7 @@ func edgeAssertNoFiles(t *testing.T, projectStore storage.FileStore) {
 }
 
 // edgeHasNote says whether the layer holds exactly that note.
-func edgeHasNote(layer models.LayerResult, note string) bool {
+func edgeHasNote(layer verifymodels.LayerResult, note string) bool {
 	for _, layerNote := range layer.Notes {
 		if layerNote == note {
 			return true
@@ -263,7 +265,7 @@ func TestRunEdgeTestsReturnsUnknownForASpecWithNoEdges(t *testing.T) {
 	if err != nil {
 		t.Fatalf("expected no error, got %v", err)
 	}
-	if layer.Status != models.CheckStatusUnknown || len(layer.Notes) != 1 || layer.Notes[0] != "spec has no edges" || len(layer.Edges) != 0 {
+	if layer.Status != sharedmodels.CheckStatusUnknown || len(layer.Notes) != 1 || layer.Notes[0] != "spec has no edges" || len(layer.Edges) != 0 {
 		t.Errorf("expected unknown with the note %q, got %+v", "spec has no edges", layer)
 	}
 	if runner.CheckVersionCalls != 0 || len(runner.RunPaths) != 0 {
@@ -306,15 +308,15 @@ func TestRunEdgeTestsReadsTheSpecFromTheConfiguredPath(t *testing.T) {
 	if err != nil {
 		t.Fatalf("expected no error, got %v", err)
 	}
-	edgeAssertStatuses(t, layer.Edges, []models.EdgeResult{{From: "draft", To: "publish", Status: models.CheckStatusPass}})
+	edgeAssertStatuses(t, layer.Edges, []verifymodels.EdgeResult{{From: "draft", To: "publish", Status: sharedmodels.CheckStatusPass}})
 }
 
 // T09 (R02, R14, E02, E19, E35): three data edges and one duplicate give three files and three runs in spec order,
 // the run statuses are copied, and a run failure without a node id gets the consumer's id.
 func TestRunEdgeTestsWritesAndRunsOneTestPerDataEdgeInSpecOrder(t *testing.T) {
 	runner := newEdgeFakeRunner()
-	runner.ResultsByPath = map[string]models.NodeResult{
-		edgeDraftToPublishPath: {ID: "publish", Status: models.CheckStatusFail, Failures: []models.CheckFailure{{Assertion: "sample", Message: "producer draft failed on sample 1: boom"}}},
+	runner.ResultsByPath = map[string]verifymodels.NodeResult{
+		edgeDraftToPublishPath: {ID: "publish", Status: sharedmodels.CheckStatusFail, Failures: []sharedmodels.CheckFailure{{Assertion: "sample", Message: "producer draft failed on sample 1: boom"}}},
 	}
 	specText := edgeServiceSpecYAML("[next_post, draft]", "[draft, publish]", "[publish, record]", "[draft, publish]")
 
@@ -323,10 +325,10 @@ func TestRunEdgeTestsWritesAndRunsOneTestPerDataEdgeInSpecOrder(t *testing.T) {
 	if err != nil {
 		t.Fatalf("expected no error, got %v", err)
 	}
-	edgeAssertStatuses(t, layer.Edges, []models.EdgeResult{
-		{From: "next_post", To: "draft", Status: models.CheckStatusPass},
-		{From: "draft", To: "publish", Status: models.CheckStatusFail},
-		{From: "publish", To: "record", Status: models.CheckStatusPass},
+	edgeAssertStatuses(t, layer.Edges, []verifymodels.EdgeResult{
+		{From: "next_post", To: "draft", Status: sharedmodels.CheckStatusPass},
+		{From: "draft", To: "publish", Status: sharedmodels.CheckStatusFail},
+		{From: "publish", To: "record", Status: sharedmodels.CheckStatusPass},
 	})
 	expectedRunPaths := []string{edgeNextPostToDraftPath, edgeDraftToPublishPath, edgePublishToRecordPath}
 	if strings.Join(runner.RunPaths, ",") != strings.Join(expectedRunPaths, ",") {
@@ -357,9 +359,9 @@ func TestRunEdgeTestsKeepsReversedPairsAsDifferentEdges(t *testing.T) {
 	if err != nil {
 		t.Fatalf("expected no error, got %v", err)
 	}
-	edgeAssertStatuses(t, layer.Edges, []models.EdgeResult{
-		{From: "draft", To: "publish", Status: models.CheckStatusPass},
-		{From: "publish", To: "draft", Status: models.CheckStatusSkipped},
+	edgeAssertStatuses(t, layer.Edges, []verifymodels.EdgeResult{
+		{From: "draft", To: "publish", Status: sharedmodels.CheckStatusPass},
+		{From: "publish", To: "draft", Status: sharedmodels.CheckStatusSkipped},
 	})
 }
 
@@ -373,21 +375,21 @@ func TestRunEdgeTestsSkipsControlEdgesAndFailedCompatibility(t *testing.T) {
 	if err != nil {
 		t.Fatalf("expected no error, got %v", err)
 	}
-	edgeAssertStatuses(t, layer.Edges, []models.EdgeResult{
-		{From: "approve", To: "publish", Status: models.CheckStatusSkipped},
-		{From: "draft", To: "publish", Status: models.CheckStatusFail},
+	edgeAssertStatuses(t, layer.Edges, []verifymodels.EdgeResult{
+		{From: "approve", To: "publish", Status: sharedmodels.CheckStatusSkipped},
+		{From: "draft", To: "publish", Status: sharedmodels.CheckStatusFail},
 	})
 	if len(layer.Edges[0].Failures) != 0 {
 		t.Errorf("expected no failures on the control edge, got %v", layer.Edges[0].Failures)
 	}
-	expectedFailure := models.CheckFailure{Assertion: "schema compatibility", Message: `publish.text binds draft.out.title: field "title" is not in schema "Draft"`, NodeID: "publish"}
+	expectedFailure := sharedmodels.CheckFailure{Assertion: "schema compatibility", Message: `publish.text binds draft.out.title: field "title" is not in schema "Draft"`, NodeID: "publish"}
 	if len(layer.Edges[1].Failures) != 1 || layer.Edges[1].Failures[0] != expectedFailure {
 		t.Errorf("expected %v, got %v", expectedFailure, layer.Edges[1].Failures)
 	}
 	if !edgeHasNote(layer, edgeControlEdgeNote) {
 		t.Errorf("expected the note %q, got %v", edgeControlEdgeNote, layer.Notes)
 	}
-	if layer.Status != models.CheckStatusFail {
+	if layer.Status != sharedmodels.CheckStatusFail {
 		t.Errorf("expected the layer to fail, got %q", layer.Status)
 	}
 	if len(runner.RunPaths) != 0 {
@@ -407,7 +409,7 @@ func TestRunEdgeTestsGivesUnknownWhenEveryEdgeIsAControlEdge(t *testing.T) {
 	if err != nil {
 		t.Fatalf("expected no error, got %v", err)
 	}
-	if layer.Status != models.CheckStatusUnknown {
+	if layer.Status != sharedmodels.CheckStatusUnknown {
 		t.Errorf("expected unknown, got %q", layer.Status)
 	}
 	if !edgeHasNote(layer, edgeControlEdgeNote) || !edgeHasNote(layer, "tested 0 data edges") {
@@ -434,12 +436,12 @@ func TestRunEdgeTestsWritesNoHarnessWhenEveryEdgeFailsCompatibility(t *testing.T
 	if err != nil {
 		t.Fatalf("expected no error, got %v", err)
 	}
-	edgeAssertStatuses(t, layer.Edges, []models.EdgeResult{
-		{From: "draft", To: "publish", Status: models.CheckStatusFail},
-		{From: "draft", To: "draft", Status: models.CheckStatusFail},
-		{From: "draft", To: "ghost", Status: models.CheckStatusFail},
+	edgeAssertStatuses(t, layer.Edges, []verifymodels.EdgeResult{
+		{From: "draft", To: "publish", Status: sharedmodels.CheckStatusFail},
+		{From: "draft", To: "draft", Status: sharedmodels.CheckStatusFail},
+		{From: "draft", To: "ghost", Status: sharedmodels.CheckStatusFail},
 	})
-	if layer.Status != models.CheckStatusFail || runner.CheckVersionCalls != 0 {
+	if layer.Status != sharedmodels.CheckStatusFail || runner.CheckVersionCalls != 0 {
 		t.Errorf("expected a failed layer and no CheckVersion call, got %q and %d", layer.Status, runner.CheckVersionCalls)
 	}
 	edgeAssertNoFiles(t, projectStore)
@@ -455,15 +457,15 @@ func TestRunEdgeTestsMarksEdgesErrorInfraWhenNodeIsMissing(t *testing.T) {
 	if err != nil {
 		t.Fatalf("expected no error, got %v", err)
 	}
-	edgeAssertStatuses(t, layer.Edges, []models.EdgeResult{
-		{From: "next_post", To: "draft", Status: models.CheckStatusErrorInfra},
-		{From: "draft", To: "publish", Status: models.CheckStatusErrorInfra},
+	edgeAssertStatuses(t, layer.Edges, []verifymodels.EdgeResult{
+		{From: "next_post", To: "draft", Status: sharedmodels.CheckStatusErrorInfra},
+		{From: "draft", To: "publish", Status: sharedmodels.CheckStatusErrorInfra},
 	})
-	expectedFailure := models.CheckFailure{Assertion: edgeInfraAssertion, Message: "node is not available: node: executable file not found", NodeID: "draft"}
+	expectedFailure := sharedmodels.CheckFailure{Assertion: edgeInfraAssertion, Message: "node is not available: node: executable file not found", NodeID: "draft"}
 	if len(layer.Edges[0].Failures) != 1 || layer.Edges[0].Failures[0] != expectedFailure {
 		t.Errorf("expected %v, got %v", expectedFailure, layer.Edges[0].Failures)
 	}
-	if layer.Status != models.CheckStatusErrorInfra {
+	if layer.Status != sharedmodels.CheckStatusErrorInfra {
 		t.Errorf("expected the layer error_infra, got %q", layer.Status)
 	}
 	if runner.CheckVersionCalls != 1 || len(runner.RunPaths) != 0 {
@@ -486,7 +488,7 @@ func TestRunEdgeTestsReportsErrorInfraWhenTheHarnessCannotBeWritten(t *testing.T
 	}
 	expectedMessage := "cannot write the edge harness: " + testutil.ErrDiskFull.Error()
 	for _, edge := range layer.Edges {
-		if edge.Status != models.CheckStatusErrorInfra || len(edge.Failures) != 1 || edge.Failures[0].Message != expectedMessage {
+		if edge.Status != sharedmodels.CheckStatusErrorInfra || len(edge.Failures) != 1 || edge.Failures[0].Message != expectedMessage {
 			t.Errorf("expected error_infra with %q, got %+v", expectedMessage, edge)
 		}
 	}
@@ -506,10 +508,10 @@ func TestRunEdgeTestsReportsErrorInfraWhenOneEdgeFileCannotBeWritten(t *testing.
 	if err != nil {
 		t.Fatalf("expected no error, got %v", err)
 	}
-	edgeAssertStatuses(t, layer.Edges, []models.EdgeResult{
-		{From: "next_post", To: "draft", Status: models.CheckStatusPass},
-		{From: "draft", To: "publish", Status: models.CheckStatusErrorInfra},
-		{From: "publish", To: "record", Status: models.CheckStatusPass},
+	edgeAssertStatuses(t, layer.Edges, []verifymodels.EdgeResult{
+		{From: "next_post", To: "draft", Status: sharedmodels.CheckStatusPass},
+		{From: "draft", To: "publish", Status: sharedmodels.CheckStatusErrorInfra},
+		{From: "publish", To: "record", Status: sharedmodels.CheckStatusPass},
 	})
 	expectedMessage := "cannot write " + edgeDraftToPublishPath + ": " + testutil.ErrDiskFull.Error()
 	if len(layer.Edges[1].Failures) != 1 || layer.Edges[1].Failures[0].Message != expectedMessage || layer.Edges[1].Failures[0].NodeID != "publish" {
@@ -522,12 +524,12 @@ func TestRunEdgeTestsReportsErrorInfraWhenOneEdgeFileCannotBeWritten(t *testing.
 
 // edgeCaseJSONForTest is the shape of the edge case JSON inside a generated test file (§4.3).
 type edgeCaseJSONForTest struct {
-	SchemaVersion int                                `json:"schema_version"`
-	From          string                             `json:"from"`
-	To            string                             `json:"to"`
-	Samples       int                                `json:"samples"`
-	Nodes         map[string]edgeNodeJSONForTest     `json:"nodes"`
-	Schemas       map[string]models.JSONSchemaSubset `json:"schemas"`
+	SchemaVersion int                                      `json:"schema_version"`
+	From          string                                   `json:"from"`
+	To            string                                   `json:"to"`
+	Samples       int                                      `json:"samples"`
+	Nodes         map[string]edgeNodeJSONForTest           `json:"nodes"`
+	Schemas       map[string]designmodels.JSONSchemaSubset `json:"schemas"`
 }
 
 // edgeNodeJSONForTest is one node of the edge case JSON.
@@ -750,21 +752,21 @@ func TestRunEdgeTestsCombinesEdgeAndLayerStatuses(t *testing.T) {
 	testCases := []struct {
 		name                 string
 		specText             string
-		firstRunStatus       models.CheckStatus
-		secondRunStatus      models.CheckStatus
-		expectedEdgeStatuses []models.CheckStatus
-		expectedLayerStatus  models.CheckStatus
+		firstRunStatus       sharedmodels.CheckStatus
+		secondRunStatus      sharedmodels.CheckStatus
+		expectedEdgeStatuses []sharedmodels.CheckStatus
+		expectedLayerStatus  sharedmodels.CheckStatus
 	}{
-		{"pass and pass", passSpec, models.CheckStatusPass, models.CheckStatusPass, []models.CheckStatus{"pass", "pass"}, models.CheckStatusPass},
-		{"warn compatibility and pass run", warnSpec, models.CheckStatusPass, models.CheckStatusPass, []models.CheckStatus{"warn", "pass"}, models.CheckStatusWarn},
-		{"one failed run", passSpec, models.CheckStatusFail, models.CheckStatusPass, []models.CheckStatus{"fail", "pass"}, models.CheckStatusFail},
-		{"one infra run", passSpec, models.CheckStatusPass, models.CheckStatusErrorInfra, []models.CheckStatus{"pass", "error_infra"}, models.CheckStatusErrorInfra},
-		{"warn run", passSpec, models.CheckStatusWarn, models.CheckStatusPass, []models.CheckStatus{"warn", "pass"}, models.CheckStatusWarn},
+		{"pass and pass", passSpec, sharedmodels.CheckStatusPass, sharedmodels.CheckStatusPass, []sharedmodels.CheckStatus{"pass", "pass"}, sharedmodels.CheckStatusPass},
+		{"warn compatibility and pass run", warnSpec, sharedmodels.CheckStatusPass, sharedmodels.CheckStatusPass, []sharedmodels.CheckStatus{"warn", "pass"}, sharedmodels.CheckStatusWarn},
+		{"one failed run", passSpec, sharedmodels.CheckStatusFail, sharedmodels.CheckStatusPass, []sharedmodels.CheckStatus{"fail", "pass"}, sharedmodels.CheckStatusFail},
+		{"one infra run", passSpec, sharedmodels.CheckStatusPass, sharedmodels.CheckStatusErrorInfra, []sharedmodels.CheckStatus{"pass", "error_infra"}, sharedmodels.CheckStatusErrorInfra},
+		{"warn run", passSpec, sharedmodels.CheckStatusWarn, sharedmodels.CheckStatusPass, []sharedmodels.CheckStatus{"warn", "pass"}, sharedmodels.CheckStatusWarn},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
 			runner := newEdgeFakeRunner()
-			runner.ResultsByPath = map[string]models.NodeResult{
+			runner.ResultsByPath = map[string]verifymodels.NodeResult{
 				edgeDraftToPublishPath:  {Status: testCase.firstRunStatus},
 				edgePublishToRecordPath: {Status: testCase.secondRunStatus},
 			}
@@ -794,8 +796,8 @@ func TestRunEdgeTestsCombinesEdgeAndLayerStatuses(t *testing.T) {
 func TestRunEdgeTestsListsCompatibilityFailuresBeforeRunFailures(t *testing.T) {
 	warnSpec := strings.Replace(edgeServiceSpecYAML("[draft, publish]"), "in: { text: draft.out.text }", "in: { link: draft.out.link }", 1)
 	runner := newEdgeFakeRunner()
-	runner.ResultsByPath = map[string]models.NodeResult{
-		edgeDraftToPublishPath: {Status: models.CheckStatusFail, Failures: []models.CheckFailure{{Assertion: "sample 0", Message: "x"}, {Assertion: "sample 1", Message: "y", NodeID: "draft"}}},
+	runner.ResultsByPath = map[string]verifymodels.NodeResult{
+		edgeDraftToPublishPath: {Status: sharedmodels.CheckStatusFail, Failures: []sharedmodels.CheckFailure{{Assertion: "sample 0", Message: "x"}, {Assertion: "sample 1", Message: "y", NodeID: "draft"}}},
 	}
 
 	layer, _, err := edgeRunWithDefaults(t, warnSpec, runner)
@@ -807,7 +809,7 @@ func TestRunEdgeTestsListsCompatibilityFailuresBeforeRunFailures(t *testing.T) {
 	if len(failures) != 3 || failures[0].Assertion != "schema compatibility" || failures[1].Message != "x" || failures[1].NodeID != "publish" || failures[2].NodeID != "draft" {
 		t.Errorf("expected the warning, then both run failures with node ids set, got %+v", failures)
 	}
-	if layer.Edges[0].Status != models.CheckStatusFail {
+	if layer.Edges[0].Status != sharedmodels.CheckStatusFail {
 		t.Errorf("expected fail, got %q", layer.Edges[0].Status)
 	}
 }
@@ -816,10 +818,10 @@ func TestRunEdgeTestsListsCompatibilityFailuresBeforeRunFailures(t *testing.T) {
 // fail without failures is still fail, pass with failures keeps its failures.
 func TestRunEdgeTestsHandlesUnusualRunResults(t *testing.T) {
 	runner := newEdgeFakeRunner()
-	runner.ResultsByPath = map[string]models.NodeResult{
-		edgeNextPostToDraftPath: {Status: models.CheckStatusSkipped},
-		edgeDraftToPublishPath:  {Status: models.CheckStatusFail},
-		edgePublishToRecordPath: {Status: models.CheckStatusPass, Failures: []models.CheckFailure{{Assertion: "a", Message: "kept"}}},
+	runner.ResultsByPath = map[string]verifymodels.NodeResult{
+		edgeNextPostToDraftPath: {Status: sharedmodels.CheckStatusSkipped},
+		edgeDraftToPublishPath:  {Status: sharedmodels.CheckStatusFail},
+		edgePublishToRecordPath: {Status: sharedmodels.CheckStatusPass, Failures: []sharedmodels.CheckFailure{{Assertion: "a", Message: "kept"}}},
 	}
 
 	layer, _, err := edgeRunWithDefaults(t, edgeServiceSpecYAML("[next_post, draft]", "[draft, publish]", "[publish, record]"), runner)
@@ -827,10 +829,10 @@ func TestRunEdgeTestsHandlesUnusualRunResults(t *testing.T) {
 	if err != nil {
 		t.Fatalf("expected no error, got %v", err)
 	}
-	edgeAssertStatuses(t, layer.Edges, []models.EdgeResult{
-		{From: "next_post", To: "draft", Status: models.CheckStatusPass},
-		{From: "draft", To: "publish", Status: models.CheckStatusFail},
-		{From: "publish", To: "record", Status: models.CheckStatusPass},
+	edgeAssertStatuses(t, layer.Edges, []verifymodels.EdgeResult{
+		{From: "next_post", To: "draft", Status: sharedmodels.CheckStatusPass},
+		{From: "draft", To: "publish", Status: sharedmodels.CheckStatusFail},
+		{From: "publish", To: "record", Status: sharedmodels.CheckStatusPass},
 	})
 	if len(layer.Edges[1].Failures) != 0 {
 		t.Errorf("expected no invented failures, got %v", layer.Edges[1].Failures)
@@ -850,10 +852,10 @@ func TestRunEdgeTestsTurnsARunnerErrorIntoErrorInfraForThatEdgeOnly(t *testing.T
 	if err != nil {
 		t.Fatalf("expected no error, got %v", err)
 	}
-	edgeAssertStatuses(t, layer.Edges, []models.EdgeResult{
-		{From: "next_post", To: "draft", Status: models.CheckStatusPass},
-		{From: "draft", To: "publish", Status: models.CheckStatusErrorInfra},
-		{From: "publish", To: "record", Status: models.CheckStatusPass},
+	edgeAssertStatuses(t, layer.Edges, []verifymodels.EdgeResult{
+		{From: "next_post", To: "draft", Status: sharedmodels.CheckStatusPass},
+		{From: "draft", To: "publish", Status: sharedmodels.CheckStatusErrorInfra},
+		{From: "publish", To: "record", Status: sharedmodels.CheckStatusPass},
 	})
 	if len(layer.Edges[1].Failures) == 0 || layer.Edges[1].Failures[0].NodeID != "publish" || !strings.Contains(layer.Edges[1].Failures[0].Message, "cannot start node") {
 		t.Errorf("expected a failure naming the runner error with node id publish, got %v", layer.Edges[1].Failures)
@@ -944,9 +946,9 @@ func TestRunEdgeTestsLogsStatusesButNotTestOutput(t *testing.T) {
 	const secretOutputText = "SECRET-NODE-OUTPUT-TEXT"
 	var logOutput bytes.Buffer
 	runner := newEdgeFakeRunner()
-	runner.ResultsByPath = map[string]models.NodeResult{
-		edgeDraftToPublishPath:  {Status: models.CheckStatusFail, Failures: []models.CheckFailure{{Assertion: "sample", Message: secretOutputText}}},
-		edgePublishToRecordPath: {Status: models.CheckStatusErrorInfra, Failures: []models.CheckFailure{{Assertion: "sample", Message: "[forge-infra] " + secretOutputText}}},
+	runner.ResultsByPath = map[string]verifymodels.NodeResult{
+		edgeDraftToPublishPath:  {Status: sharedmodels.CheckStatusFail, Failures: []sharedmodels.CheckFailure{{Assertion: "sample", Message: secretOutputText}}},
+		edgePublishToRecordPath: {Status: sharedmodels.CheckStatusErrorInfra, Failures: []sharedmodels.CheckFailure{{Assertion: "sample", Message: "[forge-infra] " + secretOutputText}}},
 	}
 	specText := edgeServiceSpecYAML("[next_post, draft]", "[draft, publish]", "[publish, record]")
 	specService := design.NewSpecService(designrepositories.NewSpecRepository(newMemoryStoreWithText(t, edgeSpecPathInStore, specText)), testutil.DiscardLogger())
@@ -983,7 +985,7 @@ func TestRunEdgeTestsFailsAnEdgeWhoseConsumerIdIsNotSafeForAFilePath(t *testing.
 	if err != nil {
 		t.Fatalf("expected no error, got %v", err)
 	}
-	if len(layer.Edges) != 1 || layer.Edges[0].Status != models.CheckStatusFail {
+	if len(layer.Edges) != 1 || layer.Edges[0].Status != sharedmodels.CheckStatusFail {
 		t.Fatalf("expected one failed edge, got %+v", layer.Edges)
 	}
 	if !strings.Contains(layer.Edges[0].Failures[0].Message, unsafeID) {

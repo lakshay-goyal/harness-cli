@@ -11,7 +11,10 @@ import (
 
 	"harness_cli/internal/apperrors/bencherrors"
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/benchmodels"
+	"harness_cli/internal/models/intakemodels"
+	"harness_cli/internal/models/researchmodels"
+	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/repositories/benchrepositories"
 	"harness_cli/internal/repositories/intakerepositories"
 	"harness_cli/internal/testutil"
@@ -21,19 +24,19 @@ import (
 type recipePromotionScriptedPrompter struct {
 	answers   map[string]string
 	failures  map[string]error
-	questions []models.Question
+	questions []sharedmodels.Question
 }
 
 // Ask records the question; a missing script entry gives the default, like the answer file prompter.
-func (prompter *recipePromotionScriptedPrompter) Ask(question models.Question) (models.Answer, error) {
+func (prompter *recipePromotionScriptedPrompter) Ask(question sharedmodels.Question) (sharedmodels.Answer, error) {
 	prompter.questions = append(prompter.questions, question)
 	if failure, found := prompter.failures[question.ID]; found {
-		return models.Answer{}, failure
+		return sharedmodels.Answer{}, failure
 	}
 	if value, found := prompter.answers[question.ID]; found {
-		return models.Answer{QuestionID: question.ID, Values: []string{value}}, nil
+		return sharedmodels.Answer{QuestionID: question.ID, Values: []string{value}}, nil
 	}
-	return models.Answer{QuestionID: question.ID, Values: []string{question.Default}, UsedDefault: true}, nil
+	return sharedmodels.Answer{QuestionID: question.ID, Values: []string{question.Default}, UsedDefault: true}, nil
 }
 
 // recipePromotionFailingProposalRepository wraps a real repository and fails the chosen calls with a disk-full error.
@@ -44,7 +47,7 @@ type recipePromotionFailingProposalRepository struct {
 }
 
 // SaveApprovedRecipe fails when asked to, else saves.
-func (repository *recipePromotionFailingProposalRepository) SaveApprovedRecipe(proposalID string, recipe *models.Recipe) error {
+func (repository *recipePromotionFailingProposalRepository) SaveApprovedRecipe(proposalID string, recipe *intakemodels.Recipe) error {
 	if repository.failApprovedSave {
 		return testutil.ErrDiskFull
 	}
@@ -52,7 +55,7 @@ func (repository *recipePromotionFailingProposalRepository) SaveApprovedRecipe(p
 }
 
 // SaveRecipeProposal fails when asked to, else saves.
-func (repository *recipePromotionFailingProposalRepository) SaveRecipeProposal(proposal *models.RecipeProposal) error {
+func (repository *recipePromotionFailingProposalRepository) SaveRecipeProposal(proposal *benchmodels.RecipeProposal) error {
 	if repository.failProposalSave {
 		return testutil.ErrDiskFull
 	}
@@ -60,14 +63,14 @@ func (repository *recipePromotionFailingProposalRepository) SaveRecipeProposal(p
 }
 
 // recipePromotionPendingProposal seeds a pending proposal for the current library hash of a recipe and returns it.
-func recipePromotionPendingProposal(harness *recipePromotionHarness, recipeID string, targetVersion string) models.RecipeProposal {
-	proposal := recipePromotionProposal(recipeID, targetVersion, models.ProposalStatusPending, harness.library(recipeID).ContentHash)
-	proposal.Additions = append(proposal.Additions, models.ProposedAddition{
+func recipePromotionPendingProposal(harness *recipePromotionHarness, recipeID string, targetVersion string) benchmodels.RecipeProposal {
+	proposal := recipePromotionProposal(recipeID, targetVersion, benchmodels.ProposalStatusPending, harness.library(recipeID).ContentHash)
+	proposal.Additions = append(proposal.Additions, benchmodels.ProposedAddition{
 		Signature: ClaimSignature("known limit of " + proposal.ID),
-		Target:    models.ProposalTargetKnownLimits,
+		Target:    benchmodels.ProposalTargetKnownLimits,
 		Text:      "Known limit of " + proposal.ID + ".",
-		Level:     models.ClaimLevelShould,
-		Facet:     models.ClaimFacetPlatform,
+		Level:     researchmodels.ClaimLevelShould,
+		Facet:     researchmodels.ClaimFacetPlatform,
 		RunCount:  3,
 		Projects:  []string{"/work/p1", "/work/p2", "/work/p3"},
 	})
@@ -76,7 +79,7 @@ func recipePromotionPendingProposal(harness *recipePromotionHarness, recipeID st
 }
 
 // recipePromotionReview runs ReviewProposals with a background context.
-func recipePromotionReview(harness *recipePromotionHarness, prompter *recipePromotionScriptedPrompter) ([]models.ProposalDecision, error) {
+func recipePromotionReview(harness *recipePromotionHarness, prompter *recipePromotionScriptedPrompter) ([]benchmodels.ProposalDecision, error) {
 	return harness.service.ReviewProposals(context.Background(), prompter)
 }
 
@@ -84,7 +87,7 @@ func recipePromotionReview(harness *recipePromotionHarness, prompter *recipeProm
 func TestReviewProposalsApproveWritesTheNewRecipeVersionThenMarksApproved(t *testing.T) {
 	harness := newRecipePromotionHarness(t)
 	proposal := recipePromotionPendingProposal(harness, recipePromotionRecipeID, "v1.1.0")
-	prompter := &recipePromotionScriptedPrompter{answers: map[string]string{"promote:" + proposal.ID: models.ProposalAnswerApprove}}
+	prompter := &recipePromotionScriptedPrompter{answers: map[string]string{"promote:" + proposal.ID: benchmodels.ProposalAnswerApprove}}
 
 	decisions, err := recipePromotionReview(harness, prompter)
 
@@ -100,7 +103,7 @@ func TestReviewProposalsApproveWritesTheNewRecipeVersionThenMarksApproved(t *tes
 		optionValues = append(optionValues, option.Value)
 	}
 	location := harness.proposalRepository.ProposalLocation(proposal.ID)
-	if question.ID != "promote:"+proposal.ID || question.Kind != models.QuestionKindSingleChoice || question.Default != models.ProposalAnswerLater ||
+	if question.ID != "promote:"+proposal.ID || question.Kind != sharedmodels.QuestionKindSingleChoice || question.Default != benchmodels.ProposalAnswerLater ||
 		strings.Join(optionValues, ",") != "approve,reject,later" {
 		t.Errorf("unexpected question: %+v", question)
 	}
@@ -108,11 +111,11 @@ func TestReviewProposalsApproveWritesTheNewRecipeVersionThenMarksApproved(t *tes
 		t.Errorf("expected the file location and the diff in Why, got %q", question.Why)
 	}
 	recipeLocation := harness.proposalRepository.ApprovedRecipeLocation(proposal.ID)
-	if len(decisions) != 1 || decisions[0].ProposalID != proposal.ID || decisions[0].Status != models.ProposalStatusApproved || decisions[0].RecipeLocation != recipeLocation {
+	if len(decisions) != 1 || decisions[0].ProposalID != proposal.ID || decisions[0].Status != benchmodels.ProposalStatusApproved || decisions[0].RecipeLocation != recipeLocation {
 		t.Errorf("unexpected decisions: %+v", decisions)
 	}
 	saved := harness.listProposals(recipePromotionRecipeID)[0]
-	if saved.Status != models.ProposalStatusApproved || saved.DecidedAt == nil || !saved.DecidedAt.Equal(testutil.FixedTime) {
+	if saved.Status != benchmodels.ProposalStatusApproved || saved.DecidedAt == nil || !saved.DecidedAt.Equal(testutil.FixedTime) {
 		t.Errorf("expected the proposal approved with DecidedAt, got %+v", saved)
 	}
 	recipeBytes := harness.currentFileBytes("proposals/recipes/social/x-posting/v1.1.0/RECIPE.md")
@@ -169,7 +172,7 @@ func TestReviewProposalsRejectSavesTheReason(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			harness := newRecipePromotionHarness(t)
 			proposal := recipePromotionPendingProposal(harness, recipePromotionRecipeID, "v1.1.0")
-			answers := map[string]string{"promote:" + proposal.ID: models.ProposalAnswerReject}
+			answers := map[string]string{"promote:" + proposal.ID: benchmodels.ProposalAnswerReject}
 			for key, value := range testCase.reasonAnswer {
 				answers[key] = value
 			}
@@ -181,14 +184,14 @@ func TestReviewProposalsRejectSavesTheReason(t *testing.T) {
 				t.Fatalf("ReviewProposals failed: %v", err)
 			}
 			if len(prompter.questions) != 2 || prompter.questions[1].ID != "reject_reason:"+proposal.ID ||
-				prompter.questions[1].Kind != models.QuestionKindFreeText || prompter.questions[1].Default != DefaultRejectReason {
+				prompter.questions[1].Kind != sharedmodels.QuestionKindFreeText || prompter.questions[1].Default != DefaultRejectReason {
 				t.Fatalf("expected a free_text reason question with the default, got %+v", prompter.questions)
 			}
 			saved := harness.listProposals(recipePromotionRecipeID)[0]
-			if saved.Status != models.ProposalStatusRejected || saved.RejectReason != testCase.expectedReason || saved.DecidedAt == nil || !saved.DecidedAt.Equal(testutil.FixedTime) {
+			if saved.Status != benchmodels.ProposalStatusRejected || saved.RejectReason != testCase.expectedReason || saved.DecidedAt == nil || !saved.DecidedAt.Equal(testutil.FixedTime) {
 				t.Errorf("unexpected saved proposal: %+v", saved)
 			}
-			if len(decisions) != 1 || decisions[0].Status != models.ProposalStatusRejected || decisions[0].RecipeLocation != "" {
+			if len(decisions) != 1 || decisions[0].Status != benchmodels.ProposalStatusRejected || decisions[0].RecipeLocation != "" {
 				t.Errorf("unexpected decisions: %+v", decisions)
 			}
 			if harness.currentFileBytes("proposals/recipes/social/x-posting/v1.1.0/RECIPE.md") != nil {
@@ -200,7 +203,7 @@ func TestReviewProposalsRejectSavesTheReason(t *testing.T) {
 
 // T28 (R18, E16): later, or no entry in the answers, leaves the proposal file unchanged and writes no recipe.
 func TestReviewProposalsLaterLeavesEveryFileUnchanged(t *testing.T) {
-	for _, answers := range []map[string]string{nil, {"promote:social/x-posting/v1.1.0": models.ProposalAnswerLater}} {
+	for _, answers := range []map[string]string{nil, {"promote:social/x-posting/v1.1.0": benchmodels.ProposalAnswerLater}} {
 		harness := newRecipePromotionHarness(t)
 		proposal := recipePromotionPendingProposal(harness, recipePromotionRecipeID, "v1.1.0")
 		path := "proposals/recipes/social/x-posting/v1.1.0.md"
@@ -214,7 +217,7 @@ func TestReviewProposalsLaterLeavesEveryFileUnchanged(t *testing.T) {
 		if !bytes.Equal(before, harness.currentFileBytes(path)) || len(harness.writes) != 0 {
 			t.Errorf("expected nothing written, got %v", harness.writes)
 		}
-		if len(decisions) != 1 || decisions[0].ProposalID != proposal.ID || decisions[0].Status != models.ProposalStatusPending || decisions[0].RecipeLocation != "" {
+		if len(decisions) != 1 || decisions[0].ProposalID != proposal.ID || decisions[0].Status != benchmodels.ProposalStatusPending || decisions[0].RecipeLocation != "" {
 			t.Errorf("expected one pending decision, got %+v", decisions)
 		}
 	}
@@ -223,7 +226,7 @@ func TestReviewProposalsLaterLeavesEveryFileUnchanged(t *testing.T) {
 // T29 (R19): a pending proposal whose base hash no longer matches is not asked about; it is marked stale and no recipe is written.
 func TestReviewProposalsMarksProposalsForAChangedRecipeStaleWithoutAsking(t *testing.T) {
 	harness := newRecipePromotionHarness(t)
-	harness.saveProposal(recipePromotionProposal(recipePromotionRecipeID, "v1.1.0", models.ProposalStatusPending, strings.Repeat("b", 64)))
+	harness.saveProposal(recipePromotionProposal(recipePromotionRecipeID, "v1.1.0", benchmodels.ProposalStatusPending, strings.Repeat("b", 64)))
 	prompter := &recipePromotionScriptedPrompter{}
 
 	decisions, err := recipePromotionReview(harness, prompter)
@@ -235,10 +238,10 @@ func TestReviewProposalsMarksProposalsForAChangedRecipeStaleWithoutAsking(t *tes
 		t.Errorf("expected no question, got %+v", prompter.questions)
 	}
 	saved := harness.listProposals(recipePromotionRecipeID)[0]
-	if saved.Status != models.ProposalStatusStale || saved.DecidedAt == nil {
+	if saved.Status != benchmodels.ProposalStatusStale || saved.DecidedAt == nil {
 		t.Errorf("expected stale with DecidedAt, got %+v", saved)
 	}
-	if len(decisions) != 1 || decisions[0].Status != models.ProposalStatusStale || harness.currentFileBytes("proposals/recipes/social/x-posting/v1.1.0/RECIPE.md") != nil {
+	if len(decisions) != 1 || decisions[0].Status != benchmodels.ProposalStatusStale || harness.currentFileBytes("proposals/recipes/social/x-posting/v1.1.0/RECIPE.md") != nil {
 		t.Errorf("unexpected decisions %+v or a recipe file was written", decisions)
 	}
 }
@@ -247,10 +250,10 @@ func TestReviewProposalsMarksProposalsForAChangedRecipeStaleWithoutAsking(t *tes
 func TestReviewProposalsDoesNotAskAboutDecidedProposals(t *testing.T) {
 	harness := newRecipePromotionHarness(t)
 	hash := harness.library(recipePromotionRecipeID).ContentHash
-	harness.saveProposal(recipePromotionProposal(recipePromotionRecipeID, "v1.1.0", models.ProposalStatusApproved, hash))
-	harness.saveProposal(recipePromotionProposal(recipePromotionRecipeID, "v1.2.0", models.ProposalStatusRejected, hash))
-	harness.saveProposal(recipePromotionProposal(recipePromotionRecipeID, "v1.3.0", models.ProposalStatusStale, strings.Repeat("b", 64)))
-	prompter := &recipePromotionScriptedPrompter{answers: map[string]string{"promote:social/x-posting/v1.1.0": models.ProposalAnswerApprove}}
+	harness.saveProposal(recipePromotionProposal(recipePromotionRecipeID, "v1.1.0", benchmodels.ProposalStatusApproved, hash))
+	harness.saveProposal(recipePromotionProposal(recipePromotionRecipeID, "v1.2.0", benchmodels.ProposalStatusRejected, hash))
+	harness.saveProposal(recipePromotionProposal(recipePromotionRecipeID, "v1.3.0", benchmodels.ProposalStatusStale, strings.Repeat("b", 64)))
+	prompter := &recipePromotionScriptedPrompter{answers: map[string]string{"promote:social/x-posting/v1.1.0": benchmodels.ProposalAnswerApprove}}
 
 	decisions, err := recipePromotionReview(harness, prompter)
 
@@ -266,7 +269,7 @@ func TestReviewProposalsReturnsPrompterErrorAndKeepsEarlierDecisions(t *testing.
 	second := recipePromotionPendingProposal(harness, recipePromotionRecipeID, "v1.1.0")
 	closedError := sharederrors.NewErrPromptInputClosed("promote:" + second.ID)
 	prompter := &recipePromotionScriptedPrompter{
-		answers:  map[string]string{"promote:" + first.ID: models.ProposalAnswerApprove},
+		answers:  map[string]string{"promote:" + first.ID: benchmodels.ProposalAnswerApprove},
 		failures: map[string]error{"promote:" + second.ID: closedError},
 	}
 
@@ -277,7 +280,7 @@ func TestReviewProposalsReturnsPrompterErrorAndKeepsEarlierDecisions(t *testing.
 	}
 	firstSaved := harness.listProposals(recipePromotionOtherRecipeID)[0]
 	secondSaved := harness.listProposals(recipePromotionRecipeID)[0]
-	if firstSaved.Status != models.ProposalStatusApproved || secondSaved.Status != models.ProposalStatusPending {
+	if firstSaved.Status != benchmodels.ProposalStatusApproved || secondSaved.Status != benchmodels.ProposalStatusPending {
 		t.Errorf("expected first approved and second pending, got %s and %s", firstSaved.Status, secondSaved.Status)
 	}
 }
@@ -288,7 +291,7 @@ func TestReviewProposalsKeepsTheProposalPendingWhenTheReasonQuestionFails(t *tes
 	proposal := recipePromotionPendingProposal(harness, recipePromotionRecipeID, "v1.1.0")
 	closedError := sharederrors.NewErrPromptInputClosed("reject_reason:" + proposal.ID)
 	prompter := &recipePromotionScriptedPrompter{
-		answers:  map[string]string{"promote:" + proposal.ID: models.ProposalAnswerReject},
+		answers:  map[string]string{"promote:" + proposal.ID: benchmodels.ProposalAnswerReject},
 		failures: map[string]error{"reject_reason:" + proposal.ID: closedError},
 	}
 
@@ -297,7 +300,7 @@ func TestReviewProposalsKeepsTheProposalPendingWhenTheReasonQuestionFails(t *tes
 	if !errors.Is(err, closedError) {
 		t.Errorf("expected the prompter error unchanged, got %v", err)
 	}
-	if harness.listProposals(recipePromotionRecipeID)[0].Status != models.ProposalStatusPending || len(harness.writes) != 0 {
+	if harness.listProposals(recipePromotionRecipeID)[0].Status != benchmodels.ProposalStatusPending || len(harness.writes) != 0 {
 		t.Errorf("expected the proposal pending and nothing written, got %v", harness.writes)
 	}
 }
@@ -307,7 +310,7 @@ func TestReviewProposalsKeepsTheProposalPendingWhenTheReasonQuestionFails(t *tes
 func TestReviewProposalsLeavesProposalPendingWhenRecipeSaveFails(t *testing.T) {
 	harness := newRecipePromotionHarness(t)
 	proposal := recipePromotionPendingProposal(harness, recipePromotionRecipeID, "v1.1.0")
-	prompter := &recipePromotionScriptedPrompter{answers: map[string]string{"promote:" + proposal.ID: models.ProposalAnswerApprove}}
+	prompter := &recipePromotionScriptedPrompter{answers: map[string]string{"promote:" + proposal.ID: benchmodels.ProposalAnswerApprove}}
 	recipePath := "proposals/recipes/social/x-posting/v1.1.0/RECIPE.md"
 
 	failingRecipeSave := &recipePromotionFailingProposalRepository{ProposalRepository: harness.proposalRepository, failApprovedSave: true}
@@ -318,7 +321,7 @@ func TestReviewProposalsLeavesProposalPendingWhenRecipeSaveFails(t *testing.T) {
 	if !errors.As(err, &savingError) || !errors.Is(err, testutil.ErrDiskFull) || !strings.Contains(savingError.Path, "RECIPE.md") || sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeInternalError {
 		t.Fatalf("expected ErrSavingRecipeProposal with the RECIPE.md path and the cause, got %v", err)
 	}
-	if harness.listProposals(recipePromotionRecipeID)[0].Status != models.ProposalStatusPending || harness.currentFileBytes(recipePath) != nil {
+	if harness.listProposals(recipePromotionRecipeID)[0].Status != benchmodels.ProposalStatusPending || harness.currentFileBytes(recipePath) != nil {
 		t.Errorf("expected the proposal pending and no recipe file")
 	}
 
@@ -329,7 +332,7 @@ func TestReviewProposalsLeavesProposalPendingWhenRecipeSaveFails(t *testing.T) {
 		t.Fatalf("expected ErrSavingRecipeProposal, got %v", err)
 	}
 	firstRecipeBytes := harness.currentFileBytes(recipePath)
-	if firstRecipeBytes == nil || harness.listProposals(recipePromotionRecipeID)[0].Status != models.ProposalStatusPending {
+	if firstRecipeBytes == nil || harness.listProposals(recipePromotionRecipeID)[0].Status != benchmodels.ProposalStatusPending {
 		t.Fatalf("expected the recipe written and the proposal still pending")
 	}
 
@@ -337,7 +340,7 @@ func TestReviewProposalsLeavesProposalPendingWhenRecipeSaveFails(t *testing.T) {
 	if _, err = recipePromotionReview(harness, prompter); err != nil {
 		t.Fatalf("the retry failed: %v", err)
 	}
-	if !bytes.Equal(firstRecipeBytes, harness.currentFileBytes(recipePath)) || harness.listProposals(recipePromotionRecipeID)[0].Status != models.ProposalStatusApproved {
+	if !bytes.Equal(firstRecipeBytes, harness.currentFileBytes(recipePath)) || harness.listProposals(recipePromotionRecipeID)[0].Status != benchmodels.ProposalStatusApproved {
 		t.Errorf("expected the same recipe bytes and an approved proposal")
 	}
 }
@@ -346,19 +349,19 @@ func TestReviewProposalsLeavesProposalPendingWhenRecipeSaveFails(t *testing.T) {
 // forge.lock and the other projects' files are untouched.
 func TestPromoteRecipesNeverWritesOutsideTheProposalsFolder(t *testing.T) {
 	harness := newRecipePromotionHarness(t)
-	harness.seedRecurringClaim(recipePromotionRecurringText, models.ClaimFacetPlatform, recipePromotionSecondDirectory, recipePromotionThirdDirectory)
+	harness.seedRecurringClaim(recipePromotionRecurringText, researchmodels.ClaimFacetPlatform, recipePromotionSecondDirectory, recipePromotionThirdDirectory)
 	lockBefore, lockError := harness.store(recipePromotionCurrentDirectory).MemoryFileStore.ReadFile("forge.lock")
 	if lockError != nil {
 		t.Fatalf("expected a seeded lock: %v", lockError)
 	}
-	prompter := &recipePromotionScriptedPrompter{answers: map[string]string{"promote:social/x-posting/v1.1.0": models.ProposalAnswerApprove}}
+	prompter := &recipePromotionScriptedPrompter{answers: map[string]string{"promote:social/x-posting/v1.1.0": benchmodels.ProposalAnswerApprove}}
 
 	result, err := harness.service.PromoteRecipes(context.Background(), recipePromotionRequest(recipePromotionSecondDirectory, recipePromotionThirdDirectory), prompter)
 
 	if err != nil {
 		t.Fatalf("PromoteRecipes failed: %v", err)
 	}
-	if len(result.CreatedProposals) != 1 || len(result.Decisions) != 1 || result.Decisions[0].Status != models.ProposalStatusApproved {
+	if len(result.CreatedProposals) != 1 || len(result.Decisions) != 1 || result.Decisions[0].Status != benchmodels.ProposalStatusApproved {
 		t.Fatalf("expected one created and one approved proposal, got %+v", result)
 	}
 	if len(harness.writes) == 0 {
@@ -379,8 +382,8 @@ func TestPromoteRecipesNeverWritesOutsideTheProposalsFolder(t *testing.T) {
 // T33 (R28, R10, D11): one info line per save, decision and stale mark with the proposal id and the new status, and no claim text.
 func TestRecipePromotionLogsStatusChangesWithoutClaimText(t *testing.T) {
 	harness := newRecipePromotionHarness(t)
-	harness.seedRecurringClaim(recipePromotionRecurringText, models.ClaimFacetPlatform, recipePromotionSecondDirectory, recipePromotionThirdDirectory)
-	prompter := &recipePromotionScriptedPrompter{answers: map[string]string{"promote:social/x-posting/v1.1.0": models.ProposalAnswerApprove}}
+	harness.seedRecurringClaim(recipePromotionRecurringText, researchmodels.ClaimFacetPlatform, recipePromotionSecondDirectory, recipePromotionThirdDirectory)
+	prompter := &recipePromotionScriptedPrompter{answers: map[string]string{"promote:social/x-posting/v1.1.0": benchmodels.ProposalAnswerApprove}}
 
 	if _, err := harness.service.PromoteRecipes(context.Background(), recipePromotionRequest(recipePromotionSecondDirectory, recipePromotionThirdDirectory), prompter); err != nil {
 		t.Fatalf("PromoteRecipes failed: %v", err)
@@ -390,7 +393,7 @@ func TestRecipePromotionLogsStatusChangesWithoutClaimText(t *testing.T) {
 	if len(lines) != 2 || lines[0]["level"] != "INFO" || lines[1]["level"] != "INFO" {
 		t.Fatalf("expected two info lines (saved, approved), got %v", lines)
 	}
-	if !strings.Contains(recipePromotionJoinValues(lines[0]), models.ProposalStatusPending) || !strings.Contains(recipePromotionJoinValues(lines[1]), models.ProposalStatusApproved) {
+	if !strings.Contains(recipePromotionJoinValues(lines[0]), benchmodels.ProposalStatusPending) || !strings.Contains(recipePromotionJoinValues(lines[1]), benchmodels.ProposalStatusApproved) {
 		t.Errorf("expected the statuses pending then approved, got %v", lines)
 	}
 	if strings.Contains(harness.logBuffer.String(), "free tier") {
@@ -398,13 +401,13 @@ func TestRecipePromotionLogsStatusChangesWithoutClaimText(t *testing.T) {
 	}
 
 	staleHarness := newRecipePromotionHarness(t)
-	staleHarness.saveProposal(recipePromotionProposal(recipePromotionRecipeID, "v1.1.0", models.ProposalStatusPending, strings.Repeat("b", 64)))
+	staleHarness.saveProposal(recipePromotionProposal(recipePromotionRecipeID, "v1.1.0", benchmodels.ProposalStatusPending, strings.Repeat("b", 64)))
 	staleHarness.seedProject(recipePromotionCurrentDirectory, recipePromotionRecipeID)
 	if _, err := staleHarness.detect(recipePromotionRequest()); err != nil {
 		t.Fatalf("detect failed: %v", err)
 	}
 	staleLines := recipePromotionLogLinesWith(t, staleHarness.logBuffer, "social/x-posting/v1.1.0")
-	if len(staleLines) != 1 || !strings.Contains(recipePromotionJoinValues(staleLines[0]), models.ProposalStatusStale) {
+	if len(staleLines) != 1 || !strings.Contains(recipePromotionJoinValues(staleLines[0]), benchmodels.ProposalStatusStale) {
 		t.Errorf("expected one info line for the stale mark, got %v", staleLines)
 	}
 }

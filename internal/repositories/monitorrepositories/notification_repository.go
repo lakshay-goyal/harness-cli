@@ -7,7 +7,7 @@ import (
 	"io/fs"
 
 	"harness_cli/internal/apperrors/monitorerrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/monitormodels"
 	"harness_cli/internal/storage"
 )
 
@@ -26,10 +26,10 @@ const (
 // NotificationRepository appends and lists failure notifications, and keeps the "seen" counter.
 type NotificationRepository interface {
 	// AppendNotification writes one compact JSON line with one AppendFile call.
-	AppendNotification(notification models.Notification) error
+	AppendNotification(notification monitormodels.Notification) error
 	// ListNotifications returns the lines in file order. A missing file is an empty, non-nil list; a bad line is
 	// ErrNotificationLogCorrupt naming its 1-based line number.
-	ListNotifications() ([]models.Notification, error)
+	ListNotifications() ([]monitormodels.Notification, error)
 	// FindSeenCount returns how many notifications the user has seen; 0 when the marker is missing.
 	FindSeenCount() (int, error)
 	// SaveSeenCount writes the marker atomically.
@@ -47,7 +47,7 @@ func NewNotificationRepository(fileStore storage.FileStore) NotificationReposito
 
 // AppendNotification encodes the notification and appends it. The encoder ends the line with "\n", and JSON
 // escapes newlines inside text, so one notification is always exactly one line.
-func (repository *notificationRepository) AppendNotification(notification models.Notification) error {
+func (repository *notificationRepository) AppendNotification(notification monitormodels.Notification) error {
 	var line bytes.Buffer
 	encoder := json.NewEncoder(&line)
 	encoder.SetEscapeHTML(false)
@@ -58,16 +58,16 @@ func (repository *notificationRepository) AppendNotification(notification models
 }
 
 // ListNotifications reads the whole log. A blank line anywhere is corrupt, because the repository never writes one.
-func (repository *notificationRepository) ListNotifications() ([]models.Notification, error) {
+func (repository *notificationRepository) ListNotifications() ([]monitormodels.Notification, error) {
 	data, err := repository.fileStore.ReadFile(notificationsFileName)
 	if errors.Is(err, fs.ErrNotExist) {
-		return []models.Notification{}, nil
+		return []monitormodels.Notification{}, nil
 	}
 	if err != nil {
 		return nil, err
 	}
 
-	notifications := []models.Notification{}
+	notifications := []monitormodels.Notification{}
 	if len(data) == 0 {
 		return notifications, nil
 	}
@@ -83,16 +83,16 @@ func (repository *notificationRepository) ListNotifications() ([]models.Notifica
 }
 
 // decodeNotificationLine turns one line into a notification and checks it is a version 1 notification.
-func decodeNotificationLine(lineNumber int, line []byte) (models.Notification, error) {
+func decodeNotificationLine(lineNumber int, line []byte) (monitormodels.Notification, error) {
 	if len(bytes.TrimSpace(line)) == 0 {
-		return models.Notification{}, monitorerrors.NewErrNotificationLogCorrupt(lineNumber, notificationLineBlankReason)
+		return monitormodels.Notification{}, monitorerrors.NewErrNotificationLogCorrupt(lineNumber, notificationLineBlankReason)
 	}
-	var notification models.Notification
+	var notification monitormodels.Notification
 	if err := json.Unmarshal(line, &notification); err != nil {
-		return models.Notification{}, monitorerrors.NewErrNotificationLogCorrupt(lineNumber, err.Error())
+		return monitormodels.Notification{}, monitorerrors.NewErrNotificationLogCorrupt(lineNumber, err.Error())
 	}
-	if notification.SchemaVersion != models.CurrentNotificationSchemaVersion {
-		return models.Notification{}, monitorerrors.NewErrNotificationLogCorrupt(lineNumber, notificationLineVersionUnknownReason)
+	if notification.SchemaVersion != monitormodels.CurrentNotificationSchemaVersion {
+		return monitormodels.Notification{}, monitorerrors.NewErrNotificationLogCorrupt(lineNumber, notificationLineVersionUnknownReason)
 	}
 	return notification, nil
 }

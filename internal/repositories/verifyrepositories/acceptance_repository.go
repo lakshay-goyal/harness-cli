@@ -9,7 +9,7 @@ import (
 	"strings"
 
 	"harness_cli/internal/apperrors/verifyerrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/verifymodels"
 	"harness_cli/internal/storage"
 )
 
@@ -18,9 +18,9 @@ import (
 type AcceptanceRepository interface {
 	// FindAcceptanceLabels reads every label in file order. A missing file gives an empty list;
 	// a bad line gives *AcceptanceDecodeError.
-	FindAcceptanceLabels() ([]models.AcceptanceLabel, error)
+	FindAcceptanceLabels() ([]verifymodels.AcceptanceLabel, error)
 	// AppendAcceptanceLabels adds all labels in one AppendFile call. An empty list makes no call.
-	AppendAcceptanceLabels(labels []models.AcceptanceLabel) error
+	AppendAcceptanceLabels(labels []verifymodels.AcceptanceLabel) error
 }
 
 // AcceptanceDecodeError marks a file or line that is not valid. Line 0 means the whole file.
@@ -51,16 +51,16 @@ func NewAcceptanceRepository(forgeFileStore storage.FileStore) AcceptanceReposit
 }
 
 // FindAcceptanceLabels reads and strictly decodes every line of the labels file.
-func (repository *acceptanceRepository) FindAcceptanceLabels() ([]models.AcceptanceLabel, error) {
-	data, err := repository.forgeFileStore.ReadFile(models.AcceptanceLabelsFile)
+func (repository *acceptanceRepository) FindAcceptanceLabels() ([]verifymodels.AcceptanceLabel, error) {
+	data, err := repository.forgeFileStore.ReadFile(verifymodels.AcceptanceLabelsFile)
 	if errors.Is(err, fs.ErrNotExist) {
-		return []models.AcceptanceLabel{}, nil
+		return []verifymodels.AcceptanceLabel{}, nil
 	}
 	if err != nil {
 		return nil, err
 	}
 
-	labels := []models.AcceptanceLabel{}
+	labels := []verifymodels.AcceptanceLabel{}
 	lines := bytes.Split(data, []byte("\n"))
 	for index, line := range lines {
 		isLastPiece := index == len(lines)-1
@@ -69,7 +69,7 @@ func (repository *acceptanceRepository) FindAcceptanceLabels() ([]models.Accepta
 		}
 		label, err := decodeAcceptanceLabelLine(bytes.TrimSuffix(line, []byte("\r")))
 		if err != nil {
-			return nil, &AcceptanceDecodeError{Path: models.AcceptanceLabelsFile, Line: index + 1, Err: err}
+			return nil, &AcceptanceDecodeError{Path: verifymodels.AcceptanceLabelsFile, Line: index + 1, Err: err}
 		}
 		labels = append(labels, label)
 	}
@@ -77,7 +77,7 @@ func (repository *acceptanceRepository) FindAcceptanceLabels() ([]models.Accepta
 }
 
 // AppendAcceptanceLabels writes one compact JSON line per label, all in one AppendFile call.
-func (repository *acceptanceRepository) AppendAcceptanceLabels(labels []models.AcceptanceLabel) error {
+func (repository *acceptanceRepository) AppendAcceptanceLabels(labels []verifymodels.AcceptanceLabel) error {
 	if len(labels) == 0 {
 		return nil
 	}
@@ -90,25 +90,25 @@ func (repository *acceptanceRepository) AppendAcceptanceLabels(labels []models.A
 		allLines.Write(lineBytes)
 		allLines.WriteByte('\n')
 	}
-	return repository.forgeFileStore.AppendFile(models.AcceptanceLabelsFile, allLines.Bytes())
+	return repository.forgeFileStore.AppendFile(verifymodels.AcceptanceLabelsFile, allLines.Bytes())
 }
 
 // decodeAcceptanceLabelLine decodes one line, refusing unknown fields and other schema versions.
-func decodeAcceptanceLabelLine(line []byte) (models.AcceptanceLabel, error) {
+func decodeAcceptanceLabelLine(line []byte) (verifymodels.AcceptanceLabel, error) {
 	if strings.TrimSpace(string(line)) == "" {
-		return models.AcceptanceLabel{}, errors.New("blank line")
+		return verifymodels.AcceptanceLabel{}, errors.New("blank line")
 	}
 	decoder := json.NewDecoder(bytes.NewReader(line))
 	decoder.DisallowUnknownFields()
-	var label models.AcceptanceLabel
+	var label verifymodels.AcceptanceLabel
 	if err := decoder.Decode(&label); err != nil {
-		return models.AcceptanceLabel{}, err
+		return verifymodels.AcceptanceLabel{}, err
 	}
 	if decoder.More() {
-		return models.AcceptanceLabel{}, errors.New("more than one JSON value on the line")
+		return verifymodels.AcceptanceLabel{}, errors.New("more than one JSON value on the line")
 	}
-	if label.SchemaVersion != models.CurrentAcceptanceLabelSchemaVersion {
-		return models.AcceptanceLabel{}, verifyerrors.NewErrAcceptanceLabelVersionUnsupported(label.SchemaVersion)
+	if label.SchemaVersion != verifymodels.CurrentAcceptanceLabelSchemaVersion {
+		return verifymodels.AcceptanceLabel{}, verifyerrors.NewErrAcceptanceLabelVersionUnsupported(label.SchemaVersion)
 	}
 	return label, nil
 }

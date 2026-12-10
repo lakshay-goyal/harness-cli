@@ -7,24 +7,24 @@ import (
 	"testing"
 
 	"harness_cli/internal/dtos/designdtos"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/designmodels"
 )
 
 // T24 (R20): the DTO copies the report, counts errors and warnings, and prints empty findings as [] in JSON.
 func TestToLintReportDTOCountsErrorsAndWarnings(t *testing.T) {
-	report := models.LintReport{
+	report := designmodels.LintReport{
 		SpecPath: "spec.yaml",
 		RulesRun: 2,
 		Passed:   false,
-		Findings: []models.LintFinding{
-			{RuleID: "L0-01", Severity: models.LintSeverityError, NodeID: "archive", Path: "nodes[6]", Message: "archive has no edges"},
-			{RuleID: "L0-02", Severity: models.LintSeverityError, NodeID: "archive", Path: "nodes[6].in.row", Message: "not upstream"},
-			{RuleID: "L0-02", Severity: models.LintSeverityWarning, NodeID: "publish", Path: "nodes[4].in.link", Message: "optional"},
+		Findings: []designmodels.LintFinding{
+			{RuleID: "L0-01", Severity: designmodels.LintSeverityError, NodeID: "archive", Path: "nodes[6]", Message: "archive has no edges"},
+			{RuleID: "L0-02", Severity: designmodels.LintSeverityError, NodeID: "archive", Path: "nodes[6].in.row", Message: "not upstream"},
+			{RuleID: "L0-02", Severity: designmodels.LintSeverityWarning, NodeID: "publish", Path: "nodes[4].in.link", Message: "optional"},
 		},
 	}
 
 	reportDTO := ToLintReportDTO(report)
-	emptyDTO := ToLintReportDTO(models.LintReport{SpecPath: "spec.yaml", RulesRun: 2, Passed: true})
+	emptyDTO := ToLintReportDTO(designmodels.LintReport{SpecPath: "spec.yaml", RulesRun: 2, Passed: true})
 
 	if reportDTO.SpecPath != "spec.yaml" || reportDTO.Passed || reportDTO.RulesRun != 2 {
 		t.Errorf("expected spec.yaml, failed, 2 rules, got %+v", reportDTO)

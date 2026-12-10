@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/designmodels"
 )
 
 // reverifyPlannerLayerNames are the five verify layers, in plan order.
@@ -21,29 +21,29 @@ func reverifyPlannerFixtureNodeIDs() []string {
 
 // reverifyPlannerBaseChecks are the extra checks every non-empty plan has (D04).
 func reverifyPlannerBaseChecks() []string {
-	return []string{models.ExtraCheckRegressionTests, models.ExtraCheckShadowRun, models.ExtraCheckCanary}
+	return []string{designmodels.ExtraCheckRegressionTests, designmodels.ExtraCheckShadowRun, designmodels.ExtraCheckCanary}
 }
 
 // reverifyPlannerRun diffs two specs, runs Impact on the new one and plans the re-verify.
-func reverifyPlannerRun(oldSpec *models.WorkflowSpec, newSpec *models.WorkflowSpec) models.ReverifyPlan {
+func reverifyPlannerRun(oldSpec *designmodels.WorkflowSpec, newSpec *designmodels.WorkflowSpec) designmodels.ReverifyPlan {
 	service := NewSpecDiffService()
 	diff := service.Diff(oldSpec, newSpec)
 	return service.PlanReverify(diff, service.Impact(diff, newSpec))
 }
 
 // reverifyPlannerLayers builds the expected five layers: L0, L3 and L4 with outerScope, L1 and L2 as given.
-func reverifyPlannerLayers(outerScope string, layerOne models.LayerPlan, layerTwo models.LayerPlan) []models.LayerPlan {
-	return []models.LayerPlan{
-		reverifyPlannerLayer("L0", models.LayerPlan{Scope: outerScope}),
+func reverifyPlannerLayers(outerScope string, layerOne designmodels.LayerPlan, layerTwo designmodels.LayerPlan) []designmodels.LayerPlan {
+	return []designmodels.LayerPlan{
+		reverifyPlannerLayer("L0", designmodels.LayerPlan{Scope: outerScope}),
 		reverifyPlannerLayer("L1", layerOne),
 		reverifyPlannerLayer("L2", layerTwo),
-		reverifyPlannerLayer("L3", models.LayerPlan{Scope: outerScope}),
-		reverifyPlannerLayer("L4", models.LayerPlan{Scope: outerScope}),
+		reverifyPlannerLayer("L3", designmodels.LayerPlan{Scope: outerScope}),
+		reverifyPlannerLayer("L4", designmodels.LayerPlan{Scope: outerScope}),
 	}
 }
 
 // reverifyPlannerLayer names a layer and turns its nil lists into empty ones.
-func reverifyPlannerLayer(layerName string, layer models.LayerPlan) models.LayerPlan {
+func reverifyPlannerLayer(layerName string, layer designmodels.LayerPlan) designmodels.LayerPlan {
 	layer.Layer = layerName
 	if layer.NodeIDs == nil {
 		layer.NodeIDs = []string{}
@@ -55,7 +55,7 @@ func reverifyPlannerLayer(layerName string, layer models.LayerPlan) models.Layer
 }
 
 // reverifyPlannerAssertLayers compares the five layers of a plan.
-func reverifyPlannerAssertLayers(t *testing.T, plan models.ReverifyPlan, want []models.LayerPlan) {
+func reverifyPlannerAssertLayers(t *testing.T, plan designmodels.ReverifyPlan, want []designmodels.LayerPlan) {
 	t.Helper()
 
 	if !reflect.DeepEqual(plan.Layers, want) {
@@ -71,7 +71,7 @@ func reverifyPlannerAssertStrings(t *testing.T, label string, got []string, want
 }
 
 // reverifyPlannerFindingKeys returns "class node path" for every finding, in order.
-func reverifyPlannerFindingKeys(plan models.ReverifyPlan) []string {
+func reverifyPlannerFindingKeys(plan designmodels.ReverifyPlan) []string {
 	keys := []string{}
 	for _, finding := range plan.Findings {
 		keys = append(keys, finding.Class+" "+finding.NodeID+" "+finding.Path)
@@ -86,7 +86,7 @@ func TestPlanForThePRDChangeIsMajorAndFull(t *testing.T) {
 
 	plan := reverifyPlannerRun(oldSpec, newSpec)
 
-	if plan.SchemaVersion != models.CurrentSpecDiffSchemaVersion || plan.NoChanges {
+	if plan.SchemaVersion != designmodels.CurrentSpecDiffSchemaVersion || plan.NoChanges {
 		t.Errorf("expected schema version 1 and changes, got %d and no_changes %v", plan.SchemaVersion, plan.NoChanges)
 	}
 	reverifyPlannerAssertStrings(t, "findings", reverifyPlannerFindingKeys(plan), []string{
@@ -100,8 +100,8 @@ func TestPlanForThePRDChangeIsMajorAndFull(t *testing.T) {
 			"prompts/draft.md@3 → prompts/draft.md@4", "approve → publish_linkedin", "publish_linkedin → record",
 		})
 	}
-	reverifyPlannerAssertStrings(t, "classes", plan.Classes, []string{models.ChangeClassExternalEffect, models.ChangeClassPrompt, models.ChangeClassLogic})
-	if plan.Bump != models.VersionBumpMajor || plan.Reaccept != models.ReacceptAlways {
+	reverifyPlannerAssertStrings(t, "classes", plan.Classes, []string{designmodels.ChangeClassExternalEffect, designmodels.ChangeClassPrompt, designmodels.ChangeClassLogic})
+	if plan.Bump != designmodels.VersionBumpMajor || plan.Reaccept != designmodels.ReacceptAlways {
 		t.Errorf("expected major and always, got %q and %q", plan.Bump, plan.Reaccept)
 	}
 	allNodes := []string{"next_post", "draft", "guard", "approve", "publish", "publish_linkedin", "record"}
@@ -109,10 +109,10 @@ func TestPlanForThePRDChangeIsMajorAndFull(t *testing.T) {
 		{"next_post", "draft"}, {"draft", "guard"}, {"guard", "approve"}, {"approve", "publish"},
 		{"approve", "publish_linkedin"}, {"publish", "record"}, {"publish_linkedin", "record"},
 	}
-	reverifyPlannerAssertLayers(t, plan, reverifyPlannerLayers(models.LayerScopeFull,
-		models.LayerPlan{Scope: models.LayerScopeFull, NodeIDs: allNodes},
-		models.LayerPlan{Scope: models.LayerScopeFull, Edges: allEdges}))
-	reverifyPlannerAssertStrings(t, "extra checks", plan.ExtraChecks, append(reverifyPlannerBaseChecks(), models.ExtraCheckCompareWithPrevious))
+	reverifyPlannerAssertLayers(t, plan, reverifyPlannerLayers(designmodels.LayerScopeFull,
+		designmodels.LayerPlan{Scope: designmodels.LayerScopeFull, NodeIDs: allNodes},
+		designmodels.LayerPlan{Scope: designmodels.LayerScopeFull, Edges: allEdges}))
+	reverifyPlannerAssertStrings(t, "extra checks", plan.ExtraChecks, append(reverifyPlannerBaseChecks(), designmodels.ExtraCheckCompareWithPrevious))
 	reverifyPlannerAssertStrings(t, "claims to recheck", plan.ClaimsToRecheck, nil)
 }
 
@@ -120,135 +120,143 @@ func TestPlanForThePRDChangeIsMajorAndFull(t *testing.T) {
 func TestPlanClassifiesEachKindOfChange(t *testing.T) {
 	testCases := []struct {
 		name             string
-		prepareBoth      func(spec *models.WorkflowSpec)
-		changeNew        func(spec *models.WorkflowSpec)
+		prepareBoth      func(spec *designmodels.WorkflowSpec)
+		changeNew        func(spec *designmodels.WorkflowSpec)
 		expectedClasses  []string
 		expectedBump     string
 		expectedReaccept string
 	}{
 		{
 			name:            "uses change on an external_write node (E07)",
-			changeNew:       func(spec *models.WorkflowSpec) { specDiffNode(t, spec, "publish").Uses = "mcp:x/create_thread" },
-			expectedClasses: []string{models.ChangeClassExternalEffect}, expectedBump: models.VersionBumpMajor, expectedReaccept: models.ReacceptAlways,
+			changeNew:       func(spec *designmodels.WorkflowSpec) { specDiffNode(t, spec, "publish").Uses = "mcp:x/create_thread" },
+			expectedClasses: []string{designmodels.ChangeClassExternalEffect}, expectedBump: designmodels.VersionBumpMajor, expectedReaccept: designmodels.ReacceptAlways,
 		},
 		{
-			name:            "uses change on a read node (E08)",
-			changeNew:       func(spec *models.WorkflowSpec) { specDiffNode(t, spec, "next_post").Uses = "mcp:airtable/list_records" },
-			expectedClasses: []string{models.ChangeClassConnector}, expectedBump: models.VersionBumpMinor, expectedReaccept: models.ReacceptNever,
+			name: "uses change on a read node (E08)",
+			changeNew: func(spec *designmodels.WorkflowSpec) {
+				specDiffNode(t, spec, "next_post").Uses = "mcp:airtable/list_records"
+			},
+			expectedClasses: []string{designmodels.ChangeClassConnector}, expectedBump: designmodels.VersionBumpMinor, expectedReaccept: designmodels.ReacceptNever,
 		},
 		{
 			name: "effects read to external_write (E09)",
-			changeNew: func(spec *models.WorkflowSpec) {
-				specDiffNode(t, spec, "next_post").Effects = models.NodeEffectExternalWrite
+			changeNew: func(spec *designmodels.WorkflowSpec) {
+				specDiffNode(t, spec, "next_post").Effects = designmodels.NodeEffectExternalWrite
 			},
-			expectedClasses: []string{models.ChangeClassExternalEffect}, expectedBump: models.VersionBumpMajor, expectedReaccept: models.ReacceptAlways,
+			expectedClasses: []string{designmodels.ChangeClassExternalEffect}, expectedBump: designmodels.VersionBumpMajor, expectedReaccept: designmodels.ReacceptAlways,
 		},
 		{
-			name:            "effects external_write to none (E10)",
-			changeNew:       func(spec *models.WorkflowSpec) { specDiffNode(t, spec, "publish").Effects = models.NodeEffectNone },
-			expectedClasses: []string{models.ChangeClassLogic}, expectedBump: models.VersionBumpMinor, expectedReaccept: models.ReacceptIfOutputsChange,
+			name: "effects external_write to none (E10)",
+			changeNew: func(spec *designmodels.WorkflowSpec) {
+				specDiffNode(t, spec, "publish").Effects = designmodels.NodeEffectNone
+			},
+			expectedClasses: []string{designmodels.ChangeClassLogic}, expectedBump: designmodels.VersionBumpMinor, expectedReaccept: designmodels.ReacceptIfOutputsChange,
 		},
 		{
 			name: "human node removed (E11)",
-			changeNew: func(spec *models.WorkflowSpec) {
+			changeNew: func(spec *designmodels.WorkflowSpec) {
 				specDiffRemoveNode(spec, "approve")
 				spec.Edges = append(spec.Edges, [2]string{"guard", "publish"})
 			},
-			expectedClasses: []string{models.ChangeClassAutonomy, models.ChangeClassLogic}, expectedBump: models.VersionBumpMajor, expectedReaccept: models.ReacceptAlways,
+			expectedClasses: []string{designmodels.ChangeClassAutonomy, designmodels.ChangeClassLogic}, expectedBump: designmodels.VersionBumpMajor, expectedReaccept: designmodels.ReacceptAlways,
 		},
 		{
 			name:            "only trigger.cron (E12)",
-			changeNew:       func(spec *models.WorkflowSpec) { spec.Trigger.Cron = "0 9 * * 1-5" },
-			expectedClasses: []string{models.ChangeClassConfigTuning}, expectedBump: models.VersionBumpPatch, expectedReaccept: models.ReacceptNever,
+			changeNew:       func(spec *designmodels.WorkflowSpec) { spec.Trigger.Cron = "0 9 * * 1-5" },
+			expectedClasses: []string{designmodels.ChangeClassConfigTuning}, expectedBump: designmodels.VersionBumpPatch, expectedReaccept: designmodels.ReacceptNever,
 		},
 		{
 			name:            "only retry.max (E13)",
-			changeNew:       func(spec *models.WorkflowSpec) { specDiffNode(t, spec, "publish").Retry.Max = 5 },
-			expectedClasses: []string{models.ChangeClassConfigTuning}, expectedBump: models.VersionBumpPatch, expectedReaccept: models.ReacceptNever,
+			changeNew:       func(spec *designmodels.WorkflowSpec) { specDiffNode(t, spec, "publish").Retry.Max = 5 },
+			expectedClasses: []string{designmodels.ChangeClassConfigTuning}, expectedBump: designmodels.VersionBumpPatch, expectedReaccept: designmodels.ReacceptNever,
 		},
 		{
 			name:            "model change on an action node (E21)",
-			prepareBoth:     func(spec *models.WorkflowSpec) { specDiffNode(t, spec, "publish").Model = "tier:fast" },
-			changeNew:       func(spec *models.WorkflowSpec) { specDiffNode(t, spec, "publish").Model = "tier:smart" },
-			expectedClasses: []string{models.ChangeClassModelSwap}, expectedBump: models.VersionBumpMinor, expectedReaccept: models.ReacceptAlways,
+			prepareBoth:     func(spec *designmodels.WorkflowSpec) { specDiffNode(t, spec, "publish").Model = "tier:fast" },
+			changeNew:       func(spec *designmodels.WorkflowSpec) { specDiffNode(t, spec, "publish").Model = "tier:smart" },
+			expectedClasses: []string{designmodels.ChangeClassModelSwap}, expectedBump: designmodels.VersionBumpMinor, expectedReaccept: designmodels.ReacceptAlways,
 		},
 		{
 			name:            "prompt change",
-			changeNew:       func(spec *models.WorkflowSpec) { specDiffNode(t, spec, "draft").Prompt = "prompts/draft.md@4" },
-			expectedClasses: []string{models.ChangeClassPrompt}, expectedBump: models.VersionBumpMinor, expectedReaccept: models.ReacceptIfOutputsChange,
+			changeNew:       func(spec *designmodels.WorkflowSpec) { specDiffNode(t, spec, "draft").Prompt = "prompts/draft.md@4" },
+			expectedClasses: []string{designmodels.ChangeClassPrompt}, expectedBump: designmodels.VersionBumpMinor, expectedReaccept: designmodels.ReacceptIfOutputsChange,
 		},
 		{
-			name:            "rate_limit claim change",
-			changeNew:       func(spec *models.WorkflowSpec) { specDiffNode(t, spec, "publish").RateLimit = "research://claims/C8" },
-			expectedClasses: []string{models.ChangeClassStaleClaim}, expectedBump: models.VersionBumpMinor, expectedReaccept: models.ReacceptIfLimitTightened,
+			name: "rate_limit claim change",
+			changeNew: func(spec *designmodels.WorkflowSpec) {
+				specDiffNode(t, spec, "publish").RateLimit = "research://claims/C8"
+			},
+			expectedClasses: []string{designmodels.ChangeClassStaleClaim}, expectedBump: designmodels.VersionBumpMinor, expectedReaccept: designmodels.ReacceptIfLimitTightened,
 		},
 		{
 			name:            "verify change (Q05)",
-			changeNew:       func(spec *models.WorkflowSpec) { specDiffNode(t, spec, "draft").Verify.K = 3 },
-			expectedClasses: []string{models.ChangeClassConfigTuning}, expectedBump: models.VersionBumpPatch, expectedReaccept: models.ReacceptNever,
+			changeNew:       func(spec *designmodels.WorkflowSpec) { specDiffNode(t, spec, "draft").Verify.K = 3 },
+			expectedClasses: []string{designmodels.ChangeClassConfigTuning}, expectedBump: designmodels.VersionBumpPatch, expectedReaccept: designmodels.ReacceptNever,
 		},
 		{
 			name:            "covers change (Q05)",
-			changeNew:       func(spec *models.WorkflowSpec) { specDiffNode(t, spec, "guard").Covers = []string{"SC2", "SC4"} },
-			expectedClasses: []string{models.ChangeClassLogic}, expectedBump: models.VersionBumpMinor, expectedReaccept: models.ReacceptIfOutputsChange,
+			changeNew:       func(spec *designmodels.WorkflowSpec) { specDiffNode(t, spec, "guard").Covers = []string{"SC2", "SC4"} },
+			expectedClasses: []string{designmodels.ChangeClassLogic}, expectedBump: designmodels.VersionBumpMinor, expectedReaccept: designmodels.ReacceptIfOutputsChange,
 		},
 		{
 			name:            "human.channel change",
-			changeNew:       func(spec *models.WorkflowSpec) { specDiffNode(t, spec, "approve").Human.Channel = "slack" },
-			expectedClasses: []string{models.ChangeClassConfigTuning}, expectedBump: models.VersionBumpPatch, expectedReaccept: models.ReacceptNever,
+			changeNew:       func(spec *designmodels.WorkflowSpec) { specDiffNode(t, spec, "approve").Human.Channel = "slack" },
+			expectedClasses: []string{designmodels.ChangeClassConfigTuning}, expectedBump: designmodels.VersionBumpPatch, expectedReaccept: designmodels.ReacceptNever,
 		},
 		{
 			name:            "human.when change",
-			changeNew:       func(spec *models.WorkflowSpec) { specDiffNode(t, spec, "approve").Human.When = "always" },
-			expectedClasses: []string{models.ChangeClassLogic}, expectedBump: models.VersionBumpMinor, expectedReaccept: models.ReacceptIfOutputsChange,
+			changeNew:       func(spec *designmodels.WorkflowSpec) { specDiffNode(t, spec, "approve").Human.When = "always" },
+			expectedClasses: []string{designmodels.ChangeClassLogic}, expectedBump: designmodels.VersionBumpMinor, expectedReaccept: designmodels.ReacceptIfOutputsChange,
 		},
 		{
-			name:            "kind changed away from human (EC12)",
-			changeNew:       func(spec *models.WorkflowSpec) { specDiffNode(t, spec, "approve").Kind = models.NodeKindCheck },
-			expectedClasses: []string{models.ChangeClassAutonomy}, expectedBump: models.VersionBumpMajor, expectedReaccept: models.ReacceptAlways,
+			name: "kind changed away from human (EC12)",
+			changeNew: func(spec *designmodels.WorkflowSpec) {
+				specDiffNode(t, spec, "approve").Kind = designmodels.NodeKindCheck
+			},
+			expectedClasses: []string{designmodels.ChangeClassAutonomy}, expectedBump: designmodels.VersionBumpMajor, expectedReaccept: designmodels.ReacceptAlways,
 		},
 		{
 			name: "human node added (EC13)",
-			changeNew: func(spec *models.WorkflowSpec) {
-				spec.Nodes = append(spec.Nodes, models.SpecNode{
-					ID: "review", Kind: models.NodeKindHuman, In: map[string]string{"draft": "draft.out"},
-					Human: &models.HumanGate{When: "always", Channel: "email", Timeout: "1h"},
+			changeNew: func(spec *designmodels.WorkflowSpec) {
+				spec.Nodes = append(spec.Nodes, designmodels.SpecNode{
+					ID: "review", Kind: designmodels.NodeKindHuman, In: map[string]string{"draft": "draft.out"},
+					Human: &designmodels.HumanGate{When: "always", Channel: "email", Timeout: "1h"},
 				})
 				spec.Edges = append(spec.Edges, [2]string{"guard", "review"})
 			},
-			expectedClasses: []string{models.ChangeClassLogic}, expectedBump: models.VersionBumpMinor, expectedReaccept: models.ReacceptIfOutputsChange,
+			expectedClasses: []string{designmodels.ChangeClassLogic}, expectedBump: designmodels.VersionBumpMinor, expectedReaccept: designmodels.ReacceptIfOutputsChange,
 		},
 		{
 			name: "write node added (EC14)",
-			changeNew: func(spec *models.WorkflowSpec) {
-				spec.Nodes = append(spec.Nodes, models.SpecNode{
-					ID: "archive", Kind: models.NodeKindAction, Uses: "mcp:drive/upload", Effects: models.NodeEffectWrite,
+			changeNew: func(spec *designmodels.WorkflowSpec) {
+				spec.Nodes = append(spec.Nodes, designmodels.SpecNode{
+					ID: "archive", Kind: designmodels.NodeKindAction, Uses: "mcp:drive/upload", Effects: designmodels.NodeEffectWrite,
 				})
 				spec.Edges = append(spec.Edges, [2]string{"record", "archive"})
 			},
-			expectedClasses: []string{models.ChangeClassLogic}, expectedBump: models.VersionBumpMinor, expectedReaccept: models.ReacceptIfOutputsChange,
+			expectedClasses: []string{designmodels.ChangeClassLogic}, expectedBump: designmodels.VersionBumpMinor, expectedReaccept: designmodels.ReacceptIfOutputsChange,
 		},
 		{
 			name: "prompt and retry.max together: minor outranks patch (R14)",
-			changeNew: func(spec *models.WorkflowSpec) {
+			changeNew: func(spec *designmodels.WorkflowSpec) {
 				publish := specDiffNode(t, spec, "publish")
 				publish.Prompt = "prompts/publish.md@1"
 				publish.Retry.Max = 5
 			},
-			expectedClasses: []string{models.ChangeClassPrompt, models.ChangeClassConfigTuning}, expectedBump: models.VersionBumpMinor, expectedReaccept: models.ReacceptIfOutputsChange,
+			expectedClasses: []string{designmodels.ChangeClassPrompt, designmodels.ChangeClassConfigTuning}, expectedBump: designmodels.VersionBumpMinor, expectedReaccept: designmodels.ReacceptIfOutputsChange,
 		},
 		{
 			name: "rate_limit claim and rules together: if_limit_tightened outranks if_outputs_change (R14)",
-			changeNew: func(spec *models.WorkflowSpec) {
+			changeNew: func(spec *designmodels.WorkflowSpec) {
 				specDiffNode(t, spec, "publish").RateLimit = "research://claims/C8"
 				specDiffNode(t, spec, "draft").Rules = []string{"no_links"}
 			},
-			expectedClasses: []string{models.ChangeClassStaleClaim, models.ChangeClassLogic}, expectedBump: models.VersionBumpMinor, expectedReaccept: models.ReacceptIfLimitTightened,
+			expectedClasses: []string{designmodels.ChangeClassStaleClaim, designmodels.ChangeClassLogic}, expectedBump: designmodels.VersionBumpMinor, expectedReaccept: designmodels.ReacceptIfLimitTightened,
 		},
 		{
 			name:            "only trigger.type",
-			changeNew:       func(spec *models.WorkflowSpec) { spec.Trigger.Type = models.SpecTriggerWebhook },
-			expectedClasses: []string{models.ChangeClassLogic}, expectedBump: models.VersionBumpMinor, expectedReaccept: models.ReacceptIfOutputsChange,
+			changeNew:       func(spec *designmodels.WorkflowSpec) { spec.Trigger.Type = designmodels.SpecTriggerWebhook },
+			expectedClasses: []string{designmodels.ChangeClassLogic}, expectedBump: designmodels.VersionBumpMinor, expectedReaccept: designmodels.ReacceptIfOutputsChange,
 		},
 	}
 	for _, testCase := range testCases {
@@ -273,55 +281,55 @@ func TestPlanScopesLayersAndAddsExtraChecks(t *testing.T) {
 	publishEdges := [][2]string{{"approve", "publish"}, {"publish", "record"}}
 	testCases := []struct {
 		name           string
-		prepareBoth    func(spec *models.WorkflowSpec)
-		changeNew      func(spec *models.WorkflowSpec)
-		expectedLayers []models.LayerPlan
+		prepareBoth    func(spec *designmodels.WorkflowSpec)
+		changeNew      func(spec *designmodels.WorkflowSpec)
+		expectedLayers []designmodels.LayerPlan
 		expectedChecks []string
 	}{
 		{
 			name:      "only trigger.cron skips L1 and L2 (E12)",
-			changeNew: func(spec *models.WorkflowSpec) { spec.Trigger.Cron = "0 9 * * 1-5" },
-			expectedLayers: reverifyPlannerLayers(models.LayerScopeFull,
-				models.LayerPlan{Scope: models.LayerScopeSkip}, models.LayerPlan{Scope: models.LayerScopeSkip}),
-			expectedChecks: append(reverifyPlannerBaseChecks(), models.ExtraCheckTriggerFakeClockTests),
+			changeNew: func(spec *designmodels.WorkflowSpec) { spec.Trigger.Cron = "0 9 * * 1-5" },
+			expectedLayers: reverifyPlannerLayers(designmodels.LayerScopeFull,
+				designmodels.LayerPlan{Scope: designmodels.LayerScopeSkip}, designmodels.LayerPlan{Scope: designmodels.LayerScopeSkip}),
+			expectedChecks: append(reverifyPlannerBaseChecks(), designmodels.ExtraCheckTriggerFakeClockTests),
 		},
 		{
 			name:      "only trigger.type adds no fake-clock tests",
-			changeNew: func(spec *models.WorkflowSpec) { spec.Trigger.Type = models.SpecTriggerWebhook },
-			expectedLayers: reverifyPlannerLayers(models.LayerScopeFull,
-				models.LayerPlan{Scope: models.LayerScopeSkip}, models.LayerPlan{Scope: models.LayerScopeSkip}),
+			changeNew: func(spec *designmodels.WorkflowSpec) { spec.Trigger.Type = designmodels.SpecTriggerWebhook },
+			expectedLayers: reverifyPlannerLayers(designmodels.LayerScopeFull,
+				designmodels.LayerPlan{Scope: designmodels.LayerScopeSkip}, designmodels.LayerPlan{Scope: designmodels.LayerScopeSkip}),
 			expectedChecks: reverifyPlannerBaseChecks(),
 		},
 		{
 			name:      "retry.max scopes L1 to the node and its downstream (E13)",
-			changeNew: func(spec *models.WorkflowSpec) { specDiffNode(t, spec, "publish").Retry.Max = 5 },
-			expectedLayers: reverifyPlannerLayers(models.LayerScopeFull,
-				models.LayerPlan{Scope: models.LayerScopeScoped, NodeIDs: []string{"publish", "record"}},
-				models.LayerPlan{Scope: models.LayerScopeScoped, Edges: publishEdges}),
+			changeNew: func(spec *designmodels.WorkflowSpec) { specDiffNode(t, spec, "publish").Retry.Max = 5 },
+			expectedLayers: reverifyPlannerLayers(designmodels.LayerScopeFull,
+				designmodels.LayerPlan{Scope: designmodels.LayerScopeScoped, NodeIDs: []string{"publish", "record"}},
+				designmodels.LayerPlan{Scope: designmodels.LayerScopeScoped, Edges: publishEdges}),
 			expectedChecks: reverifyPlannerBaseChecks(),
 		},
 		{
 			name:        "model swap adds every llm and agent node to L1 (E21)",
-			prepareBoth: func(spec *models.WorkflowSpec) { specDiffNode(t, spec, "publish").Model = "tier:fast" },
-			changeNew:   func(spec *models.WorkflowSpec) { specDiffNode(t, spec, "publish").Model = "tier:smart" },
-			expectedLayers: reverifyPlannerLayers(models.LayerScopeFull,
-				models.LayerPlan{Scope: models.LayerScopeScoped, NodeIDs: []string{"draft", "publish", "record"}},
-				models.LayerPlan{Scope: models.LayerScopeScoped, Edges: publishEdges}),
+			prepareBoth: func(spec *designmodels.WorkflowSpec) { specDiffNode(t, spec, "publish").Model = "tier:fast" },
+			changeNew:   func(spec *designmodels.WorkflowSpec) { specDiffNode(t, spec, "publish").Model = "tier:smart" },
+			expectedLayers: reverifyPlannerLayers(designmodels.LayerScopeFull,
+				designmodels.LayerPlan{Scope: designmodels.LayerScopeScoped, NodeIDs: []string{"draft", "publish", "record"}},
+				designmodels.LayerPlan{Scope: designmodels.LayerScopeScoped, Edges: publishEdges}),
 			expectedChecks: reverifyPlannerBaseChecks(),
 		},
 		{
 			name: "a major change runs every layer in full (E09)",
-			changeNew: func(spec *models.WorkflowSpec) {
-				specDiffNode(t, spec, "next_post").Effects = models.NodeEffectExternalWrite
+			changeNew: func(spec *designmodels.WorkflowSpec) {
+				specDiffNode(t, spec, "next_post").Effects = designmodels.NodeEffectExternalWrite
 			},
-			expectedLayers: reverifyPlannerLayers(models.LayerScopeFull,
-				models.LayerPlan{Scope: models.LayerScopeFull, NodeIDs: reverifyPlannerFixtureNodeIDs()},
-				models.LayerPlan{Scope: models.LayerScopeFull, Edges: specDiffFixtureEdges()}),
+			expectedLayers: reverifyPlannerLayers(designmodels.LayerScopeFull,
+				designmodels.LayerPlan{Scope: designmodels.LayerScopeFull, NodeIDs: reverifyPlannerFixtureNodeIDs()},
+				designmodels.LayerPlan{Scope: designmodels.LayerScopeFull, Edges: specDiffFixtureEdges()}),
 			expectedChecks: reverifyPlannerBaseChecks(),
 		},
 		{
 			name: "every extra check is added once, in order",
-			changeNew: func(spec *models.WorkflowSpec) {
+			changeNew: func(spec *designmodels.WorkflowSpec) {
 				spec.Trigger.Cron = "0 9 * * 1-5"
 				spec.Trigger.Timezone = "UTC"
 				specDiffNode(t, spec, "draft").Prompt = "prompts/draft.md@4"
@@ -329,8 +337,8 @@ func TestPlanScopesLayersAndAddsExtraChecks(t *testing.T) {
 				specDiffNode(t, spec, "publish").RateLimit = "research://claims/C8"
 			},
 			expectedChecks: append(reverifyPlannerBaseChecks(),
-				models.ExtraCheckTriggerFakeClockTests, models.ExtraCheckCompareWithPrevious,
-				models.ExtraCheckLiveReadProbe, models.ExtraCheckReResearchClaims),
+				designmodels.ExtraCheckTriggerFakeClockTests, designmodels.ExtraCheckCompareWithPrevious,
+				designmodels.ExtraCheckLiveReadProbe, designmodels.ExtraCheckReResearchClaims),
 		},
 	}
 	for _, testCase := range testCases {
@@ -357,42 +365,42 @@ func TestPlanUsesCallerSetAutonomyAndClaims(t *testing.T) {
 
 		plan := service.PlanReverify(diff, service.Impact(diff, spec))
 
-		if len(plan.Findings) != 1 || plan.Findings[0].Class != models.ChangeClassStaleClaim || plan.Findings[0].Path != "claim" {
+		if len(plan.Findings) != 1 || plan.Findings[0].Class != designmodels.ChangeClassStaleClaim || plan.Findings[0].Path != "claim" {
 			t.Errorf("expected one stale_claim finding with path claim, got %+v", plan.Findings)
 		}
 		reverifyPlannerAssertStrings(t, "claims to recheck", plan.ClaimsToRecheck, []string{"C7"})
-		if plan.Bump != models.VersionBumpMinor || plan.Reaccept != models.ReacceptIfLimitTightened {
+		if plan.Bump != designmodels.VersionBumpMinor || plan.Reaccept != designmodels.ReacceptIfLimitTightened {
 			t.Errorf("expected minor and if_limit_tightened, got %q and %q", plan.Bump, plan.Reaccept)
 		}
-		reverifyPlannerAssertLayers(t, plan, reverifyPlannerLayers(models.LayerScopeFull,
-			models.LayerPlan{Scope: models.LayerScopeScoped, NodeIDs: []string{"publish", "record"}},
-			models.LayerPlan{Scope: models.LayerScopeScoped, Edges: [][2]string{{"approve", "publish"}, {"publish", "record"}}}))
-		reverifyPlannerAssertStrings(t, "extra checks", plan.ExtraChecks, append(reverifyPlannerBaseChecks(), models.ExtraCheckReResearchClaims))
+		reverifyPlannerAssertLayers(t, plan, reverifyPlannerLayers(designmodels.LayerScopeFull,
+			designmodels.LayerPlan{Scope: designmodels.LayerScopeScoped, NodeIDs: []string{"publish", "record"}},
+			designmodels.LayerPlan{Scope: designmodels.LayerScopeScoped, Edges: [][2]string{{"approve", "publish"}, {"publish", "record"}}}))
+		reverifyPlannerAssertStrings(t, "extra checks", plan.ExtraChecks, append(reverifyPlannerBaseChecks(), designmodels.ExtraCheckReResearchClaims))
 	})
 
 	t.Run("autonomy change (E16)", func(t *testing.T) {
 		service := NewSpecDiffService()
 		spec := loadTestdataSpec(t, specDiffValidFixture)
 		diff := service.Diff(spec, spec)
-		diff.AutonomyChange = &models.ValueChange{Old: "L1", New: "L2"}
+		diff.AutonomyChange = &designmodels.ValueChange{Old: "L1", New: "L2"}
 
 		plan := service.PlanReverify(diff, service.Impact(diff, spec))
 
-		expectedFindings := []models.ChangeFinding{{Class: models.ChangeClassAutonomy, Path: "autonomy", Detail: "L1 → L2"}}
+		expectedFindings := []designmodels.ChangeFinding{{Class: designmodels.ChangeClassAutonomy, Path: "autonomy", Detail: "L1 → L2"}}
 		if !reflect.DeepEqual(plan.Findings, expectedFindings) {
 			t.Errorf("expected findings %+v, got %+v", expectedFindings, plan.Findings)
 		}
-		if plan.Bump != models.VersionBumpMajor || plan.Reaccept != models.ReacceptAlways {
+		if plan.Bump != designmodels.VersionBumpMajor || plan.Reaccept != designmodels.ReacceptAlways {
 			t.Errorf("expected major and always, got %q and %q", plan.Bump, plan.Reaccept)
 		}
-		reverifyPlannerAssertLayers(t, plan, reverifyPlannerLayers(models.LayerScopeFull,
-			models.LayerPlan{Scope: models.LayerScopeFull, NodeIDs: reverifyPlannerFixtureNodeIDs()},
-			models.LayerPlan{Scope: models.LayerScopeFull, Edges: specDiffFixtureEdges()}))
+		reverifyPlannerAssertLayers(t, plan, reverifyPlannerLayers(designmodels.LayerScopeFull,
+			designmodels.LayerPlan{Scope: designmodels.LayerScopeFull, NodeIDs: reverifyPlannerFixtureNodeIDs()},
+			designmodels.LayerPlan{Scope: designmodels.LayerScopeFull, Edges: specDiffFixtureEdges()}))
 	})
 
 	t.Run("claims to recheck come from claims and old and new rate limits, sorted", func(t *testing.T) {
 		service := NewSpecDiffService()
-		oldSpec, newSpec := specDiffPair(t, nil, func(spec *models.WorkflowSpec) {
+		oldSpec, newSpec := specDiffPair(t, nil, func(spec *designmodels.WorkflowSpec) {
 			specDiffNode(t, spec, "publish").RateLimit = "research://claims/C9"
 		})
 		diff := service.Diff(oldSpec, newSpec)
@@ -419,16 +427,16 @@ func TestPlanForAnEmptyDiffDoesNothing(t *testing.T) {
 	reverifyPlannerAssertStrings(t, "classes", plan.Classes, nil)
 	reverifyPlannerAssertStrings(t, "extra checks", plan.ExtraChecks, nil)
 	reverifyPlannerAssertStrings(t, "claims to recheck", plan.ClaimsToRecheck, nil)
-	if plan.Bump != models.VersionBumpNone || plan.Reaccept != models.ReacceptNever {
+	if plan.Bump != designmodels.VersionBumpNone || plan.Reaccept != designmodels.ReacceptNever {
 		t.Errorf("expected none and never, got %q and %q", plan.Bump, plan.Reaccept)
 	}
-	reverifyPlannerAssertLayers(t, plan, reverifyPlannerLayers(models.LayerScopeSkip,
-		models.LayerPlan{Scope: models.LayerScopeSkip}, models.LayerPlan{Scope: models.LayerScopeSkip}))
+	reverifyPlannerAssertLayers(t, plan, reverifyPlannerLayers(designmodels.LayerScopeSkip,
+		designmodels.LayerPlan{Scope: designmodels.LayerScopeSkip}, designmodels.LayerPlan{Scope: designmodels.LayerScopeSkip}))
 }
 
 // T20
 func TestPlanFindingsAreOrderedByClassNodeAndPath(t *testing.T) {
-	oldSpec, newSpec := specDiffPair(t, nil, func(spec *models.WorkflowSpec) {
+	oldSpec, newSpec := specDiffPair(t, nil, func(spec *designmodels.WorkflowSpec) {
 		specDiffNode(t, spec, "record").Retry.Max = 4
 		specDiffNode(t, spec, "publish").Timeout = "60s"
 		specDiffNode(t, spec, "publish").Retry.Max = 4
@@ -457,7 +465,7 @@ func TestPlanFindingsAreOrderedByClassNodeAndPath(t *testing.T) {
 	}
 
 	t.Run("a mix with spec-level changes is stable", func(t *testing.T) {
-		mixedOld, mixedNew := specDiffPair(t, nil, func(spec *models.WorkflowSpec) {
+		mixedOld, mixedNew := specDiffPair(t, nil, func(spec *designmodels.WorkflowSpec) {
 			spec.Intent = "other.yaml"
 			spec.Trigger.Cron = "0 9 * * 1-5"
 			specDiffNode(t, spec, "publish").Timeout = "60s"
@@ -476,8 +484,8 @@ func TestPlanFindingsAreOrderedByClassNodeAndPath(t *testing.T) {
 // T23
 func TestEveryFieldPathHasAClass(t *testing.T) {
 	expectedClassOrder := []string{
-		models.ChangeClassAutonomy, models.ChangeClassExternalEffect, models.ChangeClassModelSwap, models.ChangeClassPrompt,
-		models.ChangeClassConnector, models.ChangeClassStaleClaim, models.ChangeClassLogic, models.ChangeClassConfigTuning,
+		designmodels.ChangeClassAutonomy, designmodels.ChangeClassExternalEffect, designmodels.ChangeClassModelSwap, designmodels.ChangeClassPrompt,
+		designmodels.ChangeClassConnector, designmodels.ChangeClassStaleClaim, designmodels.ChangeClassLogic, designmodels.ChangeClassConfigTuning,
 	}
 	reverifyPlannerAssertStrings(t, "class order", ChangeClassOrder(), expectedClassOrder)
 	knownClasses := map[string]bool{}
@@ -496,7 +504,7 @@ func TestEveryFieldPathHasAClass(t *testing.T) {
 			"human.when", "human.channel", "human.timeout", "idempotency_key", "replay", "retry",
 			"rate_limit", "timeout", "step_cap", "tools", "data_egress", "covers", "verify",
 		})
-		changes := []models.NodeChange{
+		changes := []designmodels.NodeChange{
 			{NodeID: "n", OldKind: "human", NewKind: "check", OldEffects: "read", NewEffects: "external_write"},
 			{NodeID: "n", OldKind: "llm", NewKind: "llm", OldEffects: "none", NewEffects: "none"},
 		}
@@ -529,19 +537,19 @@ func TestEveryFieldPathHasAClass(t *testing.T) {
 	})
 
 	expectedSpecClasses := map[string]string{
-		"version": models.ChangeClassLogic, "id": models.ChangeClassLogic, "intent": models.ChangeClassLogic,
-		"trigger.type": models.ChangeClassLogic, "trigger.cron": models.ChangeClassConfigTuning,
-		"trigger.every": models.ChangeClassConfigTuning, "trigger.tz": models.ChangeClassConfigTuning,
-		"secrets": models.ChangeClassConfigTuning, "on_error": models.ChangeClassConfigTuning,
-		"schemas.PostRow": models.ChangeClassLogic,
+		"version": designmodels.ChangeClassLogic, "id": designmodels.ChangeClassLogic, "intent": designmodels.ChangeClassLogic,
+		"trigger.type": designmodels.ChangeClassLogic, "trigger.cron": designmodels.ChangeClassConfigTuning,
+		"trigger.every": designmodels.ChangeClassConfigTuning, "trigger.tz": designmodels.ChangeClassConfigTuning,
+		"secrets": designmodels.ChangeClassConfigTuning, "on_error": designmodels.ChangeClassConfigTuning,
+		"schemas.PostRow": designmodels.ChangeClassLogic,
 	}
 	for path, expectedClass := range expectedSpecClasses {
 		t.Run("spec path "+path, func(t *testing.T) {
 			service := NewSpecDiffService()
 			diff := specDiffEmpty()
-			diff.SpecChanges = []models.FieldChange{{Path: path, Old: `"a"`, New: `"b"`}}
+			diff.SpecChanges = []designmodels.FieldChange{{Path: path, Old: `"a"`, New: `"b"`}}
 
-			plan := service.PlanReverify(diff, models.ImpactAnalysis{})
+			plan := service.PlanReverify(diff, designmodels.ImpactAnalysis{})
 
 			if len(plan.Findings) != 1 || plan.Findings[0].Class != expectedClass || plan.Findings[0].Path != path {
 				t.Errorf("expected one %s finding for %q, got %+v", expectedClass, path, plan.Findings)
@@ -551,14 +559,14 @@ func TestEveryFieldPathHasAClass(t *testing.T) {
 }
 
 // reverifyPlannerFullNode is a node with every field of §4.3 set.
-func reverifyPlannerFullNode() models.SpecNode {
-	return models.SpecNode{
-		ID: "n", Kind: models.NodeKindAgent, Uses: "mcp:x/do", Effects: models.NodeEffectWrite, Model: "tier:fast",
-		Prompt: "p.md@1", In: map[string]string{"a": "m.out"}, Out: models.NodeOutput{Schema: "S"},
-		Rules: []string{"r"}, OnFail: "stop", Human: &models.HumanGate{When: "w", Channel: "email", Timeout: "1h"},
-		IdempotencyKey: "k", Replay: models.NodeReplaySafe, Retry: &models.RetryPolicy{Max: 1},
+func reverifyPlannerFullNode() designmodels.SpecNode {
+	return designmodels.SpecNode{
+		ID: "n", Kind: designmodels.NodeKindAgent, Uses: "mcp:x/do", Effects: designmodels.NodeEffectWrite, Model: "tier:fast",
+		Prompt: "p.md@1", In: map[string]string{"a": "m.out"}, Out: designmodels.NodeOutput{Schema: "S"},
+		Rules: []string{"r"}, OnFail: "stop", Human: &designmodels.HumanGate{When: "w", Channel: "email", Timeout: "1h"},
+		IdempotencyKey: "k", Replay: designmodels.NodeReplaySafe, Retry: &designmodels.RetryPolicy{Max: 1},
 		RateLimit: "research://claims/C1", Timeout: "30s", Tools: []string{"Read"}, StepCap: 5,
-		DataEgress: []string{"h.example"}, Covers: []string{"SC1"}, Verify: models.NodeVerify{K: 1},
+		DataEgress: []string{"h.example"}, Covers: []string{"SC1"}, Verify: designmodels.NodeVerify{K: 1},
 	}
 }
 
@@ -566,37 +574,37 @@ func reverifyPlannerFullNode() models.SpecNode {
 func TestPlanGivesOneFindingPerChangedField(t *testing.T) {
 	testCases := []struct {
 		name             string
-		changeNew        func(spec *models.WorkflowSpec)
+		changeNew        func(spec *designmodels.WorkflowSpec)
 		expectedFindings []string
 		expectedDetails  []string // nil when the case does not check details
 	}{
 		{
 			name: "uses and effects change to external_write together (EC15)",
-			changeNew: func(spec *models.WorkflowSpec) {
+			changeNew: func(spec *designmodels.WorkflowSpec) {
 				nextPost := specDiffNode(t, spec, "next_post")
 				nextPost.Uses = "mcp:x/create_post"
-				nextPost.Effects = models.NodeEffectExternalWrite
+				nextPost.Effects = designmodels.NodeEffectExternalWrite
 			},
 			expectedFindings: []string{"new_external_effect next_post uses", "new_external_effect next_post effects"},
 		},
 		{
 			name: "uses and effects change away from external_write together (EC15)",
-			changeNew: func(spec *models.WorkflowSpec) {
+			changeNew: func(spec *designmodels.WorkflowSpec) {
 				publish := specDiffNode(t, spec, "publish")
 				publish.Uses = "mcp:drive/upload"
-				publish.Effects = models.NodeEffectWrite
+				publish.Effects = designmodels.NodeEffectWrite
 			},
 			expectedFindings: []string{"connector_change publish uses", "logic_change publish effects"},
 		},
 		{
 			name:             "a model set where there was none reads (none) as the old value",
-			changeNew:        func(spec *models.WorkflowSpec) { specDiffNode(t, spec, "publish").Model = "tier:smart" },
+			changeNew:        func(spec *designmodels.WorkflowSpec) { specDiffNode(t, spec, "publish").Model = "tier:smart" },
 			expectedFindings: []string{"model_swap publish model"},
 			expectedDetails:  []string{"(none) → tier:smart"},
 		},
 		{
 			name:             "a model taken away reads (none) as the new value",
-			changeNew:        func(spec *models.WorkflowSpec) { specDiffNode(t, spec, "draft").Model = "" },
+			changeNew:        func(spec *designmodels.WorkflowSpec) { specDiffNode(t, spec, "draft").Model = "" },
 			expectedFindings: []string{"model_swap draft model"},
 			expectedDetails:  []string{"tier:fast → (none)"},
 		},
@@ -616,7 +624,7 @@ func TestPlanGivesOneFindingPerChangedField(t *testing.T) {
 }
 
 // reverifyPlannerFindingDetails returns the detail of every finding, in order.
-func reverifyPlannerFindingDetails(plan models.ReverifyPlan) []string {
+func reverifyPlannerFindingDetails(plan designmodels.ReverifyPlan) []string {
 	details := []string{}
 	for _, finding := range plan.Findings {
 		details = append(details, finding.Detail)
@@ -627,18 +635,18 @@ func reverifyPlannerFindingDetails(plan models.ReverifyPlan) []string {
 // T29
 func TestPlanModelSwapListsEachNodeOnce(t *testing.T) {
 	t.Run("spec without llm or agent nodes", func(t *testing.T) {
-		oldSpec := specDiffSmallSpec([]models.SpecNode{{ID: "a", Kind: models.NodeKindAction, Model: "tier:fast"}, {ID: "b", Kind: models.NodeKindAction}}, [][2]string{{"a", "b"}})
-		newSpec := specDiffSmallSpec([]models.SpecNode{{ID: "a", Kind: models.NodeKindAction, Model: "tier:smart"}, {ID: "b", Kind: models.NodeKindAction}}, [][2]string{{"a", "b"}})
+		oldSpec := specDiffSmallSpec([]designmodels.SpecNode{{ID: "a", Kind: designmodels.NodeKindAction, Model: "tier:fast"}, {ID: "b", Kind: designmodels.NodeKindAction}}, [][2]string{{"a", "b"}})
+		newSpec := specDiffSmallSpec([]designmodels.SpecNode{{ID: "a", Kind: designmodels.NodeKindAction, Model: "tier:smart"}, {ID: "b", Kind: designmodels.NodeKindAction}}, [][2]string{{"a", "b"}})
 
 		plan := reverifyPlannerRun(oldSpec, newSpec)
 
-		reverifyPlannerAssertLayers(t, plan, reverifyPlannerLayers(models.LayerScopeFull,
-			models.LayerPlan{Scope: models.LayerScopeScoped, NodeIDs: []string{"a", "b"}},
-			models.LayerPlan{Scope: models.LayerScopeScoped, Edges: [][2]string{{"a", "b"}}}))
+		reverifyPlannerAssertLayers(t, plan, reverifyPlannerLayers(designmodels.LayerScopeFull,
+			designmodels.LayerPlan{Scope: designmodels.LayerScopeScoped, NodeIDs: []string{"a", "b"}},
+			designmodels.LayerPlan{Scope: designmodels.LayerScopeScoped, Edges: [][2]string{{"a", "b"}}}))
 	})
 
 	t.Run("model swap on an llm node that is already impacted", func(t *testing.T) {
-		oldSpec, newSpec := specDiffPair(t, nil, func(spec *models.WorkflowSpec) { specDiffNode(t, spec, "draft").Model = "tier:smart" })
+		oldSpec, newSpec := specDiffPair(t, nil, func(spec *designmodels.WorkflowSpec) { specDiffNode(t, spec, "draft").Model = "tier:smart" })
 
 		plan := reverifyPlannerRun(oldSpec, newSpec)
 
@@ -653,8 +661,10 @@ func TestPlanModelSwapListsEachNodeOnce(t *testing.T) {
 func TestPlanClaimsToRecheckAreSortedAndUnique(t *testing.T) {
 	service := NewSpecDiffService()
 	oldSpec, newSpec := specDiffPair(t,
-		func(spec *models.WorkflowSpec) { specDiffNode(t, spec, "publish").RateLimit = "10/min" },
-		func(spec *models.WorkflowSpec) { specDiffNode(t, spec, "publish").RateLimit = "research://claims/C7" })
+		func(spec *designmodels.WorkflowSpec) { specDiffNode(t, spec, "publish").RateLimit = "10/min" },
+		func(spec *designmodels.WorkflowSpec) {
+			specDiffNode(t, spec, "publish").RateLimit = "research://claims/C7"
+		})
 	diff := service.Diff(oldSpec, newSpec)
 	diff.ChangedClaims = []string{"C9", "C4", "C9"}
 
@@ -672,7 +682,7 @@ func TestPlanClaimsToRecheckAreSortedAndUnique(t *testing.T) {
 	}
 
 	t.Run("a claim reference with an extra slash cites no claim", func(t *testing.T) {
-		oldSpecWithClaim, newSpecWithExtraPath := specDiffPair(t, nil, func(spec *models.WorkflowSpec) {
+		oldSpecWithClaim, newSpecWithExtraPath := specDiffPair(t, nil, func(spec *designmodels.WorkflowSpec) {
 			specDiffNode(t, spec, "publish").RateLimit = "research://claims/C7/extra"
 		})
 
@@ -685,22 +695,22 @@ func TestPlanClaimsToRecheckAreSortedAndUnique(t *testing.T) {
 // T35
 func TestPlanWithAnEmptyImpactSkipsScopedLayers(t *testing.T) {
 	service := NewSpecDiffService()
-	oldSpec, newSpec := specDiffPair(t, nil, func(spec *models.WorkflowSpec) { specDiffNode(t, spec, "draft").Prompt = "prompts/draft.md@4" })
+	oldSpec, newSpec := specDiffPair(t, nil, func(spec *designmodels.WorkflowSpec) { specDiffNode(t, spec, "draft").Prompt = "prompts/draft.md@4" })
 	diff := service.Diff(oldSpec, newSpec)
 
-	plan := service.PlanReverify(diff, models.ImpactAnalysis{})
+	plan := service.PlanReverify(diff, designmodels.ImpactAnalysis{})
 
-	reverifyPlannerAssertLayers(t, plan, reverifyPlannerLayers(models.LayerScopeFull,
-		models.LayerPlan{Scope: models.LayerScopeSkip}, models.LayerPlan{Scope: models.LayerScopeSkip}))
-	reverifyPlannerAssertStrings(t, "classes", plan.Classes, []string{models.ChangeClassPrompt})
+	reverifyPlannerAssertLayers(t, plan, reverifyPlannerLayers(designmodels.LayerScopeFull,
+		designmodels.LayerPlan{Scope: designmodels.LayerScopeSkip}, designmodels.LayerPlan{Scope: designmodels.LayerScopeSkip}))
+	reverifyPlannerAssertStrings(t, "classes", plan.Classes, []string{designmodels.ChangeClassPrompt})
 }
 
 // T36
 func TestDiffImpactAndPlanNeverReturnNilLists(t *testing.T) {
 	testCases := []struct {
 		name    string
-		oldSpec *models.WorkflowSpec
-		newSpec *models.WorkflowSpec
+		oldSpec *designmodels.WorkflowSpec
+		newSpec *designmodels.WorkflowSpec
 	}{
 		{"both specs nil", nil, nil},
 		{"equal specs", loadTestdataSpec(t, specDiffValidFixture), loadTestdataSpec(t, specDiffValidFixture)},
@@ -736,7 +746,7 @@ func TestDiffImpactAndPlanNeverReturnNilLists(t *testing.T) {
 }
 
 // specDiffCronChanged loads the fixture with only trigger.cron changed.
-func specDiffCronChanged(t *testing.T) *models.WorkflowSpec {
+func specDiffCronChanged(t *testing.T) *designmodels.WorkflowSpec {
 	t.Helper()
 
 	spec := loadTestdataSpec(t, specDiffValidFixture)

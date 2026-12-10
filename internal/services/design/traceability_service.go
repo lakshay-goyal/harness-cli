@@ -9,7 +9,12 @@ import (
 
 	"harness_cli/internal/apperrors/designerrors"
 	"harness_cli/internal/apperrors/researcherrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/benchmodels"
+	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/models/intakemodels"
+	"harness_cli/internal/models/researchmodels"
+	"harness_cli/internal/models/sharedmodels"
+	"harness_cli/internal/models/verifymodels"
 	"harness_cli/internal/repositories/designrepositories"
 	"harness_cli/internal/repositories/researchrepositories"
 	"harness_cli/internal/services/intake"
@@ -34,31 +39,31 @@ const (
 // TraceabilityService builds, scores and saves the L4 traceability matrix (PRD §10.4).
 type TraceabilityService interface {
 	// BuildMatrix builds the matrix from the intent and the spec with no evidence (all unknown) and saves it.
-	BuildMatrix(ctx context.Context) (*models.TraceabilityMatrix, error)
+	BuildMatrix(ctx context.Context) (*designmodels.TraceabilityMatrix, error)
 	// ScoreMatrix rebuilds the matrix, scores it from the evidence, re-checks adopted gaps, saves it and returns the result.
 	ScoreMatrix(ctx context.Context, evidence TraceabilityEvidence) (TraceabilityOutcome, error)
 }
 
 // TraceabilityEvidence is what the lower layers and the holistic judge found. A nil layer was not run.
 type TraceabilityEvidence struct {
-	NodeTests  *models.LayerResult // L1 (S42): Nodes
-	Simulation *models.LayerResult // L3 (S44)
-	Judge      *models.LayerResult // holistic judge (S48): Criteria
+	NodeTests  *verifymodels.LayerResult // L1 (S42): Nodes
+	Simulation *verifymodels.LayerResult // L3 (S44)
+	Judge      *verifymodels.LayerResult // holistic judge (S48): Criteria
 }
 
 // GapCheck is the L4 re-check of one adopted or pending research gap.
 type GapCheck struct {
 	GapID   string
-	Status  models.CheckStatus
+	Status  sharedmodels.CheckStatus
 	NodeIDs []string // implementing nodes, spec order; empty when none
 	Note    string   // empty when Status is pass
 }
 
 // TraceabilityOutcome is the scored matrix, the gap checks and the L4 traceability layer part.
 type TraceabilityOutcome struct {
-	Matrix    *models.TraceabilityMatrix
+	Matrix    *designmodels.TraceabilityMatrix
 	GapChecks []GapCheck
-	Layer     models.LayerResult // Status, Criteria, Notes only
+	Layer     verifymodels.LayerResult // Status, Criteria, Notes only
 }
 
 type traceabilityService struct {
@@ -96,7 +101,7 @@ func NewAblatedTraceabilityService(intentService intake.IntentService, specServi
 }
 
 // BuildMatrix maps every success criterion to the nodes, tests and judge that cover it, before any evidence exists.
-func (service *traceabilityService) BuildMatrix(ctx context.Context) (*models.TraceabilityMatrix, error) {
+func (service *traceabilityService) BuildMatrix(ctx context.Context) (*designmodels.TraceabilityMatrix, error) {
 	// 1. Stop at once when the caller has already given up.
 	if err := guardTraceabilityContextNotDone(ctx); err != nil {
 		return nil, err
@@ -107,12 +112,12 @@ func (service *traceabilityService) BuildMatrix(ctx context.Context) (*models.Tr
 		return nil, err
 	}
 	// 3. Build the covers. With no evidence yet, every test, judge and criterion is unknown.
-	matrix := &models.TraceabilityMatrix{
-		SchemaVersion: models.CurrentTraceabilitySchemaVersion,
+	matrix := &designmodels.TraceabilityMatrix{
+		SchemaVersion: designmodels.CurrentTraceabilitySchemaVersion,
 		Criteria:      buildTracedCriteria(intent, spec),
 	}
 	// 4. Save the matrix as traceability.json and log it.
-	if err := service.saveMatrix(matrix, models.CheckStatusUnknown, 0); err != nil {
+	if err := service.saveMatrix(matrix, sharedmodels.CheckStatusUnknown, 0); err != nil {
 		return nil, err
 	}
 	return matrix, nil
@@ -144,8 +149,8 @@ func (service *traceabilityService) ScoreMatrix(ctx context.Context, evidence Tr
 	layer := buildTraceabilityLayer(intent, spec, criterionResults, gapChecks, gapListFound)
 	layer = addNoResearchTraceabilityNote(layer, service.ablation)
 	// 7. Save the scored matrix as traceability.json and log it.
-	matrix := &models.TraceabilityMatrix{
-		SchemaVersion: models.CurrentTraceabilitySchemaVersion,
+	matrix := &designmodels.TraceabilityMatrix{
+		SchemaVersion: designmodels.CurrentTraceabilitySchemaVersion,
 		Criteria:      scoredCriteria,
 	}
 	if err := service.saveMatrix(matrix, layer.Status, len(gapChecks)); err != nil {
@@ -155,7 +160,7 @@ func (service *traceabilityService) ScoreMatrix(ctx context.Context, evidence Tr
 }
 
 // loadIntentAndSpec loads the intent and the default spec, returning their errors unchanged.
-func (service *traceabilityService) loadIntentAndSpec() (*models.IntentContract, *models.WorkflowSpec, error) {
+func (service *traceabilityService) loadIntentAndSpec() (*intakemodels.IntentContract, *designmodels.WorkflowSpec, error) {
 	intent, err := service.intentService.GetIntent()
 	if err != nil {
 		return nil, nil, err
@@ -168,13 +173,13 @@ func (service *traceabilityService) loadIntentAndSpec() (*models.IntentContract,
 }
 
 // loadGapList loads research/gaps.json. The bool is false when the file is missing, which is not an error.
-func (service *traceabilityService) loadGapList() (*models.GapList, bool, error) {
+func (service *traceabilityService) loadGapList() (*researchmodels.GapList, bool, error) {
 	gapList, err := service.researchRepository.FindGaps()
 	if err == nil {
 		return gapList, true, nil
 	}
 	if errors.Is(err, fs.ErrNotExist) {
-		return &models.GapList{Gaps: []models.Gap{}}, false, nil
+		return &researchmodels.GapList{Gaps: []researchmodels.Gap{}}, false, nil
 	}
 	service.logger.Error("loading research gaps failed", "file", researchrepositories.ResearchGapsFile, "error", err)
 	var corruptError *researcherrors.ErrResearchFileCorrupt
@@ -186,43 +191,43 @@ func (service *traceabilityService) loadGapList() (*models.GapList, bool, error)
 }
 
 // buildTracedCriteria builds one traced criterion per intent success criterion, in intent order, with no evidence.
-func buildTracedCriteria(intent *models.IntentContract, spec *models.WorkflowSpec) []models.TracedCriterion {
-	tracedCriteria := []models.TracedCriterion{}
+func buildTracedCriteria(intent *intakemodels.IntentContract, spec *designmodels.WorkflowSpec) []designmodels.TracedCriterion {
+	tracedCriteria := []designmodels.TracedCriterion{}
 	for _, criterion := range intent.SuccessCriteria {
-		tracedCriteria = append(tracedCriteria, models.TracedCriterion{
+		tracedCriteria = append(tracedCriteria, designmodels.TracedCriterion{
 			ID:     criterion.ID,
 			Text:   criterion.Text,
 			Covers: buildTraceabilityCovers(criterion, spec),
-			Status: models.CheckStatusUnknown,
+			Status: sharedmodels.CheckStatusUnknown,
 		})
 	}
 	return tracedCriteria
 }
 
 // buildTraceabilityCovers lists, in order: node covers, L1 node-test covers, the simulation cover and the judge cover.
-func buildTraceabilityCovers(criterion models.SuccessCriterion, spec *models.WorkflowSpec) []models.CoverRef {
+func buildTraceabilityCovers(criterion intakemodels.SuccessCriterion, spec *designmodels.WorkflowSpec) []designmodels.CoverRef {
 	coveringNodes := nodesCoveringCriterion(criterion.ID, spec)
-	covers := []models.CoverRef{}
+	covers := []designmodels.CoverRef{}
 	for _, node := range coveringNodes {
 		// A node cover only says the node exists, so it is always pass.
-		covers = append(covers, models.CoverRef{Kind: models.CoverKindNode, ID: node.ID, Status: models.CheckStatusPass})
+		covers = append(covers, designmodels.CoverRef{Kind: designmodels.CoverKindNode, ID: node.ID, Status: sharedmodels.CheckStatusPass})
 	}
 	for _, node := range coveringNodes {
 		if hasVerifyBlock(node) {
-			covers = append(covers, newUnknownCover(models.CoverKindTest, NodeTestCoverPrefix+node.ID))
+			covers = append(covers, newUnknownCover(designmodels.CoverKindTest, NodeTestCoverPrefix+node.ID))
 		}
 	}
 	if isCheckedBySimulation(criterion) {
-		covers = append(covers, newUnknownCover(models.CoverKindTest, SimulationCoverID))
+		covers = append(covers, newUnknownCover(designmodels.CoverKindTest, SimulationCoverID))
 	}
-	covers = append(covers, newUnknownCover(models.CoverKindJudge, HolisticJudgeCoverID))
+	covers = append(covers, newUnknownCover(designmodels.CoverKindJudge, HolisticJudgeCoverID))
 	return covers
 }
 
 // nodesCoveringCriterion returns the spec nodes, in spec order, whose covers list the criterion id.
 // A node that lists the id twice is returned once.
-func nodesCoveringCriterion(criterionID string, spec *models.WorkflowSpec) []models.SpecNode {
-	coveringNodes := []models.SpecNode{}
+func nodesCoveringCriterion(criterionID string, spec *designmodels.WorkflowSpec) []designmodels.SpecNode {
+	coveringNodes := []designmodels.SpecNode{}
 	for _, node := range spec.Nodes {
 		if containsTraceabilityText(node.Covers, criterionID) {
 			coveringNodes = append(coveringNodes, node)
@@ -232,14 +237,14 @@ func nodesCoveringCriterion(criterionID string, spec *models.WorkflowSpec) []mod
 }
 
 // newUnknownCover is a test or judge cover that has no evidence yet.
-func newUnknownCover(kind string, coverID string) models.CoverRef {
-	return models.CoverRef{Kind: kind, ID: coverID, Status: models.CheckStatusUnknown}
+func newUnknownCover(kind string, coverID string) designmodels.CoverRef {
+	return designmodels.CoverRef{Kind: kind, ID: coverID, Status: sharedmodels.CheckStatusUnknown}
 }
 
 // scoreTracedCriteria scores every criterion and returns the scored criteria with their layer results.
-func scoreTracedCriteria(tracedCriteria []models.TracedCriterion, evidence TraceabilityEvidence) ([]models.TracedCriterion, []models.CriterionResult) {
-	scoredCriteria := []models.TracedCriterion{}
-	criterionResults := []models.CriterionResult{}
+func scoreTracedCriteria(tracedCriteria []designmodels.TracedCriterion, evidence TraceabilityEvidence) ([]designmodels.TracedCriterion, []verifymodels.CriterionResult) {
+	scoredCriteria := []designmodels.TracedCriterion{}
+	criterionResults := []verifymodels.CriterionResult{}
 	for _, criterion := range tracedCriteria {
 		scoredCriterion, criterionResult := scoreCriterion(criterion, evidence)
 		scoredCriteria = append(scoredCriteria, scoredCriterion)
@@ -249,14 +254,14 @@ func scoreTracedCriteria(tracedCriteria []models.TracedCriterion, evidence Trace
 }
 
 // scoreCriterion sets every cover from its evidence, then the criterion status and its one note.
-func scoreCriterion(criterion models.TracedCriterion, evidence TraceabilityEvidence) (models.TracedCriterion, models.CriterionResult) {
-	scoredCovers := []models.CoverRef{}
+func scoreCriterion(criterion designmodels.TracedCriterion, evidence TraceabilityEvidence) (designmodels.TracedCriterion, verifymodels.CriterionResult) {
+	scoredCovers := []designmodels.CoverRef{}
 	judgeNote := ""
 	for _, cover := range criterion.Covers {
 		switch {
-		case cover.Kind == models.CoverKindNode:
+		case cover.Kind == designmodels.CoverKindNode:
 			// The node exists: nothing to score.
-		case cover.Kind == models.CoverKindJudge:
+		case cover.Kind == designmodels.CoverKindJudge:
 			cover.Status, judgeNote = judgeCriterion(criterion.ID, evidence)
 		case cover.ID == SimulationCoverID:
 			cover.Status = simulationStatus(evidence)
@@ -267,7 +272,7 @@ func scoreCriterion(criterion models.TracedCriterion, evidence TraceabilityEvide
 	}
 	criterion.Covers = scoredCovers
 	criterion.Status = traceabilityCriterionStatus(criterion)
-	criterionResult := models.CriterionResult{
+	criterionResult := verifymodels.CriterionResult{
 		ID:     criterion.ID,
 		Status: criterion.Status,
 		Note:   traceabilityCriterionNote(criterion, judgeNote),
@@ -276,54 +281,54 @@ func scoreCriterion(criterion models.TracedCriterion, evidence TraceabilityEvide
 }
 
 // nodeTestStatus is the L1 status of the first result for the node; missing or skipped evidence is unknown.
-func nodeTestStatus(nodeID string, evidence TraceabilityEvidence) models.CheckStatus {
+func nodeTestStatus(nodeID string, evidence TraceabilityEvidence) sharedmodels.CheckStatus {
 	if evidence.NodeTests == nil {
-		return models.CheckStatusUnknown
+		return sharedmodels.CheckStatusUnknown
 	}
 	for _, nodeResult := range evidence.NodeTests.Nodes {
 		if nodeResult.ID == nodeID {
 			return unknownWhenSkipped(shared.NormalizeCheckStatus(nodeResult.Status))
 		}
 	}
-	return models.CheckStatusUnknown
+	return sharedmodels.CheckStatusUnknown
 }
 
 // simulationStatus is the effective L3 status, counting failed children; missing or skipped L3 is unknown.
-func simulationStatus(evidence TraceabilityEvidence) models.CheckStatus {
+func simulationStatus(evidence TraceabilityEvidence) sharedmodels.CheckStatus {
 	if evidence.Simulation == nil {
-		return models.CheckStatusUnknown
+		return sharedmodels.CheckStatusUnknown
 	}
 	return unknownWhenSkipped(shared.EffectiveLayerStatus(*evidence.Simulation))
 }
 
 // judgeCriterion is the holistic judge's status and note for the first entry with the criterion id.
-func judgeCriterion(criterionID string, evidence TraceabilityEvidence) (models.CheckStatus, string) {
+func judgeCriterion(criterionID string, evidence TraceabilityEvidence) (sharedmodels.CheckStatus, string) {
 	if evidence.Judge == nil {
-		return models.CheckStatusUnknown, ""
+		return sharedmodels.CheckStatusUnknown, ""
 	}
 	for _, judgeResult := range evidence.Judge.Criteria {
 		if judgeResult.ID == criterionID {
 			return unknownWhenSkipped(shared.NormalizeCheckStatus(judgeResult.Status)), judgeResult.Note
 		}
 	}
-	return models.CheckStatusUnknown, ""
+	return sharedmodels.CheckStatusUnknown, ""
 }
 
 // unknownWhenSkipped turns skipped into unknown: evidence that was not gathered is never a pass.
-func unknownWhenSkipped(status models.CheckStatus) models.CheckStatus {
-	if status == models.CheckStatusSkipped {
-		return models.CheckStatusUnknown
+func unknownWhenSkipped(status sharedmodels.CheckStatus) sharedmodels.CheckStatus {
+	if status == sharedmodels.CheckStatusSkipped {
+		return sharedmodels.CheckStatusUnknown
 	}
 	return status
 }
 
 // buildTraceabilityLayer collects the criterion results, the notes in R14 order and the combined status.
-func buildTraceabilityLayer(intent *models.IntentContract, spec *models.WorkflowSpec, criterionResults []models.CriterionResult, gapChecks []GapCheck, gapListFound bool) models.LayerResult {
+func buildTraceabilityLayer(intent *intakemodels.IntentContract, spec *designmodels.WorkflowSpec, criterionResults []verifymodels.CriterionResult, gapChecks []GapCheck, gapListFound bool) verifymodels.LayerResult {
 	notes := []string{}
-	statuses := []models.CheckStatus{}
+	statuses := []sharedmodels.CheckStatus{}
 	if len(intent.SuccessCriteria) == 0 {
 		notes = append(notes, traceabilityNoCriteriaNote)
-		statuses = append(statuses, models.CheckStatusUnknown)
+		statuses = append(statuses, sharedmodels.CheckStatusUnknown)
 	}
 	for _, criterionResult := range criterionResults {
 		statuses = append(statuses, criterionResult.Status)
@@ -340,24 +345,24 @@ func buildTraceabilityLayer(intent *models.IntentContract, spec *models.Workflow
 	}
 	for _, warningNote := range warningNotes {
 		notes = append(notes, warningNote)
-		statuses = append(statuses, models.CheckStatusWarn)
+		statuses = append(statuses, sharedmodels.CheckStatusWarn)
 	}
-	return models.LayerResult{Status: shared.CombineCheckStatuses(statuses), Criteria: criterionResults, Notes: notes}
+	return verifymodels.LayerResult{Status: shared.CombineCheckStatuses(statuses), Criteria: criterionResults, Notes: notes}
 }
 
 // addNoResearchTraceabilityNote adds the S75 R18 note as a warning under no-research, so L4 never passes only
 // because research was skipped. Any other ablation returns the layer unchanged.
-func addNoResearchTraceabilityNote(layer models.LayerResult, ablation string) models.LayerResult {
-	if ablation != models.AblationNoResearch {
+func addNoResearchTraceabilityNote(layer verifymodels.LayerResult, ablation string) verifymodels.LayerResult {
+	if ablation != benchmodels.AblationNoResearch {
 		return layer
 	}
 	layer.Notes = append(layer.Notes, traceabilityNoResearchNote)
-	layer.Status = shared.CombineCheckStatuses([]models.CheckStatus{layer.Status, models.CheckStatusWarn})
+	layer.Status = shared.CombineCheckStatuses([]sharedmodels.CheckStatus{layer.Status, sharedmodels.CheckStatusWarn})
 	return layer
 }
 
 // orphanCoverNotes reports, once per node and id, every node that covers an id the intent does not define.
-func orphanCoverNotes(intent *models.IntentContract, spec *models.WorkflowSpec) []string {
+func orphanCoverNotes(intent *intakemodels.IntentContract, spec *designmodels.WorkflowSpec) []string {
 	definedCriterionIDs := []string{}
 	for _, criterion := range intent.SuccessCriteria {
 		definedCriterionIDs = append(definedCriterionIDs, criterion.ID)
@@ -377,7 +382,7 @@ func orphanCoverNotes(intent *models.IntentContract, spec *models.WorkflowSpec) 
 }
 
 // saveMatrix writes traceability.json; a failed write is logged and becomes ErrSavingTraceability.
-func (service *traceabilityService) saveMatrix(matrix *models.TraceabilityMatrix, status models.CheckStatus, gapCheckCount int) error {
+func (service *traceabilityService) saveMatrix(matrix *designmodels.TraceabilityMatrix, status sharedmodels.CheckStatus, gapCheckCount int) error {
 	if err := service.traceabilityRepository.SaveMatrix(matrix); err != nil {
 		service.logger.Error("saving traceability matrix failed", "file", designrepositories.TraceabilityFile, "error", err)
 		return designerrors.NewErrSavingTraceability(err)

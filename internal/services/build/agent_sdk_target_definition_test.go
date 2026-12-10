@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/designmodels"
 )
 
 // agentSDKNotAllowedReasonOf is the §4.4 reason for a tool name outside the allowed set.
@@ -18,7 +18,7 @@ func agentSDKNotAllowedReasonOf(toolName string) string {
 const agentSDKMCPGrammarReason = `mcp tool must look like mcp:<connector>/<operation> with connector [a-z0-9][a-z0-9-]* and operation [A-Za-z0-9][A-Za-z0-9_-]*, without "__"`
 
 // agentSDKCompileForRefusal compiles a spec on the small templates and returns the store and the error.
-func agentSDKCompileForRefusal(t *testing.T, spec *models.WorkflowSpec) (*typeScriptTargetRecordingStore, error) {
+func agentSDKCompileForRefusal(t *testing.T, spec *designmodels.WorkflowSpec) (*typeScriptTargetRecordingStore, error) {
 	t.Helper()
 
 	outputStore := newTypeScriptTargetRecordingStore()
@@ -28,25 +28,25 @@ func agentSDKCompileForRefusal(t *testing.T, spec *models.WorkflowSpec) (*typeSc
 
 // T03 (R02, E01–E04): a spec that is not one agent node plus at most one trigger node is refused; the store stays empty.
 func TestAgentSDKTargetRefusesSpecsThatAreNotOneAgentNode(t *testing.T) {
-	agentNode := func(identifier string) models.SpecNode {
-		return models.SpecNode{ID: identifier, Kind: models.NodeKindAgent, Effects: models.NodeEffectRead, Tools: []string{"Read"}, StepCap: 3}
+	agentNode := func(identifier string) designmodels.SpecNode {
+		return designmodels.SpecNode{ID: identifier, Kind: designmodels.NodeKindAgent, Effects: designmodels.NodeEffectRead, Tools: []string{"Read"}, StepCap: 3}
 	}
 	testCases := []struct {
 		name           string
-		nodes          []models.SpecNode
+		nodes          []designmodels.SpecNode
 		expectedNode   string
 		expectedField  string
 		expectedReason string
 	}{
-		{name: "no agent node", nodes: []models.SpecNode{{ID: "daily", Kind: models.NodeKindTrigger}, {ID: "draft", Kind: models.NodeKindLLM}},
+		{name: "no agent node", nodes: []designmodels.SpecNode{{ID: "daily", Kind: designmodels.NodeKindTrigger}, {ID: "draft", Kind: designmodels.NodeKindLLM}},
 			expectedNode: "nodes", expectedField: "kind", expectedReason: "the agent-sdk target needs exactly one agent node; found 0"},
-		{name: "two agent nodes", nodes: []models.SpecNode{agentNode("one"), agentNode("two")},
+		{name: "two agent nodes", nodes: []designmodels.SpecNode{agentNode("one"), agentNode("two")},
 			expectedNode: "nodes", expectedField: "kind", expectedReason: "the agent-sdk target needs exactly one agent node; found 2"},
-		{name: "an llm node beside the agent", nodes: []models.SpecNode{agentNode("one"), {ID: "draft", Kind: models.NodeKindLLM}},
+		{name: "an llm node beside the agent", nodes: []designmodels.SpecNode{agentNode("one"), {ID: "draft", Kind: designmodels.NodeKindLLM}},
 			expectedNode: "draft", expectedField: "kind", expectedReason: `the agent-sdk target compiles one agent node and at most one trigger node; node kind is "llm"; use --target typescript`},
-		{name: "a transform node beside the agent", nodes: []models.SpecNode{{ID: "shape", Kind: models.NodeKindTransform}, agentNode("one")},
+		{name: "a transform node beside the agent", nodes: []designmodels.SpecNode{{ID: "shape", Kind: designmodels.NodeKindTransform}, agentNode("one")},
 			expectedNode: "shape", expectedField: "kind", expectedReason: `the agent-sdk target compiles one agent node and at most one trigger node; node kind is "transform"; use --target typescript`},
-		{name: "two trigger nodes", nodes: []models.SpecNode{{ID: "first", Kind: models.NodeKindTrigger}, agentNode("one"), {ID: "second", Kind: models.NodeKindTrigger}},
+		{name: "two trigger nodes", nodes: []designmodels.SpecNode{{ID: "first", Kind: designmodels.NodeKindTrigger}, agentNode("one"), {ID: "second", Kind: designmodels.NodeKindTrigger}},
 			expectedNode: "second", expectedField: "kind", expectedReason: "the agent-sdk target allows at most one trigger node"},
 	}
 	for _, testCase := range testCases {
@@ -67,18 +67,18 @@ func TestAgentSDKTargetRefusesSpecsThatAreNotOneAgentNode(t *testing.T) {
 func TestAgentSDKTargetAcceptsOnlyTheTriggerToAgentEdge(t *testing.T) {
 	testCases := []struct {
 		name           string
-		changeSpec     func(spec *models.WorkflowSpec)
+		changeSpec     func(spec *designmodels.WorkflowSpec)
 		expectedReason string
 	}{
-		{name: "reversed edge", changeSpec: func(spec *models.WorkflowSpec) { spec.Edges = [][2]string{{"find_jobs", "daily"}} },
+		{name: "reversed edge", changeSpec: func(spec *designmodels.WorkflowSpec) { spec.Edges = [][2]string{{"find_jobs", "daily"}} },
 			expectedReason: "the only edge allowed is [daily, find_jobs]"},
-		{name: "an edge to a missing node", changeSpec: func(spec *models.WorkflowSpec) { spec.Edges = [][2]string{{"daily", "ghost"}} },
+		{name: "an edge to a missing node", changeSpec: func(spec *designmodels.WorkflowSpec) { spec.Edges = [][2]string{{"daily", "ghost"}} },
 			expectedReason: "the only edge allowed is [daily, find_jobs]"},
-		{name: "the edge twice", changeSpec: func(spec *models.WorkflowSpec) {
+		{name: "the edge twice", changeSpec: func(spec *designmodels.WorkflowSpec) {
 			spec.Edges = [][2]string{{"daily", "find_jobs"}, {"daily", "find_jobs"}}
 		},
 			expectedReason: "the only edge allowed is [daily, find_jobs]"},
-		{name: "an edge with no trigger node", changeSpec: func(spec *models.WorkflowSpec) {
+		{name: "an edge with no trigger node", changeSpec: func(spec *designmodels.WorkflowSpec) {
 			spec.Nodes = spec.Nodes[1:]
 			spec.Nodes[0].In = nil
 			spec.Edges = [][2]string{{"find_jobs", "find_jobs"}}
@@ -101,7 +101,7 @@ func TestAgentSDKTargetAcceptsOnlyTheTriggerToAgentEdge(t *testing.T) {
 		aloneSpec.Nodes[0].In = nil
 		aloneSpec.Edges = nil
 
-		for _, spec := range []*models.WorkflowSpec{newAgentSDKJobSearchSpec(), aloneSpec} {
+		for _, spec := range []*designmodels.WorkflowSpec{newAgentSDKJobSearchSpec(), aloneSpec} {
 			if _, err := agentSDKCompileForRefusal(t, spec); err != nil {
 				t.Errorf("expected the spec to compile, got %v", err)
 			}
@@ -113,15 +113,17 @@ func TestAgentSDKTargetAcceptsOnlyTheTriggerToAgentEdge(t *testing.T) {
 func TestAgentSDKTargetRefusesFieldsItCannotCompile(t *testing.T) {
 	testCases := []struct {
 		field      string
-		changeNode func(node *models.SpecNode)
+		changeNode func(node *designmodels.SpecNode)
 	}{
-		{field: "uses", changeNode: func(node *models.SpecNode) { node.Uses = "mcp:x/y" }},
-		{field: "retry", changeNode: func(node *models.SpecNode) { node.Retry = &models.RetryPolicy{On: []string{"429"}, Max: 2} }},
-		{field: "idempotency_key", changeNode: func(node *models.SpecNode) { node.IdempotencyKey = "sha256(run_id)" }},
-		{field: "replay", changeNode: func(node *models.SpecNode) { node.Replay = models.NodeReplayUnsafe }},
-		{field: "human", changeNode: func(node *models.SpecNode) { node.Human = &models.HumanGate{Channel: "email", Timeout: "1h"} }},
-		{field: "rules", changeNode: func(node *models.SpecNode) { node.Rules = []string{"non_empty"} }},
-		{field: "on_fail", changeNode: func(node *models.SpecNode) { node.OnFail = "stop" }},
+		{field: "uses", changeNode: func(node *designmodels.SpecNode) { node.Uses = "mcp:x/y" }},
+		{field: "retry", changeNode: func(node *designmodels.SpecNode) { node.Retry = &designmodels.RetryPolicy{On: []string{"429"}, Max: 2} }},
+		{field: "idempotency_key", changeNode: func(node *designmodels.SpecNode) { node.IdempotencyKey = "sha256(run_id)" }},
+		{field: "replay", changeNode: func(node *designmodels.SpecNode) { node.Replay = designmodels.NodeReplayUnsafe }},
+		{field: "human", changeNode: func(node *designmodels.SpecNode) {
+			node.Human = &designmodels.HumanGate{Channel: "email", Timeout: "1h"}
+		}},
+		{field: "rules", changeNode: func(node *designmodels.SpecNode) { node.Rules = []string{"non_empty"} }},
+		{field: "on_fail", changeNode: func(node *designmodels.SpecNode) { node.OnFail = "stop" }},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.field, func(t *testing.T) {
@@ -139,7 +141,7 @@ func TestAgentSDKTargetRefusesFieldsItCannotCompile(t *testing.T) {
 // T06 (R05, E07–E10, E12): built-in and mcp tool names map to SDK names; bad names are refused.
 func TestMapAgentToolsMapsBuiltinAndMCPToolNames(t *testing.T) {
 	t.Run("mixed tools keep spec order and sort the connectors", func(t *testing.T) {
-		node := models.SpecNode{ID: "find_jobs", Kind: models.NodeKindAgent, Effects: models.NodeEffectRead,
+		node := designmodels.SpecNode{ID: "find_jobs", Kind: designmodels.NodeKindAgent, Effects: designmodels.NodeEffectRead,
 			Tools: []string{"WebSearch", "mcp:job-feed/list_postings", "Read", "mcp:crm/get-1", "mcp:job-feed/other"}}
 
 		toolSet, err := mapAgentTools(node)
@@ -158,7 +160,7 @@ func TestMapAgentToolsMapsBuiltinAndMCPToolNames(t *testing.T) {
 		}
 	})
 	t.Run("only mcp tools leave the built-in list empty", func(t *testing.T) {
-		node := models.SpecNode{ID: "find_jobs", Kind: models.NodeKindAgent, Effects: models.NodeEffectRead, Tools: []string{"mcp:job-feed/list_postings"}}
+		node := designmodels.SpecNode{ID: "find_jobs", Kind: designmodels.NodeKindAgent, Effects: designmodels.NodeEffectRead, Tools: []string{"mcp:job-feed/list_postings"}}
 
 		toolSet, err := mapAgentTools(node)
 
@@ -182,7 +184,7 @@ func TestMapAgentToolsMapsBuiltinAndMCPToolNames(t *testing.T) {
 	}
 	for _, refusal := range refusals {
 		t.Run(refusal.tools[0], func(t *testing.T) {
-			node := models.SpecNode{ID: "find_jobs", Kind: models.NodeKindAgent, Effects: models.NodeEffectRead, Tools: refusal.tools}
+			node := designmodels.SpecNode{ID: "find_jobs", Kind: designmodels.NodeKindAgent, Effects: designmodels.NodeEffectRead, Tools: refusal.tools}
 
 			_, err := mapAgentTools(node)
 
@@ -194,13 +196,13 @@ func TestMapAgentToolsMapsBuiltinAndMCPToolNames(t *testing.T) {
 // T07 (R06, E11): Write, Edit and NotebookEdit need effects write or external_write.
 func TestAgentSDKTargetRequiresWriteEffectsForFileChangingTools(t *testing.T) {
 	for _, toolName := range []string{"Write", "Edit", "NotebookEdit"} {
-		for _, effects := range []string{models.NodeEffectNone, models.NodeEffectRead, "", models.NodeEffectWrite, models.NodeEffectExternalWrite} {
+		for _, effects := range []string{designmodels.NodeEffectNone, designmodels.NodeEffectRead, "", designmodels.NodeEffectWrite, designmodels.NodeEffectExternalWrite} {
 			t.Run(toolName+" with effects "+effects, func(t *testing.T) {
-				node := models.SpecNode{ID: "find_jobs", Kind: models.NodeKindAgent, Effects: effects, Tools: []string{"Read", toolName}}
+				node := designmodels.SpecNode{ID: "find_jobs", Kind: designmodels.NodeKindAgent, Effects: effects, Tools: []string{"Read", toolName}}
 
 				_, err := mapAgentTools(node)
 
-				if effects == models.NodeEffectWrite || effects == models.NodeEffectExternalWrite {
+				if effects == designmodels.NodeEffectWrite || effects == designmodels.NodeEffectExternalWrite {
 					if err != nil {
 						t.Errorf("expected %s to be accepted with effects %s, got %v", toolName, effects, err)
 					}
@@ -216,7 +218,7 @@ func TestAgentSDKTargetRequiresWriteEffectsForFileChangingTools(t *testing.T) {
 func TestAgentDefinitionSetsMaxTurnsToStepCapPlusOne(t *testing.T) {
 	testCases := []struct {
 		name             string
-		spec             *models.WorkflowSpec
+		spec             *designmodels.WorkflowSpec
 		expectedStepCap  int
 		expectedMaxTurns int
 	}{
@@ -291,7 +293,7 @@ func TestAgentOutputSchemaIsStrictJSONSchemaOrRefused(t *testing.T) {
 	})
 	t.Run("an array schema is refused", func(t *testing.T) {
 		spec := newAgentSDKJobSearchSpec()
-		spec.Schemas["JobShortlist"] = models.JSONSchemaSubset{Type: "array", Items: &models.JSONSchemaSubset{Type: "string"}}
+		spec.Schemas["JobShortlist"] = designmodels.JSONSchemaSubset{Type: "array", Items: &designmodels.JSONSchemaSubset{Type: "string"}}
 
 		_, err := agentOutputSchema(spec, spec.Nodes[1])
 
@@ -311,7 +313,7 @@ func TestMapAgentInputsAcceptsOnlyTriggerBindings(t *testing.T) {
 	}
 	for _, testCase := range accepted {
 		t.Run(testCase.binding, func(t *testing.T) {
-			node := models.SpecNode{ID: "find_jobs", Kind: models.NodeKindAgent, In: map[string]string{"when": testCase.binding}}
+			node := designmodels.SpecNode{ID: "find_jobs", Kind: designmodels.NodeKindAgent, In: map[string]string{"when": testCase.binding}}
 
 			bindings, err := mapAgentInputs(node, "daily")
 
@@ -322,7 +324,7 @@ func TestMapAgentInputsAcceptsOnlyTriggerBindings(t *testing.T) {
 	}
 	for _, binding := range []string{"daily.out.other", "other.out", "daily", "daily.out.fired_at.x", ""} {
 		t.Run("refuses "+binding, func(t *testing.T) {
-			node := models.SpecNode{ID: "find_jobs", Kind: models.NodeKindAgent, In: map[string]string{"when": binding}}
+			node := designmodels.SpecNode{ID: "find_jobs", Kind: designmodels.NodeKindAgent, In: map[string]string{"when": binding}}
 
 			_, err := mapAgentInputs(node, "daily")
 
@@ -365,7 +367,7 @@ func TestAgentTimeoutBecomesMillisecondsOrIsRefused(t *testing.T) {
 	}
 	for _, testCase := range accepted {
 		t.Run("accepts "+testCase.timeout, func(t *testing.T) {
-			milliseconds, err := agentTimeoutMilliseconds(models.SpecNode{ID: "find_jobs", Timeout: testCase.timeout})
+			milliseconds, err := agentTimeoutMilliseconds(designmodels.SpecNode{ID: "find_jobs", Timeout: testCase.timeout})
 
 			if err != nil || milliseconds != testCase.expected {
 				t.Errorf("expected %d, got %d and %v", testCase.expected, milliseconds, err)
@@ -374,7 +376,7 @@ func TestAgentTimeoutBecomesMillisecondsOrIsRefused(t *testing.T) {
 	}
 	for _, timeout := range []string{"-5s", "soon", "0s", "0", "10"} {
 		t.Run("refuses "+timeout, func(t *testing.T) {
-			_, err := agentTimeoutMilliseconds(models.SpecNode{ID: "find_jobs", Timeout: timeout})
+			_, err := agentTimeoutMilliseconds(designmodels.SpecNode{ID: "find_jobs", Timeout: timeout})
 
 			typeScriptTargetExpectUnsupported(t, err, "find_jobs", "timeout", "timeout must be a positive Go duration")
 		})
@@ -391,7 +393,7 @@ func TestAgentTimeoutBecomesMillisecondsOrIsRefused(t *testing.T) {
 
 // T12 (R11, E17, E18): the time zone comes from the spec trigger, else the intent; none is refused for schedule and poll.
 func TestAgentTriggerTakesTheTimeZoneFromSpecOrIntent(t *testing.T) {
-	scheduleSpec := func(timeZone string) *models.WorkflowSpec {
+	scheduleSpec := func(timeZone string) *designmodels.WorkflowSpec {
 		spec := newAgentSDKJobSearchSpec()
 		spec.Trigger.Timezone = timeZone
 		return spec
@@ -412,7 +414,7 @@ func TestAgentTriggerTakesTheTimeZoneFromSpecOrIntent(t *testing.T) {
 	})
 	t.Run("a poll trigger keeps every and takes the intent zone", func(t *testing.T) {
 		spec := scheduleSpec("")
-		spec.Trigger = models.SpecTrigger{Type: models.SpecTriggerPoll, Every: "15m"}
+		spec.Trigger = designmodels.SpecTrigger{Type: designmodels.SpecTriggerPoll, Every: "15m"}
 
 		trigger, err := agentTrigger(spec, agentSDKJobSearchIntent())
 
@@ -428,10 +430,10 @@ func TestAgentTriggerTakesTheTimeZoneFromSpecOrIntent(t *testing.T) {
 
 		typeScriptTargetExpectUnsupported(t, err, "trigger", "tz", "a schedule or poll trigger needs tz or the intent's owner_timezone")
 	})
-	for _, triggerType := range []string{models.SpecTriggerManual, models.SpecTriggerWebhook} {
+	for _, triggerType := range []string{designmodels.SpecTriggerManual, designmodels.SpecTriggerWebhook} {
 		t.Run(triggerType+" needs no zone", func(t *testing.T) {
 			spec := scheduleSpec("")
-			spec.Trigger = models.SpecTrigger{Type: triggerType}
+			spec.Trigger = designmodels.SpecTrigger{Type: triggerType}
 			intent := agentSDKJobSearchIntent()
 			intent.OwnerTimezone = ""
 

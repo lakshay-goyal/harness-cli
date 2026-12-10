@@ -12,7 +12,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/repositories/sharedrepositories"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
@@ -53,7 +53,7 @@ func newSpecRepositoryWithContent(t *testing.T, content []byte) SpecRepository {
 }
 
 // findTestdataSpec loads one test-data file through the repository.
-func findTestdataSpec(t *testing.T, fileName string) *models.WorkflowSpec {
+func findTestdataSpec(t *testing.T, fileName string) *designmodels.WorkflowSpec {
 	t.Helper()
 
 	repository := NewSpecRepository(testutil.NewMemoryStoreWithSpec(t, fileName, testSpecPath))
@@ -79,13 +79,13 @@ func TestFindSpecReadsTheXPostingExample(t *testing.T) {
 }
 
 // assertXPostingHeader checks the top-level values of x_posting_valid.yaml.
-func assertXPostingHeader(t *testing.T, spec *models.WorkflowSpec) {
+func assertXPostingHeader(t *testing.T, spec *designmodels.WorkflowSpec) {
 	t.Helper()
 
 	if spec.Version != 1 || spec.ID != "x-scheduled-posts" || spec.Intent != ".forge/intent.yaml" {
 		t.Errorf("unexpected header: version %d, id %q, intent %q", spec.Version, spec.ID, spec.Intent)
 	}
-	expectedTrigger := models.SpecTrigger{Type: "schedule", Cron: "0 9,13,18 * * 1-5", Timezone: "Europe/London"}
+	expectedTrigger := designmodels.SpecTrigger{Type: "schedule", Cron: "0 9,13,18 * * 1-5", Timezone: "Europe/London"}
 	if spec.Trigger != expectedTrigger {
 		t.Errorf("expected trigger %+v, got %+v", expectedTrigger, spec.Trigger)
 	}
@@ -102,7 +102,7 @@ func assertXPostingHeader(t *testing.T, spec *models.WorkflowSpec) {
 }
 
 // assertXPostingSchemas checks the three schemas of x_posting_valid.yaml.
-func assertXPostingSchemas(t *testing.T, spec *models.WorkflowSpec) {
+func assertXPostingSchemas(t *testing.T, spec *designmodels.WorkflowSpec) {
 	t.Helper()
 
 	if len(spec.Schemas) != 3 {
@@ -128,7 +128,7 @@ func assertXPostingSchemas(t *testing.T, spec *models.WorkflowSpec) {
 }
 
 // assertXPostingNodes checks the six nodes of x_posting_valid.yaml, field by field.
-func assertXPostingNodes(t *testing.T, spec *models.WorkflowSpec) {
+func assertXPostingNodes(t *testing.T, spec *designmodels.WorkflowSpec) {
 	t.Helper()
 
 	expectedIDs := []string{"next_post", "draft", "guard", "approve", "publish", "record"}
@@ -142,20 +142,20 @@ func assertXPostingNodes(t *testing.T, spec *models.WorkflowSpec) {
 		}
 	}
 
-	expectedNextPostVerify := models.NodeVerify{
+	expectedNextPostVerify := designmodels.NodeVerify{
 		Fixtures: []string{"tests/fixtures/calendar.csv"},
 		Assert:   []string{"out.status == 'queued'", "out.scheduled_for <= now()"},
 	}
 	if !reflect.DeepEqual(spec.Nodes[0].Verify, expectedNextPostVerify) {
 		t.Errorf("unexpected next_post verify %+v", spec.Nodes[0].Verify)
 	}
-	expectedDraft := models.SpecNode{
+	expectedDraft := designmodels.SpecNode{
 		ID: "draft", Kind: "llm", Model: "tier:fast", Prompt: "prompts/draft.md@3",
 		In:         map[string]string{"row": "next_post.out"},
-		Out:        models.NodeOutput{Schema: "DraftPost"},
+		Out:        designmodels.NodeOutput{Schema: "DraftPost"},
 		DataEgress: []string{"api.anthropic.com"},
 		Covers:     []string{"SC3"},
-		Verify: models.NodeVerify{
+		Verify: designmodels.NodeVerify{
 			Evals:      "tests/evals/draft.jsonl",
 			Rubric:     "rubrics/voice.md",
 			Thresholds: map[string]float64{"schema_valid": 1.0, "rubric_pass": 0.9, "consistency_k5": 0.8},
@@ -168,7 +168,7 @@ func assertXPostingNodes(t *testing.T, spec *models.WorkflowSpec) {
 	if spec.Nodes[2].OnFail != "route(approve)" || len(spec.Nodes[2].Rules) != 3 || len(spec.Nodes[2].Verify.Mutants) != 3 {
 		t.Errorf("unexpected guard %+v", spec.Nodes[2])
 	}
-	expectedHuman := &models.HumanGate{
+	expectedHuman := &designmodels.HumanGate{
 		When:    "intent.autonomy in [L1] || (intent.autonomy == L2 && run_index < 10)",
 		Channel: "email",
 		Timeout: "4h",
@@ -180,21 +180,21 @@ func assertXPostingNodes(t *testing.T, spec *models.WorkflowSpec) {
 }
 
 // assertXPostingPublishNode checks every field of the publish node.
-func assertXPostingPublishNode(t *testing.T, publishNode models.SpecNode) {
+func assertXPostingPublishNode(t *testing.T, publishNode designmodels.SpecNode) {
 	t.Helper()
 
-	expectedPublish := models.SpecNode{
+	expectedPublish := designmodels.SpecNode{
 		ID: "publish", Kind: "action", Uses: "mcp:x/create_post", Effects: "external_write",
 		In:             map[string]string{"text": "draft.out.text", "link": "draft.out.link"},
-		Out:            models.NodeOutput{Schema: "PostResult"},
+		Out:            designmodels.NodeOutput{Schema: "PostResult"},
 		IdempotencyKey: "sha256(next_post.out.row_id)",
 		Replay:         "unsafe",
-		Retry:          &models.RetryPolicy{On: []string{"429", "5xx"}, Max: 3, Backoff: "exponential", RespectRetryAfter: true},
+		Retry:          &designmodels.RetryPolicy{On: []string{"429", "5xx"}, Max: 3, Backoff: "exponential", RespectRetryAfter: true},
 		RateLimit:      "research://claims/C7",
 		Timeout:        "30s",
 		DataEgress:     []string{"api.x.com"},
 		Covers:         []string{"SC1", "SC2"},
-		Verify:         models.NodeVerify{ContractTests: []string{"success", "401_reauth", "429_backoff", "timeout_no_double_post"}},
+		Verify:         designmodels.NodeVerify{ContractTests: []string{"success", "401_reauth", "429_backoff", "timeout_no_double_post"}},
 	}
 	if !reflect.DeepEqual(publishNode, expectedPublish) {
 		t.Errorf("expected publish %+v, got %+v", expectedPublish, publishNode)
@@ -268,11 +268,11 @@ func assertWrittenSpecLayout(t *testing.T, writtenBytes []byte) {
 // T03 (R02, E20): an empty list comes back empty after a round trip.
 func TestSaveSpecThenFindSpecKeepsAnEmptyListEmpty(t *testing.T) {
 	repository := NewSpecRepository(storage.NewMemoryFileStore())
-	savedSpec := &models.WorkflowSpec{
+	savedSpec := &designmodels.WorkflowSpec{
 		Version: 1, ID: "demo", Intent: ".forge/intent.yaml",
-		Trigger: models.SpecTrigger{Type: "manual"},
+		Trigger: designmodels.SpecTrigger{Type: "manual"},
 		Secrets: []string{},
-		Nodes:   []models.SpecNode{{ID: "fetch", Kind: "transform"}},
+		Nodes:   []designmodels.SpecNode{{ID: "fetch", Kind: "transform"}},
 	}
 
 	saveError := repository.SaveSpec(testSpecPath, savedSpec)
@@ -337,7 +337,7 @@ func textContent(text string) func(t *testing.T) []byte {
 }
 
 // assertSpecDecodeError checks that err is a *SpecDecodeError for testSpecPath whose message has the reason.
-func assertSpecDecodeError(t *testing.T, spec *models.WorkflowSpec, err error, expectedReason string) {
+func assertSpecDecodeError(t *testing.T, spec *designmodels.WorkflowSpec, err error, expectedReason string) {
 	t.Helper()
 
 	if spec != nil {

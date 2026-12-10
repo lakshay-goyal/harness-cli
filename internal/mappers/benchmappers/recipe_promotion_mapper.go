@@ -2,11 +2,11 @@ package benchmappers
 
 import (
 	"harness_cli/internal/dtos/benchdtos"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/benchmodels"
 )
 
 // ToRecipePromotionDTO maps the promotion result to its DTO. Empty lists become [], never null.
-func ToRecipePromotionDTO(result models.RecipePromotionResult) benchdtos.RecipePromotionDTO {
+func ToRecipePromotionDTO(result benchmodels.RecipePromotionResult) benchdtos.RecipePromotionDTO {
 	promotionDTO := benchdtos.RecipePromotionDTO{
 		ProjectsScanned:  result.ProjectsScanned,
 		SkippedProjects:  []benchdtos.SkippedProjectDTO{},

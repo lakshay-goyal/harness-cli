@@ -7,7 +7,7 @@ import (
 	"strings"
 
 	"harness_cli/internal/apperrors/builderrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/services/shared"
 )
 
@@ -48,7 +48,7 @@ type typeScriptJSONSchema struct {
 }
 
 // buildSchemaOutputs checks the schema names and returns the TypeScript types and the schemas JSON.
-func buildSchemaOutputs(spec *models.WorkflowSpec) (string, string, error) {
+func buildSchemaOutputs(spec *designmodels.WorkflowSpec) (string, string, error) {
 	schemaNames := shared.SortedSchemaNames(spec.Schemas)
 	for _, schemaName := range schemaNames {
 		if !typeScriptSchemaNamePattern.MatchString(schemaName) {
@@ -67,7 +67,7 @@ func buildSchemaOutputs(spec *models.WorkflowSpec) (string, string, error) {
 }
 
 // checkLLMOutputSchema stops an llm node whose output schema is missing or not an object.
-func checkLLMOutputSchema(spec *models.WorkflowSpec, node models.SpecNode) error {
+func checkLLMOutputSchema(spec *designmodels.WorkflowSpec, node designmodels.SpecNode) error {
 	schema, exists := spec.Schemas[node.Out.Schema]
 	if exists && schema.Type == shared.SchemaTypeObject {
 		return nil
@@ -76,7 +76,7 @@ func checkLLMOutputSchema(spec *models.WorkflowSpec, node models.SpecNode) error
 }
 
 // renderSchemaTypes writes `export type <Name> = <type>;` for every schema, in byte order of name.
-func renderSchemaTypes(schemas map[string]models.JSONSchemaSubset) string {
+func renderSchemaTypes(schemas map[string]designmodels.JSONSchemaSubset) string {
 	var builder strings.Builder
 	for _, schemaName := range shared.SortedSchemaNames(schemas) {
 		builder.WriteString("export type " + schemaName + " = " + typeScriptTypeFor(schemas[schemaName]) + ";\n")
@@ -85,7 +85,7 @@ func renderSchemaTypes(schemas map[string]models.JSONSchemaSubset) string {
 }
 
 // typeScriptTypeFor maps one subset schema to a TypeScript type (S34 §4.7).
-func typeScriptTypeFor(schema models.JSONSchemaSubset) string {
+func typeScriptTypeFor(schema designmodels.JSONSchemaSubset) string {
 	switch schema.Type {
 	case shared.SchemaTypeString:
 		return typeScriptStringType(schema.Enum)
@@ -114,7 +114,7 @@ func typeScriptStringType(enumValues []string) string {
 }
 
 // typeScriptArrayType is <items type>[], with the item type in brackets when it is a union; no items is unknown[].
-func typeScriptArrayType(items *models.JSONSchemaSubset) string {
+func typeScriptArrayType(items *designmodels.JSONSchemaSubset) string {
 	if items == nil {
 		return typeScriptUnknownType + "[]"
 	}
@@ -126,7 +126,7 @@ func typeScriptArrayType(items *models.JSONSchemaSubset) string {
 }
 
 // typeScriptObjectType is { a: string; b?: number } with properties in byte order; no properties is Record<string, unknown>.
-func typeScriptObjectType(schema models.JSONSchemaSubset) string {
+func typeScriptObjectType(schema designmodels.JSONSchemaSubset) string {
 	if len(schema.Properties) == 0 {
 		return typeScriptEmptyObjectType
 	}
@@ -154,7 +154,7 @@ func typeScriptPropertyName(propertyName string) string {
 }
 
 // schemaToJSONSchema copies a subset schema and closes every object with additionalProperties false.
-func schemaToJSONSchema(schema models.JSONSchemaSubset) typeScriptJSONSchema {
+func schemaToJSONSchema(schema designmodels.JSONSchemaSubset) typeScriptJSONSchema {
 	jsonSchema := typeScriptJSONSchema{
 		Type:        schema.Type,
 		Description: schema.Description,

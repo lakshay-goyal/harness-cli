@@ -5,7 +5,10 @@ import (
 	"testing"
 	"time"
 
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/deploymodels"
+	"harness_cli/internal/models/monitormodels"
+	"harness_cli/internal/models/sharedmodels"
+	"harness_cli/internal/models/verifymodels"
 )
 
 // monitorCheckDay is the day of the auth fixtures; runs start at the given hour of it.
@@ -14,16 +17,16 @@ func monitorCheckDay(hour int) time.Time {
 }
 
 // monitorFinishedRunsWithFailures returns count finished runs, oldest first; the 1-based numbers in failedNumbers failed.
-func monitorFinishedRunsWithFailures(count int, failedNumbers ...int) []models.RunIndexEntry {
+func monitorFinishedRunsWithFailures(count int, failedNumbers ...int) []deploymodels.RunIndexEntry {
 	failed := map[int]bool{}
 	for _, failedNumber := range failedNumbers {
 		failed[failedNumber] = true
 	}
-	runs := []models.RunIndexEntry{}
+	runs := []deploymodels.RunIndexEntry{}
 	for number := 1; number <= count; number++ {
-		status := models.RunStatusSucceeded
+		status := deploymodels.RunStatusSucceeded
 		if failed[number] {
-			status = models.RunStatusFailed
+			status = deploymodels.RunStatusFailed
 		}
 		runs = append(runs, monitorTestRun(monitorTestRunID(number), status, monitorTestStartTime(number), monitorTestRunDuration, monitorTestFailureCode))
 	}
@@ -32,10 +35,10 @@ func monitorFinishedRunsWithFailures(count int, failedNumbers ...int) []models.R
 
 // monitorRunsWithDurations returns one succeeded run per duration, oldest first. A negative duration gives a
 // FinishedAt before StartedAt.
-func monitorRunsWithDurations(durations ...time.Duration) []models.RunIndexEntry {
-	runs := []models.RunIndexEntry{}
+func monitorRunsWithDurations(durations ...time.Duration) []deploymodels.RunIndexEntry {
+	runs := []deploymodels.RunIndexEntry{}
 	for index, duration := range durations {
-		runs = append(runs, monitorTestRun(monitorTestRunID(index+1), models.RunStatusSucceeded, monitorTestStartTime(index+1), duration, ""))
+		runs = append(runs, monitorTestRun(monitorTestRunID(index+1), deploymodels.RunStatusSucceeded, monitorTestStartTime(index+1), duration, ""))
 	}
 	return runs
 }
@@ -59,7 +62,7 @@ func monitorSecondsFromOneTo(lastSecond int) []time.Duration {
 }
 
 // monitorExpectCheck compares the fields of a check that a case sets; an empty expected field is not compared.
-func monitorExpectCheck(t *testing.T, check models.MonitorCheck, name string, status string, value string, message string) {
+func monitorExpectCheck(t *testing.T, check monitormodels.MonitorCheck, name string, status string, value string, message string) {
 	t.Helper()
 	if check.Name != name {
 		t.Errorf("expected check %q, got %q", name, check.Name)
@@ -76,19 +79,19 @@ func monitorExpectCheck(t *testing.T, check models.MonitorCheck, name string, st
 }
 
 // monitorAuthSucceededAt is a succeeded run that started at the hour of the auth fixture day.
-func monitorAuthSucceededAt(runID string, hour int) models.RunIndexEntry {
-	return monitorTestRun(runID, models.RunStatusSucceeded, monitorCheckDay(hour), monitorTestRunDuration, "")
+func monitorAuthSucceededAt(runID string, hour int) deploymodels.RunIndexEntry {
+	return monitorTestRun(runID, deploymodels.RunStatusSucceeded, monitorCheckDay(hour), monitorTestRunDuration, "")
 }
 
 // monitorAuthFailedAt is a failed run with the error code that started at the hour of the auth fixture day.
-func monitorAuthFailedAt(runID string, hour int, errorCode string) models.RunIndexEntry {
-	return monitorTestRun(runID, models.RunStatusFailed, monitorCheckDay(hour), monitorTestRunDuration, errorCode)
+func monitorAuthFailedAt(runID string, hour int, errorCode string) deploymodels.RunIndexEntry {
+	return monitorTestRun(runID, deploymodels.RunStatusFailed, monitorCheckDay(hour), monitorTestRunDuration, errorCode)
 }
 
 // monitorReportWithL4Criteria is the fixture report with the given L4 criteria.
-func monitorReportWithL4Criteria(criteria ...models.CriterionResult) *models.VerifyReport {
+func monitorReportWithL4Criteria(criteria ...verifymodels.CriterionResult) *verifymodels.VerifyReport {
 	report := monitorTestVerifyReport()
-	report.Layers[models.LayerL4] = models.LayerResult{Status: models.CheckStatusPass, Criteria: criteria}
+	report.Layers[verifymodels.LayerL4] = verifymodels.LayerResult{Status: sharedmodels.CheckStatusPass, Criteria: criteria}
 	return report
 }
 
@@ -99,27 +102,27 @@ func TestCheckSuccessRateNeedsVolumeAndTripsBelowMinimum(t *testing.T) {
 	smallWindow.MinimumRunsForRates = 5
 	testCases := []struct {
 		name            string
-		runs            []models.RunIndexEntry
+		runs            []deploymodels.RunIndexEntry
 		thresholds      MonitorThresholds
 		expectedStatus  string
 		expectedValue   string
 		expectedMessage string
 	}{
-		{name: "no runs", runs: []models.RunIndexEntry{}, thresholds: DefaultMonitorThresholds(), expectedStatus: models.MonitorStatusUnknown, expectedMessage: "only 0 finished runs (need 5)"},
-		{name: "4 runs, 2 failed", runs: monitorFinishedRunsWithFailures(4, 2, 4), thresholds: DefaultMonitorThresholds(), expectedStatus: models.MonitorStatusUnknown, expectedMessage: "only 4 finished runs (need 5)"},
-		{name: "exactly 5 runs", runs: monitorFinishedRunsWithFailures(5), thresholds: DefaultMonitorThresholds(), expectedStatus: models.MonitorStatusOK, expectedValue: "1.00 (5/5)"},
-		{name: "19 of 20 is the boundary", runs: monitorFinishedRunsWithFailures(20, 7), thresholds: DefaultMonitorThresholds(), expectedStatus: models.MonitorStatusOK, expectedValue: "0.95 (19/20)"},
-		{name: "18 of 20 trips", runs: monitorFinishedRunsWithFailures(20, 3, 9), thresholds: DefaultMonitorThresholds(), expectedStatus: models.MonitorStatusTripped, expectedValue: "0.90 (18/20)"},
-		{name: "only the last 20 of 30 count", runs: monitorFinishedRunsWithFailures(30, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10), thresholds: DefaultMonitorThresholds(), expectedStatus: models.MonitorStatusOK, expectedValue: "1.00 (20/20)"},
-		{name: "failures inside the last 20 of 30 count", runs: monitorFinishedRunsWithFailures(30, 29, 30), thresholds: DefaultMonitorThresholds(), expectedStatus: models.MonitorStatusTripped, expectedValue: "0.90 (18/20)"},
-		{name: "a window of 5 set by the caller", runs: monitorFinishedRunsWithFailures(10, 1, 2), thresholds: smallWindow, expectedStatus: models.MonitorStatusOK, expectedValue: "1.00 (5/5)"},
+		{name: "no runs", runs: []deploymodels.RunIndexEntry{}, thresholds: DefaultMonitorThresholds(), expectedStatus: monitormodels.MonitorStatusUnknown, expectedMessage: "only 0 finished runs (need 5)"},
+		{name: "4 runs, 2 failed", runs: monitorFinishedRunsWithFailures(4, 2, 4), thresholds: DefaultMonitorThresholds(), expectedStatus: monitormodels.MonitorStatusUnknown, expectedMessage: "only 4 finished runs (need 5)"},
+		{name: "exactly 5 runs", runs: monitorFinishedRunsWithFailures(5), thresholds: DefaultMonitorThresholds(), expectedStatus: monitormodels.MonitorStatusOK, expectedValue: "1.00 (5/5)"},
+		{name: "19 of 20 is the boundary", runs: monitorFinishedRunsWithFailures(20, 7), thresholds: DefaultMonitorThresholds(), expectedStatus: monitormodels.MonitorStatusOK, expectedValue: "0.95 (19/20)"},
+		{name: "18 of 20 trips", runs: monitorFinishedRunsWithFailures(20, 3, 9), thresholds: DefaultMonitorThresholds(), expectedStatus: monitormodels.MonitorStatusTripped, expectedValue: "0.90 (18/20)"},
+		{name: "only the last 20 of 30 count", runs: monitorFinishedRunsWithFailures(30, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10), thresholds: DefaultMonitorThresholds(), expectedStatus: monitormodels.MonitorStatusOK, expectedValue: "1.00 (20/20)"},
+		{name: "failures inside the last 20 of 30 count", runs: monitorFinishedRunsWithFailures(30, 29, 30), thresholds: DefaultMonitorThresholds(), expectedStatus: monitormodels.MonitorStatusTripped, expectedValue: "0.90 (18/20)"},
+		{name: "a window of 5 set by the caller", runs: monitorFinishedRunsWithFailures(10, 1, 2), thresholds: smallWindow, expectedStatus: monitormodels.MonitorStatusOK, expectedValue: "1.00 (5/5)"},
 	}
 
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
 			check := CheckSuccessRate(testCase.runs, testCase.thresholds)
 
-			monitorExpectCheck(t, check, models.MonitorCheckSuccessRate, testCase.expectedStatus, testCase.expectedValue, testCase.expectedMessage)
+			monitorExpectCheck(t, check, monitormodels.MonitorCheckSuccessRate, testCase.expectedStatus, testCase.expectedValue, testCase.expectedMessage)
 			if check.Threshold != ">= 0.95" || check.Source != "default (D04)" {
 				t.Errorf("expected threshold `>= 0.95` from `default (D04)`, got %q and %q", check.Threshold, check.Source)
 			}
@@ -139,28 +142,28 @@ func TestCheckLatencyUsesNearestRankP95(t *testing.T) {
 	oldSlowRuns := append(monitorRepeatDuration(10*time.Minute, 5), monitorRepeatDuration(10*time.Second, 20)...)
 	testCases := []struct {
 		name           string
-		runs           []models.RunIndexEntry
+		runs           []deploymodels.RunIndexEntry
 		runTimeout     time.Duration
 		expectedStatus string
 		expectedValue  string
 	}{
-		{name: "1s to 20s gives p95 19s", runs: monitorRunsWithDurations(monitorSecondsFromOneTo(20)...), runTimeout: monitorTestRunTimeout, expectedStatus: models.MonitorStatusOK, expectedValue: "p95 19s"},
-		{name: "p95 exactly 0.8 × timeout is ok", runs: monitorRunsWithDurations(exactlyAtLimit...), runTimeout: monitorTestRunTimeout, expectedStatus: models.MonitorStatusOK, expectedValue: "p95 4m0s"},
-		{name: "p95 above 0.8 × timeout trips", runs: monitorRunsWithDurations(aboveLimit...), runTimeout: monitorTestRunTimeout, expectedStatus: models.MonitorStatusTripped, expectedValue: "p95 4m1s"},
-		{name: "negative durations are skipped", runs: monitorRunsWithDurations(negativeSkipped...), runTimeout: monitorTestRunTimeout, expectedStatus: models.MonitorStatusUnknown},
-		{name: "a finished run without FinishedAt is skipped", runs: nilFinishedAt, runTimeout: monitorTestRunTimeout, expectedStatus: models.MonitorStatusUnknown},
-		{name: "a zero duration counts", runs: monitorRunsWithDurations(zeroCounts...), runTimeout: monitorTestRunTimeout, expectedStatus: models.MonitorStatusOK, expectedValue: "p95 10s"},
-		{name: "fewer than 5 runs", runs: monitorRunsWithDurations(monitorSecondsFromOneTo(4)...), runTimeout: monitorTestRunTimeout, expectedStatus: models.MonitorStatusUnknown},
-		{name: "timeout 0", runs: monitorRunsWithDurations(monitorSecondsFromOneTo(20)...), runTimeout: 0, expectedStatus: models.MonitorStatusUnknown},
-		{name: "negative timeout", runs: monitorRunsWithDurations(monitorSecondsFromOneTo(20)...), runTimeout: -time.Minute, expectedStatus: models.MonitorStatusUnknown},
-		{name: "only the last 20 runs count", runs: monitorRunsWithDurations(oldSlowRuns...), runTimeout: monitorTestRunTimeout, expectedStatus: models.MonitorStatusOK, expectedValue: "p95 10s"},
+		{name: "1s to 20s gives p95 19s", runs: monitorRunsWithDurations(monitorSecondsFromOneTo(20)...), runTimeout: monitorTestRunTimeout, expectedStatus: monitormodels.MonitorStatusOK, expectedValue: "p95 19s"},
+		{name: "p95 exactly 0.8 × timeout is ok", runs: monitorRunsWithDurations(exactlyAtLimit...), runTimeout: monitorTestRunTimeout, expectedStatus: monitormodels.MonitorStatusOK, expectedValue: "p95 4m0s"},
+		{name: "p95 above 0.8 × timeout trips", runs: monitorRunsWithDurations(aboveLimit...), runTimeout: monitorTestRunTimeout, expectedStatus: monitormodels.MonitorStatusTripped, expectedValue: "p95 4m1s"},
+		{name: "negative durations are skipped", runs: monitorRunsWithDurations(negativeSkipped...), runTimeout: monitorTestRunTimeout, expectedStatus: monitormodels.MonitorStatusUnknown},
+		{name: "a finished run without FinishedAt is skipped", runs: nilFinishedAt, runTimeout: monitorTestRunTimeout, expectedStatus: monitormodels.MonitorStatusUnknown},
+		{name: "a zero duration counts", runs: monitorRunsWithDurations(zeroCounts...), runTimeout: monitorTestRunTimeout, expectedStatus: monitormodels.MonitorStatusOK, expectedValue: "p95 10s"},
+		{name: "fewer than 5 runs", runs: monitorRunsWithDurations(monitorSecondsFromOneTo(4)...), runTimeout: monitorTestRunTimeout, expectedStatus: monitormodels.MonitorStatusUnknown},
+		{name: "timeout 0", runs: monitorRunsWithDurations(monitorSecondsFromOneTo(20)...), runTimeout: 0, expectedStatus: monitormodels.MonitorStatusUnknown},
+		{name: "negative timeout", runs: monitorRunsWithDurations(monitorSecondsFromOneTo(20)...), runTimeout: -time.Minute, expectedStatus: monitormodels.MonitorStatusUnknown},
+		{name: "only the last 20 runs count", runs: monitorRunsWithDurations(oldSlowRuns...), runTimeout: monitorTestRunTimeout, expectedStatus: monitormodels.MonitorStatusOK, expectedValue: "p95 10s"},
 	}
 
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
 			check := CheckLatency(testCase.runs, testCase.runTimeout, DefaultMonitorThresholds())
 
-			monitorExpectCheck(t, check, models.MonitorCheckLatency, testCase.expectedStatus, testCase.expectedValue, "")
+			monitorExpectCheck(t, check, monitormodels.MonitorCheckLatency, testCase.expectedStatus, testCase.expectedValue, "")
 			if check.Source != "deploy run timeout" {
 				t.Errorf("expected source `deploy run timeout`, got %q", check.Source)
 			}
@@ -206,31 +209,31 @@ func TestCheckLLMCostComparesMonthToDateAndProjection(t *testing.T) {
 		expectedStatus string
 		expectedValue  string
 	}{
-		{name: "15.01 of 15 trips", monthToDateUSD: 15.01, budgetUSD: 15, now: monitorCheckDay(9), expectedStatus: models.MonitorStatusTripped},
-		{name: "3 on day 3 projects to 30 and warns", monthToDateUSD: 3, budgetUSD: 15, now: time.Date(2026, 11, 4, 0, 0, 0, 0, time.UTC), expectedStatus: models.MonitorStatusWarn, expectedValue: "$3.00 of $15.00 (projected $30.00)"},
-		{name: "81 percent warns", monthToDateUSD: 12.15, budgetUSD: 15, now: monitorCheckDay(9), expectedStatus: models.MonitorStatusWarn},
-		{name: "exactly the budget warns, not trips", monthToDateUSD: 15, budgetUSD: 15, now: monitorCheckDay(9), expectedStatus: models.MonitorStatusWarn},
-		{name: "exactly 80 percent is ok", monthToDateUSD: 12, budgetUSD: 15, now: monitorCheckDay(9), expectedStatus: models.MonitorStatusOK},
-		{name: "low spend is ok", monthToDateUSD: 1, budgetUSD: 15, now: monitorCheckDay(9), expectedStatus: models.MonitorStatusOK},
-		{name: "no spend is ok", monthToDateUSD: 0, budgetUSD: 15, now: monitorCheckDay(9), expectedStatus: models.MonitorStatusOK},
-		{name: "first instant of the month divides by 1 hour", monthToDateUSD: 0.015, budgetUSD: 15, now: time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC), expectedStatus: models.MonitorStatusOK},
-		{name: "first half hour divides by 1 hour", monthToDateUSD: 0.015, budgetUSD: 15, now: time.Date(2026, 12, 1, 0, 30, 0, 0, time.UTC), expectedStatus: models.MonitorStatusOK},
-		{name: "budget 0 is unknown", monthToDateUSD: 1, budgetUSD: 0, now: monitorCheckDay(9), expectedStatus: models.MonitorStatusUnknown},
-		{name: "negative budget is unknown", monthToDateUSD: 1, budgetUSD: -5, now: monitorCheckDay(9), expectedStatus: models.MonitorStatusUnknown},
+		{name: "15.01 of 15 trips", monthToDateUSD: 15.01, budgetUSD: 15, now: monitorCheckDay(9), expectedStatus: monitormodels.MonitorStatusTripped},
+		{name: "3 on day 3 projects to 30 and warns", monthToDateUSD: 3, budgetUSD: 15, now: time.Date(2026, 11, 4, 0, 0, 0, 0, time.UTC), expectedStatus: monitormodels.MonitorStatusWarn, expectedValue: "$3.00 of $15.00 (projected $30.00)"},
+		{name: "81 percent warns", monthToDateUSD: 12.15, budgetUSD: 15, now: monitorCheckDay(9), expectedStatus: monitormodels.MonitorStatusWarn},
+		{name: "exactly the budget warns, not trips", monthToDateUSD: 15, budgetUSD: 15, now: monitorCheckDay(9), expectedStatus: monitormodels.MonitorStatusWarn},
+		{name: "exactly 80 percent is ok", monthToDateUSD: 12, budgetUSD: 15, now: monitorCheckDay(9), expectedStatus: monitormodels.MonitorStatusOK},
+		{name: "low spend is ok", monthToDateUSD: 1, budgetUSD: 15, now: monitorCheckDay(9), expectedStatus: monitormodels.MonitorStatusOK},
+		{name: "no spend is ok", monthToDateUSD: 0, budgetUSD: 15, now: monitorCheckDay(9), expectedStatus: monitormodels.MonitorStatusOK},
+		{name: "first instant of the month divides by 1 hour", monthToDateUSD: 0.015, budgetUSD: 15, now: time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC), expectedStatus: monitormodels.MonitorStatusOK},
+		{name: "first half hour divides by 1 hour", monthToDateUSD: 0.015, budgetUSD: 15, now: time.Date(2026, 12, 1, 0, 30, 0, 0, time.UTC), expectedStatus: monitormodels.MonitorStatusOK},
+		{name: "budget 0 is unknown", monthToDateUSD: 1, budgetUSD: 0, now: monitorCheckDay(9), expectedStatus: monitormodels.MonitorStatusUnknown},
+		{name: "negative budget is unknown", monthToDateUSD: 1, budgetUSD: -5, now: monitorCheckDay(9), expectedStatus: monitormodels.MonitorStatusUnknown},
 	}
 
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
 			check := CheckLLMCost(testCase.monthToDateUSD, testCase.budgetUSD, testCase.now, DefaultMonitorThresholds())
 
-			monitorExpectCheck(t, check, models.MonitorCheckLLMCost, testCase.expectedStatus, testCase.expectedValue, "")
+			monitorExpectCheck(t, check, monitormodels.MonitorCheckLLMCost, testCase.expectedStatus, testCase.expectedValue, "")
 			if check.Source != "intent.budget.llm_usd_per_month" {
 				t.Errorf("expected source intent.budget.llm_usd_per_month, got %q", check.Source)
 			}
 			if testCase.budgetUSD == 15 && check.Threshold != "<= $15.00" {
 				t.Errorf("expected threshold `<= $15.00`, got %q", check.Threshold)
 			}
-			if testCase.expectedStatus == models.MonitorStatusUnknown && check.Message == "" {
+			if testCase.expectedStatus == monitormodels.MonitorStatusUnknown && check.Message == "" {
 				t.Error("expected an unknown check to say why")
 			}
 		})
@@ -244,27 +247,27 @@ func TestCheckAuthComparesLatestAuthFailureWithLatestSuccess(t *testing.T) {
 	failureWithoutFinish.FinishedAt = nil
 	testCases := []struct {
 		name            string
-		runs            []models.RunIndexEntry
+		runs            []deploymodels.RunIndexEntry
 		expectedStatus  string
 		expectedValue   string
 		expectedMessage string
 	}{
-		{name: "failure at 13:00 after success at 09:00", runs: []models.RunIndexEntry{monitorAuthSucceededAt("run-a", 9), monitorAuthFailedAt("run-b", 13, "unauthorized")}, expectedStatus: models.MonitorStatusTripped, expectedValue: "unauthorized at 2026-11-28T13:00:00Z"},
-		{name: "success at 13:00 after failure at 09:00", runs: []models.RunIndexEntry{monitorAuthFailedAt("run-a", 9, "unauthorized"), monitorAuthSucceededAt("run-b", 13)}, expectedStatus: models.MonitorStatusOK, expectedMessage: "credentials worked at 2026-11-28T13:00:00Z"},
-		{name: "no finished runs", runs: []models.RunIndexEntry{}, expectedStatus: models.MonitorStatusUnknown},
-		{name: "secret_missing newer than the last success", runs: []models.RunIndexEntry{monitorAuthSucceededAt("run-a", 9), monitorAuthFailedAt("run-b", 13, "secret_missing")}, expectedStatus: models.MonitorStatusTripped, expectedValue: "secret_missing at 2026-11-28T13:00:00Z"},
-		{name: "connector_error is not an auth failure", runs: []models.RunIndexEntry{monitorAuthSucceededAt("run-a", 9), monitorAuthFailedAt("run-b", 13, "connector_error")}, expectedStatus: models.MonitorStatusOK},
-		{name: "only auth failures", runs: []models.RunIndexEntry{monitorAuthFailedAt("run-a", 9, "unauthorized")}, expectedStatus: models.MonitorStatusTripped},
-		{name: "only successes", runs: []models.RunIndexEntry{monitorAuthSucceededAt("run-a", 9), monitorAuthSucceededAt("run-b", 13)}, expectedStatus: models.MonitorStatusOK, expectedMessage: "credentials worked at 2026-11-28T13:00:00Z"},
-		{name: "failure and success started at the same time", runs: []models.RunIndexEntry{monitorAuthFailedAt("run-a", 13, "unauthorized"), monitorAuthSucceededAt("run-b", 13)}, expectedStatus: models.MonitorStatusOK},
-		{name: "a failure without FinishedAt is dated by its start", runs: []models.RunIndexEntry{monitorAuthSucceededAt("run-a", 9), failureWithoutFinish}, expectedStatus: models.MonitorStatusTripped, expectedValue: "unauthorized at 2026-11-28T13:00:00Z"},
+		{name: "failure at 13:00 after success at 09:00", runs: []deploymodels.RunIndexEntry{monitorAuthSucceededAt("run-a", 9), monitorAuthFailedAt("run-b", 13, "unauthorized")}, expectedStatus: monitormodels.MonitorStatusTripped, expectedValue: "unauthorized at 2026-11-28T13:00:00Z"},
+		{name: "success at 13:00 after failure at 09:00", runs: []deploymodels.RunIndexEntry{monitorAuthFailedAt("run-a", 9, "unauthorized"), monitorAuthSucceededAt("run-b", 13)}, expectedStatus: monitormodels.MonitorStatusOK, expectedMessage: "credentials worked at 2026-11-28T13:00:00Z"},
+		{name: "no finished runs", runs: []deploymodels.RunIndexEntry{}, expectedStatus: monitormodels.MonitorStatusUnknown},
+		{name: "secret_missing newer than the last success", runs: []deploymodels.RunIndexEntry{monitorAuthSucceededAt("run-a", 9), monitorAuthFailedAt("run-b", 13, "secret_missing")}, expectedStatus: monitormodels.MonitorStatusTripped, expectedValue: "secret_missing at 2026-11-28T13:00:00Z"},
+		{name: "connector_error is not an auth failure", runs: []deploymodels.RunIndexEntry{monitorAuthSucceededAt("run-a", 9), monitorAuthFailedAt("run-b", 13, "connector_error")}, expectedStatus: monitormodels.MonitorStatusOK},
+		{name: "only auth failures", runs: []deploymodels.RunIndexEntry{monitorAuthFailedAt("run-a", 9, "unauthorized")}, expectedStatus: monitormodels.MonitorStatusTripped},
+		{name: "only successes", runs: []deploymodels.RunIndexEntry{monitorAuthSucceededAt("run-a", 9), monitorAuthSucceededAt("run-b", 13)}, expectedStatus: monitormodels.MonitorStatusOK, expectedMessage: "credentials worked at 2026-11-28T13:00:00Z"},
+		{name: "failure and success started at the same time", runs: []deploymodels.RunIndexEntry{monitorAuthFailedAt("run-a", 13, "unauthorized"), monitorAuthSucceededAt("run-b", 13)}, expectedStatus: monitormodels.MonitorStatusOK},
+		{name: "a failure without FinishedAt is dated by its start", runs: []deploymodels.RunIndexEntry{monitorAuthSucceededAt("run-a", 9), failureWithoutFinish}, expectedStatus: monitormodels.MonitorStatusTripped, expectedValue: "unauthorized at 2026-11-28T13:00:00Z"},
 	}
 
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
 			check := CheckAuth(testCase.runs)
 
-			monitorExpectCheck(t, check, models.MonitorCheckAuth, testCase.expectedStatus, testCase.expectedValue, testCase.expectedMessage)
+			monitorExpectCheck(t, check, monitormodels.MonitorCheckAuth, testCase.expectedStatus, testCase.expectedValue, testCase.expectedMessage)
 			if check.Threshold != "a success after the last auth failure" || check.Source != "run error codes" {
 				t.Errorf("expected the §4.3 threshold and source, got %q and %q", check.Threshold, check.Source)
 			}
@@ -298,17 +301,17 @@ func TestCheckAuthComparesLatestAuthFailureWithLatestSuccess(t *testing.T) {
 func TestBaselineAndDriftScoringFailClosed(t *testing.T) {
 	t.Run("BaselinePassRate", func(t *testing.T) {
 		withoutL4 := monitorTestVerifyReport()
-		delete(withoutL4.Layers, models.LayerL4)
+		delete(withoutL4.Layers, verifymodels.LayerL4)
 		testCases := []struct {
 			name         string
-			report       *models.VerifyReport
+			report       *verifymodels.VerifyReport
 			expectedRate float64
 			expectedOK   bool
 		}{
 			{name: "nil report", report: nil, expectedOK: false},
 			{name: "no L4 layer", report: withoutL4, expectedOK: false},
-			{name: "no decided criterion", report: monitorReportWithL4Criteria(models.CriterionResult{ID: "SC1", Status: models.CheckStatusWarn}, models.CriterionResult{ID: "SC2", Status: models.CheckStatusUnknown}), expectedOK: false},
-			{name: "one pass, one fail, one warn", report: monitorReportWithL4Criteria(models.CriterionResult{ID: "SC1", Status: models.CheckStatusPass}, models.CriterionResult{ID: "SC2", Status: models.CheckStatusFail}, models.CriterionResult{ID: "SC3", Status: models.CheckStatusWarn}), expectedRate: 0.5, expectedOK: true},
+			{name: "no decided criterion", report: monitorReportWithL4Criteria(verifymodels.CriterionResult{ID: "SC1", Status: sharedmodels.CheckStatusWarn}, verifymodels.CriterionResult{ID: "SC2", Status: sharedmodels.CheckStatusUnknown}), expectedOK: false},
+			{name: "one pass, one fail, one warn", report: monitorReportWithL4Criteria(verifymodels.CriterionResult{ID: "SC1", Status: sharedmodels.CheckStatusPass}, verifymodels.CriterionResult{ID: "SC2", Status: sharedmodels.CheckStatusFail}, verifymodels.CriterionResult{ID: "SC3", Status: sharedmodels.CheckStatusWarn}), expectedRate: 0.5, expectedOK: true},
 			{name: "all pass", report: monitorTestVerifyReport(), expectedRate: 1.0, expectedOK: true},
 		}
 		for _, testCase := range testCases {
@@ -370,21 +373,21 @@ func TestBaselineAndDriftScoringFailClosed(t *testing.T) {
 			expectedStatus string
 			expectedValue  string
 		}{
-			{name: "0.80 against 0.92 trips", baseline: 0.92, passed: 40, decided: 50, expectedStatus: models.MonitorStatusTripped, expectedValue: "0.80 vs baseline 0.92"},
-			{name: "0.82 against 0.92 is a drop of exactly 0.10", baseline: 0.92, passed: 41, decided: 50, expectedStatus: models.MonitorStatusOK, expectedValue: "0.82 vs baseline 0.92"},
-			{name: "0.90 against 1.00 is ok", baseline: 1.0, passed: 9, decided: 10, expectedStatus: models.MonitorStatusOK},
-			{name: "0.80 against 1.00 trips", baseline: 1.0, passed: 8, decided: 10, expectedStatus: models.MonitorStatusTripped},
-			{name: "baseline 0 never trips", baseline: 0, passed: 0, decided: 10, expectedStatus: models.MonitorStatusOK},
-			{name: "better than baseline", baseline: 0.5, passed: 10, decided: 10, expectedStatus: models.MonitorStatusOK},
-			{name: "nothing decided is unknown", baseline: 0.92, passed: 0, decided: 0, expectedStatus: models.MonitorStatusUnknown},
-			{name: "fell back and ok", baseline: 0.92, passed: 46, decided: 50, fellBack: true, expectedStatus: models.MonitorStatusOK},
-			{name: "fell back and tripped", baseline: 0.92, passed: 40, decided: 50, fellBack: true, expectedStatus: models.MonitorStatusTripped},
+			{name: "0.80 against 0.92 trips", baseline: 0.92, passed: 40, decided: 50, expectedStatus: monitormodels.MonitorStatusTripped, expectedValue: "0.80 vs baseline 0.92"},
+			{name: "0.82 against 0.92 is a drop of exactly 0.10", baseline: 0.92, passed: 41, decided: 50, expectedStatus: monitormodels.MonitorStatusOK, expectedValue: "0.82 vs baseline 0.92"},
+			{name: "0.90 against 1.00 is ok", baseline: 1.0, passed: 9, decided: 10, expectedStatus: monitormodels.MonitorStatusOK},
+			{name: "0.80 against 1.00 trips", baseline: 1.0, passed: 8, decided: 10, expectedStatus: monitormodels.MonitorStatusTripped},
+			{name: "baseline 0 never trips", baseline: 0, passed: 0, decided: 10, expectedStatus: monitormodels.MonitorStatusOK},
+			{name: "better than baseline", baseline: 0.5, passed: 10, decided: 10, expectedStatus: monitormodels.MonitorStatusOK},
+			{name: "nothing decided is unknown", baseline: 0.92, passed: 0, decided: 0, expectedStatus: monitormodels.MonitorStatusUnknown},
+			{name: "fell back and ok", baseline: 0.92, passed: 46, decided: 50, fellBack: true, expectedStatus: monitormodels.MonitorStatusOK},
+			{name: "fell back and tripped", baseline: 0.92, passed: 40, decided: 50, fellBack: true, expectedStatus: monitormodels.MonitorStatusTripped},
 		}
 		for _, testCase := range testCases {
 			t.Run(testCase.name, func(t *testing.T) {
 				check := CheckJudgeDrift(testCase.baseline, testCase.passed, testCase.decided, testCase.fellBack, DefaultMonitorThresholds())
 
-				monitorExpectCheck(t, check, models.MonitorCheckJudgeDrift, testCase.expectedStatus, testCase.expectedValue, "")
+				monitorExpectCheck(t, check, monitormodels.MonitorCheckJudgeDrift, testCase.expectedStatus, testCase.expectedValue, "")
 				if check.Threshold != "drop <= 0.10" {
 					t.Errorf("expected threshold `drop <= 0.10`, got %q", check.Threshold)
 				}

@@ -10,7 +10,8 @@ import (
 	"harness_cli/internal/apperrors/bencherrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/assets"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/benchmodels"
+	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/repositories/intakerepositories"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
@@ -61,19 +62,19 @@ const proposalRepositoryExpectedFile = "---\n" +
 	"- The X API free tier allows 17 posts per 24 hours per user. (must, platform) seen in 3 projects; sources: https://docs.x.com/x-api/fundamentals/rate-limits\n"
 
 // proposalRepositoryTestProposal returns the proposal of the §4.5 example.
-func proposalRepositoryTestProposal() models.RecipeProposal {
-	return models.RecipeProposal{
-		SchemaVersion: models.CurrentRecipeProposalSchemaVersion,
+func proposalRepositoryTestProposal() benchmodels.RecipeProposal {
+	return benchmodels.RecipeProposal{
+		SchemaVersion: benchmodels.CurrentRecipeProposalSchemaVersion,
 		ID:            "social/x-posting/v1.1.0",
 		RecipeID:      "social/x-posting",
 		BaseVersion:   "v1.0.0",
 		BaseHash:      proposalRepositoryTestBaseHash,
 		TargetVersion: "v1.1.0",
-		Status:        models.ProposalStatusPending,
+		Status:        benchmodels.ProposalStatusPending,
 		CreatedAt:     testutil.FixedTime,
-		Additions: []models.ProposedAddition{{
+		Additions: []benchmodels.ProposedAddition{{
 			Signature:  proposalRepositoryTestSignature,
-			Target:     models.ProposalTargetKnownLimits,
+			Target:     benchmodels.ProposalTargetKnownLimits,
 			Text:       "The X API free tier allows 17 posts per 24 hours per user.",
 			Level:      "must",
 			Facet:      "platform",
@@ -85,7 +86,7 @@ func proposalRepositoryTestProposal() models.RecipeProposal {
 }
 
 // proposalRepositoryTestProposalWithVersion returns the example proposal for another target version.
-func proposalRepositoryTestProposalWithVersion(targetVersion string) models.RecipeProposal {
+func proposalRepositoryTestProposalWithVersion(targetVersion string) benchmodels.RecipeProposal {
 	proposal := proposalRepositoryTestProposal()
 	proposal.TargetVersion = targetVersion
 	proposal.ID = "social/x-posting/" + targetVersion
@@ -158,7 +159,7 @@ func TestSaveAndListRecipeProposalsKeepSpecialCharacters(t *testing.T) {
 	proposal := proposalRepositoryTestProposal()
 	trickyText := "- starts with a dash: has # hash, \"quotes\", 'single' and --- inside"
 	proposal.Additions[0].Text = trickyText
-	proposal.Status = models.ProposalStatusRejected
+	proposal.Status = benchmodels.ProposalStatusRejected
 	proposal.RejectReason = "line one\n---\nline two: \"yes\" # not a comment"
 	decidedAt := time.Date(2026, 11, 29, 10, 0, 0, 0, time.UTC)
 	proposal.DecidedAt = &decidedAt
@@ -311,7 +312,7 @@ func TestSaveApprovedRecipeWritesAFileTheRecipeLibraryCanRead(t *testing.T) {
 func TestProposalRepositoryReturnsStorageErrorsRaw(t *testing.T) {
 	repository := NewProposalRepository(testutil.FailingFileStore{})
 	proposal := proposalRepositoryTestProposal()
-	recipe := models.Recipe{ID: "social/x-posting", Version: "v1.1.0"}
+	recipe := intakemodels.Recipe{ID: "social/x-posting", Version: "v1.1.0"}
 
 	if err := repository.SaveRecipeProposal(&proposal); !errors.Is(err, testutil.ErrDiskFull) {
 		t.Errorf("save: expected disk full, got %v", err)
@@ -327,7 +328,7 @@ func TestProposalRepositoryReturnsStorageErrorsRaw(t *testing.T) {
 // T56 (R16, E47): RenderProposalDiff lists checklist before known_limits, one + line per addition, only for targets that have additions.
 func TestRenderProposalDiffListsChecklistThenKnownLimits(t *testing.T) {
 	proposal := proposalRepositoryTestProposal()
-	proposal.Additions = append(proposal.Additions, models.ProposedAddition{Signature: strings.Repeat("a", 64), Target: models.ProposalTargetChecklist, Text: "Check the thing."})
+	proposal.Additions = append(proposal.Additions, benchmodels.ProposedAddition{Signature: strings.Repeat("a", 64), Target: benchmodels.ProposalTargetChecklist, Text: "Check the thing."})
 
 	diff := RenderProposalDiff(proposal)
 

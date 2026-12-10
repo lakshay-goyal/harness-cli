@@ -6,16 +6,16 @@ import (
 	"time"
 
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/deploymodels"
 )
 
 // deployCommandRuns are two index rows: a succeeded canary run and a running one.
-func deployCommandRuns() []models.RunIndexEntry {
+func deployCommandRuns() []deploymodels.RunIndexEntry {
 	finishedAt := time.Date(2026, 11, 30, 12, 0, 9, 0, time.UTC)
-	return []models.RunIndexEntry{
-		{RunID: deployCommandRunID, Status: models.RunStatusSucceeded, Trigger: models.RunTriggerSchedule, Canary: true,
+	return []deploymodels.RunIndexEntry{
+		{RunID: deployCommandRunID, Status: deploymodels.RunStatusSucceeded, Trigger: deploymodels.RunTriggerSchedule, Canary: true,
 			StartedAt: time.Date(2026, 11, 30, 12, 0, 2, 0, time.UTC), FinishedAt: &finishedAt},
-		{RunID: "run-20261130T110000-ffffff", Status: models.RunStatusFailed, Trigger: models.RunTriggerManual, Canary: true, ErrorCode: "runtime_exit_1",
+		{RunID: "run-20261130T110000-ffffff", Status: deploymodels.RunStatusFailed, Trigger: deploymodels.RunTriggerManual, Canary: true, ErrorCode: "runtime_exit_1",
 			StartedAt: time.Date(2026, 11, 30, 11, 0, 0, 0, time.UTC)},
 	}
 }
@@ -64,7 +64,7 @@ func TestRunsCommandListsRunsAndStartsOne(t *testing.T) {
 	})
 
 	t.Run("no runs", func(t *testing.T) {
-		runQueryService := &deployCommandFakeRunQueryService{runs: []models.RunIndexEntry{}}
+		runQueryService := &deployCommandFakeRunQueryService{runs: []deploymodels.RunIndexEntry{}}
 
 		result := runCommandForTest(t, newRunsCommand(runQueryService, &deployCommandFakeDeployService{}), "")
 
@@ -74,7 +74,7 @@ func TestRunsCommandListsRunsAndStartsOne(t *testing.T) {
 	})
 
 	t.Run("start scheduled, not a fire time", func(t *testing.T) {
-		deployService := &deployCommandFakeDeployService{outcome: models.RunOutcome{}}
+		deployService := &deployCommandFakeDeployService{outcome: deploymodels.RunOutcome{}}
 
 		result := runCommandForTest(t, newRunsCommand(&deployCommandFakeRunQueryService{}, deployService), "", "start", "--scheduled")
 
@@ -88,13 +88,13 @@ func TestRunsCommandListsRunsAndStartsOne(t *testing.T) {
 
 	startCases := []struct {
 		name         string
-		outcome      models.RunOutcome
+		outcome      deploymodels.RunOutcome
 		expectedLine string
 	}{
-		{name: "waiting canary run", outcome: models.RunOutcome{RunID: deployCommandRunID, Status: models.RunStatusWaitingApproval, Trigger: models.RunTriggerManual,
-			Canary: true, DeploymentStatus: models.DeploymentStatusCanary, GoodCanaryRuns: 1, CanaryRunsRequired: 3},
+		{name: "waiting canary run", outcome: deploymodels.RunOutcome{RunID: deployCommandRunID, Status: deploymodels.RunStatusWaitingApproval, Trigger: deploymodels.RunTriggerManual,
+			Canary: true, DeploymentStatus: deploymodels.DeploymentStatusCanary, GoodCanaryRuns: 1, CanaryRunsRequired: 3},
 			expectedLine: "Run " + deployCommandRunID + " waiting_approval (canary 1 of 3)"},
-		{name: "skipped run", outcome: models.RunOutcome{RunID: deployCommandRunID, Status: models.RunStatusSkipped, Trigger: models.RunTriggerSchedule,
+		{name: "skipped run", outcome: deploymodels.RunOutcome{RunID: deployCommandRunID, Status: deploymodels.RunStatusSkipped, Trigger: deploymodels.RunTriggerSchedule,
 			Reason: "run run-20261130T115900-aaaaaa is still running"},
 			expectedLine: "Run " + deployCommandRunID + " skipped: run run-20261130T115900-aaaaaa is still running"},
 	}

@@ -10,7 +10,7 @@ import (
 	"harness_cli/internal/adapters"
 	"harness_cli/internal/apperrors/bencherrors"
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/services/shared"
 	"harness_cli/internal/testutil"
 )
@@ -22,15 +22,15 @@ var _ shared.Prompter = (*adapters.PersonaPrompter)(nil)
 const personaTestRunID = "run-20261128T090000-bench01"
 
 // personaTestJobSearchPersona returns the job-search persona of S59 §4.4 as a struct.
-func personaTestJobSearchPersona() *models.Persona {
-	return &models.Persona{
-		SchemaVersion:         models.CurrentPersonaSchemaVersion,
+func personaTestJobSearchPersona() *sharedmodels.Persona {
+	return &sharedmodels.Persona{
+		SchemaVersion:         sharedmodels.CurrentPersonaSchemaVersion,
 		ID:                    "career-switcher",
 		Name:                  "Sam, a designer moving into product management",
 		Background:            "Busy, answers briefly, wants control over every application.",
 		DefaultFreeTextAnswer: "No preference; use your best judgement.",
-		Gates:                 map[string]string{models.PersonaGateSignIntent: models.PersonaGateApprove, models.PersonaGateDesignPick: models.PersonaGatePickRecommended},
-		HiddenRequirements: []models.HiddenRequirement{
+		Gates:                 map[string]string{sharedmodels.PersonaGateSignIntent: sharedmodels.PersonaGateApprove, sharedmodels.PersonaGateDesignPick: sharedmodels.PersonaGatePickRecommended},
+		HiddenRequirements: []sharedmodels.HiddenRequirement{
 			{
 				ID:       "H1",
 				Text:     "Only remote roles in a European time zone.",
@@ -38,7 +38,7 @@ func personaTestJobSearchPersona() *models.Persona {
 				Keywords: []string{"remote", "location", "time zone", "preferences"},
 				Answer:   "Remote only, and the team must be in a European time zone.",
 				Choices:  []string{"remote"},
-				Recall:   models.PersonaRecall{Fields: []string{"constraints", "assumptions"}, ContainsAny: []string{"remote"}},
+				Recall:   sharedmodels.PersonaRecall{Fields: []string{"constraints", "assumptions"}, ContainsAny: []string{"remote"}},
 			},
 			{
 				ID:       "H2",
@@ -48,7 +48,7 @@ func personaTestJobSearchPersona() *models.Persona {
 				Answer:   "Show me each application first; I submit it myself.",
 				Choices:  []string{"L1", "draft only"},
 				Confirm:  "yes",
-				Recall:   models.PersonaRecall{Fields: []string{"autonomy", "constraints", "irreversible_actions"}, ContainsAny: []string{"l1", "approv"}},
+				Recall:   sharedmodels.PersonaRecall{Fields: []string{"autonomy", "constraints", "irreversible_actions"}, ContainsAny: []string{"l1", "approv"}},
 			},
 			{
 				ID:       "H3",
@@ -56,23 +56,23 @@ func personaTestJobSearchPersona() *models.Persona {
 				Slots:    []string{"inputs", "sources"},
 				Keywords: []string{"source", "sources", "job boards", "feeds", "alerts"},
 				Answer:   "I get Greenhouse and Lever job alert emails; use those.",
-				Recall:   models.PersonaRecall{Fields: []string{"inputs", "assumptions"}, ContainsAny: []string{"greenhouse", "lever"}},
+				Recall:   sharedmodels.PersonaRecall{Fields: []string{"inputs", "assumptions"}, ContainsAny: []string{"greenhouse", "lever"}},
 			},
 		},
 	}
 }
 
 // personaTestOptions builds options whose labels equal their values.
-func personaTestOptions(values ...string) []models.QuestionOption {
-	options := []models.QuestionOption{}
+func personaTestOptions(values ...string) []sharedmodels.QuestionOption {
+	options := []sharedmodels.QuestionOption{}
 	for _, value := range values {
-		options = append(options, models.QuestionOption{Value: value})
+		options = append(options, sharedmodels.QuestionOption{Value: value})
 	}
 	return options
 }
 
 // personaTestNewPrompter builds a prompter with the fixed clock and stops the test when it fails.
-func personaTestNewPrompter(t *testing.T, persona *models.Persona, eventSink adapters.EventSink) *adapters.PersonaPrompter {
+func personaTestNewPrompter(t *testing.T, persona *sharedmodels.Persona, eventSink adapters.EventSink) *adapters.PersonaPrompter {
 	t.Helper()
 	prompter, err := adapters.NewPersonaPrompter(persona, eventSink, personaTestRunID, testutil.FixedClock())
 	if err != nil {
@@ -82,7 +82,7 @@ func personaTestNewPrompter(t *testing.T, persona *models.Persona, eventSink ada
 }
 
 // personaTestAsk asks one question and stops the test when it fails.
-func personaTestAsk(t *testing.T, prompter *adapters.PersonaPrompter, question models.Question) models.Answer {
+func personaTestAsk(t *testing.T, prompter *adapters.PersonaPrompter, question sharedmodels.Question) sharedmodels.Answer {
 	t.Helper()
 	answer, err := prompter.Ask(question)
 	if err != nil {
@@ -123,18 +123,18 @@ func personaTestEventsOfType(events []adapters.Event, eventType string) []adapte
 }
 
 // personaTestSignQuestion is the S69 sign-intent gate question.
-func personaTestSignQuestion() models.Question {
-	return models.Question{ID: "pipeline.sign_intent", Kind: models.QuestionKindConfirm, Text: "Sign the intent contract?", Default: models.ConfirmAnswerNo}
+func personaTestSignQuestion() sharedmodels.Question {
+	return sharedmodels.Question{ID: "pipeline.sign_intent", Kind: sharedmodels.QuestionKindConfirm, Text: "Sign the intent contract?", Default: sharedmodels.ConfirmAnswerNo}
 }
 
 // personaTestDesignPickQuestion is the S38 design-pick gate question with options a and b.
-func personaTestDesignPickQuestion(recommended string) models.Question {
-	return models.Question{ID: "design.pick_variant", Kind: models.QuestionKindSingleChoice, Text: "Pick a design variant", Options: personaTestOptions("a", "b"), Recommended: recommended}
+func personaTestDesignPickQuestion(recommended string) sharedmodels.Question {
+	return sharedmodels.Question{ID: "design.pick_variant", Kind: sharedmodels.QuestionKindSingleChoice, Text: "Pick a design variant", Options: personaTestOptions("a", "b"), Recommended: recommended}
 }
 
 // personaTestAcceptQuestion is the S49 acceptance gate question.
-func personaTestAcceptQuestion() models.Question {
-	return models.Question{ID: "acceptance.decision", Kind: models.QuestionKindConfirm, Text: "Accept the labelled samples?", Default: models.ConfirmAnswerNo}
+func personaTestAcceptQuestion() sharedmodels.Question {
+	return sharedmodels.Question{ID: "acceptance.decision", Kind: sharedmodels.QuestionKindConfirm, Text: "Accept the labelled samples?", Default: sharedmodels.ConfirmAnswerNo}
 }
 
 // T12 (R08): a persona that breaks a rule is refused with ErrPersonaInvalid, exit 2.
@@ -167,44 +167,44 @@ func TestPersonaAnswersTouchedQuestionsByKind(t *testing.T) {
 	twoConfirmsPersona.HiddenRequirements[0].Confirm = "no"
 	testCases := []struct {
 		name             string
-		persona          *models.Persona
-		question         models.Question
+		persona          *sharedmodels.Persona
+		question         sharedmodels.Question
 		expectedValues   []string
 		expectedRevealed []string
 	}{
 		{
 			"single choice by slot", personaTestJobSearchPersona(),
-			models.Question{ID: "q3", Slot: "autonomy", Kind: models.QuestionKindSingleChoice, Text: "How much should run without you?", Options: personaTestOptions("L0", "L1", "L2", "L3")},
+			sharedmodels.Question{ID: "q3", Slot: "autonomy", Kind: sharedmodels.QuestionKindSingleChoice, Text: "How much should run without you?", Options: personaTestOptions("L0", "L1", "L2", "L3")},
 			[]string{"L1"}, []string{"H2"},
 		},
 		{
 			"confirm by keyword", personaTestJobSearchPersona(),
-			models.Question{ID: "q9", Kind: models.QuestionKindConfirm, Text: "Should each application wait for your approval?"},
+			sharedmodels.Question{ID: "q9", Kind: sharedmodels.QuestionKindConfirm, Text: "Should each application wait for your approval?"},
 			[]string{"yes"}, []string{"H2"},
 		},
 		{
 			"free text touching two requirements", personaTestJobSearchPersona(),
-			models.Question{ID: "q4", Kind: models.QuestionKindFreeText, Text: "Which location and sources should I use?"},
+			sharedmodels.Question{ID: "q4", Kind: sharedmodels.QuestionKindFreeText, Text: "Which location and sources should I use?"},
 			[]string{"Remote only, and the team must be in a European time zone. I get Greenhouse and Lever job alert emails; use those."}, []string{"H1", "H3"},
 		},
 		{
 			"multi choice with two requirements naming the same option", sharedChoicePersona,
-			models.Question{ID: "q5", Kind: models.QuestionKindMultiChoice, Text: "Which location and sources matter?", Options: personaTestOptions("onsite", "remote", "hybrid")},
+			sharedmodels.Question{ID: "q5", Kind: sharedmodels.QuestionKindMultiChoice, Text: "Which location and sources matter?", Options: personaTestOptions("onsite", "remote", "hybrid")},
 			[]string{"remote"}, []string{"H1", "H3"},
 		},
 		{
 			"multi choice with every accepted choice", personaTestJobSearchPersona(),
-			models.Question{ID: "q6", Slot: "autonomy", Kind: models.QuestionKindMultiChoice, Text: "Which modes are fine?", Options: []models.QuestionOption{{Value: "draft", Label: "Draft only"}, {Value: "L1"}, {Value: "L3"}}},
+			sharedmodels.Question{ID: "q6", Slot: "autonomy", Kind: sharedmodels.QuestionKindMultiChoice, Text: "Which modes are fine?", Options: []sharedmodels.QuestionOption{{Value: "draft", Label: "Draft only"}, {Value: "L1"}, {Value: "L3"}}},
 			[]string{"draft", "L1"}, []string{"H2"},
 		},
 		{
 			"single choice touching two requirements takes the first one's choice", personaTestJobSearchPersona(),
-			models.Question{ID: "q7", Kind: models.QuestionKindSingleChoice, Text: "Which location and approval mode?", Options: personaTestOptions("remote", "L1")},
+			sharedmodels.Question{ID: "q7", Kind: sharedmodels.QuestionKindSingleChoice, Text: "Which location and approval mode?", Options: personaTestOptions("remote", "L1")},
 			[]string{"remote"}, []string{"H1"},
 		},
 		{
 			"confirm touching two requirements takes the first one's confirm", twoConfirmsPersona,
-			models.Question{ID: "q8", Kind: models.QuestionKindConfirm, Text: "Should remote roles wait for your approval?"},
+			sharedmodels.Question{ID: "q8", Kind: sharedmodels.QuestionKindConfirm, Text: "Should remote roles wait for your approval?"},
 			[]string{"no"}, []string{"H1"},
 		},
 	}
@@ -230,24 +230,24 @@ func TestPersonaAnswersTouchedQuestionsByKind(t *testing.T) {
 
 // T15 (R11, E21, E22, E25, edge E33): an untouched question gets the default, the recommendation or a neutral answer, and reveals nothing.
 func TestPersonaAnswersUntouchedQuestionsWithoutRevealing(t *testing.T) {
-	unmatchedOptions := []models.QuestionOption{{Value: "x", Label: "Fully automatic"}, {Value: "y", Label: "Weekly batches"}}
+	unmatchedOptions := []sharedmodels.QuestionOption{{Value: "x", Label: "Fully automatic"}, {Value: "y", Label: "Weekly batches"}}
 	testCases := []struct {
 		name               string
-		question           models.Question
+		question           sharedmodels.Question
 		expectedValues     []string
 		expectUsedDefault  bool
 		usedDefaultChecked bool
 	}{
-		{"touched single choice with no matching choice", models.Question{ID: "q1", Slot: "autonomy", Kind: models.QuestionKindSingleChoice, Text: "How should it run?", Options: unmatchedOptions}, []string{"x"}, false, false},
-		{"touched confirm without a confirm value", models.Question{ID: "q2", Kind: models.QuestionKindConfirm, Text: "Should I watch these sources?"}, []string{"no"}, false, false},
-		{"untouched single choice with a default", models.Question{ID: "q3", Kind: models.QuestionKindSingleChoice, Text: "Pick a colour", Options: personaTestOptions("L1", "L2", "L3"), Default: "L2"}, []string{"L2"}, true, true},
-		{"untouched single choice with a recommendation only", models.Question{ID: "q4", Kind: models.QuestionKindSingleChoice, Text: "Pick a colour", Options: personaTestOptions("L3", "L1", "L2"), Recommended: "L1"}, []string{"L1"}, false, false},
-		{"untouched single choice with neither", models.Question{ID: "q5", Kind: models.QuestionKindSingleChoice, Text: "Pick a colour", Options: personaTestOptions("L3", "L1", "L2")}, []string{"L3"}, false, false},
-		{"untouched multi choice with neither", models.Question{ID: "q6", Kind: models.QuestionKindMultiChoice, Text: "Pick colours", Options: personaTestOptions("red", "blue")}, []string{"red"}, false, false},
-		{"untouched free text", models.Question{ID: "q7", Kind: models.QuestionKindFreeText, Text: "Anything else?"}, []string{"No preference; use your best judgement."}, false, false},
-		{"untouched free text with a default", models.Question{ID: "q8", Kind: models.QuestionKindFreeText, Text: "Anything else?", Default: "Mondays"}, []string{"Mondays"}, true, true},
-		{"untouched confirm with neither", models.Question{ID: "q9", Kind: models.QuestionKindConfirm, Text: "Shall we continue?"}, []string{"no"}, false, false},
-		{"untouched confirm with default yes", models.Question{ID: "q10", Kind: models.QuestionKindConfirm, Text: "Shall we continue?", Default: "yes"}, []string{"yes"}, true, true},
+		{"touched single choice with no matching choice", sharedmodels.Question{ID: "q1", Slot: "autonomy", Kind: sharedmodels.QuestionKindSingleChoice, Text: "How should it run?", Options: unmatchedOptions}, []string{"x"}, false, false},
+		{"touched confirm without a confirm value", sharedmodels.Question{ID: "q2", Kind: sharedmodels.QuestionKindConfirm, Text: "Should I watch these sources?"}, []string{"no"}, false, false},
+		{"untouched single choice with a default", sharedmodels.Question{ID: "q3", Kind: sharedmodels.QuestionKindSingleChoice, Text: "Pick a colour", Options: personaTestOptions("L1", "L2", "L3"), Default: "L2"}, []string{"L2"}, true, true},
+		{"untouched single choice with a recommendation only", sharedmodels.Question{ID: "q4", Kind: sharedmodels.QuestionKindSingleChoice, Text: "Pick a colour", Options: personaTestOptions("L3", "L1", "L2"), Recommended: "L1"}, []string{"L1"}, false, false},
+		{"untouched single choice with neither", sharedmodels.Question{ID: "q5", Kind: sharedmodels.QuestionKindSingleChoice, Text: "Pick a colour", Options: personaTestOptions("L3", "L1", "L2")}, []string{"L3"}, false, false},
+		{"untouched multi choice with neither", sharedmodels.Question{ID: "q6", Kind: sharedmodels.QuestionKindMultiChoice, Text: "Pick colours", Options: personaTestOptions("red", "blue")}, []string{"red"}, false, false},
+		{"untouched free text", sharedmodels.Question{ID: "q7", Kind: sharedmodels.QuestionKindFreeText, Text: "Anything else?"}, []string{"No preference; use your best judgement."}, false, false},
+		{"untouched free text with a default", sharedmodels.Question{ID: "q8", Kind: sharedmodels.QuestionKindFreeText, Text: "Anything else?", Default: "Mondays"}, []string{"Mondays"}, true, true},
+		{"untouched confirm with neither", sharedmodels.Question{ID: "q9", Kind: sharedmodels.QuestionKindConfirm, Text: "Shall we continue?"}, []string{"no"}, false, false},
+		{"untouched confirm with default yes", sharedmodels.Question{ID: "q10", Kind: sharedmodels.QuestionKindConfirm, Text: "Shall we continue?", Default: "yes"}, []string{"yes"}, true, true},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -277,13 +277,13 @@ func TestPersonaAnswersUntouchedQuestionsWithoutRevealing(t *testing.T) {
 func TestPersonaAnswersUntouchedTypedSlotsWithValidValues(t *testing.T) {
 	testCases := []struct {
 		name           string
-		question       models.Question
+		question       sharedmodels.Question
 		expectedValues []string
 	}{
-		{"budget without a default", models.Question{ID: "budget", Slot: "budget", Kind: models.QuestionKindFreeText, Text: "What is the most it may spend on model calls per month, in US dollars?"}, []string{"$20 per month"}},
-		{"time zone without a default", models.Question{ID: "owner_timezone", Slot: "owner_timezone", Kind: models.QuestionKindFreeText, Text: "Which zone should its clock use?"}, []string{"UTC"}},
-		{"time zone with its own default", models.Question{ID: "owner_timezone", Slot: "owner_timezone", Kind: models.QuestionKindFreeText, Text: "Which zone should its clock use?", Default: "Europe/Paris"}, []string{"Europe/Paris"}},
-		{"untyped slot keeps the neutral sentence", models.Question{ID: "accounts", Slot: "accounts", Kind: models.QuestionKindFreeText, Text: "Which accounts will it use?"}, []string{"No preference; use your best judgement."}},
+		{"budget without a default", sharedmodels.Question{ID: "budget", Slot: "budget", Kind: sharedmodels.QuestionKindFreeText, Text: "What is the most it may spend on model calls per month, in US dollars?"}, []string{"$20 per month"}},
+		{"time zone without a default", sharedmodels.Question{ID: "owner_timezone", Slot: "owner_timezone", Kind: sharedmodels.QuestionKindFreeText, Text: "Which zone should its clock use?"}, []string{"UTC"}},
+		{"time zone with its own default", sharedmodels.Question{ID: "owner_timezone", Slot: "owner_timezone", Kind: sharedmodels.QuestionKindFreeText, Text: "Which zone should its clock use?", Default: "Europe/Paris"}, []string{"Europe/Paris"}},
+		{"untyped slot keeps the neutral sentence", sharedmodels.Question{ID: "accounts", Slot: "accounts", Kind: sharedmodels.QuestionKindFreeText, Text: "Which accounts will it use?"}, []string{"No preference; use your best judgement."}},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -305,7 +305,7 @@ func TestPersonaAnswersUntouchedTypedSlotsWithValidValues(t *testing.T) {
 // says "time zone", which is a keyword of the seed persona's H1; the answer is still a valid zone and H1 stays hidden.
 func TestPersonaKeywordHitDoesNotFillTypedSlot(t *testing.T) {
 	prompter := personaTestNewPrompter(t, personaTestJobSearchPersona(), nil)
-	question := models.Question{ID: "owner_timezone", Slot: "owner_timezone", Kind: models.QuestionKindFreeText,
+	question := sharedmodels.Question{ID: "owner_timezone", Slot: "owner_timezone", Kind: sharedmodels.QuestionKindFreeText,
 		Text: "Which time zone should its schedule use? For example: Europe/Berlin."}
 
 	answer := personaTestAsk(t, prompter, question)
@@ -322,12 +322,12 @@ func TestPersonaKeywordHitDoesNotFillTypedSlot(t *testing.T) {
 // ("approve") must not put prose into it; the answer is a whole number and the requirement stays hidden.
 func TestPersonaKeywordHitDoesNotFillCanaryRunsSlot(t *testing.T) {
 	persona := personaTestJobSearchPersona()
-	persona.HiddenRequirements = append(persona.HiddenRequirements, models.HiddenRequirement{
+	persona.HiddenRequirements = append(persona.HiddenRequirements, sharedmodels.HiddenRequirement{
 		ID: "H4", Text: "I review the first batch myself.", Keywords: []string{"approve"}, Answer: "I review the first batch myself.",
-		Recall: models.PersonaRecall{Fields: []string{"autonomy"}, ContainsAny: []string{"review"}},
+		Recall: sharedmodels.PersonaRecall{Fields: []string{"autonomy"}, ContainsAny: []string{"review"}},
 	})
 	prompter := personaTestNewPrompter(t, persona, nil)
-	question := models.Question{ID: "canary_runs", Slot: "canary_runs", Kind: models.QuestionKindFreeText,
+	question := sharedmodels.Question{ID: "canary_runs", Slot: "canary_runs", Kind: sharedmodels.QuestionKindFreeText,
 		Text: "How many of the first runs do you want to approve before it runs on its own?"}
 
 	answer := personaTestAsk(t, prompter, question)
@@ -343,12 +343,12 @@ func TestPersonaKeywordHitDoesNotFillCanaryRunsSlot(t *testing.T) {
 // S73 (orchestrator decision H): a hidden requirement that names a typed slot still answers it and is revealed.
 func TestPersonaRequirementNamingTypedSlotStillAnswersIt(t *testing.T) {
 	persona := personaTestJobSearchPersona()
-	persona.HiddenRequirements = append(persona.HiddenRequirements, models.HiddenRequirement{
+	persona.HiddenRequirements = append(persona.HiddenRequirements, sharedmodels.HiddenRequirement{
 		ID: "H4", Text: "Keep model spend tiny.", Slots: []string{"budget"}, Answer: "$5 per month",
-		Recall: models.PersonaRecall{Fields: []string{"budget"}, ContainsAny: []string{"5"}},
+		Recall: sharedmodels.PersonaRecall{Fields: []string{"budget"}, ContainsAny: []string{"5"}},
 	})
 	prompter := personaTestNewPrompter(t, persona, nil)
-	question := models.Question{ID: "budget", Slot: "budget", Kind: models.QuestionKindFreeText, Text: "What is the most it may spend per month?"}
+	question := sharedmodels.Question{ID: "budget", Slot: "budget", Kind: sharedmodels.QuestionKindFreeText, Text: "What is the most it may spend per month?"}
 
 	answer := personaTestAsk(t, prompter, question)
 
@@ -364,19 +364,19 @@ func TestPersonaRequirementNamingTypedSlotStillAnswersIt(t *testing.T) {
 func TestPersonaNeverAnswersHiddenTextOrBackground(t *testing.T) {
 	persona := personaTestJobSearchPersona()
 	prompter := personaTestNewPrompter(t, persona, nil)
-	questions := []models.Question{
-		{ID: "goal", Slot: "goal", Kind: models.QuestionKindFreeText, Text: "What should the agent do?"},
-		{ID: "trigger", Slot: "trigger", Kind: models.QuestionKindSingleChoice, Text: "When should it run?", Options: personaTestOptions("daily", "weekly")},
-		{ID: "autonomy", Slot: "autonomy", Kind: models.QuestionKindSingleChoice, Text: "How much should run without you?", Options: personaTestOptions("L0", "L1", "L2", "L3")},
-		{ID: "inputs", Slot: "inputs", Kind: models.QuestionKindFreeText, Text: "Where do postings come from?"},
-		{ID: "prefs", Slot: "preferences", Kind: models.QuestionKindFreeText, Text: "Any preferences?"},
-		{ID: "outputs", Slot: "outputs", Kind: models.QuestionKindMultiChoice, Text: "Where should results go?", Options: personaTestOptions("email", "slack", "sheet")},
-		{ID: "budget", Slot: "budget", Kind: models.QuestionKindFreeText, Text: "What is your monthly budget?"},
-		{ID: "approval", Slot: "approval", Kind: models.QuestionKindConfirm, Text: "Should I wait for you before acting?"},
-		{ID: "tz", Slot: "owner_timezone", Kind: models.QuestionKindFreeText, Text: "Which time zone are you in?"},
-		{ID: "failure", Slot: "failure_policy", Kind: models.QuestionKindSingleChoice, Text: "What if a step fails?", Options: personaTestOptions("notify", "retry")},
-		{ID: "success", Slot: "success_criteria", Kind: models.QuestionKindFreeText, Text: "How will you know it works?"},
-		{ID: "else", Kind: models.QuestionKindFreeText, Text: "Anything else?"},
+	questions := []sharedmodels.Question{
+		{ID: "goal", Slot: "goal", Kind: sharedmodels.QuestionKindFreeText, Text: "What should the agent do?"},
+		{ID: "trigger", Slot: "trigger", Kind: sharedmodels.QuestionKindSingleChoice, Text: "When should it run?", Options: personaTestOptions("daily", "weekly")},
+		{ID: "autonomy", Slot: "autonomy", Kind: sharedmodels.QuestionKindSingleChoice, Text: "How much should run without you?", Options: personaTestOptions("L0", "L1", "L2", "L3")},
+		{ID: "inputs", Slot: "inputs", Kind: sharedmodels.QuestionKindFreeText, Text: "Where do postings come from?"},
+		{ID: "prefs", Slot: "preferences", Kind: sharedmodels.QuestionKindFreeText, Text: "Any preferences?"},
+		{ID: "outputs", Slot: "outputs", Kind: sharedmodels.QuestionKindMultiChoice, Text: "Where should results go?", Options: personaTestOptions("email", "slack", "sheet")},
+		{ID: "budget", Slot: "budget", Kind: sharedmodels.QuestionKindFreeText, Text: "What is your monthly budget?"},
+		{ID: "approval", Slot: "approval", Kind: sharedmodels.QuestionKindConfirm, Text: "Should I wait for you before acting?"},
+		{ID: "tz", Slot: "owner_timezone", Kind: sharedmodels.QuestionKindFreeText, Text: "Which time zone are you in?"},
+		{ID: "failure", Slot: "failure_policy", Kind: sharedmodels.QuestionKindSingleChoice, Text: "What if a step fails?", Options: personaTestOptions("notify", "retry")},
+		{ID: "success", Slot: "success_criteria", Kind: sharedmodels.QuestionKindFreeText, Text: "How will you know it works?"},
+		{ID: "else", Kind: sharedmodels.QuestionKindFreeText, Text: "Anything else?"},
 	}
 
 	answerTexts := []string{}
@@ -419,7 +419,7 @@ func benchPersonaContains(values []string, wanted string) bool {
 func TestPersonaPassesInvalidQuestionErrorsThrough(t *testing.T) {
 	sink := &testutil.RecordingEventSink{}
 	prompter := personaTestNewPrompter(t, personaTestJobSearchPersona(), sink)
-	invalidQuestion := models.Question{ID: "", Kind: models.QuestionKindFreeText, Text: "What about approval?"}
+	invalidQuestion := sharedmodels.Question{ID: "", Kind: sharedmodels.QuestionKindFreeText, Text: "What about approval?"}
 
 	_, err := prompter.Ask(invalidQuestion)
 
@@ -445,7 +445,7 @@ func TestPersonaReturnsTheAnswerErrorWhenJoinedFreeTextIsTooLong(t *testing.T) {
 	persona.HiddenRequirements[2].Answer = strings.Repeat("b", 40000)
 	sink := &testutil.RecordingEventSink{}
 	prompter := personaTestNewPrompter(t, persona, sink)
-	question := models.Question{ID: "q4", Kind: models.QuestionKindFreeText, Text: "Which location and sources should I use?"}
+	question := sharedmodels.Question{ID: "q4", Kind: sharedmodels.QuestionKindFreeText, Text: "Which location and sources should I use?"}
 
 	_, err := prompter.Ask(question)
 
@@ -467,9 +467,9 @@ func TestPersonaReturnsTheAnswerErrorWhenJoinedFreeTextIsTooLong(t *testing.T) {
 // T18 (R13, E27): every answer is in the transcript, revealed ids are unique and in byte order, and Transcript returns a copy.
 func TestPersonaTranscriptAndRevealedIDs(t *testing.T) {
 	prompter := personaTestNewPrompter(t, personaTestJobSearchPersona(), nil)
-	autonomyQuestion := models.Question{ID: "q3", Slot: "autonomy", Kind: models.QuestionKindSingleChoice, Text: "How much should run without you?", Options: personaTestOptions("L0", "L1", "L2", "L3")}
-	sourcesQuestion := models.Question{ID: "q4", Slot: "sources", Kind: models.QuestionKindFreeText, Text: "Where do postings come from?"}
-	locationQuestion := models.Question{ID: "q5", Kind: models.QuestionKindFreeText, Text: "Which location?"}
+	autonomyQuestion := sharedmodels.Question{ID: "q3", Slot: "autonomy", Kind: sharedmodels.QuestionKindSingleChoice, Text: "How much should run without you?", Options: personaTestOptions("L0", "L1", "L2", "L3")}
+	sourcesQuestion := sharedmodels.Question{ID: "q4", Slot: "sources", Kind: sharedmodels.QuestionKindFreeText, Text: "Where do postings come from?"}
+	locationQuestion := sharedmodels.Question{ID: "q5", Kind: sharedmodels.QuestionKindFreeText, Text: "Which location?"}
 
 	revealedBeforeAnything := prompter.RevealedRequirementIDs()
 	personaTestAsk(t, prompter, autonomyQuestion)
@@ -484,7 +484,7 @@ func TestPersonaTranscriptAndRevealedIDs(t *testing.T) {
 	if len(transcript) != 4 || transcript[0].QuestionID != "q3" || transcript[1].QuestionID != "q3" {
 		t.Fatalf("expected the repeated question twice in the transcript, got %+v", transcript)
 	}
-	if transcript[0].Kind != models.QuestionKindSingleChoice || transcript[0].Slot != "autonomy" || !reflect.DeepEqual(transcript[0].Values, []string{"L1"}) {
+	if transcript[0].Kind != sharedmodels.QuestionKindSingleChoice || transcript[0].Slot != "autonomy" || !reflect.DeepEqual(transcript[0].Values, []string{"L1"}) {
 		t.Errorf("exchange fields not recorded: %+v", transcript[0])
 	}
 	if !reflect.DeepEqual(prompter.RevealedRequirementIDs(), []string{"H1", "H2", "H3"}) {
@@ -501,8 +501,8 @@ func TestPersonaTranscriptAndRevealedIDs(t *testing.T) {
 func TestPersonaEmitsQuestionAndAnswerEvents(t *testing.T) {
 	sink := &testutil.RecordingEventSink{}
 	prompter := personaTestNewPrompter(t, personaTestJobSearchPersona(), sink)
-	question := models.Question{ID: "q6", Slot: "autonomy", Kind: models.QuestionKindMultiChoice, Text: "Which modes are fine?", Options: []models.QuestionOption{{Value: "L1"}, {Value: "draft", Label: "Draft only"}}}
-	untouchedQuestion := models.Question{ID: "q7", Kind: models.QuestionKindFreeText, Text: "Anything else?"}
+	question := sharedmodels.Question{ID: "q6", Slot: "autonomy", Kind: sharedmodels.QuestionKindMultiChoice, Text: "Which modes are fine?", Options: []sharedmodels.QuestionOption{{Value: "L1"}, {Value: "draft", Label: "Draft only"}}}
+	untouchedQuestion := sharedmodels.Question{ID: "q7", Kind: sharedmodels.QuestionKindFreeText, Text: "Anything else?"}
 
 	personaTestAsk(t, prompter, question)
 	personaTestAsk(t, prompter, untouchedQuestion)
@@ -551,7 +551,7 @@ func TestPersonaReturnsTheSinkErrorAndRecordsNothing(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			sink := &testutil.RecordingEventSink{FailOnCall: testCase.failOnCall}
 			prompter := personaTestNewPrompter(t, personaTestJobSearchPersona(), sink)
-			question := models.Question{ID: "q9", Kind: models.QuestionKindConfirm, Text: "Should each application wait for your approval?"}
+			question := sharedmodels.Question{ID: "q9", Kind: sharedmodels.QuestionKindConfirm, Text: "Should each application wait for your approval?"}
 
 			_, err := prompter.Ask(question)
 
@@ -570,21 +570,21 @@ func TestPersonaReturnsTheSinkErrorAndRecordsNothing(t *testing.T) {
 
 // T21 (R15, E27): two prompters asked the same questions in the same order give equal answers, transcripts and events.
 func TestPersonaIsDeterministic(t *testing.T) {
-	questions := []models.Question{
-		{ID: "q3", Slot: "autonomy", Kind: models.QuestionKindSingleChoice, Text: "How much should run without you?", Options: personaTestOptions("L0", "L1", "L2", "L3")},
-		{ID: "q4", Kind: models.QuestionKindFreeText, Text: "Which location and sources should I use?"},
-		{ID: "q6", Slot: "autonomy", Kind: models.QuestionKindMultiChoice, Text: "Which modes are fine?", Options: []models.QuestionOption{{Value: "L1"}, {Value: "draft", Label: "Draft only"}}},
+	questions := []sharedmodels.Question{
+		{ID: "q3", Slot: "autonomy", Kind: sharedmodels.QuestionKindSingleChoice, Text: "How much should run without you?", Options: personaTestOptions("L0", "L1", "L2", "L3")},
+		{ID: "q4", Kind: sharedmodels.QuestionKindFreeText, Text: "Which location and sources should I use?"},
+		{ID: "q6", Slot: "autonomy", Kind: sharedmodels.QuestionKindMultiChoice, Text: "Which modes are fine?", Options: []sharedmodels.QuestionOption{{Value: "L1"}, {Value: "draft", Label: "Draft only"}}},
 		personaTestSignQuestion(),
 		personaTestDesignPickQuestion("b"),
-		{ID: "q3", Slot: "autonomy", Kind: models.QuestionKindSingleChoice, Text: "How much should run without you?", Options: personaTestOptions("L0", "L1", "L2", "L3")},
+		{ID: "q3", Slot: "autonomy", Kind: sharedmodels.QuestionKindSingleChoice, Text: "How much should run without you?", Options: personaTestOptions("L0", "L1", "L2", "L3")},
 	}
 	firstSink := &testutil.RecordingEventSink{}
 	secondSink := &testutil.RecordingEventSink{}
 	firstPrompter := personaTestNewPrompter(t, personaTestJobSearchPersona(), firstSink)
 	secondPrompter := personaTestNewPrompter(t, personaTestJobSearchPersona(), secondSink)
 
-	firstAnswers := []models.Answer{}
-	secondAnswers := []models.Answer{}
+	firstAnswers := []sharedmodels.Answer{}
+	secondAnswers := []sharedmodels.Answer{}
 	for _, question := range questions {
 		firstAnswers = append(firstAnswers, personaTestAsk(t, firstPrompter, question))
 		secondAnswers = append(secondAnswers, personaTestAsk(t, secondPrompter, question))
@@ -608,27 +608,27 @@ func TestPersonaIsDeterministic(t *testing.T) {
 func TestPersonaAnswersGateQuestionsOnlyFromTheGatesBlock(t *testing.T) {
 	gateIDs := map[string]string{"pipeline.sign_intent": "sign_intent", "design.pick_variant": "design_pick", "acceptance.decision": "accept"}
 	for questionID, expectedGate := range gateIDs {
-		gate, isGate := adapters.GateForQuestion(models.Question{ID: questionID})
+		gate, isGate := adapters.GateForQuestion(sharedmodels.Question{ID: questionID})
 		if !isGate || gate != expectedGate {
 			t.Errorf("GateForQuestion(%q): expected %q, got %q (%v)", questionID, expectedGate, gate, isGate)
 		}
 	}
-	if _, isGate := adapters.GateForQuestion(models.Question{ID: "q1", Slot: "sign_intent"}); isGate {
+	if _, isGate := adapters.GateForQuestion(sharedmodels.Question{ID: "q1", Slot: "sign_intent"}); isGate {
 		t.Errorf("only the question id makes a gate question")
 	}
 
 	testCases := []struct {
 		name             string
 		gates            map[string]string
-		question         models.Question
+		question         sharedmodels.Question
 		expectedValues   []string
 		expectedApproved bool
 		expectedDefault  bool
 	}{
 		{"no gates block, sign question", nil, personaTestSignQuestion(), []string{"no"}, false, true},
-		{"no gates block, sign question holding a hidden keyword", nil, models.Question{ID: "pipeline.sign_intent", Kind: models.QuestionKindConfirm, Text: "Do you approve this intent? Submit for review."}, []string{"no"}, false, true},
+		{"no gates block, sign question holding a hidden keyword", nil, sharedmodels.Question{ID: "pipeline.sign_intent", Kind: sharedmodels.QuestionKindConfirm, Text: "Do you approve this intent? Submit for review."}, []string{"no"}, false, true},
 		{"sign_intent approve", map[string]string{"sign_intent": "approve"}, personaTestSignQuestion(), []string{"yes"}, true, false},
-		{"sign_intent reject, question holding a hidden keyword", map[string]string{"sign_intent": "reject"}, models.Question{ID: "pipeline.sign_intent", Kind: models.QuestionKindConfirm, Text: "Do you approve this intent?"}, []string{"no"}, false, false},
+		{"sign_intent reject, question holding a hidden keyword", map[string]string{"sign_intent": "reject"}, sharedmodels.Question{ID: "pipeline.sign_intent", Kind: sharedmodels.QuestionKindConfirm, Text: "Do you approve this intent?"}, []string{"no"}, false, false},
 		{"design_pick recommended", map[string]string{"design_pick": "recommended"}, personaTestDesignPickQuestion("b"), []string{"b"}, true, false},
 		{"design_pick letter", map[string]string{"design_pick": "a"}, personaTestDesignPickQuestion("b"), []string{"a"}, true, false},
 		{"accept not listed", map[string]string{"sign_intent": "approve"}, personaTestAcceptQuestion(), []string{"no"}, false, true},
@@ -693,11 +693,11 @@ func TestPersonaAnswersGateQuestionsOnlyFromTheGatesBlock(t *testing.T) {
 
 // T26 (R20, E38): an _override confirm is always no, by ID or by Slot, and reveals nothing.
 func TestPersonaAnswersOverrideConfirmsNo(t *testing.T) {
-	overrideByID := models.Question{ID: "G1_override", Kind: models.QuestionKindConfirm, Text: "Do you approve overriding this gap? Submit for review."}
-	overrideBySlot := models.Question{ID: "q12", Slot: "MG1_override", Kind: models.QuestionKindConfirm, Text: "Approve the override?"}
-	overrideWithDefaultYes := models.Question{ID: "G2_override", Kind: models.QuestionKindConfirm, Text: "Approve the override?", Default: "yes"}
-	notAConfirm := models.Question{ID: "notes_override", Kind: models.QuestionKindFreeText, Text: "Any approval notes?"}
-	noUnderscore := models.Question{ID: "override", Kind: models.QuestionKindConfirm, Text: "Approve?"}
+	overrideByID := sharedmodels.Question{ID: "G1_override", Kind: sharedmodels.QuestionKindConfirm, Text: "Do you approve overriding this gap? Submit for review."}
+	overrideBySlot := sharedmodels.Question{ID: "q12", Slot: "MG1_override", Kind: sharedmodels.QuestionKindConfirm, Text: "Approve the override?"}
+	overrideWithDefaultYes := sharedmodels.Question{ID: "G2_override", Kind: sharedmodels.QuestionKindConfirm, Text: "Approve the override?", Default: "yes"}
+	notAConfirm := sharedmodels.Question{ID: "notes_override", Kind: sharedmodels.QuestionKindFreeText, Text: "Any approval notes?"}
+	noUnderscore := sharedmodels.Question{ID: "override", Kind: sharedmodels.QuestionKindConfirm, Text: "Approve?"}
 
 	isOverrideCases := map[string]bool{"by id": adapters.IsOverrideQuestion(overrideByID), "by slot": adapters.IsOverrideQuestion(overrideBySlot),
 		"free text": adapters.IsOverrideQuestion(notAConfirm), "no underscore": adapters.IsOverrideQuestion(noUnderscore)}
@@ -705,7 +705,7 @@ func TestPersonaAnswersOverrideConfirmsNo(t *testing.T) {
 	if !reflect.DeepEqual(isOverrideCases, expectedIsOverride) {
 		t.Errorf("IsOverrideQuestion: expected %v, got %v", expectedIsOverride, isOverrideCases)
 	}
-	for _, question := range []models.Question{overrideByID, overrideBySlot, overrideWithDefaultYes} {
+	for _, question := range []sharedmodels.Question{overrideByID, overrideBySlot, overrideWithDefaultYes} {
 		t.Run(question.ID, func(t *testing.T) {
 			prompter := personaTestNewPrompter(t, personaTestJobSearchPersona(), nil)
 
@@ -742,7 +742,7 @@ func TestPersonaRecordsGateApprovalsOnExchangesAndEvents(t *testing.T) {
 	personaTestAsk(t, prompter, personaTestAcceptQuestion())
 	personaTestAsk(t, prompter, personaTestSignQuestion())
 	personaTestAsk(t, prompter, personaTestSignQuestion())
-	personaTestAsk(t, prompter, models.Question{ID: "q7", Kind: models.QuestionKindFreeText, Text: "Anything else?"})
+	personaTestAsk(t, prompter, sharedmodels.Question{ID: "q7", Kind: sharedmodels.QuestionKindFreeText, Text: "Anything else?"})
 
 	if approvedBeforeAnything == nil || len(approvedBeforeAnything) != 0 {
 		t.Errorf("expected an empty, non-nil list before any question, got %#v", approvedBeforeAnything)
@@ -792,8 +792,8 @@ func TestPersonaRecordsGateApprovalsOnExchangesAndEvents(t *testing.T) {
 // T38 (R10, edge E32): a choice that matches an option label answers with that option's value.
 func TestPersonaChoiceMatchedByLabelAnswersTheOptionValue(t *testing.T) {
 	prompter := personaTestNewPrompter(t, personaTestJobSearchPersona(), nil)
-	question := models.Question{ID: "q3", Slot: "autonomy", Kind: models.QuestionKindSingleChoice, Text: "How should applications be handled?",
-		Options: []models.QuestionOption{{Value: "auto", Label: "Fully automatic"}, {Value: "d", Label: "  DRAFT ONLY "}}}
+	question := sharedmodels.Question{ID: "q3", Slot: "autonomy", Kind: sharedmodels.QuestionKindSingleChoice, Text: "How should applications be handled?",
+		Options: []sharedmodels.QuestionOption{{Value: "auto", Label: "Fully automatic"}, {Value: "d", Label: "  DRAFT ONLY "}}}
 
 	answer := personaTestAsk(t, prompter, question)
 
@@ -813,7 +813,7 @@ func TestPersonaPrompterWithoutAClockUsesTheCurrentTime(t *testing.T) {
 		t.Fatalf("expected the prompter to build without a clock, got %v", err)
 	}
 
-	answer, askError := prompter.Ask(models.Question{ID: "q7", Kind: models.QuestionKindFreeText, Text: "Anything else?"})
+	answer, askError := prompter.Ask(sharedmodels.Question{ID: "q7", Kind: sharedmodels.QuestionKindFreeText, Text: "Anything else?"})
 
 	if askError != nil || len(answer.Values) != 1 {
 		t.Fatalf("expected an answer, got %v", askError)

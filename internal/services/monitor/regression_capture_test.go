@@ -8,7 +8,8 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/deploymodels"
+	"harness_cli/internal/models/monitormodels"
 	"harness_cli/internal/services/shared"
 )
 
@@ -19,13 +20,13 @@ const monitorTruncationSuffix = "…[truncated]"
 const monitorMaxOutputBytes = 16384
 
 // monitorCaptureFailedEntry is the final index line of the §4.1 example run, with a secret in its reason.
-func monitorCaptureFailedEntry() models.RunIndexEntry {
+func monitorCaptureFailedEntry() deploymodels.RunIndexEntry {
 	finishedAt := time.Date(2026, 11, 28, 13, 0, 4, 0, time.UTC)
-	return models.RunIndexEntry{
-		SchemaVersion: models.CurrentRunIndexSchemaVersion,
+	return deploymodels.RunIndexEntry{
+		SchemaVersion: deploymodels.CurrentRunIndexSchemaVersion,
 		RunID:         "run-20261128T130000-a1b2c3",
-		Status:        models.RunStatusFailed,
-		Trigger:       models.RunTriggerSchedule,
+		Status:        deploymodels.RunStatusFailed,
+		Trigger:       deploymodels.RunTriggerSchedule,
 		FailedNode:    "publish",
 		ErrorCode:     "unauthorized",
 		Reason:        "x/create_post answered 401 for key " + monitorTestSecret(),
@@ -35,14 +36,14 @@ func monitorCaptureFailedEntry() models.RunIndexEntry {
 }
 
 // monitorCaptureSpans are the two §4.1 example spans; the draft output holds a secret.
-func monitorCaptureSpans() []models.TraceSpan {
+func monitorCaptureSpans() []deploymodels.TraceSpan {
 	draftSpan := monitorTestSpan("run-20261128T130000-a1b2c3", "draft", `{"text":"New post `+monitorTestSecret()+`"}`, 0.02)
 	draftSpan.LatencyMS = 2100
 	publishSpan := monitorTestSpan("run-20261128T130000-a1b2c3", "publish", "null", 0)
 	publishSpan.LatencyMS = 310
 	publishSpan.Status = "error"
 	publishSpan.ErrorCode = "unauthorized"
-	return []models.TraceSpan{draftSpan, publishSpan}
+	return []deploymodels.TraceSpan{draftSpan, publishSpan}
 }
 
 // T05 (R05, E28, E29; finder EC41, EC42, EC43): the fixture copies the entry, the runtime record and every span;
@@ -52,12 +53,12 @@ func TestBuildRegressionFixtureCopiesRedactsAndTruncates(t *testing.T) {
 	capturedAt := time.Date(2026, 11, 28, 13, 5, 0, 0, time.UTC)
 
 	t.Run("copies, redacts and uses the record", func(t *testing.T) {
-		record := &models.RuntimeRunRecord{SchemaVersion: 1, RunID: "run-20261128T130000-a1b2c3", Version: "spec-9f2c41aa07be", SpecHash: "record-spec-hash"}
+		record := &deploymodels.RuntimeRunRecord{SchemaVersion: 1, RunID: "run-20261128T130000-a1b2c3", Version: "spec-9f2c41aa07be", SpecHash: "record-spec-hash"}
 
 		fixture := BuildRegressionFixture(monitorCaptureFailedEntry(), record, monitorCaptureSpans(), "deployment-spec-hash", capturedAt, shared.NewSecretScanner())
 
 		entry := monitorCaptureFailedEntry()
-		if fixture.SchemaVersion != models.CurrentRegressionFixtureSchemaVersion || fixture.RunID != entry.RunID {
+		if fixture.SchemaVersion != monitormodels.CurrentRegressionFixtureSchemaVersion || fixture.RunID != entry.RunID {
 			t.Errorf("expected schema 1 and the run id, got %d and %q", fixture.SchemaVersion, fixture.RunID)
 		}
 		if fixture.SpecHash != "record-spec-hash" || fixture.Version != "spec-9f2c41aa07be" {
@@ -72,7 +73,7 @@ func TestBuildRegressionFixtureCopiesRedactsAndTruncates(t *testing.T) {
 		if strings.Contains(fixture.Reason, monitorTestSecret()) || fixture.Reason != "x/create_post answered 401 for key "+shared.RedactionMarker {
 			t.Errorf("expected the reason redacted, got %q", fixture.Reason)
 		}
-		expectedSpans := []models.RegressionSpan{
+		expectedSpans := []monitormodels.RegressionSpan{
 			{NodeID: "draft", Status: "ok", LatencyMS: 2100, OutputText: `{"text":"New post ` + shared.RedactionMarker + `"}`},
 			{NodeID: "publish", Status: "error", ErrorCode: "unauthorized", LatencyMS: 310, OutputText: "null"},
 		}
@@ -103,7 +104,7 @@ func TestBuildRegressionFixtureCopiesRedactsAndTruncates(t *testing.T) {
 
 	t.Run("40 KiB multi-byte output is cut on a rune boundary", func(t *testing.T) {
 		longOutput := `"` + strings.Repeat("日本", 7000) + `"`
-		spans := []models.TraceSpan{monitorTestSpan("run-20261128T130000-a1b2c3", "draft", longOutput, 0)}
+		spans := []deploymodels.TraceSpan{monitorTestSpan("run-20261128T130000-a1b2c3", "draft", longOutput, 0)}
 
 		fixture := BuildRegressionFixture(monitorCaptureFailedEntry(), nil, spans, "deployment-spec-hash", capturedAt, shared.NewSecretScanner())
 

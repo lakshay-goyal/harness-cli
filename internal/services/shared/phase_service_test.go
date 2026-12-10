@@ -11,7 +11,7 @@ import (
 	"time"
 
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/repositories/sharedrepositories"
 	"harness_cli/internal/requests"
 	"harness_cli/internal/storage"
@@ -196,7 +196,7 @@ func requireGateNotApproved(t *testing.T, err error, latestDecision string) {
 }
 
 // loadStoredState reads state.json back through a fresh repository.
-func loadStoredState(t *testing.T, fileStore storage.FileStore) *models.ProjectState {
+func loadStoredState(t *testing.T, fileStore storage.FileStore) *sharedmodels.ProjectState {
 	t.Helper()
 
 	state, err := sharedrepositories.NewProjectRepository(fileStore).FindProjectState()
@@ -226,7 +226,7 @@ func requireStoredBytesUnchanged(t *testing.T, fileStore storage.FileStore, file
 }
 
 // listStoredAudit reads audit.jsonl back through a fresh repository.
-func listStoredAudit(t *testing.T, fileStore storage.FileStore) []models.AuditEntry {
+func listStoredAudit(t *testing.T, fileStore storage.FileStore) []sharedmodels.AuditEntry {
 	t.Helper()
 
 	entries, err := sharedrepositories.NewAuditRepository(fileStore).FindAuditEntries()
@@ -236,22 +236,22 @@ func listStoredAudit(t *testing.T, fileStore storage.FileStore) []models.AuditEn
 
 // newVersionTwoState builds a state with all eight phases pending and every phase up to lastPassed passed.
 // Pass "" to leave every phase pending.
-func newVersionTwoState(lastPassed models.ProjectPhase) *models.ProjectState {
-	state := &models.ProjectState{
+func newVersionTwoState(lastPassed sharedmodels.ProjectPhase) *sharedmodels.ProjectState {
+	state := &sharedmodels.ProjectState{
 		SchemaVersion: 2,
 		Name:          "demo",
 		Goal:          "post to X",
-		Phase:         models.PhaseIntake,
-		Phases:        map[models.ProjectPhase]models.PhaseRecord{},
-		Gates:         []models.GateRecord{},
+		Phase:         sharedmodels.PhaseIntake,
+		Phases:        map[sharedmodels.ProjectPhase]sharedmodels.PhaseRecord{},
+		Gates:         []sharedmodels.GateRecord{},
 		CreatedAt:     testutil.FixedTime,
 		UpdatedAt:     testutil.FixedTime,
 	}
 	stillPassing := lastPassed != ""
-	for _, phaseGate := range models.PipelinePhases() {
-		record := models.PhaseRecord{Status: models.PhaseStatusPending}
+	for _, phaseGate := range sharedmodels.PipelinePhases() {
+		record := sharedmodels.PhaseRecord{Status: sharedmodels.PhaseStatusPending}
 		if stillPassing {
-			record = models.PhaseRecord{Status: models.PhaseStatusPassed, Attempts: 1}
+			record = sharedmodels.PhaseRecord{Status: sharedmodels.PhaseStatusPassed, Attempts: 1}
 		}
 		state.Phases[phaseGate.Phase] = record
 		if phaseGate.Phase == lastPassed {
@@ -262,7 +262,7 @@ func newVersionTwoState(lastPassed models.ProjectPhase) *models.ProjectState {
 }
 
 // saveState stores a hand-made state, the way a hand edit or an old run would leave it.
-func saveState(t *testing.T, fileStore storage.FileStore, state *models.ProjectState) {
+func saveState(t *testing.T, fileStore storage.FileStore, state *sharedmodels.ProjectState) {
 	t.Helper()
 
 	requireNoError(t, sharedrepositories.NewProjectRepository(fileStore).SaveProjectState(state), "saving the test state")
@@ -276,22 +276,22 @@ func writeRawFile(t *testing.T, fileStore storage.FileStore, fileName string, co
 }
 
 // runningPhase returns a running record started at the given time.
-func runningPhase(startedAt time.Time) models.PhaseRecord {
-	return models.PhaseRecord{Status: models.PhaseStatusRunning, Attempts: 1, StartedAt: &startedAt}
+func runningPhase(startedAt time.Time) sharedmodels.PhaseRecord {
+	return sharedmodels.PhaseRecord{Status: sharedmodels.PhaseStatusRunning, Attempts: 1, StartedAt: &startedAt}
 }
 
 // gateDecision returns a gate record for intent_signed with the given decision, decided by the user.
-func gateDecision(decision string) models.GateRecord {
-	return models.GateRecord{Gate: models.GateIntentSigned, Decision: decision, DecidedBy: models.GateDeciderUser}
+func gateDecision(decision string) sharedmodels.GateRecord {
+	return sharedmodels.GateRecord{Gate: sharedmodels.GateIntentSigned, Decision: decision, DecidedBy: sharedmodels.GateDeciderUser}
 }
 
 // approveAndCompleteIntake starts intake, approves its gate and completes it.
 func approveAndCompleteIntake(t *testing.T, service PhaseService) {
 	t.Helper()
 
-	requireNoError(t, service.StartPhase(models.PhaseIntake), "starting intake")
-	requireNoError(t, service.RecordGate(gateDecision(models.GateDecisionApproved)), "approving intent_signed")
-	requireNoError(t, service.CompletePhase(models.PhaseIntake), "completing intake")
+	requireNoError(t, service.StartPhase(sharedmodels.PhaseIntake), "starting intake")
+	requireNoError(t, service.RecordGate(gateDecision(sharedmodels.GateDecisionApproved)), "approving intent_signed")
+	requireNoError(t, service.CompletePhase(sharedmodels.PhaseIntake), "completing intake")
 }
 
 // T14 (R07): starting intake on a new project makes it running and saves that.
@@ -299,12 +299,12 @@ func TestStartPhaseIntakeOnANewProjectSetsItRunning(t *testing.T) {
 	fileStore := newInitializedStore(t)
 	service := newTestPhaseService(fileStore, testutil.FixedClock())
 
-	err := service.StartPhase(models.PhaseIntake)
+	err := service.StartPhase(sharedmodels.PhaseIntake)
 
 	requireNoError(t, err, "StartPhase(intake)")
 	state := loadStoredState(t, fileStore)
-	intake := state.Phases[models.PhaseIntake]
-	if intake.Status != models.PhaseStatusRunning || intake.Attempts != 1 {
+	intake := state.Phases[sharedmodels.PhaseIntake]
+	if intake.Status != sharedmodels.PhaseStatusRunning || intake.Attempts != 1 {
 		t.Errorf("expected running with 1 attempt, got %+v", intake)
 	}
 	if intake.StartedAt == nil || !intake.StartedAt.Equal(testutil.FixedTime) {
@@ -313,7 +313,7 @@ func TestStartPhaseIntakeOnANewProjectSetsItRunning(t *testing.T) {
 	if intake.FinishedAt != nil || intake.ResumedAt != nil {
 		t.Errorf("expected no finished_at or resumed_at, got %+v", intake)
 	}
-	if state.Phase != models.PhaseIntake {
+	if state.Phase != sharedmodels.PhaseIntake {
 		t.Errorf("expected project phase intake, got %q", state.Phase)
 	}
 }
@@ -322,25 +322,25 @@ func TestStartPhaseIntakeOnANewProjectSetsItRunning(t *testing.T) {
 func TestStartPhaseBeforePreviousPhasePassedReturnsPhaseOutOfOrder(t *testing.T) {
 	testCases := []struct {
 		name         string
-		intakeStatus models.PhaseStatus
+		intakeStatus sharedmodels.PhaseStatus
 	}{
-		{name: "pending", intakeStatus: models.PhaseStatusPending},
-		{name: "running", intakeStatus: models.PhaseStatusRunning},
-		{name: "blocked", intakeStatus: models.PhaseStatusBlocked},
-		{name: "stale", intakeStatus: models.PhaseStatusStale},
-		{name: "unknown status done", intakeStatus: models.PhaseStatus("done")},
+		{name: "pending", intakeStatus: sharedmodels.PhaseStatusPending},
+		{name: "running", intakeStatus: sharedmodels.PhaseStatusRunning},
+		{name: "blocked", intakeStatus: sharedmodels.PhaseStatusBlocked},
+		{name: "stale", intakeStatus: sharedmodels.PhaseStatusStale},
+		{name: "unknown status done", intakeStatus: sharedmodels.PhaseStatus("done")},
 	}
 
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
 			fileStore := storage.NewMemoryFileStore()
 			state := newVersionTwoState("")
-			state.Phases[models.PhaseIntake] = models.PhaseRecord{Status: testCase.intakeStatus, Attempts: 1}
+			state.Phases[sharedmodels.PhaseIntake] = sharedmodels.PhaseRecord{Status: testCase.intakeStatus, Attempts: 1}
 			saveState(t, fileStore, state)
 			stateBefore := readStoredBytes(t, fileStore, testStateFileName)
 			service := newTestPhaseService(fileStore, testutil.FixedClock())
 
-			err := service.StartPhase(models.PhaseResearch)
+			err := service.StartPhase(sharedmodels.PhaseResearch)
 
 			requirePhaseOutOfOrder(t, err, "research", "intake", string(testCase.intakeStatus))
 			if !strings.Contains(err.Error(), "(it is "+string(testCase.intakeStatus)+")") {
@@ -356,26 +356,26 @@ func TestStartPhaseAgainMarksLaterPhasesStaleAndAuditsIt(t *testing.T) {
 	fileStore := storage.NewMemoryFileStore()
 	firstStart := testutil.FixedTime
 	firstFinish := testutil.FixedTime.Add(10 * time.Minute)
-	state := newVersionTwoState(models.PhaseDesign)
-	state.Phases[models.PhaseResearch] = models.PhaseRecord{Status: models.PhaseStatusPassed, Attempts: 1, StartedAt: &firstStart, FinishedAt: &firstFinish}
-	state.Phases[models.PhaseBuild] = runningPhase(firstFinish)
+	state := newVersionTwoState(sharedmodels.PhaseDesign)
+	state.Phases[sharedmodels.PhaseResearch] = sharedmodels.PhaseRecord{Status: sharedmodels.PhaseStatusPassed, Attempts: 1, StartedAt: &firstStart, FinishedAt: &firstFinish}
+	state.Phases[sharedmodels.PhaseBuild] = runningPhase(firstFinish)
 	saveState(t, fileStore, state)
 	clock := newTestClock()
 	clock.advance(time.Hour)
 	service := newTestPhaseService(fileStore, clock.currentTime)
 
-	err := service.StartPhase(models.PhaseResearch)
+	err := service.StartPhase(sharedmodels.PhaseResearch)
 
 	requireNoError(t, err, "StartPhase(research)")
 	storedState := loadStoredState(t, fileStore)
-	if storedState.Phases[models.PhaseDesign].Status != models.PhaseStatusStale || storedState.Phases[models.PhaseBuild].Status != models.PhaseStatusStale {
+	if storedState.Phases[sharedmodels.PhaseDesign].Status != sharedmodels.PhaseStatusStale || storedState.Phases[sharedmodels.PhaseBuild].Status != sharedmodels.PhaseStatusStale {
 		t.Errorf("expected design and build stale, got %+v", storedState.Phases)
 	}
-	if storedState.Phases[models.PhaseVerify].Status != models.PhaseStatusPending {
-		t.Errorf("expected verify to stay pending, got %q", storedState.Phases[models.PhaseVerify].Status)
+	if storedState.Phases[sharedmodels.PhaseVerify].Status != sharedmodels.PhaseStatusPending {
+		t.Errorf("expected verify to stay pending, got %q", storedState.Phases[sharedmodels.PhaseVerify].Status)
 	}
-	research := storedState.Phases[models.PhaseResearch]
-	if research.Status != models.PhaseStatusRunning || research.Attempts != 2 || research.FinishedAt != nil {
+	research := storedState.Phases[sharedmodels.PhaseResearch]
+	if research.Status != sharedmodels.PhaseStatusRunning || research.Attempts != 2 || research.FinishedAt != nil {
 		t.Errorf("expected research running, 2 attempts, no finished_at, got %+v", research)
 	}
 	if research.StartedAt == nil || !research.StartedAt.Equal(clock.now) {
@@ -388,8 +388,8 @@ func TestStartPhaseAgainMarksLaterPhasesStaleAndAuditsIt(t *testing.T) {
 	if len(auditEntries) != 1 {
 		t.Fatalf("expected one audit entry, got %+v", auditEntries)
 	}
-	expectedEntry := models.AuditEntry{
-		SchemaVersion: 1, At: clock.now, Kind: models.AuditKindPhasesMarkedStale, Subject: "research",
+	expectedEntry := sharedmodels.AuditEntry{
+		SchemaVersion: 1, At: clock.now, Kind: sharedmodels.AuditKindPhasesMarkedStale, Subject: "research",
 		Detail: "design, build marked stale because research started again", By: "forge",
 	}
 	if !sameAuditEntry(auditEntries[0], expectedEntry) {
@@ -402,7 +402,7 @@ func TestStartPhaseWithNothingLaterStartedWritesNoAuditEntry(t *testing.T) {
 	fileStore := newInitializedStore(t)
 	service := newTestPhaseService(fileStore, testutil.FixedClock())
 
-	err := service.StartPhase(models.PhaseIntake)
+	err := service.StartPhase(sharedmodels.PhaseIntake)
 
 	requireNoError(t, err, "StartPhase(intake)")
 	auditEntries, listError := service.ListAudit()
@@ -417,18 +417,18 @@ func TestStartPhaseOnARunningPhaseResumesAndKeepsTheApproval(t *testing.T) {
 	fileStore := newInitializedStore(t)
 	clock := newTestClock()
 	serviceBeforeCrash := newTestPhaseService(fileStore, clock.currentTime)
-	requireNoError(t, serviceBeforeCrash.StartPhase(models.PhaseIntake), "starting intake")
-	requireNoError(t, serviceBeforeCrash.RecordGate(gateDecision(models.GateDecisionApproved)), "approving intent_signed")
+	requireNoError(t, serviceBeforeCrash.StartPhase(sharedmodels.PhaseIntake), "starting intake")
+	requireNoError(t, serviceBeforeCrash.RecordGate(gateDecision(sharedmodels.GateDecisionApproved)), "approving intent_signed")
 	clock.advance(30 * time.Minute)
 	serviceAfterCrash := newTestPhaseService(fileStore, clock.currentTime)
 
-	resumeError := serviceAfterCrash.StartPhase(models.PhaseIntake)
-	completeError := serviceAfterCrash.CompletePhase(models.PhaseIntake)
+	resumeError := serviceAfterCrash.StartPhase(sharedmodels.PhaseIntake)
+	completeError := serviceAfterCrash.CompletePhase(sharedmodels.PhaseIntake)
 
 	requireNoError(t, resumeError, "resuming intake")
 	requireNoError(t, completeError, "completing intake after the resume")
-	intake := loadStoredState(t, fileStore).Phases[models.PhaseIntake]
-	if intake.Status != models.PhaseStatusPassed || intake.Attempts != 2 {
+	intake := loadStoredState(t, fileStore).Phases[sharedmodels.PhaseIntake]
+	if intake.Status != sharedmodels.PhaseStatusPassed || intake.Attempts != 2 {
 		t.Errorf("expected passed after 2 attempts, got %+v", intake)
 	}
 	if intake.StartedAt == nil || !intake.StartedAt.Equal(testutil.FixedTime) {
@@ -442,14 +442,14 @@ func TestStartPhaseOnARunningPhaseResumesAndKeepsTheApproval(t *testing.T) {
 // T19 (R10, R26): a fresh service instance sees a phase that was left running.
 func TestCurrentStateReportsAPhaseLeftRunningAfterACrash(t *testing.T) {
 	fileStore := newInitializedStore(t)
-	requireNoError(t, newTestPhaseService(fileStore, testutil.FixedClock()).StartPhase(models.PhaseIntake), "starting intake")
+	requireNoError(t, newTestPhaseService(fileStore, testutil.FixedClock()).StartPhase(sharedmodels.PhaseIntake), "starting intake")
 	freshService := newTestPhaseService(fileStore, testutil.FixedClock())
 
 	state, err := freshService.CurrentState()
 
 	requireNoError(t, err, "CurrentState")
-	intake := state.Phases[models.PhaseIntake]
-	if intake.Status != models.PhaseStatusRunning || intake.Attempts != 1 || intake.StartedAt == nil || !intake.StartedAt.Equal(testutil.FixedTime) {
+	intake := state.Phases[sharedmodels.PhaseIntake]
+	if intake.Status != sharedmodels.PhaseStatusRunning || intake.Attempts != 1 || intake.StartedAt == nil || !intake.StartedAt.Equal(testutil.FixedTime) {
 		t.Errorf("expected intake running since %v with 1 attempt, got %+v", testutil.FixedTime, intake)
 	}
 }
@@ -459,9 +459,9 @@ func TestRecordGateWhilePhaseRunningSavesTheDecisionAndAuditsIt(t *testing.T) {
 	fileStore := newInitializedStore(t)
 	clock := newTestClock()
 	service := newTestPhaseService(fileStore, clock.currentTime)
-	requireNoError(t, service.StartPhase(models.PhaseIntake), "starting intake")
+	requireNoError(t, service.StartPhase(sharedmodels.PhaseIntake), "starting intake")
 	clock.advance(5 * time.Minute)
-	gateRecord := gateDecision(models.GateDecisionApproved)
+	gateRecord := gateDecision(sharedmodels.GateDecisionApproved)
 	gateRecord.Note = "looks good"
 	gateRecord.DecidedAt = time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC)
 
@@ -469,15 +469,15 @@ func TestRecordGateWhilePhaseRunningSavesTheDecisionAndAuditsIt(t *testing.T) {
 
 	requireNoError(t, err, "RecordGate")
 	gates := loadStoredState(t, fileStore).Gates
-	if len(gates) != 1 || gates[0].Gate != models.GateIntentSigned || gates[0].Note != "looks good" {
+	if len(gates) != 1 || gates[0].Gate != sharedmodels.GateIntentSigned || gates[0].Note != "looks good" {
 		t.Fatalf("expected one saved gate record, got %+v", gates)
 	}
 	if !gates[0].DecidedAt.Equal(clock.now) {
 		t.Errorf("expected decided_at %v (caller time ignored), got %v", clock.now, gates[0].DecidedAt)
 	}
 	auditEntries := listStoredAudit(t, fileStore)
-	expectedEntry := models.AuditEntry{
-		SchemaVersion: 1, At: clock.now, Kind: models.AuditKindGateDecision, Subject: "intent_signed",
+	expectedEntry := sharedmodels.AuditEntry{
+		SchemaVersion: 1, At: clock.now, Kind: sharedmodels.AuditKindGateDecision, Subject: "intent_signed",
 		Detail: "approved by user: looks good", By: "user",
 	}
 	if len(auditEntries) != 1 || !sameAuditEntry(auditEntries[0], expectedEntry) {
@@ -489,24 +489,24 @@ func TestRecordGateWhilePhaseRunningSavesTheDecisionAndAuditsIt(t *testing.T) {
 func TestRecordGateRejectsInvalidInput(t *testing.T) {
 	testCases := []struct {
 		name          string
-		gate          models.GateName
+		gate          sharedmodels.GateName
 		decision      string
 		decidedBy     string
 		expectedField string
 	}{
 		{name: "unknown gate", gate: "x", decision: "approved", decidedBy: "user", expectedField: "gate"},
-		{name: "unknown decision", gate: models.GateIntentSigned, decision: "maybe", decidedBy: "user", expectedField: "decision"},
-		{name: "unknown decider", gate: models.GateIntentSigned, decision: "approved", decidedBy: "bot", expectedField: "decided_by"},
+		{name: "unknown decision", gate: sharedmodels.GateIntentSigned, decision: "maybe", decidedBy: "user", expectedField: "decision"},
+		{name: "unknown decider", gate: sharedmodels.GateIntentSigned, decision: "approved", decidedBy: "bot", expectedField: "decided_by"},
 	}
 
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
 			fileStore := newInitializedStore(t)
 			service := newTestPhaseService(fileStore, testutil.FixedClock())
-			requireNoError(t, service.StartPhase(models.PhaseIntake), "starting intake")
+			requireNoError(t, service.StartPhase(sharedmodels.PhaseIntake), "starting intake")
 			stateBefore := readStoredBytes(t, fileStore, testStateFileName)
 
-			err := service.RecordGate(models.GateRecord{Gate: testCase.gate, Decision: testCase.decision, DecidedBy: testCase.decidedBy})
+			err := service.RecordGate(sharedmodels.GateRecord{Gate: testCase.gate, Decision: testCase.decision, DecidedBy: testCase.decidedBy})
 
 			_ = requireInvalidInputField(t, err, testCase.expectedField)
 			requireStoredBytesUnchanged(t, fileStore, testStateFileName, stateBefore)
@@ -518,7 +518,7 @@ func TestRecordGateRejectsInvalidInput(t *testing.T) {
 	t.Run("unknown gate message", func(t *testing.T) {
 		service := newTestPhaseService(newInitializedStore(t), testutil.FixedClock())
 
-		err := service.RecordGate(models.GateRecord{Gate: "x", Decision: "approved", DecidedBy: "user"})
+		err := service.RecordGate(sharedmodels.GateRecord{Gate: "x", Decision: "approved", DecidedBy: "user"})
 
 		if err == nil || err.Error() != `invalid gate: unknown gate "x"` {
 			t.Errorf("unexpected error %v", err)
@@ -532,7 +532,7 @@ func TestRecordGateWhenItsPhaseIsNotRunningReturnsPhaseNotRunning(t *testing.T) 
 	service := newTestPhaseService(fileStore, testutil.FixedClock())
 	stateBefore := readStoredBytes(t, fileStore, testStateFileName)
 
-	err := service.RecordGate(gateDecision(models.GateDecisionApproved))
+	err := service.RecordGate(gateDecision(sharedmodels.GateDecisionApproved))
 
 	requirePhaseNotRunning(t, err, "intake", "pending")
 	requireStoredBytesUnchanged(t, fileStore, testStateFileName, stateBefore)
@@ -546,16 +546,16 @@ func TestCompletePhaseWithApprovedGateMarksItPassed(t *testing.T) {
 	fileStore := newInitializedStore(t)
 	clock := newTestClock()
 	service := newTestPhaseService(fileStore, clock.currentTime)
-	requireNoError(t, service.StartPhase(models.PhaseIntake), "starting intake")
-	requireNoError(t, service.RecordGate(gateDecision(models.GateDecisionApproved)), "approving intent_signed")
+	requireNoError(t, service.StartPhase(sharedmodels.PhaseIntake), "starting intake")
+	requireNoError(t, service.RecordGate(gateDecision(sharedmodels.GateDecisionApproved)), "approving intent_signed")
 	clock.advance(5 * time.Minute)
 
-	err := service.CompletePhase(models.PhaseIntake)
+	err := service.CompletePhase(sharedmodels.PhaseIntake)
 
 	requireNoError(t, err, "CompletePhase(intake)")
 	state := loadStoredState(t, fileStore)
-	intake := state.Phases[models.PhaseIntake]
-	if intake.Status != models.PhaseStatusPassed {
+	intake := state.Phases[sharedmodels.PhaseIntake]
+	if intake.Status != sharedmodels.PhaseStatusPassed {
 		t.Errorf("expected intake passed, got %q", intake.Status)
 	}
 	if intake.FinishedAt == nil || !intake.FinishedAt.Equal(clock.now) {
@@ -578,7 +578,7 @@ func TestCompletePhaseWithoutApprovalForThisRunReturnsGateNotApproved(t *testing
 			arrange: func(t *testing.T, service PhaseService, clock *testClock) {
 				t.Helper()
 
-				requireNoError(t, service.StartPhase(models.PhaseIntake), "starting intake")
+				requireNoError(t, service.StartPhase(sharedmodels.PhaseIntake), "starting intake")
 			},
 			expectedLatestDecision: "none",
 		},
@@ -587,8 +587,8 @@ func TestCompletePhaseWithoutApprovalForThisRunReturnsGateNotApproved(t *testing
 			arrange: func(t *testing.T, service PhaseService, clock *testClock) {
 				t.Helper()
 
-				requireNoError(t, service.StartPhase(models.PhaseIntake), "starting intake")
-				requireNoError(t, service.RecordGate(gateDecision(models.GateDecisionRejected)), "rejecting")
+				requireNoError(t, service.StartPhase(sharedmodels.PhaseIntake), "starting intake")
+				requireNoError(t, service.RecordGate(gateDecision(sharedmodels.GateDecisionRejected)), "rejecting")
 			},
 			expectedLatestDecision: "rejected",
 		},
@@ -597,10 +597,10 @@ func TestCompletePhaseWithoutApprovalForThisRunReturnsGateNotApproved(t *testing
 			arrange: func(t *testing.T, service PhaseService, clock *testClock) {
 				t.Helper()
 
-				requireNoError(t, service.StartPhase(models.PhaseIntake), "starting intake")
-				requireNoError(t, service.RecordGate(gateDecision(models.GateDecisionApproved)), "approving")
+				requireNoError(t, service.StartPhase(sharedmodels.PhaseIntake), "starting intake")
+				requireNoError(t, service.RecordGate(gateDecision(sharedmodels.GateDecisionApproved)), "approving")
 				clock.advance(time.Minute)
-				requireNoError(t, service.RecordGate(gateDecision(models.GateDecisionRejected)), "rejecting")
+				requireNoError(t, service.RecordGate(gateDecision(sharedmodels.GateDecisionRejected)), "rejecting")
 			},
 			expectedLatestDecision: "rejected",
 		},
@@ -611,7 +611,7 @@ func TestCompletePhaseWithoutApprovalForThisRunReturnsGateNotApproved(t *testing
 
 				approveAndCompleteIntake(t, service)
 				clock.advance(time.Hour)
-				requireNoError(t, service.StartPhase(models.PhaseIntake), "re-running intake")
+				requireNoError(t, service.StartPhase(sharedmodels.PhaseIntake), "re-running intake")
 			},
 			expectedLatestDecision: "approved before this run started",
 		},
@@ -626,7 +626,7 @@ func TestCompletePhaseWithoutApprovalForThisRunReturnsGateNotApproved(t *testing
 			clock.advance(time.Minute)
 			stateBefore := readStoredBytes(t, fileStore, testStateFileName)
 
-			err := service.CompletePhase(models.PhaseIntake)
+			err := service.CompletePhase(sharedmodels.PhaseIntake)
 
 			requireGateNotApproved(t, err, testCase.expectedLatestDecision)
 			requireStoredBytesUnchanged(t, fileStore, testStateFileName, stateBefore)
@@ -637,14 +637,14 @@ func TestCompletePhaseWithoutApprovalForThisRunReturnsGateNotApproved(t *testing
 // T25 (R14, D20): monitor has no gate, so it passes without any gate record.
 func TestCompletePhaseMonitorNeedsNoGate(t *testing.T) {
 	fileStore := storage.NewMemoryFileStore()
-	saveState(t, fileStore, newVersionTwoState(models.PhaseDeploy))
+	saveState(t, fileStore, newVersionTwoState(sharedmodels.PhaseDeploy))
 	service := newTestPhaseService(fileStore, testutil.FixedClock())
-	requireNoError(t, service.StartPhase(models.PhaseMonitor), "starting monitor")
+	requireNoError(t, service.StartPhase(sharedmodels.PhaseMonitor), "starting monitor")
 
-	err := service.CompletePhase(models.PhaseMonitor)
+	err := service.CompletePhase(sharedmodels.PhaseMonitor)
 
 	requireNoError(t, err, "CompletePhase(monitor)")
-	if status := loadStoredState(t, fileStore).Phases[models.PhaseMonitor].Status; status != models.PhaseStatusPassed {
+	if status := loadStoredState(t, fileStore).Phases[sharedmodels.PhaseMonitor].Status; status != sharedmodels.PhaseStatusPassed {
 		t.Errorf("expected monitor passed, got %q", status)
 	}
 }
@@ -662,13 +662,13 @@ func TestCompleteOrBlockPhaseWhenNotRunningReturnsPhaseNotRunning(t *testing.T) 
 			arrange: func(t *testing.T, service PhaseService) {
 				t.Helper()
 			},
-			act:            func(service PhaseService) error { return service.CompletePhase(models.PhaseIntake) },
+			act:            func(service PhaseService) error { return service.CompletePhase(sharedmodels.PhaseIntake) },
 			expectedStatus: "pending",
 		},
 		{
 			name:           "complete a passed phase twice",
 			arrange:        approveAndCompleteIntake,
-			act:            func(service PhaseService) error { return service.CompletePhase(models.PhaseIntake) },
+			act:            func(service PhaseService) error { return service.CompletePhase(sharedmodels.PhaseIntake) },
 			expectedStatus: "passed",
 		},
 		{
@@ -676,7 +676,7 @@ func TestCompleteOrBlockPhaseWhenNotRunningReturnsPhaseNotRunning(t *testing.T) 
 			arrange: func(t *testing.T, service PhaseService) {
 				t.Helper()
 			},
-			act:            func(service PhaseService) error { return service.BlockPhase(models.PhaseIntake, "no sources") },
+			act:            func(service PhaseService) error { return service.BlockPhase(sharedmodels.PhaseIntake, "no sources") },
 			expectedStatus: "pending",
 		},
 	}
@@ -701,21 +701,21 @@ func TestBlockPhaseRecordsTheReasonAndAuditsIt(t *testing.T) {
 	fileStore := newInitializedStore(t)
 	clock := newTestClock()
 	service := newTestPhaseService(fileStore, clock.currentTime)
-	requireNoError(t, service.StartPhase(models.PhaseIntake), "starting intake")
+	requireNoError(t, service.StartPhase(sharedmodels.PhaseIntake), "starting intake")
 	clock.advance(7 * time.Minute)
 
-	err := service.BlockPhase(models.PhaseIntake, "  fix budget spent on node draft \n")
+	err := service.BlockPhase(sharedmodels.PhaseIntake, "  fix budget spent on node draft \n")
 
 	requireNoError(t, err, "BlockPhase(intake)")
-	intake := loadStoredState(t, fileStore).Phases[models.PhaseIntake]
-	if intake.Status != models.PhaseStatusBlocked || intake.BlockedReason != "fix budget spent on node draft" {
+	intake := loadStoredState(t, fileStore).Phases[sharedmodels.PhaseIntake]
+	if intake.Status != sharedmodels.PhaseStatusBlocked || intake.BlockedReason != "fix budget spent on node draft" {
 		t.Errorf("expected blocked with the trimmed reason, got %+v", intake)
 	}
 	if intake.FinishedAt == nil || !intake.FinishedAt.Equal(clock.now) {
 		t.Errorf("expected finished_at %v, got %v", clock.now, intake.FinishedAt)
 	}
-	expectedEntry := models.AuditEntry{
-		SchemaVersion: 1, At: clock.now, Kind: models.AuditKindPhaseBlocked, Subject: "intake",
+	expectedEntry := sharedmodels.AuditEntry{
+		SchemaVersion: 1, At: clock.now, Kind: sharedmodels.AuditKindPhaseBlocked, Subject: "intake",
 		Detail: "fix budget spent on node draft", By: "forge",
 	}
 	if auditEntries := listStoredAudit(t, fileStore); len(auditEntries) != 1 || !sameAuditEntry(auditEntries[0], expectedEntry) {
@@ -727,15 +727,15 @@ func TestBlockPhaseRecordsTheReasonAndAuditsIt(t *testing.T) {
 func TestBlockPhaseWithBlankReasonReturnsInvalidInput(t *testing.T) {
 	fileStore := newInitializedStore(t)
 	service := newTestPhaseService(fileStore, testutil.FixedClock())
-	requireNoError(t, service.StartPhase(models.PhaseIntake), "starting intake")
+	requireNoError(t, service.StartPhase(sharedmodels.PhaseIntake), "starting intake")
 
-	err := service.BlockPhase(models.PhaseIntake, "   ")
+	err := service.BlockPhase(sharedmodels.PhaseIntake, "   ")
 
 	_ = requireInvalidInputField(t, err, "reason")
 	if err.Error() != "invalid reason: is required" {
 		t.Errorf("unexpected message %q", err.Error())
 	}
-	if status := loadStoredState(t, fileStore).Phases[models.PhaseIntake].Status; status != models.PhaseStatusRunning {
+	if status := loadStoredState(t, fileStore).Phases[sharedmodels.PhaseIntake].Status; status != sharedmodels.PhaseStatusRunning {
 		t.Errorf("expected intake still running, got %q", status)
 	}
 }
@@ -744,14 +744,14 @@ func TestBlockPhaseWithBlankReasonReturnsInvalidInput(t *testing.T) {
 func TestStartPhaseAfterBlockClearsTheReason(t *testing.T) {
 	fileStore := newInitializedStore(t)
 	service := newTestPhaseService(fileStore, testutil.FixedClock())
-	requireNoError(t, service.StartPhase(models.PhaseIntake), "starting intake")
-	requireNoError(t, service.BlockPhase(models.PhaseIntake, "no sources"), "blocking intake")
+	requireNoError(t, service.StartPhase(sharedmodels.PhaseIntake), "starting intake")
+	requireNoError(t, service.BlockPhase(sharedmodels.PhaseIntake, "no sources"), "blocking intake")
 
-	err := service.StartPhase(models.PhaseIntake)
+	err := service.StartPhase(sharedmodels.PhaseIntake)
 
 	requireNoError(t, err, "restarting intake")
-	intake := loadStoredState(t, fileStore).Phases[models.PhaseIntake]
-	if intake.Status != models.PhaseStatusRunning || intake.BlockedReason != "" || intake.Attempts != 2 || intake.FinishedAt != nil {
+	intake := loadStoredState(t, fileStore).Phases[sharedmodels.PhaseIntake]
+	if intake.Status != sharedmodels.PhaseStatusRunning || intake.BlockedReason != "" || intake.Attempts != 2 || intake.FinishedAt != nil {
 		t.Errorf("expected running, no reason, 2 attempts, no finished_at, got %+v", intake)
 	}
 }
@@ -805,7 +805,7 @@ func TestAddBuildCostRejectsInvalidAmounts(t *testing.T) {
 func TestAppendAuditStampsTimeAndSchemaVersion(t *testing.T) {
 	fileStore := newInitializedStore(t)
 	service := newTestPhaseService(fileStore, testutil.FixedClock())
-	entry := models.AuditEntry{At: time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC), Kind: "gap_override", Subject: "gap-1", Detail: "accepted by user", By: "user"}
+	entry := sharedmodels.AuditEntry{At: time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC), Kind: "gap_override", Subject: "gap-1", Detail: "accepted by user", By: "user"}
 
 	err := service.AppendAudit(entry)
 
@@ -826,11 +826,11 @@ func TestAppendAuditStampsTimeAndSchemaVersion(t *testing.T) {
 func TestAppendAuditRejectsBlankKindOrBy(t *testing.T) {
 	testCases := []struct {
 		name          string
-		entry         models.AuditEntry
+		entry         sharedmodels.AuditEntry
 		expectedField string
 	}{
-		{name: "empty kind", entry: models.AuditEntry{Kind: "", Subject: "gap-1", By: "user"}, expectedField: "kind"},
-		{name: "blank by", entry: models.AuditEntry{Kind: "gap_override", Subject: "gap-1", By: "  "}, expectedField: "by"},
+		{name: "empty kind", entry: sharedmodels.AuditEntry{Kind: "", Subject: "gap-1", By: "user"}, expectedField: "kind"},
+		{name: "blank by", entry: sharedmodels.AuditEntry{Kind: "gap_override", Subject: "gap-1", By: "  "}, expectedField: "by"},
 	}
 
 	for _, testCase := range testCases {
@@ -854,11 +854,11 @@ func TestAppendAuditRejectsBlankKindOrBy(t *testing.T) {
 // T34 (R21, E11): when the audit append fails, RecordGate returns ErrSavingAudit and state.json is untouched.
 func TestRecordGateWhenAuditAppendFailsLeavesStateUnchanged(t *testing.T) {
 	memoryStore := newInitializedStore(t)
-	requireNoError(t, newTestPhaseService(memoryStore, testutil.FixedClock()).StartPhase(models.PhaseIntake), "starting intake")
+	requireNoError(t, newTestPhaseService(memoryStore, testutil.FixedClock()).StartPhase(sharedmodels.PhaseIntake), "starting intake")
 	stateBefore := readStoredBytes(t, memoryStore, testStateFileName)
 	service := newTestPhaseService(appendFailingFileStore{MemoryFileStore: memoryStore}, testutil.FixedClock())
 
-	err := service.RecordGate(gateDecision(models.GateDecisionApproved))
+	err := service.RecordGate(gateDecision(sharedmodels.GateDecisionApproved))
 
 	var savingAuditError *sharederrors.ErrSavingAudit
 	if !errors.As(err, &savingAuditError) {
@@ -888,19 +888,19 @@ func TestBlockOrStartPhaseWhenAuditAppendFailsLeavesStateUnchanged(t *testing.T)
 				t.Helper()
 
 				state := newVersionTwoState("")
-				state.Phases[models.PhaseIntake] = runningPhase(testutil.FixedTime)
+				state.Phases[sharedmodels.PhaseIntake] = runningPhase(testutil.FixedTime)
 				saveState(t, fileStore, state)
 			},
-			act: func(service PhaseService) error { return service.BlockPhase(models.PhaseIntake, "no sources") },
+			act: func(service PhaseService) error { return service.BlockPhase(sharedmodels.PhaseIntake, "no sources") },
 		},
 		{
 			name: "StartPhase marking later phases stale",
 			arrange: func(t *testing.T, fileStore *storage.MemoryFileStore) {
 				t.Helper()
 
-				saveState(t, fileStore, newVersionTwoState(models.PhaseDesign))
+				saveState(t, fileStore, newVersionTwoState(sharedmodels.PhaseDesign))
 			},
-			act: func(service PhaseService) error { return service.StartPhase(models.PhaseResearch) },
+			act: func(service PhaseService) error { return service.StartPhase(sharedmodels.PhaseResearch) },
 		},
 	}
 
@@ -931,7 +931,7 @@ func TestPhaseServiceReturnsSavingErrorWhenStateWriteFails(t *testing.T) {
 	memoryStore := newInitializedStore(t)
 	service := newTestPhaseService(writeFailingFileStore{MemoryFileStore: memoryStore}, testutil.FixedClock())
 
-	err := service.StartPhase(models.PhaseIntake)
+	err := service.StartPhase(sharedmodels.PhaseIntake)
 
 	var savingError *sharederrors.ErrSavingProject
 	if !errors.As(err, &savingError) {
@@ -966,8 +966,8 @@ func TestPhaseServiceWrapsCorruptStateInLoadingError(t *testing.T) {
 func TestListAuditReturnsEntriesInOrderOrLoadingError(t *testing.T) {
 	t.Run("two entries in order", func(t *testing.T) {
 		service := newTestPhaseService(newInitializedStore(t), testutil.FixedClock())
-		requireNoError(t, service.AppendAudit(models.AuditEntry{Kind: "first_kind", By: "user"}), "first append")
-		requireNoError(t, service.AppendAudit(models.AuditEntry{Kind: "second_kind", By: "forge"}), "second append")
+		requireNoError(t, service.AppendAudit(sharedmodels.AuditEntry{Kind: "first_kind", By: "user"}), "first append")
+		requireNoError(t, service.AppendAudit(sharedmodels.AuditEntry{Kind: "second_kind", By: "forge"}), "second append")
 
 		auditEntries, err := service.ListAudit()
 
@@ -980,7 +980,7 @@ func TestListAuditReturnsEntriesInOrderOrLoadingError(t *testing.T) {
 	t.Run("corrupt line", func(t *testing.T) {
 		fileStore := newInitializedStore(t)
 		service := newTestPhaseService(fileStore, testutil.FixedClock())
-		requireNoError(t, service.AppendAudit(models.AuditEntry{Kind: "first_kind", By: "user"}), "first append")
+		requireNoError(t, service.AppendAudit(sharedmodels.AuditEntry{Kind: "first_kind", By: "user"}), "first append")
 		requireNoError(t, fileStore.AppendFile(testAuditFileName, []byte("not json\n")), "appending a bad line")
 
 		_, err := service.ListAudit()
@@ -1010,15 +1010,15 @@ func TestPhaseServiceWithoutProjectReturnsProjectNotFound(t *testing.T) {
 			_, err := service.CurrentState()
 			return err
 		}},
-		{name: "StartPhase", act: func(service PhaseService) error { return service.StartPhase(models.PhaseIntake) }},
+		{name: "StartPhase", act: func(service PhaseService) error { return service.StartPhase(sharedmodels.PhaseIntake) }},
 		{name: "RecordGate", act: func(service PhaseService) error {
-			return service.RecordGate(gateDecision(models.GateDecisionApproved))
+			return service.RecordGate(gateDecision(sharedmodels.GateDecisionApproved))
 		}},
-		{name: "CompletePhase", act: func(service PhaseService) error { return service.CompletePhase(models.PhaseIntake) }},
-		{name: "BlockPhase", act: func(service PhaseService) error { return service.BlockPhase(models.PhaseIntake, "no sources") }},
+		{name: "CompletePhase", act: func(service PhaseService) error { return service.CompletePhase(sharedmodels.PhaseIntake) }},
+		{name: "BlockPhase", act: func(service PhaseService) error { return service.BlockPhase(sharedmodels.PhaseIntake, "no sources") }},
 		{name: "AddBuildCost", act: func(service PhaseService) error { return service.AddBuildCost(0.25) }},
 		{name: "AppendAudit", act: func(service PhaseService) error {
-			return service.AppendAudit(models.AuditEntry{Kind: "gap_override", By: "user"})
+			return service.AppendAudit(sharedmodels.AuditEntry{Kind: "gap_override", By: "user"})
 		}},
 		{name: "ListAudit", act: func(service PhaseService) error {
 			_, err := service.ListAudit()
@@ -1082,10 +1082,10 @@ func TestStartPhaseWorksWithNullPhasesOrAnUnknownPhaseKey(t *testing.T) {
 			writeRawFile(t, fileStore, testStateFileName, `{"schema_version": 2, "name": "demo", "goal": "post to X", "phase": "intake", "phases": `+testCase.phases+`, "gates": [], "build_cost_usd": 0, "created_at": "2026-11-28T09:00:00Z", "updated_at": "2026-11-28T09:00:00Z"}`)
 			service := newTestPhaseService(fileStore, testutil.FixedClock())
 
-			err := service.StartPhase(models.PhaseIntake)
+			err := service.StartPhase(sharedmodels.PhaseIntake)
 
 			requireNoError(t, err, "StartPhase(intake)")
-			if status := loadStoredState(t, fileStore).Phases[models.PhaseIntake].Status; status != models.PhaseStatusRunning {
+			if status := loadStoredState(t, fileStore).Phases[sharedmodels.PhaseIntake].Status; status != sharedmodels.PhaseStatusRunning {
 				t.Errorf("expected intake running, got %q", status)
 			}
 		})
@@ -1141,7 +1141,7 @@ func TestPhaseServiceWrapsProjectCheckFailureInLoadingError(t *testing.T) {
 // T57 (R22, edge case E16): an audit.jsonl that cannot be read gives ErrLoadingAudit with the cause.
 func TestListAuditWrapsReadFailureInLoadingAuditError(t *testing.T) {
 	memoryStore := newInitializedStore(t)
-	requireNoError(t, newTestPhaseService(memoryStore, testutil.FixedClock()).AppendAudit(models.AuditEntry{Kind: "gap_override", By: "user"}), "appending")
+	requireNoError(t, newTestPhaseService(memoryStore, testutil.FixedClock()).AppendAudit(sharedmodels.AuditEntry{Kind: "gap_override", By: "user"}), "appending")
 	fileStore := readFailingFileStore{MemoryFileStore: memoryStore, failingFileName: testAuditFileName, readError: fs.ErrPermission}
 	service := newTestPhaseService(fileStore, testutil.FixedClock())
 
@@ -1161,7 +1161,7 @@ func TestListAuditWrapsReadFailureInLoadingAuditError(t *testing.T) {
 func TestPhaseServiceMatchesPhaseNamesExactly(t *testing.T) {
 	testCases := []struct {
 		name  string
-		phase models.ProjectPhase
+		phase sharedmodels.ProjectPhase
 	}{
 		{name: "empty", phase: ""},
 		{name: "capitalised", phase: "Intake"},
@@ -1187,26 +1187,26 @@ func TestPhaseServiceMatchesPhaseNamesExactly(t *testing.T) {
 func TestRecordGateMatchesNamesExactly(t *testing.T) {
 	testCases := []struct {
 		name          string
-		gate          models.GateName
+		gate          sharedmodels.GateName
 		decision      string
 		decidedBy     string
 		expectedField string
 	}{
 		{name: "empty gate", gate: "", decision: "approved", decidedBy: "user", expectedField: "gate"},
 		{name: "gate in capitals", gate: "INTENT_SIGNED", decision: "approved", decidedBy: "user", expectedField: "gate"},
-		{name: "decision in capitals", gate: models.GateIntentSigned, decision: "APPROVED", decidedBy: "user", expectedField: "decision"},
-		{name: "empty decision", gate: models.GateIntentSigned, decision: "", decidedBy: "user", expectedField: "decision"},
-		{name: "empty decided_by", gate: models.GateIntentSigned, decision: "approved", decidedBy: "", expectedField: "decided_by"},
-		{name: "decided_by capitalised", gate: models.GateIntentSigned, decision: "approved", decidedBy: "User", expectedField: "decided_by"},
+		{name: "decision in capitals", gate: sharedmodels.GateIntentSigned, decision: "APPROVED", decidedBy: "user", expectedField: "decision"},
+		{name: "empty decision", gate: sharedmodels.GateIntentSigned, decision: "", decidedBy: "user", expectedField: "decision"},
+		{name: "empty decided_by", gate: sharedmodels.GateIntentSigned, decision: "approved", decidedBy: "", expectedField: "decided_by"},
+		{name: "decided_by capitalised", gate: sharedmodels.GateIntentSigned, decision: "approved", decidedBy: "User", expectedField: "decided_by"},
 	}
 
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
 			fileStore := newInitializedStore(t)
 			service := newTestPhaseService(fileStore, testutil.FixedClock())
-			requireNoError(t, service.StartPhase(models.PhaseIntake), "starting intake")
+			requireNoError(t, service.StartPhase(sharedmodels.PhaseIntake), "starting intake")
 
-			err := service.RecordGate(models.GateRecord{Gate: testCase.gate, Decision: testCase.decision, DecidedBy: testCase.decidedBy})
+			err := service.RecordGate(sharedmodels.GateRecord{Gate: testCase.gate, Decision: testCase.decision, DecidedBy: testCase.decidedBy})
 
 			_ = requireInvalidInputField(t, err, testCase.expectedField)
 			if auditEntries := listStoredAudit(t, fileStore); len(auditEntries) != 0 {
@@ -1231,8 +1231,8 @@ func TestRecordGateAuditDetailHandlesBlankAndMultiLineNotes(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			fileStore := newInitializedStore(t)
 			service := newTestPhaseService(fileStore, testutil.FixedClock())
-			requireNoError(t, service.StartPhase(models.PhaseIntake), "starting intake")
-			gateRecord := gateDecision(models.GateDecisionApproved)
+			requireNoError(t, service.StartPhase(sharedmodels.PhaseIntake), "starting intake")
+			gateRecord := gateDecision(sharedmodels.GateDecisionApproved)
 			gateRecord.Note = testCase.note
 
 			err := service.RecordGate(gateRecord)
@@ -1254,7 +1254,7 @@ func TestAppendAuditOverwritesCallerSchemaVersionAndAcceptsNewKinds(t *testing.T
 	fileStore := newInitializedStore(t)
 	service := newTestPhaseService(fileStore, testutil.FixedClock())
 
-	err := service.AppendAudit(models.AuditEntry{SchemaVersion: 7, Kind: "gap_override", Subject: "", Detail: "", By: "user"})
+	err := service.AppendAudit(sharedmodels.AuditEntry{SchemaVersion: 7, Kind: "gap_override", Subject: "", Detail: "", By: "user"})
 
 	requireNoError(t, err, "AppendAudit")
 	auditEntries := listStoredAudit(t, fileStore)
@@ -1298,9 +1298,9 @@ func TestBlockPhaseTreatsUnicodeSpaceAsBlankAndKeepsInnerNewlines(t *testing.T) 
 	t.Run("only unicode spaces", func(t *testing.T) {
 		fileStore := newInitializedStore(t)
 		service := newTestPhaseService(fileStore, testutil.FixedClock())
-		requireNoError(t, service.StartPhase(models.PhaseIntake), "starting intake")
+		requireNoError(t, service.StartPhase(sharedmodels.PhaseIntake), "starting intake")
 
-		err := service.BlockPhase(models.PhaseIntake, "\u00a0\u2003\u00a0")
+		err := service.BlockPhase(sharedmodels.PhaseIntake, "\u00a0\u2003\u00a0")
 
 		_ = requireInvalidInputField(t, err, "reason")
 	})
@@ -1308,12 +1308,12 @@ func TestBlockPhaseTreatsUnicodeSpaceAsBlankAndKeepsInnerNewlines(t *testing.T) 
 	t.Run("inner newline kept", func(t *testing.T) {
 		fileStore := newInitializedStore(t)
 		service := newTestPhaseService(fileStore, testutil.FixedClock())
-		requireNoError(t, service.StartPhase(models.PhaseIntake), "starting intake")
+		requireNoError(t, service.StartPhase(sharedmodels.PhaseIntake), "starting intake")
 
-		err := service.BlockPhase(models.PhaseIntake, "\u00a0 first line\nsecond line\t")
+		err := service.BlockPhase(sharedmodels.PhaseIntake, "\u00a0 first line\nsecond line\t")
 
 		requireNoError(t, err, "BlockPhase")
-		if reason := loadStoredState(t, fileStore).Phases[models.PhaseIntake].BlockedReason; reason != "first line\nsecond line" {
+		if reason := loadStoredState(t, fileStore).Phases[sharedmodels.PhaseIntake].BlockedReason; reason != "first line\nsecond line" {
 			t.Errorf("expected the trimmed reason with its inner newline, got %q", reason)
 		}
 	})
@@ -1323,10 +1323,10 @@ func TestBlockPhaseTreatsUnicodeSpaceAsBlankAndKeepsInnerNewlines(t *testing.T) 
 func TestBlockPhaseTwiceReturnsPhaseNotRunning(t *testing.T) {
 	fileStore := newInitializedStore(t)
 	service := newTestPhaseService(fileStore, testutil.FixedClock())
-	requireNoError(t, service.StartPhase(models.PhaseIntake), "starting intake")
-	requireNoError(t, service.BlockPhase(models.PhaseIntake, "no sources"), "first block")
+	requireNoError(t, service.StartPhase(sharedmodels.PhaseIntake), "starting intake")
+	requireNoError(t, service.BlockPhase(sharedmodels.PhaseIntake, "no sources"), "first block")
 
-	err := service.BlockPhase(models.PhaseIntake, "no sources")
+	err := service.BlockPhase(sharedmodels.PhaseIntake, "no sources")
 
 	requirePhaseNotRunning(t, err, "intake", "blocked")
 	if auditEntries := listStoredAudit(t, fileStore); len(auditEntries) != 1 {
@@ -1338,10 +1338,10 @@ func TestBlockPhaseTwiceReturnsPhaseNotRunning(t *testing.T) {
 func TestRecordGateTwiceKeepsBothDecisions(t *testing.T) {
 	fileStore := newInitializedStore(t)
 	service := newTestPhaseService(fileStore, testutil.FixedClock())
-	requireNoError(t, service.StartPhase(models.PhaseIntake), "starting intake")
+	requireNoError(t, service.StartPhase(sharedmodels.PhaseIntake), "starting intake")
 
-	firstError := service.RecordGate(gateDecision(models.GateDecisionApproved))
-	secondError := service.RecordGate(gateDecision(models.GateDecisionApproved))
+	firstError := service.RecordGate(gateDecision(sharedmodels.GateDecisionApproved))
+	secondError := service.RecordGate(gateDecision(sharedmodels.GateDecisionApproved))
 
 	requireNoError(t, firstError, "first RecordGate")
 	requireNoError(t, secondError, "second RecordGate")
@@ -1358,15 +1358,15 @@ func TestStartPhaseResumedTwiceCountsEveryAttempt(t *testing.T) {
 	fileStore := newInitializedStore(t)
 	clock := newTestClock()
 	service := newTestPhaseService(fileStore, clock.currentTime)
-	requireNoError(t, service.StartPhase(models.PhaseIntake), "first start")
+	requireNoError(t, service.StartPhase(sharedmodels.PhaseIntake), "first start")
 	clock.advance(10 * time.Minute)
-	requireNoError(t, service.StartPhase(models.PhaseIntake), "first resume")
+	requireNoError(t, service.StartPhase(sharedmodels.PhaseIntake), "first resume")
 	clock.advance(10 * time.Minute)
 
-	err := service.StartPhase(models.PhaseIntake)
+	err := service.StartPhase(sharedmodels.PhaseIntake)
 
 	requireNoError(t, err, "second resume")
-	intake := loadStoredState(t, fileStore).Phases[models.PhaseIntake]
+	intake := loadStoredState(t, fileStore).Phases[sharedmodels.PhaseIntake]
 	if intake.Attempts != 3 || intake.StartedAt == nil || !intake.StartedAt.Equal(testutil.FixedTime) {
 		t.Errorf("expected 3 attempts and started_at %v, got %+v", testutil.FixedTime, intake)
 	}
@@ -1380,13 +1380,13 @@ func TestStartPhaseResumedTwiceCountsEveryAttempt(t *testing.T) {
 func TestStartPhaseResumeStillNeedsThePreviousPhasePassed(t *testing.T) {
 	fileStore := storage.NewMemoryFileStore()
 	state := newVersionTwoState("")
-	state.Phases[models.PhaseIntake] = models.PhaseRecord{Status: models.PhaseStatusStale, Attempts: 1}
-	state.Phases[models.PhaseResearch] = runningPhase(testutil.FixedTime)
+	state.Phases[sharedmodels.PhaseIntake] = sharedmodels.PhaseRecord{Status: sharedmodels.PhaseStatusStale, Attempts: 1}
+	state.Phases[sharedmodels.PhaseResearch] = runningPhase(testutil.FixedTime)
 	saveState(t, fileStore, state)
 	stateBefore := readStoredBytes(t, fileStore, testStateFileName)
 	service := newTestPhaseService(fileStore, testutil.FixedClock())
 
-	err := service.StartPhase(models.PhaseResearch)
+	err := service.StartPhase(sharedmodels.PhaseResearch)
 
 	requirePhaseOutOfOrder(t, err, "research", "intake", "stale")
 	requireStoredBytesUnchanged(t, fileStore, testStateFileName, stateBefore)
@@ -1395,25 +1395,25 @@ func TestStartPhaseResumeStillNeedsThePreviousPhasePassed(t *testing.T) {
 // T68 (R09, R10, edge case E24): resuming a phase also marks later running or passed phases stale and audits it.
 func TestStartPhaseResumeMarksLaterRunningPhasesStale(t *testing.T) {
 	fileStore := storage.NewMemoryFileStore()
-	state := newVersionTwoState(models.PhaseIntake)
-	state.Phases[models.PhaseResearch] = runningPhase(testutil.FixedTime)
-	state.Phases[models.PhaseDesign] = runningPhase(testutil.FixedTime)
-	state.Phases[models.PhaseBuild] = models.PhaseRecord{Status: models.PhaseStatusBlocked, Attempts: 1, BlockedReason: "no budget"}
+	state := newVersionTwoState(sharedmodels.PhaseIntake)
+	state.Phases[sharedmodels.PhaseResearch] = runningPhase(testutil.FixedTime)
+	state.Phases[sharedmodels.PhaseDesign] = runningPhase(testutil.FixedTime)
+	state.Phases[sharedmodels.PhaseBuild] = sharedmodels.PhaseRecord{Status: sharedmodels.PhaseStatusBlocked, Attempts: 1, BlockedReason: "no budget"}
 	saveState(t, fileStore, state)
 	service := newTestPhaseService(fileStore, testutil.FixedClock())
 
-	err := service.StartPhase(models.PhaseResearch)
+	err := service.StartPhase(sharedmodels.PhaseResearch)
 
 	requireNoError(t, err, "resuming research")
 	storedState := loadStoredState(t, fileStore)
-	if storedState.Phases[models.PhaseDesign].Status != models.PhaseStatusStale || storedState.Phases[models.PhaseBuild].Status != models.PhaseStatusStale {
+	if storedState.Phases[sharedmodels.PhaseDesign].Status != sharedmodels.PhaseStatusStale || storedState.Phases[sharedmodels.PhaseBuild].Status != sharedmodels.PhaseStatusStale {
 		t.Errorf("expected design and build stale, got %+v", storedState.Phases)
 	}
-	if storedState.Phases[models.PhaseResearch].StartedAt == nil || !storedState.Phases[models.PhaseResearch].StartedAt.Equal(testutil.FixedTime) {
-		t.Errorf("expected research started_at kept, got %+v", storedState.Phases[models.PhaseResearch])
+	if storedState.Phases[sharedmodels.PhaseResearch].StartedAt == nil || !storedState.Phases[sharedmodels.PhaseResearch].StartedAt.Equal(testutil.FixedTime) {
+		t.Errorf("expected research started_at kept, got %+v", storedState.Phases[sharedmodels.PhaseResearch])
 	}
 	auditEntries := listStoredAudit(t, fileStore)
-	if len(auditEntries) != 1 || auditEntries[0].Kind != models.AuditKindPhasesMarkedStale || auditEntries[0].Detail != "design, build marked stale because research started again" {
+	if len(auditEntries) != 1 || auditEntries[0].Kind != sharedmodels.AuditKindPhasesMarkedStale || auditEntries[0].Detail != "design, build marked stale because research started again" {
 		t.Errorf("expected one phases_marked_stale entry for design, build, got %+v", auditEntries)
 	}
 }
@@ -1440,7 +1440,7 @@ func TestCompletePhaseComparesApprovalAndStartAsInstants(t *testing.T) {
   "build_cost_usd": 0, "created_at": "2026-11-28T09:00:00Z", "updated_at": "2026-11-28T09:00:00Z"}`)
 			service := newTestPhaseService(fileStore, testutil.FixedClock())
 
-			err := service.CompletePhase(models.PhaseIntake)
+			err := service.CompletePhase(sharedmodels.PhaseIntake)
 
 			if testCase.expectedToCount {
 				requireNoError(t, err, "CompletePhase(intake)")
@@ -1455,22 +1455,22 @@ func TestCompletePhaseComparesApprovalAndStartAsInstants(t *testing.T) {
 func TestCompletePhaseUsesTheLastRecordedDecisionWhenTimesAreEqual(t *testing.T) {
 	t.Run("approved then rejected", func(t *testing.T) {
 		service := newTestPhaseService(newInitializedStore(t), testutil.FixedClock())
-		requireNoError(t, service.StartPhase(models.PhaseIntake), "starting intake")
-		requireNoError(t, service.RecordGate(gateDecision(models.GateDecisionApproved)), "approving")
-		requireNoError(t, service.RecordGate(gateDecision(models.GateDecisionRejected)), "rejecting")
+		requireNoError(t, service.StartPhase(sharedmodels.PhaseIntake), "starting intake")
+		requireNoError(t, service.RecordGate(gateDecision(sharedmodels.GateDecisionApproved)), "approving")
+		requireNoError(t, service.RecordGate(gateDecision(sharedmodels.GateDecisionRejected)), "rejecting")
 
-		err := service.CompletePhase(models.PhaseIntake)
+		err := service.CompletePhase(sharedmodels.PhaseIntake)
 
 		requireGateNotApproved(t, err, "rejected")
 	})
 
 	t.Run("rejected then approved", func(t *testing.T) {
 		service := newTestPhaseService(newInitializedStore(t), testutil.FixedClock())
-		requireNoError(t, service.StartPhase(models.PhaseIntake), "starting intake")
-		requireNoError(t, service.RecordGate(gateDecision(models.GateDecisionRejected)), "rejecting")
-		requireNoError(t, service.RecordGate(gateDecision(models.GateDecisionApproved)), "approving")
+		requireNoError(t, service.StartPhase(sharedmodels.PhaseIntake), "starting intake")
+		requireNoError(t, service.RecordGate(gateDecision(sharedmodels.GateDecisionRejected)), "rejecting")
+		requireNoError(t, service.RecordGate(gateDecision(sharedmodels.GateDecisionApproved)), "approving")
 
-		err := service.CompletePhase(models.PhaseIntake)
+		err := service.CompletePhase(sharedmodels.PhaseIntake)
 
 		requireNoError(t, err, "CompletePhase(intake)")
 	})
@@ -1481,7 +1481,7 @@ func TestCompletePhaseMonitorWhenNotRunningReturnsPhaseNotRunning(t *testing.T) 
 	fileStore := newInitializedStore(t)
 	service := newTestPhaseService(fileStore, testutil.FixedClock())
 
-	err := service.CompletePhase(models.PhaseMonitor)
+	err := service.CompletePhase(sharedmodels.PhaseMonitor)
 
 	requirePhaseNotRunning(t, err, "monitor", "pending")
 }
@@ -1490,11 +1490,11 @@ func TestCompletePhaseMonitorWhenNotRunningReturnsPhaseNotRunning(t *testing.T) 
 func TestStartPhaseWithMissingPreviousRecordReportsItPending(t *testing.T) {
 	fileStore := storage.NewMemoryFileStore()
 	state := newVersionTwoState("")
-	delete(state.Phases, models.PhaseIntake)
+	delete(state.Phases, sharedmodels.PhaseIntake)
 	saveState(t, fileStore, state)
 	service := newTestPhaseService(fileStore, testutil.FixedClock())
 
-	err := service.StartPhase(models.PhaseResearch)
+	err := service.StartPhase(sharedmodels.PhaseResearch)
 
 	requirePhaseOutOfOrder(t, err, "research", "intake", "pending")
 	if err.Error() != `cannot start phase "research": phase "intake" must pass first (it is pending)` {
@@ -1517,21 +1517,21 @@ func TestStateSaveFailureAfterAuditAppendLeavesStateUnchanged(t *testing.T) {
 				t.Helper()
 
 				state := newVersionTwoState("")
-				state.Phases[models.PhaseIntake] = runningPhase(testutil.FixedTime)
+				state.Phases[sharedmodels.PhaseIntake] = runningPhase(testutil.FixedTime)
 				saveState(t, fileStore, state)
 			},
-			act:               func(service PhaseService) error { return service.BlockPhase(models.PhaseIntake, "no sources") },
-			expectedAuditKind: models.AuditKindPhaseBlocked,
+			act:               func(service PhaseService) error { return service.BlockPhase(sharedmodels.PhaseIntake, "no sources") },
+			expectedAuditKind: sharedmodels.AuditKindPhaseBlocked,
 		},
 		{
 			name: "StartPhase marking later phases stale",
 			arrange: func(t *testing.T, fileStore *storage.MemoryFileStore) {
 				t.Helper()
 
-				saveState(t, fileStore, newVersionTwoState(models.PhaseDesign))
+				saveState(t, fileStore, newVersionTwoState(sharedmodels.PhaseDesign))
 			},
-			act:               func(service PhaseService) error { return service.StartPhase(models.PhaseResearch) },
-			expectedAuditKind: models.AuditKindPhasesMarkedStale,
+			act:               func(service PhaseService) error { return service.StartPhase(sharedmodels.PhaseResearch) },
+			expectedAuditKind: sharedmodels.AuditKindPhasesMarkedStale,
 		},
 	}
 
@@ -1576,13 +1576,13 @@ func TestFirstSaveAfterLoadingAVersionOneFileWritesVersionTwo(t *testing.T) {
 		t.Errorf("expected version 2 with 8 phases and cost 0.5, got %+v", storedDocument)
 	}
 	storedState := loadStoredState(t, fileStore)
-	if storedState.Phases[models.PhaseResearch].Status != models.PhaseStatusPassed || storedState.Phases[models.PhaseDesign].Status != models.PhaseStatusPending {
+	if storedState.Phases[sharedmodels.PhaseResearch].Status != sharedmodels.PhaseStatusPassed || storedState.Phases[sharedmodels.PhaseDesign].Status != sharedmodels.PhaseStatusPending {
 		t.Errorf("expected research passed and design pending, got %+v", storedState.Phases)
 	}
 }
 
 // sameAuditEntry compares two audit entries field by field, with times compared as instants.
-func sameAuditEntry(got models.AuditEntry, want models.AuditEntry) bool {
+func sameAuditEntry(got sharedmodels.AuditEntry, want sharedmodels.AuditEntry) bool {
 	if !got.At.Equal(want.At) {
 		return false
 	}

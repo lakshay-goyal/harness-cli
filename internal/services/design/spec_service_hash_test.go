@@ -11,7 +11,7 @@ import (
 
 	"harness_cli/internal/apperrors/designerrors"
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/storage"
 )
 
@@ -19,7 +19,7 @@ import (
 var specHashPattern = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
 // hashSpecForTest returns the content hash of a spec and fails the test on an error.
-func hashSpecForTest(t *testing.T, spec *models.WorkflowSpec) string {
+func hashSpecForTest(t *testing.T, spec *designmodels.WorkflowSpec) string {
 	t.Helper()
 
 	hash, err := newTestSpecService(storage.NewMemoryFileStore()).SpecHash(spec)
@@ -78,14 +78,14 @@ func TestSpecHashChangesWhenAnyValueChanges(t *testing.T) {
 	baseHash := hashSpecForTest(t, loadTestdataSpec(t, "x_posting_valid.yaml"))
 	testCases := []struct {
 		name   string
-		change func(spec *models.WorkflowSpec)
+		change func(spec *designmodels.WorkflowSpec)
 	}{
-		{"a node id", func(spec *models.WorkflowSpec) { spec.Nodes[5].ID = "record_row" }},
-		{"an edge", func(spec *models.WorkflowSpec) { spec.Edges[4] = [2]string{"approve", "record"} }},
-		{"a threshold", func(spec *models.WorkflowSpec) { spec.Nodes[1].Verify.Thresholds["rubric_pass"] = 0.95 }},
+		{"a node id", func(spec *designmodels.WorkflowSpec) { spec.Nodes[5].ID = "record_row" }},
+		{"an edge", func(spec *designmodels.WorkflowSpec) { spec.Edges[4] = [2]string{"approve", "record"} }},
+		{"a threshold", func(spec *designmodels.WorkflowSpec) { spec.Nodes[1].Verify.Thresholds["rubric_pass"] = 0.95 }},
 		{"a schema maxLength", changeDraftTextMaxLength},
-		{"the node order", func(spec *models.WorkflowSpec) { spec.Nodes[0], spec.Nodes[1] = spec.Nodes[1], spec.Nodes[0] }},
-		{"the edge order", func(spec *models.WorkflowSpec) { spec.Edges[0], spec.Edges[1] = spec.Edges[1], spec.Edges[0] }},
+		{"the node order", func(spec *designmodels.WorkflowSpec) { spec.Nodes[0], spec.Nodes[1] = spec.Nodes[1], spec.Nodes[0] }},
+		{"the edge order", func(spec *designmodels.WorkflowSpec) { spec.Edges[0], spec.Edges[1] = spec.Edges[1], spec.Edges[0] }},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -108,7 +108,7 @@ func TestSpecHashChangesWhenAnyValueChanges(t *testing.T) {
 }
 
 // changeDraftTextMaxLength sets DraftPost.text maxLength to 281.
-func changeDraftTextMaxLength(spec *models.WorkflowSpec) {
+func changeDraftTextMaxLength(spec *designmodels.WorkflowSpec) {
 	newMaxLength := 281
 	draftPost := spec.Schemas["DraftPost"]
 	textProperty := draftPost.Properties["text"]
@@ -158,12 +158,12 @@ func TestSpecHashReturnsUnhashableForNaNThreshold(t *testing.T) {
 
 // T35 (R16, D05, E14): the hash is SHA-256 of Forge canonical JSON: sorted keys, no HTML escaping, U+2028 escaped.
 func TestSpecHashUsesForgeCanonicalJSON(t *testing.T) {
-	spec := &models.WorkflowSpec{
+	spec := &designmodels.WorkflowSpec{
 		Version: 1,
 		ID:      "demo",
 		Intent:  "a<b&c\u2028d é",
-		Trigger: models.SpecTrigger{Type: "manual"},
-		Nodes:   []models.SpecNode{{ID: "fetch", Kind: "transform"}},
+		Trigger: designmodels.SpecTrigger{Type: "manual"},
+		Nodes:   []designmodels.SpecNode{{ID: "fetch", Kind: "transform"}},
 	}
 	canonicalJSON := `{"id":"demo","intent":"a<b&c\u2028d é","nodes":[{"id":"fetch","kind":"transform","out":{},"verify":{}}],"trigger":{"type":"manual"},"version":1}`
 	expectedDigest := sha256.Sum256([]byte(canonicalJSON))

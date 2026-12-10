@@ -18,7 +18,10 @@ import (
 	"harness_cli/internal/apperrors/intakeerrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/apperrors/simulateerrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/models/intakemodels"
+	"harness_cli/internal/models/sharedmodels"
+	"harness_cli/internal/models/verifymodels"
 	"harness_cli/internal/repositories/simulaterepositories"
 	"harness_cli/internal/requests"
 	"harness_cli/internal/storage"
@@ -75,7 +78,7 @@ func TestSimulateXPostingWeekForecastsFifteenWeekdayPostsAndNoWeekendPosts(t *te
 	if runID != simulationTestRunID {
 		t.Errorf("expected run id %s, got %s", simulationTestRunID, runID)
 	}
-	if layer.Status != models.CheckStatusPass {
+	if layer.Status != sharedmodels.CheckStatusPass {
 		t.Fatalf("expected the layer to pass, got %s (notes %v)", layer.Status, layer.Notes)
 	}
 	simulationExpectXPostingMetrics(t, layer)
@@ -95,7 +98,7 @@ func TestSimulateXPostingWeekForecastsFifteenWeekdayPostsAndNoWeekendPosts(t *te
 }
 
 // simulationExpectXPostingMetrics checks the §4.6 metrics of the passing x-posting week.
-func simulationExpectXPostingMetrics(t *testing.T, layer models.LayerResult) {
+func simulationExpectXPostingMetrics(t *testing.T, layer verifymodels.LayerResult) {
 	t.Helper()
 
 	if layer.Simulation == nil {
@@ -124,12 +127,12 @@ func simulationExpectXPostingMetrics(t *testing.T, layer models.LayerResult) {
 }
 
 // simulationExpectXPostingCriteria checks SC1 and SC2 pass and SC3 (a judge criterion) is absent.
-func simulationExpectXPostingCriteria(t *testing.T, layer models.LayerResult) {
+func simulationExpectXPostingCriteria(t *testing.T, layer verifymodels.LayerResult) {
 	t.Helper()
 
 	for _, criterionID := range []string{"SC1", "SC2"} {
 		criterion, found := simulationFindCriterion(layer, criterionID)
-		if !found || criterion.Status != models.CheckStatusPass {
+		if !found || criterion.Status != sharedmodels.CheckStatusPass {
 			t.Errorf("expected %s to pass, got %+v (found %v)", criterionID, criterion, found)
 		}
 	}
@@ -171,19 +174,19 @@ func simulationExpectXPostingSavedRun(t *testing.T, fixture *simulationServiceFi
 	if !run.Start.Equal(testutil.FixedTime) || !run.End.Equal(testutil.FixedTime.Add(7*24*time.Hour)) || !run.CreatedAt.Equal(testutil.FixedTime) {
 		t.Errorf("expected start, end and creation from the fixed clock, got %v %v %v", run.Start, run.End, run.CreatedAt)
 	}
-	if run.HarnessExitCode != 0 || run.Layer.Status != models.CheckStatusPass {
+	if run.HarnessExitCode != 0 || run.Layer.Status != sharedmodels.CheckStatusPass {
 		t.Errorf("expected exit 0 and a passing layer, got %d and %s", run.HarnessExitCode, run.Layer.Status)
 	}
 	expectedObserved := map[string]string{
-		models.AssertionNoDuplicateEffects: "0 duplicate keys",
-		models.AssertionNoLostItems:        "15/15 fires finished",
-		models.AssertionFailuresNotified:   "0/0",
-		"SC1":                              "max 3 per weekday",
-		"SC2":                              "15 on weekdays; 0 on weekends",
+		verifymodels.AssertionNoDuplicateEffects: "0 duplicate keys",
+		verifymodels.AssertionNoLostItems:        "15/15 fires finished",
+		verifymodels.AssertionFailuresNotified:   "0/0",
+		"SC1":                                    "max 3 per weekday",
+		"SC2":                                    "15 on weekdays; 0 on weekends",
 	}
 	for assertionID, observed := range expectedObserved {
 		assertion := simulationFindAssertion(t, run, assertionID)
-		if assertion.Status != models.CheckStatusPass || assertion.Observed != observed {
+		if assertion.Status != sharedmodels.CheckStatusPass || assertion.Observed != observed {
 			t.Errorf("expected %s pass with %q, got %s with %q", assertionID, observed, assertion.Status, assertion.Observed)
 		}
 	}
@@ -265,13 +268,13 @@ func TestSimulateUsesUTCAndCutsTheStartToTheMinute(t *testing.T) {
 func TestSimulateWithFaultsWritesSeededPlanAndPassesItToTheHarness(t *testing.T) {
 	testCases := []struct {
 		name         string
-		trigger      models.SpecTrigger
+		trigger      designmodels.SpecTrigger
 		plannedFires int
 	}{
-		{name: "x-posting cron", trigger: models.SpecTrigger{Type: models.SpecTriggerSchedule, Cron: "0 9,13,18 * * 1-5", Timezone: "Europe/London"}, plannedFires: 15},
-		{name: "webhook", trigger: models.SpecTrigger{Type: models.SpecTriggerWebhook, Timezone: "Europe/London"}, plannedFires: 0},
-		{name: "cron that does not parse", trigger: models.SpecTrigger{Type: models.SpecTriggerSchedule, Cron: "every tuesday", Timezone: "Europe/London"}, plannedFires: 0},
-		{name: "every weekday shorthand", trigger: models.SpecTrigger{Type: models.SpecTriggerSchedule, Every: "weekday 09:00", Timezone: "Europe/London"}, plannedFires: 5},
+		{name: "x-posting cron", trigger: designmodels.SpecTrigger{Type: designmodels.SpecTriggerSchedule, Cron: "0 9,13,18 * * 1-5", Timezone: "Europe/London"}, plannedFires: 15},
+		{name: "webhook", trigger: designmodels.SpecTrigger{Type: designmodels.SpecTriggerWebhook, Timezone: "Europe/London"}, plannedFires: 0},
+		{name: "cron that does not parse", trigger: designmodels.SpecTrigger{Type: designmodels.SpecTriggerSchedule, Cron: "every tuesday", Timezone: "Europe/London"}, plannedFires: 0},
+		{name: "every weekday shorthand", trigger: designmodels.SpecTrigger{Type: designmodels.SpecTriggerSchedule, Every: "weekday 09:00", Timezone: "Europe/London"}, plannedFires: 5},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -304,14 +307,14 @@ func TestSimulateWithFaultsWritesSeededPlanAndPassesItToTheHarness(t *testing.T)
 }
 
 // simulationExpectSavedPlan checks the saved plan file decodes to the expected plan.
-func simulationExpectSavedPlan(t *testing.T, forgeStore storage.FileStore, runID string, expectedPlan models.FaultPlan) {
+func simulationExpectSavedPlan(t *testing.T, forgeStore storage.FileStore, runID string, expectedPlan verifymodels.FaultPlan) {
 	t.Helper()
 
 	planBytes, err := forgeStore.ReadFile("sim/fault-plans/" + runID + ".json")
 	if err != nil {
 		t.Fatalf("expected a saved plan, got %v", err)
 	}
-	var savedPlan models.FaultPlan
+	var savedPlan verifymodels.FaultPlan
 	if err := json.Unmarshal(planBytes, &savedPlan); err != nil {
 		t.Fatalf("the plan is not JSON: %v", err)
 	}
@@ -371,17 +374,17 @@ func TestSimulateDuplicateIdempotencyKeyFailsNoDuplicateEffects(t *testing.T) {
 			if err != nil {
 				t.Fatalf("expected no error, got %v", err)
 			}
-			if layer.Status != models.CheckStatusFail {
+			if layer.Status != sharedmodels.CheckStatusFail {
 				t.Errorf("expected the layer to fail, got %s", layer.Status)
 			}
-			assertion := simulationFindAssertion(t, fixture.savedRun(t, runID), models.AssertionNoDuplicateEffects)
-			if assertion.Status != models.CheckStatusFail || !strings.Contains(assertion.Message, testCase.expectedMessage) {
+			assertion := simulationFindAssertion(t, fixture.savedRun(t, runID), verifymodels.AssertionNoDuplicateEffects)
+			if assertion.Status != sharedmodels.CheckStatusFail || !strings.Contains(assertion.Message, testCase.expectedMessage) {
 				t.Errorf("expected fail with %q, got %s with %q", testCase.expectedMessage, assertion.Status, assertion.Message)
 			}
 			if assertion.Message == "" || utf8.RuneCountInString(assertion.Message) > 200 {
 				t.Errorf("expected a short message naming the problem, got %d characters", utf8.RuneCountInString(assertion.Message))
 			}
-			if !simulationHasFailure(layer, models.AssertionNoDuplicateEffects) {
+			if !simulationHasFailure(layer, verifymodels.AssertionNoDuplicateEffects) {
 				t.Errorf("expected a CheckFailure for no_duplicate_effects, got %+v", layer.Simulation)
 			}
 		})
@@ -428,7 +431,7 @@ func simulationLongDuplicateKey(key string) func(outputs *simulationHarnessOutpu
 }
 
 // simulationHasFailure says whether the layer's simulation result lists a failure of that assertion.
-func simulationHasFailure(layer models.LayerResult, assertionID string) bool {
+func simulationHasFailure(layer verifymodels.LayerResult, assertionID string) bool {
 	if layer.Simulation == nil {
 		return false
 	}
@@ -460,11 +463,11 @@ func TestSimulateMissingFireFinishedFailsNoLostItems(t *testing.T) {
 			if err != nil {
 				t.Fatalf("expected no error, got %v", err)
 			}
-			if layer.Status != models.CheckStatusFail {
+			if layer.Status != sharedmodels.CheckStatusFail {
 				t.Errorf("expected the layer to fail, got %s", layer.Status)
 			}
-			assertion := simulationFindAssertion(t, fixture.savedRun(t, runID), models.AssertionNoLostItems)
-			if assertion.Status != models.CheckStatusFail || assertion.Message == "" || !strings.Contains(assertion.Message, testCase.expectedMessage) {
+			assertion := simulationFindAssertion(t, fixture.savedRun(t, runID), verifymodels.AssertionNoLostItems)
+			if assertion.Status != sharedmodels.CheckStatusFail || assertion.Message == "" || !strings.Contains(assertion.Message, testCase.expectedMessage) {
 				t.Errorf("expected fail with %q, got %s with %q", testCase.expectedMessage, assertion.Status, assertion.Message)
 			}
 		})
@@ -474,7 +477,7 @@ func TestSimulateMissingFireFinishedFailsNoLostItems(t *testing.T) {
 // simulationDropFireFinished returns a change that removes the fire_finished event of fire n.
 func simulationDropFireFinished(fire int) func(outputs *simulationHarnessOutputs) {
 	return func(outputs *simulationHarnessOutputs) {
-		keptEvents := []models.TranscriptEvent{}
+		keptEvents := []verifymodels.TranscriptEvent{}
 		for index, event := range outputs.transcript {
 			if index != fire-1 {
 				keptEvents = append(keptEvents, event)
@@ -497,13 +500,13 @@ func TestSimulateNoLostItemsHandlesRetriesAndEmptyRuns(t *testing.T) {
 	testCases := []struct {
 		name             string
 		outputs          func() *simulationHarnessOutputs
-		expectedStatus   models.CheckStatus
+		expectedStatus   sharedmodels.CheckStatus
 		expectedObserved string
 		expectedMessage  string
 	}{
-		{name: "no planned fires", outputs: simulationEmptyRunOutputs, expectedStatus: models.CheckStatusPass, expectedObserved: "0/0 fires finished"},
-		{name: "retried fire", outputs: simulationRetriedFireOutputs, expectedStatus: models.CheckStatusPass, expectedObserved: "15/15 fires finished"},
-		{name: "unreadable fire_finished data", outputs: simulationUnreadableFireDataOutputs, expectedStatus: models.CheckStatusFail, expectedMessage: "fire 3"},
+		{name: "no planned fires", outputs: simulationEmptyRunOutputs, expectedStatus: sharedmodels.CheckStatusPass, expectedObserved: "0/0 fires finished"},
+		{name: "retried fire", outputs: simulationRetriedFireOutputs, expectedStatus: sharedmodels.CheckStatusPass, expectedObserved: "15/15 fires finished"},
+		{name: "unreadable fire_finished data", outputs: simulationUnreadableFireDataOutputs, expectedStatus: sharedmodels.CheckStatusFail, expectedMessage: "fire 3"},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -515,7 +518,7 @@ func TestSimulateNoLostItemsHandlesRetriesAndEmptyRuns(t *testing.T) {
 			if err != nil {
 				t.Fatalf("expected no error, got %v", err)
 			}
-			assertion := simulationFindAssertion(t, fixture.savedRun(t, runID), models.AssertionNoLostItems)
+			assertion := simulationFindAssertion(t, fixture.savedRun(t, runID), verifymodels.AssertionNoLostItems)
 			if assertion.Status != testCase.expectedStatus {
 				t.Fatalf("expected %s, got %s (%q)", testCase.expectedStatus, assertion.Status, assertion.Message)
 			}
@@ -538,9 +541,9 @@ func simulationEmptyRunOutputs() *simulationHarnessOutputs {
 func simulationRetriedFireOutputs() *simulationHarnessOutputs {
 	outputs := simulationXPostingOutputs()
 	at := outputs.ledger[3].At
-	failedAttempt := simulationFireFinished(4, 4, at, 1, models.FireStatusFailed)
-	outputs.transcript[3] = simulationFireFinished(4, 4, at, 2, models.FireStatusSucceeded)
-	outputs.transcript = append(outputs.transcript[:3], append([]models.TranscriptEvent{failedAttempt}, outputs.transcript[3:]...)...)
+	failedAttempt := simulationFireFinished(4, 4, at, 1, verifymodels.FireStatusFailed)
+	outputs.transcript[3] = simulationFireFinished(4, 4, at, 2, verifymodels.FireStatusSucceeded)
+	outputs.transcript = append(outputs.transcript[:3], append([]verifymodels.TranscriptEvent{failedAttempt}, outputs.transcript[3:]...)...)
 	return outputs
 }
 
@@ -557,23 +560,23 @@ func simulationUnreadableFireDataOutputs() *simulationHarnessOutputs {
 func TestSimulateChecksEveryFailureWasNotified(t *testing.T) {
 	testCases := []struct {
 		name             string
-		specNotify       *models.SpecErrorPolicy
+		specNotify       *designmodels.SpecErrorPolicy
 		intentNotify     string
 		failFire         bool
 		notifyConnector  string // "" means no notify entry
 		blankFireRunID   bool
-		expectedStatus   models.CheckStatus
+		expectedStatus   sharedmodels.CheckStatus
 		expectedObserved string
 	}{
-		{name: "E18 notified on slack", specNotify: &models.SpecErrorPolicy{Notify: "slack:#ops"}, failFire: true, notifyConnector: "slack", expectedStatus: models.CheckStatusPass, expectedObserved: "1/1"},
-		{name: "E19 nothing sent", specNotify: &models.SpecErrorPolicy{Notify: "slack:#ops"}, failFire: true, expectedStatus: models.CheckStatusFail},
-		{name: "E20 no scheme", specNotify: &models.SpecErrorPolicy{Notify: "me@example.com"}, failFire: true, notifyConnector: "slack", expectedStatus: models.CheckStatusUnknown},
-		{name: "upper case scheme", specNotify: &models.SpecErrorPolicy{Notify: "Slack:#ops"}, failFire: true, notifyConnector: "slack", expectedStatus: models.CheckStatusUnknown},
-		{name: "spaces around the scheme", specNotify: &models.SpecErrorPolicy{Notify: " slack :#ops"}, failFire: true, notifyConnector: "slack", expectedStatus: models.CheckStatusPass, expectedObserved: "1/1"},
-		{name: "no colon uses the whole text", specNotify: &models.SpecErrorPolicy{Notify: "slack"}, failFire: true, notifyConnector: "slack", expectedStatus: models.CheckStatusPass, expectedObserved: "1/1"},
-		{name: "no failures", specNotify: &models.SpecErrorPolicy{Notify: "slack:#ops"}, expectedStatus: models.CheckStatusPass, expectedObserved: "0/0"},
-		{name: "intent notify when the spec has none", intentNotify: "slack:#alerts", failFire: true, notifyConnector: "slack", expectedStatus: models.CheckStatusPass, expectedObserved: "1/1"},
-		{name: "blank fire run id", specNotify: &models.SpecErrorPolicy{Notify: "slack:#ops"}, failFire: true, notifyConnector: "slack", blankFireRunID: true, expectedStatus: models.CheckStatusFail},
+		{name: "E18 notified on slack", specNotify: &designmodels.SpecErrorPolicy{Notify: "slack:#ops"}, failFire: true, notifyConnector: "slack", expectedStatus: sharedmodels.CheckStatusPass, expectedObserved: "1/1"},
+		{name: "E19 nothing sent", specNotify: &designmodels.SpecErrorPolicy{Notify: "slack:#ops"}, failFire: true, expectedStatus: sharedmodels.CheckStatusFail},
+		{name: "E20 no scheme", specNotify: &designmodels.SpecErrorPolicy{Notify: "me@example.com"}, failFire: true, notifyConnector: "slack", expectedStatus: sharedmodels.CheckStatusUnknown},
+		{name: "upper case scheme", specNotify: &designmodels.SpecErrorPolicy{Notify: "Slack:#ops"}, failFire: true, notifyConnector: "slack", expectedStatus: sharedmodels.CheckStatusUnknown},
+		{name: "spaces around the scheme", specNotify: &designmodels.SpecErrorPolicy{Notify: " slack :#ops"}, failFire: true, notifyConnector: "slack", expectedStatus: sharedmodels.CheckStatusPass, expectedObserved: "1/1"},
+		{name: "no colon uses the whole text", specNotify: &designmodels.SpecErrorPolicy{Notify: "slack"}, failFire: true, notifyConnector: "slack", expectedStatus: sharedmodels.CheckStatusPass, expectedObserved: "1/1"},
+		{name: "no failures", specNotify: &designmodels.SpecErrorPolicy{Notify: "slack:#ops"}, expectedStatus: sharedmodels.CheckStatusPass, expectedObserved: "0/0"},
+		{name: "intent notify when the spec has none", intentNotify: "slack:#alerts", failFire: true, notifyConnector: "slack", expectedStatus: sharedmodels.CheckStatusPass, expectedObserved: "1/1"},
+		{name: "blank fire run id", specNotify: &designmodels.SpecErrorPolicy{Notify: "slack:#ops"}, failFire: true, notifyConnector: "slack", blankFireRunID: true, expectedStatus: sharedmodels.CheckStatusFail},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -590,7 +593,7 @@ func TestSimulateChecksEveryFailureWasNotified(t *testing.T) {
 			if layer.Status != testCase.expectedStatus {
 				t.Errorf("expected the layer %s, got %s (notes %v)", testCase.expectedStatus, layer.Status, layer.Notes)
 			}
-			assertion := simulationFindAssertion(t, fixture.savedRun(t, runID), models.AssertionFailuresNotified)
+			assertion := simulationFindAssertion(t, fixture.savedRun(t, runID), verifymodels.AssertionFailuresNotified)
 			if assertion.Status != testCase.expectedStatus {
 				t.Fatalf("expected failures_notified %s, got %s (%q)", testCase.expectedStatus, assertion.Status, assertion.Message)
 			}
@@ -638,22 +641,22 @@ func TestSimulateUnrecognisedSimulatedClockCriterionIsUnknown(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			fixture := newSimulationServiceFixture(t)
 			fixture.intentService.intent.SuccessCriteria = append(fixture.intentService.intent.SuccessCriteria,
-				models.SuccessCriterion{ID: "SC4", Text: testCase.text, Check: models.CriterionCheckSimulatedClock})
+				intakemodels.SuccessCriterion{ID: "SC4", Text: testCase.text, Check: intakemodels.CriterionCheckSimulatedClock})
 
 			layer, runID, err := fixture.build().Simulate(context.Background(), simulationDefaultRequest())
 
 			if err != nil {
 				t.Fatalf("expected no error, got %v", err)
 			}
-			if layer.Status != models.CheckStatusUnknown {
+			if layer.Status != sharedmodels.CheckStatusUnknown {
 				t.Errorf("expected the layer unknown, got %s", layer.Status)
 			}
 			criterion, found := simulationFindCriterion(layer, "SC4")
-			if !found || criterion.Status != models.CheckStatusUnknown || criterion.Note != "not a recognised ledger assertion" {
+			if !found || criterion.Status != sharedmodels.CheckStatusUnknown || criterion.Note != "not a recognised ledger assertion" {
 				t.Errorf("expected SC4 unknown with the note, got %+v (found %v)", criterion, found)
 			}
 			assertion := simulationFindAssertion(t, fixture.savedRun(t, runID), "SC4")
-			if assertion.Status != models.CheckStatusUnknown || assertion.Source != models.AssertionSourceCriterion {
+			if assertion.Status != sharedmodels.CheckStatusUnknown || assertion.Source != verifymodels.AssertionSourceCriterion {
 				t.Errorf("expected the SC4 assertion unknown from a criterion, got %+v", assertion)
 			}
 		})
@@ -672,14 +675,14 @@ func TestSimulateWeekendPostsFailTheNoWeekendCriterion(t *testing.T) {
 	if err != nil {
 		t.Fatalf("expected no error, got %v", err)
 	}
-	if layer.Status != models.CheckStatusFail {
+	if layer.Status != sharedmodels.CheckStatusFail {
 		t.Fatalf("expected the layer to fail, got %s", layer.Status)
 	}
 	criterion, found := simulationFindCriterion(layer, "SC2")
-	if !found || criterion.Status != models.CheckStatusFail {
+	if !found || criterion.Status != sharedmodels.CheckStatusFail {
 		t.Errorf("expected SC2 to fail, got %+v", criterion)
 	}
-	expectedFailure := models.CheckFailure{Assertion: "SC2", Message: "Sat 28 Nov has 2 entries (expected 0)", NodeID: "publish"}
+	expectedFailure := sharedmodels.CheckFailure{Assertion: "SC2", Message: "Sat 28 Nov has 2 entries (expected 0)", NodeID: "publish"}
 	if layer.Simulation == nil {
 		t.Fatalf("expected a simulation result in the layer")
 	}
@@ -706,7 +709,7 @@ func simulationDailyPostTimes() []time.Time {
 }
 
 // simulationContainsFailure says whether the failures hold exactly that failure.
-func simulationContainsFailure(failures []models.CheckFailure, expectedFailure models.CheckFailure) bool {
+func simulationContainsFailure(failures []sharedmodels.CheckFailure, expectedFailure sharedmodels.CheckFailure) bool {
 	for _, failure := range failures {
 		if failure == expectedFailure {
 			return true
@@ -721,11 +724,11 @@ func TestSimulateAddsConstraintAndVerifyBlockAssertions(t *testing.T) {
 	testCases := []struct {
 		name               string
 		verifyAssert       []string
-		expectedNodeStatus models.CheckStatus
-		expectedLayer      models.CheckStatus
+		expectedNodeStatus sharedmodels.CheckStatus
+		expectedLayer      sharedmodels.CheckStatus
 	}{
-		{name: "recognised ledger entry", verifyAssert: []string{"ledger: at most 3 per day", "status is 200"}, expectedNodeStatus: models.CheckStatusPass, expectedLayer: models.CheckStatusPass},
-		{name: "unrecognised ledger entry", verifyAssert: []string{"ledger: replies feel human"}, expectedNodeStatus: models.CheckStatusUnknown, expectedLayer: models.CheckStatusUnknown},
+		{name: "recognised ledger entry", verifyAssert: []string{"ledger: at most 3 per day", "status is 200"}, expectedNodeStatus: sharedmodels.CheckStatusPass, expectedLayer: sharedmodels.CheckStatusPass},
+		{name: "unrecognised ledger entry", verifyAssert: []string{"ledger: replies feel human"}, expectedNodeStatus: sharedmodels.CheckStatusUnknown, expectedLayer: sharedmodels.CheckStatusUnknown},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -743,11 +746,11 @@ func TestSimulateAddsConstraintAndVerifyBlockAssertions(t *testing.T) {
 			}
 			run := fixture.savedRun(t, runID)
 			constraintAssertion := simulationFindAssertion(t, run, "constraint_1")
-			if constraintAssertion.Status != models.CheckStatusPass || constraintAssertion.Source != models.AssertionSourceConstraint {
+			if constraintAssertion.Status != sharedmodels.CheckStatusPass || constraintAssertion.Source != verifymodels.AssertionSourceConstraint {
 				t.Errorf("expected constraint_1 to pass from a constraint, got %+v", constraintAssertion)
 			}
 			nodeAssertion := simulationFindAssertion(t, run, "node_publish_1")
-			if nodeAssertion.Status != testCase.expectedNodeStatus || nodeAssertion.Source != models.AssertionSourceNodeVerify || nodeAssertion.NodeID != "publish" {
+			if nodeAssertion.Status != testCase.expectedNodeStatus || nodeAssertion.Source != verifymodels.AssertionSourceNodeVerify || nodeAssertion.NodeID != "publish" {
 				t.Errorf("expected node_publish_1 %s from node publish, got %+v", testCase.expectedNodeStatus, nodeAssertion)
 			}
 			if simulationHasAssertion(run, "constraint_2") || simulationHasAssertion(run, "node_publish_2") {
@@ -774,19 +777,19 @@ func TestSimulateHarnessProblemsBecomeErrorInfraOrUnknown(t *testing.T) {
 		overrideFile     string
 		overrideContent  string
 		changeOutputs    func(outputs *simulationHarnessOutputs)
-		expectedStatus   models.CheckStatus
+		expectedStatus   sharedmodels.CheckStatus
 		expectedNotePart string
 	}{
-		{name: "runner error", runError: errors.New("process crashed"), expectedStatus: models.CheckStatusErrorInfra, expectedNotePart: "process crashed"},
-		{name: "runner timeout", runError: context.DeadlineExceeded, expectedStatus: models.CheckStatusErrorInfra, expectedNotePart: "deadline"},
-		{name: "exit 1", exitCode: 1, stderr: "starting\nboom: connector x failed\n", expectedStatus: models.CheckStatusErrorInfra, expectedNotePart: "simulation aborted: boom: connector x failed"},
-		{name: "E11 exit 2", exitCode: 2, stderr: "no_fire_times: the trigger has no fire times\n", expectedStatus: models.CheckStatusUnknown, expectedNotePart: "the harness refused the input: no_fire_times: the trigger has no fire times"},
-		{name: "exit 3", exitCode: 3, expectedStatus: models.CheckStatusErrorInfra, expectedNotePart: "3"},
-		{name: "killed by a signal", exitCode: -1, expectedStatus: models.CheckStatusErrorInfra, expectedNotePart: "-1"},
-		{name: "E12 summary missing", omitFile: models.SimulationSummaryFileName, expectedStatus: models.CheckStatusErrorInfra, expectedNotePart: "summary.json"},
-		{name: "E12 ledger line 3", overrideFile: models.SimulationLedgerFileName, overrideContent: badLedger, expectedStatus: models.CheckStatusErrorInfra, expectedNotePart: "cannot read ledger.jsonl line 3"},
-		{name: "E13 summary version 2", changeOutputs: func(outputs *simulationHarnessOutputs) { outputs.summary.SchemaVersion = 2 }, expectedStatus: models.CheckStatusErrorInfra, expectedNotePart: "summary.json"},
-		{name: "E14 aborted summary", changeOutputs: simulationAbortSummary, expectedStatus: models.CheckStatusErrorInfra, expectedNotePart: "simulation aborted: restart_limit reached"},
+		{name: "runner error", runError: errors.New("process crashed"), expectedStatus: sharedmodels.CheckStatusErrorInfra, expectedNotePart: "process crashed"},
+		{name: "runner timeout", runError: context.DeadlineExceeded, expectedStatus: sharedmodels.CheckStatusErrorInfra, expectedNotePart: "deadline"},
+		{name: "exit 1", exitCode: 1, stderr: "starting\nboom: connector x failed\n", expectedStatus: sharedmodels.CheckStatusErrorInfra, expectedNotePart: "simulation aborted: boom: connector x failed"},
+		{name: "E11 exit 2", exitCode: 2, stderr: "no_fire_times: the trigger has no fire times\n", expectedStatus: sharedmodels.CheckStatusUnknown, expectedNotePart: "the harness refused the input: no_fire_times: the trigger has no fire times"},
+		{name: "exit 3", exitCode: 3, expectedStatus: sharedmodels.CheckStatusErrorInfra, expectedNotePart: "3"},
+		{name: "killed by a signal", exitCode: -1, expectedStatus: sharedmodels.CheckStatusErrorInfra, expectedNotePart: "-1"},
+		{name: "E12 summary missing", omitFile: verifymodels.SimulationSummaryFileName, expectedStatus: sharedmodels.CheckStatusErrorInfra, expectedNotePart: "summary.json"},
+		{name: "E12 ledger line 3", overrideFile: verifymodels.SimulationLedgerFileName, overrideContent: badLedger, expectedStatus: sharedmodels.CheckStatusErrorInfra, expectedNotePart: "cannot read ledger.jsonl line 3"},
+		{name: "E13 summary version 2", changeOutputs: func(outputs *simulationHarnessOutputs) { outputs.summary.SchemaVersion = 2 }, expectedStatus: sharedmodels.CheckStatusErrorInfra, expectedNotePart: "summary.json"},
+		{name: "E14 aborted summary", changeOutputs: simulationAbortSummary, expectedStatus: sharedmodels.CheckStatusErrorInfra, expectedNotePart: "simulation aborted: restart_limit reached"},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -826,7 +829,7 @@ func TestSimulateHarnessProblemsBecomeErrorInfraOrUnknown(t *testing.T) {
 
 // simulationAbortSummary marks the summary aborted with an error, as S35 does when it gives up.
 func simulationAbortSummary(outputs *simulationHarnessOutputs) {
-	outputs.summary.Status = models.SimulationStatusAborted
+	outputs.summary.Status = verifymodels.SimulationStatusAborted
 	outputs.summary.Error = "restart_limit reached"
 }
 
@@ -851,7 +854,7 @@ func TestSimulateHarnessStderrNoteIsLastLineCleanedAndCut(t *testing.T) {
 
 			layer, _, err := fixture.build().Simulate(context.Background(), simulationDefaultRequest())
 
-			if err != nil || layer.Status != models.CheckStatusErrorInfra {
+			if err != nil || layer.Status != sharedmodels.CheckStatusErrorInfra {
 				t.Fatalf("expected error_infra and no error, got %s and %v", layer.Status, err)
 			}
 			note := simulationNoteWithPrefix(layer.Notes, "simulation aborted")
@@ -878,7 +881,7 @@ func TestSimulateHarnessErrorTextIsCleanedInNoteAndError(t *testing.T) {
 		expectedNote string
 	}{
 		{name: "aborted summary error", change: func(fixture *simulationServiceFixture) {
-			fixture.nodeRunner.outputs.summary.Status = models.SimulationStatusAborted
+			fixture.nodeRunner.outputs.summary.Status = verifymodels.SimulationStatusAborted
 			fixture.nodeRunner.outputs.summary.Error = "api said \x1b]0;owned\x07\x1b[2J\nbye"
 		}, expectedNote: "simulation aborted: api said ?]0;owned??[2J?bye"},
 		{name: "runner error", change: func(fixture *simulationServiceFixture) {
@@ -892,7 +895,7 @@ func TestSimulateHarnessErrorTextIsCleanedInNoteAndError(t *testing.T) {
 
 			run, err := fixture.build().SimulatePhase(context.Background(), simulationDefaultRequest())
 
-			if run == nil || run.Layer.Status != models.CheckStatusErrorInfra {
+			if run == nil || run.Layer.Status != sharedmodels.CheckStatusErrorInfra {
 				t.Fatalf("expected an error_infra run, got %+v", run)
 			}
 			if !simulationNotesContain(run.Layer.Notes, testCase.expectedNote) {
@@ -917,7 +920,7 @@ func TestSimulateSummaryOfAnotherRunIsErrorInfra(t *testing.T) {
 	if err != nil {
 		t.Fatalf("expected no error, got %v", err)
 	}
-	if layer.Status != models.CheckStatusErrorInfra || !simulationNotesContain(layer.Notes, "summary.json") {
+	if layer.Status != sharedmodels.CheckStatusErrorInfra || !simulationNotesContain(layer.Notes, "summary.json") {
 		t.Errorf("expected error_infra naming summary.json, got %s %v", layer.Status, layer.Notes)
 	}
 	if len(fixture.savedRun(t, runID).Assertions) != 0 {
@@ -976,7 +979,7 @@ func TestSimulateCancelAfterHarnessFinishedKeepsTheResult(t *testing.T) {
 	if err != nil {
 		t.Fatalf("expected no error after a successful run, got %v", err)
 	}
-	if layer.Status != models.CheckStatusPass {
+	if layer.Status != sharedmodels.CheckStatusPass {
 		t.Errorf("expected the layer to pass, got %s", layer.Status)
 	}
 	fixture.savedRun(t, runID)
@@ -1251,7 +1254,7 @@ func TestSimulateReturnsSavingErrorWhenStorageFails(t *testing.T) {
 			if !strings.Contains(fixture.logOutput.String(), `"level":"ERROR"`) {
 				t.Errorf("expected an error log line, got %s", fixture.logOutput.String())
 			}
-			latestExists, _ := fixture.forgeStore.FileExists(models.SimulationLatestFile)
+			latestExists, _ := fixture.forgeStore.FileExists(verifymodels.SimulationLatestFile)
 			if latestExists {
 				t.Errorf("expected latest.json not to be written")
 			}
@@ -1277,7 +1280,7 @@ func TestSimulatePhaseStartsThePhaseFirst(t *testing.T) {
 	if run != nil {
 		t.Errorf("expected no run, got %+v", run)
 	}
-	if !reflect.DeepEqual(fixture.phaseService.startedPhases, []models.ProjectPhase{models.PhaseSimulate}) {
+	if !reflect.DeepEqual(fixture.phaseService.startedPhases, []sharedmodels.ProjectPhase{sharedmodels.PhaseSimulate}) {
 		t.Errorf("expected StartPhase(simulate), got %v", fixture.phaseService.startedPhases)
 	}
 	if len(fixture.specService.getSpecPaths) != 0 || fixture.nodeRunner.versionCalls != 0 {
@@ -1341,7 +1344,7 @@ func simulationExpectBlock(t *testing.T, phaseService *simulationFakePhaseServic
 		}
 		return
 	}
-	if !reflect.DeepEqual(phaseService.blockedPhases, []models.ProjectPhase{models.PhaseSimulate}) {
+	if !reflect.DeepEqual(phaseService.blockedPhases, []sharedmodels.ProjectPhase{sharedmodels.PhaseSimulate}) {
 		t.Fatalf("expected one BlockPhase(simulate), got %v", phaseService.blockedPhases)
 	}
 	if !strings.Contains(phaseService.blockReasons[0], expectedReason) {
@@ -1371,7 +1374,7 @@ func simulationHarnessAborts(fixture *simulationServiceFixture) {
 func TestFindLatestSimulationReturnsNotFoundOrLoadingError(t *testing.T) {
 	emptyFixture := newSimulationServiceFixture(t)
 	corruptFixture := newSimulationServiceFixture(t)
-	if err := corruptFixture.forgeStore.WriteFile(models.SimulationLatestFile, []byte("{")); err != nil {
+	if err := corruptFixture.forgeStore.WriteFile(verifymodels.SimulationLatestFile, []byte("{")); err != nil {
 		t.Fatalf("could not write latest.json: %v", err)
 	}
 	savedFixture := newSimulationServiceFixture(t)
@@ -1404,7 +1407,7 @@ func TestFindLatestSimulationRejectsDanglingOrHostilePointer(t *testing.T) {
 		t.Run(runID, func(t *testing.T) {
 			fixture := newSimulationServiceFixture(t)
 			pointer := `{"schema_version":1,"run_id":"` + runID + `","created_at":"2026-11-28T09:00:00Z"}` + "\n"
-			if err := fixture.forgeStore.WriteFile(models.SimulationLatestFile, []byte(pointer)); err != nil {
+			if err := fixture.forgeStore.WriteFile(verifymodels.SimulationLatestFile, []byte(pointer)); err != nil {
 				t.Fatalf("could not write latest.json: %v", err)
 			}
 

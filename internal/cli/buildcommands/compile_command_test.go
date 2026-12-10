@@ -10,12 +10,12 @@ import (
 	"harness_cli/internal/apperrors/builderrors"
 	"harness_cli/internal/apperrors/designerrors"
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/buildmodels"
 )
 
 // compileCommandFakeService is a CompileService that records the flags it got and returns a fixed answer.
 type compileCommandFakeService struct {
-	result               models.CompileResult
+	result               buildmodels.CompileResult
 	err                  error
 	calls                int
 	receivedTargetName   string
@@ -23,7 +23,7 @@ type compileCommandFakeService struct {
 }
 
 // Compile records the target and folder and returns the fixed answer.
-func (service *compileCommandFakeService) Compile(ctx context.Context, targetName string, outDirectory string) (models.CompileResult, error) {
+func (service *compileCommandFakeService) Compile(ctx context.Context, targetName string, outDirectory string) (buildmodels.CompileResult, error) {
 	service.calls++
 	service.receivedTargetName = targetName
 	service.receivedOutDirectory = outDirectory
@@ -32,17 +32,17 @@ func (service *compileCommandFakeService) Compile(ctx context.Context, targetNam
 
 // TargetNames returns the one registered target.
 func (service *compileCommandFakeService) TargetNames() []string {
-	return []string{models.CompileTargetTypeScript}
+	return []string{buildmodels.CompileTargetTypeScript}
 }
 
 // compileCommandSuccessResult is the §4.10 example: 41 files, 38 templated, 3 LLM-owned, 5 nodes, checked.
-func compileCommandSuccessResult() models.CompileResult {
+func compileCommandSuccessResult() buildmodels.CompileResult {
 	files := []string{}
 	for index := 0; index < 41; index++ {
 		files = append(files, fmt.Sprintf("file_%02d.ts", index))
 	}
-	return models.CompileResult{
-		Target:         models.CompileTargetTypeScript,
+	return buildmodels.CompileResult{
+		Target:         buildmodels.CompileTargetTypeScript,
 		OutDirectory:   "/home/user/my-x-scheduler",
 		Files:          files,
 		TemplatedFiles: 38,

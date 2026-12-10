@@ -7,7 +7,7 @@ import (
 	"path"
 	"strconv"
 
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/verifymodels"
 	"harness_cli/internal/storage"
 )
 
@@ -23,7 +23,7 @@ const (
 type BlockedReportRepository interface {
 	// SaveBlockedReport writes reports/blocked-<CreatedAt UTC yyyy-mm-ddThh-mm>.json atomically and returns the
 	// FORGE_DIR-relative path. A taken name gets -2 … -99; past -99 it returns an error.
-	SaveBlockedReport(report *models.BlockedReport) (string, error)
+	SaveBlockedReport(report *verifymodels.BlockedReport) (string, error)
 }
 
 type blockedReportRepository struct {
@@ -37,7 +37,7 @@ func NewBlockedReportRepository(forgeFileStore storage.FileStore) BlockedReportR
 
 // SaveBlockedReport writes the report as JSON indented by 2 spaces, ending with a newline, under the
 // first free name of its UTC minute. A name that is already taken is never overwritten.
-func (repository *blockedReportRepository) SaveBlockedReport(report *models.BlockedReport) (string, error) {
+func (repository *blockedReportRepository) SaveBlockedReport(report *verifymodels.BlockedReport) (string, error) {
 	if report == nil {
 		return "", fs.ErrInvalid
 	}
@@ -61,7 +61,7 @@ func (repository *blockedReportRepository) SaveBlockedReport(report *models.Bloc
 
 // encodeBlockedReport turns the report into indented JSON. HTML characters such as "<" stay readable,
 // because assertions like "out.text.length <= 280" are meant for a human.
-func encodeBlockedReport(report *models.BlockedReport) ([]byte, error) {
+func encodeBlockedReport(report *verifymodels.BlockedReport) ([]byte, error) {
 	var buffer bytes.Buffer
 	encoder := json.NewEncoder(&buffer)
 	encoder.SetEscapeHTML(false)

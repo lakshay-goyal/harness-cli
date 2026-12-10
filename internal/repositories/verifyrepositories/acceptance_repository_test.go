@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/verifymodels"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
 )
@@ -25,24 +25,24 @@ func (store *acceptanceCountingFileStore) AppendFile(relativePath string, data [
 }
 
 // acceptanceTestLabels returns two labels shaped like the S49 §4.2 example.
-func acceptanceTestLabels() []models.AcceptanceLabel {
-	return []models.AcceptanceLabel{
+func acceptanceTestLabels() []verifymodels.AcceptanceLabel {
+	return []verifymodels.AcceptanceLabel{
 		{
-			SchemaVersion: models.CurrentAcceptanceLabelSchemaVersion, SimulationRunID: "run-20261130T000000-a1b2c3", Session: 1,
+			SchemaVersion: verifymodels.CurrentAcceptanceLabelSchemaVersion, SimulationRunID: "run-20261130T000000-a1b2c3", Session: 1,
 			Workflow: "x_posting", WorkflowVersion: "v0.1.0", SampleID: "S05", OutputID: "ledger:9",
-			Kind: models.AcceptanceSampleKindRepresentative, FireRunID: "run-20261204T130000-77ab01",
+			Kind: verifymodels.AcceptanceSampleKindRepresentative, FireRunID: "run-20261204T130000-77ab01",
 			NodeID: "publish", Connector: "x", Operation: "create_post",
 			At: time.Date(2026, 12, 4, 13, 0, 0, 0, time.UTC), Output: `{"text":"lol"}`, Shown: "shown one",
-			Verdict: models.AcceptanceVerdictFail, Accepted: false, Reason: "off-voice",
-			LabeledAt: testutil.FixedTime, LabeledBy: models.AcceptanceLabeledByUser,
+			Verdict: verifymodels.AcceptanceVerdictFail, Accepted: false, Reason: "off-voice",
+			LabeledAt: testutil.FixedTime, LabeledBy: verifymodels.AcceptanceLabeledByUser,
 		},
 		{
-			SchemaVersion: models.CurrentAcceptanceLabelSchemaVersion, SimulationRunID: "run-20261130T000000-a1b2c3", Session: 1,
+			SchemaVersion: verifymodels.CurrentAcceptanceLabelSchemaVersion, SimulationRunID: "run-20261130T000000-a1b2c3", Session: 1,
 			Workflow: "x_posting", WorkflowVersion: "v0.1.0", SampleID: "S06", OutputID: "failure:run-20261202T130000-9a41d2",
-			Kind: models.AcceptanceSampleKindEdge, EdgeReason: models.AcceptanceEdgeReasonFailedFire,
+			Kind: verifymodels.AcceptanceSampleKindEdge, EdgeReason: verifymodels.AcceptanceEdgeReasonFailedFire,
 			FireRunID: "run-20261202T130000-9a41d2", At: time.Date(2026, 12, 2, 13, 0, 0, 0, time.UTC), Shown: "shown two",
-			Verdict: models.AcceptanceVerdictPass, Accepted: true, Reason: "fine",
-			LabeledAt: testutil.FixedTime, LabeledBy: models.AcceptanceLabeledByUser,
+			Verdict: verifymodels.AcceptanceVerdictPass, Accepted: true, Reason: "fine",
+			LabeledAt: testutil.FixedTime, LabeledBy: verifymodels.AcceptanceLabeledByUser,
 		},
 	}
 }
@@ -61,7 +61,7 @@ func TestFindAcceptanceLabelsRejectsUnknownFields(t *testing.T) {
 		t.Fatalf("expected the first append to work, got %v", err)
 	}
 	badLine := `{"schema_version":1,"simulation_run_id":"run-x","surprise":true}` + "\n"
-	if err := fileStore.AppendFile(models.AcceptanceLabelsFile, []byte(badLine)); err != nil {
+	if err := fileStore.AppendFile(verifymodels.AcceptanceLabelsFile, []byte(badLine)); err != nil {
 		t.Fatalf("could not prepare the file: %v", err)
 	}
 
@@ -71,8 +71,8 @@ func TestFindAcceptanceLabelsRejectsUnknownFields(t *testing.T) {
 	if !errors.As(err, &decodeError) {
 		t.Fatalf("expected an *AcceptanceDecodeError, got %v", err)
 	}
-	if decodeError.Line != 2 || decodeError.Path != models.AcceptanceLabelsFile {
-		t.Errorf("expected line 2 of %s, got line %d of %s", models.AcceptanceLabelsFile, decodeError.Line, decodeError.Path)
+	if decodeError.Line != 2 || decodeError.Path != verifymodels.AcceptanceLabelsFile {
+		t.Errorf("expected line 2 of %s, got line %d of %s", verifymodels.AcceptanceLabelsFile, decodeError.Line, decodeError.Path)
 	}
 }
 
@@ -98,7 +98,7 @@ func TestFindAcceptanceLabelsLineEndingsAndBlankLines(t *testing.T) {
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
 			fileStore := storage.NewMemoryFileStore()
-			if err := fileStore.WriteFile(models.AcceptanceLabelsFile, []byte(testCase.content)); err != nil {
+			if err := fileStore.WriteFile(verifymodels.AcceptanceLabelsFile, []byte(testCase.content)); err != nil {
 				t.Fatalf("could not prepare the file: %v", err)
 			}
 

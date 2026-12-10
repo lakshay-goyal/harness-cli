@@ -14,7 +14,10 @@ import (
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/apperrors/verifyerrors"
 	"harness_cli/internal/config"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/models/intakemodels"
+	"harness_cli/internal/models/sharedmodels"
+	"harness_cli/internal/models/verifymodels"
 	"harness_cli/internal/services/build"
 	"harness_cli/internal/services/shared"
 )
@@ -45,7 +48,7 @@ const (
 )
 
 // fixLadderLayers are the layers PickFixTarget walks, lowest first.
-var fixLadderLayers = []string{models.LayerL0, models.LayerL1, models.LayerL2, models.LayerL3, models.LayerL4}
+var fixLadderLayers = []string{verifymodels.LayerL0, verifymodels.LayerL1, verifymodels.LayerL2, verifymodels.LayerL3, verifymodels.LayerL4}
 
 // errFixBuilderAborted is the cause of ErrVerificationCancelled when the builder stops with "aborted" (R22).
 var errFixBuilderAborted = context.Canceled
@@ -120,7 +123,7 @@ func fixIsInfrastructureError(err error) bool {
 
 // fixIsFailWithReport says whether a verify run failed (verdict fail) and came back with its report.
 // Only such a run can be repaired (D01): a blocked verdict, an infrastructure error or any other error cannot.
-func fixIsFailWithReport(err error, report *models.VerifyReport) bool {
+func fixIsFailWithReport(err error, report *verifymodels.VerifyReport) bool {
 	var failedError *verifyerrors.ErrVerificationFailed
 	return errors.As(err, &failedError) && report != nil
 }
@@ -146,9 +149,9 @@ func fixCancelCause(ctx context.Context) error {
 func fixBuilderStopOutcome(runResult adapters.AgentRunResult) string {
 	switch runResult.StopReason {
 	case adapters.StopReasonMaxTurns:
-		return models.FixOutcomeBuilderTurnLimit
+		return verifymodels.FixOutcomeBuilderTurnLimit
 	case adapters.StopReasonBudget:
-		return models.FixOutcomeBuilderBudget
+		return verifymodels.FixOutcomeBuilderBudget
 	}
 	return ""
 }
@@ -171,20 +174,20 @@ type FixTarget struct {
 	Layer     string
 	NodeID    string
 	NodeKind  string
-	Failures  []models.CheckFailure    // raw, before FixEvidenceFor
-	Criterion *models.SuccessCriterion // L4 only
+	Failures  []sharedmodels.CheckFailure    // raw, before FixEvidenceFor
+	Criterion *intakemodels.SuccessCriterion // L4 only
 }
 
 // PickFixTarget walks the report's layers L0..L4 and returns the first fixable target, or ok=false with the reason.
 // The first layer whose effective status is fail decides. When it is not fixable, the target still names the layer
 // (and the node, when one is known) so the blocked report can say where the run stopped.
-func PickFixTarget(report *models.VerifyReport, spec *models.WorkflowSpec, intent *models.IntentContract) (target FixTarget, ok bool, reason string) {
+func PickFixTarget(report *verifymodels.VerifyReport, spec *designmodels.WorkflowSpec, intent *intakemodels.IntentContract) (target FixTarget, ok bool, reason string) {
 	if report == nil {
 		return FixTarget{}, false, fixReasonNoFailingLayer
 	}
 	for _, layerName := range fixLadderLayers {
 		layer, present := report.Layers[layerName]
-		if !present || shared.EffectiveLayerStatus(layer) != models.CheckStatusFail {
+		if !present || shared.EffectiveLayerStatus(layer) != sharedmodels.CheckStatusFail {
 			continue
 		}
 		return fixTargetInLayer(layerName, layer, spec, intent)
@@ -193,88 +196,88 @@ func PickFixTarget(report *models.VerifyReport, spec *models.WorkflowSpec, inten
 }
 
 // fixTargetInLayer applies the §4.4 rule of one failing layer.
-func fixTargetInLayer(layerName string, layer models.LayerResult, spec *models.WorkflowSpec, intent *models.IntentContract) (FixTarget, bool, string) {
+func fixTargetInLayer(layerName string, layer verifymodels.LayerResult, spec *designmodels.WorkflowSpec, intent *intakemodels.IntentContract) (FixTarget, bool, string) {
 	switch layerName {
-	case models.LayerL1:
+	case verifymodels.LayerL1:
 		return fixTargetInNodes(layer, spec)
-	case models.LayerL2:
+	case verifymodels.LayerL2:
 		return fixTargetInEdges(layer, spec)
-	case models.LayerL3:
+	case verifymodels.LayerL3:
 		return fixTargetInSimulation(layer, spec)
-	case models.LayerL4:
+	case verifymodels.LayerL4:
 		return fixTargetInCriteria(layer, spec, intent)
 	}
-	return FixTarget{Layer: models.LayerL0, Failures: layer.Failures}, false, fixReasonLintFailed
+	return FixTarget{Layer: verifymodels.LayerL0, Failures: layer.Failures}, false, fixReasonLintFailed
 }
 
 // fixTargetInNodes is the first L1 node with status fail, in report order, with that node's failures.
-func fixTargetInNodes(layer models.LayerResult, spec *models.WorkflowSpec) (FixTarget, bool, string) {
+func fixTargetInNodes(layer verifymodels.LayerResult, spec *designmodels.WorkflowSpec) (FixTarget, bool, string) {
 	for _, nodeResult := range layer.Nodes {
-		if shared.NormalizeCheckStatus(nodeResult.Status) == models.CheckStatusFail {
-			return fixTargetForNode(models.LayerL1, nodeResult.ID, nodeResult.Failures, spec)
+		if shared.NormalizeCheckStatus(nodeResult.Status) == sharedmodels.CheckStatusFail {
+			return fixTargetForNode(verifymodels.LayerL1, nodeResult.ID, nodeResult.Failures, spec)
 		}
 	}
-	return FixTarget{Layer: models.LayerL1, Failures: layer.Failures}, false, fmt.Sprintf(fixReasonNoNodeNamed, models.LayerL1)
+	return FixTarget{Layer: verifymodels.LayerL1, Failures: layer.Failures}, false, fmt.Sprintf(fixReasonNoNodeNamed, verifymodels.LayerL1)
 }
 
 // fixTargetInEdges is the first failing L2 edge: the node of its first failure that names one, else the edge's From.
-func fixTargetInEdges(layer models.LayerResult, spec *models.WorkflowSpec) (FixTarget, bool, string) {
+func fixTargetInEdges(layer verifymodels.LayerResult, spec *designmodels.WorkflowSpec) (FixTarget, bool, string) {
 	for _, edge := range layer.Edges {
-		if shared.NormalizeCheckStatus(edge.Status) != models.CheckStatusFail {
+		if shared.NormalizeCheckStatus(edge.Status) != sharedmodels.CheckStatusFail {
 			continue
 		}
 		nodeID := fixFirstNamedNode(edge.Failures)
 		if nodeID == "" {
 			nodeID = edge.From
 		}
-		return fixTargetForNode(models.LayerL2, nodeID, edge.Failures, spec)
+		return fixTargetForNode(verifymodels.LayerL2, nodeID, edge.Failures, spec)
 	}
-	return FixTarget{Layer: models.LayerL2, Failures: layer.Failures}, false, fmt.Sprintf(fixReasonNoNodeNamed, models.LayerL2)
+	return FixTarget{Layer: verifymodels.LayerL2, Failures: layer.Failures}, false, fmt.Sprintf(fixReasonNoNodeNamed, verifymodels.LayerL2)
 }
 
 // fixTargetInSimulation is the node of the first L3 failure that names one, with only that node's failures.
-func fixTargetInSimulation(layer models.LayerResult, spec *models.WorkflowSpec) (FixTarget, bool, string) {
+func fixTargetInSimulation(layer verifymodels.LayerResult, spec *designmodels.WorkflowSpec) (FixTarget, bool, string) {
 	simulationFailures := layer.Failures
 	if layer.Simulation != nil {
 		simulationFailures = layer.Simulation.Failures
 	}
 	nodeID := fixFirstNamedNode(simulationFailures)
 	if nodeID == "" {
-		return FixTarget{Layer: models.LayerL3, Failures: simulationFailures}, false, fmt.Sprintf(fixReasonNoNodeNamed, models.LayerL3)
+		return FixTarget{Layer: verifymodels.LayerL3, Failures: simulationFailures}, false, fmt.Sprintf(fixReasonNoNodeNamed, verifymodels.LayerL3)
 	}
-	nodeFailures := []models.CheckFailure{}
+	nodeFailures := []sharedmodels.CheckFailure{}
 	for _, failure := range simulationFailures {
 		if failure.NodeID == nodeID {
 			nodeFailures = append(nodeFailures, failure)
 		}
 	}
-	return fixTargetForNode(models.LayerL3, nodeID, nodeFailures, spec)
+	return fixTargetForNode(verifymodels.LayerL3, nodeID, nodeFailures, spec)
 }
 
 // fixTargetInCriteria is the first failing L4 criterion, repaired in the first node (spec order) that covers it and
 // has a body. The builder sees the criterion id and the intent's text only, never the judge's note (D05).
-func fixTargetInCriteria(layer models.LayerResult, spec *models.WorkflowSpec, intent *models.IntentContract) (FixTarget, bool, string) {
+func fixTargetInCriteria(layer verifymodels.LayerResult, spec *designmodels.WorkflowSpec, intent *intakemodels.IntentContract) (FixTarget, bool, string) {
 	for _, criterionResult := range layer.Criteria {
-		if shared.NormalizeCheckStatus(criterionResult.Status) != models.CheckStatusFail {
+		if shared.NormalizeCheckStatus(criterionResult.Status) != sharedmodels.CheckStatusFail {
 			continue
 		}
 		node, found := fixFirstCoveringBodyNode(spec, criterionResult.ID)
 		if !found {
-			return FixTarget{Layer: models.LayerL4}, false, fmt.Sprintf(fixReasonCriterionNoBody, criterionResult.ID)
+			return FixTarget{Layer: verifymodels.LayerL4}, false, fmt.Sprintf(fixReasonCriterionNoBody, criterionResult.ID)
 		}
 		criterion := fixFindCriterion(intent, criterionResult.ID)
 		criterionText := ""
 		if criterion != nil {
 			criterionText = criterion.Text
 		}
-		failure := models.CheckFailure{Assertion: fixCriterionAssertion + criterionResult.ID, Message: criterionText, NodeID: node.ID}
-		return FixTarget{Layer: models.LayerL4, NodeID: node.ID, NodeKind: node.Kind, Failures: []models.CheckFailure{failure}, Criterion: criterion}, true, ""
+		failure := sharedmodels.CheckFailure{Assertion: fixCriterionAssertion + criterionResult.ID, Message: criterionText, NodeID: node.ID}
+		return FixTarget{Layer: verifymodels.LayerL4, NodeID: node.ID, NodeKind: node.Kind, Failures: []sharedmodels.CheckFailure{failure}, Criterion: criterion}, true, ""
 	}
-	return FixTarget{Layer: models.LayerL4}, false, fmt.Sprintf(fixReasonNoNodeNamed, models.LayerL4)
+	return FixTarget{Layer: verifymodels.LayerL4}, false, fmt.Sprintf(fixReasonNoNodeNamed, verifymodels.LayerL4)
 }
 
 // fixTargetForNode returns the target when the node is in the spec and its kind has a builder-written body.
-func fixTargetForNode(layerName string, nodeID string, failures []models.CheckFailure, spec *models.WorkflowSpec) (FixTarget, bool, string) {
+func fixTargetForNode(layerName string, nodeID string, failures []sharedmodels.CheckFailure, spec *designmodels.WorkflowSpec) (FixTarget, bool, string) {
 	node, found := fixFindSpecNode(spec, nodeID)
 	target := FixTarget{Layer: layerName, NodeID: nodeID, NodeKind: node.Kind, Failures: failures}
 	if !found || !build.NodeKindHasBody(node.Kind) {
@@ -284,7 +287,7 @@ func fixTargetForNode(layerName string, nodeID string, failures []models.CheckFa
 }
 
 // fixFirstNamedNode is the node id of the first failure that has one, or "".
-func fixFirstNamedNode(failures []models.CheckFailure) string {
+func fixFirstNamedNode(failures []sharedmodels.CheckFailure) string {
 	for _, failure := range failures {
 		if failure.NodeID != "" {
 			return failure.NodeID
@@ -294,33 +297,33 @@ func fixFirstNamedNode(failures []models.CheckFailure) string {
 }
 
 // fixFindSpecNode returns the spec node with the id.
-func fixFindSpecNode(spec *models.WorkflowSpec, nodeID string) (models.SpecNode, bool) {
+func fixFindSpecNode(spec *designmodels.WorkflowSpec, nodeID string) (designmodels.SpecNode, bool) {
 	if spec == nil {
-		return models.SpecNode{}, false
+		return designmodels.SpecNode{}, false
 	}
 	for _, node := range spec.Nodes {
 		if node.ID == nodeID {
 			return node, true
 		}
 	}
-	return models.SpecNode{}, false
+	return designmodels.SpecNode{}, false
 }
 
 // fixFirstCoveringBodyNode is the first node in spec order whose covers list the criterion and whose kind has a body.
-func fixFirstCoveringBodyNode(spec *models.WorkflowSpec, criterionID string) (models.SpecNode, bool) {
+func fixFirstCoveringBodyNode(spec *designmodels.WorkflowSpec, criterionID string) (designmodels.SpecNode, bool) {
 	if spec == nil {
-		return models.SpecNode{}, false
+		return designmodels.SpecNode{}, false
 	}
 	for _, node := range spec.Nodes {
 		if build.NodeKindHasBody(node.Kind) && fixCoversCriterion(node, criterionID) {
 			return node, true
 		}
 	}
-	return models.SpecNode{}, false
+	return designmodels.SpecNode{}, false
 }
 
 // fixCoversCriterion says whether the node's covers list holds the criterion id.
-func fixCoversCriterion(node models.SpecNode, criterionID string) bool {
+func fixCoversCriterion(node designmodels.SpecNode, criterionID string) bool {
 	for _, coveredID := range node.Covers {
 		if coveredID == criterionID {
 			return true
@@ -330,7 +333,7 @@ func fixCoversCriterion(node models.SpecNode, criterionID string) bool {
 }
 
 // fixFindCriterion returns a copy of the intent's success criterion with the id, or nil when the intent has none.
-func fixFindCriterion(intent *models.IntentContract, criterionID string) *models.SuccessCriterion {
+func fixFindCriterion(intent *intakemodels.IntentContract, criterionID string) *intakemodels.SuccessCriterion {
 	if intent == nil {
 		return nil
 	}
@@ -345,13 +348,13 @@ func fixFindCriterion(intent *models.IntentContract, criterionID string) *models
 
 // FixEvidenceFor returns the allowlisted failures given to the builder (R08), cut to the limits with a trailing "…".
 // Only the assertion, the message and the node id are kept; the target's own list is never changed.
-func FixEvidenceFor(target FixTarget) []models.CheckFailure {
-	evidence := []models.CheckFailure{}
+func FixEvidenceFor(target FixTarget) []sharedmodels.CheckFailure {
+	evidence := []sharedmodels.CheckFailure{}
 	for _, failure := range target.Failures {
 		if len(evidence) == maxFixEvidenceFailures {
 			break
 		}
-		evidence = append(evidence, models.CheckFailure{
+		evidence = append(evidence, sharedmodels.CheckFailure{
 			Assertion: fixCutText(failure.Assertion, maxFixAssertionLength),
 			Message:   fixCutText(failure.Message, maxFixMessageLength),
 			NodeID:    failure.NodeID,
@@ -371,10 +374,10 @@ func fixCutText(text string, maxRunes int) string {
 }
 
 // FixAttemptNotes turns earlier attempts into extra failures: {Assertion: "earlier try <n>", Message: "<outcome>"}.
-func FixAttemptNotes(attempts []models.FixAttempt) []models.CheckFailure {
-	notes := []models.CheckFailure{}
+func FixAttemptNotes(attempts []verifymodels.FixAttempt) []sharedmodels.CheckFailure {
+	notes := []sharedmodels.CheckFailure{}
 	for _, attempt := range attempts {
-		notes = append(notes, models.CheckFailure{Assertion: fmt.Sprintf(fixAttemptNoteAssertion, attempt.Number), Message: attempt.Outcome})
+		notes = append(notes, sharedmodels.CheckFailure{Assertion: fmt.Sprintf(fixAttemptNoteAssertion, attempt.Number), Message: attempt.Outcome})
 	}
 	return notes
 }
@@ -425,41 +428,41 @@ func fixBodyWithoutMarker(body string, nodeID string, specHash string) string {
 
 // fixOutcomeAfterRerun is still_failing when the target node still fails in the target's layer of the newest
 // report, and moved_on otherwise (R16).
-func fixOutcomeAfterRerun(report *models.VerifyReport, target FixTarget, spec *models.WorkflowSpec) string {
+func fixOutcomeAfterRerun(report *verifymodels.VerifyReport, target FixTarget, spec *designmodels.WorkflowSpec) string {
 	if fixNodeStillFailsInLayer(report, target, spec) {
-		return models.FixOutcomeStillFailing
+		return verifymodels.FixOutcomeStillFailing
 	}
-	return models.FixOutcomeMovedOn
+	return verifymodels.FixOutcomeMovedOn
 }
 
 // fixNodeStillFailsInLayer says whether the target's layer still fails and one of its failing results points at the
 // target node: its L1 node result, an L2 edge from it or naming it, an L3 failure naming it, or an L4 criterion it
 // covers.
-func fixNodeStillFailsInLayer(report *models.VerifyReport, target FixTarget, spec *models.WorkflowSpec) bool {
+func fixNodeStillFailsInLayer(report *verifymodels.VerifyReport, target FixTarget, spec *designmodels.WorkflowSpec) bool {
 	if report == nil {
 		return false
 	}
 	layer, present := report.Layers[target.Layer]
-	if !present || shared.EffectiveLayerStatus(layer) != models.CheckStatusFail {
+	if !present || shared.EffectiveLayerStatus(layer) != sharedmodels.CheckStatusFail {
 		return false
 	}
 	switch target.Layer {
-	case models.LayerL1:
+	case verifymodels.LayerL1:
 		return fixNodeResultFails(layer, target.NodeID)
-	case models.LayerL2:
+	case verifymodels.LayerL2:
 		return fixEdgeOfNodeFails(layer, target.NodeID)
-	case models.LayerL3:
+	case verifymodels.LayerL3:
 		return fixSimulationNamesNode(layer, target.NodeID)
-	case models.LayerL4:
+	case verifymodels.LayerL4:
 		return fixCoveredCriterionFails(layer, target.NodeID, spec)
 	}
 	return false
 }
 
 // fixNodeResultFails says whether the L1 result of the node has status fail.
-func fixNodeResultFails(layer models.LayerResult, nodeID string) bool {
+func fixNodeResultFails(layer verifymodels.LayerResult, nodeID string) bool {
 	for _, nodeResult := range layer.Nodes {
-		if nodeResult.ID == nodeID && shared.NormalizeCheckStatus(nodeResult.Status) == models.CheckStatusFail {
+		if nodeResult.ID == nodeID && shared.NormalizeCheckStatus(nodeResult.Status) == sharedmodels.CheckStatusFail {
 			return true
 		}
 	}
@@ -467,9 +470,9 @@ func fixNodeResultFails(layer models.LayerResult, nodeID string) bool {
 }
 
 // fixEdgeOfNodeFails says whether a failing L2 edge starts at the node or has a failure naming it.
-func fixEdgeOfNodeFails(layer models.LayerResult, nodeID string) bool {
+func fixEdgeOfNodeFails(layer verifymodels.LayerResult, nodeID string) bool {
 	for _, edge := range layer.Edges {
-		if shared.NormalizeCheckStatus(edge.Status) != models.CheckStatusFail {
+		if shared.NormalizeCheckStatus(edge.Status) != sharedmodels.CheckStatusFail {
 			continue
 		}
 		if edge.From == nodeID || fixFailuresNameNode(edge.Failures, nodeID) {
@@ -480,7 +483,7 @@ func fixEdgeOfNodeFails(layer models.LayerResult, nodeID string) bool {
 }
 
 // fixSimulationNamesNode says whether an L3 simulation failure names the node.
-func fixSimulationNamesNode(layer models.LayerResult, nodeID string) bool {
+func fixSimulationNamesNode(layer verifymodels.LayerResult, nodeID string) bool {
 	simulationFailures := layer.Failures
 	if layer.Simulation != nil {
 		simulationFailures = layer.Simulation.Failures
@@ -489,13 +492,13 @@ func fixSimulationNamesNode(layer models.LayerResult, nodeID string) bool {
 }
 
 // fixCoveredCriterionFails says whether a failing L4 criterion is one the node's covers list holds.
-func fixCoveredCriterionFails(layer models.LayerResult, nodeID string, spec *models.WorkflowSpec) bool {
+func fixCoveredCriterionFails(layer verifymodels.LayerResult, nodeID string, spec *designmodels.WorkflowSpec) bool {
 	node, found := fixFindSpecNode(spec, nodeID)
 	if !found {
 		return false
 	}
 	for _, criterionResult := range layer.Criteria {
-		if shared.NormalizeCheckStatus(criterionResult.Status) == models.CheckStatusFail && fixCoversCriterion(node, criterionResult.ID) {
+		if shared.NormalizeCheckStatus(criterionResult.Status) == sharedmodels.CheckStatusFail && fixCoversCriterion(node, criterionResult.ID) {
 			return true
 		}
 	}
@@ -503,7 +506,7 @@ func fixCoveredCriterionFails(layer models.LayerResult, nodeID string, spec *mod
 }
 
 // fixFailuresNameNode says whether any failure names the node.
-func fixFailuresNameNode(failures []models.CheckFailure, nodeID string) bool {
+func fixFailuresNameNode(failures []sharedmodels.CheckFailure, nodeID string) bool {
 	for _, failure := range failures {
 		if failure.NodeID == nodeID {
 			return true
@@ -513,9 +516,9 @@ func fixFailuresNameNode(failures []models.CheckFailure, nodeID string) bool {
 }
 
 // fixFirstFailure is the target's first failure, or an empty one.
-func fixFirstFailure(target FixTarget) models.CheckFailure {
+func fixFirstFailure(target FixTarget) sharedmodels.CheckFailure {
 	if len(target.Failures) == 0 {
-		return models.CheckFailure{}
+		return sharedmodels.CheckFailure{}
 	}
 	return target.Failures[0]
 }

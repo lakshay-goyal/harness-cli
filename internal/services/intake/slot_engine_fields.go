@@ -5,7 +5,7 @@ import (
 	"strings"
 
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/services/shared"
 )
 
@@ -42,7 +42,7 @@ func isIntentFieldManyValued(field string) bool {
 }
 
 // readIntentField says whether a structured intent field is filled, and its value as text.
-func readIntentField(intent *models.IntentContract, field string) (bool, string) {
+func readIntentField(intent *intakemodels.IntentContract, field string) (bool, string) {
 	switch field {
 	case intentFieldGoal:
 		return !IsBlank(intent.Goal), intent.Goal
@@ -65,21 +65,21 @@ func readIntentField(intent *models.IntentContract, field string) (bool, string)
 }
 
 // isTriggerEveryFilled is true when the schedule is known: an interval, a cron text, or a trigger that needs none.
-func isTriggerEveryFilled(trigger models.IntentTrigger) bool {
+func isTriggerEveryFilled(trigger intakemodels.IntentTrigger) bool {
 	if trigger.Every != "" || trigger.Cron != "" {
 		return true
 	}
-	return trigger.Type != "" && trigger.Type != models.IntentTriggerSchedule
+	return trigger.Type != "" && trigger.Type != intakemodels.IntentTriggerSchedule
 }
 
 // checkIntentFieldValue returns why a value cannot be stored in the field, or "" when it can.
 func checkIntentFieldValue(field string, value string) string {
 	switch field {
 	case intentFieldAutonomy:
-		levels := []string{string(models.AutonomyDraftOnly), string(models.AutonomyApproveEach), string(models.AutonomyApproveFirstRuns), string(models.AutonomyAutomatic)}
+		levels := []string{string(intakemodels.AutonomyDraftOnly), string(intakemodels.AutonomyApproveEach), string(intakemodels.AutonomyApproveFirstRuns), string(intakemodels.AutonomyAutomatic)}
 		return mustBeOneOfReason(value, levels)
 	case intentFieldTriggerType:
-		kinds := []string{models.IntentTriggerSchedule, models.IntentTriggerWebhook, models.IntentTriggerPoll, models.IntentTriggerManual}
+		kinds := []string{intakemodels.IntentTriggerSchedule, intakemodels.IntentTriggerWebhook, intakemodels.IntentTriggerPoll, intakemodels.IntentTriggerManual}
 		return mustBeOneOfReason(value, kinds)
 	case intentFieldCanaryRuns:
 		runs, err := strconv.Atoi(value)
@@ -99,7 +99,7 @@ func mustBeOneOfReason(value string, allowedValues []string) string {
 }
 
 // writeIntentField stores checked values in the field. It returns an error if a value cannot be stored.
-func writeIntentField(intent *models.IntentContract, field string, values []string) error {
+func writeIntentField(intent *intakemodels.IntentContract, field string, values []string) error {
 	value := values[0]
 	switch field {
 	case intentFieldGoal:
@@ -115,7 +115,7 @@ func writeIntentField(intent *models.IntentContract, field string, values []stri
 		intent.Trigger.Cron = value
 		setScheduleTypeWhenMissing(intent)
 	case intentFieldAutonomy:
-		intent.Autonomy = models.AutonomyLevel(value)
+		intent.Autonomy = intakemodels.AutonomyLevel(value)
 	case intentFieldCanaryRuns:
 		runs, err := strconv.Atoi(value)
 		if err != nil {
@@ -129,14 +129,14 @@ func writeIntentField(intent *models.IntentContract, field string, values []stri
 }
 
 // setScheduleTypeWhenMissing makes the trigger a schedule when it has no type yet.
-func setScheduleTypeWhenMissing(intent *models.IntentContract) {
+func setScheduleTypeWhenMissing(intent *intakemodels.IntentContract) {
 	if intent.Trigger.Type == "" {
-		intent.Trigger.Type = models.IntentTriggerSchedule
+		intent.Trigger.Type = intakemodels.IntentTriggerSchedule
 	}
 }
 
 // appendNewConstraints adds each constraint that is not in the list yet.
-func appendNewConstraints(intent *models.IntentContract, values []string) {
+func appendNewConstraints(intent *intakemodels.IntentContract, values []string) {
 	for _, value := range values {
 		if !shared.IsOneOf(value, intent.Constraints) {
 			intent.Constraints = append(intent.Constraints, value)
@@ -145,18 +145,18 @@ func appendNewConstraints(intent *models.IntentContract, values []string) {
 }
 
 // findAssumption returns the first assumption recorded for the slot.
-func findAssumption(intent *models.IntentContract, slotID string) (models.Assumption, bool) {
+func findAssumption(intent *intakemodels.IntentContract, slotID string) (intakemodels.Assumption, bool) {
 	for _, assumption := range intent.Assumptions {
 		if assumption.Slot == slotID {
 			return assumption, true
 		}
 	}
-	return models.Assumption{}, false
+	return intakemodels.Assumption{}, false
 }
 
 // upsertAssumption replaces the slot's assumption, or adds one when there is none.
-func upsertAssumption(intent *models.IntentContract, slotID string, value string, assumed bool) {
-	newAssumption := models.Assumption{Slot: slotID, Value: value, Assumed: assumed}
+func upsertAssumption(intent *intakemodels.IntentContract, slotID string, value string, assumed bool) {
+	newAssumption := intakemodels.Assumption{Slot: slotID, Value: value, Assumed: assumed}
 	for index, assumption := range intent.Assumptions {
 		if assumption.Slot == slotID {
 			intent.Assumptions[index] = newAssumption

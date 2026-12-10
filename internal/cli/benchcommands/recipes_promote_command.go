@@ -13,7 +13,7 @@ import (
 	"harness_cli/internal/cli/sharedcommands"
 	"harness_cli/internal/dtos/benchdtos"
 	"harness_cli/internal/mappers/benchmappers"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/benchmodels"
 	"harness_cli/internal/services/bench"
 	"harness_cli/internal/services/shared"
 )
@@ -128,11 +128,11 @@ func printPromotionDecisions(output io.Writer, decisions []benchdtos.ProposalDec
 	pendingIDs := []string{}
 	for _, decision := range decisions {
 		switch decision.Status {
-		case models.ProposalStatusApproved:
+		case benchmodels.ProposalStatusApproved:
 			fmt.Fprintf(output, "Approved %s: wrote %s\n", decision.ProposalID, decision.RecipeLocation)
-		case models.ProposalStatusRejected:
+		case benchmodels.ProposalStatusRejected:
 			fmt.Fprintf(output, "Rejected %s\n", decision.ProposalID)
-		case models.ProposalStatusStale:
+		case benchmodels.ProposalStatusStale:
 			fmt.Fprintf(output, "Marked stale: %s\n", decision.ProposalID)
 		default:
 			pendingIDs = append(pendingIDs, decision.ProposalID)

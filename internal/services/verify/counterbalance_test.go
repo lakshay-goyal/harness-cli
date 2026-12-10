@@ -4,13 +4,13 @@ import (
 	"reflect"
 	"testing"
 
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/benchmodels"
 )
 
 // T03 (R04, D02): even pair indexes run the baseline first, odd ones the candidate first.
 func TestArmOrderAlternatesByPairIndex(t *testing.T) {
-	baselineFirst := []string{models.ABArmBaseline, models.ABArmCandidate}
-	candidateFirst := []string{models.ABArmCandidate, models.ABArmBaseline}
+	baselineFirst := []string{benchmodels.ABArmBaseline, benchmodels.ABArmCandidate}
+	candidateFirst := []string{benchmodels.ABArmCandidate, benchmodels.ABArmBaseline}
 	testCases := []struct {
 		pairIndex     int
 		expectedOrder []string

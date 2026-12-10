@@ -8,7 +8,7 @@ import (
 	"testing"
 
 	"harness_cli/internal/adapters"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/sharedmodels"
 )
 
 // codexJudgeCapturedFile is one file the fake runner saw in the judge folder while it was called.
@@ -112,8 +112,8 @@ func (core *codexJudgeFakeCoreAdapter) Fork(ctx context.Context, sessionID strin
 }
 
 // codexJudgeProfile is the judge profile the tests pass to the core judge.
-func codexJudgeProfile() models.AgentProfile {
-	return models.AgentProfile{Name: "judge", Model: "claude-sonnet-5-5", MaxTurns: 3, TokenBudget: 20000}
+func codexJudgeProfile() sharedmodels.AgentProfile {
+	return sharedmodels.AgentProfile{Name: "judge", Model: "claude-sonnet-5-5", MaxTurns: 3, TokenBudget: 20000}
 }
 
 // codexJudgeValidRequest is a request that passes validation.

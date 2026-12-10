@@ -7,7 +7,8 @@ import (
 
 	"harness_cli/internal/apperrors/monitorerrors"
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/deploymodels"
+	"harness_cli/internal/models/monitormodels"
 	"harness_cli/internal/services/deploy"
 )
 
@@ -52,24 +53,24 @@ func NewMonitoredDeployService(inner deploy.DeployService, monitorService Monito
 }
 
 // Deploy passes straight to the inner service (R01).
-func (service *monitoredDeployService) Deploy(ctx context.Context, target string) (*models.Deployment, error) {
+func (service *monitoredDeployService) Deploy(ctx context.Context, target string) (*deploymodels.Deployment, error) {
 	return service.inner.Deploy(ctx, target)
 }
 
 // Undeploy passes straight to the inner service (R01).
-func (service *monitoredDeployService) Undeploy(ctx context.Context) (*models.Deployment, error) {
+func (service *monitoredDeployService) Undeploy(ctx context.Context) (*deploymodels.Deployment, error) {
 	return service.inner.Undeploy(ctx)
 }
 
 // StartRun runs the inner service first, then the post-run step. The inner result is returned unchanged (R02).
-func (service *monitoredDeployService) StartRun(ctx context.Context, scheduled bool) (models.RunOutcome, error) {
+func (service *monitoredDeployService) StartRun(ctx context.Context, scheduled bool) (deploymodels.RunOutcome, error) {
 	outcome, err := service.inner.StartRun(ctx, scheduled)
 	service.runPostRunStep(ctx, outcome)
 	return outcome, err
 }
 
 // DecideRun runs the inner service first, then the post-run step. The inner result is returned unchanged (R02).
-func (service *monitoredDeployService) DecideRun(ctx context.Context, decision models.ApprovalDecision) (models.RunOutcome, error) {
+func (service *monitoredDeployService) DecideRun(ctx context.Context, decision deploymodels.ApprovalDecision) (deploymodels.RunOutcome, error) {
 	outcome, err := service.inner.DecideRun(ctx, decision)
 	service.runPostRunStep(ctx, outcome)
 	return outcome, err
@@ -77,7 +78,7 @@ func (service *monitoredDeployService) DecideRun(ctx context.Context, decision m
 
 // runPostRunStep checks the monitors and applies the failure policy after a run ended. It returns nothing:
 // a problem here is logged and never changes the run's result (D04).
-func (service *monitoredDeployService) runPostRunStep(ctx context.Context, outcome models.RunOutcome) {
+func (service *monitoredDeployService) runPostRunStep(ctx context.Context, outcome deploymodels.RunOutcome) {
 	// 1. Only a run that reached a final state is checked.
 	if !shouldMonitorOutcome(outcome) {
 		return
@@ -105,7 +106,7 @@ func (service *monitoredDeployService) runPostRunStep(ctx context.Context, outco
 
 // checkMonitors calls CheckMonitors once. It returns nil when there is no usable report; a tripped monitor is
 // not a failure here (R05).
-func (service *monitoredDeployService) checkMonitors(ctx context.Context) *models.MonitorReport {
+func (service *monitoredDeployService) checkMonitors(ctx context.Context) *monitormodels.MonitorReport {
 	report, err := service.monitorService.CheckMonitors(ctx)
 	var trippedError *monitorerrors.ErrMonitorTripped
 	if err != nil && !errors.As(err, &trippedError) {
@@ -119,11 +120,11 @@ func (service *monitoredDeployService) checkMonitors(ctx context.Context) *model
 }
 
 // shouldMonitorOutcome is true for a run with an id that ended succeeded or failed (R03).
-func shouldMonitorOutcome(outcome models.RunOutcome) bool {
+func shouldMonitorOutcome(outcome deploymodels.RunOutcome) bool {
 	if outcome.RunID == "" {
 		return false
 	}
-	return outcome.Status == models.RunStatusSucceeded || outcome.Status == models.RunStatusFailed
+	return outcome.Status == deploymodels.RunStatusSucceeded || outcome.Status == deploymodels.RunStatusFailed
 }
 
 // postRunErrorCode returns the error's short code, or "unknown" when it has none.

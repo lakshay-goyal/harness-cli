@@ -6,7 +6,8 @@ import (
 	"harness_cli/internal/adapters"
 	"harness_cli/internal/apperrors/pipelineerrors"
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/pipelinemodels"
+	"harness_cli/internal/models/sharedmodels"
 )
 
 // T22 (S69 R24): forge resume calls Resume, prints the progress lines and passes the exit code through.
@@ -64,7 +65,7 @@ func TestResumeCommandRefusesArgumentsAndUseDefaults(t *testing.T) {
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
-			service := &pipelineCommandFakeService{events: []adapters.Event{pipelineCommandStep(t, 1, models.PhaseIntake, models.PipelineStepStatusStarted, 0, 0)}}
+			service := &pipelineCommandFakeService{events: []adapters.Event{pipelineCommandStep(t, 1, sharedmodels.PhaseIntake, pipelinemodels.PipelineStepStatusStarted, 0, 0)}}
 
 			result := runCommandForTest(t, NewResumeCommand(service), "", testCase.arguments...)
 

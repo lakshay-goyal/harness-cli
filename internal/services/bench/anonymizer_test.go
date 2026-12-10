@@ -6,7 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/benchmodels"
+	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/services/shared"
 	"harness_cli/internal/testutil"
 )
@@ -35,10 +36,10 @@ func anonymizerTestNew(t *testing.T, terms ...string) *Anonymizer {
 }
 
 // anonymizerTestCounts lists the five rules in rule order with the given counts (missing rules count 0).
-func anonymizerTestCounts(countsByRule map[string]int) []models.AnonymizationCount {
-	counts := []models.AnonymizationCount{}
-	for _, rule := range []string{models.AnonymizerRuleSecret, models.AnonymizerRuleKnownTerm, models.AnonymizerRuleURL, models.AnonymizerRuleEmail, models.AnonymizerRulePhone} {
-		counts = append(counts, models.AnonymizationCount{Rule: rule, Count: countsByRule[rule]})
+func anonymizerTestCounts(countsByRule map[string]int) []benchmodels.AnonymizationCount {
+	counts := []benchmodels.AnonymizationCount{}
+	for _, rule := range []string{benchmodels.AnonymizerRuleSecret, benchmodels.AnonymizerRuleKnownTerm, benchmodels.AnonymizerRuleURL, benchmodels.AnonymizerRuleEmail, benchmodels.AnonymizerRulePhone} {
+		counts = append(counts, benchmodels.AnonymizationCount{Rule: rule, Count: countsByRule[rule]})
 	}
 	return counts
 }
@@ -215,10 +216,10 @@ func TestAnonymizerCountsEveryRuleInOrderWithoutText(t *testing.T) {
 // sorted longest first, then in byte order.
 func TestCollectKnownTermsTakesSignerInputsOutputsHomeAndRedactTerms(t *testing.T) {
 	signedIntent := testutil.NewJobSearchIntent()
-	signedIntent.Signature = &models.IntentSignature{SignedBy: "Jane Doe", SignedAt: testutil.FixedTime, ContentHash: "abc"}
+	signedIntent.Signature = &intakemodels.IntentSignature{SignedBy: "Jane Doe", SignedAt: testutil.FixedTime, ContentHash: "abc"}
 	testCases := []struct {
 		name          string
-		intent        *models.IntentContract
+		intent        *intakemodels.IntentContract
 		homeDirectory string
 		redactTerms   []string
 		expectedTerms []string

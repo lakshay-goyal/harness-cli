@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 
 	"harness_cli/internal/apperrors/designerrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/repositories/designrepositories"
 	"harness_cli/internal/services/shared"
 	"harness_cli/internal/storage"
@@ -16,7 +16,7 @@ type SpecDiagramService interface {
 	// RenderDiagram loads the picked spec or one variant, draws it and, when asked, writes the file.
 	RenderDiagram(options SpecDiagramOptions) (SpecDiagramResult, error)
 	// DrawSpec draws a spec that is already loaded. It reads and writes no file.
-	DrawSpec(spec *models.WorkflowSpec) (SpecDiagramResult, error)
+	DrawSpec(spec *designmodels.WorkflowSpec) (SpecDiagramResult, error)
 }
 
 // SpecDiagramOptions are the optional flags of `forge diagram`.
@@ -118,7 +118,7 @@ func (service *specDiagramService) RenderDiagram(options SpecDiagramOptions) (Sp
 }
 
 // DrawSpec draws a spec that is already loaded. It reads and writes no file and logs nothing.
-func (service *specDiagramService) DrawSpec(spec *models.WorkflowSpec) (SpecDiagramResult, error) {
+func (service *specDiagramService) DrawSpec(spec *designmodels.WorkflowSpec) (SpecDiagramResult, error) {
 	return drawFlowchart(spec, service.secretScanner)
 }
 
@@ -127,7 +127,7 @@ func (service *specDiagramService) specPathFor(options SpecDiagramOptions) strin
 	if options.VariantGiven {
 		return service.variantRepository.VariantSpecPath(options.Variant)
 	}
-	return models.DefaultSpecPath
+	return designmodels.DefaultSpecPath
 }
 
 // saveDiagram writes the source in one atomic write and fills the output paths of the result.

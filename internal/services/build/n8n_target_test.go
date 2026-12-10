@@ -11,7 +11,9 @@ import (
 	"harness_cli/internal/apperrors/builderrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/assets"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/buildmodels"
+	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
 )
@@ -20,7 +22,7 @@ import (
 const n8nTestHash = "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210"
 
 // n8nTestHashSpec is the hashSpec function of the n8n target tests.
-func n8nTestHashSpec(spec *models.WorkflowSpec) (string, error) {
+func n8nTestHashSpec(spec *designmodels.WorkflowSpec) (string, error) {
 	return n8nTestHash, nil
 }
 
@@ -28,7 +30,7 @@ func n8nTestHashSpec(spec *models.WorkflowSpec) (string, error) {
 var errN8nTestHashError = errors.New("cannot hash the spec")
 
 // n8nTestFailingHashSpec is a hashSpec that always fails.
-func n8nTestFailingHashSpec(spec *models.WorkflowSpec) (string, error) {
+func n8nTestFailingHashSpec(spec *designmodels.WorkflowSpec) (string, error) {
 	return "", errN8nTestHashError
 }
 
@@ -44,10 +46,10 @@ func n8nTestNewTarget(t *testing.T) CompileTarget {
 }
 
 // n8nTestCatalog decodes the embedded catalog.
-func n8nTestCatalog(t *testing.T) models.N8nNodeTypeCatalog {
+func n8nTestCatalog(t *testing.T) buildmodels.N8nNodeTypeCatalog {
 	t.Helper()
 
-	var catalog models.N8nNodeTypeCatalog
+	var catalog buildmodels.N8nNodeTypeCatalog
 	if err := json.Unmarshal(assets.N8nNodeTypesJSON, &catalog); err != nil {
 		t.Fatalf("the embedded n8n catalog does not decode: %v", err)
 	}
@@ -56,16 +58,16 @@ func n8nTestCatalog(t *testing.T) models.N8nNodeTypeCatalog {
 
 // n8nTestOutput is everything one successful n8n compile wrote.
 type n8nTestOutput struct {
-	Result       models.CompileResult
+	Result       buildmodels.CompileResult
 	Store        *storage.MemoryFileStore
-	Workflow     models.N8nWorkflow
-	Mock         models.N8nWorkflow
-	Report       models.N8nCompileReport
+	Workflow     buildmodels.N8nWorkflow
+	Mock         buildmodels.N8nWorkflow
+	Report       buildmodels.N8nCompileReport
 	WorkflowText string
 }
 
 // n8nTestCompile compiles a spec into a fresh memory store and decodes the three files; any error fails the test.
-func n8nTestCompile(t *testing.T, spec *models.WorkflowSpec, intent *models.IntentContract) n8nTestOutput {
+func n8nTestCompile(t *testing.T, spec *designmodels.WorkflowSpec, intent *intakemodels.IntentContract) n8nTestOutput {
 	t.Helper()
 
 	store := storage.NewMemoryFileStore()
@@ -111,7 +113,7 @@ func n8nTestJSONObject(t *testing.T, text string) map[string]any {
 }
 
 // n8nTestNode returns the n8n node with that name or fails the test.
-func n8nTestNode(t *testing.T, workflow models.N8nWorkflow, name string) models.N8nNode {
+func n8nTestNode(t *testing.T, workflow buildmodels.N8nWorkflow, name string) buildmodels.N8nNode {
 	t.Helper()
 
 	for _, node := range workflow.Nodes {
@@ -120,11 +122,11 @@ func n8nTestNode(t *testing.T, workflow models.N8nWorkflow, name string) models.
 		}
 	}
 	t.Fatalf("expected an n8n node named %q, got %v", name, n8nTestNodeNames(workflow))
-	return models.N8nNode{}
+	return buildmodels.N8nNode{}
 }
 
 // n8nTestNodeNames lists the node names of a workflow in file order.
-func n8nTestNodeNames(workflow models.N8nWorkflow) []string {
+func n8nTestNodeNames(workflow buildmodels.N8nWorkflow) []string {
 	names := []string{}
 	for _, node := range workflow.Nodes {
 		names = append(names, node.Name)
@@ -133,7 +135,7 @@ func n8nTestNodeNames(workflow models.N8nWorkflow) []string {
 }
 
 // n8nTestReportNode returns the report entry of a spec node (or "Trigger") or fails the test.
-func n8nTestReportNode(t *testing.T, report models.N8nCompileReport, nodeID string) models.N8nNodeReport {
+func n8nTestReportNode(t *testing.T, report buildmodels.N8nCompileReport, nodeID string) buildmodels.N8nNodeReport {
 	t.Helper()
 
 	for _, entry := range report.Nodes {
@@ -142,24 +144,24 @@ func n8nTestReportNode(t *testing.T, report models.N8nCompileReport, nodeID stri
 		}
 	}
 	t.Fatalf("expected a report entry for %q, got %+v", nodeID, report.Nodes)
-	return models.N8nNodeReport{}
+	return buildmodels.N8nNodeReport{}
 }
 
 // n8nTestSpec returns a scheduled spec with a time zone and these nodes and edges.
-func n8nTestSpec(nodes []models.SpecNode, edges [][2]string) *models.WorkflowSpec {
-	return &models.WorkflowSpec{
+func n8nTestSpec(nodes []designmodels.SpecNode, edges [][2]string) *designmodels.WorkflowSpec {
+	return &designmodels.WorkflowSpec{
 		Version: 1,
 		ID:      "n8n-small",
 		Intent:  ".forge/intent.yaml",
-		Trigger: models.SpecTrigger{Type: models.SpecTriggerSchedule, Cron: "0 9 * * 1-5", Timezone: "Europe/London"},
+		Trigger: designmodels.SpecTrigger{Type: designmodels.SpecTriggerSchedule, Cron: "0 9 * * 1-5", Timezone: "Europe/London"},
 		Nodes:   nodes,
 		Edges:   edges,
 	}
 }
 
 // n8nTestAction returns a read action node on a connector.
-func n8nTestAction(identifier string, uses string) models.SpecNode {
-	return models.SpecNode{ID: identifier, Kind: models.NodeKindAction, Uses: uses, Effects: models.NodeEffectRead}
+func n8nTestAction(identifier string, uses string) designmodels.SpecNode {
+	return designmodels.SpecNode{ID: identifier, Kind: designmodels.NodeKindAction, Uses: uses, Effects: designmodels.NodeEffectRead}
 }
 
 // n8nTestProblems fails the test unless err is ErrN8nConstructsUnsupported with exit 2; it returns the problems.
@@ -210,12 +212,12 @@ func n8nTestCatalogEntry(catalog map[string]any, group string, key string) map[s
 func TestNewN8nTargetLoadsTheEmbeddedCatalog(t *testing.T) {
 	target := n8nTestNewTarget(t)
 
-	if target.Name() != models.CompileTargetN8n || target.Name() != "n8n" {
+	if target.Name() != buildmodels.CompileTargetN8n || target.Name() != "n8n" {
 		t.Errorf("expected the name n8n, got %q", target.Name())
 	}
 	catalog := n8nTestCatalog(t)
-	if catalog.SchemaVersion != models.CurrentN8nNodeTypeCatalogVersion {
-		t.Errorf("expected schema version %d, got %d", models.CurrentN8nNodeTypeCatalogVersion, catalog.SchemaVersion)
+	if catalog.SchemaVersion != buildmodels.CurrentN8nNodeTypeCatalogVersion {
+		t.Errorf("expected schema version %d, got %d", buildmodels.CurrentN8nNodeTypeCatalogVersion, catalog.SchemaVersion)
 	}
 	for key, entry := range catalog.Nodes {
 		if !strings.HasPrefix(entry.Docs, "https://docs.n8n.io/") {
@@ -288,40 +290,40 @@ func TestNewN8nTargetRejectsBrokenCatalog(t *testing.T) {
 
 // T03 (R02, E01, E02, E23): every unsupported construct is listed in order, exit 2, and nothing is written.
 func TestN8nCompileRefusesUnsupportedConstructsAndWritesNothing(t *testing.T) {
-	cycleNodes := []models.SpecNode{n8nTestAction("a", "mcp:x/p"), n8nTestAction("b", "mcp:x/p")}
+	cycleNodes := []designmodels.SpecNode{n8nTestAction("a", "mcp:x/p"), n8nTestAction("b", "mcp:x/p")}
 	testCases := []struct {
 		name             string
-		spec             *models.WorkflowSpec
+		spec             *designmodels.WorkflowSpec
 		expectedProblems []string
 	}{
-		{name: "poll trigger", spec: n8nTestWithTrigger(models.SpecTrigger{Type: models.SpecTriggerPoll, Every: "5m"}, nil), expectedProblems: []string{"trigger: poll triggers have no n8n form; use a schedule trigger and a read action"}},
-		{name: "every schedule", spec: n8nTestWithTrigger(models.SpecTrigger{Type: models.SpecTriggerSchedule, Every: "weekday 08:00"}, nil), expectedProblems: []string{"trigger: n8n needs a cron schedule; write the trigger with cron instead of every"}},
-		{name: "agent branch map", spec: n8nTestSpec([]models.SpecNode{
-			{ID: "r", Kind: models.NodeKindAgent}, {ID: "b", Kind: models.NodeKindBranch}, {ID: "m", Kind: models.NodeKindMap},
+		{name: "poll trigger", spec: n8nTestWithTrigger(designmodels.SpecTrigger{Type: designmodels.SpecTriggerPoll, Every: "5m"}, nil), expectedProblems: []string{"trigger: poll triggers have no n8n form; use a schedule trigger and a read action"}},
+		{name: "every schedule", spec: n8nTestWithTrigger(designmodels.SpecTrigger{Type: designmodels.SpecTriggerSchedule, Every: "weekday 08:00"}, nil), expectedProblems: []string{"trigger: n8n needs a cron schedule; write the trigger with cron instead of every"}},
+		{name: "agent branch map", spec: n8nTestSpec([]designmodels.SpecNode{
+			{ID: "r", Kind: designmodels.NodeKindAgent}, {ID: "b", Kind: designmodels.NodeKindBranch}, {ID: "m", Kind: designmodels.NodeKindMap},
 		}, nil), expectedProblems: []string{
 			`node "r" (agent): agent nodes compile with --target agent-sdk`,
 			`node "b" (branch): branch conditions have no n8n form yet; use --target typescript`,
 			`node "m" (map): map nodes have no n8n form yet; use --target typescript`,
 		}},
-		{name: "action with a bad uses", spec: n8nTestSpec([]models.SpecNode{{ID: "p", Kind: models.NodeKindAction, Uses: "http://x"}}, nil),
+		{name: "action with a bad uses", spec: n8nTestSpec([]designmodels.SpecNode{{ID: "p", Kind: designmodels.NodeKindAction, Uses: "http://x"}}, nil),
 			expectedProblems: []string{`node "p" (action): uses must look like mcp:<connector>/<operation>`}},
-		{name: "cron starting with equals", spec: func() *models.WorkflowSpec {
+		{name: "cron starting with equals", spec: func() *designmodels.WorkflowSpec {
 			spec := n8nTestSpec(nil, nil)
 			spec.Trigger.Cron = "={{$env.X}} * * * *"
 			return spec
 		}(), expectedProblems: []string{`trigger: cron must not start with "="; n8n would run it as an expression`}},
-		{name: "cron starting with space then equals", spec: func() *models.WorkflowSpec {
+		{name: "cron starting with space then equals", spec: func() *designmodels.WorkflowSpec {
 			spec := n8nTestSpec(nil, nil)
 			spec.Trigger.Cron = " =1 * * * *"
 			return spec
 		}(), expectedProblems: []string{`trigger: cron must not start with "="; n8n would run it as an expression`}},
-		{name: "llm model starting with equals", spec: n8nTestSpec([]models.SpecNode{{ID: "w", Kind: models.NodeKindLLM, Model: "={{ $json.x }}", Prompt: "p"}}, nil),
+		{name: "llm model starting with equals", spec: n8nTestSpec([]designmodels.SpecNode{{ID: "w", Kind: designmodels.NodeKindLLM, Model: "={{ $json.x }}", Prompt: "p"}}, nil),
 			expectedProblems: []string{`node "w" (llm): model must not start with "="; n8n would run it as an expression`}},
 		{name: "E03 cycle", spec: n8nTestSpec(cycleNodes, [][2]string{{"a", "b"}, {"b", "a"}}),
 			expectedProblems: []string{"edges: the edges form a cycle through a, b"}},
-		{name: "E01 order", spec: func() *models.WorkflowSpec {
-			spec := n8nTestSpec([]models.SpecNode{{ID: "r", Kind: models.NodeKindAgent}, {ID: "m", Kind: models.NodeKindMap}}, nil)
-			spec.Trigger = models.SpecTrigger{Type: models.SpecTriggerPoll, Every: "5m"}
+		{name: "E01 order", spec: func() *designmodels.WorkflowSpec {
+			spec := n8nTestSpec([]designmodels.SpecNode{{ID: "r", Kind: designmodels.NodeKindAgent}, {ID: "m", Kind: designmodels.NodeKindMap}}, nil)
+			spec.Trigger = designmodels.SpecTrigger{Type: designmodels.SpecTriggerPoll, Every: "5m"}
 			return spec
 		}(), expectedProblems: []string{
 			"trigger: poll triggers have no n8n form; use a schedule trigger and a read action",
@@ -346,10 +348,10 @@ func TestN8nCompileRefusesUnsupportedConstructsAndWritesNothing(t *testing.T) {
 
 // T03 (E02): twelve problems list ten and say how many more there are.
 func TestN8nCompileTruncatesTheProblemMessageAfterTen(t *testing.T) {
-	nodes := []models.SpecNode{}
+	nodes := []designmodels.SpecNode{}
 	expectedProblems := []string{}
 	for _, identifier := range []string{"a1", "a2", "a3", "a4", "a5", "a6", "a7", "a8", "a9", "a10", "a11", "a12"} {
-		nodes = append(nodes, models.SpecNode{ID: identifier, Kind: models.NodeKindAgent})
+		nodes = append(nodes, designmodels.SpecNode{ID: identifier, Kind: designmodels.NodeKindAgent})
 		expectedProblems = append(expectedProblems, `node "`+identifier+`" (agent): agent nodes compile with --target agent-sdk`)
 	}
 
@@ -367,7 +369,7 @@ func TestN8nCompileTruncatesTheProblemMessageAfterTen(t *testing.T) {
 
 // T19 (E03, E04, E05, E07, E09): cycle ids, problem order inside the trigger line, and no hang on a cycle.
 func TestN8nCompileReportsCyclesAndTriggerProblemsInOrder(t *testing.T) {
-	nodes := []models.SpecNode{n8nTestAction("a", "mcp:x/p"), n8nTestAction("b", "mcp:x/p"), n8nTestAction("c", "mcp:x/p"),
+	nodes := []designmodels.SpecNode{n8nTestAction("a", "mcp:x/p"), n8nTestAction("b", "mcp:x/p"), n8nTestAction("c", "mcp:x/p"),
 		n8nTestAction("d", "mcp:x/p"), n8nTestAction("e", "mcp:x/p")}
 	testCases := []struct {
 		name            string
@@ -390,7 +392,7 @@ func TestN8nCompileReportsCyclesAndTriggerProblemsInOrder(t *testing.T) {
 	}
 	t.Run("every and an equals cron on one trigger", func(t *testing.T) {
 		spec := n8nTestSpec(nil, nil)
-		spec.Trigger = models.SpecTrigger{Type: models.SpecTriggerSchedule, Cron: "=1 * * * *", Every: "5m"}
+		spec.Trigger = designmodels.SpecTrigger{Type: designmodels.SpecTriggerSchedule, Cron: "=1 * * * *", Every: "5m"}
 
 		_, err := n8nTestNewTarget(t).Compile(spec, nil, storage.NewMemoryFileStore())
 
@@ -401,7 +403,7 @@ func TestN8nCompileReportsCyclesAndTriggerProblemsInOrder(t *testing.T) {
 	})
 	t.Run("cron and every both set reports every", func(t *testing.T) {
 		spec := n8nTestSpec(nil, nil)
-		spec.Trigger = models.SpecTrigger{Type: models.SpecTriggerSchedule, Cron: "0 9 * * *", Every: "5m"}
+		spec.Trigger = designmodels.SpecTrigger{Type: designmodels.SpecTriggerSchedule, Cron: "0 9 * * *", Every: "5m"}
 
 		_, err := n8nTestNewTarget(t).Compile(spec, nil, storage.NewMemoryFileStore())
 
@@ -412,7 +414,7 @@ func TestN8nCompileReportsCyclesAndTriggerProblemsInOrder(t *testing.T) {
 	})
 	t.Run("neither cron nor every does not panic", func(t *testing.T) {
 		spec := n8nTestSpec(nil, nil)
-		spec.Trigger = models.SpecTrigger{Type: models.SpecTriggerSchedule}
+		spec.Trigger = designmodels.SpecTrigger{Type: designmodels.SpecTriggerSchedule}
 
 		defer func() {
 			if recovered := recover(); recovered != nil {
@@ -428,7 +430,7 @@ func TestN8nCompileRefusesMalformedUsesAndPaddedEqualsText(t *testing.T) {
 	badUses := []string{"mcp:x/", "mcp:/op", "mcp:a/b/c", "mcp:", "mcp:x", "mcp: x/op", "mcp:x /op", "", "MCP:x/op", "x/op"}
 	for _, uses := range badUses {
 		t.Run("uses "+uses, func(t *testing.T) {
-			spec := n8nTestSpec([]models.SpecNode{{ID: "p", Kind: models.NodeKindAction, Uses: uses}}, nil)
+			spec := n8nTestSpec([]designmodels.SpecNode{{ID: "p", Kind: designmodels.NodeKindAction, Uses: uses}}, nil)
 
 			_, err := n8nTestNewTarget(t).Compile(spec, nil, storage.NewMemoryFileStore())
 
@@ -439,7 +441,7 @@ func TestN8nCompileRefusesMalformedUsesAndPaddedEqualsText(t *testing.T) {
 		})
 	}
 	t.Run("llm model with a leading space", func(t *testing.T) {
-		spec := n8nTestSpec([]models.SpecNode{{ID: "w", Kind: models.NodeKindLLM, Model: "  =x", Prompt: "p"}}, nil)
+		spec := n8nTestSpec([]designmodels.SpecNode{{ID: "w", Kind: designmodels.NodeKindLLM, Model: "  =x", Prompt: "p"}}, nil)
 
 		_, err := n8nTestNewTarget(t).Compile(spec, nil, storage.NewMemoryFileStore())
 
@@ -535,7 +537,7 @@ func TestN8nCompileReturnsHashAndWriteErrors(t *testing.T) {
 			if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeInternalError {
 				t.Errorf("expected exit code 1, got %d", sharederrors.ExitCodeFor(err))
 			}
-			if !reflect.DeepEqual(result, models.CompileResult{}) {
+			if !reflect.DeepEqual(result, buildmodels.CompileResult{}) {
 				t.Errorf("expected an empty result, got %+v", result)
 			}
 			if !reflect.DeepEqual(append([]string{}, store.writtenPaths...), testCase.expectedWritten) {
@@ -612,7 +614,7 @@ func TestCompileServiceSkipsNodeForTheN8nTarget(t *testing.T) {
 func TestCompileServicePassesTheN8nUnsupportedErrorThrough(t *testing.T) {
 	fixture := newCompileServiceFixture()
 	fixture.targets = []CompileTarget{n8nTestNewTarget(t)}
-	fixture.specService.spec = n8nTestSpec([]models.SpecNode{{ID: "r", Kind: models.NodeKindAgent}}, nil)
+	fixture.specService.spec = n8nTestSpec([]designmodels.SpecNode{{ID: "r", Kind: designmodels.NodeKindAgent}}, nil)
 	compileService := fixture.build(t)
 
 	_, err := compileService.Compile(context.Background(), "n8n", "")

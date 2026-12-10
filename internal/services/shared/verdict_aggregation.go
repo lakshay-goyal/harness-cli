@@ -3,7 +3,9 @@ package shared
 import (
 	"strings"
 
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/models/sharedmodels"
+	"harness_cli/internal/models/verifymodels"
 )
 
 // These functions turn check results into one verdict. They fail closed: a status Forge does not
@@ -12,42 +14,42 @@ import (
 // dependencies, so every service that needs a verdict (verify, report, fix loop) calls the same code.
 
 // knownCheckStatuses are the six statuses Forge understands. Anything else is unknown.
-var knownCheckStatuses = []models.CheckStatus{
-	models.CheckStatusPass,
-	models.CheckStatusFail,
-	models.CheckStatusWarn,
-	models.CheckStatusErrorInfra,
-	models.CheckStatusUnknown,
-	models.CheckStatusSkipped,
+var knownCheckStatuses = []sharedmodels.CheckStatus{
+	sharedmodels.CheckStatusPass,
+	sharedmodels.CheckStatusFail,
+	sharedmodels.CheckStatusWarn,
+	sharedmodels.CheckStatusErrorInfra,
+	sharedmodels.CheckStatusUnknown,
+	sharedmodels.CheckStatusSkipped,
 }
 
 // checkStatusesStrongestFirst is the order used when combining: a real failure outranks an
 // infra error, which outranks missing evidence, which outranks a warning, which outranks a pass.
-var checkStatusesStrongestFirst = []models.CheckStatus{
-	models.CheckStatusFail,
-	models.CheckStatusErrorInfra,
-	models.CheckStatusUnknown,
-	models.CheckStatusWarn,
-	models.CheckStatusPass,
+var checkStatusesStrongestFirst = []sharedmodels.CheckStatus{
+	sharedmodels.CheckStatusFail,
+	sharedmodels.CheckStatusErrorInfra,
+	sharedmodels.CheckStatusUnknown,
+	sharedmodels.CheckStatusWarn,
+	sharedmodels.CheckStatusPass,
 }
 
 // NormalizeCheckStatus returns the status when Forge knows it, else unknown.
-func NormalizeCheckStatus(status models.CheckStatus) models.CheckStatus {
+func NormalizeCheckStatus(status sharedmodels.CheckStatus) sharedmodels.CheckStatus {
 	for _, knownStatus := range knownCheckStatuses {
 		if status == knownStatus {
 			return status
 		}
 	}
-	return models.CheckStatusUnknown
+	return sharedmodels.CheckStatusUnknown
 }
 
 // CombineCheckStatuses returns the strongest status: fail > error_infra > unknown > warn > pass; skipped is ignored.
 // When nothing is left after ignoring skipped statuses, the result is unknown.
-func CombineCheckStatuses(statuses []models.CheckStatus) models.CheckStatus {
-	countedStatuses := []models.CheckStatus{}
+func CombineCheckStatuses(statuses []sharedmodels.CheckStatus) sharedmodels.CheckStatus {
+	countedStatuses := []sharedmodels.CheckStatus{}
 	for _, status := range statuses {
 		normalizedStatus := NormalizeCheckStatus(status)
-		if normalizedStatus != models.CheckStatusSkipped {
+		if normalizedStatus != sharedmodels.CheckStatusSkipped {
 			countedStatuses = append(countedStatuses, normalizedStatus)
 		}
 	}
@@ -57,17 +59,17 @@ func CombineCheckStatuses(statuses []models.CheckStatus) models.CheckStatus {
 			return strongStatus
 		}
 	}
-	return models.CheckStatusUnknown
+	return sharedmodels.CheckStatusUnknown
 }
 
 // EffectiveLayerStatus combines a layer's own status with its nodes, edges and criteria.
 // A layer skipped on purpose stays skipped; a layer with no status of its own is unknown.
-func EffectiveLayerStatus(layer models.LayerResult) models.CheckStatus {
-	if NormalizeCheckStatus(layer.Status) == models.CheckStatusSkipped {
-		return models.CheckStatusSkipped
+func EffectiveLayerStatus(layer verifymodels.LayerResult) sharedmodels.CheckStatus {
+	if NormalizeCheckStatus(layer.Status) == sharedmodels.CheckStatusSkipped {
+		return sharedmodels.CheckStatusSkipped
 	}
 
-	statuses := []models.CheckStatus{layer.Status}
+	statuses := []sharedmodels.CheckStatus{layer.Status}
 	for _, node := range layer.Nodes {
 		statuses = append(statuses, node.Status)
 	}
@@ -82,10 +84,10 @@ func EffectiveLayerStatus(layer models.LayerResult) models.CheckStatus {
 
 // AggregateCriterionStatus is the status of one criterion from its test and judge covers.
 // Node covers only prove that a node exists, so a criterion with no test or judge cover is unknown.
-func AggregateCriterionStatus(criterion models.TracedCriterion) models.CheckStatus {
-	evidenceStatuses := []models.CheckStatus{}
+func AggregateCriterionStatus(criterion designmodels.TracedCriterion) sharedmodels.CheckStatus {
+	evidenceStatuses := []sharedmodels.CheckStatus{}
 	for _, cover := range criterion.Covers {
-		if cover.Kind == models.CoverKindTest || cover.Kind == models.CoverKindJudge {
+		if cover.Kind == designmodels.CoverKindTest || cover.Kind == designmodels.CoverKindJudge {
 			evidenceStatuses = append(evidenceStatuses, cover.Status)
 		}
 	}
@@ -100,28 +102,28 @@ func AggregateCriterionStatus(criterion models.TracedCriterion) models.CheckStat
 //  4. a mandatory layer is unknown, skipped or missing        → blocked
 //  5. a mandatory warn, or an optional warn/unknown/infra     → pass_with_warnings
 //  6. otherwise                                               → pass
-func AggregateVerdict(layers map[string]models.LayerResult, mandatoryLayers []string) string {
+func AggregateVerdict(layers map[string]verifymodels.LayerResult, mandatoryLayers []string) string {
 	mandatoryNames := cleanMandatoryLayerNames(mandatoryLayers)
 	if len(mandatoryNames) == 0 {
-		return models.VerdictBlocked
+		return verifymodels.VerdictBlocked
 	}
 
 	mandatoryStatuses, optionalStatuses := collectLayerStatuses(layers, mandatoryNames)
 
-	if HasCheckStatus(mandatoryStatuses, models.CheckStatusFail) || HasCheckStatus(optionalStatuses, models.CheckStatusFail) {
-		return models.VerdictFail
+	if HasCheckStatus(mandatoryStatuses, sharedmodels.CheckStatusFail) || HasCheckStatus(optionalStatuses, sharedmodels.CheckStatusFail) {
+		return verifymodels.VerdictFail
 	}
-	if HasCheckStatus(mandatoryStatuses, models.CheckStatusErrorInfra) {
-		return models.VerdictError
+	if HasCheckStatus(mandatoryStatuses, sharedmodels.CheckStatusErrorInfra) {
+		return verifymodels.VerdictError
 	}
-	if HasCheckStatus(mandatoryStatuses, models.CheckStatusUnknown, models.CheckStatusSkipped) {
-		return models.VerdictBlocked
+	if HasCheckStatus(mandatoryStatuses, sharedmodels.CheckStatusUnknown, sharedmodels.CheckStatusSkipped) {
+		return verifymodels.VerdictBlocked
 	}
-	if HasCheckStatus(mandatoryStatuses, models.CheckStatusWarn) ||
-		HasCheckStatus(optionalStatuses, models.CheckStatusWarn, models.CheckStatusUnknown, models.CheckStatusErrorInfra) {
-		return models.VerdictPassWithWarnings
+	if HasCheckStatus(mandatoryStatuses, sharedmodels.CheckStatusWarn) ||
+		HasCheckStatus(optionalStatuses, sharedmodels.CheckStatusWarn, sharedmodels.CheckStatusUnknown, sharedmodels.CheckStatusErrorInfra) {
+		return verifymodels.VerdictPassWithWarnings
 	}
-	return models.VerdictPass
+	return verifymodels.VerdictPass
 }
 
 // cleanMandatoryLayerNames trims every name, drops blank ones and keeps each name once.
@@ -140,18 +142,18 @@ func cleanMandatoryLayerNames(mandatoryLayers []string) []string {
 
 // collectLayerStatuses returns the effective status of every mandatory layer (a missing one is
 // unknown) and of every other layer in the map, which counts as optional.
-func collectLayerStatuses(layers map[string]models.LayerResult, mandatoryNames []string) ([]models.CheckStatus, []models.CheckStatus) {
-	mandatoryStatuses := []models.CheckStatus{}
+func collectLayerStatuses(layers map[string]verifymodels.LayerResult, mandatoryNames []string) ([]sharedmodels.CheckStatus, []sharedmodels.CheckStatus) {
+	mandatoryStatuses := []sharedmodels.CheckStatus{}
 	for _, layerName := range mandatoryNames {
 		layer, found := layers[layerName]
 		if !found {
-			mandatoryStatuses = append(mandatoryStatuses, models.CheckStatusUnknown)
+			mandatoryStatuses = append(mandatoryStatuses, sharedmodels.CheckStatusUnknown)
 			continue
 		}
 		mandatoryStatuses = append(mandatoryStatuses, EffectiveLayerStatus(layer))
 	}
 
-	optionalStatuses := []models.CheckStatus{}
+	optionalStatuses := []sharedmodels.CheckStatus{}
 	for layerName, layer := range layers {
 		if !ContainsLayerName(mandatoryNames, layerName) {
 			optionalStatuses = append(optionalStatuses, EffectiveLayerStatus(layer))
@@ -161,7 +163,7 @@ func collectLayerStatuses(layers map[string]models.LayerResult, mandatoryNames [
 }
 
 // HasCheckStatus reports whether any of the statuses is one of the wanted ones.
-func HasCheckStatus(statuses []models.CheckStatus, wantedStatuses ...models.CheckStatus) bool {
+func HasCheckStatus(statuses []sharedmodels.CheckStatus, wantedStatuses ...sharedmodels.CheckStatus) bool {
 	for _, status := range statuses {
 		for _, wantedStatus := range wantedStatuses {
 			if status == wantedStatus {

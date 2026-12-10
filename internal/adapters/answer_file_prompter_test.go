@@ -10,7 +10,7 @@ import (
 
 	"harness_cli/internal/adapters"
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/sharedmodels"
 )
 
 // prompterFileWriteAnswerFile writes an answer file into a temp folder and returns its path.
@@ -166,18 +166,18 @@ func TestNewAnswerFilePrompterReturnsReadErrorForADirectory(t *testing.T) {
 func TestAnswerFilePrompterConvertsEachValueType(t *testing.T) {
 	testCases := []struct {
 		name           string
-		question       models.Question
+		question       sharedmodels.Question
 		answerJSON     string
 		expectedValues []string
 	}{
 		{"string", prompterRulesChoiceQuestion(), `"basic"`, []string{"basic"}},
-		{"number is its json text", prompterRulesQuestionOfKind(models.QuestionKindFreeText), `3`, []string{"3"}},
-		{"decimal number", prompterRulesQuestionOfKind(models.QuestionKindFreeText), `2.5`, []string{"2.5"}},
-		{"number keeps its written form (E40)", prompterRulesQuestionOfKind(models.QuestionKindFreeText), `2.50`, []string{"2.50"}},
-		{"exponent number keeps its written form (E40)", prompterRulesQuestionOfKind(models.QuestionKindFreeText), `1e3`, []string{"1e3"}},
-		{"true is yes", prompterRulesQuestionOfKind(models.QuestionKindConfirm), `true`, []string{"yes"}},
-		{"false is no", prompterRulesQuestionOfKind(models.QuestionKindConfirm), `false`, []string{"no"}},
-		{"list of strings", prompterRulesQuestionOfKind(models.QuestionKindMultiChoice), `["pro", "free"]`, []string{"free", "pro"}},
+		{"number is its json text", prompterRulesQuestionOfKind(sharedmodels.QuestionKindFreeText), `3`, []string{"3"}},
+		{"decimal number", prompterRulesQuestionOfKind(sharedmodels.QuestionKindFreeText), `2.5`, []string{"2.5"}},
+		{"number keeps its written form (E40)", prompterRulesQuestionOfKind(sharedmodels.QuestionKindFreeText), `2.50`, []string{"2.50"}},
+		{"exponent number keeps its written form (E40)", prompterRulesQuestionOfKind(sharedmodels.QuestionKindFreeText), `1e3`, []string{"1e3"}},
+		{"true is yes", prompterRulesQuestionOfKind(sharedmodels.QuestionKindConfirm), `true`, []string{"yes"}},
+		{"false is no", prompterRulesQuestionOfKind(sharedmodels.QuestionKindConfirm), `false`, []string{"no"}},
+		{"list of strings", prompterRulesQuestionOfKind(sharedmodels.QuestionKindMultiChoice), `["pro", "free"]`, []string{"free", "pro"}},
 	}
 
 	for _, testCase := range testCases {
@@ -189,7 +189,7 @@ func TestAnswerFilePrompterConvertsEachValueType(t *testing.T) {
 			if err != nil {
 				t.Fatalf("expected no error, got %v", err)
 			}
-			expected := models.Answer{QuestionID: testCase.question.ID, Values: testCase.expectedValues, UsedDefault: false}
+			expected := sharedmodels.Answer{QuestionID: testCase.question.ID, Values: testCase.expectedValues, UsedDefault: false}
 			if !reflect.DeepEqual(answer, expected) {
 				t.Fatalf("expected %v, got %v", expected, answer)
 			}
@@ -231,7 +231,7 @@ func TestAnswerFilePrompterUsesDefaultWhenAnswerIsMissingOrBlank(t *testing.T) {
 			if err != nil {
 				t.Fatalf("expected no error, got %v", err)
 			}
-			expected := models.Answer{QuestionID: "account_tier", Values: []string{"basic"}, UsedDefault: true}
+			expected := sharedmodels.Answer{QuestionID: "account_tier", Values: []string{"basic"}, UsedDefault: true}
 			if !reflect.DeepEqual(answer, expected) {
 				t.Fatalf("expected %v, got %v", expected, answer)
 			}
@@ -267,11 +267,11 @@ func TestAnswerFilePrompterWithoutAnswerOrDefaultReturnsAnswerMissing(t *testing
 func TestAnswerFilePrompterReturnsInvalidAnswerForAWrongValue(t *testing.T) {
 	testCases := []struct {
 		name           string
-		question       models.Question
+		question       sharedmodels.Question
 		answerJSON     string
 		expectedReason string
 	}{
-		{"maybe for confirm (E26)", prompterRulesQuestionOfKind(models.QuestionKindConfirm), `"maybe"`, "answer yes or no"},
+		{"maybe for confirm (E26)", prompterRulesQuestionOfKind(sharedmodels.QuestionKindConfirm), `"maybe"`, "answer yes or no"},
 		{"not an option", prompterRulesChoiceQuestion(), `"gold"`, `"gold" is not one of the options`},
 	}
 

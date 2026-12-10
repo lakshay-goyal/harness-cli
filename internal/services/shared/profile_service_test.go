@@ -11,7 +11,7 @@ import (
 
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/assets"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/repositories/sharedrepositories"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
@@ -135,10 +135,10 @@ func TestListProfilesReturnsTheSevenEmbeddedProfilesSorted(t *testing.T) {
 		if profile.Name != expectedNames[profileIndex] {
 			t.Errorf("position %d: expected %q, got %q", profileIndex, expectedNames[profileIndex], profile.Name)
 		}
-		if profile.Source != models.ProfileSourceEmbedded {
+		if profile.Source != sharedmodels.ProfileSourceEmbedded {
 			t.Errorf("%s: expected source embedded, got %q", profile.Name, profile.Source)
 		}
-		if profile.SchemaVersion != models.CurrentAgentProfileSchemaVersion {
+		if profile.SchemaVersion != sharedmodels.CurrentAgentProfileSchemaVersion {
 			t.Errorf("%s: expected schema_version 1, got %d", profile.Name, profile.SchemaVersion)
 		}
 	}
@@ -150,7 +150,7 @@ type catalogCountingProfileRepository struct {
 	catalogLoads int
 }
 
-func (repository *catalogCountingProfileRepository) FindToolCatalog() (*models.ToolCatalog, error) {
+func (repository *catalogCountingProfileRepository) FindToolCatalog() (*sharedmodels.ToolCatalog, error) {
 	repository.catalogLoads++
 	return repository.ProfileRepository.FindToolCatalog()
 }
@@ -167,8 +167,8 @@ func TestListProfilesLoadsTheToolCatalogOnce(t *testing.T) {
 	if err != nil {
 		t.Fatalf("expected no error, got %v", err)
 	}
-	if len(profiles) != len(models.AgentProfileNames()) {
-		t.Errorf("expected %d profiles, got %d", len(models.AgentProfileNames()), len(profiles))
+	if len(profiles) != len(sharedmodels.AgentProfileNames()) {
+		t.Errorf("expected %d profiles, got %d", len(sharedmodels.AgentProfileNames()), len(profiles))
 	}
 	if profileRepository.catalogLoads != 1 {
 		t.Errorf("expected the tool catalog to be loaded once, got %d loads", profileRepository.catalogLoads)
@@ -420,7 +420,7 @@ func TestGetProfileReturnsLoadingErrorWhenStorageFails(t *testing.T) {
 			profileRepository := sharedrepositories.NewProfileRepository(testCase.forgeFileStore, assets.ProfileFiles)
 			service := NewProfileService(profileRepository, logger)
 
-			_, err := service.GetProfile(models.ProfileBuilder)
+			_, err := service.GetProfile(sharedmodels.ProfileBuilder)
 
 			var loadingError *sharederrors.ErrLoadingProfile
 			if !errors.As(err, &loadingError) {
@@ -455,7 +455,7 @@ func TestGetSystemPromptReturnsLoadingErrorWhenFileMissing(t *testing.T) {
 
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
-			profile := testutil.TestAgentProfile(models.ProfileBuilder, models.ProfileModeBuild, nil, nil, nil)
+			profile := testutil.TestAgentProfile(sharedmodels.ProfileBuilder, sharedmodels.ProfileModeBuild, nil, nil, nil)
 			profile.SystemPromptFile = testCase.promptFileName
 
 			_, err := service.GetSystemPrompt(profile)
@@ -467,7 +467,7 @@ func TestGetSystemPromptReturnsLoadingErrorWhenFileMissing(t *testing.T) {
 			if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeInternalError {
 				t.Errorf("expected exit code 1, got %d", sharederrors.ExitCodeFor(err))
 			}
-			if promptError.ProfileName != models.ProfileBuilder || promptError.FileName != testCase.promptFileName {
+			if promptError.ProfileName != sharedmodels.ProfileBuilder || promptError.FileName != testCase.promptFileName {
 				t.Errorf("expected builder/%s, got %s/%s", testCase.promptFileName, promptError.ProfileName, promptError.FileName)
 			}
 			if testCase.expectNotExistCause && !errors.Is(err, fs.ErrNotExist) {
@@ -600,7 +600,7 @@ func TestGetProfileTreatsNullEmptyAndMissingListsTheSame(t *testing.T) {
 			overrideYAML := interviewerHeader + testCase.listLines
 			service := newTestProfileService(writeOverrideFilesForTest(t, map[string]string{"interviewer.yaml": overrideYAML}))
 
-			profile, err := service.GetProfile(models.ProfileInterviewer)
+			profile, err := service.GetProfile(sharedmodels.ProfileInterviewer)
 
 			if err != nil {
 				t.Fatalf("expected no error, got %v", err)
@@ -608,7 +608,7 @@ func TestGetProfileTreatsNullEmptyAndMissingListsTheSame(t *testing.T) {
 			if len(profile.AllowedTools) != 0 || len(profile.WriteAllowlist) != 0 {
 				t.Errorf("expected empty lists, got %v and %v", profile.AllowedTools, profile.WriteAllowlist)
 			}
-			if profile.Source != models.ProfileSourceOverride {
+			if profile.Source != sharedmodels.ProfileSourceOverride {
 				t.Errorf("expected source override, got %q", profile.Source)
 			}
 		})

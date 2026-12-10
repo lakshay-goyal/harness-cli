@@ -16,7 +16,9 @@ import (
 	"harness_cli/internal/apperrors/researcherrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/assets"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/intakemodels"
+	"harness_cli/internal/models/researchmodels"
+	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/services/shared"
 	"harness_cli/internal/testutil"
 )
@@ -38,21 +40,21 @@ func researchFacetRequireNoResearchFileTouched(t *testing.T, touchedPaths []stri
 func TestRunFacetsWithUnsignedIntentReturnsNotSigned(t *testing.T) {
 	testCases := []struct {
 		name           string
-		intent         func() *models.IntentContract
+		intent         func() *intakemodels.IntentContract
 		hash           string
-		gates          []models.GateRecord
+		gates          []sharedmodels.GateRecord
 		expectedReason string
 	}{
 		{
 			name:           "nil intent",
-			intent:         func() *models.IntentContract { return nil },
+			intent:         func() *intakemodels.IntentContract { return nil },
 			hash:           researchFacetTestHash,
 			gates:          researchFacetApprovedGates(),
 			expectedReason: "no intent",
 		},
 		{
 			name: "intent without a signature",
-			intent: func() *models.IntentContract {
+			intent: func() *intakemodels.IntentContract {
 				intent := researchFacetSignedIntent()
 				intent.Signature = nil
 				return intent
@@ -63,7 +65,7 @@ func TestRunFacetsWithUnsignedIntentReturnsNotSigned(t *testing.T) {
 		},
 		{
 			name: "signature with a blank content hash",
-			intent: func() *models.IntentContract {
+			intent: func() *intakemodels.IntentContract {
 				intent := researchFacetSignedIntent()
 				intent.Signature.ContentHash = "   "
 				return intent
@@ -83,16 +85,16 @@ func TestRunFacetsWithUnsignedIntentReturnsNotSigned(t *testing.T) {
 			name:           "no intent_signed gate at all",
 			intent:         researchFacetSignedIntent,
 			hash:           researchFacetTestHash,
-			gates:          []models.GateRecord{},
+			gates:          []sharedmodels.GateRecord{},
 			expectedReason: "gate intent_signed is not approved",
 		},
 		{
 			name:   "latest intent_signed decision is rejected after an older approval",
 			intent: researchFacetSignedIntent,
 			hash:   researchFacetTestHash,
-			gates: []models.GateRecord{
-				researchFacetGate(models.GateIntentSigned, models.GateDecisionApproved),
-				researchFacetGate(models.GateIntentSigned, models.GateDecisionRejected),
+			gates: []sharedmodels.GateRecord{
+				researchFacetGate(sharedmodels.GateIntentSigned, sharedmodels.GateDecisionApproved),
+				researchFacetGate(sharedmodels.GateIntentSigned, sharedmodels.GateDecisionRejected),
 			},
 			expectedReason: "gate intent_signed is not approved",
 		},
@@ -100,7 +102,7 @@ func TestRunFacetsWithUnsignedIntentReturnsNotSigned(t *testing.T) {
 			name:           "only another gate is approved",
 			intent:         researchFacetSignedIntent,
 			hash:           researchFacetTestHash,
-			gates:          []models.GateRecord{researchFacetGate(models.GateGapsAcknowledged, models.GateDecisionApproved)},
+			gates:          []sharedmodels.GateRecord{researchFacetGate(sharedmodels.GateGapsAcknowledged, sharedmodels.GateDecisionApproved)},
 			expectedReason: "gate intent_signed is not approved",
 		},
 	}
@@ -130,10 +132,10 @@ func TestRunFacetsWithUnsignedIntentReturnsNotSigned(t *testing.T) {
 // T27
 func TestRunFacetsUsesTheLatestIntentSignedGateDecision(t *testing.T) {
 	fixture := newResearchFacetTestFixture()
-	fixture.phase.gates = []models.GateRecord{
-		researchFacetGate(models.GateIntentSigned, models.GateDecisionRejected),
-		researchFacetGate(models.GateGapsAcknowledged, models.GateDecisionRejected),
-		researchFacetGate(models.GateIntentSigned, models.GateDecisionApproved),
+	fixture.phase.gates = []sharedmodels.GateRecord{
+		researchFacetGate(sharedmodels.GateIntentSigned, sharedmodels.GateDecisionRejected),
+		researchFacetGate(sharedmodels.GateGapsAcknowledged, sharedmodels.GateDecisionRejected),
+		researchFacetGate(sharedmodels.GateIntentSigned, sharedmodels.GateDecisionApproved),
 	}
 
 	claims, err := fixture.runFacets()
@@ -281,8 +283,8 @@ func TestRunFacetsWithUnsafeProfileRunsNothing(t *testing.T) {
 
 // T44
 func TestRunFacetsPassesProfileErrorsThroughUnchanged(t *testing.T) {
-	profileError := sharederrors.NewErrProfileNotFound(models.ProfileResearcher)
-	promptError := sharederrors.NewErrLoadingSystemPrompt(models.ProfileResearcher, "researcher.md", testutil.ErrDiskFull)
+	profileError := sharederrors.NewErrProfileNotFound(sharedmodels.ProfileResearcher)
+	promptError := sharederrors.NewErrLoadingSystemPrompt(sharedmodels.ProfileResearcher, "researcher.md", testutil.ErrDiskFull)
 	testCases := []struct {
 		name          string
 		arrange       func(fixture *researchFacetTestFixture)
@@ -334,7 +336,7 @@ func TestRunFacetsRunsSixFacetsWithResearcherSettings(t *testing.T) {
 			if err != nil {
 				t.Fatalf("expected no error, got %v", err)
 			}
-			if strings.Join(fixture.profiles.requestedNames, ",") != models.ProfileResearcher {
+			if strings.Join(fixture.profiles.requestedNames, ",") != sharedmodels.ProfileResearcher {
 				t.Errorf("expected one GetProfile(researcher), got %v", fixture.profiles.requestedNames)
 			}
 			seenRunIDs := map[string]bool{}
@@ -363,7 +365,7 @@ func TestRunFacetsRunsSixFacetsWithResearcherSettings(t *testing.T) {
 // researchFacetRequireRequestSettings checks every field of one facet request that comes from the profile and settings.
 func researchFacetRequireRequestSettings(t *testing.T, facet string, request adapters.AgentRunRequest, expectedBudget int) {
 	t.Helper()
-	if request.ProfileName != models.ProfileResearcher {
+	if request.ProfileName != sharedmodels.ProfileResearcher {
 		t.Errorf("%s: expected profile researcher, got %q", facet, request.ProfileName)
 	}
 	if request.Model != researchFacetTestModel {
@@ -447,7 +449,7 @@ func TestRunFacetsAppendsUnverifiedClaimsInFacetOrder(t *testing.T) {
 	for index, facet := range researchFacetTestOrder() {
 		record := researchFacetRecord(t, progress, facet)
 		expectedIDs := researchFacetClaimIDRange(2*index+1, 2*index+2)
-		if record.Status != models.FacetStatusAppended || record.ClaimCount != 2 || !reflect.DeepEqual(record.PlannedClaimIDs, expectedIDs) {
+		if record.Status != researchmodels.FacetStatusAppended || record.ClaimCount != 2 || !reflect.DeepEqual(record.PlannedClaimIDs, expectedIDs) {
 			t.Errorf("%s: expected appended with 2 claims %v, got %+v", facet, expectedIDs, record)
 		}
 		if record.Attempts != 1 || record.SessionID != "session-"+facet {
@@ -462,9 +464,9 @@ func TestRunFacetsAppendsUnverifiedClaimsInFacetOrder(t *testing.T) {
 // T09
 func TestRunFacetsContinuesClaimIDsAfterExistingClaims(t *testing.T) {
 	fixture := newResearchFacetTestFixture()
-	existingClaims := []models.Claim{}
+	existingClaims := []researchmodels.Claim{}
 	for _, identifier := range researchFacetClaimIDRange(1, 14) {
-		existingClaims = append(existingClaims, testutil.NewTestClaim(identifier, models.ClaimFacetPlatform, models.ClaimLevelMust))
+		existingClaims = append(existingClaims, testutil.NewTestClaim(identifier, researchmodels.ClaimFacetPlatform, researchmodels.ClaimLevelMust))
 	}
 	researchFacetSeedClaims(t, fixture, existingClaims)
 
@@ -482,7 +484,7 @@ func TestRunFacetsContinuesClaimIDsAfterExistingClaims(t *testing.T) {
 }
 
 // researchFacetSeedClaims appends claims to claims.jsonl through the real S06 repository.
-func researchFacetSeedClaims(t *testing.T, fixture *researchFacetTestFixture, claims []models.Claim) {
+func researchFacetSeedClaims(t *testing.T, fixture *researchFacetTestFixture, claims []researchmodels.Claim) {
 	t.Helper()
 	if err := fixture.repositoryForSeeding().AppendClaims(claims); err != nil {
 		t.Fatalf("seed claims failed: %v", err)
@@ -547,83 +549,83 @@ func TestRunFacetsOneFailedFacetKeepsTheOthers(t *testing.T) {
 	}{
 		{
 			name:            "adapter error",
-			answers:         map[string]facetFakeAnswer{models.ClaimFacetPlatform: {err: errors.New("connection reset")}},
-			expectedFailed:  []string{models.ClaimFacetPlatform},
+			answers:         map[string]facetFakeAnswer{researchmodels.ClaimFacetPlatform: {err: errors.New("connection reset")}},
+			expectedFailed:  []string{researchmodels.ClaimFacetPlatform},
 			expectedCodes:   []string{"adapter_error"},
 			expectedReasons: []string{"connection reset"},
 		},
 		{
 			name:            "adapter error longer than 200 runes is cut by runes",
-			answers:         map[string]facetFakeAnswer{models.ClaimFacetPlatform: {err: errors.New(longAdapterError)}},
-			expectedFailed:  []string{models.ClaimFacetPlatform},
+			answers:         map[string]facetFakeAnswer{researchmodels.ClaimFacetPlatform: {err: errors.New(longAdapterError)}},
+			expectedFailed:  []string{researchmodels.ClaimFacetPlatform},
 			expectedCodes:   []string{"adapter_error"},
 			expectedReasons: []string{strings.Repeat("é", 200)},
 		},
 		{
 			name:            "max turns",
-			answers:         map[string]facetFakeAnswer{models.ClaimFacetPlatform: {stopReason: adapters.StopReasonMaxTurns}},
-			expectedFailed:  []string{models.ClaimFacetPlatform},
+			answers:         map[string]facetFakeAnswer{researchmodels.ClaimFacetPlatform: {stopReason: adapters.StopReasonMaxTurns}},
+			expectedFailed:  []string{researchmodels.ClaimFacetPlatform},
 			expectedCodes:   []string{"max_turns"},
 			expectedReasons: []string{"stopped at max_turns"},
 			expectedMessage: "research facets failed: platform (stopped at max_turns); run research again to retry only these facets",
 		},
 		{
 			name:            "budget",
-			answers:         map[string]facetFakeAnswer{models.ClaimFacetPlatform: {stopReason: adapters.StopReasonBudget}},
-			expectedFailed:  []string{models.ClaimFacetPlatform},
+			answers:         map[string]facetFakeAnswer{researchmodels.ClaimFacetPlatform: {stopReason: adapters.StopReasonBudget}},
+			expectedFailed:  []string{researchmodels.ClaimFacetPlatform},
 			expectedCodes:   []string{"budget"},
 			expectedReasons: []string{"stopped at budget"},
 		},
 		{
 			name:            "aborted while the parent is live",
-			answers:         map[string]facetFakeAnswer{models.ClaimFacetPlatform: {stopReason: adapters.StopReasonAborted}},
-			expectedFailed:  []string{models.ClaimFacetPlatform},
+			answers:         map[string]facetFakeAnswer{researchmodels.ClaimFacetPlatform: {stopReason: adapters.StopReasonAborted}},
+			expectedFailed:  []string{researchmodels.ClaimFacetPlatform},
 			expectedCodes:   []string{"aborted"},
 			expectedReasons: []string{"stopped at aborted"},
 		},
 		{
 			name:            "other error stop",
-			answers:         map[string]facetFakeAnswer{models.ClaimFacetPlatform: {stopReason: adapters.StopReasonError}},
-			expectedFailed:  []string{models.ClaimFacetPlatform},
+			answers:         map[string]facetFakeAnswer{researchmodels.ClaimFacetPlatform: {stopReason: adapters.StopReasonError}},
+			expectedFailed:  []string{researchmodels.ClaimFacetPlatform},
 			expectedCodes:   []string{"error"},
 			expectedReasons: []string{"stopped at error"},
 		},
 		{
 			name:            "per-facet deadline passes",
-			answers:         map[string]facetFakeAnswer{models.ClaimFacetPlatform: {waitForContextDone: true}},
+			answers:         map[string]facetFakeAnswer{researchmodels.ClaimFacetPlatform: {waitForContextDone: true}},
 			callTimeout:     50 * time.Millisecond,
-			expectedFailed:  []string{models.ClaimFacetPlatform},
+			expectedFailed:  []string{researchmodels.ClaimFacetPlatform},
 			expectedCodes:   []string{"timeout"},
 			expectedReasons: []string{"no answer within 50ms"},
 		},
 		{
 			name:            "completed without structured output",
-			answers:         map[string]facetFakeAnswer{models.ClaimFacetPlatform: {structuredOutput: ""}},
-			expectedFailed:  []string{models.ClaimFacetPlatform},
+			answers:         map[string]facetFakeAnswer{researchmodels.ClaimFacetPlatform: {structuredOutput: ""}},
+			expectedFailed:  []string{researchmodels.ClaimFacetPlatform},
 			expectedCodes:   []string{"missing_output"},
 			expectedReasons: []string{"the run finished without structured output"},
 		},
 		{
 			name:            "structured output is null",
-			answers:         map[string]facetFakeAnswer{models.ClaimFacetPlatform: {structuredOutput: "null"}},
-			expectedFailed:  []string{models.ClaimFacetPlatform},
+			answers:         map[string]facetFakeAnswer{researchmodels.ClaimFacetPlatform: {structuredOutput: "null"}},
+			expectedFailed:  []string{researchmodels.ClaimFacetPlatform},
 			expectedCodes:   []string{"missing_output"},
 			expectedReasons: []string{"the run finished without structured output"},
 		},
 		{
 			name:            "structured output is only white space",
-			answers:         map[string]facetFakeAnswer{models.ClaimFacetPlatform: {structuredOutput: " \n\t "}},
-			expectedFailed:  []string{models.ClaimFacetPlatform},
+			answers:         map[string]facetFakeAnswer{researchmodels.ClaimFacetPlatform: {structuredOutput: " \n\t "}},
+			expectedFailed:  []string{researchmodels.ClaimFacetPlatform},
 			expectedCodes:   []string{"missing_output"},
 			expectedReasons: []string{"the run finished without structured output"},
 		},
 		{
 			name: "two failures are named in PRD order",
 			answers: map[string]facetFakeAnswer{
-				models.ClaimFacetBenchmarks:   {stopReason: adapters.StopReasonMaxTurns},
-				models.ClaimFacetBestPractice: {err: errors.New("upstream 529")},
+				researchmodels.ClaimFacetBenchmarks:   {stopReason: adapters.StopReasonMaxTurns},
+				researchmodels.ClaimFacetBestPractice: {err: errors.New("upstream 529")},
 			},
-			expectedFailed:  []string{models.ClaimFacetBestPractice, models.ClaimFacetBenchmarks},
+			expectedFailed:  []string{researchmodels.ClaimFacetBestPractice, researchmodels.ClaimFacetBenchmarks},
 			expectedCodes:   []string{"adapter_error", "max_turns"},
 			expectedReasons: []string{"upstream 529", "stopped at max_turns"},
 			expectedMessage: "research facets failed: best_practice (upstream 529), benchmarks (stopped at max_turns); run research again to retry only these facets",
@@ -670,10 +672,10 @@ func researchFacetRequireFailedRecords(t *testing.T, fixture *researchFacetTestF
 		record := researchFacetRecord(t, progress, facet)
 		index, failed := failedIndex[facet]
 		if !failed {
-			researchFacetRequireStatus(t, progress, facet, models.FacetStatusStaged)
+			researchFacetRequireStatus(t, progress, facet, researchmodels.FacetStatusStaged)
 			continue
 		}
-		if record.Status != models.FacetStatusFailed || record.FailureCode != codes[index] || record.FailureReason != reasons[index] {
+		if record.Status != researchmodels.FacetStatusFailed || record.FailureCode != codes[index] || record.FailureReason != reasons[index] {
 			t.Errorf("%s: expected failed (%s: %q), got %s (%s: %q)", facet, codes[index], reasons[index], record.Status, record.FailureCode, record.FailureReason)
 		}
 		if !utf8.ValidString(record.FailureReason) {
@@ -700,7 +702,7 @@ func TestRunFacetsParentCancelStopsEveryFacet(t *testing.T) {
 		{
 			name:               "parent deadline passes after two facets finished",
 			useParentDeadline:  true,
-			answeringFacets:    []string{models.ClaimFacetBestPractice, models.ClaimFacetPlatform},
+			answeringFacets:    []string{researchmodels.ClaimFacetBestPractice, researchmodels.ClaimFacetPlatform},
 			expectedCauseIsDDL: true,
 		},
 	}
@@ -722,7 +724,7 @@ func TestRunFacetsParentCancelStopsEveryFacet(t *testing.T) {
 					continue
 				}
 				answer := facetFakeAnswer{waitForContextDone: true}
-				if !testCase.useParentDeadline && facet == models.ClaimFacetLegal {
+				if !testCase.useParentDeadline && facet == researchmodels.ClaimFacetLegal {
 					answer.cancelParent = cancelParent
 				}
 				fixture.core.answers[facet] = answer
@@ -747,10 +749,10 @@ func TestRunFacetsParentCancelStopsEveryFacet(t *testing.T) {
 			progress := researchFacetRequireProgress(t, fixture.memoryStore)
 			for index, facet := range researchFacetTestOrder() {
 				if answering[facet] {
-					researchFacetRequireStatus(t, progress, facet, models.FacetStatusStaged)
+					researchFacetRequireStatus(t, progress, facet, researchmodels.FacetStatusStaged)
 					continue
 				}
-				researchFacetRequireStatus(t, progress, facet, models.FacetStatusPending)
+				researchFacetRequireStatus(t, progress, facet, researchmodels.FacetStatusPending)
 				if fixture.core.calls[index] == 1 && !fixture.core.sawCancelledContext[index] {
 					t.Errorf("expected the running %s to see the cancelled context", facet)
 				}
@@ -779,7 +781,7 @@ func TestRunFacetsWithAnAlreadyCancelledContextRunsNothing(t *testing.T) {
 	}
 	progress := researchFacetRequireProgress(t, fixture.memoryStore)
 	for _, facet := range researchFacetTestOrder() {
-		researchFacetRequireStatus(t, progress, facet, models.FacetStatusPending)
+		researchFacetRequireStatus(t, progress, facet, researchmodels.FacetStatusPending)
 	}
 }
 
@@ -788,8 +790,8 @@ func TestRunFacetsKeepsAFacetThatFinishedAsTheParentWasCancelled(t *testing.T) {
 	fixture := newResearchFacetTestFixture()
 	parentContext, cancelParent := context.WithCancel(context.Background())
 	defer cancelParent()
-	fixture.core.answers[models.ClaimFacetBestPractice] = facetFakeAnswer{
-		structuredOutput: researchFacetValidOutput(models.ClaimFacetBestPractice, 2),
+	fixture.core.answers[researchmodels.ClaimFacetBestPractice] = facetFakeAnswer{
+		structuredOutput: researchFacetValidOutput(researchmodels.ClaimFacetBestPractice, 2),
 		cancelParent:     cancelParent,
 	}
 	for _, facet := range researchFacetTestOrder()[1:] {
@@ -798,18 +800,18 @@ func TestRunFacetsKeepsAFacetThatFinishedAsTheParentWasCancelled(t *testing.T) {
 
 	_, firstError := fixture.service().RunFacets(parentContext, researchFacetSignedIntent())
 	progress := researchFacetRequireProgress(t, fixture.memoryStore)
-	record := researchFacetRecord(t, progress, models.ClaimFacetBestPractice)
+	record := researchFacetRecord(t, progress, researchmodels.ClaimFacetBestPractice)
 	fixture.core.answers = map[string]facetFakeAnswer{}
 	claims, secondError := fixture.runFacets()
 
 	researchFacetRequireCancelled(t, firstError)
 	switch record.Status {
-	case models.FacetStatusStaged:
-		output, err := fixture.progressRepositoryForChecks().FindFacetOutput(models.ClaimFacetBestPractice)
+	case researchmodels.FacetStatusStaged:
+		output, err := fixture.progressRepositoryForChecks().FindFacetOutput(researchmodels.ClaimFacetBestPractice)
 		if err != nil || output.RunID != record.RunID {
 			t.Errorf("a staged record needs its staged file with the same run id, got %v, %v", output, err)
 		}
-	case models.FacetStatusPending:
+	case researchmodels.FacetStatusPending:
 	default:
 		t.Errorf("expected best_practice staged or pending, got %q", record.Status)
 	}
@@ -824,25 +826,25 @@ func TestRunFacetsKeepsAFacetThatFinishedAsTheParentWasCancelled(t *testing.T) {
 // T13
 func TestRunFacetsStagedSaveFailureCancelsSiblings(t *testing.T) {
 	fixture := newResearchFacetTestFixture()
-	fixture.fileStore = facetWriteFailingStore{FileStore: fixture.memoryStore, failPath: researchFacetOutputPath(models.ClaimFacetLegal)}
+	fixture.fileStore = facetWriteFailingStore{FileStore: fixture.memoryStore, failPath: researchFacetOutputPath(researchmodels.ClaimFacetLegal)}
 	for _, facet := range researchFacetTestOrder() {
-		if facet != models.ClaimFacetLegal {
+		if facet != researchmodels.ClaimFacetLegal {
 			fixture.core.answers[facet] = facetFakeAnswer{waitForContextDone: true}
 		}
 	}
 
 	_, err := fixture.runFacets()
 
-	researchFacetRequireSaving(t, err, researchFacetOutputPath(models.ClaimFacetLegal))
+	researchFacetRequireSaving(t, err, researchFacetOutputPath(researchmodels.ClaimFacetLegal))
 	if !strings.HasPrefix(err.Error(), "could not save research/facet_outputs/legal.json: ") {
 		t.Errorf("unexpected message %q", err.Error())
 	}
 	progress := researchFacetRequireProgress(t, fixture.memoryStore)
 	for index, facet := range researchFacetTestOrder() {
-		if facet == models.ClaimFacetLegal {
+		if facet == researchmodels.ClaimFacetLegal {
 			continue
 		}
-		researchFacetRequireStatus(t, progress, facet, models.FacetStatusPending)
+		researchFacetRequireStatus(t, progress, facet, researchmodels.FacetStatusPending)
 		if fixture.core.calls[index] == 1 && !fixture.core.sawCancelledContext[index] {
 			t.Errorf("expected %s to be stopped by the shared cancel", facet)
 		}
@@ -856,23 +858,23 @@ func TestRunFacetsStagedSaveFailureCancelsSiblings(t *testing.T) {
 func TestRunFacetsPicksTheErrorInTheStatedOrder(t *testing.T) {
 	t.Run("a staged-save failure wins over a failed facet", func(t *testing.T) {
 		fixture := newResearchFacetTestFixture()
-		fixture.fileStore = facetWriteFailingStore{FileStore: fixture.memoryStore, failPath: researchFacetOutputPath(models.ClaimFacetLegal)}
-		fixture.core.answers[models.ClaimFacetPlatform] = facetFakeAnswer{stopReason: adapters.StopReasonMaxTurns}
-		for _, facet := range []string{models.ClaimFacetBestPractice, models.ClaimFacetFailureModes, models.ClaimFacetPriorArt, models.ClaimFacetBenchmarks} {
+		fixture.fileStore = facetWriteFailingStore{FileStore: fixture.memoryStore, failPath: researchFacetOutputPath(researchmodels.ClaimFacetLegal)}
+		fixture.core.answers[researchmodels.ClaimFacetPlatform] = facetFakeAnswer{stopReason: adapters.StopReasonMaxTurns}
+		for _, facet := range []string{researchmodels.ClaimFacetBestPractice, researchmodels.ClaimFacetFailureModes, researchmodels.ClaimFacetPriorArt, researchmodels.ClaimFacetBenchmarks} {
 			fixture.core.answers[facet] = facetFakeAnswer{waitForContextDone: true}
 		}
 
 		_, err := fixture.runFacets()
 
-		researchFacetRequireSaving(t, err, researchFacetOutputPath(models.ClaimFacetLegal))
+		researchFacetRequireSaving(t, err, researchFacetOutputPath(researchmodels.ClaimFacetLegal))
 	})
 
 	t.Run("a parent cancel wins over a failed facet", func(t *testing.T) {
 		fixture := newResearchFacetTestFixture()
 		parentContext, cancelParent := context.WithTimeout(context.Background(), 200*time.Millisecond)
 		defer cancelParent()
-		fixture.core.answers[models.ClaimFacetPlatform] = facetFakeAnswer{stopReason: adapters.StopReasonMaxTurns}
-		for _, facet := range []string{models.ClaimFacetBestPractice, models.ClaimFacetLegal, models.ClaimFacetFailureModes, models.ClaimFacetPriorArt, models.ClaimFacetBenchmarks} {
+		fixture.core.answers[researchmodels.ClaimFacetPlatform] = facetFakeAnswer{stopReason: adapters.StopReasonMaxTurns}
+		for _, facet := range []string{researchmodels.ClaimFacetBestPractice, researchmodels.ClaimFacetLegal, researchmodels.ClaimFacetFailureModes, researchmodels.ClaimFacetPriorArt, researchmodels.ClaimFacetBenchmarks} {
 			fixture.core.answers[facet] = facetFakeAnswer{waitForContextDone: true}
 		}
 
@@ -886,7 +888,7 @@ func TestRunFacetsPicksTheErrorInTheStatedOrder(t *testing.T) {
 		sinkError := sharederrors.NewErrSavingEvent(testutil.ErrDiskFull)
 		fixture.sink.failOnCall = 1
 		fixture.sink.failError = sinkError
-		fixture.core.answers[models.ClaimFacetPlatform] = facetFakeAnswer{stopReason: adapters.StopReasonMaxTurns, eventCount: 1}
+		fixture.core.answers[researchmodels.ClaimFacetPlatform] = facetFakeAnswer{stopReason: adapters.StopReasonMaxTurns, eventCount: 1}
 
 		_, err := fixture.runFacets()
 
@@ -903,7 +905,7 @@ func TestRunFacetsForwardsBufferedEventsInFacetOrder(t *testing.T) {
 		for _, facet := range researchFacetTestOrder() {
 			fixture.core.answers[facet] = facetFakeAnswer{structuredOutput: researchFacetValidOutput(facet, 1), eventCount: 3}
 		}
-		fixture.core.answers[models.ClaimFacetLegal] = facetFakeAnswer{structuredOutput: researchFacetValidOutput(models.ClaimFacetLegal, 1), eventCount: 2500}
+		fixture.core.answers[researchmodels.ClaimFacetLegal] = facetFakeAnswer{structuredOutput: researchFacetValidOutput(researchmodels.ClaimFacetLegal, 1), eventCount: 2500}
 
 		_, err := fixture.runFacets()
 
@@ -923,7 +925,7 @@ func TestRunFacetsForwardsBufferedEventsInFacetOrder(t *testing.T) {
 		}
 		for _, facet := range researchFacetTestOrder() {
 			expectedCount := 3
-			if facet == models.ClaimFacetLegal {
+			if facet == researchmodels.ClaimFacetLegal {
 				expectedCount = 2000
 			}
 			if eventsPerFacet[facet] != expectedCount {
@@ -952,7 +954,7 @@ func TestRunFacetsForwardsBufferedEventsInFacetOrder(t *testing.T) {
 			t.Fatalf("expected facets.json to exist while forwarding, got %v", fixture.sink.progressAtFailureReadIn)
 		}
 		for _, facet := range researchFacetTestOrder() {
-			researchFacetRequireStatus(t, fixture.sink.progressAtFailure, facet, models.FacetStatusStaged)
+			researchFacetRequireStatus(t, fixture.sink.progressAtFailure, facet, researchmodels.FacetStatusStaged)
 		}
 		if researchFacetFileExists(t, fixture.memoryStore, researchFacetClaimsPath) {
 			t.Error("expected no claims after a sink failure")
@@ -983,7 +985,7 @@ func researchFacetRequireDroppedWarning(t *testing.T, logBuffer *bytes.Buffer) {
 			continue
 		}
 		text := requireMarshalJSON(t, line)
-		if !strings.Contains(string(text), "500") || !strings.Contains(string(text), models.ClaimFacetLegal) {
+		if !strings.Contains(string(text), "500") || !strings.Contains(string(text), researchmodels.ClaimFacetLegal) {
 			t.Errorf("expected the warning to name legal and 500 dropped events, got %s", text)
 		}
 	}
@@ -1060,7 +1062,7 @@ func TestRunFacetsWrapsStorageFailures(t *testing.T) {
 			arrange: func(t *testing.T, fixture *researchFacetTestFixture) {
 				t.Helper()
 
-				researchFacetSeedClaims(t, fixture, []models.Claim{testutil.NewTestClaim("C1", models.ClaimFacetLegal, models.ClaimLevelMust)})
+				researchFacetSeedClaims(t, fixture, []researchmodels.Claim{testutil.NewTestClaim("C1", researchmodels.ClaimFacetLegal, researchmodels.ClaimLevelMust)})
 				fixture.fileStore = facetReadFailingStore{FileStore: fixture.memoryStore, failPath: researchFacetClaimsPath}
 			},
 			check: func(t *testing.T, fixture *researchFacetTestFixture, err error) {
@@ -1182,8 +1184,8 @@ func TestResetFacetsReturnsStorageFailures(t *testing.T) {
 	t.Run("a staged output cannot be deleted", func(t *testing.T) {
 		fixture := newResearchFacetTestFixture()
 		researchFacetSeedProgress(t, fixture.memoryStore, researchFacetPendingProgress())
-		researchFacetSeedOutput(t, fixture.memoryStore, models.ClaimFacetLegal, researchFacetOldRunIDLegal, 1)
-		fixture.fileStore = facetDeleteFailingStore{FileStore: fixture.memoryStore, failPath: researchFacetOutputPath(models.ClaimFacetLegal)}
+		researchFacetSeedOutput(t, fixture.memoryStore, researchmodels.ClaimFacetLegal, researchFacetOldRunIDLegal, 1)
+		fixture.fileStore = facetDeleteFailingStore{FileStore: fixture.memoryStore, failPath: researchFacetOutputPath(researchmodels.ClaimFacetLegal)}
 
 		err := fixture.service().ResetFacets()
 
@@ -1232,7 +1234,7 @@ func TestRunFacetsWithNoClaimsFromAnyFacetReturnsAnEmptyList(t *testing.T) {
 	progress := researchFacetRequireProgress(t, fixture.memoryStore)
 	for _, facet := range researchFacetTestOrder() {
 		record := researchFacetRecord(t, progress, facet)
-		if record.Status != models.FacetStatusAppended || record.ClaimCount != 0 {
+		if record.Status != researchmodels.FacetStatusAppended || record.ClaimCount != 0 {
 			t.Errorf("%s: expected appended with 0 claims, got %+v", facet, record)
 		}
 	}
@@ -1354,7 +1356,7 @@ func TestFacetRunKeepsTaskErrorsThatAreNotCancels(t *testing.T) {
 
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
-			run := &facetRun{facet: models.ClaimFacetLegal}
+			run := &facetRun{facet: researchmodels.ClaimFacetLegal}
 
 			run.recordTaskError(testCase.taskError)
 
@@ -1373,20 +1375,20 @@ func TestGuardAllFacetsStagedOrAppendedRefusesHalfAResearchRun(t *testing.T) {
 		legalStatus      string
 		expectedRejected bool
 	}{
-		{name: "all staged", legalStatus: models.FacetStatusStaged},
-		{name: "staged and appended", legalStatus: models.FacetStatusAppended},
-		{name: "one pending facet", legalStatus: models.FacetStatusPending, expectedRejected: true},
-		{name: "one running facet", legalStatus: models.FacetStatusRunning, expectedRejected: true},
-		{name: "one failed facet", legalStatus: models.FacetStatusFailed, expectedRejected: true},
+		{name: "all staged", legalStatus: researchmodels.FacetStatusStaged},
+		{name: "staged and appended", legalStatus: researchmodels.FacetStatusAppended},
+		{name: "one pending facet", legalStatus: researchmodels.FacetStatusPending, expectedRejected: true},
+		{name: "one running facet", legalStatus: researchmodels.FacetStatusRunning, expectedRejected: true},
+		{name: "one failed facet", legalStatus: researchmodels.FacetStatusFailed, expectedRejected: true},
 	}
 
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
 			progress := researchFacetPendingProgress()
 			for _, facet := range researchFacetTestOrder() {
-				researchFacetSetRecord(progress, models.FacetRecord{Facet: facet, Status: models.FacetStatusStaged})
+				researchFacetSetRecord(progress, researchmodels.FacetRecord{Facet: facet, Status: researchmodels.FacetStatusStaged})
 			}
-			researchFacetSetRecord(progress, models.FacetRecord{Facet: models.ClaimFacetLegal, Status: testCase.legalStatus})
+			researchFacetSetRecord(progress, researchmodels.FacetRecord{Facet: researchmodels.ClaimFacetLegal, Status: testCase.legalStatus})
 
 			err := guardAllFacetsStagedOrAppended(progress)
 

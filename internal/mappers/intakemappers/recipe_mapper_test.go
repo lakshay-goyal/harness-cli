@@ -6,16 +6,16 @@ import (
 	"strings"
 	"testing"
 
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/intakemodels"
 )
 
 // T24 (R06, R07, E14): list and detail DTOs equal the model values, and nil slices become empty lists in JSON.
 func TestRecipeMappersCopyEveryField(t *testing.T) {
-	summaries := []models.RecipeSummary{{ID: "social/demo", Version: "v1.0.0", Title: "Demo", Description: "D", Keywords: []string{"demo"}}}
-	recipe := &models.Recipe{
+	summaries := []intakemodels.RecipeSummary{{ID: "social/demo", Version: "v1.0.0", Title: "Demo", Description: "D", Keywords: []string{"demo"}}}
+	recipe := &intakemodels.Recipe{
 		SchemaVersion: 1, ID: "social/demo", Version: "v1.0.0", Title: "Demo", Description: "D",
 		Keywords:    []string{"demo"},
-		Slots:       []models.RecipeSlot{{ID: "first", Question: "Q?", Options: []string{"a"}, Default: "a", Leverage: 50, Required: true, IntentField: "autonomy"}},
+		Slots:       []intakemodels.RecipeSlot{{ID: "first", Question: "Q?", Options: []string{"a"}, Default: "a", Leverage: 50, Required: true, IntentField: "autonomy"}},
 		Checklist:   []string{"check"},
 		KnownLimits: []string{"limit"},
 		Body:        "# Demo\n",
@@ -42,7 +42,7 @@ func TestRecipeMappersCopyEveryField(t *testing.T) {
 	if listError != nil {
 		t.Fatalf("could not encode the list: %v", listError)
 	}
-	emptyDetailText, detailError := json.Marshal(ToRecipeDetailDTO(&models.Recipe{Slots: []models.RecipeSlot{{ID: "s"}}}))
+	emptyDetailText, detailError := json.Marshal(ToRecipeDetailDTO(&intakemodels.Recipe{Slots: []intakemodels.RecipeSlot{{ID: "s"}}}))
 	if detailError != nil {
 		t.Fatalf("could not encode the detail: %v", detailError)
 	}

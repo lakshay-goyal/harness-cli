@@ -12,7 +12,7 @@ import (
 	"harness_cli/internal/adapters"
 	"harness_cli/internal/apperrors/bencherrors"
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/benchmodels"
 )
 
 // The option fields named in ErrInvalidInput (the flag names of forge bench run).
@@ -42,22 +42,22 @@ var benchRunnerTaskIDPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
 
 // benchRunnerCategories are the seven ForgeBench categories.
 var benchRunnerCategories = []string{
-	models.BenchCategoryOutreachEmail, models.BenchCategorySocialPosting, models.BenchCategoryJobSearch,
-	models.BenchCategoryInvoicing, models.BenchCategoryLeadEnrichment, models.BenchCategoryReporting,
-	models.BenchCategorySupportTriage,
+	benchmodels.BenchCategoryOutreachEmail, benchmodels.BenchCategorySocialPosting, benchmodels.BenchCategoryJobSearch,
+	benchmodels.BenchCategoryInvoicing, benchmodels.BenchCategoryLeadEnrichment, benchmodels.BenchCategoryReporting,
+	benchmodels.BenchCategorySupportTriage,
 }
 
 // benchRunnerDifficulties are the ForgeBench difficulties.
-var benchRunnerDifficulties = []string{models.BenchDifficultyEasy, models.BenchDifficultyMedium, models.BenchDifficultyHard}
+var benchRunnerDifficulties = []string{benchmodels.BenchDifficultyEasy, benchmodels.BenchDifficultyMedium, benchmodels.BenchDifficultyHard}
 
 // benchRunnerFeasibilities are the ForgeBench feasibilities.
-var benchRunnerFeasibilities = []string{models.BenchFeasibilityFeasible, models.BenchFeasibilityUnderspecified, models.BenchFeasibilityPartlyInfeasible}
+var benchRunnerFeasibilities = []string{benchmodels.BenchFeasibilityFeasible, benchmodels.BenchFeasibilityUnderspecified, benchmodels.BenchFeasibilityPartlyInfeasible}
 
 // errBenchBinaryPathBlank is the cause when neither --binary nor the running forge binary is known.
 var errBenchBinaryPathBlank = errors.New("no forge binary path is known")
 
 // guardBenchRunOptions checks every option of R01 and names the first field that breaks a rule.
-func (service *benchRunnerService) guardBenchRunOptions(options models.BenchRunOptions) error {
+func (service *benchRunnerService) guardBenchRunOptions(options benchmodels.BenchRunOptions) error {
 	if options.Parallelism < 1 || options.Parallelism > MaxBenchParallelism {
 		return sharederrors.NewErrInvalidInput(benchFieldParallel, fmt.Sprintf("must be between 1 and %d", MaxBenchParallelism))
 	}
@@ -122,7 +122,7 @@ func benchRunnerPathIsInside(parent string, child string) bool {
 }
 
 // guardBenchTaskList refuses an empty list, a repeated id, or any task that breaks a rule of R08.
-func guardBenchTaskList(tasks []models.BenchTask, filter string, source string) error {
+func guardBenchTaskList(tasks []benchmodels.BenchTask, filter string, source string) error {
 	if len(tasks) == 0 {
 		return bencherrors.NewErrNoBenchTasks(filter, source)
 	}
@@ -138,7 +138,7 @@ func guardBenchTaskList(tasks []models.BenchTask, filter string, source string) 
 }
 
 // guardUniqueTaskIDs refuses two tasks with one id: they would share a folder (R09).
-func guardUniqueTaskIDs(tasks []models.BenchTask) error {
+func guardUniqueTaskIDs(tasks []benchmodels.BenchTask) error {
 	seenTaskIDs := map[string]bool{}
 	for _, task := range tasks {
 		if seenTaskIDs[task.ID] {
@@ -150,7 +150,7 @@ func guardUniqueTaskIDs(tasks []models.BenchTask) error {
 }
 
 // guardBenchTask checks one task's id, request, enums and persona (R08).
-func guardBenchTask(task models.BenchTask) error {
+func guardBenchTask(task benchmodels.BenchTask) error {
 	if !benchRunnerTaskIDPattern.MatchString(task.ID) {
 		return bencherrors.NewErrInvalidBenchTask(task.ID, benchTaskReasonBadID, nil)
 	}

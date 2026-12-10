@@ -13,7 +13,9 @@ import (
 	"harness_cli/internal/adapters"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/cron"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/models/intakemodels"
+	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/services/lintrules"
 )
 
@@ -28,11 +30,11 @@ type CostService interface {
 	// PriceUsage returns the USD cost of the tokens in one usage.
 	PriceUsage(usage adapters.Usage) (float64, error)
 	// ProjectMonthlyCost returns the expected monthly run cost of a spec.
-	ProjectMonthlyCost(spec *models.WorkflowSpec, intent *models.IntentContract) (models.CostProjection, error)
+	ProjectMonthlyCost(spec *designmodels.WorkflowSpec, intent *intakemodels.IntentContract) (sharedmodels.CostProjection, error)
 }
 
 type costService struct {
-	priceTable models.PriceTable
+	priceTable sharedmodels.PriceTable
 	clock      func() time.Time
 }
 
@@ -68,16 +70,16 @@ func (service *costService) PriceUsage(usage adapters.Usage) (float64, error) {
 }
 
 // ProjectMonthlyCost works out the expected monthly run cost of a spec from its trigger schedule and its nodes.
-func (service *costService) ProjectMonthlyCost(spec *models.WorkflowSpec, intent *models.IntentContract) (models.CostProjection, error) {
+func (service *costService) ProjectMonthlyCost(spec *designmodels.WorkflowSpec, intent *intakemodels.IntentContract) (sharedmodels.CostProjection, error) {
 	// 1. Check the spec and the intent can be projected at all.
 	if err := guardProjectionInputs(spec, intent); err != nil {
-		return models.CostProjection{}, err
+		return sharedmodels.CostProjection{}, err
 	}
 	// 2. Count the runs in the next 720 hours.
 	now := service.clock()
 	runsPerMonth, zoneName, location, err := service.countRunsPerMonth(spec, intent, now)
 	if err != nil {
-		return models.CostProjection{}, err
+		return sharedmodels.CostProjection{}, err
 	}
 	// 3. Start the assumptions list with the facts that are always true.
 	assumptions := service.startAssumptions(spec, now, zoneName, location, runsPerMonth)
@@ -85,12 +87,12 @@ func (service *costService) ProjectMonthlyCost(spec *models.WorkflowSpec, intent
 	perNode := map[string]float64{}
 	totalUSD := 0.0
 	for index, node := range spec.Nodes {
-		if node.Kind != models.NodeKindLLM && node.Kind != models.NodeKindAgent {
+		if node.Kind != designmodels.NodeKindLLM && node.Kind != designmodels.NodeKindAgent {
 			continue
 		}
 		nodeUSD, nodeAssumptions, err := service.priceNodeForMonth(node, index, runsPerMonth)
 		if err != nil {
-			return models.CostProjection{}, err
+			return sharedmodels.CostProjection{}, err
 		}
 		perNode[perNodeKey(node, index)] += nodeUSD
 		totalUSD += nodeUSD
@@ -103,7 +105,7 @@ func (service *costService) ProjectMonthlyCost(spec *models.WorkflowSpec, intent
 	if isStale {
 		assumptions = append(assumptions, staleAssumption(service.priceTable))
 	}
-	return models.CostProjection{
+	return sharedmodels.CostProjection{
 		RunsPerMonth:     runsPerMonth,
 		LLMUSDPerMonth:   totalUSD,
 		APIUSDPerMonth:   0,
@@ -116,21 +118,21 @@ func (service *costService) ProjectMonthlyCost(spec *models.WorkflowSpec, intent
 }
 
 // decodePriceTable reads the JSON strictly: no unknown field and nothing after the value.
-func decodePriceTable(pricingJSON []byte) (models.PriceTable, error) {
-	var priceTable models.PriceTable
+func decodePriceTable(pricingJSON []byte) (sharedmodels.PriceTable, error) {
+	var priceTable sharedmodels.PriceTable
 	decoder := json.NewDecoder(bytes.NewReader(pricingJSON))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&priceTable); err != nil {
-		return models.PriceTable{}, sharederrors.NewErrPricingTableInvalid("cannot decode: "+err.Error(), err)
+		return sharedmodels.PriceTable{}, sharederrors.NewErrPricingTableInvalid("cannot decode: "+err.Error(), err)
 	}
 	if err := decoder.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
-		return models.PriceTable{}, sharederrors.NewErrPricingTableInvalid("cannot decode: there is more than one JSON value", nil)
+		return sharedmodels.PriceTable{}, sharederrors.NewErrPricingTableInvalid("cannot decode: there is more than one JSON value", nil)
 	}
 	return priceTable, nil
 }
 
 // findModelPrice looks for a model by exact id first, then by exact alias.
-func findModelPrice(priceTable models.PriceTable, model string) (models.ModelPrice, bool) {
+func findModelPrice(priceTable sharedmodels.PriceTable, model string) (sharedmodels.ModelPrice, bool) {
 	for _, modelPrice := range priceTable.Models {
 		if modelPrice.Model == model {
 			return modelPrice, true
@@ -138,18 +140,18 @@ func findModelPrice(priceTable models.PriceTable, model string) (models.ModelPri
 	}
 	targetModel, isAlias := priceTable.Aliases[model]
 	if !isAlias {
-		return models.ModelPrice{}, false
+		return sharedmodels.ModelPrice{}, false
 	}
 	for _, modelPrice := range priceTable.Models {
 		if modelPrice.Model == targetModel {
 			return modelPrice, true
 		}
 	}
-	return models.ModelPrice{}, false
+	return sharedmodels.ModelPrice{}, false
 }
 
 // knownPriceNames lists every model id and alias, sorted.
-func knownPriceNames(priceTable models.PriceTable) []string {
+func knownPriceNames(priceTable sharedmodels.PriceTable) []string {
 	names := []string{}
 	for _, modelPrice := range priceTable.Models {
 		names = append(names, modelPrice.Model)
@@ -162,7 +164,7 @@ func knownPriceNames(priceTable models.PriceTable) []string {
 }
 
 // priceTokens returns the USD cost of the four token classes at the model's prices.
-func priceTokens(price models.ModelPrice, input, output, cacheRead, cacheWrite int) float64 {
+func priceTokens(price sharedmodels.ModelPrice, input, output, cacheRead, cacheWrite int) float64 {
 	totalUSD := float64(input)*price.InputPerMillionUSD +
 		float64(output)*price.OutputPerMillionUSD +
 		float64(cacheRead)*price.CacheReadPerMillionUSD +
@@ -171,7 +173,7 @@ func priceTokens(price models.ModelPrice, input, output, cacheRead, cacheWrite i
 }
 
 // pricesAreStale reports whether now is later than prices_as_of plus the re-check period.
-func pricesAreStale(priceTable models.PriceTable, now time.Time) bool {
+func pricesAreStale(priceTable sharedmodels.PriceTable, now time.Time) bool {
 	pricesAsOf, err := time.Parse(costPriceDateLayout, priceTable.PricesAsOf)
 	if err != nil {
 		return true // the table was checked at construction; an unreadable date is never trusted
@@ -180,13 +182,13 @@ func pricesAreStale(priceTable models.PriceTable, now time.Time) bool {
 }
 
 // staleAssumption is the assumption text that tells the user to re-check old prices.
-func staleAssumption(priceTable models.PriceTable) string {
+func staleAssumption(priceTable sharedmodels.PriceTable) string {
 	return fmt.Sprintf("prices are older than %d days; re-check them at %s", priceTable.RecheckAfterDays, priceTable.Source)
 }
 
 // countRunsPerMonth counts the schedule's fire times from now to now + 720 hours.
 // It returns the count, the name of the zone and the loaded zone, so nobody loads it twice.
-func (service *costService) countRunsPerMonth(spec *models.WorkflowSpec, intent *models.IntentContract, now time.Time) (int, string, *time.Location, error) {
+func (service *costService) countRunsPerMonth(spec *designmodels.WorkflowSpec, intent *intakemodels.IntentContract, now time.Time) (int, string, *time.Location, error) {
 	expression, err := scheduleExpression(spec.Trigger)
 	if err != nil {
 		return 0, "", nil, err
@@ -211,7 +213,7 @@ func (service *costService) countRunsPerMonth(spec *models.WorkflowSpec, intent 
 }
 
 // scheduleExpression returns the trigger's cron text, else its every text.
-func scheduleExpression(trigger models.SpecTrigger) (string, error) {
+func scheduleExpression(trigger designmodels.SpecTrigger) (string, error) {
 	if strings.TrimSpace(trigger.Cron) != "" {
 		return trigger.Cron, nil
 	}
@@ -223,23 +225,23 @@ func scheduleExpression(trigger models.SpecTrigger) (string, error) {
 }
 
 // startAssumptions writes assumptions 1 to 4: the window, the prices and the token estimates used.
-func (service *costService) startAssumptions(spec *models.WorkflowSpec, now time.Time, zoneName string, location *time.Location, runsPerMonth int) []string {
+func (service *costService) startAssumptions(spec *designmodels.WorkflowSpec, now time.Time, zoneName string, location *time.Location, runsPerMonth int) []string {
 	assumptions := []string{
 		fmt.Sprintf("runs counted over the 720 hours from %s in %s: %d runs", now.In(location).Format(time.RFC3339), zoneName, runsPerMonth),
 		fmt.Sprintf("prices are list prices as of %s from %s", service.priceTable.PricesAsOf, service.priceTable.Source),
 	}
 	estimates := service.priceTable.Estimates
-	if costHasNodeOfKind(spec, models.NodeKindLLM) {
+	if costHasNodeOfKind(spec, designmodels.NodeKindLLM) {
 		assumptions = append(assumptions, fmt.Sprintf("each llm call is estimated at %d input and %d output tokens", estimates.LLMCall.InputTokens, estimates.LLMCall.OutputTokens))
 	}
-	if costHasNodeOfKind(spec, models.NodeKindAgent) {
+	if costHasNodeOfKind(spec, designmodels.NodeKindAgent) {
 		assumptions = append(assumptions, fmt.Sprintf("each agent step is estimated at %d input and %d output tokens", estimates.AgentStep.InputTokens, estimates.AgentStep.OutputTokens))
 	}
 	return assumptions
 }
 
 // costHasNodeOfKind reports whether the spec has a node of exactly this kind.
-func costHasNodeOfKind(spec *models.WorkflowSpec, kind string) bool {
+func costHasNodeOfKind(spec *designmodels.WorkflowSpec, kind string) bool {
 	for _, node := range spec.Nodes {
 		if node.Kind == kind {
 			return true
@@ -249,10 +251,10 @@ func costHasNodeOfKind(spec *models.WorkflowSpec, kind string) bool {
 }
 
 // mapNodeAssumptions writes one assumption per map node, in node order.
-func mapNodeAssumptions(spec *models.WorkflowSpec) []string {
+func mapNodeAssumptions(spec *designmodels.WorkflowSpec) []string {
 	assumptions := []string{}
 	for index, node := range spec.Nodes {
-		if node.Kind != models.NodeKindMap {
+		if node.Kind != designmodels.NodeKindMap {
 			continue
 		}
 		name := lintrules.DisplayName(perNodeKey(node, index))
@@ -262,7 +264,7 @@ func mapNodeAssumptions(spec *models.WorkflowSpec) []string {
 }
 
 // priceNodeForMonth returns what one llm or agent node costs in a month, and the assumptions it needed.
-func (service *costService) priceNodeForMonth(node models.SpecNode, index int, runsPerMonth int) (float64, []string, error) {
+func (service *costService) priceNodeForMonth(node designmodels.SpecNode, index int, runsPerMonth int) (float64, []string, error) {
 	nodeKey := perNodeKey(node, index)
 	nodeName := lintrules.DisplayName(nodeKey)
 	assumptions := []string{}
@@ -277,7 +279,7 @@ func (service *costService) priceNodeForMonth(node models.SpecNode, index int, r
 		return 0, nil, sharederrors.NewErrUnknownModelPrice(model, nodeKey, knownPriceNames(service.priceTable))
 	}
 
-	if node.Kind == models.NodeKindLLM {
+	if node.Kind == designmodels.NodeKindLLM {
 		estimate := service.priceTable.Estimates.LLMCall
 		costPerRun := priceTokens(modelPrice, estimate.InputTokens, estimate.OutputTokens, 0, 0)
 		return float64(runsPerMonth) * costPerRun, assumptions, nil
@@ -294,7 +296,7 @@ func (service *costService) priceNodeForMonth(node models.SpecNode, index int, r
 }
 
 // perNodeKey is the node's id, or "nodes[i]" when the id is blank.
-func perNodeKey(node models.SpecNode, index int) string {
+func perNodeKey(node designmodels.SpecNode, index int) string {
 	if strings.TrimSpace(node.ID) == "" {
 		return fmt.Sprintf("nodes[%d]", index)
 	}

@@ -13,7 +13,9 @@ import (
 	"harness_cli/internal/apperrors/bencherrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/apperrors/verifyerrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/benchmodels"
+	"harness_cli/internal/models/sharedmodels"
+	"harness_cli/internal/models/verifymodels"
 	"harness_cli/internal/repositories/researchrepositories"
 	"harness_cli/internal/requests"
 	"harness_cli/internal/services/pipeline"
@@ -61,24 +63,24 @@ func ablationRequireNotAvailable(t *testing.T, err error, expectedAblation strin
 // T01 (S75 R01, D01, D15, §4.1, §4.3): the closed list is exactly no-research then l1-only, with their
 // descriptions; FindAblation, AblationNameList and CheckAblationName match names exactly.
 func TestAblationsListIsClosedAndOrdered(t *testing.T) {
-	expectedAblations := []models.Ablation{
+	expectedAblations := []benchmodels.Ablation{
 		{Name: "no-research", Description: "no research facets or claims; research passes with zero gaps, recorded as ablated"},
 		{Name: "l1-only", Description: "verify runs layers L0 and L1 only; the verify gate decides on L0 and L1, recorded as ablated"},
 	}
 
-	actualAblations := models.Ablations
+	actualAblations := benchmodels.Ablations
 
 	if !reflect.DeepEqual(actualAblations, expectedAblations) {
 		t.Fatalf("expected ablations %+v, got %+v", expectedAblations, actualAblations)
 	}
-	if models.AblationNoResearch != "no-research" || models.AblationL1Only != "l1-only" || models.AblationMixed != "mixed" {
-		t.Errorf("unexpected ablation name constants %q %q %q", models.AblationNoResearch, models.AblationL1Only, models.AblationMixed)
+	if benchmodels.AblationNoResearch != "no-research" || benchmodels.AblationL1Only != "l1-only" || benchmodels.AblationMixed != "mixed" {
+		t.Errorf("unexpected ablation name constants %q %q %q", benchmodels.AblationNoResearch, benchmodels.AblationL1Only, benchmodels.AblationMixed)
 	}
-	if models.ABCandidateLabelPrefix != "ab-candidate-" || models.AuditKindAblationApplied != "ablation_applied" || models.AblationNotePrefix != "ablated (" {
-		t.Errorf("unexpected label, audit kind or note prefix: %q %q %q", models.ABCandidateLabelPrefix, models.AuditKindAblationApplied, models.AblationNotePrefix)
+	if benchmodels.ABCandidateLabelPrefix != "ab-candidate-" || benchmodels.AuditKindAblationApplied != "ablation_applied" || benchmodels.AblationNotePrefix != "ablated (" {
+		t.Errorf("unexpected label, audit kind or note prefix: %q %q %q", benchmodels.ABCandidateLabelPrefix, benchmodels.AuditKindAblationApplied, benchmodels.AblationNotePrefix)
 	}
-	if models.VerifiedBasisFullLadder != "full_ladder" || models.VerifiedBasisAblatedMandatory != "ablated_mandatory_layers" {
-		t.Errorf("unexpected verified basis constants %q %q", models.VerifiedBasisFullLadder, models.VerifiedBasisAblatedMandatory)
+	if benchmodels.VerifiedBasisFullLadder != "full_ladder" || benchmodels.VerifiedBasisAblatedMandatory != "ablated_mandatory_layers" {
+		t.Errorf("unexpected verified basis constants %q %q", benchmodels.VerifiedBasisFullLadder, benchmodels.VerifiedBasisAblatedMandatory)
 	}
 	if shared.AblationNameList() != "no-research, l1-only" {
 		t.Errorf("expected the name list %q, got %q", "no-research, l1-only", shared.AblationNameList())
@@ -326,7 +328,7 @@ func TestL1OnlyFixLoopPassDecidesTheGateOnMandatoryLayers(t *testing.T) {
 	t.Run("pass on L0 and L1", func(t *testing.T) {
 		log := &ablationCallLog{}
 		phaseService := newAblationRecordingPhaseService(log, nil)
-		report := ablationPassedReport(models.VerdictPass, "L0", "L1")
+		report := ablationPassedReport(verifymodels.VerdictPass, "L0", "L1")
 		inner := &ablationFakeFixLoopService{log: log, report: report}
 		logger, logOutput := ablationTestLogger()
 		var fixLoop verify.FixLoopService = &l1OnlyFixLoopService{inner: inner, phaseService: phaseService, logger: logger}
@@ -345,12 +347,12 @@ func TestL1OnlyFixLoopPassDecidesTheGateOnMandatoryLayers(t *testing.T) {
 		if len(inner.verifyRequests) != 1 || !reflect.DeepEqual(inner.verifyRequests[0], expectedRequest) {
 			t.Errorf("expected the wrapped request %+v, got %+v", expectedRequest, inner.verifyRequests)
 		}
-		expectedAudit := models.AuditEntry{Kind: "ablation_applied", Subject: "verify", Detail: ablationTestVerifyAuditDetail, By: "forge"}
+		expectedAudit := sharedmodels.AuditEntry{Kind: "ablation_applied", Subject: "verify", Detail: ablationTestVerifyAuditDetail, By: "forge"}
 		if len(phaseService.audits) != 1 || phaseService.audits[0].Kind != expectedAudit.Kind || phaseService.audits[0].Subject != expectedAudit.Subject ||
 			phaseService.audits[0].Detail != expectedAudit.Detail || phaseService.audits[0].By != expectedAudit.By {
 			t.Errorf("expected audit %+v, got %+v", expectedAudit, phaseService.audits)
 		}
-		expectedGate := models.GateRecord{Gate: models.GateVerifyThresholds, Decision: models.GateDecisionApproved, DecidedBy: models.GateDeciderVerifier,
+		expectedGate := sharedmodels.GateRecord{Gate: sharedmodels.GateVerifyThresholds, Decision: sharedmodels.GateDecisionApproved, DecidedBy: sharedmodels.GateDeciderVerifier,
 			Note: "ablated (l1-only): verdict pass on mandatory layers L0, L1; L2, L3, L4 skipped (ablation)"}
 		if len(phaseService.gates) != 1 || phaseService.gates[0].Gate != expectedGate.Gate || phaseService.gates[0].Decision != expectedGate.Decision ||
 			phaseService.gates[0].DecidedBy != expectedGate.DecidedBy || phaseService.gates[0].Note != expectedGate.Note {
@@ -362,7 +364,7 @@ func TestL1OnlyFixLoopPassDecidesTheGateOnMandatoryLayers(t *testing.T) {
 	t.Run("pass_with_warnings on the fast path names only L0 (E17)", func(t *testing.T) {
 		log := &ablationCallLog{}
 		phaseService := newAblationRecordingPhaseService(log, nil)
-		inner := &ablationFakeFixLoopService{log: log, report: ablationPassedReport(models.VerdictPassWithWarnings, "L0")}
+		inner := &ablationFakeFixLoopService{log: log, report: ablationPassedReport(verifymodels.VerdictPassWithWarnings, "L0")}
 		var fixLoop verify.FixLoopService = &l1OnlyFixLoopService{inner: inner, phaseService: phaseService, logger: testutil.DiscardLogger()}
 
 		_, _, err := fixLoop.VerifyUntilGreen(context.Background(), requests.VerifyRequest{TopLayer: "L4"})
@@ -396,7 +398,7 @@ func TestL1OnlyFixLoopPassDecidesTheGateOnMandatoryLayers(t *testing.T) {
 			log := &ablationCallLog{}
 			phaseService := newAblationRecordingPhaseService(log, nil)
 			phaseService.failing[testCase.failingMethod] = testutil.ErrDiskFull
-			report := ablationPassedReport(models.VerdictPass, "L0", "L1")
+			report := ablationPassedReport(verifymodels.VerdictPass, "L0", "L1")
 			inner := &ablationFakeFixLoopService{log: log, report: report}
 			logger, logOutput := ablationTestLogger()
 			var fixLoop verify.FixLoopService = &l1OnlyFixLoopService{inner: inner, phaseService: phaseService, logger: logger}
@@ -424,33 +426,33 @@ func TestL1OnlyFixLoopFailureBlocksVerify(t *testing.T) {
 	exhaustedError := verifyerrors.NewErrFixBudgetExhausted(".forge/reports/blocked.json", "tries_exhausted", "publish", "L1", "status 200", 3)
 	notFoundError := verifyerrors.NewErrVerifyInputMissing("intent.yaml")
 	saveError := sharederrors.NewErrSavingProject(testutil.ErrDiskFull)
-	blockedReport := &models.BlockedReport{SchemaVersion: 1, StopReason: "tries_exhausted", Layer: "L1"}
+	blockedReport := &verifymodels.BlockedReport{SchemaVersion: 1, StopReason: "tries_exhausted", Layer: "L1"}
 	testCases := []struct {
 		name                string
-		report              *models.VerifyReport
-		blocked             *models.BlockedReport
+		report              *verifymodels.VerifyReport
+		blocked             *verifymodels.BlockedReport
 		innerError          error
 		blockPhaseError     error
 		expectedBlockReason string // "" = BlockPhase not called; "*" = called with any reason ending in the suffix
 		expectedAudit       bool
 	}{
-		{name: "fail after the fix loop (E15)", report: ablationPassedReport(models.VerdictFail, "L0", "L1"), blocked: blockedReport, innerError: exhaustedError,
+		{name: "fail after the fix loop (E15)", report: ablationPassedReport(verifymodels.VerdictFail, "L0", "L1"), blocked: blockedReport, innerError: exhaustedError,
 			expectedBlockReason: "fail" + ablationTestBlockSuffix, expectedAudit: true},
-		{name: "blocked verdict without an error", report: ablationPassedReport(models.VerdictBlocked, "L0", "L1"),
+		{name: "blocked verdict without an error", report: ablationPassedReport(verifymodels.VerdictBlocked, "L0", "L1"),
 			expectedBlockReason: "blocked" + ablationTestBlockSuffix, expectedAudit: true},
-		{name: "error verdict without an error", report: ablationPassedReport(models.VerdictError, "L0", "L1"),
+		{name: "error verdict without an error", report: ablationPassedReport(verifymodels.VerdictError, "L0", "L1"),
 			expectedBlockReason: "error" + ablationTestBlockSuffix, expectedAudit: true},
 		{name: "no report and exit 3 (E26)", innerError: notFoundError,
 			expectedBlockReason: "verify_input_missing" + ablationTestBlockSuffix, expectedAudit: false},
-		{name: "pass report but the save failed (E26)", report: ablationPassedReport(models.VerdictPass, "L0", "L1"), innerError: saveError,
+		{name: "pass report but the save failed (E26)", report: ablationPassedReport(verifymodels.VerdictPass, "L0", "L1"), innerError: saveError,
 			expectedBlockReason: "pass" + ablationTestBlockSuffix, expectedAudit: true},
-		{name: "BlockPhase fails and is only logged", report: ablationPassedReport(models.VerdictFail, "L0", "L1"), blocked: blockedReport, innerError: exhaustedError,
+		{name: "BlockPhase fails and is only logged", report: ablationPassedReport(verifymodels.VerdictFail, "L0", "L1"), blocked: blockedReport, innerError: exhaustedError,
 			blockPhaseError: testutil.ErrDiskFull, expectedBlockReason: "fail" + ablationTestBlockSuffix, expectedAudit: true},
 		{name: "no report and no error never panics (finder E36)",
 			expectedBlockReason: "*", expectedAudit: false},
 		{name: "context cancelled (E16)", innerError: context.Canceled},
 		{name: "deadline exceeded", innerError: context.DeadlineExceeded},
-		{name: "exit 10 error", report: ablationPassedReport(models.VerdictFail, "L0"), innerError: verifyerrors.NewErrVerificationCancelled(errors.New("stopped"))},
+		{name: "exit 10 error", report: ablationPassedReport(verifymodels.VerdictFail, "L0"), innerError: verifyerrors.NewErrVerificationCancelled(errors.New("stopped"))},
 		{name: "wrapped cancellation (finder E36)", innerError: fmt.Errorf("verify stopped: %w", context.Canceled)},
 	}
 
@@ -504,7 +506,7 @@ func TestL1OnlyFixLoopReturnsStartPhaseErrorsUnchanged(t *testing.T) {
 	phaseService := newAblationRecordingPhaseService(log, nil)
 	startError := sharederrors.NewErrPhaseOutOfOrder("verify", "build", "pending")
 	phaseService.failing["StartPhase"] = startError
-	inner := &ablationFakeFixLoopService{log: log, report: ablationPassedReport(models.VerdictPass, "L0", "L1")}
+	inner := &ablationFakeFixLoopService{log: log, report: ablationPassedReport(verifymodels.VerdictPass, "L0", "L1")}
 	logger, logOutput := ablationTestLogger()
 	var fixLoop verify.FixLoopService = &l1OnlyFixLoopService{inner: inner, phaseService: phaseService, logger: logger}
 
@@ -596,7 +598,7 @@ func TestAblatedPipelineDependenciesReplacesOnlyNamedServices(t *testing.T) {
 	}
 
 	t.Run("no-research", func(t *testing.T) {
-		ablated, err := AblatedPipelineDependencies(dependencies, models.AblationNoResearch, noResearch)
+		ablated, err := AblatedPipelineDependencies(dependencies, benchmodels.AblationNoResearch, noResearch)
 
 		if err != nil {
 			t.Fatalf("expected no error, got %v", err)
@@ -622,7 +624,7 @@ func TestAblatedPipelineDependenciesReplacesOnlyNamedServices(t *testing.T) {
 	})
 
 	t.Run("l1-only", func(t *testing.T) {
-		ablated, err := AblatedPipelineDependencies(dependencies, models.AblationL1Only, NoResearchServices{})
+		ablated, err := AblatedPipelineDependencies(dependencies, benchmodels.AblationL1Only, NoResearchServices{})
 
 		if err != nil {
 			t.Fatalf("expected no error, got %v", err)
@@ -663,9 +665,9 @@ func TestAblatedPipelineDependenciesReplacesOnlyNamedServices(t *testing.T) {
 			incomplete := noResearch
 			testCase.change(&incomplete)
 
-			_, err := AblatedPipelineDependencies(dependencies, models.AblationNoResearch, incomplete)
+			_, err := AblatedPipelineDependencies(dependencies, benchmodels.AblationNoResearch, incomplete)
 
-			ablationRequireNotAvailable(t, err, models.AblationNoResearch, testCase.expectedMissing)
+			ablationRequireNotAvailable(t, err, benchmodels.AblationNoResearch, testCase.expectedMissing)
 		})
 	}
 }
@@ -685,10 +687,10 @@ func TestNewAblatedPipelineServicesBuildsOnePipelinePerAblation(t *testing.T) {
 		if err != nil {
 			t.Fatalf("expected no error, got %v", err)
 		}
-		if len(pipelines) != 2 || pipelines[models.AblationNoResearch] == nil || pipelines[models.AblationL1Only] == nil {
+		if len(pipelines) != 2 || pipelines[benchmodels.AblationNoResearch] == nil || pipelines[benchmodels.AblationL1Only] == nil {
 			t.Fatalf("expected one pipeline per ablation, got %v", pipelines)
 		}
-		_, runError := pipelines[models.AblationNoResearch].RunPipeline(context.Background(), pipelineNewRequest(models.PhaseResearch), fixture.prompter, fixture.sink)
+		_, runError := pipelines[benchmodels.AblationNoResearch].RunPipeline(context.Background(), pipelineNewRequest(sharedmodels.PhaseResearch), fixture.prompter, fixture.sink)
 		if runError != nil {
 			t.Fatalf("expected the no-research run to pass research, got %v", runError)
 		}
@@ -710,7 +712,7 @@ func TestNewAblatedPipelineServicesBuildsOnePipelinePerAblation(t *testing.T) {
 			t.Fatalf("expected no error, got %v", err)
 		}
 
-		_, _ = pipelines[models.AblationL1Only].RunPipeline(context.Background(), pipelineNewRequest(""), fixture.prompter, fixture.sink)
+		_, _ = pipelines[benchmodels.AblationL1Only].RunPipeline(context.Background(), pipelineNewRequest(""), fixture.prompter, fixture.sink)
 
 		if len(fixture.fixLoopService.requests) != 1 || fixture.fixLoopService.requests[0].TopLayer != "L1" {
 			t.Fatalf("expected one verify request capped at L1, got %+v", fixture.fixLoopService.requests)
@@ -738,21 +740,21 @@ func TestNewAblatedPipelineServicesBuildsOnePipelinePerAblation(t *testing.T) {
 		if pipelines != nil {
 			t.Errorf("expected a nil map, got %v", pipelines)
 		}
-		ablationRequireNotAvailable(t, err, models.AblationNoResearch, "design service")
+		ablationRequireNotAvailable(t, err, benchmodels.AblationNoResearch, "design service")
 	})
 }
 
 // ablationPassPhase starts a phase, approves its gate as the user and completes it on a real phase service.
-func ablationPassPhase(t *testing.T, phaseService shared.PhaseService, phase models.ProjectPhase) {
+func ablationPassPhase(t *testing.T, phaseService shared.PhaseService, phase sharedmodels.ProjectPhase) {
 	t.Helper()
 	requireNoError(t, phaseService.StartPhase(phase), "starting "+string(phase))
-	gate := models.GateRecord{Gate: pipelineGateOf(phase), Decision: models.GateDecisionApproved, DecidedBy: models.GateDeciderUser}
+	gate := sharedmodels.GateRecord{Gate: pipelineGateOf(phase), Decision: sharedmodels.GateDecisionApproved, DecidedBy: sharedmodels.GateDeciderUser}
 	requireNoError(t, phaseService.RecordGate(gate), "approving the gate of "+string(phase))
 	requireNoError(t, phaseService.CompletePhase(phase), "completing "+string(phase))
 }
 
 // ablationLatestGate returns the latest saved record of a gate.
-func ablationLatestGate(t *testing.T, state *models.ProjectState, gate models.GateName) models.GateRecord {
+func ablationLatestGate(t *testing.T, state *sharedmodels.ProjectState, gate sharedmodels.GateName) sharedmodels.GateRecord {
 	t.Helper()
 	for index := len(state.Gates) - 1; index >= 0; index-- {
 		if state.Gates[index].Gate == gate {
@@ -760,7 +762,7 @@ func ablationLatestGate(t *testing.T, state *models.ProjectState, gate models.Ga
 		}
 	}
 	t.Fatalf("no %s gate recorded", gate)
-	return models.GateRecord{}
+	return sharedmodels.GateRecord{}
 }
 
 // T16a (S75 R14, R20, D06, D08; finder E32): with the real S03 phase service on a memory store, the ablated
@@ -769,7 +771,7 @@ func ablationLatestGate(t *testing.T, state *models.ProjectState, gate models.Ga
 func TestAblatedGatesPassWithTheRealPhaseService(t *testing.T) {
 	store := newInitializedStore(t)
 	phaseService := newTestPhaseService(store, testutil.FixedClock())
-	ablationPassPhase(t, phaseService, models.PhaseIntake)
+	ablationPassPhase(t, phaseService, sharedmodels.PhaseIntake)
 	gapService, err := research.NewAblatedGapService(research.GapDependencies{
 		PhaseService:       phaseService,
 		IntentService:      &fakeGapIntentService{intent: gapTestIntent()},
@@ -777,31 +779,31 @@ func TestAblatedGatesPassWithTheRealPhaseService(t *testing.T) {
 		ProfileService:     newFakeGapProfileService(),
 		CoreAdapter:        &fakeGapCoreAdapter{},
 		EventSink:          &testutil.RecordingEventSink{},
-	}, models.AblationNoResearch, testutil.DiscardLogger(), testutil.FixedClock())
+	}, benchmodels.AblationNoResearch, testutil.DiscardLogger(), testutil.FixedClock())
 	requireNoError(t, err, "building the ablated gap service")
-	requireNoError(t, phaseService.StartPhase(models.PhaseResearch), "starting research")
+	requireNoError(t, phaseService.StartPhase(sharedmodels.PhaseResearch), "starting research")
 	_, err = gapService.LoadOrAnalyzeGaps(context.Background(), false)
 	requireNoError(t, err, "writing the empty research")
 
 	decideError := gapService.DecideGaps(newScriptedGapPrompter(map[string]string{}))
-	ablationPassPhase(t, phaseService, models.PhaseDesign)
-	ablationPassPhase(t, phaseService, models.PhaseBuild)
-	inner := &ablationFakeFixLoopService{log: &ablationCallLog{}, report: ablationPassedReport(models.VerdictPass, "L0", "L1")}
+	ablationPassPhase(t, phaseService, sharedmodels.PhaseDesign)
+	ablationPassPhase(t, phaseService, sharedmodels.PhaseBuild)
+	inner := &ablationFakeFixLoopService{log: &ablationCallLog{}, report: ablationPassedReport(verifymodels.VerdictPass, "L0", "L1")}
 	var fixLoop verify.FixLoopService = &l1OnlyFixLoopService{inner: inner, phaseService: phaseService, logger: testutil.DiscardLogger()}
 	_, _, verifyError := fixLoop.VerifyUntilGreen(context.Background(), requests.VerifyRequest{})
 
 	requireNoError(t, decideError, "deciding the ablated gaps")
 	requireNoError(t, verifyError, "running the l1-only verify")
 	state := loadStoredState(t, store)
-	if state.Phases[models.PhaseResearch].Status != models.PhaseStatusPassed || state.Phases[models.PhaseVerify].Status != models.PhaseStatusPassed {
-		t.Errorf("expected research and verify passed, got %s and %s", state.Phases[models.PhaseResearch].Status, state.Phases[models.PhaseVerify].Status)
+	if state.Phases[sharedmodels.PhaseResearch].Status != sharedmodels.PhaseStatusPassed || state.Phases[sharedmodels.PhaseVerify].Status != sharedmodels.PhaseStatusPassed {
+		t.Errorf("expected research and verify passed, got %s and %s", state.Phases[sharedmodels.PhaseResearch].Status, state.Phases[sharedmodels.PhaseVerify].Status)
 	}
-	researchGate := ablationLatestGate(t, state, models.GateGapsAcknowledged)
-	if researchGate.Note != "ablated (no-research): research skipped, zero gaps" || researchGate.DecidedBy != models.GateDeciderVerifier {
+	researchGate := ablationLatestGate(t, state, sharedmodels.GateGapsAcknowledged)
+	if researchGate.Note != "ablated (no-research): research skipped, zero gaps" || researchGate.DecidedBy != sharedmodels.GateDeciderVerifier {
 		t.Errorf("expected the ablated research gate decided by the verifier, got %+v", researchGate)
 	}
-	verifyGate := ablationLatestGate(t, state, models.GateVerifyThresholds)
-	if verifyGate.Note != "ablated (l1-only): verdict pass on mandatory layers L0, L1; L2, L3, L4 skipped (ablation)" || verifyGate.DecidedBy != models.GateDeciderVerifier {
+	verifyGate := ablationLatestGate(t, state, sharedmodels.GateVerifyThresholds)
+	if verifyGate.Note != "ablated (l1-only): verdict pass on mandatory layers L0, L1; L2, L3, L4 skipped (ablation)" || verifyGate.DecidedBy != sharedmodels.GateDeciderVerifier {
 		t.Errorf("expected the ablated verify gate decided by the verifier, got %+v", verifyGate)
 	}
 	if !researchGate.DecidedAt.Equal(testutil.FixedTime) || researchGate.DecidedAt.Location().String() != "UTC" {

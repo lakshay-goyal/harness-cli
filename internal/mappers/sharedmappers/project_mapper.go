@@ -4,7 +4,7 @@ import (
 	"time"
 
 	"harness_cli/internal/dtos/shareddtos"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/requests"
 )
 
@@ -16,19 +16,19 @@ const noGateDecision = "none"
 
 // ToNewProjectState builds a brand-new project state from an init request:
 // phase intake, all eight phases pending, no gate decisions and no cost.
-func ToNewProjectState(request requests.InitProjectRequest, createdAt time.Time) *models.ProjectState {
-	phaseRecords := map[models.ProjectPhase]models.PhaseRecord{}
-	for _, phaseGate := range models.PipelinePhases() {
-		phaseRecords[phaseGate.Phase] = models.PhaseRecord{Status: models.PhaseStatusPending, Attempts: 0}
+func ToNewProjectState(request requests.InitProjectRequest, createdAt time.Time) *sharedmodels.ProjectState {
+	phaseRecords := map[sharedmodels.ProjectPhase]sharedmodels.PhaseRecord{}
+	for _, phaseGate := range sharedmodels.PipelinePhases() {
+		phaseRecords[phaseGate.Phase] = sharedmodels.PhaseRecord{Status: sharedmodels.PhaseStatusPending, Attempts: 0}
 	}
 
-	return &models.ProjectState{
-		SchemaVersion: models.CurrentProjectStateSchemaVersion,
+	return &sharedmodels.ProjectState{
+		SchemaVersion: sharedmodels.CurrentProjectStateSchemaVersion,
 		Name:          request.Name,
 		Goal:          request.Goal,
-		Phase:         models.PhaseIntake,
+		Phase:         sharedmodels.PhaseIntake,
 		Phases:        phaseRecords,
-		Gates:         []models.GateRecord{},
+		Gates:         []sharedmodels.GateRecord{},
 		BuildCostUSD:  0,
 		CreatedAt:     createdAt,
 		UpdatedAt:     createdAt,
@@ -36,7 +36,7 @@ func ToNewProjectState(request requests.InitProjectRequest, createdAt time.Time)
 }
 
 // ToProjectStatusDTO turns a saved project state into what the user sees.
-func ToProjectStatusDTO(state *models.ProjectState) shareddtos.ProjectStatusDTO {
+func ToProjectStatusDTO(state *sharedmodels.ProjectState) shareddtos.ProjectStatusDTO {
 	return shareddtos.ProjectStatusDTO{
 		Name:         state.Name,
 		Goal:         state.Goal,
@@ -51,12 +51,12 @@ func ToProjectStatusDTO(state *models.ProjectState) shareddtos.ProjectStatusDTO 
 
 // toPhaseStatusDTOs builds one row per phase in pipeline order. A phase missing from the
 // file shows as pending with 0 attempts; any other stored status is shown as it is.
-func toPhaseStatusDTOs(state *models.ProjectState) []shareddtos.PhaseStatusDTO {
+func toPhaseStatusDTOs(state *sharedmodels.ProjectState) []shareddtos.PhaseStatusDTO {
 	rows := []shareddtos.PhaseStatusDTO{}
-	for _, phaseGate := range models.PipelinePhases() {
+	for _, phaseGate := range sharedmodels.PipelinePhases() {
 		record, found := state.Phases[phaseGate.Phase]
 		if !found {
-			record = models.PhaseRecord{Status: models.PhaseStatusPending}
+			record = sharedmodels.PhaseRecord{Status: sharedmodels.PhaseStatusPending}
 		}
 		rows = append(rows, shareddtos.PhaseStatusDTO{
 			Phase:          string(phaseGate.Phase),
@@ -75,7 +75,7 @@ func toPhaseStatusDTOs(state *models.ProjectState) []shareddtos.PhaseStatusDTO {
 
 // latestDecisionText describes the newest record of a gate, for example "approved by user".
 // It is "none" without a record and "" for a phase that has no gate.
-func latestDecisionText(gate models.GateName, gateRecords []models.GateRecord) string {
+func latestDecisionText(gate sharedmodels.GateName, gateRecords []sharedmodels.GateRecord) string {
 	if gate == "" {
 		return ""
 	}
@@ -89,7 +89,7 @@ func latestDecisionText(gate models.GateName, gateRecords []models.GateRecord) s
 }
 
 // toGateDecisionDTOs copies every gate record, oldest first. It is never nil, so JSON shows [].
-func toGateDecisionDTOs(gateRecords []models.GateRecord) []shareddtos.GateDecisionDTO {
+func toGateDecisionDTOs(gateRecords []sharedmodels.GateRecord) []shareddtos.GateDecisionDTO {
 	rows := []shareddtos.GateDecisionDTO{}
 	for _, gateRecord := range gateRecords {
 		rows = append(rows, shareddtos.GateDecisionDTO{

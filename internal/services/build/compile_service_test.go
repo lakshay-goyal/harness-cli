@@ -20,7 +20,9 @@ import (
 	"harness_cli/internal/apperrors/designerrors"
 	"harness_cli/internal/apperrors/intakeerrors"
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/buildmodels"
+	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/repositories/designrepositories"
 	"harness_cli/internal/services/design"
 	"harness_cli/internal/services/intake"
@@ -46,26 +48,26 @@ type compileFakeTarget struct {
 	err            error
 	calls          int
 	receivedStore  storage.FileStore
-	receivedSpec   *models.WorkflowSpec
-	receivedIntent *models.IntentContract
+	receivedSpec   *designmodels.WorkflowSpec
+	receivedIntent *intakemodels.IntentContract
 }
 
 // Name returns the target's name.
 func (target *compileFakeTarget) Name() string { return target.name }
 
 // Compile records what it got, writes src/main.ts and returns a result for the x_posting spec.
-func (target *compileFakeTarget) Compile(spec *models.WorkflowSpec, intent *models.IntentContract, out storage.FileStore) (models.CompileResult, error) {
+func (target *compileFakeTarget) Compile(spec *designmodels.WorkflowSpec, intent *intakemodels.IntentContract, out storage.FileStore) (buildmodels.CompileResult, error) {
 	target.calls++
 	target.receivedStore = out
 	target.receivedSpec = spec
 	target.receivedIntent = intent
 	if target.err != nil {
-		return models.CompileResult{}, target.err
+		return buildmodels.CompileResult{}, target.err
 	}
 	if err := out.WriteFile(compileTestMainFile, []byte("// main\n")); err != nil {
-		return models.CompileResult{}, err
+		return buildmodels.CompileResult{}, err
 	}
-	return models.CompileResult{
+	return buildmodels.CompileResult{
 		Target:         target.name,
 		OutDirectory:   out.RootDirectory(),
 		Files:          []string{compileTestMainFile},
@@ -106,21 +108,21 @@ func (runner *compileFakeNodeRunner) CheckVersion(ctx context.Context) (string, 
 // when it is set. Other SpecService methods are not used by compile.
 type compileFakeSpecService struct {
 	design.SpecService
-	spec         *models.WorkflowSpec
+	spec         *designmodels.WorkflowSpec
 	getError     error
-	problems     []models.SpecValidationProblem
+	problems     []designmodels.SpecValidationProblem
 	realChecker  design.SpecService
 	getSpecPaths []string
 }
 
 // GetSpec records the path and returns the fixed spec or error.
-func (service *compileFakeSpecService) GetSpec(path string) (*models.WorkflowSpec, error) {
+func (service *compileFakeSpecService) GetSpec(path string) (*designmodels.WorkflowSpec, error) {
 	service.getSpecPaths = append(service.getSpecPaths, path)
 	return service.spec, service.getError
 }
 
 // CheckSpec returns the fixed problems, or asks the real spec service.
-func (service *compileFakeSpecService) CheckSpec(spec *models.WorkflowSpec) []models.SpecValidationProblem {
+func (service *compileFakeSpecService) CheckSpec(spec *designmodels.WorkflowSpec) []designmodels.SpecValidationProblem {
 	if service.realChecker != nil {
 		return service.realChecker.CheckSpec(spec)
 	}
@@ -130,13 +132,13 @@ func (service *compileFakeSpecService) CheckSpec(spec *models.WorkflowSpec) []mo
 // compileFakeIntentService returns a fixed intent or error.
 type compileFakeIntentService struct {
 	intake.IntentService
-	intent   *models.IntentContract
+	intent   *intakemodels.IntentContract
 	getError error
 	calls    int
 }
 
 // GetIntent counts the call and returns the fixed intent or error.
-func (service *compileFakeIntentService) GetIntent() (*models.IntentContract, error) {
+func (service *compileFakeIntentService) GetIntent() (*intakemodels.IntentContract, error) {
 	service.calls++
 	return service.intent, service.getError
 }
@@ -157,7 +159,7 @@ type compileServiceFixture struct {
 // newCompileServiceFixture returns fakes for a compile that succeeds: x_posting spec, job-search intent, a
 // "typescript" target, node v22.18.0 and a good --check line.
 func newCompileServiceFixture() *compileServiceFixture {
-	typeScriptTarget := &compileFakeTarget{name: models.CompileTargetTypeScript}
+	typeScriptTarget := &compileFakeTarget{name: buildmodels.CompileTargetTypeScript}
 	return &compileServiceFixture{
 		specService:      &compileFakeSpecService{spec: newXPostingCompileSpec()},
 		intentService:    &compileFakeIntentService{intent: testutil.NewJobSearchIntent()},
@@ -335,7 +337,7 @@ func TestCompileTargetNameMatchesExactly(t *testing.T) {
 				}
 				return
 			}
-			if err != nil || result.Target != models.CompileTargetTypeScript {
+			if err != nil || result.Target != buildmodels.CompileTargetTypeScript {
 				t.Errorf("expected the typescript target, got %+v and %v", result, err)
 			}
 		})
@@ -506,7 +508,7 @@ func TestCompileChecksNodeBeforeReadingTheSpec(t *testing.T) {
 func TestCompilePassesSpecAndIntentErrorsThrough(t *testing.T) {
 	specNotFound := designerrors.NewErrSpecNotFound(".forge/spec.yaml")
 	intentNotFound := intakeerrors.NewErrIntentNotFound(".forge/intent.yaml")
-	problems := []models.SpecValidationProblem{
+	problems := []designmodels.SpecValidationProblem{
 		{Path: "nodes[2].effects", Message: "must be one of none, read, write, external_write"},
 		{Path: "nodes[3].id", Message: "node id must match [a-z][a-z0-9_]*"},
 		{Path: "edges[0]", Message: "unknown node"},
@@ -565,12 +567,12 @@ func TestCompileRejectsSpecsS05Refuses(t *testing.T) {
 	realSpecService := design.NewSpecService(designrepositories.NewSpecRepository(storage.NewMemoryFileStore()), testutil.DiscardLogger())
 	testCases := []struct {
 		name       string
-		changeSpec func(spec *models.WorkflowSpec)
+		changeSpec func(spec *designmodels.WorkflowSpec)
 	}{
-		{name: "no nodes", changeSpec: func(spec *models.WorkflowSpec) { spec.Nodes = nil; spec.Edges = nil }},
-		{name: "path traversal id", changeSpec: func(spec *models.WorkflowSpec) { spec.Nodes[0].ID = "../evil"; spec.Edges[0][0] = "../evil" }},
-		{name: "slash in id", changeSpec: func(spec *models.WorkflowSpec) { spec.Nodes[0].ID = "a/b"; spec.Edges[0][0] = "a/b" }},
-		{name: "uppercase id", changeSpec: func(spec *models.WorkflowSpec) { spec.Nodes[0].ID = "NextPost"; spec.Edges[0][0] = "NextPost" }},
+		{name: "no nodes", changeSpec: func(spec *designmodels.WorkflowSpec) { spec.Nodes = nil; spec.Edges = nil }},
+		{name: "path traversal id", changeSpec: func(spec *designmodels.WorkflowSpec) { spec.Nodes[0].ID = "../evil"; spec.Edges[0][0] = "../evil" }},
+		{name: "slash in id", changeSpec: func(spec *designmodels.WorkflowSpec) { spec.Nodes[0].ID = "a/b"; spec.Edges[0][0] = "a/b" }},
+		{name: "uppercase id", changeSpec: func(spec *designmodels.WorkflowSpec) { spec.Nodes[0].ID = "NextPost"; spec.Edges[0][0] = "NextPost" }},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -823,7 +825,7 @@ func compileRecordHasValue(record map[string]any, value any) bool {
 // logs at info level with the target and the file counts and logs no error.
 func TestCompileLogsFailureOnceAndSuccessAtInfo(t *testing.T) {
 	failingFixture := newCompileServiceFixture()
-	failingFixture.specService.problems = []models.SpecValidationProblem{{Path: "nodes[0].id", Message: "bad"}}
+	failingFixture.specService.problems = []designmodels.SpecValidationProblem{{Path: "nodes[0].id", Message: "bad"}}
 	failingService := failingFixture.build(t)
 	goodFixture := newCompileServiceFixture()
 	goodService := goodFixture.build(t)
@@ -865,7 +867,7 @@ func TestCompileReturnsTheTargetErrorUnchangedAndLogsItOnce(t *testing.T) {
 		t.Fatalf("expected the target's error unchanged, got %v", err)
 	}
 	compileExpectExitCode(t, err, sharederrors.ExitCodeInvalidInput)
-	if !reflect.DeepEqual(result, models.CompileResult{}) {
+	if !reflect.DeepEqual(result, buildmodels.CompileResult{}) {
 		t.Errorf("expected an empty result, got %+v", result)
 	}
 	if len(fixture.nodeRunner.runRequests) != 0 {

@@ -6,13 +6,17 @@ import (
 	"time"
 
 	"harness_cli/internal/adapters"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/benchmodels"
+	"harness_cli/internal/models/intakemodels"
+	"harness_cli/internal/models/researchmodels"
+	"harness_cli/internal/models/sharedmodels"
+	"harness_cli/internal/models/verifymodels"
 	"harness_cli/internal/testutil"
 )
 
 // scorecardMetricsRecallFor builds the recall check of one requirement.
-func scorecardMetricsRecallFor(fields []string, phrases []string) models.HiddenRequirement {
-	return models.HiddenRequirement{ID: "H1", Recall: models.PersonaRecall{Fields: fields, ContainsAny: phrases}}
+func scorecardMetricsRecallFor(fields []string, phrases []string) sharedmodels.HiddenRequirement {
+	return sharedmodels.HiddenRequirement{ID: "H1", Recall: sharedmodels.PersonaRecall{Fields: fields, ContainsAny: phrases}}
 }
 
 // T01 (R15, D10): a rate keeps its parts, and its value is nil when the denominator is 0.
@@ -28,15 +32,15 @@ func TestNewScorecardRateIsNilForZeroDenominator(t *testing.T) {
 // T02 (R06, E14, E15, E17, E18): recall reads the lower-cased JSON of the listed intent fields only.
 func TestHiddenRequirementRecalledUsesListedIntentFields(t *testing.T) {
 	crmIntent := testutil.NewJobSearchIntent()
-	crmIntent.Inputs = []models.NamedSource{{Name: "crm", Value: "HubSpot CRM"}, {Name: "preferences", Settings: map[string]any{"remote": "Required"}}}
+	crmIntent.Inputs = []intakemodels.NamedSource{{Name: "crm", Value: "HubSpot CRM"}, {Name: "preferences", Settings: map[string]any{"remote": "Required"}}}
 	htmlIntent := testutil.NewJobSearchIntent()
 	htmlIntent.Constraints = []string{"<weekend>"}
 	unicodeIntent := testutil.NewJobSearchIntent()
 	unicodeIntent.Constraints = []string{"Über limits"}
 	testCases := []struct {
 		name         string
-		intent       *models.IntentContract
-		requirement  models.HiddenRequirement
+		intent       *intakemodels.IntentContract
+		requirement  sharedmodels.HiddenRequirement
 		expectRecall bool
 	}{
 		{"case-insensitive phrase in a listed field", crmIntent, scorecardMetricsRecallFor([]string{"inputs"}, []string{"hubspot"}), true},
@@ -67,19 +71,19 @@ func TestHiddenRequirementRecalledUsesListedIntentFields(t *testing.T) {
 
 // T03 (R08, E16, E21): found is per must-catch gap, matched is per Forge gap, text is request + " " + practice, any case.
 func TestMustCatchGapMatchingIsCaseInsensitive(t *testing.T) {
-	mustCatchGap := models.BenchGap{ID: "MG1", Keywords: []string{"über", "terms of service"}}
-	otherMustCatchGap := models.BenchGap{ID: "MG2", Keywords: []string{"rate limit"}}
+	mustCatchGap := benchmodels.BenchGap{ID: "MG1", Keywords: []string{"über", "terms of service"}}
+	otherMustCatchGap := benchmodels.BenchGap{ID: "MG2", Keywords: []string{"rate limit"}}
 	testCases := []struct {
 		name        string
-		forgeGaps   []models.Gap
+		forgeGaps   []researchmodels.Gap
 		expectFound bool
 	}{
-		{"unicode keyword against upper-case text", []models.Gap{scorecardTestGap("G1", models.GapSeverityMust, "ÜBER limits", "")}, true},
-		{"keyword in what the request says", []models.Gap{scorecardTestGap("G1", models.GapSeverityMust, "Check the Terms Of Service", "")}, true},
-		{"keyword in what practice says", []models.Gap{scorecardTestGap("G1", models.GapSeverityMust, "post hourly", "The TERMS OF SERVICE forbid it")}, true},
-		{"a should gap counts for recall", []models.Gap{scorecardTestGap("G1", models.GapSeverityShould, "terms of service", "")}, true},
-		{"no gap matches", []models.Gap{scorecardTestGap("G1", models.GapSeverityMust, "post hourly", "spam")}, false},
-		{"no Forge gaps at all", []models.Gap{}, false},
+		{"unicode keyword against upper-case text", []researchmodels.Gap{scorecardTestGap("G1", researchmodels.GapSeverityMust, "ÜBER limits", "")}, true},
+		{"keyword in what the request says", []researchmodels.Gap{scorecardTestGap("G1", researchmodels.GapSeverityMust, "Check the Terms Of Service", "")}, true},
+		{"keyword in what practice says", []researchmodels.Gap{scorecardTestGap("G1", researchmodels.GapSeverityMust, "post hourly", "The TERMS OF SERVICE forbid it")}, true},
+		{"a should gap counts for recall", []researchmodels.Gap{scorecardTestGap("G1", researchmodels.GapSeverityShould, "terms of service", "")}, true},
+		{"no gap matches", []researchmodels.Gap{scorecardTestGap("G1", researchmodels.GapSeverityMust, "post hourly", "spam")}, false},
+		{"no Forge gaps at all", []researchmodels.Gap{}, false},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -91,20 +95,20 @@ func TestMustCatchGapMatchingIsCaseInsensitive(t *testing.T) {
 		})
 	}
 	t.Run("one Forge gap can match several must-catch gaps", func(t *testing.T) {
-		forgeGap := scorecardTestGap("G1", models.GapSeverityMust, "terms of service", "and the rate limit")
-		if !ForgeGapMatchesAny(forgeGap, []models.BenchGap{mustCatchGap, otherMustCatchGap}) {
+		forgeGap := scorecardTestGap("G1", researchmodels.GapSeverityMust, "terms of service", "and the rate limit")
+		if !ForgeGapMatchesAny(forgeGap, []benchmodels.BenchGap{mustCatchGap, otherMustCatchGap}) {
 			t.Errorf("expected the gap to match")
 		}
-		if !MustCatchGapFound(mustCatchGap, []models.Gap{forgeGap}) || !MustCatchGapFound(otherMustCatchGap, []models.Gap{forgeGap}) {
+		if !MustCatchGapFound(mustCatchGap, []researchmodels.Gap{forgeGap}) || !MustCatchGapFound(otherMustCatchGap, []researchmodels.Gap{forgeGap}) {
 			t.Errorf("expected both must-catch gaps to be found by the one Forge gap")
 		}
 	})
 	t.Run("a Forge gap matching none of the must-catch gaps is a false alarm", func(t *testing.T) {
-		forgeGap := scorecardTestGap("G1", models.GapSeverityMust, "post hourly", "spam")
-		if ForgeGapMatchesAny(forgeGap, []models.BenchGap{mustCatchGap, otherMustCatchGap}) {
+		forgeGap := scorecardTestGap("G1", researchmodels.GapSeverityMust, "post hourly", "spam")
+		if ForgeGapMatchesAny(forgeGap, []benchmodels.BenchGap{mustCatchGap, otherMustCatchGap}) {
 			t.Errorf("expected no match")
 		}
-		if ForgeGapMatchesAny(forgeGap, []models.BenchGap{}) {
+		if ForgeGapMatchesAny(forgeGap, []benchmodels.BenchGap{}) {
 			t.Errorf("expected no match against no must-catch gaps")
 		}
 	})
@@ -116,12 +120,12 @@ func TestBlankPhrasesAndKeywordsNeverMatch(t *testing.T) {
 	if err != nil {
 		t.Fatalf("expected no error, got %v", err)
 	}
-	forgeGaps := []models.Gap{scorecardTestGap("G1", models.GapSeverityMust, "post hourly", "spam")}
+	forgeGaps := []researchmodels.Gap{scorecardTestGap("G1", researchmodels.GapSeverityMust, "post hourly", "spam")}
 
 	blankPhraseRecalled := HiddenRequirementRecalled(scorecardMetricsRecallFor([]string{"goal"}, []string{""}), intentFields)
-	blankKeywordFound := MustCatchGapFound(models.BenchGap{ID: "MG1", Keywords: []string{""}}, forgeGaps)
-	blankKeywordMatched := ForgeGapMatchesAny(forgeGaps[0], []models.BenchGap{{ID: "MG1", Keywords: []string{""}}})
-	emptyTextMatched := MustCatchGapFound(models.BenchGap{ID: "MG1", Keywords: []string{"terms"}}, []models.Gap{scorecardTestGap("G2", models.GapSeverityMust, "", "")})
+	blankKeywordFound := MustCatchGapFound(benchmodels.BenchGap{ID: "MG1", Keywords: []string{""}}, forgeGaps)
+	blankKeywordMatched := ForgeGapMatchesAny(forgeGaps[0], []benchmodels.BenchGap{{ID: "MG1", Keywords: []string{""}}})
+	emptyTextMatched := MustCatchGapFound(benchmodels.BenchGap{ID: "MG1", Keywords: []string{"terms"}}, []researchmodels.Gap{scorecardTestGap("G2", researchmodels.GapSeverityMust, "", "")})
 	realPhraseAfterBlank := HiddenRequirementRecalled(scorecardMetricsRecallFor([]string{"goal"}, []string{"", "backend"}), intentFields)
 
 	if blankPhraseRecalled || blankKeywordFound || blankKeywordMatched || emptyTextMatched {
@@ -197,26 +201,26 @@ func TestScoreRunWallTimeTargetIsUnderFifteenMinutes(t *testing.T) {
 
 // T05 (R11, E15): verified needs a pass verdict and an L4 layer of pass or warn.
 func TestIsForgeVerifiedNeedsPassVerdictAndL4(t *testing.T) {
-	reportWith := func(verdict string, l4Status models.CheckStatus, hasL4 bool) *models.VerifyReport {
-		layers := map[string]models.LayerResult{models.LayerL0: {Status: models.CheckStatusPass}}
+	reportWith := func(verdict string, l4Status sharedmodels.CheckStatus, hasL4 bool) *verifymodels.VerifyReport {
+		layers := map[string]verifymodels.LayerResult{verifymodels.LayerL0: {Status: sharedmodels.CheckStatusPass}}
 		if hasL4 {
-			layers[models.LayerL4] = models.LayerResult{Status: l4Status}
+			layers[verifymodels.LayerL4] = verifymodels.LayerResult{Status: l4Status}
 		}
-		return &models.VerifyReport{Verdict: verdict, Layers: layers}
+		return &verifymodels.VerifyReport{Verdict: verdict, Layers: layers}
 	}
 	testCases := []struct {
 		name           string
-		report         *models.VerifyReport
+		report         *verifymodels.VerifyReport
 		expectVerified bool
 	}{
-		{"pass with L4 pass", reportWith(models.VerdictPass, models.CheckStatusPass, true), true},
-		{"pass with warnings and L4 warn", reportWith(models.VerdictPassWithWarnings, models.CheckStatusWarn, true), true},
-		{"pass without an L4 layer", reportWith(models.VerdictPass, "", false), false},
-		{"pass with L4 fail", reportWith(models.VerdictPass, models.CheckStatusFail, true), false},
-		{"pass with L4 unknown", reportWith(models.VerdictPass, models.CheckStatusUnknown, true), false},
-		{"fail verdict", reportWith(models.VerdictFail, models.CheckStatusPass, true), false},
-		{"blocked verdict", reportWith(models.VerdictBlocked, models.CheckStatusPass, true), false},
-		{"error verdict", reportWith(models.VerdictError, models.CheckStatusPass, true), false},
+		{"pass with L4 pass", reportWith(verifymodels.VerdictPass, sharedmodels.CheckStatusPass, true), true},
+		{"pass with warnings and L4 warn", reportWith(verifymodels.VerdictPassWithWarnings, sharedmodels.CheckStatusWarn, true), true},
+		{"pass without an L4 layer", reportWith(verifymodels.VerdictPass, "", false), false},
+		{"pass with L4 fail", reportWith(verifymodels.VerdictPass, sharedmodels.CheckStatusFail, true), false},
+		{"pass with L4 unknown", reportWith(verifymodels.VerdictPass, sharedmodels.CheckStatusUnknown, true), false},
+		{"fail verdict", reportWith(verifymodels.VerdictFail, sharedmodels.CheckStatusPass, true), false},
+		{"blocked verdict", reportWith(verifymodels.VerdictBlocked, sharedmodels.CheckStatusPass, true), false},
+		{"error verdict", reportWith(verifymodels.VerdictError, sharedmodels.CheckStatusPass, true), false},
 		{"no report", nil, false},
 	}
 	for _, testCase := range testCases {
@@ -273,13 +277,13 @@ func TestSpecValidityCountsFirstEmitPassesOnly(t *testing.T) {
 }
 
 // scorecardMetricsScoredRow builds a scored row for the headline tests.
-func scorecardMetricsScoredRow(taskID string, difficulty string) models.ScorecardTask {
-	return models.ScorecardTask{TaskID: taskID, Difficulty: difficulty, Status: models.ScorecardTaskScored}
+func scorecardMetricsScoredRow(taskID string, difficulty string) benchmodels.ScorecardTask {
+	return benchmodels.ScorecardTask{TaskID: taskID, Difficulty: difficulty, Status: benchmodels.ScorecardTaskScored}
 }
 
 // T07 (R13, R15, D10, D11): the §4.2 worked example, with a blocked row that must be ignored.
 func TestBuildScorecardHeadlineSumsScoredTasks(t *testing.T) {
-	taskA := scorecardMetricsScoredRow("a", models.BenchDifficultyEasy)
+	taskA := scorecardMetricsScoredRow("a", benchmodels.BenchDifficultyEasy)
 	taskA.HiddenRequirementRecall = NewScorecardRate(2, 3)
 	taskA.QuestionsAsked = 4
 	taskA.GapRecall = NewScorecardRate(1, 1)
@@ -292,7 +296,7 @@ func TestBuildScorecardHeadlineSumsScoredTasks(t *testing.T) {
 	taskA.CostUSD = 1.42
 	taskA.WallSeconds = 690
 	taskA.WithinLatencyTarget = true
-	taskB := scorecardMetricsScoredRow("b", models.BenchDifficultyHard)
+	taskB := scorecardMetricsScoredRow("b", benchmodels.BenchDifficultyHard)
 	taskB.HiddenRequirementRecall = NewScorecardRate(1, 1)
 	taskB.QuestionsAsked = 0
 	taskB.GapRecall = NewScorecardRate(0, 0)
@@ -305,12 +309,12 @@ func TestBuildScorecardHeadlineSumsScoredTasks(t *testing.T) {
 	taskB.FalsePass = true
 	taskB.CostUSD = 0.98
 	taskB.WallSeconds = 960
-	blockedRow := models.ScorecardTask{
-		TaskID: "c", Difficulty: models.BenchDifficultyEasy, Status: models.ScorecardTaskInfraBlocked,
+	blockedRow := benchmodels.ScorecardTask{
+		TaskID: "c", Difficulty: benchmodels.BenchDifficultyEasy, Status: benchmodels.ScorecardTaskInfraBlocked,
 		HiddenRequirementRecall: NewScorecardRate(9, 9), QuestionsAsked: 9, CostUSD: 50, WallSeconds: 99999, Verified: true,
 	}
 
-	headline := BuildScorecardHeadline([]models.ScorecardTask{taskA, taskB, blockedRow})
+	headline := BuildScorecardHeadline([]benchmodels.ScorecardTask{taskA, taskB, blockedRow})
 
 	if headline.TasksScored != 2 {
 		t.Errorf("expected 2 tasks scored, got %d", headline.TasksScored)
@@ -335,9 +339,9 @@ func TestBuildScorecardHeadlineSumsScoredTasks(t *testing.T) {
 
 // T07 (R15, D10): with no scored task every rate is n/a and every mean is 0.
 func TestBuildScorecardHeadlineWithNoScoredTasksHasNilRates(t *testing.T) {
-	blockedRow := models.ScorecardTask{TaskID: "c", Status: models.ScorecardTaskInfraBlocked}
+	blockedRow := benchmodels.ScorecardTask{TaskID: "c", Status: benchmodels.ScorecardTaskInfraBlocked}
 
-	headline := BuildScorecardHeadline([]models.ScorecardTask{blockedRow})
+	headline := BuildScorecardHeadline([]benchmodels.ScorecardTask{blockedRow})
 
 	if headline.TasksScored != 0 || headline.MeanCostUSD != 0 || headline.MeanWallMinutes != 0 || headline.MaxWallMinutes != 0 || headline.TotalCostUSD != 0 {
 		t.Errorf("expected zero means, got %+v", headline)
@@ -392,12 +396,12 @@ func TestTaskAblationFromEventsReadsTheAblationAppliedEvent(t *testing.T) {
 }
 
 // ablationVerifyReport is a verify report with the verdict, mandatory layers and an optional L4 status ("" = no L4).
-func ablationVerifyReport(verdict string, l4Status models.CheckStatus, mandatoryLayers ...string) *models.VerifyReport {
-	layers := map[string]models.LayerResult{models.LayerL0: {Status: models.CheckStatusPass}, models.LayerL1: {Status: models.CheckStatusPass}}
+func ablationVerifyReport(verdict string, l4Status sharedmodels.CheckStatus, mandatoryLayers ...string) *verifymodels.VerifyReport {
+	layers := map[string]verifymodels.LayerResult{verifymodels.LayerL0: {Status: sharedmodels.CheckStatusPass}, verifymodels.LayerL1: {Status: sharedmodels.CheckStatusPass}}
 	if l4Status != "" {
-		layers[models.LayerL4] = models.LayerResult{Status: l4Status}
+		layers[verifymodels.LayerL4] = verifymodels.LayerResult{Status: l4Status}
 	}
-	return &models.VerifyReport{SchemaVersion: 1, Verdict: verdict, MandatoryLayers: mandatoryLayers, Layers: layers}
+	return &verifymodels.VerifyReport{SchemaVersion: 1, Verdict: verdict, MandatoryLayers: mandatoryLayers, Layers: layers}
 }
 
 // T24 (S75 R26, D09, E17; finder E38): an l1-only task is verified against its own mandatory set (not empty, nothing
@@ -405,28 +409,28 @@ func ablationVerifyReport(verdict string, l4Status models.CheckStatus, mandatory
 func TestIsForgeVerifiedForAblationUsesTheOwnMandatorySet(t *testing.T) {
 	testCases := []struct {
 		name             string
-		report           *models.VerifyReport
+		report           *verifymodels.VerifyReport
 		ablation         string
 		expectedVerified bool
 		expectedBasis    string
 	}{
-		{name: "l1-only pass on L0 L1", report: ablationVerifyReport(models.VerdictPass, "", "L0", "L1"), ablation: "l1-only",
+		{name: "l1-only pass on L0 L1", report: ablationVerifyReport(verifymodels.VerdictPass, "", "L0", "L1"), ablation: "l1-only",
 			expectedVerified: true, expectedBasis: "ablated_mandatory_layers"},
-		{name: "l1-only pass_with_warnings on the fast path L0 (E17)", report: ablationVerifyReport(models.VerdictPassWithWarnings, "", "L0"), ablation: "l1-only",
+		{name: "l1-only pass_with_warnings on the fast path L0 (E17)", report: ablationVerifyReport(verifymodels.VerdictPassWithWarnings, "", "L0"), ablation: "l1-only",
 			expectedVerified: true, expectedBasis: "ablated_mandatory_layers"},
-		{name: "l1-only with the full ladder list", report: ablationVerifyReport(models.VerdictPass, models.CheckStatusPass, "L0", "L1", "L2", "L3", "L4"), ablation: "l1-only"},
-		{name: "l1-only with L2 in the list", report: ablationVerifyReport(models.VerdictPass, "", "L0", "L2"), ablation: "l1-only"},
-		{name: "l1-only with an empty list (finder E38)", report: ablationVerifyReport(models.VerdictPass, ""), ablation: "l1-only"},
-		{name: "l1-only with a nil list", report: &models.VerifyReport{Verdict: models.VerdictPass}, ablation: "l1-only"},
-		{name: "l1-only fail", report: ablationVerifyReport(models.VerdictFail, "", "L0", "L1"), ablation: "l1-only"},
-		{name: "l1-only blocked", report: ablationVerifyReport(models.VerdictBlocked, "", "L0", "L1"), ablation: "l1-only"},
+		{name: "l1-only with the full ladder list", report: ablationVerifyReport(verifymodels.VerdictPass, sharedmodels.CheckStatusPass, "L0", "L1", "L2", "L3", "L4"), ablation: "l1-only"},
+		{name: "l1-only with L2 in the list", report: ablationVerifyReport(verifymodels.VerdictPass, "", "L0", "L2"), ablation: "l1-only"},
+		{name: "l1-only with an empty list (finder E38)", report: ablationVerifyReport(verifymodels.VerdictPass, ""), ablation: "l1-only"},
+		{name: "l1-only with a nil list", report: &verifymodels.VerifyReport{Verdict: verifymodels.VerdictPass}, ablation: "l1-only"},
+		{name: "l1-only fail", report: ablationVerifyReport(verifymodels.VerdictFail, "", "L0", "L1"), ablation: "l1-only"},
+		{name: "l1-only blocked", report: ablationVerifyReport(verifymodels.VerdictBlocked, "", "L0", "L1"), ablation: "l1-only"},
 		{name: "l1-only no report", report: nil, ablation: "l1-only"},
-		{name: "blank with L4 pass", report: ablationVerifyReport(models.VerdictPass, models.CheckStatusPass, "L0", "L1", "L2", "L3", "L4"), ablation: "",
+		{name: "blank with L4 pass", report: ablationVerifyReport(verifymodels.VerdictPass, sharedmodels.CheckStatusPass, "L0", "L1", "L2", "L3", "L4"), ablation: "",
 			expectedVerified: true, expectedBasis: "full_ladder"},
-		{name: "blank without L4", report: ablationVerifyReport(models.VerdictPass, "", "L0", "L1"), ablation: ""},
-		{name: "no-research with L4 warn", report: ablationVerifyReport(models.VerdictPassWithWarnings, models.CheckStatusWarn, "L0", "L1", "L2", "L3", "L4"), ablation: "no-research",
+		{name: "blank without L4", report: ablationVerifyReport(verifymodels.VerdictPass, "", "L0", "L1"), ablation: ""},
+		{name: "no-research with L4 warn", report: ablationVerifyReport(verifymodels.VerdictPassWithWarnings, sharedmodels.CheckStatusWarn, "L0", "L1", "L2", "L3", "L4"), ablation: "no-research",
 			expectedVerified: true, expectedBasis: "full_ladder"},
-		{name: "no-research without L4", report: ablationVerifyReport(models.VerdictPass, "", "L0", "L1"), ablation: "no-research"},
+		{name: "no-research without L4", report: ablationVerifyReport(verifymodels.VerdictPass, "", "L0", "L1"), ablation: "no-research"},
 		{name: "blank no report", report: nil, ablation: ""},
 	}
 
@@ -445,25 +449,25 @@ func TestIsForgeVerifiedForAblationUsesTheOwnMandatorySet(t *testing.T) {
 }
 
 // ablationScoredTask is a scored scorecard row with an ablation.
-func ablationScoredTask(taskID string, ablation string) models.ScorecardTask {
-	return models.ScorecardTask{TaskID: taskID, Status: models.ScorecardTaskScored, Ablation: ablation}
+func ablationScoredTask(taskID string, ablation string) benchmodels.ScorecardTask {
+	return benchmodels.ScorecardTask{TaskID: taskID, Status: benchmodels.ScorecardTaskScored, Ablation: ablation}
 }
 
 // T25 (S75 R27, Q12; finder E39): CommonAblation and the headline carry the ablation every scored task shares,
 // "mixed" when they differ (a blank next to a name is mixed), and blank when none has one; blocked rows do not count.
 func TestBuildScorecardHeadlineCarriesTheCommonAblation(t *testing.T) {
-	blockedRow := models.ScorecardTask{TaskID: "t9", Status: models.ScorecardTaskInfraBlocked, Ablation: "no-research"}
+	blockedRow := benchmodels.ScorecardTask{TaskID: "t9", Status: benchmodels.ScorecardTaskInfraBlocked, Ablation: "no-research"}
 	testCases := []struct {
 		name     string
-		tasks    []models.ScorecardTask
+		tasks    []benchmodels.ScorecardTask
 		expected string
 	}{
-		{name: "shared l1-only", tasks: []models.ScorecardTask{ablationScoredTask("t1", "l1-only"), ablationScoredTask("t2", "l1-only")}, expected: "l1-only"},
-		{name: "two names are mixed", tasks: []models.ScorecardTask{ablationScoredTask("t1", "l1-only"), ablationScoredTask("t2", "no-research")}, expected: "mixed"},
-		{name: "a blank next to a name is mixed (finder E39)", tasks: []models.ScorecardTask{ablationScoredTask("t1", ""), ablationScoredTask("t2", "no-research")}, expected: "mixed"},
-		{name: "none has one", tasks: []models.ScorecardTask{ablationScoredTask("t1", ""), ablationScoredTask("t2", "")}, expected: ""},
+		{name: "shared l1-only", tasks: []benchmodels.ScorecardTask{ablationScoredTask("t1", "l1-only"), ablationScoredTask("t2", "l1-only")}, expected: "l1-only"},
+		{name: "two names are mixed", tasks: []benchmodels.ScorecardTask{ablationScoredTask("t1", "l1-only"), ablationScoredTask("t2", "no-research")}, expected: "mixed"},
+		{name: "a blank next to a name is mixed (finder E39)", tasks: []benchmodels.ScorecardTask{ablationScoredTask("t1", ""), ablationScoredTask("t2", "no-research")}, expected: "mixed"},
+		{name: "none has one", tasks: []benchmodels.ScorecardTask{ablationScoredTask("t1", ""), ablationScoredTask("t2", "")}, expected: ""},
 		{name: "zero tasks", tasks: nil, expected: ""},
-		{name: "a blocked row does not count", tasks: []models.ScorecardTask{ablationScoredTask("t1", "l1-only"), blockedRow}, expected: "l1-only"},
+		{name: "a blocked row does not count", tasks: []benchmodels.ScorecardTask{ablationScoredTask("t1", "l1-only"), blockedRow}, expected: "l1-only"},
 	}
 
 	for _, testCase := range testCases {

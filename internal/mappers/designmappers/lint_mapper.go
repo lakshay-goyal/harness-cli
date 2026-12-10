@@ -2,12 +2,12 @@ package designmappers
 
 import (
 	"harness_cli/internal/dtos/designdtos"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/designmodels"
 )
 
 // ToLintReportDTO copies the report for printing and counts its errors and warnings.
 // Findings keep their order and are never nil, so JSON shows "findings": [] for a clean report.
-func ToLintReportDTO(report models.LintReport) designdtos.LintReportDTO {
+func ToLintReportDTO(report designmodels.LintReport) designdtos.LintReportDTO {
 	reportDTO := designdtos.LintReportDTO{
 		SpecPath: report.SpecPath,
 		Passed:   report.Passed,
@@ -15,7 +15,7 @@ func ToLintReportDTO(report models.LintReport) designdtos.LintReportDTO {
 		Findings: []designdtos.LintFindingDTO{},
 	}
 	for _, finding := range report.Findings {
-		if finding.Severity == models.LintSeverityWarning {
+		if finding.Severity == designmodels.LintSeverityWarning {
 			reportDTO.WarningCount++
 		} else {
 			reportDTO.ErrorCount++
@@ -26,7 +26,7 @@ func ToLintReportDTO(report models.LintReport) designdtos.LintReportDTO {
 }
 
 // toLintFindingDTO copies one finding.
-func toLintFindingDTO(finding models.LintFinding) designdtos.LintFindingDTO {
+func toLintFindingDTO(finding designmodels.LintFinding) designdtos.LintFindingDTO {
 	return designdtos.LintFindingDTO{
 		RuleID:   finding.RuleID,
 		Severity: finding.Severity,

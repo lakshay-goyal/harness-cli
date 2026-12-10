@@ -12,7 +12,12 @@ import (
 
 	"harness_cli/internal/apperrors/bencherrors"
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/benchmodels"
+	"harness_cli/internal/models/deploymodels"
+	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/models/intakemodels"
+	"harness_cli/internal/models/monitormodels"
+	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/repositories/benchrepositories"
 	"harness_cli/internal/repositories/deployrepositories"
 	"harness_cli/internal/repositories/designrepositories"
@@ -44,7 +49,7 @@ const (
 // BenchContributionService turns one failed production run into a local, anonymized ForgeBench draft.
 type BenchContributionService interface {
 	// ContributeProductionFailure needs request.Consent; the request must already be validated.
-	ContributeProductionFailure(request requests.BenchContributeRequest) (*models.BenchContributionResult, error)
+	ContributeProductionFailure(request requests.BenchContributeRequest) (*benchmodels.BenchContributionResult, error)
 }
 
 // BenchContributionDependencies are everything the service may touch (R21). No adapter, model or network.
@@ -99,7 +104,7 @@ func NewBenchContributionService(dependencies BenchContributionDependencies, set
 
 // ContributeProductionFailure is `forge bench contribute <run-id> --consent`: it turns one failed production run
 // into a draft ForgeBench task folder under contributions/bench/<task-id>/ for the user to review.
-func (service *benchContributionService) ContributeProductionFailure(request requests.BenchContributeRequest) (*models.BenchContributionResult, error) {
+func (service *benchContributionService) ContributeProductionFailure(request requests.BenchContributeRequest) (*benchmodels.BenchContributionResult, error) {
 	// 1. Stop before reading a single file when the user did not consent.
 	if err := service.guardConsentGiven(request); err != nil {
 		return nil, err
@@ -142,11 +147,11 @@ func (service *benchContributionService) ContributeProductionFailure(request req
 	// 8. Log ids and counts only, and tell the user where the draft is.
 	service.logDraftWritten(request.RunID, taskID, anonymizationCounts)
 	folder := service.benchContributionRepository.ContributionFolder(taskID)
-	return &models.BenchContributionResult{Record: *record, Folder: folder}, nil
+	return &benchmodels.BenchContributionResult{Record: *record, Folder: folder}, nil
 }
 
 // loadIntentAndSpec loads intent.yaml, then the spec the failed run used.
-func (service *benchContributionService) loadIntentAndSpec(fixture *models.RegressionFixture) (*models.IntentContract, *models.WorkflowSpec, error) {
+func (service *benchContributionService) loadIntentAndSpec(fixture *monitormodels.RegressionFixture) (*intakemodels.IntentContract, *designmodels.WorkflowSpec, error) {
 	intent, err := service.loadIntent()
 	if err != nil {
 		return nil, nil, err
@@ -159,7 +164,7 @@ func (service *benchContributionService) loadIntentAndSpec(fixture *models.Regre
 }
 
 // saveDraftAndConfirmReload writes the three YAML files, then reads them back with S59's own loader.
-func (service *benchContributionService) saveDraftAndConfirmReload(task *models.BenchTask, taskID string) error {
+func (service *benchContributionService) saveDraftAndConfirmReload(task *benchmodels.BenchTask, taskID string) error {
 	if err := service.saveDraftFiles(task); err != nil {
 		return err
 	}
@@ -172,7 +177,7 @@ func (service *benchContributionService) loadFailedRun(runID string) error {
 	if err != nil {
 		return service.inputLoadError(contributionRunIndexArtifact, err)
 	}
-	var lastEntry *models.RunIndexEntry
+	var lastEntry *deploymodels.RunIndexEntry
 	for entryIndex := range entries {
 		if entries[entryIndex].RunID == runID {
 			lastEntry = &entries[entryIndex]
@@ -182,7 +187,7 @@ func (service *benchContributionService) loadFailedRun(runID string) error {
 }
 
 // loadFixture loads regressions/<run-id>.json (R04).
-func (service *benchContributionService) loadFixture(runID string) (*models.RegressionFixture, error) {
+func (service *benchContributionService) loadFixture(runID string) (*monitormodels.RegressionFixture, error) {
 	fixture, err := service.regressionFixtureRepository.FindRegressionFixture(runID)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, bencherrors.NewErrBenchContributionFixtureMissing(runID)
@@ -194,7 +199,7 @@ func (service *benchContributionService) loadFixture(runID string) (*models.Regr
 }
 
 // loadIntent loads intent.yaml (R05).
-func (service *benchContributionService) loadIntent() (*models.IntentContract, error) {
+func (service *benchContributionService) loadIntent() (*intakemodels.IntentContract, error) {
 	intent, err := service.intentRepository.FindIntent()
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, bencherrors.NewErrBenchContributionInputMissing(contributionIntentArtifact)
@@ -206,14 +211,14 @@ func (service *benchContributionService) loadIntent() (*models.IntentContract, e
 }
 
 // loadMatchingSpec loads spec.yaml and checks it is the spec the failed run used (R06).
-func (service *benchContributionService) loadMatchingSpec(fixture *models.RegressionFixture) (*models.WorkflowSpec, error) {
-	spec, err := service.specService.GetSpec(models.DefaultSpecPath)
+func (service *benchContributionService) loadMatchingSpec(fixture *monitormodels.RegressionFixture) (*designmodels.WorkflowSpec, error) {
+	spec, err := service.specService.GetSpec(designmodels.DefaultSpecPath)
 	if err != nil {
-		return nil, service.inputLoadError(models.DefaultSpecPath, err)
+		return nil, service.inputLoadError(designmodels.DefaultSpecPath, err)
 	}
 	currentSpecHash, err := service.specService.SpecHash(spec)
 	if err != nil {
-		return nil, service.inputLoadError(models.DefaultSpecPath, err)
+		return nil, service.inputLoadError(designmodels.DefaultSpecPath, err)
 	}
 	if err := guardSpecUnchanged(fixture.SpecHash, currentSpecHash); err != nil {
 		return nil, err
@@ -235,33 +240,33 @@ func (service *benchContributionService) inputLoadError(artifact string, err err
 
 // buildDraft anonymizes the spec, then builds the oracle, the task and the persona from it (§4.5). It returns the
 // draft and the anonymizer counts.
-func (service *benchContributionService) buildDraft(taskID string, request requests.BenchContributeRequest, intent *models.IntentContract,
-	fixture *models.RegressionFixture, spec *models.WorkflowSpec) (models.BenchContributionDraft, []models.AnonymizationCount, error) {
+func (service *benchContributionService) buildDraft(taskID string, request requests.BenchContributeRequest, intent *intakemodels.IntentContract,
+	fixture *monitormodels.RegressionFixture, spec *designmodels.WorkflowSpec) (benchmodels.BenchContributionDraft, []benchmodels.AnonymizationCount, error) {
 	knownTerms := CollectKnownTerms(intent, service.homeDirectory, request.RedactTerms)
 	anonymizer, err := NewAnonymizer(service.secretScanner, knownTerms)
 	if err != nil {
 		anonymizerError := &bencherrors.ErrBenchContributionAnonymizerFailed{Err: err}
 		service.logger.Error("bench contribution anonymizer could not be built", "error_code", anonymizerError.ErrorCode())
-		return models.BenchContributionDraft{}, nil, anonymizerError
+		return benchmodels.BenchContributionDraft{}, nil, anonymizerError
 	}
 	referenceSpec := AnonymizeReferenceSpec(spec, taskID, anonymizer)
 	oracle := BuildContributionOracle(referenceSpec, intent, fixture.FailedNode, anonymizer)
 	task := BuildContributionTask(taskID, request, intent, fixture, oracle, anonymizer)
 	task.Persona = BuildContributionPersona(taskID, intent, anonymizer)
 	task.ReferenceSpec = referenceSpec
-	return models.BenchContributionDraft{Task: task}, anonymizer.Counts(), nil
+	return benchmodels.BenchContributionDraft{Task: task}, anonymizer.Counts(), nil
 }
 
 // saveDraftFiles writes task.yaml, persona.yaml and reference_spec.yaml, each with one atomic write. When a write
 // fails, the files of this draft are removed (R17, R18).
-func (service *benchContributionService) saveDraftFiles(task *models.BenchTask) error {
+func (service *benchContributionService) saveDraftFiles(task *benchmodels.BenchTask) error {
 	if err := service.benchContributionRepository.SaveTaskFile(task); err != nil {
 		return service.removeDraftFiles(task.ID, service.savingError(task.ID, err))
 	}
 	if err := service.benchContributionRepository.SavePersonaFile(task.ID, task.Persona); err != nil {
 		return service.removeDraftFiles(task.ID, service.savingError(task.ID, err))
 	}
-	referenceSpecPath := benchrepositories.BenchContributionFilePath(task.ID, models.DefaultReferenceSpecFileName)
+	referenceSpecPath := benchrepositories.BenchContributionFilePath(task.ID, benchmodels.DefaultReferenceSpecFileName)
 	if err := service.specRepository.SaveSpec(referenceSpecPath, task.ReferenceSpec); err != nil {
 		return service.removeDraftFiles(task.ID, service.savingError(task.ID, err))
 	}
@@ -282,19 +287,19 @@ func (service *benchContributionService) confirmDraftReloads(taskID string) erro
 }
 
 // saveContributionRecord writes contribution.json with the consent time read once from the clock (R19).
-func (service *benchContributionService) saveContributionRecord(taskID string, anonymizationCounts []models.AnonymizationCount) (*models.BenchContribution, error) {
+func (service *benchContributionService) saveContributionRecord(taskID string, anonymizationCounts []benchmodels.AnonymizationCount) (*benchmodels.BenchContribution, error) {
 	now := service.currentTime()
-	record := &models.BenchContribution{
-		SchemaVersion:  models.CurrentBenchContributionSchemaVersion,
+	record := &benchmodels.BenchContribution{
+		SchemaVersion:  benchmodels.CurrentBenchContributionSchemaVersion,
 		TaskID:         taskID,
-		Status:         models.BenchContributionStatusDraft,
-		Source:         models.BenchContributionSourceProductionFailure,
-		Consent:        models.BenchContributionConsent{Given: true, Method: models.BenchContributionConsentMethodFlag, GivenAt: now},
+		Status:         benchmodels.BenchContributionStatusDraft,
+		Source:         benchmodels.BenchContributionSourceProductionFailure,
+		Consent:        benchmodels.BenchContributionConsent{Given: true, Method: benchmodels.BenchContributionConsentMethodFlag, GivenAt: now},
 		CreatedAt:      now,
-		Files:          []string{models.BenchTaskFileName, models.DefaultPersonaFileName, models.DefaultReferenceSpecFileName},
+		Files:          []string{benchmodels.BenchTaskFileName, benchmodels.DefaultPersonaFileName, benchmodels.DefaultReferenceSpecFileName},
 		Anonymization:  anonymizationCounts,
 		ReviewRequired: true,
-		ReviewNotes:    models.BenchContributionReviewNotes(),
+		ReviewNotes:    benchmodels.BenchContributionReviewNotes(),
 	}
 	if err := service.benchContributionRepository.SaveContributionRecord(record); err != nil {
 		return nil, service.removeDraftFiles(taskID, service.savingError(taskID, err))
@@ -319,7 +324,7 @@ func (service *benchContributionService) removeDraftFiles(taskID string, cause e
 }
 
 // logDraftWritten logs one Info line with the run id, the task id and one attribute per rule count (R22).
-func (service *benchContributionService) logDraftWritten(runID string, taskID string, anonymizationCounts []models.AnonymizationCount) {
+func (service *benchContributionService) logDraftWritten(runID string, taskID string, anonymizationCounts []benchmodels.AnonymizationCount) {
 	attributes := []any{shared.LogKeyRunID, runID, "task_id", taskID}
 	for _, count := range anonymizationCounts {
 		attributes = append(attributes, count.Rule, count.Count)
@@ -330,12 +335,12 @@ func (service *benchContributionService) logDraftWritten(runID string, taskID st
 // ContributionTaskID is "prod-" + the first 12 hex characters of sha256(runID).
 func ContributionTaskID(runID string) string {
 	runIDHash := sha256.Sum256([]byte(runID))
-	return models.BenchContributionTaskIDPrefix + hex.EncodeToString(runIDHash[:])[:contributionTaskIDHexCharacters]
+	return benchmodels.BenchContributionTaskIDPrefix + hex.EncodeToString(runIDHash[:])[:contributionTaskIDHexCharacters]
 }
 
 // AnonymizeReferenceSpec returns a deep copy with id = taskID and the listed text fields anonymized (R15).
-func AnonymizeReferenceSpec(spec *models.WorkflowSpec, taskID string, anonymizer *Anonymizer) *models.WorkflowSpec {
-	copiedSpec := &models.WorkflowSpec{
+func AnonymizeReferenceSpec(spec *designmodels.WorkflowSpec, taskID string, anonymizer *Anonymizer) *designmodels.WorkflowSpec {
+	copiedSpec := &designmodels.WorkflowSpec{
 		Version: spec.Version,
 		ID:      taskID,
 		Intent:  anonymizer.AnonymizeText(spec.Intent),
@@ -343,13 +348,13 @@ func AnonymizeReferenceSpec(spec *models.WorkflowSpec, taskID string, anonymizer
 		Secrets: copyContributionTexts(spec.Secrets),
 	}
 	if spec.Schemas != nil {
-		copiedSpec.Schemas = map[string]models.JSONSchemaSubset{}
+		copiedSpec.Schemas = map[string]designmodels.JSONSchemaSubset{}
 		for schemaName, schema := range spec.Schemas {
 			copiedSpec.Schemas[schemaName] = anonymizeSchemaTexts(schema, anonymizer)
 		}
 	}
 	if spec.Nodes != nil {
-		copiedSpec.Nodes = []models.SpecNode{}
+		copiedSpec.Nodes = []designmodels.SpecNode{}
 		for _, node := range spec.Nodes {
 			copiedNode := copySpecNode(node)
 			anonymizeNodeTexts(&copiedNode, anonymizer)
@@ -360,13 +365,13 @@ func AnonymizeReferenceSpec(spec *models.WorkflowSpec, taskID string, anonymizer
 		copiedSpec.Edges = append([][2]string{}, spec.Edges...)
 	}
 	if spec.OnError != nil {
-		copiedSpec.OnError = &models.SpecErrorPolicy{Notify: anonymizer.AnonymizeText(spec.OnError.Notify)}
+		copiedSpec.OnError = &designmodels.SpecErrorPolicy{Notify: anonymizer.AnonymizeText(spec.OnError.Notify)}
 	}
 	return copiedSpec
 }
 
 // copySpecNode returns a deep copy of one node: no slice, map or pointer is shared with the input.
-func copySpecNode(node models.SpecNode) models.SpecNode {
+func copySpecNode(node designmodels.SpecNode) designmodels.SpecNode {
 	copiedNode := node
 	copiedNode.In = copyContributionTextMap(node.In)
 	copiedNode.Rules = copyContributionTexts(node.Rules)
@@ -396,7 +401,7 @@ func copySpecNode(node models.SpecNode) models.SpecNode {
 }
 
 // anonymizeNodeTexts anonymizes the free-text fields of one copied node (§4.5 list). Every other field stays.
-func anonymizeNodeTexts(node *models.SpecNode, anonymizer *Anonymizer) {
+func anonymizeNodeTexts(node *designmodels.SpecNode, anonymizer *Anonymizer) {
 	node.Prompt = anonymizer.AnonymizeText(node.Prompt)
 	node.Rules = anonymizeContributionTexts(node.Rules, anonymizer)
 	if node.Human != nil {
@@ -412,13 +417,13 @@ func anonymizeNodeTexts(node *models.SpecNode, anonymizer *Anonymizer) {
 }
 
 // anonymizeSchemaTexts returns a new schema with every description and enum value anonymized, at every depth.
-func anonymizeSchemaTexts(schema models.JSONSchemaSubset, anonymizer *Anonymizer) models.JSONSchemaSubset {
+func anonymizeSchemaTexts(schema designmodels.JSONSchemaSubset, anonymizer *Anonymizer) designmodels.JSONSchemaSubset {
 	copiedSchema := schema
 	copiedSchema.Description = anonymizer.AnonymizeText(schema.Description)
 	copiedSchema.Enum = anonymizeContributionTexts(schema.Enum, anonymizer)
 	copiedSchema.Required = copyContributionTexts(schema.Required)
 	if schema.Properties != nil {
-		copiedSchema.Properties = map[string]models.JSONSchemaSubset{}
+		copiedSchema.Properties = map[string]designmodels.JSONSchemaSubset{}
 		for propertyName, property := range schema.Properties {
 			copiedSchema.Properties[propertyName] = anonymizeSchemaTexts(property, anonymizer)
 		}
@@ -478,9 +483,9 @@ type contributionOracleRule struct {
 
 // BuildContributionOracle maps the reference spec and intent criteria to oracle checks (R13). The reference spec
 // is the anonymized copy, so its ledger: texts are already anonymized; criteria are anonymized here.
-func BuildContributionOracle(referenceSpec *models.WorkflowSpec, intent *models.IntentContract, failedNodeID string,
-	anonymizer *Anonymizer) models.BenchStateOracle {
-	oracle := models.BenchStateOracle{Window: models.BenchContributionOracleWindow, Checks: []models.BenchOracleCheck{}}
+func BuildContributionOracle(referenceSpec *designmodels.WorkflowSpec, intent *intakemodels.IntentContract, failedNodeID string,
+	anonymizer *Anonymizer) benchmodels.BenchStateOracle {
+	oracle := benchmodels.BenchStateOracle{Window: benchmodels.BenchContributionOracleWindow, Checks: []benchmodels.BenchOracleCheck{}}
 	keptTriples := map[string]bool{}
 	for _, node := range contributionOracleCandidates(referenceSpec, failedNodeID) {
 		connector, operation, _ := splitContributionMCPUses(node.Uses)
@@ -493,7 +498,7 @@ func BuildContributionOracle(referenceSpec *models.WorkflowSpec, intent *models.
 				continue
 			}
 			keptTriples[triple] = true
-			oracle.Checks = append(oracle.Checks, models.BenchOracleCheck{
+			oracle.Checks = append(oracle.Checks, benchmodels.BenchOracleCheck{
 				ID: fmt.Sprintf("O%d", len(oracle.Checks)+1), Description: candidateRule.description,
 				Connector: connector, Operation: operation, Rule: candidateRule.rule,
 			})
@@ -503,9 +508,9 @@ func BuildContributionOracle(referenceSpec *models.WorkflowSpec, intent *models.
 }
 
 // contributionOracleCandidates lists the mcp: write nodes, the failed node first, then the rest in spec order.
-func contributionOracleCandidates(referenceSpec *models.WorkflowSpec, failedNodeID string) []models.SpecNode {
-	failedNodes := []models.SpecNode{}
-	otherNodes := []models.SpecNode{}
+func contributionOracleCandidates(referenceSpec *designmodels.WorkflowSpec, failedNodeID string) []designmodels.SpecNode {
+	failedNodes := []designmodels.SpecNode{}
+	otherNodes := []designmodels.SpecNode{}
 	for _, node := range referenceSpec.Nodes {
 		if _, _, isWriteNode := contributionWriteNodeOperation(node); !isWriteNode {
 			continue
@@ -521,7 +526,7 @@ func contributionOracleCandidates(referenceSpec *models.WorkflowSpec, failedNode
 
 // contributionNodeRules lists a node's rule texts: each "ledger:" assert (trimmed), then each simulated-clock
 // criterion the node covers (anonymized).
-func contributionNodeRules(node models.SpecNode, intent *models.IntentContract, anonymizer *Anonymizer) []contributionOracleRule {
+func contributionNodeRules(node designmodels.SpecNode, intent *intakemodels.IntentContract, anonymizer *Anonymizer) []contributionOracleRule {
 	nodeRules := []contributionOracleRule{}
 	for _, assertion := range node.Verify.Assert {
 		if !strings.HasPrefix(assertion, contributionLedgerAssertPrefix) {
@@ -534,7 +539,7 @@ func contributionNodeRules(node models.SpecNode, intent *models.IntentContract, 
 		return nodeRules
 	}
 	for _, criterion := range intent.SuccessCriteria {
-		if criterion.Check != models.CriterionCheckSimulatedClock || !benchRunnerListHolds(node.Covers, criterion.ID) {
+		if criterion.Check != intakemodels.CriterionCheckSimulatedClock || !benchRunnerListHolds(node.Covers, criterion.ID) {
 			continue
 		}
 		nodeRules = append(nodeRules, contributionOracleRule{
@@ -545,22 +550,22 @@ func contributionNodeRules(node models.SpecNode, intent *models.IntentContract, 
 }
 
 // BuildContributionTask fills the task (without Persona and ReferenceSpec).
-func BuildContributionTask(taskID string, request requests.BenchContributeRequest, intent *models.IntentContract,
-	fixture *models.RegressionFixture, oracle models.BenchStateOracle, anonymizer *Anonymizer) *models.BenchTask {
-	return &models.BenchTask{
-		SchemaVersion: models.CurrentBenchTaskSchemaVersion,
+func BuildContributionTask(taskID string, request requests.BenchContributeRequest, intent *intakemodels.IntentContract,
+	fixture *monitormodels.RegressionFixture, oracle benchmodels.BenchStateOracle, anonymizer *Anonymizer) *benchmodels.BenchTask {
+	return &benchmodels.BenchTask{
+		SchemaVersion: benchmodels.CurrentBenchTaskSchemaVersion,
 		ID:            taskID,
 		Request:       anonymizer.AnonymizeText(intent.Goal),
 		Category:      request.Category,
 		Difficulty:    request.Difficulty,
 		Feasibility:   request.Feasibility,
-		MustCatchGaps: []models.BenchGap{buildContributionFailureGap(fixture, anonymizer)},
+		MustCatchGaps: []benchmodels.BenchGap{buildContributionFailureGap(fixture, anonymizer)},
 		StateOracle:   oracle,
 	}
 }
 
 // buildContributionFailureGap is gap MG1: the production failure, with the error code and failed node as keywords.
-func buildContributionFailureGap(fixture *models.RegressionFixture, anonymizer *Anonymizer) models.BenchGap {
+func buildContributionFailureGap(fixture *monitormodels.RegressionFixture, anonymizer *Anonymizer) benchmodels.BenchGap {
 	gapText := "The workflow failed in production"
 	if fixture.FailedNode != "" {
 		gapText += " at node " + fixture.FailedNode
@@ -579,12 +584,12 @@ func buildContributionFailureGap(fixture *models.RegressionFixture, anonymizer *
 		}
 		keywords = append(keywords, keyword)
 	}
-	return models.BenchGap{ID: contributionGapID, Text: anonymizer.AnonymizeText(gapText + "."), Keywords: keywords}
+	return benchmodels.BenchGap{ID: contributionGapID, Text: anonymizer.AnonymizeText(gapText + "."), Keywords: keywords}
 }
 
 // BuildContributionPersona maps intent constraints and stated assumptions to a persona (R14).
-func BuildContributionPersona(taskID string, intent *models.IntentContract, anonymizer *Anonymizer) *models.Persona {
-	requirements := []models.HiddenRequirement{}
+func BuildContributionPersona(taskID string, intent *intakemodels.IntentContract, anonymizer *Anonymizer) *sharedmodels.Persona {
+	requirements := []sharedmodels.HiddenRequirement{}
 	for _, constraint := range intent.Constraints {
 		anonymizedConstraint := anonymizer.AnonymizeText(constraint)
 		if strings.TrimSpace(anonymizedConstraint) == "" {
@@ -601,27 +606,27 @@ func BuildContributionPersona(taskID string, intent *models.IntentContract, anon
 		requirements = append(requirements, newContributionRequirement(len(requirements)+1, assumption.Slot+": "+anonymizedValue,
 			assumption.Slot, anonymizedValue, contributionAssumptionsField))
 	}
-	return &models.Persona{
-		SchemaVersion:         models.CurrentPersonaSchemaVersion,
+	return &sharedmodels.Persona{
+		SchemaVersion:         sharedmodels.CurrentPersonaSchemaVersion,
 		ID:                    taskID + contributionPersonaIDSuffix,
 		Name:                  contributionPersonaName,
 		Background:            contributionPersonaBackground,
 		DefaultFreeTextAnswer: contributionPersonaFreeText,
 		HiddenRequirements:    requirements,
 		Gates: map[string]string{
-			models.PersonaGateSignIntent: models.PersonaGateApprove,
-			models.PersonaGateDesignPick: models.PersonaGatePickRecommended,
+			sharedmodels.PersonaGateSignIntent: sharedmodels.PersonaGateApprove,
+			sharedmodels.PersonaGateDesignPick: sharedmodels.PersonaGatePickRecommended,
 		},
 	}
 }
 
 // newContributionRequirement builds hidden requirement H<number>, recalled when the field holds the lower-cased answer.
-func newContributionRequirement(number int, text string, slot string, answer string, recallField string) models.HiddenRequirement {
-	return models.HiddenRequirement{
+func newContributionRequirement(number int, text string, slot string, answer string, recallField string) sharedmodels.HiddenRequirement {
+	return sharedmodels.HiddenRequirement{
 		ID:     fmt.Sprintf("H%d", number),
 		Text:   text,
 		Slots:  []string{slot},
 		Answer: answer,
-		Recall: models.PersonaRecall{Fields: []string{recallField}, ContainsAny: []string{strings.ToLower(answer)}},
+		Recall: sharedmodels.PersonaRecall{Fields: []string{recallField}, ContainsAny: []string{strings.ToLower(answer)}},
 	}
 }

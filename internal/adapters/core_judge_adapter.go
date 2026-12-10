@@ -4,7 +4,7 @@ import (
 	"context"
 
 	"harness_cli/internal/apperrors/verifyerrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/sharedmodels"
 )
 
 // coreJudgeSystemPrompt is the system prompt of the core judge.
@@ -13,11 +13,11 @@ const coreJudgeSystemPrompt = "You are Forge's judge. You have no tools and no h
 // coreJudgeAdapter asks the agent core for a verdict in a fresh context with no tools.
 type coreJudgeAdapter struct {
 	core         CoreAdapter
-	judgeProfile models.AgentProfile
+	judgeProfile sharedmodels.AgentProfile
 }
 
 // NewCoreJudgeAdapter returns a judge that asks the agent core in a fresh context with no tools.
-func NewCoreJudgeAdapter(core CoreAdapter, judgeProfile models.AgentProfile) JudgeAdapter {
+func NewCoreJudgeAdapter(core CoreAdapter, judgeProfile sharedmodels.AgentProfile) JudgeAdapter {
 	return &coreJudgeAdapter{core: core, judgeProfile: judgeProfile}
 }
 

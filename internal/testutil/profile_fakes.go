@@ -3,7 +3,7 @@ package testutil
 import (
 	"testing/fstest"
 
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/sharedmodels"
 )
 
 // testProfileModel is the model every TestAgentProfile uses.
@@ -19,27 +19,27 @@ const (
 const testProfileFilesDirectory = "profiles/"
 
 // TestToolCatalog returns the same tools as the embedded catalog.
-func TestToolCatalog() models.ToolCatalog {
-	return models.ToolCatalog{
-		SchemaVersion: models.CurrentToolCatalogSchemaVersion,
-		Tools: []models.ToolDefinition{
-			{Name: "Read", Effect: models.EffectRead, PathField: "file_path"},
-			{Name: "Glob", Effect: models.EffectRead, PathField: "path", PathOptional: true, PatternFields: []string{"pattern"}},
-			{Name: "Grep", Effect: models.EffectRead, PathField: "path", PathOptional: true, PatternFields: []string{"glob"}},
-			{Name: "WebSearch", Effect: models.EffectRead},
-			{Name: "WebFetch", Effect: models.EffectRead},
-			{Name: "Write", Effect: models.EffectWrite, PathField: "file_path"},
-			{Name: "Edit", Effect: models.EffectWrite, PathField: "file_path"},
-			{Name: "NotebookEdit", Effect: models.EffectWrite, PathField: "notebook_path"},
+func TestToolCatalog() sharedmodels.ToolCatalog {
+	return sharedmodels.ToolCatalog{
+		SchemaVersion: sharedmodels.CurrentToolCatalogSchemaVersion,
+		Tools: []sharedmodels.ToolDefinition{
+			{Name: "Read", Effect: sharedmodels.EffectRead, PathField: "file_path"},
+			{Name: "Glob", Effect: sharedmodels.EffectRead, PathField: "path", PathOptional: true, PatternFields: []string{"pattern"}},
+			{Name: "Grep", Effect: sharedmodels.EffectRead, PathField: "path", PathOptional: true, PatternFields: []string{"glob"}},
+			{Name: "WebSearch", Effect: sharedmodels.EffectRead},
+			{Name: "WebFetch", Effect: sharedmodels.EffectRead},
+			{Name: "Write", Effect: sharedmodels.EffectWrite, PathField: "file_path"},
+			{Name: "Edit", Effect: sharedmodels.EffectWrite, PathField: "file_path"},
+			{Name: "NotebookEdit", Effect: sharedmodels.EffectWrite, PathField: "notebook_path"},
 		},
 	}
 }
 
 // TestAgentProfile returns a valid profile with the given name, mode and lists, for decision tables.
 // External writes are denied; set ExternalWrites on the result to test another policy.
-func TestAgentProfile(name string, mode string, allowedTools []string, writeAllowlist []string, readDenylist []string) models.AgentProfile {
-	return models.AgentProfile{
-		SchemaVersion:    models.CurrentAgentProfileSchemaVersion,
+func TestAgentProfile(name string, mode string, allowedTools []string, writeAllowlist []string, readDenylist []string) sharedmodels.AgentProfile {
+	return sharedmodels.AgentProfile{
+		SchemaVersion:    sharedmodels.CurrentAgentProfileSchemaVersion,
 		Name:             name,
 		Model:            testProfileModel,
 		SystemPromptFile: name + ".md",
@@ -49,8 +49,8 @@ func TestAgentProfile(name string, mode string, allowedTools []string, writeAllo
 		ReadDenylist:     readDenylist,
 		MaxTurns:         testProfileMaxTurns,
 		TokenBudget:      testProfileTokenBudget,
-		ExternalWrites:   models.ExternalWritesDeny,
-		Source:           models.ProfileSourceEmbedded,
+		ExternalWrites:   sharedmodels.ExternalWritesDeny,
+		Source:           sharedmodels.ProfileSourceEmbedded,
 	}
 }
 
@@ -68,10 +68,10 @@ func TestProfileFiles(filesByName map[string]string) fstest.MapFS {
 type AllowAllToolCallDecider struct{}
 
 // DecideToolCall allows the call.
-func (AllowAllToolCallDecider) DecideToolCall(request models.ToolCallRequest) models.ToolCallDecision {
-	return models.ToolCallDecision{
+func (AllowAllToolCallDecider) DecideToolCall(request sharedmodels.ToolCallRequest) sharedmodels.ToolCallDecision {
+	return sharedmodels.ToolCallDecision{
 		Allow:  true,
-		Rule:   models.RuleAllowed,
+		Rule:   sharedmodels.RuleAllowed,
 		Reason: request.ToolName + " allowed by AllowAllToolCallDecider",
 	}
 }
@@ -80,10 +80,10 @@ func (AllowAllToolCallDecider) DecideToolCall(request models.ToolCallRequest) mo
 type DenyAllToolCallDecider struct{}
 
 // DecideToolCall denies the call.
-func (DenyAllToolCallDecider) DecideToolCall(request models.ToolCallRequest) models.ToolCallDecision {
-	return models.ToolCallDecision{
+func (DenyAllToolCallDecider) DecideToolCall(request sharedmodels.ToolCallRequest) sharedmodels.ToolCallDecision {
+	return sharedmodels.ToolCallDecision{
 		Allow:  false,
-		Rule:   models.RuleToolNotAllowed,
+		Rule:   sharedmodels.RuleToolNotAllowed,
 		Reason: request.ToolName + " denied by DenyAllToolCallDecider",
 	}
 }

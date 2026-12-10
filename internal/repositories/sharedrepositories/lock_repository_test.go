@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/storage"
 )
 
@@ -16,9 +16,9 @@ const lockRepositoryTestFileName = "forge.lock"
 func TestLockRepositoryRoundTripsTheLockFile(t *testing.T) {
 	fileStore := storage.NewMemoryFileStore()
 	repository := NewLockRepository(fileStore)
-	lock := &models.ForgeLock{
+	lock := &sharedmodels.ForgeLock{
 		SchemaVersion: 1,
-		Recipes:       []models.LockedItem{{ID: "social/x-posting", Version: "v1.0.0", Hash: strings.Repeat("a", 64)}},
+		Recipes:       []sharedmodels.LockedItem{{ID: "social/x-posting", Version: "v1.0.0", Hash: strings.Repeat("a", 64)}},
 	}
 
 	saveError := repository.SaveLock(lock)

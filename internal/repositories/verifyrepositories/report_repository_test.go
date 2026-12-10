@@ -16,10 +16,14 @@ import (
 
 	"harness_cli/internal/apperrors/monitorerrors"
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/models/sharedmodels"
+	"harness_cli/internal/models/verifymodels"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
 )
+
+// Europe/Berlin must load even on machines without a zoneinfo folder
 
 // Europe/Berlin must load even on machines without a zoneinfo folder
 
@@ -28,7 +32,7 @@ const reportCanonicalPath = "reports/verify-2026-11-28T09-00.json"
 
 // T01 (R01, R02, E22, E45): the canonical text decodes and encodes again to the very same bytes.
 func TestCanonicalVerifyReportRoundTripsByteForByte(t *testing.T) {
-	var decodedReport models.VerifyReport
+	var decodedReport verifymodels.VerifyReport
 
 	decodeErr := json.Unmarshal([]byte(testutil.CanonicalVerifyReportJSON), &decodedReport)
 	encodedAgain, encodeErr := json.MarshalIndent(decodedReport, "", "  ")
@@ -43,8 +47,8 @@ func TestCanonicalVerifyReportRoundTripsByteForByte(t *testing.T) {
 	if string(encodedFixture) != testutil.CanonicalVerifyReportJSON {
 		t.Errorf("NewTestVerifyReport does not encode to the canonical text:\n%s", encodedFixture)
 	}
-	if decodedReport.SchemaVersion != models.CurrentVerifyReportSchemaVersion || models.CurrentVerifyReportSchemaVersion != 1 {
-		t.Errorf("expected schema_version 1, got %d (current %d)", decodedReport.SchemaVersion, models.CurrentVerifyReportSchemaVersion)
+	if decodedReport.SchemaVersion != verifymodels.CurrentVerifyReportSchemaVersion || verifymodels.CurrentVerifyReportSchemaVersion != 1 {
+		t.Errorf("expected schema_version 1, got %d (current %d)", decodedReport.SchemaVersion, verifymodels.CurrentVerifyReportSchemaVersion)
 	}
 	if decodedReport.Cost.ProjectedRunUSDMonth != 3.1 || !strings.Contains(testutil.CanonicalVerifyReportJSON, `"projected_run_usd_month": 3.1`+"\n") {
 		t.Errorf("expected 3.10 stored as 3.1, got %v", decodedReport.Cost.ProjectedRunUSDMonth)
@@ -53,34 +57,34 @@ func TestCanonicalVerifyReportRoundTripsByteForByte(t *testing.T) {
 
 // T02 (R03, E30): the PRD §10.6 text as printed decodes, and layers without a status read as empty.
 func TestPRDVerifyReportExampleDecodes(t *testing.T) {
-	var report models.VerifyReport
+	var report verifymodels.VerifyReport
 
 	err := json.Unmarshal([]byte(testutil.PRDVerifyReportExampleJSON), &report)
 
 	if err != nil {
 		t.Fatalf("expected the PRD text to decode, got %v", err)
 	}
-	if report.SchemaVersion != 0 || report.Workflow != "x-scheduled-posts" || report.SpecHash != "9f2c…" || report.Verdict != models.VerdictPassWithWarnings {
+	if report.SchemaVersion != 0 || report.Workflow != "x-scheduled-posts" || report.SpecHash != "9f2c…" || report.Verdict != verifymodels.VerdictPassWithWarnings {
 		t.Errorf("unexpected header: version %d, workflow %q, spec hash %q, verdict %q", report.SchemaVersion, report.Workflow, report.SpecHash, report.Verdict)
 	}
-	if report.Layers[models.LayerL0].Status != models.CheckStatusPass || report.Layers[models.LayerL0].Rules != 14 {
-		t.Errorf("unexpected L0 %+v", report.Layers[models.LayerL0])
+	if report.Layers[verifymodels.LayerL0].Status != sharedmodels.CheckStatusPass || report.Layers[verifymodels.LayerL0].Rules != 14 {
+		t.Errorf("unexpected L0 %+v", report.Layers[verifymodels.LayerL0])
 	}
-	for _, layerName := range []string{models.LayerL1, models.LayerL3, models.LayerL4} {
+	for _, layerName := range []string{verifymodels.LayerL1, verifymodels.LayerL3, verifymodels.LayerL4} {
 		if _, found := report.Layers[layerName]; !found || report.Layers[layerName].Status != "" {
 			t.Errorf("expected layer %s present with an empty status, got %+v (found %v)", layerName, report.Layers[layerName], found)
 		}
 	}
-	reportExpectNodes(t, report.Layers[models.LayerL1].Nodes)
-	criteria := report.Layers[models.LayerL4].Criteria
-	expectedCriteria := []models.CriterionResult{
-		{ID: "SC1", Status: models.CheckStatusPass},
-		{ID: "SC3", Status: models.CheckStatusWarn, Note: "2/12 drafts below voice rubric"},
+	reportExpectNodes(t, report.Layers[verifymodels.LayerL1].Nodes)
+	criteria := report.Layers[verifymodels.LayerL4].Criteria
+	expectedCriteria := []verifymodels.CriterionResult{
+		{ID: "SC1", Status: sharedmodels.CheckStatusPass},
+		{ID: "SC3", Status: sharedmodels.CheckStatusWarn, Note: "2/12 drafts below voice rubric"},
 	}
 	if !reflect.DeepEqual(criteria, expectedCriteria) {
 		t.Errorf("expected criteria %+v, got %+v", expectedCriteria, criteria)
 	}
-	agreement := report.Layers[models.LayerL4].JudgeHumanAgreement
+	agreement := report.Layers[verifymodels.LayerL4].JudgeHumanAgreement
 	if agreement == nil || *agreement != 0.88 {
 		t.Errorf("expected judge-human agreement 0.88, got %v", agreement)
 	}
@@ -90,7 +94,7 @@ func TestPRDVerifyReportExampleDecodes(t *testing.T) {
 }
 
 // reportExpectNodes checks the three L1 nodes of the PRD example by id, kind and status.
-func reportExpectNodes(t *testing.T, nodes []models.NodeResult) {
+func reportExpectNodes(t *testing.T, nodes []verifymodels.NodeResult) {
 	t.Helper()
 	expectedNodes := []struct{ id, kind string }{{"draft", "llm"}, {"guard", "check"}, {"publish", "action"}}
 	if len(nodes) != len(expectedNodes) {
@@ -98,7 +102,7 @@ func reportExpectNodes(t *testing.T, nodes []models.NodeResult) {
 	}
 	for index, expectedNode := range expectedNodes {
 		node := nodes[index]
-		if node.ID != expectedNode.id || node.Kind != expectedNode.kind || node.Status != models.CheckStatusPass {
+		if node.ID != expectedNode.id || node.Kind != expectedNode.kind || node.Status != sharedmodels.CheckStatusPass {
 			t.Errorf("node %d: expected %s/%s/pass, got %+v", index, expectedNode.id, expectedNode.kind, node)
 		}
 	}
@@ -109,7 +113,7 @@ func TestTraceabilityMatrixRoundTrips(t *testing.T) {
 	matrix := testutil.NewTestTraceabilityMatrix()
 
 	encoded, encodeErr := json.Marshal(matrix)
-	var decodedMatrix models.TraceabilityMatrix
+	var decodedMatrix designmodels.TraceabilityMatrix
 	decodeErr := json.Unmarshal(encoded, &decodedMatrix)
 
 	if encodeErr != nil || decodeErr != nil {
@@ -124,7 +128,7 @@ func TestTraceabilityMatrixRoundTrips(t *testing.T) {
 			t.Errorf("expected %s in %s", fragment, encoded)
 		}
 	}
-	if models.CurrentTraceabilitySchemaVersion != 1 || models.CoverKindTest != "test" || models.CoverKindJudge != "judge" || models.CoverKindNode != "node" {
+	if designmodels.CurrentTraceabilitySchemaVersion != 1 || designmodels.CoverKindTest != "test" || designmodels.CoverKindJudge != "judge" || designmodels.CoverKindNode != "node" {
 		t.Errorf("unexpected traceability constants")
 	}
 }
@@ -421,7 +425,7 @@ func TestFindReportReadsOneReportByPath(t *testing.T) {
 		if firstErr != nil || secondErr != nil {
 			t.Fatalf("expected the report, got %v and %v", firstErr, secondErr)
 		}
-		for _, report := range []*models.VerifyReport{firstReport, secondReport} {
+		for _, report := range []*verifymodels.VerifyReport{firstReport, secondReport} {
 			encoded, encodeErr := json.MarshalIndent(report, "", "  ")
 			if encodeErr != nil || string(encoded) != testutil.CanonicalVerifyReportJSON {
 				t.Errorf("expected the canonical report, got %s (err %v)", encoded, encodeErr)
@@ -490,8 +494,8 @@ func reportExpectUnsupportedVersion(t *testing.T, err error, expectedPath string
 	if !errors.As(err, &unsupportedError) {
 		t.Fatalf("expected ErrUnsupportedReportVersion, got %T %v", err, err)
 	}
-	if unsupportedError.Path != expectedPath || unsupportedError.Found != expectedFound || unsupportedError.Supported != models.CurrentVerifyReportSchemaVersion {
-		t.Errorf("expected path %q, found %d, supported %d, got %+v", expectedPath, expectedFound, models.CurrentVerifyReportSchemaVersion, unsupportedError)
+	if unsupportedError.Path != expectedPath || unsupportedError.Found != expectedFound || unsupportedError.Supported != verifymodels.CurrentVerifyReportSchemaVersion {
+		t.Errorf("expected path %q, found %d, supported %d, got %+v", expectedPath, expectedFound, verifymodels.CurrentVerifyReportSchemaVersion, unsupportedError)
 	}
 	if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeInternalError {
 		t.Errorf("expected exit 1, got %d", sharederrors.ExitCodeFor(err))
@@ -539,12 +543,12 @@ func TestReportErrorsReportTheirExitAndErrorCodes(t *testing.T) {
 
 // T23 (R23, E45): the shared fixtures agree with the canonical text, and NewTestLayers sets only Status.
 func TestReportFixturesMatchTheCanonicalText(t *testing.T) {
-	statuses := map[string]models.CheckStatus{models.LayerL0: models.CheckStatusPass, models.LayerL4: models.CheckStatusWarn, "L9": "bogus"}
+	statuses := map[string]sharedmodels.CheckStatus{verifymodels.LayerL0: sharedmodels.CheckStatusPass, verifymodels.LayerL4: sharedmodels.CheckStatusWarn, "L9": "bogus"}
 
 	encoded, err := json.MarshalIndent(testutil.NewTestVerifyReport(), "", "  ")
 	layers := testutil.NewTestLayers(statuses)
 	changedReport := testutil.NewTestVerifyReport()
-	changedReport.Layers[models.LayerL0] = models.LayerResult{Status: models.CheckStatusFail}
+	changedReport.Layers[verifymodels.LayerL0] = verifymodels.LayerResult{Status: sharedmodels.CheckStatusFail}
 	changedReport.MandatoryLayers[0] = "changed"
 
 	if err != nil || string(encoded) != testutil.CanonicalVerifyReportJSON {
@@ -554,7 +558,7 @@ func TestReportFixturesMatchTheCanonicalText(t *testing.T) {
 		t.Errorf("expected %d layers, got %d", len(statuses), len(layers))
 	}
 	for layerName, status := range statuses {
-		if !reflect.DeepEqual(layers[layerName], models.LayerResult{Status: status}) {
+		if !reflect.DeepEqual(layers[layerName], verifymodels.LayerResult{Status: status}) {
 			t.Errorf("layer %s: expected only Status %q, got %+v", layerName, status, layers[layerName])
 		}
 	}
@@ -672,10 +676,10 @@ func TestFindReportHandlesOddJSONShapes(t *testing.T) {
 func TestSaveReportWithANonFiniteCostReturnsTheEncodeErrorAndWritesNothing(t *testing.T) {
 	testCases := []struct {
 		name string
-		cost models.ReportCost
+		cost verifymodels.ReportCost
 	}{
-		{"NaN build cost", models.ReportCost{BuildUSD: math.NaN()}},
-		{"infinite monthly cost", models.ReportCost{ProjectedRunUSDMonth: math.Inf(1)}},
+		{"NaN build cost", verifymodels.ReportCost{BuildUSD: math.NaN()}},
+		{"infinite monthly cost", verifymodels.ReportCost{ProjectedRunUSDMonth: math.Inf(1)}},
 	}
 
 	for _, testCase := range testCases {
@@ -698,12 +702,12 @@ func TestSaveReportWithANonFiniteCostReturnsTheEncodeErrorAndWritesNothing(t *te
 // T30 (R01, E38): judge_human_agreement 0 is kept as 0, and a missing one stays missing.
 func TestJudgeHumanAgreementKeepsZeroAndOmitsAbsent(t *testing.T) {
 	zeroAgreement := 0.0
-	withZero := models.LayerResult{Status: models.CheckStatusPass, JudgeHumanAgreement: &zeroAgreement}
-	withoutAgreement := models.LayerResult{Status: models.CheckStatusPass}
+	withZero := verifymodels.LayerResult{Status: sharedmodels.CheckStatusPass, JudgeHumanAgreement: &zeroAgreement}
+	withoutAgreement := verifymodels.LayerResult{Status: sharedmodels.CheckStatusPass}
 
 	encodedZero, zeroErr := json.Marshal(withZero)
 	encodedAbsent, absentErr := json.Marshal(withoutAgreement)
-	var decodedZero, decodedAbsent models.LayerResult
+	var decodedZero, decodedAbsent verifymodels.LayerResult
 	decodeZeroErr := json.Unmarshal(encodedZero, &decodedZero)
 	decodeAbsentErr := json.Unmarshal(encodedAbsent, &decodedAbsent)
 
@@ -748,7 +752,7 @@ func reportTestStoreWith(t *testing.T, reportNames []string, ignoredNames []stri
 	t.Helper()
 	fileStore := storage.NewMemoryFileStore()
 	for _, reportName := range reportNames {
-		reportTestWriteFile(t, fileStore, "reports/"+reportName, reportTestJSON(t, reportName, models.CurrentVerifyReportSchemaVersion))
+		reportTestWriteFile(t, fileStore, "reports/"+reportName, reportTestJSON(t, reportName, verifymodels.CurrentVerifyReportSchemaVersion))
 	}
 	for _, ignoredName := range ignoredNames {
 		reportTestWriteFile(t, fileStore, "reports/"+ignoredName, []byte("not a report"))

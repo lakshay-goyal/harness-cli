@@ -5,7 +5,7 @@ import (
 	"sort"
 	"testing"
 
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/services/lintrules"
 	"harness_cli/internal/testutil"
 )
@@ -20,8 +20,8 @@ func lintGraphRules() []lintrules.Rule {
 
 // lintSortedFindings returns a copy of the findings sorted by path, node id, severity and message,
 // so a test can compare them without depending on the order a rule produced them in.
-func lintSortedFindings(findings []models.LintFinding) []models.LintFinding {
-	sortedFindings := append([]models.LintFinding{}, findings...)
+func lintSortedFindings(findings []designmodels.LintFinding) []designmodels.LintFinding {
+	sortedFindings := append([]designmodels.LintFinding{}, findings...)
 	sort.SliceStable(sortedFindings, func(first, second int) bool {
 		left, right := sortedFindings[first], sortedFindings[second]
 		if left.Path != right.Path {
@@ -39,7 +39,7 @@ func lintSortedFindings(findings []models.LintFinding) []models.LintFinding {
 }
 
 // lintAssertFindings fails the test when the rule's findings are not exactly the expected ones (in any order).
-func lintAssertFindings(t *testing.T, expected []models.LintFinding, actual []models.LintFinding) {
+func lintAssertFindings(t *testing.T, expected []designmodels.LintFinding, actual []designmodels.LintFinding) {
 	t.Helper()
 
 	if len(expected) == 0 && len(actual) == 0 {
@@ -51,7 +51,7 @@ func lintAssertFindings(t *testing.T, expected []models.LintFinding, actual []mo
 }
 
 // lintCheckWithoutPanic runs the rule and turns a panic into a test failure instead of a crash.
-func lintCheckWithoutPanic(t *testing.T, rule lintrules.Rule, input lintrules.LintInput) (findings []models.LintFinding) {
+func lintCheckWithoutPanic(t *testing.T, rule lintrules.Rule, input lintrules.LintInput) (findings []designmodels.LintFinding) {
 	t.Helper()
 
 	defer func() {
@@ -100,10 +100,10 @@ func TestGraphRulesNeverPanicOnPartialSpecs(t *testing.T) {
 	specWithNilSchemas := testutil.LintLinearSpec()
 	specWithNilSchemas.Schemas = nil
 	specWithNilProperties := testutil.LintLinearSpec()
-	specWithNilProperties.Schemas["Row"] = models.JSONSchemaSubset{Type: "object", Required: []string{"title"}}
+	specWithNilProperties.Schemas["Row"] = designmodels.JSONSchemaSubset{Type: "object", Required: []string{"title"}}
 	specWithNilProperties.Nodes[1].In = map[string]string{"row": "read_rows.out.title"}
 	specWithNilItems := testutil.LintLinearSpec()
-	specWithNilItems.Schemas["Row"] = models.JSONSchemaSubset{Type: "array"}
+	specWithNilItems.Schemas["Row"] = designmodels.JSONSchemaSubset{Type: "array"}
 	specWithNilItems.Nodes[1].In = map[string]string{"row": "read_rows.out.items.title"}
 	specWithNilEdges := testutil.LintLinearSpec()
 	specWithNilEdges.Edges = nil
@@ -114,7 +114,7 @@ func TestGraphRulesNeverPanicOnPartialSpecs(t *testing.T) {
 		input lintrules.LintInput
 	}{
 		{name: "nil spec", input: lintrules.LintInput{}},
-		{name: "empty spec", input: lintrules.LintInput{Spec: &models.WorkflowSpec{}}},
+		{name: "empty spec", input: lintrules.LintInput{Spec: &designmodels.WorkflowSpec{}}},
 		{name: "nil inputs", input: lintrules.LintInput{Spec: specWithNilInputs}},
 		{name: "nil schemas", input: lintrules.LintInput{Spec: specWithNilSchemas}},
 		{name: "nil properties", input: lintrules.LintInput{Spec: specWithNilProperties}},
@@ -139,7 +139,7 @@ func TestGraphRulesNeverPanicOnPartialSpecs(t *testing.T) {
 }
 
 // lintDeterminismSpec returns a spec with many problems, so map order and graph order would show up in the findings.
-func lintDeterminismSpec() *models.WorkflowSpec {
+func lintDeterminismSpec() *designmodels.WorkflowSpec {
 	spec := testutil.LintLinearSpec()
 	spec.Nodes[2].In = map[string]string{
 		"alpha":   "ghost.out",
@@ -152,9 +152,9 @@ func lintDeterminismSpec() *models.WorkflowSpec {
 		"hotel":   "other_ghost.out.x",
 	}
 	spec.Nodes = append(spec.Nodes,
-		models.SpecNode{ID: "loop_a", Kind: models.NodeKindAction},
-		models.SpecNode{ID: "loop_b", Kind: models.NodeKindAction},
-		models.SpecNode{ID: "archive", Kind: models.NodeKindAction},
+		designmodels.SpecNode{ID: "loop_a", Kind: designmodels.NodeKindAction},
+		designmodels.SpecNode{ID: "loop_b", Kind: designmodels.NodeKindAction},
+		designmodels.SpecNode{ID: "archive", Kind: designmodels.NodeKindAction},
 	)
 	spec.Edges = append(spec.Edges, [2]string{"loop_a", "loop_b"}, [2]string{"loop_b", "loop_a"}, [2]string{"draft", "ghost"})
 	return spec
@@ -192,7 +192,7 @@ func TestGraphRulesTreatADuplicateEdgeAsOneEdge(t *testing.T) {
 	mapLoopSpec := testutil.LintMapLoopSpec()
 	mapLoopSpec.Edges = append(mapLoopSpec.Edges, [2]string{"read_rows", "each_row"}, [2]string{"draft", "each_row"})
 
-	for _, spec := range []*models.WorkflowSpec{linearSpec, mapLoopSpec} {
+	for _, spec := range []*designmodels.WorkflowSpec{linearSpec, mapLoopSpec} {
 		for _, rule := range lintGraphRules() {
 			findings := rule.Check(lintrules.LintInput{Spec: spec})
 

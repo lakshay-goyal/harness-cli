@@ -6,7 +6,7 @@ import (
 
 	"harness_cli/internal/apperrors/designerrors"
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/services/design"
 )
 
@@ -24,7 +24,7 @@ func (service *diagramCommandFakeService) RenderDiagram(options design.SpecDiagr
 }
 
 // DrawSpec is not used by the command.
-func (service *diagramCommandFakeService) DrawSpec(spec *models.WorkflowSpec) (design.SpecDiagramResult, error) {
+func (service *diagramCommandFakeService) DrawSpec(spec *designmodels.WorkflowSpec) (design.SpecDiagramResult, error) {
 	return design.SpecDiagramResult{}, sharederrors.NewErrInvalidInput("spec", "DrawSpec must not be called by forge diagram")
 }
 

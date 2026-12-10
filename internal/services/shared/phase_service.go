@@ -6,7 +6,7 @@ import (
 	"time"
 
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/repositories/sharedrepositories"
 	"harness_cli/internal/validators"
 )
@@ -18,21 +18,21 @@ const AuditAuthorForge = "forge"
 // each method loads, changes and saves state.json, so callers never call it from RunBounded workers.
 type PhaseService interface {
 	// CurrentState returns the saved project state, upgraded to the current version.
-	CurrentState() (*models.ProjectState, error)
+	CurrentState() (*sharedmodels.ProjectState, error)
 	// StartPhase starts a phase, or resumes it when it is already running.
-	StartPhase(phase models.ProjectPhase) error
+	StartPhase(phase sharedmodels.ProjectPhase) error
 	// RecordGate saves one gate decision for a running phase.
-	RecordGate(gate models.GateRecord) error
+	RecordGate(gate sharedmodels.GateRecord) error
 	// CompletePhase marks a running phase passed once its gate is approved for this run.
-	CompletePhase(phase models.ProjectPhase) error
+	CompletePhase(phase sharedmodels.ProjectPhase) error
 	// BlockPhase stops a running phase with a reason.
-	BlockPhase(phase models.ProjectPhase, reason string) error
+	BlockPhase(phase sharedmodels.ProjectPhase, reason string) error
 	// AddBuildCost adds an amount in US dollars to the project's build cost.
 	AddBuildCost(costUSD float64) error
 	// AppendAudit adds one entry to .forge/audit.jsonl.
-	AppendAudit(entry models.AuditEntry) error
+	AppendAudit(entry sharedmodels.AuditEntry) error
 	// ListAudit returns every audit entry, oldest first.
-	ListAudit() ([]models.AuditEntry, error)
+	ListAudit() ([]sharedmodels.AuditEntry, error)
 }
 
 type phaseService struct {
@@ -59,13 +59,13 @@ func NewPhaseService(
 }
 
 // CurrentState loads the project state.
-func (service *phaseService) CurrentState() (*models.ProjectState, error) {
+func (service *phaseService) CurrentState() (*sharedmodels.ProjectState, error) {
 	return service.loadExistingState()
 }
 
 // StartPhase makes a phase running. Starting a phase that is already running is a resume
 // after a crash: it keeps its start time, so an approval from before the crash still counts.
-func (service *phaseService) StartPhase(phase models.ProjectPhase) error {
+func (service *phaseService) StartPhase(phase sharedmodels.ProjectPhase) error {
 	// 1. Check the phase name and load the project.
 	if err := guardKnownPhase(phase); err != nil {
 		return err
@@ -91,7 +91,7 @@ func (service *phaseService) StartPhase(phase models.ProjectPhase) error {
 
 	// 4. Start the phase, or resume it when it was already running.
 	record := PhaseRecordOf(state, phase)
-	if record.Status == models.PhaseStatusRunning {
+	if record.Status == sharedmodels.PhaseStatusRunning {
 		service.logger.Warn("resuming a phase that was left running", "phase", phase, "attempt", record.Attempts+1)
 		record = resumedPhaseRecord(record, now)
 	} else {
@@ -105,7 +105,7 @@ func (service *phaseService) StartPhase(phase models.ProjectPhase) error {
 }
 
 // RecordGate saves a gate decision. The service stamps the time itself; the caller's time is ignored.
-func (service *phaseService) RecordGate(gate models.GateRecord) error {
+func (service *phaseService) RecordGate(gate sharedmodels.GateRecord) error {
 	// 1. Check the gate, the decision and who decided.
 	if err := guardValidGateRecord(gate); err != nil {
 		return err
@@ -132,7 +132,7 @@ func (service *phaseService) RecordGate(gate models.GateRecord) error {
 
 // CompletePhase marks a running phase passed. Its gate must be approved during this run
 // (monitor has no gate).
-func (service *phaseService) CompletePhase(phase models.ProjectPhase) error {
+func (service *phaseService) CompletePhase(phase sharedmodels.ProjectPhase) error {
 	// 1. Check the phase name and load the project.
 	if err := guardKnownPhase(phase); err != nil {
 		return err
@@ -153,14 +153,14 @@ func (service *phaseService) CompletePhase(phase models.ProjectPhase) error {
 	// 3. Mark it passed and save.
 	now := service.currentTime()
 	record := PhaseRecordOf(state, phase)
-	record.Status = models.PhaseStatusPassed
+	record.Status = sharedmodels.PhaseStatusPassed
 	record.FinishedAt = &now
 	setPhaseRecord(state, phase, record)
 	return service.saveState(state, now)
 }
 
 // BlockPhase stops a running phase and keeps the reason, so the user knows what to fix.
-func (service *phaseService) BlockPhase(phase models.ProjectPhase, reason string) error {
+func (service *phaseService) BlockPhase(phase sharedmodels.ProjectPhase, reason string) error {
 	// 1. Check the phase name and the reason, then load the project.
 	if err := guardKnownPhase(phase); err != nil {
 		return err
@@ -187,7 +187,7 @@ func (service *phaseService) BlockPhase(phase models.ProjectPhase, reason string
 
 	// 4. Mark the phase blocked and save.
 	record := PhaseRecordOf(state, phase)
-	record.Status = models.PhaseStatusBlocked
+	record.Status = sharedmodels.PhaseStatusBlocked
 	record.BlockedReason = trimmedReason
 	record.FinishedAt = &now
 	setPhaseRecord(state, phase, record)
@@ -217,7 +217,7 @@ func (service *phaseService) AddBuildCost(costUSD float64) error {
 }
 
 // AppendAudit adds a decision made by another part of Forge (for example a gap override) to the audit log.
-func (service *phaseService) AppendAudit(entry models.AuditEntry) error {
+func (service *phaseService) AppendAudit(entry sharedmodels.AuditEntry) error {
 	// 1. An entry needs a kind and an author.
 	if err := validators.RequireNotBlank("kind", entry.Kind); err != nil {
 		return err
@@ -236,7 +236,7 @@ func (service *phaseService) AppendAudit(entry models.AuditEntry) error {
 }
 
 // ListAudit reads every audit entry in file order.
-func (service *phaseService) ListAudit() ([]models.AuditEntry, error) {
+func (service *phaseService) ListAudit() ([]sharedmodels.AuditEntry, error) {
 	// 1. There must be a project.
 	if err := service.guardProjectExists(); err != nil {
 		return nil, err
@@ -252,7 +252,7 @@ func (service *phaseService) ListAudit() ([]models.AuditEntry, error) {
 }
 
 // loadExistingState checks that a project exists and loads its state.
-func (service *phaseService) loadExistingState() (*models.ProjectState, error) {
+func (service *phaseService) loadExistingState() (*sharedmodels.ProjectState, error) {
 	if err := service.guardProjectExists(); err != nil {
 		return nil, err
 	}
@@ -265,7 +265,7 @@ func (service *phaseService) loadExistingState() (*models.ProjectState, error) {
 }
 
 // saveState stamps updated_at and writes state.json.
-func (service *phaseService) saveState(state *models.ProjectState, now time.Time) error {
+func (service *phaseService) saveState(state *sharedmodels.ProjectState, now time.Time) error {
 	state.UpdatedAt = now
 	if err := service.projectRepository.SaveProjectState(state); err != nil {
 		service.logger.Error("saving project state failed", "error", err)
@@ -275,9 +275,9 @@ func (service *phaseService) saveState(state *models.ProjectState, now time.Time
 }
 
 // appendAuditEntry stamps the time and schema version (caller values are ignored) and appends the entry.
-func (service *phaseService) appendAuditEntry(entry models.AuditEntry, now time.Time) error {
+func (service *phaseService) appendAuditEntry(entry sharedmodels.AuditEntry, now time.Time) error {
 	entry.At = now
-	entry.SchemaVersion = models.CurrentAuditEntrySchemaVersion
+	entry.SchemaVersion = sharedmodels.CurrentAuditEntrySchemaVersion
 	if err := service.auditRepository.AppendAuditEntry(entry); err != nil {
 		service.logger.Error("appending to the audit log failed", "kind", entry.Kind, "error", err)
 		return sharederrors.NewErrSavingAudit(err)
@@ -287,68 +287,68 @@ func (service *phaseService) appendAuditEntry(entry models.AuditEntry, now time.
 
 // phasesMarkedStaleEntry describes which phases a (re)start made stale, for example
 // "design, build marked stale because research started again".
-func phasesMarkedStaleEntry(phase models.ProjectPhase, stalePhases []models.ProjectPhase) models.AuditEntry {
+func phasesMarkedStaleEntry(phase sharedmodels.ProjectPhase, stalePhases []sharedmodels.ProjectPhase) sharedmodels.AuditEntry {
 	staleNames := []string{}
 	for _, stalePhase := range stalePhases {
 		staleNames = append(staleNames, string(stalePhase))
 	}
 	detail := strings.Join(staleNames, ", ") + " marked stale because " + string(phase) + " started again"
-	return models.AuditEntry{Kind: models.AuditKindPhasesMarkedStale, Subject: string(phase), Detail: detail, By: AuditAuthorForge}
+	return sharedmodels.AuditEntry{Kind: sharedmodels.AuditKindPhasesMarkedStale, Subject: string(phase), Detail: detail, By: AuditAuthorForge}
 }
 
 // gateDecisionEntry describes a gate decision, for example "approved by user: looks good".
 // A blank note adds nothing.
-func gateDecisionEntry(gate models.GateRecord) models.AuditEntry {
+func gateDecisionEntry(gate sharedmodels.GateRecord) sharedmodels.AuditEntry {
 	detail := gate.Decision + " by " + gate.DecidedBy
 	trimmedNote := strings.TrimSpace(gate.Note)
 	if trimmedNote != "" {
 		detail = detail + ": " + trimmedNote
 	}
-	return models.AuditEntry{Kind: models.AuditKindGateDecision, Subject: string(gate.Gate), Detail: detail, By: gate.DecidedBy}
+	return sharedmodels.AuditEntry{Kind: sharedmodels.AuditKindGateDecision, Subject: string(gate.Gate), Detail: detail, By: gate.DecidedBy}
 }
 
 // phaseBlockedEntry records why a phase was blocked; the detail is the trimmed reason.
-func phaseBlockedEntry(phase models.ProjectPhase, trimmedReason string) models.AuditEntry {
-	return models.AuditEntry{Kind: models.AuditKindPhaseBlocked, Subject: string(phase), Detail: trimmedReason, By: AuditAuthorForge}
+func phaseBlockedEntry(phase sharedmodels.ProjectPhase, trimmedReason string) sharedmodels.AuditEntry {
+	return sharedmodels.AuditEntry{Kind: sharedmodels.AuditKindPhaseBlocked, Subject: string(phase), Detail: trimmedReason, By: AuditAuthorForge}
 }
 
 // startedPhaseRecord begins a fresh run: one more attempt, a new start time, and the
 // finish time, resume time and block reason of the last run cleared.
-func startedPhaseRecord(record models.PhaseRecord, now time.Time) models.PhaseRecord {
-	return models.PhaseRecord{
-		Status:    models.PhaseStatusRunning,
+func startedPhaseRecord(record sharedmodels.PhaseRecord, now time.Time) sharedmodels.PhaseRecord {
+	return sharedmodels.PhaseRecord{
+		Status:    sharedmodels.PhaseStatusRunning,
 		Attempts:  record.Attempts + 1,
 		StartedAt: &now,
 	}
 }
 
 // resumedPhaseRecord continues a running phase: one more attempt, the start time kept.
-func resumedPhaseRecord(record models.PhaseRecord, now time.Time) models.PhaseRecord {
+func resumedPhaseRecord(record sharedmodels.PhaseRecord, now time.Time) sharedmodels.PhaseRecord {
 	record.Attempts++
 	record.ResumedAt = &now
 	return record
 }
 
 // PhaseRecordOf returns the record of a phase. A phase missing from the file counts as pending.
-func PhaseRecordOf(state *models.ProjectState, phase models.ProjectPhase) models.PhaseRecord {
+func PhaseRecordOf(state *sharedmodels.ProjectState, phase sharedmodels.ProjectPhase) sharedmodels.PhaseRecord {
 	record, found := state.Phases[phase]
 	if !found {
-		return models.PhaseRecord{Status: models.PhaseStatusPending, Attempts: 0}
+		return sharedmodels.PhaseRecord{Status: sharedmodels.PhaseStatusPending, Attempts: 0}
 	}
 	return record
 }
 
 // setPhaseRecord stores the record, creating the phases map when a hand-edited file had none.
-func setPhaseRecord(state *models.ProjectState, phase models.ProjectPhase, record models.PhaseRecord) {
+func setPhaseRecord(state *sharedmodels.ProjectState, phase sharedmodels.ProjectPhase, record sharedmodels.PhaseRecord) {
 	if state.Phases == nil {
-		state.Phases = map[models.ProjectPhase]models.PhaseRecord{}
+		state.Phases = map[sharedmodels.ProjectPhase]sharedmodels.PhaseRecord{}
 	}
 	state.Phases[phase] = record
 }
 
 // phaseIndexOf returns the place of a phase in the pipeline, or -1 for an unknown phase.
-func phaseIndexOf(phase models.ProjectPhase) int {
-	for index, phaseGate := range models.PipelinePhases() {
+func phaseIndexOf(phase sharedmodels.ProjectPhase) int {
+	for index, phaseGate := range sharedmodels.PipelinePhases() {
 		if phaseGate.Phase == phase {
 			return index
 		}
@@ -357,8 +357,8 @@ func phaseIndexOf(phase models.ProjectPhase) int {
 }
 
 // gateOfPhase returns the gate a phase needs, or "" for a phase without a gate.
-func gateOfPhase(phase models.ProjectPhase) models.GateName {
-	for _, phaseGate := range models.PipelinePhases() {
+func gateOfPhase(phase sharedmodels.ProjectPhase) sharedmodels.GateName {
+	for _, phaseGate := range sharedmodels.PipelinePhases() {
 		if phaseGate.Phase == phase {
 			return phaseGate.Gate
 		}
@@ -367,11 +367,11 @@ func gateOfPhase(phase models.ProjectPhase) models.GateName {
 }
 
 // phaseOfGate returns the phase a gate belongs to, or "" for an unknown (or empty) gate name.
-func phaseOfGate(gate models.GateName) models.ProjectPhase {
+func phaseOfGate(gate sharedmodels.GateName) sharedmodels.ProjectPhase {
 	if gate == "" {
 		return ""
 	}
-	for _, phaseGate := range models.PipelinePhases() {
+	for _, phaseGate := range sharedmodels.PipelinePhases() {
 		if phaseGate.Gate == gate {
 			return phaseGate.Phase
 		}
@@ -381,7 +381,7 @@ func phaseOfGate(gate models.GateName) models.ProjectPhase {
 
 // LatestGateRecord returns the newest record of a gate. When two records share a time, the
 // one appended last wins. found is false when the gate has no record.
-func LatestGateRecord(state *models.ProjectState, gate models.GateName) (latest models.GateRecord, found bool) {
+func LatestGateRecord(state *sharedmodels.ProjectState, gate sharedmodels.GateName) (latest sharedmodels.GateRecord, found bool) {
 	for _, gateRecord := range state.Gates {
 		if gateRecord.Gate == gate {
 			latest = gateRecord
@@ -393,10 +393,10 @@ func LatestGateRecord(state *models.ProjectState, gate models.GateName) (latest 
 
 // markLaterPhasesStale marks every phase after the given one that is passed, running or
 // blocked as stale, and returns those phases in pipeline order. Pending and stale phases stay.
-func markLaterPhasesStale(state *models.ProjectState, phase models.ProjectPhase) []models.ProjectPhase {
-	stalePhases := []models.ProjectPhase{}
+func markLaterPhasesStale(state *sharedmodels.ProjectState, phase sharedmodels.ProjectPhase) []sharedmodels.ProjectPhase {
+	stalePhases := []sharedmodels.ProjectPhase{}
 	startIndex := phaseIndexOf(phase)
-	for index, phaseGate := range models.PipelinePhases() {
+	for index, phaseGate := range sharedmodels.PipelinePhases() {
 		if index <= startIndex {
 			continue
 		}
@@ -404,7 +404,7 @@ func markLaterPhasesStale(state *models.ProjectState, phase models.ProjectPhase)
 		if !phaseRanOnce(record.Status) {
 			continue
 		}
-		record.Status = models.PhaseStatusStale
+		record.Status = sharedmodels.PhaseStatusStale
 		setPhaseRecord(state, phaseGate.Phase, record)
 		stalePhases = append(stalePhases, phaseGate.Phase)
 	}
@@ -412,6 +412,6 @@ func markLaterPhasesStale(state *models.ProjectState, phase models.ProjectPhase)
 }
 
 // phaseRanOnce reports whether a status means the phase produced work that a re-run makes stale.
-func phaseRanOnce(status models.PhaseStatus) bool {
-	return status == models.PhaseStatusPassed || status == models.PhaseStatusRunning || status == models.PhaseStatusBlocked
+func phaseRanOnce(status sharedmodels.PhaseStatus) bool {
+	return status == sharedmodels.PhaseStatusPassed || status == sharedmodels.PhaseStatusRunning || status == sharedmodels.PhaseStatusBlocked
 }

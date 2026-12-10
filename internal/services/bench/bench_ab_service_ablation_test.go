@@ -13,7 +13,7 @@ import (
 
 	"harness_cli/internal/apperrors/bencherrors"
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/benchmodels"
 	"harness_cli/internal/repositories/benchrepositories"
 	"harness_cli/internal/requests"
 	"harness_cli/internal/testutil"
@@ -29,7 +29,7 @@ const ablationABReason = `candidate ran with ablation "l1-only"; an ablated cand
 
 // ablationABRunnerCall is one recorded RunAblatedTasks call.
 type ablationABRunnerCall struct {
-	options  models.BenchRunOptions
+	options  benchmodels.BenchRunOptions
 	ablation string
 	taskIDs  []string
 }
@@ -43,7 +43,7 @@ type ablationFakeAblatedBenchRunner struct {
 }
 
 // RunAblatedTasks records the call and returns the scripted run of this arm and task.
-func (runner *ablationFakeAblatedBenchRunner) RunAblatedTasks(ctx context.Context, options models.BenchRunOptions, ablation string, tasks []models.BenchTask) (*models.BenchRun, error) {
+func (runner *ablationFakeAblatedBenchRunner) RunAblatedTasks(ctx context.Context, options benchmodels.BenchRunOptions, ablation string, tasks []benchmodels.BenchTask) (*benchmodels.BenchRun, error) {
 	taskIDs := []string{}
 	for _, task := range tasks {
 		taskIDs = append(taskIDs, task.ID)
@@ -171,7 +171,7 @@ func TestRunABAppliesTheAblationToTheCandidateArmOnly(t *testing.T) {
 			}
 		}
 		for _, call := range ablatedRunner.calls {
-			expectedOptions := models.BenchRunOptions{
+			expectedOptions := benchmodels.BenchRunOptions{
 				TasksDirectory: benchABTasksDirectory, Filter: benchABFilter, OutputDirectory: benchABOutputDirectory,
 				Parallelism: 1, TaskTimeout: benchABTaskTimeout, BinaryPath: benchABCandidatePath, Label: ablationABCandidateLabel,
 			}
@@ -228,7 +228,7 @@ func TestRunABAppliesTheAblationToTheCandidateArmOnly(t *testing.T) {
 		if err != nil {
 			t.Fatalf("expected the S70 ship run, got %v", err)
 		}
-		if ablatedRunner.callCount() != 0 || len(world.benchRunner.calls) != 4 || result.Verdict != models.ABVerdictShip || result.Ablation != "" {
+		if ablatedRunner.callCount() != 0 || len(world.benchRunner.calls) != 4 || result.Verdict != benchmodels.ABVerdictShip || result.Ablation != "" {
 			t.Errorf("expected four RunTasks calls, a ship verdict and no ablation, got %d ablated calls, %+v", ablatedRunner.callCount(), result)
 		}
 		for _, call := range world.benchRunner.calls {
@@ -243,7 +243,7 @@ func TestRunABAppliesTheAblationToTheCandidateArmOnly(t *testing.T) {
 
 		result, err := ablationNewABService(world, nil).RunAB(context.Background(), ablationABRequest(""))
 
-		if err != nil || result == nil || result.Verdict != models.ABVerdictShip {
+		if err != nil || result == nil || result.Verdict != benchmodels.ABVerdictShip {
 			t.Errorf("expected the S70 ship run without an ablated runner, got %+v %v", result, err)
 		}
 	})
@@ -285,7 +285,7 @@ func TestRunABWithAblationNeverShips(t *testing.T) {
 				}
 			}
 			benchABRequireResult(t, result)
-			if result.Verdict != models.ABVerdictAblated || result.Ablation != "l1-only" || result.Headline == nil {
+			if result.Verdict != benchmodels.ABVerdictAblated || result.Ablation != "l1-only" || result.Headline == nil {
 				t.Fatalf("expected verdict ablated with a headline, got %+v", result)
 			}
 			if len(result.Reasons) != testCase.expectedReasonCount || result.Reasons[0] != ablationABReason {
@@ -298,8 +298,8 @@ func TestRunABWithAblationNeverShips(t *testing.T) {
 			if savedResult.Verdict != "ablated" || savedResult.Ablation != "l1-only" || !reflect.DeepEqual(savedResult.Reasons, result.Reasons) {
 				t.Errorf("expected the saved result to hold ablated, l1-only and the reasons, got %q %q %q", savedResult.Verdict, savedResult.Ablation, savedResult.Reasons)
 			}
-			if models.ABVerdictAblated != "ablated" {
-				t.Errorf("expected the verdict constant ablated, got %q", models.ABVerdictAblated)
+			if benchmodels.ABVerdictAblated != "ablated" {
+				t.Errorf("expected the verdict constant ablated, got %q", benchmodels.ABVerdictAblated)
 			}
 		})
 	}
@@ -319,9 +319,9 @@ func TestRunABWithAblationKeepsBlockedCancelledAndScoringVerdicts(t *testing.T) 
 		{
 			name: "blocked pair (E05)",
 			change: func(world *benchABTestWorld, ablatedRunner *ablationFakeAblatedBenchRunner, cancel context.CancelFunc) {
-				ablatedRunner.steps[benchABStepKey(ablationABCandidateLabel, "task-b")] = benchABArmStep{status: models.BenchTaskStatusErrorInfra, infraReason: models.BenchInfraReasonTimeout}
+				ablatedRunner.steps[benchABStepKey(ablationABCandidateLabel, "task-b")] = benchABArmStep{status: benchmodels.BenchTaskStatusErrorInfra, infraReason: benchmodels.BenchInfraReasonTimeout}
 			},
-			expectedVerdict: models.ABVerdictNoHeadline, expectedExitCode: sharederrors.ExitCodeCheckFailed,
+			expectedVerdict: benchmodels.ABVerdictNoHeadline, expectedExitCode: sharederrors.ExitCodeCheckFailed,
 			checkError: func(t *testing.T, err error) {
 				t.Helper()
 
@@ -335,10 +335,10 @@ func TestRunABWithAblationKeepsBlockedCancelledAndScoringVerdicts(t *testing.T) 
 			name: "older candidate rejects --ablation and exits 1 (E07)",
 			change: func(world *benchABTestWorld, ablatedRunner *ablationFakeAblatedBenchRunner, cancel context.CancelFunc) {
 				for _, taskID := range []string{"task-a", "task-b"} {
-					ablatedRunner.steps[benchABStepKey(ablationABCandidateLabel, taskID)] = benchABArmStep{status: models.BenchTaskStatusErrorInfra, infraReason: models.BenchInfraReasonInternalError}
+					ablatedRunner.steps[benchABStepKey(ablationABCandidateLabel, taskID)] = benchABArmStep{status: benchmodels.BenchTaskStatusErrorInfra, infraReason: benchmodels.BenchInfraReasonInternalError}
 				}
 			},
-			expectedVerdict: models.ABVerdictNoHeadline, expectedExitCode: sharederrors.ExitCodeCheckFailed,
+			expectedVerdict: benchmodels.ABVerdictNoHeadline, expectedExitCode: sharederrors.ExitCodeCheckFailed,
 			checkError: func(t *testing.T, err error) {
 				t.Helper()
 
@@ -354,7 +354,7 @@ func TestRunABWithAblationKeepsBlockedCancelledAndScoringVerdicts(t *testing.T) 
 				world.benchRunner.cancelRunContext = cancel
 				world.benchRunner.steps[benchABStepKey(benchABBaselineLabel, "task-a")] = benchABArmStep{cancelRun: true}
 			},
-			expectedVerdict: models.ABVerdictCancelled, expectedExitCode: sharederrors.ExitCodeCancelled,
+			expectedVerdict: benchmodels.ABVerdictCancelled, expectedExitCode: sharederrors.ExitCodeCancelled,
 			checkError: func(t *testing.T, err error) {
 				t.Helper()
 
@@ -369,7 +369,7 @@ func TestRunABWithAblationKeepsBlockedCancelledAndScoringVerdicts(t *testing.T) 
 			change: func(world *benchABTestWorld, ablatedRunner *ablationFakeAblatedBenchRunner, cancel context.CancelFunc) {
 				world.scorecardService.failingRunFolders[benchABArmRunFolder(ablationABCandidateLabel, "task-a")] = errors.New("run.json is unreadable")
 			},
-			expectedVerdict: models.ABVerdictNoHeadline, expectedExitCode: sharederrors.ExitCodeInternalError,
+			expectedVerdict: benchmodels.ABVerdictNoHeadline, expectedExitCode: sharederrors.ExitCodeInternalError,
 			checkError: func(t *testing.T, err error) {
 				t.Helper()
 
@@ -456,11 +456,11 @@ func TestRunABLogsTheAblationOnStartAndVerdict(t *testing.T) {
 func TestABResultWithoutAblationKeepsTheS70Shape(t *testing.T) {
 	oldFile := `{"schema_version":1,"run_id":"run-20261128T090000-a1b2c3","verdict":"ship","reasons":[]}`
 
-	var decoded models.ABResult
+	var decoded benchmodels.ABResult
 	decodeError := json.Unmarshal([]byte(oldFile), &decoded)
-	encoded, encodeError := json.Marshal(models.ABResult{SchemaVersion: 1, RunID: benchABRunID, Verdict: models.ABVerdictShip})
+	encoded, encodeError := json.Marshal(benchmodels.ABResult{SchemaVersion: 1, RunID: benchABRunID, Verdict: benchmodels.ABVerdictShip})
 
-	if decodeError != nil || decoded.Ablation != "" || decoded.Verdict != models.ABVerdictShip {
+	if decodeError != nil || decoded.Ablation != "" || decoded.Verdict != benchmodels.ABVerdictShip {
 		t.Errorf("expected the old file to load with a blank ablation, got %+v %v", decoded, decodeError)
 	}
 	if encodeError != nil || strings.Contains(string(encoded), `"ablation"`) {

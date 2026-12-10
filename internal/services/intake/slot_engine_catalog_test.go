@@ -8,7 +8,7 @@ import (
 
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/assets"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/intakemodels"
 )
 
 // slotEngineCatalogField is the Field every catalog error must carry (spec §4.5).
@@ -62,7 +62,7 @@ func TestLoadIntentSlotCatalogKeepsSlotAndTermOrder(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if catalog.SchemaVersion != models.CurrentIntentSlotCatalogSchemaVersion {
+	if catalog.SchemaVersion != intakemodels.CurrentIntentSlotCatalogSchemaVersion {
 		t.Errorf("schema version = %d", catalog.SchemaVersion)
 	}
 	if len(catalog.Slots) != 2 || catalog.Slots[0].ID != "zeta" || catalog.Slots[1].ID != "alpha" {

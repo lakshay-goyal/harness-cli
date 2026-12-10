@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"harness_cli/internal/apperrors/monitorerrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/verifymodels"
 	"harness_cli/internal/storage"
 )
 
@@ -30,13 +30,13 @@ const firstNumberedReport = 2
 // ReportRepository saves verification reports and finds them again.
 type ReportRepository interface {
 	// SaveReport writes the report under its UTC minute stamp and returns the relative path it used.
-	SaveReport(report *models.VerifyReport) (path string, err error)
+	SaveReport(report *verifymodels.VerifyReport) (path string, err error)
 	// FindLatestReport loads the newest report in reports/, or returns an fs.ErrNotExist error.
-	FindLatestReport() (*models.VerifyReport, error)
+	FindLatestReport() (*verifymodels.VerifyReport, error)
 	// FindLatestReportPath returns the forge-folder path of the newest report in reports/, or an fs.ErrNotExist error.
 	FindLatestReportPath() (string, error)
 	// FindReport loads the report at a path relative to the forge folder.
-	FindReport(relativePath string) (*models.VerifyReport, error)
+	FindReport(relativePath string) (*verifymodels.VerifyReport, error)
 }
 
 type reportRepository struct {
@@ -50,7 +50,7 @@ func NewReportRepository(fileStore storage.FileStore) ReportRepository {
 
 // SaveReport writes the report as pretty JSON to reports/verify-<UTC stamp>.json. A name that is
 // already taken is never overwritten: the next free "-2" … "-99" name is used instead.
-func (repository *reportRepository) SaveReport(report *models.VerifyReport) (string, error) {
+func (repository *reportRepository) SaveReport(report *verifymodels.VerifyReport) (string, error) {
 	if report == nil {
 		return "", fs.ErrInvalid
 	}
@@ -75,7 +75,7 @@ func (repository *reportRepository) SaveReport(report *models.VerifyReport) (str
 // FindLatestReport lists reports/, picks the report name with the latest stamp (and, for equal
 // stamps, the highest number) and loads it. A newest report that cannot be read is an error;
 // an older report is never shown instead, because it would describe a state the project left.
-func (repository *reportRepository) FindLatestReport() (*models.VerifyReport, error) {
+func (repository *reportRepository) FindLatestReport() (*verifymodels.VerifyReport, error) {
 	latestPath, err := repository.FindLatestReportPath()
 	if err != nil {
 		return nil, err
@@ -99,7 +99,7 @@ func (repository *reportRepository) FindLatestReportPath() (string, error) {
 }
 
 // FindReport reads and decodes one report. Store and decode errors come back unchanged.
-func (repository *reportRepository) FindReport(relativePath string) (*models.VerifyReport, error) {
+func (repository *reportRepository) FindReport(relativePath string) (*verifymodels.VerifyReport, error) {
 	data, err := repository.fileStore.ReadFile(relativePath)
 	if err != nil {
 		return nil, err
@@ -210,14 +210,14 @@ func isNewerReport(stamp time.Time, number int, latestStamp time.Time, latestNum
 
 // decodeReport turns bytes into a report and refuses a schema_version this code cannot read.
 // Unknown extra fields are allowed, so reports from the PRD text or a later forge still decode.
-func decodeReport(relativePath string, data []byte) (*models.VerifyReport, error) {
-	var report models.VerifyReport
+func decodeReport(relativePath string, data []byte) (*verifymodels.VerifyReport, error) {
+	var report verifymodels.VerifyReport
 	if err := json.Unmarshal(data, &report); err != nil {
 		return nil, err
 	}
 
-	if report.SchemaVersion < 1 || report.SchemaVersion > models.CurrentVerifyReportSchemaVersion {
-		return nil, monitorerrors.NewErrUnsupportedReportVersion(relativePath, report.SchemaVersion, models.CurrentVerifyReportSchemaVersion)
+	if report.SchemaVersion < 1 || report.SchemaVersion > verifymodels.CurrentVerifyReportSchemaVersion {
+		return nil, monitorerrors.NewErrUnsupportedReportVersion(relativePath, report.SchemaVersion, verifymodels.CurrentVerifyReportSchemaVersion)
 	}
 	return &report, nil
 }

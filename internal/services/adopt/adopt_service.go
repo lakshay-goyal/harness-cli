@@ -10,7 +10,10 @@ import (
 
 	"harness_cli/internal/adapters"
 	"harness_cli/internal/apperrors/adopterrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/adoptmodels"
+	"harness_cli/internal/models/buildmodels"
+	"harness_cli/internal/models/intakemodels"
+	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/repositories/designrepositories"
 	"harness_cli/internal/repositories/intakerepositories"
 	"harness_cli/internal/requests"
@@ -59,7 +62,7 @@ type AdoptRequest struct {
 
 // AdoptService turns an existing automation into a Forge spec and checks it.
 type AdoptService interface {
-	Adopt(ctx context.Context, request AdoptRequest) (models.AdoptOutcome, error)
+	Adopt(ctx context.Context, request AdoptRequest) (adoptmodels.AdoptOutcome, error)
 }
 
 // AdoptDependencies are what adoption needs. None may be nil.
@@ -93,7 +96,7 @@ type adoptService struct {
 	secretScanner    shared.SecretScanner
 	projectFileStore storage.FileStore
 	forgeFileStore   storage.FileStore
-	catalog          models.N8nNodeTypeCatalog
+	catalog          buildmodels.N8nNodeTypeCatalog
 	logger           *slog.Logger
 }
 
@@ -125,48 +128,48 @@ func NewAdoptService(dependencies AdoptDependencies) (AdoptService, error) {
 }
 
 // Adopt reads an n8n export or a script, builds a spec and an intent, saves them and runs L0 (R01).
-func (service *adoptService) Adopt(ctx context.Context, request AdoptRequest) (models.AdoptOutcome, error) {
+func (service *adoptService) Adopt(ctx context.Context, request AdoptRequest) (adoptmodels.AdoptOutcome, error) {
 	// 1. Check the shape of the request.
 	if err := ValidateAdoptRequest(request); err != nil {
-		return models.AdoptOutcome{}, err
+		return adoptmodels.AdoptOutcome{}, err
 	}
 
 	// 2. Check there is a project that is still new: no intake, no intent.yaml, no spec.yaml.
 	if err := service.guardAdoptCanStart(); err != nil {
-		return models.AdoptOutcome{}, err
+		return adoptmodels.AdoptOutcome{}, err
 	}
 
 	// 3. Work out what kind of file it is, then read it.
 	kind, sourceData, err := service.loadAdoptSource(request)
 	if err != nil {
-		return models.AdoptOutcome{}, err
+		return adoptmodels.AdoptOutcome{}, err
 	}
 	service.logger.Info("adopt started", "kind", kind)
 
 	// 4. Build the workflow: an n8n file by the reverse table, a script through the architect.
 	workflow, err := service.buildAdoptedWorkflow(ctx, request, kind, sourceData)
 	if err != nil {
-		return models.AdoptOutcome{}, err
+		return adoptmodels.AdoptOutcome{}, err
 	}
 
 	// 5. Check the spec, then build the intent and check it too.
 	if err := service.guardAdoptedSpecIsValid(workflow.Spec); err != nil {
-		return models.AdoptOutcome{}, err
+		return adoptmodels.AdoptOutcome{}, err
 	}
 	intent := buildAdoptedIntent(workflow, kind)
 	if err := service.guardAdoptedIntentIsValid(intent); err != nil {
-		return models.AdoptOutcome{}, err
+		return adoptmodels.AdoptOutcome{}, err
 	}
 
 	// 6. Last checks before writing: not cancelled, no prompt file in the way.
 	if err := service.guardAdoptCanWrite(ctx, workflow.Prompts); err != nil {
-		return models.AdoptOutcome{}, err
+		return adoptmodels.AdoptOutcome{}, err
 	}
 
 	// 7. Save the prompt files, intent.yaml and spec.yaml. A failed save deletes what was written.
 	writtenFiles, err := service.saveAdoption(workflow, intent)
 	if err != nil {
-		return models.AdoptOutcome{}, err
+		return adoptmodels.AdoptOutcome{}, err
 	}
 	outcome := buildAdoptOutcome(request, kind, workflow, intent, writtenFiles)
 	service.logger.Info("adopt saved", "spec_id", outcome.SpecID, "nodes", outcome.NodeCount, "assumptions", len(outcome.Assumptions), "findings", len(outcome.NotImported))
@@ -208,7 +211,7 @@ func findMissingAdoptDependency(dependencies AdoptDependencies) string {
 }
 
 // buildAdoptedWorkflow builds the workflow of an n8n file or a script and gives it its spec id and source name.
-func (service *adoptService) buildAdoptedWorkflow(ctx context.Context, request AdoptRequest, kind string, sourceData []byte) (models.AdoptedWorkflow, error) {
+func (service *adoptService) buildAdoptedWorkflow(ctx context.Context, request AdoptRequest, kind string, sourceData []byte) (adoptmodels.AdoptedWorkflow, error) {
 	fileName := path.Base(strings.ReplaceAll(request.SourcePath, `\`, "/"))
 	specID := request.Name
 	if specID == "" {
@@ -221,7 +224,7 @@ func (service *adoptService) buildAdoptedWorkflow(ctx context.Context, request A
 	}
 	workflow, err := ImportN8nWorkflow(sourceData, specID, service.catalog, service.redactText)
 	if err != nil {
-		return models.AdoptedWorkflow{}, putPathIntoInvalidSource(err, request.SourcePath)
+		return adoptmodels.AdoptedWorkflow{}, putPathIntoInvalidSource(err, request.SourcePath)
 	}
 	if workflow.SourceName == "" {
 		workflow.SourceName = fileName
@@ -241,7 +244,7 @@ func putPathIntoInvalidSource(err error, sourcePath string) error {
 }
 
 // buildAdoptedIntent builds the unsigned intent of §4.5. Every guessed field is listed as assumed.
-func buildAdoptedIntent(workflow models.AdoptedWorkflow, kind string) *models.IntentContract {
+func buildAdoptedIntent(workflow adoptmodels.AdoptedWorkflow, kind string) *intakemodels.IntentContract {
 	goal := workflow.Goal
 	if kind == AdoptKindN8n {
 		goal = `Run the n8n workflow "` + workflow.SourceName + `" as the Forge workflow ` + workflow.Spec.ID
@@ -253,28 +256,28 @@ func buildAdoptedIntent(workflow models.AdoptedWorkflow, kind string) *models.In
 		timezone = adoptDefaultTimezone
 		assumptions = appendAdoptAssumption(assumptions, "intent.owner_timezone", timezone)
 	}
-	assumptions = appendAdoptAssumption(assumptions, "intent.autonomy", string(models.AutonomyDraftOnly))
+	assumptions = appendAdoptAssumption(assumptions, "intent.autonomy", string(intakemodels.AutonomyDraftOnly))
 	assumptions = appendAdoptAssumption(assumptions, "intent.success_criteria", adoptDefaultCriterionID)
 	assumptions = appendAdoptAssumption(assumptions, "intent.budget", adoptDefaultBudgetText)
 	assumptions = appendAdoptAssumption(assumptions, "intent.failure_policy", adoptDefaultFailureNotify)
-	return &models.IntentContract{
-		SchemaVersion: models.CurrentIntentSchemaVersion,
+	return &intakemodels.IntentContract{
+		SchemaVersion: intakemodels.CurrentIntentSchemaVersion,
 		Goal:          goal,
 		OwnerTimezone: timezone,
-		Trigger:       models.IntentTrigger{Type: workflow.Spec.Trigger.Type, Cron: workflow.Spec.Trigger.Cron, Every: workflow.Spec.Trigger.Every},
-		Autonomy:      models.AutonomyDraftOnly,
-		SuccessCriteria: []models.SuccessCriterion{
-			{ID: adoptDefaultCriterionID, Text: adoptDefaultSuccessText, Check: models.CriterionCheckDeterministic},
+		Trigger:       intakemodels.IntentTrigger{Type: workflow.Spec.Trigger.Type, Cron: workflow.Spec.Trigger.Cron, Every: workflow.Spec.Trigger.Every},
+		Autonomy:      intakemodels.AutonomyDraftOnly,
+		SuccessCriteria: []intakemodels.SuccessCriterion{
+			{ID: adoptDefaultCriterionID, Text: adoptDefaultSuccessText, Check: intakemodels.CriterionCheckDeterministic},
 		},
-		Budget:        models.IntentBudget{LLMUSDPerMonth: adoptDefaultBudgetUSD},
-		FailurePolicy: models.FailurePolicy{Notify: adoptDefaultFailureNotify, On: []string{adoptDefaultFailureEvent}},
+		Budget:        intakemodels.IntentBudget{LLMUSDPerMonth: adoptDefaultBudgetUSD},
+		FailurePolicy: intakemodels.FailurePolicy{Notify: adoptDefaultFailureNotify, On: []string{adoptDefaultFailureEvent}},
 		Assumptions:   assumptions,
 	}
 }
 
 // dedupeAdoptAssumptions keeps the first assumption of each slot.
-func dedupeAdoptAssumptions(assumptions []models.Assumption) []models.Assumption {
-	kept := []models.Assumption{}
+func dedupeAdoptAssumptions(assumptions []intakemodels.Assumption) []intakemodels.Assumption {
+	kept := []intakemodels.Assumption{}
 	for _, assumption := range assumptions {
 		kept = appendAdoptAssumption(kept, assumption.Slot, assumption.Value)
 	}
@@ -282,18 +285,18 @@ func dedupeAdoptAssumptions(assumptions []models.Assumption) []models.Assumption
 }
 
 // appendAdoptAssumption adds an assumed value unless the slot is already there.
-func appendAdoptAssumption(assumptions []models.Assumption, slot string, value string) []models.Assumption {
+func appendAdoptAssumption(assumptions []intakemodels.Assumption, slot string, value string) []intakemodels.Assumption {
 	for _, assumption := range assumptions {
 		if assumption.Slot == slot {
 			return assumptions
 		}
 	}
-	return append(assumptions, models.Assumption{Slot: slot, Value: value, Assumed: true})
+	return append(assumptions, intakemodels.Assumption{Slot: slot, Value: value, Assumed: true})
 }
 
 // saveAdoption writes the prompt files, then intent.yaml, then spec.yaml (R19).
 // When a write fails it deletes every file this run wrote and returns ErrSavingAdoption naming the failed path.
-func (service *adoptService) saveAdoption(workflow models.AdoptedWorkflow, intent *models.IntentContract) ([]string, error) {
+func (service *adoptService) saveAdoption(workflow adoptmodels.AdoptedWorkflow, intent *intakemodels.IntentContract) ([]string, error) {
 	writtenFiles := []string{}
 	for _, prompt := range workflow.Prompts {
 		if err := service.projectFileStore.WriteFile(prompt.Path, []byte(prompt.Text)); err != nil {
@@ -327,8 +330,8 @@ func (service *adoptService) failAdoptSave(failedPath string, saveError error, w
 }
 
 // buildAdoptOutcome collects what the command prints.
-func buildAdoptOutcome(request AdoptRequest, kind string, workflow models.AdoptedWorkflow, intent *models.IntentContract, writtenFiles []string) models.AdoptOutcome {
-	return models.AdoptOutcome{
+func buildAdoptOutcome(request AdoptRequest, kind string, workflow adoptmodels.AdoptedWorkflow, intent *intakemodels.IntentContract, writtenFiles []string) adoptmodels.AdoptOutcome {
+	return adoptmodels.AdoptOutcome{
 		SourcePath:   request.SourcePath,
 		Kind:         kind,
 		SourceName:   workflow.SourceName,
@@ -342,18 +345,18 @@ func buildAdoptOutcome(request AdoptRequest, kind string, workflow models.Adopte
 }
 
 // appendAdoptAudit records the `adopted` audit entry (R20).
-func (service *adoptService) appendAdoptAudit(outcome models.AdoptOutcome) error {
+func (service *adoptService) appendAdoptAudit(outcome adoptmodels.AdoptOutcome) error {
 	detail := adoptAuditDetail(outcome)
-	return service.phaseService.AppendAudit(models.AuditEntry{Kind: adoptAuditKind, Subject: outcome.SpecID, Detail: detail, By: adoptAuditAuthor})
+	return service.phaseService.AppendAudit(sharedmodels.AuditEntry{Kind: adoptAuditKind, Subject: outcome.SpecID, Detail: detail, By: adoptAuditAuthor})
 }
 
 // adoptAuditDetail writes "<kind>: <n> nodes, <a> assumptions, <u> not imported".
-func adoptAuditDetail(outcome models.AdoptOutcome) string {
+func adoptAuditDetail(outcome adoptmodels.AdoptOutcome) string {
 	return fmt.Sprintf("%s: %d nodes, %d assumptions, %d not imported", outcome.Kind, outcome.NodeCount, len(outcome.Assumptions), len(outcome.NotImported))
 }
 
 // runAdoptVerification runs the first rung of the ladder (L0). Its error comes back unchanged, with the outcome (R21).
-func (service *adoptService) runAdoptVerification(ctx context.Context, outcome models.AdoptOutcome) (models.AdoptOutcome, error) {
+func (service *adoptService) runAdoptVerification(ctx context.Context, outcome adoptmodels.AdoptOutcome) (adoptmodels.AdoptOutcome, error) {
 	verifyOutcome, err := service.verifyService.RunVerification(ctx, requests.VerifyRequest{TopLayer: adoptVerifyTopLayer})
 	if verifyOutcome.Report != nil {
 		outcome.VerifyVerdict = verifyOutcome.Report.Verdict

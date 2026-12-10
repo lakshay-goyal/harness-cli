@@ -10,7 +10,7 @@ import (
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/dtos/benchdtos"
 	"harness_cli/internal/mappers/benchmappers"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/benchmodels"
 	"harness_cli/internal/requests"
 	"harness_cli/internal/services/bench"
 )
@@ -57,7 +57,7 @@ func addBenchContributeFlags(contributeCommand *cobra.Command, request *requests
 	flags.BoolVar(&request.Consent, "consent", false, "you agree to build a local, anonymized draft from this run (required every time)")
 	flags.StringVar(&request.Category, "category", "", "the ForgeBench category of the task (required)")
 	flags.StringVar(&request.Difficulty, "difficulty", "", "easy, medium or hard (required)")
-	flags.StringVar(&request.Feasibility, "feasibility", models.BenchFeasibilityFeasible, "feasible, underspecified or partly_infeasible")
+	flags.StringVar(&request.Feasibility, "feasibility", benchmodels.BenchFeasibilityFeasible, "feasible, underspecified or partly_infeasible")
 	flags.StringArrayVar(&request.RedactTerms, "redact", nil, "a word or name to replace with [PERSONAL]; repeat for more")
 }
 

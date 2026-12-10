@@ -16,7 +16,7 @@ import (
 	"testing"
 	"time"
 
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/sharedmodels"
 )
 
 // Logger tests never import services (D02). They use a fake finder as the LiteralSecretFinder.
@@ -27,19 +27,19 @@ func redactionSyntheticKey() string { return "sk-" + "ant-" + strings.Repeat("a1
 // redactionFixedScanner flags the word "banana" and synthetic keys.
 type redactionFixedScanner struct{}
 
-func (scanner redactionFixedScanner) FindLiteralSecrets(text string) []models.SecretMatch {
+func (scanner redactionFixedScanner) FindLiteralSecrets(text string) []sharedmodels.SecretMatch {
 	pattern := regexp.MustCompile("banana|sk-" + "ant-[A-Za-z0-9_-]+")
-	var matches []models.SecretMatch
+	var matches []sharedmodels.SecretMatch
 	for _, location := range pattern.FindAllStringIndex(text, -1) {
-		matches = append(matches, models.SecretMatch{Rule: "fixed", Start: location[0], End: location[1]})
+		matches = append(matches, sharedmodels.SecretMatch{Rule: "fixed", Start: location[0], End: location[1]})
 	}
 	return matches
 }
 
 // redactionRangeFinder returns the ranges it was given, whatever they are.
-type redactionRangeFinder struct{ ranges []models.SecretMatch }
+type redactionRangeFinder struct{ ranges []sharedmodels.SecretMatch }
 
-func (finder redactionRangeFinder) FindLiteralSecrets(text string) []models.SecretMatch {
+func (finder redactionRangeFinder) FindLiteralSecrets(text string) []sharedmodels.SecretMatch {
 	return finder.ranges
 }
 
@@ -484,7 +484,7 @@ func TestRedactingHandlerWithNilFinderHidesAllText(t *testing.T) {
 // T28 (R12): a fake finder with unsorted, overlapping ranges cannot break the output.
 func TestRedactWithFinderSurvivesUnsortedAndOverlappingRanges(t *testing.T) {
 	text := "abc secret xyz"
-	finder := redactionRangeFinder{ranges: []models.SecretMatch{{Start: 8, End: 12}, {Start: 4, End: 10}, {Start: 6, End: 9}}}
+	finder := redactionRangeFinder{ranges: []sharedmodels.SecretMatch{{Start: 8, End: 12}, {Start: 4, End: 10}, {Start: 6, End: 9}}}
 	actual := RedactWithFinder(text, finder)
 	if !strings.HasPrefix(actual, "abc [REDACTED]") || strings.Contains(actual, "secret") {
 		t.Errorf("unexpected output %q", actual)
@@ -494,12 +494,12 @@ func TestRedactWithFinderSurvivesUnsortedAndOverlappingRanges(t *testing.T) {
 // T28 (E25): out-of-range, reversed and duplicate ranges are skipped without a panic.
 func TestRedactWithFinderIgnoresInvalidRanges(t *testing.T) {
 	text := "abc secret xyz"
-	finder := redactionRangeFinder{ranges: []models.SecretMatch{
+	finder := redactionRangeFinder{ranges: []sharedmodels.SecretMatch{
 		{Start: 100, End: 200}, {Start: 8, End: 4}, {Start: 4, End: 10}, {Start: 4, End: 10}}}
 	if actual := RedactWithFinder(text, finder); actual != "abc [REDACTED] xyz" {
 		t.Errorf("unexpected output %q", actual)
 	}
-	negative := redactionRangeFinder{ranges: []models.SecretMatch{{Start: -3, End: 2}, {Start: 4, End: 10}}}
+	negative := redactionRangeFinder{ranges: []sharedmodels.SecretMatch{{Start: -3, End: 2}, {Start: 4, End: 10}}}
 	if actual := RedactWithFinder(text, negative); strings.Contains(actual, "secret") {
 		t.Errorf("the valid range must still be redacted, got %q", actual)
 	}
@@ -507,7 +507,7 @@ func TestRedactWithFinderIgnoresInvalidRanges(t *testing.T) {
 
 // T28 (R12): the merge works on a copy, so a caller's slice keeps its order and values.
 func TestMergeSecretMatchesLeavesTheInputUnchanged(t *testing.T) {
-	input := []models.SecretMatch{{Rule: "b", Start: 8, End: 12}, {Rule: "a", Start: 4, End: 10}}
+	input := []sharedmodels.SecretMatch{{Rule: "b", Start: 8, End: 12}, {Rule: "a", Start: 4, End: 10}}
 
 	merged := MergeSecretMatches(input)
 
@@ -527,7 +527,7 @@ func TestRedactUntilStableHidesTextThatNeverSettles(t *testing.T) {
 	if actual := RedactUntilStable("", nil); actual != "" {
 		t.Errorf("empty text needs no hiding, got %q", actual)
 	}
-	neverSettles := redactionRangeFinder{ranges: []models.SecretMatch{{Start: 0, End: 1}}}
+	neverSettles := redactionRangeFinder{ranges: []sharedmodels.SecretMatch{{Start: 0, End: 1}}}
 	if actual := RedactUntilStable("abc secret xyz", neverSettles); actual != "[REDACTED]" {
 		t.Errorf("text that keeps changing must be hidden whole, got %q", actual)
 	}

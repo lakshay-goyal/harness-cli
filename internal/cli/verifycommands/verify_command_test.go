@@ -11,7 +11,7 @@ import (
 	"harness_cli/internal/apperrors/verifyerrors"
 	"harness_cli/internal/dtos/verifydtos"
 	"harness_cli/internal/mappers/verifymappers"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/verifymodels"
 	"harness_cli/internal/requests"
 	"harness_cli/internal/services/verify"
 	"harness_cli/internal/testutil"
@@ -33,7 +33,7 @@ type verifyCommandFakeService struct {
 }
 
 // Verify is not used by the command.
-func (service *verifyCommandFakeService) Verify(ctx context.Context, request requests.VerifyRequest) (*models.VerifyReport, error) {
+func (service *verifyCommandFakeService) Verify(ctx context.Context, request requests.VerifyRequest) (*verifymodels.VerifyReport, error) {
 	service.verifyCalls++
 	return service.outcome.Report, service.err
 }
@@ -53,9 +53,9 @@ func (service *verifyCommandFakeService) RunVerification(ctx context.Context, re
 func verifyCommandOutcome(gateRecorded bool) verify.VerifyOutcome {
 	report := testutil.NewTestVerifyReport()
 	report.SpecHash = verifyCommandSpecHash
-	simulationLayer := report.Layers[models.LayerL3]
+	simulationLayer := report.Layers[verifymodels.LayerL3]
 	simulationLayer.Simulation.RunID = "run-20261128T090000-a1b2c3"
-	report.Layers[models.LayerL3] = simulationLayer
+	report.Layers[verifymodels.LayerL3] = simulationLayer
 	return verify.VerifyOutcome{
 		Report:         report,
 		ReportPath:     "reports/verify-2026-11-28T09-00.json",
@@ -171,7 +171,7 @@ func TestVerifyCommandPassesFlagsAndPrintsTheReport(t *testing.T) {
 func TestVerifyCommandPrintsTheReportAndReturnsTheVerdictError(t *testing.T) {
 	t.Run("blocked", func(t *testing.T) {
 		outcome := verifyCommandOutcome(false)
-		outcome.Report.Verdict = models.VerdictBlocked
+		outcome.Report.Verdict = verifymodels.VerdictBlocked
 		service := &verifyCommandFakeService{outcome: outcome, err: verifyerrors.NewErrVerificationBlocked(outcome.ReportPath, []string{"L2"})}
 
 		result := runCommandForTest(t, newVerifyCommand(service), "")

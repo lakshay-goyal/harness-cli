@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"harness_cli/internal/config"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/deploymodels"
 	"harness_cli/internal/services/deploy"
 	"harness_cli/internal/storage"
 )
@@ -65,10 +65,10 @@ func TestUnavailableDeployServiceReturnsItsReasonEverywhere(t *testing.T) {
 	standIn := unavailableDeployService{reason: reason}
 	ctx := context.Background()
 
-	deployment, deployError := standIn.Deploy(ctx, models.DeployTargetLocalCron)
+	deployment, deployError := standIn.Deploy(ctx, deploymodels.DeployTargetLocalCron)
 	undeployment, undeployError := standIn.Undeploy(ctx)
 	_, startError := standIn.StartRun(ctx, true)
-	_, decideError := standIn.DecideRun(ctx, models.ApprovalDecision{})
+	_, decideError := standIn.DecideRun(ctx, deploymodels.ApprovalDecision{})
 
 	if deployment != nil || undeployment != nil {
 		t.Error("expected no deployment")

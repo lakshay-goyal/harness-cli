@@ -9,52 +9,55 @@ import (
 	"testing"
 
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/models/intakemodels"
+	"harness_cli/internal/models/researchmodels"
+	"harness_cli/internal/models/sharedmodels"
 )
 
 // newScoringTestSpec builds the worked example spec of the S33 spec, section 4.3.
-func newScoringTestSpec() *models.WorkflowSpec {
-	return &models.WorkflowSpec{
-		Version: models.CurrentWorkflowSpecVersion,
+func newScoringTestSpec() *designmodels.WorkflowSpec {
+	return &designmodels.WorkflowSpec{
+		Version: designmodels.CurrentWorkflowSpecVersion,
 		ID:      "job-search",
-		Nodes: []models.SpecNode{
-			{ID: "fetch", Kind: models.NodeKindAction, Effects: models.NodeEffectRead, Retry: &models.RetryPolicy{Max: 3}},
-			{ID: "score", Kind: models.NodeKindLLM, Out: models.NodeOutput{Schema: "Score"}, Covers: []string{"SC1"},
-				Verify: models.NodeVerify{Evals: "evals/score"}},
-			{ID: "draft", Kind: models.NodeKindLLM, Covers: []string{"SC2"}},
-			{ID: "review", Kind: models.NodeKindHuman},
-			{ID: "send", Kind: models.NodeKindAction, Effects: models.NodeEffectExternalWrite,
-				IdempotencyKey: "{{run_id}}", Retry: &models.RetryPolicy{Max: 2}, RateLimit: "research://claims/C14"},
+		Nodes: []designmodels.SpecNode{
+			{ID: "fetch", Kind: designmodels.NodeKindAction, Effects: designmodels.NodeEffectRead, Retry: &designmodels.RetryPolicy{Max: 3}},
+			{ID: "score", Kind: designmodels.NodeKindLLM, Out: designmodels.NodeOutput{Schema: "Score"}, Covers: []string{"SC1"},
+				Verify: designmodels.NodeVerify{Evals: "evals/score"}},
+			{ID: "draft", Kind: designmodels.NodeKindLLM, Covers: []string{"SC2"}},
+			{ID: "review", Kind: designmodels.NodeKindHuman},
+			{ID: "send", Kind: designmodels.NodeKindAction, Effects: designmodels.NodeEffectExternalWrite,
+				IdempotencyKey: "{{run_id}}", Retry: &designmodels.RetryPolicy{Max: 2}, RateLimit: "research://claims/C14"},
 		},
 		Edges:   [][2]string{{"fetch", "score"}, {"score", "draft"}, {"draft", "review"}, {"review", "send"}},
-		OnError: &models.SpecErrorPolicy{Notify: "email:owner"},
+		OnError: &designmodels.SpecErrorPolicy{Notify: "email:owner"},
 	}
 }
 
 // newScoringTestIntent builds the intent of the worked example.
-func newScoringTestIntent() *models.IntentContract {
-	return &models.IntentContract{
-		Autonomy:   models.AutonomyApproveFirstRuns,
+func newScoringTestIntent() *intakemodels.IntentContract {
+	return &intakemodels.IntentContract{
+		Autonomy:   intakemodels.AutonomyApproveFirstRuns,
 		CanaryRuns: 10,
-		Budget:     models.IntentBudget{LLMUSDPerMonth: 5.00},
-		SuccessCriteria: []models.SuccessCriterion{
+		Budget:     intakemodels.IntentBudget{LLMUSDPerMonth: 5.00},
+		SuccessCriteria: []intakemodels.SuccessCriterion{
 			{ID: "SC1"}, {ID: "SC2"}, {ID: "SC3"},
 		},
 	}
 }
 
 // newScoringTestClaims builds the claims of the worked example.
-func newScoringTestClaims() []models.Claim {
-	return []models.Claim{
-		{ID: "C14", Facet: models.ClaimFacetPlatform, Level: models.ClaimLevelMust, Status: models.ClaimStatusVerified},
-		{ID: "C15", Facet: models.ClaimFacetLegal, Level: models.ClaimLevelMust, Status: models.ClaimStatusVerified},
-		{ID: "C3", Facet: models.ClaimFacetBestPractice, Level: models.ClaimLevelShould, Status: models.ClaimStatusVerified},
+func newScoringTestClaims() []researchmodels.Claim {
+	return []researchmodels.Claim{
+		{ID: "C14", Facet: researchmodels.ClaimFacetPlatform, Level: researchmodels.ClaimLevelMust, Status: researchmodels.ClaimStatusVerified},
+		{ID: "C15", Facet: researchmodels.ClaimFacetLegal, Level: researchmodels.ClaimLevelMust, Status: researchmodels.ClaimStatusVerified},
+		{ID: "C3", Facet: researchmodels.ClaimFacetBestPractice, Level: researchmodels.ClaimLevelShould, Status: researchmodels.ClaimStatusVerified},
 	}
 }
 
 // newScoringTestCost builds the cost projection of the worked example.
-func newScoringTestCost() *models.CostProjection {
-	return &models.CostProjection{RunsPerMonth: 30, TotalUSDPerMonth: 2.10}
+func newScoringTestCost() *sharedmodels.CostProjection {
+	return &sharedmodels.CostProjection{RunsPerMonth: 30, TotalUSDPerMonth: 2.10}
 }
 
 // scoringTestDefaultService builds the service with the PRD weights.
@@ -64,7 +67,7 @@ func scoringTestDefaultService(t *testing.T) DesignScoringService {
 }
 
 // scoringTestServiceWithWeights builds the service and fails the test when the weights are refused.
-func scoringTestServiceWithWeights(t *testing.T, weights models.DesignWeights) DesignScoringService {
+func scoringTestServiceWithWeights(t *testing.T, weights designmodels.DesignWeights) DesignScoringService {
 	t.Helper()
 	service, err := NewDesignScoringService(weights)
 	if err != nil {
@@ -74,7 +77,7 @@ func scoringTestServiceWithWeights(t *testing.T, weights models.DesignWeights) D
 }
 
 // scoringTestCriterion returns the criterion with the given name, or fails the test.
-func scoringTestCriterion(t *testing.T, score models.DesignScore, name string) models.DesignCriterionScore {
+func scoringTestCriterion(t *testing.T, score designmodels.DesignScore, name string) designmodels.DesignCriterionScore {
 	t.Helper()
 	for _, criterion := range score.Criteria {
 		if criterion.Criterion == name {
@@ -82,11 +85,11 @@ func scoringTestCriterion(t *testing.T, score models.DesignScore, name string) m
 		}
 	}
 	t.Fatalf("criterion %q is missing from %v", name, score.Criteria)
-	return models.DesignCriterionScore{}
+	return designmodels.DesignCriterionScore{}
 }
 
 // scoringTestHasNote tells whether the criterion carries exactly this note.
-func scoringTestHasNote(criterion models.DesignCriterionScore, note string) bool {
+func scoringTestHasNote(criterion designmodels.DesignCriterionScore, note string) bool {
 	for _, existingNote := range criterion.Notes {
 		if existingNote == note {
 			return true
@@ -96,17 +99,17 @@ func scoringTestHasNote(criterion models.DesignCriterionScore, note string) bool
 }
 
 // scoringTestSpecWith builds a small spec from nodes and edges, with a failure notification.
-func scoringTestSpecWith(nodes []models.SpecNode, edges [][2]string) *models.WorkflowSpec {
-	return &models.WorkflowSpec{
+func scoringTestSpecWith(nodes []designmodels.SpecNode, edges [][2]string) *designmodels.WorkflowSpec {
+	return &designmodels.WorkflowSpec{
 		ID:      "scoring-test",
 		Nodes:   nodes,
 		Edges:   edges,
-		OnError: &models.SpecErrorPolicy{Notify: "email:owner"},
+		OnError: &designmodels.SpecErrorPolicy{Notify: "email:owner"},
 	}
 }
 
 // scoringTestJSON encodes a score the way score.json will be written.
-func scoringTestJSON(t *testing.T, score models.DesignScore) []byte {
+func scoringTestJSON(t *testing.T, score designmodels.DesignScore) []byte {
 	t.Helper()
 	encoded, err := json.Marshal(score)
 	if err != nil {
@@ -119,7 +122,7 @@ func scoringTestJSON(t *testing.T, score models.DesignScore) []byte {
 func TestDefaultDesignWeightsMatchThePRDTable(t *testing.T) {
 	weights := DefaultDesignWeights()
 
-	want := models.DesignWeights{IntentCoverage: 30, Reliability: 20, BestPractice: 15, RiskCompliance: 15, RunCost: 10, HumanEffort: 10}
+	want := designmodels.DesignWeights{IntentCoverage: 30, Reliability: 20, BestPractice: 15, RiskCompliance: 15, RunCost: 10, HumanEffort: 10}
 	if weights != want {
 		t.Errorf("expected %+v, got %+v", want, weights)
 	}
@@ -134,16 +137,16 @@ func TestDefaultDesignWeightsMatchThePRDTable(t *testing.T) {
 func TestNewDesignScoringServiceChecksWeights(t *testing.T) {
 	testCases := []struct {
 		name       string
-		weights    models.DesignWeights
+		weights    designmodels.DesignWeights
 		wantReason string
 	}{
 		{"default weights are accepted", DefaultDesignWeights(), ""},
-		{"all weight on coverage is accepted", models.DesignWeights{IntentCoverage: 100}, ""},
-		{"sum 95", models.DesignWeights{IntentCoverage: 30, Reliability: 20, BestPractice: 15, RiskCompliance: 15, RunCost: 10, HumanEffort: 5},
+		{"all weight on coverage is accepted", designmodels.DesignWeights{IntentCoverage: 100}, ""},
+		{"sum 95", designmodels.DesignWeights{IntentCoverage: 30, Reliability: 20, BestPractice: 15, RiskCompliance: 15, RunCost: 10, HumanEffort: 5},
 			"weights must add up to 100, got 95"},
-		{"negative weight with sum 100", models.DesignWeights{IntentCoverage: 60, Reliability: -10, BestPractice: 15, RiskCompliance: 15, RunCost: 10, HumanEffort: 10},
+		{"negative weight with sum 100", designmodels.DesignWeights{IntentCoverage: 60, Reliability: -10, BestPractice: 15, RiskCompliance: 15, RunCost: 10, HumanEffort: 10},
 			"weight for reliability must not be negative, got -10"},
-		{"all zero", models.DesignWeights{}, "weights must add up to 100, got 0"},
+		{"all zero", designmodels.DesignWeights{}, "weights must add up to 100, got 0"},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -176,17 +179,17 @@ func TestNewDesignScoringServiceChecksWeights(t *testing.T) {
 func TestNewDesignScoringServiceReportsTheFirstNegativeAndSumsAboveOneHundred(t *testing.T) {
 	testCases := []struct {
 		name       string
-		weights    models.DesignWeights
+		weights    designmodels.DesignWeights
 		wantReason string
 	}{
 		{"two negatives name the first in criteria order",
-			models.DesignWeights{IntentCoverage: 115, Reliability: -10, BestPractice: -5},
+			designmodels.DesignWeights{IntentCoverage: 115, Reliability: -10, BestPractice: -5},
 			"weight for reliability must not be negative, got -10"},
 		{"a negative plus a bad sum reports the negative",
-			models.DesignWeights{IntentCoverage: 50, Reliability: 20, BestPractice: 15, RiskCompliance: -5, RunCost: 10, HumanEffort: 5},
+			designmodels.DesignWeights{IntentCoverage: 50, Reliability: 20, BestPractice: 15, RiskCompliance: -5, RunCost: 10, HumanEffort: 5},
 			"weight for risk_compliance must not be negative, got -5"},
 		{"sum 110",
-			models.DesignWeights{IntentCoverage: 30, Reliability: 20, BestPractice: 15, RiskCompliance: 15, RunCost: 10, HumanEffort: 20},
+			designmodels.DesignWeights{IntentCoverage: 30, Reliability: 20, BestPractice: 15, RiskCompliance: 15, RunCost: 10, HumanEffort: 20},
 			"weights must add up to 100, got 110"},
 	}
 	for _, testCase := range testCases {
@@ -214,8 +217,8 @@ func TestScoreVariantReportsSixCriteriaInRubricOrder(t *testing.T) {
 	score := service.ScoreVariant(newScoringTestSpec(), newScoringTestIntent(), newScoringTestClaims(), newScoringTestCost())
 
 	wantOrder := []string{
-		models.DesignCriterionIntentCoverage, models.DesignCriterionReliability, models.DesignCriterionBestPractice,
-		models.DesignCriterionRiskCompliance, models.DesignCriterionRunCost, models.DesignCriterionHumanEffort,
+		designmodels.DesignCriterionIntentCoverage, designmodels.DesignCriterionReliability, designmodels.DesignCriterionBestPractice,
+		designmodels.DesignCriterionRiskCompliance, designmodels.DesignCriterionRunCost, designmodels.DesignCriterionHumanEffort,
 	}
 	wantWeights := []int{30, 20, 15, 15, 10, 10}
 	if score.SchemaVersion != 1 || score.SpecID != "job-search" {
@@ -248,12 +251,12 @@ func TestScoreVariantReportsSixCriteriaInRubricOrder(t *testing.T) {
 func TestScoreVariantTotalIsTheWeightedSumOfPoints(t *testing.T) {
 	spec, intent, claims, cost := newScoringTestSpec(), newScoringTestIntent(), newScoringTestClaims(), newScoringTestCost()
 
-	coverageOnly := scoringTestServiceWithWeights(t, models.DesignWeights{IntentCoverage: 100}).ScoreVariant(spec, intent, claims, cost)
-	coverage := scoringTestCriterion(t, coverageOnly, models.DesignCriterionIntentCoverage)
+	coverageOnly := scoringTestServiceWithWeights(t, designmodels.DesignWeights{IntentCoverage: 100}).ScoreVariant(spec, intent, claims, cost)
+	coverage := scoringTestCriterion(t, coverageOnly, designmodels.DesignCriterionIntentCoverage)
 	if coverageOnly.Total != coverage.Score {
 		t.Errorf("expected the total to equal the coverage score %v, got %v", coverage.Score, coverageOnly.Total)
 	}
-	reliability := scoringTestCriterion(t, coverageOnly, models.DesignCriterionReliability)
+	reliability := scoringTestCriterion(t, coverageOnly, designmodels.DesignCriterionReliability)
 	if reliability.Weight != 0 || reliability.Points != 7500 {
 		t.Errorf("expected the zero-weight reliability to be reported with 7500 points, got weight %d points %d", reliability.Weight, reliability.Points)
 	}
@@ -296,13 +299,13 @@ func TestScoreVariantWithNilIntentScoresAgainstAnEmptyIntent(t *testing.T) {
 
 	score := service.ScoreVariant(newScoringTestSpec(), nil, newScoringTestClaims(), newScoringTestCost())
 
-	for _, name := range []string{models.DesignCriterionIntentCoverage, models.DesignCriterionRunCost, models.DesignCriterionHumanEffort} {
+	for _, name := range []string{designmodels.DesignCriterionIntentCoverage, designmodels.DesignCriterionRunCost, designmodels.DesignCriterionHumanEffort} {
 		criterion := scoringTestCriterion(t, score, name)
 		if !scoringTestHasNote(criterion, "no intent to score against") {
 			t.Errorf("%s: expected the note no intent to score against, got %v", name, criterion.Notes)
 		}
 	}
-	if scoringTestCriterion(t, score, models.DesignCriterionIntentCoverage).Points != 0 {
+	if scoringTestCriterion(t, score, designmodels.DesignCriterionIntentCoverage).Points != 0 {
 		t.Errorf("expected 0 coverage points for an empty intent")
 	}
 }
@@ -327,7 +330,7 @@ func TestScoreVariantIsDeterministicAndLeavesInputsUnchanged(t *testing.T) {
 // T18
 func TestScoreVariantNeverReturnsNilLists(t *testing.T) {
 	service := scoringTestDefaultService(t)
-	testCases := map[string]*models.WorkflowSpec{"nil spec": nil, "empty spec": {}}
+	testCases := map[string]*designmodels.WorkflowSpec{"nil spec": nil, "empty spec": {}}
 	for name, spec := range testCases {
 		t.Run(name, func(t *testing.T) {
 			score := service.ScoreVariant(spec, nil, nil, nil)
@@ -392,16 +395,16 @@ func TestScoreVariantMatchesTheWorkedExample(t *testing.T) {
 // T20 (E31)
 func TestScoreVariantNotesListNodeIdentifiersInSpecOrder(t *testing.T) {
 	service := scoringTestDefaultService(t)
-	spec := scoringTestSpecWith([]models.SpecNode{
-		{ID: "zeta", Kind: models.NodeKindAction, Effects: models.NodeEffectRead},
-		{ID: "ñode", Kind: models.NodeKindAction, Effects: models.NodeEffectRead},
-		{ID: "日本", Kind: models.NodeKindAction, Effects: models.NodeEffectRead},
-		{ID: "alpha", Kind: models.NodeKindAction, Effects: models.NodeEffectRead},
+	spec := scoringTestSpecWith([]designmodels.SpecNode{
+		{ID: "zeta", Kind: designmodels.NodeKindAction, Effects: designmodels.NodeEffectRead},
+		{ID: "ñode", Kind: designmodels.NodeKindAction, Effects: designmodels.NodeEffectRead},
+		{ID: "日本", Kind: designmodels.NodeKindAction, Effects: designmodels.NodeEffectRead},
+		{ID: "alpha", Kind: designmodels.NodeKindAction, Effects: designmodels.NodeEffectRead},
 	}, nil)
 
 	score := service.ScoreVariant(spec, newScoringTestIntent(), nil, newScoringTestCost())
 
-	reliability := scoringTestCriterion(t, score, models.DesignCriterionReliability)
+	reliability := scoringTestCriterion(t, score, designmodels.DesignCriterionReliability)
 	if !scoringTestHasNote(reliability, "no retry: zeta, ñode, 日本, alpha") {
 		t.Errorf("expected ids in spec order, got %v", reliability.Notes)
 	}
@@ -411,11 +414,11 @@ func TestScoreVariantNotesListNodeIdentifiersInSpecOrder(t *testing.T) {
 func TestScoreVariantDoesNotDependOnOtherVariants(t *testing.T) {
 	service := scoringTestDefaultService(t)
 	intent, claims, cost := newScoringTestIntent(), newScoringTestClaims(), newScoringTestCost()
-	otherSpecB := scoringTestSpecWith([]models.SpecNode{
-		{ID: "only", Kind: models.NodeKindAction, Effects: models.NodeEffectExternalWrite, Covers: []string{"SC1", "SC2", "SC3"},
-			Verify: models.NodeVerify{Fixtures: []string{"f"}}},
+	otherSpecB := scoringTestSpecWith([]designmodels.SpecNode{
+		{ID: "only", Kind: designmodels.NodeKindAction, Effects: designmodels.NodeEffectExternalWrite, Covers: []string{"SC1", "SC2", "SC3"},
+			Verify: designmodels.NodeVerify{Fixtures: []string{"f"}}},
 	}, nil)
-	otherSpecC := &models.WorkflowSpec{ID: "empty"}
+	otherSpecC := &designmodels.WorkflowSpec{ID: "empty"}
 
 	alone := service.ScoreVariant(newScoringTestSpec(), intent, claims, cost)
 	_ = service.ScoreVariant(otherSpecB, intent, claims, cost)

@@ -7,7 +7,7 @@ import (
 
 	"harness_cli/internal/apperrors/deployerrors"
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/deploymodels"
 	"harness_cli/internal/services/deploy"
 )
 
@@ -16,8 +16,8 @@ const versionCommandRollbackOutput = "Rolled back: v1.2.0 is live again (was v1.
 	"The deployed schedule still runs the installed project; forge update installs v1.2.0 into it.\n"
 
 // versionCommandRollbackChange is the change the fake service returns for a rollback from v1.3.0 to v1.2.0.
-func versionCommandRollbackChange() models.LiveVersionChange {
-	return models.LiveVersionChange{Kind: models.LiveVersionChangeRollback, FromVersion: "v1.3.0", ToVersion: "v1.2.0", Cause: models.RollbackCauseUser}
+func versionCommandRollbackChange() deploymodels.LiveVersionChange {
+	return deploymodels.LiveVersionChange{Kind: deploymodels.LiveVersionChangeRollback, FromVersion: "v1.3.0", ToVersion: "v1.2.0", Cause: deploymodels.RollbackCauseUser}
 }
 
 // T33 (R29, D22; E15, E19, E32; finder E47, E61): forge rollback calls Rollback with cause user (and --to passed
@@ -29,9 +29,9 @@ func TestRollbackCommandSwapsPointerAndPrints(t *testing.T) {
 		arguments   []string
 		wantRequest deploy.RollbackRequest
 	}{
-		{name: "no flag", arguments: []string{}, wantRequest: deploy.RollbackRequest{ToVersion: "", Cause: models.RollbackCauseUser}},
-		{name: "--to", arguments: []string{"--to", "v1.2.0"}, wantRequest: deploy.RollbackRequest{ToVersion: "v1.2.0", Cause: models.RollbackCauseUser}},
-		{name: "--to=", arguments: []string{"--to="}, wantRequest: deploy.RollbackRequest{ToVersion: "", Cause: models.RollbackCauseUser}},
+		{name: "no flag", arguments: []string{}, wantRequest: deploy.RollbackRequest{ToVersion: "", Cause: deploymodels.RollbackCauseUser}},
+		{name: "--to", arguments: []string{"--to", "v1.2.0"}, wantRequest: deploy.RollbackRequest{ToVersion: "v1.2.0", Cause: deploymodels.RollbackCauseUser}},
+		{name: "--to=", arguments: []string{"--to="}, wantRequest: deploy.RollbackRequest{ToVersion: "", Cause: deploymodels.RollbackCauseUser}},
 	}
 	for _, testCase := range requestCases {
 		t.Run(testCase.name, func(t *testing.T) {

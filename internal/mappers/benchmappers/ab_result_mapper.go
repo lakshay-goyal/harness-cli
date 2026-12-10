@@ -2,12 +2,12 @@ package benchmappers
 
 import (
 	"harness_cli/internal/dtos/benchdtos"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/benchmodels"
 )
 
 // ToABResultDTO copies an A/B result into the DTO `forge bench ab` prints.
 // Nil pairs and reasons become empty lists; a nil headline stays nil (JSON null).
-func ToABResultDTO(result *models.ABResult) benchdtos.ABResultDTO {
+func ToABResultDTO(result *benchmodels.ABResult) benchdtos.ABResultDTO {
 	pairDTOs := []benchdtos.ABPairDTO{}
 	for _, pair := range result.Pairs {
 		pairDTOs = append(pairDTOs, toABPairDTO(pair))
@@ -39,12 +39,12 @@ func ToABResultDTO(result *models.ABResult) benchdtos.ABResultDTO {
 }
 
 // toABArmDTO copies one arm.
-func toABArmDTO(arm models.ABArm) benchdtos.ABArmDTO {
+func toABArmDTO(arm benchmodels.ABArm) benchdtos.ABArmDTO {
 	return benchdtos.ABArmDTO{BinaryPath: arm.BinaryPath, Version: arm.Version}
 }
 
 // toABPairDTO copies one pair with both arm runs.
-func toABPairDTO(pair models.ABPair) benchdtos.ABPairDTO {
+func toABPairDTO(pair benchmodels.ABPair) benchdtos.ABPairDTO {
 	return benchdtos.ABPairDTO{
 		Index:     pair.Index,
 		TaskID:    pair.TaskID,
@@ -55,7 +55,7 @@ func toABPairDTO(pair models.ABPair) benchdtos.ABPairDTO {
 }
 
 // toABArmRunDTO copies what one arm did on one task.
-func toABArmRunDTO(armRun models.ABArmRun) benchdtos.ABArmRunDTO {
+func toABArmRunDTO(armRun benchmodels.ABArmRun) benchdtos.ABArmRunDTO {
 	return benchdtos.ABArmRunDTO{
 		Order:       armRun.Order,
 		Status:      armRun.Status,
@@ -66,7 +66,7 @@ func toABArmRunDTO(armRun models.ABArmRun) benchdtos.ABArmRunDTO {
 }
 
 // toABHeadlineDTO copies both headlines and the comparisons; nil stays nil.
-func toABHeadlineDTO(headline *models.ABHeadline) *benchdtos.ABHeadlineDTO {
+func toABHeadlineDTO(headline *benchmodels.ABHeadline) *benchdtos.ABHeadlineDTO {
 	if headline == nil {
 		return nil
 	}
@@ -82,7 +82,7 @@ func toABHeadlineDTO(headline *models.ABHeadline) *benchdtos.ABHeadlineDTO {
 }
 
 // toABMetricComparisonDTO copies one metric comparison.
-func toABMetricComparisonDTO(comparison models.ABMetricComparison) benchdtos.ABMetricComparisonDTO {
+func toABMetricComparisonDTO(comparison benchmodels.ABMetricComparison) benchdtos.ABMetricComparisonDTO {
 	return benchdtos.ABMetricComparisonDTO{
 		Name:               comparison.Name,
 		Direction:          comparison.Direction,
@@ -96,7 +96,7 @@ func toABMetricComparisonDTO(comparison models.ABMetricComparison) benchdtos.ABM
 }
 
 // toABScorecardHeadlineDTO copies one arm's S66 headline.
-func toABScorecardHeadlineDTO(headline models.ScorecardHeadline) benchdtos.ABScorecardHeadlineDTO {
+func toABScorecardHeadlineDTO(headline benchmodels.ScorecardHeadline) benchdtos.ABScorecardHeadlineDTO {
 	return benchdtos.ABScorecardHeadlineDTO{
 		TasksScored:             headline.TasksScored,
 		Ablation:                headline.Ablation,
@@ -118,6 +118,6 @@ func toABScorecardHeadlineDTO(headline models.ScorecardHeadline) benchdtos.ABSco
 }
 
 // toABScorecardRateDTO copies one rate; a nil value stays nil.
-func toABScorecardRateDTO(rate models.ScorecardRate) benchdtos.ABScorecardRateDTO {
+func toABScorecardRateDTO(rate benchmodels.ScorecardRate) benchdtos.ABScorecardRateDTO {
 	return benchdtos.ABScorecardRateDTO{Numerator: rate.Numerator, Denominator: rate.Denominator, Value: rate.Value}
 }
