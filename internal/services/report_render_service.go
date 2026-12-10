@@ -65,6 +65,8 @@ type reportRenderService struct {
 	projectFileStore        storage.FileStore
 	viewBuilder             reportViewBuilder
 	logger                  *slog.Logger
+	specService             SpecService        // nil unless built by NewReportRenderServiceWithDiagram
+	specDiagramService      SpecDiagramService // nil unless built by NewReportRenderServiceWithDiagram
 }
 
 // NewReportRenderService creates a ReportRenderService. A nil secretScanner means the built-in scanner.
@@ -86,6 +88,25 @@ func NewReportRenderService(
 	}
 }
 
+// NewReportRenderServiceWithDiagram builds the report service of S50 and adds the "Workflow diagram" section.
+// The first six parameters are those of NewReportRenderService.
+func NewReportRenderServiceWithDiagram(
+	forgeReportRepository repositories.ReportRepository,
+	projectReportRepository repositories.ReportRepository,
+	forgeFileStore storage.FileStore,
+	projectFileStore storage.FileStore,
+	secretScanner SecretScanner,
+	logger *slog.Logger,
+	specService SpecService,
+	specDiagramService SpecDiagramService,
+) ReportRenderService {
+	service := NewReportRenderService(forgeReportRepository, projectReportRepository, forgeFileStore, projectFileStore, secretScanner, logger)
+	reportService := service.(*reportRenderService)
+	reportService.specService = specService
+	reportService.specDiagramService = specDiagramService
+	return reportService
+}
+
 // RenderReportFile loads a report, renders it and writes the page. It is the feature function of `forge report`.
 func (service *reportRenderService) RenderReportFile(options ReportRenderOptions) (RenderedReportFile, error) {
 	// 1. Check the paths the user gave, before anything is read.
@@ -97,18 +118,20 @@ func (service *reportRenderService) RenderReportFile(options ReportRenderOptions
 	if err != nil {
 		return RenderedReportFile{}, err
 	}
-	// 3. Render the page.
-	page, err := service.RenderHTML(report)
+	// 3. Build the workflow diagram section; a spec problem becomes a note, never an error.
+	diagramSection := service.buildDiagramSection(report)
+	// 4. Render the page.
+	page, err := service.renderPage(report, diagramSection)
 	if err != nil {
 		return RenderedReportFile{}, err
 	}
-	// 4. Decide where the page goes and write it in one atomic write.
+	// 5. Decide where the page goes and write it in one atomic write.
 	outputPath, fileStore := service.pickOutputPlace(options, report)
 	if err := fileStore.WriteFile(outputPath, page); err != nil {
 		service.logger.Error("saving the report page failed", "path", outputPath, "error", err)
 		return RenderedReportFile{}, apperrors.NewErrSavingReportPage(outputPath, err)
 	}
-	// 5. Log one line and say where the page is.
+	// 6. Log one line and say where the page is.
 	verdict := service.viewBuilder.cleanText(report.Verdict)
 	service.logger.Info("report page written", "path", outputPath, "verdict", verdict)
 	return RenderedReportFile{
@@ -120,10 +143,16 @@ func (service *reportRenderService) RenderReportFile(options ReportRenderOptions
 
 // RenderHTML builds the page for one report.
 func (service *reportRenderService) RenderHTML(report *models.VerifyReport) ([]byte, error) {
+	return service.renderPage(report, nil)
+}
+
+// renderPage builds the page; a nil diagram means the page has no "Workflow diagram" section.
+func (service *reportRenderService) renderPage(report *models.VerifyReport, diagram *diagramSectionView) ([]byte, error) {
 	if err := guardReportIsNotNil(report); err != nil {
 		return nil, err
 	}
 	view := service.viewBuilder.buildPageView(report)
+	view.Diagram = diagram
 
 	pageTemplate, err := template.New("report").Parse(assets.ReportPageTemplate)
 	if err != nil {
@@ -196,6 +225,7 @@ type reportPageView struct {
 	Ladder                                         []ladderRowView
 	LayerSections                                  []layerSectionView
 	BuildCost, MonthlyCost                         string
+	Diagram                                        *diagramSectionView // nil means no "Workflow diagram" section
 }
 
 type attentionItemView struct {
