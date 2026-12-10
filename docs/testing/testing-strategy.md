@@ -26,6 +26,10 @@ has a test that fails when the change is removed.
 - **Error paths**: use `testutil.FailingFileStore`, or add a small fake in the test file.
 - **E2E tests** build the binary once in `TestMain`, run it in `t.TempDir()`, and check output, exit
   code and files on disk.
+- **E2E time budget.** `make test-e2e` passes `-timeout $(E2E_TIMEOUT)` (30 minutes, set in the
+  `Makefile`). The package runs over 150 tests against the real binary and takes about 6.5 minutes on
+  its own. That is close enough to Go's default 10-minute limit that a busy machine fails `make verify`
+  with no code defect. Raise the budget only with a reason; never shorten or skip tests to fit it.
 - A test that needs something missing (a container, an API key) must `t.Skip` with a reason. It must not pass silently.
 
 ## Toolchains and NOT RUN
