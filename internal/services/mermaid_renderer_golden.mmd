@@ -1,0 +1,18 @@
+flowchart TD
+    trigger(["Trigger: schedule 0 9,13,18 * * 1-5, tz Europe/London"])
+    n1["next_post: action, read"]
+    n2[["draft: llm, none"]]
+    n3["guard: check, none"]
+    n4{{"approve: human, none, human gate"}}
+    n5["publish: action, external_write"]
+    n6["record: action, write"]
+    trigger --> n1
+    n1 --> n2
+    n2 --> n3
+    n3 --> n4
+    n4 --> n5
+    n5 --> n6
+    classDef gate stroke:#9b1c1c,stroke-width:4px
+    classDef externalwrite stroke:#7a4a00,stroke-width:3px,stroke-dasharray:5 3
+    class n4 gate
+    class n5 externalwrite
