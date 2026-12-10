@@ -113,6 +113,17 @@ func waveTenLastLineIsTheOnlyResult(t *testing.T, decodedLines []map[string]any)
 	return lastLine
 }
 
+// waveTenResultBody returns the result object nested under "result" in the result line (S72 §4.3 envelope).
+func waveTenResultBody(t *testing.T, resultLine map[string]any) map[string]any {
+	t.Helper()
+
+	resultBody, isObject := resultLine["result"].(map[string]any)
+	if !isObject {
+		t.Fatalf("the result line has no result object: %v", resultLine)
+	}
+	return resultBody
+}
+
 // waveTenRequireNoJSONLine fails when any non-blank line of the text is a JSON object.
 func waveTenRequireNoJSONLine(t *testing.T, text string) {
 	t.Helper()
@@ -149,8 +160,9 @@ func TestExecJSONWithScriptedCoreStopsAfterResearchAndPrintsResult(t *testing.T)
 		t.Fatalf("expected exit 0, got %d\nstdout: %s\nstderr: %s", exitCode, standardOutput, errorOutput)
 	}
 	resultLine := waveTenLastLineIsTheOnlyResult(t, decodeExecLines(t, standardOutput))
-	if resultLine["status"] != "stopped_after" {
-		t.Errorf("expected status stopped_after, got %v", resultLine["status"])
+	resultBody := waveTenResultBody(t, resultLine)
+	if resultBody["status"] != "stopped_after" {
+		t.Errorf("expected status stopped_after, got %v", resultBody["status"])
 	}
 	waveTenRequireNoJSONLine(t, errorOutput)
 }
@@ -169,8 +181,9 @@ func TestExecWithPersonaNeverOverridesMustGap(t *testing.T) {
 		t.Fatalf("expected exit 7, got %d\nstdout: %s\nstderr: %s", exitCode, standardOutput, errorOutput)
 	}
 	resultLine := waveTenLastLineIsTheOnlyResult(t, decodeExecLines(t, standardOutput))
-	if !strings.Contains(waveTenEncode(t, resultLine["overrides"]), "never_override_must_gap") {
-		t.Errorf("expected the override never_override_must_gap in %v", resultLine["overrides"])
+	resultBody := waveTenResultBody(t, resultLine)
+	if !strings.Contains(waveTenEncode(t, resultBody["overrides"]), "never_override_must_gap") {
+		t.Errorf("expected the override never_override_must_gap in %v", resultBody["overrides"])
 	}
 }
 
@@ -199,7 +212,7 @@ func TestExecWithPersonaRevealsOnlyAskedRequirements(t *testing.T) {
 		t.Fatalf("expected exit 0, got %d\nstdout: %s\nstderr: %s", exitCode, standardOutput, errorOutput)
 	}
 	resultLine := waveTenLastLineIsTheOnlyResult(t, decodeExecLines(t, standardOutput))
-	revealedText := waveTenEncode(t, resultLine["revealed_requirement_ids"])
+	revealedText := waveTenEncode(t, waveTenResultBody(t, resultLine)["revealed_requirement_ids"])
 	intentText := string(readForgeFile(t, workingDirectory, "intent.yaml"))
 	if revealedText == "[]" || revealedText == "null" {
 		t.Fatalf("expected the persona to reveal at least one requirement, got %s", revealedText)

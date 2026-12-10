@@ -14,6 +14,9 @@ import (
 // journeySecretValue is planted in the environment as FORGE_TEST_PLANTED_KEY; no step may print it (R08).
 const journeySecretValue = "sk-ant-journey-000000000000000000000000"
 
+// journeyDeployedRunNotRunReason is why steps 5 and 6 of the journey do not run (orchestrator decision I).
+const journeyDeployedRunNotRunReason = "NOT RUN: a deployed run-once executes live connectors; there is no fixture mode for deployed runs yet (open item)"
+
 // requireNodeForJourney skips the test with "node >= 22.18 not available" when node is missing or older (D06).
 func requireNodeForJourney(t *testing.T) {
 	t.Helper()
@@ -106,21 +109,14 @@ func TestUserJourneyFromIdeaToScheduledRun(t *testing.T) {
 		t.Errorf("expected one scheduler entry after deploy, got %d", count)
 	}
 
-	// Step 5: forge runs start.
-	startOutput := journeyStep(t, dir, environment, 0, "runs", "start")
-	runDirectories, _ := filepath.Glob(filepath.Join(dir, ".forge", "runs", "*"))
-	if len(runDirectories) != 1 {
-		t.Fatalf("expected one run folder, got %v", runDirectories)
-	}
-	if !strings.Contains(startOutput, "succeeded") && !strings.Contains(startOutput, "waiting_approval") {
-		t.Errorf("expected succeeded or waiting_approval:\n%s", startOutput)
-	}
-
-	// Step 6: forge runs.
-	runsOutput := journeyStep(t, dir, environment, 0, "runs")
-	if !strings.Contains(runsOutput, filepath.Base(runDirectories[0])) {
-		t.Errorf("expected the run id %s in:\n%s", filepath.Base(runDirectories[0]), runsOutput)
-	}
+	// Steps 5 and 6: a deployed run-once executes live connectors; there is no fixture mode for it yet (open item,
+	// same as S53 T16). Step 6 lists the run id of step 5, so it cannot run without it. Both report NOT RUN.
+	t.Run("step 5 runs start", func(t *testing.T) {
+		t.Skip(journeyDeployedRunNotRunReason)
+	})
+	t.Run("step 6 runs", func(t *testing.T) {
+		t.Skip(journeyDeployedRunNotRunReason)
+	})
 
 	// Step 7: forge monitor.
 	alertsPath := filepath.Join(dir, ".forge", "monitor", "alerts.jsonl")

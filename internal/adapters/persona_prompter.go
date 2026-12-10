@@ -15,6 +15,13 @@ const PersonaProfileName = "persona"
 // personaAnswerTextSeparator joins the answer values in the text of an answer event.
 const personaAnswerTextSeparator = ", "
 
+// personaTypedSlotNeutralAnswers are the neutral answers of the intake slots whose free text intake checks for a
+// type (S25 slots, S29 checks): prose would be rejected there, so the persona gives a small valid value instead.
+var personaTypedSlotNeutralAnswers = map[string]string{
+	"budget":         "$20 per month",
+	"owner_timezone": "UTC",
+}
+
 // PersonaExchange is one question the persona answered.
 type PersonaExchange struct {
 	QuestionID             string   `json:"question_id"`
@@ -133,7 +140,8 @@ func (prompter *PersonaPrompter) decideExchange(question models.Question) (Perso
 	if gateID, isGate := GateForQuestion(question); isGate {
 		return prompter.decideGateExchange(exchange, gateID, question)
 	}
-	values, revealedIDs, err := personaAnswerFromTouchedRequirements(question, TouchedRequirements(prompter.persona, question))
+	touched := personaRequirementsThatMayAnswer(question, TouchedRequirements(prompter.persona, question))
+	values, revealedIDs, err := personaAnswerFromTouchedRequirements(question, touched)
 	if err != nil {
 		return exchange, err
 	}
@@ -158,6 +166,21 @@ func (prompter *PersonaPrompter) decideGateExchange(exchange PersonaExchange, ga
 	exchange.Gate = gateID
 	exchange.PersonaApproved = approved
 	return exchange, nil
+}
+
+// personaRequirementsThatMayAnswer keeps every touched requirement, except for a typed slot: there only a requirement
+// that names the slot may answer, because a keyword hit would put prose where intake checks for a typed value.
+func personaRequirementsThatMayAnswer(question models.Question, touched []models.HiddenRequirement) []models.HiddenRequirement {
+	if _, isTypedSlot := personaTypedSlotNeutralAnswers[question.Slot]; !isTypedSlot {
+		return touched
+	}
+	namingRequirements := []models.HiddenRequirement{}
+	for _, requirement := range touched {
+		if personaRequirementHasSlot(requirement, question.Slot) {
+			namingRequirements = append(namingRequirements, requirement)
+		}
+	}
+	return namingRequirements
 }
 
 // personaAnswerFromTouchedRequirements answers by question kind from the touched requirements (S59 §4.6) and returns
@@ -221,6 +244,7 @@ func personaFirstAcceptedChoices(question models.Question, choices []string, lim
 }
 
 // answerWithoutRevealing is the R11 answer: the question's default, else its recommendation, else a neutral answer.
+// The neutral answer of a typed slot is a valid value of that type (personaTypedSlotNeutralAnswers).
 // The bool is true only when the question's own default was used.
 func (prompter *PersonaPrompter) answerWithoutRevealing(question models.Question) ([]string, bool) {
 	if defaultAnswer, hasDefault := DefaultAnswer(question); hasDefault {
@@ -228,6 +252,9 @@ func (prompter *PersonaPrompter) answerWithoutRevealing(question models.Question
 	}
 	if recommendedValues := RecommendedValues(question); len(recommendedValues) > 0 {
 		return recommendedValues, false
+	}
+	if typedAnswer, isTypedSlot := personaTypedSlotNeutralAnswers[question.Slot]; isTypedSlot && question.Kind == models.QuestionKindFreeText {
+		return []string{typedAnswer}, false
 	}
 	switch question.Kind {
 	case models.QuestionKindFreeText:
