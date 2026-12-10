@@ -1,0 +1,277 @@
+package design
+
+import (
+	"bytes"
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"strings"
+	"time"
+
+	"harness_cli/internal/adapters"
+	"harness_cli/internal/apperrors"
+	"harness_cli/internal/assets"
+	"harness_cli/internal/models"
+	"harness_cli/internal/services/shared"
+)
+
+// SpecReviewService asks an isolated reviewer to check one workflow spec and returns its tagged record.
+type SpecReviewService interface {
+	// ReviewSpec reviews the spec at specPath and returns the record. S38 saves it; this service writes nothing.
+	ReviewSpec(ctx context.Context, specPath string) (models.SpecReview, error)
+}
+
+type specReviewService struct {
+	specService    SpecService
+	profileService shared.ProfileService
+	judgeAdapter   adapters.JudgeAdapter
+	logger         *slog.Logger
+	currentTime    func() time.Time
+}
+
+// NewSpecReviewService builds the service. It takes no session, event or core dependency on purpose,
+// so the reviewer can never be given the architect's conversation.
+func NewSpecReviewService(
+	specService SpecService,
+	profileService shared.ProfileService,
+	judgeAdapter adapters.JudgeAdapter,
+	logger *slog.Logger,
+	currentTime func() time.Time,
+) SpecReviewService {
+	return &specReviewService{
+		specService:    specService,
+		profileService: profileService,
+		judgeAdapter:   judgeAdapter,
+		logger:         logger,
+		currentTime:    currentTime,
+	}
+}
+
+// ReviewSpec reviews one spec with the isolated spec reviewer and returns the tagged record.
+func (service *specReviewService) ReviewSpec(ctx context.Context, specPath string) (models.SpecReview, error) {
+	// 1. Check the input.
+	if err := guardSpecReviewPath(specPath); err != nil {
+		return models.SpecReview{}, err
+	}
+	// 2. Load the spec and its hash. Their errors go back unchanged.
+	spec, err := service.specService.GetSpec(specPath)
+	if err != nil {
+		return models.SpecReview{}, err
+	}
+	if err := guardSpecIsLoaded(spec, specPath); err != nil {
+		return models.SpecReview{}, err
+	}
+	specHash, err := service.specService.SpecHash(spec)
+	if err != nil {
+		return models.SpecReview{}, err
+	}
+	// 3. Load the reviewer profile; its model is the judge's model.
+	profile, err := service.profileService.GetProfile(models.ProfileSpecReviewer)
+	if err != nil {
+		return models.SpecReview{}, err
+	}
+	// 4. Build the judge request from the spec only.
+	request, err := service.buildJudgeRequest(specPath, specHash, spec, profile.Model)
+	if err != nil {
+		return models.SpecReview{}, err
+	}
+	// 5. Ask the judge, once more if the verdict breaks the strict shape.
+	judgeResult, findings, err := service.askJudgeForFindings(ctx, request, nodeIdentifiersOf(spec))
+	if err != nil {
+		return models.SpecReview{}, err
+	}
+	// 6. Order the findings, decide the verdict by code and build the record.
+	orderedFindings := orderSpecReviewFindings(findings)
+	review := service.buildReviewRecord(specPath, specHash, request, judgeResult, orderedFindings)
+	service.logReview(review)
+	return review, nil
+}
+
+// buildJudgeRequest builds the one request sent to the judge (once per review, so a retry sends the same one).
+func (service *specReviewService) buildJudgeRequest(specPath string, specHash string, spec *models.WorkflowSpec, model string) (adapters.JudgeRequest, error) {
+	materials, err := buildSpecReviewMaterials(specPath, specHash, spec)
+	if err != nil {
+		// The cause is the spec (a value JSON cannot hold), not the judge, so the user is told to fix the spec (exit 2).
+		service.logger.Error("spec review failed", "cause", err.Error())
+		return adapters.JudgeRequest{}, apperrors.NewErrSpecMalformed(specPath, err)
+	}
+	runIdentifier, err := service.newRunIdentifier()
+	if err != nil {
+		return adapters.JudgeRequest{}, service.failUpstreamWithMessage("could not make a run id: " + err.Error())
+	}
+	return adapters.JudgeRequest{
+		RunID:            runIdentifier,
+		RubricText:       assets.SpecReviewRubric,
+		MaterialsJSON:    materials,
+		OutputSchemaJSON: assets.SpecReviewSchemaJSON,
+		Model:            model,
+	}, nil
+}
+
+// askJudgeForFindings calls the judge up to specReviewAttempts times until a verdict is accepted.
+func (service *specReviewService) askJudgeForFindings(ctx context.Context, request adapters.JudgeRequest, nodeIdentifiers []string) (adapters.JudgeResult, []models.SpecReviewFinding, error) {
+	var lastVerdictError error
+	for attempt := 1; attempt <= specReviewAttempts; attempt++ {
+		judgeResult, err := service.judgeAdapter.Judge(ctx, request)
+		if err != nil {
+			return adapters.JudgeResult{}, nil, service.mapJudgeError(err)
+		}
+		findings, verdictError := ParseSpecReviewVerdict(judgeResult.VerdictJSON, nodeIdentifiers)
+		if verdictError == nil {
+			return judgeResult, findings, nil
+		}
+		lastVerdictError = verdictError
+		service.logger.Warn("spec review verdict rejected", "reason", reasonOf(verdictError), "attempt", attempt)
+		if ctx.Err() != nil {
+			return adapters.JudgeResult{}, nil, ctx.Err()
+		}
+	}
+	service.logger.Error("spec review verdict invalid", "reason", reasonOf(lastVerdictError))
+	return adapters.JudgeResult{}, nil, lastVerdictError
+}
+
+// mapJudgeError keeps context errors and typed Forge errors as they are and wraps any other error.
+func (service *specReviewService) mapJudgeError(err error) error {
+	if isSpecReviewContextError(err) {
+		return err
+	}
+	if isSpecReviewTypedError(err) {
+		service.logger.Error("spec review failed", "cause", err.Error())
+		return err
+	}
+	return service.failUpstream(err)
+}
+
+// failUpstream logs the cause and returns it as ErrCoreUpstream.
+func (service *specReviewService) failUpstream(cause error) error {
+	return service.failUpstreamWithMessage(cause.Error())
+}
+
+// failUpstreamWithMessage logs the cause text and returns it as ErrCoreUpstream.
+func (service *specReviewService) failUpstreamWithMessage(causeText string) error {
+	service.logger.Error("spec review failed", "cause", causeText)
+	return apperrors.NewErrCoreUpstream("spec review failed: " + causeText)
+}
+
+// buildReviewRecord turns an accepted verdict into the tagged record.
+func (service *specReviewService) buildReviewRecord(specPath string, specHash string, request adapters.JudgeRequest, judgeResult adapters.JudgeResult, findings []models.SpecReviewFinding) models.SpecReview {
+	rubricDigest := sha256.Sum256([]byte(request.RubricText))
+	return models.SpecReview{
+		SchemaVersion: models.SpecReviewSchemaVersion,
+		Tag:           models.SpecReviewTag,
+		Reviewer:      models.ProfileSpecReviewer,
+		SpecPath:      specPath,
+		SpecHash:      specHash,
+		Verdict:       decideSpecReviewVerdict(findings),
+		Findings:      findings,
+		RunID:         request.RunID,
+		ModelFamily:   judgeResult.ModelFamily,
+		FellBack:      judgeResult.FellBack,
+		RubricHash:    hex.EncodeToString(rubricDigest[:]),
+		InputTokens:   judgeResult.Usage.InputTokens,
+		OutputTokens:  judgeResult.Usage.OutputTokens,
+		CostUSD:       judgeResult.Usage.CostUSD,
+		ReviewedAt:    service.currentTime().UTC(),
+	}
+}
+
+// logReview writes the one info line of a review: counts only, never text.
+func (service *specReviewService) logReview(review models.SpecReview) {
+	service.logger.Info("spec reviewed",
+		"spec_path", review.SpecPath,
+		"verdict", review.Verdict,
+		"block", countSpecReviewFindings(review.Findings, models.SpecReviewSeverityBlock),
+		"major", countSpecReviewFindings(review.Findings, models.SpecReviewSeverityMajor),
+		"minor", countSpecReviewFindings(review.Findings, models.SpecReviewSeverityMinor),
+		"model_family", review.ModelFamily,
+		"fell_back", review.FellBack,
+	)
+}
+
+// newRunIdentifier makes "run-<UTC yyyymmddThhmmss>-<6 hex>".
+func (service *specReviewService) newRunIdentifier() (string, error) {
+	randomBytes := make([]byte, 3)
+	if _, err := rand.Read(randomBytes); err != nil {
+		return "", err
+	}
+	return "run-" + service.currentTime().UTC().Format("20060102T150405") + "-" + hex.EncodeToString(randomBytes), nil
+}
+
+// specReviewMaterials is everything the reviewer sees. Field order is the key order of the JSON.
+type specReviewMaterials struct {
+	SpecPath string               `json:"spec_path"`
+	SpecHash string               `json:"spec_hash"`
+	NodeIDs  []string             `json:"node_ids"`
+	Spec     *models.WorkflowSpec `json:"spec"`
+}
+
+// buildSpecReviewMaterials encodes the spec materials as JSON without HTML escaping.
+func buildSpecReviewMaterials(specPath string, specHash string, spec *models.WorkflowSpec) (json.RawMessage, error) {
+	var buffer bytes.Buffer
+	encoder := json.NewEncoder(&buffer)
+	encoder.SetEscapeHTML(false)
+	materials := specReviewMaterials{SpecPath: specPath, SpecHash: specHash, NodeIDs: nodeIdentifiersOf(spec), Spec: spec}
+	if err := encoder.Encode(materials); err != nil {
+		return nil, err
+	}
+	return json.RawMessage(strings.TrimSpace(buffer.String())), nil
+}
+
+// nodeIdentifiersOf returns the node ids in spec order; never nil.
+func nodeIdentifiersOf(spec *models.WorkflowSpec) []string {
+	nodeIdentifiers := []string{}
+	for _, node := range spec.Nodes {
+		nodeIdentifiers = append(nodeIdentifiers, node.ID)
+	}
+	return nodeIdentifiers
+}
+
+// orderSpecReviewFindings puts block first, then major, then minor (model order kept) and numbers them F1, F2, ...
+func orderSpecReviewFindings(findings []models.SpecReviewFinding) []models.SpecReviewFinding {
+	orderedFindings := []models.SpecReviewFinding{}
+	for _, severity := range []string{models.SpecReviewSeverityBlock, models.SpecReviewSeverityMajor, models.SpecReviewSeverityMinor} {
+		for _, finding := range findings {
+			if finding.Severity != severity {
+				continue
+			}
+			finding.ID = fmt.Sprintf("F%d", len(orderedFindings)+1)
+			orderedFindings = append(orderedFindings, finding)
+		}
+	}
+	return orderedFindings
+}
+
+// decideSpecReviewVerdict is "fix" when any finding blocks or is major, and "pass" otherwise.
+func decideSpecReviewVerdict(findings []models.SpecReviewFinding) string {
+	for _, finding := range findings {
+		if finding.Severity == models.SpecReviewSeverityBlock || finding.Severity == models.SpecReviewSeverityMajor {
+			return models.SpecReviewVerdictFix
+		}
+	}
+	return models.SpecReviewVerdictPass
+}
+
+// countSpecReviewFindings counts the findings of one severity.
+func countSpecReviewFindings(findings []models.SpecReviewFinding, severity string) int {
+	count := 0
+	for _, finding := range findings {
+		if finding.Severity == severity {
+			count++
+		}
+	}
+	return count
+}
+
+// reasonOf returns the reason of a verdict error, or its text for any other error.
+func reasonOf(err error) string {
+	var invalid *apperrors.ErrSpecReviewVerdictInvalid
+	if errors.As(err, &invalid) {
+		return invalid.Reason
+	}
+	return err.Error()
+}

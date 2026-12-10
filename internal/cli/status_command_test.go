@@ -11,7 +11,7 @@ import (
 	"harness_cli/internal/models"
 	"harness_cli/internal/repositories"
 	"harness_cli/internal/requests"
-	"harness_cli/internal/services"
+	"harness_cli/internal/services/shared"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
 )
@@ -34,10 +34,10 @@ func newStatusTestStore(t *testing.T) *storage.MemoryFileStore {
 }
 
 // newStatusTestPhaseService builds a real phase service on the store, to move the project through phases.
-func newStatusTestPhaseService(fileStore storage.FileStore) services.PhaseService {
+func newStatusTestPhaseService(fileStore storage.FileStore) shared.PhaseService {
 	projectRepository := repositories.NewProjectRepository(fileStore)
 	auditRepository := repositories.NewAuditRepository(fileStore)
-	return services.NewPhaseService(projectRepository, auditRepository, testutil.DiscardLogger(), testutil.FixedClock())
+	return shared.NewPhaseService(projectRepository, auditRepository, testutil.DiscardLogger(), testutil.FixedClock())
 }
 
 // runStatus runs a fresh `forge status` command on the store.

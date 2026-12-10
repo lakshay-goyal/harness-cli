@@ -10,14 +10,14 @@ import (
 
 	"harness_cli/internal/dtos"
 	"harness_cli/internal/mappers"
-	"harness_cli/internal/services"
+	"harness_cli/internal/services/intake"
 )
 
 // recipeTablePadding is the number of spaces between the columns of `forge recipes list`.
 const recipeTablePadding = 2
 
 // newRecipesCommand builds `forge recipes` with its subcommands `list` and `show`.
-func newRecipesCommand(recipeService services.RecipeService) *cobra.Command {
+func newRecipesCommand(recipeService intake.RecipeService) *cobra.Command {
 	recipesCommand := &cobra.Command{
 		Use:   "recipes",
 		Short: "List and show the recipes built into Forge",
@@ -28,7 +28,7 @@ func newRecipesCommand(recipeService services.RecipeService) *cobra.Command {
 }
 
 // newRecipesListCommand builds `forge recipes list [--json]`.
-func newRecipesListCommand(recipeService services.RecipeService) *cobra.Command {
+func newRecipesListCommand(recipeService intake.RecipeService) *cobra.Command {
 	var printJSON bool
 
 	listCommand := &cobra.Command{
@@ -56,7 +56,7 @@ func newRecipesListCommand(recipeService services.RecipeService) *cobra.Command 
 }
 
 // newRecipesShowCommand builds `forge recipes show <id> [--json]`.
-func newRecipesShowCommand(recipeService services.RecipeService) *cobra.Command {
+func newRecipesShowCommand(recipeService intake.RecipeService) *cobra.Command {
 	var printJSON bool
 
 	showCommand := &cobra.Command{

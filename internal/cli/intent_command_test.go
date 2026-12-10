@@ -9,7 +9,7 @@ import (
 	"harness_cli/internal/dtos"
 	"harness_cli/internal/models"
 	"harness_cli/internal/repositories"
-	"harness_cli/internal/services"
+	"harness_cli/internal/services/intake"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
 )
@@ -18,9 +18,9 @@ import (
 const intentCommandTestFileName = "intent.yaml"
 
 // newTestIntentService builds a real intent service on top of the given store.
-func newTestIntentService(fileStore storage.FileStore) services.IntentService {
+func newTestIntentService(fileStore storage.FileStore) intake.IntentService {
 	intentRepository := repositories.NewIntentRepository(fileStore)
-	return services.NewIntentService(intentRepository, testutil.DiscardLogger())
+	return intake.NewIntentService(intentRepository, testutil.DiscardLogger())
 }
 
 // writeIntentFileForCommandTest puts raw intent.yaml bytes into the store, the way a user would hand-write the file.

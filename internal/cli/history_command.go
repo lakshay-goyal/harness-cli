@@ -8,7 +8,7 @@ import (
 
 	"harness_cli/internal/apperrors"
 	"harness_cli/internal/models"
-	"harness_cli/internal/services"
+	"harness_cli/internal/services/deploy"
 )
 
 // The forge history layout (spec §4.10). There is no DTO and no --json: this spec owns no dtos file (D18).
@@ -26,7 +26,7 @@ const (
 )
 
 // newHistoryCommand builds `forge history`: the timeline of every recorded version, newest first.
-func newHistoryCommand(versionService services.VersionService) *cobra.Command {
+func newHistoryCommand(versionService deploy.VersionService) *cobra.Command {
 	historyCommand := &cobra.Command{
 		Use:   "history",
 		Short: "List every recorded workflow version, newest first, with its status",

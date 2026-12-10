@@ -11,7 +11,7 @@ import (
 	"harness_cli/internal/dtos"
 	"harness_cli/internal/mappers"
 	"harness_cli/internal/models"
-	"harness_cli/internal/services"
+	"harness_cli/internal/services/bench"
 )
 
 // The words and limits of the printed scorecard.
@@ -21,7 +21,7 @@ const (
 )
 
 // newBenchScoreCommand returns "score", which S68 adds under S67's "forge bench" command.
-func newBenchScoreCommand(benchScorecardService services.BenchScorecardService) *cobra.Command {
+func newBenchScoreCommand(benchScorecardService bench.BenchScorecardService) *cobra.Command {
 	var tasksDirectory string
 	var taskIDs []string
 	var skipCitationCheck bool
@@ -36,7 +36,7 @@ func newBenchScoreCommand(benchScorecardService services.BenchScorecardService) 
 				return apperrors.NewErrInvalidInput("arguments", "expected exactly one run directory")
 			}
 			// 2. Read the input into a request and call the service once.
-			request := services.ScoreRunRequest{
+			request := bench.ScoreRunRequest{
 				RunDirectory:      arguments[0],
 				TasksDirectory:    tasksDirectory,
 				TaskIDs:           taskIDs,

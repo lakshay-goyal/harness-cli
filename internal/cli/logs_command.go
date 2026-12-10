@@ -9,14 +9,14 @@ import (
 
 	"harness_cli/internal/dtos"
 	"harness_cli/internal/mappers"
-	"harness_cli/internal/services"
+	"harness_cli/internal/services/deploy"
 )
 
 // logsOutputSeparator comes before the run's node output.
 const logsOutputSeparator = "--- output ---"
 
 // newLogsCommand builds `forge logs <run-id> [--json]`.
-func newLogsCommand(runQueryService services.RunQueryService) *cobra.Command {
+func newLogsCommand(runQueryService deploy.RunQueryService) *cobra.Command {
 	var printAsJSON bool
 
 	logsCommand := &cobra.Command{

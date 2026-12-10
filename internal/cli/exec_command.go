@@ -5,7 +5,8 @@ import (
 
 	"harness_cli/internal/apperrors"
 	"harness_cli/internal/requests"
-	"harness_cli/internal/services"
+	"harness_cli/internal/services/execution"
+	"harness_cli/internal/services/shared"
 )
 
 // The flags of `forge exec` and the field named when its flags or arguments are wrong.
@@ -21,7 +22,7 @@ const (
 )
 
 // newExecCommand builds `forge exec --json [flags] "<goal>"`.
-func newExecCommand(execService services.ExecService) *cobra.Command {
+func newExecCommand(execService execution.ExecService) *cobra.Command {
 	var printAsJSON bool
 	var answersPath, personaPath, outputSchemaPath, stopAfter, ablation string
 
@@ -57,7 +58,7 @@ func newExecCommand(execService services.ExecService) *cobra.Command {
 	execCommand.Flags().StringVar(&personaPath, execPersonaFlag, "", "answer every question as the persona in this YAML file")
 	execCommand.Flags().StringVar(&outputSchemaPath, execOutputSchemaFlag, "", "check the result line against this JSON Schema file")
 	execCommand.Flags().StringVar(&stopAfter, execStopAfterFlag, "", "stop after this phase (intake, research, design, build, verify, simulate)")
-	execCommand.Flags().StringVar(&ablation, execAblationFlag, "", "switch off one part of Forge for this run: "+services.AblationNameList())
+	execCommand.Flags().StringVar(&ablation, execAblationFlag, "", "switch off one part of Forge for this run: "+shared.AblationNameList())
 	execCommand.SetFlagErrorFunc(execFlagError)
 	return execCommand
 }

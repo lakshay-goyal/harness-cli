@@ -11,7 +11,8 @@ import (
 	"harness_cli/internal/dtos"
 	"harness_cli/internal/mappers"
 	"harness_cli/internal/requests"
-	"harness_cli/internal/services"
+	"harness_cli/internal/services/bench"
+	"harness_cli/internal/services/shared"
 )
 
 // The column layout of the `forge bench ab` summary (spec S70 §4.7).
@@ -27,7 +28,7 @@ const (
 
 // newBenchABCommand builds `forge bench ab --baseline <binary> --candidate <binary> [--tasks dir]
 // [--filter text] [--out dir] [--task-timeout dur] [--workers n] [--ablation name] [--json]`; wiring adds it under `forge bench`.
-func newBenchABCommand(benchABService services.BenchABService) *cobra.Command {
+func newBenchABCommand(benchABService bench.BenchABService) *cobra.Command {
 	request := requests.BenchABRequest{}
 	printAsJSON := false
 
@@ -67,10 +68,10 @@ func addBenchABFlags(abCommand *cobra.Command, request *requests.BenchABRequest,
 	flags.StringVar(&request.CandidateBinary, "candidate", "", "the Forge binary that wants to ship (required)")
 	flags.StringVar(&request.TaskDirectory, "tasks", "", "folder of bench tasks (default: the embedded seed tasks)")
 	flags.StringVar(&request.Filter, "filter", "", "comma list of task ids or categories to run (default: all)")
-	flags.StringVar(&request.OutputDirectory, "out", services.DefaultBenchOutputDirectory, "output folder, relative to the project folder")
-	flags.DurationVar(&request.TaskTimeout, "task-timeout", services.DefaultBenchTaskTimeout, "longest time one task may run, 1m to 6h")
+	flags.StringVar(&request.OutputDirectory, "out", bench.DefaultBenchOutputDirectory, "output folder, relative to the project folder")
+	flags.DurationVar(&request.TaskTimeout, "task-timeout", bench.DefaultBenchTaskTimeout, "longest time one task may run, 1m to 6h")
 	flags.IntVar(&request.Workers, "workers", requests.DefaultBenchABWorkers, "how many pairs run at once, 1 to 8")
-	flags.StringVar(&request.Ablation, "ablation", "", "switch off one part of Forge for the candidate arm: "+services.AblationNameList())
+	flags.StringVar(&request.Ablation, "ablation", "", "switch off one part of Forge for the candidate arm: "+shared.AblationNameList())
 	flags.BoolVar(printAsJSON, "json", false, "print the result as JSON")
 }
 

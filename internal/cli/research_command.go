@@ -3,11 +3,11 @@ package cli
 import (
 	"github.com/spf13/cobra"
 
-	"harness_cli/internal/services"
+	"harness_cli/internal/services/pipeline"
 )
 
 // newResearchCommand builds `forge research [--answers <file>]`. The wiring spec registers it.
-func newResearchCommand(pipelineService services.PipelineService) *cobra.Command {
+func newResearchCommand(pipelineService pipeline.PipelineService) *cobra.Command {
 	var answersPath string
 
 	researchCommand := &cobra.Command{

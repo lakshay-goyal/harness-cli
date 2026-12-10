@@ -11,7 +11,7 @@ import (
 	"harness_cli/internal/mappers"
 	"harness_cli/internal/models"
 	"harness_cli/internal/repositories"
-	"harness_cli/internal/services"
+	"harness_cli/internal/services/design"
 	"harness_cli/internal/services/lintrules"
 	"harness_cli/internal/testutil"
 )
@@ -104,7 +104,7 @@ func TestLintCommandWithErrorFindingsPrintsReportAndExitsSix(t *testing.T) {
 // for lint_l0_01_unreachable.yaml, then one error line, and exits 6.
 func TestLintCommandOnTheRealServicePrintsTheUnreachableReportAndExitsSix(t *testing.T) {
 	fileStore := testutil.NewMemoryStoreWithSpec(t, "lint_l0_01_unreachable.yaml", "spec.yaml")
-	lintService := services.NewSpecLintService(
+	lintService := design.NewSpecLintService(
 		repositories.NewSpecRepository(fileStore),
 		repositories.NewIntentRepository(fileStore),
 		repositories.NewResearchRepository(fileStore),

@@ -10,24 +10,24 @@ import (
 	"harness_cli/internal/assets"
 	"harness_cli/internal/dtos"
 	"harness_cli/internal/repositories"
-	"harness_cli/internal/services"
+	"harness_cli/internal/services/intake"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
 )
 
 // recipesCommandNewService builds a real recipe service over the embedded recipes and a memory project store.
-func recipesCommandNewService() services.RecipeService {
+func recipesCommandNewService() intake.RecipeService {
 	recipeRepository := repositories.NewRecipeRepository(assets.RecipeFiles, assets.RecipeLibraryDirectory)
 	lockRepository := repositories.NewLockRepository(storage.NewMemoryFileStore())
-	return services.NewRecipeService(recipeRepository, lockRepository, testutil.DiscardLogger())
+	return intake.NewRecipeService(recipeRepository, lockRepository, testutil.DiscardLogger())
 }
 
 // recipesCommandNewEmptyService builds a recipe service over a library with no recipes.
-func recipesCommandNewEmptyService() services.RecipeService {
+func recipesCommandNewEmptyService() intake.RecipeService {
 	emptyFiles := fstest.MapFS{"recipes/README.md": &fstest.MapFile{Data: []byte("nothing here")}}
 	recipeRepository := repositories.NewRecipeRepository(emptyFiles, "recipes")
 	lockRepository := repositories.NewLockRepository(storage.NewMemoryFileStore())
-	return services.NewRecipeService(recipeRepository, lockRepository, testutil.DiscardLogger())
+	return intake.NewRecipeService(recipeRepository, lockRepository, testutil.DiscardLogger())
 }
 
 // T13 (S82 R12; S14 T25 updated): the table has a header and the ten recipes in id order.
@@ -185,7 +185,7 @@ func TestRecipesWithoutSubcommandPrintsHelpAndNeedsNoProject(t *testing.T) {
 func TestRecipesListFailsWhenTheLibraryCannotBeRead(t *testing.T) {
 	recipeRepository := repositories.NewRecipeRepository(fstest.MapFS{}, "recipes")
 	lockRepository := repositories.NewLockRepository(storage.NewMemoryFileStore())
-	brokenService := services.NewRecipeService(recipeRepository, lockRepository, testutil.DiscardLogger())
+	brokenService := intake.NewRecipeService(recipeRepository, lockRepository, testutil.DiscardLogger())
 
 	result := runCommandForTest(t, newRecipesCommand(brokenService), "", "list")
 

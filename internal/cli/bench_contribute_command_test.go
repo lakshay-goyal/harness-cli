@@ -12,7 +12,9 @@ import (
 	"harness_cli/internal/models"
 	"harness_cli/internal/repositories"
 	"harness_cli/internal/requests"
-	"harness_cli/internal/services"
+	"harness_cli/internal/services/bench"
+	"harness_cli/internal/services/design"
+	"harness_cli/internal/services/shared"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
 )
@@ -65,7 +67,7 @@ func benchContributeCommandSeed(t *testing.T, fileStore *storage.MemoryFileStore
 		t.Fatalf("could not load the x-posting spec: %v", err)
 	}
 	spec.Nodes[4].Verify.Assert = []string{"ledger: at most 3 posts per day"}
-	specService := services.NewSpecService(repositories.NewSpecRepository(fileStore), testutil.DiscardLogger())
+	specService := design.NewSpecService(repositories.NewSpecRepository(fileStore), testutil.DiscardLogger())
 	if err := repositories.NewSpecRepository(fileStore).SaveSpec(models.DefaultSpecPath, spec); err != nil {
 		t.Fatalf("could not seed spec.yaml: %v", err)
 	}
@@ -91,7 +93,7 @@ func benchContributeCommandSeed(t *testing.T, fileStore *storage.MemoryFileStore
 }
 
 // benchContributeCommandService builds the real contribution service on the memory store.
-func benchContributeCommandService(fileStore *storage.MemoryFileStore) services.BenchContributionService {
+func benchContributeCommandService(fileStore *storage.MemoryFileStore) bench.BenchContributionService {
 	specRepository := repositories.NewSpecRepository(fileStore)
 	openContributionTasks := func() repositories.BenchTaskRepository {
 		taskFiles := fstest.MapFS{}
@@ -107,18 +109,18 @@ func benchContributeCommandService(fileStore *storage.MemoryFileStore) services.
 		}
 		return repositories.NewBenchTaskRepository(taskFiles, ".")
 	}
-	return services.NewBenchContributionService(services.BenchContributionDependencies{
+	return bench.NewBenchContributionService(bench.BenchContributionDependencies{
 		RunRepository:               repositories.NewRunRepository(fileStore),
 		RegressionFixtureRepository: repositories.NewRegressionFixtureRepository(fileStore),
 		IntentRepository:            repositories.NewIntentRepository(fileStore),
-		SpecService:                 services.NewSpecService(specRepository, testutil.DiscardLogger()),
+		SpecService:                 design.NewSpecService(specRepository, testutil.DiscardLogger()),
 		SpecRepository:              specRepository,
 		BenchContributionRepository: repositories.NewBenchContributionRepository(fileStore),
 		OpenContributionTasks:       openContributionTasks,
-		SecretScanner:               services.NewSecretScanner(),
+		SecretScanner:               shared.NewSecretScanner(),
 		Logger:                      testutil.DiscardLogger(),
 		CurrentTime:                 testutil.FixedClock(),
-	}, services.BenchContributionSettings{HomeDirectory: "/Users/janedoe"})
+	}, bench.BenchContributionSettings{HomeDirectory: "/Users/janedoe"})
 }
 
 // benchContributeCommandDraftFiles lists the files in the draft folder of the test run.

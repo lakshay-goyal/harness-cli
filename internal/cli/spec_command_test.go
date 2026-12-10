@@ -10,19 +10,19 @@ import (
 	"harness_cli/internal/assets"
 	"harness_cli/internal/dtos"
 	"harness_cli/internal/repositories"
-	"harness_cli/internal/services"
+	"harness_cli/internal/services/design"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
 )
 
 // newTestSpecService builds a real spec service on top of the given store.
-func newTestSpecService(fileStore storage.FileStore) services.SpecService {
+func newTestSpecService(fileStore storage.FileStore) design.SpecService {
 	specRepository := repositories.NewSpecRepository(fileStore)
-	return services.NewSpecService(specRepository, testutil.DiscardLogger())
+	return design.NewSpecService(specRepository, testutil.DiscardLogger())
 }
 
 // expectedSpecHashForTest returns the content hash of the spec stored at path.
-func expectedSpecHashForTest(t *testing.T, specService services.SpecService, path string) string {
+func expectedSpecHashForTest(t *testing.T, specService design.SpecService, path string) string {
 	t.Helper()
 
 	spec, err := specService.GetSpec(path)

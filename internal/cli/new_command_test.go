@@ -11,7 +11,7 @@ import (
 	"harness_cli/internal/adapters"
 	"harness_cli/internal/apperrors"
 	"harness_cli/internal/models"
-	"harness_cli/internal/services"
+	"harness_cli/internal/services/shared"
 	"harness_cli/internal/testutil"
 )
 
@@ -36,7 +36,7 @@ type pipelineCommandFakeService struct {
 	calledMethods []string
 	requests      []models.PipelineRequest
 	goals         []string
-	prompters     []services.Prompter
+	prompters     []shared.Prompter
 }
 
 // emitEvents sends every scripted event to the sink.
@@ -50,7 +50,7 @@ func (service *pipelineCommandFakeService) emitEvents(sink adapters.EventSink) e
 }
 
 // RunNew records the call, emits the events and returns the scripted error.
-func (service *pipelineCommandFakeService) RunNew(ctx context.Context, goal string, prompter services.Prompter, sink adapters.EventSink) error {
+func (service *pipelineCommandFakeService) RunNew(ctx context.Context, goal string, prompter shared.Prompter, sink adapters.EventSink) error {
 	service.calledMethods = append(service.calledMethods, "RunNew")
 	service.goals = append(service.goals, goal)
 	service.prompters = append(service.prompters, prompter)
@@ -61,7 +61,7 @@ func (service *pipelineCommandFakeService) RunNew(ctx context.Context, goal stri
 }
 
 // Resume records the call, emits the events and returns the scripted error.
-func (service *pipelineCommandFakeService) Resume(ctx context.Context, prompter services.Prompter, sink adapters.EventSink) error {
+func (service *pipelineCommandFakeService) Resume(ctx context.Context, prompter shared.Prompter, sink adapters.EventSink) error {
 	service.calledMethods = append(service.calledMethods, "Resume")
 	service.prompters = append(service.prompters, prompter)
 	if err := service.emitEvents(sink); err != nil {
@@ -71,7 +71,7 @@ func (service *pipelineCommandFakeService) Resume(ctx context.Context, prompter 
 }
 
 // RunResearch records the call, emits the events and returns the scripted error.
-func (service *pipelineCommandFakeService) RunResearch(ctx context.Context, prompter services.Prompter, sink adapters.EventSink) error {
+func (service *pipelineCommandFakeService) RunResearch(ctx context.Context, prompter shared.Prompter, sink adapters.EventSink) error {
 	service.calledMethods = append(service.calledMethods, "RunResearch")
 	service.prompters = append(service.prompters, prompter)
 	if err := service.emitEvents(sink); err != nil {
@@ -81,7 +81,7 @@ func (service *pipelineCommandFakeService) RunResearch(ctx context.Context, prom
 }
 
 // RunPipeline records the request, emits the events and returns the scripted error.
-func (service *pipelineCommandFakeService) RunPipeline(ctx context.Context, request models.PipelineRequest, prompter services.Prompter, sink adapters.EventSink) (models.PipelineResult, error) {
+func (service *pipelineCommandFakeService) RunPipeline(ctx context.Context, request models.PipelineRequest, prompter shared.Prompter, sink adapters.EventSink) (models.PipelineResult, error) {
 	service.calledMethods = append(service.calledMethods, "RunPipeline")
 	service.requests = append(service.requests, request)
 	service.prompters = append(service.prompters, prompter)

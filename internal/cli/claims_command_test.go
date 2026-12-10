@@ -7,7 +7,7 @@ import (
 
 	"harness_cli/internal/apperrors"
 	"harness_cli/internal/models"
-	"harness_cli/internal/services"
+	"harness_cli/internal/services/monitor"
 )
 
 // claimsCommandExpectedText is the §4.7 example output, byte for byte.
@@ -23,34 +23,34 @@ Next: forge update --trigger research_expiry --claims C7 "research claims C7 cha
 
 // claimsCommandFakeService is a ClaimRecheckService that returns a fixed result and error and records its calls.
 type claimsCommandFakeService struct {
-	result       services.ClaimRecheckResult
+	result       monitor.ClaimRecheckResult
 	err          error
-	requests     []services.ClaimRecheckRequest
+	requests     []monitor.ClaimRecheckRequest
 	contexts     []context.Context
 	deployChecks int
 }
 
 // RecheckClaims records the request and returns the fixed answer.
-func (service *claimsCommandFakeService) RecheckClaims(ctx context.Context, request services.ClaimRecheckRequest) (services.ClaimRecheckResult, error) {
+func (service *claimsCommandFakeService) RecheckClaims(ctx context.Context, request monitor.ClaimRecheckRequest) (monitor.ClaimRecheckResult, error) {
 	service.requests = append(service.requests, request)
 	service.contexts = append(service.contexts, ctx)
 	return service.result, service.err
 }
 
 // RecheckBeforeDeploy counts the call; the claims command never uses it.
-func (service *claimsCommandFakeService) RecheckBeforeDeploy(ctx context.Context) (services.ClaimRecheckResult, error) {
+func (service *claimsCommandFakeService) RecheckBeforeDeploy(ctx context.Context) (monitor.ClaimRecheckResult, error) {
 	service.deployChecks++
-	return services.ClaimRecheckResult{}, nil
+	return monitor.ClaimRecheckResult{}, nil
 }
 
 // claimsCommandResult is the §4.7 example result: one changed, one confirmed and one unconfirmed claim of nine.
-func claimsCommandResult() services.ClaimRecheckResult {
-	return services.ClaimRecheckResult{
+func claimsCommandResult() monitor.ClaimRecheckResult {
+	return monitor.ClaimRecheckResult{
 		TotalClaims: 9,
-		Items: []services.ClaimRecheckItem{
-			{ClaimID: "C7", Facet: models.ClaimFacetPlatform, Outcome: services.ClaimRecheckOutcomeChanged, OldText: "X API Basic tier allows 100 posts per 24 hours per user", NewText: "X API Basic tier allows 50 posts per 24 hours per user", BoundNodes: []string{"publish"}},
-			{ClaimID: "C12", Facet: models.ClaimFacetPlatform, Outcome: services.ClaimRecheckOutcomeConfirmed},
-			{ClaimID: "C9", Facet: models.ClaimFacetPlatform, Outcome: services.ClaimRecheckOutcomeUnconfirmed, Reason: "not_verified:single_source"},
+		Items: []monitor.ClaimRecheckItem{
+			{ClaimID: "C7", Facet: models.ClaimFacetPlatform, Outcome: monitor.ClaimRecheckOutcomeChanged, OldText: "X API Basic tier allows 100 posts per 24 hours per user", NewText: "X API Basic tier allows 50 posts per 24 hours per user", BoundNodes: []string{"publish"}},
+			{ClaimID: "C12", Facet: models.ClaimFacetPlatform, Outcome: monitor.ClaimRecheckOutcomeConfirmed},
+			{ClaimID: "C9", Facet: models.ClaimFacetPlatform, Outcome: monitor.ClaimRecheckOutcomeUnconfirmed, Reason: "not_verified:single_source"},
 		},
 		ChangedClaims:     []string{"C7"},
 		UnconfirmedClaims: []string{"C9"},
@@ -78,7 +78,7 @@ func TestClaimsRecheckCommandPrintsOutcomesAndNextStep(t *testing.T) {
 		}
 	})
 	t.Run("--all reaches the request", func(t *testing.T) {
-		claimsService := &claimsCommandFakeService{result: services.ClaimRecheckResult{TotalClaims: 2}}
+		claimsService := &claimsCommandFakeService{result: monitor.ClaimRecheckResult{TotalClaims: 2}}
 
 		result := runCommandForTest(t, newClaimsCommand(claimsService), "", "recheck", "--all")
 
@@ -87,7 +87,7 @@ func TestClaimsRecheckCommandPrintsOutcomesAndNextStep(t *testing.T) {
 		}
 	})
 	t.Run("--all=false keeps All false", func(t *testing.T) {
-		claimsService := &claimsCommandFakeService{result: services.ClaimRecheckResult{TotalClaims: 2}}
+		claimsService := &claimsCommandFakeService{result: monitor.ClaimRecheckResult{TotalClaims: 2}}
 
 		runCommandForTest(t, newClaimsCommand(claimsService), "", "recheck", "--all=false")
 
@@ -105,7 +105,7 @@ func TestClaimsRecheckCommandPrintsOutcomesAndNextStep(t *testing.T) {
 		}
 	})
 	t.Run("nothing due", func(t *testing.T) {
-		claimsService := &claimsCommandFakeService{result: services.ClaimRecheckResult{TotalClaims: 9}}
+		claimsService := &claimsCommandFakeService{result: monitor.ClaimRecheckResult{TotalClaims: 9}}
 
 		result := runCommandForTest(t, newClaimsCommand(claimsService), "", "recheck")
 

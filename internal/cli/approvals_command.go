@@ -11,7 +11,7 @@ import (
 	"harness_cli/internal/dtos"
 	"harness_cli/internal/mappers"
 	"harness_cli/internal/models"
-	"harness_cli/internal/services"
+	"harness_cli/internal/services/deploy"
 )
 
 // The words `forge approvals` prints.
@@ -25,7 +25,7 @@ const (
 )
 
 // newApprovalsCommand builds `forge approvals [--json]`.
-func newApprovalsCommand(approvalService services.ApprovalService) *cobra.Command {
+func newApprovalsCommand(approvalService deploy.ApprovalService) *cobra.Command {
 	var printAsJSON bool
 
 	approvalsCommand := &cobra.Command{
@@ -55,7 +55,7 @@ func newApprovalsCommand(approvalService services.ApprovalService) *cobra.Comman
 }
 
 // newApproveCommand builds `forge approve <run-id> [--node <id>]`.
-func newApproveCommand(deployService services.DeployService) *cobra.Command {
+func newApproveCommand(deployService deploy.DeployService) *cobra.Command {
 	var nodeID string
 
 	approveCommand := &cobra.Command{
@@ -82,7 +82,7 @@ func newApproveCommand(deployService services.DeployService) *cobra.Command {
 }
 
 // newRejectCommand builds `forge reject <run-id> --reason <text> [--node <id>]`.
-func newRejectCommand(deployService services.DeployService) *cobra.Command {
+func newRejectCommand(deployService deploy.DeployService) *cobra.Command {
 	var nodeID string
 	var reason string
 

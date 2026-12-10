@@ -7,11 +7,11 @@ import (
 
 	"harness_cli/internal/mappers"
 	"harness_cli/internal/requests"
-	"harness_cli/internal/services"
+	"harness_cli/internal/services/intake"
 )
 
 // newIntentSignCommand builds `forge intent sign [--signed-by <name>]`. Wiring adds it under `forge intent`.
-func newIntentSignCommand(intakeService services.IntakeService) *cobra.Command {
+func newIntentSignCommand(intakeService intake.IntakeService) *cobra.Command {
 	var signedBy string
 
 	signCommand := &cobra.Command{
