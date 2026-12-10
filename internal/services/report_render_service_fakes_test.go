@@ -34,6 +34,11 @@ func (repository *reportRenderFakeRepository) FindLatestReport() (*models.Verify
 	return repository.latestReport, nil
 }
 
+// FindLatestReportPath is not used by the report render service.
+func (repository *reportRenderFakeRepository) FindLatestReportPath() (string, error) {
+	return "", fs.ErrInvalid
+}
+
 // FindReport records the path and returns the canned report, error, or a not-exist error.
 func (repository *reportRenderFakeRepository) FindReport(relativePath string) (*models.VerifyReport, error) {
 	repository.findPaths = append(repository.findPaths, relativePath)

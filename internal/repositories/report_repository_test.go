@@ -314,6 +314,40 @@ func TestFindLatestReportPicksTheNewestReportName(t *testing.T) {
 	}
 }
 
+// Branch review B01: the newest report's path is "reports/<name>"; no report or a failing list is an error.
+func TestFindLatestReportPathReturnsTheNewestReportPath(t *testing.T) {
+	t.Run("newest report", func(t *testing.T) {
+		fileStore := reportTestStoreWith(t, []string{"verify-2026-11-27T23-59.json", "verify-2026-11-28T09-00-2.json"}, []string{"verify-2026-12-31T23-59.html"})
+
+		latestPath, err := NewReportRepository(fileStore).FindLatestReportPath()
+
+		if err != nil {
+			t.Fatalf("expected a path, got %v", err)
+		}
+		if latestPath != "reports/verify-2026-11-28T09-00-2.json" {
+			t.Errorf("expected the -2 report, got %q", latestPath)
+		}
+	})
+
+	t.Run("no reports", func(t *testing.T) {
+		_, err := NewReportRepository(storage.NewMemoryFileStore()).FindLatestReportPath()
+
+		if !errors.Is(err, fs.ErrNotExist) {
+			t.Errorf("expected fs.ErrNotExist, got %v", err)
+		}
+	})
+
+	t.Run("failing list", func(t *testing.T) {
+		fileStore := reportProbeFailingFileStore{MemoryFileStore: storage.NewMemoryFileStore()}
+
+		_, err := NewReportRepository(fileStore).FindLatestReportPath()
+
+		if !errors.Is(err, reportProbeError) {
+			t.Errorf("expected the list error, got %v", err)
+		}
+	})
+}
+
 // T18 (R19, E16, E19, E33): no recognised report gives fs.ErrNotExist; a failing list gives the store error.
 func TestFindLatestReportWithoutReportsReturnsNotExist(t *testing.T) {
 	t.Run("reports folder missing", func(t *testing.T) {

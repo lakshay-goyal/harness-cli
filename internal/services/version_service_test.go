@@ -1173,7 +1173,7 @@ func TestRollbackWithNothingToGoBackToReturnsNotFound(t *testing.T) {
 		_, err := harness.service.Rollback(RollbackRequest{Cause: models.RollbackCauseUser})
 
 		versionTestRequireCode(t, err, "no_live_version", apperrors.ExitCodeNotFound)
-		if err.Error() != "no version is live yet, so there is nothing to roll back" {
+		if err.Error() != "no version is live yet; deploy the workflow and let its canary pass first" {
 			t.Errorf("unexpected message %q", err.Error())
 		}
 	})
