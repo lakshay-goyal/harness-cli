@@ -313,15 +313,6 @@ func edgesOrEmpty(edges [][2]string) [][2]string {
 	return edges
 }
 
-// jsonText returns a value as compact JSON. Strings, string lists and pairs always encode, so no error can occur.
-func jsonText(value any) string {
-	encoded, err := json.Marshal(value)
-	if err != nil {
-		return approvalNullPayload
-	}
-	return string(encoded)
-}
-
 // typeScriptConnectorsExample is connectors.example.json.
 type typeScriptConnectorsExample struct {
 	SchemaVersion int                                      `json:"schema_version"`

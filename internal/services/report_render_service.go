@@ -46,7 +46,6 @@ const (
 	reportHeaderTimeLayout    = "2006-01-02 15:04 UTC"
 	reportPageExtension       = ".html"
 	reportFileExtension       = ".json"
-	updateGoldenEnvironment   = "FORGE_UPDATE_GOLDEN" // read by the test only
 )
 
 // Fixed texts of the page (the spec's section 4.4).
