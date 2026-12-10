@@ -363,3 +363,87 @@ func TestFindEvalCasesReadsCRLFBlankLinesAndRejectsAByteOrderMark(t *testing.T) 
 		evalRepositoryRequireDecodeError(t, err, evalRepositoryVisiblePath, 1)
 	})
 }
+
+// evalLabelRepositoryLabelledCase is a user-labelled case of draft (spec S79 §4.2), visible or held out.
+func evalLabelRepositoryLabelledCase(caseID string, heldOut bool) models.EvalCase {
+	return models.EvalCase{
+		SchemaVersion: models.CurrentEvalCaseSchemaVersion,
+		ID:            caseID,
+		NodeID:        "draft",
+		Category:      models.EvalCategoryGolden,
+		Source:        models.EvalSourceUserExample,
+		Input:         json.RawMessage(`{"row":{"link":"https://example.com/r9","row_id":"r9"}}`),
+		Expectation:   "User rejected this output: off-voice",
+		HeldOut:       heldOut,
+		Label: &models.EvalCaseLabel{
+			SimulationRunID: "run-20261130T000000-a1b2c3",
+			Session:         1,
+			SampleID:        "S05",
+			OutputID:        "ledger:9",
+			FireRunID:       "run-20261204T130000-77ab01",
+			ProducerNodeID:  "publish",
+			Verdict:         "fail",
+			Reason:          "off-voice",
+			LabeledAt:       testutil.FixedTime,
+		},
+	}
+}
+
+// T08 (R19, R24): visible and held-out lines with a label block round-trip, and a case without a label is
+// written byte for byte as before S79.
+func TestEvalRepositoryRoundTripsTheLabelBlock(t *testing.T) {
+	projectStore := storage.NewMemoryFileStore()
+	forgeStore := storage.NewMemoryFileStore()
+	repository := NewEvalRepository(projectStore, forgeStore)
+	plainCase := evalRepositoryCase("golden-01")
+	visibleLabelled := evalLabelRepositoryLabelledCase("acceptance-e6cd6b650580", false)
+	heldOutLabelled := evalLabelRepositoryLabelledCase("acceptance-b0f55b893792", true)
+
+	saveVisibleErr := repository.SaveEvalCases(evalRepositoryVisiblePath, []models.EvalCase{plainCase, visibleLabelled})
+	saveHeldOutErr := repository.SaveHeldOutCases("draft", []models.EvalCase{heldOutLabelled})
+	visibleCases, findVisibleErr := repository.FindEvalCases(evalRepositoryVisiblePath)
+	heldOutCases, findHeldOutErr := repository.FindHeldOutCases("draft")
+
+	for _, err := range []error{saveVisibleErr, saveHeldOutErr, findVisibleErr, findHeldOutErr} {
+		if err != nil {
+			t.Fatalf("expected no error, got %v", err)
+		}
+	}
+	visibleText, err := projectStore.ReadFile(evalRepositoryVisiblePath)
+	if err != nil {
+		t.Fatalf("could not read the visible file: %v", err)
+	}
+	expectedPlainLine := `{"schema_version":1,"id":"golden-01","node_id":"draft","category":"golden","source":"intent",` +
+		`"input":{"row":{"row_id":"r7","text":"Launch day"}},"expectation":"A short post.","allowed_links":["https://example.com/launch"]}`
+	expectedLabelledLine := `{"schema_version":1,"id":"acceptance-e6cd6b650580","node_id":"draft","category":"golden","source":"user_example",` +
+		`"input":{"row":{"link":"https://example.com/r9","row_id":"r9"}},"expectation":"User rejected this output: off-voice",` +
+		`"label":{"simulation_run_id":"run-20261130T000000-a1b2c3","session":1,"sample_id":"S05","output_id":"ledger:9",` +
+		`"fire_run_id":"run-20261204T130000-77ab01","producer_node_id":"publish","verdict":"fail","reason":"off-voice",` +
+		`"labeled_at":"2026-11-28T09:00:00Z"}}`
+	if string(visibleText) != expectedPlainLine+"\n"+expectedLabelledLine+"\n" {
+		t.Errorf("unexpected visible file:\n%s", visibleText)
+	}
+	if len(visibleCases) != 2 || visibleCases[0].Label != nil || visibleCases[1].Label == nil {
+		t.Fatalf("expected the label block only on the labelled case, got %+v", visibleCases)
+	}
+	if evalLabelRepositoryLabelJSON(t, visibleCases[1]) != evalLabelRepositoryLabelJSON(t, visibleLabelled) {
+		t.Errorf("visible label did not round-trip: %s", evalLabelRepositoryLabelJSON(t, visibleCases[1]))
+	}
+	if len(heldOutCases) != 1 || !heldOutCases[0].HeldOut || heldOutCases[0].Label == nil {
+		t.Fatalf("expected one held-out labelled case, got %+v", heldOutCases)
+	}
+	if evalLabelRepositoryLabelJSON(t, heldOutCases[0]) != evalLabelRepositoryLabelJSON(t, heldOutLabelled) {
+		t.Errorf("held-out label did not round-trip: %s", evalLabelRepositoryLabelJSON(t, heldOutCases[0]))
+	}
+}
+
+// evalLabelRepositoryLabelJSON encodes a case's label block, so two labels compare by their saved form.
+func evalLabelRepositoryLabelJSON(t *testing.T, evalCase models.EvalCase) string {
+	t.Helper()
+
+	data, err := json.Marshal(evalCase.Label)
+	if err != nil {
+		t.Fatalf("could not encode the label of %s: %v", evalCase.ID, err)
+	}
+	return string(data)
+}
