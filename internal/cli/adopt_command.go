@@ -9,27 +9,13 @@ import (
 	"github.com/spf13/cobra"
 
 	"harness_cli/internal/apperrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/dtos"
+	"harness_cli/internal/mappers"
 	"harness_cli/internal/services"
 )
 
 // adoptNextStepText is the last line of the summary.
 const adoptNextStepText = "next: review the assumed values in intent.yaml, then continue with forge build and forge verify"
-
-// adoptOutcomeOutput is the --json shape (snake_case tags), built from models.AdoptOutcome in this file.
-type adoptOutcomeOutput struct {
-	SourcePath    string                `json:"source_path"`
-	Kind          string                `json:"kind"`
-	SourceName    string                `json:"source_name"`
-	SpecID        string                `json:"spec_id"`
-	NodeCount     int                   `json:"node_count"`
-	EdgeCount     int                   `json:"edge_count"`
-	Assumptions   []models.Assumption   `json:"assumptions"`
-	NotImported   []models.AdoptFinding `json:"not_imported"`
-	WrittenFiles  []string              `json:"written_files"`
-	VerifyVerdict string                `json:"verify_verdict"`
-	ReportPath    string                `json:"report_path"`
-}
 
 // newAdoptCommand builds `forge adopt <path>`.
 func newAdoptCommand(adoptService services.AdoptService) *cobra.Command {
@@ -50,8 +36,8 @@ func newAdoptCommand(adoptService services.AdoptService) *cobra.Command {
 				return err
 			}
 
-			// 3. Print the summary first, then return the error so its line comes last.
-			if printError := printAdoptOutcome(command.OutOrStdout(), outcome, printAsJSON); printError != nil {
+			// 3. Map to the DTO and print the summary first, then return the error so its line comes last.
+			if printError := printAdoptOutcome(command.OutOrStdout(), mappers.ToAdoptOutcomeDTO(outcome), printAsJSON); printError != nil {
 				return printError
 			}
 			return err
@@ -79,41 +65,21 @@ func adoptFlagError(command *cobra.Command, err error) error {
 }
 
 // printAdoptOutcome prints the outcome as indented JSON or as the §4.6 text.
-func printAdoptOutcome(output io.Writer, outcome models.AdoptOutcome, printAsJSON bool) error {
+func printAdoptOutcome(output io.Writer, outcomeDTO dtos.AdoptOutcomeDTO, printAsJSON bool) error {
 	if printAsJSON {
-		data, err := json.MarshalIndent(mapAdoptOutcomeToOutput(outcome), "", "  ")
+		data, err := json.MarshalIndent(outcomeDTO, "", "  ")
 		if err != nil {
 			return err
 		}
 		_, err = fmt.Fprintf(output, "%s\n", data)
 		return err
 	}
-	printAdoptText(output, outcome)
+	printAdoptText(output, outcomeDTO)
 	return nil
 }
 
-// mapAdoptOutcomeToOutput copies the outcome and turns empty lists into [] so JSON never shows null.
-func mapAdoptOutcomeToOutput(outcome models.AdoptOutcome) adoptOutcomeOutput {
-	output := adoptOutcomeOutput{
-		SourcePath: outcome.SourcePath, Kind: outcome.Kind, SourceName: outcome.SourceName, SpecID: outcome.SpecID,
-		NodeCount: outcome.NodeCount, EdgeCount: outcome.EdgeCount,
-		Assumptions: outcome.Assumptions, NotImported: outcome.NotImported, WrittenFiles: outcome.WrittenFiles,
-		VerifyVerdict: outcome.VerifyVerdict, ReportPath: outcome.ReportPath,
-	}
-	if output.Assumptions == nil {
-		output.Assumptions = []models.Assumption{}
-	}
-	if output.NotImported == nil {
-		output.NotImported = []models.AdoptFinding{}
-	}
-	if output.WrittenFiles == nil {
-		output.WrittenFiles = []string{}
-	}
-	return output
-}
-
 // printAdoptText prints the summary lines. Lines about empty lists are left out.
-func printAdoptText(output io.Writer, outcome models.AdoptOutcome) {
+func printAdoptText(output io.Writer, outcome dtos.AdoptOutcomeDTO) {
 	fmt.Fprintf(output, "Adopted %s \"%s\" as %s: %d nodes, %d edges.\n", describeAdoptKind(outcome.Kind), oneLineAdoptText(outcome.SourceName), outcome.SpecID, outcome.NodeCount, outcome.EdgeCount)
 	if len(outcome.Assumptions) > 0 {
 		fmt.Fprintf(output, "assumed (%d): %s\n", len(outcome.Assumptions), joinAdoptAssumptions(outcome.Assumptions))
@@ -142,7 +108,7 @@ func oneLineAdoptText(text string) string {
 }
 
 // joinAdoptAssumptions writes "slot = value; slot = value".
-func joinAdoptAssumptions(assumptions []models.Assumption) string {
+func joinAdoptAssumptions(assumptions []dtos.AdoptAssumptionDTO) string {
 	parts := []string{}
 	for _, assumption := range assumptions {
 		parts = append(parts, assumption.Slot+" = "+oneLineAdoptText(assumption.Value))
@@ -151,7 +117,7 @@ func joinAdoptAssumptions(assumptions []models.Assumption) string {
 }
 
 // joinAdoptFindings writes "part: reason; part: reason".
-func joinAdoptFindings(findings []models.AdoptFinding) string {
+func joinAdoptFindings(findings []dtos.AdoptFindingDTO) string {
 	parts := []string{}
 	for _, finding := range findings {
 		parts = append(parts, oneLineAdoptText(finding.Part)+": "+oneLineAdoptText(finding.Reason))
@@ -160,7 +126,7 @@ func joinAdoptFindings(findings []models.AdoptFinding) string {
 }
 
 // describeAdoptVerification writes the L0 line: the verdict and the report path.
-func describeAdoptVerification(outcome models.AdoptOutcome) string {
+func describeAdoptVerification(outcome dtos.AdoptOutcomeDTO) string {
 	if outcome.VerifyVerdict == "" {
 		return "L0: not run"
 	}
