@@ -1,0 +1,103 @@
+package cli
+
+import (
+	"errors"
+	"fmt"
+	"io"
+
+	"github.com/spf13/cobra"
+
+	"harness_cli/internal/apperrors"
+	"harness_cli/internal/dtos"
+	"harness_cli/internal/mappers"
+	"harness_cli/internal/models"
+	"harness_cli/internal/requests"
+	"harness_cli/internal/services"
+)
+
+// probeRecordFolder is the folder under FORGE_DIR where the probe service saves probes/<run-id>.json (S77 §4.7).
+const probeRecordFolder = "probes"
+
+// newProbeCommand returns "forge probe". It makes one call: ProbeLive.
+func newProbeCommand(liveProbeService services.LiveProbeService) *cobra.Command {
+	var nodeIDs []string
+	var printAsJSON bool
+
+	probeCommand := &cobra.Command{
+		Use:   "probe",
+		Short: "Make the workflow's read calls with your credentials to confirm auth and scopes; never writes",
+		Args:  requireNoDeployArguments,
+		RunE: func(command *cobra.Command, arguments []string) error {
+			// 1. Read the flags into a request and check its shape.
+			request := requests.ProbeRequest{NodeIDs: nodeIDs, Trigger: models.LiveProbeTriggerManual}
+			if err := request.Validate(); err != nil {
+				return err
+			}
+
+			// 2. Call the service once.
+			record, err := liveProbeService.ProbeLive(command.Context(), request)
+
+			// 3. Only a probe that ran but did not pass has a result to print before its error (exit 6).
+			if err != nil && !probeRanButDidNotPass(record, err) {
+				return err
+			}
+
+			// 4. Map to a DTO and print it as JSON or as text.
+			probeDTO := mappers.ToLiveProbeDTO(record, probeRecordPath(record.RunID))
+			if printAsJSON {
+				if printError := printDeployJSON(command.OutOrStdout(), probeDTO); printError != nil {
+					return printError
+				}
+				return err
+			}
+			printLiveProbeText(command.OutOrStdout(), probeDTO)
+			return err
+		},
+	}
+
+	probeCommand.Flags().StringSliceVar(&nodeIDs, "node", nil, "probe only this read node (repeatable)")
+	probeCommand.Flags().BoolVar(&printAsJSON, "json", false, "print the probe result as JSON")
+	probeCommand.SetFlagErrorFunc(deployFlagError)
+	return probeCommand
+}
+
+// probeRecordPath is where the probe of one run is saved, relative to FORGE_DIR.
+func probeRecordPath(runID string) string {
+	return probeRecordFolder + "/" + runID + ".json"
+}
+
+// probeRanButDidNotPass reports whether the error is ErrLiveProbeFailed and a record came back with it.
+func probeRanButDidNotPass(record *models.LiveProbeRecord, err error) bool {
+	var probeFailedError *apperrors.ErrLiveProbeFailed
+	return record != nil && errors.As(err, &probeFailedError)
+}
+
+// printLiveProbeText prints the §4.10 block: a header, one line per node, and where the record is.
+func printLiveProbeText(output io.Writer, probeDTO dtos.LiveProbeDTO) {
+	fmt.Fprintf(output, "Live read probe %s: %s (%s)\n", statusPrintableText(probeDTO.RunID), statusPrintableText(probeDTO.Status), liveProbeSummaryText(probeDTO))
+	for _, node := range probeDTO.Nodes {
+		fmt.Fprintf(output, "  %s  %s.%s  %s", statusPrintableText(node.NodeID), statusPrintableText(node.Connector), statusPrintableText(node.Operation), statusPrintableText(node.Status))
+		if node.ErrorCode != "" {
+			fmt.Fprintf(output, "  %s", statusPrintableText(node.ErrorCode))
+		}
+		if node.HTTPStatus != 0 {
+			fmt.Fprintf(output, " %d", node.HTTPStatus)
+		}
+		fmt.Fprintf(output, "  %dms\n", node.LatencyMS)
+	}
+	fmt.Fprintf(output, "Nothing was written. Record: %s\n", statusPrintableText(probeDTO.RecordPath))
+}
+
+// liveProbeSummaryText is the header's parenthesis: "<n ok> of <n> read nodes ok", or "no read node to probe".
+func liveProbeSummaryText(probeDTO dtos.LiveProbeDTO) string {
+	if probeDTO.Status == models.LiveProbeStatusNoReadNodes {
+		return "no read node to probe"
+	}
+	okCount := 0
+	for _, node := range probeDTO.Nodes {
+		if node.Status == models.LiveProbeNodeOK {
+			okCount++
+		}
+	}
+	return fmt.Sprintf("%d of %d read nodes ok", okCount, len(probeDTO.Nodes))
+}
