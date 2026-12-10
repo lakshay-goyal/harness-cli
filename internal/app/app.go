@@ -95,6 +95,9 @@ type App struct {
 	UpdateService            services.UpdateService            // S63
 	CurrentTime              func() time.Time                  // clock of every service: time.Now, or S63's for a candidate
 	// DeployService (S53) holds the claim-checked wrapper after wave 8 (R12).
+	// Wave 9.
+	PipelineService services.PipelineService // S69, for S72 via S73
+	BenchABService  services.BenchABService  // S70
 }
 
 // NewApp builds the real application that stores files on disk.
@@ -168,6 +171,10 @@ func newApplication(appConfig config.Config, forgeFileStore storage.FileStore, p
 	if err != nil {
 		return nil, err
 	}
+	err = addWaveNineServices(application, builtRepositories)
+	if err != nil {
+		return nil, err
+	}
 	return application, nil
 }
 
@@ -210,6 +217,8 @@ type repositorySet struct {
 	// Wave 8: blocked reports of the fix loop and ForgeBench run folders.
 	blockedReportRepository repositories.BlockedReportRepository
 	benchRunRepository      repositories.BenchRunRepository
+	// Wave 9: A/B comparison results of ForgeBench.
+	abResultRepository repositories.ABResultRepository
 }
 
 // newRepositorySet builds every repository. Most use the .forge store; the lock repository uses the project store.
@@ -251,6 +260,7 @@ func newRepositorySet(forgeFileStore storage.FileStore, projectFileStore storage
 
 		blockedReportRepository: repositories.NewBlockedReportRepository(forgeFileStore),
 		benchRunRepository:      repositories.NewBenchRunRepository(projectFileStore),
+		abResultRepository:      repositories.NewABResultRepository(projectFileStore),
 	}
 }
 
@@ -1163,3 +1173,29 @@ const (
 	workspaceField               = "workspace"
 	workspaceOutsideForgeMessage = "update workspace folders must be relative paths inside the Forge folder"
 )
+
+// addWaveNineServices builds the pipeline (S69) and the A/B runner (S70). Both need wave 8 services.
+func addWaveNineServices(application *App, builtRepositories repositorySet) error {
+	addPipelineService(application, builtRepositories, application.AbsoluteProjectDirectory) // S28 D11
+	application.BenchABService = services.NewBenchABService(services.BenchABDependencies{
+		BenchRunner: application.BenchRunnerService, ScorecardService: application.BenchScorecardService,
+		ProcessRunner: application.ProcessRunner, ABResultRepository: builtRepositories.abResultRepository,
+		RandomSource: rand.Reader, Logger: application.Logger, CurrentTime: application.CurrentTime, // S68 D04
+	})
+	return nil
+}
+
+// addPipelineService builds the orchestrator that runs every phase in order (S69).
+func addPipelineService(application *App, builtRepositories repositorySet, projectDirectory string) {
+	application.PipelineService = services.NewPipelineService(services.PipelineDependencies{
+		ProjectService: application.ProjectService, PhaseService: application.PhaseService,
+		IntentService: application.IntentService, IntakeService: application.IntakeService,
+		ResearchFacetService: application.ResearchFacetService,
+		ResearchRepository:   builtRepositories.researchRepository,
+		QuoteVerifierService: application.QuoteVerifierService, GapService: application.GapService,
+		DesignService: application.DesignService, BuildService: application.BuildService,
+		FixLoopService: application.FixLoopService, SimulationService: application.SimulationService,
+		AcceptanceService: application.AcceptanceService, EventLog: application.EventLogService,
+		Logger: application.Logger, Clock: application.CurrentTime, RandomSource: rand.Reader,
+	}, services.PipelineSettings{ProjectDirectory: projectDirectory})
+}

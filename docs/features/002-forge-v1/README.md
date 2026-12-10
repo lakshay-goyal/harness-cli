@@ -13,6 +13,7 @@
 | 3 | S28 (wire-wave-3) | none (`forge lint` now runs all nine L0 rules) | CostService, SlotEngine, UsePolicyService |
 | 7 | S61 (wire-wave-7) | `forge verify`, `forge monitor`, `forge history`, `forge rollback`, `forge recipes promote` | VerifyService, MonitorService, VersionService, RecipePromotionService |
 | 8 | S68 (wire-wave-8) | `forge update`, `forge adopt`, `forge claims recheck`, `forge bench run`, `forge bench score`; `forge verify` now runs the fix loop (`--fix-budget`) | FixLoopService, ClaimRecheckService, AdoptService, BenchRunnerService, BenchScorecardService, UpdateService, CandidateServicesFactory; `forge deploy` re-checks claims first |
+| 9 | S71 (wire-wave-9) | `forge new`, `forge resume`, `forge research`, `forge bench ab` | PipelineService, BenchABService |
 
 ### Handed-on rows
 
@@ -32,6 +33,8 @@ Wave 5 is wired (S45): `forge gaps` (with `decide`), `forge design` (with `pick`
 Wave 6 is wired (S53): `forge build`, `forge accept`, `forge report`, `forge deploy`, `forge undeploy`, `forge runs` (with `start`), `forge logs`, `forge approvals`, `forge approve` and `forge reject` are available. The App also holds the traceability, holistic judge and spec diff services for `forge verify`. T16 (deployed run) is NOT RUN, see `built/S53-wire-wave-6.md`.
 
 Wave 7 is wired (S61): `forge verify`, `forge monitor`, `forge history`, `forge rollback` and `forge recipes promote` are available. `forge compile` now has three targets (`typescript`, `n8n`, `agent-sdk`), the L1 trajectory eval reads recorded agent events, and verify is real, so S53's seeded verify phase is retired in the new e2e rows. Handed on: S68 passes `VerifyService`, `MonitorService` and `VersionService` to S62 to S64; nothing records the first version after a deploy yet (S61 Q02), so `forge history` is empty after a plain deploy.
+
+Wave 9 is wired (S71): `forge new`, `forge resume`, `forge research` and `forge bench ab` are available. The quote verifier stays on the Go text extractor. S31 T34 (Python extractor): NOT RUN, no lazy Python sidecar client is specified (S71 Q01). S70 T31 success half is handed to S73 (needs `forge exec`).
 
 `make test-runtime` (changed by wire-wave-3) now runs every `*.test.ts` under `internal/assets/typescript`, not only `runtime/`.
 
