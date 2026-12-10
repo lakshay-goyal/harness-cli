@@ -37,10 +37,6 @@ Each spec's note in `built/` lists its files. Layers: `internal/cli` (commands),
 
 ## Open review items
 
-- S73 T04 (`TestExecWithPersonaNeverOverridesMustGap`, S72 T26) is still red: the scripted research yields only a
-  `should` gap and the seed persona adopts gaps (S37 recommends `adopt`, S59 R11), so no `_override` question is ever
-  asked; its exit 7 comes from `simulation_rejected`. It needs a must-gap fixture or a persona that rejects; see
-  `built/S73-wire-wave-10-closeout.md`.
 - Deployed run-once has no fixture mode (journey steps 5-6, S53 T16).
 - `docs/README.md` has no index row for `polyglot-sidecars.md` (S01 Q01).
 - `06-contracts.md` `ValidateSpec` row (CROSS-SPEC R1).
