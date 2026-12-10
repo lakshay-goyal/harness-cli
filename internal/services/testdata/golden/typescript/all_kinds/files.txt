@@ -27,6 +27,7 @@ src/nodes/shape/node.ts
 src/nodes/start/node.ts
 src/nodes/write_text/body.ts
 src/nodes/write_text/node.ts
+src/probe.ts
 src/runtime/approvals.ts
 src/runtime/clock.ts
 src/runtime/connector_client.ts
@@ -36,6 +37,7 @@ src/runtime/errors.ts
 src/runtime/idempotency_store.ts
 src/runtime/ledger.ts
 src/runtime/llm_client.ts
+src/runtime/probe.ts
 src/runtime/retry.ts
 src/runtime/sim/fault_injector.ts
 src/runtime/sim/fault_plan.ts

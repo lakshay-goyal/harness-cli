@@ -1,0 +1,363 @@
+package services
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strings"
+	"unicode/utf8"
+
+	"harness_cli/internal/adapters"
+	"harness_cli/internal/apperrors"
+	"harness_cli/internal/models"
+)
+
+// maxLiveProbeReportBytes is the longest report line Forge reads (R16).
+const maxLiveProbeReportBytes = 1 << 20
+
+// The reasons of ErrLiveProbeRunFailed (§4.5).
+const (
+	liveProbeReasonBadExit            = "bad_exit"
+	liveProbeReasonBadReport          = "bad_report"
+	liveProbeReasonInconsistentReport = "inconsistent_report"
+	liveProbeReasonTimedOut           = "timed_out"
+	liveProbeReasonNodeNotStarted     = "node_not_started"
+)
+
+// The stderr lines src/probe.ts writes start with this prefix; no other stderr text may reach a detail (R16).
+const (
+	liveProbeStderrPrefix        = "forge probe: "
+	maxLiveProbeDetailCharacters = 200
+)
+
+// The exit codes src/probe.ts may end with when it printed a report (§4.3).
+const (
+	liveProbeExitPassed    = 0
+	liveProbeExitNotPassed = 1
+)
+
+// The limits of a report line (§4.6) and of the problem list (R18).
+const (
+	lowestLiveProbeHTTPStatus  = 100
+	highestLiveProbeHTTPStatus = 599
+	maxLiveProbeProblems       = 10
+)
+
+// The field patterns of a report line (§4.6). A node id uses the spec's own nodeIDPattern (spec_service_guards.go).
+var (
+	liveProbeSpecHashPattern  = regexp.MustCompile(`^[0-9a-f]{64}$`)
+	liveProbeVersionPattern   = regexp.MustCompile(`^spec-[0-9a-f]{12}$`)
+	liveProbeNamePattern      = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$`)
+	liveProbeErrorCodePattern = regexp.MustCompile(`^[a-z][a-z0-9_]{0,63}$`)
+)
+
+// liveProbeStatuses are the whole-probe statuses a report may hold.
+var liveProbeStatuses = []string{models.LiveProbeStatusPassed, models.LiveProbeStatusFailed, models.LiveProbeStatusIncomplete, models.LiveProbeStatusNoReadNodes}
+
+// liveProbeNodeStatuses are the node statuses a report may hold.
+var liveProbeNodeStatuses = []string{models.LiveProbeNodeOK, models.LiveProbeNodeAuthFailed, models.LiveProbeNodeScopeMissing, models.LiveProbeNodeError, models.LiveProbeNodeSkipped, models.LiveProbeNodeWriteRefused}
+
+// liveProbeReport is the strict decode of the src/probe.ts JSON line (§4.6).
+type liveProbeReport struct {
+	SchemaVersion int                   `json:"schema_version"`
+	RunID         string                `json:"run_id"`
+	SpecHash      string                `json:"spec_hash"`
+	Version       string                `json:"version"`
+	Status        string                `json:"status"`
+	Nodes         []liveProbeNodeReport `json:"nodes"`
+}
+
+// liveProbeNodeReport is one node line of the report.
+type liveProbeNodeReport struct {
+	NodeID              string `json:"node_id"`
+	Connector           string `json:"connector"`
+	Operation           string `json:"operation"`
+	Status              string `json:"status"`
+	ErrorCode           string `json:"error_code"`
+	HTTPStatus          int    `json:"http_status"`
+	LatencyMilliseconds int64  `json:"latency_ms"`
+}
+
+// firstBadLiveProbeField returns the first nil dependency or bad setting, in struct order, or "" (R21).
+func firstBadLiveProbeField(dependencies LiveProbeDependencies, settings LiveProbeSettings) string {
+	checks := []struct {
+		name string
+		bad  bool
+	}{
+		{"SpecService", dependencies.SpecService == nil},
+		{"LiveProbeRepository", dependencies.LiveProbeRepository == nil},
+		{"NodeRunner", dependencies.NodeRunner == nil},
+		{"ProjectFileStore", dependencies.ProjectFileStore == nil},
+		{"ForgeFileStore", dependencies.ForgeFileStore == nil},
+		{"SecretScanner", dependencies.SecretScanner == nil},
+		{"LookupEnvironment", dependencies.LookupEnvironment == nil},
+		{"Logger", dependencies.Logger == nil},
+		{"CurrentTime", dependencies.CurrentTime == nil},
+		{"RandomSource", dependencies.RandomSource == nil},
+		{"ForgeDirectory", !filepath.IsAbs(settings.ForgeDirectory)},
+		{"ProjectDirectory", !filepath.IsAbs(settings.ProjectDirectory)},
+		{"Timeout", settings.Timeout <= 0},
+	}
+	for _, check := range checks {
+		if check.bad {
+			return check.name
+		}
+	}
+	return ""
+}
+
+// checkReadNodes refuses a requested node that is not in the spec, or is not a read node (R13).
+func checkReadNodes(spec *models.WorkflowSpec, nodeIDs []string) error {
+	for _, nodeID := range nodeIDs {
+		node, found := findLiveProbeSpecNode(spec, nodeID)
+		if !found {
+			return apperrors.NewErrInvalidInput("node", fmt.Sprintf("no node %q in spec.yaml", nodeID))
+		}
+		if !isLiveProbeReadNode(node) {
+			return apperrors.NewErrInvalidInput("node", fmt.Sprintf("node %q has effects %s; the live read probe runs read nodes only", nodeID, node.Effects))
+		}
+	}
+	return nil
+}
+
+// findLiveProbeSpecNode returns the spec node with this id.
+func findLiveProbeSpecNode(spec *models.WorkflowSpec, nodeID string) (models.SpecNode, bool) {
+	for _, node := range spec.Nodes {
+		if node.ID == nodeID {
+			return node, true
+		}
+	}
+	return models.SpecNode{}, false
+}
+
+// isLiveProbeReadNode reports whether a node is an action with effects read and a connector (D01).
+func isLiveProbeReadNode(node models.SpecNode) bool {
+	return node.Kind == models.NodeKindAction && node.Effects == models.NodeEffectRead && strings.TrimSpace(node.Uses) != ""
+}
+
+// checkWorkspaceDirectory refuses a workspace folder that is not a local relative path inside FORGE_DIR (R20).
+func checkWorkspaceDirectory(workspaceDirectory string) error {
+	if !filepath.IsLocal(workspaceDirectory) {
+		return apperrors.NewErrInvalidInput("project_directory", fmt.Sprintf("%q must be a folder inside the Forge folder", workspaceDirectory))
+	}
+	return nil
+}
+
+// checkProbeEntry refuses a project without src/probe.ts: it was compiled before the probe existed (R14).
+func (service *liveProbeService) checkProbeEntry(plan liveProbePlan) error {
+	found, err := plan.entryFileStore.FileExists(plan.entryPath)
+	if err != nil {
+		service.dependencies.Logger.Error("could not look for the probe entry", "error", err)
+		return apperrors.NewErrCheckingLiveProbeFile(plan.entryPath, err)
+	}
+	if !found {
+		return apperrors.NewErrLiveProbeEntryNotFound(plan.runDirectory)
+	}
+	return nil
+}
+
+// checkConnectorsFile refuses a live project without connectors.json: connectors start the way live runs do (D07).
+func (service *liveProbeService) checkConnectorsFile() error {
+	found, err := service.dependencies.ProjectFileStore.FileExists(liveProbeConnectorsFile)
+	if err != nil {
+		service.dependencies.Logger.Error("could not look for connectors.json", "error", err)
+		return apperrors.NewErrCheckingLiveProbeFile(liveProbeConnectorsFile, err)
+	}
+	if !found {
+		return apperrors.NewErrLiveProbeConnectorsNotFound(service.settings.ProjectDirectory)
+	}
+	return nil
+}
+
+// checkSecretNames refuses when a required secret is unset or blank, naming the missing ones sorted, once each.
+// A value is read only to test that it is not blank; it is never kept, logged or printed (R14, D08).
+// containsUpdateText (update_service.go) is a plain "does this list hold this text" helper; the probe reuses it.
+func (service *liveProbeService) checkSecretNames(secretNames []string) error {
+	missingNames := []string{}
+	for _, name := range secretNames {
+		value, found := service.dependencies.LookupEnvironment(name)
+		if found && strings.TrimSpace(value) != "" {
+			continue
+		}
+		if !containsUpdateText(missingNames, name) {
+			missingNames = append(missingNames, name)
+		}
+	}
+	if len(missingNames) == 0 {
+		return nil
+	}
+	sort.Strings(missingNames)
+	return apperrors.NewErrLiveProbeSecretMissing(missingNames)
+}
+
+// acceptLiveProbeReport accepts a run's report only when the exit code, the line and the status all agree (R16).
+// The detail of a refusal is the last redacted `forge probe: ` stderr line, never any other stderr text.
+func acceptLiveProbeReport(result adapters.NodeRunResult, runID string, requestedNodeIDs []string, scanner SecretScanner) (liveProbeReport, error) {
+	detail := lastStderrLine(result.Stderr, scanner)
+	if result.ExitCode != liveProbeExitPassed && result.ExitCode != liveProbeExitNotPassed {
+		return liveProbeReport{}, apperrors.NewErrLiveProbeRunFailed(liveProbeReasonBadExit, detail, nil)
+	}
+	report, err := decodeLiveProbeReport(result.Stdout, runID, requestedNodeIDs)
+	if err != nil {
+		return liveProbeReport{}, withLiveProbeDetail(err, detail)
+	}
+	passed := report.Status == models.LiveProbeStatusPassed
+	if passed != (result.ExitCode == liveProbeExitPassed) {
+		return liveProbeReport{}, apperrors.NewErrLiveProbeRunFailed(liveProbeReasonInconsistentReport, detail, nil)
+	}
+	return report, nil
+}
+
+// withLiveProbeDetail adds the stderr detail to a refusal from decodeLiveProbeReport.
+func withLiveProbeDetail(err error, detail string) error {
+	var runFailedError *apperrors.ErrLiveProbeRunFailed
+	if errors.As(err, &runFailedError) {
+		runFailedError.Detail = detail
+	}
+	return err
+}
+
+// decodeLiveProbeReport decodes the first stdout line strictly and checks every field and the status (R16, §4.6).
+// A refusal is ErrLiveProbeRunFailed bad_report or inconsistent_report with an empty detail; it never repeats stdout.
+func decodeLiveProbeReport(stdout []byte, runID string, requestedNodeIDs []string) (liveProbeReport, error) {
+	firstLine, rest, _ := bytes.Cut(stdout, []byte("\n"))
+	if len(firstLine) > maxLiveProbeReportBytes || len(bytes.TrimSpace(rest)) != 0 {
+		return liveProbeReport{}, badLiveProbeReport()
+	}
+	decoder := json.NewDecoder(bytes.NewReader(firstLine))
+	decoder.DisallowUnknownFields()
+	var report liveProbeReport
+	if err := decoder.Decode(&report); err != nil {
+		return liveProbeReport{}, badLiveProbeReport()
+	}
+	if len(bytes.TrimSpace(firstLine[decoder.InputOffset():])) != 0 {
+		return liveProbeReport{}, badLiveProbeReport()
+	}
+	if !isValidLiveProbeReport(report, runID, requestedNodeIDs) {
+		return liveProbeReport{}, badLiveProbeReport()
+	}
+	if overallLiveProbeStatus(liveProbeNodeResultsOf(report.Nodes)) != report.Status {
+		return liveProbeReport{}, apperrors.NewErrLiveProbeRunFailed(liveProbeReasonInconsistentReport, "", nil)
+	}
+	return report, nil
+}
+
+// badLiveProbeReport is the refusal of a report that is not the §4.6 shape.
+func badLiveProbeReport() error {
+	return apperrors.NewErrLiveProbeRunFailed(liveProbeReasonBadReport, "", nil)
+}
+
+// isValidLiveProbeReport checks the header fields and every node line against §4.6.
+func isValidLiveProbeReport(report liveProbeReport, runID string, requestedNodeIDs []string) bool {
+	headerValid := report.SchemaVersion == models.CurrentLiveProbeSchemaVersion && report.RunID == runID &&
+		liveProbeSpecHashPattern.MatchString(report.SpecHash) && liveProbeVersionPattern.MatchString(report.Version) &&
+		containsUpdateText(liveProbeStatuses, report.Status) && report.Nodes != nil
+	if !headerValid {
+		return false
+	}
+	seenNodeIDs := []string{}
+	for _, node := range report.Nodes {
+		if !isValidLiveProbeNodeReport(node) || containsUpdateText(seenNodeIDs, node.NodeID) {
+			return false
+		}
+		if len(requestedNodeIDs) > 0 && !containsUpdateText(requestedNodeIDs, node.NodeID) {
+			return false
+		}
+		seenNodeIDs = append(seenNodeIDs, node.NodeID)
+	}
+	return true
+}
+
+// isValidLiveProbeNodeReport checks one node line: patterns, ranges, and an error code exactly when not ok.
+func isValidLiveProbeNodeReport(node liveProbeNodeReport) bool {
+	namesValid := nodeIDPattern.MatchString(node.NodeID) && liveProbeNamePattern.MatchString(node.Connector) &&
+		liveProbeNamePattern.MatchString(node.Operation) && containsUpdateText(liveProbeNodeStatuses, node.Status)
+	if !namesValid || node.LatencyMilliseconds < 0 {
+		return false
+	}
+	if node.HTTPStatus != 0 && (node.HTTPStatus < lowestLiveProbeHTTPStatus || node.HTTPStatus > highestLiveProbeHTTPStatus) {
+		return false
+	}
+	if node.ErrorCode != "" && !liveProbeErrorCodePattern.MatchString(node.ErrorCode) {
+		return false
+	}
+	isOK := node.Status == models.LiveProbeNodeOK
+	return isOK == (node.ErrorCode == "")
+}
+
+// overallLiveProbeStatus is R08 in Go: nothing probed, or anything unknown, is never a pass (D05).
+func overallLiveProbeStatus(nodes []models.LiveProbeNodeResult) string {
+	if len(nodes) == 0 {
+		return models.LiveProbeStatusNoReadNodes
+	}
+	anySkipped := false
+	for _, node := range nodes {
+		if node.Status == models.LiveProbeNodeSkipped {
+			anySkipped = true
+			continue
+		}
+		if node.Status != models.LiveProbeNodeOK {
+			return models.LiveProbeStatusFailed
+		}
+	}
+	if anySkipped {
+		return models.LiveProbeStatusIncomplete
+	}
+	return models.LiveProbeStatusPassed
+}
+
+// lastStderrLine returns the last `forge probe: ` stderr line, cut to 200 characters and redacted, or "".
+// Other stderr lines (Node, an MCP server) may hold connector data, so they are never returned (R16, R32).
+func lastStderrLine(stderr []byte, scanner SecretScanner) string {
+	lines := strings.Split(string(stderr), "\n")
+	for index := len(lines) - 1; index >= 0; index-- {
+		line := strings.TrimRight(lines[index], "\r")
+		if strings.HasPrefix(line, liveProbeStderrPrefix) {
+			return RedactText(cutToCharacters(line, maxLiveProbeDetailCharacters), scanner)
+		}
+	}
+	return ""
+}
+
+// cutToCharacters keeps at most maxCharacters runes of valid UTF-8.
+func cutToCharacters(text string, maxCharacters int) string {
+	text = strings.ToValidUTF8(text, "")
+	if utf8.RuneCountInString(text) <= maxCharacters {
+		return text
+	}
+	return string([]rune(text)[:maxCharacters])
+}
+
+// liveProbeProblems lists the nodes that are not ok as `<node> <status> (<error_code>[ <http_status>])`, at most 10,
+// then `… and <n> more` (R18).
+func liveProbeProblems(nodes []models.LiveProbeNodeResult) []string {
+	problems := []string{}
+	moreCount := 0
+	for _, node := range nodes {
+		if node.Status == models.LiveProbeNodeOK {
+			continue
+		}
+		if len(problems) == maxLiveProbeProblems {
+			moreCount++
+			continue
+		}
+		problems = append(problems, liveProbeProblem(node))
+	}
+	if moreCount > 0 {
+		problems = append(problems, fmt.Sprintf("… and %d more", moreCount))
+	}
+	return problems
+}
+
+// liveProbeProblem is one problem line, for example `fetch_mentions scope_missing (unauthorized 403)`.
+func liveProbeProblem(node models.LiveProbeNodeResult) string {
+	reason := node.ErrorCode
+	if node.HTTPStatus != 0 {
+		reason = fmt.Sprintf("%s %d", node.ErrorCode, node.HTTPStatus)
+	}
+	return fmt.Sprintf("%s %s (%s)", node.NodeID, node.Status, reason)
+}
