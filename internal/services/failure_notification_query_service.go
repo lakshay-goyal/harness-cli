@@ -12,7 +12,8 @@ import (
 // maxUnseenNotificationsShown is how many notifications one command call shows (R20).
 const maxUnseenNotificationsShown = 20
 
-// MaxUnseenNotificationsShown lets a command say "more to come" when a call hit the limit.
+// MaxUnseenNotificationsShown is the same limit under an exported name: the runs and monitor commands need it to
+// say "more to come" (decision D?? in the fixer result).
 const MaxUnseenNotificationsShown = maxUnseenNotificationsShown
 
 // Log lines of the unseen-notifications query.
