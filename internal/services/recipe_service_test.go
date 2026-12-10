@@ -1029,7 +1029,7 @@ func TestNewRecipesStateNoPlatformNumbers(t *testing.T) {
 	}
 }
 
-// T06 (S82 R06, E18, E27): every <library domain>/<name> token in a body or checklist is an existing recipe id.
+// T06 (S82 R06, E18, M-E27): every <library domain>/<name> token in a body or checklist is an existing recipe id.
 func TestRecipeTextOnlyNamesRecipeIDsThatExist(t *testing.T) {
 	existingIDs := map[string]bool{}
 	for _, recipeID := range recipeExpansionAllIDs() {
@@ -1053,7 +1053,7 @@ func TestRecipeTextOnlyNamesRecipeIDsThatExist(t *testing.T) {
 	}
 }
 
-// T07 (S82 R07, E06, E17): no normalized keyword belongs to two of the ten recipes, and none repeats inside a recipe.
+// T07 (S82 R07, M-E06, E17): no normalized keyword belongs to two of the ten recipes, and none repeats inside a recipe.
 func TestNoKeywordIsSharedByTwoRecipes(t *testing.T) {
 	ownerOfKeyword := map[string]string{}
 	for _, recipeID := range recipeExpansionAllIDs() {
@@ -1185,8 +1185,8 @@ func TestMatchRecipeNormalisesCaseAndHyphensForNewKeywords(t *testing.T) {
 	}
 }
 
-// T11 (S82 R10, E32, E33, E34, E35): pinning all ten gives ten entries sorted by id with the content hashes;
-// a second pass writes nothing; a wrong version is refused; a write that fails halfway keeps the earlier pins.
+// T11 (S82 R10, M-E32): pinning all ten gives ten entries sorted by id with the content hashes,
+// and a second pass writes nothing.
 func TestPinRecipeWritesAnEntryForEveryEmbeddedRecipe(t *testing.T) {
 	countingStore := &recipeServiceCountingStore{MemoryFileStore: storage.NewMemoryFileStore()}
 	recipeService := recipeServiceOnEmbedded(countingStore, testutil.DiscardLogger())
@@ -1226,6 +1226,11 @@ func TestPinRecipeWritesAnEntryForEveryEmbeddedRecipe(t *testing.T) {
 	if countingStore.writeCount != writesAfterFirstPass || recipeServiceReadLock(t, countingStore) != lockText {
 		t.Errorf("a second pass must not write")
 	}
+}
+
+// T11b (S82 R10, M-E34, M-E35): a new recipe refuses a well formed other version and a badly shaped version.
+func TestPinRecipeRefusesAnotherVersionOfANewRecipe(t *testing.T) {
+	recipeService := recipeServiceOnEmbedded(storage.NewMemoryFileStore(), testutil.DiscardLogger())
 
 	otherVersionError := recipeService.PinRecipe("sales/lead-enrichment", "v1.0.1")
 	var versionNotFoundError *apperrors.ErrRecipeVersionNotFound

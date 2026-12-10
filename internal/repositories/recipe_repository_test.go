@@ -222,7 +222,7 @@ func TestSplitFrontMatterNamesTheMissingLineBreakAfterTheClosingLine(t *testing.
 	}
 }
 
-// T01 (S82 R01, E14, E30): the real embedded library holds ten recipes sorted by id, found by walking the folders.
+// T01 (S82 R01, M-E14, M-E30): the real embedded library holds ten recipes sorted by id, found by walking the folders.
 func TestRecipeRepositoryListsTenEmbeddedRecipesSortedByID(t *testing.T) {
 	repository := NewRecipeRepository(assets.RecipeFiles, assets.RecipeLibraryDirectory)
 	expectedIDs := []string{
