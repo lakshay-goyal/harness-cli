@@ -54,3 +54,18 @@ func (e *ErrNorthStarReadOnly) Error() string {
 
 func (e *ErrNorthStarReadOnly) ExitCode() int     { return ExitCodeInternalError }
 func (e *ErrNorthStarReadOnly) ErrorCode() string { return "north_star_read_only" }
+
+// ErrNorthStarNoDeployedAt means deployment.json does not say when the workflow was deployed.
+type ErrNorthStarNoDeployedAt struct{}
+
+// NewErrNorthStarNoDeployedAt creates an ErrNorthStarNoDeployedAt.
+func NewErrNorthStarNoDeployedAt() error {
+	return &ErrNorthStarNoDeployedAt{}
+}
+
+func (e *ErrNorthStarNoDeployedAt) Error() string {
+	return "deployment.json has no deployed_at"
+}
+
+func (e *ErrNorthStarNoDeployedAt) ExitCode() int     { return ExitCodeInternalError }
+func (e *ErrNorthStarNoDeployedAt) ErrorCode() string { return "north_star_no_deployed_at" }

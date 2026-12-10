@@ -16,6 +16,15 @@ const northStarHashPrefixLength = 12
 // northStarNoRunReason is the reason when no finished run exists since the deployment.
 const northStarNoRunReason = "no finished run since deploy"
 
+// northStarNoDeploymentReason is the reason for a workflow that was never deployed.
+const northStarNoDeploymentReason = "no deployment"
+
+// northStarTooYoungReason is the reason for a workflow deployed less than the keep window ago.
+var northStarTooYoungReason = fmt.Sprintf("deployed less than %d days ago", models.NorthStarKeepDays)
+
+// northStarNoRecentSuccessReason is the reason when no run succeeded inside the keep window.
+var northStarNoRecentSuccessReason = fmt.Sprintf("no succeeded run in the last %d days", models.NorthStarKeepDays)
+
 // guardNorthStarProjectExists makes sure the folder holds a forge project (R03).
 func (service *northStarService) guardNorthStarProjectExists(project NorthStarProject, projectDirectory string) error {
 	exists, err := project.ProjectRepository.ProjectStateExists()
@@ -108,7 +117,7 @@ func checkStillRunning(inputs northStarInputs, now time.Time) models.NorthStarCh
 	}
 	recentSuccesses := countRecentSuccesses(finishedRuns, now)
 	if recentSuccesses == 0 {
-		return northStarCheck(models.NorthStarCheckStillRunning, models.NorthStarCheckFail, "no succeeded run in the last 14 days")
+		return northStarCheck(models.NorthStarCheckStillRunning, models.NorthStarCheckFail, northStarNoRecentSuccessReason)
 	}
 	return checkNorthStarSuccessRate(latestRun, recentSuccesses, finishedRuns)
 }
@@ -122,10 +131,10 @@ func checkNorthStarSuccessRate(latestRun models.RunIndexEntry, recentSuccesses i
 	}
 	rateText := rateCheck.Value
 	if rateCheck.Status == models.MonitorStatusUnknown {
-		rateText = "unknown (" + rateCheck.Message + ")"
+		rateText = "unknown: " + rateCheck.Message
 	}
 	return northStarCheck(models.NorthStarCheckStillRunning, models.NorthStarCheckPass,
-		fmt.Sprintf("latest run %s succeeded; %d succeeded in the last 14 days; success rate %s", latestRun.RunID, recentSuccesses, rateText))
+		fmt.Sprintf("latest run %s succeeded; %d succeeded in the last %d days; success rate %s", latestRun.RunID, recentSuccesses, models.NorthStarKeepDays, rateText))
 }
 
 // checkOutputsAccepted passes when the latest simulation_accepted gate was approved by the user
@@ -169,4 +178,21 @@ func northStarGateFailure(gateRecords []models.GateRecord) string {
 		return "gate simulation_accepted was decided by " + latestRecord.DecidedBy + ", not by the user"
 	}
 	return ""
+}
+
+// decideNorthStarEligibility says whether a workflow is old enough to be measured (R05, R06). When it is not,
+// it returns the status (not_deployed or too_young), the date it becomes eligible (too_young only) and the reason.
+func decideNorthStarEligibility(inputs northStarInputs, now time.Time) (string, *time.Time, string, bool) {
+	if inputs.deploymentMissing {
+		return models.NorthStarStatusNotDeployed, nil, northStarNoDeploymentReason, false
+	}
+	if inputs.deploymentError != nil {
+		return "", nil, "", true
+	}
+	deployedAt := inputs.deployment.DeployedAt
+	if now.Sub(deployedAt) >= northStarRequiredAge {
+		return "", nil, "", true
+	}
+	eligibleAt := deployedAt.Add(northStarRequiredAge)
+	return models.NorthStarStatusTooYoung, &eligibleAt, northStarTooYoungReason, false
 }

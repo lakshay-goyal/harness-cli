@@ -785,6 +785,18 @@ func TestMeasureNorthStarWithUnreadableStateKeepsTheWorkflowAndMarksTheGateUnkno
 	}
 }
 
+// S74 review F08: a readable state.json with an empty name falls back to the folder name.
+func TestMeasureNorthStarWithEmptyStateNameUsesTheFolderName(t *testing.T) {
+	fixture := newNorthStarKeptFixture(t, "/work/nameless")
+	fixture.setState(t, "", []models.GateRecord{northStarGate(models.GateDecisionApproved, models.GateDeciderUser, 1)})
+
+	workflow := northStarMeasureOne(t, fixture)
+
+	if workflow.Name != "nameless" {
+		t.Errorf("expected the folder name, got %q", workflow.Name)
+	}
+}
+
 // T33 (R13, E16): a deployment without deployed_at is never read as "very old and eligible and kept".
 func TestMeasureNorthStarWithZeroDeployedAtIsNeverKept(t *testing.T) {
 	fixture := newNorthStarKeptFixture(t, "/work/zero-time")
