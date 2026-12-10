@@ -62,6 +62,42 @@ func journeySchedulerEntryCount(t *testing.T, workingDirectory string) int {
 	return len(schedulerFile.Entries)
 }
 
+// journeyApprovedGates reads .forge/state.json and returns the names of the gates with an approved decision.
+func journeyApprovedGates(t *testing.T, workingDirectory string) map[string]bool {
+	t.Helper()
+
+	var state struct {
+		Gates []struct {
+			Gate     string `json:"gate"`
+			Decision string `json:"decision"`
+		} `json:"gates"`
+	}
+	if err := json.Unmarshal(readForgeFile(t, workingDirectory, "state.json"), &state); err != nil {
+		t.Fatalf("state.json is not JSON: %v", err)
+	}
+	approvedGates := map[string]bool{}
+	for _, record := range state.Gates {
+		if record.Decision == "approved" {
+			approvedGates[record.Gate] = true
+		}
+	}
+	return approvedGates
+}
+
+// journeyReadAlerts returns the alerts file text; a missing file is empty, any other read error fails the test.
+func journeyReadAlerts(t *testing.T, alertsPath string) string {
+	t.Helper()
+
+	content, err := os.ReadFile(alertsPath)
+	if os.IsNotExist(err) {
+		return ""
+	}
+	if err != nil {
+		t.Fatalf("could not read the alerts file: %v", err)
+	}
+	return string(content)
+}
+
 // T07 (R06, R08, E05, E06, E07): the PRD journey from an idea to a scheduled run, on the real binary with fakes.
 // T08 (R07, E04): without Node >= 22.18 the same test skips with "node >= 22.18 not available".
 func TestUserJourneyFromIdeaToScheduledRun(t *testing.T) {
@@ -80,6 +116,14 @@ func TestUserJourneyFromIdeaToScheduledRun(t *testing.T) {
 	if !strings.Contains(newOutput, "Done:") || !strings.Contains(newOutput, "forge deploy") {
 		t.Errorf("expected a Done: line naming forge deploy:\n%s", newOutput)
 	}
+	for _, phase := range []string{"intake", "research", "design", "build", "verify", "simulate"} {
+		if phaseStatus := waveSevenPhaseStatus(t, dir, environment, phase); phaseStatus != "passed" {
+			t.Errorf("after forge new, expected %s passed, got %q", phase, phaseStatus)
+		}
+	}
+	if deployStatus := waveSevenPhaseStatus(t, dir, environment, "deploy"); deployStatus != "pending" {
+		t.Errorf("after forge new, expected deploy pending, got %q", deployStatus)
+	}
 
 	// Step 2: forge status.
 	statusOutput := journeyStep(t, dir, environment, 0, "status")
@@ -89,11 +133,24 @@ func TestUserJourneyFromIdeaToScheduledRun(t *testing.T) {
 		}
 	}
 
+	approvedGates := journeyApprovedGates(t, dir)
+	for _, gateName := range []string{"verify_thresholds", "simulation_accepted"} {
+		if !approvedGates[gateName] {
+			t.Errorf("expected the gate %s approved, approved gates: %v", gateName, approvedGates)
+		}
+	}
+
 	// Step 3: forge report.
 	journeyStep(t, dir, environment, 0, "report")
 	// The page is written next to the report JSON, in .forge/reports (D12); the project folder is checked too.
-	pages, _ := filepath.Glob(filepath.Join(dir, ".forge", "reports", "verify-*.html"))
-	projectPages, _ := filepath.Glob(filepath.Join(dir, "reports", "verify-*.html"))
+	pages, err := filepath.Glob(filepath.Join(dir, ".forge", "reports", "verify-*.html"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	projectPages, err := filepath.Glob(filepath.Join(dir, "reports", "verify-*.html"))
+	if err != nil {
+		t.Fatal(err)
+	}
 	pages = append(pages, projectPages...)
 	if len(pages) != 1 {
 		t.Fatalf("expected one verify report page, got %v", pages)
@@ -120,9 +177,9 @@ func TestUserJourneyFromIdeaToScheduledRun(t *testing.T) {
 
 	// Step 7: forge monitor.
 	alertsPath := filepath.Join(dir, ".forge", "monitor", "alerts.jsonl")
-	alertsBefore, _ := os.ReadFile(alertsPath)
+	alertsBefore := journeyReadAlerts(t, alertsPath)
 	journeyStep(t, dir, environment, 0, "monitor")
-	if alertsAfter, _ := os.ReadFile(alertsPath); string(alertsAfter) != string(alertsBefore) {
+	if alertsAfter := journeyReadAlerts(t, alertsPath); alertsAfter != alertsBefore {
 		t.Errorf("monitor must not add an alert line:\n%s", alertsAfter)
 	}
 

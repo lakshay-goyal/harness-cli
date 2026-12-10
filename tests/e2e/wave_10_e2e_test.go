@@ -26,13 +26,20 @@ var waveTenHiddenAnswers = map[string]string{
 	"H3": "I get Greenhouse and Lever job alert emails; use those.",
 }
 
+// waveTenExecLineInitialBuffer and waveTenExecLineMaxBytes size the scanner buffer for one exec JSON line.
+const waveTenExecLineInitialBuffer = 1024 * 1024
+const waveTenExecLineMaxBytes = 16 * 1024 * 1024
+
+// waveTenHiddenRecallWords is one lower-case recall word per hidden requirement (the seed persona's recall contains_any).
+var waveTenHiddenRecallWords = map[string]string{"H1": "remote", "H2": "approv", "H3": "greenhouse"}
+
 // decodeExecLines splits stdout into lines, fails the test if any line is not a JSON object, and returns them.
 func decodeExecLines(t *testing.T, stdout string) []map[string]any {
 	t.Helper()
 
 	decodedLines := []map[string]any{}
 	scanner := bufio.NewScanner(strings.NewReader(stdout))
-	scanner.Buffer(make([]byte, 0, 1024*1024), 16*1024*1024)
+	scanner.Buffer(make([]byte, 0, waveTenExecLineInitialBuffer), waveTenExecLineMaxBytes)
 	for scanner.Scan() {
 		lineText := scanner.Text()
 		var decoded map[string]any
@@ -40,6 +47,9 @@ func decodeExecLines(t *testing.T, stdout string) []map[string]any {
 			t.Fatalf("stdout line is not a JSON object: %q (%v)", lineText, err)
 		}
 		decodedLines = append(decodedLines, decoded)
+	}
+	if err := scanner.Err(); err != nil {
+		t.Fatalf("could not read the stdout lines: %v", err)
 	}
 	return decodedLines
 }
@@ -195,12 +205,27 @@ func waveTenMustGapScript(t *testing.T) string {
 	mustGap := map[string]any{"severity": "must", "request_says": "keep every saved job forever",
 		"practice_says": "follow the " + waveTenMustGapKeyword + " rule of the board terms", "claim_ids": []string{"C1"}}
 	foundGapEntry := false
-	for _, coreEntry := range script["core"].([]any) {
-		entry := coreEntry.(map[string]any)
+	coreEntries, isList := script["core"].([]any)
+	if !isList {
+		t.Fatal("merged script: core is not a list")
+	}
+	for _, coreEntry := range coreEntries {
+		entry, isObject := coreEntry.(map[string]any)
+		if !isObject {
+			t.Fatal("merged script: a core entry is not an object")
+		}
 		if entry["prompt_contains"] != waveTenGapAnalysisPromptLine {
 			continue
 		}
-		entry["result"].(map[string]any)["structured_output"].(map[string]any)["gaps"] = []any{mustGap}
+		result, isObject := entry["result"].(map[string]any)
+		if !isObject {
+			t.Fatal("merged script: result is not an object")
+		}
+		structuredOutput, isObject := result["structured_output"].(map[string]any)
+		if !isObject {
+			t.Fatal("merged script: structured_output is not an object")
+		}
+		structuredOutput["gaps"] = []any{mustGap}
 		foundGapEntry = true
 	}
 	if !foundGapEntry {
@@ -286,8 +311,13 @@ func TestExecWithPersonaRevealsOnlyAskedRequirements(t *testing.T) {
 	}
 	for requirementID, answerText := range waveTenHiddenAnswers {
 		wasRevealed := strings.Contains(revealedText, requirementID)
-		if !wasRevealed && strings.Contains(intentText, answerText) {
+		lowerIntentText := strings.ToLower(intentText)
+		holdsRequirement := strings.Contains(intentText, answerText) || strings.Contains(lowerIntentText, waveTenHiddenRecallWords[requirementID])
+		if !wasRevealed && holdsRequirement {
 			t.Errorf("intent.yaml holds the unasked requirement %s", requirementID)
+		}
+		if wasRevealed && !holdsRequirement {
+			t.Errorf("intent.yaml lost the revealed requirement %s", requirementID)
 		}
 	}
 }
@@ -299,11 +329,15 @@ func TestExecAcceptsTheBenchRunnerChildCommandLine(t *testing.T) {
 	missingAnswersPath := filepath.Join(runDirectory, "missing.json")
 	missingEnvironment := append(forgeEnvironment(workspaceDirectory), layoutEnvironment...)
 
-	_, missingErrorOutput, missingExit := runForgeWithEnvironment(t, workspaceDirectory, missingEnvironment,
+	missingStandardOutput, missingErrorOutput, missingExit := runForgeWithEnvironment(t, workspaceDirectory, missingEnvironment,
 		"exec", "--json", "--answers", missingAnswersPath, "--", waveTenGoal)
 
 	if missingExit != 3 {
 		t.Errorf("expected exit 3 for a missing answers file, got %d: %s", missingExit, missingErrorOutput)
+	}
+	missingResultLine := waveTenLastLineIsTheOnlyResult(t, decodeExecLines(t, missingStandardOutput))
+	if !strings.Contains(waveTenEncode(t, missingResultLine), "missing.json") {
+		t.Errorf("expected the result line to name missing.json: %v", missingResultLine)
 	}
 
 	waveSixRequireNode(t)
@@ -317,9 +351,8 @@ func TestExecAcceptsTheBenchRunnerChildCommandLine(t *testing.T) {
 	if strings.Contains(errorOutput, "unknown flag") {
 		t.Errorf("stderr mentions an unknown flag: %s", errorOutput)
 	}
-	stateText := string(readForgeFile(t, workspaceDirectory, "state.json"))
-	if !strings.Contains(stateText, "simulate") || !strings.Contains(stateText, "passed") {
-		t.Errorf("expected simulate passed in state.json:\n%s", stateText)
+	if simulateStatus := waveSevenPhaseStatus(t, workspaceDirectory, environment, "simulate"); simulateStatus != "passed" {
+		t.Errorf("expected simulate passed, got %q", simulateStatus)
 	}
 }
 
