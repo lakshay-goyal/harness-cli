@@ -300,3 +300,7 @@ Format: `- YYYY-MM-DD HH:MM · <skill> · done|blocked|skipped · <summary>`
 - 2026-12-09 · feature-review · done · S82: ready, 13 findings (12 fixed), verify exit 0 (lint not run)
 - 2026-12-09 · feature-review · done · S76: ready, 4 findings (4 fixed), verify passed (lint not run)
 - 2026-12-10 · build-feature · done · wave 12 built (workflow wf_d39d36a4-b10, 75 agents): S74–S84 all ready, merged with no conflicts; race-mode time limit of the S13 large-text redaction test scaled (D1634); integration make verify: fmt-check, vet, build, test, test-race, test-e2e, typescript-sidecar, python-sidecar, typescript-runtime, cover (92.8%) passed; lint NOT RUN
+- 2026-12-09 · feature-tdd · done · S85: 42 rows red, 5 new rows, guard ok
+- 2026-12-09 · feature-execute · done · S85: 36/49 rows green; verify fmt/vet/build passed, test/e2e/cover failed (13 manifest rows red as disputes, 5 older rows broken by the S84 lint swap and the new bench contribute command), lint NOT RUN
+- 2026-12-09 · feature-review · done · S85: ready, 18 findings (18 fixed), verify passed (lint not run)
+- 2026-12-10 · orchestrator · done · wave 13 (S85) merged into feature/002-forge-v1; make verify exit 0 (coverage 92.8%, typescript-sidecar, python-sidecar and typescript-runtime passed, lint NOT RUN). All 85 specs merged.
