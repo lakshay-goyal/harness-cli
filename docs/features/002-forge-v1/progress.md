@@ -253,3 +253,10 @@ Format: `- YYYY-MM-DD HH:MM · <skill> · done|blocked|skipped · <summary>`
 - 2026-12-09 · feature-review · done · S69: ready, 4 findings (4 fixed), verify all passed, lint not run
 - 2026-12-09 · feature-review · done · S70: ready, 5 findings (5 fixed), verify passed (lint not run)
 - 2026-12-10 · build-feature · done · wave 9 built (workflow wf_5dff8162-b46, 18 agents): S68–S70 all ready (S68 also fixed an S63 CopyLive bug for nested fixtures and scripted the S65 deploy re-check in earlier deploy e2e tests); merged; integration make verify: fmt-check, vet, build, test, test-race, test-e2e, typescript-sidecar, python-sidecar, typescript-runtime, cover (92.3%) passed; lint NOT RUN. Next: wave 10 (S71, S72) with prepare_wave.py 10 and the build-wave workflow script
+- 2026-12-09 · feature-tdd · done · S71: 20 rows red, 9 new rows, guard ok
+- 2026-12-09 · feature-execute · done · S71: 8/20 rows green; verify fmt/vet/build ok, test failed (stale S68 assertion), e2e 9 fixture/dispute rows red, cover/lint not run
+- 2026-12-09 · feature-tdd · done · S72: 31 rows red, 4 new rows, guard ok
+- 2026-12-09 · feature-review · done · S71: ready, 5 findings (5 fixed), verify passed (lint not run)
+- 2026-12-09 · feature-execute · done · S72: 31/33 rows green (T25, T26 e2e handed to S73); verify fmt-check/vet/build/test/test-race/e2e/sidecars/runtime/cover(92.3%) passed, lint NOT RUN (golangci-lint missing)
+- 2026-12-09 · feature-review · done · S72: ready, 8 findings (8 fixed), verify passed (lint not run)
+- 2026-12-10 · build-feature · done · wave 10 built (workflow wf_9ec74cfb-0e8, 12 agents): S71 ready (event log now accepts S69's pipeline_step/pipeline_finished types), S72 ready; merged; integration make verify: fmt-check, vet, build, test, test-race, test-e2e, typescript-sidecar, python-sidecar, typescript-runtime, cover (92.3%) passed; lint NOT RUN
