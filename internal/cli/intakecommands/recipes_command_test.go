@@ -8,6 +8,7 @@ import (
 
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/assets"
+	"harness_cli/internal/cli/clitest"
 	"harness_cli/internal/dtos/intakedtos"
 	"harness_cli/internal/repositories/intakerepositories"
 	"harness_cli/internal/repositories/sharedrepositories"
@@ -33,7 +34,7 @@ func recipesCommandNewEmptyService() intake.RecipeService {
 
 // T13 (S82 R12; S14 T25 updated): the table has a header and the ten recipes in id order.
 func TestRecipesListPrintsTenRowsSortedByID(t *testing.T) {
-	result := runCommandForTest(t, NewRecipesCommand(recipesCommandNewService()), "", "list")
+	result := clitest.RunCommand(t, NewRecipesCommand(recipesCommandNewService()), "", "list")
 
 	if result.ExitCode != sharederrors.ExitCodeSuccess {
 		t.Fatalf("expected success, got %d: %s", result.ExitCode, result.Stderr)
@@ -57,8 +58,8 @@ func TestRecipesListPrintsTenRowsSortedByID(t *testing.T) {
 // T14 (S82 R12, E19, E20; S14 T26 updated): --json prints ten recipes, an empty library prints an empty list,
 // and show works for a new connector recipe while an uppercase id exits 2.
 func TestRecipesListJSONPrintsTenRecipes(t *testing.T) {
-	result := runCommandForTest(t, NewRecipesCommand(recipesCommandNewService()), "", "list", "--json")
-	emptyResult := runCommandForTest(t, NewRecipesCommand(recipesCommandNewEmptyService()), "", "list", "--json")
+	result := clitest.RunCommand(t, NewRecipesCommand(recipesCommandNewService()), "", "list", "--json")
+	emptyResult := clitest.RunCommand(t, NewRecipesCommand(recipesCommandNewEmptyService()), "", "list", "--json")
 
 	var listDTO intakedtos.RecipeListDTO
 	if err := json.Unmarshal([]byte(result.Stdout), &listDTO); err != nil {
@@ -71,14 +72,14 @@ func TestRecipesListJSONPrintsTenRecipes(t *testing.T) {
 		t.Errorf("an empty library must print an empty list, got %q", emptyResult.Stdout)
 	}
 
-	showResult := runCommandForTest(t, NewRecipesCommand(recipesCommandNewService()), "", "show", "connectors/gmail")
+	showResult := clitest.RunCommand(t, NewRecipesCommand(recipesCommandNewService()), "", "show", "connectors/gmail")
 	if showResult.ExitCode != sharederrors.ExitCodeSuccess {
 		t.Fatalf("show connectors/gmail: expected success, got %d: %s", showResult.ExitCode, showResult.Stderr)
 	}
 	if !strings.HasPrefix(showResult.Stdout, "Recipe:       connectors/gmail@v1.0.0\n") || !strings.Contains(showResult.Stdout, "## Key verification") {
 		t.Errorf("unexpected show output:\n%s", showResult.Stdout)
 	}
-	upperResult := runCommandForTest(t, NewRecipesCommand(recipesCommandNewService()), "", "show", "Connectors/Gmail")
+	upperResult := clitest.RunCommand(t, NewRecipesCommand(recipesCommandNewService()), "", "show", "Connectors/Gmail")
 	if upperResult.ExitCode != sharederrors.ExitCodeInvalidInput || !strings.Contains(upperResult.Stderr, "recipe id") {
 		t.Errorf("an uppercase id must exit 2 for recipe id, got %d and %q", upperResult.ExitCode, upperResult.Stderr)
 	}
@@ -86,7 +87,7 @@ func TestRecipesListJSONPrintsTenRecipes(t *testing.T) {
 
 // T27 (R19): show prints the header line, the slot line as in the spec, and the body.
 func TestRecipesShowPrintsTheFullRecipe(t *testing.T) {
-	result := runCommandForTest(t, NewRecipesCommand(recipesCommandNewService()), "", "show", "social/x-posting")
+	result := clitest.RunCommand(t, NewRecipesCommand(recipesCommandNewService()), "", "show", "social/x-posting")
 
 	if result.ExitCode != sharederrors.ExitCodeSuccess {
 		t.Fatalf("expected success, got %d: %s", result.ExitCode, result.Stderr)
@@ -105,7 +106,7 @@ func TestRecipesShowPrintsTheFullRecipe(t *testing.T) {
 
 // T28 (R19): --json prints the RecipeDetailDTO.
 func TestRecipesShowJSONPrintsRecipeDetailDTO(t *testing.T) {
-	result := runCommandForTest(t, NewRecipesCommand(recipesCommandNewService()), "", "show", "jobs/job-search", "--json")
+	result := clitest.RunCommand(t, NewRecipesCommand(recipesCommandNewService()), "", "show", "jobs/job-search", "--json")
 
 	var detailDTO intakedtos.RecipeDetailDTO
 	if err := json.Unmarshal([]byte(result.Stdout), &detailDTO); err != nil {
@@ -123,7 +124,7 @@ func TestRecipesShowJSONPrintsRecipeDetailDTO(t *testing.T) {
 
 // T29 (R19, R09, E11): an unknown id exits 3 with the message and prints nothing on stdout.
 func TestRecipesShowUnknownIDExitsNotFound(t *testing.T) {
-	result := runCommandForTest(t, NewRecipesCommand(recipesCommandNewService()), "", "show", "social/unknown")
+	result := clitest.RunCommand(t, NewRecipesCommand(recipesCommandNewService()), "", "show", "social/unknown")
 
 	if result.ExitCode != sharederrors.ExitCodeNotFound {
 		t.Errorf("expected exit 3, got %d", result.ExitCode)
@@ -140,14 +141,14 @@ func TestRecipesShowUnknownIDExitsNotFound(t *testing.T) {
 func TestRecipesShowBadIDExitsInvalidInput(t *testing.T) {
 	longID := strings.Repeat("a", 33) + "/" + strings.Repeat("b", 32)
 	for _, badID := range []string{"../etc", "Social/X", longID, ""} {
-		result := runCommandForTest(t, NewRecipesCommand(recipesCommandNewService()), "", "show", badID)
+		result := clitest.RunCommand(t, NewRecipesCommand(recipesCommandNewService()), "", "show", badID)
 
 		if result.ExitCode != sharederrors.ExitCodeInvalidInput || !strings.Contains(result.Stderr, "recipe id") {
 			t.Errorf("id %q: expected exit 2 for recipe id, got %d and %q", badID, result.ExitCode, result.Stderr)
 		}
 	}
 
-	listResult := runCommandForTest(t, NewRecipesCommand(recipesCommandNewService()), "", "list", "extra")
+	listResult := clitest.RunCommand(t, NewRecipesCommand(recipesCommandNewService()), "", "list", "extra")
 
 	if listResult.ExitCode == sharederrors.ExitCodeSuccess || listResult.Stdout != "" {
 		t.Errorf("list extra must be a usage error with no stdout, got %d and %q", listResult.ExitCode, listResult.Stdout)
@@ -158,7 +159,7 @@ func TestRecipesShowBadIDExitsInvalidInput(t *testing.T) {
 func TestRecipesShowAndListRejectWrongArgumentsAndFlags(t *testing.T) {
 	argumentLists := [][]string{{"show"}, {"show", "a/b", "c/d"}, {"list", "--bogus"}, {"bogus"}}
 	for _, arguments := range argumentLists {
-		result := runCommandForTest(t, NewRecipesCommand(recipesCommandNewService()), "", arguments...)
+		result := clitest.RunCommand(t, NewRecipesCommand(recipesCommandNewService()), "", arguments...)
 
 		if result.ExitCode == sharederrors.ExitCodeSuccess || result.Stdout != "" {
 			t.Errorf("%v: expected a failure with empty stdout, got %d and %q", arguments, result.ExitCode, result.Stdout)
@@ -168,8 +169,8 @@ func TestRecipesShowAndListRejectWrongArgumentsAndFlags(t *testing.T) {
 
 // T43 (E24, E40): no subcommand prints help that lists list and show; list and show need no project.
 func TestRecipesWithoutSubcommandPrintsHelpAndNeedsNoProject(t *testing.T) {
-	helpResult := runCommandForTest(t, NewRecipesCommand(recipesCommandNewService()), "")
-	listResult := runCommandForTest(t, NewRecipesCommand(recipesCommandNewService()), "", "list")
+	helpResult := clitest.RunCommand(t, NewRecipesCommand(recipesCommandNewService()), "")
+	listResult := clitest.RunCommand(t, NewRecipesCommand(recipesCommandNewService()), "", "list")
 
 	if helpResult.ExitCode != sharederrors.ExitCodeSuccess {
 		t.Errorf("expected exit 0, got %d: %s", helpResult.ExitCode, helpResult.Stderr)
@@ -188,7 +189,7 @@ func TestRecipesListFailsWhenTheLibraryCannotBeRead(t *testing.T) {
 	lockRepository := sharedrepositories.NewLockRepository(storage.NewMemoryFileStore())
 	brokenService := intake.NewRecipeService(recipeRepository, lockRepository, testutil.DiscardLogger())
 
-	result := runCommandForTest(t, NewRecipesCommand(brokenService), "", "list")
+	result := clitest.RunCommand(t, NewRecipesCommand(brokenService), "", "list")
 
 	if result.ExitCode != sharederrors.ExitCodeInternalError || result.Stdout != "" {
 		t.Errorf("expected exit 1 and empty stdout, got %d and %q", result.ExitCode, result.Stdout)

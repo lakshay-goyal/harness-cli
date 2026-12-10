@@ -10,7 +10,7 @@ import (
 	"harness_cli/internal/testutil"
 )
 
-// Test helpers copied from the deploy phase tests, because a test can only use helpers of its own package.
+// Test helpers copied from the deploy package tests, because a test can only use helpers of its own package.
 
 // Absolute folders and values of every live probe service fixture (spec S77 §4.7).
 const (

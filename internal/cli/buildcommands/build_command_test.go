@@ -9,6 +9,7 @@ import (
 
 	"harness_cli/internal/apperrors/builderrors"
 	"harness_cli/internal/apperrors/sharederrors"
+	"harness_cli/internal/cli/clitest"
 	"harness_cli/internal/dtos/builddtos"
 	"harness_cli/internal/models/buildmodels"
 	"harness_cli/internal/models/designmodels"
@@ -101,7 +102,7 @@ func buildCommandDecodeOneDTO(t *testing.T, stdout string) builddtos.BuildDTO {
 func TestBuildCommandPrintsTheNodeTable(t *testing.T) {
 	buildService := &buildCommandFakeService{result: buildCommandSuccessResult()}
 
-	result := runCommandForTest(t, NewBuildCommand(buildService), "")
+	result := clitest.RunCommand(t, NewBuildCommand(buildService), "")
 
 	if result.ExitCode != sharederrors.ExitCodeSuccess || result.Stderr != "" {
 		t.Fatalf("expected success, got exit %d and stderr %q", result.ExitCode, result.Stderr)
@@ -131,7 +132,7 @@ func TestBuildCommandPrintsTheNodeTable(t *testing.T) {
 func TestBuildCommandWithJSONPrintsOneDTO(t *testing.T) {
 	buildService := &buildCommandFakeService{result: buildCommandSuccessResult()}
 
-	result := runCommandForTest(t, NewBuildCommand(buildService), "", "--json")
+	result := clitest.RunCommand(t, NewBuildCommand(buildService), "", "--json")
 
 	if result.ExitCode != sharederrors.ExitCodeSuccess || result.Stderr != "" {
 		t.Fatalf("expected success, got exit %d and stderr %q", result.ExitCode, result.Stderr)
@@ -159,7 +160,7 @@ func TestBuildCommandPrintsResultThenReturnsNodeFailure(t *testing.T) {
 		err:    builderrors.NewErrBuildNodeFailed("guard", "mutant duplicate_post is rejected", "guard returned ok"),
 	}
 
-	result := runCommandForTest(t, NewBuildCommand(buildService), "")
+	result := clitest.RunCommand(t, NewBuildCommand(buildService), "")
 
 	if result.ExitCode != sharederrors.ExitCodeCheckFailed {
 		t.Fatalf("expected exit 6, got %d (stderr %q)", result.ExitCode, result.Stderr)
@@ -201,7 +202,7 @@ func TestBuildCommandPrintsAShortSpecHashWhole(t *testing.T) {
 	shortHashResult.Workflow = "x-posts\x1b[2J"
 	buildService := &buildCommandFakeService{result: shortHashResult}
 
-	result := runCommandForTest(t, NewBuildCommand(buildService), "")
+	result := clitest.RunCommand(t, NewBuildCommand(buildService), "")
 
 	if result.ExitCode != sharederrors.ExitCodeSuccess {
 		t.Fatalf("expected success, got exit %d and stderr %q", result.ExitCode, result.Stderr)
@@ -219,7 +220,7 @@ func TestBuildCommandWithJSONPrintsTheDTOThenReturnsTheError(t *testing.T) {
 		err:    builderrors.NewErrBuildNodeFailed("guard", "mutant duplicate_post is rejected", "guard returned ok"),
 	}
 
-	result := runCommandForTest(t, NewBuildCommand(buildService), "", "--json")
+	result := clitest.RunCommand(t, NewBuildCommand(buildService), "", "--json")
 
 	if result.ExitCode != sharederrors.ExitCodeCheckFailed {
 		t.Fatalf("expected exit 6, got %d (stderr %q)", result.ExitCode, result.Stderr)
@@ -252,7 +253,7 @@ func TestBuildCommandPrintsNothingWhenTheBuildStopsBeforeCompile(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			buildService := &buildCommandFakeService{result: buildmodels.BuildResult{}, err: testCase.err}
 
-			result := runCommandForTest(t, NewBuildCommand(buildService), "", testCase.arguments...)
+			result := clitest.RunCommand(t, NewBuildCommand(buildService), "", testCase.arguments...)
 
 			if result.Stdout != "" {
 				t.Errorf("expected nothing on stdout, got %q", result.Stdout)
@@ -283,7 +284,7 @@ func TestBuildCommandRejectsArgumentsAndUnknownFlags(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			buildService := &buildCommandFakeService{result: buildCommandSuccessResult()}
 
-			result := runCommandForTest(t, NewBuildCommand(buildService), "", testCase.arguments...)
+			result := clitest.RunCommand(t, NewBuildCommand(buildService), "", testCase.arguments...)
 
 			if result.ExitCode == sharederrors.ExitCodeSuccess || result.Stdout != "" || buildService.calls != 0 {
 				t.Errorf("expected a failure with no stdout and no Build call, got exit %d, %q, %d calls", result.ExitCode, result.Stdout, buildService.calls)

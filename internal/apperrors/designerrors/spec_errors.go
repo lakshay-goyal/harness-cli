@@ -21,7 +21,7 @@ const decoderLineBreak = "\n  "
 const decoderReasonSeparator = "; "
 
 // controlCharacterReplacement stands in for every control character of a decoder reason.
-// The same value is used by specControlCharacterReplacement in internal/mappers/spec_mapper.go.
+// The same value is used by specControlCharacterReplacement in internal/mappers/designmappers/spec_mapper.go.
 const controlCharacterReplacement = "?"
 
 // ErrSpecNotFound means there is no workflow spec file at the location.
@@ -99,7 +99,7 @@ func (e *ErrSpecMalformed) ErrorCode() string { return "spec_malformed" }
 // printableDecoderReason returns the decoder's message on one line with every control character
 // (Unicode category Cc) replaced by "?". The decoder quotes text from the spec file, so without
 // this a spec could send terminal escape codes to stderr. The "line N" part is kept.
-// The control-character loop is the same as specPrintableText in internal/mappers/spec_mapper.go
+// The control-character loop is the same as specPrintableText in internal/mappers/designmappers/spec_mapper.go
 // (mappers may not import apperrors); change both together.
 func printableDecoderReason(err error) string {
 	if err == nil {

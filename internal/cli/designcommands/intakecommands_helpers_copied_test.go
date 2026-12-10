@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-// Test helpers copied from the intakecommands tests, because a test can only use helpers of its own package.
+// Test helpers copied from the intakecommands package tests, because a test can only use helpers of its own package.
 
 // writeIntakeAnswerFile writes an answer file into a fresh temporary folder and returns its path.
 func writeIntakeAnswerFile(t *testing.T, fileName string, content string) string {

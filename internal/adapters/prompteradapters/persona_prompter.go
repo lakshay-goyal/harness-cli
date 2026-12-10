@@ -18,7 +18,7 @@ const personaAnswerTextSeparator = ", "
 
 // personaTypedSlotNeutralAnswer gives the neutral answer of an intake slot whose free text intake checks for a
 // type: prose would be rejected there, so the persona gives a small valid value instead. The bool is false for
-// every other slot. Keep this list in step with checkSlotValue in services/intake_service_guards.go.
+// every other slot. Keep this list in step with checkSlotValue in services/intake/intake_service_guards.go.
 func personaTypedSlotNeutralAnswer(slot string) (string, bool) {
 	switch slot {
 	case "budget":

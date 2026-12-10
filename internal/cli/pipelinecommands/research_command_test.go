@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"harness_cli/internal/apperrors/sharederrors"
+	"harness_cli/internal/cli/clitest"
 )
 
 // T23 (S69 R24): forge research calls RunResearch, prints the progress lines and passes the exit code through.
@@ -11,7 +12,7 @@ func TestResearchCommandCallsRunResearch(t *testing.T) {
 	t.Run("prints the progress lines", func(t *testing.T) {
 		service := &pipelineCommandFakeService{events: pipelineCommandProgressEvents(t)}
 
-		result := runCommandForTest(t, NewResearchCommand(service), "")
+		result := clitest.RunCommand(t, NewResearchCommand(service), "")
 
 		if result.ExitCode != sharederrors.ExitCodeSuccess {
 			t.Fatalf("expected success, got exit %d and stderr %q", result.ExitCode, result.Stderr)
@@ -27,7 +28,7 @@ func TestResearchCommandCallsRunResearch(t *testing.T) {
 	t.Run("passes the exit code through (E11)", func(t *testing.T) {
 		service := &pipelineCommandFakeService{err: sharederrors.NewErrPhaseOutOfOrder("research", "intake", "pending")}
 
-		result := runCommandForTest(t, NewResearchCommand(service), "")
+		result := clitest.RunCommand(t, NewResearchCommand(service), "")
 
 		if result.ExitCode != sharederrors.ExitCodeGateNotPassed {
 			t.Errorf("expected exit %d, got %d", sharederrors.ExitCodeGateNotPassed, result.ExitCode)
@@ -40,7 +41,7 @@ func TestResearchCommandCallsRunResearch(t *testing.T) {
 	t.Run("an argument is refused without a service call", func(t *testing.T) {
 		service := &pipelineCommandFakeService{}
 
-		result := runCommandForTest(t, NewResearchCommand(service), "", "extra")
+		result := clitest.RunCommand(t, NewResearchCommand(service), "", "extra")
 
 		if result.ExitCode == sharederrors.ExitCodeSuccess || len(service.calledMethods) != 0 {
 			t.Errorf("expected a failure without a service call, got exit %d and calls %v", result.ExitCode, service.calledMethods)
@@ -50,7 +51,7 @@ func TestResearchCommandCallsRunResearch(t *testing.T) {
 	t.Run("a missing answer file is refused without a service call", func(t *testing.T) {
 		service := &pipelineCommandFakeService{}
 
-		result := runCommandForTest(t, NewResearchCommand(service), "", "--answers", "missing.yaml")
+		result := clitest.RunCommand(t, NewResearchCommand(service), "", "--answers", "missing.yaml")
 
 		if result.ExitCode == sharederrors.ExitCodeSuccess || len(service.calledMethods) != 0 {
 			t.Errorf("expected a failure without a service call, got exit %d and calls %v", result.ExitCode, service.calledMethods)

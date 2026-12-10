@@ -16,7 +16,7 @@ import (
 	"harness_cli/internal/testutil"
 )
 
-// Test helpers copied from the design phase tests, because a test can only use helpers of its own package.
+// Test helpers copied from the design package tests, because a test can only use helpers of its own package.
 
 // fakeLintRule is a lint rule that returns fixed findings and remembers every input it was given.
 type fakeLintRule struct {

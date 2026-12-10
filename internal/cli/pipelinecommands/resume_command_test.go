@@ -7,6 +7,7 @@ import (
 	"harness_cli/internal/adapters/prompteradapters"
 	"harness_cli/internal/apperrors/pipelineerrors"
 	"harness_cli/internal/apperrors/sharederrors"
+	"harness_cli/internal/cli/clitest"
 	"harness_cli/internal/models/pipelinemodels"
 	"harness_cli/internal/models/sharedmodels"
 )
@@ -16,7 +17,7 @@ func TestResumeCommandCallsResume(t *testing.T) {
 	t.Run("prints the progress lines", func(t *testing.T) {
 		service := &pipelineCommandFakeService{events: pipelineCommandProgressEvents(t)}
 
-		result := runCommandForTest(t, NewResumeCommand(service), "")
+		result := clitest.RunCommand(t, NewResumeCommand(service), "")
 
 		if result.ExitCode != sharederrors.ExitCodeSuccess {
 			t.Fatalf("expected success, got exit %d and stderr %q", result.ExitCode, result.Stderr)
@@ -33,7 +34,7 @@ func TestResumeCommandCallsResume(t *testing.T) {
 		service := &pipelineCommandFakeService{}
 		answerFile := pipelineCommandWriteAnswerFile(t)
 
-		result := runCommandForTest(t, NewResumeCommand(service), "", "--answers", answerFile)
+		result := clitest.RunCommand(t, NewResumeCommand(service), "", "--answers", answerFile)
 
 		if result.ExitCode != sharederrors.ExitCodeSuccess || len(service.prompters) != 1 {
 			t.Fatalf("expected one successful call, got exit %d and stderr %q", result.ExitCode, result.Stderr)
@@ -46,7 +47,7 @@ func TestResumeCommandCallsResume(t *testing.T) {
 	t.Run("passes the exit code through", func(t *testing.T) {
 		service := &pipelineCommandFakeService{err: pipelineerrors.NewErrPipelinePhaseBlocked("verify", "blocked", "fix budget spent")}
 
-		result := runCommandForTest(t, NewResumeCommand(service), "")
+		result := clitest.RunCommand(t, NewResumeCommand(service), "")
 
 		if result.ExitCode != sharederrors.ExitCodeBlocked {
 			t.Errorf("expected exit %d, got %d", sharederrors.ExitCodeBlocked, result.ExitCode)
@@ -68,7 +69,7 @@ func TestResumeCommandRefusesArgumentsAndUseDefaults(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			service := &pipelineCommandFakeService{events: []eventadapters.Event{pipelineCommandStep(t, 1, sharedmodels.PhaseIntake, pipelinemodels.PipelineStepStatusStarted, 0, 0)}}
 
-			result := runCommandForTest(t, NewResumeCommand(service), "", testCase.arguments...)
+			result := clitest.RunCommand(t, NewResumeCommand(service), "", testCase.arguments...)
 
 			if result.ExitCode == sharederrors.ExitCodeSuccess || len(service.calledMethods) != 0 {
 				t.Errorf("expected a failure without a service call, got exit %d and calls %v", result.ExitCode, service.calledMethods)

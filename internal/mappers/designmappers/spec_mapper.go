@@ -9,7 +9,7 @@ import (
 )
 
 // specControlCharacterReplacement is printed in place of every control character that came from a spec file.
-// The same value is used by specControlCharacterReplacement in internal/apperrors/spec_errors.go.
+// The same value is used by specControlCharacterReplacement in internal/apperrors/designerrors/spec_errors.go.
 const specControlCharacterReplacement = "?"
 
 // ToSpecDTO turns a described spec into what `forge spec show` prints.
@@ -96,7 +96,7 @@ func toPrintableSpecTexts(texts []string) []string {
 
 // specPrintableText replaces every control character (Unicode category Cc) with "?", so text
 // from a spec file cannot move the cursor or change terminal colours when printed.
-// The same loop is in printableDecoderReason in internal/apperrors/spec_errors.go
+// The same loop is in printableDecoderReason in internal/apperrors/designerrors/spec_errors.go
 // (mappers may not import apperrors); change both together.
 func specPrintableText(text string) string {
 	var builder strings.Builder

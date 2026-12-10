@@ -7,6 +7,7 @@ import (
 
 	"harness_cli/internal/apperrors/deployerrors"
 	"harness_cli/internal/apperrors/sharederrors"
+	"harness_cli/internal/cli/clitest"
 	"harness_cli/internal/models/deploymodels"
 )
 
@@ -32,7 +33,7 @@ func TestApprovalCommandsListApproveAndReject(t *testing.T) {
 	t.Run("list", func(t *testing.T) {
 		approvalService := &deployCommandFakeApprovalService{pending: deployCommandPending()}
 
-		result := runCommandForTest(t, NewApprovalsCommand(approvalService), "")
+		result := clitest.RunCommand(t, NewApprovalsCommand(approvalService), "")
 
 		if result.ExitCode != sharederrors.ExitCodeSuccess {
 			t.Fatalf("expected success, got %d (%q)", result.ExitCode, result.Stderr)
@@ -47,7 +48,7 @@ func TestApprovalCommandsListApproveAndReject(t *testing.T) {
 	})
 
 	t.Run("none", func(t *testing.T) {
-		result := runCommandForTest(t, NewApprovalsCommand(&deployCommandFakeApprovalService{pending: []deploymodels.PendingApproval{}}), "")
+		result := clitest.RunCommand(t, NewApprovalsCommand(&deployCommandFakeApprovalService{pending: []deploymodels.PendingApproval{}}), "")
 
 		if result.ExitCode != sharederrors.ExitCodeSuccess || result.Stdout != "No pending approvals.\n" {
 			t.Errorf("expected `No pending approvals.`, got %q", result.Stdout)
@@ -55,7 +56,7 @@ func TestApprovalCommandsListApproveAndReject(t *testing.T) {
 	})
 
 	t.Run("json", func(t *testing.T) {
-		result := runCommandForTest(t, NewApprovalsCommand(&deployCommandFakeApprovalService{pending: deployCommandPending()}), "", "--json")
+		result := clitest.RunCommand(t, NewApprovalsCommand(&deployCommandFakeApprovalService{pending: deployCommandPending()}), "", "--json")
 
 		object := deployCommandRequireOneJSONObject(t, result.Stdout)
 		var rows []map[string]json.RawMessage
@@ -67,7 +68,7 @@ func TestApprovalCommandsListApproveAndReject(t *testing.T) {
 	t.Run("approve", func(t *testing.T) {
 		deployService := &deployCommandFakeDeployService{outcome: deploymodels.RunOutcome{RunID: deployCommandApprovalRunID, Status: deploymodels.RunStatusSucceeded, Trigger: deploymodels.RunTriggerResume}}
 
-		result := runCommandForTest(t, NewApproveCommand(deployService), "", deployCommandApprovalRunID, "--node", "approve")
+		result := clitest.RunCommand(t, NewApproveCommand(deployService), "", deployCommandApprovalRunID, "--node", "approve")
 
 		if result.ExitCode != sharederrors.ExitCodeSuccess || result.Stdout != "Approved "+deployCommandApprovalRunID+"/approve; run succeeded\n" {
 			t.Errorf("expected the approve line, got %d and %q (%q)", result.ExitCode, result.Stdout, result.Stderr)
@@ -82,7 +83,7 @@ func TestApprovalCommandsListApproveAndReject(t *testing.T) {
 		deployService := &deployCommandFakeDeployService{outcome: deploymodels.RunOutcome{RunID: deployCommandApprovalRunID, Status: deploymodels.RunStatusFailed,
 			Trigger: deploymodels.RunTriggerResume, FailedNode: "approve", ErrorCode: "approval_rejected"}}
 
-		result := runCommandForTest(t, NewRejectCommand(deployService), "", deployCommandApprovalRunID, "--reason", "bad tone", "--node", "approve")
+		result := clitest.RunCommand(t, NewRejectCommand(deployService), "", deployCommandApprovalRunID, "--reason", "bad tone", "--node", "approve")
 
 		if result.ExitCode != sharederrors.ExitCodeSuccess || result.Stdout != "Rejected "+deployCommandApprovalRunID+"/approve; run failed (approval_rejected)\n" {
 			t.Errorf("expected the reject line, got %d and %q (%q)", result.ExitCode, result.Stdout, result.Stderr)
@@ -97,7 +98,7 @@ func TestApprovalCommandsListApproveAndReject(t *testing.T) {
 	t.Run("service error keeps its code", func(t *testing.T) {
 		deployService := &deployCommandFakeDeployService{err: deployerrors.NewErrApprovalExpired(deployCommandApprovalRunID, "approve", "2026-12-02T18:00:03Z")}
 
-		result := runCommandForTest(t, NewApproveCommand(deployService), "", deployCommandApprovalRunID, "--node", "approve")
+		result := clitest.RunCommand(t, NewApproveCommand(deployService), "", deployCommandApprovalRunID, "--node", "approve")
 
 		if result.ExitCode != sharederrors.ExitCodeConflict || result.Stdout != "" {
 			t.Errorf("expected exit 4 and no stdout, got %d and %q", result.ExitCode, result.Stdout)
@@ -121,7 +122,7 @@ func TestApprovalCommandsListApproveAndReject(t *testing.T) {
 				command = NewRejectCommand(deployService)
 			}
 
-			result := runCommandForTest(t, command, "", refusedCase.arguments...)
+			result := clitest.RunCommand(t, command, "", refusedCase.arguments...)
 
 			if result.ExitCode != sharederrors.ExitCodeInvalidInput || deployService.totalCalls() != 0 {
 				t.Errorf("expected exit 2 before the service, got %d (%q)", result.ExitCode, result.Stderr)

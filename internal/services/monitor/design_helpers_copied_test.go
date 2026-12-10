@@ -10,7 +10,7 @@ import (
 	"harness_cli/internal/testutil"
 )
 
-// Test helpers copied from the design phase tests, because a test can only use helpers of its own package.
+// Test helpers copied from the design package tests, because a test can only use helpers of its own package.
 
 // specDiagramFakeSpecService is a real SpecService whose SpecHash can be made to fail.
 type specDiagramFakeSpecService struct {

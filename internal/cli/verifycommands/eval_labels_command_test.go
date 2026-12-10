@@ -8,6 +8,7 @@ import (
 	"harness_cli/internal/apperrors/designerrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/apperrors/verifyerrors"
+	"harness_cli/internal/cli/clitest"
 	"harness_cli/internal/models/verifymodels"
 	"harness_cli/internal/testutil"
 )
@@ -63,7 +64,7 @@ func evalLabelsCommandExampleResult() verifymodels.LabelEvalCaseResult {
 func TestEvalLabelsCommandPrintsCountsNodeLinesAndSkips(t *testing.T) {
 	service := &evalLabelsCommandFakeService{result: evalLabelsCommandExampleResult()}
 
-	result := runCommandForTest(t, NewEvalCommand(service), "", "labels")
+	result := clitest.RunCommand(t, NewEvalCommand(service), "", "labels")
 
 	if result.ExitCode != sharederrors.ExitCodeSuccess || result.Stderr != "" {
 		t.Fatalf("expected success, got exit %d and stderr %q", result.ExitCode, result.Stderr)
@@ -83,7 +84,7 @@ func TestEvalLabelsCommandPrintsCountsNodeLinesAndSkips(t *testing.T) {
 func TestEvalLabelsCommandWithoutLabelsPrintsNothingToAdd(t *testing.T) {
 	service := &evalLabelsCommandFakeService{}
 
-	result := runCommandForTest(t, newEvalLabelsCommand(service), "")
+	result := clitest.RunCommand(t, newEvalLabelsCommand(service), "")
 
 	if result.ExitCode != sharederrors.ExitCodeSuccess {
 		t.Fatalf("expected exit 0, got %d (%s)", result.ExitCode, result.Stderr)
@@ -109,7 +110,7 @@ func TestEvalLabelsCommandReturnsServiceErrorsWithTheirExitCode(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			service := &evalLabelsCommandFakeService{result: evalLabelsCommandExampleResult(), err: testCase.err}
 
-			result := runCommandForTest(t, newEvalLabelsCommand(service), "")
+			result := clitest.RunCommand(t, newEvalLabelsCommand(service), "")
 
 			if result.ExitCode != testCase.expectedExitCode {
 				t.Errorf("expected exit %d, got %d", testCase.expectedExitCode, result.ExitCode)
@@ -137,7 +138,7 @@ func TestEvalLabelsCommandRefusesArguments(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			service := &evalLabelsCommandFakeService{result: evalLabelsCommandExampleResult()}
 
-			result := runCommandForTest(t, NewEvalCommand(service), "", testCase.arguments...)
+			result := clitest.RunCommand(t, NewEvalCommand(service), "", testCase.arguments...)
 
 			if result.ExitCode != sharederrors.ExitCodeInvalidInput || service.calls != 0 {
 				t.Errorf("expected exit 2 and no service call, got exit %d and %d calls", result.ExitCode, service.calls)
@@ -153,7 +154,7 @@ func TestEvalLabelsCommandRefusesArguments(t *testing.T) {
 func TestEvalCommandWithoutSubcommandPrintsHelp(t *testing.T) {
 	service := &evalLabelsCommandFakeService{}
 
-	result := runCommandForTest(t, NewEvalCommand(service), "")
+	result := clitest.RunCommand(t, NewEvalCommand(service), "")
 
 	if result.ExitCode != sharederrors.ExitCodeSuccess || service.calls != 0 {
 		t.Errorf("expected exit 0 and no service call, got exit %d and %d calls", result.ExitCode, service.calls)

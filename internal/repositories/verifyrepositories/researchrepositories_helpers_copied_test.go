@@ -8,7 +8,7 @@ import (
 	"harness_cli/internal/testutil"
 )
 
-// Test helpers copied from the researchrepositories phase tests, because a test can only use helpers of its own package.
+// Test helpers copied from the researchrepositories package tests, because a test can only use helpers of its own package.
 
 // writeFailingFileStore is a memory store whose WriteFile always fails.
 type writeFailingFileStore struct{ *storage.MemoryFileStore }

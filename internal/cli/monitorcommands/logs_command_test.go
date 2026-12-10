@@ -9,6 +9,7 @@ import (
 
 	"harness_cli/internal/apperrors/deployerrors"
 	"harness_cli/internal/apperrors/sharederrors"
+	"harness_cli/internal/cli/clitest"
 	"harness_cli/internal/models/deploymodels"
 )
 
@@ -31,7 +32,7 @@ func TestLogsCommandNeedsOneRunIDAndPrintsLog(t *testing.T) {
 	for _, arguments := range [][]string{{}, {deployCommandRunID, "run-20261130T120002-ffffff"}} {
 		runQueryService := &deployCommandFakeRunQueryService{runLog: deployCommandRunLog()}
 
-		result := runCommandForTest(t, NewLogsCommand(runQueryService), "", arguments...)
+		result := clitest.RunCommand(t, NewLogsCommand(runQueryService), "", arguments...)
 
 		if result.ExitCode != sharederrors.ExitCodeInvalidInput || len(runQueryService.loggedRunIDs) != 0 {
 			t.Errorf("%d arguments: expected exit 2 before the service, got %d", len(arguments), result.ExitCode)
@@ -41,7 +42,7 @@ func TestLogsCommandNeedsOneRunIDAndPrintsLog(t *testing.T) {
 	t.Run("text", func(t *testing.T) {
 		runQueryService := &deployCommandFakeRunQueryService{runLog: deployCommandRunLog()}
 
-		result := runCommandForTest(t, NewLogsCommand(runQueryService), "", deployCommandRunID)
+		result := clitest.RunCommand(t, NewLogsCommand(runQueryService), "", deployCommandRunID)
 
 		if result.ExitCode != sharederrors.ExitCodeSuccess {
 			t.Fatalf("expected success, got %d (%q)", result.ExitCode, result.Stderr)
@@ -63,7 +64,7 @@ func TestLogsCommandNeedsOneRunIDAndPrintsLog(t *testing.T) {
 	t.Run("json", func(t *testing.T) {
 		runQueryService := &deployCommandFakeRunQueryService{runLog: deployCommandRunLog()}
 
-		result := runCommandForTest(t, NewLogsCommand(runQueryService), "", deployCommandRunID, "--json")
+		result := clitest.RunCommand(t, NewLogsCommand(runQueryService), "", deployCommandRunID, "--json")
 
 		object := deployCommandRequireOneJSONObject(t, result.Stdout)
 		var spans []struct {
@@ -81,7 +82,7 @@ func TestLogsCommandNeedsOneRunIDAndPrintsLog(t *testing.T) {
 	t.Run("unknown run", func(t *testing.T) {
 		runQueryService := &deployCommandFakeRunQueryService{err: deployerrors.NewErrRunNotFound(deployCommandRunID)}
 
-		result := runCommandForTest(t, NewLogsCommand(runQueryService), "", deployCommandRunID)
+		result := clitest.RunCommand(t, NewLogsCommand(runQueryService), "", deployCommandRunID)
 
 		if result.ExitCode != sharederrors.ExitCodeNotFound || result.Stdout != "" {
 			t.Errorf("expected exit 3 and no stdout, got %d and %q", result.ExitCode, result.Stdout)

@@ -5,7 +5,7 @@ import (
 	"harness_cli/internal/services/shared"
 )
 
-// Test helpers copied from the bench phase tests, because a test can only use helpers of its own package.
+// Test helpers copied from the bench package tests, because a test can only use helpers of its own package.
 
 // ablationCallLog is one ordered list of calls shared by several fakes, so a test can check the call order
 // across services (for example StartPhase → VerifyUntilGreen → AppendAudit).

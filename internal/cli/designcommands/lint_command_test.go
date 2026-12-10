@@ -8,6 +8,7 @@ import (
 
 	"harness_cli/internal/apperrors/designerrors"
 	"harness_cli/internal/apperrors/sharederrors"
+	"harness_cli/internal/cli/clitest"
 	"harness_cli/internal/dtos/designdtos"
 	"harness_cli/internal/mappers/designmappers"
 	"harness_cli/internal/models/designmodels"
@@ -65,8 +66,8 @@ func TestLintCommandPrintsAPassingReportAndExitsZero(t *testing.T) {
 	expectedText := "Lint spec.yaml: PASS · 0 errors · 1 warning · 2 rules\n" +
 		"warning L0-02 nodes[4].in.link: input link of publish binds draft.out.link, which DraftPost does not require; publish may receive no value\n"
 
-	firstResult := runCommandForTest(t, NewLintCommand(lintService), "")
-	secondResult := runCommandForTest(t, NewLintCommand(lintService), "")
+	firstResult := clitest.RunCommand(t, NewLintCommand(lintService), "")
+	secondResult := clitest.RunCommand(t, NewLintCommand(lintService), "")
 
 	if firstResult.ExitCode != sharederrors.ExitCodeSuccess || firstResult.Stderr != "" {
 		t.Fatalf("expected success, got exit %d and stderr %q", firstResult.ExitCode, firstResult.Stderr)
@@ -90,7 +91,7 @@ func TestLintCommandWithErrorFindingsPrintsReportAndExitsSix(t *testing.T) {
 		"error L0-02 nodes[6].in.row: input row of archive binds next_post, but next_post is not upstream of archive (no edge path)\n" +
 		"warning L0-02 nodes[4].in.link: input link of publish binds draft.out.link, which DraftPost does not require; publish may receive no value\n"
 
-	result := runCommandForTest(t, NewLintCommand(lintService), "")
+	result := clitest.RunCommand(t, NewLintCommand(lintService), "")
 
 	if result.ExitCode != sharederrors.ExitCodeCheckFailed {
 		t.Errorf("expected exit 6, got %d", result.ExitCode)
@@ -120,7 +121,7 @@ func TestLintCommandOnTheRealServicePrintsTheUnreachableReportAndExitsSix(t *tes
 		"error L0-02 nodes[6].in.row: input row of archive binds next_post, but next_post is not upstream of archive (no edge path)\n" +
 		"warning L0-02 nodes[4].in.link: input link of publish binds draft.out.link, which DraftPost does not require; publish may receive no value\n"
 
-	result := runCommandForTest(t, NewLintCommand(lintService), "")
+	result := clitest.RunCommand(t, NewLintCommand(lintService), "")
 
 	if result.ExitCode != sharederrors.ExitCodeCheckFailed {
 		t.Errorf("expected exit 6, got %d", result.ExitCode)
@@ -155,7 +156,7 @@ func TestLintCommandJSONOutputMatchesTheReport(t *testing.T) {
 				t.Fatalf("could not encode the expected DTO: %v", err)
 			}
 
-			result := runCommandForTest(t, NewLintCommand(lintService), "", "--json")
+			result := clitest.RunCommand(t, NewLintCommand(lintService), "", "--json")
 
 			if result.ExitCode != testCase.expectedExitCode {
 				t.Errorf("expected exit %d, got %d (stderr %q)", testCase.expectedExitCode, result.ExitCode, result.Stderr)
@@ -183,7 +184,7 @@ func TestLintCommandPassesTheFileFlagToTheService(t *testing.T) {
 	report.SpecPath = "variants/a/spec.yaml"
 	lintService := &fakeSpecLintService{report: report}
 
-	result := runCommandForTest(t, NewLintCommand(lintService), "", "--file", "variants/a/spec.yaml")
+	result := clitest.RunCommand(t, NewLintCommand(lintService), "", "--file", "variants/a/spec.yaml")
 
 	if result.ExitCode != sharederrors.ExitCodeSuccess {
 		t.Fatalf("expected success, got exit %d and stderr %q", result.ExitCode, result.Stderr)
@@ -215,7 +216,7 @@ func TestLintCommandWithoutAReportPrintsOnlyTheError(t *testing.T) {
 			t.Run(testCase.name+" "+strings.Join(arguments, " "), func(t *testing.T) {
 				lintService := &fakeSpecLintService{err: testCase.err}
 
-				result := runCommandForTest(t, NewLintCommand(lintService), "", arguments...)
+				result := clitest.RunCommand(t, NewLintCommand(lintService), "", arguments...)
 
 				if result.ExitCode != testCase.expectedExitCode {
 					t.Errorf("expected exit %d, got %d", testCase.expectedExitCode, result.ExitCode)
@@ -247,7 +248,7 @@ func TestLintCommandRejectsExtraArgumentsAndBadFlags(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			lintService := &fakeSpecLintService{report: lintCommandPassingReport()}
 
-			result := runCommandForTest(t, NewLintCommand(lintService), "", testCase.arguments...)
+			result := clitest.RunCommand(t, NewLintCommand(lintService), "", testCase.arguments...)
 
 			if result.ExitCode == sharederrors.ExitCodeSuccess {
 				t.Errorf("expected a failure exit code, got 0")
@@ -264,7 +265,7 @@ func TestLintCommandRejectsExtraArgumentsAndBadFlags(t *testing.T) {
 	t.Run("empty file flag reaches the service", func(t *testing.T) {
 		lintService := &fakeSpecLintService{err: sharederrors.NewErrInvalidInput("file", "must not be blank")}
 
-		result := runCommandForTest(t, NewLintCommand(lintService), "", "--file", "")
+		result := clitest.RunCommand(t, NewLintCommand(lintService), "", "--file", "")
 
 		if !reflect.DeepEqual(lintService.requestedPaths, []string{""}) {
 			t.Errorf("expected the empty path passed on, got %v", lintService.requestedPaths)

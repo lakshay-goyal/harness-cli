@@ -41,18 +41,18 @@ The shape (names are illustrative; the spec's section 4 gives the real ones):
 
 ```go
 // PickVariant makes the picked design variant the project's spec.
-func (service *designService) PickVariant(ctx context.Context, request requests.PickVariantRequest) (models.DesignOutcome, error) {
+func (service *designService) PickVariant(ctx context.Context, request requests.PickVariantRequest) (designmodels.DesignOutcome, error) {
 	// 1. Check the input and that the design phase may run.
 	if err := request.Validate(); err != nil {
-		return models.DesignOutcome{}, err
+		return designmodels.DesignOutcome{}, err
 	}
 	if err := service.guardDesignCanBePicked(); err != nil {
-		return models.DesignOutcome{}, err
+		return designmodels.DesignOutcome{}, err
 	}
 	// 2. Load the variant the user picked.
 	variant, err := service.variantRepository.FindVariant(request.VariantID)
 	if err != nil {
-		return models.DesignOutcome{}, designerrors.NewErrLoadingVariant(request.VariantID, err)
+		return designmodels.DesignOutcome{}, designerrors.NewErrLoadingVariant(request.VariantID, err)
 	}
 	// 3. Save it as spec.yaml and record the gate.
 	// … one call per step, until the outcome is returned.

@@ -17,7 +17,7 @@ paths:
 - Fake failures with `testutil.FailingFileStore` or a tiny fake in the test file. Don't use mocking libraries.
 - E2E tests go in `tests/e2e/`, start with `//go:build e2e`, and run the real binary in `t.TempDir()`.
 - Never delete, skip or loosen a test to make a check pass. When a test truly needs something missing, call `t.Skip("reason")`.
-- Each command has `internal/cli/<phase>commands/<name>_command_test.go`. It builds the real service on `storage.NewMemoryFileStore()` and runs the command with `runCommandForTest(t, command, standardInput, arguments...)`.
+- Each command has `internal/cli/<phase>commands/<name>_command_test.go`. It builds the real service on `storage.NewMemoryFileStore()` and runs the command with `clitest.RunCommand(t, command, standardInput, arguments...)` from `internal/cli/clitest`.
 - Fakes shared by several test files live in `internal/testutil/<domain>_fakes.go`. `testutil.go` is not edited after wave 0.
 - TypeScript tests run with `node --test` on Node ≥ 22.18, with type stripping, zero npm packages and erasable syntax only.
 - Python tests run with `pytest` on Python ≥ 3.11.

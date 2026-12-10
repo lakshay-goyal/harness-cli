@@ -453,7 +453,7 @@ type updateFakeVerifyService struct {
 }
 
 func (fakeVerify *updateFakeVerifyService) Verify(ctx context.Context, request requests.VerifyRequest) (*verifymodels.VerifyReport, error) {
-	return nil, errors.New("update fake fakeVerify: Verify must not be called")
+	return nil, errors.New("update fake verify: Verify must not be called")
 }
 
 func (fakeVerify *updateFakeVerifyService) RunVerification(ctx context.Context, request requests.VerifyRequest) (verify.VerifyOutcome, error) {
@@ -762,11 +762,11 @@ func (fakeDeploy *updateFakeDeployService) Deploy(ctx context.Context, target st
 }
 
 func (fakeDeploy *updateFakeDeployService) StartRun(ctx context.Context, scheduled bool) (deploymodels.RunOutcome, error) {
-	return deploymodels.RunOutcome{}, errors.New("update fake fakeDeploy: StartRun must not be called")
+	return deploymodels.RunOutcome{}, errors.New("update fake deploy: StartRun must not be called")
 }
 
 func (fakeDeploy *updateFakeDeployService) DecideRun(ctx context.Context, decision deploymodels.ApprovalDecision) (deploymodels.RunOutcome, error) {
-	return deploymodels.RunOutcome{}, errors.New("update fake fakeDeploy: DecideRun must not be called")
+	return deploymodels.RunOutcome{}, errors.New("update fake deploy: DecideRun must not be called")
 }
 
 // updateTestDeployment is a deployment of the local cron target with the given status and spec hash.

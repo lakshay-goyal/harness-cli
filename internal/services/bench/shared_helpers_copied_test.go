@@ -14,7 +14,7 @@ import (
 	"harness_cli/internal/testutil"
 )
 
-// Test helpers copied from the shared phase tests, because a test can only use helpers of its own package.
+// Test helpers copied from the shared package tests, because a test can only use helpers of its own package.
 
 // newTestPhaseService builds a real phase service on top of any FileStore.
 func newTestPhaseService(fileStore storage.FileStore, currentTime func() time.Time) shared.PhaseService {

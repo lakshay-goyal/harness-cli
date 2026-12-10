@@ -1,20 +1,18 @@
 package coreadapters_test
 
-// Test helpers copied from the scriptedadapters tests, because a test can only use helpers of its own package.
-
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 
 	"harness_cli/internal/adapters/coreadapters"
-
-	"bytes"
-	"encoding/json"
-	"strings"
-
 	"harness_cli/internal/adapters/eventadapters"
 )
+
+// Test helpers copied from the scriptedadapters package tests, because a test can only use helpers of its own package.
 
 // assertAborted checks a cancelled run returned stop reason aborted and the context's error.
 func assertAborted(t *testing.T, result coreadapters.AgentRunResult, err error) {

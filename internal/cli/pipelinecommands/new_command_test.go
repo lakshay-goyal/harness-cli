@@ -12,6 +12,7 @@ import (
 	"harness_cli/internal/adapters/prompteradapters"
 	"harness_cli/internal/apperrors/pipelineerrors"
 	"harness_cli/internal/apperrors/sharederrors"
+	"harness_cli/internal/cli/clitest"
 	"harness_cli/internal/cli/sharedcommands"
 	"harness_cli/internal/models/pipelinemodels"
 	"harness_cli/internal/models/sharedmodels"
@@ -146,7 +147,7 @@ func TestNewCommandPrintsProgressLines(t *testing.T) {
 		service := &pipelineCommandFakeService{events: pipelineCommandProgressEvents(t)}
 		answerFile := pipelineCommandWriteAnswerFile(t)
 
-		result := runCommandForTest(t, NewNewCommand(service), "", pipelineCommandGoal, "--answers", answerFile, "--use-defaults")
+		result := clitest.RunCommand(t, NewNewCommand(service), "", pipelineCommandGoal, "--answers", answerFile, "--use-defaults")
 
 		if result.ExitCode != sharederrors.ExitCodeSuccess {
 			t.Fatalf("expected success, got exit %d and stderr %q", result.ExitCode, result.Stderr)
@@ -174,7 +175,7 @@ func TestNewCommandPrintsProgressLines(t *testing.T) {
 			pipelineCommandEvent(t, pipelinemodels.PipelineEventTypeStep, stopped),
 		}}
 
-		result := runCommandForTest(t, NewNewCommand(service), "", pipelineCommandGoal)
+		result := clitest.RunCommand(t, NewNewCommand(service), "", pipelineCommandGoal)
 
 		if !strings.Contains(result.Stdout, "?[2J") {
 			t.Errorf("expected the escape shown as ?[2J, got %q", result.Stdout)
@@ -195,7 +196,7 @@ func TestNewCommandPrintsProgressLines(t *testing.T) {
 			pipelineCommandEvent(t, pipelinemodels.PipelineEventTypeFinished, stoppedAfter),
 		}}
 
-		result := runCommandForTest(t, NewNewCommand(service), "", pipelineCommandGoal)
+		result := clitest.RunCommand(t, NewNewCommand(service), "", pipelineCommandGoal)
 
 		expectedText := "[4/6] build stopped · phase $0.10 · total $1.23 · build_node_failed\n" +
 			"Stopped after research · total $0.82\n"
@@ -214,7 +215,7 @@ func TestNewCommandExitsWithTheStepErrorCode(t *testing.T) {
 		err:    pipelineerrors.NewErrPipelinePaused("design", "variant_picked", pipelineCommandDesignHint),
 	}
 
-	result := runCommandForTest(t, NewNewCommand(service), "", pipelineCommandGoal)
+	result := clitest.RunCommand(t, NewNewCommand(service), "", pipelineCommandGoal)
 
 	if result.ExitCode != sharederrors.ExitCodeGateNotPassed {
 		t.Errorf("expected exit %d, got %d", sharederrors.ExitCodeGateNotPassed, result.ExitCode)
@@ -232,7 +233,7 @@ func TestNewCommandWithMissingAnswersFileCallsNoService(t *testing.T) {
 	service := &pipelineCommandFakeService{}
 	missingPath := filepath.Join(t.TempDir(), "missing.yaml")
 
-	result := runCommandForTest(t, NewNewCommand(service), "", pipelineCommandGoal, "--answers", missingPath)
+	result := clitest.RunCommand(t, NewNewCommand(service), "", pipelineCommandGoal, "--answers", missingPath)
 
 	if result.ExitCode != sharederrors.ExitCodeNotFound {
 		t.Errorf("expected exit %d (answer file not found), got %d with stderr %q", sharederrors.ExitCodeNotFound, result.ExitCode, result.Stderr)
@@ -259,7 +260,7 @@ func TestNewCommandRefusesBadArgumentsAndAnswerPaths(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			service := &pipelineCommandFakeService{}
 
-			result := runCommandForTest(t, NewNewCommand(service), "", testCase.arguments...)
+			result := clitest.RunCommand(t, NewNewCommand(service), "", testCase.arguments...)
 
 			if result.ExitCode == sharederrors.ExitCodeSuccess || len(service.calledMethods) != 0 {
 				t.Errorf("expected a failure without a service call, got exit %d and calls %v", result.ExitCode, service.calledMethods)

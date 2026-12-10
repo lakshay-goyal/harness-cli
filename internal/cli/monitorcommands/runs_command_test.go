@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"harness_cli/internal/apperrors/sharederrors"
+	"harness_cli/internal/cli/clitest"
 	"harness_cli/internal/models/deploymodels"
 )
 
@@ -28,7 +29,7 @@ func TestRunsCommandListsRunsAndStartsOne(t *testing.T) {
 	t.Run("list text", func(t *testing.T) {
 		runQueryService := &deployCommandFakeRunQueryService{runs: deployCommandRuns()}
 
-		result := runCommandForTest(t, newRunsCommand(runQueryService, &deployCommandFakeDeployService{}), "")
+		result := clitest.RunCommand(t, newRunsCommand(runQueryService, &deployCommandFakeDeployService{}), "")
 
 		if result.ExitCode != sharederrors.ExitCodeSuccess {
 			t.Fatalf("expected success, got %d (%q)", result.ExitCode, result.Stderr)
@@ -45,7 +46,7 @@ func TestRunsCommandListsRunsAndStartsOne(t *testing.T) {
 	t.Run("limit", func(t *testing.T) {
 		runQueryService := &deployCommandFakeRunQueryService{runs: deployCommandRuns()}
 
-		result := runCommandForTest(t, newRunsCommand(runQueryService, &deployCommandFakeDeployService{}), "", "--limit", "5")
+		result := clitest.RunCommand(t, newRunsCommand(runQueryService, &deployCommandFakeDeployService{}), "", "--limit", "5")
 
 		if result.ExitCode != sharederrors.ExitCodeSuccess || !reflect.DeepEqual(runQueryService.limits, []int{5}) {
 			t.Errorf("expected --limit 5 passed on, got %v (%d)", runQueryService.limits, result.ExitCode)
@@ -55,7 +56,7 @@ func TestRunsCommandListsRunsAndStartsOne(t *testing.T) {
 	t.Run("json", func(t *testing.T) {
 		runQueryService := &deployCommandFakeRunQueryService{runs: deployCommandRuns()}
 
-		result := runCommandForTest(t, newRunsCommand(runQueryService, &deployCommandFakeDeployService{}), "", "--json")
+		result := clitest.RunCommand(t, newRunsCommand(runQueryService, &deployCommandFakeDeployService{}), "", "--json")
 
 		object := deployCommandRequireOneJSONObject(t, result.Stdout)
 		if _, found := object["runs"]; !found || result.ExitCode != sharederrors.ExitCodeSuccess {
@@ -66,7 +67,7 @@ func TestRunsCommandListsRunsAndStartsOne(t *testing.T) {
 	t.Run("no runs", func(t *testing.T) {
 		runQueryService := &deployCommandFakeRunQueryService{runs: []deploymodels.RunIndexEntry{}}
 
-		result := runCommandForTest(t, newRunsCommand(runQueryService, &deployCommandFakeDeployService{}), "")
+		result := clitest.RunCommand(t, newRunsCommand(runQueryService, &deployCommandFakeDeployService{}), "")
 
 		if result.ExitCode != sharederrors.ExitCodeSuccess || result.Stdout != "No runs yet.\n" {
 			t.Errorf("expected `No runs yet.`, got %q", result.Stdout)
@@ -76,7 +77,7 @@ func TestRunsCommandListsRunsAndStartsOne(t *testing.T) {
 	t.Run("start scheduled, not a fire time", func(t *testing.T) {
 		deployService := &deployCommandFakeDeployService{outcome: deploymodels.RunOutcome{}}
 
-		result := runCommandForTest(t, newRunsCommand(&deployCommandFakeRunQueryService{}, deployService), "", "start", "--scheduled")
+		result := clitest.RunCommand(t, newRunsCommand(&deployCommandFakeRunQueryService{}, deployService), "", "start", "--scheduled")
 
 		if result.ExitCode != sharederrors.ExitCodeSuccess || result.Stdout != "not a fire time\n" {
 			t.Errorf("expected `not a fire time`, got %d and %q", result.ExitCode, result.Stdout)
@@ -102,7 +103,7 @@ func TestRunsCommandListsRunsAndStartsOne(t *testing.T) {
 		t.Run("start: "+startCase.name, func(t *testing.T) {
 			deployService := &deployCommandFakeDeployService{outcome: startCase.outcome}
 
-			result := runCommandForTest(t, newRunsCommand(&deployCommandFakeRunQueryService{}, deployService), "", "start")
+			result := clitest.RunCommand(t, newRunsCommand(&deployCommandFakeRunQueryService{}, deployService), "", "start")
 
 			if result.ExitCode != sharederrors.ExitCodeSuccess || result.Stdout != startCase.expectedLine+"\n" {
 				t.Errorf("expected %q, got %d and %q", startCase.expectedLine, result.ExitCode, result.Stdout)
@@ -126,7 +127,7 @@ func TestRunsCommandListsRunsAndStartsOne(t *testing.T) {
 			runQueryService := &deployCommandFakeRunQueryService{runs: deployCommandRuns()}
 			deployService := &deployCommandFakeDeployService{}
 
-			result := runCommandForTest(t, newRunsCommand(runQueryService, deployService), "", refusedCase.arguments...)
+			result := clitest.RunCommand(t, newRunsCommand(runQueryService, deployService), "", refusedCase.arguments...)
 
 			if result.ExitCode != sharederrors.ExitCodeInvalidInput || len(runQueryService.limits) != 0 || deployService.totalCalls() != 0 {
 				t.Errorf("expected exit 2 before any service call, got %d (%q)", result.ExitCode, result.Stderr)

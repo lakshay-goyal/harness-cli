@@ -33,7 +33,7 @@ type EdgeCompatibility struct {
 
 // ParseOutputBinding splits "draft.out.text" into ("draft", ["text"]); ok is false for any other shape.
 func ParseOutputBinding(binding string) (producer string, path []string, ok bool) {
-	// The shape check is S05's bindingPattern, so L0, L2 and `spec validate` never disagree.
+	// The shape check is S05's design.BindingPattern, so L0, L2 and `spec validate` never disagree.
 	if !design.BindingPattern.MatchString(binding) {
 		return "", nil, false
 	}

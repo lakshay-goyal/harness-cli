@@ -51,7 +51,7 @@ const (
 	maxLiveProbeProblems       = 10
 )
 
-// The field patterns of a report line (§4.6). A node id uses the spec's own nodeIDPattern (spec_service_guards.go).
+// The field patterns of a report line (§4.6). A node id uses the spec's own design.NodeIDPattern (design/spec_service_guards.go).
 var (
 	liveProbeSpecHashPattern  = regexp.MustCompile(`^[0-9a-f]{64}$`)
 	liveProbeVersionPattern   = regexp.MustCompile(`^spec-[0-9a-f]{12}$`)
@@ -179,7 +179,7 @@ func (service *liveProbeService) checkConnectorsFile() error {
 
 // checkSecretNames refuses when a required secret is unset or blank, naming the missing ones sorted, once each.
 // A value is read only to test that it is not blank; it is never kept, logged or printed (R14, D08).
-// containsUpdateText (update_service.go) is a plain "does this list hold this text" helper; the probe reuses it.
+// shared.ContainsUpdateText (shared/string_helpers.go) is a plain "does this list hold this text" helper; the probe reuses it.
 func (service *liveProbeService) checkSecretNames(secretNames []string) error {
 	missingNames := []string{}
 	for _, name := range secretNames {

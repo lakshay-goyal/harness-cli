@@ -15,7 +15,7 @@ import (
 	"harness_cli/internal/testutil"
 )
 
-// Test helpers copied from the shared phase tests, because a test can only use helpers of its own package.
+// Test helpers copied from the shared package tests, because a test can only use helpers of its own package.
 
 // requireNoError stops the test when a setup or action step failed.
 func requireNoError(t *testing.T, err error, action string) {
@@ -162,7 +162,8 @@ func toolCallForTest(phase string, profileName string, toolName string, inputJSO
 	return request
 }
 
-// gateDecisionCase is one row of a decision table.
+// gateDecisionCase is one row of a decision table. It is adapted from the shared tests: the fields
+// expectedAllow and expectedCapture are left out because the verify tests never set them.
 type gateDecisionCase struct {
 	name           string
 	profileService shared.ProfileService

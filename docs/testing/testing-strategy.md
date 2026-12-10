@@ -53,7 +53,7 @@ switches:
 
 | Golden files of | Tests | Regenerate with |
 |---|---|---|
-| the generated TypeScript project and the node tests | `typescript_target_golden_test.go`, `test_generation_service_golden_test.go` | `go test ./internal/services/... -run Golden -update` |
+| the generated TypeScript project and the node tests | `typescript_target_golden_test.go`, `test_generation_service_golden_test.go` | `go test ./internal/services/build/ -run Golden -update` |
 | the HTML report page and the Mermaid diagram | `report_render_service_test.go`, `report_render_service_diagram_test.go`, `mermaid_renderer_test.go` | `FORGE_UPDATE_GOLDEN=1 go test ./internal/services/... -run Golden` |
 
 Running only one of the two commands leaves the other goldens unchanged.
@@ -92,6 +92,7 @@ that AGENTS.md or `.claude/rules/simple-code.md` already states, so review does 
 | Functions stay short and shallow | `funlen` (60 lines / 40 statements), `gocyclo` (10), `gocognit` (15), `nestif` (4), `maintidx` |
 | Standard library, Cobra and yaml.v3 only; yaml.v3 in repositories only (ADR 0002/0003) | `depguard` |
 | One kind of code, one home: no logging in repositories, plain models/DTOs, pure cron/mappers/requests/validators, commands never touch repositories or storage, Cobra only in `cli` | `depguard` layer rules |
+| Service phases import only earlier phases (`shared → intake → … → execution`); models import only models, DTOs only DTOs | `depguard` (`services-<phase>-imports-only-earlier-phases`, `models-are-plain-data`, `dtos-are-plain-data`) |
 | No `panic`, no `os.Exit` outside `main`, no `fmt.Errorf` outside `apperrors`, no `init()` | `forbidigo`, `gochecknoinits` |
 | Doc comment on every exported thing | `revive` (`exported`) |
 | One `slog` style: key/value pairs, snake_case keys | `sloglint` |

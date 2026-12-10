@@ -58,18 +58,18 @@ cycles, a helper that an earlier phase needs must live in that earlier phase (or
 `make lint` checks the order (depguard rules `services-<phase>-imports-only-earlier-phases`).
 
 A test can use only the helpers of its own package. Where two phases' tests need the same fake, each phase keeps its
-own copy in `<source phase>_helpers_copied_test.go`.
+own copy in `<source package>_helpers_copied_test.go`.
 
 ## The flow of `forge init demo`
 
 1. `main.go` calls `cli.Execute(os.Args[1:])`.
 2. `Execute` loads `config`, builds the services with `app.NewApp` (the factory), passes each command the service interfaces it calls, and runs Cobra.
 3. `init_command.go` builds `requests.InitProjectRequest{Name: "demo"}` and calls `Validate()`.
-4. It then calls `projectService.InitProject(request)` (the service given to `newInitCommand`).
-5. The service runs `guardProjectDoesNotExist()`, builds the model with `mappers.ToNewProjectState`,
+4. It then calls `projectService.InitProject(request)` (the service given to `NewInitCommand`).
+5. The service runs `guardProjectDoesNotExist()`, builds the model with `sharedmappers.ToNewProjectState`,
    and saves it through `ProjectRepository`.
 6. The repository turns the model into JSON and calls `FileStore.WriteFile("state.json", …)`.
-7. On success, the command maps the model to `dtos.ProjectStatusDTO` and prints it.
+7. On success, the command maps the model to `shareddtos.ProjectStatusDTO` and prints it.
 8. On failure, the typed error goes back up to `Execute`. `Execute` prints it once and exits with `err.ExitCode()`.
 
 ## Dependency injection, by hand
@@ -81,7 +81,7 @@ projectRepository := sharedrepositories.NewProjectRepository(fileStore)
 projectService    := shared.NewProjectService(projectRepository, appLogger, time.Now)
 ```
 
-Services receive **interfaces** (`repositories.ProjectRepository`), never concrete structs. Tests
+Services receive **interfaces** (`sharedrepositories.ProjectRepository`), never concrete structs. Tests
 can therefore pass an in-memory store and a fixed clock: see `internal/services/shared/project_service_test.go`.
 
 ## Adding a new domain (for example `intent`)
@@ -93,9 +93,9 @@ Use the `new-service` skill. It creates these files, in this order:
 3. `internal/repositories/intakerepositories/intent_repository.go` (+ test)
 4. `internal/requests/<action>_intent_request.go` (+ test)
 5. `internal/services/intake/intent_service.go` + `intent_service_guards.go` (+ test)
-6. `internal/dtos/intent_<view>_dto.go`, `internal/mappers/intakemappers/intent_mapper.go` (+ test)
-7. `internal/cli/<action>_command.go`: the constructor takes the service interfaces it calls
-8. command test `internal/cli/<phase>commands/<name>_command_test.go`, run with `runCommandForTest`
+6. `internal/dtos/intakedtos/intent_<view>_dto.go`, `internal/mappers/intakemappers/intent_mapper.go` (+ test)
+7. `internal/cli/<phase>commands/<action>_command.go`: the constructor takes the service interfaces it calls
+8. command test `internal/cli/<phase>commands/<name>_command_test.go`, run with `clitest.RunCommand`
 9. wiring in `internal/app/app.go` and `root_command.go`, done by the wire-wave spec of that wave (ADR 0006), which also adds the e2e test in `tests/e2e/`
 10. `docs/features/<NNN>-<slug>/README.md`
 

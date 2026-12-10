@@ -13,7 +13,7 @@ import (
 	"harness_cli/internal/models/sharedmodels"
 )
 
-// Test helpers copied from the research phase tests, because a test can only use helpers of its own package.
+// Test helpers copied from the research package tests, because a test can only use helpers of its own package.
 
 // Values the gap tests share (spec S37 §5: fakes live in the test files).
 const (

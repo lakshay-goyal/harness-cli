@@ -257,7 +257,7 @@ func TestGuardNodeVersionAcceptsAndRejectsVersions(t *testing.T) {
 	}
 }
 
-// compileExpectVersionResult checks one guardNodeVersion result: ok, too old or unreadable (exit 9 for both).
+// compileExpectVersionResult checks one GuardNodeVersion result: ok, too old or unreadable (exit 9 for both).
 func compileExpectVersionResult(t *testing.T, err error, versionText string, expectedResult string) {
 	t.Helper()
 

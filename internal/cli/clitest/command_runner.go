@@ -1,4 +1,8 @@
-package buildcommands
+// Package clitest holds the helper every command test uses to run one command and capture what it printed.
+//
+// Only tests import it. It lives in its own package because a test can only use helpers of its own package,
+// and every <phase>commands package needs this one.
+package clitest
 
 import (
 	"bytes"
@@ -11,20 +15,18 @@ import (
 	"harness_cli/internal/cli/sharedcommands"
 )
 
-// Test helpers copied from the sharedcommands tests, because a test can only use helpers of its own package.
-
-// commandTestResult is what one command run printed and returned.
-type commandTestResult struct {
+// CommandResult is what one command run printed and returned.
+type CommandResult struct {
 	Stdout   string
 	Stderr   string
 	ExitCode int
 }
 
-// runCommandForTest runs one freshly built command. Build a new command for every run: Cobra keeps flag values.
+// RunCommand runs one freshly built command. Build a new command for every run: Cobra keeps flag values.
 //
 // With no arguments it passes an empty list, because Cobra reads os.Args[1:] (the test binary's
 // -test.* flags) when its argument list is nil.
-func runCommandForTest(t *testing.T, command *cobra.Command, standardInput string, arguments ...string) commandTestResult {
+func RunCommand(t *testing.T, command *cobra.Command, standardInput string, arguments ...string) CommandResult {
 	t.Helper()
 
 	if arguments == nil {
@@ -42,5 +44,5 @@ func runCommandForTest(t *testing.T, command *cobra.Command, standardInput strin
 	if err := command.Execute(); err != nil {
 		exitCode = sharedcommands.PrintErrorAndGetExitCode(&errorOutput, err)
 	}
-	return commandTestResult{Stdout: standardOutput.String(), Stderr: errorOutput.String(), ExitCode: exitCode}
+	return CommandResult{Stdout: standardOutput.String(), Stderr: errorOutput.String(), ExitCode: exitCode}
 }

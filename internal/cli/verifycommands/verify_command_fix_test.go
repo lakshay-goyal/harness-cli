@@ -11,6 +11,7 @@ import (
 
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/apperrors/verifyerrors"
+	"harness_cli/internal/cli/clitest"
 	"harness_cli/internal/dtos/verifydtos"
 	"harness_cli/internal/mappers/verifymappers"
 	"harness_cli/internal/models/verifymodels"
@@ -79,7 +80,7 @@ func verifyFixCommandBlockedOutcome(stopReason string, triesUsed int, tokensUsed
 func verifyFixCommandS54Text(t *testing.T, verifyOutcome verify.VerifyOutcome, arguments ...string) string {
 	t.Helper()
 	verifyService := &verifyCommandFakeService{outcome: verifyOutcome}
-	return runCommandForTest(t, newVerifyCommand(verifyService), "", arguments...).Stdout
+	return clitest.RunCommand(t, newVerifyCommand(verifyService), "", arguments...).Stdout
 }
 
 // verifyFixCommandExecute runs a fresh command and returns its stdout and the raw error, so a test can read the
@@ -134,7 +135,7 @@ func TestVerifyCommandWithFixBudgetPrintsTheFixLine(t *testing.T) {
 				verifyService := &verifyCommandFakeService{outcome: verifyCommandOutcome(true)}
 				fixLoopService := &verifyFixCommandFakeFixLoopService{outcome: verifyFixCommandRepairedOutcome(0, 0)}
 
-				result := runCommandForTest(t, NewVerifyCommandWithFixLoop(verifyService, fixLoopService), "", flagCase.arguments...)
+				result := clitest.RunCommand(t, NewVerifyCommandWithFixLoop(verifyService, fixLoopService), "", flagCase.arguments...)
 
 				if result.ExitCode != sharederrors.ExitCodeSuccess {
 					t.Fatalf("expected success, got exit %d and %q", result.ExitCode, result.Stderr)
@@ -154,7 +155,7 @@ func TestVerifyCommandWithFixBudgetPrintsTheFixLine(t *testing.T) {
 		command := NewVerifyCommandWithFixLoop(&verifyCommandFakeService{}, fixLoopService)
 		command.SetContext(context.WithValue(context.Background(), verifyCommandContextKey{}, "from the test"))
 
-		runCommandForTest(t, command, "")
+		clitest.RunCommand(t, command, "")
 
 		if len(fixLoopService.receivedMarks) != 1 || fixLoopService.receivedMarks[0] != "from the test" {
 			t.Errorf("expected the command context passed to the fix loop, got %v", fixLoopService.receivedMarks)
@@ -165,7 +166,7 @@ func TestVerifyCommandWithFixBudgetPrintsTheFixLine(t *testing.T) {
 		outcome := verifyFixCommandRepairedOutcome(1, 5321)
 		fixLoopService := &verifyFixCommandFakeFixLoopService{outcome: outcome}
 
-		result := runCommandForTest(t, NewVerifyCommandWithFixLoop(&verifyCommandFakeService{}, fixLoopService), "", "--fix-budget", "2")
+		result := clitest.RunCommand(t, NewVerifyCommandWithFixLoop(&verifyCommandFakeService{}, fixLoopService), "", "--fix-budget", "2")
 
 		expectedStdout := verifyFixCommandS54Text(t, outcome.Verify) + "fix loop: 1 of 3 tries used, 5321 of 200000 tokens\n"
 		if result.ExitCode != sharederrors.ExitCodeSuccess || result.Stdout != expectedStdout {
@@ -177,7 +178,7 @@ func TestVerifyCommandWithFixBudgetPrintsTheFixLine(t *testing.T) {
 		outcome := verifyFixCommandRepairedOutcome(0, 0)
 		fixLoopService := &verifyFixCommandFakeFixLoopService{outcome: outcome}
 
-		result := runCommandForTest(t, NewVerifyCommandWithFixLoop(&verifyCommandFakeService{}, fixLoopService), "")
+		result := clitest.RunCommand(t, NewVerifyCommandWithFixLoop(&verifyCommandFakeService{}, fixLoopService), "")
 
 		if result.Stdout != verifyFixCommandS54Text(t, outcome.Verify) || strings.Contains(result.Stdout, "fix loop:") {
 			t.Errorf("expected S54's text only, got\n%s", result.Stdout)
@@ -191,7 +192,7 @@ func TestVerifyCommandRejectsAnOutOfRangeFixBudget(t *testing.T) {
 		t.Run(badValue, func(t *testing.T) {
 			fixLoopService := &verifyFixCommandFakeFixLoopService{outcome: verifyFixCommandRepairedOutcome(0, 0)}
 
-			result := runCommandForTest(t, NewVerifyCommandWithFixLoop(&verifyCommandFakeService{}, fixLoopService), "", "--fix-budget", badValue)
+			result := clitest.RunCommand(t, NewVerifyCommandWithFixLoop(&verifyCommandFakeService{}, fixLoopService), "", "--fix-budget", badValue)
 			stdout, err := verifyFixCommandExecute(t, &verifyCommandFakeService{}, fixLoopService, "--fix-budget", badValue)
 
 			if result.ExitCode != sharederrors.ExitCodeInvalidInput {
@@ -252,7 +253,7 @@ func TestVerifyCommandPrintsTheBlockedReportPathAndExitsSeven(t *testing.T) {
 		outcome, loopError := verifyFixCommandBlockedOutcome(verifymodels.BlockedStopTriesExhausted, 3, 16540)
 		fixLoopService := &verifyFixCommandFakeFixLoopService{outcome: outcome, err: loopError}
 
-		result := runCommandForTest(t, NewVerifyCommandWithFixLoop(&verifyCommandFakeService{}, fixLoopService), "")
+		result := clitest.RunCommand(t, NewVerifyCommandWithFixLoop(&verifyCommandFakeService{}, fixLoopService), "")
 
 		if result.ExitCode != sharederrors.ExitCodeBlocked {
 			t.Fatalf("expected exit 7, got %d and %q", result.ExitCode, result.Stderr)
@@ -272,7 +273,7 @@ func TestVerifyCommandPrintsTheBlockedReportPathAndExitsSeven(t *testing.T) {
 		outcome, loopError := verifyFixCommandBlockedOutcome(verifymodels.BlockedStopNotFixable, 0, 0)
 		fixLoopService := &verifyFixCommandFakeFixLoopService{outcome: outcome, err: loopError}
 
-		result := runCommandForTest(t, NewVerifyCommandWithFixLoop(&verifyCommandFakeService{}, fixLoopService), "")
+		result := clitest.RunCommand(t, NewVerifyCommandWithFixLoop(&verifyCommandFakeService{}, fixLoopService), "")
 
 		expectedStdout := verifyFixCommandS54Text(t, outcome.Verify) + "blocked report: " + verifyFixCommandBlockedPath + "\n"
 		if result.ExitCode != sharederrors.ExitCodeBlocked || result.Stdout != expectedStdout {
@@ -284,7 +285,7 @@ func TestVerifyCommandPrintsTheBlockedReportPathAndExitsSeven(t *testing.T) {
 		loopError := verifyerrors.NewErrVerifyInputMissing("intent.yaml")
 		fixLoopService := &verifyFixCommandFakeFixLoopService{err: loopError}
 
-		result := runCommandForTest(t, NewVerifyCommandWithFixLoop(&verifyCommandFakeService{}, fixLoopService), "")
+		result := clitest.RunCommand(t, NewVerifyCommandWithFixLoop(&verifyCommandFakeService{}, fixLoopService), "")
 
 		if result.Stdout != "" {
 			t.Errorf("expected nothing on stdout, got %q", result.Stdout)
@@ -301,7 +302,7 @@ func TestVerifyCommandWithoutFixLoopKeepsS54BehaviourAndRejectsFixBudget(t *test
 	t.Run("no flag", func(t *testing.T) {
 		verifyService := &verifyCommandFakeService{outcome: verifyCommandOutcome(true)}
 
-		result := runCommandForTest(t, newVerifyCommand(verifyService), "", "--layer", "L1")
+		result := clitest.RunCommand(t, newVerifyCommand(verifyService), "", "--layer", "L1")
 
 		if result.ExitCode != sharederrors.ExitCodeSuccess {
 			t.Fatalf("expected success, got exit %d and %q", result.ExitCode, result.Stderr)
@@ -317,7 +318,7 @@ func TestVerifyCommandWithoutFixLoopKeepsS54BehaviourAndRejectsFixBudget(t *test
 	t.Run("fix budget 0", func(t *testing.T) {
 		verifyService := &verifyCommandFakeService{outcome: verifyCommandOutcome(true)}
 
-		result := runCommandForTest(t, newVerifyCommand(verifyService), "", "--fix-budget", "0")
+		result := clitest.RunCommand(t, newVerifyCommand(verifyService), "", "--fix-budget", "0")
 
 		if result.ExitCode != sharederrors.ExitCodeSuccess || len(verifyService.receivedRequests) != 1 {
 			t.Errorf("expected --fix-budget 0 to run plain verify, got exit %d (%q) and %d calls", result.ExitCode, result.Stderr, len(verifyService.receivedRequests))
@@ -327,7 +328,7 @@ func TestVerifyCommandWithoutFixLoopKeepsS54BehaviourAndRejectsFixBudget(t *test
 	t.Run("fix budget 2", func(t *testing.T) {
 		verifyService := &verifyCommandFakeService{outcome: verifyCommandOutcome(true)}
 
-		result := runCommandForTest(t, newVerifyCommand(verifyService), "", "--fix-budget", "2")
+		result := clitest.RunCommand(t, newVerifyCommand(verifyService), "", "--fix-budget", "2")
 		_, err := verifyFixCommandExecute(t, verifyService, nil, "--fix-budget", "2")
 
 		if result.ExitCode != sharederrors.ExitCodeInvalidInput {
@@ -361,7 +362,7 @@ func TestVerifyCommandWithFixLoopPrintsOnlyJSONOnStdout(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			fixLoopService := &verifyFixCommandFakeFixLoopService{outcome: testCase.outcome, err: testCase.err}
 
-			result := runCommandForTest(t, NewVerifyCommandWithFixLoop(&verifyCommandFakeService{}, fixLoopService), "", "--json", "--fix-budget", "3")
+			result := clitest.RunCommand(t, NewVerifyCommandWithFixLoop(&verifyCommandFakeService{}, fixLoopService), "", "--json", "--fix-budget", "3")
 
 			if result.ExitCode != testCase.expectedExitCode {
 				t.Fatalf("expected exit %d, got %d and %q", testCase.expectedExitCode, result.ExitCode, result.Stderr)

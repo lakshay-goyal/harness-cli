@@ -8,7 +8,7 @@ import (
 	"harness_cli/internal/apperrors/sharederrors"
 )
 
-// Test helpers copied from the shared phase tests, because a test can only use helpers of its own package.
+// Test helpers copied from the shared package tests, because a test can only use helpers of its own package.
 
 // requireNoError stops the test when a setup or action step failed.
 func requireNoError(t *testing.T, err error, action string) {

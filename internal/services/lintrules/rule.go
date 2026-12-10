@@ -2,7 +2,7 @@
 //
 // Each rule lives in its own file as one unexported struct plus one New…Rule() constructor.
 // A rule only reads its LintInput and returns findings: no I/O, no logging and no panics.
-// The lint service (internal/services/spec_lint_service.go) runs the rules it is given.
+// The lint service (internal/services/design/spec_lint_service.go) runs the rules it is given.
 package lintrules
 
 import (

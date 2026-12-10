@@ -12,6 +12,7 @@ import (
 	"harness_cli/internal/adapters/prompteradapters"
 	"harness_cli/internal/apperrors/researcherrors"
 	"harness_cli/internal/apperrors/sharederrors"
+	"harness_cli/internal/cli/clitest"
 	"harness_cli/internal/cli/sharedcommands"
 	"harness_cli/internal/dtos/researchdtos"
 	"harness_cli/internal/mappers/researchmappers"
@@ -145,7 +146,7 @@ func writeGapsAnswerFile(t *testing.T, fileName string, content string) string {
 func TestGapsCommandPrintsReferenceAndGaps(t *testing.T) {
 	gapService := &gapsCommandFakeService{analysis: gapsCommandTestAnalysis()}
 
-	result := runCommandForTest(t, NewGapsCommand(gapService), "")
+	result := clitest.RunCommand(t, NewGapsCommand(gapService), "")
 
 	if result.ExitCode != sharederrors.ExitCodeSuccess {
 		t.Fatalf("expected success, got exit %d and stderr %q", result.ExitCode, result.Stderr)
@@ -178,7 +179,7 @@ func TestGapsCommandEndsWithResearchPassedOnlyWhenNothingIsPending(t *testing.T)
 			analysis.ResearchPassed = testCase.researchPassed
 			gapService := &gapsCommandFakeService{analysis: analysis}
 
-			result := runCommandForTest(t, NewGapsCommand(gapService), "")
+			result := clitest.RunCommand(t, NewGapsCommand(gapService), "")
 
 			if result.ExitCode != sharederrors.ExitCodeSuccess {
 				t.Fatalf("expected success, got exit %d and stderr %q", result.ExitCode, result.Stderr)
@@ -200,7 +201,7 @@ func TestGapsCommandLinesUpPracticeUnderRequestForLongValues(t *testing.T) {
 	analysis.Gaps.Gaps[2].ID = "G10"
 	gapService := &gapsCommandFakeService{analysis: analysis}
 
-	result := runCommandForTest(t, NewGapsCommand(gapService), "")
+	result := clitest.RunCommand(t, NewGapsCommand(gapService), "")
 
 	if result.ExitCode != sharederrors.ExitCodeSuccess {
 		t.Fatalf("expected success, got exit %d and stderr %q", result.ExitCode, result.Stderr)
@@ -231,7 +232,7 @@ func TestGapsCommandWithJSONPrintsTheDTO(t *testing.T) {
 	analysis.Analyzed = true
 	gapService := &gapsCommandFakeService{analysis: analysis}
 
-	result := runCommandForTest(t, NewGapsCommand(gapService), "", "--json")
+	result := clitest.RunCommand(t, NewGapsCommand(gapService), "", "--json")
 
 	if result.ExitCode != sharederrors.ExitCodeSuccess {
 		t.Fatalf("expected success, got exit %d and stderr %q", result.ExitCode, result.Stderr)
@@ -271,7 +272,7 @@ func TestGapsCommandPassesRefreshToTheService(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			gapService := &gapsCommandFakeService{analysis: gapsCommandTestAnalysis()}
 
-			result := runCommandForTest(t, NewGapsCommand(gapService), "", testCase.arguments...)
+			result := clitest.RunCommand(t, NewGapsCommand(gapService), "", testCase.arguments...)
 
 			if result.ExitCode != sharederrors.ExitCodeSuccess {
 				t.Fatalf("expected success, got exit %d and stderr %q", result.ExitCode, result.Stderr)
@@ -288,7 +289,7 @@ func TestGapsCommandPassesRefreshToTheService(t *testing.T) {
 	t.Run("extra argument", func(t *testing.T) {
 		gapService := &gapsCommandFakeService{analysis: gapsCommandTestAnalysis()}
 
-		result := runCommandForTest(t, NewGapsCommand(gapService), "", "extra")
+		result := clitest.RunCommand(t, NewGapsCommand(gapService), "", "extra")
 
 		if result.ExitCode == sharederrors.ExitCodeSuccess || result.Stdout != "" || !strings.HasPrefix(result.Stderr, "Error: ") {
 			t.Errorf("expected a usage error with no stdout, got exit %d, stdout %q, stderr %q", result.ExitCode, result.Stdout, result.Stderr)
@@ -305,7 +306,7 @@ func TestGapsDecideCommandUsesTheAnswerFileAndPrintsTheSummary(t *testing.T) {
 	answerFilePath := writeGapsAnswerFile(t, "my answers.json", `{"schema_version":1,"answers":{"G1":"reject"}}`)
 	gapService := &gapsCommandFakeService{analysis: gapsCommandDecidedAnalysis(), askQuestion: gapsCommandMustQuestion()}
 
-	result := runCommandForTest(t, NewGapsCommand(gapService), "", "decide", "--answers", answerFilePath)
+	result := clitest.RunCommand(t, NewGapsCommand(gapService), "", "decide", "--answers", answerFilePath)
 
 	if result.ExitCode != sharederrors.ExitCodeSuccess {
 		t.Fatalf("expected success, got exit %d and stderr %q", result.ExitCode, result.Stderr)
@@ -343,7 +344,7 @@ func TestGapsDecideCommandReturnsExitSevenForRejectedMust(t *testing.T) {
 	mustError := researcherrors.NewErrMustGapRejected([]string{"G1"})
 	gapService := &gapsCommandFakeService{analysis: gapsCommandDecidedAnalysis(), askQuestion: gapsCommandMustQuestion(), decideError: mustError}
 
-	result := runCommandForTest(t, NewGapsCommand(gapService), "reject\n", "decide")
+	result := clitest.RunCommand(t, NewGapsCommand(gapService), "reject\n", "decide")
 
 	if result.ExitCode != sharederrors.ExitCodeBlocked {
 		t.Fatalf("expected exit %d, got %d with stderr %q", sharederrors.ExitCodeBlocked, result.ExitCode, result.Stderr)
@@ -386,7 +387,7 @@ func TestGapsDecideCommandRejectsBadArgumentsAndAnswerFiles(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			gapService := &gapsCommandFakeService{analysis: gapsCommandDecidedAnalysis()}
 
-			result := runCommandForTest(t, NewGapsCommand(gapService), "", testCase.arguments...)
+			result := clitest.RunCommand(t, NewGapsCommand(gapService), "", testCase.arguments...)
 
 			if result.ExitCode == sharederrors.ExitCodeSuccess {
 				t.Fatalf("expected a failure, got exit 0 and stdout %q", result.Stdout)
@@ -413,8 +414,8 @@ func TestGapsCommandStripsControlCharactersFromTheText(t *testing.T) {
 	analysis.Gaps.Gaps[1].PracticeSays = "vary\tposting \x1b]0;pwned\x07minutes"
 	gapService := &gapsCommandFakeService{analysis: analysis}
 
-	textResult := runCommandForTest(t, NewGapsCommand(gapService), "")
-	jsonResult := runCommandForTest(t, NewGapsCommand(gapService), "", "--json")
+	textResult := clitest.RunCommand(t, NewGapsCommand(gapService), "")
+	jsonResult := clitest.RunCommand(t, NewGapsCommand(gapService), "", "--json")
 
 	for _, output := range []string{textResult.Stdout, jsonResult.Stdout} {
 		if strings.ContainsAny(output, "\x1b\x07\t") || strings.Contains(output, `\u001b`) || strings.Contains(output, `\u0007`) {
