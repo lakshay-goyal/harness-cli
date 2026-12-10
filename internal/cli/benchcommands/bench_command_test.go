@@ -10,7 +10,7 @@ import (
 	"testing/fstest"
 	"time"
 
-	"harness_cli/internal/adapters"
+	"harness_cli/internal/adapters/processadapters"
 	"harness_cli/internal/apperrors/bencherrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models/benchmodels"
@@ -58,8 +58,8 @@ func (benchRunCommandFakeProcessRunner) LookPath(program string) (string, error)
 }
 
 // Run always fails: the command tests never start a child.
-func (benchRunCommandFakeProcessRunner) Run(ctx context.Context, request adapters.ProcessRequest) (adapters.ProcessResult, error) {
-	return adapters.ProcessResult{}, exec.ErrNotFound
+func (benchRunCommandFakeProcessRunner) Run(ctx context.Context, request processadapters.ProcessRequest) (processadapters.ProcessResult, error) {
+	return processadapters.ProcessResult{}, exec.ErrNotFound
 }
 
 // benchRunCommandRealService builds the real runner on a memory store, with no tasks and a binary that is missing.

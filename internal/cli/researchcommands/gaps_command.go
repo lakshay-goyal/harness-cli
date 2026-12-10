@@ -8,7 +8,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"harness_cli/internal/adapters"
+	"harness_cli/internal/adapters/prompteradapters"
 	"harness_cli/internal/cli/sharedcommands"
 	"harness_cli/internal/dtos/researchdtos"
 	"harness_cli/internal/mappers/researchmappers"
@@ -97,7 +97,7 @@ func chooseGapsPrompter(command *cobra.Command, answersPath string) (shared.Prom
 	if !command.Flags().Changed(gapsAnswersFlag) {
 		return sharedcommands.NewTerminalPrompter(command.InOrStdin(), command.OutOrStdout()), nil
 	}
-	answerFilePrompter, err := adapters.NewAnswerFilePrompter(answersPath)
+	answerFilePrompter, err := prompteradapters.NewAnswerFilePrompter(answersPath)
 	if err != nil {
 		return nil, err
 	}

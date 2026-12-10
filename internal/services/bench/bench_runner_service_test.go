@@ -15,7 +15,7 @@ import (
 	"testing"
 	"time"
 
-	"harness_cli/internal/adapters"
+	"harness_cli/internal/adapters/processadapters"
 	"harness_cli/internal/apperrors/bencherrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models/benchmodels"
@@ -707,7 +707,7 @@ func TestRunBenchSavesRunningRunFileBeforeTheFirstTask(t *testing.T) {
 	fixture.processRunner.steps["job-search-agent"] = benchRunnerStep{
 		exitCode: 0,
 		stdout:   benchRunnerJSONStdout,
-		onRun: func(request adapters.ProcessRequest) {
+		onRun: func(request processadapters.ProcessRequest) {
 			runSeenByFirstChild, readError = benchRunnerDecodeRunFile(fixture.fileStore, benchRunnerRunFilePath)
 		},
 	}

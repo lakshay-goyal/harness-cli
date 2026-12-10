@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"harness_cli/internal/adapters"
+	"harness_cli/internal/adapters/deployadapters"
 	"harness_cli/internal/apperrors/deployerrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models/deploymodels"
@@ -98,7 +98,7 @@ func TestDeployInstallsEntryAndSavesCanaryDeployment(t *testing.T) {
 }
 
 // deployRequireExpectedEntry checks every field of the entry the fixture's deploy installs.
-func deployRequireExpectedEntry(t *testing.T, entry adapters.SchedulerEntry) {
+func deployRequireExpectedEntry(t *testing.T, entry deployadapters.SchedulerEntry) {
 	t.Helper()
 
 	if entry.ID != deployExpectedEntryID() || entry.Schedule != "0 9,13,18 * * 1-5" || entry.ScheduleMode != deploymodels.ScheduleModeCalendar {
@@ -559,9 +559,9 @@ func TestDeployMapsSchedulerFailuresAndBlocksThePhase(t *testing.T) {
 		expectedExitCode int
 		expectedReason   string
 	}{
-		{name: "program failed (E09)", installError: &adapters.SchedulerProgramError{Program: "crontab", Arguments: []string{"-"}, ExitCode: 1, Stderr: "crontab: bad minute"},
+		{name: "program failed (E09)", installError: &deployadapters.SchedulerProgramError{Program: "crontab", Arguments: []string{"-"}, ExitCode: 1, Stderr: "crontab: bad minute"},
 			expectedExitCode: sharederrors.ExitCodeDependencyUnavailable, expectedReason: "crontab: bad minute"},
-		{name: "broken block (E04)", installError: adapters.ErrManagedBlockBroken, expectedExitCode: sharederrors.ExitCodeInternalError, expectedReason: "broken"},
+		{name: "broken block (E04)", installError: deployadapters.ErrManagedBlockBroken, expectedExitCode: sharederrors.ExitCodeInternalError, expectedReason: "broken"},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -783,7 +783,7 @@ func TestUndeployRemovesEntryAndMarksUndeployed(t *testing.T) {
 // again recovers: the entry is installed again, phase deploy runs and the canary deployment is saved.
 func TestDeployAgainAfterASchedulerFailureRecovers(t *testing.T) {
 	fixture := newDeployServiceFixture(t)
-	fixture.deployer.installError = &adapters.SchedulerProgramError{Program: "launchctl", ExitCode: 5, Stderr: "Bootstrap failed: 5: Input/output error"}
+	fixture.deployer.installError = &deployadapters.SchedulerProgramError{Program: "launchctl", ExitCode: 5, Stderr: "Bootstrap failed: 5: Input/output error"}
 	_, firstError := fixture.build().Deploy(context.Background(), deploymodels.DeployTargetLocalCron)
 	fixture.deployer.installError = nil
 

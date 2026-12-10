@@ -14,6 +14,12 @@ import (
 	"time"
 
 	"harness_cli/internal/adapters"
+	"harness_cli/internal/adapters/coreadapters"
+	"harness_cli/internal/adapters/deployadapters"
+	"harness_cli/internal/adapters/eventadapters"
+	"harness_cli/internal/adapters/judgeadapters"
+	"harness_cli/internal/adapters/processadapters"
+	"harness_cli/internal/adapters/webadapters"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/assets"
 	"harness_cli/internal/config"
@@ -65,12 +71,12 @@ type App struct {
 	EventLogService  shared.EventLogService
 	ProfileService   shared.ProfileService
 	ToolGateService  shared.ToolGateService
-	SecretScanner    shared.SecretScanner         // S13
-	SpecLintService  design.SpecLintService       // S12
-	RecipeService    intake.RecipeService         // S14
-	ProcessRunner    adapters.ProcessRunner       // S18
-	CoreAdapter      adapters.ClosableCoreAdapter // S17; never nil
-	JudgeAdapter     adapters.JudgeAdapter        // S18; never nil
+	SecretScanner    shared.SecretScanner             // S13
+	SpecLintService  design.SpecLintService           // S12
+	RecipeService    intake.RecipeService             // S14
+	ProcessRunner    processadapters.ProcessRunner    // S18
+	CoreAdapter      coreadapters.ClosableCoreAdapter // S17; never nil
+	JudgeAdapter     judgeadapters.JudgeAdapter       // S18; never nil
 	// Wave 3.
 	CostService              shared.CostService      // S22
 	SlotEngine               intake.SlotEngine       // S25
@@ -84,7 +90,7 @@ type App struct {
 	DesignScoringService design.DesignScoringService   // S33, for S38 via S45
 	CompileService       build.CompileService          // S34
 	NodeConfig           config.NodeConfig             // S34; shared with later waves
-	NodeRunner           adapters.NodeRunner           // S34; the one Node runner of the App
+	NodeRunner           processadapters.NodeRunner    // S34; the one Node runner of the App
 	// Wave 5.
 	GapService            research.GapService          // S37
 	DesignService         design.DesignService         // S38
@@ -164,9 +170,9 @@ func NewAppWithDependencies(appConfig config.Config, forgeFileStore storage.File
 
 // agentAdapters are the adapters a candidate App shares with the live App, so one sidecar serves the whole command.
 type agentAdapters struct {
-	ProcessRunner adapters.ProcessRunner
-	CoreAdapter   adapters.ClosableCoreAdapter
-	JudgeAdapter  adapters.JudgeAdapter
+	ProcessRunner processadapters.ProcessRunner
+	CoreAdapter   coreadapters.ClosableCoreAdapter
+	JudgeAdapter  judgeadapters.JudgeAdapter
 }
 
 // newApplication builds every service in dependency order. sharedAdapters is nil for the live App and holds the
@@ -455,7 +461,7 @@ func addAgentAdapters(application *App, sharedAdapters *agentAdapters) {
 		application.JudgeAdapter = sharedAdapters.JudgeAdapter
 		return
 	}
-	application.ProcessRunner = adapters.NewProcessRunner()
+	application.ProcessRunner = processadapters.NewProcessRunner()
 	coreAdapter, err := newCoreAdapter(application)
 	if err != nil {
 		coreAdapter = unavailableCoreAdapter{reason: err}
@@ -469,7 +475,7 @@ func addAgentAdapters(application *App, sharedAdapters *agentAdapters) {
 }
 
 // newCoreAdapter reads the core settings and builds the core named by FORGE_CORE.
-func newCoreAdapter(application *App) (adapters.ClosableCoreAdapter, error) {
+func newCoreAdapter(application *App) (coreadapters.ClosableCoreAdapter, error) {
 	coreConfig, err := config.LoadCoreConfig()
 	if err != nil {
 		return nil, err
@@ -482,7 +488,7 @@ func newCoreAdapter(application *App) (adapters.ClosableCoreAdapter, error) {
 }
 
 // newJudgeAdapter reads the judge settings and builds the judge named by FORGE_JUDGE.
-func newJudgeAdapter(application *App) (adapters.JudgeAdapter, error) {
+func newJudgeAdapter(application *App) (judgeadapters.JudgeAdapter, error) {
 	judgeConfig, err := config.LoadJudgeConfig()
 	if err != nil {
 		return nil, err
@@ -500,9 +506,9 @@ type unavailableCoreAdapter struct {
 }
 
 // Run returns the setting error.
-func (adapter unavailableCoreAdapter) Run(ctx context.Context, request adapters.AgentRunRequest,
-	sink adapters.EventSink) (adapters.AgentRunResult, error) {
-	return adapters.AgentRunResult{}, adapter.reason
+func (adapter unavailableCoreAdapter) Run(ctx context.Context, request coreadapters.AgentRunRequest,
+	sink eventadapters.EventSink) (coreadapters.AgentRunResult, error) {
+	return coreadapters.AgentRunResult{}, adapter.reason
 }
 
 // Fork returns the setting error.
@@ -519,8 +525,8 @@ type unavailableJudgeAdapter struct {
 }
 
 // Judge returns the setting error.
-func (adapter unavailableJudgeAdapter) Judge(ctx context.Context, request adapters.JudgeRequest) (adapters.JudgeResult, error) {
-	return adapters.JudgeResult{}, adapter.reason
+func (adapter unavailableJudgeAdapter) Judge(ctx context.Context, request judgeadapters.JudgeRequest) (judgeadapters.JudgeResult, error) {
+	return judgeadapters.JudgeResult{}, adapter.reason
 }
 
 // addSlotEngine loads the embedded intent slot catalog and builds the slot engine (S25).
@@ -603,8 +609,8 @@ func addResearchHelpers(application *App, builtRepositories repositorySet, proje
 		EventSink: application.EventLogService, ResearchRepository: builtRepositories.researchRepository,
 		FacetProgressRepository: builtRepositories.facetProgressRepository,
 	}, research.ResearchFacetSettings{WorkingDirectory: projectDirectory}, application.Logger, application.CurrentTime)
-	webFetcher := adapters.NewWebFetcher(adapters.DefaultWebFetcherSettings(version.Version))
-	textExtractor := adapters.NewTextExtractor(nil) // D05: Go extractor until S69 wires the Python sidecar
+	webFetcher := webadapters.NewWebFetcher(webadapters.DefaultWebFetcherSettings(version.Version))
+	textExtractor := webadapters.NewTextExtractor(nil) // D05: Go extractor until S69 wires the Python sidecar
 	application.QuoteVerifierService = research.NewQuoteVerifierService(builtRepositories.researchRepository,
 		builtRepositories.pageCacheRepository, webFetcher, textExtractor, application.JudgeAdapter,
 		research.QuoteVerifierSettings{HelperModel: helperModelName()}, application.Logger, application.CurrentTime)
@@ -629,7 +635,7 @@ func addCompileService(application *App) error {
 		return sharederrors.NewErrBuildingApplication(config.NodeCommandEnvName, err)
 	}
 	application.NodeConfig = nodeConfig
-	application.NodeRunner = adapters.NewNodeRunner(nodeConfig.Command, application.ProcessRunner, application.CurrentTime)
+	application.NodeRunner = processadapters.NewNodeRunner(nodeConfig.Command, application.ProcessRunner, application.CurrentTime)
 	compileTargets, err := newCompileTargets(application)
 	if err != nil {
 		return err
@@ -844,7 +850,7 @@ func addDeployServices(application *App, builtRepositories repositorySet, forgeF
 		DeploymentRepository: builtRepositories.deploymentRepository, RunRepository: builtRepositories.runRepository,
 		Deployer:   newDeployer(deployConfig, application.ProcessRunner, forgeFileStore, forgeDirectory),
 		NodeRunner: application.NodeRunner, ProcessRunner: application.ProcessRunner,
-		RunLock:          adapters.NewFileRunLock(filepath.Join(forgeDirectory, "deploy", "run.lock")),
+		RunLock:          deployadapters.NewFileRunLock(filepath.Join(forgeDirectory, "deploy", "run.lock")),
 		ProjectFileStore: application.ProjectFileStore, SecretScanner: application.SecretScanner,
 		Logger: application.Logger, CurrentTime: application.CurrentTime, RandomSource: rand.Reader,
 	}, newDeploySettings(deployConfig, application.NodeConfig, forgeDirectory, projectDirectory))
@@ -852,16 +858,16 @@ func addDeployServices(application *App, builtRepositories repositorySet, forgeF
 }
 
 // newDeployer picks the scheduler adapter that FORGE_DEPLOYER resolved to (S51 R37).
-func newDeployer(deployConfig config.DeployConfig, processRunner adapters.ProcessRunner,
-	forgeFileStore storage.FileStore, forgeDirectory string) adapters.Deployer {
+func newDeployer(deployConfig config.DeployConfig, processRunner processadapters.ProcessRunner,
+	forgeFileStore storage.FileStore, forgeDirectory string) deployadapters.Deployer {
 	if deployConfig.Deployer == config.DeployerFake {
-		return adapters.NewFakeDeployer(forgeFileStore)
+		return deployadapters.NewFakeDeployer(forgeFileStore)
 	}
 	if deployConfig.Deployer == config.DeployerLaunchd {
-		return adapters.NewLaunchdDeployer(deployConfig.LaunchctlCommand, processRunner,
+		return deployadapters.NewLaunchdDeployer(deployConfig.LaunchctlCommand, processRunner,
 			deployConfig.LaunchAgentsDirectory, deployConfig.UserID)
 	}
-	return adapters.NewCrontabDeployer(deployConfig.CrontabCommand, processRunner,
+	return deployadapters.NewCrontabDeployer(deployConfig.CrontabCommand, processRunner,
 		filepath.Join(forgeDirectory, "deploy", "crontab.backup"))
 }
 

@@ -8,7 +8,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"harness_cli/internal/adapters"
+	"harness_cli/internal/adapters/prompteradapters"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/cli/sharedcommands"
 	"harness_cli/internal/dtos/benchdtos"
@@ -90,7 +90,7 @@ func makePromotionDirectoriesAbsolute(directories []string) ([]string, error) {
 // With --json the terminal prompter writes to stderr, so stdout holds only the JSON.
 func choosePromotionPrompter(command *cobra.Command, answersPath string, printAsJSON bool) (shared.Prompter, error) {
 	if command.Flags().Changed(recipesPromoteAnswersFlag) {
-		answerFilePrompter, err := adapters.NewAnswerFilePrompter(answersPath)
+		answerFilePrompter, err := prompteradapters.NewAnswerFilePrompter(answersPath)
 		if err != nil {
 			return nil, err
 		}

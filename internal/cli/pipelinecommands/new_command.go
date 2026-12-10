@@ -7,7 +7,8 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"harness_cli/internal/adapters"
+	"harness_cli/internal/adapters/eventadapters"
+	"harness_cli/internal/adapters/prompteradapters"
 	"harness_cli/internal/cli/sharedcommands"
 	"harness_cli/internal/models/pipelinemodels"
 	"harness_cli/internal/services/pipeline"
@@ -55,7 +56,7 @@ func choosePipelinePrompter(command *cobra.Command, answersPath string) (shared.
 	if !command.Flags().Changed(pipelineAnswersFlag) {
 		return sharedcommands.NewTerminalPrompter(command.InOrStdin(), command.OutOrStdout()), nil
 	}
-	answerFilePrompter, err := adapters.NewAnswerFilePrompter(answersPath)
+	answerFilePrompter, err := prompteradapters.NewAnswerFilePrompter(answersPath)
 	if err != nil {
 		return nil, err
 	}
@@ -74,7 +75,7 @@ func newPipelineProgressPrinter(output io.Writer) *pipelineProgressPrinter {
 }
 
 // Emit prints one progress line. Events of other types and data it cannot read print nothing.
-func (printer *pipelineProgressPrinter) Emit(event adapters.Event) error {
+func (printer *pipelineProgressPrinter) Emit(event eventadapters.Event) error {
 	if event.Type != pipelinemodels.PipelineEventTypeStep && event.Type != pipelinemodels.PipelineEventTypeFinished {
 		return nil
 	}

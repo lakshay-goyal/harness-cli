@@ -6,7 +6,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"harness_cli/internal/adapters"
+	"harness_cli/internal/adapters/prompteradapters"
 	"harness_cli/internal/models/sharedmodels"
 )
 
@@ -24,10 +24,10 @@ func renderQuestionBlock(question sharedmodels.Question) string {
 	if strings.TrimSpace(question.Why) != "" {
 		block.WriteString("  " + sanitizeTerminalText(question.Why) + "\n")
 	}
-	if adapters.IsChoiceQuestionKind(question.Kind) {
+	if prompteradapters.IsChoiceQuestionKind(question.Kind) {
 		block.WriteString(renderOptionLines(question))
 	}
-	if !adapters.IsChoiceQuestionKind(question.Kind) && strings.TrimSpace(question.Recommended) != "" {
+	if !prompteradapters.IsChoiceQuestionKind(question.Kind) && strings.TrimSpace(question.Recommended) != "" {
 		block.WriteString("  Recommended: " + sanitizeTerminalText(question.Recommended) + "\n")
 	}
 	return block.String()
@@ -35,10 +35,10 @@ func renderQuestionBlock(question sharedmodels.Question) string {
 
 // renderOptionLines writes one numbered line per option.
 func renderOptionLines(question sharedmodels.Question) string {
-	recommendedValues := adapters.RecommendedValues(question)
+	recommendedValues := prompteradapters.RecommendedValues(question)
 	var lines strings.Builder
 	for index, option := range question.Options {
-		line := "  " + strconv.Itoa(index+1) + ". " + adapters.OptionLabel(option)
+		line := "  " + strconv.Itoa(index+1) + ". " + prompteradapters.OptionLabel(option)
 		if strings.TrimSpace(option.Description) != "" {
 			line += promptOptionDescriptionSeparator + option.Description
 		}
@@ -69,11 +69,11 @@ func renderAnswerLine(question sharedmodels.Question) string {
 
 // renderDefaultHint returns " (Enter = <default>)" or nothing when the question has no default.
 func renderDefaultHint(question sharedmodels.Question) string {
-	defaultAnswer, hasDefault := adapters.DefaultAnswer(question)
+	defaultAnswer, hasDefault := prompteradapters.DefaultAnswer(question)
 	if !hasDefault {
 		return ""
 	}
-	if !adapters.IsChoiceQuestionKind(question.Kind) {
+	if !prompteradapters.IsChoiceQuestionKind(question.Kind) {
 		return " (Enter = " + question.Default + ")"
 	}
 	labels := []string{}
@@ -109,7 +109,7 @@ func isBidirectionalControl(character rune) bool {
 func labelOfOptionValue(question sharedmodels.Question, value string) string {
 	for _, option := range question.Options {
 		if option.Value == value {
-			return adapters.OptionLabel(option)
+			return prompteradapters.OptionLabel(option)
 		}
 	}
 	return value

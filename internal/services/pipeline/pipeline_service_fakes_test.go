@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"harness_cli/internal/adapters"
+	"harness_cli/internal/adapters/eventadapters"
 	"harness_cli/internal/apperrors/intakeerrors"
 	"harness_cli/internal/apperrors/researcherrors"
 	"harness_cli/internal/apperrors/sharederrors"
@@ -673,7 +673,7 @@ type pipelineAlwaysFailingSink struct {
 }
 
 // Emit always fails with ErrDiskFull.
-func (sink *pipelineAlwaysFailingSink) Emit(event adapters.Event) error {
+func (sink *pipelineAlwaysFailingSink) Emit(event eventadapters.Event) error {
 	sink.calls++
 	return testutil.ErrDiskFull
 }
@@ -693,7 +693,7 @@ type pipelineStepRecord struct {
 }
 
 // pipelineDecodeEvents decodes every pipeline_step and pipeline_finished event; other types are kept with empty data.
-func pipelineDecodeEvents(t *testing.T, events []adapters.Event) []pipelineStepRecord {
+func pipelineDecodeEvents(t *testing.T, events []eventadapters.Event) []pipelineStepRecord {
 	t.Helper()
 	records := []pipelineStepRecord{}
 	for _, event := range events {
@@ -709,7 +709,7 @@ func pipelineDecodeEvents(t *testing.T, events []adapters.Event) []pipelineStepR
 }
 
 // pipelineStepEvents returns only the decoded pipeline_step events.
-func pipelineStepEvents(t *testing.T, events []adapters.Event) []pipelinemodels.PipelineStepData {
+func pipelineStepEvents(t *testing.T, events []eventadapters.Event) []pipelinemodels.PipelineStepData {
 	t.Helper()
 	steps := []pipelinemodels.PipelineStepData{}
 	for _, record := range pipelineDecodeEvents(t, events) {
@@ -721,7 +721,7 @@ func pipelineStepEvents(t *testing.T, events []adapters.Event) []pipelinemodels.
 }
 
 // pipelineFinishedEvents returns only the decoded pipeline_finished events.
-func pipelineFinishedEvents(t *testing.T, events []adapters.Event) []pipelinemodels.PipelineStepData {
+func pipelineFinishedEvents(t *testing.T, events []eventadapters.Event) []pipelinemodels.PipelineStepData {
 	t.Helper()
 	finished := []pipelinemodels.PipelineStepData{}
 	for _, record := range pipelineDecodeEvents(t, events) {

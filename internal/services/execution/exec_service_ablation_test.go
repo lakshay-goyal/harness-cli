@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"harness_cli/internal/adapters"
+	"harness_cli/internal/adapters/eventadapters"
 	"harness_cli/internal/apperrors/bencherrors"
 	"harness_cli/internal/apperrors/executionerrors"
 	"harness_cli/internal/apperrors/sharederrors"
@@ -101,7 +101,7 @@ func ablationRequireOneFailedResult(t *testing.T, standardOutput string, expecte
 		t.Fatalf("expected exactly one result line, got %q", standardOutput)
 	}
 	resultLine, rawResultLine := execTestResultLine(t, standardOutput)
-	if resultLine.Status != adapters.ExecStatusFailed || resultLine.ExitCode != expectedExitCode {
+	if resultLine.Status != eventadapters.ExecStatusFailed || resultLine.ExitCode != expectedExitCode {
 		t.Errorf("expected a failed result with exit %d, got %s", expectedExitCode, rawResultLine)
 	}
 }
@@ -174,7 +174,7 @@ func TestExecPicksTheAblatedPipeline(t *testing.T) {
 				t.Errorf("expected no pipeline called, got %d", world.pipelineCalls())
 			}
 			ablationRequireOneFailedResult(t, standardOutput, sharederrors.ExitCodeInternalError)
-			if result.Status != adapters.ExecStatusFailed {
+			if result.Status != eventadapters.ExecStatusFailed {
 				t.Errorf("expected a failed result, got %q", result.Status)
 			}
 		})
@@ -265,9 +265,9 @@ func TestExecWithAblationOutsideABenchWorkspaceIsRefused(t *testing.T) {
 }
 
 // ablationDecodeAppliedData decodes the data of an ablation_applied event.
-func ablationDecodeAppliedData(t *testing.T, event adapters.Event) adapters.AblationAppliedData {
+func ablationDecodeAppliedData(t *testing.T, event eventadapters.Event) eventadapters.AblationAppliedData {
 	t.Helper()
-	var data adapters.AblationAppliedData
+	var data eventadapters.AblationAppliedData
 	if err := json.Unmarshal(event.Data, &data); err != nil {
 		t.Fatalf("could not decode ablation_applied data %s: %v", event.Data, err)
 	}
@@ -281,7 +281,7 @@ func ablationDecodeAppliedData(t *testing.T, event adapters.Event) adapters.Abla
 func TestExecWithAblationEmitsAblationAppliedFirst(t *testing.T) {
 	t.Run("first on stdout and in the event log", func(t *testing.T) {
 		world := newAblationExecWorld()
-		world.ablatedPipeline[benchmodels.AblationL1Only].events = []adapters.Event{execTestStepEvent(t, 1, sharedmodels.PhaseIntake, pipelinemodels.PipelineStepStatusStarted)}
+		world.ablatedPipeline[benchmodels.AblationL1Only].events = []eventadapters.Event{execTestStepEvent(t, 1, sharedmodels.PhaseIntake, pipelinemodels.PipelineStepStatusStarted)}
 
 		standardOutput, _, err := execTestRun(t, world.dependencies, ablationExecRequest("l1-only"))
 
@@ -289,7 +289,7 @@ func TestExecWithAblationEmitsAblationAppliedFirst(t *testing.T) {
 			t.Fatalf("expected no error, got %v", err)
 		}
 		_, execLines := execTestLines(t, standardOutput)
-		if len(execLines) != 3 || execLines[0].Kind != adapters.ExecLineKindEvent || execLines[0].Event == nil {
+		if len(execLines) != 3 || execLines[0].Kind != eventadapters.ExecLineKindEvent || execLines[0].Event == nil {
 			t.Fatalf("expected the ablation event, the step event and the result, got %q", standardOutput)
 		}
 		firstEvent := *execLines[0].Event

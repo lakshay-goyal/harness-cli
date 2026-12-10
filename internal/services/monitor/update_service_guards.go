@@ -12,7 +12,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"harness_cli/internal/adapters"
+	"harness_cli/internal/adapters/coreadapters"
 	"harness_cli/internal/apperrors/monitorerrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models/deploymodels"
@@ -224,9 +224,9 @@ type updateProposal struct {
 
 // checkUpdateProposal checks one architect result in the R11 order and collects every problem. It returns the
 // proposed spec only when there is no problem.
-func checkUpdateProposal(result adapters.AgentRunResult, liveSpecID string, specService design.SpecService) (*designmodels.WorkflowSpec, []string) {
+func checkUpdateProposal(result coreadapters.AgentRunResult, liveSpecID string, specService design.SpecService) (*designmodels.WorkflowSpec, []string) {
 	problems := []string{}
-	if result.StopReason != adapters.StopReasonCompleted {
+	if result.StopReason != coreadapters.StopReasonCompleted {
 		problems = append(problems, "the run stopped: "+result.StopReason)
 	}
 	proposal, decodeProblem := decodeUpdateProposal(result.StructuredOutputJSON)

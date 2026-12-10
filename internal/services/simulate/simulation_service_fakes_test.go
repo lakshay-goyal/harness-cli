@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"harness_cli/internal/adapters"
+	"harness_cli/internal/adapters/processadapters"
 	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/models/sharedmodels"
@@ -50,7 +50,7 @@ type fakeSimulationNodeRunner struct {
 	overrideFiles  map[string]string         // file name → content that replaces the encoded file
 	omitFiles      map[string]bool           // file names not written
 	cancelInRun    context.CancelFunc        // called inside Run before it returns
-	runRequests    []adapters.NodeRunRequest
+	runRequests    []processadapters.NodeRunRequest
 	planExistedRun []bool
 	writeErrors    []error
 }
@@ -62,21 +62,21 @@ func (runner *fakeSimulationNodeRunner) CheckVersion(ctx context.Context) (strin
 }
 
 // Run records the request, writes the outputs of the run and returns the canned answer.
-func (runner *fakeSimulationNodeRunner) Run(ctx context.Context, request adapters.NodeRunRequest) (adapters.NodeRunResult, error) {
+func (runner *fakeSimulationNodeRunner) Run(ctx context.Context, request processadapters.NodeRunRequest) (processadapters.NodeRunResult, error) {
 	runner.runRequests = append(runner.runRequests, request)
 	runner.recordWhetherPlanExists(request.Arguments)
 	if runner.cancelInRun != nil {
 		runner.cancelInRun()
 	}
 	if runner.runError != nil {
-		return adapters.NodeRunResult{}, runner.runError
+		return processadapters.NodeRunResult{}, runner.runError
 	}
 	if ctx.Err() != nil && runner.cancelInRun == nil {
-		return adapters.NodeRunResult{}, ctx.Err()
+		return processadapters.NodeRunResult{}, ctx.Err()
 	}
 	runID := simulationArgumentAfter(request.Arguments, "--run-id")
 	runner.writeOutputs(runID)
-	return adapters.NodeRunResult{ExitCode: runner.exitCode, Stderr: []byte(runner.stderr)}, nil
+	return processadapters.NodeRunResult{ExitCode: runner.exitCode, Stderr: []byte(runner.stderr)}, nil
 }
 
 // recordWhetherPlanExists notes whether the --faults file was already in the forge store when Run started.

@@ -10,7 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"harness_cli/internal/adapters"
+	"harness_cli/internal/adapters/coreadapters"
+	"harness_cli/internal/adapters/eventadapters"
 	"harness_cli/internal/apperrors/designerrors"
 	"harness_cli/internal/models/deploymodels"
 	"harness_cli/internal/models/designmodels"
@@ -223,14 +224,14 @@ type claimRecheckCoreAnswer struct {
 // claimRecheckFakeCore answers by the claim id found in the prompt and records every request.
 type claimRecheckFakeCore struct {
 	answers   map[string]claimRecheckCoreAnswer
-	requests  []adapters.AgentRunRequest
+	requests  []coreadapters.AgentRunRequest
 	claimIDs  []string
 	onCall    func(callNumber int) // runs at the start of a call (tests cancel the caller's context here)
 	deadlines []bool               // whether each call's context had a deadline
 }
 
 // Run records the call, then answers as scripted.
-func (core *claimRecheckFakeCore) Run(ctx context.Context, request adapters.AgentRunRequest, sink adapters.EventSink) (adapters.AgentRunResult, error) {
+func (core *claimRecheckFakeCore) Run(ctx context.Context, request coreadapters.AgentRunRequest, sink eventadapters.EventSink) (coreadapters.AgentRunResult, error) {
 	claimID, facet, oldText, level := claimRecheckReadPromptClaim(request.Prompt)
 	core.requests = append(core.requests, request)
 	core.claimIDs = append(core.claimIDs, claimID)
@@ -243,13 +244,13 @@ func (core *claimRecheckFakeCore) Run(ctx context.Context, request adapters.Agen
 	if answer.waitForContext {
 		select {
 		case <-ctx.Done():
-			return adapters.AgentRunResult{}, ctx.Err()
+			return coreadapters.AgentRunResult{}, ctx.Err()
 		case <-time.After(claimRecheckTestSafetyTimeout):
-			return adapters.AgentRunResult{}, errors.New("the fake core waited for the context too long")
+			return coreadapters.AgentRunResult{}, errors.New("the fake core waited for the context too long")
 		}
 	}
 	if answer.err != nil {
-		return adapters.AgentRunResult{}, answer.err
+		return coreadapters.AgentRunResult{}, answer.err
 	}
 	output := answer.output
 	if output == "" && answer.stopReason == "" {
@@ -257,9 +258,9 @@ func (core *claimRecheckFakeCore) Run(ctx context.Context, request adapters.Agen
 	}
 	stopReason := answer.stopReason
 	if stopReason == "" {
-		stopReason = adapters.StopReasonCompleted
+		stopReason = coreadapters.StopReasonCompleted
 	}
-	result := adapters.AgentRunResult{SessionID: "session-" + claimID, StopReason: stopReason, NumTurns: 5}
+	result := coreadapters.AgentRunResult{SessionID: "session-" + claimID, StopReason: stopReason, NumTurns: 5}
 	if output != "" {
 		result.StructuredOutputJSON = json.RawMessage(output)
 	}

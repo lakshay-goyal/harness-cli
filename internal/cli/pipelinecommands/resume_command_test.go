@@ -3,7 +3,8 @@ package pipelinecommands
 import (
 	"testing"
 
-	"harness_cli/internal/adapters"
+	"harness_cli/internal/adapters/eventadapters"
+	"harness_cli/internal/adapters/prompteradapters"
 	"harness_cli/internal/apperrors/pipelineerrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models/pipelinemodels"
@@ -37,7 +38,7 @@ func TestResumeCommandCallsResume(t *testing.T) {
 		if result.ExitCode != sharederrors.ExitCodeSuccess || len(service.prompters) != 1 {
 			t.Fatalf("expected one successful call, got exit %d and stderr %q", result.ExitCode, result.Stderr)
 		}
-		if _, isAnswerFile := service.prompters[0].(*adapters.AnswerFilePrompter); !isAnswerFile {
+		if _, isAnswerFile := service.prompters[0].(*prompteradapters.AnswerFilePrompter); !isAnswerFile {
 			t.Errorf("expected an AnswerFilePrompter, got %T", service.prompters[0])
 		}
 	})
@@ -65,7 +66,7 @@ func TestResumeCommandRefusesArgumentsAndUseDefaults(t *testing.T) {
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
-			service := &pipelineCommandFakeService{events: []adapters.Event{pipelineCommandStep(t, 1, sharedmodels.PhaseIntake, pipelinemodels.PipelineStepStatusStarted, 0, 0)}}
+			service := &pipelineCommandFakeService{events: []eventadapters.Event{pipelineCommandStep(t, 1, sharedmodels.PhaseIntake, pipelinemodels.PipelineStepStatusStarted, 0, 0)}}
 
 			result := runCommandForTest(t, NewResumeCommand(service), "", testCase.arguments...)
 

@@ -13,7 +13,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"harness_cli/internal/adapters"
+	"harness_cli/internal/adapters/judgeadapters"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/apperrors/verifyerrors"
 	"harness_cli/internal/assets"
@@ -54,18 +54,18 @@ func (fake *trajectoryFakeSource) CollectTrajectories(ctx context.Context, spec 
 }
 
 // trajectoryJudgeHandler answers one judge call. callNumber starts at 1.
-type trajectoryJudgeHandler func(callNumber int, request adapters.JudgeRequest) (adapters.JudgeResult, error)
+type trajectoryJudgeHandler func(callNumber int, request judgeadapters.JudgeRequest) (judgeadapters.JudgeResult, error)
 
 // trajectoryFakeJudge records every request and answers through its handler.
 type trajectoryFakeJudge struct {
 	handler  trajectoryJudgeHandler
-	requests []adapters.JudgeRequest
+	requests []judgeadapters.JudgeRequest
 }
 
-func (fake *trajectoryFakeJudge) Judge(ctx context.Context, request adapters.JudgeRequest) (adapters.JudgeResult, error) {
+func (fake *trajectoryFakeJudge) Judge(ctx context.Context, request judgeadapters.JudgeRequest) (judgeadapters.JudgeResult, error) {
 	fake.requests = append(fake.requests, request)
 	if fake.handler == nil {
-		return adapters.JudgeResult{}, errors.New("trajectory fake judge has no handler")
+		return judgeadapters.JudgeResult{}, errors.New("trajectory fake judge has no handler")
 	}
 	return fake.handler(len(fake.requests), request)
 }
@@ -88,7 +88,7 @@ type trajectoryMaterialsView struct {
 }
 
 // trajectoryReadMaterials decodes the materials of one judge request.
-func trajectoryReadMaterials(t *testing.T, request adapters.JudgeRequest) trajectoryMaterialsView {
+func trajectoryReadMaterials(t *testing.T, request judgeadapters.JudgeRequest) trajectoryMaterialsView {
 	t.Helper()
 
 	var materials trajectoryMaterialsView
@@ -100,7 +100,7 @@ func trajectoryReadMaterials(t *testing.T, request adapters.JudgeRequest) trajec
 
 // trajectoryVerdictFor builds a verdict that maps every requested step to subgoalID,
 // except the first wasteCount steps, which map to "none" with the reason "wasted search".
-func trajectoryVerdictFor(request adapters.JudgeRequest, subgoalID string, wasteCount int) string {
+func trajectoryVerdictFor(request judgeadapters.JudgeRequest, subgoalID string, wasteCount int) string {
 	var materials trajectoryMaterialsView
 	if err := json.Unmarshal(request.MaterialsJSON, &materials); err != nil {
 		return "{}"
@@ -119,12 +119,12 @@ func trajectoryVerdictFor(request adapters.JudgeRequest, subgoalID string, waste
 }
 
 // trajectoryJudgeResultOf wraps a verdict text in a judge result.
-func trajectoryJudgeResultOf(verdict string) adapters.JudgeResult {
-	return adapters.JudgeResult{VerdictJSON: json.RawMessage(verdict), ModelFamily: "codex"}
+func trajectoryJudgeResultOf(verdict string) judgeadapters.JudgeResult {
+	return judgeadapters.JudgeResult{VerdictJSON: json.RawMessage(verdict), ModelFamily: "codex"}
 }
 
 // trajectoryAnswerAll is a handler that maps every step to SG1.
-func trajectoryAnswerAll(callNumber int, request adapters.JudgeRequest) (adapters.JudgeResult, error) {
+func trajectoryAnswerAll(callNumber int, request judgeadapters.JudgeRequest) (judgeadapters.JudgeResult, error) {
 	return trajectoryJudgeResultOf(trajectoryVerdictFor(request, "SG1", 0)), nil
 }
 
@@ -672,13 +672,13 @@ type trajectoryJudgeAnswer struct {
 
 // trajectoryScriptedAnswers returns a handler that gives the answers in order.
 func trajectoryScriptedAnswers(answers []trajectoryJudgeAnswer) trajectoryJudgeHandler {
-	return func(callNumber int, request adapters.JudgeRequest) (adapters.JudgeResult, error) {
+	return func(callNumber int, request judgeadapters.JudgeRequest) (judgeadapters.JudgeResult, error) {
 		if callNumber > len(answers) {
-			return adapters.JudgeResult{}, errors.New("no scripted answer left")
+			return judgeadapters.JudgeResult{}, errors.New("no scripted answer left")
 		}
 		answer := answers[callNumber-1]
 		if answer.err != nil {
-			return adapters.JudgeResult{}, answer.err
+			return judgeadapters.JudgeResult{}, answer.err
 		}
 		result := trajectoryJudgeResultOf(answer.verdict)
 		result.Usage.CostUSD = answer.cost
@@ -766,7 +766,7 @@ func TestEvaluateAgentNodeComputesRatesAndWaste(t *testing.T) {
 		trajectoryGoodRun("runA", 11), trajectoryGoodRun("runB", 11), trajectoryGoodRun("runC", 11), trajectoryGoodRun("runD", 11), repeating,
 	}
 	// Each judged trajectory gets one waste step: its first.
-	handler := func(callNumber int, request adapters.JudgeRequest) (adapters.JudgeResult, error) {
+	handler := func(callNumber int, request judgeadapters.JudgeRequest) (judgeadapters.JudgeResult, error) {
 		return trajectoryJudgeResultOf(trajectoryVerdictFor(request, "SG1", 1)), nil
 	}
 	harness := newTrajectoryHarness(t, spec, trajectories, handler)
@@ -812,9 +812,9 @@ func TestEvaluateAgentNodeComputesRatesAndWaste(t *testing.T) {
 func TestEvaluateAgentNodeCountsUsefulStepsOnlyOverJudgedCalls(t *testing.T) {
 	spec, _ := trajectoryTestSpecWithAgentNode()
 	timedOut := verifyerrors.NewErrJudgeTimedOut("codex", time.Second)
-	handler := func(callNumber int, request adapters.JudgeRequest) (adapters.JudgeResult, error) {
+	handler := func(callNumber int, request judgeadapters.JudgeRequest) (judgeadapters.JudgeResult, error) {
 		if callNumber <= 2 {
-			return adapters.JudgeResult{}, timedOut
+			return judgeadapters.JudgeResult{}, timedOut
 		}
 		return trajectoryJudgeResultOf(trajectoryVerdictFor(request, "SG1", 0)), nil
 	}
@@ -871,7 +871,7 @@ func TestTrajectoryThresholdsFailClosed(t *testing.T) {
 				spec.Nodes[0].Out = designmodels.NodeOutput{}
 			}
 			wasteSteps := testCase.wasteSteps
-			handler := func(callNumber int, request adapters.JudgeRequest) (adapters.JudgeResult, error) {
+			handler := func(callNumber int, request judgeadapters.JudgeRequest) (judgeadapters.JudgeResult, error) {
 				return trajectoryJudgeResultOf(trajectoryVerdictFor(request, "SG1", wasteSteps)), nil
 			}
 			harness := newTrajectoryHarness(t, spec, testCase.trajectories, handler)
@@ -936,7 +936,7 @@ func TestEvaluateAgentNodeStopsWhenTheContextIsCancelled(t *testing.T) {
 	spec.Nodes[0].StepCap = 100
 	cancellableContext, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	handler := func(callNumber int, request adapters.JudgeRequest) (adapters.JudgeResult, error) {
+	handler := func(callNumber int, request judgeadapters.JudgeRequest) (judgeadapters.JudgeResult, error) {
 		cancel()
 		return trajectoryJudgeResultOf(trajectoryVerdictFor(request, "SG1", 0)), nil
 	}
@@ -977,8 +977,8 @@ func TestEvaluateAgentNodeCancelBeforeJudgingAndJudgeCancelAreNotRetried(t *test
 	})
 
 	t.Run("judge returns a context cancellation", func(t *testing.T) {
-		handler := func(callNumber int, request adapters.JudgeRequest) (adapters.JudgeResult, error) {
-			return adapters.JudgeResult{}, context.Canceled
+		handler := func(callNumber int, request judgeadapters.JudgeRequest) (judgeadapters.JudgeResult, error) {
+			return judgeadapters.JudgeResult{}, context.Canceled
 		}
 		harness := newTrajectoryHarness(t, spec, []AgentTrajectory{trajectoryGoodRun("run1", 4)}, handler)
 

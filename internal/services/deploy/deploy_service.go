@@ -18,7 +18,8 @@ import (
 	"strings"
 	"time"
 
-	"harness_cli/internal/adapters"
+	"harness_cli/internal/adapters/deployadapters"
+	"harness_cli/internal/adapters/processadapters"
 	"harness_cli/internal/apperrors/deployerrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/cron"
@@ -130,10 +131,10 @@ type DeployDependencies struct {
 	ApprovalService      ApprovalService
 	DeploymentRepository deployrepositories.DeploymentRepository
 	RunRepository        deployrepositories.RunRepository
-	Deployer             adapters.Deployer
-	NodeRunner           adapters.NodeRunner
-	ProcessRunner        adapters.ProcessRunner
-	RunLock              adapters.RunLock
+	Deployer             deployadapters.Deployer
+	NodeRunner           processadapters.NodeRunner
+	ProcessRunner        processadapters.ProcessRunner
+	RunLock              deployadapters.RunLock
 	ProjectFileStore     storage.FileStore    // to check src/main.ts
 	SecretScanner        shared.SecretScanner // S13
 	Logger               *slog.Logger
@@ -158,10 +159,10 @@ type deployService struct {
 	approvalService      ApprovalService
 	deploymentRepository deployrepositories.DeploymentRepository
 	runRepository        deployrepositories.RunRepository
-	deployer             adapters.Deployer
-	nodeRunner           adapters.NodeRunner
-	processRunner        adapters.ProcessRunner
-	runLock              adapters.RunLock
+	deployer             deployadapters.Deployer
+	nodeRunner           processadapters.NodeRunner
+	processRunner        processadapters.ProcessRunner
+	runLock              deployadapters.RunLock
 	projectFileStore     storage.FileStore
 	secretScanner        shared.SecretScanner
 	logger               *slog.Logger
@@ -311,14 +312,14 @@ func (service *deployService) loadSpecAndSchedule(intent *intakemodels.IntentCon
 }
 
 // buildEntryAndDeployment builds the scheduler entry (every path in it checked) and the canary deployment.
-func (service *deployService) buildEntryAndDeployment(intent *intakemodels.IntentContract, spec *designmodels.WorkflowSpec, schedule cron.Schedule, workflowZone *time.Location, nodePath string) (adapters.SchedulerEntry, *deploymodels.Deployment, error) {
+func (service *deployService) buildEntryAndDeployment(intent *intakemodels.IntentContract, spec *designmodels.WorkflowSpec, schedule cron.Schedule, workflowZone *time.Location, nodePath string) (deployadapters.SchedulerEntry, *deploymodels.Deployment, error) {
 	entry, err := service.buildSchedulerEntry(schedule, workflowZone, nodePath)
 	if err != nil {
-		return adapters.SchedulerEntry{}, nil, err
+		return deployadapters.SchedulerEntry{}, nil, err
 	}
 	deployment, err := service.newCanaryDeployment(intent, spec, schedule, workflowZone, entry)
 	if err != nil {
-		return adapters.SchedulerEntry{}, nil, err
+		return deployadapters.SchedulerEntry{}, nil, err
 	}
 	return entry, deployment, nil
 }
@@ -530,7 +531,7 @@ func CanaryRunsRequired(intent *intakemodels.IntentContract) int {
 // PlanSchedule chooses what to install. When both zones keep the same UTC offset for the next year the scheduler
 // fires at the schedule's own times (calendar); otherwise, or when launchd would need no or too many intervals, it
 // fires every minute and Forge filters the fire times itself (minute_tick, D08).
-func PlanSchedule(schedule cron.Schedule, workflowZone, machineZone *time.Location, now time.Time) (mode string, crontabFields string, intervals []adapters.CalendarInterval) {
+func PlanSchedule(schedule cron.Schedule, workflowZone, machineZone *time.Location, now time.Time) (mode string, crontabFields string, intervals []deployadapters.CalendarInterval) {
 	if !zonesKeepTheSameOffset(workflowZone, machineZone, now) {
 		return deploymodels.ScheduleModeMinuteTick, minuteTickCrontabFields, nil
 	}
@@ -595,7 +596,7 @@ func (service *deployService) findRunnableProject() (string, error) {
 
 // buildSchedulerEntry builds the entry: absolute paths, a minimal PATH, the log file and no secret value (R08, D07).
 // A line break, carriage return or NUL in any path is ErrInvalidInput field path (R12).
-func (service *deployService) buildSchedulerEntry(schedule cron.Schedule, workflowZone *time.Location, nodePath string) (adapters.SchedulerEntry, error) {
+func (service *deployService) buildSchedulerEntry(schedule cron.Schedule, workflowZone *time.Location, nodePath string) (deployadapters.SchedulerEntry, error) {
 	mode, crontabFields, intervals := PlanSchedule(schedule, workflowZone, service.settings.MachineZone, service.currentTime())
 	environment := []string{
 		deployForgeDirectoryEnvironmentName + "=" + service.settings.ForgeDirectory,
@@ -604,7 +605,7 @@ func (service *deployService) buildSchedulerEntry(schedule cron.Schedule, workfl
 		deployPathEnvironmentName + "=" + filepath.Dir(nodePath) + ":" + deploySchedulerSystemPath,
 	}
 	sort.Strings(environment)
-	entry := adapters.SchedulerEntry{
+	entry := deployadapters.SchedulerEntry{
 		ID:                DeployEntryID(service.settings.ForgeDirectory),
 		Schedule:          crontabFields,
 		ScheduleMode:      mode,
@@ -614,8 +615,8 @@ func (service *deployService) buildSchedulerEntry(schedule cron.Schedule, workfl
 		WorkingDirectory:  service.settings.ProjectDirectory,
 		LogPath:           filepath.Join(service.settings.ForgeDirectory, deploySchedulerLogFile),
 	}
-	if err := adapters.CheckSchedulerEntry(entry); err != nil {
-		return adapters.SchedulerEntry{}, err
+	if err := deployadapters.CheckSchedulerEntry(entry); err != nil {
+		return deployadapters.SchedulerEntry{}, err
 	}
 	return entry, nil
 }
@@ -626,7 +627,7 @@ func (service *deployService) scheduledRunCommand() []string {
 }
 
 // newCanaryDeployment builds the deployment.json of a fresh deploy: status canary, counters at 0.
-func (service *deployService) newCanaryDeployment(intent *intakemodels.IntentContract, spec *designmodels.WorkflowSpec, schedule cron.Schedule, workflowZone *time.Location, entry adapters.SchedulerEntry) (*deploymodels.Deployment, error) {
+func (service *deployService) newCanaryDeployment(intent *intakemodels.IntentContract, spec *designmodels.WorkflowSpec, schedule cron.Schedule, workflowZone *time.Location, entry deployadapters.SchedulerEntry) (*deploymodels.Deployment, error) {
 	specHash, err := service.specService.SpecHash(spec)
 	if err != nil {
 		return nil, err
@@ -686,7 +687,7 @@ func (service *deployService) schedulerError(operation string, err error) error 
 	if errors.Is(err, exec.ErrNotFound) {
 		return deployerrors.NewErrDeployDependencyUnavailable(schedulerName, deploySchedulerNotFoundReason, err)
 	}
-	var programError *adapters.SchedulerProgramError
+	var programError *deployadapters.SchedulerProgramError
 	if errors.As(err, &programError) {
 		detail := fmt.Sprintf("exit %d: %q", programError.ExitCode, programError.Stderr)
 		return deployerrors.NewErrSchedulerFailed(schedulerName, operation, detail, err)
@@ -1014,7 +1015,7 @@ func (service *deployService) runNodeWithAutoApproval(ctx context.Context, deplo
 // runNodeOnce runs `node src/main.ts --run-once --run-id <id>`, saves its redacted output and reads its result.
 func (service *deployService) runNodeOnce(ctx context.Context, run liveRun, trigger string) (liveRunResult, error) {
 	attemptStartedAt := service.currentTime()
-	nodeResult, err := service.nodeRunner.Run(ctx, adapters.NodeRunRequest{
+	nodeResult, err := service.nodeRunner.Run(ctx, processadapters.NodeRunRequest{
 		Directory:   service.settings.ProjectDirectory,
 		Arguments:   append(append([]string{}, liveRunNodeArguments...), run.runID),
 		Environment: service.runEnvironment(),
@@ -1056,7 +1057,7 @@ func liveRunNodeStartFailure(ctx context.Context, err error) (liveRunResult, err
 
 // liveRunResultOfNode reads the run's status from the last non-blank stdout line (S34 RunSummary) when it is this run's
 // summary, else from the exit code: 0 succeeded, 3 waiting_approval, anything else failed (R22).
-func liveRunResultOfNode(runID string, nodeResult adapters.NodeRunResult) liveRunResult {
+func liveRunResultOfNode(runID string, nodeResult processadapters.NodeRunResult) liveRunResult {
 	exitCode := nodeResult.ExitCode
 	summary, found := lastLiveRunSummary(nodeResult.Stdout)
 	if found && summary.RunID == runID && isLiveRunSummaryStatus(summary.Status) {
@@ -1095,7 +1096,7 @@ func isLiveRunSummaryStatus(status string) bool {
 }
 
 // saveRunOutput appends the attempt's header and its stdout and stderr, redacted with S13, to runs/<id>/output.log.
-func (service *deployService) saveRunOutput(runID string, trigger string, attemptStartedAt time.Time, nodeResult adapters.NodeRunResult) error {
+func (service *deployService) saveRunOutput(runID string, trigger string, attemptStartedAt time.Time, nodeResult processadapters.NodeRunResult) error {
 	header := fmt.Sprintf(outputHeaderFormat, trigger, attemptStartedAt.UTC().Format(time.RFC3339), nodeResult.ExitCode)
 	text := header + deployOutputWithTrailingNewline(string(nodeResult.Stdout)) + deployOutputWithTrailingNewline(string(nodeResult.Stderr))
 	if err := service.runRepository.AppendRunOutput(runID, shared.RedactText(text, service.secretScanner)); err != nil {
@@ -1267,7 +1268,7 @@ func zonesKeepTheSameOffset(workflowZone, machineZone *time.Location, now time.T
 // calendarIntervalsOf expands a schedule into launchd intervals: a full field is left out, the other fields are
 // multiplied, and two restricted day fields give the union of both (cron's OR rule). It returns nil when every field
 // is full (every minute) or when there would be more than 256 intervals.
-func calendarIntervalsOf(schedule cron.Schedule) []adapters.CalendarInterval {
+func calendarIntervalsOf(schedule cron.Schedule) []deployadapters.CalendarInterval {
 	months := calendarFieldValues(schedule.Months, calendarMonthsInYear)
 	dayChoices := calendarDayChoices(schedule)
 	hours := calendarFieldValues(schedule.Hours, calendarHoursInDay)
@@ -1275,17 +1276,17 @@ func calendarIntervalsOf(schedule cron.Schedule) []adapters.CalendarInterval {
 	if len(months)*len(dayChoices)*len(hours)*len(minutes) > maxCalendarIntervals {
 		return nil
 	}
-	intervals := []adapters.CalendarInterval{}
+	intervals := []deployadapters.CalendarInterval{}
 	for _, month := range months {
 		for _, dayChoice := range dayChoices {
 			for _, hour := range hours {
 				for _, minute := range minutes {
-					intervals = append(intervals, adapters.CalendarInterval{Month: month, Day: dayChoice.Day, Weekday: dayChoice.Weekday, Hour: hour, Minute: minute})
+					intervals = append(intervals, deployadapters.CalendarInterval{Month: month, Day: dayChoice.Day, Weekday: dayChoice.Weekday, Hour: hour, Minute: minute})
 				}
 			}
 		}
 	}
-	if len(intervals) == 1 && intervals[0] == (adapters.CalendarInterval{}) {
+	if len(intervals) == 1 && intervals[0] == (deployadapters.CalendarInterval{}) {
 		return nil
 	}
 	sortCalendarIntervals(intervals)
@@ -1306,26 +1307,26 @@ func calendarFieldValues(values []int, fullCount int) []*int {
 
 // calendarDayChoices returns the day part of the intervals: restricted days of the month, restricted weekdays, both
 // (as a union), or one "any day" choice.
-func calendarDayChoices(schedule cron.Schedule) []adapters.CalendarInterval {
-	dayChoices := []adapters.CalendarInterval{}
+func calendarDayChoices(schedule cron.Schedule) []deployadapters.CalendarInterval {
+	dayChoices := []deployadapters.CalendarInterval{}
 	if schedule.DayOfMonthRestricted {
 		for _, day := range schedule.DaysOfMonth {
-			dayChoices = append(dayChoices, adapters.CalendarInterval{Day: calendarValuePointer(day)})
+			dayChoices = append(dayChoices, deployadapters.CalendarInterval{Day: calendarValuePointer(day)})
 		}
 	}
 	if schedule.DayOfWeekRestricted {
 		for _, weekday := range schedule.DaysOfWeek {
-			dayChoices = append(dayChoices, adapters.CalendarInterval{Weekday: calendarValuePointer(weekday)})
+			dayChoices = append(dayChoices, deployadapters.CalendarInterval{Weekday: calendarValuePointer(weekday)})
 		}
 	}
 	if len(dayChoices) == 0 {
-		dayChoices = append(dayChoices, adapters.CalendarInterval{})
+		dayChoices = append(dayChoices, deployadapters.CalendarInterval{})
 	}
 	return dayChoices
 }
 
 // sortCalendarIntervals orders intervals by (Month, Day, Weekday, Hour, Minute), "any" first.
-func sortCalendarIntervals(intervals []adapters.CalendarInterval) {
+func sortCalendarIntervals(intervals []deployadapters.CalendarInterval) {
 	sort.SliceStable(intervals, func(first, second int) bool {
 		firstKey := calendarSortKey(intervals[first])
 		secondKey := calendarSortKey(intervals[second])
@@ -1339,7 +1340,7 @@ func sortCalendarIntervals(intervals []adapters.CalendarInterval) {
 }
 
 // calendarSortKey is an interval as five numbers, with -1 for "any".
-func calendarSortKey(interval adapters.CalendarInterval) [5]int {
+func calendarSortKey(interval deployadapters.CalendarInterval) [5]int {
 	return [5]int{
 		calendarValueOrAny(interval.Month), calendarValueOrAny(interval.Day), calendarValueOrAny(interval.Weekday),
 		calendarValueOrAny(interval.Hour), calendarValueOrAny(interval.Minute),

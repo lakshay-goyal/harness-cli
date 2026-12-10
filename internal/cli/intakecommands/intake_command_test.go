@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"harness_cli/internal/adapters"
+	"harness_cli/internal/adapters/prompteradapters"
 	"harness_cli/internal/apperrors/intakeerrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/cli/sharedcommands"
@@ -238,7 +238,7 @@ func TestIntakeCommandReturnsAnswerFileErrorsUnchanged(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			fakeService := &intakeCommandFakeService{intent: intakeCommandTestIntent()}
 			answerFilePath := testCase.answerFilePath(t)
-			_, expectedError := adapters.NewAnswerFilePrompter(answerFilePath)
+			_, expectedError := prompteradapters.NewAnswerFilePrompter(answerFilePath)
 
 			result := runCommandForTest(t, NewIntakeCommand(fakeService), "", "post to X", "--answers", answerFilePath)
 
@@ -272,7 +272,7 @@ func TestIntakeCommandWithUseDefaultsAndAnswersPassesBoth(t *testing.T) {
 	if request.AnswersPath != answerFilePath || !request.AnswersFlagGiven || !request.UseDefaults {
 		t.Errorf("expected the path unchanged with both flags, got %+v", request)
 	}
-	if _, isAnswerFile := fakeService.prompters[0].(*adapters.AnswerFilePrompter); !isAnswerFile {
+	if _, isAnswerFile := fakeService.prompters[0].(*prompteradapters.AnswerFilePrompter); !isAnswerFile {
 		t.Errorf("expected an answer-file prompter, got %T", fakeService.prompters[0])
 	}
 	if result.Stdout != intakeCommandExpectedOutput {

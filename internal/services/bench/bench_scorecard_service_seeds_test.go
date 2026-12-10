@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"harness_cli/internal/adapters"
+	"harness_cli/internal/adapters/eventadapters"
 	"harness_cli/internal/models/benchmodels"
 	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/models/researchmodels"
@@ -77,8 +77,8 @@ func scorecardTestNewTask(taskID string) *benchmodels.BenchTask {
 }
 
 // scorecardTestEvent builds one event line with an empty data object.
-func scorecardTestEvent(at time.Time, eventType string) adapters.Event {
-	return adapters.Event{At: at, RunID: "run-1", Type: eventType, Data: json.RawMessage(`{}`), SchemaVersion: adapters.CurrentEventSchemaVersion}
+func scorecardTestEvent(at time.Time, eventType string) eventadapters.Event {
+	return eventadapters.Event{At: at, RunID: "run-1", Type: eventType, Data: json.RawMessage(`{}`), SchemaVersion: eventadapters.CurrentEventSchemaVersion}
 }
 
 // scorecardTestStopOnError fails the test when a seed step failed.
@@ -122,7 +122,7 @@ func scorecardTestSeedIntent(t *testing.T, store storage.FileStore) {
 }
 
 // scorecardTestSeedEvents replaces events.jsonl with the given events.
-func scorecardTestSeedEvents(t *testing.T, store storage.FileStore, events []adapters.Event) {
+func scorecardTestSeedEvents(t *testing.T, store storage.FileStore, events []eventadapters.Event) {
 	t.Helper()
 	scorecardTestStopOnError(t, "events.jsonl", store.DeleteFile("events.jsonl"))
 	eventRepository := sharedrepositories.NewEventRepository(store)
@@ -132,16 +132,16 @@ func scorecardTestSeedEvents(t *testing.T, store storage.FileStore, events []ada
 }
 
 // scorecardTestStandardEvents is four questions between 09:00:00 and 09:11:30 (690 seconds).
-func scorecardTestStandardEvents() []adapters.Event {
+func scorecardTestStandardEvents() []eventadapters.Event {
 	start := testutil.FixedTime
-	return []adapters.Event{
-		scorecardTestEvent(start, adapters.EventTypeRunStarted),
-		scorecardTestEvent(start.Add(1*time.Minute), adapters.EventTypeQuestion),
-		scorecardTestEvent(start.Add(2*time.Minute), adapters.EventTypeQuestion),
-		scorecardTestEvent(start.Add(3*time.Minute), adapters.EventTypeAnswer),
-		scorecardTestEvent(start.Add(4*time.Minute), adapters.EventTypeQuestion),
-		scorecardTestEvent(start.Add(5*time.Minute), adapters.EventTypeQuestion),
-		scorecardTestEvent(start.Add(690*time.Second), adapters.EventTypeRunFinished),
+	return []eventadapters.Event{
+		scorecardTestEvent(start, eventadapters.EventTypeRunStarted),
+		scorecardTestEvent(start.Add(1*time.Minute), eventadapters.EventTypeQuestion),
+		scorecardTestEvent(start.Add(2*time.Minute), eventadapters.EventTypeQuestion),
+		scorecardTestEvent(start.Add(3*time.Minute), eventadapters.EventTypeAnswer),
+		scorecardTestEvent(start.Add(4*time.Minute), eventadapters.EventTypeQuestion),
+		scorecardTestEvent(start.Add(5*time.Minute), eventadapters.EventTypeQuestion),
+		scorecardTestEvent(start.Add(690*time.Second), eventadapters.EventTypeRunFinished),
 	}
 }
 

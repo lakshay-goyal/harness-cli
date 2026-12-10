@@ -10,7 +10,7 @@ import (
 	"strconv"
 	"strings"
 
-	"harness_cli/internal/adapters"
+	"harness_cli/internal/adapters/coreadapters"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/apperrors/verifyerrors"
 	"harness_cli/internal/config"
@@ -129,11 +129,11 @@ func fixIsFailWithReport(err error, report *verifymodels.VerifyReport) bool {
 }
 
 // fixBuilderCancelled says whether the context is done or the builder stopped with "aborted" (R22).
-func fixBuilderCancelled(ctx context.Context, runResult adapters.AgentRunResult, runError error) bool {
+func fixBuilderCancelled(ctx context.Context, runResult coreadapters.AgentRunResult, runError error) bool {
 	if ctx.Err() != nil {
 		return true
 	}
-	return runError == nil && runResult.StopReason == adapters.StopReasonAborted
+	return runError == nil && runResult.StopReason == coreadapters.StopReasonAborted
 }
 
 // fixCancelCause is the context's error, or context.Canceled when the builder aborted on a live context.
@@ -146,11 +146,11 @@ func fixCancelCause(ctx context.Context) error {
 
 // fixBuilderStopOutcome is the try outcome of a builder stop that leaves no answer to read: builder_turn_limit for
 // max_turns and builder_budget for budget (R12), or "" when the builder completed.
-func fixBuilderStopOutcome(runResult adapters.AgentRunResult) string {
+func fixBuilderStopOutcome(runResult coreadapters.AgentRunResult) string {
 	switch runResult.StopReason {
-	case adapters.StopReasonMaxTurns:
+	case coreadapters.StopReasonMaxTurns:
 		return verifymodels.FixOutcomeBuilderTurnLimit
-	case adapters.StopReasonBudget:
+	case coreadapters.StopReasonBudget:
 		return verifymodels.FixOutcomeBuilderBudget
 	}
 	return ""
@@ -158,12 +158,12 @@ func fixBuilderStopOutcome(runResult adapters.AgentRunResult) string {
 
 // fixBuilderFailure returns the cause when the builder run failed for an infrastructure reason (a call error, an
 // "error" stop or a stop reason Forge does not know), or nil when the run ended in a way that counts as a try.
-func fixBuilderFailure(runResult adapters.AgentRunResult, runError error) error {
+func fixBuilderFailure(runResult coreadapters.AgentRunResult, runError error) error {
 	if runError != nil {
 		return runError
 	}
 	switch runResult.StopReason {
-	case adapters.StopReasonCompleted, adapters.StopReasonMaxTurns, adapters.StopReasonBudget:
+	case coreadapters.StopReasonCompleted, coreadapters.StopReasonMaxTurns, coreadapters.StopReasonBudget:
 		return nil
 	}
 	return errors.New(fixUnknownStopReasonCause + strconv.Quote(runResult.StopReason))

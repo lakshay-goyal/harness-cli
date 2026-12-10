@@ -1,7 +1,7 @@
 package pipeline
 
 import (
-	"harness_cli/internal/adapters"
+	"harness_cli/internal/adapters/eventadapters"
 	"harness_cli/internal/apperrors/pipelineerrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models/pipelinemodels"
@@ -24,7 +24,7 @@ const (
 
 // guardPipelineRequest checks the shape of a pipeline run before anything is written (R01).
 // The checks run in a fixed order: mode, goal, stop_after, prompter, sink.
-func guardPipelineRequest(request pipelinemodels.PipelineRequest, prompter shared.Prompter, sink adapters.EventSink) error {
+func guardPipelineRequest(request pipelinemodels.PipelineRequest, prompter shared.Prompter, sink eventadapters.EventSink) error {
 	if !isPipelineMode(request.Mode) {
 		return sharederrors.NewErrInvalidInput("mode", `must be "new", "resume" or "research"`)
 	}

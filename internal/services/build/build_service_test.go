@@ -12,7 +12,8 @@ import (
 	"testing"
 	"time"
 
-	"harness_cli/internal/adapters"
+	"harness_cli/internal/adapters/coreadapters"
+	"harness_cli/internal/adapters/eventadapters"
 	"harness_cli/internal/apperrors/builderrors"
 	"harness_cli/internal/apperrors/designerrors"
 	"harness_cli/internal/apperrors/intakeerrors"
@@ -334,29 +335,29 @@ type buildServiceFakeCoreAdapter struct {
 	defaultCosts   map[string]float64
 	kindsByNode    map[string]string
 	cancel         context.CancelFunc
-	requests       []adapters.AgentRunRequest
+	requests       []coreadapters.AgentRunRequest
 	requestNodeIDs []string
-	sinks          []adapters.EventSink
+	sinks          []eventadapters.EventSink
 }
 
 // Run records the request and returns the next scripted answer for the node the request is for.
-func (core *buildServiceFakeCoreAdapter) Run(ctx context.Context, request adapters.AgentRunRequest, sink adapters.EventSink) (adapters.AgentRunResult, error) {
+func (core *buildServiceFakeCoreAdapter) Run(ctx context.Context, request coreadapters.AgentRunRequest, sink eventadapters.EventSink) (coreadapters.AgentRunResult, error) {
 	nodeID := buildServiceNodeIDOfRequest(request)
 	core.callLog.add("Run " + nodeID)
 	core.requests = append(core.requests, request)
 	core.requestNodeIDs = append(core.requestNodeIDs, nodeID)
 	core.sinks = append(core.sinks, sink)
 	if ctx.Err() != nil {
-		return adapters.AgentRunResult{}, ctx.Err()
+		return coreadapters.AgentRunResult{}, ctx.Err()
 	}
 	answer := core.nextAnswer(nodeID)
 	if answer.cancelFirst && core.cancel != nil {
 		core.cancel()
 	}
-	result := adapters.AgentRunResult{
+	result := coreadapters.AgentRunResult{
 		SessionID:            "session-" + nodeID,
 		StructuredOutputJSON: answer.structuredOutput,
-		Usage:                adapters.Usage{Model: "claude-opus-5-5", CostUSD: answer.costUSD},
+		Usage:                eventadapters.Usage{Model: "claude-opus-5-5", CostUSD: answer.costUSD},
 		StopReason:           answer.stopReason,
 		NumTurns:             3,
 	}
@@ -372,7 +373,7 @@ func (core *buildServiceFakeCoreAdapter) nextAnswer(nodeID string) buildServiceC
 	}
 	return buildServiceCoreAnswer{
 		structuredOutput: buildServiceValidAnswer(core.t, nodeID, core.kindsByNode[nodeID]),
-		stopReason:       adapters.StopReasonCompleted,
+		stopReason:       coreadapters.StopReasonCompleted,
 		costUSD:          core.defaultCosts[nodeID],
 	}
 }
@@ -384,7 +385,7 @@ func (core *buildServiceFakeCoreAdapter) Fork(ctx context.Context, sessionID str
 }
 
 // buildServiceNodeIDOfRequest finds the node a builder request is for from its body path in the write allowlist.
-func buildServiceNodeIDOfRequest(request adapters.AgentRunRequest) string {
+func buildServiceNodeIDOfRequest(request coreadapters.AgentRunRequest) string {
 	for _, path := range request.WriteAllowlist {
 		if strings.HasPrefix(path, "src/nodes/") && strings.HasSuffix(path, "/body.ts") {
 			return strings.TrimSuffix(strings.TrimPrefix(path, "src/nodes/"), "/body.ts")
@@ -414,7 +415,7 @@ func buildServiceValidAnswer(t *testing.T, nodeID string, kind string) json.RawM
 
 // buildServiceAnswer is a completed run with the given structured output and cost.
 func buildServiceAnswer(output string, costUSD float64) buildServiceCoreAnswer {
-	return buildServiceCoreAnswer{structuredOutput: json.RawMessage(output), stopReason: adapters.StopReasonCompleted, costUSD: costUSD}
+	return buildServiceCoreAnswer{structuredOutput: json.RawMessage(output), stopReason: coreadapters.StopReasonCompleted, costUSD: costUSD}
 }
 
 // buildServiceFixture holds every fake one build service test needs.
@@ -626,7 +627,7 @@ func TestBuildXPostingWritesOnlyBodiesAndPassesTheGate(t *testing.T) {
 		if !strings.Contains(request.Prompt, `<forge-data name="node">`) {
 			t.Errorf("request %d: expected the §4.5 prompt, got %q", index, request.Prompt)
 		}
-		if fixture.coreAdapter.sinks[index] != adapters.EventSink(fixture.eventSink) {
+		if fixture.coreAdapter.sinks[index] != eventadapters.EventSink(fixture.eventSink) {
 			t.Errorf("request %d: expected the event sink to be passed to the core", index)
 		}
 	}
@@ -945,7 +946,7 @@ func TestBuildRetriesOnceOnAnInvalidAnswer(t *testing.T) {
 			if err != nil {
 				t.Fatalf("expected the retry to succeed, got %v", err)
 			}
-			nodeRequests := []adapters.AgentRunRequest{}
+			nodeRequests := []coreadapters.AgentRunRequest{}
 			for index, request := range fixture.coreAdapter.requests {
 				if fixture.coreAdapter.requestNodeIDs[index] == testCase.nodeID {
 					nodeRequests = append(nodeRequests, request)
@@ -1005,7 +1006,7 @@ func TestBuildMapsBuilderStopsAndErrors(t *testing.T) {
 		check            func(t *testing.T, err error)
 	}{
 		{
-			name: "max turns", answer: buildServiceCoreAnswer{stopReason: adapters.StopReasonMaxTurns}, expectedExitCode: sharederrors.ExitCodeBlocked,
+			name: "max turns", answer: buildServiceCoreAnswer{stopReason: coreadapters.StopReasonMaxTurns}, expectedExitCode: sharederrors.ExitCodeBlocked,
 			check: func(t *testing.T, err error) {
 				t.Helper()
 
@@ -1016,7 +1017,7 @@ func TestBuildMapsBuilderStopsAndErrors(t *testing.T) {
 			},
 		},
 		{
-			name: "budget", answer: buildServiceCoreAnswer{stopReason: adapters.StopReasonBudget}, expectedExitCode: sharederrors.ExitCodeCancelled,
+			name: "budget", answer: buildServiceCoreAnswer{stopReason: coreadapters.StopReasonBudget}, expectedExitCode: sharederrors.ExitCodeCancelled,
 			check: func(t *testing.T, err error) {
 				t.Helper()
 
@@ -1027,7 +1028,7 @@ func TestBuildMapsBuilderStopsAndErrors(t *testing.T) {
 			},
 		},
 		{
-			name: "aborted", answer: buildServiceCoreAnswer{stopReason: adapters.StopReasonAborted}, expectedExitCode: sharederrors.ExitCodeCancelled,
+			name: "aborted", answer: buildServiceCoreAnswer{stopReason: coreadapters.StopReasonAborted}, expectedExitCode: sharederrors.ExitCodeCancelled,
 			check: func(t *testing.T, err error) {
 				t.Helper()
 
@@ -1038,7 +1039,7 @@ func TestBuildMapsBuilderStopsAndErrors(t *testing.T) {
 			},
 		},
 		{
-			name: "error stop", answer: buildServiceCoreAnswer{stopReason: adapters.StopReasonError}, expectedExitCode: sharederrors.ExitCodeDependencyUnavailable,
+			name: "error stop", answer: buildServiceCoreAnswer{stopReason: coreadapters.StopReasonError}, expectedExitCode: sharederrors.ExitCodeDependencyUnavailable,
 			check: func(t *testing.T, err error) {
 				t.Helper()
 
@@ -1103,7 +1104,7 @@ func TestBuildMapsBuilderStopsAndErrors(t *testing.T) {
 			},
 		},
 		{
-			name: "context done with a completed stop", answer: buildServiceCoreAnswer{err: errors.New("stream ended"), stopReason: adapters.StopReasonCompleted, cancelFirst: true}, expectedExitCode: sharederrors.ExitCodeCancelled,
+			name: "context done with a completed stop", answer: buildServiceCoreAnswer{err: errors.New("stream ended"), stopReason: coreadapters.StopReasonCompleted, cancelFirst: true}, expectedExitCode: sharederrors.ExitCodeCancelled,
 			check: func(t *testing.T, err error) {
 				t.Helper()
 
@@ -1700,8 +1701,8 @@ func TestBuildMapsTheRetryRunStopsLikeTheFirstRun(t *testing.T) {
 		retryAnswer      buildServiceCoreAnswer
 		expectedExitCode int
 	}{
-		{name: "retry hits the turn limit", retryAnswer: buildServiceCoreAnswer{stopReason: adapters.StopReasonMaxTurns}, expectedExitCode: sharederrors.ExitCodeBlocked},
-		{name: "retry budget runs out", retryAnswer: buildServiceCoreAnswer{stopReason: adapters.StopReasonBudget}, expectedExitCode: sharederrors.ExitCodeCancelled},
+		{name: "retry hits the turn limit", retryAnswer: buildServiceCoreAnswer{stopReason: coreadapters.StopReasonMaxTurns}, expectedExitCode: sharederrors.ExitCodeBlocked},
+		{name: "retry budget runs out", retryAnswer: buildServiceCoreAnswer{stopReason: coreadapters.StopReasonBudget}, expectedExitCode: sharederrors.ExitCodeCancelled},
 		{name: "retry gets a typed core error", retryAnswer: buildServiceCoreAnswer{err: upstreamError}, expectedExitCode: sharederrors.ExitCodeDependencyUnavailable},
 	}
 
@@ -1894,25 +1895,25 @@ func TestBuildResultStatusFollowsTheOutcome(t *testing.T) {
 		{
 			name: "turn limit", expectedStatus: buildmodels.BuildStatusBlocked,
 			arrange: func(fixture *buildServiceFixture) {
-				fixture.coreAdapter.answersByNode["draft"] = []buildServiceCoreAnswer{{stopReason: adapters.StopReasonMaxTurns}}
+				fixture.coreAdapter.answersByNode["draft"] = []buildServiceCoreAnswer{{stopReason: coreadapters.StopReasonMaxTurns}}
 			},
 		},
 		{
 			name: "budget", expectedStatus: buildmodels.BuildStatusCancelled,
 			arrange: func(fixture *buildServiceFixture) {
-				fixture.coreAdapter.answersByNode["draft"] = []buildServiceCoreAnswer{{stopReason: adapters.StopReasonBudget}}
+				fixture.coreAdapter.answersByNode["draft"] = []buildServiceCoreAnswer{{stopReason: coreadapters.StopReasonBudget}}
 			},
 		},
 		{
 			name: "aborted", expectedStatus: buildmodels.BuildStatusCancelled,
 			arrange: func(fixture *buildServiceFixture) {
-				fixture.coreAdapter.answersByNode["draft"] = []buildServiceCoreAnswer{{stopReason: adapters.StopReasonAborted}}
+				fixture.coreAdapter.answersByNode["draft"] = []buildServiceCoreAnswer{{stopReason: coreadapters.StopReasonAborted}}
 			},
 		},
 		{
 			name: "error stop", expectedStatus: buildmodels.BuildStatusError,
 			arrange: func(fixture *buildServiceFixture) {
-				fixture.coreAdapter.answersByNode["draft"] = []buildServiceCoreAnswer{{stopReason: adapters.StopReasonError}}
+				fixture.coreAdapter.answersByNode["draft"] = []buildServiceCoreAnswer{{stopReason: coreadapters.StopReasonError}}
 			},
 		},
 		{

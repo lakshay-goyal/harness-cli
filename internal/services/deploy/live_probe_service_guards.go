@@ -11,7 +11,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"harness_cli/internal/adapters"
+	"harness_cli/internal/adapters/processadapters"
 	"harness_cli/internal/apperrors/deployerrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models/deploymodels"
@@ -200,7 +200,7 @@ func (service *liveProbeService) checkSecretNames(secretNames []string) error {
 
 // acceptLiveProbeReport accepts a run's report only when the exit code, the line and the status all agree (R16).
 // The detail of a refusal is the last redacted `forge probe: ` stderr line, never any other stderr text.
-func acceptLiveProbeReport(result adapters.NodeRunResult, runID string, requestedNodeIDs []string, scanner shared.SecretScanner) (liveProbeReport, error) {
+func acceptLiveProbeReport(result processadapters.NodeRunResult, runID string, requestedNodeIDs []string, scanner shared.SecretScanner) (liveProbeReport, error) {
 	detail := lastStderrLine(result.Stderr, scanner)
 	if result.ExitCode != liveProbeExitPassed && result.ExitCode != liveProbeExitNotPassed {
 		return liveProbeReport{}, deployerrors.NewErrLiveProbeRunFailed(liveProbeReasonBadExit, detail, nil)

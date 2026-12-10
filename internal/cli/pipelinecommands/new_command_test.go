@@ -8,7 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"harness_cli/internal/adapters"
+	"harness_cli/internal/adapters/eventadapters"
+	"harness_cli/internal/adapters/prompteradapters"
 	"harness_cli/internal/apperrors/pipelineerrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/cli/sharedcommands"
@@ -34,7 +35,7 @@ const pipelineCommandProgressText = "[1/6] intake started · total $0.00\n" +
 
 // pipelineCommandFakeService records which method ran and with what, emits scripted events and returns an error.
 type pipelineCommandFakeService struct {
-	events        []adapters.Event
+	events        []eventadapters.Event
 	err           error
 	calledMethods []string
 	requests      []pipelinemodels.PipelineRequest
@@ -43,7 +44,7 @@ type pipelineCommandFakeService struct {
 }
 
 // emitEvents sends every scripted event to the sink.
-func (service *pipelineCommandFakeService) emitEvents(sink adapters.EventSink) error {
+func (service *pipelineCommandFakeService) emitEvents(sink eventadapters.EventSink) error {
 	for _, event := range service.events {
 		if err := sink.Emit(event); err != nil {
 			return err
@@ -53,7 +54,7 @@ func (service *pipelineCommandFakeService) emitEvents(sink adapters.EventSink) e
 }
 
 // RunNew records the call, emits the events and returns the scripted error.
-func (service *pipelineCommandFakeService) RunNew(ctx context.Context, goal string, prompter shared.Prompter, sink adapters.EventSink) error {
+func (service *pipelineCommandFakeService) RunNew(ctx context.Context, goal string, prompter shared.Prompter, sink eventadapters.EventSink) error {
 	service.calledMethods = append(service.calledMethods, "RunNew")
 	service.goals = append(service.goals, goal)
 	service.prompters = append(service.prompters, prompter)
@@ -64,7 +65,7 @@ func (service *pipelineCommandFakeService) RunNew(ctx context.Context, goal stri
 }
 
 // Resume records the call, emits the events and returns the scripted error.
-func (service *pipelineCommandFakeService) Resume(ctx context.Context, prompter shared.Prompter, sink adapters.EventSink) error {
+func (service *pipelineCommandFakeService) Resume(ctx context.Context, prompter shared.Prompter, sink eventadapters.EventSink) error {
 	service.calledMethods = append(service.calledMethods, "Resume")
 	service.prompters = append(service.prompters, prompter)
 	if err := service.emitEvents(sink); err != nil {
@@ -74,7 +75,7 @@ func (service *pipelineCommandFakeService) Resume(ctx context.Context, prompter 
 }
 
 // RunResearch records the call, emits the events and returns the scripted error.
-func (service *pipelineCommandFakeService) RunResearch(ctx context.Context, prompter shared.Prompter, sink adapters.EventSink) error {
+func (service *pipelineCommandFakeService) RunResearch(ctx context.Context, prompter shared.Prompter, sink eventadapters.EventSink) error {
 	service.calledMethods = append(service.calledMethods, "RunResearch")
 	service.prompters = append(service.prompters, prompter)
 	if err := service.emitEvents(sink); err != nil {
@@ -84,7 +85,7 @@ func (service *pipelineCommandFakeService) RunResearch(ctx context.Context, prom
 }
 
 // RunPipeline records the request, emits the events and returns the scripted error.
-func (service *pipelineCommandFakeService) RunPipeline(ctx context.Context, request pipelinemodels.PipelineRequest, prompter shared.Prompter, sink adapters.EventSink) (pipelinemodels.PipelineResult, error) {
+func (service *pipelineCommandFakeService) RunPipeline(ctx context.Context, request pipelinemodels.PipelineRequest, prompter shared.Prompter, sink eventadapters.EventSink) (pipelinemodels.PipelineResult, error) {
 	service.calledMethods = append(service.calledMethods, "RunPipeline")
 	service.requests = append(service.requests, request)
 	service.prompters = append(service.prompters, prompter)
@@ -95,32 +96,32 @@ func (service *pipelineCommandFakeService) RunPipeline(ctx context.Context, requ
 }
 
 // pipelineCommandEvent builds one S07 event with the given type and data.
-func pipelineCommandEvent(t *testing.T, eventType string, data any) adapters.Event {
+func pipelineCommandEvent(t *testing.T, eventType string, data any) eventadapters.Event {
 	t.Helper()
 	encoded, err := json.Marshal(data)
 	if err != nil {
 		t.Fatalf("could not encode event data: %v", err)
 	}
-	return adapters.Event{At: testutil.FixedTime, RunID: "run-20261128T090000-0a1b2c", Type: eventType, Data: encoded, SchemaVersion: adapters.CurrentEventSchemaVersion}
+	return eventadapters.Event{At: testutil.FixedTime, RunID: "run-20261128T090000-0a1b2c", Type: eventType, Data: encoded, SchemaVersion: eventadapters.CurrentEventSchemaVersion}
 }
 
 // pipelineCommandStep builds a pipeline_step event.
-func pipelineCommandStep(t *testing.T, step int, phase sharedmodels.ProjectPhase, status pipelinemodels.PipelineStepStatus, phaseCost float64, totalCost float64) adapters.Event {
+func pipelineCommandStep(t *testing.T, step int, phase sharedmodels.ProjectPhase, status pipelinemodels.PipelineStepStatus, phaseCost float64, totalCost float64) eventadapters.Event {
 	t.Helper()
 	data := pipelinemodels.PipelineStepData{Step: step, StepCount: 6, Phase: string(phase), Status: string(status), PhaseCostUSD: phaseCost, TotalCostUSD: totalCost}
 	return pipelineCommandEvent(t, pipelinemodels.PipelineEventTypeStep, data)
 }
 
 // pipelineCommandProgressEvents are the §4.3 example events, with one phase_changed the printer must ignore.
-func pipelineCommandProgressEvents(t *testing.T) []adapters.Event {
+func pipelineCommandProgressEvents(t *testing.T) []eventadapters.Event {
 	t.Helper()
 	paused := pipelinemodels.PipelineStepData{Step: 3, StepCount: 6, Phase: "design", Status: "paused", PhaseCostUSD: 0.31, TotalCostUSD: 1.13,
 		Hint: pipelineCommandDesignHint, ExitCode: sharederrors.ExitCodeGateNotPassed, ErrorCode: "pipeline_paused"}
 	finished := pipelinemodels.PipelineStepData{Step: 6, StepCount: 6, Phase: "simulate", Status: string(pipelinemodels.PipelineStatusFinished), PhaseCostUSD: 0.2, TotalCostUSD: 2.95,
 		Hint: "forge deploy --target local-cron"}
-	return []adapters.Event{
+	return []eventadapters.Event{
 		pipelineCommandStep(t, 1, sharedmodels.PhaseIntake, pipelinemodels.PipelineStepStatusStarted, 0, 0),
-		pipelineCommandEvent(t, adapters.EventTypePhaseChanged, adapters.PhaseChangedData{Phase: "intake", Status: "passed"}),
+		pipelineCommandEvent(t, eventadapters.EventTypePhaseChanged, eventadapters.PhaseChangedData{Phase: "intake", Status: "passed"}),
 		pipelineCommandStep(t, 1, sharedmodels.PhaseIntake, pipelinemodels.PipelineStepStatusPassed, 0.42, 0.42),
 		pipelineCommandStep(t, 2, sharedmodels.PhaseResearch, pipelinemodels.PipelineStepStatusStarted, 0, 0.42),
 		pipelineCommandStep(t, 2, sharedmodels.PhaseResearch, pipelinemodels.PipelineStepStatusPassed, 0.40, 0.82),
@@ -160,7 +161,7 @@ func TestNewCommandPrintsProgressLines(t *testing.T) {
 		if service.requests[0] != expectedRequest {
 			t.Errorf("expected request %+v, got %+v", expectedRequest, service.requests[0])
 		}
-		if _, isAnswerFile := service.prompters[0].(*adapters.AnswerFilePrompter); !isAnswerFile {
+		if _, isAnswerFile := service.prompters[0].(*prompteradapters.AnswerFilePrompter); !isAnswerFile {
 			t.Errorf("expected an AnswerFilePrompter, got %T", service.prompters[0])
 		}
 	})
@@ -168,7 +169,7 @@ func TestNewCommandPrintsProgressLines(t *testing.T) {
 	t.Run("control characters from stored data are replaced (E28)", func(t *testing.T) {
 		paused := pipelinemodels.PipelineStepData{Step: 1, StepCount: 6, Phase: "intake", Status: "paused", Hint: "goal \x1b[2J was not signed", ExitCode: 5, ErrorCode: "pipeline_paused"}
 		stopped := pipelinemodels.PipelineStepData{Step: 4, StepCount: 6, Phase: "build", Status: "stopped", Message: "phase build is blocked: \x1b]0;title\x07", ExitCode: 7, ErrorCode: "pipeline_phase_blocked"}
-		service := &pipelineCommandFakeService{events: []adapters.Event{
+		service := &pipelineCommandFakeService{events: []eventadapters.Event{
 			pipelineCommandEvent(t, pipelinemodels.PipelineEventTypeStep, paused),
 			pipelineCommandEvent(t, pipelinemodels.PipelineEventTypeStep, stopped),
 		}}
@@ -189,7 +190,7 @@ func TestNewCommandPrintsProgressLines(t *testing.T) {
 	t.Run("stopped and stopped_after lines", func(t *testing.T) {
 		stopped := pipelinemodels.PipelineStepData{Step: 4, StepCount: 6, Phase: "build", Status: "stopped", PhaseCostUSD: 0.10, TotalCostUSD: 1.23, ExitCode: 6, ErrorCode: "build_node_failed"}
 		stoppedAfter := pipelinemodels.PipelineStepData{Step: 2, StepCount: 6, Phase: "research", Status: string(pipelinemodels.PipelineStatusStoppedAfter), TotalCostUSD: 0.82}
-		service := &pipelineCommandFakeService{events: []adapters.Event{
+		service := &pipelineCommandFakeService{events: []eventadapters.Event{
 			pipelineCommandEvent(t, pipelinemodels.PipelineEventTypeStep, stopped),
 			pipelineCommandEvent(t, pipelinemodels.PipelineEventTypeFinished, stoppedAfter),
 		}}
@@ -209,7 +210,7 @@ func TestNewCommandExitsWithTheStepErrorCode(t *testing.T) {
 	paused := pipelinemodels.PipelineStepData{Step: 3, StepCount: 6, Phase: "design", Status: "paused", PhaseCostUSD: 0.31, TotalCostUSD: 1.13,
 		Hint: pipelineCommandDesignHint, ExitCode: 5, ErrorCode: "pipeline_paused"}
 	service := &pipelineCommandFakeService{
-		events: []adapters.Event{pipelineCommandEvent(t, pipelinemodels.PipelineEventTypeStep, paused)},
+		events: []eventadapters.Event{pipelineCommandEvent(t, pipelinemodels.PipelineEventTypeStep, paused)},
 		err:    pipelineerrors.NewErrPipelinePaused("design", "variant_picked", pipelineCommandDesignHint),
 	}
 
@@ -271,13 +272,13 @@ func TestNewCommandRefusesBadArgumentsAndAnswerPaths(t *testing.T) {
 func TestPipelineProgressPrinterIgnoresOtherEventsAndBadData(t *testing.T) {
 	testCases := []struct {
 		name  string
-		event adapters.Event
+		event eventadapters.Event
 	}{
-		{name: "phase_changed", event: adapters.Event{Type: adapters.EventTypePhaseChanged, Data: json.RawMessage(`{"phase":"build","status":"passed"}`)}},
-		{name: "tool_call", event: adapters.Event{Type: adapters.EventTypeToolCall, Data: json.RawMessage(`{"tool_use_id":"1"}`)}},
-		{name: "pipeline_step with an array", event: adapters.Event{Type: pipelinemodels.PipelineEventTypeStep, Data: json.RawMessage(`[1,2]`)}},
-		{name: "pipeline_step with null", event: adapters.Event{Type: pipelinemodels.PipelineEventTypeStep, Data: json.RawMessage(`null`)}},
-		{name: "pipeline_finished with no data", event: adapters.Event{Type: pipelinemodels.PipelineEventTypeFinished}},
+		{name: "phase_changed", event: eventadapters.Event{Type: eventadapters.EventTypePhaseChanged, Data: json.RawMessage(`{"phase":"build","status":"passed"}`)}},
+		{name: "tool_call", event: eventadapters.Event{Type: eventadapters.EventTypeToolCall, Data: json.RawMessage(`{"tool_use_id":"1"}`)}},
+		{name: "pipeline_step with an array", event: eventadapters.Event{Type: pipelinemodels.PipelineEventTypeStep, Data: json.RawMessage(`[1,2]`)}},
+		{name: "pipeline_step with null", event: eventadapters.Event{Type: pipelinemodels.PipelineEventTypeStep, Data: json.RawMessage(`null`)}},
+		{name: "pipeline_finished with no data", event: eventadapters.Event{Type: pipelinemodels.PipelineEventTypeFinished}},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {

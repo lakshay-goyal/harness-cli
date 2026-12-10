@@ -10,7 +10,8 @@ import (
 	"testing"
 	"unicode/utf8"
 
-	"harness_cli/internal/adapters"
+	"harness_cli/internal/adapters/eventadapters"
+	"harness_cli/internal/adapters/judgeadapters"
 	"harness_cli/internal/assets"
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/models/verifymodels"
@@ -299,11 +300,11 @@ func TestJudgeSimulationMapsTheVerdictToTheL4Layer(t *testing.T) {
 					t.Fatalf("could not delete gaps.json: %v", err)
 				}
 			}
-			usage := adapters.Usage{Model: "judge-model", InputTokens: 7}
-			answer := holisticJudgeAnswer{verdict: holisticEncodeVerdict(t, testCase.verdict), modelFamily: adapters.ModelFamilyOpenAI, usage: usage}
+			usage := eventadapters.Usage{Model: "judge-model", InputTokens: 7}
+			answer := holisticJudgeAnswer{verdict: holisticEncodeVerdict(t, testCase.verdict), modelFamily: judgeadapters.ModelFamilyOpenAI, usage: usage}
 			if testCase.fellBack {
 				answer.fellBack = true
-				answer.modelFamily = adapters.ModelFamilyAnthropic
+				answer.modelFamily = judgeadapters.ModelFamilyAnthropic
 			}
 			rig := newHolisticRigOnStore(memoryStore, memoryStore, answer)
 

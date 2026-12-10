@@ -16,7 +16,8 @@ import (
 	"testing"
 	"time"
 
-	"harness_cli/internal/adapters"
+	"harness_cli/internal/adapters/eventadapters"
+	"harness_cli/internal/adapters/judgeadapters"
 	"harness_cli/internal/apperrors/designerrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/assets"
@@ -82,37 +83,37 @@ func (fake *specReviewFakeProfileService) GetProfile(name string) (*sharedmodels
 // specReviewJudgeAnswer is one scripted answer of the recording judge.
 type specReviewJudgeAnswer struct {
 	verdict string
-	result  *adapters.JudgeResult // used instead of verdict when set
+	result  *judgeadapters.JudgeResult // used instead of verdict when set
 	err     error
 }
 
 // specReviewRecordingJudge returns its answers in order and records every request.
 type specReviewRecordingJudge struct {
 	answers  []specReviewJudgeAnswer
-	requests []adapters.JudgeRequest
+	requests []judgeadapters.JudgeRequest
 	onCall   func(callNumber int)
 }
 
-func (judge *specReviewRecordingJudge) Judge(ctx context.Context, request adapters.JudgeRequest) (adapters.JudgeResult, error) {
+func (judge *specReviewRecordingJudge) Judge(ctx context.Context, request judgeadapters.JudgeRequest) (judgeadapters.JudgeResult, error) {
 	judge.requests = append(judge.requests, request)
 	callNumber := len(judge.requests)
 	if judge.onCall != nil {
 		judge.onCall(callNumber)
 	}
 	if callNumber > len(judge.answers) {
-		return adapters.JudgeResult{}, errors.New("recording judge has no answer left")
+		return judgeadapters.JudgeResult{}, errors.New("recording judge has no answer left")
 	}
 	answer := judge.answers[callNumber-1]
 	if answer.err != nil {
 		if answer.result != nil {
 			return *answer.result, answer.err
 		}
-		return adapters.JudgeResult{}, answer.err
+		return judgeadapters.JudgeResult{}, answer.err
 	}
 	if answer.result != nil {
 		return *answer.result, nil
 	}
-	return adapters.JudgeResult{VerdictJSON: json.RawMessage(answer.verdict), ModelFamily: "codex"}, nil
+	return judgeadapters.JudgeResult{VerdictJSON: json.RawMessage(answer.verdict), ModelFamily: "codex"}, nil
 }
 
 // specReviewTypedJudgeError is a typed Forge error a judge could return.
@@ -153,7 +154,7 @@ func specReviewVerdictForSeverities(severities []string, labels []string) string
 }
 
 // newSpecReviewServiceWith builds the service on top of the given fakes.
-func newSpecReviewServiceWith(specService SpecService, profileService shared.ProfileService, judge adapters.JudgeAdapter, logger *slog.Logger, clock func() time.Time) SpecReviewService {
+func newSpecReviewServiceWith(specService SpecService, profileService shared.ProfileService, judge judgeadapters.JudgeAdapter, logger *slog.Logger, clock func() time.Time) SpecReviewService {
 	if logger == nil {
 		logger = testutil.DiscardLogger()
 	}
@@ -161,7 +162,7 @@ func newSpecReviewServiceWith(specService SpecService, profileService shared.Pro
 }
 
 // newSpecReviewTestService builds the service with a fake spec service holding spec and a fake profile service.
-func newSpecReviewTestService(spec *designmodels.WorkflowSpec, judge adapters.JudgeAdapter, logger *slog.Logger) SpecReviewService {
+func newSpecReviewTestService(spec *designmodels.WorkflowSpec, judge judgeadapters.JudgeAdapter, logger *slog.Logger) SpecReviewService {
 	specService := &specReviewFakeSpecService{spec: spec, sessionIdentifier: specReviewSessionIdentifier}
 	profileService := &specReviewFakeProfileService{profile: specReviewTestProfile()}
 	return newSpecReviewServiceWith(specService, profileService, judge, logger, testutil.FixedClock())
@@ -329,11 +330,11 @@ func TestSpecReviewMaterialsHoldExactlyTheSpecFields(t *testing.T) {
 // T07 (R10; E05, E18, E30, E34, E40): the record carries every field of the model.
 func TestReviewSpecReturnsTheTaggedRecord(t *testing.T) {
 	path := "variants/b/my spec.yaml"
-	result := adapters.JudgeResult{
+	result := judgeadapters.JudgeResult{
 		VerdictJSON: json.RawMessage(`{"findings":[]}`),
 		ModelFamily: "claude",
 		FellBack:    true,
-		Usage:       adapters.Usage{InputTokens: 5120, OutputTokens: 410, CostUSD: 0.0123},
+		Usage:       eventadapters.Usage{InputTokens: 5120, OutputTokens: 410, CostUSD: 0.0123},
 	}
 	judge := &specReviewRecordingJudge{answers: []specReviewJudgeAnswer{{result: &result}}}
 	specService := &specReviewFakeSpecService{spec: specReviewTestSpec()}
@@ -719,7 +720,7 @@ func TestReviewSpecReturnsContextErrorsRawAndLogsNoError(t *testing.T) {
 
 // T17 (R08; E27): when the judge returns an error and a result, the error wins.
 func TestReviewSpecIgnoresTheResultWhenTheJudgeReturnsAnError(t *testing.T) {
-	result := adapters.JudgeResult{VerdictJSON: json.RawMessage(`{"findings":[]}`), ModelFamily: "codex"}
+	result := judgeadapters.JudgeResult{VerdictJSON: json.RawMessage(`{"findings":[]}`), ModelFamily: "codex"}
 	judge := &specReviewRecordingJudge{answers: []specReviewJudgeAnswer{{result: &result, err: errors.New("codex crashed")}}}
 	service := newSpecReviewTestService(specReviewTestSpec(), judge, nil)
 

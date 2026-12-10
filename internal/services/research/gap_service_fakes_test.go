@@ -10,7 +10,9 @@ import (
 	"testing"
 	"time"
 
-	"harness_cli/internal/adapters"
+	"harness_cli/internal/adapters/coreadapters"
+	"harness_cli/internal/adapters/eventadapters"
+	"harness_cli/internal/adapters/prompteradapters"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/models/researchmodels"
@@ -97,29 +99,29 @@ func gapTestDefaultProposal() gapTestProposal {
 }
 
 // gapTestCompletedResult is a completed run whose structured output is the given text.
-func gapTestCompletedResult(structuredOutput string) adapters.AgentRunResult {
-	return adapters.AgentRunResult{
+func gapTestCompletedResult(structuredOutput string) coreadapters.AgentRunResult {
+	return coreadapters.AgentRunResult{
 		SessionID:            "session-gaps",
 		StructuredOutputJSON: json.RawMessage(structuredOutput),
-		Usage:                adapters.Usage{Model: gapTestProfileModel, InputTokens: 100, OutputTokens: 50, CostUSD: 0.01},
-		StopReason:           adapters.StopReasonCompleted,
+		Usage:                eventadapters.Usage{Model: gapTestProfileModel, InputTokens: 100, OutputTokens: 50, CostUSD: 0.01},
+		StopReason:           coreadapters.StopReasonCompleted,
 		NumTurns:             1,
 	}
 }
 
 // fakeGapCoreAdapter returns one scripted result and error, and records every call.
 type fakeGapCoreAdapter struct {
-	result         adapters.AgentRunResult
+	result         coreadapters.AgentRunResult
 	err            error
-	requests       []adapters.AgentRunRequest
-	sinks          []adapters.EventSink
+	requests       []coreadapters.AgentRunRequest
+	sinks          []eventadapters.EventSink
 	hadDeadline    []bool
 	timeLeft       []time.Duration
 	cancelFunction context.CancelFunc // when set, the call cancels its caller and returns ctx.Err()
 }
 
 // Run records the request, the sink and the deadline, and returns the script.
-func (core *fakeGapCoreAdapter) Run(ctx context.Context, request adapters.AgentRunRequest, sink adapters.EventSink) (adapters.AgentRunResult, error) {
+func (core *fakeGapCoreAdapter) Run(ctx context.Context, request coreadapters.AgentRunRequest, sink eventadapters.EventSink) (coreadapters.AgentRunResult, error) {
 	core.requests = append(core.requests, request)
 	core.sinks = append(core.sinks, sink)
 	deadline, hasDeadline := ctx.Deadline()
@@ -127,7 +129,7 @@ func (core *fakeGapCoreAdapter) Run(ctx context.Context, request adapters.AgentR
 	core.timeLeft = append(core.timeLeft, time.Until(deadline))
 	if core.cancelFunction != nil {
 		core.cancelFunction()
-		return adapters.AgentRunResult{}, ctx.Err()
+		return coreadapters.AgentRunResult{}, ctx.Err()
 	}
 	return core.result, core.err
 }
@@ -277,7 +279,7 @@ func (prompter *scriptedGapPrompter) Ask(question sharedmodels.Question) (shared
 	}
 	value, found := prompter.answers[question.ID]
 	if !found {
-		answer, hasDefault := adapters.DefaultAnswer(question)
+		answer, hasDefault := prompteradapters.DefaultAnswer(question)
 		if !hasDefault {
 			return sharedmodels.Answer{}, sharederrors.NewErrAnswerMissing(question.ID, question.Slot, gapTestAnswersPath)
 		}

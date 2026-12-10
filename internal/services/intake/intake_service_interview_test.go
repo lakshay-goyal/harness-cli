@@ -12,7 +12,8 @@ import (
 	"testing"
 	"time"
 
-	"harness_cli/internal/adapters"
+	"harness_cli/internal/adapters/coreadapters"
+	"harness_cli/internal/adapters/eventadapters"
 	"harness_cli/internal/apperrors/intakeerrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/assets"
@@ -315,8 +316,8 @@ func TestRunIntakeFallsBackToEngineQuestionsWhenInterviewerFails(t *testing.T) {
 		expectDraftIncomplete bool
 	}{
 		{name: "core error", reply: intakeCoreReply{err: errors.New("upstream down")}},
-		{name: "stop reason max_turns", reply: intakeCoreReply{result: adapters.AgentRunResult{StopReason: adapters.StopReasonMaxTurns, StructuredOutputJSON: json.RawMessage(`{"prefills":[],"questions":[{"slot":"accounts","text":"Reworded?"}]}`)}}},
-		{name: "empty output", reply: intakeCoreReply{result: adapters.AgentRunResult{StopReason: adapters.StopReasonCompleted}}},
+		{name: "stop reason max_turns", reply: intakeCoreReply{result: coreadapters.AgentRunResult{StopReason: coreadapters.StopReasonMaxTurns, StructuredOutputJSON: json.RawMessage(`{"prefills":[],"questions":[{"slot":"accounts","text":"Reworded?"}]}`)}}},
+		{name: "empty output", reply: intakeCoreReply{result: coreadapters.AgentRunResult{StopReason: coreadapters.StopReasonCompleted}}},
 		{name: "not JSON", reply: intakeReply(`questions please`)},
 		{name: "unknown key", reply: intakeReply(`{"prefills":[],"questions":[{"slot":"accounts","text":"Reworded?"}],"extra":1}`)},
 		{name: "trailing data", reply: intakeReply(`{"prefills":[],"questions":[{"slot":"accounts","text":"Reworded?"}]} {}`)},
@@ -380,14 +381,14 @@ func TestRunIntakeEmitsQuestionAndAnswerEvents(t *testing.T) {
 	for index, question := range asked {
 		questionEvent := harness.sink.Events[2*index]
 		answerEvent := harness.sink.Events[2*index+1]
-		if questionEvent.Type != adapters.EventTypeQuestion || answerEvent.Type != adapters.EventTypeAnswer {
+		if questionEvent.Type != eventadapters.EventTypeQuestion || answerEvent.Type != eventadapters.EventTypeAnswer {
 			t.Fatalf("event pair %d: expected question then answer, got %q %q", index, questionEvent.Type, answerEvent.Type)
 		}
-		if questionEvent.RunID != runID || answerEvent.RunID != runID || questionEvent.SchemaVersion != adapters.CurrentEventSchemaVersion {
+		if questionEvent.RunID != runID || answerEvent.RunID != runID || questionEvent.SchemaVersion != eventadapters.CurrentEventSchemaVersion {
 			t.Errorf("event pair %d: expected run id %q and the current schema version", index, runID)
 		}
-		var questionData adapters.QuestionData
-		var answerData adapters.AnswerData
+		var questionData eventadapters.QuestionData
+		var answerData eventadapters.AnswerData
 		requireNoError(t, json.Unmarshal(questionEvent.Data, &questionData), "decoding question data")
 		requireNoError(t, json.Unmarshal(answerEvent.Data, &answerData), "decoding answer data")
 		if questionData.QuestionID != question.ID || questionData.Text != question.Text || answerData.QuestionID != question.ID {

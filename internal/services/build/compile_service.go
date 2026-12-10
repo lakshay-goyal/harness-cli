@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"harness_cli/internal/adapters"
+	"harness_cli/internal/adapters/processadapters"
 	"harness_cli/internal/apperrors/builderrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models/buildmodels"
@@ -62,7 +62,7 @@ type compileService struct {
 	targetNames      []string
 	projectFileStore storage.FileStore
 	openOutputStore  func(directory string) storage.FileStore
-	nodeRunner       adapters.NodeRunner
+	nodeRunner       processadapters.NodeRunner
 	checkTimeout     time.Duration
 	logger           *slog.Logger
 }
@@ -70,7 +70,7 @@ type compileService struct {
 // NewCompileService builds the compile service. Every target must have a name no other target has.
 func NewCompileService(specService design.SpecService, intentService intake.IntentService, targets []CompileTarget,
 	projectFileStore storage.FileStore, openOutputStore func(directory string) storage.FileStore,
-	nodeRunner adapters.NodeRunner, checkTimeout time.Duration, logger *slog.Logger) (CompileService, error) {
+	nodeRunner processadapters.NodeRunner, checkTimeout time.Duration, logger *slog.Logger) (CompileService, error) {
 	targetsByName := map[string]CompileTarget{}
 	targetNames := []string{}
 	for _, target := range targets {
@@ -212,7 +212,7 @@ func (service *compileService) checkNodeBeforeCompiling(ctx context.Context, tar
 // A timeout is a check that ran and failed (exit 6); a cancel comes back unchanged; anything else means node
 // cannot start (exit 9).
 func (service *compileService) checkCompiledProject(ctx context.Context, outputStore storage.FileStore, result buildmodels.CompileResult) error {
-	checkResult, err := service.nodeRunner.Run(ctx, adapters.NodeRunRequest{
+	checkResult, err := service.nodeRunner.Run(ctx, processadapters.NodeRunRequest{
 		Directory: outputStore.RootDirectory(),
 		Arguments: compileCheckArguments,
 		Timeout:   service.checkTimeout,

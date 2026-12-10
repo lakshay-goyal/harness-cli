@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 
+	"harness_cli/internal/adapters/coreadapters"
+	"harness_cli/internal/adapters/scriptedadapters"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/config"
 	"harness_cli/internal/sidecar"
@@ -31,7 +33,7 @@ const (
 
 // NewCoreAdapterFromConfig builds the core FORGE_CORE names. A sidecar core starts on first use.
 func NewCoreAdapterFromConfig(coreConfig config.CoreConfig, sidecarConfig config.SidecarConfig,
-	decider ToolCallDecider, logger *slog.Logger) (ClosableCoreAdapter, error) {
+	decider coreadapters.ToolCallDecider, logger *slog.Logger) (coreadapters.ClosableCoreAdapter, error) {
 	switch coreConfig.Core {
 	case config.CoreScripted:
 		return newScriptedClosableCoreAdapter(coreConfig.ScriptPath)
@@ -77,7 +79,7 @@ func SidecarEntryPathFor(core string, sidecarConfig config.SidecarConfig) (strin
 }
 
 // NewProcessSidecarStarter returns a starter that checks entryPath exists, then calls sidecar.Start.
-func NewProcessSidecarStarter(spec sidecar.ProcessSpec, entryPath string) SidecarStarter {
+func NewProcessSidecarStarter(spec sidecar.ProcessSpec, entryPath string) coreadapters.SidecarStarter {
 	return &processSidecarStarter{spec: spec, entryPath: entryPath}
 }
 
@@ -105,7 +107,7 @@ func (starter *processSidecarStarter) StartSidecar(ctx context.Context, handlers
 
 // scriptedClosableCoreAdapter is the scripted core with a Close that does nothing: it owns no process.
 type scriptedClosableCoreAdapter struct {
-	CoreAdapter
+	coreadapters.CoreAdapter
 }
 
 // Close returns nil: the scripted core has nothing to stop.
@@ -114,11 +116,11 @@ func (adapter scriptedClosableCoreAdapter) Close(ctx context.Context) error {
 }
 
 // newScriptedClosableCoreAdapter loads the script FORGE_CORE_SCRIPT names. Script errors pass through unchanged.
-func newScriptedClosableCoreAdapter(scriptPath string) (ClosableCoreAdapter, error) {
+func newScriptedClosableCoreAdapter(scriptPath string) (coreadapters.ClosableCoreAdapter, error) {
 	if strings.TrimSpace(scriptPath) == "" {
 		return nil, sharederrors.NewErrInvalidInput(config.CoreScriptEnvName, coreScriptReason)
 	}
-	scriptedCore, err := NewScriptedCoreAdapter(scriptPath)
+	scriptedCore, err := scriptedadapters.NewScriptedCoreAdapter(scriptPath)
 	if err != nil {
 		return nil, err
 	}
@@ -126,7 +128,7 @@ func newScriptedClosableCoreAdapter(scriptPath string) (ClosableCoreAdapter, err
 }
 
 // newLazySidecarCoreAdapter builds a sidecar core whose process starts on the first Run or Fork (D02).
-func newLazySidecarCoreAdapter(core string, sidecarConfig config.SidecarConfig, decider ToolCallDecider, logger *slog.Logger) (ClosableCoreAdapter, error) {
+func newLazySidecarCoreAdapter(core string, sidecarConfig config.SidecarConfig, decider coreadapters.ToolCallDecider, logger *slog.Logger) (coreadapters.ClosableCoreAdapter, error) {
 	if decider == nil {
 		return nil, sharederrors.NewErrInvalidInput(toolCallDeciderField, sidecarDeciderReason)
 	}
@@ -135,7 +137,7 @@ func newLazySidecarCoreAdapter(core string, sidecarConfig config.SidecarConfig, 
 		return nil, err
 	}
 	spec := processSpecWithEntryPath(core, entryPath, sidecarConfig, logger)
-	return NewSidecarCoreAdapter(NewProcessSidecarStarter(spec, entryPath), decider), nil
+	return coreadapters.NewSidecarCoreAdapter(NewProcessSidecarStarter(spec, entryPath), decider), nil
 }
 
 // pythonProgramFor returns the host's own virtual-environment Python when it is a file, else python3 from PATH.

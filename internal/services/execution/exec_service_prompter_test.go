@@ -6,7 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"harness_cli/internal/adapters"
+	"harness_cli/internal/adapters/eventadapters"
+	"harness_cli/internal/adapters/prompteradapters"
 	"harness_cli/internal/apperrors/bencherrors"
 	"harness_cli/internal/apperrors/executionerrors"
 	"harness_cli/internal/apperrors/sharederrors"
@@ -63,7 +64,7 @@ func execTestAcceptQuestion() sharedmodels.Question {
 }
 
 // execTestNewHeadlessPrompter wraps a source in the headless rules with the exec run id and the fixed clock.
-func execTestNewHeadlessPrompter(source shared.Prompter, sink adapters.EventSink, emitQuestionEvents bool) *headlessPrompter {
+func execTestNewHeadlessPrompter(source shared.Prompter, sink eventadapters.EventSink, emitQuestionEvents bool) *headlessPrompter {
 	return &headlessPrompter{source: source, eventSink: sink, emitQuestionEvents: emitQuestionEvents, runID: execTestRunID, clock: testutil.FixedClock()}
 }
 
@@ -72,7 +73,7 @@ func execTestAnswerEvents(t *testing.T, sink *execRecordingEventSink) []execTest
 	t.Helper()
 	answerEvents := []execTestAnswerEventData{}
 	for _, event := range sink.events {
-		if event.Type != adapters.EventTypeAnswer {
+		if event.Type != eventadapters.EventTypeAnswer {
 			continue
 		}
 		var data execTestAnswerEventData
@@ -150,7 +151,7 @@ func TestHeadlessPrompterAnswersMustGapOverrideNo(t *testing.T) {
 			if answer.QuestionID != testCase.question.ID || strings.Join(answer.Values, ",") != sharedmodels.ConfirmAnswerNo {
 				t.Errorf("expected no, got %#v", answer)
 			}
-			expectedOverride := adapters.ExecOverride{QuestionID: testCase.question.ID, From: "not asked", To: "no", Rule: adapters.ExecOverrideNeverOverrideMustGap}
+			expectedOverride := eventadapters.ExecOverride{QuestionID: testCase.question.ID, From: "not asked", To: "no", Rule: eventadapters.ExecOverrideNeverOverrideMustGap}
 			if len(prompter.overrides) != 1 || prompter.overrides[0] != expectedOverride {
 				t.Errorf("expected override %#v, got %#v", expectedOverride, prompter.overrides)
 			}
@@ -210,7 +211,7 @@ func TestHeadlessPrompterTurnsDefaultYesIntoNo(t *testing.T) {
 				}
 				return
 			}
-			expectedOverride := adapters.ExecOverride{QuestionID: testCase.question.ID, From: "yes", To: "no", Rule: adapters.ExecOverrideDefaultNeverApproves}
+			expectedOverride := eventadapters.ExecOverride{QuestionID: testCase.question.ID, From: "yes", To: "no", Rule: eventadapters.ExecOverrideDefaultNeverApproves}
 			if len(prompter.overrides) != 1 || prompter.overrides[0] != expectedOverride {
 				t.Errorf("expected override %#v, got %#v", expectedOverride, prompter.overrides)
 			}
@@ -248,7 +249,7 @@ func TestDefaultsOnlyPrompterUsesDefaultOrReturnsAnswerRequired(t *testing.T) {
 	if defaultYesError != nil || strings.Join(defaultYesAnswer.Values, ",") != "no" {
 		t.Errorf("expected a default yes to become no, got %#v and %v", defaultYesAnswer, defaultYesError)
 	}
-	if len(headless.overrides) != 1 || headless.overrides[0].Rule != adapters.ExecOverrideDefaultNeverApproves {
+	if len(headless.overrides) != 1 || headless.overrides[0].Rule != eventadapters.ExecOverrideDefaultNeverApproves {
 		t.Errorf("expected a default_never_approves override, got %#v", headless.overrides)
 	}
 }
@@ -271,15 +272,15 @@ func TestHeadlessPrompterEmitsQuestionAndAnswerEventsForAnswerFile(t *testing.T)
 	if emittingError != nil || silentError != nil {
 		t.Fatalf("expected no errors, got %v and %v", emittingError, silentError)
 	}
-	if len(emittingSink.events) != 2 || emittingSink.events[0].Type != adapters.EventTypeQuestion || emittingSink.events[1].Type != adapters.EventTypeAnswer {
+	if len(emittingSink.events) != 2 || emittingSink.events[0].Type != eventadapters.EventTypeQuestion || emittingSink.events[1].Type != eventadapters.EventTypeAnswer {
 		t.Fatalf("expected a question then an answer event, got %#v", emittingSink.events)
 	}
 	for _, event := range emittingSink.events {
-		if event.RunID != execTestRunID || !event.At.Equal(testutil.FixedTime) || event.SchemaVersion != adapters.CurrentEventSchemaVersion {
+		if event.RunID != execTestRunID || !event.At.Equal(testutil.FixedTime) || event.SchemaVersion != eventadapters.CurrentEventSchemaVersion {
 			t.Errorf("expected the exec run id, the clock and version 1, got %#v", event)
 		}
 	}
-	var questionData adapters.QuestionData
+	var questionData eventadapters.QuestionData
 	if err := json.Unmarshal(emittingSink.events[0].Data, &questionData); err != nil || questionData.QuestionID != "q3" || questionData.Text != question.Text {
 		t.Errorf("unexpected question data %s", emittingSink.events[0].Data)
 	}
@@ -301,7 +302,7 @@ func TestHeadlessPrompterApprovesOnlyTheGatesThePersonaLists(t *testing.T) {
 
 	t.Run("seed persona gates block", func(t *testing.T) {
 		sink := &execRecordingEventSink{}
-		persona, err := adapters.NewPersonaPrompter(execTestPersona(map[string]string{
+		persona, err := prompteradapters.NewPersonaPrompter(execTestPersona(map[string]string{
 			sharedmodels.PersonaGateSignIntent: sharedmodels.PersonaGateApprove, sharedmodels.PersonaGateDesignPick: sharedmodels.PersonaGatePickRecommended,
 		}), sink, execTestRunID, testutil.FixedClock())
 		if err != nil {
@@ -353,7 +354,7 @@ func TestHeadlessPrompterApprovesOnlyTheGatesThePersonaLists(t *testing.T) {
 	})
 
 	t.Run("no gates block", func(t *testing.T) {
-		persona, err := adapters.NewPersonaPrompter(execTestPersona(nil), nil, execTestRunID, testutil.FixedClock())
+		persona, err := prompteradapters.NewPersonaPrompter(execTestPersona(nil), nil, execTestRunID, testutil.FixedClock())
 		if err != nil {
 			t.Fatalf("could not build the persona prompter: %v", err)
 		}
@@ -370,7 +371,7 @@ func TestHeadlessPrompterApprovesOnlyTheGatesThePersonaLists(t *testing.T) {
 	})
 
 	t.Run("unlisted design pick", func(t *testing.T) {
-		persona, err := adapters.NewPersonaPrompter(execTestPersona(map[string]string{sharedmodels.PersonaGateSignIntent: sharedmodels.PersonaGateApprove}), nil, execTestRunID, testutil.FixedClock())
+		persona, err := prompteradapters.NewPersonaPrompter(execTestPersona(map[string]string{sharedmodels.PersonaGateSignIntent: sharedmodels.PersonaGateApprove}), nil, execTestRunID, testutil.FixedClock())
 		if err != nil {
 			t.Fatalf("could not build the persona prompter: %v", err)
 		}

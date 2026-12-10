@@ -14,7 +14,7 @@ import (
 	"testing/fstest"
 	"time"
 
-	"harness_cli/internal/adapters"
+	"harness_cli/internal/adapters/eventadapters"
 	"harness_cli/internal/apperrors/bencherrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models/benchmodels"
@@ -257,7 +257,7 @@ func TestScoreRunBlocksTasksWithInfraEvidence(t *testing.T) {
 		{"no events at all", func(t *testing.T, world *scorecardTestWorld, task *benchmodels.BenchTask) {
 			t.Helper()
 
-			scorecardTestSeedEvents(t, world.taskStore(task.ID), []adapters.Event{})
+			scorecardTestSeedEvents(t, world.taskStore(task.ID), []eventadapters.Event{})
 		}, nil, "no_events"},
 		{"latest report verdict is error", func(t *testing.T, world *scorecardTestWorld, task *benchmodels.BenchTask) {
 			t.Helper()
@@ -1028,7 +1028,7 @@ func ablationSeedMandatoryReport(t *testing.T, store storage.FileStore, verdict 
 func ablationSeedL1OnlyTask(t *testing.T, world *scorecardTestWorld, eventAblations ...string) {
 	t.Helper()
 	scorecardServiceLedgerTask(t, world)
-	events := []adapters.Event{}
+	events := []eventadapters.Event{}
 	for _, name := range eventAblations {
 		events = append(events, ablationAppliedEvent(name))
 	}

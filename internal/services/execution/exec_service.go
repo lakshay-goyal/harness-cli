@@ -13,7 +13,8 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"harness_cli/internal/adapters"
+	"harness_cli/internal/adapters/eventadapters"
+	"harness_cli/internal/adapters/prompteradapters"
 	"harness_cli/internal/apperrors/bencherrors"
 	"harness_cli/internal/apperrors/executionerrors"
 	"harness_cli/internal/apperrors/sharederrors"
@@ -42,7 +43,7 @@ const (
 type ExecService interface {
 	// Exec runs the pipeline for request.Goal and writes events and one result to standardOutput.
 	// The request must already be validated. It returns the pipeline's error unchanged.
-	Exec(ctx context.Context, request requests.ExecRequest, standardOutput io.Writer) (adapters.ExecResult, error)
+	Exec(ctx context.Context, request requests.ExecRequest, standardOutput io.Writer) (eventadapters.ExecResult, error)
 }
 
 // ExecInputOpener opens the files forge exec reads (tests swap it).
@@ -61,7 +62,7 @@ type ExecInputOpener interface {
 type ExecDependencies struct {
 	PipelineService pipeline.PipelineService // S69
 	PhaseService    shared.PhaseService      // S03
-	EventLog        adapters.EventSink       // S07 EventLogService
+	EventLog        eventadapters.EventSink  // S07 EventLogService
 	InputOpener     ExecInputOpener
 	Redactor        shared.EventRedactor // S07 port; S13 in production, NewPassThroughEventRedactor until then
 	RandomSource    io.Reader            // crypto/rand.Reader in production
@@ -85,15 +86,15 @@ func NewExecService(dependencies ExecDependencies) ExecService {
 // execAnswerSource is where answers come from: the answer file, the persona, or question defaults.
 type execAnswerSource struct {
 	prompter           shared.Prompter
-	persona            *adapters.PersonaPrompter // set only with --persona
-	personaEventSink   *execBestEffortEventSink  // set only with --persona; keeps the persona's first event failure
-	emitQuestionEvents bool                      // false for the persona, which emits its own events
+	persona            *prompteradapters.PersonaPrompter // set only with --persona
+	personaEventSink   *execBestEffortEventSink          // set only with --persona; keeps the persona's first event failure
+	emitQuestionEvents bool                              // false for the persona, which emits its own events
 }
 
 // Exec runs the whole pipeline without a person: events and one final result go to stdout as JSON lines.
-func (service *execService) Exec(ctx context.Context, request requests.ExecRequest, standardOutput io.Writer) (adapters.ExecResult, error) {
+func (service *execService) Exec(ctx context.Context, request requests.ExecRequest, standardOutput io.Writer) (eventadapters.ExecResult, error) {
 	// 1. Start the JSON lines sink and the result, then make the exec run id.
-	jsonlSink := adapters.NewJSONLEventSink(standardOutput, service.dependencies.Redactor)
+	jsonlSink := eventadapters.NewJSONLEventSink(standardOutput, service.dependencies.Redactor)
 	result := service.newExecResult(request)
 	runID, err := deploy.NewLiveRunID(result.StartedAt, service.dependencies.RandomSource)
 	if err != nil {
@@ -171,31 +172,31 @@ func (service *execService) pipelineForRequest(request requests.ExecRequest) (pi
 
 // emitAblationApplied sends one ablation_applied event to the event log and stdout. A failed event is only a
 // warning: events are a view of the run, and S72 R13 still decides a broken stdout (S75 R10).
-func (service *execService) emitAblationApplied(sink adapters.EventSink, runID string, name string) {
+func (service *execService) emitAblationApplied(sink eventadapters.EventSink, runID string, name string) {
 	ablation, found := shared.FindAblation(name)
 	if !found {
 		return
 	}
-	encodedData, err := json.Marshal(adapters.AblationAppliedData{Ablation: ablation.Name, Description: ablation.Description})
+	encodedData, err := json.Marshal(eventadapters.AblationAppliedData{Ablation: ablation.Name, Description: ablation.Description})
 	if err != nil {
 		service.dependencies.Logger.Warn("could not encode the ablation_applied event", "ablation", name, "error", err)
 		return
 	}
-	event := adapters.Event{At: service.dependencies.CurrentTime().UTC(), RunID: runID, Type: adapters.EventTypeAblationApplied,
-		Data: encodedData, SchemaVersion: adapters.CurrentEventSchemaVersion}
+	event := eventadapters.Event{At: service.dependencies.CurrentTime().UTC(), RunID: runID, Type: eventadapters.EventTypeAblationApplied,
+		Data: encodedData, SchemaVersion: eventadapters.CurrentEventSchemaVersion}
 	if err := sink.Emit(event); err != nil {
 		service.dependencies.Logger.Warn("could not send the ablation_applied event", "ablation", name, "error", err)
 	}
 }
 
 // newExecResult starts the result: the version, the stop-after phase, the start time and empty lists.
-func (service *execService) newExecResult(request requests.ExecRequest) adapters.ExecResult {
-	return adapters.ExecResult{
-		SchemaVersion:          adapters.CurrentExecResultSchemaVersion,
-		Status:                 adapters.ExecStatusFailed,
+func (service *execService) newExecResult(request requests.ExecRequest) eventadapters.ExecResult {
+	return eventadapters.ExecResult{
+		SchemaVersion:          eventadapters.CurrentExecResultSchemaVersion,
+		Status:                 eventadapters.ExecStatusFailed,
 		StopAfter:              request.StopAfter,
-		Phases:                 []adapters.ExecPhaseStatus{},
-		Overrides:              []adapters.ExecOverride{},
+		Phases:                 []eventadapters.ExecPhaseStatus{},
+		Overrides:              []eventadapters.ExecOverride{},
 		RevealedRequirementIDs: []string{},
 		PersonaApprovedGates:   []string{},
 		StartedAt:              service.dependencies.CurrentTime().UTC(),
@@ -204,9 +205,9 @@ func (service *execService) newExecResult(request requests.ExecRequest) adapters
 
 // finishWithoutPipeline logs err, writes the failed result of a run that stopped before the pipeline, and returns
 // err unchanged.
-func (service *execService) finishWithoutPipeline(jsonlSink *adapters.JSONLEventSink, result adapters.ExecResult, err error) (adapters.ExecResult, error) {
+func (service *execService) finishWithoutPipeline(jsonlSink *eventadapters.JSONLEventSink, result eventadapters.ExecResult, err error) (eventadapters.ExecResult, error) {
 	service.dependencies.Logger.Error("forge exec stopped before the pipeline", "error", err)
-	result.Status = adapters.ExecStatusFailed
+	result.Status = eventadapters.ExecStatusFailed
 	result.FinishedAt = service.dependencies.CurrentTime().UTC()
 	result = withExecError(result, err)
 	return result, service.writeExecResult(jsonlSink, result, err)
@@ -221,7 +222,7 @@ func (service *execService) readOutputSchema(path string) (designmodels.JSONSche
 }
 
 // openAnswerSource opens the answer file or the persona; with neither, questions get their defaults only.
-func (service *execService) openAnswerSource(request requests.ExecRequest, runID string, jsonlSink *adapters.JSONLEventSink) (execAnswerSource, error) {
+func (service *execService) openAnswerSource(request requests.ExecRequest, runID string, jsonlSink *eventadapters.JSONLEventSink) (execAnswerSource, error) {
 	if request.AnswersPath != "" {
 		answerFilePrompter, err := service.dependencies.InputOpener.OpenAnswerFile(request.AnswersPath)
 		if err != nil {
@@ -238,13 +239,13 @@ func (service *execService) openAnswerSource(request requests.ExecRequest, runID
 // openPersonaSource loads the persona and builds S59's persona prompter, which emits to the event log and stdout.
 // The persona stops at the first failed event, so it gets a best-effort sink: like the other answer sources, a
 // failed event is only logged and never stops the run (R13).
-func (service *execService) openPersonaSource(path string, runID string, jsonlSink *adapters.JSONLEventSink) (execAnswerSource, error) {
+func (service *execService) openPersonaSource(path string, runID string, jsonlSink *eventadapters.JSONLEventSink) (execAnswerSource, error) {
 	persona, err := service.dependencies.InputOpener.OpenPersona(path)
 	if err != nil {
 		return execAnswerSource{}, err
 	}
 	personaEventSink := &execBestEffortEventSink{target: service.prompterEventSink(jsonlSink)}
-	personaPrompter, err := adapters.NewPersonaPrompter(persona, personaEventSink, runID, service.dependencies.CurrentTime)
+	personaPrompter, err := prompteradapters.NewPersonaPrompter(persona, personaEventSink, runID, service.dependencies.CurrentTime)
 	if err != nil {
 		return execAnswerSource{}, executionerrors.NewErrExecPersonaInvalid(path, err)
 	}
@@ -253,12 +254,12 @@ func (service *execService) openPersonaSource(path string, runID string, jsonlSi
 
 // execBestEffortEventSink sends each event to its target and never fails; it keeps the first failure for Exec to log.
 type execBestEffortEventSink struct {
-	target     adapters.EventSink
+	target     eventadapters.EventSink
 	firstError error
 }
 
 // Emit sends the event to the target, keeps the first failure and always returns nil.
-func (sink *execBestEffortEventSink) Emit(event adapters.Event) error {
+func (sink *execBestEffortEventSink) Emit(event eventadapters.Event) error {
 	err := sink.target.Emit(event)
 	if err != nil && sink.firstError == nil {
 		sink.firstError = err
@@ -267,22 +268,22 @@ func (sink *execBestEffortEventSink) Emit(event adapters.Event) error {
 }
 
 // prompterEventSink sends prompter events both to the event log and to stdout (D07).
-func (service *execService) prompterEventSink(jsonlSink *adapters.JSONLEventSink) adapters.EventSink {
+func (service *execService) prompterEventSink(jsonlSink *eventadapters.JSONLEventSink) eventadapters.EventSink {
 	if service.dependencies.EventLog == nil {
 		return jsonlSink
 	}
-	return adapters.NewTeeEventSink(service.dependencies.EventLog, jsonlSink)
+	return eventadapters.NewTeeEventSink(service.dependencies.EventLog, jsonlSink)
 }
 
 // newHeadlessPrompter wraps the answer source in the headless rules, with the exec run id on its events.
-func (service *execService) newHeadlessPrompter(answerSource execAnswerSource, runID string, jsonlSink *adapters.JSONLEventSink) *headlessPrompter {
+func (service *execService) newHeadlessPrompter(answerSource execAnswerSource, runID string, jsonlSink *eventadapters.JSONLEventSink) *headlessPrompter {
 	return &headlessPrompter{
 		source:             answerSource.prompter,
 		eventSink:          service.prompterEventSink(jsonlSink),
 		emitQuestionEvents: answerSource.emitQuestionEvents,
 		runID:              runID,
 		clock:              service.dependencies.CurrentTime,
-		overrides:          []adapters.ExecOverride{},
+		overrides:          []eventadapters.ExecOverride{},
 	}
 }
 
@@ -311,7 +312,7 @@ func (service *execService) logPrompterEventError(prompter *headlessPrompter, an
 }
 
 // fillExecResult copies what the pipeline, the project state and the prompter know into the result.
-func (service *execService) fillExecResult(result adapters.ExecResult, pipelineResult pipelinemodels.PipelineResult, prompter *headlessPrompter, answerSource execAnswerSource) adapters.ExecResult {
+func (service *execService) fillExecResult(result eventadapters.ExecResult, pipelineResult pipelinemodels.PipelineResult, prompter *headlessPrompter, answerSource execAnswerSource) eventadapters.ExecResult {
 	result.PipelineRunID = pipelineResult.RunID
 	result.Status = execStatusOf(pipelineResult)
 	result.LastPhase = string(pipelineResult.LastPhase)
@@ -319,7 +320,7 @@ func (service *execService) fillExecResult(result adapters.ExecResult, pipelineR
 	result.Phases = service.readPhaseStatuses()
 	result.QuestionsAsked = prompter.questionsAsked
 	result.AnswersFromDefaults = prompter.answersFromDefaults
-	result.Overrides = append([]adapters.ExecOverride{}, prompter.overrides...)
+	result.Overrides = append([]eventadapters.ExecOverride{}, prompter.overrides...)
 	if answerSource.persona != nil {
 		result.RevealedRequirementIDs = answerSource.persona.RevealedRequirementIDs()
 		result.PersonaApprovedGates = answerSource.persona.ApprovedGates()
@@ -330,8 +331,8 @@ func (service *execService) fillExecResult(result adapters.ExecResult, pipelineR
 
 // readPhaseStatuses lists the six pipeline phases with their status. With no project, or when reading fails,
 // the list is empty and the failure is logged: it never turns a good run into a failed one (R16).
-func (service *execService) readPhaseStatuses() []adapters.ExecPhaseStatus {
-	phaseStatuses := []adapters.ExecPhaseStatus{}
+func (service *execService) readPhaseStatuses() []eventadapters.ExecPhaseStatus {
+	phaseStatuses := []eventadapters.ExecPhaseStatus{}
 	state, err := service.dependencies.PhaseService.CurrentState()
 	if err != nil {
 		service.dependencies.Logger.Warn("could not read the project phases for the forge exec result", "error", err)
@@ -345,13 +346,13 @@ func (service *execService) readPhaseStatuses() []adapters.ExecPhaseStatus {
 		if status == "" {
 			status = sharedmodels.PhaseStatusPending
 		}
-		phaseStatuses = append(phaseStatuses, adapters.ExecPhaseStatus{Phase: string(phase), Status: string(status)})
+		phaseStatuses = append(phaseStatuses, eventadapters.ExecPhaseStatus{Phase: string(phase), Status: string(status)})
 	}
 	return phaseStatuses
 }
 
 // withExecError sets the exit code, error code and (cut) error message of the error Exec returns; nil clears them.
-func withExecError(result adapters.ExecResult, err error) adapters.ExecResult {
+func withExecError(result eventadapters.ExecResult, err error) eventadapters.ExecResult {
 	result.ExitCode = sharederrors.ExitCodeFor(err)
 	result.ErrorCode = ""
 	result.ErrorMessage = ""
@@ -380,13 +381,13 @@ func cutExecErrorMessage(message string) string {
 
 // checkExecResultAgainstSchema checks the result (without its output_schema block) against the --output-schema
 // file. It returns nil, nil when no schema was given, and ErrExecOutputSchemaMismatch when the check fails.
-func checkExecResultAgainstSchema(result adapters.ExecResult, schemaPath string, schema designmodels.JSONSchemaSubset) (*adapters.ExecOutputSchemaCheck, error) {
+func checkExecResultAgainstSchema(result eventadapters.ExecResult, schemaPath string, schema designmodels.JSONSchemaSubset) (*eventadapters.ExecOutputSchemaCheck, error) {
 	if schemaPath == "" {
 		return nil, nil
 	}
 	result.OutputSchema = nil
 	failureMessages := execSchemaFailureMessages(result, schema)
-	schemaCheck := &adapters.ExecOutputSchemaCheck{Path: schemaPath, Valid: len(failureMessages) == 0, Failures: failureMessages}
+	schemaCheck := &eventadapters.ExecOutputSchemaCheck{Path: schemaPath, Valid: len(failureMessages) == 0, Failures: failureMessages}
 	if !schemaCheck.Valid {
 		return schemaCheck, executionerrors.NewErrExecOutputSchemaMismatch(schemaPath, len(failureMessages))
 	}
@@ -394,7 +395,7 @@ func checkExecResultAgainstSchema(result adapters.ExecResult, schemaPath string,
 }
 
 // execSchemaFailureMessages lists every problem S40's CheckOutputSchema finds in the result, never nil.
-func execSchemaFailureMessages(result adapters.ExecResult, schema designmodels.JSONSchemaSubset) []string {
+func execSchemaFailureMessages(result eventadapters.ExecResult, schema designmodels.JSONSchemaSubset) []string {
 	encodedResult, err := json.Marshal(result)
 	if err != nil {
 		return []string{"the result could not be encoded as JSON: " + err.Error()}
@@ -409,7 +410,7 @@ func execSchemaFailureMessages(result adapters.ExecResult, schema designmodels.J
 
 // writeExecResult writes the result line. A broken stdout is logged, and becomes ErrExecOutputFailed only when
 // returnedError is nil; otherwise returnedError comes back unchanged.
-func (service *execService) writeExecResult(jsonlSink *adapters.JSONLEventSink, result adapters.ExecResult, returnedError error) error {
+func (service *execService) writeExecResult(jsonlSink *eventadapters.JSONLEventSink, result eventadapters.ExecResult, returnedError error) error {
 	writeError := jsonlSink.WriteResult(result)
 	if writeError == nil {
 		return returnedError
@@ -425,13 +426,13 @@ func (service *execService) writeExecResult(jsonlSink *adapters.JSONLEventSink, 
 // answer source. It is used by one goroutine at a time, like every Prompter.
 type headlessPrompter struct {
 	source              shared.Prompter
-	eventSink           adapters.EventSink // tee of event log and JSONL sink
-	emitQuestionEvents  bool               // false for the persona, which emits its own (S59 R14)
+	eventSink           eventadapters.EventSink // tee of event log and JSONL sink
+	emitQuestionEvents  bool                    // false for the persona, which emits its own (S59 R14)
 	runID               string
 	clock               func() time.Time
 	questionsAsked      int
 	answersFromDefaults int
-	overrides           []adapters.ExecOverride
+	overrides           []eventadapters.ExecOverride
 	firstEventError     error // the first event that could not be sent; Exec logs it
 }
 
@@ -459,12 +460,12 @@ func (prompter *headlessPrompter) Ask(question sharedmodels.Question) (sharedmod
 	prompter.questionsAsked++
 	// 2. Tell the sinks a question was asked (the persona tells them itself).
 	if prompter.emitQuestionEvents {
-		prompter.emitEvent(adapters.EventTypeQuestion, execQuestionEventData{QuestionID: question.ID, Text: question.Text, Slot: question.Slot, Kind: question.Kind})
+		prompter.emitEvent(eventadapters.EventTypeQuestion, execQuestionEventData{QuestionID: question.ID, Text: question.Text, Slot: question.Slot, Kind: question.Kind})
 	}
 	// 3. A must-gap override (a confirm whose ID or Slot ends in "_override") is always no, and the source is
 	//    never asked (R07, D05).
-	if adapters.IsOverrideQuestion(question) {
-		return prompter.overrideAnswer(question, execOverrideFromNotAsked, false, adapters.ExecOverrideNeverOverrideMustGap), nil
+	if prompteradapters.IsOverrideQuestion(question) {
+		return prompter.overrideAnswer(question, execOverrideFromNotAsked, false, eventadapters.ExecOverrideNeverOverrideMustGap), nil
 	}
 	// 4. Ask the source. Its error goes back unchanged and no answer is recorded (R19).
 	answer, err := prompter.source.Ask(question)
@@ -474,23 +475,23 @@ func (prompter *headlessPrompter) Ask(question sharedmodels.Question) (sharedmod
 	// 5. A yes that came from a default never approves (R08).
 	if isDefaultConfirmYes(question, answer) {
 		prompter.answersFromDefaults++
-		return prompter.overrideAnswer(question, sharedmodels.ConfirmAnswerYes, true, adapters.ExecOverrideDefaultNeverApproves), nil
+		return prompter.overrideAnswer(question, sharedmodels.ConfirmAnswerYes, true, eventadapters.ExecOverrideDefaultNeverApproves), nil
 	}
 	// 6. Keep the answer, count a default, and tell the sinks (the persona tells them itself).
 	if answer.UsedDefault {
 		prompter.answersFromDefaults++
 	}
 	if prompter.emitQuestionEvents {
-		prompter.emitEvent(adapters.EventTypeAnswer, execAnswerEventData{QuestionID: question.ID, Text: strings.Join(answer.Values, execAnswerTextSeparator), UsedDefault: answer.UsedDefault})
+		prompter.emitEvent(eventadapters.EventTypeAnswer, execAnswerEventData{QuestionID: question.ID, Text: strings.Join(answer.Values, execAnswerTextSeparator), UsedDefault: answer.UsedDefault})
 	}
 	return answer, nil
 }
 
 // overrideAnswer answers no in place of the source, records the override and emits an answer event naming the rule.
 func (prompter *headlessPrompter) overrideAnswer(question sharedmodels.Question, from string, usedDefault bool, rule string) sharedmodels.Answer {
-	prompter.overrides = append(prompter.overrides, adapters.ExecOverride{QuestionID: question.ID, From: from, To: sharedmodels.ConfirmAnswerNo, Rule: rule})
+	prompter.overrides = append(prompter.overrides, eventadapters.ExecOverride{QuestionID: question.ID, From: from, To: sharedmodels.ConfirmAnswerNo, Rule: rule})
 	eventData := execAnswerEventData{QuestionID: question.ID, Text: sharedmodels.ConfirmAnswerNo, UsedDefault: usedDefault, OverriddenRule: rule, From: from}
-	prompter.emitEvent(adapters.EventTypeAnswer, eventData)
+	prompter.emitEvent(eventadapters.EventTypeAnswer, eventData)
 	return sharedmodels.Answer{QuestionID: question.ID, Values: []string{sharedmodels.ConfirmAnswerNo}, UsedDefault: usedDefault}
 }
 
@@ -501,7 +502,7 @@ func (prompter *headlessPrompter) emitEvent(eventType string, data any) {
 		prompter.keepEventError(err)
 		return
 	}
-	event := adapters.Event{At: prompter.clock(), RunID: prompter.runID, Type: eventType, Data: encodedData, SchemaVersion: adapters.CurrentEventSchemaVersion}
+	event := eventadapters.Event{At: prompter.clock(), RunID: prompter.runID, Type: eventType, Data: encodedData, SchemaVersion: eventadapters.CurrentEventSchemaVersion}
 	prompter.keepEventError(prompter.eventSink.Emit(event))
 }
 
@@ -517,7 +518,7 @@ type defaultsOnlyPrompter struct{}
 
 // Ask returns the question's default, or ErrExecAnswerRequired when it has none.
 func (prompter defaultsOnlyPrompter) Ask(question sharedmodels.Question) (sharedmodels.Answer, error) {
-	answer, hasDefault := adapters.DefaultAnswer(question)
+	answer, hasDefault := prompteradapters.DefaultAnswer(question)
 	if !hasDefault {
 		return sharedmodels.Answer{}, executionerrors.NewErrExecAnswerRequired(question.ID, question.Slot)
 	}
@@ -534,7 +535,7 @@ func NewExecInputOpener() ExecInputOpener {
 
 // OpenAnswerFile opens an S19 answer file; its errors come back unchanged.
 func (opener execInputOpener) OpenAnswerFile(path string) (shared.Prompter, error) {
-	answerFilePrompter, err := adapters.NewAnswerFilePrompter(path)
+	answerFilePrompter, err := prompteradapters.NewAnswerFilePrompter(path)
 	if err != nil {
 		return nil, err
 	}
@@ -551,7 +552,7 @@ func (opener execInputOpener) OpenPersona(path string) (*sharedmodels.Persona, e
 	if err != nil {
 		return nil, executionerrors.NewErrExecPersonaInvalid(path, err)
 	}
-	if err := adapters.CheckPersona(persona); err != nil {
+	if err := prompteradapters.CheckPersona(persona); err != nil {
 		return nil, executionerrors.NewErrExecPersonaInvalid(path, err)
 	}
 	return persona, nil
@@ -559,7 +560,7 @@ func (opener execInputOpener) OpenPersona(path string) (*sharedmodels.Persona, e
 
 // ReadOutputSchema reads an --output-schema file with adapters.ReadOutputSchemaFile.
 func (opener execInputOpener) ReadOutputSchema(path string) (designmodels.JSONSchemaSubset, error) {
-	return adapters.ReadOutputSchemaFile(path)
+	return eventadapters.ReadOutputSchemaFile(path)
 }
 
 // BenchWorkspaceMarkerExists says whether <projectDirectory>/.forge-bench-workspace is a regular file. A blank or

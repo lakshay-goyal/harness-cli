@@ -12,7 +12,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"harness_cli/internal/adapters"
+	"harness_cli/internal/adapters/coreadapters"
 	"harness_cli/internal/apperrors/adopterrors"
 	"harness_cli/internal/models/adoptmodels"
 	"harness_cli/internal/models/designmodels"
@@ -149,8 +149,8 @@ func (service *adoptService) buildScriptPrompt(sourcePath string, sourceText str
 }
 
 // buildScriptRunRequest fills one architect request. The write allowlist is empty: the model writes no file.
-func (service *adoptService) buildScriptRunRequest(profile sharedmodels.AgentProfile, systemPrompt string, runName string, prompt string, resumeSessionID string) adapters.AgentRunRequest {
-	return adapters.AgentRunRequest{
+func (service *adoptService) buildScriptRunRequest(profile sharedmodels.AgentProfile, systemPrompt string, runName string, prompt string, resumeSessionID string) coreadapters.AgentRunRequest {
+	return coreadapters.AgentRunRequest{
 		RunID:            "adopt-" + runName,
 		ProfileName:      sharedmodels.ProfileArchitect,
 		SystemPrompt:     systemPrompt,
@@ -166,18 +166,18 @@ func (service *adoptService) buildScriptRunRequest(profile sharedmodels.AgentPro
 }
 
 // runScriptInference runs the core once. A cancel or a deadline becomes ErrAdoptCancelled (R23).
-func (service *adoptService) runScriptInference(ctx context.Context, request adapters.AgentRunRequest) (adapters.AgentRunResult, error) {
+func (service *adoptService) runScriptInference(ctx context.Context, request coreadapters.AgentRunRequest) (coreadapters.AgentRunResult, error) {
 	result, err := service.coreAdapter.Run(ctx, request, service.eventSink)
 	if err == nil {
 		return result, nil
 	}
 	if isAdoptContextError(err) {
-		return adapters.AgentRunResult{}, adopterrors.NewErrAdoptCancelled(err)
+		return coreadapters.AgentRunResult{}, adopterrors.NewErrAdoptCancelled(err)
 	}
 	if ctx.Err() != nil {
-		return adapters.AgentRunResult{}, adopterrors.NewErrAdoptCancelled(ctx.Err())
+		return coreadapters.AgentRunResult{}, adopterrors.NewErrAdoptCancelled(ctx.Err())
 	}
-	return adapters.AgentRunResult{}, err
+	return coreadapters.AgentRunResult{}, err
 }
 
 // buildScriptRepairPrompt lists the problems and asks for the whole corrected proposal.
@@ -191,9 +191,9 @@ func buildScriptRepairPrompt(problems []string) string {
 }
 
 // checkScriptProposal decodes the answer strictly and collects every problem it has (R15).
-func checkScriptProposal(result adapters.AgentRunResult) (adoptScriptProposal, []string) {
+func checkScriptProposal(result coreadapters.AgentRunResult) (adoptScriptProposal, []string) {
 	problems := []string{}
-	if result.StopReason != adapters.StopReasonCompleted {
+	if result.StopReason != coreadapters.StopReasonCompleted {
 		problems = append(problems, "the run stopped: "+result.StopReason)
 	}
 	output := []byte(result.StructuredOutputJSON)

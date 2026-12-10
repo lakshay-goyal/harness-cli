@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"harness_cli/internal/adapters"
+	"harness_cli/internal/adapters/eventadapters"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/storage"
 )
@@ -32,12 +32,12 @@ const validEventLine = `{"at":"2026-11-28T09:00:00Z","run_id":"run-1","type":"as
 func TestEventRepositoryAppendsAndListsLinesInOrder(t *testing.T) {
 	fileStore := &appendCountingFileStore{MemoryFileStore: storage.NewMemoryFileStore()}
 	repository := NewEventRepository(fileStore)
-	firstEvent := adapters.Event{
-		At: time.Date(2026, 11, 28, 9, 0, 0, 0, time.UTC), RunID: "run-1", Type: adapters.EventTypeAssistantText,
+	firstEvent := eventadapters.Event{
+		At: time.Date(2026, 11, 28, 9, 0, 0, 0, time.UTC), RunID: "run-1", Type: eventadapters.EventTypeAssistantText,
 		Data: []byte(`{"text":"<b>Tom & Jerry</b>"}`), SchemaVersion: 1,
 	}
-	secondEvent := adapters.Event{
-		At: time.Date(2026, 11, 28, 9, 0, 1, 0, time.UTC), RunID: "run-1", Type: adapters.EventTypeUsage,
+	secondEvent := eventadapters.Event{
+		At: time.Date(2026, 11, 28, 9, 0, 1, 0, time.UTC), RunID: "run-1", Type: eventadapters.EventTypeUsage,
 		Data: []byte(`{"usage":{"cost_usd":0.01}}`), SchemaVersion: 1,
 	}
 
@@ -60,7 +60,7 @@ func TestEventRepositoryAppendsAndListsLinesInOrder(t *testing.T) {
 	if string(storedData) != expectedContent {
 		t.Errorf("expected compact lines with HTML escaping off:\n%s\ngot:\n%s", expectedContent, storedData)
 	}
-	if len(listedEvents) != 2 || listedEvents[0].Type != adapters.EventTypeAssistantText || listedEvents[1].Type != adapters.EventTypeUsage {
+	if len(listedEvents) != 2 || listedEvents[0].Type != eventadapters.EventTypeAssistantText || listedEvents[1].Type != eventadapters.EventTypeUsage {
 		t.Fatalf("expected the two events in file order, got %+v", listedEvents)
 	}
 	if !listedEvents[0].At.Equal(firstEvent.At) || string(listedEvents[0].Data) != `{"text":"<b>Tom & Jerry</b>"}` {
@@ -142,7 +142,7 @@ const longEventDataBytes = 100000
 func TestEventRepositoryReadsLinesLongerThanSixtyFourKilobytes(t *testing.T) {
 	repository := NewEventRepository(storage.NewMemoryFileStore())
 	longData := `{"text":"` + strings.Repeat("a", longEventDataBytes-11) + `"}`
-	longEvent := adapters.Event{At: time.Date(2026, 11, 28, 9, 0, 0, 0, time.UTC), RunID: "run-1", Type: adapters.EventTypeAssistantText, Data: []byte(longData), SchemaVersion: 1}
+	longEvent := eventadapters.Event{At: time.Date(2026, 11, 28, 9, 0, 0, 0, time.UTC), RunID: "run-1", Type: eventadapters.EventTypeAssistantText, Data: []byte(longData), SchemaVersion: 1}
 	if err := repository.AppendEvent(longEvent); err != nil {
 		t.Fatalf("expected no error, got %v", err)
 	}

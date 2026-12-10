@@ -15,7 +15,9 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"harness_cli/internal/adapters"
+	"harness_cli/internal/adapters/coreadapters"
+	"harness_cli/internal/adapters/eventadapters"
+	"harness_cli/internal/adapters/judgeadapters"
 	"harness_cli/internal/app"
 	"harness_cli/internal/apperrors/monitorerrors"
 	"harness_cli/internal/apperrors/sharederrors"
@@ -300,8 +302,8 @@ type wireRecordingCoreAdapter struct {
 	closeContextError error // the Close context's Err(), to prove Close gets a fresh context
 }
 
-func (adapter *wireRecordingCoreAdapter) Run(ctx context.Context, request adapters.AgentRunRequest, sink adapters.EventSink) (adapters.AgentRunResult, error) {
-	return adapters.AgentRunResult{}, nil
+func (adapter *wireRecordingCoreAdapter) Run(ctx context.Context, request coreadapters.AgentRunRequest, sink eventadapters.EventSink) (coreadapters.AgentRunResult, error) {
+	return coreadapters.AgentRunResult{}, nil
 }
 
 func (adapter *wireRecordingCoreAdapter) Fork(ctx context.Context, sessionID string) (string, error) {
@@ -366,7 +368,7 @@ func TestBadCoreSettingGivesACoreThatFailsOnFirstUse(t *testing.T) {
 	t.Setenv("FORGE_CORE", "nope")
 	application := newTestApp(t)
 
-	_, runError := application.CoreAdapter.Run(context.Background(), adapters.AgentRunRequest{}, nil)
+	_, runError := application.CoreAdapter.Run(context.Background(), coreadapters.AgentRunRequest{}, nil)
 	_, forkError := application.CoreAdapter.Fork(context.Background(), "session")
 
 	wireRequireExitCodeAndText(t, runError, sharederrors.ExitCodeInvalidInput, "FORGE_CORE")
@@ -381,7 +383,7 @@ func TestBadJudgeSettingGivesAJudgeThatFailsOnFirstUse(t *testing.T) {
 	t.Setenv("FORGE_JUDGE", "gpt")
 	application := newTestApp(t)
 
-	_, judgeError := application.JudgeAdapter.Judge(context.Background(), adapters.JudgeRequest{})
+	_, judgeError := application.JudgeAdapter.Judge(context.Background(), judgeadapters.JudgeRequest{})
 
 	wireRequireExitCodeAndText(t, judgeError, sharederrors.ExitCodeInvalidInput, "FORGE_JUDGE")
 	if result := runForge(application, "version"); result.exitCode != sharederrors.ExitCodeSuccess {
@@ -489,7 +491,7 @@ func TestEventLogThroughTheAppRedactsSecrets(t *testing.T) {
 	}
 	runID := "run-20261128T090000-a1b2c3"
 
-	emitError := application.EventLogService.Emit(adapters.Event{RunID: runID, Type: adapters.EventTypeAssistantText, Data: eventData})
+	emitError := application.EventLogService.Emit(eventadapters.Event{RunID: runID, Type: eventadapters.EventTypeAssistantText, Data: eventData})
 	events, listError := application.EventLogService.ListEvents(runID)
 
 	if emitError != nil || listError != nil || len(events) != 1 {
@@ -520,7 +522,7 @@ func TestBadSidecarTimeoutGivesACoreThatFailsOnFirstUse(t *testing.T) {
 		t.Setenv("FORGE_SIDECAR_TIMEOUT", badTimeout)
 		application := newTestApp(t)
 
-		_, runError := application.CoreAdapter.Run(context.Background(), adapters.AgentRunRequest{}, nil)
+		_, runError := application.CoreAdapter.Run(context.Background(), coreadapters.AgentRunRequest{}, nil)
 
 		wireRequireExitCodeAndText(t, runError, sharederrors.ExitCodeInvalidInput, "FORGE_SIDECAR_TIMEOUT")
 	}
@@ -532,7 +534,7 @@ func TestBadCoreAndBadJudgeTogetherStillNameTheJudgeSetting(t *testing.T) {
 	t.Setenv("FORGE_JUDGE", "gpt")
 	application := newTestApp(t)
 
-	_, judgeError := application.JudgeAdapter.Judge(context.Background(), adapters.JudgeRequest{})
+	_, judgeError := application.JudgeAdapter.Judge(context.Background(), judgeadapters.JudgeRequest{})
 
 	wireRequireExitCodeAndText(t, judgeError, sharederrors.ExitCodeInvalidInput, "FORGE_JUDGE")
 }
@@ -548,7 +550,7 @@ func TestCorruptJudgeProfileGivesAJudgeThatFailsOnFirstUse(t *testing.T) {
 	if err != nil {
 		t.Fatalf("a corrupt judge profile must not stop the App: %v", err)
 	}
-	_, judgeError := application.JudgeAdapter.Judge(context.Background(), adapters.JudgeRequest{})
+	_, judgeError := application.JudgeAdapter.Judge(context.Background(), judgeadapters.JudgeRequest{})
 
 	if judgeError == nil {
 		t.Fatal("expected the judge stand-in to return the profile error")
@@ -608,7 +610,7 @@ func TestEventLogThroughTheAppRedactsASecretInANestedField(t *testing.T) {
 	eventData := []byte(`{"tool":"Bash","input":{"command":"curl -H ` + wireSyntheticSecret + `"}}`)
 	runID := "run-20261128T090000-a1b2c3"
 
-	emitError := application.EventLogService.Emit(adapters.Event{RunID: runID, Type: adapters.EventTypeToolCall, Data: eventData})
+	emitError := application.EventLogService.Emit(eventadapters.Event{RunID: runID, Type: eventadapters.EventTypeToolCall, Data: eventData})
 	events, listError := application.EventLogService.ListEvents(runID)
 
 	if emitError != nil || listError != nil || len(events) != 1 {

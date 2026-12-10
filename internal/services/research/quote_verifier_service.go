@@ -11,7 +11,8 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"harness_cli/internal/adapters"
+	"harness_cli/internal/adapters/judgeadapters"
+	"harness_cli/internal/adapters/webadapters"
 	"harness_cli/internal/apperrors/researcherrors"
 	"harness_cli/internal/assets"
 	"harness_cli/internal/models/researchmodels"
@@ -80,9 +81,9 @@ type SourceCheck struct {
 type quoteVerifierService struct {
 	researchRepository  researchrepositories.ResearchRepository
 	pageCacheRepository researchrepositories.PageCacheRepository
-	webFetcher          adapters.WebFetcher
-	textExtractor       adapters.TextExtractor
-	judgeAdapter        adapters.JudgeAdapter
+	webFetcher          webadapters.WebFetcher
+	textExtractor       webadapters.TextExtractor
+	judgeAdapter        judgeadapters.JudgeAdapter
 	settings            QuoteVerifierSettings
 	logger              *slog.Logger
 	currentTime         func() time.Time
@@ -127,9 +128,9 @@ type quoteSupportMaterials struct {
 func NewQuoteVerifierService(
 	researchRepository researchrepositories.ResearchRepository,
 	pageCacheRepository researchrepositories.PageCacheRepository,
-	webFetcher adapters.WebFetcher,
-	textExtractor adapters.TextExtractor,
-	judgeAdapter adapters.JudgeAdapter,
+	webFetcher webadapters.WebFetcher,
+	textExtractor webadapters.TextExtractor,
+	judgeAdapter judgeadapters.JudgeAdapter,
 	settings QuoteVerifierSettings,
 	logger *slog.Logger,
 	currentTime func() time.Time,
@@ -405,7 +406,7 @@ func (service *quoteVerifierService) askJudge(ctx context.Context, runID string,
 	if err != nil {
 		return judgedQuoteSupport{outcome: SourceOutcomeJudgeError, failure: err}
 	}
-	result, err := service.judgeAdapter.Judge(ctx, adapters.JudgeRequest{
+	result, err := service.judgeAdapter.Judge(ctx, judgeadapters.JudgeRequest{
 		RunID:            runID,
 		RubricText:       assets.QuoteSupportRubric,
 		MaterialsJSON:    materialsJSON,

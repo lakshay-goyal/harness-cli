@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"harness_cli/internal/adapters"
+	"harness_cli/internal/adapters/coreadapters"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/apperrors/verifyerrors"
 	"harness_cli/internal/config"
@@ -238,7 +239,7 @@ func TestNoJudgeAvailableWhenCodexAndCoreAreMissing(t *testing.T) {
 	sidecarUnavailable := sharederrors.NewErrSidecarUnavailable("typescript", "node not found", nil)
 	testCases := []struct {
 		name          string
-		core          adapters.CoreAdapter
+		core          coreadapters.CoreAdapter
 		expectNoJudge bool
 		expectedError error
 	}{

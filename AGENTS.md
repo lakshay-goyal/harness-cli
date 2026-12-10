@@ -49,7 +49,7 @@ still safe to ship. Details are in [`.claude/rules/simple-code.md`](.claude/rule
 | `internal/app/` | **The factory**: builds every repository and service once | logic |
 | `internal/config/`, `logger/`, `version/` | Settings (one `<domain>_config.go` per domain), the shared `slog` logger, build info | — |
 | `internal/testutil/` | Test helpers (fixed clock, failing store; per-domain fakes in `<domain>_fakes.go`) | production code |
-| `internal/adapters/` | Interfaces to things outside the process (agent core, judge, node, web, OS scheduler) and their implementations, including the scripted fakes used by e2e tests | business rules, logging, printing |
+| `internal/adapters/<kind>adapters/` | Interfaces to things outside the process and their implementations, one folder per kind: `coreadapters` (agent core), `judgeadapters`, `scriptedadapters`, `deployadapters` (OS scheduler), `prompteradapters`, `processadapters` (node and other programs), `webadapters`, `eventadapters`; the factories that pick one stay in `internal/adapters`, including the scripted fakes used by e2e tests | business rules, logging, printing |
 | `internal/sidecar/` | The generic JSON-RPC 2.0 stdio client: start a sidecar, hello/capabilities, calls, notifications, sidecar→Forge requests, shutdown | domain knowledge (no "agent", no "claim") |
 | `internal/assets/` | `//go:embed` files only: JSON Schemas, default profiles, recipes, rubrics, TS runtime + templates, bench tasks, conformance cases. One `<area>_assets.go` per area | logic |
 | `internal/cron/` | Pure functions: parse cron / schedule shorthands, next fire times in a time zone, count runs in a window | I/O |
