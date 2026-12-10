@@ -48,6 +48,25 @@ func (e *ErrAlreadyDeployed) Error() string {
 func (e *ErrAlreadyDeployed) ExitCode() int     { return ExitCodeConflict }
 func (e *ErrAlreadyDeployed) ErrorCode() string { return "already_deployed" }
 
+// ErrDeployedWorkflowImmutable means a command would rewrite the node files of a canary or live deployment.
+// The live version is never edited in place; forge update builds and verifies changes in a candidate workspace.
+type ErrDeployedWorkflowImmutable struct {
+	Action, EntryID, Status string
+}
+
+// NewErrDeployedWorkflowImmutable creates an ErrDeployedWorkflowImmutable.
+func NewErrDeployedWorkflowImmutable(action string, entryID string, status string) error {
+	return &ErrDeployedWorkflowImmutable{Action: action, EntryID: entryID, Status: status}
+}
+
+func (e *ErrDeployedWorkflowImmutable) Error() string {
+	return fmt.Sprintf("%s would change the deployed workflow %s (status %s) in place; use forge update to change it, or forge undeploy first",
+		e.Action, e.EntryID, e.Status)
+}
+
+func (e *ErrDeployedWorkflowImmutable) ExitCode() int     { return ExitCodeConflict }
+func (e *ErrDeployedWorkflowImmutable) ErrorCode() string { return "deployed_workflow_immutable" }
+
 // ErrDeployTriggerUnsupported means the spec's trigger cannot run from a local scheduler.
 type ErrDeployTriggerUnsupported struct {
 	TriggerType string

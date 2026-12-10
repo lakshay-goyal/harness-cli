@@ -17,6 +17,7 @@ import (
 	"harness_cli/internal/assets"
 	"harness_cli/internal/logger"
 	"harness_cli/internal/models"
+	"harness_cli/internal/repositories"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
 )
@@ -419,6 +420,7 @@ type buildServiceFixture struct {
 	memoryStore           *storage.MemoryFileStore
 	recordingStore        *nodeBodyRecordingFileStore
 	projectStore          storage.FileStore // what the service writes through; the recording store by default
+	deployStore           storage.FileStore // holds deploy/deployment.json; empty by default
 	settings              BuildSettings
 	clock                 func() time.Time
 	logOutput             *bytes.Buffer
@@ -463,6 +465,7 @@ func newBuildServiceFixture(t *testing.T, spec *models.WorkflowSpec) *buildServi
 		memoryStore:    memoryStore,
 		recordingStore: recordingStore,
 		projectStore:   recordingStore,
+		deployStore:    storage.NewMemoryFileStore(),
 		settings:       BuildSettings{ProjectDirectory: buildServiceTestProjectDirectory, RandomSource: bytes.NewReader(buildServiceTestRandomBytes)},
 		clock:          testutil.FixedClock(),
 		logOutput:      &bytes.Buffer{},
@@ -484,6 +487,7 @@ func (fixture *buildServiceFixture) run() (models.BuildResult, error) {
 		CoreAdapter:           fixture.coreAdapter,
 		EventSink:             fixture.eventSink,
 		ProjectFileStore:      fixture.projectStore,
+		DeploymentRepository:  repositories.NewDeploymentRepository(fixture.deployStore),
 	}
 	service := NewBuildService(dependencies, fixture.settings, logger.NewWithWriter(fixture.logOutput, "debug"), fixture.clock)
 	return service.Build(fixture.ctx)
@@ -700,6 +704,52 @@ func TestBuildRejectsMisconfiguredSettings(t *testing.T) {
 				t.Fatalf("expected ErrBuildMisconfigured naming the setting, got %v", err)
 			}
 			buildServiceRequireExitCode(t, err, apperrors.ExitCodeInvalidInput)
+			if len(fixture.callLog.calls) != 0 {
+				t.Errorf("expected no dependency call, got %v", fixture.callLog.calls)
+			}
+		})
+	}
+}
+
+// Branch review B02: a canary or live deployment is never rebuilt in place (exit 4, no dependency call); an unreadable
+// deployment.json fails closed; an undeployed workflow builds as usual.
+func TestBuildRefusesToRebuildADeployedWorkflow(t *testing.T) {
+	testCases := []struct {
+		name         string
+		status       string
+		failingStore bool
+		expectedCode string
+	}{
+		{name: "canary", status: models.DeploymentStatusCanary, expectedCode: "deployed_workflow_immutable"},
+		{name: "live", status: models.DeploymentStatusLive, expectedCode: "deployed_workflow_immutable"},
+		{name: "unreadable deployment", failingStore: true, expectedCode: "deployment_load_failed"},
+		{name: "undeployed", status: models.DeploymentStatusUndeployed, expectedCode: ""},
+	}
+
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			fixture := newBuildServiceFixture(t, buildServiceXPostingSpec())
+			if testCase.failingStore {
+				fixture.deployStore = testutil.FailingFileStore{}
+			} else {
+				deployment := &models.Deployment{SchemaVersion: 1, EntryID: "forge-0123456789ab", Status: testCase.status}
+				if err := repositories.NewDeploymentRepository(fixture.deployStore).SaveDeployment(deployment); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			_, err := fixture.run()
+
+			if testCase.expectedCode == "" {
+				if err != nil {
+					t.Fatalf("expected the undeployed workflow to build, got %v", err)
+				}
+				return
+			}
+			var errorCoder apperrors.ErrorCoder
+			if !errors.As(err, &errorCoder) || errorCoder.ErrorCode() != testCase.expectedCode {
+				t.Fatalf("expected %s, got %v", testCase.expectedCode, err)
+			}
 			if len(fixture.callLog.calls) != 0 {
 				t.Errorf("expected no dependency call, got %v", fixture.callLog.calls)
 			}
