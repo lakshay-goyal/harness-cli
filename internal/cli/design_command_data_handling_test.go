@@ -143,6 +143,19 @@ func TestDisclosedDesignCommandJsonAddsDataHandlingAndPrintsPartialResultOnError
 			t.Errorf("expected a nil prompter for --no-pick, got %v", service.disclosedPrompters)
 		}
 	})
+	t.Run("no variants prints nothing but the error", func(t *testing.T) {
+		proposeError := apperrors.NewErrInvalidInput("count", "must be 2 or 3")
+		service := &dataHandlingCommandFakeService{disclosedError: proposeError}
+
+		textResult := runCommandForTest(t, newDisclosedDesignCommand(service), "", "--no-pick")
+		jsonResult := runCommandForTest(t, newDisclosedDesignCommand(service), "", "--json", "--no-pick")
+
+		for _, result := range []commandTestResult{textResult, jsonResult} {
+			if result.Stdout != "" || result.ExitCode != apperrors.ExitCodeInvalidInput || !strings.Contains(result.Stderr, "must be 2 or 3") {
+				t.Errorf("expected empty stdout and the unchanged error, got %d %q %q", result.ExitCode, result.Stdout, result.Stderr)
+			}
+		}
+	})
 	t.Run("error after a partial result", func(t *testing.T) {
 		undeclaredError := apperrors.NewErrDataHandlingUndeclared("c", []string{"notify"})
 		service := &dataHandlingCommandFakeService{disclosed: dataHandlingCommandDisclosedOutcome(designCommandTestOutcome()), disclosedError: undeclaredError}

@@ -182,7 +182,7 @@ func (service *dataHandlingSummaryService) RestorePreviousRecord(previous models
 // variantRecordFileNameForErrors is the variant file name shown in variant load errors.
 const variantRecordFileNameForErrors = "variant.json"
 
-// variantLoadError maps a repository error: missing is not found, corrupt stays, anything else is a load failure.
+// variantLoadError copies the S38 mapping of variant file errors (keep it in step with S38). It maps a repository error: missing is not found, corrupt stays, anything else is a load failure.
 func (service *dataHandlingSummaryService) variantLoadError(letter string, fileName string, err error) error {
 	path := service.variantRepository.VariantFilePath(letter, fileName)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -196,7 +196,7 @@ func (service *dataHandlingSummaryService) variantLoadError(letter string, fileN
 	return apperrors.NewErrLoadingVariant(letter, path, err)
 }
 
-// loadVariantSpec loads variants/<x>/spec.yaml: missing is not found, a bad file keeps the S05 error.
+// loadVariantSpec copies the S38 loader (keep it in step with S38). It loads variants/<x>/spec.yaml: missing is not found, a bad file keeps the S05 error.
 func (service *dataHandlingSummaryService) loadVariantSpec(letter string) (*models.WorkflowSpec, error) {
 	specPath := service.variantRepository.VariantSpecPath(letter)
 	exists, err := service.specRepository.SpecExists(specPath)
@@ -233,7 +233,7 @@ func (service *dataHandlingSummaryService) loadRecordedRecord() (*models.DataHan
 func (service *dataHandlingSummaryService) hashProjectSpec() (string, error) {
 	exists, err := service.specRepository.SpecExists(dataHandlingProjectSpecRef)
 	if err != nil {
-		return "", apperrors.NewErrLoadingDataHandling(err)
+		return "", apperrors.NewErrLoadingSpec(err)
 	}
 	if !exists {
 		return "", apperrors.NewErrDataHandlingNotRecorded()

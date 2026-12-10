@@ -94,12 +94,26 @@ func (service *disclosingDesignService) PickVariantDisclosed(letter string) (mod
 	if !isVariantLetter(letter) {
 		return models.DataHandlingRecord{}, service.inner.PickVariant(letter)
 	}
-	// 2. Describe the variant, refuse undeclared egress, remember the old record and save the new one.
-	record, backup, err := service.recordBeforePick(letter)
+	// 2. Describe the variant.
+	record, err := service.dataHandling.DescribeVariant(letter)
 	if err != nil {
 		return models.DataHandlingRecord{}, err
 	}
-	// 3. Pick the variant. If that fails, the old record goes back and the inner error is returned.
+	// 3. Refuse a variant with undeclared data egress (fail closed, R14).
+	if err := service.guardPickAllowed(letter, record); err != nil {
+		return models.DataHandlingRecord{}, err
+	}
+	// 4. Remember the record that exists now, so a failed pick can put it back.
+	previous, existed, err := service.dataHandling.FindPreviousRecord()
+	if err != nil {
+		return models.DataHandlingRecord{}, err
+	}
+	// 5. Save the new record before the pick runs.
+	if err := service.saveRecordAndLog(letter, record); err != nil {
+		return models.DataHandlingRecord{}, err
+	}
+	backup := previousRecordBackup{record: previous, existed: existed}
+	// 6. Pick the variant. If that fails, the old record goes back and the inner error is returned.
 	if err := service.inner.PickVariant(letter); err != nil {
 		service.restorePreviousRecord(backup)
 		return models.DataHandlingRecord{}, err
@@ -116,27 +130,25 @@ type previousRecordBackup struct {
 	existed bool
 }
 
-// recordBeforePick runs steps 2 to 5 of R15: describe, guard, load the previous record, save the new one.
-func (service *disclosingDesignService) recordBeforePick(letter string) (models.DataHandlingRecord, previousRecordBackup, error) {
-	record, err := service.dataHandling.DescribeVariant(letter)
-	if err != nil {
-		return models.DataHandlingRecord{}, previousRecordBackup{}, err
+// guardPickAllowed refuses a record with undeclared data egress and logs the refusal (letters, hashes and counts only).
+func (service *disclosingDesignService) guardPickAllowed(letter string, record models.DataHandlingRecord) error {
+	err := guardDeclared(record)
+	if err == nil {
+		return nil
 	}
-	if err := guardDeclared(record); err != nil {
-		service.logger.Warn("pick refused: undeclared data egress", "letter", letter, "spec_hash", record.SpecHash,
-			"undeclared", len(record.Summary.UndeclaredNodeIDs))
-		return models.DataHandlingRecord{}, previousRecordBackup{}, err
-	}
-	previous, existed, err := service.dataHandling.FindPreviousRecord()
-	if err != nil {
-		return models.DataHandlingRecord{}, previousRecordBackup{}, err
-	}
+	service.logger.Warn("pick refused: undeclared data egress", "letter", letter, "spec_hash", record.SpecHash,
+		"undeclared", len(record.Summary.UndeclaredNodeIDs))
+	return err
+}
+
+// saveRecordAndLog saves the record and logs only letters, hashes and counts.
+func (service *disclosingDesignService) saveRecordAndLog(letter string, record models.DataHandlingRecord) error {
 	if err := service.dataHandling.SaveRecord(record); err != nil {
-		return models.DataHandlingRecord{}, previousRecordBackup{}, err
+		return err
 	}
 	service.logger.Info("data handling recorded", "letter", letter, "spec_hash", record.SpecHash,
 		"flows", len(record.Summary.Flows), "undeclared", len(record.Summary.UndeclaredNodeIDs))
-	return record, previousRecordBackup{record: previous, existed: existed}, nil
+	return nil
 }
 
 // restorePreviousRecord puts the old record back. A failed restore is only a warning: FindRecorded rejects a left-over record.
@@ -209,10 +221,23 @@ func (prompter *disclosingPrompter) recordAnswer(answer models.Answer) error {
 	if len(answer.Values) == 0 || !isVariantLetter(answer.Values[0]) {
 		return nil
 	}
-	_, backup, err := prompter.service.recordBeforePick(answer.Values[0])
+	letter := answer.Values[0]
+	service := prompter.service
+	record, err := service.dataHandling.DescribeVariant(letter)
 	if err != nil {
 		return err
 	}
+	if err := service.guardPickAllowed(letter, record); err != nil {
+		return err
+	}
+	previous, existed, err := service.dataHandling.FindPreviousRecord()
+	if err != nil {
+		return err
+	}
+	if err := service.saveRecordAndLog(letter, record); err != nil {
+		return err
+	}
+	backup := previousRecordBackup{record: previous, existed: existed}
 	if !prompter.savedRecord {
 		prompter.backup = backup
 	}
