@@ -90,6 +90,7 @@ const (
 	liveRunLockTakeoverRefusedReason = "the stale run lock could not be taken over"
 	liveRunLockBusyReason            = "the run lock kept changing while it was checked"
 	canaryGateNoteFormat             = "%d of %d canary runs succeeded"
+	undeployedPhaseReason            = "undeployed by forge undeploy before the canary passed; run forge deploy to deploy again"
 	autoApprovalReasonFormat         = "auto-approved after the canary (%s)"
 	deployNodeNotFoundReason         = "not found on PATH"
 	deploySchedulerNotFoundReason    = "not found on PATH"
@@ -321,8 +322,30 @@ func (service *deployService) Undeploy(ctx context.Context) (*models.Deployment,
 	if err := service.appendDeployAudit(auditKindUndeployed, deployment); err != nil {
 		return nil, err
 	}
+
+	// 6. A canary that was still running ends here, so status no longer shows deploy as running.
+	if err := service.endRunningDeployPhase(); err != nil {
+		return nil, err
+	}
 	service.logger.Info("undeployed", "entry_id", deployment.EntryID, "scheduler", deployment.Scheduler)
 	return deployment, nil
+}
+
+// endRunningDeployPhase blocks phase deploy with undeployedPhaseReason when it is still running (an undeploy during
+// the canary). A passed deploy phase is left as it is. forge deploy starts the phase again (branch review B14).
+func (service *deployService) endRunningDeployPhase() error {
+	state, err := service.phaseService.CurrentState()
+	if err != nil {
+		return err
+	}
+	if state.Phases[models.PhaseDeploy].Status != models.PhaseStatusRunning {
+		return nil
+	}
+	if err := service.phaseService.BlockPhase(models.PhaseDeploy, undeployedPhaseReason); err != nil {
+		service.logger.Error("ending phase deploy after the undeploy failed", "error", err)
+		return err
+	}
+	return nil
 }
 
 // StartRun is `forge runs start [--scheduled]`: it runs the deployed workflow once, one run at a time.
