@@ -7,7 +7,8 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/bencherrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/dtos"
 	"harness_cli/internal/mappers"
 	"harness_cli/internal/models"
@@ -33,7 +34,7 @@ func newBenchScoreCommand(benchScorecardService bench.BenchScorecardService) *co
 		RunE: func(command *cobra.Command, arguments []string) error {
 			// 1. Check the argument count.
 			if len(arguments) != 1 {
-				return apperrors.NewErrInvalidInput("arguments", "expected exactly one run directory")
+				return sharederrors.NewErrInvalidInput("arguments", "expected exactly one run directory")
 			}
 			// 2. Read the input into a request and call the service once.
 			request := bench.ScoreRunRequest{
@@ -51,7 +52,7 @@ func newBenchScoreCommand(benchScorecardService bench.BenchScorecardService) *co
 			printScorecard(command.OutOrStdout(), scorecardDTO)
 			// 4. A withheld headline is printed first, then it is reported as an error (exit 7).
 			if !scorecardDTO.HeadlinePublished {
-				return apperrors.NewErrScorecardHeadlineWithheld(scorecardDTO.BlockedTaskIDs)
+				return bencherrors.NewErrScorecardHeadlineWithheld(scorecardDTO.BlockedTaskIDs)
 			}
 			return nil
 		},

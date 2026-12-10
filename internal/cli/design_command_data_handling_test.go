@@ -7,7 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/designerrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/dtos"
 	"harness_cli/internal/models"
 	"harness_cli/internal/services/shared"
@@ -111,7 +112,7 @@ func TestDisclosedDesignCommandPrintsTheDataHandlingBlockAfterTheS38Text(t *test
 
 	result := runCommandForTest(t, newDisclosedDesignCommand(service), "")
 
-	if result.ExitCode != apperrors.ExitCodeSuccess {
+	if result.ExitCode != sharederrors.ExitCodeSuccess {
 		t.Fatalf("expected success, got exit %d and stderr %q", result.ExitCode, result.Stderr)
 	}
 	expected := designCommandExpectedTable + "recommended: b\npicked: b → .forge/spec.yaml\n" + dataHandlingCommandExpectedBlock
@@ -136,7 +137,7 @@ func TestDisclosedDesignCommandJsonAddsDataHandlingAndPrintsPartialResultOnError
 		if err := decoder.Decode(&decoded); err != nil {
 			t.Fatalf("expected a DisclosedDesignResultDTO, got %q: %v", result.Stdout, err)
 		}
-		if result.ExitCode != apperrors.ExitCodeSuccess || len(decoded.DataHandling) != 3 || decoded.RecordedPath != "" || len(decoded.Variants) != 3 {
+		if result.ExitCode != sharederrors.ExitCodeSuccess || len(decoded.DataHandling) != 3 || decoded.RecordedPath != "" || len(decoded.Variants) != 3 {
 			t.Errorf("unexpected result exit=%d %+v", result.ExitCode, decoded)
 		}
 		if len(service.disclosedPrompters) != 1 || service.disclosedPrompters[0] != nil {
@@ -144,27 +145,27 @@ func TestDisclosedDesignCommandJsonAddsDataHandlingAndPrintsPartialResultOnError
 		}
 	})
 	t.Run("no variants prints nothing but the error", func(t *testing.T) {
-		proposeError := apperrors.NewErrInvalidInput("count", "must be 2 or 3")
+		proposeError := sharederrors.NewErrInvalidInput("count", "must be 2 or 3")
 		service := &dataHandlingCommandFakeService{disclosedError: proposeError}
 
 		textResult := runCommandForTest(t, newDisclosedDesignCommand(service), "", "--no-pick")
 		jsonResult := runCommandForTest(t, newDisclosedDesignCommand(service), "", "--json", "--no-pick")
 
 		for _, result := range []commandTestResult{textResult, jsonResult} {
-			if result.Stdout != "" || result.ExitCode != apperrors.ExitCodeInvalidInput || !strings.Contains(result.Stderr, "must be 2 or 3") {
+			if result.Stdout != "" || result.ExitCode != sharederrors.ExitCodeInvalidInput || !strings.Contains(result.Stderr, "must be 2 or 3") {
 				t.Errorf("expected empty stdout and the unchanged error, got %d %q %q", result.ExitCode, result.Stdout, result.Stderr)
 			}
 		}
 	})
 	t.Run("error after a partial result", func(t *testing.T) {
-		undeclaredError := apperrors.NewErrDataHandlingUndeclared("c", []string{"notify"})
+		undeclaredError := designerrors.NewErrDataHandlingUndeclared("c", []string{"notify"})
 		service := &dataHandlingCommandFakeService{disclosed: dataHandlingCommandDisclosedOutcome(designCommandTestOutcome()), disclosedError: undeclaredError}
 
 		textResult := runCommandForTest(t, newDisclosedDesignCommand(service), "", "--no-pick")
 		jsonResult := runCommandForTest(t, newDisclosedDesignCommand(service), "", "--json", "--no-pick")
 
 		for _, result := range []commandTestResult{textResult, jsonResult} {
-			if result.ExitCode != apperrors.ExitCodeCheckFailed || !strings.HasPrefix(result.Stderr, "Error: variant \"c\" cannot be picked") {
+			if result.ExitCode != sharederrors.ExitCodeCheckFailed || !strings.HasPrefix(result.Stderr, "Error: variant \"c\" cannot be picked") {
 				t.Errorf("expected exit 6 and the unchanged error, got %d %q", result.ExitCode, result.Stderr)
 			}
 		}
@@ -184,7 +185,7 @@ func TestDisclosedDesignPickPrintsTheRecordLineAndTheSection(t *testing.T) {
 		expected := "picked variant b → .forge/spec.yaml (gate variant_picked approved)\n" +
 			"data handling recorded → .forge/data_handling.json\n" +
 			"data handling\n" + dataHandlingCommandSectionB
-		if result.ExitCode != apperrors.ExitCodeSuccess || result.Stdout != expected {
+		if result.ExitCode != sharederrors.ExitCodeSuccess || result.Stdout != expected {
 			t.Errorf("unexpected output exit=%d:\n%s\nwant:\n%s", result.ExitCode, result.Stdout, expected)
 		}
 		if len(service.disclosedPickLetters) != 1 || service.disclosedPickLetters[0] != "b" || service.totalCalls() != 1 {
@@ -207,11 +208,11 @@ func TestDisclosedDesignPickPrintsTheRecordLineAndTheSection(t *testing.T) {
 		}
 	})
 	t.Run("undeclared", func(t *testing.T) {
-		service := &dataHandlingCommandFakeService{disclosedPickError: apperrors.NewErrDataHandlingUndeclared("c", []string{"notify"})}
+		service := &dataHandlingCommandFakeService{disclosedPickError: designerrors.NewErrDataHandlingUndeclared("c", []string{"notify"})}
 
 		result := runCommandForTest(t, newDisclosedDesignCommand(service), "", "pick", "c")
 
-		if result.ExitCode != apperrors.ExitCodeCheckFailed || result.Stdout != "" || !strings.HasPrefix(result.Stderr, "Error: ") {
+		if result.ExitCode != sharederrors.ExitCodeCheckFailed || result.Stdout != "" || !strings.HasPrefix(result.Stderr, "Error: ") {
 			t.Errorf("expected exit 6, no stdout and one error line, got %d %q %q", result.ExitCode, result.Stdout, result.Stderr)
 		}
 	})
@@ -225,7 +226,7 @@ func TestDesignDataHandlingCommandPrintsTheRecordedSection(t *testing.T) {
 		result := runCommandForTest(t, newDisclosedDesignCommand(service), "", "data-handling")
 
 		expected := "data handling · variant b (balanced) · spec 3f1c0d4e9a1b · recorded 2026-12-09T09:00:00Z\n" + dataHandlingCommandSectionB
-		if result.ExitCode != apperrors.ExitCodeSuccess || result.Stdout != expected {
+		if result.ExitCode != sharederrors.ExitCodeSuccess || result.Stdout != expected {
 			t.Errorf("unexpected output exit=%d:\n%s\nwant:\n%s", result.ExitCode, result.Stdout, expected)
 		}
 		if service.recordedCalls != 1 || service.totalCalls() != 1 {
@@ -252,8 +253,8 @@ func TestDesignDataHandlingCommandPrintsTheRecordedSection(t *testing.T) {
 		err      error
 		exitCode int
 	}{
-		{"not recorded", apperrors.NewErrDataHandlingNotRecorded(), apperrors.ExitCodeNotFound},
-		{"stale", apperrors.NewErrDataHandlingStale("aaa", "bbb"), apperrors.ExitCodeConflict},
+		{"not recorded", designerrors.NewErrDataHandlingNotRecorded(), sharederrors.ExitCodeNotFound},
+		{"stale", designerrors.NewErrDataHandlingStale("aaa", "bbb"), sharederrors.ExitCodeConflict},
 	}
 	for _, errorCase := range errorCases {
 		t.Run(errorCase.name, func(t *testing.T) {
@@ -285,7 +286,7 @@ func TestS38DesignConstructorsStillBehaveAsBefore(t *testing.T) {
 	if strings.Contains(designResult.Stdout+pickResult.Stdout, "data handling") {
 		t.Errorf("expected no data handling text from the S38 commands")
 	}
-	if dataHandlingResult.ExitCode == apperrors.ExitCodeSuccess {
+	if dataHandlingResult.ExitCode == sharederrors.ExitCodeSuccess {
 		t.Errorf("expected the S38 design command to have no data-handling sub-command")
 	}
 }
@@ -297,10 +298,10 @@ func TestDisclosedDesignCommandsRejectBadArgumentsBeforeTheService(t *testing.T)
 		arguments []string
 		exitCode  int
 	}{
-		{"design with an argument", []string{"extra"}, apperrors.ExitCodeInvalidInput},
-		{"pick without a letter", []string{"pick"}, apperrors.ExitCodeInvalidInput},
-		{"pick with two letters", []string{"pick", "a", "b"}, apperrors.ExitCodeInvalidInput},
-		{"data-handling with an argument", []string{"data-handling", "x"}, apperrors.ExitCodeInvalidInput},
+		{"design with an argument", []string{"extra"}, sharederrors.ExitCodeInvalidInput},
+		{"pick without a letter", []string{"pick"}, sharederrors.ExitCodeInvalidInput},
+		{"pick with two letters", []string{"pick", "a", "b"}, sharederrors.ExitCodeInvalidInput},
+		{"data-handling with an argument", []string{"data-handling", "x"}, sharederrors.ExitCodeInvalidInput},
 		{"unknown flag", []string{"--no-such-flag"}, -1},
 		{"unknown flag on data-handling", []string{"data-handling", "--no-such-flag"}, -1},
 	}
@@ -310,7 +311,7 @@ func TestDisclosedDesignCommandsRejectBadArgumentsBeforeTheService(t *testing.T)
 
 			result := runCommandForTest(t, newDisclosedDesignCommand(service), "", testCase.arguments...)
 
-			if result.ExitCode == apperrors.ExitCodeSuccess || result.Stdout != "" {
+			if result.ExitCode == sharederrors.ExitCodeSuccess || result.Stdout != "" {
 				t.Errorf("expected a failure with no stdout, got exit %d and %q", result.ExitCode, result.Stdout)
 			}
 			if testCase.exitCode >= 0 && result.ExitCode != testCase.exitCode {

@@ -13,7 +13,8 @@ import (
 	"time"
 
 	"harness_cli/internal/adapters"
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/researcherrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/repositories"
 	"harness_cli/internal/storage"
@@ -756,10 +757,10 @@ func researchFacetClaimIDRange(first int, last int) []string {
 // researchFacetRequireErrorCode fails unless err has the exit code and machine code.
 func researchFacetRequireErrorCode(t *testing.T, err error, expectedExitCode int, expectedErrorCode string) {
 	t.Helper()
-	if exitCode := apperrors.ExitCodeFor(err); exitCode != expectedExitCode {
+	if exitCode := sharederrors.ExitCodeFor(err); exitCode != expectedExitCode {
 		t.Errorf("expected exit code %d, got %d (%v)", expectedExitCode, exitCode, err)
 	}
-	var errorCoder apperrors.ErrorCoder
+	var errorCoder sharederrors.ErrorCoder
 	if !errors.As(err, &errorCoder) {
 		t.Fatalf("expected an error with an error code, got %T: %v", err, err)
 	}
@@ -771,55 +772,55 @@ func researchFacetRequireErrorCode(t *testing.T, err error, expectedExitCode int
 // researchFacetRequireNotSigned fails unless err is ErrResearchIntentNotSigned with the reason and exit 5.
 func researchFacetRequireNotSigned(t *testing.T, err error, expectedReason string) {
 	t.Helper()
-	var notSignedError *apperrors.ErrResearchIntentNotSigned
+	var notSignedError *researcherrors.ErrResearchIntentNotSigned
 	if !errors.As(err, &notSignedError) {
 		t.Fatalf("expected ErrResearchIntentNotSigned, got %T: %v", err, err)
 	}
 	if notSignedError.Reason != expectedReason {
 		t.Errorf("expected reason %q, got %q", expectedReason, notSignedError.Reason)
 	}
-	researchFacetRequireErrorCode(t, err, apperrors.ExitCodeGateNotPassed, "research_intent_not_signed")
+	researchFacetRequireErrorCode(t, err, sharederrors.ExitCodeGateNotPassed, "research_intent_not_signed")
 }
 
 // researchFacetRequireProfileUnsafe fails unless err is ErrResearchProfileUnsafe with exit 1; it returns the problem.
 func researchFacetRequireProfileUnsafe(t *testing.T, err error) string {
 	t.Helper()
-	var unsafeError *apperrors.ErrResearchProfileUnsafe
+	var unsafeError *researcherrors.ErrResearchProfileUnsafe
 	if !errors.As(err, &unsafeError) {
 		t.Fatalf("expected ErrResearchProfileUnsafe, got %T: %v", err, err)
 	}
-	researchFacetRequireErrorCode(t, err, apperrors.ExitCodeInternalError, "research_profile_unsafe")
+	researchFacetRequireErrorCode(t, err, sharederrors.ExitCodeInternalError, "research_profile_unsafe")
 	return unsafeError.Problem
 }
 
 // researchFacetRequireFacetsFailed fails unless err is ErrResearchFacetsFailed naming exactly these facets, exit 7.
-func researchFacetRequireFacetsFailed(t *testing.T, err error, expectedFacets []string) *apperrors.ErrResearchFacetsFailed {
+func researchFacetRequireFacetsFailed(t *testing.T, err error, expectedFacets []string) *researcherrors.ErrResearchFacetsFailed {
 	t.Helper()
-	var failedError *apperrors.ErrResearchFacetsFailed
+	var failedError *researcherrors.ErrResearchFacetsFailed
 	if !errors.As(err, &failedError) {
 		t.Fatalf("expected ErrResearchFacetsFailed, got %T: %v", err, err)
 	}
 	if strings.Join(failedError.Facets, ",") != strings.Join(expectedFacets, ",") {
 		t.Errorf("expected failed facets %v, got %v", expectedFacets, failedError.Facets)
 	}
-	researchFacetRequireErrorCode(t, err, apperrors.ExitCodeBlocked, "research_facets_failed")
+	researchFacetRequireErrorCode(t, err, sharederrors.ExitCodeBlocked, "research_facets_failed")
 	return failedError
 }
 
 // researchFacetRequireCancelled fails unless err is ErrResearchCancelled with exit 10.
 func researchFacetRequireCancelled(t *testing.T, err error) {
 	t.Helper()
-	var cancelledError *apperrors.ErrResearchCancelled
+	var cancelledError *researcherrors.ErrResearchCancelled
 	if !errors.As(err, &cancelledError) {
 		t.Fatalf("expected ErrResearchCancelled, got %T: %v", err, err)
 	}
-	researchFacetRequireErrorCode(t, err, apperrors.ExitCodeCancelled, "research_cancelled")
+	researchFacetRequireErrorCode(t, err, sharederrors.ExitCodeCancelled, "research_cancelled")
 }
 
 // researchFacetRequireSaving fails unless err is ErrSavingFacetProgress for the file, keeping the disk error.
 func researchFacetRequireSaving(t *testing.T, err error, expectedFileName string) {
 	t.Helper()
-	var savingError *apperrors.ErrSavingFacetProgress
+	var savingError *researcherrors.ErrSavingFacetProgress
 	if !errors.As(err, &savingError) {
 		t.Fatalf("expected ErrSavingFacetProgress, got %T: %v", err, err)
 	}
@@ -829,26 +830,26 @@ func researchFacetRequireSaving(t *testing.T, err error, expectedFileName string
 	if !errors.Is(err, testutil.ErrDiskFull) {
 		t.Errorf("expected the disk error to be kept, got %v", err)
 	}
-	researchFacetRequireErrorCode(t, err, apperrors.ExitCodeInternalError, "facet_progress_save_failed")
+	researchFacetRequireErrorCode(t, err, sharederrors.ExitCodeInternalError, "facet_progress_save_failed")
 }
 
 // researchFacetRequireCorrupt fails unless err is ErrFacetProgressCorrupt for the file with exit 1.
 func researchFacetRequireCorrupt(t *testing.T, err error, expectedFileName string) {
 	t.Helper()
-	var corruptError *apperrors.ErrFacetProgressCorrupt
+	var corruptError *researcherrors.ErrFacetProgressCorrupt
 	if !errors.As(err, &corruptError) {
 		t.Fatalf("expected ErrFacetProgressCorrupt, got %T: %v", err, err)
 	}
 	if corruptError.FileName != expectedFileName {
 		t.Errorf("expected file %q, got %q", expectedFileName, corruptError.FileName)
 	}
-	researchFacetRequireErrorCode(t, err, apperrors.ExitCodeInternalError, "facet_progress_corrupt")
+	researchFacetRequireErrorCode(t, err, sharederrors.ExitCodeInternalError, "facet_progress_corrupt")
 }
 
 // researchFacetRequireLoading fails unless err is ErrLoadingFacetProgress for a missing file, with exit 1.
 func researchFacetRequireLoading(t *testing.T, err error, expectedFileName string) {
 	t.Helper()
-	var loadingError *apperrors.ErrLoadingFacetProgress
+	var loadingError *researcherrors.ErrLoadingFacetProgress
 	if !errors.As(err, &loadingError) {
 		t.Fatalf("expected ErrLoadingFacetProgress, got %T: %v", err, err)
 	}
@@ -858,7 +859,7 @@ func researchFacetRequireLoading(t *testing.T, err error, expectedFileName strin
 	if !errors.Is(err, fs.ErrNotExist) {
 		t.Errorf("expected the not-exist error to be kept, got %v", err)
 	}
-	researchFacetRequireErrorCode(t, err, apperrors.ExitCodeInternalError, "facet_progress_load_failed")
+	researchFacetRequireErrorCode(t, err, sharederrors.ExitCodeInternalError, "facet_progress_load_failed")
 }
 
 // researchFacetLogLine is one decoded JSON log line.

@@ -14,7 +14,8 @@ import (
 	"time"
 
 	"harness_cli/internal/adapters"
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/deployerrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/repositories"
 	"harness_cli/internal/testutil"
@@ -30,8 +31,8 @@ func deployExpectedEntryID() string {
 func deployRequireExitCode(t *testing.T, err error, exitCode int) {
 	t.Helper()
 
-	if apperrors.ExitCodeFor(err) != exitCode {
-		t.Errorf("expected exit code %d, got %d (%v)", exitCode, apperrors.ExitCodeFor(err), err)
+	if sharederrors.ExitCodeFor(err) != exitCode {
+		t.Errorf("expected exit code %d, got %d (%v)", exitCode, sharederrors.ExitCodeFor(err), err)
 	}
 }
 
@@ -39,14 +40,14 @@ func deployRequireExitCode(t *testing.T, err error, exitCode int) {
 func deployRequireInvalidField(t *testing.T, err error, field string) {
 	t.Helper()
 
-	var invalidInputError *apperrors.ErrInvalidInput
+	var invalidInputError *sharederrors.ErrInvalidInput
 	if !errors.As(err, &invalidInputError) {
 		t.Fatalf("expected ErrInvalidInput, got %v", err)
 	}
 	if invalidInputError.Field != field {
 		t.Errorf("expected field %q, got %q", field, invalidInputError.Field)
 	}
-	deployRequireExitCode(t, err, apperrors.ExitCodeInvalidInput)
+	deployRequireExitCode(t, err, sharederrors.ExitCodeInvalidInput)
 }
 
 // deployRequireNothingInstalled fails the test when an entry was installed or deployment.json was written.
@@ -238,33 +239,33 @@ func TestDeployRejectsBadTargetAndUnsupportedTriggers(t *testing.T) {
 func deployRequireUnsupportedTrigger(t *testing.T, err error, triggerType string) {
 	t.Helper()
 
-	var triggerError *apperrors.ErrDeployTriggerUnsupported
+	var triggerError *deployerrors.ErrDeployTriggerUnsupported
 	if !errors.As(err, &triggerError) || triggerError.TriggerType != triggerType {
 		t.Fatalf("expected ErrDeployTriggerUnsupported for %q, got %v", triggerType, err)
 	}
-	deployRequireExitCode(t, err, apperrors.ExitCodeInvalidInput)
+	deployRequireExitCode(t, err, sharederrors.ExitCodeInvalidInput)
 }
 
 // deployRequireInvalidSchedule fails the test unless err is S10's ErrInvalidSchedule (exit 2).
 func deployRequireInvalidSchedule(t *testing.T, err error) {
 	t.Helper()
 
-	var scheduleError *apperrors.ErrInvalidSchedule
+	var scheduleError *sharederrors.ErrInvalidSchedule
 	if !errors.As(err, &scheduleError) {
 		t.Fatalf("expected ErrInvalidSchedule, got %v", err)
 	}
-	deployRequireExitCode(t, err, apperrors.ExitCodeInvalidInput)
+	deployRequireExitCode(t, err, sharederrors.ExitCodeInvalidInput)
 }
 
 // deployRequireInvalidZone fails the test unless err is S10's ErrInvalidTimeZone (exit 2).
 func deployRequireInvalidZone(t *testing.T, err error) {
 	t.Helper()
 
-	var zoneError *apperrors.ErrInvalidTimeZone
+	var zoneError *sharederrors.ErrInvalidTimeZone
 	if !errors.As(err, &zoneError) {
 		t.Fatalf("expected ErrInvalidTimeZone, got %v", err)
 	}
-	deployRequireExitCode(t, err, apperrors.ExitCodeInvalidInput)
+	deployRequireExitCode(t, err, sharederrors.ExitCodeInvalidInput)
 }
 
 // T19 (R03, D03): verify not passed, a rejected latest verify_thresholds decision, or no simulation_accepted approval
@@ -300,11 +301,11 @@ func TestDeployRequiresVerifyAndSimulationGates(t *testing.T) {
 
 			_, err := deployService.Deploy(context.Background(), models.DeployTargetLocalCron)
 
-			var gateError *apperrors.ErrGateNotApproved
+			var gateError *sharederrors.ErrGateNotApproved
 			if !errors.As(err, &gateError) || gateError.Gate != string(testCase.expectedGate) {
 				t.Fatalf("expected ErrGateNotApproved for %s, got %v", testCase.expectedGate, err)
 			}
-			deployRequireExitCode(t, err, apperrors.ExitCodeGateNotPassed)
+			deployRequireExitCode(t, err, sharederrors.ExitCodeGateNotPassed)
 			deployRequireNothingInstalled(t, fixture)
 		})
 	}
@@ -358,11 +359,11 @@ func TestDeployRefusesL3ForFinancialOrUnansweredIrreversibleActions(t *testing.T
 				}
 				return
 			}
-			var autonomyError *apperrors.ErrDeployAutonomyRefused
+			var autonomyError *deployerrors.ErrDeployAutonomyRefused
 			if !errors.As(err, &autonomyError) || autonomyError.Autonomy != "L3" {
 				t.Fatalf("expected ErrDeployAutonomyRefused for L3, got %v", err)
 			}
-			deployRequireExitCode(t, err, apperrors.ExitCodePolicyRefused)
+			deployRequireExitCode(t, err, sharederrors.ExitCodePolicyRefused)
 			deployRequireNothingInstalled(t, fixture)
 		})
 	}
@@ -378,11 +379,11 @@ func TestDeployChecksNodeAndCompiledProject(t *testing.T) {
 
 		_, err := deployService.Deploy(context.Background(), models.DeployTargetLocalCron)
 
-		var dependencyError *apperrors.ErrDeployDependencyUnavailable
+		var dependencyError *deployerrors.ErrDeployDependencyUnavailable
 		if !errors.As(err, &dependencyError) || dependencyError.Program != "node" {
 			t.Fatalf("expected ErrDeployDependencyUnavailable for node, got %v", err)
 		}
-		deployRequireExitCode(t, err, apperrors.ExitCodeDependencyUnavailable)
+		deployRequireExitCode(t, err, sharederrors.ExitCodeDependencyUnavailable)
 		deployRequireNothingInstalled(t, fixture)
 	})
 
@@ -395,11 +396,11 @@ func TestDeployChecksNodeAndCompiledProject(t *testing.T) {
 
 		_, err := deployService.Deploy(context.Background(), models.DeployTargetLocalCron)
 
-		var compiledError *apperrors.ErrCompiledWorkflowNotFound
+		var compiledError *deployerrors.ErrCompiledWorkflowNotFound
 		if !errors.As(err, &compiledError) {
 			t.Fatalf("expected ErrCompiledWorkflowNotFound, got %v", err)
 		}
-		deployRequireExitCode(t, err, apperrors.ExitCodeNotFound)
+		deployRequireExitCode(t, err, sharederrors.ExitCodeNotFound)
 		deployRequireNothingInstalled(t, fixture)
 	})
 }
@@ -418,11 +419,11 @@ func TestDeployRefusesWhenAlreadyDeployedAndReplacesUndeployed(t *testing.T) {
 
 			_, err := deployService.Deploy(context.Background(), models.DeployTargetLocalCron)
 
-			var alreadyError *apperrors.ErrAlreadyDeployed
+			var alreadyError *deployerrors.ErrAlreadyDeployed
 			if !errors.As(err, &alreadyError) || alreadyError.Status != status || alreadyError.EntryID != existing.EntryID {
 				t.Fatalf("expected ErrAlreadyDeployed (%s), got %v", status, err)
 			}
-			deployRequireExitCode(t, err, apperrors.ExitCodeConflict)
+			deployRequireExitCode(t, err, sharederrors.ExitCodeConflict)
 			after, _ := fixture.forgeMemory.ReadFile("deploy/deployment.json")
 			if !bytes.Equal(before, after) || len(fixture.deployer.installedEntries) != 0 {
 				t.Errorf("expected nothing changed and nothing installed")
@@ -514,11 +515,11 @@ func TestDeployMapsSchedulerFailuresAndBlocksThePhase(t *testing.T) {
 
 		_, err := deployService.Deploy(context.Background(), models.DeployTargetLocalCron)
 
-		var dependencyError *apperrors.ErrDeployDependencyUnavailable
+		var dependencyError *deployerrors.ErrDeployDependencyUnavailable
 		if !errors.As(err, &dependencyError) || dependencyError.Program != "crontab" {
 			t.Fatalf("expected ErrDeployDependencyUnavailable for crontab, got %v", err)
 		}
-		deployRequireExitCode(t, err, apperrors.ExitCodeDependencyUnavailable)
+		deployRequireExitCode(t, err, sharederrors.ExitCodeDependencyUnavailable)
 		if dependencyError.Reason != "not found on PATH" {
 			t.Errorf("expected the reason not found on PATH, got %q", dependencyError.Reason)
 		}
@@ -534,14 +535,14 @@ func TestDeployMapsSchedulerFailuresAndBlocksThePhase(t *testing.T) {
 
 		_, err := deployService.Deploy(context.Background(), models.DeployTargetLocalCron)
 
-		var dependencyError *apperrors.ErrDeployDependencyUnavailable
+		var dependencyError *deployerrors.ErrDeployDependencyUnavailable
 		if !errors.As(err, &dependencyError) || dependencyError.Program != "/opt/tools/crontab" {
 			t.Fatalf("expected ErrDeployDependencyUnavailable for the crontab path, got %v", err)
 		}
 		if dependencyError.Reason != fs.ErrPermission.Error() {
 			t.Errorf("expected the start error's own reason %q, got %q", fs.ErrPermission.Error(), dependencyError.Reason)
 		}
-		deployRequireExitCode(t, err, apperrors.ExitCodeDependencyUnavailable)
+		deployRequireExitCode(t, err, sharederrors.ExitCodeDependencyUnavailable)
 	})
 
 	testCases := []struct {
@@ -551,8 +552,8 @@ func TestDeployMapsSchedulerFailuresAndBlocksThePhase(t *testing.T) {
 		expectedReason   string
 	}{
 		{name: "program failed (E09)", installError: &adapters.SchedulerProgramError{Program: "crontab", Arguments: []string{"-"}, ExitCode: 1, Stderr: "crontab: bad minute"},
-			expectedExitCode: apperrors.ExitCodeDependencyUnavailable, expectedReason: "crontab: bad minute"},
-		{name: "broken block (E04)", installError: adapters.ErrManagedBlockBroken, expectedExitCode: apperrors.ExitCodeInternalError, expectedReason: "broken"},
+			expectedExitCode: sharederrors.ExitCodeDependencyUnavailable, expectedReason: "crontab: bad minute"},
+		{name: "broken block (E04)", installError: adapters.ErrManagedBlockBroken, expectedExitCode: sharederrors.ExitCodeInternalError, expectedReason: "broken"},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -562,7 +563,7 @@ func TestDeployMapsSchedulerFailuresAndBlocksThePhase(t *testing.T) {
 
 			_, err := deployService.Deploy(context.Background(), models.DeployTargetLocalCron)
 
-			var schedulerError *apperrors.ErrSchedulerFailed
+			var schedulerError *deployerrors.ErrSchedulerFailed
 			if !errors.As(err, &schedulerError) || schedulerError.Scheduler != "crontab" || schedulerError.Operation != "install" {
 				t.Fatalf("expected ErrSchedulerFailed for crontab install, got %v", err)
 			}
@@ -590,11 +591,11 @@ func TestDeployUninstallsWhenSavingFails(t *testing.T) {
 
 	_, err := deployService.Deploy(context.Background(), models.DeployTargetLocalCron)
 
-	var savingError *apperrors.ErrSavingDeployment
+	var savingError *deployerrors.ErrSavingDeployment
 	if !errors.As(err, &savingError) || !errors.Is(err, testutil.ErrDiskFull) {
 		t.Fatalf("expected ErrSavingDeployment with the cause, got %v", err)
 	}
-	deployRequireExitCode(t, err, apperrors.ExitCodeInternalError)
+	deployRequireExitCode(t, err, sharederrors.ExitCodeInternalError)
 	if len(fixture.deployer.installedEntries) != 1 || !reflect.DeepEqual(fixture.deployer.uninstalledIDs, []string{deployExpectedEntryID()}) {
 		t.Errorf("expected one install then an uninstall of %s, got %d installs and %v", deployExpectedEntryID(), len(fixture.deployer.installedEntries), fixture.deployer.uninstalledIDs)
 	}
@@ -709,11 +710,11 @@ func TestUndeployRemovesEntryAndMarksUndeployed(t *testing.T) {
 
 			_, err := deployService.Undeploy(context.Background())
 
-			var notFoundError *apperrors.ErrDeploymentNotFound
+			var notFoundError *deployerrors.ErrDeploymentNotFound
 			if !errors.As(err, &notFoundError) {
 				t.Fatalf("expected ErrDeploymentNotFound, got %v", err)
 			}
-			deployRequireExitCode(t, err, apperrors.ExitCodeNotFound)
+			deployRequireExitCode(t, err, sharederrors.ExitCodeNotFound)
 			if len(fixture.deployer.uninstalledIDs) != 0 {
 				t.Errorf("expected no uninstall")
 			}
@@ -729,11 +730,11 @@ func TestUndeployRemovesEntryAndMarksUndeployed(t *testing.T) {
 
 		_, err := deployService.Undeploy(context.Background())
 
-		var mismatchError *apperrors.ErrDeploySchedulerMismatch
+		var mismatchError *deployerrors.ErrDeploySchedulerMismatch
 		if !errors.As(err, &mismatchError) || mismatchError.Recorded != "launchd" || mismatchError.Configured != "crontab" {
 			t.Fatalf("expected ErrDeploySchedulerMismatch launchd → crontab, got %v", err)
 		}
-		deployRequireExitCode(t, err, apperrors.ExitCodeConflict)
+		deployRequireExitCode(t, err, sharederrors.ExitCodeConflict)
 	})
 
 	t.Run("unreadable deployment", func(t *testing.T) {
@@ -743,11 +744,11 @@ func TestUndeployRemovesEntryAndMarksUndeployed(t *testing.T) {
 
 		_, err := deployService.Undeploy(context.Background())
 
-		var loadingError *apperrors.ErrLoadingDeployment
+		var loadingError *deployerrors.ErrLoadingDeployment
 		if !errors.As(err, &loadingError) || !errors.Is(err, testutil.ErrDiskFull) {
 			t.Fatalf("expected ErrLoadingDeployment with the cause, got %v", err)
 		}
-		deployRequireExitCode(t, err, apperrors.ExitCodeInternalError)
+		deployRequireExitCode(t, err, sharederrors.ExitCodeInternalError)
 	})
 
 	t.Run("save fails after the uninstall, retry works (finder E41)", func(t *testing.T) {
@@ -760,7 +761,7 @@ func TestUndeployRemovesEntryAndMarksUndeployed(t *testing.T) {
 		fixture.deploymentStore = nil
 		_, retryError := fixture.build().Undeploy(context.Background())
 
-		var savingError *apperrors.ErrSavingDeployment
+		var savingError *deployerrors.ErrSavingDeployment
 		if !errors.As(firstError, &savingError) {
 			t.Fatalf("expected ErrSavingDeployment, got %v", firstError)
 		}

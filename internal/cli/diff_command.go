@@ -7,7 +7,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/dtos"
 	"harness_cli/internal/mappers"
 	"harness_cli/internal/services/design"
@@ -54,7 +54,7 @@ func requireTwoVariantLetters(command *cobra.Command, arguments []string) error 
 	if len(arguments) == 2 {
 		return nil
 	}
-	return apperrors.NewErrInvalidInput("variants", "forge diff takes exactly two letters, for example forge diff a b")
+	return sharederrors.NewErrInvalidInput("variants", "forge diff takes exactly two letters, for example forge diff a b")
 }
 
 // printDiffText prints the side-by-side table, then the node and edge differences.

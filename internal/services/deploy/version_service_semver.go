@@ -3,7 +3,7 @@ package deploy
 import (
 	"fmt"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/services/design"
 )
@@ -52,7 +52,7 @@ func compareWorkflowVersionPart(left int, right int) int {
 // Other bumps return ErrInvalidInput field "bump" without calling S52.
 func NextWorkflowVersion(highest models.WorkflowVersionNumber, bump string) (models.WorkflowVersionNumber, error) {
 	if !isWorkflowVersionBump(bump) {
-		return models.WorkflowVersionNumber{}, apperrors.NewErrInvalidInput("bump", "must be major, minor or patch")
+		return models.WorkflowVersionNumber{}, sharederrors.NewErrInvalidInput("bump", "must be major, minor or patch")
 	}
 	nextText, err := design.NewSpecDiffService().NextVersion(FormatWorkflowVersion(highest), bump)
 	if err != nil {

@@ -6,7 +6,7 @@ import (
 	"errors"
 	"io/fs"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/monitorerrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/storage"
 )
@@ -83,14 +83,14 @@ func (repository *alertRepository) ListAlerts() ([]models.Alert, error) {
 // decodeAlertLine turns one line into an alert and checks it is a version 1 alert.
 func decodeAlertLine(lineNumber int, line []byte) (models.Alert, error) {
 	if len(bytes.TrimSpace(line)) == 0 {
-		return models.Alert{}, apperrors.NewErrAlertLogCorrupt(lineNumber, alertLineBlankReason)
+		return models.Alert{}, monitorerrors.NewErrAlertLogCorrupt(lineNumber, alertLineBlankReason)
 	}
 	var alert models.Alert
 	if err := json.Unmarshal(line, &alert); err != nil {
-		return models.Alert{}, apperrors.NewErrAlertLogCorrupt(lineNumber, err.Error())
+		return models.Alert{}, monitorerrors.NewErrAlertLogCorrupt(lineNumber, err.Error())
 	}
 	if alert.SchemaVersion != models.CurrentAlertSchemaVersion {
-		return models.Alert{}, apperrors.NewErrAlertLogCorrupt(lineNumber, alertLineVersionUnknownReason)
+		return models.Alert{}, monitorerrors.NewErrAlertLogCorrupt(lineNumber, alertLineVersionUnknownReason)
 	}
 	return alert, nil
 }

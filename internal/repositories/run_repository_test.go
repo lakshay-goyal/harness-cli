@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/deployerrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/storage"
 )
@@ -36,7 +36,7 @@ func deployRunIndexEntry(status string) models.RunIndexEntry {
 func deployRequireCorruptLine(t *testing.T, err error, file string, lineNumber int) {
 	t.Helper()
 
-	var corruptError *apperrors.ErrDeployFileCorrupt
+	var corruptError *deployerrors.ErrDeployFileCorrupt
 	if !errors.As(err, &corruptError) {
 		t.Fatalf("expected ErrDeployFileCorrupt, got %v", err)
 	}
@@ -93,7 +93,7 @@ func TestRunRepositoryAppendsAndReadsIndexTraceAndOutput(t *testing.T) {
 
 		_, err := NewRunRepository(fileStore).ListRunIndexEntries()
 
-		var versionError *apperrors.ErrUnsupportedDeployFileVersion
+		var versionError *deployerrors.ErrUnsupportedDeployFileVersion
 		if !errors.As(err, &versionError) {
 			t.Errorf("expected ErrUnsupportedDeployFileVersion, got %v", err)
 		}

@@ -12,7 +12,7 @@ import (
 	"time"
 
 	"harness_cli/internal/adapters"
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
 )
 
 // The helper-process pattern: the test binary starts itself again and plays one small program.
@@ -115,7 +115,7 @@ func TestProcessRunnerWithEmptyCommandReturnsInvalidInput(t *testing.T) {
 
 			result, err := runner.Run(context.Background(), adapters.ProcessRequest{Command: testCase.command})
 
-			var invalidInput *apperrors.ErrInvalidInput
+			var invalidInput *sharederrors.ErrInvalidInput
 			if !errors.As(err, &invalidInput) || invalidInput.Field != "command" {
 				t.Fatalf("expected ErrInvalidInput for command, got %v", err)
 			}

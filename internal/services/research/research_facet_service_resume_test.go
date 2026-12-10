@@ -8,7 +8,8 @@ import (
 	"testing"
 
 	"harness_cli/internal/adapters"
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/researcherrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
@@ -306,14 +307,14 @@ func TestRunFacetsWithProgressOfAnotherIntentReturnsConflict(t *testing.T) {
 
 	_, err := fixture.runFacets()
 
-	var conflictError *apperrors.ErrFacetProgressForOtherIntent
+	var conflictError *researcherrors.ErrFacetProgressForOtherIntent
 	if !errors.As(err, &conflictError) {
 		t.Fatalf("expected ErrFacetProgressForOtherIntent, got %T: %v", err, err)
 	}
 	if conflictError.ProgressHash != researchFacetTestOtherHash || conflictError.IntentHash != researchFacetTestHash {
 		t.Errorf("unexpected hashes %+v", *conflictError)
 	}
-	researchFacetRequireErrorCode(t, err, apperrors.ExitCodeConflict, "facet_progress_other_intent")
+	researchFacetRequireErrorCode(t, err, sharederrors.ExitCodeConflict, "facet_progress_other_intent")
 	expectedMessage := "research/facets.json belongs to another intent (01234567, signed intent is 9f2c4a7e); reset the research to start again"
 	if err.Error() != expectedMessage {
 		t.Errorf("expected message %q, got %q", expectedMessage, err.Error())
@@ -338,7 +339,7 @@ func TestRunFacetsOtherIntentConflictWithShortHashes(t *testing.T) {
 
 	_, err := fixture.service().RunFacets(t.Context(), intent)
 
-	var conflictError *apperrors.ErrFacetProgressForOtherIntent
+	var conflictError *researcherrors.ErrFacetProgressForOtherIntent
 	if !errors.As(err, &conflictError) {
 		t.Fatalf("expected ErrFacetProgressForOtherIntent, got %T: %v", err, err)
 	}
@@ -369,11 +370,11 @@ func TestRunFacetsWithCorruptProgressFileStopsWithoutOverwriting(t *testing.T) {
 			_, err := fixture.runFacets()
 
 			if testCase.expectedNewerVer {
-				var versionError *apperrors.ErrUnsupportedFacetProgressVersion
+				var versionError *researcherrors.ErrUnsupportedFacetProgressVersion
 				if !errors.As(err, &versionError) || versionError.FoundVersion != 2 || versionError.SupportedVersion != 1 {
 					t.Fatalf("expected ErrUnsupportedFacetProgressVersion 2 > 1, got %v", err)
 				}
-				researchFacetRequireErrorCode(t, err, apperrors.ExitCodeInternalError, "facet_progress_version_unsupported")
+				researchFacetRequireErrorCode(t, err, sharederrors.ExitCodeInternalError, "facet_progress_version_unsupported")
 				if !strings.HasSuffix(err.Error(), "reads up to 1 (upgrade forge)") {
 					t.Errorf("unexpected message %q", err.Error())
 				}
@@ -458,7 +459,7 @@ func TestRunFacetsWithCorruptStagedOutputReturnsCorrupt(t *testing.T) {
 			_, err := fixture.runFacets()
 
 			if testCase.expectedNewerVer {
-				var versionError *apperrors.ErrUnsupportedFacetProgressVersion
+				var versionError *researcherrors.ErrUnsupportedFacetProgressVersion
 				if !errors.As(err, &versionError) || versionError.FileName != legalOutputPath {
 					t.Fatalf("expected ErrUnsupportedFacetProgressVersion for %s, got %v", legalOutputPath, err)
 				}
@@ -708,7 +709,7 @@ func TestRunFacetsKeepsTheInterruptedAppendWhenAppendingFails(t *testing.T) {
 
 	_, err := fixture.runFacets()
 
-	var savingError *apperrors.ErrSavingResearch
+	var savingError *researcherrors.ErrSavingResearch
 	if !errors.As(err, &savingError) || savingError.FileName != researchFacetClaimsPath || !errors.Is(err, testutil.ErrDiskFull) {
 		t.Fatalf("expected ErrSavingResearch for claims.jsonl keeping the disk error, got %T: %v", err, err)
 	}

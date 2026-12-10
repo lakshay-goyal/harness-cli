@@ -8,7 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/deployerrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
@@ -95,12 +96,12 @@ func TestDeploymentRepositoryRoundTripsAndRejectsBadFiles(t *testing.T) {
 
 			_, err := NewDeploymentRepository(fileStore).FindDeployment()
 
-			var corruptError *apperrors.ErrDeployFileCorrupt
+			var corruptError *deployerrors.ErrDeployFileCorrupt
 			if !errors.As(err, &corruptError) || corruptError.File != deployDeploymentFile {
 				t.Fatalf("expected ErrDeployFileCorrupt naming %s, got %v", deployDeploymentFile, err)
 			}
-			if apperrors.ExitCodeFor(err) != apperrors.ExitCodeInternalError {
-				t.Errorf("expected exit code 1, got %d", apperrors.ExitCodeFor(err))
+			if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeInternalError {
+				t.Errorf("expected exit code 1, got %d", sharederrors.ExitCodeFor(err))
 			}
 		})
 	}
@@ -113,7 +114,7 @@ func TestDeploymentRepositoryRoundTripsAndRejectsBadFiles(t *testing.T) {
 
 		_, err := NewDeploymentRepository(fileStore).FindDeployment()
 
-		var versionError *apperrors.ErrUnsupportedDeployFileVersion
+		var versionError *deployerrors.ErrUnsupportedDeployFileVersion
 		if !errors.As(err, &versionError) || versionError.Found != 2 || versionError.Supported != 1 {
 			t.Errorf("expected ErrUnsupportedDeployFileVersion 2 > 1, got %v", err)
 		}

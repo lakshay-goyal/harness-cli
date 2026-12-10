@@ -14,7 +14,8 @@ import (
 	"time"
 
 	"harness_cli/internal/adapters"
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/designerrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/assets"
 	"harness_cli/internal/models"
 	"harness_cli/internal/services/shared"
@@ -98,7 +99,7 @@ func (service *specReviewService) buildJudgeRequest(specPath string, specHash st
 	if err != nil {
 		// The cause is the spec (a value JSON cannot hold), not the judge, so the user is told to fix the spec (exit 2).
 		service.logger.Error("spec review failed", "cause", err.Error())
-		return adapters.JudgeRequest{}, apperrors.NewErrSpecMalformed(specPath, err)
+		return adapters.JudgeRequest{}, designerrors.NewErrSpecMalformed(specPath, err)
 	}
 	runIdentifier, err := service.newRunIdentifier()
 	if err != nil {
@@ -155,7 +156,7 @@ func (service *specReviewService) failUpstream(cause error) error {
 // failUpstreamWithMessage logs the cause text and returns it as ErrCoreUpstream.
 func (service *specReviewService) failUpstreamWithMessage(causeText string) error {
 	service.logger.Error("spec review failed", "cause", causeText)
-	return apperrors.NewErrCoreUpstream("spec review failed: " + causeText)
+	return sharederrors.NewErrCoreUpstream("spec review failed: " + causeText)
 }
 
 // buildReviewRecord turns an accepted verdict into the tagged record.
@@ -269,7 +270,7 @@ func countSpecReviewFindings(findings []models.SpecReviewFinding, severity strin
 
 // reasonOf returns the reason of a verdict error, or its text for any other error.
 func reasonOf(err error) string {
-	var invalid *apperrors.ErrSpecReviewVerdictInvalid
+	var invalid *designerrors.ErrSpecReviewVerdictInvalid
 	if errors.As(err, &invalid) {
 		return invalid.Reason
 	}

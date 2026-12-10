@@ -5,7 +5,8 @@ import (
 	"io/fs"
 	"strings"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/builderrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/assets"
 	"harness_cli/internal/models"
 	"harness_cli/internal/storage"
@@ -16,14 +17,14 @@ import (
 // S05's id rule before anything is rendered.
 func guardNodeTestInput(spec *models.WorkflowSpec, out storage.FileStore) error {
 	if spec == nil {
-		return apperrors.NewErrInvalidInput("spec", "the workflow spec is missing")
+		return sharederrors.NewErrInvalidInput("spec", "the workflow spec is missing")
 	}
 	if out == nil {
-		return apperrors.NewErrInvalidInput("out", "the compiled project store is missing")
+		return sharederrors.NewErrInvalidInput("out", "the compiled project store is missing")
 	}
 	for _, node := range spec.Nodes {
 		if !typeScriptNodeIDPattern.MatchString(node.ID) {
-			return apperrors.NewErrInvalidInput("spec", fmt.Sprintf("node id %q must start with a-z and use only a-z, 0-9 and _", node.ID))
+			return sharederrors.NewErrInvalidInput("spec", fmt.Sprintf("node id %q must start with a-z and use only a-z, 0-9 and _", node.ID))
 		}
 	}
 	return nil
@@ -32,7 +33,7 @@ func guardNodeTestInput(spec *models.WorkflowSpec, out storage.FileStore) error 
 // guardTemplateFilesGiven refuses a nil template file system, so the constructor never panics (R24).
 func guardTemplateFilesGiven(templateFiles fs.FS) error {
 	if templateFiles == nil {
-		return apperrors.NewErrInvalidInput("templateFiles", "the node test templates are missing")
+		return sharederrors.NewErrInvalidInput("templateFiles", "the node test templates are missing")
 	}
 	return nil
 }
@@ -49,7 +50,7 @@ func guardNodeTestTemplatesPresent(templatePaths []string) error {
 	for _, requiredFolder := range requiredFolders {
 		folderPath := assets.NodeTestTemplateDirectory + "/" + requiredFolder
 		if !templateFolderHasFiles(templatePaths, folderPath) {
-			return apperrors.NewErrRenderingTemplate(folderPath, fs.ErrNotExist)
+			return builderrors.NewErrRenderingTemplate(folderPath, fs.ErrNotExist)
 		}
 	}
 	return nil

@@ -6,7 +6,8 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/intakeerrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/validators"
 )
@@ -37,7 +38,7 @@ func guardRecipeIDShape(recipeID string) error {
 		return err
 	}
 	if !recipeIDPattern.MatchString(recipeID) {
-		return apperrors.NewErrInvalidInput("recipe id", "must look like domain/name")
+		return sharederrors.NewErrInvalidInput("recipe id", "must look like domain/name")
 	}
 	return nil
 }
@@ -45,7 +46,7 @@ func guardRecipeIDShape(recipeID string) error {
 // guardRecipeVersionShape checks the version a user gave: vMAJOR.MINOR.PATCH.
 func guardRecipeVersionShape(version string) error {
 	if !recipeVersionPattern.MatchString(version) {
-		return apperrors.NewErrInvalidInput("recipe version", "must look like v1.0.0")
+		return sharederrors.NewErrInvalidInput("recipe version", "must look like v1.0.0")
 	}
 	return nil
 }
@@ -56,13 +57,13 @@ func guardRecipeVersionShape(version string) error {
 func guardRecipeSummaryRules(summary models.RecipeSummary) error {
 	path := recipePathForMessages(summary.ID)
 	if !recipeIDPattern.MatchString(summary.ID) || len(summary.ID) > maxRecipeIDLength {
-		return apperrors.NewErrRecipeInvalid(path, "id", "must look like domain/name")
+		return intakeerrors.NewErrRecipeInvalid(path, "id", "must look like domain/name")
 	}
 	if !recipeVersionPattern.MatchString(summary.Version) {
-		return apperrors.NewErrRecipeInvalid(path, "version", "must look like v1.0.0")
+		return intakeerrors.NewErrRecipeInvalid(path, "version", "must look like v1.0.0")
 	}
 	if strings.TrimSpace(summary.Title) == "" {
-		return apperrors.NewErrRecipeInvalid(path, "title", "is required")
+		return intakeerrors.NewErrRecipeInvalid(path, "title", "is required")
 	}
 	if err := guardRecipeDescription(path, summary.Description); err != nil {
 		return err
@@ -73,13 +74,13 @@ func guardRecipeSummaryRules(summary models.RecipeSummary) error {
 // guardRecipeDescription checks the description is not blank, not too long and free of angle brackets.
 func guardRecipeDescription(path string, description string) error {
 	if strings.TrimSpace(description) == "" {
-		return apperrors.NewErrRecipeInvalid(path, "description", "is required")
+		return intakeerrors.NewErrRecipeInvalid(path, "description", "is required")
 	}
 	if utf8.RuneCountInString(description) > maxRecipeDescriptionLength {
-		return apperrors.NewErrRecipeInvalid(path, "description", fmt.Sprintf("must be at most %d characters", maxRecipeDescriptionLength))
+		return intakeerrors.NewErrRecipeInvalid(path, "description", fmt.Sprintf("must be at most %d characters", maxRecipeDescriptionLength))
 	}
 	if strings.ContainsAny(description, "<>") {
-		return apperrors.NewErrRecipeInvalid(path, "description", "must not contain < or >")
+		return intakeerrors.NewErrRecipeInvalid(path, "description", "must not contain < or >")
 	}
 	return nil
 }
@@ -87,15 +88,15 @@ func guardRecipeDescription(path string, description string) error {
 // guardRecipeKeywords checks there is one keyword or more, each already normalized, none repeated.
 func guardRecipeKeywords(path string, keywords []string) error {
 	if len(keywords) == 0 {
-		return apperrors.NewErrRecipeInvalid(path, "keywords", "need at least one entry")
+		return intakeerrors.NewErrRecipeInvalid(path, "keywords", "need at least one entry")
 	}
 	seenKeywords := map[string]bool{}
 	for _, keyword := range keywords {
 		if normalizeKeyword(keyword) != keyword || keyword == "" {
-			return apperrors.NewErrRecipeInvalid(path, "keywords", fmt.Sprintf("%q must be lowercase words separated by single spaces", keyword))
+			return intakeerrors.NewErrRecipeInvalid(path, "keywords", fmt.Sprintf("%q must be lowercase words separated by single spaces", keyword))
 		}
 		if seenKeywords[keyword] {
-			return apperrors.NewErrRecipeInvalid(path, "keywords", fmt.Sprintf("%q is repeated", keyword))
+			return intakeerrors.NewErrRecipeInvalid(path, "keywords", fmt.Sprintf("%q is repeated", keyword))
 		}
 		seenKeywords[keyword] = true
 	}
@@ -107,7 +108,7 @@ func guardRecipeIDsAreUnique(summaries []models.RecipeSummary) error {
 	seenIDs := map[string]bool{}
 	for _, summary := range summaries {
 		if seenIDs[summary.ID] {
-			return apperrors.NewErrRecipeInvalid(recipePathForMessages(summary.ID), "id", "is used by two recipes")
+			return intakeerrors.NewErrRecipeInvalid(recipePathForMessages(summary.ID), "id", "is used by two recipes")
 		}
 		seenIDs[summary.ID] = true
 	}
@@ -118,7 +119,7 @@ func guardRecipeIDsAreUnique(summaries []models.RecipeSummary) error {
 func guardRecipeContentRules(recipe *models.Recipe) error {
 	path := recipePathForMessages(recipe.ID)
 	if recipe.SchemaVersion != models.CurrentRecipeSchemaVersion {
-		return apperrors.NewErrRecipeInvalid(path, "schema_version", "must be 1")
+		return intakeerrors.NewErrRecipeInvalid(path, "schema_version", "must be 1")
 	}
 	summary := models.RecipeSummary{ID: recipe.ID, Version: recipe.Version, Title: recipe.Title, Description: recipe.Description, Keywords: recipe.Keywords}
 	if err := guardRecipeSummaryRules(summary); err != nil {
@@ -134,7 +135,7 @@ func guardRecipeContentRules(recipe *models.Recipe) error {
 		return err
 	}
 	if strings.TrimSpace(recipe.Body) == "" {
-		return apperrors.NewErrRecipeInvalid(path, "body", "is required")
+		return intakeerrors.NewErrRecipeInvalid(path, "body", "is required")
 	}
 	return nil
 }
@@ -147,7 +148,7 @@ func guardRecipeSlots(path string, slots []models.RecipeSlot) error {
 			return err
 		}
 		if seenSlotIDs[slot.ID] {
-			return apperrors.NewErrRecipeInvalid(path, slotField(slotIndex, "id"), fmt.Sprintf("%q is repeated", slot.ID))
+			return intakeerrors.NewErrRecipeInvalid(path, slotField(slotIndex, "id"), fmt.Sprintf("%q is repeated", slot.ID))
 		}
 		seenSlotIDs[slot.ID] = true
 	}
@@ -157,19 +158,19 @@ func guardRecipeSlots(path string, slots []models.RecipeSlot) error {
 // guardRecipeSlot checks the id, question, default, leverage and intent field of one slot.
 func guardRecipeSlot(path string, slotIndex int, slot models.RecipeSlot) error {
 	if !recipeSlotIDPattern.MatchString(slot.ID) {
-		return apperrors.NewErrRecipeInvalid(path, slotField(slotIndex, "id"), "must be lowercase letters, digits and _")
+		return intakeerrors.NewErrRecipeInvalid(path, slotField(slotIndex, "id"), "must be lowercase letters, digits and _")
 	}
 	if strings.TrimSpace(slot.Question) == "" {
-		return apperrors.NewErrRecipeInvalid(path, slotField(slotIndex, "question"), "is required")
+		return intakeerrors.NewErrRecipeInvalid(path, slotField(slotIndex, "question"), "is required")
 	}
 	if !slotDefaultIsAllowed(slot) {
-		return apperrors.NewErrRecipeInvalid(path, slotField(slotIndex, "default"), "must be one of the options")
+		return intakeerrors.NewErrRecipeInvalid(path, slotField(slotIndex, "default"), "must be one of the options")
 	}
 	if slot.Leverage < minRecipeSlotLeverage || slot.Leverage > maxRecipeSlotLeverage {
-		return apperrors.NewErrRecipeInvalid(path, slotField(slotIndex, "leverage"), "must be between 0 and 89")
+		return intakeerrors.NewErrRecipeInvalid(path, slotField(slotIndex, "leverage"), "must be between 0 and 89")
 	}
 	if slot.IntentField != "" && !recipeIntentFieldPattern.MatchString(slot.IntentField) {
-		return apperrors.NewErrRecipeInvalid(path, slotField(slotIndex, "intent_field"), "must be empty or a dotted lowercase name")
+		return intakeerrors.NewErrRecipeInvalid(path, slotField(slotIndex, "intent_field"), "must be empty or a dotted lowercase name")
 	}
 	return nil
 }
@@ -195,11 +196,11 @@ func slotField(slotIndex int, fieldName string) string {
 // guardRecipeTextList checks a list has one entry or more and no blank entry.
 func guardRecipeTextList(path string, fieldName string, entries []string) error {
 	if len(entries) == 0 {
-		return apperrors.NewErrRecipeInvalid(path, fieldName, "need at least one entry")
+		return intakeerrors.NewErrRecipeInvalid(path, fieldName, "need at least one entry")
 	}
 	for _, entry := range entries {
 		if strings.TrimSpace(entry) == "" {
-			return apperrors.NewErrRecipeInvalid(path, fieldName, "has a blank entry")
+			return intakeerrors.NewErrRecipeInvalid(path, fieldName, "has a blank entry")
 		}
 	}
 	return nil
@@ -215,7 +216,7 @@ func recipePathForMessages(recipeID string) string {
 // guardEmbeddedVersion makes sure the asked version is the one this build holds.
 func guardEmbeddedVersion(recipe *models.Recipe, version string) error {
 	if recipe.Version != version {
-		return apperrors.NewErrRecipeVersionNotFound(recipe.ID, version, recipe.Version)
+		return intakeerrors.NewErrRecipeVersionNotFound(recipe.ID, version, recipe.Version)
 	}
 	return nil
 }
@@ -223,7 +224,7 @@ func guardEmbeddedVersion(recipe *models.Recipe, version string) error {
 // guardLockSchemaVersion makes sure forge.lock has the schema version this build understands.
 func guardLockSchemaVersion(lock *models.ForgeLock) error {
 	if lock.SchemaVersion != models.CurrentForgeLockSchemaVersion {
-		return apperrors.NewErrLockInvalid(fmt.Sprintf("schema_version must be %d", models.CurrentForgeLockSchemaVersion))
+		return intakeerrors.NewErrLockInvalid(fmt.Sprintf("schema_version must be %d", models.CurrentForgeLockSchemaVersion))
 	}
 	return nil
 }
@@ -233,7 +234,7 @@ func guardLockRecipesAreUnique(lock *models.ForgeLock) error {
 	seenIDs := map[string]bool{}
 	for _, item := range lock.Recipes {
 		if seenIDs[item.ID] {
-			return apperrors.NewErrLockInvalid(fmt.Sprintf("recipe %q is pinned twice", item.ID))
+			return intakeerrors.NewErrLockInvalid(fmt.Sprintf("recipe %q is pinned twice", item.ID))
 		}
 		seenIDs[item.ID] = true
 	}
@@ -245,5 +246,5 @@ func guardPinDoesNotConflict(pinnedItem models.LockedItem, recipe *models.Recipe
 	if pinnedItem.Version == recipe.Version && pinnedItem.Hash == recipe.ContentHash {
 		return nil
 	}
-	return apperrors.NewErrRecipeLockConflict(recipe.ID, pinnedItem.Version, pinnedItem.Hash, recipe.Version)
+	return intakeerrors.NewErrRecipeLockConflict(recipe.ID, pinnedItem.Version, pinnedItem.Hash, recipe.Version)
 }

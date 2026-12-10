@@ -6,7 +6,7 @@ import (
 	"io/fs"
 	"time"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/monitorerrors"
 	"harness_cli/internal/models"
 )
 
@@ -30,10 +30,10 @@ func (service *northStarService) guardNorthStarProjectExists(project NorthStarPr
 	exists, err := project.ProjectRepository.ProjectStateExists()
 	if err != nil {
 		service.logger.Error("checking for a forge project failed", "directory", projectDirectory, "error", err)
-		return apperrors.NewErrReadingNorthStarProject(projectDirectory, err)
+		return monitorerrors.NewErrReadingNorthStarProject(projectDirectory, err)
 	}
 	if !exists {
-		return apperrors.NewErrNorthStarProjectNotFound(projectDirectory)
+		return monitorerrors.NewErrNorthStarProjectNotFound(projectDirectory)
 	}
 	return nil
 }

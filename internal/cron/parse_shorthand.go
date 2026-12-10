@@ -5,7 +5,7 @@ import (
 	"strconv"
 	"strings"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
 )
 
 // minutesInHour and hoursInDay are what an "every N" interval has to divide evenly.
@@ -32,7 +32,7 @@ var allowedHourIntervals = []int{1, 2, 3, 4, 6, 8, 12}
 func parseDailyOrWeekday(expression string, words []string) (Schedule, error) {
 	if len(words) != timeShorthandWordCount {
 		reason := fmt.Sprintf("expected %q followed by one time like 08:00", words[0])
-		return Schedule{}, apperrors.NewErrInvalidSchedule(expression, FieldTime, KindSyntax, reason)
+		return Schedule{}, sharederrors.NewErrInvalidSchedule(expression, FieldTime, KindSyntax, reason)
 	}
 
 	hour, minute, err := parseTimeOfDay(expression, words[1])
@@ -64,17 +64,17 @@ func parseTimeOfDay(expression string, text string) (int, int, error) {
 	parts := strings.Split(text, ":")
 	if len(parts) != timePartsCount || !isShortNumber(parts[0]) || len(parts[1]) != 2 || !isShortNumber(parts[1]) {
 		reason := fmt.Sprintf("%q is not a time like 8:00 or 08:00", text)
-		return 0, 0, apperrors.NewErrInvalidSchedule(expression, FieldTime, KindSyntax, reason)
+		return 0, 0, sharederrors.NewErrInvalidSchedule(expression, FieldTime, KindSyntax, reason)
 	}
 
 	hour, hourErr := strconv.Atoi(parts[0])
 	minute, minuteErr := strconv.Atoi(parts[1])
 	if hourErr != nil || minuteErr != nil {
-		return 0, 0, apperrors.NewErrInvalidSchedule(expression, FieldTime, KindSyntax, "the time is not made of numbers")
+		return 0, 0, sharederrors.NewErrInvalidSchedule(expression, FieldTime, KindSyntax, "the time is not made of numbers")
 	}
 	if hour > hourBounds.maximum || minute > minuteBounds.maximum {
 		reason := fmt.Sprintf("%q is outside 00:00-23:59", text)
-		return 0, 0, apperrors.NewErrInvalidSchedule(expression, FieldTime, KindOutOfRange, reason)
+		return 0, 0, sharederrors.NewErrInvalidSchedule(expression, FieldTime, KindOutOfRange, reason)
 	}
 	return hour, minute, nil
 }
@@ -83,7 +83,7 @@ func parseTimeOfDay(expression string, text string) (int, int, error) {
 func parseEvery(expression string, words []string) (Schedule, error) {
 	if len(words) != everyShorthandWordCount {
 		reason := `expected "every N minutes" or "every N hours"`
-		return Schedule{}, apperrors.NewErrInvalidSchedule(expression, FieldInterval, KindSyntax, reason)
+		return Schedule{}, sharederrors.NewErrInvalidSchedule(expression, FieldInterval, KindSyntax, reason)
 	}
 
 	unit := strings.ToLower(words[2])
@@ -91,7 +91,7 @@ func parseEvery(expression string, words []string) (Schedule, error) {
 	isHours := unit == "hour" || unit == "hours"
 	if !isMinutes && !isHours {
 		reason := fmt.Sprintf("unit %q must be minutes or hours", words[2])
-		return Schedule{}, apperrors.NewErrInvalidSchedule(expression, FieldInterval, KindSyntax, reason)
+		return Schedule{}, sharederrors.NewErrInvalidSchedule(expression, FieldInterval, KindSyntax, reason)
 	}
 
 	interval, err := parseInterval(expression, words[1])
@@ -112,7 +112,7 @@ func parseInterval(expression string, text string) (int, error) {
 	for index := 0; index < len(text); index++ {
 		if text[index] < '0' || text[index] > '9' {
 			reason := fmt.Sprintf("%q is not a whole number", text)
-			return 0, apperrors.NewErrInvalidSchedule(expression, FieldInterval, KindSyntax, reason)
+			return 0, sharederrors.NewErrInvalidSchedule(expression, FieldInterval, KindSyntax, reason)
 		}
 	}
 	interval, err := strconv.Atoi(text)
@@ -122,7 +122,7 @@ func parseInterval(expression string, text string) (int, error) {
 	}
 	if err != nil || interval == 0 {
 		reason := fmt.Sprintf("%q must be a whole number of 1 or more", text)
-		return 0, apperrors.NewErrInvalidSchedule(expression, FieldInterval, KindOutOfRange, reason)
+		return 0, sharederrors.NewErrInvalidSchedule(expression, FieldInterval, KindOutOfRange, reason)
 	}
 	return interval, nil
 }
@@ -180,7 +180,7 @@ func guardIntervalIsAllowed(expression string, interval int, unit string, allowe
 	if interval == tooLargeInterval {
 		reason = fmt.Sprintf("that many %s does not divide evenly; allowed values are %v", unit, allowedIntervals)
 	}
-	return apperrors.NewErrInvalidSchedule(expression, FieldInterval, KindUnevenInterval, reason)
+	return sharederrors.NewErrInvalidSchedule(expression, FieldInterval, KindUnevenInterval, reason)
 }
 
 // integerRange returns lowest, lowest+1, ... highest.

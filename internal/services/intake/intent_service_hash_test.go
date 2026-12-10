@@ -8,7 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/intakeerrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/repositories"
 	"harness_cli/internal/storage"
@@ -217,15 +218,15 @@ func TestIntentHashReturnsUnhashableForNaNSettings(t *testing.T) {
 
 			contentHash, err := intentService.IntentHash(intent)
 
-			var unhashableError *apperrors.ErrIntentUnhashable
+			var unhashableError *intakeerrors.ErrIntentUnhashable
 			if !errors.As(err, &unhashableError) {
 				t.Fatalf("expected ErrIntentUnhashable, got %v (hash %q)", err, contentHash)
 			}
 			if contentHash != "" {
 				t.Errorf("expected no hash, got %q", contentHash)
 			}
-			if apperrors.ExitCodeFor(err) != apperrors.ExitCodeInvalidInput {
-				t.Errorf("expected exit code %d, got %d", apperrors.ExitCodeInvalidInput, apperrors.ExitCodeFor(err))
+			if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeInvalidInput {
+				t.Errorf("expected exit code %d, got %d", sharederrors.ExitCodeInvalidInput, sharederrors.ExitCodeFor(err))
 			}
 		})
 	}

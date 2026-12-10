@@ -8,7 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/monitorerrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/testutil"
 )
@@ -68,8 +69,8 @@ func TestRecheckBeforeDeployBlocksOnPendingBoundChanges(t *testing.T) {
 				}
 				return
 			}
-			var blockError *apperrors.ErrClaimsBlockDeploy
-			if !errors.As(err, &blockError) || apperrors.ExitCodeFor(err) != apperrors.ExitCodeBlocked {
+			var blockError *monitorerrors.ErrClaimsBlockDeploy
+			if !errors.As(err, &blockError) || sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeBlocked {
 				t.Fatalf("expected ErrClaimsBlockDeploy with exit 7, got %v", err)
 			}
 			if !reflect.DeepEqual(blockError.ChangedClaimIDs, testCase.wantChanged) {
@@ -89,7 +90,7 @@ func TestRecheckBeforeDeployBlocksOnClaimsFoundByTheCheckItself(t *testing.T) {
 
 		_, err := fixture.service().RecheckBeforeDeploy(context.Background())
 
-		var blockError *apperrors.ErrClaimsBlockDeploy
+		var blockError *monitorerrors.ErrClaimsBlockDeploy
 		if !errors.As(err, &blockError) || !reflect.DeepEqual(blockError.ChangedClaimIDs, []string{"C7"}) || len(blockError.UnconfirmedClaimIDs) != 0 {
 			t.Fatalf("expected a block naming changed C7, got %v", err)
 		}
@@ -105,7 +106,7 @@ func TestRecheckBeforeDeployBlocksOnClaimsFoundByTheCheckItself(t *testing.T) {
 
 		_, err := fixture.service().RecheckBeforeDeploy(context.Background())
 
-		var blockError *apperrors.ErrClaimsBlockDeploy
+		var blockError *monitorerrors.ErrClaimsBlockDeploy
 		if !errors.As(err, &blockError) || !reflect.DeepEqual(blockError.UnconfirmedClaimIDs, []string{"C7"}) || len(blockError.ChangedClaimIDs) != 0 {
 			t.Fatalf("expected a block naming unconfirmed C7, got %v", err)
 		}
@@ -143,8 +144,8 @@ func TestRecheckBeforeDeployReportsInternalAndUpstreamErrors(t *testing.T) {
 
 		_, err := fixture.service().RecheckBeforeDeploy(context.Background())
 
-		var internalError *apperrors.ErrClaimRecheckInternal
-		if !errors.As(err, &internalError) || internalError.Reason != "current_state" || apperrors.ExitCodeFor(err) != apperrors.ExitCodeInternalError {
+		var internalError *monitorerrors.ErrClaimRecheckInternal
+		if !errors.As(err, &internalError) || internalError.Reason != "current_state" || sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeInternalError {
 			t.Errorf("expected ErrClaimRecheckInternal current_state (exit 1), got %v", err)
 		}
 	})
@@ -164,19 +165,19 @@ func TestRecheckBeforeDeployReportsInternalAndUpstreamErrors(t *testing.T) {
 
 		_, err := fixture.service().RecheckBeforeDeploy(context.Background())
 
-		var internalError *apperrors.ErrClaimRecheckInternal
+		var internalError *monitorerrors.ErrClaimRecheckInternal
 		if !errors.As(err, &internalError) || internalError.Reason != "list_audit" {
 			t.Errorf("expected ErrClaimRecheckInternal list_audit, got %v", err)
 		}
 	})
 	t.Run("E31 an upstream outage blocks the deploy with its own error", func(t *testing.T) {
 		fixture := newClaimRecheckFixture(t, []models.Claim{claimRecheckTestDueClaim("C7", "fact")}, claimRecheckTestLoadXPostingSpec(t))
-		fixture.core.answers["C7"] = claimRecheckCoreAnswer{err: apperrors.NewErrCoreUpstream("overloaded")}
+		fixture.core.answers["C7"] = claimRecheckCoreAnswer{err: sharederrors.NewErrCoreUpstream("overloaded")}
 
 		_, err := fixture.service().RecheckBeforeDeploy(context.Background())
 
-		var upstreamError *apperrors.ErrCoreUpstream
-		if !errors.As(err, &upstreamError) || apperrors.ExitCodeFor(err) != apperrors.ExitCodeDependencyUnavailable {
+		var upstreamError *sharederrors.ErrCoreUpstream
+		if !errors.As(err, &upstreamError) || sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeDependencyUnavailable {
 			t.Errorf("expected ErrCoreUpstream (exit 9) unchanged, got %v", err)
 		}
 	})
@@ -195,7 +196,7 @@ func TestClaimCheckedDeployServiceRechecksBeforeDeployOnly(t *testing.T) {
 		}
 	})
 	t.Run("a blocked re-check returns its error and never calls inner", func(t *testing.T) {
-		blocked := apperrors.NewErrClaimsBlockDeploy([]string{"C7"}, nil)
+		blocked := monitorerrors.NewErrClaimsBlockDeploy([]string{"C7"}, nil)
 		recheck := &claimRecheckFakeRecheckService{err: blocked}
 		inner := &claimRecheckFakeDeployService{}
 
@@ -206,7 +207,7 @@ func TestClaimCheckedDeployServiceRechecksBeforeDeployOnly(t *testing.T) {
 		}
 	})
 	t.Run("E31 an upstream error also stops the deploy", func(t *testing.T) {
-		outage := apperrors.NewErrCoreUpstream("overloaded")
+		outage := sharederrors.NewErrCoreUpstream("overloaded")
 		recheck := &claimRecheckFakeRecheckService{err: outage}
 		inner := &claimRecheckFakeDeployService{}
 

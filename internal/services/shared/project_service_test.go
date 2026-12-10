@@ -6,7 +6,7 @@ import (
 	"errors"
 	"testing"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/repositories"
 	"harness_cli/internal/requests"
@@ -42,7 +42,7 @@ func TestInitProjectTwiceReturnsAlreadyInitialized(t *testing.T) {
 
 	_, err := service.InitProject(requests.InitProjectRequest{Name: "demo"})
 
-	var alreadyInitializedError *apperrors.ErrProjectAlreadyInitialized
+	var alreadyInitializedError *sharederrors.ErrProjectAlreadyInitialized
 	if !errors.As(err, &alreadyInitializedError) {
 		t.Fatalf("expected ErrProjectAlreadyInitialized, got %v", err)
 	}
@@ -53,7 +53,7 @@ func TestInitProjectReturnsSavingErrorWhenStorageFails(t *testing.T) {
 
 	_, err := service.InitProject(requests.InitProjectRequest{Name: "demo"})
 
-	var savingError *apperrors.ErrSavingProject
+	var savingError *sharederrors.ErrSavingProject
 	if !errors.As(err, &savingError) {
 		t.Fatalf("expected ErrSavingProject, got %v", err)
 	}
@@ -67,7 +67,7 @@ func TestGetProjectStatusWithoutProjectReturnsNotFound(t *testing.T) {
 
 	_, err := service.GetProjectStatus()
 
-	var notFoundError *apperrors.ErrProjectNotFound
+	var notFoundError *sharederrors.ErrProjectNotFound
 	if !errors.As(err, &notFoundError) {
 		t.Fatalf("expected ErrProjectNotFound, got %v", err)
 	}
@@ -151,15 +151,15 @@ func TestGetProjectStatusWithNewerSchemaReturnsLoadingError(t *testing.T) {
 
 	_, err := service.GetProjectStatus()
 
-	var loadingError *apperrors.ErrLoadingProject
+	var loadingError *sharederrors.ErrLoadingProject
 	if !errors.As(err, &loadingError) {
 		t.Fatalf("expected ErrLoadingProject, got %v", err)
 	}
-	var unsupportedError *apperrors.ErrUnsupportedProjectStateVersion
+	var unsupportedError *sharederrors.ErrUnsupportedProjectStateVersion
 	if !errors.As(err, &unsupportedError) || unsupportedError.FoundVersion != 99 {
 		t.Errorf("expected ErrUnsupportedProjectStateVersion for 99, got %v", err)
 	}
-	if apperrors.ExitCodeFor(err) != apperrors.ExitCodeInternalError {
-		t.Errorf("expected exit code 1, got %d", apperrors.ExitCodeFor(err))
+	if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeInternalError {
+		t.Errorf("expected exit code 1, got %d", sharederrors.ExitCodeFor(err))
 	}
 }

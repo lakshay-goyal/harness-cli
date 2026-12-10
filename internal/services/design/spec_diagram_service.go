@@ -4,7 +4,7 @@ import (
 	"log/slog"
 	"path/filepath"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/designerrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/repositories"
 	"harness_cli/internal/services/shared"
@@ -134,7 +134,7 @@ func (service *specDiagramService) specPathFor(options SpecDiagramOptions) strin
 func (service *specDiagramService) saveDiagram(result *SpecDiagramResult, outputFile string) error {
 	if err := service.projectFileStore.WriteFile(outputFile, []byte(result.Source)); err != nil {
 		service.logger.Error("saving the diagram failed", "path", outputFile, "error", err)
-		return apperrors.NewErrSavingDiagram(outputFile, err)
+		return designerrors.NewErrSavingDiagram(outputFile, err)
 	}
 	result.OutputPath = outputFile
 	result.DisplayPath = filepath.Join(service.projectFileStore.RootDirectory(), outputFile)

@@ -11,7 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
+	"harness_cli/internal/apperrors/simulateerrors"
 	"harness_cli/internal/dtos"
 	"harness_cli/internal/mappers"
 	"harness_cli/internal/models"
@@ -107,7 +108,7 @@ func TestSimulateCommandPrintsForecastAndAssertions(t *testing.T) {
 	result := runCommandForTest(t, newSimulateCommand(simulationService), "")
 	flagResult := runCommandForTest(t, newSimulateCommand(simulationService), "", "--window", "36h", "--faults", "--seed", "42")
 
-	if result.ExitCode != apperrors.ExitCodeSuccess || flagResult.ExitCode != apperrors.ExitCodeSuccess {
+	if result.ExitCode != sharederrors.ExitCodeSuccess || flagResult.ExitCode != sharederrors.ExitCodeSuccess {
 		t.Fatalf("expected success, got exit %d (%q) and %d (%q)", result.ExitCode, result.Stderr, flagResult.ExitCode, flagResult.Stderr)
 	}
 	expectedRequests := []requests.SimulateRequest{{Window: "7d", Faults: false, Seed: 1}, {Window: "36h", Faults: true, Seed: 42}}
@@ -151,7 +152,7 @@ func TestSimulateCommandCapsTheTimelineAtFiftyLines(t *testing.T) {
 
 	result := runCommandForTest(t, newSimulateCommand(simulationService), "")
 
-	if result.ExitCode != apperrors.ExitCodeSuccess {
+	if result.ExitCode != sharederrors.ExitCodeSuccess {
 		t.Fatalf("expected success, got exit %d and %q", result.ExitCode, result.Stderr)
 	}
 	timelineLines := 0
@@ -178,8 +179,8 @@ func TestSimulateCommandWithJSONPrintsOneDTO(t *testing.T) {
 		err              error
 		expectedExitCode int
 	}{
-		{name: "passing run with 120 entries", run: simulateCommandPassingRun(120), expectedExitCode: apperrors.ExitCodeSuccess},
-		{name: "failing run", run: simulateCommandFailingRun(), err: &apperrors.ErrSimulationFailed{RunID: simulateCommandRunID, FailedAssertions: 1}, expectedExitCode: apperrors.ExitCodeCheckFailed},
+		{name: "passing run with 120 entries", run: simulateCommandPassingRun(120), expectedExitCode: sharederrors.ExitCodeSuccess},
+		{name: "failing run", run: simulateCommandFailingRun(), err: &simulateerrors.ErrSimulationFailed{RunID: simulateCommandRunID, FailedAssertions: 1}, expectedExitCode: sharederrors.ExitCodeCheckFailed},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -228,7 +229,7 @@ func TestSimulateCommandWithBadWindowExitsWithInvalidInput(t *testing.T) {
 
 			result := runCommandForTest(t, newSimulateCommand(simulationService), "", testCase.arguments...)
 
-			if result.ExitCode != apperrors.ExitCodeInvalidInput {
+			if result.ExitCode != sharederrors.ExitCodeInvalidInput {
 				t.Errorf("expected exit 2, got %d", result.ExitCode)
 			}
 			if !strings.Contains(result.Stderr, testCase.expectedField) {
@@ -250,7 +251,7 @@ func TestSimulateCommandWithNonNumericSeedExitsWithInvalidInput(t *testing.T) {
 
 			result := runCommandForTest(t, newSimulateCommand(simulationService), "", seedArgument)
 
-			if result.ExitCode != apperrors.ExitCodeInvalidInput {
+			if result.ExitCode != sharederrors.ExitCodeInvalidInput {
 				t.Errorf("expected exit 2, got %d (%q)", result.ExitCode, result.Stderr)
 			}
 			if !strings.Contains(result.Stderr, "seed") {
@@ -284,7 +285,7 @@ func TestSimulateCommandFlagErrorNamesTheField(t *testing.T) {
 
 			err := simulateCommand.Execute()
 
-			var invalidInputError *apperrors.ErrInvalidInput
+			var invalidInputError *sharederrors.ErrInvalidInput
 			if !errors.As(err, &invalidInputError) || invalidInputError.Field != testCase.expectedField {
 				t.Errorf("expected ErrInvalidInput naming %q, got %#v", testCase.expectedField, err)
 			}
@@ -299,13 +300,13 @@ func TestSimulateCommandFlagErrorNamesTheField(t *testing.T) {
 // control characters as '?', no next-step line), then one error line, exit 6; an error without a run prints
 // nothing on stdout.
 func TestSimulateCommandPrintsRunThenReturnsFailure(t *testing.T) {
-	failedService := &simulateCommandFakeService{run: simulateCommandFailingRun(), err: &apperrors.ErrSimulationFailed{RunID: simulateCommandRunID, FailedAssertions: 1}}
-	notBuiltService := &simulateCommandFakeService{err: &apperrors.ErrSimulationNotBuilt{Path: "/tmp/my project/src/main.ts"}}
+	failedService := &simulateCommandFakeService{run: simulateCommandFailingRun(), err: &simulateerrors.ErrSimulationFailed{RunID: simulateCommandRunID, FailedAssertions: 1}}
+	notBuiltService := &simulateCommandFakeService{err: &simulateerrors.ErrSimulationNotBuilt{Path: "/tmp/my project/src/main.ts"}}
 
 	failedResult := runCommandForTest(t, newSimulateCommand(failedService), "")
 	notBuiltResult := runCommandForTest(t, newSimulateCommand(notBuiltService), "")
 
-	if failedResult.ExitCode != apperrors.ExitCodeCheckFailed {
+	if failedResult.ExitCode != sharederrors.ExitCodeCheckFailed {
 		t.Errorf("expected exit 6, got %d", failedResult.ExitCode)
 	}
 	if !strings.HasPrefix(failedResult.Stdout, "Simulation "+simulateCommandRunID+" · window 7d") {
@@ -323,7 +324,7 @@ func TestSimulateCommandPrintsRunThenReturnsFailure(t *testing.T) {
 	if failedResult.Stderr != "Error: simulation "+simulateCommandRunID+" failed 1 ledger assertion(s)\n" {
 		t.Errorf("expected one error line, got %q", failedResult.Stderr)
 	}
-	if notBuiltResult.ExitCode != apperrors.ExitCodeGateNotPassed || notBuiltResult.Stdout != "" || !strings.Contains(notBuiltResult.Stderr, "forge build") {
+	if notBuiltResult.ExitCode != sharederrors.ExitCodeGateNotPassed || notBuiltResult.Stdout != "" || !strings.Contains(notBuiltResult.Stderr, "forge build") {
 		t.Errorf("expected exit 5, empty stdout and the build hint, got %d %q %q", notBuiltResult.ExitCode, notBuiltResult.Stdout, notBuiltResult.Stderr)
 	}
 }

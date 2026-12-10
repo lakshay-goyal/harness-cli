@@ -5,7 +5,7 @@ import (
 	"strings"
 	"unicode"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/designerrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/services/shared"
 )
@@ -60,22 +60,22 @@ func drawFlowchart(spec *models.WorkflowSpec, scanner shared.SecretScanner) (Spe
 // checkSpecIsDrawable names the first problem that stops a spec from being drawn.
 func checkSpecIsDrawable(spec *models.WorkflowSpec, scanner shared.SecretScanner) error {
 	if spec == nil {
-		return apperrors.NewErrDiagramSpecInvalid("the spec is missing")
+		return designerrors.NewErrDiagramSpecInvalid("the spec is missing")
 	}
 	if len(spec.Nodes) == 0 {
-		return apperrors.NewErrDiagramSpecInvalid("the spec has no nodes")
+		return designerrors.NewErrDiagramSpecInvalid("the spec has no nodes")
 	}
 	knownIDs := map[string]bool{}
 	for _, node := range spec.Nodes {
 		if knownIDs[node.ID] {
-			return apperrors.NewErrDiagramSpecInvalid(fmt.Sprintf("node id %q is used twice", cleanLabelText(node.ID, scanner)))
+			return designerrors.NewErrDiagramSpecInvalid(fmt.Sprintf("node id %q is used twice", cleanLabelText(node.ID, scanner)))
 		}
 		knownIDs[node.ID] = true
 	}
 	for edgeIndex, edge := range spec.Edges {
 		for _, endID := range edge {
 			if !knownIDs[endID] {
-				return apperrors.NewErrDiagramSpecInvalid(fmt.Sprintf("edge %d goes to or from %q, which is not a node", edgeIndex+1, cleanLabelText(endID, scanner)))
+				return designerrors.NewErrDiagramSpecInvalid(fmt.Sprintf("edge %d goes to or from %q, which is not a node", edgeIndex+1, cleanLabelText(endID, scanner)))
 			}
 		}
 	}

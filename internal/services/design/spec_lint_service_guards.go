@@ -6,7 +6,8 @@ import (
 	"sort"
 	"strings"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/designerrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/services/lintrules"
 	"harness_cli/internal/validators"
 )
@@ -30,17 +31,17 @@ func GuardLintSpecPath(specPath string) (string, error) {
 		return "", err
 	}
 	if HasControlCharacter(specPath) {
-		return "", apperrors.NewErrInvalidInput(lintFileField, "must not contain control characters")
+		return "", sharederrors.NewErrInvalidInput(lintFileField, "must not contain control characters")
 	}
 	if strings.HasPrefix(specPath, "/") || filepath.IsAbs(specPath) {
-		return "", apperrors.NewErrInvalidInput(lintFileField, lintPathOutsideForgeReason)
+		return "", sharederrors.NewErrInvalidInput(lintFileField, lintPathOutsideForgeReason)
 	}
 	if HasParentFolderSegment(specPath) {
-		return "", apperrors.NewErrInvalidInput(lintFileField, lintPathOutsideForgeReason)
+		return "", sharederrors.NewErrInvalidInput(lintFileField, lintPathOutsideForgeReason)
 	}
 	cleanSpecPath := path.Clean(specPath)
 	if !strings.HasSuffix(cleanSpecPath, YAMLFileSuffix) && !strings.HasSuffix(cleanSpecPath, YmlFileSuffix) {
-		return "", apperrors.NewErrInvalidInput(lintFileField, lintPathNotSpecFileReason)
+		return "", sharederrors.NewErrInvalidInput(lintFileField, lintPathNotSpecFileReason)
 	}
 	return cleanSpecPath, nil
 }
@@ -49,11 +50,11 @@ func GuardLintSpecPath(specPath string) (string, error) {
 // No rules, a missing (nil) rule, or two rules with the same id is a misconfiguration, never a pass.
 func GuardLintRulesConfigured(rules []lintrules.Rule) ([]lintrules.Rule, error) {
 	if len(rules) == 0 {
-		return nil, apperrors.NewErrLintRulesMisconfigured("no rules were given")
+		return nil, designerrors.NewErrLintRulesMisconfigured("no rules were given")
 	}
 	for _, rule := range rules {
 		if rule == nil {
-			return nil, apperrors.NewErrLintRulesMisconfigured("a rule in the list is missing")
+			return nil, designerrors.NewErrLintRulesMisconfigured("a rule in the list is missing")
 		}
 	}
 
@@ -64,7 +65,7 @@ func GuardLintRulesConfigured(rules []lintrules.Rule) ([]lintrules.Rule, error) 
 	for index := 1; index < len(sortedRules); index++ {
 		if sortedRules[index].ID() == sortedRules[index-1].ID() {
 			reason := "rule " + lintrules.DisplayName(sortedRules[index].ID()) + " is registered twice"
-			return nil, apperrors.NewErrLintRulesMisconfigured(reason)
+			return nil, designerrors.NewErrLintRulesMisconfigured(reason)
 		}
 	}
 	return sortedRules, nil
@@ -79,7 +80,7 @@ func (service *specLintService) guardLintSpecExists(specPath string) error {
 		return ClassifyLintLoadError(specPath, err)
 	}
 	if !exists {
-		return apperrors.NewErrLintSpecNotFound(specPath)
+		return designerrors.NewErrLintSpecNotFound(specPath)
 	}
 	return nil
 }

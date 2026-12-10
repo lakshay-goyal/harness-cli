@@ -8,7 +8,7 @@ import (
 	"slices"
 	"strings"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 )
 
@@ -56,22 +56,22 @@ var requiredCapabilities = []string{methodAgentRun, methodAgentAbort}
 // guardRunRequest checks every field of a run request, in order, and names the first bad one (R04).
 func guardRunRequest(request AgentRunRequest, sink EventSink) error {
 	if !runIdentifierExpression.MatchString(request.RunID) {
-		return apperrors.NewErrInvalidInput(runIDField, runIdentifierReason)
+		return sharederrors.NewErrInvalidInput(runIDField, runIdentifierReason)
 	}
 	if phaseForProfile(request.ProfileName) == "" {
-		return apperrors.NewErrInvalidInput(profileNameField, knownProfilesReason)
+		return sharederrors.NewErrInvalidInput(profileNameField, knownProfilesReason)
 	}
 	if strings.TrimSpace(request.Prompt) == "" {
-		return apperrors.NewErrInvalidInput(promptField, isRequiredReason)
+		return sharederrors.NewErrInvalidInput(promptField, isRequiredReason)
 	}
 	if strings.TrimSpace(request.Model) == "" {
-		return apperrors.NewErrInvalidInput(modelField, isRequiredReason)
+		return sharederrors.NewErrInvalidInput(modelField, isRequiredReason)
 	}
 	if !filepath.IsAbs(request.WorkingDirectory) {
-		return apperrors.NewErrInvalidInput(workingDirectoryField, absolutePathReason)
+		return sharederrors.NewErrInvalidInput(workingDirectoryField, absolutePathReason)
 	}
 	if sink == nil {
-		return apperrors.NewErrInvalidInput(sinkField, isRequiredReason)
+		return sharederrors.NewErrInvalidInput(sinkField, isRequiredReason)
 	}
 	return nil
 }
@@ -97,7 +97,7 @@ func phaseForProfile(profileName string) string {
 // guardRunIsNotActive refuses a run id that is already running on this adapter (R06). The caller holds stateMutex.
 func guardRunIsNotActive(activeRuns map[string]*activeRun, runID string) error {
 	if _, found := activeRuns[runID]; found {
-		return apperrors.NewErrInvalidInput(runIDField, fmt.Sprintf("run %q is already running", runID))
+		return sharederrors.NewErrInvalidInput(runIDField, fmt.Sprintf("run %q is already running", runID))
 	}
 	return nil
 }
@@ -106,7 +106,7 @@ func guardRunIsNotActive(activeRuns map[string]*activeRun, runID string) error {
 func guardRequiredCapabilities(language string, capabilities []string) error {
 	for _, requiredCapability := range requiredCapabilities {
 		if !slices.Contains(capabilities, requiredCapability) {
-			return apperrors.NewErrCapabilityNotSupported(language, requiredCapability)
+			return sharederrors.NewErrCapabilityNotSupported(language, requiredCapability)
 		}
 	}
 	return nil
@@ -115,7 +115,7 @@ func guardRequiredCapabilities(language string, capabilities []string) error {
 // guardSessionIdentifier checks the session id given to Fork (R21).
 func guardSessionIdentifier(sessionID string) error {
 	if !sessionIdentifierExpression.MatchString(sessionID) {
-		return apperrors.NewErrInvalidInput(sessionIDField, sessionIdentifierReason)
+		return sharederrors.NewErrInvalidInput(sessionIDField, sessionIdentifierReason)
 	}
 	return nil
 }
@@ -123,10 +123,10 @@ func guardSessionIdentifier(sessionID string) error {
 // guardForkedSessionIdentifier checks the id agent.fork returned: valid, and not the id it was given (R21, D14).
 func guardForkedSessionIdentifier(language string, sourceSessionID string, forkedSessionID string) error {
 	if !sessionIdentifierExpression.MatchString(forkedSessionID) {
-		return apperrors.NewErrSidecarProtocolViolation(language, fmt.Sprintf("agent.fork returned session_id %q, which is not a valid session id", forkedSessionID))
+		return sharederrors.NewErrSidecarProtocolViolation(language, fmt.Sprintf("agent.fork returned session_id %q, which is not a valid session id", forkedSessionID))
 	}
 	if forkedSessionID == sourceSessionID {
-		return apperrors.NewErrSidecarProtocolViolation(language, fmt.Sprintf("agent.fork returned the same session_id %q it was given", forkedSessionID))
+		return sharederrors.NewErrSidecarProtocolViolation(language, fmt.Sprintf("agent.fork returned the same session_id %q it was given", forkedSessionID))
 	}
 	return nil
 }

@@ -7,7 +7,7 @@ import (
 	"io"
 	"strconv"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 )
 
@@ -43,7 +43,7 @@ func UpgradeProjectState(data []byte) ([]byte, error) {
 
 	// 2. Refuse a version this forge does not know yet.
 	if fileVersion > models.CurrentProjectStateSchemaVersion {
-		return nil, apperrors.NewErrUnsupportedProjectStateVersion(fileVersion, models.CurrentProjectStateSchemaVersion)
+		return nil, sharederrors.NewErrUnsupportedProjectStateVersion(fileVersion, models.CurrentProjectStateSchemaVersion)
 	}
 
 	// 3. A current file passes through byte for byte.
@@ -68,15 +68,15 @@ func decodeStateDocument(data []byte) (map[string]any, error) {
 
 	var value any
 	if err := decoder.Decode(&value); err != nil {
-		return nil, apperrors.NewErrProjectStateCorrupt(fmt.Sprintf("not valid JSON: %v", err))
+		return nil, sharederrors.NewErrProjectStateCorrupt(fmt.Sprintf("not valid JSON: %v", err))
 	}
 	// Anything after the first value (a second value or a stray brace) makes the file invalid.
 	if _, err := decoder.Token(); err != io.EOF {
-		return nil, apperrors.NewErrProjectStateCorrupt("not valid JSON: extra data after the first value")
+		return nil, sharederrors.NewErrProjectStateCorrupt("not valid JSON: extra data after the first value")
 	}
 	document, isObject := value.(map[string]any)
 	if !isObject {
-		return nil, apperrors.NewErrProjectStateCorrupt("not a JSON object")
+		return nil, sharederrors.NewErrProjectStateCorrupt("not a JSON object")
 	}
 	return document, nil
 }
@@ -85,14 +85,14 @@ func decodeStateDocument(data []byte) (map[string]any, error) {
 func readSchemaVersion(document map[string]any) (int, error) {
 	versionNumber, isNumber := document[schemaVersionField].(json.Number)
 	if !isNumber || !isDigitsOnly(versionNumber.String()) {
-		return 0, apperrors.NewErrProjectStateCorrupt("schema_version is missing or not a whole number")
+		return 0, sharederrors.NewErrProjectStateCorrupt("schema_version is missing or not a whole number")
 	}
 	version, err := strconv.Atoi(versionNumber.String())
 	if err != nil {
-		return 0, apperrors.NewErrProjectStateCorrupt("schema_version is missing or not a whole number")
+		return 0, sharederrors.NewErrProjectStateCorrupt("schema_version is missing or not a whole number")
 	}
 	if version < oldestProjectStateSchemaVersion {
-		return 0, apperrors.NewErrProjectStateCorrupt(fmt.Sprintf("schema_version %d is below 1", version))
+		return 0, sharederrors.NewErrProjectStateCorrupt(fmt.Sprintf("schema_version %d is below 1", version))
 	}
 	return version, nil
 }
@@ -116,7 +116,7 @@ func upgradeProjectStateOneStep(document map[string]any, fromVersion int) error 
 	if fromVersion == 1 {
 		return upgradeProjectStateFromV1ToV2(document)
 	}
-	return apperrors.NewErrProjectStateCorrupt(fmt.Sprintf("no upgrade from schema_version %d", fromVersion))
+	return sharederrors.NewErrProjectStateCorrupt(fmt.Sprintf("no upgrade from schema_version %d", fromVersion))
 }
 
 // upgradeProjectStateFromV1ToV2 adds one record per phase, an empty gate list and a zero build cost.
@@ -126,7 +126,7 @@ func upgradeProjectStateFromV1ToV2(document map[string]any) error {
 	currentPhase, isText := document["phase"].(string)
 	currentPhaseIndex := indexOfName(versionOnePhaseNames(), currentPhase)
 	if !isText || currentPhaseIndex < 0 {
-		return apperrors.NewErrProjectStateCorrupt(fmt.Sprintf("version 1 phase %q is unknown", fmt.Sprint(document["phase"])))
+		return sharederrors.NewErrProjectStateCorrupt(fmt.Sprintf("version 1 phase %q is unknown", fmt.Sprint(document["phase"])))
 	}
 
 	phaseRecords := map[string]any{}

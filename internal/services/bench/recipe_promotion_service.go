@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/bencherrors"
 	"harness_cli/internal/config"
 	"harness_cli/internal/models"
 	"harness_cli/internal/repositories"
@@ -213,13 +213,13 @@ func (service *recipePromotionService) findEvidence(directory string) (*models.P
 	}
 	evidence, err := service.dependencies.ProjectEvidenceRepository.FindProjectEvidence(directory, forgeDirectory)
 	if err != nil {
-		wrappedError := &apperrors.ErrLoadingPromotionEvidence{Directory: directory, Err: err}
+		wrappedError := &bencherrors.ErrLoadingPromotionEvidence{Directory: directory, Err: err}
 		// The cause is not logged: a corrupt claims line must never put claim text in the log (D11).
 		service.dependencies.Logger.Error("could not read research evidence", "directory", directory, "code", wrappedError.ErrorCode())
 		return nil, wrappedError
 	}
 	if evidence == nil {
-		return nil, apperrors.NewErrPromotionSourceNotProject(directory)
+		return nil, bencherrors.NewErrPromotionSourceNotProject(directory)
 	}
 	return evidence, nil
 }
@@ -494,7 +494,7 @@ func (service *recipePromotionService) approveProposal(libraryRecipe *models.Rec
 	if err := service.dependencies.ProposalRepository.SaveApprovedRecipe(proposal.ID, &newRecipe); err != nil {
 		location := service.dependencies.ProposalRepository.ApprovedRecipeLocation(proposal.ID)
 		service.dependencies.Logger.Error("could not save the approved recipe", "proposal", proposal.ID, "path", location, "error", err)
-		return models.ProposalDecision{}, apperrors.NewErrSavingRecipeProposal(location, err)
+		return models.ProposalDecision{}, bencherrors.NewErrSavingRecipeProposal(location, err)
 	}
 
 	approvedProposal := service.markDecided(proposal, models.ProposalStatusApproved)
@@ -550,13 +550,13 @@ func (service *recipePromotionService) rejectProposal(prompter shared.Prompter, 
 // listProposals reads a recipe's proposals. A broken proposal file keeps its own typed error.
 func (service *recipePromotionService) listProposals(recipeID string) ([]models.RecipeProposal, error) {
 	proposals, err := service.dependencies.ProposalRepository.ListRecipeProposals(recipeID)
-	var invalidError *apperrors.ErrRecipeProposalInvalid
+	var invalidError *bencherrors.ErrRecipeProposalInvalid
 	if errors.As(err, &invalidError) {
 		return nil, err
 	}
 	if err != nil {
 		service.dependencies.Logger.Error("could not read recipe proposals", "recipe", recipeID, "error", err)
-		return nil, apperrors.NewErrLoadingRecipeProposals(err)
+		return nil, bencherrors.NewErrLoadingRecipeProposals(err)
 	}
 	return proposals, nil
 }
@@ -566,7 +566,7 @@ func (service *recipePromotionService) saveProposal(proposal *models.RecipePropo
 	if err := service.dependencies.ProposalRepository.SaveRecipeProposal(proposal); err != nil {
 		location := service.dependencies.ProposalRepository.ProposalLocation(proposal.ID)
 		service.dependencies.Logger.Error("could not save the recipe proposal", "proposal", proposal.ID, "path", location, "error", err)
-		return apperrors.NewErrSavingRecipeProposal(location, err)
+		return bencherrors.NewErrSavingRecipeProposal(location, err)
 	}
 	service.dependencies.Logger.Info("recipe proposal saved", "proposal", proposal.ID, "status", proposal.Status)
 	return nil

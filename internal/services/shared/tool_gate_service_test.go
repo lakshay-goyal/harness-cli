@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
@@ -37,7 +37,7 @@ func (service fakeProfileService) GetProfile(name string) (*models.AgentProfile,
 	}
 	profile, found := service.profilesByName[name]
 	if !found {
-		return nil, apperrors.NewErrProfileNotFound(name)
+		return nil, sharederrors.NewErrProfileNotFound(name)
 	}
 	return &profile, nil
 }
@@ -360,11 +360,11 @@ func TestDecideToolCallDeniesWhenProfileServiceFails(t *testing.T) {
 		profileService ProfileService
 		expectedRule   string
 	}{
-		{name: "catalog cannot load", profileService: fakeProfileService{catalogError: apperrors.NewErrLoadingToolCatalog(testutil.ErrDiskFull)}, expectedRule: models.RuleCatalogUnavailable},
+		{name: "catalog cannot load", profileService: fakeProfileService{catalogError: sharederrors.NewErrLoadingToolCatalog(testutil.ErrDiskFull)}, expectedRule: models.RuleCatalogUnavailable},
 		{name: "catalog is nil without an error", profileService: fakeProfileService{returnNilCatalog: true}, expectedRule: models.RuleCatalogUnavailable},
-		{name: "profile not found", profileService: fakeProfileService{profileError: apperrors.NewErrProfileNotFound("builder")}, expectedRule: models.RuleUnknownProfile},
-		{name: "profile cannot load", profileService: fakeProfileService{profileError: apperrors.NewErrLoadingProfile("builder", testutil.ErrDiskFull)}, expectedRule: models.RuleProfileUnavailable},
-		{name: "profile is invalid", profileService: fakeProfileService{profileError: apperrors.NewErrInvalidProfile("builder", ".forge/profiles/builder.yaml", []string{"max_turns must be > 0"})}, expectedRule: models.RuleProfileUnavailable},
+		{name: "profile not found", profileService: fakeProfileService{profileError: sharederrors.NewErrProfileNotFound("builder")}, expectedRule: models.RuleUnknownProfile},
+		{name: "profile cannot load", profileService: fakeProfileService{profileError: sharederrors.NewErrLoadingProfile("builder", testutil.ErrDiskFull)}, expectedRule: models.RuleProfileUnavailable},
+		{name: "profile is invalid", profileService: fakeProfileService{profileError: sharederrors.NewErrInvalidProfile("builder", ".forge/profiles/builder.yaml", []string{"max_turns must be > 0"})}, expectedRule: models.RuleProfileUnavailable},
 		{name: "profile is nil without an error", profileService: fakeProfileService{returnNilProfile: true}, expectedRule: models.RuleProfileUnavailable},
 		{name: "real service on failing storage (E07)", profileService: failingRepositoryService, expectedRule: models.RuleProfileUnavailable},
 	}

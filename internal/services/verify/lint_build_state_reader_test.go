@@ -4,7 +4,7 @@ import (
 	"errors"
 	"testing"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/repositories"
 	"harness_cli/internal/services/shared"
@@ -51,7 +51,7 @@ func TestLintBuildStateReaderTreatsNoProjectAsNotBuilt(t *testing.T) {
 
 		_, err := NewLintBuildStateReader(phaseService).CurrentState()
 
-		var notFound *apperrors.ErrProjectNotFound
+		var notFound *sharederrors.ErrProjectNotFound
 		if err == nil || errors.As(err, &notFound) {
 			t.Fatalf("expected the read error kept, got %v", err)
 		}

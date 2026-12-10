@@ -5,7 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/deployerrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/services/deploy"
 )
@@ -38,7 +39,7 @@ func TestRollbackCommandSwapsPointerAndPrints(t *testing.T) {
 
 			result := runCommandForTest(t, newRollbackCommand(versionService), "", testCase.arguments...)
 
-			if result.ExitCode != apperrors.ExitCodeSuccess {
+			if result.ExitCode != sharederrors.ExitCodeSuccess {
 				t.Fatalf("expected success, got exit %d and stderr %q", result.ExitCode, result.Stderr)
 			}
 			if result.Stdout != versionCommandRollbackOutput {
@@ -55,8 +56,8 @@ func TestRollbackCommandSwapsPointerAndPrints(t *testing.T) {
 		serviceError error
 		wantExitCode int
 	}{
-		{name: "never live", serviceError: &apperrors.ErrVersionNeverLive{Version: "v1.3.0"}, wantExitCode: apperrors.ExitCodeGateNotPassed},
-		{name: "nothing live", serviceError: &apperrors.ErrNoLiveVersion{}, wantExitCode: apperrors.ExitCodeNotFound},
+		{name: "never live", serviceError: &deployerrors.ErrVersionNeverLive{Version: "v1.3.0"}, wantExitCode: sharederrors.ExitCodeGateNotPassed},
+		{name: "nothing live", serviceError: &deployerrors.ErrNoLiveVersion{}, wantExitCode: sharederrors.ExitCodeNotFound},
 	}
 	for _, testCase := range errorCases {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -78,7 +79,7 @@ func TestRollbackCommandSwapsPointerAndPrints(t *testing.T) {
 
 		result := runCommandForTest(t, newRollbackCommand(versionService), "", "v1.2.0")
 
-		if result.ExitCode != apperrors.ExitCodeInvalidInput || !strings.Contains(result.Stderr, "arguments") {
+		if result.ExitCode != sharederrors.ExitCodeInvalidInput || !strings.Contains(result.Stderr, "arguments") {
 			t.Errorf("expected exit 2 naming arguments, got %d and %q", result.ExitCode, result.Stderr)
 		}
 		if len(versionService.rollbackRequests) != 0 {
@@ -109,7 +110,7 @@ func TestHistoryAndRollbackCommandsRefuseBadFlags(t *testing.T) {
 
 			result := runCommandForTest(t, command, "", testCase.arguments...)
 
-			if result.ExitCode != apperrors.ExitCodeInvalidInput {
+			if result.ExitCode != sharederrors.ExitCodeInvalidInput {
 				t.Errorf("expected exit 2, got %d (%q)", result.ExitCode, result.Stderr)
 			}
 			if strings.Count(result.Stderr, "Error: ") != 1 || result.Stdout != "" {

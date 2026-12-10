@@ -3,7 +3,7 @@ package adapters
 import (
 	"context"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/verifyerrors"
 	"harness_cli/internal/models"
 )
 
@@ -81,10 +81,10 @@ func (adapter *coreJudgeAdapter) buildRunRequest(request JudgeRequest, prompt st
 // guardCoreVerdict checks that the run completed and gave one JSON object.
 func guardCoreVerdict(runResult AgentRunResult) error {
 	if runResult.StopReason != StopReasonCompleted {
-		return apperrors.NewErrJudgeVerdictInvalid(coreJudgeName, "stop reason "+runResult.StopReason)
+		return verifyerrors.NewErrJudgeVerdictInvalid(coreJudgeName, "stop reason "+runResult.StopReason)
 	}
 	if !IsJSONObject(runResult.StructuredOutputJSON) {
-		return apperrors.NewErrJudgeVerdictInvalid(coreJudgeName, "the run gave no structured output that is a JSON object")
+		return verifyerrors.NewErrJudgeVerdictInvalid(coreJudgeName, "the run gave no structured output that is a JSON object")
 	}
 	return nil
 }

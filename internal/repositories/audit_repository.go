@@ -7,7 +7,7 @@ import (
 	"io/fs"
 	"strings"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/storage"
 )
@@ -68,7 +68,7 @@ func (repository *auditRepository) FindAuditEntries() ([]models.AuditEntry, erro
 		}
 		entry, err := decodeAuditLine(bytes.TrimSuffix(line, []byte("\r")))
 		if err != nil {
-			return nil, apperrors.NewErrAuditCorrupt(index+1, err)
+			return nil, sharederrors.NewErrAuditCorrupt(index+1, err)
 		}
 		entries = append(entries, entry)
 	}
@@ -82,10 +82,10 @@ func decodeAuditLine(line []byte) (models.AuditEntry, error) {
 		return models.AuditEntry{}, err
 	}
 	if entry.SchemaVersion != models.CurrentAuditEntrySchemaVersion {
-		return models.AuditEntry{}, apperrors.NewErrAuditEntryInvalid(auditEntryVersionUnknownReason)
+		return models.AuditEntry{}, sharederrors.NewErrAuditEntryInvalid(auditEntryVersionUnknownReason)
 	}
 	if strings.TrimSpace(entry.Kind) == "" {
-		return models.AuditEntry{}, apperrors.NewErrAuditEntryInvalid(auditEntryKindMissingReason)
+		return models.AuditEntry{}, sharederrors.NewErrAuditEntryInvalid(auditEntryKindMissingReason)
 	}
 	return entry, nil
 }

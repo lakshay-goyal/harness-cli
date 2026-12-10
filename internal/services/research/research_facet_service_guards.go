@@ -15,7 +15,7 @@ import (
 	"unicode/utf8"
 
 	"harness_cli/internal/adapters"
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/researcherrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/repositories"
 	"harness_cli/internal/services/intake"
@@ -71,27 +71,27 @@ type FacetSourceOutput struct {
 // latest intent_signed gate approved. Lookup errors are returned unchanged.
 func (service *researchFacetService) guardResearchIntentSigned(intent *models.IntentContract) error {
 	if intent == nil {
-		return apperrors.NewErrResearchIntentNotSigned("no intent")
+		return researcherrors.NewErrResearchIntentNotSigned("no intent")
 	}
 	if intent.Signature == nil {
-		return apperrors.NewErrResearchIntentNotSigned("intent has no signature")
+		return researcherrors.NewErrResearchIntentNotSigned("intent has no signature")
 	}
 	if strings.TrimSpace(intent.Signature.ContentHash) == "" {
-		return apperrors.NewErrResearchIntentNotSigned("signature has no content hash")
+		return researcherrors.NewErrResearchIntentNotSigned("signature has no content hash")
 	}
 	currentHash, err := service.intentService.IntentHash(intent)
 	if err != nil {
 		return err
 	}
 	if currentHash != intent.Signature.ContentHash {
-		return apperrors.NewErrResearchIntentNotSigned("intent changed after it was signed")
+		return researcherrors.NewErrResearchIntentNotSigned("intent changed after it was signed")
 	}
 	state, err := service.phaseService.CurrentState()
 	if err != nil {
 		return err
 	}
 	if latestResearchIntentSignedDecision(state.Gates) != models.GateDecisionApproved {
-		return apperrors.NewErrResearchIntentNotSigned("gate intent_signed is not approved")
+		return researcherrors.NewErrResearchIntentNotSigned("gate intent_signed is not approved")
 	}
 	return nil
 }
@@ -129,19 +129,19 @@ func (service *researchFacetService) loadResearcherProfile() (ResearcherRunSetti
 func guardResearcherProfileSafe(researcher ResearcherRunSettings) error {
 	for _, requiredTool := range []string{researchWebSearchToolName, researchWebFetchToolName} {
 		if !ResearchListHas(researcher.Profile.AllowedTools, requiredTool) {
-			return apperrors.NewErrResearchProfileUnsafe("allowed tools must include " + requiredTool)
+			return researcherrors.NewErrResearchProfileUnsafe("allowed tools must include " + requiredTool)
 		}
 	}
 	for _, entry := range researcher.Profile.WriteAllowlist {
 		if !strings.HasPrefix(entry, researchAllowlistPrefix) {
-			return apperrors.NewErrResearchProfileUnsafe(fmt.Sprintf("write allowlist entry %q is outside %s", entry, researchAllowlistPrefix))
+			return researcherrors.NewErrResearchProfileUnsafe(fmt.Sprintf("write allowlist entry %q is outside %s", entry, researchAllowlistPrefix))
 		}
 		if strings.Contains(entry, researchParentFolderMark) {
-			return apperrors.NewErrResearchProfileUnsafe(fmt.Sprintf("write allowlist entry %q must not contain %s", entry, researchParentFolderMark))
+			return researcherrors.NewErrResearchProfileUnsafe(fmt.Sprintf("write allowlist entry %q must not contain %s", entry, researchParentFolderMark))
 		}
 	}
 	if researcher.TokenBudget <= 0 {
-		return apperrors.NewErrResearchProfileUnsafe(fmt.Sprintf("token budget must be above 0, got %d", researcher.TokenBudget))
+		return researcherrors.NewErrResearchProfileUnsafe(fmt.Sprintf("token budget must be above 0, got %d", researcher.TokenBudget))
 	}
 	return nil
 }
@@ -170,7 +170,7 @@ func (service *researchFacetService) loadOrStartFacetProgress(intentHash string,
 		return nil, err
 	}
 	if progress.IntentHash != intentHash {
-		return nil, apperrors.NewErrFacetProgressForOtherIntent(progress.IntentHash, intentHash)
+		return nil, researcherrors.NewErrFacetProgressForOtherIntent(progress.IntentHash, intentHash)
 	}
 	return progress, nil
 }
@@ -194,16 +194,16 @@ func newFacetProgress(intentHash string, now time.Time) *models.FacetProgress {
 func guardFacetProgressShape(progress *models.FacetProgress) error {
 	facetNames := models.ResearchFacetNames()
 	if len(progress.Facets) != len(facetNames) {
-		return apperrors.NewErrFacetProgressCorrupt(repositories.FacetProgressFile,
+		return researcherrors.NewErrFacetProgressCorrupt(repositories.FacetProgressFile,
 			fmt.Sprintf("expected %d facet records, found %d", len(facetNames), len(progress.Facets)), nil)
 	}
 	for index, record := range progress.Facets {
 		if record.Facet != facetNames[index] {
-			return apperrors.NewErrFacetProgressCorrupt(repositories.FacetProgressFile,
+			return researcherrors.NewErrFacetProgressCorrupt(repositories.FacetProgressFile,
 				fmt.Sprintf("facet record %d is %q, expected %q", index+1, record.Facet, facetNames[index]), nil)
 		}
 		if !ResearchListHas(models.FacetStatuses(), record.Status) {
-			return apperrors.NewErrFacetProgressCorrupt(repositories.FacetProgressFile,
+			return researcherrors.NewErrFacetProgressCorrupt(repositories.FacetProgressFile,
 				fmt.Sprintf("facet %s has unknown status %q", record.Facet, record.Status), nil)
 		}
 	}
@@ -215,13 +215,13 @@ func wrapFacetLoadError(fileName string, err error) error {
 	if isTypedFacetFileError(err) {
 		return err
 	}
-	return apperrors.NewErrLoadingFacetProgress(fileName, err)
+	return researcherrors.NewErrLoadingFacetProgress(fileName, err)
 }
 
 // isTypedFacetFileError reports whether the repository already classified the file as corrupt or too new.
 func isTypedFacetFileError(err error) bool {
-	var corruptError *apperrors.ErrFacetProgressCorrupt
-	var versionError *apperrors.ErrUnsupportedFacetProgressVersion
+	var corruptError *researcherrors.ErrFacetProgressCorrupt
+	var versionError *researcherrors.ErrUnsupportedFacetProgressVersion
 	return errors.As(err, &corruptError) || errors.As(err, &versionError)
 }
 
@@ -229,11 +229,11 @@ func isTypedFacetFileError(err error) bool {
 // that could not be saved, then failed facets named in PRD order.
 func guardFacetRunsSucceeded(ctx context.Context, progress *models.FacetProgress, runs []*facetRun) error {
 	if ctx.Err() != nil {
-		return apperrors.NewErrResearchCancelled(ctx.Err())
+		return researcherrors.NewErrResearchCancelled(ctx.Err())
 	}
 	for _, run := range runs {
 		if run.result.stagedSaveError != nil {
-			return apperrors.NewErrSavingFacetProgress(run.outputPath(), run.result.stagedSaveError)
+			return researcherrors.NewErrSavingFacetProgress(run.outputPath(), run.result.stagedSaveError)
 		}
 	}
 	failedFacets := []string{}
@@ -245,7 +245,7 @@ func guardFacetRunsSucceeded(ctx context.Context, progress *models.FacetProgress
 		}
 	}
 	if len(failedFacets) > 0 {
-		return apperrors.NewErrResearchFacetsFailed(failedFacets, failureReasons)
+		return researcherrors.NewErrResearchFacetsFailed(failedFacets, failureReasons)
 	}
 	return nil
 }
@@ -255,7 +255,7 @@ func guardFacetRunsSucceeded(ctx context.Context, progress *models.FacetProgress
 func guardAllFacetsStagedOrAppended(progress *models.FacetProgress) error {
 	for _, record := range progress.Facets {
 		if record.Status != models.FacetStatusStaged && record.Status != models.FacetStatusAppended {
-			return apperrors.NewErrResearchInternal(facetsNotStagedReason,
+			return researcherrors.NewErrResearchInternal(facetsNotStagedReason,
 				errors.New("facet "+record.Facet+" is "+record.Status+", not staged or appended"))
 		}
 	}

@@ -7,7 +7,9 @@ import (
 	"strings"
 	"testing"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/builderrors"
+	"harness_cli/internal/apperrors/designerrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 )
 
@@ -61,7 +63,7 @@ func TestCompileCommandPrintsTheSummary(t *testing.T) {
 
 	result := runCommandForTest(t, newCompileCommand(compileService), "")
 
-	if result.ExitCode != apperrors.ExitCodeSuccess || result.Stderr != "" {
+	if result.ExitCode != sharederrors.ExitCodeSuccess || result.Stderr != "" {
 		t.Fatalf("expected success, got exit %d and stderr %q", result.ExitCode, result.Stderr)
 	}
 	expectedText := "Compiled spec x-scheduled-posts to typescript in /home/user/my-x-scheduler\n" +
@@ -82,7 +84,7 @@ func TestCompileCommandPrintsCheckNotRunForAnUncheckedTarget(t *testing.T) {
 
 	result := runCommandForTest(t, newCompileCommand(compileService), "", "--target", "n8n")
 
-	if result.ExitCode != apperrors.ExitCodeSuccess || result.Stderr != "" {
+	if result.ExitCode != sharederrors.ExitCodeSuccess || result.Stderr != "" {
 		t.Fatalf("expected success, got exit %d and stderr %q", result.ExitCode, result.Stderr)
 	}
 	expectedText := "Compiled spec x-scheduled-posts to n8n in /home/user/my-x-scheduler\n" +
@@ -112,7 +114,7 @@ func TestCompileCommandPassesTargetAndOutFlags(t *testing.T) {
 
 			result := runCommandForTest(t, newCompileCommand(compileService), "", testCase.arguments...)
 
-			if result.ExitCode != apperrors.ExitCodeSuccess {
+			if result.ExitCode != sharederrors.ExitCodeSuccess {
 				t.Fatalf("expected success, got exit %d and stderr %q", result.ExitCode, result.Stderr)
 			}
 			if compileService.receivedTargetName != testCase.expectedTargetName || compileService.receivedOutDirectory != testCase.expectedOutDirectory {
@@ -124,7 +126,7 @@ func TestCompileCommandPassesTargetAndOutFlags(t *testing.T) {
 
 	extraArgumentResult := runCommandForTest(t, newCompileCommand(compileService), "", "x")
 
-	if extraArgumentResult.ExitCode != apperrors.ExitCodeInvalidInput || compileService.calls != 0 {
+	if extraArgumentResult.ExitCode != sharederrors.ExitCodeInvalidInput || compileService.calls != 0 {
 		t.Errorf("expected exit 2 without calling the service, got exit %d and %d calls", extraArgumentResult.ExitCode, compileService.calls)
 	}
 }
@@ -137,12 +139,12 @@ func TestCompileCommandMapsErrorsToExitCodes(t *testing.T) {
 		expectedExitCode int
 		expectedText     string
 	}{
-		{name: "unknown target", err: apperrors.NewErrUnknownCompileTarget("n8n", []string{"typescript"}), expectedExitCode: apperrors.ExitCodeInvalidInput, expectedText: `unknown compile target "n8n"`},
-		{name: "unsupported spec", err: apperrors.NewErrCompileSpecUnsupported("publish", "uses", "uses must look like mcp:<connector>/<operation>"), expectedExitCode: apperrors.ExitCodeInvalidInput, expectedText: `cannot compile node "publish" field uses`},
-		{name: "spec missing", err: apperrors.NewErrSpecNotFound(".forge/spec.yaml"), expectedExitCode: apperrors.ExitCodeNotFound, expectedText: "no workflow spec"},
-		{name: "check failed", err: apperrors.NewErrCompileCheckFailed(1, "SyntaxError: Unexpected token"), expectedExitCode: apperrors.ExitCodeCheckFailed, expectedText: "the compiled project does not load (node exit 1): SyntaxError: Unexpected token"},
-		{name: "node missing", err: apperrors.NewErrNodeNotInstalled("node", errors.New("executable file not found")), expectedExitCode: apperrors.ExitCodeDependencyUnavailable, expectedText: "node is not installed or cannot start"},
-		{name: "render failed", err: apperrors.NewErrRenderingTemplate("typescript/nodes/llm/src/nodes/NODE_ID/node.ts.tmpl", errors.New("bad field")), expectedExitCode: apperrors.ExitCodeInternalError, expectedText: "rendering template typescript/nodes/llm/src/nodes/NODE_ID/node.ts.tmpl"},
+		{name: "unknown target", err: builderrors.NewErrUnknownCompileTarget("n8n", []string{"typescript"}), expectedExitCode: sharederrors.ExitCodeInvalidInput, expectedText: `unknown compile target "n8n"`},
+		{name: "unsupported spec", err: builderrors.NewErrCompileSpecUnsupported("publish", "uses", "uses must look like mcp:<connector>/<operation>"), expectedExitCode: sharederrors.ExitCodeInvalidInput, expectedText: `cannot compile node "publish" field uses`},
+		{name: "spec missing", err: designerrors.NewErrSpecNotFound(".forge/spec.yaml"), expectedExitCode: sharederrors.ExitCodeNotFound, expectedText: "no workflow spec"},
+		{name: "check failed", err: builderrors.NewErrCompileCheckFailed(1, "SyntaxError: Unexpected token"), expectedExitCode: sharederrors.ExitCodeCheckFailed, expectedText: "the compiled project does not load (node exit 1): SyntaxError: Unexpected token"},
+		{name: "node missing", err: builderrors.NewErrNodeNotInstalled("node", errors.New("executable file not found")), expectedExitCode: sharederrors.ExitCodeDependencyUnavailable, expectedText: "node is not installed or cannot start"},
+		{name: "render failed", err: builderrors.NewErrRenderingTemplate("typescript/nodes/llm/src/nodes/NODE_ID/node.ts.tmpl", errors.New("bad field")), expectedExitCode: sharederrors.ExitCodeInternalError, expectedText: "rendering template typescript/nodes/llm/src/nodes/NODE_ID/node.ts.tmpl"},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {

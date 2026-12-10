@@ -6,7 +6,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/services/verify"
 )
@@ -51,14 +51,14 @@ func newEvalLabelsCommand(labelEvalCaseService verify.LabelEvalCaseService) *cob
 // requireNoEvalLabelsArguments turns a positional argument into an invalid-input error (exit 2).
 func requireNoEvalLabelsArguments(command *cobra.Command, arguments []string) error {
 	if len(arguments) > 0 {
-		return apperrors.NewErrInvalidInput(evalLabelsArgumentsField, "eval labels takes no arguments")
+		return sharederrors.NewErrInvalidInput(evalLabelsArgumentsField, "eval labels takes no arguments")
 	}
 	return nil
 }
 
 // evalLabelsFlagError turns an unknown or bad flag into an invalid-input error (exit 2).
 func evalLabelsFlagError(command *cobra.Command, err error) error {
-	return apperrors.NewErrInvalidInput(evalLabelsArgumentsField, err.Error())
+	return sharederrors.NewErrInvalidInput(evalLabelsArgumentsField, err.Error())
 }
 
 // printEvalLabelsResult prints the spec S79 §4.7 lines: counts, node ids, paths, run ids, sample ids and skip

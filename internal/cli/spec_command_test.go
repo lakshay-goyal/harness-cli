@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/assets"
 	"harness_cli/internal/dtos"
 	"harness_cli/internal/repositories"
@@ -68,7 +68,7 @@ func TestSpecShowPrintsTheSpec(t *testing.T) {
 	secondResult := runCommandForTest(t, newSpecCommand(specService), "", "show")
 	jsonResult := runCommandForTest(t, newSpecCommand(specService), "", "show", "--json")
 
-	if firstResult.ExitCode != apperrors.ExitCodeSuccess || firstResult.Stderr != "" {
+	if firstResult.ExitCode != sharederrors.ExitCodeSuccess || firstResult.Stderr != "" {
 		t.Fatalf("expected success, got exit %d and stderr %q", firstResult.ExitCode, firstResult.Stderr)
 	}
 	if firstResult.Stdout != expectedText {
@@ -84,7 +84,7 @@ func TestSpecShowPrintsTheSpec(t *testing.T) {
 func assertSpecShowJSON(t *testing.T, jsonResult commandTestResult) {
 	t.Helper()
 
-	if jsonResult.ExitCode != apperrors.ExitCodeSuccess || jsonResult.Stderr != "" {
+	if jsonResult.ExitCode != sharederrors.ExitCodeSuccess || jsonResult.Stderr != "" {
 		t.Fatalf("expected success, got exit %d and stderr %q", jsonResult.ExitCode, jsonResult.Stderr)
 	}
 	var specDTO dtos.SpecDTO
@@ -118,12 +118,12 @@ func TestSpecValidatePrintsOKOrProblems(t *testing.T) {
 	firstBrokenResult := runCommandForTest(t, newSpecCommand(specService), "", "validate", "--file", "broken.yaml")
 	secondBrokenResult := runCommandForTest(t, newSpecCommand(specService), "", "validate", "--file", "broken.yaml")
 
-	if validResult.ExitCode != apperrors.ExitCodeSuccess || validResult.Stdout != expectedValidLine {
+	if validResult.ExitCode != sharederrors.ExitCodeSuccess || validResult.Stdout != expectedValidLine {
 		t.Errorf("expected exit 0 and %q, got exit %d, stdout %q, stderr %q", expectedValidLine, validResult.ExitCode, validResult.Stdout, validResult.Stderr)
 	}
 	for _, brokenResult := range []commandTestResult{firstBrokenResult, secondBrokenResult} {
-		if brokenResult.ExitCode != apperrors.ExitCodeInvalidInput {
-			t.Errorf("expected exit %d, got %d", apperrors.ExitCodeInvalidInput, brokenResult.ExitCode)
+		if brokenResult.ExitCode != sharederrors.ExitCodeInvalidInput {
+			t.Errorf("expected exit %d, got %d", sharederrors.ExitCodeInvalidInput, brokenResult.ExitCode)
 		}
 		if brokenResult.Stdout != expectedProblemLines {
 			t.Errorf("expected:\n%s\ngot:\n%s", expectedProblemLines, brokenResult.Stdout)
@@ -150,7 +150,7 @@ func TestSpecSchemaPrintsTheEmbeddedSchema(t *testing.T) {
 
 	result := runCommandForTest(t, newSpecCommand(specService), "", "schema")
 
-	if result.ExitCode != apperrors.ExitCodeSuccess || result.Stderr != "" {
+	if result.ExitCode != sharederrors.ExitCodeSuccess || result.Stderr != "" {
 		t.Fatalf("expected success, got exit %d and stderr %q", result.ExitCode, result.Stderr)
 	}
 	if len(assets.WorkflowSpecSchemaJSON) == 0 || result.Stdout != string(assets.WorkflowSpecSchemaJSON) {
@@ -167,18 +167,18 @@ func TestSpecCommandsExitCodesOnErrors(t *testing.T) {
 		expectedExitCode int
 		expectedError    string
 	}{
-		{"show with no file", emptySpecStore, []string{"show"}, apperrors.ExitCodeNotFound, "no workflow spec at memory:///spec.yaml (run \"forge design\" first)"},
-		{"validate with no file", emptySpecStore, []string{"validate"}, apperrors.ExitCodeNotFound, "no workflow spec at memory:///spec.yaml"},
-		{"show malformed", specStoreWith("broken_unknown_field.yaml"), []string{"show"}, apperrors.ExitCodeInvalidInput, "is not valid YAML for this Forge"},
-		{"validate malformed", specStoreWith("broken_empty.yaml"), []string{"validate"}, apperrors.ExitCodeInvalidInput, "the file is empty"},
-		{"show outside path", emptySpecStore, []string{"show", "--file", "../x.yaml"}, apperrors.ExitCodeInvalidInput, "invalid file: "},
-		{"validate absolute path", emptySpecStore, []string{"validate", "--file", "/tmp/spec.yaml"}, apperrors.ExitCodeInvalidInput, "invalid file: "},
-		{"validate json path", emptySpecStore, []string{"validate", "--file", "spec.json"}, apperrors.ExitCodeInvalidInput, "invalid file: "},
-		{"show extra argument", emptySpecStore, []string{"show", "extra"}, apperrors.ExitCodeInvalidInput, "invalid arguments: forge spec show takes no arguments"},
-		{"validate extra argument", emptySpecStore, []string{"validate", "extra"}, apperrors.ExitCodeInvalidInput, "invalid arguments: forge spec validate takes no arguments"},
-		{"schema extra argument", emptySpecStore, []string{"schema", "extra"}, apperrors.ExitCodeInvalidInput, "invalid arguments: forge spec schema takes no arguments"},
-		{"show unreadable", unreadableSpecStore, []string{"show"}, apperrors.ExitCodeInternalError, "could not load the workflow spec: disk full"},
-		{"validate unreadable", unreadableSpecStore, []string{"validate"}, apperrors.ExitCodeInternalError, "could not load the workflow spec: disk full"},
+		{"show with no file", emptySpecStore, []string{"show"}, sharederrors.ExitCodeNotFound, "no workflow spec at memory:///spec.yaml (run \"forge design\" first)"},
+		{"validate with no file", emptySpecStore, []string{"validate"}, sharederrors.ExitCodeNotFound, "no workflow spec at memory:///spec.yaml"},
+		{"show malformed", specStoreWith("broken_unknown_field.yaml"), []string{"show"}, sharederrors.ExitCodeInvalidInput, "is not valid YAML for this Forge"},
+		{"validate malformed", specStoreWith("broken_empty.yaml"), []string{"validate"}, sharederrors.ExitCodeInvalidInput, "the file is empty"},
+		{"show outside path", emptySpecStore, []string{"show", "--file", "../x.yaml"}, sharederrors.ExitCodeInvalidInput, "invalid file: "},
+		{"validate absolute path", emptySpecStore, []string{"validate", "--file", "/tmp/spec.yaml"}, sharederrors.ExitCodeInvalidInput, "invalid file: "},
+		{"validate json path", emptySpecStore, []string{"validate", "--file", "spec.json"}, sharederrors.ExitCodeInvalidInput, "invalid file: "},
+		{"show extra argument", emptySpecStore, []string{"show", "extra"}, sharederrors.ExitCodeInvalidInput, "invalid arguments: forge spec show takes no arguments"},
+		{"validate extra argument", emptySpecStore, []string{"validate", "extra"}, sharederrors.ExitCodeInvalidInput, "invalid arguments: forge spec validate takes no arguments"},
+		{"schema extra argument", emptySpecStore, []string{"schema", "extra"}, sharederrors.ExitCodeInvalidInput, "invalid arguments: forge spec schema takes no arguments"},
+		{"show unreadable", unreadableSpecStore, []string{"show"}, sharederrors.ExitCodeInternalError, "could not load the workflow spec: disk full"},
+		{"validate unreadable", unreadableSpecStore, []string{"validate"}, sharederrors.ExitCodeInternalError, "could not load the workflow spec: disk full"},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -254,8 +254,8 @@ func TestSpecCommandsReplaceControlCharactersInMalformedErrors(t *testing.T) {
 
 				result := runCommandForTest(t, newSpecCommand(specService), "", subcommand)
 
-				if result.ExitCode != apperrors.ExitCodeInvalidInput {
-					t.Errorf("expected exit %d, got %d (stderr %q)", apperrors.ExitCodeInvalidInput, result.ExitCode, result.Stderr)
+				if result.ExitCode != sharederrors.ExitCodeInvalidInput {
+					t.Errorf("expected exit %d, got %d (stderr %q)", sharederrors.ExitCodeInvalidInput, result.ExitCode, result.Stderr)
 				}
 				if !strings.Contains(result.Stderr, testCase.expectedReason) {
 					t.Errorf("expected stderr to hold %q, got %q", testCase.expectedReason, result.Stderr)
@@ -276,8 +276,8 @@ func TestSpecValidateReplacesControlCharactersInProblemLines(t *testing.T) {
 
 	result := runCommandForTest(t, newSpecCommand(specService), "", "validate")
 
-	if result.ExitCode != apperrors.ExitCodeInvalidInput {
-		t.Errorf("expected exit %d, got %d (stderr %q)", apperrors.ExitCodeInvalidInput, result.ExitCode, result.Stderr)
+	if result.ExitCode != sharederrors.ExitCodeInvalidInput {
+		t.Errorf("expected exit %d, got %d (stderr %q)", sharederrors.ExitCodeInvalidInput, result.ExitCode, result.Stderr)
 	}
 	problemLines := strings.Split(strings.TrimSuffix(result.Stdout, "\n"), "\n")
 	if len(problemLines) != 2 {
@@ -319,7 +319,7 @@ func TestSpecShowPrintsTriggersWithoutCronAndSpecsWithoutNodes(t *testing.T) {
 
 			result := runCommandForTest(t, newSpecCommand(specService), "", "show")
 
-			if result.ExitCode != apperrors.ExitCodeSuccess {
+			if result.ExitCode != sharederrors.ExitCodeSuccess {
 				t.Fatalf("expected success, got exit %d and stderr %q", result.ExitCode, result.Stderr)
 			}
 			if !strings.Contains(result.Stdout, testCase.expectedPart) {
@@ -335,7 +335,7 @@ func TestSpecParentCommandListsItsSubcommands(t *testing.T) {
 
 	result := runCommandForTest(t, newSpecCommand(specService), "")
 
-	if result.ExitCode != apperrors.ExitCodeSuccess {
+	if result.ExitCode != sharederrors.ExitCodeSuccess {
 		t.Fatalf("expected success, got exit %d and stderr %q", result.ExitCode, result.Stderr)
 	}
 	for _, subcommandName := range []string{"show", "validate", "schema"} {
@@ -357,7 +357,7 @@ func TestSpecValidatePrintsTheHashOfTheContentItChecked(t *testing.T) {
 
 	result := runCommandForTest(t, newSpecCommand(newTestSpecService(fileStore)), "", "validate")
 
-	if result.ExitCode != apperrors.ExitCodeSuccess || result.Stderr != "" {
+	if result.ExitCode != sharederrors.ExitCodeSuccess || result.Stderr != "" {
 		t.Fatalf("expected success, got exit %d and stderr %q", result.ExitCode, result.Stderr)
 	}
 	if result.Stdout != expectedValidLine {
@@ -376,10 +376,10 @@ func TestSpecCommandsTreatAnEmptyFileFlagAsTheDefaultPath(t *testing.T) {
 	validateResult := runCommandForTest(t, newSpecCommand(specService), "", "validate", "--file", "")
 	showResult := runCommandForTest(t, newSpecCommand(specService), "", "show", "--file", "")
 
-	if validateResult.ExitCode != apperrors.ExitCodeSuccess || validateResult.Stdout != expectedValidLine {
+	if validateResult.ExitCode != sharederrors.ExitCodeSuccess || validateResult.Stdout != expectedValidLine {
 		t.Errorf("expected exit 0 and %q, got exit %d, stdout %q, stderr %q", expectedValidLine, validateResult.ExitCode, validateResult.Stdout, validateResult.Stderr)
 	}
-	if showResult.ExitCode != apperrors.ExitCodeSuccess || !strings.HasPrefix(showResult.Stdout, "Spec:     memory:///spec.yaml\n") {
+	if showResult.ExitCode != sharederrors.ExitCodeSuccess || !strings.HasPrefix(showResult.Stdout, "Spec:     memory:///spec.yaml\n") {
 		t.Errorf("expected show to print spec.yaml, got exit %d, stdout %q, stderr %q", showResult.ExitCode, showResult.Stdout, showResult.Stderr)
 	}
 }
@@ -393,8 +393,8 @@ func TestSpecCommandsRejectControlCharactersInTheFileFlag(t *testing.T) {
 
 			result := runCommandForTest(t, newSpecCommand(specService), "", subcommand, "--file", "spec\x1b[31m.yaml")
 
-			if result.ExitCode != apperrors.ExitCodeInvalidInput {
-				t.Errorf("expected exit %d, got %d", apperrors.ExitCodeInvalidInput, result.ExitCode)
+			if result.ExitCode != sharederrors.ExitCodeInvalidInput {
+				t.Errorf("expected exit %d, got %d", sharederrors.ExitCodeInvalidInput, result.ExitCode)
 			}
 			if result.Stderr != "Error: invalid file: the path must not contain control characters\n" || result.Stdout != "" {
 				t.Errorf("expected one clean error line and no stdout, got stdout %q and stderr %q", result.Stdout, result.Stderr)

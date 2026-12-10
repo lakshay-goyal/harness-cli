@@ -3,7 +3,7 @@ package requests
 import (
 	"unicode"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/validators"
 )
 
@@ -63,7 +63,7 @@ func (request SignIntentRequest) Validate() error {
 func requireIntakeNoControlCharacters(field string, value string) error {
 	for _, character := range value {
 		if unicode.IsControl(character) {
-			return apperrors.NewErrInvalidInput(field, "must not contain control characters")
+			return sharederrors.NewErrInvalidInput(field, "must not contain control characters")
 		}
 	}
 	return nil

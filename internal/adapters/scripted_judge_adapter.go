@@ -5,7 +5,7 @@ import (
 	"strings"
 	"sync"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
 )
 
 // scriptedJudgeAdapter replays the "judge" entries of a script file, so judging is offline in tests.
@@ -43,7 +43,7 @@ func (adapter *scriptedJudgeAdapter) Judge(ctx context.Context, request JudgeReq
 	}
 	// 3. A failure entry fails like a broken judge; a result entry gives its verdict.
 	if entry.Failure != nil {
-		return JudgeResult{}, apperrors.NewErrCoreUpstream(entry.Failure.Message)
+		return JudgeResult{}, sharederrors.NewErrCoreUpstream(entry.Failure.Message)
 	}
 	return *entry.Result, nil
 }
@@ -67,5 +67,5 @@ func (adapter *scriptedJudgeAdapter) findJudgeEntry(request JudgeRequest) (scrip
 		adapter.entryUses[entryIndex]++
 		return entry, nil
 	}
-	return scriptJudgeEntry{}, apperrors.NewErrScriptedCallUnmatched(adapter.scriptPath, apperrors.ScriptedKindJudge, "", promptExcerpt(request.RubricText))
+	return scriptJudgeEntry{}, sharederrors.NewErrScriptedCallUnmatched(adapter.scriptPath, sharederrors.ScriptedKindJudge, "", promptExcerpt(request.RubricText))
 }

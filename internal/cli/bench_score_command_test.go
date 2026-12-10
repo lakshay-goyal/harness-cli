@@ -6,7 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/bencherrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/services/bench"
 )
@@ -148,11 +149,11 @@ func TestBenchScoreCommandPrintsScorecard(t *testing.T) {
 		}
 	})
 	t.Run("a service error is returned with its exit code and nothing is printed", func(t *testing.T) {
-		fakeService := &benchScoreCommandFakeService{err: apperrors.NewErrScorecardTaskNotFound("ghost")}
+		fakeService := &benchScoreCommandFakeService{err: bencherrors.NewErrScorecardTaskNotFound("ghost")}
 
 		result := runCommandForTest(t, newBenchScoreCommand(fakeService), "", "runs/r1", "--task", "ghost")
 
-		if result.ExitCode != apperrors.ExitCodeNotFound || result.Stdout != "" || strings.Count(result.Stderr, "Error:") != 1 {
+		if result.ExitCode != sharederrors.ExitCodeNotFound || result.Stdout != "" || strings.Count(result.Stderr, "Error:") != 1 {
 			t.Errorf("expected exit 3, empty stdout and one error line, got %d, %q, %q", result.ExitCode, result.Stdout, result.Stderr)
 		}
 	})
@@ -177,7 +178,7 @@ func TestBenchScoreCommandWithheldHeadlineExitsBlocked(t *testing.T) {
 
 		result := runCommandForTest(t, newBenchScoreCommand(fakeService), "", "runs/r1")
 
-		if result.ExitCode != apperrors.ExitCodeBlocked {
+		if result.ExitCode != sharederrors.ExitCodeBlocked {
 			t.Errorf("expected exit 7, got %d", result.ExitCode)
 		}
 		if result.Stdout != expectedStdout {
@@ -200,7 +201,7 @@ func TestBenchScoreCommandWithheldHeadlineExitsBlocked(t *testing.T) {
 
 		result := runCommandForTest(t, newBenchScoreCommand(fakeService), "", "runs/r1")
 
-		if result.ExitCode != apperrors.ExitCodeBlocked {
+		if result.ExitCode != sharederrors.ExitCodeBlocked {
 			t.Errorf("expected exit 7, got %d", result.ExitCode)
 		}
 		if !strings.Contains(result.Stdout, "Headline withheld: 2 tasks blocked by infrastructure (fail-closed).\n") {
@@ -213,7 +214,7 @@ func TestBenchScoreCommandWithheldHeadlineExitsBlocked(t *testing.T) {
 
 			result := runCommandForTest(t, newBenchScoreCommand(fakeService), "", arguments...)
 
-			if result.ExitCode != apperrors.ExitCodeInvalidInput || !strings.Contains(result.Stderr, "invalid arguments") {
+			if result.ExitCode != sharederrors.ExitCodeInvalidInput || !strings.Contains(result.Stderr, "invalid arguments") {
 				t.Errorf("expected exit 2 and 'invalid arguments' for %v, got %d and %q", arguments, result.ExitCode, result.Stderr)
 			}
 			if len(fakeService.requests) != 0 || result.Stdout != "" {

@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"harness_cli/internal/adapters"
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/config"
 	"harness_cli/internal/sidecar"
 	"harness_cli/internal/testutil"
@@ -86,11 +86,11 @@ func TestNewCoreAdapterFromConfigPicksTheCore(t *testing.T) {
 				t.Fatalf("expected no error before first use, got %v", err)
 			}
 			_, runError := core.Run(context.Background(), sidecarCoreRunRequestIn(t.TempDir()), &sidecarCoreRecordingSink{})
-			var unavailableError *apperrors.ErrSidecarUnavailable
+			var unavailableError *sharederrors.ErrSidecarUnavailable
 			if !errors.As(runError, &unavailableError) || !strings.Contains(runError.Error(), entryPath) {
 				t.Errorf("expected ErrSidecarUnavailable naming %s, got %v", entryPath, runError)
 			}
-			sidecarCoreAssertExitCode(t, runError, apperrors.ExitCodeDependencyUnavailable)
+			sidecarCoreAssertExitCode(t, runError, sharederrors.ExitCodeDependencyUnavailable)
 			if closeError := core.Close(context.Background()); closeError != nil {
 				t.Errorf("expected Close to return nil, got %v", closeError)
 			}
@@ -112,11 +112,11 @@ func TestNewCoreAdapterFromConfigPicksTheCore(t *testing.T) {
 
 		_, err := adapters.NewCoreAdapterFromConfig(coreConfig, config.SidecarConfig{}, nil, testutil.DiscardLogger())
 
-		var scriptError *apperrors.ErrCoreScriptInvalid
+		var scriptError *sharederrors.ErrCoreScriptInvalid
 		if !errors.As(err, &scriptError) {
 			t.Fatalf("expected ErrCoreScriptInvalid, got %v", err)
 		}
-		sidecarCoreAssertExitCode(t, err, apperrors.ExitCodeInvalidInput)
+		sidecarCoreAssertExitCode(t, err, sharederrors.ExitCodeInvalidInput)
 	})
 
 	testCases := []struct {
@@ -269,11 +269,11 @@ func TestProcessStarterWithMissingEntryReturnsSidecarUnavailable(t *testing.T) {
 			if starter.Language() != sidecar.LanguageTypeScript {
 				t.Errorf("expected language typescript, got %q", starter.Language())
 			}
-			var unavailableError *apperrors.ErrSidecarUnavailable
+			var unavailableError *sharederrors.ErrSidecarUnavailable
 			if !errors.As(err, &unavailableError) || unavailableError.Language != sidecar.LanguageTypeScript {
 				t.Fatalf("expected ErrSidecarUnavailable for typescript, got %v", err)
 			}
-			sidecarCoreAssertExitCode(t, err, apperrors.ExitCodeDependencyUnavailable)
+			sidecarCoreAssertExitCode(t, err, sharederrors.ExitCodeDependencyUnavailable)
 			if !strings.Contains(err.Error(), entryPath) {
 				t.Errorf("expected the message to name %s, got %q", entryPath, err.Error())
 			}

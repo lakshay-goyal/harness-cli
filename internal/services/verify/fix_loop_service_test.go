@@ -11,7 +11,10 @@ import (
 	"time"
 
 	"harness_cli/internal/adapters"
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/builderrors"
+	"harness_cli/internal/apperrors/deployerrors"
+	"harness_cli/internal/apperrors/sharederrors"
+	"harness_cli/internal/apperrors/verifyerrors"
 	"harness_cli/internal/assets"
 	"harness_cli/internal/models"
 	"harness_cli/internal/repositories"
@@ -56,15 +59,15 @@ func TestNewFixLoopServiceRejectsMissingDependencies(t *testing.T) {
 
 			service, err := NewFixLoopService(dependencies, fixture.settings)
 
-			var misconfigured *apperrors.ErrFixMisconfigured
+			var misconfigured *verifyerrors.ErrFixMisconfigured
 			if !errors.As(err, &misconfigured) || misconfigured.Dependency != testCase.name {
 				t.Fatalf("expected ErrFixMisconfigured naming %s, got %v", testCase.name, err)
 			}
 			if service != nil {
 				t.Errorf("expected no service, got %v", service)
 			}
-			if apperrors.ExitCodeFor(err) != apperrors.ExitCodeInternalError {
-				t.Errorf("expected exit 1, got %d", apperrors.ExitCodeFor(err))
+			if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeInternalError {
+				t.Errorf("expected exit 1, got %d", sharederrors.ExitCodeFor(err))
 			}
 		})
 	}
@@ -85,7 +88,7 @@ func TestNewFixLoopServiceRejectsMissingDependencies(t *testing.T) {
 
 			_, err := NewFixLoopService(fixture.dependencies(), testCase.settings)
 
-			var misconfigured *apperrors.ErrFixMisconfigured
+			var misconfigured *verifyerrors.ErrFixMisconfigured
 			if !errors.As(err, &misconfigured) || !strings.Contains(misconfigured.Dependency, testCase.expectedNameBit) {
 				t.Errorf("expected ErrFixMisconfigured naming %s, got %v", testCase.expectedNameBit, err)
 			}
@@ -137,10 +140,10 @@ func TestRunFixLoopReturnsBlockedAndOtherErrorsUnchanged(t *testing.T) {
 	}{
 		{name: "blocked verdict", answer: fixLoopVerifyAnswer{
 			outcome: VerifyOutcome{Report: blockedReport, ReportPath: fixLoopFirstReportPath},
-			err:     apperrors.NewErrVerificationBlocked(fixLoopFirstReportPath, []string{models.LayerL1}),
+			err:     verifyerrors.NewErrVerificationBlocked(fixLoopFirstReportPath, []string{models.LayerL1}),
 		}},
-		{name: "input missing", answer: fixLoopVerifyAnswer{err: apperrors.NewErrVerifyInputMissing("intent.yaml")}},
-		{name: "phase out of order", answer: fixLoopVerifyAnswer{err: apperrors.NewErrPhaseOutOfOrder("verify", "build", "running")}},
+		{name: "input missing", answer: fixLoopVerifyAnswer{err: verifyerrors.NewErrVerifyInputMissing("intent.yaml")}},
+		{name: "phase out of order", answer: fixLoopVerifyAnswer{err: sharederrors.NewErrPhaseOutOfOrder("verify", "build", "running")}},
 		{name: "any other error", answer: fixLoopVerifyAnswer{err: errors.New("something else broke")}},
 	}
 	for _, testCase := range testCases {
@@ -187,7 +190,7 @@ func TestRunFixLoopWithZeroTriesBehavesLikeVerify(t *testing.T) {
 
 			outcome, err := fixture.run(requests.VerifyRequest{}, testCase.requestTries)
 
-			if !errors.Is(err, failAnswer.err) || apperrors.ExitCodeFor(err) != apperrors.ExitCodeCheckFailed {
+			if !errors.Is(err, failAnswer.err) || sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeCheckFailed {
 				t.Fatalf("expected ErrVerificationFailed unchanged (exit 6), got %v", err)
 			}
 			if !reflect.DeepEqual(outcome.Verify, failAnswer.outcome) || outcome.TriesUsed != 0 || outcome.MaxTries != 0 || outcome.Blocked != nil {
@@ -292,15 +295,15 @@ func TestRunFixLoopNeverRepairsADeployedWorkflowInPlace(t *testing.T) {
 
 			_, err := fixture.run(requests.VerifyRequest{}, UseConfiguredFixTries)
 
-			var immutable *apperrors.ErrDeployedWorkflowImmutable
+			var immutable *deployerrors.ErrDeployedWorkflowImmutable
 			if errors.As(err, &immutable) != testCase.expectedRefused {
 				t.Fatalf("expected refused %v, got %v", testCase.expectedRefused, err)
 			}
 			if !testCase.expectedRefused {
 				return
 			}
-			if apperrors.ExitCodeFor(err) != apperrors.ExitCodeConflict || !strings.Contains(err.Error(), "forge update") {
-				t.Errorf("expected exit 4 pointing to forge update, got %d: %v", apperrors.ExitCodeFor(err), err)
+			if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeConflict || !strings.Contains(err.Error(), "forge update") {
+				t.Errorf("expected exit 4 pointing to forge update, got %d: %v", sharederrors.ExitCodeFor(err), err)
 			}
 			if len(fixture.coreAdapter.requests) != 0 || len(fixture.projectStore.writtenPaths) != 0 {
 				t.Errorf("expected no builder run and no write, got %d runs and %v", len(fixture.coreAdapter.requests), fixture.projectStore.writtenPaths)
@@ -317,7 +320,7 @@ func TestRunFixLoopWithAnUnreadableDeploymentReturnsTheLoadError(t *testing.T) {
 
 	_, err := fixture.run(requests.VerifyRequest{}, UseConfiguredFixTries)
 
-	var loadingError *apperrors.ErrLoadingDeployment
+	var loadingError *deployerrors.ErrLoadingDeployment
 	if !errors.As(err, &loadingError) || !errors.Is(err, testutil.ErrDiskFull) {
 		t.Fatalf("expected ErrLoadingDeployment keeping disk full, got %v", err)
 	}
@@ -342,7 +345,7 @@ func TestRunFixLoopWritesABlockedReportWhenTriesRunOut(t *testing.T) {
 	outcome, err := fixture.run(requests.VerifyRequest{}, UseConfiguredFixTries)
 
 	budgetExhausted := fixLoopExpectBudgetExhausted(t, err, models.BlockedStopTriesExhausted)
-	expectedError := apperrors.ErrFixBudgetExhausted{
+	expectedError := verifyerrors.ErrFixBudgetExhausted{
 		ReportPath: fixLoopBlockedPath, StopReason: models.BlockedStopTriesExhausted,
 		NodeID: "draft", Layer: models.LayerL1, Assertion: fixLoopDraftAssertion, Attempts: 3,
 	}
@@ -588,7 +591,7 @@ func TestRunFixLoopRetriesInfrastructureErrorsWithoutUsingTries(t *testing.T) {
 			fixLoopPassAnswer("reports/verify-2026-11-28T09-00-3.json", true),
 		)
 		fixture.queueBuilder(
-			fixLoopCoreAnswer{err: apperrors.NewErrCoreUpstream("overloaded")},
+			fixLoopCoreAnswer{err: sharederrors.NewErrCoreUpstream("overloaded")},
 			fixLoopCoreAnswer{stopReason: adapters.StopReasonError, inputTokens: 150, outputTokens: 50},
 			fixLoopDraftAnswer(t, "1"),
 		)
@@ -655,17 +658,17 @@ func TestRunFixLoopReturnsInfrastructureErrorsWhenTheRetryLimitIsSpent(t *testin
 	t.Run("builder three times", func(t *testing.T) {
 		fixture := newFixLoopFixture(t)
 		fixture.queueVerify(fixLoopDraftFailAnswer(fixLoopFirstReportPath, fixLoopDraftMessage))
-		upstreamError := apperrors.NewErrCoreUpstream("overloaded")
+		upstreamError := sharederrors.NewErrCoreUpstream("overloaded")
 		fixture.queueBuilder(fixLoopCoreAnswer{err: upstreamError}, fixLoopCoreAnswer{err: upstreamError}, fixLoopCoreAnswer{err: upstreamError})
 
 		outcome, err := fixture.run(requests.VerifyRequest{}, UseConfiguredFixTries)
 
-		var builderUnavailable *apperrors.ErrFixBuilderUnavailable
+		var builderUnavailable *verifyerrors.ErrFixBuilderUnavailable
 		if !errors.As(err, &builderUnavailable) || builderUnavailable.NodeID != "draft" {
 			t.Fatalf("expected ErrFixBuilderUnavailable for draft, got %v", err)
 		}
-		if !errors.Is(err, upstreamError) || apperrors.ExitCodeFor(err) != apperrors.ExitCodeDependencyUnavailable {
-			t.Errorf("expected the cause kept and exit 9, got %v (exit %d)", err, apperrors.ExitCodeFor(err))
+		if !errors.Is(err, upstreamError) || sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeDependencyUnavailable {
+			t.Errorf("expected the cause kept and exit 9, got %v (exit %d)", err, sharederrors.ExitCodeFor(err))
 		}
 		if len(fixture.coreAdapter.requests) != 3 || outcome.TriesUsed != 0 || outcome.Blocked != nil {
 			t.Errorf("expected 3 calls, 0 tries and no blocked report, got %d, %d, %+v", len(fixture.coreAdapter.requests), outcome.TriesUsed, outcome.Blocked)
@@ -683,7 +686,7 @@ func TestRunFixLoopReturnsInfrastructureErrorsWhenTheRetryLimitIsSpent(t *testin
 
 		outcome, err := fixture.run(requests.VerifyRequest{}, UseConfiguredFixTries)
 
-		if !errors.Is(err, lastInfra.err) || apperrors.ExitCodeFor(err) != apperrors.ExitCodeDependencyUnavailable {
+		if !errors.Is(err, lastInfra.err) || sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeDependencyUnavailable {
 			t.Fatalf("expected the last ErrVerificationInfrastructure unchanged, got %v", err)
 		}
 		if !reflect.DeepEqual(outcome.Verify, lastInfra.outcome) || len(fixture.verifyService.requests) != 3 || len(fixture.coreAdapter.requests) != 0 {
@@ -695,12 +698,12 @@ func TestRunFixLoopReturnsInfrastructureErrorsWhenTheRetryLimitIsSpent(t *testin
 	t.Run("limit shared by verify and builder", func(t *testing.T) {
 		fixture := newFixLoopFixture(t)
 		fixture.queueVerify(fixLoopInfraAnswer(fixLoopFirstReportPath), fixLoopDraftFailAnswer("reports/verify-2026-11-28T09-00-2.json", fixLoopDraftMessage))
-		upstreamError := apperrors.NewErrCoreUpstream("overloaded")
+		upstreamError := sharederrors.NewErrCoreUpstream("overloaded")
 		fixture.queueBuilder(fixLoopCoreAnswer{err: upstreamError}, fixLoopCoreAnswer{err: upstreamError})
 
 		_, err := fixture.run(requests.VerifyRequest{}, UseConfiguredFixTries)
 
-		var builderUnavailable *apperrors.ErrFixBuilderUnavailable
+		var builderUnavailable *verifyerrors.ErrFixBuilderUnavailable
 		if !errors.As(err, &builderUnavailable) {
 			t.Fatalf("expected ErrFixBuilderUnavailable after 1 verify and 1 builder retry, got %v", err)
 		}
@@ -784,7 +787,7 @@ func TestRunFixLoopBlocksAtOnceWhenNothingIsFixable(t *testing.T) {
 			fixture := newFixLoopFixture(t)
 			fixture.queueVerify(fixLoopVerifyAnswer{
 				outcome: VerifyOutcome{Report: testCase.report, ReportPath: fixLoopFirstReportPath},
-				err:     apperrors.NewErrVerificationFailed(fixLoopFirstReportPath, []string{testCase.failedLayer}),
+				err:     verifyerrors.NewErrVerificationFailed(fixLoopFirstReportPath, []string{testCase.failedLayer}),
 			})
 
 			outcome, err := fixture.run(requests.VerifyRequest{}, UseConfiguredFixTries)
@@ -867,12 +870,12 @@ func TestRunFixLoopReturnsSaveAndPhaseErrors(t *testing.T) {
 
 		_, err := fixture.run(requests.VerifyRequest{}, 1)
 
-		var savingError *apperrors.ErrSavingBlockedReport
+		var savingError *verifyerrors.ErrSavingBlockedReport
 		if !errors.As(err, &savingError) || !errors.Is(err, testutil.ErrDiskFull) {
 			t.Fatalf("expected ErrSavingBlockedReport keeping disk full, got %v", err)
 		}
-		if apperrors.ExitCodeFor(err) != apperrors.ExitCodeInternalError {
-			t.Errorf("expected exit 1, got %d", apperrors.ExitCodeFor(err))
+		if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeInternalError {
+			t.Errorf("expected exit 1, got %d", sharederrors.ExitCodeFor(err))
 		}
 		if len(fixture.phaseService.auditEntries) != 0 {
 			t.Errorf("expected no audit entry, got %+v", fixture.phaseService.auditEntries)
@@ -917,12 +920,12 @@ func TestRunFixLoopStopsWhenCancelled(t *testing.T) {
 
 			outcome, err := fixture.run(requests.VerifyRequest{}, UseConfiguredFixTries)
 
-			var cancelled *apperrors.ErrVerificationCancelled
+			var cancelled *verifyerrors.ErrVerificationCancelled
 			if !errors.As(err, &cancelled) || !errors.Is(err, context.Canceled) {
 				t.Fatalf("expected ErrVerificationCancelled wrapping context.Canceled, got %v", err)
 			}
-			if apperrors.ExitCodeFor(err) != apperrors.ExitCodeCancelled {
-				t.Errorf("expected exit 10, got %d", apperrors.ExitCodeFor(err))
+			if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeCancelled {
+				t.Errorf("expected exit 10, got %d", sharederrors.ExitCodeFor(err))
 			}
 			if len(fixture.coreAdapter.requests) != 1 || len(fixture.verifyService.requests) != 1 || outcome.Blocked != nil {
 				t.Errorf("expected no retry, no re-run and no blocked report, got %d builder runs and %d verify runs", len(fixture.coreAdapter.requests), len(fixture.verifyService.requests))
@@ -947,32 +950,32 @@ func TestRunFixLoopReturnsWriterAndLoadErrorsUnchanged(t *testing.T) {
 	}{
 		{name: "writer refuses the body path", arrange: func(fixture *fixLoopFixture) {
 			fixture.profileService.profile.WriteAllowlist = []string{"prompts/**"}
-		}, expectedExitCode: apperrors.ExitCodeInvalidInput, expectedErrorType: "write_not_allowed"},
+		}, expectedExitCode: sharederrors.ExitCodeInvalidInput, expectedErrorType: "write_not_allowed"},
 		{name: "writing the body fails", arrange: func(fixture *fixLoopFixture) {
 			fixture.projectStore.writeError = testutil.ErrDiskFull
-		}, expectedExitCode: apperrors.ExitCodeInternalError, expectedErrorType: "saving_node_body", builderMayRun: true},
+		}, expectedExitCode: sharederrors.ExitCodeInternalError, expectedErrorType: "saving_node_body", builderMayRun: true},
 		{name: "reading the current body fails", arrange: func(fixture *fixLoopFixture) {
 			fixture.projectStore.readError = testutil.ErrDiskFull
-		}, expectedExitCode: apperrors.ExitCodeInternalError, expectedErrorType: "loading_node_body"},
+		}, expectedExitCode: sharederrors.ExitCodeInternalError, expectedErrorType: "loading_node_body"},
 		{name: "reading the current prompt fails", arrange: func(fixture *fixLoopFixture) {
 			fixture.projectStore.readError = testutil.ErrDiskFull
 			fixture.projectStore.readErrorPath = "prompts/draft.md"
-		}, expectedExitCode: apperrors.ExitCodeInternalError, expectedErrorType: "loading_node_body"},
+		}, expectedExitCode: sharederrors.ExitCodeInternalError, expectedErrorType: "loading_node_body"},
 		{name: "spec load fails", arrange: func(fixture *fixLoopFixture) {
 			fixture.specService.getError = loadError
-		}, expectedExitCode: apperrors.ExitCodeInternalError, expectSameError: true},
+		}, expectedExitCode: sharederrors.ExitCodeInternalError, expectSameError: true},
 		{name: "spec hash fails", arrange: func(fixture *fixLoopFixture) {
 			fixture.specService.hashError = loadError
-		}, expectedExitCode: apperrors.ExitCodeInternalError, expectSameError: true},
+		}, expectedExitCode: sharederrors.ExitCodeInternalError, expectSameError: true},
 		{name: "intent load fails", arrange: func(fixture *fixLoopFixture) {
 			fixture.intentService.getError = loadError
-		}, expectedExitCode: apperrors.ExitCodeInternalError, expectSameError: true},
+		}, expectedExitCode: sharederrors.ExitCodeInternalError, expectSameError: true},
 		{name: "profile load fails", arrange: func(fixture *fixLoopFixture) {
 			fixture.profileService.profileError = loadError
-		}, expectedExitCode: apperrors.ExitCodeInternalError, expectSameError: true},
+		}, expectedExitCode: sharederrors.ExitCodeInternalError, expectSameError: true},
 		{name: "system prompt load fails", arrange: func(fixture *fixLoopFixture) {
 			fixture.profileService.promptError = loadError
-		}, expectedExitCode: apperrors.ExitCodeInternalError, expectSameError: true},
+		}, expectedExitCode: sharederrors.ExitCodeInternalError, expectSameError: true},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -990,8 +993,8 @@ func TestRunFixLoopReturnsWriterAndLoadErrorsUnchanged(t *testing.T) {
 				t.Errorf("expected the load error unchanged, got %v", err)
 			}
 			fixLoopExpectErrorType(t, err, testCase.expectedErrorType)
-			if apperrors.ExitCodeFor(err) != testCase.expectedExitCode {
-				t.Errorf("expected exit %d, got %d", testCase.expectedExitCode, apperrors.ExitCodeFor(err))
+			if sharederrors.ExitCodeFor(err) != testCase.expectedExitCode {
+				t.Errorf("expected exit %d, got %d", testCase.expectedExitCode, sharederrors.ExitCodeFor(err))
 			}
 			if !testCase.builderMayRun && len(fixture.coreAdapter.requests) != 0 {
 				t.Errorf("expected no builder run, got %d", len(fixture.coreAdapter.requests))
@@ -1019,9 +1022,9 @@ func fixLoopExpectErrorLogged(t *testing.T, fixture *fixLoopFixture) {
 // fixLoopExpectErrorType checks the S46 error type named by expectedType ("" = no check).
 func fixLoopExpectErrorType(t *testing.T, err error, expectedType string) {
 	t.Helper()
-	var writeNotAllowed *apperrors.ErrBuildWriteNotAllowed
-	var savingNodeBody *apperrors.ErrSavingNodeBody
-	var loadingNodeBody *apperrors.ErrLoadingNodeBody
+	var writeNotAllowed *builderrors.ErrBuildWriteNotAllowed
+	var savingNodeBody *builderrors.ErrSavingNodeBody
+	var loadingNodeBody *builderrors.ErrLoadingNodeBody
 	switch expectedType {
 	case "write_not_allowed":
 		if !errors.As(err, &writeNotAllowed) {
@@ -1159,7 +1162,7 @@ func TestRunFixLoopRejectsABadTriesValueOrRequestBeforeVerifying(t *testing.T) {
 
 			_, err := fixture.run(testCase.verifyRequest, testCase.maxTries)
 
-			var invalidInput *apperrors.ErrInvalidInput
+			var invalidInput *sharederrors.ErrInvalidInput
 			if !errors.As(err, &invalidInput) || invalidInput.Field != testCase.expectedField || invalidInput.Reason != testCase.expectedReason {
 				t.Fatalf("expected ErrInvalidInput %s %q, got %v", testCase.expectedField, testCase.expectedReason, err)
 			}
@@ -1179,7 +1182,7 @@ func TestRunFixLoopReturnsAFailWithoutAReportUnchanged(t *testing.T) {
 	fixture := newFixLoopFixture(t)
 	failWithoutReport := fixLoopVerifyAnswer{
 		outcome: VerifyOutcome{ReportPath: fixLoopFirstReportPath},
-		err:     apperrors.NewErrVerificationFailed(fixLoopFirstReportPath, []string{models.LayerL1}),
+		err:     verifyerrors.NewErrVerificationFailed(fixLoopFirstReportPath, []string{models.LayerL1}),
 	}
 	fixture.queueVerify(failWithoutReport)
 
@@ -1208,7 +1211,7 @@ func TestRunFixLoopBlocksWhenTheFailVerdictHasNoFailingLayer(t *testing.T) {
 	fixture := newFixLoopFixture(t)
 	fixture.queueVerify(fixLoopVerifyAnswer{
 		outcome: VerifyOutcome{Report: report, ReportPath: fixLoopFirstReportPath},
-		err:     apperrors.NewErrVerificationFailed(fixLoopFirstReportPath, []string{models.LayerL1}),
+		err:     verifyerrors.NewErrVerificationFailed(fixLoopFirstReportPath, []string{models.LayerL1}),
 	})
 
 	_, ok, reason := PickFixTarget(report, fixture.specService.spec, fixture.intentService.intent)
@@ -1372,7 +1375,7 @@ func TestRunFixLoopStopsWhenCancelledAfterTheBodyIsWritten(t *testing.T) {
 
 	outcome, err := fixture.run(requests.VerifyRequest{}, UseConfiguredFixTries)
 
-	var cancelled *apperrors.ErrVerificationCancelled
+	var cancelled *verifyerrors.ErrVerificationCancelled
 	if !errors.As(err, &cancelled) || !errors.Is(err, context.Canceled) {
 		t.Fatalf("expected ErrVerificationCancelled wrapping context.Canceled, got %v", err)
 	}
@@ -1390,14 +1393,14 @@ func TestRunFixLoopReturnsARerunsBlockedOrOtherErrorUnchanged(t *testing.T) {
 			models.LayerL0: {Status: models.CheckStatusPass, Rules: 14},
 			models.LayerL1: {Status: models.CheckStatusUnknown},
 		}), ReportPath: "reports/verify-2026-11-28T09-00-2.json"},
-		err: apperrors.NewErrVerificationBlocked("reports/verify-2026-11-28T09-00-2.json", []string{models.LayerL1}),
+		err: verifyerrors.NewErrVerificationBlocked("reports/verify-2026-11-28T09-00-2.json", []string{models.LayerL1}),
 	}
 	testCases := []struct {
 		name   string
 		answer fixLoopVerifyAnswer
 	}{
 		{name: "blocked re-run", answer: blockedRerun},
-		{name: "input missing on re-run", answer: fixLoopVerifyAnswer{err: apperrors.NewErrVerifyInputMissing("intent.yaml")}},
+		{name: "input missing on re-run", answer: fixLoopVerifyAnswer{err: verifyerrors.NewErrVerifyInputMissing("intent.yaml")}},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -1641,12 +1644,12 @@ func TestRunFixLoopStopsWhenCancelledDuringAVerifyRun(t *testing.T) {
 
 			outcome, err := fixture.run(requests.VerifyRequest{}, testCase.maxTries)
 
-			var cancelled *apperrors.ErrVerificationCancelled
+			var cancelled *verifyerrors.ErrVerificationCancelled
 			if !errors.As(err, &cancelled) || !errors.Is(err, context.Canceled) {
 				t.Fatalf("expected ErrVerificationCancelled wrapping context.Canceled, got %v", err)
 			}
-			if apperrors.ExitCodeFor(err) != apperrors.ExitCodeCancelled {
-				t.Errorf("expected exit 10, got %d", apperrors.ExitCodeFor(err))
+			if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeCancelled {
+				t.Errorf("expected exit 10, got %d", sharederrors.ExitCodeFor(err))
 			}
 			if len(fixture.coreAdapter.requests) != testCase.expectedBuilderRuns || len(fixture.verifyService.requests) != testCase.expectedVerifyRuns {
 				t.Errorf("expected %d builder and %d verify runs, got %d and %d", testCase.expectedBuilderRuns, testCase.expectedVerifyRuns,
@@ -1674,12 +1677,12 @@ func TestRunFixLoopReturnsAPreparingErrorWhenTheRandomSourceFails(t *testing.T) 
 
 	outcome, err := service.RunFixLoop(fixture.ctx, FixLoopRequest{Verify: requests.VerifyRequest{}, MaxTries: UseConfiguredFixTries})
 
-	var preparingError *apperrors.ErrPreparingBuild
+	var preparingError *builderrors.ErrPreparingBuild
 	if !errors.As(err, &preparingError) || !errors.Is(err, testutil.ErrDiskFull) {
 		t.Fatalf("expected ErrPreparingBuild keeping disk full, got %v", err)
 	}
-	if apperrors.ExitCodeFor(err) != apperrors.ExitCodeInternalError {
-		t.Errorf("expected exit 1, got %d", apperrors.ExitCodeFor(err))
+	if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeInternalError {
+		t.Errorf("expected exit 1, got %d", sharederrors.ExitCodeFor(err))
 	}
 	if len(fixture.coreAdapter.requests) != 0 || outcome.TriesUsed != 0 || outcome.Blocked != nil {
 		t.Errorf("expected no builder run, no try and no blocked report, got %d runs and %+v", len(fixture.coreAdapter.requests), outcome)
@@ -1711,7 +1714,7 @@ func TestValidateFixTriesAcceptsZeroToTenOnly(t *testing.T) {
 				}
 				return
 			}
-			var invalidInput *apperrors.ErrInvalidInput
+			var invalidInput *sharederrors.ErrInvalidInput
 			if !errors.As(err, &invalidInput) || err.Error() != "invalid fix-budget: must be between 0 and 10" {
 				t.Errorf("expected ErrInvalidInput for fix-budget, got %v", err)
 			}

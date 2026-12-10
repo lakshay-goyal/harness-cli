@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"harness_cli/internal/adapters"
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/builderrors"
 	"harness_cli/internal/assets"
 	"harness_cli/internal/models"
 	"harness_cli/internal/repositories"
@@ -213,7 +213,7 @@ func (service *buildService) buildEveryNode(ctx context.Context, run *buildRun, 
 	for index, node := range run.spec.Nodes {
 		// A cancel between nodes stops before the next node's work starts.
 		if ctx.Err() != nil {
-			return apperrors.NewErrBuildCancelled(ctx.Err())
+			return builderrors.NewErrBuildCancelled(ctx.Err())
 		}
 		if err := service.buildOneNode(ctx, run, node, &result.Nodes[index]); err != nil {
 			result.FailedNodeID = node.ID
@@ -325,7 +325,7 @@ func (service *buildService) askBuilderForBody(ctx context.Context, run *buildRu
 		return output, err
 	}
 	service.logger.Error("the builder's answer is invalid twice", "node_id", promptInput.Node.ID, "reason", problem)
-	return models.NodeBodyOutput{}, apperrors.NewErrBuilderOutputInvalid(promptInput.Node.ID, problem)
+	return models.NodeBodyOutput{}, builderrors.NewErrBuilderOutputInvalid(promptInput.Node.ID, problem)
 }
 
 // runBuilderOnce runs one builder call. It returns the checked answer, or the answer's problem text (the rule it
@@ -357,7 +357,7 @@ func (service *buildService) runBuilderOnce(ctx context.Context, run *buildRun, 
 func (service *buildService) newBuildRunID() (string, error) {
 	randomBytes := make([]byte, BuildRunIDRandomByteCount)
 	if _, err := io.ReadFull(service.settings.RandomSource, randomBytes); err != nil {
-		return "", apperrors.NewErrPreparingBuild(err)
+		return "", builderrors.NewErrPreparingBuild(err)
 	}
 	return "run-" + service.currentTime().UTC().Format(BuildRunIDTimeLayout) + "-" + hex.EncodeToString(randomBytes), nil
 }
@@ -396,7 +396,7 @@ func (service *buildService) testNode(ctx context.Context, node models.SpecNode,
 func (service *buildService) runNodeL1(ctx context.Context, nodeID string) (models.LayerResult, error) {
 	layer, err := service.l1RunnerService.RunNodeTests(ctx, []string{nodeID})
 	if err != nil && ctx.Err() != nil {
-		return models.LayerResult{}, apperrors.NewErrBuildCancelled(ctx.Err())
+		return models.LayerResult{}, builderrors.NewErrBuildCancelled(ctx.Err())
 	}
 	if err != nil {
 		service.logger.Error("running a node's L1 tests failed", "node_id", nodeID, "error", err)
@@ -464,7 +464,7 @@ func countTestedNodes(result models.BuildResult) int {
 // context error) into ErrBuildCancelled, exit 10 (R17). Any other error comes back unchanged.
 func buildCancelledWhenContextEnded(ctx context.Context, err error) error {
 	if ctx.Err() != nil && isContextError(err) {
-		return apperrors.NewErrBuildCancelled(ctx.Err())
+		return builderrors.NewErrBuildCancelled(ctx.Err())
 	}
 	return err
 }

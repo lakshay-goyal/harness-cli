@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"io"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/designerrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/storage"
 )
@@ -57,7 +57,7 @@ func (repository *dataHandlingRepository) FindDataHandling() (*models.DataHandli
 	}
 	if record.SchemaVersion != models.CurrentDataHandlingSchemaVersion {
 		reason := fmt.Sprintf("unsupported schema_version %d", record.SchemaVersion)
-		return nil, apperrors.NewErrDataHandlingFileCorrupt(dataHandlingFileName, reason, nil)
+		return nil, designerrors.NewErrDataHandlingFileCorrupt(dataHandlingFileName, reason, nil)
 	}
 	return &record, nil
 }
@@ -72,11 +72,11 @@ func decodeDataHandlingFile(data []byte, target *models.DataHandlingRecord) erro
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(target); err != nil {
-		return apperrors.NewErrDataHandlingFileCorrupt(dataHandlingFileName, "cannot decode: "+err.Error(), err)
+		return designerrors.NewErrDataHandlingFileCorrupt(dataHandlingFileName, "cannot decode: "+err.Error(), err)
 	}
 	var trailingValue json.RawMessage
 	if err := decoder.Decode(&trailingValue); err != io.EOF {
-		return apperrors.NewErrDataHandlingFileCorrupt(dataHandlingFileName, "unexpected data after the JSON object", nil)
+		return designerrors.NewErrDataHandlingFileCorrupt(dataHandlingFileName, "unexpected data after the JSON object", nil)
 	}
 	return nil
 }

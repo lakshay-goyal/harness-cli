@@ -13,7 +13,7 @@ first, then the happy path. Neither kind of check is mixed into the main logic.
 ## Errors are typed, one file per domain
 
 ```go
-// internal/apperrors/project_errors.go
+// internal/apperrors/sharederrors/project_errors.go
 type ErrProjectNotFound struct{ Directory string }
 func NewErrProjectNotFound(directory string) error { return &ErrProjectNotFound{Directory: directory} }
 func (e *ErrProjectNotFound) Error() string     { return "no forge project found in " + e.Directory }
@@ -22,7 +22,7 @@ func (e *ErrProjectNotFound) ErrorCode() string { return "project_not_found" }
 ```
 
 - Errors that wrap a cause implement `Unwrap()`, so `errors.Is` and `errors.As` still work.
-- Every error knows its own exit code. `apperrors.ExitCodeFor(err)` asks it, so there is no central switch.
+- Every error knows its own exit code. `sharederrors.ExitCodeFor(err)` asks it, so there is no central switch.
 - `cli.Execute` is **the only place** that prints errors.
 
 ## Exit codes

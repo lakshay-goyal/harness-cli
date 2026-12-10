@@ -5,7 +5,7 @@ import (
 	"strings"
 
 	"harness_cli/internal/adapters"
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/bencherrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/repositories"
 	"harness_cli/internal/requests"
@@ -36,16 +36,16 @@ func (service *benchContributionService) guardConsentGiven(request requests.Benc
 		return nil
 	}
 	service.logger.Info("bench contribution refused: no consent")
-	return apperrors.NewErrBenchContributionConsentRequired(request.RunID)
+	return bencherrors.NewErrBenchContributionConsentRequired(request.RunID)
 }
 
 // guardRunIsFailed refuses a run that is not in the index, or whose last line is not "failed" (R03).
 func guardRunIsFailed(runID string, lastEntry *models.RunIndexEntry) error {
 	if lastEntry == nil {
-		return apperrors.NewErrBenchContributionRunNotFound(runID)
+		return bencherrors.NewErrBenchContributionRunNotFound(runID)
 	}
 	if lastEntry.Status != models.RunStatusFailed {
-		return apperrors.NewErrBenchContributionRunNotFailed(runID, lastEntry.Status)
+		return bencherrors.NewErrBenchContributionRunNotFailed(runID, lastEntry.Status)
 	}
 	return nil
 }
@@ -54,7 +54,7 @@ func guardRunIsFailed(runID string, lastEntry *models.RunIndexEntry) error {
 // compared byte for byte, so a blank or "sha256:"-prefixed fixture hash never matches.
 func guardSpecUnchanged(fixtureSpecHash string, currentSpecHash string) error {
 	if fixtureSpecHash != currentSpecHash {
-		return apperrors.NewErrBenchContributionSpecChanged(fixtureSpecHash, currentSpecHash)
+		return bencherrors.NewErrBenchContributionSpecChanged(fixtureSpecHash, currentSpecHash)
 	}
 	return nil
 }
@@ -68,7 +68,7 @@ func (service *benchContributionService) guardContributionIsNew(taskID string) e
 		return service.inputLoadError(recordPath, err)
 	}
 	if recordExists {
-		return apperrors.NewErrBenchContributionExists(taskID, service.benchContributionRepository.ContributionFolder(taskID))
+		return bencherrors.NewErrBenchContributionExists(taskID, service.benchContributionRepository.ContributionFolder(taskID))
 	}
 	return nil
 }
@@ -86,7 +86,7 @@ func CheckContributionDraft(task *models.BenchTask, specService design.SpecServi
 	if reason == "" {
 		return nil
 	}
-	return apperrors.NewErrBenchContributionDraftInvalid(task.ID, reason)
+	return bencherrors.NewErrBenchContributionDraftInvalid(task.ID, reason)
 }
 
 // firstBrokenTaskRule checks rules 1–5 of §4.6: id, schema version, request, labels and gaps.

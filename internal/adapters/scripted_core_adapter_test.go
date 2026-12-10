@@ -9,7 +9,7 @@ import (
 	"unicode/utf8"
 
 	"harness_cli/internal/adapters"
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/services/shared"
 	"harness_cli/internal/testutil"
 )
@@ -166,7 +166,7 @@ func TestScriptedCoreMatchesFirstEntryAndCountsUses(t *testing.T) {
 				result, err := core.Run(context.Background(), coreRequest(call.profileName, call.prompt), &testutil.RecordingEventSink{})
 
 				if call.expectedSessionID == "" {
-					var unmatchedError *apperrors.ErrScriptedCallUnmatched
+					var unmatchedError *sharederrors.ErrScriptedCallUnmatched
 					if !errors.As(err, &unmatchedError) {
 						t.Errorf("call %d: expected ErrScriptedCallUnmatched, got %v", callIndex, err)
 					}
@@ -192,7 +192,7 @@ func TestScriptedCoreWithoutAMatchReturnsUnmatched(t *testing.T) {
 
 	_, err := core.Run(context.Background(), coreRequest("builder", longJapanesePrompt), sink)
 
-	var unmatchedError *apperrors.ErrScriptedCallUnmatched
+	var unmatchedError *sharederrors.ErrScriptedCallUnmatched
 	if !errors.As(err, &unmatchedError) {
 		t.Fatalf("expected ErrScriptedCallUnmatched, got %v", err)
 	}
@@ -209,8 +209,8 @@ func TestScriptedCoreWithoutAMatchReturnsUnmatched(t *testing.T) {
 	if !utf8.ValidString(unmatchedError.PromptExcerpt) || !utf8.ValidString(err.Error()) {
 		t.Error("expected the excerpt and the message to be valid UTF-8")
 	}
-	if apperrors.ExitCodeFor(err) != apperrors.ExitCodeDependencyUnavailable {
-		t.Errorf("expected exit code 9, got %d", apperrors.ExitCodeFor(err))
+	if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeDependencyUnavailable {
+		t.Errorf("expected exit code 9, got %d", sharederrors.ExitCodeFor(err))
 	}
 }
 
@@ -233,7 +233,7 @@ func TestScriptedCoreUnmatchedExcerptCutsOnlyLongPrompts(t *testing.T) {
 
 			_, err := core.Run(context.Background(), coreRequest("nobody", testCase.prompt), &testutil.RecordingEventSink{})
 
-			var unmatchedError *apperrors.ErrScriptedCallUnmatched
+			var unmatchedError *sharederrors.ErrScriptedCallUnmatched
 			if !errors.As(err, &unmatchedError) {
 				t.Fatalf("expected ErrScriptedCallUnmatched, got %v", err)
 			}
@@ -311,7 +311,7 @@ func TestScriptedCoreStructuredOutputCheckUsesAnyNonEmptySchemaAndSpendsNoUse(t 
 
 		_, err := core.Run(context.Background(), request, &testutil.RecordingEventSink{})
 
-		var upstreamError *apperrors.ErrCoreUpstream
+		var upstreamError *sharederrors.ErrCoreUpstream
 		if !errors.As(err, &upstreamError) {
 			t.Fatalf("expected ErrCoreUpstream, got %v", err)
 		}
@@ -325,15 +325,15 @@ func TestScriptedCoreFailureEntryEmitsErrorAndReturnsUpstream(t *testing.T) {
 
 	result, err := core.Run(context.Background(), coreRequest("builder", sendEmailPrompt), sink)
 
-	var upstreamError *apperrors.ErrCoreUpstream
+	var upstreamError *sharederrors.ErrCoreUpstream
 	if !errors.As(err, &upstreamError) {
 		t.Fatalf("expected ErrCoreUpstream, got %v", err)
 	}
 	if upstreamError.Message != "upstream overloaded" {
 		t.Errorf("expected the failure message, got %q", upstreamError.Message)
 	}
-	if apperrors.ExitCodeFor(err) != apperrors.ExitCodeDependencyUnavailable {
-		t.Errorf("expected exit code 9, got %d", apperrors.ExitCodeFor(err))
+	if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeDependencyUnavailable {
+		t.Errorf("expected exit code 9, got %d", sharederrors.ExitCodeFor(err))
 	}
 	if result.StopReason != adapters.StopReasonError {
 		t.Errorf("expected stop reason error, got %q", result.StopReason)
@@ -485,7 +485,7 @@ func TestScriptedCoreStopsBeforeLaterEventsWhenCancelledLate(t *testing.T) {
 
 			assertAborted(t, result, err)
 			assertEventTypes(t, sink.events, testCase.expectedEvents)
-			var upstreamError *apperrors.ErrCoreUpstream
+			var upstreamError *sharederrors.ErrCoreUpstream
 			if errors.As(err, &upstreamError) {
 				t.Errorf("expected only the context error, got ErrCoreUpstream too: %v", err)
 			}
@@ -585,7 +585,7 @@ func TestScriptedCoreReturnsTheSinkErrorFromAnyEvent(t *testing.T) {
 
 		_, err := core.Run(context.Background(), coreRequest("builder", "node: a"), &testutil.RecordingEventSink{})
 
-		var unmatchedError *apperrors.ErrScriptedCallUnmatched
+		var unmatchedError *sharederrors.ErrScriptedCallUnmatched
 		if !errors.As(err, &unmatchedError) {
 			t.Errorf("expected ErrScriptedCallUnmatched, got %v", err)
 		}
@@ -595,7 +595,7 @@ func TestScriptedCoreReturnsTheSinkErrorFromAnyEvent(t *testing.T) {
 // assertInvalidSessionIdentifier checks the error is ErrInvalidInput naming session_id.
 func assertInvalidSessionIdentifier(t *testing.T, err error) {
 	t.Helper()
-	var invalidInputError *apperrors.ErrInvalidInput
+	var invalidInputError *sharederrors.ErrInvalidInput
 	if !errors.As(err, &invalidInputError) {
 		t.Fatalf("expected ErrInvalidInput, got %v", err)
 	}
@@ -712,7 +712,7 @@ func TestScriptedCoreIsSafeUnderConcurrentRuns(t *testing.T) {
 		t.Errorf("expected %d different sessions, got %d", concurrentRunLimit, len(servedSessions))
 	}
 	_, ninthError := core.Run(context.Background(), coreRequest("researcher", "facet: any"), &testutil.RecordingEventSink{})
-	var unmatchedError *apperrors.ErrScriptedCallUnmatched
+	var unmatchedError *sharederrors.ErrScriptedCallUnmatched
 	if !errors.As(ninthError, &unmatchedError) {
 		t.Errorf("expected every entry to be used up, got %v", ninthError)
 	}

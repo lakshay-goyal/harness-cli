@@ -4,7 +4,8 @@ import (
 	"strings"
 	"testing"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/monitorerrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/services/monitor"
 )
@@ -18,7 +19,7 @@ type reportCommandFakeService struct {
 
 // RenderHTML is not used by the command.
 func (service *reportCommandFakeService) RenderHTML(report *models.VerifyReport) ([]byte, error) {
-	return nil, apperrors.NewErrInvalidInput("report", "RenderHTML must not be called by forge report")
+	return nil, sharederrors.NewErrInvalidInput("report", "RenderHTML must not be called by forge report")
 }
 
 // RenderReportFile remembers the options and returns the fixed result and error.
@@ -35,7 +36,7 @@ func TestReportCommandPrintsWhereThePageWasWritten(t *testing.T) {
 
 	result := runCommandForTest(t, newReportCommand(fakeService), "", "--file", "r/a.json", "--out", "p/a.html")
 
-	if result.ExitCode != apperrors.ExitCodeSuccess {
+	if result.ExitCode != sharederrors.ExitCodeSuccess {
 		t.Fatalf("exit code = %d, stderr = %q", result.ExitCode, result.Stderr)
 	}
 	if result.Stdout != "Report written to /work/.forge/reports/verify-2026-11-28T09-00.html (verdict: pass).\n" {
@@ -53,7 +54,7 @@ func TestReportCommandWithoutFlagsPassesNothingGiven(t *testing.T) {
 
 	result := runCommandForTest(t, newReportCommand(fakeService), "")
 
-	if result.ExitCode != apperrors.ExitCodeSuccess || len(fakeService.receivedOptions) != 1 {
+	if result.ExitCode != sharederrors.ExitCodeSuccess || len(fakeService.receivedOptions) != 1 {
 		t.Fatalf("exit code = %d, calls = %d", result.ExitCode, len(fakeService.receivedOptions))
 	}
 	if fakeService.receivedOptions[0] != (monitor.ReportRenderOptions{}) {
@@ -63,11 +64,11 @@ func TestReportCommandWithoutFlagsPassesNothingGiven(t *testing.T) {
 
 // T24 (R22, R19, E14, E-E07): an empty --file still reaches the service as given, and the error is printed once.
 func TestReportCommandWithEmptyFileFlagExitsWithInvalidInput(t *testing.T) {
-	fakeService := &reportCommandFakeService{err: apperrors.NewErrInvalidInput("file", "must not be blank")}
+	fakeService := &reportCommandFakeService{err: sharederrors.NewErrInvalidInput("file", "must not be blank")}
 
 	result := runCommandForTest(t, newReportCommand(fakeService), "", "--file", "")
 
-	if result.ExitCode != apperrors.ExitCodeInvalidInput {
+	if result.ExitCode != sharederrors.ExitCodeInvalidInput {
 		t.Errorf("exit code = %d, want 2", result.ExitCode)
 	}
 	if len(fakeService.receivedOptions) != 1 || !fakeService.receivedOptions[0].ReportFileGiven || fakeService.receivedOptions[0].OutputFileGiven {
@@ -77,7 +78,7 @@ func TestReportCommandWithEmptyFileFlagExitsWithInvalidInput(t *testing.T) {
 		t.Errorf("the error must be printed once and nothing on stdout: stdout=%q stderr=%q", result.Stdout, result.Stderr)
 	}
 
-	outService := &reportCommandFakeService{err: apperrors.NewErrInvalidInput("out", "must not be blank")}
+	outService := &reportCommandFakeService{err: sharederrors.NewErrInvalidInput("out", "must not be blank")}
 	runCommandForTest(t, newReportCommand(outService), "", "--out", "")
 	if len(outService.receivedOptions) != 1 || !outService.receivedOptions[0].OutputFileGiven {
 		t.Errorf("an empty --out must count as given: %+v", outService.receivedOptions)
@@ -86,11 +87,11 @@ func TestReportCommandWithEmptyFileFlagExitsWithInvalidInput(t *testing.T) {
 
 // T25 (R22, R16): no report is exit 3.
 func TestReportCommandWithoutReportsExitsNotFound(t *testing.T) {
-	fakeService := &reportCommandFakeService{err: apperrors.NewErrReportNotFound("reports")}
+	fakeService := &reportCommandFakeService{err: monitorerrors.NewErrReportNotFound("reports")}
 
 	result := runCommandForTest(t, newReportCommand(fakeService), "")
 
-	if result.ExitCode != apperrors.ExitCodeNotFound || !strings.Contains(result.Stderr, "reports") {
+	if result.ExitCode != sharederrors.ExitCodeNotFound || !strings.Contains(result.Stderr, "reports") {
 		t.Errorf("exit code = %d, stderr = %q", result.ExitCode, result.Stderr)
 	}
 }
@@ -108,7 +109,7 @@ func TestReportCommandRejectsArguments(t *testing.T) {
 
 			result := runCommandForTest(t, newReportCommand(fakeService), "", arguments...)
 
-			if result.ExitCode == apperrors.ExitCodeSuccess || result.Stderr == "" {
+			if result.ExitCode == sharederrors.ExitCodeSuccess || result.Stderr == "" {
 				t.Errorf("want an error, got exit %d stderr %q", result.ExitCode, result.Stderr)
 			}
 			if len(fakeService.receivedOptions) != 0 {

@@ -7,7 +7,7 @@ import (
 	"strings"
 	"unicode"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/bencherrors"
 	"harness_cli/internal/models"
 )
 
@@ -53,10 +53,10 @@ var personaDesignPickLetterPattern = regexp.MustCompile(`^[a-z]$`)
 // gates block lists an _override gate. A nil error means the persona can be used.
 func CheckPersona(persona *models.Persona) error {
 	if persona == nil {
-		return apperrors.NewErrPersonaInvalid("", personaReasonMissing)
+		return bencherrors.NewErrPersonaInvalid("", personaReasonMissing)
 	}
 	if reason := firstBrokenPersonaRule(persona); reason != "" {
-		return apperrors.NewErrPersonaInvalid(persona.ID, reason)
+		return bencherrors.NewErrPersonaInvalid(persona.ID, reason)
 	}
 	return checkPersonaGates(persona)
 }
@@ -236,12 +236,12 @@ func checkPersonaGates(persona *models.Persona) error {
 	sort.Strings(gateIDs)
 	for _, gateID := range gateIDs {
 		if strings.HasSuffix(gateID, personaOverrideSuffix) {
-			return apperrors.NewErrPersonaGateOverride(persona.ID, gateID)
+			return bencherrors.NewErrPersonaGateOverride(persona.ID, gateID)
 		}
 	}
 	for _, gateID := range gateIDs {
 		if reason := brokenPersonaGateRule(gateID, persona.Gates[gateID]); reason != "" {
-			return apperrors.NewErrPersonaInvalid(persona.ID, reason)
+			return bencherrors.NewErrPersonaInvalid(persona.ID, reason)
 		}
 	}
 	return nil
@@ -301,7 +301,7 @@ func personaRequirementHasKeyword(requirement models.HiddenRequirement, paddedQu
 // answerPersonaDesignPickGate picks the listed variant letter, or the question's recommendation, when it is an option.
 func answerPersonaDesignPickGate(persona *models.Persona, gateValue string, isListed bool, question models.Question) ([]string, bool, error) {
 	if !isListed {
-		return nil, false, apperrors.NewErrPersonaGateUnanswered(persona.ID, models.PersonaGateDesignPick, personaGateReasonNotListed)
+		return nil, false, bencherrors.NewErrPersonaGateUnanswered(persona.ID, models.PersonaGateDesignPick, personaGateReasonNotListed)
 	}
 	chosenVariant := gateValue
 	if gateValue == models.PersonaGatePickRecommended {
@@ -313,5 +313,5 @@ func answerPersonaDesignPickGate(persona *models.Persona, gateValue string, isLi
 		}
 	}
 	reason := fmt.Sprintf(personaGateReasonNotAnOption, chosenVariant)
-	return nil, false, apperrors.NewErrPersonaGateUnanswered(persona.ID, models.PersonaGateDesignPick, reason)
+	return nil, false, bencherrors.NewErrPersonaGateUnanswered(persona.ID, models.PersonaGateDesignPick, reason)
 }

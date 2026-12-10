@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/repositories"
 )
@@ -93,10 +93,10 @@ func TestDiffVariantsRejectsSameOrMissingLetters(t *testing.T) {
 		invalidField string
 		expectedPath string
 	}{
-		{name: "same letter", left: "a", right: "a", exitCode: apperrors.ExitCodeInvalidInput, errorCode: "invalid_input", invalidField: "variants"},
-		{name: "bad left letter", left: "d", right: "a", exitCode: apperrors.ExitCodeInvalidInput, errorCode: "invalid_input", invalidField: "variant"},
-		{name: "bad right letter", left: "a", right: "B", exitCode: apperrors.ExitCodeInvalidInput, errorCode: "invalid_input", invalidField: "variant"},
-		{name: "missing c", left: "a", right: "c", exitCode: apperrors.ExitCodeNotFound, errorCode: "variant_not_found", expectedPath: "variants/c/variant.json"},
+		{name: "same letter", left: "a", right: "a", exitCode: sharederrors.ExitCodeInvalidInput, errorCode: "invalid_input", invalidField: "variants"},
+		{name: "bad left letter", left: "d", right: "a", exitCode: sharederrors.ExitCodeInvalidInput, errorCode: "invalid_input", invalidField: "variant"},
+		{name: "bad right letter", left: "a", right: "B", exitCode: sharederrors.ExitCodeInvalidInput, errorCode: "invalid_input", invalidField: "variant"},
+		{name: "missing c", left: "a", right: "c", exitCode: sharederrors.ExitCodeNotFound, errorCode: "variant_not_found", expectedPath: "variants/c/variant.json"},
 	}
 
 	for _, testCase := range testCases {

@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"math"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 )
 
@@ -26,10 +26,10 @@ func (service *phaseService) guardProjectExists() error {
 	exists, err := service.projectRepository.ProjectStateExists()
 	if err != nil {
 		service.logger.Error("checking for an existing project failed", "error", err)
-		return apperrors.NewErrLoadingProject(err)
+		return sharederrors.NewErrLoadingProject(err)
 	}
 	if !exists {
-		return apperrors.NewErrProjectNotFound(service.projectRepository.StorageLocation())
+		return sharederrors.NewErrProjectNotFound(service.projectRepository.StorageLocation())
 	}
 	return nil
 }
@@ -37,7 +37,7 @@ func (service *phaseService) guardProjectExists() error {
 // guardKnownPhase accepts only the eight pipeline phases, spelled exactly.
 func guardKnownPhase(phase models.ProjectPhase) error {
 	if phaseIndexOf(phase) < 0 {
-		return apperrors.NewErrInvalidInput("phase", fmt.Sprintf("unknown phase %q", string(phase)))
+		return sharederrors.NewErrInvalidInput("phase", fmt.Sprintf("unknown phase %q", string(phase)))
 	}
 	return nil
 }
@@ -52,7 +52,7 @@ func guardPreviousPhasePassed(state *models.ProjectState, phase models.ProjectPh
 	previousPhase := models.PipelinePhases()[phaseIndex-1].Phase
 	previousRecord := PhaseRecordOf(state, previousPhase)
 	if previousRecord.Status != models.PhaseStatusPassed {
-		return apperrors.NewErrPhaseOutOfOrder(string(phase), string(previousPhase), string(previousRecord.Status))
+		return sharederrors.NewErrPhaseOutOfOrder(string(phase), string(previousPhase), string(previousRecord.Status))
 	}
 	return nil
 }
@@ -61,7 +61,7 @@ func guardPreviousPhasePassed(state *models.ProjectState, phase models.ProjectPh
 func guardPhaseRunning(state *models.ProjectState, phase models.ProjectPhase) error {
 	record := PhaseRecordOf(state, phase)
 	if record.Status != models.PhaseStatusRunning {
-		return apperrors.NewErrPhaseNotRunning(string(phase), string(record.Status))
+		return sharederrors.NewErrPhaseNotRunning(string(phase), string(record.Status))
 	}
 	return nil
 }
@@ -76,14 +76,14 @@ func guardGateApprovedForCurrentRun(state *models.ProjectState, phase models.Pro
 	}
 	latest, found := LatestGateRecord(state, gate)
 	if !found {
-		return apperrors.NewErrGateNotApproved(string(gate), string(phase), LatestDecisionNone)
+		return sharederrors.NewErrGateNotApproved(string(gate), string(phase), LatestDecisionNone)
 	}
 	if latest.Decision != models.GateDecisionApproved {
-		return apperrors.NewErrGateNotApproved(string(gate), string(phase), latest.Decision)
+		return sharederrors.NewErrGateNotApproved(string(gate), string(phase), latest.Decision)
 	}
 	startedAt := PhaseRecordOf(state, phase).StartedAt
 	if startedAt != nil && latest.DecidedAt.Before(*startedAt) {
-		return apperrors.NewErrGateNotApproved(string(gate), string(phase), latestDecisionApprovedBeforeRun)
+		return sharederrors.NewErrGateNotApproved(string(gate), string(phase), latestDecisionApprovedBeforeRun)
 	}
 	return nil
 }
@@ -91,13 +91,13 @@ func guardGateApprovedForCurrentRun(state *models.ProjectState, phase models.Pro
 // guardValidGateRecord checks the gate name, the decision and who decided, spelled exactly.
 func guardValidGateRecord(gate models.GateRecord) error {
 	if phaseOfGate(gate.Gate) == "" {
-		return apperrors.NewErrInvalidInput("gate", fmt.Sprintf("unknown gate %q", string(gate.Gate)))
+		return sharederrors.NewErrInvalidInput("gate", fmt.Sprintf("unknown gate %q", string(gate.Gate)))
 	}
 	if gate.Decision != models.GateDecisionApproved && gate.Decision != models.GateDecisionRejected {
-		return apperrors.NewErrInvalidInput("decision", gateDecisionReason)
+		return sharederrors.NewErrInvalidInput("decision", gateDecisionReason)
 	}
 	if gate.DecidedBy != models.GateDeciderUser && gate.DecidedBy != models.GateDeciderVerifier {
-		return apperrors.NewErrInvalidInput("decided_by", gateDeciderReason)
+		return sharederrors.NewErrInvalidInput("decided_by", gateDeciderReason)
 	}
 	return nil
 }
@@ -105,7 +105,7 @@ func guardValidGateRecord(gate models.GateRecord) error {
 // guardValidBuildCost accepts a finite amount of 0 or more (negative zero counts as 0).
 func guardValidBuildCost(costUSD float64) error {
 	if math.IsNaN(costUSD) || math.IsInf(costUSD, 0) || costUSD < 0 {
-		return apperrors.NewErrInvalidInput("cost_usd", buildCostReason)
+		return sharederrors.NewErrInvalidInput("cost_usd", buildCostReason)
 	}
 	return nil
 }

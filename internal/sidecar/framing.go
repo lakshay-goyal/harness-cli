@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"io"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
 )
 
 // Sizes used to frame messages as lines.
@@ -22,10 +22,10 @@ func encodeLine(message wireMessage, method string, maxLineBytes int) ([]byte, e
 	// json.Marshal writes compact JSON and escapes a newline inside a string as \n, so the text is one line.
 	encodedMessage, err := json.Marshal(message)
 	if err != nil {
-		return nil, apperrors.NewErrInvalidInput(paramsFieldName, "cannot be encoded as JSON: "+err.Error())
+		return nil, sharederrors.NewErrInvalidInput(paramsFieldName, "cannot be encoded as JSON: "+err.Error())
 	}
 	if len(encodedMessage) > maxLineBytes {
-		return nil, apperrors.NewErrSidecarMessageTooLarge(method, len(encodedMessage), maxLineBytes)
+		return nil, sharederrors.NewErrSidecarMessageTooLarge(method, len(encodedMessage), maxLineBytes)
 	}
 	return append(encodedMessage, '\n'), nil
 }

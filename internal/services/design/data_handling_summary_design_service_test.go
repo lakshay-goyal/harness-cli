@@ -9,7 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/designerrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/services/shared"
 	"harness_cli/internal/storage"
@@ -274,14 +275,14 @@ func TestRunDesignDisclosedPassesOtherQuestionsAndANilPrompterThrough(t *testing
 
 	closedInner := harness.newInner()
 	closedInner.question = dataHandlingPickQuestion("a", "b")
-	closedError := apperrors.NewErrPromptInputClosed("design.pick_variant")
+	closedError := sharederrors.NewErrPromptInputClosed("design.pick_variant")
 	closedInner.outcome = dataHandlingOutcomeOf([]string{"a", "b"}, map[string]*models.WorkflowSpec{"a": dataHandlingTestLocalSpec(), "b": dataHandlingTestDeclaredSpec()})
 	closedPrompter := &dataHandlingFakePrompter{err: closedError}
 	partial, partialError := service(closedInner).RunDesignDisclosed(context.Background(), 2, closedPrompter)
 	if !errors.Is(partialError, closedError) {
 		t.Errorf("expected the prompter error unchanged, got %v", partialError)
 	}
-	requireExitCode(t, partialError, apperrors.ExitCodeCancelled)
+	requireExitCode(t, partialError, sharederrors.ExitCodeCancelled)
 	if len(partial.DataHandling) != 2 || harness.hasFile(t, dataHandlingRecordFile) {
 		t.Errorf("expected partial summaries and no record, got %d summaries", len(partial.DataHandling))
 	}
@@ -297,7 +298,7 @@ func TestRunDesignDisclosedDoesNotAskWhenAnOptionCannotBeDescribed(t *testing.T)
 
 	_, err := harness.newDisclosingService(inner, harness.summaryService).RunDesignDisclosed(context.Background(), 2, prompter)
 
-	var notFoundError *apperrors.ErrVariantNotFound
+	var notFoundError *designerrors.ErrVariantNotFound
 	if !errors.As(err, &notFoundError) {
 		t.Fatalf("expected ErrVariantNotFound, got %v", err)
 	}
@@ -332,11 +333,11 @@ func TestRunDesignDisclosedRefusesAnAnswerWithUndeclaredNodes(t *testing.T) {
 
 	_, err := harness.newDisclosingService(inner, harness.summaryService).RunDesignDisclosed(context.Background(), 3, prompter)
 
-	var undeclaredError *apperrors.ErrDataHandlingUndeclared
+	var undeclaredError *designerrors.ErrDataHandlingUndeclared
 	if !errors.As(err, &undeclaredError) {
 		t.Fatalf("expected ErrDataHandlingUndeclared, got %v", err)
 	}
-	requireExitCode(t, err, apperrors.ExitCodeCheckFailed)
+	requireExitCode(t, err, sharederrors.ExitCodeCheckFailed)
 	if undeclaredError.Letter != "c" || !reflect.DeepEqual(undeclaredError.NodeIDs, []string{"notify"}) {
 		t.Errorf("expected variant c and node notify, got %+v", undeclaredError)
 	}
@@ -436,11 +437,11 @@ func TestPickVariantWithUndeclaredNodesReturnsDataHandlingUndeclaredAndWritesNot
 
 	_, err := harness.newDisclosingService(inner, harness.summaryService).PickVariantDisclosed("c")
 
-	var undeclaredError *apperrors.ErrDataHandlingUndeclared
+	var undeclaredError *designerrors.ErrDataHandlingUndeclared
 	if !errors.As(err, &undeclaredError) {
 		t.Fatalf("expected ErrDataHandlingUndeclared, got %v", err)
 	}
-	requireExitCode(t, err, apperrors.ExitCodeCheckFailed)
+	requireExitCode(t, err, sharederrors.ExitCodeCheckFailed)
 	if len(inner.pickedLetters) != 0 || harness.hasFile(t, dataHandlingRecordFile) {
 		t.Errorf("expected no pick and no file")
 	}
@@ -512,7 +513,7 @@ func TestPickVariantWhenTheInnerPickFailsRestoresThePreviousRecordAndReturnsTheI
 			t.Errorf("expected a warning in the log, got %q", harness.logBuffer.String())
 		}
 		_, findError := harness.summaryService.FindRecorded()
-		var staleError *apperrors.ErrDataHandlingStale
+		var staleError *designerrors.ErrDataHandlingStale
 		if !errors.As(findError, &staleError) {
 			t.Errorf("expected the left-over record to be stale, got %v", findError)
 		}
@@ -525,11 +526,11 @@ func TestPickVariantWhenTheInnerPickFailsRestoresThePreviousRecordAndReturnsTheI
 
 		_, err := harness.newDisclosingService(inner, summaryService).PickVariantDisclosed("b")
 
-		var loadingError *apperrors.ErrLoadingDataHandling
+		var loadingError *designerrors.ErrLoadingDataHandling
 		if !errors.As(err, &loadingError) {
 			t.Fatalf("expected ErrLoadingDataHandling, got %v", err)
 		}
-		requireExitCode(t, err, apperrors.ExitCodeInternalError)
+		requireExitCode(t, err, sharederrors.ExitCodeInternalError)
 		if len(inner.pickedLetters) != 0 || harness.hasFile(t, dataHandlingRecordFile) {
 			t.Errorf("expected no pick and no file")
 		}
@@ -589,11 +590,11 @@ func TestPickVariantWhenTheRecordCannotBeSavedReturnsSavingErrorAndSkipsThePick(
 
 	_, err := harness.newDisclosingService(inner, summaryService).PickVariantDisclosed("b")
 
-	var savingError *apperrors.ErrSavingDataHandling
+	var savingError *designerrors.ErrSavingDataHandling
 	if !errors.As(err, &savingError) {
 		t.Fatalf("expected ErrSavingDataHandling, got %v", err)
 	}
-	requireExitCode(t, err, apperrors.ExitCodeInternalError)
+	requireExitCode(t, err, sharederrors.ExitCodeInternalError)
 	if len(inner.pickedLetters) != 0 {
 		t.Errorf("expected the inner pick to be skipped")
 	}
@@ -604,7 +605,7 @@ func TestPickVariantWithABadLetterIsLeftToTheInnerService(t *testing.T) {
 	for _, letter := range []string{"z", "A", "", " b", "é"} {
 		harness := newDataHandlingHarness(t)
 		inner := harness.newInner()
-		inner.pickError = apperrors.NewErrInvalidInput("variant", "must be a, b or c")
+		inner.pickError = sharederrors.NewErrInvalidInput("variant", "must be a, b or c")
 
 		_, err := harness.newDisclosingService(inner, harness.summaryService).PickVariantDisclosed(letter)
 
@@ -675,7 +676,7 @@ func TestDisclosingServiceRoutesRunDesignAndPickVariantThroughTheDisclosure(t *t
 
 		err := service.PickVariant("c")
 
-		var undeclaredError *apperrors.ErrDataHandlingUndeclared
+		var undeclaredError *designerrors.ErrDataHandlingUndeclared
 		if !errors.As(err, &undeclaredError) {
 			t.Fatalf("expected ErrDataHandlingUndeclared, got %v", err)
 		}
@@ -724,7 +725,7 @@ func TestDisclosingServiceRoutesRunDesignAndPickVariantThroughTheDisclosure(t *t
 		_, wantError := harness.summaryService.FindRecorded()
 		_, gotError := service.FindRecordedDataHandling()
 
-		var notRecordedError *apperrors.ErrDataHandlingNotRecorded
+		var notRecordedError *designerrors.ErrDataHandlingNotRecorded
 		if !errors.As(gotError, &notRecordedError) || gotError.Error() != wantError.Error() {
 			t.Errorf("expected %v, got %v", wantError, gotError)
 		}
@@ -742,11 +743,11 @@ func TestPickVariantWhenTheVariantSpecChangedWritesNothingAndSkipsThePick(t *tes
 
 	_, err := harness.newDisclosingService(inner, harness.summaryService).PickVariantDisclosed("b")
 
-	var changedError *apperrors.ErrVariantChanged
+	var changedError *designerrors.ErrVariantChanged
 	if !errors.As(err, &changedError) {
 		t.Fatalf("expected ErrVariantChanged, got %v", err)
 	}
-	requireExitCode(t, err, apperrors.ExitCodeConflict)
+	requireExitCode(t, err, sharederrors.ExitCodeConflict)
 	if len(inner.pickedLetters) != 0 || harness.hasFile(t, dataHandlingRecordFile) {
 		t.Errorf("expected no inner pick and no record file")
 	}

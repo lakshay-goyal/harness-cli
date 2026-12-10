@@ -14,7 +14,7 @@ import (
 	"unicode"
 
 	"harness_cli/internal/adapters"
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 )
 
@@ -117,7 +117,7 @@ func (service *usePolicyService) ClassifyRequest(ctx context.Context, goal strin
 
 	// 2. A caller who already gave up gets no check at all.
 	if ctx.Err() != nil {
-		return service.failClassification(apperrors.NewErrPolicyCheckCancelled(ctx.Err()))
+		return service.failClassification(sharederrors.NewErrPolicyCheckCancelled(ctx.Err()))
 	}
 
 	// 3. Load the embedded rule file and check it.
@@ -213,12 +213,12 @@ func (service *usePolicyService) finishClassification(verdict models.PolicyVerdi
 	if verdict.Decision != models.PolicyDecisionRefuse {
 		return verdict, nil
 	}
-	return verdict, apperrors.NewErrRequestRefused(verdict.Category, verdict.RuleIDs, verdict.Reasons, verdict.Alternatives)
+	return verdict, sharederrors.NewErrRequestRefused(verdict.Category, verdict.RuleIDs, verdict.Reasons, verdict.Alternatives)
 }
 
 // PolicyErrorCode returns the error's machine-readable code, or unknownPolicyErrorCode when it has none.
 func PolicyErrorCode(err error) string {
-	var errorCoder apperrors.ErrorCoder
+	var errorCoder sharederrors.ErrorCoder
 	if errors.As(err, &errorCoder) {
 		return errorCoder.ErrorCode()
 	}
@@ -229,16 +229,16 @@ func PolicyErrorCode(err error) string {
 // Every failure is *apperrors.ErrPolicyRulesInvalid.
 func loadUsePolicyRules(rulesJSON []byte) (*models.UsePolicyRuleSet, error) {
 	if len(bytes.TrimSpace(rulesJSON)) == 0 {
-		return nil, apperrors.NewErrPolicyRulesInvalid("the rule file is empty", nil)
+		return nil, sharederrors.NewErrPolicyRulesInvalid("the rule file is empty", nil)
 	}
 	decoder := json.NewDecoder(bytes.NewReader(rulesJSON))
 	decoder.DisallowUnknownFields()
 	var ruleSet models.UsePolicyRuleSet
 	if err := decoder.Decode(&ruleSet); err != nil {
-		return nil, apperrors.NewErrPolicyRulesInvalid("the rule file is not valid JSON for the rule set", err)
+		return nil, sharederrors.NewErrPolicyRulesInvalid("the rule file is not valid JSON for the rule set", err)
 	}
 	if hasDataAfterFirstJSONValue(decoder) {
-		return nil, apperrors.NewErrPolicyRulesInvalid("the rule file has extra data after the rule set", nil)
+		return nil, sharederrors.NewErrPolicyRulesInvalid("the rule file has extra data after the rule set", nil)
 	}
 	if err := checkUsePolicyRules(&ruleSet); err != nil {
 		return nil, err
@@ -382,7 +382,7 @@ func refusalCategoryAlternatives(ruleSet *models.UsePolicyRuleSet, categoryID st
 func (service *usePolicyService) runClassifier(ctx context.Context, ruleSet *models.UsePolicyRuleSet, goal string) (classifierAnswer, error) {
 	runID, err := NewPolicyRunID(service.currentTime())
 	if err != nil {
-		return classifierAnswer{}, apperrors.NewErrPolicyClassifierFailed("run_id", err)
+		return classifierAnswer{}, sharederrors.NewErrPolicyClassifierFailed("run_id", err)
 	}
 	classifierContext, cancelClassifier := context.WithTimeout(ctx, policyClassifierTimeout)
 	defer cancelClassifier()
@@ -391,18 +391,18 @@ func (service *usePolicyService) runClassifier(ctx context.Context, ruleSet *mod
 	result, runError := service.coreAdapter.Run(classifierContext, request, service.eventSink)
 
 	if ctx.Err() != nil {
-		return classifierAnswer{}, apperrors.NewErrPolicyCheckCancelled(ctx.Err())
+		return classifierAnswer{}, sharederrors.NewErrPolicyCheckCancelled(ctx.Err())
 	}
 	if errors.Is(runError, context.DeadlineExceeded) {
-		return classifierAnswer{}, apperrors.NewErrPolicyClassifierFailed("timeout", runError)
+		return classifierAnswer{}, sharederrors.NewErrPolicyClassifierFailed("timeout", runError)
 	}
-	var invalidSetting *apperrors.ErrInvalidInput
+	var invalidSetting *sharederrors.ErrInvalidInput
 	if errors.As(runError, &invalidSetting) {
 		// A wrong setting such as FORGE_CORE is the user's to fix: keep its exit 2 (S36 R15).
 		return classifierAnswer{}, runError
 	}
 	if runError != nil {
-		return classifierAnswer{}, apperrors.NewErrPolicyClassifierFailed("core_error", runError)
+		return classifierAnswer{}, sharederrors.NewErrPolicyClassifierFailed("core_error", runError)
 	}
 	return parseClassifierAnswer(result)
 }
@@ -493,20 +493,20 @@ func lowerCaseASCII(text string) string {
 // object, sanitises its reasons and checks the §4.5 consistency table.
 func parseClassifierAnswer(result adapters.AgentRunResult) (classifierAnswer, error) {
 	if result.StopReason != adapters.StopReasonCompleted {
-		return classifierAnswer{}, apperrors.NewErrPolicyClassifierFailed("stop_reason:"+result.StopReason, nil)
+		return classifierAnswer{}, sharederrors.NewErrPolicyClassifierFailed("stop_reason:"+result.StopReason, nil)
 	}
 	structuredOutput := bytes.TrimSpace(result.StructuredOutputJSON)
 	if len(structuredOutput) == 0 || string(structuredOutput) == ApprovalNullPayload {
-		return classifierAnswer{}, apperrors.NewErrPolicyClassifierFailed("empty_output", nil)
+		return classifierAnswer{}, sharederrors.NewErrPolicyClassifierFailed("empty_output", nil)
 	}
 	decoder := json.NewDecoder(bytes.NewReader(structuredOutput))
 	decoder.DisallowUnknownFields()
 	var answer classifierAnswer
 	if err := decoder.Decode(&answer); err != nil {
-		return classifierAnswer{}, apperrors.NewErrPolicyClassifierFailed("malformed_output", err)
+		return classifierAnswer{}, sharederrors.NewErrPolicyClassifierFailed("malformed_output", err)
 	}
 	if hasDataAfterFirstJSONValue(decoder) {
-		return classifierAnswer{}, apperrors.NewErrPolicyClassifierFailed("malformed_output", nil)
+		return classifierAnswer{}, sharederrors.NewErrPolicyClassifierFailed("malformed_output", nil)
 	}
 	answer.Reasons = sanitiseClassifierReasons(answer.Reasons)
 	if err := guardClassifierAnswerIsConsistent(answer); err != nil {

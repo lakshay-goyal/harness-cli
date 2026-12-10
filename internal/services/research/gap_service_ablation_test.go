@@ -7,7 +7,9 @@ import (
 	"strings"
 	"testing"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/bencherrors"
+	"harness_cli/internal/apperrors/researcherrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/repositories"
 	"harness_cli/internal/testutil"
@@ -170,11 +172,11 @@ func TestAblatedGapServiceWritesEmptyResearchWithoutAgent(t *testing.T) {
 
 			_, err := harness.ablated.LoadOrAnalyzeGaps(context.Background(), false)
 
-			var savingError *apperrors.ErrSavingResearch
+			var savingError *researcherrors.ErrSavingResearch
 			if !errors.As(err, &savingError) || savingError.FileName != failingFile {
 				t.Fatalf("expected ErrSavingResearch for %s, got %v", failingFile, err)
 			}
-			requireExitCode(t, err, apperrors.ExitCodeInternalError)
+			requireExitCode(t, err, sharederrors.ExitCodeInternalError)
 			if !reflect.DeepEqual(harness.store.researchWritePaths(), expectedOrder[:index]) {
 				t.Errorf("expected only %v written, got %v", expectedOrder[:index], harness.store.researchWritePaths())
 			}
@@ -234,11 +236,11 @@ func TestAblatedGapServiceWithCorruptGapsFileReturnsALoadingError(t *testing.T) 
 			decideError := harness.ablated.DecideGaps(newScriptedGapPrompter(map[string]string{}))
 
 			for _, err := range []error{loadError, decideError} {
-				var notFoundError *apperrors.ErrResearchArtifactNotFound
+				var notFoundError *researcherrors.ErrResearchArtifactNotFound
 				if err == nil || errors.As(err, &notFoundError) {
 					t.Fatalf("expected a load failure, got %v", err)
 				}
-				requireExitCode(t, err, apperrors.ExitCodeInternalError)
+				requireExitCode(t, err, sharederrors.ExitCodeInternalError)
 				if !strings.Contains(err.Error(), repositories.ResearchGapsFile) {
 					t.Errorf("expected the error to name %s, got %q", repositories.ResearchGapsFile, err.Error())
 				}
@@ -338,11 +340,11 @@ func TestAblatedDecideGapsRefusesWhenItCannotDecide(t *testing.T) {
 				t.Helper()
 				harness.startResearch(t)
 			},
-			expectedExitCode: apperrors.ExitCodeNotFound,
+			expectedExitCode: sharederrors.ExitCodeNotFound,
 			checkError: func(t *testing.T, err error) {
 				t.Helper()
 
-				var notFoundError *apperrors.ErrResearchArtifactNotFound
+				var notFoundError *researcherrors.ErrResearchArtifactNotFound
 				if !errors.As(err, &notFoundError) {
 					t.Errorf("expected ErrResearchArtifactNotFound, got %v", err)
 				}
@@ -358,11 +360,11 @@ func TestAblatedDecideGapsRefusesWhenItCannotDecide(t *testing.T) {
 				requireNoError(t, err, "writing the empty research")
 				requireNoError(t, harness.ablated.DecideGaps(newScriptedGapPrompter(map[string]string{})), "deciding once")
 			},
-			expectedExitCode: apperrors.ExitCodeConflict,
+			expectedExitCode: sharederrors.ExitCodeConflict,
 			checkError: func(t *testing.T, err error) {
 				t.Helper()
 
-				var alreadyDecidedError *apperrors.ErrGapsAlreadyDecided
+				var alreadyDecidedError *researcherrors.ErrGapsAlreadyDecided
 				if !errors.As(err, &alreadyDecidedError) {
 					t.Errorf("expected ErrGapsAlreadyDecided, got %v", err)
 				}
@@ -376,11 +378,11 @@ func TestAblatedDecideGapsRefusesWhenItCannotDecide(t *testing.T) {
 				harness.seedSavedAnalysis(t, []models.Gap{gapTestPendingGap("G1", models.GapSeverityMust), gapTestPendingGap("G2", models.GapSeverityShould)})
 				harness.startResearch(t)
 			},
-			expectedExitCode: apperrors.ExitCodeConflict,
+			expectedExitCode: sharederrors.ExitCodeConflict,
 			checkError: func(t *testing.T, err error) {
 				t.Helper()
 
-				var hasGapsError *apperrors.ErrAblatedResearchHasGaps
+				var hasGapsError *bencherrors.ErrAblatedResearchHasGaps
 				if !errors.As(err, &hasGapsError) || hasGapsError.GapCount != 2 {
 					t.Errorf("expected ErrAblatedResearchHasGaps with 2 gaps, got %v", err)
 				}
@@ -427,8 +429,8 @@ func TestAblatedDecideGapsInTheWrongPhaseRecordsNoGate(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected the phase service to refuse")
 	}
-	if apperrors.ExitCodeFor(err) == apperrors.ExitCodeSuccess || apperrors.ExitCodeFor(err) == apperrors.ExitCodeInternalError {
-		t.Errorf("expected the phase service's typed error, got exit %d (%v)", apperrors.ExitCodeFor(err), err)
+	if sharederrors.ExitCodeFor(err) == sharederrors.ExitCodeSuccess || sharederrors.ExitCodeFor(err) == sharederrors.ExitCodeInternalError {
+		t.Errorf("expected the phase service's typed error, got exit %d (%v)", sharederrors.ExitCodeFor(err), err)
 	}
 	if len(harness.gapGateRecords(t)) != 0 {
 		t.Errorf("expected no gate, got %+v", harness.gapGateRecords(t))
@@ -489,11 +491,11 @@ func TestAblatedLoadSavedGapsReturnsTheSavedListOrNotFound(t *testing.T) {
 
 		gapList, err := harness.ablated.LoadSavedGaps()
 
-		var notFoundError *apperrors.ErrResearchArtifactNotFound
+		var notFoundError *researcherrors.ErrResearchArtifactNotFound
 		if gapList != nil || !errors.As(err, &notFoundError) || notFoundError.FileName != repositories.ResearchGapsFile {
 			t.Fatalf("expected ErrResearchArtifactNotFound for gaps.json and no list, got %+v %v", gapList, err)
 		}
-		requireExitCode(t, err, apperrors.ExitCodeNotFound)
+		requireExitCode(t, err, sharederrors.ExitCodeNotFound)
 	})
 }
 
@@ -519,11 +521,11 @@ func TestAblatedGapServiceReturnsTypedErrorsOnEveryFailure(t *testing.T) {
 				_, err := harness.ablated.AnalyzeGaps(context.Background())
 				return err
 			},
-			expectedExitCode: apperrors.ExitCodeInternalError,
+			expectedExitCode: sharederrors.ExitCodeInternalError,
 			checkError: func(t *testing.T, err error) {
 				t.Helper()
 
-				var savingError *apperrors.ErrSavingResearch
+				var savingError *researcherrors.ErrSavingResearch
 				if !errors.As(err, &savingError) || savingError.FileName != repositories.ResearchGapsFile {
 					t.Errorf("expected ErrSavingResearch for gaps.json, got %v", err)
 				}
@@ -542,7 +544,7 @@ func TestAblatedGapServiceReturnsTypedErrorsOnEveryFailure(t *testing.T) {
 			act: func(harness *ablationGapHarness) error {
 				return harness.ablated.DecideGaps(newScriptedGapPrompter(map[string]string{}))
 			},
-			expectedExitCode: apperrors.ExitCodeFor(testutil.ErrDiskFull),
+			expectedExitCode: sharederrors.ExitCodeFor(testutil.ErrDiskFull),
 			checkError: func(t *testing.T, err error) {
 				t.Helper()
 
@@ -562,11 +564,11 @@ func TestAblatedGapServiceReturnsTypedErrorsOnEveryFailure(t *testing.T) {
 				_, err := harness.ablated.LoadOrAnalyzeGaps(context.Background(), false)
 				return err
 			},
-			expectedExitCode: apperrors.ExitCodeNotFound,
+			expectedExitCode: sharederrors.ExitCodeNotFound,
 			checkError: func(t *testing.T, err error) {
 				t.Helper()
 
-				var notFoundError *apperrors.ErrResearchArtifactNotFound
+				var notFoundError *researcherrors.ErrResearchArtifactNotFound
 				if !errors.As(err, &notFoundError) || notFoundError.FileName != repositories.ResearchReferenceFile {
 					t.Errorf("expected ErrResearchArtifactNotFound for reference.json, got %v", err)
 				}
@@ -584,11 +586,11 @@ func TestAblatedGapServiceReturnsTypedErrorsOnEveryFailure(t *testing.T) {
 				_, err := harness.ablated.LoadOrAnalyzeGaps(context.Background(), false)
 				return err
 			},
-			expectedExitCode: apperrors.ExitCodeInternalError,
+			expectedExitCode: sharederrors.ExitCodeInternalError,
 			checkError: func(t *testing.T, err error) {
 				t.Helper()
 
-				var loadingError *apperrors.ErrLoadingResearch
+				var loadingError *researcherrors.ErrLoadingResearch
 				if !errors.As(err, &loadingError) || loadingError.FileName != repositories.ResearchClaimsFile {
 					t.Errorf("expected ErrLoadingResearch for claims.jsonl, got %v", err)
 				}
@@ -606,7 +608,7 @@ func TestAblatedGapServiceReturnsTypedErrorsOnEveryFailure(t *testing.T) {
 				_, err := harness.ablated.LoadOrAnalyzeGaps(context.Background(), false)
 				return err
 			},
-			expectedExitCode: apperrors.ExitCodeFor(testutil.ErrDiskFull),
+			expectedExitCode: sharederrors.ExitCodeFor(testutil.ErrDiskFull),
 			checkError: func(t *testing.T, err error) {
 				t.Helper()
 

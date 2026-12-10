@@ -8,7 +8,7 @@ import (
 	"sort"
 	"strings"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/monitorerrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/storage"
 )
@@ -105,7 +105,7 @@ func (repository *updateWorkspaceRepository) FindCurrentUpdate() (*models.Update
 	}
 	var record models.UpdateRecord
 	if err := json.Unmarshal(data, &record); err != nil {
-		return nil, apperrors.NewErrUpdateRecordCorrupt(currentUpdatePath, err.Error())
+		return nil, monitorerrors.NewErrUpdateRecordCorrupt(currentUpdatePath, err.Error())
 	}
 	return &record, nil
 }
@@ -117,13 +117,13 @@ func checkUpdateRecordVersion(data []byte) error {
 		SchemaVersion *int `json:"schema_version"`
 	}
 	if err := json.Unmarshal(data, &versionOnly); err != nil {
-		return apperrors.NewErrUpdateRecordCorrupt(currentUpdatePath, err.Error())
+		return monitorerrors.NewErrUpdateRecordCorrupt(currentUpdatePath, err.Error())
 	}
 	if versionOnly.SchemaVersion == nil || *versionOnly.SchemaVersion < 1 {
-		return apperrors.NewErrUpdateRecordCorrupt(currentUpdatePath, updateRecordSchemaReason)
+		return monitorerrors.NewErrUpdateRecordCorrupt(currentUpdatePath, updateRecordSchemaReason)
 	}
 	if *versionOnly.SchemaVersion > models.CurrentUpdateRecordSchemaVersion {
-		return apperrors.NewErrUnsupportedUpdateRecordVersion(currentUpdatePath, *versionOnly.SchemaVersion)
+		return monitorerrors.NewErrUnsupportedUpdateRecordVersion(currentUpdatePath, *versionOnly.SchemaVersion)
 	}
 	return nil
 }
@@ -174,7 +174,7 @@ func (repository *updateWorkspaceRepository) copyLiveFiles(workspace models.Upda
 			return forgeCopy.written, err
 		}
 		if !found {
-			return forgeCopy.written, apperrors.NewErrUpdateSourceMissing(requiredPath)
+			return forgeCopy.written, monitorerrors.NewErrUpdateSourceMissing(requiredPath)
 		}
 	}
 	if err := forgeCopy.copyOptionalFiles(updateOptionalForgeFiles); err != nil {
@@ -401,7 +401,7 @@ func (repository *updateWorkspaceRepository) DeleteWorkspace(workspace models.Up
 func checkInsideUpdateWorkspaces(workspacePaths []string) error {
 	for _, workspacePath := range workspacePaths {
 		if path.Clean(workspacePath) != workspacePath || !strings.HasPrefix(workspacePath, updateCurrentDirectoryPrefix) {
-			return apperrors.NewErrUpdateRecordCorrupt(currentUpdatePath, "workspace path "+workspacePath+" is outside updates/current/")
+			return monitorerrors.NewErrUpdateRecordCorrupt(currentUpdatePath, "workspace path "+workspacePath+" is outside updates/current/")
 		}
 	}
 	return nil
@@ -469,7 +469,7 @@ func addUpdateNodeIDs(nodeIDs []string, addedNodeIDs []string) []string {
 func (repository *updateWorkspaceRepository) RestoreVersionFiles(workspace models.UpdateWorkspace, files []models.VersionSourceFile) (models.UpdateWorkspace, error) {
 	for _, file := range files {
 		if !isRestorableVersionPath(file.Path) {
-			return workspace, apperrors.NewErrUpdateVersionFileUnsafe(file.Path)
+			return workspace, monitorerrors.NewErrUpdateVersionFileUnsafe(file.Path)
 		}
 	}
 	keptPaths := map[string]bool{}

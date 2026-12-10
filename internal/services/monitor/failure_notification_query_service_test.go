@@ -8,7 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/monitorerrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/repositories"
 	"harness_cli/internal/storage"
@@ -201,12 +202,12 @@ func TestTakeUnseenNotificationsReturnsNewLinesOnceAndMarksThemSeen(t *testing.T
 
 		notices, err := world.service.TakeUnseenNotifications(context.Background())
 
-		var savingError *apperrors.ErrSavingNotificationSeen
+		var savingError *monitorerrors.ErrSavingNotificationSeen
 		if !errors.As(err, &savingError) || !errors.Is(err, testutil.ErrDiskFull) {
 			t.Fatalf("expected ErrSavingNotificationSeen wrapping the disk error, got %v", err)
 		}
-		if apperrors.ExitCodeFor(err) != apperrors.ExitCodeInternalError || savingError.ErrorCode() != "notification_seen_save_failed" {
-			t.Errorf("expected exit 1 and its code, got %d and %q", apperrors.ExitCodeFor(err), savingError.ErrorCode())
+		if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeInternalError || savingError.ErrorCode() != "notification_seen_save_failed" {
+			t.Errorf("expected exit 1 and its code, got %d and %q", sharederrors.ExitCodeFor(err), savingError.ErrorCode())
 		}
 		if !strings.HasPrefix(err.Error(), "could not write notifications_seen.json: ") {
 			t.Errorf("unexpected message %q", err.Error())
@@ -228,7 +229,7 @@ func TestTakeUnseenNotificationsReturnsNewLinesOnceAndMarksThemSeen(t *testing.T
 
 		notices, err := world.service.TakeUnseenNotifications(context.Background())
 
-		var corruptError *apperrors.ErrNotificationLogCorrupt
+		var corruptError *monitorerrors.ErrNotificationLogCorrupt
 		if !errors.As(err, &corruptError) || corruptError.Line != 2 {
 			t.Fatalf("expected ErrNotificationLogCorrupt for line 2, got %v", err)
 		}
@@ -244,7 +245,7 @@ func TestTakeUnseenNotificationsReturnsNewLinesOnceAndMarksThemSeen(t *testing.T
 
 		_, err := world.service.TakeUnseenNotifications(context.Background())
 
-		var loadError *apperrors.ErrLoadingFailureNotificationInput
+		var loadError *monitorerrors.ErrLoadingFailureNotificationInput
 		if !errors.As(err, &loadError) || len(world.failingStore.writeCalls) != 0 {
 			t.Errorf("expected ErrLoadingFailureNotificationInput and no write, got %v", err)
 		}

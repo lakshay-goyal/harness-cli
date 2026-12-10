@@ -8,7 +8,8 @@ import (
 	"testing"
 	"testing/fstest"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/builderrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/assets"
 )
 
@@ -153,15 +154,15 @@ func TestTemplateRendererUsesPercentDelimitersAndFailsOnMissingKeys(t *testing.T
 func templateRendererExpectRenderingError(t *testing.T, err error, templatePath string) {
 	t.Helper()
 
-	var renderingError *apperrors.ErrRenderingTemplate
+	var renderingError *builderrors.ErrRenderingTemplate
 	if !errors.As(err, &renderingError) {
 		t.Fatalf("expected ErrRenderingTemplate, got %v", err)
 	}
 	if renderingError.TemplatePath != templatePath {
 		t.Errorf("expected template path %q, got %q", templatePath, renderingError.TemplatePath)
 	}
-	if apperrors.ExitCodeFor(err) != apperrors.ExitCodeInternalError {
-		t.Errorf("expected exit code %d, got %d", apperrors.ExitCodeInternalError, apperrors.ExitCodeFor(err))
+	if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeInternalError {
+		t.Errorf("expected exit code %d, got %d", sharederrors.ExitCodeInternalError, sharederrors.ExitCodeFor(err))
 	}
 }
 
@@ -205,7 +206,7 @@ func (templateRendererBrokenFS) Open(name string) (fs.File, error) {
 func TestNewTypeScriptTargetTurnsWalkErrorsIntoRenderingErrors(t *testing.T) {
 	_, err := NewTypeScriptTarget(templateRendererBrokenFS{}, fstest.MapFS{}, typeScriptTargetFixedHash)
 
-	var renderingError *apperrors.ErrRenderingTemplate
+	var renderingError *builderrors.ErrRenderingTemplate
 	if !errors.As(err, &renderingError) {
 		t.Fatalf("expected ErrRenderingTemplate, got %v", err)
 	}

@@ -14,7 +14,8 @@ import (
 	"time"
 
 	"harness_cli/internal/adapters"
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/researcherrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/assets"
 	"harness_cli/internal/models"
 	"harness_cli/internal/repositories"
@@ -271,11 +272,11 @@ func (service *researchFacetService) guardAndAppendStagedClaims(ctx context.Cont
 func (service *researchFacetService) ResetFacets() error {
 	// 1. Delete facets.json and every staged output.
 	if err := service.facetProgressRepository.DeleteFacetProgress(); err != nil {
-		return service.logResearchFailure(apperrors.NewErrSavingFacetProgress(facetResetFileNames, err))
+		return service.logResearchFailure(researcherrors.NewErrSavingFacetProgress(facetResetFileNames, err))
 	}
 	// 2. Replace claims.jsonl with an empty file.
 	if err := service.researchRepository.ReplaceClaims([]models.Claim{}); err != nil {
-		return service.logResearchFailure(apperrors.NewErrSavingResearch(repositories.ResearchClaimsFile, err))
+		return service.logResearchFailure(researcherrors.NewErrSavingResearch(repositories.ResearchClaimsFile, err))
 	}
 	service.logger.Info("research facets reset")
 	return nil
@@ -284,7 +285,7 @@ func (service *researchFacetService) ResetFacets() error {
 // logResearchFailure logs a failed research step with its error code and returns the error unchanged.
 func (service *researchFacetService) logResearchFailure(err error) error {
 	errorCode := unknownResearchErrorCode
-	var errorCoder apperrors.ErrorCoder
+	var errorCoder sharederrors.ErrorCoder
 	if errors.As(err, &errorCoder) {
 		errorCode = errorCoder.ErrorCode()
 	}
@@ -332,7 +333,7 @@ func (service *researchFacetService) loadPlannedClaims(record models.FacetRecord
 		return nil, err
 	}
 	if len(output.Claims) != len(record.PlannedClaimIDs) {
-		return nil, apperrors.NewErrFacetProgressCorrupt(facetOutputFileName(record.Facet),
+		return nil, researcherrors.NewErrFacetProgressCorrupt(facetOutputFileName(record.Facet),
 			fmt.Sprintf("has %d claims, but facets.json planned %d ids", len(output.Claims), len(record.PlannedClaimIDs)), nil)
 	}
 	plannedClaims := []models.Claim{}
@@ -351,7 +352,7 @@ func (service *researchFacetService) loadStagedOutput(record models.FacetRecord)
 		return nil, wrapFacetLoadError(outputFileName, err)
 	}
 	if output.Facet != record.Facet || output.RunID != record.RunID {
-		return nil, apperrors.NewErrFacetProgressCorrupt(outputFileName, "it does not belong to the run recorded in facets.json", nil)
+		return nil, researcherrors.NewErrFacetProgressCorrupt(outputFileName, "it does not belong to the run recorded in facets.json", nil)
 	}
 	return output, nil
 }
@@ -428,7 +429,7 @@ func (service *researchFacetService) planFacetRuns(progress *models.FacetProgres
 	intent *models.IntentContract, now time.Time) ([]*facetRun, error) {
 	intentDataBlock, err := buildIntentDataBlock(intent)
 	if err != nil {
-		return nil, apperrors.NewErrResearchInternal("intent_data", err)
+		return nil, researcherrors.NewErrResearchInternal("intent_data", err)
 	}
 	today := now.Format(ResearchDateLayout)
 	runs := []*facetRun{}
@@ -439,7 +440,7 @@ func (service *researchFacetService) planFacetRuns(progress *models.FacetProgres
 		}
 		runID, err := newResearchRunID(now)
 		if err != nil {
-			return nil, apperrors.NewErrResearchInternal("run_id", err)
+			return nil, researcherrors.NewErrResearchInternal("run_id", err)
 		}
 		markFacetRunning(record, runID, now)
 		prompt := buildFacetPrompt(record.Facet, intentDataBlock, today)
@@ -909,7 +910,7 @@ func facetOutputFileName(facet string) string {
 // saveFacetProgress saves facets.json, turning a storage failure into ErrSavingFacetProgress.
 func (service *researchFacetService) saveFacetProgress(progress *models.FacetProgress) error {
 	if err := service.facetProgressRepository.SaveFacetProgress(progress); err != nil {
-		return apperrors.NewErrSavingFacetProgress(repositories.FacetProgressFile, err)
+		return researcherrors.NewErrSavingFacetProgress(repositories.FacetProgressFile, err)
 	}
 	return nil
 }
@@ -921,18 +922,18 @@ func (service *researchFacetService) findAllClaims() ([]models.Claim, error) {
 	if err == nil {
 		return claims, nil
 	}
-	var corruptError *apperrors.ErrResearchFileCorrupt
-	var versionError *apperrors.ErrUnsupportedResearchVersion
+	var corruptError *researcherrors.ErrResearchFileCorrupt
+	var versionError *researcherrors.ErrUnsupportedResearchVersion
 	if errors.As(err, &corruptError) || errors.As(err, &versionError) {
 		return nil, err
 	}
-	return nil, apperrors.NewErrLoadingResearch(repositories.ResearchClaimsFile, err)
+	return nil, researcherrors.NewErrLoadingResearch(repositories.ResearchClaimsFile, err)
 }
 
 // appendClaims appends claims to claims.jsonl with one call, turning a failure into ErrSavingResearch.
 func (service *researchFacetService) appendClaims(claims []models.Claim) error {
 	if err := service.researchRepository.AppendClaims(claims); err != nil {
-		return apperrors.NewErrSavingResearch(repositories.ResearchClaimsFile, err)
+		return researcherrors.NewErrSavingResearch(repositories.ResearchClaimsFile, err)
 	}
 	return nil
 }

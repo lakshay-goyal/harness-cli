@@ -14,11 +14,14 @@ import (
 	"time"
 	_ "time/tzdata" // Europe/Berlin must load even on machines without a zoneinfo folder
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/monitorerrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
 )
+
+// Europe/Berlin must load even on machines without a zoneinfo folder
 
 // reportCanonicalPath is where the repository saves the canonical report (CreatedAt = FixedTime).
 const reportCanonicalPath = "reports/verify-2026-11-28T09-00.json"
@@ -483,15 +486,15 @@ func TestLoadingAReportWithUnsupportedSchemaVersionFails(t *testing.T) {
 // reportExpectUnsupportedVersion checks the typed version error, its fields and its exit code.
 func reportExpectUnsupportedVersion(t *testing.T, err error, expectedPath string, expectedFound int) {
 	t.Helper()
-	var unsupportedError *apperrors.ErrUnsupportedReportVersion
+	var unsupportedError *monitorerrors.ErrUnsupportedReportVersion
 	if !errors.As(err, &unsupportedError) {
 		t.Fatalf("expected ErrUnsupportedReportVersion, got %T %v", err, err)
 	}
 	if unsupportedError.Path != expectedPath || unsupportedError.Found != expectedFound || unsupportedError.Supported != models.CurrentVerifyReportSchemaVersion {
 		t.Errorf("expected path %q, found %d, supported %d, got %+v", expectedPath, expectedFound, models.CurrentVerifyReportSchemaVersion, unsupportedError)
 	}
-	if apperrors.ExitCodeFor(err) != apperrors.ExitCodeInternalError {
-		t.Errorf("expected exit 1, got %d", apperrors.ExitCodeFor(err))
+	if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeInternalError {
+		t.Errorf("expected exit 1, got %d", sharederrors.ExitCodeFor(err))
 	}
 }
 
@@ -505,22 +508,22 @@ func TestReportErrorsReportTheirExitAndErrorCodes(t *testing.T) {
 		expectedText  string
 		expectedCause error
 	}{
-		{"not found", apperrors.NewErrReportNotFound(".forge/reports"), 3, "report_not_found",
+		{"not found", monitorerrors.NewErrReportNotFound(".forge/reports"), 3, "report_not_found",
 			"no verification report found in .forge/reports (run forge verify first)", nil},
-		{"saving", apperrors.NewErrSavingReport(testutil.ErrDiskFull), 1, "report_save_failed",
+		{"saving", monitorerrors.NewErrSavingReport(testutil.ErrDiskFull), 1, "report_save_failed",
 			"could not save the verification report: disk full", testutil.ErrDiskFull},
-		{"loading", apperrors.NewErrLoadingReport(reportCanonicalPath, testutil.ErrDiskFull), 1, "report_load_failed",
+		{"loading", monitorerrors.NewErrLoadingReport(reportCanonicalPath, testutil.ErrDiskFull), 1, "report_load_failed",
 			"could not load the verification report reports/verify-2026-11-28T09-00.json: disk full", testutil.ErrDiskFull},
-		{"unsupported version", apperrors.NewErrUnsupportedReportVersion(reportCanonicalPath, 2, 1), 1, "report_version_unsupported",
+		{"unsupported version", monitorerrors.NewErrUnsupportedReportVersion(reportCanonicalPath, 2, 1), 1, "report_version_unsupported",
 			"verification report reports/verify-2026-11-28T09-00.json has schema_version 2; this forge reads version 1", nil},
 	}
 
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
-			if actualExit := apperrors.ExitCodeFor(testCase.err); actualExit != testCase.expectedExit {
+			if actualExit := sharederrors.ExitCodeFor(testCase.err); actualExit != testCase.expectedExit {
 				t.Errorf("expected exit %d, got %d", testCase.expectedExit, actualExit)
 			}
-			errorCoder, isErrorCoder := testCase.err.(apperrors.ErrorCoder)
+			errorCoder, isErrorCoder := testCase.err.(sharederrors.ErrorCoder)
 			if !isErrorCoder || errorCoder.ErrorCode() != testCase.expectedCode {
 				t.Errorf("expected error code %q", testCase.expectedCode)
 			}
@@ -642,7 +645,7 @@ func TestFindReportHandlesOddJSONShapes(t *testing.T) {
 			if err == nil || report != nil {
 				t.Fatalf("expected an error and no report, got %+v (err %v)", report, err)
 			}
-			var unsupportedError *apperrors.ErrUnsupportedReportVersion
+			var unsupportedError *monitorerrors.ErrUnsupportedReportVersion
 			if errors.As(err, &unsupportedError) != testCase.expectUnsupportedFound {
 				t.Errorf("expected ErrUnsupportedReportVersion = %v, got %T %v", testCase.expectUnsupportedFound, err, err)
 			}

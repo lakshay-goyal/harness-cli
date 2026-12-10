@@ -7,7 +7,7 @@ import (
 	"path"
 	"strings"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/deployerrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/storage"
 )
@@ -71,7 +71,7 @@ func (repository *runRepository) ListRunIndexEntries() ([]models.RunIndexEntry, 
 		}
 		var entry models.RunIndexEntry
 		if err := json.Unmarshal([]byte(line), &entry); err != nil {
-			return nil, apperrors.NewErrDeployFileCorrupt(runIndexFileName, lineNumber, err.Error())
+			return nil, deployerrors.NewErrDeployFileCorrupt(runIndexFileName, lineNumber, err.Error())
 		}
 		entries = append(entries, entry)
 	}
@@ -87,7 +87,7 @@ func (repository *runRepository) FindRuntimeRunRecord(runID string) (*models.Run
 	}
 	var record models.RuntimeRunRecord
 	if err := json.Unmarshal(data, &record); err != nil {
-		return nil, apperrors.NewErrDeployFileCorrupt(recordPath, 0, err.Error())
+		return nil, deployerrors.NewErrDeployFileCorrupt(recordPath, 0, err.Error())
 	}
 	return &record, nil
 }
@@ -110,7 +110,7 @@ func (repository *runRepository) FindTraceSpans(runID string) ([]models.TraceSpa
 		}
 		var span models.TraceSpan
 		if err := json.Unmarshal([]byte(line), &span); err != nil {
-			return nil, apperrors.NewErrDeployFileCorrupt(tracePath, lineNumber, err.Error())
+			return nil, deployerrors.NewErrDeployFileCorrupt(tracePath, lineNumber, err.Error())
 		}
 		spans = append(spans, span)
 	}

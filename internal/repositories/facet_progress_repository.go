@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"io"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/researcherrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/storage"
 )
@@ -117,7 +117,7 @@ func facetOutputPath(facet string) (string, error) {
 			return FacetOutputDirectory + "/" + facet + ".json", nil
 		}
 	}
-	return "", apperrors.NewErrFacetProgressCorrupt(FacetOutputDirectory, fmt.Sprintf("unknown facet %q", facet), nil)
+	return "", researcherrors.NewErrFacetProgressCorrupt(FacetOutputDirectory, fmt.Sprintf("unknown facet %q", facet), nil)
 }
 
 // decodeFacetFile checks the schema version, then decodes the whole file strictly into target.
@@ -128,11 +128,11 @@ func decodeFacetFile(fileName string, data []byte, target any) error {
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(target); err != nil {
-		return apperrors.NewErrFacetProgressCorrupt(fileName, "cannot decode: "+err.Error(), err)
+		return researcherrors.NewErrFacetProgressCorrupt(fileName, "cannot decode: "+err.Error(), err)
 	}
 	var trailingValue json.RawMessage
 	if err := decoder.Decode(&trailingValue); err != io.EOF {
-		return apperrors.NewErrFacetProgressCorrupt(fileName, "unexpected data after the JSON object", nil)
+		return researcherrors.NewErrFacetProgressCorrupt(fileName, "unexpected data after the JSON object", nil)
 	}
 	return nil
 }
@@ -142,17 +142,17 @@ func decodeFacetFile(fileName string, data []byte, target any) error {
 func checkFacetFileVersion(fileName string, data []byte) error {
 	var header facetFileHeader
 	if err := json.Unmarshal(data, &header); err != nil {
-		return apperrors.NewErrFacetProgressCorrupt(fileName, "cannot decode: "+err.Error(), err)
+		return researcherrors.NewErrFacetProgressCorrupt(fileName, "cannot decode: "+err.Error(), err)
 	}
 	if header.SchemaVersion == nil {
-		return apperrors.NewErrFacetProgressCorrupt(fileName, "schema_version is missing", nil)
+		return researcherrors.NewErrFacetProgressCorrupt(fileName, "schema_version is missing", nil)
 	}
 	version := *header.SchemaVersion
 	if version < 1 {
-		return apperrors.NewErrFacetProgressCorrupt(fileName, fmt.Sprintf("schema_version %d is not valid", version), nil)
+		return researcherrors.NewErrFacetProgressCorrupt(fileName, fmt.Sprintf("schema_version %d is not valid", version), nil)
 	}
 	if version > models.CurrentFacetProgressSchemaVersion {
-		return apperrors.NewErrUnsupportedFacetProgressVersion(fileName, version, models.CurrentFacetProgressSchemaVersion)
+		return researcherrors.NewErrUnsupportedFacetProgressVersion(fileName, version, models.CurrentFacetProgressSchemaVersion)
 	}
 	return nil
 }

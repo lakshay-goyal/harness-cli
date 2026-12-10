@@ -12,7 +12,8 @@ import (
 	"strings"
 	"testing"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/designerrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/repositories"
 	"harness_cli/internal/storage"
@@ -104,10 +105,10 @@ var emptySpecProblems = []models.SpecValidationProblem{
 func assertExitCodeAndErrorCode(t *testing.T, err error, expectedExitCode int, expectedErrorCode string) {
 	t.Helper()
 
-	if apperrors.ExitCodeFor(err) != expectedExitCode {
-		t.Errorf("expected exit code %d, got %d (%v)", expectedExitCode, apperrors.ExitCodeFor(err), err)
+	if sharederrors.ExitCodeFor(err) != expectedExitCode {
+		t.Errorf("expected exit code %d, got %d (%v)", expectedExitCode, sharederrors.ExitCodeFor(err), err)
 	}
-	var errorCoder apperrors.ErrorCoder
+	var errorCoder sharederrors.ErrorCoder
 	if !errors.As(err, &errorCoder) || errorCoder.ErrorCode() != expectedErrorCode {
 		t.Errorf("expected error code %q, got %v", expectedErrorCode, err)
 	}
@@ -131,7 +132,7 @@ func TestValidateSpecReturnsProblemsWithInvalidError(t *testing.T) {
 	if !reflect.DeepEqual(brokenProblems, expectedProblems) {
 		t.Errorf("expected %v, got %v", expectedProblems, brokenProblems)
 	}
-	var invalidError *apperrors.ErrSpecInvalid
+	var invalidError *designerrors.ErrSpecInvalid
 	if !errors.As(brokenError, &invalidError) {
 		t.Fatalf("expected ErrSpecInvalid, got %v", brokenError)
 	}
@@ -141,7 +142,7 @@ func TestValidateSpecReturnsProblemsWithInvalidError(t *testing.T) {
 	if !strings.Contains(brokenError.Error(), "has 2 problem(s); fix them and run \"forge spec validate\" again") {
 		t.Errorf("unexpected message %q", brokenError.Error())
 	}
-	assertExitCodeAndErrorCode(t, brokenError, apperrors.ExitCodeInvalidInput, "spec_invalid")
+	assertExitCodeAndErrorCode(t, brokenError, sharederrors.ExitCodeInvalidInput, "spec_invalid")
 }
 
 // T18 (R03, E01, E39): with no spec file every read returns ErrSpecNotFound naming the location; nothing is created.
@@ -154,7 +155,7 @@ func TestSpecServiceReturnsNotFoundWhenThereIsNoSpec(t *testing.T) {
 	_, validateError := service.ValidateSpec("")
 
 	for _, err := range []error{getError, describeError, validateError} {
-		var notFoundError *apperrors.ErrSpecNotFound
+		var notFoundError *designerrors.ErrSpecNotFound
 		if !errors.As(err, &notFoundError) {
 			t.Fatalf("expected ErrSpecNotFound, got %v", err)
 		}
@@ -164,7 +165,7 @@ func TestSpecServiceReturnsNotFoundWhenThereIsNoSpec(t *testing.T) {
 		if err.Error() != "no workflow spec at memory:///spec.yaml (run \"forge design\" first)" {
 			t.Errorf("unexpected message %q", err.Error())
 		}
-		assertExitCodeAndErrorCode(t, err, apperrors.ExitCodeNotFound, "spec_not_found")
+		assertExitCodeAndErrorCode(t, err, sharederrors.ExitCodeNotFound, "spec_not_found")
 	}
 	files, listError := fileStore.ListFiles("")
 	if listError != nil {
@@ -203,14 +204,14 @@ func TestSpecServiceReturnsLoadingErrorWhenStorageFails(t *testing.T) {
 			_, validateError := service.ValidateSpec(testSpecPath)
 
 			for _, err := range []error{getError, describeError, validateError} {
-				var loadingError *apperrors.ErrLoadingSpec
+				var loadingError *designerrors.ErrLoadingSpec
 				if !errors.As(err, &loadingError) {
 					t.Fatalf("expected ErrLoadingSpec, got %v", err)
 				}
 				if !errors.Is(err, testutil.ErrDiskFull) {
 					t.Error("expected the storage error to be kept as the cause")
 				}
-				assertExitCodeAndErrorCode(t, err, apperrors.ExitCodeInternalError, "spec_load_failed")
+				assertExitCodeAndErrorCode(t, err, sharederrors.ExitCodeInternalError, "spec_load_failed")
 			}
 			if !strings.Contains(logOutput.String(), "level=ERROR") {
 				t.Errorf("expected an error-level log line, got %q", logOutput.String())
@@ -225,7 +226,7 @@ func TestSpecServiceReturnsMalformedForBadYAML(t *testing.T) {
 
 	_, err := service.GetSpec(testSpecPath)
 
-	var malformedError *apperrors.ErrSpecMalformed
+	var malformedError *designerrors.ErrSpecMalformed
 	if !errors.As(err, &malformedError) {
 		t.Fatalf("expected ErrSpecMalformed, got %v", err)
 	}
@@ -243,7 +244,7 @@ func TestSpecServiceReturnsMalformedForBadYAML(t *testing.T) {
 	if !errors.As(err, &decodeError) {
 		t.Error("expected the repository decode error to stay the cause")
 	}
-	assertExitCodeAndErrorCode(t, err, apperrors.ExitCodeInvalidInput, "spec_malformed")
+	assertExitCodeAndErrorCode(t, err, sharederrors.ExitCodeInvalidInput, "spec_malformed")
 }
 
 // readCountingFileStore is a memory store that counts every look at a file.
@@ -277,7 +278,7 @@ func TestSpecServiceRejectsUnsafeFilePaths(t *testing.T) {
 
 			_, err := service.GetSpec(rejectedPath)
 
-			var invalidInputError *apperrors.ErrInvalidInput
+			var invalidInputError *sharederrors.ErrInvalidInput
 			if !errors.As(err, &invalidInputError) || invalidInputError.Field != "file" {
 				t.Fatalf("expected ErrInvalidInput for field file, got %v", err)
 			}
@@ -287,7 +288,7 @@ func TestSpecServiceRejectsUnsafeFilePaths(t *testing.T) {
 			if fileStore.lookCount != 0 {
 				t.Errorf("expected no file access, got %d", fileStore.lookCount)
 			}
-			assertExitCodeAndErrorCode(t, err, apperrors.ExitCodeInvalidInput, "invalid_input")
+			assertExitCodeAndErrorCode(t, err, sharederrors.ExitCodeInvalidInput, "invalid_input")
 		})
 	}
 
@@ -327,7 +328,7 @@ func TestValidateSpecReportsEveryHeaderProblemForAnEmptyDocument(t *testing.T) {
 			if !reflect.DeepEqual(problems, emptySpecProblems) {
 				t.Errorf("expected %v, got %v", emptySpecProblems, problems)
 			}
-			var invalidError *apperrors.ErrSpecInvalid
+			var invalidError *designerrors.ErrSpecInvalid
 			if !errors.As(err, &invalidError) || invalidError.ProblemCount != len(emptySpecProblems) {
 				t.Errorf("expected ErrSpecInvalid with %d problems, got %v", len(emptySpecProblems), err)
 			}
@@ -342,7 +343,7 @@ func TestSpecServiceHandlesANilSpec(t *testing.T) {
 	hash, hashError := service.SpecHash(nil)
 	problems := service.CheckSpec(nil)
 
-	var unhashableError *apperrors.ErrSpecUnhashable
+	var unhashableError *designerrors.ErrSpecUnhashable
 	if !errors.As(hashError, &unhashableError) || hash != "" {
 		t.Errorf("expected ErrSpecUnhashable and no hash, got %q and %v", hash, hashError)
 	}
@@ -361,11 +362,11 @@ func TestSpecServiceReturnsLoadingErrorWhenThePathIsAFolder(t *testing.T) {
 
 	_, err := service.GetSpec("x.yaml")
 
-	var loadingError *apperrors.ErrLoadingSpec
+	var loadingError *designerrors.ErrLoadingSpec
 	if !errors.As(err, &loadingError) {
 		t.Fatalf("expected ErrLoadingSpec, got %v", err)
 	}
-	assertExitCodeAndErrorCode(t, err, apperrors.ExitCodeInternalError, "spec_load_failed")
+	assertExitCodeAndErrorCode(t, err, sharederrors.ExitCodeInternalError, "spec_load_failed")
 }
 
 // vanishingFileStore says the file exists, but it is gone by the time it is read.
@@ -385,11 +386,11 @@ func TestSpecServiceReturnsNotFoundWhenTheFileVanishesBeforeTheRead(t *testing.T
 
 	_, err := service.GetSpec(testSpecPath)
 
-	var notFoundError *apperrors.ErrSpecNotFound
+	var notFoundError *designerrors.ErrSpecNotFound
 	if !errors.As(err, &notFoundError) {
 		t.Fatalf("expected ErrSpecNotFound, got %v", err)
 	}
-	assertExitCodeAndErrorCode(t, err, apperrors.ExitCodeNotFound, "spec_not_found")
+	assertExitCodeAndErrorCode(t, err, sharederrors.ExitCodeNotFound, "spec_not_found")
 }
 
 // T44 (§5 row 13, E40): validate logs the path and the problem count, never spec content, and never writes.
@@ -406,7 +407,7 @@ func TestValidateSpecLogsOnlyThePathAndProblemCount(t *testing.T) {
 	if len(problems) != 2 {
 		t.Errorf("expected 2 problems, got %d: %+v", len(problems), problems)
 	}
-	var invalidError *apperrors.ErrSpecInvalid
+	var invalidError *designerrors.ErrSpecInvalid
 	if !errors.As(validateError, &invalidError) || invalidError.ProblemCount != 2 {
 		t.Fatalf("expected ErrSpecInvalid with 2 problems, got %v", validateError)
 	}
@@ -442,19 +443,19 @@ func TestSpecErrorsHaveTheirExitCodesCodesAndMessages(t *testing.T) {
 		expectedMessage   string
 		expectedCause     error
 	}{
-		{"not found", apperrors.NewErrSpecNotFound("memory:///spec.yaml"), apperrors.ExitCodeNotFound, "spec_not_found",
+		{"not found", designerrors.NewErrSpecNotFound("memory:///spec.yaml"), sharederrors.ExitCodeNotFound, "spec_not_found",
 			`no workflow spec at memory:///spec.yaml (run "forge design" first)`, nil},
-		{"loading", apperrors.NewErrLoadingSpec(diskFullError), apperrors.ExitCodeInternalError, "spec_load_failed",
+		{"loading", designerrors.NewErrLoadingSpec(diskFullError), sharederrors.ExitCodeInternalError, "spec_load_failed",
 			"could not load the workflow spec: disk full", diskFullError},
-		{"saving", apperrors.NewErrSavingSpec(diskFullError), apperrors.ExitCodeInternalError, "spec_save_failed",
+		{"saving", designerrors.NewErrSavingSpec(diskFullError), sharederrors.ExitCodeInternalError, "spec_save_failed",
 			"could not save the workflow spec: disk full", diskFullError},
-		{"malformed", apperrors.NewErrSpecMalformed("memory:///spec.yaml", escapeReasonError), apperrors.ExitCodeInvalidInput, "spec_malformed",
+		{"malformed", designerrors.NewErrSpecMalformed("memory:///spec.yaml", escapeReasonError), sharederrors.ExitCodeInvalidInput, "spec_malformed",
 			"the workflow spec at memory:///spec.yaml is not valid YAML for this Forge: yaml: unmarshal errors: line 1: field ?[31mkey not found", escapeReasonError},
-		{"malformed with two reasons", apperrors.NewErrSpecMalformed("memory:///spec.yaml", twoReasonsError), apperrors.ExitCodeInvalidInput, "spec_malformed",
+		{"malformed with two reasons", designerrors.NewErrSpecMalformed("memory:///spec.yaml", twoReasonsError), sharederrors.ExitCodeInvalidInput, "spec_malformed",
 			"the workflow spec at memory:///spec.yaml is not valid YAML for this Forge: yaml: unmarshal errors: line 1: field key not found; line 4: field effect not found", twoReasonsError},
-		{"invalid", apperrors.NewErrSpecInvalid("spec.yaml", 3), apperrors.ExitCodeInvalidInput, "spec_invalid",
+		{"invalid", designerrors.NewErrSpecInvalid("spec.yaml", 3), sharederrors.ExitCodeInvalidInput, "spec_invalid",
 			`spec.yaml has 3 problem(s); fix them and run "forge spec validate" again`, nil},
-		{"unhashable", apperrors.NewErrSpecUnhashable(diskFullError), apperrors.ExitCodeInvalidInput, "spec_unhashable",
+		{"unhashable", designerrors.NewErrSpecUnhashable(diskFullError), sharederrors.ExitCodeInvalidInput, "spec_unhashable",
 			"could not compute the spec content hash: disk full", diskFullError},
 	}
 	for _, testCase := range testCases {
@@ -517,11 +518,11 @@ func TestValidateSpecFileReturnsProblemsWithInvalidError(t *testing.T) {
 	if specCheck.Path != testSpecPath || specCheck.ContentHash != "" {
 		t.Errorf("expected path %q and no hash, got %+v", testSpecPath, specCheck)
 	}
-	var invalidError *apperrors.ErrSpecInvalid
+	var invalidError *designerrors.ErrSpecInvalid
 	if !errors.As(err, &invalidError) || invalidError.ProblemCount != 2 || invalidError.Path != testSpecPath {
 		t.Fatalf("expected ErrSpecInvalid for %q with 2 problems, got %v", testSpecPath, err)
 	}
-	assertExitCodeAndErrorCode(t, err, apperrors.ExitCodeInvalidInput, "spec_invalid")
+	assertExitCodeAndErrorCode(t, err, sharederrors.ExitCodeInvalidInput, "spec_invalid")
 	if !strings.Contains(logOutput.String(), "path=spec.yaml") || !strings.Contains(logOutput.String(), "problems=2") {
 		t.Errorf("expected a log line with path and problems=2, got %q", logOutput.String())
 	}
@@ -537,10 +538,10 @@ func TestValidateSpecFileUsesTheDefaultPathAndReturnsLoadErrors(t *testing.T) {
 		expectedExitCode  int
 		expectedErrorCode string
 	}{
-		{"no file", storage.NewMemoryFileStore(), "", apperrors.ExitCodeNotFound, "spec_not_found"},
-		{"unreadable", testutil.UnreadableSpecFileStore{FileStore: storage.NewMemoryFileStore()}, "", apperrors.ExitCodeInternalError, "spec_load_failed"},
-		{"malformed", testutil.NewMemoryStoreWithSpec(t, "broken_unknown_field.yaml", testSpecPath), "", apperrors.ExitCodeInvalidInput, "spec_malformed"},
-		{"unsafe path", storage.NewMemoryFileStore(), "../outside.yaml", apperrors.ExitCodeInvalidInput, "invalid_input"},
+		{"no file", storage.NewMemoryFileStore(), "", sharederrors.ExitCodeNotFound, "spec_not_found"},
+		{"unreadable", testutil.UnreadableSpecFileStore{FileStore: storage.NewMemoryFileStore()}, "", sharederrors.ExitCodeInternalError, "spec_load_failed"},
+		{"malformed", testutil.NewMemoryStoreWithSpec(t, "broken_unknown_field.yaml", testSpecPath), "", sharederrors.ExitCodeInvalidInput, "spec_malformed"},
+		{"unsafe path", storage.NewMemoryFileStore(), "../outside.yaml", sharederrors.ExitCodeInvalidInput, "invalid_input"},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -577,14 +578,14 @@ func TestSpecServiceRejectsControlCharactersInFilePaths(t *testing.T) {
 			_, validateError := service.ValidateSpecFile(rejectedPath)
 
 			for _, err := range []error{getError, validateError} {
-				var invalidInputError *apperrors.ErrInvalidInput
+				var invalidInputError *sharederrors.ErrInvalidInput
 				if !errors.As(err, &invalidInputError) || invalidInputError.Field != "file" {
 					t.Fatalf("expected ErrInvalidInput for field file, got %v", err)
 				}
 				if err.Error() != "invalid file: the path must not contain control characters" {
 					t.Errorf("unexpected message %q", err.Error())
 				}
-				assertExitCodeAndErrorCode(t, err, apperrors.ExitCodeInvalidInput, "invalid_input")
+				assertExitCodeAndErrorCode(t, err, sharederrors.ExitCodeInvalidInput, "invalid_input")
 			}
 			if fileStore.lookCount != 0 {
 				t.Errorf("expected no file access, got %d", fileStore.lookCount)

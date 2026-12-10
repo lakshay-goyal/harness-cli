@@ -6,7 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/designerrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/dtos"
 	"harness_cli/internal/mappers"
 	"harness_cli/internal/models"
@@ -53,7 +54,7 @@ func lintCommandFailingReport() models.LintReport {
 
 // lintCommandFailedError is the error the service returns with lintCommandFailingReport.
 func lintCommandFailedError() error {
-	return &apperrors.ErrLintFailed{SpecPath: "spec.yaml", ErrorCount: 2}
+	return &designerrors.ErrLintFailed{SpecPath: "spec.yaml", ErrorCount: 2}
 }
 
 // T25 (R20, E29): a passing report prints the header and the warning, exits 0, lints spec.yaml by default, and prints the same twice.
@@ -65,7 +66,7 @@ func TestLintCommandPrintsAPassingReportAndExitsZero(t *testing.T) {
 	firstResult := runCommandForTest(t, newLintCommand(lintService), "")
 	secondResult := runCommandForTest(t, newLintCommand(lintService), "")
 
-	if firstResult.ExitCode != apperrors.ExitCodeSuccess || firstResult.Stderr != "" {
+	if firstResult.ExitCode != sharederrors.ExitCodeSuccess || firstResult.Stderr != "" {
 		t.Fatalf("expected success, got exit %d and stderr %q", firstResult.ExitCode, firstResult.Stderr)
 	}
 	if firstResult.Stdout != expectedText {
@@ -89,7 +90,7 @@ func TestLintCommandWithErrorFindingsPrintsReportAndExitsSix(t *testing.T) {
 
 	result := runCommandForTest(t, newLintCommand(lintService), "")
 
-	if result.ExitCode != apperrors.ExitCodeCheckFailed {
+	if result.ExitCode != sharederrors.ExitCodeCheckFailed {
 		t.Errorf("expected exit 6, got %d", result.ExitCode)
 	}
 	if result.Stdout != expectedText {
@@ -119,7 +120,7 @@ func TestLintCommandOnTheRealServicePrintsTheUnreachableReportAndExitsSix(t *tes
 
 	result := runCommandForTest(t, newLintCommand(lintService), "")
 
-	if result.ExitCode != apperrors.ExitCodeCheckFailed {
+	if result.ExitCode != sharederrors.ExitCodeCheckFailed {
 		t.Errorf("expected exit 6, got %d", result.ExitCode)
 	}
 	if result.Stdout != expectedText {
@@ -138,10 +139,10 @@ func TestLintCommandJSONOutputMatchesTheReport(t *testing.T) {
 		err              error
 		expectedExitCode int
 	}{
-		{name: "failing report", report: lintCommandFailingReport(), err: lintCommandFailedError(), expectedExitCode: apperrors.ExitCodeCheckFailed},
-		{name: "passing report", report: lintCommandPassingReport(), expectedExitCode: apperrors.ExitCodeSuccess},
+		{name: "failing report", report: lintCommandFailingReport(), err: lintCommandFailedError(), expectedExitCode: sharederrors.ExitCodeCheckFailed},
+		{name: "passing report", report: lintCommandPassingReport(), expectedExitCode: sharederrors.ExitCodeSuccess},
 		{name: "passing report without findings", report: models.LintReport{SpecPath: "spec.yaml", RulesRun: 2, Passed: true, Findings: []models.LintFinding{}},
-			expectedExitCode: apperrors.ExitCodeSuccess},
+			expectedExitCode: sharederrors.ExitCodeSuccess},
 	}
 
 	for _, testCase := range testCases {
@@ -182,7 +183,7 @@ func TestLintCommandPassesTheFileFlagToTheService(t *testing.T) {
 
 	result := runCommandForTest(t, newLintCommand(lintService), "", "--file", "variants/a/spec.yaml")
 
-	if result.ExitCode != apperrors.ExitCodeSuccess {
+	if result.ExitCode != sharederrors.ExitCodeSuccess {
 		t.Fatalf("expected success, got exit %d and stderr %q", result.ExitCode, result.Stderr)
 	}
 	if !reflect.DeepEqual(lintService.requestedPaths, []string{"variants/a/spec.yaml"}) {
@@ -200,11 +201,11 @@ func TestLintCommandWithoutAReportPrintsOnlyTheError(t *testing.T) {
 		err              error
 		expectedExitCode int
 	}{
-		{name: "bad file path", err: apperrors.NewErrInvalidInput("file", "must stay inside the .forge folder"), expectedExitCode: apperrors.ExitCodeInvalidInput},
-		{name: "no spec", err: &apperrors.ErrLintSpecNotFound{SpecPath: "spec.yaml"}, expectedExitCode: apperrors.ExitCodeNotFound},
-		{name: "load failure", err: &apperrors.ErrLoadingLintInput{Artifact: "spec.yaml", Cause: testutil.ErrDiskFull}, expectedExitCode: apperrors.ExitCodeInternalError},
-		{name: "malformed input", err: &apperrors.ErrLintInputMalformed{Artifact: "intent.yaml", Cause: testutil.ErrDiskFull}, expectedExitCode: apperrors.ExitCodeInvalidInput},
-		{name: "misconfigured rules", err: &apperrors.ErrLintRulesMisconfigured{Reason: "no rules were given"}, expectedExitCode: apperrors.ExitCodeInternalError},
+		{name: "bad file path", err: sharederrors.NewErrInvalidInput("file", "must stay inside the .forge folder"), expectedExitCode: sharederrors.ExitCodeInvalidInput},
+		{name: "no spec", err: &designerrors.ErrLintSpecNotFound{SpecPath: "spec.yaml"}, expectedExitCode: sharederrors.ExitCodeNotFound},
+		{name: "load failure", err: &designerrors.ErrLoadingLintInput{Artifact: "spec.yaml", Cause: testutil.ErrDiskFull}, expectedExitCode: sharederrors.ExitCodeInternalError},
+		{name: "malformed input", err: &designerrors.ErrLintInputMalformed{Artifact: "intent.yaml", Cause: testutil.ErrDiskFull}, expectedExitCode: sharederrors.ExitCodeInvalidInput},
+		{name: "misconfigured rules", err: &designerrors.ErrLintRulesMisconfigured{Reason: "no rules were given"}, expectedExitCode: sharederrors.ExitCodeInternalError},
 	}
 
 	for _, testCase := range testCases {
@@ -246,7 +247,7 @@ func TestLintCommandRejectsExtraArgumentsAndBadFlags(t *testing.T) {
 
 			result := runCommandForTest(t, newLintCommand(lintService), "", testCase.arguments...)
 
-			if result.ExitCode == apperrors.ExitCodeSuccess {
+			if result.ExitCode == sharederrors.ExitCodeSuccess {
 				t.Errorf("expected a failure exit code, got 0")
 			}
 			if result.Stdout != "" || !strings.HasPrefix(result.Stderr, "Error: ") {
@@ -259,14 +260,14 @@ func TestLintCommandRejectsExtraArgumentsAndBadFlags(t *testing.T) {
 	}
 
 	t.Run("empty file flag reaches the service", func(t *testing.T) {
-		lintService := &fakeSpecLintService{err: apperrors.NewErrInvalidInput("file", "must not be blank")}
+		lintService := &fakeSpecLintService{err: sharederrors.NewErrInvalidInput("file", "must not be blank")}
 
 		result := runCommandForTest(t, newLintCommand(lintService), "", "--file", "")
 
 		if !reflect.DeepEqual(lintService.requestedPaths, []string{""}) {
 			t.Errorf("expected the empty path passed on, got %v", lintService.requestedPaths)
 		}
-		if result.ExitCode != apperrors.ExitCodeInvalidInput || result.Stdout != "" {
+		if result.ExitCode != sharederrors.ExitCodeInvalidInput || result.Stdout != "" {
 			t.Errorf("expected exit 2 and no stdout, got %d and %q", result.ExitCode, result.Stdout)
 		}
 	})

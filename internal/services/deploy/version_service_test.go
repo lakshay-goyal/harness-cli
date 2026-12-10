@@ -8,7 +8,9 @@ import (
 	"strings"
 	"testing"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/deployerrors"
+	"harness_cli/internal/apperrors/designerrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/testutil"
 )
@@ -109,12 +111,12 @@ func TestRecordVersionRejectsBumpAndTriggerThatDoNotFitTheStore(t *testing.T) {
 
 			_, err := harness.service.RecordVersion(versionTestRecordRequest(testCase.bump, testCase.triggerKind))
 
-			var invalidInputError *apperrors.ErrInvalidInput
+			var invalidInputError *sharederrors.ErrInvalidInput
 			if !errors.As(err, &invalidInputError) || invalidInputError.Field != testCase.wantField {
 				t.Fatalf("expected ErrInvalidInput field %s, got %v", testCase.wantField, err)
 			}
-			if apperrors.ExitCodeFor(err) != apperrors.ExitCodeInvalidInput {
-				t.Errorf("expected exit code 2, got %d", apperrors.ExitCodeFor(err))
+			if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeInvalidInput {
+				t.Errorf("expected exit code 2, got %d", sharederrors.ExitCodeFor(err))
 			}
 			versionTestRequireNoVersionWrites(t, harness)
 		})
@@ -200,7 +202,7 @@ func TestRecordVersionRejectsBadPathsAndTriggerText(t *testing.T) {
 
 			_, err := harness.service.RecordVersion(request)
 
-			var invalidInputError *apperrors.ErrInvalidInput
+			var invalidInputError *sharederrors.ErrInvalidInput
 			if !errors.As(err, &invalidInputError) || invalidInputError.Field != testCase.wantField {
 				t.Fatalf("expected ErrInvalidInput field %s, got %v", testCase.wantField, err)
 			}
@@ -223,12 +225,12 @@ func TestRecordVersionReportsMissingOrUnreadableSources(t *testing.T) {
 
 		_, err := harness.service.RecordVersion(versionTestRecordRequest(models.WorkflowVersionBumpInitial, models.VersionTriggerInitial))
 
-		var notFoundError *apperrors.ErrVersionSourceNotFound
+		var notFoundError *deployerrors.ErrVersionSourceNotFound
 		if !errors.As(err, &notFoundError) || notFoundError.Path != "spec.yaml" {
 			t.Fatalf("expected ErrVersionSourceNotFound for spec.yaml, got %v", err)
 		}
-		if apperrors.ExitCodeFor(err) != apperrors.ExitCodeNotFound {
-			t.Errorf("expected exit code 3, got %d", apperrors.ExitCodeFor(err))
+		if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeNotFound {
+			t.Errorf("expected exit code 3, got %d", sharederrors.ExitCodeFor(err))
 		}
 		versionTestRequireNoVersionWrites(t, harness)
 	})
@@ -239,7 +241,7 @@ func TestRecordVersionReportsMissingOrUnreadableSources(t *testing.T) {
 
 		_, err := harness.service.RecordVersion(versionTestRecordRequest(models.WorkflowVersionBumpInitial, models.VersionTriggerInitial))
 
-		var notFoundError *apperrors.ErrVersionSourceNotFound
+		var notFoundError *deployerrors.ErrVersionSourceNotFound
 		if !errors.As(err, &notFoundError) || notFoundError.Path != versionTestReportPath {
 			t.Fatalf("expected ErrVersionSourceNotFound for the report, got %v", err)
 		}
@@ -277,12 +279,12 @@ func TestRecordVersionReportsMissingOrUnreadableSources(t *testing.T) {
 
 			_, err := harness.service.RecordVersion(versionTestRecordRequest(models.WorkflowVersionBumpInitial, models.VersionTriggerInitial))
 
-			var loadingError *apperrors.ErrLoadingVersionSource
+			var loadingError *deployerrors.ErrLoadingVersionSource
 			if !errors.As(err, &loadingError) {
 				t.Fatalf("expected ErrLoadingVersionSource, got %v", err)
 			}
-			if apperrors.ExitCodeFor(err) != apperrors.ExitCodeInternalError || errors.Unwrap(loadingError) == nil {
-				t.Errorf("expected exit code 1 with the cause kept, got %d (%v)", apperrors.ExitCodeFor(err), err)
+			if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeInternalError || errors.Unwrap(loadingError) == nil {
+				t.Errorf("expected exit code 1 with the cause kept, got %d (%v)", sharederrors.ExitCodeFor(err), err)
 			}
 			if !strings.Contains(harness.logBuffer.String(), `"level":"ERROR"`) {
 				t.Errorf("expected an error-level log line, got %s", harness.logBuffer.String())
@@ -302,12 +304,12 @@ func TestRecordVersionRefusesReportThatDidNotPass(t *testing.T) {
 
 			_, err := harness.service.RecordVersion(versionTestRecordRequest(models.WorkflowVersionBumpInitial, models.VersionTriggerInitial))
 
-			var notVerifiedError *apperrors.ErrVersionNotVerified
+			var notVerifiedError *deployerrors.ErrVersionNotVerified
 			if !errors.As(err, &notVerifiedError) || notVerifiedError.Verdict != verdict {
 				t.Fatalf("expected ErrVersionNotVerified %s, got %v", verdict, err)
 			}
-			if apperrors.ExitCodeFor(err) != apperrors.ExitCodeGateNotPassed {
-				t.Errorf("expected exit code 5, got %d", apperrors.ExitCodeFor(err))
+			if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeGateNotPassed {
+				t.Errorf("expected exit code 5, got %d", sharederrors.ExitCodeFor(err))
 			}
 			if harness.forgeFileExists("versions/index.json") || harness.forgeFileExists("versions/v1.0.0/meta.json") {
 				t.Error("expected no index.json and no meta.json")
@@ -331,12 +333,12 @@ func TestRecordVersionRefusesReportThatDidNotPass(t *testing.T) {
 
 			_, err := harness.service.RecordVersion(versionTestRecordRequest(models.WorkflowVersionBumpInitial, models.VersionTriggerInitial))
 
-			var invalidSourceError *apperrors.ErrVersionSourceInvalid
+			var invalidSourceError *deployerrors.ErrVersionSourceInvalid
 			if !errors.As(err, &invalidSourceError) {
 				t.Fatalf("expected ErrVersionSourceInvalid, got %v", err)
 			}
-			if apperrors.ExitCodeFor(err) != apperrors.ExitCodeInvalidInput {
-				t.Errorf("expected exit code 2, got %d", apperrors.ExitCodeFor(err))
+			if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeInvalidInput {
+				t.Errorf("expected exit code 2, got %d", sharederrors.ExitCodeFor(err))
 			}
 			if !harness.forgeFileExists("versions/v1.0.0/report.json") {
 				t.Error("expected the copies to be written before the check (E07)")
@@ -374,15 +376,15 @@ func TestRecordVersionRefusesReportForAnotherSpec(t *testing.T) {
 
 		_, err := harness.service.RecordVersion(versionTestRecordRequest(models.WorkflowVersionBumpInitial, models.VersionTriggerInitial))
 
-		var mismatchError *apperrors.ErrVersionReportMismatch
+		var mismatchError *deployerrors.ErrVersionReportMismatch
 		if !errors.As(err, &mismatchError) {
 			t.Fatalf("expected ErrVersionReportMismatch, got %v", err)
 		}
 		if mismatchError.SpecHash != harness.specHash || mismatchError.ReportSpecHash != otherHash {
 			t.Errorf("expected both hashes kept, got %+v", mismatchError)
 		}
-		if apperrors.ExitCodeFor(err) != apperrors.ExitCodeGateNotPassed {
-			t.Errorf("expected exit code 5, got %d", apperrors.ExitCodeFor(err))
+		if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeGateNotPassed {
+			t.Errorf("expected exit code 5, got %d", sharederrors.ExitCodeFor(err))
 		}
 		if !strings.Contains(err.Error(), otherHash[:12]) || !strings.Contains(err.Error(), harness.specHash[:12]) || strings.Contains(err.Error(), otherHash[:13]) {
 			t.Errorf("expected both 12-hex prefixes in the message, got %q", err.Error())
@@ -407,7 +409,7 @@ func TestRecordVersionRefusesReportForAnotherSpec(t *testing.T) {
 
 			_, err := harness.service.RecordVersion(versionTestRecordRequest(models.WorkflowVersionBumpInitial, models.VersionTriggerInitial))
 
-			var mismatchError *apperrors.ErrVersionReportMismatch
+			var mismatchError *deployerrors.ErrVersionReportMismatch
 			if !errors.As(err, &mismatchError) {
 				t.Fatalf("expected ErrVersionReportMismatch, got %v", err)
 			}
@@ -497,12 +499,12 @@ func TestRecordVersionNeverRewritesACompleteVersion(t *testing.T) {
 
 	_, err := harness.service.RecordVersion(versionTestRecordRequest(models.WorkflowVersionBumpInitial, models.VersionTriggerInitial))
 
-	var alreadyExistsError *apperrors.ErrVersionAlreadyExists
+	var alreadyExistsError *deployerrors.ErrVersionAlreadyExists
 	if !errors.As(err, &alreadyExistsError) || alreadyExistsError.Version != "v1.0.0" {
 		t.Fatalf("expected ErrVersionAlreadyExists for v1.0.0, got %v", err)
 	}
-	if apperrors.ExitCodeFor(err) != apperrors.ExitCodeConflict {
-		t.Errorf("expected exit code 4, got %d", apperrors.ExitCodeFor(err))
+	if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeConflict {
+		t.Errorf("expected exit code 4, got %d", sharederrors.ExitCodeFor(err))
 	}
 	if len(harness.forgeStore.writtenPaths) != 0 {
 		t.Errorf("expected no write, got %v", harness.forgeStore.writtenPaths)
@@ -523,12 +525,12 @@ func TestRecordVersionWriteFailureLeavesIncompleteVersion(t *testing.T) {
 
 		_, err := harness.service.RecordVersion(versionTestRecordRequest(models.WorkflowVersionBumpInitial, models.VersionTriggerInitial))
 
-		var savingError *apperrors.ErrSavingVersion
+		var savingError *deployerrors.ErrSavingVersion
 		if !errors.As(err, &savingError) || !errors.Is(err, testutil.ErrDiskFull) {
 			t.Fatalf("expected ErrSavingVersion keeping the disk error, got %v", err)
 		}
-		if apperrors.ExitCodeFor(err) != apperrors.ExitCodeInternalError {
-			t.Errorf("expected exit code 1, got %d", apperrors.ExitCodeFor(err))
+		if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeInternalError {
+			t.Errorf("expected exit code 1, got %d", sharederrors.ExitCodeFor(err))
 		}
 		if !strings.Contains(harness.logBuffer.String(), `"level":"ERROR"`) {
 			t.Error("expected an error-level log line")
@@ -541,7 +543,7 @@ func TestRecordVersionWriteFailureLeavesIncompleteVersion(t *testing.T) {
 			t.Errorf("expected History to show v1.0.0 incomplete, got %+v (%v)", history, err)
 		}
 		_, err = harness.service.Promote(PromoteRequest{Version: "v1.0.0", Evidence: promotionGoodEvidence()})
-		versionTestRequireCode(t, err, "version_incomplete", apperrors.ExitCodeNotFound)
+		versionTestRequireCode(t, err, "version_incomplete", sharederrors.ExitCodeNotFound)
 	})
 
 	failingPaths := []struct {
@@ -568,7 +570,7 @@ func TestRecordVersionWriteFailureLeavesIncompleteVersion(t *testing.T) {
 
 			_, err := harness.service.RecordVersion(request)
 
-			var savingError *apperrors.ErrSavingVersion
+			var savingError *deployerrors.ErrSavingVersion
 			if !errors.As(err, &savingError) || !errors.Is(err, testutil.ErrDiskFull) {
 				t.Fatalf("expected ErrSavingVersion keeping the disk error, got %v", err)
 			}
@@ -624,15 +626,15 @@ func TestVersionServiceRejectsDamagedStoreFiles(t *testing.T) {
 
 				err := versionTestCallMethod(harness, method)
 
-				versionTestRequireCode(t, err, testCase.wantCode, apperrors.ExitCodeInternalError)
-				var corruptError *apperrors.ErrVersionStoreCorrupt
+				versionTestRequireCode(t, err, testCase.wantCode, sharederrors.ExitCodeInternalError)
+				var corruptError *deployerrors.ErrVersionStoreCorrupt
 				if testCase.wantPath != "" && (!errors.As(err, &corruptError) || corruptError.Path != testCase.wantPath) {
 					t.Errorf("expected the damaged file %s named, got %v", testCase.wantPath, err)
 				}
 				if testCase.wantReason != "" && (corruptError == nil || corruptError.Reason != testCase.wantReason) {
 					t.Errorf("expected reason %q, got %v", testCase.wantReason, err)
 				}
-				var loadingError *apperrors.ErrLoadingVersionStore
+				var loadingError *deployerrors.ErrLoadingVersionStore
 				if testCase.failingReadPath != "" && (!errors.As(err, &loadingError) || !errors.Is(err, testutil.ErrDiskFull)) {
 					t.Errorf("expected ErrLoadingVersionStore keeping the disk error, got %v", err)
 				}
@@ -774,7 +776,7 @@ func TestRecordVersionReturnsSpecErrorsUnchanged(t *testing.T) {
 
 	_, err := harness.service.RecordVersion(versionTestRecordRequest(models.WorkflowVersionBumpInitial, models.VersionTriggerInitial))
 
-	var malformedError *apperrors.ErrSpecMalformed
+	var malformedError *designerrors.ErrSpecMalformed
 	if !errors.As(err, &malformedError) {
 		t.Fatalf("expected S05's ErrSpecMalformed unchanged, got %v", err)
 	}
@@ -831,7 +833,7 @@ func TestVersionServiceRejectsMalformedIndexEntries(t *testing.T) {
 			_, historyError := harness.service.History()
 
 			for _, err := range []error{recordError, historyError} {
-				var corruptError *apperrors.ErrVersionStoreCorrupt
+				var corruptError *deployerrors.ErrVersionStoreCorrupt
 				if !errors.As(err, &corruptError) || corruptError.Path != "versions/index.json" {
 					t.Errorf("expected ErrVersionStoreCorrupt for versions/index.json, got %v", err)
 				}
@@ -863,7 +865,7 @@ func TestVersionServiceRejectsLivePointerToUnknownVersion(t *testing.T) {
 			_, rollbackError := harness.service.Rollback(RollbackRequest{Cause: models.RollbackCauseUser})
 
 			for _, err := range []error{historyError, rollbackError} {
-				var corruptError *apperrors.ErrVersionStoreCorrupt
+				var corruptError *deployerrors.ErrVersionStoreCorrupt
 				if !errors.As(err, &corruptError) || corruptError.Path != "versions/live.json" {
 					t.Errorf("expected ErrVersionStoreCorrupt for versions/live.json, got %v", err)
 				}
@@ -885,7 +887,7 @@ func TestVersionServiceRejectsLivePointerToUnknownVersion(t *testing.T) {
 		_, rollbackError := harness.service.Rollback(RollbackRequest{Cause: models.RollbackCauseUser})
 
 		for _, err := range []error{historyError, rollbackError} {
-			var corruptError *apperrors.ErrVersionStoreCorrupt
+			var corruptError *deployerrors.ErrVersionStoreCorrupt
 			if !errors.As(err, &corruptError) || corruptError.Path != "versions/live.json" || !strings.Contains(corruptError.Reason, "v9.9.9") {
 				t.Errorf("expected ErrVersionStoreCorrupt for versions/live.json naming v9.9.9, got %v", err)
 			}
@@ -905,7 +907,7 @@ func TestRecordVersionFailsWhenParentSpecIsMissing(t *testing.T) {
 
 	_, err := harness.service.RecordVersion(versionTestRecordRequest(models.WorkflowVersionBumpMinor, models.VersionTriggerUserRequest))
 
-	var exitCoder apperrors.ExitCoder
+	var exitCoder sharederrors.ExitCoder
 	if err == nil || !errors.As(err, &exitCoder) {
 		t.Fatalf("expected a typed error, got %v", err)
 	}
@@ -992,15 +994,15 @@ func TestPromoteRefusedByRuleKeepsLivePointer(t *testing.T) {
 
 			decision, err := harness.service.Promote(PromoteRequest{Version: "v1.1.0", Evidence: testCase.evidence})
 
-			var refusedError *apperrors.ErrPromotionRefused
+			var refusedError *deployerrors.ErrPromotionRefused
 			if !errors.As(err, &refusedError) || refusedError.Version != "v1.1.0" {
 				t.Fatalf("expected ErrPromotionRefused for v1.1.0, got %v", err)
 			}
 			if !reflect.DeepEqual(refusedError.Rules, []string{testCase.wantRule}) || !strings.Contains(err.Error(), testCase.wantRule) {
 				t.Errorf("expected the rule %s listed, got %v (%q)", testCase.wantRule, refusedError.Rules, err.Error())
 			}
-			if apperrors.ExitCodeFor(err) != apperrors.ExitCodeCheckFailed || apperrors.ExitCodeCheckFailed != 6 {
-				t.Errorf("expected exit code 6, got %d", apperrors.ExitCodeFor(err))
+			if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeCheckFailed || sharederrors.ExitCodeCheckFailed != 6 {
+				t.Errorf("expected exit code 6, got %d", sharederrors.ExitCodeFor(err))
 			}
 			if decision.Allowed || !reflect.DeepEqual(promotionReasonRules(decision), []string{testCase.wantRule}) {
 				t.Errorf("expected the refusing decision returned, got %+v", decision)
@@ -1021,13 +1023,13 @@ func TestPromoteRejectsUnknownIncompleteLiveAndOlderVersions(t *testing.T) {
 		wantCode     string
 		wantExitCode int
 	}{
-		{name: "unknown", version: "v9.9.9", wantCode: "version_not_found", wantExitCode: apperrors.ExitCodeNotFound},
-		{name: "incomplete", version: "v1.4.0", wantCode: "version_incomplete", wantExitCode: apperrors.ExitCodeNotFound},
-		{name: "already live", version: "v1.3.0", wantCode: "version_already_live", wantExitCode: apperrors.ExitCodeConflict},
-		{name: "E23 older than live", version: "v1.2.0", wantCode: "version_not_newer", wantExitCode: apperrors.ExitCodeConflict},
-		{name: "leading zero", version: "v1.02.0", wantCode: "invalid_input", wantExitCode: apperrors.ExitCodeInvalidInput},
-		{name: "no v", version: "1.4.0", wantCode: "invalid_input", wantExitCode: apperrors.ExitCodeInvalidInput},
-		{name: "empty", version: "", wantCode: "invalid_input", wantExitCode: apperrors.ExitCodeInvalidInput},
+		{name: "unknown", version: "v9.9.9", wantCode: "version_not_found", wantExitCode: sharederrors.ExitCodeNotFound},
+		{name: "incomplete", version: "v1.4.0", wantCode: "version_incomplete", wantExitCode: sharederrors.ExitCodeNotFound},
+		{name: "already live", version: "v1.3.0", wantCode: "version_already_live", wantExitCode: sharederrors.ExitCodeConflict},
+		{name: "E23 older than live", version: "v1.2.0", wantCode: "version_not_newer", wantExitCode: sharederrors.ExitCodeConflict},
+		{name: "leading zero", version: "v1.02.0", wantCode: "invalid_input", wantExitCode: sharederrors.ExitCodeInvalidInput},
+		{name: "no v", version: "1.4.0", wantCode: "invalid_input", wantExitCode: sharederrors.ExitCodeInvalidInput},
+		{name: "empty", version: "", wantCode: "invalid_input", wantExitCode: sharederrors.ExitCodeInvalidInput},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -1039,11 +1041,11 @@ func TestPromoteRejectsUnknownIncompleteLiveAndOlderVersions(t *testing.T) {
 			_, err := harness.service.Promote(PromoteRequest{Version: testCase.version, Evidence: promotionGoodEvidence()})
 
 			versionTestRequireCode(t, err, testCase.wantCode, testCase.wantExitCode)
-			var invalidInputError *apperrors.ErrInvalidInput
+			var invalidInputError *sharederrors.ErrInvalidInput
 			if testCase.wantCode == "invalid_input" && (!errors.As(err, &invalidInputError) || invalidInputError.Field != "version") {
 				t.Errorf("expected field version, got %v", err)
 			}
-			var notNewerError *apperrors.ErrVersionNotNewer
+			var notNewerError *deployerrors.ErrVersionNotNewer
 			if testCase.wantCode == "version_not_newer" && (!errors.As(err, &notNewerError) || notNewerError.LiveVersion != "v1.3.0") {
 				t.Errorf("expected the live version v1.3.0 named, got %v", err)
 			}
@@ -1066,12 +1068,12 @@ func TestPromoteFailsClosedWhenAStoredReportIsDamaged(t *testing.T) {
 
 		_, err := harness.service.Promote(PromoteRequest{Version: "v1.1.0", Evidence: promotionGoodEvidence()})
 
-		var corruptError *apperrors.ErrVersionCorrupt
+		var corruptError *deployerrors.ErrVersionCorrupt
 		if !errors.As(err, &corruptError) || corruptError.Version != "v1.1.0" || corruptError.Path != "report.json" {
 			t.Fatalf("expected ErrVersionCorrupt for v1.1.0 report.json, got %v", err)
 		}
-		if apperrors.ExitCodeFor(err) != apperrors.ExitCodeInternalError || !bytes.Equal(harness.readForgeFile(t, "versions/live.json"), liveBytesBefore) {
-			t.Errorf("expected exit 1 and live.json unchanged, got %d", apperrors.ExitCodeFor(err))
+		if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeInternalError || !bytes.Equal(harness.readForgeFile(t, "versions/live.json"), liveBytesBefore) {
+			t.Errorf("expected exit 1 and live.json unchanged, got %d", sharederrors.ExitCodeFor(err))
 		}
 	})
 
@@ -1092,12 +1094,12 @@ func TestPromoteFailsClosedWhenAStoredReportIsDamaged(t *testing.T) {
 
 			_, err := harness.service.Promote(PromoteRequest{Version: "v1.1.0", Evidence: promotionGoodEvidence()})
 
-			var corruptError *apperrors.ErrVersionCorrupt
+			var corruptError *deployerrors.ErrVersionCorrupt
 			if !errors.As(err, &corruptError) || corruptError.Version != "v1.0.0" || corruptError.Path != "report.json" {
 				t.Fatalf("expected ErrVersionCorrupt for v1.0.0 report.json, got %v", err)
 			}
-			if apperrors.ExitCodeFor(err) != apperrors.ExitCodeInternalError || !bytes.Equal(harness.readForgeFile(t, "versions/live.json"), liveBytesBefore) {
-				t.Errorf("expected exit 1 and live.json unchanged, got %d", apperrors.ExitCodeFor(err))
+			if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeInternalError || !bytes.Equal(harness.readForgeFile(t, "versions/live.json"), liveBytesBefore) {
+				t.Errorf("expected exit 1 and live.json unchanged, got %d", sharederrors.ExitCodeFor(err))
 			}
 		})
 	}
@@ -1111,7 +1113,7 @@ func TestPromoteFailsClosedWhenAStoredReportIsDamaged(t *testing.T) {
 
 		_, err := harness.service.Promote(PromoteRequest{Version: "v1.1.0", Evidence: promotionGoodEvidence()})
 
-		if err == nil || apperrors.ExitCodeFor(err) != apperrors.ExitCodeInternalError {
+		if err == nil || sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeInternalError {
 			t.Fatalf("expected an exit-1 error, got %v", err)
 		}
 		if !bytes.Equal(harness.readForgeFile(t, "versions/live.json"), liveBytesBefore) {
@@ -1182,7 +1184,7 @@ func TestRollbackWithNothingToGoBackToReturnsNotFound(t *testing.T) {
 
 		_, err := harness.service.Rollback(RollbackRequest{Cause: models.RollbackCauseUser})
 
-		versionTestRequireCode(t, err, "no_live_version", apperrors.ExitCodeNotFound)
+		versionTestRequireCode(t, err, "no_live_version", sharederrors.ExitCodeNotFound)
 		if err.Error() != "no version is live yet; deploy the workflow and let its canary pass first" {
 			t.Errorf("unexpected message %q", err.Error())
 		}
@@ -1195,7 +1197,7 @@ func TestRollbackWithNothingToGoBackToReturnsNotFound(t *testing.T) {
 
 		_, err := harness.service.Rollback(RollbackRequest{Cause: models.RollbackCauseUser})
 
-		versionTestRequireCode(t, err, "no_live_version", apperrors.ExitCodeNotFound)
+		versionTestRequireCode(t, err, "no_live_version", sharederrors.ExitCodeNotFound)
 	})
 
 	t.Run("E16 only v1.0.0 was ever live", func(t *testing.T) {
@@ -1204,12 +1206,12 @@ func TestRollbackWithNothingToGoBackToReturnsNotFound(t *testing.T) {
 
 		_, err := harness.service.Rollback(RollbackRequest{Cause: models.RollbackCauseUser})
 
-		var noEarlierError *apperrors.ErrNoEarlierVersion
+		var noEarlierError *deployerrors.ErrNoEarlierVersion
 		if !errors.As(err, &noEarlierError) || noEarlierError.LiveVersion != "v1.0.0" {
 			t.Fatalf("expected ErrNoEarlierVersion naming v1.0.0, got %v", err)
 		}
-		if apperrors.ExitCodeFor(err) != apperrors.ExitCodeNotFound {
-			t.Errorf("expected exit code 3, got %d", apperrors.ExitCodeFor(err))
+		if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeNotFound {
+			t.Errorf("expected exit code 3, got %d", sharederrors.ExitCodeFor(err))
 		}
 	})
 }
@@ -1223,14 +1225,14 @@ func TestRollbackToTargetChecksTheTarget(t *testing.T) {
 		wantCode     string
 		wantExitCode int
 	}{
-		{name: "E18 leading zero", toVersion: "v1.02.0", wantCode: "invalid_input", wantExitCode: apperrors.ExitCodeInvalidInput},
-		{name: "E18 no v", toVersion: "1.2.0", wantCode: "invalid_input", wantExitCode: apperrors.ExitCodeInvalidInput},
-		{name: "E18 two parts", toVersion: "v1.2", wantCode: "invalid_input", wantExitCode: apperrors.ExitCodeInvalidInput},
-		{name: "a space", toVersion: " ", wantCode: "invalid_input", wantExitCode: apperrors.ExitCodeInvalidInput},
-		{name: "E19 never live", toVersion: "v1.3.0", wantCode: "version_never_live", wantExitCode: apperrors.ExitCodeGateNotPassed},
-		{name: "E20 the live version", toVersion: "v1.2.0", wantCode: "version_already_live", wantExitCode: apperrors.ExitCodeConflict},
-		{name: "unknown", toVersion: "v9.0.0", wantCode: "version_not_found", wantExitCode: apperrors.ExitCodeNotFound},
-		{name: "E12 incomplete", toVersion: "v1.4.0", wantCode: "version_incomplete", wantExitCode: apperrors.ExitCodeNotFound},
+		{name: "E18 leading zero", toVersion: "v1.02.0", wantCode: "invalid_input", wantExitCode: sharederrors.ExitCodeInvalidInput},
+		{name: "E18 no v", toVersion: "1.2.0", wantCode: "invalid_input", wantExitCode: sharederrors.ExitCodeInvalidInput},
+		{name: "E18 two parts", toVersion: "v1.2", wantCode: "invalid_input", wantExitCode: sharederrors.ExitCodeInvalidInput},
+		{name: "a space", toVersion: " ", wantCode: "invalid_input", wantExitCode: sharederrors.ExitCodeInvalidInput},
+		{name: "E19 never live", toVersion: "v1.3.0", wantCode: "version_never_live", wantExitCode: sharederrors.ExitCodeGateNotPassed},
+		{name: "E20 the live version", toVersion: "v1.2.0", wantCode: "version_already_live", wantExitCode: sharederrors.ExitCodeConflict},
+		{name: "unknown", toVersion: "v9.0.0", wantCode: "version_not_found", wantExitCode: sharederrors.ExitCodeNotFound},
+		{name: "E12 incomplete", toVersion: "v1.4.0", wantCode: "version_incomplete", wantExitCode: sharederrors.ExitCodeNotFound},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -1314,15 +1316,15 @@ func TestRollbackRefusesTamperedVersion(t *testing.T) {
 
 			_, err := harness.service.Rollback(RollbackRequest{Cause: models.RollbackCauseUser})
 
-			var corruptError *apperrors.ErrVersionCorrupt
+			var corruptError *deployerrors.ErrVersionCorrupt
 			if !errors.As(err, &corruptError) {
 				t.Fatalf("expected ErrVersionCorrupt, got %v", err)
 			}
 			if corruptError.Version != "v1.1.0" || corruptError.Path != testCase.wantPath || corruptError.Reason != testCase.wantReason {
 				t.Errorf("expected v1.1.0 %s %q, got %+v", testCase.wantPath, testCase.wantReason, corruptError)
 			}
-			if apperrors.ExitCodeFor(err) != apperrors.ExitCodeInternalError || !bytes.Equal(harness.readForgeFile(t, "versions/live.json"), liveBytesBefore) {
-				t.Errorf("expected exit 1 and live.json unchanged, got %d", apperrors.ExitCodeFor(err))
+			if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeInternalError || !bytes.Equal(harness.readForgeFile(t, "versions/live.json"), liveBytesBefore) {
+				t.Errorf("expected exit 1 and live.json unchanged, got %d", sharederrors.ExitCodeFor(err))
 			}
 		})
 	}
@@ -1348,7 +1350,7 @@ func TestRollbackRefusesTamperedVersion(t *testing.T) {
 
 		_, err := harness.service.Promote(PromoteRequest{Version: "v1.1.0", Evidence: promotionGoodEvidence()})
 
-		var corruptError *apperrors.ErrVersionCorrupt
+		var corruptError *deployerrors.ErrVersionCorrupt
 		if !errors.As(err, &corruptError) || corruptError.Path != "prompts/draft.md" {
 			t.Fatalf("expected ErrVersionCorrupt for prompts/draft.md, got %v", err)
 		}
@@ -1391,7 +1393,7 @@ func TestRollbackRefusesMetaWithUnsafeFileList(t *testing.T) {
 
 			_, err := harness.service.Rollback(RollbackRequest{Cause: models.RollbackCauseUser})
 
-			var corruptError *apperrors.ErrVersionCorrupt
+			var corruptError *deployerrors.ErrVersionCorrupt
 			if !errors.As(err, &corruptError) || corruptError.Version != "v1.0.0" {
 				t.Fatalf("expected ErrVersionCorrupt for v1.0.0, got %v", err)
 			}
@@ -1425,7 +1427,7 @@ func TestRollbackRejectsUnknownCauseAndBadNote(t *testing.T) {
 
 			_, err := harness.service.Rollback(RollbackRequest{Cause: testCase.cause, Note: testCase.note})
 
-			var invalidInputError *apperrors.ErrInvalidInput
+			var invalidInputError *sharederrors.ErrInvalidInput
 			if !errors.As(err, &invalidInputError) || invalidInputError.Field != testCase.wantField {
 				t.Fatalf("expected ErrInvalidInput field %s, got %v", testCase.wantField, err)
 			}
@@ -1460,12 +1462,12 @@ func TestRollbackWriteFailureKeepsOldPointer(t *testing.T) {
 
 	_, err := harness.service.Rollback(RollbackRequest{Cause: models.RollbackCauseUser})
 
-	var savingError *apperrors.ErrSavingVersion
+	var savingError *deployerrors.ErrSavingVersion
 	if !errors.As(err, &savingError) || !errors.Is(err, testutil.ErrDiskFull) {
 		t.Fatalf("expected ErrSavingVersion keeping the disk error, got %v", err)
 	}
-	if apperrors.ExitCodeFor(err) != apperrors.ExitCodeInternalError {
-		t.Errorf("expected exit code 1, got %d", apperrors.ExitCodeFor(err))
+	if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeInternalError {
+		t.Errorf("expected exit code 1, got %d", sharederrors.ExitCodeFor(err))
 	}
 	if !bytes.Equal(harness.readForgeFile(t, "versions/live.json"), liveBytesBefore) {
 		t.Error("expected the old pointer to stay")
@@ -1482,12 +1484,12 @@ func TestPromoteWriteFailureKeepsOldPointer(t *testing.T) {
 
 	_, err := harness.service.Promote(PromoteRequest{Version: "v1.1.0", Evidence: promotionGoodEvidence()})
 
-	var savingError *apperrors.ErrSavingVersion
+	var savingError *deployerrors.ErrSavingVersion
 	if !errors.As(err, &savingError) || !errors.Is(err, testutil.ErrDiskFull) {
 		t.Fatalf("expected ErrSavingVersion keeping the disk error, got %v", err)
 	}
-	if apperrors.ExitCodeFor(err) != apperrors.ExitCodeInternalError {
-		t.Errorf("expected exit code 1, got %d", apperrors.ExitCodeFor(err))
+	if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeInternalError {
+		t.Errorf("expected exit code 1, got %d", sharederrors.ExitCodeFor(err))
 	}
 	if !bytes.Equal(harness.readForgeFile(t, "versions/live.json"), liveBytesBefore) {
 		t.Error("expected the old pointer to stay")
@@ -1525,7 +1527,7 @@ func TestVersionServiceStoreReadFailuresAreLoadingErrors(t *testing.T) {
 
 			err := versionTestCallReadFailureMethod(harness, testCase.method)
 
-			versionTestRequireCode(t, err, "version_store_load_failed", apperrors.ExitCodeInternalError)
+			versionTestRequireCode(t, err, "version_store_load_failed", sharederrors.ExitCodeInternalError)
 			if !errors.Is(err, testutil.ErrDiskFull) {
 				t.Errorf("expected the disk error kept, got %v", err)
 			}

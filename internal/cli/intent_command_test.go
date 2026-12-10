@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/dtos"
 	"harness_cli/internal/models"
 	"harness_cli/internal/repositories"
@@ -85,7 +85,7 @@ func TestIntentShowPrintsTheContract(t *testing.T) {
 			"  SC4 simulated-clock daily digest arrives by 08:30 local\n" +
 			"Signed:   no\n" +
 			"Hash:     " + fixtureContentHashForCommandTest(t) + "\n"
-		if result.ExitCode != apperrors.ExitCodeSuccess || result.Stderr != "" {
+		if result.ExitCode != sharederrors.ExitCodeSuccess || result.Stderr != "" {
 			t.Fatalf("expected exit 0 and no stderr, got exit %d and %q", result.ExitCode, result.Stderr)
 		}
 		if result.Stdout != expectedOutput {
@@ -99,7 +99,7 @@ func TestIntentShowPrintsTheContract(t *testing.T) {
 
 		result := runCommandForTest(t, newIntentCommand(newTestIntentService(fileStore)), "", "show")
 
-		if result.ExitCode != apperrors.ExitCodeSuccess {
+		if result.ExitCode != sharederrors.ExitCodeSuccess {
 			t.Fatalf("expected exit 0, got %d and %q", result.ExitCode, result.Stderr)
 		}
 		if !strings.Contains(result.Stdout, "Autonomy: L9 (canary runs: 0)\n") {
@@ -118,7 +118,7 @@ func TestIntentShowPrintsTheContract(t *testing.T) {
 
 		result := runCommandForTest(t, newIntentCommand(newTestIntentService(fileStore)), "", "show")
 
-		if result.ExitCode != apperrors.ExitCodeSuccess {
+		if result.ExitCode != sharederrors.ExitCodeSuccess {
 			t.Fatalf("expected exit 0, got %d and %q", result.ExitCode, result.Stderr)
 		}
 		if !strings.Contains(result.Stdout, "Trigger:  schedule 0 8 * * 1-5\n") {
@@ -146,7 +146,7 @@ func TestIntentShowPrintsTheContract(t *testing.T) {
 
 		result := runCommandForTest(t, newIntentCommand(newTestIntentService(fileStore)), "", "show")
 
-		if result.ExitCode != apperrors.ExitCodeSuccess {
+		if result.ExitCode != sharederrors.ExitCodeSuccess {
 			t.Fatalf("expected exit 0, got %d and %q", result.ExitCode, result.Stderr)
 		}
 		if !strings.Contains(result.Stdout, "Signed:   yes, by user at 2026-11-28T09:00:00Z (changed since signing)\n") {
@@ -163,7 +163,7 @@ func TestIntentShowJSONPrintsOnlyTheDTO(t *testing.T) {
 
 		result := runCommandForTest(t, newIntentCommand(newTestIntentService(fileStore)), "", "show", "--json")
 
-		if result.ExitCode != apperrors.ExitCodeSuccess || result.Stderr != "" {
+		if result.ExitCode != sharederrors.ExitCodeSuccess || result.Stderr != "" {
 			t.Fatalf("expected exit 0 and no stderr, got exit %d and %q", result.ExitCode, result.Stderr)
 		}
 		var intentDTO dtos.IntentDTO
@@ -187,7 +187,7 @@ func TestIntentShowJSONPrintsOnlyTheDTO(t *testing.T) {
 
 		result := runCommandForTest(t, newIntentCommand(newTestIntentService(fileStore)), "", "show", "--json")
 
-		if result.ExitCode != apperrors.ExitCodeSuccess {
+		if result.ExitCode != sharederrors.ExitCodeSuccess {
 			t.Fatalf("expected exit 0, got %d and %q", result.ExitCode, result.Stderr)
 		}
 		for _, expectedPart := range []string{`"inputs": []`, `"outputs": []`, `"constraints": []`, `"success_criteria": []`} {
@@ -207,7 +207,7 @@ func TestIntentValidatePrintsOKOrProblems(t *testing.T) {
 		result := runCommandForTest(t, newIntentCommand(newTestIntentService(fileStore)), "", "validate")
 
 		expectedOutput := "Intent contract is valid (content hash " + fixtureContentHashForCommandTest(t) + ").\n"
-		if result.ExitCode != apperrors.ExitCodeSuccess || result.Stdout != expectedOutput || result.Stderr != "" {
+		if result.ExitCode != sharederrors.ExitCodeSuccess || result.Stdout != expectedOutput || result.Stderr != "" {
 			t.Errorf("expected exit 0 and %q, got exit %d, stdout %q, stderr %q", expectedOutput, result.ExitCode, result.Stdout, result.Stderr)
 		}
 	})
@@ -224,8 +224,8 @@ func TestIntentValidatePrintsOKOrProblems(t *testing.T) {
 
 		expectedOutput := "goal: goal is required\nautonomy: autonomy must be one of L0, L1, L2, L3\n"
 		expectedError := "Error: the intent contract has 2 problem(s); fix them and run \"forge intent validate\" again\n"
-		if firstResult.ExitCode != apperrors.ExitCodeInvalidInput {
-			t.Errorf("expected exit code %d, got %d", apperrors.ExitCodeInvalidInput, firstResult.ExitCode)
+		if firstResult.ExitCode != sharederrors.ExitCodeInvalidInput {
+			t.Errorf("expected exit code %d, got %d", sharederrors.ExitCodeInvalidInput, firstResult.ExitCode)
 		}
 		if firstResult.Stdout != expectedOutput || firstResult.Stderr != expectedError {
 			t.Errorf("expected stdout %q and stderr %q, got %q and %q", expectedOutput, expectedError, firstResult.Stdout, firstResult.Stderr)
@@ -258,10 +258,10 @@ func TestIntentValidateReadsTheFileOnce(t *testing.T) {
 		expectedOutput   string
 	}{
 		{name: "valid, then edited", firstContent: testutil.JobSearchIntentYAML, laterContent: editedGoalYAML,
-			expectedExitCode: apperrors.ExitCodeSuccess,
+			expectedExitCode: sharederrors.ExitCodeSuccess,
 			expectedOutput:   "Intent contract is valid (content hash " + fixtureContentHashForCommandTest(t) + ").\n"},
 		{name: "broken, then fixed", firstContent: brokenYAML, laterContent: testutil.JobSearchIntentYAML,
-			expectedExitCode: apperrors.ExitCodeInvalidInput,
+			expectedExitCode: sharederrors.ExitCodeInvalidInput,
 			expectedOutput:   "autonomy: autonomy must be one of L0, L1, L2, L3\n"},
 	}
 
@@ -298,21 +298,21 @@ func TestIntentCommandsExitCodesOnErrors(t *testing.T) {
 		expectedErrorPieces []string
 	}{
 		{name: "show with no file", fileStore: emptyStoreForCommandTest, arguments: []string{"show"},
-			expectedExitCode: apperrors.ExitCodeNotFound, expectedErrorPieces: []string{"Error: no intent contract at ", "intent.yaml (run \"forge intake\" first)"}},
+			expectedExitCode: sharederrors.ExitCodeNotFound, expectedErrorPieces: []string{"Error: no intent contract at ", "intent.yaml (run \"forge intake\" first)"}},
 		{name: "validate with no file", fileStore: emptyStoreForCommandTest, arguments: []string{"validate"},
-			expectedExitCode: apperrors.ExitCodeNotFound, expectedErrorPieces: []string{"Error: no intent contract at "}},
+			expectedExitCode: sharederrors.ExitCodeNotFound, expectedErrorPieces: []string{"Error: no intent contract at "}},
 		{name: "show of a malformed file", fileStore: malformedStoreForCommandTest, arguments: []string{"show"},
-			expectedExitCode: apperrors.ExitCodeInvalidInput, expectedErrorPieces: []string{"field autonmy not found"}},
+			expectedExitCode: sharederrors.ExitCodeInvalidInput, expectedErrorPieces: []string{"field autonmy not found"}},
 		{name: "validate of a malformed file", fileStore: malformedStoreForCommandTest, arguments: []string{"validate"},
-			expectedExitCode: apperrors.ExitCodeInvalidInput, expectedErrorPieces: []string{"field autonmy not found"}},
+			expectedExitCode: sharederrors.ExitCodeInvalidInput, expectedErrorPieces: []string{"field autonmy not found"}},
 		{name: "show with an extra argument", fileStore: fixtureStoreForCommandTest, arguments: []string{"show", "extra"},
-			expectedExitCode: apperrors.ExitCodeInvalidInput, expectedErrorPieces: []string{"Error: invalid arguments: ", "intent show takes no arguments"}},
+			expectedExitCode: sharederrors.ExitCodeInvalidInput, expectedErrorPieces: []string{"Error: invalid arguments: ", "intent show takes no arguments"}},
 		{name: "validate with an extra argument", fileStore: fixtureStoreForCommandTest, arguments: []string{"validate", "extra"},
-			expectedExitCode: apperrors.ExitCodeInvalidInput, expectedErrorPieces: []string{"Error: invalid arguments: ", "intent validate takes no arguments"}},
+			expectedExitCode: sharederrors.ExitCodeInvalidInput, expectedErrorPieces: []string{"Error: invalid arguments: ", "intent validate takes no arguments"}},
 		{name: "show of an unreadable file", fileStore: unreadableStoreForCommandTest, arguments: []string{"show"},
-			expectedExitCode: apperrors.ExitCodeInternalError, expectedErrorPieces: []string{"could not load the intent contract: disk full"}},
+			expectedExitCode: sharederrors.ExitCodeInternalError, expectedErrorPieces: []string{"could not load the intent contract: disk full"}},
 		{name: "validate of an unreadable file", fileStore: unreadableStoreForCommandTest, arguments: []string{"validate"},
-			expectedExitCode: apperrors.ExitCodeInternalError, expectedErrorPieces: []string{"could not load the intent contract: disk full"}},
+			expectedExitCode: sharederrors.ExitCodeInternalError, expectedErrorPieces: []string{"could not load the intent contract: disk full"}},
 	}
 
 	for _, testCase := range testCases {
@@ -374,7 +374,7 @@ func TestIntentWithoutSubcommandPrintsHelp(t *testing.T) {
 
 	result := runCommandForTest(t, newIntentCommand(intentService), "")
 
-	if result.ExitCode != apperrors.ExitCodeSuccess {
+	if result.ExitCode != sharederrors.ExitCodeSuccess {
 		t.Fatalf("expected exit 0, got %d and %q", result.ExitCode, result.Stderr)
 	}
 	if !strings.Contains(result.Stdout, "show") || !strings.Contains(result.Stdout, "validate") {
@@ -399,7 +399,7 @@ func TestIntentCommandsRejectUnknownFlags(t *testing.T) {
 
 			result := runCommandForTest(t, newIntentCommand(newTestIntentService(fileStore)), "", testCase.arguments...)
 
-			if result.ExitCode == apperrors.ExitCodeSuccess {
+			if result.ExitCode == sharederrors.ExitCodeSuccess {
 				t.Errorf("expected a non-zero exit code, got 0 with stdout %q", result.Stdout)
 			}
 			if result.Stdout != "" {
@@ -422,8 +422,8 @@ func TestIntentValidateReplacesControlCharactersInProblemLines(t *testing.T) {
 
 	result := runCommandForTest(t, newIntentCommand(newTestIntentService(fileStore)), "", "validate")
 
-	if result.ExitCode != apperrors.ExitCodeInvalidInput {
-		t.Errorf("expected exit code %d, got %d", apperrors.ExitCodeInvalidInput, result.ExitCode)
+	if result.ExitCode != sharederrors.ExitCodeInvalidInput {
+		t.Errorf("expected exit code %d, got %d", sharederrors.ExitCodeInvalidInput, result.ExitCode)
 	}
 	if !strings.HasPrefix(result.Stdout, "autonomy: L3 is not allowed for irreversible financial actions") {
 		t.Errorf("expected the V14 line, got %q", result.Stdout)
@@ -451,7 +451,7 @@ func TestIntentShowPrintsTheLocationAsGiven(t *testing.T) {
 
 	result := runCommandForTest(t, newIntentCommand(newTestIntentService(fileStore)), "", "show")
 
-	if result.ExitCode != apperrors.ExitCodeSuccess {
+	if result.ExitCode != sharederrors.ExitCodeSuccess {
 		t.Fatalf("expected exit 0, got %d and %q", result.ExitCode, result.Stderr)
 	}
 	if !strings.HasPrefix(result.Stdout, "Intent:   /work/my forge/.forge/intent.yaml\n") {

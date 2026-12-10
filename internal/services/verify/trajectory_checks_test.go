@@ -8,7 +8,8 @@ import (
 	"testing"
 
 	"harness_cli/internal/adapters"
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
+	"harness_cli/internal/apperrors/verifyerrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/testutil"
 )
@@ -149,7 +150,7 @@ func TestTrajectoryFromEventsRejectsMalformedKeptEvents(t *testing.T) {
 
 			_, err := TrajectoryFromEvents(runID, "case1", events)
 
-			var malformedError *apperrors.ErrTrajectoryMalformed
+			var malformedError *verifyerrors.ErrTrajectoryMalformed
 			if !errors.As(err, &malformedError) {
 				t.Fatalf("expected ErrTrajectoryMalformed, got %v", err)
 			}
@@ -163,8 +164,8 @@ func TestTrajectoryFromEventsRejectsMalformedKeptEvents(t *testing.T) {
 			if !strings.Contains(err.Error(), runID) {
 				t.Errorf("expected the message to name the run, got %q", err.Error())
 			}
-			if apperrors.ExitCodeFor(err) != apperrors.ExitCodeInvalidInput {
-				t.Errorf("expected exit code 2, got %d", apperrors.ExitCodeFor(err))
+			if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeInvalidInput {
+				t.Errorf("expected exit code 2, got %d", sharederrors.ExitCodeFor(err))
 			}
 		})
 	}

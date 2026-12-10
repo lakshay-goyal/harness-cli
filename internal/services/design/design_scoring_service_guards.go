@@ -3,7 +3,7 @@ package design
 import (
 	"fmt"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 )
 
@@ -18,13 +18,13 @@ func checkDesignWeights(weights models.DesignWeights) error {
 	for position, value := range values {
 		if value < 0 {
 			reason := fmt.Sprintf("weight for %s must not be negative, got %d", names[position], value)
-			return apperrors.NewErrInvalidInput("design weights", reason)
+			return sharederrors.NewErrInvalidInput("design weights", reason)
 		}
 		sum += value
 	}
 	if sum != requiredDesignWeightSum {
 		reason := fmt.Sprintf("weights must add up to %d, got %d", requiredDesignWeightSum, sum)
-		return apperrors.NewErrInvalidInput("design weights", reason)
+		return sharederrors.NewErrInvalidInput("design weights", reason)
 	}
 	return nil
 }

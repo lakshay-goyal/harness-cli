@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/storage"
 )
@@ -112,7 +112,7 @@ func TestProjectRepositoryFindReturnsUnsupportedVersionError(t *testing.T) {
 
 	_, err := repository.FindProjectState()
 
-	var unsupportedError *apperrors.ErrUnsupportedProjectStateVersion
+	var unsupportedError *sharederrors.ErrUnsupportedProjectStateVersion
 	if !errors.As(err, &unsupportedError) {
 		t.Fatalf("expected ErrUnsupportedProjectStateVersion, got %v", err)
 	}

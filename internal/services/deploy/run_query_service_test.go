@@ -6,7 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/deployerrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/repositories"
 	"harness_cli/internal/storage"
@@ -142,11 +143,11 @@ func TestRunQueryServiceListsLatestEntriesAndBuildsLogs(t *testing.T) {
 	t.Run("unknown run", func(t *testing.T) {
 		_, err := runQueryService.GetRunLog("run-20261128T060000-999999")
 
-		var notFoundError *apperrors.ErrRunNotFound
+		var notFoundError *deployerrors.ErrRunNotFound
 		if !errors.As(err, &notFoundError) {
 			t.Fatalf("expected ErrRunNotFound, got %v", err)
 		}
-		deployRequireExitCode(t, err, apperrors.ExitCodeNotFound)
+		deployRequireExitCode(t, err, sharederrors.ExitCodeNotFound)
 	})
 
 	t.Run("bad run id", func(t *testing.T) {
@@ -163,10 +164,10 @@ func TestRunQueryServiceListsLatestEntriesAndBuildsLogs(t *testing.T) {
 
 		_, err := deployNewRunQueryService(fileStore).ListRuns(DefaultRunListLimit)
 
-		var corruptError *apperrors.ErrDeployFileCorrupt
+		var corruptError *deployerrors.ErrDeployFileCorrupt
 		if !errors.As(err, &corruptError) {
 			t.Fatalf("expected ErrDeployFileCorrupt, got %v", err)
 		}
-		deployRequireExitCode(t, err, apperrors.ExitCodeInternalError)
+		deployRequireExitCode(t, err, sharederrors.ExitCodeInternalError)
 	})
 }

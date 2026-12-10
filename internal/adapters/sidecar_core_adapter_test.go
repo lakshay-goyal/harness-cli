@@ -11,7 +11,7 @@ import (
 	"unicode/utf8"
 
 	"harness_cli/internal/adapters"
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/sidecar"
 	"harness_cli/internal/testutil"
@@ -166,7 +166,7 @@ func TestRunStartsTheSidecarWithAContextThatOutlivesTheCaller(t *testing.T) {
 // T05 (R02; spec E05; finder E09, E11): a start failure is returned unchanged, nothing is kept, and the next Run starts again.
 func TestRunReturnsStarterErrorAndRetriesOnNextCall(t *testing.T) {
 	fixture := newSidecarCoreFixture()
-	startError := apperrors.NewErrSidecarUnavailable(sidecar.LanguageTypeScript, "could not start node", nil)
+	startError := sharederrors.NewErrSidecarUnavailable(sidecar.LanguageTypeScript, "could not start node", nil)
 	fixture.starter.startErrors = []error{startError}
 	firstSink := &sidecarCoreRecordingSink{}
 
@@ -176,7 +176,7 @@ func TestRunReturnsStarterErrorAndRetriesOnNextCall(t *testing.T) {
 	if !errors.Is(firstError, startError) {
 		t.Errorf("expected the starter's error unchanged, got %v", firstError)
 	}
-	sidecarCoreAssertExitCode(t, firstError, apperrors.ExitCodeDependencyUnavailable)
+	sidecarCoreAssertExitCode(t, firstError, sharederrors.ExitCodeDependencyUnavailable)
 	if firstSink.emitCallCount() != 0 {
 		t.Errorf("expected no events for a failed start, got %v", eventTypesOf(firstSink.recordedEvents()))
 	}
@@ -210,14 +210,14 @@ func TestRunRefusesSidecarWithoutAgentAbort(t *testing.T) {
 
 			_, err := fixture.adapter.Run(context.Background(), sidecarCoreBuilderRequest(), sink)
 
-			var capabilityError *apperrors.ErrCapabilityNotSupported
+			var capabilityError *sharederrors.ErrCapabilityNotSupported
 			if !errors.As(err, &capabilityError) {
 				t.Fatalf("expected ErrCapabilityNotSupported, got %v", err)
 			}
 			if capabilityError.Capability != testCase.expectedCapability {
 				t.Errorf("expected %s to be named, got %q", testCase.expectedCapability, capabilityError.Capability)
 			}
-			sidecarCoreAssertExitCode(t, err, apperrors.ExitCodeDependencyUnavailable)
+			sidecarCoreAssertExitCode(t, err, sharederrors.ExitCodeDependencyUnavailable)
 			if fixture.client.closeCalls() != 1 {
 				t.Errorf("expected the client to be closed once, got %d", fixture.client.closeCalls())
 			}
@@ -366,14 +366,14 @@ func TestRunWithInvalidWireResultReturnsProtocolViolation(t *testing.T) {
 
 			result, err := fixture.adapter.Run(context.Background(), request, sink)
 
-			var violationError *apperrors.ErrSidecarProtocolViolation
+			var violationError *sharederrors.ErrSidecarProtocolViolation
 			if !errors.As(err, &violationError) {
 				t.Fatalf("expected ErrSidecarProtocolViolation, got %v", err)
 			}
 			if violationError.Language != sidecar.LanguageTypeScript || !strings.Contains(err.Error(), testCase.expectedField) {
 				t.Errorf("expected the typescript language and %s in %q", testCase.expectedField, err.Error())
 			}
-			sidecarCoreAssertExitCode(t, err, apperrors.ExitCodeDependencyUnavailable)
+			sidecarCoreAssertExitCode(t, err, sharederrors.ExitCodeDependencyUnavailable)
 			if result.StopReason != adapters.StopReasonError {
 				t.Errorf("expected stop reason error, got %q", result.StopReason)
 			}
@@ -592,13 +592,13 @@ func TestRunUsesPartialResultFromHostErrorData(t *testing.T) {
 		expectedCostUSD    float64
 		expectErrorEvent   bool
 	}{
-		{name: "budget -32004", hostError: apperrors.NewErrSidecarBudgetExceeded(sidecarCoreMethodAgentRun, "budget", json.RawMessage(sidecarCorePartialBudgetData)), expectedStopReason: adapters.StopReasonBudget, expectedSessionID: "sess-9", expectedCostUSD: 0.4},
-		{name: "aborted -32002", hostError: apperrors.NewErrSidecarRunAborted(sidecarCoreMethodAgentRun, "aborted", json.RawMessage(sidecarCorePartialBudgetData)), expectedStopReason: adapters.StopReasonAborted, expectedSessionID: "sess-9", expectedCostUSD: 0.4, expectErrorEvent: true},
-		{name: "upstream -32003", hostError: apperrors.NewErrSidecarUpstream(sidecarCoreMethodAgentRun, "overloaded", json.RawMessage(sidecarCorePartialBudgetData)), expectedStopReason: adapters.StopReasonError, expectedSessionID: "sess-9", expectedCostUSD: 0.4, expectErrorEvent: true},
-		{name: "bad session id in data falls back", hostError: apperrors.NewErrSidecarBudgetExceeded(sidecarCoreMethodAgentRun, "budget", json.RawMessage(`{"session_id":"../x","usage":{"model":"m","input_tokens":1,"output_tokens":1,"cache_read_tokens":0,"cache_write_tokens":0,"cost_usd":0.4},"stop_reason":"budget"}`)), expectedStopReason: adapters.StopReasonBudget},
-		{name: "malformed data falls back", hostError: apperrors.NewErrSidecarBudgetExceeded(sidecarCoreMethodAgentRun, "budget", json.RawMessage(`{bad`)), expectedStopReason: adapters.StopReasonBudget},
-		{name: "negative cost in data falls back", hostError: apperrors.NewErrSidecarBudgetExceeded(sidecarCoreMethodAgentRun, "budget", json.RawMessage(`{"session_id":"sess-9","usage":{"model":"m","input_tokens":1,"output_tokens":1,"cache_read_tokens":0,"cache_write_tokens":0,"cost_usd":-0.4},"stop_reason":"budget"}`)), expectedStopReason: adapters.StopReasonBudget},
-		{name: "stop reason in data never wins", hostError: apperrors.NewErrSidecarBudgetExceeded(sidecarCoreMethodAgentRun, "budget", json.RawMessage(strings.Replace(sidecarCorePartialBudgetData, `"stop_reason":"budget"`, `"stop_reason":"completed"`, 1))), expectedStopReason: adapters.StopReasonBudget, expectedSessionID: "sess-9", expectedCostUSD: 0.4},
+		{name: "budget -32004", hostError: sharederrors.NewErrSidecarBudgetExceeded(sidecarCoreMethodAgentRun, "budget", json.RawMessage(sidecarCorePartialBudgetData)), expectedStopReason: adapters.StopReasonBudget, expectedSessionID: "sess-9", expectedCostUSD: 0.4},
+		{name: "aborted -32002", hostError: sharederrors.NewErrSidecarRunAborted(sidecarCoreMethodAgentRun, "aborted", json.RawMessage(sidecarCorePartialBudgetData)), expectedStopReason: adapters.StopReasonAborted, expectedSessionID: "sess-9", expectedCostUSD: 0.4, expectErrorEvent: true},
+		{name: "upstream -32003", hostError: sharederrors.NewErrSidecarUpstream(sidecarCoreMethodAgentRun, "overloaded", json.RawMessage(sidecarCorePartialBudgetData)), expectedStopReason: adapters.StopReasonError, expectedSessionID: "sess-9", expectedCostUSD: 0.4, expectErrorEvent: true},
+		{name: "bad session id in data falls back", hostError: sharederrors.NewErrSidecarBudgetExceeded(sidecarCoreMethodAgentRun, "budget", json.RawMessage(`{"session_id":"../x","usage":{"model":"m","input_tokens":1,"output_tokens":1,"cache_read_tokens":0,"cache_write_tokens":0,"cost_usd":0.4},"stop_reason":"budget"}`)), expectedStopReason: adapters.StopReasonBudget},
+		{name: "malformed data falls back", hostError: sharederrors.NewErrSidecarBudgetExceeded(sidecarCoreMethodAgentRun, "budget", json.RawMessage(`{bad`)), expectedStopReason: adapters.StopReasonBudget},
+		{name: "negative cost in data falls back", hostError: sharederrors.NewErrSidecarBudgetExceeded(sidecarCoreMethodAgentRun, "budget", json.RawMessage(`{"session_id":"sess-9","usage":{"model":"m","input_tokens":1,"output_tokens":1,"cache_read_tokens":0,"cache_write_tokens":0,"cost_usd":-0.4},"stop_reason":"budget"}`)), expectedStopReason: adapters.StopReasonBudget},
+		{name: "stop reason in data never wins", hostError: sharederrors.NewErrSidecarBudgetExceeded(sidecarCoreMethodAgentRun, "budget", json.RawMessage(strings.Replace(sidecarCorePartialBudgetData, `"stop_reason":"budget"`, `"stop_reason":"completed"`, 1))), expectedStopReason: adapters.StopReasonBudget, expectedSessionID: "sess-9", expectedCostUSD: 0.4},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -636,7 +636,7 @@ func TestRunUsesPartialResultFromHostErrorData(t *testing.T) {
 
 	t.Run("budget returns no error (E20)", func(t *testing.T) {
 		fixture := newSidecarCoreFixture()
-		fixture.client.defaultRunScript = sidecarCoreFakeRunScript{err: apperrors.NewErrSidecarBudgetExceeded(sidecarCoreMethodAgentRun, "budget", json.RawMessage(sidecarCorePartialBudgetData))}
+		fixture.client.defaultRunScript = sidecarCoreFakeRunScript{err: sharederrors.NewErrSidecarBudgetExceeded(sidecarCoreMethodAgentRun, "budget", json.RawMessage(sidecarCorePartialBudgetData))}
 
 		_, err := fixture.adapter.Run(context.Background(), sidecarCoreBuilderRequest(), &sidecarCoreRecordingSink{})
 
@@ -808,9 +808,9 @@ func TestRunSinkFailuresOnFramingEvents(t *testing.T) {
 
 // T21 (R19, §4.5 rows 5–8; spec E35–E37; finder E04, E37): host errors map to stop reasons, errors, exit codes and error events; none sends abort.
 func TestRunMapsHostErrorsToStopReasons(t *testing.T) {
-	crashError := apperrors.NewErrSidecarCrashed(sidecar.LanguageTypeScript, 1, nil)
-	callFailedError := apperrors.NewErrSidecarCallFailed(sidecarCoreMethodAgentRun, "bad params", -32602, nil)
-	tooLargeError := apperrors.NewErrSidecarMessageTooLarge(sidecarCoreMethodAgentRun, 9000000, 8388608)
+	crashError := sharederrors.NewErrSidecarCrashed(sidecar.LanguageTypeScript, 1, nil)
+	callFailedError := sharederrors.NewErrSidecarCallFailed(sidecarCoreMethodAgentRun, "bad params", -32602, nil)
+	tooLargeError := sharederrors.NewErrSidecarMessageTooLarge(sidecarCoreMethodAgentRun, 9000000, 8388608)
 	testCases := []struct {
 		name               string
 		hostError          error
@@ -819,12 +819,12 @@ func TestRunMapsHostErrorsToStopReasons(t *testing.T) {
 		expectedExitCode   int  // 0 means no error is returned
 		expectedEventCode  string
 	}{
-		{name: "upstream becomes ErrCoreUpstream (E35)", hostError: apperrors.NewErrSidecarUpstream(sidecarCoreMethodAgentRun, "overloaded", nil), expectedStopReason: adapters.StopReasonError, expectedExitCode: apperrors.ExitCodeDependencyUnavailable, expectedEventCode: "core_upstream_error"},
-		{name: "budget (E36)", hostError: apperrors.NewErrSidecarBudgetExceeded(sidecarCoreMethodAgentRun, "budget", nil), expectedStopReason: adapters.StopReasonBudget},
-		{name: "run aborted (E36)", hostError: apperrors.NewErrSidecarRunAborted(sidecarCoreMethodAgentRun, "aborted", nil), expectedStopReason: adapters.StopReasonAborted, expectedSame: true, expectedExitCode: apperrors.ExitCodeCancelled, expectedEventCode: "sidecar_run_aborted"},
-		{name: "crash (E37)", hostError: crashError, expectedStopReason: adapters.StopReasonError, expectedSame: true, expectedExitCode: apperrors.ExitCodeDependencyUnavailable, expectedEventCode: "sidecar_crashed"},
-		{name: "call failed", hostError: callFailedError, expectedStopReason: adapters.StopReasonError, expectedSame: true, expectedExitCode: apperrors.ExitCodeInternalError, expectedEventCode: "sidecar_call_failed"},
-		{name: "message too large", hostError: tooLargeError, expectedStopReason: adapters.StopReasonError, expectedSame: true, expectedExitCode: apperrors.ExitCodeInternalError, expectedEventCode: "sidecar_message_too_large"},
+		{name: "upstream becomes ErrCoreUpstream (E35)", hostError: sharederrors.NewErrSidecarUpstream(sidecarCoreMethodAgentRun, "overloaded", nil), expectedStopReason: adapters.StopReasonError, expectedExitCode: sharederrors.ExitCodeDependencyUnavailable, expectedEventCode: "core_upstream_error"},
+		{name: "budget (E36)", hostError: sharederrors.NewErrSidecarBudgetExceeded(sidecarCoreMethodAgentRun, "budget", nil), expectedStopReason: adapters.StopReasonBudget},
+		{name: "run aborted (E36)", hostError: sharederrors.NewErrSidecarRunAborted(sidecarCoreMethodAgentRun, "aborted", nil), expectedStopReason: adapters.StopReasonAborted, expectedSame: true, expectedExitCode: sharederrors.ExitCodeCancelled, expectedEventCode: "sidecar_run_aborted"},
+		{name: "crash (E37)", hostError: crashError, expectedStopReason: adapters.StopReasonError, expectedSame: true, expectedExitCode: sharederrors.ExitCodeDependencyUnavailable, expectedEventCode: "sidecar_crashed"},
+		{name: "call failed", hostError: callFailedError, expectedStopReason: adapters.StopReasonError, expectedSame: true, expectedExitCode: sharederrors.ExitCodeInternalError, expectedEventCode: "sidecar_call_failed"},
+		{name: "message too large", hostError: tooLargeError, expectedStopReason: adapters.StopReasonError, expectedSame: true, expectedExitCode: sharederrors.ExitCodeInternalError, expectedEventCode: "sidecar_message_too_large"},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -878,11 +878,11 @@ func TestRunMapsHostErrorsToStopReasons(t *testing.T) {
 
 	t.Run("upstream message is carried (E35)", func(t *testing.T) {
 		fixture := newSidecarCoreFixture()
-		fixture.client.defaultRunScript = sidecarCoreFakeRunScript{err: apperrors.NewErrSidecarUpstream(sidecarCoreMethodAgentRun, "overloaded", nil)}
+		fixture.client.defaultRunScript = sidecarCoreFakeRunScript{err: sharederrors.NewErrSidecarUpstream(sidecarCoreMethodAgentRun, "overloaded", nil)}
 
 		_, err := fixture.adapter.Run(context.Background(), sidecarCoreBuilderRequest(), &sidecarCoreRecordingSink{})
 
-		var upstreamError *apperrors.ErrCoreUpstream
+		var upstreamError *sharederrors.ErrCoreUpstream
 		if !errors.As(err, &upstreamError) || err.Error() != "the agent core failed: overloaded" {
 			t.Errorf("expected ErrCoreUpstream \"the agent core failed: overloaded\", got %v", err)
 		}
@@ -892,7 +892,7 @@ func TestRunMapsHostErrorsToStopReasons(t *testing.T) {
 // T22 (R18; spec E38): a failed resumed run is recorded under the resumed session id.
 func TestFailedRunUsesResumeSessionIdentifier(t *testing.T) {
 	fixture := newSidecarCoreFixture()
-	fixture.client.defaultRunScript = sidecarCoreFakeRunScript{err: apperrors.NewErrSidecarCrashed(sidecar.LanguageTypeScript, 1, nil)}
+	fixture.client.defaultRunScript = sidecarCoreFakeRunScript{err: sharederrors.NewErrSidecarCrashed(sidecar.LanguageTypeScript, 1, nil)}
 	request := sidecarCoreBuilderRequest()
 	request.ResumeSessionID = "sess-1"
 	sink := &sidecarCoreRecordingSink{}
@@ -927,7 +927,7 @@ func TestAbortFailureIsRecordedAndOutcomeKept(t *testing.T) {
 		expectAbortFailed     bool
 		expectedEventTypeList []string
 	}{
-		{name: "abort fails", abortError: apperrors.NewErrSidecarCrashed(sidecar.LanguageTypeScript, 1, nil), expectAbortFailed: true, expectedEventTypeList: []string{"run_started", "error", "usage", "run_finished"}},
+		{name: "abort fails", abortError: sharederrors.NewErrSidecarCrashed(sidecar.LanguageTypeScript, 1, nil), expectAbortFailed: true, expectedEventTypeList: []string{"run_started", "error", "usage", "run_finished"}},
 		{name: "abort answers aborted false", abortResultJSON: `{"aborted":false}`, expectedEventTypeList: sidecarCoreClosingEvents},
 	}
 	for _, testCase := range testCases {
@@ -953,7 +953,7 @@ func TestAbortFailureIsRecordedAndOutcomeKept(t *testing.T) {
 
 	t.Run("no abort_failed event once the sink is broken (row 1)", func(t *testing.T) {
 		fixture := newSidecarCoreFixture()
-		fixture.client.abortError = apperrors.NewErrSidecarCrashed(sidecar.LanguageTypeScript, 1, nil)
+		fixture.client.abortError = sharederrors.NewErrSidecarCrashed(sidecar.LanguageTypeScript, 1, nil)
 		fixture.client.defaultRunScript = sidecarCoreFakeRunScript{
 			steps:      []sidecarCoreFakeStep{sidecarCoreNotifyStep(sidecarCoreTestRunID, "assistant_text", `{"text":"x"}`)},
 			resultJSON: sidecarCoreDefaultResultJSON,
@@ -1010,7 +1010,7 @@ func TestForkValidatesIdentifiersAndMapsErrors(t *testing.T) {
 		{name: "blank returned id", forkResultJSON: `{"session_id":""}`},
 		{name: "same id returned", forkResultJSON: `{"session_id":"sess-1"}`},
 		{name: "traversal id returned", forkResultJSON: `{"session_id":"../x"}`},
-		{name: "upstream error", forkError: apperrors.NewErrSidecarUpstream(sidecarCoreMethodAgentFork, "no such session", nil), expectUpstream: true},
+		{name: "upstream error", forkError: sharederrors.NewErrSidecarUpstream(sidecarCoreMethodAgentFork, "no such session", nil), expectUpstream: true},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -1020,8 +1020,8 @@ func TestForkValidatesIdentifiersAndMapsErrors(t *testing.T) {
 
 			_, err := fixture.adapter.Fork(context.Background(), "sess-1")
 
-			var upstreamError *apperrors.ErrCoreUpstream
-			var violationError *apperrors.ErrSidecarProtocolViolation
+			var upstreamError *sharederrors.ErrCoreUpstream
+			var violationError *sharederrors.ErrSidecarProtocolViolation
 			if testCase.expectUpstream && !errors.As(err, &upstreamError) {
 				t.Errorf("expected ErrCoreUpstream, got %v", err)
 			}
@@ -1063,12 +1063,12 @@ func TestCloseIsIdempotentAndBlocksLaterCalls(t *testing.T) {
 			t.Errorf("expected nil from both Close calls, got %v and %v", firstClose, secondClose)
 		}
 		for _, err := range []error{runError, forkError} {
-			var closedError *apperrors.ErrSidecarClosed
+			var closedError *sharederrors.ErrSidecarClosed
 			if !errors.As(err, &closedError) {
 				t.Errorf("expected ErrSidecarClosed, got %v", err)
 				continue
 			}
-			sidecarCoreAssertExitCode(t, err, apperrors.ExitCodeInternalError)
+			sidecarCoreAssertExitCode(t, err, sharederrors.ExitCodeInternalError)
 		}
 		if fixture.starter.startCalls() != 0 {
 			t.Errorf("expected the starter never to be called, got %d", fixture.starter.startCalls())
@@ -1324,7 +1324,7 @@ func TestCloseDuringActiveRunEndsTheRunWithoutDeadlock(t *testing.T) {
 	if closeError != nil {
 		t.Errorf("expected Close to succeed, got %v", closeError)
 	}
-	var closedError *apperrors.ErrSidecarClosed
+	var closedError *sharederrors.ErrSidecarClosed
 	if !errors.As(err, &closedError) || result.StopReason != adapters.StopReasonError {
 		t.Errorf("expected ErrSidecarClosed and stop error, got %+v, %v", result, err)
 	}
@@ -1354,7 +1354,7 @@ func TestCloseReturnsClientCloseErrorOnce(t *testing.T) {
 	if secondClose != nil {
 		t.Errorf("expected nil from the second Close, got %v", secondClose)
 	}
-	var closedError *apperrors.ErrSidecarClosed
+	var closedError *sharederrors.ErrSidecarClosed
 	if !errors.As(laterRunError, &closedError) {
 		t.Errorf("expected ErrSidecarClosed after Close, got %v", laterRunError)
 	}
@@ -1370,7 +1370,7 @@ func TestRunReusesIdentifierAfterRunFinishes(t *testing.T) {
 	firstResult, firstError := fixture.adapter.Run(context.Background(), sidecarCoreBuilderRequest(), &sidecarCoreRecordingSink{})
 	secondResult, secondError := fixture.adapter.Run(context.Background(), sidecarCoreBuilderRequest(), &sidecarCoreRecordingSink{})
 
-	var protocolError *apperrors.ErrSidecarProtocolViolation
+	var protocolError *sharederrors.ErrSidecarProtocolViolation
 	if !errors.As(violationError, &protocolError) {
 		t.Fatalf("expected the first run to fail with a protocol violation, got %v", violationError)
 	}
@@ -1386,7 +1386,7 @@ func TestRunReusesIdentifierAfterRunFinishes(t *testing.T) {
 func TestRunReturnsFirstSinkErrorOnClosingErrorEvents(t *testing.T) {
 	t.Run("error event of an upstream failure", func(t *testing.T) {
 		fixture := newSidecarCoreFixture()
-		fixture.client.defaultRunScript = sidecarCoreFakeRunScript{err: apperrors.NewErrSidecarUpstream(sidecarCoreMethodAgentRun, "overloaded", nil)}
+		fixture.client.defaultRunScript = sidecarCoreFakeRunScript{err: sharederrors.NewErrSidecarUpstream(sidecarCoreMethodAgentRun, "overloaded", nil)}
 		sink := &sidecarCoreRecordingSink{failOnCall: 2}
 
 		_, err := fixture.adapter.Run(context.Background(), sidecarCoreBuilderRequest(), sink)
@@ -1403,7 +1403,7 @@ func TestRunReturnsFirstSinkErrorOnClosingErrorEvents(t *testing.T) {
 		fixture := newSidecarCoreFixture()
 		ctx, cancel := context.WithCancel(context.Background())
 		defer cancel()
-		fixture.client.abortError = apperrors.NewErrSidecarCrashed(sidecar.LanguageTypeScript, 1, nil)
+		fixture.client.abortError = sharederrors.NewErrSidecarCrashed(sidecar.LanguageTypeScript, 1, nil)
 		fixture.client.defaultRunScript = sidecarCoreFakeRunScript{steps: []sidecarCoreFakeStep{{action: cancel}}, resultJSON: sidecarCoreDefaultResultJSON}
 		sink := &sidecarCoreRecordingSink{failOnCall: 2}
 

@@ -15,7 +15,8 @@ import (
 	"time"
 
 	"harness_cli/internal/adapters"
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/bencherrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/repositories"
 	"harness_cli/internal/services/research"
@@ -26,15 +27,15 @@ import (
 // scorecardServiceRequireInvalidInput stops the test unless err is an exit-2 ErrInvalidInput for the field.
 func scorecardServiceRequireInvalidInput(t *testing.T, err error, expectedField string) {
 	t.Helper()
-	var invalidInput *apperrors.ErrInvalidInput
+	var invalidInput *sharederrors.ErrInvalidInput
 	if !errors.As(err, &invalidInput) {
 		t.Fatalf("expected *apperrors.ErrInvalidInput, got %T: %v", err, err)
 	}
 	if invalidInput.Field != expectedField {
 		t.Errorf("expected field %q, got %q", expectedField, invalidInput.Field)
 	}
-	if apperrors.ExitCodeFor(err) != apperrors.ExitCodeInvalidInput {
-		t.Errorf("expected exit code 2, got %d", apperrors.ExitCodeFor(err))
+	if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeInvalidInput {
+		t.Errorf("expected exit code 2, got %d", sharederrors.ExitCodeFor(err))
 	}
 }
 
@@ -113,27 +114,27 @@ func TestScoreRunLoadsTasksFromTheTaskSet(t *testing.T) {
 
 		scorecard, err := world.newService().ScoreRun(context.Background(), scorecardTestRequest("ghost"))
 
-		var notFound *apperrors.ErrScorecardTaskNotFound
+		var notFound *bencherrors.ErrScorecardTaskNotFound
 		if !errors.As(err, &notFound) || notFound.TaskID != "ghost" {
 			t.Fatalf("expected ErrScorecardTaskNotFound for ghost, got %T: %v", err, err)
 		}
-		if apperrors.ExitCodeFor(err) != apperrors.ExitCodeNotFound || scorecard != nil {
-			t.Errorf("expected exit 3 and no scorecard, got %d and %v", apperrors.ExitCodeFor(err), scorecard)
+		if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeNotFound || scorecard != nil {
+			t.Errorf("expected exit 3 and no scorecard, got %d and %v", sharederrors.ExitCodeFor(err), scorecard)
 		}
 	})
 	t.Run("a task file that is invalid keeps its cause", func(t *testing.T) {
 		world := newScorecardTestWorld()
-		cause := apperrors.NewErrBenchTaskFileInvalid("tasks/x/task.yaml", "is not valid YAML: bad", nil)
+		cause := bencherrors.NewErrBenchTaskFileInvalid("tasks/x/task.yaml", "is not valid YAML: bad", nil)
 		world.taskRepository.findErrors["x"] = cause
 
 		scorecard, err := world.newService().ScoreRun(context.Background(), scorecardTestRequest("x"))
 
-		var invalidTask *apperrors.ErrScorecardTaskInvalid
+		var invalidTask *bencherrors.ErrScorecardTaskInvalid
 		if !errors.As(err, &invalidTask) || invalidTask.TaskID != "x" {
 			t.Fatalf("expected ErrScorecardTaskInvalid for x, got %T: %v", err, err)
 		}
-		if !errors.Is(err, cause) || apperrors.ExitCodeFor(err) != apperrors.ExitCodeInvalidInput || scorecard != nil {
-			t.Errorf("expected the cause kept, exit 2 and no scorecard, got %v, %d, %v", errors.Is(err, cause), apperrors.ExitCodeFor(err), scorecard)
+		if !errors.Is(err, cause) || sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeInvalidInput || scorecard != nil {
+			t.Errorf("expected the cause kept, exit 2 and no scorecard, got %v, %d, %v", errors.Is(err, cause), sharederrors.ExitCodeFor(err), scorecard)
 		}
 	})
 	t.Run("any other load error is an internal error", func(t *testing.T) {
@@ -142,12 +143,12 @@ func TestScoreRunLoadsTasksFromTheTaskSet(t *testing.T) {
 
 		scorecard, err := world.newService().ScoreRun(context.Background(), scorecardTestRequest("x"))
 
-		var internalError *apperrors.ErrScorecardInternal
+		var internalError *bencherrors.ErrScorecardInternal
 		if !errors.As(err, &internalError) || internalError.Reason != "load_task" {
 			t.Fatalf("expected ErrScorecardInternal load_task, got %T: %v", err, err)
 		}
-		if apperrors.ExitCodeFor(err) != apperrors.ExitCodeInternalError || scorecard != nil {
-			t.Errorf("expected exit 1 and no scorecard, got %d and %v", apperrors.ExitCodeFor(err), scorecard)
+		if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeInternalError || scorecard != nil {
+			t.Errorf("expected exit 1 and no scorecard, got %d and %v", sharederrors.ExitCodeFor(err), scorecard)
 		}
 	})
 }
@@ -445,8 +446,8 @@ func TestScoreRunListTasksFailureReturnsInternalError(t *testing.T) {
 
 	scorecard, err := service.ScoreRun(context.Background(), ScoreRunRequest{RunDirectory: scorecardTestRunDirectory})
 
-	var internalError *apperrors.ErrScorecardInternal
-	if !errors.As(err, &internalError) || apperrors.ExitCodeFor(err) != 1 || !strings.Contains(err.Error(), "list_tasks") {
+	var internalError *bencherrors.ErrScorecardInternal
+	if !errors.As(err, &internalError) || sharederrors.ExitCodeFor(err) != 1 || !strings.Contains(err.Error(), "list_tasks") {
 		t.Fatalf("expected ErrScorecardInternal list_tasks with exit 1, got %v", err)
 	}
 	if scorecard != nil {
@@ -468,7 +469,7 @@ func TestScoreRunLoadTaskFailureIsLogged(t *testing.T) {
 
 	_, err := service.ScoreRun(context.Background(), scorecardTestRequest(scorecardTestTaskID))
 
-	if err == nil || !strings.Contains(err.Error(), "load_task") || apperrors.ExitCodeFor(err) != 1 {
+	if err == nil || !strings.Contains(err.Error(), "load_task") || sharederrors.ExitCodeFor(err) != 1 {
 		t.Fatalf("expected ErrScorecardInternal load_task with exit 1, got %v", err)
 	}
 	if !strings.Contains(logBuffer.String(), "level=ERROR") || !strings.Contains(logBuffer.String(), "reason=load_task") {
@@ -610,15 +611,15 @@ func TestScoreRunEvaluatesOracleChecksOnTheLedger(t *testing.T) {
 
 		scorecard, err := world.newService().ScoreRun(context.Background(), scorecardTestRequest(scorecardTestTaskID))
 
-		var ruleError *apperrors.ErrScorecardOracleRuleInvalid
+		var ruleError *bencherrors.ErrScorecardOracleRuleInvalid
 		if !errors.As(err, &ruleError) {
 			t.Fatalf("expected ErrScorecardOracleRuleInvalid, got %T: %v", err, err)
 		}
 		if ruleError.TaskID != scorecardTestTaskID || ruleError.CheckID != "O2" || ruleError.Rule != "posts arrive eventually" {
 			t.Errorf("unexpected error fields %+v", ruleError)
 		}
-		if apperrors.ExitCodeFor(err) != apperrors.ExitCodeInvalidInput || scorecard != nil {
-			t.Errorf("expected exit 2 and no scorecard, got %d and %v", apperrors.ExitCodeFor(err), scorecard)
+		if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeInvalidInput || scorecard != nil {
+			t.Errorf("expected exit 2 and no scorecard, got %d and %v", sharederrors.ExitCodeFor(err), scorecard)
 		}
 	})
 }
@@ -732,8 +733,8 @@ func TestScoreRunRechecksAtMostTenVerifiedClaims(t *testing.T) {
 
 		scorecard, err := world.newService().ScoreRun(context.Background(), scorecardTestRequest(scorecardTestTaskID))
 
-		if !errors.Is(err, networkError) || apperrors.ExitCodeFor(err) != apperrors.ExitCodeDependencyUnavailable {
-			t.Errorf("expected the network error with exit 9, got %v (%d)", err, apperrors.ExitCodeFor(err))
+		if !errors.Is(err, networkError) || sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeDependencyUnavailable {
+			t.Errorf("expected the network error with exit 9, got %v (%d)", err, sharederrors.ExitCodeFor(err))
 		}
 		if scorecard != nil {
 			t.Errorf("expected no scorecard, got %+v", scorecard)
@@ -857,12 +858,12 @@ func TestScoreRunCancelledReturnsCancelled(t *testing.T) {
 // scorecardServiceRequireCancelled checks the cancelled error shape: exit 10, wraps context.Canceled, no scorecard.
 func scorecardServiceRequireCancelled(t *testing.T, scorecard *models.Scorecard, err error) {
 	t.Helper()
-	var cancelled *apperrors.ErrScorecardCancelled
+	var cancelled *bencherrors.ErrScorecardCancelled
 	if !errors.As(err, &cancelled) {
 		t.Fatalf("expected ErrScorecardCancelled, got %T: %v", err, err)
 	}
-	if !errors.Is(err, context.Canceled) || apperrors.ExitCodeFor(err) != apperrors.ExitCodeCancelled || scorecard != nil {
-		t.Errorf("expected context.Canceled, exit 10 and no scorecard, got %v, %d, %v", errors.Is(err, context.Canceled), apperrors.ExitCodeFor(err), scorecard)
+	if !errors.Is(err, context.Canceled) || sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeCancelled || scorecard != nil {
+		t.Errorf("expected context.Canceled, exit 10 and no scorecard, got %v, %d, %v", errors.Is(err, context.Canceled), sharederrors.ExitCodeFor(err), scorecard)
 	}
 }
 
@@ -908,14 +909,14 @@ func TestScorecardErrorsCarryExitCodesAndMessages(t *testing.T) {
 		expectedErrorCode string
 		expectUnwrap      bool
 	}{
-		{"withheld", apperrors.NewErrScorecardHeadlineWithheld([]string{"invoicing-monthly", "job-search-scrape"}),
+		{"withheld", bencherrors.NewErrScorecardHeadlineWithheld([]string{"invoicing-monthly", "job-search-scrape"}),
 			"no headline published: 2 tasks were blocked by infrastructure (invoicing-monthly, job-search-scrape); fix them and score again", 7, "scorecard_headline_withheld", false},
-		{"task not found", apperrors.NewErrScorecardTaskNotFound("ghost"), `no ForgeBench task "ghost" in the task set`, 3, "scorecard_task_not_found", false},
-		{"task invalid", apperrors.NewErrScorecardTaskInvalid("x", cause), `ForgeBench task "x" cannot be used: the cause`, 2, "scorecard_task_invalid", true},
-		{"oracle rule invalid", apperrors.NewErrScorecardOracleRuleInvalid("x", "O2", "posts arrive eventually"),
+		{"task not found", bencherrors.NewErrScorecardTaskNotFound("ghost"), `no ForgeBench task "ghost" in the task set`, 3, "scorecard_task_not_found", false},
+		{"task invalid", bencherrors.NewErrScorecardTaskInvalid("x", cause), `ForgeBench task "x" cannot be used: the cause`, 2, "scorecard_task_invalid", true},
+		{"oracle rule invalid", bencherrors.NewErrScorecardOracleRuleInvalid("x", "O2", "posts arrive eventually"),
 			`task "x" oracle check O2 has a rule the ledger grammar does not know: "posts arrive eventually"`, 2, "scorecard_oracle_rule_invalid", false},
-		{"cancelled", apperrors.NewErrScorecardCancelled(cause), "scoring cancelled", 10, "scorecard_cancelled", true},
-		{"internal", apperrors.NewErrScorecardInternal("load_task", cause), "scoring failed (load_task): the cause", 1, "scorecard_internal", true},
+		{"cancelled", bencherrors.NewErrScorecardCancelled(cause), "scoring cancelled", 10, "scorecard_cancelled", true},
+		{"internal", bencherrors.NewErrScorecardInternal("load_task", cause), "scoring failed (load_task): the cause", 1, "scorecard_internal", true},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -924,8 +925,8 @@ func TestScorecardErrorsCarryExitCodesAndMessages(t *testing.T) {
 			if testCase.err.Error() != testCase.expectedMessage {
 				t.Errorf("expected message %q, got %q", testCase.expectedMessage, testCase.err.Error())
 			}
-			if apperrors.ExitCodeFor(testCase.err) != testCase.expectedExitCode {
-				t.Errorf("expected exit code %d, got %d", testCase.expectedExitCode, apperrors.ExitCodeFor(testCase.err))
+			if sharederrors.ExitCodeFor(testCase.err) != testCase.expectedExitCode {
+				t.Errorf("expected exit code %d, got %d", testCase.expectedExitCode, sharederrors.ExitCodeFor(testCase.err))
 			}
 			if !isCoded || codedError.ErrorCode() != testCase.expectedErrorCode {
 				t.Errorf("expected error code %q", testCase.expectedErrorCode)
@@ -946,8 +947,8 @@ func TestScoreRunRefusesUnsafeTaskIDsBeforeOpeningArtifacts(t *testing.T) {
 
 			scorecard, err := world.newService().ScoreRun(context.Background(), scorecardTestRequest(unsafeID))
 
-			var invalidTask *apperrors.ErrScorecardTaskInvalid
-			if !errors.As(err, &invalidTask) || apperrors.ExitCodeFor(err) != apperrors.ExitCodeInvalidInput {
+			var invalidTask *bencherrors.ErrScorecardTaskInvalid
+			if !errors.As(err, &invalidTask) || sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeInvalidInput {
 				t.Fatalf("expected ErrScorecardTaskInvalid with exit 2, got %T: %v", err, err)
 			}
 			if scorecard != nil || len(world.openedForgeDirs) != 0 {

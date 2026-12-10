@@ -7,7 +7,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/dtos"
 	"harness_cli/internal/mappers"
 	"harness_cli/internal/requests"
@@ -77,7 +77,7 @@ func addBenchABFlags(abCommand *cobra.Command, request *requests.BenchABRequest,
 
 // benchABFlagError turns a flag Cobra cannot parse (e.g. --workers many) into bad input (exit 2).
 func benchABFlagError(command *cobra.Command, err error) error {
-	return apperrors.NewErrInvalidInput("flags", err.Error())
+	return sharederrors.NewErrInvalidInput("flags", err.Error())
 }
 
 // printBenchABResult prints the DTO as indented JSON or as the text summary.

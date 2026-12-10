@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/storage"
 )
@@ -23,7 +23,7 @@ func validAuditLine(kind string) string {
 func requireAuditCorruptOnLine(t *testing.T, err error, lineNumber int) {
 	t.Helper()
 
-	var auditCorruptError *apperrors.ErrAuditCorrupt
+	var auditCorruptError *sharederrors.ErrAuditCorrupt
 	if !errors.As(err, &auditCorruptError) {
 		t.Fatalf("expected ErrAuditCorrupt, got %v", err)
 	}
@@ -158,7 +158,7 @@ func TestAuditRepositoryFindRejectsJSONThatIsNotAnEntry(t *testing.T) {
 			_, err := repository.FindAuditEntries()
 
 			requireAuditCorruptOnLine(t, err, 2)
-			var entryInvalidError *apperrors.ErrAuditEntryInvalid
+			var entryInvalidError *sharederrors.ErrAuditEntryInvalid
 			foundEntryInvalid := errors.As(err, &entryInvalidError)
 			if testCase.expectedReason == "" && foundEntryInvalid {
 				t.Errorf("expected a JSON error as the cause, got %v", err)

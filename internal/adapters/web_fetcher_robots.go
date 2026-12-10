@@ -7,7 +7,7 @@ import (
 	"net/url"
 	"strings"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/researcherrors"
 )
 
 // Fixed robots.txt names and markers (RFC 9309, spec S31 §4.4).
@@ -176,7 +176,7 @@ func (fetcher *webFetcher) checkRobots(ctx context.Context, parsedURL *url.URL, 
 		return err
 	}
 	if answer.disallowAll || !RobotsAllows(answer.body, robotsProductToken, parsedURL.RequestURI()) {
-		return apperrors.NewErrPageFetchRefused(pageURL, apperrors.FetchRefusedRobotsDisallowed, "")
+		return researcherrors.NewErrPageFetchRefused(pageURL, researcherrors.FetchRefusedRobotsDisallowed, "")
 	}
 	return nil
 }
@@ -216,8 +216,8 @@ func robotsSiteKey(parsedURL *url.URL) string {
 func (fetcher *webFetcher) fetchRobots(ctx context.Context, robotsURL string) (robotsAnswer, error) {
 	response, err := fetcher.send(ctx, robotsURL)
 	if err != nil {
-		var refusedError *apperrors.ErrPageFetchRefused
-		if errors.As(err, &refusedError) && refusedError.Reason == apperrors.FetchRefusedTooManyRedirects {
+		var refusedError *researcherrors.ErrPageFetchRefused
+		if errors.As(err, &refusedError) && refusedError.Reason == researcherrors.FetchRefusedTooManyRedirects {
 			return robotsAnswer{disallowAll: true}, nil
 		}
 		return robotsAnswer{}, err

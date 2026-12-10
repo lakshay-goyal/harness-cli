@@ -9,7 +9,7 @@ import (
 	"sort"
 	"time"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/monitorerrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/requests"
 )
@@ -118,7 +118,7 @@ func readNorthStarInputs(project NorthStarProject) northStarInputs {
 		inputs.deploymentMissing = true
 	}
 	if inputs.deploymentError == nil && inputs.deployment.DeployedAt.IsZero() {
-		inputs.deploymentError = apperrors.NewErrNorthStarNoDeployedAt()
+		inputs.deploymentError = monitorerrors.NewErrNorthStarNoDeployedAt()
 	}
 	inputs.runs, inputs.runsError = project.RunRepository.ListRunIndexEntries()
 	inputs.labels, inputs.labelsError = project.AcceptanceRepository.FindAcceptanceLabels()

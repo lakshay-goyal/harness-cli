@@ -8,7 +8,7 @@ import (
 	"reflect"
 	"testing"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/assets"
 	"harness_cli/internal/models"
 )
@@ -31,14 +31,14 @@ func policyKeepRulesUnchanged(ruleSet *models.UsePolicyRuleSet) {}
 // policyRequireRulesInvalid fails unless err is ErrPolicyRulesInvalid naming a problem, with exit code 1.
 func policyRequireRulesInvalid(t *testing.T, err error) {
 	t.Helper()
-	var rulesInvalidError *apperrors.ErrPolicyRulesInvalid
+	var rulesInvalidError *sharederrors.ErrPolicyRulesInvalid
 	if !errors.As(err, &rulesInvalidError) {
 		t.Fatalf("expected ErrPolicyRulesInvalid, got %v", err)
 	}
 	if rulesInvalidError.Problem == "" {
 		t.Error("expected the error to name the first problem")
 	}
-	if exitCode := apperrors.ExitCodeFor(err); exitCode != apperrors.ExitCodeInternalError {
+	if exitCode := sharederrors.ExitCodeFor(err); exitCode != sharederrors.ExitCodeInternalError {
 		t.Errorf("expected exit code 1, got %d", exitCode)
 	}
 }

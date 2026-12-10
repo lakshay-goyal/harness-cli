@@ -10,7 +10,7 @@ import (
 	"strings"
 
 	"harness_cli/internal/adapters"
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/repositories"
 )
@@ -201,18 +201,18 @@ func ClassifyBenchTaskOutcome(runContextError error, runError error, result adap
 // the rest mean the child or the runner broke (D08).
 func classifyBenchExitCode(result adapters.ProcessResult) (models.BenchTaskStatus, models.BenchInfraReason) {
 	switch result.ExitCode {
-	case apperrors.ExitCodeSuccess, apperrors.ExitCodeGateNotPassed, apperrors.ExitCodeCheckFailed,
-		apperrors.ExitCodeBlocked, apperrors.ExitCodePolicyRefused, apperrors.ExitCodeCancelled:
+	case sharederrors.ExitCodeSuccess, sharederrors.ExitCodeGateNotPassed, sharederrors.ExitCodeCheckFailed,
+		sharederrors.ExitCodeBlocked, sharederrors.ExitCodePolicyRefused, sharederrors.ExitCodeCancelled:
 		lines, wellFormed := CountBenchEventLines(result.Stdout)
 		if lines >= 1 && wellFormed {
 			return models.BenchTaskStatusCompleted, models.BenchInfraReasonNone
 		}
 		return models.BenchTaskStatusErrorInfra, models.BenchInfraReasonMalformedOutput
-	case apperrors.ExitCodeInternalError:
+	case sharederrors.ExitCodeInternalError:
 		return models.BenchTaskStatusErrorInfra, models.BenchInfraReasonInternalError
-	case apperrors.ExitCodeDependencyUnavailable:
+	case sharederrors.ExitCodeDependencyUnavailable:
 		return models.BenchTaskStatusErrorInfra, models.BenchInfraReasonDependencyUnavailable
-	case apperrors.ExitCodeInvalidInput, apperrors.ExitCodeNotFound, apperrors.ExitCodeConflict:
+	case sharederrors.ExitCodeInvalidInput, sharederrors.ExitCodeNotFound, sharederrors.ExitCodeConflict:
 		return models.BenchTaskStatusErrorInfra, models.BenchInfraReasonHarnessError
 	}
 	return models.BenchTaskStatusErrorInfra, models.BenchInfraReasonCrashed

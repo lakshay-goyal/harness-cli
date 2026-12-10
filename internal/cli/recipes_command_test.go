@@ -6,7 +6,7 @@ import (
 	"testing"
 	"testing/fstest"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/assets"
 	"harness_cli/internal/dtos"
 	"harness_cli/internal/repositories"
@@ -34,7 +34,7 @@ func recipesCommandNewEmptyService() intake.RecipeService {
 func TestRecipesListPrintsTenRowsSortedByID(t *testing.T) {
 	result := runCommandForTest(t, newRecipesCommand(recipesCommandNewService()), "", "list")
 
-	if result.ExitCode != apperrors.ExitCodeSuccess {
+	if result.ExitCode != sharederrors.ExitCodeSuccess {
 		t.Fatalf("expected success, got %d: %s", result.ExitCode, result.Stderr)
 	}
 	lines := strings.Split(strings.TrimRight(result.Stdout, "\n"), "\n")
@@ -63,22 +63,22 @@ func TestRecipesListJSONPrintsTenRecipes(t *testing.T) {
 	if err := json.Unmarshal([]byte(result.Stdout), &listDTO); err != nil {
 		t.Fatalf("stdout is not JSON: %v\n%s", err, result.Stdout)
 	}
-	if len(listDTO.Recipes) != 10 || result.ExitCode != apperrors.ExitCodeSuccess {
+	if len(listDTO.Recipes) != 10 || result.ExitCode != sharederrors.ExitCodeSuccess {
 		t.Errorf("expected 10 recipes and exit 0, got %d and exit %d", len(listDTO.Recipes), result.ExitCode)
 	}
-	if !strings.Contains(emptyResult.Stdout, `"recipes": []`) || emptyResult.ExitCode != apperrors.ExitCodeSuccess {
+	if !strings.Contains(emptyResult.Stdout, `"recipes": []`) || emptyResult.ExitCode != sharederrors.ExitCodeSuccess {
 		t.Errorf("an empty library must print an empty list, got %q", emptyResult.Stdout)
 	}
 
 	showResult := runCommandForTest(t, newRecipesCommand(recipesCommandNewService()), "", "show", "connectors/gmail")
-	if showResult.ExitCode != apperrors.ExitCodeSuccess {
+	if showResult.ExitCode != sharederrors.ExitCodeSuccess {
 		t.Fatalf("show connectors/gmail: expected success, got %d: %s", showResult.ExitCode, showResult.Stderr)
 	}
 	if !strings.HasPrefix(showResult.Stdout, "Recipe:       connectors/gmail@v1.0.0\n") || !strings.Contains(showResult.Stdout, "## Key verification") {
 		t.Errorf("unexpected show output:\n%s", showResult.Stdout)
 	}
 	upperResult := runCommandForTest(t, newRecipesCommand(recipesCommandNewService()), "", "show", "Connectors/Gmail")
-	if upperResult.ExitCode != apperrors.ExitCodeInvalidInput || !strings.Contains(upperResult.Stderr, "recipe id") {
+	if upperResult.ExitCode != sharederrors.ExitCodeInvalidInput || !strings.Contains(upperResult.Stderr, "recipe id") {
 		t.Errorf("an uppercase id must exit 2 for recipe id, got %d and %q", upperResult.ExitCode, upperResult.Stderr)
 	}
 }
@@ -87,7 +87,7 @@ func TestRecipesListJSONPrintsTenRecipes(t *testing.T) {
 func TestRecipesShowPrintsTheFullRecipe(t *testing.T) {
 	result := runCommandForTest(t, newRecipesCommand(recipesCommandNewService()), "", "show", "social/x-posting")
 
-	if result.ExitCode != apperrors.ExitCodeSuccess {
+	if result.ExitCode != sharederrors.ExitCodeSuccess {
 		t.Fatalf("expected success, got %d: %s", result.ExitCode, result.Stderr)
 	}
 	if !strings.HasPrefix(result.Stdout, "Recipe:       social/x-posting@v1.0.0\n") {
@@ -124,7 +124,7 @@ func TestRecipesShowJSONPrintsRecipeDetailDTO(t *testing.T) {
 func TestRecipesShowUnknownIDExitsNotFound(t *testing.T) {
 	result := runCommandForTest(t, newRecipesCommand(recipesCommandNewService()), "", "show", "social/unknown")
 
-	if result.ExitCode != apperrors.ExitCodeNotFound {
+	if result.ExitCode != sharederrors.ExitCodeNotFound {
 		t.Errorf("expected exit 3, got %d", result.ExitCode)
 	}
 	if !strings.Contains(result.Stderr, `Error: recipe "social/unknown" not found (run "forge recipes list")`) {
@@ -141,14 +141,14 @@ func TestRecipesShowBadIDExitsInvalidInput(t *testing.T) {
 	for _, badID := range []string{"../etc", "Social/X", longID, ""} {
 		result := runCommandForTest(t, newRecipesCommand(recipesCommandNewService()), "", "show", badID)
 
-		if result.ExitCode != apperrors.ExitCodeInvalidInput || !strings.Contains(result.Stderr, "recipe id") {
+		if result.ExitCode != sharederrors.ExitCodeInvalidInput || !strings.Contains(result.Stderr, "recipe id") {
 			t.Errorf("id %q: expected exit 2 for recipe id, got %d and %q", badID, result.ExitCode, result.Stderr)
 		}
 	}
 
 	listResult := runCommandForTest(t, newRecipesCommand(recipesCommandNewService()), "", "list", "extra")
 
-	if listResult.ExitCode == apperrors.ExitCodeSuccess || listResult.Stdout != "" {
+	if listResult.ExitCode == sharederrors.ExitCodeSuccess || listResult.Stdout != "" {
 		t.Errorf("list extra must be a usage error with no stdout, got %d and %q", listResult.ExitCode, listResult.Stdout)
 	}
 }
@@ -159,7 +159,7 @@ func TestRecipesShowAndListRejectWrongArgumentsAndFlags(t *testing.T) {
 	for _, arguments := range argumentLists {
 		result := runCommandForTest(t, newRecipesCommand(recipesCommandNewService()), "", arguments...)
 
-		if result.ExitCode == apperrors.ExitCodeSuccess || result.Stdout != "" {
+		if result.ExitCode == sharederrors.ExitCodeSuccess || result.Stdout != "" {
 			t.Errorf("%v: expected a failure with empty stdout, got %d and %q", arguments, result.ExitCode, result.Stdout)
 		}
 	}
@@ -170,13 +170,13 @@ func TestRecipesWithoutSubcommandPrintsHelpAndNeedsNoProject(t *testing.T) {
 	helpResult := runCommandForTest(t, newRecipesCommand(recipesCommandNewService()), "")
 	listResult := runCommandForTest(t, newRecipesCommand(recipesCommandNewService()), "", "list")
 
-	if helpResult.ExitCode != apperrors.ExitCodeSuccess {
+	if helpResult.ExitCode != sharederrors.ExitCodeSuccess {
 		t.Errorf("expected exit 0, got %d: %s", helpResult.ExitCode, helpResult.Stderr)
 	}
 	if !strings.Contains(helpResult.Stdout, "list") || !strings.Contains(helpResult.Stdout, "show") {
 		t.Errorf("help should list both subcommands, got %q", helpResult.Stdout)
 	}
-	if listResult.ExitCode != apperrors.ExitCodeSuccess {
+	if listResult.ExitCode != sharederrors.ExitCodeSuccess {
 		t.Errorf("list must work with no project, got %d: %s", listResult.ExitCode, listResult.Stderr)
 	}
 }
@@ -189,7 +189,7 @@ func TestRecipesListFailsWhenTheLibraryCannotBeRead(t *testing.T) {
 
 	result := runCommandForTest(t, newRecipesCommand(brokenService), "", "list")
 
-	if result.ExitCode != apperrors.ExitCodeInternalError || result.Stdout != "" {
+	if result.ExitCode != sharederrors.ExitCodeInternalError || result.Stdout != "" {
 		t.Errorf("expected exit 1 and empty stdout, got %d and %q", result.ExitCode, result.Stdout)
 	}
 }

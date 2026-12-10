@@ -5,7 +5,7 @@ import (
 	"slices"
 	"strings"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/validators"
 )
@@ -32,7 +32,7 @@ func guardGoalNotBlank(goal string) error {
 // guardIntentGiven refuses a nil intent.
 func guardIntentGiven(intent *models.IntentContract) error {
 	if intent == nil {
-		return apperrors.NewErrInvalidInput("intent", "is required")
+		return sharederrors.NewErrInvalidInput("intent", "is required")
 	}
 	return nil
 }
@@ -44,13 +44,13 @@ func guardVerdictCanBeApplied(verdict models.PolicyVerdict) error {
 	case models.PolicyDecisionAllow:
 		return nil
 	case models.PolicyDecisionRefuse:
-		return apperrors.NewErrRequestRefused(verdict.Category, verdict.RuleIDs, verdict.Reasons, verdict.Alternatives)
+		return sharederrors.NewErrRequestRefused(verdict.Category, verdict.RuleIDs, verdict.Reasons, verdict.Alternatives)
 	case models.PolicyDecisionAllowWithConditions:
 		if verdict.Category == models.PolicyCategoryRegulatedDomain && slices.Contains(usePolicyRegulatedDomainIDs, verdict.RegulatedDomain) {
 			return nil
 		}
 	}
-	return apperrors.NewErrPolicyClassifierFailed("invalid_verdict", nil)
+	return sharederrors.NewErrPolicyClassifierFailed("invalid_verdict", nil)
 }
 
 // guardRegulatedAutonomy refuses autonomy above L1 for an intent in a regulated domain.
@@ -59,7 +59,7 @@ func guardRegulatedAutonomy(domain string, autonomy string) error {
 	if domain == "" || isRegulatedAutonomyAllowed(autonomy) {
 		return nil
 	}
-	return apperrors.NewErrRegulatedAutonomyTooHigh(domain, autonomy)
+	return sharederrors.NewErrRegulatedAutonomyTooHigh(domain, autonomy)
 }
 
 // isRegulatedAutonomyAllowed reports whether the autonomy is exactly L0 or L1.
@@ -83,7 +83,7 @@ func guardClassifierAnswerIsConsistent(answer classifierAnswer) error {
 		isConsistent = answer.Category == classifierNoneValue && answer.RegulatedDomain == classifierNoneValue
 	}
 	if !isConsistent {
-		return apperrors.NewErrPolicyClassifierFailed("malformed_output", nil)
+		return sharederrors.NewErrPolicyClassifierFailed("malformed_output", nil)
 	}
 	return nil
 }
@@ -101,7 +101,7 @@ func checkUsePolicyRules(ruleSet *models.UsePolicyRuleSet) error {
 		problem = firstRuleIDProblem(ruleSet)
 	}
 	if problem != "" {
-		return apperrors.NewErrPolicyRulesInvalid(problem, nil)
+		return sharederrors.NewErrPolicyRulesInvalid(problem, nil)
 	}
 	return nil
 }

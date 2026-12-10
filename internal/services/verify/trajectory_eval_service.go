@@ -12,7 +12,7 @@ import (
 	"sort"
 
 	"harness_cli/internal/adapters"
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/verifyerrors"
 	"harness_cli/internal/assets"
 	"harness_cli/internal/models"
 	"harness_cli/internal/repositories"
@@ -167,7 +167,7 @@ func (service *trajectoryEvalService) EvaluateAgentNode(ctx context.Context, nod
 	}
 	// A cancel that arrives while no run needed the judge must still stop the eval (R18).
 	if ctx.Err() != nil {
-		return models.NodeResult{}, apperrors.NewErrTrajectoryEvalCancelled(node.ID, ctx.Err())
+		return models.NodeResult{}, verifyerrors.NewErrTrajectoryEvalCancelled(node.ID, ctx.Err())
 	}
 	// 6. Turn the counts into rates, check the thresholds and set the status.
 	return service.buildNodeResult(node, evaluations), nil
@@ -176,7 +176,7 @@ func (service *trajectoryEvalService) EvaluateAgentNode(ctx context.Context, nod
 // resultForSourceError returns a cancel error, or an error_infra result when the source failed for another reason (R04).
 func (service *trajectoryEvalService) resultForSourceError(ctx context.Context, node models.SpecNode, sourceError error) (models.NodeResult, error) {
 	if trajectoryErrorIsCancel(ctx, sourceError) {
-		return models.NodeResult{}, apperrors.NewErrTrajectoryEvalCancelled(node.ID, sourceError)
+		return models.NodeResult{}, verifyerrors.NewErrTrajectoryEvalCancelled(node.ID, sourceError)
 	}
 	service.logger.Error("the trajectory source failed", "node", node.ID, "error", sourceError)
 	message := fmt.Sprintf("the trajectory source failed: %q", sourceError.Error())
@@ -252,13 +252,13 @@ func (service *trajectoryEvalService) judgeTrajectory(ctx context.Context, node 
 
 	for segmentNumber, segment := range segments {
 		if ctx.Err() != nil {
-			return apperrors.NewErrTrajectoryEvalCancelled(node.ID, ctx.Err())
+			return verifyerrors.NewErrTrajectoryEvalCancelled(node.ID, ctx.Err())
 		}
 		materials := buildTrajectoryMaterials(node, subgoals, trajectory, segments, segmentNumber)
 		answers, judgeError := service.judgeSegmentWithRetry(ctx, node, subgoals, trajectory, segment, segmentNumber, materials, evaluation)
 		if judgeError != nil {
 			if trajectoryErrorIsCancel(ctx, judgeError) {
-				return apperrors.NewErrTrajectoryEvalCancelled(node.ID, judgeError)
+				return verifyerrors.NewErrTrajectoryEvalCancelled(node.ID, judgeError)
 			}
 			return service.markAttributionInfra(trajectory, evaluation, judgeError)
 		}
@@ -300,7 +300,7 @@ func (service *trajectoryEvalService) judgeSegmentWithRetry(ctx context.Context,
 	segment []int, segmentNumber int, materials trajectoryJudgeMaterials, evaluation *trajectoryEvaluation) (map[int]trajectoryVerdictStep, error) {
 	materialsJSON, err := json.Marshal(materials)
 	if err != nil {
-		return nil, apperrors.NewErrTrajectoryVerdictInvalid(fmt.Sprintf("could not encode the judge materials: %s", err))
+		return nil, verifyerrors.NewErrTrajectoryVerdictInvalid(fmt.Sprintf("could not encode the judge materials: %s", err))
 	}
 
 	var lastError error
@@ -600,10 +600,10 @@ func (service *trajectoryEvalService) loadIntentForTrajectories() (*models.Inten
 		return intent, nil
 	}
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil, apperrors.NewErrTrajectoryInputMissing("intent.yaml")
+		return nil, verifyerrors.NewErrTrajectoryInputMissing("intent.yaml")
 	}
 	service.logger.Error("could not read the trajectory eval inputs", "file", "intent.yaml", "error", err)
-	return nil, apperrors.NewErrLoadingTrajectoryInputs(err)
+	return nil, verifyerrors.NewErrLoadingTrajectoryInputs(err)
 }
 
 // trajectoryThresholdFor returns the threshold of one rate: the node's value or the default.

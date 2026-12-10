@@ -11,7 +11,8 @@ import (
 	"strings"
 
 	"harness_cli/internal/adapters"
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
+	"harness_cli/internal/apperrors/verifyerrors"
 	"harness_cli/internal/config"
 	"harness_cli/internal/models"
 	"harness_cli/internal/services/build"
@@ -64,7 +65,7 @@ func (request FixLoopRequest) Validate() error {
 // It is the one home of this range rule and its message, so the command and the service never disagree.
 func ValidateFixTries(maxTries int) error {
 	if maxTries < fixMinimumTriesValue || maxTries > config.MaxFixTriesLimit {
-		return apperrors.NewErrInvalidInput(fixBudgetFlagField, fmt.Sprintf(fixBudgetRangeFormat, fixMinimumTriesValue, config.MaxFixTriesLimit))
+		return sharederrors.NewErrInvalidInput(fixBudgetFlagField, fmt.Sprintf(fixBudgetRangeFormat, fixMinimumTriesValue, config.MaxFixTriesLimit))
 	}
 	return nil
 }
@@ -91,7 +92,7 @@ func guardFixLoopWiring(dependencies FixLoopDependencies, settings FixLoopSettin
 	}
 	for _, dependency := range requiredDependencies {
 		if dependency.missing {
-			return apperrors.NewErrFixMisconfigured(dependency.name)
+			return verifyerrors.NewErrFixMisconfigured(dependency.name)
 		}
 	}
 	return guardFixLoopSettings(settings)
@@ -100,27 +101,27 @@ func guardFixLoopWiring(dependencies FixLoopDependencies, settings FixLoopSettin
 // guardFixLoopSettings refuses a relative project folder and a budget outside the config ranges.
 func guardFixLoopSettings(settings FixLoopSettings) error {
 	if !filepath.IsAbs(settings.ProjectDirectory) {
-		return apperrors.NewErrFixMisconfigured("ProjectDirectory (an absolute path)")
+		return verifyerrors.NewErrFixMisconfigured("ProjectDirectory (an absolute path)")
 	}
 	if settings.Budget.MaxTries < fixMinimumTriesValue || settings.Budget.MaxTries > config.MaxFixTriesLimit {
-		return apperrors.NewErrFixMisconfigured("Budget.MaxTries (0 to 10)")
+		return verifyerrors.NewErrFixMisconfigured("Budget.MaxTries (0 to 10)")
 	}
 	if settings.Budget.TokenBudget < config.MinFixTokenBudget || settings.Budget.TokenBudget > config.MaxFixTokenBudget {
-		return apperrors.NewErrFixMisconfigured("Budget.TokenBudget (1000 to 10000000)")
+		return verifyerrors.NewErrFixMisconfigured("Budget.TokenBudget (1000 to 10000000)")
 	}
 	return nil
 }
 
 // fixIsInfrastructureError says whether a verify run hit an infrastructure error (verdict error, exit 9).
 func fixIsInfrastructureError(err error) bool {
-	var infrastructureError *apperrors.ErrVerificationInfrastructure
+	var infrastructureError *verifyerrors.ErrVerificationInfrastructure
 	return errors.As(err, &infrastructureError)
 }
 
 // fixIsFailWithReport says whether a verify run failed (verdict fail) and came back with its report.
 // Only such a run can be repaired (D01): a blocked verdict, an infrastructure error or any other error cannot.
 func fixIsFailWithReport(err error, report *models.VerifyReport) bool {
-	var failedError *apperrors.ErrVerificationFailed
+	var failedError *verifyerrors.ErrVerificationFailed
 	return errors.As(err, &failedError) && report != nil
 }
 

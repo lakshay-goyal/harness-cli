@@ -6,7 +6,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/dtos"
 	"harness_cli/internal/mappers"
 	"harness_cli/internal/models"
@@ -56,7 +56,7 @@ func requireNoLintArguments(command *cobra.Command, arguments []string) error {
 	if len(arguments) == 0 {
 		return nil
 	}
-	return apperrors.NewErrInvalidInput("arguments", "forge lint takes no arguments (use --file)")
+	return sharederrors.NewErrInvalidInput("arguments", "forge lint takes no arguments (use --file)")
 }
 
 // printLintReportText prints the header line, then one "<severity> <rule_id> <path>: <message>" line per finding.

@@ -8,7 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/monitorerrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
@@ -173,15 +174,15 @@ func TestAlertRepositoryRejectsCorruptLines(t *testing.T) {
 
 			_, err := NewAlertRepository(memoryStore).ListAlerts()
 
-			var corruptError *apperrors.ErrAlertLogCorrupt
+			var corruptError *monitorerrors.ErrAlertLogCorrupt
 			if !errors.As(err, &corruptError) {
 				t.Fatalf("expected ErrAlertLogCorrupt, got %v", err)
 			}
 			if corruptError.Line != testCase.expectedLine {
 				t.Errorf("expected line %d, got %d", testCase.expectedLine, corruptError.Line)
 			}
-			if apperrors.ExitCodeFor(err) != apperrors.ExitCodeInternalError || corruptError.ErrorCode() != "alert_log_corrupt" {
-				t.Errorf("expected exit 1 and code alert_log_corrupt, got %d and %q", apperrors.ExitCodeFor(err), corruptError.ErrorCode())
+			if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeInternalError || corruptError.ErrorCode() != "alert_log_corrupt" {
+				t.Errorf("expected exit 1 and code alert_log_corrupt, got %d and %q", sharederrors.ExitCodeFor(err), corruptError.ErrorCode())
 			}
 			expectedPrefix := fmt.Sprintf("alerts.jsonl line %d is corrupt: ", testCase.expectedLine)
 			if !strings.HasPrefix(err.Error(), expectedPrefix) {

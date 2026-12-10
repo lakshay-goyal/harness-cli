@@ -8,9 +8,9 @@ Don't add it "just in case".
 | Principle | Rule in this repo | Where to see it |
 |---|---|---|
 | **S**ingle responsibility | Each layer does one job. Big domains split into `<domain>_<what>_service.go` | `project_service.go` vs `project_service_guards.go` |
-| **O**pen/closed | New domain = new files, not edits to a central switch. Errors carry their own exit code | `apperrors/exit_codes.go` asks the error with `ExitCoder` |
+| **O**pen/closed | New domain = new files, not edits to a central switch. Errors carry their own exit code | `apperrors/sharederrors/exit_codes.go` asks the error with `ExitCoder` |
 | **L**iskov substitution | Any `FileStore` works anywhere a `FileStore` is expected | `storage/file_store_test.go` runs the same tests on both stores |
-| **I**nterface segregation | Tiny interfaces: `ExitCoder`, `ErrorCoder`, `FileStore` (4 methods) | `apperrors/error_interfaces.go` |
+| **I**nterface segregation | Tiny interfaces: `ExitCoder`, `ErrorCoder`, `FileStore` (4 methods) | `apperrors/sharederrors/error_interfaces.go` |
 | **D**ependency inversion | Services depend on repository *interfaces*, given in the constructor | `NewProjectService(projectRepository repositories.ProjectRepository, …)` |
 
 ## Patterns

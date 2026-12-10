@@ -10,7 +10,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/adopterrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/services/build"
 	"harness_cli/internal/services/design"
@@ -163,7 +163,7 @@ func decodeN8nExport(data []byte) (n8nImportExport, error) {
 
 // adoptInvalidSource builds the invalid-export error; the service puts the real path in.
 func adoptInvalidSource(reason string) error {
-	return apperrors.NewErrAdoptSourceInvalid(n8nImportSourceLabel, reason)
+	return adopterrors.NewErrAdoptSourceInvalid(n8nImportSourceLabel, reason)
 }
 
 // decodeN8nNodes reads the "nodes" list: it must exist, hold 1 to 200 objects.

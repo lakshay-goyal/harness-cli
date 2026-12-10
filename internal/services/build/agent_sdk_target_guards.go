@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/builderrors"
 	"harness_cli/internal/models"
 )
 
@@ -68,7 +68,7 @@ func findAgentRoot(spec *models.WorkflowSpec) (models.SpecNode, string, error) {
 		}
 	}
 	if len(agentNodes) != 1 {
-		return models.SpecNode{}, "", apperrors.NewErrCompileSpecUnsupported(agentUnsupportedNodesName, "kind", fmt.Sprintf(agentUnsupportedNeedsOneAgentReason, len(agentNodes)))
+		return models.SpecNode{}, "", builderrors.NewErrCompileSpecUnsupported(agentUnsupportedNodesName, "kind", fmt.Sprintf(agentUnsupportedNeedsOneAgentReason, len(agentNodes)))
 	}
 	triggerNodeIdentifier := ""
 	for _, node := range spec.Nodes {
@@ -76,10 +76,10 @@ func findAgentRoot(spec *models.WorkflowSpec) (models.SpecNode, string, error) {
 			continue
 		}
 		if node.Kind != models.NodeKindTrigger {
-			return models.SpecNode{}, "", apperrors.NewErrCompileSpecUnsupported(node.ID, "kind", fmt.Sprintf(agentUnsupportedOtherKindReason, node.Kind))
+			return models.SpecNode{}, "", builderrors.NewErrCompileSpecUnsupported(node.ID, "kind", fmt.Sprintf(agentUnsupportedOtherKindReason, node.Kind))
 		}
 		if triggerNodeIdentifier != "" {
-			return models.SpecNode{}, "", apperrors.NewErrCompileSpecUnsupported(node.ID, "kind", agentUnsupportedSecondTriggerReason)
+			return models.SpecNode{}, "", builderrors.NewErrCompileSpecUnsupported(node.ID, "kind", agentUnsupportedSecondTriggerReason)
 		}
 		triggerNodeIdentifier = node.ID
 	}
@@ -92,12 +92,12 @@ func checkAgentEdges(spec *models.WorkflowSpec, agentIdentifier string, triggerN
 		return nil
 	}
 	if triggerNodeIdentifier == "" {
-		return apperrors.NewErrCompileSpecUnsupported(unsupportedEdgesName, unsupportedEdgesName, agentUnsupportedNoEdgesReason)
+		return builderrors.NewErrCompileSpecUnsupported(unsupportedEdgesName, unsupportedEdgesName, agentUnsupportedNoEdgesReason)
 	}
 	if len(spec.Edges) == 1 && spec.Edges[0] == [2]string{triggerNodeIdentifier, agentIdentifier} {
 		return nil
 	}
-	return apperrors.NewErrCompileSpecUnsupported(unsupportedEdgesName, unsupportedEdgesName, fmt.Sprintf(agentUnsupportedOnlyEdgeReason, triggerNodeIdentifier, agentIdentifier))
+	return builderrors.NewErrCompileSpecUnsupported(unsupportedEdgesName, unsupportedEdgesName, fmt.Sprintf(agentUnsupportedOnlyEdgeReason, triggerNodeIdentifier, agentIdentifier))
 }
 
 // checkAgentUnmappableFields refuses the node fields the agent-sdk target cannot compile (R04).
@@ -116,7 +116,7 @@ func checkAgentUnmappableFields(node models.SpecNode) error {
 	}
 	for _, field := range fieldIsSet {
 		if field.isSet {
-			return apperrors.NewErrCompileSpecUnsupported(node.ID, field.name, fmt.Sprintf(agentUnsupportedFieldReason, field.name))
+			return builderrors.NewErrCompileSpecUnsupported(node.ID, field.name, fmt.Sprintf(agentUnsupportedFieldReason, field.name))
 		}
 	}
 	return nil
@@ -133,7 +133,7 @@ func mapAgentTools(node models.SpecNode) (agentToolSet, error) {
 			return agentToolSet{}, err
 		}
 		if seenTools[toolName] {
-			return agentToolSet{}, apperrors.NewErrCompileSpecUnsupported(node.ID, "tools", fmt.Sprintf(agentUnsupportedToolTwiceReason, toolName))
+			return agentToolSet{}, builderrors.NewErrCompileSpecUnsupported(node.ID, "tools", fmt.Sprintf(agentUnsupportedToolTwiceReason, toolName))
 		}
 		seenTools[toolName] = true
 		toolSet.AllowedTools = append(toolSet.AllowedTools, sdkName)
@@ -158,12 +158,12 @@ func mapOneAgentTool(node models.SpecNode, toolName string) (string, string, err
 	if strings.HasPrefix(toolName, agentMCPToolPrefix) {
 		match := agentSDKMCPToolPattern.FindStringSubmatch(toolName)
 		if len(match) == 0 || strings.Contains(match[2], agentMCPSDKToolSeparator) {
-			return "", "", apperrors.NewErrCompileSpecUnsupported(node.ID, "tools", agentUnsupportedMCPGrammarReason)
+			return "", "", builderrors.NewErrCompileSpecUnsupported(node.ID, "tools", agentUnsupportedMCPGrammarReason)
 		}
 		return agentMCPSDKToolPrefix + match[1] + agentMCPSDKToolSeparator + match[2], match[1], nil
 	}
 	if !agentSDKListContains(agentSDKAllowedBuiltinTools, toolName) {
-		return "", "", apperrors.NewErrCompileSpecUnsupported(node.ID, "tools", fmt.Sprintf(agentUnsupportedToolNotAllowed, toolName))
+		return "", "", builderrors.NewErrCompileSpecUnsupported(node.ID, "tools", fmt.Sprintf(agentUnsupportedToolNotAllowed, toolName))
 	}
 	return toolName, "", nil
 }
@@ -175,7 +175,7 @@ func checkAgentFileToolsHaveWriteEffects(node models.SpecNode) error {
 	}
 	for _, toolName := range node.Tools {
 		if agentSDKListContains(agentSDKFileChangingTools, toolName) {
-			return apperrors.NewErrCompileSpecUnsupported(node.ID, "effects", fmt.Sprintf(agentUnsupportedToolChangesFiles, toolName))
+			return builderrors.NewErrCompileSpecUnsupported(node.ID, "effects", fmt.Sprintf(agentUnsupportedToolChangesFiles, toolName))
 		}
 	}
 	return nil
@@ -188,7 +188,7 @@ func mapAgentInputs(node models.SpecNode, triggerNodeIdentifier string) (map[str
 		binding, isValid := parseAgentInputBinding(bindingText, triggerNodeIdentifier)
 		if !isValid {
 			reason := fmt.Sprintf(agentUnsupportedInputReason, triggerNodeIdentifier, triggerNodeIdentifier)
-			return nil, apperrors.NewErrCompileSpecUnsupported(node.ID, "in", reason)
+			return nil, builderrors.NewErrCompileSpecUnsupported(node.ID, "in", reason)
 		}
 		bindings[inputName] = binding
 	}
@@ -218,7 +218,7 @@ func agentTimeoutMilliseconds(node models.SpecNode) (int64, error) {
 	}
 	duration, err := time.ParseDuration(strings.TrimSpace(node.Timeout))
 	if err != nil || duration <= 0 {
-		return 0, apperrors.NewErrCompileSpecUnsupported(node.ID, "timeout", agentUnsupportedTimeoutReason)
+		return 0, builderrors.NewErrCompileSpecUnsupported(node.ID, "timeout", agentUnsupportedTimeoutReason)
 	}
 	if duration < time.Millisecond {
 		return 1, nil

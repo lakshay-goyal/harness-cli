@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"harness_cli/internal/adapters"
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/deployerrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/repositories"
 	"harness_cli/internal/requests"
@@ -72,7 +72,7 @@ type liveProbeService struct {
 // or less is ErrLiveProbeMisconfigured naming the first bad field (R21).
 func NewLiveProbeService(dependencies LiveProbeDependencies, settings LiveProbeSettings) (LiveProbeService, error) {
 	if badField := firstBadLiveProbeField(dependencies, settings); badField != "" {
-		return nil, apperrors.NewErrLiveProbeMisconfigured(badField)
+		return nil, deployerrors.NewErrLiveProbeMisconfigured(badField)
 	}
 	return &liveProbeService{dependencies: dependencies, settings: settings}, nil
 }
@@ -170,12 +170,12 @@ func (service *liveProbeService) runProbe(ctx context.Context, plan liveProbePla
 	record := newLiveProbeRecord(runID, plan, report, startedAt, service.dependencies.CurrentTime().UTC())
 	if err := service.dependencies.LiveProbeRepository.SaveLiveProbe(record); err != nil {
 		service.dependencies.Logger.Error("could not save the live read probe record", "run_id", runID, "error", err)
-		return nil, apperrors.NewErrSavingLiveProbe(err)
+		return nil, deployerrors.NewErrSavingLiveProbe(err)
 	}
 	service.logProbeFinished(record)
 	// 6. Only "passed" is a pass; every other status returns the record and ErrLiveProbeFailed (R18, D05).
 	if record.Status != models.LiveProbeStatusPassed {
-		return record, apperrors.NewErrLiveProbeFailed(runID, record.Status, liveProbeProblems(record.Nodes))
+		return record, deployerrors.NewErrLiveProbeFailed(runID, record.Status, liveProbeProblems(record.Nodes))
 	}
 	return record, nil
 }
@@ -198,14 +198,14 @@ func (service *liveProbeService) probeRunRequest(runID string, plan liveProbePla
 func (service *liveProbeService) runnerFailure(ctx context.Context, runID string, runError error) error {
 	if ctx.Err() != nil {
 		service.dependencies.Logger.Error("live read probe cancelled", "run_id", runID)
-		return apperrors.NewErrLiveProbeCancelled(runID)
+		return deployerrors.NewErrLiveProbeCancelled(runID)
 	}
 	reason := liveProbeReasonNodeNotStarted
 	if errors.Is(runError, context.DeadlineExceeded) {
 		reason = liveProbeReasonTimedOut
 	}
 	service.dependencies.Logger.Error("live read probe could not run", "run_id", runID, "reason", reason, "error", runError)
-	return apperrors.NewErrLiveProbeRunFailed(reason, "", runError)
+	return deployerrors.NewErrLiveProbeRunFailed(reason, "", runError)
 }
 
 // newLiveProbeRecord builds the record to save from an accepted report.

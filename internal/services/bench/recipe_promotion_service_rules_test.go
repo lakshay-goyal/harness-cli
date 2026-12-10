@@ -6,7 +6,7 @@ import (
 	"errors"
 	"testing"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 )
 
@@ -106,8 +106,8 @@ func TestNextMinorVersionAndCompareUseIntegerParts(t *testing.T) {
 	}
 	for _, badVersion := range []string{"1.0.0", "v1.0", "v1.0.0-beta", "", "vx.y.z"} {
 		_, err := NextMinorVersion(badVersion)
-		var invalidInput *apperrors.ErrInvalidInput
-		if !errors.As(err, &invalidInput) || invalidInput.Field != "recipe version" || apperrors.ExitCodeFor(err) != apperrors.ExitCodeInvalidInput {
+		var invalidInput *sharederrors.ErrInvalidInput
+		if !errors.As(err, &invalidInput) || invalidInput.Field != "recipe version" || sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeInvalidInput {
 			t.Errorf("NextMinorVersion(%q): expected invalid input for field recipe version, got %v", badVersion, err)
 		}
 		if _, compareError := CompareRecipeVersions(badVersion, "v1.0.0"); compareError == nil {

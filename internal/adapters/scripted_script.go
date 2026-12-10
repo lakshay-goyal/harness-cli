@@ -8,7 +8,7 @@ import (
 	"os"
 	"strings"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
 )
 
 // currentScriptSchemaVersion is the only script version the scripted adapters read.
@@ -63,17 +63,17 @@ func loadScript(scriptPath string) (scriptFile, error) {
 	// 1. Read the file.
 	scriptBytes, err := os.ReadFile(scriptPath)
 	if err != nil {
-		return scriptFile{}, apperrors.NewErrCoreScriptInvalid(scriptPath, "cannot read the script: "+err.Error())
+		return scriptFile{}, sharederrors.NewErrCoreScriptInvalid(scriptPath, "cannot read the script: "+err.Error())
 	}
 	// 2. Decode exactly one JSON value, refusing unknown fields.
 	script, reason := decodeScript(scriptBytes)
 	if reason != "" {
-		return scriptFile{}, apperrors.NewErrCoreScriptInvalid(scriptPath, reason)
+		return scriptFile{}, sharederrors.NewErrCoreScriptInvalid(scriptPath, reason)
 	}
 	// 3. Check the version and every entry.
 	reason = checkScript(script)
 	if reason != "" {
-		return scriptFile{}, apperrors.NewErrCoreScriptInvalid(scriptPath, reason)
+		return scriptFile{}, sharederrors.NewErrCoreScriptInvalid(scriptPath, reason)
 	}
 	return script, nil
 }

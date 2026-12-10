@@ -7,7 +7,7 @@ import (
 	"strconv"
 	"strings"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/bencherrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/storage"
 )
@@ -135,14 +135,14 @@ func (repository *proposalRepository) readProposalFile(filePath string) (*models
 
 	frontMatter, _, err := splitFrontMatter(string(data))
 	if err != nil {
-		return nil, apperrors.NewErrRecipeProposalInvalid(filePath, "front matter: "+err.Error())
+		return nil, bencherrors.NewErrRecipeProposalInvalid(filePath, "front matter: "+err.Error())
 	}
 	var proposal models.RecipeProposal
 	if err := decodeYAMLStrict([]byte(frontMatter), &proposal); err != nil {
-		return nil, apperrors.NewErrRecipeProposalInvalid(filePath, "front matter: "+err.Error())
+		return nil, bencherrors.NewErrRecipeProposalInvalid(filePath, "front matter: "+err.Error())
 	}
 	if reason := proposalProblem(proposal, filePath); reason != "" {
-		return nil, apperrors.NewErrRecipeProposalInvalid(filePath, reason)
+		return nil, bencherrors.NewErrRecipeProposalInvalid(filePath, reason)
 	}
 	return &proposal, nil
 }

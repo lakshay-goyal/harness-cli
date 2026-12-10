@@ -7,7 +7,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/dtos"
 	"harness_cli/internal/mappers"
 	"harness_cli/internal/services/design"
@@ -136,7 +136,7 @@ func requireNoDataHandlingArguments(command *cobra.Command, arguments []string) 
 	if len(arguments) == 0 {
 		return nil
 	}
-	return apperrors.NewErrInvalidInput("arguments", "forge design data-handling takes no arguments")
+	return sharederrors.NewErrInvalidInput("arguments", "forge design data-handling takes no arguments")
 }
 
 // shortSpecHash keeps the first 12 characters of a spec hash.

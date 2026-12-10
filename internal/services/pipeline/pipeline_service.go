@@ -12,7 +12,9 @@ import (
 	"time"
 
 	"harness_cli/internal/adapters"
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/intakeerrors"
+	"harness_cli/internal/apperrors/pipelineerrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/repositories"
 	"harness_cli/internal/requests"
@@ -181,7 +183,7 @@ func (service *pipelineService) startPipelineRun(request models.PipelineRequest,
 	runID, err := deploy.NewLiveRunID(startedAt, service.dependencies.RandomSource)
 	if err != nil {
 		service.dependencies.Logger.Error("could not make the pipeline run id", "error", err)
-		return nil, apperrors.NewErrPreparingPipeline(err)
+		return nil, pipelineerrors.NewErrPreparingPipeline(err)
 	}
 	run := &pipelineRun{request: request, prompter: prompter, sink: sink, goal: request.Goal}
 	run.result = models.PipelineResult{RunID: runID, Mode: request.Mode, StartedAt: startedAt, Steps: []models.PipelineStepData{}}
@@ -195,7 +197,7 @@ func (service *pipelineService) readStateAtStart(run *pipelineRun) (*models.Proj
 	if err == nil {
 		return state, false, nil
 	}
-	var notFoundError *apperrors.ErrProjectNotFound
+	var notFoundError *sharederrors.ErrProjectNotFound
 	if run.request.Mode == models.PipelineModeNew && errors.As(err, &notFoundError) {
 		return nil, true, nil
 	}
@@ -389,7 +391,7 @@ func (service *pipelineService) runIntakeStep(ctx context.Context, run *pipeline
 // loadOrInterviewIntent returns the saved intent, or runs the interview when there is none (never twice).
 func (service *pipelineService) loadOrInterviewIntent(ctx context.Context, run *pipelineRun) (*models.IntentContract, error) {
 	intent, err := service.dependencies.IntentService.GetIntent()
-	var intentNotFoundError *apperrors.ErrIntentNotFound
+	var intentNotFoundError *intakeerrors.ErrIntentNotFound
 	if err != nil && !errors.As(err, &intentNotFoundError) {
 		return nil, err
 	}
@@ -530,7 +532,7 @@ func (service *pipelineService) stopWhenCancelled(ctx context.Context, run *pipe
 	if ctx.Err() == nil {
 		return nil
 	}
-	cancelledError := apperrors.NewErrPipelineCancelled(string(phase))
+	cancelledError := pipelineerrors.NewErrPipelineCancelled(string(phase))
 	total := run.result.TotalCostUSD
 	service.emitStepEvent(run, pipelineEndedStepData(phase, total, total, cancelledError))
 	return cancelledError
@@ -545,7 +547,7 @@ func (service *pipelineService) endPipelineStep(run *pipelineRun, phase models.P
 // endPipelineRun logs the error that ended the run, fills the result and returns both. The error itself is
 // returned unchanged, so `forge new` exits with the phase's own code (D04).
 func (service *pipelineService) endPipelineRun(run *pipelineRun, err error) (models.PipelineResult, error) {
-	var pausedError *apperrors.ErrPipelinePaused
+	var pausedError *pipelineerrors.ErrPipelinePaused
 	if errors.As(err, &pausedError) {
 		// A pause waits for the user at a gate: that is expected, so it is not logged as a failure.
 		service.dependencies.Logger.Info("pipeline run paused", "run_id", run.result.RunID, "phase", run.result.LastPhase, "reason", err)
@@ -644,15 +646,15 @@ func pipelineEndedStepData(phase models.ProjectPhase, costBefore float64, costAf
 		return pipelineStepData(phase, models.PipelineStepStatusPassed, costBefore, costAfter)
 	}
 	data := pipelineStepData(phase, models.PipelineStepStatusStopped, costBefore, costAfter)
-	var pausedError *apperrors.ErrPipelinePaused
+	var pausedError *pipelineerrors.ErrPipelinePaused
 	if errors.As(outcome, &pausedError) {
 		data.Status = string(models.PipelineStepStatusPaused)
 		data.Hint = pausedError.Hint
 	} else {
 		data.Message = outcome.Error()
 	}
-	data.ExitCode = apperrors.ExitCodeFor(outcome)
-	var errorCoder apperrors.ErrorCoder
+	data.ExitCode = sharederrors.ExitCodeFor(outcome)
+	var errorCoder sharederrors.ErrorCoder
 	if errors.As(outcome, &errorCoder) {
 		data.ErrorCode = errorCoder.ErrorCode()
 	}

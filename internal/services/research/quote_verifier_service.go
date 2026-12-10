@@ -12,7 +12,7 @@ import (
 	"unicode/utf8"
 
 	"harness_cli/internal/adapters"
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/researcherrors"
 	"harness_cli/internal/assets"
 	"harness_cli/internal/models"
 	"harness_cli/internal/repositories"
@@ -162,7 +162,7 @@ func (service *quoteVerifierService) VerifyClaims(ctx context.Context, claims []
 	// 3. Load the saved claims first, so a corrupt file stops the run before any fetch.
 	savedClaims, err := service.researchRepository.FindClaims()
 	if err != nil {
-		return nil, service.failRun(apperrors.NewErrLoadingResearch(repositories.ResearchClaimsFile, err))
+		return nil, service.failRun(researcherrors.NewErrLoadingResearch(repositories.ResearchClaimsFile, err))
 	}
 
 	// 4. Start the run: one run id, one clock reading, and an empty memory of pages and verdicts.
@@ -184,7 +184,7 @@ func (service *quoteVerifierService) VerifyClaims(ctx context.Context, claims []
 	// 6. Put the checked claims in place of the saved ones (new ids at the end) and save once.
 	mergedClaims := mergeCheckedClaims(savedClaims, checkedClaims)
 	if err := service.researchRepository.ReplaceClaims(mergedClaims); err != nil {
-		return nil, service.failRun(apperrors.NewErrSavingResearch(repositories.ResearchClaimsFile, err))
+		return nil, service.failRun(researcherrors.NewErrSavingResearch(repositories.ResearchClaimsFile, err))
 	}
 	return checkedClaims, nil
 }
@@ -313,7 +313,7 @@ func (service *quoteVerifierService) readOrFetchPage(ctx context.Context, run *q
 		return service.cachedSourcePage(pageURL, cachedText)
 	}
 	if !errors.Is(err, fs.ErrNotExist) {
-		return quoteSourcePage{}, service.failRun(apperrors.NewErrLoadingPageCache(pageURL, err))
+		return quoteSourcePage{}, service.failRun(researcherrors.NewErrLoadingPageCache(pageURL, err))
 	}
 	return service.fetchAndCachePage(ctx, run, pageURL)
 }
@@ -324,7 +324,7 @@ func (service *quoteVerifierService) readOrFetchPage(ctx context.Context, run *q
 func (service *quoteVerifierService) cachedSourcePage(pageURL string, cachedText string) (quoteSourcePage, error) {
 	finalURL, err := service.pageCacheRepository.FindPageFinalURL(pageURL)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return quoteSourcePage{}, service.failRun(apperrors.NewErrLoadingPageCache(pageURL, err))
+		return quoteSourcePage{}, service.failRun(researcherrors.NewErrLoadingPageCache(pageURL, err))
 	}
 	return quoteSourcePage{normalizedText: NormalizeForMatching(cachedText), finalURL: finalURL, extractor: quotePageExtractorCache}, nil
 }
@@ -348,10 +348,10 @@ func (service *quoteVerifierService) fetchAndCachePage(ctx context.Context, run 
 	}
 	// The final URL is saved before the text, so a cached text always has its final URL.
 	if err := service.pageCacheRepository.SavePageFinalURL(pageURL, finalURL); err != nil {
-		return quoteSourcePage{}, service.failRun(apperrors.NewErrSavingPageCache(pageURL, err))
+		return quoteSourcePage{}, service.failRun(researcherrors.NewErrSavingPageCache(pageURL, err))
 	}
 	if err := service.pageCacheRepository.SavePageText(pageURL, extracted.Text); err != nil {
-		return quoteSourcePage{}, service.failRun(apperrors.NewErrSavingPageCache(pageURL, err))
+		return quoteSourcePage{}, service.failRun(researcherrors.NewErrSavingPageCache(pageURL, err))
 	}
 	return quoteSourcePage{normalizedText: NormalizeForMatching(extracted.Text), finalURL: finalURL, extractor: extracted.Extractor}, nil
 }
@@ -362,7 +362,7 @@ func (service *quoteVerifierService) pageForFetchFailure(ctx context.Context, ru
 	if ctx.Err() != nil {
 		return quoteSourcePage{}, service.cancelRun(ctx.Err())
 	}
-	var refusedError *apperrors.ErrPageFetchRefused
+	var refusedError *researcherrors.ErrPageFetchRefused
 	if errors.As(err, &refusedError) {
 		outcome, detail := sourceOutcomeForRefusal(refusedError)
 		return quoteSourcePage{failedOutcome: outcome, failureDetail: detail}, nil
@@ -509,11 +509,11 @@ func (service *quoteVerifierService) failRun(err error) error {
 // abortRun logs one warning and returns ErrQuoteVerificationAborted (exit 9).
 func (service *quoteVerifierService) abortRun(reason string, err error) error {
 	service.logger.Warn("quote verification aborted", "reason", reason)
-	return apperrors.NewErrQuoteVerificationAborted(reason, err)
+	return researcherrors.NewErrQuoteVerificationAborted(reason, err)
 }
 
 // cancelRun logs one warning and returns ErrQuoteVerificationCancelled (exit 10).
 func (service *quoteVerifierService) cancelRun(err error) error {
 	service.logger.Warn("quote verification cancelled")
-	return apperrors.NewErrQuoteVerificationCancelled(err)
+	return researcherrors.NewErrQuoteVerificationCancelled(err)
 }

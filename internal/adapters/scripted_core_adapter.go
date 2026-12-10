@@ -8,7 +8,7 @@ import (
 	"strings"
 	"sync"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
 )
 
 // scriptedFailureErrorCode is the code of the error event a scripted failure emits.
@@ -72,7 +72,7 @@ func (adapter *scriptedCoreAdapter) Fork(ctx context.Context, sessionID string) 
 		return "", err
 	}
 	if strings.TrimSpace(sessionID) == "" {
-		return "", apperrors.NewErrInvalidInput("session_id", "is required")
+		return "", sharederrors.NewErrInvalidInput("session_id", "is required")
 	}
 
 	adapter.lock.Lock()
@@ -95,12 +95,12 @@ func (adapter *scriptedCoreAdapter) findCoreEntry(request AgentRunRequest) (int,
 		}
 		if entryLacksStructuredOutput(entry, request) {
 			reason := fmt.Sprintf("core entry %d: request asks for structured output but the entry has none", entryIndex)
-			return 0, apperrors.NewErrCoreScriptInvalid(adapter.scriptPath, reason)
+			return 0, sharederrors.NewErrCoreScriptInvalid(adapter.scriptPath, reason)
 		}
 		adapter.entryUses[entryIndex]++
 		return entryIndex, nil
 	}
-	return 0, apperrors.NewErrScriptedCallUnmatched(adapter.scriptPath, apperrors.ScriptedKindCore, request.ProfileName, promptExcerpt(request.Prompt))
+	return 0, sharederrors.NewErrScriptedCallUnmatched(adapter.scriptPath, sharederrors.ScriptedKindCore, request.ProfileName, promptExcerpt(request.Prompt))
 }
 
 // coreEntryMatches reports whether an entry serves the request: same profile, prompt contains the
@@ -176,7 +176,7 @@ func buildFailureRun(request AgentRunRequest, failure scriptFailure, entryIndex 
 	if err != nil {
 		return scriptedRun{}, err
 	}
-	return scriptedRun{events: events, result: result, upstreamError: apperrors.NewErrCoreUpstream(failure.Message)}, nil
+	return scriptedRun{events: events, result: result, upstreamError: sharederrors.NewErrCoreUpstream(failure.Message)}, nil
 }
 
 // wrapRunEvents puts run_started before the middle events, and usage and run_finished after them.

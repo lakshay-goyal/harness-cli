@@ -12,7 +12,7 @@ import (
 	"time"
 
 	"harness_cli/internal/adapters"
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/bencherrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/repositories"
 	"harness_cli/internal/services/deploy"
@@ -173,7 +173,7 @@ func (service *benchRunnerService) runTasksWithAblation(ctx context.Context, opt
 	startedAt := service.clock().UTC()
 	runID, err := deploy.NewLiveRunID(startedAt, service.randomSource)
 	if err != nil {
-		return nil, service.logBenchFailure(apperrors.NewErrPreparingBenchRun(err), "")
+		return nil, service.logBenchFailure(bencherrors.NewErrPreparingBenchRun(err), "")
 	}
 	if err := service.guardBenchRunIsNew(options.OutputDirectory, runID); err != nil {
 		return nil, service.logBenchFailure(err, runID)
@@ -181,7 +181,7 @@ func (service *benchRunnerService) runTasksWithAblation(ctx context.Context, opt
 	// 4. Save run.json with status running and every task pending, before any task starts.
 	run := newRunningBenchRun(runID, startedAt, options, binaryPath, tasks)
 	if err := service.benchRunRepository.SaveBenchRun(options.OutputDirectory, *run); err != nil {
-		savingError := apperrors.NewErrSavingBenchRun(BenchRunFilePath(options.OutputDirectory, runID), err)
+		savingError := bencherrors.NewErrSavingBenchRun(BenchRunFilePath(options.OutputDirectory, runID), err)
 		return nil, service.logBenchFailure(savingError, runID)
 	}
 	// 5. Run every task, at most options.Parallelism at once.
@@ -189,7 +189,7 @@ func (service *benchRunnerService) runTasksWithAblation(ctx context.Context, opt
 	// 6. Record the result and save the final run.json, even when a task's files could not be saved.
 	finishBenchRun(run, taskRuns, ctx.Err(), service.clock().UTC())
 	if err := service.benchRunRepository.SaveBenchRun(options.OutputDirectory, *run); err != nil {
-		savingError := apperrors.NewErrSavingBenchRun(BenchRunFilePath(options.OutputDirectory, runID), err)
+		savingError := bencherrors.NewErrSavingBenchRun(BenchRunFilePath(options.OutputDirectory, runID), err)
 		firstSaveError = service.keepFirstSaveError(firstSaveError, savingError, runID)
 	}
 	// 7. Return the run with the error its saves or its final status call for.
@@ -211,7 +211,7 @@ func (service *benchRunnerService) logBenchFailure(err error, runID string) erro
 
 // benchFailureTaskID is the task an ErrInvalidBenchTask names, or "" for any other error.
 func benchFailureTaskID(err error) string {
-	var invalidTaskError *apperrors.ErrInvalidBenchTask
+	var invalidTaskError *bencherrors.ErrInvalidBenchTask
 	if errors.As(err, &invalidTaskError) {
 		return invalidTaskError.TaskID
 	}
@@ -257,17 +257,17 @@ func readAllBenchTasks(taskRepository repositories.BenchTaskRepository, source s
 // benchTaskLoadError turns a repository error into the typed error of R05.
 // A bad task file found while listing has no task id yet, so its file path names it instead.
 func benchTaskLoadError(source string, taskID string, err error) error {
-	var fileError *apperrors.ErrBenchTaskFileInvalid
+	var fileError *bencherrors.ErrBenchTaskFileInvalid
 	if errors.As(err, &fileError) && taskID == "" {
-		return apperrors.NewErrInvalidBenchTask(fileError.Path, fileError.Reason, err)
+		return bencherrors.NewErrInvalidBenchTask(fileError.Path, fileError.Reason, err)
 	}
 	if errors.As(err, &fileError) {
-		return apperrors.NewErrInvalidBenchTask(taskID, fileError.Error(), err)
+		return bencherrors.NewErrInvalidBenchTask(taskID, fileError.Error(), err)
 	}
 	if errors.Is(err, fs.ErrNotExist) {
-		return apperrors.NewErrBenchTasksNotFound(source, err)
+		return bencherrors.NewErrBenchTasksNotFound(source, err)
 	}
-	return apperrors.NewErrLoadingBenchTasks(source, err)
+	return bencherrors.NewErrLoadingBenchTasks(source, err)
 }
 
 // filterBenchTasks keeps a task when a comma-separated term equals its id or its category (R06).
@@ -479,11 +479,11 @@ func (service *benchRunnerService) saveBenchTaskFiles(outputDirectory string, ta
 	stderr := RedactBenchOutput(result.Stderr, environment)
 	if err := service.benchRunRepository.SaveBenchTaskOutput(outputDirectory, taskRun.RunID, taskRun.TaskID, stdout, stderr); err != nil {
 		outputPath := path.Join(taskRun.TaskFolder, repositories.BenchStdoutFileName)
-		firstSaveError = service.keepFirstSaveError(firstSaveError, apperrors.NewErrSavingBenchRun(outputPath, err), taskRun.RunID)
+		firstSaveError = service.keepFirstSaveError(firstSaveError, bencherrors.NewErrSavingBenchRun(outputPath, err), taskRun.RunID)
 	}
 	if err := service.benchRunRepository.SaveBenchTaskRun(outputDirectory, taskRun); err != nil {
 		taskFilePath := path.Join(taskRun.TaskFolder, repositories.BenchTaskRunFileName)
-		firstSaveError = service.keepFirstSaveError(firstSaveError, apperrors.NewErrSavingBenchRun(taskFilePath, err), taskRun.RunID)
+		firstSaveError = service.keepFirstSaveError(firstSaveError, bencherrors.NewErrSavingBenchRun(taskFilePath, err), taskRun.RunID)
 	}
 	return firstSaveError
 }
@@ -528,9 +528,9 @@ func benchRunStatusError(run *models.BenchRun) error {
 	summaryPath := BenchRunFilePath(run.OutputDirectory, run.RunID)
 	switch run.Status {
 	case models.BenchRunStatusIncomplete:
-		return apperrors.NewErrBenchTasksInfraFailed(run.RunID, run.Counts.ErrorInfra, summaryPath)
+		return bencherrors.NewErrBenchTasksInfraFailed(run.RunID, run.Counts.ErrorInfra, summaryPath)
 	case models.BenchRunStatusCancelled:
-		return apperrors.NewErrBenchRunCancelled(run.RunID, summaryPath)
+		return bencherrors.NewErrBenchRunCancelled(run.RunID, summaryPath)
 	default:
 		return nil
 	}

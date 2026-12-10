@@ -9,7 +9,7 @@ import (
 	"testing"
 	"unicode/utf8"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
 )
 
 // rawLineAnswer is what test.raw_line returns: the exact bytes the fake read, "\n" included.
@@ -102,7 +102,7 @@ func TestMaxLineBoundaryIsInclusive(t *testing.T) {
 
 		err := client.Call(context.Background(), "test.line_of_size", map[string]int{"size": readLimit + 1}, nil)
 
-		var violationError *apperrors.ErrSidecarProtocolViolation
+		var violationError *sharederrors.ErrSidecarProtocolViolation
 		if !errors.As(err, &violationError) {
 			t.Errorf("expected ErrSidecarProtocolViolation for %d bytes, got %v", readLimit+1, err)
 		}
@@ -121,7 +121,7 @@ func TestMaxLineBoundaryIsInclusive(t *testing.T) {
 		if exactErr != nil {
 			t.Errorf("expected a message of exactly %d bytes to be sent, got %v", writeLimit, exactErr)
 		}
-		var tooLargeError *apperrors.ErrSidecarMessageTooLarge
+		var tooLargeError *sharederrors.ErrSidecarMessageTooLarge
 		if !errors.As(overErr, &tooLargeError) || tooLargeError.Size != writeLimit+1 || tooLargeError.Limit != writeLimit {
 			t.Errorf("expected ErrSidecarMessageTooLarge with size %d and limit %d, got %v", writeLimit+1, writeLimit, overErr)
 		}
@@ -134,7 +134,7 @@ func measureEchoEnvelopeSize(t *testing.T, client Client, limit int) int {
 	t.Helper()
 	textLength := limit + 100
 	err := client.Call(context.Background(), "test.echo", map[string]string{"text": strings.Repeat("x", textLength)}, nil)
-	var tooLargeError *apperrors.ErrSidecarMessageTooLarge
+	var tooLargeError *sharederrors.ErrSidecarMessageTooLarge
 	if !errors.As(err, &tooLargeError) {
 		t.Fatalf("expected ErrSidecarMessageTooLarge to measure the envelope, got %v", err)
 	}

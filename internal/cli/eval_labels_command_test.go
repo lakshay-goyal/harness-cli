@@ -5,7 +5,9 @@ import (
 	"strings"
 	"testing"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/designerrors"
+	"harness_cli/internal/apperrors/sharederrors"
+	"harness_cli/internal/apperrors/verifyerrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/testutil"
 )
@@ -63,7 +65,7 @@ func TestEvalLabelsCommandPrintsCountsNodeLinesAndSkips(t *testing.T) {
 
 	result := runCommandForTest(t, newEvalCommand(service), "", "labels")
 
-	if result.ExitCode != apperrors.ExitCodeSuccess || result.Stderr != "" {
+	if result.ExitCode != sharederrors.ExitCodeSuccess || result.Stderr != "" {
 		t.Fatalf("expected success, got exit %d and stderr %q", result.ExitCode, result.Stderr)
 	}
 	if result.Stdout != evalLabelsCommandExpectedText {
@@ -83,7 +85,7 @@ func TestEvalLabelsCommandWithoutLabelsPrintsNothingToAdd(t *testing.T) {
 
 	result := runCommandForTest(t, newEvalLabelsCommand(service), "")
 
-	if result.ExitCode != apperrors.ExitCodeSuccess {
+	if result.ExitCode != sharederrors.ExitCodeSuccess {
 		t.Fatalf("expected exit 0, got %d (%s)", result.ExitCode, result.Stderr)
 	}
 	if result.Stdout != "eval labels: no acceptance labels; nothing to add\n" {
@@ -98,10 +100,10 @@ func TestEvalLabelsCommandReturnsServiceErrorsWithTheirExitCode(t *testing.T) {
 		err              error
 		expectedExitCode int
 	}{
-		{name: "a corrupt eval set", err: apperrors.NewErrEvalSetCorrupt("tests/evals/draft.jsonl", 4, "not JSON"), expectedExitCode: apperrors.ExitCodeInvalidInput},
-		{name: "cancelled", err: &apperrors.ErrLabelEvalCasesCancelled{Err: context.Canceled}, expectedExitCode: apperrors.ExitCodeCancelled},
-		{name: "no spec", err: apperrors.NewErrSpecNotFound("spec.yaml"), expectedExitCode: apperrors.ExitCodeNotFound},
-		{name: "a failed save", err: &apperrors.ErrSavingLabelEvalCases{NodeID: "draft", Err: testutil.ErrDiskFull}, expectedExitCode: apperrors.ExitCodeInternalError},
+		{name: "a corrupt eval set", err: verifyerrors.NewErrEvalSetCorrupt("tests/evals/draft.jsonl", 4, "not JSON"), expectedExitCode: sharederrors.ExitCodeInvalidInput},
+		{name: "cancelled", err: &verifyerrors.ErrLabelEvalCasesCancelled{Err: context.Canceled}, expectedExitCode: sharederrors.ExitCodeCancelled},
+		{name: "no spec", err: designerrors.NewErrSpecNotFound("spec.yaml"), expectedExitCode: sharederrors.ExitCodeNotFound},
+		{name: "a failed save", err: &verifyerrors.ErrSavingLabelEvalCases{NodeID: "draft", Err: testutil.ErrDiskFull}, expectedExitCode: sharederrors.ExitCodeInternalError},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -137,7 +139,7 @@ func TestEvalLabelsCommandRefusesArguments(t *testing.T) {
 
 			result := runCommandForTest(t, newEvalCommand(service), "", testCase.arguments...)
 
-			if result.ExitCode != apperrors.ExitCodeInvalidInput || service.calls != 0 {
+			if result.ExitCode != sharederrors.ExitCodeInvalidInput || service.calls != 0 {
 				t.Errorf("expected exit 2 and no service call, got exit %d and %d calls", result.ExitCode, service.calls)
 			}
 			if strings.Contains(result.Stdout, "eval labels:") {
@@ -153,7 +155,7 @@ func TestEvalCommandWithoutSubcommandPrintsHelp(t *testing.T) {
 
 	result := runCommandForTest(t, newEvalCommand(service), "")
 
-	if result.ExitCode != apperrors.ExitCodeSuccess || service.calls != 0 {
+	if result.ExitCode != sharederrors.ExitCodeSuccess || service.calls != 0 {
 		t.Errorf("expected exit 0 and no service call, got exit %d and %d calls", result.ExitCode, service.calls)
 	}
 	if !strings.Contains(result.Stdout, "labels") {

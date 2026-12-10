@@ -8,7 +8,8 @@ import (
 	"testing"
 
 	"harness_cli/internal/adapters"
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/bencherrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/services/shared"
 	"harness_cli/internal/testutil"
@@ -143,15 +144,15 @@ func TestNewPersonaPrompterRefusesAnInvalidPersona(t *testing.T) {
 
 	prompter, err := adapters.NewPersonaPrompter(persona, nil, personaTestRunID, testutil.FixedClock())
 
-	var personaInvalid *apperrors.ErrPersonaInvalid
+	var personaInvalid *bencherrors.ErrPersonaInvalid
 	if !errors.As(err, &personaInvalid) {
 		t.Fatalf("expected *apperrors.ErrPersonaInvalid, got %T: %v", err, err)
 	}
 	if prompter != nil {
 		t.Errorf("expected no prompter on error")
 	}
-	if apperrors.ExitCodeFor(err) != apperrors.ExitCodeInvalidInput {
-		t.Errorf("expected exit 2, got %d", apperrors.ExitCodeFor(err))
+	if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeInvalidInput {
+		t.Errorf("expected exit 2, got %d", sharederrors.ExitCodeFor(err))
 	}
 	if err.Error() != `persona "career-switcher" is not valid: name is blank` {
 		t.Errorf("unexpected message %q", err.Error())
@@ -422,7 +423,7 @@ func TestPersonaPassesInvalidQuestionErrorsThrough(t *testing.T) {
 
 	_, err := prompter.Ask(invalidQuestion)
 
-	var invalidQuestionError *apperrors.ErrInvalidQuestion
+	var invalidQuestionError *sharederrors.ErrInvalidQuestion
 	if !errors.As(err, &invalidQuestionError) {
 		t.Fatalf("expected *apperrors.ErrInvalidQuestion, got %T: %v", err, err)
 	}
@@ -448,7 +449,7 @@ func TestPersonaReturnsTheAnswerErrorWhenJoinedFreeTextIsTooLong(t *testing.T) {
 
 	_, err := prompter.Ask(question)
 
-	var invalidAnswer *apperrors.ErrInvalidAnswer
+	var invalidAnswer *sharederrors.ErrInvalidAnswer
 	if !errors.As(err, &invalidAnswer) {
 		t.Fatalf("expected *apperrors.ErrInvalidAnswer, got %T: %v", err, err)
 	}
@@ -670,15 +671,15 @@ func TestPersonaAnswersGateQuestionsOnlyFromTheGatesBlock(t *testing.T) {
 
 			_, err := prompter.Ask(personaTestDesignPickQuestion("b"))
 
-			var unanswered *apperrors.ErrPersonaGateUnanswered
+			var unanswered *bencherrors.ErrPersonaGateUnanswered
 			if !errors.As(err, &unanswered) {
 				t.Fatalf("expected *apperrors.ErrPersonaGateUnanswered, got %T: %v", err, err)
 			}
 			if unanswered.PersonaID != "career-switcher" || unanswered.Gate != "design_pick" || unanswered.Reason != testCase.expectedReason {
 				t.Errorf("expected career-switcher / design_pick / %q, got %+v", testCase.expectedReason, unanswered)
 			}
-			if apperrors.ExitCodeFor(err) != apperrors.ExitCodeGateNotPassed {
-				t.Errorf("expected exit 5, got %d", apperrors.ExitCodeFor(err))
+			if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeGateNotPassed {
+				t.Errorf("expected exit 5, got %d", sharederrors.ExitCodeFor(err))
 			}
 			if len(personaTestEventsOfType(sink.Events, adapters.EventTypeAnswer)) != 0 {
 				t.Errorf("expected no answer event")
@@ -829,15 +830,15 @@ func TestPersonaDesignPickRecommendedWithoutARecommendationIsUnanswered(t *testi
 
 	_, err := prompter.Ask(personaTestDesignPickQuestion(""))
 
-	var unanswered *apperrors.ErrPersonaGateUnanswered
+	var unanswered *bencherrors.ErrPersonaGateUnanswered
 	if !errors.As(err, &unanswered) {
 		t.Fatalf("expected *apperrors.ErrPersonaGateUnanswered, got %T: %v", err, err)
 	}
 	if unanswered.Gate != "design_pick" || unanswered.Reason != `variant "" is not an option` {
 		t.Errorf("expected design_pick with reason variant \"\" is not an option, got %+v", unanswered)
 	}
-	if apperrors.ExitCodeFor(err) != apperrors.ExitCodeGateNotPassed {
-		t.Errorf("expected exit 5, got %d", apperrors.ExitCodeFor(err))
+	if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeGateNotPassed {
+		t.Errorf("expected exit 5, got %d", sharederrors.ExitCodeFor(err))
 	}
 	if len(personaTestEventsOfType(sink.Events, adapters.EventTypeAnswer)) != 0 || len(prompter.Transcript()) != 0 {
 		t.Errorf("expected no answer event and nothing recorded")

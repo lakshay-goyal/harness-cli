@@ -7,7 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/deployerrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/repositories"
 	"harness_cli/internal/storage"
@@ -231,11 +232,11 @@ func TestDecideApprovalChangesOnlyPendingEntries(t *testing.T) {
 func deployRequireAlreadyDecided(t *testing.T, err error, status string) {
 	t.Helper()
 
-	var decidedError *apperrors.ErrApprovalAlreadyDecided
+	var decidedError *deployerrors.ErrApprovalAlreadyDecided
 	if !errors.As(err, &decidedError) || decidedError.Status != status {
 		t.Fatalf("expected ErrApprovalAlreadyDecided (%s), got %v", status, err)
 	}
-	deployRequireExitCode(t, err, apperrors.ExitCodeConflict)
+	deployRequireExitCode(t, err, sharederrors.ExitCodeConflict)
 }
 
 // deployDecidedApprovalEntry is an entry of approvals/<run>.json that is no longer pending.
@@ -248,22 +249,22 @@ func deployDecidedApprovalEntry(nodeID string, status string) models.ApprovalEnt
 func deployRequireExpired(t *testing.T, err error) {
 	t.Helper()
 
-	var expiredError *apperrors.ErrApprovalExpired
+	var expiredError *deployerrors.ErrApprovalExpired
 	if !errors.As(err, &expiredError) {
 		t.Fatalf("expected ErrApprovalExpired, got %v", err)
 	}
-	deployRequireExitCode(t, err, apperrors.ExitCodeConflict)
+	deployRequireExitCode(t, err, sharederrors.ExitCodeConflict)
 }
 
 // deployRequireApprovalNotFound fails the test unless err is ErrApprovalNotFound (exit 3).
 func deployRequireApprovalNotFound(t *testing.T, err error) {
 	t.Helper()
 
-	var notFoundError *apperrors.ErrApprovalNotFound
+	var notFoundError *deployerrors.ErrApprovalNotFound
 	if !errors.As(err, &notFoundError) {
 		t.Fatalf("expected ErrApprovalNotFound, got %v", err)
 	}
-	deployRequireExitCode(t, err, apperrors.ExitCodeNotFound)
+	deployRequireExitCode(t, err, sharederrors.ExitCodeNotFound)
 }
 
 // T39 (R29; E33, E34; finder E32, E33): a run id that does not match the pattern is field run_id before any file is
@@ -383,8 +384,8 @@ func TestApprovalStorageFailuresReturnTypedErrors(t *testing.T) {
 
 			err := testCase.action(approvalService)
 
-			var loadingError *apperrors.ErrLoadingDeployment
-			var savingError *apperrors.ErrSavingDeployment
+			var loadingError *deployerrors.ErrLoadingDeployment
+			var savingError *deployerrors.ErrSavingDeployment
 			if testCase.expectSavingError && !errors.As(err, &savingError) {
 				t.Fatalf("expected ErrSavingDeployment, got %v", err)
 			}
@@ -394,7 +395,7 @@ func TestApprovalStorageFailuresReturnTypedErrors(t *testing.T) {
 			if !errors.Is(err, testutil.ErrDiskFull) {
 				t.Errorf("expected the storage failure wrapped, got %v", err)
 			}
-			deployRequireExitCode(t, err, apperrors.ExitCodeInternalError)
+			deployRequireExitCode(t, err, sharederrors.ExitCodeInternalError)
 		})
 	}
 }

@@ -16,7 +16,10 @@ import (
 	"unicode/utf8"
 
 	"harness_cli/internal/adapters"
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/builderrors"
+	"harness_cli/internal/apperrors/designerrors"
+	"harness_cli/internal/apperrors/intakeerrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/repositories"
 	"harness_cli/internal/services/design"
@@ -208,8 +211,8 @@ func compileExpectProjectStoreEmpty(t *testing.T, fixture *compileServiceFixture
 func compileExpectExitCode(t *testing.T, err error, expectedExitCode int) {
 	t.Helper()
 
-	if apperrors.ExitCodeFor(err) != expectedExitCode {
-		t.Errorf("expected exit code %d, got %d (%v)", expectedExitCode, apperrors.ExitCodeFor(err), err)
+	if sharederrors.ExitCodeFor(err) != expectedExitCode {
+		t.Errorf("expected exit code %d, got %d (%v)", expectedExitCode, sharederrors.ExitCodeFor(err), err)
 	}
 }
 
@@ -262,15 +265,15 @@ func compileExpectVersionResult(t *testing.T, err error, versionText string, exp
 		}
 		return
 	}
-	compileExpectExitCode(t, err, apperrors.ExitCodeDependencyUnavailable)
+	compileExpectExitCode(t, err, sharederrors.ExitCodeDependencyUnavailable)
 	if expectedResult == "too old" {
-		var tooOldError *apperrors.ErrNodeTooOld
+		var tooOldError *builderrors.ErrNodeTooOld
 		if !errors.As(err, &tooOldError) || tooOldError.Found != versionText {
 			t.Errorf("expected ErrNodeTooOld found %q, got %v", versionText, err)
 		}
 		return
 	}
-	var unreadableError *apperrors.ErrNodeVersionUnreadable
+	var unreadableError *builderrors.ErrNodeVersionUnreadable
 	if !errors.As(err, &unreadableError) || unreadableError.Output != versionText {
 		t.Errorf("expected ErrNodeVersionUnreadable with output %q, got %v", versionText, err)
 	}
@@ -285,7 +288,7 @@ func TestCompileWithUnknownTargetListsKnownTargets(t *testing.T) {
 
 	_, err := compileService.Compile(context.Background(), "n8n", "")
 
-	var unknownTargetError *apperrors.ErrUnknownCompileTarget
+	var unknownTargetError *builderrors.ErrUnknownCompileTarget
 	if !errors.As(err, &unknownTargetError) {
 		t.Fatalf("expected ErrUnknownCompileTarget, got %v", err)
 	}
@@ -295,7 +298,7 @@ func TestCompileWithUnknownTargetListsKnownTargets(t *testing.T) {
 	if err.Error() != `unknown compile target "n8n"; known targets: agent_sdk, typescript` {
 		t.Errorf("unexpected message %q", err.Error())
 	}
-	compileExpectExitCode(t, err, apperrors.ExitCodeInvalidInput)
+	compileExpectExitCode(t, err, sharederrors.ExitCodeInvalidInput)
 	if fixture.nodeRunner.versionCalls != 0 || len(fixture.nodeRunner.runRequests) != 0 {
 		t.Error("expected node not to run for an unknown target")
 	}
@@ -326,7 +329,7 @@ func TestCompileTargetNameMatchesExactly(t *testing.T) {
 			result, err := compileService.Compile(context.Background(), testCase.targetName, "")
 
 			if testCase.expectUnknown {
-				var unknownTargetError *apperrors.ErrUnknownCompileTarget
+				var unknownTargetError *builderrors.ErrUnknownCompileTarget
 				if !errors.As(err, &unknownTargetError) || unknownTargetError.Name != testCase.targetName {
 					t.Fatalf("expected ErrUnknownCompileTarget naming %q, got %v", testCase.targetName, err)
 				}
@@ -376,7 +379,7 @@ func TestCompileUsesTheOutDirectoryStore(t *testing.T) {
 func compileExpectBlankOut(t *testing.T, fixture *compileServiceFixture, err error) {
 	t.Helper()
 
-	var invalidInputError *apperrors.ErrInvalidInput
+	var invalidInputError *sharederrors.ErrInvalidInput
 	if !errors.As(err, &invalidInputError) || invalidInputError.Field != "out" {
 		t.Fatalf("expected ErrInvalidInput naming out, got %v", err)
 	}
@@ -413,7 +416,7 @@ func TestCompileStopsBeforeWritingWhenNodeIsMissingOrOld(t *testing.T) {
 	startError := &exec.Error{Name: "node", Err: exec.ErrNotFound}
 	pathStartError := &fs.PathError{Op: "fork/exec", Path: "/opt/node22/bin/node", Err: fs.ErrNotExist}
 	plainStartError := errors.New("permission denied")
-	unreadableError := apperrors.NewErrNodeVersionUnreadable("node", "bad option")
+	unreadableError := builderrors.NewErrNodeVersionUnreadable("node", "bad option")
 	testCases := []struct {
 		name         string
 		version      string
@@ -438,7 +441,7 @@ func TestCompileStopsBeforeWritingWhenNodeIsMissingOrOld(t *testing.T) {
 		{name: "too old", version: "v20.11.1", checkError: func(t *testing.T, err error) {
 			t.Helper()
 
-			var tooOldError *apperrors.ErrNodeTooOld
+			var tooOldError *builderrors.ErrNodeTooOld
 			if !errors.As(err, &tooOldError) {
 				t.Errorf("expected ErrNodeTooOld, got %v", err)
 			}
@@ -461,7 +464,7 @@ func TestCompileStopsBeforeWritingWhenNodeIsMissingOrOld(t *testing.T) {
 			_, err := compileService.Compile(context.Background(), "typescript", "")
 
 			testCase.checkError(t, err)
-			compileExpectExitCode(t, err, apperrors.ExitCodeDependencyUnavailable)
+			compileExpectExitCode(t, err, sharederrors.ExitCodeDependencyUnavailable)
 			compileExpectProjectStoreEmpty(t, fixture)
 			if len(fixture.nodeRunner.runRequests) != 0 {
 				t.Error("expected no --check run")
@@ -474,7 +477,7 @@ func TestCompileStopsBeforeWritingWhenNodeIsMissingOrOld(t *testing.T) {
 func compileExpectNodeNotInstalled(t *testing.T, err error, cause error, expectedCommand string) {
 	t.Helper()
 
-	var notInstalledError *apperrors.ErrNodeNotInstalled
+	var notInstalledError *builderrors.ErrNodeNotInstalled
 	if !errors.As(err, &notInstalledError) || !errors.Is(err, cause) {
 		t.Fatalf("expected ErrNodeNotInstalled keeping the start error, got %v", err)
 	}
@@ -487,12 +490,12 @@ func compileExpectNodeNotInstalled(t *testing.T, err error, cause error, expecte
 func TestCompileChecksNodeBeforeReadingTheSpec(t *testing.T) {
 	fixture := newCompileServiceFixture()
 	fixture.nodeRunner.versionError = &exec.Error{Name: "node", Err: exec.ErrNotFound}
-	fixture.specService.getError = apperrors.NewErrSpecNotFound(".forge/spec.yaml")
+	fixture.specService.getError = designerrors.NewErrSpecNotFound(".forge/spec.yaml")
 	compileService := fixture.build(t)
 
 	_, err := compileService.Compile(context.Background(), "typescript", "")
 
-	compileExpectExitCode(t, err, apperrors.ExitCodeDependencyUnavailable)
+	compileExpectExitCode(t, err, sharederrors.ExitCodeDependencyUnavailable)
 	if len(fixture.specService.getSpecPaths) != 0 {
 		t.Errorf("expected the spec not to be read before the node check, read %v", fixture.specService.getSpecPaths)
 	}
@@ -501,8 +504,8 @@ func TestCompileChecksNodeBeforeReadingTheSpec(t *testing.T) {
 // T29 (R05, R06, E08, E09, E10): spec and intent load errors come back unchanged; spec problems are
 // ErrCompileSpecInvalid with the count and the first problem; nothing is written in any case.
 func TestCompilePassesSpecAndIntentErrorsThrough(t *testing.T) {
-	specNotFound := apperrors.NewErrSpecNotFound(".forge/spec.yaml")
-	intentNotFound := apperrors.NewErrIntentNotFound(".forge/intent.yaml")
+	specNotFound := designerrors.NewErrSpecNotFound(".forge/spec.yaml")
+	intentNotFound := intakeerrors.NewErrIntentNotFound(".forge/intent.yaml")
 	problems := []models.SpecValidationProblem{
 		{Path: "nodes[2].effects", Message: "must be one of none, read, write, external_write"},
 		{Path: "nodes[3].id", Message: "node id must match [a-z][a-z0-9_]*"},
@@ -514,17 +517,17 @@ func TestCompilePassesSpecAndIntentErrorsThrough(t *testing.T) {
 		expectedExitCode int
 		checkError       func(t *testing.T, err error)
 	}{
-		{name: "spec missing", prepare: func(fixture *compileServiceFixture) { fixture.specService.getError = specNotFound }, expectedExitCode: apperrors.ExitCodeNotFound, checkError: func(t *testing.T, err error) {
+		{name: "spec missing", prepare: func(fixture *compileServiceFixture) { fixture.specService.getError = specNotFound }, expectedExitCode: sharederrors.ExitCodeNotFound, checkError: func(t *testing.T, err error) {
 			t.Helper()
 
 			if !errors.Is(err, specNotFound) {
 				t.Errorf("expected ErrSpecNotFound unchanged, got %v", err)
 			}
 		}},
-		{name: "spec invalid", prepare: func(fixture *compileServiceFixture) { fixture.specService.problems = problems }, expectedExitCode: apperrors.ExitCodeInvalidInput, checkError: func(t *testing.T, err error) {
+		{name: "spec invalid", prepare: func(fixture *compileServiceFixture) { fixture.specService.problems = problems }, expectedExitCode: sharederrors.ExitCodeInvalidInput, checkError: func(t *testing.T, err error) {
 			t.Helper()
 
-			var invalidError *apperrors.ErrCompileSpecInvalid
+			var invalidError *builderrors.ErrCompileSpecInvalid
 			if !errors.As(err, &invalidError) || invalidError.ProblemCount != 3 || invalidError.FirstPath != "nodes[2].effects" || invalidError.FirstMessage != problems[0].Message {
 				t.Errorf("expected ErrCompileSpecInvalid with 3 problems and the first one, got %v", err)
 			}
@@ -533,7 +536,7 @@ func TestCompilePassesSpecAndIntentErrorsThrough(t *testing.T) {
 				t.Errorf("expected %q, got %q", expectedMessage, err.Error())
 			}
 		}},
-		{name: "intent missing", prepare: func(fixture *compileServiceFixture) { fixture.intentService.getError = intentNotFound }, expectedExitCode: apperrors.ExitCodeNotFound, checkError: func(t *testing.T, err error) {
+		{name: "intent missing", prepare: func(fixture *compileServiceFixture) { fixture.intentService.getError = intentNotFound }, expectedExitCode: sharederrors.ExitCodeNotFound, checkError: func(t *testing.T, err error) {
 			t.Helper()
 
 			if !errors.Is(err, intentNotFound) {
@@ -578,7 +581,7 @@ func TestCompileRejectsSpecsS05Refuses(t *testing.T) {
 
 			_, err := compileService.Compile(context.Background(), "typescript", "")
 
-			var invalidError *apperrors.ErrCompileSpecInvalid
+			var invalidError *builderrors.ErrCompileSpecInvalid
 			if !errors.As(err, &invalidError) || invalidError.ProblemCount < 1 {
 				t.Fatalf("expected ErrCompileSpecInvalid, got %v", err)
 			}
@@ -634,14 +637,14 @@ func TestCompileCheckFailuresReturnCheckFailed(t *testing.T) {
 		expectedCheck    int
 		expectedDetail   string
 	}{
-		{name: "exit 1", runResult: adapters.NodeRunResult{ExitCode: 1, Stderr: []byte("file:///x/src/main.ts:3\nSyntaxError: Unexpected token\n\n")}, expectedExitCode: apperrors.ExitCodeCheckFailed, expectedCheck: 1, expectedDetail: "SyntaxError: Unexpected token"},
-		{name: "wrong count", runResult: adapters.NodeRunResult{Stdout: []byte(compileCheckLine(4, typeScriptTargetTestHash) + "\n")}, expectedExitCode: apperrors.ExitCodeCheckFailed},
-		{name: "wrong hash", runResult: adapters.NodeRunResult{Stdout: []byte(compileCheckLine(5, strings.Repeat("f", 64)) + "\n")}, expectedExitCode: apperrors.ExitCodeCheckFailed},
-		{name: "not JSON", runResult: adapters.NodeRunResult{Stdout: []byte("hello\n" + goodLine + "\n")}, expectedExitCode: apperrors.ExitCodeCheckFailed},
-		{name: "long stderr line", runResult: adapters.NodeRunResult{ExitCode: 1, Stderr: []byte(strings.Repeat("e", 300) + "\n")}, expectedExitCode: apperrors.ExitCodeCheckFailed, expectedCheck: 1, expectedDetail: strings.Repeat("e", 200)},
-		{name: "killed by a signal", runResult: adapters.NodeRunResult{ExitCode: -1}, expectedExitCode: apperrors.ExitCodeCheckFailed, expectedCheck: -1},
-		{name: "timeout", runError: context.DeadlineExceeded, expectedExitCode: apperrors.ExitCodeCheckFailed, expectedDetail: "timed out after 60s"},
-		{name: "cannot start", runError: &exec.Error{Name: "node", Err: exec.ErrNotFound}, expectedExitCode: apperrors.ExitCodeDependencyUnavailable},
+		{name: "exit 1", runResult: adapters.NodeRunResult{ExitCode: 1, Stderr: []byte("file:///x/src/main.ts:3\nSyntaxError: Unexpected token\n\n")}, expectedExitCode: sharederrors.ExitCodeCheckFailed, expectedCheck: 1, expectedDetail: "SyntaxError: Unexpected token"},
+		{name: "wrong count", runResult: adapters.NodeRunResult{Stdout: []byte(compileCheckLine(4, typeScriptTargetTestHash) + "\n")}, expectedExitCode: sharederrors.ExitCodeCheckFailed},
+		{name: "wrong hash", runResult: adapters.NodeRunResult{Stdout: []byte(compileCheckLine(5, strings.Repeat("f", 64)) + "\n")}, expectedExitCode: sharederrors.ExitCodeCheckFailed},
+		{name: "not JSON", runResult: adapters.NodeRunResult{Stdout: []byte("hello\n" + goodLine + "\n")}, expectedExitCode: sharederrors.ExitCodeCheckFailed},
+		{name: "long stderr line", runResult: adapters.NodeRunResult{ExitCode: 1, Stderr: []byte(strings.Repeat("e", 300) + "\n")}, expectedExitCode: sharederrors.ExitCodeCheckFailed, expectedCheck: 1, expectedDetail: strings.Repeat("e", 200)},
+		{name: "killed by a signal", runResult: adapters.NodeRunResult{ExitCode: -1}, expectedExitCode: sharederrors.ExitCodeCheckFailed, expectedCheck: -1},
+		{name: "timeout", runError: context.DeadlineExceeded, expectedExitCode: sharederrors.ExitCodeCheckFailed, expectedDetail: "timed out after 60s"},
+		{name: "cannot start", runError: &exec.Error{Name: "node", Err: exec.ErrNotFound}, expectedExitCode: sharederrors.ExitCodeDependencyUnavailable},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -656,8 +659,8 @@ func TestCompileCheckFailuresReturnCheckFailed(t *testing.T) {
 			if exists, _ := fixture.projectStore.FileExists(compileTestMainFile); !exists {
 				t.Error("expected the written files to stay")
 			}
-			if testCase.expectedExitCode == apperrors.ExitCodeDependencyUnavailable {
-				var notInstalledError *apperrors.ErrNodeNotInstalled
+			if testCase.expectedExitCode == sharederrors.ExitCodeDependencyUnavailable {
+				var notInstalledError *builderrors.ErrNodeNotInstalled
 				if !errors.As(err, &notInstalledError) {
 					t.Errorf("expected ErrNodeNotInstalled, got %v", err)
 				}
@@ -673,7 +676,7 @@ func TestCompileCheckFailuresReturnCheckFailed(t *testing.T) {
 func compileExpectCheckFailed(t *testing.T, err error, nodeRan bool, expectedCheckExitCode int, expectedDetail string) {
 	t.Helper()
 
-	var checkFailedError *apperrors.ErrCompileCheckFailed
+	var checkFailedError *builderrors.ErrCompileCheckFailed
 	if !errors.As(err, &checkFailedError) {
 		t.Fatalf("expected ErrCompileCheckFailed, got %v", err)
 	}
@@ -700,7 +703,7 @@ func TestCompileReturnsAContextCancelUnchanged(t *testing.T) {
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("expected context.Canceled, got %v", err)
 	}
-	var notInstalledError *apperrors.ErrNodeNotInstalled
+	var notInstalledError *builderrors.ErrNodeNotInstalled
 	if errors.As(err, &notInstalledError) {
 		t.Error("expected a cancel not to be reported as node not installed")
 	}
@@ -735,7 +738,7 @@ func TestEvaluateCompileCheckReadsOnlyTheFirstStdoutLine(t *testing.T) {
 				}
 				return
 			}
-			var checkFailedError *apperrors.ErrCompileCheckFailed
+			var checkFailedError *builderrors.ErrCompileCheckFailed
 			if !errors.As(err, &checkFailedError) || checkFailedError.ExitCode != 0 {
 				t.Errorf("expected ErrCompileCheckFailed with node exit 0, got %v", err)
 			}
@@ -759,7 +762,7 @@ func TestEvaluateCompileCheckDetailIsTheLastStderrLineCutByRune(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			err := evaluateCompileCheck(adapters.NodeRunResult{ExitCode: 1, Stderr: []byte(testCase.stderr)}, 5, typeScriptTargetTestHash)
 
-			var checkFailedError *apperrors.ErrCompileCheckFailed
+			var checkFailedError *builderrors.ErrCompileCheckFailed
 			if !errors.As(err, &checkFailedError) {
 				t.Fatalf("expected ErrCompileCheckFailed, got %v", err)
 			}
@@ -852,7 +855,7 @@ func TestCompileLogsFailureOnceAndSuccessAtInfo(t *testing.T) {
 // at error level with the target and its code, and no --check runs.
 func TestCompileReturnsTheTargetErrorUnchangedAndLogsItOnce(t *testing.T) {
 	fixture := newCompileServiceFixture()
-	targetError := apperrors.NewErrCompileSpecUnsupported("publish", "uses", "uses must look like mcp:<connector>/<operation>")
+	targetError := builderrors.NewErrCompileSpecUnsupported("publish", "uses", "uses must look like mcp:<connector>/<operation>")
 	fixture.typeScriptTarget.err = targetError
 	compileService := fixture.build(t)
 
@@ -861,7 +864,7 @@ func TestCompileReturnsTheTargetErrorUnchangedAndLogsItOnce(t *testing.T) {
 	if !errors.Is(err, targetError) {
 		t.Fatalf("expected the target's error unchanged, got %v", err)
 	}
-	compileExpectExitCode(t, err, apperrors.ExitCodeInvalidInput)
+	compileExpectExitCode(t, err, sharederrors.ExitCodeInvalidInput)
 	if !reflect.DeepEqual(result, models.CompileResult{}) {
 		t.Errorf("expected an empty result, got %+v", result)
 	}
@@ -894,7 +897,7 @@ func TestNewCompileServiceRejectsDuplicateTargets(t *testing.T) {
 			_, err := NewCompileService(fixture.specService, fixture.intentService, testCase.targets, fixture.projectStore,
 				fixture.openOutputStore, fixture.nodeRunner, compileTestCheckTimeout, testutil.DiscardLogger())
 
-			var invalidInputError *apperrors.ErrInvalidInput
+			var invalidInputError *sharederrors.ErrInvalidInput
 			if !errors.As(err, &invalidInputError) || invalidInputError.Field != "targets" || invalidInputError.Reason != testCase.expectedReason {
 				t.Errorf("expected ErrInvalidInput targets %q, got %v", testCase.expectedReason, err)
 			}

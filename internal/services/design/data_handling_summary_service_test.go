@@ -7,7 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/designerrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/repositories"
 	"harness_cli/internal/storage"
@@ -90,7 +91,7 @@ func TestDescribeVariantReturnsTheVariantErrors(t *testing.T) {
 				t.Fatalf("could not delete: %v", err)
 			}
 			return harness.summaryService
-		}, apperrors.ExitCodeNotFound, &apperrors.ErrVariantNotFound{}},
+		}, sharederrors.ExitCodeNotFound, &designerrors.ErrVariantNotFound{}},
 		{"variant spec missing", func(t *testing.T, harness *dataHandlingHarness) DataHandlingSummaryService {
 			t.Helper()
 
@@ -98,7 +99,7 @@ func TestDescribeVariantReturnsTheVariantErrors(t *testing.T) {
 				t.Fatalf("could not delete: %v", err)
 			}
 			return harness.summaryService
-		}, apperrors.ExitCodeNotFound, &apperrors.ErrVariantNotFound{}},
+		}, sharederrors.ExitCodeNotFound, &designerrors.ErrVariantNotFound{}},
 		{"variant spec changed", func(t *testing.T, harness *dataHandlingHarness) DataHandlingSummaryService {
 			t.Helper()
 
@@ -108,7 +109,7 @@ func TestDescribeVariantReturnsTheVariantErrors(t *testing.T) {
 				t.Fatalf("could not save: %v", err)
 			}
 			return harness.summaryService
-		}, apperrors.ExitCodeConflict, &apperrors.ErrVariantChanged{}},
+		}, sharederrors.ExitCodeConflict, &designerrors.ErrVariantChanged{}},
 		{"variant record corrupt", func(t *testing.T, harness *dataHandlingHarness) DataHandlingSummaryService {
 			t.Helper()
 
@@ -116,7 +117,7 @@ func TestDescribeVariantReturnsTheVariantErrors(t *testing.T) {
 				t.Fatalf("could not write: %v", err)
 			}
 			return harness.summaryService
-		}, apperrors.ExitCodeInvalidInput, &apperrors.ErrVariantFileCorrupt{}},
+		}, sharederrors.ExitCodeInvalidInput, &designerrors.ErrVariantFileCorrupt{}},
 		{"variant record unreadable", func(t *testing.T, harness *dataHandlingHarness) DataHandlingSummaryService {
 			t.Helper()
 
@@ -124,7 +125,7 @@ func TestDescribeVariantReturnsTheVariantErrors(t *testing.T) {
 			failingHarness := *harness
 			failingHarness.variantRepository = newDataHandlingVariantRepository(failingStore)
 			return failingHarness.newSummaryServiceOn(harness.store)
-		}, apperrors.ExitCodeInternalError, &apperrors.ErrLoadingVariant{}},
+		}, sharederrors.ExitCodeInternalError, &designerrors.ErrLoadingVariant{}},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -175,7 +176,7 @@ func TestFindRecordedRejectsMissingStaleAndCorruptRecords(t *testing.T) {
 
 			harness.saveProjectSpec(t, dataHandlingTestDeclaredSpec())
 			return harness.summaryService
-		}, apperrors.ExitCodeNotFound, &apperrors.ErrDataHandlingNotRecorded{}},
+		}, sharederrors.ExitCodeNotFound, &designerrors.ErrDataHandlingNotRecorded{}},
 		{"spec changed after the pick", func(t *testing.T, harness *dataHandlingHarness) DataHandlingSummaryService {
 			t.Helper()
 
@@ -185,7 +186,7 @@ func TestFindRecordedRejectsMissingStaleAndCorruptRecords(t *testing.T) {
 			changed.Intent = "changed by forge update"
 			harness.saveProjectSpec(t, changed)
 			return harness.summaryService
-		}, apperrors.ExitCodeConflict, &apperrors.ErrDataHandlingStale{}},
+		}, sharederrors.ExitCodeConflict, &designerrors.ErrDataHandlingStale{}},
 		{"record has schema version 2", func(t *testing.T, harness *dataHandlingHarness) DataHandlingSummaryService {
 			t.Helper()
 
@@ -194,20 +195,20 @@ func TestFindRecordedRejectsMissingStaleAndCorruptRecords(t *testing.T) {
 				t.Fatalf("could not write: %v", err)
 			}
 			return harness.summaryService
-		}, apperrors.ExitCodeInvalidInput, &apperrors.ErrDataHandlingFileCorrupt{}},
+		}, sharederrors.ExitCodeInvalidInput, &designerrors.ErrDataHandlingFileCorrupt{}},
 		{"spec.yaml missing", func(t *testing.T, harness *dataHandlingHarness) DataHandlingSummaryService {
 			t.Helper()
 
 			requireNoError(t, harness.summaryService.SaveRecord(dataHandlingTestRecord("abc")), "SaveRecord")
 			return harness.summaryService
-		}, apperrors.ExitCodeNotFound, &apperrors.ErrDataHandlingNotRecorded{}},
+		}, sharederrors.ExitCodeNotFound, &designerrors.ErrDataHandlingNotRecorded{}},
 		{"record unreadable", func(t *testing.T, harness *dataHandlingHarness) DataHandlingSummaryService {
 			t.Helper()
 
 			hash := harness.saveProjectSpec(t, dataHandlingTestDeclaredSpec())
 			requireNoError(t, harness.summaryService.SaveRecord(dataHandlingTestRecord(hash)), "SaveRecord")
 			return harness.newSummaryServiceOn(dataHandlingPathReadFailingStore{FileStore: harness.store, failingPath: "data_handling.json"})
-		}, apperrors.ExitCodeInternalError, &apperrors.ErrLoadingDataHandling{}},
+		}, sharederrors.ExitCodeInternalError, &designerrors.ErrLoadingDataHandling{}},
 		{"spec.yaml cannot be checked", func(t *testing.T, harness *dataHandlingHarness) DataHandlingSummaryService {
 			t.Helper()
 
@@ -222,7 +223,7 @@ func TestFindRecordedRejectsMissingStaleAndCorruptRecords(t *testing.T) {
 				Logger:                 testutil.DiscardLogger(),
 				Clock:                  func() time.Time { return harness.clockTime },
 			})
-		}, apperrors.ExitCodeInternalError, &apperrors.ErrLoadingSpec{}},
+		}, sharederrors.ExitCodeInternalError, &designerrors.ErrLoadingSpec{}},
 		{"spec.yaml malformed", func(t *testing.T, harness *dataHandlingHarness) DataHandlingSummaryService {
 			t.Helper()
 
@@ -231,7 +232,7 @@ func TestFindRecordedRejectsMissingStaleAndCorruptRecords(t *testing.T) {
 				t.Fatalf("could not write: %v", err)
 			}
 			return harness.summaryService
-		}, apperrors.ExitCodeInvalidInput, &apperrors.ErrSpecMalformed{}},
+		}, sharederrors.ExitCodeInvalidInput, &designerrors.ErrSpecMalformed{}},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -260,7 +261,7 @@ func TestFindRecordedReportsAMissingRecordBeforeAMalformedSpec(t *testing.T) {
 
 	_, err := harness.summaryService.FindRecorded()
 
-	requireExitCode(t, err, apperrors.ExitCodeNotFound)
+	requireExitCode(t, err, sharederrors.ExitCodeNotFound)
 }
 
 // T57 (E38): a blank or non-hex record hash never equals the spec hash, so the record is stale.
@@ -272,7 +273,7 @@ func TestFindRecordedTreatsABlankOrNonHexHashAsStale(t *testing.T) {
 
 		_, err := harness.summaryService.FindRecorded()
 
-		var staleError *apperrors.ErrDataHandlingStale
+		var staleError *designerrors.ErrDataHandlingStale
 		if !errors.As(err, &staleError) {
 			t.Errorf("hash %q: expected ErrDataHandlingStale, got %v", badHash, err)
 		}

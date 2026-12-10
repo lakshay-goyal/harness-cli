@@ -8,7 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/designerrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/storage"
 )
@@ -233,15 +234,15 @@ func TestVariantRepositoryRejectsUnknownFieldsTrailingDataAndOtherVersions(t *te
 
 				findError := finder.find(repository)
 
-				var corruptError *apperrors.ErrVariantFileCorrupt
+				var corruptError *designerrors.ErrVariantFileCorrupt
 				if !errors.As(findError, &corruptError) {
 					t.Fatalf("expected ErrVariantFileCorrupt, got %v", findError)
 				}
 				if corruptError.Path != path {
 					t.Errorf("expected path %q, got %q", path, corruptError.Path)
 				}
-				if apperrors.ExitCodeFor(findError) != apperrors.ExitCodeInvalidInput {
-					t.Errorf("expected exit code 2, got %d", apperrors.ExitCodeFor(findError))
+				if sharederrors.ExitCodeFor(findError) != sharederrors.ExitCodeInvalidInput {
+					t.Errorf("expected exit code 2, got %d", sharederrors.ExitCodeFor(findError))
 				}
 			})
 		}

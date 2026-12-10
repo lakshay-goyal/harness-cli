@@ -7,7 +7,8 @@ import (
 	"strings"
 
 	"harness_cli/internal/adapters"
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/bencherrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/requests"
 	"harness_cli/internal/services/deploy"
@@ -24,10 +25,10 @@ const benchABMissingScorecardRowReason = "scorecard has no row for the task"
 func guardBenchABVersionAnswered(arm string, absolutePath string, versionResult adapters.ProcessResult) error {
 	if versionResult.ExitCode != 0 {
 		reason := fmt.Sprintf("version exited %d", versionResult.ExitCode)
-		return apperrors.NewErrBenchArmUnavailable(arm, absolutePath, reason, nil)
+		return bencherrors.NewErrBenchArmUnavailable(arm, absolutePath, reason, nil)
 	}
 	if firstBenchABVersionLine(versionResult.Stdout) == "" {
-		return apperrors.NewErrBenchArmUnavailable(arm, absolutePath, "version printed nothing", nil)
+		return bencherrors.NewErrBenchArmUnavailable(arm, absolutePath, "version printed nothing", nil)
 	}
 	return nil
 }
@@ -41,7 +42,7 @@ func guardBenchABTasksSelected(tasks []models.BenchTask, request requests.BenchA
 	if source == "" {
 		source = benchEmbeddedTaskSource
 	}
-	return apperrors.NewErrNoBenchTasks(request.Filter, source)
+	return bencherrors.NewErrNoBenchTasks(request.Filter, source)
 }
 
 // newNotRunABArmRun is an arm that has not run (yet), with its place in the pair's order.
@@ -51,7 +52,7 @@ func newNotRunABArmRun(order int) models.ABArmRun {
 
 // isBenchABInvalidInput reports whether S67 refused the arm's options (R21).
 func isBenchABInvalidInput(err error) bool {
-	var invalidInputError *apperrors.ErrInvalidInput
+	var invalidInputError *sharederrors.ErrInvalidInput
 	return errors.As(err, &invalidInputError)
 }
 
@@ -96,7 +97,7 @@ func benchABArmWasCancelled(ctx context.Context, benchRun *models.BenchRun, runE
 	if ctx.Err() == nil {
 		return false
 	}
-	var runCancelledError *apperrors.ErrBenchRunCancelled
+	var runCancelledError *bencherrors.ErrBenchRunCancelled
 	if errors.As(runError, &runCancelledError) || errors.Is(runError, ctx.Err()) {
 		return true
 	}
@@ -181,7 +182,7 @@ func markABRunNoHeadline(result *models.ABResult, blockedTaskIDs []string, block
 	result.Verdict = models.ABVerdictNoHeadline
 	result.Reasons = blockedReasons
 	result.Headline = nil
-	return apperrors.NewErrABNoHeadline(result.RunID, result.ResultPath, blockedTaskIDs)
+	return bencherrors.NewErrABNoHeadline(result.RunID, result.ResultPath, blockedTaskIDs)
 }
 
 // markABRunScoringFailed withholds the headline because one arm could not be scored (R17).
@@ -189,7 +190,7 @@ func markABRunScoringFailed(result *models.ABResult, scoring benchABScoring) err
 	result.Verdict = models.ABVerdictNoHeadline
 	result.Reasons = []string{fmt.Sprintf("scoring %s of pair %d failed: %v", scoring.failedArm, scoring.failedPairIndex, scoring.failure)}
 	result.Headline = nil
-	return apperrors.NewErrBenchABScoringFailed(scoring.failedArm, result.ResultPath, scoring.failure)
+	return bencherrors.NewErrBenchABScoringFailed(scoring.failedArm, result.ResultPath, scoring.failure)
 }
 
 // applyABShipRule builds one S66 headline per arm, compares them and returns ErrCandidateMustNotShip
@@ -212,7 +213,7 @@ func applyABShipRule(result *models.ABResult, scoring benchABScoring) error {
 			regressedMetrics = append(regressedMetrics, comparison.Name)
 		}
 	}
-	return apperrors.NewErrCandidateMustNotShip(result.RunID, result.ResultPath, regressedMetrics)
+	return bencherrors.NewErrCandidateMustNotShip(result.RunID, result.ResultPath, regressedMetrics)
 }
 
 // guardBenchABAblationWired refuses an unknown ablation (exit 2), then a known one this binary cannot run because
@@ -222,7 +223,7 @@ func guardBenchABAblationWired(ablation string, ablatedBenchRunner AblatedBenchR
 		return err
 	}
 	if ablation != "" && ablatedBenchRunner == nil {
-		return apperrors.NewErrAblationNotAvailable(ablation, "ablated bench runner")
+		return bencherrors.NewErrAblationNotAvailable(ablation, "ablated bench runner")
 	}
 	return nil
 }

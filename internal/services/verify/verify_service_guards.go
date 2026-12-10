@@ -1,7 +1,8 @@
 package verify
 
 import (
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
+	"harness_cli/internal/apperrors/verifyerrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/requests"
 	"harness_cli/internal/services/build"
@@ -38,7 +39,7 @@ func guardVerifyDependencies(dependencies VerifyDependencies) error {
 	}
 	for _, check := range checks {
 		if check.missing {
-			return apperrors.NewErrVerifyMisconfigured(check.name)
+			return verifyerrors.NewErrVerifyMisconfigured(check.name)
 		}
 	}
 	return nil
@@ -47,11 +48,11 @@ func guardVerifyDependencies(dependencies VerifyDependencies) error {
 // guardVerifyNodesExist returns ErrInvalidInput when --node or a scoped node id names no node of the spec (R04).
 func guardVerifyNodesExist(spec *models.WorkflowSpec, request requests.VerifyRequest) error {
 	if request.NodeID != "" && !build.SpecHasNode(spec, request.NodeID) {
-		return apperrors.NewErrInvalidInput("node", "no node "+request.NodeID+" in spec.yaml")
+		return sharederrors.NewErrInvalidInput("node", "no node "+request.NodeID+" in spec.yaml")
 	}
 	for _, scopedNodeID := range request.ScopedNodeIDs {
 		if !build.SpecHasNode(spec, scopedNodeID) {
-			return apperrors.NewErrInvalidInput("scoped_node_ids", "no node "+scopedNodeID+" in spec.yaml")
+			return sharederrors.NewErrInvalidInput("scoped_node_ids", "no node "+scopedNodeID+" in spec.yaml")
 		}
 	}
 	return nil

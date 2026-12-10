@@ -8,7 +8,8 @@ import (
 	"testing"
 
 	"harness_cli/internal/adapters"
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/designerrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/dtos"
 	"harness_cli/internal/models"
 	"harness_cli/internal/services/shared"
@@ -162,7 +163,7 @@ func TestDesignCommandPrintsTheVariantTableAndThePick(t *testing.T) {
 
 			result := runCommandForTest(t, newDesignCommand(designService), "", testCase.arguments...)
 
-			if result.ExitCode != apperrors.ExitCodeSuccess {
+			if result.ExitCode != sharederrors.ExitCodeSuccess {
 				t.Fatalf("expected success, got exit %d and stderr %q", result.ExitCode, result.Stderr)
 			}
 			if result.Stdout != testCase.expectedText {
@@ -182,7 +183,7 @@ func TestDesignCommandChoosesThePrompterFromFlags(t *testing.T) {
 
 		result := runCommandForTest(t, newDesignCommand(designService), "", "--no-pick")
 
-		if result.ExitCode != apperrors.ExitCodeSuccess || len(designService.prompters) != 1 || designService.prompters[0] != nil {
+		if result.ExitCode != sharederrors.ExitCodeSuccess || len(designService.prompters) != 1 || designService.prompters[0] != nil {
 			t.Errorf("expected success with a nil prompter, got exit %d and %v", result.ExitCode, designService.prompters)
 		}
 	})
@@ -193,7 +194,7 @@ func TestDesignCommandChoosesThePrompterFromFlags(t *testing.T) {
 
 		result := runCommandForTest(t, newDesignCommand(designService), "", "--answers", answerFilePath)
 
-		if result.ExitCode != apperrors.ExitCodeSuccess {
+		if result.ExitCode != sharederrors.ExitCodeSuccess {
 			t.Fatalf("expected success, got exit %d and stderr %q", result.ExitCode, result.Stderr)
 		}
 		if _, isAnswerFile := designService.prompters[0].(*adapters.AnswerFilePrompter); !isAnswerFile {
@@ -209,7 +210,7 @@ func TestDesignCommandChoosesThePrompterFromFlags(t *testing.T) {
 
 		result := runCommandForTest(t, newDesignCommand(designService), "b\n")
 
-		if result.ExitCode != apperrors.ExitCodeSuccess {
+		if result.ExitCode != sharederrors.ExitCodeSuccess {
 			t.Fatalf("expected success, got exit %d and stderr %q", result.ExitCode, result.Stderr)
 		}
 		if _, isTerminal := designService.prompters[0].(*TerminalPrompter); !isTerminal {
@@ -225,7 +226,7 @@ func TestDesignCommandChoosesThePrompterFromFlags(t *testing.T) {
 
 		result := runCommandForTest(t, newDesignCommand(designService), "", "--no-pick", "--answers", "f.json")
 
-		if result.ExitCode != apperrors.ExitCodeInvalidInput || designService.callCount() != 0 {
+		if result.ExitCode != sharederrors.ExitCodeInvalidInput || designService.callCount() != 0 {
 			t.Errorf("expected exit 2 with no service call, got exit %d and %d calls", result.ExitCode, designService.callCount())
 		}
 		if !strings.Contains(result.Stderr, "answers") || result.Stdout != "" {
@@ -240,7 +241,7 @@ func TestDesignCommandWithJsonWritesQuestionsToStderr(t *testing.T) {
 
 	result := runCommandForTest(t, newDesignCommand(designService), "b\n", "--json")
 
-	if result.ExitCode != apperrors.ExitCodeSuccess {
+	if result.ExitCode != sharederrors.ExitCodeSuccess {
 		t.Fatalf("expected success, got exit %d and stderr %q", result.ExitCode, result.Stderr)
 	}
 	if !strings.Contains(result.Stderr, "Pick a design variant") {
@@ -265,9 +266,9 @@ func TestDesignCommandPrintsThePartialOutcomeBeforeTheError(t *testing.T) {
 		expectedEnding    string
 	}{
 		// Nothing is pickable, so there is no recommended line and no pick hint: the table is the whole output.
-		{name: "no pickable variant", outcome: noPickableOutcome, runError: &apperrors.ErrNoPickableVariant{Letters: []string{"a", "b", "c"}}, exitCode: apperrors.ExitCodeCheckFailed,
+		{name: "no pickable variant", outcome: noPickableOutcome, runError: &designerrors.ErrNoPickableVariant{Letters: []string{"a", "b", "c"}}, exitCode: sharederrors.ExitCodeCheckFailed,
 			expectedEnding: designCommandExpectedTable},
-		{name: "input closed", outcome: designCommandTestOutcome(), runError: apperrors.NewErrPromptInputClosed("design.pick_variant"), exitCode: apperrors.ExitCodeCancelled, expectRecommended: true,
+		{name: "input closed", outcome: designCommandTestOutcome(), runError: sharederrors.NewErrPromptInputClosed("design.pick_variant"), exitCode: sharederrors.ExitCodeCancelled, expectRecommended: true,
 			expectedEnding: "recommended: b\npick one with: forge design pick <letter>\n"},
 	}
 
@@ -296,11 +297,11 @@ func TestDesignCommandPrintsThePartialOutcomeBeforeTheError(t *testing.T) {
 	}
 
 	t.Run("json", func(t *testing.T) {
-		designService := &designCommandFakeService{outcome: noPickableOutcome, runError: &apperrors.ErrNoPickableVariant{Letters: []string{"a", "b", "c"}}}
+		designService := &designCommandFakeService{outcome: noPickableOutcome, runError: &designerrors.ErrNoPickableVariant{Letters: []string{"a", "b", "c"}}}
 
 		result := runCommandForTest(t, newDesignCommand(designService), "", "--json", "--no-pick")
 
-		if result.ExitCode != apperrors.ExitCodeCheckFailed {
+		if result.ExitCode != sharederrors.ExitCodeCheckFailed {
 			t.Errorf("expected exit 6, got %d", result.ExitCode)
 		}
 		designResult := designCommandDecodeResult(t, result.Stdout)
@@ -317,7 +318,7 @@ func TestDesignPickCommandPrintsThePickLineAndReturnsGuardErrors(t *testing.T) {
 
 		result := runCommandForTest(t, newDesignCommand(designService), "", "pick", "b")
 
-		if result.ExitCode != apperrors.ExitCodeSuccess || result.Stdout != "picked variant b → .forge/spec.yaml (gate variant_picked approved)\n" {
+		if result.ExitCode != sharederrors.ExitCodeSuccess || result.Stdout != "picked variant b → .forge/spec.yaml (gate variant_picked approved)\n" {
 			t.Errorf("unexpected result exit %d stdout %q stderr %q", result.ExitCode, result.Stdout, result.Stderr)
 		}
 		if strings.Join(designService.pickedLetters, ",") != "b" || designService.callCount() != 1 {
@@ -326,11 +327,11 @@ func TestDesignPickCommandPrintsThePickLineAndReturnsGuardErrors(t *testing.T) {
 	})
 
 	t.Run("guard error", func(t *testing.T) {
-		designService := &designCommandFakeService{pickError: &apperrors.ErrVariantNotPickable{Letter: "c", LintErrors: 2}}
+		designService := &designCommandFakeService{pickError: &designerrors.ErrVariantNotPickable{Letter: "c", LintErrors: 2}}
 
 		result := runCommandForTest(t, newDesignCommand(designService), "", "pick", "c")
 
-		if result.ExitCode != apperrors.ExitCodeCheckFailed || result.Stdout != "" || !strings.HasPrefix(result.Stderr, "Error: ") {
+		if result.ExitCode != sharederrors.ExitCodeCheckFailed || result.Stdout != "" || !strings.HasPrefix(result.Stderr, "Error: ") {
 			t.Errorf("expected exit 6 with only an error line, got exit %d stdout %q stderr %q", result.ExitCode, result.Stdout, result.Stderr)
 		}
 	})
@@ -361,12 +362,12 @@ func TestDesignAndDiffCommandsRejectBadArgumentsBeforeTheService(t *testing.T) {
 		arguments []string
 		exitCode  int
 	}{
-		{name: "design with an argument", arguments: []string{"extra"}, exitCode: apperrors.ExitCodeInvalidInput},
-		{name: "design pick without a letter", arguments: []string{"pick"}, exitCode: apperrors.ExitCodeInvalidInput},
-		{name: "design pick with two letters", arguments: []string{"pick", "a", "b"}, exitCode: apperrors.ExitCodeInvalidInput},
-		{name: "diff with one letter", diff: true, arguments: []string{"a"}, exitCode: apperrors.ExitCodeInvalidInput},
-		{name: "diff with three letters", diff: true, arguments: []string{"a", "b", "c"}, exitCode: apperrors.ExitCodeInvalidInput},
-		{name: "diff without letters", diff: true, arguments: []string{}, exitCode: apperrors.ExitCodeInvalidInput},
+		{name: "design with an argument", arguments: []string{"extra"}, exitCode: sharederrors.ExitCodeInvalidInput},
+		{name: "design pick without a letter", arguments: []string{"pick"}, exitCode: sharederrors.ExitCodeInvalidInput},
+		{name: "design pick with two letters", arguments: []string{"pick", "a", "b"}, exitCode: sharederrors.ExitCodeInvalidInput},
+		{name: "diff with one letter", diff: true, arguments: []string{"a"}, exitCode: sharederrors.ExitCodeInvalidInput},
+		{name: "diff with three letters", diff: true, arguments: []string{"a", "b", "c"}, exitCode: sharederrors.ExitCodeInvalidInput},
+		{name: "diff without letters", diff: true, arguments: []string{}, exitCode: sharederrors.ExitCodeInvalidInput},
 		{name: "variants is not a number", arguments: []string{"--variants", "abc", "--no-pick"}, exitCode: -1},
 	}
 
@@ -383,7 +384,7 @@ func TestDesignAndDiffCommandsRejectBadArgumentsBeforeTheService(t *testing.T) {
 			if testCase.exitCode >= 0 && result.ExitCode != testCase.exitCode {
 				t.Errorf("expected exit %d, got %d (stderr %q)", testCase.exitCode, result.ExitCode, result.Stderr)
 			}
-			if result.ExitCode == apperrors.ExitCodeSuccess || result.Stdout != "" {
+			if result.ExitCode == sharederrors.ExitCodeSuccess || result.Stdout != "" {
 				t.Errorf("expected a failure with no stdout, got exit %d and %q", result.ExitCode, result.Stdout)
 			}
 			if designService.callCount() != 0 {
@@ -402,9 +403,9 @@ func TestDesignCommandReturnsAnswerFileErrorsUnchanged(t *testing.T) {
 		exitCode        int
 		serviceExpected bool
 	}{
-		{name: "missing file", missing: true, exitCode: apperrors.ExitCodeNotFound},
-		{name: "not JSON", content: "variant: [b", exitCode: apperrors.ExitCodeInvalidInput},
-		{name: "no variant answer", content: `{"schema_version": 1, "answers": {"goal": "x"}}`, exitCode: apperrors.ExitCodeInvalidInput, serviceExpected: true},
+		{name: "missing file", missing: true, exitCode: sharederrors.ExitCodeNotFound},
+		{name: "not JSON", content: "variant: [b", exitCode: sharederrors.ExitCodeInvalidInput},
+		{name: "no variant answer", content: `{"schema_version": 1, "answers": {"goal": "x"}}`, exitCode: sharederrors.ExitCodeInvalidInput, serviceExpected: true},
 	}
 
 	for _, testCase := range testCases {

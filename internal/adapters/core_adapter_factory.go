@@ -8,7 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/config"
 	"harness_cli/internal/sidecar"
 )
@@ -38,7 +38,7 @@ func NewCoreAdapterFromConfig(coreConfig config.CoreConfig, sidecarConfig config
 	case config.CoreSidecarTypeScript, config.CoreSidecarPython:
 		return newLazySidecarCoreAdapter(coreConfig.Core, sidecarConfig, decider, logger)
 	}
-	return nil, apperrors.NewErrInvalidInput(config.CoreEnvName, anyCoreReason)
+	return nil, sharederrors.NewErrInvalidInput(config.CoreEnvName, anyCoreReason)
 }
 
 // SidecarProcessSpecFor returns how to start the host for core sidecar-ts or sidecar-py.
@@ -73,7 +73,7 @@ func SidecarEntryPathFor(core string, sidecarConfig config.SidecarConfig) (strin
 	case config.CoreSidecarPython:
 		return filepath.Join(sidecarConfig.Home, pythonFolderName, pythonSidecarModule, "__main__.py"), nil
 	}
-	return "", apperrors.NewErrInvalidInput(config.CoreEnvName, sidecarCoreReason)
+	return "", sharederrors.NewErrInvalidInput(config.CoreEnvName, sidecarCoreReason)
 }
 
 // NewProcessSidecarStarter returns a starter that checks entryPath exists, then calls sidecar.Start.
@@ -98,7 +98,7 @@ func (starter *processSidecarStarter) StartSidecar(ctx context.Context, handlers
 	entryInfo, statError := os.Stat(starter.entryPath)
 	if statError != nil || entryInfo.IsDir() {
 		reason := fmt.Sprintf(missingEntryReasonText, starter.entryPath)
-		return nil, apperrors.NewErrSidecarUnavailable(starter.spec.Language, reason, statError)
+		return nil, sharederrors.NewErrSidecarUnavailable(starter.spec.Language, reason, statError)
 	}
 	return sidecar.Start(ctx, starter.spec, handlers)
 }
@@ -116,7 +116,7 @@ func (adapter scriptedClosableCoreAdapter) Close(ctx context.Context) error {
 // newScriptedClosableCoreAdapter loads the script FORGE_CORE_SCRIPT names. Script errors pass through unchanged.
 func newScriptedClosableCoreAdapter(scriptPath string) (ClosableCoreAdapter, error) {
 	if strings.TrimSpace(scriptPath) == "" {
-		return nil, apperrors.NewErrInvalidInput(config.CoreScriptEnvName, coreScriptReason)
+		return nil, sharederrors.NewErrInvalidInput(config.CoreScriptEnvName, coreScriptReason)
 	}
 	scriptedCore, err := NewScriptedCoreAdapter(scriptPath)
 	if err != nil {
@@ -128,7 +128,7 @@ func newScriptedClosableCoreAdapter(scriptPath string) (ClosableCoreAdapter, err
 // newLazySidecarCoreAdapter builds a sidecar core whose process starts on the first Run or Fork (D02).
 func newLazySidecarCoreAdapter(core string, sidecarConfig config.SidecarConfig, decider ToolCallDecider, logger *slog.Logger) (ClosableCoreAdapter, error) {
 	if decider == nil {
-		return nil, apperrors.NewErrInvalidInput(toolCallDeciderField, sidecarDeciderReason)
+		return nil, sharederrors.NewErrInvalidInput(toolCallDeciderField, sidecarDeciderReason)
 	}
 	entryPath, err := SidecarEntryPathFor(core, sidecarConfig)
 	if err != nil {

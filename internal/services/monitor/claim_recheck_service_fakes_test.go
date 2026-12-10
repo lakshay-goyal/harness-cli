@@ -11,7 +11,7 @@ import (
 	"time"
 
 	"harness_cli/internal/adapters"
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/designerrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/repositories"
 	"harness_cli/internal/services/design"
@@ -535,5 +535,5 @@ func (inner *claimRecheckFakeDeployService) DecideRun(ctx context.Context, decis
 
 // apperrorsSpecNotFoundForClaimRecheck is the error SpecService.GetSpec gives when spec.yaml is missing.
 func apperrorsSpecNotFoundForClaimRecheck() error {
-	return apperrors.NewErrSpecNotFound(claimRecheckTestSpecPath)
+	return designerrors.NewErrSpecNotFound(claimRecheckTestSpecPath)
 }

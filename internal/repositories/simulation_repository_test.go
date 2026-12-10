@@ -10,7 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
+	"harness_cli/internal/apperrors/simulateerrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
@@ -218,7 +219,7 @@ func TestSimulationRepositoryFindOutputsReadsTheThreeFiles(t *testing.T) {
 func simulationRepositoryExpectUnreadable(t *testing.T, err error, expectedFile string, expectedLine int) {
 	t.Helper()
 
-	var unreadableError *apperrors.ErrSimulationOutputUnreadable
+	var unreadableError *simulateerrors.ErrSimulationOutputUnreadable
 	if !errors.As(err, &unreadableError) {
 		t.Fatalf("expected ErrSimulationOutputUnreadable, got %v", err)
 	}
@@ -232,8 +233,8 @@ func simulationRepositoryExpectUnreadable(t *testing.T, err error, expectedFile 
 	if !strings.HasPrefix(err.Error(), expectedPrefix) {
 		t.Errorf("expected the message to start with %q, got %q", expectedPrefix, err.Error())
 	}
-	if apperrors.ExitCodeFor(err) != apperrors.ExitCodeInternalError {
-		t.Errorf("expected exit code 1, got %d", apperrors.ExitCodeFor(err))
+	if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeInternalError {
+		t.Errorf("expected exit code 1, got %d", sharederrors.ExitCodeFor(err))
 	}
 }
 
@@ -460,15 +461,15 @@ func TestFindNodeInputsRejectsBadLines(t *testing.T) {
 
 			_, err := reader.FindNodeInputs(nodeInputsRepositorySimulationRunID, nodeInputsRepositoryFireRunID)
 
-			var unreadableError *apperrors.ErrSimulationOutputUnreadable
+			var unreadableError *simulateerrors.ErrSimulationOutputUnreadable
 			if !errors.As(err, &unreadableError) {
 				t.Fatalf("expected ErrSimulationOutputUnreadable, got %v", err)
 			}
 			if unreadableError.File != nodeInputsRepositoryPath() || unreadableError.Line != testCase.expectedLine {
 				t.Errorf("expected %s line %d, got %s line %d", nodeInputsRepositoryPath(), testCase.expectedLine, unreadableError.File, unreadableError.Line)
 			}
-			if apperrors.ExitCodeFor(err) != apperrors.ExitCodeInternalError {
-				t.Errorf("expected exit 1, got %d", apperrors.ExitCodeFor(err))
+			if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeInternalError {
+				t.Errorf("expected exit 1, got %d", sharederrors.ExitCodeFor(err))
 			}
 		})
 	}
@@ -478,7 +479,7 @@ func TestFindNodeInputsRejectsBadLines(t *testing.T) {
 
 		_, err := reader.FindNodeInputs(nodeInputsRepositorySimulationRunID, nodeInputsRepositoryFireRunID)
 
-		var unreadableError *apperrors.ErrSimulationOutputUnreadable
+		var unreadableError *simulateerrors.ErrSimulationOutputUnreadable
 		if !errors.Is(err, testutil.ErrDiskFull) || errors.As(err, &unreadableError) {
 			t.Errorf("expected the disk error unchanged, got %v", err)
 		}

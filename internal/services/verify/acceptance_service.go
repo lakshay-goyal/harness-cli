@@ -13,7 +13,8 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/simulateerrors"
+	"harness_cli/internal/apperrors/verifyerrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/repositories"
 	"harness_cli/internal/services/shared"
@@ -138,18 +139,18 @@ func (service *acceptanceService) resolveRunID(simulationRunID string) (string, 
 	}
 	report, err := service.reportRepository.FindLatestReport()
 	if errors.Is(err, fs.ErrNotExist) {
-		return "", apperrors.NewErrNoSimulationRun()
+		return "", verifyerrors.NewErrNoSimulationRun()
 	}
 	if err != nil {
 		service.logger.Error("loading the verify report failed", "error", err)
-		return "", apperrors.NewErrLoadingAcceptanceInput("verify report", err)
+		return "", verifyerrors.NewErrLoadingAcceptanceInput("verify report", err)
 	}
 	if report == nil {
-		return "", apperrors.NewErrNoSimulationRun()
+		return "", verifyerrors.NewErrNoSimulationRun()
 	}
 	layer, found := report.Layers[models.LayerL3]
 	if !found || layer.Simulation == nil || strings.TrimSpace(layer.Simulation.RunID) == "" {
-		return "", apperrors.NewErrNoSimulationRun()
+		return "", verifyerrors.NewErrNoSimulationRun()
 	}
 	if err := guardRunIDFormat(layer.Simulation.RunID); err != nil {
 		return "", err
@@ -161,16 +162,16 @@ func (service *acceptanceService) resolveRunID(simulationRunID string) (string, 
 func (service *acceptanceService) loadCompletedRun(runID string) (*models.SimulationOutputs, error) {
 	outputs, err := service.simulationOutputReader.FindOutputs(runID)
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil, apperrors.NewErrSimulationRunNotFound(runID)
+		return nil, verifyerrors.NewErrSimulationRunNotFound(runID)
 	}
-	var unreadable *apperrors.ErrSimulationOutputUnreadable
+	var unreadable *simulateerrors.ErrSimulationOutputUnreadable
 	if errors.As(err, &unreadable) {
 		service.logger.Error("simulation output is unreadable", "run_id", runID, "error", err)
 		return nil, err
 	}
 	if err != nil {
 		service.logger.Error("loading the simulation run failed", "run_id", runID, "error", err)
-		return nil, apperrors.NewErrLoadingAcceptanceInput("simulation run "+runID, err)
+		return nil, verifyerrors.NewErrLoadingAcceptanceInput("simulation run "+runID, err)
 	}
 	if err := guardSummaryMatchesRun(outputs.Summary, runID); err != nil {
 		return nil, err
@@ -187,11 +188,11 @@ func (service *acceptanceService) nextSessionNumber(runID string) (int, error) {
 	var decodeError *repositories.AcceptanceDecodeError
 	if errors.As(err, &decodeError) {
 		service.logger.Error("acceptance labels are corrupt", "run_id", runID, "path", decodeError.Path, "line", decodeError.Line)
-		return 0, apperrors.NewErrAcceptanceLabelsCorrupt(decodeError.Path, decodeError.Line, decodeError.Err)
+		return 0, verifyerrors.NewErrAcceptanceLabelsCorrupt(decodeError.Path, decodeError.Line, decodeError.Err)
 	}
 	if err != nil {
 		service.logger.Error("loading the acceptance labels failed", "error", err)
-		return 0, apperrors.NewErrLoadingAcceptanceInput("acceptance labels", err)
+		return 0, verifyerrors.NewErrLoadingAcceptanceInput("acceptance labels", err)
 	}
 	highestSession := 0
 	for _, label := range savedLabels {
@@ -417,7 +418,7 @@ func (service *acceptanceService) buildLabels(summary models.SimulationSummary, 
 func (service *acceptanceService) saveLabels(runID string, session int, labels []models.AcceptanceLabel) error {
 	if err := service.acceptanceRepository.AppendAcceptanceLabels(labels); err != nil {
 		service.logger.Error("saving acceptance labels failed", "run_id", runID, "error", err)
-		return apperrors.NewErrSavingAcceptanceLabels(err)
+		return verifyerrors.NewErrSavingAcceptanceLabels(err)
 	}
 	service.logger.Info("acceptance labels saved", "run_id", runID, "label_count", len(labels), "session", session)
 	return nil
@@ -452,7 +453,7 @@ func (service *acceptanceService) recordDecision(result models.AcceptanceResult,
 	if err := service.phaseService.BlockPhase(models.PhaseSimulate, reason); err != nil {
 		return models.AcceptanceResult{}, err
 	}
-	return result, apperrors.NewErrSimulationRejected(result.SimulationRunID, result.PassedCount, totalCount)
+	return result, verifyerrors.NewErrSimulationRejected(result.SimulationRunID, result.PassedCount, totalCount)
 }
 
 // How many samples the user is shown.

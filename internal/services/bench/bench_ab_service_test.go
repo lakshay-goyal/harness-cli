@@ -16,7 +16,8 @@ import (
 	"time"
 
 	"harness_cli/internal/adapters"
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/bencherrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/repositories"
 	"harness_cli/internal/requests"
@@ -213,7 +214,7 @@ func (runner *benchABFakeRunnerService) RunTasks(ctx context.Context, options mo
 		runner.checkNoResultYet()
 	}
 	if len(tasks) == 0 {
-		return nil, apperrors.NewErrNoBenchTasks(options.Filter, "embedded tasks")
+		return nil, bencherrors.NewErrNoBenchTasks(options.Filter, "embedded tasks")
 	}
 	taskID := tasks[0].ID
 	step := runner.steps[benchABStepKey(options.Label, taskID)]
@@ -258,7 +259,7 @@ func benchABNewRun(options models.BenchRunOptions, taskID string, status models.
 func benchABCancelledRun(options models.BenchRunOptions, taskID string) (*models.BenchRun, error) {
 	run := benchABNewRun(options, taskID, models.BenchTaskStatusCancelled, models.BenchInfraReasonNone)
 	run.Status = models.BenchRunStatusCancelled
-	return run, apperrors.NewErrBenchRunCancelled(run.RunID, repositories.BenchRunFolder(options.OutputDirectory, run.RunID)+"/run.json")
+	return run, bencherrors.NewErrBenchRunCancelled(run.RunID, repositories.BenchRunFolder(options.OutputDirectory, run.RunID)+"/run.json")
 }
 
 // benchABScriptedRun turns an arm step into the run and error S67 would return.
@@ -412,8 +413,8 @@ func benchABReadSavedResult(t *testing.T, fileStore storage.FileStore) models.AB
 // benchABRequireExitCode fails the test unless err has the expected exit code.
 func benchABRequireExitCode(t *testing.T, err error, expectedExitCode int) {
 	t.Helper()
-	if apperrors.ExitCodeFor(err) != expectedExitCode {
-		t.Errorf("expected exit code %d, got %d (%v)", expectedExitCode, apperrors.ExitCodeFor(err), err)
+	if sharederrors.ExitCodeFor(err) != expectedExitCode {
+		t.Errorf("expected exit code %d, got %d (%v)", expectedExitCode, sharederrors.ExitCodeFor(err), err)
 	}
 }
 
@@ -474,11 +475,11 @@ func TestRunABWithBrokenArmBinaryReturnsArmUnavailable(t *testing.T) {
 
 			result, err := world.runAB(benchABRequest())
 
-			var armUnavailableError *apperrors.ErrBenchArmUnavailable
+			var armUnavailableError *bencherrors.ErrBenchArmUnavailable
 			if !errors.As(err, &armUnavailableError) {
 				t.Fatalf("expected ErrBenchArmUnavailable, got %v", err)
 			}
-			benchABRequireExitCode(t, err, apperrors.ExitCodeDependencyUnavailable)
+			benchABRequireExitCode(t, err, sharederrors.ExitCodeDependencyUnavailable)
 			if armUnavailableError.Arm != testCase.expectedArm {
 				t.Errorf("expected arm %q, got %q", testCase.expectedArm, armUnavailableError.Arm)
 			}
@@ -574,9 +575,9 @@ func TestRunABPassesLoadBenchTasksErrorsThrough(t *testing.T) {
 		loadError        error
 		expectedExitCode int
 	}{
-		{"no task matches the filter (E09)", apperrors.NewErrNoBenchTasks("zzz", "embedded tasks"), apperrors.ExitCodeNotFound},
-		{"a task has a bad enum (E10)", apperrors.NewErrInvalidBenchTask("task-a", "category is not known", nil), apperrors.ExitCodeInvalidInput},
-		{"invalid input", apperrors.NewErrInvalidInput("filter", "must be at most 100 characters"), apperrors.ExitCodeInvalidInput},
+		{"no task matches the filter (E09)", bencherrors.NewErrNoBenchTasks("zzz", "embedded tasks"), sharederrors.ExitCodeNotFound},
+		{"a task has a bad enum (E10)", bencherrors.NewErrInvalidBenchTask("task-a", "category is not known", nil), sharederrors.ExitCodeInvalidInput},
+		{"invalid input", sharederrors.NewErrInvalidInput("filter", "must be at most 100 characters"), sharederrors.ExitCodeInvalidInput},
 	}
 
 	for _, testCase := range testCases {
@@ -622,7 +623,7 @@ func TestRunABWhenRunTasksRejectsOptionsReturnsInvalidInput(t *testing.T) {
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
 			world := newBenchABTestWorld("task-a", "task-b")
-			rejection := apperrors.NewErrInvalidInput("out", "must not be inside the .forge folder")
+			rejection := sharederrors.NewErrInvalidInput("out", "must not be inside the .forge folder")
 			for _, stepKey := range testCase.stepKeys {
 				world.benchRunner.steps[stepKey] = benchABArmStep{noRun: true, err: rejection}
 			}
@@ -631,11 +632,11 @@ func TestRunABWhenRunTasksRejectsOptionsReturnsInvalidInput(t *testing.T) {
 
 			_, err := world.runAB(benchABRequest())
 
-			var invalidInputError *apperrors.ErrInvalidInput
+			var invalidInputError *sharederrors.ErrInvalidInput
 			if !errors.As(err, &invalidInputError) || invalidInputError.Field != "out" {
 				t.Fatalf("expected S67's ErrInvalidInput for out, got %v", err)
 			}
-			benchABRequireExitCode(t, err, apperrors.ExitCodeInvalidInput)
+			benchABRequireExitCode(t, err, sharederrors.ExitCodeInvalidInput)
 			if benchABResultSaved(t, world.resultStore) {
 				t.Errorf("expected no %s", benchABResultPath)
 			}
@@ -748,7 +749,7 @@ func TestRunABWithMoreWorkersThanPairsProducesSamePairs(t *testing.T) {
 // T17 (R07, R08, D03, D12, E13, E14, N27, N32, N38): an arm that is not completed is error_infra, every other
 // arm still runs, the scorer is not called, the headline stays null and the run ends with ErrABNoHeadline (exit 6).
 func TestRunABWithInfraBlockedPairReturnsNoHeadline(t *testing.T) {
-	infraFailed := apperrors.NewErrBenchTasksInfraFailed("run-x", 1, ".forge-bench/runs/run-x/run.json")
+	infraFailed := bencherrors.NewErrBenchTasksInfraFailed("run-x", 1, ".forge-bench/runs/run-x/run.json")
 	testCases := []struct {
 		name           string
 		step           benchABArmStep
@@ -770,11 +771,11 @@ func TestRunABWithInfraBlockedPairReturnsNoHeadline(t *testing.T) {
 
 			result, err := world.runAB(benchABRequest())
 
-			var noHeadlineError *apperrors.ErrABNoHeadline
+			var noHeadlineError *bencherrors.ErrABNoHeadline
 			if !errors.As(err, &noHeadlineError) {
 				t.Fatalf("expected ErrABNoHeadline, got %v", err)
 			}
-			benchABRequireExitCode(t, err, apperrors.ExitCodeCheckFailed)
+			benchABRequireExitCode(t, err, sharederrors.ExitCodeCheckFailed)
 			if !reflect.DeepEqual(noHeadlineError.BlockedTaskIDs, []string{"task-b"}) || noHeadlineError.ResultPath != benchABResultPath {
 				t.Errorf("expected blocked task-b and the result path, got %v and %q", noHeadlineError.BlockedTaskIDs, noHeadlineError.ResultPath)
 			}
@@ -816,7 +817,7 @@ func TestRunABWithInfraBlockedPairReturnsNoHeadline(t *testing.T) {
 
 		result, err := world.runAB(benchABRequest())
 
-		var noHeadlineError *apperrors.ErrABNoHeadline
+		var noHeadlineError *bencherrors.ErrABNoHeadline
 		if !errors.As(err, &noHeadlineError) || !reflect.DeepEqual(noHeadlineError.BlockedTaskIDs, []string{"task-a", "task-c"}) {
 			t.Fatalf("expected ErrABNoHeadline for task-a and task-c, got %v", err)
 		}
@@ -893,11 +894,11 @@ func TestRunABWithRegressedMetricReturnsMustNotShip(t *testing.T) {
 
 	result, err := world.runAB(benchABRequest())
 
-	var mustNotShipError *apperrors.ErrCandidateMustNotShip
+	var mustNotShipError *bencherrors.ErrCandidateMustNotShip
 	if !errors.As(err, &mustNotShipError) {
 		t.Fatalf("expected ErrCandidateMustNotShip, got %v", err)
 	}
-	benchABRequireExitCode(t, err, apperrors.ExitCodeCheckFailed)
+	benchABRequireExitCode(t, err, sharederrors.ExitCodeCheckFailed)
 	if !reflect.DeepEqual(mustNotShipError.RegressedMetrics, []string{"total_cost_usd", "mean_cost_usd"}) {
 		t.Errorf("expected total_cost_usd and mean_cost_usd, got %v", mustNotShipError.RegressedMetrics)
 	}
@@ -925,11 +926,11 @@ func TestRunABWhenScoringFailsOrBlocksSavesNoHeadline(t *testing.T) {
 
 		result, err := world.runAB(benchABRequest())
 
-		var scoringError *apperrors.ErrBenchABScoringFailed
+		var scoringError *bencherrors.ErrBenchABScoringFailed
 		if !errors.As(err, &scoringError) {
 			t.Fatalf("expected ErrBenchABScoringFailed, got %v", err)
 		}
-		benchABRequireExitCode(t, err, apperrors.ExitCodeInternalError)
+		benchABRequireExitCode(t, err, sharederrors.ExitCodeInternalError)
 		if scoringError.Arm != models.ABArmCandidate || scoringError.ResultPath != benchABResultPath {
 			t.Errorf("expected the candidate arm and the result path, got %q and %q", scoringError.Arm, scoringError.ResultPath)
 		}
@@ -950,11 +951,11 @@ func TestRunABWhenScoringFailsOrBlocksSavesNoHeadline(t *testing.T) {
 
 		result, err := world.runAB(benchABRequest())
 
-		var noHeadlineError *apperrors.ErrABNoHeadline
+		var noHeadlineError *bencherrors.ErrABNoHeadline
 		if !errors.As(err, &noHeadlineError) || !reflect.DeepEqual(noHeadlineError.BlockedTaskIDs, []string{"task-a"}) {
 			t.Fatalf("expected ErrABNoHeadline for task-a, got %v", err)
 		}
-		benchABRequireExitCode(t, err, apperrors.ExitCodeCheckFailed)
+		benchABRequireExitCode(t, err, sharederrors.ExitCodeCheckFailed)
 		if result == nil || result.Verdict != models.ABVerdictNoHeadline || result.Headline != nil {
 			t.Fatalf("expected a no_headline result with a null headline, got %+v", result)
 		}
@@ -971,11 +972,11 @@ func TestRunABWhenScoringFailsOrBlocksSavesNoHeadline(t *testing.T) {
 
 		result, err := world.runAB(benchABRequest())
 
-		var scoringError *apperrors.ErrBenchABScoringFailed
+		var scoringError *bencherrors.ErrBenchABScoringFailed
 		if !errors.As(err, &scoringError) || scoringError.Arm != models.ABArmBaseline {
 			t.Fatalf("expected ErrBenchABScoringFailed for the baseline arm, got %v", err)
 		}
-		benchABRequireExitCode(t, err, apperrors.ExitCodeInternalError)
+		benchABRequireExitCode(t, err, sharederrors.ExitCodeInternalError)
 		benchABRequireResult(t, result)
 		expectedReason := "scoring baseline of pair 1 failed: run.json is unreadable"
 		if result.Verdict != models.ABVerdictNoHeadline || len(result.Reasons) != 1 || result.Reasons[0] != expectedReason {
@@ -988,11 +989,11 @@ func TestRunABWhenScoringFailsOrBlocksSavesNoHeadline(t *testing.T) {
 
 		result, err := world.runAB(benchABRequest())
 
-		var noHeadlineError *apperrors.ErrABNoHeadline
+		var noHeadlineError *bencherrors.ErrABNoHeadline
 		if !errors.As(err, &noHeadlineError) || !reflect.DeepEqual(noHeadlineError.BlockedTaskIDs, []string{"task-b"}) {
 			t.Fatalf("expected ErrABNoHeadline for task-b, got %v", err)
 		}
-		benchABRequireExitCode(t, err, apperrors.ExitCodeCheckFailed)
+		benchABRequireExitCode(t, err, sharederrors.ExitCodeCheckFailed)
 		benchABRequireResult(t, result)
 		expectedReason := "pair 1 (task-b) blocked: baseline infra_blocked: no_simulation_run"
 		if result.Headline != nil || len(result.Reasons) != 1 || result.Reasons[0] != expectedReason {
@@ -1005,11 +1006,11 @@ func TestRunABWhenScoringFailsOrBlocksSavesNoHeadline(t *testing.T) {
 
 		result, err := world.runAB(benchABRequest())
 
-		var noHeadlineError *apperrors.ErrABNoHeadline
+		var noHeadlineError *bencherrors.ErrABNoHeadline
 		if !errors.As(err, &noHeadlineError) || !reflect.DeepEqual(noHeadlineError.BlockedTaskIDs, []string{"task-a"}) {
 			t.Fatalf("expected ErrABNoHeadline for task-a, got %v", err)
 		}
-		benchABRequireExitCode(t, err, apperrors.ExitCodeCheckFailed)
+		benchABRequireExitCode(t, err, sharederrors.ExitCodeCheckFailed)
 		benchABRequireResult(t, result)
 		if result.Verdict != models.ABVerdictNoHeadline || result.Headline != nil {
 			t.Errorf("expected no_headline with a null headline, got %q", result.Verdict)
@@ -1043,11 +1044,11 @@ func TestRunABCancelledMidRunMarksUnstartedArmsNotRun(t *testing.T) {
 
 			result, err := world.newService().RunAB(runContext, benchABRequest())
 
-			var cancelledError *apperrors.ErrBenchABCancelled
+			var cancelledError *bencherrors.ErrBenchABCancelled
 			if !errors.As(err, &cancelledError) {
 				t.Fatalf("expected ErrBenchABCancelled, got %v", err)
 			}
-			benchABRequireExitCode(t, err, apperrors.ExitCodeCancelled)
+			benchABRequireExitCode(t, err, sharederrors.ExitCodeCancelled)
 			if cancelledError.RunID != benchABRunID || cancelledError.ResultPath != benchABResultPath {
 				t.Errorf("expected run id %s and path %s, got %s and %s", benchABRunID, benchABResultPath, cancelledError.RunID, cancelledError.ResultPath)
 			}
@@ -1117,11 +1118,11 @@ func TestRunABWhenSavingFailsReturnsSavingError(t *testing.T) {
 
 			_, err := world.runAB(benchABRequest())
 
-			var savingError *apperrors.ErrSavingABResult
+			var savingError *bencherrors.ErrSavingABResult
 			if !errors.As(err, &savingError) {
 				t.Fatalf("expected ErrSavingABResult, got %v", err)
 			}
-			benchABRequireExitCode(t, err, apperrors.ExitCodeInternalError)
+			benchABRequireExitCode(t, err, sharederrors.ExitCodeInternalError)
 			if !errors.Is(err, testutil.ErrDiskFull) {
 				t.Errorf("expected the storage error to be kept, got %v", err)
 			}
@@ -1206,11 +1207,11 @@ func TestRunABWithCancelledContextStopsBeforeAnyTask(t *testing.T) {
 
 	_, err := world.newService().RunAB(runContext, benchABRequest())
 
-	var cancelledError *apperrors.ErrBenchABCancelled
+	var cancelledError *bencherrors.ErrBenchABCancelled
 	if !errors.As(err, &cancelledError) {
 		t.Fatalf("expected ErrBenchABCancelled, got %v", err)
 	}
-	benchABRequireExitCode(t, err, apperrors.ExitCodeCancelled)
+	benchABRequireExitCode(t, err, sharederrors.ExitCodeCancelled)
 	if len(world.processRunner.requests) != 1 {
 		t.Errorf("expected only the baseline version run, got %d runs", len(world.processRunner.requests))
 	}
@@ -1242,11 +1243,11 @@ func TestRunABWithNoTasksLoadedReturnsNoBenchTasks(t *testing.T) {
 
 			result, err := world.runAB(request)
 
-			var noTasksError *apperrors.ErrNoBenchTasks
+			var noTasksError *bencherrors.ErrNoBenchTasks
 			if !errors.As(err, &noTasksError) {
 				t.Fatalf("expected ErrNoBenchTasks, got %v", err)
 			}
-			benchABRequireExitCode(t, err, apperrors.ExitCodeNotFound)
+			benchABRequireExitCode(t, err, sharederrors.ExitCodeNotFound)
 			if noTasksError.Source != testCase.expectedSource || noTasksError.Filter != benchABFilter {
 				t.Errorf("expected source %q and filter %q, got %q and %q", testCase.expectedSource, benchABFilter, noTasksError.Source, noTasksError.Filter)
 			}
@@ -1269,11 +1270,11 @@ func TestRunABWhenRunIDCannotBeMadeReturnsPreparingError(t *testing.T) {
 
 	result, err := world.runAB(benchABRequest())
 
-	var preparingError *apperrors.ErrPreparingABRun
+	var preparingError *bencherrors.ErrPreparingABRun
 	if !errors.As(err, &preparingError) {
 		t.Fatalf("expected ErrPreparingABRun, got %v", err)
 	}
-	benchABRequireExitCode(t, err, apperrors.ExitCodeInternalError)
+	benchABRequireExitCode(t, err, sharederrors.ExitCodeInternalError)
 	if result != nil {
 		t.Errorf("expected no result, got %+v", result)
 	}

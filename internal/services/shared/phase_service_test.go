@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/repositories"
 	"harness_cli/internal/requests"
@@ -125,23 +125,23 @@ func isJSONTrue(value any) bool {
 func requireExitCode(t *testing.T, err error, expectedExitCode int) {
 	t.Helper()
 
-	if apperrors.ExitCodeFor(err) != expectedExitCode {
-		t.Errorf("expected exit code %d, got %d (error: %v)", expectedExitCode, apperrors.ExitCodeFor(err), err)
+	if sharederrors.ExitCodeFor(err) != expectedExitCode {
+		t.Errorf("expected exit code %d, got %d (error: %v)", expectedExitCode, sharederrors.ExitCodeFor(err), err)
 	}
 }
 
 // requireInvalidInputField fails unless err is an ErrInvalidInput for the field, with exit code 2.
-func requireInvalidInputField(t *testing.T, err error, field string) *apperrors.ErrInvalidInput {
+func requireInvalidInputField(t *testing.T, err error, field string) *sharederrors.ErrInvalidInput {
 	t.Helper()
 
-	var invalidInputError *apperrors.ErrInvalidInput
+	var invalidInputError *sharederrors.ErrInvalidInput
 	if !errors.As(err, &invalidInputError) {
 		t.Fatalf("expected ErrInvalidInput for %q, got %v", field, err)
 	}
 	if invalidInputError.Field != field {
 		t.Errorf("expected field %q, got %q", field, invalidInputError.Field)
 	}
-	requireExitCode(t, err, apperrors.ExitCodeInvalidInput)
+	requireExitCode(t, err, sharederrors.ExitCodeInvalidInput)
 	return invalidInputError
 }
 
@@ -149,7 +149,7 @@ func requireInvalidInputField(t *testing.T, err error, field string) *apperrors.
 func requirePhaseNotRunning(t *testing.T, err error, phase string, status string) {
 	t.Helper()
 
-	var notRunningError *apperrors.ErrPhaseNotRunning
+	var notRunningError *sharederrors.ErrPhaseNotRunning
 	if !errors.As(err, &notRunningError) {
 		t.Fatalf("expected ErrPhaseNotRunning, got %v", err)
 	}
@@ -160,28 +160,28 @@ func requirePhaseNotRunning(t *testing.T, err error, phase string, status string
 	if err.Error() != expectedMessage {
 		t.Errorf("expected message %q, got %q", expectedMessage, err.Error())
 	}
-	requireExitCode(t, err, apperrors.ExitCodeGateNotPassed)
+	requireExitCode(t, err, sharederrors.ExitCodeGateNotPassed)
 }
 
 // requirePhaseOutOfOrder fails unless err is an ErrPhaseOutOfOrder naming both phases and the status, exit 5.
 func requirePhaseOutOfOrder(t *testing.T, err error, phase string, requiredPhase string, requiredStatus string) {
 	t.Helper()
 
-	var outOfOrderError *apperrors.ErrPhaseOutOfOrder
+	var outOfOrderError *sharederrors.ErrPhaseOutOfOrder
 	if !errors.As(err, &outOfOrderError) {
 		t.Fatalf("expected ErrPhaseOutOfOrder, got %v", err)
 	}
 	if outOfOrderError.Phase != phase || outOfOrderError.RequiredPhase != requiredPhase || outOfOrderError.RequiredPhaseStatus != requiredStatus {
 		t.Errorf("expected %q/%q/%q, got %+v", phase, requiredPhase, requiredStatus, outOfOrderError)
 	}
-	requireExitCode(t, err, apperrors.ExitCodeGateNotPassed)
+	requireExitCode(t, err, sharederrors.ExitCodeGateNotPassed)
 }
 
 // requireGateNotApproved fails unless err is an ErrGateNotApproved for intake with the latest decision, exit 5.
 func requireGateNotApproved(t *testing.T, err error, latestDecision string) {
 	t.Helper()
 
-	var notApprovedError *apperrors.ErrGateNotApproved
+	var notApprovedError *sharederrors.ErrGateNotApproved
 	if !errors.As(err, &notApprovedError) {
 		t.Fatalf("expected ErrGateNotApproved, got %v", err)
 	}
@@ -192,7 +192,7 @@ func requireGateNotApproved(t *testing.T, err error, latestDecision string) {
 	if err.Error() != expectedMessage {
 		t.Errorf("expected message %q, got %q", expectedMessage, err.Error())
 	}
-	requireExitCode(t, err, apperrors.ExitCodeGateNotPassed)
+	requireExitCode(t, err, sharederrors.ExitCodeGateNotPassed)
 }
 
 // loadStoredState reads state.json back through a fresh repository.
@@ -860,7 +860,7 @@ func TestRecordGateWhenAuditAppendFailsLeavesStateUnchanged(t *testing.T) {
 
 	err := service.RecordGate(gateDecision(models.GateDecisionApproved))
 
-	var savingAuditError *apperrors.ErrSavingAudit
+	var savingAuditError *sharederrors.ErrSavingAudit
 	if !errors.As(err, &savingAuditError) {
 		t.Fatalf("expected ErrSavingAudit, got %v", err)
 	}
@@ -870,7 +870,7 @@ func TestRecordGateWhenAuditAppendFailsLeavesStateUnchanged(t *testing.T) {
 	if err.Error() != "could not append to the audit log: disk full" {
 		t.Errorf("unexpected message %q", err.Error())
 	}
-	requireExitCode(t, err, apperrors.ExitCodeInternalError)
+	requireExitCode(t, err, sharederrors.ExitCodeInternalError)
 	requireStoredBytesUnchanged(t, memoryStore, testStateFileName, stateBefore)
 }
 
@@ -913,14 +913,14 @@ func TestBlockOrStartPhaseWhenAuditAppendFailsLeavesStateUnchanged(t *testing.T)
 
 			err := testCase.act(service)
 
-			var savingAuditError *apperrors.ErrSavingAudit
+			var savingAuditError *sharederrors.ErrSavingAudit
 			if !errors.As(err, &savingAuditError) {
 				t.Fatalf("expected ErrSavingAudit, got %v", err)
 			}
 			if !errors.Is(err, testutil.ErrDiskFull) {
 				t.Error("expected the storage error to be kept")
 			}
-			requireExitCode(t, err, apperrors.ExitCodeInternalError)
+			requireExitCode(t, err, sharederrors.ExitCodeInternalError)
 			requireStoredBytesUnchanged(t, memoryStore, testStateFileName, stateBefore)
 		})
 	}
@@ -933,14 +933,14 @@ func TestPhaseServiceReturnsSavingErrorWhenStateWriteFails(t *testing.T) {
 
 	err := service.StartPhase(models.PhaseIntake)
 
-	var savingError *apperrors.ErrSavingProject
+	var savingError *sharederrors.ErrSavingProject
 	if !errors.As(err, &savingError) {
 		t.Fatalf("expected ErrSavingProject, got %v", err)
 	}
 	if !errors.Is(err, testutil.ErrDiskFull) {
 		t.Error("expected the storage error to be kept")
 	}
-	requireExitCode(t, err, apperrors.ExitCodeInternalError)
+	requireExitCode(t, err, sharederrors.ExitCodeInternalError)
 }
 
 // T36 (R24, E04): corrupt bytes are wrapped in ErrLoadingProject and keep ErrProjectStateCorrupt.
@@ -951,15 +951,15 @@ func TestPhaseServiceWrapsCorruptStateInLoadingError(t *testing.T) {
 
 	_, err := service.CurrentState()
 
-	var loadingError *apperrors.ErrLoadingProject
+	var loadingError *sharederrors.ErrLoadingProject
 	if !errors.As(err, &loadingError) {
 		t.Fatalf("expected ErrLoadingProject, got %v", err)
 	}
-	var corruptError *apperrors.ErrProjectStateCorrupt
+	var corruptError *sharederrors.ErrProjectStateCorrupt
 	if !errors.As(err, &corruptError) {
 		t.Errorf("expected the cause ErrProjectStateCorrupt to be kept, got %v", err)
 	}
-	requireExitCode(t, err, apperrors.ExitCodeInternalError)
+	requireExitCode(t, err, sharederrors.ExitCodeInternalError)
 }
 
 // T37 (R22): ListAudit returns entries in order, or ErrLoadingAudit for a corrupt line.
@@ -985,18 +985,18 @@ func TestListAuditReturnsEntriesInOrderOrLoadingError(t *testing.T) {
 
 		_, err := service.ListAudit()
 
-		var loadingAuditError *apperrors.ErrLoadingAudit
+		var loadingAuditError *sharederrors.ErrLoadingAudit
 		if !errors.As(err, &loadingAuditError) {
 			t.Fatalf("expected ErrLoadingAudit, got %v", err)
 		}
-		var auditCorruptError *apperrors.ErrAuditCorrupt
+		var auditCorruptError *sharederrors.ErrAuditCorrupt
 		if !errors.As(err, &auditCorruptError) || auditCorruptError.LineNumber != 2 {
 			t.Errorf("expected ErrAuditCorrupt on line 2, got %v", err)
 		}
 		if !strings.HasPrefix(err.Error(), "could not read the audit log: audit.jsonl line 2 is not a valid audit entry: ") {
 			t.Errorf("unexpected message %q", err.Error())
 		}
-		requireExitCode(t, err, apperrors.ExitCodeInternalError)
+		requireExitCode(t, err, sharederrors.ExitCodeInternalError)
 	})
 }
 
@@ -1032,11 +1032,11 @@ func TestPhaseServiceWithoutProjectReturnsProjectNotFound(t *testing.T) {
 
 			err := testCase.act(service)
 
-			var notFoundError *apperrors.ErrProjectNotFound
+			var notFoundError *sharederrors.ErrProjectNotFound
 			if !errors.As(err, &notFoundError) {
 				t.Fatalf("expected ErrProjectNotFound, got %v", err)
 			}
-			requireExitCode(t, err, apperrors.ExitCodeNotFound)
+			requireExitCode(t, err, sharederrors.ExitCodeNotFound)
 		})
 	}
 }
@@ -1109,14 +1109,14 @@ func TestPhaseServiceWrapsStateReadFailureInLoadingError(t *testing.T) {
 
 			_, err := service.CurrentState()
 
-			var loadingError *apperrors.ErrLoadingProject
+			var loadingError *sharederrors.ErrLoadingProject
 			if !errors.As(err, &loadingError) {
 				t.Fatalf("expected ErrLoadingProject, got %v", err)
 			}
 			if !errors.Is(err, testCase.readError) {
 				t.Errorf("expected the cause %v to be kept, got %v", testCase.readError, err)
 			}
-			requireExitCode(t, err, apperrors.ExitCodeInternalError)
+			requireExitCode(t, err, sharederrors.ExitCodeInternalError)
 		})
 	}
 }
@@ -1128,14 +1128,14 @@ func TestPhaseServiceWrapsProjectCheckFailureInLoadingError(t *testing.T) {
 
 	_, err := service.CurrentState()
 
-	var loadingError *apperrors.ErrLoadingProject
+	var loadingError *sharederrors.ErrLoadingProject
 	if !errors.As(err, &loadingError) {
 		t.Fatalf("expected ErrLoadingProject, got %v", err)
 	}
 	if !errors.Is(err, fs.ErrPermission) {
 		t.Errorf("expected the cause to be kept, got %v", err)
 	}
-	requireExitCode(t, err, apperrors.ExitCodeInternalError)
+	requireExitCode(t, err, sharederrors.ExitCodeInternalError)
 }
 
 // T57 (R22, edge case E16): an audit.jsonl that cannot be read gives ErrLoadingAudit with the cause.
@@ -1147,14 +1147,14 @@ func TestListAuditWrapsReadFailureInLoadingAuditError(t *testing.T) {
 
 	_, err := service.ListAudit()
 
-	var loadingAuditError *apperrors.ErrLoadingAudit
+	var loadingAuditError *sharederrors.ErrLoadingAudit
 	if !errors.As(err, &loadingAuditError) {
 		t.Fatalf("expected ErrLoadingAudit, got %v", err)
 	}
 	if !errors.Is(err, fs.ErrPermission) {
 		t.Errorf("expected the cause to be kept, got %v", err)
 	}
-	requireExitCode(t, err, apperrors.ExitCodeInternalError)
+	requireExitCode(t, err, sharederrors.ExitCodeInternalError)
 }
 
 // T58 (R23, edge case E10): phase names match exactly: no blank, no other case, no spaces.
@@ -1544,7 +1544,7 @@ func TestStateSaveFailureAfterAuditAppendLeavesStateUnchanged(t *testing.T) {
 
 			err := testCase.act(service)
 
-			var savingError *apperrors.ErrSavingProject
+			var savingError *sharederrors.ErrSavingProject
 			if !errors.As(err, &savingError) || !errors.Is(err, testutil.ErrDiskFull) {
 				t.Fatalf("expected ErrSavingProject keeping disk full, got %v", err)
 			}
@@ -1597,20 +1597,20 @@ func TestPhaseErrorsCarryTheContractErrorCodes(t *testing.T) {
 		err               error
 		expectedErrorCode string
 	}{
-		{name: "phase out of order", err: apperrors.NewErrPhaseOutOfOrder("build", "design", "stale"), expectedErrorCode: "phase_out_of_order"},
-		{name: "gate not approved", err: apperrors.NewErrGateNotApproved("intent_signed", "intake", "rejected"), expectedErrorCode: "gate_not_approved"},
-		{name: "phase not running", err: apperrors.NewErrPhaseNotRunning("verify", "pending"), expectedErrorCode: "phase_not_running"},
-		{name: "unsupported state version", err: apperrors.NewErrUnsupportedProjectStateVersion(3, 2), expectedErrorCode: "project_state_version_unsupported"},
-		{name: "state corrupt", err: apperrors.NewErrProjectStateCorrupt("not a JSON object"), expectedErrorCode: "project_state_corrupt"},
-		{name: "audit corrupt", err: apperrors.NewErrAuditCorrupt(3, testutil.ErrDiskFull), expectedErrorCode: "audit_corrupt"},
-		{name: "audit entry invalid", err: apperrors.NewErrAuditEntryInvalid("kind is missing"), expectedErrorCode: "audit_entry_invalid"},
-		{name: "saving audit", err: apperrors.NewErrSavingAudit(testutil.ErrDiskFull), expectedErrorCode: "audit_save_failed"},
-		{name: "loading audit", err: apperrors.NewErrLoadingAudit(testutil.ErrDiskFull), expectedErrorCode: "audit_load_failed"},
+		{name: "phase out of order", err: sharederrors.NewErrPhaseOutOfOrder("build", "design", "stale"), expectedErrorCode: "phase_out_of_order"},
+		{name: "gate not approved", err: sharederrors.NewErrGateNotApproved("intent_signed", "intake", "rejected"), expectedErrorCode: "gate_not_approved"},
+		{name: "phase not running", err: sharederrors.NewErrPhaseNotRunning("verify", "pending"), expectedErrorCode: "phase_not_running"},
+		{name: "unsupported state version", err: sharederrors.NewErrUnsupportedProjectStateVersion(3, 2), expectedErrorCode: "project_state_version_unsupported"},
+		{name: "state corrupt", err: sharederrors.NewErrProjectStateCorrupt("not a JSON object"), expectedErrorCode: "project_state_corrupt"},
+		{name: "audit corrupt", err: sharederrors.NewErrAuditCorrupt(3, testutil.ErrDiskFull), expectedErrorCode: "audit_corrupt"},
+		{name: "audit entry invalid", err: sharederrors.NewErrAuditEntryInvalid("kind is missing"), expectedErrorCode: "audit_entry_invalid"},
+		{name: "saving audit", err: sharederrors.NewErrSavingAudit(testutil.ErrDiskFull), expectedErrorCode: "audit_save_failed"},
+		{name: "loading audit", err: sharederrors.NewErrLoadingAudit(testutil.ErrDiskFull), expectedErrorCode: "audit_load_failed"},
 	}
 
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
-			codedError, hasErrorCode := testCase.err.(apperrors.ErrorCoder)
+			codedError, hasErrorCode := testCase.err.(sharederrors.ErrorCoder)
 
 			if !hasErrorCode {
 				t.Fatalf("expected %T to have ErrorCode()", testCase.err)

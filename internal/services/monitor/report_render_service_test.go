@@ -12,7 +12,8 @@ import (
 	"testing"
 	"time"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/monitorerrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/assets"
 	"harness_cli/internal/models"
 	"harness_cli/internal/repositories"
@@ -165,12 +166,12 @@ func TestRenderHTMLIsByteIdenticalForTheSameReport(t *testing.T) {
 func TestRenderHTMLWithNilReportReturnsInvalidInput(t *testing.T) {
 	_, err := newReportRenderFixture().service.RenderHTML(nil)
 
-	var invalidInput *apperrors.ErrInvalidInput
+	var invalidInput *sharederrors.ErrInvalidInput
 	if !errors.As(err, &invalidInput) {
 		t.Fatalf("want ErrInvalidInput, got %v", err)
 	}
-	if invalidInput.Field != "report" || apperrors.ExitCodeFor(err) != apperrors.ExitCodeInvalidInput {
-		t.Fatalf("want field report and exit 2, got %q and %d", invalidInput.Field, apperrors.ExitCodeFor(err))
+	if invalidInput.Field != "report" || sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeInvalidInput {
+		t.Fatalf("want field report and exit 2, got %q and %d", invalidInput.Field, sharederrors.ExitCodeFor(err))
 	}
 }
 
@@ -723,12 +724,12 @@ func TestRenderReportFileRejectsBadPaths(t *testing.T) {
 
 			_, err := fixture.service.RenderReportFile(testCase.options)
 
-			var invalidInput *apperrors.ErrInvalidInput
+			var invalidInput *sharederrors.ErrInvalidInput
 			if !errors.As(err, &invalidInput) || invalidInput.Field != testCase.field {
 				t.Fatalf("want ErrInvalidInput field %s, got %v", testCase.field, err)
 			}
-			if apperrors.ExitCodeFor(err) != apperrors.ExitCodeInvalidInput {
-				t.Errorf("exit code = %d, want 2", apperrors.ExitCodeFor(err))
+			if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeInvalidInput {
+				t.Errorf("exit code = %d, want 2", sharederrors.ExitCodeFor(err))
 			}
 			if fixture.forgeRepository.latestCalls != 0 || len(fixture.projectRepository.findPaths) != 0 {
 				t.Errorf("nothing may be read before the paths are checked")
@@ -741,8 +742,8 @@ func TestRenderReportFileRejectsBadPaths(t *testing.T) {
 func TestRenderReportFileWithoutAReportReturnsNotFound(t *testing.T) {
 	fixture := newReportRenderFixture()
 	_, err := fixture.service.RenderReportFile(ReportRenderOptions{})
-	var notFound *apperrors.ErrReportNotFound
-	if !errors.As(err, &notFound) || notFound.Directory != "reports" || apperrors.ExitCodeFor(err) != apperrors.ExitCodeNotFound {
+	var notFound *monitorerrors.ErrReportNotFound
+	if !errors.As(err, &notFound) || notFound.Directory != "reports" || sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeNotFound {
 		t.Errorf("no reports: want ErrReportNotFound reports exit 3, got %v", err)
 	}
 
@@ -753,7 +754,7 @@ func TestRenderReportFileWithoutAReportReturnsNotFound(t *testing.T) {
 	}
 
 	_, err = fixture.service.RenderReportFile(ReportRenderOptions{ReportFile: "missing.json", ReportFileGiven: true})
-	if !errors.As(err, &notFound) || notFound.Directory != "missing.json" || apperrors.ExitCodeFor(err) != apperrors.ExitCodeNotFound {
+	if !errors.As(err, &notFound) || notFound.Directory != "missing.json" || sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeNotFound {
 		t.Errorf("missing file: want ErrReportNotFound naming the path, got %v", err)
 	}
 }
@@ -765,11 +766,11 @@ func TestRenderReportFileMapsLoadErrors(t *testing.T) {
 		t.Fatalf("setup: %v", err)
 	}
 	_, err := fixture.service.RenderReportFile(ReportRenderOptions{ReportFile: "v2.json", ReportFileGiven: true})
-	var unsupported *apperrors.ErrUnsupportedReportVersion
-	if !errors.As(err, &unsupported) || unsupported.Found != 2 || apperrors.ExitCodeFor(err) != apperrors.ExitCodeInternalError {
+	var unsupported *monitorerrors.ErrUnsupportedReportVersion
+	if !errors.As(err, &unsupported) || unsupported.Found != 2 || sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeInternalError {
 		t.Errorf("want ErrUnsupportedReportVersion for version 2, got %v", err)
 	}
-	if _, isVersionError := err.(*apperrors.ErrUnsupportedReportVersion); !isVersionError { //nolint:errorlint // the test checks the error is returned unwrapped
+	if _, isVersionError := err.(*monitorerrors.ErrUnsupportedReportVersion); !isVersionError { //nolint:errorlint // the test checks the error is returned unwrapped
 		t.Errorf("the version error must be returned unchanged, not wrapped, got %T", err)
 	}
 
@@ -779,8 +780,8 @@ func TestRenderReportFileMapsLoadErrors(t *testing.T) {
 				t.Fatalf("setup: %v", err)
 			}
 			_, err := fixture.service.RenderReportFile(ReportRenderOptions{ReportFile: name, ReportFileGiven: true})
-			var loading *apperrors.ErrLoadingReport
-			if !errors.As(err, &loading) || loading.Path != name || apperrors.ExitCodeFor(err) != apperrors.ExitCodeInternalError {
+			var loading *monitorerrors.ErrLoadingReport
+			if !errors.As(err, &loading) || loading.Path != name || sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeInternalError {
 				t.Errorf("%s: want ErrLoadingReport with the path, got %v", name, err)
 			}
 		})
@@ -818,7 +819,7 @@ func TestRenderReportFileNeverFallsBackToAnOlderReport(t *testing.T) {
 
 	_, err = fixture.service.RenderReportFile(ReportRenderOptions{})
 
-	var loading *apperrors.ErrLoadingReport
+	var loading *monitorerrors.ErrLoadingReport
 	if !errors.As(err, &loading) {
 		t.Fatalf("want ErrLoadingReport for the corrupt newest report, got %v", err)
 	}
@@ -836,11 +837,11 @@ func TestRenderReportFileReturnsSavingErrorWhenWriteFails(t *testing.T) {
 
 	_, err := service.RenderReportFile(ReportRenderOptions{})
 
-	var saving *apperrors.ErrSavingReportPage
+	var saving *monitorerrors.ErrSavingReportPage
 	if !errors.As(err, &saving) || saving.Path != reportRenderLatestPagePath {
 		t.Fatalf("want ErrSavingReportPage with the path, got %v", err)
 	}
-	if !errors.Is(err, testutil.ErrDiskFull) || apperrors.ExitCodeFor(err) != apperrors.ExitCodeInternalError {
+	if !errors.Is(err, testutil.ErrDiskFull) || sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeInternalError {
 		t.Errorf("the cause must be kept and the exit code must be 1")
 	}
 	if !strings.Contains(fixture.logOutput.String(), "level=ERROR") {
@@ -1020,8 +1021,8 @@ func TestBuildReportPageViewFailingItemWithoutMessageSaysNoMessageRecorded(t *te
 
 // The two report page errors keep the message, code and exit code of spec section 4.2.
 func TestReportRenderErrorsHaveTheSpecTextCodeAndExitCode(t *testing.T) {
-	renderingError := apperrors.NewErrRenderingReport(testutil.ErrDiskFull)
-	savingError := apperrors.NewErrSavingReportPage("out/page.html", testutil.ErrDiskFull)
+	renderingError := monitorerrors.NewErrRenderingReport(testutil.ErrDiskFull)
+	savingError := monitorerrors.NewErrSavingReportPage("out/page.html", testutil.ErrDiskFull)
 	cases := []struct {
 		name        string
 		err         error
@@ -1040,8 +1041,8 @@ func TestReportRenderErrorsHaveTheSpecTextCodeAndExitCode(t *testing.T) {
 			if !hasCode || codedError.ErrorCode() != testCase.wantCode {
 				t.Errorf("error code of %T is not %q", testCase.err, testCase.wantCode)
 			}
-			if apperrors.ExitCodeFor(testCase.err) != 1 {
-				t.Errorf("exit code = %d, want 1", apperrors.ExitCodeFor(testCase.err))
+			if sharederrors.ExitCodeFor(testCase.err) != 1 {
+				t.Errorf("exit code = %d, want 1", sharederrors.ExitCodeFor(testCase.err))
 			}
 			if !errors.Is(testCase.err, testutil.ErrDiskFull) {
 				t.Errorf("the error must unwrap to its cause")

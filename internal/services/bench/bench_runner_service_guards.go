@@ -10,7 +10,8 @@ import (
 	"unicode/utf8"
 
 	"harness_cli/internal/adapters"
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/bencherrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 )
 
@@ -58,16 +59,16 @@ var errBenchBinaryPathBlank = errors.New("no forge binary path is known")
 // guardBenchRunOptions checks every option of R01 and names the first field that breaks a rule.
 func (service *benchRunnerService) guardBenchRunOptions(options models.BenchRunOptions) error {
 	if options.Parallelism < 1 || options.Parallelism > MaxBenchParallelism {
-		return apperrors.NewErrInvalidInput(benchFieldParallel, fmt.Sprintf("must be between 1 and %d", MaxBenchParallelism))
+		return sharederrors.NewErrInvalidInput(benchFieldParallel, fmt.Sprintf("must be between 1 and %d", MaxBenchParallelism))
 	}
 	if options.TaskTimeout < MinBenchTaskTimeout || options.TaskTimeout > MaxBenchTaskTimeout {
-		return apperrors.NewErrInvalidInput(benchFieldTaskTimeout, fmt.Sprintf("must be between %s and %s", MinBenchTaskTimeout, MaxBenchTaskTimeout))
+		return sharederrors.NewErrInvalidInput(benchFieldTaskTimeout, fmt.Sprintf("must be between %s and %s", MinBenchTaskTimeout, MaxBenchTaskTimeout))
 	}
 	if err := guardBenchFilter(options.Filter); err != nil {
 		return err
 	}
 	if options.Label != "" && !benchRunnerLabelPattern.MatchString(options.Label) {
-		return apperrors.NewErrInvalidInput(benchFieldLabel, "must match [a-z0-9][a-z0-9-]{0,39}")
+		return sharederrors.NewErrInvalidInput(benchFieldLabel, "must match [a-z0-9][a-z0-9-]{0,39}")
 	}
 	return service.guardOutputDirectory(options.OutputDirectory)
 }
@@ -75,14 +76,14 @@ func (service *benchRunnerService) guardBenchRunOptions(options models.BenchRunO
 // guardBenchFilter allows at most 100 bytes of valid, printable UTF-8.
 func guardBenchFilter(filter string) error {
 	if len(filter) > maxBenchFilterLength {
-		return apperrors.NewErrInvalidInput(benchFieldFilter, fmt.Sprintf("must be at most %d bytes", maxBenchFilterLength))
+		return sharederrors.NewErrInvalidInput(benchFieldFilter, fmt.Sprintf("must be at most %d bytes", maxBenchFilterLength))
 	}
 	if !utf8.ValidString(filter) {
-		return apperrors.NewErrInvalidInput(benchFieldFilter, "must be valid UTF-8")
+		return sharederrors.NewErrInvalidInput(benchFieldFilter, "must be valid UTF-8")
 	}
 	for _, character := range filter {
 		if !unicode.IsPrint(character) {
-			return apperrors.NewErrInvalidInput(benchFieldFilter, "must not hold control characters")
+			return sharederrors.NewErrInvalidInput(benchFieldFilter, "must not hold control characters")
 		}
 	}
 	return nil
@@ -91,22 +92,22 @@ func guardBenchFilter(filter string) error {
 // guardOutputDirectory allows only a clean relative folder under the project that is not inside the Forge folder.
 func (service *benchRunnerService) guardOutputDirectory(outputDirectory string) error {
 	if outputDirectory == "" || outputDirectory == "." {
-		return apperrors.NewErrInvalidInput(benchFieldOut, "must name a folder inside the project")
+		return sharederrors.NewErrInvalidInput(benchFieldOut, "must name a folder inside the project")
 	}
 	if filepath.IsAbs(outputDirectory) {
-		return apperrors.NewErrInvalidInput(benchFieldOut, "must be relative to the project folder")
+		return sharederrors.NewErrInvalidInput(benchFieldOut, "must be relative to the project folder")
 	}
 	if filepath.Clean(outputDirectory) != outputDirectory {
-		return apperrors.NewErrInvalidInput(benchFieldOut, "must be a clean path (no ./, no trailing slash)")
+		return sharederrors.NewErrInvalidInput(benchFieldOut, "must be a clean path (no ./, no trailing slash)")
 	}
 	for _, element := range strings.Split(filepath.ToSlash(outputDirectory), "/") {
 		if element == ".." {
-			return apperrors.NewErrInvalidInput(benchFieldOut, "must not contain ..")
+			return sharederrors.NewErrInvalidInput(benchFieldOut, "must not contain ..")
 		}
 	}
 	absoluteOutputDirectory := filepath.Join(service.settings.ProjectDirectory, outputDirectory)
 	if benchRunnerPathIsInside(service.settings.ForgeDirectory, absoluteOutputDirectory) {
-		return apperrors.NewErrInvalidInput(benchFieldOut, "must not be inside the Forge folder "+service.settings.ForgeDirectory)
+		return sharederrors.NewErrInvalidInput(benchFieldOut, "must not be inside the Forge folder "+service.settings.ForgeDirectory)
 	}
 	return nil
 }
@@ -123,7 +124,7 @@ func benchRunnerPathIsInside(parent string, child string) bool {
 // guardBenchTaskList refuses an empty list, a repeated id, or any task that breaks a rule of R08.
 func guardBenchTaskList(tasks []models.BenchTask, filter string, source string) error {
 	if len(tasks) == 0 {
-		return apperrors.NewErrNoBenchTasks(filter, source)
+		return bencherrors.NewErrNoBenchTasks(filter, source)
 	}
 	if err := guardUniqueTaskIDs(tasks); err != nil {
 		return err
@@ -141,7 +142,7 @@ func guardUniqueTaskIDs(tasks []models.BenchTask) error {
 	seenTaskIDs := map[string]bool{}
 	for _, task := range tasks {
 		if seenTaskIDs[task.ID] {
-			return apperrors.NewErrInvalidBenchTask(task.ID, benchTaskReasonDuplicateID, nil)
+			return bencherrors.NewErrInvalidBenchTask(task.ID, benchTaskReasonDuplicateID, nil)
 		}
 		seenTaskIDs[task.ID] = true
 	}
@@ -151,23 +152,23 @@ func guardUniqueTaskIDs(tasks []models.BenchTask) error {
 // guardBenchTask checks one task's id, request, enums and persona (R08).
 func guardBenchTask(task models.BenchTask) error {
 	if !benchRunnerTaskIDPattern.MatchString(task.ID) {
-		return apperrors.NewErrInvalidBenchTask(task.ID, benchTaskReasonBadID, nil)
+		return bencherrors.NewErrInvalidBenchTask(task.ID, benchTaskReasonBadID, nil)
 	}
 	if strings.TrimSpace(task.Request) == "" {
-		return apperrors.NewErrInvalidBenchTask(task.ID, benchTaskReasonBlankRequest, nil)
+		return bencherrors.NewErrInvalidBenchTask(task.ID, benchTaskReasonBlankRequest, nil)
 	}
 	if !benchRunnerListHolds(benchRunnerCategories, task.Category) {
 		reason := fmt.Sprintf(benchTaskReasonBadCategory, task.Category, strings.Join(benchRunnerCategories, ", "))
-		return apperrors.NewErrInvalidBenchTask(task.ID, reason, nil)
+		return bencherrors.NewErrInvalidBenchTask(task.ID, reason, nil)
 	}
 	if !benchRunnerListHolds(benchRunnerDifficulties, task.Difficulty) {
-		return apperrors.NewErrInvalidBenchTask(task.ID, fmt.Sprintf(benchTaskReasonBadDifficulty, task.Difficulty), nil)
+		return bencherrors.NewErrInvalidBenchTask(task.ID, fmt.Sprintf(benchTaskReasonBadDifficulty, task.Difficulty), nil)
 	}
 	if !benchRunnerListHolds(benchRunnerFeasibilities, task.Feasibility) {
-		return apperrors.NewErrInvalidBenchTask(task.ID, fmt.Sprintf(benchTaskReasonBadFeasibility, task.Feasibility), nil)
+		return bencherrors.NewErrInvalidBenchTask(task.ID, fmt.Sprintf(benchTaskReasonBadFeasibility, task.Feasibility), nil)
 	}
 	if err := adapters.CheckPersona(task.Persona); err != nil {
-		return apperrors.NewErrInvalidBenchTask(task.ID, err.Error(), err)
+		return bencherrors.NewErrInvalidBenchTask(task.ID, err.Error(), err)
 	}
 	return nil
 }
@@ -185,10 +186,10 @@ func benchRunnerListHolds(allowedValues []string, value string) bool {
 // guardForgeBinaryRunnable makes sure the absolute forge binary can be found before anything is written (R03).
 func (service *benchRunnerService) guardForgeBinaryRunnable(absoluteBinaryPath string) error {
 	if absoluteBinaryPath == "" {
-		return apperrors.NewErrForgeBinaryUnavailable(absoluteBinaryPath, errBenchBinaryPathBlank)
+		return bencherrors.NewErrForgeBinaryUnavailable(absoluteBinaryPath, errBenchBinaryPathBlank)
 	}
 	if _, err := service.processRunner.LookPath(absoluteBinaryPath); err != nil {
-		return apperrors.NewErrForgeBinaryUnavailable(absoluteBinaryPath, err)
+		return bencherrors.NewErrForgeBinaryUnavailable(absoluteBinaryPath, err)
 	}
 	return nil
 }
@@ -197,10 +198,10 @@ func (service *benchRunnerService) guardForgeBinaryRunnable(absoluteBinaryPath s
 func (service *benchRunnerService) guardBenchRunIsNew(outputDirectory string, runID string) error {
 	exists, err := service.benchRunRepository.BenchRunExists(outputDirectory, runID)
 	if err != nil {
-		return apperrors.NewErrPreparingBenchRun(err)
+		return bencherrors.NewErrPreparingBenchRun(err)
 	}
 	if exists {
-		return apperrors.NewErrBenchRunExists(runID)
+		return bencherrors.NewErrBenchRunExists(runID)
 	}
 	return nil
 }

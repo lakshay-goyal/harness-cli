@@ -14,7 +14,8 @@ import (
 	"unicode/utf8"
 
 	"harness_cli/internal/adapters"
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
+	"harness_cli/internal/apperrors/verifyerrors"
 	"harness_cli/internal/assets"
 	"harness_cli/internal/models"
 	"harness_cli/internal/repositories"
@@ -222,7 +223,7 @@ func TestEvaluateAgentNodeRejectsBadInputWithTypedErrors(t *testing.T) {
 		{name: "slash", nodeID: "a/b", expectedExit: 2, expectedCode: "invalid_input", extraCheck: func(t *testing.T, err error) {
 			t.Helper()
 
-			var invalidInput *apperrors.ErrInvalidInput
+			var invalidInput *sharederrors.ErrInvalidInput
 			if !errors.As(err, &invalidInput) || invalidInput.Field != "node_id" {
 				t.Errorf("expected ErrInvalidInput on node_id, got %v", err)
 			}
@@ -230,7 +231,7 @@ func TestEvaluateAgentNodeRejectsBadInputWithTypedErrors(t *testing.T) {
 		{name: "unknown node", nodeID: "ghost", expectedExit: 3, expectedCode: "trajectory_node_not_found", extraCheck: func(t *testing.T, err error) {
 			t.Helper()
 
-			var notFound *apperrors.ErrTrajectoryNodeNotFound
+			var notFound *verifyerrors.ErrTrajectoryNodeNotFound
 			if !errors.As(err, &notFound) || notFound.NodeID != "ghost" {
 				t.Errorf("expected ErrTrajectoryNodeNotFound for ghost, got %v", err)
 			}
@@ -238,7 +239,7 @@ func TestEvaluateAgentNodeRejectsBadInputWithTypedErrors(t *testing.T) {
 		{name: "llm node", nodeID: "draft", expectedExit: 2, expectedCode: "trajectory_node_kind_unsupported", extraCheck: func(t *testing.T, err error) {
 			t.Helper()
 
-			var unsupported *apperrors.ErrTrajectoryNodeKindUnsupported
+			var unsupported *verifyerrors.ErrTrajectoryNodeKindUnsupported
 			if !errors.As(err, &unsupported) || unsupported.Kind != models.NodeKindLLM {
 				t.Errorf("expected ErrTrajectoryNodeKindUnsupported with kind llm, got %v", err)
 			}
@@ -247,7 +248,7 @@ func TestEvaluateAgentNodeRejectsBadInputWithTypedErrors(t *testing.T) {
 		{name: "intent.yaml missing", nodeID: "researcher", fileStore: storage.NewMemoryFileStore(), expectedExit: 3, expectedCode: "trajectory_input_missing", extraCheck: func(t *testing.T, err error) {
 			t.Helper()
 
-			var missing *apperrors.ErrTrajectoryInputMissing
+			var missing *verifyerrors.ErrTrajectoryInputMissing
 			if !errors.As(err, &missing) || missing.File != "intent.yaml" {
 				t.Errorf("expected ErrTrajectoryInputMissing for intent.yaml, got %v", err)
 			}
@@ -282,8 +283,8 @@ func TestEvaluateAgentNodeRejectsBadInputWithTypedErrors(t *testing.T) {
 			if err == nil {
 				t.Fatalf("expected an error")
 			}
-			if apperrors.ExitCodeFor(err) != testCase.expectedExit {
-				t.Errorf("expected exit code %d, got %d (%v)", testCase.expectedExit, apperrors.ExitCodeFor(err), err)
+			if sharederrors.ExitCodeFor(err) != testCase.expectedExit {
+				t.Errorf("expected exit code %d, got %d (%v)", testCase.expectedExit, sharederrors.ExitCodeFor(err), err)
 			}
 			if testCase.expectedCode != "" && trajectoryErrorCodeOf(err) != testCase.expectedCode {
 				t.Errorf("expected error code %q, got %q", testCase.expectedCode, trajectoryErrorCodeOf(err))
@@ -325,16 +326,16 @@ func TestEvaluateAgentNodeTreatsCorruptIntentAsLoadFailure(t *testing.T) {
 
 	_, err := harness.service.EvaluateAgentNode(context.Background(), "researcher")
 
-	var loadError *apperrors.ErrLoadingTrajectoryInputs
+	var loadError *verifyerrors.ErrLoadingTrajectoryInputs
 	if !errors.As(err, &loadError) {
 		t.Fatalf("expected ErrLoadingTrajectoryInputs, got %v", err)
 	}
-	var missing *apperrors.ErrTrajectoryInputMissing
+	var missing *verifyerrors.ErrTrajectoryInputMissing
 	if errors.As(err, &missing) {
 		t.Errorf("a parse error must not look like a missing file")
 	}
-	if apperrors.ExitCodeFor(err) != 1 {
-		t.Errorf("expected exit code 1, got %d", apperrors.ExitCodeFor(err))
+	if sharederrors.ExitCodeFor(err) != 1 {
+		t.Errorf("expected exit code 1, got %d", sharederrors.ExitCodeFor(err))
 	}
 }
 
@@ -349,7 +350,7 @@ func TestEvaluateAgentNodeIdRegexIsAnchoredAndLongIdsAreNotFound(t *testing.T) {
 
 			_, err := harness.service.EvaluateAgentNode(context.Background(), invalidIdentifier)
 
-			var invalidInput *apperrors.ErrInvalidInput
+			var invalidInput *sharederrors.ErrInvalidInput
 			if !errors.As(err, &invalidInput) || invalidInput.Field != "node_id" {
 				t.Errorf("expected ErrInvalidInput on node_id, got %v", err)
 			}
@@ -364,12 +365,12 @@ func TestEvaluateAgentNodeIdRegexIsAnchoredAndLongIdsAreNotFound(t *testing.T) {
 
 		_, err := harness.service.EvaluateAgentNode(context.Background(), strings.Repeat("a", 1000))
 
-		var notFound *apperrors.ErrTrajectoryNodeNotFound
+		var notFound *verifyerrors.ErrTrajectoryNodeNotFound
 		if !errors.As(err, &notFound) {
 			t.Fatalf("expected ErrTrajectoryNodeNotFound, got %v", err)
 		}
-		if apperrors.ExitCodeFor(err) != 3 {
-			t.Errorf("expected exit code 3, got %d", apperrors.ExitCodeFor(err))
+		if sharederrors.ExitCodeFor(err) != 3 {
+			t.Errorf("expected exit code 3, got %d", sharederrors.ExitCodeFor(err))
 		}
 	})
 }
@@ -616,7 +617,7 @@ func TestEvaluateAgentNodeDoesNotJudgeFailedOrZeroCallTrajectories(t *testing.T)
 // T12 (R13, E17): an invalid verdict or a judge error is retried once, then the attribution is infra.
 func TestEvaluateAgentNodeRetriesInvalidVerdictsOnceThenMarksInfra(t *testing.T) {
 	spec, _ := trajectoryTestSpecWithAgentNode()
-	timedOut := apperrors.NewErrJudgeTimedOut("codex", time.Second)
+	timedOut := verifyerrors.NewErrJudgeTimedOut("codex", time.Second)
 	goodVerdict := `{"steps":[{"index":1,"subgoal_id":"SG1","reason":"r"},{"index":3,"subgoal_id":"SG1","reason":"r"},{"index":5,"subgoal_id":"SG1","reason":"r"},{"index":7,"subgoal_id":"SG1","reason":"r"}]}`
 	unlistedSubgoalVerdict := strings.Replace(goodVerdict, `"index":3,"subgoal_id":"SG1"`, `"index":3,"subgoal_id":"SG9"`, 1)
 	missingIndexVerdict := strings.Replace(goodVerdict, `{"index":7,"subgoal_id":"SG1","reason":"r"}`, `{"index":5,"subgoal_id":"none","reason":"r"}`, 1)
@@ -809,7 +810,7 @@ func TestEvaluateAgentNodeComputesRatesAndWaste(t *testing.T) {
 // T30 (R14, R15, E39): a trajectory whose attribution is infra is left out of useful_steps; the others count.
 func TestEvaluateAgentNodeCountsUsefulStepsOnlyOverJudgedCalls(t *testing.T) {
 	spec, _ := trajectoryTestSpecWithAgentNode()
-	timedOut := apperrors.NewErrJudgeTimedOut("codex", time.Second)
+	timedOut := verifyerrors.NewErrJudgeTimedOut("codex", time.Second)
 	handler := func(callNumber int, request adapters.JudgeRequest) (adapters.JudgeResult, error) {
 		if callNumber <= 2 {
 			return adapters.JudgeResult{}, timedOut
@@ -942,12 +943,12 @@ func TestEvaluateAgentNodeStopsWhenTheContextIsCancelled(t *testing.T) {
 
 	_, err := harness.service.EvaluateAgentNode(cancellableContext, "researcher")
 
-	var cancelled *apperrors.ErrTrajectoryEvalCancelled
+	var cancelled *verifyerrors.ErrTrajectoryEvalCancelled
 	if !errors.As(err, &cancelled) {
 		t.Fatalf("expected ErrTrajectoryEvalCancelled, got %v", err)
 	}
-	if apperrors.ExitCodeFor(err) != 10 {
-		t.Errorf("expected exit code 10, got %d", apperrors.ExitCodeFor(err))
+	if sharederrors.ExitCodeFor(err) != 10 {
+		t.Errorf("expected exit code 10, got %d", sharederrors.ExitCodeFor(err))
 	}
 	if len(harness.judge.requests) != 1 {
 		t.Errorf("the judge must not be called again after the cancel, got %d calls", len(harness.judge.requests))
@@ -965,7 +966,7 @@ func TestEvaluateAgentNodeCancelBeforeJudgingAndJudgeCancelAreNotRetried(t *test
 
 		_, err := harness.service.EvaluateAgentNode(cancelledContext, "researcher")
 
-		var cancelled *apperrors.ErrTrajectoryEvalCancelled
+		var cancelled *verifyerrors.ErrTrajectoryEvalCancelled
 		if !errors.As(err, &cancelled) {
 			t.Fatalf("expected ErrTrajectoryEvalCancelled, got %v", err)
 		}
@@ -982,7 +983,7 @@ func TestEvaluateAgentNodeCancelBeforeJudgingAndJudgeCancelAreNotRetried(t *test
 
 		_, err := harness.service.EvaluateAgentNode(context.Background(), "researcher")
 
-		var cancelled *apperrors.ErrTrajectoryEvalCancelled
+		var cancelled *verifyerrors.ErrTrajectoryEvalCancelled
 		if !errors.As(err, &cancelled) {
 			t.Fatalf("expected ErrTrajectoryEvalCancelled, got %v", err)
 		}
@@ -1000,12 +1001,12 @@ func TestEvaluateAgentNodeSourceCancelIsCancelledNotInfra(t *testing.T) {
 
 	_, err := harness.service.EvaluateAgentNode(context.Background(), "researcher")
 
-	var cancelled *apperrors.ErrTrajectoryEvalCancelled
+	var cancelled *verifyerrors.ErrTrajectoryEvalCancelled
 	if !errors.As(err, &cancelled) {
 		t.Fatalf("expected ErrTrajectoryEvalCancelled, got %v", err)
 	}
-	if apperrors.ExitCodeFor(err) != 10 {
-		t.Errorf("expected exit code 10, got %d", apperrors.ExitCodeFor(err))
+	if sharederrors.ExitCodeFor(err) != 10 {
+		t.Errorf("expected exit code 10, got %d", sharederrors.ExitCodeFor(err))
 	}
 }
 
@@ -1090,7 +1091,7 @@ func TestEvaluateAgentNodeReportsACancelWhenNoRunNeedsJudging(t *testing.T) {
 
 	_, err := harness.service.EvaluateAgentNode(cancelledContext, "researcher")
 
-	var cancelled *apperrors.ErrTrajectoryEvalCancelled
+	var cancelled *verifyerrors.ErrTrajectoryEvalCancelled
 	if !errors.As(err, &cancelled) {
 		t.Fatalf("expected ErrTrajectoryEvalCancelled, got %v", err)
 	}

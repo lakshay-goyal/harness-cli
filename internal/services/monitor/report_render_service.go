@@ -12,7 +12,7 @@ import (
 	"strings"
 	"unicode"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/monitorerrors"
 	"harness_cli/internal/assets"
 	"harness_cli/internal/models"
 	"harness_cli/internal/repositories"
@@ -133,7 +133,7 @@ func (service *reportRenderService) RenderReportFile(options ReportRenderOptions
 	outputPath, fileStore := service.pickOutputPlace(options, report)
 	if err := fileStore.WriteFile(outputPath, page); err != nil {
 		service.logger.Error("saving the report page failed", "path", outputPath, "error", err)
-		return RenderedReportFile{}, apperrors.NewErrSavingReportPage(outputPath, err)
+		return RenderedReportFile{}, monitorerrors.NewErrSavingReportPage(outputPath, err)
 	}
 	// 6. Log one line and say where the page is.
 	verdict := service.viewBuilder.cleanText(report.Verdict)
@@ -161,12 +161,12 @@ func (service *reportRenderService) renderPage(report *models.VerifyReport, diag
 	pageTemplate, err := template.New("report").Parse(assets.ReportPageTemplate)
 	if err != nil {
 		service.logger.Error("parsing the report template failed", "error", err)
-		return nil, apperrors.NewErrRenderingReport(err)
+		return nil, monitorerrors.NewErrRenderingReport(err)
 	}
 	var page bytes.Buffer
 	if err := pageTemplate.Execute(&page, view); err != nil {
 		service.logger.Error("running the report template failed", "error", err)
-		return nil, apperrors.NewErrRenderingReport(err)
+		return nil, monitorerrors.NewErrRenderingReport(err)
 	}
 	return page.Bytes(), nil
 }
@@ -193,13 +193,13 @@ func (service *reportRenderService) checkLoadedReport(report *models.VerifyRepor
 	service.logger.Error("loading the report failed", "path", reportPath, "error", loadError)
 
 	if errors.Is(loadError, fs.ErrNotExist) {
-		return nil, apperrors.NewErrReportNotFound(reportPath)
+		return nil, monitorerrors.NewErrReportNotFound(reportPath)
 	}
-	var unsupportedVersion *apperrors.ErrUnsupportedReportVersion
+	var unsupportedVersion *monitorerrors.ErrUnsupportedReportVersion
 	if errors.As(loadError, &unsupportedVersion) {
 		return nil, loadError
 	}
-	return nil, apperrors.NewErrLoadingReport(reportPath, loadError)
+	return nil, monitorerrors.NewErrLoadingReport(reportPath, loadError)
 }
 
 // pickOutputPlace returns the page path and the store it is written to.

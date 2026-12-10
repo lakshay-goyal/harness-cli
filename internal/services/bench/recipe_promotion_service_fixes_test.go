@@ -8,7 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/bencherrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/repositories"
 	"harness_cli/internal/storage"
@@ -35,8 +36,8 @@ func TestPromotionWrapsAProposalFolderThatCannotBeRead(t *testing.T) {
 	_, reviewError := recipePromotionReview(harness, &recipePromotionScriptedPrompter{})
 
 	for _, err := range []error{detectError, reviewError} {
-		var loadingError *apperrors.ErrLoadingRecipeProposals
-		if !errors.As(err, &loadingError) || !errors.Is(err, testutil.ErrDiskFull) || apperrors.ExitCodeFor(err) != apperrors.ExitCodeInternalError {
+		var loadingError *bencherrors.ErrLoadingRecipeProposals
+		if !errors.As(err, &loadingError) || !errors.Is(err, testutil.ErrDiskFull) || sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeInternalError {
 			t.Errorf("expected ErrLoadingRecipeProposals with the cause and exit 1, got %v", err)
 		}
 	}
@@ -135,8 +136,8 @@ func TestDetectProposalsReturnsNotProjectForAPlainFile(t *testing.T) {
 
 	_, err := service.DetectProposals(context.Background(), recipePromotionRequest(plainFile))
 
-	var notProject *apperrors.ErrPromotionSourceNotProject
-	if !errors.As(err, &notProject) || apperrors.ExitCodeFor(err) != apperrors.ExitCodeNotFound {
+	var notProject *bencherrors.ErrPromotionSourceNotProject
+	if !errors.As(err, &notProject) || sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeNotFound {
 		t.Errorf("expected ErrPromotionSourceNotProject (exit 3), got %v", err)
 	}
 }

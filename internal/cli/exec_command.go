@@ -3,7 +3,7 @@ package cli
 import (
 	"github.com/spf13/cobra"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/requests"
 	"harness_cli/internal/services/execution"
 	"harness_cli/internal/services/shared"
@@ -68,10 +68,10 @@ func requireOneExecGoal(command *cobra.Command, arguments []string) error {
 	if len(arguments) == 1 {
 		return nil
 	}
-	return apperrors.NewErrInvalidInput(execGoalField, "forge "+command.Name()+" takes exactly one goal")
+	return sharederrors.NewErrInvalidInput(execGoalField, "forge "+command.Name()+" takes exactly one goal")
 }
 
 // execFlagError turns a flag Cobra cannot parse into ErrInvalidInput (exit 2).
 func execFlagError(command *cobra.Command, err error) error {
-	return apperrors.NewErrInvalidInput(execFlagErrorField, err.Error())
+	return sharederrors.NewErrInvalidInput(execFlagErrorField, err.Error())
 }

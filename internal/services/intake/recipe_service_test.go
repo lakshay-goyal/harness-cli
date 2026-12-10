@@ -11,7 +11,8 @@ import (
 	"testing"
 	"testing/fstest"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/intakeerrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/assets"
 	"harness_cli/internal/models"
 	"harness_cli/internal/repositories"
@@ -235,7 +236,7 @@ func TestGetRecipeRejectsRecipesThatBreakContentRules(t *testing.T) {
 
 			_, err := recipeService.GetRecipe("social/demo")
 
-			var invalidError *apperrors.ErrRecipeInvalid
+			var invalidError *intakeerrors.ErrRecipeInvalid
 			if !errors.As(err, &invalidError) {
 				t.Fatalf("expected ErrRecipeInvalid, got %v", err)
 			}
@@ -245,8 +246,8 @@ func TestGetRecipeRejectsRecipesThatBreakContentRules(t *testing.T) {
 			if testCase.name == "slot id repeated" && !strings.Contains(invalidError.Reason, `"first_slot" is repeated`) {
 				t.Errorf("expected a repeated-id reason, got %q", invalidError.Reason)
 			}
-			if apperrors.ExitCodeFor(err) != apperrors.ExitCodeInternalError {
-				t.Errorf("expected exit code 1, got %d", apperrors.ExitCodeFor(err))
+			if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeInternalError {
+				t.Errorf("expected exit code 1, got %d", sharederrors.ExitCodeFor(err))
 			}
 		})
 	}
@@ -286,7 +287,7 @@ func TestGetRecipeRejectsRecipeWhoseIDBreaksTheShapeRule(t *testing.T) {
 
 	_, err := recipeService.ListRecipes()
 
-	var invalidError *apperrors.ErrRecipeInvalid
+	var invalidError *intakeerrors.ErrRecipeInvalid
 	if !errors.As(err, &invalidError) {
 		t.Fatalf("expected ErrRecipeInvalid, got %v", err)
 	}
@@ -306,7 +307,7 @@ func TestListRecipesDoesNotRunTheFullContentCheck(t *testing.T) {
 	if listError != nil || len(summaries) != 1 {
 		t.Errorf("list should work, got %v and %v", summaries, listError)
 	}
-	var invalidError *apperrors.ErrRecipeInvalid
+	var invalidError *intakeerrors.ErrRecipeInvalid
 	if !errors.As(getError, &invalidError) {
 		t.Errorf("GetRecipe should fail the full check, got %v", getError)
 	}
@@ -321,7 +322,7 @@ func TestListRecipesReportsMissingLibraryAndAcceptsEmptyLibrary(t *testing.T) {
 	emptyList, emptyError := emptyService.ListRecipes()
 	matched, matchError := emptyService.MatchRecipe("send emails")
 
-	var loadingError *apperrors.ErrLoadingRecipes
+	var loadingError *intakeerrors.ErrLoadingRecipes
 	if !errors.As(missingError, &loadingError) {
 		t.Errorf("expected ErrLoadingRecipes, got %v", missingError)
 	}
@@ -342,18 +343,18 @@ func TestListRecipesFailsWholeWhenTwoRecipesShareAnID(t *testing.T) {
 	_, duplicateError := NewRecipeService(duplicateFake, repositories.NewLockRepository(storage.NewMemoryFileStore()), testutil.DiscardLogger()).ListRecipes()
 	_, loadError := NewRecipeService(failingFake, repositories.NewLockRepository(storage.NewMemoryFileStore()), testutil.DiscardLogger()).ListRecipes()
 
-	var invalidError *apperrors.ErrRecipeInvalid
+	var invalidError *intakeerrors.ErrRecipeInvalid
 	if !errors.As(duplicateError, &invalidError) || invalidError.Field != "id" || !strings.Contains(invalidError.Reason, "is used by two recipes") {
 		t.Errorf("expected ErrRecipeInvalid for id, got %v", duplicateError)
 	}
-	var loadingError *apperrors.ErrLoadingRecipes
+	var loadingError *intakeerrors.ErrLoadingRecipes
 	if !errors.As(loadError, &loadingError) {
 		t.Fatalf("expected ErrLoadingRecipes, got %v", loadError)
 	}
 	if !errors.Is(loadError, testutil.ErrDiskFull) {
 		t.Errorf("the cause should be kept")
 	}
-	if apperrors.ExitCodeFor(loadError) != apperrors.ExitCodeInternalError {
+	if sharederrors.ExitCodeFor(loadError) != sharederrors.ExitCodeInternalError {
 		t.Errorf("expected exit code 1")
 	}
 }
@@ -386,7 +387,7 @@ func TestGetRecipeChecksIDShapeThenExistence(t *testing.T) {
 
 		_, err := recipeService.GetRecipe(badID)
 
-		var invalidError *apperrors.ErrInvalidInput
+		var invalidError *sharederrors.ErrInvalidInput
 		if !errors.As(err, &invalidError) || invalidError.Field != "recipe id" {
 			t.Errorf("id %q: expected ErrInvalidInput for recipe id, got %v", badID, err)
 		}
@@ -397,8 +398,8 @@ func TestGetRecipeChecksIDShapeThenExistence(t *testing.T) {
 
 	_, notFoundError := recipeServiceOnEmbedded(storage.NewMemoryFileStore(), testutil.DiscardLogger()).GetRecipe("social/unknown")
 
-	var notFound *apperrors.ErrRecipeNotFound
-	if !errors.As(notFoundError, &notFound) || apperrors.ExitCodeFor(notFoundError) != apperrors.ExitCodeNotFound {
+	var notFound *intakeerrors.ErrRecipeNotFound
+	if !errors.As(notFoundError, &notFound) || sharederrors.ExitCodeFor(notFoundError) != sharederrors.ExitCodeNotFound {
 		t.Errorf("expected ErrRecipeNotFound exit 3, got %v", notFoundError)
 	}
 }
@@ -465,7 +466,7 @@ func TestMatchRecipeWithBlankGoalReturnsInvalidInput(t *testing.T) {
 	for _, goal := range []string{"", "   ", "\n\t"} {
 		_, err := recipeService.MatchRecipe(goal)
 
-		var invalidError *apperrors.ErrInvalidInput
+		var invalidError *sharederrors.ErrInvalidInput
 		if !errors.As(err, &invalidError) || invalidError.Field != "goal" {
 			t.Errorf("goal %q: expected ErrInvalidInput for goal, got %v", goal, err)
 		}
@@ -589,8 +590,8 @@ func TestPinRecipeAtOtherPinnedVersionReturnsLockConflict(t *testing.T) {
 
 			err := recipeServiceOnEmbedded(fileStore, testutil.DiscardLogger()).PinRecipe("social/x-posting", "v1.0.0")
 
-			var conflictError *apperrors.ErrRecipeLockConflict
-			if !errors.As(err, &conflictError) || apperrors.ExitCodeFor(err) != apperrors.ExitCodeConflict {
+			var conflictError *intakeerrors.ErrRecipeLockConflict
+			if !errors.As(err, &conflictError) || sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeConflict {
 				t.Errorf("expected ErrRecipeLockConflict exit 4, got %v", err)
 			}
 			if name == "other version" && err.Error() != `forge.lock already pins "social/x-posting" at v0.9.0; refusing to change it to v1.0.0` {
@@ -609,7 +610,7 @@ func TestPinRecipeRejectsBadAndUnknownVersions(t *testing.T) {
 	for _, badVersion := range []string{"1.0", "v1", "", "V1.0.0", "v1.0.0-rc1", "v1.0.0+build", " v1.0.0", "v1.0.0\n"} {
 		err := recipeService.PinRecipe("social/x-posting", badVersion)
 
-		var invalidError *apperrors.ErrInvalidInput
+		var invalidError *sharederrors.ErrInvalidInput
 		if !errors.As(err, &invalidError) || invalidError.Field != "recipe version" {
 			t.Errorf("version %q: expected ErrInvalidInput for recipe version, got %v", badVersion, err)
 		}
@@ -618,8 +619,8 @@ func TestPinRecipeRejectsBadAndUnknownVersions(t *testing.T) {
 	for _, otherVersion := range []string{"v2.0.0", "v01.0.0"} {
 		err := recipeService.PinRecipe("social/x-posting", otherVersion)
 
-		var versionError *apperrors.ErrRecipeVersionNotFound
-		if !errors.As(err, &versionError) || apperrors.ExitCodeFor(err) != apperrors.ExitCodeNotFound {
+		var versionError *intakeerrors.ErrRecipeVersionNotFound
+		if !errors.As(err, &versionError) || sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeNotFound {
 			t.Errorf("version %s: expected ErrRecipeVersionNotFound exit 3, got %v", otherVersion, err)
 			continue
 		}
@@ -639,7 +640,7 @@ func TestPinRecipeWithUnusableLockReturnsLoadOrInvalidError(t *testing.T) {
 
 		err := recipeServiceOnEmbedded(fileStore, testutil.DiscardLogger()).PinRecipe("social/x-posting", "v1.0.0")
 
-		var invalidError *apperrors.ErrLockInvalid
+		var invalidError *intakeerrors.ErrLockInvalid
 		if !errors.As(err, &invalidError) || recipeServiceReadLock(t, fileStore) != lockText {
 			t.Errorf("%s: expected ErrLockInvalid and an unchanged file, got %v", name, err)
 		}
@@ -650,14 +651,14 @@ func TestPinRecipeWithUnusableLockReturnsLoadOrInvalidError(t *testing.T) {
 
 		err := recipeServiceOnEmbedded(fileStore, testutil.DiscardLogger()).PinRecipe("social/x-posting", "v1.0.0")
 
-		var loadingError *apperrors.ErrLoadingLock
+		var loadingError *intakeerrors.ErrLoadingLock
 		if !errors.As(err, &loadingError) || recipeServiceReadLock(t, fileStore) != lockText {
 			t.Errorf("%s: expected ErrLoadingLock and an unchanged file, got %v", name, err)
 		}
 	}
 	unreadableStore := recipeServiceReadFailingStore{MemoryFileStore: storage.NewMemoryFileStore()}
 	unreadableError := recipeServiceOnEmbedded(unreadableStore, testutil.DiscardLogger()).PinRecipe("social/x-posting", "v1.0.0")
-	var loadingError *apperrors.ErrLoadingLock
+	var loadingError *intakeerrors.ErrLoadingLock
 	if !errors.As(unreadableError, &loadingError) || !errors.Is(unreadableError, testutil.ErrDiskFull) {
 		t.Errorf("an unreadable lock should be ErrLoadingLock with its cause, got %v", unreadableError)
 	}
@@ -669,12 +670,12 @@ func TestPinRecipeReturnsSavingErrorWhenStorageFails(t *testing.T) {
 
 	err := recipeServiceOnEmbedded(testutil.FailingFileStore{}, logger).PinRecipe("social/x-posting", "v1.0.0")
 
-	var savingError *apperrors.ErrSavingLock
+	var savingError *intakeerrors.ErrSavingLock
 	if !errors.As(err, &savingError) || !errors.Is(err, testutil.ErrDiskFull) {
 		t.Fatalf("expected ErrSavingLock with its cause, got %v", err)
 	}
-	if apperrors.ExitCodeFor(err) != apperrors.ExitCodeInternalError || !strings.Contains(logBuffer.String(), "level=ERROR") {
-		t.Errorf("expected exit 1 and an error log, got %d and %q", apperrors.ExitCodeFor(err), logBuffer.String())
+	if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeInternalError || !strings.Contains(logBuffer.String(), "level=ERROR") {
+		t.Errorf("expected exit 1 and an error log, got %d and %q", sharederrors.ExitCodeFor(err), logBuffer.String())
 	}
 
 	oldText := "schema_version: 1\nrecipes: []\n"
@@ -692,7 +693,7 @@ func TestPinRecipeForUnknownRecipeReturnsNotFound(t *testing.T) {
 
 	err := recipeServiceOnEmbedded(fileStore, testutil.DiscardLogger()).PinRecipe("social/unknown", "v1.0.0")
 
-	var notFound *apperrors.ErrRecipeNotFound
+	var notFound *intakeerrors.ErrRecipeNotFound
 	if !errors.As(err, &notFound) {
 		t.Errorf("expected ErrRecipeNotFound, got %v", err)
 	}
@@ -708,7 +709,7 @@ func TestPinRecipeForUnknownRecipeReturnsNotFound(t *testing.T) {
 	}
 
 	badIDError := recipeServiceOnEmbedded(fileStore, testutil.DiscardLogger()).PinRecipe("../etc", "v1.0.0")
-	var invalidError *apperrors.ErrInvalidInput
+	var invalidError *sharederrors.ErrInvalidInput
 	if !errors.As(badIDError, &invalidError) || invalidError.Field != "recipe id" {
 		t.Errorf("expected ErrInvalidInput for recipe id, got %v", badIDError)
 	}
@@ -763,15 +764,15 @@ func TestRecipeServiceTurnsBrokenFrontMatterIntoRecipeInvalid(t *testing.T) {
 			_, getError := recipeService.GetRecipe("social/demo")
 
 			for _, err := range []error{listError, getError} {
-				var invalidError *apperrors.ErrRecipeInvalid
+				var invalidError *intakeerrors.ErrRecipeInvalid
 				if !errors.As(err, &invalidError) {
 					t.Fatalf("expected ErrRecipeInvalid, got %v", err)
 				}
 				if invalidError.Field != "front matter" || !strings.Contains(invalidError.Path, "social/demo") || invalidError.Reason == "" {
 					t.Errorf("unexpected error fields: %+v", invalidError)
 				}
-				if apperrors.ExitCodeFor(err) != apperrors.ExitCodeInternalError {
-					t.Errorf("expected exit code 1, got %d", apperrors.ExitCodeFor(err))
+				if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeInternalError {
+					t.Errorf("expected exit code 1, got %d", sharederrors.ExitCodeFor(err))
 				}
 			}
 		})
@@ -785,7 +786,7 @@ func TestRecipeServiceReportsLibraryAndLockExistenceFailures(t *testing.T) {
 
 	matched, matchError := NewRecipeService(failingFake, lockRepository, testutil.DiscardLogger()).MatchRecipe("send emails")
 
-	var loadingRecipesError *apperrors.ErrLoadingRecipes
+	var loadingRecipesError *intakeerrors.ErrLoadingRecipes
 	if matched != nil || !errors.As(matchError, &loadingRecipesError) {
 		t.Errorf("expected ErrLoadingRecipes, got %v and %v", matched, matchError)
 	}
@@ -793,7 +794,7 @@ func TestRecipeServiceReportsLibraryAndLockExistenceFailures(t *testing.T) {
 	existsStore := recipeServiceExistsFailingStore{MemoryFileStore: storage.NewMemoryFileStore()}
 	pinError := recipeServiceOnEmbedded(existsStore, testutil.DiscardLogger()).PinRecipe("social/x-posting", "v1.0.0")
 
-	var loadingLockError *apperrors.ErrLoadingLock
+	var loadingLockError *intakeerrors.ErrLoadingLock
 	if !errors.As(pinError, &loadingLockError) || !errors.Is(pinError, testutil.ErrDiskFull) {
 		t.Errorf("expected ErrLoadingLock with its cause, got %v", pinError)
 	}
@@ -1133,7 +1134,7 @@ func TestMatchRecipeKeepsEarlierResultsWithTenRecipes(t *testing.T) {
 	}
 
 	_, blankError := recipeService.MatchRecipe("  ")
-	var invalidError *apperrors.ErrInvalidInput
+	var invalidError *sharederrors.ErrInvalidInput
 	if !errors.As(blankError, &invalidError) || invalidError.Field != "goal" {
 		t.Errorf("a blank goal must stay ErrInvalidInput for goal, got %v", blankError)
 	}
@@ -1233,12 +1234,12 @@ func TestPinRecipeRefusesAnotherVersionOfANewRecipe(t *testing.T) {
 	recipeService := recipeServiceOnEmbedded(storage.NewMemoryFileStore(), testutil.DiscardLogger())
 
 	otherVersionError := recipeService.PinRecipe("sales/lead-enrichment", "v1.0.1")
-	var versionNotFoundError *apperrors.ErrRecipeVersionNotFound
+	var versionNotFoundError *intakeerrors.ErrRecipeVersionNotFound
 	if !errors.As(otherVersionError, &versionNotFoundError) || versionNotFoundError.AvailableVersion != "v1.0.0" {
 		t.Errorf("version v1.0.1 must give ErrRecipeVersionNotFound naming v1.0.0, got %v", otherVersionError)
 	}
 	badShapeError := recipeService.PinRecipe("sales/lead-enrichment", "1.0.0")
-	var invalidVersionError *apperrors.ErrInvalidInput
+	var invalidVersionError *sharederrors.ErrInvalidInput
 	if !errors.As(badShapeError, &invalidVersionError) || invalidVersionError.Field != "recipe version" {
 		t.Errorf("version 1.0.0 must give ErrInvalidInput for recipe version, got %v", badShapeError)
 	}
@@ -1255,7 +1256,7 @@ func TestPinRecipeKeepsEarlierPinsWhenALaterWriteFails(t *testing.T) {
 		lastError = recipeService.PinRecipe(recipeID, "v1.0.0")
 	}
 
-	var savingError *apperrors.ErrSavingLock
+	var savingError *intakeerrors.ErrSavingLock
 	if !errors.As(lastError, &savingError) {
 		t.Fatalf("expected ErrSavingLock on the fifth pin, got %v", lastError)
 	}

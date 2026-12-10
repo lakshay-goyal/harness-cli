@@ -7,7 +7,7 @@ import (
 	"testing"
 
 	"harness_cli/internal/adapters"
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
 )
 
 // loadJudge builds a scripted judge and stops the test when the script does not load.
@@ -45,7 +45,7 @@ func TestScriptedJudgeReplaysMatchesAndFailures(t *testing.T) {
 
 		_, err := judge.Judge(context.Background(), adapters.JudgeRequest{RunID: "run-1", RubricText: "Score style"})
 
-		var unmatchedError *apperrors.ErrScriptedCallUnmatched
+		var unmatchedError *sharederrors.ErrScriptedCallUnmatched
 		if !errors.As(err, &unmatchedError) {
 			t.Fatalf("expected ErrScriptedCallUnmatched, got %v", err)
 		}
@@ -56,8 +56,8 @@ func TestScriptedJudgeReplaysMatchesAndFailures(t *testing.T) {
 		if err.Error() != expectedMessage {
 			t.Errorf("expected message %q, got %q", expectedMessage, err.Error())
 		}
-		if apperrors.ExitCodeFor(err) != apperrors.ExitCodeDependencyUnavailable {
-			t.Errorf("expected exit code 9, got %d", apperrors.ExitCodeFor(err))
+		if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeDependencyUnavailable {
+			t.Errorf("expected exit code 9, got %d", sharederrors.ExitCodeFor(err))
 		}
 	})
 
@@ -66,7 +66,7 @@ func TestScriptedJudgeReplaysMatchesAndFailures(t *testing.T) {
 
 		_, err := judge.Judge(context.Background(), adapters.JudgeRequest{RunID: "run-1", RubricText: "Score completeness"})
 
-		var upstreamError *apperrors.ErrCoreUpstream
+		var upstreamError *sharederrors.ErrCoreUpstream
 		if !errors.As(err, &upstreamError) {
 			t.Fatalf("expected ErrCoreUpstream, got %v", err)
 		}

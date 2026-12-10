@@ -6,7 +6,7 @@ import (
 	"io/fs"
 	"log/slog"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/monitorerrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/repositories"
 )
@@ -154,10 +154,10 @@ func (service *versionedDeployService) recordFirstVersionWhenStoreIsEmpty(histor
 func (service *versionedDeployService) latestReportPath() (string, error) {
 	reportPath, err := service.reportRepository.FindLatestReportPath()
 	if errors.Is(err, fs.ErrNotExist) {
-		return "", apperrors.NewErrReportNotFound(firstVersionReportFolder)
+		return "", monitorerrors.NewErrReportNotFound(firstVersionReportFolder)
 	}
 	if err != nil {
-		return "", apperrors.NewErrLoadingReport(firstVersionReportFolder, err)
+		return "", monitorerrors.NewErrLoadingReport(firstVersionReportFolder, err)
 	}
 	return reportPath, nil
 }

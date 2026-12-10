@@ -7,7 +7,11 @@ import (
 	"strings"
 	"testing"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/bencherrors"
+	"harness_cli/internal/apperrors/deployerrors"
+	"harness_cli/internal/apperrors/designerrors"
+	"harness_cli/internal/apperrors/monitorerrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/repositories"
 	"harness_cli/internal/testutil"
@@ -30,8 +34,8 @@ func benchContributionRequireExitCode(t *testing.T, err error, expectedExitCode 
 	if err == nil {
 		t.Fatalf("expected an error with exit code %d, got nil", expectedExitCode)
 	}
-	if apperrors.ExitCodeFor(err) != expectedExitCode {
-		t.Errorf("expected exit code %d, got %d (%v)", expectedExitCode, apperrors.ExitCodeFor(err), err)
+	if sharederrors.ExitCodeFor(err) != expectedExitCode {
+		t.Errorf("expected exit code %d, got %d (%v)", expectedExitCode, sharederrors.ExitCodeFor(err), err)
 	}
 }
 
@@ -49,8 +53,8 @@ func benchContributionRequireNothingWritten(t *testing.T, harness *benchContribu
 // benchContributionRequireDraftInvalid fails the test unless err is ErrBenchContributionDraftInvalid holding the reason.
 func benchContributionRequireDraftInvalid(t *testing.T, err error, reasonPart string) {
 	t.Helper()
-	benchContributionRequireExitCode(t, err, apperrors.ExitCodeCheckFailed)
-	var invalidError *apperrors.ErrBenchContributionDraftInvalid
+	benchContributionRequireExitCode(t, err, sharederrors.ExitCodeCheckFailed)
+	var invalidError *bencherrors.ErrBenchContributionDraftInvalid
 	if !errors.As(err, &invalidError) {
 		t.Fatalf("expected ErrBenchContributionDraftInvalid, got %v", err)
 	}
@@ -69,8 +73,8 @@ func TestContributeWithoutConsentReadsAndWritesNothing(t *testing.T) {
 
 	result, err := harness.service().ContributeProductionFailure(request)
 
-	benchContributionRequireExitCode(t, err, apperrors.ExitCodeGateNotPassed)
-	var consentError *apperrors.ErrBenchContributionConsentRequired
+	benchContributionRequireExitCode(t, err, sharederrors.ExitCodeGateNotPassed)
+	var consentError *bencherrors.ErrBenchContributionConsentRequired
 	if !errors.As(err, &consentError) || consentError.RunID != benchContributionTestRunID {
 		t.Errorf("expected ErrBenchContributionConsentRequired for the run, got %v", err)
 	}
@@ -99,14 +103,14 @@ func TestContributeRejectsMissingOrUnfailedRuns(t *testing.T) {
 		expectedExit   int
 		expectedStatus string // for ErrBenchContributionRunNotFailed
 	}{
-		{"no run index (no forge init)", nil, "", apperrors.ExitCodeNotFound, ""},
-		{"only another run", []models.RunIndexEntry{otherRun}, "", apperrors.ExitCodeNotFound, ""},
-		{"corrupt line 3", nil, "", apperrors.ExitCodeInternalError, ""},
-		{"failed then succeeded", []models.RunIndexEntry{benchContributionTestRunEntry("failed"), benchContributionTestRunEntry("succeeded")}, "", apperrors.ExitCodeInvalidInput, "succeeded"},
-		{"waiting approval", []models.RunIndexEntry{benchContributionTestRunEntry("waiting_approval")}, "", apperrors.ExitCodeInvalidInput, "waiting_approval"},
-		{"refused", []models.RunIndexEntry{benchContributionTestRunEntry("refused")}, "", apperrors.ExitCodeInvalidInput, "refused"},
-		{"skipped", []models.RunIndexEntry{benchContributionTestRunEntry("skipped")}, "", apperrors.ExitCodeInvalidInput, "skipped"},
-		{"unknown status", []models.RunIndexEntry{benchContributionTestRunEntry("exploded")}, "", apperrors.ExitCodeInvalidInput, "exploded"},
+		{"no run index (no forge init)", nil, "", sharederrors.ExitCodeNotFound, ""},
+		{"only another run", []models.RunIndexEntry{otherRun}, "", sharederrors.ExitCodeNotFound, ""},
+		{"corrupt line 3", nil, "", sharederrors.ExitCodeInternalError, ""},
+		{"failed then succeeded", []models.RunIndexEntry{benchContributionTestRunEntry("failed"), benchContributionTestRunEntry("succeeded")}, "", sharederrors.ExitCodeInvalidInput, "succeeded"},
+		{"waiting approval", []models.RunIndexEntry{benchContributionTestRunEntry("waiting_approval")}, "", sharederrors.ExitCodeInvalidInput, "waiting_approval"},
+		{"refused", []models.RunIndexEntry{benchContributionTestRunEntry("refused")}, "", sharederrors.ExitCodeInvalidInput, "refused"},
+		{"skipped", []models.RunIndexEntry{benchContributionTestRunEntry("skipped")}, "", sharederrors.ExitCodeInvalidInput, "skipped"},
+		{"unknown status", []models.RunIndexEntry{benchContributionTestRunEntry("exploded")}, "", sharederrors.ExitCodeInvalidInput, "exploded"},
 	}
 
 	for _, testCase := range testCases {
@@ -127,15 +131,15 @@ func TestContributeRejectsMissingOrUnfailedRuns(t *testing.T) {
 			_, err := harness.contribute()
 
 			benchContributionRequireExitCode(t, err, testCase.expectedExit)
-			var notFound *apperrors.ErrBenchContributionRunNotFound
-			var notFailed *apperrors.ErrBenchContributionRunNotFailed
-			var corrupt *apperrors.ErrDeployFileCorrupt
+			var notFound *bencherrors.ErrBenchContributionRunNotFound
+			var notFailed *bencherrors.ErrBenchContributionRunNotFailed
+			var corrupt *deployerrors.ErrDeployFileCorrupt
 			switch {
-			case testCase.expectedExit == apperrors.ExitCodeNotFound && (!errors.As(err, &notFound) || notFound.RunID != benchContributionTestRunID):
+			case testCase.expectedExit == sharederrors.ExitCodeNotFound && (!errors.As(err, &notFound) || notFound.RunID != benchContributionTestRunID):
 				t.Errorf("expected ErrBenchContributionRunNotFound for the run, got %v", err)
 			case testCase.expectedStatus != "" && (!errors.As(err, &notFailed) || notFailed.Status != testCase.expectedStatus):
 				t.Errorf("expected ErrBenchContributionRunNotFailed naming %q, got %v", testCase.expectedStatus, err)
-			case testCase.expectedExit == apperrors.ExitCodeInternalError && !errors.As(err, &corrupt):
+			case testCase.expectedExit == sharederrors.ExitCodeInternalError && !errors.As(err, &corrupt):
 				t.Errorf("expected S51's ErrDeployFileCorrupt unchanged, got %v", err)
 			}
 			benchContributionRequireNothingWritten(t, harness)
@@ -171,10 +175,10 @@ func TestContributeRejectsMissingOrBrokenInputs(t *testing.T) {
 			t.Helper()
 
 			harness.deleteRaw(t, benchContributionTestFixturePath)
-		}, apperrors.ExitCodeNotFound, func(t *testing.T, err error) {
+		}, sharederrors.ExitCodeNotFound, func(t *testing.T, err error) {
 			t.Helper()
 
-			var missing *apperrors.ErrBenchContributionFixtureMissing
+			var missing *bencherrors.ErrBenchContributionFixtureMissing
 			if !errors.As(err, &missing) || missing.RunID != benchContributionTestRunID {
 				t.Errorf("expected ErrBenchContributionFixtureMissing, got %v", err)
 			}
@@ -183,10 +187,10 @@ func TestContributeRejectsMissingOrBrokenInputs(t *testing.T) {
 			t.Helper()
 
 			harness.writeRaw(t, benchContributionTestFixturePath, `{"schema_version":2,"run_id":"`+benchContributionTestRunID+`"}`)
-		}, apperrors.ExitCodeInternalError, func(t *testing.T, err error) {
+		}, sharederrors.ExitCodeInternalError, func(t *testing.T, err error) {
 			t.Helper()
 
-			var corrupt *apperrors.ErrRegressionFixtureCorrupt
+			var corrupt *monitorerrors.ErrRegressionFixtureCorrupt
 			if !errors.As(err, &corrupt) {
 				t.Errorf("expected S55's ErrRegressionFixtureCorrupt unchanged, got %v", err)
 			}
@@ -195,10 +199,10 @@ func TestContributeRejectsMissingOrBrokenInputs(t *testing.T) {
 			t.Helper()
 
 			harness.writeRaw(t, benchContributionTestFixturePath, `{not json`)
-		}, apperrors.ExitCodeInternalError, func(t *testing.T, err error) {
+		}, sharederrors.ExitCodeInternalError, func(t *testing.T, err error) {
 			t.Helper()
 
-			var corrupt *apperrors.ErrRegressionFixtureCorrupt
+			var corrupt *monitorerrors.ErrRegressionFixtureCorrupt
 			if !errors.As(err, &corrupt) {
 				t.Errorf("expected S55's ErrRegressionFixtureCorrupt unchanged, got %v", err)
 			}
@@ -207,10 +211,10 @@ func TestContributeRejectsMissingOrBrokenInputs(t *testing.T) {
 			t.Helper()
 
 			harness.deleteRaw(t, "intent.yaml")
-		}, apperrors.ExitCodeNotFound, func(t *testing.T, err error) {
+		}, sharederrors.ExitCodeNotFound, func(t *testing.T, err error) {
 			t.Helper()
 
-			var missing *apperrors.ErrBenchContributionInputMissing
+			var missing *bencherrors.ErrBenchContributionInputMissing
 			if !errors.As(err, &missing) || missing.Artifact != "intent.yaml" {
 				t.Errorf("expected ErrBenchContributionInputMissing for intent.yaml, got %v", err)
 			}
@@ -219,10 +223,10 @@ func TestContributeRejectsMissingOrBrokenInputs(t *testing.T) {
 			t.Helper()
 
 			harness.writeRaw(t, "intent.yaml", "schema_version: 1\ngoal: [unclosed\n")
-		}, apperrors.ExitCodeInternalError, func(t *testing.T, err error) {
+		}, sharederrors.ExitCodeInternalError, func(t *testing.T, err error) {
 			t.Helper()
 
-			var loading *apperrors.ErrLoadingBenchContributionInput
+			var loading *bencherrors.ErrLoadingBenchContributionInput
 			var decodeError *repositories.IntentDecodeError
 			if !errors.As(err, &loading) || loading.Artifact != "intent.yaml" || !errors.As(err, &decodeError) {
 				t.Errorf("expected ErrLoadingBenchContributionInput for intent.yaml wrapping the decode error, got %v", err)
@@ -232,10 +236,10 @@ func TestContributeRejectsMissingOrBrokenInputs(t *testing.T) {
 			t.Helper()
 
 			harness.store.failReadPath = "intent.yaml"
-		}, apperrors.ExitCodeInternalError, func(t *testing.T, err error) {
+		}, sharederrors.ExitCodeInternalError, func(t *testing.T, err error) {
 			t.Helper()
 
-			var loading *apperrors.ErrLoadingBenchContributionInput
+			var loading *bencherrors.ErrLoadingBenchContributionInput
 			if !errors.As(err, &loading) || loading.Artifact != "intent.yaml" || !errors.Is(err, testutil.ErrDiskFull) {
 				t.Errorf("expected ErrLoadingBenchContributionInput for intent.yaml wrapping the disk error, got %v", err)
 			}
@@ -244,10 +248,10 @@ func TestContributeRejectsMissingOrBrokenInputs(t *testing.T) {
 			t.Helper()
 
 			harness.deleteRaw(t, models.DefaultSpecPath)
-		}, apperrors.ExitCodeNotFound, func(t *testing.T, err error) {
+		}, sharederrors.ExitCodeNotFound, func(t *testing.T, err error) {
 			t.Helper()
 
-			var missing *apperrors.ErrSpecNotFound
+			var missing *designerrors.ErrSpecNotFound
 			if !errors.As(err, &missing) {
 				t.Errorf("expected S05's ErrSpecNotFound unchanged, got %v", err)
 			}
@@ -293,14 +297,14 @@ func TestContributeReportsUnreadableInputsByName(t *testing.T) {
 
 			_, err := harness.contribute()
 
-			benchContributionRequireExitCode(t, err, apperrors.ExitCodeInternalError)
+			benchContributionRequireExitCode(t, err, sharederrors.ExitCodeInternalError)
 			if testCase.expectedArtifact == "" {
-				var loadingSpec *apperrors.ErrLoadingSpec
+				var loadingSpec *designerrors.ErrLoadingSpec
 				if !errors.As(err, &loadingSpec) {
 					t.Errorf("expected S05's ErrLoadingSpec unchanged, got %v", err)
 				}
 			} else {
-				var loading *apperrors.ErrLoadingBenchContributionInput
+				var loading *bencherrors.ErrLoadingBenchContributionInput
 				if !errors.As(err, &loading) || loading.Artifact != testCase.expectedArtifact || !errors.Is(err, testutil.ErrDiskFull) {
 					t.Errorf("expected ErrLoadingBenchContributionInput for %s wrapping the disk error, got %v", testCase.expectedArtifact, err)
 				}
@@ -325,8 +329,8 @@ func TestContributeRefusesWhenTheSpecChangedSinceTheRun(t *testing.T) {
 
 	_, err := harness.contribute()
 
-	benchContributionRequireExitCode(t, err, apperrors.ExitCodeConflict)
-	var changed *apperrors.ErrBenchContributionSpecChanged
+	benchContributionRequireExitCode(t, err, sharederrors.ExitCodeConflict)
+	var changed *bencherrors.ErrBenchContributionSpecChanged
 	if !errors.As(err, &changed) || changed.FixtureSpecHash != originalHash || changed.CurrentSpecHash != editedHash {
 		t.Fatalf("expected ErrBenchContributionSpecChanged %s → %s, got %v", originalHash, editedHash, err)
 	}
@@ -355,8 +359,8 @@ func TestContributeRefusesFixtureHashesThatAreBlankOrPrefixed(t *testing.T) {
 
 			_, err := harness.contribute()
 
-			benchContributionRequireExitCode(t, err, apperrors.ExitCodeConflict)
-			var changed *apperrors.ErrBenchContributionSpecChanged
+			benchContributionRequireExitCode(t, err, sharederrors.ExitCodeConflict)
+			var changed *bencherrors.ErrBenchContributionSpecChanged
 			if !errors.As(err, &changed) {
 				t.Errorf("expected ErrBenchContributionSpecChanged, got %v", err)
 			}
@@ -379,8 +383,8 @@ func TestContributeTwiceReturnsExistsAndChangesNothing(t *testing.T) {
 
 		_, err := harness.contribute()
 
-		benchContributionRequireExitCode(t, err, apperrors.ExitCodeConflict)
-		var exists *apperrors.ErrBenchContributionExists
+		benchContributionRequireExitCode(t, err, sharederrors.ExitCodeConflict)
+		var exists *bencherrors.ErrBenchContributionExists
 		expectedFolder := harness.dependencies.BenchContributionRepository.ContributionFolder(benchContributionTestTaskID)
 		if !errors.As(err, &exists) || exists.TaskID != benchContributionTestTaskID || exists.Folder != expectedFolder {
 			t.Errorf("expected ErrBenchContributionExists for %s in %s, got %v", benchContributionTestTaskID, expectedFolder, err)
@@ -540,7 +544,7 @@ func TestContributeRemovesTheDraftWhenItDoesNotReload(t *testing.T) {
 		reasonPart string
 	}{
 		{"reload fails", &benchContributionFailingTaskRepository{
-			err: apperrors.NewErrBenchTaskFileInvalid(benchContributionTestTaskID+"/task.yaml", "is not valid YAML: boom", nil)}, "is not valid YAML: boom"},
+			err: bencherrors.NewErrBenchTaskFileInvalid(benchContributionTestTaskID+"/task.yaml", "is not valid YAML: boom", nil)}, "is not valid YAML: boom"},
 		{"reloaded draft fails the checks", &benchContributionFailingTaskRepository{task: reloadedWithoutPersona}, "persona is missing"},
 	}
 
@@ -573,8 +577,8 @@ func TestContributeRemovesPartialFilesWhenSavingFails(t *testing.T) {
 
 			_, err := harness.contribute()
 
-			benchContributionRequireExitCode(t, err, apperrors.ExitCodeInternalError)
-			var saving *apperrors.ErrSavingBenchContribution
+			benchContributionRequireExitCode(t, err, sharederrors.ExitCodeInternalError)
+			var saving *bencherrors.ErrSavingBenchContribution
 			if !errors.As(err, &saving) || saving.TaskID != benchContributionTestTaskID || !errors.Is(err, testutil.ErrDiskFull) {
 				t.Errorf("expected ErrSavingBenchContribution wrapping the disk error, got %v", err)
 			}
@@ -592,7 +596,7 @@ func TestContributeRemovesPartialFilesWhenSavingFails(t *testing.T) {
 
 		_, err := harness.contribute()
 
-		var saving *apperrors.ErrSavingBenchContribution
+		var saving *bencherrors.ErrSavingBenchContribution
 		if !errors.As(err, &saving) || !errors.Is(err, testutil.ErrDiskFull) || errors.Is(err, errBenchContributionTestDeleteError) {
 			t.Errorf("expected the write error returned, not the delete error, got %v", err)
 		}
@@ -664,8 +668,8 @@ func TestContributeReportsAnAnonymizerThatCannotBeBuilt(t *testing.T) {
 
 	_, err := harness.contribute()
 
-	benchContributionRequireExitCode(t, err, apperrors.ExitCodeInternalError)
-	var anonymizerError *apperrors.ErrBenchContributionAnonymizerFailed
+	benchContributionRequireExitCode(t, err, sharederrors.ExitCodeInternalError)
+	var anonymizerError *bencherrors.ErrBenchContributionAnonymizerFailed
 	if !errors.As(err, &anonymizerError) || errors.Unwrap(err) == nil {
 		t.Errorf("expected ErrBenchContributionAnonymizerFailed wrapping the compile error, got %v", err)
 	}
@@ -681,8 +685,8 @@ func TestContributeReportsAFailedExistsCheck(t *testing.T) {
 
 	_, err := harness.contribute()
 
-	benchContributionRequireExitCode(t, err, apperrors.ExitCodeInternalError)
-	var loading *apperrors.ErrLoadingBenchContributionInput
+	benchContributionRequireExitCode(t, err, sharederrors.ExitCodeInternalError)
+	var loading *bencherrors.ErrLoadingBenchContributionInput
 	expectedArtifact := repositories.BenchContributionFilePath(benchContributionTestTaskID, repositories.BenchContributionRecordFileName)
 	if !errors.As(err, &loading) || loading.Artifact != expectedArtifact || !errors.Is(err, testutil.ErrDiskFull) {
 		t.Errorf("expected ErrLoadingBenchContributionInput for %s wrapping the disk error, got %v", expectedArtifact, err)

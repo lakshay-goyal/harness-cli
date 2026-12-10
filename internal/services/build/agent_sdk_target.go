@@ -7,7 +7,7 @@ import (
 	"strings"
 	"text/template"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/builderrors"
 	"harness_cli/internal/assets"
 	"harness_cli/internal/models"
 	"harness_cli/internal/services/shared"
@@ -208,16 +208,16 @@ func agentOutputSchema(spec *models.WorkflowSpec, node models.SpecNode) (map[str
 	}
 	schema, exists := spec.Schemas[schemaName]
 	if !exists || schema.Type != shared.SchemaTypeObject {
-		return nil, apperrors.NewErrCompileSpecUnsupported(node.ID, "out.schema", "agent output schema \""+schemaName+"\" must exist and be an object")
+		return nil, builderrors.NewErrCompileSpecUnsupported(node.ID, "out.schema", "agent output schema \""+schemaName+"\" must exist and be an object")
 	}
 	// Go sorts map keys when it writes JSON, so the schema comes out the same every time.
 	encoded, err := json.Marshal(schemaToJSONSchema(schema))
 	if err != nil {
-		return nil, apperrors.NewErrRenderingTemplate("src/agent.ts", err)
+		return nil, builderrors.NewErrRenderingTemplate("src/agent.ts", err)
 	}
 	decoded := map[string]any{}
 	if err := json.Unmarshal(encoded, &decoded); err != nil {
-		return nil, apperrors.NewErrRenderingTemplate("src/agent.ts", err)
+		return nil, builderrors.NewErrRenderingTemplate("src/agent.ts", err)
 	}
 	return decoded, nil
 }
@@ -262,11 +262,11 @@ func (target *AgentSDKTarget) discoverTemplates() error {
 	templateFolder := assets.AgentSDKProjectTemplateDirectory
 	if _, err := fs.Stat(target.templateFiles, templateFolder); err != nil {
 		// A template set without the project folder must fail closed, not compile to zero files.
-		return apperrors.NewErrRenderingTemplate(templateFolder, err)
+		return builderrors.NewErrRenderingTemplate(templateFolder, err)
 	}
 	return fs.WalkDir(target.templateFiles, templateFolder, func(templatePath string, entry fs.DirEntry, walkError error) error {
 		if walkError != nil {
-			return apperrors.NewErrRenderingTemplate(templatePath, walkError)
+			return builderrors.NewErrRenderingTemplate(templatePath, walkError)
 		}
 		if entry.IsDir() || strings.HasSuffix(entry.Name(), runtimeTestFileSuffix) {
 			return nil
@@ -283,11 +283,11 @@ func (target *AgentSDKTarget) discoverTemplates() error {
 func (target *AgentSDKTarget) parseTemplate(templatePath string) error {
 	content, err := fs.ReadFile(target.templateFiles, templatePath)
 	if err != nil {
-		return apperrors.NewErrRenderingTemplate(templatePath, err)
+		return builderrors.NewErrRenderingTemplate(templatePath, err)
 	}
 	parsed, err := template.New(templatePath).Delims(templateLeftDelimiter, templateRightDelimiter).Option(templateMissingKeyOption).Parse(string(content))
 	if err != nil {
-		return apperrors.NewErrRenderingTemplate(templatePath, err)
+		return builderrors.NewErrRenderingTemplate(templatePath, err)
 	}
 	target.templates[templatePath] = parsed
 	return nil
@@ -313,13 +313,13 @@ func (target *AgentSDKTarget) renderOneFile(templatePath string, data AgentSDKTe
 	if !isTemplate {
 		content, err := fs.ReadFile(target.templateFiles, templatePath)
 		if err != nil {
-			return nil, apperrors.NewErrRenderingTemplate(templatePath, err)
+			return nil, builderrors.NewErrRenderingTemplate(templatePath, err)
 		}
 		return content, nil
 	}
 	var output strings.Builder
 	if err := parsed.Execute(&output, data); err != nil {
-		return nil, apperrors.NewErrRenderingTemplate(templatePath, err)
+		return nil, builderrors.NewErrRenderingTemplate(templatePath, err)
 	}
 	return []byte(output.String()), nil
 }

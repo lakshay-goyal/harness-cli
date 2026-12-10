@@ -4,7 +4,7 @@ import (
 	"errors"
 	"testing"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
 )
 
 // fixConfigSetEnvironment sets both fix budget variables for one test (empty means "not set").
@@ -18,7 +18,7 @@ func fixConfigSetEnvironment(t *testing.T, maxTries string, tokenBudget string) 
 func fixConfigExpectInvalidInput(t *testing.T, err error, expectedField string, expectedReason string) {
 	t.Helper()
 
-	var invalidInput *apperrors.ErrInvalidInput
+	var invalidInput *sharederrors.ErrInvalidInput
 	if !errors.As(err, &invalidInput) {
 		t.Fatalf("expected ErrInvalidInput for %s, got %v", expectedField, err)
 	}
@@ -28,8 +28,8 @@ func fixConfigExpectInvalidInput(t *testing.T, err error, expectedField string, 
 	if invalidInput.Reason != expectedReason {
 		t.Errorf("expected reason %q, got %q", expectedReason, invalidInput.Reason)
 	}
-	if apperrors.ExitCodeFor(err) != apperrors.ExitCodeInvalidInput {
-		t.Errorf("expected exit 2, got %d", apperrors.ExitCodeFor(err))
+	if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeInvalidInput {
+		t.Errorf("expected exit 2, got %d", sharederrors.ExitCodeFor(err))
 	}
 }
 

@@ -9,7 +9,8 @@ import (
 	"testing"
 	"testing/fstest"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/bencherrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/repositories"
 	"harness_cli/internal/testutil"
@@ -262,7 +263,7 @@ func TestReviewProposalsReturnsPrompterErrorAndKeepsEarlierDecisions(t *testing.
 	harness := newRecipePromotionHarness(t)
 	first := recipePromotionPendingProposal(harness, recipePromotionOtherRecipeID, "v1.1.0")
 	second := recipePromotionPendingProposal(harness, recipePromotionRecipeID, "v1.1.0")
-	closedError := apperrors.NewErrPromptInputClosed("promote:" + second.ID)
+	closedError := sharederrors.NewErrPromptInputClosed("promote:" + second.ID)
 	prompter := &recipePromotionScriptedPrompter{
 		answers:  map[string]string{"promote:" + first.ID: models.ProposalAnswerApprove},
 		failures: map[string]error{"promote:" + second.ID: closedError},
@@ -270,7 +271,7 @@ func TestReviewProposalsReturnsPrompterErrorAndKeepsEarlierDecisions(t *testing.
 
 	_, err := recipePromotionReview(harness, prompter)
 
-	if !errors.Is(err, closedError) || apperrors.ExitCodeFor(err) != apperrors.ExitCodeCancelled {
+	if !errors.Is(err, closedError) || sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeCancelled {
 		t.Fatalf("expected the prompter error unchanged (exit 10), got %v", err)
 	}
 	firstSaved := harness.listProposals(recipePromotionOtherRecipeID)[0]
@@ -284,7 +285,7 @@ func TestReviewProposalsReturnsPrompterErrorAndKeepsEarlierDecisions(t *testing.
 func TestReviewProposalsKeepsTheProposalPendingWhenTheReasonQuestionFails(t *testing.T) {
 	harness := newRecipePromotionHarness(t)
 	proposal := recipePromotionPendingProposal(harness, recipePromotionRecipeID, "v1.1.0")
-	closedError := apperrors.NewErrPromptInputClosed("reject_reason:" + proposal.ID)
+	closedError := sharederrors.NewErrPromptInputClosed("reject_reason:" + proposal.ID)
 	prompter := &recipePromotionScriptedPrompter{
 		answers:  map[string]string{"promote:" + proposal.ID: models.ProposalAnswerReject},
 		failures: map[string]error{"reject_reason:" + proposal.ID: closedError},
@@ -312,8 +313,8 @@ func TestReviewProposalsLeavesProposalPendingWhenRecipeSaveFails(t *testing.T) {
 	harness.service = harness.buildService(failingRecipeSave, testutil.FixedClock())
 	_, err := recipePromotionReview(harness, prompter)
 
-	var savingError *apperrors.ErrSavingRecipeProposal
-	if !errors.As(err, &savingError) || !errors.Is(err, testutil.ErrDiskFull) || !strings.Contains(savingError.Path, "RECIPE.md") || apperrors.ExitCodeFor(err) != apperrors.ExitCodeInternalError {
+	var savingError *bencherrors.ErrSavingRecipeProposal
+	if !errors.As(err, &savingError) || !errors.Is(err, testutil.ErrDiskFull) || !strings.Contains(savingError.Path, "RECIPE.md") || sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeInternalError {
 		t.Fatalf("expected ErrSavingRecipeProposal with the RECIPE.md path and the cause, got %v", err)
 	}
 	if harness.listProposals(recipePromotionRecipeID)[0].Status != models.ProposalStatusPending || harness.currentFileBytes(recipePath) != nil {
@@ -323,7 +324,7 @@ func TestReviewProposalsLeavesProposalPendingWhenRecipeSaveFails(t *testing.T) {
 	failingProposalSave := &recipePromotionFailingProposalRepository{ProposalRepository: harness.proposalRepository, failProposalSave: true}
 	harness.service = harness.buildService(failingProposalSave, testutil.FixedClock())
 	_, err = recipePromotionReview(harness, prompter)
-	if !errors.As(err, &savingError) || apperrors.ExitCodeFor(err) != apperrors.ExitCodeInternalError {
+	if !errors.As(err, &savingError) || sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeInternalError {
 		t.Fatalf("expected ErrSavingRecipeProposal, got %v", err)
 	}
 	firstRecipeBytes := harness.currentFileBytes(recipePath)
@@ -463,8 +464,8 @@ func TestPromotionStopsOnABrokenProposalFile(t *testing.T) {
 	_, reviewError := recipePromotionReview(harness, &recipePromotionScriptedPrompter{})
 
 	for _, err := range []error{detectError, reviewError} {
-		var invalidError *apperrors.ErrRecipeProposalInvalid
-		if !errors.As(err, &invalidError) || apperrors.ExitCodeFor(err) != apperrors.ExitCodeInternalError {
+		var invalidError *bencherrors.ErrRecipeProposalInvalid
+		if !errors.As(err, &invalidError) || sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeInternalError {
 			t.Errorf("expected ErrRecipeProposalInvalid, got %v", err)
 			continue
 		}

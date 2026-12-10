@@ -10,7 +10,9 @@ import (
 	"time"
 
 	"harness_cli/internal/adapters"
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/monitorerrors"
+	"harness_cli/internal/apperrors/researcherrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/testutil"
 )
@@ -165,8 +167,8 @@ func TestRecheckClaimsKeepsUnconfirmedClaimsStaleAndReturnsBlocked(t *testing.T)
 
 			result, err := claimRecheckRun(fixture, ClaimRecheckRequest{})
 
-			var unconfirmedError *apperrors.ErrClaimsUnconfirmed
-			if !errors.As(err, &unconfirmedError) || apperrors.ExitCodeFor(err) != apperrors.ExitCodeBlocked {
+			var unconfirmedError *monitorerrors.ErrClaimsUnconfirmed
+			if !errors.As(err, &unconfirmedError) || sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeBlocked {
 				t.Fatalf("expected ErrClaimsUnconfirmed with exit 7, got %v", err)
 			}
 			if !reflect.DeepEqual(unconfirmedError.ClaimIDs, []string{"C9"}) || !reflect.DeepEqual(result.UnconfirmedClaims, []string{"C9"}) {
@@ -248,7 +250,7 @@ func TestRecheckClaimsAllRechecksEveryNonRejectedClaim(t *testing.T) {
 
 	result, err := claimRecheckRun(fixture, ClaimRecheckRequest{All: true})
 
-	var unconfirmedError *apperrors.ErrClaimsUnconfirmed
+	var unconfirmedError *monitorerrors.ErrClaimsUnconfirmed
 	if !errors.As(err, &unconfirmedError) {
 		t.Fatalf("expected ErrClaimsUnconfirmed for C4, got %v", err)
 	}
@@ -306,7 +308,7 @@ func TestRecheckClaimsWithoutSpecUsesRecencyScopeOnly(t *testing.T) {
 
 		_, err := claimRecheckRun(fixture, ClaimRecheckRequest{})
 
-		if err == nil || len(fixture.core.requests) != 0 || apperrors.ExitCodeFor(err) != apperrors.ExitCodeInternalError {
+		if err == nil || len(fixture.core.requests) != 0 || sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeInternalError {
 			t.Errorf("expected an exit 1 load error and no agent run, got %v", err)
 		}
 	})
@@ -330,7 +332,7 @@ func TestRecheckClaimsWithoutSpecUsesRecencyScopeOnly(t *testing.T) {
 
 		_, err := claimRecheckRun(fixture, ClaimRecheckRequest{})
 
-		var loadingError *apperrors.ErrLoadingResearch
+		var loadingError *researcherrors.ErrLoadingResearch
 		if !errors.As(err, &loadingError) || !errors.Is(err, testutil.ErrDiskFull) || len(fixture.core.requests) != 0 {
 			t.Errorf("expected a typed ErrLoadingResearch wrapping the read error, got %v", err)
 		}
@@ -348,18 +350,20 @@ func TestRecheckClaimsAbortsWithoutSavingOnDependencyErrors(t *testing.T) {
 		wantReason   string
 		wantRuns     int
 	}{
-		{"no project", func(fixture *claimRecheckFixture) { fixture.phase.stateError = apperrors.NewErrProjectNotFound("/x") }, apperrors.ExitCodeNotFound, nil, "", 0},
-		{"corrupt state", func(fixture *claimRecheckFixture) { fixture.phase.stateError = genericProblem }, apperrors.ExitCodeInternalError, genericProblem, "", 0},
-		{"profile error", func(fixture *claimRecheckFixture) { fixture.profiles.profileError = genericProblem }, apperrors.ExitCodeInternalError, genericProblem, "", 0},
-		{"system prompt error", func(fixture *claimRecheckFixture) { fixture.profiles.systemPromptError = genericProblem }, apperrors.ExitCodeInternalError, genericProblem, "", 0},
+		{"no project", func(fixture *claimRecheckFixture) {
+			fixture.phase.stateError = sharederrors.NewErrProjectNotFound("/x")
+		}, sharederrors.ExitCodeNotFound, nil, "", 0},
+		{"corrupt state", func(fixture *claimRecheckFixture) { fixture.phase.stateError = genericProblem }, sharederrors.ExitCodeInternalError, genericProblem, "", 0},
+		{"profile error", func(fixture *claimRecheckFixture) { fixture.profiles.profileError = genericProblem }, sharederrors.ExitCodeInternalError, genericProblem, "", 0},
+		{"system prompt error", func(fixture *claimRecheckFixture) { fixture.profiles.systemPromptError = genericProblem }, sharederrors.ExitCodeInternalError, genericProblem, "", 0},
 		{"core upstream on claim 2", func(fixture *claimRecheckFixture) {
-			fixture.core.answers["C2"] = claimRecheckCoreAnswer{err: apperrors.NewErrCoreUpstream("overloaded")}
+			fixture.core.answers["C2"] = claimRecheckCoreAnswer{err: sharederrors.NewErrCoreUpstream("overloaded")}
 			fixture.core.answers["C1"] = claimRecheckCoreAnswer{output: claimRecheckTestAnswer(models.ClaimFacetPlatform, "a changed text", models.ClaimLevelMust)}
-		}, apperrors.ExitCodeDependencyUnavailable, nil, "", 2},
+		}, sharederrors.ExitCodeDependencyUnavailable, nil, "", 2},
 		{"CheckClaim error", func(fixture *claimRecheckFixture) {
 			fixture.verifier.outcomes["C1"] = claimRecheckVerifierOutcome{err: genericProblem}
-		}, apperrors.ExitCodeInternalError, genericProblem, "", 1},
-		{"run id failure", func(fixture *claimRecheckFixture) { fixture.settings.RandomSource = claimRecheckFailingReader{} }, apperrors.ExitCodeInternalError, nil, "run_id", 0},
+		}, sharederrors.ExitCodeInternalError, genericProblem, "", 1},
+		{"run id failure", func(fixture *claimRecheckFixture) { fixture.settings.RandomSource = claimRecheckFailingReader{} }, sharederrors.ExitCodeInternalError, nil, "run_id", 0},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -370,14 +374,14 @@ func TestRecheckClaimsAbortsWithoutSavingOnDependencyErrors(t *testing.T) {
 
 			_, err := claimRecheckRun(fixture, ClaimRecheckRequest{})
 
-			if err == nil || apperrors.ExitCodeFor(err) != testCase.wantExitCode {
+			if err == nil || sharederrors.ExitCodeFor(err) != testCase.wantExitCode {
 				t.Fatalf("expected exit %d, got %v", testCase.wantExitCode, err)
 			}
 			if testCase.wantIs != nil && !errors.Is(err, testCase.wantIs) {
 				t.Errorf("expected the dependency error unchanged, got %v", err)
 			}
 			if testCase.wantReason != "" {
-				var internalError *apperrors.ErrClaimRecheckInternal
+				var internalError *monitorerrors.ErrClaimRecheckInternal
 				if !errors.As(err, &internalError) || internalError.Reason != testCase.wantReason {
 					t.Errorf("expected ErrClaimRecheckInternal reason %q, got %v", testCase.wantReason, err)
 				}
@@ -391,7 +395,7 @@ func TestRecheckClaimsAbortsWithoutSavingOnDependencyErrors(t *testing.T) {
 
 	t.Run("no project reads nothing else", func(t *testing.T) {
 		fixture := newClaimRecheckFixture(t, []models.Claim{claimRecheckTestDueClaim("C1", "first")}, nil)
-		fixture.phase.stateError = apperrors.NewErrProjectNotFound("/x")
+		fixture.phase.stateError = sharederrors.NewErrProjectNotFound("/x")
 
 		_, _ = claimRecheckRun(fixture, ClaimRecheckRequest{})
 
@@ -413,8 +417,8 @@ func TestRecheckClaimsCancelledSavesNothing(t *testing.T) {
 	}
 	assertCancelled := func(t *testing.T, fixture *claimRecheckFixture, err error, before []byte) {
 		t.Helper()
-		var cancelledError *apperrors.ErrClaimRecheckCancelled
-		if !errors.As(err, &cancelledError) || !errors.Is(err, context.Canceled) || apperrors.ExitCodeFor(err) != apperrors.ExitCodeCancelled {
+		var cancelledError *monitorerrors.ErrClaimRecheckCancelled
+		if !errors.As(err, &cancelledError) || !errors.Is(err, context.Canceled) || sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeCancelled {
 			t.Errorf("expected ErrClaimRecheckCancelled (exit 10) wrapping context.Canceled, got %v", err)
 		}
 		claimRecheckAssertNothingWritten(t, fixture, before)
@@ -482,8 +486,8 @@ func TestRecheckClaimsCancelledSavesNothing(t *testing.T) {
 
 		_, err := fixture.service().RecheckClaims(callContext, ClaimRecheckRequest{})
 
-		var cancelledError *apperrors.ErrClaimRecheckCancelled
-		if !errors.As(err, &cancelledError) || apperrors.ExitCodeFor(err) != apperrors.ExitCodeCancelled {
+		var cancelledError *monitorerrors.ErrClaimRecheckCancelled
+		if !errors.As(err, &cancelledError) || sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeCancelled {
 			t.Errorf("expected cancelled (exit 10), not a timeout outcome, got %v", err)
 		}
 		claimRecheckAssertNothingWritten(t, fixture, before)
@@ -509,7 +513,7 @@ func TestRecheckClaimsWritesAuditBeforeClaimsAndReportsSaveFailures(t *testing.T
 
 		_, err := claimRecheckRun(fixture, ClaimRecheckRequest{})
 
-		var unconfirmedError *apperrors.ErrClaimsUnconfirmed
+		var unconfirmedError *monitorerrors.ErrClaimsUnconfirmed
 		if !errors.As(err, &unconfirmedError) {
 			t.Fatalf("expected ErrClaimsUnconfirmed, got %v", err)
 		}
@@ -550,8 +554,8 @@ func TestRecheckClaimsWritesAuditBeforeClaimsAndReportsSaveFailures(t *testing.T
 
 		_, err := claimRecheckRun(fixture, ClaimRecheckRequest{})
 
-		var savingError *apperrors.ErrSavingResearch
-		if !errors.As(err, &savingError) || !errors.Is(err, testutil.ErrDiskFull) || apperrors.ExitCodeFor(err) != apperrors.ExitCodeInternalError {
+		var savingError *researcherrors.ErrSavingResearch
+		if !errors.As(err, &savingError) || !errors.Is(err, testutil.ErrDiskFull) || sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeInternalError {
 			t.Errorf("expected ErrSavingResearch (exit 1) wrapping the disk error, got %v", err)
 		}
 		if len(fixture.phase.audit) != 3 {
@@ -607,12 +611,12 @@ func TestRecheckClaimsUsesUTCForCheckedAt(t *testing.T) {
 // T19 (R19, R22, §4.3): messages, error codes, exit codes and Unwrap of the four errors.
 func TestClaimRecheckErrorsCarryExitCodesAndMessages(t *testing.T) {
 	cause := errors.New("disk full")
-	unconfirmed := apperrors.NewErrClaimsUnconfirmed([]string{"C9", "C12"})
-	blockBoth := apperrors.NewErrClaimsBlockDeploy([]string{"C7"}, []string{"C9"})
-	blockChanged := apperrors.NewErrClaimsBlockDeploy([]string{"C7"}, nil)
-	blockUnconfirmed := apperrors.NewErrClaimsBlockDeploy(nil, []string{"C9"})
-	cancelled := apperrors.NewErrClaimRecheckCancelled(context.Canceled)
-	internal := apperrors.NewErrClaimRecheckInternal("list_audit", cause)
+	unconfirmed := monitorerrors.NewErrClaimsUnconfirmed([]string{"C9", "C12"})
+	blockBoth := monitorerrors.NewErrClaimsBlockDeploy([]string{"C7"}, []string{"C9"})
+	blockChanged := monitorerrors.NewErrClaimsBlockDeploy([]string{"C7"}, nil)
+	blockUnconfirmed := monitorerrors.NewErrClaimsBlockDeploy(nil, []string{"C9"})
+	cancelled := monitorerrors.NewErrClaimRecheckCancelled(context.Canceled)
+	internal := monitorerrors.NewErrClaimRecheckInternal("list_audit", cause)
 
 	testCases := []struct {
 		name         string
@@ -632,8 +636,8 @@ func TestClaimRecheckErrorsCarryExitCodesAndMessages(t *testing.T) {
 			if testCase.err.Error() != testCase.wantMessage {
 				t.Errorf("expected message %q, got %q", testCase.wantMessage, testCase.err.Error())
 			}
-			if apperrors.ExitCodeFor(testCase.err) != testCase.wantExitCode {
-				t.Errorf("expected exit code %d, got %d", testCase.wantExitCode, apperrors.ExitCodeFor(testCase.err))
+			if sharederrors.ExitCodeFor(testCase.err) != testCase.wantExitCode {
+				t.Errorf("expected exit code %d, got %d", testCase.wantExitCode, sharederrors.ExitCodeFor(testCase.err))
 			}
 		})
 	}

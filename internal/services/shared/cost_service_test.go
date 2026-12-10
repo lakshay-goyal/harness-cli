@@ -9,7 +9,7 @@ import (
 	"testing"
 
 	"harness_cli/internal/adapters"
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/repositories"
 	"harness_cli/internal/services/lintrules"
@@ -30,15 +30,15 @@ func costTestPriceUsage(t *testing.T, usage adapters.Usage) (float64, error) {
 func costTestRequireInvalidUsage(t *testing.T, cost float64, err error, expectedField string, expectedMessage string) {
 	t.Helper()
 
-	var invalidUsage *apperrors.ErrInvalidUsage
+	var invalidUsage *sharederrors.ErrInvalidUsage
 	if !errors.As(err, &invalidUsage) {
 		t.Fatalf("expected *apperrors.ErrInvalidUsage, got %T: %v", err, err)
 	}
 	if invalidUsage.Field != expectedField {
 		t.Errorf("expected field %q, got %q", expectedField, invalidUsage.Field)
 	}
-	if apperrors.ExitCodeFor(err) != 1 || invalidUsage.ErrorCode() != "invalid_usage" {
-		t.Errorf("expected exit 1 and code invalid_usage, got %d and %q", apperrors.ExitCodeFor(err), invalidUsage.ErrorCode())
+	if sharederrors.ExitCodeFor(err) != 1 || invalidUsage.ErrorCode() != "invalid_usage" {
+		t.Errorf("expected exit 1 and code invalid_usage, got %d and %q", sharederrors.ExitCodeFor(err), invalidUsage.ErrorCode())
 	}
 	if err.Error() != expectedMessage {
 		t.Errorf("expected message %q, got %q", expectedMessage, err.Error())
@@ -49,15 +49,15 @@ func costTestRequireInvalidUsage(t *testing.T, cost float64, err error, expected
 }
 
 // costTestRequireUnknownModel fails the test unless the error is an ErrUnknownModelPrice (exit 2).
-func costTestRequireUnknownModel(t *testing.T, err error) *apperrors.ErrUnknownModelPrice {
+func costTestRequireUnknownModel(t *testing.T, err error) *sharederrors.ErrUnknownModelPrice {
 	t.Helper()
 
-	var unknownModel *apperrors.ErrUnknownModelPrice
+	var unknownModel *sharederrors.ErrUnknownModelPrice
 	if !errors.As(err, &unknownModel) {
 		t.Fatalf("expected *apperrors.ErrUnknownModelPrice, got %T: %v", err, err)
 	}
-	if apperrors.ExitCodeFor(err) != 2 || unknownModel.ErrorCode() != "unknown_model_price" {
-		t.Errorf("expected exit 2 and code unknown_model_price, got %d and %q", apperrors.ExitCodeFor(err), unknownModel.ErrorCode())
+	if sharederrors.ExitCodeFor(err) != 2 || unknownModel.ErrorCode() != "unknown_model_price" {
+		t.Errorf("expected exit 2 and code unknown_model_price, got %d and %q", sharederrors.ExitCodeFor(err), unknownModel.ErrorCode())
 	}
 	return unknownModel
 }

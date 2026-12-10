@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
 )
 
 const (
@@ -108,7 +108,7 @@ func (runner *osProcessRunner) Run(ctx context.Context, request ProcessRequest) 
 // checkProcessRequest rejects an empty command or a blank program name.
 func checkProcessRequest(request ProcessRequest) error {
 	if len(request.Command) == 0 || strings.TrimSpace(request.Command[0]) == "" {
-		return apperrors.NewErrInvalidInput("command", "must name a program")
+		return sharederrors.NewErrInvalidInput("command", "must name a program")
 	}
 	return nil
 }

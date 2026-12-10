@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/researcherrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
@@ -104,7 +104,7 @@ func TestFindProjectEvidenceReturnsCorruptClaimsErrorRaw(t *testing.T) {
 
 	_, err := NewProjectEvidenceRepository(holder.open).FindProjectEvidence("/work/a", "/work/a/.forge")
 
-	var corruptError *apperrors.ErrResearchFileCorrupt
+	var corruptError *researcherrors.ErrResearchFileCorrupt
 	if !errors.As(err, &corruptError) {
 		t.Fatalf("expected ErrResearchFileCorrupt, got %v", err)
 	}

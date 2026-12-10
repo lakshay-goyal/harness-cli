@@ -7,19 +7,20 @@ import (
 	"testing"
 
 	"harness_cli/internal/adapters"
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/bencherrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 )
 
 // personaRulesTestRequireInvalid stops the test unless err is an exit-2 ErrPersonaInvalid, and returns it.
-func personaRulesTestRequireInvalid(t *testing.T, err error) *apperrors.ErrPersonaInvalid {
+func personaRulesTestRequireInvalid(t *testing.T, err error) *bencherrors.ErrPersonaInvalid {
 	t.Helper()
-	var personaInvalid *apperrors.ErrPersonaInvalid
+	var personaInvalid *bencherrors.ErrPersonaInvalid
 	if !errors.As(err, &personaInvalid) {
 		t.Fatalf("expected *apperrors.ErrPersonaInvalid, got %T: %v", err, err)
 	}
-	if apperrors.ExitCodeFor(err) != apperrors.ExitCodeInvalidInput {
-		t.Errorf("expected exit 2, got %d", apperrors.ExitCodeFor(err))
+	if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeInvalidInput {
+		t.Errorf("expected exit 2, got %d", sharederrors.ExitCodeFor(err))
 	}
 	return personaInvalid
 }
@@ -150,15 +151,15 @@ func TestCheckPersonaChecksTheGatesBlock(t *testing.T) {
 
 			err := adapters.CheckPersona(persona)
 
-			var gateOverride *apperrors.ErrPersonaGateOverride
+			var gateOverride *bencherrors.ErrPersonaGateOverride
 			if !errors.As(err, &gateOverride) {
 				t.Fatalf("expected *apperrors.ErrPersonaGateOverride, got %T: %v", err, err)
 			}
 			if gateOverride.PersonaID != "career-switcher" || gateOverride.Gate != testCase.expectedGate {
 				t.Errorf("expected career-switcher / %q, got %+v", testCase.expectedGate, gateOverride)
 			}
-			if apperrors.ExitCodeFor(err) != apperrors.ExitCodeInvalidInput {
-				t.Errorf("expected exit 2, got %d", apperrors.ExitCodeFor(err))
+			if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeInvalidInput {
+				t.Errorf("expected exit 2, got %d", sharederrors.ExitCodeFor(err))
 			}
 		})
 	}

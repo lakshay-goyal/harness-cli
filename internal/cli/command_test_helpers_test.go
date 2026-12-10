@@ -9,7 +9,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/repositories"
 	"harness_cli/internal/services/shared"
 	"harness_cli/internal/storage"
@@ -41,7 +41,7 @@ func runCommandForTest(t *testing.T, command *cobra.Command, standardInput strin
 	command.SilenceErrors = true
 	command.SilenceUsage = true
 
-	exitCode := apperrors.ExitCodeSuccess
+	exitCode := sharederrors.ExitCodeSuccess
 	if err := command.Execute(); err != nil {
 		exitCode = printErrorAndGetExitCode(&errorOutput, err)
 	}
@@ -61,14 +61,14 @@ func TestRunCommandForTestCapturesOutputAndExitCode(t *testing.T) {
 	successResult := runCommandForTest(t, newInitCommand(projectService), "", "demo")
 	failureResult := runCommandForTest(t, newInitCommand(projectService), "", "Bad Name")
 
-	if successResult.ExitCode != apperrors.ExitCodeSuccess || successResult.Stderr != "" {
+	if successResult.ExitCode != sharederrors.ExitCodeSuccess || successResult.Stderr != "" {
 		t.Fatalf("expected success, got exit %d and stderr %q", successResult.ExitCode, successResult.Stderr)
 	}
 	if successResult.Stdout != "Created forge project \"demo\" (phase: intake)\n" {
 		t.Errorf("unexpected stdout %q", successResult.Stdout)
 	}
-	if failureResult.ExitCode != apperrors.ExitCodeInvalidInput {
-		t.Errorf("expected exit code %d, got %d", apperrors.ExitCodeInvalidInput, failureResult.ExitCode)
+	if failureResult.ExitCode != sharederrors.ExitCodeInvalidInput {
+		t.Errorf("expected exit code %d, got %d", sharederrors.ExitCodeInvalidInput, failureResult.ExitCode)
 	}
 	if !strings.HasPrefix(failureResult.Stderr, "Error: ") || !strings.Contains(failureResult.Stderr, "invalid name") {
 		t.Errorf("expected an \"Error: ... invalid name\" line, got %q", failureResult.Stderr)
@@ -81,8 +81,8 @@ func TestRunCommandForTestWithNoArgumentsDoesNotReadProcessArguments(t *testing.
 
 	result := runCommandForTest(t, newStatusCommand(projectService), "")
 
-	if result.ExitCode != apperrors.ExitCodeNotFound {
-		t.Errorf("expected exit code %d (no project), got %d with stderr %q", apperrors.ExitCodeNotFound, result.ExitCode, result.Stderr)
+	if result.ExitCode != sharederrors.ExitCodeNotFound {
+		t.Errorf("expected exit code %d (no project), got %d with stderr %q", sharederrors.ExitCodeNotFound, result.ExitCode, result.Stderr)
 	}
 }
 
@@ -103,7 +103,7 @@ func TestRunCommandForTestPassesStandardInput(t *testing.T) {
 
 	result := runCommandForTest(t, echoCommand, "hello from stdin\n")
 
-	if result.ExitCode != apperrors.ExitCodeSuccess {
+	if result.ExitCode != sharederrors.ExitCodeSuccess {
 		t.Fatalf("expected success, got exit %d and stderr %q", result.ExitCode, result.Stderr)
 	}
 	if result.Stdout != "read: hello from stdin\n" {

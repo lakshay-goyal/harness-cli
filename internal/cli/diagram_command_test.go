@@ -4,7 +4,8 @@ import (
 	"strings"
 	"testing"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/designerrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/services/design"
 )
@@ -24,7 +25,7 @@ func (service *diagramCommandFakeService) RenderDiagram(options design.SpecDiagr
 
 // DrawSpec is not used by the command.
 func (service *diagramCommandFakeService) DrawSpec(spec *models.WorkflowSpec) (design.SpecDiagramResult, error) {
-	return design.SpecDiagramResult{}, apperrors.NewErrInvalidInput("spec", "DrawSpec must not be called by forge diagram")
+	return design.SpecDiagramResult{}, sharederrors.NewErrInvalidInput("spec", "DrawSpec must not be called by forge diagram")
 }
 
 // diagramCommandSource is a small Mermaid source for the fake service.
@@ -36,7 +37,7 @@ func TestDiagramCommandPrintsOnlyTheMermaidSource(t *testing.T) {
 
 	result := runCommandForTest(t, newDiagramCommand(fakeService), "")
 
-	if result.ExitCode != apperrors.ExitCodeSuccess || result.Stderr != "" {
+	if result.ExitCode != sharederrors.ExitCodeSuccess || result.Stderr != "" {
 		t.Fatalf("exit code = %d, stderr = %q", result.ExitCode, result.Stderr)
 	}
 	if result.Stdout != diagramCommandSource {
@@ -55,7 +56,7 @@ func TestDiagramCommandWithOutPrintsWhereItWrote(t *testing.T) {
 
 	result := runCommandForTest(t, newDiagramCommand(fakeService), "", "--variant", "b", "--out", "d.mmd")
 
-	if result.ExitCode != apperrors.ExitCodeSuccess {
+	if result.ExitCode != sharederrors.ExitCodeSuccess {
 		t.Fatalf("exit code = %d, stderr = %q", result.ExitCode, result.Stderr)
 	}
 	if result.Stdout != "Diagram written to /work/d.mmd (spec hash 0123456789ab).\n" {
@@ -69,13 +70,13 @@ func TestDiagramCommandWithOutPrintsWhereItWrote(t *testing.T) {
 
 // T33 (R23, R12, R15): an empty --variant or --out reaches the service as given, and the error is printed once.
 func TestDiagramCommandWithEmptyFlagsReachesTheServiceAsGiven(t *testing.T) {
-	variantService := &diagramCommandFakeService{err: apperrors.NewErrInvalidInput("variant", "must be a, b or c")}
-	outService := &diagramCommandFakeService{err: apperrors.NewErrInvalidInput("out", "must not be blank")}
+	variantService := &diagramCommandFakeService{err: sharederrors.NewErrInvalidInput("variant", "must be a, b or c")}
+	outService := &diagramCommandFakeService{err: sharederrors.NewErrInvalidInput("out", "must not be blank")}
 
 	variantResult := runCommandForTest(t, newDiagramCommand(variantService), "", "--variant", "")
 	outResult := runCommandForTest(t, newDiagramCommand(outService), "", "--out", "")
 
-	if variantResult.ExitCode != apperrors.ExitCodeInvalidInput || outResult.ExitCode != apperrors.ExitCodeInvalidInput {
+	if variantResult.ExitCode != sharederrors.ExitCodeInvalidInput || outResult.ExitCode != sharederrors.ExitCodeInvalidInput {
 		t.Errorf("exit codes = %d and %d, want 2", variantResult.ExitCode, outResult.ExitCode)
 	}
 	if len(variantService.receivedOptions) != 1 || !variantService.receivedOptions[0].VariantGiven || variantService.receivedOptions[0].OutputFileGiven {
@@ -91,11 +92,11 @@ func TestDiagramCommandWithEmptyFlagsReachesTheServiceAsGiven(t *testing.T) {
 
 // T34 (R23, R13): no spec is exit 3.
 func TestDiagramCommandWithoutASpecExitsNotFound(t *testing.T) {
-	fakeService := &diagramCommandFakeService{err: apperrors.NewErrSpecNotFound("spec.yaml")}
+	fakeService := &diagramCommandFakeService{err: designerrors.NewErrSpecNotFound("spec.yaml")}
 
 	result := runCommandForTest(t, newDiagramCommand(fakeService), "")
 
-	if result.ExitCode != apperrors.ExitCodeNotFound || !strings.Contains(result.Stderr, "spec.yaml") {
+	if result.ExitCode != sharederrors.ExitCodeNotFound || !strings.Contains(result.Stderr, "spec.yaml") {
 		t.Errorf("exit code = %d, stderr = %q", result.ExitCode, result.Stderr)
 	}
 }
@@ -116,7 +117,7 @@ func TestDiagramCommandRejectsArguments(t *testing.T) {
 
 			result := runCommandForTest(t, newDiagramCommand(fakeService), "", testCase.arguments...)
 
-			if result.ExitCode == apperrors.ExitCodeSuccess || result.Stderr == "" {
+			if result.ExitCode == sharederrors.ExitCodeSuccess || result.Stderr == "" {
 				t.Errorf("want an error, got exit %d stderr %q", result.ExitCode, result.Stderr)
 			}
 			if len(fakeService.receivedOptions) != 0 {
@@ -134,7 +135,7 @@ func TestDiagramCommandWithOutHandlesShortHashes(t *testing.T) {
 
 			result := runCommandForTest(t, newDiagramCommand(fakeService), "", "--out", "d.mmd")
 
-			if result.ExitCode != apperrors.ExitCodeSuccess || !strings.HasPrefix(result.Stdout, "Diagram written to /work/d.mmd (spec hash "+hash) {
+			if result.ExitCode != sharederrors.ExitCodeSuccess || !strings.HasPrefix(result.Stdout, "Diagram written to /work/d.mmd (spec hash "+hash) {
 				t.Errorf("exit code = %d, stdout = %q, stderr = %q", result.ExitCode, result.Stdout, result.Stderr)
 			}
 		})

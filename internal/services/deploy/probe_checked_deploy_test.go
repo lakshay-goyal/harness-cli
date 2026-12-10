@@ -8,7 +8,8 @@ import (
 	"reflect"
 	"testing"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/deployerrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/requests"
 )
@@ -39,7 +40,7 @@ func TestProbeCheckedDeployServicePassesCallsThroughWithoutProbing(t *testing.T)
 	}
 
 	t.Run("an inner error comes back unchanged", func(t *testing.T) {
-		innerError := apperrors.NewErrAlreadyDeployed("forge-1a2b3c4d5e6f", models.DeploymentStatusCanary)
+		innerError := deployerrors.NewErrAlreadyDeployed("forge-1a2b3c4d5e6f", models.DeploymentStatusCanary)
 		failingInner := &liveProbeFakeDeployService{err: innerError}
 
 		_, err := NewProbeCheckedDeployService(failingInner, liveProbeService).Deploy(context.Background(), "local-cron")
@@ -54,7 +55,7 @@ func TestProbeCheckedDeployServicePassesCallsThroughWithoutProbing(t *testing.T)
 // once only after a passed probe, and returns the probe record with every result.
 func TestDeployWithProbeDeploysOnlyAfterAPassingProbe(t *testing.T) {
 	t.Run("a failed probe returns the record and its error, and never deploys", func(t *testing.T) {
-		probeError := apperrors.NewErrLiveProbeFailed(liveProbeTestRunID, models.LiveProbeStatusFailed, []string{"fetch_mentions scope_missing (unauthorized 403)"})
+		probeError := deployerrors.NewErrLiveProbeFailed(liveProbeTestRunID, models.LiveProbeStatusFailed, []string{"fetch_mentions scope_missing (unauthorized 403)"})
 		liveProbeService := &liveProbeFakeService{record: liveProbeTestFailedRecord(), err: probeError}
 		inner := &liveProbeFakeDeployService{deployment: &models.Deployment{EntryID: "forge-1a2b3c4d5e6f"}}
 
@@ -94,13 +95,13 @@ func TestDeployWithProbeDeploysOnlyAfterAPassingProbe(t *testing.T) {
 	})
 
 	t.Run("E22 a deploy error comes back unchanged with the probe record", func(t *testing.T) {
-		deployError := apperrors.NewErrAlreadyDeployed("forge-1a2b3c4d5e6f", models.DeploymentStatusLive)
+		deployError := deployerrors.NewErrAlreadyDeployed("forge-1a2b3c4d5e6f", models.DeploymentStatusLive)
 		liveProbeService := &liveProbeFakeService{record: liveProbeTestPassedRecord()}
 		inner := &liveProbeFakeDeployService{err: deployError}
 
 		probed, err := NewProbeCheckedDeployService(inner, liveProbeService).DeployWithProbe(context.Background(), "local-cron")
 
-		if !errors.Is(err, deployError) || apperrors.ExitCodeFor(err) != apperrors.ExitCodeConflict {
+		if !errors.Is(err, deployError) || sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeConflict {
 			t.Fatalf("expected ErrAlreadyDeployed (exit 4) unchanged, got %v", err)
 		}
 		if probed == nil || probed.Probe != liveProbeService.record {
@@ -112,13 +113,13 @@ func TestDeployWithProbeDeploysOnlyAfterAPassingProbe(t *testing.T) {
 	})
 
 	t.Run("E21 a probe that saved nothing returns no record and never deploys", func(t *testing.T) {
-		savingError := apperrors.NewErrSavingLiveProbe(errors.New("disk full"))
+		savingError := deployerrors.NewErrSavingLiveProbe(errors.New("disk full"))
 		liveProbeService := &liveProbeFakeService{err: savingError}
 		inner := &liveProbeFakeDeployService{}
 
 		probed, err := NewProbeCheckedDeployService(inner, liveProbeService).DeployWithProbe(context.Background(), "local-cron")
 
-		if !errors.Is(err, savingError) || apperrors.ExitCodeFor(err) != apperrors.ExitCodeInternalError {
+		if !errors.Is(err, savingError) || sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeInternalError {
 			t.Fatalf("expected ErrSavingLiveProbe (exit 1) unchanged, got %v", err)
 		}
 		if probed != nil && (probed.Probe != nil || probed.Deployment != nil) {

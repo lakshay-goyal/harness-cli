@@ -9,7 +9,8 @@ import (
 	"testing"
 
 	"harness_cli/internal/adapters"
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/bencherrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/services/bench"
 	"harness_cli/internal/services/shared"
@@ -111,7 +112,7 @@ func TestRecipesPromoteCommandUsesTheAnswerFileAndPrintsTheSummary(t *testing.T)
 
 	result := runCommandForTest(t, newRecipesPromoteCommand(service), "", "--from", "relative dir", "--from", "/work/ünï projet", "--min-runs", "4", "--answers", answerPath)
 
-	if result.ExitCode != apperrors.ExitCodeSuccess {
+	if result.ExitCode != sharederrors.ExitCodeSuccess {
 		t.Fatalf("expected success, got exit %d and stderr %q", result.ExitCode, result.Stderr)
 	}
 	if result.Stdout != recipePromotionCommandExpectedText {
@@ -156,7 +157,7 @@ func TestRecipesPromoteCommandPrintsSingularPluralAndPendingLines(t *testing.T) 
 
 			result := runCommandForTest(t, newRecipesPromoteCommand(service), "")
 
-			if result.ExitCode != apperrors.ExitCodeSuccess || result.Stdout != testCase.expected {
+			if result.ExitCode != sharederrors.ExitCodeSuccess || result.Stdout != testCase.expected {
 				t.Errorf("expected exit 0 and %q, got exit %d and %q", testCase.expected, result.ExitCode, result.Stdout)
 			}
 			if len(service.requests) != 1 || service.requests[0].MinimumRuns != bench.DefaultMinimumRuns || len(service.requests[0].ExtraProjectDirectories) != 0 {
@@ -173,7 +174,7 @@ func TestRecipesPromoteCommandPrintsJSONOnlyOnStdout(t *testing.T) {
 
 	result := runCommandForTest(t, newRecipesPromoteCommand(service), "approve\n", "--json")
 
-	if result.ExitCode != apperrors.ExitCodeSuccess {
+	if result.ExitCode != sharederrors.ExitCodeSuccess {
 		t.Fatalf("expected success, got exit %d and stderr %q", result.ExitCode, result.Stderr)
 	}
 	var decoded map[string]any
@@ -196,7 +197,7 @@ func TestRecipesPromoteCommandPrintsJSONOnlyOnStdout(t *testing.T) {
 	answerPath := recipePromotionCommandWriteAnswers(t, `{"schema_version":1,"answers":{}}`)
 	answerService := &recipePromotionCommandFakeService{result: models.RecipePromotionResult{ProjectsScanned: 1}, askQuestion: recipePromotionCommandQuestion()}
 	answerResult := runCommandForTest(t, newRecipesPromoteCommand(answerService), "", "--json", "--answers", answerPath)
-	if err := json.Unmarshal([]byte(answerResult.Stdout), &decoded); err != nil || answerResult.ExitCode != apperrors.ExitCodeSuccess {
+	if err := json.Unmarshal([]byte(answerResult.Stdout), &decoded); err != nil || answerResult.ExitCode != sharederrors.ExitCodeSuccess {
 		t.Errorf("expected only JSON on stdout with --answers, got exit %d and %q", answerResult.ExitCode, answerResult.Stdout)
 	}
 }
@@ -208,9 +209,9 @@ func TestRecipesPromoteCommandExitsWithTheServiceErrorCode(t *testing.T) {
 		err          error
 		expectedExit int
 	}{
-		{"invalid input", apperrors.NewErrInvalidInput("min runs", "must be between 2 and 1000"), apperrors.ExitCodeInvalidInput},
-		{"not a project", apperrors.NewErrPromotionSourceNotProject("/tmp/empty"), apperrors.ExitCodeNotFound},
-		{"prompt input closed", apperrors.NewErrPromptInputClosed("promote:social/x-posting/v1.1.0"), apperrors.ExitCodeCancelled},
+		{"invalid input", sharederrors.NewErrInvalidInput("min runs", "must be between 2 and 1000"), sharederrors.ExitCodeInvalidInput},
+		{"not a project", bencherrors.NewErrPromotionSourceNotProject("/tmp/empty"), sharederrors.ExitCodeNotFound},
+		{"prompt input closed", sharederrors.NewErrPromptInputClosed("promote:social/x-posting/v1.1.0"), sharederrors.ExitCodeCancelled},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -245,7 +246,7 @@ func TestRecipesPromoteCommandRejectsUsageErrorsBeforeCallingTheService(t *testi
 
 			result := runCommandForTest(t, newRecipesPromoteCommand(service), "", testCase.arguments...)
 
-			if result.ExitCode == apperrors.ExitCodeSuccess || result.Stdout != "" || !strings.HasPrefix(result.Stderr, "Error: ") {
+			if result.ExitCode == sharederrors.ExitCodeSuccess || result.Stdout != "" || !strings.HasPrefix(result.Stderr, "Error: ") {
 				t.Errorf("expected a usage error, got exit %d, stdout %q, stderr %q", result.ExitCode, result.Stdout, result.Stderr)
 			}
 			if len(service.requests) != 0 {
@@ -262,7 +263,7 @@ func TestRecipesPromoteCommandFailsBeforeTheServiceWhenTheAnswerFileIsMissing(t 
 
 	result := runCommandForTest(t, newRecipesPromoteCommand(service), "", "--answers", missingPath)
 
-	if result.ExitCode == apperrors.ExitCodeSuccess || len(service.requests) != 0 || !strings.HasPrefix(result.Stderr, "Error: ") {
+	if result.ExitCode == sharederrors.ExitCodeSuccess || len(service.requests) != 0 || !strings.HasPrefix(result.Stderr, "Error: ") {
 		t.Errorf("expected an error and no service call, got exit %d, stderr %q, calls %d", result.ExitCode, result.Stderr, len(service.requests))
 	}
 }

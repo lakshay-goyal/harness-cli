@@ -11,7 +11,7 @@ import (
 	"strings"
 	"unicode"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 )
 
@@ -190,7 +190,7 @@ func (gate *toolGateService) loadProfile(profileName string) (*models.AgentProfi
 	}
 
 	gate.logger.Error("tool gate could not load the agent profile", "profile", profileName, "error", err)
-	var notFoundError *apperrors.ErrProfileNotFound
+	var notFoundError *sharederrors.ErrProfileNotFound
 	if errors.As(err, &notFoundError) {
 		return nil, denyDecision(models.RuleUnknownProfile, "there is no agent profile named "+quoted(profileName)), true
 	}

@@ -11,7 +11,7 @@ import (
 	"strings"
 	"testing"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/repositories"
 	"harness_cli/internal/services/design"
@@ -365,7 +365,7 @@ func versionTestFilePaths(files []models.VersionFileRecord) []string {
 
 // versionTestErrorCode is the ErrorCode of a typed error, or "" when the error has none.
 func versionTestErrorCode(err error) string {
-	var errorCoder apperrors.ErrorCoder
+	var errorCoder sharederrors.ErrorCoder
 	if errors.As(err, &errorCoder) {
 		return errorCoder.ErrorCode()
 	}
@@ -379,8 +379,8 @@ func versionTestRequireCode(t *testing.T, err error, wantCode string, wantExitCo
 	if versionTestErrorCode(err) != wantCode {
 		t.Fatalf("expected error code %q, got %q (%v)", wantCode, versionTestErrorCode(err), err)
 	}
-	if apperrors.ExitCodeFor(err) != wantExitCode {
-		t.Errorf("expected exit code %d, got %d", wantExitCode, apperrors.ExitCodeFor(err))
+	if sharederrors.ExitCodeFor(err) != wantExitCode {
+		t.Errorf("expected exit code %d, got %d", wantExitCode, sharederrors.ExitCodeFor(err))
 	}
 }
 

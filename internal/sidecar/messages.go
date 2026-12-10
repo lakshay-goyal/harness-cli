@@ -7,7 +7,7 @@ import (
 	"encoding/json"
 	"strconv"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
 )
 
 // jsonRPCVersion is the value of the "jsonrpc" field of every message.
@@ -79,13 +79,13 @@ func remoteError(language string, method string, responseError wireError) error 
 
 	switch responseError.Code {
 	case errorCodeCapabilityNotSupported:
-		return apperrors.NewErrCapabilityNotSupported(language, method)
+		return sharederrors.NewErrCapabilityNotSupported(language, method)
 	case errorCodeRunAborted:
-		return apperrors.NewErrSidecarRunAborted(method, responseError.Message, data)
+		return sharederrors.NewErrSidecarRunAborted(method, responseError.Message, data)
 	case errorCodeUpstreamSDKError:
-		return apperrors.NewErrSidecarUpstream(method, responseError.Message, data)
+		return sharederrors.NewErrSidecarUpstream(method, responseError.Message, data)
 	case errorCodeBudgetExceeded:
-		return apperrors.NewErrSidecarBudgetExceeded(method, responseError.Message, data)
+		return sharederrors.NewErrSidecarBudgetExceeded(method, responseError.Message, data)
 	}
-	return apperrors.NewErrSidecarCallFailed(method, responseError.Message, responseError.Code, data)
+	return sharederrors.NewErrSidecarCallFailed(method, responseError.Message, responseError.Code, data)
 }

@@ -8,7 +8,7 @@ import (
 	"errors"
 	"log/slog"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/designerrors"
 	"harness_cli/internal/assets"
 	"harness_cli/internal/models"
 	"harness_cli/internal/repositories"
@@ -147,7 +147,7 @@ func (service *specService) checkLoadedSpec(specPath string, spec *models.Workfl
 	problems := service.CheckSpec(spec)
 	service.logger.Info("spec validated", "path", specPath, "problems", len(problems))
 	if len(problems) > 0 {
-		return problems, apperrors.NewErrSpecInvalid(specPath, len(problems))
+		return problems, designerrors.NewErrSpecInvalid(specPath, len(problems))
 	}
 	return nil, nil
 }
@@ -177,11 +177,11 @@ func (service *specService) CheckSpec(spec *models.WorkflowSpec) []models.SpecVa
 // SpecHash returns the SHA-256 of the spec's Forge canonical JSON as 64 lowercase hex characters.
 func (service *specService) SpecHash(spec *models.WorkflowSpec) (string, error) {
 	if spec == nil {
-		return "", apperrors.NewErrSpecUnhashable(errNoSpecToHash)
+		return "", designerrors.NewErrSpecUnhashable(errNoSpecToHash)
 	}
 	canonicalJSON, err := canonicalSpecJSON(spec)
 	if err != nil {
-		return "", apperrors.NewErrSpecUnhashable(err)
+		return "", designerrors.NewErrSpecUnhashable(err)
 	}
 	digest := sha256.Sum256(canonicalJSON)
 	return hex.EncodeToString(digest[:]), nil

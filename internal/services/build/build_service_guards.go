@@ -7,7 +7,8 @@ import (
 	"strconv"
 
 	"harness_cli/internal/adapters"
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/builderrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 )
 
@@ -17,10 +18,10 @@ var errBuilderRunAborted = errors.New("the builder run was aborted")
 // guardBuildSettings refuses a project folder that is not absolute and a missing random source (R01).
 func (service *buildService) guardBuildSettings() error {
 	if !filepath.IsAbs(service.settings.ProjectDirectory) {
-		return apperrors.NewErrBuildMisconfigured("ProjectDirectory", "must be an absolute path")
+		return builderrors.NewErrBuildMisconfigured("ProjectDirectory", "must be an absolute path")
 	}
 	if service.settings.RandomSource == nil {
-		return apperrors.NewErrBuildMisconfigured("RandomSource", "must be set")
+		return builderrors.NewErrBuildMisconfigured("RandomSource", "must be set")
 	}
 	return nil
 }
@@ -60,27 +61,27 @@ func guardBuilderRunFinished(ctx context.Context, nodeID string, runResult adapt
 	case adapters.StopReasonCompleted:
 		return nil
 	case adapters.StopReasonMaxTurns:
-		return apperrors.NewErrBuilderTurnLimit(nodeID)
+		return builderrors.NewErrBuilderTurnLimit(nodeID)
 	case adapters.StopReasonBudget:
-		return apperrors.NewErrBuilderBudgetExhausted(nodeID)
+		return builderrors.NewErrBuilderBudgetExhausted(nodeID)
 	case adapters.StopReasonAborted:
-		return apperrors.NewErrBuildCancelled(errBuilderRunAborted)
+		return builderrors.NewErrBuildCancelled(errBuilderRunAborted)
 	}
 	// An error stop, or a stop reason Forge does not know: fail closed and write nothing.
-	return apperrors.NewErrBuilderFailed(nodeID, errors.New("the run stopped with reason "+strconv.Quote(runResult.StopReason)))
+	return builderrors.NewErrBuilderFailed(nodeID, errors.New("the run stopped with reason "+strconv.Quote(runResult.StopReason)))
 }
 
 // builderCallError maps an error from CoreAdapter.Run: a done context is a cancel, a typed error keeps its exit
 // code, and any other error is ErrBuilderFailed.
 func builderCallError(ctx context.Context, nodeID string, runError error) error {
 	if ctx.Err() != nil {
-		return apperrors.NewErrBuildCancelled(ctx.Err())
+		return builderrors.NewErrBuildCancelled(ctx.Err())
 	}
-	var exitCoder apperrors.ExitCoder
+	var exitCoder sharederrors.ExitCoder
 	if errors.As(runError, &exitCoder) {
 		return runError
 	}
-	return apperrors.NewErrBuilderFailed(nodeID, runError)
+	return builderrors.NewErrBuilderFailed(nodeID, runError)
 }
 
 // layerForOneNode returns the layer when it holds exactly the node asked for; otherwise an error_infra layer that
@@ -106,12 +107,12 @@ func l1StopFor(nodeID string, layer models.LayerResult) (string, error) {
 		return "", nil
 	case models.CheckStatusFail:
 		failure := firstL1Failure(nodeResult)
-		return "node " + nodeID + " failed L1: " + failure.Assertion, apperrors.NewErrBuildNodeFailed(nodeID, failure.Assertion, failure.Message)
+		return "node " + nodeID + " failed L1: " + failure.Assertion, builderrors.NewErrBuildNodeFailed(nodeID, failure.Assertion, failure.Message)
 	case models.CheckStatusUnknown, models.CheckStatusSkipped:
 		reason := firstL1Note(layer)
-		return reason, apperrors.NewErrBuildInconclusive(nodeID, reason)
+		return reason, builderrors.NewErrBuildInconclusive(nodeID, reason)
 	default:
-		return "", apperrors.NewErrBuildInfrastructure(nodeID, firstL1Note(layer))
+		return "", builderrors.NewErrBuildInfrastructure(nodeID, firstL1Note(layer))
 	}
 }
 
@@ -138,14 +139,14 @@ func firstL1Note(layer models.LayerResult) string {
 // buildStatusFor is the result status for the error the build returns: none → built, 6 → failed,
 // 7 → blocked, 10 → cancelled, any other → error.
 func buildStatusFor(err error) string {
-	switch apperrors.ExitCodeFor(err) {
-	case apperrors.ExitCodeSuccess:
+	switch sharederrors.ExitCodeFor(err) {
+	case sharederrors.ExitCodeSuccess:
 		return models.BuildStatusBuilt
-	case apperrors.ExitCodeCheckFailed:
+	case sharederrors.ExitCodeCheckFailed:
 		return models.BuildStatusFailed
-	case apperrors.ExitCodeBlocked:
+	case sharederrors.ExitCodeBlocked:
 		return models.BuildStatusBlocked
-	case apperrors.ExitCodeCancelled:
+	case sharederrors.ExitCodeCancelled:
 		return models.BuildStatusCancelled
 	}
 	return models.BuildStatusError

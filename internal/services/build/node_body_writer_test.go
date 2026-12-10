@@ -7,7 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/builderrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/assets"
 	"harness_cli/internal/models"
 	"harness_cli/internal/storage"
@@ -291,15 +292,15 @@ func TestNodeBodyWriterRefusesPathsOutsideTheAllowlist(t *testing.T) {
 			_, writeError := writer.WriteNodeBody(testCase.node, testCase.output, nodeBodyTestSpecHash)
 
 			for _, err := range []error{pathsError, writeError} {
-				var notAllowedError *apperrors.ErrBuildWriteNotAllowed
+				var notAllowedError *builderrors.ErrBuildWriteNotAllowed
 				if !errors.As(err, &notAllowedError) {
 					t.Fatalf("expected ErrBuildWriteNotAllowed, got %v", err)
 				}
 				if notAllowedError.Path != testCase.expectedPath {
 					t.Errorf("expected path %q, got %q", testCase.expectedPath, notAllowedError.Path)
 				}
-				if apperrors.ExitCodeFor(err) != apperrors.ExitCodeInvalidInput {
-					t.Errorf("expected exit code 2, got %d", apperrors.ExitCodeFor(err))
+				if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeInvalidInput {
+					t.Errorf("expected exit code 2, got %d", sharederrors.ExitCodeFor(err))
 				}
 			}
 			if len(projectStore.writtenPaths) != 0 {
@@ -358,12 +359,12 @@ func TestNodeBodyWriterReturnsSavingAndLoadingErrors(t *testing.T) {
 
 		_, err := writer.WriteNodeBody(nodeBodyDraftNode(), draftOutput, nodeBodyTestSpecHash)
 
-		var savingError *apperrors.ErrSavingNodeBody
+		var savingError *builderrors.ErrSavingNodeBody
 		if !errors.As(err, &savingError) || savingError.Path != "prompts/draft.md" {
 			t.Fatalf("expected ErrSavingNodeBody for prompts/draft.md, got %v", err)
 		}
-		if !errors.Is(err, testutil.ErrDiskFull) || apperrors.ExitCodeFor(err) != apperrors.ExitCodeInternalError {
-			t.Errorf("expected the cause kept and exit 1, got %v (exit %d)", err, apperrors.ExitCodeFor(err))
+		if !errors.Is(err, testutil.ErrDiskFull) || sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeInternalError {
+			t.Errorf("expected the cause kept and exit 1, got %v (exit %d)", err, sharederrors.ExitCodeFor(err))
 		}
 	})
 
@@ -373,7 +374,7 @@ func TestNodeBodyWriterReturnsSavingAndLoadingErrors(t *testing.T) {
 
 		_, err := writer.WriteNodeBody(nodeBodyDraftNode(), draftOutput, nodeBodyTestSpecHash)
 
-		var savingError *apperrors.ErrSavingNodeBody
+		var savingError *builderrors.ErrSavingNodeBody
 		if !errors.As(err, &savingError) || savingError.Path != "src/nodes/draft/body.ts" {
 			t.Fatalf("expected ErrSavingNodeBody for the body, got %v", err)
 		}
@@ -408,11 +409,11 @@ func TestNodeBodyWriterReturnsSavingAndLoadingErrors(t *testing.T) {
 
 		expectedPaths := []string{"src/nodes/draft/body.ts", "prompts/draft.md"}
 		for index, err := range []error{bodyError, promptError} {
-			var loadingError *apperrors.ErrLoadingNodeBody
+			var loadingError *builderrors.ErrLoadingNodeBody
 			if !errors.As(err, &loadingError) || loadingError.Path != expectedPaths[index] {
 				t.Fatalf("expected ErrLoadingNodeBody for %s, got %v", expectedPaths[index], err)
 			}
-			if !errors.Is(err, testutil.ErrDiskFull) || apperrors.ExitCodeFor(err) != apperrors.ExitCodeInternalError {
+			if !errors.Is(err, testutil.ErrDiskFull) || sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeInternalError {
 				t.Errorf("expected the cause kept and exit 1, got %v", err)
 			}
 		}

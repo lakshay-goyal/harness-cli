@@ -7,7 +7,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/dtos"
 	"harness_cli/internal/mappers"
 	"harness_cli/internal/models"
@@ -93,7 +93,7 @@ func newRejectCommand(deployService deploy.DeployService) *cobra.Command {
 		RunE: func(command *cobra.Command, arguments []string) error {
 			// 1. A reject needs a reason; the service checks its length and shape.
 			if strings.TrimSpace(reason) == "" {
-				return apperrors.NewErrInvalidInput("reason", rejectNeedsAReasonText)
+				return sharederrors.NewErrInvalidInput("reason", rejectNeedsAReasonText)
 			}
 
 			// 2. Call the service once with a cli rejection.

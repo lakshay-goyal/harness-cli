@@ -5,7 +5,7 @@ import (
 	"log/slog"
 	"testing"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/designerrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/repositories"
 	"harness_cli/internal/services/design"
@@ -119,13 +119,13 @@ func lintAssertLoadErrorArtifact(t *testing.T, err error, expectedMalformed bool
 	t.Helper()
 
 	if expectedMalformed {
-		var malformedError *apperrors.ErrLintInputMalformed
+		var malformedError *designerrors.ErrLintInputMalformed
 		if !errors.As(err, &malformedError) || malformedError.Artifact != expectedArtifact {
 			t.Errorf("expected ErrLintInputMalformed for %s, got %v", expectedArtifact, err)
 		}
 		return
 	}
-	var loadingError *apperrors.ErrLoadingLintInput
+	var loadingError *designerrors.ErrLoadingLintInput
 	if !errors.As(err, &loadingError) || loadingError.Artifact != expectedArtifact {
 		t.Errorf("expected ErrLoadingLintInput for %s, got %v", expectedArtifact, err)
 	}

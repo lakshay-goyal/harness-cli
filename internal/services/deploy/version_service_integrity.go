@@ -8,7 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/deployerrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/services/design"
 )
@@ -45,11 +45,11 @@ func contentHash(files []models.VersionFileRecord) string {
 func (service *versionService) verifyVersionFiles(meta *models.WorkflowVersionMeta) error {
 	for _, file := range meta.Files {
 		if !isSafeVersionFilePath(file.Path) {
-			return apperrors.NewErrVersionCorrupt(meta.Version, file.Path, versionFileUnsafeReason)
+			return deployerrors.NewErrVersionCorrupt(meta.Version, file.Path, versionFileUnsafeReason)
 		}
 	}
 	if contentHash(meta.Files) != meta.ContentHash {
-		return apperrors.NewErrVersionCorrupt(meta.Version, versionStoredMetaFileName, versionContentHashReason)
+		return deployerrors.NewErrVersionCorrupt(meta.Version, versionStoredMetaFileName, versionContentHashReason)
 	}
 	for _, file := range meta.Files {
 		if err := service.verifyVersionFile(meta.Version, file); err != nil {
@@ -63,13 +63,13 @@ func (service *versionService) verifyVersionFiles(meta *models.WorkflowVersionMe
 func (service *versionService) verifyVersionFile(version string, file models.VersionFileRecord) error {
 	data, err := service.versionRepository.ReadVersionFile(version, file.Path)
 	if errors.Is(err, fs.ErrNotExist) {
-		return apperrors.NewErrVersionCorrupt(version, file.Path, versionFileMissingReason)
+		return deployerrors.NewErrVersionCorrupt(version, file.Path, versionFileMissingReason)
 	}
 	if err != nil {
 		return service.versionStoreReadError(err)
 	}
 	if sha256Hex(data) != file.SHA256 {
-		return apperrors.NewErrVersionCorrupt(version, file.Path, versionFileChangedReason)
+		return deployerrors.NewErrVersionCorrupt(version, file.Path, versionFileChangedReason)
 	}
 	return nil
 }

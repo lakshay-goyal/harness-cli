@@ -14,7 +14,7 @@ import (
 	"time"
 
 	"harness_cli/internal/adapters"
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/assets"
 	"harness_cli/internal/config"
 	"harness_cli/internal/logger"
@@ -365,11 +365,11 @@ func addAgentServices(application *App, builtRepositories repositorySet) error {
 func newToolGateSettings(appConfig config.Config) (shared.ToolGateSettings, error) {
 	absoluteProjectDirectory, err := filepath.Abs(appConfig.ProjectDirectory)
 	if err != nil {
-		return shared.ToolGateSettings{}, apperrors.NewErrBuildingApplication(config.ProjectDirectoryEnvName, err)
+		return shared.ToolGateSettings{}, sharederrors.NewErrBuildingApplication(config.ProjectDirectoryEnvName, err)
 	}
 	absoluteForgeDirectory, err := filepath.Abs(appConfig.ForgeDirectory)
 	if err != nil {
-		return shared.ToolGateSettings{}, apperrors.NewErrBuildingApplication(config.ForgeDirectoryEnvName, err)
+		return shared.ToolGateSettings{}, sharederrors.NewErrBuildingApplication(config.ForgeDirectoryEnvName, err)
 	}
 	return shared.ToolGateSettings{
 		ProjectDirectory: absoluteProjectDirectory,
@@ -406,7 +406,7 @@ func newTestIndexedLintService(application *App, builtRepositories repositorySet
 func addCostService(application *App) error {
 	costService, err := shared.NewCostService(assets.ModelPricesJSON, application.CurrentTime)
 	if err != nil {
-		return apperrors.NewErrBuildingApplication(modelPricesPart, err)
+		return sharederrors.NewErrBuildingApplication(modelPricesPart, err)
 	}
 	application.CostService = costService
 	return nil
@@ -515,7 +515,7 @@ func (adapter unavailableJudgeAdapter) Judge(ctx context.Context, request adapte
 func addSlotEngine(application *App) error {
 	catalog, err := intake.LoadIntentSlotCatalog(assets.IntentSlotsYAML)
 	if err != nil {
-		return apperrors.NewErrBuildingApplication(intentSlotCatalogPart, err)
+		return sharederrors.NewErrBuildingApplication(intentSlotCatalogPart, err)
 	}
 	application.SlotEngine = intake.NewSlotEngine(catalog)
 	return nil
@@ -526,7 +526,7 @@ func addSlotEngine(application *App) error {
 func addUsePolicyService(application *App) error {
 	workingDirectory, err := filepath.Abs(application.Config.ProjectDirectory)
 	if err != nil {
-		return apperrors.NewErrBuildingApplication(config.ProjectDirectoryEnvName, err)
+		return sharederrors.NewErrBuildingApplication(config.ProjectDirectoryEnvName, err)
 	}
 	application.AbsoluteProjectDirectory = workingDirectory
 	usePolicySettings := shared.UsePolicySettings{
@@ -604,7 +604,7 @@ func addDesignHelpers(application *App) error {
 		application.ProfileService, application.JudgeAdapter, application.Logger, application.CurrentTime)
 	designScoringService, err := design.NewDesignScoringService(design.DefaultDesignWeights())
 	if err != nil {
-		return apperrors.NewErrBuildingApplication(designWeightsPart, err)
+		return sharederrors.NewErrBuildingApplication(designWeightsPart, err)
 	}
 	application.DesignScoringService = designScoringService
 	return nil
@@ -614,7 +614,7 @@ func addDesignHelpers(application *App) error {
 func addCompileService(application *App) error {
 	nodeConfig, err := config.LoadNodeConfig()
 	if err != nil {
-		return apperrors.NewErrBuildingApplication(config.NodeCommandEnvName, err)
+		return sharederrors.NewErrBuildingApplication(config.NodeCommandEnvName, err)
 	}
 	application.NodeConfig = nodeConfig
 	application.NodeRunner = adapters.NewNodeRunner(nodeConfig.Command, application.ProcessRunner, application.CurrentTime)
@@ -626,7 +626,7 @@ func addCompileService(application *App) error {
 		compileTargets, application.ProjectFileStore, openLocalFileStore,
 		application.NodeRunner, config.NodeCheckTimeout, application.Logger)
 	if err != nil {
-		return apperrors.NewErrBuildingApplication(compileTargetsPart, err)
+		return sharederrors.NewErrBuildingApplication(compileTargetsPart, err)
 	}
 	application.CompileService = compileService
 	return nil
@@ -637,15 +637,15 @@ func newCompileTargets(application *App) ([]build.CompileTarget, error) {
 	typeScriptTarget, err := build.NewTypeScriptTarget(assets.TypeScriptTemplateFiles,
 		assets.TypeScriptRuntimeFiles, application.SpecService.SpecHash)
 	if err != nil {
-		return nil, apperrors.NewErrBuildingApplication(typeScriptTemplatesPart, err)
+		return nil, sharederrors.NewErrBuildingApplication(typeScriptTemplatesPart, err)
 	}
 	n8nTarget, err := build.NewN8nTarget(assets.N8nNodeTypesJSON, application.SpecService.SpecHash)
 	if err != nil {
-		return nil, apperrors.NewErrBuildingApplication(n8nNodeTypesPart, err)
+		return nil, sharederrors.NewErrBuildingApplication(n8nNodeTypesPart, err)
 	}
 	agentSDKTarget, err := build.NewAgentSDKTarget(assets.AgentSDKTemplateFiles, application.SpecService.SpecHash)
 	if err != nil {
-		return nil, apperrors.NewErrBuildingApplication(agentSDKTemplatesPart, err)
+		return nil, sharederrors.NewErrBuildingApplication(agentSDKTemplatesPart, err)
 	}
 	return []build.CompileTarget{typeScriptTarget, n8nTarget, agentSDKTarget}, nil
 }
@@ -677,7 +677,7 @@ func addWaveFiveServices(application *App, builtRepositories repositorySet) erro
 func absoluteForgeDirectory(appConfig config.Config) (string, error) {
 	forgeDirectory, err := filepath.Abs(appConfig.ForgeDirectory)
 	if err != nil {
-		return "", apperrors.NewErrBuildingApplication(config.ForgeDirectoryEnvName, err)
+		return "", sharederrors.NewErrBuildingApplication(config.ForgeDirectoryEnvName, err)
 	}
 	return forgeDirectory, nil
 }
@@ -729,7 +729,7 @@ func newDesignDependencies(application *App, builtRepositories repositorySet,
 func addNodeTestServices(application *App) error {
 	testGenerationService, err := build.NewTestGenerationService(assets.NodeTestTemplateFiles, application.Logger)
 	if err != nil {
-		return apperrors.NewErrBuildingApplication(nodeTestTemplatesPart, err)
+		return sharederrors.NewErrBuildingApplication(nodeTestTemplatesPart, err)
 	}
 	application.TestGenerationService = testGenerationService
 	nodeTestFileRunner := build.NewNodeTestFileRunner(application.NodeRunner, application.ProjectFileStore,
@@ -932,7 +932,7 @@ func addVerifyService(application *App, builtRepositories repositorySet, project
 	}
 	verifyService, err := verify.NewVerifyService(newVerifyDependencies(application, builtRepositories, agentEvalRunner))
 	if err != nil {
-		return apperrors.NewErrBuildingApplication(verifyLadderPart, err)
+		return sharederrors.NewErrBuildingApplication(verifyLadderPart, err)
 	}
 	application.VerifyService = verifyService
 	return nil
@@ -973,7 +973,7 @@ func newAgentEvalRunner(application *App, builtRepositories repositorySet, proje
 		SDKModulesDirectory: filepath.Join(sidecarConfig.Home, "typescript", "node_modules"),
 	})
 	if err != nil {
-		return nil, apperrors.NewErrBuildingApplication(agentEvalRunnerPart, err)
+		return nil, sharederrors.NewErrBuildingApplication(agentEvalRunnerPart, err)
 	}
 	return agentEvalRunner, nil
 }
@@ -991,7 +991,7 @@ func addMonitorService(application *App, builtRepositories repositorySet) error 
 		Clock: application.CurrentTime, Logger: application.Logger,
 	}, monitor.MonitorSettings{RunTimeout: monitorRunTimeout(), JudgeModel: ""}, monitor.DefaultMonitorThresholds())
 	if err != nil {
-		return apperrors.NewErrBuildingApplication(monitorsPart, err)
+		return sharederrors.NewErrBuildingApplication(monitorsPart, err)
 	}
 	application.MonitorService = monitorService
 	return nil
@@ -1093,7 +1093,7 @@ func newFixLoopService(application *App, builtRepositories repositorySet, projec
 			ProjectDirectory: projectDirectory,
 		})
 	if err != nil {
-		return nil, apperrors.NewErrBuildingApplication(fixLoopPart, err)
+		return nil, sharederrors.NewErrBuildingApplication(fixLoopPart, err)
 	}
 	return fixLoopService, nil
 }
@@ -1150,7 +1150,7 @@ func addAdoptService(application *App, builtRepositories repositorySet, forgeFil
 		N8nNodeTypesJSON: assets.N8nNodeTypesJSON, Logger: application.Logger,
 	})
 	if err != nil {
-		return apperrors.NewErrBuildingApplication(adoptPart, err)
+		return sharederrors.NewErrBuildingApplication(adoptPart, err)
 	}
 	application.AdoptService = adoptService
 	return nil
@@ -1228,7 +1228,7 @@ func addUpdateService(application *App, builtRepositories repositorySet, forgeFi
 	}
 	updateService, err := monitor.NewUpdateService(newUpdateDependencies(application, builtRepositories, forgeFileStore))
 	if err != nil {
-		return apperrors.NewErrBuildingApplication(updateFlowPart, err)
+		return sharederrors.NewErrBuildingApplication(updateFlowPart, err)
 	}
 	application.UpdateService = updateService
 	return nil
@@ -1385,7 +1385,7 @@ func addLiveProbeService(application *App, builtRepositories repositorySet, forg
 		Timeout: deploy.LiveProbeTimeout,
 	})
 	if err != nil {
-		return apperrors.NewErrBuildingApplication(liveProbePart, err)
+		return sharederrors.NewErrBuildingApplication(liveProbePart, err)
 	}
 	application.LiveProbeService = liveProbeService
 	return nil
@@ -1418,7 +1418,7 @@ func addAblationServices(application *App, builtRepositories repositorySet) erro
 	noResearchGapService, err := research.NewAblatedGapService(newGapDependencies(application, builtRepositories),
 		models.AblationNoResearch, application.Logger, application.CurrentTime)
 	if err != nil {
-		return apperrors.NewErrBuildingApplication(ablationsPart, err)
+		return sharederrors.NewErrBuildingApplication(ablationsPart, err)
 	}
 	application.noResearchServices = bench.NoResearchServices{GapService: noResearchGapService,
 		DesignService: noResearchDesignService, FixLoopService: noResearchFixLoopService}
@@ -1442,7 +1442,7 @@ func newNoResearchVerifyService(application *App, builtRepositories repositorySe
 		application.Logger, models.AblationNoResearch)
 	verifyService, err := verify.NewVerifyService(verifyDependencies)
 	if err != nil {
-		return nil, apperrors.NewErrBuildingApplication(ablationsPart, err)
+		return nil, sharederrors.NewErrBuildingApplication(ablationsPart, err)
 	}
 	return verifyService, nil
 }
@@ -1478,7 +1478,7 @@ func addAblatedPipelines(application *App, builtRepositories repositorySet) erro
 	ablatedPipelines, err := bench.NewAblatedPipelineServices(newPipelineDependencies(application, builtRepositories),
 		pipeline.PipelineSettings{ProjectDirectory: application.AbsoluteProjectDirectory}, application.noResearchServices)
 	if err != nil {
-		return apperrors.NewErrBuildingApplication(ablationsPart, err)
+		return sharederrors.NewErrBuildingApplication(ablationsPart, err)
 	}
 	application.AblatedPipelineServices = ablatedPipelines
 	return nil
@@ -1557,11 +1557,11 @@ func addNotificationServices(application *App, builtRepositories repositorySet) 
 		Clock:                  application.CurrentTime, Logger: application.Logger,
 	})
 	if err != nil {
-		return apperrors.NewErrBuildingApplication(postRunMonitorsPart, err)
+		return sharederrors.NewErrBuildingApplication(postRunMonitorsPart, err)
 	}
 	queryService, err := monitor.NewFailureNotificationQueryService(builtRepositories.notificationRepository, application.Logger)
 	if err != nil {
-		return apperrors.NewErrBuildingApplication(postRunMonitorsPart, err)
+		return sharederrors.NewErrBuildingApplication(postRunMonitorsPart, err)
 	}
 	application.FailureNotificationService = failureNotificationService
 	application.FailureNotificationQueryService = queryService
@@ -1574,7 +1574,7 @@ func addDeployDecorators(application *App) error {
 	monitoredDeployService, err := monitor.NewMonitoredDeployService(application.DeployService,
 		application.MonitorService, application.FailureNotificationService, application.Logger)
 	if err != nil {
-		return apperrors.NewErrBuildingApplication(postRunMonitorsPart, err)
+		return sharederrors.NewErrBuildingApplication(postRunMonitorsPart, err)
 	}
 	probeDeployService := deploy.NewProbeCheckedDeployService(monitoredDeployService, application.LiveProbeService)
 	application.ProbeDeployService = probeDeployService

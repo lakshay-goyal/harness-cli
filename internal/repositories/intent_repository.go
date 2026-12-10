@@ -9,7 +9,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/intakeerrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/storage"
 )
@@ -177,7 +177,7 @@ func toNamedSources(listName string, entries []map[string]any) ([]models.NamedSo
 	sources := []models.NamedSource{}
 	for index, entry := range entries {
 		if len(entry) != 1 {
-			return nil, apperrors.NewErrIntentFileShape(fmt.Sprintf("%s[%d]: each entry needs exactly one name", listName, index))
+			return nil, intakeerrors.NewErrIntentFileShape(fmt.Sprintf("%s[%d]: each entry needs exactly one name", listName, index))
 		}
 		for name, value := range entry {
 			source, err := toNamedSource(listName, index, name, value)
@@ -196,14 +196,14 @@ func toNamedSource(listName string, index int, name string, value any) (models.N
 	case string:
 		return models.NamedSource{Name: name, Value: typedValue}, nil
 	case map[any]any:
-		return models.NamedSource{}, apperrors.NewErrIntentFileShape(fmt.Sprintf("%s[%d]: the settings of %q must use text keys", listName, index, name))
+		return models.NamedSource{}, intakeerrors.NewErrIntentFileShape(fmt.Sprintf("%s[%d]: the settings of %q must use text keys", listName, index, name))
 	case map[string]any:
 		if hasNonTextKeys(typedValue) {
-			return models.NamedSource{}, apperrors.NewErrIntentFileShape(fmt.Sprintf("%s[%d]: the settings of %q must use text keys", listName, index, name))
+			return models.NamedSource{}, intakeerrors.NewErrIntentFileShape(fmt.Sprintf("%s[%d]: the settings of %q must use text keys", listName, index, name))
 		}
 		return models.NamedSource{Name: name, Settings: typedValue}, nil
 	default:
-		return models.NamedSource{}, apperrors.NewErrIntentFileShape(fmt.Sprintf("%s[%d]: the value of %q must be text or a mapping", listName, index, name))
+		return models.NamedSource{}, intakeerrors.NewErrIntentFileShape(fmt.Sprintf("%s[%d]: the value of %q must be text or a mapping", listName, index, name))
 	}
 }
 
@@ -239,7 +239,7 @@ func fromNamedSources(listName string, sources []models.NamedSource) ([]map[stri
 	entries := []map[string]any{}
 	for index, source := range sources {
 		if source.Value != "" && len(source.Settings) > 0 {
-			return nil, apperrors.NewErrIntentFileShape(fmt.Sprintf("%s[%d] %q has both a value and settings", listName, index, source.Name))
+			return nil, intakeerrors.NewErrIntentFileShape(fmt.Sprintf("%s[%d] %q has both a value and settings", listName, index, source.Name))
 		}
 		if len(source.Settings) > 0 {
 			entries = append(entries, map[string]any{source.Name: source.Settings})
@@ -260,7 +260,7 @@ func splitJudgeShorthand(index int, criterion models.SuccessCriterion) (models.S
 
 	shorthandRubric := match[1]
 	if criterion.Rubric != "" && criterion.Rubric != shorthandRubric {
-		return criterion, apperrors.NewErrIntentFileShape(fmt.Sprintf("success_criteria[%d]: check names rubric %q but rubric is %q",
+		return criterion, intakeerrors.NewErrIntentFileShape(fmt.Sprintf("success_criteria[%d]: check names rubric %q but rubric is %q",
 			index, shorthandRubric, criterion.Rubric))
 	}
 	criterion.Check = models.CriterionCheckJudge

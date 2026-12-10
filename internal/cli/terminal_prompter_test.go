@@ -12,7 +12,7 @@ import (
 	"testing"
 
 	"harness_cli/internal/adapters"
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/services/shared"
 )
@@ -261,15 +261,15 @@ func TestTerminalPrompterWritesTheReasonForEachInvalidLine(t *testing.T) {
 func TestTerminalPrompterStopsAfterThreeReasks(t *testing.T) {
 	_, actualOutput, err := prompterTestAsk(prompterTestSimpleQuestion(models.QuestionKindSingleChoice), "x\nx\nx\nx\nA\n")
 
-	var tooMany *apperrors.ErrTooManyInvalidAnswers
+	var tooMany *sharederrors.ErrTooManyInvalidAnswers
 	if !errors.As(err, &tooMany) {
 		t.Fatalf("expected ErrTooManyInvalidAnswers, got %v", err)
 	}
 	if tooMany.Attempts != 4 || tooMany.QuestionID != "q1" {
 		t.Fatalf("expected 4 attempts for q1, got %d for %q", tooMany.Attempts, tooMany.QuestionID)
 	}
-	if apperrors.ExitCodeFor(err) != apperrors.ExitCodeInvalidInput {
-		t.Fatalf("expected exit 2, got %d", apperrors.ExitCodeFor(err))
+	if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeInvalidInput {
+		t.Fatalf("expected exit 2, got %d", sharederrors.ExitCodeFor(err))
 	}
 	if reasonLines := strings.Count(actualOutput, "Try again."); reasonLines != 3 {
 		t.Fatalf("expected 3 reason lines, got %d in %q", reasonLines, actualOutput)
@@ -283,12 +283,12 @@ func TestTerminalPrompterReturnsInputClosedAtEndOfInput(t *testing.T) {
 
 		_, _, err := prompterTestAsk(question, "")
 
-		var inputClosed *apperrors.ErrPromptInputClosed
+		var inputClosed *sharederrors.ErrPromptInputClosed
 		if !errors.As(err, &inputClosed) {
 			t.Fatalf("expected ErrPromptInputClosed, got %v", err)
 		}
-		if apperrors.ExitCodeFor(err) != apperrors.ExitCodeCancelled {
-			t.Fatalf("expected exit 10, got %d", apperrors.ExitCodeFor(err))
+		if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeCancelled {
+			t.Fatalf("expected exit 10, got %d", sharederrors.ExitCodeFor(err))
 		}
 		if !strings.Contains(err.Error(), "--answers <file>") || !strings.Contains(err.Error(), "q1") {
 			t.Fatalf("expected the message to name the question and --answers <file>, got %q", err.Error())
@@ -313,15 +313,15 @@ func TestTerminalPrompterReturnsReadErrorWhenInputFails(t *testing.T) {
 
 	_, err := prompter.Ask(prompterTestSimpleQuestion(models.QuestionKindSingleChoice))
 
-	var readError *apperrors.ErrReadingPromptInput
+	var readError *sharederrors.ErrReadingPromptInput
 	if !errors.As(err, &readError) {
 		t.Fatalf("expected ErrReadingPromptInput, got %v", err)
 	}
 	if !errors.Is(err, cause) {
 		t.Fatalf("expected the cause to be kept, got %v", err)
 	}
-	if apperrors.ExitCodeFor(err) != apperrors.ExitCodeInternalError {
-		t.Fatalf("expected exit 1, got %d", apperrors.ExitCodeFor(err))
+	if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeInternalError {
+		t.Fatalf("expected exit 1, got %d", sharederrors.ExitCodeFor(err))
 	}
 }
 
@@ -331,15 +331,15 @@ func TestTerminalPrompterRejectsATooLongLine(t *testing.T) {
 
 	_, _, err := prompterTestAsk(prompterTestSimpleQuestion(models.QuestionKindSingleChoice), tooLongLine)
 
-	var invalidAnswer *apperrors.ErrInvalidAnswer
+	var invalidAnswer *sharederrors.ErrInvalidAnswer
 	if !errors.As(err, &invalidAnswer) {
 		t.Fatalf("expected ErrInvalidAnswer, got %v", err)
 	}
 	if invalidAnswer.Reason != "is longer than 65536 bytes" {
 		t.Fatalf("expected the too-long reason, got %q", invalidAnswer.Reason)
 	}
-	if apperrors.ExitCodeFor(err) != apperrors.ExitCodeInvalidInput {
-		t.Fatalf("expected exit 2, got %d", apperrors.ExitCodeFor(err))
+	if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeInvalidInput {
+		t.Fatalf("expected exit 2, got %d", sharederrors.ExitCodeFor(err))
 	}
 }
 
@@ -375,7 +375,7 @@ func TestTerminalPrompterRejectsALineOneByteOverTheLimit(t *testing.T) {
 
 		_, _, err := prompterTestAsk(question, input)
 
-		var invalidAnswer *apperrors.ErrInvalidAnswer
+		var invalidAnswer *sharederrors.ErrInvalidAnswer
 		if !errors.As(err, &invalidAnswer) || invalidAnswer.Reason != adapters.ReasonTextIsTooLong {
 			t.Fatalf("expected the too-long ErrInvalidAnswer, got %v", err)
 		}
@@ -433,7 +433,7 @@ func TestTerminalPrompterReturnsWriteErrorWhenALaterWriteFails(t *testing.T) {
 
 			_, err := prompter.Ask(prompterTestSimpleQuestion(models.QuestionKindSingleChoice))
 
-			var writeError *apperrors.ErrWritingPrompt
+			var writeError *sharederrors.ErrWritingPrompt
 			if !errors.As(err, &writeError) || !errors.Is(err, cause) {
 				t.Fatalf("expected ErrWritingPrompt with the cause, got %v", err)
 			}
@@ -474,7 +474,7 @@ func TestTerminalPrompterReturnsWriteErrorWhenOutputFails(t *testing.T) {
 
 	_, err := prompter.Ask(prompterTestSimpleQuestion(models.QuestionKindSingleChoice))
 
-	var writeError *apperrors.ErrWritingPrompt
+	var writeError *sharederrors.ErrWritingPrompt
 	if !errors.As(err, &writeError) {
 		t.Fatalf("expected ErrWritingPrompt, got %v", err)
 	}
@@ -496,7 +496,7 @@ func TestTerminalPrompterRejectsAnInvalidQuestionWithoutWriting(t *testing.T) {
 
 	_, err := prompter.Ask(question)
 
-	var invalidQuestion *apperrors.ErrInvalidQuestion
+	var invalidQuestion *sharederrors.ErrInvalidQuestion
 	if !errors.As(err, &invalidQuestion) {
 		t.Fatalf("expected ErrInvalidQuestion, got %v", err)
 	}

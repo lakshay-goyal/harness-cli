@@ -5,7 +5,7 @@ import (
 	"strings"
 	"unicode"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
 )
 
 // The first words a user types to choose a schedule form.
@@ -24,10 +24,10 @@ func Parse(expression string) (Schedule, error) {
 	// 1. Trim, then reject blank or too long input.
 	trimmedExpression := strings.Trim(expression, " \t")
 	if strings.TrimSpace(expression) == "" {
-		return Schedule{}, apperrors.NewErrInvalidSchedule(expression, FieldExpression, KindEmpty, "the schedule is blank")
+		return Schedule{}, sharederrors.NewErrInvalidSchedule(expression, FieldExpression, KindEmpty, "the schedule is blank")
 	}
 	if len(trimmedExpression) > maxExpressionLength {
-		return Schedule{}, apperrors.NewErrInvalidSchedule(trimmedExpression, FieldExpression, KindTooLong, fmt.Sprintf("the schedule is longer than %d bytes", maxExpressionLength))
+		return Schedule{}, sharederrors.NewErrInvalidSchedule(trimmedExpression, FieldExpression, KindTooLong, fmt.Sprintf("the schedule is longer than %d bytes", maxExpressionLength))
 	}
 
 	// 2. Split into words; only spaces and tabs may separate them.
@@ -47,13 +47,13 @@ func Parse(expression string) (Schedule, error) {
 	}
 	if strings.HasPrefix(firstWord, "@") {
 		reason := `macros like @daily are not supported; use "daily HH:MM"`
-		return Schedule{}, apperrors.NewErrInvalidSchedule(joinedExpression, FieldExpression, KindSyntax, reason)
+		return Schedule{}, sharederrors.NewErrInvalidSchedule(joinedExpression, FieldExpression, KindSyntax, reason)
 	}
 	if len(words) == cronFieldCount {
 		return parseCronFields(joinedExpression, words)
 	}
 	reason := "expected 5 fields: minute hour day-of-month month day-of-week"
-	return Schedule{}, apperrors.NewErrInvalidSchedule(joinedExpression, FieldExpression, KindFieldCount, reason)
+	return Schedule{}, sharederrors.NewErrInvalidSchedule(joinedExpression, FieldExpression, KindFieldCount, reason)
 }
 
 // isSpaceOrTab says whether a character separates words.
@@ -66,7 +66,7 @@ func guardOnlySpacesAndTabsSeparate(expression string) error {
 	for _, character := range expression {
 		if unicode.IsSpace(character) && !isSpaceOrTab(character) {
 			reason := "only spaces and tabs may separate fields"
-			return apperrors.NewErrInvalidSchedule(expression, FieldExpression, KindSyntax, reason)
+			return sharederrors.NewErrInvalidSchedule(expression, FieldExpression, KindSyntax, reason)
 		}
 	}
 	return nil

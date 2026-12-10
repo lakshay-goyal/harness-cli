@@ -2,7 +2,7 @@ package execution
 
 import (
 	"harness_cli/internal/adapters"
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 )
 
@@ -36,7 +36,7 @@ func chooseExecError(pipelineError error, schemaError error) error {
 // guardAblationInsideBenchWorkspace refuses an ablation when the ForgeBench workspace marker is missing (S75 R36).
 func guardAblationInsideBenchWorkspace(markerExists bool) error {
 	if !markerExists {
-		return apperrors.NewErrInvalidInput(execAblationFlag, execAblationOutsideWorkspaceReason)
+		return sharederrors.NewErrInvalidInput(execAblationFlag, execAblationOutsideWorkspaceReason)
 	}
 	return nil
 }

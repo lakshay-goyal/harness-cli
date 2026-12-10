@@ -4,7 +4,7 @@ import (
 	"errors"
 	"testing"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/config"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
@@ -16,7 +16,7 @@ func TestWaveFourBuildAppWithBadNodeCommandReturnsErrBuildingApplication(t *test
 
 	_, err := NewAppWithDependencies(config.Config{}, storage.NewMemoryFileStore(), storage.NewMemoryFileStore(), testutil.DiscardLogger())
 
-	var buildingError *apperrors.ErrBuildingApplication
+	var buildingError *sharederrors.ErrBuildingApplication
 	if !errors.As(err, &buildingError) {
 		t.Fatalf("expected ErrBuildingApplication, got %v", err)
 	}

@@ -10,7 +10,9 @@ import (
 	"testing"
 	"unicode/utf8"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
+	"harness_cli/internal/apperrors/simulateerrors"
+	"harness_cli/internal/apperrors/verifyerrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/repositories"
 	"harness_cli/internal/testutil"
@@ -47,7 +49,7 @@ func acceptanceExpectExitCode(t *testing.T, err error, expectedExitCode int) {
 	if err == nil {
 		t.Fatalf("expected an error with exit code %d, got nil", expectedExitCode)
 	}
-	if got := apperrors.ExitCodeFor(err); got != expectedExitCode {
+	if got := sharederrors.ExitCodeFor(err); got != expectedExitCode {
 		t.Errorf("expected exit code %d, got %d (%v)", expectedExitCode, got, err)
 	}
 }
@@ -55,11 +57,11 @@ func acceptanceExpectExitCode(t *testing.T, err error, expectedExitCode int) {
 // acceptanceExpectInvalidInput checks an ErrInvalidInput for one field with exit code 2.
 func acceptanceExpectInvalidInput(t *testing.T, err error, expectedField string) {
 	t.Helper()
-	var invalidInput *apperrors.ErrInvalidInput
+	var invalidInput *sharederrors.ErrInvalidInput
 	if !errors.As(err, &invalidInput) || invalidInput.Field != expectedField {
 		t.Errorf("expected ErrInvalidInput for field %q, got %v", expectedField, err)
 	}
-	acceptanceExpectExitCode(t, err, apperrors.ExitCodeInvalidInput)
+	acceptanceExpectExitCode(t, err, sharederrors.ExitCodeInvalidInput)
 }
 
 // acceptanceSimulationReads counts the reads of sim/<run>/summary.json made through the output reader.
@@ -80,11 +82,11 @@ func TestCollectAcceptanceReadsTheRunOnlyThroughTheSimulationOutputReader(t *tes
 
 	_, missingErr := missingSetup.collect("run-20261201T000000-ffffff")
 
-	var notFound *apperrors.ErrSimulationRunNotFound
+	var notFound *verifyerrors.ErrSimulationRunNotFound
 	if !errors.As(missingErr, &notFound) || notFound.RunID != "run-20261201T000000-ffffff" {
 		t.Errorf("expected ErrSimulationRunNotFound, got %v", missingErr)
 	}
-	acceptanceExpectExitCode(t, missingErr, apperrors.ExitCodeNotFound)
+	acceptanceExpectExitCode(t, missingErr, sharederrors.ExitCodeNotFound)
 
 	noLedgerSetup := newAcceptanceSetup(t)
 	outputs := acceptanceDefaultOutputs()
@@ -189,11 +191,11 @@ func TestCollectAcceptanceUsesTheL3RunOfTheLatestReport(t *testing.T) {
 
 		_, err := setup.collect("")
 
-		var noRun *apperrors.ErrNoSimulationRun
+		var noRun *verifyerrors.ErrNoSimulationRun
 		if !errors.As(err, &noRun) {
 			t.Errorf("%s: expected ErrNoSimulationRun, got %v", testCase.name, err)
 		}
-		acceptanceExpectExitCode(t, err, apperrors.ExitCodeNotFound)
+		acceptanceExpectExitCode(t, err, sharederrors.ExitCodeNotFound)
 		acceptanceExpectNothingChanged(t, setup)
 	}
 }
@@ -219,15 +221,15 @@ func TestCollectAcceptanceReportsAnUnreadableVerifyReportAsLoadingError(t *testi
 
 	_, err := setup.collect("")
 
-	var loadingError *apperrors.ErrLoadingAcceptanceInput
+	var loadingError *verifyerrors.ErrLoadingAcceptanceInput
 	if !errors.As(err, &loadingError) || loadingError.What != "verify report" {
 		t.Fatalf("expected ErrLoadingAcceptanceInput for the verify report, got %v", err)
 	}
 	if !errors.Is(err, loadingError.Err) || !strings.Contains(err.Error(), "schema_version 9") {
 		t.Errorf("expected the cause to be kept, got %v", err)
 	}
-	acceptanceExpectExitCode(t, err, apperrors.ExitCodeInternalError)
-	var noRun *apperrors.ErrNoSimulationRun
+	acceptanceExpectExitCode(t, err, sharederrors.ExitCodeInternalError)
+	var noRun *verifyerrors.ErrNoSimulationRun
 	if errors.As(err, &noRun) {
 		t.Errorf("must not be ErrNoSimulationRun")
 	}
@@ -247,7 +249,7 @@ func TestCollectAcceptanceTreatsReportsWithoutAUsableL3RunAsNoSimulationRun(t *t
 
 		_, err := setup.collect("")
 
-		var noRun *apperrors.ErrNoSimulationRun
+		var noRun *verifyerrors.ErrNoSimulationRun
 		if !errors.As(err, &noRun) {
 			t.Errorf("%s: expected ErrNoSimulationRun, got %v", name, err)
 		}
@@ -277,31 +279,31 @@ func TestCollectAcceptanceRefusesMissingCorruptOrAbortedRuns(t *testing.T) {
 		expectedExit int
 		check        func(t *testing.T, err error)
 	}{
-		{name: "aborted", outputs: &abortedOutputs, expectedExit: apperrors.ExitCodeCheckFailed, check: func(t *testing.T, err error) {
+		{name: "aborted", outputs: &abortedOutputs, expectedExit: sharederrors.ExitCodeCheckFailed, check: func(t *testing.T, err error) {
 			t.Helper()
 
-			var incomplete *apperrors.ErrAcceptanceRunIncomplete
+			var incomplete *verifyerrors.ErrAcceptanceRunIncomplete
 			if !errors.As(err, &incomplete) || incomplete.RunID != acceptanceTestRunID || incomplete.Status != "aborted" || incomplete.Message != "disk full" {
 				t.Errorf("expected ErrAcceptanceRunIncomplete with the message, got %v", err)
 			}
 		}},
-		{name: "run id differs from the folder", outputs: &otherRunOutputs, expectedExit: apperrors.ExitCodeInternalError, check: func(t *testing.T, err error) {
+		{name: "run id differs from the folder", outputs: &otherRunOutputs, expectedExit: sharederrors.ExitCodeInternalError, check: func(t *testing.T, err error) {
 			t.Helper()
 
-			var unreadable *apperrors.ErrSimulationOutputUnreadable
+			var unreadable *simulateerrors.ErrSimulationOutputUnreadable
 			if !errors.As(err, &unreadable) || unreadable.File != "sim/"+acceptanceTestRunID+"/summary.json" || unreadable.Line != 0 || unreadable.Reason != "run_id is run-20261130T000000-ffffff" {
 				t.Errorf("expected the run_id mismatch error, got %v", err)
 			}
 		}},
-		{name: "summary is not json", summaryText: "{bad", expectedExit: apperrors.ExitCodeInternalError, check: func(t *testing.T, err error) {
+		{name: "summary is not json", summaryText: "{bad", expectedExit: sharederrors.ExitCodeInternalError, check: func(t *testing.T, err error) {
 			t.Helper()
 
-			var unreadable *apperrors.ErrSimulationOutputUnreadable
+			var unreadable *simulateerrors.ErrSimulationOutputUnreadable
 			if !errors.As(err, &unreadable) {
 				t.Errorf("expected ErrSimulationOutputUnreadable, got %v", err)
 			}
 		}},
-		{name: "schema version 2", summaryText: `{"schema_version":2,"run_id":"` + acceptanceTestRunID + `","status":"completed"}`, expectedExit: apperrors.ExitCodeInternalError},
+		{name: "schema version 2", summaryText: `{"schema_version":2,"run_id":"` + acceptanceTestRunID + `","status":"completed"}`, expectedExit: sharederrors.ExitCodeInternalError},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -333,12 +335,12 @@ func TestCollectAcceptanceRefusesEveryNonCompletedStatus(t *testing.T) {
 
 		_, err := setup.collect(acceptanceTestRunID)
 
-		var incomplete *apperrors.ErrAcceptanceRunIncomplete
+		var incomplete *verifyerrors.ErrAcceptanceRunIncomplete
 		if !errors.As(err, &incomplete) {
 			t.Errorf("status %q: expected ErrAcceptanceRunIncomplete, got %v", status, err)
 			continue
 		}
-		acceptanceExpectExitCode(t, err, apperrors.ExitCodeCheckFailed)
+		acceptanceExpectExitCode(t, err, sharederrors.ExitCodeCheckFailed)
 		if strings.Contains(err.Error(), ": ;") || strings.Contains(err.Error(), ": ; run") {
 			t.Errorf("status %q: an empty error text must not leave \": ;\" in %q", status, err.Error())
 		}
@@ -353,11 +355,11 @@ func TestCollectAcceptanceMapsDecodeAndReadErrors(t *testing.T) {
 
 	_, ledgerErr := badLedgerSetup.collect(acceptanceTestRunID)
 
-	var unreadable *apperrors.ErrSimulationOutputUnreadable
+	var unreadable *simulateerrors.ErrSimulationOutputUnreadable
 	if !errors.As(ledgerErr, &unreadable) || unreadable.Line != 3 {
 		t.Errorf("E08: expected ErrSimulationOutputUnreadable on line 3, got %v", ledgerErr)
 	}
-	acceptanceExpectExitCode(t, ledgerErr, apperrors.ExitCodeInternalError)
+	acceptanceExpectExitCode(t, ledgerErr, sharederrors.ExitCodeInternalError)
 	acceptanceExpectNothingChanged(t, badLedgerSetup)
 
 	corruptLabelsSetup := newAcceptanceSetup(t)
@@ -367,11 +369,11 @@ func TestCollectAcceptanceMapsDecodeAndReadErrors(t *testing.T) {
 
 	_, labelsErr := corruptLabelsSetup.collect(acceptanceTestRunID)
 
-	var corrupt *apperrors.ErrAcceptanceLabelsCorrupt
+	var corrupt *verifyerrors.ErrAcceptanceLabelsCorrupt
 	if !errors.As(labelsErr, &corrupt) || corrupt.Line != 1 {
 		t.Errorf("E24: expected ErrAcceptanceLabelsCorrupt on line 1, got %v", labelsErr)
 	}
-	acceptanceExpectExitCode(t, labelsErr, apperrors.ExitCodeInternalError)
+	acceptanceExpectExitCode(t, labelsErr, sharederrors.ExitCodeInternalError)
 	acceptanceExpectNothingChanged(t, corruptLabelsSetup)
 
 	failingSetup := newAcceptanceSetup(t)
@@ -379,11 +381,11 @@ func TestCollectAcceptanceMapsDecodeAndReadErrors(t *testing.T) {
 
 	_, failingErr := failingSetup.collect(acceptanceTestRunID)
 
-	var loading *apperrors.ErrLoadingAcceptanceInput
+	var loading *verifyerrors.ErrLoadingAcceptanceInput
 	if !errors.As(failingErr, &loading) || !errors.Is(failingErr, testutil.ErrDiskFull) {
 		t.Errorf("expected ErrLoadingAcceptanceInput keeping the cause, got %v", failingErr)
 	}
-	acceptanceExpectExitCode(t, failingErr, apperrors.ExitCodeInternalError)
+	acceptanceExpectExitCode(t, failingErr, sharederrors.ExitCodeInternalError)
 
 	readerFailsSetup := newAcceptanceSetup(t)
 	readerFailsSetup.readerStore.readError = testutil.ErrDiskFull
@@ -403,11 +405,11 @@ func TestCollectAcceptanceWithNothingToReviewReturnsNoSamples(t *testing.T) {
 
 	_, err := setup.collect(acceptanceTestRunID)
 
-	var noSamples *apperrors.ErrNoAcceptanceSamples
+	var noSamples *verifyerrors.ErrNoAcceptanceSamples
 	if !errors.As(err, &noSamples) || noSamples.RunID != acceptanceTestRunID {
 		t.Errorf("expected ErrNoAcceptanceSamples, got %v", err)
 	}
-	acceptanceExpectExitCode(t, err, apperrors.ExitCodeBlocked)
+	acceptanceExpectExitCode(t, err, sharederrors.ExitCodeBlocked)
 	acceptanceExpectNothingChanged(t, setup)
 }
 
@@ -597,22 +599,22 @@ func TestCollectAcceptanceStartsTheSimulatePhaseOnlyWhenNotRunning(t *testing.T)
 		}
 	}
 
-	orderError := apperrors.NewErrPhaseOutOfOrder("simulate", "verify", "pending")
+	orderError := sharederrors.NewErrPhaseOutOfOrder("simulate", "verify", "pending")
 	failingSetup := newAcceptanceSetup(t)
 	failingSetup.phase.startError = orderError
 	_, startErr := failingSetup.collect(acceptanceTestRunID)
 	if !errors.Is(startErr, orderError) {
 		t.Errorf("expected the phase error unchanged, got %v", startErr)
 	}
-	acceptanceExpectExitCode(t, startErr, apperrors.ExitCodeGateNotPassed)
+	acceptanceExpectExitCode(t, startErr, sharederrors.ExitCodeGateNotPassed)
 	if len(failingSetup.prompter.questions) != 0 || failingSetup.labelStore.appendCalls != 0 {
 		t.Errorf("expected nothing asked or saved")
 	}
 
 	stateSetup := newAcceptanceSetup(t)
-	stateSetup.phase.stateError = apperrors.NewErrProjectNotFound("/tmp/x")
+	stateSetup.phase.stateError = sharederrors.NewErrProjectNotFound("/tmp/x")
 	_, stateErr := stateSetup.collect(acceptanceTestRunID)
-	acceptanceExpectExitCode(t, stateErr, apperrors.ExitCodeNotFound)
+	acceptanceExpectExitCode(t, stateErr, sharederrors.ExitCodeNotFound)
 }
 
 // T23 (R20, R21): the verdict, reason and decision questions have the §4.4 shape.
@@ -665,8 +667,8 @@ func TestCollectAcceptanceAsksVerdictReasonAndDecisionQuestions(t *testing.T) {
 
 // T24 (R20, R22, E20, E21, E22): a prompt error or a cancelled context stops the run with nothing saved.
 func TestCollectAcceptanceStopsWithoutSavingWhenCancelledOrPromptFails(t *testing.T) {
-	closedError := apperrors.NewErrPromptInputClosed("acceptance.S04.verdict")
-	missingError := apperrors.NewErrAnswerMissing("acceptance.S03.reason", "acceptance.S03.reason", "answers.json")
+	closedError := sharederrors.NewErrPromptInputClosed("acceptance.S04.verdict")
+	missingError := sharederrors.NewErrAnswerMissing("acceptance.S03.reason", "acceptance.S03.reason", "answers.json")
 	for _, scriptedError := range []error{closedError, missingError} {
 		setup := newAcceptanceSetup(t)
 		setup.prompter.errors = map[string]error{"acceptance.S03.reason": scriptedError, "acceptance.S04.verdict": scriptedError}
@@ -696,11 +698,11 @@ func TestCollectAcceptanceStopsWithoutSavingWhenCancelledOrPromptFails(t *testin
 
 	_, err := cancelSetup.service.CollectAcceptance(ctx, acceptanceTestRunID, cancelSetup.prompter)
 
-	var cancelled *apperrors.ErrAcceptanceCancelled
+	var cancelled *verifyerrors.ErrAcceptanceCancelled
 	if !errors.As(err, &cancelled) {
 		t.Errorf("expected ErrAcceptanceCancelled, got %v", err)
 	}
-	acceptanceExpectExitCode(t, err, apperrors.ExitCodeCancelled)
+	acceptanceExpectExitCode(t, err, sharederrors.ExitCodeCancelled)
 	if len(cancelSetup.prompter.questions) != 2 || cancelSetup.labelStore.appendCalls != 0 || len(cancelSetup.phase.gates) != 0 {
 		t.Errorf("expected two questions and nothing saved, got %d questions", len(cancelSetup.prompter.questions))
 	}
@@ -718,7 +720,7 @@ func TestCollectAcceptanceCancelledBeforeTheDecisionSavesNothing(t *testing.T) {
 
 	_, err := setup.service.CollectAcceptance(ctx, acceptanceTestRunID, setup.prompter)
 
-	var cancelled *apperrors.ErrAcceptanceCancelled
+	var cancelled *verifyerrors.ErrAcceptanceCancelled
 	if !errors.As(err, &cancelled) {
 		t.Fatalf("expected ErrAcceptanceCancelled, got %v", err)
 	}
@@ -849,11 +851,11 @@ func TestCollectAcceptanceReturnsSavingErrorWhenAppendFails(t *testing.T) {
 
 	_, err := setup.collect(acceptanceTestRunID)
 
-	var savingError *apperrors.ErrSavingAcceptanceLabels
+	var savingError *verifyerrors.ErrSavingAcceptanceLabels
 	if !errors.As(err, &savingError) || !errors.Is(err, testutil.ErrDiskFull) {
 		t.Errorf("expected ErrSavingAcceptanceLabels keeping the cause, got %v", err)
 	}
-	acceptanceExpectExitCode(t, err, apperrors.ExitCodeInternalError)
+	acceptanceExpectExitCode(t, err, sharederrors.ExitCodeInternalError)
 	if len(setup.phase.gates) != 0 {
 		t.Errorf("expected no gate")
 	}
@@ -903,11 +905,11 @@ func TestCollectAcceptanceRejectedReturnsResultAndSimulationRejected(t *testing.
 
 	result, err := setup.collect(acceptanceTestRunID)
 
-	var rejected *apperrors.ErrSimulationRejected
+	var rejected *verifyerrors.ErrSimulationRejected
 	if !errors.As(err, &rejected) || rejected.RunID != acceptanceTestRunID || rejected.PassedCount != 7 || rejected.TotalCount != 7 {
 		t.Fatalf("expected ErrSimulationRejected (7 of 7), got %v", err)
 	}
-	acceptanceExpectExitCode(t, err, apperrors.ExitCodeBlocked)
+	acceptanceExpectExitCode(t, err, sharederrors.ExitCodeBlocked)
 	if result.Decision != "rejected" || result.SimulationRunID != acceptanceTestRunID || result.Session != 1 || result.PassedCount != 7 {
 		t.Errorf("expected the rejected result with counts, got %+v", result)
 	}
@@ -992,27 +994,27 @@ func TestAcceptanceErrorsHaveExitCodeCodeAndMessage(t *testing.T) {
 		wantCode     string
 		wantMessage  string
 	}{
-		{"no run", apperrors.NewErrNoSimulationRun(), 3, "no_simulation_run",
+		{"no run", verifyerrors.NewErrNoSimulationRun(), 3, "no_simulation_run",
 			"no simulation run to accept: the latest verify report has no L3 simulation; run forge verify, or pass --run <run-id>"},
-		{"run not found", apperrors.NewErrSimulationRunNotFound("sim-1"), 3, "simulation_run_not_found",
+		{"run not found", verifyerrors.NewErrSimulationRunNotFound("sim-1"), 3, "simulation_run_not_found",
 			`simulation run "sim-1" not found (no sim/sim-1/summary.json)`},
-		{"incomplete", apperrors.NewErrAcceptanceRunIncomplete("sim-1", "failed", "bad"), 6, "acceptance_run_incomplete",
+		{"incomplete", verifyerrors.NewErrAcceptanceRunIncomplete("sim-1", "failed", "bad"), 6, "acceptance_run_incomplete",
 			`simulation run "sim-1" did not complete (status "failed"): bad; run forge simulate again`},
-		{"no samples", apperrors.NewErrNoAcceptanceSamples("sim-1"), 7, "no_acceptance_samples",
+		{"no samples", verifyerrors.NewErrNoAcceptanceSamples("sim-1"), 7, "no_acceptance_samples",
 			`simulation run "sim-1" produced no outputs or failures to review`},
-		{"loading", apperrors.NewErrLoadingAcceptanceInput("verify report", cause), 1, "loading_acceptance_input_failed",
+		{"loading", verifyerrors.NewErrLoadingAcceptanceInput("verify report", cause), 1, "loading_acceptance_input_failed",
 			"could not read verify report: boom"},
-		{"corrupt", apperrors.NewErrAcceptanceLabelsCorrupt("labels.jsonl", 2, cause), 1, "acceptance_labels_corrupt",
+		{"corrupt", verifyerrors.NewErrAcceptanceLabelsCorrupt("labels.jsonl", 2, cause), 1, "acceptance_labels_corrupt",
 			"acceptance labels labels.jsonl are not valid (line 2): boom"},
-		{"saving", apperrors.NewErrSavingAcceptanceLabels(cause), 1, "saving_acceptance_labels_failed",
+		{"saving", verifyerrors.NewErrSavingAcceptanceLabels(cause), 1, "saving_acceptance_labels_failed",
 			"could not save acceptance labels: boom"},
-		{"rejected", apperrors.NewErrSimulationRejected("sim-1", 1, 4), 7, "simulation_rejected",
+		{"rejected", verifyerrors.NewErrSimulationRejected("sim-1", 1, 4), 7, "simulation_rejected",
 			`simulation run "sim-1" was not accepted (1 of 4 samples passed); fix the workflow and run forge simulate again`},
-		{"cancelled", apperrors.NewErrAcceptanceCancelled(cause), 10, "acceptance_cancelled", ""},
+		{"cancelled", verifyerrors.NewErrAcceptanceCancelled(cause), 10, "acceptance_cancelled", ""},
 	}
 	for _, testCase := range cases {
-		exitCoder, isExitCoder := testCase.err.(apperrors.ExitCoder)
-		errorCoder, isErrorCoder := testCase.err.(apperrors.ErrorCoder)
+		exitCoder, isExitCoder := testCase.err.(sharederrors.ExitCoder)
+		errorCoder, isErrorCoder := testCase.err.(sharederrors.ErrorCoder)
 		if !isExitCoder || !isErrorCoder {
 			t.Fatalf("%s: error must have an exit code and an error code", testCase.name)
 		}

@@ -8,7 +8,8 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/monitorerrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/dtos"
 	"harness_cli/internal/mappers"
 	"harness_cli/internal/models"
@@ -85,7 +86,7 @@ func newUpdateCommand(updateService monitor.UpdateService) *cobra.Command {
 			result, err := runUpdateAction(command, updateService, action, arguments, options, prompter)
 
 			// 3. A rollback prints its result before the error; any other error prints nothing (R41).
-			var rolledBack *apperrors.ErrUpdateRolledBack
+			var rolledBack *monitorerrors.ErrUpdateRolledBack
 			if err != nil && !errors.As(err, &rolledBack) {
 				return err
 			}
@@ -110,7 +111,7 @@ func newUpdateCommand(updateService monitor.UpdateService) *cobra.Command {
 
 // updateActionOf picks the one action the arguments ask for, or returns ErrInvalidInput field arguments.
 func updateActionOf(command *cobra.Command, arguments []string, options *updateCommandOptions) (string, error) {
-	invalidArguments := apperrors.NewErrInvalidInput(updateArgumentsField, updateArgumentsReason)
+	invalidArguments := sharederrors.NewErrInvalidInput(updateArgumentsField, updateArgumentsReason)
 	if len(arguments) > updateMaximumPositionalArgs {
 		return "", invalidArguments
 	}

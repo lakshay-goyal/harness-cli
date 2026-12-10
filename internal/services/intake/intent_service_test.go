@@ -9,7 +9,8 @@ import (
 	"strings"
 	"testing"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/intakeerrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/repositories"
 	"harness_cli/internal/storage"
@@ -90,15 +91,15 @@ func TestValidateIntentReturnsEveryProblemInOrderWithInvalidError(t *testing.T) 
 	if !reflect.DeepEqual(problems, expectedProblems) {
 		t.Errorf("expected problems\n%+v\ngot\n%+v", expectedProblems, problems)
 	}
-	var invalidError *apperrors.ErrIntentInvalid
+	var invalidError *intakeerrors.ErrIntentInvalid
 	if !errors.As(err, &invalidError) {
 		t.Fatalf("expected ErrIntentInvalid, got %v", err)
 	}
 	if invalidError.ProblemCount != 3 {
 		t.Errorf("expected a problem count of 3, got %d", invalidError.ProblemCount)
 	}
-	if apperrors.ExitCodeFor(err) != apperrors.ExitCodeInvalidInput {
-		t.Errorf("expected exit code %d, got %d", apperrors.ExitCodeInvalidInput, apperrors.ExitCodeFor(err))
+	if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeInvalidInput {
+		t.Errorf("expected exit code %d, got %d", sharederrors.ExitCodeInvalidInput, sharederrors.ExitCodeFor(err))
 	}
 }
 
@@ -121,15 +122,15 @@ func TestIntentServiceReturnsNotFoundWhenThereIsNoIntent(t *testing.T) {
 
 			err := testCase.callMethod(intentService)
 
-			var notFoundError *apperrors.ErrIntentNotFound
+			var notFoundError *intakeerrors.ErrIntentNotFound
 			if !errors.As(err, &notFoundError) {
 				t.Fatalf("expected ErrIntentNotFound, got %v", err)
 			}
 			if !strings.HasSuffix(notFoundError.Location, "intent.yaml") {
 				t.Errorf("expected the location to name intent.yaml, got %q", notFoundError.Location)
 			}
-			if apperrors.ExitCodeFor(err) != apperrors.ExitCodeNotFound {
-				t.Errorf("expected exit code %d, got %d", apperrors.ExitCodeNotFound, apperrors.ExitCodeFor(err))
+			if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeNotFound {
+				t.Errorf("expected exit code %d, got %d", sharederrors.ExitCodeNotFound, sharederrors.ExitCodeFor(err))
 			}
 			files, listError := fileStore.ListFiles("")
 			if listError != nil || len(files) != 0 {
@@ -171,15 +172,15 @@ func TestIntentServiceReturnsLoadingErrorWhenStorageFails(t *testing.T) {
 			_, checkFileError := intentService.CheckIntentFile()
 
 			for _, err := range []error{getError, describeError, validateError, checkFileError} {
-				var loadingError *apperrors.ErrLoadingIntent
+				var loadingError *intakeerrors.ErrLoadingIntent
 				if !errors.As(err, &loadingError) {
 					t.Fatalf("expected ErrLoadingIntent, got %v", err)
 				}
 				if !errors.Is(err, testutil.ErrDiskFull) {
 					t.Errorf("expected the storage cause to be kept, got %v", err)
 				}
-				if apperrors.ExitCodeFor(err) != apperrors.ExitCodeInternalError {
-					t.Errorf("expected exit code %d, got %d", apperrors.ExitCodeInternalError, apperrors.ExitCodeFor(err))
+				if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeInternalError {
+					t.Errorf("expected exit code %d, got %d", sharederrors.ExitCodeInternalError, sharederrors.ExitCodeFor(err))
 				}
 			}
 			if !strings.Contains(logOutput.String(), "level=ERROR") {
@@ -211,12 +212,12 @@ func TestIntentServiceReturnsNotFoundWhenTheFileVanishesBeforeTheRead(t *testing
 
 	_, err := intentService.GetIntent()
 
-	var notFoundError *apperrors.ErrIntentNotFound
+	var notFoundError *intakeerrors.ErrIntentNotFound
 	if !errors.As(err, &notFoundError) {
 		t.Fatalf("expected ErrIntentNotFound, got %v", err)
 	}
-	if apperrors.ExitCodeFor(err) != apperrors.ExitCodeNotFound {
-		t.Errorf("expected exit code %d, got %d", apperrors.ExitCodeNotFound, apperrors.ExitCodeFor(err))
+	if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeNotFound {
+		t.Errorf("expected exit code %d, got %d", sharederrors.ExitCodeNotFound, sharederrors.ExitCodeFor(err))
 	}
 }
 
@@ -234,7 +235,7 @@ func TestValidateIntentLogsTheProblemCount(t *testing.T) {
 
 	_, err := intentService.ValidateIntent()
 
-	var invalidError *apperrors.ErrIntentInvalid
+	var invalidError *intakeerrors.ErrIntentInvalid
 	if !errors.As(err, &invalidError) {
 		t.Fatalf("expected ErrIntentInvalid, got %v", err)
 	}
@@ -257,7 +258,7 @@ func TestIntentServiceReturnsMalformedForBadYAML(t *testing.T) {
 	_, checkFileError := intentService.CheckIntentFile()
 
 	for _, err := range []error{getError, describeError, validateError, checkFileError} {
-		var malformedError *apperrors.ErrIntentMalformed
+		var malformedError *intakeerrors.ErrIntentMalformed
 		if !errors.As(err, &malformedError) {
 			t.Fatalf("expected ErrIntentMalformed, got %v", err)
 		}
@@ -265,8 +266,8 @@ func TestIntentServiceReturnsMalformedForBadYAML(t *testing.T) {
 		if !errors.As(err, &decodeError) {
 			t.Errorf("expected the decode error to be kept as the cause, got %v", err)
 		}
-		if apperrors.ExitCodeFor(err) != apperrors.ExitCodeInvalidInput {
-			t.Errorf("expected exit code %d, got %d", apperrors.ExitCodeInvalidInput, apperrors.ExitCodeFor(err))
+		if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeInvalidInput {
+			t.Errorf("expected exit code %d, got %d", sharederrors.ExitCodeInvalidInput, sharederrors.ExitCodeFor(err))
 		}
 		if !strings.Contains(err.Error(), location) || !strings.Contains(err.Error(), "line 11") {
 			t.Errorf("expected the message to name %q and line 11, got %q", location, err.Error())
@@ -340,12 +341,12 @@ func TestDescribeIntentReturnsHashAndSignatureMatch(t *testing.T) {
 
 		_, err := intentService.DescribeIntent()
 
-		var unhashableError *apperrors.ErrIntentUnhashable
+		var unhashableError *intakeerrors.ErrIntentUnhashable
 		if !errors.As(err, &unhashableError) {
 			t.Fatalf("expected ErrIntentUnhashable, got %v", err)
 		}
-		if apperrors.ExitCodeFor(err) != apperrors.ExitCodeInvalidInput {
-			t.Errorf("expected exit code %d, got %d", apperrors.ExitCodeInvalidInput, apperrors.ExitCodeFor(err))
+		if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeInvalidInput {
+			t.Errorf("expected exit code %d, got %d", sharederrors.ExitCodeInvalidInput, sharederrors.ExitCodeFor(err))
 		}
 	})
 }
@@ -409,15 +410,15 @@ func TestCheckIntentFileReturnsProblemsWithInvalidError(t *testing.T) {
 
 			intentCheck, err := intentService.CheckIntentFile()
 
-			var invalidError *apperrors.ErrIntentInvalid
+			var invalidError *intakeerrors.ErrIntentInvalid
 			if !errors.As(err, &invalidError) {
 				t.Fatalf("expected ErrIntentInvalid, got %v", err)
 			}
 			if invalidError.ProblemCount != len(testCase.expectedPaths) {
 				t.Errorf("expected a problem count of %d, got %d", len(testCase.expectedPaths), invalidError.ProblemCount)
 			}
-			if apperrors.ExitCodeFor(err) != apperrors.ExitCodeInvalidInput {
-				t.Errorf("expected exit code %d, got %d", apperrors.ExitCodeInvalidInput, apperrors.ExitCodeFor(err))
+			if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeInvalidInput {
+				t.Errorf("expected exit code %d, got %d", sharederrors.ExitCodeInvalidInput, sharederrors.ExitCodeFor(err))
 			}
 			var problemPaths []string
 			for _, problem := range intentCheck.Problems {

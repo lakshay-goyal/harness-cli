@@ -4,7 +4,7 @@ import (
 	"regexp"
 	"strings"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 )
 
@@ -62,7 +62,7 @@ func parseCommandReference(value string) (models.SecretReference, bool) {
 // The error never contains the value.
 func RequireSecretReference(field string, value string) error {
 	if _, isReference := ParseSecretReference(value); !isReference {
-		return apperrors.NewErrInvalidInput(field, literalSecretReason)
+		return sharederrors.NewErrInvalidInput(field, literalSecretReason)
 	}
 	return nil
 }

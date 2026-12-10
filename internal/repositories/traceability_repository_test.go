@@ -9,7 +9,8 @@ import (
 	"strings"
 	"testing"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/designerrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
@@ -115,7 +116,7 @@ func TestSaveMatrixRejectsNilAndReturnsRawWriteErrors(t *testing.T) {
 
 		err := traceabilityRepository.SaveMatrix(nil)
 
-		var invalidInputError *apperrors.ErrInvalidInput
+		var invalidInputError *sharederrors.ErrInvalidInput
 		if !errors.As(err, &invalidInputError) {
 			t.Fatalf("expected ErrInvalidInput, got %v", err)
 		}
@@ -135,7 +136,7 @@ func TestSaveMatrixRejectsNilAndReturnsRawWriteErrors(t *testing.T) {
 		if !errors.Is(err, testutil.ErrDiskFull) {
 			t.Fatalf("expected testutil.ErrDiskFull, got %v", err)
 		}
-		var savingError *apperrors.ErrSavingTraceability
+		var savingError *designerrors.ErrSavingTraceability
 		if errors.As(err, &savingError) {
 			t.Error("expected the raw store error; wrapping belongs to the service")
 		}
@@ -174,12 +175,12 @@ func TestFindMatrixRejectsCorruptFiles(t *testing.T) {
 
 			matrix, err := traceabilityRepository.FindMatrix()
 
-			var corruptError *apperrors.ErrTraceabilityFileCorrupt
+			var corruptError *designerrors.ErrTraceabilityFileCorrupt
 			if !errors.As(err, &corruptError) {
 				t.Fatalf("expected ErrTraceabilityFileCorrupt, got %v (matrix %+v)", err, matrix)
 			}
-			if apperrors.ExitCodeFor(err) != apperrors.ExitCodeInternalError {
-				t.Errorf("expected exit code 1, got %d", apperrors.ExitCodeFor(err))
+			if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeInternalError {
+				t.Errorf("expected exit code 1, got %d", sharederrors.ExitCodeFor(err))
 			}
 		})
 	}
@@ -209,14 +210,14 @@ func TestFindMatrixRejectsNewerSchemaVersions(t *testing.T) {
 
 	_, err := traceabilityRepository.FindMatrix()
 
-	var unsupportedError *apperrors.ErrUnsupportedTraceabilityVersion
+	var unsupportedError *designerrors.ErrUnsupportedTraceabilityVersion
 	if !errors.As(err, &unsupportedError) {
 		t.Fatalf("expected ErrUnsupportedTraceabilityVersion, got %v", err)
 	}
 	if unsupportedError.Found != 2 || unsupportedError.Supported != 1 {
 		t.Errorf("expected found 2 and supported 1, got %+v", unsupportedError)
 	}
-	if apperrors.ExitCodeFor(err) != apperrors.ExitCodeInternalError {
-		t.Errorf("expected exit code 1, got %d", apperrors.ExitCodeFor(err))
+	if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeInternalError {
+		t.Errorf("expected exit code 1, got %d", sharederrors.ExitCodeFor(err))
 	}
 }

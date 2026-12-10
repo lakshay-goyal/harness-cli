@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/builderrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/services/shared"
 )
@@ -150,7 +150,7 @@ type typeScriptTrigger struct {
 // buildNodeDefinition checks one node and returns its canonical definition JSON.
 func buildNodeDefinition(spec *models.WorkflowSpec, node models.SpecNode, runPositions map[string]int) (string, error) {
 	if !typeScriptNodeIDPattern.MatchString(node.ID) {
-		return "", apperrors.NewErrCompileSpecUnsupported(node.ID, "id", unsupportedNodeIDReason)
+		return "", builderrors.NewErrCompileSpecUnsupported(node.ID, "id", unsupportedNodeIDReason)
 	}
 	definition := typeScriptNodeDefinition{
 		ID:           node.ID,
@@ -251,7 +251,7 @@ func checkNodeKindRules(spec *models.WorkflowSpec, node models.SpecNode) error {
 func parseUses(node models.SpecNode) (string, string, error) {
 	match := typeScriptUsesPattern.FindStringSubmatch(node.Uses)
 	if match == nil {
-		return "", "", apperrors.NewErrCompileSpecUnsupported(node.ID, "uses", unsupportedUsesReason)
+		return "", "", builderrors.NewErrCompileSpecUnsupported(node.ID, "uses", unsupportedUsesReason)
 	}
 	return match[1], match[2], nil
 }
@@ -260,10 +260,10 @@ func parseUses(node models.SpecNode) (string, string, error) {
 func parseInputBinding(node models.SpecNode, bindingText string, runPositions map[string]int) (typeScriptInputBinding, error) {
 	match := typeScriptBindingPattern.FindStringSubmatch(strings.TrimSpace(bindingText))
 	if match == nil {
-		return typeScriptInputBinding{}, apperrors.NewErrCompileSpecUnsupported(node.ID, "in", unsupportedBindingFormReason)
+		return typeScriptInputBinding{}, builderrors.NewErrCompileSpecUnsupported(node.ID, "in", unsupportedBindingFormReason)
 	}
 	if !runsBefore(match[1], node.ID, runPositions) {
-		return typeScriptInputBinding{}, apperrors.NewErrCompileSpecUnsupported(node.ID, "in", fmt.Sprintf(unsupportedBindingOrderReason, match[1]))
+		return typeScriptInputBinding{}, builderrors.NewErrCompileSpecUnsupported(node.ID, "in", fmt.Sprintf(unsupportedBindingOrderReason, match[1]))
 	}
 	return typeScriptInputBinding{Node: match[1], Field: match[2]}, nil
 }
@@ -279,7 +279,7 @@ func parseIdempotencyKey(node models.SpecNode, runPositions map[string]int) ([]t
 	keyText := strings.TrimSpace(node.IdempotencyKey)
 	if keyText == "" {
 		if node.Effects == models.NodeEffectWrite || node.Effects == models.NodeEffectExternalWrite {
-			return nil, apperrors.NewErrCompileSpecUnsupported(node.ID, "idempotency_key", unsupportedMissingKeyReason)
+			return nil, builderrors.NewErrCompileSpecUnsupported(node.ID, "idempotency_key", unsupportedMissingKeyReason)
 		}
 		return nil, nil
 	}
@@ -292,7 +292,7 @@ func parseIdempotencyKey(node models.SpecNode, runPositions map[string]int) ([]t
 	for _, partText := range partTexts {
 		keyPart, isValid := parseKeyPart(strings.TrimSpace(partText), node.ID, runPositions)
 		if !isValid {
-			return nil, apperrors.NewErrCompileSpecUnsupported(node.ID, "idempotency_key", unsupportedKeyReason)
+			return nil, builderrors.NewErrCompileSpecUnsupported(node.ID, "idempotency_key", unsupportedKeyReason)
 		}
 		keyParts = append(keyParts, keyPart)
 	}
@@ -324,11 +324,11 @@ func mapRetryPolicy(node models.SpecNode) (typeScriptRetryPolicy, error) {
 		return retryPolicy, nil
 	}
 	if node.Retry.Max > maxNodeRetries {
-		return typeScriptRetryPolicy{}, apperrors.NewErrCompileSpecUnsupported(node.ID, "retry", unsupportedRetryMaxReason)
+		return typeScriptRetryPolicy{}, builderrors.NewErrCompileSpecUnsupported(node.ID, "retry", unsupportedRetryMaxReason)
 	}
 	for _, retryOn := range node.Retry.On {
 		if !isRetryableCondition(retryOn) {
-			return typeScriptRetryPolicy{}, apperrors.NewErrCompileSpecUnsupported(node.ID, "retry", fmt.Sprintf(unsupportedRetryOnReason, retryOn))
+			return typeScriptRetryPolicy{}, builderrors.NewErrCompileSpecUnsupported(node.ID, "retry", fmt.Sprintf(unsupportedRetryOnReason, retryOn))
 		}
 	}
 	if len(node.Retry.On) > 0 {
@@ -359,7 +359,7 @@ func durationMilliseconds(nodeID string, field string, durationText string, defa
 	}
 	duration, err := time.ParseDuration(durationText)
 	if err != nil || duration <= 0 {
-		return 0, apperrors.NewErrCompileSpecUnsupported(nodeID, field, unsupportedTimeoutReason)
+		return 0, builderrors.NewErrCompileSpecUnsupported(nodeID, field, unsupportedTimeoutReason)
 	}
 	return duration.Milliseconds(), nil
 }
@@ -378,7 +378,7 @@ func orderNodes(spec *models.WorkflowSpec) ([]models.SpecNode, error) {
 	for len(orderedNodes) < len(spec.Nodes) {
 		nextIndex := firstReadyNodeIndex(spec.Nodes, placed, incomingEdgeCount)
 		if nextIndex < 0 {
-			return nil, apperrors.NewErrCompileSpecUnsupported(unsupportedEdgesName, unsupportedEdgesName, fmt.Sprintf(unsupportedCycleReason, unplacedNodeList(spec.Nodes, placed)))
+			return nil, builderrors.NewErrCompileSpecUnsupported(unsupportedEdgesName, unsupportedEdgesName, fmt.Sprintf(unsupportedCycleReason, unplacedNodeList(spec.Nodes, placed)))
 		}
 		nextNode := spec.Nodes[nextIndex]
 		placed[nextNode.ID] = true
@@ -401,7 +401,7 @@ func checkEdgeNodesExist(spec *models.WorkflowSpec) error {
 	for _, edge := range spec.Edges {
 		for _, edgeEnd := range edge {
 			if !knownNodes[edgeEnd] {
-				return apperrors.NewErrCompileSpecUnsupported(unsupportedEdgesName, unsupportedEdgesName, fmt.Sprintf(unsupportedUnknownEdgeNodeReason, edgeEnd))
+				return builderrors.NewErrCompileSpecUnsupported(unsupportedEdgesName, unsupportedEdgesName, fmt.Sprintf(unsupportedUnknownEdgeNodeReason, edgeEnd))
 			}
 		}
 	}
@@ -441,7 +441,7 @@ func checkOnFail(spec *models.WorkflowSpec, node models.SpecNode) error {
 			return nil
 		}
 	}
-	return apperrors.NewErrCompileSpecUnsupported(node.ID, "on_fail", unsupportedOnFailReason)
+	return builderrors.NewErrCompileSpecUnsupported(node.ID, "on_fail", unsupportedOnFailReason)
 }
 
 // isDirectSuccessor reports whether an edge goes from one node straight to the other.
@@ -476,7 +476,7 @@ func triggerTimeZone(trigger models.SpecTrigger, intent *models.IntentContract) 
 	if intent != nil && strings.TrimSpace(intent.OwnerTimezone) != "" {
 		return strings.TrimSpace(intent.OwnerTimezone), nil
 	}
-	return "", apperrors.NewErrCompileSpecUnsupported(unsupportedTriggerName, "tz", unsupportedTimeZoneReason)
+	return "", builderrors.NewErrCompileSpecUnsupported(unsupportedTriggerName, "tz", unsupportedTimeZoneReason)
 }
 
 // promptFileFor returns prompts/<id>.md for an llm node, and "" for every other kind.

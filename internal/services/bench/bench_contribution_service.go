@@ -10,7 +10,8 @@ import (
 	"strings"
 	"time"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/bencherrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/repositories"
 	"harness_cli/internal/requests"
@@ -180,7 +181,7 @@ func (service *benchContributionService) loadFailedRun(runID string) error {
 func (service *benchContributionService) loadFixture(runID string) (*models.RegressionFixture, error) {
 	fixture, err := service.regressionFixtureRepository.FindRegressionFixture(runID)
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil, apperrors.NewErrBenchContributionFixtureMissing(runID)
+		return nil, bencherrors.NewErrBenchContributionFixtureMissing(runID)
 	}
 	if err != nil {
 		return nil, service.inputLoadError(contributionRegressionsFolder+runID+".json", err)
@@ -192,7 +193,7 @@ func (service *benchContributionService) loadFixture(runID string) (*models.Regr
 func (service *benchContributionService) loadIntent() (*models.IntentContract, error) {
 	intent, err := service.intentRepository.FindIntent()
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil, apperrors.NewErrBenchContributionInputMissing(contributionIntentArtifact)
+		return nil, bencherrors.NewErrBenchContributionInputMissing(contributionIntentArtifact)
 	}
 	if err != nil {
 		return nil, service.inputLoadError(contributionIntentArtifact, err)
@@ -219,11 +220,11 @@ func (service *benchContributionService) loadMatchingSpec(fixture *models.Regres
 // inputLoadError returns a load error that already knows its exit code unchanged. Any other error is logged once
 // (artifact and error code only, never its text) and wrapped as ErrLoadingBenchContributionInput (R07).
 func (service *benchContributionService) inputLoadError(artifact string, err error) error {
-	var exitCoder apperrors.ExitCoder
+	var exitCoder sharederrors.ExitCoder
 	if errors.As(err, &exitCoder) {
 		return err
 	}
-	loadingError := &apperrors.ErrLoadingBenchContributionInput{Artifact: artifact, Err: err}
+	loadingError := &bencherrors.ErrLoadingBenchContributionInput{Artifact: artifact, Err: err}
 	service.logger.Error("bench contribution input could not be read", "artifact", artifact, "error_code", loadingError.ErrorCode())
 	return loadingError
 }
@@ -235,7 +236,7 @@ func (service *benchContributionService) buildDraft(taskID string, request reque
 	knownTerms := CollectKnownTerms(intent, service.homeDirectory, request.RedactTerms)
 	anonymizer, err := NewAnonymizer(service.secretScanner, knownTerms)
 	if err != nil {
-		anonymizerError := &apperrors.ErrBenchContributionAnonymizerFailed{Err: err}
+		anonymizerError := &bencherrors.ErrBenchContributionAnonymizerFailed{Err: err}
 		service.logger.Error("bench contribution anonymizer could not be built", "error_code", anonymizerError.ErrorCode())
 		return models.BenchContributionDraft{}, nil, anonymizerError
 	}
@@ -268,7 +269,7 @@ func (service *benchContributionService) saveDraftFiles(task *models.BenchTask) 
 func (service *benchContributionService) confirmDraftReloads(taskID string) error {
 	loadedTask, err := service.openContributionTasks().FindTask(taskID)
 	if err != nil {
-		return service.removeDraftFiles(taskID, apperrors.NewErrBenchContributionDraftInvalid(taskID, err.Error()))
+		return service.removeDraftFiles(taskID, bencherrors.NewErrBenchContributionDraftInvalid(taskID, err.Error()))
 	}
 	if err := CheckContributionDraft(loadedTask, service.specService); err != nil {
 		return service.removeDraftFiles(taskID, err)
@@ -299,7 +300,7 @@ func (service *benchContributionService) saveContributionRecord(taskID string, a
 
 // savingError logs a failed write (task id and error code only) and wraps it as ErrSavingBenchContribution.
 func (service *benchContributionService) savingError(taskID string, err error) error {
-	savingFailure := &apperrors.ErrSavingBenchContribution{TaskID: taskID, Err: err}
+	savingFailure := &bencherrors.ErrSavingBenchContribution{TaskID: taskID, Err: err}
 	service.logger.Error("bench contribution draft could not be saved", "task_id", taskID, "error_code", savingFailure.ErrorCode())
 	return savingFailure
 }

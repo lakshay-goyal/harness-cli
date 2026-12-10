@@ -13,7 +13,7 @@ import (
 	"time"
 
 	"harness_cli/internal/adapters"
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/verifyerrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/repositories"
 	"harness_cli/internal/services/build"
@@ -141,28 +141,28 @@ func evalTimeoutFor(definition build.AgentDefinition) time.Duration {
 func (runner *AgentSDKEvalRunner) prepareSandbox(definition build.AgentDefinition, node models.SpecNode, runID string, caseInput json.RawMessage) (string, error) {
 	sandboxDirectory := filepath.Join(runner.dependencies.SandboxDirectory, runID)
 	if err := os.RemoveAll(sandboxDirectory); err != nil {
-		return "", apperrors.NewErrAgentEvalRunFailed(runID, "could not clear the sandbox", err)
+		return "", verifyerrors.NewErrAgentEvalRunFailed(runID, "could not clear the sandbox", err)
 	}
 	if err := os.MkdirAll(filepath.Join(sandboxDirectory, agentEvalWorkspaceName), 0o755); err != nil {
-		return "", apperrors.NewErrAgentEvalRunFailed(runID, "could not create the sandbox", err)
+		return "", verifyerrors.NewErrAgentEvalRunFailed(runID, "could not create the sandbox", err)
 	}
 	sandboxStore := storage.NewLocalFileStore(sandboxDirectory)
 	templateData := build.BuildAgentSDKTemplateData(node, definition)
 	renderedFiles, err := runner.target.RenderProject(templateData, node.ID)
 	if err != nil {
-		return "", apperrors.NewErrAgentEvalRunFailed(runID, "could not render the project", err)
+		return "", verifyerrors.NewErrAgentEvalRunFailed(runID, "could not render the project", err)
 	}
 	if err := build.GuardOneSourcePerOutputPath(renderedFiles); err != nil {
-		return "", apperrors.NewErrAgentEvalRunFailed(runID, "could not render the project", err)
+		return "", verifyerrors.NewErrAgentEvalRunFailed(runID, "could not render the project", err)
 	}
 	if err := build.WriteRenderedFiles(renderedFiles, map[string]bool{}, sandboxStore); err != nil {
-		return "", apperrors.NewErrAgentEvalRunFailed(runID, "could not write the project", err)
+		return "", verifyerrors.NewErrAgentEvalRunFailed(runID, "could not write the project", err)
 	}
 	if err := runner.writePromptAndCase(sandboxStore, definition, node, caseInput); err != nil {
-		return "", apperrors.NewErrAgentEvalRunFailed(runID, "could not write the prompt and the case", err)
+		return "", verifyerrors.NewErrAgentEvalRunFailed(runID, "could not write the prompt and the case", err)
 	}
 	if err := os.Symlink(runner.dependencies.SDKModulesDirectory, filepath.Join(sandboxDirectory, "node_modules")); err != nil {
-		return "", apperrors.NewErrAgentEvalRunFailed(runID, "could not link node_modules", err)
+		return "", verifyerrors.NewErrAgentEvalRunFailed(runID, "could not link node_modules", err)
 	}
 	return sandboxDirectory, nil
 }
@@ -207,10 +207,10 @@ func (runner *AgentSDKEvalRunner) runEvalProcess(ctx context.Context, sandboxDir
 		return agentEvalRunOutput{}, ctx.Err()
 	}
 	if err != nil {
-		return agentEvalRunOutput{}, apperrors.NewErrAgentEvalRunFailed(runID, "node could not run", err)
+		return agentEvalRunOutput{}, verifyerrors.NewErrAgentEvalRunFailed(runID, "node could not run", err)
 	}
 	if result.ExitCode != 0 && result.ExitCode != agentEvalProcessExitFailed {
-		return agentEvalRunOutput{}, apperrors.NewErrAgentEvalRunFailed(runID, "node exited with code "+agentEvalNumberText(result.ExitCode), nil)
+		return agentEvalRunOutput{}, verifyerrors.NewErrAgentEvalRunFailed(runID, "node exited with code "+agentEvalNumberText(result.ExitCode), nil)
 	}
 	return readAgentEvalRunOutput(sandboxDirectory, runID, result.Stdout)
 }
@@ -219,15 +219,15 @@ func (runner *AgentSDKEvalRunner) runEvalProcess(ctx context.Context, sandboxDir
 func readAgentEvalRunOutput(sandboxDirectory string, runID string, standardOutput []byte) (agentEvalRunOutput, error) {
 	summary, err := parseAgentEvalSummary(standardOutput)
 	if err != nil {
-		return agentEvalRunOutput{}, apperrors.NewErrAgentEvalRunFailed(runID, "the last stdout line is not an agent run summary", err)
+		return agentEvalRunOutput{}, verifyerrors.NewErrAgentEvalRunFailed(runID, "the last stdout line is not an agent run summary", err)
 	}
 	events, err := readAgentEvalEvents(sandboxDirectory, runID)
 	if err != nil {
-		return agentEvalRunOutput{}, apperrors.NewErrAgentEvalRunFailed(runID, "could not read "+agentEvalEventsFileName, err)
+		return agentEvalRunOutput{}, verifyerrors.NewErrAgentEvalRunFailed(runID, "could not read "+agentEvalEventsFileName, err)
 	}
 	fileCount, err := countAgentEvalWorkspaceFiles(filepath.Join(sandboxDirectory, agentEvalWorkspaceName))
 	if err != nil {
-		return agentEvalRunOutput{}, apperrors.NewErrAgentEvalRunFailed(runID, "could not read the workspace", err)
+		return agentEvalRunOutput{}, verifyerrors.NewErrAgentEvalRunFailed(runID, "could not read the workspace", err)
 	}
 	structured := bytes.TrimSpace(summary.StructuredOutput)
 	hasStructured := len(structured) > 0 && string(structured) != shared.ApprovalNullPayload
@@ -319,13 +319,13 @@ func computeOutcomeChecks(definition build.AgentDefinition, output agentEvalRunO
 func orderAgentEvalEvents(runID string, output agentEvalRunOutput, checks []adapters.OutcomeCheckPayload) ([]adapters.Event, error) {
 	runFinished, hasRunFinished := lastAgentEvalRunFinished(output.Events)
 	if !hasRunFinished {
-		return nil, apperrors.NewErrAgentEvalRunFailed(runID, "agent_events.jsonl has no run_finished event", nil)
+		return nil, verifyerrors.NewErrAgentEvalRunFailed(runID, "agent_events.jsonl has no run_finished event", nil)
 	}
 	ordered := agentEvalOrderedRunEvents(output.Events, runFinished)
 	for _, check := range checks {
 		encoded, err := json.Marshal(check)
 		if err != nil {
-			return nil, apperrors.NewErrAgentEvalRunFailed(runID, "could not encode an outcome check", err)
+			return nil, verifyerrors.NewErrAgentEvalRunFailed(runID, "could not encode an outcome check", err)
 		}
 		ordered = append(ordered, adapters.Event{At: runFinished.At, Type: adapters.EventTypeOutcomeCheck, Data: encoded})
 	}
@@ -379,7 +379,7 @@ func isAgentEvalUpstreamError(event adapters.Event) bool {
 func (runner *AgentSDKEvalRunner) appendAgentEvalEvents(runID string, events []adapters.Event) error {
 	for _, event := range events {
 		if err := runner.dependencies.EventRepository.AppendEvent(event); err != nil {
-			return apperrors.NewErrAgentEvalRunFailed(runID, "could not append an event", err)
+			return verifyerrors.NewErrAgentEvalRunFailed(runID, "could not append an event", err)
 		}
 	}
 	return nil

@@ -4,7 +4,8 @@ import (
 	"strings"
 	"testing"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/intakeerrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/requests"
 	"harness_cli/internal/testutil"
@@ -37,7 +38,7 @@ func TestIntentSignCommandPrintsSignature(t *testing.T) {
 
 			result := runCommandForTest(t, newIntentSignCommand(fakeService), "", testCase.arguments...)
 
-			if result.ExitCode != apperrors.ExitCodeSuccess {
+			if result.ExitCode != sharederrors.ExitCodeSuccess {
 				t.Fatalf("expected success, got exit %d and stderr %q", result.ExitCode, result.Stderr)
 			}
 			expectedOutput := "intent signed by " + testCase.expectedSigner + " at 2026-11-28 09:00 UTC\n" +
@@ -60,9 +61,9 @@ func TestIntentSignCommandReturnsServiceExitCodes(t *testing.T) {
 		err              error
 		expectedExitCode int
 	}{
-		{name: "no intent", err: apperrors.NewErrIntentNotFound("/work/.forge/intent.yaml"), expectedExitCode: apperrors.ExitCodeNotFound},
-		{name: "not signable", err: apperrors.NewErrIntentNotSignable([]string{"slot accounts: required and still open"}), expectedExitCode: apperrors.ExitCodeGateNotPassed},
-		{name: "refused", err: apperrors.NewErrRequestRefused("spam", []string{"spam-purchased-list"}, []string{"bulk email"}, []string{"Email only people who opted in"}), expectedExitCode: apperrors.ExitCodePolicyRefused},
+		{name: "no intent", err: intakeerrors.NewErrIntentNotFound("/work/.forge/intent.yaml"), expectedExitCode: sharederrors.ExitCodeNotFound},
+		{name: "not signable", err: intakeerrors.NewErrIntentNotSignable([]string{"slot accounts: required and still open"}), expectedExitCode: sharederrors.ExitCodeGateNotPassed},
+		{name: "refused", err: sharederrors.NewErrRequestRefused("spam", []string{"spam-purchased-list"}, []string{"bulk email"}, []string{"Email only people who opted in"}), expectedExitCode: sharederrors.ExitCodePolicyRefused},
 	}
 
 	for _, testCase := range testCases {
@@ -103,7 +104,7 @@ func TestIntentSignCommandRejectsArgumentsAndBadSigner(t *testing.T) {
 
 			result := runCommandForTest(t, newIntentSignCommand(fakeService), "", testCase.arguments...)
 
-			if result.ExitCode != apperrors.ExitCodeInvalidInput {
+			if result.ExitCode != sharederrors.ExitCodeInvalidInput {
 				t.Errorf("expected exit 2, got %d (stderr %q)", result.ExitCode, result.Stderr)
 			}
 			if !strings.Contains(result.Stderr, testCase.expectedField) {

@@ -5,14 +5,14 @@ import (
 	"testing"
 	"time"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
 )
 
 // simulateRequestRequireField fails unless err is ErrInvalidInput for the field (exit 2).
 func simulateRequestRequireField(t *testing.T, err error, field string) {
 	t.Helper()
 
-	var invalidInputError *apperrors.ErrInvalidInput
+	var invalidInputError *sharederrors.ErrInvalidInput
 	if !errors.As(err, &invalidInputError) {
 		t.Fatalf("expected ErrInvalidInput for %q, got %v", field, err)
 	}
@@ -22,8 +22,8 @@ func simulateRequestRequireField(t *testing.T, err error, field string) {
 	if invalidInputError.Reason == "" {
 		t.Errorf("expected a reason naming the rule for %q", field)
 	}
-	if apperrors.ExitCodeFor(err) != apperrors.ExitCodeInvalidInput {
-		t.Errorf("expected exit code 2, got %d", apperrors.ExitCodeFor(err))
+	if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeInvalidInput {
+		t.Errorf("expected exit code 2, got %d", sharederrors.ExitCodeFor(err))
 	}
 }
 

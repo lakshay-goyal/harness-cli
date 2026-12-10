@@ -6,7 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/deployerrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/repositories"
 	"harness_cli/internal/requests"
@@ -34,7 +35,7 @@ func TestProbeCommandPrintsResultAndExitCodes(t *testing.T) {
 
 		result := runCommandForTest(t, newProbeCommand(service), "")
 
-		if result.ExitCode != apperrors.ExitCodeSuccess || result.Stdout != probeCommandPassedText {
+		if result.ExitCode != sharederrors.ExitCodeSuccess || result.Stdout != probeCommandPassedText {
 			t.Errorf("expected exit 0 and\n%s\ngot exit %d and\n%s\n(stderr %q)", probeCommandPassedText, result.ExitCode, result.Stdout, result.Stderr)
 		}
 		if !reflect.DeepEqual(service.liveRequests, []requests.ProbeRequest{{Trigger: models.LiveProbeTriggerManual, NodeIDs: []string{}}}) &&
@@ -44,7 +45,7 @@ func TestProbeCommandPrintsResultAndExitCodes(t *testing.T) {
 	})
 
 	t.Run("failed prints the block first, then exit 6", func(t *testing.T) {
-		probeError := apperrors.NewErrLiveProbeFailed(probeCommandRunID, models.LiveProbeStatusFailed, []string{"fetch_mentions scope_missing (unauthorized 403)"})
+		probeError := deployerrors.NewErrLiveProbeFailed(probeCommandRunID, models.LiveProbeStatusFailed, []string{"fetch_mentions scope_missing (unauthorized 403)"})
 		service := &probeCommandFakeLiveProbeService{record: probeCommandFailedRecord(), err: probeError}
 
 		result := runCommandForTest(t, newProbeCommand(service), "", "--node", "next_post", "--node", "fetch_mentions")
@@ -52,7 +53,7 @@ func TestProbeCommandPrintsResultAndExitCodes(t *testing.T) {
 		if result.Stdout != probeCommandFailedText {
 			t.Errorf("expected the §4.10 text exactly\n%s\ngot\n%s", probeCommandFailedText, result.Stdout)
 		}
-		if result.ExitCode != apperrors.ExitCodeCheckFailed || !strings.Contains(result.Stderr, "did not pass") {
+		if result.ExitCode != sharederrors.ExitCodeCheckFailed || !strings.Contains(result.Stderr, "did not pass") {
 			t.Errorf("expected exit 6 with the error on stderr, got %d and %q", result.ExitCode, result.Stderr)
 		}
 		if len(service.liveRequests) != 1 || !reflect.DeepEqual(service.liveRequests[0].NodeIDs, []string{"next_post", "fetch_mentions"}) {
@@ -64,13 +65,13 @@ func TestProbeCommandPrintsResultAndExitCodes(t *testing.T) {
 		record := probeCommandFailedRecord()
 		record.Status = models.LiveProbeStatusNoReadNodes
 		record.Nodes = []models.LiveProbeNodeResult{}
-		service := &probeCommandFakeLiveProbeService{record: record, err: apperrors.NewErrLiveProbeFailed(probeCommandRunID, models.LiveProbeStatusNoReadNodes, nil)}
+		service := &probeCommandFakeLiveProbeService{record: record, err: deployerrors.NewErrLiveProbeFailed(probeCommandRunID, models.LiveProbeStatusNoReadNodes, nil)}
 
 		result := runCommandForTest(t, newProbeCommand(service), "")
 
 		wantText := "Live read probe run-20261209T100000-0a1b2c: no_read_nodes (no read node to probe)\n" +
 			"Nothing was written. Record: probes/run-20261209T100000-0a1b2c.json\n"
-		if result.Stdout != wantText || result.ExitCode != apperrors.ExitCodeCheckFailed {
+		if result.Stdout != wantText || result.ExitCode != sharederrors.ExitCodeCheckFailed {
 			t.Errorf("expected exit 6 and\n%s\ngot exit %d and\n%s", wantText, result.ExitCode, result.Stdout)
 		}
 	})
@@ -80,7 +81,7 @@ func TestProbeCommandPrintsResultAndExitCodes(t *testing.T) {
 
 		result := runCommandForTest(t, newProbeCommand(service), "", "--json")
 
-		if result.ExitCode != apperrors.ExitCodeSuccess {
+		if result.ExitCode != sharederrors.ExitCodeSuccess {
 			t.Fatalf("expected success, got %d (%q)", result.ExitCode, result.Stderr)
 		}
 		object := deployCommandRequireOneJSONObject(t, result.Stdout)
@@ -96,13 +97,13 @@ func TestProbeCommandPrintsResultAndExitCodes(t *testing.T) {
 	})
 
 	t.Run("--json failure prints the object, then exit 6", func(t *testing.T) {
-		probeError := apperrors.NewErrLiveProbeFailed(probeCommandRunID, models.LiveProbeStatusFailed, []string{"fetch_mentions scope_missing (unauthorized 403)"})
+		probeError := deployerrors.NewErrLiveProbeFailed(probeCommandRunID, models.LiveProbeStatusFailed, []string{"fetch_mentions scope_missing (unauthorized 403)"})
 		service := &probeCommandFakeLiveProbeService{record: probeCommandFailedRecord(), err: probeError}
 
 		result := runCommandForTest(t, newProbeCommand(service), "", "--json")
 
 		deployCommandRequireOneJSONObject(t, result.Stdout)
-		if result.ExitCode != apperrors.ExitCodeCheckFailed {
+		if result.ExitCode != sharederrors.ExitCodeCheckFailed {
 			t.Errorf("expected exit 6, got %d", result.ExitCode)
 		}
 	})
@@ -122,7 +123,7 @@ func TestProbeCommandPrintsResultAndExitCodes(t *testing.T) {
 
 			result := runCommandForTest(t, newProbeCommand(service), "", badInputCase.arguments...)
 
-			if result.ExitCode != apperrors.ExitCodeInvalidInput || result.Stdout != "" || service.calls() != 0 {
+			if result.ExitCode != sharederrors.ExitCodeInvalidInput || result.Stdout != "" || service.calls() != 0 {
 				t.Errorf("expected exit 2, no stdout and no call, got %d, %q and %d calls", result.ExitCode, result.Stdout, service.calls())
 			}
 		})
@@ -133,10 +134,10 @@ func TestProbeCommandPrintsResultAndExitCodes(t *testing.T) {
 		err          error
 		wantExitCode int
 	}{
-		{name: "a missing secret", err: apperrors.NewErrLiveProbeSecretMissing([]string{"X_API_TOKEN"}), wantExitCode: apperrors.ExitCodeDependencyUnavailable},
-		{name: "no connectors.json", err: apperrors.NewErrLiveProbeConnectorsNotFound("/Users/ana/x-poster/connectors.json"), wantExitCode: apperrors.ExitCodeNotFound},
-		{name: "cancelled", err: apperrors.NewErrLiveProbeCancelled(probeCommandRunID), wantExitCode: apperrors.ExitCodeCancelled},
-		{name: "a node in the spec that is not a read node", err: apperrors.NewErrInvalidInput("node", `node "publish" has effects external_write; the live read probe runs read nodes only`), wantExitCode: apperrors.ExitCodeInvalidInput},
+		{name: "a missing secret", err: deployerrors.NewErrLiveProbeSecretMissing([]string{"X_API_TOKEN"}), wantExitCode: sharederrors.ExitCodeDependencyUnavailable},
+		{name: "no connectors.json", err: deployerrors.NewErrLiveProbeConnectorsNotFound("/Users/ana/x-poster/connectors.json"), wantExitCode: sharederrors.ExitCodeNotFound},
+		{name: "cancelled", err: deployerrors.NewErrLiveProbeCancelled(probeCommandRunID), wantExitCode: sharederrors.ExitCodeCancelled},
+		{name: "a node in the spec that is not a read node", err: sharederrors.NewErrInvalidInput("node", `node "publish" has effects external_write; the live read probe runs read nodes only`), wantExitCode: sharederrors.ExitCodeInvalidInput},
 	}
 	for _, serviceErrorCase := range serviceErrorCases {
 		t.Run(serviceErrorCase.name+" passes its exit code through", func(t *testing.T) {

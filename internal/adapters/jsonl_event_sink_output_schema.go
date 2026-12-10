@@ -8,7 +8,7 @@ import (
 	"io/fs"
 	"os"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/executionerrors"
 	"harness_cli/internal/models"
 )
 
@@ -48,7 +48,7 @@ func ReadOutputSchemaFile(path string) (models.JSONSchemaSubset, error) {
 	}
 	// 3. The result line is an object, so the schema must describe an object.
 	if document.Type != outputSchemaTopLevelType {
-		return models.JSONSchemaSubset{}, apperrors.NewErrExecOutputSchemaInvalid(path, outputSchemaReasonTopNotObject, nil)
+		return models.JSONSchemaSubset{}, executionerrors.NewErrExecOutputSchemaInvalid(path, outputSchemaReasonTopNotObject, nil)
 	}
 	return document.JSONSchemaSubset, nil
 }
@@ -57,19 +57,19 @@ func ReadOutputSchemaFile(path string) (models.JSONSchemaSubset, error) {
 func readOutputSchemaBytes(path string) ([]byte, error) {
 	file, err := os.Open(path)
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil, apperrors.NewErrExecInputNotFound(outputSchemaFlag, path)
+		return nil, executionerrors.NewErrExecInputNotFound(outputSchemaFlag, path)
 	}
 	if err != nil {
-		return nil, apperrors.NewErrReadingExecInput(outputSchemaFlag, path, err)
+		return nil, executionerrors.NewErrReadingExecInput(outputSchemaFlag, path, err)
 	}
 	defer file.Close()
 
 	fileBytes, err := io.ReadAll(io.LimitReader(file, MaxOutputSchemaFileBytes+1))
 	if err != nil {
-		return nil, apperrors.NewErrReadingExecInput(outputSchemaFlag, path, err)
+		return nil, executionerrors.NewErrReadingExecInput(outputSchemaFlag, path, err)
 	}
 	if len(fileBytes) > MaxOutputSchemaFileBytes {
-		return nil, apperrors.NewErrExecOutputSchemaInvalid(path, outputSchemaReasonTooLarge, nil)
+		return nil, executionerrors.NewErrExecOutputSchemaInvalid(path, outputSchemaReasonTooLarge, nil)
 	}
 	return fileBytes, nil
 }
@@ -80,11 +80,11 @@ func decodeOutputSchemaDocument(path string, fileBytes []byte) (outputSchemaDocu
 	decoder := json.NewDecoder(bytes.NewReader(fileBytes))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&document); err != nil {
-		return document, apperrors.NewErrExecOutputSchemaInvalid(path, outputSchemaReasonDecodePart+err.Error(), err)
+		return document, executionerrors.NewErrExecOutputSchemaInvalid(path, outputSchemaReasonDecodePart+err.Error(), err)
 	}
 	var anythingAfter json.RawMessage
 	if err := decoder.Decode(&anythingAfter); !errors.Is(err, io.EOF) {
-		return document, apperrors.NewErrExecOutputSchemaInvalid(path, outputSchemaReasonDataAfter, nil)
+		return document, executionerrors.NewErrExecOutputSchemaInvalid(path, outputSchemaReasonDataAfter, nil)
 	}
 	return document, nil
 }

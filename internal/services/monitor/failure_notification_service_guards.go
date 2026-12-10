@@ -7,7 +7,7 @@ import (
 	"sort"
 	"time"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/monitorerrors"
 	"harness_cli/internal/models"
 )
 
@@ -154,11 +154,11 @@ func noticeAlreadyRecorded(recorded []models.Notification, key string) bool {
 
 // wrapNotificationListError keeps a corrupt-log error as it is and wraps any other read failure.
 func wrapNotificationListError(err error) error {
-	var corruptError *apperrors.ErrNotificationLogCorrupt
+	var corruptError *monitorerrors.ErrNotificationLogCorrupt
 	if errors.As(err, &corruptError) {
 		return err
 	}
-	return apperrors.NewErrLoadingFailureNotificationInput(notificationsArtifactName, err)
+	return monitorerrors.NewErrLoadingFailureNotificationInput(notificationsArtifactName, err)
 }
 
 // guardFailureNotificationIntentVersion refuses an intent written in a file format this Forge does not read.
@@ -166,6 +166,6 @@ func guardFailureNotificationIntentVersion(intent *models.IntentContract) error 
 	if intent.SchemaVersion == models.CurrentIntentSchemaVersion {
 		return nil
 	}
-	versionError := apperrors.NewErrUnsupportedIntentVersion(intent.SchemaVersion, models.CurrentIntentSchemaVersion)
-	return apperrors.NewErrLoadingFailureNotificationInput(failureNotificationIntentArtifactName, versionError)
+	versionError := monitorerrors.NewErrUnsupportedIntentVersion(intent.SchemaVersion, models.CurrentIntentSchemaVersion)
+	return monitorerrors.NewErrLoadingFailureNotificationInput(failureNotificationIntentArtifactName, versionError)
 }

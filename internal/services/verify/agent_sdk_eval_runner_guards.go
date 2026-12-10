@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/verifyerrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/services/shared"
 )
@@ -39,7 +39,7 @@ func checkAgentEvalDependencies(dependencies AgentSDKEvalRunnerDependencies) err
 	}
 	for _, check := range checks {
 		if check.isMissing {
-			return apperrors.NewErrAgentEvalMisconfigured(check.name)
+			return verifyerrors.NewErrAgentEvalMisconfigured(check.name)
 		}
 	}
 	return nil
@@ -53,13 +53,13 @@ func isAbsoluteDirectory(directory string) bool {
 // checkAgentEvalRequest checks the node, the run id, the case id and the case input (R32).
 func checkAgentEvalRequest(node models.SpecNode, runID string, caseID string, caseInput json.RawMessage) error {
 	if node.Kind != models.NodeKindAgent {
-		return apperrors.NewErrAgentEvalInvalid("node", agentEvalNodeReason)
+		return verifyerrors.NewErrAgentEvalInvalid("node", agentEvalNodeReason)
 	}
 	if err := checkAgentEvalRunID(runID); err != nil {
 		return err
 	}
 	if strings.TrimSpace(caseID) == "" {
-		return apperrors.NewErrAgentEvalInvalid("case_id", agentEvalCaseIDReason)
+		return verifyerrors.NewErrAgentEvalInvalid("case_id", agentEvalCaseIDReason)
 	}
 	return checkAgentEvalCaseInput(caseInput)
 }
@@ -68,13 +68,13 @@ func checkAgentEvalRequest(node models.SpecNode, runID string, caseID string, ca
 func checkAgentEvalRunID(runID string) error {
 	suffix, hasPrefix := strings.CutPrefix(runID, agentEvalRunIDPrefix)
 	if !hasPrefix {
-		return apperrors.NewErrAgentEvalInvalid("run_id", agentEvalRunIDPrefixReason)
+		return verifyerrors.NewErrAgentEvalInvalid("run_id", agentEvalRunIDPrefixReason)
 	}
 	if len(runID) > maxAgentEvalRunIDLength {
-		return apperrors.NewErrAgentEvalInvalid("run_id", agentEvalRunIDLengthReason)
+		return verifyerrors.NewErrAgentEvalInvalid("run_id", agentEvalRunIDLengthReason)
 	}
 	if suffix == "" || strings.Trim(suffix, agentEvalRunIDCharacterRange) != "" {
-		return apperrors.NewErrAgentEvalInvalid("run_id", agentEvalRunIDCharsReason)
+		return verifyerrors.NewErrAgentEvalInvalid("run_id", agentEvalRunIDCharsReason)
 	}
 	return nil
 }
@@ -83,11 +83,11 @@ func checkAgentEvalRunID(runID string) error {
 func checkAgentEvalCaseInput(caseInput json.RawMessage) error {
 	trimmedInput := bytes.TrimSpace(caseInput)
 	if len(trimmedInput) == 0 || trimmedInput[0] != '{' {
-		return apperrors.NewErrAgentEvalInvalid("case_input", agentEvalCaseInputReason)
+		return verifyerrors.NewErrAgentEvalInvalid("case_input", agentEvalCaseInputReason)
 	}
 	var decoded map[string]json.RawMessage
 	if err := json.Unmarshal(trimmedInput, &decoded); err != nil {
-		return apperrors.NewErrAgentEvalInvalid("case_input", agentEvalCaseInputReason)
+		return verifyerrors.NewErrAgentEvalInvalid("case_input", agentEvalCaseInputReason)
 	}
 	return nil
 }

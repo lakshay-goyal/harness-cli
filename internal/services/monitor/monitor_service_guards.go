@@ -10,7 +10,8 @@ import (
 	"sort"
 	"time"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/monitorerrors"
+	"harness_cli/internal/apperrors/verifyerrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/services/deploy"
 	"harness_cli/internal/services/shared"
@@ -77,7 +78,7 @@ func guardMonitorDependencies(dependencies MonitorDependencies) error {
 	}
 	for _, check := range checks {
 		if check.isMissing {
-			return apperrors.NewErrMonitorMisconfigured(check.name)
+			return monitorerrors.NewErrMonitorMisconfigured(check.name)
 		}
 	}
 	return nil
@@ -101,7 +102,7 @@ func guardMonitorThresholds(thresholds MonitorThresholds) error {
 	}
 	for _, check := range checks {
 		if !check.isValid {
-			return apperrors.NewErrMonitorMisconfigured(check.name)
+			return monitorerrors.NewErrMonitorMisconfigured(check.name)
 		}
 	}
 	return nil
@@ -132,7 +133,7 @@ func guardDeploymentIsMonitored(deployment *models.Deployment) error {
 	if deployment.Status == models.DeploymentStatusCanary || deployment.Status == models.DeploymentStatusLive {
 		return nil
 	}
-	return apperrors.NewErrNothingDeployed(deployment.Status)
+	return monitorerrors.NewErrNothingDeployed(deployment.Status)
 }
 
 // IsAuthFailureErrorCode reports whether a run error code means a credential was refused (R10):
@@ -402,19 +403,19 @@ func monitorDecodeDriftVerdict(verdictJSON []byte) (monitorDriftVerdict, error) 
 	decoder.DisallowUnknownFields()
 	var verdict monitorDriftVerdict
 	if err := decoder.Decode(&verdict); err != nil {
-		return monitorDriftVerdict{}, apperrors.NewErrJudgeVerdictInvalid(monitorDriftJudgeName, err.Error())
+		return monitorDriftVerdict{}, verifyerrors.NewErrJudgeVerdictInvalid(monitorDriftJudgeName, err.Error())
 	}
 	if _, err := decoder.Token(); !errors.Is(err, io.EOF) {
-		return monitorDriftVerdict{}, apperrors.NewErrJudgeVerdictInvalid(monitorDriftJudgeName, monitorDriftTrailingData)
+		return monitorDriftVerdict{}, verifyerrors.NewErrJudgeVerdictInvalid(monitorDriftJudgeName, monitorDriftTrailingData)
 	}
 	if verdict.Samples == nil {
-		return monitorDriftVerdict{}, apperrors.NewErrJudgeVerdictInvalid(monitorDriftJudgeName, monitorDriftSamplesMissing)
+		return monitorDriftVerdict{}, verifyerrors.NewErrJudgeVerdictInvalid(monitorDriftJudgeName, monitorDriftSamplesMissing)
 	}
 	for _, sample := range *verdict.Samples {
 		for _, criterion := range sample.Criteria {
 			if !monitorIsDriftVerdictValue(criterion.Verdict) {
 				reason := fmt.Sprintf(monitorDriftVerdictOutOfEnum, criterion.Verdict)
-				return monitorDriftVerdict{}, apperrors.NewErrJudgeVerdictInvalid(monitorDriftJudgeName, reason)
+				return monitorDriftVerdict{}, verifyerrors.NewErrJudgeVerdictInvalid(monitorDriftJudgeName, reason)
 			}
 		}
 	}

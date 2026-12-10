@@ -8,7 +8,8 @@ import (
 	"testing"
 
 	"harness_cli/internal/adapters"
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
+	"harness_cli/internal/apperrors/verifyerrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/services/shared"
 )
@@ -60,7 +61,7 @@ func TestAcceptCommandUsesTheAnswerFilePrompterWithAnswersFlag(t *testing.T) {
 
 	result := runCommandForTest(t, newAcceptCommand(service), "", "--answers", answerFile, "--run", acceptCommandRunID)
 
-	if result.ExitCode != apperrors.ExitCodeSuccess {
+	if result.ExitCode != sharederrors.ExitCodeSuccess {
 		t.Fatalf("expected success, got exit %d and stderr %q", result.ExitCode, result.Stderr)
 	}
 	if len(service.prompters) != 1 || service.runIDs[0] != acceptCommandRunID {
@@ -77,7 +78,7 @@ func TestAcceptCommandUsesTheTerminalPrompterWithoutAnswers(t *testing.T) {
 
 	result := runCommandForTest(t, newAcceptCommand(service), "")
 
-	if result.ExitCode != apperrors.ExitCodeSuccess || len(service.prompters) != 1 {
+	if result.ExitCode != sharederrors.ExitCodeSuccess || len(service.prompters) != 1 {
 		t.Fatalf("expected one successful call, got exit %d and %d calls", result.ExitCode, len(service.prompters))
 	}
 	if _, isTerminal := service.prompters[0].(*TerminalPrompter); !isTerminal {
@@ -94,7 +95,7 @@ func TestAcceptCommandPrintsTheResultLines(t *testing.T) {
 
 	result := runCommandForTest(t, newAcceptCommand(service), "")
 
-	if result.ExitCode != apperrors.ExitCodeSuccess || result.Stderr != "" {
+	if result.ExitCode != sharederrors.ExitCodeSuccess || result.Stderr != "" {
 		t.Errorf("expected success and no stderr, got exit %d and %q", result.ExitCode, result.Stderr)
 	}
 	if result.Stdout != acceptCommandApprovedText {
@@ -122,12 +123,12 @@ func TestAcceptCommandPrintsZeroCounts(t *testing.T) {
 func TestAcceptCommandPrintsResultAndExitsSevenWhenRejected(t *testing.T) {
 	rejectedResult := acceptCommandApprovedResult()
 	rejectedResult.Decision = models.AcceptanceDecisionRejected
-	service := &acceptCommandFakeService{result: rejectedResult, err: apperrors.NewErrSimulationRejected(acceptCommandRunID, 6, 7)}
+	service := &acceptCommandFakeService{result: rejectedResult, err: verifyerrors.NewErrSimulationRejected(acceptCommandRunID, 6, 7)}
 
 	result := runCommandForTest(t, newAcceptCommand(service), "")
 
-	if result.ExitCode != apperrors.ExitCodeBlocked {
-		t.Errorf("expected exit %d, got %d", apperrors.ExitCodeBlocked, result.ExitCode)
+	if result.ExitCode != sharederrors.ExitCodeBlocked {
+		t.Errorf("expected exit %d, got %d", sharederrors.ExitCodeBlocked, result.ExitCode)
 	}
 	if !strings.Contains(result.Stdout, "Simulation "+acceptCommandRunID+" rejected: 6 of 7 samples thumbs up") ||
 		!strings.Contains(result.Stdout, "Labels saved to .forge/acceptance/labels.jsonl (session 2).") {
@@ -140,12 +141,12 @@ func TestAcceptCommandPrintsResultAndExitsSevenWhenRejected(t *testing.T) {
 
 // T65 (E-A46): any other error prints no result lines, even when the service returned a result value.
 func TestAcceptCommandPrintsNoResultLinesForOtherErrors(t *testing.T) {
-	service := &acceptCommandFakeService{err: apperrors.NewErrNoSimulationRun()}
+	service := &acceptCommandFakeService{err: verifyerrors.NewErrNoSimulationRun()}
 
 	result := runCommandForTest(t, newAcceptCommand(service), "")
 
-	if result.ExitCode != apperrors.ExitCodeNotFound || result.Stdout != "" {
-		t.Errorf("expected exit %d and empty stdout, got exit %d and %q", apperrors.ExitCodeNotFound, result.ExitCode, result.Stdout)
+	if result.ExitCode != sharederrors.ExitCodeNotFound || result.Stdout != "" {
+		t.Errorf("expected exit %d and empty stdout, got exit %d and %q", sharederrors.ExitCodeNotFound, result.ExitCode, result.Stdout)
 	}
 	if strings.Count(result.Stderr, "Error: ") != 1 {
 		t.Errorf("expected the error once on stderr, got %q", result.Stderr)
@@ -159,7 +160,7 @@ func TestAcceptCommandWithMissingAnswerFileExitsNotFound(t *testing.T) {
 
 	result := runCommandForTest(t, newAcceptCommand(service), "", "--answers", missingFile)
 
-	if result.ExitCode != apperrors.ExitCodeNotFound || len(service.prompters) != 0 {
+	if result.ExitCode != sharederrors.ExitCodeNotFound || len(service.prompters) != 0 {
 		t.Errorf("expected exit 3 and no service call, got exit %d and %d calls", result.ExitCode, len(service.prompters))
 	}
 }
@@ -181,7 +182,7 @@ func TestAcceptCommandRefusesBadArgumentsAndAnswerPaths(t *testing.T) {
 
 			result := runCommandForTest(t, newAcceptCommand(service), "", testCase.arguments...)
 
-			if result.ExitCode == apperrors.ExitCodeSuccess || len(service.prompters) != 0 {
+			if result.ExitCode == sharederrors.ExitCodeSuccess || len(service.prompters) != 0 {
 				t.Errorf("expected a failure without a service call, got exit %d and %d calls", result.ExitCode, len(service.prompters))
 			}
 		})

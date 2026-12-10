@@ -9,7 +9,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"harness_cli/internal/adapters"
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/dtos"
 	"harness_cli/internal/mappers"
 	"harness_cli/internal/models"
@@ -78,7 +78,7 @@ func makePromotionDirectoriesAbsolute(directories []string) ([]string, error) {
 		}
 		absoluteDirectory, err := filepath.Abs(directory)
 		if err != nil {
-			return nil, apperrors.NewErrInvalidInput("from", err.Error())
+			return nil, sharederrors.NewErrInvalidInput("from", err.Error())
 		}
 		absoluteDirectories = append(absoluteDirectories, absoluteDirectory)
 	}

@@ -11,7 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/deployerrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
@@ -147,12 +148,12 @@ func TestLiveProbeRepositorySavesAndFindsRecords(t *testing.T) {
 
 			_, err := NewLiveProbeRepository(fileStore).FindLiveProbe(liveProbeRepositoryRunID)
 
-			var corruptError *apperrors.ErrLiveProbeRecordCorrupt
+			var corruptError *deployerrors.ErrLiveProbeRecordCorrupt
 			if !errors.As(err, &corruptError) || corruptError.Path != liveProbeRepositoryFile {
 				t.Fatalf("expected ErrLiveProbeRecordCorrupt naming %s, got %v", liveProbeRepositoryFile, err)
 			}
-			if apperrors.ExitCodeFor(err) != apperrors.ExitCodeInternalError || corruptError.ErrorCode() != "live_probe_record_corrupt" {
-				t.Errorf("expected exit 1 and live_probe_record_corrupt, got %d and %s", apperrors.ExitCodeFor(err), corruptError.ErrorCode())
+			if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeInternalError || corruptError.ErrorCode() != "live_probe_record_corrupt" {
+				t.Errorf("expected exit 1 and live_probe_record_corrupt, got %d and %s", sharederrors.ExitCodeFor(err), corruptError.ErrorCode())
 			}
 		})
 	}
@@ -165,12 +166,12 @@ func TestLiveProbeRepositorySavesAndFindsRecords(t *testing.T) {
 
 		_, err := NewLiveProbeRepository(fileStore).FindLiveProbe(liveProbeRepositoryRunID)
 
-		var versionError *apperrors.ErrUnsupportedLiveProbeVersion
+		var versionError *deployerrors.ErrUnsupportedLiveProbeVersion
 		if !errors.As(err, &versionError) || versionError.Found != 2 || versionError.Supported != 1 {
 			t.Fatalf("expected ErrUnsupportedLiveProbeVersion 2 > 1, got %v", err)
 		}
-		if apperrors.ExitCodeFor(err) != apperrors.ExitCodeInternalError || versionError.ErrorCode() != "live_probe_version_unsupported" {
-			t.Errorf("expected exit 1 and live_probe_version_unsupported, got %d and %s", apperrors.ExitCodeFor(err), versionError.ErrorCode())
+		if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeInternalError || versionError.ErrorCode() != "live_probe_version_unsupported" {
+			t.Errorf("expected exit 1 and live_probe_version_unsupported, got %d and %s", sharederrors.ExitCodeFor(err), versionError.ErrorCode())
 		}
 	})
 

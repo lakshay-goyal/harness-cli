@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 )
 
@@ -918,15 +918,15 @@ func TestNextVersionAppliesSemverResets(t *testing.T) {
 func specDiffAssertInvalidInput(t *testing.T, err error, expectedField string) {
 	t.Helper()
 
-	var invalidInputError *apperrors.ErrInvalidInput
+	var invalidInputError *sharederrors.ErrInvalidInput
 	if !errors.As(err, &invalidInputError) {
 		t.Fatalf("expected ErrInvalidInput, got %v", err)
 	}
 	if invalidInputError.Field != expectedField {
 		t.Errorf("expected field %q, got %q", expectedField, invalidInputError.Field)
 	}
-	if invalidInputError.ExitCode() != apperrors.ExitCodeInvalidInput {
-		t.Errorf("expected exit code %d, got %d", apperrors.ExitCodeInvalidInput, invalidInputError.ExitCode())
+	if invalidInputError.ExitCode() != sharederrors.ExitCodeInvalidInput {
+		t.Errorf("expected exit code %d, got %d", sharederrors.ExitCodeInvalidInput, invalidInputError.ExitCode())
 	}
 }
 

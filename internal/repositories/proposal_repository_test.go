@@ -7,7 +7,8 @@ import (
 	"testing/fstest"
 	"time"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/bencherrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/assets"
 	"harness_cli/internal/models"
 	"harness_cli/internal/storage"
@@ -216,7 +217,7 @@ func TestListRecipeProposalsRejectsBrokenFiles(t *testing.T) {
 
 			_, err := NewProposalRepository(fileStore).ListRecipeProposals("social/x-posting")
 
-			var invalidError *apperrors.ErrRecipeProposalInvalid
+			var invalidError *bencherrors.ErrRecipeProposalInvalid
 			if !errors.As(err, &invalidError) {
 				t.Fatalf("expected ErrRecipeProposalInvalid, got %v", err)
 			}
@@ -226,8 +227,8 @@ func TestListRecipeProposalsRejectsBrokenFiles(t *testing.T) {
 			if !strings.HasPrefix(invalidError.Reason, testCase.expectedReason) && !strings.Contains(invalidError.Reason, testCase.expectedReason) {
 				t.Errorf("expected reason %q, got %q", testCase.expectedReason, invalidError.Reason)
 			}
-			if apperrors.ExitCodeFor(err) != apperrors.ExitCodeInternalError {
-				t.Errorf("expected exit 1, got %d", apperrors.ExitCodeFor(err))
+			if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeInternalError {
+				t.Errorf("expected exit 1, got %d", sharederrors.ExitCodeFor(err))
 			}
 		})
 	}

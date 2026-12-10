@@ -8,7 +8,8 @@ import (
 	"unicode/utf8"
 
 	"harness_cli/internal/adapters"
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/builderrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/services/shared"
 )
@@ -34,7 +35,7 @@ var nodeVersionPattern = regexp.MustCompile(`^v([0-9]+)\.([0-9]+)\.([0-9]+)(-[0-
 // guardOutDirectory refuses an --out that is given but blank after trimming.
 func (service *compileService) guardOutDirectory(outDirectory string) error {
 	if outDirectory != "" && strings.TrimSpace(outDirectory) == "" {
-		return apperrors.NewErrInvalidInput(outDirectoryField, blankOutReason)
+		return sharederrors.NewErrInvalidInput(outDirectoryField, blankOutReason)
 	}
 	return nil
 }
@@ -49,7 +50,7 @@ func guardSpecHasNoProblems(problems []models.SpecValidationProblem) error {
 	if len(problems) == 0 {
 		return nil
 	}
-	return apperrors.NewErrCompileSpecInvalid(len(problems), problems[0].Path, problems[0].Message)
+	return builderrors.NewErrCompileSpecInvalid(len(problems), problems[0].Path, problems[0].Message)
 }
 
 // GuardNodeVersion accepts node v22.18.0 or newer. An older one is ErrNodeTooOld; text that is not
@@ -57,7 +58,7 @@ func guardSpecHasNoProblems(problems []models.SpecValidationProblem) error {
 func GuardNodeVersion(nodeCommand string, versionText string) error {
 	foundVersion, isReadable := parseNodeVersion(versionText)
 	if !isReadable {
-		return apperrors.NewErrNodeVersionUnreadable(nodeCommand, versionText)
+		return builderrors.NewErrNodeVersionUnreadable(nodeCommand, versionText)
 	}
 	minimumVersion, _ := parseNodeVersion("v" + minimumNodeVersion)
 	for index := range foundVersion {
@@ -65,7 +66,7 @@ func GuardNodeVersion(nodeCommand string, versionText string) error {
 			return nil
 		}
 		if foundVersion[index] < minimumVersion[index] {
-			return apperrors.NewErrNodeTooOld(nodeCommand, versionText, "v"+minimumNodeVersion)
+			return builderrors.NewErrNodeTooOld(nodeCommand, versionText, "v"+minimumNodeVersion)
 		}
 	}
 	return nil
@@ -92,14 +93,14 @@ func parseNodeVersion(versionText string) ([3]int, bool) {
 // {"ok":true,"nodes":<n>,"spec_hash":"<hash>"}; later lines are ignored.
 func evaluateCompileCheck(result adapters.NodeRunResult, nodeCount int, specHash string) error {
 	if result.ExitCode != 0 {
-		return apperrors.NewErrCompileCheckFailed(result.ExitCode, LastNonBlankLine(string(result.Stderr)))
+		return builderrors.NewErrCompileCheckFailed(result.ExitCode, LastNonBlankLine(string(result.Stderr)))
 	}
 	firstLine, _, _ := strings.Cut(string(result.Stdout), "\n")
 	firstLine = strings.TrimSuffix(firstLine, "\r")
 	if firstLine == expectedCheckLine(nodeCount, specHash) {
 		return nil
 	}
-	return apperrors.NewErrCompileCheckFailed(result.ExitCode, FirstCharactersOfCheckOutput(unexpectedCheckLineStart+firstLine))
+	return builderrors.NewErrCompileCheckFailed(result.ExitCode, FirstCharactersOfCheckOutput(unexpectedCheckLineStart+firstLine))
 }
 
 // expectedCheckLine is the line a good project prints for `--check`.

@@ -10,7 +10,8 @@ import (
 	"testing"
 	"testing/fstest"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/bencherrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/testutil"
 )
 
@@ -81,14 +82,14 @@ func benchTaskTestPadded(text string, size int) string {
 }
 
 // benchTaskTestRequireFileError stops the test unless err is an exit-2 ErrBenchTaskFileInvalid, and returns it.
-func benchTaskTestRequireFileError(t *testing.T, err error) *apperrors.ErrBenchTaskFileInvalid {
+func benchTaskTestRequireFileError(t *testing.T, err error) *bencherrors.ErrBenchTaskFileInvalid {
 	t.Helper()
-	var fileError *apperrors.ErrBenchTaskFileInvalid
+	var fileError *bencherrors.ErrBenchTaskFileInvalid
 	if !errors.As(err, &fileError) {
 		t.Fatalf("expected *apperrors.ErrBenchTaskFileInvalid, got %T: %v", err, err)
 	}
-	if apperrors.ExitCodeFor(err) != apperrors.ExitCodeInvalidInput {
-		t.Errorf("expected exit code %d, got %d", apperrors.ExitCodeInvalidInput, apperrors.ExitCodeFor(err))
+	if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeInvalidInput {
+		t.Errorf("expected exit code %d, got %d", sharederrors.ExitCodeInvalidInput, sharederrors.ExitCodeFor(err))
 	}
 	return fileError
 }
@@ -247,7 +248,7 @@ func TestFindBenchTaskRejectsUnsafeIDsAndReportsMissingTasks(t *testing.T) {
 		if !errors.Is(err, fs.ErrNotExist) {
 			t.Fatalf("expected errors.Is(err, fs.ErrNotExist), got %v", err)
 		}
-		var fileError *apperrors.ErrBenchTaskFileInvalid
+		var fileError *bencherrors.ErrBenchTaskFileInvalid
 		if errors.As(err, &fileError) {
 			t.Errorf("a missing task must be returned raw (D10), got %v", err)
 		}
@@ -497,7 +498,7 @@ func TestFindPersonaReportsAMissingFileAsNotExist(t *testing.T) {
 	if !errors.Is(err, fs.ErrNotExist) {
 		t.Fatalf("expected errors.Is(err, fs.ErrNotExist), got %v", err)
 	}
-	var fileError *apperrors.ErrBenchTaskFileInvalid
+	var fileError *bencherrors.ErrBenchTaskFileInvalid
 	if errors.As(err, &fileError) {
 		t.Errorf("a missing persona must be returned raw (D10), got %v", err)
 	}

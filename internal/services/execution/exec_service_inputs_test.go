@@ -7,7 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/executionerrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 )
 
@@ -55,15 +56,15 @@ func execTestWritePersona(t *testing.T, folder string, fileName string, content 
 // execTestRequirePersonaInvalid fails unless err is ErrExecPersonaInvalid for the path, exit 2.
 func execTestRequirePersonaInvalid(t *testing.T, err error, path string) {
 	t.Helper()
-	var personaInvalid *apperrors.ErrExecPersonaInvalid
+	var personaInvalid *executionerrors.ErrExecPersonaInvalid
 	if !errors.As(err, &personaInvalid) {
 		t.Fatalf("expected ErrExecPersonaInvalid, got %T: %v", err, err)
 	}
 	if personaInvalid.Path != path {
 		t.Errorf("expected path %q, got %q", path, personaInvalid.Path)
 	}
-	if apperrors.ExitCodeFor(err) != apperrors.ExitCodeInvalidInput {
-		t.Errorf("expected exit 2, got %d", apperrors.ExitCodeFor(err))
+	if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeInvalidInput {
+		t.Errorf("expected exit 2, got %d", sharederrors.ExitCodeFor(err))
 	}
 }
 
@@ -90,12 +91,12 @@ func TestOpenPersonaLoadsFromFolderAndChecksIt(t *testing.T) {
 	if persona.ID != "exec-tester" || persona.Gates["sign_intent"] != "approve" || len(persona.HiddenRequirements) != 1 {
 		t.Errorf("unexpected persona %#v", persona)
 	}
-	var notFound *apperrors.ErrExecInputNotFound
+	var notFound *executionerrors.ErrExecInputNotFound
 	if !errors.As(missingError, &notFound) || notFound.Flag != "persona" || notFound.Path != missingPath {
 		t.Errorf("expected ErrExecInputNotFound for persona, got %T: %v", missingError, missingError)
 	}
-	if apperrors.ExitCodeFor(missingError) != apperrors.ExitCodeNotFound {
-		t.Errorf("expected exit 3, got %d", apperrors.ExitCodeFor(missingError))
+	if sharederrors.ExitCodeFor(missingError) != sharederrors.ExitCodeNotFound {
+		t.Errorf("expected exit 3, got %d", sharederrors.ExitCodeFor(missingError))
 	}
 	execTestRequirePersonaInvalid(t, brokenError, brokenPath)
 	execTestRequirePersonaInvalid(t, unknownKeyError, unknownKeyPath)
@@ -113,11 +114,11 @@ func TestExecInputOpenerPassesAnswerFileAndSchemaErrorsThrough(t *testing.T) {
 	_, answersError := opener.OpenAnswerFile(missingAnswers)
 	_, schemaError := opener.ReadOutputSchema(missingSchema)
 
-	var answerFileMissing *apperrors.ErrAnswerFileNotFound
-	if !errors.As(answersError, &answerFileMissing) || apperrors.ExitCodeFor(answersError) != apperrors.ExitCodeNotFound {
+	var answerFileMissing *sharederrors.ErrAnswerFileNotFound
+	if !errors.As(answersError, &answerFileMissing) || sharederrors.ExitCodeFor(answersError) != sharederrors.ExitCodeNotFound {
 		t.Errorf("expected S19's ErrAnswerFileNotFound (3), got %T: %v", answersError, answersError)
 	}
-	var schemaMissing *apperrors.ErrExecInputNotFound
+	var schemaMissing *executionerrors.ErrExecInputNotFound
 	if !errors.As(schemaError, &schemaMissing) || schemaMissing.Flag != "output-schema" {
 		t.Errorf("expected ErrExecInputNotFound for output-schema, got %T: %v", schemaError, schemaError)
 	}

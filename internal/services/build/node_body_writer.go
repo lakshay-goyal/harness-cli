@@ -11,7 +11,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/builderrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/storage"
 )
@@ -229,7 +229,7 @@ func (writer *NodeBodyWriter) PathsFor(node models.SpecNode) ([]string, error) {
 	nodePaths = append(nodePaths, NodeBodyPath(node.ID))
 	for _, nodePath := range nodePaths {
 		if !MatchesWriteAllowlist(nodePath, writer.writeAllowlist) {
-			return nil, apperrors.NewErrBuildWriteNotAllowed(nodePath)
+			return nil, builderrors.NewErrBuildWriteNotAllowed(nodePath)
 		}
 	}
 	return nodePaths, nil
@@ -259,7 +259,7 @@ func (writer *NodeBodyWriter) WriteNodeBody(node models.SpecNode, output models.
 // writeNodeFile writes one file atomically through the store, as ErrSavingNodeBody on failure.
 func (writer *NodeBodyWriter) writeNodeFile(relativePath string, content string) error {
 	if err := writer.projectFileStore.WriteFile(relativePath, []byte(content)); err != nil {
-		return apperrors.NewErrSavingNodeBody(relativePath, err)
+		return builderrors.NewErrSavingNodeBody(relativePath, err)
 	}
 	return nil
 }
@@ -287,7 +287,7 @@ func (writer *NodeBodyWriter) readNodeFile(relativePath string) (string, error) 
 		return "", nil
 	}
 	if err != nil {
-		return "", apperrors.NewErrLoadingNodeBody(relativePath, err)
+		return "", builderrors.NewErrLoadingNodeBody(relativePath, err)
 	}
 	return string(content), nil
 }

@@ -7,7 +7,7 @@ import (
 	"sort"
 	"strings"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/builderrors"
 	"harness_cli/internal/assets"
 	"harness_cli/internal/models"
 	"harness_cli/internal/services/shared"
@@ -209,7 +209,7 @@ func GuardOneSourcePerOutputPath(renderedFiles []RenderedFile) error {
 	for _, file := range renderedFiles {
 		firstSource, alreadyWritten := firstSourceByPath[file.Path]
 		if alreadyWritten {
-			return apperrors.NewErrRenderingTemplate(file.Source, errors.New("output "+file.Path+" also comes from "+firstSource))
+			return builderrors.NewErrRenderingTemplate(file.Source, errors.New("output "+file.Path+" also comes from "+firstSource))
 		}
 		firstSourceByPath[file.Path] = file.Source
 	}
@@ -226,7 +226,7 @@ func findKeptFiles(renderedFiles []RenderedFile, out storage.FileStore) (map[str
 		}
 		exists, err := out.FileExists(file.Path)
 		if err != nil {
-			return nil, apperrors.NewErrWritingCompiledProject(file.Path, err)
+			return nil, builderrors.NewErrWritingCompiledProject(file.Path, err)
 		}
 		if exists {
 			keptPaths[file.Path] = true
@@ -244,7 +244,7 @@ func WriteRenderedFiles(renderedFiles []RenderedFile, keptPaths map[string]bool,
 			continue
 		}
 		if err := out.WriteFile(file.Path, file.Content); err != nil {
-			return apperrors.NewErrWritingCompiledProject(file.Path, err)
+			return builderrors.NewErrWritingCompiledProject(file.Path, err)
 		}
 	}
 	return nil
@@ -342,7 +342,7 @@ func buildConnectorsExampleJSON(spec *models.WorkflowSpec) (string, error) {
 	}
 	encoded, err := json.MarshalIndent(example, "", "  ")
 	if err != nil {
-		return "", apperrors.NewErrRenderingTemplate("connectors.example.json", err)
+		return "", builderrors.NewErrRenderingTemplate("connectors.example.json", err)
 	}
 	return string(encoded), nil
 }

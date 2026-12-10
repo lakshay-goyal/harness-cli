@@ -5,7 +5,7 @@ import (
 	"log/slog"
 	"strings"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/repositories"
 )
@@ -69,7 +69,7 @@ func (service *profileService) ListProfiles() ([]models.AgentProfile, error) {
 	overrideFileNames, err := service.profileRepository.ListOverrideFileNames()
 	if err != nil {
 		service.logger.Error("listing agent profile overrides failed", "folder", overrideFolderText, "error", err)
-		return nil, apperrors.NewErrLoadingProfile(overrideFilesText, err)
+		return nil, sharederrors.NewErrLoadingProfile(overrideFilesText, err)
 	}
 	if err := guardOverrideFileNamesAreKnown(overrideFileNames); err != nil {
 		service.logger.Error("agent profile override has an unknown name", "error", err)
@@ -104,7 +104,7 @@ func (service *profileService) loadValidProfile(name string, catalog models.Tool
 
 	problems := collectProfileProblems(*profile, name, catalog)
 	if len(problems) > 0 {
-		err := apperrors.NewErrInvalidProfile(name, repositories.ProfileSourceText(profile.Source, name), problems)
+		err := sharederrors.NewErrInvalidProfile(name, repositories.ProfileSourceText(profile.Source, name), problems)
 		service.logger.Error("agent profile is invalid", "profile", name, "error", err)
 		return nil, err
 	}
@@ -137,13 +137,13 @@ func (service *profileService) GetToolCatalog() (*models.ToolCatalog, error) {
 	catalog, err := service.profileRepository.FindToolCatalog()
 	if err != nil {
 		service.logger.Error("loading the tool catalog failed", "error", err)
-		return nil, apperrors.NewErrLoadingToolCatalog(err)
+		return nil, sharederrors.NewErrLoadingToolCatalog(err)
 	}
 
 	// 2. Check every rule and report every problem at once.
 	problems := collectToolCatalogProblems(*catalog)
 	if len(problems) > 0 {
-		err := apperrors.NewErrLoadingToolCatalog(errors.New(strings.Join(problems, "; ")))
+		err := sharederrors.NewErrLoadingToolCatalog(errors.New(strings.Join(problems, "; ")))
 		service.logger.Error("the tool catalog is invalid", "error", err)
 		return nil, err
 	}
@@ -155,17 +155,17 @@ func (service *profileService) GetToolCatalog() (*models.ToolCatalog, error) {
 func (service *profileService) profileLoadingError(name string, err error) error {
 	var decodeError *repositories.ProfileDecodeError
 	if errors.As(err, &decodeError) {
-		invalidError := apperrors.NewErrInvalidProfile(name, decodeError.Source, []string{decodeError.Cause.Error()})
+		invalidError := sharederrors.NewErrInvalidProfile(name, decodeError.Source, []string{decodeError.Cause.Error()})
 		service.logger.Error("agent profile could not be decoded", "profile", name, "error", invalidError)
 		return invalidError
 	}
 
 	service.logger.Error("loading agent profile failed", "profile", name, "error", err)
-	return apperrors.NewErrLoadingProfile(name, err)
+	return sharederrors.NewErrLoadingProfile(name, err)
 }
 
 // systemPromptError logs and returns ErrLoadingSystemPrompt for a profile.
 func (service *profileService) systemPromptError(profile models.AgentProfile, cause error) error {
 	service.logger.Error("loading system prompt failed", "profile", profile.Name, "file", profile.SystemPromptFile, "error", cause)
-	return apperrors.NewErrLoadingSystemPrompt(profile.Name, profile.SystemPromptFile, cause)
+	return sharederrors.NewErrLoadingSystemPrompt(profile.Name, profile.SystemPromptFile, cause)
 }

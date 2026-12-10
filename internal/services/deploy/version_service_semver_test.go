@@ -4,7 +4,7 @@ import (
 	"errors"
 	"testing"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/services/design"
 )
@@ -41,12 +41,12 @@ func TestParseWorkflowVersionAcceptsOnlyStrictSemver(t *testing.T) {
 		t.Run("invalid "+invalidText, func(t *testing.T) {
 			_, err := ParseWorkflowVersion(invalidText)
 
-			var invalidInputError *apperrors.ErrInvalidInput
+			var invalidInputError *sharederrors.ErrInvalidInput
 			if !errors.As(err, &invalidInputError) || invalidInputError.Field != "version" {
 				t.Fatalf("expected ErrInvalidInput field version for %q, got %v", invalidText, err)
 			}
-			if apperrors.ExitCodeFor(err) != apperrors.ExitCodeInvalidInput {
-				t.Errorf("expected exit code 2, got %d", apperrors.ExitCodeFor(err))
+			if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeInvalidInput {
+				t.Errorf("expected exit code 2, got %d", sharederrors.ExitCodeFor(err))
 			}
 		})
 	}
@@ -115,7 +115,7 @@ func TestNextWorkflowVersionAppliesEachBump(t *testing.T) {
 	t.Run("past the part limit returns S52's error", func(t *testing.T) {
 		_, err := NextWorkflowVersion(models.WorkflowVersionNumber{Major: 999999}, models.WorkflowVersionBumpMajor)
 
-		var invalidInputError *apperrors.ErrInvalidInput
+		var invalidInputError *sharederrors.ErrInvalidInput
 		if !errors.As(err, &invalidInputError) {
 			t.Fatalf("expected S52's ErrInvalidInput, got %v", err)
 		}
@@ -125,7 +125,7 @@ func TestNextWorkflowVersionAppliesEachBump(t *testing.T) {
 		t.Run("refused "+refusedBump, func(t *testing.T) {
 			_, err := NextWorkflowVersion(current, refusedBump)
 
-			var invalidInputError *apperrors.ErrInvalidInput
+			var invalidInputError *sharederrors.ErrInvalidInput
 			if !errors.As(err, &invalidInputError) || invalidInputError.Field != "bump" {
 				t.Fatalf("expected ErrInvalidInput field bump for %q, got %v", refusedBump, err)
 			}

@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/intakeerrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/repositories"
 )
@@ -38,10 +38,10 @@ func (service *intentService) guardIntentExists() error {
 	exists, err := service.intentRepository.IntentExists()
 	if err != nil {
 		service.logger.Error("checking for the intent contract failed", "error", err)
-		return apperrors.NewErrLoadingIntent(err)
+		return intakeerrors.NewErrLoadingIntent(err)
 	}
 	if !exists {
-		return apperrors.NewErrIntentNotFound(service.intentRepository.StorageLocation())
+		return intakeerrors.NewErrIntentNotFound(service.intentRepository.StorageLocation())
 	}
 	return nil
 }
@@ -57,13 +57,13 @@ func (service *intentService) loadIntent() (*models.IntentContract, error) {
 	var decodeError *repositories.IntentDecodeError
 	if errors.As(err, &decodeError) {
 		service.logger.Warn("the intent contract is malformed", "location", location, "error", err)
-		return nil, apperrors.NewErrIntentMalformed(location, err)
+		return nil, intakeerrors.NewErrIntentMalformed(location, err)
 	}
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil, apperrors.NewErrIntentNotFound(location)
+		return nil, intakeerrors.NewErrIntentNotFound(location)
 	}
 	service.logger.Error("loading the intent contract failed", "location", location, "error", err)
-	return nil, apperrors.NewErrLoadingIntent(err)
+	return nil, intakeerrors.NewErrLoadingIntent(err)
 }
 
 // checkIntentRules runs rules V01–V36 in order and returns every problem found.

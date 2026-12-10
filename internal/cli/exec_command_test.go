@@ -7,7 +7,8 @@ import (
 	"testing"
 
 	"harness_cli/internal/adapters"
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/pipelineerrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/requests"
 )
 
@@ -61,7 +62,7 @@ func TestExecCommandPassesGoalAfterDoubleDashAndFlags(t *testing.T) {
 
 			result := runCommandForTest(t, newExecCommand(execService), "", testCase.arguments...)
 
-			if result.ExitCode != apperrors.ExitCodeSuccess || result.Stderr != "" {
+			if result.ExitCode != sharederrors.ExitCodeSuccess || result.Stderr != "" {
 				t.Fatalf("expected success, got exit %d and stderr %q", result.ExitCode, result.Stderr)
 			}
 			if len(execService.requests) != 1 || execService.requests[0] != testCase.expectedRequest {
@@ -77,11 +78,11 @@ func TestExecCommandPassesGoalAfterDoubleDashAndFlags(t *testing.T) {
 // T22 (R17, R06): the service's error is returned unchanged, so the command exits with its code after the
 // result line, and the error goes to stderr only.
 func TestExecCommandReturnsTheServiceErrorUnchanged(t *testing.T) {
-	execService := &execCommandFakeService{err: apperrors.NewErrPipelinePhaseBlocked("research", "blocked", "must gap G3 rejected")}
+	execService := &execCommandFakeService{err: pipelineerrors.NewErrPipelinePhaseBlocked("research", "blocked", "must gap G3 rejected")}
 
 	result := runCommandForTest(t, newExecCommand(execService), "", "--json", "--", "Track job applications")
 
-	if result.ExitCode != apperrors.ExitCodeBlocked {
+	if result.ExitCode != sharederrors.ExitCodeBlocked {
 		t.Errorf("expected exit 7, got %d", result.ExitCode)
 	}
 	if result.Stdout != execCommandResultLine {
@@ -117,7 +118,7 @@ func TestExecCommandWithoutJSONFlagReturnsInvalidInput(t *testing.T) {
 
 			result := runCommandForTest(t, newExecCommand(execService), "", testCase.arguments...)
 
-			if result.ExitCode != apperrors.ExitCodeInvalidInput {
+			if result.ExitCode != sharederrors.ExitCodeInvalidInput {
 				t.Errorf("expected exit 2, got %d (stderr %q)", result.ExitCode, result.Stderr)
 			}
 			if result.Stdout != "" {
@@ -151,7 +152,7 @@ func TestExecCommandRequiresExactlyOneGoal(t *testing.T) {
 
 			result := runCommandForTest(t, newExecCommand(execService), "", testCase.arguments...)
 
-			if result.ExitCode != apperrors.ExitCodeInvalidInput {
+			if result.ExitCode != sharederrors.ExitCodeInvalidInput {
 				t.Errorf("expected exit 2, got %d (stderr %q)", result.ExitCode, result.Stderr)
 			}
 			if result.Stdout != "" || len(execService.requests) != 0 {
@@ -202,7 +203,7 @@ func TestExecCommandPassesTheAblationFlag(t *testing.T) {
 
 			result := runCommandForTest(t, newExecCommand(execService), "", testCase.arguments...)
 
-			if result.ExitCode != apperrors.ExitCodeSuccess || result.Stderr != "" {
+			if result.ExitCode != sharederrors.ExitCodeSuccess || result.Stderr != "" {
 				t.Fatalf("expected success, got exit %d and stderr %q", result.ExitCode, result.Stderr)
 			}
 			if len(execService.requests) != 1 || execService.requests[0] != testCase.expectedRequest {
@@ -228,7 +229,7 @@ func TestExecCommandPassesTheAblationFlag(t *testing.T) {
 
 			result := runCommandForTest(t, newExecCommand(execService), "", testCase.arguments...)
 
-			if result.ExitCode != apperrors.ExitCodeInvalidInput {
+			if result.ExitCode != sharederrors.ExitCodeInvalidInput {
 				t.Errorf("expected exit 2, got %d (%s)", result.ExitCode, result.Stderr)
 			}
 			if strings.Count(result.Stderr, "Error:") != 1 || !strings.Contains(result.Stderr, testCase.expectedError) {

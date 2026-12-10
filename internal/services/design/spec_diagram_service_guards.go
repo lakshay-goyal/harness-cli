@@ -1,7 +1,7 @@
 package design
 
 import (
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/services/shared"
 )
@@ -24,5 +24,5 @@ func guardDiagramVariant(variant string) error {
 	if variant == models.VariantLetterA || variant == models.VariantLetterB || variant == models.VariantLetterC {
 		return nil
 	}
-	return apperrors.NewErrInvalidInput("variant", "must be a, b or c")
+	return sharederrors.NewErrInvalidInput("variant", "must be a, b or c")
 }

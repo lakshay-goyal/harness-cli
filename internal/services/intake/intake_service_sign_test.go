@@ -9,7 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/intakeerrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/requests"
 	"harness_cli/internal/services/shared"
@@ -20,14 +21,14 @@ import (
 // intakeRequireNotSignable fails unless err is ErrIntentNotSignable (exit 5) with exactly the problems.
 func intakeRequireNotSignable(t *testing.T, err error, expectedProblems []string) {
 	t.Helper()
-	var notSignableError *apperrors.ErrIntentNotSignable
+	var notSignableError *intakeerrors.ErrIntentNotSignable
 	if !errors.As(err, &notSignableError) {
 		t.Fatalf("expected ErrIntentNotSignable, got %v", err)
 	}
 	if !reflect.DeepEqual(notSignableError.Problems, expectedProblems) {
 		t.Errorf("expected problems %q, got %q", expectedProblems, notSignableError.Problems)
 	}
-	requireExitCode(t, err, apperrors.ExitCodeGateNotPassed)
+	requireExitCode(t, err, sharederrors.ExitCodeGateNotPassed)
 }
 
 // intakeApprovedIntentGates lists the approved intent_signed gates in the stored state.
@@ -49,11 +50,11 @@ func TestSignIntentWithoutIntentReturnsNotFound(t *testing.T) {
 
 		_, err := harness.signIntent()
 
-		var notFoundError *apperrors.ErrIntentNotFound
+		var notFoundError *intakeerrors.ErrIntentNotFound
 		if !errors.As(err, &notFoundError) {
 			t.Fatalf("expected ErrIntentNotFound, got %v", err)
 		}
-		requireExitCode(t, err, apperrors.ExitCodeNotFound)
+		requireExitCode(t, err, sharederrors.ExitCodeNotFound)
 	})
 
 	t.Run("malformed intent", func(t *testing.T) {
@@ -62,11 +63,11 @@ func TestSignIntentWithoutIntentReturnsNotFound(t *testing.T) {
 
 		_, err := harness.signIntent()
 
-		var malformedError *apperrors.ErrIntentMalformed
+		var malformedError *intakeerrors.ErrIntentMalformed
 		if !errors.As(err, &malformedError) {
 			t.Fatalf("expected ErrIntentMalformed, got %v", err)
 		}
-		requireExitCode(t, err, apperrors.ExitCodeInvalidInput)
+		requireExitCode(t, err, sharederrors.ExitCodeInvalidInput)
 	})
 }
 
@@ -126,8 +127,8 @@ func TestSignIntentWithProblemsReturnsNotSignable(t *testing.T) {
 // T33 (R32, D11, E33, E-26, E-44): sign re-runs the use policy and fails closed.
 func TestSignIntentRerunsUsePolicy(t *testing.T) {
 	refusedVerdict, refusal := intakeSpamRefusal()
-	classifierFailed := apperrors.NewErrPolicyClassifierFailed("core_error", errors.New("upstream down"))
-	checkCancelled := apperrors.NewErrPolicyCheckCancelled(context.Canceled)
+	classifierFailed := sharederrors.NewErrPolicyClassifierFailed("core_error", errors.New("upstream down"))
+	checkCancelled := sharederrors.NewErrPolicyCheckCancelled(context.Canceled)
 	testCases := []struct {
 		name             string
 		verdict          models.PolicyVerdict
@@ -136,28 +137,28 @@ func TestSignIntentRerunsUsePolicy(t *testing.T) {
 		expectedExitCode int
 		check            func(t *testing.T, err error)
 	}{
-		{name: "refused", verdict: refusedVerdict, classifyError: refusal, expectedExitCode: apperrors.ExitCodePolicyRefused, check: func(t *testing.T, err error) {
+		{name: "refused", verdict: refusedVerdict, classifyError: refusal, expectedExitCode: sharederrors.ExitCodePolicyRefused, check: func(t *testing.T, err error) {
 			t.Helper()
 
 			if !errors.Is(err, refusal) {
 				t.Errorf("expected the refusal unchanged, got %v", err)
 			}
 		}},
-		{name: "classifier failed", classifyError: classifierFailed, expectedExitCode: apperrors.ExitCodeDependencyUnavailable, check: func(t *testing.T, err error) {
+		{name: "classifier failed", classifyError: classifierFailed, expectedExitCode: sharederrors.ExitCodeDependencyUnavailable, check: func(t *testing.T, err error) {
 			t.Helper()
 
 			if !errors.Is(err, classifierFailed) {
 				t.Errorf("expected the classifier error unchanged, got %v", err)
 			}
 		}},
-		{name: "cancelled", classifyError: checkCancelled, expectedExitCode: apperrors.ExitCodeCancelled, check: func(t *testing.T, err error) {
+		{name: "cancelled", classifyError: checkCancelled, expectedExitCode: sharederrors.ExitCodeCancelled, check: func(t *testing.T, err error) {
 			t.Helper()
 
 			if !errors.Is(err, checkCancelled) {
 				t.Errorf("expected the cancellation unchanged, got %v", err)
 			}
 		}},
-		{name: "regulated domain mismatch", verdict: intakeRegulatedVerdict(models.RegulatedDomainFinance), expectedExitCode: apperrors.ExitCodeGateNotPassed, check: func(t *testing.T, err error) {
+		{name: "regulated domain mismatch", verdict: intakeRegulatedVerdict(models.RegulatedDomainFinance), expectedExitCode: sharederrors.ExitCodeGateNotPassed, check: func(t *testing.T, err error) {
 			t.Helper()
 
 			intakeRequireNotSignable(t, err, []string{`regulated_domain: the use policy marks this goal as "finance"; run "forge intake" again`})
@@ -166,10 +167,10 @@ func TestSignIntentRerunsUsePolicy(t *testing.T) {
 			intent.RegulatedDomain = models.RegulatedDomainFinance
 			intent.Autonomy = models.AutonomyAutomatic
 			intent.Assumptions[0].Value = "L3"
-		}, expectedExitCode: apperrors.ExitCodePolicyRefused, check: func(t *testing.T, err error) {
+		}, expectedExitCode: sharederrors.ExitCodePolicyRefused, check: func(t *testing.T, err error) {
 			t.Helper()
 
-			if !errors.As(err, new(*apperrors.ErrRegulatedAutonomyTooHigh)) {
+			if !errors.As(err, new(*sharederrors.ErrRegulatedAutonomyTooHigh)) {
 				t.Errorf("expected ErrRegulatedAutonomyTooHigh, got %v", err)
 			}
 		}},
@@ -295,10 +296,10 @@ func TestSignIntentSaveFailureRecordsNoGate(t *testing.T) {
 
 	_, err := harness.signIntent()
 
-	if !errors.As(err, new(*apperrors.ErrSavingIntent)) {
+	if !errors.As(err, new(*intakeerrors.ErrSavingIntent)) {
 		t.Fatalf("expected ErrSavingIntent, got %v", err)
 	}
-	requireExitCode(t, err, apperrors.ExitCodeInternalError)
+	requireExitCode(t, err, sharederrors.ExitCodeInternalError)
 	if gates := intakeApprovedIntentGates(t, harness.memoryStore); len(gates) != 0 {
 		t.Errorf("expected no gate, got %+v", gates)
 	}
@@ -345,7 +346,7 @@ func TestSignIntentWithoutProjectWritesNothing(t *testing.T) {
 
 	_, err := harness.signIntent()
 
-	requireExitCode(t, err, apperrors.ExitCodeNotFound)
+	requireExitCode(t, err, sharederrors.ExitCodeNotFound)
 	files, listError := harness.memoryStore.ListFiles("")
 	requireNoError(t, listError, "listing the store")
 	if len(files) != 0 {
@@ -362,7 +363,7 @@ func TestSignIntentReturnsRecipeErrorsUnchanged(t *testing.T) {
 	intent := intakeSignableIntent()
 	intent.RecipeID = intakeTestRecipeID
 	harness.saveIntent(t, intent)
-	recipeError := apperrors.NewErrRecipeNotFound(intakeTestRecipeID)
+	recipeError := intakeerrors.NewErrRecipeNotFound(intakeTestRecipeID)
 	harness.recipes.getError = recipeError
 	fileBefore := harness.fileBytes(t, intakeTestIntentFileName)
 
@@ -371,7 +372,7 @@ func TestSignIntentReturnsRecipeErrorsUnchanged(t *testing.T) {
 	if !errors.Is(err, recipeError) {
 		t.Fatalf("expected the recipe error unchanged, got %v", err)
 	}
-	requireExitCode(t, err, apperrors.ExitCodeNotFound)
+	requireExitCode(t, err, sharederrors.ExitCodeNotFound)
 	if !bytes.Equal(harness.fileBytes(t, intakeTestIntentFileName), fileBefore) {
 		t.Errorf("expected intent.yaml unchanged")
 	}

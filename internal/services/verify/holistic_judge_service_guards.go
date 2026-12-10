@@ -10,7 +10,9 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
+	"harness_cli/internal/apperrors/simulateerrors"
+	"harness_cli/internal/apperrors/verifyerrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/services/shared"
 )
@@ -26,30 +28,30 @@ var (
 // guardSimulationCanBeJudged allows only a completed simulation whose summary belongs to the requested run (R04).
 func guardSimulationCanBeJudged(simulationRunID string, summary models.SimulationSummary) error {
 	if summary.Status != models.SimulationStatusCompleted {
-		return apperrors.NewErrSimulationNotCompleted(simulationRunID, summary.Status)
+		return verifyerrors.NewErrSimulationNotCompleted(simulationRunID, summary.Status)
 	}
 	if summary.RunID != simulationRunID {
 		summaryPath := holisticSimulationFilePath(simulationRunID, models.SimulationSummaryFileName)
-		return apperrors.NewErrSimulationOutputUnreadable(summaryPath, 0, "run_id is "+summary.RunID)
+		return simulateerrors.NewErrSimulationOutputUnreadable(summaryPath, 0, "run_id is "+summary.RunID)
 	}
 	return nil
 }
 
 // isMissingHolisticJudge reports whether no judge can run at all; trying again would not help (R13).
 func isMissingHolisticJudge(err error) bool {
-	var unavailableError *apperrors.ErrJudgeUnavailable
-	var noJudgeError *apperrors.ErrNoJudgeAvailable
+	var unavailableError *verifyerrors.ErrJudgeUnavailable
+	var noJudgeError *verifyerrors.ErrNoJudgeAvailable
 	return errors.As(err, &unavailableError) || errors.As(err, &noJudgeError)
 }
 
 // isHolisticJudgeInfraFailure reports whether a judge error is an infrastructure failure: every exit-9
 // judge error, a failure while preparing the judge, and a missing judge (R13, D07).
 func isHolisticJudgeInfraFailure(err error) bool {
-	var preparingError *apperrors.ErrPreparingJudge
+	var preparingError *verifyerrors.ErrPreparingJudge
 	if errors.As(err, &preparingError) {
 		return true
 	}
-	return apperrors.ExitCodeFor(err) == apperrors.ExitCodeDependencyUnavailable
+	return sharederrors.ExitCodeFor(err) == sharederrors.ExitCodeDependencyUnavailable
 }
 
 // holisticVerdictProblem says why a judge answer broke a §4.5 rule. It never leaves the service.

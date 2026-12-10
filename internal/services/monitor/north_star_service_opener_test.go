@@ -7,7 +7,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/monitorerrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/storage"
 )
@@ -140,15 +141,15 @@ func TestReadOnlyFileStoreRefusesWriteAppendAndDelete(t *testing.T) {
 
 			err := testCase.run(readOnlyStore)
 
-			var readOnlyError *apperrors.ErrNorthStarReadOnly
+			var readOnlyError *monitorerrors.ErrNorthStarReadOnly
 			if !errors.As(err, &readOnlyError) {
 				t.Fatalf("expected ErrNorthStarReadOnly, got %T: %v", err, err)
 			}
 			if readOnlyError.Path != "state.json" {
 				t.Errorf("expected path state.json, got %q", readOnlyError.Path)
 			}
-			if err.(apperrors.ExitCoder).ExitCode() != apperrors.ExitCodeInternalError {
-				t.Errorf("expected exit code 1, got %d", err.(apperrors.ExitCoder).ExitCode())
+			if err.(sharederrors.ExitCoder).ExitCode() != sharederrors.ExitCodeInternalError {
+				t.Errorf("expected exit code 1, got %d", err.(sharederrors.ExitCoder).ExitCode())
 			}
 			if northStarWriteCallCount(countingStore) != 0 {
 				t.Errorf("expected zero write calls on the inner store, got %d", northStarWriteCallCount(countingStore))

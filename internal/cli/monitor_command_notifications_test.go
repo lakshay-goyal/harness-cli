@@ -6,7 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/monitorerrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/testutil"
 )
@@ -31,7 +32,7 @@ func postRunOneNotice() []models.Notification {
 
 // postRunTrippedMonitorService is a service that returns the §4.6 report with the exit-6 error.
 func postRunTrippedMonitorService() *postRunFakeMonitorCommandService {
-	return &postRunFakeMonitorCommandService{report: monitorCommandReport(), err: apperrors.NewErrMonitorTripped([]string{models.MonitorCheckAuth})}
+	return &postRunFakeMonitorCommandService{report: monitorCommandReport(), err: monitorerrors.NewErrMonitorTripped([]string{models.MonitorCheckAuth})}
 }
 
 // T26 (R24, R26, E36; finder E-A56, E-A57): the report, then the block, then the monitor's own exit code; --json gets
@@ -47,7 +48,7 @@ func TestMonitorCommandPrintsUnseenNotificationsAfterTheReport(t *testing.T) {
 		result := runCommandForTest(t, newMonitorCommandWithNotifications(postRunTrippedMonitorService(), queryService), "")
 
 		expectedBlock := "Notifications (1 new):\n  2026-12-09T03:05:00Z  auth_error (email)  credentials stopped working in run-20261209T030000-d4e5f6 (unauthorized); re-authenticate the connector\n"
-		if result.ExitCode != apperrors.ExitCodeCheckFailed {
+		if result.ExitCode != sharederrors.ExitCodeCheckFailed {
 			t.Errorf("expected exit 6, got %d", result.ExitCode)
 		}
 		if result.Stdout != baselineText.Stdout+expectedBlock || baselineText.Stdout != monitorCommandExpectedText {
@@ -64,7 +65,7 @@ func TestMonitorCommandPrintsUnseenNotificationsAfterTheReport(t *testing.T) {
 		result := runCommandForTest(t, newMonitorCommandWithNotifications(postRunTrippedMonitorService(), queryService), "", "--json")
 
 		object := postRunDecodeOneJSONObject(t, result.Stdout)
-		if _, found := object["notifications"]; !found || result.ExitCode != apperrors.ExitCodeCheckFailed {
+		if _, found := object["notifications"]; !found || result.ExitCode != sharederrors.ExitCodeCheckFailed {
 			t.Fatalf("expected a notifications field and exit 6, got %d and %s", result.ExitCode, result.Stdout)
 		}
 		if strings.Index(result.Stdout, `"tripped"`) > strings.Index(result.Stdout, `"notifications"`) {
@@ -89,7 +90,7 @@ func TestMonitorCommandPrintsUnseenNotificationsAfterTheReport(t *testing.T) {
 	t.Run("a nil service makes no call", func(t *testing.T) {
 		result := runCommandForTest(t, newMonitorCommandWithNotifications(postRunTrippedMonitorService(), nil), "")
 
-		if result.Stdout != baselineText.Stdout || result.ExitCode != apperrors.ExitCodeCheckFailed {
+		if result.Stdout != baselineText.Stdout || result.ExitCode != sharederrors.ExitCodeCheckFailed {
 			t.Errorf("expected S55's output and exit 6, got %d and %q", result.ExitCode, result.Stdout)
 		}
 	})
@@ -100,7 +101,7 @@ func TestMonitorCommandPrintsUnseenNotificationsAfterTheReport(t *testing.T) {
 
 		result := runCommandForTest(t, newMonitorCommandWithNotifications(monitorService, queryService), "")
 
-		if result.ExitCode != apperrors.ExitCodeSuccess || !strings.HasSuffix(result.Stdout, "re-authenticate the connector\n") {
+		if result.ExitCode != sharederrors.ExitCodeSuccess || !strings.HasSuffix(result.Stdout, "re-authenticate the connector\n") {
 			t.Errorf("expected exit 0 and the block, got %d and %q", result.ExitCode, result.Stdout)
 		}
 	})
@@ -110,12 +111,12 @@ func TestMonitorCommandPrintsUnseenNotificationsAfterTheReport(t *testing.T) {
 // notification error is a warning and the monitor's exit code stays; a report with another error keeps that error.
 func TestMonitorCommandSkipsNotificationsWhenNoReportCameBack(t *testing.T) {
 	t.Run("E35 nothing deployed", func(t *testing.T) {
-		monitorService := &postRunFakeMonitorCommandService{err: apperrors.NewErrNothingDeployed("")}
+		monitorService := &postRunFakeMonitorCommandService{err: monitorerrors.NewErrNothingDeployed("")}
 		queryService := &postRunFakeQueryService{notifications: postRunOneNotice()}
 
 		result := runCommandForTest(t, newMonitorCommandWithNotifications(monitorService, queryService), "")
 
-		if result.ExitCode != apperrors.ExitCodeNotFound || result.Stdout != "" || queryService.calls != 0 {
+		if result.ExitCode != sharederrors.ExitCodeNotFound || result.Stdout != "" || queryService.calls != 0 {
 			t.Errorf("expected exit 3, no output and no notification call, got %d, %q, %d", result.ExitCode, result.Stdout, queryService.calls)
 		}
 		if strings.Contains(result.Stderr, "warning:") {
@@ -124,12 +125,12 @@ func TestMonitorCommandSkipsNotificationsWhenNoReportCameBack(t *testing.T) {
 	})
 
 	t.Run("a notification error keeps exit 6", func(t *testing.T) {
-		savingError := apperrors.NewErrSavingNotificationSeen(testutil.ErrDiskFull)
+		savingError := monitorerrors.NewErrSavingNotificationSeen(testutil.ErrDiskFull)
 		queryService := &postRunFakeQueryService{notifications: postRunOneNotice(), err: savingError}
 
 		result := runCommandForTest(t, newMonitorCommandWithNotifications(postRunTrippedMonitorService(), queryService), "")
 
-		if result.ExitCode != apperrors.ExitCodeCheckFailed {
+		if result.ExitCode != sharederrors.ExitCodeCheckFailed {
 			t.Errorf("expected exit 6, got %d", result.ExitCode)
 		}
 		if !strings.Contains(result.Stderr, "warning: "+savingError.Error()+"\n") {
@@ -142,11 +143,11 @@ func TestMonitorCommandSkipsNotificationsWhenNoReportCameBack(t *testing.T) {
 
 	t.Run("a corrupt log is a warning and exit 0", func(t *testing.T) {
 		monitorService := &postRunFakeMonitorCommandService{report: monitorCommandReport()}
-		queryService := &postRunFakeQueryService{err: apperrors.NewErrNotificationLogCorrupt(2, "not JSON")}
+		queryService := &postRunFakeQueryService{err: monitorerrors.NewErrNotificationLogCorrupt(2, "not JSON")}
 
 		result := runCommandForTest(t, newMonitorCommandWithNotifications(monitorService, queryService), "")
 
-		if result.ExitCode != apperrors.ExitCodeSuccess || result.Stdout != monitorCommandExpectedText {
+		if result.ExitCode != sharederrors.ExitCodeSuccess || result.Stdout != monitorCommandExpectedText {
 			t.Errorf("expected exit 0 and S55's text, got %d and %q", result.ExitCode, result.Stdout)
 		}
 		if result.Stderr != "warning: notifications.jsonl line 2 is corrupt: not JSON\n" {
@@ -162,7 +163,7 @@ func TestMonitorCommandSkipsNotificationsWhenNoReportCameBack(t *testing.T) {
 		result := runCommandForTest(t, newMonitorCommandWithNotifications(monitorService, queryService), "", "--json")
 
 		postRunDecodeOneJSONObject(t, result.Stdout)
-		if result.ExitCode != apperrors.ExitCodeInternalError || queryService.calls != 1 {
+		if result.ExitCode != sharederrors.ExitCodeInternalError || queryService.calls != 1 {
 			t.Errorf("expected the monitor's own exit 1 and one notification call, got %d and %d", result.ExitCode, queryService.calls)
 		}
 	})

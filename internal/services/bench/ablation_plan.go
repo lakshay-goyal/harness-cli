@@ -7,7 +7,8 @@ import (
 	"log/slog"
 	"strings"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/bencherrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/requests"
 	"harness_cli/internal/services/design"
@@ -118,13 +119,13 @@ func NewAblatedPipelineServices(dependencies pipeline.PipelineDependencies, sett
 // guardNoResearchServicesWired refuses a no-research pipeline when wiring left one of its services out.
 func guardNoResearchServicesWired(noResearch NoResearchServices) error {
 	if noResearch.GapService == nil {
-		return apperrors.NewErrAblationNotAvailable(models.AblationNoResearch, "gap service")
+		return bencherrors.NewErrAblationNotAvailable(models.AblationNoResearch, "gap service")
 	}
 	if noResearch.DesignService == nil {
-		return apperrors.NewErrAblationNotAvailable(models.AblationNoResearch, "design service")
+		return bencherrors.NewErrAblationNotAvailable(models.AblationNoResearch, "design service")
 	}
 	if noResearch.FixLoopService == nil {
-		return apperrors.NewErrAblationNotAvailable(models.AblationNoResearch, "fix loop service")
+		return bencherrors.NewErrAblationNotAvailable(models.AblationNoResearch, "fix loop service")
 	}
 	return nil
 }
@@ -250,7 +251,7 @@ func l1OnlyOutcomeText(report *models.VerifyReport, verifyError error) string {
 	if report != nil {
 		return report.Verdict
 	}
-	var codedError apperrors.ErrorCoder
+	var codedError sharederrors.ErrorCoder
 	if errors.As(verifyError, &codedError) {
 		return codedError.ErrorCode()
 	}

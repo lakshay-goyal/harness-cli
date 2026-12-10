@@ -5,7 +5,7 @@ import (
 	"path"
 	"strings"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 )
 
@@ -26,7 +26,7 @@ func guardKnownProfileName(name string) error {
 	if isKnownProfileName(name) {
 		return nil
 	}
-	return apperrors.NewErrProfileNotFound(name)
+	return sharederrors.NewErrProfileNotFound(name)
 }
 
 // isKnownProfileName reports whether name is one of the seven profile names.
@@ -47,7 +47,7 @@ func guardOverrideFileNamesAreKnown(overrideFileNames []string) error {
 			continue
 		}
 		problem := fmt.Sprintf("file name %q is not one of the seven profile names", fileName)
-		return apperrors.NewErrInvalidProfile(name, overrideSourceFolderPrefix+fileName, []string{problem})
+		return sharederrors.NewErrInvalidProfile(name, overrideSourceFolderPrefix+fileName, []string{problem})
 	}
 	return nil
 }

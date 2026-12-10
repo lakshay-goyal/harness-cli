@@ -8,7 +8,9 @@ import (
 	"strings"
 	"testing"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/designerrors"
+	"harness_cli/internal/apperrors/monitorerrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/repositories"
 	"harness_cli/internal/services/design"
@@ -234,7 +236,7 @@ func TestReportShowsANoteWhenTheSpecCannotBeHashed(t *testing.T) {
 		t.Fatalf("could not write spec.yaml: %v", err)
 	}
 	realSpecService := newTestSpecService(specStore)
-	hashFailingSpecService := &specDiagramFakeSpecService{SpecService: realSpecService, hashError: apperrors.NewErrSpecUnhashable(errors.New("cannot hash"))}
+	hashFailingSpecService := &specDiagramFakeSpecService{SpecService: realSpecService, hashError: designerrors.NewErrSpecUnhashable(errors.New("cannot hash"))}
 	fixture.service = NewReportRenderServiceWithDiagram(fixture.forgeRepository, &reportRenderFakeRepository{reportsByPath: map[string]*models.VerifyReport{}},
 		fixture.forgeStore, storage.NewMemoryFileStore(), nil, slog.New(slog.NewTextHandler(fixture.logOutput, nil)), hashFailingSpecService, design.NewSpecDiagramService(realSpecService, nil, storage.NewMemoryFileStore(), nil, nil))
 	fixture.forgeRepository.latestReport = specDiagramReportWithHash("9f2c")
@@ -329,8 +331,8 @@ func TestReportServiceWithNilDiagramDependenciesDoesNotPanic(t *testing.T) {
 
 	missingFixture := newSpecDiagramReportFixture(t, specDiagramPostingSpecYAML(t), nil)
 	_, err := missingFixture.service.RenderReportFile(ReportRenderOptions{})
-	var notFound *apperrors.ErrReportNotFound
-	if !errors.As(err, &notFound) || apperrors.ExitCodeFor(err) != apperrors.ExitCodeNotFound {
+	var notFound *monitorerrors.ErrReportNotFound
+	if !errors.As(err, &notFound) || sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeNotFound {
 		t.Errorf("want ErrReportNotFound exit 3 as in S50, got %v", err)
 	}
 }

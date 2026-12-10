@@ -6,7 +6,7 @@ import (
 	"errors"
 	"io/fs"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/deployerrors"
 	"harness_cli/internal/storage"
 )
 
@@ -74,13 +74,13 @@ func (deployer *fakeDeployer) readSchedulerFile() (*fakeSchedulerFile, error) {
 	}
 	var schedulerFile fakeSchedulerFile
 	if err := json.Unmarshal(data, &schedulerFile); err != nil {
-		return nil, apperrors.NewErrDeployFileCorrupt(FakeSchedulerFile, 0, err.Error())
+		return nil, deployerrors.NewErrDeployFileCorrupt(FakeSchedulerFile, 0, err.Error())
 	}
 	if schedulerFile.SchemaVersion < 1 {
-		return nil, apperrors.NewErrDeployFileCorrupt(FakeSchedulerFile, 0, "schema_version is missing")
+		return nil, deployerrors.NewErrDeployFileCorrupt(FakeSchedulerFile, 0, "schema_version is missing")
 	}
 	if schedulerFile.SchemaVersion > fakeSchedulerSchemaVersion {
-		return nil, apperrors.NewErrUnsupportedDeployFileVersion(FakeSchedulerFile, schedulerFile.SchemaVersion, fakeSchedulerSchemaVersion)
+		return nil, deployerrors.NewErrUnsupportedDeployFileVersion(FakeSchedulerFile, schedulerFile.SchemaVersion, fakeSchedulerSchemaVersion)
 	}
 	if schedulerFile.Entries == nil {
 		schedulerFile.Entries = map[string]SchedulerEntry{}

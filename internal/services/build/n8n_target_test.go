@@ -8,7 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/builderrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/assets"
 	"harness_cli/internal/models"
 	"harness_cli/internal/storage"
@@ -165,12 +166,12 @@ func n8nTestAction(identifier string, uses string) models.SpecNode {
 func n8nTestProblems(t *testing.T, err error) []string {
 	t.Helper()
 
-	var unsupportedError *apperrors.ErrN8nConstructsUnsupported
+	var unsupportedError *builderrors.ErrN8nConstructsUnsupported
 	if !errors.As(err, &unsupportedError) {
 		t.Fatalf("expected ErrN8nConstructsUnsupported, got %v", err)
 	}
-	if apperrors.ExitCodeFor(err) != apperrors.ExitCodeInvalidInput {
-		t.Errorf("expected exit code %d, got %d", apperrors.ExitCodeInvalidInput, apperrors.ExitCodeFor(err))
+	if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeInvalidInput {
+		t.Errorf("expected exit code %d, got %d", sharederrors.ExitCodeInvalidInput, sharederrors.ExitCodeFor(err))
 	}
 	return unsupportedError.Problems
 }
@@ -261,12 +262,12 @@ func TestNewN8nTargetRejectsBrokenCatalog(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			target, err := NewN8nTarget(testCase.catalog, n8nTestHashSpec)
 
-			var invalidError *apperrors.ErrN8nNodeTypesInvalid
+			var invalidError *builderrors.ErrN8nNodeTypesInvalid
 			if !errors.As(err, &invalidError) {
 				t.Fatalf("expected ErrN8nNodeTypesInvalid, got %v (target %v)", err, target)
 			}
-			if apperrors.ExitCodeFor(err) != apperrors.ExitCodeInternalError {
-				t.Errorf("expected exit code 1, got %d", apperrors.ExitCodeFor(err))
+			if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeInternalError {
+				t.Errorf("expected exit code 1, got %d", sharederrors.ExitCodeFor(err))
 			}
 			if strings.TrimSpace(invalidError.Reason) == "" {
 				t.Error("expected the error to name the problem")
@@ -277,7 +278,7 @@ func TestNewN8nTargetRejectsBrokenCatalog(t *testing.T) {
 			if expectedText := "the embedded n8n node-type catalog is broken: " + invalidError.Reason; err.Error() != expectedText {
 				t.Errorf("expected message %q, got %q", expectedText, err.Error())
 			}
-			var errorCoder apperrors.ErrorCoder
+			var errorCoder sharederrors.ErrorCoder
 			if !errors.As(err, &errorCoder) || errorCoder.ErrorCode() != "n8n_node_types_invalid" {
 				t.Errorf("expected error code n8n_node_types_invalid, got %v", err)
 			}
@@ -527,12 +528,12 @@ func TestN8nCompileReturnsHashAndWriteErrors(t *testing.T) {
 
 			result, err := n8nTestNewTarget(t).Compile(newXPostingCompileSpec(), nil, store)
 
-			var writeError *apperrors.ErrWritingCompiledProject
+			var writeError *builderrors.ErrWritingCompiledProject
 			if !errors.As(err, &writeError) || writeError.Path != testCase.expectedPath {
 				t.Fatalf("expected ErrWritingCompiledProject for %s, got %v", testCase.expectedPath, err)
 			}
-			if apperrors.ExitCodeFor(err) != apperrors.ExitCodeInternalError {
-				t.Errorf("expected exit code 1, got %d", apperrors.ExitCodeFor(err))
+			if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeInternalError {
+				t.Errorf("expected exit code 1, got %d", sharederrors.ExitCodeFor(err))
 			}
 			if !reflect.DeepEqual(result, models.CompileResult{}) {
 				t.Errorf("expected an empty result, got %+v", result)
@@ -617,7 +618,7 @@ func TestCompileServicePassesTheN8nUnsupportedErrorThrough(t *testing.T) {
 	_, err := compileService.Compile(context.Background(), "n8n", "")
 
 	n8nTestProblems(t, err)
-	var errorCoder apperrors.ErrorCoder
+	var errorCoder sharederrors.ErrorCoder
 	if !errors.As(err, &errorCoder) || errorCoder.ErrorCode() != "n8n_constructs_unsupported" {
 		t.Errorf("expected the code n8n_constructs_unsupported, got %v", err)
 	}

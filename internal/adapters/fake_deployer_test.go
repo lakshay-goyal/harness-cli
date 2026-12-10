@@ -7,7 +7,7 @@ import (
 	"testing"
 
 	"harness_cli/internal/adapters"
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/deployerrors"
 	"harness_cli/internal/storage"
 )
 
@@ -89,7 +89,7 @@ func TestFakeDeployerKeepsEntriesInTheForgeStore(t *testing.T) {
 
 			err := deployer.Install(context.Background(), deployerExampleEntry())
 
-			var corruptError *apperrors.ErrDeployFileCorrupt
+			var corruptError *deployerrors.ErrDeployFileCorrupt
 			if !errors.As(err, &corruptError) || corruptError.File != adapters.FakeSchedulerFile {
 				t.Errorf("expected ErrDeployFileCorrupt naming %s, got %v", adapters.FakeSchedulerFile, err)
 			}

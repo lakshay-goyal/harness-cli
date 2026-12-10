@@ -13,7 +13,11 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/builderrors"
+	"harness_cli/internal/apperrors/designerrors"
+	"harness_cli/internal/apperrors/intakeerrors"
+	"harness_cli/internal/apperrors/sharederrors"
+	"harness_cli/internal/apperrors/simulateerrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/repositories"
 	"harness_cli/internal/requests"
@@ -28,7 +32,7 @@ func simulationDefaultRequest() requests.SimulateRequest {
 
 // simulationErrorCodeOf returns the machine-readable code of the outermost typed error, or "".
 func simulationErrorCodeOf(err error) string {
-	var errorCoder apperrors.ErrorCoder
+	var errorCoder sharederrors.ErrorCoder
 	if errors.As(err, &errorCoder) {
 		return errorCoder.ErrorCode()
 	}
@@ -894,7 +898,7 @@ func TestSimulateHarnessErrorTextIsCleanedInNoteAndError(t *testing.T) {
 			if !simulationNotesContain(run.Layer.Notes, testCase.expectedNote) {
 				t.Errorf("expected the note %q, got %q", testCase.expectedNote, run.Layer.Notes)
 			}
-			var infrastructureError *apperrors.ErrSimulationInfrastructure
+			var infrastructureError *simulateerrors.ErrSimulationInfrastructure
 			if !errors.As(err, &infrastructureError) || !strings.Contains(err.Error(), testCase.expectedNote) {
 				t.Errorf("expected ErrSimulationInfrastructure with %q, got %q", testCase.expectedNote, err)
 			}
@@ -948,12 +952,12 @@ func TestSimulateCancelledContextReturnsCancelled(t *testing.T) {
 
 			_, _, err := fixture.build().Simulate(ctx, simulationDefaultRequest())
 
-			var cancelledError *apperrors.ErrSimulationCancelled
+			var cancelledError *simulateerrors.ErrSimulationCancelled
 			if !errors.As(err, &cancelledError) {
 				t.Fatalf("expected ErrSimulationCancelled, got %v", err)
 			}
-			if apperrors.ExitCodeFor(err) != apperrors.ExitCodeCancelled || !errors.Is(err, context.Canceled) {
-				t.Errorf("expected exit 10 keeping context.Canceled, got %d and %v", apperrors.ExitCodeFor(err), err)
+			if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeCancelled || !errors.Is(err, context.Canceled) {
+				t.Errorf("expected exit 10 keeping context.Canceled, got %d and %v", sharederrors.ExitCodeFor(err), err)
 			}
 			simulationExpectNothingSaved(t, fixture.forgeStore, simulationTestRunID)
 		})
@@ -996,7 +1000,7 @@ func TestSimulatePreconditionsStopBeforeTheHarness(t *testing.T) {
 		{name: "E04 not built", change: simulationRemoveCompiledEntry, expectedErrorCode: "simulation_not_built", expectedExitCode: 5, expectedText: "forge build"},
 		{name: "E05 node missing", change: simulationSetNodeVersion("", errors.New(`exec: "node": executable file not found in $PATH`)), expectedErrorCode: "node_not_installed", expectedExitCode: 9, expectErrorLog: true},
 		{name: "E05 node too old", change: simulationSetNodeVersion("v20.11.1", nil), expectedErrorCode: "node_too_old", expectedExitCode: 9},
-		{name: "node version unreadable from the runner", change: simulationSetNodeVersion("", apperrors.NewErrNodeVersionUnreadable("node", "garbage")), expectedErrorCode: "node_version_unreadable", expectedExitCode: 9, expectErrorLog: true},
+		{name: "node version unreadable from the runner", change: simulationSetNodeVersion("", builderrors.NewErrNodeVersionUnreadable("node", "garbage")), expectedErrorCode: "node_version_unreadable", expectedExitCode: 9, expectErrorLog: true},
 		{name: "node version text unparseable", change: simulationSetNodeVersion("banana", nil), expectedErrorCode: "node_version_unreadable", expectedExitCode: 9},
 		{name: "E07 bad zone", change: simulationSetSpecZone("Mars/Base"), expectedErrorCode: "simulation_misconfigured", expectedExitCode: 2, expectedText: "time_zone"},
 		{name: "E08 random source fails", change: simulationSetRandomSource(iotest.ErrReader(errors.New("entropy gone"))), expectedErrorCode: "simulation_prepare_failed", expectedExitCode: 1, expectedText: "entropy gone"},
@@ -1012,8 +1016,8 @@ func TestSimulatePreconditionsStopBeforeTheHarness(t *testing.T) {
 			if simulationErrorCodeOf(err) != testCase.expectedErrorCode {
 				t.Fatalf("expected %s, got %v", testCase.expectedErrorCode, err)
 			}
-			if apperrors.ExitCodeFor(err) != testCase.expectedExitCode {
-				t.Errorf("expected exit %d, got %d", testCase.expectedExitCode, apperrors.ExitCodeFor(err))
+			if sharederrors.ExitCodeFor(err) != testCase.expectedExitCode {
+				t.Errorf("expected exit %d, got %d", testCase.expectedExitCode, sharederrors.ExitCodeFor(err))
 			}
 			if !strings.Contains(err.Error(), testCase.expectedText) {
 				t.Errorf("expected the message to contain %q, got %q", testCase.expectedText, err.Error())
@@ -1073,7 +1077,7 @@ func simulationSetSpecZone(zoneName string) func(fixture *simulationServiceFixtu
 // the very same error; with the project not built, node is not even asked for its version.
 func TestSimulateNodeErrorsKeepTheirCause(t *testing.T) {
 	notFoundCause := errors.New(`exec: "node": executable file not found in $PATH`)
-	unreadableError := apperrors.NewErrNodeVersionUnreadable("node", "garbage")
+	unreadableError := builderrors.NewErrNodeVersionUnreadable("node", "garbage")
 	missingFixture := newSimulationServiceFixture(t)
 	missingFixture.nodeRunner.versionError = notFoundCause
 	unreadableFixture := newSimulationServiceFixture(t)
@@ -1085,14 +1089,14 @@ func TestSimulateNodeErrorsKeepTheirCause(t *testing.T) {
 	_, _, unreadableResult := unreadableFixture.build().Simulate(context.Background(), simulationDefaultRequest())
 	_, _, unbuiltError := unbuiltFixture.build().Simulate(context.Background(), simulationDefaultRequest())
 
-	var notInstalledError *apperrors.ErrNodeNotInstalled
+	var notInstalledError *builderrors.ErrNodeNotInstalled
 	if !errors.As(missingError, &notInstalledError) || !errors.Is(missingError, notFoundCause) {
 		t.Errorf("expected ErrNodeNotInstalled keeping the cause, got %v", missingError)
 	}
 	if !errors.Is(unreadableResult, unreadableError) {
 		t.Errorf("expected the runner's ErrNodeVersionUnreadable unchanged, got %v", unreadableResult)
 	}
-	var notBuiltError *apperrors.ErrSimulationNotBuilt
+	var notBuiltError *simulateerrors.ErrSimulationNotBuilt
 	if !errors.As(unbuiltError, &notBuiltError) || !strings.Contains(notBuiltError.Path, "src/main.ts") {
 		t.Errorf("expected ErrSimulationNotBuilt naming src/main.ts, got %v", unbuiltError)
 	}
@@ -1118,12 +1122,12 @@ func TestSimulateStorageErrorsBeforeTheHarnessArePreparingErrors(t *testing.T) {
 
 			_, _, err := fixture.build().Simulate(context.Background(), requests.SimulateRequest{Window: "7d", Faults: true, Seed: 1})
 
-			var preparingError *apperrors.ErrPreparingSimulation
+			var preparingError *simulateerrors.ErrPreparingSimulation
 			if !errors.As(err, &preparingError) {
 				t.Fatalf("expected ErrPreparingSimulation, got %v", err)
 			}
-			if apperrors.ExitCodeFor(err) != apperrors.ExitCodeInternalError || !errors.Is(err, testutil.ErrDiskFull) {
-				t.Errorf("expected exit 1 keeping the cause, got %d and %v", apperrors.ExitCodeFor(err), err)
+			if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeInternalError || !errors.Is(err, testutil.ErrDiskFull) {
+				t.Errorf("expected exit 1 keeping the cause, got %d and %v", sharederrors.ExitCodeFor(err), err)
 			}
 			simulationExpectHarnessNotStarted(t, fixture)
 			simulationExpectNothingSaved(t, fixture.forgeStore, simulationTestRunID)
@@ -1203,8 +1207,8 @@ func TestSimulateTimelinePayloadPreviewIsCompactAndCutByRune(t *testing.T) {
 
 // T22 (R04, E06): a missing spec or intent returns S05's or S04's error unchanged, exit 3, before node runs.
 func TestSimulatePassesSpecAndIntentErrorsThrough(t *testing.T) {
-	specError := apperrors.NewErrSpecNotFound("spec.yaml")
-	intentError := apperrors.NewErrIntentNotFound(".forge/intent.yaml")
+	specError := designerrors.NewErrSpecNotFound("spec.yaml")
+	intentError := intakeerrors.NewErrIntentNotFound(".forge/intent.yaml")
 	specFixture := newSimulationServiceFixture(t)
 	specFixture.specService.spec = nil
 	specFixture.specService.getError = specError
@@ -1215,12 +1219,12 @@ func TestSimulatePassesSpecAndIntentErrorsThrough(t *testing.T) {
 	_, _, specResult := specFixture.build().Simulate(context.Background(), simulationDefaultRequest())
 	_, _, intentResult := intentFixture.build().Simulate(context.Background(), simulationDefaultRequest())
 
-	var specNotFound *apperrors.ErrSpecNotFound
-	if !errors.As(specResult, &specNotFound) || apperrors.ExitCodeFor(specResult) != apperrors.ExitCodeNotFound {
+	var specNotFound *designerrors.ErrSpecNotFound
+	if !errors.As(specResult, &specNotFound) || sharederrors.ExitCodeFor(specResult) != sharederrors.ExitCodeNotFound {
 		t.Errorf("expected ErrSpecNotFound with exit 3, got %v", specResult)
 	}
-	var intentNotFound *apperrors.ErrIntentNotFound
-	if !errors.As(intentResult, &intentNotFound) || apperrors.ExitCodeFor(intentResult) != apperrors.ExitCodeNotFound {
+	var intentNotFound *intakeerrors.ErrIntentNotFound
+	if !errors.As(intentResult, &intentNotFound) || sharederrors.ExitCodeFor(intentResult) != sharederrors.ExitCodeNotFound {
 		t.Errorf("expected ErrIntentNotFound with exit 3, got %v", intentResult)
 	}
 	simulationExpectHarnessNotStarted(t, specFixture)
@@ -1237,12 +1241,12 @@ func TestSimulateReturnsSavingErrorWhenStorageFails(t *testing.T) {
 
 			_, _, err := fixture.build().Simulate(context.Background(), simulationDefaultRequest())
 
-			var savingError *apperrors.ErrSavingSimulation
+			var savingError *simulateerrors.ErrSavingSimulation
 			if !errors.As(err, &savingError) {
 				t.Fatalf("expected ErrSavingSimulation, got %v", err)
 			}
-			if apperrors.ExitCodeFor(err) != apperrors.ExitCodeInternalError || !errors.Is(err, testutil.ErrDiskFull) {
-				t.Errorf("expected exit 1 keeping the cause, got %d and %v", apperrors.ExitCodeFor(err), err)
+			if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeInternalError || !errors.Is(err, testutil.ErrDiskFull) {
+				t.Errorf("expected exit 1 keeping the cause, got %d and %v", sharederrors.ExitCodeFor(err), err)
 			}
 			if !strings.Contains(fixture.logOutput.String(), `"level":"ERROR"`) {
 				t.Errorf("expected an error log line, got %s", fixture.logOutput.String())
@@ -1258,7 +1262,7 @@ func TestSimulateReturnsSavingErrorWhenStorageFails(t *testing.T) {
 // T24 (R30, E30): SimulatePhase starts the simulate phase first and passes its error through unchanged, before
 // the spec is read or node runs.
 func TestSimulatePhaseStartsThePhaseFirst(t *testing.T) {
-	outOfOrderError := apperrors.NewErrPhaseOutOfOrder("simulate", "verify", "passed")
+	outOfOrderError := sharederrors.NewErrPhaseOutOfOrder("simulate", "verify", "passed")
 	fixture := newSimulationServiceFixture(t)
 	fixture.phaseService.startError = outOfOrderError
 
@@ -1267,8 +1271,8 @@ func TestSimulatePhaseStartsThePhaseFirst(t *testing.T) {
 	if !errors.Is(err, outOfOrderError) {
 		t.Errorf("expected the phase error unchanged, got %v", err)
 	}
-	if apperrors.ExitCodeFor(err) != apperrors.ExitCodeGateNotPassed {
-		t.Errorf("expected exit 5, got %d", apperrors.ExitCodeFor(err))
+	if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeGateNotPassed {
+		t.Errorf("expected exit 5, got %d", sharederrors.ExitCodeFor(err))
 	}
 	if run != nil {
 		t.Errorf("expected no run, got %+v", run)
@@ -1312,8 +1316,8 @@ func TestSimulatePhaseMapsLayerStatusToPhaseAndError(t *testing.T) {
 			if run == nil || run.RunID != simulationTestRunID {
 				t.Fatalf("expected the run back, got %+v", run)
 			}
-			if apperrors.ExitCodeFor(err) != testCase.expectedExitCode {
-				t.Errorf("expected exit %d, got %d (%v)", testCase.expectedExitCode, apperrors.ExitCodeFor(err), err)
+			if sharederrors.ExitCodeFor(err) != testCase.expectedExitCode {
+				t.Errorf("expected exit %d, got %d (%v)", testCase.expectedExitCode, sharederrors.ExitCodeFor(err), err)
 			}
 			if testCase.blockError != nil && !errors.Is(err, testCase.blockError) {
 				t.Errorf("expected the BlockPhase error unchanged, got %v", err)
@@ -1380,12 +1384,12 @@ func TestFindLatestSimulationReturnsNotFoundOrLoadingError(t *testing.T) {
 	_, corruptError := corruptFixture.build().FindLatestSimulation()
 	latestRun, savedError := savedService.FindLatestSimulation()
 
-	var notFoundError *apperrors.ErrSimulationNotFound
-	if !errors.As(emptyError, &notFoundError) || apperrors.ExitCodeFor(emptyError) != apperrors.ExitCodeNotFound {
+	var notFoundError *simulateerrors.ErrSimulationNotFound
+	if !errors.As(emptyError, &notFoundError) || sharederrors.ExitCodeFor(emptyError) != sharederrors.ExitCodeNotFound {
 		t.Errorf("expected ErrSimulationNotFound with exit 3, got %v", emptyError)
 	}
-	var loadingError *apperrors.ErrLoadingSimulation
-	if !errors.As(corruptError, &loadingError) || apperrors.ExitCodeFor(corruptError) != apperrors.ExitCodeInternalError {
+	var loadingError *simulateerrors.ErrLoadingSimulation
+	if !errors.As(corruptError, &loadingError) || sharederrors.ExitCodeFor(corruptError) != sharederrors.ExitCodeInternalError {
 		t.Errorf("expected ErrLoadingSimulation with exit 1, got %v", corruptError)
 	}
 	if savedError != nil || latestRun == nil || latestRun.RunID != simulationTestRunID {
@@ -1406,8 +1410,8 @@ func TestFindLatestSimulationRejectsDanglingOrHostilePointer(t *testing.T) {
 
 			run, err := fixture.build().FindLatestSimulation()
 
-			var loadingError *apperrors.ErrLoadingSimulation
-			if !errors.As(err, &loadingError) || apperrors.ExitCodeFor(err) != apperrors.ExitCodeInternalError {
+			var loadingError *simulateerrors.ErrLoadingSimulation
+			if !errors.As(err, &loadingError) || sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeInternalError {
 				t.Errorf("expected ErrLoadingSimulation with exit 1, got %v", err)
 			}
 			if run != nil {

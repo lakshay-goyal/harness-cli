@@ -7,7 +7,7 @@ import (
 	"os"
 	"testing"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/config"
 	"harness_cli/internal/models"
 	"harness_cli/internal/requests"
@@ -55,14 +55,14 @@ func (waveTwelveRecordingProbeService) ProbeWorkspace(ctx context.Context, targe
 func waveTwelveRequireBuildingError(t *testing.T, err error, wantPart string) {
 	t.Helper()
 
-	var buildingError *apperrors.ErrBuildingApplication
+	var buildingError *sharederrors.ErrBuildingApplication
 	if !errors.As(err, &buildingError) {
 		t.Fatalf("expected an ErrBuildingApplication, got %v", err)
 	}
 	if buildingError.Part != wantPart {
 		t.Errorf("expected the part %q, got %q", wantPart, buildingError.Part)
 	}
-	if buildingError.ExitCode() != apperrors.ExitCodeInternalError {
+	if buildingError.ExitCode() != sharederrors.ExitCodeInternalError {
 		t.Errorf("expected exit 1, got %d", buildingError.ExitCode())
 	}
 }

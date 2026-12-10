@@ -6,7 +6,7 @@ import (
 	"strings"
 	"unicode"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/builderrors"
 	"harness_cli/internal/models"
 )
 
@@ -33,13 +33,13 @@ const (
 func DecodeN8nCatalog(nodeTypesJSON []byte) (models.N8nNodeTypeCatalog, error) {
 	var catalog models.N8nNodeTypeCatalog
 	if err := json.Unmarshal(nodeTypesJSON, &catalog); err != nil {
-		return models.N8nNodeTypeCatalog{}, apperrors.NewErrN8nNodeTypesInvalid("it is not valid JSON: " + err.Error())
+		return models.N8nNodeTypeCatalog{}, builderrors.NewErrN8nNodeTypesInvalid("it is not valid JSON: " + err.Error())
 	}
 	if catalog.SchemaVersion != models.CurrentN8nNodeTypeCatalogVersion {
-		return models.N8nNodeTypeCatalog{}, apperrors.NewErrN8nNodeTypesInvalid("schema_version must be 1")
+		return models.N8nNodeTypeCatalog{}, builderrors.NewErrN8nNodeTypesInvalid("schema_version must be 1")
 	}
 	if reason := findN8nCatalogProblem(catalog); reason != "" {
-		return models.N8nNodeTypeCatalog{}, apperrors.NewErrN8nNodeTypesInvalid(reason)
+		return models.N8nNodeTypeCatalog{}, builderrors.NewErrN8nNodeTypesInvalid(reason)
 	}
 	return catalog, nil
 }

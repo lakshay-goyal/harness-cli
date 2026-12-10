@@ -7,7 +7,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/deployerrors"
 	"harness_cli/internal/dtos"
 	"harness_cli/internal/mappers"
 	"harness_cli/internal/models"
@@ -38,7 +38,7 @@ func buildDeployCommand(deployService deploy.DeployService, probeDeployService d
 		RunE: func(command *cobra.Command, arguments []string) error {
 			// 1. With --probe, run the live read probe first (S77); without a probe service that fails closed.
 			if probeFirst && probeDeployService == nil {
-				return apperrors.NewErrLiveProbeUnavailable()
+				return deployerrors.NewErrLiveProbeUnavailable()
 			}
 			if probeFirst {
 				return runDeployWithProbe(command, probeDeployService, target, printAsJSON)

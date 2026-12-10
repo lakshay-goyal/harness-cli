@@ -8,7 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/designerrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 )
 
@@ -85,12 +86,12 @@ func TestParseSpecReviewVerdictAcceptsOnlyTheStrictShape(t *testing.T) {
 				}
 				return
 			}
-			var invalidError *apperrors.ErrSpecReviewVerdictInvalid
+			var invalidError *designerrors.ErrSpecReviewVerdictInvalid
 			if !errors.As(err, &invalidError) {
 				t.Fatalf("expected ErrSpecReviewVerdictInvalid, got %v", err)
 			}
-			if apperrors.ExitCodeFor(err) != apperrors.ExitCodeDependencyUnavailable {
-				t.Errorf("expected exit code 9, got %d", apperrors.ExitCodeFor(err))
+			if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeDependencyUnavailable {
+				t.Errorf("expected exit code 9, got %d", sharederrors.ExitCodeFor(err))
 			}
 			if testCase.expectedReason != specReviewAnyReason && !strings.Contains(invalidError.Reason, testCase.expectedReason) {
 				t.Errorf("expected the reason to contain %q, got %q", testCase.expectedReason, invalidError.Reason)

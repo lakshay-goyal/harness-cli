@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/assets"
 	"harness_cli/internal/models"
 	"harness_cli/internal/repositories"
@@ -321,12 +321,12 @@ func TestGetProfileRejectsInvalidProfiles(t *testing.T) {
 
 			_, err := service.GetProfile(profileName)
 
-			var invalidProfileError *apperrors.ErrInvalidProfile
+			var invalidProfileError *sharederrors.ErrInvalidProfile
 			if !errors.As(err, &invalidProfileError) {
 				t.Fatalf("expected ErrInvalidProfile, got %v", err)
 			}
-			if apperrors.ExitCodeFor(err) != apperrors.ExitCodeInvalidInput {
-				t.Errorf("expected exit code 2, got %d", apperrors.ExitCodeFor(err))
+			if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeInvalidInput {
+				t.Errorf("expected exit code 2, got %d", sharederrors.ExitCodeFor(err))
 			}
 			if invalidProfileError.Name != profileName {
 				t.Errorf("expected name %q, got %q", profileName, invalidProfileError.Name)
@@ -363,12 +363,12 @@ func TestGetProfileWithUnknownNameReturnsProfileNotFound(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			_, err := service.GetProfile(testCase.profileName)
 
-			var notFoundError *apperrors.ErrProfileNotFound
+			var notFoundError *sharederrors.ErrProfileNotFound
 			if !errors.As(err, &notFoundError) {
 				t.Fatalf("expected ErrProfileNotFound, got %v", err)
 			}
-			if apperrors.ExitCodeFor(err) != apperrors.ExitCodeNotFound {
-				t.Errorf("expected exit code 3, got %d", apperrors.ExitCodeFor(err))
+			if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeNotFound {
+				t.Errorf("expected exit code 3, got %d", sharederrors.ExitCodeFor(err))
 			}
 			expectedMessage := `no agent profile named "` + testCase.profileName +
 				`" (known: architect, builder, interviewer, judge, researcher, spec_reviewer, verifier)`
@@ -387,16 +387,16 @@ func TestListProfilesRejectsOverrideWithUnknownName(t *testing.T) {
 	_, getError := service.GetProfile("hacker")
 	_, listError := service.ListProfiles()
 
-	var notFoundError *apperrors.ErrProfileNotFound
+	var notFoundError *sharederrors.ErrProfileNotFound
 	if !errors.As(getError, &notFoundError) {
 		t.Errorf("expected GetProfile to return ErrProfileNotFound, got %v", getError)
 	}
-	var invalidProfileError *apperrors.ErrInvalidProfile
+	var invalidProfileError *sharederrors.ErrInvalidProfile
 	if !errors.As(listError, &invalidProfileError) {
 		t.Fatalf("expected ListProfiles to return ErrInvalidProfile, got %v", listError)
 	}
-	if apperrors.ExitCodeFor(listError) != apperrors.ExitCodeInvalidInput {
-		t.Errorf("expected exit code 2, got %d", apperrors.ExitCodeFor(listError))
+	if sharederrors.ExitCodeFor(listError) != sharederrors.ExitCodeInvalidInput {
+		t.Errorf("expected exit code 2, got %d", sharederrors.ExitCodeFor(listError))
 	}
 	if !strings.Contains(listError.Error(), "hacker") {
 		t.Errorf("expected the error to name hacker, got %q", listError.Error())
@@ -422,15 +422,15 @@ func TestGetProfileReturnsLoadingErrorWhenStorageFails(t *testing.T) {
 
 			_, err := service.GetProfile(models.ProfileBuilder)
 
-			var loadingError *apperrors.ErrLoadingProfile
+			var loadingError *sharederrors.ErrLoadingProfile
 			if !errors.As(err, &loadingError) {
 				t.Fatalf("expected ErrLoadingProfile, got %v", err)
 			}
 			if !errors.Is(err, testutil.ErrDiskFull) {
 				t.Error("expected the original storage error to be kept")
 			}
-			if apperrors.ExitCodeFor(err) != apperrors.ExitCodeInternalError {
-				t.Errorf("expected exit code 1, got %d", apperrors.ExitCodeFor(err))
+			if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeInternalError {
+				t.Errorf("expected exit code 1, got %d", sharederrors.ExitCodeFor(err))
 			}
 			if !strings.Contains(logBuffer.String(), "level=ERROR") {
 				t.Errorf("expected an error-level log line, got %q", logBuffer.String())
@@ -460,12 +460,12 @@ func TestGetSystemPromptReturnsLoadingErrorWhenFileMissing(t *testing.T) {
 
 			_, err := service.GetSystemPrompt(profile)
 
-			var promptError *apperrors.ErrLoadingSystemPrompt
+			var promptError *sharederrors.ErrLoadingSystemPrompt
 			if !errors.As(err, &promptError) {
 				t.Fatalf("expected ErrLoadingSystemPrompt, got %v", err)
 			}
-			if apperrors.ExitCodeFor(err) != apperrors.ExitCodeInternalError {
-				t.Errorf("expected exit code 1, got %d", apperrors.ExitCodeFor(err))
+			if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeInternalError {
+				t.Errorf("expected exit code 1, got %d", sharederrors.ExitCodeFor(err))
 			}
 			if promptError.ProfileName != models.ProfileBuilder || promptError.FileName != testCase.promptFileName {
 				t.Errorf("expected builder/%s, got %s/%s", testCase.promptFileName, promptError.ProfileName, promptError.FileName)
@@ -505,12 +505,12 @@ func TestGetToolCatalogRejectsInvalidCatalog(t *testing.T) {
 
 			_, err := service.GetToolCatalog()
 
-			var catalogError *apperrors.ErrLoadingToolCatalog
+			var catalogError *sharederrors.ErrLoadingToolCatalog
 			if !errors.As(err, &catalogError) {
 				t.Fatalf("expected ErrLoadingToolCatalog, got %v", err)
 			}
-			if apperrors.ExitCodeFor(err) != apperrors.ExitCodeInternalError {
-				t.Errorf("expected exit code 1, got %d", apperrors.ExitCodeFor(err))
+			if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeInternalError {
+				t.Errorf("expected exit code 1, got %d", sharederrors.ExitCodeFor(err))
 			}
 		})
 	}
@@ -537,7 +537,7 @@ func TestListProfilesReturnsLoadingErrorWhenOverrideFolderCannotBeListed(t *test
 
 			_, err := service.ListProfiles()
 
-			var loadingError *apperrors.ErrLoadingProfile
+			var loadingError *sharederrors.ErrLoadingProfile
 			if !errors.As(err, &loadingError) {
 				t.Fatalf("expected ErrLoadingProfile, got %v", err)
 			}
@@ -547,8 +547,8 @@ func TestListProfilesReturnsLoadingErrorWhenOverrideFolderCannotBeListed(t *test
 			if !errors.Is(err, testCase.expectedCause) {
 				t.Errorf("expected the cause %v to be kept, got %v", testCase.expectedCause, err)
 			}
-			if apperrors.ExitCodeFor(err) != apperrors.ExitCodeInternalError {
-				t.Errorf("expected exit code 1, got %d", apperrors.ExitCodeFor(err))
+			if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeInternalError {
+				t.Errorf("expected exit code 1, got %d", sharederrors.ExitCodeFor(err))
 			}
 		})
 	}
@@ -571,7 +571,7 @@ func TestListProfilesRejectsOverrideFileNameVariants(t *testing.T) {
 
 			_, err := service.ListProfiles()
 
-			var invalidProfileError *apperrors.ErrInvalidProfile
+			var invalidProfileError *sharederrors.ErrInvalidProfile
 			if !errors.As(err, &invalidProfileError) {
 				t.Fatalf("expected ErrInvalidProfile, got %v", err)
 			}

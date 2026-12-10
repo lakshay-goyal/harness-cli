@@ -14,7 +14,8 @@ import (
 	"unicode/utf8"
 
 	"harness_cli/internal/adapters"
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
+	"harness_cli/internal/apperrors/verifyerrors"
 )
 
 // codexJudgeInvalidRequestCases lists requests that both judges must reject, with the field they name.
@@ -66,7 +67,7 @@ func TestJudgesRejectInvalidRequests(t *testing.T) {
 			for judgeName, judge := range judges {
 				_, err := judge.Judge(context.Background(), request)
 
-				var invalidInput *apperrors.ErrInvalidInput
+				var invalidInput *sharederrors.ErrInvalidInput
 				if !errors.As(err, &invalidInput) || invalidInput.Field != testCase.expectedField {
 					t.Errorf("%s judge: expected ErrInvalidInput for %s, got %v", judgeName, testCase.expectedField, err)
 				}
@@ -99,7 +100,7 @@ func TestJudgesAcceptEdgeValidRequestsAndNameFirstBadField(t *testing.T) {
 
 		_, err := adapters.NewCodexJudgeAdapter("codex", codexJudgeOkRunner()).Judge(context.Background(), request)
 
-		var invalidInput *apperrors.ErrInvalidInput
+		var invalidInput *sharederrors.ErrInvalidInput
 		if !errors.As(err, &invalidInput) || invalidInput.Field != "run_id" {
 			t.Errorf("expected run_id first, got %v", err)
 		}
@@ -316,12 +317,12 @@ func TestCodexJudgeWithMissingCodexReturnsUnavailable(t *testing.T) {
 
 			_, err := adapters.NewCodexJudgeAdapter("codex", runner).Judge(context.Background(), codexJudgeValidRequest())
 
-			var unavailable *apperrors.ErrJudgeUnavailable
+			var unavailable *verifyerrors.ErrJudgeUnavailable
 			if !errors.As(err, &unavailable) || unavailable.Judge != "codex" {
 				t.Fatalf("expected ErrJudgeUnavailable for codex, got %v", err)
 			}
-			if apperrors.ExitCodeFor(err) != apperrors.ExitCodeDependencyUnavailable || !errors.Is(err, testCase.expectedWrap) {
-				t.Errorf("expected exit 9 and the cause kept, got %d, %v", apperrors.ExitCodeFor(err), err)
+			if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeDependencyUnavailable || !errors.Is(err, testCase.expectedWrap) {
+				t.Errorf("expected exit 9 and the cause kept, got %d, %v", sharederrors.ExitCodeFor(err), err)
 			}
 			assertCodexJudgeFolderRemoved(t, runner)
 		})
@@ -355,7 +356,7 @@ func TestCodexJudgeFailuresReturnJudgeFailed(t *testing.T) {
 
 			_, err := adapters.NewCodexJudgeAdapter("codex", runner).Judge(context.Background(), codexJudgeValidRequest())
 
-			var failed *apperrors.ErrJudgeFailed
+			var failed *verifyerrors.ErrJudgeFailed
 			if !errors.As(err, &failed) {
 				t.Fatalf("expected ErrJudgeFailed, got %v", err)
 			}
@@ -365,8 +366,8 @@ func TestCodexJudgeFailuresReturnJudgeFailed(t *testing.T) {
 			if utf8.RuneCountInString(failed.Detail) > 200 || err.Error() == "" {
 				t.Errorf("detail too long or empty message: %d runes, %q", utf8.RuneCountInString(failed.Detail), err.Error())
 			}
-			if apperrors.ExitCodeFor(err) != apperrors.ExitCodeDependencyUnavailable {
-				t.Errorf("expected exit 9, got %d", apperrors.ExitCodeFor(err))
+			if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeDependencyUnavailable {
+				t.Errorf("expected exit 9, got %d", sharederrors.ExitCodeFor(err))
 			}
 		})
 	}
@@ -395,15 +396,15 @@ func TestCodexJudgeWithBadVerdictFileReturnsVerdictInvalid(t *testing.T) {
 
 			_, err := adapters.NewCodexJudgeAdapter("codex", runner).Judge(context.Background(), codexJudgeValidRequest())
 
-			var invalid *apperrors.ErrJudgeVerdictInvalid
+			var invalid *verifyerrors.ErrJudgeVerdictInvalid
 			if !errors.As(err, &invalid) || invalid.Judge != "codex" || invalid.Reason == "" {
 				t.Fatalf("expected ErrJudgeVerdictInvalid with a reason, got %v", err)
 			}
 			if !strings.Contains(invalid.Reason, testCase.reasonPart) {
 				t.Errorf("expected the reason to contain %q, got %q", testCase.reasonPart, invalid.Reason)
 			}
-			if apperrors.ExitCodeFor(err) != apperrors.ExitCodeDependencyUnavailable {
-				t.Errorf("expected exit 9, got %d", apperrors.ExitCodeFor(err))
+			if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeDependencyUnavailable {
+				t.Errorf("expected exit 9, got %d", sharederrors.ExitCodeFor(err))
 			}
 			assertCodexJudgeFolderRemoved(t, runner)
 		})
@@ -417,12 +418,12 @@ func TestCodexJudgeTimeoutAndCancel(t *testing.T) {
 
 		_, err := adapters.NewCodexJudgeAdapter("codex", runner).Judge(context.Background(), codexJudgeValidRequest())
 
-		var timedOut *apperrors.ErrJudgeTimedOut
+		var timedOut *verifyerrors.ErrJudgeTimedOut
 		if !errors.As(err, &timedOut) || timedOut.Judge != "codex" || timedOut.Timeout != 10*time.Minute {
 			t.Fatalf("expected ErrJudgeTimedOut of 10m, got %v", err)
 		}
-		if apperrors.ExitCodeFor(err) != apperrors.ExitCodeDependencyUnavailable {
-			t.Errorf("expected exit 9, got %d", apperrors.ExitCodeFor(err))
+		if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeDependencyUnavailable {
+			t.Errorf("expected exit 9, got %d", sharederrors.ExitCodeFor(err))
 		}
 		assertCodexJudgeFolderRemoved(t, runner)
 	})
@@ -446,7 +447,7 @@ func TestCodexJudgeTimeoutAndCancel(t *testing.T) {
 
 		_, err := adapters.NewCodexJudgeAdapter("codex", runner).Judge(ctx, codexJudgeValidRequest())
 
-		var timedOut *apperrors.ErrJudgeTimedOut
+		var timedOut *verifyerrors.ErrJudgeTimedOut
 		if errors.As(err, &timedOut) || !errors.Is(err, context.DeadlineExceeded) {
 			t.Errorf("expected the caller's context.DeadlineExceeded, got %v", err)
 		}
@@ -460,12 +461,12 @@ func TestCodexJudgeWithUnwritableTempFolderReturnsPreparingError(t *testing.T) {
 
 	_, err := adapters.NewCodexJudgeAdapter("codex", runner).Judge(context.Background(), codexJudgeValidRequest())
 
-	var preparing *apperrors.ErrPreparingJudge
+	var preparing *verifyerrors.ErrPreparingJudge
 	if !errors.As(err, &preparing) || preparing.Err == nil {
 		t.Fatalf("expected ErrPreparingJudge with a cause, got %v", err)
 	}
-	if apperrors.ExitCodeFor(err) != apperrors.ExitCodeInternalError || len(runner.Requests) != 0 {
-		t.Errorf("expected exit 1 and no run, got %d, %d runs", apperrors.ExitCodeFor(err), len(runner.Requests))
+	if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeInternalError || len(runner.Requests) != 0 {
+		t.Errorf("expected exit 1 and no run, got %d, %d runs", sharederrors.ExitCodeFor(err), len(runner.Requests))
 	}
 }
 

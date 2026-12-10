@@ -8,7 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/monitorerrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/requests"
 	"harness_cli/internal/testutil"
@@ -330,16 +331,16 @@ func TestRunShadowMapsSimulationOutcomes(t *testing.T) {
 		wantCandidateFail string
 		wantUnexpected    int
 	}{
-		{name: "E20 baseline error_infra", baselineStatus: models.CheckStatusErrorInfra, candidateStatus: models.CheckStatusPass, wantExitCode: apperrors.ExitCodeDependencyUnavailable, wantSide: "baseline"},
-		{name: "baseline Simulate error", baselineStatus: models.CheckStatusPass, baselineError: infraCause, candidateStatus: models.CheckStatusPass, wantExitCode: apperrors.ExitCodeDependencyUnavailable, wantSide: "baseline", wantCause: infraCause},
-		{name: "baseline ledger unreadable", baselineStatus: models.CheckStatusPass, baselineReadError: infraCause, candidateStatus: models.CheckStatusPass, wantExitCode: apperrors.ExitCodeDependencyUnavailable, wantSide: "baseline", wantCause: infraCause},
-		{name: "candidate Simulate error", baselineStatus: models.CheckStatusPass, candidateStatus: models.CheckStatusPass, candidateError: infraCause, wantExitCode: apperrors.ExitCodeDependencyUnavailable, wantSide: "candidate", wantCause: infraCause},
-		{name: "candidate error_infra", baselineStatus: models.CheckStatusPass, candidateStatus: models.CheckStatusErrorInfra, wantExitCode: apperrors.ExitCodeDependencyUnavailable, wantSide: "candidate"},
-		{name: "baseline fail", baselineStatus: models.CheckStatusFail, candidateStatus: models.CheckStatusPass, wantExitCode: apperrors.ExitCodeBlocked, wantBaselineState: "fail"},
-		{name: "baseline unknown", baselineStatus: models.CheckStatusUnknown, candidateStatus: models.CheckStatusPass, wantExitCode: apperrors.ExitCodeBlocked, wantBaselineState: "unknown"},
-		{name: "baseline skipped", baselineStatus: models.CheckStatusSkipped, candidateStatus: models.CheckStatusPass, wantExitCode: apperrors.ExitCodeBlocked, wantBaselineState: "skipped"},
-		{name: "candidate fail", baselineStatus: models.CheckStatusPass, candidateStatus: models.CheckStatusFail, wantExitCode: apperrors.ExitCodeCheckFailed, wantCandidateFail: "fail"},
-		{name: "E21 unexpected difference", baselineStatus: models.CheckStatusPass, candidateStatus: models.CheckStatusPass, candidateLedger: shadowTestLedger()[:3], wantExitCode: apperrors.ExitCodeCheckFailed, wantCandidateFail: "pass", wantUnexpected: 1},
+		{name: "E20 baseline error_infra", baselineStatus: models.CheckStatusErrorInfra, candidateStatus: models.CheckStatusPass, wantExitCode: sharederrors.ExitCodeDependencyUnavailable, wantSide: "baseline"},
+		{name: "baseline Simulate error", baselineStatus: models.CheckStatusPass, baselineError: infraCause, candidateStatus: models.CheckStatusPass, wantExitCode: sharederrors.ExitCodeDependencyUnavailable, wantSide: "baseline", wantCause: infraCause},
+		{name: "baseline ledger unreadable", baselineStatus: models.CheckStatusPass, baselineReadError: infraCause, candidateStatus: models.CheckStatusPass, wantExitCode: sharederrors.ExitCodeDependencyUnavailable, wantSide: "baseline", wantCause: infraCause},
+		{name: "candidate Simulate error", baselineStatus: models.CheckStatusPass, candidateStatus: models.CheckStatusPass, candidateError: infraCause, wantExitCode: sharederrors.ExitCodeDependencyUnavailable, wantSide: "candidate", wantCause: infraCause},
+		{name: "candidate error_infra", baselineStatus: models.CheckStatusPass, candidateStatus: models.CheckStatusErrorInfra, wantExitCode: sharederrors.ExitCodeDependencyUnavailable, wantSide: "candidate"},
+		{name: "baseline fail", baselineStatus: models.CheckStatusFail, candidateStatus: models.CheckStatusPass, wantExitCode: sharederrors.ExitCodeBlocked, wantBaselineState: "fail"},
+		{name: "baseline unknown", baselineStatus: models.CheckStatusUnknown, candidateStatus: models.CheckStatusPass, wantExitCode: sharederrors.ExitCodeBlocked, wantBaselineState: "unknown"},
+		{name: "baseline skipped", baselineStatus: models.CheckStatusSkipped, candidateStatus: models.CheckStatusPass, wantExitCode: sharederrors.ExitCodeBlocked, wantBaselineState: "skipped"},
+		{name: "candidate fail", baselineStatus: models.CheckStatusPass, candidateStatus: models.CheckStatusFail, wantExitCode: sharederrors.ExitCodeCheckFailed, wantCandidateFail: "fail"},
+		{name: "E21 unexpected difference", baselineStatus: models.CheckStatusPass, candidateStatus: models.CheckStatusPass, candidateLedger: shadowTestLedger()[:3], wantExitCode: sharederrors.ExitCodeCheckFailed, wantCandidateFail: "pass", wantUnexpected: 1},
 	}
 	for _, testCase := range failingCases {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -360,8 +361,8 @@ func TestRunShadowMapsSimulationOutcomes(t *testing.T) {
 				Candidate: ShadowSide{SimulationService: candidateSimulation, SimulationRepository: candidateRepository},
 			})
 
-			if apperrors.ExitCodeFor(err) != testCase.wantExitCode {
-				t.Fatalf("expected exit %d, got %d (%v)", testCase.wantExitCode, apperrors.ExitCodeFor(err), err)
+			if sharederrors.ExitCodeFor(err) != testCase.wantExitCode {
+				t.Fatalf("expected exit %d, got %d (%v)", testCase.wantExitCode, sharederrors.ExitCodeFor(err), err)
 			}
 			shadowAssertFailure(t, err, testCase.wantSide, testCase.wantCause, testCase.wantBaselineState, testCase.wantCandidateFail, testCase.wantUnexpected)
 		})
@@ -373,7 +374,7 @@ func shadowAssertFailure(t *testing.T, err error, wantSide string, wantCause err
 	t.Helper()
 
 	if wantSide != "" {
-		var infraError *apperrors.ErrShadowRunInfrastructure
+		var infraError *monitorerrors.ErrShadowRunInfrastructure
 		if !errors.As(err, &infraError) || infraError.Side != wantSide {
 			t.Errorf("expected ErrShadowRunInfrastructure side %s, got %v", wantSide, err)
 		}
@@ -382,13 +383,13 @@ func shadowAssertFailure(t *testing.T, err error, wantSide string, wantCause err
 		}
 	}
 	if wantBaselineState != "" {
-		var unusableError *apperrors.ErrShadowBaselineUnusable
+		var unusableError *monitorerrors.ErrShadowBaselineUnusable
 		if !errors.As(err, &unusableError) || unusableError.Status != wantBaselineState {
 			t.Errorf("expected ErrShadowBaselineUnusable %s, got %v", wantBaselineState, err)
 		}
 	}
 	if wantCandidateFail != "" {
-		var failedError *apperrors.ErrShadowRunFailed
+		var failedError *monitorerrors.ErrShadowRunFailed
 		if !errors.As(err, &failedError) || failedError.CandidateStatus != wantCandidateFail || failedError.Unexpected != wantUnexpected {
 			t.Errorf("expected ErrShadowRunFailed %s with %d unexpected, got %v", wantCandidateFail, wantUnexpected, err)
 		}

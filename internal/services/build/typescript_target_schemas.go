@@ -6,7 +6,7 @@ import (
 	"regexp"
 	"strings"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/builderrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/services/shared"
 )
@@ -52,7 +52,7 @@ func buildSchemaOutputs(spec *models.WorkflowSpec) (string, string, error) {
 	schemaNames := shared.SortedSchemaNames(spec.Schemas)
 	for _, schemaName := range schemaNames {
 		if !typeScriptSchemaNamePattern.MatchString(schemaName) {
-			return "", "", apperrors.NewErrCompileSpecUnsupported(unsupportedSchemasName, schemaName, unsupportedSchemaNameReason)
+			return "", "", builderrors.NewErrCompileSpecUnsupported(unsupportedSchemasName, schemaName, unsupportedSchemaNameReason)
 		}
 	}
 	jsonSchemas := map[string]typeScriptJSONSchema{}
@@ -61,7 +61,7 @@ func buildSchemaOutputs(spec *models.WorkflowSpec) (string, string, error) {
 	}
 	schemasJSON, err := json.MarshalIndent(jsonSchemas, "", "  ")
 	if err != nil {
-		return "", "", apperrors.NewErrRenderingTemplate("src/schemas.ts", err)
+		return "", "", builderrors.NewErrRenderingTemplate("src/schemas.ts", err)
 	}
 	return renderSchemaTypes(spec.Schemas), string(schemasJSON), nil
 }
@@ -72,7 +72,7 @@ func checkLLMOutputSchema(spec *models.WorkflowSpec, node models.SpecNode) error
 	if exists && schema.Type == shared.SchemaTypeObject {
 		return nil
 	}
-	return apperrors.NewErrCompileSpecUnsupported(node.ID, "out.schema", fmt.Sprintf(unsupportedLLMSchemaReason, node.Out.Schema))
+	return builderrors.NewErrCompileSpecUnsupported(node.ID, "out.schema", fmt.Sprintf(unsupportedLLMSchemaReason, node.Out.Schema))
 }
 
 // renderSchemaTypes writes `export type <Name> = <type>;` for every schema, in byte order of name.

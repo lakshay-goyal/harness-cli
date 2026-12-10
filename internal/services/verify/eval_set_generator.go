@@ -11,7 +11,7 @@ import (
 	"strings"
 
 	"harness_cli/internal/adapters"
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/verifyerrors"
 	"harness_cli/internal/models"
 )
 
@@ -100,23 +100,23 @@ func (generator *evalSetGenerator) GenerateEvalSet(ctx context.Context, request 
 	// 1. Ask the verifier for golden cases, with every material inside one <data> block.
 	runRequest, err := buildGoldenCaseRunRequest(request, inputSchemas)
 	if err != nil {
-		return nil, apperrors.NewErrGoldenCasesUnavailable(nodeID, "could not build the golden-case prompt: "+err.Error())
+		return nil, verifyerrors.NewErrGoldenCasesUnavailable(nodeID, "could not build the golden-case prompt: "+err.Error())
 	}
 	runResult, err := generator.core.Run(ctx, runRequest, discardingEventSink{})
 	if err != nil {
-		return nil, apperrors.NewErrGoldenCasesUnavailable(nodeID, err.Error())
+		return nil, verifyerrors.NewErrGoldenCasesUnavailable(nodeID, err.Error())
 	}
 
 	// 2. A run that stopped early or wrote no object gives no cases.
 	rawCases, problem := readGoldenCaseAnswer(runResult)
 	if problem != "" {
-		return nil, apperrors.NewErrGoldenCasesUnavailable(nodeID, problem)
+		return nil, verifyerrors.NewErrGoldenCasesUnavailable(nodeID, problem)
 	}
 
 	// 3. Keep only valid, unique inputs, at most GoldenCaseCount.
 	keptCases := keepValidGoldenCases(rawCases, request.Node, inputSchemas)
 	if len(keptCases) == 0 {
-		return nil, apperrors.NewErrNoValidGoldenCases(nodeID, len(rawCases))
+		return nil, verifyerrors.NewErrNoValidGoldenCases(nodeID, len(rawCases))
 	}
 
 	// 4. Number the kept cases and hold every fourth one out.
@@ -133,7 +133,7 @@ func (generator *evalSetGenerator) GenerateEvalSet(ctx context.Context, request 
 	// 5. Derive the adversarial cases from the first golden input, without the core.
 	adversarialCases, skippedCategories, err := buildAdversarialCases(nodeID, keptCases[0].input, inputSchemas)
 	if err != nil {
-		return nil, apperrors.NewErrGoldenCasesUnavailable(nodeID, "could not encode the adversarial cases: "+err.Error())
+		return nil, verifyerrors.NewErrGoldenCasesUnavailable(nodeID, "could not encode the adversarial cases: "+err.Error())
 	}
 	if len(skippedCategories) > 0 {
 		generator.logger.Info("adversarial eval cases skipped: the node's inputs hold no string field",

@@ -11,7 +11,9 @@ import (
 	"testing"
 
 	"harness_cli/internal/adapters"
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/bencherrors"
+	"harness_cli/internal/apperrors/executionerrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/requests"
 	"harness_cli/internal/services/pipeline"
@@ -161,15 +163,15 @@ func TestExecPicksTheAblatedPipeline(t *testing.T) {
 
 			standardOutput, result, err := execTestRun(t, world.dependencies, ablationExecRequest("l1-only"))
 
-			var notAvailableError *apperrors.ErrAblationNotAvailable
+			var notAvailableError *bencherrors.ErrAblationNotAvailable
 			if !errors.As(err, &notAvailableError) || notAvailableError.Ablation != "l1-only" {
 				t.Fatalf("expected ErrAblationNotAvailable naming l1-only, got %v", err)
 			}
-			requireExitCode(t, err, apperrors.ExitCodeInternalError)
+			requireExitCode(t, err, sharederrors.ExitCodeInternalError)
 			if world.pipelineCalls() != 0 {
 				t.Errorf("expected no pipeline called, got %d", world.pipelineCalls())
 			}
-			ablationRequireOneFailedResult(t, standardOutput, apperrors.ExitCodeInternalError)
+			ablationRequireOneFailedResult(t, standardOutput, sharederrors.ExitCodeInternalError)
 			if result.Status != adapters.ExecStatusFailed {
 				t.Errorf("expected a failed result, got %q", result.Status)
 			}
@@ -188,15 +190,15 @@ func TestExecWithAblationOutsideABenchWorkspaceIsRefused(t *testing.T) {
 
 		standardOutput, _, err := execTestRun(t, world.dependencies, ablationExecRequest("no-research"))
 
-		var invalidInputError *apperrors.ErrInvalidInput
+		var invalidInputError *sharederrors.ErrInvalidInput
 		if !errors.As(err, &invalidInputError) || invalidInputError.Field != "ablation" || invalidInputError.Reason != ablationExecWorkspaceReason {
 			t.Fatalf("expected ablation: %s, got %v", ablationExecWorkspaceReason, err)
 		}
-		requireExitCode(t, err, apperrors.ExitCodeInvalidInput)
+		requireExitCode(t, err, sharederrors.ExitCodeInvalidInput)
 		if world.pipelineCalls() != 0 {
 			t.Errorf("expected no pipeline called, got %d", world.pipelineCalls())
 		}
-		ablationRequireOneFailedResult(t, standardOutput, apperrors.ExitCodeInvalidInput)
+		ablationRequireOneFailedResult(t, standardOutput, sharederrors.ExitCodeInvalidInput)
 		if len(world.eventLog.events) != 0 {
 			t.Errorf("expected no event logged, got %d", len(world.eventLog.events))
 		}
@@ -209,7 +211,7 @@ func TestExecWithAblationOutsideABenchWorkspaceIsRefused(t *testing.T) {
 
 		_, _, err := execTestRun(t, world.dependencies, ablationExecRequest("l1-only"))
 
-		requireExitCode(t, err, apperrors.ExitCodeInvalidInput)
+		requireExitCode(t, err, sharederrors.ExitCodeInvalidInput)
 	})
 
 	t.Run("marker present", func(t *testing.T) {
@@ -234,15 +236,15 @@ func TestExecWithAblationOutsideABenchWorkspaceIsRefused(t *testing.T) {
 
 		standardOutput, _, err := execTestRun(t, world.dependencies, ablationExecRequest("l1-only"))
 
-		var readingError *apperrors.ErrReadingExecInput
+		var readingError *executionerrors.ErrReadingExecInput
 		if !errors.As(err, &readingError) || readingError.Flag != "ablation" {
 			t.Fatalf("expected ErrReadingExecInput for ablation, got %v", err)
 		}
-		requireExitCode(t, err, apperrors.ExitCodeInternalError)
+		requireExitCode(t, err, sharederrors.ExitCodeInternalError)
 		if world.pipelineCalls() != 0 {
 			t.Errorf("expected no pipeline called, got %d", world.pipelineCalls())
 		}
-		ablationRequireOneFailedResult(t, standardOutput, apperrors.ExitCodeInternalError)
+		ablationRequireOneFailedResult(t, standardOutput, sharederrors.ExitCodeInternalError)
 	})
 
 	t.Run("blank ablation never asks", func(t *testing.T) {
@@ -331,14 +333,14 @@ func TestExecWithAblationEmitsAblationAppliedFirst(t *testing.T) {
 
 	t.Run("no event when the inputs fail first (finder E23)", func(t *testing.T) {
 		world := newAblationExecWorld()
-		world.opener.schemaError = apperrors.NewErrExecInputNotFound("output-schema", "s.json")
+		world.opener.schemaError = executionerrors.NewErrExecInputNotFound("output-schema", "s.json")
 		request := ablationExecRequest("l1-only")
 		request.OutputSchemaPath = "s.json"
 
 		standardOutput, _, err := execTestRun(t, world.dependencies, request)
 
-		requireExitCode(t, err, apperrors.ExitCodeNotFound)
-		ablationRequireOneFailedResult(t, standardOutput, apperrors.ExitCodeNotFound)
+		requireExitCode(t, err, sharederrors.ExitCodeNotFound)
+		ablationRequireOneFailedResult(t, standardOutput, sharederrors.ExitCodeNotFound)
 		if len(world.eventLog.events) != 0 || world.pipelineCalls() != 0 {
 			t.Errorf("expected no event and no pipeline, got %d events and %d calls", len(world.eventLog.events), world.pipelineCalls())
 		}
@@ -363,7 +365,7 @@ func TestExecWithAblationEmitsAblationAppliedFirst(t *testing.T) {
 
 		_, err := NewExecService(world.dependencies).Exec(context.Background(), ablationExecRequest("l1-only"), writer)
 
-		var outputError *apperrors.ErrExecOutputFailed
+		var outputError *executionerrors.ErrExecOutputFailed
 		if !errors.As(err, &outputError) {
 			t.Fatalf("expected ErrExecOutputFailed, got %v", err)
 		}

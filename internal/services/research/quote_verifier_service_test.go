@@ -15,7 +15,8 @@ import (
 	"time"
 
 	"harness_cli/internal/adapters"
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/researcherrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/assets"
 	"harness_cli/internal/models"
 	"harness_cli/internal/repositories"
@@ -79,7 +80,7 @@ func (fetcher *quoteVerifierFakeFetcher) Fetch(ctx context.Context, pageURL stri
 	}
 	page, known := fetcher.pages[pageKey]
 	if !known {
-		return adapters.FetchedPage{}, apperrors.NewErrPageFetchRefused(pageURL, apperrors.FetchRefusedHTTPStatus, "404")
+		return adapters.FetchedPage{}, researcherrors.NewErrPageFetchRefused(pageURL, researcherrors.FetchRefusedHTTPStatus, "404")
 	}
 	return page, nil
 }
@@ -653,11 +654,11 @@ func TestVerifyClaimsRejectsBadInputBeforeFetching(t *testing.T) {
 
 		_, err := rig.service.CheckClaim(context.Background(), quoteVerifierClaim("C1", "text"))
 
-		var invalidInputError *apperrors.ErrInvalidInput
+		var invalidInputError *sharederrors.ErrInvalidInput
 		if !errors.As(err, &invalidInputError) {
 			t.Fatalf("expected ErrInvalidInput, got %v", err)
 		}
-		requireExitCode(t, err, apperrors.ExitCodeInvalidInput)
+		requireExitCode(t, err, sharederrors.ExitCodeInvalidInput)
 		if len(rig.fetcher.fetchedURLs) != 0 {
 			t.Error("expected no fetch")
 		}
@@ -685,11 +686,11 @@ func TestVerifyClaimsReturnsLoadErrorForCorruptClaims(t *testing.T) {
 
 			_, err := rig.service.VerifyClaims(context.Background(), claims)
 
-			var loadingError *apperrors.ErrLoadingResearch
+			var loadingError *researcherrors.ErrLoadingResearch
 			if !errors.As(err, &loadingError) {
 				t.Fatalf("expected ErrLoadingResearch, got %v", err)
 			}
-			requireExitCode(t, err, apperrors.ExitCodeInternalError)
+			requireExitCode(t, err, sharederrors.ExitCodeInternalError)
 			if len(rig.fetcher.fetchedURLs) != 0 {
 				t.Errorf("expected no fetch before loading succeeds, got %v", rig.fetcher.fetchedURLs)
 			}
@@ -768,12 +769,12 @@ func TestVerifyClaimsStopsOnCancellationWithoutSaving(t *testing.T) {
 
 			_, err := rig.service.VerifyClaims(ctx, claims)
 
-			var cancelledError *apperrors.ErrQuoteVerificationCancelled
+			var cancelledError *researcherrors.ErrQuoteVerificationCancelled
 			if !errors.As(err, &cancelledError) {
 				t.Fatalf("expected ErrQuoteVerificationCancelled, got %v", err)
 			}
-			if cancelledError.ExitCode() != apperrors.ExitCodeCancelled {
-				t.Errorf("expected exit code %d, got %d", apperrors.ExitCodeCancelled, cancelledError.ExitCode())
+			if cancelledError.ExitCode() != sharederrors.ExitCodeCancelled {
+				t.Errorf("expected exit code %d, got %d", sharederrors.ExitCodeCancelled, cancelledError.ExitCode())
 			}
 			if !errors.Is(err, testCase.expectedCause) {
 				t.Errorf("expected the error to match %v, got %v", testCase.expectedCause, err)
@@ -823,11 +824,11 @@ func TestVerifyClaimsStopsWhenCancelledDuringTextExtraction(t *testing.T) {
 
 	_, err := service.VerifyClaims(ctx, claims)
 
-	var cancelledError *apperrors.ErrQuoteVerificationCancelled
+	var cancelledError *researcherrors.ErrQuoteVerificationCancelled
 	if !errors.As(err, &cancelledError) {
 		t.Fatalf("expected ErrQuoteVerificationCancelled, got %v", err)
 	}
-	requireExitCode(t, err, apperrors.ExitCodeCancelled)
+	requireExitCode(t, err, sharederrors.ExitCodeCancelled)
 	if !errors.Is(err, context.Canceled) {
 		t.Errorf("expected the error to match context.Canceled, got %v", err)
 	}
@@ -850,12 +851,12 @@ func quoteVerifierStatuses(claims []models.Claim) []string {
 // quoteVerifierRequireAborted fails unless err is ErrQuoteVerificationAborted with exit 9.
 func quoteVerifierRequireAborted(t *testing.T, err error) {
 	t.Helper()
-	var abortedError *apperrors.ErrQuoteVerificationAborted
+	var abortedError *researcherrors.ErrQuoteVerificationAborted
 	if !errors.As(err, &abortedError) {
 		t.Fatalf("expected ErrQuoteVerificationAborted, got %v", err)
 	}
-	if abortedError.ExitCode() != apperrors.ExitCodeDependencyUnavailable {
-		t.Errorf("expected exit code %d, got %d", apperrors.ExitCodeDependencyUnavailable, abortedError.ExitCode())
+	if abortedError.ExitCode() != sharederrors.ExitCodeDependencyUnavailable {
+		t.Errorf("expected exit code %d, got %d", sharederrors.ExitCodeDependencyUnavailable, abortedError.ExitCode())
 	}
 }
 
@@ -936,7 +937,7 @@ func TestVerifyClaimsAbortsWhenTheJudgeOrNetworkIsDown(t *testing.T) {
 		claims := quoteVerifierGuideClaims(rig, 6)
 		for _, claim := range claims {
 			pageURL := claim.Sources[0].URL
-			rig.fetcher.addFailure(pageURL, apperrors.NewErrPageFetchRefused(pageURL, apperrors.FetchRefusedRobotsDisallowed, ""))
+			rig.fetcher.addFailure(pageURL, researcherrors.NewErrPageFetchRefused(pageURL, researcherrors.FetchRefusedRobotsDisallowed, ""))
 		}
 
 		results, err := rig.service.VerifyClaims(context.Background(), claims)
@@ -962,12 +963,12 @@ func TestCheckClaimMapsEachFetchRefusalToItsSourceOutcome(t *testing.T) {
 		expectedDetail  string
 	}{
 		{"the fetcher's own 404 answer", "", "", SourceOutcomeFetchFailed, "404"},
-		{"http status", apperrors.FetchRefusedHTTPStatus, "503", SourceOutcomeFetchFailed, "503"},
-		{"too large", apperrors.FetchRefusedTooLarge, "", SourceOutcomeUnsupportedContent, apperrors.FetchRefusedTooLarge},
-		{"unsupported url", apperrors.FetchRefusedUnsupportedURL, "", SourceOutcomeUnsupportedContent, apperrors.FetchRefusedUnsupportedURL},
-		{"blocked address", apperrors.FetchRefusedBlockedAddress, "", SourceOutcomeUnsupportedContent, apperrors.FetchRefusedBlockedAddress},
-		{"too many redirects", apperrors.FetchRefusedTooManyRedirects, "", SourceOutcomeUnsupportedContent, apperrors.FetchRefusedTooManyRedirects},
-		{"unsupported content", apperrors.FetchRefusedUnsupportedContent, "application/pdf", SourceOutcomeUnsupportedContent, apperrors.FetchRefusedUnsupportedContent},
+		{"http status", researcherrors.FetchRefusedHTTPStatus, "503", SourceOutcomeFetchFailed, "503"},
+		{"too large", researcherrors.FetchRefusedTooLarge, "", SourceOutcomeUnsupportedContent, researcherrors.FetchRefusedTooLarge},
+		{"unsupported url", researcherrors.FetchRefusedUnsupportedURL, "", SourceOutcomeUnsupportedContent, researcherrors.FetchRefusedUnsupportedURL},
+		{"blocked address", researcherrors.FetchRefusedBlockedAddress, "", SourceOutcomeUnsupportedContent, researcherrors.FetchRefusedBlockedAddress},
+		{"too many redirects", researcherrors.FetchRefusedTooManyRedirects, "", SourceOutcomeUnsupportedContent, researcherrors.FetchRefusedTooManyRedirects},
+		{"unsupported content", researcherrors.FetchRefusedUnsupportedContent, "application/pdf", SourceOutcomeUnsupportedContent, researcherrors.FetchRefusedUnsupportedContent},
 	}
 
 	for _, testCase := range testCases {
@@ -977,7 +978,7 @@ func TestCheckClaimMapsEachFetchRefusalToItsSourceOutcome(t *testing.T) {
 			for number := 1; number <= maximumNetworkFailuresWithoutSuccess; number++ {
 				pageURL := fmt.Sprintf("https://refused%d.example.com/guide", number)
 				if testCase.reason != "" {
-					rig.fetcher.addFailure(pageURL, apperrors.NewErrPageFetchRefused(pageURL, testCase.reason, testCase.detail))
+					rig.fetcher.addFailure(pageURL, researcherrors.NewErrPageFetchRefused(pageURL, testCase.reason, testCase.detail))
 				}
 				sources = append(sources, quoteVerifierSource(pageURL, quoteVerifierQuote))
 			}
@@ -1043,9 +1044,9 @@ func TestVerifyClaimsReturnsPageCacheErrorsWithoutSaving(t *testing.T) {
 		expectedError      any
 		expectedFetchCount int
 	}{
-		{"page cache write fails", false, true, false, false, &apperrors.ErrSavingPageCache{}, 1},
-		{"page cache read fails", true, false, false, false, &apperrors.ErrLoadingPageCache{}, 0},
-		{"claims save fails", false, false, true, true, &apperrors.ErrSavingResearch{}, 0},
+		{"page cache write fails", false, true, false, false, &researcherrors.ErrSavingPageCache{}, 1},
+		{"page cache read fails", true, false, false, false, &researcherrors.ErrLoadingPageCache{}, 0},
+		{"claims save fails", false, false, true, true, &researcherrors.ErrSavingResearch{}, 0},
 	}
 
 	for _, testCase := range testCases {
@@ -1069,7 +1070,7 @@ func TestVerifyClaimsReturnsPageCacheErrorsWithoutSaving(t *testing.T) {
 			_, err := rig.service.VerifyClaims(context.Background(), claims)
 
 			quoteVerifierRequireErrorType(t, err, testCase.expectedError)
-			requireExitCode(t, err, apperrors.ExitCodeInternalError)
+			requireExitCode(t, err, sharederrors.ExitCodeInternalError)
 			if len(rig.fetcher.fetchedURLs) != testCase.expectedFetchCount {
 				t.Errorf("expected %d fetches, got %d", testCase.expectedFetchCount, len(rig.fetcher.fetchedURLs))
 			}
@@ -1086,14 +1087,14 @@ func TestVerifyClaimsReturnsPageCacheErrorsWithoutSaving(t *testing.T) {
 
 		_, err := rig.service.CheckClaim(context.Background(), claims[0])
 
-		var loadingError *apperrors.ErrLoadingPageCache
+		var loadingError *researcherrors.ErrLoadingPageCache
 		if !errors.As(err, &loadingError) {
 			t.Fatalf("expected ErrLoadingPageCache, got %v", err)
 		}
 		if !errors.Is(err, testutil.ErrDiskFull) {
 			t.Error("expected the storage error to be kept")
 		}
-		requireExitCode(t, err, apperrors.ExitCodeInternalError)
+		requireExitCode(t, err, sharederrors.ExitCodeInternalError)
 	})
 }
 
@@ -1101,18 +1102,18 @@ func TestVerifyClaimsReturnsPageCacheErrorsWithoutSaving(t *testing.T) {
 func quoteVerifierRequireErrorType(t *testing.T, err error, expected any) {
 	t.Helper()
 	switch expected.(type) {
-	case *apperrors.ErrSavingPageCache:
-		var typed *apperrors.ErrSavingPageCache
+	case *researcherrors.ErrSavingPageCache:
+		var typed *researcherrors.ErrSavingPageCache
 		if !errors.As(err, &typed) || !errors.Is(err, testutil.ErrDiskFull) {
 			t.Fatalf("expected ErrSavingPageCache wrapping the disk error, got %v", err)
 		}
-	case *apperrors.ErrLoadingPageCache:
-		var typed *apperrors.ErrLoadingPageCache
+	case *researcherrors.ErrLoadingPageCache:
+		var typed *researcherrors.ErrLoadingPageCache
 		if !errors.As(err, &typed) || !errors.Is(err, fs.ErrPermission) {
 			t.Fatalf("expected ErrLoadingPageCache wrapping the read error, got %v", err)
 		}
-	case *apperrors.ErrSavingResearch:
-		var typed *apperrors.ErrSavingResearch
+	case *researcherrors.ErrSavingResearch:
+		var typed *researcherrors.ErrSavingResearch
 		if !errors.As(err, &typed) || !errors.Is(err, testutil.ErrDiskFull) {
 			t.Fatalf("expected ErrSavingResearch wrapping the disk error, got %v", err)
 		}
@@ -1127,7 +1128,7 @@ func TestCheckClaimReturnsDetailWithoutWritingClaims(t *testing.T) {
 	rig := newQuoteVerifierRig(fileStore)
 	refusedURL := "https://blog.other.org/post"
 	rig.fetcher.addPage(quoteVerifierGuideURL, quoteVerifierPageText)
-	rig.fetcher.addFailure(refusedURL, apperrors.NewErrPageFetchRefused(refusedURL, apperrors.FetchRefusedRobotsDisallowed, ""))
+	rig.fetcher.addFailure(refusedURL, researcherrors.NewErrPageFetchRefused(refusedURL, researcherrors.FetchRefusedRobotsDisallowed, ""))
 	claim := quoteVerifierClaim("C1", "Senders need one-click unsubscribe",
 		quoteVerifierSource(quoteVerifierGuideURL, quoteVerifierQuote), quoteVerifierSource(refusedURL, quoteVerifierQuote))
 
@@ -1463,8 +1464,8 @@ func TestCheckClaimKeepsThePrimaryRuleTheSameOnARerun(t *testing.T) {
 
 		_, err := rig.service.CheckClaim(context.Background(), quoteVerifierPrimaryMustClaim(quoteVerifierGuideURL))
 
-		quoteVerifierRequireErrorType(t, err, &apperrors.ErrLoadingPageCache{})
-		requireExitCode(t, err, apperrors.ExitCodeInternalError)
+		quoteVerifierRequireErrorType(t, err, &researcherrors.ErrLoadingPageCache{})
+		requireExitCode(t, err, sharederrors.ExitCodeInternalError)
 	})
 }
 

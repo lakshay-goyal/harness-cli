@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/repositories"
 	"harness_cli/internal/testutil"
@@ -84,7 +84,7 @@ func TestFirstDeployRecordsTheFirstVersion(t *testing.T) {
 func TestDeployRecordsOnlyAfterASuccessfulFirstDeploy(t *testing.T) {
 	t.Run("failed deploy", func(t *testing.T) {
 		harness := newVersionTestHarness(t)
-		inner := &versionedTestDeployService{err: apperrors.NewErrInvalidInput("target", "unknown")}
+		inner := &versionedTestDeployService{err: sharederrors.NewErrInvalidInput("target", "unknown")}
 
 		_, err := newVersionedTestService(harness, inner).Deploy(context.Background(), "nowhere")
 
@@ -228,7 +228,7 @@ func TestFirstVersionPromotionNeverChangesTheRunResult(t *testing.T) {
 
 	t.Run("run fails", func(t *testing.T) {
 		harness := newVersionTestHarness(t)
-		runError := apperrors.NewErrInvalidInput("run", "failed")
+		runError := sharederrors.NewErrInvalidInput("run", "failed")
 		inner := &versionedTestDeployService{outcome: versionedTestCanaryPassed, err: runError}
 
 		_, err := newVersionedTestService(harness, inner).StartRun(context.Background(), true)

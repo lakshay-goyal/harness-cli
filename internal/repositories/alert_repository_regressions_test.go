@@ -9,7 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/monitorerrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
@@ -171,15 +172,15 @@ func TestRegressionFixtureRepositoryRejectsCorruptFiles(t *testing.T) {
 
 			_, err := NewRegressionFixtureRepository(memoryStore).FindRegressionFixture("x")
 
-			var corruptError *apperrors.ErrRegressionFixtureCorrupt
+			var corruptError *monitorerrors.ErrRegressionFixtureCorrupt
 			if !errors.As(err, &corruptError) {
 				t.Fatalf("expected ErrRegressionFixtureCorrupt, got %v", err)
 			}
 			if corruptError.RunID != "x" || corruptError.Reason == "" {
 				t.Errorf("expected run id x and a reason, got %+v", corruptError)
 			}
-			if apperrors.ExitCodeFor(err) != apperrors.ExitCodeInternalError || corruptError.ErrorCode() != "regression_fixture_corrupt" {
-				t.Errorf("expected exit 1 and code regression_fixture_corrupt, got %d and %q", apperrors.ExitCodeFor(err), corruptError.ErrorCode())
+			if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeInternalError || corruptError.ErrorCode() != "regression_fixture_corrupt" {
+				t.Errorf("expected exit 1 and code regression_fixture_corrupt, got %d and %q", sharederrors.ExitCodeFor(err), corruptError.ErrorCode())
 			}
 			if !strings.HasPrefix(err.Error(), "regressions/x.json is corrupt: ") {
 				t.Errorf("expected the §4.5 message, got %q", err.Error())
@@ -197,7 +198,7 @@ func TestRegressionFixtureRepositoryRejectsCorruptFiles(t *testing.T) {
 		if !errors.Is(saveError, testutil.ErrDiskFull) || !errors.Is(findError, testutil.ErrDiskFull) || !errors.Is(listError, testutil.ErrDiskFull) {
 			t.Errorf("expected the raw disk-full error from every call, got %v, %v and %v", saveError, findError, listError)
 		}
-		var corruptError *apperrors.ErrRegressionFixtureCorrupt
+		var corruptError *monitorerrors.ErrRegressionFixtureCorrupt
 		if errors.As(findError, &corruptError) {
 			t.Error("expected a read failure not to be reported as a corrupt fixture")
 		}

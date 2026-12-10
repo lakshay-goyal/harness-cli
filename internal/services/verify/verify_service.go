@@ -9,7 +9,9 @@ import (
 	"strings"
 	"time"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/designerrors"
+	"harness_cli/internal/apperrors/monitorerrors"
+	"harness_cli/internal/apperrors/verifyerrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/repositories"
 	"harness_cli/internal/requests"
@@ -189,7 +191,7 @@ func (service *verifyService) loadVerifyRun(request requests.VerifyRequest) (*ve
 	}
 	intent, err := service.dependencies.IntentRepository.FindIntent()
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil, apperrors.NewErrVerifyInputMissing(verifyIntentArtifact)
+		return nil, verifyerrors.NewErrVerifyInputMissing(verifyIntentArtifact)
 	}
 	if err != nil {
 		return nil, err
@@ -243,7 +245,7 @@ func (service *verifyService) finishVerifyLayer(run *verifyRun, layerName string
 func (service *verifyService) layerFromServiceError(layerName string, err error) (models.LayerResult, error) {
 	layer, ok := LayerResultFromError(layerName, err)
 	if !ok {
-		return models.LayerResult{}, apperrors.NewErrVerificationCancelled(err)
+		return models.LayerResult{}, verifyerrors.NewErrVerificationCancelled(err)
 	}
 	service.logger.Warn("verify layer could not run", "layer", layerName, "status", string(layer.Status), "error", err)
 	return layer, nil
@@ -252,7 +254,7 @@ func (service *verifyService) layerFromServiceError(layerName string, err error)
 // runLintLayer is L0: lint the spec (R07).
 func (service *verifyService) runLintLayer(run *verifyRun) error {
 	lintReport, err := service.dependencies.LintService.LintSpec(defaultVerifySpecPath)
-	var lintFailed *apperrors.ErrLintFailed
+	var lintFailed *designerrors.ErrLintFailed
 	if err != nil && !errors.As(err, &lintFailed) {
 		layer, cancelError := service.layerFromServiceError(models.LayerL0, err)
 		if cancelError != nil {
@@ -518,7 +520,7 @@ func (service *verifyService) recordMissingAgentEvalRuns(ctx context.Context, ru
 		// Only the case id and its input go to the runner, never the expectation or any judge text.
 		err := service.dependencies.AgentEvalRunner.RunAgentEval(ctx, run.spec, node, runID, evalCase.ID, evalCase.Input)
 		if IsVerifyCancellation(err) {
-			return nil, apperrors.NewErrVerificationCancelled(err)
+			return nil, verifyerrors.NewErrVerificationCancelled(err)
 		}
 		if err != nil {
 			service.logger.Warn("agent eval run failed", "node", node.ID, "case_id", evalCase.ID, "error", err)
@@ -785,7 +787,7 @@ func (service *verifyService) saveVerifyReport(report *models.VerifyReport) (Ver
 	reportPath, err := service.dependencies.ReportRepository.SaveReport(report)
 	if err != nil {
 		service.logger.Error("could not save the verify report", "error", err)
-		return VerifyOutcome{}, apperrors.NewErrSavingReport(err)
+		return VerifyOutcome{}, monitorerrors.NewErrSavingReport(err)
 	}
 	outcome := VerifyOutcome{Report: report, ReportPath: reportPath}
 	if service.dependencies.HTMLWriter == nil {
@@ -794,7 +796,7 @@ func (service *verifyService) saveVerifyReport(report *models.VerifyReport) (Ver
 	htmlReportPath, err := service.dependencies.HTMLWriter.WriteHTMLReport(report)
 	if err != nil {
 		service.logger.Error("could not write the verify HTML page", "report_path", reportPath, "error", err)
-		return outcome, apperrors.NewErrWritingVerifyHTML(reportPath, err)
+		return outcome, verifyerrors.NewErrWritingVerifyHTML(reportPath, err)
 	}
 	outcome.HTMLReportPath = htmlReportPath
 	return outcome, nil

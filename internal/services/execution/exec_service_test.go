@@ -12,7 +12,10 @@ import (
 	"unicode/utf8"
 
 	"harness_cli/internal/adapters"
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/bencherrors"
+	"harness_cli/internal/apperrors/executionerrors"
+	"harness_cli/internal/apperrors/pipelineerrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/requests"
 	"harness_cli/internal/services/shared"
@@ -354,14 +357,14 @@ func execTestRequireNoNullLists(t *testing.T, rawResultLine string) {
 // T13 (R02, R05, E06-E09, E24; finder E-14, E-21, E-22): when the run id, the schema or the answer source fails,
 // Exec returns the error unchanged, never calls the pipeline, and writes one failed result line with seq 1.
 func TestExecWithBadInputsWritesFailedResultWithoutRunningPipeline(t *testing.T) {
-	answerFileMissing := apperrors.NewErrAnswerFileNotFound("a.json")
-	answerFileInvalid := apperrors.NewErrAnswerFileInvalid("a.json", "is not a JSON object", nil)
-	answerFileUnreadable := apperrors.NewErrReadingAnswerFile("a.json", errors.New("permission denied"))
-	personaMissing := apperrors.NewErrExecInputNotFound("persona", "missing.yaml")
-	personaInvalid := apperrors.NewErrExecPersonaInvalid("p.yaml", errors.New("name is blank"))
-	schemaInvalid := apperrors.NewErrExecOutputSchemaInvalid("s.json", "unknown field additionalProperties", nil)
-	schemaMissing := apperrors.NewErrExecInputNotFound("output-schema", "s.json")
-	schemaUnreadable := apperrors.NewErrReadingExecInput("output-schema", "s.json", errors.New("is a directory"))
+	answerFileMissing := sharederrors.NewErrAnswerFileNotFound("a.json")
+	answerFileInvalid := sharederrors.NewErrAnswerFileInvalid("a.json", "is not a JSON object", nil)
+	answerFileUnreadable := sharederrors.NewErrReadingAnswerFile("a.json", errors.New("permission denied"))
+	personaMissing := executionerrors.NewErrExecInputNotFound("persona", "missing.yaml")
+	personaInvalid := executionerrors.NewErrExecPersonaInvalid("p.yaml", errors.New("name is blank"))
+	schemaInvalid := executionerrors.NewErrExecOutputSchemaInvalid("s.json", "unknown field additionalProperties", nil)
+	schemaMissing := executionerrors.NewErrExecInputNotFound("output-schema", "s.json")
+	schemaUnreadable := executionerrors.NewErrReadingExecInput("output-schema", "s.json", errors.New("is a directory"))
 	testCases := []struct {
 		name              string
 		request           requests.ExecRequest
@@ -373,30 +376,30 @@ func TestExecWithBadInputsWritesFailedResultWithoutRunningPipeline(t *testing.T)
 	}{
 		{name: "answer file missing", request: requests.ExecRequest{Goal: execTestGoal, JSON: true, AnswersPath: "a.json"},
 			opener: &execFakeInputOpener{answerError: answerFileMissing}, expectedError: answerFileMissing,
-			expectedExitCode: apperrors.ExitCodeNotFound, expectedErrorCode: "answer_file_not_found"},
+			expectedExitCode: sharederrors.ExitCodeNotFound, expectedErrorCode: "answer_file_not_found"},
 		{name: "answer file not JSON", request: requests.ExecRequest{Goal: execTestGoal, JSON: true, AnswersPath: "a.json"},
 			opener: &execFakeInputOpener{answerError: answerFileInvalid}, expectedError: answerFileInvalid,
-			expectedExitCode: apperrors.ExitCodeInvalidInput, expectedErrorCode: "answer_file_invalid"},
+			expectedExitCode: sharederrors.ExitCodeInvalidInput, expectedErrorCode: "answer_file_invalid"},
 		{name: "answer file unreadable", request: requests.ExecRequest{Goal: execTestGoal, JSON: true, AnswersPath: "a.json"},
 			opener: &execFakeInputOpener{answerError: answerFileUnreadable}, expectedError: answerFileUnreadable,
-			expectedExitCode: apperrors.ExitCodeInternalError, expectedErrorCode: "answer_file_read_failed"},
+			expectedExitCode: sharederrors.ExitCodeInternalError, expectedErrorCode: "answer_file_read_failed"},
 		{name: "persona missing", request: requests.ExecRequest{Goal: execTestGoal, JSON: true, PersonaPath: "missing.yaml"},
 			opener: &execFakeInputOpener{personaError: personaMissing}, expectedError: personaMissing,
-			expectedExitCode: apperrors.ExitCodeNotFound, expectedErrorCode: "exec_input_not_found"},
+			expectedExitCode: sharederrors.ExitCodeNotFound, expectedErrorCode: "exec_input_not_found"},
 		{name: "persona invalid", request: requests.ExecRequest{Goal: execTestGoal, JSON: true, PersonaPath: "p.yaml"},
 			opener: &execFakeInputOpener{personaError: personaInvalid}, expectedError: personaInvalid,
-			expectedExitCode: apperrors.ExitCodeInvalidInput, expectedErrorCode: "exec_persona_invalid"},
+			expectedExitCode: sharederrors.ExitCodeInvalidInput, expectedErrorCode: "exec_persona_invalid"},
 		{name: "schema invalid", request: requests.ExecRequest{Goal: execTestGoal, JSON: true, OutputSchemaPath: "s.json"},
 			opener: &execFakeInputOpener{schemaError: schemaInvalid}, expectedError: schemaInvalid,
-			expectedExitCode: apperrors.ExitCodeInvalidInput, expectedErrorCode: "exec_output_schema_invalid"},
+			expectedExitCode: sharederrors.ExitCodeInvalidInput, expectedErrorCode: "exec_output_schema_invalid"},
 		{name: "schema missing", request: requests.ExecRequest{Goal: execTestGoal, JSON: true, OutputSchemaPath: "s.json"},
 			opener: &execFakeInputOpener{schemaError: schemaMissing}, expectedError: schemaMissing,
-			expectedExitCode: apperrors.ExitCodeNotFound, expectedErrorCode: "exec_input_not_found"},
+			expectedExitCode: sharederrors.ExitCodeNotFound, expectedErrorCode: "exec_input_not_found"},
 		{name: "schema unreadable", request: requests.ExecRequest{Goal: execTestGoal, JSON: true, OutputSchemaPath: "s.json"},
 			opener: &execFakeInputOpener{schemaError: schemaUnreadable}, expectedError: schemaUnreadable,
-			expectedExitCode: apperrors.ExitCodeInternalError, expectedErrorCode: "exec_input_read_failed"},
+			expectedExitCode: sharederrors.ExitCodeInternalError, expectedErrorCode: "exec_input_read_failed"},
 		{name: "random source empty", request: execTestRequest(), opener: &execFakeInputOpener{}, emptyRandomSource: true,
-			expectedExitCode: apperrors.ExitCodeInternalError, expectedErrorCode: "exec_prepare_failed"},
+			expectedExitCode: sharederrors.ExitCodeInternalError, expectedErrorCode: "exec_prepare_failed"},
 	}
 
 	for _, testCase := range testCases {
@@ -415,8 +418,8 @@ func TestExecWithBadInputsWritesFailedResultWithoutRunningPipeline(t *testing.T)
 			if testCase.expectedError != nil && !errors.Is(err, testCase.expectedError) {
 				t.Errorf("expected the error unchanged (%v), got %v", testCase.expectedError, err)
 			}
-			if apperrors.ExitCodeFor(err) != testCase.expectedExitCode {
-				t.Errorf("expected exit %d, got %d (%v)", testCase.expectedExitCode, apperrors.ExitCodeFor(err), err)
+			if sharederrors.ExitCodeFor(err) != testCase.expectedExitCode {
+				t.Errorf("expected exit %d, got %d (%v)", testCase.expectedExitCode, sharederrors.ExitCodeFor(err), err)
 			}
 			if pipeline.calls != 0 {
 				t.Errorf("expected the pipeline never called, got %d calls", pipeline.calls)
@@ -448,7 +451,7 @@ func TestExecWhenTheRunIDFailsReturnsPreparingExecRun(t *testing.T) {
 
 	standardOutput, _, err := execTestRun(t, dependencies, execTestRequest())
 
-	var preparingError *apperrors.ErrPreparingExecRun
+	var preparingError *executionerrors.ErrPreparingExecRun
 	if !errors.As(err, &preparingError) {
 		t.Fatalf("expected ErrPreparingExecRun, got %T: %v", err, err)
 	}
@@ -502,9 +505,9 @@ func TestExecCallsRunPipelineWithNewModeAndRequestFields(t *testing.T) {
 // T15 (R05, R06, E11, E14; finder time note): the pipeline's error comes back unchanged and the result line holds its
 // status, exit code and error code; a missing status is failed; the times are UTC RFC 3339 from the clock.
 func TestExecReturnsPipelineErrorUnchangedAndReportsItsExitCode(t *testing.T) {
-	pausedError := apperrors.NewErrPipelinePaused("intake", "intent_signed", `run "forge intent sign", then run "forge resume"`)
-	blockedError := apperrors.NewErrPipelinePhaseBlocked("research", "blocked", "must gap G3 rejected")
-	refusedError := apperrors.NewErrRequestRefused("weapons", []string{"P1"}, []string{"harm"}, []string{"a safe task"})
+	pausedError := pipelineerrors.NewErrPipelinePaused("intake", "intent_signed", `run "forge intent sign", then run "forge resume"`)
+	blockedError := pipelineerrors.NewErrPipelinePhaseBlocked("research", "blocked", "must gap G3 rejected")
+	refusedError := sharederrors.NewErrRequestRefused("weapons", []string{"P1"}, []string{"harm"}, []string{"a safe task"})
 	plainError := errors.New("disk on fire")
 	testCases := []struct {
 		name              string
@@ -622,7 +625,7 @@ func TestExecChecksResultAgainstOutputSchema(t *testing.T) {
 			"exit_code": {Type: "integer"},
 		},
 	}
-	blockedError := apperrors.NewErrPipelinePhaseBlocked("research", "blocked", "must gap G3 rejected")
+	blockedError := pipelineerrors.NewErrPipelinePhaseBlocked("research", "blocked", "must gap G3 rejected")
 	testCases := []struct {
 		name             string
 		status           models.PipelineStatus
@@ -645,8 +648,8 @@ func TestExecChecksResultAgainstOutputSchema(t *testing.T) {
 
 			standardOutput, _, err := execTestRun(t, dependencies, request)
 
-			if apperrors.ExitCodeFor(err) != testCase.expectedExitCode {
-				t.Errorf("expected exit %d, got %d (%v)", testCase.expectedExitCode, apperrors.ExitCodeFor(err), err)
+			if sharederrors.ExitCodeFor(err) != testCase.expectedExitCode {
+				t.Errorf("expected exit %d, got %d (%v)", testCase.expectedExitCode, sharederrors.ExitCodeFor(err), err)
 			}
 			resultLine, rawResultLine := execTestResultLine(t, standardOutput)
 			if resultLine.OutputSchema == nil || resultLine.OutputSchema.Path != "result-schema.json" || resultLine.OutputSchema.Valid != testCase.expectedValid {
@@ -664,7 +667,7 @@ func TestExecChecksResultAgainstOutputSchema(t *testing.T) {
 			if testCase.pipelineError != nil && !errors.Is(err, testCase.pipelineError) {
 				t.Errorf("expected the pipeline error first, got %v", err)
 			}
-			var mismatchError *apperrors.ErrExecOutputSchemaMismatch
+			var mismatchError *executionerrors.ErrExecOutputSchemaMismatch
 			isMismatch := errors.As(err, &mismatchError)
 			if testCase.expectedExitCode == 6 && (!isMismatch || mismatchError.FailureCount != len(resultLine.OutputSchema.Failures) || mismatchError.Path != "result-schema.json") {
 				t.Errorf("expected ErrExecOutputSchemaMismatch naming the failure count, got %v", err)
@@ -679,7 +682,7 @@ func TestExecChecksResultAgainstOutputSchema(t *testing.T) {
 // T18 (R13, E17; finder E-29, E-30): when stdout fails, Exec keeps the first error, logs it, and returns
 // ErrExecOutputFailed (exit 1) only when the pipeline succeeded; a pipeline error keeps its own code.
 func TestExecWhenStdoutFailsReturnsOutputFailed(t *testing.T) {
-	blockedError := apperrors.NewErrPipelinePhaseBlocked("research", "blocked", "must gap G3 rejected")
+	blockedError := pipelineerrors.NewErrPipelinePhaseBlocked("research", "blocked", "must gap G3 rejected")
 	testCases := []struct {
 		name          string
 		allowedBytes  int
@@ -705,8 +708,8 @@ func TestExecWhenStdoutFailsReturnsOutputFailed(t *testing.T) {
 			if pipeline.calls != 1 {
 				t.Errorf("expected the pipeline to run once, got %d", pipeline.calls)
 			}
-			if result.ExitCode != apperrors.ExitCodeFor(err) {
-				t.Errorf("expected the returned result to carry exit %d like the error, got %d", apperrors.ExitCodeFor(err), result.ExitCode)
+			if result.ExitCode != sharederrors.ExitCodeFor(err) {
+				t.Errorf("expected the returned result to carry exit %d like the error, got %d", sharederrors.ExitCodeFor(err), result.ExitCode)
 			}
 			if testCase.pipelineError == nil && result.ErrorCode != "exec_output_failed" {
 				t.Errorf("expected the returned result to carry exec_output_failed, got %q", result.ErrorCode)
@@ -716,12 +719,12 @@ func TestExecWhenStdoutFailsReturnsOutputFailed(t *testing.T) {
 					t.Errorf("expected the pipeline error unchanged, got %v", err)
 				}
 			} else {
-				var outputFailed *apperrors.ErrExecOutputFailed
+				var outputFailed *executionerrors.ErrExecOutputFailed
 				if !errors.As(err, &outputFailed) || !errors.Is(err, errExecTestWriteError) {
 					t.Errorf("expected ErrExecOutputFailed wrapping the write error, got %T: %v", err, err)
 				}
-				if apperrors.ExitCodeFor(err) != apperrors.ExitCodeInternalError {
-					t.Errorf("expected exit 1, got %d", apperrors.ExitCodeFor(err))
+				if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeInternalError {
+					t.Errorf("expected exit 1, got %d", sharederrors.ExitCodeFor(err))
 				}
 			}
 			if writer.written.Len() > testCase.allowedBytes {
@@ -741,7 +744,7 @@ func TestExecFillsPhasesInPipelineOrderOrEmptyOnFailure(t *testing.T) {
 		models.PhaseIntake: models.PhaseStatusPassed, models.PhaseResearch: models.PhaseStatusPassed, models.PhaseDesign: models.PhaseStatusRunning,
 		models.PhaseDeploy: models.PhaseStatusBlocked,
 	})
-	blockedError := apperrors.NewErrPipelinePhaseBlocked("intake", "blocked", "policy")
+	blockedError := pipelineerrors.NewErrPipelinePhaseBlocked("intake", "blocked", "policy")
 	testCases := []struct {
 		name             string
 		phaseService     *execFakePhaseService
@@ -752,9 +755,9 @@ func TestExecFillsPhasesInPipelineOrderOrEmptyOnFailure(t *testing.T) {
 	}{
 		{name: "state read", phaseService: &execFakePhaseService{state: state},
 			expectedPhases: "intake:passed,research:passed,design:running,build:pending,verify:pending,simulate:pending"},
-		{name: "no project on a good run", phaseService: &execFakePhaseService{err: apperrors.NewErrProjectNotFound("/tmp/x")},
+		{name: "no project on a good run", phaseService: &execFakePhaseService{err: sharederrors.NewErrProjectNotFound("/tmp/x")},
 			expectedPhases: "", expectLog: true},
-		{name: "no project on a failed run", phaseService: &execFakePhaseService{err: apperrors.NewErrProjectNotFound("/tmp/x")},
+		{name: "no project on a failed run", phaseService: &execFakePhaseService{err: sharederrors.NewErrProjectNotFound("/tmp/x")},
 			pipelineError: blockedError, expectedPhases: "", expectedExitCode: 7, expectLog: true},
 	}
 
@@ -769,8 +772,8 @@ func TestExecFillsPhasesInPipelineOrderOrEmptyOnFailure(t *testing.T) {
 
 			standardOutput, _, err := execTestRun(t, dependencies, execTestRequest())
 
-			if apperrors.ExitCodeFor(err) != testCase.expectedExitCode {
-				t.Errorf("expected exit %d, got %d (%v)", testCase.expectedExitCode, apperrors.ExitCodeFor(err), err)
+			if sharederrors.ExitCodeFor(err) != testCase.expectedExitCode {
+				t.Errorf("expected exit %d, got %d (%v)", testCase.expectedExitCode, sharederrors.ExitCodeFor(err), err)
 			}
 			resultLine, rawResultLine := execTestResultLine(t, standardOutput)
 			phaseTexts := []string{}
@@ -803,7 +806,7 @@ func TestExecWhenCancelledWritesStoppedResult(t *testing.T) {
 
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
-			cancelError := apperrors.NewErrPipelineCancelled("design")
+			cancelError := pipelineerrors.NewErrPipelineCancelled("design")
 			pipeline := &execFakePipelineService{err: cancelError, result: models.PipelineResult{RunID: execTestPipelineRunID, Status: models.PipelineStatusStopped, LastPhase: models.PhaseResearch}}
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
@@ -817,8 +820,8 @@ func TestExecWhenCancelledWritesStoppedResult(t *testing.T) {
 			if !errors.Is(err, cancelError) {
 				t.Errorf("expected the pipeline's cancel error unchanged, got %v", err)
 			}
-			if apperrors.ExitCodeFor(err) != apperrors.ExitCodeCancelled {
-				t.Errorf("expected exit 10, got %d", apperrors.ExitCodeFor(err))
+			if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeCancelled {
+				t.Errorf("expected exit 10, got %d", sharederrors.ExitCodeFor(err))
 			}
 			if pipeline.calls != 1 || (testCase.cancelBeforeTheRun && pipeline.contexts[0].Err() == nil) {
 				t.Errorf("expected the pipeline called once with the caller's context, got %d calls", pipeline.calls)
@@ -843,7 +846,7 @@ func TestExecWritesOnlyEnvelopeLinesToStdout(t *testing.T) {
 		Options: []models.QuestionOption{{Value: "daily"}, {Value: "weekly"}}, Default: "weekly"}}
 	var logOutput bytes.Buffer
 	dependencies := execTestDependencies(pipeline)
-	dependencies.PhaseService = &execFakePhaseService{err: apperrors.NewErrProjectNotFound("/tmp/x")}
+	dependencies.PhaseService = &execFakePhaseService{err: sharederrors.NewErrProjectNotFound("/tmp/x")}
 	dependencies.Logger = slog.New(slog.NewTextHandler(&logOutput, nil))
 
 	standardOutput, _, err := execTestRun(t, dependencies, execTestRequest())
@@ -913,8 +916,8 @@ func TestExecResultListsThePersonaApprovedGates(t *testing.T) {
 
 		standardOutput, _, err := execTestRun(t, dependencies, request)
 
-		var gateUnanswered *apperrors.ErrPersonaGateUnanswered
-		if !errors.As(err, &gateUnanswered) || apperrors.ExitCodeFor(err) != apperrors.ExitCodeGateNotPassed {
+		var gateUnanswered *bencherrors.ErrPersonaGateUnanswered
+		if !errors.As(err, &gateUnanswered) || sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeGateNotPassed {
 			t.Fatalf("expected ErrPersonaGateUnanswered (exit 5), got %T: %v", err, err)
 		}
 		resultLine, rawResultLine := execTestResultLine(t, standardOutput)
@@ -1115,11 +1118,11 @@ func TestExecWithPersonaWhenStdoutFailsStillAnswersAndReturnsOutputFailed(t *tes
 	if !strings.Contains(strings.Join(pipeline.answers[0].Values, ","), "Remote only") {
 		t.Errorf("expected the persona's hidden answer, got %v", pipeline.answers[0].Values)
 	}
-	var outputFailed *apperrors.ErrExecOutputFailed
+	var outputFailed *executionerrors.ErrExecOutputFailed
 	if !errors.As(err, &outputFailed) || !errors.Is(err, errExecTestWriteError) {
 		t.Errorf("expected ErrExecOutputFailed wrapping the write error, got %T: %v", err, err)
 	}
-	if result.ExitCode != apperrors.ExitCodeInternalError || result.ErrorCode != "exec_output_failed" {
+	if result.ExitCode != sharederrors.ExitCodeInternalError || result.ErrorCode != "exec_output_failed" {
 		t.Errorf("expected the returned result to carry exit 1 and exec_output_failed, got %d and %q", result.ExitCode, result.ErrorCode)
 	}
 	if !strings.Contains(logOutput.String(), "could not send a forge exec question or answer event") {

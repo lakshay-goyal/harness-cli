@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"strings"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 )
 
@@ -37,7 +37,7 @@ func CheckQuestion(question models.Question) error {
 	if reason == "" {
 		return nil
 	}
-	return apperrors.NewErrInvalidQuestion(question.ID, reason)
+	return sharederrors.NewErrInvalidQuestion(question.ID, reason)
 }
 
 // MatchQuestionOption returns the Value of the option whose value, then label, equals text (trimmed, any case).
@@ -63,7 +63,7 @@ func MatchQuestionOption(question models.Question, text string) (string, bool) {
 func ResolveAnswerTexts(question models.Question, texts []string) ([]string, error) {
 	for _, text := range texts {
 		if len(text) > MaxAnswerTextBytes {
-			return nil, apperrors.NewErrInvalidAnswer(question.ID, text, ReasonTextIsTooLong)
+			return nil, sharederrors.NewErrInvalidAnswer(question.ID, text, ReasonTextIsTooLong)
 		}
 	}
 	switch question.Kind {
@@ -76,7 +76,7 @@ func ResolveAnswerTexts(question models.Question, texts []string) ([]string, err
 	case models.QuestionKindFreeText:
 		return resolveFreeTexts(question, texts)
 	}
-	return nil, apperrors.NewErrInvalidQuestion(question.ID, fmt.Sprintf(reasonKindIsNotKnown, question.Kind))
+	return nil, sharederrors.NewErrInvalidQuestion(question.ID, fmt.Sprintf(reasonKindIsNotKnown, question.Kind))
 }
 
 // DefaultAnswer returns the default answer and true, or false when the question has no default.
@@ -188,7 +188,7 @@ func brokenDefaultOrRecommendedRule(question models.Question) string {
 
 // InvalidAnswerReason returns the reason text of an ErrInvalidAnswer, or the error text for any other error.
 func InvalidAnswerReason(err error) string {
-	var invalidAnswer *apperrors.ErrInvalidAnswer
+	var invalidAnswer *sharederrors.ErrInvalidAnswer
 	if errors.As(err, &invalidAnswer) {
 		return invalidAnswer.Reason
 	}
@@ -207,10 +207,10 @@ func OptionLabel(option models.QuestionOption) string {
 // resolveSingleChoiceTexts checks one text against the options.
 func resolveSingleChoiceTexts(question models.Question, texts []string) ([]string, error) {
 	if len(texts) > 1 {
-		return nil, apperrors.NewErrInvalidAnswer(question.ID, strings.Join(texts, ", "), reasonPickOneOptionOnly)
+		return nil, sharederrors.NewErrInvalidAnswer(question.ID, strings.Join(texts, ", "), reasonPickOneOptionOnly)
 	}
 	if len(texts) == 0 || strings.TrimSpace(texts[0]) == "" {
-		return nil, apperrors.NewErrInvalidAnswer(question.ID, "", reasonNeedsAnAnswer)
+		return nil, sharederrors.NewErrInvalidAnswer(question.ID, "", reasonNeedsAnAnswer)
 	}
 	value, found := MatchQuestionOption(question, texts[0])
 	if !found {
@@ -235,10 +235,10 @@ func resolveMultiChoiceTexts(question models.Question, texts []string) ([]string
 		pickedValues[value] = true
 	}
 	if blankCount == len(texts) {
-		return nil, apperrors.NewErrInvalidAnswer(question.ID, "", reasonNeedsAnAnswer)
+		return nil, sharederrors.NewErrInvalidAnswer(question.ID, "", reasonNeedsAnAnswer)
 	}
 	if blankCount > 0 {
-		return nil, apperrors.NewErrInvalidAnswer(question.ID, strings.Join(texts, models.MultiChoiceSeparator), reasonLeaveNoEmptyItem)
+		return nil, sharederrors.NewErrInvalidAnswer(question.ID, strings.Join(texts, models.MultiChoiceSeparator), reasonLeaveNoEmptyItem)
 	}
 	return pickedValuesInOptionOrder(question, pickedValues), nil
 }
@@ -257,10 +257,10 @@ func pickedValuesInOptionOrder(question models.Question, pickedValues map[string
 // resolveConfirmTexts turns y, yes, n or no into yes or no.
 func resolveConfirmTexts(question models.Question, texts []string) ([]string, error) {
 	if len(texts) > 1 {
-		return nil, apperrors.NewErrInvalidAnswer(question.ID, strings.Join(texts, ", "), reasonGiveOneAnswerOnly)
+		return nil, sharederrors.NewErrInvalidAnswer(question.ID, strings.Join(texts, ", "), reasonGiveOneAnswerOnly)
 	}
 	if len(texts) == 0 || strings.TrimSpace(texts[0]) == "" {
-		return nil, apperrors.NewErrInvalidAnswer(question.ID, "", reasonNeedsAnAnswer)
+		return nil, sharederrors.NewErrInvalidAnswer(question.ID, "", reasonNeedsAnAnswer)
 	}
 	switch strings.ToLower(strings.TrimSpace(texts[0])) {
 	case "y", "yes":
@@ -268,21 +268,21 @@ func resolveConfirmTexts(question models.Question, texts []string) ([]string, er
 	case "n", "no":
 		return []string{models.ConfirmAnswerNo}, nil
 	}
-	return nil, apperrors.NewErrInvalidAnswer(question.ID, texts[0], reasonAnswerYesOrNo)
+	return nil, sharederrors.NewErrInvalidAnswer(question.ID, texts[0], reasonAnswerYesOrNo)
 }
 
 // resolveFreeTexts accepts exactly one non-blank text and trims it.
 func resolveFreeTexts(question models.Question, texts []string) ([]string, error) {
 	if len(texts) > 1 {
-		return nil, apperrors.NewErrInvalidAnswer(question.ID, strings.Join(texts, ", "), reasonGiveOneAnswerOnly)
+		return nil, sharederrors.NewErrInvalidAnswer(question.ID, strings.Join(texts, ", "), reasonGiveOneAnswerOnly)
 	}
 	if len(texts) == 0 || strings.TrimSpace(texts[0]) == "" {
-		return nil, apperrors.NewErrInvalidAnswer(question.ID, "", reasonNeedsAnAnswer)
+		return nil, sharederrors.NewErrInvalidAnswer(question.ID, "", reasonNeedsAnAnswer)
 	}
 	return []string{strings.TrimSpace(texts[0])}, nil
 }
 
 // questionNotOneOfTheOptions builds the error for a text that matches no option.
 func questionNotOneOfTheOptions(question models.Question, text string) error {
-	return apperrors.NewErrInvalidAnswer(question.ID, text, fmt.Sprintf(reasonNotOneOfTheOptions, strings.TrimSpace(text)))
+	return sharederrors.NewErrInvalidAnswer(question.ID, text, fmt.Sprintf(reasonNotOneOfTheOptions, strings.TrimSpace(text)))
 }

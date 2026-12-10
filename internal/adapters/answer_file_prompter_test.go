@@ -9,7 +9,7 @@ import (
 	"testing"
 
 	"harness_cli/internal/adapters"
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 )
 
@@ -49,24 +49,24 @@ func TestPrompterErrorsReportTheirExitAndErrorCodes(t *testing.T) {
 		expectedMessage string
 		wrapsCause      bool
 	}{
-		{"invalid question", apperrors.NewErrInvalidQuestion("q1", "id is blank"), 1, "invalid_question", `question "q1" is not valid: id is blank`, false},
-		{"invalid answer", apperrors.NewErrInvalidAnswer("q1", "x", "no way"), 2, "invalid_answer", `answer "x" to question "q1" is not valid: no way`, false},
-		{"too many invalid answers", apperrors.NewErrTooManyInvalidAnswers("q1", 4), 2, "too_many_invalid_answers", `question "q1" got 4 invalid answers; stopping`, false},
-		{"input closed", apperrors.NewErrPromptInputClosed("q1"), 10, "prompt_input_closed", `input ended before question "q1" was answered; answer it in a terminal or pass an answer file with --answers <file>`, false},
-		{"reading input", apperrors.NewErrReadingPromptInput(cause), 1, "prompt_input_read_failed", "could not read the answer: disk on fire", true},
-		{"writing prompt", apperrors.NewErrWritingPrompt(cause), 1, "prompt_output_write_failed", "could not write the question: disk on fire", true},
-		{"answer file not found", apperrors.NewErrAnswerFileNotFound("a.json"), 3, "answer_file_not_found", `answer file "a.json" does not exist`, false},
-		{"reading answer file", apperrors.NewErrReadingAnswerFile("a.json", cause), 1, "answer_file_read_failed", `could not read answer file "a.json": disk on fire`, true},
-		{"answer file invalid", apperrors.NewErrAnswerFileInvalid("a.json", "has a blank answer key", cause), 2, "answer_file_invalid", `answer file "a.json" is not valid: has a blank answer key`, true},
-		{"answer missing", apperrors.NewErrAnswerMissing("q1", "slot1", "a.json"), 2, "answer_missing", `answer file "a.json" has no answer for question "q1" (slot "slot1") and the question has no default`, false},
+		{"invalid question", sharederrors.NewErrInvalidQuestion("q1", "id is blank"), 1, "invalid_question", `question "q1" is not valid: id is blank`, false},
+		{"invalid answer", sharederrors.NewErrInvalidAnswer("q1", "x", "no way"), 2, "invalid_answer", `answer "x" to question "q1" is not valid: no way`, false},
+		{"too many invalid answers", sharederrors.NewErrTooManyInvalidAnswers("q1", 4), 2, "too_many_invalid_answers", `question "q1" got 4 invalid answers; stopping`, false},
+		{"input closed", sharederrors.NewErrPromptInputClosed("q1"), 10, "prompt_input_closed", `input ended before question "q1" was answered; answer it in a terminal or pass an answer file with --answers <file>`, false},
+		{"reading input", sharederrors.NewErrReadingPromptInput(cause), 1, "prompt_input_read_failed", "could not read the answer: disk on fire", true},
+		{"writing prompt", sharederrors.NewErrWritingPrompt(cause), 1, "prompt_output_write_failed", "could not write the question: disk on fire", true},
+		{"answer file not found", sharederrors.NewErrAnswerFileNotFound("a.json"), 3, "answer_file_not_found", `answer file "a.json" does not exist`, false},
+		{"reading answer file", sharederrors.NewErrReadingAnswerFile("a.json", cause), 1, "answer_file_read_failed", `could not read answer file "a.json": disk on fire`, true},
+		{"answer file invalid", sharederrors.NewErrAnswerFileInvalid("a.json", "has a blank answer key", cause), 2, "answer_file_invalid", `answer file "a.json" is not valid: has a blank answer key`, true},
+		{"answer missing", sharederrors.NewErrAnswerMissing("q1", "slot1", "a.json"), 2, "answer_missing", `answer file "a.json" has no answer for question "q1" (slot "slot1") and the question has no default`, false},
 	}
 
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
-			if actualExit := apperrors.ExitCodeFor(testCase.err); actualExit != testCase.expectedExit {
+			if actualExit := sharederrors.ExitCodeFor(testCase.err); actualExit != testCase.expectedExit {
 				t.Fatalf("expected exit %d, got %d", testCase.expectedExit, actualExit)
 			}
-			errorCoder, isErrorCoder := testCase.err.(apperrors.ErrorCoder)
+			errorCoder, isErrorCoder := testCase.err.(sharederrors.ErrorCoder)
 			if !isErrorCoder || errorCoder.ErrorCode() != testCase.expectedCode {
 				t.Fatalf("expected error code %q, got %v", testCase.expectedCode, testCase.err)
 			}
@@ -112,7 +112,7 @@ func TestNewAnswerFilePrompterRejectsBadFiles(t *testing.T) {
 
 			_, err := adapters.NewAnswerFilePrompter(path)
 
-			var invalidFile *apperrors.ErrAnswerFileInvalid
+			var invalidFile *sharederrors.ErrAnswerFileInvalid
 			if !errors.As(err, &invalidFile) {
 				t.Fatalf("expected ErrAnswerFileInvalid, got %v", err)
 			}
@@ -122,8 +122,8 @@ func TestNewAnswerFilePrompterRejectsBadFiles(t *testing.T) {
 			if !testCase.expectedExact && !strings.HasPrefix(invalidFile.Reason, testCase.reasonPrefix) {
 				t.Fatalf("expected a reason starting with %q, got %q", testCase.reasonPrefix, invalidFile.Reason)
 			}
-			if apperrors.ExitCodeFor(err) != apperrors.ExitCodeInvalidInput {
-				t.Fatalf("expected exit 2, got %d", apperrors.ExitCodeFor(err))
+			if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeInvalidInput {
+				t.Fatalf("expected exit 2, got %d", sharederrors.ExitCodeFor(err))
 			}
 		})
 	}
@@ -135,12 +135,12 @@ func TestNewAnswerFilePrompterRejectsAMissingFile(t *testing.T) {
 
 	_, err := adapters.NewAnswerFilePrompter(path)
 
-	var notFound *apperrors.ErrAnswerFileNotFound
+	var notFound *sharederrors.ErrAnswerFileNotFound
 	if !errors.As(err, &notFound) {
 		t.Fatalf("expected ErrAnswerFileNotFound, got %v", err)
 	}
-	if notFound.Path != path || apperrors.ExitCodeFor(err) != apperrors.ExitCodeNotFound {
-		t.Fatalf("expected path %q and exit 3, got %q and %d", path, notFound.Path, apperrors.ExitCodeFor(err))
+	if notFound.Path != path || sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeNotFound {
+		t.Fatalf("expected path %q and exit 3, got %q and %d", path, notFound.Path, sharederrors.ExitCodeFor(err))
 	}
 }
 
@@ -150,15 +150,15 @@ func TestNewAnswerFilePrompterReturnsReadErrorForADirectory(t *testing.T) {
 
 	_, err := adapters.NewAnswerFilePrompter(directory)
 
-	var readError *apperrors.ErrReadingAnswerFile
+	var readError *sharederrors.ErrReadingAnswerFile
 	if !errors.As(err, &readError) {
 		t.Fatalf("expected ErrReadingAnswerFile, got %v", err)
 	}
 	if errors.Unwrap(err) == nil {
 		t.Fatal("expected the cause to be kept")
 	}
-	if apperrors.ExitCodeFor(err) != apperrors.ExitCodeInternalError {
-		t.Fatalf("expected exit 1, got %d", apperrors.ExitCodeFor(err))
+	if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeInternalError {
+		t.Fatalf("expected exit 1, got %d", sharederrors.ExitCodeFor(err))
 	}
 }
 
@@ -249,12 +249,12 @@ func TestAnswerFilePrompterWithoutAnswerOrDefaultReturnsAnswerMissing(t *testing
 
 	_, err = prompter.Ask(prompterRulesChoiceQuestion())
 
-	var missing *apperrors.ErrAnswerMissing
+	var missing *sharederrors.ErrAnswerMissing
 	if !errors.As(err, &missing) {
 		t.Fatalf("expected ErrAnswerMissing, got %v", err)
 	}
-	if apperrors.ExitCodeFor(err) != apperrors.ExitCodeInvalidInput {
-		t.Fatalf("expected exit 2, got %d", apperrors.ExitCodeFor(err))
+	if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeInvalidInput {
+		t.Fatalf("expected exit 2, got %d", sharederrors.ExitCodeFor(err))
 	}
 	for _, part := range []string{"account_tier", "tier", path} {
 		if !strings.Contains(err.Error(), part) {
@@ -281,15 +281,15 @@ func TestAnswerFilePrompterReturnsInvalidAnswerForAWrongValue(t *testing.T) {
 
 			_, err := prompter.Ask(testCase.question)
 
-			var invalidAnswer *apperrors.ErrInvalidAnswer
+			var invalidAnswer *sharederrors.ErrInvalidAnswer
 			if !errors.As(err, &invalidAnswer) {
 				t.Fatalf("expected ErrInvalidAnswer, got %v", err)
 			}
 			if invalidAnswer.Reason != testCase.expectedReason {
 				t.Fatalf("expected reason %q, got %q", testCase.expectedReason, invalidAnswer.Reason)
 			}
-			if apperrors.ExitCodeFor(err) != apperrors.ExitCodeInvalidInput {
-				t.Fatalf("expected exit 2, got %d", apperrors.ExitCodeFor(err))
+			if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeInvalidInput {
+				t.Fatalf("expected exit 2, got %d", sharederrors.ExitCodeFor(err))
 			}
 		})
 	}
@@ -303,7 +303,7 @@ func TestAnswerFilePrompterRejectsAnInvalidQuestion(t *testing.T) {
 
 	_, err := prompter.Ask(question)
 
-	var invalidQuestion *apperrors.ErrInvalidQuestion
+	var invalidQuestion *sharederrors.ErrInvalidQuestion
 	if !errors.As(err, &invalidQuestion) {
 		t.Fatalf("expected ErrInvalidQuestion, got %v", err)
 	}

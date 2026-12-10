@@ -8,7 +8,7 @@ import (
 	"testing"
 
 	"harness_cli/internal/adapters"
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/testutil"
 )
@@ -245,7 +245,7 @@ func TestUnknownSidecarRequestReturnsError(t *testing.T) {
 	answer, err := handlers.OnRequest("fs.write", json.RawMessage(`{"path":"/etc/passwd"}`))
 
 	sidecarCoreAssertInvalidInput(t, err, "method")
-	var invalidInputError *apperrors.ErrInvalidInput
+	var invalidInputError *sharederrors.ErrInvalidInput
 	if errors.As(err, &invalidInputError) && answer != nil {
 		t.Errorf("expected no answer with the error, got %#v", answer)
 	}

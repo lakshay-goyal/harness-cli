@@ -9,7 +9,7 @@ import (
 	"strings"
 
 	"harness_cli/internal/adapters"
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 )
 
@@ -64,7 +64,7 @@ func (prompter *TerminalPrompter) Ask(question models.Question) (models.Answer, 
 			return models.Answer{}, err
 		}
 	}
-	return models.Answer{}, apperrors.NewErrTooManyInvalidAnswers(question.ID, maxTerminalReasks+1)
+	return models.Answer{}, sharederrors.NewErrTooManyInvalidAnswers(question.ID, maxTerminalReasks+1)
 }
 
 // reportInvalidAnswer writes the reason, except after the last attempt, where the caller gives up.
@@ -96,7 +96,7 @@ func (prompter *TerminalPrompter) askOnce(question models.Question) (models.Answ
 // writeText writes text to the output and turns a failure into ErrWritingPrompt.
 func (prompter *TerminalPrompter) writeText(text string) error {
 	if _, err := io.WriteString(prompter.output, text); err != nil {
-		return apperrors.NewErrWritingPrompt(err)
+		return sharederrors.NewErrWritingPrompt(err)
 	}
 	return nil
 }
@@ -106,18 +106,18 @@ func (prompter *TerminalPrompter) readLine(question models.Question) (string, er
 	if prompter.lineScanner.Scan() {
 		line := prompter.lineScanner.Text()
 		if len(line) > adapters.MaxAnswerTextBytes {
-			return "", apperrors.NewErrInvalidAnswer(question.ID, "", adapters.ReasonTextIsTooLong)
+			return "", sharederrors.NewErrInvalidAnswer(question.ID, "", adapters.ReasonTextIsTooLong)
 		}
 		return line, nil
 	}
 	err := prompter.lineScanner.Err()
 	if err == nil {
-		return "", apperrors.NewErrPromptInputClosed(question.ID)
+		return "", sharederrors.NewErrPromptInputClosed(question.ID)
 	}
 	if errors.Is(err, bufio.ErrTooLong) {
-		return "", apperrors.NewErrInvalidAnswer(question.ID, "", adapters.ReasonTextIsTooLong)
+		return "", sharederrors.NewErrInvalidAnswer(question.ID, "", adapters.ReasonTextIsTooLong)
 	}
-	return "", apperrors.NewErrReadingPromptInput(err)
+	return "", sharederrors.NewErrReadingPromptInput(err)
 }
 
 // parseTerminalLine turns one typed line into an answer, or into a reason it is not valid.

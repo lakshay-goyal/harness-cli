@@ -9,7 +9,8 @@ import (
 	"time"
 
 	"harness_cli/internal/adapters"
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/builderrors"
+	"harness_cli/internal/apperrors/verifyerrors"
 	"harness_cli/internal/assets"
 	"harness_cli/internal/models"
 	"harness_cli/internal/repositories"
@@ -193,7 +194,7 @@ func (service *fixLoopService) RunFixLoop(ctx context.Context, request FixLoopRe
 func (service *fixLoopService) fixRunRound(ctx context.Context, loop *fixLoopRun) (outcome FixLoopOutcome, isFinished bool, err error) {
 	// 5. Stop before the next step when the user cancelled, even if the last verify run still finished (R22).
 	if ctx.Err() != nil {
-		return loop.outcome(), true, apperrors.NewErrVerificationCancelled(ctx.Err())
+		return loop.outcome(), true, verifyerrors.NewErrVerificationCancelled(ctx.Err())
 	}
 
 	// 6. Pick the node to repair from the newest report; block at once when nothing can be repaired.
@@ -389,7 +390,7 @@ func (service *fixLoopService) fixRunBuilder(ctx context.Context, loop *fixLoopR
 		runResult, runError := service.coreAdapter.Run(ctx, service.fixBuilderRequest(loop, runID, prompt, allowedPaths), service.eventSink)
 		loop.usage.TokensUsed += runResult.Usage.InputTokens + runResult.Usage.OutputTokens
 		if fixBuilderCancelled(ctx, runResult, runError) {
-			return adapters.AgentRunResult{}, "", apperrors.NewErrVerificationCancelled(fixCancelCause(ctx))
+			return adapters.AgentRunResult{}, "", verifyerrors.NewErrVerificationCancelled(fixCancelCause(ctx))
 		}
 		failure := fixBuilderFailure(runResult, runError)
 		if failure == nil {
@@ -397,7 +398,7 @@ func (service *fixLoopService) fixRunBuilder(ctx context.Context, loop *fixLoopR
 		}
 		if loop.usage.InfraReruns >= FixInfraRetryLimit {
 			service.logger.Error("the builder could not run for the fix loop", "node_id", node.ID, "run_id", runID, "error", failure)
-			return adapters.AgentRunResult{}, "", apperrors.NewErrFixBuilderUnavailable(node.ID, failure)
+			return adapters.AgentRunResult{}, "", verifyerrors.NewErrFixBuilderUnavailable(node.ID, failure)
 		}
 		loop.usage.InfraReruns++
 	}
@@ -409,7 +410,7 @@ func (service *fixLoopService) fixNewRunID(nodeID string) (string, error) {
 	randomBytes := make([]byte, build.BuildRunIDRandomByteCount)
 	if _, err := io.ReadFull(service.randomSource, randomBytes); err != nil {
 		service.logger.Error("making a builder run id failed", "node_id", nodeID, "error", err)
-		return "", apperrors.NewErrPreparingBuild(err)
+		return "", builderrors.NewErrPreparingBuild(err)
 	}
 	return "run-" + service.clock().UTC().Format(build.BuildRunIDTimeLayout) + "-" + hex.EncodeToString(randomBytes), nil
 }
@@ -483,7 +484,7 @@ func (service *fixLoopService) fixWriteAndReverify(ctx context.Context, loop *fi
 	attempt.Diff.Files = writtenPaths
 	loop.rememberTriedBody(node.ID, attempt.BodyHashAfter)
 	if ctx.Err() != nil {
-		return "", apperrors.NewErrVerificationCancelled(ctx.Err())
+		return "", verifyerrors.NewErrVerificationCancelled(ctx.Err())
 	}
 
 	verifyError := service.fixReverify(ctx, loop, target.Layer)
@@ -537,7 +538,7 @@ func (service *fixLoopService) fixSaveBlocked(loop *fixLoopRun, stopReason strin
 	reportPath, err := service.blockedReportRepository.SaveBlockedReport(report)
 	if err != nil {
 		service.logger.Error("saving the blocked report failed", "stop_reason", stopReason, "error", err)
-		return loop.outcome(), apperrors.NewErrSavingBlockedReport(err)
+		return loop.outcome(), verifyerrors.NewErrSavingBlockedReport(err)
 	}
 	service.logger.Warn("the fix loop is blocked", "stop_reason", stopReason, "report_path", reportPath)
 
@@ -553,7 +554,7 @@ func (service *fixLoopService) fixSaveBlocked(loop *fixLoopRun, stopReason strin
 		}
 	}
 	firstFailure := fixFirstFailure(target)
-	return outcome, apperrors.NewErrFixBudgetExhausted(reportPath, stopReason, target.NodeID, target.Layer, firstFailure.Assertion, loop.usage.TriesUsed)
+	return outcome, verifyerrors.NewErrFixBudgetExhausted(reportPath, stopReason, target.NodeID, target.Layer, firstFailure.Assertion, loop.usage.TriesUsed)
 }
 
 // fixBlockedReport is the hand-over for a human: the open node and failure, every attempt and the budget.

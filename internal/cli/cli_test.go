@@ -17,7 +17,8 @@ import (
 
 	"harness_cli/internal/adapters"
 	"harness_cli/internal/app"
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/monitorerrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/config"
 	"harness_cli/internal/models"
 	"harness_cli/internal/repositories"
@@ -62,7 +63,7 @@ func TestInitThenStatusShowsTheProject(t *testing.T) {
 	initResult := runForge(application, "init", "demo", "--goal", "post to X")
 	statusResult := runForge(application, "status")
 
-	if initResult.exitCode != apperrors.ExitCodeSuccess {
+	if initResult.exitCode != sharederrors.ExitCodeSuccess {
 		t.Fatalf("init failed with %d: %s", initResult.exitCode, initResult.errorOutput)
 	}
 	if !strings.Contains(statusResult.standardOutput, "Project: demo") {
@@ -76,8 +77,8 @@ func TestInitThenStatusShowsTheProject(t *testing.T) {
 func TestInitWithInvalidNameExitsWithInvalidInput(t *testing.T) {
 	result := runForge(newTestApp(t), "init", "Bad Name")
 
-	if result.exitCode != apperrors.ExitCodeInvalidInput {
-		t.Errorf("expected exit code %d, got %d", apperrors.ExitCodeInvalidInput, result.exitCode)
+	if result.exitCode != sharederrors.ExitCodeInvalidInput {
+		t.Errorf("expected exit code %d, got %d", sharederrors.ExitCodeInvalidInput, result.exitCode)
 	}
 	if !strings.Contains(result.errorOutput, "invalid name") {
 		t.Errorf("expected a helpful message, got %q", result.errorOutput)
@@ -87,8 +88,8 @@ func TestInitWithInvalidNameExitsWithInvalidInput(t *testing.T) {
 func TestStatusWithoutProjectExitsWithNotFound(t *testing.T) {
 	result := runForge(newTestApp(t), "status")
 
-	if result.exitCode != apperrors.ExitCodeNotFound {
-		t.Errorf("expected exit code %d, got %d", apperrors.ExitCodeNotFound, result.exitCode)
+	if result.exitCode != sharederrors.ExitCodeNotFound {
+		t.Errorf("expected exit code %d, got %d", sharederrors.ExitCodeNotFound, result.exitCode)
 	}
 }
 
@@ -107,7 +108,7 @@ func TestInitCommandBuiltFromAServiceCreatesTheProject(t *testing.T) {
 
 	result := runCommandForTest(t, newInitCommand(projectService), "", "demo", "--goal", "post to X")
 
-	if result.ExitCode != apperrors.ExitCodeSuccess {
+	if result.ExitCode != sharederrors.ExitCodeSuccess {
 		t.Fatalf("expected success, got exit %d and stderr %q", result.ExitCode, result.Stderr)
 	}
 	if result.Stdout != "Created forge project \"demo\" (phase: intake)\n" {
@@ -131,7 +132,7 @@ func TestStatusCommandBuiltFromAServiceShowsTheProject(t *testing.T) {
 
 		// S03 D16: the four lines stay word for word at the top; the phase table follows them (status_command_test.go).
 		expectedOutput := "Project: demo\nGoal:    post to X\nPhase:   intake\nCreated: 2026-11-28 09:00 UTC\n"
-		if result.ExitCode != apperrors.ExitCodeSuccess || !strings.HasPrefix(result.Stdout, expectedOutput) {
+		if result.ExitCode != sharederrors.ExitCodeSuccess || !strings.HasPrefix(result.Stdout, expectedOutput) {
 			t.Errorf("expected exit 0 and %q, got exit %d and %q (stderr %q)", expectedOutput, result.ExitCode, result.Stdout, result.Stderr)
 		}
 	})
@@ -141,8 +142,8 @@ func TestStatusCommandBuiltFromAServiceShowsTheProject(t *testing.T) {
 
 		result := runCommandForTest(t, newStatusCommand(projectService), "")
 
-		if result.ExitCode != apperrors.ExitCodeNotFound {
-			t.Errorf("expected exit code %d, got %d", apperrors.ExitCodeNotFound, result.ExitCode)
+		if result.ExitCode != sharederrors.ExitCodeNotFound {
+			t.Errorf("expected exit code %d, got %d", sharederrors.ExitCodeNotFound, result.ExitCode)
 		}
 		if !strings.HasPrefix(result.Stderr, "Error: ") {
 			t.Errorf("expected an error line, got %q", result.Stderr)
@@ -161,7 +162,7 @@ func TestInitWritesStateIntoTheForgeStoreNotTheProjectStore(t *testing.T) {
 
 	result := runForge(application, "init", "demo")
 
-	if result.exitCode != apperrors.ExitCodeSuccess {
+	if result.exitCode != sharederrors.ExitCodeSuccess {
 		t.Fatalf("init failed with %d: %s", result.exitCode, result.errorOutput)
 	}
 	if application.ProjectFileStore != storage.FileStore(projectFileStore) {
@@ -224,7 +225,7 @@ func TestIntentValidateRunsThroughTheApp(t *testing.T) {
 
 	result := runForge(application, "intent", "validate")
 
-	if result.exitCode != apperrors.ExitCodeSuccess {
+	if result.exitCode != sharederrors.ExitCodeSuccess {
 		t.Fatalf("exit %d: %s", result.exitCode, result.errorOutput)
 	}
 	if !strings.Contains(result.standardOutput, "Intent contract is valid") {
@@ -243,10 +244,10 @@ func TestSpecValidateRunsThroughTheApp(t *testing.T) {
 	validResult := runForge(application, "spec", "validate")
 	missingResult := runForge(newTestApp(t), "spec", "validate")
 
-	if validResult.exitCode != apperrors.ExitCodeSuccess {
+	if validResult.exitCode != sharederrors.ExitCodeSuccess {
 		t.Errorf("expected exit 0, got %d: %s", validResult.exitCode, validResult.errorOutput)
 	}
-	if missingResult.exitCode != apperrors.ExitCodeNotFound {
+	if missingResult.exitCode != sharederrors.ExitCodeNotFound {
 		t.Errorf("expected exit 3 without a spec, got %d", missingResult.exitCode)
 	}
 }
@@ -256,7 +257,7 @@ func TestBareIntentAndSpecCommandsPrintHelp(t *testing.T) {
 	for _, parentName := range []string{"intent", "spec"} {
 		result := runForge(newTestApp(t), parentName)
 
-		if result.exitCode != apperrors.ExitCodeSuccess {
+		if result.exitCode != sharederrors.ExitCodeSuccess {
 			t.Errorf("%s: expected exit 0, got %d: %s", parentName, result.exitCode, result.errorOutput)
 		}
 		if !strings.Contains(result.standardOutput, "validate") {
@@ -273,7 +274,7 @@ func TestNewAppWithDependenciesDoesNotTouchTheStore(t *testing.T) {
 		t.Fatalf("expected the App to build, got %v", err)
 	}
 	result := runForge(application, "version")
-	if result.exitCode != apperrors.ExitCodeSuccess {
+	if result.exitCode != sharederrors.ExitCodeSuccess {
 		t.Errorf("version should work on a failing store, got %d: %s", result.exitCode, result.errorOutput)
 	}
 }
@@ -324,8 +325,8 @@ func wireRequireExitCodeAndText(t *testing.T, err error, wantExitCode int, wantT
 	if err == nil {
 		t.Fatalf("expected an error naming %s, got nil", wantText)
 	}
-	if apperrors.ExitCodeFor(err) != wantExitCode {
-		t.Errorf("expected exit code %d, got %d (%v)", wantExitCode, apperrors.ExitCodeFor(err), err)
+	if sharederrors.ExitCodeFor(err) != wantExitCode {
+		t.Errorf("expected exit code %d, got %d (%v)", wantExitCode, sharederrors.ExitCodeFor(err), err)
 	}
 	if !strings.Contains(err.Error(), wantText) {
 		t.Errorf("expected the error to name %s, got %q", wantText, err.Error())
@@ -357,8 +358,8 @@ func TestBadCoreSettingGivesACoreThatFailsOnFirstUse(t *testing.T) {
 	_, runError := application.CoreAdapter.Run(context.Background(), adapters.AgentRunRequest{}, nil)
 	_, forkError := application.CoreAdapter.Fork(context.Background(), "session")
 
-	wireRequireExitCodeAndText(t, runError, apperrors.ExitCodeInvalidInput, "FORGE_CORE")
-	wireRequireExitCodeAndText(t, forkError, apperrors.ExitCodeInvalidInput, "FORGE_CORE")
+	wireRequireExitCodeAndText(t, runError, sharederrors.ExitCodeInvalidInput, "FORGE_CORE")
+	wireRequireExitCodeAndText(t, forkError, sharederrors.ExitCodeInvalidInput, "FORGE_CORE")
 	if err := application.CoreAdapter.Close(context.Background()); err != nil {
 		t.Errorf("Close of the stand-in core must return nil, got %v", err)
 	}
@@ -371,8 +372,8 @@ func TestBadJudgeSettingGivesAJudgeThatFailsOnFirstUse(t *testing.T) {
 
 	_, judgeError := application.JudgeAdapter.Judge(context.Background(), adapters.JudgeRequest{})
 
-	wireRequireExitCodeAndText(t, judgeError, apperrors.ExitCodeInvalidInput, "FORGE_JUDGE")
-	if result := runForge(application, "version"); result.exitCode != apperrors.ExitCodeSuccess {
+	wireRequireExitCodeAndText(t, judgeError, sharederrors.ExitCodeInvalidInput, "FORGE_JUDGE")
+	if result := runForge(application, "version"); result.exitCode != sharederrors.ExitCodeSuccess {
 		t.Errorf("version must still work, got exit %d: %s", result.exitCode, result.errorOutput)
 	}
 }
@@ -387,7 +388,7 @@ func TestRunAndCloseClosesTheCoreOnce(t *testing.T) {
 	}
 	result := wireRunAndClose(application, "version")
 
-	if result.exitCode != apperrors.ExitCodeSuccess {
+	if result.exitCode != sharederrors.ExitCodeSuccess {
 		t.Errorf("expected exit 0, got %d: %s", result.exitCode, result.errorOutput)
 	}
 	if recordingCore.closeCalls != 1 {
@@ -405,7 +406,7 @@ func TestRunAndClosePassesTheContextAndClosesTheCoreAfterACancel(t *testing.T) {
 
 	exitCode := runAndClose(cancelledContext, application, []string{"version"}, &standardOutput, &errorOutput)
 
-	if exitCode != apperrors.ExitCodeSuccess {
+	if exitCode != sharederrors.ExitCodeSuccess {
 		t.Errorf("expected exit 0, got %d: %s", exitCode, errorOutput.String())
 	}
 	if recordingCore.closeCalls != 1 || recordingCore.closeContextError != nil {
@@ -415,13 +416,13 @@ func TestRunAndClosePassesTheContextAndClosesTheCoreAfterACancel(t *testing.T) {
 
 // T05 (R09, E05): a close failure after a successful command is printed and sets the exit code.
 func TestRunAndCloseReportsACloseFailure(t *testing.T) {
-	closeError := apperrors.NewErrBuildingApplication("core", errors.New("stuck"))
+	closeError := sharederrors.NewErrBuildingApplication("core", errors.New("stuck"))
 	application, _ := wireAppWithRecordingCore(t, closeError)
 
 	result := wireRunAndClose(application, "version")
 
-	if result.exitCode != apperrors.ExitCodeInternalError {
-		t.Errorf("expected exit %d, got %d", apperrors.ExitCodeInternalError, result.exitCode)
+	if result.exitCode != sharederrors.ExitCodeInternalError {
+		t.Errorf("expected exit %d, got %d", sharederrors.ExitCodeInternalError, result.exitCode)
 	}
 	if !strings.Contains(result.errorOutput, "Error: could not start forge: core: stuck") {
 		t.Errorf("unexpected stderr %q", result.errorOutput)
@@ -430,13 +431,13 @@ func TestRunAndCloseReportsACloseFailure(t *testing.T) {
 
 // T06 (R09, E06, E07): the command's exit code wins when Close also fails; a working Close changes nothing.
 func TestRunAndCloseKeepsTheCommandExitCodeWhenCloseAlsoFails(t *testing.T) {
-	closeError := apperrors.NewErrBuildingApplication("core", errors.New("stuck"))
+	closeError := sharederrors.NewErrBuildingApplication("core", errors.New("stuck"))
 	failingApplication, _ := wireAppWithRecordingCore(t, closeError)
 
 	failingResult := wireRunAndClose(failingApplication, "status")
 
-	if failingResult.exitCode != apperrors.ExitCodeNotFound {
-		t.Errorf("expected exit %d, got %d", apperrors.ExitCodeNotFound, failingResult.exitCode)
+	if failingResult.exitCode != sharederrors.ExitCodeNotFound {
+		t.Errorf("expected exit %d, got %d", sharederrors.ExitCodeNotFound, failingResult.exitCode)
 	}
 	if strings.Count(failingResult.errorOutput, "Error:") != 1 {
 		t.Errorf("expected one Error: block, got %q", failingResult.errorOutput)
@@ -457,8 +458,8 @@ func TestRunAndCloseKeepsTheCommandExitCodeWhenCloseAlsoFails(t *testing.T) {
 func TestErrorLineRedactsLiteralSecrets(t *testing.T) {
 	result := runForge(newTestApp(t), "spec", "validate", "--file", wireSyntheticSecret+".yaml")
 
-	if result.exitCode != apperrors.ExitCodeNotFound {
-		t.Errorf("expected exit %d, got %d", apperrors.ExitCodeNotFound, result.exitCode)
+	if result.exitCode != sharederrors.ExitCodeNotFound {
+		t.Errorf("expected exit %d, got %d", sharederrors.ExitCodeNotFound, result.exitCode)
 	}
 	if !strings.Contains(result.errorOutput, "[REDACTED]") {
 		t.Errorf("expected [REDACTED] in stderr, got %q", result.errorOutput)
@@ -495,7 +496,7 @@ func TestBadCoreSettingDoesNotBreakCommandsThatDoNotRunAnAgent(t *testing.T) {
 
 	for _, arguments := range [][]string{{"version"}, {"init", "demo", "--goal", "x"}, {"status"}, {"recipes", "list"}} {
 		result := runForge(application, arguments...)
-		if result.exitCode != apperrors.ExitCodeSuccess {
+		if result.exitCode != sharederrors.ExitCodeSuccess {
 			t.Errorf("%v exited %d: %s", arguments, result.exitCode, result.errorOutput)
 		}
 	}
@@ -510,7 +511,7 @@ func TestBadSidecarTimeoutGivesACoreThatFailsOnFirstUse(t *testing.T) {
 
 		_, runError := application.CoreAdapter.Run(context.Background(), adapters.AgentRunRequest{}, nil)
 
-		wireRequireExitCodeAndText(t, runError, apperrors.ExitCodeInvalidInput, "FORGE_SIDECAR_TIMEOUT")
+		wireRequireExitCodeAndText(t, runError, sharederrors.ExitCodeInvalidInput, "FORGE_SIDECAR_TIMEOUT")
 	}
 }
 
@@ -522,7 +523,7 @@ func TestBadCoreAndBadJudgeTogetherStillNameTheJudgeSetting(t *testing.T) {
 
 	_, judgeError := application.JudgeAdapter.Judge(context.Background(), adapters.JudgeRequest{})
 
-	wireRequireExitCodeAndText(t, judgeError, apperrors.ExitCodeInvalidInput, "FORGE_JUDGE")
+	wireRequireExitCodeAndText(t, judgeError, sharederrors.ExitCodeInvalidInput, "FORGE_JUDGE")
 }
 
 // T22 (E06): a corrupt judge profile keeps the App building; the judge returns the profile error on first use.
@@ -541,7 +542,7 @@ func TestCorruptJudgeProfileGivesAJudgeThatFailsOnFirstUse(t *testing.T) {
 	if judgeError == nil {
 		t.Fatal("expected the judge stand-in to return the profile error")
 	}
-	if apperrors.ExitCodeFor(judgeError) != apperrors.ExitCodeInvalidInput || !strings.Contains(judgeError.Error(), "judge") {
+	if sharederrors.ExitCodeFor(judgeError) != sharederrors.ExitCodeInvalidInput || !strings.Contains(judgeError.Error(), "judge") {
 		t.Errorf("expected an invalid-profile error naming judge, got %v", judgeError)
 	}
 }
@@ -552,7 +553,7 @@ func TestRunAndCloseClosesTheCoreWhenTheCommandFails(t *testing.T) {
 
 	result := wireRunAndClose(application, "no-such-command")
 
-	if result.exitCode == apperrors.ExitCodeSuccess {
+	if result.exitCode == sharederrors.ExitCodeSuccess {
 		t.Errorf("an unknown command must fail, got exit 0")
 	}
 	if recordingCore.closeCalls != 1 {
@@ -566,8 +567,8 @@ func TestRunAndCloseGivesAPlainCloseErrorTheGenericExitCode(t *testing.T) {
 
 	result := wireRunAndClose(application, "version")
 
-	if result.exitCode != apperrors.ExitCodeInternalError {
-		t.Errorf("expected exit %d, got %d", apperrors.ExitCodeInternalError, result.exitCode)
+	if result.exitCode != sharederrors.ExitCodeInternalError {
+		t.Errorf("expected exit %d, got %d", sharederrors.ExitCodeInternalError, result.exitCode)
 	}
 	if !strings.Contains(result.errorOutput, "Error: plain failure") {
 		t.Errorf("unexpected stderr %q", result.errorOutput)
@@ -667,10 +668,10 @@ func TestLintThroughTheAppRunsAllNineRules(t *testing.T) {
 	passing := runForge(waveThreeNewAppWithXPostingProject(t, 15), "lint")
 	failing := runForge(waveThreeNewAppWithXPostingProject(t, 0.01), "lint")
 
-	if passing.exitCode != apperrors.ExitCodeSuccess || !strings.Contains(passing.standardOutput, "9 rules") {
+	if passing.exitCode != sharederrors.ExitCodeSuccess || !strings.Contains(passing.standardOutput, "9 rules") {
 		t.Errorf("expected exit 0 and 9 rules, got %d:\n%s%s", passing.exitCode, passing.standardOutput, passing.errorOutput)
 	}
-	if failing.exitCode != apperrors.ExitCodeCheckFailed || !strings.Contains(failing.standardOutput, "error L0-08") {
+	if failing.exitCode != sharederrors.ExitCodeCheckFailed || !strings.Contains(failing.standardOutput, "error L0-08") {
 		t.Errorf("expected exit 6 and error L0-08, got %d:\n%s%s", failing.exitCode, failing.standardOutput, failing.errorOutput)
 	}
 }
@@ -888,13 +889,13 @@ func TestNewAppWithABadDeployerUsesAStandInDeployService(t *testing.T) {
 	_, startError := application.DeployService.StartRun(ctx, false)
 	_, decideError := application.DeployService.DecideRun(ctx, models.ApprovalDecision{})
 	for name, methodError := range map[string]error{"Deploy": deployError, "Undeploy": undeployError, "StartRun": startError, "DecideRun": decideError} {
-		var invalidInput *apperrors.ErrInvalidInput
+		var invalidInput *sharederrors.ErrInvalidInput
 		if !errors.As(methodError, &invalidInput) || !strings.Contains(methodError.Error(), "FORGE_DEPLOYER") {
 			t.Errorf("%s: expected ErrInvalidInput naming FORGE_DEPLOYER, got %v", name, methodError)
 			continue
 		}
-		if invalidInput.ExitCode() != apperrors.ExitCodeInvalidInput {
-			t.Errorf("%s: expected exit %d, got %d", name, apperrors.ExitCodeInvalidInput, invalidInput.ExitCode())
+		if invalidInput.ExitCode() != sharederrors.ExitCodeInvalidInput {
+			t.Errorf("%s: expected exit %d, got %d", name, sharederrors.ExitCodeInvalidInput, invalidInput.ExitCode())
 		}
 	}
 	if versionResult := runForge(application, "version"); versionResult.exitCode != 0 {
@@ -911,7 +912,7 @@ func TestBadDeployerExitsTwoOnDeployCommandsAndKeepsApprovalsWorking(t *testing.
 
 	for _, arguments := range [][]string{{"deploy"}, {"undeploy"}, {"runs", "start"}, {"approve", "run-1"}, {"reject", "run-1", "--reason", "not now"}} {
 		result := runForge(application, arguments...)
-		if result.exitCode != apperrors.ExitCodeInvalidInput || !strings.Contains(result.errorOutput, "FORGE_DEPLOYER") {
+		if result.exitCode != sharederrors.ExitCodeInvalidInput || !strings.Contains(result.errorOutput, "FORGE_DEPLOYER") {
 			t.Errorf("forge %s: expected exit 2 naming FORGE_DEPLOYER, got %d: %s", strings.Join(arguments, " "), result.exitCode, result.errorOutput)
 		}
 	}
@@ -934,7 +935,7 @@ func TestNewAppWithDependenciesBuildsWithEachDeployerChoice(t *testing.T) {
 			continue
 		}
 		_, deployError := application.DeployService.Undeploy(context.Background())
-		var invalidInput *apperrors.ErrInvalidInput
+		var invalidInput *sharederrors.ErrInvalidInput
 		if errors.As(deployError, &invalidInput) {
 			t.Errorf("FORGE_DEPLOYER=%s must not give the stand-in service, got %v", deployerName, deployError)
 		}
@@ -1108,8 +1109,8 @@ func TestCompileListsEveryTarget(t *testing.T) {
 
 	result := runForge(application, "compile", "--target", "nope")
 
-	if result.exitCode != apperrors.ExitCodeInvalidInput {
-		t.Errorf("expected exit %d, got %d: %s", apperrors.ExitCodeInvalidInput, result.exitCode, result.errorOutput)
+	if result.exitCode != sharederrors.ExitCodeInvalidInput {
+		t.Errorf("expected exit %d, got %d: %s", sharederrors.ExitCodeInvalidInput, result.exitCode, result.errorOutput)
 	}
 	if !strings.Contains(result.errorOutput, "known targets: agent-sdk, n8n, typescript") {
 		t.Errorf("expected the sorted target list in %q", result.errorOutput)
@@ -1149,7 +1150,7 @@ func TestVerifyThroughTheAppWritesTheHTMLPage(t *testing.T) {
 
 	result := runForge(application, "verify")
 
-	if result.exitCode != apperrors.ExitCodeSuccess {
+	if result.exitCode != sharederrors.ExitCodeSuccess {
 		t.Fatalf("expected exit 0, got %d: %s", result.exitCode, result.errorOutput)
 	}
 	reportFiles, err := forgeFileStore.ListFiles("reports")
@@ -1231,12 +1232,12 @@ func waveEightListTree(t *testing.T, root string) []string {
 func waveEightRequireWorkspaceRefused(t *testing.T, err error) {
 	t.Helper()
 
-	var invalidInput *apperrors.ErrInvalidInput
+	var invalidInput *sharederrors.ErrInvalidInput
 	if !errors.As(err, &invalidInput) || invalidInput.Field != "workspace" {
 		t.Fatalf("expected ErrInvalidInput for field workspace, got %T: %v", err, err)
 	}
-	if invalidInput.ExitCode() != apperrors.ExitCodeInvalidInput {
-		t.Errorf("expected exit %d, got %d", apperrors.ExitCodeInvalidInput, invalidInput.ExitCode())
+	if invalidInput.ExitCode() != sharederrors.ExitCodeInvalidInput {
+		t.Errorf("expected exit %d, got %d", sharederrors.ExitCodeInvalidInput, invalidInput.ExitCode())
 	}
 }
 
@@ -1286,8 +1287,8 @@ func TestAppBuildsWithABadFixBudgetAndVerifyReportsIt(t *testing.T) {
 		t.Errorf("forge version must still work, got exit %d: %s", versionResult.exitCode, versionResult.errorOutput)
 	}
 	result := runForge(application, "verify", "--fix-budget", "1")
-	if result.exitCode != apperrors.ExitCodeInvalidInput {
-		t.Fatalf("expected exit %d, got %d: %s", apperrors.ExitCodeInvalidInput, result.exitCode, result.errorOutput)
+	if result.exitCode != sharederrors.ExitCodeInvalidInput {
+		t.Fatalf("expected exit %d, got %d: %s", sharederrors.ExitCodeInvalidInput, result.exitCode, result.errorOutput)
 	}
 	if !strings.Contains(result.errorOutput, "FORGE_FIX_MAX_TRIES") || !strings.Contains(result.errorOutput, "must be between 0 and 10") {
 		t.Errorf("expected the variable and its range in %q", result.errorOutput)
@@ -1421,7 +1422,7 @@ func TestAppBuildsWithEachBadFixSettingAndVerifyNamesIt(t *testing.T) {
 				t.Fatalf("expected the app to build, got %v", err)
 			}
 			result := runForge(application, "verify")
-			if result.exitCode != apperrors.ExitCodeInvalidInput || !strings.Contains(result.errorOutput, testCase.variableName) {
+			if result.exitCode != sharederrors.ExitCodeInvalidInput || !strings.Contains(result.errorOutput, testCase.variableName) {
 				t.Errorf("expected exit 2 naming %s, got %d: %s", testCase.variableName, result.exitCode, result.errorOutput)
 			}
 		})
@@ -1442,13 +1443,13 @@ func TestStandInFixLoopServiceReturnsTheConfigErrorFromBothMethods(t *testing.T)
 	_, loopError := application.FixLoopService.RunFixLoop(context.Background(), verify.FixLoopRequest{})
 
 	for name, methodError := range map[string]error{"VerifyUntilGreen": verifyError, "RunFixLoop": loopError} {
-		var invalidInput *apperrors.ErrInvalidInput
+		var invalidInput *sharederrors.ErrInvalidInput
 		if !errors.As(methodError, &invalidInput) || invalidInput.Field != "FORGE_FIX_MAX_TRIES" {
 			t.Errorf("%s: expected ErrInvalidInput for FORGE_FIX_MAX_TRIES, got %T: %v", name, methodError, methodError)
 			continue
 		}
-		if invalidInput.ExitCode() != apperrors.ExitCodeInvalidInput {
-			t.Errorf("%s: expected exit %d, got %d", name, apperrors.ExitCodeInvalidInput, invalidInput.ExitCode())
+		if invalidInput.ExitCode() != sharederrors.ExitCodeInvalidInput {
+			t.Errorf("%s: expected exit %d, got %d", name, sharederrors.ExitCodeInvalidInput, invalidInput.ExitCode())
 		}
 	}
 }
@@ -1459,8 +1460,8 @@ func TestVerifyFixBudgetOutOfRangeExitsTwoThroughTheWiredCommand(t *testing.T) {
 		t.Run(flagArgument, func(t *testing.T) {
 			result := runForge(newTestApp(t), "verify", flagArgument)
 
-			if result.exitCode != apperrors.ExitCodeInvalidInput {
-				t.Errorf("expected exit %d, got %d: %s", apperrors.ExitCodeInvalidInput, result.exitCode, result.errorOutput)
+			if result.exitCode != sharederrors.ExitCodeInvalidInput {
+				t.Errorf("expected exit %d, got %d: %s", sharederrors.ExitCodeInvalidInput, result.exitCode, result.errorOutput)
 			}
 			if !strings.Contains(result.errorOutput, "fix-budget") {
 				t.Errorf("expected the fix-budget field in %q", result.errorOutput)
@@ -1604,7 +1605,7 @@ func TestDeployWrapperDoesNotBlockAProjectWithoutClaims(t *testing.T) {
 
 	_, deployError := application.DeployService.Deploy(context.Background(), models.DeployTargetLocalCron)
 
-	var blocked *apperrors.ErrClaimsBlockDeploy
+	var blocked *monitorerrors.ErrClaimsBlockDeploy
 	if errors.As(deployError, &blocked) {
 		t.Errorf("a project without claims must not be blocked by claims, got %v", deployError)
 	}
@@ -1693,8 +1694,8 @@ func TestNewStopsAtVerifyWithABadFixBudget(t *testing.T) {
 
 	result := runForge(application, "resume")
 
-	if result.exitCode != apperrors.ExitCodeInvalidInput {
-		t.Fatalf("expected exit %d, got %d: %s", apperrors.ExitCodeInvalidInput, result.exitCode, result.errorOutput)
+	if result.exitCode != sharederrors.ExitCodeInvalidInput {
+		t.Fatalf("expected exit %d, got %d: %s", sharederrors.ExitCodeInvalidInput, result.exitCode, result.errorOutput)
 	}
 	if !strings.Contains(result.errorOutput, "FORGE_FIX_MAX_TRIES") {
 		t.Errorf("expected FORGE_FIX_MAX_TRIES in %q", result.errorOutput)
@@ -1724,8 +1725,8 @@ func TestResumeAndResearchWithoutAProjectExitNotFound(t *testing.T) {
 
 	for _, commandName := range []string{"resume", "research"} {
 		result := runForge(application, commandName)
-		if result.exitCode != apperrors.ExitCodeNotFound {
-			t.Errorf("forge %s: expected exit %d, got %d: %s", commandName, apperrors.ExitCodeNotFound, result.exitCode, result.errorOutput)
+		if result.exitCode != sharederrors.ExitCodeNotFound {
+			t.Errorf("forge %s: expected exit %d, got %d: %s", commandName, sharederrors.ExitCodeNotFound, result.exitCode, result.errorOutput)
 		}
 	}
 }
@@ -1763,8 +1764,8 @@ func TestBenchABWithZeroWorkersExitsInvalidInput(t *testing.T) {
 
 	result := runForge(application, "bench", "ab", "--baseline", "A", "--candidate", "B", "--workers", "0")
 
-	if result.exitCode != apperrors.ExitCodeInvalidInput {
-		t.Fatalf("expected exit %d, got %d: %s", apperrors.ExitCodeInvalidInput, result.exitCode, result.errorOutput)
+	if result.exitCode != sharederrors.ExitCodeInvalidInput {
+		t.Fatalf("expected exit %d, got %d: %s", sharederrors.ExitCodeInvalidInput, result.exitCode, result.errorOutput)
 	}
 	if !strings.Contains(result.errorOutput, "workers") {
 		t.Errorf("expected the error to name workers, got %q", result.errorOutput)
@@ -1958,7 +1959,7 @@ func TestDeployThroughTheAppRefusesAnAblatedVerifyApproval(t *testing.T) {
 
 	refused := runForge(application, "deploy")
 
-	if refused.exitCode != apperrors.ExitCodeGateNotPassed || !strings.Contains(refused.errorOutput, "verify_thresholds") {
+	if refused.exitCode != sharederrors.ExitCodeGateNotPassed || !strings.Contains(refused.errorOutput, "verify_thresholds") {
 		t.Errorf("expected exit 5 naming verify_thresholds, got %d: %s", refused.exitCode, refused.errorOutput)
 	}
 	deploymentExists, err := forgeFileStore.FileExists("deploy/deployment.json")
@@ -2112,7 +2113,7 @@ func TestApproveAndRejectUseTheDecoratedChain(t *testing.T) {
 	if rejected.exitCode == 0 {
 		t.Fatalf("expected a failure for a run that waits for no approval:\n%s", rejected.standardOutput)
 	}
-	if rejected.exitCode == apperrors.ExitCodeInternalError {
+	if rejected.exitCode == sharederrors.ExitCodeInternalError {
 		t.Errorf("expected S51's typed error and exit code, got the generic exit: %s", rejected.errorOutput)
 	}
 	notificationsExist, err := forgeFileStore.FileExists("notifications.jsonl")
@@ -2147,7 +2148,7 @@ func TestMetricsNorthStarDefaultsToTheProjectFolder(t *testing.T) {
 	if measured.exitCode != 0 || !strings.Contains(measured.standardOutput, "North star:") {
 		t.Errorf("expected exit 0 and North star:, got %d:\n%s%s", measured.exitCode, measured.standardOutput, measured.errorOutput)
 	}
-	if missing.exitCode != apperrors.ExitCodeNotFound {
+	if missing.exitCode != sharederrors.ExitCodeNotFound {
 		t.Errorf("expected exit 3 for a missing folder, got %d: %s", missing.exitCode, missing.errorOutput)
 	}
 }
@@ -2159,7 +2160,7 @@ func TestEvalLabelsIsRegisteredAndRejectsUnknownFlags(t *testing.T) {
 	flagResult := runForge(application, "eval", "labels", "--nope")
 	helpResult := runForge(application, "eval", "--help")
 
-	if flagResult.exitCode != apperrors.ExitCodeInvalidInput {
+	if flagResult.exitCode != sharederrors.ExitCodeInvalidInput {
 		t.Errorf("expected exit 2 for an unknown flag, got %d: %s", flagResult.exitCode, flagResult.errorOutput)
 	}
 	if helpResult.exitCode != 0 || !strings.Contains(helpResult.standardOutput, "labels") {
@@ -2183,7 +2184,7 @@ func TestBenchHelpListsContribute(t *testing.T) {
 			t.Errorf("expected forge bench --help to list %q:\n%s", name, helpResult.standardOutput)
 		}
 	}
-	if contributeResult.exitCode != apperrors.ExitCodeGateNotPassed {
+	if contributeResult.exitCode != sharederrors.ExitCodeGateNotPassed {
 		t.Errorf("expected exit 5 without --consent, got %d: %s", contributeResult.exitCode, contributeResult.errorOutput)
 	}
 	written, err := forgeFileStore.ListFiles("contributions")
@@ -2199,7 +2200,7 @@ func TestExecWithAnUnknownAblationExitsTwoAndABadFixBudgetFailsTheSameWay(t *tes
 
 	unknown := runForge(application, "exec", "--json", "--ablation", "bogus", "--", "post to X")
 
-	if unknown.exitCode != apperrors.ExitCodeInvalidInput || !strings.Contains(unknown.errorOutput, "invalid ablation") {
+	if unknown.exitCode != sharederrors.ExitCodeInvalidInput || !strings.Contains(unknown.errorOutput, "invalid ablation") {
 		t.Errorf("expected exit 2 with an invalid ablation message, got %d: %s", unknown.exitCode, unknown.errorOutput)
 	}
 	t.Setenv("FORGE_FIX_MAX_TRIES", "99")

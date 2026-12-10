@@ -9,7 +9,8 @@ import (
 	"testing"
 
 	"harness_cli/internal/adapters"
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/pipelineerrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/services/shared"
 	"harness_cli/internal/testutil"
@@ -112,7 +113,7 @@ func pipelineCommandStep(t *testing.T, step int, phase models.ProjectPhase, stat
 func pipelineCommandProgressEvents(t *testing.T) []adapters.Event {
 	t.Helper()
 	paused := models.PipelineStepData{Step: 3, StepCount: 6, Phase: "design", Status: "paused", PhaseCostUSD: 0.31, TotalCostUSD: 1.13,
-		Hint: pipelineCommandDesignHint, ExitCode: apperrors.ExitCodeGateNotPassed, ErrorCode: "pipeline_paused"}
+		Hint: pipelineCommandDesignHint, ExitCode: sharederrors.ExitCodeGateNotPassed, ErrorCode: "pipeline_paused"}
 	finished := models.PipelineStepData{Step: 6, StepCount: 6, Phase: "simulate", Status: string(models.PipelineStatusFinished), PhaseCostUSD: 0.2, TotalCostUSD: 2.95,
 		Hint: "forge deploy --target local-cron"}
 	return []adapters.Event{
@@ -144,7 +145,7 @@ func TestNewCommandPrintsProgressLines(t *testing.T) {
 
 		result := runCommandForTest(t, newNewCommand(service), "", pipelineCommandGoal, "--answers", answerFile, "--use-defaults")
 
-		if result.ExitCode != apperrors.ExitCodeSuccess {
+		if result.ExitCode != sharederrors.ExitCodeSuccess {
 			t.Fatalf("expected success, got exit %d and stderr %q", result.ExitCode, result.Stderr)
 		}
 		if result.Stdout != pipelineCommandProgressText {
@@ -207,13 +208,13 @@ func TestNewCommandExitsWithTheStepErrorCode(t *testing.T) {
 		Hint: pipelineCommandDesignHint, ExitCode: 5, ErrorCode: "pipeline_paused"}
 	service := &pipelineCommandFakeService{
 		events: []adapters.Event{pipelineCommandEvent(t, models.PipelineEventTypeStep, paused)},
-		err:    apperrors.NewErrPipelinePaused("design", "variant_picked", pipelineCommandDesignHint),
+		err:    pipelineerrors.NewErrPipelinePaused("design", "variant_picked", pipelineCommandDesignHint),
 	}
 
 	result := runCommandForTest(t, newNewCommand(service), "", pipelineCommandGoal)
 
-	if result.ExitCode != apperrors.ExitCodeGateNotPassed {
-		t.Errorf("expected exit %d, got %d", apperrors.ExitCodeGateNotPassed, result.ExitCode)
+	if result.ExitCode != sharederrors.ExitCodeGateNotPassed {
+		t.Errorf("expected exit %d, got %d", sharederrors.ExitCodeGateNotPassed, result.ExitCode)
 	}
 	if strings.Count(result.Stderr, "Error:") != 1 {
 		t.Errorf("expected one Error: line on stderr, got %q", result.Stderr)
@@ -230,8 +231,8 @@ func TestNewCommandWithMissingAnswersFileCallsNoService(t *testing.T) {
 
 	result := runCommandForTest(t, newNewCommand(service), "", pipelineCommandGoal, "--answers", missingPath)
 
-	if result.ExitCode != apperrors.ExitCodeNotFound {
-		t.Errorf("expected exit %d (answer file not found), got %d with stderr %q", apperrors.ExitCodeNotFound, result.ExitCode, result.Stderr)
+	if result.ExitCode != sharederrors.ExitCodeNotFound {
+		t.Errorf("expected exit %d (answer file not found), got %d with stderr %q", sharederrors.ExitCodeNotFound, result.ExitCode, result.Stderr)
 	}
 	if len(service.calledMethods) != 0 {
 		t.Errorf("expected no service call, got %v", service.calledMethods)
@@ -257,7 +258,7 @@ func TestNewCommandRefusesBadArgumentsAndAnswerPaths(t *testing.T) {
 
 			result := runCommandForTest(t, newNewCommand(service), "", testCase.arguments...)
 
-			if result.ExitCode == apperrors.ExitCodeSuccess || len(service.calledMethods) != 0 {
+			if result.ExitCode == sharederrors.ExitCodeSuccess || len(service.calledMethods) != 0 {
 				t.Errorf("expected a failure without a service call, got exit %d and calls %v", result.ExitCode, service.calledMethods)
 			}
 		})

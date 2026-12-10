@@ -8,7 +8,8 @@ import (
 	"strings"
 	"time"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/deployerrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/services/shared"
 )
@@ -23,7 +24,7 @@ const (
 // guardDeployTarget allows only the local-cron target (exact spelling).
 func guardDeployTarget(target string) error {
 	if target != models.DeployTargetLocalCron {
-		return apperrors.NewErrInvalidInput("target", deployTargetReason)
+		return sharederrors.NewErrInvalidInput("target", deployTargetReason)
 	}
 	return nil
 }
@@ -40,7 +41,7 @@ func (service *deployService) guardNotDeployed() error {
 	if existing.Status == models.DeploymentStatusUndeployed {
 		return nil
 	}
-	return apperrors.NewErrAlreadyDeployed(existing.EntryID, existing.Status)
+	return deployerrors.NewErrAlreadyDeployed(existing.EntryID, existing.Status)
 }
 
 // guardVerifyAndSimulationPassed needs phases verify and simulate passed and the latest decision of each gate approved
@@ -70,10 +71,10 @@ func guardDeployPhasePassedWithApprovedGate(state *models.ProjectState, phaseGat
 		latestDecision = latest.Decision
 	}
 	if shared.PhaseRecordOf(state, phaseGate.Phase).Status != models.PhaseStatusPassed {
-		return apperrors.NewErrGateNotApproved(string(phaseGate.Gate), string(models.PhaseDeploy), latestDecision)
+		return sharederrors.NewErrGateNotApproved(string(phaseGate.Gate), string(models.PhaseDeploy), latestDecision)
 	}
 	if latestDecision != models.GateDecisionApproved {
-		return apperrors.NewErrGateNotApproved(string(phaseGate.Gate), string(models.PhaseDeploy), latestDecision)
+		return sharederrors.NewErrGateNotApproved(string(phaseGate.Gate), string(models.PhaseDeploy), latestDecision)
 	}
 	return nil
 }
@@ -86,7 +87,7 @@ func guardDeployAutonomyAllowed(intent *models.IntentContract) error {
 	}
 	for _, action := range intent.IrreversibleActions {
 		if action.Financial {
-			return apperrors.NewErrDeployAutonomyRefused(string(intent.Autonomy), fmt.Sprintf(autonomyFinancialReasonFormat, action.Action))
+			return deployerrors.NewErrDeployAutonomyRefused(string(intent.Autonomy), fmt.Sprintf(autonomyFinancialReasonFormat, action.Action))
 		}
 	}
 	for _, assumption := range intent.Assumptions {
@@ -94,14 +95,14 @@ func guardDeployAutonomyAllowed(intent *models.IntentContract) error {
 			return nil
 		}
 	}
-	return apperrors.NewErrDeployAutonomyRefused(string(intent.Autonomy), autonomyUnansweredReason)
+	return deployerrors.NewErrDeployAutonomyRefused(string(intent.Autonomy), autonomyUnansweredReason)
 }
 
 // guardDeployTrigger allows only triggers a local scheduler can start: schedule and poll.
 func guardDeployTrigger(spec *models.WorkflowSpec) error {
 	triggerType := spec.Trigger.Type
 	if triggerType != models.SpecTriggerSchedule && triggerType != models.SpecTriggerPoll {
-		return apperrors.NewErrDeployTriggerUnsupported(triggerType)
+		return deployerrors.NewErrDeployTriggerUnsupported(triggerType)
 	}
 	return nil
 }
@@ -113,7 +114,7 @@ func (service *deployService) guardCompiledProjectExists() error {
 		return shared.LoadingDeployFilesError(service.logger, err)
 	}
 	if !exists {
-		return apperrors.NewErrCompiledWorkflowNotFound(service.settings.ProjectDirectory)
+		return deployerrors.NewErrCompiledWorkflowNotFound(service.settings.ProjectDirectory)
 	}
 	return nil
 }
@@ -121,7 +122,7 @@ func (service *deployService) guardCompiledProjectExists() error {
 // guardSameScheduler refuses to undeploy with another scheduler than the one that installed the entry.
 func guardSameScheduler(deployment *models.Deployment, configuredScheduler string) error {
 	if deployment.Scheduler != configuredScheduler {
-		return apperrors.NewErrDeploySchedulerMismatch(deployment.Scheduler, configuredScheduler)
+		return deployerrors.NewErrDeploySchedulerMismatch(deployment.Scheduler, configuredScheduler)
 	}
 	return nil
 }
