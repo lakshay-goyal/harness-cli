@@ -28,12 +28,20 @@ Each spec's note in `built/` lists its files. Layers: `internal/cli` (commands),
 
 - S31 T34 (Python quote extractor): no lazy Python sidecar client yet (S71 Q01).
 - `TestUserJourneyFromIdeaToScheduledRun` (journey): NOT RUN on a host without Node >= 22.18 (skips with `node >= 22.18 not available`).
+- Journey steps 5 (`forge runs start`) and 6 (`forge runs`): NOT RUN (subtests skip). A deployed run-once executes
+  live connectors (exit 9 `connector_not_configured` with fakes) and there is no fixture mode for deployed runs yet;
+  step 6 lists step 5's run id. Same open item as S53 T16. Steps 1-4, 7 and 8 run and pass.
+- Wave-10 rows T03 to T06 and T10 (`forge exec`, `forge bench ab`): NOT RUN on a host without Node >= 22.18 (skip with S53's reason).
 - Python sidecar suite: NOT RUN without pytest.
 - `make lint`: golangci-lint is not installed.
 
 ## Open review items
 
-- S73 wave-10 e2e rows T03 to T07 and T10 are still red; see `built/S73-wire-wave-10-closeout.md` (disputes).
+- S73 T04 (`TestExecWithPersonaNeverOverridesMustGap`, S72 T26) is still red: the scripted research yields only a
+  `should` gap and the seed persona adopts gaps (S37 recommends `adopt`, S59 R11), so no `_override` question is ever
+  asked; its exit 7 comes from `simulation_rejected`. It needs a must-gap fixture or a persona that rejects; see
+  `built/S73-wire-wave-10-closeout.md`.
+- Deployed run-once has no fixture mode (journey steps 5-6, S53 T16).
 - `docs/README.md` has no index row for `polyglot-sidecars.md` (S01 Q01).
 - `06-contracts.md` `ValidateSpec` row (CROSS-SPEC R1).
 - Two profile decode-error patterns: repositories vs apperrors (CROSS-SPEC R2, S08).
