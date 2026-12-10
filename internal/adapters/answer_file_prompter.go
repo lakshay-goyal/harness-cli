@@ -11,7 +11,7 @@ import (
 	"strconv"
 	"strings"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 )
 
@@ -103,19 +103,19 @@ func (prompter *AnswerFilePrompter) UnusedAnswerKeys() []string {
 func readAnswerFileBytes(path string) ([]byte, error) {
 	file, err := os.Open(path)
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil, apperrors.NewErrAnswerFileNotFound(path)
+		return nil, sharederrors.NewErrAnswerFileNotFound(path)
 	}
 	if err != nil {
-		return nil, apperrors.NewErrReadingAnswerFile(path, err)
+		return nil, sharederrors.NewErrReadingAnswerFile(path, err)
 	}
 	defer file.Close()
 
 	fileBytes, err := io.ReadAll(io.LimitReader(file, MaxAnswerFileBytes+1))
 	if err != nil {
-		return nil, apperrors.NewErrReadingAnswerFile(path, err)
+		return nil, sharederrors.NewErrReadingAnswerFile(path, err)
 	}
 	if len(fileBytes) > MaxAnswerFileBytes {
-		return nil, apperrors.NewErrAnswerFileInvalid(path, answerFileReasonTooLarge, nil)
+		return nil, sharederrors.NewErrAnswerFileInvalid(path, answerFileReasonTooLarge, nil)
 	}
 	return fileBytes, nil
 }
@@ -127,13 +127,13 @@ func decodeAnswerFileDocument(path string, fileBytes []byte) (answerFileDocument
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&document); err != nil {
 		if strings.HasPrefix(err.Error(), answerFileUnknownFieldPrefix) {
-			return document, apperrors.NewErrAnswerFileInvalid(path, answerFileReasonUnknownKey+err.Error(), err)
+			return document, sharederrors.NewErrAnswerFileInvalid(path, answerFileReasonUnknownKey+err.Error(), err)
 		}
-		return document, apperrors.NewErrAnswerFileInvalid(path, answerFileReasonNotAnObject+err.Error(), err)
+		return document, sharederrors.NewErrAnswerFileInvalid(path, answerFileReasonNotAnObject+err.Error(), err)
 	}
 	var anythingAfter json.RawMessage
 	if err := decoder.Decode(&anythingAfter); !errors.Is(err, io.EOF) {
-		return document, apperrors.NewErrAnswerFileInvalid(path, answerFileReasonDataAfter, nil)
+		return document, sharederrors.NewErrAnswerFileInvalid(path, answerFileReasonDataAfter, nil)
 	}
 	return document, nil
 }
@@ -142,19 +142,19 @@ func decodeAnswerFileDocument(path string, fileBytes []byte) (answerFileDocument
 func convertAnswerFileAnswers(path string, document answerFileDocument) (map[string][]string, error) {
 	if document.SchemaVersion != CurrentAnswerFileSchemaVersion {
 		reason := "schema_version is " + strconv.Itoa(document.SchemaVersion) + ", expected " + strconv.Itoa(CurrentAnswerFileSchemaVersion)
-		return nil, apperrors.NewErrAnswerFileInvalid(path, reason, nil)
+		return nil, sharederrors.NewErrAnswerFileInvalid(path, reason, nil)
 	}
 	if document.Answers == nil {
-		return nil, apperrors.NewErrAnswerFileInvalid(path, answerFileReasonNoAnswers, nil)
+		return nil, sharederrors.NewErrAnswerFileInvalid(path, answerFileReasonNoAnswers, nil)
 	}
 	answers := map[string][]string{}
 	for key, rawValue := range document.Answers {
 		if strings.TrimSpace(key) == "" {
-			return nil, apperrors.NewErrAnswerFileInvalid(path, answerFileReasonBlankKey, nil)
+			return nil, sharederrors.NewErrAnswerFileInvalid(path, answerFileReasonBlankKey, nil)
 		}
 		texts, ok := answerValueToTexts(rawValue)
 		if !ok {
-			return nil, apperrors.NewErrAnswerFileInvalid(path, "answers."+key+answerFileReasonBadValueTail, nil)
+			return nil, sharederrors.NewErrAnswerFileInvalid(path, "answers."+key+answerFileReasonBadValueTail, nil)
 		}
 		answers[key] = texts
 	}
@@ -221,7 +221,7 @@ func (prompter *AnswerFilePrompter) findAnswerTexts(question models.Question) ([
 func (prompter *AnswerFilePrompter) defaultAnswerOrError(question models.Question) (models.Answer, error) {
 	answer, hasDefault := DefaultAnswer(question)
 	if !hasDefault {
-		return models.Answer{}, apperrors.NewErrAnswerMissing(question.ID, question.Slot, prompter.path)
+		return models.Answer{}, sharederrors.NewErrAnswerMissing(question.ID, question.Slot, prompter.path)
 	}
 	return answer, nil
 }

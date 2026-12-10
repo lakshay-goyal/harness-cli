@@ -4,7 +4,7 @@ import (
 	"errors"
 	"testing"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
 )
 
 // setCoreEnvironment sets the four core variables for one test (empty means "not set").
@@ -92,7 +92,7 @@ func TestLoadCoreConfigRejectsBadCoreSettings(t *testing.T) {
 
 			_, err := LoadCoreConfig()
 
-			var invalidInputError *apperrors.ErrInvalidInput
+			var invalidInputError *sharederrors.ErrInvalidInput
 			if !errors.As(err, &invalidInputError) {
 				t.Fatalf("expected ErrInvalidInput, got %v", err)
 			}

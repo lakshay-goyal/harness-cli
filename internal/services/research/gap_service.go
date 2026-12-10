@@ -19,7 +19,7 @@ import (
 	"unicode/utf8"
 
 	"harness_cli/internal/adapters"
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/researcherrors"
 	"harness_cli/internal/assets"
 	"harness_cli/internal/dtos"
 	"harness_cli/internal/mappers"
@@ -267,7 +267,7 @@ func (service *gapService) findSavedGaps() (*models.GapList, bool, error) {
 		return nil, false, nil
 	}
 	if err != nil {
-		return nil, false, service.logGapFailure("loading gaps.json failed", apperrors.NewErrLoadingResearch(repositories.ResearchGapsFile, err))
+		return nil, false, service.logGapFailure("loading gaps.json failed", researcherrors.NewErrLoadingResearch(repositories.ResearchGapsFile, err))
 	}
 	return gapList, true, nil
 }
@@ -276,10 +276,10 @@ func (service *gapService) findSavedGaps() (*models.GapList, bool, error) {
 func (service *gapService) loadGapReference() (*models.ReferenceWorkflow, error) {
 	reference, err := service.dependencies.ResearchRepository.FindReference()
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil, service.logGapFailure("reference.json is missing", apperrors.NewErrResearchArtifactNotFound(repositories.ResearchReferenceFile))
+		return nil, service.logGapFailure("reference.json is missing", researcherrors.NewErrResearchArtifactNotFound(repositories.ResearchReferenceFile))
 	}
 	if err != nil {
-		return nil, service.logGapFailure("loading reference.json failed", apperrors.NewErrLoadingResearch(repositories.ResearchReferenceFile, err))
+		return nil, service.logGapFailure("loading reference.json failed", researcherrors.NewErrLoadingResearch(repositories.ResearchReferenceFile, err))
 	}
 	return reference, nil
 }
@@ -288,7 +288,7 @@ func (service *gapService) loadGapReference() (*models.ReferenceWorkflow, error)
 func (service *gapService) loadGapClaims() ([]models.Claim, error) {
 	claims, err := service.dependencies.ResearchRepository.FindClaims()
 	if err != nil {
-		return nil, service.logGapFailure("loading claims.jsonl failed", apperrors.NewErrLoadingResearch(repositories.ResearchClaimsFile, err))
+		return nil, service.logGapFailure("loading claims.jsonl failed", researcherrors.NewErrLoadingResearch(repositories.ResearchClaimsFile, err))
 	}
 	return claims, nil
 }
@@ -406,7 +406,7 @@ func buildGapAnalysisPrompt(intent *models.IntentContract, verifiedClaims []mode
 		Constraints: intent.Constraints, SuccessCriteria: intent.SuccessCriteria,
 	})
 	if err != nil {
-		return "", apperrors.NewErrGapAnalysisFailed("cannot write the user request into the prompt", err)
+		return "", researcherrors.NewErrGapAnalysisFailed("cannot write the user request into the prompt", err)
 	}
 	promptClaims := []gapPromptClaim{}
 	for _, claim := range verifiedClaims {
@@ -414,7 +414,7 @@ func buildGapAnalysisPrompt(intent *models.IntentContract, verifiedClaims []mode
 	}
 	claimsJSON, err := json.Marshal(promptClaims)
 	if err != nil {
-		return "", apperrors.NewErrGapAnalysisFailed("cannot write the claims into the prompt", err)
+		return "", researcherrors.NewErrGapAnalysisFailed("cannot write the claims into the prompt", err)
 	}
 	lines := []string{
 		gapPromptTaskLine, gapPromptDataWarning, gapPromptWorkflowRule, gapPromptGapRule,
@@ -438,7 +438,7 @@ func (service *gapService) buildGapRunRequest(prompt string) (adapters.AgentRunR
 	}
 	runID, err := newGapRunID(service.currentTime())
 	if err != nil {
-		return adapters.AgentRunRequest{}, service.logGapFailure("making a gap run id failed", apperrors.NewErrGapAnalysisFailed("cannot make a run id", err))
+		return adapters.AgentRunRequest{}, service.logGapFailure("making a gap run id failed", researcherrors.NewErrGapAnalysisFailed("cannot make a run id", err))
 	}
 	return adapters.AgentRunRequest{
 		RunID:            runID,
@@ -471,15 +471,15 @@ func (service *gapService) runGapAnalysisCall(ctx context.Context, request adapt
 	defer cancelCall()
 	result, err := service.dependencies.CoreAdapter.Run(callContext, request, service.dependencies.EventSink)
 	if err != nil {
-		return nil, service.logGapFailure("the gap analysis call failed", apperrors.NewErrGapAnalysisFailed("", err))
+		return nil, service.logGapFailure("the gap analysis call failed", researcherrors.NewErrGapAnalysisFailed("", err))
 	}
 	if result.StopReason != adapters.StopReasonCompleted {
 		reason := fmt.Sprintf("the researcher stopped with %q", result.StopReason)
-		return nil, service.logGapFailure("the gap analysis call did not complete", apperrors.NewErrGapAnalysisFailed(reason, nil))
+		return nil, service.logGapFailure("the gap analysis call did not complete", researcherrors.NewErrGapAnalysisFailed(reason, nil))
 	}
 	if len(bytes.TrimSpace(result.StructuredOutputJSON)) == 0 {
 		reason := "the researcher returned no structured output"
-		return nil, service.logGapFailure("the gap analysis call returned nothing", apperrors.NewErrGapAnalysisFailed(reason, nil))
+		return nil, service.logGapFailure("the gap analysis call returned nothing", researcherrors.NewErrGapAnalysisFailed(reason, nil))
 	}
 	return result.StructuredOutputJSON, nil
 }
@@ -521,7 +521,7 @@ func decodeGapProposal(structuredOutput json.RawMessage) (gapProposal, error) {
 		return gapProposal{}, gapDecodeError(err)
 	}
 	if _, err := decoder.Token(); err != io.EOF {
-		return gapProposal{}, apperrors.NewErrGapOutputInvalid("", "cannot decode: unexpected data after the JSON object", err)
+		return gapProposal{}, researcherrors.NewErrGapOutputInvalid("", "cannot decode: unexpected data after the JSON object", err)
 	}
 	return proposal, nil
 }
@@ -531,15 +531,15 @@ func gapDecodeError(err error) error {
 	const unknownFieldPrefix = "json: unknown field "
 	message := err.Error()
 	if strings.HasPrefix(message, unknownFieldPrefix) {
-		return apperrors.NewErrGapOutputInvalid("", strings.TrimPrefix(message, "json: "), err)
+		return researcherrors.NewErrGapOutputInvalid("", strings.TrimPrefix(message, "json: "), err)
 	}
-	return apperrors.NewErrGapOutputInvalid("", "cannot decode: "+message, err)
+	return researcherrors.NewErrGapOutputInvalid("", "cannot decode: "+message, err)
 }
 
 // checkGapProposal repeats every rule of the output schema in Go and reports the first broken one (D03).
 func checkGapProposal(proposal gapProposal) error {
 	if len(proposal.Steps) < 1 || len(proposal.Steps) > maxReferenceSteps {
-		return apperrors.NewErrGapOutputInvalid("steps", "must have 1 to 30 items", nil)
+		return researcherrors.NewErrGapOutputInvalid("steps", "must have 1 to 30 items", nil)
 	}
 	for index, step := range proposal.Steps {
 		path := fmt.Sprintf("steps[%d]", index)
@@ -551,7 +551,7 @@ func checkGapProposal(proposal gapProposal) error {
 		}
 	}
 	if len(proposal.Gaps) > maxGapCount {
-		return apperrors.NewErrGapOutputInvalid("gaps", "must have at most 30 items", nil)
+		return researcherrors.NewErrGapOutputInvalid("gaps", "must have at most 30 items", nil)
 	}
 	for index, gap := range proposal.Gaps {
 		if err := checkProposedGap(fmt.Sprintf("gaps[%d]", index), gap); err != nil {
@@ -564,7 +564,7 @@ func checkGapProposal(proposal gapProposal) error {
 // checkProposedGap checks one gap: severity, both texts, then the claim ids.
 func checkProposedGap(path string, gap gapProposalGap) error {
 	if !isGapSeverity(gap.Severity) {
-		return apperrors.NewErrGapOutputInvalid(path+".severity", "must be must, should or could", nil)
+		return researcherrors.NewErrGapOutputInvalid(path+".severity", "must be must, should or could", nil)
 	}
 	if err := checkGapText(path+".request_says", gap.RequestSays); err != nil {
 		return err
@@ -578,10 +578,10 @@ func checkProposedGap(path string, gap gapProposalGap) error {
 // checkGapText refuses a blank text or one longer than 500 characters.
 func checkGapText(path string, text string) error {
 	if strings.TrimSpace(text) == "" {
-		return apperrors.NewErrGapOutputInvalid(path, "is blank", nil)
+		return researcherrors.NewErrGapOutputInvalid(path, "is blank", nil)
 	}
 	if utf8.RuneCountInString(text) > maxGapTextLength {
-		return apperrors.NewErrGapOutputInvalid(path, "is longer than 500 characters", nil)
+		return researcherrors.NewErrGapOutputInvalid(path, "is longer than 500 characters", nil)
 	}
 	return nil
 }
@@ -589,11 +589,11 @@ func checkGapText(path string, text string) error {
 // checkGapClaimIDs needs 1 to 20 ids, each shaped like C14.
 func checkGapClaimIDs(path string, claimIDs []string) error {
 	if len(claimIDs) < 1 || len(claimIDs) > maxGapClaimIDs {
-		return apperrors.NewErrGapOutputInvalid(path, "must have 1 to 20 items", nil)
+		return researcherrors.NewErrGapOutputInvalid(path, "must have 1 to 20 items", nil)
 	}
 	for index, claimID := range claimIDs {
 		if !gapClaimIDShape.MatchString(claimID) {
-			return apperrors.NewErrGapOutputInvalid(fmt.Sprintf("%s[%d]", path, index), fmt.Sprintf("%q is not a claim id", claimID), nil)
+			return researcherrors.NewErrGapOutputInvalid(fmt.Sprintf("%s[%d]", path, index), fmt.Sprintf("%q is not a claim id", claimID), nil)
 		}
 	}
 	return nil
@@ -711,7 +711,7 @@ func (service *gapService) loadPreviousGapAnalysis() (GapAnalysis, error) {
 		return GapAnalysis{Gaps: previousGaps}, nil
 	}
 	if err != nil {
-		return GapAnalysis{}, service.logGapFailure("loading reference.json failed", apperrors.NewErrLoadingResearch(repositories.ResearchReferenceFile, err))
+		return GapAnalysis{}, service.logGapFailure("loading reference.json failed", researcherrors.NewErrLoadingResearch(repositories.ResearchReferenceFile, err))
 	}
 	return GapAnalysis{Reference: previousReference, Gaps: previousGaps}, nil
 }
@@ -746,10 +746,10 @@ func (service *gapService) auditGapRefresh(previousGaps *models.GapList) error {
 // saveGapAnalysis saves reference.json, then brief.md, then gaps.json (D09).
 func (service *gapService) saveGapAnalysis(goal string, reference *models.ReferenceWorkflow, gapList *models.GapList, citedClaims []models.Claim) error {
 	if err := service.dependencies.ResearchRepository.SaveReference(reference); err != nil {
-		return service.logGapFailure("saving reference.json failed", apperrors.NewErrSavingResearch(repositories.ResearchReferenceFile, err))
+		return service.logGapFailure("saving reference.json failed", researcherrors.NewErrSavingResearch(repositories.ResearchReferenceFile, err))
 	}
 	if err := service.dependencies.ResearchRepository.SaveBrief(renderGapBrief(goal, reference, gapList, citedClaims)); err != nil {
-		return service.logGapFailure("saving brief.md failed", apperrors.NewErrSavingResearch(repositories.ResearchBriefFile, err))
+		return service.logGapFailure("saving brief.md failed", researcherrors.NewErrSavingResearch(repositories.ResearchBriefFile, err))
 	}
 	return service.saveDecidedGaps(gapList)
 }
@@ -872,7 +872,7 @@ func (service *gapService) loadGapsToDecide() (*models.GapList, error) {
 		return nil, err
 	}
 	if !found {
-		return nil, service.logGapFailure("gaps.json is missing", apperrors.NewErrResearchArtifactNotFound(repositories.ResearchGapsFile))
+		return nil, service.logGapFailure("gaps.json is missing", researcherrors.NewErrResearchArtifactNotFound(repositories.ResearchGapsFile))
 	}
 	return gapList, nil
 }
@@ -1065,7 +1065,7 @@ func (service *gapService) recordGapOverride(gapID string, reason string) error 
 // saveDecidedGaps saves gaps.json.
 func (service *gapService) saveDecidedGaps(gapList *models.GapList) error {
 	if err := service.dependencies.ResearchRepository.SaveGaps(gapList); err != nil {
-		return service.logGapFailure("saving gaps.json failed", apperrors.NewErrSavingResearch(repositories.ResearchGapsFile, err))
+		return service.logGapFailure("saving gaps.json failed", researcherrors.NewErrSavingResearch(repositories.ResearchGapsFile, err))
 	}
 	return nil
 }
@@ -1113,7 +1113,7 @@ func (service *gapService) rerenderGapBrief(gapList *models.GapList) error {
 		return err
 	}
 	if err := service.dependencies.ResearchRepository.SaveBrief(renderGapBrief(intent.Goal, reference, gapList, citedClaims)); err != nil {
-		return service.logGapFailure("saving brief.md failed", apperrors.NewErrSavingResearch(repositories.ResearchBriefFile, err))
+		return service.logGapFailure("saving brief.md failed", researcherrors.NewErrSavingResearch(repositories.ResearchBriefFile, err))
 	}
 	return nil
 }
@@ -1147,7 +1147,7 @@ func (service *gapService) blockResearchForRejectedMustGaps(gapIDs []string) err
 	}
 	service.logger.Info("gaps decided", "rejected_must_gaps", len(gapIDs), "gate", models.GateDecisionRejected)
 	blockReason := fmt.Sprintf("%s %s %s rejected without an override", gapWord, joinedIDs, verb)
-	return service.blockResearchForGaps(blockReason, apperrors.NewErrMustGapRejected(gapIDs))
+	return service.blockResearchForGaps(blockReason, researcherrors.NewErrMustGapRejected(gapIDs))
 }
 
 // countGapDecisions counts the adopted, rejected, deferred and overridden gaps. The counting rule has one

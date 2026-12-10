@@ -8,7 +8,8 @@ import (
 	"sort"
 	"time"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/deployerrors"
+	"harness_cli/internal/apperrors/monitorerrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/repositories"
 	"harness_cli/internal/services/design"
@@ -226,7 +227,7 @@ func (service *versionService) allocateVersionNumber(index *models.VersionIndex,
 		return "", service.versionStoreReadError(err)
 	}
 	if metaExists {
-		return "", apperrors.NewErrVersionAlreadyExists(version)
+		return "", deployerrors.NewErrVersionAlreadyExists(version)
 	}
 	return version, nil
 }
@@ -279,10 +280,10 @@ func (service *versionService) readVersionSources(specPath string, reportPath st
 // versionSourceReadError turns a failed source read into ErrVersionSourceNotFound or a logged ErrLoadingVersionSource.
 func (service *versionService) versionSourceReadError(sourcePath string, err error) error {
 	if errors.Is(err, fs.ErrNotExist) {
-		return apperrors.NewErrVersionSourceNotFound(sourcePath)
+		return deployerrors.NewErrVersionSourceNotFound(sourcePath)
 	}
 	service.logger.Error("reading a version source failed", "path", sourcePath, "error", err)
-	return apperrors.NewErrLoadingVersionSource(sourcePath, err)
+	return deployerrors.NewErrLoadingVersionSource(sourcePath, err)
 }
 
 // writeVersionCopies writes every source under versions/<version>/ and returns each file's SHA-256,
@@ -306,7 +307,7 @@ func (service *versionService) loadStoredReport(version string, reportPath strin
 		return report, nil
 	}
 	if service.storedReportFailedOnBytes(version, err) {
-		return nil, apperrors.NewErrVersionSourceInvalid(reportPath, err)
+		return nil, deployerrors.NewErrVersionSourceInvalid(reportPath, err)
 	}
 	return nil, service.versionStoreReadError(err)
 }
@@ -328,7 +329,7 @@ func isVersionReportDecodeError(err error) bool {
 	var syntaxError *json.SyntaxError
 	var typeError *json.UnmarshalTypeError
 	var timeParseError *time.ParseError
-	var versionError *apperrors.ErrUnsupportedReportVersion
+	var versionError *monitorerrors.ErrUnsupportedReportVersion
 	return errors.As(err, &syntaxError) || errors.As(err, &typeError) || errors.As(err, &timeParseError) || errors.As(err, &versionError)
 }
 
@@ -441,7 +442,7 @@ func (service *versionService) Promote(request PromoteRequest) (models.Promotion
 	decision := CanPromote(candidate, liveReport)
 	if !decision.Allowed {
 		service.logger.Info("promotion refused", "version", request.Version, "reasons", len(decision.Reasons))
-		return decision, apperrors.NewErrPromotionRefused(request.Version, promotionDecisionRules(decision))
+		return decision, deployerrors.NewErrPromotionRefused(request.Version, promotionDecisionRules(decision))
 	}
 	// 7. Move the live pointer, appending one promote change.
 	change := models.LiveVersionChange{At: service.currentTime(), Kind: models.LiveVersionChangePromote, FromVersion: liveVersion, ToVersion: request.Version}
@@ -466,10 +467,10 @@ func (service *versionService) loadVersionReport(version string) (*models.Verify
 		return report, nil
 	}
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil, apperrors.NewErrVersionCorrupt(version, versionStoredReportFileName, versionFileMissingReason)
+		return nil, deployerrors.NewErrVersionCorrupt(version, versionStoredReportFileName, versionFileMissingReason)
 	}
 	if service.storedReportFailedOnBytes(version, err) {
-		return nil, apperrors.NewErrVersionCorrupt(version, versionStoredReportFileName, "is not a valid verify report")
+		return nil, deployerrors.NewErrVersionCorrupt(version, versionStoredReportFileName, "is not a valid verify report")
 	}
 	return nil, service.versionStoreReadError(err)
 }
@@ -670,7 +671,7 @@ func (service *versionService) loadCompleteVersionMeta(version string) (*models.
 		return nil, err
 	}
 	if !found {
-		return nil, apperrors.NewErrVersionIncomplete(version)
+		return nil, deployerrors.NewErrVersionIncomplete(version)
 	}
 	return meta, nil
 }
@@ -698,16 +699,16 @@ func (service *versionService) saveLivePointerChange(livePointer *models.LiveVer
 func (service *versionService) versionStoreReadError(err error) error {
 	var decodeError *repositories.VersionDecodeError
 	if errors.As(err, &decodeError) {
-		return apperrors.NewErrVersionStoreCorrupt(decodeError.Path, "it is not valid JSON: "+decodeError.Err.Error())
+		return deployerrors.NewErrVersionStoreCorrupt(decodeError.Path, "it is not valid JSON: "+decodeError.Err.Error())
 	}
 	service.logger.Error("reading the version store failed", "error", err)
-	return apperrors.NewErrLoadingVersionStore(err)
+	return deployerrors.NewErrLoadingVersionStore(err)
 }
 
 // versionSaveError logs a failed store write and returns ErrSavingVersion keeping the cause.
 func (service *versionService) versionSaveError(version string, err error) error {
 	service.logger.Error("writing the version store failed", "version", version, "error", err)
-	return apperrors.NewErrSavingVersion(version, err)
+	return deployerrors.NewErrSavingVersion(version, err)
 }
 
 // liveVersionOf is the live version, or "" when nothing is live.

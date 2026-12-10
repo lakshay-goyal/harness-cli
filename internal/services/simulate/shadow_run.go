@@ -6,7 +6,7 @@ import (
 	"sort"
 	"time"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/monitorerrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/repositories"
 	"harness_cli/internal/requests"
@@ -84,7 +84,7 @@ func (service *shadowRunService) RunShadow(ctx context.Context, request ShadowRu
 
 	// 4. The candidate must pass or warn, and no difference may be unexpected.
 	if !comparison.Passed {
-		return comparison, apperrors.NewErrShadowRunFailed(comparison.CandidateStatus, comparison.UnexpectedDifferences)
+		return comparison, monitorerrors.NewErrShadowRunFailed(comparison.CandidateStatus, comparison.UnexpectedDifferences)
 	}
 	return comparison, nil
 }
@@ -98,14 +98,14 @@ func simulateShadowSide(ctx context.Context, side ShadowSide, sideName string) (
 		return shadowSideOutcome{}, err
 	}
 	if err != nil {
-		return shadowSideOutcome{}, apperrors.NewErrShadowRunInfrastructure(sideName, err)
+		return shadowSideOutcome{}, monitorerrors.NewErrShadowRunInfrastructure(sideName, err)
 	}
 	if layer.Status == models.CheckStatusErrorInfra {
-		return shadowSideOutcome{}, apperrors.NewErrShadowRunInfrastructure(sideName, nil)
+		return shadowSideOutcome{}, monitorerrors.NewErrShadowRunInfrastructure(sideName, nil)
 	}
 	outputs, err := side.SimulationRepository.FindOutputs(runID)
 	if err != nil {
-		return shadowSideOutcome{}, apperrors.NewErrShadowRunInfrastructure(sideName, err)
+		return shadowSideOutcome{}, monitorerrors.NewErrShadowRunInfrastructure(sideName, err)
 	}
 	return shadowSideOutcome{status: layer.Status, runID: runID, ledger: outputs.Ledger}, nil
 }
@@ -115,7 +115,7 @@ func guardShadowBaselineUsable(status models.CheckStatus) error {
 	if status == models.CheckStatusPass || status == models.CheckStatusWarn {
 		return nil
 	}
-	return apperrors.NewErrShadowBaselineUnusable(string(status))
+	return monitorerrors.NewErrShadowBaselineUnusable(string(status))
 }
 
 // buildShadowComparison counts the differences, keeps the first 50 and decides whether the shadow passed.

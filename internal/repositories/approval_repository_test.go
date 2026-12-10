@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/deployerrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/storage"
 )
@@ -116,7 +116,7 @@ func TestApprovalRepositoryReadsS27FilesAndSavesSorted(t *testing.T) {
 
 		_, err := NewApprovalRepository(fileStore).FindApprovalFile(deployApprovalRunID)
 
-		var versionError *apperrors.ErrUnsupportedDeployFileVersion
+		var versionError *deployerrors.ErrUnsupportedDeployFileVersion
 		if !errors.As(err, &versionError) || versionError.File != deployApprovalPath || versionError.Found != 2 {
 			t.Errorf("expected ErrUnsupportedDeployFileVersion naming %s, got %v", deployApprovalPath, err)
 		}
@@ -146,7 +146,7 @@ func TestApprovalRepositoryRejectsInconsistentApprovalFiles(t *testing.T) {
 
 			_, err := NewApprovalRepository(fileStore).FindApprovalFile(deployApprovalRunID)
 
-			var corruptError *apperrors.ErrDeployFileCorrupt
+			var corruptError *deployerrors.ErrDeployFileCorrupt
 			if !errors.As(err, &corruptError) || corruptError.File != deployApprovalPath {
 				t.Errorf("expected ErrDeployFileCorrupt naming %s, got %v", deployApprovalPath, err)
 			}

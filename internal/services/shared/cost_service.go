@@ -11,7 +11,7 @@ import (
 	"time"
 
 	"harness_cli/internal/adapters"
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/cron"
 	"harness_cli/internal/models"
 	"harness_cli/internal/services/lintrules"
@@ -61,7 +61,7 @@ func (service *costService) PriceUsage(usage adapters.Usage) (float64, error) {
 	// 2. Find the price of the model.
 	modelPrice, found := findModelPrice(service.priceTable, usage.Model)
 	if !found {
-		return 0, apperrors.NewErrUnknownModelPrice(usage.Model, "", knownPriceNames(service.priceTable))
+		return 0, sharederrors.NewErrUnknownModelPrice(usage.Model, "", knownPriceNames(service.priceTable))
 	}
 	// 3. Add up the four token classes.
 	return priceTokens(modelPrice, usage.InputTokens, usage.OutputTokens, usage.CacheReadTokens, usage.CacheWriteTokens), nil
@@ -121,10 +121,10 @@ func decodePriceTable(pricingJSON []byte) (models.PriceTable, error) {
 	decoder := json.NewDecoder(bytes.NewReader(pricingJSON))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&priceTable); err != nil {
-		return models.PriceTable{}, apperrors.NewErrPricingTableInvalid("cannot decode: "+err.Error(), err)
+		return models.PriceTable{}, sharederrors.NewErrPricingTableInvalid("cannot decode: "+err.Error(), err)
 	}
 	if err := decoder.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
-		return models.PriceTable{}, apperrors.NewErrPricingTableInvalid("cannot decode: there is more than one JSON value", nil)
+		return models.PriceTable{}, sharederrors.NewErrPricingTableInvalid("cannot decode: there is more than one JSON value", nil)
 	}
 	return priceTable, nil
 }
@@ -193,7 +193,7 @@ func (service *costService) countRunsPerMonth(spec *models.WorkflowSpec, intent 
 	}
 	schedule, err := cron.Parse(expression)
 	if err != nil {
-		return 0, "", nil, apperrors.NewErrCostNotProjectable("the trigger schedule cannot be read", err)
+		return 0, "", nil, sharederrors.NewErrCostNotProjectable("the trigger schedule cannot be read", err)
 	}
 	zoneName := spec.Trigger.Timezone
 	if strings.TrimSpace(zoneName) == "" {
@@ -201,7 +201,7 @@ func (service *costService) countRunsPerMonth(spec *models.WorkflowSpec, intent 
 	}
 	location, err := cron.LoadZone(zoneName)
 	if err != nil {
-		return 0, "", nil, apperrors.NewErrCostNotProjectable("the time zone cannot be used", err)
+		return 0, "", nil, sharederrors.NewErrCostNotProjectable("the time zone cannot be used", err)
 	}
 	// CountFireTimes counts (from, until]. Both ends move back one nanosecond, so the window is
 	// [now, now + 720 hours): a run exactly at now counts and one exactly at the end does not.
@@ -219,7 +219,7 @@ func scheduleExpression(trigger models.SpecTrigger) (string, error) {
 		return trigger.Every, nil
 	}
 	reason := fmt.Sprintf("the %q trigger has neither cron nor every", trigger.Type)
-	return "", apperrors.NewErrCostNotProjectable(reason, nil)
+	return "", sharederrors.NewErrCostNotProjectable(reason, nil)
 }
 
 // startAssumptions writes assumptions 1 to 4: the window, the prices and the token estimates used.
@@ -274,7 +274,7 @@ func (service *costService) priceNodeForMonth(node models.SpecNode, index int, r
 	}
 	modelPrice, found := findModelPrice(service.priceTable, model)
 	if !found {
-		return 0, nil, apperrors.NewErrUnknownModelPrice(model, nodeKey, knownPriceNames(service.priceTable))
+		return 0, nil, sharederrors.NewErrUnknownModelPrice(model, nodeKey, knownPriceNames(service.priceTable))
 	}
 
 	if node.Kind == models.NodeKindLLM {

@@ -1,7 +1,5 @@
 package bench
 
-// These tests cover the S75 ablation steps of bench_ab_service.go (there is no bench_ab_service_ablation.go; D39).
-
 import (
 	"bytes"
 	"context"
@@ -13,12 +11,15 @@ import (
 	"sync"
 	"testing"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/bencherrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/repositories"
 	"harness_cli/internal/requests"
 	"harness_cli/internal/testutil"
 )
+
+// These tests cover the S75 ablation steps of bench_ab_service.go (there is no bench_ab_service_ablation.go; D39).
 
 // ablationABCandidateLabel is the S67 label of an l1-only candidate arm (S75 R04).
 const ablationABCandidateLabel = "ab-candidate-l1-only"
@@ -52,7 +53,7 @@ func (runner *ablationFakeAblatedBenchRunner) RunAblatedTasks(ctx context.Contex
 	step := runner.steps[benchABStepKey(options.Label, ablationFirstTaskIDOf(taskIDs))]
 	runner.mutex.Unlock()
 	if len(tasks) == 0 {
-		return nil, apperrors.NewErrNoBenchTasks(options.Filter, "embedded tasks")
+		return nil, bencherrors.NewErrNoBenchTasks(options.Filter, "embedded tasks")
 	}
 	if ctx.Err() != nil {
 		return benchABCancelledRun(options, tasks[0].ID)
@@ -110,9 +111,9 @@ func TestRunABChecksTheAblationBeforePreflight(t *testing.T) {
 		wired            bool
 		expectedExitCode int
 	}{
-		{name: "unknown name (E02)", ablation: "no-tests", wired: true, expectedExitCode: apperrors.ExitCodeInvalidInput},
-		{name: "unknown name with no runner wired (E10)", ablation: "No-Research", wired: false, expectedExitCode: apperrors.ExitCodeInvalidInput},
-		{name: "known name with no runner wired", ablation: "l1-only", wired: false, expectedExitCode: apperrors.ExitCodeInternalError},
+		{name: "unknown name (E02)", ablation: "no-tests", wired: true, expectedExitCode: sharederrors.ExitCodeInvalidInput},
+		{name: "unknown name with no runner wired (E10)", ablation: "No-Research", wired: false, expectedExitCode: sharederrors.ExitCodeInvalidInput},
+		{name: "known name with no runner wired", ablation: "l1-only", wired: false, expectedExitCode: sharederrors.ExitCodeInternalError},
 	}
 
 	for _, testCase := range testCases {
@@ -130,10 +131,10 @@ func TestRunABChecksTheAblationBeforePreflight(t *testing.T) {
 				t.Errorf("expected no result, got %+v", result)
 			}
 			benchABRequireExitCode(t, err, testCase.expectedExitCode)
-			if testCase.expectedExitCode == apperrors.ExitCodeInvalidInput {
+			if testCase.expectedExitCode == sharederrors.ExitCodeInvalidInput {
 				ablationRequireInvalidAblation(t, err)
 			} else {
-				var notAvailableError *apperrors.ErrAblationNotAvailable
+				var notAvailableError *bencherrors.ErrAblationNotAvailable
 				if !errors.As(err, &notAvailableError) || notAvailableError.Ablation != testCase.ablation {
 					t.Errorf("expected ErrAblationNotAvailable naming %q, got %v", testCase.ablation, err)
 				}
@@ -269,11 +270,11 @@ func TestRunABWithAblationNeverShips(t *testing.T) {
 
 			result, err := ablationNewABService(world, ablationNewABRunner()).RunAB(context.Background(), ablationABRequest("l1-only"))
 
-			var notShippableError *apperrors.ErrAblatedCandidateNotShippable
+			var notShippableError *bencherrors.ErrAblatedCandidateNotShippable
 			if !errors.As(err, &notShippableError) {
 				t.Fatalf("expected ErrAblatedCandidateNotShippable, got %v", err)
 			}
-			benchABRequireExitCode(t, err, apperrors.ExitCodeCheckFailed)
+			benchABRequireExitCode(t, err, sharederrors.ExitCodeCheckFailed)
 			if notShippableError.Ablation != "l1-only" || notShippableError.RunID != benchABRunID || notShippableError.ResultPath != benchABResultPath ||
 				len(notShippableError.RegressedMetrics) != len(testCase.expectedMetrics) {
 				t.Errorf("expected the error to name l1-only, the run and metrics %v, got %+v", testCase.expectedMetrics, notShippableError)
@@ -320,11 +321,11 @@ func TestRunABWithAblationKeepsBlockedCancelledAndScoringVerdicts(t *testing.T) 
 			change: func(world *benchABTestWorld, ablatedRunner *ablationFakeAblatedBenchRunner, cancel context.CancelFunc) {
 				ablatedRunner.steps[benchABStepKey(ablationABCandidateLabel, "task-b")] = benchABArmStep{status: models.BenchTaskStatusErrorInfra, infraReason: models.BenchInfraReasonTimeout}
 			},
-			expectedVerdict: models.ABVerdictNoHeadline, expectedExitCode: apperrors.ExitCodeCheckFailed,
+			expectedVerdict: models.ABVerdictNoHeadline, expectedExitCode: sharederrors.ExitCodeCheckFailed,
 			checkError: func(t *testing.T, err error) {
 				t.Helper()
 
-				var noHeadlineError *apperrors.ErrABNoHeadline
+				var noHeadlineError *bencherrors.ErrABNoHeadline
 				if !errors.As(err, &noHeadlineError) {
 					t.Errorf("expected ErrABNoHeadline, got %v", err)
 				}
@@ -337,11 +338,11 @@ func TestRunABWithAblationKeepsBlockedCancelledAndScoringVerdicts(t *testing.T) 
 					ablatedRunner.steps[benchABStepKey(ablationABCandidateLabel, taskID)] = benchABArmStep{status: models.BenchTaskStatusErrorInfra, infraReason: models.BenchInfraReasonInternalError}
 				}
 			},
-			expectedVerdict: models.ABVerdictNoHeadline, expectedExitCode: apperrors.ExitCodeCheckFailed,
+			expectedVerdict: models.ABVerdictNoHeadline, expectedExitCode: sharederrors.ExitCodeCheckFailed,
 			checkError: func(t *testing.T, err error) {
 				t.Helper()
 
-				var noHeadlineError *apperrors.ErrABNoHeadline
+				var noHeadlineError *bencherrors.ErrABNoHeadline
 				if !errors.As(err, &noHeadlineError) || len(noHeadlineError.BlockedTaskIDs) != 2 {
 					t.Errorf("expected ErrABNoHeadline for both tasks, got %v", err)
 				}
@@ -353,11 +354,11 @@ func TestRunABWithAblationKeepsBlockedCancelledAndScoringVerdicts(t *testing.T) 
 				world.benchRunner.cancelRunContext = cancel
 				world.benchRunner.steps[benchABStepKey(benchABBaselineLabel, "task-a")] = benchABArmStep{cancelRun: true}
 			},
-			expectedVerdict: models.ABVerdictCancelled, expectedExitCode: apperrors.ExitCodeCancelled,
+			expectedVerdict: models.ABVerdictCancelled, expectedExitCode: sharederrors.ExitCodeCancelled,
 			checkError: func(t *testing.T, err error) {
 				t.Helper()
 
-				var cancelledError *apperrors.ErrBenchABCancelled
+				var cancelledError *bencherrors.ErrBenchABCancelled
 				if !errors.As(err, &cancelledError) {
 					t.Errorf("expected ErrBenchABCancelled, got %v", err)
 				}
@@ -368,11 +369,11 @@ func TestRunABWithAblationKeepsBlockedCancelledAndScoringVerdicts(t *testing.T) 
 			change: func(world *benchABTestWorld, ablatedRunner *ablationFakeAblatedBenchRunner, cancel context.CancelFunc) {
 				world.scorecardService.failingRunFolders[benchABArmRunFolder(ablationABCandidateLabel, "task-a")] = errors.New("run.json is unreadable")
 			},
-			expectedVerdict: models.ABVerdictNoHeadline, expectedExitCode: apperrors.ExitCodeInternalError,
+			expectedVerdict: models.ABVerdictNoHeadline, expectedExitCode: sharederrors.ExitCodeInternalError,
 			checkError: func(t *testing.T, err error) {
 				t.Helper()
 
-				var scoringError *apperrors.ErrBenchABScoringFailed
+				var scoringError *bencherrors.ErrBenchABScoringFailed
 				if !errors.As(err, &scoringError) {
 					t.Errorf("expected ErrBenchABScoringFailed, got %v", err)
 				}
@@ -412,11 +413,11 @@ func TestRunABWithAblationKeepsBlockedCancelledAndScoringVerdicts(t *testing.T) 
 
 		_, err := ablationNewABService(world, ablationNewABRunner()).RunAB(context.Background(), ablationABRequest("l1-only"))
 
-		var savingError *apperrors.ErrSavingABResult
+		var savingError *bencherrors.ErrSavingABResult
 		if !errors.As(err, &savingError) {
 			t.Fatalf("expected ErrSavingABResult, got %v", err)
 		}
-		benchABRequireExitCode(t, err, apperrors.ExitCodeInternalError)
+		benchABRequireExitCode(t, err, sharederrors.ExitCodeInternalError)
 	})
 }
 

@@ -10,7 +10,9 @@ import (
 	"strings"
 	"testing"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
+	"harness_cli/internal/apperrors/simulateerrors"
+	"harness_cli/internal/apperrors/verifyerrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/testutil"
 )
@@ -441,7 +443,7 @@ func TestMergeNodeResultsCombinesStatusesMetricsAndFailures(t *testing.T) {
 
 // T07 (R16, D10): a layer service error becomes a layer status by its exit code; cancellation is not a layer result.
 func TestLayerResultFromErrorMapsExitCodes(t *testing.T) {
-	simulationNotBuilt := apperrors.NewErrSimulationNotBuilt("src/main.ts")
+	simulationNotBuilt := simulateerrors.NewErrSimulationNotBuilt("src/main.ts")
 
 	testCases := []struct {
 		name           string
@@ -510,7 +512,7 @@ func TestVerdictErrorReturnsTypedErrorPerVerdict(t *testing.T) {
 
 		err := VerdictError(report, verifyLadderTestReportPath)
 
-		var failedError *apperrors.ErrVerificationFailed
+		var failedError *verifyerrors.ErrVerificationFailed
 		if !errors.As(err, &failedError) {
 			t.Fatalf("expected ErrVerificationFailed, got %v", err)
 		}
@@ -520,8 +522,8 @@ func TestVerdictErrorReturnsTypedErrorPerVerdict(t *testing.T) {
 		if err.Error() != "verification failed in L1, L2 (report: "+verifyLadderTestReportPath+")" {
 			t.Errorf("unexpected message %q", err.Error())
 		}
-		if apperrors.ExitCodeFor(err) != apperrors.ExitCodeCheckFailed {
-			t.Errorf("expected exit 6, got %d", apperrors.ExitCodeFor(err))
+		if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeCheckFailed {
+			t.Errorf("expected exit 6, got %d", sharederrors.ExitCodeFor(err))
 		}
 	})
 
@@ -531,7 +533,7 @@ func TestVerdictErrorReturnsTypedErrorPerVerdict(t *testing.T) {
 
 		err := VerdictError(report, verifyLadderTestReportPath)
 
-		var blockedError *apperrors.ErrVerificationBlocked
+		var blockedError *verifyerrors.ErrVerificationBlocked
 		if !errors.As(err, &blockedError) {
 			t.Fatalf("expected ErrVerificationBlocked, got %v", err)
 		}
@@ -541,8 +543,8 @@ func TestVerdictErrorReturnsTypedErrorPerVerdict(t *testing.T) {
 		if !strings.Contains(err.Error(), verifyLadderTestReportPath) {
 			t.Errorf("expected the report path in %q", err.Error())
 		}
-		if apperrors.ExitCodeFor(err) != apperrors.ExitCodeBlocked {
-			t.Errorf("expected exit 7, got %d", apperrors.ExitCodeFor(err))
+		if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeBlocked {
+			t.Errorf("expected exit 7, got %d", sharederrors.ExitCodeFor(err))
 		}
 	})
 
@@ -552,7 +554,7 @@ func TestVerdictErrorReturnsTypedErrorPerVerdict(t *testing.T) {
 
 		err := VerdictError(report, verifyLadderTestReportPath)
 
-		var infraError *apperrors.ErrVerificationInfrastructure
+		var infraError *verifyerrors.ErrVerificationInfrastructure
 		if !errors.As(err, &infraError) {
 			t.Fatalf("expected ErrVerificationInfrastructure, got %v", err)
 		}
@@ -562,8 +564,8 @@ func TestVerdictErrorReturnsTypedErrorPerVerdict(t *testing.T) {
 		if !strings.Contains(err.Error(), verifyLadderTestReportPath) {
 			t.Errorf("expected the report path in %q", err.Error())
 		}
-		if apperrors.ExitCodeFor(err) != apperrors.ExitCodeDependencyUnavailable {
-			t.Errorf("expected exit 9, got %d", apperrors.ExitCodeFor(err))
+		if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeDependencyUnavailable {
+			t.Errorf("expected exit 9, got %d", sharederrors.ExitCodeFor(err))
 		}
 	})
 }

@@ -15,7 +15,7 @@ Follow these steps in order. Don't skip ahead.
    `internal/requests/init_project_request.go` → `internal/services/shared/project_service.go` →
    `internal/services/shared/project_service_guards.go` → `internal/repositories/project_repository.go` →
    `internal/storage/local_file_store.go` → `internal/mappers/project_mapper.go` →
-   `internal/apperrors/project_errors.go` → `internal/app/app.go`.
+   `internal/apperrors/sharederrors/project_errors.go` → `internal/app/app.go`.
 4. **Read the tests for that command.** `internal/services/shared/project_service_test.go`,
    `internal/cli/cli_test.go`, `tests/e2e/forge_e2e_test.go`.
 5. **Read one feature folder.** [`features/001-project-init/`](features/001-project-init/).
@@ -33,7 +33,7 @@ You should be able to answer each of these from folder names alone:
 | Where does business logic live? | `internal/services/<phase>/`: one folder per pipeline phase (intake, research, design …); see AGENTS.md §3 |
 | Where does file access live? | `internal/repositories/` → `internal/storage/` |
 | Where does input validation live? | `internal/requests/` (shape) and `*_guards.go` in services (business) |
-| Where do errors live? | `internal/apperrors/<domain>_errors.go` |
+| Where do errors live? | `internal/apperrors/<phase>errors/<domain>_errors.go` |
 | Where is everything wired together? | `internal/app/app.go` |
 | Where do tests live? | beside the code (`*_test.go`) and `tests/e2e/` |
 | Where do I look first for an example? | the `project` domain (see AGENTS.md §5) |

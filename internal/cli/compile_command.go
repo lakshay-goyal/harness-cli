@@ -6,7 +6,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/services/build"
 )
@@ -46,7 +46,7 @@ func requireNoCompileArguments(command *cobra.Command, arguments []string) error
 	if len(arguments) == 0 {
 		return nil
 	}
-	return apperrors.NewErrInvalidInput("arguments", "forge compile takes no arguments (use --target and --out)")
+	return sharederrors.NewErrInvalidInput("arguments", "forge compile takes no arguments (use --target and --out)")
 }
 
 // printCompileSummary prints the three-line summary of a compile (S34 §4.10). The spec has no compile DTO

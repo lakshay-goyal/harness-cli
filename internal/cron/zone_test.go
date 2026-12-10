@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
 )
 
 // T19
@@ -46,7 +46,7 @@ func TestLoadZoneRejectsBlankLocalAndUnknownNames(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			location, err := LoadZone(testCase.zoneName)
 
-			var zoneError *apperrors.ErrInvalidTimeZone
+			var zoneError *sharederrors.ErrInvalidTimeZone
 			if !errors.As(err, &zoneError) {
 				t.Fatalf("expected ErrInvalidTimeZone, got %v", err)
 			}
@@ -72,7 +72,7 @@ func TestLoadZoneRejectsOddNames(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			location, err := LoadZone(name)
 
-			var zoneError *apperrors.ErrInvalidTimeZone
+			var zoneError *sharederrors.ErrInvalidTimeZone
 			if !errors.As(err, &zoneError) {
 				t.Fatalf("expected ErrInvalidTimeZone, got %v", err)
 			}

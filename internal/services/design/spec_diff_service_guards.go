@@ -4,7 +4,7 @@ import (
 	"strconv"
 	"strings"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 )
 
@@ -239,7 +239,7 @@ type SemanticVersionParts struct {
 // ParseVersionParts reads "vMAJOR.MINOR.PATCH": a lower-case v, three whole numbers without leading
 // zeros, each at most 999999, and nothing else (no pre-release or build suffix).
 func ParseVersionParts(currentVersion string) (SemanticVersionParts, error) {
-	invalidVersion := apperrors.NewErrInvalidInput("version", "must look like vMAJOR.MINOR.PATCH, for example v1.2.0")
+	invalidVersion := sharederrors.NewErrInvalidInput("version", "must look like vMAJOR.MINOR.PATCH, for example v1.2.0")
 	if !strings.HasPrefix(currentVersion, versionPrefix) {
 		return SemanticVersionParts{}, invalidVersion
 	}
@@ -279,14 +279,14 @@ func guardKnownBump(bump string) error {
 	case models.VersionBumpNone, models.VersionBumpPatch, models.VersionBumpMinor, models.VersionBumpMajor:
 		return nil
 	default:
-		return apperrors.NewErrInvalidInput("bump", "must be none, patch, minor or major")
+		return sharederrors.NewErrInvalidInput("bump", "must be none, patch, minor or major")
 	}
 }
 
 // guardVersionPartsWithinLimit refuses a bumped version with a part over 999999.
 func guardVersionPartsWithinLimit(versionParts SemanticVersionParts) error {
 	if versionParts.Major > maxVersionPart || versionParts.Minor > maxVersionPart || versionParts.Patch > maxVersionPart {
-		return apperrors.NewErrInvalidInput("version", "the bump would take a part of the version past 999999")
+		return sharederrors.NewErrInvalidInput("version", "the bump would take a part of the version past 999999")
 	}
 	return nil
 }

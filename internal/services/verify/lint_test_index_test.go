@@ -7,7 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/designerrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/repositories"
 	"harness_cli/internal/services/build"
@@ -102,7 +103,7 @@ func lintIndexBuildGate(decision string) models.GateRecord {
 func lintIndexAssertExitCode(t *testing.T, err error, expectedExitCode int) {
 	t.Helper()
 
-	var exitCoder apperrors.ExitCoder
+	var exitCoder sharederrors.ExitCoder
 	if !errors.As(err, &exitCoder) || exitCoder.ExitCode() != expectedExitCode {
 		t.Errorf("expected an error with exit code %d, got %v", expectedExitCode, err)
 	}
@@ -288,11 +289,11 @@ func TestBuildLintTestIndexRejectsABadEvalSetPathAndACorruptEvalSet(t *testing.T
 
 			index, _, err := buildLintTestIndex(spec, lintIndexEvidence(storage.NewMemoryFileStore(), NewNoTrajectorySource()), true)
 
-			var invalidInput *apperrors.ErrInvalidInput
+			var invalidInput *sharederrors.ErrInvalidInput
 			if !errors.As(err, &invalidInput) || invalidInput.Field != "nodes.draft.verify.eval_set" {
 				t.Errorf("expected ErrInvalidInput for nodes.draft.verify.eval_set, got %v", err)
 			}
-			lintIndexAssertExitCode(t, err, apperrors.ExitCodeInvalidInput)
+			lintIndexAssertExitCode(t, err, sharederrors.ExitCodeInvalidInput)
 			if len(index) != 0 {
 				t.Errorf("expected no index with an error, got %v", index)
 			}
@@ -306,12 +307,12 @@ func TestBuildLintTestIndexRejectsABadEvalSetPathAndACorruptEvalSet(t *testing.T
 
 		_, _, err := buildLintTestIndex(spec, lintIndexEvidence(projectStore, NewNoTrajectorySource()), true)
 
-		var loadingError *apperrors.ErrLoadingLintInput
+		var loadingError *designerrors.ErrLoadingLintInput
 		var decodeError *repositories.EvalDecodeError
 		if !errors.As(err, &loadingError) || loadingError.Artifact != "evals/draft/cases.jsonl" || !errors.As(err, &decodeError) {
 			t.Errorf("expected ErrLoadingLintInput for evals/draft/cases.jsonl with the decode error kept, got %v", err)
 		}
-		lintIndexAssertExitCode(t, err, apperrors.ExitCodeInternalError)
+		lintIndexAssertExitCode(t, err, sharederrors.ExitCodeInternalError)
 	})
 }
 
@@ -328,7 +329,7 @@ func TestLintEvalSetPathUsesTheDefaultAndRejectsBadPaths(t *testing.T) {
 	}
 	for _, badPath := range []string{"/abs/x.jsonl", "a/../x.jsonl", `..\\x.jsonl`, `\\x.jsonl`, "evals/x.txt", "evals/x"} {
 		_, err := lintEvalSetPath(models.SpecNode{ID: "draft", Verify: models.NodeVerify{Evals: badPath}})
-		var invalidInput *apperrors.ErrInvalidInput
+		var invalidInput *sharederrors.ErrInvalidInput
 		if !errors.As(err, &invalidInput) || invalidInput.Field != "nodes.draft.verify.eval_set" {
 			t.Errorf("expected ErrInvalidInput for %q, got %v", badPath, err)
 		}
@@ -357,11 +358,11 @@ func TestBuildLintTestIndexCountsAnAgentNodeWithATrajectory(t *testing.T) {
 			index, _, err := buildLintTestIndex(spec, lintIndexEvidence(storage.NewMemoryFileStore(), testCase.source), true)
 
 			if testCase.expectedFail {
-				var loadingError *apperrors.ErrLoadingLintInput
+				var loadingError *designerrors.ErrLoadingLintInput
 				if !errors.As(err, &loadingError) || loadingError.Artifact != "agent trajectories of triage" || !errors.Is(err, testutil.ErrDiskFull) {
 					t.Errorf("expected ErrLoadingLintInput for the agent trajectories with the cause kept, got %v", err)
 				}
-				lintIndexAssertExitCode(t, err, apperrors.ExitCodeInternalError)
+				lintIndexAssertExitCode(t, err, sharederrors.ExitCodeInternalError)
 				return
 			}
 			if err != nil || !reflect.DeepEqual(index, map[string][]string{"SC4": testCase.expected}) {
@@ -493,14 +494,14 @@ func TestBuildLintTestIndexReturnsLoadingErrorWhenAFileCheckFails(t *testing.T) 
 
 	index, _, err := buildLintTestIndex(spec, lintIndexEvidence(failingStore, NewNoTrajectorySource()), true)
 
-	var loadingError *apperrors.ErrLoadingLintInput
+	var loadingError *designerrors.ErrLoadingLintInput
 	if !errors.As(err, &loadingError) || loadingError.Artifact != "tests/nodes/publish.test.ts" {
 		t.Fatalf("expected ErrLoadingLintInput for the test file, got %v", err)
 	}
 	if !errors.Is(errors.Unwrap(err), testutil.ErrDiskFull) {
 		t.Errorf("expected the cause to be kept, got %v", errors.Unwrap(err))
 	}
-	lintIndexAssertExitCode(t, err, apperrors.ExitCodeInternalError)
+	lintIndexAssertExitCode(t, err, sharederrors.ExitCodeInternalError)
 	if len(index) != 0 {
 		t.Errorf("expected no index, got %v", index)
 	}

@@ -4,7 +4,7 @@ import (
 	"log/slog"
 	"time"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/designerrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/repositories"
 	"harness_cli/internal/services/design"
@@ -108,7 +108,7 @@ func (service *testIndexedSpecLintService) reportPlainFailure(specPath string) (
 	report, err := service.plainService.LintSpec(specPath)
 	if err == nil {
 		service.logger.Error("the plain lint checks gave a different answer the second time", "spec", specPath)
-		return emptyLintReport(specPath), apperrors.NewErrLoadingLintInput(specPath, nil)
+		return emptyLintReport(specPath), designerrors.NewErrLoadingLintInput(specPath, nil)
 	}
 	return report, err
 }

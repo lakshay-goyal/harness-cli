@@ -8,7 +8,8 @@ import (
 	"testing"
 
 	"harness_cli/internal/adapters"
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/adopterrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 )
 
@@ -53,11 +54,11 @@ func adoptTestInfer(t *testing.T, harness *adoptTestHarness, replies []adoptCore
 func adoptTestExpectInferenceProblem(t *testing.T, err error, wantProblem string) {
 	t.Helper()
 
-	var inferenceError *apperrors.ErrAdoptInferenceFailed
+	var inferenceError *adopterrors.ErrAdoptInferenceFailed
 	if !errors.As(err, &inferenceError) {
 		t.Fatalf("expected ErrAdoptInferenceFailed, got %T: %v", err, err)
 	}
-	if inferenceError.ExitCode() != apperrors.ExitCodeBlocked || len(inferenceError.Problems) > maxAdoptProblemsShown {
+	if inferenceError.ExitCode() != sharederrors.ExitCodeBlocked || len(inferenceError.Problems) > maxAdoptProblemsShown {
 		t.Errorf("expected exit 7 with at most 20 problems, got %d and %d", inferenceError.ExitCode(), len(inferenceError.Problems))
 	}
 	if wantProblem != "" && !strings.Contains(strings.Join(inferenceError.Problems, "\n"), wantProblem) {

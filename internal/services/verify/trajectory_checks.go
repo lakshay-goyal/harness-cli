@@ -7,7 +7,7 @@ import (
 	"strings"
 
 	"harness_cli/internal/adapters"
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/verifyerrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/services/shared"
 )
@@ -157,10 +157,10 @@ func setFirstInfraReason(trajectory *AgentTrajectory, message string) {
 func decodeTrajectoryEventData(runID string, position int, event adapters.Event, payload any) error {
 	trimmedData := bytes.TrimSpace(event.Data)
 	if len(trimmedData) == 0 || string(trimmedData) == shared.ApprovalNullPayload {
-		return apperrors.NewErrTrajectoryMalformed(runID, position, fmt.Sprintf("%s event has no data", event.Type))
+		return verifyerrors.NewErrTrajectoryMalformed(runID, position, fmt.Sprintf("%s event has no data", event.Type))
 	}
 	if err := json.Unmarshal(trimmedData, payload); err != nil {
-		return apperrors.NewErrTrajectoryMalformed(runID, position, fmt.Sprintf("%s event data is not valid: %v", event.Type, err))
+		return verifyerrors.NewErrTrajectoryMalformed(runID, position, fmt.Sprintf("%s event data is not valid: %v", event.Type, err))
 	}
 	return nil
 }

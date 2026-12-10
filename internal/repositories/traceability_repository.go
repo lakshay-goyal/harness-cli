@@ -5,7 +5,8 @@ import (
 	"encoding/json"
 	"strconv"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/designerrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/storage"
 )
@@ -34,7 +35,7 @@ func NewTraceabilityRepository(fileStore storage.FileStore) TraceabilityReposito
 // SaveMatrix writes traceability.json as pretty JSON. The caller's value is not changed.
 func (repository *traceabilityRepository) SaveMatrix(matrix *models.TraceabilityMatrix) error {
 	if matrix == nil {
-		return apperrors.NewErrInvalidInput("matrix", "is required")
+		return sharederrors.NewErrInvalidInput("matrix", "is required")
 	}
 	data, err := encodeTraceabilityMatrix(matrix)
 	if err != nil {
@@ -71,21 +72,21 @@ func encodeTraceabilityMatrix(matrix *models.TraceabilityMatrix) ([]byte, error)
 func decodeTraceabilityMatrix(data []byte) (*models.TraceabilityMatrix, error) {
 	var fields map[string]json.RawMessage
 	if err := json.Unmarshal(data, &fields); err != nil {
-		return nil, apperrors.NewErrTraceabilityFileCorrupt("cannot decode: "+err.Error(), err)
+		return nil, designerrors.NewErrTraceabilityFileCorrupt("cannot decode: "+err.Error(), err)
 	}
 	if fields == nil {
-		return nil, apperrors.NewErrTraceabilityFileCorrupt("not a JSON object", nil)
+		return nil, designerrors.NewErrTraceabilityFileCorrupt("not a JSON object", nil)
 	}
 	version, err := readTraceabilitySchemaVersion(fields)
 	if err != nil {
 		return nil, err
 	}
 	if version > models.CurrentTraceabilitySchemaVersion {
-		return nil, apperrors.NewErrUnsupportedTraceabilityVersion(version, models.CurrentTraceabilitySchemaVersion)
+		return nil, designerrors.NewErrUnsupportedTraceabilityVersion(version, models.CurrentTraceabilitySchemaVersion)
 	}
 	var matrix models.TraceabilityMatrix
 	if err := json.Unmarshal(data, &matrix); err != nil {
-		return nil, apperrors.NewErrTraceabilityFileCorrupt("cannot decode: "+err.Error(), err)
+		return nil, designerrors.NewErrTraceabilityFileCorrupt("cannot decode: "+err.Error(), err)
 	}
 	if matrix.Criteria == nil {
 		matrix.Criteria = []models.TracedCriterion{} // callers never see a nil list
@@ -98,22 +99,22 @@ func decodeTraceabilityMatrix(data []byte) (*models.TraceabilityMatrix, error) {
 func readTraceabilitySchemaVersion(fields map[string]json.RawMessage) (int, error) {
 	rawVersion, found := fields[traceabilitySchemaVersionKey]
 	if !found {
-		return 0, apperrors.NewErrTraceabilityFileCorrupt("schema_version is missing", nil)
+		return 0, designerrors.NewErrTraceabilityFileCorrupt("schema_version is missing", nil)
 	}
 	isQuotedText := bytes.HasPrefix(bytes.TrimSpace(rawVersion), []byte(`"`))
 	if isQuotedText {
-		return 0, apperrors.NewErrTraceabilityFileCorrupt("schema_version is not a number", nil)
+		return 0, designerrors.NewErrTraceabilityFileCorrupt("schema_version is not a number", nil)
 	}
 	var versionNumber json.Number
 	if err := json.Unmarshal(rawVersion, &versionNumber); err != nil {
-		return 0, apperrors.NewErrTraceabilityFileCorrupt("schema_version is not a number", err)
+		return 0, designerrors.NewErrTraceabilityFileCorrupt("schema_version is not a number", err)
 	}
 	version, err := strconv.Atoi(versionNumber.String())
 	if err != nil {
-		return 0, apperrors.NewErrTraceabilityFileCorrupt("schema_version is not a whole number", err)
+		return 0, designerrors.NewErrTraceabilityFileCorrupt("schema_version is not a whole number", err)
 	}
 	if version < 1 {
-		return 0, apperrors.NewErrTraceabilityFileCorrupt("schema_version must be 1 or more", nil)
+		return 0, designerrors.NewErrTraceabilityFileCorrupt("schema_version must be 1 or more", nil)
 	}
 	return version, nil
 }

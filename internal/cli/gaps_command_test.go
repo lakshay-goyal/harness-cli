@@ -10,7 +10,8 @@ import (
 	"testing"
 
 	"harness_cli/internal/adapters"
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/researcherrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/dtos"
 	"harness_cli/internal/mappers"
 	"harness_cli/internal/models"
@@ -144,7 +145,7 @@ func TestGapsCommandPrintsReferenceAndGaps(t *testing.T) {
 
 	result := runCommandForTest(t, newGapsCommand(gapService), "")
 
-	if result.ExitCode != apperrors.ExitCodeSuccess {
+	if result.ExitCode != sharederrors.ExitCodeSuccess {
 		t.Fatalf("expected success, got exit %d and stderr %q", result.ExitCode, result.Stderr)
 	}
 	if result.Stdout != gapsCommandExpectedText {
@@ -177,7 +178,7 @@ func TestGapsCommandEndsWithResearchPassedOnlyWhenNothingIsPending(t *testing.T)
 
 			result := runCommandForTest(t, newGapsCommand(gapService), "")
 
-			if result.ExitCode != apperrors.ExitCodeSuccess {
+			if result.ExitCode != sharederrors.ExitCodeSuccess {
 				t.Fatalf("expected success, got exit %d and stderr %q", result.ExitCode, result.Stderr)
 			}
 			if !strings.HasSuffix(result.Stdout, "\n"+testCase.expectedLastLine+"\n") {
@@ -199,7 +200,7 @@ func TestGapsCommandLinesUpPracticeUnderRequestForLongValues(t *testing.T) {
 
 	result := runCommandForTest(t, newGapsCommand(gapService), "")
 
-	if result.ExitCode != apperrors.ExitCodeSuccess {
+	if result.ExitCode != sharederrors.ExitCodeSuccess {
 		t.Fatalf("expected success, got exit %d and stderr %q", result.ExitCode, result.Stderr)
 	}
 	if !strings.Contains(result.Stdout, "  G1  must    rejected  request: r1\n                        practice: p1  [C14]\n") {
@@ -230,7 +231,7 @@ func TestGapsCommandWithJSONPrintsTheDTO(t *testing.T) {
 
 	result := runCommandForTest(t, newGapsCommand(gapService), "", "--json")
 
-	if result.ExitCode != apperrors.ExitCodeSuccess {
+	if result.ExitCode != sharederrors.ExitCodeSuccess {
 		t.Fatalf("expected success, got exit %d and stderr %q", result.ExitCode, result.Stderr)
 	}
 	var printedDTO dtos.GapAnalysisDTO
@@ -270,7 +271,7 @@ func TestGapsCommandPassesRefreshToTheService(t *testing.T) {
 
 			result := runCommandForTest(t, newGapsCommand(gapService), "", testCase.arguments...)
 
-			if result.ExitCode != apperrors.ExitCodeSuccess {
+			if result.ExitCode != sharederrors.ExitCodeSuccess {
 				t.Fatalf("expected success, got exit %d and stderr %q", result.ExitCode, result.Stderr)
 			}
 			if !reflect.DeepEqual(gapService.refreshValues, []bool{testCase.expectedRefresh}) {
@@ -287,7 +288,7 @@ func TestGapsCommandPassesRefreshToTheService(t *testing.T) {
 
 		result := runCommandForTest(t, newGapsCommand(gapService), "", "extra")
 
-		if result.ExitCode == apperrors.ExitCodeSuccess || result.Stdout != "" || !strings.HasPrefix(result.Stderr, "Error: ") {
+		if result.ExitCode == sharederrors.ExitCodeSuccess || result.Stdout != "" || !strings.HasPrefix(result.Stderr, "Error: ") {
 			t.Errorf("expected a usage error with no stdout, got exit %d, stdout %q, stderr %q", result.ExitCode, result.Stdout, result.Stderr)
 		}
 		if len(gapService.refreshValues) != 0 {
@@ -304,7 +305,7 @@ func TestGapsDecideCommandUsesTheAnswerFileAndPrintsTheSummary(t *testing.T) {
 
 	result := runCommandForTest(t, newGapsCommand(gapService), "", "decide", "--answers", answerFilePath)
 
-	if result.ExitCode != apperrors.ExitCodeSuccess {
+	if result.ExitCode != sharederrors.ExitCodeSuccess {
 		t.Fatalf("expected success, got exit %d and stderr %q", result.ExitCode, result.Stderr)
 	}
 	if len(gapService.prompters) != 1 {
@@ -337,13 +338,13 @@ func TestGapsDecideCommandUsesTheAnswerFileAndPrintsTheSummary(t *testing.T) {
 // T34 (S37 R22, R27): a rejected must gap exits 7 with the message once on stderr and nothing on stdout;
 // without --answers the service gets a terminal prompter that reads standard input.
 func TestGapsDecideCommandReturnsExitSevenForRejectedMust(t *testing.T) {
-	mustError := apperrors.NewErrMustGapRejected([]string{"G1"})
+	mustError := researcherrors.NewErrMustGapRejected([]string{"G1"})
 	gapService := &gapsCommandFakeService{analysis: gapsCommandDecidedAnalysis(), askQuestion: gapsCommandMustQuestion(), decideError: mustError}
 
 	result := runCommandForTest(t, newGapsCommand(gapService), "reject\n", "decide")
 
-	if result.ExitCode != apperrors.ExitCodeBlocked {
-		t.Fatalf("expected exit %d, got %d with stderr %q", apperrors.ExitCodeBlocked, result.ExitCode, result.Stderr)
+	if result.ExitCode != sharederrors.ExitCodeBlocked {
+		t.Fatalf("expected exit %d, got %d with stderr %q", sharederrors.ExitCodeBlocked, result.ExitCode, result.Stderr)
 	}
 	if strings.Count(result.Stderr, mustError.Error()) != 1 || !strings.HasPrefix(result.Stderr, "Error: ") {
 		t.Errorf("expected the message once on stderr, got %q", result.Stderr)
@@ -374,8 +375,8 @@ func TestGapsDecideCommandRejectsBadArgumentsAndAnswerFiles(t *testing.T) {
 	}{
 		{name: "extra argument", arguments: []string{"decide", "extra"}},
 		{name: "json flag is not defined", arguments: []string{"decide", "--json"}},
-		{name: "missing answer file", arguments: []string{"decide", "--answers", missingAnswerFile}, expectedExitCode: apperrors.ExitCodeNotFound},
-		{name: "invalid answer file", arguments: []string{"decide", "--answers", invalidAnswerFile}, expectedExitCode: apperrors.ExitCodeInvalidInput},
+		{name: "missing answer file", arguments: []string{"decide", "--answers", missingAnswerFile}, expectedExitCode: sharederrors.ExitCodeNotFound},
+		{name: "invalid answer file", arguments: []string{"decide", "--answers", invalidAnswerFile}, expectedExitCode: sharederrors.ExitCodeInvalidInput},
 		{name: "blank answers flag", arguments: []string{"decide", "--answers", ""}},
 	}
 
@@ -385,7 +386,7 @@ func TestGapsDecideCommandRejectsBadArgumentsAndAnswerFiles(t *testing.T) {
 
 			result := runCommandForTest(t, newGapsCommand(gapService), "", testCase.arguments...)
 
-			if result.ExitCode == apperrors.ExitCodeSuccess {
+			if result.ExitCode == sharederrors.ExitCodeSuccess {
 				t.Fatalf("expected a failure, got exit 0 and stdout %q", result.Stdout)
 			}
 			if testCase.expectedExitCode != 0 && result.ExitCode != testCase.expectedExitCode {

@@ -13,7 +13,7 @@ import (
 	"text/template"
 	"time"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/builderrors"
 	"harness_cli/internal/assets"
 	"harness_cli/internal/cron"
 	"harness_cli/internal/models"
@@ -252,7 +252,7 @@ func readCompiledTriggerZone(out storage.FileStore) (string, error) {
 		return "", nil
 	}
 	if err != nil {
-		return "", apperrors.NewErrWritingCompiledProject(compiledWorkflowPath, err)
+		return "", builderrors.NewErrWritingCompiledProject(compiledWorkflowPath, err)
 	}
 	match := compiledTriggerPattern.FindSubmatch(content)
 	if match == nil {
@@ -260,7 +260,7 @@ func readCompiledTriggerZone(out storage.FileStore) (string, error) {
 	}
 	var compiledTrigger typeScriptTrigger
 	if err := json.Unmarshal(match[1], &compiledTrigger); err != nil {
-		return "", apperrors.NewErrWritingCompiledProject(compiledWorkflowPath, err)
+		return "", builderrors.NewErrWritingCompiledProject(compiledWorkflowPath, err)
 	}
 	return strings.TrimSpace(compiledTrigger.TimeZone), nil
 }
@@ -338,7 +338,7 @@ func (service *testGenerationService) renderNodeTestFiles(nodePlans []nodeTestPl
 func (service *testGenerationService) renderPlan(templateRoot string, nodeIdentifier string, plan nodeTestPlan) ([]RenderedFile, error) {
 	planJSON, err := json.Marshal(plan)
 	if err != nil {
-		return nil, apperrors.NewErrRenderingTemplate(templateRoot, err)
+		return nil, builderrors.NewErrRenderingTemplate(templateRoot, err)
 	}
 	return service.renderer.renderFolder(templateRoot, nodeIdentifier, nodeTestTemplateData{NodeID: plan.NodeID, PlanJSON: string(planJSON)})
 }
@@ -367,7 +367,7 @@ func findExistingStubs(stubs []fixtureStub, out storage.FileStore) (map[string]b
 	for _, stub := range stubs {
 		exists, err := out.FileExists(stub.Path)
 		if err != nil {
-			return nil, apperrors.NewErrWritingCompiledProject(stub.Path, err)
+			return nil, builderrors.NewErrWritingCompiledProject(stub.Path, err)
 		}
 		if exists {
 			keptStubPaths[stub.Path] = true
@@ -395,7 +395,7 @@ func writeNodeTestFiles(renderedFiles []RenderedFile, stubs []fixtureStub, keptS
 	sort.Strings(paths)
 	for _, outputPath := range paths {
 		if err := out.WriteFile(outputPath, contentByPath[outputPath]); err != nil {
-			return apperrors.NewErrWritingCompiledProject(outputPath, err)
+			return builderrors.NewErrWritingCompiledProject(outputPath, err)
 		}
 	}
 	return nil
@@ -416,7 +416,7 @@ func listNodeTestPaths(renderedFiles []RenderedFile, stubs []fixtureStub) []stri
 
 // logWriteFailure logs a store failure with its path and error code only, never the error text (R23, D14).
 func (service *testGenerationService) logWriteFailure(err error) error {
-	var writingError *apperrors.ErrWritingCompiledProject
+	var writingError *builderrors.ErrWritingCompiledProject
 	if errors.As(err, &writingError) {
 		service.logger.Error("node test generation failed", "path", writingError.Path, "error_code", writingError.ErrorCode())
 	}

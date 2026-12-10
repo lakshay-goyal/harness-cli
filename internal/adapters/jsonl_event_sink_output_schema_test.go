@@ -8,7 +8,8 @@ import (
 	"testing"
 
 	"harness_cli/internal/adapters"
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/executionerrors"
+	"harness_cli/internal/apperrors/sharederrors"
 )
 
 // outputSchemaTestExample is the §4.5 example result-schema.json.
@@ -75,7 +76,7 @@ func TestReadOutputSchemaFileAcceptsSubsetAndRejectsOthers(t *testing.T) {
 				}
 				return
 			}
-			var schemaInvalid *apperrors.ErrExecOutputSchemaInvalid
+			var schemaInvalid *executionerrors.ErrExecOutputSchemaInvalid
 			if !errors.As(err, &schemaInvalid) {
 				t.Fatalf("expected ErrExecOutputSchemaInvalid, got %T: %v", err, err)
 			}
@@ -85,8 +86,8 @@ func TestReadOutputSchemaFileAcceptsSubsetAndRejectsOthers(t *testing.T) {
 			if testCase.reasonPart != "" && !strings.Contains(schemaInvalid.Reason, testCase.reasonPart) {
 				t.Errorf("expected the reason to name %q, got %q", testCase.reasonPart, schemaInvalid.Reason)
 			}
-			if apperrors.ExitCodeFor(err) != apperrors.ExitCodeInvalidInput {
-				t.Errorf("expected exit 2, got %d", apperrors.ExitCodeFor(err))
+			if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeInvalidInput {
+				t.Errorf("expected exit 2, got %d", sharederrors.ExitCodeFor(err))
 			}
 		})
 	}
@@ -121,18 +122,18 @@ func TestReadOutputSchemaFileMissingOrUnreadable(t *testing.T) {
 	_, missingError := adapters.ReadOutputSchemaFile(missingPath)
 	_, folderError := adapters.ReadOutputSchemaFile(folderPath)
 
-	var notFound *apperrors.ErrExecInputNotFound
+	var notFound *executionerrors.ErrExecInputNotFound
 	if !errors.As(missingError, &notFound) || notFound.Flag != "output-schema" || notFound.Path != missingPath {
 		t.Errorf("expected ErrExecInputNotFound for output-schema, got %T: %v", missingError, missingError)
 	}
-	if apperrors.ExitCodeFor(missingError) != apperrors.ExitCodeNotFound {
-		t.Errorf("expected exit 3, got %d", apperrors.ExitCodeFor(missingError))
+	if sharederrors.ExitCodeFor(missingError) != sharederrors.ExitCodeNotFound {
+		t.Errorf("expected exit 3, got %d", sharederrors.ExitCodeFor(missingError))
 	}
-	var readingError *apperrors.ErrReadingExecInput
+	var readingError *executionerrors.ErrReadingExecInput
 	if !errors.As(folderError, &readingError) || readingError.Flag != "output-schema" || readingError.Path != folderPath {
 		t.Errorf("expected ErrReadingExecInput for output-schema, got %T: %v", folderError, folderError)
 	}
-	if apperrors.ExitCodeFor(folderError) != apperrors.ExitCodeInternalError {
-		t.Errorf("expected exit 1, got %d", apperrors.ExitCodeFor(folderError))
+	if sharederrors.ExitCodeFor(folderError) != sharederrors.ExitCodeInternalError {
+		t.Errorf("expected exit 1, got %d", sharederrors.ExitCodeFor(folderError))
 	}
 }

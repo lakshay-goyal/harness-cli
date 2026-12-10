@@ -6,7 +6,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 )
 
@@ -34,20 +34,20 @@ type BenchContributeRequest struct {
 // Validate checks shape only. Consent is a gate checked by the service (R01).
 func (request BenchContributeRequest) Validate() error {
 	if request.ArgumentCount != 1 {
-		return apperrors.NewErrInvalidInput("run-id", "give exactly one run id")
+		return sharederrors.NewErrInvalidInput("run-id", "give exactly one run id")
 	}
 	if !benchContributeRunIDPattern.MatchString(request.RunID) {
-		return apperrors.NewErrInvalidInput("run-id", "must look like run-20261128T130000-a1b2c3")
+		return sharederrors.NewErrInvalidInput("run-id", "must look like run-20261128T130000-a1b2c3")
 	}
 	if !isBenchContributeValueAllowed(request.Category, benchContributeCategories()) {
-		return apperrors.NewErrInvalidInput("category", "must be one of "+strings.Join(benchContributeCategories(), ", "))
+		return sharederrors.NewErrInvalidInput("category", "must be one of "+strings.Join(benchContributeCategories(), ", "))
 	}
 	if !isBenchContributeValueAllowed(request.Difficulty, []string{models.BenchDifficultyEasy, models.BenchDifficultyMedium, models.BenchDifficultyHard}) {
-		return apperrors.NewErrInvalidInput("difficulty", "must be easy, medium or hard")
+		return sharederrors.NewErrInvalidInput("difficulty", "must be easy, medium or hard")
 	}
 	feasibilities := []string{models.BenchFeasibilityFeasible, models.BenchFeasibilityUnderspecified, models.BenchFeasibilityPartlyInfeasible}
 	if !isBenchContributeValueAllowed(request.Feasibility, feasibilities) {
-		return apperrors.NewErrInvalidInput("feasibility", "must be feasible, underspecified or partly_infeasible")
+		return sharederrors.NewErrInvalidInput("feasibility", "must be feasible, underspecified or partly_infeasible")
 	}
 	return validateBenchContributeRedactTerms(request.RedactTerms)
 }
@@ -75,7 +75,7 @@ func isBenchContributeValueAllowed(value string, allowedValues []string) bool {
 // its 1-based number and never quotes it, because a term is personal data.
 func validateBenchContributeRedactTerms(redactTerms []string) error {
 	if len(redactTerms) > maxRedactTerms {
-		return apperrors.NewErrInvalidInput("redact", fmt.Sprintf("at most %d terms", maxRedactTerms))
+		return sharederrors.NewErrInvalidInput("redact", fmt.Sprintf("at most %d terms", maxRedactTerms))
 	}
 	for termIndex, redactTerm := range redactTerms {
 		if isValidBenchContributeRedactTerm(redactTerm) {
@@ -83,7 +83,7 @@ func validateBenchContributeRedactTerms(redactTerms []string) error {
 		}
 		reason := fmt.Sprintf("term %d must be %d to %d characters without [, ] or a line break",
 			termIndex+1, minRedactTermRunes, maxRedactTermBytes)
-		return apperrors.NewErrInvalidInput("redact", reason)
+		return sharederrors.NewErrInvalidInput("redact", reason)
 	}
 	return nil
 }

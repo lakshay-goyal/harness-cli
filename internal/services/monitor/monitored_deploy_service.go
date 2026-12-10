@@ -5,7 +5,8 @@ import (
 	"errors"
 	"log/slog"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/monitorerrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/services/deploy"
 )
@@ -31,16 +32,16 @@ type monitoredDeployService struct {
 func NewMonitoredDeployService(inner deploy.DeployService, monitorService MonitorService,
 	failureNotificationService FailureNotificationService, logger *slog.Logger) (deploy.DeployService, error) {
 	if inner == nil {
-		return nil, apperrors.NewErrPostRunMonitorsMisconfigured("inner")
+		return nil, monitorerrors.NewErrPostRunMonitorsMisconfigured("inner")
 	}
 	if monitorService == nil {
-		return nil, apperrors.NewErrPostRunMonitorsMisconfigured("monitorService")
+		return nil, monitorerrors.NewErrPostRunMonitorsMisconfigured("monitorService")
 	}
 	if failureNotificationService == nil {
-		return nil, apperrors.NewErrPostRunMonitorsMisconfigured("failureNotificationService")
+		return nil, monitorerrors.NewErrPostRunMonitorsMisconfigured("failureNotificationService")
 	}
 	if logger == nil {
-		return nil, apperrors.NewErrPostRunMonitorsMisconfigured("logger")
+		return nil, monitorerrors.NewErrPostRunMonitorsMisconfigured("logger")
 	}
 	return &monitoredDeployService{
 		inner:                      inner,
@@ -106,7 +107,7 @@ func (service *monitoredDeployService) runPostRunStep(ctx context.Context, outco
 // not a failure here (R05).
 func (service *monitoredDeployService) checkMonitors(ctx context.Context) *models.MonitorReport {
 	report, err := service.monitorService.CheckMonitors(ctx)
-	var trippedError *apperrors.ErrMonitorTripped
+	var trippedError *monitorerrors.ErrMonitorTripped
 	if err != nil && !errors.As(err, &trippedError) {
 		service.logger.Warn(postRunMonitorFailedLog, "error_code", postRunErrorCode(err), "error", err.Error())
 		return nil
@@ -127,7 +128,7 @@ func shouldMonitorOutcome(outcome models.RunOutcome) bool {
 
 // postRunErrorCode returns the error's short code, or "unknown" when it has none.
 func postRunErrorCode(err error) string {
-	var errorCoder apperrors.ErrorCoder
+	var errorCoder sharederrors.ErrorCoder
 	if errors.As(err, &errorCoder) {
 		return errorCoder.ErrorCode()
 	}

@@ -8,7 +8,8 @@ import (
 	"regexp"
 	"unicode/utf8"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
+	"harness_cli/internal/apperrors/verifyerrors"
 	"harness_cli/internal/models"
 )
 
@@ -54,7 +55,7 @@ func guardTrajectoryNodeIdentifier(nodeID string) error {
 	if trajectoryNodeIdentifierPattern.MatchString(nodeID) {
 		return nil
 	}
-	return apperrors.NewErrInvalidInput("node_id", "must start with a lowercase letter and use only lowercase letters, digits and underscores")
+	return sharederrors.NewErrInvalidInput("node_id", "must start with a lowercase letter and use only lowercase letters, digits and underscores")
 }
 
 // guardAgentNode finds the node in the spec and checks it is an agent node (R02).
@@ -64,11 +65,11 @@ func guardAgentNode(spec *models.WorkflowSpec, nodeID string) (models.SpecNode, 
 			continue
 		}
 		if node.Kind != models.NodeKindAgent {
-			return models.SpecNode{}, apperrors.NewErrTrajectoryNodeKindUnsupported(nodeID, node.Kind)
+			return models.SpecNode{}, verifyerrors.NewErrTrajectoryNodeKindUnsupported(nodeID, node.Kind)
 		}
 		return node, nil
 	}
-	return models.SpecNode{}, apperrors.NewErrTrajectoryNodeNotFound(nodeID)
+	return models.SpecNode{}, verifyerrors.NewErrTrajectoryNodeNotFound(nodeID)
 }
 
 // trajectoryErrorIsCancel reports whether the error, or the context, says the work was cancelled.
@@ -137,10 +138,10 @@ const maxTrajectoryReasonLength = 500
 func guardVerdictMatchesSegment(verdictJSON json.RawMessage, segment []int, subgoals []Subgoal) (map[int]trajectoryVerdictStep, error) {
 	var verdict trajectoryVerdict
 	if err := json.Unmarshal(verdictJSON, &verdict); err != nil {
-		return nil, apperrors.NewErrTrajectoryVerdictInvalid(fmt.Sprintf("the verdict is not valid JSON: %s", err))
+		return nil, verifyerrors.NewErrTrajectoryVerdictInvalid(fmt.Sprintf("the verdict is not valid JSON: %s", err))
 	}
 	if len(verdict.Steps) != len(segment) {
-		return nil, apperrors.NewErrTrajectoryVerdictInvalid(fmt.Sprintf("the verdict has %d entries for %d steps", len(verdict.Steps), len(segment)))
+		return nil, verifyerrors.NewErrTrajectoryVerdictInvalid(fmt.Sprintf("the verdict has %d entries for %d steps", len(verdict.Steps), len(segment)))
 	}
 
 	answersByIndex := map[int]trajectoryVerdictStep{}
@@ -149,13 +150,13 @@ func guardVerdictMatchesSegment(verdictJSON json.RawMessage, segment []int, subg
 			return nil, err
 		}
 		if _, alreadyAnswered := answersByIndex[answer.Index]; alreadyAnswered {
-			return nil, apperrors.NewErrTrajectoryVerdictInvalid(fmt.Sprintf("the verdict answers step %d twice", answer.Index))
+			return nil, verifyerrors.NewErrTrajectoryVerdictInvalid(fmt.Sprintf("the verdict answers step %d twice", answer.Index))
 		}
 		answersByIndex[answer.Index] = answer
 	}
 	for _, stepIndex := range segment {
 		if _, answered := answersByIndex[stepIndex]; !answered {
-			return nil, apperrors.NewErrTrajectoryVerdictInvalid(fmt.Sprintf("the verdict does not answer step %d", stepIndex))
+			return nil, verifyerrors.NewErrTrajectoryVerdictInvalid(fmt.Sprintf("the verdict does not answer step %d", stepIndex))
 		}
 	}
 	return answersByIndex, nil
@@ -164,7 +165,7 @@ func guardVerdictMatchesSegment(verdictJSON json.RawMessage, segment []int, subg
 // guardVerdictEntry checks one verdict entry: a listed subgoal id (or none) and a short reason.
 func guardVerdictEntry(answer trajectoryVerdictStep, subgoals []Subgoal) error {
 	if utf8.RuneCountInString(answer.Reason) > maxTrajectoryReasonLength {
-		return apperrors.NewErrTrajectoryVerdictInvalid(fmt.Sprintf("the reason for step %d is longer than %d characters", answer.Index, maxTrajectoryReasonLength))
+		return verifyerrors.NewErrTrajectoryVerdictInvalid(fmt.Sprintf("the reason for step %d is longer than %d characters", answer.Index, maxTrajectoryReasonLength))
 	}
 	if answer.SubgoalID == NoSubgoal {
 		return nil
@@ -174,5 +175,5 @@ func guardVerdictEntry(answer trajectoryVerdictStep, subgoals []Subgoal) error {
 			return nil
 		}
 	}
-	return apperrors.NewErrTrajectoryVerdictInvalid(fmt.Sprintf("the verdict maps step %d to the unlisted subgoal %q", answer.Index, answer.SubgoalID))
+	return verifyerrors.NewErrTrajectoryVerdictInvalid(fmt.Sprintf("the verdict maps step %d to the unlisted subgoal %q", answer.Index, answer.SubgoalID))
 }

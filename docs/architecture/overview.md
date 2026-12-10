@@ -89,7 +89,7 @@ can therefore pass an in-memory store and a fixed clock: see `internal/services/
 Use the `new-service` skill. It creates these files, in this order:
 
 1. `internal/models/intent_contract.go`
-2. `internal/apperrors/intent_errors.go`
+2. `internal/apperrors/intakeerrors/intent_errors.go`
 3. `internal/repositories/intent_repository.go` (+ test)
 4. `internal/requests/<action>_intent_request.go` (+ test)
 5. `internal/services/intake/intent_service.go` + `intent_service_guards.go` (+ test)

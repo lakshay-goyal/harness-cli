@@ -8,7 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/designerrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/storage"
 )
@@ -110,11 +111,11 @@ func TestDataHandlingRepositoryRejectsUnknownFieldsTrailingDataAndOtherVersions(
 
 			_, err := NewDataHandlingRepository(fileStore).FindDataHandling()
 
-			var corruptError *apperrors.ErrDataHandlingFileCorrupt
+			var corruptError *designerrors.ErrDataHandlingFileCorrupt
 			if !errors.As(err, &corruptError) {
 				t.Fatalf("expected ErrDataHandlingFileCorrupt, got %v", err)
 			}
-			if corruptError.ExitCode() != apperrors.ExitCodeInvalidInput || !strings.Contains(corruptError.Path, "data_handling.json") {
+			if corruptError.ExitCode() != sharederrors.ExitCodeInvalidInput || !strings.Contains(corruptError.Path, "data_handling.json") {
 				t.Errorf("expected exit 2 and the path, got %d %q", corruptError.ExitCode(), corruptError.Path)
 			}
 		})
@@ -176,7 +177,7 @@ func TestDataHandlingRepositoryReadFailureIsNotReportedAsCorrupt(t *testing.T) {
 
 	_, err := repository.FindDataHandling()
 
-	var corruptError *apperrors.ErrDataHandlingFileCorrupt
+	var corruptError *designerrors.ErrDataHandlingFileCorrupt
 	if err == nil || errors.As(err, &corruptError) || errors.Is(err, fs.ErrNotExist) {
 		t.Errorf("expected a plain read error, got %v", err)
 	}

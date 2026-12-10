@@ -13,7 +13,8 @@ import (
 	"testing/iotest"
 	"time"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/deployerrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/repositories"
 	"harness_cli/internal/testutil"
@@ -277,11 +278,11 @@ func TestStartRunHonoursAndTakesOverTheRunLock(t *testing.T) {
 
 		_, err := deployService.StartRun(context.Background(), false)
 
-		var inProgressError *apperrors.ErrRunInProgress
+		var inProgressError *deployerrors.ErrRunInProgress
 		if !errors.As(err, &inProgressError) || inProgressError.RunID != deployOtherRunID {
 			t.Fatalf("expected ErrRunInProgress for %s, got %v", deployOtherRunID, err)
 		}
-		deployRequireExitCode(t, err, apperrors.ExitCodeConflict)
+		deployRequireExitCode(t, err, sharederrors.ExitCodeConflict)
 		if len(fixture.nodeRunner.requests) != 0 || fixture.runLock.releaseCalls != 0 || !bytes.Equal(fixture.runLock.holder, freshHolder) {
 			t.Errorf("expected no node run and the other lock untouched")
 		}
@@ -365,11 +366,11 @@ func TestStartRunRefusesWhenRequiredSecretsAreMissing(t *testing.T) {
 
 			_, err := deployService.StartRun(context.Background(), true)
 
-			var secretError *apperrors.ErrRunSecretMissing
+			var secretError *deployerrors.ErrRunSecretMissing
 			if !errors.As(err, &secretError) || !reflect.DeepEqual(secretError.Names, []string{"X_API_TOKEN"}) {
 				t.Fatalf("expected ErrRunSecretMissing for X_API_TOKEN, got %v", err)
 			}
-			deployRequireExitCode(t, err, apperrors.ExitCodeDependencyUnavailable)
+			deployRequireExitCode(t, err, sharederrors.ExitCodeDependencyUnavailable)
 			if len(fixture.nodeRunner.requests) != 0 {
 				t.Errorf("expected node not to start")
 			}
@@ -431,11 +432,11 @@ func TestStartRunRefusesWhenNotDeployedOrSpecChanged(t *testing.T) {
 
 		_, err := deployService.StartRun(context.Background(), false)
 
-		var changedError *apperrors.ErrDeployedSpecChanged
+		var changedError *deployerrors.ErrDeployedSpecChanged
 		if !errors.As(err, &changedError) {
 			t.Fatalf("expected ErrDeployedSpecChanged, got %v", err)
 		}
-		deployRequireExitCode(t, err, apperrors.ExitCodeConflict)
+		deployRequireExitCode(t, err, sharederrors.ExitCodeConflict)
 		if deployLastIndexEntry(t, fixture).Status != models.RunStatusRefused || len(fixture.nodeRunner.requests) != 0 {
 			t.Errorf("expected a refused entry and no node run")
 		}
@@ -463,11 +464,11 @@ func TestStartRunRefusesWhenNotDeployedOrSpecChanged(t *testing.T) {
 
 			_, err := deployService.StartRun(context.Background(), true)
 
-			var notFoundError *apperrors.ErrDeploymentNotFound
+			var notFoundError *deployerrors.ErrDeploymentNotFound
 			if !errors.As(err, &notFoundError) {
 				t.Fatalf("expected ErrDeploymentNotFound, got %v", err)
 			}
-			deployRequireExitCode(t, err, apperrors.ExitCodeNotFound)
+			deployRequireExitCode(t, err, sharederrors.ExitCodeNotFound)
 			if fixture.forgeStore.writeCalls != 0 || len(fixture.nodeRunner.requests) != 0 {
 				t.Errorf("expected nothing written and no node run, got %d writes", fixture.forgeStore.writeCalls)
 			}
@@ -485,11 +486,11 @@ func TestStartRunReportsMissingNodeAsDependencyUnavailable(t *testing.T) {
 
 	_, err := deployService.StartRun(context.Background(), false)
 
-	var dependencyError *apperrors.ErrDeployDependencyUnavailable
+	var dependencyError *deployerrors.ErrDeployDependencyUnavailable
 	if !errors.As(err, &dependencyError) || dependencyError.Program != "node" {
 		t.Fatalf("expected ErrDeployDependencyUnavailable for node, got %v", err)
 	}
-	deployRequireExitCode(t, err, apperrors.ExitCodeDependencyUnavailable)
+	deployRequireExitCode(t, err, sharederrors.ExitCodeDependencyUnavailable)
 	final := deployLastIndexEntry(t, fixture)
 	if final.Status != models.RunStatusFailed || final.ErrorCode != "node_unavailable" {
 		t.Errorf("expected failed / node_unavailable, got %+v", final)
@@ -873,11 +874,11 @@ func TestDecideRunHoldsTheLockAndResumesTheRun(t *testing.T) {
 
 		_, err := deployService.DecideRun(context.Background(), deployApproveDecision())
 
-		var inProgressError *apperrors.ErrRunInProgress
+		var inProgressError *deployerrors.ErrRunInProgress
 		if !errors.As(err, &inProgressError) {
 			t.Fatalf("expected ErrRunInProgress, got %v", err)
 		}
-		deployRequireExitCode(t, err, apperrors.ExitCodeConflict)
+		deployRequireExitCode(t, err, sharederrors.ExitCodeConflict)
 		if fixture.approvalFileText(deployTestRunID) != before || len(fixture.nodeRunner.requests) != 0 {
 			t.Errorf("expected the file unchanged and no node run")
 		}
@@ -968,7 +969,7 @@ func TestDecideRunHoldsTheLockAndResumesTheRun(t *testing.T) {
 
 		_, err := deployService.DecideRun(context.Background(), deployApproveDecision())
 
-		var changedError *apperrors.ErrDeployedSpecChanged
+		var changedError *deployerrors.ErrDeployedSpecChanged
 		if !errors.As(err, &changedError) {
 			t.Fatalf("expected ErrDeployedSpecChanged, got %v", err)
 		}
@@ -989,11 +990,11 @@ func TestDecideRunChecksRequiredSecretsBeforeDeciding(t *testing.T) {
 
 	_, err := deployService.DecideRun(context.Background(), deployApproveDecision())
 
-	var secretError *apperrors.ErrRunSecretMissing
+	var secretError *deployerrors.ErrRunSecretMissing
 	if !errors.As(err, &secretError) {
 		t.Fatalf("expected ErrRunSecretMissing, got %v", err)
 	}
-	deployRequireExitCode(t, err, apperrors.ExitCodeDependencyUnavailable)
+	deployRequireExitCode(t, err, sharederrors.ExitCodeDependencyUnavailable)
 	if fixture.approvalFileText(deployTestRunID) != before || len(fixture.nodeRunner.requests) != 0 {
 		t.Errorf("expected the approval still pending and no node run")
 	}
@@ -1009,11 +1010,11 @@ func TestStartRunFailsClosedWhenLastFireCannotBeSaved(t *testing.T) {
 
 	_, err := deployService.StartRun(context.Background(), true)
 
-	var savingError *apperrors.ErrSavingDeployment
+	var savingError *deployerrors.ErrSavingDeployment
 	if !errors.As(err, &savingError) || !errors.Is(err, testutil.ErrDiskFull) {
 		t.Fatalf("expected ErrSavingDeployment with the cause, got %v", err)
 	}
-	deployRequireExitCode(t, err, apperrors.ExitCodeInternalError)
+	deployRequireExitCode(t, err, sharederrors.ExitCodeInternalError)
 	if len(fixture.nodeRunner.requests) != 0 {
 		t.Errorf("expected node not to run")
 	}
@@ -1086,11 +1087,11 @@ func TestStartRunStopsWhenTheIndexCannotBeWritten(t *testing.T) {
 
 	_, err := deployService.StartRun(context.Background(), false)
 
-	var savingError *apperrors.ErrSavingDeployment
+	var savingError *deployerrors.ErrSavingDeployment
 	if !errors.As(err, &savingError) || !errors.Is(err, testutil.ErrDiskFull) {
 		t.Fatalf("expected ErrSavingDeployment with the cause, got %v", err)
 	}
-	deployRequireExitCode(t, err, apperrors.ExitCodeInternalError)
+	deployRequireExitCode(t, err, sharederrors.ExitCodeInternalError)
 	if len(fixture.nodeRunner.requests) != 0 {
 		t.Errorf("expected node not to run")
 	}

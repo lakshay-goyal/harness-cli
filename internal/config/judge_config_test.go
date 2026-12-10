@@ -4,7 +4,7 @@ import (
 	"errors"
 	"testing"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
 )
 
 // judgeConfigSetEnvironment sets the judge variables for one test (empty means "not set").
@@ -70,15 +70,15 @@ func TestLoadJudgeConfigRejectsUnknownJudgeAndMissingScript(t *testing.T) {
 
 			_, err := LoadJudgeConfig()
 
-			var invalidInput *apperrors.ErrInvalidInput
+			var invalidInput *sharederrors.ErrInvalidInput
 			if !errors.As(err, &invalidInput) || invalidInput.Field != testCase.expectedField {
 				t.Fatalf("expected ErrInvalidInput for %s, got %v", testCase.expectedField, err)
 			}
 			if testCase.expectedReason != "" && invalidInput.Reason != testCase.expectedReason {
 				t.Errorf("expected reason %q, got %q", testCase.expectedReason, invalidInput.Reason)
 			}
-			if apperrors.ExitCodeFor(err) != apperrors.ExitCodeInvalidInput {
-				t.Errorf("expected exit 2, got %d", apperrors.ExitCodeFor(err))
+			if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeInvalidInput {
+				t.Errorf("expected exit 2, got %d", sharederrors.ExitCodeFor(err))
 			}
 		})
 	}

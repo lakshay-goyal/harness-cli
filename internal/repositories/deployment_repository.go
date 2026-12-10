@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"path/filepath"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/deployerrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/storage"
 )
@@ -54,7 +54,7 @@ func (repository *deploymentRepository) FindDeployment() (*models.Deployment, er
 	}
 	var deployment models.Deployment
 	if err := json.Unmarshal(data, &deployment); err != nil {
-		return nil, apperrors.NewErrDeployFileCorrupt(deploymentFileName, 0, err.Error())
+		return nil, deployerrors.NewErrDeployFileCorrupt(deploymentFileName, 0, err.Error())
 	}
 	return &deployment, nil
 }
@@ -74,13 +74,13 @@ func checkDeployFileVersion(data []byte, file string, lineNumber int, supported 
 		SchemaVersion *int `json:"schema_version"`
 	}
 	if err := json.Unmarshal(data, &versionOnly); err != nil {
-		return apperrors.NewErrDeployFileCorrupt(file, lineNumber, err.Error())
+		return deployerrors.NewErrDeployFileCorrupt(file, lineNumber, err.Error())
 	}
 	if versionOnly.SchemaVersion == nil || *versionOnly.SchemaVersion < 1 {
-		return apperrors.NewErrDeployFileCorrupt(file, lineNumber, deployFileMissingVersionReason)
+		return deployerrors.NewErrDeployFileCorrupt(file, lineNumber, deployFileMissingVersionReason)
 	}
 	if *versionOnly.SchemaVersion > supported {
-		return apperrors.NewErrUnsupportedDeployFileVersion(file, *versionOnly.SchemaVersion, supported)
+		return deployerrors.NewErrUnsupportedDeployFileVersion(file, *versionOnly.SchemaVersion, supported)
 	}
 	return nil
 }

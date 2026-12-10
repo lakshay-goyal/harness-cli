@@ -10,7 +10,8 @@ import (
 	"strings"
 	"testing"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/designerrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/repositories"
 	"harness_cli/internal/storage"
@@ -96,12 +97,12 @@ func TestRenderDiagramRejectsABadVariantBeforeReading(t *testing.T) {
 
 			_, err := fixture.service.RenderDiagram(SpecDiagramOptions{Variant: variant, VariantGiven: true})
 
-			var invalidInput *apperrors.ErrInvalidInput
+			var invalidInput *sharederrors.ErrInvalidInput
 			if !errors.As(err, &invalidInput) || invalidInput.Field != "variant" {
 				t.Fatalf("want ErrInvalidInput on variant, got %v", err)
 			}
-			if apperrors.ExitCodeFor(err) != apperrors.ExitCodeInvalidInput || fixture.forgeStore.readCount != 0 {
-				t.Errorf("exit = %d, reads = %d", apperrors.ExitCodeFor(err), fixture.forgeStore.readCount)
+			if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeInvalidInput || fixture.forgeStore.readCount != 0 {
+				t.Errorf("exit = %d, reads = %d", sharederrors.ExitCodeFor(err), fixture.forgeStore.readCount)
 			}
 		})
 	}
@@ -116,12 +117,12 @@ func TestRenderDiagramRejectsBadOutputPaths(t *testing.T) {
 
 			_, err := fixture.service.RenderDiagram(SpecDiagramOptions{OutputFile: outputFile, OutputFileGiven: true})
 
-			var invalidInput *apperrors.ErrInvalidInput
+			var invalidInput *sharederrors.ErrInvalidInput
 			if !errors.As(err, &invalidInput) || invalidInput.Field != "out" {
 				t.Fatalf("want ErrInvalidInput on out, got %v", err)
 			}
-			if apperrors.ExitCodeFor(err) != apperrors.ExitCodeInvalidInput || fixture.forgeStore.readCount != 0 {
-				t.Errorf("exit = %d, reads = %d", apperrors.ExitCodeFor(err), fixture.forgeStore.readCount)
+			if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeInvalidInput || fixture.forgeStore.readCount != 0 {
+				t.Errorf("exit = %d, reads = %d", sharederrors.ExitCodeFor(err), fixture.forgeStore.readCount)
 			}
 			files, _ := fixture.projectStore.ListFiles("")
 			if len(files) != 0 {
@@ -184,10 +185,10 @@ func TestRenderDiagramReturnsLoadErrorsUnchanged(t *testing.T) {
 		options  SpecDiagramOptions
 		wantExit int
 	}{
-		{"missing variant", storage.NewMemoryFileStore(), SpecDiagramOptions{Variant: "b", VariantGiven: true}, apperrors.ExitCodeNotFound},
-		{"no forge folder", storage.NewMemoryFileStore(), SpecDiagramOptions{}, apperrors.ExitCodeNotFound},
-		{"malformed spec", malformedStore, SpecDiagramOptions{}, apperrors.ExitCodeInvalidInput},
-		{"unreadable spec", testutil.UnreadableSpecFileStore{FileStore: storage.NewMemoryFileStore()}, SpecDiagramOptions{}, apperrors.ExitCodeInternalError},
+		{"missing variant", storage.NewMemoryFileStore(), SpecDiagramOptions{Variant: "b", VariantGiven: true}, sharederrors.ExitCodeNotFound},
+		{"no forge folder", storage.NewMemoryFileStore(), SpecDiagramOptions{}, sharederrors.ExitCodeNotFound},
+		{"malformed spec", malformedStore, SpecDiagramOptions{}, sharederrors.ExitCodeInvalidInput},
+		{"unreadable spec", testutil.UnreadableSpecFileStore{FileStore: storage.NewMemoryFileStore()}, SpecDiagramOptions{}, sharederrors.ExitCodeInternalError},
 	}
 	for _, testCase := range cases {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -200,8 +201,8 @@ func TestRenderDiagramReturnsLoadErrorsUnchanged(t *testing.T) {
 			if err == nil || wantError == nil || err.Error() != wantError.Error() {
 				t.Fatalf("error = %v, want the spec service error %v unchanged", err, wantError)
 			}
-			if apperrors.ExitCodeFor(err) != testCase.wantExit {
-				t.Errorf("exit = %d, want %d", apperrors.ExitCodeFor(err), testCase.wantExit)
+			if sharederrors.ExitCodeFor(err) != testCase.wantExit {
+				t.Errorf("exit = %d, want %d", sharederrors.ExitCodeFor(err), testCase.wantExit)
 			}
 		})
 	}
@@ -221,7 +222,7 @@ func TestRenderDiagramReturnsHashErrors(t *testing.T) {
 	if err := forgeStore.WriteFile(models.DefaultSpecPath, testutil.SpecTestdata(t, "x_posting_valid.yaml")); err != nil {
 		t.Fatalf("could not write: %v", err)
 	}
-	hashError := apperrors.NewErrSpecUnhashable(errors.New("cannot hash"))
+	hashError := designerrors.NewErrSpecUnhashable(errors.New("cannot hash"))
 	fakeSpecService := &specDiagramFakeSpecService{SpecService: newTestSpecService(forgeStore), hashError: hashError}
 	fixture := newSpecDiagramFixtureOnStore(forgeStore, fakeSpecService)
 
@@ -230,8 +231,8 @@ func TestRenderDiagramReturnsHashErrors(t *testing.T) {
 	if !errors.Is(err, hashError) {
 		t.Fatalf("want the hash error unchanged, got %v", err)
 	}
-	if apperrors.ExitCodeFor(err) != apperrors.ExitCodeInvalidInput {
-		t.Errorf("exit = %d, want 2", apperrors.ExitCodeFor(err))
+	if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeInvalidInput {
+		t.Errorf("exit = %d, want 2", sharederrors.ExitCodeFor(err))
 	}
 }
 
@@ -273,12 +274,12 @@ func TestRenderDiagramReturnsSavingErrorWhenWriteFails(t *testing.T) {
 
 	_, err := service.RenderDiagram(SpecDiagramOptions{OutputFile: "d.mmd", OutputFileGiven: true})
 
-	var savingError *apperrors.ErrSavingDiagram
+	var savingError *designerrors.ErrSavingDiagram
 	if !errors.As(err, &savingError) {
 		t.Fatalf("want ErrSavingDiagram, got %v", err)
 	}
-	if !errors.Is(err, testutil.ErrDiskFull) || apperrors.ExitCodeFor(err) != apperrors.ExitCodeInternalError {
-		t.Errorf("cause kept = %v, exit = %d", errors.Is(err, testutil.ErrDiskFull), apperrors.ExitCodeFor(err))
+	if !errors.Is(err, testutil.ErrDiskFull) || sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeInternalError {
+		t.Errorf("cause kept = %v, exit = %d", errors.Is(err, testutil.ErrDiskFull), sharederrors.ExitCodeFor(err))
 	}
 	if !strings.Contains(fixture.logOutput.String(), "level=ERROR") {
 		t.Errorf("the failure was not logged: %s", fixture.logOutput.String())
@@ -317,8 +318,8 @@ func TestRenderDiagramReturnsInvalidSpecError(t *testing.T) {
 
 	_, err := fixture.service.RenderDiagram(SpecDiagramOptions{})
 
-	var invalidSpec *apperrors.ErrDiagramSpecInvalid
-	if !errors.As(err, &invalidSpec) || apperrors.ExitCodeFor(err) != apperrors.ExitCodeInvalidInput {
+	var invalidSpec *designerrors.ErrDiagramSpecInvalid
+	if !errors.As(err, &invalidSpec) || sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeInvalidInput {
 		t.Fatalf("want ErrDiagramSpecInvalid with exit 2, got %v", err)
 	}
 }
@@ -354,7 +355,7 @@ func TestRenderDiagramChecksVariantThenOutputBeforeReading(t *testing.T) {
 
 			_, err := fixture.service.RenderDiagram(testCase.options)
 
-			var invalidInput *apperrors.ErrInvalidInput
+			var invalidInput *sharederrors.ErrInvalidInput
 			if !errors.As(err, &invalidInput) || invalidInput.Field != testCase.wantField {
 				t.Fatalf("want ErrInvalidInput on %s, got %v", testCase.wantField, err)
 			}

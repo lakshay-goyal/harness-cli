@@ -9,7 +9,10 @@ import (
 	"testing"
 	"time"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/designerrors"
+	"harness_cli/internal/apperrors/researcherrors"
+	"harness_cli/internal/apperrors/sharederrors"
+	"harness_cli/internal/apperrors/verifyerrors"
 	"harness_cli/internal/assets"
 	"harness_cli/internal/models"
 	"harness_cli/internal/testutil"
@@ -54,7 +57,7 @@ func TestProposeVariantsRejectsCountsOtherThanTwoOrThree(t *testing.T) {
 func TestProposeVariantsReturnsThePhaseErrorAndTouchesNothing(t *testing.T) {
 	harness := newDesignTestHarness(t)
 	requireNoError(t, harness.memoryStore.WriteFile("variants/c/variant.json", []byte("old")), "arrange")
-	phaseError := apperrors.NewErrPhaseOutOfOrder(string(models.PhaseDesign), string(models.PhaseResearch), string(models.PhaseStatusPassed))
+	phaseError := sharederrors.NewErrPhaseOutOfOrder(string(models.PhaseDesign), string(models.PhaseResearch), string(models.PhaseStatusPassed))
 	harness.phaseService.startError = phaseError
 
 	_, err := harness.newService().ProposeVariants(context.Background(), 3)
@@ -62,7 +65,7 @@ func TestProposeVariantsReturnsThePhaseErrorAndTouchesNothing(t *testing.T) {
 	if !errors.Is(err, phaseError) {
 		t.Fatalf("expected the phase error unchanged, got %v", err)
 	}
-	requireExitCode(t, err, apperrors.ExitCodeGateNotPassed)
+	requireExitCode(t, err, sharederrors.ExitCodeGateNotPassed)
 	if harness.touches != 0 {
 		t.Errorf("expected no write or delete, got %d", harness.touches)
 	}
@@ -112,9 +115,9 @@ func TestProposeVariantsPassesTypedLoadErrorsThroughAndBlocksThePhase(t *testing
 		errorCode    string
 		expectedType string
 	}{
-		{name: "intent missing", path: "intent.yaml", deleteFile: true, exitCode: apperrors.ExitCodeNotFound, errorCode: "intent_not_found"},
-		{name: "intent malformed", path: "intent.yaml", content: "goal: [unclosed\n", exitCode: apperrors.ExitCodeInvalidInput, errorCode: "intent_malformed"},
-		{name: "claims corrupt", path: "research/claims.jsonl", content: "not json\n", exitCode: apperrors.ExitCodeInternalError, errorCode: "research_file_corrupt"},
+		{name: "intent missing", path: "intent.yaml", deleteFile: true, exitCode: sharederrors.ExitCodeNotFound, errorCode: "intent_not_found"},
+		{name: "intent malformed", path: "intent.yaml", content: "goal: [unclosed\n", exitCode: sharederrors.ExitCodeInvalidInput, errorCode: "intent_malformed"},
+		{name: "claims corrupt", path: "research/claims.jsonl", content: "not json\n", exitCode: sharederrors.ExitCodeInternalError, errorCode: "research_file_corrupt"},
 	}
 
 	for _, testCase := range testCases {
@@ -139,8 +142,8 @@ func TestProposeVariantsPassesTypedLoadErrorsThroughAndBlocksThePhase(t *testing
 
 // T09 (R04, E06, E-11): profile and system prompt errors come back unchanged and block the phase.
 func TestProposeVariantsReturnsProfileErrorsUnchanged(t *testing.T) {
-	profileError := apperrors.NewErrInvalidProfile(models.ProfileArchitect, "override", []string{"model is blank"})
-	promptError := apperrors.NewErrLoadingSystemPrompt(models.ProfileArchitect, "architect.md", fs.ErrNotExist)
+	profileError := sharederrors.NewErrInvalidProfile(models.ProfileArchitect, "override", []string{"model is blank"})
+	promptError := sharederrors.NewErrLoadingSystemPrompt(models.ProfileArchitect, "architect.md", fs.ErrNotExist)
 	testCases := []struct {
 		name      string
 		arrange   func(profileService *designFakeProfileService)
@@ -149,9 +152,9 @@ func TestProposeVariantsReturnsProfileErrorsUnchanged(t *testing.T) {
 		errorCode string
 	}{
 		{name: "invalid override", arrange: func(profileService *designFakeProfileService) { profileService.getProfileError = profileError },
-			expected: profileError, exitCode: apperrors.ExitCodeInvalidInput, errorCode: "invalid_profile"},
+			expected: profileError, exitCode: sharederrors.ExitCodeInvalidInput, errorCode: "invalid_profile"},
 		{name: "system prompt missing", arrange: func(profileService *designFakeProfileService) { profileService.systemPromptError = promptError },
-			expected: promptError, exitCode: apperrors.ExitCodeInternalError, errorCode: "loading_system_prompt"},
+			expected: promptError, exitCode: sharederrors.ExitCodeInternalError, errorCode: "loading_system_prompt"},
 	}
 
 	for _, testCase := range testCases {
@@ -196,14 +199,14 @@ func TestProposeVariantsFailsWithDesignInternalWhenTheRandomSourceFails(t *testi
 
 			_, err := harness.newService().ProposeVariants(context.Background(), 3)
 
-			var internalError *apperrors.ErrDesignInternal
+			var internalError *designerrors.ErrDesignInternal
 			if !errors.As(err, &internalError) {
 				t.Fatalf("expected ErrDesignInternal, got %v", err)
 			}
 			if internalError.Reason != "run_id" {
 				t.Errorf("expected reason run_id, got %q", internalError.Reason)
 			}
-			assertExitCodeAndErrorCode(t, err, apperrors.ExitCodeInternalError, "design_internal")
+			assertExitCodeAndErrorCode(t, err, sharederrors.ExitCodeInternalError, "design_internal")
 			if len(harness.coreAdapter.requests) != 0 {
 				t.Errorf("expected no core call")
 			}
@@ -267,14 +270,14 @@ func TestProposeVariantsStopsWhenTheBaseRunDoesNotComplete(t *testing.T) {
 
 			_, err := harness.newService().ProposeVariants(context.Background(), 3)
 
-			var stoppedError *apperrors.ErrDesignAgentStopped
+			var stoppedError *designerrors.ErrDesignAgentStopped
 			if !errors.As(err, &stoppedError) {
 				t.Fatalf("expected ErrDesignAgentStopped, got %v", err)
 			}
 			if stoppedError.Stage != "design context" || stoppedError.StopReason != testCase.expectedStopReason {
 				t.Errorf("expected stage \"design context\" and stop reason %q, got %+v", testCase.expectedStopReason, stoppedError)
 			}
-			assertExitCodeAndErrorCode(t, err, apperrors.ExitCodeDependencyUnavailable, "design_agent_stopped")
+			assertExitCodeAndErrorCode(t, err, sharederrors.ExitCodeDependencyUnavailable, "design_agent_stopped")
 			if len(harness.coreAdapter.forkedFrom) != 0 {
 				t.Errorf("expected no fork, got %v", harness.coreAdapter.forkedFrom)
 			}
@@ -335,7 +338,7 @@ func TestProposeVariantsForksTheBaseSessionOncePerVariantInLetterOrder(t *testin
 // T14 (R07, E10): a Fork error comes back unchanged and blocks the phase; no proposal runs.
 func TestProposeVariantsReturnsForkErrorsUnchanged(t *testing.T) {
 	harness := newDesignTestHarness(t)
-	forkError := apperrors.NewErrCoreUpstream("fork refused")
+	forkError := sharederrors.NewErrCoreUpstream("fork refused")
 	harness.coreAdapter.forkErrors[1] = forkError
 
 	_, err := harness.newService().ProposeVariants(context.Background(), 3)
@@ -343,7 +346,7 @@ func TestProposeVariantsReturnsForkErrorsUnchanged(t *testing.T) {
 	if !errors.Is(err, forkError) {
 		t.Fatalf("expected the fork error unchanged, got %v", err)
 	}
-	requireExitCode(t, err, apperrors.ExitCodeDependencyUnavailable)
+	requireExitCode(t, err, sharederrors.ExitCodeDependencyUnavailable)
 	if len(harness.coreAdapter.requestsWithKey("a")) != 0 {
 		t.Errorf("expected no proposal run")
 	}
@@ -406,7 +409,7 @@ func TestProposeVariantsSavesEveryFileOfEachVariant(t *testing.T) {
 // T20 (R15, E21): when review fails on b, b has no score.json and no variant.json.
 func TestProposeVariantsWritesVariantRecordLast(t *testing.T) {
 	harness := newDesignTestHarness(t)
-	reviewError := apperrors.NewErrNoJudgeAvailable("codex is not installed", "no core judge")
+	reviewError := verifyerrors.NewErrNoJudgeAvailable("codex is not installed", "no core judge")
 	harness.reviewService.errorsByPath["variants/b/spec.yaml"] = reviewError
 
 	_, err := harness.newService().ProposeVariants(context.Background(), 3)
@@ -450,8 +453,8 @@ func TestProposeVariantsKeepsAFailedLintReportAndContinues(t *testing.T) {
 
 // T22 (R12, R13, E20, E21): other lint errors and review errors come back unchanged and block the phase.
 func TestProposeVariantsReturnsOtherLintAndReviewErrorsUnchanged(t *testing.T) {
-	lintError := apperrors.NewErrLintRulesMisconfigured("no rules")
-	reviewError := apperrors.NewErrNoJudgeAvailable("codex is not installed", "no core judge")
+	lintError := designerrors.NewErrLintRulesMisconfigured("no rules")
+	reviewError := verifyerrors.NewErrNoJudgeAvailable("codex is not installed", "no core judge")
 	testCases := []struct {
 		name      string
 		arrange   func(harness *designTestHarness)
@@ -460,11 +463,11 @@ func TestProposeVariantsReturnsOtherLintAndReviewErrorsUnchanged(t *testing.T) {
 		errorCode string
 	}{
 		{name: "lint misconfigured", arrange: func(harness *designTestHarness) { harness.lintService.errorsByPath["variants/a/spec.yaml"] = lintError },
-			expected: lintError, exitCode: apperrors.ExitCodeInternalError, errorCode: "lint_rules_misconfigured"},
+			expected: lintError, exitCode: sharederrors.ExitCodeInternalError, errorCode: "lint_rules_misconfigured"},
 		{name: "no judge", arrange: func(harness *designTestHarness) {
 			harness.reviewService.errorsByPath["variants/a/spec.yaml"] = reviewError
 		},
-			expected: reviewError, exitCode: apperrors.ExitCodeDependencyUnavailable, errorCode: "no_judge_available"},
+			expected: reviewError, exitCode: sharederrors.ExitCodeDependencyUnavailable, errorCode: "no_judge_available"},
 	}
 
 	for _, testCase := range testCases {
@@ -492,8 +495,8 @@ func TestProposeVariantsRecordsUnknownCostAndScoresWithNil(t *testing.T) {
 		name    string
 		costErr error
 	}{
-		{name: "not projectable", costErr: apperrors.NewErrCostNotProjectable("the trigger is a webhook", nil)},
-		{name: "unknown model price", costErr: apperrors.NewErrUnknownModelPrice("mystery-model", "draft", []string{"claude-opus-5-5"})},
+		{name: "not projectable", costErr: sharederrors.NewErrCostNotProjectable("the trigger is a webhook", nil)},
+		{name: "unknown model price", costErr: sharederrors.NewErrUnknownModelPrice("mystery-model", "draft", []string{"claude-opus-5-5"})},
 	}
 
 	for _, testCase := range testCases {
@@ -529,14 +532,14 @@ func TestProposeVariantsMapsSaveFailuresToSavingVariant(t *testing.T) {
 
 	_, err := harness.newService().ProposeVariants(context.Background(), 3)
 
-	var savingError *apperrors.ErrSavingVariant
+	var savingError *designerrors.ErrSavingVariant
 	if !errors.As(err, &savingError) {
 		t.Fatalf("expected ErrSavingVariant, got %v", err)
 	}
 	if savingError.Letter != models.VariantLetterA || savingError.Path != "variants/a/lint.json" || !errors.Is(err, testutil.ErrDiskFull) {
 		t.Errorf("expected letter a, path variants/a/lint.json and the disk error, got %+v", savingError)
 	}
-	assertExitCodeAndErrorCode(t, err, apperrors.ExitCodeInternalError, "variant_save_failed")
+	assertExitCodeAndErrorCode(t, err, sharederrors.ExitCodeInternalError, "variant_save_failed")
 	designRequireBlockedWithCode(t, harness.phaseService, "variant_save_failed")
 }
 
@@ -544,7 +547,7 @@ func TestProposeVariantsMapsSaveFailuresToSavingVariant(t *testing.T) {
 func TestProposeVariantsReturnsTheOriginalErrorWhenBlockPhaseFails(t *testing.T) {
 	t.Run("block phase fails", func(t *testing.T) {
 		harness := newDesignTestHarness(t)
-		forkError := apperrors.NewErrCoreUpstream("fork refused")
+		forkError := sharederrors.NewErrCoreUpstream("fork refused")
 		harness.coreAdapter.forkErrors[1] = forkError
 		harness.phaseService.blockError = testutil.ErrDiskFull
 
@@ -635,11 +638,11 @@ func TestProposeVariantsReportsCorruptOrUnreadableResearchFiles(t *testing.T) {
 		errorCode    string
 		expectedFile string
 	}{
-		{name: "reference corrupt", path: "research/reference.json", corrupt: true, exitCode: apperrors.ExitCodeInternalError, errorCode: "research_file_corrupt"},
-		{name: "gaps corrupt", path: "research/gaps.json", corrupt: true, exitCode: apperrors.ExitCodeInternalError, errorCode: "research_file_corrupt"},
-		{name: "reference unreadable", path: "research/reference.json", exitCode: apperrors.ExitCodeInternalError, errorCode: "design_input_load_failed", expectedFile: "research/reference.json"},
-		{name: "gaps unreadable", path: "research/gaps.json", exitCode: apperrors.ExitCodeInternalError, errorCode: "design_input_load_failed", expectedFile: "research/gaps.json"},
-		{name: "claims unreadable", path: "research/claims.jsonl", exitCode: apperrors.ExitCodeInternalError, errorCode: "design_input_load_failed", expectedFile: "research/claims.jsonl"},
+		{name: "reference corrupt", path: "research/reference.json", corrupt: true, exitCode: sharederrors.ExitCodeInternalError, errorCode: "research_file_corrupt"},
+		{name: "gaps corrupt", path: "research/gaps.json", corrupt: true, exitCode: sharederrors.ExitCodeInternalError, errorCode: "research_file_corrupt"},
+		{name: "reference unreadable", path: "research/reference.json", exitCode: sharederrors.ExitCodeInternalError, errorCode: "design_input_load_failed", expectedFile: "research/reference.json"},
+		{name: "gaps unreadable", path: "research/gaps.json", exitCode: sharederrors.ExitCodeInternalError, errorCode: "design_input_load_failed", expectedFile: "research/gaps.json"},
+		{name: "claims unreadable", path: "research/claims.jsonl", exitCode: sharederrors.ExitCodeInternalError, errorCode: "design_input_load_failed", expectedFile: "research/claims.jsonl"},
 	}
 
 	for _, testCase := range testCases {
@@ -655,12 +658,12 @@ func TestProposeVariantsReportsCorruptOrUnreadableResearchFiles(t *testing.T) {
 
 			assertExitCodeAndErrorCode(t, err, testCase.exitCode, testCase.errorCode)
 			if testCase.corrupt {
-				var corruptError *apperrors.ErrResearchFileCorrupt
+				var corruptError *researcherrors.ErrResearchFileCorrupt
 				if !errors.As(err, &corruptError) {
 					t.Errorf("expected the research error unchanged, got %v", err)
 				}
 			} else {
-				var loadingError *apperrors.ErrLoadingDesignInput
+				var loadingError *designerrors.ErrLoadingDesignInput
 				if !errors.As(err, &loadingError) || loadingError.File != testCase.expectedFile || !errors.Is(err, fs.ErrPermission) {
 					t.Errorf("expected ErrLoadingDesignInput naming %s, got %v", testCase.expectedFile, err)
 				}
@@ -723,11 +726,11 @@ func TestProposeVariantsMapsADeleteFailureToSavingVariant(t *testing.T) {
 
 	_, err := harness.newService().ProposeVariants(context.Background(), 3)
 
-	var savingError *apperrors.ErrSavingVariant
+	var savingError *designerrors.ErrSavingVariant
 	if !errors.As(err, &savingError) || !errors.Is(err, testutil.ErrDiskFull) {
 		t.Fatalf("expected ErrSavingVariant with the disk error, got %v", err)
 	}
-	assertExitCodeAndErrorCode(t, err, apperrors.ExitCodeInternalError, "variant_save_failed")
+	assertExitCodeAndErrorCode(t, err, sharederrors.ExitCodeInternalError, "variant_save_failed")
 	if len(harness.coreAdapter.requests) != 0 {
 		t.Errorf("expected no core call")
 	}
@@ -741,7 +744,7 @@ func TestProposeVariantsStopsWhenAForkReturnsABlankSession(t *testing.T) {
 
 	_, err := harness.newService().ProposeVariants(context.Background(), 3)
 
-	assertExitCodeAndErrorCode(t, err, apperrors.ExitCodeDependencyUnavailable, "design_agent_stopped")
+	assertExitCodeAndErrorCode(t, err, sharederrors.ExitCodeDependencyUnavailable, "design_agent_stopped")
 	if len(harness.coreAdapter.requestsWithKey("a")) != 0 {
 		t.Errorf("expected no proposal run without a forked session")
 	}
@@ -758,7 +761,7 @@ func TestProposeVariantsReturnsOtherCostErrorsUnchanged(t *testing.T) {
 	if !errors.Is(err, errDesignTestCostFailure) {
 		t.Fatalf("expected the cost error unchanged, got %v", err)
 	}
-	requireExitCode(t, err, apperrors.ExitCodeInternalError)
+	requireExitCode(t, err, sharederrors.ExitCodeInternalError)
 	designRequireBlockedWithCode(t, harness.phaseService, "internal")
 	if harness.fileExists(t, "variants/a/score.json") || harness.fileExists(t, "variants/a/variant.json") {
 		t.Errorf("expected no score.json or variant.json for a")
@@ -775,14 +778,14 @@ func TestProposeVariantsMapsAWriteFailureOfEveryVariantFile(t *testing.T) {
 
 			_, err := harness.newService().ProposeVariants(context.Background(), 3)
 
-			var savingError *apperrors.ErrSavingVariant
+			var savingError *designerrors.ErrSavingVariant
 			if !errors.As(err, &savingError) {
 				t.Fatalf("expected ErrSavingVariant, got %v", err)
 			}
 			if savingError.Path != path || savingError.Letter != models.VariantLetterA {
 				t.Errorf("expected path %s and letter a, got %+v", path, savingError)
 			}
-			assertExitCodeAndErrorCode(t, err, apperrors.ExitCodeInternalError, "variant_save_failed")
+			assertExitCodeAndErrorCode(t, err, sharederrors.ExitCodeInternalError, "variant_save_failed")
 			designRequireBlockedWithCode(t, harness.phaseService, "variant_save_failed")
 			if harness.fileExists(t, "variants/a/variant.json") {
 				t.Errorf("expected no variant.json after a failed write")

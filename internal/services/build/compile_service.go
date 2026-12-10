@@ -11,7 +11,8 @@ import (
 	"time"
 
 	"harness_cli/internal/adapters"
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/builderrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/services/design"
 	"harness_cli/internal/services/intake"
@@ -73,10 +74,10 @@ func NewCompileService(specService design.SpecService, intentService intake.Inte
 	for _, target := range targets {
 		name := target.Name()
 		if strings.TrimSpace(name) == "" {
-			return nil, apperrors.NewErrInvalidInput("targets", blankTargetNameReason)
+			return nil, sharederrors.NewErrInvalidInput("targets", blankTargetNameReason)
 		}
 		if _, alreadyRegistered := targetsByName[name]; alreadyRegistered {
-			return nil, apperrors.NewErrInvalidInput("targets", duplicateTargetReasonStart+name)
+			return nil, sharederrors.NewErrInvalidInput("targets", duplicateTargetReasonStart+name)
 		}
 		targetsByName[name] = target
 		targetNames = append(targetNames, name)
@@ -152,7 +153,7 @@ func (service *compileService) Compile(ctx context.Context, targetName string, o
 // compileFailed logs a failed compile once, with the target and the error code, and returns the error unchanged.
 func (service *compileService) compileFailed(targetName string, err error) (models.CompileResult, error) {
 	errorCode := UnknownErrorCode
-	var errorCoder apperrors.ErrorCoder
+	var errorCoder sharederrors.ErrorCoder
 	if errors.As(err, &errorCoder) {
 		errorCode = errorCoder.ErrorCode()
 	}
@@ -172,7 +173,7 @@ func targetNameOrDefault(targetName string) string {
 func (service *compileService) findTarget(targetName string) (CompileTarget, error) {
 	target, isRegistered := service.targetsByName[targetNameOrDefault(targetName)]
 	if !isRegistered {
-		return nil, apperrors.NewErrUnknownCompileTarget(targetName, service.TargetNames())
+		return nil, builderrors.NewErrUnknownCompileTarget(targetName, service.TargetNames())
 	}
 	return target, nil
 }
@@ -193,11 +194,11 @@ func (service *compileService) checkNodeBeforeCompiling(ctx context.Context, tar
 	}
 	versionText, err := service.nodeRunner.CheckVersion(ctx)
 	if err != nil {
-		var unreadableError *apperrors.ErrNodeVersionUnreadable
+		var unreadableError *builderrors.ErrNodeVersionUnreadable
 		if errors.As(err, &unreadableError) || isContextError(err) {
 			return "", err
 		}
-		return "", apperrors.NewErrNodeNotInstalled(nodeProgramNameOf(err), err)
+		return "", builderrors.NewErrNodeNotInstalled(nodeProgramNameOf(err), err)
 	}
 	if err := GuardNodeVersion(DefaultNodeProgramName, versionText); err != nil {
 		return "", err
@@ -218,12 +219,12 @@ func (service *compileService) checkCompiledProject(ctx context.Context, outputS
 		return evaluateCompileCheck(checkResult, result.NodeCount, result.SpecHash)
 	}
 	if errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil {
-		return apperrors.NewErrCompileCheckFailed(timedOutExitCode, timedOutDetail(service.checkTimeout))
+		return builderrors.NewErrCompileCheckFailed(timedOutExitCode, timedOutDetail(service.checkTimeout))
 	}
 	if isContextError(err) {
 		return err
 	}
-	return apperrors.NewErrNodeNotInstalled(nodeProgramNameOf(err), err)
+	return builderrors.NewErrNodeNotInstalled(nodeProgramNameOf(err), err)
 }
 
 // isContextError reports whether an error is a cancelled or expired context.

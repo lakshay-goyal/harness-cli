@@ -17,7 +17,8 @@ import (
 	"time"
 
 	"harness_cli/internal/adapters"
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/designerrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/assets"
 	"harness_cli/internal/models"
 	"harness_cli/internal/services/shared"
@@ -181,15 +182,15 @@ func TestReviewSpecWithBlankPathReturnsInvalidInput(t *testing.T) {
 
 			_, err := service.ReviewSpec(context.Background(), blankPath)
 
-			var invalidInput *apperrors.ErrInvalidInput
+			var invalidInput *sharederrors.ErrInvalidInput
 			if !errors.As(err, &invalidInput) {
 				t.Fatalf("expected ErrInvalidInput, got %v", err)
 			}
 			if invalidInput.Field != "spec_path" || invalidInput.Reason != "is required" {
 				t.Errorf("expected spec_path is required, got %s %s", invalidInput.Field, invalidInput.Reason)
 			}
-			if apperrors.ExitCodeFor(err) != 2 {
-				t.Errorf("expected exit 2, got %d", apperrors.ExitCodeFor(err))
+			if sharederrors.ExitCodeFor(err) != 2 {
+				t.Errorf("expected exit 2, got %d", sharederrors.ExitCodeFor(err))
 			}
 			if len(specService.paths) != 0 || len(profileService.names) != 0 || len(judge.requests) != 0 {
 				t.Errorf("expected no calls, got spec %d profile %d judge %d", len(specService.paths), len(profileService.names), len(judge.requests))
@@ -209,12 +210,12 @@ func TestReviewSpecReturnsSpecAndProfileErrorsUnchanged(t *testing.T) {
 		expectedHashCalls    int
 		expectedProfileCalls int
 	}{
-		{"spec not found", apperrors.NewErrSpecNotFound("x"), nil, nil, 3, 0, 0},
-		{"spec malformed", apperrors.NewErrSpecMalformed("x", errors.New("bad")), nil, nil, 2, 0, 0},
-		{"spec unreadable", apperrors.NewErrLoadingSpec(errors.New("io")), nil, nil, 1, 0, 0},
-		{"spec unhashable", nil, apperrors.NewErrSpecUnhashable(errors.New("bad")), nil, 2, 1, 0},
-		{"profile invalid", nil, nil, apperrors.NewErrInvalidProfile("spec_reviewer", "override", []string{"bad"}), 2, 1, 1},
-		{"profile unreadable", nil, nil, apperrors.NewErrLoadingProfile("spec_reviewer", errors.New("io")), 1, 1, 1},
+		{"spec not found", designerrors.NewErrSpecNotFound("x"), nil, nil, 3, 0, 0},
+		{"spec malformed", designerrors.NewErrSpecMalformed("x", errors.New("bad")), nil, nil, 2, 0, 0},
+		{"spec unreadable", designerrors.NewErrLoadingSpec(errors.New("io")), nil, nil, 1, 0, 0},
+		{"spec unhashable", nil, designerrors.NewErrSpecUnhashable(errors.New("bad")), nil, 2, 1, 0},
+		{"profile invalid", nil, nil, sharederrors.NewErrInvalidProfile("spec_reviewer", "override", []string{"bad"}), 2, 1, 1},
+		{"profile unreadable", nil, nil, sharederrors.NewErrLoadingProfile("spec_reviewer", errors.New("io")), 1, 1, 1},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -235,8 +236,8 @@ func TestReviewSpecReturnsSpecAndProfileErrorsUnchanged(t *testing.T) {
 			if !errors.Is(err, expectedError) {
 				t.Errorf("expected the very same error %v, got %v", expectedError, err)
 			}
-			if apperrors.ExitCodeFor(err) != testCase.expectedExit {
-				t.Errorf("expected exit %d, got %d", testCase.expectedExit, apperrors.ExitCodeFor(err))
+			if sharederrors.ExitCodeFor(err) != testCase.expectedExit {
+				t.Errorf("expected exit %d, got %d", testCase.expectedExit, sharederrors.ExitCodeFor(err))
 			}
 			if len(judge.requests) != 0 {
 				t.Errorf("expected no judge call, got %d", len(judge.requests))
@@ -396,7 +397,7 @@ func TestReviewSpecRetriesOnceThenFailsOnInvalidVerdicts(t *testing.T) {
 
 		_, err := service.ReviewSpec(context.Background(), specReviewTestSpecPath)
 
-		var invalidError *apperrors.ErrSpecReviewVerdictInvalid
+		var invalidError *designerrors.ErrSpecReviewVerdictInvalid
 		if !errors.As(err, &invalidError) {
 			t.Fatalf("expected ErrSpecReviewVerdictInvalid, got %v", err)
 		}
@@ -404,8 +405,8 @@ func TestReviewSpecRetriesOnceThenFailsOnInvalidVerdicts(t *testing.T) {
 		if err.Error() != expectedMessage {
 			t.Errorf("expected the second reason %q, got %q", expectedMessage, err.Error())
 		}
-		if apperrors.ExitCodeFor(err) != 9 || len(judge.requests) != 2 {
-			t.Errorf("expected exit 9 and 2 calls, got %d and %d", apperrors.ExitCodeFor(err), len(judge.requests))
+		if sharederrors.ExitCodeFor(err) != 9 || len(judge.requests) != 2 {
+			t.Errorf("expected exit 9 and 2 calls, got %d and %d", sharederrors.ExitCodeFor(err), len(judge.requests))
 		}
 	})
 }
@@ -453,15 +454,15 @@ func TestReviewSpecMapsJudgeErrors(t *testing.T) {
 
 		_, err := service.ReviewSpec(context.Background(), specReviewTestSpecPath)
 
-		var upstream *apperrors.ErrCoreUpstream
+		var upstream *sharederrors.ErrCoreUpstream
 		if !errors.As(err, &upstream) {
 			t.Fatalf("expected ErrCoreUpstream, got %v", err)
 		}
 		if upstream.Message != "spec review failed: codex crashed" {
 			t.Errorf("unexpected message %q", upstream.Message)
 		}
-		if apperrors.ExitCodeFor(err) != 9 || len(judge.requests) != 1 {
-			t.Errorf("expected exit 9 and 1 call, got %d and %d", apperrors.ExitCodeFor(err), len(judge.requests))
+		if sharederrors.ExitCodeFor(err) != 9 || len(judge.requests) != 1 {
+			t.Errorf("expected exit 9 and 1 call, got %d and %d", sharederrors.ExitCodeFor(err), len(judge.requests))
 		}
 	})
 }
@@ -665,7 +666,7 @@ func TestReviewSpecMapsAJudgeErrorOnTheSecondAttempt(t *testing.T) {
 
 	_, err := service.ReviewSpec(context.Background(), specReviewTestSpecPath)
 
-	var upstream *apperrors.ErrCoreUpstream
+	var upstream *sharederrors.ErrCoreUpstream
 	if !errors.As(err, &upstream) || upstream.Message != "spec review failed: codex crashed" {
 		t.Errorf("expected ErrCoreUpstream, got %v", err)
 	}
@@ -795,11 +796,11 @@ func TestReviewSpecWithAnUnencodableSpecReturnsSpecMalformed(t *testing.T) {
 
 	_, err := service.ReviewSpec(context.Background(), specReviewTestSpecPath)
 
-	var malformed *apperrors.ErrSpecMalformed
+	var malformed *designerrors.ErrSpecMalformed
 	if !errors.As(err, &malformed) {
 		t.Fatalf("expected ErrSpecMalformed, got %v", err)
 	}
-	if apperrors.ExitCodeFor(err) != 2 || len(judge.requests) != 0 {
-		t.Errorf("expected exit 2 and no judge call, got %d and %d calls", apperrors.ExitCodeFor(err), len(judge.requests))
+	if sharederrors.ExitCodeFor(err) != 2 || len(judge.requests) != 0 {
+		t.Errorf("expected exit 2 and no judge call, got %d and %d calls", sharederrors.ExitCodeFor(err), len(judge.requests))
 	}
 }

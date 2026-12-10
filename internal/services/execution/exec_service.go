@@ -14,7 +14,9 @@ import (
 	"unicode/utf8"
 
 	"harness_cli/internal/adapters"
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/bencherrors"
+	"harness_cli/internal/apperrors/executionerrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/repositories"
 	"harness_cli/internal/requests"
@@ -93,7 +95,7 @@ func (service *execService) Exec(ctx context.Context, request requests.ExecReque
 	result := service.newExecResult(request)
 	runID, err := deploy.NewLiveRunID(result.StartedAt, service.dependencies.RandomSource)
 	if err != nil {
-		return service.finishWithoutPipeline(jsonlSink, result, apperrors.NewErrPreparingExecRun(err))
+		return service.finishWithoutPipeline(jsonlSink, result, executionerrors.NewErrPreparingExecRun(err))
 	}
 	result.ExecRunID = runID
 
@@ -148,7 +150,7 @@ func (service *execService) checkAblationWorkspace(request requests.ExecRequest)
 	projectDirectory := service.dependencies.ProjectDirectory
 	markerExists, err := service.dependencies.InputOpener.BenchWorkspaceMarkerExists(projectDirectory)
 	if err != nil {
-		return apperrors.NewErrReadingExecInput(execAblationFlag, projectDirectory, err)
+		return executionerrors.NewErrReadingExecInput(execAblationFlag, projectDirectory, err)
 	}
 	return guardAblationInsideBenchWorkspace(markerExists)
 }
@@ -160,7 +162,7 @@ func (service *execService) pipelineForRequest(request requests.ExecRequest) (pi
 	}
 	ablatedPipeline := service.dependencies.AblatedPipelineServices[request.Ablation]
 	if ablatedPipeline == nil {
-		return nil, apperrors.NewErrAblationNotAvailable(request.Ablation, "")
+		return nil, bencherrors.NewErrAblationNotAvailable(request.Ablation, "")
 	}
 	return ablatedPipeline, nil
 }
@@ -242,7 +244,7 @@ func (service *execService) openPersonaSource(path string, runID string, jsonlSi
 	personaEventSink := &execBestEffortEventSink{target: service.prompterEventSink(jsonlSink)}
 	personaPrompter, err := adapters.NewPersonaPrompter(persona, personaEventSink, runID, service.dependencies.CurrentTime)
 	if err != nil {
-		return execAnswerSource{}, apperrors.NewErrExecPersonaInvalid(path, err)
+		return execAnswerSource{}, executionerrors.NewErrExecPersonaInvalid(path, err)
 	}
 	return execAnswerSource{prompter: personaPrompter, persona: personaPrompter, personaEventSink: personaEventSink, emitQuestionEvents: false}, nil
 }
@@ -348,13 +350,13 @@ func (service *execService) readPhaseStatuses() []adapters.ExecPhaseStatus {
 
 // withExecError sets the exit code, error code and (cut) error message of the error Exec returns; nil clears them.
 func withExecError(result adapters.ExecResult, err error) adapters.ExecResult {
-	result.ExitCode = apperrors.ExitCodeFor(err)
+	result.ExitCode = sharederrors.ExitCodeFor(err)
 	result.ErrorCode = ""
 	result.ErrorMessage = ""
 	if err == nil {
 		return result
 	}
-	var errorCoder apperrors.ErrorCoder
+	var errorCoder sharederrors.ErrorCoder
 	if errors.As(err, &errorCoder) {
 		result.ErrorCode = errorCoder.ErrorCode()
 	}
@@ -384,7 +386,7 @@ func checkExecResultAgainstSchema(result adapters.ExecResult, schemaPath string,
 	failureMessages := execSchemaFailureMessages(result, schema)
 	schemaCheck := &adapters.ExecOutputSchemaCheck{Path: schemaPath, Valid: len(failureMessages) == 0, Failures: failureMessages}
 	if !schemaCheck.Valid {
-		return schemaCheck, apperrors.NewErrExecOutputSchemaMismatch(schemaPath, len(failureMessages))
+		return schemaCheck, executionerrors.NewErrExecOutputSchemaMismatch(schemaPath, len(failureMessages))
 	}
 	return schemaCheck, nil
 }
@@ -414,7 +416,7 @@ func (service *execService) writeExecResult(jsonlSink *adapters.JSONLEventSink, 
 	if returnedError != nil {
 		return returnedError
 	}
-	return apperrors.NewErrExecOutputFailed(writeError)
+	return executionerrors.NewErrExecOutputFailed(writeError)
 }
 
 // headlessPrompter applies the headless rules (R07–R09) and the question and answer events (R11) around the
@@ -515,7 +517,7 @@ type defaultsOnlyPrompter struct{}
 func (prompter defaultsOnlyPrompter) Ask(question models.Question) (models.Answer, error) {
 	answer, hasDefault := adapters.DefaultAnswer(question)
 	if !hasDefault {
-		return models.Answer{}, apperrors.NewErrExecAnswerRequired(question.ID, question.Slot)
+		return models.Answer{}, executionerrors.NewErrExecAnswerRequired(question.ID, question.Slot)
 	}
 	return answer, nil
 }
@@ -542,13 +544,13 @@ func (opener execInputOpener) OpenPersona(path string) (*models.Persona, error) 
 	personaRepository := repositories.NewBenchTaskRepository(os.DirFS(filepath.Dir(path)), ".")
 	persona, err := personaRepository.FindPersona(filepath.Base(path))
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil, apperrors.NewErrExecInputNotFound(execPersonaFlag, path)
+		return nil, executionerrors.NewErrExecInputNotFound(execPersonaFlag, path)
 	}
 	if err != nil {
-		return nil, apperrors.NewErrExecPersonaInvalid(path, err)
+		return nil, executionerrors.NewErrExecPersonaInvalid(path, err)
 	}
 	if err := adapters.CheckPersona(persona); err != nil {
-		return nil, apperrors.NewErrExecPersonaInvalid(path, err)
+		return nil, executionerrors.NewErrExecPersonaInvalid(path, err)
 	}
 	return persona, nil
 }

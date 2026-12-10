@@ -4,7 +4,7 @@ import (
 	"strconv"
 	"strings"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/services/shared"
 )
@@ -119,7 +119,7 @@ func writeIntentField(intent *models.IntentContract, field string, values []stri
 	case intentFieldCanaryRuns:
 		runs, err := strconv.Atoi(value)
 		if err != nil {
-			return apperrors.NewErrInvalidInput("answer.canary_runs", "must be a whole number of at least 1")
+			return sharederrors.NewErrInvalidInput("answer.canary_runs", "must be a whole number of at least 1")
 		}
 		intent.CanaryRuns = runs
 	case intentFieldConstraints:

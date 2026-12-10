@@ -7,7 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/monitorerrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/dtos"
 	"harness_cli/internal/models"
 )
@@ -64,14 +65,14 @@ func monitorCommandReport() models.MonitorReport {
 // and unknown flags never reach the service.
 func TestMonitorCommandPrintsReportAndReturnsTrippedError(t *testing.T) {
 	t.Run("text, tripped", func(t *testing.T) {
-		monitorService := &monitorCommandFakeService{report: monitorCommandReport(), err: apperrors.NewErrMonitorTripped([]string{models.MonitorCheckAuth})}
+		monitorService := &monitorCommandFakeService{report: monitorCommandReport(), err: monitorerrors.NewErrMonitorTripped([]string{models.MonitorCheckAuth})}
 
 		result := runCommandForTest(t, newMonitorCommand(monitorService), "")
 
 		if result.Stdout != monitorCommandExpectedText {
 			t.Errorf("expected the §4.6 text:\n%s\ngot:\n%s", monitorCommandExpectedText, result.Stdout)
 		}
-		if result.ExitCode != apperrors.ExitCodeCheckFailed || result.Stderr != "Error: monitor tripped: auth\n" {
+		if result.ExitCode != sharederrors.ExitCodeCheckFailed || result.Stderr != "Error: monitor tripped: auth\n" {
 			t.Errorf("expected exit 6 with the trip error, got %d and %q", result.ExitCode, result.Stderr)
 		}
 		if monitorService.calls != 1 || monitorService.contexts[0] == nil {
@@ -86,7 +87,7 @@ func TestMonitorCommandPrintsReportAndReturnsTrippedError(t *testing.T) {
 
 		result := runCommandForTest(t, newMonitorCommand(monitorService), "")
 
-		if result.ExitCode != apperrors.ExitCodeSuccess || !strings.HasPrefix(result.Stdout, "monitors for spec 9f2c41aa07be (live, 20 runs since deploy)\n") {
+		if result.ExitCode != sharederrors.ExitCodeSuccess || !strings.HasPrefix(result.Stdout, "monitors for spec 9f2c41aa07be (live, 20 runs since deploy)\n") {
 			t.Errorf("expected exit 0 and the report, got %d and %q", result.ExitCode, result.Stdout)
 		}
 	})
@@ -109,8 +110,8 @@ func TestMonitorCommandPrintsReportAndReturnsTrippedError(t *testing.T) {
 		err              error
 		expectedExitCode int
 	}{
-		{name: "json", expectedExitCode: apperrors.ExitCodeSuccess},
-		{name: "json, tripped", err: apperrors.NewErrMonitorTripped([]string{models.MonitorCheckAuth}), expectedExitCode: apperrors.ExitCodeCheckFailed},
+		{name: "json", expectedExitCode: sharederrors.ExitCodeSuccess},
+		{name: "json, tripped", err: monitorerrors.NewErrMonitorTripped([]string{models.MonitorCheckAuth}), expectedExitCode: sharederrors.ExitCodeCheckFailed},
 	}
 	for _, testCase := range jsonCases {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -135,11 +136,11 @@ func TestMonitorCommandPrintsReportAndReturnsTrippedError(t *testing.T) {
 	}
 
 	t.Run("nothing deployed", func(t *testing.T) {
-		monitorService := &monitorCommandFakeService{err: apperrors.NewErrNothingDeployed("")}
+		monitorService := &monitorCommandFakeService{err: monitorerrors.NewErrNothingDeployed("")}
 
 		result := runCommandForTest(t, newMonitorCommand(monitorService), "")
 
-		if result.Stdout != "" || result.ExitCode != apperrors.ExitCodeNotFound {
+		if result.Stdout != "" || result.ExitCode != sharederrors.ExitCodeNotFound {
 			t.Errorf("expected no output and exit 3, got %q and %d", result.Stdout, result.ExitCode)
 		}
 		if result.Stderr != "Error: nothing is deployed (run forge deploy first)\n" {
@@ -152,7 +153,7 @@ func TestMonitorCommandPrintsReportAndReturnsTrippedError(t *testing.T) {
 		arguments        []string
 		expectedExitCode int
 	}{
-		{name: "extra argument", arguments: []string{"extra"}, expectedExitCode: apperrors.ExitCodeInvalidInput},
+		{name: "extra argument", arguments: []string{"extra"}, expectedExitCode: sharederrors.ExitCodeInvalidInput},
 		{name: "unknown flag", arguments: []string{"--watch"}},
 	}
 	for _, testCase := range argumentCases {
@@ -161,7 +162,7 @@ func TestMonitorCommandPrintsReportAndReturnsTrippedError(t *testing.T) {
 
 			result := runCommandForTest(t, newMonitorCommand(monitorService), "", testCase.arguments...)
 
-			if result.ExitCode == apperrors.ExitCodeSuccess || result.Stdout != "" || monitorService.calls != 0 {
+			if result.ExitCode == sharederrors.ExitCodeSuccess || result.Stdout != "" || monitorService.calls != 0 {
 				t.Errorf("expected a failure with no output and no call, got exit %d, %q, %d calls", result.ExitCode, result.Stdout, monitorService.calls)
 			}
 			if testCase.expectedExitCode != 0 && result.ExitCode != testCase.expectedExitCode {

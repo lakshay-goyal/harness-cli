@@ -7,7 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
+	"harness_cli/internal/apperrors/verifyerrors"
 	"harness_cli/internal/dtos"
 	"harness_cli/internal/mappers"
 	"harness_cli/internal/models"
@@ -80,7 +81,7 @@ func TestVerifyCommandPassesFlagsAndPrintsTheReport(t *testing.T) {
 
 			result := runCommandForTest(t, newVerifyCommand(service), "", flagCase.arguments...)
 
-			if result.ExitCode != apperrors.ExitCodeSuccess {
+			if result.ExitCode != sharederrors.ExitCodeSuccess {
 				t.Fatalf("expected success for %v, got exit %d and %q", flagCase.arguments, result.ExitCode, result.Stderr)
 			}
 			if !reflect.DeepEqual(service.receivedRequests, []requests.VerifyRequest{flagCase.expectedRequest}) {
@@ -171,11 +172,11 @@ func TestVerifyCommandPrintsTheReportAndReturnsTheVerdictError(t *testing.T) {
 	t.Run("blocked", func(t *testing.T) {
 		outcome := verifyCommandOutcome(false)
 		outcome.Report.Verdict = models.VerdictBlocked
-		service := &verifyCommandFakeService{outcome: outcome, err: apperrors.NewErrVerificationBlocked(outcome.ReportPath, []string{"L2"})}
+		service := &verifyCommandFakeService{outcome: outcome, err: verifyerrors.NewErrVerificationBlocked(outcome.ReportPath, []string{"L2"})}
 
 		result := runCommandForTest(t, newVerifyCommand(service), "")
 
-		if result.ExitCode != apperrors.ExitCodeBlocked {
+		if result.ExitCode != sharederrors.ExitCodeBlocked {
 			t.Fatalf("expected exit 7, got %d and %q", result.ExitCode, result.Stderr)
 		}
 		if !strings.HasPrefix(result.Stdout, "verdict: blocked (x-scheduled-posts, spec 9f2c41aa07be)") {
@@ -198,7 +199,7 @@ func TestVerifyCommandPrintsTheReportAndReturnsTheVerdictError(t *testing.T) {
 
 			result := runCommandForTest(t, newVerifyCommand(service), "", arguments...)
 
-			if result.ExitCode != apperrors.ExitCodeInvalidInput {
+			if result.ExitCode != sharederrors.ExitCodeInvalidInput {
 				t.Errorf("expected exit 2, got %d", result.ExitCode)
 			}
 			if result.Stdout != "" || len(service.receivedRequests) != 0 {
@@ -216,7 +217,7 @@ func TestVerifyCommandRejectsUnparsableFlagsAndArguments(t *testing.T) {
 
 		result := runCommandForTest(t, newVerifyCommand(service), "", "--k", "abc")
 
-		if result.ExitCode != apperrors.ExitCodeInvalidInput {
+		if result.ExitCode != sharederrors.ExitCodeInvalidInput {
 			t.Errorf("expected exit 2, got %d (%q)", result.ExitCode, result.Stderr)
 		}
 		if result.Stdout != "" || len(service.receivedRequests) != 0 {
@@ -229,7 +230,7 @@ func TestVerifyCommandRejectsUnparsableFlagsAndArguments(t *testing.T) {
 
 		result := runCommandForTest(t, newVerifyCommand(service), "", "extra")
 
-		if result.ExitCode == apperrors.ExitCodeSuccess {
+		if result.ExitCode == sharederrors.ExitCodeSuccess {
 			t.Errorf("expected a failure for a positional argument")
 		}
 		if result.Stdout != "" || len(service.receivedRequests) != 0 {

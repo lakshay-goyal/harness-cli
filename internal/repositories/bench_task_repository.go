@@ -10,7 +10,7 @@ import (
 	"sort"
 	"strings"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/bencherrors"
 	"harness_cli/internal/models"
 )
 
@@ -93,7 +93,7 @@ func (repository *benchTaskRepository) ListTaskIDs() ([]string, error) {
 func (repository *benchTaskRepository) FindTask(taskID string) (*models.BenchTask, error) {
 	// 1. Refuse an unsafe id before any file is opened.
 	if !benchTaskIDPattern.MatchString(taskID) {
-		return nil, apperrors.NewErrBenchTaskFileInvalid(repository.rootDirectory, fmt.Sprintf(benchReasonBadTaskID, taskID), nil)
+		return nil, bencherrors.NewErrBenchTaskFileInvalid(repository.rootDirectory, fmt.Sprintf(benchReasonBadTaskID, taskID), nil)
 	}
 	folderPath := path.Join(repository.rootDirectory, taskID)
 	taskPath := path.Join(folderPath, models.BenchTaskFileName)
@@ -107,7 +107,7 @@ func (repository *benchTaskRepository) FindTask(taskID string) (*models.BenchTas
 		return nil, err
 	}
 	if task.ID != taskID {
-		return nil, apperrors.NewErrBenchTaskFileInvalid(taskPath, fmt.Sprintf(benchReasonIDNotFolder, task.ID, taskID), nil)
+		return nil, bencherrors.NewErrBenchTaskFileInvalid(taskPath, fmt.Sprintf(benchReasonIDNotFolder, task.ID, taskID), nil)
 	}
 	// 4. Load the persona the task names.
 	personaFileName, err := chooseBenchFileName(taskPath, benchPersonaFileKey, task.PersonaFile, models.DefaultPersonaFileName)
@@ -136,7 +136,7 @@ func (repository *benchTaskRepository) FindTask(taskID string) (*models.BenchTas
 func (repository *benchTaskRepository) FindPersona(personaPath string) (*models.Persona, error) {
 	// 1. Refuse a path that could leave the root ("/abs", "a/../b", "", a trailing slash).
 	if !fs.ValidPath(personaPath) {
-		return nil, apperrors.NewErrBenchTaskFileInvalid(personaPath, benchReasonInvalidPath, nil)
+		return nil, bencherrors.NewErrBenchTaskFileInvalid(personaPath, benchReasonInvalidPath, nil)
 	}
 	// 2. Read and check the persona; a missing file comes back raw.
 	return repository.readPersonaFile(path.Join(repository.rootDirectory, personaPath))
@@ -146,11 +146,11 @@ func (repository *benchTaskRepository) FindPersona(personaPath string) (*models.
 func (repository *benchTaskRepository) checkTaskFolder(folderName string) error {
 	folderPath := path.Join(repository.rootDirectory, folderName)
 	if !benchTaskIDPattern.MatchString(folderName) {
-		return apperrors.NewErrBenchTaskFileInvalid(folderPath, fmt.Sprintf(benchReasonBadFolderName, folderName), nil)
+		return bencherrors.NewErrBenchTaskFileInvalid(folderPath, fmt.Sprintf(benchReasonBadFolderName, folderName), nil)
 	}
 	_, err := fs.Stat(repository.taskFiles, path.Join(folderPath, models.BenchTaskFileName))
 	if errors.Is(err, fs.ErrNotExist) {
-		return apperrors.NewErrBenchTaskFileInvalid(folderPath, benchReasonFolderWithoutTask, nil)
+		return bencherrors.NewErrBenchTaskFileInvalid(folderPath, benchReasonFolderWithoutTask, nil)
 	}
 	return err
 }
@@ -175,10 +175,10 @@ func (repository *benchTaskRepository) readBenchFile(filePath string, target any
 		return err
 	}
 	if len(fileBytes) > maxBenchFileBytes {
-		return apperrors.NewErrBenchTaskFileInvalid(filePath, benchReasonTooLarge, nil)
+		return bencherrors.NewErrBenchTaskFileInvalid(filePath, benchReasonTooLarge, nil)
 	}
 	if err := decodeYAMLStrict(fileBytes, target); err != nil {
-		return apperrors.NewErrBenchTaskFileInvalid(filePath, fmt.Sprintf(benchReasonNotValidYAML, err.Error()), err)
+		return bencherrors.NewErrBenchTaskFileInvalid(filePath, fmt.Sprintf(benchReasonNotValidYAML, err.Error()), err)
 	}
 	return nil
 }
@@ -196,7 +196,7 @@ func (repository *benchTaskRepository) readLimitedFile(filePath string) ([]byte,
 		return nil, err
 	}
 	if fileInfo.IsDir() {
-		return nil, apperrors.NewErrBenchTaskFileInvalid(filePath, benchReasonIsAFolder, nil)
+		return nil, bencherrors.NewErrBenchTaskFileInvalid(filePath, benchReasonIsAFolder, nil)
 	}
 	return io.ReadAll(io.LimitReader(file, maxBenchFileBytes+1))
 }
@@ -206,7 +206,7 @@ func checkBenchSchemaVersion(filePath string, schemaVersion int, expectedVersion
 	if schemaVersion == expectedVersion {
 		return nil
 	}
-	return apperrors.NewErrBenchTaskFileInvalid(filePath, fmt.Sprintf(benchReasonWrongVersion, schemaVersion, expectedVersion), nil)
+	return bencherrors.NewErrBenchTaskFileInvalid(filePath, fmt.Sprintf(benchReasonWrongVersion, schemaVersion, expectedVersion), nil)
 }
 
 // chooseBenchFileName returns the named file, or the default when the name is blank, and refuses a name
@@ -216,7 +216,7 @@ func chooseBenchFileName(taskPath string, fieldName string, fileName string, def
 		return defaultFileName, nil
 	}
 	if !benchTaskFileNamePattern.MatchString(fileName) || strings.Contains(fileName, "..") {
-		return "", apperrors.NewErrBenchTaskFileInvalid(taskPath, fmt.Sprintf(benchReasonBadFileName, fieldName), nil)
+		return "", bencherrors.NewErrBenchTaskFileInvalid(taskPath, fmt.Sprintf(benchReasonBadFileName, fieldName), nil)
 	}
 	return fileName, nil
 }
@@ -226,7 +226,7 @@ func chooseBenchFileName(taskPath string, fieldName string, fileName string, def
 // Any other error is returned unchanged.
 func referencedBenchFileError(taskPath string, fileName string, err error) error {
 	if errors.Is(err, fs.ErrNotExist) {
-		return apperrors.NewErrBenchTaskFileInvalid(taskPath, fmt.Sprintf(benchReasonMissingReference, fileName), nil)
+		return bencherrors.NewErrBenchTaskFileInvalid(taskPath, fmt.Sprintf(benchReasonMissingReference, fileName), nil)
 	}
 	return err
 }

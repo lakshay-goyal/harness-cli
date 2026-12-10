@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/assets"
 	"harness_cli/internal/models"
 	"harness_cli/internal/testutil"
@@ -58,18 +58,18 @@ func costTestNewService(t *testing.T) CostService {
 }
 
 // costTestRequireInvalidTable fails the test unless err is an ErrPricingTableInvalid (exit 1) with the reason inside.
-func costTestRequireInvalidTable(t *testing.T, service CostService, err error, expectedReason string) *apperrors.ErrPricingTableInvalid {
+func costTestRequireInvalidTable(t *testing.T, service CostService, err error, expectedReason string) *sharederrors.ErrPricingTableInvalid {
 	t.Helper()
 
 	if service != nil {
 		t.Errorf("expected a nil service, got %v", service)
 	}
-	var invalidTable *apperrors.ErrPricingTableInvalid
+	var invalidTable *sharederrors.ErrPricingTableInvalid
 	if !errors.As(err, &invalidTable) {
 		t.Fatalf("expected *apperrors.ErrPricingTableInvalid, got %T: %v", err, err)
 	}
-	if apperrors.ExitCodeFor(err) != 1 {
-		t.Errorf("expected exit code 1, got %d", apperrors.ExitCodeFor(err))
+	if sharederrors.ExitCodeFor(err) != 1 {
+		t.Errorf("expected exit code 1, got %d", sharederrors.ExitCodeFor(err))
 	}
 	if invalidTable.ErrorCode() != "pricing_table_invalid" {
 		t.Errorf("expected error code pricing_table_invalid, got %q", invalidTable.ErrorCode())
@@ -172,7 +172,7 @@ func TestNewCostServiceDecodesThePriceJSONStrictly(t *testing.T) {
 	t.Run("a broken JSON keeps its decode error as the cause", func(t *testing.T) {
 		_, err := NewCostService([]byte("{"), testutil.FixedClock())
 
-		var invalidTable *apperrors.ErrPricingTableInvalid
+		var invalidTable *sharederrors.ErrPricingTableInvalid
 		if !errors.As(err, &invalidTable) || invalidTable.Cause == nil || errors.Unwrap(invalidTable) == nil {
 			t.Fatalf("expected the decode error as the cause, got %v", err)
 		}
@@ -192,7 +192,7 @@ func TestNewCostServiceReportsTheFirstBrokenRule(t *testing.T) {
 	service, err := NewCostService(costTestMarshal(t, priceTable), testutil.FixedClock())
 
 	_ = costTestRequireInvalidTable(t, service, err, "source is empty")
-	var invalidTable *apperrors.ErrPricingTableInvalid
+	var invalidTable *sharederrors.ErrPricingTableInvalid
 	errors.As(err, &invalidTable)
 	if strings.Contains(invalidTable.Reason, "default_model") {
 		t.Errorf("expected only the first broken rule, got %q", invalidTable.Reason)

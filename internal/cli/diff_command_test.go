@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/dtos"
 	"harness_cli/internal/models"
 )
@@ -71,7 +71,7 @@ func TestDiffCommandPrintsTheSideBySideComparison(t *testing.T) {
 
 		result := runCommandForTest(t, newDiffCommand(designService), "", "a", "b")
 
-		if result.ExitCode != apperrors.ExitCodeSuccess {
+		if result.ExitCode != sharederrors.ExitCodeSuccess {
 			t.Fatalf("expected success, got exit %d and stderr %q", result.ExitCode, result.Stderr)
 		}
 		if result.Stdout != diffCommandExpectedText {
@@ -116,11 +116,11 @@ func TestDiffCommandPrintsTheSideBySideComparison(t *testing.T) {
 	})
 
 	t.Run("same letter", func(t *testing.T) {
-		designService := &designCommandFakeService{diffError: apperrors.NewErrInvalidInput("variants", "must be two different variants")}
+		designService := &designCommandFakeService{diffError: sharederrors.NewErrInvalidInput("variants", "must be two different variants")}
 
 		result := runCommandForTest(t, newDiffCommand(designService), "", "a", "a")
 
-		if result.ExitCode != apperrors.ExitCodeInvalidInput || result.Stdout != "" {
+		if result.ExitCode != sharederrors.ExitCodeInvalidInput || result.Stdout != "" {
 			t.Errorf("expected exit 2 and no stdout, got %d and %q", result.ExitCode, result.Stdout)
 		}
 	})

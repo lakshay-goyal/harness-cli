@@ -3,7 +3,7 @@ package shared
 import (
 	"strings"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 )
 
@@ -39,5 +39,5 @@ func CheckAblationName(name string) error {
 
 // NewErrUnknownAblation is the exit-2 error every unknown ablation name gets (S75 R02, D15).
 func NewErrUnknownAblation() error {
-	return apperrors.NewErrInvalidInput("ablation", "must be one of "+AblationNameList())
+	return sharederrors.NewErrInvalidInput("ablation", "must be one of "+AblationNameList())
 }

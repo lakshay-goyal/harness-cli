@@ -7,7 +7,8 @@ import (
 	"log/slog"
 	"strings"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/designerrors"
+	"harness_cli/internal/apperrors/researcherrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/repositories"
 	"harness_cli/internal/services/intake"
@@ -175,12 +176,12 @@ func (service *traceabilityService) loadGapList() (*models.GapList, bool, error)
 		return &models.GapList{Gaps: []models.Gap{}}, false, nil
 	}
 	service.logger.Error("loading research gaps failed", "file", repositories.ResearchGapsFile, "error", err)
-	var corruptError *apperrors.ErrResearchFileCorrupt
-	var unsupportedError *apperrors.ErrUnsupportedResearchVersion
+	var corruptError *researcherrors.ErrResearchFileCorrupt
+	var unsupportedError *researcherrors.ErrUnsupportedResearchVersion
 	if errors.As(err, &corruptError) || errors.As(err, &unsupportedError) {
 		return nil, false, err
 	}
-	return nil, false, apperrors.NewErrLoadingResearch(repositories.ResearchGapsFile, err)
+	return nil, false, researcherrors.NewErrLoadingResearch(repositories.ResearchGapsFile, err)
 }
 
 // buildTracedCriteria builds one traced criterion per intent success criterion, in intent order, with no evidence.
@@ -378,7 +379,7 @@ func orphanCoverNotes(intent *models.IntentContract, spec *models.WorkflowSpec) 
 func (service *traceabilityService) saveMatrix(matrix *models.TraceabilityMatrix, status models.CheckStatus, gapCheckCount int) error {
 	if err := service.traceabilityRepository.SaveMatrix(matrix); err != nil {
 		service.logger.Error("saving traceability matrix failed", "file", repositories.TraceabilityFile, "error", err)
-		return apperrors.NewErrSavingTraceability(err)
+		return designerrors.NewErrSavingTraceability(err)
 	}
 	service.logger.Info("traceability matrix saved",
 		"criteria", len(matrix.Criteria), "status", string(status), "gap_checks", gapCheckCount)

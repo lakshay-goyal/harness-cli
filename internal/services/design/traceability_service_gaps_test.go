@@ -7,7 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/researcherrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/repositories"
 	"harness_cli/internal/storage"
@@ -271,7 +272,7 @@ func TestScoreMatrixHandlesMissingAndUnreadableGapLists(t *testing.T) {
 			checkError: func(t *testing.T, err error) {
 				t.Helper()
 
-				var corruptError *apperrors.ErrResearchFileCorrupt
+				var corruptError *researcherrors.ErrResearchFileCorrupt
 				if !errors.As(err, &corruptError) {
 					t.Fatalf("expected ErrResearchFileCorrupt, got %v", err)
 				}
@@ -283,7 +284,7 @@ func TestScoreMatrixHandlesMissingAndUnreadableGapLists(t *testing.T) {
 			checkError: func(t *testing.T, err error) {
 				t.Helper()
 
-				var unsupportedError *apperrors.ErrUnsupportedResearchVersion
+				var unsupportedError *researcherrors.ErrUnsupportedResearchVersion
 				if !errors.As(err, &unsupportedError) || unsupportedError.FoundVersion != 2 {
 					t.Fatalf("expected ErrUnsupportedResearchVersion for 2, got %v", err)
 				}
@@ -295,7 +296,7 @@ func TestScoreMatrixHandlesMissingAndUnreadableGapLists(t *testing.T) {
 			checkError: func(t *testing.T, err error) {
 				t.Helper()
 
-				var loadingError *apperrors.ErrLoadingResearch
+				var loadingError *researcherrors.ErrLoadingResearch
 				if !errors.As(err, &loadingError) || loadingError.FileName != repositories.ResearchGapsFile {
 					t.Fatalf("expected ErrLoadingResearch naming research/gaps.json, got %v", err)
 				}
@@ -322,13 +323,13 @@ func TestScoreMatrixHandlesMissingAndUnreadableGapLists(t *testing.T) {
 
 			testCase.checkError(t, err)
 			if !testCase.unreadable {
-				var loadingError *apperrors.ErrLoadingResearch
+				var loadingError *researcherrors.ErrLoadingResearch
 				if errors.As(err, &loadingError) {
 					t.Errorf("expected the S06 error unchanged, not wrapped in ErrLoadingResearch: %v", err)
 				}
 			}
-			if apperrors.ExitCodeFor(err) != apperrors.ExitCodeInternalError {
-				t.Errorf("expected exit code 1, got %d", apperrors.ExitCodeFor(err))
+			if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeInternalError {
+				t.Errorf("expected exit code 1, got %d", sharederrors.ExitCodeFor(err))
 			}
 			if exists, _ := memoryStore.FileExists(repositories.TraceabilityFile); exists {
 				t.Error("expected traceability.json not to be written")

@@ -9,7 +9,7 @@ import (
 	"strings"
 
 	"harness_cli/internal/adapters"
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/adopterrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/repositories"
 	"harness_cli/internal/requests"
@@ -99,7 +99,7 @@ type adoptService struct {
 // NewAdoptService is the factory for AdoptService. A nil dependency returns ErrAdoptMisconfigured naming it.
 func NewAdoptService(dependencies AdoptDependencies) (AdoptService, error) {
 	if missing := findMissingAdoptDependency(dependencies); missing != "" {
-		return nil, apperrors.NewErrAdoptMisconfigured(missing)
+		return nil, adopterrors.NewErrAdoptMisconfigured(missing)
 	}
 	catalog, err := ParseN8nNodeTypeCatalog(dependencies.N8nNodeTypesJSON)
 	if err != nil {
@@ -232,11 +232,11 @@ func (service *adoptService) buildAdoptedWorkflow(ctx context.Context, request A
 
 // putPathIntoInvalidSource writes the real file path into an ErrAdoptSourceInvalid from the importer.
 func putPathIntoInvalidSource(err error, sourcePath string) error {
-	var invalidSource *apperrors.ErrAdoptSourceInvalid
+	var invalidSource *adopterrors.ErrAdoptSourceInvalid
 	if !errors.As(err, &invalidSource) {
 		return err
 	}
-	return apperrors.NewErrAdoptSourceInvalid(sourcePath, invalidSource.Reason)
+	return adopterrors.NewErrAdoptSourceInvalid(sourcePath, invalidSource.Reason)
 }
 
 // buildAdoptedIntent builds the unsigned intent of §4.5. Every guessed field is listed as assumed.
@@ -322,7 +322,7 @@ func (service *adoptService) failAdoptSave(failedPath string, saveError error, w
 			service.logger.Error("adopt cleanup failed", "path", writtenFile, "error", err)
 		}
 	}
-	return apperrors.NewErrSavingAdoption(failedPath, saveError)
+	return adopterrors.NewErrSavingAdoption(failedPath, saveError)
 }
 
 // buildAdoptOutcome collects what the command prints.

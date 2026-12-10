@@ -10,7 +10,14 @@ import (
 	"testing"
 
 	"harness_cli/internal/adapters"
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/builderrors"
+	"harness_cli/internal/apperrors/designerrors"
+	"harness_cli/internal/apperrors/intakeerrors"
+	"harness_cli/internal/apperrors/pipelineerrors"
+	"harness_cli/internal/apperrors/researcherrors"
+	"harness_cli/internal/apperrors/sharederrors"
+	"harness_cli/internal/apperrors/simulateerrors"
+	"harness_cli/internal/apperrors/verifyerrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/requests"
 	"harness_cli/internal/services/shared"
@@ -116,7 +123,7 @@ func TestRunPipelineWithBadRequestReturnsInvalidInput(t *testing.T) {
 
 			_, err := fixture.newService().RunPipeline(context.Background(), testCase.request, prompter, sink)
 
-			var invalidInputError *apperrors.ErrInvalidInput
+			var invalidInputError *sharederrors.ErrInvalidInput
 			if !errors.As(err, &invalidInputError) {
 				t.Fatalf("expected ErrInvalidInput, got %v", err)
 			}
@@ -188,11 +195,11 @@ func TestRunNewInitsProjectOnlyWhenNoneExists(t *testing.T) {
 
 		err := fixture.newService().RunNew(context.Background(), pipelineTestGoal, fixture.prompter, fixture.sink)
 
-		var alreadyStartedError *apperrors.ErrPipelineAlreadyStarted
+		var alreadyStartedError *pipelineerrors.ErrPipelineAlreadyStarted
 		if !errors.As(err, &alreadyStartedError) {
 			t.Fatalf("expected ErrPipelineAlreadyStarted, got %v", err)
 		}
-		pipelineAssertExitCode(t, err, apperrors.ExitCodeConflict)
+		pipelineAssertExitCode(t, err, sharederrors.ExitCodeConflict)
 		if alreadyStartedError.Phase != string(models.PhaseIntake) || alreadyStartedError.Status != string(models.PhaseStatusPassed) {
 			t.Errorf("expected phase intake passed, got %q %q", alreadyStartedError.Phase, alreadyStartedError.Status)
 		}
@@ -329,11 +336,11 @@ func TestRunNewWithSignAnsweredNoPausesAtIntake(t *testing.T) {
 
 			err := fixture.newService().RunNew(context.Background(), pipelineTestGoal, fixture.prompter, fixture.sink)
 
-			var pausedError *apperrors.ErrPipelinePaused
+			var pausedError *pipelineerrors.ErrPipelinePaused
 			if !errors.As(err, &pausedError) {
 				t.Fatalf("expected ErrPipelinePaused, got %v", err)
 			}
-			pipelineAssertExitCode(t, err, apperrors.ExitCodeGateNotPassed)
+			pipelineAssertExitCode(t, err, sharederrors.ExitCodeGateNotPassed)
 			if pausedError.Phase != string(models.PhaseIntake) || pausedError.Gate != string(models.GateIntentSigned) || pausedError.Hint != pipelineIntakeHint {
 				t.Errorf("expected intake / intent_signed / intake hint, got %+v", pausedError)
 			}
@@ -347,7 +354,7 @@ func TestRunNewWithSignAnsweredNoPausesAtIntake(t *testing.T) {
 			if !found {
 				t.Fatal("expected a paused pipeline_step event for intake")
 			}
-			if paused.ExitCode != apperrors.ExitCodeGateNotPassed || paused.ErrorCode != "pipeline_paused" || paused.Hint != pipelineIntakeHint {
+			if paused.ExitCode != sharederrors.ExitCodeGateNotPassed || paused.ErrorCode != "pipeline_paused" || paused.Hint != pipelineIntakeHint {
 				t.Errorf("expected exit 5, pipeline_paused and the intake hint, got %+v", paused)
 			}
 			if logText := fixture.logOutput.String(); strings.Contains(logText, "level=ERROR") || !strings.Contains(logText, "level=INFO") {
@@ -369,33 +376,33 @@ func TestRunNewPassesStepErrorsThroughUnchanged(t *testing.T) {
 		expectedExitCode int
 	}{
 		{name: "use policy refuses the goal (E15)", phase: models.PhaseIntake, failingCall: "RunIntake",
-			stepError: apperrors.NewErrRequestRefused("spam", []string{"P1"}, []string{"bulk unsolicited messages"}, nil), expectedExitCode: apperrors.ExitCodePolicyRefused},
+			stepError: sharederrors.NewErrRequestRefused("spam", []string{"P1"}, []string{"bulk unsolicited messages"}, nil), expectedExitCode: sharederrors.ExitCodePolicyRefused},
 		{name: "signing fails (EC14)", phase: models.PhaseIntake, finalStatus: models.PhaseStatusRunning,
-			stepError: apperrors.NewErrIntentNotSignable([]string{"trigger is missing"}), expectedExitCode: apperrors.ExitCodeGateNotPassed},
+			stepError: intakeerrors.NewErrIntentNotSignable([]string{"trigger is missing"}), expectedExitCode: sharederrors.ExitCodeGateNotPassed},
 		{name: "intent unreadable is not read as no intent", phase: models.PhaseIntake, failingCall: "GetIntent",
-			stepError: apperrors.NewErrIntentMalformed(".forge/intent.yaml", testutil.ErrDiskFull), expectedExitCode: apperrors.ExitCodeInvalidInput},
+			stepError: intakeerrors.NewErrIntentMalformed(".forge/intent.yaml", testutil.ErrDiskFull), expectedExitCode: sharederrors.ExitCodeInvalidInput},
 		{name: "research facets fail", phase: models.PhaseResearch, failingCall: "RunFacets",
-			stepError: apperrors.NewErrResearchFacetsFailed([]string{"platform"}, []string{"timeout"}), expectedExitCode: apperrors.ExitCodeBlocked},
+			stepError: researcherrors.NewErrResearchFacetsFailed([]string{"platform"}, []string{"timeout"}), expectedExitCode: sharederrors.ExitCodeBlocked},
 		{name: "claims cannot be read (EC42)", phase: models.PhaseResearch, failingCall: "FindClaims",
-			stepError: apperrors.NewErrLoadingResearch("claims.jsonl", testutil.ErrDiskFull), expectedExitCode: apperrors.ExitCodeInternalError},
+			stepError: researcherrors.NewErrLoadingResearch("claims.jsonl", testutil.ErrDiskFull), expectedExitCode: sharederrors.ExitCodeInternalError},
 		{name: "quote check aborted (EC42)", phase: models.PhaseResearch, failingCall: "VerifyClaims",
-			stepError: apperrors.NewErrQuoteVerificationAborted("judge down", testutil.ErrDiskFull), expectedExitCode: apperrors.ExitCodeDependencyUnavailable},
+			stepError: researcherrors.NewErrQuoteVerificationAborted("judge down", testutil.ErrDiskFull), expectedExitCode: sharederrors.ExitCodeDependencyUnavailable},
 		{name: "gap analysis fails", phase: models.PhaseResearch, failingCall: "LoadOrAnalyzeGaps",
-			stepError: apperrors.NewErrGapOutputInvalid("gaps[0].id", "is missing", nil), expectedExitCode: apperrors.ExitCodeInternalError},
+			stepError: researcherrors.NewErrGapOutputInvalid("gaps[0].id", "is missing", nil), expectedExitCode: sharederrors.ExitCodeInternalError},
 		{name: "must gap rejected (E16)", phase: models.PhaseResearch, finalStatus: models.PhaseStatusBlocked,
-			stepError: apperrors.NewErrMustGapRejected([]string{"G1"}), expectedExitCode: apperrors.ExitCodeBlocked},
+			stepError: researcherrors.NewErrMustGapRejected([]string{"G1"}), expectedExitCode: sharederrors.ExitCodeBlocked},
 		{name: "step error although the phase passed (EC39)", phase: models.PhaseDesign, finalStatus: models.PhaseStatusPassed,
-			stepError: apperrors.NewErrNoPickableVariant([]string{"a", "b"}), expectedExitCode: apperrors.ExitCodeCheckFailed},
+			stepError: designerrors.NewErrNoPickableVariant([]string{"a", "b"}), expectedExitCode: sharederrors.ExitCodeCheckFailed},
 		{name: "L1 failure in build (E18)", phase: models.PhaseBuild, finalStatus: models.PhaseStatusBlocked,
-			stepError: apperrors.NewErrBuildNodeFailed("draft_post", "A1", "expected one post"), expectedExitCode: apperrors.ExitCodeCheckFailed},
+			stepError: builderrors.NewErrBuildNodeFailed("draft_post", "A1", "expected one post"), expectedExitCode: sharederrors.ExitCodeCheckFailed},
 		{name: "Ctrl-C inside a step (E23)", phase: models.PhaseBuild, finalStatus: models.PhaseStatusRunning,
-			stepError: apperrors.NewErrBuildCancelled(context.Canceled), expectedExitCode: apperrors.ExitCodeCancelled},
+			stepError: builderrors.NewErrBuildCancelled(context.Canceled), expectedExitCode: sharederrors.ExitCodeCancelled},
 		{name: "fix budget spent (E19)", phase: models.PhaseVerify, finalStatus: models.PhaseStatusBlocked,
-			stepError: apperrors.NewErrFixBudgetExhausted(".forge/reports/blocked.json", "budget", "draft_post", "L1", "A1", 3), expectedExitCode: apperrors.ExitCodeBlocked},
+			stepError: verifyerrors.NewErrFixBudgetExhausted(".forge/reports/blocked.json", "budget", "draft_post", "L1", "A1", 3), expectedExitCode: sharederrors.ExitCodeBlocked},
 		{name: "fix builder unavailable", phase: models.PhaseVerify, finalStatus: models.PhaseStatusRunning,
-			stepError: apperrors.NewErrFixBuilderUnavailable("draft_post", testutil.ErrDiskFull), expectedExitCode: apperrors.ExitCodeDependencyUnavailable},
+			stepError: verifyerrors.NewErrFixBuilderUnavailable("draft_post", testutil.ErrDiskFull), expectedExitCode: sharederrors.ExitCodeDependencyUnavailable},
 		{name: "simulation rejected (E21)", phase: models.PhaseSimulate, finalStatus: models.PhaseStatusBlocked,
-			stepError: apperrors.NewErrSimulationRejected(pipelineTestSimulationRunID, 3, 7), expectedExitCode: apperrors.ExitCodeBlocked},
+			stepError: verifyerrors.NewErrSimulationRejected(pipelineTestSimulationRunID, 3, 7), expectedExitCode: sharederrors.ExitCodeBlocked},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -417,7 +424,7 @@ func TestRunNewPassesStepErrorsThroughUnchanged(t *testing.T) {
 			if !found {
 				t.Fatalf("expected a stopped event for %s, got %+v", testCase.phase, steps)
 			}
-			var errorCoder apperrors.ErrorCoder
+			var errorCoder sharederrors.ErrorCoder
 			errors.As(testCase.stepError, &errorCoder)
 			if stopped.ExitCode != testCase.expectedExitCode || stopped.ErrorCode != errorCoder.ErrorCode() {
 				t.Errorf("expected exit %d and code %q on the stopped event, got %+v", testCase.expectedExitCode, errorCoder.ErrorCode(), stopped)
@@ -452,11 +459,11 @@ func TestRunNewChecksThePhaseAfterEveryStep(t *testing.T) {
 
 		err := fixture.newService().RunNew(context.Background(), pipelineTestGoal, fixture.prompter, fixture.sink)
 
-		var pausedError *apperrors.ErrPipelinePaused
+		var pausedError *pipelineerrors.ErrPipelinePaused
 		if !errors.As(err, &pausedError) {
 			t.Fatalf("expected ErrPipelinePaused, got %v", err)
 		}
-		pipelineAssertExitCode(t, err, apperrors.ExitCodeGateNotPassed)
+		pipelineAssertExitCode(t, err, sharederrors.ExitCodeGateNotPassed)
 		if pausedError.Phase != string(models.PhaseDesign) || pausedError.Gate != string(models.GateVariantPicked) || pausedError.Hint != PipelineResumeHint(models.PhaseDesign) {
 			t.Errorf("expected design / variant_picked / design hint, got %+v", pausedError)
 		}
@@ -471,7 +478,7 @@ func TestRunNewChecksThePhaseAfterEveryStep(t *testing.T) {
 
 		err := fixture.newService().RunNew(context.Background(), pipelineTestGoal, fixture.prompter, fixture.sink)
 
-		var pausedError *apperrors.ErrPipelinePaused
+		var pausedError *pipelineerrors.ErrPipelinePaused
 		if !errors.As(err, &pausedError) {
 			t.Fatalf("expected ErrPipelinePaused, got %v", err)
 		}
@@ -489,11 +496,11 @@ func TestRunNewChecksThePhaseAfterEveryStep(t *testing.T) {
 
 		err := fixture.newService().RunNew(context.Background(), pipelineTestGoal, fixture.prompter, fixture.sink)
 
-		var blockedError *apperrors.ErrPipelinePhaseBlocked
+		var blockedError *pipelineerrors.ErrPipelinePhaseBlocked
 		if !errors.As(err, &blockedError) {
 			t.Fatalf("expected ErrPipelinePhaseBlocked, got %v", err)
 		}
-		pipelineAssertExitCode(t, err, apperrors.ExitCodeBlocked)
+		pipelineAssertExitCode(t, err, sharederrors.ExitCodeBlocked)
 		if blockedError.Phase != string(models.PhaseBuild) || blockedError.Status != string(models.PhaseStatusBlocked) || blockedError.Reason != "node draft_post failed L1" {
 			t.Errorf("expected build blocked with the reason, got %+v", blockedError)
 		}
@@ -515,11 +522,11 @@ func TestRunNewCancelledBetweenStepsReturnsCancelled(t *testing.T) {
 
 	err := fixture.newService().RunNew(ctx, pipelineTestGoal, fixture.prompter, fixture.sink)
 
-	var cancelledError *apperrors.ErrPipelineCancelled
+	var cancelledError *pipelineerrors.ErrPipelineCancelled
 	if !errors.As(err, &cancelledError) {
 		t.Fatalf("expected ErrPipelineCancelled, got %v", err)
 	}
-	pipelineAssertExitCode(t, err, apperrors.ExitCodeCancelled)
+	pipelineAssertExitCode(t, err, sharederrors.ExitCodeCancelled)
 	if cancelledError.Phase != string(models.PhaseVerify) {
 		t.Errorf("expected the cancel before verify, got %q", cancelledError.Phase)
 	}
@@ -534,7 +541,7 @@ func TestRunNewCancelledBetweenStepsReturnsCancelled(t *testing.T) {
 		t.Error("expected no started event for verify")
 	}
 	lastStep := steps[len(steps)-1]
-	if lastStep.Status != string(models.PipelineStepStatusStopped) || lastStep.ExitCode != apperrors.ExitCodeCancelled || lastStep.ErrorCode != "pipeline_cancelled" {
+	if lastStep.Status != string(models.PipelineStepStatusStopped) || lastStep.ExitCode != sharederrors.ExitCodeCancelled || lastStep.ErrorCode != "pipeline_cancelled" {
 		t.Errorf("expected a last stopped event with exit 10, got %+v", lastStep)
 	}
 }
@@ -585,11 +592,11 @@ func TestResumeStartsAtTheFirstPhaseNotPassed(t *testing.T) {
 
 		err := fixture.newService().Resume(context.Background(), fixture.prompter, fixture.sink)
 
-		var notFoundError *apperrors.ErrProjectNotFound
+		var notFoundError *sharederrors.ErrProjectNotFound
 		if !errors.As(err, &notFoundError) {
 			t.Fatalf("expected ErrProjectNotFound, got %v", err)
 		}
-		pipelineAssertExitCode(t, err, apperrors.ExitCodeNotFound)
+		pipelineAssertExitCode(t, err, sharederrors.ExitCodeNotFound)
 		if len(fixture.calls) != 0 || fixture.projectExists() {
 			t.Errorf("expected no call and no project, got %v", fixture.calls)
 		}
@@ -694,7 +701,7 @@ func TestRunResearchResetsFacetsAndRefreshesGaps(t *testing.T) {
 
 		err := fixture.newService().RunResearch(context.Background(), fixture.prompter, fixture.sink)
 
-		pipelineAssertExitCode(t, err, apperrors.ExitCodeGateNotPassed)
+		pipelineAssertExitCode(t, err, sharederrors.ExitCodeGateNotPassed)
 		if pipelineCallsContain(fixture.calls, "ResetFacets") {
 			t.Errorf("expected no reset, got %v", fixture.calls)
 		}
@@ -704,7 +711,7 @@ func TestRunResearchResetsFacetsAndRefreshesGaps(t *testing.T) {
 		fixture := newPipelineTestFixture(t)
 		fixture.saveStatuses(pipelinePassedUpTo(models.PhaseDesign))
 		fixture.intentService.intent = pipelineSignedIntent()
-		resetError := apperrors.NewErrSavingFacetProgress("facet_progress.json", testutil.ErrDiskFull)
+		resetError := researcherrors.NewErrSavingFacetProgress("facet_progress.json", testutil.ErrDiskFull)
 		fixture.failingCalls["ResetFacets"] = resetError
 
 		err := fixture.newService().RunResearch(context.Background(), fixture.prompter, fixture.sink)
@@ -712,7 +719,7 @@ func TestRunResearchResetsFacetsAndRefreshesGaps(t *testing.T) {
 		if !errors.Is(err, resetError) {
 			t.Fatalf("expected the reset error unchanged, got %v", err)
 		}
-		pipelineAssertExitCode(t, err, apperrors.ExitCodeInternalError)
+		pipelineAssertExitCode(t, err, sharederrors.ExitCodeInternalError)
 		if _, found := pipelineFindStep(pipelineStepEvents(t, fixture.sink.Events), models.PhaseResearch, models.PipelineStepStatusStopped); !found {
 			t.Errorf("expected a stopped event for research, got %+v", fixture.sink.Events)
 		}
@@ -829,7 +836,7 @@ func TestRunNewEmitsPhaseChangedWhenAStepMovesItsPhase(t *testing.T) {
 
 	t.Run("build blocked with an error (E34)", func(t *testing.T) {
 		fixture := newPipelineTestFixture(t)
-		buildError := apperrors.NewErrBuildNodeFailed("draft_post", "A1", "expected one post")
+		buildError := builderrors.NewErrBuildNodeFailed("draft_post", "A1", "expected one post")
 		fixture.outcomes[models.PhaseBuild] = pipelineStepOutcome{err: buildError, finalStatus: models.PhaseStatusBlocked}
 
 		err := fixture.newService().RunNew(context.Background(), pipelineTestGoal, fixture.prompter, fixture.sink)
@@ -846,7 +853,7 @@ func TestRunNewEmitsPhaseChangedWhenAStepMovesItsPhase(t *testing.T) {
 
 	t.Run("no phase_changed when the status did not change", func(t *testing.T) {
 		fixture := newPipelineTestFixture(t)
-		simulationError := apperrors.NewErrSimulationNotBuilt(".forge/build/workflow.ts")
+		simulationError := simulateerrors.NewErrSimulationNotBuilt(".forge/build/workflow.ts")
 		fixture.failingCalls["SimulatePhase"] = simulationError
 
 		err := fixture.newService().RunNew(context.Background(), pipelineTestGoal, fixture.prompter, fixture.sink)
@@ -963,11 +970,11 @@ func TestRunNewWithFailingRandomSourceReturnsPrepareError(t *testing.T) {
 
 	err := service.RunNew(context.Background(), pipelineTestGoal, fixture.prompter, fixture.sink)
 
-	var prepareError *apperrors.ErrPreparingPipeline
+	var prepareError *pipelineerrors.ErrPreparingPipeline
 	if !errors.As(err, &prepareError) {
 		t.Fatalf("expected ErrPreparingPipeline, got %v", err)
 	}
-	pipelineAssertExitCode(t, err, apperrors.ExitCodeInternalError)
+	pipelineAssertExitCode(t, err, sharederrors.ExitCodeInternalError)
 	if fixture.projectExists() || len(fixture.calls) != 0 || len(fixture.sink.Events) != 0 {
 		t.Errorf("expected nothing written, no call and no event, got project=%t calls=%v", fixture.projectExists(), fixture.calls)
 	}
@@ -986,11 +993,11 @@ func TestRunNewTreatsAnUnknownPhaseStatusAfterAStepAsBlocked(t *testing.T) {
 
 	err := fixture.newService().RunNew(context.Background(), pipelineTestGoal, fixture.prompter, fixture.sink)
 
-	var blockedError *apperrors.ErrPipelinePhaseBlocked
+	var blockedError *pipelineerrors.ErrPipelinePhaseBlocked
 	if !errors.As(err, &blockedError) {
 		t.Fatalf("expected ErrPipelinePhaseBlocked, got %v", err)
 	}
-	pipelineAssertExitCode(t, err, apperrors.ExitCodeBlocked)
+	pipelineAssertExitCode(t, err, sharederrors.ExitCodeBlocked)
 	if blockedError.Phase != string(models.PhaseBuild) || blockedError.Status != "done" {
 		t.Errorf("expected build with status done, got %+v", blockedError)
 	}
@@ -1015,30 +1022,30 @@ func TestRunPipelinePassesProjectAndStateErrorsThroughUnchanged(t *testing.T) {
 		act           func(fixture *pipelineTestFixture) error
 		forbidden     string
 	}{
-		{name: "state unreadable at the start of new (EC06)", expectedError: apperrors.NewErrProjectStateCorrupt("phases is missing"),
+		{name: "state unreadable at the start of new (EC06)", expectedError: sharederrors.NewErrProjectStateCorrupt("phases is missing"),
 			arrange: func(fixture *pipelineTestFixture, expectedError error) {
 				fixture.phaseService.stateError = expectedError
 			},
 			act: runNew, forbidden: "InitProject"},
-		{name: "project cannot be saved (EC37)", expectedError: apperrors.NewErrSavingProject(testutil.ErrDiskFull),
+		{name: "project cannot be saved (EC37)", expectedError: sharederrors.NewErrSavingProject(testutil.ErrDiskFull),
 			arrange: func(fixture *pipelineTestFixture, expectedError error) {
 				fixture.projectService.initError = expectedError
 			},
 			act: runNew, forbidden: "GetIntent"},
-		{name: "state unreadable at the start of resume", expectedError: apperrors.NewErrProjectStateCorrupt("phases is missing"),
+		{name: "state unreadable at the start of resume", expectedError: sharederrors.NewErrProjectStateCorrupt("phases is missing"),
 			arrange: func(fixture *pipelineTestFixture, expectedError error) {
 				fixture.initProject()
 				fixture.phaseService.stateError = expectedError
 			},
 			act: resume, forbidden: "GetIntent"},
-		{name: "state unreadable after a step (EC04)", expectedError: apperrors.NewErrLoadingProject(testutil.ErrDiskFull),
+		{name: "state unreadable after a step (EC04)", expectedError: sharederrors.NewErrLoadingProject(testutil.ErrDiskFull),
 			arrange: func(fixture *pipelineTestFixture, expectedError error) {
 				fixture.saveStatuses(pipelinePassedUpTo(models.PhaseDesign))
 				fixture.intentService.intent = pipelineSignedIntent()
 				fixture.outcomes[models.PhaseBuild] = pipelineStepOutcome{afterStep: func() { fixture.phaseService.stateError = expectedError }}
 			},
 			act: resume, forbidden: "VerifyUntilGreen"},
-		{name: "state unreadable at the start of a step", expectedError: apperrors.NewErrLoadingProject(testutil.ErrDiskFull),
+		{name: "state unreadable at the start of a step", expectedError: sharederrors.NewErrLoadingProject(testutil.ErrDiskFull),
 			arrange: func(fixture *pipelineTestFixture, expectedError error) {
 				fixture.saveStatuses(pipelinePassedUpTo(models.PhaseIntake))
 				fixture.intentService.intent = pipelineSignedIntent()
@@ -1046,7 +1053,7 @@ func TestRunPipelinePassesProjectAndStateErrorsThroughUnchanged(t *testing.T) {
 				fixture.phaseService.stateErrorOnRead = 2 // read 1 plans the run, read 2 starts the research step
 			},
 			act: resume, forbidden: "StartPhase(research)"},
-		{name: "state unreadable before the gap decision", expectedError: apperrors.NewErrLoadingProject(testutil.ErrDiskFull),
+		{name: "state unreadable before the gap decision", expectedError: sharederrors.NewErrLoadingProject(testutil.ErrDiskFull),
 			arrange: func(fixture *pipelineTestFixture, expectedError error) {
 				fixture.saveStatuses(pipelinePassedUpTo(models.PhaseIntake))
 				fixture.intentService.intent = pipelineSignedIntent()
@@ -1096,11 +1103,11 @@ func TestRunNewOnAStartedProjectReturnsAlreadyStartedForAnyNonPendingPhase(t *te
 
 			err := fixture.newService().RunNew(context.Background(), pipelineTestGoal, fixture.prompter, fixture.sink)
 
-			var alreadyStartedError *apperrors.ErrPipelineAlreadyStarted
+			var alreadyStartedError *pipelineerrors.ErrPipelineAlreadyStarted
 			if !errors.As(err, &alreadyStartedError) {
 				t.Fatalf("expected ErrPipelineAlreadyStarted, got %v", err)
 			}
-			pipelineAssertExitCode(t, err, apperrors.ExitCodeConflict)
+			pipelineAssertExitCode(t, err, sharederrors.ExitCodeConflict)
 			if alreadyStartedError.Phase != string(testCase.expectedPhase) || alreadyStartedError.Status != string(testCase.expectedStatus) {
 				t.Errorf("expected %s %s, got %q %q", testCase.expectedPhase, testCase.expectedStatus, alreadyStartedError.Phase, alreadyStartedError.Status)
 			}
@@ -1137,11 +1144,11 @@ func TestResumeAtResearchWithoutIntentReturnsIntentNotFound(t *testing.T) {
 
 	err := fixture.newService().Resume(context.Background(), fixture.prompter, fixture.sink)
 
-	var intentNotFoundError *apperrors.ErrIntentNotFound
+	var intentNotFoundError *intakeerrors.ErrIntentNotFound
 	if !errors.As(err, &intentNotFoundError) {
 		t.Fatalf("expected ErrIntentNotFound, got %v", err)
 	}
-	pipelineAssertExitCode(t, err, apperrors.ExitCodeNotFound)
+	pipelineAssertExitCode(t, err, sharederrors.ExitCodeNotFound)
 	if pipelineCallsContain(fixture.calls, "RunFacets") {
 		t.Errorf("expected no facets, got %v", fixture.calls)
 	}
@@ -1176,7 +1183,7 @@ func TestRunNewSignQuestionAcceptsOnlyExactlyYes(t *testing.T) {
 			if testCase.expectSigned && err != nil {
 				t.Errorf("expected no error, got %v", err)
 			}
-			var pausedError *apperrors.ErrPipelinePaused
+			var pausedError *pipelineerrors.ErrPipelinePaused
 			if !testCase.expectSigned && !errors.As(err, &pausedError) {
 				t.Errorf("expected ErrPipelinePaused, got %v", err)
 			}
@@ -1187,7 +1194,7 @@ func TestRunNewSignQuestionAcceptsOnlyExactlyYes(t *testing.T) {
 // T36 (S69 R09; edge cases EC16, EC45): a prompter error at the sign question passes through and is never read as "no".
 func TestRunNewSignQuestionErrorPassesThrough(t *testing.T) {
 	fixture := newPipelineTestFixture(t)
-	promptError := apperrors.NewErrPromptInputClosed(PipelineSignQuestionID)
+	promptError := sharederrors.NewErrPromptInputClosed(PipelineSignQuestionID)
 	fixture.prompter.signError = promptError
 
 	err := fixture.newService().RunNew(context.Background(), pipelineTestGoal, fixture.prompter, fixture.sink)
@@ -1195,11 +1202,11 @@ func TestRunNewSignQuestionErrorPassesThrough(t *testing.T) {
 	if !errors.Is(err, promptError) {
 		t.Fatalf("expected the prompter error unchanged, got %v", err)
 	}
-	var pausedError *apperrors.ErrPipelinePaused
+	var pausedError *pipelineerrors.ErrPipelinePaused
 	if errors.As(err, &pausedError) {
 		t.Error("expected the prompter error, not a pause")
 	}
-	pipelineAssertExitCode(t, err, apperrors.ExitCodeCancelled)
+	pipelineAssertExitCode(t, err, sharederrors.ExitCodeCancelled)
 	if pipelineCallsContain(fixture.calls, "SignIntent") {
 		t.Errorf("expected no signing, got %v", fixture.calls)
 	}
@@ -1253,11 +1260,11 @@ func TestRunNewWithCancelledContextCreatesNoProject(t *testing.T) {
 
 	err := fixture.newService().RunNew(ctx, pipelineTestGoal, fixture.prompter, fixture.sink)
 
-	var cancelledError *apperrors.ErrPipelineCancelled
+	var cancelledError *pipelineerrors.ErrPipelineCancelled
 	if !errors.As(err, &cancelledError) {
 		t.Fatalf("expected ErrPipelineCancelled, got %v", err)
 	}
-	pipelineAssertExitCode(t, err, apperrors.ExitCodeCancelled)
+	pipelineAssertExitCode(t, err, sharederrors.ExitCodeCancelled)
 	if cancelledError.Phase != string(models.PhaseIntake) {
 		t.Errorf("expected the cancel before intake, got %q", cancelledError.Phase)
 	}
@@ -1334,7 +1341,7 @@ func TestRunNewStoppedEventCarriesThePhaseCostSoFar(t *testing.T) {
 	fixture := newPipelineTestFixture(t)
 	fixture.saveStatuses(pipelinePassedUpTo(models.PhaseDesign))
 	fixture.intentService.intent = pipelineSignedIntent()
-	buildError := apperrors.NewErrBuildNodeFailed("draft_post", "A1", "expected one post")
+	buildError := builderrors.NewErrBuildNodeFailed("draft_post", "A1", "expected one post")
 	fixture.outcomes[models.PhaseBuild] = pipelineStepOutcome{err: buildError, finalStatus: models.PhaseStatusBlocked, costUSD: 0.25}
 
 	err := fixture.newService().Resume(context.Background(), fixture.prompter, fixture.sink)

@@ -12,7 +12,8 @@ import (
 	"testing"
 	"testing/fstest"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/builderrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/assets"
 	"harness_cli/internal/models"
 	"harness_cli/internal/repositories"
@@ -192,12 +193,12 @@ func testGenerationContains(values []string, wanted string) bool {
 func testGenerationExpectInvalidInput(t *testing.T, err error, field string) {
 	t.Helper()
 
-	var invalidInput *apperrors.ErrInvalidInput
+	var invalidInput *sharederrors.ErrInvalidInput
 	if !errors.As(err, &invalidInput) {
 		t.Fatalf("expected ErrInvalidInput, got %v", err)
 	}
-	if invalidInput.Field != field || apperrors.ExitCodeFor(err) != apperrors.ExitCodeInvalidInput {
-		t.Errorf("expected field %q and exit 2, got %q and %d", field, invalidInput.Field, apperrors.ExitCodeFor(err))
+	if invalidInput.Field != field || sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeInvalidInput {
+		t.Errorf("expected field %q and exit 2, got %q and %d", field, invalidInput.Field, sharederrors.ExitCodeFor(err))
 	}
 }
 
@@ -393,8 +394,8 @@ func TestGenerateNodeTestsUsesTheCompiledZoneForATriggerWithoutTz(t *testing.T) 
 
 		paths, err := newTestGenerationServiceForTest(t).GenerateNodeTests(testGenerationAllKindsWithoutTriggerZone(), outputStore)
 
-		var writingError *apperrors.ErrWritingCompiledProject
-		if !errors.As(err, &writingError) || writingError.Path != compiledWorkflowPath || apperrors.ExitCodeFor(err) != apperrors.ExitCodeInternalError {
+		var writingError *builderrors.ErrWritingCompiledProject
+		if !errors.As(err, &writingError) || writingError.Path != compiledWorkflowPath || sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeInternalError {
 			t.Fatalf("expected ErrWritingCompiledProject naming %s with exit 1, got %v", compiledWorkflowPath, err)
 		}
 		if paths != nil {
@@ -488,15 +489,15 @@ func testGenerationTestTemplatesWithout(folder string) fstest.MapFS {
 func testGenerationExpectRenderingError(t *testing.T, err error, templatePath string) {
 	t.Helper()
 
-	var renderingError *apperrors.ErrRenderingTemplate
+	var renderingError *builderrors.ErrRenderingTemplate
 	if !errors.As(err, &renderingError) {
 		t.Fatalf("expected ErrRenderingTemplate, got %v", err)
 	}
 	if templatePath != "" && !strings.Contains(renderingError.TemplatePath+" "+err.Error(), templatePath) {
 		t.Errorf("expected the error to name %s, got %v", templatePath, err)
 	}
-	if apperrors.ExitCodeFor(err) != apperrors.ExitCodeInternalError {
-		t.Errorf("expected exit 1, got %d", apperrors.ExitCodeFor(err))
+	if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeInternalError {
+		t.Errorf("expected exit 1, got %d", sharederrors.ExitCodeFor(err))
 	}
 }
 
@@ -578,15 +579,15 @@ func TestGenerateNodeTestsFailsOnTemplateErrorsAndWritesNothing(t *testing.T) {
 func testGenerationExpectWritingError(t *testing.T, err error, path string) {
 	t.Helper()
 
-	var writingError *apperrors.ErrWritingCompiledProject
+	var writingError *builderrors.ErrWritingCompiledProject
 	if !errors.As(err, &writingError) {
 		t.Fatalf("expected ErrWritingCompiledProject, got %v", err)
 	}
 	if writingError.Path != path || !strings.Contains(err.Error(), path) {
 		t.Errorf("expected the path %q named, got %q (%v)", path, writingError.Path, err)
 	}
-	if !errors.Is(err, testutil.ErrDiskFull) || apperrors.ExitCodeFor(err) != apperrors.ExitCodeInternalError {
-		t.Errorf("expected the disk error kept and exit 1, got %v (exit %d)", err, apperrors.ExitCodeFor(err))
+	if !errors.Is(err, testutil.ErrDiskFull) || sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeInternalError {
+		t.Errorf("expected the disk error kept and exit 1, got %v (exit %d)", err, sharederrors.ExitCodeFor(err))
 	}
 }
 

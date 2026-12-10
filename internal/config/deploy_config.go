@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
 )
 
 // Resolved deployer names; wiring (S53) compares DeployConfig.Deployer with these, never with string literals.
@@ -92,7 +92,7 @@ func LoadDeployConfig() (DeployConfig, error) {
 		UserID:                os.Getuid(),
 	}
 	if deployConfig.Deployer == DeployerLaunchd && deployConfig.LaunchAgentsDirectory == "" {
-		return DeployConfig{}, apperrors.NewErrInvalidInput(LaunchAgentsDirectoryEnvName, launchAgentsNeedsHomeReason)
+		return DeployConfig{}, sharederrors.NewErrInvalidInput(LaunchAgentsDirectoryEnvName, launchAgentsNeedsHomeReason)
 	}
 	return deployConfig, nil
 }
@@ -115,7 +115,7 @@ func readDeployRunTimeout() (time.Duration, error) {
 		return 0, err
 	}
 	if runTimeout < minimumDeployRunTimeout || runTimeout > maximumDeployRunTimeout {
-		return 0, apperrors.NewErrInvalidInput(DeployRunTimeoutEnvName, deployRunTimeoutRangeReason)
+		return 0, sharederrors.NewErrInvalidInput(DeployRunTimeoutEnvName, deployRunTimeoutRangeReason)
 	}
 	return runTimeout, nil
 }
@@ -134,11 +134,11 @@ func defaultLaunchAgentsDirectory() string {
 func findForgeExecutable() (string, error) {
 	executablePath, err := os.Executable()
 	if err != nil {
-		return "", apperrors.NewErrInvalidInput("forge_executable", forgeExecutableNotFoundReason)
+		return "", sharederrors.NewErrInvalidInput("forge_executable", forgeExecutableNotFoundReason)
 	}
 	resolvedPath, err := filepath.EvalSymlinks(executablePath)
 	if err != nil {
-		return "", apperrors.NewErrInvalidInput("forge_executable", forgeExecutableNotFoundReason)
+		return "", sharederrors.NewErrInvalidInput("forge_executable", forgeExecutableNotFoundReason)
 	}
 	return filepath.Abs(resolvedPath)
 }

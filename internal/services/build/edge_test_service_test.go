@@ -8,7 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/designerrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/assets"
 	"harness_cli/internal/logger"
 	"harness_cli/internal/models"
@@ -240,7 +241,7 @@ func TestRunEdgeTestsReturnsSpecErrorsAndUnknownForNoEdges(t *testing.T) {
 
 	layer, err := missingSpecService.RunEdgeTests(context.Background())
 
-	var notFoundError *apperrors.ErrSpecNotFound
+	var notFoundError *designerrors.ErrSpecNotFound
 	if !errors.As(err, &notFoundError) {
 		t.Fatalf("expected ErrSpecNotFound, got %v", err)
 	}
@@ -284,7 +285,7 @@ func TestRunEdgeTestsReturnsACorruptSpecErrorUnchanged(t *testing.T) {
 
 	layer, err := service.RunEdgeTests(context.Background())
 
-	if err == nil || err.Error() != expectedError.Error() || apperrors.ExitCodeFor(err) != apperrors.ExitCodeFor(expectedError) {
+	if err == nil || err.Error() != expectedError.Error() || sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeFor(expectedError) {
 		t.Errorf("expected %v, got %v", expectedError, err)
 	}
 	if layer.Status != "" {

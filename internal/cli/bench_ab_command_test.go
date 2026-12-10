@@ -7,7 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/bencherrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/dtos"
 	"harness_cli/internal/models"
 	"harness_cli/internal/requests"
@@ -94,7 +95,7 @@ func TestBenchABCommandPrintsSummaryAndExitsZeroOnShip(t *testing.T) {
 
 		result := runCommandForTest(t, newBenchABCommand(fakeService), "", "--baseline", "/opt/forge-0.9.0/forge", "--candidate", "/work/bin/forge")
 
-		if result.ExitCode != apperrors.ExitCodeSuccess || result.Stderr != "" {
+		if result.ExitCode != sharederrors.ExitCodeSuccess || result.Stderr != "" {
 			t.Fatalf("expected exit 0 and no error output, got %d and %q", result.ExitCode, result.Stderr)
 		}
 		if result.Stdout != benchABCommandExpectedShipSummary {
@@ -115,7 +116,7 @@ func TestBenchABCommandPrintsSummaryAndExitsZeroOnShip(t *testing.T) {
 			"--baseline", "forge", "--candidate", "./bin/forge", "--tasks", "my tasks", "--filter", "email,job_search",
 			"--out", "bench out", "--task-timeout", "10m", "--workers", "3")
 
-		if result.ExitCode != apperrors.ExitCodeSuccess {
+		if result.ExitCode != sharederrors.ExitCodeSuccess {
 			t.Fatalf("expected exit 0, got %d (%s)", result.ExitCode, result.Stderr)
 		}
 		expectedRequest := requests.BenchABRequest{
@@ -153,12 +154,12 @@ func TestBenchABCommandPrintsSummaryThenErrorOnMustNotShip(t *testing.T) {
 	t.Run("must not ship", func(t *testing.T) {
 		fakeService := &benchABCommandFakeService{
 			result: benchABCommandMustNotShipResult(),
-			err:    apperrors.NewErrCandidateMustNotShip(benchABCommandRunID, benchABCommandResultPath, []string{"verified_rate"}),
+			err:    bencherrors.NewErrCandidateMustNotShip(benchABCommandRunID, benchABCommandResultPath, []string{"verified_rate"}),
 		}
 
 		result := runCommandForTest(t, newBenchABCommand(fakeService), "", "--baseline", "a", "--candidate", "b")
 
-		if result.ExitCode != apperrors.ExitCodeCheckFailed {
+		if result.ExitCode != sharederrors.ExitCodeCheckFailed {
 			t.Errorf("expected exit 6, got %d", result.ExitCode)
 		}
 		expectedEnd := "verified_rate              0.5000    0.0000     regressed\n" +
@@ -179,12 +180,12 @@ func TestBenchABCommandPrintsSummaryThenErrorOnMustNotShip(t *testing.T) {
 		blockedResult.Reasons = []string{"pair 1 (job-search) blocked: candidate error_infra: dependency_unavailable"}
 		fakeService := &benchABCommandFakeService{
 			result: blockedResult,
-			err:    apperrors.NewErrABNoHeadline(benchABCommandRunID, benchABCommandResultPath, []string{"job-search"}),
+			err:    bencherrors.NewErrABNoHeadline(benchABCommandRunID, benchABCommandResultPath, []string{"job-search"}),
 		}
 
 		result := runCommandForTest(t, newBenchABCommand(fakeService), "", "--baseline", "a", "--candidate", "b")
 
-		if result.ExitCode != apperrors.ExitCodeCheckFailed {
+		if result.ExitCode != sharederrors.ExitCodeCheckFailed {
 			t.Errorf("expected exit 6, got %d", result.ExitCode)
 		}
 		if strings.Contains(result.Stdout, "metric ") {
@@ -208,12 +209,12 @@ func TestBenchABCommandWithJSONPrintsDTO(t *testing.T) {
 	t.Run("must not ship as JSON (E27)", func(t *testing.T) {
 		fakeService := &benchABCommandFakeService{
 			result: benchABCommandMustNotShipResult(),
-			err:    apperrors.NewErrCandidateMustNotShip(benchABCommandRunID, benchABCommandResultPath, []string{"verified_rate"}),
+			err:    bencherrors.NewErrCandidateMustNotShip(benchABCommandRunID, benchABCommandResultPath, []string{"verified_rate"}),
 		}
 
 		result := runCommandForTest(t, newBenchABCommand(fakeService), "", "--baseline", "a", "--candidate", "b", "--json")
 
-		if result.ExitCode != apperrors.ExitCodeCheckFailed {
+		if result.ExitCode != sharederrors.ExitCodeCheckFailed {
 			t.Errorf("expected exit 6, got %d", result.ExitCode)
 		}
 		var resultDTO dtos.ABResultDTO
@@ -239,11 +240,11 @@ func TestBenchABCommandWithJSONPrintsDTO(t *testing.T) {
 		cancelledResult.Reasons = nil
 		cancelledResult.Headline = nil
 		cancelledResult.Verdict = models.ABVerdictCancelled
-		fakeService := &benchABCommandFakeService{result: cancelledResult, err: apperrors.NewErrBenchABCancelled(benchABCommandRunID, benchABCommandResultPath)}
+		fakeService := &benchABCommandFakeService{result: cancelledResult, err: bencherrors.NewErrBenchABCancelled(benchABCommandRunID, benchABCommandResultPath)}
 
 		result := runCommandForTest(t, newBenchABCommand(fakeService), "", "--baseline", "a", "--candidate", "b", "--json")
 
-		if result.ExitCode != apperrors.ExitCodeCancelled {
+		if result.ExitCode != sharederrors.ExitCodeCancelled {
 			t.Errorf("expected exit 10, got %d", result.ExitCode)
 		}
 		for _, expectedText := range []string{`"pairs": []`, `"reasons": []`, `"headline": null`} {
@@ -274,7 +275,7 @@ func TestBenchABCommandWithoutBaselineReturnsInvalidInput(t *testing.T) {
 
 			result := runCommandForTest(t, newBenchABCommand(fakeService), "", testCase.arguments...)
 
-			if result.ExitCode != apperrors.ExitCodeInvalidInput {
+			if result.ExitCode != sharederrors.ExitCodeInvalidInput {
 				t.Errorf("expected exit 2, got %d (%s)", result.ExitCode, result.Stderr)
 			}
 			if strings.Count(result.Stderr, "Error:") != 1 || !strings.Contains(result.Stderr, testCase.expectedError) {
@@ -290,12 +291,12 @@ func TestBenchABCommandWithoutBaselineReturnsInvalidInput(t *testing.T) {
 // T37 (R19, N53): a service error with no result prints nothing on stdout and the error once.
 func TestBenchABCommandWithErrorAndNoResultPrintsOnlyTheError(t *testing.T) {
 	fakeService := &benchABCommandFakeService{
-		err: apperrors.NewErrBenchArmUnavailable(models.ABArmCandidate, "/work/bin/forge", "version exited 2", nil),
+		err: bencherrors.NewErrBenchArmUnavailable(models.ABArmCandidate, "/work/bin/forge", "version exited 2", nil),
 	}
 
 	result := runCommandForTest(t, newBenchABCommand(fakeService), "", "--baseline", "a", "--candidate", "/work/bin/forge")
 
-	if result.ExitCode != apperrors.ExitCodeDependencyUnavailable {
+	if result.ExitCode != sharederrors.ExitCodeDependencyUnavailable {
 		t.Errorf("expected exit 9, got %d", result.ExitCode)
 	}
 	if result.Stdout != "" {
@@ -324,7 +325,7 @@ func TestBenchABCommandWithBadWorkersValueOrArgumentsExitsInvalidInput(t *testin
 
 			result := runCommandForTest(t, newBenchABCommand(fakeService), "", testCase.arguments...)
 
-			if result.ExitCode != apperrors.ExitCodeInvalidInput {
+			if result.ExitCode != sharederrors.ExitCodeInvalidInput {
 				t.Errorf("expected exit 2, got %d (%s)", result.ExitCode, result.Stderr)
 			}
 			if strings.Count(result.Stderr, "Error:") != 1 {
@@ -353,14 +354,14 @@ func ablationBenchABCommandResult() *models.ABResult {
 // "ablation:" line after "candidate:", "Verdict: ablated" and the ablation reason first, then the error once with
 // exit 6; --json carries "ablation" and "verdict": "ablated"; an unknown value is exit 2 with no service call.
 func TestBenchABCommandPrintsAblatedResult(t *testing.T) {
-	ablatedError := apperrors.NewErrAblatedCandidateNotShippable(benchABCommandRunID, benchABCommandResultPath, models.AblationL1Only, nil)
+	ablatedError := bencherrors.NewErrAblatedCandidateNotShippable(benchABCommandRunID, benchABCommandResultPath, models.AblationL1Only, nil)
 
 	t.Run("text summary", func(t *testing.T) {
 		fakeService := &benchABCommandFakeService{result: ablationBenchABCommandResult(), err: ablatedError}
 
 		result := runCommandForTest(t, newBenchABCommand(fakeService), "", "--baseline", "/work/bin/forge", "--candidate", "/work/bin/forge", "--ablation", "l1-only")
 
-		if result.ExitCode != apperrors.ExitCodeCheckFailed {
+		if result.ExitCode != sharederrors.ExitCodeCheckFailed {
 			t.Errorf("expected exit 6, got %d", result.ExitCode)
 		}
 		expectedRequest := requests.BenchABRequest{
@@ -388,7 +389,7 @@ func TestBenchABCommandPrintsAblatedResult(t *testing.T) {
 
 		result := runCommandForTest(t, newBenchABCommand(fakeService), "", "--baseline", "a", "--candidate", "b", "--ablation", "l1-only", "--json")
 
-		if result.ExitCode != apperrors.ExitCodeCheckFailed {
+		if result.ExitCode != sharederrors.ExitCodeCheckFailed {
 			t.Errorf("expected exit 6, got %d", result.ExitCode)
 		}
 		var printed dtos.ABResultDTO
@@ -408,7 +409,7 @@ func TestBenchABCommandPrintsAblatedResult(t *testing.T) {
 
 		result := runCommandForTest(t, newBenchABCommand(fakeService), "", "--baseline", "a", "--candidate", "b", "--ablation", "")
 
-		if result.ExitCode != apperrors.ExitCodeSuccess || result.Stdout != benchABCommandExpectedShipSummary {
+		if result.ExitCode != sharederrors.ExitCodeSuccess || result.Stdout != benchABCommandExpectedShipSummary {
 			t.Errorf("expected the S70 summary unchanged, got exit %d:\n%s", result.ExitCode, result.Stdout)
 		}
 		if len(fakeService.requests) != 1 || fakeService.requests[0].Ablation != "" {
@@ -430,7 +431,7 @@ func TestBenchABCommandPrintsAblatedResult(t *testing.T) {
 
 			result := runCommandForTest(t, newBenchABCommand(fakeService), "", testCase.arguments...)
 
-			if result.ExitCode != apperrors.ExitCodeInvalidInput {
+			if result.ExitCode != sharederrors.ExitCodeInvalidInput {
 				t.Errorf("expected exit 2, got %d (%s)", result.ExitCode, result.Stderr)
 			}
 			if strings.Count(result.Stderr, "Error:") != 1 || len(fakeService.requests) != 0 || result.Stdout != "" {

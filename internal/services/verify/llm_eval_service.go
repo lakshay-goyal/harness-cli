@@ -17,7 +17,7 @@ import (
 	"unicode/utf8"
 
 	"harness_cli/internal/adapters"
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/verifyerrors"
 	"harness_cli/internal/assets"
 	"harness_cli/internal/models"
 	"harness_cli/internal/repositories"
@@ -190,7 +190,7 @@ func (service *llmEvalService) EvaluateNode(ctx context.Context, nodeID string, 
 	// 7. Check that node can run at all; without it every sample would be an infrastructure failure.
 	if _, err := service.nodeRunner.CheckVersion(ctx); err != nil {
 		if ctx.Err() != nil {
-			return models.NodeResult{}, apperrors.NewErrEvalCancelled(nodeID, ctx.Err())
+			return models.NodeResult{}, verifyerrors.NewErrEvalCancelled(nodeID, ctx.Err())
 		}
 		return service.finishWithoutSamples(run, newEarlyStop(models.CheckStatusErrorInfra, evalAssertionNodeUnavailable, "node cannot run: "+err.Error()))
 	}
@@ -305,7 +305,7 @@ func (service *llmEvalService) hashSpec(spec *models.WorkflowSpec) string {
 func (service *llmEvalService) loadEvalIntent() (*models.IntentContract, error) {
 	intent, err := service.intentRepository.FindIntent()
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil, apperrors.NewErrEvalInputMissing(evalIntentFileName)
+		return nil, verifyerrors.NewErrEvalInputMissing(evalIntentFileName)
 	}
 	if err != nil {
 		return nil, service.loadingFailed("could not read the intent", err)
@@ -331,13 +331,13 @@ func (service *llmEvalService) loadNodeClaims(nodeID string) ([]models.Claim, er
 // loadingFailed logs a read failure and returns it as ErrLoadingEvalInputs, keeping the cause.
 func (service *llmEvalService) loadingFailed(message string, err error) error {
 	service.logger.Error(message, "error", err)
-	return apperrors.NewErrLoadingEvalInputs(err)
+	return verifyerrors.NewErrLoadingEvalInputs(err)
 }
 
 // savingFailed logs a write failure and returns it as ErrSavingEvalResults, keeping the cause.
 func (service *llmEvalService) savingFailed(message string, err error) error {
 	service.logger.Error(message, "error", err)
-	return apperrors.NewErrSavingEvalResults(err)
+	return verifyerrors.NewErrSavingEvalResults(err)
 }
 
 // buildEvalCriteria lists the judge's criteria: one three_level criterion per covered success criterion, one
@@ -385,7 +385,7 @@ func (service *llmEvalService) findOrGenerateEvalSet(ctx context.Context, inputs
 func (service *llmEvalService) evalSetReadFailed(err error) error {
 	var decodeError *repositories.EvalDecodeError
 	if errors.As(err, &decodeError) {
-		return apperrors.NewErrEvalSetCorrupt(decodeError.Path, decodeError.Line, decodeError.Err.Error())
+		return verifyerrors.NewErrEvalSetCorrupt(decodeError.Path, decodeError.Line, decodeError.Err.Error())
 	}
 	return service.loadingFailed("could not read the eval set", err)
 }
@@ -403,14 +403,14 @@ func (service *llmEvalService) generateAndSaveEvalSet(ctx context.Context, input
 		WorkingDirectory: service.settings.ProjectDirectory,
 	})
 	if ctx.Err() != nil {
-		return nil, apperrors.NewErrEvalCancelled(nodeID, ctx.Err())
+		return nil, verifyerrors.NewErrEvalCancelled(nodeID, ctx.Err())
 	}
 	if err != nil {
 		service.logger.Warn("could not generate the eval set", "node_id", nodeID, "error", err)
 		return nil, err
 	}
 	if evalSet == nil {
-		return nil, apperrors.NewErrGoldenCasesUnavailable(nodeID, "the generator returned no eval set")
+		return nil, verifyerrors.NewErrGoldenCasesUnavailable(nodeID, "the generator returned no eval set")
 	}
 	if err := service.evalRepository.SaveHeldOutCases(nodeID, evalSet.HeldOut); err != nil {
 		return nil, service.savingFailed("could not save the held-out eval cases", err)
@@ -425,11 +425,11 @@ func (service *llmEvalService) generateAndSaveEvalSet(ctx context.Context, input
 // goldenGenerationEarlyStop turns a golden generation failure into a reported result (S40 R27, D16):
 // a core that cannot run is error_infra, no valid case is unknown. Any other error is not reported.
 func goldenGenerationEarlyStop(err error) (llmEvalEarlyStop, bool) {
-	var unavailableError *apperrors.ErrGoldenCasesUnavailable
+	var unavailableError *verifyerrors.ErrGoldenCasesUnavailable
 	if errors.As(err, &unavailableError) {
 		return newEarlyStop(models.CheckStatusErrorInfra, evalAssertionGoldenCases, err.Error()), true
 	}
-	var noValidError *apperrors.ErrNoValidGoldenCases
+	var noValidError *verifyerrors.ErrNoValidGoldenCases
 	if errors.As(err, &noValidError) {
 		return newEarlyStop(models.CheckStatusUnknown, evalAssertionGoldenCases, err.Error()), true
 	}
@@ -499,7 +499,7 @@ func (service *llmEvalService) runCaseSamples(ctx context.Context, run *llmEvalR
 	samples := []models.EvalSample{}
 	for sampleIndex := 1; sampleIndex <= run.sampleCount; sampleIndex++ {
 		if ctx.Err() != nil {
-			return nil, apperrors.NewErrEvalCancelled(run.inputs.node.ID, ctx.Err())
+			return nil, verifyerrors.NewErrEvalCancelled(run.inputs.node.ID, ctx.Err())
 		}
 		sample, err := service.runOneSample(ctx, run, evalCase, absoluteCasePath, sampleIndex)
 		if err != nil {
@@ -580,7 +580,7 @@ func (service *llmEvalService) runNodeWithRetry(ctx context.Context, run *llmEva
 	for attempt := 1; attempt <= MaxInfraAttempts; attempt++ {
 		result, runErr := service.nodeRunner.Run(ctx, request)
 		if ctx.Err() != nil {
-			return evalNodeOutputLine{}, "", apperrors.NewErrEvalCancelled(nodeID, ctx.Err())
+			return evalNodeOutputLine{}, "", verifyerrors.NewErrEvalCancelled(nodeID, ctx.Err())
 		}
 		outputLine, problem := readEvalNodeOutput(result, runErr, nodeID, evalCase.ID)
 		if problem == "" {
@@ -677,7 +677,7 @@ func (service *llmEvalService) judgeSample(ctx context.Context, run *llmEvalRun,
 		request.RunID = evalJudgeRunID(nodeID, evalCase.ID, sample.Index, attempt)
 		judgeResult, judgeErr := service.judge.Judge(ctx, request)
 		if ctx.Err() != nil {
-			return models.EvalSample{}, apperrors.NewErrEvalCancelled(nodeID, ctx.Err())
+			return models.EvalSample{}, verifyerrors.NewErrEvalCancelled(nodeID, ctx.Err())
 		}
 		if judgeErr != nil {
 			infraReason = "judge failed: " + judgeErr.Error()

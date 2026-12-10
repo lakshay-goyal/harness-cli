@@ -7,7 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/researcherrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
@@ -55,17 +56,17 @@ func facetProgressTestOutput() *models.FacetOutput {
 }
 
 // facetProgressRequireCorrupt fails unless err is ErrFacetProgressCorrupt for the file with exit 1.
-func facetProgressRequireCorrupt(t *testing.T, err error, fileName string) *apperrors.ErrFacetProgressCorrupt {
+func facetProgressRequireCorrupt(t *testing.T, err error, fileName string) *researcherrors.ErrFacetProgressCorrupt {
 	t.Helper()
-	var corruptError *apperrors.ErrFacetProgressCorrupt
+	var corruptError *researcherrors.ErrFacetProgressCorrupt
 	if !errors.As(err, &corruptError) {
 		t.Fatalf("expected ErrFacetProgressCorrupt, got %T: %v", err, err)
 	}
 	if corruptError.FileName != fileName {
 		t.Errorf("expected file %q, got %q", fileName, corruptError.FileName)
 	}
-	if apperrors.ExitCodeFor(err) != apperrors.ExitCodeInternalError {
-		t.Errorf("expected exit code 1, got %d", apperrors.ExitCodeFor(err))
+	if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeInternalError {
+		t.Errorf("expected exit code 1, got %d", sharederrors.ExitCodeFor(err))
 	}
 	if !strings.HasPrefix(err.Error(), fileName+" is corrupt: ") {
 		t.Errorf("unexpected message %q", err.Error())
@@ -76,7 +77,7 @@ func facetProgressRequireCorrupt(t *testing.T, err error, fileName string) *appe
 // facetProgressRequireUnsupported fails unless err is ErrUnsupportedFacetProgressVersion for the file.
 func facetProgressRequireUnsupported(t *testing.T, err error, fileName string, foundVersion int) {
 	t.Helper()
-	var versionError *apperrors.ErrUnsupportedFacetProgressVersion
+	var versionError *researcherrors.ErrUnsupportedFacetProgressVersion
 	if !errors.As(err, &versionError) {
 		t.Fatalf("expected ErrUnsupportedFacetProgressVersion, got %T: %v", err, err)
 	}
@@ -87,8 +88,8 @@ func facetProgressRequireUnsupported(t *testing.T, err error, fileName string, f
 	if err.Error() != expectedMessage {
 		t.Errorf("expected message %q, got %q", expectedMessage, err.Error())
 	}
-	if apperrors.ExitCodeFor(err) != apperrors.ExitCodeInternalError {
-		t.Errorf("expected exit code 1, got %d", apperrors.ExitCodeFor(err))
+	if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeInternalError {
+		t.Errorf("expected exit code 1, got %d", sharederrors.ExitCodeFor(err))
 	}
 }
 
@@ -204,7 +205,7 @@ func TestFacetProgressRepositoryRoundTripsAndRejectsBadFiles(t *testing.T) {
 		storedFiles, listError := store.ListFiles("research")
 
 		for _, err := range []error{findError, saveError} {
-			var corruptError *apperrors.ErrFacetProgressCorrupt
+			var corruptError *researcherrors.ErrFacetProgressCorrupt
 			if !errors.As(err, &corruptError) || corruptError.Reason != `unknown facet "../x"` {
 				t.Errorf("expected ErrFacetProgressCorrupt with reason unknown facet \"../x\", got %v", err)
 			}

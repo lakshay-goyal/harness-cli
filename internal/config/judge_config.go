@@ -3,7 +3,7 @@ package config
 import (
 	"strings"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
 )
 
 // Judge names FORGE_JUDGE accepts.
@@ -56,7 +56,7 @@ func LoadJudgeConfig() (JudgeConfig, error) {
 	}
 
 	if judgeConfig.Judge == JudgeScripted && strings.TrimSpace(judgeConfig.ScriptPath) == "" {
-		return JudgeConfig{}, apperrors.NewErrInvalidInput(CoreScriptEnvName, judgeScriptRequiredReason)
+		return JudgeConfig{}, sharederrors.NewErrInvalidInput(CoreScriptEnvName, judgeScriptRequiredReason)
 	}
 	return judgeConfig, nil
 }

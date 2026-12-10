@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/monitorerrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/storage"
 )
@@ -217,7 +217,7 @@ func decodeReport(relativePath string, data []byte) (*models.VerifyReport, error
 	}
 
 	if report.SchemaVersion < 1 || report.SchemaVersion > models.CurrentVerifyReportSchemaVersion {
-		return nil, apperrors.NewErrUnsupportedReportVersion(relativePath, report.SchemaVersion, models.CurrentVerifyReportSchemaVersion)
+		return nil, monitorerrors.NewErrUnsupportedReportVersion(relativePath, report.SchemaVersion, models.CurrentVerifyReportSchemaVersion)
 	}
 	return &report, nil
 }

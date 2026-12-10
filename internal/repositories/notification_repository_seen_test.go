@@ -5,7 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/monitorerrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
 )
@@ -60,12 +61,12 @@ func TestNotificationRepositoryKeepsTheSeenCount(t *testing.T) {
 
 			_, err := NewNotificationRepository(memoryStore).FindSeenCount()
 
-			var corruptError *apperrors.ErrNotificationSeenCorrupt
+			var corruptError *monitorerrors.ErrNotificationSeenCorrupt
 			if !errors.As(err, &corruptError) {
 				t.Fatalf("expected ErrNotificationSeenCorrupt, got %v", err)
 			}
-			if apperrors.ExitCodeFor(err) != apperrors.ExitCodeInternalError || corruptError.ErrorCode() != "notification_seen_corrupt" {
-				t.Errorf("expected exit 1 and code notification_seen_corrupt, got %d and %q", apperrors.ExitCodeFor(err), corruptError.ErrorCode())
+			if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeInternalError || corruptError.ErrorCode() != "notification_seen_corrupt" {
+				t.Errorf("expected exit 1 and code notification_seen_corrupt, got %d and %q", sharederrors.ExitCodeFor(err), corruptError.ErrorCode())
 			}
 			if !strings.HasPrefix(err.Error(), "notifications_seen.json is corrupt: ") {
 				t.Errorf("unexpected message %q", err.Error())

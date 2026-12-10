@@ -1,7 +1,7 @@
 package monitor
 
 import (
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/services/shared"
 )
@@ -24,7 +24,7 @@ func guardReportRenderPaths(options ReportRenderOptions) error {
 // guardReportIsNotNil stops RenderHTML from working on a missing report.
 func guardReportIsNotNil(report *models.VerifyReport) error {
 	if report == nil {
-		return apperrors.NewErrInvalidInput("report", "there is no report to render")
+		return sharederrors.NewErrInvalidInput("report", "there is no report to render")
 	}
 	return nil
 }

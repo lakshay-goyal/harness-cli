@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/dtos"
 	"harness_cli/internal/models"
 	"harness_cli/internal/repositories"
@@ -101,7 +101,7 @@ func TestStatusPrintsPhaseTableGatesAndBuildCost(t *testing.T) {
 
 	result := runStatus(t, fileStore)
 
-	if result.ExitCode != apperrors.ExitCodeSuccess || result.Stderr != "" {
+	if result.ExitCode != sharederrors.ExitCodeSuccess || result.Stderr != "" {
 		t.Fatalf("expected success, got exit %d and stderr %q", result.ExitCode, result.Stderr)
 	}
 	if !strings.HasPrefix(result.Stdout, statusFourOldLines+"Build cost: $0.75\n") {
@@ -154,7 +154,7 @@ func TestStatusShowsBlockedReasonAndResumeHint(t *testing.T) {
 
 	result := runStatus(t, fileStore)
 
-	if result.ExitCode != apperrors.ExitCodeSuccess {
+	if result.ExitCode != sharederrors.ExitCodeSuccess {
 		t.Fatalf("expected success, got exit %d and stderr %q", result.ExitCode, result.Stderr)
 	}
 	expectedBlockedLine := "Blocked: verify - fix budget spent?[2J on node draft\n"
@@ -192,7 +192,7 @@ func TestStatusShowsUnknownTimeForARunningPhaseWithoutStart(t *testing.T) {
 
 	result := runStatus(t, fileStore)
 
-	if result.ExitCode != apperrors.ExitCodeSuccess {
+	if result.ExitCode != sharederrors.ExitCodeSuccess {
 		t.Fatalf("expected success, got exit %d and stderr %q", result.ExitCode, result.Stderr)
 	}
 	expectedRunningLine := "Running: intake since an unknown time (attempt 1). " + resumeHint + "\n"
@@ -223,7 +223,7 @@ func TestStatusShowsTheCanaryForARunningDeployPhase(t *testing.T) {
 
 	result := runStatus(t, fileStore)
 
-	if result.ExitCode != apperrors.ExitCodeSuccess {
+	if result.ExitCode != sharederrors.ExitCodeSuccess {
 		t.Fatalf("expected success, got exit %d and stderr %q", result.ExitCode, result.Stderr)
 	}
 	if !strings.Contains(result.Stdout, "Running: deploy since") || !strings.Contains(result.Stdout, "The canary is running") {
@@ -240,7 +240,7 @@ func TestStatusJSONPrintsOnlyTheStatusDTO(t *testing.T) {
 
 	result := runStatus(t, fileStore, "--json")
 
-	if result.ExitCode != apperrors.ExitCodeSuccess || result.Stderr != "" {
+	if result.ExitCode != sharederrors.ExitCodeSuccess || result.Stderr != "" {
 		t.Fatalf("expected success and no stderr, got exit %d and %q", result.ExitCode, result.Stderr)
 	}
 	var statusDTO dtos.ProjectStatusDTO
@@ -266,11 +266,11 @@ func TestStatusExitCodesForMissingAndUnreadableState(t *testing.T) {
 		expectedExitCode int
 		expectedStderr   string
 	}{
-		{name: "no project", stateFileContent: "", expectedExitCode: apperrors.ExitCodeNotFound},
+		{name: "no project", stateFileContent: "", expectedExitCode: sharederrors.ExitCodeNotFound},
 		{
 			name:             "newer schema version",
 			stateFileContent: `{"schema_version": 99, "name": "demo"}`,
-			expectedExitCode: apperrors.ExitCodeInternalError,
+			expectedExitCode: sharederrors.ExitCodeInternalError,
 			expectedStderr:   "Error: could not load the project: state.json has schema_version 99, but this forge reads versions up to 2; install a newer forge\n",
 		},
 	}
@@ -307,7 +307,7 @@ func TestStatusCleansControlCharactersFromEveryStoredField(t *testing.T) {
 
 	result := runStatus(t, fileStore)
 
-	if result.ExitCode != apperrors.ExitCodeSuccess {
+	if result.ExitCode != sharederrors.ExitCodeSuccess {
 		t.Fatalf("expected success, got exit %d and stderr %q", result.ExitCode, result.Stderr)
 	}
 	if !strings.Contains(result.Stdout, "Project: de?mo\n") || !strings.Contains(result.Stdout, "Phase:   intake?\n") {
@@ -336,7 +336,7 @@ func TestStatusRejectsExtraArgumentsAndBadJSONFlagValues(t *testing.T) {
 
 			result := runStatus(t, fileStore, testCase.arguments...)
 
-			if result.ExitCode == apperrors.ExitCodeSuccess {
+			if result.ExitCode == sharederrors.ExitCodeSuccess {
 				t.Errorf("expected a failure exit code, got 0")
 			}
 			if result.Stdout != "" || !strings.HasPrefix(result.Stderr, "Error: ") {
@@ -350,7 +350,7 @@ func TestStatusRejectsExtraArgumentsAndBadJSONFlagValues(t *testing.T) {
 
 		result := runStatus(t, fileStore, "--json=false")
 
-		if result.ExitCode != apperrors.ExitCodeSuccess || !strings.HasPrefix(result.Stdout, statusFourOldLines+"Build cost: $0.00\n") {
+		if result.ExitCode != sharederrors.ExitCodeSuccess || !strings.HasPrefix(result.Stdout, statusFourOldLines+"Build cost: $0.00\n") {
 			t.Errorf("expected the text view, got exit %d and\n%s\n(stderr %q)", result.ExitCode, result.Stdout, result.Stderr)
 		}
 	})
@@ -363,9 +363,9 @@ func TestStatusJSONWithLoadFailurePrintsOnlyTheError(t *testing.T) {
 		stateFileContent string
 		expectedExitCode int
 	}{
-		{name: "no project", stateFileContent: "", expectedExitCode: apperrors.ExitCodeNotFound},
-		{name: "newer schema version", stateFileContent: `{"schema_version": 99, "name": "demo"}`, expectedExitCode: apperrors.ExitCodeInternalError},
-		{name: "corrupt file", stateFileContent: `{"schema_version": 2, "na`, expectedExitCode: apperrors.ExitCodeInternalError},
+		{name: "no project", stateFileContent: "", expectedExitCode: sharederrors.ExitCodeNotFound},
+		{name: "newer schema version", stateFileContent: `{"schema_version": 99, "name": "demo"}`, expectedExitCode: sharederrors.ExitCodeInternalError},
+		{name: "corrupt file", stateFileContent: `{"schema_version": 2, "na`, expectedExitCode: sharederrors.ExitCodeInternalError},
 	}
 
 	for _, testCase := range testCases {

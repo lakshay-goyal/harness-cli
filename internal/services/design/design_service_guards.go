@@ -1,14 +1,15 @@
 package design
 
 import (
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/designerrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 )
 
 // guardVariantCount accepts only 2 or 3 variants (R01).
 func guardVariantCount(count int) error {
 	if count < minimumVariantCount || count > maximumVariantCount {
-		return apperrors.NewErrInvalidInput("variants", "must be 2 or 3")
+		return sharederrors.NewErrInvalidInput("variants", "must be 2 or 3")
 	}
 	return nil
 }
@@ -20,13 +21,13 @@ func guardVariantLetter(letter string) error {
 			return nil
 		}
 	}
-	return apperrors.NewErrInvalidInput("variant", "must be a, b or c")
+	return sharederrors.NewErrInvalidInput("variant", "must be a, b or c")
 }
 
 // guardDifferentLetters refuses comparing a variant with itself (R22).
 func guardDifferentLetters(leftLetter string, rightLetter string) error {
 	if leftLetter == rightLetter {
-		return apperrors.NewErrInvalidInput("variants", "must be two different variants")
+		return sharederrors.NewErrInvalidInput("variants", "must be two different variants")
 	}
 	return nil
 }
@@ -36,7 +37,7 @@ func guardVariantPickable(variant models.DesignVariant) error {
 	if variant.Lint.Passed {
 		return nil
 	}
-	return apperrors.NewErrVariantNotPickable(variant.Record.Letter, variant.Lint.ErrorCount)
+	return designerrors.NewErrVariantNotPickable(variant.Record.Letter, variant.Lint.ErrorCount)
 }
 
 // guardSomeVariantPickable refuses to ask the pick question when no variant passed lint (R19).
@@ -48,7 +49,7 @@ func guardSomeVariantPickable(variants []models.DesignVariant) error {
 		}
 		letters = append(letters, variant.Record.Letter)
 	}
-	return apperrors.NewErrNoPickableVariant(letters)
+	return designerrors.NewErrNoPickableVariant(letters)
 }
 
 // guardVariantUnchanged checks that the saved spec still has the hash that the record and the review were made for (D03).
@@ -58,7 +59,7 @@ func (service *designService) guardVariantUnchanged(variant models.DesignVariant
 		return err
 	}
 	if currentHash != variant.Record.SpecHash || currentHash != variant.Review.SpecHash {
-		return apperrors.NewErrVariantChanged(variant.Record.Letter, service.variantRepository.VariantSpecPath(variant.Record.Letter))
+		return designerrors.NewErrVariantChanged(variant.Record.Letter, service.variantRepository.VariantSpecPath(variant.Record.Letter))
 	}
 	return nil
 }

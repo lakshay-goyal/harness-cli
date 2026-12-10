@@ -7,7 +7,7 @@ import (
 	"sort"
 	"strings"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/requests"
 	"harness_cli/internal/services/design"
@@ -45,7 +45,7 @@ func evalSetPathForNode(node models.SpecNode) (string, error) {
 	// Same rule as S40's guardEvalNodePaths (llm_eval_service_guards.go:105); keep the two in step until one shared guard exists (RFC).
 	if evalSetPath != "" && (isEscapingProjectPath(evalSetPath) || !strings.HasSuffix(evalSetPath, evalSetFileSuffix)) {
 		field := fmt.Sprintf("nodes.%s.verify.eval_set", node.ID)
-		return "", apperrors.NewErrInvalidInput(field, "must be a relative .jsonl path inside the project")
+		return "", sharederrors.NewErrInvalidInput(field, "must be a relative .jsonl path inside the project")
 	}
 	return EvalSetPath(node), nil
 }

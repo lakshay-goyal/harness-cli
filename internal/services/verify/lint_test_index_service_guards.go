@@ -1,23 +1,23 @@
 package verify
 
 import (
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/designerrors"
 	"harness_cli/internal/services/design"
 )
 
 // guardTestIndexDependencies makes sure the four readers of the test index were given.
 func (service *testIndexedSpecLintService) guardTestIndexDependencies() error {
 	if service.buildStateReader == nil {
-		return apperrors.NewErrLintRulesMisconfigured("the project state reader is missing")
+		return designerrors.NewErrLintRulesMisconfigured("the project state reader is missing")
 	}
 	if service.evidence.projectFileStore == nil {
-		return apperrors.NewErrLintRulesMisconfigured("the project file store is missing")
+		return designerrors.NewErrLintRulesMisconfigured("the project file store is missing")
 	}
 	if service.evidence.evalRepository == nil {
-		return apperrors.NewErrLintRulesMisconfigured("the eval repository is missing")
+		return designerrors.NewErrLintRulesMisconfigured("the eval repository is missing")
 	}
 	if service.evidence.trajectorySource == nil {
-		return apperrors.NewErrLintRulesMisconfigured("the agent trajectory source is missing")
+		return designerrors.NewErrLintRulesMisconfigured("the agent trajectory source is missing")
 	}
 	return nil
 }

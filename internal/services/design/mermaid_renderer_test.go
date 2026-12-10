@@ -9,7 +9,8 @@ import (
 	"testing"
 	"unicode/utf8"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/designerrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/repositories"
 	"harness_cli/internal/services/shared"
@@ -449,15 +450,15 @@ func TestDrawSpecRejectsSpecsThatCannotBeDrawn(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			result, err := specDiagramNewService(nil).DrawSpec(testCase.spec)
 
-			var invalidSpec *apperrors.ErrDiagramSpecInvalid
+			var invalidSpec *designerrors.ErrDiagramSpecInvalid
 			if !errors.As(err, &invalidSpec) {
 				t.Fatalf("want ErrDiagramSpecInvalid, got %v", err)
 			}
 			if !strings.Contains(invalidSpec.Problem, testCase.wantProblem) {
 				t.Errorf("problem = %q, want it to hold %q", invalidSpec.Problem, testCase.wantProblem)
 			}
-			if apperrors.ExitCodeFor(err) != apperrors.ExitCodeInvalidInput || result.Source != "" {
-				t.Errorf("exit = %d, source = %q", apperrors.ExitCodeFor(err), result.Source)
+			if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeInvalidInput || result.Source != "" {
+				t.Errorf("exit = %d, source = %q", sharederrors.ExitCodeFor(err), result.Source)
 			}
 		})
 	}

@@ -8,7 +8,7 @@ import (
 	"sort"
 	"time"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/deployerrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/repositories"
 	"harness_cli/internal/services/shared"
@@ -121,7 +121,7 @@ func (service *approvalService) PendingNodeIDs(runID string) ([]string, error) {
 func (service *approvalService) findApprovalFile(runID string, nodeID string) (*models.ApprovalFile, error) {
 	approvalFile, err := service.approvalRepository.FindApprovalFile(runID)
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil, apperrors.NewErrApprovalNotFound(runID, nodeID)
+		return nil, deployerrors.NewErrApprovalNotFound(runID, nodeID)
 	}
 	if err != nil {
 		return nil, shared.LoadingDeployFilesError(service.logger, err)

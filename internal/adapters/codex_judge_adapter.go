@@ -11,7 +11,8 @@ import (
 	"strings"
 	"time"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
+	"harness_cli/internal/apperrors/verifyerrors"
 )
 
 // Model families a judge can report.
@@ -96,16 +97,16 @@ func (adapter *codexJudgeAdapter) Judge(ctx context.Context, request JudgeReques
 // guardJudgeRequest checks the fields of a judge request, in order, and names the first bad one.
 func guardJudgeRequest(request JudgeRequest) error {
 	if !judgeRunIdentifierExpression.MatchString(request.RunID) {
-		return apperrors.NewErrInvalidInput("run_id", "must be 1 to 100 letters, digits, dots, dashes or underscores and start with a letter or digit")
+		return sharederrors.NewErrInvalidInput("run_id", "must be 1 to 100 letters, digits, dots, dashes or underscores and start with a letter or digit")
 	}
 	if strings.TrimSpace(request.RubricText) == "" {
-		return apperrors.NewErrInvalidInput("rubric_text", "must not be blank")
+		return sharederrors.NewErrInvalidInput("rubric_text", "must not be blank")
 	}
 	if !IsJSONObject(request.MaterialsJSON) {
-		return apperrors.NewErrInvalidInput("materials", "must be a JSON object")
+		return sharederrors.NewErrInvalidInput("materials", "must be a JSON object")
 	}
 	if !IsJSONObject(request.OutputSchemaJSON) {
-		return apperrors.NewErrInvalidInput("output_schema", "must be a JSON object")
+		return sharederrors.NewErrInvalidInput("output_schema", "must be a JSON object")
 	}
 	return nil
 }
@@ -115,7 +116,7 @@ func guardJudgeRequest(request JudgeRequest) error {
 func buildJudgePrompt(request JudgeRequest) (string, error) {
 	var compactMaterials bytes.Buffer
 	if err := json.Compact(&compactMaterials, request.MaterialsJSON); err != nil {
-		return "", apperrors.NewErrInvalidInput("materials", "must be a JSON object")
+		return "", sharederrors.NewErrInvalidInput("materials", "must be a JSON object")
 	}
 	var escapedMaterials bytes.Buffer
 	json.HTMLEscape(&escapedMaterials, compactMaterials.Bytes())
@@ -132,12 +133,12 @@ func buildJudgePrompt(request JudgeRequest) (string, error) {
 func makePrivateJudgeFolder() (string, error) {
 	folder, err := os.MkdirTemp("", judgeTemporaryPattern)
 	if err != nil {
-		return "", apperrors.NewErrPreparingJudge(err)
+		return "", verifyerrors.NewErrPreparingJudge(err)
 	}
 	absoluteFolder, err := filepath.Abs(folder)
 	if err != nil {
 		removeJudgeFolder(folder)
-		return "", apperrors.NewErrPreparingJudge(err)
+		return "", verifyerrors.NewErrPreparingJudge(err)
 	}
 	return absoluteFolder, nil
 }
@@ -162,7 +163,7 @@ func prepareCodexJudgeFolder(request JudgeRequest) (string, error) {
 	for fileName, content := range filesToWrite {
 		if err := os.WriteFile(filepath.Join(folder, fileName), content, judgeFileMode); err != nil {
 			removeJudgeFolder(folder)
-			return "", apperrors.NewErrPreparingJudge(err)
+			return "", verifyerrors.NewErrPreparingJudge(err)
 		}
 	}
 	return folder, nil
@@ -195,7 +196,7 @@ func classifyCodexRun(ctx context.Context, processResult ProcessResult, runError
 	if detail == "" {
 		detail = lastNonBlankLine(string(processResult.Stderr))
 	}
-	return apperrors.NewErrJudgeFailed(codexJudgeName, processResult.ExitCode, cutToRunes(detail, maxFailureDetailRunes))
+	return verifyerrors.NewErrJudgeFailed(codexJudgeName, processResult.ExitCode, cutToRunes(detail, maxFailureDetailRunes))
 }
 
 // classifyCodexRunError tells a cancelled caller, a judge timeout and a codex that cannot be started apart.
@@ -204,30 +205,30 @@ func classifyCodexRunError(ctx context.Context, runError error) error {
 		return ctx.Err()
 	}
 	if errors.Is(runError, context.DeadlineExceeded) {
-		return apperrors.NewErrJudgeTimedOut(codexJudgeName, codexJudgeTimeout)
+		return verifyerrors.NewErrJudgeTimedOut(codexJudgeName, codexJudgeTimeout)
 	}
-	return apperrors.NewErrJudgeUnavailable(codexJudgeName, runError.Error(), runError)
+	return verifyerrors.NewErrJudgeUnavailable(codexJudgeName, runError.Error(), runError)
 }
 
 // readCodexVerdict reads the verdict file and returns it compacted. It must hold exactly one JSON object.
 func readCodexVerdict(verdictPath string) (json.RawMessage, error) {
 	content, err := os.ReadFile(verdictPath)
 	if err != nil {
-		return nil, apperrors.NewErrJudgeVerdictInvalid(codexJudgeName, "the verdict file could not be read: "+err.Error())
+		return nil, verifyerrors.NewErrJudgeVerdictInvalid(codexJudgeName, "the verdict file could not be read: "+err.Error())
 	}
 	if len(bytes.TrimSpace(content)) == 0 {
-		return nil, apperrors.NewErrJudgeVerdictInvalid(codexJudgeName, "the verdict file is empty")
+		return nil, verifyerrors.NewErrJudgeVerdictInvalid(codexJudgeName, "the verdict file is empty")
 	}
 	if !json.Valid(content) {
-		return nil, apperrors.NewErrJudgeVerdictInvalid(codexJudgeName, "the verdict file is not valid JSON")
+		return nil, verifyerrors.NewErrJudgeVerdictInvalid(codexJudgeName, "the verdict file is not valid JSON")
 	}
 	if !IsJSONObject(content) {
-		return nil, apperrors.NewErrJudgeVerdictInvalid(codexJudgeName, "the verdict file does not hold a JSON object")
+		return nil, verifyerrors.NewErrJudgeVerdictInvalid(codexJudgeName, "the verdict file does not hold a JSON object")
 	}
 	// The content is valid JSON, so Compact cannot fail; the error is still returned, never dropped.
 	var compactVerdict bytes.Buffer
 	if err := json.Compact(&compactVerdict, content); err != nil {
-		return nil, apperrors.NewErrJudgeVerdictInvalid(codexJudgeName, "the verdict file could not be compacted: "+err.Error())
+		return nil, verifyerrors.NewErrJudgeVerdictInvalid(codexJudgeName, "the verdict file could not be compacted: "+err.Error())
 	}
 	return json.RawMessage(compactVerdict.Bytes()), nil
 }

@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 )
 
@@ -30,7 +30,7 @@ type deployCommandFakeDeployService struct {
 func (service *deployCommandFakeDeployService) Deploy(ctx context.Context, target string) (*models.Deployment, error) {
 	service.deployTargets = append(service.deployTargets, target)
 	if service.rejectBadTargets && target != models.DeployTargetLocalCron {
-		return nil, apperrors.NewErrInvalidInput("target", "must be local-cron")
+		return nil, sharederrors.NewErrInvalidInput("target", "must be local-cron")
 	}
 	return service.deployment, service.err
 }
@@ -94,12 +94,12 @@ func (service *deployCommandFakeApprovalService) ListPendingApprovals() ([]model
 
 // DecideApproval is not used by the commands: approve and reject go through DeployService.DecideRun.
 func (service *deployCommandFakeApprovalService) DecideApproval(decision models.ApprovalDecision) (models.ApprovalEntry, error) {
-	return models.ApprovalEntry{}, apperrors.NewErrInvalidInput("decision", "DecideApproval must not be called by a command")
+	return models.ApprovalEntry{}, sharederrors.NewErrInvalidInput("decision", "DecideApproval must not be called by a command")
 }
 
 // PendingNodeIDs is not used by the commands.
 func (service *deployCommandFakeApprovalService) PendingNodeIDs(runID string) ([]string, error) {
-	return nil, apperrors.NewErrInvalidInput("run_id", "PendingNodeIDs must not be called by a command")
+	return nil, sharederrors.NewErrInvalidInput("run_id", "PendingNodeIDs must not be called by a command")
 }
 
 // deployCommandDeployment is the §4.8 example deployment: crontab, canary 0 of 3, two secret names.

@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"harness_cli/internal/adapters"
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/bencherrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/repositories"
 	"harness_cli/internal/services/research"
@@ -128,7 +128,7 @@ func (service *benchScorecardService) resolveScorecardTaskIDs(taskRepository rep
 	taskIDs, err := taskRepository.ListTaskIDs()
 	if err != nil {
 		service.logger.Error("scoring failed", "reason", "list_tasks", "error", err)
-		return nil, apperrors.NewErrScorecardInternal("list_tasks", err)
+		return nil, bencherrors.NewErrScorecardInternal("list_tasks", err)
 	}
 	return taskIDs, nil
 }
@@ -166,7 +166,7 @@ func (service *benchScorecardService) scoreOneTask(ctx context.Context, taskRepo
 // logTaskLoadError maps the error of FindTask to its typed error, and logs it when it is not the user's fault.
 func (service *benchScorecardService) logTaskLoadError(taskID string, loadError error) error {
 	typedError := scorecardTaskLoadError(taskID, loadError)
-	var internalError *apperrors.ErrScorecardInternal
+	var internalError *bencherrors.ErrScorecardInternal
 	if errors.As(typedError, &internalError) {
 		service.logger.Error("scoring failed", "reason", "load_task", "task_id", taskID, "error", loadError)
 	}
@@ -557,7 +557,7 @@ func scoreOracle(taskRow *models.ScorecardTask, task *models.BenchTask, evidence
 func oracleCheckPasses(taskID string, check models.BenchOracleCheck, evidence *scorecardTaskEvidence) (bool, error) {
 	rules, isRecognised := simulate.ParseLedgerRules(check.Rule)
 	if !isRecognised {
-		return false, apperrors.NewErrScorecardOracleRuleInvalid(taskID, check.ID, check.Rule)
+		return false, bencherrors.NewErrScorecardOracleRuleInvalid(taskID, check.ID, check.Rule)
 	}
 	run := evidence.simulationRun
 	if run == nil {

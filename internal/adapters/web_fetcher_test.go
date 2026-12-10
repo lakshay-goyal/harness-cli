@@ -16,7 +16,7 @@ import (
 	"unicode/utf8"
 
 	"harness_cli/internal/adapters"
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/researcherrors"
 )
 
 // webFetcherRecordedRequest is one request a webFetcherRecordingServer saw.
@@ -118,7 +118,7 @@ func webFetcherPageHandler(contentType string, body string) http.HandlerFunc {
 // webFetcherRefusalReason fails unless err is an ErrPageFetchRefused, and returns its reason.
 func webFetcherRefusalReason(t *testing.T, err error) string {
 	t.Helper()
-	var refusedError *apperrors.ErrPageFetchRefused
+	var refusedError *researcherrors.ErrPageFetchRefused
 	if !errors.As(err, &refusedError) {
 		t.Fatalf("expected ErrPageFetchRefused, got %v", err)
 	}
@@ -211,8 +211,8 @@ func TestFetchRefusesUnsupportedURLsWithoutDialling(t *testing.T) {
 
 			_, err := fetcher.Fetch(context.Background(), testCase.pageURL)
 
-			if reason := webFetcherRefusalReason(t, err); reason != apperrors.FetchRefusedUnsupportedURL {
-				t.Errorf("expected reason %q, got %q", apperrors.FetchRefusedUnsupportedURL, reason)
+			if reason := webFetcherRefusalReason(t, err); reason != researcherrors.FetchRefusedUnsupportedURL {
+				t.Errorf("expected reason %q, got %q", researcherrors.FetchRefusedUnsupportedURL, reason)
 			}
 		})
 	}
@@ -234,16 +234,16 @@ func TestFetchRefusesLoopbackWhenTestModeIsOff(t *testing.T) {
 		settings       adapters.WebFetcherSettings
 		expectedReason string
 	}{
-		{"httptest URL with its own port", recordingServer.URL + "/page", defaultSettings, apperrors.FetchRefusedUnsupportedURL},
-		{"IPv4 loopback", "http://127.0.0.1/page", defaultSettings, apperrors.FetchRefusedBlockedAddress},
-		{"IPv6 loopback literal", "http://[::1]/page", defaultSettings, apperrors.FetchRefusedBlockedAddress},
-		{"IPv4-mapped loopback literal", "http://[::ffff:127.0.0.1]/page", defaultSettings, apperrors.FetchRefusedBlockedAddress},
-		{"explicit port 80 on loopback", "http://127.0.0.1:80/page", defaultSettings, apperrors.FetchRefusedBlockedAddress},
-		{"localhost name", "http://localhost/page", defaultSettings, apperrors.FetchRefusedBlockedAddress},
-		{"IPv6 literal with another port", "http://[::1]:8080/page", defaultSettings, apperrors.FetchRefusedUnsupportedURL},
-		{"private address in test mode", "http://10.0.0.5/page", webFetcherTestSettings(), apperrors.FetchRefusedBlockedAddress},
-		{"metadata address in test mode", "http://169.254.169.254/latest", webFetcherTestSettings(), apperrors.FetchRefusedBlockedAddress},
-		{"shared address space in test mode", "http://100.64.0.1/page", webFetcherTestSettings(), apperrors.FetchRefusedBlockedAddress},
+		{"httptest URL with its own port", recordingServer.URL + "/page", defaultSettings, researcherrors.FetchRefusedUnsupportedURL},
+		{"IPv4 loopback", "http://127.0.0.1/page", defaultSettings, researcherrors.FetchRefusedBlockedAddress},
+		{"IPv6 loopback literal", "http://[::1]/page", defaultSettings, researcherrors.FetchRefusedBlockedAddress},
+		{"IPv4-mapped loopback literal", "http://[::ffff:127.0.0.1]/page", defaultSettings, researcherrors.FetchRefusedBlockedAddress},
+		{"explicit port 80 on loopback", "http://127.0.0.1:80/page", defaultSettings, researcherrors.FetchRefusedBlockedAddress},
+		{"localhost name", "http://localhost/page", defaultSettings, researcherrors.FetchRefusedBlockedAddress},
+		{"IPv6 literal with another port", "http://[::1]:8080/page", defaultSettings, researcherrors.FetchRefusedUnsupportedURL},
+		{"private address in test mode", "http://10.0.0.5/page", webFetcherTestSettings(), researcherrors.FetchRefusedBlockedAddress},
+		{"metadata address in test mode", "http://169.254.169.254/latest", webFetcherTestSettings(), researcherrors.FetchRefusedBlockedAddress},
+		{"shared address space in test mode", "http://100.64.0.1/page", webFetcherTestSettings(), researcherrors.FetchRefusedBlockedAddress},
 	}
 
 	for _, testCase := range testCases {
@@ -317,9 +317,9 @@ func TestFetchChecksEveryRedirectHop(t *testing.T) {
 		path           string
 		expectedReason string
 	}{
-		{"redirect to file", "/to-file", apperrors.FetchRefusedUnsupportedURL},
-		{"redirect to a private address", "/to-private", apperrors.FetchRefusedBlockedAddress},
-		{"six redirects", "/hop/6", apperrors.FetchRefusedTooManyRedirects},
+		{"redirect to file", "/to-file", researcherrors.FetchRefusedUnsupportedURL},
+		{"redirect to a private address", "/to-private", researcherrors.FetchRefusedBlockedAddress},
+		{"six redirects", "/hop/6", researcherrors.FetchRefusedTooManyRedirects},
 	}
 
 	for _, testCase := range testCases {
@@ -380,8 +380,8 @@ func TestFetchRefusesBodiesOverTheCap(t *testing.T) {
 	if len(page.Content) != maximumPageBytes {
 		t.Errorf("expected %d bytes of content, got %d", maximumPageBytes, len(page.Content))
 	}
-	if reason := webFetcherRefusalReason(t, tooLargeError); reason != apperrors.FetchRefusedTooLarge {
-		t.Errorf("expected reason %q, got %q", apperrors.FetchRefusedTooLarge, reason)
+	if reason := webFetcherRefusalReason(t, tooLargeError); reason != researcherrors.FetchRefusedTooLarge {
+		t.Errorf("expected reason %q, got %q", researcherrors.FetchRefusedTooLarge, reason)
 	}
 }
 
@@ -403,11 +403,11 @@ func TestFetchAcceptsOnlyTextMediaTypesAndKnownCharsets(t *testing.T) {
 		{"upper case type and quoted charset", "TEXT/HTML; charset=\"UTF-8\"", 200, "<p>x</p>", "", "", "text/html", "<p>x</p>"},
 		{"us-ascii", "text/plain; charset=us-ascii", 200, "ascii", "", "", "text/plain", "ascii"},
 		{"iso-8859-1 decoded", "text/plain; charset=iso-8859-1", 200, "caf\xe9", "", "", "text/plain", "café"},
-		{"pdf", "application/pdf", 200, "%PDF-1.7", apperrors.FetchRefusedUnsupportedContent, "", "", ""},
-		{"shift_jis", "text/html; charset=shift_jis", 200, "<p>x</p>", apperrors.FetchRefusedUnsupportedContent, "", "", ""},
-		{"missing content type", "-", 200, "<p>x</p>", apperrors.FetchRefusedUnsupportedContent, "", "", ""},
-		{"not found", "text/html", 404, "<p>gone</p>", apperrors.FetchRefusedHTTPStatus, "404", "", ""},
-		{"server error", "text/html", 500, "<p>oops</p>", apperrors.FetchRefusedHTTPStatus, "500", "", ""},
+		{"pdf", "application/pdf", 200, "%PDF-1.7", researcherrors.FetchRefusedUnsupportedContent, "", "", ""},
+		{"shift_jis", "text/html; charset=shift_jis", 200, "<p>x</p>", researcherrors.FetchRefusedUnsupportedContent, "", "", ""},
+		{"missing content type", "-", 200, "<p>x</p>", researcherrors.FetchRefusedUnsupportedContent, "", "", ""},
+		{"not found", "text/html", 404, "<p>gone</p>", researcherrors.FetchRefusedHTTPStatus, "404", "", ""},
+		{"server error", "text/html", 500, "<p>oops</p>", researcherrors.FetchRefusedHTTPStatus, "500", "", ""},
 	}
 
 	for _, testCase := range testCases {
@@ -436,7 +436,7 @@ func TestFetchAcceptsOnlyTextMediaTypesAndKnownCharsets(t *testing.T) {
 				}
 				return
 			}
-			var refusedError *apperrors.ErrPageFetchRefused
+			var refusedError *researcherrors.ErrPageFetchRefused
 			if !errors.As(err, &refusedError) {
 				t.Fatalf("expected ErrPageFetchRefused, got %v", err)
 			}

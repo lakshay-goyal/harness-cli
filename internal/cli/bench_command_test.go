@@ -11,7 +11,8 @@ import (
 	"time"
 
 	"harness_cli/internal/adapters"
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/bencherrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/repositories"
 	"harness_cli/internal/services/bench"
@@ -138,7 +139,7 @@ func TestBenchRunCommandPrintsSummaryAndPassesFlags(t *testing.T) {
 		if !reflect.DeepEqual(benchRunnerService.runOptions, expectedOptions) {
 			t.Errorf("expected the default options %+v, got %+v", expectedOptions, benchRunnerService.runOptions)
 		}
-		if result.ExitCode != apperrors.ExitCodeSuccess {
+		if result.ExitCode != sharederrors.ExitCodeSuccess {
 			t.Fatalf("expected exit 0 for a run returned without error, got %d (%q)", result.ExitCode, result.Stderr)
 		}
 		if lines := benchRunCommandNormalisedLines(result.Stdout); !reflect.DeepEqual(lines, benchRunCommandExpectedSummary) {
@@ -164,7 +165,7 @@ func TestBenchRunCommandPrintsSummaryAndPassesFlags(t *testing.T) {
 			TasksDirectory: "my-tasks", Filter: "job_search,social-weekly-post", OutputDirectory: "results/bench", Parallelism: 4,
 			TaskTimeout: 45 * time.Minute, BinaryPath: "./forge-old", Label: "baseline",
 		}}
-		if result.ExitCode != apperrors.ExitCodeSuccess || !reflect.DeepEqual(benchRunnerService.runOptions, expectedOptions) {
+		if result.ExitCode != sharederrors.ExitCodeSuccess || !reflect.DeepEqual(benchRunnerService.runOptions, expectedOptions) {
 			t.Errorf("expected %+v passed on, got %+v (exit %d, %q)", expectedOptions, benchRunnerService.runOptions, result.ExitCode, result.Stderr)
 		}
 		if benchRunnerService.otherCalls != 0 {
@@ -193,16 +194,16 @@ func TestBenchRunCommandPrintsSummaryBeforeInfraError(t *testing.T) {
 		{
 			name:             "infra failure",
 			run:              benchRunCommandExampleRun(),
-			err:              &apperrors.ErrBenchTasksInfraFailed{RunID: benchRunCommandRunID, FailedCount: 1, SummaryPath: summaryPath},
-			expectedExitCode: apperrors.ExitCodeDependencyUnavailable,
+			err:              &bencherrors.ErrBenchTasksInfraFailed{RunID: benchRunCommandRunID, FailedCount: 1, SummaryPath: summaryPath},
+			expectedExitCode: sharederrors.ExitCodeDependencyUnavailable,
 			expectedMessage:  "1 bench task(s) hit an infrastructure error; see " + summaryPath,
 			expectSummary:    true,
 		},
 		{
 			name:             "cancelled",
 			run:              cancelledRun,
-			err:              &apperrors.ErrBenchRunCancelled{RunID: benchRunCommandRunID, SummaryPath: summaryPath},
-			expectedExitCode: apperrors.ExitCodeCancelled,
+			err:              &bencherrors.ErrBenchRunCancelled{RunID: benchRunCommandRunID, SummaryPath: summaryPath},
+			expectedExitCode: sharederrors.ExitCodeCancelled,
 			expectedMessage:  "bench run " + benchRunCommandRunID + " was cancelled; see " + summaryPath,
 			expectSummary:    true,
 			expectedTaskLine: "social-weekly-post cancelled - 0s",
@@ -210,8 +211,8 @@ func TestBenchRunCommandPrintsSummaryBeforeInfraError(t *testing.T) {
 		{
 			name:             "no run",
 			run:              nil,
-			err:              &apperrors.ErrNoBenchTasks{Filter: "nothing-matches", Source: "embedded tasks"},
-			expectedExitCode: apperrors.ExitCodeNotFound,
+			err:              &bencherrors.ErrNoBenchTasks{Filter: "nothing-matches", Source: "embedded tasks"},
+			expectedExitCode: sharederrors.ExitCodeNotFound,
 			expectedMessage:  `no bench task in embedded tasks matches filter "nothing-matches"`,
 			expectSummary:    false,
 		},
@@ -261,7 +262,7 @@ func TestBenchRunCommandWithBadFlagsExits(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			result := runCommandForTest(t, newBenchCommand(benchRunCommandRealService()), "", testCase.arguments...)
 
-			if result.ExitCode != apperrors.ExitCodeInvalidInput {
+			if result.ExitCode != sharederrors.ExitCodeInvalidInput {
 				t.Errorf("expected exit 2, got %d (%q)", result.ExitCode, result.Stderr)
 			}
 			if !strings.HasPrefix(result.Stderr, "Error: invalid "+testCase.expectedField+":") || result.Stdout != "" {
@@ -275,11 +276,11 @@ func TestBenchRunCommandWithBadFlagsExits(t *testing.T) {
 		arguments        []string
 		expectedExitCode int
 	}{
-		{name: "parallel two", arguments: []string{"run", "--parallel", "two"}, expectedExitCode: apperrors.ExitCodeInternalError},
-		{name: "parallel 2.5", arguments: []string{"run", "--parallel", "2.5"}, expectedExitCode: apperrors.ExitCodeInternalError},
-		{name: "task timeout abc", arguments: []string{"run", "--task-timeout", "abc"}, expectedExitCode: apperrors.ExitCodeInternalError},
-		{name: "task timeout without a unit", arguments: []string{"run", "--task-timeout", "90"}, expectedExitCode: apperrors.ExitCodeInternalError},
-		{name: "extra argument", arguments: []string{"run", "extra"}, expectedExitCode: apperrors.ExitCodeInvalidInput},
+		{name: "parallel two", arguments: []string{"run", "--parallel", "two"}, expectedExitCode: sharederrors.ExitCodeInternalError},
+		{name: "parallel 2.5", arguments: []string{"run", "--parallel", "2.5"}, expectedExitCode: sharederrors.ExitCodeInternalError},
+		{name: "task timeout abc", arguments: []string{"run", "--task-timeout", "abc"}, expectedExitCode: sharederrors.ExitCodeInternalError},
+		{name: "task timeout without a unit", arguments: []string{"run", "--task-timeout", "90"}, expectedExitCode: sharederrors.ExitCodeInternalError},
+		{name: "extra argument", arguments: []string{"run", "extra"}, expectedExitCode: sharederrors.ExitCodeInvalidInput},
 	}
 	for _, testCase := range commandCases {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -314,7 +315,7 @@ func TestBenchCommandWithoutSubCommandPrintsHelp(t *testing.T) {
 
 	result := runCommandForTest(t, newBenchCommand(benchRunnerService), "")
 
-	if result.ExitCode != apperrors.ExitCodeSuccess || result.Stderr != "" {
+	if result.ExitCode != sharederrors.ExitCodeSuccess || result.Stderr != "" {
 		t.Fatalf("expected exit 0 with no error, got %d (%q)", result.ExitCode, result.Stderr)
 	}
 	if !strings.Contains(result.Stdout, "Available Commands:") || !strings.Contains(result.Stdout, "  run ") {
@@ -334,7 +335,7 @@ func TestBenchCommandWithUnknownSubCommandOrHelpFlagDoesNotRun(t *testing.T) {
 
 		result := runCommandForTest(t, newBenchCommand(benchRunnerService), "", "runn")
 
-		if result.ExitCode != apperrors.ExitCodeSuccess && result.ExitCode != apperrors.ExitCodeInternalError {
+		if result.ExitCode != sharederrors.ExitCodeSuccess && result.ExitCode != sharederrors.ExitCodeInternalError {
 			t.Errorf("expected Cobra's help (exit 0) or unknown-command error (exit 1), got %d (%q)", result.ExitCode, result.Stderr)
 		}
 		if strings.Contains(result.Stdout, "Bench run ") || !strings.Contains(result.Stdout+result.Stderr, "run") {
@@ -353,7 +354,7 @@ func TestBenchCommandWithUnknownSubCommandOrHelpFlagDoesNotRun(t *testing.T) {
 
 		result := runCommandForTest(t, newBenchCommand(benchRunnerService), "", "run", "-h")
 
-		if result.ExitCode != apperrors.ExitCodeSuccess || result.Stderr != "" {
+		if result.ExitCode != sharederrors.ExitCodeSuccess || result.Stderr != "" {
 			t.Fatalf("expected exit 0 with no error, got %d (%q)", result.ExitCode, result.Stderr)
 		}
 		for _, flagName := range []string{"--tasks", "--filter", "--out", "--parallel", "--task-timeout", "--binary", "--label"} {

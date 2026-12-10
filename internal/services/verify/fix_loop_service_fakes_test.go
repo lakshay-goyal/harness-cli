@@ -11,7 +11,8 @@ import (
 	"time"
 
 	"harness_cli/internal/adapters"
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
+	"harness_cli/internal/apperrors/verifyerrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/repositories"
 	"harness_cli/internal/requests"
@@ -117,7 +118,7 @@ func fixLoopNodeFailAnswer(reportPath string, nodeID string, nodeKind string, as
 	})
 	return fixLoopVerifyAnswer{
 		outcome: VerifyOutcome{Report: report, ReportPath: reportPath},
-		err:     apperrors.NewErrVerificationFailed(reportPath, []string{models.LayerL1}),
+		err:     verifyerrors.NewErrVerificationFailed(reportPath, []string{models.LayerL1}),
 	}
 }
 
@@ -138,7 +139,7 @@ func fixLoopEdgeFailAnswer(reportPath string, from string, to string, nodeID str
 	})
 	return fixLoopVerifyAnswer{
 		outcome: VerifyOutcome{Report: report, ReportPath: reportPath},
-		err:     apperrors.NewErrVerificationFailed(reportPath, []string{models.LayerL2}),
+		err:     verifyerrors.NewErrVerificationFailed(reportPath, []string{models.LayerL2}),
 	}
 }
 
@@ -159,7 +160,7 @@ func fixLoopInfraAnswer(reportPath string) fixLoopVerifyAnswer {
 	})
 	return fixLoopVerifyAnswer{
 		outcome: VerifyOutcome{Report: report, ReportPath: reportPath},
-		err:     apperrors.NewErrVerificationInfrastructure(reportPath, []string{models.LayerL1}),
+		err:     verifyerrors.NewErrVerificationInfrastructure(reportPath, []string{models.LayerL1}),
 	}
 }
 
@@ -543,17 +544,17 @@ func (fixture *fixLoopFixture) expectNoBlockedReport() {
 }
 
 // fixLoopExpectBudgetExhausted fails the test unless err is ErrFixBudgetExhausted (exit 7) with the stop reason.
-func fixLoopExpectBudgetExhausted(t *testing.T, err error, expectedStopReason string) *apperrors.ErrFixBudgetExhausted {
+func fixLoopExpectBudgetExhausted(t *testing.T, err error, expectedStopReason string) *verifyerrors.ErrFixBudgetExhausted {
 	t.Helper()
-	var budgetExhausted *apperrors.ErrFixBudgetExhausted
+	var budgetExhausted *verifyerrors.ErrFixBudgetExhausted
 	if !errors.As(err, &budgetExhausted) {
 		t.Fatalf("expected ErrFixBudgetExhausted, got %v", err)
 	}
 	if budgetExhausted.StopReason != expectedStopReason {
 		t.Errorf("expected stop reason %q, got %q", expectedStopReason, budgetExhausted.StopReason)
 	}
-	if apperrors.ExitCodeFor(err) != apperrors.ExitCodeBlocked {
-		t.Errorf("expected exit 7, got %d", apperrors.ExitCodeFor(err))
+	if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeBlocked {
+		t.Errorf("expected exit 7, got %d", sharederrors.ExitCodeFor(err))
 	}
 	return budgetExhausted
 }

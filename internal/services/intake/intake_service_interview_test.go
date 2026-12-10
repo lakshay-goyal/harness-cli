@@ -13,7 +13,8 @@ import (
 	"time"
 
 	"harness_cli/internal/adapters"
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/intakeerrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/assets"
 	"harness_cli/internal/models"
 	"harness_cli/internal/requests"
@@ -34,14 +35,14 @@ func intakeProposalJSON(prefills string, questions string) string {
 // intakeRequireAnswerRejected fails unless err is ErrIntakeAnswerRejected for the slot after 3 tries (exit 2).
 func intakeRequireAnswerRejected(t *testing.T, err error, slot string) {
 	t.Helper()
-	var rejectedError *apperrors.ErrIntakeAnswerRejected
+	var rejectedError *intakeerrors.ErrIntakeAnswerRejected
 	if !errors.As(err, &rejectedError) {
 		t.Fatalf("expected ErrIntakeAnswerRejected, got %v", err)
 	}
 	if rejectedError.Slot != slot || rejectedError.Attempts != 3 {
 		t.Errorf("expected slot %q attempts 3, got %q %d", slot, rejectedError.Slot, rejectedError.Attempts)
 	}
-	requireExitCode(t, err, apperrors.ExitCodeInvalidInput)
+	requireExitCode(t, err, sharederrors.ExitCodeInvalidInput)
 }
 
 // T10 (R11, D04): the high-leverage slots come first, round one asks at most 8, and ambiguity 0 ends the interview.
@@ -77,7 +78,7 @@ func TestRunIntakeNeverAsksMoreThanSixteenQuestions(t *testing.T) {
 
 	_, err := harness.runIntake(intakeTestRequest())
 
-	if err != nil && !errors.As(err, new(*apperrors.ErrIntakeDraftIncomplete)) {
+	if err != nil && !errors.As(err, new(*intakeerrors.ErrIntakeDraftIncomplete)) {
 		t.Fatalf("expected a saved draft, got %v", err)
 	}
 	if len(harness.prompter.asked) != 16 {
@@ -124,7 +125,7 @@ func TestRunIntakeProposalCallUsesInterviewerProfileAndDataBlock(t *testing.T) {
 
 	_, err := harness.runIntake(requests.IntakeRequest{Goal: hostileGoal})
 
-	if err != nil && !errors.As(err, new(*apperrors.ErrIntakeDraftIncomplete)) {
+	if err != nil && !errors.As(err, new(*intakeerrors.ErrIntakeDraftIncomplete)) {
 		t.Fatalf("expected a saved draft, got %v", err)
 	}
 	proposalCalls := harness.core.callsFor(intakeTestTaskPropose)
@@ -449,11 +450,11 @@ func TestRunIntakeReturnsPrompterAndSinkErrorsUnchanged(t *testing.T) {
 
 		_, err := harness.runIntake(intakeTestRequest())
 
-		var missingError *apperrors.ErrAnswerMissing
+		var missingError *sharederrors.ErrAnswerMissing
 		if !errors.As(err, &missingError) {
 			t.Fatalf("expected ErrAnswerMissing, got %v", err)
 		}
-		requireExitCode(t, err, apperrors.ExitCodeInvalidInput)
+		requireExitCode(t, err, sharederrors.ExitCodeInvalidInput)
 		if status := harness.intakeStatus(t); status != models.PhaseStatusRunning {
 			t.Errorf("expected intake running, got %q", status)
 		}
@@ -465,19 +466,19 @@ func TestRunIntakeReturnsPrompterAndSinkErrorsUnchanged(t *testing.T) {
 		ctx, cancel := context.WithCancel(context.Background())
 		defer cancel()
 		harness.prompter.failOnAsk = 2
-		harness.prompter.failError = apperrors.NewErrPromptInputClosed("irreversible_actions")
+		harness.prompter.failError = sharederrors.NewErrPromptInputClosed("irreversible_actions")
 		harness.prompter.cancelOnFailure = cancel
 
 		_, err := harness.service.RunIntake(ctx, intakeTestRequest(), harness.prompter)
 
-		var closedError *apperrors.ErrPromptInputClosed
+		var closedError *sharederrors.ErrPromptInputClosed
 		if !errors.As(err, &closedError) {
 			t.Fatalf("expected ErrPromptInputClosed, got %v", err)
 		}
-		if errors.As(err, new(*apperrors.ErrIntakeCancelled)) {
+		if errors.As(err, new(*intakeerrors.ErrIntakeCancelled)) {
 			t.Errorf("expected the closed-input error not wrapped in ErrIntakeCancelled")
 		}
-		requireExitCode(t, err, apperrors.ExitCodeCancelled)
+		requireExitCode(t, err, sharederrors.ExitCodeCancelled)
 		if !strings.Contains(err.Error(), "--answers <file>") {
 			t.Errorf("expected the message to name --answers <file>, got %q", err.Error())
 		}
@@ -657,7 +658,7 @@ func TestRunIntakeRegulatedGoalLeavesWithAutonomyAtMostL1(t *testing.T) {
 	t.Run("apply error", func(t *testing.T) {
 		harness := newTestIntakeService(t, intakeTestOptions{})
 		harness.policy.verdict = intakeRegulatedVerdict(models.RegulatedDomainFinance)
-		applyError := apperrors.NewErrPolicyClassifierFailed("invalid_verdict", nil)
+		applyError := sharederrors.NewErrPolicyClassifierFailed("invalid_verdict", nil)
 		harness.policy.applyError = applyError
 
 		_, err := harness.runIntake(intakeTestRequest())

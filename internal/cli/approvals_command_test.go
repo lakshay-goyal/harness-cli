@@ -5,7 +5,8 @@ import (
 	"reflect"
 	"testing"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/deployerrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 )
 
@@ -33,7 +34,7 @@ func TestApprovalCommandsListApproveAndReject(t *testing.T) {
 
 		result := runCommandForTest(t, newApprovalsCommand(approvalService), "")
 
-		if result.ExitCode != apperrors.ExitCodeSuccess {
+		if result.ExitCode != sharederrors.ExitCodeSuccess {
 			t.Fatalf("expected success, got %d (%q)", result.ExitCode, result.Stderr)
 		}
 		expectedLines := []string{
@@ -48,7 +49,7 @@ func TestApprovalCommandsListApproveAndReject(t *testing.T) {
 	t.Run("none", func(t *testing.T) {
 		result := runCommandForTest(t, newApprovalsCommand(&deployCommandFakeApprovalService{pending: []models.PendingApproval{}}), "")
 
-		if result.ExitCode != apperrors.ExitCodeSuccess || result.Stdout != "No pending approvals.\n" {
+		if result.ExitCode != sharederrors.ExitCodeSuccess || result.Stdout != "No pending approvals.\n" {
 			t.Errorf("expected `No pending approvals.`, got %q", result.Stdout)
 		}
 	})
@@ -68,7 +69,7 @@ func TestApprovalCommandsListApproveAndReject(t *testing.T) {
 
 		result := runCommandForTest(t, newApproveCommand(deployService), "", deployCommandApprovalRunID, "--node", "approve")
 
-		if result.ExitCode != apperrors.ExitCodeSuccess || result.Stdout != "Approved "+deployCommandApprovalRunID+"/approve; run succeeded\n" {
+		if result.ExitCode != sharederrors.ExitCodeSuccess || result.Stdout != "Approved "+deployCommandApprovalRunID+"/approve; run succeeded\n" {
 			t.Errorf("expected the approve line, got %d and %q (%q)", result.ExitCode, result.Stdout, result.Stderr)
 		}
 		expected := []models.ApprovalDecision{{RunID: deployCommandApprovalRunID, NodeID: "approve", Decision: models.ApprovalStatusApproved, DecidedBy: models.ApprovalDeciderCLI}}
@@ -83,7 +84,7 @@ func TestApprovalCommandsListApproveAndReject(t *testing.T) {
 
 		result := runCommandForTest(t, newRejectCommand(deployService), "", deployCommandApprovalRunID, "--reason", "bad tone", "--node", "approve")
 
-		if result.ExitCode != apperrors.ExitCodeSuccess || result.Stdout != "Rejected "+deployCommandApprovalRunID+"/approve; run failed (approval_rejected)\n" {
+		if result.ExitCode != sharederrors.ExitCodeSuccess || result.Stdout != "Rejected "+deployCommandApprovalRunID+"/approve; run failed (approval_rejected)\n" {
 			t.Errorf("expected the reject line, got %d and %q (%q)", result.ExitCode, result.Stdout, result.Stderr)
 		}
 		expected := []models.ApprovalDecision{{RunID: deployCommandApprovalRunID, NodeID: "approve", Decision: models.ApprovalStatusRejected,
@@ -94,11 +95,11 @@ func TestApprovalCommandsListApproveAndReject(t *testing.T) {
 	})
 
 	t.Run("service error keeps its code", func(t *testing.T) {
-		deployService := &deployCommandFakeDeployService{err: apperrors.NewErrApprovalExpired(deployCommandApprovalRunID, "approve", "2026-12-02T18:00:03Z")}
+		deployService := &deployCommandFakeDeployService{err: deployerrors.NewErrApprovalExpired(deployCommandApprovalRunID, "approve", "2026-12-02T18:00:03Z")}
 
 		result := runCommandForTest(t, newApproveCommand(deployService), "", deployCommandApprovalRunID, "--node", "approve")
 
-		if result.ExitCode != apperrors.ExitCodeConflict || result.Stdout != "" {
+		if result.ExitCode != sharederrors.ExitCodeConflict || result.Stdout != "" {
 			t.Errorf("expected exit 4 and no stdout, got %d and %q", result.ExitCode, result.Stdout)
 		}
 	})
@@ -122,7 +123,7 @@ func TestApprovalCommandsListApproveAndReject(t *testing.T) {
 
 			result := runCommandForTest(t, command, "", refusedCase.arguments...)
 
-			if result.ExitCode != apperrors.ExitCodeInvalidInput || deployService.totalCalls() != 0 {
+			if result.ExitCode != sharederrors.ExitCodeInvalidInput || deployService.totalCalls() != 0 {
 				t.Errorf("expected exit 2 before the service, got %d (%q)", result.ExitCode, result.Stderr)
 			}
 		})

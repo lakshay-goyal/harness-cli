@@ -14,7 +14,8 @@ import (
 	"unicode/utf8"
 
 	"harness_cli/internal/adapters"
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
+	"harness_cli/internal/apperrors/verifyerrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/testutil"
 )
@@ -365,11 +366,11 @@ func TestGenerateEvalSetWithFailedCoreRunReturnsGoldenCasesUnavailable(t *testin
 
 			set, _, err := evalGeneratorRun(t, core, evalGeneratorRequest(t, "draft"))
 
-			var unavailableError *apperrors.ErrGoldenCasesUnavailable
+			var unavailableError *verifyerrors.ErrGoldenCasesUnavailable
 			if !errors.As(err, &unavailableError) || unavailableError.NodeID != "draft" || unavailableError.Reason == "" {
 				t.Fatalf("expected ErrGoldenCasesUnavailable for draft with a reason, got %v", err)
 			}
-			requireExitCode(t, err, apperrors.ExitCodeDependencyUnavailable)
+			requireExitCode(t, err, sharederrors.ExitCodeDependencyUnavailable)
 			if set != nil {
 				t.Errorf("expected no set, got %+v", set)
 			}
@@ -383,11 +384,11 @@ func TestGenerateEvalSetWithFailedCoreRunReturnsGoldenCasesUnavailable(t *testin
 
 		set, _, err := evalGeneratorRun(t, core, evalGeneratorRequest(t, "draft"))
 
-		var noValidError *apperrors.ErrNoValidGoldenCases
+		var noValidError *verifyerrors.ErrNoValidGoldenCases
 		if !errors.As(err, &noValidError) || noValidError.NodeID != "draft" || noValidError.Generated != 3 {
 			t.Fatalf("expected ErrNoValidGoldenCases for draft with 3 generated, got %v", err)
 		}
-		requireExitCode(t, err, apperrors.ExitCodeCheckFailed)
+		requireExitCode(t, err, sharederrors.ExitCodeCheckFailed)
 		if set != nil {
 			t.Errorf("expected no set, got %+v", set)
 		}

@@ -4,7 +4,7 @@ import (
 	"context"
 	"strings"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/bencherrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/services/shared"
 )
@@ -33,7 +33,7 @@ func (service *ablationGuardedDeployService) Deploy(ctx context.Context, target 
 
 	// 2. Refuse while an ablation decided the latest verify or research gate.
 	if gate, note := latestAblatedGate(state); gate != "" {
-		return nil, apperrors.NewErrAblatedGateNotDeployable(gate, note)
+		return nil, bencherrors.NewErrAblatedGateNotDeployable(gate, note)
 	}
 
 	// 3. Deploy as usual.

@@ -6,7 +6,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/builderrors"
 )
 
 // nodeVersionTimeout bounds `node --version`, which answers at once on a healthy install.
@@ -88,7 +88,7 @@ func (runner *processNodeRunner) CheckVersion(ctx context.Context) (string, erro
 	}
 	if processResult.ExitCode != 0 {
 		stderrText := firstCharactersOfNodeOutput(strings.TrimSpace(string(processResult.Stderr)), nodeVersionOutputLimit)
-		return "", apperrors.NewErrNodeVersionUnreadable(runner.nodeCommand, stderrText)
+		return "", builderrors.NewErrNodeVersionUnreadable(runner.nodeCommand, stderrText)
 	}
 	return strings.TrimSpace(string(processResult.Stdout)), nil
 }

@@ -8,7 +8,7 @@ import (
 	"testing"
 
 	"harness_cli/internal/adapters"
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 )
 
@@ -102,15 +102,15 @@ func TestCheckQuestionRejectsEachBrokenRule(t *testing.T) {
 
 			err := adapters.CheckQuestion(question)
 
-			var invalidQuestion *apperrors.ErrInvalidQuestion
+			var invalidQuestion *sharederrors.ErrInvalidQuestion
 			if !errors.As(err, &invalidQuestion) {
 				t.Fatalf("expected ErrInvalidQuestion, got %v", err)
 			}
 			if invalidQuestion.Reason != testCase.expectedReason {
 				t.Fatalf("expected reason %q, got %q", testCase.expectedReason, invalidQuestion.Reason)
 			}
-			if apperrors.ExitCodeFor(err) != apperrors.ExitCodeInternalError {
-				t.Fatalf("expected exit 1, got %d", apperrors.ExitCodeFor(err))
+			if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeInternalError {
+				t.Fatalf("expected exit 1, got %d", sharederrors.ExitCodeFor(err))
 			}
 		})
 	}
@@ -242,7 +242,7 @@ func TestResolveAnswerTextsRejectsInvalidTextsWithReason(t *testing.T) {
 
 			_, err := adapters.ResolveAnswerTexts(question, testCase.texts)
 
-			var invalidAnswer *apperrors.ErrInvalidAnswer
+			var invalidAnswer *sharederrors.ErrInvalidAnswer
 			if !errors.As(err, &invalidAnswer) {
 				t.Fatalf("expected ErrInvalidAnswer, got %v", err)
 			}
@@ -252,8 +252,8 @@ func TestResolveAnswerTextsRejectsInvalidTextsWithReason(t *testing.T) {
 			if invalidAnswer.QuestionID != question.ID {
 				t.Fatalf("expected question id %q, got %q", question.ID, invalidAnswer.QuestionID)
 			}
-			if apperrors.ExitCodeFor(err) != apperrors.ExitCodeInvalidInput {
-				t.Fatalf("expected exit 2, got %d", apperrors.ExitCodeFor(err))
+			if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeInvalidInput {
+				t.Fatalf("expected exit 2, got %d", sharederrors.ExitCodeFor(err))
 			}
 		})
 	}

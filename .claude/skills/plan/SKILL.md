@@ -14,7 +14,7 @@ argument-hint: "<what you want to change>"
    | # | layer | file | new/changed/none | what | copies (reference example) |
    | 1 | model / file format      | internal/models/…          |
    | 2 | migration needed?         | (migration skill)          |
-   | 3 | errors                    | internal/apperrors/…       |
+   | 3 | errors                    | internal/apperrors/<phase>errors/… |
    | 4 | repository                | internal/repositories/…    |
    | 5 | storage                   | internal/storage/…         |
    | 6 | request + validators      | internal/requests/…        |

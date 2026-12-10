@@ -13,7 +13,8 @@ import (
 	"time"
 
 	"harness_cli/internal/adapters"
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/designerrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/repositories"
 	"harness_cli/internal/services/intake"
@@ -304,7 +305,7 @@ func (phase *designFakePhaseService) RecordGate(gate models.GateRecord) error {
 		return phase.recordGateError
 	}
 	if phase.designPassed {
-		return apperrors.NewErrPhaseNotRunning(string(models.PhaseDesign), string(models.PhaseStatusPassed))
+		return sharederrors.NewErrPhaseNotRunning(string(models.PhaseDesign), string(models.PhaseStatusPassed))
 	}
 	phase.gates = append(phase.gates, gate)
 	return nil
@@ -416,7 +417,7 @@ func (service *designFakeSpecLintService) LintSpec(specPath string) (models.Lint
 	for index := 0; index < errorCount; index++ {
 		report.Findings = append(report.Findings, models.LintFinding{RuleID: "L0-03", Severity: "error", NodeID: "publish", Path: "nodes[4]", Message: "missing idempotency key"})
 	}
-	lintError := apperrors.NewErrLintFailed(specPath, errorCount)
+	lintError := designerrors.NewErrLintFailed(specPath, errorCount)
 	if service.emptyReportOnFailure {
 		return models.LintReport{}, lintError
 	}

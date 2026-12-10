@@ -5,7 +5,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 )
 
@@ -13,11 +13,11 @@ import (
 func guardPromoteRequest(request PromoteRecipesRequest) error {
 	if request.MinimumRuns < MinimumRunsLowerLimit || request.MinimumRuns > MinimumRunsUpperLimit {
 		reason := fmt.Sprintf("must be between %d and %d", MinimumRunsLowerLimit, MinimumRunsUpperLimit)
-		return apperrors.NewErrInvalidInput("min runs", reason)
+		return sharederrors.NewErrInvalidInput("min runs", reason)
 	}
 	for _, directory := range request.ExtraProjectDirectories {
 		if strings.TrimSpace(directory) == "" {
-			return apperrors.NewErrInvalidInput("from", "must not be blank")
+			return sharederrors.NewErrInvalidInput("from", "must not be blank")
 		}
 	}
 	return nil

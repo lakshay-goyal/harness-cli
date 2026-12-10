@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 )
 
@@ -69,15 +69,15 @@ func upgradeAndDecode(t *testing.T, data []byte) *models.ProjectState {
 }
 
 // requireProjectStateCorrupt fails the test unless err is an ErrProjectStateCorrupt with exit code 1.
-func requireProjectStateCorrupt(t *testing.T, err error) *apperrors.ErrProjectStateCorrupt {
+func requireProjectStateCorrupt(t *testing.T, err error) *sharederrors.ErrProjectStateCorrupt {
 	t.Helper()
 
-	var corruptError *apperrors.ErrProjectStateCorrupt
+	var corruptError *sharederrors.ErrProjectStateCorrupt
 	if !errors.As(err, &corruptError) {
 		t.Fatalf("expected ErrProjectStateCorrupt, got %v", err)
 	}
-	if apperrors.ExitCodeFor(err) != apperrors.ExitCodeInternalError {
-		t.Errorf("expected exit code %d, got %d", apperrors.ExitCodeInternalError, apperrors.ExitCodeFor(err))
+	if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeInternalError {
+		t.Errorf("expected exit code %d, got %d", sharederrors.ExitCodeInternalError, sharederrors.ExitCodeFor(err))
 	}
 	return corruptError
 }
@@ -167,7 +167,7 @@ func TestUpgradeProjectStateRejectsANewerVersion(t *testing.T) {
 
 	_, err := UpgradeProjectState(data)
 
-	var unsupportedError *apperrors.ErrUnsupportedProjectStateVersion
+	var unsupportedError *sharederrors.ErrUnsupportedProjectStateVersion
 	if !errors.As(err, &unsupportedError) {
 		t.Fatalf("expected ErrUnsupportedProjectStateVersion, got %v", err)
 	}
@@ -178,8 +178,8 @@ func TestUpgradeProjectStateRejectsANewerVersion(t *testing.T) {
 	if err.Error() != expectedMessage {
 		t.Errorf("expected message %q, got %q", expectedMessage, err.Error())
 	}
-	if apperrors.ExitCodeFor(err) != apperrors.ExitCodeInternalError {
-		t.Errorf("expected exit code 1, got %d", apperrors.ExitCodeFor(err))
+	if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeInternalError {
+		t.Errorf("expected exit code 1, got %d", sharederrors.ExitCodeFor(err))
 	}
 }
 

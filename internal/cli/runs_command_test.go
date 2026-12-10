@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 )
 
@@ -30,7 +30,7 @@ func TestRunsCommandListsRunsAndStartsOne(t *testing.T) {
 
 		result := runCommandForTest(t, newRunsCommand(runQueryService, &deployCommandFakeDeployService{}), "")
 
-		if result.ExitCode != apperrors.ExitCodeSuccess {
+		if result.ExitCode != sharederrors.ExitCodeSuccess {
 			t.Fatalf("expected success, got %d (%q)", result.ExitCode, result.Stderr)
 		}
 		lines := deployCommandNormalisedLines(result.Stdout)
@@ -47,7 +47,7 @@ func TestRunsCommandListsRunsAndStartsOne(t *testing.T) {
 
 		result := runCommandForTest(t, newRunsCommand(runQueryService, &deployCommandFakeDeployService{}), "", "--limit", "5")
 
-		if result.ExitCode != apperrors.ExitCodeSuccess || !reflect.DeepEqual(runQueryService.limits, []int{5}) {
+		if result.ExitCode != sharederrors.ExitCodeSuccess || !reflect.DeepEqual(runQueryService.limits, []int{5}) {
 			t.Errorf("expected --limit 5 passed on, got %v (%d)", runQueryService.limits, result.ExitCode)
 		}
 	})
@@ -58,7 +58,7 @@ func TestRunsCommandListsRunsAndStartsOne(t *testing.T) {
 		result := runCommandForTest(t, newRunsCommand(runQueryService, &deployCommandFakeDeployService{}), "", "--json")
 
 		object := deployCommandRequireOneJSONObject(t, result.Stdout)
-		if _, found := object["runs"]; !found || result.ExitCode != apperrors.ExitCodeSuccess {
+		if _, found := object["runs"]; !found || result.ExitCode != sharederrors.ExitCodeSuccess {
 			t.Errorf("expected {\"runs\": …}, got %s", result.Stdout)
 		}
 	})
@@ -68,7 +68,7 @@ func TestRunsCommandListsRunsAndStartsOne(t *testing.T) {
 
 		result := runCommandForTest(t, newRunsCommand(runQueryService, &deployCommandFakeDeployService{}), "")
 
-		if result.ExitCode != apperrors.ExitCodeSuccess || result.Stdout != "No runs yet.\n" {
+		if result.ExitCode != sharederrors.ExitCodeSuccess || result.Stdout != "No runs yet.\n" {
 			t.Errorf("expected `No runs yet.`, got %q", result.Stdout)
 		}
 	})
@@ -78,7 +78,7 @@ func TestRunsCommandListsRunsAndStartsOne(t *testing.T) {
 
 		result := runCommandForTest(t, newRunsCommand(&deployCommandFakeRunQueryService{}, deployService), "", "start", "--scheduled")
 
-		if result.ExitCode != apperrors.ExitCodeSuccess || result.Stdout != "not a fire time\n" {
+		if result.ExitCode != sharederrors.ExitCodeSuccess || result.Stdout != "not a fire time\n" {
 			t.Errorf("expected `not a fire time`, got %d and %q", result.ExitCode, result.Stdout)
 		}
 		if !reflect.DeepEqual(deployService.startScheduled, []bool{true}) {
@@ -104,7 +104,7 @@ func TestRunsCommandListsRunsAndStartsOne(t *testing.T) {
 
 			result := runCommandForTest(t, newRunsCommand(&deployCommandFakeRunQueryService{}, deployService), "", "start")
 
-			if result.ExitCode != apperrors.ExitCodeSuccess || result.Stdout != startCase.expectedLine+"\n" {
+			if result.ExitCode != sharederrors.ExitCodeSuccess || result.Stdout != startCase.expectedLine+"\n" {
 				t.Errorf("expected %q, got %d and %q", startCase.expectedLine, result.ExitCode, result.Stdout)
 			}
 			if !reflect.DeepEqual(deployService.startScheduled, []bool{false}) {
@@ -128,7 +128,7 @@ func TestRunsCommandListsRunsAndStartsOne(t *testing.T) {
 
 			result := runCommandForTest(t, newRunsCommand(runQueryService, deployService), "", refusedCase.arguments...)
 
-			if result.ExitCode != apperrors.ExitCodeInvalidInput || len(runQueryService.limits) != 0 || deployService.totalCalls() != 0 {
+			if result.ExitCode != sharederrors.ExitCodeInvalidInput || len(runQueryService.limits) != 0 || deployService.totalCalls() != 0 {
 				t.Errorf("expected exit 2 before any service call, got %d (%q)", result.ExitCode, result.Stderr)
 			}
 		})

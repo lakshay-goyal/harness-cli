@@ -4,7 +4,7 @@ import (
 	"errors"
 	"testing"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
@@ -35,7 +35,7 @@ func TestOpenWorkspaceRefusesFoldersOutsideTheForgeFolder(t *testing.T) {
 
 			_, err := service.openWorkspace(workspace, testutil.FixedClock())
 
-			var invalidInput *apperrors.ErrInvalidInput
+			var invalidInput *sharederrors.ErrInvalidInput
 			if errors.As(err, &invalidInput) != testCase.expectedRefused {
 				t.Fatalf("expected refused %v, got %v", testCase.expectedRefused, err)
 			}

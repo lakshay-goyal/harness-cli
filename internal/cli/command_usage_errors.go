@@ -6,7 +6,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
 )
 
 // A usage mistake (a wrong number of arguments, an unknown flag or an unknown command) is bad input: exit 2, the
@@ -49,16 +49,16 @@ func (check argumentsCheck) validate(command *cobra.Command, arguments []string)
 	if err == nil {
 		return nil
 	}
-	var exitCoder apperrors.ExitCoder
+	var exitCoder sharederrors.ExitCoder
 	if errors.As(err, &exitCoder) {
 		return err
 	}
-	return apperrors.NewErrInvalidInput(usageArgumentsField, err.Error())
+	return sharederrors.NewErrInvalidInput(usageArgumentsField, err.Error())
 }
 
 // flagUsageError turns a flag that cannot be parsed into ErrInvalidInput (exit 2).
 func flagUsageError(command *cobra.Command, err error) error {
-	return apperrors.NewErrInvalidInput(usageFlagsField, err.Error())
+	return sharederrors.NewErrInvalidInput(usageFlagsField, err.Error())
 }
 
 // refuseUnknownCommand refuses `forge <word>` when <word> is no command.
@@ -66,7 +66,7 @@ func refuseUnknownCommand(command *cobra.Command, arguments []string) error {
 	if len(arguments) == 0 {
 		return nil
 	}
-	return apperrors.NewErrInvalidInput(usageArgumentsField, fmt.Sprintf(unknownCommandFormat, arguments[0], command.CommandPath()))
+	return sharederrors.NewErrInvalidInput(usageArgumentsField, fmt.Sprintf(unknownCommandFormat, arguments[0], command.CommandPath()))
 }
 
 // showRootHelp prints the help when `forge` runs without a command, as before.
@@ -79,7 +79,7 @@ func requireNoCommandArguments(command *cobra.Command, arguments []string) error
 	if len(arguments) == 0 {
 		return nil
 	}
-	return apperrors.NewErrInvalidInput(usageArgumentsField, "forge "+command.Name()+" takes no arguments")
+	return sharederrors.NewErrInvalidInput(usageArgumentsField, "forge "+command.Name()+" takes no arguments")
 }
 
 // requireOneRunID needs exactly one run id, with exit 2 otherwise (logs, approve, reject).
@@ -87,11 +87,11 @@ func requireOneRunID(command *cobra.Command, arguments []string) error {
 	if len(arguments) == 1 {
 		return nil
 	}
-	return apperrors.NewErrInvalidInput("run_id", "forge "+command.Name()+" takes exactly one run id")
+	return sharederrors.NewErrInvalidInput("run_id", "forge "+command.Name()+" takes exactly one run id")
 }
 
 // commandFlagError turns a flag Cobra cannot parse (an unknown flag, --limit abc) into ErrInvalidInput (exit 2).
 // The root sets flagUsageError for every command; commands built alone (in their own tests) set this one.
 func commandFlagError(command *cobra.Command, err error) error {
-	return apperrors.NewErrInvalidInput(usageFlagsField, err.Error())
+	return sharederrors.NewErrInvalidInput(usageFlagsField, err.Error())
 }

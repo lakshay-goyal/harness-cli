@@ -7,7 +7,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/deployerrors"
 	"harness_cli/internal/dtos"
 	"harness_cli/internal/mappers"
 	"harness_cli/internal/models"
@@ -69,7 +69,7 @@ func probeRecordPath(runID string) string {
 
 // probeRanButDidNotPass reports whether the error is ErrLiveProbeFailed and a record came back with it.
 func probeRanButDidNotPass(record *models.LiveProbeRecord, err error) bool {
-	var probeFailedError *apperrors.ErrLiveProbeFailed
+	var probeFailedError *deployerrors.ErrLiveProbeFailed
 	return record != nil && errors.As(err, &probeFailedError)
 }
 

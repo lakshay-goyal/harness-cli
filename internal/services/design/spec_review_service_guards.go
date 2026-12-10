@@ -11,7 +11,8 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/designerrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 )
 
@@ -51,26 +52,26 @@ func ParseSpecReviewVerdict(verdictJSON []byte, nodeIdentifiers []string) ([]mod
 // splitSpecReviewVerdict checks the outer object and returns the raw text of each finding.
 func splitSpecReviewVerdict(verdictJSON []byte) ([]json.RawMessage, error) {
 	if !utf8.Valid(verdictJSON) {
-		return nil, apperrors.NewErrSpecReviewVerdictInvalid("the verdict is not valid UTF-8")
+		return nil, designerrors.NewErrSpecReviewVerdictInvalid("the verdict is not valid UTF-8")
 	}
 	fields, err := decodeSpecReviewObject(verdictJSON)
 	if err != nil {
-		return nil, apperrors.NewErrSpecReviewVerdictInvalid("the verdict must be exactly one JSON object")
+		return nil, designerrors.NewErrSpecReviewVerdictInvalid("the verdict must be exactly one JSON object")
 	}
 	extraNames := specReviewExtraFieldNames(fields, specReviewVerdictFieldNames)
 	if len(extraNames) > 0 {
-		return nil, apperrors.NewErrSpecReviewVerdictInvalid(fmt.Sprintf("%q is not allowed", shortenSpecReviewFieldName(extraNames[0])))
+		return nil, designerrors.NewErrSpecReviewVerdictInvalid(fmt.Sprintf("%q is not allowed", shortenSpecReviewFieldName(extraNames[0])))
 	}
 	rawList, found := fields["findings"]
 	if !found {
-		return nil, apperrors.NewErrSpecReviewVerdictInvalid("findings is required")
+		return nil, designerrors.NewErrSpecReviewVerdictInvalid("findings is required")
 	}
 	var rawFindings []json.RawMessage
 	if !specReviewStartsWith(rawList, '[') || json.Unmarshal(rawList, &rawFindings) != nil {
-		return nil, apperrors.NewErrSpecReviewVerdictInvalid("findings must be an array")
+		return nil, designerrors.NewErrSpecReviewVerdictInvalid("findings must be an array")
 	}
 	if len(rawFindings) > maximumSpecReviewFindings {
-		return nil, apperrors.NewErrSpecReviewVerdictInvalid(fmt.Sprintf("findings must have at most %d items", maximumSpecReviewFindings))
+		return nil, designerrors.NewErrSpecReviewVerdictInvalid(fmt.Sprintf("findings must have at most %d items", maximumSpecReviewFindings))
 	}
 	return rawFindings, nil
 }
@@ -102,11 +103,11 @@ func parseSpecReviewFinding(rawFinding json.RawMessage, position int, nodeIdenti
 	label := fmt.Sprintf("findings[%d]", position)
 	fields, err := decodeSpecReviewObject(rawFinding)
 	if err != nil {
-		return models.SpecReviewFinding{}, apperrors.NewErrSpecReviewVerdictInvalid(label + " must be an object")
+		return models.SpecReviewFinding{}, designerrors.NewErrSpecReviewVerdictInvalid(label + " must be an object")
 	}
 	extraNames := specReviewExtraFieldNames(fields, specReviewFindingFieldNames)
 	if len(extraNames) > 0 {
-		return models.SpecReviewFinding{}, apperrors.NewErrSpecReviewVerdictInvalid(fmt.Sprintf("%s.%s is not allowed", label, shortenSpecReviewFieldName(extraNames[0])))
+		return models.SpecReviewFinding{}, designerrors.NewErrSpecReviewVerdictInvalid(fmt.Sprintf("%s.%s is not allowed", label, shortenSpecReviewFieldName(extraNames[0])))
 	}
 	texts := map[string]string{}
 	for _, fieldName := range []string{"severity", "node", "problem", "fix"} {
@@ -154,11 +155,11 @@ func shortenSpecReviewFieldName(fieldName string) string {
 func readSpecReviewText(fields map[string]json.RawMessage, label string, fieldName string) (string, error) {
 	rawValue, found := fields[fieldName]
 	if !found {
-		return "", apperrors.NewErrSpecReviewVerdictInvalid(fmt.Sprintf("%s.%s is required", label, fieldName))
+		return "", designerrors.NewErrSpecReviewVerdictInvalid(fmt.Sprintf("%s.%s is required", label, fieldName))
 	}
 	var text string
 	if !specReviewStartsWith(rawValue, '"') || json.Unmarshal(rawValue, &text) != nil {
-		return "", apperrors.NewErrSpecReviewVerdictInvalid(fmt.Sprintf("%s.%s must be a string", label, fieldName))
+		return "", designerrors.NewErrSpecReviewVerdictInvalid(fmt.Sprintf("%s.%s must be a string", label, fieldName))
 	}
 	return text, nil
 }
@@ -168,7 +169,7 @@ func checkSpecReviewFindingRules(finding models.SpecReviewFinding, label string,
 	switch finding.Severity {
 	case models.SpecReviewSeverityBlock, models.SpecReviewSeverityMajor, models.SpecReviewSeverityMinor:
 	default:
-		return apperrors.NewErrSpecReviewVerdictInvalid(label + ".severity must be block, major or minor")
+		return designerrors.NewErrSpecReviewVerdictInvalid(label + ".severity must be block, major or minor")
 	}
 	if err := checkSpecReviewTextLength(label+".problem", finding.Problem); err != nil {
 		return err
@@ -184,16 +185,16 @@ func checkSpecReviewFindingRules(finding models.SpecReviewFinding, label string,
 			return nil
 		}
 	}
-	return apperrors.NewErrSpecReviewVerdictInvalid(label + ".node must be empty or the id of a node in the spec")
+	return designerrors.NewErrSpecReviewVerdictInvalid(label + ".node must be empty or the id of a node in the spec")
 }
 
 // checkSpecReviewTextLength says a finding text must not be blank and must not be too long.
 func checkSpecReviewTextLength(label string, text string) error {
 	if strings.TrimSpace(text) == "" {
-		return apperrors.NewErrSpecReviewVerdictInvalid(label + " must not be blank")
+		return designerrors.NewErrSpecReviewVerdictInvalid(label + " must not be blank")
 	}
 	if utf8.RuneCountInString(text) > maximumFindingTextLength {
-		return apperrors.NewErrSpecReviewVerdictInvalid(fmt.Sprintf("%s must be at most %d characters", label, maximumFindingTextLength))
+		return designerrors.NewErrSpecReviewVerdictInvalid(fmt.Sprintf("%s must be at most %d characters", label, maximumFindingTextLength))
 	}
 	return nil
 }
@@ -201,7 +202,7 @@ func checkSpecReviewTextLength(label string, text string) error {
 // guardSpecReviewPath checks the spec path is not blank.
 func guardSpecReviewPath(specPath string) error {
 	if strings.TrimSpace(specPath) == "" {
-		return apperrors.NewErrInvalidInput("spec_path", "is required")
+		return sharederrors.NewErrInvalidInput("spec_path", "is required")
 	}
 	return nil
 }
@@ -209,7 +210,7 @@ func guardSpecReviewPath(specPath string) error {
 // guardSpecIsLoaded makes sure the spec service gave back a spec.
 func guardSpecIsLoaded(spec *models.WorkflowSpec, specPath string) error {
 	if spec == nil {
-		return apperrors.NewErrSpecMalformed(specPath, errors.New("the spec is empty"))
+		return designerrors.NewErrSpecMalformed(specPath, errors.New("the spec is empty"))
 	}
 	return nil
 }
@@ -221,6 +222,6 @@ func isSpecReviewContextError(err error) bool {
 
 // isSpecReviewTypedError says whether the error already knows its exit code.
 func isSpecReviewTypedError(err error) bool {
-	var exitCoder apperrors.ExitCoder
+	var exitCoder sharederrors.ExitCoder
 	return errors.As(err, &exitCoder)
 }

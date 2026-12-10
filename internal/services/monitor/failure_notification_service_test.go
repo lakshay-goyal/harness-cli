@@ -8,7 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/monitorerrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/repositories"
 	"harness_cli/internal/storage"
@@ -62,7 +63,7 @@ func TestNewFailureNotificationServiceRejectsNilDependencies(t *testing.T) {
 
 			service, err := NewFailureNotificationService(dependencies)
 
-			var misconfigured *apperrors.ErrPostRunMonitorsMisconfigured
+			var misconfigured *monitorerrors.ErrPostRunMonitorsMisconfigured
 			if !errors.As(err, &misconfigured) || service != nil {
 				t.Fatalf("expected ErrPostRunMonitorsMisconfigured and no service, got %v", err)
 			}
@@ -87,7 +88,7 @@ func TestNewFailureNotificationServiceRejectsNilDependencies(t *testing.T) {
 		_, loggerError := NewFailureNotificationQueryService(notificationRepository, nil)
 		queryService, validError := NewFailureNotificationQueryService(notificationRepository, logger)
 
-		var misconfigured *apperrors.ErrPostRunMonitorsMisconfigured
+		var misconfigured *monitorerrors.ErrPostRunMonitorsMisconfigured
 		if !errors.As(repositoryError, &misconfigured) || misconfigured.Setting != "notificationRepository" {
 			t.Errorf("expected the error to name notificationRepository, got %v", repositoryError)
 		}
@@ -126,12 +127,12 @@ func TestNotifyAfterRunHandlesMissingAndBrokenIntent(t *testing.T) {
 
 		_, err := postRunNotify(harness, failedOutcome, nil)
 
-		var loadError *apperrors.ErrLoadingFailureNotificationInput
+		var loadError *monitorerrors.ErrLoadingFailureNotificationInput
 		if !errors.As(err, &loadError) || loadError.Artifact != "intent.yaml" {
 			t.Fatalf("expected ErrLoadingFailureNotificationInput naming intent.yaml, got %v", err)
 		}
-		if apperrors.ExitCodeFor(err) != apperrors.ExitCodeInternalError || loadError.ErrorCode() != "failure_notification_input_load_failed" {
-			t.Errorf("expected exit 1 and its code, got %d and %q", apperrors.ExitCodeFor(err), loadError.ErrorCode())
+		if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeInternalError || loadError.ErrorCode() != "failure_notification_input_load_failed" {
+			t.Errorf("expected exit 1 and its code, got %d and %q", sharederrors.ExitCodeFor(err), loadError.ErrorCode())
 		}
 		if !strings.HasPrefix(err.Error(), "could not load intent.yaml for the failure policy: ") {
 			t.Errorf("unexpected message %q", err.Error())
@@ -146,11 +147,11 @@ func TestNotifyAfterRunHandlesMissingAndBrokenIntent(t *testing.T) {
 
 		_, err := postRunNotify(harness, failedOutcome, nil)
 
-		var loadError *apperrors.ErrLoadingFailureNotificationInput
+		var loadError *monitorerrors.ErrLoadingFailureNotificationInput
 		if !errors.As(err, &loadError) {
 			t.Errorf("expected ErrLoadingFailureNotificationInput, got %v", err)
 		}
-		var versionError *apperrors.ErrUnsupportedIntentVersion
+		var versionError *monitorerrors.ErrUnsupportedIntentVersion
 		if !errors.As(err, &versionError) || versionError.Found != 99 || versionError.Supported != models.CurrentIntentSchemaVersion {
 			t.Errorf("expected ErrUnsupportedIntentVersion for version 99 as the cause, got %v", err)
 		}
@@ -163,7 +164,7 @@ func TestNotifyAfterRunHandlesMissingAndBrokenIntent(t *testing.T) {
 
 		_, err := postRunNotify(harness, failedOutcome, nil)
 
-		var loadError *apperrors.ErrLoadingFailureNotificationInput
+		var loadError *monitorerrors.ErrLoadingFailureNotificationInput
 		if !errors.As(err, &loadError) || !errors.Is(err, testutil.ErrDiskFull) {
 			t.Errorf("expected ErrLoadingFailureNotificationInput wrapping the read error, got %v", err)
 		}
@@ -551,7 +552,7 @@ func TestNotifyAfterRunReturnsStorageErrors(t *testing.T) {
 
 		_, err := postRunNotify(harness, postRunFailedOutcome("run-a-01", "unauthorized"), nil)
 
-		var corruptError *apperrors.ErrNotificationLogCorrupt
+		var corruptError *monitorerrors.ErrNotificationLogCorrupt
 		if !errors.As(err, &corruptError) || corruptError.Line != 2 {
 			t.Fatalf("expected ErrNotificationLogCorrupt for line 2, got %v", err)
 		}
@@ -568,7 +569,7 @@ func TestNotifyAfterRunReturnsStorageErrors(t *testing.T) {
 
 		_, err := postRunNotify(harness, postRunFailedOutcome("run-a-01", "unauthorized"), nil)
 
-		var loadError *apperrors.ErrLoadingFailureNotificationInput
+		var loadError *monitorerrors.ErrLoadingFailureNotificationInput
 		if !errors.As(err, &loadError) || loadError.Artifact != "notifications.jsonl" {
 			t.Errorf("expected ErrLoadingFailureNotificationInput naming notifications.jsonl, got %v", err)
 		}
@@ -581,7 +582,7 @@ func TestNotifyAfterRunReturnsStorageErrors(t *testing.T) {
 
 		_, err := postRunNotify(harness, postRunFailedOutcome("run-a-01", "runtime_exit_1"), nil)
 
-		var loadError *apperrors.ErrLoadingFailureNotificationInput
+		var loadError *monitorerrors.ErrLoadingFailureNotificationInput
 		if !errors.As(err, &loadError) || !errors.Is(err, testutil.ErrDiskFull) {
 			t.Errorf("expected ErrLoadingFailureNotificationInput wrapping the disk error, got %v", err)
 		}
@@ -600,12 +601,12 @@ func TestNotifyAfterRunReturnsStorageErrors(t *testing.T) {
 
 		_, err := postRunNotify(harness, postRunFailedOutcome("run-c-03", "unauthorized"), nil)
 
-		var savingError *apperrors.ErrSavingNotification
+		var savingError *monitorerrors.ErrSavingNotification
 		if !errors.As(err, &savingError) || !errors.Is(err, testutil.ErrDiskFull) {
 			t.Fatalf("expected ErrSavingNotification wrapping the disk error, got %v", err)
 		}
-		if apperrors.ExitCodeFor(err) != apperrors.ExitCodeInternalError || savingError.ErrorCode() != "notification_save_failed" {
-			t.Errorf("expected exit 1 and its code, got %d and %q", apperrors.ExitCodeFor(err), savingError.ErrorCode())
+		if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeInternalError || savingError.ErrorCode() != "notification_save_failed" {
+			t.Errorf("expected exit 1 and its code, got %d and %q", sharederrors.ExitCodeFor(err), savingError.ErrorCode())
 		}
 		notifications := postRunListNotifications(t, harness)
 		if len(notifications) != 1 || notifications[0].Event != models.NotificationEventAuthError {

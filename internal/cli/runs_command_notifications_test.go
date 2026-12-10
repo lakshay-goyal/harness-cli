@@ -8,7 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/monitorerrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/testutil"
 )
@@ -129,7 +130,7 @@ func TestRunsCommandPrintsUnseenNotificationsAfterTheRuns(t *testing.T) {
 
 		result := runCommandForTest(t, newRunsCommandWithNotifications(runQueryService, &postRunFakeCommandDeployService{}, queryService), "")
 
-		if result.ExitCode != apperrors.ExitCodeSuccess || result.Stderr != "" {
+		if result.ExitCode != sharederrors.ExitCodeSuccess || result.Stderr != "" {
 			t.Fatalf("expected success and no stderr, got %d and %q", result.ExitCode, result.Stderr)
 		}
 		if result.Stdout != baselineText.Stdout+postRunCommandBlockTwoNotices {
@@ -189,7 +190,7 @@ func TestRunsCommandPrintsUnseenNotificationsAfterTheRuns(t *testing.T) {
 	t.Run("a nil service makes no call and no panic", func(t *testing.T) {
 		result := runCommandForTest(t, newRunsCommandWithNotifications(&postRunFakeRunQueryService{runs: postRunCommandRuns()}, &postRunFakeCommandDeployService{}, nil), "")
 
-		if result.Stdout != baselineText.Stdout || result.ExitCode != apperrors.ExitCodeSuccess {
+		if result.Stdout != baselineText.Stdout || result.ExitCode != sharederrors.ExitCodeSuccess {
 			t.Errorf("expected the S51 output, got %q", result.Stdout)
 		}
 	})
@@ -227,12 +228,12 @@ func TestRunsCommandPrintsUnseenNotificationsAfterTheRuns(t *testing.T) {
 // notices that came back are still printed; a failed list makes no notification call.
 func TestRunsCommandKeepsExitCodeWhenNotificationsFail(t *testing.T) {
 	t.Run("E33 the marker could not be saved", func(t *testing.T) {
-		savingError := apperrors.NewErrSavingNotificationSeen(testutil.ErrDiskFull)
+		savingError := monitorerrors.NewErrSavingNotificationSeen(testutil.ErrDiskFull)
 		queryService := &postRunFakeQueryService{notifications: postRunCommandNotifications(), err: savingError}
 
 		result := runCommandForTest(t, newRunsCommandWithNotifications(&postRunFakeRunQueryService{runs: postRunCommandRuns()}, &postRunFakeCommandDeployService{}, queryService), "")
 
-		if result.ExitCode != apperrors.ExitCodeSuccess {
+		if result.ExitCode != sharederrors.ExitCodeSuccess {
 			t.Errorf("expected exit 0, got %d", result.ExitCode)
 		}
 		if result.Stderr != "warning: "+savingError.Error()+"\n" {
@@ -244,13 +245,13 @@ func TestRunsCommandKeepsExitCodeWhenNotificationsFail(t *testing.T) {
 	})
 
 	t.Run("E34 the log is corrupt", func(t *testing.T) {
-		corruptError := apperrors.NewErrNotificationLogCorrupt(2, "not JSON")
+		corruptError := monitorerrors.NewErrNotificationLogCorrupt(2, "not JSON")
 		queryService := &postRunFakeQueryService{err: corruptError}
 		baseline := runCommandForTest(t, newRunsCommand(&postRunFakeRunQueryService{runs: postRunCommandRuns()}, &postRunFakeCommandDeployService{}), "")
 
 		result := runCommandForTest(t, newRunsCommandWithNotifications(&postRunFakeRunQueryService{runs: postRunCommandRuns()}, &postRunFakeCommandDeployService{}, queryService), "")
 
-		if result.ExitCode != apperrors.ExitCodeSuccess || result.Stdout != baseline.Stdout {
+		if result.ExitCode != sharederrors.ExitCodeSuccess || result.Stdout != baseline.Stdout {
 			t.Errorf("expected exit 0 and no block, got %d and %q", result.ExitCode, result.Stdout)
 		}
 		if result.Stderr != "warning: notifications.jsonl line 2 is corrupt: not JSON\n" {
@@ -259,24 +260,24 @@ func TestRunsCommandKeepsExitCodeWhenNotificationsFail(t *testing.T) {
 	})
 
 	t.Run("json stays one object when the warning is printed", func(t *testing.T) {
-		queryService := &postRunFakeQueryService{notifications: postRunCommandNotifications(), err: apperrors.NewErrSavingNotificationSeen(testutil.ErrDiskFull)}
+		queryService := &postRunFakeQueryService{notifications: postRunCommandNotifications(), err: monitorerrors.NewErrSavingNotificationSeen(testutil.ErrDiskFull)}
 
 		result := runCommandForTest(t, newRunsCommandWithNotifications(&postRunFakeRunQueryService{runs: postRunCommandRuns()}, &postRunFakeCommandDeployService{}, queryService), "", "--json")
 
 		object := postRunDecodeOneJSONObject(t, result.Stdout)
-		if _, found := object["notifications"]; !found || result.ExitCode != apperrors.ExitCodeSuccess || !strings.HasPrefix(result.Stderr, "warning: ") {
+		if _, found := object["notifications"]; !found || result.ExitCode != sharederrors.ExitCodeSuccess || !strings.HasPrefix(result.Stderr, "warning: ") {
 			t.Errorf("expected notifications in the object, exit 0 and a warning, got %d and %q", result.ExitCode, result.Stderr)
 		}
 	})
 
 	t.Run("a failed list makes no notification call", func(t *testing.T) {
 		queryService := &postRunFakeQueryService{notifications: postRunCommandNotifications()}
-		listError := apperrors.NewErrInvalidInput("limit", "must be 1 to 1000")
+		listError := sharederrors.NewErrInvalidInput("limit", "must be 1 to 1000")
 		runQueryService := &postRunFakeRunQueryService{err: listError}
 
 		result := runCommandForTest(t, newRunsCommandWithNotifications(runQueryService, &postRunFakeCommandDeployService{}, queryService), "")
 
-		if result.ExitCode != apperrors.ExitCodeInvalidInput || queryService.calls != 0 || result.Stdout != "" {
+		if result.ExitCode != sharederrors.ExitCodeInvalidInput || queryService.calls != 0 || result.Stdout != "" {
 			t.Errorf("expected exit 2, no notification call and no output, got %d, %d calls, %q", result.ExitCode, queryService.calls, result.Stdout)
 		}
 	})

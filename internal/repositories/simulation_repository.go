@@ -8,7 +8,7 @@ import (
 	"path"
 	"strings"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/simulateerrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/storage"
 )
@@ -80,7 +80,7 @@ func (repository *simulationRepository) FindRun(runID string) (*models.Simulatio
 	}
 	var run models.SimulationRun
 	if err := json.Unmarshal(data, &run); err != nil {
-		return nil, apperrors.NewErrSimulationOutputUnreadable(models.SimulationResultFileName, 0, err.Error())
+		return nil, simulateerrors.NewErrSimulationOutputUnreadable(models.SimulationResultFileName, 0, err.Error())
 	}
 	if err := checkSimulationSchemaVersion(models.SimulationResultFileName, run.SchemaVersion); err != nil {
 		return nil, err
@@ -97,14 +97,14 @@ func (repository *simulationRepository) FindLatestRun() (*models.SimulationRun, 
 	}
 	var latest models.LatestSimulation
 	if err := json.Unmarshal(data, &latest); err != nil {
-		return nil, apperrors.NewErrSimulationOutputUnreadable(models.SimulationLatestFile, 0, err.Error())
+		return nil, simulateerrors.NewErrSimulationOutputUnreadable(models.SimulationLatestFile, 0, err.Error())
 	}
 	if err := checkSimulationSchemaVersion(models.SimulationLatestFile, latest.SchemaVersion); err != nil {
 		return nil, err
 	}
 	run, err := repository.FindRun(latest.RunID)
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil, apperrors.NewErrSimulationOutputUnreadable(models.SimulationLatestFile, 0, fmt.Sprintf("it names run %q, which has no result.json", latest.RunID))
+		return nil, simulateerrors.NewErrSimulationOutputUnreadable(models.SimulationLatestFile, 0, fmt.Sprintf("it names run %q, which has no result.json", latest.RunID))
 	}
 	return run, err
 }
@@ -222,7 +222,7 @@ type simulationVersionHeader struct {
 func decodeSimulationSummary(data []byte) (models.SimulationSummary, error) {
 	var summary models.SimulationSummary
 	if err := json.Unmarshal(data, &summary); err != nil {
-		return models.SimulationSummary{}, apperrors.NewErrSimulationOutputUnreadable(models.SimulationSummaryFileName, 0, err.Error())
+		return models.SimulationSummary{}, simulateerrors.NewErrSimulationOutputUnreadable(models.SimulationSummaryFileName, 0, err.Error())
 	}
 	if err := checkSimulationSchemaVersion(models.SimulationSummaryFileName, summary.SchemaVersion); err != nil {
 		return models.SimulationSummary{}, err
@@ -237,25 +237,25 @@ func checkSimulationSchemaVersion(fileName string, schemaVersion int) error {
 		return nil
 	}
 	reason := fmt.Sprintf("schema_version %d is not %d", schemaVersion, models.CurrentSimulationSchemaVersion)
-	return apperrors.NewErrSimulationOutputUnreadable(fileName, 0, reason)
+	return simulateerrors.NewErrSimulationOutputUnreadable(fileName, 0, reason)
 }
 
 // decodeSimulationLine decodes one JSONL line into target. A blank line, bad JSON or a version other than 1
 // is unreadable, naming the file and the 1-based line.
 func decodeSimulationLine(fileName string, lineNumber int, line string, target any) error {
 	if strings.TrimSpace(line) == "" {
-		return apperrors.NewErrSimulationOutputUnreadable(fileName, lineNumber, "the line is blank")
+		return simulateerrors.NewErrSimulationOutputUnreadable(fileName, lineNumber, "the line is blank")
 	}
 	var header simulationVersionHeader
 	if err := json.Unmarshal([]byte(line), &header); err != nil {
-		return apperrors.NewErrSimulationOutputUnreadable(fileName, lineNumber, err.Error())
+		return simulateerrors.NewErrSimulationOutputUnreadable(fileName, lineNumber, err.Error())
 	}
 	if header.SchemaVersion != models.CurrentSimulationSchemaVersion {
 		reason := fmt.Sprintf("schema_version %d is not %d", header.SchemaVersion, models.CurrentSimulationSchemaVersion)
-		return apperrors.NewErrSimulationOutputUnreadable(fileName, lineNumber, reason)
+		return simulateerrors.NewErrSimulationOutputUnreadable(fileName, lineNumber, reason)
 	}
 	if err := json.Unmarshal([]byte(line), target); err != nil {
-		return apperrors.NewErrSimulationOutputUnreadable(fileName, lineNumber, err.Error())
+		return simulateerrors.NewErrSimulationOutputUnreadable(fileName, lineNumber, err.Error())
 	}
 	return nil
 }
@@ -323,20 +323,20 @@ func (repository *simulationRepository) FindNodeInputs(simulationRunID string, f
 // schema_version other than 1 is unreadable, naming the file and the 1-based line.
 func decodeNodeInputLine(inputsPath string, lineNumber int, line string) (models.NodeInputRecord, error) {
 	if strings.TrimSpace(line) == "" {
-		return models.NodeInputRecord{}, apperrors.NewErrSimulationOutputUnreadable(inputsPath, lineNumber, "the line is blank")
+		return models.NodeInputRecord{}, simulateerrors.NewErrSimulationOutputUnreadable(inputsPath, lineNumber, "the line is blank")
 	}
 	decoder := json.NewDecoder(strings.NewReader(line))
 	decoder.DisallowUnknownFields()
 	var record models.NodeInputRecord
 	if err := decoder.Decode(&record); err != nil {
-		return models.NodeInputRecord{}, apperrors.NewErrSimulationOutputUnreadable(inputsPath, lineNumber, err.Error())
+		return models.NodeInputRecord{}, simulateerrors.NewErrSimulationOutputUnreadable(inputsPath, lineNumber, err.Error())
 	}
 	if decoder.More() {
-		return models.NodeInputRecord{}, apperrors.NewErrSimulationOutputUnreadable(inputsPath, lineNumber, "the line holds more than one JSON value")
+		return models.NodeInputRecord{}, simulateerrors.NewErrSimulationOutputUnreadable(inputsPath, lineNumber, "the line holds more than one JSON value")
 	}
 	if record.SchemaVersion != models.CurrentSimulationSchemaVersion {
 		reason := fmt.Sprintf("schema_version %d is not %d", record.SchemaVersion, models.CurrentSimulationSchemaVersion)
-		return models.NodeInputRecord{}, apperrors.NewErrSimulationOutputUnreadable(inputsPath, lineNumber, reason)
+		return models.NodeInputRecord{}, simulateerrors.NewErrSimulationOutputUnreadable(inputsPath, lineNumber, reason)
 	}
 	return record, nil
 }

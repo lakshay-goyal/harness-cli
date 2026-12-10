@@ -1,16 +1,16 @@
 package shared
 
-import "harness_cli/internal/apperrors"
+import "harness_cli/internal/apperrors/sharederrors"
 
 // guardProjectDoesNotExist stops `forge init` from overwriting an existing project.
 func (service *projectService) guardProjectDoesNotExist() error {
 	exists, err := service.projectRepository.ProjectStateExists()
 	if err != nil {
 		service.logger.Error("checking for an existing project failed", "error", err)
-		return apperrors.NewErrLoadingProject(err)
+		return sharederrors.NewErrLoadingProject(err)
 	}
 	if exists {
-		return apperrors.NewErrProjectAlreadyInitialized(service.projectRepository.StorageLocation())
+		return sharederrors.NewErrProjectAlreadyInitialized(service.projectRepository.StorageLocation())
 	}
 	return nil
 }
@@ -20,10 +20,10 @@ func (service *projectService) guardProjectExists() error {
 	exists, err := service.projectRepository.ProjectStateExists()
 	if err != nil {
 		service.logger.Error("checking for an existing project failed", "error", err)
-		return apperrors.NewErrLoadingProject(err)
+		return sharederrors.NewErrLoadingProject(err)
 	}
 	if !exists {
-		return apperrors.NewErrProjectNotFound(service.projectRepository.StorageLocation())
+		return sharederrors.NewErrProjectNotFound(service.projectRepository.StorageLocation())
 	}
 	return nil
 }

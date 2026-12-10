@@ -4,7 +4,8 @@ import (
 	"testing"
 
 	"harness_cli/internal/adapters"
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/pipelineerrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 )
 
@@ -15,7 +16,7 @@ func TestResumeCommandCallsResume(t *testing.T) {
 
 		result := runCommandForTest(t, newResumeCommand(service), "")
 
-		if result.ExitCode != apperrors.ExitCodeSuccess {
+		if result.ExitCode != sharederrors.ExitCodeSuccess {
 			t.Fatalf("expected success, got exit %d and stderr %q", result.ExitCode, result.Stderr)
 		}
 		if len(service.calledMethods) != 1 || service.calledMethods[0] != "Resume" {
@@ -32,7 +33,7 @@ func TestResumeCommandCallsResume(t *testing.T) {
 
 		result := runCommandForTest(t, newResumeCommand(service), "", "--answers", answerFile)
 
-		if result.ExitCode != apperrors.ExitCodeSuccess || len(service.prompters) != 1 {
+		if result.ExitCode != sharederrors.ExitCodeSuccess || len(service.prompters) != 1 {
 			t.Fatalf("expected one successful call, got exit %d and stderr %q", result.ExitCode, result.Stderr)
 		}
 		if _, isAnswerFile := service.prompters[0].(*adapters.AnswerFilePrompter); !isAnswerFile {
@@ -41,12 +42,12 @@ func TestResumeCommandCallsResume(t *testing.T) {
 	})
 
 	t.Run("passes the exit code through", func(t *testing.T) {
-		service := &pipelineCommandFakeService{err: apperrors.NewErrPipelinePhaseBlocked("verify", "blocked", "fix budget spent")}
+		service := &pipelineCommandFakeService{err: pipelineerrors.NewErrPipelinePhaseBlocked("verify", "blocked", "fix budget spent")}
 
 		result := runCommandForTest(t, newResumeCommand(service), "")
 
-		if result.ExitCode != apperrors.ExitCodeBlocked {
-			t.Errorf("expected exit %d, got %d", apperrors.ExitCodeBlocked, result.ExitCode)
+		if result.ExitCode != sharederrors.ExitCodeBlocked {
+			t.Errorf("expected exit %d, got %d", sharederrors.ExitCodeBlocked, result.ExitCode)
 		}
 	})
 }
@@ -67,7 +68,7 @@ func TestResumeCommandRefusesArgumentsAndUseDefaults(t *testing.T) {
 
 			result := runCommandForTest(t, newResumeCommand(service), "", testCase.arguments...)
 
-			if result.ExitCode == apperrors.ExitCodeSuccess || len(service.calledMethods) != 0 {
+			if result.ExitCode == sharederrors.ExitCodeSuccess || len(service.calledMethods) != 0 {
 				t.Errorf("expected a failure without a service call, got exit %d and calls %v", result.ExitCode, service.calledMethods)
 			}
 		})

@@ -12,7 +12,7 @@ import (
 	"time"
 
 	"harness_cli/internal/adapters"
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/repositories"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
@@ -120,15 +120,15 @@ func runFinishedEvent(t *testing.T, data adapters.RunFinishedData) adapters.Even
 // assertInvalidEventField checks the error is ErrInvalidEvent naming the field, exit 1.
 func assertInvalidEventField(t *testing.T, err error, expectedField string) {
 	t.Helper()
-	var invalidEventError *apperrors.ErrInvalidEvent
+	var invalidEventError *sharederrors.ErrInvalidEvent
 	if !errors.As(err, &invalidEventError) {
 		t.Fatalf("expected ErrInvalidEvent, got %v", err)
 	}
 	if invalidEventError.Field != expectedField {
 		t.Errorf("expected field %q, got %q", expectedField, invalidEventError.Field)
 	}
-	if apperrors.ExitCodeFor(err) != apperrors.ExitCodeInternalError {
-		t.Errorf("expected exit code 1, got %d", apperrors.ExitCodeFor(err))
+	if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeInternalError {
+		t.Errorf("expected exit code 1, got %d", sharederrors.ExitCodeFor(err))
 	}
 }
 
@@ -170,7 +170,7 @@ func costsAreClose(actualCosts []float64, expectedCosts []float64) bool {
 // T01 (R26, Q07, edge case E73): every core error reports its exit code, error code and message; wrapping ones unwrap.
 func TestCoreErrorsReportTheirExitAndErrorCodes(t *testing.T) {
 	diskFullError := errors.New("disk full")
-	corruptLineError := apperrors.NewErrEventLogCorrupt(4, "line is blank", nil)
+	corruptLineError := sharederrors.NewErrEventLogCorrupt(4, "line is blank", nil)
 	testCases := []struct {
 		name              string
 		err               error
@@ -179,30 +179,30 @@ func TestCoreErrorsReportTheirExitAndErrorCodes(t *testing.T) {
 		expectedMessage   string
 		wrappedCause      error
 	}{
-		{name: "script invalid", err: apperrors.NewErrCoreScriptInvalid("testdata/x.json", "core entry 1: profile is required"),
+		{name: "script invalid", err: sharederrors.NewErrCoreScriptInvalid("testdata/x.json", "core entry 1: profile is required"),
 			expectedExitCode: 2, expectedErrorCode: "core_script_invalid", expectedMessage: "core script testdata/x.json is invalid: core entry 1: profile is required"},
-		{name: "scripted call unmatched", err: apperrors.NewErrScriptedCallUnmatched("testdata/x.json", "core", "builder", "Build node fetch_leads…"),
+		{name: "scripted call unmatched", err: sharederrors.NewErrScriptedCallUnmatched("testdata/x.json", "core", "builder", "Build node fetch_leads…"),
 			expectedExitCode: 9, expectedErrorCode: "scripted_call_unmatched",
 			expectedMessage: `scripted core has no entry for profile "builder" and prompt "Build node fetch_leads…" (script testdata/x.json)`},
-		{name: "core upstream", err: apperrors.NewErrCoreUpstream("upstream overloaded"),
+		{name: "core upstream", err: sharederrors.NewErrCoreUpstream("upstream overloaded"),
 			expectedExitCode: 9, expectedErrorCode: "core_upstream_error", expectedMessage: "the agent core failed: upstream overloaded"},
-		{name: "invalid event", err: apperrors.NewErrInvalidEvent("type", `"chat" is not a known event type`),
+		{name: "invalid event", err: sharederrors.NewErrInvalidEvent("type", `"chat" is not a known event type`),
 			expectedExitCode: 1, expectedErrorCode: "invalid_event", expectedMessage: `invalid event: type "chat" is not a known event type`},
 		{name: "event log corrupt", err: corruptLineError,
 			expectedExitCode: 1, expectedErrorCode: "event_log_corrupt", expectedMessage: "events.jsonl line 4 is corrupt: line is blank"},
-		{name: "event log corrupt keeps its cause", err: apperrors.NewErrEventLogCorrupt(3, "not valid JSON", diskFullError),
+		{name: "event log corrupt keeps its cause", err: sharederrors.NewErrEventLogCorrupt(3, "not valid JSON", diskFullError),
 			expectedExitCode: 1, expectedErrorCode: "event_log_corrupt", wrappedCause: diskFullError},
-		{name: "saving event", err: apperrors.NewErrSavingEvent(diskFullError),
+		{name: "saving event", err: sharederrors.NewErrSavingEvent(diskFullError),
 			expectedExitCode: 1, expectedErrorCode: "event_save_failed", expectedMessage: "could not save the event: disk full", wrappedCause: diskFullError},
-		{name: "loading events", err: apperrors.NewErrLoadingEvents(corruptLineError),
+		{name: "loading events", err: sharederrors.NewErrLoadingEvents(corruptLineError),
 			expectedExitCode: 1, expectedErrorCode: "event_load_failed", expectedMessage: "could not load events: events.jsonl line 4 is corrupt: line is blank", wrappedCause: corruptLineError},
-		{name: "session not found", err: apperrors.NewErrSessionNotFound("sess-1"),
+		{name: "session not found", err: sharederrors.NewErrSessionNotFound("sess-1"),
 			expectedExitCode: 3, expectedErrorCode: "session_not_found", expectedMessage: `no session record for "sess-1"`},
-		{name: "saving session", err: apperrors.NewErrSavingSession("sess-1", diskFullError),
+		{name: "saving session", err: sharederrors.NewErrSavingSession("sess-1", diskFullError),
 			expectedExitCode: 1, expectedErrorCode: "session_save_failed", expectedMessage: `could not save session "sess-1": disk full`, wrappedCause: diskFullError},
-		{name: "loading session", err: apperrors.NewErrLoadingSession("sess-1", diskFullError),
+		{name: "loading session", err: sharederrors.NewErrLoadingSession("sess-1", diskFullError),
 			expectedExitCode: 1, expectedErrorCode: "session_load_failed", expectedMessage: `could not load session "sess-1": disk full`, wrappedCause: diskFullError},
-		{name: "recording build cost", err: apperrors.NewErrRecordingBuildCost(diskFullError),
+		{name: "recording build cost", err: sharederrors.NewErrRecordingBuildCost(diskFullError),
 			expectedExitCode: 1, expectedErrorCode: "build_cost_record_failed", expectedMessage: "could not add the run cost to the build cost: disk full", wrappedCause: diskFullError},
 	}
 
@@ -210,12 +210,12 @@ func TestCoreErrorsReportTheirExitAndErrorCodes(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			wrappedByCaller := fmt.Errorf("running the phase: %w", testCase.err)
 
-			actualExitCode := apperrors.ExitCodeFor(wrappedByCaller)
+			actualExitCode := sharederrors.ExitCodeFor(wrappedByCaller)
 
 			if actualExitCode != testCase.expectedExitCode {
 				t.Errorf("expected exit code %d, got %d", testCase.expectedExitCode, actualExitCode)
 			}
-			var errorCoder apperrors.ErrorCoder
+			var errorCoder sharederrors.ErrorCoder
 			if !errors.As(testCase.err, &errorCoder) {
 				t.Fatalf("expected an ErrorCoder, got %T", testCase.err)
 			}
@@ -238,12 +238,12 @@ func TestCoreWrappingErrorsWithoutACauseStillPrintAMessage(t *testing.T) {
 		name string
 		err  error
 	}{
-		{name: "event log corrupt", err: apperrors.NewErrEventLogCorrupt(2, "line is blank", nil)},
-		{name: "saving event", err: apperrors.NewErrSavingEvent(nil)},
-		{name: "loading events", err: apperrors.NewErrLoadingEvents(nil)},
-		{name: "saving session", err: apperrors.NewErrSavingSession("sess-1", nil)},
-		{name: "loading session", err: apperrors.NewErrLoadingSession("sess-1", nil)},
-		{name: "recording build cost", err: apperrors.NewErrRecordingBuildCost(nil)},
+		{name: "event log corrupt", err: sharederrors.NewErrEventLogCorrupt(2, "line is blank", nil)},
+		{name: "saving event", err: sharederrors.NewErrSavingEvent(nil)},
+		{name: "loading events", err: sharederrors.NewErrLoadingEvents(nil)},
+		{name: "saving session", err: sharederrors.NewErrSavingSession("sess-1", nil)},
+		{name: "loading session", err: sharederrors.NewErrLoadingSession("sess-1", nil)},
+		{name: "recording build cost", err: sharederrors.NewErrRecordingBuildCost(nil)},
 	}
 
 	for _, testCase := range testCases {
@@ -501,7 +501,7 @@ func TestEmitReturnsSavingErrorWhenAppendFails(t *testing.T) {
 
 	err := service.Emit(runFinishedEvent(t, legalRunFinishedData()))
 
-	var savingError *apperrors.ErrSavingEvent
+	var savingError *sharederrors.ErrSavingEvent
 	if !errors.As(err, &savingError) {
 		t.Fatalf("expected ErrSavingEvent, got %v", err)
 	}
@@ -757,7 +757,7 @@ func TestRunFinishedReportsSessionAndCostFailures(t *testing.T) {
 
 		err := service.Emit(runFinishedEvent(t, legalRunFinishedData()))
 
-		var savingSessionError *apperrors.ErrSavingSession
+		var savingSessionError *sharederrors.ErrSavingSession
 		if !errors.As(err, &savingSessionError) {
 			t.Fatalf("expected ErrSavingSession, got %v", err)
 		}
@@ -779,7 +779,7 @@ func TestRunFinishedReportsSessionAndCostFailures(t *testing.T) {
 
 		err := service.Emit(runFinishedEvent(t, legalRunFinishedData()))
 
-		var recordingError *apperrors.ErrRecordingBuildCost
+		var recordingError *sharederrors.ErrRecordingBuildCost
 		if !errors.As(err, &recordingError) {
 			t.Fatalf("expected ErrRecordingBuildCost, got %v", err)
 		}
@@ -821,7 +821,7 @@ func TestRunFinishedWithUnreadableSessionRecordReturnsLoadingError(t *testing.T)
 
 			err := service.Emit(runFinishedEvent(t, data))
 
-			var loadingSessionError *apperrors.ErrLoadingSession
+			var loadingSessionError *sharederrors.ErrLoadingSession
 			if !errors.As(err, &loadingSessionError) {
 				t.Fatalf("expected ErrLoadingSession, got %v", err)
 			}
@@ -901,19 +901,19 @@ func TestListEventsReturnsLoadingErrorForCorruptOrUnreadableLog(t *testing.T) {
 
 		_, err := service.ListEvents("")
 
-		var loadingError *apperrors.ErrLoadingEvents
+		var loadingError *sharederrors.ErrLoadingEvents
 		if !errors.As(err, &loadingError) {
 			t.Fatalf("expected ErrLoadingEvents, got %v", err)
 		}
-		var corruptError *apperrors.ErrEventLogCorrupt
+		var corruptError *sharederrors.ErrEventLogCorrupt
 		if !errors.As(err, &corruptError) {
 			t.Fatalf("expected ErrEventLogCorrupt inside, got %v", err)
 		}
 		if corruptError.LineNumber != 2 {
 			t.Errorf("expected line 2, got %d", corruptError.LineNumber)
 		}
-		if apperrors.ExitCodeFor(err) != apperrors.ExitCodeInternalError {
-			t.Errorf("expected exit code 1, got %d", apperrors.ExitCodeFor(err))
+		if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeInternalError {
+			t.Errorf("expected exit code 1, got %d", sharederrors.ExitCodeFor(err))
 		}
 	})
 
@@ -926,7 +926,7 @@ func TestListEventsReturnsLoadingErrorForCorruptOrUnreadableLog(t *testing.T) {
 
 		_, err := service.ListEvents("")
 
-		var loadingError *apperrors.ErrLoadingEvents
+		var loadingError *sharederrors.ErrLoadingEvents
 		if !errors.As(err, &loadingError) {
 			t.Fatalf("expected ErrLoadingEvents, got %v", err)
 		}
@@ -958,12 +958,12 @@ func TestFindSessionHandlesUnsafeMissingAndUnreadableIds(t *testing.T) {
 
 		_, err := service.FindSession("../x")
 
-		var invalidInputError *apperrors.ErrInvalidInput
+		var invalidInputError *sharederrors.ErrInvalidInput
 		if !errors.As(err, &invalidInputError) || invalidInputError.Field != "session_id" {
 			t.Fatalf("expected ErrInvalidInput naming session_id, got %v", err)
 		}
-		if apperrors.ExitCodeFor(err) != apperrors.ExitCodeInvalidInput {
-			t.Errorf("expected exit code 2, got %d", apperrors.ExitCodeFor(err))
+		if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeInvalidInput {
+			t.Errorf("expected exit code 2, got %d", sharederrors.ExitCodeFor(err))
 		}
 	})
 
@@ -972,12 +972,12 @@ func TestFindSessionHandlesUnsafeMissingAndUnreadableIds(t *testing.T) {
 
 		_, err := service.FindSession("sess-unknown")
 
-		var notFoundError *apperrors.ErrSessionNotFound
+		var notFoundError *sharederrors.ErrSessionNotFound
 		if !errors.As(err, &notFoundError) {
 			t.Fatalf("expected ErrSessionNotFound, got %v", err)
 		}
-		if apperrors.ExitCodeFor(err) != apperrors.ExitCodeNotFound {
-			t.Errorf("expected exit code 3, got %d", apperrors.ExitCodeFor(err))
+		if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeNotFound {
+			t.Errorf("expected exit code 3, got %d", sharederrors.ExitCodeFor(err))
 		}
 	})
 
@@ -990,15 +990,15 @@ func TestFindSessionHandlesUnsafeMissingAndUnreadableIds(t *testing.T) {
 
 		_, err := service.FindSession("sess-1")
 
-		var loadingError *apperrors.ErrLoadingSession
+		var loadingError *sharederrors.ErrLoadingSession
 		if !errors.As(err, &loadingError) {
 			t.Fatalf("expected ErrLoadingSession, got %v", err)
 		}
 		if !errors.Is(err, testutil.ErrDiskFull) {
 			t.Error("expected the storage error to be kept")
 		}
-		if apperrors.ExitCodeFor(err) != apperrors.ExitCodeInternalError {
-			t.Errorf("expected exit code 1, got %d", apperrors.ExitCodeFor(err))
+		if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeInternalError {
+			t.Errorf("expected exit code 1, got %d", sharederrors.ExitCodeFor(err))
 		}
 	})
 
@@ -1011,7 +1011,7 @@ func TestFindSessionHandlesUnsafeMissingAndUnreadableIds(t *testing.T) {
 
 		_, err := service.FindSession("sess-1")
 
-		var loadingError *apperrors.ErrLoadingSession
+		var loadingError *sharederrors.ErrLoadingSession
 		if !errors.As(err, &loadingError) {
 			t.Fatalf("expected ErrLoadingSession, got %v", err)
 		}

@@ -7,7 +7,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/dtos"
 	"harness_cli/internal/mappers"
 	"harness_cli/internal/models"
@@ -94,7 +94,7 @@ func verifyFixTriesFromFlag(command *cobra.Command, fixBudget int) (int, error) 
 // A fix budget above 0 is refused first, because this build has no fix loop (R27).
 func runVerifyOnce(command *cobra.Command, verifyService verify.VerifyService, request verify.FixLoopRequest, printAsJSON bool) error {
 	if request.MaxTries > 0 {
-		return apperrors.NewErrInvalidInput(verifyFixBudgetFlag, verifyFixLoopUnavailableText)
+		return sharederrors.NewErrInvalidInput(verifyFixBudgetFlag, verifyFixLoopUnavailableText)
 	}
 	outcome, err := verifyService.RunVerification(command.Context(), request.Verify)
 	if outcome.Report == nil {
@@ -141,7 +141,7 @@ func printVerifyFixLines(output io.Writer, outcome verify.FixLoopOutcome) {
 // verifyFlagError turns a flag that cannot be parsed (for example --k abc) into ErrInvalidInput (exit 2).
 // Cobra's message names the flag.
 func verifyFlagError(command *cobra.Command, err error) error {
-	return apperrors.NewErrInvalidInput(verifyFlagErrorField(err.Error()), err.Error())
+	return sharederrors.NewErrInvalidInput(verifyFlagErrorField(err.Error()), err.Error())
 }
 
 // verifyFlagErrorField is the request field a flag error is about (layer, node, k, fix-budget), else "flags".

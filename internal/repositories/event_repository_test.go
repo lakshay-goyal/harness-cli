@@ -7,7 +7,7 @@ import (
 	"time"
 
 	"harness_cli/internal/adapters"
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/storage"
 )
 
@@ -94,7 +94,7 @@ func TestEventRepositoryRejectsACorruptLineWithItsNumber(t *testing.T) {
 
 			_, err := repository.ListEvents()
 
-			var corruptError *apperrors.ErrEventLogCorrupt
+			var corruptError *sharederrors.ErrEventLogCorrupt
 			if !errors.As(err, &corruptError) {
 				t.Fatalf("expected ErrEventLogCorrupt, got %v", err)
 			}

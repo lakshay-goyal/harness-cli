@@ -5,13 +5,13 @@ import (
 	"strings"
 	"testing"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
 )
 
 // requireScheduleError checks that err is an ErrInvalidSchedule with the given field and kind, exit code 2.
 func requireScheduleError(t *testing.T, err error, wantField string, wantKind string) {
 	t.Helper()
-	var scheduleError *apperrors.ErrInvalidSchedule
+	var scheduleError *sharederrors.ErrInvalidSchedule
 	if !errors.As(err, &scheduleError) {
 		t.Fatalf("expected ErrInvalidSchedule, got %v", err)
 	}

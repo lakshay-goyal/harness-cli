@@ -8,7 +8,8 @@ import (
 	"strings"
 	"time"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/designerrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/repositories"
 	"harness_cli/internal/services/lintrules"
@@ -96,7 +97,7 @@ func (service *specLintService) LintSpec(specPath string) (models.LintReport, er
 
 	// 7. Error findings fail the run, but the caller still gets the full report to print.
 	if errorCount > 0 {
-		return report, apperrors.NewErrLintFailed(cleanSpecPath, errorCount)
+		return report, designerrors.NewErrLintFailed(cleanSpecPath, errorCount)
 	}
 	return report, nil
 }
@@ -135,7 +136,7 @@ func (service *specLintService) loadSpecForLint(specPath string) (*models.Workfl
 	}
 	if spec == nil {
 		service.logger.Error("loading the spec for lint returned no data", "spec", specPath)
-		return nil, apperrors.NewErrLoadingLintInput(specPath, nil)
+		return nil, designerrors.NewErrLoadingLintInput(specPath, nil)
 	}
 	return spec, nil
 }
@@ -172,16 +173,16 @@ func (service *specLintService) loadClaimsForLint() ([]models.Claim, error) {
 // its exit code is returned unchanged; a decode error means the file is malformed (exit 2);
 // anything else is a load failure (exit 1). It does not log.
 func ClassifyLintLoadError(artifact string, err error) error {
-	var exitCoder apperrors.ExitCoder
+	var exitCoder sharederrors.ExitCoder
 	if errors.As(err, &exitCoder) {
 		return err
 	}
 	var intentDecodeError *repositories.IntentDecodeError
 	var specDecodeError *repositories.SpecDecodeError
 	if errors.As(err, &intentDecodeError) || errors.As(err, &specDecodeError) {
-		return apperrors.NewErrLintInputMalformed(artifact, err)
+		return designerrors.NewErrLintInputMalformed(artifact, err)
 	}
-	return apperrors.NewErrLoadingLintInput(artifact, err)
+	return designerrors.NewErrLoadingLintInput(artifact, err)
 }
 
 // runLintRules runs the rules in the given order and collects every finding, normalised (R09).

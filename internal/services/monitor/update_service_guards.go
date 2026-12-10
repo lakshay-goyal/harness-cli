@@ -13,7 +13,8 @@ import (
 	"unicode/utf8"
 
 	"harness_cli/internal/adapters"
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/monitorerrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/services/build"
 	"harness_cli/internal/services/design"
@@ -50,17 +51,17 @@ func ValidateUpdateRequest(request UpdateRequest) error {
 		return err
 	}
 	if !isUpdateTriggerKind(request.TriggerKind) {
-		return apperrors.NewErrInvalidInput("trigger", "must be user_request, monitor_alert or research_expiry")
+		return sharederrors.NewErrInvalidInput("trigger", "must be user_request, monitor_alert or research_expiry")
 	}
 	if err := validators.RequireMaxLength("detail", request.TriggerDetail, maxUpdateTriggerDetailLength); err != nil {
 		return err
 	}
 	if hasUpdateControlCharacter(request.TriggerDetail, "") {
-		return apperrors.NewErrInvalidInput("detail", "must be one line without control characters")
+		return sharederrors.NewErrInvalidInput("detail", "must be one line without control characters")
 	}
 	for _, claimID := range request.ChangedClaims {
 		if !updateClaimIDPattern.MatchString(claimID) {
-			return apperrors.NewErrInvalidInput("changed_claims", fmt.Sprintf("%q is not a claim id like C7", claimID))
+			return sharederrors.NewErrInvalidInput("changed_claims", fmt.Sprintf("%q is not a claim id like C7", claimID))
 		}
 	}
 	return nil
@@ -76,7 +77,7 @@ func validateUpdateChange(change string) error {
 		return err
 	}
 	if hasUpdateControlCharacter(change, "\n\t") {
-		return apperrors.NewErrInvalidInput("change", "must not hold control characters other than newline and tab")
+		return sharederrors.NewErrInvalidInput("change", "must not hold control characters other than newline and tab")
 	}
 	return nil
 }
@@ -105,7 +106,7 @@ func guardNoUpdateInProgress(record *models.UpdateRecord) error {
 	if record == nil {
 		return nil
 	}
-	return apperrors.NewErrUpdateInProgress(record.UpdateID, record.Status)
+	return monitorerrors.NewErrUpdateInProgress(record.UpdateID, record.Status)
 }
 
 // guardDeploymentStatus needs one of the allowed deployment statuses (R05, R44).
@@ -115,7 +116,7 @@ func guardDeploymentStatus(deployment *models.Deployment, allowedStatuses []stri
 			return nil
 		}
 	}
-	return apperrors.NewErrUpdateNeedsLiveDeployment(deployment.Status)
+	return monitorerrors.NewErrUpdateNeedsLiveDeployment(deployment.Status)
 }
 
 // guardLiveSpecMatchesDeployment refuses a spec.yaml edited by hand after deploy (R06, R44).
@@ -123,7 +124,7 @@ func guardLiveSpecMatchesDeployment(liveSpecHash string, deployment *models.Depl
 	if liveSpecHash == deployment.SpecHash {
 		return nil
 	}
-	return apperrors.NewErrUpdateLiveMismatch(models.DefaultSpecPath, apperrors.UpdateLiveSourceDeployment, liveSpecHash, deployment.SpecHash)
+	return monitorerrors.NewErrUpdateLiveMismatch(models.DefaultSpecPath, monitorerrors.UpdateLiveSourceDeployment, liveSpecHash, deployment.SpecHash)
 }
 
 // guardLiveVersionMatchesDeployment refuses a live version whose meta.json is not what is deployed, which is what
@@ -133,19 +134,19 @@ func guardLiveVersionMatchesDeployment(live updateLiveState) error {
 		return nil
 	}
 	metaPath := "versions/" + live.meta.Version + "/meta.json"
-	return apperrors.NewErrUpdateLiveMismatch(apperrors.UpdateLiveSourceDeployment, metaPath, live.deployment.SpecHash, live.meta.SpecHash)
+	return monitorerrors.NewErrUpdateLiveMismatch(monitorerrors.UpdateLiveSourceDeployment, metaPath, live.deployment.SpecHash, live.meta.SpecHash)
 }
 
 // guardUsablePlan refuses a plan with no change (R14) and a bump that is not patch, minor or major.
 func guardUsablePlan(plan models.ReverifyPlan) error {
 	if plan.NoChanges {
-		return apperrors.NewErrUpdateNoChange()
+		return monitorerrors.NewErrUpdateNoChange()
 	}
 	switch plan.Bump {
 	case models.VersionBumpPatch, models.VersionBumpMinor, models.VersionBumpMajor:
 		return nil
 	}
-	return apperrors.NewErrUpdatePlanInvalid(fmt.Sprintf("bump %q is not patch, minor or major", plan.Bump))
+	return monitorerrors.NewErrUpdatePlanInvalid(fmt.Sprintf("bump %q is not patch, minor or major", plan.Bump))
 }
 
 // guardUpdateInCanary lets --check run only while the update is in its canary (R38).
@@ -153,16 +154,16 @@ func guardUpdateInCanary(record *models.UpdateRecord) error {
 	if record.Status == models.UpdateStatusCanary {
 		return nil
 	}
-	return apperrors.NewErrUpdateNotInCanary(record.Status)
+	return monitorerrors.NewErrUpdateNotInCanary(record.Status)
 }
 
 // guardDeploymentRunsCandidate refuses --check when someone undeployed or deployed another spec (R32).
 func guardDeploymentRunsCandidate(record *models.UpdateRecord, deployment *models.Deployment) error {
 	if deployment.Status == models.DeploymentStatusUndeployed {
-		return apperrors.NewErrUpdateDeploymentChanged(record.CandidateSpecHash, models.DeploymentStatusUndeployed)
+		return monitorerrors.NewErrUpdateDeploymentChanged(record.CandidateSpecHash, models.DeploymentStatusUndeployed)
 	}
 	if deployment.SpecHash != record.CandidateSpecHash {
-		return apperrors.NewErrUpdateDeploymentChanged(record.CandidateSpecHash, deployment.SpecHash)
+		return monitorerrors.NewErrUpdateDeploymentChanged(record.CandidateSpecHash, deployment.SpecHash)
 	}
 	return nil
 }
@@ -284,7 +285,7 @@ func limitUpdateProblems(problems []string) []string {
 // service runs it before every OpenWorkspace, and the app's candidate factory runs it again for any other caller.
 func GuardWorkspaceInsideForgeDirectory(workspace models.UpdateWorkspace) error {
 	if !isFolderInsideForgeDirectory(workspace.ForgeDirectory) || !isFolderInsideForgeDirectory(workspace.ProjectDirectory) {
-		return apperrors.NewErrInvalidInput(updateWorkspaceField, updateWorkspaceOutsideMessage)
+		return sharederrors.NewErrInvalidInput(updateWorkspaceField, updateWorkspaceOutsideMessage)
 	}
 	return nil
 }

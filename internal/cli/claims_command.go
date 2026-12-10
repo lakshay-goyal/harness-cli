@@ -7,7 +7,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/services/monitor"
 )
 
@@ -53,7 +53,7 @@ func newClaimsRecheckCommand(claimRecheckService monitor.ClaimRecheckService) *c
 // requireNoClaimsArguments turns a positional argument into an invalid-input error (exit 2).
 func requireNoClaimsArguments(command *cobra.Command, arguments []string) error {
 	if len(arguments) > 0 {
-		return apperrors.NewErrInvalidInput("arguments", "claims recheck takes no arguments")
+		return sharederrors.NewErrInvalidInput("arguments", "claims recheck takes no arguments")
 	}
 	return nil
 }

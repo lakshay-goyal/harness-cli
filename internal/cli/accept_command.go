@@ -8,7 +8,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"harness_cli/internal/adapters"
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/verifyerrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/services/shared"
 	"harness_cli/internal/services/verify"
@@ -40,7 +40,7 @@ func newAcceptCommand(acceptanceService verify.AcceptanceService) *cobra.Command
 			result, err := acceptanceService.CollectAcceptance(command.Context(), simulationRunID, prompter)
 
 			// 3. Print the result lines when there is a decision, also for a rejection.
-			var rejectedError *apperrors.ErrSimulationRejected
+			var rejectedError *verifyerrors.ErrSimulationRejected
 			if err == nil || errors.As(err, &rejectedError) {
 				printAcceptanceResult(command.OutOrStdout(), result)
 			}

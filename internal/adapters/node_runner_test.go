@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"harness_cli/internal/adapters"
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/builderrors"
 )
 
 // nodeRunnerFakeProcessRunner records every request and answers each Run with the same result or error.
@@ -131,14 +131,14 @@ func TestNodeRunnerCheckVersionTrimsOutputAndReportsFailures(t *testing.T) {
 				if !errors.Is(err, startError) {
 					t.Fatalf("expected the raw start error, got %v", err)
 				}
-				var unreadableError *apperrors.ErrNodeVersionUnreadable
+				var unreadableError *builderrors.ErrNodeVersionUnreadable
 				if errors.As(err, &unreadableError) {
 					t.Error("expected a start failure not to be ErrNodeVersionUnreadable")
 				}
 				return
 			}
 			if testCase.expectUnread {
-				var unreadableError *apperrors.ErrNodeVersionUnreadable
+				var unreadableError *builderrors.ErrNodeVersionUnreadable
 				if !errors.As(err, &unreadableError) {
 					t.Fatalf("expected ErrNodeVersionUnreadable, got %v", err)
 				}

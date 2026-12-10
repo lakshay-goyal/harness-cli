@@ -8,7 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/storage"
 )
@@ -60,7 +60,7 @@ func (repository *projectRepository) FindProjectState() (*models.ProjectState, e
 
 	var state models.ProjectState
 	if err := json.Unmarshal(currentVersionData, &state); err != nil {
-		return nil, apperrors.NewErrProjectStateCorrupt(fmt.Sprintf("a field has the wrong type: %v", err))
+		return nil, sharederrors.NewErrProjectStateCorrupt(fmt.Sprintf("a field has the wrong type: %v", err))
 	}
 	return &state, nil
 }

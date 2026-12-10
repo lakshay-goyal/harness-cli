@@ -10,7 +10,8 @@ import (
 	"strings"
 	"testing"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/adopterrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/assets"
 	"harness_cli/internal/models"
 )
@@ -169,14 +170,14 @@ func adoptTestEveryOutputText(t *testing.T, workflow models.AdoptedWorkflow) str
 func adoptTestSourceInvalid(t *testing.T, err error) {
 	t.Helper()
 
-	var invalidError *apperrors.ErrAdoptSourceInvalid
+	var invalidError *adopterrors.ErrAdoptSourceInvalid
 	if !errors.As(err, &invalidError) {
 		t.Fatalf("expected ErrAdoptSourceInvalid, got %T: %v", err, err)
 	}
 	if strings.TrimSpace(invalidError.Reason) == "" {
 		t.Errorf("expected a reason, got a blank one")
 	}
-	if invalidError.ExitCode() != apperrors.ExitCodeInvalidInput {
+	if invalidError.ExitCode() != sharederrors.ExitCodeInvalidInput {
 		t.Errorf("expected exit code 2, got %d", invalidError.ExitCode())
 	}
 }

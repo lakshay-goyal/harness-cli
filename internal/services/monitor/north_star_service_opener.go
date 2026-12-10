@@ -3,7 +3,7 @@ package monitor
 import (
 	"path/filepath"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/monitorerrors"
 	"harness_cli/internal/repositories"
 	"harness_cli/internal/storage"
 )
@@ -80,15 +80,15 @@ func (store *readOnlyFileStore) RootDirectory() string {
 
 // WriteFile refuses: a measured project is never changed (R04).
 func (store *readOnlyFileStore) WriteFile(relativePath string, data []byte) error {
-	return apperrors.NewErrNorthStarReadOnly(relativePath)
+	return monitorerrors.NewErrNorthStarReadOnly(relativePath)
 }
 
 // AppendFile refuses: a measured project is never changed (R04).
 func (store *readOnlyFileStore) AppendFile(relativePath string, data []byte) error {
-	return apperrors.NewErrNorthStarReadOnly(relativePath)
+	return monitorerrors.NewErrNorthStarReadOnly(relativePath)
 }
 
 // DeleteFile refuses: a measured project is never changed (R04).
 func (store *readOnlyFileStore) DeleteFile(relativePath string) error {
-	return apperrors.NewErrNorthStarReadOnly(relativePath)
+	return monitorerrors.NewErrNorthStarReadOnly(relativePath)
 }

@@ -16,7 +16,8 @@ import (
 	"unicode/utf8"
 
 	"harness_cli/internal/adapters"
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/monitorerrors"
+	"harness_cli/internal/apperrors/verifyerrors"
 	"harness_cli/internal/assets"
 	"harness_cli/internal/models"
 	"harness_cli/internal/repositories"
@@ -219,7 +220,7 @@ func (service *monitorService) CheckMonitors(ctx context.Context) (models.Monito
 func (service *monitorService) loadDeployment() (*models.Deployment, error) {
 	deployment, err := service.deploymentRepository.FindDeployment()
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil, apperrors.NewErrNothingDeployed("")
+		return nil, monitorerrors.NewErrNothingDeployed("")
 	}
 	if err != nil {
 		return nil, service.loadFailed(monitorDeploymentArtifact, err)
@@ -234,7 +235,7 @@ func (service *monitorService) loadDeployment() (*models.Deployment, error) {
 func (service *monitorService) loadIntent() (*models.IntentContract, error) {
 	intent, err := service.intentRepository.FindIntent()
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil, apperrors.NewErrMonitorInputMissing(monitorIntentArtifact)
+		return nil, monitorerrors.NewErrMonitorInputMissing(monitorIntentArtifact)
 	}
 	if err != nil {
 		return nil, service.loadFailed(monitorIntentArtifact, err)
@@ -361,7 +362,7 @@ func (service *monitorService) saveRegressionFixture(ctx context.Context, deploy
 	fixturePath, err := service.regressionFixtureRepository.SaveRegressionFixture(fixture)
 	if err != nil {
 		service.logger.Error("could not save a regression fixture", "run_id", run.RunID, "error", err)
-		return "", apperrors.NewErrSavingRegressionFixture(run.RunID, err)
+		return "", monitorerrors.NewErrSavingRegressionFixture(run.RunID, err)
 	}
 	return fixturePath, nil
 }
@@ -656,7 +657,7 @@ func (service *monitorService) callDriftJudge(ctx context.Context, materials mon
 // monitorInvalidVerdictMessage is "judge verdict invalid: <reason>" (E23). It uses only the typed error's reason,
 // because the error's own text already says the verdict is unusable.
 func monitorInvalidVerdictMessage(err error) string {
-	var verdictInvalidError *apperrors.ErrJudgeVerdictInvalid
+	var verdictInvalidError *verifyerrors.ErrJudgeVerdictInvalid
 	if errors.As(err, &verdictInvalidError) {
 		return monitorInvalidVerdictPrefix + verdictInvalidError.Reason
 	}
@@ -708,7 +709,7 @@ func (service *monitorService) writeAlerts(deployment *models.Deployment, checks
 		}
 		if err := service.alertRepository.AppendAlert(alert); err != nil {
 			service.logger.Error("could not write an alert", "key", alert.Key, "error", err)
-			return alertsWritten, apperrors.NewErrSavingAlert(err)
+			return alertsWritten, monitorerrors.NewErrSavingAlert(err)
 		}
 		writtenKeys[alert.Key] = true
 		alertsWritten++
@@ -791,17 +792,17 @@ func monitorTrippedError(checks []models.MonitorCheck) error {
 	if len(trippedChecks) == 0 {
 		return nil
 	}
-	return apperrors.NewErrMonitorTripped(trippedChecks)
+	return monitorerrors.NewErrMonitorTripped(trippedChecks)
 }
 
 // loadFailed logs and wraps a failure to read one of the monitor's files.
 func (service *monitorService) loadFailed(artifact string, err error) error {
 	service.logger.Error("could not load a monitor input", "artifact", artifact, "error", err)
-	return apperrors.NewErrLoadingMonitorInput(artifact, err)
+	return monitorerrors.NewErrLoadingMonitorInput(artifact, err)
 }
 
 // cancelled logs and wraps a cancelled context.
 func (service *monitorService) cancelled(err error) error {
 	service.logger.Warn("monitor check cancelled", "error", err)
-	return apperrors.NewErrMonitorCancelled(err)
+	return monitorerrors.NewErrMonitorCancelled(err)
 }

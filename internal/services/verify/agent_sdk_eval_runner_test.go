@@ -13,7 +13,9 @@ import (
 	"time"
 
 	"harness_cli/internal/adapters"
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/builderrors"
+	"harness_cli/internal/apperrors/sharederrors"
+	"harness_cli/internal/apperrors/verifyerrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/repositories"
 	"harness_cli/internal/storage"
@@ -261,15 +263,15 @@ func agentEvalEventTypes(events []adapters.Event) []string {
 }
 
 // agentEvalExpectRunFailed fails the test unless err is ErrAgentEvalRunFailed (exit 9) for the default run id.
-func agentEvalExpectRunFailed(t *testing.T, err error) *apperrors.ErrAgentEvalRunFailed {
+func agentEvalExpectRunFailed(t *testing.T, err error) *verifyerrors.ErrAgentEvalRunFailed {
 	t.Helper()
 
-	var failedError *apperrors.ErrAgentEvalRunFailed
+	var failedError *verifyerrors.ErrAgentEvalRunFailed
 	if !errors.As(err, &failedError) {
 		t.Fatalf("expected ErrAgentEvalRunFailed, got %v", err)
 	}
-	if failedError.RunID != agentEvalTestRunID || apperrors.ExitCodeFor(err) != apperrors.ExitCodeDependencyUnavailable {
-		t.Errorf("expected run id %q and exit 9, got %q and %d", agentEvalTestRunID, failedError.RunID, apperrors.ExitCodeFor(err))
+	if failedError.RunID != agentEvalTestRunID || sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeDependencyUnavailable {
+		t.Errorf("expected run id %q and exit 9, got %q and %d", agentEvalTestRunID, failedError.RunID, sharederrors.ExitCodeFor(err))
 	}
 	return failedError
 }
@@ -302,12 +304,12 @@ func TestNewAgentSDKEvalRunnerRejectsMissingDependencies(t *testing.T) {
 
 			runner, err := NewAgentSDKEvalRunner(dependencies)
 
-			var misconfigured *apperrors.ErrAgentEvalMisconfigured
+			var misconfigured *verifyerrors.ErrAgentEvalMisconfigured
 			if !errors.As(err, &misconfigured) || misconfigured.Dependency != testCase.dependency {
 				t.Fatalf("expected ErrAgentEvalMisconfigured naming %s, got %v", testCase.dependency, err)
 			}
-			if runner != nil || apperrors.ExitCodeFor(err) != apperrors.ExitCodeInternalError {
-				t.Errorf("expected no runner and exit 1, got %v and %d", runner, apperrors.ExitCodeFor(err))
+			if runner != nil || sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeInternalError {
+				t.Errorf("expected no runner and exit 1, got %v and %d", runner, sharederrors.ExitCodeFor(err))
 			}
 		})
 	}
@@ -329,7 +331,7 @@ func TestNewAgentSDKEvalRunnerRejectsATemplateThatDoesNotParse(t *testing.T) {
 
 	_, err := NewAgentSDKEvalRunner(dependencies)
 
-	var renderingError *apperrors.ErrRenderingTemplate
+	var renderingError *builderrors.ErrRenderingTemplate
 	if !errors.As(err, &renderingError) || renderingError.TemplatePath != "agentsdk/project/src/broken.ts.tmpl" {
 		t.Errorf("expected ErrRenderingTemplate naming the broken template, got %v", err)
 	}
@@ -364,12 +366,12 @@ func TestRunAgentEvalRejectsBadRequests(t *testing.T) {
 
 			err := environment.runner.RunAgentEval(context.Background(), agentEvalTriageSpec(), testCase.node, testCase.runID, testCase.caseID, json.RawMessage(testCase.caseInput))
 
-			var invalidError *apperrors.ErrAgentEvalInvalid
+			var invalidError *verifyerrors.ErrAgentEvalInvalid
 			if !errors.As(err, &invalidError) || invalidError.Field != testCase.field {
 				t.Fatalf("expected ErrAgentEvalInvalid on %s, got %v", testCase.field, err)
 			}
-			if apperrors.ExitCodeFor(err) != apperrors.ExitCodeInvalidInput {
-				t.Errorf("expected exit 2, got %d", apperrors.ExitCodeFor(err))
+			if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeInvalidInput {
+				t.Errorf("expected exit 2, got %d", sharederrors.ExitCodeFor(err))
 			}
 			if len(environment.nodeRunner.requests) != 0 || len(environment.appendedEvents(t)) != 0 {
 				t.Errorf("expected nothing run and nothing appended")
@@ -402,7 +404,7 @@ func TestCheckAgentEvalRequestBoundaries(t *testing.T) {
 	for _, testCase := range refused {
 		err := checkAgentEvalRequest(node, testCase.runID, "c1", json.RawMessage(testCase.caseInput))
 
-		var invalidError *apperrors.ErrAgentEvalInvalid
+		var invalidError *verifyerrors.ErrAgentEvalInvalid
 		if !errors.As(err, &invalidError) || invalidError.Field != testCase.field {
 			t.Errorf("expected ErrAgentEvalInvalid on %s for %q / %s, got %v", testCase.field, testCase.runID, testCase.caseInput, err)
 		}

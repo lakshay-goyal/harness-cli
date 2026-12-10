@@ -7,7 +7,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/dtos"
 	"harness_cli/internal/mappers"
 	"harness_cli/internal/models"
@@ -114,7 +114,7 @@ func requireNoSpecArguments(command *cobra.Command, arguments []string) error {
 	if len(arguments) == 0 {
 		return nil
 	}
-	return apperrors.NewErrInvalidInput("arguments", "forge spec "+command.Name()+" takes no arguments")
+	return sharederrors.NewErrInvalidInput("arguments", "forge spec "+command.Name()+" takes no arguments")
 }
 
 // printSpecText prints the `forge spec show` text block, labels padded to 10 columns.

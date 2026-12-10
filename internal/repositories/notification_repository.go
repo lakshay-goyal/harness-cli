@@ -6,7 +6,7 @@ import (
 	"errors"
 	"io/fs"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/monitorerrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/storage"
 )
@@ -85,14 +85,14 @@ func (repository *notificationRepository) ListNotifications() ([]models.Notifica
 // decodeNotificationLine turns one line into a notification and checks it is a version 1 notification.
 func decodeNotificationLine(lineNumber int, line []byte) (models.Notification, error) {
 	if len(bytes.TrimSpace(line)) == 0 {
-		return models.Notification{}, apperrors.NewErrNotificationLogCorrupt(lineNumber, notificationLineBlankReason)
+		return models.Notification{}, monitorerrors.NewErrNotificationLogCorrupt(lineNumber, notificationLineBlankReason)
 	}
 	var notification models.Notification
 	if err := json.Unmarshal(line, &notification); err != nil {
-		return models.Notification{}, apperrors.NewErrNotificationLogCorrupt(lineNumber, err.Error())
+		return models.Notification{}, monitorerrors.NewErrNotificationLogCorrupt(lineNumber, err.Error())
 	}
 	if notification.SchemaVersion != models.CurrentNotificationSchemaVersion {
-		return models.Notification{}, apperrors.NewErrNotificationLogCorrupt(lineNumber, notificationLineVersionUnknownReason)
+		return models.Notification{}, monitorerrors.NewErrNotificationLogCorrupt(lineNumber, notificationLineVersionUnknownReason)
 	}
 	return notification, nil
 }

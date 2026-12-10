@@ -3,7 +3,7 @@ package cli
 import (
 	"testing"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
 )
 
 // T23 (S69 R24): forge research calls RunResearch, prints the progress lines and passes the exit code through.
@@ -13,7 +13,7 @@ func TestResearchCommandCallsRunResearch(t *testing.T) {
 
 		result := runCommandForTest(t, newResearchCommand(service), "")
 
-		if result.ExitCode != apperrors.ExitCodeSuccess {
+		if result.ExitCode != sharederrors.ExitCodeSuccess {
 			t.Fatalf("expected success, got exit %d and stderr %q", result.ExitCode, result.Stderr)
 		}
 		if len(service.calledMethods) != 1 || service.calledMethods[0] != "RunResearch" {
@@ -25,12 +25,12 @@ func TestResearchCommandCallsRunResearch(t *testing.T) {
 	})
 
 	t.Run("passes the exit code through (E11)", func(t *testing.T) {
-		service := &pipelineCommandFakeService{err: apperrors.NewErrPhaseOutOfOrder("research", "intake", "pending")}
+		service := &pipelineCommandFakeService{err: sharederrors.NewErrPhaseOutOfOrder("research", "intake", "pending")}
 
 		result := runCommandForTest(t, newResearchCommand(service), "")
 
-		if result.ExitCode != apperrors.ExitCodeGateNotPassed {
-			t.Errorf("expected exit %d, got %d", apperrors.ExitCodeGateNotPassed, result.ExitCode)
+		if result.ExitCode != sharederrors.ExitCodeGateNotPassed {
+			t.Errorf("expected exit %d, got %d", sharederrors.ExitCodeGateNotPassed, result.ExitCode)
 		}
 		if len(service.calledMethods) != 1 {
 			t.Errorf("expected one call, got %v", service.calledMethods)
@@ -42,7 +42,7 @@ func TestResearchCommandCallsRunResearch(t *testing.T) {
 
 		result := runCommandForTest(t, newResearchCommand(service), "", "extra")
 
-		if result.ExitCode == apperrors.ExitCodeSuccess || len(service.calledMethods) != 0 {
+		if result.ExitCode == sharederrors.ExitCodeSuccess || len(service.calledMethods) != 0 {
 			t.Errorf("expected a failure without a service call, got exit %d and calls %v", result.ExitCode, service.calledMethods)
 		}
 	})
@@ -52,7 +52,7 @@ func TestResearchCommandCallsRunResearch(t *testing.T) {
 
 		result := runCommandForTest(t, newResearchCommand(service), "", "--answers", "missing.yaml")
 
-		if result.ExitCode == apperrors.ExitCodeSuccess || len(service.calledMethods) != 0 {
+		if result.ExitCode == sharederrors.ExitCodeSuccess || len(service.calledMethods) != 0 {
 			t.Errorf("expected a failure without a service call, got exit %d and calls %v", result.ExitCode, service.calledMethods)
 		}
 	})

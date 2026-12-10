@@ -17,7 +17,8 @@ import (
 	"unicode"
 
 	"harness_cli/internal/adapters"
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/builderrors"
+	"harness_cli/internal/apperrors/simulateerrors"
 	"harness_cli/internal/cron"
 	"harness_cli/internal/models"
 	"harness_cli/internal/repositories"
@@ -137,11 +138,11 @@ func (service *simulationService) SimulatePhase(ctx context.Context, request req
 func (service *simulationService) FindLatestSimulation() (*models.SimulationRun, error) {
 	run, err := service.simulationRepository.FindLatestRun()
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil, apperrors.NewErrSimulationNotFound()
+		return nil, simulateerrors.NewErrSimulationNotFound()
 	}
 	if err != nil {
 		service.logger.Error("loading the latest simulation failed", "error", err)
-		return nil, apperrors.NewErrLoadingSimulation(err)
+		return nil, simulateerrors.NewErrLoadingSimulation(err)
 	}
 	return run, nil
 }
@@ -180,7 +181,7 @@ func (service *simulationService) runSimulation(ctx context.Context, request req
 	harnessResult, runError := service.nodeRunner.Run(ctx, service.harnessRunRequest(request, runID, start, faultPlanPath))
 	if runError != nil && ctx.Err() != nil {
 		service.logger.Info("simulation cancelled", "run_id", runID)
-		return nil, apperrors.NewErrSimulationCancelled(ctx.Err())
+		return nil, simulateerrors.NewErrSimulationCancelled(ctx.Err())
 	}
 	// 7. Judge what the harness did and wrote: layer status, assertions and timeline.
 	run := service.newSimulationRun(request, runID, window, faultPlanPath)
@@ -231,13 +232,13 @@ func (service *simulationService) checkNodeIsReady(ctx context.Context) error {
 	}
 	service.logger.Error("checking the node version failed", "node_command", nodeCommand, "error", err)
 	if ctx.Err() != nil {
-		return apperrors.NewErrSimulationCancelled(ctx.Err())
+		return simulateerrors.NewErrSimulationCancelled(ctx.Err())
 	}
-	var unreadableError *apperrors.ErrNodeVersionUnreadable
+	var unreadableError *builderrors.ErrNodeVersionUnreadable
 	if errors.As(err, &unreadableError) {
 		return err
 	}
-	return apperrors.NewErrNodeNotInstalled(nodeCommand, err)
+	return builderrors.NewErrNodeNotInstalled(nodeCommand, err)
 }
 
 // nodeCommandName is the node program named in error messages.
@@ -259,7 +260,7 @@ func chooseSimulationZone(spec *models.WorkflowSpec, intent *models.IntentContra
 	}
 	location, err := cron.LoadZone(zoneName)
 	if err != nil {
-		return nil, apperrors.NewErrSimulationMisconfigured("time_zone", fmt.Sprintf("%q cannot be loaded: %v", zoneName, err))
+		return nil, simulateerrors.NewErrSimulationMisconfigured("time_zone", fmt.Sprintf("%q cannot be loaded: %v", zoneName, err))
 	}
 	return location, nil
 }
@@ -269,7 +270,7 @@ func (service *simulationService) makeRunIdentity() (string, time.Time, error) {
 	randomBytes := make([]byte, simulationRandomByteCount)
 	if _, err := io.ReadFull(service.settings.RandomSource, randomBytes); err != nil {
 		service.logger.Error("reading the random source failed", "error", err)
-		return "", time.Time{}, apperrors.NewErrPreparingSimulation(err)
+		return "", time.Time{}, simulateerrors.NewErrPreparingSimulation(err)
 	}
 	now := service.currentTime().UTC()
 	runID := "run-" + now.Format(simulationRunIDTimeLayout) + "-" + hex.EncodeToString(randomBytes)
@@ -285,7 +286,7 @@ func (service *simulationService) saveFaultPlanWhenAsked(request requests.Simula
 	planPath, err := service.simulationRepository.SaveFaultPlan(runID, plan)
 	if err != nil {
 		service.logger.Error("saving the fault plan failed", "run_id", runID, "error", err)
-		return "", apperrors.NewErrPreparingSimulation(err)
+		return "", simulateerrors.NewErrPreparingSimulation(err)
 	}
 	return planPath, nil
 }
@@ -538,7 +539,7 @@ func previewLedgerPayload(payload json.RawMessage) string {
 func (service *simulationService) saveSimulationRun(run *models.SimulationRun) error {
 	if err := service.simulationRepository.SaveRun(run); err != nil {
 		service.logger.Error("saving the simulation failed", "run_id", run.RunID, "error", err)
-		return apperrors.NewErrSavingSimulation(err)
+		return simulateerrors.NewErrSavingSimulation(err)
 	}
 	service.logger.Info("simulation finished", "run_id", run.RunID, "status", string(run.Layer.Status))
 	return nil

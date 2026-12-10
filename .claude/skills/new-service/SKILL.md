@@ -15,7 +15,7 @@ argument-hint: "<domain name, e.g. intent> <short purpose>"
    | # | new file | copy |
    |---|---|---|
    | 1 | `internal/models/<thing>.go` | `models/project_state.go` |
-   | 2 | `internal/apperrors/<domain>_errors.go` | `apperrors/project_errors.go` |
+   | 2 | `internal/apperrors/<phase>errors/<domain>_errors.go` | `apperrors/sharederrors/project_errors.go` |
    | 3 | `internal/repositories/<domain>_repository.go` (+ `_test.go`) | `repositories/project_repository.go` |
    | 4 | `internal/requests/<action>_<domain>_request.go` (+ `_test.go`) | `requests/init_project_request.go` |
    | 5 | `internal/services/<phase>/<domain>_service.go` + `<domain>_service_guards.go` (+ `_test.go`); pick the phase folder by the rule in AGENTS.md §3 | `services/shared/project_service*.go` |

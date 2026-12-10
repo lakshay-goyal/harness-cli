@@ -5,21 +5,21 @@ import (
 	"strings"
 	"testing"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
 )
 
 // adoptTestExpectInvalidField asserts the error is ErrInvalidInput for one field with exit code 2.
 func adoptTestExpectInvalidField(t *testing.T, err error, wantField string) {
 	t.Helper()
 
-	var invalidError *apperrors.ErrInvalidInput
+	var invalidError *sharederrors.ErrInvalidInput
 	if !errors.As(err, &invalidError) {
 		t.Fatalf("expected ErrInvalidInput for %q, got %T: %v", wantField, err, err)
 	}
 	if invalidError.Field != wantField {
 		t.Errorf("expected field %q, got %q", wantField, invalidError.Field)
 	}
-	if invalidError.ExitCode() != apperrors.ExitCodeInvalidInput {
+	if invalidError.ExitCode() != sharederrors.ExitCodeInvalidInput {
 		t.Errorf("expected exit code 2, got %d", invalidError.ExitCode())
 	}
 }

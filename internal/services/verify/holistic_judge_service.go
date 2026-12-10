@@ -19,7 +19,10 @@ import (
 	"unicode/utf8"
 
 	"harness_cli/internal/adapters"
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/researcherrors"
+	"harness_cli/internal/apperrors/sharederrors"
+	"harness_cli/internal/apperrors/simulateerrors"
+	"harness_cli/internal/apperrors/verifyerrors"
 	"harness_cli/internal/assets"
 	"harness_cli/internal/models"
 	"harness_cli/internal/repositories"
@@ -260,12 +263,12 @@ func (service *holisticJudgeService) findHolisticGapList() (*models.GapList, err
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
 	}
-	var corruptError *apperrors.ErrResearchFileCorrupt
-	var versionError *apperrors.ErrUnsupportedResearchVersion
+	var corruptError *researcherrors.ErrResearchFileCorrupt
+	var versionError *researcherrors.ErrUnsupportedResearchVersion
 	if errors.As(err, &corruptError) || errors.As(err, &versionError) {
 		return nil, err
 	}
-	return nil, service.logHolisticFailure("loading research/gaps.json failed", apperrors.NewErrLoadingResearch(repositories.ResearchGapsFile, err))
+	return nil, service.logHolisticFailure("loading research/gaps.json failed", researcherrors.NewErrLoadingResearch(repositories.ResearchGapsFile, err))
 }
 
 // findHolisticSimulationOutputs reads the simulation through S44's reader (R05, R06, D13).
@@ -276,15 +279,15 @@ func (service *holisticJudgeService) findHolisticSimulationOutputs(simulationRun
 	}
 	if errors.Is(err, fs.ErrNotExist) {
 		summaryPath := holisticSimulationFilePath(simulationRunID, models.SimulationSummaryFileName)
-		return nil, apperrors.NewErrSimulationOutputNotFound(simulationRunID, summaryPath)
+		return nil, verifyerrors.NewErrSimulationOutputNotFound(simulationRunID, summaryPath)
 	}
-	var unreadableError *apperrors.ErrSimulationOutputUnreadable
+	var unreadableError *simulateerrors.ErrSimulationOutputUnreadable
 	if errors.As(err, &unreadableError) {
 		return nil, err
 	}
 	// The reader does not say which of the three files failed, so the error names the run folder.
 	simulationFolder := holisticSimulationFilePath(simulationRunID, "")
-	return nil, service.logHolisticFailure("loading the simulation output failed", apperrors.NewErrLoadingSimulationOutput(simulationFolder, err))
+	return nil, service.logHolisticFailure("loading the simulation output failed", verifyerrors.NewErrLoadingSimulationOutput(simulationFolder, err))
 }
 
 // finishWithoutCriteria is the R03 outcome: unknown, one note, no judge call and no record.
@@ -316,11 +319,11 @@ func labelledLedgerLines(humanLabels []HumanLabel) []int {
 func (service *holisticJudgeService) newHolisticJudgeRequest(inputs judgeInputs) (adapters.JudgeRequest, error) {
 	materialsJSON, err := buildJudgeMaterials(inputs)
 	if err != nil {
-		return adapters.JudgeRequest{}, service.logHolisticFailure("building the judge materials failed", apperrors.NewErrPreparingJudge(err))
+		return adapters.JudgeRequest{}, service.logHolisticFailure("building the judge materials failed", verifyerrors.NewErrPreparingJudge(err))
 	}
 	judgeRunID, err := newHolisticJudgeRunID(service.currentTime())
 	if err != nil {
-		return adapters.JudgeRequest{}, service.logHolisticFailure("making the judge run id failed", apperrors.NewErrPreparingJudge(err))
+		return adapters.JudgeRequest{}, service.logHolisticFailure("making the judge run id failed", verifyerrors.NewErrPreparingJudge(err))
 	}
 	return adapters.JudgeRequest{
 		RunID:            judgeRunID,
@@ -638,7 +641,7 @@ func (service *holisticJudgeService) saveHolisticJudgeRecord(judgeRun holisticJu
 		err = service.holisticJudgeRepository.SaveVerdictRecord(inputs.simulationRunID, recordJSON)
 	}
 	if err != nil {
-		return service.logHolisticFailure("saving the holistic judge record failed", apperrors.NewErrSavingHolisticJudgeRecord(recordPath, err))
+		return service.logHolisticFailure("saving the holistic judge record failed", verifyerrors.NewErrSavingHolisticJudgeRecord(recordPath, err))
 	}
 	return nil
 }
@@ -667,7 +670,7 @@ func holisticStoppedStatus(err error) string {
 	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 		return holisticRunCancelled
 	}
-	var errorCoder apperrors.ErrorCoder
+	var errorCoder sharederrors.ErrorCoder
 	if errors.As(err, &errorCoder) {
 		return errorCoder.ErrorCode()
 	}

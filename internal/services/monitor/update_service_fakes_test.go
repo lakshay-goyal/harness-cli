@@ -15,7 +15,7 @@ import (
 	"time"
 
 	"harness_cli/internal/adapters"
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/repositories"
 	"harness_cli/internal/requests"
@@ -1391,8 +1391,8 @@ func updateTestAssertExit(t *testing.T, err error, wantExitCode int) {
 	if err == nil {
 		t.Fatalf("expected an error with exit %d, got nil", wantExitCode)
 	}
-	if apperrors.ExitCodeFor(err) != wantExitCode {
-		t.Fatalf("expected exit %d, got %d (%v)", wantExitCode, apperrors.ExitCodeFor(err), err)
+	if sharederrors.ExitCodeFor(err) != wantExitCode {
+		t.Fatalf("expected exit %d, got %d (%v)", wantExitCode, sharederrors.ExitCodeFor(err), err)
 	}
 }
 

@@ -12,7 +12,10 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/builderrors"
+	"harness_cli/internal/apperrors/designerrors"
+	"harness_cli/internal/apperrors/sharederrors"
+	"harness_cli/internal/apperrors/verifyerrors"
 	"harness_cli/internal/assets"
 	"harness_cli/internal/models"
 	"harness_cli/internal/repositories"
@@ -57,17 +60,17 @@ func llmEvalCaseLine(t *testing.T, change func(fields map[string]any)) string {
 }
 
 // llmEvalRequireCorrupt fails unless err is ErrEvalSetCorrupt for the path and line, with exit code 2.
-func llmEvalRequireCorrupt(t *testing.T, err error, pathSuffix string, line int) *apperrors.ErrEvalSetCorrupt {
+func llmEvalRequireCorrupt(t *testing.T, err error, pathSuffix string, line int) *verifyerrors.ErrEvalSetCorrupt {
 	t.Helper()
 
-	var corruptError *apperrors.ErrEvalSetCorrupt
+	var corruptError *verifyerrors.ErrEvalSetCorrupt
 	if !errors.As(err, &corruptError) {
 		t.Fatalf("expected ErrEvalSetCorrupt, got %v", err)
 	}
 	if !strings.HasSuffix(corruptError.Path, pathSuffix) || corruptError.Line != line {
 		t.Errorf("expected %s line %d, got %s line %d", pathSuffix, line, corruptError.Path, corruptError.Line)
 	}
-	requireExitCode(t, err, apperrors.ExitCodeInvalidInput)
+	requireExitCode(t, err, sharederrors.ExitCodeInvalidInput)
 	return corruptError
 }
 
@@ -75,11 +78,11 @@ func llmEvalRequireCorrupt(t *testing.T, err error, pathSuffix string, line int)
 func llmEvalRequireCancelled(t *testing.T, err error) {
 	t.Helper()
 
-	var cancelledError *apperrors.ErrEvalCancelled
+	var cancelledError *verifyerrors.ErrEvalCancelled
 	if !errors.As(err, &cancelledError) {
 		t.Fatalf("expected ErrEvalCancelled, got %v", err)
 	}
-	requireExitCode(t, err, apperrors.ExitCodeCancelled)
+	requireExitCode(t, err, sharederrors.ExitCodeCancelled)
 }
 
 // llmEvalVerdictText builds a verdict object from id/verdict pairs.
@@ -135,14 +138,14 @@ func TestEvaluateNodeRejectsBadNodeIdentifierKAndKind(t *testing.T) {
 
 		_, err := rig.service().EvaluateNode(context.Background(), "publish", 5)
 
-		var kindError *apperrors.ErrEvalNodeKindUnsupported
+		var kindError *verifyerrors.ErrEvalNodeKindUnsupported
 		if !errors.As(err, &kindError) {
 			t.Fatalf("expected ErrEvalNodeKindUnsupported, got %v", err)
 		}
 		if kindError.NodeID != "publish" || kindError.Kind != models.NodeKindAction {
 			t.Errorf("expected publish / action, got %q / %q", kindError.NodeID, kindError.Kind)
 		}
-		requireExitCode(t, err, apperrors.ExitCodeInvalidInput)
+		requireExitCode(t, err, sharederrors.ExitCodeInvalidInput)
 		llmEvalRequireNothingRan(t, rig)
 	})
 
@@ -151,11 +154,11 @@ func TestEvaluateNodeRejectsBadNodeIdentifierKAndKind(t *testing.T) {
 
 		_, err := rig.service().EvaluateNode(context.Background(), "missing_node", 5)
 
-		var notFoundError *apperrors.ErrEvalNodeNotFound
+		var notFoundError *verifyerrors.ErrEvalNodeNotFound
 		if !errors.As(err, &notFoundError) || notFoundError.NodeID != "missing_node" {
 			t.Fatalf("expected ErrEvalNodeNotFound for missing_node, got %v", err)
 		}
-		requireExitCode(t, err, apperrors.ExitCodeNotFound)
+		requireExitCode(t, err, sharederrors.ExitCodeNotFound)
 		llmEvalRequireNothingRan(t, rig)
 	})
 
@@ -167,11 +170,11 @@ func TestEvaluateNodeRejectsBadNodeIdentifierKAndKind(t *testing.T) {
 
 		_, err := rig.evaluate(5)
 
-		var specNotFoundError *apperrors.ErrSpecNotFound
+		var specNotFoundError *designerrors.ErrSpecNotFound
 		if !errors.As(err, &specNotFoundError) {
 			t.Fatalf("expected S05's ErrSpecNotFound unchanged, got %v", err)
 		}
-		requireExitCode(t, err, apperrors.ExitCodeNotFound)
+		requireExitCode(t, err, sharederrors.ExitCodeNotFound)
 		llmEvalRequireNothingRan(t, rig)
 	})
 
@@ -247,11 +250,11 @@ func TestEvaluateNodeWithMissingIntentOrBadEvalSetPathReturnsTypedErrors(t *test
 
 		_, err := rig.evaluate(1)
 
-		var missingError *apperrors.ErrEvalInputMissing
+		var missingError *verifyerrors.ErrEvalInputMissing
 		if !errors.As(err, &missingError) || missingError.File != "intent.yaml" {
 			t.Fatalf("expected ErrEvalInputMissing for intent.yaml, got %v", err)
 		}
-		requireExitCode(t, err, apperrors.ExitCodeNotFound)
+		requireExitCode(t, err, sharederrors.ExitCodeNotFound)
 		llmEvalRequireNothingRan(t, rig)
 	})
 
@@ -290,14 +293,14 @@ func TestEvaluateNodeWithMissingIntentOrBadEvalSetPathReturnsTypedErrors(t *test
 
 			_, err := rig.evaluate(1)
 
-			var loadingError *apperrors.ErrLoadingEvalInputs
+			var loadingError *verifyerrors.ErrLoadingEvalInputs
 			if !errors.As(err, &loadingError) {
 				t.Fatalf("expected ErrLoadingEvalInputs, got %v", err)
 			}
 			if !errors.Is(err, testutil.ErrDiskFull) {
 				t.Error("expected the storage cause to be kept")
 			}
-			requireExitCode(t, err, apperrors.ExitCodeInternalError)
+			requireExitCode(t, err, sharederrors.ExitCodeInternalError)
 			if !strings.Contains(rig.logs.String(), "level=ERROR") {
 				t.Errorf("expected an error log line, got:\n%s", rig.logs.String())
 			}
@@ -553,7 +556,7 @@ func TestEnsureEvalSetGeneratesAndSavesVisibleAndHeldOutCases(t *testing.T) {
 	_, invalidErr := service.EnsureEvalSet(context.Background(), "Draft")
 	_ = requireInvalidInputField(t, invalidErr, "node_id")
 	_, kindErr := service.EnsureEvalSet(context.Background(), "publish")
-	var kindError *apperrors.ErrEvalNodeKindUnsupported
+	var kindError *verifyerrors.ErrEvalNodeKindUnsupported
 	if !errors.As(kindErr, &kindError) {
 		t.Errorf("expected ErrEvalNodeKindUnsupported for publish, got %v", kindErr)
 	}
@@ -587,11 +590,11 @@ func TestEnsureEvalSetSavesHeldOutFirstAndReportsSaveFailures(t *testing.T) {
 
 		_, err := rig.service().EnsureEvalSet(context.Background(), "draft")
 
-		var savingError *apperrors.ErrSavingEvalResults
+		var savingError *verifyerrors.ErrSavingEvalResults
 		if !errors.As(err, &savingError) || !errors.Is(err, testutil.ErrDiskFull) {
 			t.Fatalf("expected ErrSavingEvalResults keeping the cause, got %v", err)
 		}
-		requireExitCode(t, err, apperrors.ExitCodeInternalError)
+		requireExitCode(t, err, sharederrors.ExitCodeInternalError)
 		if llmEvalFileExists(t, rig.projectStore, llmEvalVisiblePath) {
 			t.Error("expected no visible file when the held-out save failed")
 		}
@@ -605,7 +608,7 @@ func TestEnsureEvalSetSavesHeldOutFirstAndReportsSaveFailures(t *testing.T) {
 		rig.projectFiles = rig.projectStore
 		_, retriedErr := rig.service().EnsureEvalSet(context.Background(), "draft")
 
-		var savingError *apperrors.ErrSavingEvalResults
+		var savingError *verifyerrors.ErrSavingEvalResults
 		if !errors.As(failedErr, &savingError) {
 			t.Fatalf("expected ErrSavingEvalResults, got %v", failedErr)
 		}
@@ -946,7 +949,7 @@ func TestEvaluateNodeSendsRubricCriteriaAndVerdictSchemaToTheJudge(t *testing.T)
 // T20 (R21; edge cases E21, E22, E25): an invalid verdict or a judge error is retried once and then recorded as
 // error_infra; an invalid verdict followed by a valid one is scored normally.
 func TestEvaluateNodeTreatsInvalidVerdictsAsInfraAfterOneRetry(t *testing.T) {
-	timedOut := llmEvalJudgeReply{err: apperrors.NewErrJudgeTimedOut("codex", 2*time.Minute)}
+	timedOut := llmEvalJudgeReply{err: verifyerrors.NewErrJudgeTimedOut("codex", 2*time.Minute)}
 	verdictCases := []struct {
 		name  string
 		reply func(t *testing.T) llmEvalJudgeReply
@@ -1331,11 +1334,11 @@ func TestEvaluateNodeSavesResultsWithoutHeldOutOutputs(t *testing.T) {
 
 		_, err := rig.evaluate(1)
 
-		var savingError *apperrors.ErrSavingEvalResults
+		var savingError *verifyerrors.ErrSavingEvalResults
 		if !errors.As(err, &savingError) || !errors.Is(err, testutil.ErrDiskFull) {
 			t.Fatalf("expected ErrSavingEvalResults keeping the cause, got %v", err)
 		}
-		requireExitCode(t, err, apperrors.ExitCodeInternalError)
+		requireExitCode(t, err, sharederrors.ExitCodeInternalError)
 	})
 }
 
@@ -1350,10 +1353,10 @@ func TestEvaluateNodeTurnsMissingNodeRuntimeAndGenerationFailuresIntoNodeResults
 		expectedStatus    models.CheckStatus
 		expectedAssertion string
 	}{
-		{"node version unreadable", false, apperrors.NewErrNodeVersionUnreadable("node", "command not found"), nil, models.CheckStatusErrorInfra, "node_unavailable"},
+		{"node version unreadable", false, builderrors.NewErrNodeVersionUnreadable("node", "command not found"), nil, models.CheckStatusErrorInfra, "node_unavailable"},
 		{"node cannot start", false, errors.New("exec: \"node\": executable file not found in $PATH"), nil, models.CheckStatusErrorInfra, "node_unavailable"},
-		{"golden cases unavailable", true, nil, apperrors.NewErrGoldenCasesUnavailable("draft", "stopped with max_turns"), models.CheckStatusErrorInfra, "golden_cases"},
-		{"no valid golden case", true, nil, apperrors.NewErrNoValidGoldenCases("draft", 3), models.CheckStatusUnknown, "golden_cases"},
+		{"golden cases unavailable", true, nil, verifyerrors.NewErrGoldenCasesUnavailable("draft", "stopped with max_turns"), models.CheckStatusErrorInfra, "golden_cases"},
+		{"no valid golden case", true, nil, verifyerrors.NewErrNoValidGoldenCases("draft", 3), models.CheckStatusUnknown, "golden_cases"},
 	}
 	for _, testCase := range failureCases {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -1459,7 +1462,7 @@ func TestEvaluateNodeReturnsCancelledWhenTheRunnerJudgeOrCoreSeesACancel(t *test
 				t.Fatalf("could not delete the visible file: %v", err)
 			}
 			rig.generator.cancel = cancel
-			rig.generator.err = apperrors.NewErrGoldenCasesUnavailable("draft", "context canceled")
+			rig.generator.err = verifyerrors.NewErrGoldenCasesUnavailable("draft", "context canceled")
 		}, func(t *testing.T, rig *llmEvalTestRig) {
 			t.Helper()
 

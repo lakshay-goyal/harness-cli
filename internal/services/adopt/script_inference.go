@@ -13,7 +13,7 @@ import (
 	"unicode/utf8"
 
 	"harness_cli/internal/adapters"
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/adopterrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/services/shared"
 )
@@ -129,7 +129,7 @@ func (service *adoptService) inferSpecFromScript(ctx context.Context, sourcePath
 		proposal, problems = checkScriptProposal(result)
 	}
 	if len(problems) > 0 {
-		return models.AdoptedWorkflow{}, apperrors.NewErrAdoptInferenceFailed(cutAdoptProblems(problems))
+		return models.AdoptedWorkflow{}, adopterrors.NewErrAdoptInferenceFailed(cutAdoptProblems(problems))
 	}
 
 	// 4. Turn the checked proposal into a workflow.
@@ -169,10 +169,10 @@ func (service *adoptService) runScriptInference(ctx context.Context, request ada
 		return result, nil
 	}
 	if isAdoptContextError(err) {
-		return adapters.AgentRunResult{}, apperrors.NewErrAdoptCancelled(err)
+		return adapters.AgentRunResult{}, adopterrors.NewErrAdoptCancelled(err)
 	}
 	if ctx.Err() != nil {
-		return adapters.AgentRunResult{}, apperrors.NewErrAdoptCancelled(ctx.Err())
+		return adapters.AgentRunResult{}, adopterrors.NewErrAdoptCancelled(ctx.Err())
 	}
 	return adapters.AgentRunResult{}, err
 }

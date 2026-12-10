@@ -5,7 +5,7 @@ import (
 	"errors"
 	"testing"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
 )
 
 // Test helpers copied from the shared phase tests, because a test can only use helpers of its own package.
@@ -40,22 +40,22 @@ func isJSONFalse(value any) bool {
 func requireExitCode(t *testing.T, err error, expectedExitCode int) {
 	t.Helper()
 
-	if apperrors.ExitCodeFor(err) != expectedExitCode {
-		t.Errorf("expected exit code %d, got %d (error: %v)", expectedExitCode, apperrors.ExitCodeFor(err), err)
+	if sharederrors.ExitCodeFor(err) != expectedExitCode {
+		t.Errorf("expected exit code %d, got %d (error: %v)", expectedExitCode, sharederrors.ExitCodeFor(err), err)
 	}
 }
 
 // requireInvalidInputField fails unless err is an ErrInvalidInput for the field, with exit code 2.
-func requireInvalidInputField(t *testing.T, err error, field string) *apperrors.ErrInvalidInput {
+func requireInvalidInputField(t *testing.T, err error, field string) *sharederrors.ErrInvalidInput {
 	t.Helper()
 
-	var invalidInputError *apperrors.ErrInvalidInput
+	var invalidInputError *sharederrors.ErrInvalidInput
 	if !errors.As(err, &invalidInputError) {
 		t.Fatalf("expected ErrInvalidInput for %q, got %v", field, err)
 	}
 	if invalidInputError.Field != field {
 		t.Errorf("expected field %q, got %q", field, invalidInputError.Field)
 	}
-	requireExitCode(t, err, apperrors.ExitCodeInvalidInput)
+	requireExitCode(t, err, sharederrors.ExitCodeInvalidInput)
 	return invalidInputError
 }
