@@ -16,8 +16,6 @@ const (
 	authErrorRunMessageTemplate    = "credentials stopped working in %s (%s); re-authenticate the connector"
 	authErrorReportMessageTemplate = "the auth monitor tripped on %s; re-authenticate the connector"
 	consecutiveFailuresTemplate    = "%d production runs in a row failed since %s; latest %s"
-
-	failureNotificationIntentVersionReason = "schema_version %d is not supported (expected %d)"
 )
 
 // Fixed words of the failure notifications.
@@ -128,7 +126,7 @@ func trailingFailureStreak(finishedRuns []models.RunIndexEntry) []models.RunInde
 
 // consecutiveFailureNotification returns the 3_consecutive_failures notification, and false when the newest three
 // finished runs are not all failed (R10). The key holds the first run of the streak, so a streak notifies once.
-func consecutiveFailureNotification(channel string, outcome models.RunOutcome, entries []models.RunIndexEntry, report *models.MonitorReport, now time.Time) (models.Notification, bool) {
+func consecutiveFailureNotification(channel string, entries []models.RunIndexEntry, report *models.MonitorReport, now time.Time) (models.Notification, bool) {
 	streak := trailingFailureStreak(finalRunStatuses(entries))
 	if len(streak) < consecutiveFailuresNeeded {
 		return models.Notification{}, false
@@ -163,11 +161,11 @@ func wrapNotificationListError(err error) error {
 	return apperrors.NewErrLoadingFailureNotificationInput(notificationsArtifactName, err)
 }
 
-// guardIntentVersionIsKnown refuses an intent written in a file format this Forge does not read.
-func guardIntentVersionIsKnown(intent *models.IntentContract) error {
+// guardFailureNotificationIntentVersion refuses an intent written in a file format this Forge does not read.
+func guardFailureNotificationIntentVersion(intent *models.IntentContract) error {
 	if intent.SchemaVersion == models.CurrentIntentSchemaVersion {
 		return nil
 	}
-	reason := errors.New(fmt.Sprintf(failureNotificationIntentVersionReason, intent.SchemaVersion, models.CurrentIntentSchemaVersion))
-	return apperrors.NewErrLoadingFailureNotificationInput(failureNotificationIntentArtifactName, reason)
+	versionError := apperrors.NewErrUnsupportedIntentVersion(intent.SchemaVersion, models.CurrentIntentSchemaVersion)
+	return apperrors.NewErrLoadingFailureNotificationInput(failureNotificationIntentArtifactName, versionError)
 }
