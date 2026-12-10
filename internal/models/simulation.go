@@ -194,3 +194,25 @@ type LatestSimulation struct {
 	RunID         string    `json:"run_id"`
 	CreatedAt     time.Time `json:"created_at"`
 }
+
+// Recorded node inputs of a simulation (S79 §4.2). They live in the judge-only folder, so the builder never
+// sees the inputs of held-out cases (S79 D18).
+const (
+	SimulationNodeInputsFolder    = "judge/sim-inputs" // judge/sim-inputs/<run-id>/<fire-run-id>/ in the .forge store
+	SimulationNodeInputsFileName  = "inputs.jsonl"
+	NodeInputStatusRecorded       = "recorded"
+	NodeInputStatusTruncated      = "truncated"
+	NodeInputStatusUnserializable = "unserializable"
+)
+
+// NodeInputRecord is one line of judge/sim-inputs/<run-id>/<fire-run-id>/inputs.jsonl, written by the TS runtime in simulate mode.
+type NodeInputRecord struct {
+	SchemaVersion int             `json:"schema_version"`
+	RunID         string          `json:"run_id"` // the fire run id
+	NodeID        string          `json:"node_id"`
+	StartedAt     time.Time       `json:"started_at"`
+	InputsHash    string          `json:"inputs_hash"`
+	InputsStatus  string          `json:"inputs_status"`
+	Inputs        json.RawMessage `json:"inputs,omitempty"`
+	InputsBytes   int             `json:"inputs_bytes,omitempty"`
+}

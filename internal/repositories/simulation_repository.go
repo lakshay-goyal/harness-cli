@@ -273,3 +273,70 @@ func isSafeSimulationRunFolder(runID string) bool {
 func unsafeSimulationRunError(runID string) error {
 	return &fs.PathError{Op: "open simulation run", Path: runID, Err: fs.ErrInvalid}
 }
+
+// SimulationNodeInputReader reads the node inputs the TS runtime recorded during a simulation (S79 §4.3).
+type SimulationNodeInputReader interface {
+	// FindNodeInputs reads judge/sim-inputs/<simulationRunID>/<fireRunID>/inputs.jsonl. Missing file → empty, nil.
+	// Bad line → *apperrors.ErrSimulationOutputUnreadable{File, Line, Reason}. Callers validate the ids; an id that
+	// would leave its folder is still refused here as a path error (the same check S44 uses).
+	FindNodeInputs(simulationRunID string, fireRunID string) ([]models.NodeInputRecord, error)
+}
+
+// NewSimulationNodeInputReader reads only the .forge store (same struct as the S44 repository).
+func NewSimulationNodeInputReader(forgeFileStore storage.FileStore) SimulationNodeInputReader {
+	return &simulationRepository{forgeFileStore: forgeFileStore}
+}
+
+// FindNodeInputs reads the recorded inputs of one fire of one simulation, in file order.
+func (repository *simulationRepository) FindNodeInputs(simulationRunID string, fireRunID string) ([]models.NodeInputRecord, error) {
+	if !isSafeSimulationRunFolder(simulationRunID) {
+		return nil, unsafeSimulationRunError(simulationRunID)
+	}
+	if !isSafeSimulationRunFolder(fireRunID) {
+		return nil, unsafeSimulationRunError(fireRunID)
+	}
+	inputsPath := path.Join(models.SimulationNodeInputsFolder, simulationRunID, fireRunID, models.SimulationNodeInputsFileName)
+	data, err := repository.forgeFileStore.ReadFile(inputsPath)
+	if errors.Is(err, fs.ErrNotExist) {
+		return []models.NodeInputRecord{}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	lines := strings.Split(string(data), "\n")
+	// The one empty piece after the final "\n" is not a line.
+	if lines[len(lines)-1] == "" {
+		lines = lines[:len(lines)-1]
+	}
+	records := []models.NodeInputRecord{}
+	for index, line := range lines {
+		record, err := decodeNodeInputLine(inputsPath, index+1, line)
+		if err != nil {
+			return nil, err
+		}
+		records = append(records, record)
+	}
+	return records, nil
+}
+
+// decodeNodeInputLine decodes one inputs.jsonl line strictly: a blank line, bad JSON, an unknown field or a
+// schema_version other than 1 is unreadable, naming the file and the 1-based line.
+func decodeNodeInputLine(inputsPath string, lineNumber int, line string) (models.NodeInputRecord, error) {
+	if strings.TrimSpace(line) == "" {
+		return models.NodeInputRecord{}, apperrors.NewErrSimulationOutputUnreadable(inputsPath, lineNumber, "the line is blank")
+	}
+	decoder := json.NewDecoder(strings.NewReader(line))
+	decoder.DisallowUnknownFields()
+	var record models.NodeInputRecord
+	if err := decoder.Decode(&record); err != nil {
+		return models.NodeInputRecord{}, apperrors.NewErrSimulationOutputUnreadable(inputsPath, lineNumber, err.Error())
+	}
+	if decoder.More() {
+		return models.NodeInputRecord{}, apperrors.NewErrSimulationOutputUnreadable(inputsPath, lineNumber, "the line holds more than one JSON value")
+	}
+	if record.SchemaVersion != models.CurrentSimulationSchemaVersion {
+		reason := fmt.Sprintf("schema_version %d is not %d", record.SchemaVersion, models.CurrentSimulationSchemaVersion)
+		return models.NodeInputRecord{}, apperrors.NewErrSimulationOutputUnreadable(inputsPath, lineNumber, reason)
+	}
+	return record, nil
+}
