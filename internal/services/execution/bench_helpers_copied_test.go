@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-// Test helpers copied from the bench phase tests, because a test can only use helpers of its own package.
+// Test helpers copied from the bench package tests, because a test can only use helpers of its own package.
 
 // ablationRequireLogLine fails unless one log line holds every one of the parts.
 func ablationRequireLogLine(t *testing.T, logOutput *bytes.Buffer, parts ...string) {

@@ -9,6 +9,7 @@ import (
 	"testing/fstest"
 
 	"harness_cli/internal/apperrors/sharederrors"
+	"harness_cli/internal/cli/clitest"
 	"harness_cli/internal/models/benchmodels"
 	"harness_cli/internal/models/deploymodels"
 	"harness_cli/internal/models/designmodels"
@@ -146,7 +147,7 @@ func TestBenchContributeCommandPrintsTheDraftFolderAndReviewNotes(t *testing.T) 
 	fileStore := storage.NewMemoryFileStore()
 	benchContributeCommandSeed(t, fileStore)
 
-	result := runCommandForTest(t, NewBenchContributeCommand(benchContributeCommandService(fileStore)), "",
+	result := clitest.RunCommand(t, NewBenchContributeCommand(benchContributeCommandService(fileStore)), "",
 		benchContributeCommandRunID, "--consent", "--category", "social_posting", "--difficulty", "medium")
 
 	if result.ExitCode != sharederrors.ExitCodeSuccess {
@@ -192,7 +193,7 @@ func TestBenchContributeCommandWithoutConsentExitsFiveAndWritesNothing(t *testin
 			benchContributeCommandSeed(t, fileStore)
 			arguments := append([]string{benchContributeCommandRunID, "--category", "social_posting", "--difficulty", "medium"}, consentArguments...)
 
-			result := runCommandForTest(t, NewBenchContributeCommand(benchContributeCommandService(fileStore)), "", arguments...)
+			result := clitest.RunCommand(t, NewBenchContributeCommand(benchContributeCommandService(fileStore)), "", arguments...)
 
 			if result.ExitCode != sharederrors.ExitCodeGateNotPassed {
 				t.Errorf("expected exit 5, got %d (%s)", result.ExitCode, result.Stderr)
@@ -224,7 +225,7 @@ func TestBenchContributeCommandRejectsBadArgumentsWithExitTwo(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			fakeService := &benchContributeCommandFakeService{}
 
-			result := runCommandForTest(t, NewBenchContributeCommand(fakeService), "", testCase.arguments...)
+			result := clitest.RunCommand(t, NewBenchContributeCommand(fakeService), "", testCase.arguments...)
 
 			if result.ExitCode != sharederrors.ExitCodeInvalidInput || !strings.Contains(result.Stderr, testCase.expectedMessage) {
 				t.Errorf("expected exit 2 with %q, got %d / %q", testCase.expectedMessage, result.ExitCode, result.Stderr)
@@ -254,7 +255,7 @@ func TestBenchContributeCommandChecksInputBeforeConsentAndKeepsFlagValues(t *tes
 		t.Run(testCase.name, func(t *testing.T) {
 			fakeService := &benchContributeCommandFakeService{}
 
-			result := runCommandForTest(t, NewBenchContributeCommand(fakeService), "", testCase.arguments...)
+			result := clitest.RunCommand(t, NewBenchContributeCommand(fakeService), "", testCase.arguments...)
 
 			if result.ExitCode != sharederrors.ExitCodeInvalidInput {
 				t.Errorf("expected exit 2, got %d (%s)", result.ExitCode, result.Stderr)
@@ -268,7 +269,7 @@ func TestBenchContributeCommandChecksInputBeforeConsentAndKeepsFlagValues(t *tes
 	t.Run("flag values reach the service", func(t *testing.T) {
 		fakeService := &benchContributeCommandFakeService{}
 
-		result := runCommandForTest(t, NewBenchContributeCommand(fakeService), "", benchContributeCommandRunID, "--consent",
+		result := clitest.RunCommand(t, NewBenchContributeCommand(fakeService), "", benchContributeCommandRunID, "--consent",
 			"--category", "social_posting", "--difficulty", "medium", "--redact", "Doe, Jane", "--redact", "Acme Corp")
 
 		expectedRequest := requests.BenchContributeRequest{

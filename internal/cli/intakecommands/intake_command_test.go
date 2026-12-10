@@ -10,6 +10,7 @@ import (
 	"harness_cli/internal/adapters/prompteradapters"
 	"harness_cli/internal/apperrors/intakeerrors"
 	"harness_cli/internal/apperrors/sharederrors"
+	"harness_cli/internal/cli/clitest"
 	"harness_cli/internal/cli/sharedcommands"
 	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/models/sharedmodels"
@@ -107,7 +108,7 @@ func TestIntakeCommandPrintsDraftSummary(t *testing.T) {
 	t.Run("full summary", func(t *testing.T) {
 		fakeService := &intakeCommandFakeService{intent: intakeCommandTestIntent()}
 
-		result := runCommandForTest(t, NewIntakeCommand(fakeService), "", intakeCommandTestGoal, "--use-defaults")
+		result := clitest.RunCommand(t, NewIntakeCommand(fakeService), "", intakeCommandTestGoal, "--use-defaults")
 
 		if result.ExitCode != sharederrors.ExitCodeSuccess {
 			t.Fatalf("expected success, got exit %d and stderr %q", result.ExitCode, result.Stderr)
@@ -130,7 +131,7 @@ func TestIntakeCommandPrintsDraftSummary(t *testing.T) {
 	t.Run("no recipe, no regulated domain, empty lists", func(t *testing.T) {
 		fakeService := &intakeCommandFakeService{intent: &intakemodels.IntentContract{Goal: "post to X", Autonomy: intakemodels.AutonomyDraftOnly}}
 
-		result := runCommandForTest(t, NewIntakeCommand(fakeService), "", "post to X")
+		result := clitest.RunCommand(t, NewIntakeCommand(fakeService), "", "post to X")
 
 		if result.ExitCode != sharederrors.ExitCodeSuccess {
 			t.Fatalf("expected success, got exit %d and stderr %q", result.ExitCode, result.Stderr)
@@ -169,7 +170,7 @@ func TestIntakeCommandRejectsBadArgsAndAnswerFiles(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			fakeService := &intakeCommandFakeService{intent: intakeCommandTestIntent()}
 
-			result := runCommandForTest(t, NewIntakeCommand(fakeService), "", testCase.arguments...)
+			result := clitest.RunCommand(t, NewIntakeCommand(fakeService), "", testCase.arguments...)
 
 			if result.ExitCode != testCase.expectedExitCode {
 				t.Errorf("expected exit %d, got %d (stderr %q)", testCase.expectedExitCode, result.ExitCode, result.Stderr)
@@ -194,7 +195,7 @@ func TestIntakeCommandUsesTerminalPrompterWithoutAnswersFlag(t *testing.T) {
 		},
 	}
 
-	result := runCommandForTest(t, NewIntakeCommand(fakeService), "L1\n", intakeCommandTestGoal)
+	result := clitest.RunCommand(t, NewIntakeCommand(fakeService), "L1\n", intakeCommandTestGoal)
 
 	if result.ExitCode != sharederrors.ExitCodeSuccess {
 		t.Fatalf("expected success, got exit %d, stderr %q, ask error %v", result.ExitCode, result.Stderr, fakeService.askError)
@@ -240,7 +241,7 @@ func TestIntakeCommandReturnsAnswerFileErrorsUnchanged(t *testing.T) {
 			answerFilePath := testCase.answerFilePath(t)
 			_, expectedError := prompteradapters.NewAnswerFilePrompter(answerFilePath)
 
-			result := runCommandForTest(t, NewIntakeCommand(fakeService), "", "post to X", "--answers", answerFilePath)
+			result := clitest.RunCommand(t, NewIntakeCommand(fakeService), "", "post to X", "--answers", answerFilePath)
 
 			if result.ExitCode != testCase.expectedExitCode {
 				t.Errorf("expected exit %d, got %d (stderr %q)", testCase.expectedExitCode, result.ExitCode, result.Stderr)
@@ -260,7 +261,7 @@ func TestIntakeCommandWithUseDefaultsAndAnswersPassesBoth(t *testing.T) {
 	answerFilePath := writeIntakeAnswerFile(t, "my answers.json", `{"schema_version":1,"answers":{"accounts":"my X account"}}`)
 	fakeService := &intakeCommandFakeService{intent: intakeCommandTestIntent()}
 
-	result := runCommandForTest(t, NewIntakeCommand(fakeService), "", intakeCommandTestGoal, "--use-defaults", "--answers", answerFilePath)
+	result := clitest.RunCommand(t, NewIntakeCommand(fakeService), "", intakeCommandTestGoal, "--use-defaults", "--answers", answerFilePath)
 
 	if result.ExitCode != sharederrors.ExitCodeSuccess {
 		t.Fatalf("expected success, got exit %d and stderr %q", result.ExitCode, result.Stderr)
@@ -285,7 +286,7 @@ func TestIntakeCommandDraftIncompleteReturnsExitFive(t *testing.T) {
 	draftError := intakeerrors.NewErrIntakeDraftIncomplete("/work/.forge/intent.yaml", []string{"slot accounts: required and still open"})
 	fakeService := &intakeCommandFakeService{intent: intakeCommandTestIntent(), err: draftError}
 
-	result := runCommandForTest(t, NewIntakeCommand(fakeService), "", intakeCommandTestGoal)
+	result := clitest.RunCommand(t, NewIntakeCommand(fakeService), "", intakeCommandTestGoal)
 
 	if result.ExitCode != sharederrors.ExitCodeGateNotPassed {
 		t.Errorf("expected exit 5, got %d", result.ExitCode)

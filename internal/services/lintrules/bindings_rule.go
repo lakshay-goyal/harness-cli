@@ -16,8 +16,8 @@ const BindingsRuleID = "L0-02"
 const bindingsRuleTitle = "inputs-bound-and-types-match"
 
 // InputBindingPatternText is the shape of a binding: "<node>.out" or "<node>.out.<field>…".
-// It is the same pattern as S05's rule W21 (bindingPattern in internal/services/spec_service_guards.go),
-// copied because lintrules cannot import services. A test in package services checks the two stay equal.
+// It is the same pattern as S05's rule W21 (BindingPattern in internal/services/design/spec_service_guards.go),
+// copied because lintrules cannot import services. A test in package design (spec_lint_service_test.go) checks the two stay equal.
 const InputBindingPatternText = `^[a-z][a-z0-9_]*\.out(\.[A-Za-z_][A-Za-z0-9_]*)*$`
 
 // inputBindingPattern is InputBindingPatternText, compiled once.

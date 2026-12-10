@@ -21,7 +21,7 @@ func guardEdgeIsTestable(compatibility EdgeCompatibility) bool {
 	return compatibility.Status == sharedmodels.CheckStatusPass || compatibility.Status == sharedmodels.CheckStatusWarn
 }
 
-// guardEdgeNodeIDIsSafe checks a node id against S05's nodeIDPattern, so it is safe inside a file path.
+// guardEdgeNodeIDIsSafe checks a node id against S05's design.NodeIDPattern, so it is safe inside a file path.
 func guardEdgeNodeIDIsSafe(nodeID string) error {
 	if !design.NodeIDPattern.MatchString(nodeID) {
 		return errors.New("the node id must match " + design.NodeIDPattern.String())

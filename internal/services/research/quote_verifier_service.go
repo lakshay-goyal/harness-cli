@@ -210,7 +210,7 @@ func (service *quoteVerifierService) CheckClaim(ctx context.Context, claim resea
 // startRun makes the run id ("run-<UTC time>-<6 hex>") and the empty per-run memory.
 func (service *quoteVerifierService) startRun() (*quoteVerificationRun, error) {
 	startedAt := service.currentTime().UTC()
-	// newPolicyRunID is shared with the use-policy feature (use_policy_service.go); it makes run-<UTC>-<6 hex>.
+	// shared.NewPolicyRunID is shared with the use-policy feature (shared/use_policy_service.go); it makes run-<UTC>-<6 hex>.
 	runID, err := shared.NewPolicyRunID(startedAt)
 	if err != nil {
 		return nil, service.abortRun(quoteRunIDAbortReason, err)
@@ -502,7 +502,7 @@ func isHTTPSQuoteSource(pageURL string) bool {
 
 // failRun logs a failure by its error code only (error texts can hold URLs) and returns it.
 func (service *quoteVerifierService) failRun(err error) error {
-	// policyErrorCode is shared with the use-policy feature (use_policy_service.go); it reads ErrorCode() of any error.
+	// shared.PolicyErrorCode is shared with the use-policy feature (shared/use_policy_service.go); it reads ErrorCode() of any error.
 	service.logger.Error("quote verification failed", "error_code", shared.PolicyErrorCode(err))
 	return err
 }

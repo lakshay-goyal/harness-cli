@@ -10,6 +10,7 @@ import (
 
 	"harness_cli/internal/apperrors/monitorerrors"
 	"harness_cli/internal/apperrors/sharederrors"
+	"harness_cli/internal/cli/clitest"
 	"harness_cli/internal/models/deploymodels"
 	"harness_cli/internal/models/monitormodels"
 	"harness_cli/internal/testutil"
@@ -121,15 +122,15 @@ func postRunDecodeOneJSONObject(t *testing.T, text string) map[string]json.RawMe
 // --json gets a `notifications` field in the same object; no unseen notices means S51's output byte for byte; the old
 // constructor and a nil service make no notification call; `runs start` is unchanged.
 func TestRunsCommandPrintsUnseenNotificationsAfterTheRuns(t *testing.T) {
-	baselineText := runCommandForTest(t, newRunsCommand(&postRunFakeRunQueryService{runs: postRunCommandRuns()}, &postRunFakeCommandDeployService{}), "")
-	baselineJSON := runCommandForTest(t, newRunsCommand(&postRunFakeRunQueryService{runs: postRunCommandRuns()}, &postRunFakeCommandDeployService{}), "", "--json")
-	baselineEmpty := runCommandForTest(t, newRunsCommand(&postRunFakeRunQueryService{runs: []deploymodels.RunIndexEntry{}}, &postRunFakeCommandDeployService{}), "")
+	baselineText := clitest.RunCommand(t, newRunsCommand(&postRunFakeRunQueryService{runs: postRunCommandRuns()}, &postRunFakeCommandDeployService{}), "")
+	baselineJSON := clitest.RunCommand(t, newRunsCommand(&postRunFakeRunQueryService{runs: postRunCommandRuns()}, &postRunFakeCommandDeployService{}), "", "--json")
+	baselineEmpty := clitest.RunCommand(t, newRunsCommand(&postRunFakeRunQueryService{runs: []deploymodels.RunIndexEntry{}}, &postRunFakeCommandDeployService{}), "")
 
 	t.Run("block after the run rows", func(t *testing.T) {
 		queryService := &postRunFakeQueryService{notifications: postRunCommandNotifications()}
 		runQueryService := &postRunFakeRunQueryService{runs: postRunCommandRuns()}
 
-		result := runCommandForTest(t, NewRunsCommandWithNotifications(runQueryService, &postRunFakeCommandDeployService{}, queryService), "")
+		result := clitest.RunCommand(t, NewRunsCommandWithNotifications(runQueryService, &postRunFakeCommandDeployService{}, queryService), "")
 
 		if result.ExitCode != sharederrors.ExitCodeSuccess || result.Stderr != "" {
 			t.Fatalf("expected success and no stderr, got %d and %q", result.ExitCode, result.Stderr)
@@ -145,7 +146,7 @@ func TestRunsCommandPrintsUnseenNotificationsAfterTheRuns(t *testing.T) {
 	t.Run("block after No runs yet.", func(t *testing.T) {
 		queryService := &postRunFakeQueryService{notifications: postRunCommandNotifications()}
 
-		result := runCommandForTest(t, NewRunsCommandWithNotifications(&postRunFakeRunQueryService{runs: []deploymodels.RunIndexEntry{}}, &postRunFakeCommandDeployService{}, queryService), "")
+		result := clitest.RunCommand(t, NewRunsCommandWithNotifications(&postRunFakeRunQueryService{runs: []deploymodels.RunIndexEntry{}}, &postRunFakeCommandDeployService{}, queryService), "")
 
 		if result.Stdout != "No runs yet.\n"+postRunCommandBlockTwoNotices || baselineEmpty.Stdout != "No runs yet.\n" {
 			t.Errorf("expected `No runs yet.` then the block, got:\n%s", result.Stdout)
@@ -155,7 +156,7 @@ func TestRunsCommandPrintsUnseenNotificationsAfterTheRuns(t *testing.T) {
 	t.Run("json carries a notifications field in one object", func(t *testing.T) {
 		queryService := &postRunFakeQueryService{notifications: postRunCommandNotifications()}
 
-		result := runCommandForTest(t, NewRunsCommandWithNotifications(&postRunFakeRunQueryService{runs: postRunCommandRuns()}, &postRunFakeCommandDeployService{}, queryService), "", "--json")
+		result := clitest.RunCommand(t, NewRunsCommandWithNotifications(&postRunFakeRunQueryService{runs: postRunCommandRuns()}, &postRunFakeCommandDeployService{}, queryService), "", "--json")
 
 		object := postRunDecodeOneJSONObject(t, result.Stdout)
 		if _, found := object["runs"]; !found {
@@ -174,8 +175,8 @@ func TestRunsCommandPrintsUnseenNotificationsAfterTheRuns(t *testing.T) {
 	t.Run("none unseen is S51's output byte for byte", func(t *testing.T) {
 		queryService := &postRunFakeQueryService{}
 
-		textResult := runCommandForTest(t, NewRunsCommandWithNotifications(&postRunFakeRunQueryService{runs: postRunCommandRuns()}, &postRunFakeCommandDeployService{}, queryService), "")
-		jsonResult := runCommandForTest(t, NewRunsCommandWithNotifications(&postRunFakeRunQueryService{runs: postRunCommandRuns()}, &postRunFakeCommandDeployService{}, queryService), "", "--json")
+		textResult := clitest.RunCommand(t, NewRunsCommandWithNotifications(&postRunFakeRunQueryService{runs: postRunCommandRuns()}, &postRunFakeCommandDeployService{}, queryService), "")
+		jsonResult := clitest.RunCommand(t, NewRunsCommandWithNotifications(&postRunFakeRunQueryService{runs: postRunCommandRuns()}, &postRunFakeCommandDeployService{}, queryService), "", "--json")
 
 		if textResult.Stdout != baselineText.Stdout || jsonResult.Stdout != baselineJSON.Stdout {
 			t.Errorf("expected the S51 output, got %q and %q", textResult.Stdout, jsonResult.Stdout)
@@ -189,7 +190,7 @@ func TestRunsCommandPrintsUnseenNotificationsAfterTheRuns(t *testing.T) {
 	})
 
 	t.Run("a nil service makes no call and no panic", func(t *testing.T) {
-		result := runCommandForTest(t, NewRunsCommandWithNotifications(&postRunFakeRunQueryService{runs: postRunCommandRuns()}, &postRunFakeCommandDeployService{}, nil), "")
+		result := clitest.RunCommand(t, NewRunsCommandWithNotifications(&postRunFakeRunQueryService{runs: postRunCommandRuns()}, &postRunFakeCommandDeployService{}, nil), "")
 
 		if result.Stdout != baselineText.Stdout || result.ExitCode != sharederrors.ExitCodeSuccess {
 			t.Errorf("expected the S51 output, got %q", result.Stdout)
@@ -203,7 +204,7 @@ func TestRunsCommandPrintsUnseenNotificationsAfterTheRuns(t *testing.T) {
 		}
 		queryService := &postRunFakeQueryService{notifications: twentyNotifications}
 
-		result := runCommandForTest(t, NewRunsCommandWithNotifications(&postRunFakeRunQueryService{runs: postRunCommandRuns()}, &postRunFakeCommandDeployService{}, queryService), "")
+		result := clitest.RunCommand(t, NewRunsCommandWithNotifications(&postRunFakeRunQueryService{runs: postRunCommandRuns()}, &postRunFakeCommandDeployService{}, queryService), "")
 
 		if !strings.Contains(result.Stdout, "Notifications (20 new, more to come):\n") {
 			t.Errorf("expected the 20-new header, got:\n%s", result.Stdout)
@@ -217,7 +218,7 @@ func TestRunsCommandPrintsUnseenNotificationsAfterTheRuns(t *testing.T) {
 		queryService := &postRunFakeQueryService{notifications: postRunCommandNotifications()}
 		deployService := &postRunFakeCommandDeployService{outcome: deploymodels.RunOutcome{RunID: "run-a-01", Status: deploymodels.RunStatusSucceeded}}
 
-		result := runCommandForTest(t, NewRunsCommandWithNotifications(&postRunFakeRunQueryService{}, deployService, queryService), "", "start")
+		result := clitest.RunCommand(t, NewRunsCommandWithNotifications(&postRunFakeRunQueryService{}, deployService, queryService), "", "start")
 
 		if result.Stdout != "Run run-a-01 succeeded\n" || queryService.calls != 0 || deployService.startCalls != 1 {
 			t.Errorf("expected S51's line and no notification call, got %q and %d calls", result.Stdout, queryService.calls)
@@ -232,7 +233,7 @@ func TestRunsCommandKeepsExitCodeWhenNotificationsFail(t *testing.T) {
 		savingError := monitorerrors.NewErrSavingNotificationSeen(testutil.ErrDiskFull)
 		queryService := &postRunFakeQueryService{notifications: postRunCommandNotifications(), err: savingError}
 
-		result := runCommandForTest(t, NewRunsCommandWithNotifications(&postRunFakeRunQueryService{runs: postRunCommandRuns()}, &postRunFakeCommandDeployService{}, queryService), "")
+		result := clitest.RunCommand(t, NewRunsCommandWithNotifications(&postRunFakeRunQueryService{runs: postRunCommandRuns()}, &postRunFakeCommandDeployService{}, queryService), "")
 
 		if result.ExitCode != sharederrors.ExitCodeSuccess {
 			t.Errorf("expected exit 0, got %d", result.ExitCode)
@@ -248,9 +249,9 @@ func TestRunsCommandKeepsExitCodeWhenNotificationsFail(t *testing.T) {
 	t.Run("E34 the log is corrupt", func(t *testing.T) {
 		corruptError := monitorerrors.NewErrNotificationLogCorrupt(2, "not JSON")
 		queryService := &postRunFakeQueryService{err: corruptError}
-		baseline := runCommandForTest(t, newRunsCommand(&postRunFakeRunQueryService{runs: postRunCommandRuns()}, &postRunFakeCommandDeployService{}), "")
+		baseline := clitest.RunCommand(t, newRunsCommand(&postRunFakeRunQueryService{runs: postRunCommandRuns()}, &postRunFakeCommandDeployService{}), "")
 
-		result := runCommandForTest(t, NewRunsCommandWithNotifications(&postRunFakeRunQueryService{runs: postRunCommandRuns()}, &postRunFakeCommandDeployService{}, queryService), "")
+		result := clitest.RunCommand(t, NewRunsCommandWithNotifications(&postRunFakeRunQueryService{runs: postRunCommandRuns()}, &postRunFakeCommandDeployService{}, queryService), "")
 
 		if result.ExitCode != sharederrors.ExitCodeSuccess || result.Stdout != baseline.Stdout {
 			t.Errorf("expected exit 0 and no block, got %d and %q", result.ExitCode, result.Stdout)
@@ -263,7 +264,7 @@ func TestRunsCommandKeepsExitCodeWhenNotificationsFail(t *testing.T) {
 	t.Run("json stays one object when the warning is printed", func(t *testing.T) {
 		queryService := &postRunFakeQueryService{notifications: postRunCommandNotifications(), err: monitorerrors.NewErrSavingNotificationSeen(testutil.ErrDiskFull)}
 
-		result := runCommandForTest(t, NewRunsCommandWithNotifications(&postRunFakeRunQueryService{runs: postRunCommandRuns()}, &postRunFakeCommandDeployService{}, queryService), "", "--json")
+		result := clitest.RunCommand(t, NewRunsCommandWithNotifications(&postRunFakeRunQueryService{runs: postRunCommandRuns()}, &postRunFakeCommandDeployService{}, queryService), "", "--json")
 
 		object := postRunDecodeOneJSONObject(t, result.Stdout)
 		if _, found := object["notifications"]; !found || result.ExitCode != sharederrors.ExitCodeSuccess || !strings.HasPrefix(result.Stderr, "warning: ") {
@@ -276,7 +277,7 @@ func TestRunsCommandKeepsExitCodeWhenNotificationsFail(t *testing.T) {
 		listError := sharederrors.NewErrInvalidInput("limit", "must be 1 to 1000")
 		runQueryService := &postRunFakeRunQueryService{err: listError}
 
-		result := runCommandForTest(t, NewRunsCommandWithNotifications(runQueryService, &postRunFakeCommandDeployService{}, queryService), "")
+		result := clitest.RunCommand(t, NewRunsCommandWithNotifications(runQueryService, &postRunFakeCommandDeployService{}, queryService), "")
 
 		if result.ExitCode != sharederrors.ExitCodeInvalidInput || queryService.calls != 0 || result.Stdout != "" {
 			t.Errorf("expected exit 2, no notification call and no output, got %d, %d calls, %q", result.ExitCode, queryService.calls, result.Stdout)

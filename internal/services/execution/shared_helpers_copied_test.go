@@ -6,7 +6,7 @@ import (
 	"harness_cli/internal/apperrors/sharederrors"
 )
 
-// Test helpers copied from the shared phase tests, because a test can only use helpers of its own package.
+// Test helpers copied from the shared package tests, because a test can only use helpers of its own package.
 
 // requireExitCode checks the exit code the CLI would use for err.
 func requireExitCode(t *testing.T, err error, expectedExitCode int) {

@@ -13,6 +13,7 @@ import (
 
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/apperrors/simulateerrors"
+	"harness_cli/internal/cli/clitest"
 	"harness_cli/internal/dtos/simulatedtos"
 	"harness_cli/internal/mappers/simulatemappers"
 	"harness_cli/internal/models/sharedmodels"
@@ -106,8 +107,8 @@ func simulateCommandNormalisedLine(line string) string {
 func TestSimulateCommandPrintsForecastAndAssertions(t *testing.T) {
 	simulationService := &simulateCommandFakeService{run: simulateCommandPassingRun(3)}
 
-	result := runCommandForTest(t, NewSimulateCommand(simulationService), "")
-	flagResult := runCommandForTest(t, NewSimulateCommand(simulationService), "", "--window", "36h", "--faults", "--seed", "42")
+	result := clitest.RunCommand(t, NewSimulateCommand(simulationService), "")
+	flagResult := clitest.RunCommand(t, NewSimulateCommand(simulationService), "", "--window", "36h", "--faults", "--seed", "42")
 
 	if result.ExitCode != sharederrors.ExitCodeSuccess || flagResult.ExitCode != sharederrors.ExitCodeSuccess {
 		t.Fatalf("expected success, got exit %d (%q) and %d (%q)", result.ExitCode, result.Stderr, flagResult.ExitCode, flagResult.Stderr)
@@ -151,7 +152,7 @@ func TestSimulateCommandPrintsForecastAndAssertions(t *testing.T) {
 func TestSimulateCommandCapsTheTimelineAtFiftyLines(t *testing.T) {
 	simulationService := &simulateCommandFakeService{run: simulateCommandPassingRun(120)}
 
-	result := runCommandForTest(t, NewSimulateCommand(simulationService), "")
+	result := clitest.RunCommand(t, NewSimulateCommand(simulationService), "")
 
 	if result.ExitCode != sharederrors.ExitCodeSuccess {
 		t.Fatalf("expected success, got exit %d and %q", result.ExitCode, result.Stderr)
@@ -191,7 +192,7 @@ func TestSimulateCommandWithJSONPrintsOneDTO(t *testing.T) {
 				t.Fatalf("could not encode the expected DTO: %v", err)
 			}
 
-			result := runCommandForTest(t, NewSimulateCommand(simulationService), "", "--json")
+			result := clitest.RunCommand(t, NewSimulateCommand(simulationService), "", "--json")
 
 			if result.ExitCode != testCase.expectedExitCode {
 				t.Errorf("expected exit %d, got %d (%q)", testCase.expectedExitCode, result.ExitCode, result.Stderr)
@@ -228,7 +229,7 @@ func TestSimulateCommandWithBadWindowExitsWithInvalidInput(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			simulationService := &simulateCommandFakeService{run: simulateCommandPassingRun(1)}
 
-			result := runCommandForTest(t, NewSimulateCommand(simulationService), "", testCase.arguments...)
+			result := clitest.RunCommand(t, NewSimulateCommand(simulationService), "", testCase.arguments...)
 
 			if result.ExitCode != sharederrors.ExitCodeInvalidInput {
 				t.Errorf("expected exit 2, got %d", result.ExitCode)
@@ -250,7 +251,7 @@ func TestSimulateCommandWithNonNumericSeedExitsWithInvalidInput(t *testing.T) {
 		t.Run(seedArgument, func(t *testing.T) {
 			simulationService := &simulateCommandFakeService{run: simulateCommandPassingRun(1)}
 
-			result := runCommandForTest(t, NewSimulateCommand(simulationService), "", seedArgument)
+			result := clitest.RunCommand(t, NewSimulateCommand(simulationService), "", seedArgument)
 
 			if result.ExitCode != sharederrors.ExitCodeInvalidInput {
 				t.Errorf("expected exit 2, got %d (%q)", result.ExitCode, result.Stderr)
@@ -304,8 +305,8 @@ func TestSimulateCommandPrintsRunThenReturnsFailure(t *testing.T) {
 	failedService := &simulateCommandFakeService{run: simulateCommandFailingRun(), err: &simulateerrors.ErrSimulationFailed{RunID: simulateCommandRunID, FailedAssertions: 1}}
 	notBuiltService := &simulateCommandFakeService{err: &simulateerrors.ErrSimulationNotBuilt{Path: "/tmp/my project/src/main.ts"}}
 
-	failedResult := runCommandForTest(t, NewSimulateCommand(failedService), "")
-	notBuiltResult := runCommandForTest(t, NewSimulateCommand(notBuiltService), "")
+	failedResult := clitest.RunCommand(t, NewSimulateCommand(failedService), "")
+	notBuiltResult := clitest.RunCommand(t, NewSimulateCommand(notBuiltService), "")
 
 	if failedResult.ExitCode != sharederrors.ExitCodeCheckFailed {
 		t.Errorf("expected exit 6, got %d", failedResult.ExitCode)

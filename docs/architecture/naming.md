@@ -32,7 +32,7 @@ Rule of thumb: **a name alone should tell you what something does.** Long and cl
 | Interface | the domain + role | `ProjectService` | `IProjectSvc` |
 | Implementation | unexported, same name | `projectService` | `projectServiceImpl` |
 | Constructor | `New` + type | `NewProjectService` | `MakeSvc` |
-| Command constructor | new + action + Command, takes service interfaces | `newIntentShowCommand(intentService)` | `newIntentShowCommand(application)` |
+| Command constructor | New + action + Command (exported: `internal/cli/root_command.go` registers it from another package), takes service interfaces | `NewIntentShowCommand(intentService)` | `NewIntentShowCommand(application)` |
 | Error type | `Err` + what happened | `ErrProjectNotFound` | `NotFoundErr2` |
 | Error constructor | `NewErr` + what | `NewErrProjectNotFound` | — |
 | Guard | `guard` + the rule | `guardProjectDoesNotExist` | `check1` |

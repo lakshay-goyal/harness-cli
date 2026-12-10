@@ -1,12 +1,12 @@
 package judgeadapters_test
 
-// Test helpers copied from the scriptedadapters tests, because a test can only use helpers of its own package.
-
 import (
 	"bytes"
 	"encoding/json"
 	"testing"
 )
+
+// Test helpers copied from the scriptedadapters package tests, because a test can only use helpers of its own package.
 
 // compactJSON removes the spaces from raw JSON so two encodings can be compared.
 func compactJSON(t *testing.T, rawJSON []byte) string {

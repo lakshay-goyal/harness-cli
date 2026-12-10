@@ -9,6 +9,7 @@ import (
 
 	"harness_cli/internal/apperrors/monitorerrors"
 	"harness_cli/internal/apperrors/sharederrors"
+	"harness_cli/internal/cli/clitest"
 	"harness_cli/internal/dtos/monitordtos"
 	"harness_cli/internal/models/deploymodels"
 	"harness_cli/internal/models/monitormodels"
@@ -68,7 +69,7 @@ func TestMonitorCommandPrintsReportAndReturnsTrippedError(t *testing.T) {
 	t.Run("text, tripped", func(t *testing.T) {
 		monitorService := &monitorCommandFakeService{report: monitorCommandReport(), err: monitorerrors.NewErrMonitorTripped([]string{monitormodels.MonitorCheckAuth})}
 
-		result := runCommandForTest(t, newMonitorCommand(monitorService), "")
+		result := clitest.RunCommand(t, newMonitorCommand(monitorService), "")
 
 		if result.Stdout != monitorCommandExpectedText {
 			t.Errorf("expected the §4.6 text:\n%s\ngot:\n%s", monitorCommandExpectedText, result.Stdout)
@@ -86,7 +87,7 @@ func TestMonitorCommandPrintsReportAndReturnsTrippedError(t *testing.T) {
 		report.Checks[4].Status = monitormodels.MonitorStatusOK
 		monitorService := &monitorCommandFakeService{report: report}
 
-		result := runCommandForTest(t, newMonitorCommand(monitorService), "")
+		result := clitest.RunCommand(t, newMonitorCommand(monitorService), "")
 
 		if result.ExitCode != sharederrors.ExitCodeSuccess || !strings.HasPrefix(result.Stdout, "monitors for spec 9f2c41aa07be (live, 20 runs since deploy)\n") {
 			t.Errorf("expected exit 0 and the report, got %d and %q", result.ExitCode, result.Stdout)
@@ -98,7 +99,7 @@ func TestMonitorCommandPrintsReportAndReturnsTrippedError(t *testing.T) {
 		report.Checks[0] = monitormodels.MonitorCheck{Name: monitormodels.MonitorCheckSuccessRate, Status: monitormodels.MonitorStatusUnknown, Threshold: ">= 0.95", Message: "only 3 finished runs (need 5)", Source: "default (D04)"}
 		monitorService := &monitorCommandFakeService{report: report}
 
-		result := runCommandForTest(t, newMonitorCommand(monitorService), "")
+		result := clitest.RunCommand(t, newMonitorCommand(monitorService), "")
 
 		lines := strings.Split(result.Stdout, "\n")
 		if len(lines) < 2 || !strings.HasPrefix(lines[1], "  success_rate  unknown  only 3 finished runs (need 5)") {
@@ -118,7 +119,7 @@ func TestMonitorCommandPrintsReportAndReturnsTrippedError(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			monitorService := &monitorCommandFakeService{report: monitorCommandReport(), err: testCase.err}
 
-			result := runCommandForTest(t, newMonitorCommand(monitorService), "", "--json")
+			result := clitest.RunCommand(t, newMonitorCommand(monitorService), "", "--json")
 
 			var reportDTO monitordtos.MonitorReportDTO
 			if err := json.Unmarshal([]byte(result.Stdout), &reportDTO); err != nil {
@@ -139,7 +140,7 @@ func TestMonitorCommandPrintsReportAndReturnsTrippedError(t *testing.T) {
 	t.Run("nothing deployed", func(t *testing.T) {
 		monitorService := &monitorCommandFakeService{err: monitorerrors.NewErrNothingDeployed("")}
 
-		result := runCommandForTest(t, newMonitorCommand(monitorService), "")
+		result := clitest.RunCommand(t, newMonitorCommand(monitorService), "")
 
 		if result.Stdout != "" || result.ExitCode != sharederrors.ExitCodeNotFound {
 			t.Errorf("expected no output and exit 3, got %q and %d", result.Stdout, result.ExitCode)
@@ -161,7 +162,7 @@ func TestMonitorCommandPrintsReportAndReturnsTrippedError(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			monitorService := &monitorCommandFakeService{report: monitorCommandReport()}
 
-			result := runCommandForTest(t, newMonitorCommand(monitorService), "", testCase.arguments...)
+			result := clitest.RunCommand(t, newMonitorCommand(monitorService), "", testCase.arguments...)
 
 			if result.ExitCode == sharederrors.ExitCodeSuccess || result.Stdout != "" || monitorService.calls != 0 {
 				t.Errorf("expected a failure with no output and no call, got exit %d, %q, %d calls", result.ExitCode, result.Stdout, monitorService.calls)

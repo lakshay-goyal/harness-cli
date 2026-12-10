@@ -24,7 +24,7 @@ import (
 	"harness_cli/internal/testutil"
 )
 
-// Test helpers copied from the build phase tests, because a test can only use helpers of its own package.
+// Test helpers copied from the build package tests, because a test can only use helpers of its own package.
 
 // agentSDKSmallTemplates returns a small template tree: agent.ts holding the definition, a prompt stub and verbatim files.
 func agentSDKSmallTemplates() fstest.MapFS {

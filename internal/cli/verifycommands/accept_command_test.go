@@ -10,6 +10,7 @@ import (
 	"harness_cli/internal/adapters/prompteradapters"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/apperrors/verifyerrors"
+	"harness_cli/internal/cli/clitest"
 	"harness_cli/internal/cli/sharedcommands"
 	"harness_cli/internal/models/verifymodels"
 	"harness_cli/internal/services/shared"
@@ -60,7 +61,7 @@ func TestAcceptCommandUsesTheAnswerFilePrompterWithAnswersFlag(t *testing.T) {
 	service := &acceptCommandFakeService{result: acceptCommandApprovedResult()}
 	answerFile := acceptCommandWriteAnswerFile(t)
 
-	result := runCommandForTest(t, NewAcceptCommand(service), "", "--answers", answerFile, "--run", acceptCommandRunID)
+	result := clitest.RunCommand(t, NewAcceptCommand(service), "", "--answers", answerFile, "--run", acceptCommandRunID)
 
 	if result.ExitCode != sharederrors.ExitCodeSuccess {
 		t.Fatalf("expected success, got exit %d and stderr %q", result.ExitCode, result.Stderr)
@@ -77,7 +78,7 @@ func TestAcceptCommandUsesTheAnswerFilePrompterWithAnswersFlag(t *testing.T) {
 func TestAcceptCommandUsesTheTerminalPrompterWithoutAnswers(t *testing.T) {
 	service := &acceptCommandFakeService{result: acceptCommandApprovedResult()}
 
-	result := runCommandForTest(t, NewAcceptCommand(service), "")
+	result := clitest.RunCommand(t, NewAcceptCommand(service), "")
 
 	if result.ExitCode != sharederrors.ExitCodeSuccess || len(service.prompters) != 1 {
 		t.Fatalf("expected one successful call, got exit %d and %d calls", result.ExitCode, len(service.prompters))
@@ -94,7 +95,7 @@ func TestAcceptCommandUsesTheTerminalPrompterWithoutAnswers(t *testing.T) {
 func TestAcceptCommandPrintsTheResultLines(t *testing.T) {
 	service := &acceptCommandFakeService{result: acceptCommandApprovedResult()}
 
-	result := runCommandForTest(t, NewAcceptCommand(service), "")
+	result := clitest.RunCommand(t, NewAcceptCommand(service), "")
 
 	if result.ExitCode != sharederrors.ExitCodeSuccess || result.Stderr != "" {
 		t.Errorf("expected success and no stderr, got exit %d and %q", result.ExitCode, result.Stderr)
@@ -111,7 +112,7 @@ func TestAcceptCommandPrintsZeroCounts(t *testing.T) {
 		RepresentativeCount: 0, EdgeCount: 1, PassedCount: 1, FailedCount: 0, LabelsPath: verifymodels.AcceptanceLabelsFile,
 	}}
 
-	result := runCommandForTest(t, NewAcceptCommand(service), "")
+	result := clitest.RunCommand(t, NewAcceptCommand(service), "")
 
 	wantText := "Simulation run-20261130T000000-a1b2c3 accepted: 1 of 1 samples thumbs up (0 representative, 1 edge).\n" +
 		"Labels saved to .forge/acceptance/labels.jsonl (session 1).\n"
@@ -126,7 +127,7 @@ func TestAcceptCommandPrintsResultAndExitsSevenWhenRejected(t *testing.T) {
 	rejectedResult.Decision = verifymodels.AcceptanceDecisionRejected
 	service := &acceptCommandFakeService{result: rejectedResult, err: verifyerrors.NewErrSimulationRejected(acceptCommandRunID, 6, 7)}
 
-	result := runCommandForTest(t, NewAcceptCommand(service), "")
+	result := clitest.RunCommand(t, NewAcceptCommand(service), "")
 
 	if result.ExitCode != sharederrors.ExitCodeBlocked {
 		t.Errorf("expected exit %d, got %d", sharederrors.ExitCodeBlocked, result.ExitCode)
@@ -144,7 +145,7 @@ func TestAcceptCommandPrintsResultAndExitsSevenWhenRejected(t *testing.T) {
 func TestAcceptCommandPrintsNoResultLinesForOtherErrors(t *testing.T) {
 	service := &acceptCommandFakeService{err: verifyerrors.NewErrNoSimulationRun()}
 
-	result := runCommandForTest(t, NewAcceptCommand(service), "")
+	result := clitest.RunCommand(t, NewAcceptCommand(service), "")
 
 	if result.ExitCode != sharederrors.ExitCodeNotFound || result.Stdout != "" {
 		t.Errorf("expected exit %d and empty stdout, got exit %d and %q", sharederrors.ExitCodeNotFound, result.ExitCode, result.Stdout)
@@ -159,7 +160,7 @@ func TestAcceptCommandWithMissingAnswerFileExitsNotFound(t *testing.T) {
 	service := &acceptCommandFakeService{result: acceptCommandApprovedResult()}
 	missingFile := filepath.Join(t.TempDir(), "nope.json")
 
-	result := runCommandForTest(t, NewAcceptCommand(service), "", "--answers", missingFile)
+	result := clitest.RunCommand(t, NewAcceptCommand(service), "", "--answers", missingFile)
 
 	if result.ExitCode != sharederrors.ExitCodeNotFound || len(service.prompters) != 0 {
 		t.Errorf("expected exit 3 and no service call, got exit %d and %d calls", result.ExitCode, len(service.prompters))
@@ -181,7 +182,7 @@ func TestAcceptCommandRefusesBadArgumentsAndAnswerPaths(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			service := &acceptCommandFakeService{result: acceptCommandApprovedResult()}
 
-			result := runCommandForTest(t, NewAcceptCommand(service), "", testCase.arguments...)
+			result := clitest.RunCommand(t, NewAcceptCommand(service), "", testCase.arguments...)
 
 			if result.ExitCode == sharederrors.ExitCodeSuccess || len(service.prompters) != 0 {
 				t.Errorf("expected a failure without a service call, got exit %d and %d calls", result.ExitCode, len(service.prompters))

@@ -13,6 +13,7 @@ import (
 	"harness_cli/internal/adapters/processadapters"
 	"harness_cli/internal/apperrors/bencherrors"
 	"harness_cli/internal/apperrors/sharederrors"
+	"harness_cli/internal/cli/clitest"
 	"harness_cli/internal/models/benchmodels"
 	"harness_cli/internal/repositories/benchrepositories"
 	"harness_cli/internal/services/bench"
@@ -130,7 +131,7 @@ func TestBenchRunCommandPrintsSummaryAndPassesFlags(t *testing.T) {
 		benchRunnerService := &benchRunCommandFakeService{run: benchRunCommandExampleRun()}
 		benchRunnerService.run.Status = benchmodels.BenchRunStatusIncomplete
 
-		result := runCommandForTest(t, NewBenchCommand(benchRunnerService), "", "run")
+		result := clitest.RunCommand(t, NewBenchCommand(benchRunnerService), "", "run")
 
 		expectedOptions := []benchmodels.BenchRunOptions{{
 			TasksDirectory: "", Filter: "", OutputDirectory: ".forge-bench", Parallelism: 2,
@@ -157,7 +158,7 @@ func TestBenchRunCommandPrintsSummaryAndPassesFlags(t *testing.T) {
 	t.Run("every flag", func(t *testing.T) {
 		benchRunnerService := &benchRunCommandFakeService{run: benchRunCommandExampleRun()}
 
-		result := runCommandForTest(t, NewBenchCommand(benchRunnerService), "", "run",
+		result := clitest.RunCommand(t, NewBenchCommand(benchRunnerService), "", "run",
 			"--tasks", "my-tasks", "--filter", "job_search,social-weekly-post", "--out", "results/bench",
 			"--parallel", "4", "--task-timeout", "45m", "--binary", "./forge-old", "--label", "baseline")
 
@@ -222,7 +223,7 @@ func TestBenchRunCommandPrintsSummaryBeforeInfraError(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			benchRunnerService := &benchRunCommandFakeService{run: testCase.run, err: testCase.err}
 
-			result := runCommandForTest(t, NewBenchCommand(benchRunnerService), "", "run")
+			result := clitest.RunCommand(t, NewBenchCommand(benchRunnerService), "", "run")
 
 			if result.ExitCode != testCase.expectedExitCode {
 				t.Errorf("expected exit %d, got %d", testCase.expectedExitCode, result.ExitCode)
@@ -260,7 +261,7 @@ func TestBenchRunCommandWithBadFlagsExits(t *testing.T) {
 	}
 	for _, testCase := range serviceGuardCases {
 		t.Run(testCase.name, func(t *testing.T) {
-			result := runCommandForTest(t, NewBenchCommand(benchRunCommandRealService()), "", testCase.arguments...)
+			result := clitest.RunCommand(t, NewBenchCommand(benchRunCommandRealService()), "", testCase.arguments...)
 
 			if result.ExitCode != sharederrors.ExitCodeInvalidInput {
 				t.Errorf("expected exit 2, got %d (%q)", result.ExitCode, result.Stderr)
@@ -286,7 +287,7 @@ func TestBenchRunCommandWithBadFlagsExits(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			benchRunnerService := &benchRunCommandFakeService{run: benchRunCommandExampleRun()}
 
-			result := runCommandForTest(t, NewBenchCommand(benchRunnerService), "", testCase.arguments...)
+			result := clitest.RunCommand(t, NewBenchCommand(benchRunnerService), "", testCase.arguments...)
 
 			if result.ExitCode != testCase.expectedExitCode {
 				t.Errorf("expected exit %d, got %d (%q)", testCase.expectedExitCode, result.ExitCode, result.Stderr)
@@ -301,7 +302,7 @@ func TestBenchRunCommandWithBadFlagsExits(t *testing.T) {
 	}
 
 	t.Run("extra argument names the arguments field", func(t *testing.T) {
-		result := runCommandForTest(t, NewBenchCommand(&benchRunCommandFakeService{}), "", "run", "extra")
+		result := clitest.RunCommand(t, NewBenchCommand(&benchRunCommandFakeService{}), "", "run", "extra")
 
 		if !strings.HasPrefix(result.Stderr, "Error: invalid arguments:") {
 			t.Errorf("expected ErrInvalidInput field arguments, got %q", result.Stderr)
@@ -313,7 +314,7 @@ func TestBenchRunCommandWithBadFlagsExits(t *testing.T) {
 func TestBenchCommandWithoutSubCommandPrintsHelp(t *testing.T) {
 	benchRunnerService := &benchRunCommandFakeService{}
 
-	result := runCommandForTest(t, NewBenchCommand(benchRunnerService), "")
+	result := clitest.RunCommand(t, NewBenchCommand(benchRunnerService), "")
 
 	if result.ExitCode != sharederrors.ExitCodeSuccess || result.Stderr != "" {
 		t.Fatalf("expected exit 0 with no error, got %d (%q)", result.ExitCode, result.Stderr)
@@ -333,7 +334,7 @@ func TestBenchCommandWithUnknownSubCommandOrHelpFlagDoesNotRun(t *testing.T) {
 	t.Run("unknown sub-command", func(t *testing.T) {
 		benchRunnerService := &benchRunCommandFakeService{}
 
-		result := runCommandForTest(t, NewBenchCommand(benchRunnerService), "", "runn")
+		result := clitest.RunCommand(t, NewBenchCommand(benchRunnerService), "", "runn")
 
 		if result.ExitCode != sharederrors.ExitCodeSuccess && result.ExitCode != sharederrors.ExitCodeInternalError {
 			t.Errorf("expected Cobra's help (exit 0) or unknown-command error (exit 1), got %d (%q)", result.ExitCode, result.Stderr)
@@ -352,7 +353,7 @@ func TestBenchCommandWithUnknownSubCommandOrHelpFlagDoesNotRun(t *testing.T) {
 	t.Run("run help flag", func(t *testing.T) {
 		benchRunnerService := &benchRunCommandFakeService{}
 
-		result := runCommandForTest(t, NewBenchCommand(benchRunnerService), "", "run", "-h")
+		result := clitest.RunCommand(t, NewBenchCommand(benchRunnerService), "", "run", "-h")
 
 		if result.ExitCode != sharederrors.ExitCodeSuccess || result.Stderr != "" {
 			t.Fatalf("expected exit 0 with no error, got %d (%q)", result.ExitCode, result.Stderr)

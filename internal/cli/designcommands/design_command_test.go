@@ -10,6 +10,7 @@ import (
 	"harness_cli/internal/adapters/prompteradapters"
 	"harness_cli/internal/apperrors/designerrors"
 	"harness_cli/internal/apperrors/sharederrors"
+	"harness_cli/internal/cli/clitest"
 	"harness_cli/internal/cli/sharedcommands"
 	"harness_cli/internal/dtos/designdtos"
 	"harness_cli/internal/models/designmodels"
@@ -163,7 +164,7 @@ func TestDesignCommandPrintsTheVariantTableAndThePick(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			designService := &designCommandFakeService{outcome: testCase.outcome}
 
-			result := runCommandForTest(t, newDesignCommand(designService), "", testCase.arguments...)
+			result := clitest.RunCommand(t, newDesignCommand(designService), "", testCase.arguments...)
 
 			if result.ExitCode != sharederrors.ExitCodeSuccess {
 				t.Fatalf("expected success, got exit %d and stderr %q", result.ExitCode, result.Stderr)
@@ -183,7 +184,7 @@ func TestDesignCommandChoosesThePrompterFromFlags(t *testing.T) {
 	t.Run("no pick", func(t *testing.T) {
 		designService := &designCommandFakeService{outcome: designCommandTestOutcome(), askPickQuestion: true}
 
-		result := runCommandForTest(t, newDesignCommand(designService), "", "--no-pick")
+		result := clitest.RunCommand(t, newDesignCommand(designService), "", "--no-pick")
 
 		if result.ExitCode != sharederrors.ExitCodeSuccess || len(designService.prompters) != 1 || designService.prompters[0] != nil {
 			t.Errorf("expected success with a nil prompter, got exit %d and %v", result.ExitCode, designService.prompters)
@@ -194,7 +195,7 @@ func TestDesignCommandChoosesThePrompterFromFlags(t *testing.T) {
 		designService := &designCommandFakeService{outcome: designCommandTestOutcome(), askPickQuestion: true}
 		answerFilePath := writeIntakeAnswerFile(t, "answers.json", `{"schema_version": 1, "answers": {"variant": "b"}}`)
 
-		result := runCommandForTest(t, newDesignCommand(designService), "", "--answers", answerFilePath)
+		result := clitest.RunCommand(t, newDesignCommand(designService), "", "--answers", answerFilePath)
 
 		if result.ExitCode != sharederrors.ExitCodeSuccess {
 			t.Fatalf("expected success, got exit %d and stderr %q", result.ExitCode, result.Stderr)
@@ -210,7 +211,7 @@ func TestDesignCommandChoosesThePrompterFromFlags(t *testing.T) {
 	t.Run("terminal", func(t *testing.T) {
 		designService := &designCommandFakeService{outcome: designCommandTestOutcome(), askPickQuestion: true}
 
-		result := runCommandForTest(t, newDesignCommand(designService), "b\n")
+		result := clitest.RunCommand(t, newDesignCommand(designService), "b\n")
 
 		if result.ExitCode != sharederrors.ExitCodeSuccess {
 			t.Fatalf("expected success, got exit %d and stderr %q", result.ExitCode, result.Stderr)
@@ -226,7 +227,7 @@ func TestDesignCommandChoosesThePrompterFromFlags(t *testing.T) {
 	t.Run("no pick with answers", func(t *testing.T) {
 		designService := &designCommandFakeService{outcome: designCommandTestOutcome()}
 
-		result := runCommandForTest(t, newDesignCommand(designService), "", "--no-pick", "--answers", "f.json")
+		result := clitest.RunCommand(t, newDesignCommand(designService), "", "--no-pick", "--answers", "f.json")
 
 		if result.ExitCode != sharederrors.ExitCodeInvalidInput || designService.callCount() != 0 {
 			t.Errorf("expected exit 2 with no service call, got exit %d and %d calls", result.ExitCode, designService.callCount())
@@ -241,7 +242,7 @@ func TestDesignCommandChoosesThePrompterFromFlags(t *testing.T) {
 func TestDesignCommandWithJsonWritesQuestionsToStderr(t *testing.T) {
 	designService := &designCommandFakeService{outcome: designCommandTestOutcome(), askPickQuestion: true}
 
-	result := runCommandForTest(t, newDesignCommand(designService), "b\n", "--json")
+	result := clitest.RunCommand(t, newDesignCommand(designService), "b\n", "--json")
 
 	if result.ExitCode != sharederrors.ExitCodeSuccess {
 		t.Fatalf("expected success, got exit %d and stderr %q", result.ExitCode, result.Stderr)
@@ -278,7 +279,7 @@ func TestDesignCommandPrintsThePartialOutcomeBeforeTheError(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			designService := &designCommandFakeService{outcome: testCase.outcome, runError: testCase.runError}
 
-			result := runCommandForTest(t, newDesignCommand(designService), "")
+			result := clitest.RunCommand(t, newDesignCommand(designService), "")
 
 			if result.ExitCode != testCase.exitCode {
 				t.Errorf("expected exit %d, got %d (stderr %q)", testCase.exitCode, result.ExitCode, result.Stderr)
@@ -301,7 +302,7 @@ func TestDesignCommandPrintsThePartialOutcomeBeforeTheError(t *testing.T) {
 	t.Run("json", func(t *testing.T) {
 		designService := &designCommandFakeService{outcome: noPickableOutcome, runError: &designerrors.ErrNoPickableVariant{Letters: []string{"a", "b", "c"}}}
 
-		result := runCommandForTest(t, newDesignCommand(designService), "", "--json", "--no-pick")
+		result := clitest.RunCommand(t, newDesignCommand(designService), "", "--json", "--no-pick")
 
 		if result.ExitCode != sharederrors.ExitCodeCheckFailed {
 			t.Errorf("expected exit 6, got %d", result.ExitCode)
@@ -318,7 +319,7 @@ func TestDesignPickCommandPrintsThePickLineAndReturnsGuardErrors(t *testing.T) {
 	t.Run("text", func(t *testing.T) {
 		designService := &designCommandFakeService{}
 
-		result := runCommandForTest(t, newDesignCommand(designService), "", "pick", "b")
+		result := clitest.RunCommand(t, newDesignCommand(designService), "", "pick", "b")
 
 		if result.ExitCode != sharederrors.ExitCodeSuccess || result.Stdout != "picked variant b → .forge/spec.yaml (gate variant_picked approved)\n" {
 			t.Errorf("unexpected result exit %d stdout %q stderr %q", result.ExitCode, result.Stdout, result.Stderr)
@@ -331,7 +332,7 @@ func TestDesignPickCommandPrintsThePickLineAndReturnsGuardErrors(t *testing.T) {
 	t.Run("guard error", func(t *testing.T) {
 		designService := &designCommandFakeService{pickError: &designerrors.ErrVariantNotPickable{Letter: "c", LintErrors: 2}}
 
-		result := runCommandForTest(t, newDesignCommand(designService), "", "pick", "c")
+		result := clitest.RunCommand(t, newDesignCommand(designService), "", "pick", "c")
 
 		if result.ExitCode != sharederrors.ExitCodeCheckFailed || result.Stdout != "" || !strings.HasPrefix(result.Stderr, "Error: ") {
 			t.Errorf("expected exit 6 with only an error line, got exit %d stdout %q stderr %q", result.ExitCode, result.Stdout, result.Stderr)
@@ -341,7 +342,7 @@ func TestDesignPickCommandPrintsThePickLineAndReturnsGuardErrors(t *testing.T) {
 	t.Run("json", func(t *testing.T) {
 		designService := &designCommandFakeService{}
 
-		result := runCommandForTest(t, newDesignCommand(designService), "", "pick", "b", "--json")
+		result := clitest.RunCommand(t, newDesignCommand(designService), "", "pick", "b", "--json")
 
 		decoder := json.NewDecoder(bytes.NewReader([]byte(result.Stdout)))
 		decoder.DisallowUnknownFields()
@@ -381,7 +382,7 @@ func TestDesignAndDiffCommandsRejectBadArgumentsBeforeTheService(t *testing.T) {
 				command = NewDiffCommand(designService)
 			}
 
-			result := runCommandForTest(t, command, "", testCase.arguments...)
+			result := clitest.RunCommand(t, command, "", testCase.arguments...)
 
 			if testCase.exitCode >= 0 && result.ExitCode != testCase.exitCode {
 				t.Errorf("expected exit %d, got %d (stderr %q)", testCase.exitCode, result.ExitCode, result.Stderr)
@@ -418,7 +419,7 @@ func TestDesignCommandReturnsAnswerFileErrorsUnchanged(t *testing.T) {
 				answerFilePath += ".missing"
 			}
 
-			result := runCommandForTest(t, newDesignCommand(designService), "", "--answers", answerFilePath)
+			result := clitest.RunCommand(t, newDesignCommand(designService), "", "--answers", answerFilePath)
 
 			if result.ExitCode != testCase.exitCode {
 				t.Errorf("expected exit %d, got %d (stderr %q)", testCase.exitCode, result.ExitCode, result.Stderr)

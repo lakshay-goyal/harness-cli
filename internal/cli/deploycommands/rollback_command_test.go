@@ -7,6 +7,7 @@ import (
 
 	"harness_cli/internal/apperrors/deployerrors"
 	"harness_cli/internal/apperrors/sharederrors"
+	"harness_cli/internal/cli/clitest"
 	"harness_cli/internal/models/deploymodels"
 	"harness_cli/internal/services/deploy"
 )
@@ -37,7 +38,7 @@ func TestRollbackCommandSwapsPointerAndPrints(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			versionService := &versionCommandFakeService{rollbackChange: versionCommandRollbackChange()}
 
-			result := runCommandForTest(t, NewRollbackCommand(versionService), "", testCase.arguments...)
+			result := clitest.RunCommand(t, NewRollbackCommand(versionService), "", testCase.arguments...)
 
 			if result.ExitCode != sharederrors.ExitCodeSuccess {
 				t.Fatalf("expected success, got exit %d and stderr %q", result.ExitCode, result.Stderr)
@@ -63,7 +64,7 @@ func TestRollbackCommandSwapsPointerAndPrints(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			versionService := &versionCommandFakeService{rollbackError: testCase.serviceError}
 
-			result := runCommandForTest(t, NewRollbackCommand(versionService), "", "--to", "v1.3.0")
+			result := clitest.RunCommand(t, NewRollbackCommand(versionService), "", "--to", "v1.3.0")
 
 			if result.ExitCode != testCase.wantExitCode || result.Stdout != "" {
 				t.Errorf("expected exit %d and no stdout, got %d and %q", testCase.wantExitCode, result.ExitCode, result.Stdout)
@@ -77,7 +78,7 @@ func TestRollbackCommandSwapsPointerAndPrints(t *testing.T) {
 	t.Run("positional argument", func(t *testing.T) {
 		versionService := &versionCommandFakeService{rollbackChange: versionCommandRollbackChange()}
 
-		result := runCommandForTest(t, NewRollbackCommand(versionService), "", "v1.2.0")
+		result := clitest.RunCommand(t, NewRollbackCommand(versionService), "", "v1.2.0")
 
 		if result.ExitCode != sharederrors.ExitCodeInvalidInput || !strings.Contains(result.Stderr, "arguments") {
 			t.Errorf("expected exit 2 naming arguments, got %d and %q", result.ExitCode, result.Stderr)
@@ -108,7 +109,7 @@ func TestHistoryAndRollbackCommandsRefuseBadFlags(t *testing.T) {
 				command = NewRollbackCommand(versionService)
 			}
 
-			result := runCommandForTest(t, command, "", testCase.arguments...)
+			result := clitest.RunCommand(t, command, "", testCase.arguments...)
 
 			if result.ExitCode != sharederrors.ExitCodeInvalidInput {
 				t.Errorf("expected exit 2, got %d (%q)", result.ExitCode, result.Stderr)

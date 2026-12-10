@@ -80,7 +80,7 @@ const (
 	calendarMonthsInYear  = 12
 )
 
-// Audit kinds of deploy audit entries (the author is auditAuthorForge, from the phase service).
+// Audit kinds of deploy audit entries (the author is shared.AuditAuthorForge, from the phase service).
 const (
 	auditKindDeployed     = "deployed"
 	auditKindUndeployed   = "undeployed"

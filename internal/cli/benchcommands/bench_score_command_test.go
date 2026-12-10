@@ -8,6 +8,7 @@ import (
 
 	"harness_cli/internal/apperrors/bencherrors"
 	"harness_cli/internal/apperrors/sharederrors"
+	"harness_cli/internal/cli/clitest"
 	"harness_cli/internal/models/benchmodels"
 	"harness_cli/internal/services/bench"
 )
@@ -97,7 +98,7 @@ func TestBenchScoreCommandPrintsScorecard(t *testing.T) {
 	t.Run("prints the example scorecard", func(t *testing.T) {
 		fakeService := &benchScoreCommandFakeService{scorecard: benchScoreCommandExampleScorecard()}
 
-		result := runCommandForTest(t, NewBenchScoreCommand(fakeService), "", ".forge-bench/runs/run-20261128T090000-ab12cd")
+		result := clitest.RunCommand(t, NewBenchScoreCommand(fakeService), "", ".forge-bench/runs/run-20261128T090000-ab12cd")
 
 		if result.ExitCode != 0 || result.Stderr != "" {
 			t.Fatalf("expected exit 0 and no error output, got %d and %q", result.ExitCode, result.Stderr)
@@ -117,7 +118,7 @@ func TestBenchScoreCommandPrintsScorecard(t *testing.T) {
 		scorecard.Tasks[0].CitationSupport = benchScoreCommandRate(0, 0)
 		fakeService := &benchScoreCommandFakeService{scorecard: scorecard}
 
-		result := runCommandForTest(t, NewBenchScoreCommand(fakeService), "", "my runs/r1", "--tasks", "my tasks", "--task", "a", "--task", "b", "--skip-citation-check")
+		result := clitest.RunCommand(t, NewBenchScoreCommand(fakeService), "", "my runs/r1", "--tasks", "my tasks", "--task", "a", "--task", "b", "--skip-citation-check")
 
 		if result.ExitCode != 0 {
 			t.Fatalf("expected exit 0, got %d (%s)", result.ExitCode, result.Stderr)
@@ -139,7 +140,7 @@ func TestBenchScoreCommandPrintsScorecard(t *testing.T) {
 		scorecard.Tasks[0].OracleSuccess = false
 		fakeService := &benchScoreCommandFakeService{scorecard: scorecard}
 
-		result := runCommandForTest(t, NewBenchScoreCommand(fakeService), "", "runs/r1")
+		result := clitest.RunCommand(t, NewBenchScoreCommand(fakeService), "", "runs/r1")
 
 		if result.ExitCode != 0 {
 			t.Fatalf("expected exit 0, got %d (%s)", result.ExitCode, result.Stderr)
@@ -151,7 +152,7 @@ func TestBenchScoreCommandPrintsScorecard(t *testing.T) {
 	t.Run("a service error is returned with its exit code and nothing is printed", func(t *testing.T) {
 		fakeService := &benchScoreCommandFakeService{err: bencherrors.NewErrScorecardTaskNotFound("ghost")}
 
-		result := runCommandForTest(t, NewBenchScoreCommand(fakeService), "", "runs/r1", "--task", "ghost")
+		result := clitest.RunCommand(t, NewBenchScoreCommand(fakeService), "", "runs/r1", "--task", "ghost")
 
 		if result.ExitCode != sharederrors.ExitCodeNotFound || result.Stdout != "" || strings.Count(result.Stderr, "Error:") != 1 {
 			t.Errorf("expected exit 3, empty stdout and one error line, got %d, %q, %q", result.ExitCode, result.Stdout, result.Stderr)
@@ -176,7 +177,7 @@ func TestBenchScoreCommandWithheldHeadlineExitsBlocked(t *testing.T) {
 			"invoicing-monthly: BLOCKED (no_project_state)\n" +
 			"Headline withheld: 1 task blocked by infrastructure (fail-closed).\n"
 
-		result := runCommandForTest(t, NewBenchScoreCommand(fakeService), "", "runs/r1")
+		result := clitest.RunCommand(t, NewBenchScoreCommand(fakeService), "", "runs/r1")
 
 		if result.ExitCode != sharederrors.ExitCodeBlocked {
 			t.Errorf("expected exit 7, got %d", result.ExitCode)
@@ -199,7 +200,7 @@ func TestBenchScoreCommandWithheldHeadlineExitsBlocked(t *testing.T) {
 		}
 		fakeService := &benchScoreCommandFakeService{scorecard: scorecard}
 
-		result := runCommandForTest(t, NewBenchScoreCommand(fakeService), "", "runs/r1")
+		result := clitest.RunCommand(t, NewBenchScoreCommand(fakeService), "", "runs/r1")
 
 		if result.ExitCode != sharederrors.ExitCodeBlocked {
 			t.Errorf("expected exit 7, got %d", result.ExitCode)
@@ -212,7 +213,7 @@ func TestBenchScoreCommandWithheldHeadlineExitsBlocked(t *testing.T) {
 		for _, arguments := range [][]string{{}, {"runs/r1", "runs/r2"}} {
 			fakeService := &benchScoreCommandFakeService{scorecard: benchScoreCommandExampleScorecard()}
 
-			result := runCommandForTest(t, NewBenchScoreCommand(fakeService), "", arguments...)
+			result := clitest.RunCommand(t, NewBenchScoreCommand(fakeService), "", arguments...)
 
 			if result.ExitCode != sharederrors.ExitCodeInvalidInput || !strings.Contains(result.Stderr, "invalid arguments") {
 				t.Errorf("expected exit 2 and 'invalid arguments' for %v, got %d and %q", arguments, result.ExitCode, result.Stderr)

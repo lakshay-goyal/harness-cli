@@ -8,6 +8,7 @@ import (
 
 	"harness_cli/internal/apperrors/deployerrors"
 	"harness_cli/internal/apperrors/sharederrors"
+	"harness_cli/internal/cli/clitest"
 	"harness_cli/internal/models/deploymodels"
 	"harness_cli/internal/repositories/deployrepositories"
 	"harness_cli/internal/requests"
@@ -33,7 +34,7 @@ func TestProbeCommandPrintsResultAndExitCodes(t *testing.T) {
 	t.Run("passed text", func(t *testing.T) {
 		service := &probeCommandFakeLiveProbeService{record: probeCommandPassedRecord()}
 
-		result := runCommandForTest(t, NewProbeCommand(service), "")
+		result := clitest.RunCommand(t, NewProbeCommand(service), "")
 
 		if result.ExitCode != sharederrors.ExitCodeSuccess || result.Stdout != probeCommandPassedText {
 			t.Errorf("expected exit 0 and\n%s\ngot exit %d and\n%s\n(stderr %q)", probeCommandPassedText, result.ExitCode, result.Stdout, result.Stderr)
@@ -48,7 +49,7 @@ func TestProbeCommandPrintsResultAndExitCodes(t *testing.T) {
 		probeError := deployerrors.NewErrLiveProbeFailed(probeCommandRunID, deploymodels.LiveProbeStatusFailed, []string{"fetch_mentions scope_missing (unauthorized 403)"})
 		service := &probeCommandFakeLiveProbeService{record: probeCommandFailedRecord(), err: probeError}
 
-		result := runCommandForTest(t, NewProbeCommand(service), "", "--node", "next_post", "--node", "fetch_mentions")
+		result := clitest.RunCommand(t, NewProbeCommand(service), "", "--node", "next_post", "--node", "fetch_mentions")
 
 		if result.Stdout != probeCommandFailedText {
 			t.Errorf("expected the §4.10 text exactly\n%s\ngot\n%s", probeCommandFailedText, result.Stdout)
@@ -67,7 +68,7 @@ func TestProbeCommandPrintsResultAndExitCodes(t *testing.T) {
 		record.Nodes = []deploymodels.LiveProbeNodeResult{}
 		service := &probeCommandFakeLiveProbeService{record: record, err: deployerrors.NewErrLiveProbeFailed(probeCommandRunID, deploymodels.LiveProbeStatusNoReadNodes, nil)}
 
-		result := runCommandForTest(t, NewProbeCommand(service), "")
+		result := clitest.RunCommand(t, NewProbeCommand(service), "")
 
 		wantText := "Live read probe run-20261209T100000-0a1b2c: no_read_nodes (no read node to probe)\n" +
 			"Nothing was written. Record: probes/run-20261209T100000-0a1b2c.json\n"
@@ -79,7 +80,7 @@ func TestProbeCommandPrintsResultAndExitCodes(t *testing.T) {
 	t.Run("--json prints one object", func(t *testing.T) {
 		service := &probeCommandFakeLiveProbeService{record: probeCommandPassedRecord()}
 
-		result := runCommandForTest(t, NewProbeCommand(service), "", "--json")
+		result := clitest.RunCommand(t, NewProbeCommand(service), "", "--json")
 
 		if result.ExitCode != sharederrors.ExitCodeSuccess {
 			t.Fatalf("expected success, got %d (%q)", result.ExitCode, result.Stderr)
@@ -100,7 +101,7 @@ func TestProbeCommandPrintsResultAndExitCodes(t *testing.T) {
 		probeError := deployerrors.NewErrLiveProbeFailed(probeCommandRunID, deploymodels.LiveProbeStatusFailed, []string{"fetch_mentions scope_missing (unauthorized 403)"})
 		service := &probeCommandFakeLiveProbeService{record: probeCommandFailedRecord(), err: probeError}
 
-		result := runCommandForTest(t, NewProbeCommand(service), "", "--json")
+		result := clitest.RunCommand(t, NewProbeCommand(service), "", "--json")
 
 		deployCommandRequireOneJSONObject(t, result.Stdout)
 		if result.ExitCode != sharederrors.ExitCodeCheckFailed {
@@ -121,7 +122,7 @@ func TestProbeCommandPrintsResultAndExitCodes(t *testing.T) {
 		t.Run(badInputCase.name+" is exit 2 with no service call", func(t *testing.T) {
 			service := &probeCommandFakeLiveProbeService{record: probeCommandPassedRecord()}
 
-			result := runCommandForTest(t, NewProbeCommand(service), "", badInputCase.arguments...)
+			result := clitest.RunCommand(t, NewProbeCommand(service), "", badInputCase.arguments...)
 
 			if result.ExitCode != sharederrors.ExitCodeInvalidInput || result.Stdout != "" || service.calls() != 0 {
 				t.Errorf("expected exit 2, no stdout and no call, got %d, %q and %d calls", result.ExitCode, result.Stdout, service.calls())
@@ -143,7 +144,7 @@ func TestProbeCommandPrintsResultAndExitCodes(t *testing.T) {
 		t.Run(serviceErrorCase.name+" passes its exit code through", func(t *testing.T) {
 			service := &probeCommandFakeLiveProbeService{err: serviceErrorCase.err}
 
-			result := runCommandForTest(t, NewProbeCommand(service), "")
+			result := clitest.RunCommand(t, NewProbeCommand(service), "")
 
 			if result.ExitCode != serviceErrorCase.wantExitCode || result.Stdout != "" {
 				t.Errorf("expected exit %d and no stdout, got %d and %q", serviceErrorCase.wantExitCode, result.ExitCode, result.Stdout)

@@ -14,17 +14,17 @@ argument-hint: "<domain name, e.g. intent> <short purpose>"
 3. Create the files **in this order**. Each one copies the matching `project` file:
    | # | new file | copy |
    |---|---|---|
-   | 1 | `internal/models/<thing>.go` | `models/sharedmodels/project_state.go` |
+   | 1 | `internal/models/<phase>models/<thing>.go` | `models/sharedmodels/project_state.go` |
    | 2 | `internal/apperrors/<phase>errors/<domain>_errors.go` | `apperrors/sharederrors/project_errors.go` |
    | 3 | `internal/repositories/<phase>repositories/<domain>_repository.go` (+ `_test.go`) | `repositories/sharedrepositories/project_repository.go` |
    | 4 | `internal/requests/<action>_<domain>_request.go` (+ `_test.go`) | `requests/init_project_request.go` |
    | 5 | `internal/services/<phase>/<domain>_service.go` + `<domain>_service_guards.go` (+ `_test.go`); pick the phase folder by the rule in AGENTS.md §3 | `services/shared/project_service*.go` |
    | 6 | `internal/dtos/<phase>dtos/<domain>_<view>_dto.go` | `dtos/shareddtos/project_status_dto.go` |
    | 7 | `internal/mappers/<phase>mappers/<domain>_mapper.go` (+ `_test.go`) | `mappers/sharedmappers/project_mapper.go` |
-   | 8 | `internal/cli/<action>_command.go` | `cli/sharedcommands/init_command.go` (use the `add-command` skill) |
+   | 8 | `internal/cli/<phase>commands/<action>_command.go` (the latest service phase it calls) | `cli/sharedcommands/init_command.go` (use the `add-command` skill) |
 4. **Wire it**: add the repository and service to `internal/app/app.go` (a new field on `App`, built in
    `NewAppWithDependencies`) and the command to `internal/cli/root_command.go`.
-5. Add command tests to `internal/cli/cli_test.go` and an e2e test (the `e2e-test` skill).
+5. Add command tests in `internal/cli/<phase>commands/<name>_command_test.go` (via `clitest.RunCommand` from `internal/cli/clitest`) and an e2e test (the `e2e-test` skill).
 6. Add or update `docs/features/<NNN>-<slug>/README.md` with a "files by layer" table, like `001-project-init`.
 
 ## Checks

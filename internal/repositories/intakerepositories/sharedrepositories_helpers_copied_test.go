@@ -5,7 +5,7 @@ import (
 	"strings"
 )
 
-// Test helpers copied from the sharedrepositories phase tests, because a test can only use helpers of its own package.
+// Test helpers copied from the sharedrepositories package tests, because a test can only use helpers of its own package.
 
 // aliasBombYAML builds 9 levels of 9 references each, which expands to 9^9 values.
 func aliasBombYAML() string {

@@ -8,7 +8,7 @@ import (
 	"harness_cli/internal/testutil"
 )
 
-// Test helpers copied from the design phase tests, because a test can only use helpers of its own package.
+// Test helpers copied from the design package tests, because a test can only use helpers of its own package.
 
 // testSpecPath is where the spec service tests keep the spec inside the store.
 const testSpecPath = "spec.yaml"

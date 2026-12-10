@@ -8,7 +8,7 @@ import (
 	"harness_cli/internal/requests"
 )
 
-// Test helpers copied from the simulate phase tests, because a test can only use helpers of its own package.
+// Test helpers copied from the simulate package tests, because a test can only use helpers of its own package.
 
 // shadowFakeSimulationService answers Simulate with a scripted layer, run id and error, and records each call.
 type shadowFakeSimulationService struct {

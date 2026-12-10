@@ -6,6 +6,7 @@ import (
 
 	"harness_cli/internal/apperrors/intakeerrors"
 	"harness_cli/internal/apperrors/sharederrors"
+	"harness_cli/internal/cli/clitest"
 	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/requests"
 	"harness_cli/internal/testutil"
@@ -36,7 +37,7 @@ func TestIntentSignCommandPrintsSignature(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			fakeService := &intakeCommandFakeService{intent: intentSignCommandSignedIntent(testCase.expectedSigner)}
 
-			result := runCommandForTest(t, NewIntentSignCommand(fakeService), "", testCase.arguments...)
+			result := clitest.RunCommand(t, NewIntentSignCommand(fakeService), "", testCase.arguments...)
 
 			if result.ExitCode != sharederrors.ExitCodeSuccess {
 				t.Fatalf("expected success, got exit %d and stderr %q", result.ExitCode, result.Stderr)
@@ -70,7 +71,7 @@ func TestIntentSignCommandReturnsServiceExitCodes(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			fakeService := &intakeCommandFakeService{err: testCase.err}
 
-			result := runCommandForTest(t, NewIntentSignCommand(fakeService), "")
+			result := clitest.RunCommand(t, NewIntentSignCommand(fakeService), "")
 
 			if result.ExitCode != testCase.expectedExitCode {
 				t.Errorf("expected exit %d, got %d", testCase.expectedExitCode, result.ExitCode)
@@ -102,7 +103,7 @@ func TestIntentSignCommandRejectsArgumentsAndBadSigner(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			fakeService := &intakeCommandFakeService{intent: intentSignCommandSignedIntent("user")}
 
-			result := runCommandForTest(t, NewIntentSignCommand(fakeService), "", testCase.arguments...)
+			result := clitest.RunCommand(t, NewIntentSignCommand(fakeService), "", testCase.arguments...)
 
 			if result.ExitCode != sharederrors.ExitCodeInvalidInput {
 				t.Errorf("expected exit 2, got %d (stderr %q)", result.ExitCode, result.Stderr)

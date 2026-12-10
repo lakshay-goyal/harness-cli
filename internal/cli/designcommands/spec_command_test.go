@@ -8,6 +8,7 @@ import (
 
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/assets"
+	"harness_cli/internal/cli/clitest"
 	"harness_cli/internal/dtos/designdtos"
 	"harness_cli/internal/repositories/designrepositories"
 	"harness_cli/internal/services/design"
@@ -64,9 +65,9 @@ func TestSpecShowPrintsTheSpec(t *testing.T) {
 		"Edges:    5\n" +
 		"Hash:     " + expectedSpecHashForTest(t, specService, "spec.yaml") + "\n"
 
-	firstResult := runCommandForTest(t, NewSpecCommand(specService), "", "show")
-	secondResult := runCommandForTest(t, NewSpecCommand(specService), "", "show")
-	jsonResult := runCommandForTest(t, NewSpecCommand(specService), "", "show", "--json")
+	firstResult := clitest.RunCommand(t, NewSpecCommand(specService), "", "show")
+	secondResult := clitest.RunCommand(t, NewSpecCommand(specService), "", "show")
+	jsonResult := clitest.RunCommand(t, NewSpecCommand(specService), "", "show", "--json")
 
 	if firstResult.ExitCode != sharederrors.ExitCodeSuccess || firstResult.Stderr != "" {
 		t.Fatalf("expected success, got exit %d and stderr %q", firstResult.ExitCode, firstResult.Stderr)
@@ -81,7 +82,7 @@ func TestSpecShowPrintsTheSpec(t *testing.T) {
 }
 
 // assertSpecShowJSON checks that show --json printed only an indented SpecDTO of the x-posting spec.
-func assertSpecShowJSON(t *testing.T, jsonResult commandTestResult) {
+func assertSpecShowJSON(t *testing.T, jsonResult clitest.CommandResult) {
 	t.Helper()
 
 	if jsonResult.ExitCode != sharederrors.ExitCodeSuccess || jsonResult.Stderr != "" {
@@ -114,14 +115,14 @@ func TestSpecValidatePrintsOKOrProblems(t *testing.T) {
 	expectedProblemLines := "nodes[1].in.row: binding names unknown node \"ghost\"\n" +
 		"nodes[4].in.text: binding must look like <node>.out or <node>.out.<field>\n"
 
-	validResult := runCommandForTest(t, NewSpecCommand(specService), "", "validate")
-	firstBrokenResult := runCommandForTest(t, NewSpecCommand(specService), "", "validate", "--file", "broken.yaml")
-	secondBrokenResult := runCommandForTest(t, NewSpecCommand(specService), "", "validate", "--file", "broken.yaml")
+	validResult := clitest.RunCommand(t, NewSpecCommand(specService), "", "validate")
+	firstBrokenResult := clitest.RunCommand(t, NewSpecCommand(specService), "", "validate", "--file", "broken.yaml")
+	secondBrokenResult := clitest.RunCommand(t, NewSpecCommand(specService), "", "validate", "--file", "broken.yaml")
 
 	if validResult.ExitCode != sharederrors.ExitCodeSuccess || validResult.Stdout != expectedValidLine {
 		t.Errorf("expected exit 0 and %q, got exit %d, stdout %q, stderr %q", expectedValidLine, validResult.ExitCode, validResult.Stdout, validResult.Stderr)
 	}
-	for _, brokenResult := range []commandTestResult{firstBrokenResult, secondBrokenResult} {
+	for _, brokenResult := range []clitest.CommandResult{firstBrokenResult, secondBrokenResult} {
 		if brokenResult.ExitCode != sharederrors.ExitCodeInvalidInput {
 			t.Errorf("expected exit %d, got %d", sharederrors.ExitCodeInvalidInput, brokenResult.ExitCode)
 		}
@@ -148,7 +149,7 @@ func TestSpecValidatePrintsOKOrProblems(t *testing.T) {
 func TestSpecSchemaPrintsTheEmbeddedSchema(t *testing.T) {
 	specService := newTestSpecService(storage.NewMemoryFileStore())
 
-	result := runCommandForTest(t, NewSpecCommand(specService), "", "schema")
+	result := clitest.RunCommand(t, NewSpecCommand(specService), "", "schema")
 
 	if result.ExitCode != sharederrors.ExitCodeSuccess || result.Stderr != "" {
 		t.Fatalf("expected success, got exit %d and stderr %q", result.ExitCode, result.Stderr)
@@ -184,7 +185,7 @@ func TestSpecCommandsExitCodesOnErrors(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			specService := newTestSpecService(testCase.fileStore(t))
 
-			result := runCommandForTest(t, NewSpecCommand(specService), "", testCase.arguments...)
+			result := clitest.RunCommand(t, NewSpecCommand(specService), "", testCase.arguments...)
 
 			if result.ExitCode != testCase.expectedExitCode {
 				t.Errorf("expected exit %d, got %d (stderr %q)", testCase.expectedExitCode, result.ExitCode, result.Stderr)
@@ -252,7 +253,7 @@ func TestSpecCommandsReplaceControlCharactersInMalformedErrors(t *testing.T) {
 			t.Run(testCase.name+" "+subcommand, func(t *testing.T) {
 				specService := newTestSpecService(newMemoryStoreWithSpecText(t, "spec.yaml", testCase.yamlText))
 
-				result := runCommandForTest(t, NewSpecCommand(specService), "", subcommand)
+				result := clitest.RunCommand(t, NewSpecCommand(specService), "", subcommand)
 
 				if result.ExitCode != sharederrors.ExitCodeInvalidInput {
 					t.Errorf("expected exit %d, got %d (stderr %q)", sharederrors.ExitCodeInvalidInput, result.ExitCode, result.Stderr)
@@ -274,7 +275,7 @@ func TestSpecCommandsReplaceControlCharactersInMalformedErrors(t *testing.T) {
 func TestSpecValidateReplacesControlCharactersInProblemLines(t *testing.T) {
 	specService := newTestSpecService(newMemoryStoreWithSpecText(t, "spec.yaml", controlCharacterSpecText))
 
-	result := runCommandForTest(t, NewSpecCommand(specService), "", "validate")
+	result := clitest.RunCommand(t, NewSpecCommand(specService), "", "validate")
 
 	if result.ExitCode != sharederrors.ExitCodeInvalidInput {
 		t.Errorf("expected exit %d, got %d (stderr %q)", sharederrors.ExitCodeInvalidInput, result.ExitCode, result.Stderr)
@@ -317,7 +318,7 @@ func TestSpecShowPrintsTriggersWithoutCronAndSpecsWithoutNodes(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			specService := newTestSpecService(newMemoryStoreWithSpecText(t, "spec.yaml", testCase.yamlText))
 
-			result := runCommandForTest(t, NewSpecCommand(specService), "", "show")
+			result := clitest.RunCommand(t, NewSpecCommand(specService), "", "show")
 
 			if result.ExitCode != sharederrors.ExitCodeSuccess {
 				t.Fatalf("expected success, got exit %d and stderr %q", result.ExitCode, result.Stderr)
@@ -333,7 +334,7 @@ func TestSpecShowPrintsTriggersWithoutCronAndSpecsWithoutNodes(t *testing.T) {
 func TestSpecParentCommandListsItsSubcommands(t *testing.T) {
 	specService := newTestSpecService(storage.NewMemoryFileStore())
 
-	result := runCommandForTest(t, NewSpecCommand(specService), "")
+	result := clitest.RunCommand(t, NewSpecCommand(specService), "")
 
 	if result.ExitCode != sharederrors.ExitCodeSuccess {
 		t.Fatalf("expected success, got exit %d and stderr %q", result.ExitCode, result.Stderr)
@@ -355,7 +356,7 @@ func TestSpecValidatePrintsTheHashOfTheContentItChecked(t *testing.T) {
 	checkedHash := expectedSpecHashForTest(t, newTestSpecService(testutil.NewMemoryStoreWithSpec(t, "x_posting_valid.yaml", "spec.yaml")), "spec.yaml")
 	expectedValidLine := "Spec is valid: spec.yaml (content hash " + checkedHash + ").\n"
 
-	result := runCommandForTest(t, NewSpecCommand(newTestSpecService(fileStore)), "", "validate")
+	result := clitest.RunCommand(t, NewSpecCommand(newTestSpecService(fileStore)), "", "validate")
 
 	if result.ExitCode != sharederrors.ExitCodeSuccess || result.Stderr != "" {
 		t.Fatalf("expected success, got exit %d and stderr %q", result.ExitCode, result.Stderr)
@@ -373,8 +374,8 @@ func TestSpecCommandsTreatAnEmptyFileFlagAsTheDefaultPath(t *testing.T) {
 	specService := newTestSpecService(testutil.NewMemoryStoreWithSpec(t, "x_posting_valid.yaml", "spec.yaml"))
 	expectedValidLine := "Spec is valid: spec.yaml (content hash " + expectedSpecHashForTest(t, specService, "spec.yaml") + ").\n"
 
-	validateResult := runCommandForTest(t, NewSpecCommand(specService), "", "validate", "--file", "")
-	showResult := runCommandForTest(t, NewSpecCommand(specService), "", "show", "--file", "")
+	validateResult := clitest.RunCommand(t, NewSpecCommand(specService), "", "validate", "--file", "")
+	showResult := clitest.RunCommand(t, NewSpecCommand(specService), "", "show", "--file", "")
 
 	if validateResult.ExitCode != sharederrors.ExitCodeSuccess || validateResult.Stdout != expectedValidLine {
 		t.Errorf("expected exit 0 and %q, got exit %d, stdout %q, stderr %q", expectedValidLine, validateResult.ExitCode, validateResult.Stdout, validateResult.Stderr)
@@ -391,7 +392,7 @@ func TestSpecCommandsRejectControlCharactersInTheFileFlag(t *testing.T) {
 		t.Run(subcommand, func(t *testing.T) {
 			specService := newTestSpecService(testutil.NewMemoryStoreWithSpec(t, "x_posting_valid.yaml", "spec.yaml"))
 
-			result := runCommandForTest(t, NewSpecCommand(specService), "", subcommand, "--file", "spec\x1b[31m.yaml")
+			result := clitest.RunCommand(t, NewSpecCommand(specService), "", subcommand, "--file", "spec\x1b[31m.yaml")
 
 			if result.ExitCode != sharederrors.ExitCodeInvalidInput {
 				t.Errorf("expected exit %d, got %d", sharederrors.ExitCodeInvalidInput, result.ExitCode)

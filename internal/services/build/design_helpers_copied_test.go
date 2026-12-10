@@ -6,7 +6,7 @@ import (
 	"harness_cli/internal/storage"
 )
 
-// Test helpers copied from the design phase tests, because a test can only use helpers of its own package.
+// Test helpers copied from the design package tests, because a test can only use helpers of its own package.
 
 // newMemoryStoreWithText returns a memory store holding the text at path.
 func newMemoryStoreWithText(t *testing.T, path string, text string) *storage.MemoryFileStore {

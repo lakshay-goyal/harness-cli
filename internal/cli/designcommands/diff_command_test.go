@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"harness_cli/internal/apperrors/sharederrors"
+	"harness_cli/internal/cli/clitest"
 	"harness_cli/internal/dtos/designdtos"
 	"harness_cli/internal/models/designmodels"
 )
@@ -69,7 +70,7 @@ func TestDiffCommandPrintsTheSideBySideComparison(t *testing.T) {
 	t.Run("text", func(t *testing.T) {
 		designService := &designCommandFakeService{diff: diffCommandTestDiff()}
 
-		result := runCommandForTest(t, NewDiffCommand(designService), "", "a", "b")
+		result := clitest.RunCommand(t, NewDiffCommand(designService), "", "a", "b")
 
 		if result.ExitCode != sharederrors.ExitCodeSuccess {
 			t.Fatalf("expected success, got exit %d and stderr %q", result.ExitCode, result.Stderr)
@@ -89,7 +90,7 @@ func TestDiffCommandPrintsTheSideBySideComparison(t *testing.T) {
 		diff.ChangedNodes = []designmodels.NodeFieldChange{}
 		designService := &designCommandFakeService{diff: diff}
 
-		result := runCommandForTest(t, NewDiffCommand(designService), "", "a", "b")
+		result := clitest.RunCommand(t, NewDiffCommand(designService), "", "a", "b")
 
 		if !strings.Contains(result.Stdout, "human_effort       0.65 ×10%                -\n") {
 			t.Errorf("expected - for the missing criterion, got:\n%s", result.Stdout)
@@ -102,7 +103,7 @@ func TestDiffCommandPrintsTheSideBySideComparison(t *testing.T) {
 	t.Run("json", func(t *testing.T) {
 		designService := &designCommandFakeService{diff: diffCommandTestDiff()}
 
-		result := runCommandForTest(t, NewDiffCommand(designService), "", "a", "b", "--json")
+		result := clitest.RunCommand(t, NewDiffCommand(designService), "", "a", "b", "--json")
 
 		decoder := json.NewDecoder(strings.NewReader(result.Stdout))
 		decoder.DisallowUnknownFields()
@@ -118,7 +119,7 @@ func TestDiffCommandPrintsTheSideBySideComparison(t *testing.T) {
 	t.Run("same letter", func(t *testing.T) {
 		designService := &designCommandFakeService{diffError: sharederrors.NewErrInvalidInput("variants", "must be two different variants")}
 
-		result := runCommandForTest(t, NewDiffCommand(designService), "", "a", "a")
+		result := clitest.RunCommand(t, NewDiffCommand(designService), "", "a", "a")
 
 		if result.ExitCode != sharederrors.ExitCodeInvalidInput || result.Stdout != "" {
 			t.Errorf("expected exit 2 and no stdout, got %d and %q", result.ExitCode, result.Stdout)

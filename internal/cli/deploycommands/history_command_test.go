@@ -7,6 +7,7 @@ import (
 
 	"harness_cli/internal/apperrors/deployerrors"
 	"harness_cli/internal/apperrors/sharederrors"
+	"harness_cli/internal/cli/clitest"
 	"harness_cli/internal/models/deploymodels"
 	"harness_cli/internal/models/verifymodels"
 	"harness_cli/internal/services/deploy"
@@ -98,7 +99,7 @@ func TestHistoryCommandPrintsTimeline(t *testing.T) {
 	t.Run("timeline", func(t *testing.T) {
 		versionService := &versionCommandFakeService{history: versionCommandHistory()}
 
-		result := runCommandForTest(t, NewHistoryCommand(versionService), "")
+		result := clitest.RunCommand(t, NewHistoryCommand(versionService), "")
 
 		if result.ExitCode != sharederrors.ExitCodeSuccess {
 			t.Fatalf("expected success, got exit %d and stderr %q", result.ExitCode, result.Stderr)
@@ -114,7 +115,7 @@ func TestHistoryCommandPrintsTimeline(t *testing.T) {
 	t.Run("empty store", func(t *testing.T) {
 		versionService := &versionCommandFakeService{history: deploymodels.VersionHistory{Entries: []deploymodels.VersionHistoryEntry{}}}
 
-		result := runCommandForTest(t, NewHistoryCommand(versionService), "")
+		result := clitest.RunCommand(t, NewHistoryCommand(versionService), "")
 
 		if result.ExitCode != sharederrors.ExitCodeSuccess || result.Stdout != "No versions recorded yet.\n" {
 			t.Errorf("expected `No versions recorded yet.`, got %d and %q", result.ExitCode, result.Stdout)
@@ -127,7 +128,7 @@ func TestHistoryCommandPrintsTimeline(t *testing.T) {
 				Bump: deploymodels.WorkflowVersionBumpMajor, Trigger: deploymodels.VersionTrigger{Kind: deploymodels.VersionTriggerUserRequest}, Verdict: verifymodels.VerdictPass},
 		}}}
 
-		result := runCommandForTest(t, NewHistoryCommand(versionService), "")
+		result := clitest.RunCommand(t, NewHistoryCommand(versionService), "")
 
 		wantText := "Live version: none\n\nv10.10.10 candidate   2026-11-28 09:00 UTC  major  user_request     pass\n"
 		if result.ExitCode != sharederrors.ExitCodeSuccess || result.Stdout != wantText {
@@ -138,7 +139,7 @@ func TestHistoryCommandPrintsTimeline(t *testing.T) {
 	t.Run("service error", func(t *testing.T) {
 		versionService := &versionCommandFakeService{historyError: &deployerrors.ErrVersionStoreCorrupt{Path: "versions/index.json", Reason: "not valid JSON"}}
 
-		result := runCommandForTest(t, NewHistoryCommand(versionService), "")
+		result := clitest.RunCommand(t, NewHistoryCommand(versionService), "")
 
 		if result.ExitCode != sharederrors.ExitCodeInternalError || result.Stdout != "" {
 			t.Errorf("expected exit 1 and no stdout, got %d and %q", result.ExitCode, result.Stdout)
@@ -151,7 +152,7 @@ func TestHistoryCommandPrintsTimeline(t *testing.T) {
 	t.Run("positional argument", func(t *testing.T) {
 		versionService := &versionCommandFakeService{history: versionCommandHistory()}
 
-		result := runCommandForTest(t, NewHistoryCommand(versionService), "", "positional")
+		result := clitest.RunCommand(t, NewHistoryCommand(versionService), "", "positional")
 
 		if result.ExitCode != sharederrors.ExitCodeInvalidInput || !strings.Contains(result.Stderr, "arguments") {
 			t.Errorf("expected exit 2 naming arguments, got %d and %q", result.ExitCode, result.Stderr)

@@ -25,7 +25,7 @@ creates the project folder and records that the project is in the intake phase.
 ## 4. Contracts
 ```go
 type ProjectService interface {
-    InitProject(request requests.InitProjectRequest) (*models.ProjectState, error)
+    InitProject(request requests.InitProjectRequest) (*sharedmodels.ProjectState, error)
 }
 type InitProjectRequest struct { Name string; Goal string }
 ```
