@@ -1406,6 +1406,35 @@ func TestBuildCancelledDuringTestsReturnsCancelled(t *testing.T) {
 	}
 }
 
+// Branch review B04: Ctrl-C during the compile's node check (the compile returns the raw context error) is
+// ErrBuildCancelled (exit 10); the same context error without Ctrl-C comes back unchanged.
+func TestBuildCancelledDuringCompileReturnsCancelled(t *testing.T) {
+	t.Run("cancelled", func(t *testing.T) {
+		fixture := newBuildServiceFixture(t, buildServiceXPostingSpec())
+		fixture.compileService.errorsByCall = map[int]error{1: context.Canceled}
+		fixture.cancel()
+
+		_, err := fixture.run()
+
+		var cancelledError *apperrors.ErrBuildCancelled
+		if !errors.As(err, &cancelledError) {
+			t.Fatalf("expected ErrBuildCancelled, got %v", err)
+		}
+		buildServiceRequireExitCode(t, err, apperrors.ExitCodeCancelled)
+	})
+
+	t.Run("not cancelled", func(t *testing.T) {
+		fixture := newBuildServiceFixture(t, buildServiceXPostingSpec())
+		fixture.compileService.errorsByCall = map[int]error{1: context.DeadlineExceeded}
+
+		_, err := fixture.run()
+
+		if err != context.DeadlineExceeded {
+			t.Fatalf("expected the context error unchanged, got %v", err)
+		}
+	})
+}
+
 // T20 (R22, E23; finder E42): RecordGate and CompletePhase errors pass through unchanged and the gate is not
 // reported approved.
 func TestBuildPassesGateErrorsThrough(t *testing.T) {

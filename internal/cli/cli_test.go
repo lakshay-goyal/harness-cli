@@ -279,8 +279,9 @@ const wireSyntheticSecret = "sk-ant-a1B2a1B2a1B2a1B2a1B2a1B2"
 
 // wireRecordingCoreAdapter is a fake core that counts Close calls and can make Close fail.
 type wireRecordingCoreAdapter struct {
-	closeCalls int
-	closeError error
+	closeCalls        int
+	closeError        error
+	closeContextError error // the Close context's Err(), to prove Close gets a fresh context
 }
 
 func (adapter *wireRecordingCoreAdapter) Run(ctx context.Context, request adapters.AgentRunRequest, sink adapters.EventSink) (adapters.AgentRunResult, error) {
@@ -293,13 +294,14 @@ func (adapter *wireRecordingCoreAdapter) Fork(ctx context.Context, sessionID str
 
 func (adapter *wireRecordingCoreAdapter) Close(ctx context.Context) error {
 	adapter.closeCalls++
+	adapter.closeContextError = ctx.Err()
 	return adapter.closeError
 }
 
 // wireRunAndClose runs runAndClose and captures what it printed, like runForge does for RunWithApp.
 func wireRunAndClose(application *app.App, arguments ...string) commandResult {
 	var standardOutput, errorOutput bytes.Buffer
-	exitCode := runAndClose(application, arguments, &standardOutput, &errorOutput)
+	exitCode := runAndClose(context.Background(), application, arguments, &standardOutput, &errorOutput)
 	return commandResult{exitCode: exitCode, standardOutput: standardOutput.String(), errorOutput: errorOutput.String()}
 }
 
@@ -386,6 +388,24 @@ func TestRunAndCloseClosesTheCoreOnce(t *testing.T) {
 	}
 	if recordingCore.closeCalls != 1 {
 		t.Errorf("expected one Close call, got %d", recordingCore.closeCalls)
+	}
+}
+
+// Branch review B04: the command runs with the context Execute gives it (Ctrl-C cancels it), and the core is still
+// closed with a fresh context after a cancel.
+func TestRunAndClosePassesTheContextAndClosesTheCoreAfterACancel(t *testing.T) {
+	application, recordingCore := wireAppWithRecordingCore(t, nil)
+	cancelledContext, cancel := context.WithCancel(context.Background())
+	cancel()
+	var standardOutput, errorOutput bytes.Buffer
+
+	exitCode := runAndClose(cancelledContext, application, []string{"version"}, &standardOutput, &errorOutput)
+
+	if exitCode != apperrors.ExitCodeSuccess {
+		t.Errorf("expected exit 0, got %d: %s", exitCode, errorOutput.String())
+	}
+	if recordingCore.closeCalls != 1 || recordingCore.closeContextError != nil {
+		t.Errorf("expected one Close with a live context, got %d calls and %v", recordingCore.closeCalls, recordingCore.closeContextError)
 	}
 }
 
