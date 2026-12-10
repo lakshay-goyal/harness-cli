@@ -9,7 +9,7 @@ import (
 
 	"harness_cli/internal/apperrors"
 	"harness_cli/internal/models"
-	"harness_cli/internal/services"
+	"harness_cli/internal/services/bench"
 )
 
 // benchSummaryColumnGap is the space between two columns of the bench run summary.
@@ -20,7 +20,7 @@ const benchSummaryNoDetail = "-"
 
 // newBenchCommand returns `forge bench` with its `run` sub-command; wiring adds `score` (S66) and `ab` (S70).
 // On its own it prints help that lists the sub-commands.
-func newBenchCommand(benchRunnerService services.BenchRunnerService) *cobra.Command {
+func newBenchCommand(benchRunnerService bench.BenchRunnerService) *cobra.Command {
 	benchCommand := &cobra.Command{
 		Use:   "bench",
 		Short: "Run the ForgeBench tasks and keep their results",
@@ -32,7 +32,7 @@ func newBenchCommand(benchRunnerService services.BenchRunnerService) *cobra.Comm
 
 // newBenchRunCommand builds `forge bench run [--tasks dir] [--filter text] [--out dir] [--parallel n]
 // [--task-timeout dur] [--binary path] [--label name]`.
-func newBenchRunCommand(benchRunnerService services.BenchRunnerService) *cobra.Command {
+func newBenchRunCommand(benchRunnerService bench.BenchRunnerService) *cobra.Command {
 	options := models.BenchRunOptions{}
 
 	runCommand := &cobra.Command{
@@ -55,9 +55,9 @@ func newBenchRunCommand(benchRunnerService services.BenchRunnerService) *cobra.C
 	flags := runCommand.Flags()
 	flags.StringVar(&options.TasksDirectory, "tasks", "", "folder of bench tasks (default: the embedded seed tasks)")
 	flags.StringVar(&options.Filter, "filter", "", "comma list of task ids or categories to run (default: all)")
-	flags.StringVar(&options.OutputDirectory, "out", services.DefaultBenchOutputDirectory, "output folder, relative to the project folder")
-	flags.IntVar(&options.Parallelism, "parallel", services.DefaultBenchParallelism, "how many tasks run at once, 1 to 8")
-	flags.DurationVar(&options.TaskTimeout, "task-timeout", services.DefaultBenchTaskTimeout, "longest time one task may run, 1m to 6h")
+	flags.StringVar(&options.OutputDirectory, "out", bench.DefaultBenchOutputDirectory, "output folder, relative to the project folder")
+	flags.IntVar(&options.Parallelism, "parallel", bench.DefaultBenchParallelism, "how many tasks run at once, 1 to 8")
+	flags.DurationVar(&options.TaskTimeout, "task-timeout", bench.DefaultBenchTaskTimeout, "longest time one task may run, 1m to 6h")
 	flags.StringVar(&options.BinaryPath, "binary", "", "forge binary to run each task with (default: this forge)")
 	flags.StringVar(&options.Label, "label", "", "optional run label, e.g. baseline")
 	return runCommand
@@ -104,7 +104,7 @@ func newBenchRunSummary(run *models.BenchRun) benchRunSummary {
 		TaskCount:   len(run.Tasks),
 		Counts:      run.Counts,
 		Rows:        rows,
-		ResultsPath: services.BenchRunFilePath(run.OutputDirectory, run.RunID),
+		ResultsPath: bench.BenchRunFilePath(run.OutputDirectory, run.RunID),
 	}
 }
 

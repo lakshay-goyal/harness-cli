@@ -5,7 +5,7 @@
 | Kind | Example | Home | Returns |
 |---|---|---|---|
 | **Shape** (structural) | name is required, at most 60 characters, lowercase | `internal/requests/*_request.go` → `Validate()`, built from `internal/validators/` | `ErrInvalidInput` |
-| **Business** | a project must not exist yet | `internal/services/<domain>_service_guards.go` → `guardXxx()` | a domain error, e.g. `ErrProjectAlreadyInitialized` |
+| **Business** | a project must not exist yet | `internal/services/<phase>/<domain>_service_guards.go` → `guardXxx()` | a domain error, e.g. `ErrProjectAlreadyInitialized` |
 
 The command calls `request.Validate()` **before** calling the service. The service runs its guards
 first, then the happy path. Neither kind of check is mixed into the main logic.

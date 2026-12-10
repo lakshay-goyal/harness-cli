@@ -8,12 +8,12 @@ import (
 
 	"harness_cli/internal/dtos"
 	"harness_cli/internal/mappers"
-	"harness_cli/internal/services"
+	"harness_cli/internal/services/monitor"
 )
 
 // takeUnseenNotificationDTOs asks the notification service once for the unseen notifications. A failure is a
 // `warning:` line on the error output and never changes the exit code (R25). A nil service asks for nothing.
-func takeUnseenNotificationDTOs(command *cobra.Command, notificationQueryService services.FailureNotificationQueryService) []dtos.NotificationDTO {
+func takeUnseenNotificationDTOs(command *cobra.Command, notificationQueryService monitor.FailureNotificationQueryService) []dtos.NotificationDTO {
 	if notificationQueryService == nil {
 		return nil
 	}
@@ -30,7 +30,7 @@ func printNotificationBlock(output io.Writer, notificationDTOs []dtos.Notificati
 		return
 	}
 	countText := fmt.Sprintf("%d new", len(notificationDTOs))
-	if len(notificationDTOs) >= services.MaxUnseenNotificationsShown {
+	if len(notificationDTOs) >= monitor.MaxUnseenNotificationsShown {
 		countText += ", more to come"
 	}
 	fmt.Fprintf(output, "Notifications (%s):\n", countText)

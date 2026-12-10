@@ -11,12 +11,12 @@ import (
 
 	"harness_cli/internal/config"
 	"harness_cli/internal/models"
-	"harness_cli/internal/services"
+	"harness_cli/internal/services/deploy"
 	"harness_cli/internal/storage"
 )
 
 // The stand-in must satisfy the whole DeployService interface (E19); a changed interface breaks this line at compile time.
-var _ services.DeployService = unavailableDeployService{}
+var _ deploy.DeployService = unavailableDeployService{}
 
 // S53 T24 (R05, E12): newDeployer picks the adapter FORGE_DEPLOYER resolved to, using fakes only.
 func TestNewDeployerPicksTheAdapterOfTheResolvedChoice(t *testing.T) {

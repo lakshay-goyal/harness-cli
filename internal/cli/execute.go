@@ -21,7 +21,7 @@ import (
 	"harness_cli/internal/app"
 	"harness_cli/internal/apperrors"
 	"harness_cli/internal/config"
-	"harness_cli/internal/services"
+	"harness_cli/internal/services/shared"
 )
 
 // Execute runs the forge CLI with the given arguments and returns the exit code.
@@ -78,6 +78,6 @@ func executeRootCommand(ctx context.Context, application *app.App, arguments []s
 
 // printErrorAndGetExitCode is the single place where errors reach the user. Secrets are redacted.
 func printErrorAndGetExitCode(errorOutput io.Writer, err error) int {
-	fmt.Fprintf(errorOutput, "Error: %s\n", services.RedactText(err.Error(), nil))
+	fmt.Fprintf(errorOutput, "Error: %s\n", shared.RedactText(err.Error(), nil))
 	return apperrors.ExitCodeFor(err)
 }

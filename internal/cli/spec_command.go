@@ -11,7 +11,7 @@ import (
 	"harness_cli/internal/dtos"
 	"harness_cli/internal/mappers"
 	"harness_cli/internal/models"
-	"harness_cli/internal/services"
+	"harness_cli/internal/services/design"
 )
 
 // specFileFlagUsage explains the --file flag of `forge spec show` and `forge spec validate`.
@@ -19,7 +19,7 @@ const specFileFlagUsage = "the spec file, relative to the forge folder"
 
 // newSpecCommand builds `forge spec`, the parent of `show`, `validate` and `schema`.
 // On its own it prints help that lists the sub-commands.
-func newSpecCommand(specService services.SpecService) *cobra.Command {
+func newSpecCommand(specService design.SpecService) *cobra.Command {
 	specCommand := &cobra.Command{
 		Use:   "spec",
 		Short: "Show, validate and describe the workflow spec (spec.yaml)",
@@ -34,7 +34,7 @@ func newSpecCommand(specService services.SpecService) *cobra.Command {
 }
 
 // newSpecShowCommand builds `forge spec show [--file <path>] [--json]`.
-func newSpecShowCommand(specService services.SpecService) *cobra.Command {
+func newSpecShowCommand(specService design.SpecService) *cobra.Command {
 	var filePath string
 	var printJSON bool
 
@@ -65,7 +65,7 @@ func newSpecShowCommand(specService services.SpecService) *cobra.Command {
 }
 
 // newSpecValidateCommand builds `forge spec validate [--file <path>]`.
-func newSpecValidateCommand(specService services.SpecService) *cobra.Command {
+func newSpecValidateCommand(specService design.SpecService) *cobra.Command {
 	var filePath string
 
 	validateCommand := &cobra.Command{
@@ -97,7 +97,7 @@ func newSpecValidateCommand(specService services.SpecService) *cobra.Command {
 }
 
 // newSpecSchemaCommand builds `forge spec schema`. It needs no project.
-func newSpecSchemaCommand(specService services.SpecService) *cobra.Command {
+func newSpecSchemaCommand(specService design.SpecService) *cobra.Command {
 	return &cobra.Command{
 		Use:   "schema",
 		Short: "Print the JSON Schema of spec.yaml",

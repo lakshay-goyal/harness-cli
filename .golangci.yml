@@ -187,6 +187,199 @@ linters:
               desc: "this layer is pure: no I/O"
             - pkg: harness_cli/internal/services
               desc: "lower layers never call services"
+        # Service phases form one chain (AGENTS.md §3): a phase may import only the phases before it.
+        services-shared-imports-only-earlier-phases:
+          files: ["**/internal/services/shared/**"]
+          deny:
+            - pkg: harness_cli/internal/services/intake
+              desc: "a phase imports only earlier phases (AGENTS.md §3): intake comes after shared"
+            - pkg: harness_cli/internal/services/research
+              desc: "a phase imports only earlier phases (AGENTS.md §3): research comes after shared"
+            - pkg: harness_cli/internal/services/design
+              desc: "a phase imports only earlier phases (AGENTS.md §3): design comes after shared"
+            - pkg: harness_cli/internal/services/build
+              desc: "a phase imports only earlier phases (AGENTS.md §3): build comes after shared"
+            - pkg: harness_cli/internal/services/simulate
+              desc: "a phase imports only earlier phases (AGENTS.md §3): simulate comes after shared"
+            - pkg: harness_cli/internal/services/verify
+              desc: "a phase imports only earlier phases (AGENTS.md §3): verify comes after shared"
+            - pkg: harness_cli/internal/services/deploy
+              desc: "a phase imports only earlier phases (AGENTS.md §3): deploy comes after shared"
+            - pkg: harness_cli/internal/services/monitor
+              desc: "a phase imports only earlier phases (AGENTS.md §3): monitor comes after shared"
+            - pkg: harness_cli/internal/services/pipeline
+              desc: "a phase imports only earlier phases (AGENTS.md §3): pipeline comes after shared"
+            - pkg: harness_cli/internal/services/bench
+              desc: "a phase imports only earlier phases (AGENTS.md §3): bench comes after shared"
+            - pkg: harness_cli/internal/services/adopt
+              desc: "a phase imports only earlier phases (AGENTS.md §3): adopt comes after shared"
+            - pkg: harness_cli/internal/services/execution
+              desc: "a phase imports only earlier phases (AGENTS.md §3): execution comes after shared"
+        services-intake-imports-only-earlier-phases:
+          files: ["**/internal/services/intake/**"]
+          deny:
+            - pkg: harness_cli/internal/services/research
+              desc: "a phase imports only earlier phases (AGENTS.md §3): research comes after intake"
+            - pkg: harness_cli/internal/services/design
+              desc: "a phase imports only earlier phases (AGENTS.md §3): design comes after intake"
+            - pkg: harness_cli/internal/services/build
+              desc: "a phase imports only earlier phases (AGENTS.md §3): build comes after intake"
+            - pkg: harness_cli/internal/services/simulate
+              desc: "a phase imports only earlier phases (AGENTS.md §3): simulate comes after intake"
+            - pkg: harness_cli/internal/services/verify
+              desc: "a phase imports only earlier phases (AGENTS.md §3): verify comes after intake"
+            - pkg: harness_cli/internal/services/deploy
+              desc: "a phase imports only earlier phases (AGENTS.md §3): deploy comes after intake"
+            - pkg: harness_cli/internal/services/monitor
+              desc: "a phase imports only earlier phases (AGENTS.md §3): monitor comes after intake"
+            - pkg: harness_cli/internal/services/pipeline
+              desc: "a phase imports only earlier phases (AGENTS.md §3): pipeline comes after intake"
+            - pkg: harness_cli/internal/services/bench
+              desc: "a phase imports only earlier phases (AGENTS.md §3): bench comes after intake"
+            - pkg: harness_cli/internal/services/adopt
+              desc: "a phase imports only earlier phases (AGENTS.md §3): adopt comes after intake"
+            - pkg: harness_cli/internal/services/execution
+              desc: "a phase imports only earlier phases (AGENTS.md §3): execution comes after intake"
+        services-research-imports-only-earlier-phases:
+          files: ["**/internal/services/research/**"]
+          deny:
+            - pkg: harness_cli/internal/services/design
+              desc: "a phase imports only earlier phases (AGENTS.md §3): design comes after research"
+            - pkg: harness_cli/internal/services/build
+              desc: "a phase imports only earlier phases (AGENTS.md §3): build comes after research"
+            - pkg: harness_cli/internal/services/simulate
+              desc: "a phase imports only earlier phases (AGENTS.md §3): simulate comes after research"
+            - pkg: harness_cli/internal/services/verify
+              desc: "a phase imports only earlier phases (AGENTS.md §3): verify comes after research"
+            - pkg: harness_cli/internal/services/deploy
+              desc: "a phase imports only earlier phases (AGENTS.md §3): deploy comes after research"
+            - pkg: harness_cli/internal/services/monitor
+              desc: "a phase imports only earlier phases (AGENTS.md §3): monitor comes after research"
+            - pkg: harness_cli/internal/services/pipeline
+              desc: "a phase imports only earlier phases (AGENTS.md §3): pipeline comes after research"
+            - pkg: harness_cli/internal/services/bench
+              desc: "a phase imports only earlier phases (AGENTS.md §3): bench comes after research"
+            - pkg: harness_cli/internal/services/adopt
+              desc: "a phase imports only earlier phases (AGENTS.md §3): adopt comes after research"
+            - pkg: harness_cli/internal/services/execution
+              desc: "a phase imports only earlier phases (AGENTS.md §3): execution comes after research"
+        services-design-imports-only-earlier-phases:
+          files: ["**/internal/services/design/**"]
+          deny:
+            - pkg: harness_cli/internal/services/build
+              desc: "a phase imports only earlier phases (AGENTS.md §3): build comes after design"
+            - pkg: harness_cli/internal/services/simulate
+              desc: "a phase imports only earlier phases (AGENTS.md §3): simulate comes after design"
+            - pkg: harness_cli/internal/services/verify
+              desc: "a phase imports only earlier phases (AGENTS.md §3): verify comes after design"
+            - pkg: harness_cli/internal/services/deploy
+              desc: "a phase imports only earlier phases (AGENTS.md §3): deploy comes after design"
+            - pkg: harness_cli/internal/services/monitor
+              desc: "a phase imports only earlier phases (AGENTS.md §3): monitor comes after design"
+            - pkg: harness_cli/internal/services/pipeline
+              desc: "a phase imports only earlier phases (AGENTS.md §3): pipeline comes after design"
+            - pkg: harness_cli/internal/services/bench
+              desc: "a phase imports only earlier phases (AGENTS.md §3): bench comes after design"
+            - pkg: harness_cli/internal/services/adopt
+              desc: "a phase imports only earlier phases (AGENTS.md §3): adopt comes after design"
+            - pkg: harness_cli/internal/services/execution
+              desc: "a phase imports only earlier phases (AGENTS.md §3): execution comes after design"
+        services-build-imports-only-earlier-phases:
+          files: ["**/internal/services/build/**"]
+          deny:
+            - pkg: harness_cli/internal/services/simulate
+              desc: "a phase imports only earlier phases (AGENTS.md §3): simulate comes after build"
+            - pkg: harness_cli/internal/services/verify
+              desc: "a phase imports only earlier phases (AGENTS.md §3): verify comes after build"
+            - pkg: harness_cli/internal/services/deploy
+              desc: "a phase imports only earlier phases (AGENTS.md §3): deploy comes after build"
+            - pkg: harness_cli/internal/services/monitor
+              desc: "a phase imports only earlier phases (AGENTS.md §3): monitor comes after build"
+            - pkg: harness_cli/internal/services/pipeline
+              desc: "a phase imports only earlier phases (AGENTS.md §3): pipeline comes after build"
+            - pkg: harness_cli/internal/services/bench
+              desc: "a phase imports only earlier phases (AGENTS.md §3): bench comes after build"
+            - pkg: harness_cli/internal/services/adopt
+              desc: "a phase imports only earlier phases (AGENTS.md §3): adopt comes after build"
+            - pkg: harness_cli/internal/services/execution
+              desc: "a phase imports only earlier phases (AGENTS.md §3): execution comes after build"
+        services-simulate-imports-only-earlier-phases:
+          files: ["**/internal/services/simulate/**"]
+          deny:
+            - pkg: harness_cli/internal/services/verify
+              desc: "a phase imports only earlier phases (AGENTS.md §3): verify comes after simulate"
+            - pkg: harness_cli/internal/services/deploy
+              desc: "a phase imports only earlier phases (AGENTS.md §3): deploy comes after simulate"
+            - pkg: harness_cli/internal/services/monitor
+              desc: "a phase imports only earlier phases (AGENTS.md §3): monitor comes after simulate"
+            - pkg: harness_cli/internal/services/pipeline
+              desc: "a phase imports only earlier phases (AGENTS.md §3): pipeline comes after simulate"
+            - pkg: harness_cli/internal/services/bench
+              desc: "a phase imports only earlier phases (AGENTS.md §3): bench comes after simulate"
+            - pkg: harness_cli/internal/services/adopt
+              desc: "a phase imports only earlier phases (AGENTS.md §3): adopt comes after simulate"
+            - pkg: harness_cli/internal/services/execution
+              desc: "a phase imports only earlier phases (AGENTS.md §3): execution comes after simulate"
+        services-verify-imports-only-earlier-phases:
+          files: ["**/internal/services/verify/**"]
+          deny:
+            - pkg: harness_cli/internal/services/deploy
+              desc: "a phase imports only earlier phases (AGENTS.md §3): deploy comes after verify"
+            - pkg: harness_cli/internal/services/monitor
+              desc: "a phase imports only earlier phases (AGENTS.md §3): monitor comes after verify"
+            - pkg: harness_cli/internal/services/pipeline
+              desc: "a phase imports only earlier phases (AGENTS.md §3): pipeline comes after verify"
+            - pkg: harness_cli/internal/services/bench
+              desc: "a phase imports only earlier phases (AGENTS.md §3): bench comes after verify"
+            - pkg: harness_cli/internal/services/adopt
+              desc: "a phase imports only earlier phases (AGENTS.md §3): adopt comes after verify"
+            - pkg: harness_cli/internal/services/execution
+              desc: "a phase imports only earlier phases (AGENTS.md §3): execution comes after verify"
+        services-deploy-imports-only-earlier-phases:
+          files: ["**/internal/services/deploy/**"]
+          deny:
+            - pkg: harness_cli/internal/services/monitor
+              desc: "a phase imports only earlier phases (AGENTS.md §3): monitor comes after deploy"
+            - pkg: harness_cli/internal/services/pipeline
+              desc: "a phase imports only earlier phases (AGENTS.md §3): pipeline comes after deploy"
+            - pkg: harness_cli/internal/services/bench
+              desc: "a phase imports only earlier phases (AGENTS.md §3): bench comes after deploy"
+            - pkg: harness_cli/internal/services/adopt
+              desc: "a phase imports only earlier phases (AGENTS.md §3): adopt comes after deploy"
+            - pkg: harness_cli/internal/services/execution
+              desc: "a phase imports only earlier phases (AGENTS.md §3): execution comes after deploy"
+        services-monitor-imports-only-earlier-phases:
+          files: ["**/internal/services/monitor/**"]
+          deny:
+            - pkg: harness_cli/internal/services/pipeline
+              desc: "a phase imports only earlier phases (AGENTS.md §3): pipeline comes after monitor"
+            - pkg: harness_cli/internal/services/bench
+              desc: "a phase imports only earlier phases (AGENTS.md §3): bench comes after monitor"
+            - pkg: harness_cli/internal/services/adopt
+              desc: "a phase imports only earlier phases (AGENTS.md §3): adopt comes after monitor"
+            - pkg: harness_cli/internal/services/execution
+              desc: "a phase imports only earlier phases (AGENTS.md §3): execution comes after monitor"
+        services-pipeline-imports-only-earlier-phases:
+          files: ["**/internal/services/pipeline/**"]
+          deny:
+            - pkg: harness_cli/internal/services/bench
+              desc: "a phase imports only earlier phases (AGENTS.md §3): bench comes after pipeline"
+            - pkg: harness_cli/internal/services/adopt
+              desc: "a phase imports only earlier phases (AGENTS.md §3): adopt comes after pipeline"
+            - pkg: harness_cli/internal/services/execution
+              desc: "a phase imports only earlier phases (AGENTS.md §3): execution comes after pipeline"
+        services-bench-imports-only-earlier-phases:
+          files: ["**/internal/services/bench/**"]
+          deny:
+            - pkg: harness_cli/internal/services/adopt
+              desc: "a phase imports only earlier phases (AGENTS.md §3): adopt comes after bench"
+            - pkg: harness_cli/internal/services/execution
+              desc: "a phase imports only earlier phases (AGENTS.md §3): execution comes after bench"
+        services-adopt-imports-only-earlier-phases:
+          files: ["**/internal/services/adopt/**"]
+          deny:
+            - pkg: harness_cli/internal/services/execution
+              desc: "a phase imports only earlier phases (AGENTS.md §3): execution comes after adopt"
         commands-call-services:
           files: ["**/internal/cli/**", "!$test"]
           deny:

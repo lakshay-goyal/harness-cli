@@ -10,7 +10,8 @@ import (
 	"harness_cli/internal/dtos"
 	"harness_cli/internal/mappers"
 	"harness_cli/internal/models"
-	"harness_cli/internal/services"
+	"harness_cli/internal/services/deploy"
+	"harness_cli/internal/services/monitor"
 )
 
 // The words `forge runs` prints.
@@ -21,14 +22,14 @@ const (
 )
 
 // newRunsCommand builds `forge runs` without failure notifications (S51's shape).
-func newRunsCommand(runQueryService services.RunQueryService, deployService services.DeployService) *cobra.Command {
+func newRunsCommand(runQueryService deploy.RunQueryService, deployService deploy.DeployService) *cobra.Command {
 	return newRunsCommandWithNotifications(runQueryService, deployService, nil)
 }
 
 // newRunsCommandWithNotifications builds `forge runs [--limit n] [--json]` and its sub-command
 // `forge runs start [--scheduled]`. A nil notification service means no notifications are shown.
-func newRunsCommandWithNotifications(runQueryService services.RunQueryService, deployService services.DeployService,
-	notificationQueryService services.FailureNotificationQueryService) *cobra.Command {
+func newRunsCommandWithNotifications(runQueryService deploy.RunQueryService, deployService deploy.DeployService,
+	notificationQueryService monitor.FailureNotificationQueryService) *cobra.Command {
 	var limit int
 	var printAsJSON bool
 
@@ -57,7 +58,7 @@ func newRunsCommandWithNotifications(runQueryService services.RunQueryService, d
 		},
 	}
 
-	runsCommand.Flags().IntVar(&limit, "limit", services.DefaultRunListLimit, "how many runs to show, 1 to 1000")
+	runsCommand.Flags().IntVar(&limit, "limit", deploy.DefaultRunListLimit, "how many runs to show, 1 to 1000")
 	runsCommand.Flags().BoolVar(&printAsJSON, "json", false, "print the runs as JSON")
 	runsCommand.SetFlagErrorFunc(commandFlagError)
 	runsCommand.AddCommand(newRunsStartCommand(deployService))
@@ -65,7 +66,7 @@ func newRunsCommandWithNotifications(runQueryService services.RunQueryService, d
 }
 
 // newRunsStartCommand builds `forge runs start [--scheduled]`, the command the scheduler entry runs.
-func newRunsStartCommand(deployService services.DeployService) *cobra.Command {
+func newRunsStartCommand(deployService deploy.DeployService) *cobra.Command {
 	var scheduled bool
 
 	startCommand := &cobra.Command{

@@ -1,0 +1,293 @@
+package build
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"path"
+	"strings"
+	"unicode/utf8"
+
+	"harness_cli/internal/apperrors"
+	"harness_cli/internal/models"
+	"harness_cli/internal/storage"
+)
+
+// Limits and fixed text of a builder answer (S46 §4.3).
+const (
+	maxNodeBodyBytes            = 65536
+	maxNodePromptBytes          = 32768
+	maxNodeNotesBytes           = 2000
+	builderMarkerPrefix         = "// forge:builder "
+	nodeBodyDecodeProblemPrefix = "the answer is not the node_body JSON object: "
+	nodeBodyFolderPrefix        = "src/nodes/"
+	nodeBodyFileSuffix          = "/body.ts"
+	nodePromptFolderPrefix      = "prompts/"
+	nodePromptFileSuffix        = ".md"
+	writeAllowlistFolderSuffix  = "/**"
+)
+
+// NodeKindHasBody says whether the builder writes src/nodes/<id>/body.ts for a node kind.
+// These are the five kinds S34 writes a body stub for: llm, agent, transform, check and branch.
+func NodeKindHasBody(kind string) bool {
+	return nodeKindHasBody(kind)
+}
+
+// NodeKindHasPrompt says whether the builder writes prompts/<id>.md for a node kind (llm only).
+func NodeKindHasPrompt(kind string) bool {
+	return kind == models.NodeKindLLM
+}
+
+// NodeKindHasL1Tests says whether S39 writes tests/nodes/<id>.test.ts for a node kind (S39 R02).
+func NodeKindHasL1Tests(kind string) bool {
+	for _, kindWithTests := range NodeKindsWithTestFiles() {
+		if kind == kindWithTests {
+			return true
+		}
+	}
+	return false
+}
+
+// NodeBodyPath is "src/nodes/<id>/body.ts". It is not cleaned, so an id that leaves the folder fails the allowlist.
+func NodeBodyPath(nodeID string) string {
+	return nodeBodyFolderPrefix + nodeID + nodeBodyFileSuffix
+}
+
+// NodePromptPath is "prompts/<id>.md".
+func NodePromptPath(nodeID string) string {
+	return nodePromptFolderPrefix + nodeID + nodePromptFileSuffix
+}
+
+// BuilderMarkerLine is the first line of every body the builder wrote, for example
+// "// forge:builder node=draft spec=<64 hex>".
+func BuilderMarkerLine(nodeID string, specHash string) string {
+	return builderMarkerPrefix + "node=" + nodeID + " spec=" + specHash
+}
+
+// ParseNodeBodyOutput decodes and checks a builder answer (R11). The error text is the rule that broke.
+func ParseNodeBodyOutput(raw json.RawMessage, node models.SpecNode) (models.NodeBodyOutput, error) {
+	output, err := decodeNodeBodyAnswer(raw)
+	if err != nil {
+		return models.NodeBodyOutput{}, errors.New(nodeBodyDecodeProblemPrefix + err.Error())
+	}
+	if problem := nodeBodyAnswerProblem(output, node); problem != "" {
+		return models.NodeBodyOutput{}, errors.New(problem)
+	}
+	return output, nil
+}
+
+// nodeBodyAnswerFields is the answer as decoded. Pointers tell a missing field (or null) from an empty string.
+type nodeBodyAnswerFields struct {
+	NodeID   *string `json:"node_id"`
+	BodyTS   *string `json:"body_ts"`
+	PromptMD *string `json:"prompt_md"`
+	Notes    *string `json:"notes"`
+}
+
+// decodeNodeBodyAnswer reads exactly one JSON object with exactly the four string fields.
+func decodeNodeBodyAnswer(raw json.RawMessage) (models.NodeBodyOutput, error) {
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.DisallowUnknownFields()
+	var fields nodeBodyAnswerFields
+	if err := decoder.Decode(&fields); err != nil {
+		return models.NodeBodyOutput{}, err
+	}
+	if _, err := decoder.Token(); err != io.EOF {
+		return models.NodeBodyOutput{}, errors.New("there is more data after the object")
+	}
+	if missingField := missingNodeBodyField(fields); missingField != "" {
+		return models.NodeBodyOutput{}, errors.New("missing field " + missingField)
+	}
+	return models.NodeBodyOutput{NodeID: *fields.NodeID, BodyTS: *fields.BodyTS, PromptMD: *fields.PromptMD, Notes: *fields.Notes}, nil
+}
+
+// missingNodeBodyField returns the first field that is missing or null, or "".
+func missingNodeBodyField(fields nodeBodyAnswerFields) string {
+	if fields.NodeID == nil {
+		return "node_id"
+	}
+	if fields.BodyTS == nil {
+		return "body_ts"
+	}
+	if fields.PromptMD == nil {
+		return "prompt_md"
+	}
+	if fields.Notes == nil {
+		return "notes"
+	}
+	return ""
+}
+
+// nodeBodyAnswerProblem checks the §4.3 rules in table order and returns the first broken one, or "".
+func nodeBodyAnswerProblem(output models.NodeBodyOutput, node models.SpecNode) string {
+	if output.NodeID != node.ID {
+		return fmt.Sprintf("node_id must be %q, got %q", node.ID, output.NodeID)
+	}
+	if strings.TrimSpace(output.BodyTS) == "" {
+		return "body_ts is empty"
+	}
+	if len(output.BodyTS) > maxNodeBodyBytes {
+		return fmt.Sprintf("body_ts is %d bytes; the limit is %d", len(output.BodyTS), maxNodeBodyBytes)
+	}
+	if fieldName := firstNodeBodyFieldThatIsNotText(output); fieldName != "" {
+		return fieldName + " is not valid text"
+	}
+	return nodePromptAndNotesProblem(output, node.Kind)
+}
+
+// firstNodeBodyFieldThatIsNotText returns the first field holding invalid UTF-8 or a NUL byte, or "".
+func firstNodeBodyFieldThatIsNotText(output models.NodeBodyOutput) string {
+	fieldNames := []string{"body_ts", "prompt_md", "notes"}
+	fieldValues := []string{output.BodyTS, output.PromptMD, output.Notes}
+	for index, value := range fieldValues {
+		if !utf8.ValidString(value) || strings.ContainsRune(value, 0) {
+			return fieldNames[index]
+		}
+	}
+	return ""
+}
+
+// nodePromptAndNotesProblem checks the prompt rules for the node kind and the notes limit.
+func nodePromptAndNotesProblem(output models.NodeBodyOutput, kind string) string {
+	needsPrompt := NodeKindHasPrompt(kind)
+	if needsPrompt && strings.TrimSpace(output.PromptMD) == "" {
+		return "prompt_md is empty; llm nodes need a prompt"
+	}
+	if len(output.PromptMD) > maxNodePromptBytes {
+		return fmt.Sprintf("prompt_md is %d bytes; the limit is %d", len(output.PromptMD), maxNodePromptBytes)
+	}
+	if !needsPrompt && output.PromptMD != "" {
+		return fmt.Sprintf("prompt_md must be empty for a %s node", kind)
+	}
+	if len(output.Notes) > maxNodeNotesBytes {
+		return fmt.Sprintf("notes is %d bytes; the limit is %d", len(output.Notes), maxNodeNotesBytes)
+	}
+	return ""
+}
+
+// MatchesWriteAllowlist reports whether a project-relative path matches one pattern.
+// "<dir>/**" matches every path under dir; other patterns use path.Match. A path with an empty, "." or ".." part,
+// an absolute path, a backslash or a bad pattern never matches.
+func MatchesWriteAllowlist(relativePath string, patterns []string) bool {
+	if !isPlainRelativePath(relativePath) {
+		return false
+	}
+	for _, pattern := range patterns {
+		if matchesOneWritePattern(relativePath, pattern) {
+			return true
+		}
+	}
+	return false
+}
+
+// isPlainRelativePath says whether a path is relative, uses "/" and never steps out of or around a folder.
+func isPlainRelativePath(relativePath string) bool {
+	if relativePath == "" || strings.HasPrefix(relativePath, "/") || strings.Contains(relativePath, `\`) {
+		return false
+	}
+	for _, part := range strings.Split(relativePath, "/") {
+		if part == "" || part == "." || part == ".." {
+			return false
+		}
+	}
+	return true
+}
+
+// matchesOneWritePattern matches one allowlist pattern: a "<dir>/**" prefix rule, or path.Match.
+func matchesOneWritePattern(relativePath string, pattern string) bool {
+	if strings.HasSuffix(pattern, writeAllowlistFolderSuffix) {
+		folderPrefix := strings.TrimSuffix(pattern, "**")
+		return strings.HasPrefix(relativePath, folderPrefix) && len(relativePath) > len(folderPrefix)
+	}
+	matched, err := path.Match(pattern, relativePath)
+	if err != nil {
+		return false
+	}
+	return matched
+}
+
+// NodeBodyWriter writes builder output into the project FileStore, and nothing else.
+type NodeBodyWriter struct {
+	projectFileStore storage.FileStore
+	writeAllowlist   []string
+}
+
+// NewNodeBodyWriter builds a writer that may write only the paths the allowlist matches.
+func NewNodeBodyWriter(projectFileStore storage.FileStore, writeAllowlist []string) *NodeBodyWriter {
+	return &NodeBodyWriter{projectFileStore: projectFileStore, writeAllowlist: writeAllowlist}
+}
+
+// PathsFor returns the paths the builder may write for a node (prompt first), checked against the allowlist.
+func (writer *NodeBodyWriter) PathsFor(node models.SpecNode) ([]string, error) {
+	nodePaths := []string{}
+	if NodeKindHasPrompt(node.Kind) {
+		nodePaths = append(nodePaths, NodePromptPath(node.ID))
+	}
+	nodePaths = append(nodePaths, NodeBodyPath(node.ID))
+	for _, nodePath := range nodePaths {
+		if !MatchesWriteAllowlist(nodePath, writer.writeAllowlist) {
+			return nil, apperrors.NewErrBuildWriteNotAllowed(nodePath)
+		}
+	}
+	return nodePaths, nil
+}
+
+// WriteNodeBody writes the prompt (llm only) and then the marked body. Returns the paths written.
+// Every path is checked before the first write, so a refused node gets no file at all.
+func (writer *NodeBodyWriter) WriteNodeBody(node models.SpecNode, output models.NodeBodyOutput, specHash string) ([]string, error) {
+	if _, err := writer.PathsFor(node); err != nil {
+		return nil, err
+	}
+	writtenPaths := []string{}
+	if NodeKindHasPrompt(node.Kind) {
+		if err := writer.writeNodeFile(NodePromptPath(node.ID), output.PromptMD); err != nil {
+			return writtenPaths, err
+		}
+		writtenPaths = append(writtenPaths, NodePromptPath(node.ID))
+	}
+	markedBody := BuilderMarkerLine(node.ID, specHash) + "\n" + output.BodyTS
+	if err := writer.writeNodeFile(NodeBodyPath(node.ID), markedBody); err != nil {
+		return writtenPaths, err
+	}
+	writtenPaths = append(writtenPaths, NodeBodyPath(node.ID))
+	return writtenPaths, nil
+}
+
+// writeNodeFile writes one file atomically through the store, as ErrSavingNodeBody on failure.
+func (writer *NodeBodyWriter) writeNodeFile(relativePath string, content string) error {
+	if err := writer.projectFileStore.WriteFile(relativePath, []byte(content)); err != nil {
+		return apperrors.NewErrSavingNodeBody(relativePath, err)
+	}
+	return nil
+}
+
+// CurrentBody returns the body text and whether it carries the marker for this spec hash.
+// Only a first line that is exactly the marker counts. A missing body is "", false, nil.
+func (writer *NodeBodyWriter) CurrentBody(nodeID string, specHash string) (string, bool, error) {
+	bodyText, err := writer.readNodeFile(NodeBodyPath(nodeID))
+	if err != nil {
+		return "", false, err
+	}
+	firstLine, _, _ := strings.Cut(bodyText, "\n")
+	return bodyText, firstLine == BuilderMarkerLine(nodeID, specHash), nil
+}
+
+// CurrentPrompt returns prompts/<id>.md, or "" when missing.
+func (writer *NodeBodyWriter) CurrentPrompt(nodeID string) (string, error) {
+	return writer.readNodeFile(NodePromptPath(nodeID))
+}
+
+// readNodeFile reads one file; a missing file is "", and any other failure is ErrLoadingNodeBody.
+func (writer *NodeBodyWriter) readNodeFile(relativePath string) (string, error) {
+	content, err := writer.projectFileStore.ReadFile(relativePath)
+	if errors.Is(err, fs.ErrNotExist) {
+		return "", nil
+	}
+	if err != nil {
+		return "", apperrors.NewErrLoadingNodeBody(relativePath, err)
+	}
+	return string(content), nil
+}

@@ -5,11 +5,11 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"harness_cli/internal/services"
+	"harness_cli/internal/services/monitor"
 )
 
 // newReportCommand builds `forge report`. The wiring spec registers it.
-func newReportCommand(reportRenderService services.ReportRenderService) *cobra.Command {
+func newReportCommand(reportRenderService monitor.ReportRenderService) *cobra.Command {
 	var reportFile string
 	var outputFile string
 
@@ -19,7 +19,7 @@ func newReportCommand(reportRenderService services.ReportRenderService) *cobra.C
 		Args:  cobra.NoArgs,
 		RunE: func(command *cobra.Command, arguments []string) error {
 			// 1. Read the flags. A flag given empty still counts as given, so the service can reject it.
-			options := services.ReportRenderOptions{
+			options := monitor.ReportRenderOptions{
 				ReportFile:      reportFile,
 				ReportFileGiven: command.Flags().Changed("file"),
 				OutputFile:      outputFile,

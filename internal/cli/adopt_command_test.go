@@ -9,7 +9,7 @@ import (
 
 	"harness_cli/internal/apperrors"
 	"harness_cli/internal/models"
-	"harness_cli/internal/services"
+	"harness_cli/internal/services/adopt"
 )
 
 // adoptCommandExpectedText is the exact §4.6 text for adoptCommandTestOutcome.
@@ -25,11 +25,11 @@ next: review the assumed values in intent.yaml, then continue with forge build a
 type adoptCommandFakeService struct {
 	outcome  models.AdoptOutcome
 	err      error
-	requests []services.AdoptRequest
+	requests []adopt.AdoptRequest
 }
 
 // Adopt records the request and returns the script.
-func (service *adoptCommandFakeService) Adopt(ctx context.Context, request services.AdoptRequest) (models.AdoptOutcome, error) {
+func (service *adoptCommandFakeService) Adopt(ctx context.Context, request adopt.AdoptRequest) (models.AdoptOutcome, error) {
 	service.requests = append(service.requests, request)
 	return service.outcome, service.err
 }
@@ -38,7 +38,7 @@ func (service *adoptCommandFakeService) Adopt(ctx context.Context, request servi
 func adoptCommandTestOutcome() models.AdoptOutcome {
 	return models.AdoptOutcome{
 		SourcePath: "flows/lead_reply.n8n.json",
-		Kind:       services.AdoptKindN8n,
+		Kind:       adopt.AdoptKindN8n,
 		SourceName: "Lead reply",
 		SpecID:     "lead-reply",
 		NodeCount:  4,
@@ -94,7 +94,7 @@ func TestAdoptCommandPassesFlagsToTheService(t *testing.T) {
 	if result.ExitCode != apperrors.ExitCodeSuccess {
 		t.Fatalf("expected success, got exit %d and stderr %q", result.ExitCode, result.Stderr)
 	}
-	want := services.AdoptRequest{SourcePath: "scripts/a.sh", Kind: "script", Name: "my-bot"}
+	want := adopt.AdoptRequest{SourcePath: "scripts/a.sh", Kind: "script", Name: "my-bot"}
 	if len(fakeService.requests) != 1 || fakeService.requests[0] != want {
 		t.Errorf("expected request %+v, got %+v", want, fakeService.requests)
 	}
@@ -106,7 +106,7 @@ func TestAdoptCommandDefaultsToAutoKind(t *testing.T) {
 
 	runCommandForTest(t, newAdoptCommand(fakeService), "", "flow.json")
 
-	if len(fakeService.requests) != 1 || (fakeService.requests[0].Kind != "" && fakeService.requests[0].Kind != services.AdoptKindAuto) {
+	if len(fakeService.requests) != 1 || (fakeService.requests[0].Kind != "" && fakeService.requests[0].Kind != adopt.AdoptKindAuto) {
 		t.Errorf("expected kind auto or blank, got %+v", fakeService.requests)
 	}
 }
@@ -219,7 +219,7 @@ func TestAdoptCommandPrintsNothingWhenThereIsNoOutcome(t *testing.T) {
 // T54 (R22, E42, new row): empty lists print as [] and never as null in the JSON output.
 func TestAdoptCommandJSONPrintsEmptyListsAsArrays(t *testing.T) {
 	fakeService := &adoptCommandFakeService{outcome: models.AdoptOutcome{
-		SourcePath: "flow.json", Kind: services.AdoptKindN8n, SourceName: "Flow", SpecID: "flow", NodeCount: 1,
+		SourcePath: "flow.json", Kind: adopt.AdoptKindN8n, SourceName: "Flow", SpecID: "flow", NodeCount: 1,
 	}}
 
 	result := runCommandForTest(t, newAdoptCommand(fakeService), "", "flow.json", "--json")

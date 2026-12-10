@@ -9,7 +9,8 @@ import (
 
 	"harness_cli/internal/adapters"
 	"harness_cli/internal/models"
-	"harness_cli/internal/services"
+	"harness_cli/internal/services/pipeline"
+	"harness_cli/internal/services/shared"
 )
 
 // The flags of `forge new`; `forge resume` and `forge research` share pipelineAnswersFlag.
@@ -19,7 +20,7 @@ const (
 )
 
 // newNewCommand builds `forge new "<goal>" [--answers <file>] [--use-defaults]`. The wiring spec registers it.
-func newNewCommand(pipelineService services.PipelineService) *cobra.Command {
+func newNewCommand(pipelineService pipeline.PipelineService) *cobra.Command {
 	var answersPath string
 	var useDefaults bool
 
@@ -49,7 +50,7 @@ func newNewCommand(pipelineService services.PipelineService) *cobra.Command {
 
 // choosePipelinePrompter returns the answer-file prompter for --answers (its errors unchanged, also for a blank
 // path), else the terminal prompter.
-func choosePipelinePrompter(command *cobra.Command, answersPath string) (services.Prompter, error) {
+func choosePipelinePrompter(command *cobra.Command, answersPath string) (shared.Prompter, error) {
 	if !command.Flags().Changed(pipelineAnswersFlag) {
 		return NewTerminalPrompter(command.InOrStdin(), command.OutOrStdout()), nil
 	}

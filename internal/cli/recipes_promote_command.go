@@ -13,14 +13,15 @@ import (
 	"harness_cli/internal/dtos"
 	"harness_cli/internal/mappers"
 	"harness_cli/internal/models"
-	"harness_cli/internal/services"
+	"harness_cli/internal/services/bench"
+	"harness_cli/internal/services/shared"
 )
 
 // recipesPromoteAnswersFlag is the flag that names a headless answer file.
 const recipesPromoteAnswersFlag = "answers"
 
 // newRecipesPromoteCommand builds `forge recipes promote [--from dir]... [--min-runs n] [--answers file] [--json]`.
-func newRecipesPromoteCommand(recipePromotionService services.RecipePromotionService) *cobra.Command {
+func newRecipesPromoteCommand(recipePromotionService bench.RecipePromotionService) *cobra.Command {
 	var fromDirectories []string
 	var minimumRuns int
 	var answersPath string
@@ -36,7 +37,7 @@ func newRecipesPromoteCommand(recipePromotionService services.RecipePromotionSer
 			if err != nil {
 				return err
 			}
-			request := services.PromoteRecipesRequest{ExtraProjectDirectories: absoluteDirectories, MinimumRuns: minimumRuns}
+			request := bench.PromoteRecipesRequest{ExtraProjectDirectories: absoluteDirectories, MinimumRuns: minimumRuns}
 
 			// 2. Choose who answers the questions: an answer file or the terminal.
 			prompter, err := choosePromotionPrompter(command, answersPath, printAsJSON)
@@ -61,7 +62,7 @@ func newRecipesPromoteCommand(recipePromotionService services.RecipePromotionSer
 	}
 
 	promoteCommand.Flags().StringArrayVar(&fromDirectories, "from", nil, "another Forge project folder to read claims from (repeatable)")
-	promoteCommand.Flags().IntVar(&minimumRuns, "min-runs", services.DefaultMinimumRuns, "how many projects must verify a claim before it is proposed")
+	promoteCommand.Flags().IntVar(&minimumRuns, "min-runs", bench.DefaultMinimumRuns, "how many projects must verify a claim before it is proposed")
 	promoteCommand.Flags().StringVar(&answersPath, recipesPromoteAnswersFlag, "", "answer the review questions from a JSON or YAML answer file instead of the terminal")
 	promoteCommand.Flags().BoolVar(&printAsJSON, "json", false, "print the result as JSON")
 	return promoteCommand
@@ -86,7 +87,7 @@ func makePromotionDirectoriesAbsolute(directories []string) ([]string, error) {
 
 // choosePromotionPrompter returns the answer-file prompter for --answers, else the terminal prompter.
 // With --json the terminal prompter writes to stderr, so stdout holds only the JSON.
-func choosePromotionPrompter(command *cobra.Command, answersPath string, printAsJSON bool) (services.Prompter, error) {
+func choosePromotionPrompter(command *cobra.Command, answersPath string, printAsJSON bool) (shared.Prompter, error) {
 	if command.Flags().Changed(recipesPromoteAnswersFlag) {
 		answerFilePrompter, err := adapters.NewAnswerFilePrompter(answersPath)
 		if err != nil {

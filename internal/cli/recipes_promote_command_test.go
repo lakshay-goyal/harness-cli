@@ -11,7 +11,8 @@ import (
 	"harness_cli/internal/adapters"
 	"harness_cli/internal/apperrors"
 	"harness_cli/internal/models"
-	"harness_cli/internal/services"
+	"harness_cli/internal/services/bench"
+	"harness_cli/internal/services/shared"
 )
 
 // recipePromotionCommandFakeService records the request and prompter of PromoteRecipes and returns a scripted result.
@@ -20,23 +21,23 @@ type recipePromotionCommandFakeService struct {
 	result      models.RecipePromotionResult
 	promoteErr  error
 	askQuestion *models.Question
-	requests    []services.PromoteRecipesRequest
-	prompters   []services.Prompter
+	requests    []bench.PromoteRecipesRequest
+	prompters   []shared.Prompter
 	answers     []models.Answer
 }
 
 // DetectProposals is not called by the command.
-func (service *recipePromotionCommandFakeService) DetectProposals(ctx context.Context, request services.PromoteRecipesRequest) (models.RecipePromotionResult, error) {
+func (service *recipePromotionCommandFakeService) DetectProposals(ctx context.Context, request bench.PromoteRecipesRequest) (models.RecipePromotionResult, error) {
 	return models.RecipePromotionResult{}, nil
 }
 
 // ReviewProposals is not called by the command.
-func (service *recipePromotionCommandFakeService) ReviewProposals(ctx context.Context, prompter services.Prompter) ([]models.ProposalDecision, error) {
+func (service *recipePromotionCommandFakeService) ReviewProposals(ctx context.Context, prompter shared.Prompter) ([]models.ProposalDecision, error) {
 	return nil, nil
 }
 
 // PromoteRecipes records its input, optionally asks one question, and returns the script.
-func (service *recipePromotionCommandFakeService) PromoteRecipes(ctx context.Context, request services.PromoteRecipesRequest, prompter services.Prompter) (models.RecipePromotionResult, error) {
+func (service *recipePromotionCommandFakeService) PromoteRecipes(ctx context.Context, request bench.PromoteRecipesRequest, prompter shared.Prompter) (models.RecipePromotionResult, error) {
 	service.requests = append(service.requests, request)
 	service.prompters = append(service.prompters, prompter)
 	if service.askQuestion != nil {
@@ -158,7 +159,7 @@ func TestRecipesPromoteCommandPrintsSingularPluralAndPendingLines(t *testing.T) 
 			if result.ExitCode != apperrors.ExitCodeSuccess || result.Stdout != testCase.expected {
 				t.Errorf("expected exit 0 and %q, got exit %d and %q", testCase.expected, result.ExitCode, result.Stdout)
 			}
-			if len(service.requests) != 1 || service.requests[0].MinimumRuns != services.DefaultMinimumRuns || len(service.requests[0].ExtraProjectDirectories) != 0 {
+			if len(service.requests) != 1 || service.requests[0].MinimumRuns != bench.DefaultMinimumRuns || len(service.requests[0].ExtraProjectDirectories) != 0 {
 				t.Errorf("expected the default minimum 3 and no extra folders, got %+v", service.requests)
 			}
 		})

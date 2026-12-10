@@ -1,0 +1,67 @@
+package deploy
+
+import (
+	"testing"
+	"time"
+
+	"harness_cli/internal/apperrors"
+	"harness_cli/internal/repositories"
+	"harness_cli/internal/requests"
+	"harness_cli/internal/services/shared"
+	"harness_cli/internal/storage"
+	"harness_cli/internal/testutil"
+)
+
+// Test helpers copied from the shared phase tests, because a test can only use helpers of its own package.
+
+// newTestPhaseService builds a real phase service on top of any FileStore.
+func newTestPhaseService(fileStore storage.FileStore, currentTime func() time.Time) shared.PhaseService {
+	projectRepository := repositories.NewProjectRepository(fileStore)
+	auditRepository := repositories.NewAuditRepository(fileStore)
+	return shared.NewPhaseService(projectRepository, auditRepository, testutil.DiscardLogger(), currentTime)
+}
+
+// newInitializedStore returns a memory store that holds a project made by `forge init`.
+func newInitializedStore(t *testing.T) *storage.MemoryFileStore {
+	t.Helper()
+
+	fileStore := storage.NewMemoryFileStore()
+	_, err := newTestProjectService(fileStore).InitProject(requests.InitProjectRequest{Name: "demo", Goal: "post to X"})
+	if err != nil {
+		t.Fatalf("init failed: %v", err)
+	}
+	return fileStore
+}
+
+// testClock is a clock the test moves forward by hand.
+type testClock struct {
+	now time.Time
+}
+
+// newTestClock starts a clock at testutil.FixedTime.
+func newTestClock() *testClock {
+	return &testClock{now: testutil.FixedTime}
+}
+
+func (clock *testClock) currentTime() time.Time {
+	return clock.now
+}
+
+func (clock *testClock) advance(duration time.Duration) {
+	clock.now = clock.now.Add(duration)
+}
+
+// requireExitCode checks the exit code the CLI would use for err.
+func requireExitCode(t *testing.T, err error, expectedExitCode int) {
+	t.Helper()
+
+	if apperrors.ExitCodeFor(err) != expectedExitCode {
+		t.Errorf("expected exit code %d, got %d (error: %v)", expectedExitCode, apperrors.ExitCodeFor(err), err)
+	}
+}
+
+// newTestProjectService builds a real service on top of any FileStore.
+func newTestProjectService(fileStore storage.FileStore) shared.ProjectService {
+	projectRepository := repositories.NewProjectRepository(fileStore)
+	return shared.NewProjectService(projectRepository, testutil.DiscardLogger(), testutil.FixedClock())
+}

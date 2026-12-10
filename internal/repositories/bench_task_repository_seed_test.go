@@ -20,7 +20,8 @@ import (
 	"harness_cli/internal/cron"
 	"harness_cli/internal/models"
 	"harness_cli/internal/repositories"
-	"harness_cli/internal/services"
+	"harness_cli/internal/services/design"
+	"harness_cli/internal/services/simulate"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
 )
@@ -153,8 +154,8 @@ func benchSeedHasWriteNode(spec *models.WorkflowSpec, connector string, operatio
 }
 
 // benchSeedIsExactlyZeroInTotal says whether the parsed rules are the one rule "exactly 0 … in total".
-func benchSeedIsExactlyZeroInTotal(rules []services.LedgerRule) bool {
-	return len(rules) == 1 && rules[0].Kind == services.LedgerRuleExactlyInTotal && rules[0].Count == 0
+func benchSeedIsExactlyZeroInTotal(rules []simulate.LedgerRule) bool {
+	return len(rules) == 1 && rules[0].Kind == simulate.LedgerRuleExactlyInTotal && rules[0].Count == 0
 }
 
 // benchSeedCheckOracle checks every oracle rule of one task against the grammar and the reference spec.
@@ -168,7 +169,7 @@ func benchSeedCheckOracle(t *testing.T, task *models.BenchTask) {
 		if check.ID != expectedCheckID || check.Description == "" {
 			t.Errorf("%s: check %d should have id %s and a description, got %+v", task.ID, index+1, expectedCheckID, check)
 		}
-		rules, recognised := services.ParseLedgerRules(check.Rule)
+		rules, recognised := simulate.ParseLedgerRules(check.Rule)
 		if !recognised {
 			t.Errorf("%s: oracle rule %q does not parse with ParseLedgerRules", task.ID, check.Rule)
 			continue
@@ -273,7 +274,7 @@ func benchSeedCheckReferenceTrigger(t *testing.T, task *models.BenchTask) {
 
 // T02 (R01, R02, R03, R04, R05, R10): all twenty tasks load, match their tables, and are consistent with S05, S44 and CheckPersona.
 func TestSeedBenchTasksLoadAndAreConsistent(t *testing.T) {
-	specService := services.NewSpecService(repositories.NewSpecRepository(storage.NewMemoryFileStore()), testutil.DiscardLogger())
+	specService := design.NewSpecService(repositories.NewSpecRepository(storage.NewMemoryFileStore()), testutil.DiscardLogger())
 
 	taskIDs, listError := benchSeedRepository().ListTaskIDs()
 	tasks := benchSeedLoadAllTasks(t)
@@ -804,23 +805,23 @@ func benchSeedCountRuns(t *testing.T, task *models.BenchTask) int {
 }
 
 // benchSeedCheckRuleValue checks one parsed rule of a new task against the persona's answers and the cron runs (D07, D09).
-func benchSeedCheckRuleValue(t *testing.T, task *models.BenchTask, check models.BenchOracleCheck, rule services.LedgerRule, answers string) {
+func benchSeedCheckRuleValue(t *testing.T, task *models.BenchTask, check models.BenchOracleCheck, rule simulate.LedgerRule, answers string) {
 	t.Helper()
 	switch rule.Kind {
-	case services.LedgerRuleAtMostPerDay, services.LedgerRuleExactlyPerDay:
+	case simulate.LedgerRuleAtMostPerDay, simulate.LedgerRuleExactlyPerDay:
 		if !benchSeedAnswersMention(answers, rule.Count) {
 			t.Errorf("%s: %s says %q but no persona answer states %d", task.ID, check.ID, check.Rule, rule.Count)
 		}
-	case services.LedgerRuleByLocalTime:
+	case simulate.LedgerRuleByLocalTime:
 		clock := fmt.Sprintf("%02d:%02d", rule.Hour, rule.Minute)
 		if !strings.Contains(answers, clock) {
 			t.Errorf("%s: %s says %q but no persona answer states %s", task.ID, check.ID, check.Rule, clock)
 		}
-	case services.LedgerRuleExactlyInTotal:
+	case simulate.LedgerRuleExactlyInTotal:
 		if rule.Count != 0 && rule.Count != benchSeedCountRuns(t, task) {
 			t.Errorf("%s: %s says %q but the cron runs %d times in the window", task.ID, check.ID, check.Rule, benchSeedCountRuns(t, task))
 		}
-	case services.LedgerRuleNoneOnWeekends:
+	case simulate.LedgerRuleNoneOnWeekends:
 	default:
 		t.Errorf("%s: %s uses the rule shape %q, which S83 R05 does not allow", task.ID, check.ID, rule.Kind)
 	}
@@ -838,7 +839,7 @@ func TestSeedBenchTasksStateNoPlatformNumbers(t *testing.T) {
 		}
 		answers := benchSeedLowerAnswers(task.Persona)
 		for _, check := range task.StateOracle.Checks {
-			rules, recognised := services.ParseLedgerRules(check.Rule)
+			rules, recognised := simulate.ParseLedgerRules(check.Rule)
 			if !recognised {
 				t.Errorf("%s: %s rule %q does not parse", task.ID, check.ID, check.Rule)
 				continue
@@ -864,8 +865,8 @@ func TestSeedBenchTimeRulesHaveNoHumanNodeBeforeTheWrite(t *testing.T) {
 	timeRuleCount := 0
 	for _, task := range newTasks {
 		for _, check := range task.StateOracle.Checks {
-			rules, _ := services.ParseLedgerRules(check.Rule)
-			if len(rules) != 1 || rules[0].Kind != services.LedgerRuleByLocalTime {
+			rules, _ := simulate.ParseLedgerRules(check.Rule)
+			if len(rules) != 1 || rules[0].Kind != simulate.LedgerRuleByLocalTime {
 				continue
 			}
 			timeRuleCount++
