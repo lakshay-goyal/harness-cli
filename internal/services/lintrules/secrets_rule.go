@@ -4,7 +4,8 @@ import (
 	"fmt"
 	"sort"
 
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/models/sharedmodels"
 )
 
 // LiteralSecretsRuleID is the id of the rule that checks the spec holds no literal secret.
@@ -16,7 +17,7 @@ const literalSecretsRuleTitle = "no-literal-secrets"
 // LiteralSecretFinder finds literal secrets in text. services.SecretScanner (S13) satisfies it.
 // It is declared here because lintrules cannot import services, which imports lintrules (D07).
 type LiteralSecretFinder interface {
-	FindLiteralSecrets(text string) []models.SecretMatch
+	FindLiteralSecrets(text string) []sharedmodels.SecretMatch
 }
 
 // literalSecretsRule is L0-05: the spec lists secrets by environment name only and holds no literal
@@ -45,11 +46,11 @@ type specText struct {
 
 // Check reports every secrets entry that is not an environment name, then every text field that holds a
 // literal secret. Messages hold only the path and the scanner's rule id, never the found text (D08).
-func (rule literalSecretsRule) Check(input LintInput) []models.LintFinding {
+func (rule literalSecretsRule) Check(input LintInput) []designmodels.LintFinding {
 	// 1. Without a scanner nothing can be checked, so the rule fails closed (R08).
 	if rule.finder == nil {
 		message := "cannot check for literal secrets: no secret scanner is configured"
-		return []models.LintFinding{newLiteralSecretsError("", "spec", message)}
+		return []designmodels.LintFinding{newLiteralSecretsError("", "spec", message)}
 	}
 	spec := input.Spec
 	if spec == nil {
@@ -80,14 +81,14 @@ func (rule literalSecretsRule) secretFreeNodeID(nodeID string) string {
 }
 
 // newLiteralSecretsError builds one L0-05 error finding.
-func newLiteralSecretsError(nodeID string, path string, message string) models.LintFinding {
-	return newLintFinding(LiteralSecretsRuleID, models.LintSeverityError, nodeID, path, message)
+func newLiteralSecretsError(nodeID string, path string, message string) designmodels.LintFinding {
+	return newLintFinding(LiteralSecretsRuleID, designmodels.LintSeverityError, nodeID, path, message)
 }
 
 // checkSecretNames reports every secrets entry that is not an environment variable name.
 // The message names only the path, because the entry itself may be the secret (R11).
-func checkSecretNames(secretNames []string) []models.LintFinding {
-	var findings []models.LintFinding
+func checkSecretNames(secretNames []string) []designmodels.LintFinding {
+	var findings []designmodels.LintFinding
 	for index, secretName := range secretNames {
 		if isEnvironmentName(secretName) {
 			continue
@@ -101,7 +102,7 @@ func checkSecretNames(secretNames []string) []models.LintFinding {
 
 // collectSpecTexts returns every non-empty text field of the spec, in the §4.4 order.
 // A secrets entry that is not an environment name is left out: the name check already reported it (D09).
-func collectSpecTexts(spec *models.WorkflowSpec) []specText {
+func collectSpecTexts(spec *designmodels.WorkflowSpec) []specText {
 	var texts []specText
 	texts = appendSpecText(texts, "", "id", spec.ID)
 	texts = appendSpecText(texts, "", "intent", spec.Intent)
@@ -127,7 +128,7 @@ func collectSpecTexts(spec *models.WorkflowSpec) []specText {
 
 // collectSchemaTexts returns the description, the enum values, the properties (names sorted, walked
 // recursively) and the items of one schema, in that order.
-func collectSchemaTexts(prefix string, schema models.JSONSchemaSubset) []specText {
+func collectSchemaTexts(prefix string, schema designmodels.JSONSchemaSubset) []specText {
 	var texts []specText
 	texts = appendSpecText(texts, "", prefix+".description", schema.Description)
 	texts = appendSpecTextList(texts, "", prefix+".enum", schema.Enum)
@@ -142,7 +143,7 @@ func collectSchemaTexts(prefix string, schema models.JSONSchemaSubset) []specTex
 }
 
 // collectNodeTexts returns every text field of one node, in the §4.4 order.
-func collectNodeTexts(index int, node models.SpecNode) []specText {
+func collectNodeTexts(index int, node designmodels.SpecNode) []specText {
 	prefix := nodePath(index)
 	nodeID := node.ID
 
@@ -170,7 +171,7 @@ func collectNodeTexts(index int, node models.SpecNode) []specText {
 }
 
 // collectVerifyTexts returns every text field of a node's verify block, in the §4.4 order.
-func collectVerifyTexts(nodeID string, prefix string, verify models.NodeVerify) []specText {
+func collectVerifyTexts(nodeID string, prefix string, verify designmodels.NodeVerify) []specText {
 	var texts []specText
 	texts = appendSpecTextList(texts, nodeID, prefix+".fixtures", verify.Fixtures)
 	texts = appendSpecTextList(texts, nodeID, prefix+".assert", verify.Assert)
@@ -198,7 +199,7 @@ func appendSpecTextList(texts []specText, nodeID string, path string, items []st
 }
 
 // sortedSchemaNames returns the names of a schema map in byte order, so findings never depend on map order.
-func sortedSchemaNames(schemas map[string]models.JSONSchemaSubset) []string {
+func sortedSchemaNames(schemas map[string]designmodels.JSONSchemaSubset) []string {
 	names := make([]string, 0, len(schemas))
 	for name := range schemas {
 		names = append(names, name)

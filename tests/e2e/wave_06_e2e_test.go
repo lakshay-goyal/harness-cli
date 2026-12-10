@@ -12,9 +12,11 @@ import (
 	"testing"
 	"time"
 
-	"harness_cli/internal/models"
-	"harness_cli/internal/repositories"
-	"harness_cli/internal/services"
+	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/models/sharedmodels"
+	"harness_cli/internal/models/verifymodels"
+	"harness_cli/internal/repositories/sharedrepositories"
+	"harness_cli/internal/services/shared"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
 )
@@ -117,7 +119,7 @@ func waveSixBuildScript(t *testing.T) string {
 // waveSixBuildableSpec is the x-posting fixture with the next_post verify block in the forms S39 supports
 // (orchestrator decision on S53): the "<= now()" assert is dropped and the calendar.csv path becomes the bare
 // fixture name "calendar". S05 and S39 stay as written; only the wave-6 journey uses this copy.
-func waveSixBuildableSpec(t *testing.T) *models.WorkflowSpec {
+func waveSixBuildableSpec(t *testing.T) *designmodels.WorkflowSpec {
 	t.Helper()
 
 	spec := waveFiveFixtureSpec(t, false)
@@ -132,7 +134,7 @@ func waveSixBuildableSpec(t *testing.T) *models.WorkflowSpec {
 		}
 	}
 	// A failed fire must name a notify connector, so the failures_notified assertion is decidable (decision C).
-	spec.OnError = &models.SpecErrorPolicy{Notify: waveSixNotifyTarget}
+	spec.OnError = &designmodels.SpecErrorPolicy{Notify: waveSixNotifyTarget}
 	return spec
 }
 
@@ -142,9 +144,9 @@ const waveSixNotifyTarget = "slack:#ops"
 // waveSixReadRetryPolicy is the retry policy the buildable copy gives next_post and draft (orchestrator decision C on
 // S53): an injected 429 or timeout on a read or an LLM call is retried the way a real workflow would, honouring
 // Retry-After, instead of failing the fire on the first fault.
-func waveSixReadRetryPolicy() *models.RetryPolicy {
-	return &models.RetryPolicy{On: []string{"429", "5xx", "timeout"}, Max: 3,
-		Backoff: models.RetryBackoffExponential, RespectRetryAfter: true}
+func waveSixReadRetryPolicy() *designmodels.RetryPolicy {
+	return &designmodels.RetryPolicy{On: []string{"429", "5xx", "timeout"}, Max: 3,
+		Backoff: designmodels.RetryBackoffExponential, RespectRetryAfter: true}
 }
 
 // waveSixCalendarFixtureName is the bare fixture name that replaces tests/fixtures/calendar.csv.
@@ -260,17 +262,17 @@ func waveSixSeedVerifyPassed(t *testing.T, workingDirectory string) {
 	t.Helper()
 
 	forgeFileStore := storage.NewLocalFileStore(filepath.Join(workingDirectory, ".forge"))
-	phaseService := services.NewPhaseService(repositories.NewProjectRepository(forgeFileStore),
-		repositories.NewAuditRepository(forgeFileStore), testutil.DiscardLogger(), time.Now)
-	if err := phaseService.StartPhase(models.PhaseVerify); err != nil {
+	phaseService := shared.NewPhaseService(sharedrepositories.NewProjectRepository(forgeFileStore),
+		sharedrepositories.NewAuditRepository(forgeFileStore), testutil.DiscardLogger(), time.Now)
+	if err := phaseService.StartPhase(sharedmodels.PhaseVerify); err != nil {
 		t.Fatalf("could not start verify: %v", err)
 	}
-	gate := models.GateRecord{Gate: models.GateVerifyThresholds, Decision: models.GateDecisionApproved,
-		DecidedBy: models.GateDeciderVerifier, DecidedAt: time.Now().UTC()}
+	gate := sharedmodels.GateRecord{Gate: sharedmodels.GateVerifyThresholds, Decision: sharedmodels.GateDecisionApproved,
+		DecidedBy: sharedmodels.GateDeciderVerifier, DecidedAt: time.Now().UTC()}
 	if err := phaseService.RecordGate(gate); err != nil {
 		t.Fatalf("could not record the verify gate: %v", err)
 	}
-	if err := phaseService.CompletePhase(models.PhaseVerify); err != nil {
+	if err := phaseService.CompletePhase(sharedmodels.PhaseVerify); err != nil {
 		t.Fatalf("could not complete verify: %v", err)
 	}
 }
@@ -489,7 +491,7 @@ func waveSixCountSimulatedPosts(t *testing.T, ledgerLines []string) int {
 
 	postCount := 0
 	for _, line := range ledgerLines {
-		var entry models.LedgerEntry
+		var entry verifymodels.LedgerEntry
 		if err := json.Unmarshal([]byte(line), &entry); err != nil {
 			t.Fatalf("ledger line is not an S27 ledger entry: %v: %s", err, line)
 		}

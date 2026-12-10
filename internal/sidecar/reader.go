@@ -8,7 +8,7 @@ import (
 	"fmt"
 	"strconv"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
 )
 
 // Messages of the protocol warnings the reader logs. They never contain the line itself (spec D12).
@@ -48,7 +48,7 @@ func (client *sidecarClient) readMessages(scanner *bufio.Scanner) {
 // Every waiting and later call fails with ErrSidecarProtocolViolation, then the process group is killed.
 func (client *sidecarClient) breakOnOverlongLine() {
 	reason := fmt.Sprintf("%s %d bytes", overlongLineReasonStart, client.spec.MaxLineBytes)
-	client.calls.failAll(clientFailure{err: apperrors.NewErrSidecarProtocolViolation(client.spec.Language, reason)})
+	client.calls.failAll(clientFailure{err: sharederrors.NewErrSidecarProtocolViolation(client.spec.Language, reason)})
 	client.killProcessGroupIfRunning()
 }
 
@@ -61,7 +61,7 @@ func (client *sidecarClient) failureAfterExit(waitError error) clientFailure {
 	if client.command.ProcessState != nil {
 		exitStatus = client.command.ProcessState.ExitCode()
 	}
-	return clientFailure{err: apperrors.NewErrSidecarCrashed(client.spec.Language, exitStatus, waitError)}
+	return clientFailure{err: sharederrors.NewErrSidecarCrashed(client.spec.Language, exitStatus, waitError)}
 }
 
 // handleLine classifies one stdout line as a response, a notification or a request (spec R07).
@@ -113,7 +113,7 @@ func (client *sidecarClient) handleSidecarMessage(message wireMessage) {
 
 	answer := client.answerSidecarRequest(message)
 	err := client.writeMessage(answer, message.Method)
-	var tooLargeError *apperrors.ErrSidecarMessageTooLarge
+	var tooLargeError *sharederrors.ErrSidecarMessageTooLarge
 	if errors.As(err, &tooLargeError) {
 		answer = newErrorMessage(message.ID, errorCodeInternalError, "forge's answer to "+message.Method+" is longer than the line limit")
 		err = client.writeMessage(answer, message.Method)

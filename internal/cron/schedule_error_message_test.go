@@ -6,18 +6,18 @@ import (
 	"testing"
 	"unicode/utf8"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
 )
 
 // T21
 func TestInvalidScheduleMessageEscapesAndShortensTheExpression(t *testing.T) {
-	err := apperrors.NewErrInvalidSchedule("60 * * * *", FieldMinute, KindOutOfRange, "60 is outside 0-59")
+	err := sharederrors.NewErrInvalidSchedule("60 * * * *", FieldMinute, KindOutOfRange, "60 is outside 0-59")
 	want := `invalid schedule "60 * * * *": minute: 60 is outside 0-59`
 	if err.Error() != want {
 		t.Errorf("expected %q, got %q", want, err.Error())
 	}
 
-	escaped := apperrors.NewErrInvalidSchedule("0 0 *\n*\x1b", FieldExpression, KindSyntax, "bad").Error()
+	escaped := sharederrors.NewErrInvalidSchedule("0 0 *\n*\x1b", FieldExpression, KindSyntax, "bad").Error()
 	if strings.ContainsAny(escaped, "\n\x1b") {
 		t.Errorf("expected control characters to be escaped, got %q", escaped)
 	}
@@ -43,19 +43,19 @@ func TestInvalidScheduleMessageEscapesAndShortensTheExpression(t *testing.T) {
 // T27 (edge case E04: the cut is at 80 bytes and never splits a character)
 func TestInvalidScheduleMessageCutsAtEightyBytesWithoutSplittingCharacters(t *testing.T) {
 	exactlyEighty := strings.Repeat("a", 80)
-	message := apperrors.NewErrInvalidSchedule(exactlyEighty, FieldExpression, KindSyntax, "bad").Error()
+	message := sharederrors.NewErrInvalidSchedule(exactlyEighty, FieldExpression, KindSyntax, "bad").Error()
 	if strings.Contains(message, "…") || !strings.Contains(message, exactlyEighty) {
 		t.Errorf("expected 80 bytes to be shown in full, got %q", message)
 	}
 
 	eightyOne := strings.Repeat("a", 81)
-	message = apperrors.NewErrInvalidSchedule(eightyOne, FieldExpression, KindSyntax, "bad").Error()
+	message = sharederrors.NewErrInvalidSchedule(eightyOne, FieldExpression, KindSyntax, "bad").Error()
 	if !strings.Contains(message, exactlyEighty+"…") || strings.Contains(message, eightyOne) {
 		t.Errorf("expected 80 bytes then an ellipsis, got %q", message)
 	}
 
 	// Byte 80 falls in the middle of a two-byte character here.
-	message = apperrors.NewErrInvalidSchedule("a"+strings.Repeat("é", 50), FieldExpression, KindSyntax, "bad").Error()
+	message = sharederrors.NewErrInvalidSchedule("a"+strings.Repeat("é", 50), FieldExpression, KindSyntax, "bad").Error()
 	if !utf8.ValidString(message) {
 		t.Errorf("expected valid UTF-8, got %q", message)
 	}
@@ -66,8 +66,8 @@ func TestInvalidScheduleMessageCutsAtEightyBytesWithoutSplittingCharacters(t *te
 
 // T46 (edge case E42: codes, Unwrap, and no nil pointer inside a non-nil error)
 func TestScheduleAndZoneErrorsReportExitCodeErrorCodeAndCause(t *testing.T) {
-	scheduleErr := apperrors.NewErrInvalidSchedule("x", FieldMinute, KindSyntax, "bad")
-	var scheduleError *apperrors.ErrInvalidSchedule
+	scheduleErr := sharederrors.NewErrInvalidSchedule("x", FieldMinute, KindSyntax, "bad")
+	var scheduleError *sharederrors.ErrInvalidSchedule
 	if !errors.As(scheduleErr, &scheduleError) || scheduleError == nil {
 		t.Fatalf("expected a non-nil ErrInvalidSchedule, got %v", scheduleErr)
 	}
@@ -75,8 +75,8 @@ func TestScheduleAndZoneErrorsReportExitCodeErrorCodeAndCause(t *testing.T) {
 		t.Errorf("unexpected codes %d %q", scheduleError.ExitCode(), scheduleError.ErrorCode())
 	}
 
-	withoutCause := apperrors.NewErrInvalidTimeZone("Mars/Base", "unknown time zone", nil)
-	var zoneError *apperrors.ErrInvalidTimeZone
+	withoutCause := sharederrors.NewErrInvalidTimeZone("Mars/Base", "unknown time zone", nil)
+	var zoneError *sharederrors.ErrInvalidTimeZone
 	if !errors.As(withoutCause, &zoneError) || zoneError == nil {
 		t.Fatalf("expected a non-nil ErrInvalidTimeZone, got %v", withoutCause)
 	}
@@ -92,7 +92,7 @@ func TestScheduleAndZoneErrorsReportExitCodeErrorCodeAndCause(t *testing.T) {
 	}
 
 	cause := errors.New("file not found")
-	withCause := apperrors.NewErrInvalidTimeZone("Mars/Base", "unknown time zone", cause)
+	withCause := sharederrors.NewErrInvalidTimeZone("Mars/Base", "unknown time zone", cause)
 	if !errors.Is(withCause, cause) {
 		t.Error("expected the cause to be kept")
 	}

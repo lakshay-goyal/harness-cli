@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
 )
 
 // Default values used when an environment variable is not set.
@@ -84,7 +84,7 @@ func readIntEnvOrDefault(name string, defaultValue int) (int, error) {
 
 	number, err := strconv.Atoi(value)
 	if err != nil {
-		return 0, apperrors.NewErrInvalidInput(name, notAWholeNumberReason)
+		return 0, sharederrors.NewErrInvalidInput(name, notAWholeNumberReason)
 	}
 	return number, nil
 }
@@ -99,7 +99,7 @@ func readDurationEnvOrDefault(name string, defaultValue time.Duration) (time.Dur
 
 	duration, err := time.ParseDuration(value)
 	if err != nil || duration <= 0 {
-		return 0, apperrors.NewErrInvalidInput(name, notAPositiveDurationReason)
+		return 0, sharederrors.NewErrInvalidInput(name, notAPositiveDurationReason)
 	}
 	return duration, nil
 }
@@ -110,7 +110,7 @@ func readChoiceEnvOrDefault(name string, defaultValue string, allowedValues []st
 	value := readEnvOrDefault(name, defaultValue)
 
 	if !isOneOf(value, allowedValues) {
-		return "", apperrors.NewErrInvalidInput(name, choiceReasonStart+strings.Join(allowedValues, ", "))
+		return "", sharederrors.NewErrInvalidInput(name, choiceReasonStart+strings.Join(allowedValues, ", "))
 	}
 	return value, nil
 }

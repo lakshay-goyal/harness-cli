@@ -6,42 +6,47 @@ import (
 	"io/fs"
 	"os/exec"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/adapters/coreadapters"
+	"harness_cli/internal/adapters/judgeadapters"
+	"harness_cli/internal/adapters/processadapters"
+	"harness_cli/internal/adapters/scriptedadapters"
+	"harness_cli/internal/apperrors/sharederrors"
+	"harness_cli/internal/apperrors/verifyerrors"
 	"harness_cli/internal/config"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/sharedmodels"
 )
 
 // noCoreForFallbackReason is the fallback reason when the factory was given no core adapter.
 const noCoreForFallbackReason = "no agent core is configured"
 
 // NewJudgeAdapterFromConfig builds the judge FORGE_JUDGE names. core may be nil; then the codex judge has no fallback.
-func NewJudgeAdapterFromConfig(judgeConfig config.JudgeConfig, runner ProcessRunner, core CoreAdapter, judgeProfile models.AgentProfile) (JudgeAdapter, error) {
+func NewJudgeAdapterFromConfig(judgeConfig config.JudgeConfig, runner processadapters.ProcessRunner, core coreadapters.CoreAdapter, judgeProfile sharedmodels.AgentProfile) (judgeadapters.JudgeAdapter, error) {
 	switch judgeConfig.Judge {
 	case config.JudgeCodex:
 		return newFallbackJudgeAdapter(judgeConfig, runner, core, judgeProfile), nil
 	case config.JudgeCore:
 		if core == nil {
-			return nil, apperrors.NewErrInvalidInput("core", "is required when FORGE_JUDGE is core")
+			return nil, sharederrors.NewErrInvalidInput("core", "is required when FORGE_JUDGE is core")
 		}
-		return NewCoreJudgeAdapter(core, judgeProfile), nil
+		return judgeadapters.NewCoreJudgeAdapter(core, judgeProfile), nil
 	case config.JudgeScripted:
-		return NewScriptedJudgeAdapter(judgeConfig.ScriptPath)
+		return scriptedadapters.NewScriptedJudgeAdapter(judgeConfig.ScriptPath)
 	}
-	return nil, apperrors.NewErrInvalidInput(config.JudgeEnvName, "must be one of codex, core, scripted")
+	return nil, sharederrors.NewErrInvalidInput(config.JudgeEnvName, "must be one of codex, core, scripted")
 }
 
 // newFallbackJudgeAdapter builds the codex judge with the core judge (on the fallback model) behind it.
-func newFallbackJudgeAdapter(judgeConfig config.JudgeConfig, runner ProcessRunner, core CoreAdapter, judgeProfile models.AgentProfile) JudgeAdapter {
-	var fallback JudgeAdapter
+func newFallbackJudgeAdapter(judgeConfig config.JudgeConfig, runner processadapters.ProcessRunner, core coreadapters.CoreAdapter, judgeProfile sharedmodels.AgentProfile) judgeadapters.JudgeAdapter {
+	var fallback judgeadapters.JudgeAdapter
 	if core != nil {
 		fallbackProfile := judgeProfile
 		fallbackProfile.Model = judgeConfig.FallbackModel
-		fallback = NewCoreJudgeAdapter(core, fallbackProfile)
+		fallback = judgeadapters.NewCoreJudgeAdapter(core, fallbackProfile)
 	}
 	return &fallbackJudgeAdapter{
 		codexCommand: judgeConfig.CodexCommand,
 		runner:       runner,
-		primary:      NewCodexJudgeAdapter(judgeConfig.CodexCommand, runner),
+		primary:      judgeadapters.NewCodexJudgeAdapter(judgeConfig.CodexCommand, runner),
 		fallback:     fallback,
 	}
 }
@@ -49,13 +54,13 @@ func newFallbackJudgeAdapter(judgeConfig config.JudgeConfig, runner ProcessRunne
 // fallbackJudgeAdapter uses codex when it is installed and the core judge when it is not.
 type fallbackJudgeAdapter struct {
 	codexCommand string
-	runner       ProcessRunner
-	primary      JudgeAdapter
-	fallback     JudgeAdapter // nil when there is no core
+	runner       processadapters.ProcessRunner
+	primary      judgeadapters.JudgeAdapter
+	fallback     judgeadapters.JudgeAdapter // nil when there is no core
 }
 
 // Judge asks codex when it is found, otherwise the core judge, and marks the result FellBack.
-func (adapter *fallbackJudgeAdapter) Judge(ctx context.Context, request JudgeRequest) (JudgeResult, error) {
+func (adapter *fallbackJudgeAdapter) Judge(ctx context.Context, request judgeadapters.JudgeRequest) (judgeadapters.JudgeResult, error) {
 	// 1. Look for codex on every call, so installing it mid-session works.
 	_, lookError := adapter.runner.LookPath(adapter.codexCommand)
 	if lookError == nil {
@@ -67,9 +72,9 @@ func (adapter *fallbackJudgeAdapter) Judge(ctx context.Context, request JudgeReq
 }
 
 // askCodex asks codex. A codex that vanished before it started (not found) counts as missing; any other failure is returned.
-func (adapter *fallbackJudgeAdapter) askCodex(ctx context.Context, request JudgeRequest) (JudgeResult, error) {
+func (adapter *fallbackJudgeAdapter) askCodex(ctx context.Context, request judgeadapters.JudgeRequest) (judgeadapters.JudgeResult, error) {
 	result, err := adapter.primary.Judge(ctx, request)
-	var unavailable *apperrors.ErrJudgeUnavailable
+	var unavailable *verifyerrors.ErrJudgeUnavailable
 	if errors.As(err, &unavailable) && codexWasNotFound(err) {
 		return adapter.askFallback(ctx, request, unavailable.Reason)
 	}
@@ -83,17 +88,17 @@ func codexWasNotFound(err error) bool {
 }
 
 // askFallback asks the core judge. Exit 9 comes only when the core is missing too.
-func (adapter *fallbackJudgeAdapter) askFallback(ctx context.Context, request JudgeRequest, primaryReason string) (JudgeResult, error) {
+func (adapter *fallbackJudgeAdapter) askFallback(ctx context.Context, request judgeadapters.JudgeRequest, primaryReason string) (judgeadapters.JudgeResult, error) {
 	if adapter.fallback == nil {
-		return JudgeResult{}, apperrors.NewErrNoJudgeAvailable(primaryReason, noCoreForFallbackReason)
+		return judgeadapters.JudgeResult{}, verifyerrors.NewErrNoJudgeAvailable(primaryReason, noCoreForFallbackReason)
 	}
 	result, err := adapter.fallback.Judge(ctx, request)
-	var sidecarUnavailable *apperrors.ErrSidecarUnavailable
+	var sidecarUnavailable *sharederrors.ErrSidecarUnavailable
 	if errors.As(err, &sidecarUnavailable) {
-		return JudgeResult{}, apperrors.NewErrNoJudgeAvailable(primaryReason, sidecarUnavailable.Error())
+		return judgeadapters.JudgeResult{}, verifyerrors.NewErrNoJudgeAvailable(primaryReason, sidecarUnavailable.Error())
 	}
 	if err != nil {
-		return JudgeResult{}, err
+		return judgeadapters.JudgeResult{}, err
 	}
 	result.FellBack = true
 	return result, nil

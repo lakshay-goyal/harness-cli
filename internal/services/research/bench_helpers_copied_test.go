@@ -1,0 +1,164 @@
+package research
+
+import (
+	"errors"
+	"strings"
+	"testing"
+
+	"harness_cli/internal/apperrors/sharederrors"
+	"harness_cli/internal/models/sharedmodels"
+	"harness_cli/internal/services/shared"
+)
+
+// Test helpers copied from the bench package tests, because a test can only use helpers of its own package.
+
+// ablationCallLog is one ordered list of calls shared by several fakes, so a test can check the call order
+// across services (for example StartPhase → VerifyUntilGreen → AppendAudit).
+type ablationCallLog struct {
+	calls []string
+}
+
+// record appends one call.
+func (log *ablationCallLog) record(call string) {
+	log.calls = append(log.calls, call)
+}
+
+// callsStartingWith lists the calls whose text starts with one of the prefixes, in order.
+func (log *ablationCallLog) callsStartingWith(prefixes ...string) []string {
+	found := []string{}
+	for _, recorded := range log.calls {
+		for _, prefix := range prefixes {
+			if strings.HasPrefix(recorded, prefix) {
+				found = append(found, recorded)
+				break
+			}
+		}
+	}
+	return found
+}
+
+// ablationRecordingPhaseService records every call of the S03 PhaseService. With inner set it passes the call on
+// to the real service; without it every call succeeds and CurrentState returns state. failing scripts an error
+// per method name ("StartPhase", "RecordGate", "CompletePhase", "BlockPhase", "AppendAudit", "CurrentState").
+type ablationRecordingPhaseService struct {
+	inner        shared.PhaseService
+	log          *ablationCallLog
+	state        *sharedmodels.ProjectState
+	failing      map[string]error
+	gates        []sharedmodels.GateRecord
+	audits       []sharedmodels.AuditEntry
+	blockReasons []string
+}
+
+// newAblationRecordingPhaseService builds a recording phase service on a call log; inner may be nil.
+func newAblationRecordingPhaseService(log *ablationCallLog, inner shared.PhaseService) *ablationRecordingPhaseService {
+	return &ablationRecordingPhaseService{inner: inner, log: log, failing: map[string]error{}}
+}
+
+// CurrentState records the call and returns the scripted error, the real state or the scripted state.
+func (service *ablationRecordingPhaseService) CurrentState() (*sharedmodels.ProjectState, error) {
+	service.log.record("CurrentState")
+	if err := service.failing["CurrentState"]; err != nil {
+		return nil, err
+	}
+	if service.inner != nil {
+		return service.inner.CurrentState()
+	}
+	return service.state, nil
+}
+
+// StartPhase records the call and fails or passes it on.
+func (service *ablationRecordingPhaseService) StartPhase(phase sharedmodels.ProjectPhase) error {
+	service.log.record("StartPhase(" + string(phase) + ")")
+	if err := service.failing["StartPhase"]; err != nil {
+		return err
+	}
+	if service.inner != nil {
+		return service.inner.StartPhase(phase)
+	}
+	return nil
+}
+
+// RecordGate records the call and the gate, then fails or passes it on.
+func (service *ablationRecordingPhaseService) RecordGate(gate sharedmodels.GateRecord) error {
+	service.log.record("RecordGate(" + string(gate.Gate) + ")")
+	service.gates = append(service.gates, gate)
+	if err := service.failing["RecordGate"]; err != nil {
+		return err
+	}
+	if service.inner != nil {
+		return service.inner.RecordGate(gate)
+	}
+	return nil
+}
+
+// CompletePhase records the call and fails or passes it on.
+func (service *ablationRecordingPhaseService) CompletePhase(phase sharedmodels.ProjectPhase) error {
+	service.log.record("CompletePhase(" + string(phase) + ")")
+	if err := service.failing["CompletePhase"]; err != nil {
+		return err
+	}
+	if service.inner != nil {
+		return service.inner.CompletePhase(phase)
+	}
+	return nil
+}
+
+// BlockPhase records the call and the reason, then fails or passes it on.
+func (service *ablationRecordingPhaseService) BlockPhase(phase sharedmodels.ProjectPhase, reason string) error {
+	service.log.record("BlockPhase(" + string(phase) + ")")
+	service.blockReasons = append(service.blockReasons, reason)
+	if err := service.failing["BlockPhase"]; err != nil {
+		return err
+	}
+	if service.inner != nil {
+		return service.inner.BlockPhase(phase, reason)
+	}
+	return nil
+}
+
+// AddBuildCost records the call and passes it on.
+func (service *ablationRecordingPhaseService) AddBuildCost(costUSD float64) error {
+	service.log.record("AddBuildCost")
+	if service.inner != nil {
+		return service.inner.AddBuildCost(costUSD)
+	}
+	return nil
+}
+
+// AppendAudit records the call and the entry, then fails or passes it on.
+func (service *ablationRecordingPhaseService) AppendAudit(entry sharedmodels.AuditEntry) error {
+	service.log.record("AppendAudit(" + entry.Kind + ")")
+	service.audits = append(service.audits, entry)
+	if err := service.failing["AppendAudit"]; err != nil {
+		return err
+	}
+	if service.inner != nil {
+		return service.inner.AppendAudit(entry)
+	}
+	return nil
+}
+
+// ListAudit passes through, or returns the recorded entries.
+func (service *ablationRecordingPhaseService) ListAudit() ([]sharedmodels.AuditEntry, error) {
+	if service.inner != nil {
+		return service.inner.ListAudit()
+	}
+	return service.audits, nil
+}
+
+// ablationTestReason is the reason of every unknown-ablation error (S75 R02, R03, R05, R23).
+const ablationTestReason = "must be one of no-research, l1-only"
+
+// ablationRequireInvalidAblation fails unless err is ErrInvalidInput for the field "ablation" (exit 2).
+func ablationRequireInvalidAblation(t *testing.T, err error) {
+	t.Helper()
+	var invalidInputError *sharederrors.ErrInvalidInput
+	if !errors.As(err, &invalidInputError) {
+		t.Fatalf("expected ErrInvalidInput, got %v", err)
+	}
+	if invalidInputError.Field != "ablation" || invalidInputError.Reason != ablationTestReason {
+		t.Errorf("expected ablation: %s, got %s: %s", ablationTestReason, invalidInputError.Field, invalidInputError.Reason)
+	}
+	requireExitCode(t, err, sharederrors.ExitCodeInvalidInput)
+}

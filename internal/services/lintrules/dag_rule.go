@@ -5,7 +5,7 @@ import (
 	"sort"
 	"strings"
 
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/designmodels"
 )
 
 // DAGRuleID is the id of the rule that checks the graph's shape.
@@ -30,11 +30,11 @@ func (rule dagRule) ID() string { return DAGRuleID }
 func (rule dagRule) Title() string { return dagRuleTitle }
 
 // Check runs the L0-01 checks in order: structure, triggers, entry nodes and reachability, cycles.
-func (rule dagRule) Check(input LintInput) []models.LintFinding {
+func (rule dagRule) Check(input LintInput) []designmodels.LintFinding {
 	spec := input.Spec
 	// 1. A spec without nodes has no graph to check.
 	if spec == nil || len(spec.Nodes) == 0 {
-		return []models.LintFinding{dagError("", "nodes", "the spec has no nodes")}
+		return []designmodels.LintFinding{dagError("", "nodes", "the spec has no nodes")}
 	}
 	graph := buildSpecGraph(spec)
 
@@ -51,13 +51,13 @@ func (rule dagRule) Check(input LintInput) []models.LintFinding {
 }
 
 // dagError builds one L0-01 error finding.
-func dagError(nodeID string, path string, message string) models.LintFinding {
-	return newLintFinding(DAGRuleID, models.LintSeverityError, nodeID, path, message)
+func dagError(nodeID string, path string, message string) designmodels.LintFinding {
+	return newLintFinding(DAGRuleID, designmodels.LintSeverityError, nodeID, path, message)
 }
 
 // checkDAGNodeIDs reports every node with a blank id and every later copy of an id.
-func checkDAGNodeIDs(spec *models.WorkflowSpec, graph specGraph) []models.LintFinding {
-	var findings []models.LintFinding
+func checkDAGNodeIDs(spec *designmodels.WorkflowSpec, graph specGraph) []designmodels.LintFinding {
+	var findings []designmodels.LintFinding
 	for index, node := range spec.Nodes {
 		if isBlank(node.ID) {
 			findings = append(findings, dagError("", nodePath(index), fmt.Sprintf("node at %s has no id", nodePath(index))))
@@ -74,8 +74,8 @@ func checkDAGNodeIDs(spec *models.WorkflowSpec, graph specGraph) []models.LintFi
 
 // checkDAGEdgeEnds reports every edge with a blank end or an end that names no node.
 // The graph has already left these edges out, so later checks ignore them.
-func checkDAGEdgeEnds(spec *models.WorkflowSpec, graph specGraph) []models.LintFinding {
-	var findings []models.LintFinding
+func checkDAGEdgeEnds(spec *designmodels.WorkflowSpec, graph specGraph) []designmodels.LintFinding {
+	var findings []designmodels.LintFinding
 	for edgeIndex, edge := range spec.Edges {
 		message := describeDAGEdgeProblem(edgeIndex, edge, graph)
 		if message == "" {
@@ -100,15 +100,15 @@ func describeDAGEdgeProblem(edgeIndex int, edge [2]string, graph specGraph) stri
 }
 
 // checkDAGTriggers reports a missing top-level trigger, every extra trigger node and every fed trigger node.
-func checkDAGTriggers(spec *models.WorkflowSpec, graph specGraph) []models.LintFinding {
-	var findings []models.LintFinding
+func checkDAGTriggers(spec *designmodels.WorkflowSpec, graph specGraph) []designmodels.LintFinding {
+	var findings []designmodels.LintFinding
 	if isBlank(spec.Trigger.Type) {
 		findings = append(findings, dagError("", "trigger", "the spec has no trigger"))
 	}
 
 	firstTriggerID := ""
 	for index, node := range spec.Nodes {
-		if node.Kind != models.NodeKindTrigger || !graph.isFirstNodeWithID(index, node.ID) {
+		if node.Kind != designmodels.NodeKindTrigger || !graph.isFirstNodeWithID(index, node.ID) {
 			continue
 		}
 		if firstTriggerID == "" {
@@ -127,10 +127,10 @@ func checkDAGTriggers(spec *models.WorkflowSpec, graph specGraph) []models.LintF
 
 // checkDAGReachability treats every node with no incoming edge as an entry node fed by the trigger.
 // It reports a spec with no entry node, every isolated node, and every node no entry node reaches.
-func checkDAGReachability(spec *models.WorkflowSpec, graph specGraph) []models.LintFinding {
+func checkDAGReachability(spec *designmodels.WorkflowSpec, graph specGraph) []designmodels.LintFinding {
 	entryNodeIDs := findDAGEntryNodes(spec, graph)
 	if len(entryNodeIDs) == 0 {
-		return []models.LintFinding{dagError("", "edges", "no node can start the workflow: every node has an incoming edge")}
+		return []designmodels.LintFinding{dagError("", "edges", "no node can start the workflow: every node has an incoming edge")}
 	}
 	reached := map[string]bool{}
 	for _, entryNodeID := range entryNodeIDs {
@@ -139,7 +139,7 @@ func checkDAGReachability(spec *models.WorkflowSpec, graph specGraph) []models.L
 		}
 	}
 
-	var findings []models.LintFinding
+	var findings []designmodels.LintFinding
 	for index, node := range spec.Nodes {
 		if !graph.isFirstNodeWithID(index, node.ID) {
 			continue
@@ -158,7 +158,7 @@ func checkDAGReachability(spec *models.WorkflowSpec, graph specGraph) []models.L
 }
 
 // findDAGEntryNodes returns, in node order, the ids of the nodes with no incoming edge.
-func findDAGEntryNodes(spec *models.WorkflowSpec, graph specGraph) []string {
+func findDAGEntryNodes(spec *designmodels.WorkflowSpec, graph specGraph) []string {
 	var entryNodeIDs []string
 	for index, node := range spec.Nodes {
 		if graph.isFirstNodeWithID(index, node.ID) && graph.incomingCount[node.ID] == 0 {
@@ -171,10 +171,10 @@ func findDAGEntryNodes(spec *models.WorkflowSpec, graph specGraph) []string {
 // checkDAGCycles reports one error naming the nodes on cycles that do not pass through a map node.
 // It leaves the map nodes out, removes every node that no remaining node feeds (Kahn's algorithm),
 // then removes every node that feeds no remaining node, so nodes only downstream of a cycle are not blamed.
-func checkDAGCycles(spec *models.WorkflowSpec, graph specGraph) []models.LintFinding {
+func checkDAGCycles(spec *designmodels.WorkflowSpec, graph specGraph) []designmodels.LintFinding {
 	remaining := map[string]bool{}
 	for index, node := range spec.Nodes {
-		if graph.isFirstNodeWithID(index, node.ID) && node.Kind != models.NodeKindMap {
+		if graph.isFirstNodeWithID(index, node.ID) && node.Kind != designmodels.NodeKindMap {
 			remaining[node.ID] = true
 		}
 	}
@@ -190,7 +190,7 @@ func checkDAGCycles(spec *models.WorkflowSpec, graph specGraph) []models.LintFin
 		shownNodeIDs = append(shownNodeIDs, DisplayName(nodeID))
 	}
 	message := fmt.Sprintf("nodes %s form a cycle that does not pass through a map node", strings.Join(shownNodeIDs, ", "))
-	return []models.LintFinding{dagError(cycleNodeIDs[0], "edges", message)}
+	return []designmodels.LintFinding{dagError(cycleNodeIDs[0], "edges", message)}
 }
 
 // findDAGPredecessors turns the successor lists around: for each node, the nodes with an edge into it.

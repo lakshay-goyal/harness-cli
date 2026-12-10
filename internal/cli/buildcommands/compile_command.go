@@ -1,0 +1,62 @@
+package buildcommands
+
+import (
+	"fmt"
+	"io"
+
+	"github.com/spf13/cobra"
+
+	"harness_cli/internal/apperrors/sharederrors"
+	"harness_cli/internal/models/buildmodels"
+	"harness_cli/internal/services/build"
+)
+
+// compileCheckedMainFile is the file the compile check loads, named in the summary.
+const compileCheckedMainFile = "src/main.ts"
+
+// NewCompileCommand builds `forge compile [--target <name>] [--out <dir>]`.
+func NewCompileCommand(compileService build.CompileService) *cobra.Command {
+	var targetName string
+	var outDirectory string
+
+	compileCommand := &cobra.Command{
+		Use:   "compile",
+		Short: "Compile spec.yaml into a runnable project and check that it loads",
+		Args:  requireNoCompileArguments,
+		RunE: func(command *cobra.Command, arguments []string) error {
+			// 1. Call the service with the flags as given (it checks them).
+			result, err := compileService.Compile(command.Context(), targetName, outDirectory)
+			if err != nil {
+				return err
+			}
+
+			// 2. Print the summary.
+			printCompileSummary(command.OutOrStdout(), result)
+			return nil
+		},
+	}
+
+	compileCommand.Flags().StringVar(&targetName, "target", buildmodels.CompileTargetTypeScript, "the compile target")
+	compileCommand.Flags().StringVar(&outDirectory, "out", "", "the folder to write into (default: the project folder)")
+	return compileCommand
+}
+
+// requireNoCompileArguments refuses positional arguments: the target and folder are flags.
+func requireNoCompileArguments(command *cobra.Command, arguments []string) error {
+	if len(arguments) == 0 {
+		return nil
+	}
+	return sharederrors.NewErrInvalidInput("arguments", "forge compile takes no arguments (use --target and --out)")
+}
+
+// printCompileSummary prints the three-line summary of a compile (S34 §4.10). The spec has no compile DTO
+// (Q02): the result holds only names, counts and paths, so it is printed as it is.
+func printCompileSummary(output io.Writer, result buildmodels.CompileResult) {
+	fmt.Fprintf(output, "Compiled spec %s to %s in %s\n", result.SpecID, result.Target, result.OutDirectory)
+	fmt.Fprintf(output, "  files:  %d (templated %d, LLM-owned %d, kept %d)\n", len(result.Files), result.TemplatedFiles, result.LLMFiles, len(result.KeptFiles))
+	if result.Checked {
+		fmt.Fprintf(output, "  check:  node %s loaded %s (%d nodes)\n", result.NodeVersion, compileCheckedMainFile, result.NodeCount)
+		return
+	}
+	fmt.Fprintf(output, "  check:  not run (the %s target has no node check)\n", result.Target)
+}

@@ -1,0 +1,27 @@
+package builddtos
+
+// BuildDTO is what `forge build` prints: the outcome, one line per node, the file counts and the cost.
+type BuildDTO struct {
+	Workflow       string         `json:"workflow"`
+	SpecHash       string         `json:"spec_hash"`
+	Status         string         `json:"status"`
+	Nodes          []BuildNodeDTO `json:"nodes"`
+	FailedNodeID   string         `json:"failed_node_id,omitempty"`
+	TemplatedFiles int            `json:"templated_files"`
+	LLMFiles       int            `json:"llm_files"`
+	TestFiles      int            `json:"test_files"`
+	BuilderRuns    int            `json:"builder_runs"`
+	CostUSD        string         `json:"cost_usd"` // "0.73"
+	GateApproved   bool           `json:"gate_approved"`
+}
+
+// BuildNodeDTO is one node's line in the build output.
+type BuildNodeDTO struct {
+	NodeID      string   `json:"node_id"`
+	Kind        string   `json:"kind"`
+	Action      string   `json:"action"`
+	BuilderRuns int      `json:"builder_runs"`
+	CostUSD     string   `json:"cost_usd"`
+	L1Status    string   `json:"l1_status"`
+	Failures    []string `json:"failures"` // "<assertion>: <message>"; never nil
+}

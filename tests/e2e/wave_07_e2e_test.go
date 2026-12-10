@@ -14,9 +14,18 @@ import (
 	"testing"
 	"time"
 
-	"harness_cli/internal/models"
-	"harness_cli/internal/repositories"
-	"harness_cli/internal/services"
+	"harness_cli/internal/models/deploymodels"
+	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/models/intakemodels"
+	"harness_cli/internal/models/researchmodels"
+	"harness_cli/internal/models/sharedmodels"
+	"harness_cli/internal/models/verifymodels"
+	"harness_cli/internal/repositories/deployrepositories"
+	"harness_cli/internal/repositories/intakerepositories"
+	"harness_cli/internal/repositories/researchrepositories"
+	"harness_cli/internal/repositories/sharedrepositories"
+	"harness_cli/internal/services/intake"
+	"harness_cli/internal/services/shared"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
 )
@@ -110,15 +119,15 @@ func scriptedWaveSevenEnvironment(t *testing.T, workingDirectory string, scriptJ
 func waveSevenSignedReadOnlyIntent(t *testing.T, forgeFileStore storage.FileStore) {
 	t.Helper()
 
-	intentRepository := repositories.NewIntentRepository(forgeFileStore)
+	intentRepository := intakerepositories.NewIntentRepository(forgeFileStore)
 	intent := testutil.NewXPostingIntent()
 	intent.IrreversibleActions = nil
 	intent.SuccessCriteria = intent.SuccessCriteria[:1]
-	contentHash, err := services.NewIntentService(intentRepository, testutil.DiscardLogger()).IntentHash(intent)
+	contentHash, err := intake.NewIntentService(intentRepository, testutil.DiscardLogger()).IntentHash(intent)
 	if err != nil {
 		t.Fatalf("could not hash the intent: %v", err)
 	}
-	intent.Signature = &models.IntentSignature{SignedBy: "user", SignedAt: time.Now().UTC(), ContentHash: contentHash}
+	intent.Signature = &intakemodels.IntentSignature{SignedBy: "user", SignedAt: time.Now().UTC(), ContentHash: contentHash}
 	if err := intentRepository.SaveIntent(intent); err != nil {
 		t.Fatalf("could not save the intent: %v", err)
 	}
@@ -128,17 +137,17 @@ func waveSevenSignedReadOnlyIntent(t *testing.T, forgeFileStore storage.FileStor
 func waveSevenPassPhasesUpToVerify(t *testing.T, forgeFileStore storage.FileStore) {
 	t.Helper()
 
-	phaseService := services.NewPhaseService(repositories.NewProjectRepository(forgeFileStore),
-		repositories.NewAuditRepository(forgeFileStore), testutil.DiscardLogger(), time.Now)
-	for _, phaseGate := range models.PipelinePhases() {
-		if phaseGate.Phase == models.PhaseVerify {
+	phaseService := shared.NewPhaseService(sharedrepositories.NewProjectRepository(forgeFileStore),
+		sharedrepositories.NewAuditRepository(forgeFileStore), testutil.DiscardLogger(), time.Now)
+	for _, phaseGate := range sharedmodels.PipelinePhases() {
+		if phaseGate.Phase == sharedmodels.PhaseVerify {
 			return
 		}
 		if err := phaseService.StartPhase(phaseGate.Phase); err != nil {
 			t.Fatalf("could not start %s: %v", phaseGate.Phase, err)
 		}
-		gate := models.GateRecord{Gate: phaseGate.Gate, Decision: models.GateDecisionApproved,
-			DecidedBy: models.GateDeciderUser, DecidedAt: time.Now().UTC()}
+		gate := sharedmodels.GateRecord{Gate: phaseGate.Gate, Decision: sharedmodels.GateDecisionApproved,
+			DecidedBy: sharedmodels.GateDeciderUser, DecidedAt: time.Now().UTC()}
 		if err := phaseService.RecordGate(gate); err != nil {
 			t.Fatalf("could not record %s: %v", phaseGate.Gate, err)
 		}
@@ -187,14 +196,14 @@ func waveSevenListReports(t *testing.T, workingDirectory string) []string {
 }
 
 // waveSevenReadReport decodes one saved verify report.
-func waveSevenReadReport(t *testing.T, workingDirectory string, reportName string) models.VerifyReport {
+func waveSevenReadReport(t *testing.T, workingDirectory string, reportName string) verifymodels.VerifyReport {
 	t.Helper()
 
 	content, err := os.ReadFile(filepath.Join(workingDirectory, ".forge", "reports", reportName))
 	if err != nil {
 		t.Fatalf("could not read %s: %v", reportName, err)
 	}
-	var report models.VerifyReport
+	var report verifymodels.VerifyReport
 	if err := json.Unmarshal(content, &report); err != nil {
 		t.Fatalf("%s is not a VerifyReport: %v", reportName, err)
 	}
@@ -202,7 +211,7 @@ func waveSevenReadReport(t *testing.T, workingDirectory string, reportName strin
 }
 
 // waveSevenLatestReport decodes the newest saved report (the last name in the list is the newest one written here).
-func waveSevenLatestReport(t *testing.T, workingDirectory string) models.VerifyReport {
+func waveSevenLatestReport(t *testing.T, workingDirectory string) verifymodels.VerifyReport {
 	t.Helper()
 
 	names := waveSevenListReports(t, workingDirectory)
@@ -292,19 +301,19 @@ func TestVerifyBlocksWhenAnAgentNodeHasNoRecordedRuns(t *testing.T) {
 	}
 	report := waveSevenLatestReport(t, workingDirectory)
 	foundAgentNode := false
-	for _, node := range report.Layers[models.LayerL1].Nodes {
+	for _, node := range report.Layers[verifymodels.LayerL1].Nodes {
 		if node.ID == "find_jobs" {
 			foundAgentNode = true
-			if node.Status != models.CheckStatusUnknown {
+			if node.Status != sharedmodels.CheckStatusUnknown {
 				t.Errorf("expected the agent node unknown, got %q", node.Status)
 			}
 		}
 	}
 	if !foundAgentNode {
-		t.Errorf("expected the agent node in the L1 result, got %+v", report.Layers[models.LayerL1])
+		t.Errorf("expected the agent node in the L1 result, got %+v", report.Layers[verifymodels.LayerL1])
 	}
-	for _, layerName := range []string{models.LayerL2, models.LayerL3, models.LayerL4} {
-		if _, found := report.Layers[layerName]; found && report.Layers[layerName].Status != models.CheckStatusSkipped {
+	for _, layerName := range []string{verifymodels.LayerL2, verifymodels.LayerL3, verifymodels.LayerL4} {
+		if _, found := report.Layers[layerName]; found && report.Layers[layerName].Status != sharedmodels.CheckStatusSkipped {
 			t.Errorf("expected %s not run after an unknown L1, got %+v", layerName, report.Layers[layerName])
 		}
 	}
@@ -475,7 +484,7 @@ func TestVerifyWritesTraceabilityWithL4Criteria(t *testing.T) {
 	if exitCode != 0 {
 		t.Fatalf("expected exit 0, got %d\nstdout: %s\nstderr: %s", exitCode, standardOutput, errorOutput)
 	}
-	var matrix models.TraceabilityMatrix
+	var matrix designmodels.TraceabilityMatrix
 	if err := json.Unmarshal(readForgeFile(t, workingDirectory, "traceability.json"), &matrix); err != nil {
 		t.Fatalf("traceability.json is not a matrix: %v", err)
 	}
@@ -483,11 +492,11 @@ func TestVerifyWritesTraceabilityWithL4Criteria(t *testing.T) {
 		t.Errorf("expected schema_version 1 and three criteria, got %+v", matrix)
 	}
 	report := waveSevenLatestReport(t, workingDirectory)
-	if len(report.Layers[models.LayerL4].Criteria) != len(matrix.Criteria) {
-		t.Errorf("expected the L4 criteria to match the matrix, got %+v", report.Layers[models.LayerL4].Criteria)
+	if len(report.Layers[verifymodels.LayerL4].Criteria) != len(matrix.Criteria) {
+		t.Errorf("expected the L4 criteria to match the matrix, got %+v", report.Layers[verifymodels.LayerL4].Criteria)
 	}
 	for _, criterion := range matrix.Criteria {
-		if criterion.Status == models.CheckStatusUnknown && report.Verdict == models.VerdictPass {
+		if criterion.Status == sharedmodels.CheckStatusUnknown && report.Verdict == verifymodels.VerdictPass {
 			t.Errorf("criterion %s is unknown but the verdict is pass", criterion.ID)
 		}
 	}
@@ -610,10 +619,10 @@ func waveSevenWriteRunLines(t *testing.T, workingDirectory string) {
 	for runNumber := 1; runNumber <= 6; runNumber++ {
 		startedAt := start.Add(time.Duration(runNumber) * 10 * time.Minute)
 		finishedAt := startedAt.Add(20 * time.Second)
-		entry := models.RunIndexEntry{SchemaVersion: models.CurrentRunIndexSchemaVersion, RunID: fmt.Sprintf("run-%d", runNumber),
-			Status: models.RunStatusSucceeded, Trigger: models.RunTriggerSchedule, StartedAt: startedAt, FinishedAt: &finishedAt, RecordedAt: finishedAt}
+		entry := deploymodels.RunIndexEntry{SchemaVersion: deploymodels.CurrentRunIndexSchemaVersion, RunID: fmt.Sprintf("run-%d", runNumber),
+			Status: deploymodels.RunStatusSucceeded, Trigger: deploymodels.RunTriggerSchedule, StartedAt: startedAt, FinishedAt: &finishedAt, RecordedAt: finishedAt}
 		if runNumber == 6 {
-			entry.Status = models.RunStatusFailed
+			entry.Status = deploymodels.RunStatusFailed
 			entry.FailedNode = "publish"
 			entry.ErrorCode = "unauthorized"
 			entry.Reason = "the X API refused the token"
@@ -669,7 +678,7 @@ func seedPromotedVersions(t *testing.T, workingDirectory string) {
 	t.Helper()
 
 	forgeFileStore := storage.NewLocalFileStore(filepath.Join(workingDirectory, ".forge"))
-	versionRepository := repositories.NewVersionRepository(forgeFileStore, storage.NewLocalFileStore(workingDirectory))
+	versionRepository := deployrepositories.NewVersionRepository(forgeFileStore, storage.NewLocalFileStore(workingDirectory))
 	createdAt := time.Now().UTC().Add(-48 * time.Hour).Truncate(time.Second)
 	parentVersion := ""
 	for versionIndex, version := range []string{"v1.0.0", "v1.1.0"} {
@@ -678,30 +687,30 @@ func seedPromotedVersions(t *testing.T, workingDirectory string) {
 			t.Fatalf("could not write the spec of %s: %v", version, err)
 		}
 		digest := sha256.Sum256(specData)
-		fileRecords := []models.VersionFileRecord{{Path: "spec.yaml", SHA256: hex.EncodeToString(digest[:])}}
+		fileRecords := []deploymodels.VersionFileRecord{{Path: "spec.yaml", SHA256: hex.EncodeToString(digest[:])}}
 		contentDigest := sha256.Sum256([]byte(fileRecords[0].SHA256 + "  " + fileRecords[0].Path + "\n"))
-		meta := &models.WorkflowVersionMeta{SchemaVersion: models.CurrentVersionStoreSchemaVersion, Version: version,
-			ParentVersion: parentVersion, Bump: models.WorkflowVersionBumpInitial, Trigger: models.VersionTrigger{Kind: models.VersionTriggerInitial},
-			SpecHash: strings.Repeat("b", 64), Verdict: models.VerdictPass, Files: fileRecords,
+		meta := &deploymodels.WorkflowVersionMeta{SchemaVersion: deploymodels.CurrentVersionStoreSchemaVersion, Version: version,
+			ParentVersion: parentVersion, Bump: deploymodels.WorkflowVersionBumpInitial, Trigger: deploymodels.VersionTrigger{Kind: deploymodels.VersionTriggerInitial},
+			SpecHash: strings.Repeat("b", 64), Verdict: verifymodels.VerdictPass, Files: fileRecords,
 			ContentHash: hex.EncodeToString(contentDigest[:]), CreatedAt: createdAt.Add(time.Duration(versionIndex) * time.Hour)}
 		if versionIndex == 1 {
-			meta.Bump = models.WorkflowVersionBumpMinor
-			meta.Trigger = models.VersionTrigger{Kind: models.VersionTriggerUserRequest, Detail: "tighter schedule"}
+			meta.Bump = deploymodels.WorkflowVersionBumpMinor
+			meta.Trigger = deploymodels.VersionTrigger{Kind: deploymodels.VersionTriggerUserRequest, Detail: "tighter schedule"}
 		}
 		if err := versionRepository.SaveVersionMeta(meta); err != nil {
 			t.Fatalf("could not save the meta of %s: %v", version, err)
 		}
 		parentVersion = version
 	}
-	index := &models.VersionIndex{SchemaVersion: models.CurrentVersionStoreSchemaVersion, Versions: []models.VersionIndexEntry{
+	index := &deploymodels.VersionIndex{SchemaVersion: deploymodels.CurrentVersionStoreSchemaVersion, Versions: []deploymodels.VersionIndexEntry{
 		{Version: "v1.0.0", RecordedAt: createdAt}, {Version: "v1.1.0", RecordedAt: createdAt.Add(time.Hour)}}}
 	if err := versionRepository.SaveVersionIndex(index); err != nil {
 		t.Fatalf("could not save the index: %v", err)
 	}
-	pointer := &models.LiveVersionPointer{SchemaVersion: models.CurrentVersionStoreSchemaVersion, LiveVersion: "v1.1.0",
-		UpdatedAt: createdAt.Add(2 * time.Hour), Changes: []models.LiveVersionChange{
-			{At: createdAt, Kind: models.LiveVersionChangePromote, ToVersion: "v1.0.0"},
-			{At: createdAt.Add(2 * time.Hour), Kind: models.LiveVersionChangePromote, FromVersion: "v1.0.0", ToVersion: "v1.1.0"}}}
+	pointer := &deploymodels.LiveVersionPointer{SchemaVersion: deploymodels.CurrentVersionStoreSchemaVersion, LiveVersion: "v1.1.0",
+		UpdatedAt: createdAt.Add(2 * time.Hour), Changes: []deploymodels.LiveVersionChange{
+			{At: createdAt, Kind: deploymodels.LiveVersionChangePromote, ToVersion: "v1.0.0"},
+			{At: createdAt.Add(2 * time.Hour), Kind: deploymodels.LiveVersionChangePromote, FromVersion: "v1.0.0", ToVersion: "v1.1.0"}}}
 	if err := versionRepository.SaveLivePointer(pointer); err != nil {
 		t.Fatalf("could not save the live pointer: %v", err)
 	}
@@ -719,7 +728,7 @@ func TestHistoryAndRollbackOnRealBinary(t *testing.T) {
 	}
 	waveFiveRunExpecting(t, workingDirectory, environment, 0, "rollback")
 
-	var pointer models.LiveVersionPointer
+	var pointer deploymodels.LiveVersionPointer
 	if err := json.Unmarshal(readForgeFile(t, workingDirectory, filepath.Join("versions", "live.json")), &pointer); err != nil {
 		t.Fatalf("live.json is not a pointer: %v", err)
 	}
@@ -824,9 +833,9 @@ func waveSevenSeedRecurringProject(t *testing.T, projectDirectory string) {
 	if err := forgeFileStore.WriteFile("state.json", []byte("{}")); err != nil {
 		t.Fatalf("could not write state.json: %v", err)
 	}
-	claim := testutil.NewTestClaim("C1", models.ClaimFacetPlatform, models.ClaimLevelMust)
+	claim := testutil.NewTestClaim("C1", researchmodels.ClaimFacetPlatform, researchmodels.ClaimLevelMust)
 	claim.Claim = "The X API free tier allows 17 posts per 24 hours per user."
-	if err := repositories.NewResearchRepository(forgeFileStore).AppendClaims([]models.Claim{claim}); err != nil {
+	if err := researchrepositories.NewResearchRepository(forgeFileStore).AppendClaims([]researchmodels.Claim{claim}); err != nil {
 		t.Fatalf("could not append the claim: %v", err)
 	}
 	waveSevenPinXPostingRecipe(t, projectDirectory)
@@ -847,9 +856,9 @@ func waveSevenPinXPostingRecipe(t *testing.T, projectDirectory string) {
 	if err := json.Unmarshal([]byte(recipeOutput), &shown); err != nil {
 		t.Fatalf("recipes show --json is not JSON: %v\n%s", err, recipeOutput)
 	}
-	lock := &models.ForgeLock{SchemaVersion: models.CurrentForgeLockSchemaVersion,
-		Recipes: []models.LockedItem{{ID: "social/x-posting", Version: shown.Version, Hash: shown.ContentHash}}}
-	if err := repositories.NewLockRepository(storage.NewLocalFileStore(projectDirectory)).SaveLock(lock); err != nil {
+	lock := &sharedmodels.ForgeLock{SchemaVersion: sharedmodels.CurrentForgeLockSchemaVersion,
+		Recipes: []sharedmodels.LockedItem{{ID: "social/x-posting", Version: shown.Version, Hash: shown.ContentHash}}}
+	if err := sharedrepositories.NewLockRepository(storage.NewLocalFileStore(projectDirectory)).SaveLock(lock); err != nil {
 		t.Fatalf("could not save forge.lock: %v", err)
 	}
 }

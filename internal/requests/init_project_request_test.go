@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"harness_cli/internal/apperrors"
+	"harness_cli/internal/apperrors/sharederrors"
 )
 
 func TestInitProjectRequestAcceptsAValidRequest(t *testing.T) {
@@ -32,7 +32,7 @@ func TestInitProjectRequestRejectsBadInput(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			err := testCase.request.Validate()
 
-			var invalidInputError *apperrors.ErrInvalidInput
+			var invalidInputError *sharederrors.ErrInvalidInput
 			if !errors.As(err, &invalidInputError) {
 				t.Fatalf("expected ErrInvalidInput, got %v", err)
 			}
