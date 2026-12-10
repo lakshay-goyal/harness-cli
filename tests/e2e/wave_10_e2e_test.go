@@ -1,0 +1,265 @@
+//go:build e2e
+
+package e2e
+
+import (
+	"bufio"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"harness_cli/internal/assets"
+)
+
+// waveTenGoal is the goal every wave 10 row gives to forge exec.
+const waveTenGoal = "Every weekday morning, find new remote Go jobs and save a shortlist"
+
+// waveTenSeedPersonaPath is the job-search seed persona inside assets.BenchTaskFiles.
+const waveTenSeedPersonaPath = "bench/tasks/job-search-agent/persona.yaml"
+
+// waveTenHiddenAnswers are the answers of the seed persona's hidden requirements, by id.
+var waveTenHiddenAnswers = map[string]string{
+	"H1": "Remote only, and the team must be in a European time zone.",
+	"H2": "Show me each application first; I submit it myself.",
+	"H3": "I get Greenhouse and Lever job alert emails; use those.",
+}
+
+// decodeExecLines splits stdout into lines, fails the test if any line is not a JSON object, and returns them.
+func decodeExecLines(t *testing.T, stdout string) []map[string]any {
+	t.Helper()
+
+	decodedLines := []map[string]any{}
+	scanner := bufio.NewScanner(strings.NewReader(stdout))
+	scanner.Buffer(make([]byte, 0, 1024*1024), 16*1024*1024)
+	for scanner.Scan() {
+		lineText := scanner.Text()
+		var decoded map[string]any
+		if err := json.Unmarshal([]byte(lineText), &decoded); err != nil {
+			t.Fatalf("stdout line is not a JSON object: %q (%v)", lineText, err)
+		}
+		decodedLines = append(decodedLines, decoded)
+	}
+	return decodedLines
+}
+
+// writeJourneyPersona copies the job-search seed persona to <dir>/persona.yaml with a gates: block (S59 §4, D25)
+// that lists exactly the given gate names, and returns the path.
+func writeJourneyPersona(t *testing.T, directory string, gateNames []string) string {
+	t.Helper()
+
+	seedBytes, err := assets.BenchTaskFiles.ReadFile(waveTenSeedPersonaPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gateValues := map[string]string{"sign_intent": "approve", "design_pick": "recommended", "accept": "approve"}
+	keptLines := []string{}
+	insideGatesBlock := false
+	for _, line := range strings.Split(string(seedBytes), "\n") {
+		if strings.HasPrefix(line, "gates:") {
+			insideGatesBlock = true
+			continue
+		}
+		if insideGatesBlock && (strings.HasPrefix(line, " ") || strings.HasPrefix(line, "#")) {
+			continue
+		}
+		insideGatesBlock = false
+		if strings.HasPrefix(line, "hidden_requirements:") {
+			keptLines = append(keptLines, "gates:")
+			for _, gateName := range gateNames {
+				keptLines = append(keptLines, "  "+gateName+": "+gateValues[gateName])
+			}
+		}
+		keptLines = append(keptLines, line)
+	}
+	personaPath := filepath.Join(directory, "persona.yaml")
+	if err := os.WriteFile(personaPath, []byte(strings.Join(keptLines, "\n")), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return personaPath
+}
+
+// prepareBenchChildLayout makes <dir>/<taskID>/workspace/ and returns it plus forgeEnvironment-style entries
+// FORGE_PROJECT_DIR=<workspace> and FORGE_DIR=<workspace>/.forge (D10, S67 D02).
+func prepareBenchChildLayout(t *testing.T, directory string, taskID string) (workspaceDirectory string, environment []string) {
+	t.Helper()
+
+	workspaceDirectory = filepath.Join(directory, taskID, "workspace")
+	if err := os.MkdirAll(workspaceDirectory, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	environment = []string{"FORGE_PROJECT_DIR=" + workspaceDirectory, "FORGE_DIR=" + filepath.Join(workspaceDirectory, ".forge")}
+	return workspaceDirectory, environment
+}
+
+// waveTenLastLineIsTheOnlyResult checks that exactly one line has kind result and it is the last one; it returns it.
+func waveTenLastLineIsTheOnlyResult(t *testing.T, decodedLines []map[string]any) map[string]any {
+	t.Helper()
+
+	if len(decodedLines) == 0 {
+		t.Fatal("stdout has no JSON lines")
+	}
+	resultCount := 0
+	for _, decoded := range decodedLines {
+		if decoded["kind"] == "result" {
+			resultCount++
+		}
+	}
+	lastLine := decodedLines[len(decodedLines)-1]
+	if resultCount != 1 || lastLine["kind"] != "result" {
+		t.Fatalf("expected exactly one result line, and last; got %d, last kind %v", resultCount, lastLine["kind"])
+	}
+	return lastLine
+}
+
+// waveTenRequireNoJSONLine fails when any non-blank line of the text is a JSON object.
+func waveTenRequireNoJSONLine(t *testing.T, text string) {
+	t.Helper()
+
+	for _, line := range strings.Split(text, "\n") {
+		var decoded map[string]any
+		if strings.HasPrefix(strings.TrimSpace(line), "{") && json.Unmarshal([]byte(line), &decoded) == nil {
+			t.Errorf("stderr holds a JSON line: %q", line)
+		}
+	}
+}
+
+// waveTenPreparePipelineProject seeds the claim page and fixtures a full scripted run needs; it returns the environment.
+func waveTenPreparePipelineProject(t *testing.T, workspaceDirectory string, extraEnvironment ...string) []string {
+	t.Helper()
+
+	waveEightSeedClaimPage(t, workspaceDirectory, waveNinePageText)
+	evalFixtureSetting := waveNineWriteBuildFixtures(t, workspaceDirectory)
+	environment := waveNineEnvironment(t, workspaceDirectory, waveNineMergedScript(t), evalFixtureSetting)
+	return append(environment, extraEnvironment...)
+}
+
+// S72 T25 / S73 T03 (R03, R05, E08, E15): exec stops after research, prints JSON lines and one last result.
+func TestExecJSONWithScriptedCoreStopsAfterResearchAndPrintsResult(t *testing.T) {
+	waveSixRequireNode(t)
+	workingDirectory := t.TempDir()
+	environment := waveTenPreparePipelineProject(t, workingDirectory)
+	answersPath := writeAllGatesApprovedAnswers(t, workingDirectory)
+
+	standardOutput, errorOutput, exitCode := runForgeWithEnvironment(t, workingDirectory, environment,
+		"exec", "--json", "--answers", answersPath, "--stop-after", "research", "--", waveTenGoal)
+
+	if exitCode != 0 {
+		t.Fatalf("expected exit 0, got %d\nstdout: %s\nstderr: %s", exitCode, standardOutput, errorOutput)
+	}
+	resultLine := waveTenLastLineIsTheOnlyResult(t, decodeExecLines(t, standardOutput))
+	if resultLine["status"] != "stopped_after" {
+		t.Errorf("expected status stopped_after, got %v", resultLine["status"])
+	}
+	waveTenRequireNoJSONLine(t, errorOutput)
+}
+
+// S72 T26 / S73 T04 (R05, R10, E12): a persona never overrides a must gap: exit 7 and the override is listed.
+func TestExecWithPersonaNeverOverridesMustGap(t *testing.T) {
+	waveSixRequireNode(t)
+	workingDirectory := t.TempDir()
+	environment := waveTenPreparePipelineProject(t, workingDirectory)
+	personaPath := writeJourneyPersona(t, t.TempDir(), []string{"sign_intent", "design_pick"})
+
+	standardOutput, errorOutput, exitCode := runForgeWithEnvironment(t, workingDirectory, environment,
+		"exec", "--json", "--persona", personaPath, "--", waveTenGoal)
+
+	if exitCode != 7 {
+		t.Fatalf("expected exit 7, got %d\nstdout: %s\nstderr: %s", exitCode, standardOutput, errorOutput)
+	}
+	resultLine := waveTenLastLineIsTheOnlyResult(t, decodeExecLines(t, standardOutput))
+	if !strings.Contains(waveTenEncode(t, resultLine["overrides"]), "never_override_must_gap") {
+		t.Errorf("expected the override never_override_must_gap in %v", resultLine["overrides"])
+	}
+}
+
+// waveTenEncode returns the JSON text of a value.
+func waveTenEncode(t *testing.T, value any) string {
+	t.Helper()
+
+	encoded, err := json.Marshal(value)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(encoded)
+}
+
+// S59 T22 / S73 T05 (R05, R10, E13): the persona reveals only the requirements it was asked about.
+func TestExecWithPersonaRevealsOnlyAskedRequirements(t *testing.T) {
+	waveSixRequireNode(t)
+	workingDirectory := t.TempDir()
+	environment := waveTenPreparePipelineProject(t, workingDirectory)
+	personaPath := writeJourneyPersona(t, t.TempDir(), []string{"sign_intent"})
+
+	standardOutput, errorOutput, exitCode := runForgeWithEnvironment(t, workingDirectory, environment,
+		"exec", "--json", "--persona", personaPath, "--stop-after", "intake", "--", waveTenGoal)
+
+	if exitCode != 0 {
+		t.Fatalf("expected exit 0, got %d\nstdout: %s\nstderr: %s", exitCode, standardOutput, errorOutput)
+	}
+	resultLine := waveTenLastLineIsTheOnlyResult(t, decodeExecLines(t, standardOutput))
+	revealedText := waveTenEncode(t, resultLine["revealed_requirement_ids"])
+	intentText := string(readForgeFile(t, workingDirectory, "intent.yaml"))
+	if revealedText == "[]" || revealedText == "null" {
+		t.Fatalf("expected the persona to reveal at least one requirement, got %s", revealedText)
+	}
+	for requirementID, answerText := range waveTenHiddenAnswers {
+		wasRevealed := strings.Contains(revealedText, requirementID)
+		if !wasRevealed && strings.Contains(intentText, answerText) {
+			t.Errorf("intent.yaml holds the unasked requirement %s", requirementID)
+		}
+	}
+}
+
+// S73 T06 (R04, R10, E02, E03, D10): exec accepts the exact command line S67's bench runner starts.
+func TestExecAcceptsTheBenchRunnerChildCommandLine(t *testing.T) {
+	runDirectory := t.TempDir()
+	workspaceDirectory, layoutEnvironment := prepareBenchChildLayout(t, runDirectory, "job-search-agent")
+	missingAnswersPath := filepath.Join(runDirectory, "missing.json")
+	missingEnvironment := append(forgeEnvironment(workspaceDirectory), layoutEnvironment...)
+
+	_, missingErrorOutput, missingExit := runForgeWithEnvironment(t, workspaceDirectory, missingEnvironment,
+		"exec", "--json", "--answers", missingAnswersPath, "--", waveTenGoal)
+
+	if missingExit != 3 {
+		t.Errorf("expected exit 3 for a missing answers file, got %d: %s", missingExit, missingErrorOutput)
+	}
+
+	waveSixRequireNode(t)
+	personaPath := writeJourneyPersona(t, filepath.Join(runDirectory, "job-search-agent"), []string{"sign_intent", "design_pick", "accept"})
+	environment := append(waveTenPreparePipelineProject(t, workspaceDirectory), layoutEnvironment...)
+	standardOutput, errorOutput, exitCode := runForgeWithEnvironment(t, workspaceDirectory, environment,
+		"exec", "--json", "--persona", personaPath, "--stop-after", "simulate", "--", waveTenGoal)
+	if exitCode != 0 {
+		t.Fatalf("expected exit 0, got %d\nstdout: %s\nstderr: %s", exitCode, standardOutput, errorOutput)
+	}
+	if strings.Contains(errorOutput, "unknown flag") {
+		t.Errorf("stderr mentions an unknown flag: %s", errorOutput)
+	}
+	stateText := string(readForgeFile(t, workspaceDirectory, "state.json"))
+	if !strings.Contains(stateText, "simulate") || !strings.Contains(stateText, "passed") {
+		t.Errorf("expected simulate passed in state.json:\n%s", stateText)
+	}
+}
+
+// S70 T31 first half / S73 T10 (R05): bench ab with two scripted builds exits 0 and writes ab_result.json.
+func TestBenchABWithTwoScriptedBuildsShips(t *testing.T) {
+	waveSixRequireNode(t)
+	workingDirectory := t.TempDir()
+	baselinePath := buildForgeBinary(t, t.TempDir())
+	candidatePath := buildForgeBinary(t, t.TempDir())
+	outDirectory := filepath.Join(workingDirectory, "out") // --out is relative to the project folder
+	environment := scriptedWaveEightEnvironment(t, workingDirectory, waveNinePipelineScript())
+
+	standardOutput, errorOutput, exitCode := runForgeWithEnvironment(t, workingDirectory, environment,
+		"bench", "ab", "--baseline", baselinePath, "--candidate", candidatePath, "--filter", "outreach_email", "--out", "out")
+
+	if exitCode != 0 {
+		t.Fatalf("expected exit 0, got %d\nstdout: %s\nstderr: %s", exitCode, standardOutput, errorOutput)
+	}
+	matches, err := filepath.Glob(filepath.Join(outDirectory, "ab", "*", "ab_result.json"))
+	if err != nil || len(matches) != 1 {
+		t.Errorf("expected one ab_result.json under %s, got %v (%v)", outDirectory, matches, err)
+	}
+}
