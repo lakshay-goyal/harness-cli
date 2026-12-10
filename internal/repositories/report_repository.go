@@ -33,6 +33,8 @@ type ReportRepository interface {
 	SaveReport(report *models.VerifyReport) (path string, err error)
 	// FindLatestReport loads the newest report in reports/, or returns an fs.ErrNotExist error.
 	FindLatestReport() (*models.VerifyReport, error)
+	// FindLatestReportPath returns the forge-folder path of the newest report in reports/, or an fs.ErrNotExist error.
+	FindLatestReportPath() (string, error)
 	// FindReport loads the report at a path relative to the forge folder.
 	FindReport(relativePath string) (*models.VerifyReport, error)
 }
@@ -74,16 +76,26 @@ func (repository *reportRepository) SaveReport(report *models.VerifyReport) (str
 // stamps, the highest number) and loads it. A newest report that cannot be read is an error;
 // an older report is never shown instead, because it would describe a state the project left.
 func (repository *reportRepository) FindLatestReport() (*models.VerifyReport, error) {
-	listedFiles, err := repository.fileStore.ListFiles(reportsDirectory)
+	latestPath, err := repository.FindLatestReportPath()
 	if err != nil {
 		return nil, err
+	}
+	return repository.FindReport(latestPath)
+}
+
+// FindLatestReportPath returns "reports/<newest report name>". No recognised report gives an fs.ErrNotExist
+// error; a failing list gives the store error unchanged.
+func (repository *reportRepository) FindLatestReportPath() (string, error) {
+	listedFiles, err := repository.fileStore.ListFiles(reportsDirectory)
+	if err != nil {
+		return "", err
 	}
 
 	latestName, found := pickLatestReportName(listedFiles)
 	if !found {
-		return nil, &fs.PathError{Op: "find latest report", Path: reportsDirectory, Err: fs.ErrNotExist}
+		return "", &fs.PathError{Op: "find latest report", Path: reportsDirectory, Err: fs.ErrNotExist}
 	}
-	return repository.FindReport(path.Join(reportsDirectory, latestName))
+	return path.Join(reportsDirectory, latestName), nil
 }
 
 // FindReport reads and decodes one report. Store and decode errors come back unchanged.

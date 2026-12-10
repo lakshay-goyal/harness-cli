@@ -1114,3 +1114,68 @@ func TestDeployWithoutProbeNeverNeedsConnectorsFile(t *testing.T) {
 		t.Errorf("expected no probe record for a plain deploy, got %v", probeRecords)
 	}
 }
+
+// waveTwelveSucceedingNodeScript writes a fake node command that reports the run as succeeded and exits 0.
+func waveTwelveSucceedingNodeScript(t *testing.T, directory string) string {
+	t.Helper()
+
+	scriptPath := filepath.Join(directory, "fake-node-succeeded.sh")
+	scriptText := "#!/bin/sh\nfor lastArgument; do :; done\n" +
+		`echo "{\"run_id\":\"$lastArgument\",\"status\":\"succeeded\"}"` + "\nexit 0\n"
+	if err := os.WriteFile(scriptPath, []byte(scriptText), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return scriptPath
+}
+
+// waveTwelveSeedPassedReport writes the passed verify report that forge verify saves, for the deployed spec.yaml.
+// The fixture seeds the passed verify phase by hand (waveSixSeedVerifyPassed), so its report is seeded the same way.
+func waveTwelveSeedPassedReport(t *testing.T, workingDirectory string) {
+	t.Helper()
+
+	forgeFileStore := storage.NewLocalFileStore(filepath.Join(workingDirectory, ".forge"))
+	specService := services.NewSpecService(repositories.NewSpecRepository(forgeFileStore), testutil.DiscardLogger())
+	spec, err := specService.GetSpec(models.DefaultSpecPath)
+	if err != nil {
+		t.Fatalf("could not load the spec: %v", err)
+	}
+	specHash, err := specService.SpecHash(spec)
+	if err != nil {
+		t.Fatalf("could not hash the spec: %v", err)
+	}
+	report := &models.VerifyReport{SchemaVersion: models.CurrentVerifyReportSchemaVersion, Workflow: spec.ID,
+		SpecHash: specHash, Verdict: models.VerdictPass, Layers: map[string]models.LayerResult{}, CreatedAt: time.Now().UTC()}
+	if _, err := repositories.NewReportRepository(forgeFileStore).SaveReport(report); err != nil {
+		t.Fatalf("could not save the report: %v", err)
+	}
+}
+
+// Branch review B01 (node): a normal deploy records v1.0.0 and the canary pass makes it live, with no hand-seeded
+// version store, so forge history shows it and forge rollback finds a live version.
+func TestDeployRecordsTheFirstVersionAndTheCanaryPassMakesItLive(t *testing.T) {
+	workingDirectory := t.TempDir()
+	requireNodeForWaveTwelve(t)
+	environment, _ := waveSixAcceptedProject(t, workingDirectory)
+	environment = append(environment, "FORGE_DEPLOYER=fake")
+	waveEightScriptUnchangedRecheck(t, workingDirectory)
+	waveTwelveSeedPassedReport(t, workingDirectory)
+	waveFiveRunExpecting(t, workingDirectory, environment, 0, "deploy")
+
+	afterDeploy := waveFiveRunExpecting(t, workingDirectory, environment, 0, "history")
+	succeedingEnvironment := waveTwelveWithFakeNode(environment, waveTwelveSucceedingNodeScript(t, workingDirectory))
+	for runNumber := 0; runNumber < 10 && !strings.Contains(string(readForgeFile(t, workingDirectory, "deploy/deployment.json")), `"live"`); runNumber++ {
+		waveFiveRunExpecting(t, workingDirectory, succeedingEnvironment, 0, "runs", "start")
+	}
+	afterCanary := waveFiveRunExpecting(t, workingDirectory, environment, 0, "history")
+	_, rollbackErrors, rollbackExit := runForgeWithEnvironment(t, workingDirectory, environment, "rollback")
+
+	if !strings.Contains(afterDeploy, "v1.0.0") || !strings.Contains(afterDeploy, "candidate") {
+		t.Errorf("expected v1.0.0 as a candidate after deploy:\n%s", afterDeploy)
+	}
+	if !strings.Contains(afterCanary, "Live version: v1.0.0") {
+		t.Errorf("expected v1.0.0 live after the canary passed:\n%s", afterCanary)
+	}
+	if rollbackExit != 3 || !strings.Contains(rollbackErrors, "no version older than v1.0.0") {
+		t.Errorf("expected rollback to find v1.0.0 live and nothing older (exit 3), got %d: %s", rollbackExit, rollbackErrors)
+	}
+}
