@@ -3,9 +3,12 @@ package repositories
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"reflect"
 	"strings"
 	"testing"
 	"testing/fstest"
+
+	"harness_cli/internal/assets"
 )
 
 // recipeLibraryTestDirectory is the folder name the recipe repository tests use inside their fake file system.
@@ -216,5 +219,45 @@ func TestSplitFrontMatterNamesTheMissingLineBreakAfterTheClosingLine(t *testing.
 
 	if err == nil || !strings.Contains(err.Error(), "followed by a line break") {
 		t.Errorf("expected the line-break reason, got %v", err)
+	}
+}
+
+// T01 (S82 R01, E14, E30): the real embedded library holds ten recipes sorted by id, found by walking the folders.
+func TestRecipeRepositoryListsTenEmbeddedRecipesSortedByID(t *testing.T) {
+	repository := NewRecipeRepository(assets.RecipeFiles, assets.RecipeLibraryDirectory)
+	expectedIDs := []string{
+		"connectors/gmail",
+		"connectors/google-sheets",
+		"email/cold-outreach",
+		"email/lead-follow-up",
+		"finance/invoice-reminders",
+		"jobs/job-search",
+		"reporting/weekly-report",
+		"sales/lead-enrichment",
+		"social/x-posting",
+		"support/ticket-triage",
+	}
+
+	summaries, err := repository.ListRecipeSummaries()
+
+	if err != nil {
+		t.Fatalf("expected no error, got %v", err)
+	}
+	foundIDs := []string{}
+	for _, summary := range summaries {
+		foundIDs = append(foundIDs, summary.ID)
+		if summary.Version != "v1.0.0" {
+			t.Errorf("%s: expected version v1.0.0, got %s", summary.ID, summary.Version)
+		}
+	}
+	if !reflect.DeepEqual(foundIDs, expectedIDs) {
+		t.Fatalf("expected ids %v, got %v", expectedIDs, foundIDs)
+	}
+	// A recipe id equals its folder, so FindRecipe on each id must find the file.
+	for _, recipeID := range expectedIDs {
+		recipe, findError := repository.FindRecipe(recipeID)
+		if findError != nil || recipe == nil || recipe.ID != recipeID {
+			t.Errorf("FindRecipe(%s) should find its own file, got %v and %v", recipeID, recipe, findError)
+		}
 	}
 }
