@@ -366,3 +366,121 @@ func TestSimulationRepositoryRefusesRunAndLatestOfAnotherSchemaVersion(t *testin
 		})
 	}
 }
+
+// Ids and lines of the S79 node input reader tests.
+const (
+	nodeInputsRepositorySimulationRunID = "run-20261130T000000-a1b2c3"
+	nodeInputsRepositoryFireRunID       = "run-20261204T130000-77ab01"
+	nodeInputsRepositoryDraftInputs     = `{"row":{"row_id":"r9","text":"Our release-day meme","link":"https://example.com/r9","status":"queued"}}`
+	nodeInputsRepositoryPublishInputs   = `{"text":"lol this meme is us on release day","link":"https://example.com/r9"}`
+)
+
+// nodeInputsRepositoryPath is judge/sim-inputs/<simulation run>/<fire run>/inputs.jsonl in the Forge store.
+func nodeInputsRepositoryPath() string {
+	return "judge/sim-inputs/" + nodeInputsRepositorySimulationRunID + "/" + nodeInputsRepositoryFireRunID + "/inputs.jsonl"
+}
+
+// nodeInputsRepositoryLine returns one recorded inputs.jsonl line (no newline) of the §4.1 example.
+func nodeInputsRepositoryLine(nodeID string, startedAt string, inputsJSON string) string {
+	return `{"schema_version":1,"run_id":"` + nodeInputsRepositoryFireRunID + `","node_id":"` + nodeID + `","started_at":"` + startedAt +
+		`","inputs_hash":"` + strings.Repeat("4b", 32) + `","inputs_status":"recorded","inputs":` + inputsJSON + `}`
+}
+
+// nodeInputsRepositoryStoreWith returns a memory store holding the test inputs file with the given text.
+func nodeInputsRepositoryStoreWith(t *testing.T, text string) *storage.MemoryFileStore {
+	t.Helper()
+
+	store := storage.NewMemoryFileStore()
+	if err := store.WriteFile(nodeInputsRepositoryPath(), []byte(text)); err != nil {
+		t.Fatalf("could not write the inputs file: %v", err)
+	}
+	return store
+}
+
+// T06 (R06): FindNodeInputs reads judge/sim-inputs/<run>/<fire>/inputs.jsonl in file order; a missing file is empty.
+func TestFindNodeInputsReadsRecordsInFileOrder(t *testing.T) {
+	truncatedLine := `{"schema_version":1,"run_id":"` + nodeInputsRepositoryFireRunID + `","node_id":"enrich","started_at":"2026-12-04T13:00:01.000Z",` +
+		`"inputs_hash":"` + strings.Repeat("9e", 32) + `","inputs_status":"truncated","inputs_bytes":70211}`
+	store := nodeInputsRepositoryStoreWith(t, nodeInputsRepositoryLine("draft", "2026-12-04T13:00:00.000Z", nodeInputsRepositoryDraftInputs)+"\n"+
+		nodeInputsRepositoryLine("publish", "2026-12-04T13:00:02.000Z", nodeInputsRepositoryPublishInputs)+"\n"+truncatedLine+"\n")
+	reader := NewSimulationNodeInputReader(store)
+
+	records, err := reader.FindNodeInputs(nodeInputsRepositorySimulationRunID, nodeInputsRepositoryFireRunID)
+	missingRecords, missingErr := reader.FindNodeInputs(nodeInputsRepositorySimulationRunID, "run-20261205T090000-88cd02")
+
+	if err != nil {
+		t.Fatalf("expected no error, got %v", err)
+	}
+	if models.SimulationNodeInputsFolder != "judge/sim-inputs" || models.SimulationNodeInputsFileName != "inputs.jsonl" {
+		t.Errorf("unexpected inputs location %q / %q", models.SimulationNodeInputsFolder, models.SimulationNodeInputsFileName)
+	}
+	if len(records) != 3 || records[0].NodeID != "draft" || records[1].NodeID != "publish" || records[2].NodeID != "enrich" {
+		t.Fatalf("expected draft, publish, enrich in file order, got %+v", records)
+	}
+	first := records[0]
+	expectedStart := time.Date(2026, 12, 4, 13, 0, 0, 0, time.UTC)
+	if first.SchemaVersion != 1 || first.RunID != nodeInputsRepositoryFireRunID || !first.StartedAt.Equal(expectedStart) ||
+		first.InputsHash != strings.Repeat("4b", 32) || first.InputsStatus != models.NodeInputStatusRecorded {
+		t.Errorf("unexpected first record %+v", first)
+	}
+	if string(first.Inputs) != nodeInputsRepositoryDraftInputs {
+		t.Errorf("expected the raw inputs kept, got %s", first.Inputs)
+	}
+	if records[2].InputsStatus != models.NodeInputStatusTruncated || records[2].InputsBytes != 70211 || len(records[2].Inputs) != 0 {
+		t.Errorf("unexpected truncated record %+v", records[2])
+	}
+	if missingErr != nil || len(missingRecords) != 0 {
+		t.Errorf("expected a missing file to be empty and nil, got %d records and %v", len(missingRecords), missingErr)
+	}
+	if _, isReader := NewSimulationRepository(store, nil).(SimulationNodeInputReader); !isReader {
+		t.Error("expected the S44 simulation repository to implement SimulationNodeInputReader too")
+	}
+}
+
+// T07 (R07; E13, finder E20, E21): bad lines are ErrSimulationOutputUnreadable with the 1-based line; a storage
+// error comes back unchanged.
+func TestFindNodeInputsRejectsBadLines(t *testing.T) {
+	goodLine := nodeInputsRepositoryLine("draft", "2026-12-04T13:00:00.000Z", nodeInputsRepositoryDraftInputs)
+	testCases := []struct {
+		name         string
+		text         string
+		expectedLine int
+	}{
+		{name: "not JSON", text: goodLine + "\n{bad\n", expectedLine: 2},
+		{name: "a partial last line", text: goodLine + "\n" + goodLine[:40], expectedLine: 2},
+		{name: "a blank middle line", text: goodLine + "\n\n" + goodLine + "\n", expectedLine: 2},
+		{name: "an unknown field", text: strings.Replace(goodLine, `"schema_version":1,`, `"schema_version":1,"extra":1,`, 1) + "\n", expectedLine: 1},
+		{name: "schema_version 2", text: goodLine + "\n" + strings.Replace(goodLine, `"schema_version":1`, `"schema_version":2`, 1) + "\n", expectedLine: 2},
+		{name: "no schema_version", text: strings.Replace(goodLine, `"schema_version":1,`, "", 1) + "\n", expectedLine: 1},
+		{name: "a started_at that is not a time", text: strings.Replace(goodLine, "2026-12-04T13:00:00.000Z", "yesterday", 1) + "\n", expectedLine: 1},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			reader := NewSimulationNodeInputReader(nodeInputsRepositoryStoreWith(t, testCase.text))
+
+			_, err := reader.FindNodeInputs(nodeInputsRepositorySimulationRunID, nodeInputsRepositoryFireRunID)
+
+			var unreadableError *apperrors.ErrSimulationOutputUnreadable
+			if !errors.As(err, &unreadableError) {
+				t.Fatalf("expected ErrSimulationOutputUnreadable, got %v", err)
+			}
+			if unreadableError.File != nodeInputsRepositoryPath() || unreadableError.Line != testCase.expectedLine {
+				t.Errorf("expected %s line %d, got %s line %d", nodeInputsRepositoryPath(), testCase.expectedLine, unreadableError.File, unreadableError.Line)
+			}
+			if apperrors.ExitCodeFor(err) != apperrors.ExitCodeInternalError {
+				t.Errorf("expected exit 1, got %d", apperrors.ExitCodeFor(err))
+			}
+		})
+	}
+
+	t.Run("a storage error comes back unchanged", func(t *testing.T) {
+		reader := NewSimulationNodeInputReader(testutil.FailingFileStore{})
+
+		_, err := reader.FindNodeInputs(nodeInputsRepositorySimulationRunID, nodeInputsRepositoryFireRunID)
+
+		var unreadableError *apperrors.ErrSimulationOutputUnreadable
+		if !errors.Is(err, testutil.ErrDiskFull) || errors.As(err, &unreadableError) {
+			t.Errorf("expected the disk error unchanged, got %v", err)
+		}
+	})
+}
