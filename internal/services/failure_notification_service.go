@@ -82,7 +82,7 @@ func (service *failureNotificationService) NotifyAfterRun(ctx context.Context, r
 		return FailureNotificationResult{}, nil
 	}
 	if err != nil {
-		return FailureNotificationResult{}, apperrors.NewErrLoadingFailureNotificationInput(intentArtifactName, err)
+		return FailureNotificationResult{}, apperrors.NewErrLoadingFailureNotificationInput(failureNotificationIntentArtifactName, err)
 	}
 	if err := guardIntentVersionIsKnown(intent); err != nil {
 		return FailureNotificationResult{}, err
@@ -138,7 +138,7 @@ func (service *failureNotificationService) buildNotificationForEvent(event strin
 	case models.NotificationEventConsecutiveFailures:
 		entries, err := service.runRepository.ListRunIndexEntries()
 		if err != nil {
-			return models.Notification{}, false, apperrors.NewErrLoadingFailureNotificationInput(runIndexArtifactName, err)
+			return models.Notification{}, false, apperrors.NewErrLoadingFailureNotificationInput(failureNotificationRunIndexArtifactName, err)
 		}
 		notification, found := consecutiveFailureNotification(channel, request.Outcome, entries, request.Report, now)
 		return notification, found, nil
