@@ -392,8 +392,10 @@ func TestExecWithBadInputsWritesFailedResultWithoutRunningPipeline(t *testing.T)
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
 			pipeline := execTestFinishedPipeline()
+			var logOutput bytes.Buffer
 			dependencies := execTestDependencies(pipeline)
 			dependencies.InputOpener = testCase.opener
+			dependencies.Logger = slog.New(slog.NewTextHandler(&logOutput, nil))
 			if testCase.emptyRandomSource {
 				dependencies.RandomSource = bytes.NewReader(nil)
 			}
@@ -421,6 +423,10 @@ func TestExecWithBadInputsWritesFailedResultWithoutRunningPipeline(t *testing.T)
 				t.Errorf("expected the returned result to be failed, got %q", result.Status)
 			}
 			execTestRequireNoNullLists(t, rawResultLine)
+			unescapedLog := strings.ReplaceAll(logOutput.String(), `\"`, `"`) // the text handler escapes quotes inside values
+			if err == nil || !strings.Contains(unescapedLog, "level=ERROR") || !strings.Contains(unescapedLog, err.Error()) {
+				t.Errorf("expected the error logged at error level, got %q", logOutput.String())
+			}
 		})
 	}
 }
@@ -684,10 +690,16 @@ func TestExecWhenStdoutFailsReturnsOutputFailed(t *testing.T) {
 			dependencies.Logger = slog.New(slog.NewTextHandler(&logOutput, nil))
 			writer := &execTestFailingWriter{allowedBytes: testCase.allowedBytes}
 
-			_, err := NewExecService(dependencies).Exec(context.Background(), execTestRequest(), writer)
+			result, err := NewExecService(dependencies).Exec(context.Background(), execTestRequest(), writer)
 
 			if pipeline.calls != 1 {
 				t.Errorf("expected the pipeline to run once, got %d", pipeline.calls)
+			}
+			if result.ExitCode != apperrors.ExitCodeFor(err) {
+				t.Errorf("expected the returned result to carry exit %d like the error, got %d", apperrors.ExitCodeFor(err), result.ExitCode)
+			}
+			if testCase.pipelineError == nil && result.ErrorCode != "exec_output_failed" {
+				t.Errorf("expected the returned result to carry exec_output_failed, got %q", result.ErrorCode)
 			}
 			if testCase.pipelineError != nil {
 				if err != testCase.pipelineError {
@@ -992,5 +1004,156 @@ func TestExecRedactsSecretsInEventsAndTheErrorMessage(t *testing.T) {
 	}
 	if !strings.Contains(standardOutput, "using [REDACTED]") {
 		t.Errorf("expected the redacted event on stdout, got %q", standardOutput)
+	}
+}
+
+// execTestTriggerQuestion is a plain single-choice question with a default.
+func execTestTriggerQuestion() models.Question {
+	return models.Question{ID: "q-trigger", Slot: "trigger", Kind: models.QuestionKindSingleChoice, Text: "When?",
+		Options: []models.QuestionOption{{Value: "daily"}, {Value: "weekly"}}, Default: "weekly"}
+}
+
+// execTestOverrideQuestion is a must-gap override confirm, which the headless rules always answer no.
+func execTestOverrideQuestion() models.Question {
+	return models.Question{ID: "G3_override", Kind: models.QuestionKindConfirm, Text: "Override gap G3?", Default: models.ConfirmAnswerNo}
+}
+
+// T11, T16 (R07, R11, D07; review F01): with --answers or with no answer source, the question and answer events,
+// the override answer included, go to the event log as well as stdout, all with the exec run id.
+func TestExecSendsPrompterEventsToTheEventLog(t *testing.T) {
+	testCases := []struct {
+		name         string
+		answersPath  string
+		answerSource Prompter
+		expectedText string
+	}{
+		{name: "answer file", answersPath: "a.json", expectedText: "daily", answerSource: &execScriptedPrompter{answers: map[string]models.Answer{
+			"q-trigger": {QuestionID: "q-trigger", Values: []string{"daily"}},
+		}}},
+		{name: "defaults only", expectedText: "weekly"},
+	}
+
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			pipeline := execTestFinishedPipeline()
+			pipeline.questions = []models.Question{execTestTriggerQuestion(), execTestOverrideQuestion()}
+			eventLog := &execRecordingEventSink{}
+			dependencies := execTestDependencies(pipeline)
+			dependencies.EventLog = eventLog
+			dependencies.InputOpener = &execFakeInputOpener{answerSource: testCase.answerSource}
+			request := execTestRequest()
+			request.AnswersPath = testCase.answersPath
+
+			_, _, err := execTestRun(t, dependencies, request)
+
+			if err != nil {
+				t.Fatalf("expected no error, got %v", err)
+			}
+			logTypes := []string{}
+			for _, event := range eventLog.events {
+				logTypes = append(logTypes, event.Type)
+				if event.RunID != execTestRunID {
+					t.Errorf("expected the exec run id on every event, got %q", event.RunID)
+				}
+			}
+			if strings.Join(logTypes, ",") != "question,answer,question,answer" {
+				t.Fatalf("expected question, answer, question, answer in the event log, got %v", logTypes)
+			}
+			answerEvents := execTestAnswerEvents(t, eventLog)
+			if answerEvents[0].QuestionID != "q-trigger" || answerEvents[0].Text != testCase.expectedText {
+				t.Errorf("expected the answer %q to q-trigger, got %#v", testCase.expectedText, answerEvents[0])
+			}
+			if answerEvents[1].QuestionID != "G3_override" || answerEvents[1].OverriddenRule != adapters.ExecOverrideNeverOverrideMustGap {
+				t.Errorf("expected the override answer naming never_override_must_gap, got %#v", answerEvents[1])
+			}
+		})
+	}
+}
+
+// execTestEventLogError is what the failing event log returns.
+var execTestEventLogError = errors.New("event log disk full")
+
+// execTestFailingEventSink fails every event.
+type execTestFailingEventSink struct{}
+
+// Emit always returns execTestEventLogError.
+func (sink execTestFailingEventSink) Emit(event adapters.Event) error {
+	return execTestEventLogError
+}
+
+// T18 (R13, E17; review F03, F07): with --persona and a broken stdout, the persona still answers every question,
+// the run is not stopped by the raw write error, and Exec returns ErrExecOutputFailed with a result that says so.
+func TestExecWithPersonaWhenStdoutFailsStillAnswersAndReturnsOutputFailed(t *testing.T) {
+	pipeline := execTestFinishedPipeline()
+	pipeline.events = []adapters.Event{execTestStepEvent(t, 1, models.PhaseIntake, models.PipelineStepStatusStarted)}
+	pipeline.questions = []models.Question{
+		{ID: "q-preferences", Slot: "preferences", Kind: models.QuestionKindFreeText, Text: "Any preferences for the roles?"},
+	}
+	var logOutput bytes.Buffer
+	dependencies := execTestDependencies(pipeline)
+	dependencies.InputOpener = &execFakeInputOpener{persona: execTestPersona(nil)}
+	dependencies.Logger = slog.New(slog.NewTextHandler(&logOutput, nil))
+	request := execTestRequest()
+	request.PersonaPath = "p.yaml"
+	writer := &execTestFailingWriter{allowedBytes: 0}
+
+	result, err := NewExecService(dependencies).Exec(context.Background(), request, writer)
+
+	if len(pipeline.askErrors) != 0 || len(pipeline.answers) != 1 {
+		t.Fatalf("expected the persona to answer the question, got answers %v and errors %v", pipeline.answers, pipeline.askErrors)
+	}
+	if !strings.Contains(strings.Join(pipeline.answers[0].Values, ","), "Remote only") {
+		t.Errorf("expected the persona's hidden answer, got %v", pipeline.answers[0].Values)
+	}
+	var outputFailed *apperrors.ErrExecOutputFailed
+	if !errors.As(err, &outputFailed) || !errors.Is(err, execTestWriteError) {
+		t.Errorf("expected ErrExecOutputFailed wrapping the write error, got %T: %v", err, err)
+	}
+	if result.ExitCode != apperrors.ExitCodeInternalError || result.ErrorCode != "exec_output_failed" {
+		t.Errorf("expected the returned result to carry exit 1 and exec_output_failed, got %d and %q", result.ExitCode, result.ErrorCode)
+	}
+	if !strings.Contains(logOutput.String(), "could not send a forge exec question or answer event") {
+		t.Errorf("expected the failed persona event logged, got %q", logOutput.String())
+	}
+}
+
+// T18 (R13; review F03, F04): when the event log fails, the question and answer events are lost but the run goes
+// on: the question is answered, Exec returns no error, and the failure is logged.
+func TestExecWhenTheEventLogFailsLogsAndKeepsRunning(t *testing.T) {
+	testCases := []struct {
+		name    string
+		request requests.ExecRequest
+		opener  *execFakeInputOpener
+	}{
+		{name: "answer file", request: requests.ExecRequest{Goal: execTestGoal, JSON: true, AnswersPath: "a.json"},
+			opener: &execFakeInputOpener{answerSource: &execScriptedPrompter{answers: map[string]models.Answer{
+				"q-trigger": {QuestionID: "q-trigger", Values: []string{"daily"}},
+			}}}},
+		{name: "persona", request: requests.ExecRequest{Goal: execTestGoal, JSON: true, PersonaPath: "p.yaml"},
+			opener: &execFakeInputOpener{persona: execTestPersona(nil)}},
+	}
+
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			pipeline := execTestFinishedPipeline()
+			pipeline.questions = []models.Question{execTestTriggerQuestion()}
+			var logOutput bytes.Buffer
+			dependencies := execTestDependencies(pipeline)
+			dependencies.EventLog = execTestFailingEventSink{}
+			dependencies.InputOpener = testCase.opener
+			dependencies.Logger = slog.New(slog.NewTextHandler(&logOutput, nil))
+
+			_, _, err := execTestRun(t, dependencies, testCase.request)
+
+			if err != nil {
+				t.Fatalf("expected the run not to stop, got %v", err)
+			}
+			if len(pipeline.answers) != 1 {
+				t.Errorf("expected the question answered, got %v (errors %v)", pipeline.answers, pipeline.askErrors)
+			}
+			if !strings.Contains(logOutput.String(), "could not send a forge exec question or answer event") || !strings.Contains(logOutput.String(), execTestEventLogError.Error()) {
+				t.Errorf("expected the event log failure logged, got %q", logOutput.String())
+			}
+		})
 	}
 }
