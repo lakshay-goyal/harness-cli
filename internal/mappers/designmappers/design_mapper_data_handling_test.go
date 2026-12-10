@@ -7,19 +7,19 @@ import (
 	"testing"
 	"time"
 
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/designmodels"
 )
 
 // dataHandlingMapperTestHash is a 64-hex spec hash used by these tests.
 const dataHandlingMapperTestHash = "3f1c0d4e9a1b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f9012a3b4c5d6"
 
 // dataHandlingMapperSummary is the §4.1 example: a model provider flow and an external write.
-func dataHandlingMapperSummary() models.DataHandlingSummary {
-	return models.DataHandlingSummary{
-		Flows: []models.DataFlow{
-			{NodeID: "draft", NodeKind: "llm", Category: models.DataDestinationModelProvider, Reason: "it is an llm node", Model: "claude-sonnet-4-5",
+func dataHandlingMapperSummary() designmodels.DataHandlingSummary {
+	return designmodels.DataHandlingSummary{
+		Flows: []designmodels.DataFlow{
+			{NodeID: "draft", NodeKind: "llm", Category: designmodels.DataDestinationModelProvider, Reason: "it is an llm node", Model: "claude-sonnet-4-5",
 				Fields: []string{"research.out.claims"}, Hosts: []string{"api.anthropic.com"}, Declared: true},
-			{NodeID: "post", NodeKind: "action", Category: models.DataDestinationTarget, Reason: "it makes an external write", Uses: "x-api",
+			{NodeID: "post", NodeKind: "action", Category: designmodels.DataDestinationTarget, Reason: "it makes an external write", Uses: "x-api",
 				Fields: []string{"draft.out.text"}, Hosts: []string{"api.x.com"}, Declared: true},
 		},
 		UndeclaredNodeIDs: []string{},
@@ -28,9 +28,9 @@ func dataHandlingMapperSummary() models.DataHandlingSummary {
 }
 
 // dataHandlingMapperRecord is a record of variant b with the example summary.
-func dataHandlingMapperRecord() models.DataHandlingRecord {
-	return models.DataHandlingRecord{
-		SchemaVersion: models.CurrentDataHandlingSchemaVersion, Variant: "b", Style: "balanced",
+func dataHandlingMapperRecord() designmodels.DataHandlingRecord {
+	return designmodels.DataHandlingRecord{
+		SchemaVersion: designmodels.CurrentDataHandlingSchemaVersion, Variant: "b", Style: "balanced",
 		SpecHash: dataHandlingMapperTestHash, RecordedAt: time.Date(2026, 12, 9, 9, 0, 0, 0, time.UTC),
 		Summary: dataHandlingMapperSummary(),
 	}
@@ -51,13 +51,13 @@ func TestToDataHandlingDTOReplacesControlCharactersAndBuildsTheHeadline(t *testi
 
 	headlines := []struct {
 		name     string
-		summary  models.DataHandlingSummary
+		summary  designmodels.DataHandlingSummary
 		expected string
 	}{
-		{"local", models.DataHandlingSummary{StaysLocal: true, Flows: []models.DataFlow{}, UndeclaredNodeIDs: []string{}, Hosts: []string{}}, "no data leaves this machine"},
-		{"one node", models.DataHandlingSummary{Flows: summary.Flows[:1], UndeclaredNodeIDs: []string{}, Hosts: []string{}}, "1 node sends data out"},
+		{"local", designmodels.DataHandlingSummary{StaysLocal: true, Flows: []designmodels.DataFlow{}, UndeclaredNodeIDs: []string{}, Hosts: []string{}}, "no data leaves this machine"},
+		{"one node", designmodels.DataHandlingSummary{Flows: summary.Flows[:1], UndeclaredNodeIDs: []string{}, Hosts: []string{}}, "1 node sends data out"},
 		{"two nodes", summary, "2 nodes send data out"},
-		{"undeclared", models.DataHandlingSummary{Flows: []models.DataFlow{{NodeID: "notify", NodeKind: "action", Category: models.DataDestinationConnector, Uses: "mailer"}},
+		{"undeclared", designmodels.DataHandlingSummary{Flows: []designmodels.DataFlow{{NodeID: "notify", NodeKind: "action", Category: designmodels.DataDestinationConnector, Uses: "mailer"}},
 			UndeclaredNodeIDs: []string{"notify", "send"}, Hosts: []string{}}, "1 node sends data out · UNDECLARED: notify, send"},
 	}
 	for _, headline := range headlines {
@@ -66,8 +66,8 @@ func TestToDataHandlingDTOReplacesControlCharactersAndBuildsTheHeadline(t *testi
 		}
 	}
 
-	connectorDTO := ToDataHandlingDTO("c", "autonomous", models.DataHandlingSummary{
-		Flows:             []models.DataFlow{{NodeID: "n", NodeKind: "action", Category: models.DataDestinationConnector, Uses: "mailer"}, {NodeID: "m", NodeKind: "transform", Category: models.DataDestinationDeclared, Hosts: []string{"a.example.com"}, Declared: true}, {NodeID: "o", NodeKind: "action", Category: models.DataDestinationTarget}},
+	connectorDTO := ToDataHandlingDTO("c", "autonomous", designmodels.DataHandlingSummary{
+		Flows:             []designmodels.DataFlow{{NodeID: "n", NodeKind: "action", Category: designmodels.DataDestinationConnector, Uses: "mailer"}, {NodeID: "m", NodeKind: "transform", Category: designmodels.DataDestinationDeclared, Hosts: []string{"a.example.com"}, Declared: true}, {NodeID: "o", NodeKind: "action", Category: designmodels.DataDestinationTarget}},
 		UndeclaredNodeIDs: []string{"n"},
 	})
 	if connectorDTO.Flows[0].CategoryText != "connector mailer" || connectorDTO.Flows[1].CategoryText != "declared" || connectorDTO.Flows[2].CategoryText != "target" {
@@ -77,8 +77,8 @@ func TestToDataHandlingDTOReplacesControlCharactersAndBuildsTheHeadline(t *testi
 		t.Errorf("expected non-nil slices in the DTO")
 	}
 
-	dirtySummary := models.DataHandlingSummary{
-		Flows: []models.DataFlow{{NodeID: "se\x1b[31mnd\n", NodeKind: "llm", Category: models.DataDestinationModelProvider,
+	dirtySummary := designmodels.DataHandlingSummary{
+		Flows: []designmodels.DataFlow{{NodeID: "se\x1b[31mnd\n", NodeKind: "llm", Category: designmodels.DataDestinationModelProvider,
 			Fields: []string{"a\nb.out.x"}, Hosts: []string{"a\x1bb.com"}, Declared: true}},
 		UndeclaredNodeIDs: []string{"no\u0085tify"},
 		Hosts:             []string{"a\x1bb.com"},
@@ -101,13 +101,13 @@ func TestToDataHandlingDTOReplacesControlCharactersAndBuildsTheHeadline(t *testi
 
 // T30 (R21): the S38 JSON fields stay the same, data_handling is added, recorded_path only when picked.
 func TestToDisclosedDesignResultDTOKeepsTheS38FieldsAndAddsDataHandling(t *testing.T) {
-	outcome := models.DesignOutcome{
+	outcome := designmodels.DesignOutcome{
 		DesignRunID: "run-1", Recommended: "b",
-		Variants: []models.DesignVariant{{Record: models.VariantRecord{Letter: "b", Style: "balanced"}, Spec: &models.WorkflowSpec{}}},
+		Variants: []designmodels.DesignVariant{{Record: designmodels.VariantRecord{Letter: "b", Style: "balanced"}, Spec: &designmodels.WorkflowSpec{}}},
 	}
-	disclosed := models.DisclosedDesignOutcome{
+	disclosed := designmodels.DisclosedDesignOutcome{
 		DesignOutcome: outcome,
-		DataHandling:  []models.VariantDataHandling{{Letter: "b", Style: "balanced", Summary: dataHandlingMapperSummary()}},
+		DataHandling:  []designmodels.VariantDataHandling{{Letter: "b", Style: "balanced", Summary: dataHandlingMapperSummary()}},
 	}
 
 	notPicked := ToDisclosedDesignResultDTO(disclosed)
@@ -136,7 +136,7 @@ func TestToDisclosedDesignResultDTOKeepsTheS38FieldsAndAddsDataHandling(t *testi
 			t.Errorf("expected top-level key %q in %s", key, encoded)
 		}
 	}
-	emptyDTO := ToDisclosedDesignResultDTO(models.DisclosedDesignOutcome{})
+	emptyDTO := ToDisclosedDesignResultDTO(designmodels.DisclosedDesignOutcome{})
 	if emptyDTO.DataHandling == nil {
 		t.Errorf("expected data_handling to be [] and not null")
 	}

@@ -15,7 +15,8 @@ import (
 	"harness_cli/internal/cli/sharedcommands"
 	"harness_cli/internal/dtos/researchdtos"
 	"harness_cli/internal/mappers/researchmappers"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/researchmodels"
+	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/services/research"
 	"harness_cli/internal/services/shared"
 )
@@ -41,22 +42,22 @@ type gapsCommandFakeService struct {
 	analysis       research.GapAnalysis
 	loadError      error
 	decideError    error
-	askQuestion    *models.Question
+	askQuestion    *sharedmodels.Question
 	refreshValues  []bool
 	prompters      []shared.Prompter
-	answers        []models.Answer
+	answers        []sharedmodels.Answer
 	analyzeCalls   int
 	loadSavedCalls int
 }
 
 // LoadSavedGaps counts calls and returns the scripted gap list.
-func (service *gapsCommandFakeService) LoadSavedGaps() (*models.GapList, error) {
+func (service *gapsCommandFakeService) LoadSavedGaps() (*researchmodels.GapList, error) {
 	service.loadSavedCalls++
 	return service.analysis.Gaps, service.loadError
 }
 
 // AnalyzeGaps is not called by the commands; it counts calls so a test can prove that.
-func (service *gapsCommandFakeService) AnalyzeGaps(ctx context.Context) (*models.GapList, error) {
+func (service *gapsCommandFakeService) AnalyzeGaps(ctx context.Context) (*researchmodels.GapList, error) {
 	service.analyzeCalls++
 	return service.analysis.Gaps, service.loadError
 }
@@ -83,20 +84,20 @@ func (service *gapsCommandFakeService) DecideGaps(prompter shared.Prompter) erro
 // gapsCommandTestAnalysis is the saved analysis of the §4.7 text example: two steps, two pending gaps.
 func gapsCommandTestAnalysis() research.GapAnalysis {
 	return research.GapAnalysis{
-		Reference: &models.ReferenceWorkflow{
-			SchemaVersion: models.CurrentReferenceWorkflowSchemaVersion,
-			Steps: []models.ReferenceStep{
+		Reference: &researchmodels.ReferenceWorkflow{
+			SchemaVersion: researchmodels.CurrentReferenceWorkflowSchemaVersion,
+			Steps: []researchmodels.ReferenceStep{
 				{Order: 1, Text: "Load subscribers who have not unsubscribed.", ClaimIDs: []string{"C14"}},
 				{Order: 2, Text: "Add a one-click unsubscribe header to every message.", ClaimIDs: []string{"C14", "C15"}},
 			},
 		},
-		Gaps: &models.GapList{
-			SchemaVersion: models.CurrentGapListSchemaVersion,
-			Gaps: []models.Gap{
-				{ID: "G1", Severity: models.GapSeverityMust, RequestSays: "send to everyone at once",
-					PracticeSays: "bulk senders must offer one-click unsubscribe", ClaimIDs: []string{"C14"}, Decision: models.GapDecisionPending},
-				{ID: "G2", Severity: models.GapSeverityShould, RequestSays: "post at fixed times",
-					PracticeSays: "vary posting minutes", ClaimIDs: []string{"C3", "C10"}, Decision: models.GapDecisionPending},
+		Gaps: &researchmodels.GapList{
+			SchemaVersion: researchmodels.CurrentGapListSchemaVersion,
+			Gaps: []researchmodels.Gap{
+				{ID: "G1", Severity: researchmodels.GapSeverityMust, RequestSays: "send to everyone at once",
+					PracticeSays: "bulk senders must offer one-click unsubscribe", ClaimIDs: []string{"C14"}, Decision: researchmodels.GapDecisionPending},
+				{ID: "G2", Severity: researchmodels.GapSeverityShould, RequestSays: "post at fixed times",
+					PracticeSays: "vary posting minutes", ClaimIDs: []string{"C3", "C10"}, Decision: researchmodels.GapDecisionPending},
 			},
 		},
 		Analyzed: false,
@@ -106,25 +107,25 @@ func gapsCommandTestAnalysis() research.GapAnalysis {
 // gapsCommandDecidedAnalysis is the saved analysis after a decide run: one gap of every decision.
 func gapsCommandDecidedAnalysis() research.GapAnalysis {
 	analysis := gapsCommandTestAnalysis()
-	analysis.Gaps = &models.GapList{
-		SchemaVersion: models.CurrentGapListSchemaVersion,
-		Gaps: []models.Gap{
-			{ID: "G1", Severity: models.GapSeverityMust, RequestSays: "r1", PracticeSays: "p1", ClaimIDs: []string{"C14"},
-				Decision: models.GapDecisionRejected, Reason: "internal list only", Override: true},
-			{ID: "G2", Severity: models.GapSeverityShould, RequestSays: "r2", PracticeSays: "p2", ClaimIDs: []string{"C3"}, Decision: models.GapDecisionDeferred},
-			{ID: "G3", Severity: models.GapSeverityCould, RequestSays: "r3", PracticeSays: "p3", ClaimIDs: []string{"C10"}, Decision: models.GapDecisionAdopted},
+	analysis.Gaps = &researchmodels.GapList{
+		SchemaVersion: researchmodels.CurrentGapListSchemaVersion,
+		Gaps: []researchmodels.Gap{
+			{ID: "G1", Severity: researchmodels.GapSeverityMust, RequestSays: "r1", PracticeSays: "p1", ClaimIDs: []string{"C14"},
+				Decision: researchmodels.GapDecisionRejected, Reason: "internal list only", Override: true},
+			{ID: "G2", Severity: researchmodels.GapSeverityShould, RequestSays: "r2", PracticeSays: "p2", ClaimIDs: []string{"C3"}, Decision: researchmodels.GapDecisionDeferred},
+			{ID: "G3", Severity: researchmodels.GapSeverityCould, RequestSays: "r3", PracticeSays: "p3", ClaimIDs: []string{"C10"}, Decision: researchmodels.GapDecisionAdopted},
 		},
 	}
 	return analysis
 }
 
 // gapsCommandMustQuestion is the question the service asks about a must gap (S37 R17).
-func gapsCommandMustQuestion() *models.Question {
-	return &models.Question{
+func gapsCommandMustQuestion() *sharedmodels.Question {
+	return &sharedmodels.Question{
 		ID:          "G1",
 		Text:        "G1 (must): send to everyone at once",
-		Kind:        models.QuestionKindSingleChoice,
-		Options:     []models.QuestionOption{{Value: "adopt", Label: "adopt"}, {Value: "reject", Label: "reject"}},
+		Kind:        sharedmodels.QuestionKindSingleChoice,
+		Options:     []sharedmodels.QuestionOption{{Value: "adopt", Label: "adopt"}, {Value: "reject", Label: "reject"}},
 		Recommended: "adopt",
 	}
 }

@@ -10,7 +10,9 @@ import (
 	"harness_cli/internal/apperrors/bencherrors"
 	"harness_cli/internal/apperrors/researcherrors"
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/benchmodels"
+	"harness_cli/internal/models/researchmodels"
+	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/repositories/researchrepositories"
 	"harness_cli/internal/testutil"
 )
@@ -47,7 +49,7 @@ func newAblationGapHarness(t *testing.T, options gapTestOptions) *ablationGapHar
 		ProfileService:     base.profiles,
 		CoreAdapter:        base.core,
 		EventSink:          base.sink,
-	}, models.AblationNoResearch, testutil.DiscardLogger(), testutil.FixedClock())
+	}, benchmodels.AblationNoResearch, testutil.DiscardLogger(), testutil.FixedClock())
 	requireNoError(t, err, "building the ablated gap service")
 	return &ablationGapHarness{gapTestHarness: base, ablated: ablated, log: log, phaseService: phaseService}
 }
@@ -55,7 +57,7 @@ func newAblationGapHarness(t *testing.T, options gapTestOptions) *ablationGapHar
 // startResearch starts the research phase on the real phase service, as the pipeline does before the gap step.
 func (harness *ablationGapHarness) startResearch(t *testing.T) {
 	t.Helper()
-	requireNoError(t, harness.gapTestHarness.phaseService.StartPhase(models.PhaseResearch), "starting research")
+	requireNoError(t, harness.gapTestHarness.phaseService.StartPhase(sharedmodels.PhaseResearch), "starting research")
 	harness.log.calls = nil
 }
 
@@ -64,11 +66,11 @@ func (harness *ablationGapHarness) requireEmptyResearchFiles(t *testing.T) {
 	t.Helper()
 	reference, err := harness.researchRepository.FindReference()
 	requireNoError(t, err, "reading reference.json")
-	if reference.SchemaVersion != models.CurrentReferenceWorkflowSchemaVersion || len(reference.Steps) != 0 {
+	if reference.SchemaVersion != researchmodels.CurrentReferenceWorkflowSchemaVersion || len(reference.Steps) != 0 {
 		t.Errorf("expected reference.json with zero steps, got %+v", reference)
 	}
 	gapList := harness.savedGaps(t)
-	if gapList.SchemaVersion != models.CurrentGapListSchemaVersion || len(gapList.Gaps) != 0 {
+	if gapList.SchemaVersion != researchmodels.CurrentGapListSchemaVersion || len(gapList.Gaps) != 0 {
 		t.Errorf("expected gaps.json with zero gaps, got %+v", gapList)
 	}
 	brief, err := harness.store.MemoryFileStore.ReadFile(researchrepositories.ResearchBriefFile)
@@ -131,7 +133,7 @@ func TestAblatedGapServiceWritesEmptyResearchWithoutAgent(t *testing.T) {
 
 	t.Run("refresh writes the empty files again (finder E26)", func(t *testing.T) {
 		harness := newAblationGapHarness(t, gapTestOptions{})
-		harness.seedSavedAnalysis(t, []models.Gap{gapTestPendingGap("G1", models.GapSeverityMust)})
+		harness.seedSavedAnalysis(t, []researchmodels.Gap{gapTestPendingGap("G1", researchmodels.GapSeverityMust)})
 		harness.startResearch(t)
 
 		_, err := harness.ablated.LoadOrAnalyzeGaps(context.Background(), true)
@@ -146,7 +148,7 @@ func TestAblatedGapServiceWritesEmptyResearchWithoutAgent(t *testing.T) {
 
 	t.Run("saved gaps.json without refresh is loaded", func(t *testing.T) {
 		harness := newAblationGapHarness(t, gapTestOptions{})
-		savedGaps := []models.Gap{gapTestPendingGap("G1", models.GapSeverityMust)}
+		savedGaps := []researchmodels.Gap{gapTestPendingGap("G1", researchmodels.GapSeverityMust)}
 		harness.seedSavedAnalysis(t, savedGaps)
 
 		analysis, err := harness.ablated.LoadOrAnalyzeGaps(context.Background(), false)
@@ -284,11 +286,11 @@ func TestAblatedDecideGapsRecordsAblatedGateAndAudit(t *testing.T) {
 			t.Errorf("expected the ablation audit entry, got %+v", audit)
 		}
 		gates := harness.gapGateRecords(t)
-		if len(gates) != 1 || gates[0].Decision != models.GateDecisionApproved || gates[0].DecidedBy != models.GateDeciderVerifier || gates[0].Note != ablationGapTestNote {
+		if len(gates) != 1 || gates[0].Decision != sharedmodels.GateDecisionApproved || gates[0].DecidedBy != sharedmodels.GateDeciderVerifier || gates[0].Note != ablationGapTestNote {
 			t.Errorf("expected one ablated gate approved by the verifier, got %+v", gates)
 		}
-		if harness.phaseStatus(t, models.PhaseResearch) != models.PhaseStatusPassed {
-			t.Errorf("expected research passed, got %s", harness.phaseStatus(t, models.PhaseResearch))
+		if harness.phaseStatus(t, sharedmodels.PhaseResearch) != sharedmodels.PhaseStatusPassed {
+			t.Errorf("expected research passed, got %s", harness.phaseStatus(t, sharedmodels.PhaseResearch))
 		}
 		harness.requireCoreNotCalled(t)
 	})
@@ -318,7 +320,7 @@ func TestAblatedDecideGapsRecordsAblatedGateAndAudit(t *testing.T) {
 			if actual := harness.log.callsStartingWith(decisionCalls...); !reflect.DeepEqual(actual, testCase.expectedCalls) {
 				t.Errorf("expected calls %v, got %v", testCase.expectedCalls, actual)
 			}
-			if harness.phaseStatus(t, models.PhaseResearch) == models.PhaseStatusPassed {
+			if harness.phaseStatus(t, sharedmodels.PhaseResearch) == sharedmodels.PhaseStatusPassed {
 				t.Error("expected research not passed")
 			}
 		})
@@ -375,7 +377,7 @@ func TestAblatedDecideGapsRefusesWhenItCannotDecide(t *testing.T) {
 			arrange: func(t *testing.T, harness *ablationGapHarness) {
 				t.Helper()
 
-				harness.seedSavedAnalysis(t, []models.Gap{gapTestPendingGap("G1", models.GapSeverityMust), gapTestPendingGap("G2", models.GapSeverityShould)})
+				harness.seedSavedAnalysis(t, []researchmodels.Gap{gapTestPendingGap("G1", researchmodels.GapSeverityMust), gapTestPendingGap("G2", researchmodels.GapSeverityShould)})
 				harness.startResearch(t)
 			},
 			expectedExitCode: sharederrors.ExitCodeConflict,
@@ -395,7 +397,7 @@ func TestAblatedDecideGapsRefusesWhenItCannotDecide(t *testing.T) {
 			harness := newAblationGapHarness(t, gapTestOptions{})
 			testCase.arrange(t, harness)
 			gatesBefore := len(harness.gapGateRecords(t))
-			statusBefore := harness.phaseStatus(t, models.PhaseResearch)
+			statusBefore := harness.phaseStatus(t, sharedmodels.PhaseResearch)
 			harness.log.calls = nil
 			prompter := newScriptedGapPrompter(map[string]string{"G1": "adopt", "G2": "adopt"})
 
@@ -403,8 +405,8 @@ func TestAblatedDecideGapsRefusesWhenItCannotDecide(t *testing.T) {
 
 			testCase.checkError(t, err)
 			requireExitCode(t, err, testCase.expectedExitCode)
-			if len(harness.gapGateRecords(t)) != gatesBefore || harness.phaseStatus(t, models.PhaseResearch) != statusBefore {
-				t.Errorf("expected no new gate and research still %s, got %s", statusBefore, harness.phaseStatus(t, models.PhaseResearch))
+			if len(harness.gapGateRecords(t)) != gatesBefore || harness.phaseStatus(t, sharedmodels.PhaseResearch) != statusBefore {
+				t.Errorf("expected no new gate and research still %s, got %s", statusBefore, harness.phaseStatus(t, sharedmodels.PhaseResearch))
 			}
 			if moved := harness.log.callsStartingWith("RecordGate", "CompletePhase", "BlockPhase", "StartPhase"); len(moved) != 0 {
 				t.Errorf("expected no phase call, got %v", moved)
@@ -420,9 +422,9 @@ func TestAblatedDecideGapsRefusesWhenItCannotDecide(t *testing.T) {
 // run) returns the phase service's own error and records no gate; research does not pass.
 func TestAblatedDecideGapsInTheWrongPhaseRecordsNoGate(t *testing.T) {
 	harness := newAblationGapHarness(t, gapTestOptions{skipIntake: true})
-	requireNoError(t, harness.researchRepository.SaveReference(&models.ReferenceWorkflow{}), "seeding reference.json")
+	requireNoError(t, harness.researchRepository.SaveReference(&researchmodels.ReferenceWorkflow{}), "seeding reference.json")
 	requireNoError(t, harness.researchRepository.SaveBrief([]byte(ablationGapTestBrief)), "seeding brief.md")
-	requireNoError(t, harness.researchRepository.SaveGaps(&models.GapList{}), "seeding gaps.json")
+	requireNoError(t, harness.researchRepository.SaveGaps(&researchmodels.GapList{}), "seeding gaps.json")
 
 	err := harness.ablated.DecideGaps(newScriptedGapPrompter(map[string]string{}))
 
@@ -435,7 +437,7 @@ func TestAblatedDecideGapsInTheWrongPhaseRecordsNoGate(t *testing.T) {
 	if len(harness.gapGateRecords(t)) != 0 {
 		t.Errorf("expected no gate, got %+v", harness.gapGateRecords(t))
 	}
-	if harness.phaseStatus(t, models.PhaseResearch) == models.PhaseStatusPassed {
+	if harness.phaseStatus(t, sharedmodels.PhaseResearch) == sharedmodels.PhaseStatusPassed {
 		t.Error("expected research not passed")
 	}
 }
@@ -463,7 +465,7 @@ func TestNewAblatedGapServiceAcceptsOnlyNoResearch(t *testing.T) {
 		})
 	}
 	t.Run("no-research", func(t *testing.T) {
-		service, err := NewAblatedGapService(dependencies, models.AblationNoResearch, testutil.DiscardLogger(), testutil.FixedClock())
+		service, err := NewAblatedGapService(dependencies, benchmodels.AblationNoResearch, testutil.DiscardLogger(), testutil.FixedClock())
 
 		if err != nil || service == nil {
 			t.Errorf("expected a service, got %v %v", service, err)
@@ -475,7 +477,7 @@ func TestNewAblatedGapServiceAcceptsOnlyNoResearch(t *testing.T) {
 func TestAblatedLoadSavedGapsReturnsTheSavedListOrNotFound(t *testing.T) {
 	t.Run("gaps.json saved", func(t *testing.T) {
 		harness := newAblationGapHarness(t, gapTestOptions{})
-		harness.seedSavedAnalysis(t, []models.Gap{gapTestPendingGap("G1", models.GapSeverityMust)})
+		harness.seedSavedAnalysis(t, []researchmodels.Gap{gapTestPendingGap("G1", researchmodels.GapSeverityMust)})
 
 		gapList, err := harness.ablated.LoadSavedGaps()
 

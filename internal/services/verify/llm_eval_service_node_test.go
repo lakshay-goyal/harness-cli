@@ -11,7 +11,7 @@ import (
 	"strings"
 	"testing"
 
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
 )
@@ -48,7 +48,7 @@ type llmEvalNodeRunResult struct {
 }
 
 // llmEvalNodeCompile compiles a spec with the real TypeScript target into a new temporary folder.
-func llmEvalNodeCompile(t *testing.T, spec *models.WorkflowSpec) string {
+func llmEvalNodeCompile(t *testing.T, spec *designmodels.WorkflowSpec) string {
 	t.Helper()
 
 	projectFolder := t.TempDir()

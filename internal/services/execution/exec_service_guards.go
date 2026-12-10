@@ -3,22 +3,23 @@ package execution
 import (
 	"harness_cli/internal/adapters"
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/pipelinemodels"
+	"harness_cli/internal/models/sharedmodels"
 )
 
 // execAblationOutsideWorkspaceReason is why an ablation is refused in a normal project folder (S75 R36).
 const execAblationOutsideWorkspaceReason = "is only allowed inside a ForgeBench task workspace"
 
 // isDefaultConfirmYes says whether a confirm was answered yes only because yes is its default (D06).
-func isDefaultConfirmYes(question models.Question, answer models.Answer) bool {
-	if question.Kind != models.QuestionKindConfirm || !answer.UsedDefault {
+func isDefaultConfirmYes(question sharedmodels.Question, answer sharedmodels.Answer) bool {
+	if question.Kind != sharedmodels.QuestionKindConfirm || !answer.UsedDefault {
 		return false
 	}
-	return len(answer.Values) == 1 && answer.Values[0] == models.ConfirmAnswerYes
+	return len(answer.Values) == 1 && answer.Values[0] == sharedmodels.ConfirmAnswerYes
 }
 
 // execStatusOf is the result status: the pipeline's own status, or failed when it gave none.
-func execStatusOf(pipelineResult models.PipelineResult) string {
+func execStatusOf(pipelineResult pipelinemodels.PipelineResult) string {
 	if pipelineResult.Status == "" {
 		return adapters.ExecStatusFailed
 	}

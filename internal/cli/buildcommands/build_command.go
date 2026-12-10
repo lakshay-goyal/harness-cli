@@ -11,7 +11,8 @@ import (
 	"harness_cli/internal/cli/sharedcommands"
 	"harness_cli/internal/dtos/builddtos"
 	"harness_cli/internal/mappers/buildmappers"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/buildmodels"
+	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/services/build"
 )
 
@@ -85,7 +86,7 @@ func printBuildText(output io.Writer, buildDTO builddtos.BuildDTO) {
 		}
 	}
 	fmt.Fprintf(output, "Files: %d templated, %d written by the builder · %d test files\n", buildDTO.TemplatedFiles, buildDTO.LLMFiles, buildDTO.TestFiles)
-	fmt.Fprintf(output, "Builder cost this run: $%s · gate %s %s\n", buildDTO.CostUSD, models.GateBuildCompiled, buildGateText(buildDTO.GateApproved))
+	fmt.Fprintf(output, "Builder cost this run: $%s · gate %s %s\n", buildDTO.CostUSD, sharedmodels.GateBuildCompiled, buildGateText(buildDTO.GateApproved))
 	if buildDTO.GateApproved {
 		fmt.Fprintln(output, "Next: forge verify")
 	}
@@ -109,7 +110,7 @@ func buildL1Text(nodeDTO builddtos.BuildNodeDTO) string {
 	if nodeDTO.L1Status != "" {
 		return "L1 " + nodeDTO.L1Status
 	}
-	if nodeDTO.Action == models.NodeBuildNotStarted {
+	if nodeDTO.Action == buildmodels.NodeBuildNotStarted {
 		return ""
 	}
 	return buildNoL1Text

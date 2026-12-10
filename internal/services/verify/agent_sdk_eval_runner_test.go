@@ -16,7 +16,7 @@ import (
 	"harness_cli/internal/apperrors/builderrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/apperrors/verifyerrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/repositories/sharedrepositories"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
@@ -24,7 +24,7 @@ import (
 
 // agentEvalPort is a local copy of the method set of S54's AgentEvalRunner port (D20).
 type agentEvalPort interface {
-	RunAgentEval(ctx context.Context, spec *models.WorkflowSpec, node models.SpecNode, runID string, caseID string, caseInput json.RawMessage) error
+	RunAgentEval(ctx context.Context, spec *designmodels.WorkflowSpec, node designmodels.SpecNode, runID string, caseID string, caseInput json.RawMessage) error
 }
 
 // The runner must satisfy the port without S54's types.
@@ -151,31 +151,31 @@ func agentEvalDefaultEvents() []adapters.Event {
 }
 
 // agentEvalTriageSpec is a five-node spec; node triage is the agent under test (E45: it has retry and on_fail).
-func agentEvalTriageSpec() *models.WorkflowSpec {
-	return &models.WorkflowSpec{
+func agentEvalTriageSpec() *designmodels.WorkflowSpec {
+	return &designmodels.WorkflowSpec{
 		Version: 1, ID: "ticket-flow", Intent: ".forge/intent.yaml",
-		Trigger: models.SpecTrigger{Type: models.SpecTriggerManual},
-		Schemas: map[string]models.JSONSchemaSubset{
-			"Triage": {Type: "object", Required: []string{"category"}, Properties: map[string]models.JSONSchemaSubset{"category": {Type: "string"}}},
+		Trigger: designmodels.SpecTrigger{Type: designmodels.SpecTriggerManual},
+		Schemas: map[string]designmodels.JSONSchemaSubset{
+			"Triage": {Type: "object", Required: []string{"category"}, Properties: map[string]designmodels.JSONSchemaSubset{"category": {Type: "string"}}},
 		},
-		Nodes: []models.SpecNode{
-			{ID: "start", Kind: models.NodeKindTrigger},
-			{ID: "fetch", Kind: models.NodeKindAction, Uses: "mcp:desk/get", Effects: models.NodeEffectRead},
+		Nodes: []designmodels.SpecNode{
+			{ID: "start", Kind: designmodels.NodeKindTrigger},
+			{ID: "fetch", Kind: designmodels.NodeKindAction, Uses: "mcp:desk/get", Effects: designmodels.NodeEffectRead},
 			agentEvalTriageNode(),
-			{ID: "shape", Kind: models.NodeKindTransform},
-			{ID: "approve", Kind: models.NodeKindHuman, Human: &models.HumanGate{Channel: "email", Timeout: "1h"}},
+			{ID: "shape", Kind: designmodels.NodeKindTransform},
+			{ID: "approve", Kind: designmodels.NodeKindHuman, Human: &designmodels.HumanGate{Channel: "email", Timeout: "1h"}},
 		},
 		Edges: [][2]string{{"start", "fetch"}, {"fetch", "triage"}, {"triage", "shape"}, {"shape", "approve"}},
 	}
 }
 
 // agentEvalTriageNode is the agent node: effects read, schema Triage, with retry, on_fail and a binding to another node.
-func agentEvalTriageNode() models.SpecNode {
-	return models.SpecNode{
-		ID: "triage", Kind: models.NodeKindAgent, Prompt: "Triage the ticket.", Effects: models.NodeEffectRead,
-		Tools: []string{"Read", "mcp:desk/get"}, StepCap: 5, Out: models.NodeOutput{Schema: "Triage"},
+func agentEvalTriageNode() designmodels.SpecNode {
+	return designmodels.SpecNode{
+		ID: "triage", Kind: designmodels.NodeKindAgent, Prompt: "Triage the ticket.", Effects: designmodels.NodeEffectRead,
+		Tools: []string{"Read", "mcp:desk/get"}, StepCap: 5, Out: designmodels.NodeOutput{Schema: "Triage"},
 		In:     map[string]string{"ticket": "fetch.out"},
-		Retry:  &models.RetryPolicy{On: []string{"429"}, Max: 2},
+		Retry:  &designmodels.RetryPolicy{On: []string{"429"}, Max: 2},
 		OnFail: "stop",
 	}
 }
@@ -233,7 +233,7 @@ func newAgentEvalEnvironmentFrom(t *testing.T, dependencies AgentSDKEvalRunnerDe
 }
 
 // run runs the triage agent on case c1 with the default input.
-func (environment *agentEvalEnvironment) run(ctx context.Context, node models.SpecNode) error {
+func (environment *agentEvalEnvironment) run(ctx context.Context, node designmodels.SpecNode) error {
 	return environment.runner.RunAgentEval(ctx, agentEvalTriageSpec(), node, agentEvalTestRunID, agentEvalTestCaseID, json.RawMessage(agentEvalTestCaseRaw))
 }
 
@@ -340,10 +340,10 @@ func TestNewAgentSDKEvalRunnerRejectsATemplateThatDoesNotParse(t *testing.T) {
 // T40 (R32, E42–E44): a bad request is ErrAgentEvalInvalid naming the field; nothing runs and nothing is appended.
 func TestRunAgentEvalRejectsBadRequests(t *testing.T) {
 	validNode := agentEvalTriageNode()
-	llmNode := models.SpecNode{ID: "draft", Kind: models.NodeKindLLM}
+	llmNode := designmodels.SpecNode{ID: "draft", Kind: designmodels.NodeKindLLM}
 	testCases := []struct {
 		name      string
-		node      models.SpecNode
+		node      designmodels.SpecNode
 		runID     string
 		caseID    string
 		caseInput string
@@ -764,8 +764,8 @@ func TestRunAgentEvalAppendsEventsInTheProducerContractOrder(t *testing.T) {
 	t.Run("write effects and no schema give no outcome check", func(t *testing.T) {
 		environment := newAgentEvalEnvironment(t, agentEvalScript{events: agentEvalDefaultEvents(), workspaceFiles: map[string]string{"out.md": "x"}})
 		node := agentEvalTriageNode()
-		node.Effects = models.NodeEffectWrite
-		node.Out = models.NodeOutput{}
+		node.Effects = designmodels.NodeEffectWrite
+		node.Out = designmodels.NodeOutput{}
 
 		err := environment.run(context.Background(), node)
 

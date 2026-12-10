@@ -8,7 +8,7 @@ import (
 	"strconv"
 
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/sharedmodels"
 )
 
 // schemaVersionField is the key of the schema version in every state.json.
@@ -42,17 +42,17 @@ func UpgradeProjectState(data []byte) ([]byte, error) {
 	}
 
 	// 2. Refuse a version this forge does not know yet.
-	if fileVersion > models.CurrentProjectStateSchemaVersion {
-		return nil, sharederrors.NewErrUnsupportedProjectStateVersion(fileVersion, models.CurrentProjectStateSchemaVersion)
+	if fileVersion > sharedmodels.CurrentProjectStateSchemaVersion {
+		return nil, sharederrors.NewErrUnsupportedProjectStateVersion(fileVersion, sharedmodels.CurrentProjectStateSchemaVersion)
 	}
 
 	// 3. A current file passes through byte for byte.
-	if fileVersion == models.CurrentProjectStateSchemaVersion {
+	if fileVersion == sharedmodels.CurrentProjectStateSchemaVersion {
 		return data, nil
 	}
 
 	// 4. Run every one-step upgrade from the file's version up to the current one.
-	for version := fileVersion; version < models.CurrentProjectStateSchemaVersion; version++ {
+	for version := fileVersion; version < sharedmodels.CurrentProjectStateSchemaVersion; version++ {
 		if err := upgradeProjectStateOneStep(document, version); err != nil {
 			return nil, err
 		}

@@ -12,7 +12,10 @@ import (
 	"testing"
 
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/deploymodels"
+	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/models/sharedmodels"
+	"harness_cli/internal/models/verifymodels"
 	"harness_cli/internal/repositories/deployrepositories"
 	"harness_cli/internal/repositories/designrepositories"
 	"harness_cli/internal/repositories/verifyrepositories"
@@ -92,13 +95,13 @@ func (store *versionTestStore) ListFiles(relativeDirectory string) ([]string, er
 
 // versionTestDiffer is a fake S52 differ that remembers the specs it got and returns a fixed diff.
 type versionTestDiffer struct {
-	diff     models.SpecDiff
-	oldSpecs []*models.WorkflowSpec
-	newSpecs []*models.WorkflowSpec
+	diff     designmodels.SpecDiff
+	oldSpecs []*designmodels.WorkflowSpec
+	newSpecs []*designmodels.WorkflowSpec
 }
 
 // Diff records both specs and returns the fixed diff.
-func (differ *versionTestDiffer) Diff(oldSpec *models.WorkflowSpec, newSpec *models.WorkflowSpec) models.SpecDiff {
+func (differ *versionTestDiffer) Diff(oldSpec *designmodels.WorkflowSpec, newSpec *designmodels.WorkflowSpec) designmodels.SpecDiff {
 	differ.oldSpecs = append(differ.oldSpecs, oldSpec)
 	differ.newSpecs = append(differ.newSpecs, newSpec)
 	return differ.diff
@@ -122,7 +125,7 @@ func newVersionTestHarness(t *testing.T) *versionTestHarness {
 	harness := &versionTestHarness{
 		forgeStore:   newVersionTestStore(),
 		projectStore: newVersionTestStore(),
-		differ:       &versionTestDiffer{diff: models.SpecDiff{SchemaVersion: 1, AddedNodes: []models.NodeSummary{{ID: "post_linkedin", Kind: "action", Effects: "external_write"}}}},
+		differ:       &versionTestDiffer{diff: designmodels.SpecDiff{SchemaVersion: 1, AddedNodes: []designmodels.NodeSummary{{ID: "post_linkedin", Kind: "action", Effects: "external_write"}}}},
 		logBuffer:    &bytes.Buffer{},
 	}
 	logger := slog.New(slog.NewJSONHandler(harness.logBuffer, &slog.HandlerOptions{Level: slog.LevelDebug}))
@@ -131,7 +134,7 @@ func newVersionTestHarness(t *testing.T) *versionTestHarness {
 	reportRepository := verifyrepositories.NewReportRepository(harness.forgeStore)
 	harness.service = NewVersionService(versionRepository, specService, reportRepository, harness.differ, logger, testutil.FixedClock())
 
-	harness.useSpec(t, "x_posting_valid.yaml", models.VerdictPass, "0.92")
+	harness.useSpec(t, "x_posting_valid.yaml", verifymodels.VerdictPass, "0.92")
 	harness.writeProjectFile(t, "forge.lock", versionTestLockContent)
 	harness.writeProjectFile(t, "prompts/draft.md", versionTestPromptContent)
 	harness.resetRecording()
@@ -142,7 +145,7 @@ func newVersionTestHarness(t *testing.T) *versionTestHarness {
 func (harness *versionTestHarness) useSpec(t *testing.T, fileName string, verdict string, rubricPass string) {
 	t.Helper()
 
-	harness.writeForgeFile(t, models.DefaultSpecPath, testutil.SpecTestdata(t, fileName))
+	harness.writeForgeFile(t, designmodels.DefaultSpecPath, testutil.SpecTestdata(t, fileName))
 	harness.specHash = versionTestSpecHash(t, fileName)
 	harness.writeForgeFile(t, versionTestReportPath, versionTestReportBytes(t, harness.specHash, verdict, rubricPass))
 }
@@ -209,7 +212,7 @@ func (harness *versionTestHarness) resetRecording() {
 }
 
 // recordVersion records a version from the working files and fails the test on an error.
-func (harness *versionTestHarness) recordVersion(t *testing.T, bump string, triggerKind string) *models.WorkflowVersionMeta {
+func (harness *versionTestHarness) recordVersion(t *testing.T, bump string, triggerKind string) *deploymodels.WorkflowVersionMeta {
 	t.Helper()
 
 	meta, err := harness.service.RecordVersion(versionTestRecordRequest(bump, triggerKind))
@@ -232,10 +235,10 @@ func (harness *versionTestHarness) promote(t *testing.T, version string) {
 func (harness *versionTestHarness) seedPromotedVersions(t *testing.T, count int) {
 	t.Helper()
 
-	harness.recordVersion(t, models.WorkflowVersionBumpInitial, models.VersionTriggerInitial)
+	harness.recordVersion(t, deploymodels.WorkflowVersionBumpInitial, deploymodels.VersionTriggerInitial)
 	harness.promote(t, "v1.0.0")
 	for index := 1; index < count; index++ {
-		meta := harness.recordVersion(t, models.WorkflowVersionBumpMinor, models.VersionTriggerUserRequest)
+		meta := harness.recordVersion(t, deploymodels.WorkflowVersionBumpMinor, deploymodels.VersionTriggerUserRequest)
 		harness.promote(t, meta.Version)
 	}
 	harness.resetRecording()
@@ -245,22 +248,22 @@ func (harness *versionTestHarness) seedPromotedVersions(t *testing.T, count int)
 func (harness *versionTestHarness) appendIndexEntry(t *testing.T, version string) {
 	t.Helper()
 
-	index := models.VersionIndex{SchemaVersion: models.CurrentVersionStoreSchemaVersion, Versions: []models.VersionIndexEntry{}}
+	index := deploymodels.VersionIndex{SchemaVersion: deploymodels.CurrentVersionStoreSchemaVersion, Versions: []deploymodels.VersionIndexEntry{}}
 	if harness.forgeFileExists("versions/index.json") {
 		if err := json.Unmarshal(harness.readForgeFile(t, "versions/index.json"), &index); err != nil {
 			t.Fatalf("index.json is not JSON: %v", err)
 		}
 	}
-	index.Versions = append(index.Versions, models.VersionIndexEntry{Version: version, RecordedAt: testutil.FixedTime})
+	index.Versions = append(index.Versions, deploymodels.VersionIndexEntry{Version: version, RecordedAt: testutil.FixedTime})
 	harness.writeForgeFile(t, "versions/index.json", versionTestJSON(t, index))
 	harness.resetRecording()
 }
 
 // livePointer decodes versions/live.json.
-func (harness *versionTestHarness) livePointer(t *testing.T) models.LiveVersionPointer {
+func (harness *versionTestHarness) livePointer(t *testing.T) deploymodels.LiveVersionPointer {
 	t.Helper()
 
-	var pointer models.LiveVersionPointer
+	var pointer deploymodels.LiveVersionPointer
 	if err := json.Unmarshal(harness.readForgeFile(t, "versions/live.json"), &pointer); err != nil {
 		t.Fatalf("live.json is not JSON: %v", err)
 	}
@@ -275,7 +278,7 @@ func (harness *versionTestHarness) indexedVersions(t *testing.T) []string {
 	if !harness.forgeFileExists("versions/index.json") {
 		return versions
 	}
-	var index models.VersionIndex
+	var index deploymodels.VersionIndex
 	if err := json.Unmarshal(harness.readForgeFile(t, "versions/index.json"), &index); err != nil {
 		t.Fatalf("index.json is not JSON: %v", err)
 	}
@@ -291,16 +294,16 @@ func versionTestRecordRequest(bump string, triggerKind string) RecordVersionRequ
 		SpecPath:   "",
 		ReportPath: versionTestReportPath,
 		Bump:       bump,
-		Trigger:    models.VersionTrigger{Kind: triggerKind, Detail: "voice score drifting"},
+		Trigger:    deploymodels.VersionTrigger{Kind: triggerKind, Detail: "voice score drifting"},
 	}
 }
 
 // versionTestLoadSpec decodes one test-data spec with the real spec service.
-func versionTestLoadSpec(t *testing.T, fileName string) *models.WorkflowSpec {
+func versionTestLoadSpec(t *testing.T, fileName string) *designmodels.WorkflowSpec {
 	t.Helper()
 
-	specService := design.NewSpecService(designrepositories.NewSpecRepository(testutil.NewMemoryStoreWithSpec(t, fileName, models.DefaultSpecPath)), testutil.DiscardLogger())
-	spec, err := specService.GetSpec(models.DefaultSpecPath)
+	specService := design.NewSpecService(designrepositories.NewSpecRepository(testutil.NewMemoryStoreWithSpec(t, fileName, designmodels.DefaultSpecPath)), testutil.DiscardLogger())
+	spec, err := specService.GetSpec(designmodels.DefaultSpecPath)
 	if err != nil {
 		t.Fatalf("could not load %s: %v", fileName, err)
 	}
@@ -323,16 +326,16 @@ func versionTestSpecHash(t *testing.T, fileName string) string {
 func versionTestReportBytes(t *testing.T, specHash string, verdict string, rubricPass string) []byte {
 	t.Helper()
 
-	report := models.VerifyReport{
-		SchemaVersion: models.CurrentVerifyReportSchemaVersion,
+	report := verifymodels.VerifyReport{
+		SchemaVersion: verifymodels.CurrentVerifyReportSchemaVersion,
 		Workflow:      "x-scheduled-posts",
 		SpecHash:      specHash,
 		Verdict:       verdict,
-		Layers: map[string]models.LayerResult{
-			models.LayerL1: {Status: models.CheckStatusPass, Nodes: []models.NodeResult{
-				{ID: "draft", Kind: "llm", Status: models.CheckStatusPass, Metrics: map[string]string{"rubric_pass": rubricPass}},
+		Layers: map[string]verifymodels.LayerResult{
+			verifymodels.LayerL1: {Status: sharedmodels.CheckStatusPass, Nodes: []verifymodels.NodeResult{
+				{ID: "draft", Kind: "llm", Status: sharedmodels.CheckStatusPass, Metrics: map[string]string{"rubric_pass": rubricPass}},
 			}},
-			models.LayerL4: {Status: models.CheckStatusPass, Criteria: []models.CriterionResult{{ID: "SC1", Status: models.CheckStatusPass}}},
+			verifymodels.LayerL4: {Status: sharedmodels.CheckStatusPass, Criteria: []verifymodels.CriterionResult{{ID: "SC1", Status: sharedmodels.CheckStatusPass}}},
 		},
 		CreatedAt: testutil.FixedTime,
 	}
@@ -357,7 +360,7 @@ func versionTestSHA256(data []byte) string {
 }
 
 // versionTestFilePaths lists the paths of a meta file list, in order.
-func versionTestFilePaths(files []models.VersionFileRecord) []string {
+func versionTestFilePaths(files []deploymodels.VersionFileRecord) []string {
 	paths := []string{}
 	for _, file := range files {
 		paths = append(paths, file.Path)

@@ -7,7 +7,8 @@ import (
 	"testing"
 
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/benchmodels"
+	"harness_cli/internal/models/researchmodels"
 )
 
 // T02 (R05, E18, E19): the normalized text keeps letters and digits only, lowercased; empty text stays empty.
@@ -59,14 +60,14 @@ func TestProposalTargetForMapsFacetsToRecipeSections(t *testing.T) {
 		facet    string
 		expected string
 	}{
-		{models.ClaimFacetPlatform, models.ProposalTargetKnownLimits},
-		{models.ClaimFacetFailureModes, models.ProposalTargetKnownLimits},
-		{models.ClaimFacetBestPractice, models.ProposalTargetChecklist},
-		{models.ClaimFacetLegal, models.ProposalTargetChecklist},
-		{models.ClaimFacetPriorArt, models.ProposalTargetChecklist},
-		{models.ClaimFacetBenchmarks, models.ProposalTargetChecklist},
-		{"something_new", models.ProposalTargetChecklist},
-		{"", models.ProposalTargetChecklist},
+		{researchmodels.ClaimFacetPlatform, benchmodels.ProposalTargetKnownLimits},
+		{researchmodels.ClaimFacetFailureModes, benchmodels.ProposalTargetKnownLimits},
+		{researchmodels.ClaimFacetBestPractice, benchmodels.ProposalTargetChecklist},
+		{researchmodels.ClaimFacetLegal, benchmodels.ProposalTargetChecklist},
+		{researchmodels.ClaimFacetPriorArt, benchmodels.ProposalTargetChecklist},
+		{researchmodels.ClaimFacetBenchmarks, benchmodels.ProposalTargetChecklist},
+		{"something_new", benchmodels.ProposalTargetChecklist},
+		{"", benchmodels.ProposalTargetChecklist},
 	}
 	for _, testCase := range testCases {
 		if actual := ProposalTargetFor(testCase.facet); actual != testCase.expected {

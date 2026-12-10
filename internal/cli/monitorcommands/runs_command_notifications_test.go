@@ -10,7 +10,8 @@ import (
 
 	"harness_cli/internal/apperrors/monitorerrors"
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/deploymodels"
+	"harness_cli/internal/models/monitormodels"
 	"harness_cli/internal/testutil"
 )
 
@@ -22,81 +23,81 @@ const postRunCommandBlockTwoNotices = `Notifications (2 new):
 
 // postRunFakeQueryService is a FailureNotificationQueryService that returns a fixed answer and counts its calls.
 type postRunFakeQueryService struct {
-	notifications []models.Notification
+	notifications []monitormodels.Notification
 	err           error
 	calls         int
 }
 
 // TakeUnseenNotifications counts the call and returns the fixed answer.
-func (service *postRunFakeQueryService) TakeUnseenNotifications(ctx context.Context) ([]models.Notification, error) {
+func (service *postRunFakeQueryService) TakeUnseenNotifications(ctx context.Context) ([]monitormodels.Notification, error) {
 	service.calls++
 	return service.notifications, service.err
 }
 
 // postRunFakeRunQueryService is a RunQueryService that returns fixed runs or an error and counts its calls.
 type postRunFakeRunQueryService struct {
-	runs  []models.RunIndexEntry
+	runs  []deploymodels.RunIndexEntry
 	err   error
 	calls int
 }
 
 // ListRuns counts the call and returns the fixed answer.
-func (service *postRunFakeRunQueryService) ListRuns(limit int) ([]models.RunIndexEntry, error) {
+func (service *postRunFakeRunQueryService) ListRuns(limit int) ([]deploymodels.RunIndexEntry, error) {
 	service.calls++
 	return service.runs, service.err
 }
 
 // GetRunLog is not used by these tests.
-func (service *postRunFakeRunQueryService) GetRunLog(runID string) (*models.RunLog, error) {
+func (service *postRunFakeRunQueryService) GetRunLog(runID string) (*deploymodels.RunLog, error) {
 	return nil, errors.New("not used")
 }
 
 // postRunFakeCommandDeployService is a DeployService whose StartRun returns a fixed outcome.
 type postRunFakeCommandDeployService struct {
-	outcome    models.RunOutcome
+	outcome    deploymodels.RunOutcome
 	startCalls int
 }
 
 // Deploy is not used by these tests.
-func (service *postRunFakeCommandDeployService) Deploy(ctx context.Context, target string) (*models.Deployment, error) {
+func (service *postRunFakeCommandDeployService) Deploy(ctx context.Context, target string) (*deploymodels.Deployment, error) {
 	return nil, errors.New("not used")
 }
 
 // Undeploy is not used by these tests.
-func (service *postRunFakeCommandDeployService) Undeploy(ctx context.Context) (*models.Deployment, error) {
+func (service *postRunFakeCommandDeployService) Undeploy(ctx context.Context) (*deploymodels.Deployment, error) {
 	return nil, errors.New("not used")
 }
 
 // StartRun counts the call and returns the fixed outcome.
-func (service *postRunFakeCommandDeployService) StartRun(ctx context.Context, scheduled bool) (models.RunOutcome, error) {
+func (service *postRunFakeCommandDeployService) StartRun(ctx context.Context, scheduled bool) (deploymodels.RunOutcome, error) {
 	service.startCalls++
 	return service.outcome, nil
 }
 
 // DecideRun is not used by these tests.
-func (service *postRunFakeCommandDeployService) DecideRun(ctx context.Context, decision models.ApprovalDecision) (models.RunOutcome, error) {
-	return models.RunOutcome{}, errors.New("not used")
+func (service *postRunFakeCommandDeployService) DecideRun(ctx context.Context, decision deploymodels.ApprovalDecision) (deploymodels.RunOutcome, error) {
+	return deploymodels.RunOutcome{}, errors.New("not used")
 }
 
 // postRunCommandNotifications are the two §4.1 example notifications.
-func postRunCommandNotifications() []models.Notification {
+func postRunCommandNotifications() []monitormodels.Notification {
 	noticeTime := time.Date(2026, 12, 9, 3, 5, 0, 0, time.UTC)
-	return []models.Notification{
-		{SchemaVersion: 1, Key: "3_consecutive_failures:run-20261209T010000-a1b2c3", Event: models.NotificationEventConsecutiveFailures, Channel: "email",
-			Delivery: models.NotificationDeliveryLocalFile, RunID: "run-20261209T030000-d4e5f6", At: noticeTime,
+	return []monitormodels.Notification{
+		{SchemaVersion: 1, Key: "3_consecutive_failures:run-20261209T010000-a1b2c3", Event: monitormodels.NotificationEventConsecutiveFailures, Channel: "email",
+			Delivery: monitormodels.NotificationDeliveryLocalFile, RunID: "run-20261209T030000-d4e5f6", At: noticeTime,
 			Message: "3 production runs in a row failed since run-20261209T010000-a1b2c3; latest run-20261209T030000-d4e5f6"},
-		{SchemaVersion: 1, Key: "auth_error:run-20261209T030000-d4e5f6", Event: models.NotificationEventAuthError, Channel: "email",
-			Delivery: models.NotificationDeliveryLocalFile, RunID: "run-20261209T030000-d4e5f6", At: noticeTime,
+		{SchemaVersion: 1, Key: "auth_error:run-20261209T030000-d4e5f6", Event: monitormodels.NotificationEventAuthError, Channel: "email",
+			Delivery: monitormodels.NotificationDeliveryLocalFile, RunID: "run-20261209T030000-d4e5f6", At: noticeTime,
 			Message: "credentials stopped working in run-20261209T030000-d4e5f6 (unauthorized); re-authenticate the connector"},
 	}
 }
 
 // postRunCommandRuns are two run index entries.
-func postRunCommandRuns() []models.RunIndexEntry {
-	return []models.RunIndexEntry{
-		{SchemaVersion: 1, RunID: "run-20261209T030000-d4e5f6", Status: models.RunStatusFailed, Trigger: models.RunTriggerSchedule,
+func postRunCommandRuns() []deploymodels.RunIndexEntry {
+	return []deploymodels.RunIndexEntry{
+		{SchemaVersion: 1, RunID: "run-20261209T030000-d4e5f6", Status: deploymodels.RunStatusFailed, Trigger: deploymodels.RunTriggerSchedule,
 			ErrorCode: "unauthorized", StartedAt: time.Date(2026, 12, 9, 3, 0, 0, 0, time.UTC)},
-		{SchemaVersion: 1, RunID: "run-20261209T010000-a1b2c3", Status: models.RunStatusSucceeded, Trigger: models.RunTriggerSchedule,
+		{SchemaVersion: 1, RunID: "run-20261209T010000-a1b2c3", Status: deploymodels.RunStatusSucceeded, Trigger: deploymodels.RunTriggerSchedule,
 			StartedAt: time.Date(2026, 12, 9, 1, 0, 0, 0, time.UTC)},
 	}
 }
@@ -122,7 +123,7 @@ func postRunDecodeOneJSONObject(t *testing.T, text string) map[string]json.RawMe
 func TestRunsCommandPrintsUnseenNotificationsAfterTheRuns(t *testing.T) {
 	baselineText := runCommandForTest(t, newRunsCommand(&postRunFakeRunQueryService{runs: postRunCommandRuns()}, &postRunFakeCommandDeployService{}), "")
 	baselineJSON := runCommandForTest(t, newRunsCommand(&postRunFakeRunQueryService{runs: postRunCommandRuns()}, &postRunFakeCommandDeployService{}), "", "--json")
-	baselineEmpty := runCommandForTest(t, newRunsCommand(&postRunFakeRunQueryService{runs: []models.RunIndexEntry{}}, &postRunFakeCommandDeployService{}), "")
+	baselineEmpty := runCommandForTest(t, newRunsCommand(&postRunFakeRunQueryService{runs: []deploymodels.RunIndexEntry{}}, &postRunFakeCommandDeployService{}), "")
 
 	t.Run("block after the run rows", func(t *testing.T) {
 		queryService := &postRunFakeQueryService{notifications: postRunCommandNotifications()}
@@ -144,7 +145,7 @@ func TestRunsCommandPrintsUnseenNotificationsAfterTheRuns(t *testing.T) {
 	t.Run("block after No runs yet.", func(t *testing.T) {
 		queryService := &postRunFakeQueryService{notifications: postRunCommandNotifications()}
 
-		result := runCommandForTest(t, NewRunsCommandWithNotifications(&postRunFakeRunQueryService{runs: []models.RunIndexEntry{}}, &postRunFakeCommandDeployService{}, queryService), "")
+		result := runCommandForTest(t, NewRunsCommandWithNotifications(&postRunFakeRunQueryService{runs: []deploymodels.RunIndexEntry{}}, &postRunFakeCommandDeployService{}, queryService), "")
 
 		if result.Stdout != "No runs yet.\n"+postRunCommandBlockTwoNotices || baselineEmpty.Stdout != "No runs yet.\n" {
 			t.Errorf("expected `No runs yet.` then the block, got:\n%s", result.Stdout)
@@ -196,7 +197,7 @@ func TestRunsCommandPrintsUnseenNotificationsAfterTheRuns(t *testing.T) {
 	})
 
 	t.Run("exactly 20 returned says more to come", func(t *testing.T) {
-		twentyNotifications := []models.Notification{}
+		twentyNotifications := []monitormodels.Notification{}
 		for len(twentyNotifications) < 20 {
 			twentyNotifications = append(twentyNotifications, postRunCommandNotifications()[1])
 		}
@@ -214,7 +215,7 @@ func TestRunsCommandPrintsUnseenNotificationsAfterTheRuns(t *testing.T) {
 
 	t.Run("runs start is unchanged and asks for no notices", func(t *testing.T) {
 		queryService := &postRunFakeQueryService{notifications: postRunCommandNotifications()}
-		deployService := &postRunFakeCommandDeployService{outcome: models.RunOutcome{RunID: "run-a-01", Status: models.RunStatusSucceeded}}
+		deployService := &postRunFakeCommandDeployService{outcome: deploymodels.RunOutcome{RunID: "run-a-01", Status: deploymodels.RunStatusSucceeded}}
 
 		result := runCommandForTest(t, NewRunsCommandWithNotifications(&postRunFakeRunQueryService{}, deployService, queryService), "", "start")
 

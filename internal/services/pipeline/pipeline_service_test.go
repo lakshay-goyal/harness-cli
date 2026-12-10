@@ -18,7 +18,10 @@ import (
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/apperrors/simulateerrors"
 	"harness_cli/internal/apperrors/verifyerrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/intakemodels"
+	"harness_cli/internal/models/pipelinemodels"
+	"harness_cli/internal/models/researchmodels"
+	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/requests"
 	"harness_cli/internal/services/shared"
 	"harness_cli/internal/services/simulate"
@@ -35,15 +38,15 @@ const pipelineIntakeHint = `sign the intent with "forge intent sign", then run "
 const pipelineSignQuestionText = "Sign the intent contract in .forge/intent.yaml and start research?"
 
 // pipelineNewRequest is a `forge new` request with the test goal.
-func pipelineNewRequest(stopAfter models.ProjectPhase) models.PipelineRequest {
-	return models.PipelineRequest{Mode: models.PipelineModeNew, Goal: pipelineTestGoal, StopAfter: stopAfter}
+func pipelineNewRequest(stopAfter sharedmodels.ProjectPhase) pipelinemodels.PipelineRequest {
+	return pipelinemodels.PipelineRequest{Mode: pipelinemodels.PipelineModeNew, Goal: pipelineTestGoal, StopAfter: stopAfter}
 }
 
 // pipelineEventIndex returns the index of the first pipeline_step event of a phase with a status, or -1.
-func pipelineEventIndex(t *testing.T, events []adapters.Event, phase models.ProjectPhase, status string) int {
+func pipelineEventIndex(t *testing.T, events []adapters.Event, phase sharedmodels.ProjectPhase, status string) int {
 	t.Helper()
 	for index, record := range pipelineDecodeEvents(t, events) {
-		if record.eventType == models.PipelineEventTypeStep && record.data.Phase == string(phase) && record.data.Status == status {
+		if record.eventType == pipelinemodels.PipelineEventTypeStep && record.data.Phase == string(phase) && record.data.Status == status {
 			return index
 		}
 	}
@@ -51,7 +54,7 @@ func pipelineEventIndex(t *testing.T, events []adapters.Event, phase models.Proj
 }
 
 // pipelinePhaseChangedIndex returns the index of the first phase_changed event with that phase and status, or -1.
-func pipelinePhaseChangedIndex(t *testing.T, events []adapters.Event, phase models.ProjectPhase, status models.PhaseStatus) int {
+func pipelinePhaseChangedIndex(t *testing.T, events []adapters.Event, phase sharedmodels.ProjectPhase, status sharedmodels.PhaseStatus) int {
 	t.Helper()
 	for index, event := range events {
 		if event.Type != adapters.EventTypePhaseChanged {
@@ -69,7 +72,7 @@ func pipelinePhaseChangedIndex(t *testing.T, events []adapters.Event, phase mode
 }
 
 // pipelinePhaseChangedCount counts the phase_changed events naming a phase.
-func pipelinePhaseChangedCount(t *testing.T, events []adapters.Event, phase models.ProjectPhase) int {
+func pipelinePhaseChangedCount(t *testing.T, events []adapters.Event, phase sharedmodels.ProjectPhase) int {
 	t.Helper()
 	count := 0
 	for _, event := range events {
@@ -91,18 +94,18 @@ func pipelinePhaseChangedCount(t *testing.T, events []adapters.Event, phase mode
 func TestRunPipelineWithBadRequestReturnsInvalidInput(t *testing.T) {
 	testCases := []struct {
 		name          string
-		request       models.PipelineRequest
+		request       pipelinemodels.PipelineRequest
 		nilPrompter   bool
 		nilSink       bool
 		expectedField string
 	}{
-		{name: "blank goal (E01)", request: models.PipelineRequest{Mode: models.PipelineModeNew, Goal: ""}, expectedField: "goal"},
-		{name: "goal of spaces (E01)", request: models.PipelineRequest{Mode: models.PipelineModeNew, Goal: "   "}, expectedField: "goal"},
-		{name: "goal of 501 runes (E02)", request: models.PipelineRequest{Mode: models.PipelineModeNew, Goal: strings.Repeat("é", 501)}, expectedField: "goal"},
-		{name: "unknown mode", request: models.PipelineRequest{Mode: "deploy", Goal: pipelineTestGoal}, expectedField: "mode"},
-		{name: "empty mode", request: models.PipelineRequest{Mode: "", Goal: pipelineTestGoal}, expectedField: "mode"},
-		{name: "stop after deploy (E25)", request: pipelineNewRequest(models.PhaseDeploy), expectedField: "stop_after"},
-		{name: "stop after monitor", request: pipelineNewRequest(models.PhaseMonitor), expectedField: "stop_after"},
+		{name: "blank goal (E01)", request: pipelinemodels.PipelineRequest{Mode: pipelinemodels.PipelineModeNew, Goal: ""}, expectedField: "goal"},
+		{name: "goal of spaces (E01)", request: pipelinemodels.PipelineRequest{Mode: pipelinemodels.PipelineModeNew, Goal: "   "}, expectedField: "goal"},
+		{name: "goal of 501 runes (E02)", request: pipelinemodels.PipelineRequest{Mode: pipelinemodels.PipelineModeNew, Goal: strings.Repeat("é", 501)}, expectedField: "goal"},
+		{name: "unknown mode", request: pipelinemodels.PipelineRequest{Mode: "deploy", Goal: pipelineTestGoal}, expectedField: "mode"},
+		{name: "empty mode", request: pipelinemodels.PipelineRequest{Mode: "", Goal: pipelineTestGoal}, expectedField: "mode"},
+		{name: "stop after deploy (E25)", request: pipelineNewRequest(sharedmodels.PhaseDeploy), expectedField: "stop_after"},
+		{name: "stop after monitor", request: pipelineNewRequest(sharedmodels.PhaseMonitor), expectedField: "stop_after"},
 		{name: "stop after in upper case", request: pipelineNewRequest("INTAKE"), expectedField: "stop_after"},
 		{name: "stop after with spaces", request: pipelineNewRequest(" research "), expectedField: "stop_after"},
 		{name: "stop after unknown phase", request: pipelineNewRequest("launch"), expectedField: "stop_after"},
@@ -142,7 +145,7 @@ func TestRunPipelineWithBadRequestReturnsInvalidInput(t *testing.T) {
 	t.Run("goal of 500 runes with emoji and accents reaches intake unchanged (E02)", func(t *testing.T) {
 		fixture := newPipelineTestFixture(t)
 		unicodeGoal := strings.Repeat("é", 499) + "🚀"
-		request := models.PipelineRequest{Mode: models.PipelineModeNew, Goal: unicodeGoal, StopAfter: models.PhaseIntake}
+		request := pipelinemodels.PipelineRequest{Mode: pipelinemodels.PipelineModeNew, Goal: unicodeGoal, StopAfter: sharedmodels.PhaseIntake}
 
 		_, err := fixture.newService().RunPipeline(context.Background(), request, fixture.prompter, fixture.sink)
 
@@ -190,7 +193,7 @@ func TestRunNewInitsProjectOnlyWhenNoneExists(t *testing.T) {
 
 	t.Run("research already passed (E06)", func(t *testing.T) {
 		fixture := newPipelineTestFixture(t)
-		fixture.saveStatuses(pipelinePassedUpTo(models.PhaseResearch))
+		fixture.saveStatuses(pipelinePassedUpTo(sharedmodels.PhaseResearch))
 		stateBefore := fixture.state()
 
 		err := fixture.newService().RunNew(context.Background(), pipelineTestGoal, fixture.prompter, fixture.sink)
@@ -200,7 +203,7 @@ func TestRunNewInitsProjectOnlyWhenNoneExists(t *testing.T) {
 			t.Fatalf("expected ErrPipelineAlreadyStarted, got %v", err)
 		}
 		pipelineAssertExitCode(t, err, sharederrors.ExitCodeConflict)
-		if alreadyStartedError.Phase != string(models.PhaseIntake) || alreadyStartedError.Status != string(models.PhaseStatusPassed) {
+		if alreadyStartedError.Phase != string(sharedmodels.PhaseIntake) || alreadyStartedError.Status != string(sharedmodels.PhaseStatusPassed) {
 			t.Errorf("expected phase intake passed, got %q %q", alreadyStartedError.Phase, alreadyStartedError.Status)
 		}
 		if len(fixture.calls) != 0 {
@@ -258,18 +261,18 @@ func TestRunNewRunsEveryPhaseInOrderAndNeverDeploys(t *testing.T) {
 		t.Error("expected RunDesign to get the caller's prompter")
 	}
 	for _, phase := range pipelineTestOrderedPhases {
-		if status := fixture.phaseStatus(phase); status != models.PhaseStatusPassed {
+		if status := fixture.phaseStatus(phase); status != sharedmodels.PhaseStatusPassed {
 			t.Errorf("expected %s passed, got %s", phase, status)
 		}
 	}
-	if status := fixture.phaseStatus(models.PhaseDeploy); status != models.PhaseStatusPending {
+	if status := fixture.phaseStatus(sharedmodels.PhaseDeploy); status != sharedmodels.PhaseStatusPending {
 		t.Errorf("expected deploy to stay pending, got %s", status)
 	}
 	finished := pipelineFinishedEvents(t, fixture.sink.Events)
 	if len(finished) != 1 {
 		t.Fatalf("expected one pipeline_finished event, got %d", len(finished))
 	}
-	if finished[0].Status != string(models.PipelineStatusFinished) || finished[0].Hint != pipelineDeployHint || finished[0].Phase != string(models.PhaseSimulate) {
+	if finished[0].Status != string(pipelinemodels.PipelineStatusFinished) || finished[0].Hint != pipelineDeployHint || finished[0].Phase != string(sharedmodels.PhaseSimulate) {
 		t.Errorf("expected finished at simulate with the deploy hint, got %+v", finished[0])
 	}
 }
@@ -278,9 +281,9 @@ func TestRunNewRunsEveryPhaseInOrderAndNeverDeploys(t *testing.T) {
 func TestRunPipelineIntakeStepSkipsInterviewWhenIntentExists(t *testing.T) {
 	t.Run("unsigned draft asks the sign question (E12)", func(t *testing.T) {
 		fixture := newPipelineTestFixture(t)
-		fixture.saveStatuses(map[models.ProjectPhase]models.PhaseStatus{models.PhaseIntake: models.PhaseStatusRunning})
+		fixture.saveStatuses(map[sharedmodels.ProjectPhase]sharedmodels.PhaseStatus{sharedmodels.PhaseIntake: sharedmodels.PhaseStatusRunning})
 		fixture.intentService.intent = testutil.NewJobSearchIntent()
-		request := models.PipelineRequest{Mode: models.PipelineModeResume, StopAfter: models.PhaseIntake}
+		request := pipelinemodels.PipelineRequest{Mode: pipelinemodels.PipelineModeResume, StopAfter: sharedmodels.PhaseIntake}
 
 		_, err := fixture.newService().RunPipeline(context.Background(), request, fixture.prompter, fixture.sink)
 
@@ -297,9 +300,9 @@ func TestRunPipelineIntakeStepSkipsInterviewWhenIntentExists(t *testing.T) {
 
 	t.Run("signed intent signs again without asking (E13)", func(t *testing.T) {
 		fixture := newPipelineTestFixture(t)
-		fixture.saveStatuses(map[models.ProjectPhase]models.PhaseStatus{models.PhaseIntake: models.PhaseStatusRunning})
+		fixture.saveStatuses(map[sharedmodels.ProjectPhase]sharedmodels.PhaseStatus{sharedmodels.PhaseIntake: sharedmodels.PhaseStatusRunning})
 		fixture.intentService.intent = pipelineSignedIntent()
-		request := models.PipelineRequest{Mode: models.PipelineModeResume, StopAfter: models.PhaseIntake}
+		request := pipelinemodels.PipelineRequest{Mode: pipelinemodels.PipelineModeResume, StopAfter: sharedmodels.PhaseIntake}
 
 		_, err := fixture.newService().RunPipeline(context.Background(), request, fixture.prompter, fixture.sink)
 
@@ -312,7 +315,7 @@ func TestRunPipelineIntakeStepSkipsInterviewWhenIntentExists(t *testing.T) {
 		if len(pipelineCallsWithPrefix(fixture.calls, "SignIntent")) != 1 {
 			t.Errorf("expected SignIntent once, got %v", fixture.calls)
 		}
-		if status := fixture.phaseStatus(models.PhaseIntake); status != models.PhaseStatusPassed {
+		if status := fixture.phaseStatus(sharedmodels.PhaseIntake); status != sharedmodels.PhaseStatusPassed {
 			t.Errorf("expected intake passed, got %s", status)
 		}
 	})
@@ -325,8 +328,8 @@ func TestRunNewWithSignAnsweredNoPausesAtIntake(t *testing.T) {
 		answer      []string
 		usedDefault bool
 	}{
-		{name: "answered no", answer: []string{models.ConfirmAnswerNo}},
-		{name: "answer file without the question id takes the default no", answer: []string{models.ConfirmAnswerNo}, usedDefault: true},
+		{name: "answered no", answer: []string{sharedmodels.ConfirmAnswerNo}},
+		{name: "answer file without the question id takes the default no", answer: []string{sharedmodels.ConfirmAnswerNo}, usedDefault: true},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -341,16 +344,16 @@ func TestRunNewWithSignAnsweredNoPausesAtIntake(t *testing.T) {
 				t.Fatalf("expected ErrPipelinePaused, got %v", err)
 			}
 			pipelineAssertExitCode(t, err, sharederrors.ExitCodeGateNotPassed)
-			if pausedError.Phase != string(models.PhaseIntake) || pausedError.Gate != string(models.GateIntentSigned) || pausedError.Hint != pipelineIntakeHint {
+			if pausedError.Phase != string(sharedmodels.PhaseIntake) || pausedError.Gate != string(sharedmodels.GateIntentSigned) || pausedError.Hint != pipelineIntakeHint {
 				t.Errorf("expected intake / intent_signed / intake hint, got %+v", pausedError)
 			}
 			if pipelineCallsContain(fixture.calls, "SignIntent") || pipelineCallsContain(fixture.calls, "StartPhase(research)") {
 				t.Errorf("expected no signing and no research, got %v", fixture.calls)
 			}
-			if status := fixture.phaseStatus(models.PhaseIntake); status != models.PhaseStatusRunning {
+			if status := fixture.phaseStatus(sharedmodels.PhaseIntake); status != sharedmodels.PhaseStatusRunning {
 				t.Errorf("expected intake running, got %s", status)
 			}
-			paused, found := pipelineFindStep(pipelineStepEvents(t, fixture.sink.Events), models.PhaseIntake, models.PipelineStepStatusPaused)
+			paused, found := pipelineFindStep(pipelineStepEvents(t, fixture.sink.Events), sharedmodels.PhaseIntake, pipelinemodels.PipelineStepStatusPaused)
 			if !found {
 				t.Fatal("expected a paused pipeline_step event for intake")
 			}
@@ -369,39 +372,39 @@ func TestRunNewWithSignAnsweredNoPausesAtIntake(t *testing.T) {
 func TestRunNewPassesStepErrorsThroughUnchanged(t *testing.T) {
 	testCases := []struct {
 		name             string
-		phase            models.ProjectPhase
+		phase            sharedmodels.ProjectPhase
 		stepError        error
 		failingCall      string
-		finalStatus      models.PhaseStatus
+		finalStatus      sharedmodels.PhaseStatus
 		expectedExitCode int
 	}{
-		{name: "use policy refuses the goal (E15)", phase: models.PhaseIntake, failingCall: "RunIntake",
+		{name: "use policy refuses the goal (E15)", phase: sharedmodels.PhaseIntake, failingCall: "RunIntake",
 			stepError: sharederrors.NewErrRequestRefused("spam", []string{"P1"}, []string{"bulk unsolicited messages"}, nil), expectedExitCode: sharederrors.ExitCodePolicyRefused},
-		{name: "signing fails (EC14)", phase: models.PhaseIntake, finalStatus: models.PhaseStatusRunning,
+		{name: "signing fails (EC14)", phase: sharedmodels.PhaseIntake, finalStatus: sharedmodels.PhaseStatusRunning,
 			stepError: intakeerrors.NewErrIntentNotSignable([]string{"trigger is missing"}), expectedExitCode: sharederrors.ExitCodeGateNotPassed},
-		{name: "intent unreadable is not read as no intent", phase: models.PhaseIntake, failingCall: "GetIntent",
+		{name: "intent unreadable is not read as no intent", phase: sharedmodels.PhaseIntake, failingCall: "GetIntent",
 			stepError: intakeerrors.NewErrIntentMalformed(".forge/intent.yaml", testutil.ErrDiskFull), expectedExitCode: sharederrors.ExitCodeInvalidInput},
-		{name: "research facets fail", phase: models.PhaseResearch, failingCall: "RunFacets",
+		{name: "research facets fail", phase: sharedmodels.PhaseResearch, failingCall: "RunFacets",
 			stepError: researcherrors.NewErrResearchFacetsFailed([]string{"platform"}, []string{"timeout"}), expectedExitCode: sharederrors.ExitCodeBlocked},
-		{name: "claims cannot be read (EC42)", phase: models.PhaseResearch, failingCall: "FindClaims",
+		{name: "claims cannot be read (EC42)", phase: sharedmodels.PhaseResearch, failingCall: "FindClaims",
 			stepError: researcherrors.NewErrLoadingResearch("claims.jsonl", testutil.ErrDiskFull), expectedExitCode: sharederrors.ExitCodeInternalError},
-		{name: "quote check aborted (EC42)", phase: models.PhaseResearch, failingCall: "VerifyClaims",
+		{name: "quote check aborted (EC42)", phase: sharedmodels.PhaseResearch, failingCall: "VerifyClaims",
 			stepError: researcherrors.NewErrQuoteVerificationAborted("judge down", testutil.ErrDiskFull), expectedExitCode: sharederrors.ExitCodeDependencyUnavailable},
-		{name: "gap analysis fails", phase: models.PhaseResearch, failingCall: "LoadOrAnalyzeGaps",
+		{name: "gap analysis fails", phase: sharedmodels.PhaseResearch, failingCall: "LoadOrAnalyzeGaps",
 			stepError: researcherrors.NewErrGapOutputInvalid("gaps[0].id", "is missing", nil), expectedExitCode: sharederrors.ExitCodeInternalError},
-		{name: "must gap rejected (E16)", phase: models.PhaseResearch, finalStatus: models.PhaseStatusBlocked,
+		{name: "must gap rejected (E16)", phase: sharedmodels.PhaseResearch, finalStatus: sharedmodels.PhaseStatusBlocked,
 			stepError: researcherrors.NewErrMustGapRejected([]string{"G1"}), expectedExitCode: sharederrors.ExitCodeBlocked},
-		{name: "step error although the phase passed (EC39)", phase: models.PhaseDesign, finalStatus: models.PhaseStatusPassed,
+		{name: "step error although the phase passed (EC39)", phase: sharedmodels.PhaseDesign, finalStatus: sharedmodels.PhaseStatusPassed,
 			stepError: designerrors.NewErrNoPickableVariant([]string{"a", "b"}), expectedExitCode: sharederrors.ExitCodeCheckFailed},
-		{name: "L1 failure in build (E18)", phase: models.PhaseBuild, finalStatus: models.PhaseStatusBlocked,
+		{name: "L1 failure in build (E18)", phase: sharedmodels.PhaseBuild, finalStatus: sharedmodels.PhaseStatusBlocked,
 			stepError: builderrors.NewErrBuildNodeFailed("draft_post", "A1", "expected one post"), expectedExitCode: sharederrors.ExitCodeCheckFailed},
-		{name: "Ctrl-C inside a step (E23)", phase: models.PhaseBuild, finalStatus: models.PhaseStatusRunning,
+		{name: "Ctrl-C inside a step (E23)", phase: sharedmodels.PhaseBuild, finalStatus: sharedmodels.PhaseStatusRunning,
 			stepError: builderrors.NewErrBuildCancelled(context.Canceled), expectedExitCode: sharederrors.ExitCodeCancelled},
-		{name: "fix budget spent (E19)", phase: models.PhaseVerify, finalStatus: models.PhaseStatusBlocked,
+		{name: "fix budget spent (E19)", phase: sharedmodels.PhaseVerify, finalStatus: sharedmodels.PhaseStatusBlocked,
 			stepError: verifyerrors.NewErrFixBudgetExhausted(".forge/reports/blocked.json", "budget", "draft_post", "L1", "A1", 3), expectedExitCode: sharederrors.ExitCodeBlocked},
-		{name: "fix builder unavailable", phase: models.PhaseVerify, finalStatus: models.PhaseStatusRunning,
+		{name: "fix builder unavailable", phase: sharedmodels.PhaseVerify, finalStatus: sharedmodels.PhaseStatusRunning,
 			stepError: verifyerrors.NewErrFixBuilderUnavailable("draft_post", testutil.ErrDiskFull), expectedExitCode: sharederrors.ExitCodeDependencyUnavailable},
-		{name: "simulation rejected (E21)", phase: models.PhaseSimulate, finalStatus: models.PhaseStatusBlocked,
+		{name: "simulation rejected (E21)", phase: sharedmodels.PhaseSimulate, finalStatus: sharedmodels.PhaseStatusBlocked,
 			stepError: verifyerrors.NewErrSimulationRejected(pipelineTestSimulationRunID, 3, 7), expectedExitCode: sharederrors.ExitCodeBlocked},
 	}
 	for _, testCase := range testCases {
@@ -420,7 +423,7 @@ func TestRunNewPassesStepErrorsThroughUnchanged(t *testing.T) {
 			}
 			pipelineAssertExitCode(t, err, testCase.expectedExitCode)
 			steps := pipelineStepEvents(t, fixture.sink.Events)
-			stopped, found := pipelineFindStep(steps, testCase.phase, models.PipelineStepStatusStopped)
+			stopped, found := pipelineFindStep(steps, testCase.phase, pipelinemodels.PipelineStepStatusStopped)
 			if !found {
 				t.Fatalf("expected a stopped event for %s, got %+v", testCase.phase, steps)
 			}
@@ -442,7 +445,7 @@ func TestRunNewPassesStepErrorsThroughUnchanged(t *testing.T) {
 }
 
 // pipelineTestPhaseIndex returns the 0-based position of a phase among the six.
-func pipelineTestPhaseIndex(phase models.ProjectPhase) int {
+func pipelineTestPhaseIndex(phase sharedmodels.ProjectPhase) int {
 	for index, orderedPhase := range pipelineTestOrderedPhases {
 		if orderedPhase == phase {
 			return index
@@ -455,7 +458,7 @@ func pipelineTestPhaseIndex(phase models.ProjectPhase) int {
 func TestRunNewChecksThePhaseAfterEveryStep(t *testing.T) {
 	t.Run("design left running is a pause (E17)", func(t *testing.T) {
 		fixture := newPipelineTestFixture(t)
-		fixture.outcomes[models.PhaseDesign] = pipelineStepOutcome{finalStatus: models.PhaseStatusRunning}
+		fixture.outcomes[sharedmodels.PhaseDesign] = pipelineStepOutcome{finalStatus: sharedmodels.PhaseStatusRunning}
 
 		err := fixture.newService().RunNew(context.Background(), pipelineTestGoal, fixture.prompter, fixture.sink)
 
@@ -464,7 +467,7 @@ func TestRunNewChecksThePhaseAfterEveryStep(t *testing.T) {
 			t.Fatalf("expected ErrPipelinePaused, got %v", err)
 		}
 		pipelineAssertExitCode(t, err, sharederrors.ExitCodeGateNotPassed)
-		if pausedError.Phase != string(models.PhaseDesign) || pausedError.Gate != string(models.GateVariantPicked) || pausedError.Hint != PipelineResumeHint(models.PhaseDesign) {
+		if pausedError.Phase != string(sharedmodels.PhaseDesign) || pausedError.Gate != string(sharedmodels.GateVariantPicked) || pausedError.Hint != PipelineResumeHint(sharedmodels.PhaseDesign) {
 			t.Errorf("expected design / variant_picked / design hint, got %+v", pausedError)
 		}
 		if pipelineCallsContain(fixture.calls, "Build") {
@@ -474,7 +477,7 @@ func TestRunNewChecksThePhaseAfterEveryStep(t *testing.T) {
 
 	t.Run("verify left pending is a pause", func(t *testing.T) {
 		fixture := newPipelineTestFixture(t)
-		fixture.outcomes[models.PhaseVerify] = pipelineStepOutcome{finalStatus: models.PhaseStatusPending}
+		fixture.outcomes[sharedmodels.PhaseVerify] = pipelineStepOutcome{finalStatus: sharedmodels.PhaseStatusPending}
 
 		err := fixture.newService().RunNew(context.Background(), pipelineTestGoal, fixture.prompter, fixture.sink)
 
@@ -482,7 +485,7 @@ func TestRunNewChecksThePhaseAfterEveryStep(t *testing.T) {
 		if !errors.As(err, &pausedError) {
 			t.Fatalf("expected ErrPipelinePaused, got %v", err)
 		}
-		if pausedError.Phase != string(models.PhaseVerify) || pausedError.Hint != `run "forge resume"` {
+		if pausedError.Phase != string(sharedmodels.PhaseVerify) || pausedError.Hint != `run "forge resume"` {
 			t.Errorf("expected verify with the plain resume hint, got %+v", pausedError)
 		}
 		if pipelineCallsContain(fixture.calls, "SimulatePhase") {
@@ -492,7 +495,7 @@ func TestRunNewChecksThePhaseAfterEveryStep(t *testing.T) {
 
 	t.Run("build blocked without an error (E20)", func(t *testing.T) {
 		fixture := newPipelineTestFixture(t)
-		fixture.outcomes[models.PhaseBuild] = pipelineStepOutcome{finalStatus: models.PhaseStatusBlocked, blockedReason: "node draft_post failed L1"}
+		fixture.outcomes[sharedmodels.PhaseBuild] = pipelineStepOutcome{finalStatus: sharedmodels.PhaseStatusBlocked, blockedReason: "node draft_post failed L1"}
 
 		err := fixture.newService().RunNew(context.Background(), pipelineTestGoal, fixture.prompter, fixture.sink)
 
@@ -501,10 +504,10 @@ func TestRunNewChecksThePhaseAfterEveryStep(t *testing.T) {
 			t.Fatalf("expected ErrPipelinePhaseBlocked, got %v", err)
 		}
 		pipelineAssertExitCode(t, err, sharederrors.ExitCodeBlocked)
-		if blockedError.Phase != string(models.PhaseBuild) || blockedError.Status != string(models.PhaseStatusBlocked) || blockedError.Reason != "node draft_post failed L1" {
+		if blockedError.Phase != string(sharedmodels.PhaseBuild) || blockedError.Status != string(sharedmodels.PhaseStatusBlocked) || blockedError.Reason != "node draft_post failed L1" {
 			t.Errorf("expected build blocked with the reason, got %+v", blockedError)
 		}
-		if _, found := pipelineFindStep(pipelineStepEvents(t, fixture.sink.Events), models.PhaseBuild, models.PipelineStepStatusStopped); !found {
+		if _, found := pipelineFindStep(pipelineStepEvents(t, fixture.sink.Events), sharedmodels.PhaseBuild, pipelinemodels.PipelineStepStatusStopped); !found {
 			t.Error("expected a stopped event for build")
 		}
 		if pipelineCallsContain(fixture.calls, "VerifyUntilGreen") {
@@ -518,7 +521,7 @@ func TestRunNewCancelledBetweenStepsReturnsCancelled(t *testing.T) {
 	fixture := newPipelineTestFixture(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	fixture.outcomes[models.PhaseBuild] = pipelineStepOutcome{afterStep: cancel}
+	fixture.outcomes[sharedmodels.PhaseBuild] = pipelineStepOutcome{afterStep: cancel}
 
 	err := fixture.newService().RunNew(ctx, pipelineTestGoal, fixture.prompter, fixture.sink)
 
@@ -527,21 +530,21 @@ func TestRunNewCancelledBetweenStepsReturnsCancelled(t *testing.T) {
 		t.Fatalf("expected ErrPipelineCancelled, got %v", err)
 	}
 	pipelineAssertExitCode(t, err, sharederrors.ExitCodeCancelled)
-	if cancelledError.Phase != string(models.PhaseVerify) {
+	if cancelledError.Phase != string(sharedmodels.PhaseVerify) {
 		t.Errorf("expected the cancel before verify, got %q", cancelledError.Phase)
 	}
 	if pipelineCallsContain(fixture.calls, "VerifyUntilGreen") {
 		t.Errorf("expected no verify, got %v", fixture.calls)
 	}
-	if status := fixture.phaseStatus(models.PhaseBuild); status != models.PhaseStatusPassed {
+	if status := fixture.phaseStatus(sharedmodels.PhaseBuild); status != sharedmodels.PhaseStatusPassed {
 		t.Errorf("expected build to stay passed, got %s", status)
 	}
 	steps := pipelineStepEvents(t, fixture.sink.Events)
-	if pipelineHasStartedStep(steps, models.PhaseVerify) {
+	if pipelineHasStartedStep(steps, sharedmodels.PhaseVerify) {
 		t.Error("expected no started event for verify")
 	}
 	lastStep := steps[len(steps)-1]
-	if lastStep.Status != string(models.PipelineStepStatusStopped) || lastStep.ExitCode != sharederrors.ExitCodeCancelled || lastStep.ErrorCode != "pipeline_cancelled" {
+	if lastStep.Status != string(pipelinemodels.PipelineStepStatusStopped) || lastStep.ExitCode != sharederrors.ExitCodeCancelled || lastStep.ErrorCode != "pipeline_cancelled" {
 		t.Errorf("expected a last stopped event with exit 10, got %+v", lastStep)
 	}
 }
@@ -551,7 +554,7 @@ func TestRunPipelineStopsAfterTheRequestedPhase(t *testing.T) {
 	t.Run("stop after research (E24)", func(t *testing.T) {
 		fixture := newPipelineTestFixture(t)
 
-		result, err := fixture.newService().RunPipeline(context.Background(), pipelineNewRequest(models.PhaseResearch), fixture.prompter, fixture.sink)
+		result, err := fixture.newService().RunPipeline(context.Background(), pipelineNewRequest(sharedmodels.PhaseResearch), fixture.prompter, fixture.sink)
 
 		if err != nil {
 			t.Fatalf("expected no error, got %v", err)
@@ -559,14 +562,14 @@ func TestRunPipelineStopsAfterTheRequestedPhase(t *testing.T) {
 		if pipelineCallsContain(fixture.calls, "RunDesign(3)") {
 			t.Errorf("expected design never called, got %v", fixture.calls)
 		}
-		if result.Status != models.PipelineStatusStoppedAfter || result.LastPhase != models.PhaseResearch {
+		if result.Status != pipelinemodels.PipelineStatusStoppedAfter || result.LastPhase != sharedmodels.PhaseResearch {
 			t.Errorf("expected stopped_after at research, got %q at %q", result.Status, result.LastPhase)
 		}
 		finished := pipelineFinishedEvents(t, fixture.sink.Events)
-		if len(finished) != 1 || finished[0].Status != string(models.PipelineStatusStoppedAfter) || finished[0].Phase != string(models.PhaseResearch) {
+		if len(finished) != 1 || finished[0].Status != string(pipelinemodels.PipelineStatusStoppedAfter) || finished[0].Phase != string(sharedmodels.PhaseResearch) {
 			t.Errorf("expected one stopped_after event at research, got %+v", finished)
 		}
-		if status := fixture.phaseStatus(models.PhaseDesign); status != models.PhaseStatusPending {
+		if status := fixture.phaseStatus(sharedmodels.PhaseDesign); status != sharedmodels.PhaseStatusPending {
 			t.Errorf("expected design pending, got %s", status)
 		}
 	})
@@ -574,12 +577,12 @@ func TestRunPipelineStopsAfterTheRequestedPhase(t *testing.T) {
 	t.Run("stop after simulate is the same as blank", func(t *testing.T) {
 		fixture := newPipelineTestFixture(t)
 
-		result, err := fixture.newService().RunPipeline(context.Background(), pipelineNewRequest(models.PhaseSimulate), fixture.prompter, fixture.sink)
+		result, err := fixture.newService().RunPipeline(context.Background(), pipelineNewRequest(sharedmodels.PhaseSimulate), fixture.prompter, fixture.sink)
 
 		if err != nil {
 			t.Fatalf("expected no error, got %v", err)
 		}
-		if result.Status != models.PipelineStatusFinished {
+		if result.Status != pipelinemodels.PipelineStatusFinished {
 			t.Errorf("expected finished, got %q", result.Status)
 		}
 	})
@@ -604,7 +607,7 @@ func TestResumeStartsAtTheFirstPhaseNotPassed(t *testing.T) {
 
 	t.Run("all six passed (E08)", func(t *testing.T) {
 		fixture := newPipelineTestFixture(t)
-		fixture.saveStatuses(pipelinePassedUpTo(models.PhaseSimulate))
+		fixture.saveStatuses(pipelinePassedUpTo(sharedmodels.PhaseSimulate))
 
 		err := fixture.newService().Resume(context.Background(), fixture.prompter, fixture.sink)
 
@@ -618,15 +621,15 @@ func TestResumeStartsAtTheFirstPhaseNotPassed(t *testing.T) {
 			t.Errorf("expected no pipeline_step event, got %+v", steps)
 		}
 		finished := pipelineFinishedEvents(t, fixture.sink.Events)
-		if len(finished) != 1 || finished[0].Status != string(models.PipelineStatusFinished) {
+		if len(finished) != 1 || finished[0].Status != string(pipelinemodels.PipelineStatusFinished) {
 			t.Errorf("expected one finished event, got %+v", finished)
 		}
 	})
 
 	t.Run("build left running after a crash (E09)", func(t *testing.T) {
 		fixture := newPipelineTestFixture(t)
-		statuses := pipelinePassedUpTo(models.PhaseDesign)
-		statuses[models.PhaseBuild] = models.PhaseStatusRunning
+		statuses := pipelinePassedUpTo(sharedmodels.PhaseDesign)
+		statuses[sharedmodels.PhaseBuild] = sharedmodels.PhaseStatusRunning
 		fixture.saveStatuses(statuses)
 		fixture.intentService.intent = pipelineSignedIntent()
 
@@ -638,16 +641,16 @@ func TestResumeStartsAtTheFirstPhaseNotPassed(t *testing.T) {
 		if len(fixture.calls) == 0 || fixture.calls[0] != "Build" {
 			t.Errorf("expected the resume to start at Build, got %v", fixture.calls)
 		}
-		if status := fixture.phaseStatus(models.PhaseSimulate); status != models.PhaseStatusPassed {
+		if status := fixture.phaseStatus(sharedmodels.PhaseSimulate); status != sharedmodels.PhaseStatusPassed {
 			t.Errorf("expected simulate passed, got %s", status)
 		}
 	})
 
 	t.Run("stale design runs again like a pending one", func(t *testing.T) {
 		fixture := newPipelineTestFixture(t)
-		statuses := pipelinePassedUpTo(models.PhaseResearch)
-		statuses[models.PhaseDesign] = models.PhaseStatusStale
-		statuses[models.PhaseBuild] = models.PhaseStatusStale
+		statuses := pipelinePassedUpTo(sharedmodels.PhaseResearch)
+		statuses[sharedmodels.PhaseDesign] = sharedmodels.PhaseStatusStale
+		statuses[sharedmodels.PhaseBuild] = sharedmodels.PhaseStatusStale
 		fixture.saveStatuses(statuses)
 		fixture.intentService.intent = pipelineSignedIntent()
 
@@ -666,7 +669,7 @@ func TestResumeStartsAtTheFirstPhaseNotPassed(t *testing.T) {
 func TestRunResearchResetsFacetsAndRefreshesGaps(t *testing.T) {
 	t.Run("after design passed (E10)", func(t *testing.T) {
 		fixture := newPipelineTestFixture(t)
-		fixture.saveStatuses(pipelinePassedUpTo(models.PhaseDesign))
+		fixture.saveStatuses(pipelinePassedUpTo(sharedmodels.PhaseDesign))
 		fixture.intentService.intent = pipelineSignedIntent()
 
 		err := fixture.newService().RunResearch(context.Background(), fixture.prompter, fixture.sink)
@@ -687,10 +690,10 @@ func TestRunResearchResetsFacetsAndRefreshesGaps(t *testing.T) {
 		if !pipelineCallsContain(fixture.calls, "DecideGaps") || pipelineCallsContain(fixture.calls, "RunDesign(3)") {
 			t.Errorf("expected DecideGaps and no design, got %v", fixture.calls)
 		}
-		if status := fixture.phaseStatus(models.PhaseResearch); status != models.PhaseStatusPassed {
+		if status := fixture.phaseStatus(sharedmodels.PhaseResearch); status != sharedmodels.PhaseStatusPassed {
 			t.Errorf("expected research passed, got %s", status)
 		}
-		if status := fixture.phaseStatus(models.PhaseDesign); status != models.PhaseStatusStale {
+		if status := fixture.phaseStatus(sharedmodels.PhaseDesign); status != sharedmodels.PhaseStatusStale {
 			t.Errorf("expected design stale, got %s", status)
 		}
 	})
@@ -709,7 +712,7 @@ func TestRunResearchResetsFacetsAndRefreshesGaps(t *testing.T) {
 
 	t.Run("a failed reset stops research before the facets run", func(t *testing.T) {
 		fixture := newPipelineTestFixture(t)
-		fixture.saveStatuses(pipelinePassedUpTo(models.PhaseDesign))
+		fixture.saveStatuses(pipelinePassedUpTo(sharedmodels.PhaseDesign))
 		fixture.intentService.intent = pipelineSignedIntent()
 		resetError := researcherrors.NewErrSavingFacetProgress("facet_progress.json", testutil.ErrDiskFull)
 		fixture.failingCalls["ResetFacets"] = resetError
@@ -720,7 +723,7 @@ func TestRunResearchResetsFacetsAndRefreshesGaps(t *testing.T) {
 			t.Fatalf("expected the reset error unchanged, got %v", err)
 		}
 		pipelineAssertExitCode(t, err, sharederrors.ExitCodeInternalError)
-		if _, found := pipelineFindStep(pipelineStepEvents(t, fixture.sink.Events), models.PhaseResearch, models.PipelineStepStatusStopped); !found {
+		if _, found := pipelineFindStep(pipelineStepEvents(t, fixture.sink.Events), sharedmodels.PhaseResearch, pipelinemodels.PipelineStepStatusStopped); !found {
 			t.Errorf("expected a stopped event for research, got %+v", fixture.sink.Events)
 		}
 		if pipelineCallsContain(fixture.calls, "RunFacets") || pipelineCallsContain(fixture.calls, "DecideGaps") {
@@ -730,9 +733,9 @@ func TestRunResearchResetsFacetsAndRefreshesGaps(t *testing.T) {
 
 	t.Run("no unverified claims after facets (E27)", func(t *testing.T) {
 		fixture := newPipelineTestFixture(t)
-		fixture.saveStatuses(pipelinePassedUpTo(models.PhaseIntake))
+		fixture.saveStatuses(pipelinePassedUpTo(sharedmodels.PhaseIntake))
 		fixture.intentService.intent = pipelineSignedIntent()
-		fixture.researchFacetService.claims = []models.Claim{pipelineTestClaim("C1", models.ClaimStatusVerified)}
+		fixture.researchFacetService.claims = []researchmodels.Claim{pipelineTestClaim("C1", researchmodels.ClaimStatusVerified)}
 
 		err := fixture.newService().RunResearch(context.Background(), fixture.prompter, fixture.sink)
 
@@ -746,16 +749,16 @@ func TestRunResearchResetsFacetsAndRefreshesGaps(t *testing.T) {
 
 	t.Run("stop after intake is ignored in research mode (EC23)", func(t *testing.T) {
 		fixture := newPipelineTestFixture(t)
-		fixture.saveStatuses(pipelinePassedUpTo(models.PhaseIntake))
+		fixture.saveStatuses(pipelinePassedUpTo(sharedmodels.PhaseIntake))
 		fixture.intentService.intent = pipelineSignedIntent()
-		request := models.PipelineRequest{Mode: models.PipelineModeResearch, StopAfter: models.PhaseIntake}
+		request := pipelinemodels.PipelineRequest{Mode: pipelinemodels.PipelineModeResearch, StopAfter: sharedmodels.PhaseIntake}
 
 		result, err := fixture.newService().RunPipeline(context.Background(), request, fixture.prompter, fixture.sink)
 
 		if err != nil {
 			t.Fatalf("expected no error, got %v", err)
 		}
-		if !pipelineCallsContain(fixture.calls, "DecideGaps") || result.LastPhase != models.PhaseResearch {
+		if !pipelineCallsContain(fixture.calls, "DecideGaps") || result.LastPhase != sharedmodels.PhaseResearch {
 			t.Errorf("expected research to run to its end, got last phase %q and calls %v", result.LastPhase, fixture.calls)
 		}
 		if pipelineCallsContain(fixture.calls, "RunDesign(3)") {
@@ -767,13 +770,13 @@ func TestRunResearchResetsFacetsAndRefreshesGaps(t *testing.T) {
 // T15 (S69 R10, D11): blank and unverified claims go to the quote verifier; verified claims do not.
 func TestResearchStepVerifiesEveryUnverifiedClaim(t *testing.T) {
 	fixture := newPipelineTestFixture(t)
-	fixture.researchFacetService.claims = []models.Claim{
+	fixture.researchFacetService.claims = []researchmodels.Claim{
 		pipelineTestClaim("C1", ""),
-		pipelineTestClaim("C2", models.ClaimStatusUnverified),
-		pipelineTestClaim("C3", models.ClaimStatusVerified),
+		pipelineTestClaim("C2", researchmodels.ClaimStatusUnverified),
+		pipelineTestClaim("C3", researchmodels.ClaimStatusVerified),
 	}
 
-	_, err := fixture.newService().RunPipeline(context.Background(), pipelineNewRequest(models.PhaseResearch), fixture.prompter, fixture.sink)
+	_, err := fixture.newService().RunPipeline(context.Background(), pipelineNewRequest(sharedmodels.PhaseResearch), fixture.prompter, fixture.sink)
 
 	if err != nil {
 		t.Fatalf("expected no error, got %v", err)
@@ -795,7 +798,7 @@ func TestResearchStepSkipsDecideWhenResearchAlreadyPassed(t *testing.T) {
 	fixture := newPipelineTestFixture(t)
 	fixture.gapService.passResearchBeforeDecide = true
 
-	result, err := fixture.newService().RunPipeline(context.Background(), pipelineNewRequest(models.PhaseResearch), fixture.prompter, fixture.sink)
+	result, err := fixture.newService().RunPipeline(context.Background(), pipelineNewRequest(sharedmodels.PhaseResearch), fixture.prompter, fixture.sink)
 
 	if err != nil {
 		t.Fatalf("expected no error (no ErrGapsAlreadyDecided), got %v", err)
@@ -803,7 +806,7 @@ func TestResearchStepSkipsDecideWhenResearchAlreadyPassed(t *testing.T) {
 	if pipelineCallsContain(fixture.calls, "DecideGaps") {
 		t.Errorf("expected DecideGaps skipped, got %v", fixture.calls)
 	}
-	if result.Status != models.PipelineStatusStoppedAfter || fixture.phaseStatus(models.PhaseResearch) != models.PhaseStatusPassed {
+	if result.Status != pipelinemodels.PipelineStatusStoppedAfter || fixture.phaseStatus(sharedmodels.PhaseResearch) != sharedmodels.PhaseStatusPassed {
 		t.Errorf("expected research passed and stopped_after, got %q", result.Status)
 	}
 }
@@ -819,9 +822,9 @@ func TestRunNewEmitsPhaseChangedWhenAStepMovesItsPhase(t *testing.T) {
 			t.Fatalf("expected no error, got %v", err)
 		}
 		for _, phase := range pipelineTestOrderedPhases {
-			startedIndex := pipelineEventIndex(t, fixture.sink.Events, phase, string(models.PipelineStepStatusStarted))
-			changedIndex := pipelinePhaseChangedIndex(t, fixture.sink.Events, phase, models.PhaseStatusPassed)
-			passedIndex := pipelineEventIndex(t, fixture.sink.Events, phase, string(models.PipelineStepStatusPassed))
+			startedIndex := pipelineEventIndex(t, fixture.sink.Events, phase, string(pipelinemodels.PipelineStepStatusStarted))
+			changedIndex := pipelinePhaseChangedIndex(t, fixture.sink.Events, phase, sharedmodels.PhaseStatusPassed)
+			passedIndex := pipelineEventIndex(t, fixture.sink.Events, phase, string(pipelinemodels.PipelineStepStatusPassed))
 			if changedIndex < 0 || changedIndex < startedIndex || changedIndex > passedIndex {
 				t.Errorf("%s: expected started (%d) < phase_changed (%d) < passed (%d)", phase, startedIndex, changedIndex, passedIndex)
 			}
@@ -837,15 +840,15 @@ func TestRunNewEmitsPhaseChangedWhenAStepMovesItsPhase(t *testing.T) {
 	t.Run("build blocked with an error (E34)", func(t *testing.T) {
 		fixture := newPipelineTestFixture(t)
 		buildError := builderrors.NewErrBuildNodeFailed("draft_post", "A1", "expected one post")
-		fixture.outcomes[models.PhaseBuild] = pipelineStepOutcome{err: buildError, finalStatus: models.PhaseStatusBlocked}
+		fixture.outcomes[sharedmodels.PhaseBuild] = pipelineStepOutcome{err: buildError, finalStatus: sharedmodels.PhaseStatusBlocked}
 
 		err := fixture.newService().RunNew(context.Background(), pipelineTestGoal, fixture.prompter, fixture.sink)
 
 		if !errors.Is(err, buildError) {
 			t.Fatalf("expected the build error, got %v", err)
 		}
-		changedIndex := pipelinePhaseChangedIndex(t, fixture.sink.Events, models.PhaseBuild, models.PhaseStatusBlocked)
-		stoppedIndex := pipelineEventIndex(t, fixture.sink.Events, models.PhaseBuild, string(models.PipelineStepStatusStopped))
+		changedIndex := pipelinePhaseChangedIndex(t, fixture.sink.Events, sharedmodels.PhaseBuild, sharedmodels.PhaseStatusBlocked)
+		stoppedIndex := pipelineEventIndex(t, fixture.sink.Events, sharedmodels.PhaseBuild, string(pipelinemodels.PipelineStepStatusStopped))
 		if changedIndex < 0 || changedIndex > stoppedIndex {
 			t.Errorf("expected phase_changed {build, blocked} (%d) before the stopped event (%d)", changedIndex, stoppedIndex)
 		}
@@ -861,7 +864,7 @@ func TestRunNewEmitsPhaseChangedWhenAStepMovesItsPhase(t *testing.T) {
 		if !errors.Is(err, simulationError) {
 			t.Fatalf("expected the simulation error, got %v", err)
 		}
-		if count := pipelinePhaseChangedCount(t, fixture.sink.Events, models.PhaseSimulate); count != 0 {
+		if count := pipelinePhaseChangedCount(t, fixture.sink.Events, sharedmodels.PhaseSimulate); count != 0 {
 			t.Errorf("expected no phase_changed for simulate, got %d", count)
 		}
 	})
@@ -870,8 +873,8 @@ func TestRunNewEmitsPhaseChangedWhenAStepMovesItsPhase(t *testing.T) {
 // T16 (S69 R20, R22, E32, D07, D16): every step event carries the phase cost and the total; the result holds them.
 func TestRunNewEmitsCostPerPhase(t *testing.T) {
 	fixture := newPipelineTestFixture(t)
-	fixture.outcomes[models.PhaseIntake] = pipelineStepOutcome{costUSD: 0.42}
-	fixture.outcomes[models.PhaseResearch] = pipelineStepOutcome{costUSD: 0.40}
+	fixture.outcomes[sharedmodels.PhaseIntake] = pipelineStepOutcome{costUSD: 0.42}
+	fixture.outcomes[sharedmodels.PhaseResearch] = pipelineStepOutcome{costUSD: 0.40}
 
 	result, err := fixture.newService().RunPipeline(context.Background(), pipelineNewRequest(""), fixture.prompter, fixture.sink)
 
@@ -879,9 +882,9 @@ func TestRunNewEmitsCostPerPhase(t *testing.T) {
 		t.Fatalf("expected no error, got %v", err)
 	}
 	steps := pipelineStepEvents(t, fixture.sink.Events)
-	intakePassed, _ := pipelineFindStep(steps, models.PhaseIntake, models.PipelineStepStatusPassed)
-	researchStarted, _ := pipelineFindStep(steps, models.PhaseResearch, models.PipelineStepStatusStarted)
-	researchPassed, _ := pipelineFindStep(steps, models.PhaseResearch, models.PipelineStepStatusPassed)
+	intakePassed, _ := pipelineFindStep(steps, sharedmodels.PhaseIntake, pipelinemodels.PipelineStepStatusPassed)
+	researchStarted, _ := pipelineFindStep(steps, sharedmodels.PhaseResearch, pipelinemodels.PipelineStepStatusStarted)
+	researchPassed, _ := pipelineFindStep(steps, sharedmodels.PhaseResearch, pipelinemodels.PipelineStepStatusPassed)
 	if !pipelineAlmostEqual(intakePassed.PhaseCostUSD, 0.42) || !pipelineAlmostEqual(intakePassed.TotalCostUSD, 0.42) {
 		t.Errorf("expected intake phase 0.42 total 0.42, got %+v", intakePassed)
 	}
@@ -894,7 +897,7 @@ func TestRunNewEmitsCostPerPhase(t *testing.T) {
 	if researchPassed.Step != 2 || researchPassed.StepCount != 6 {
 		t.Errorf("expected step 2 of 6, got %d of %d", researchPassed.Step, researchPassed.StepCount)
 	}
-	if !pipelineAlmostEqual(result.TotalCostUSD, 0.82) || result.Mode != models.PipelineModeNew || result.Status != models.PipelineStatusFinished {
+	if !pipelineAlmostEqual(result.TotalCostUSD, 0.82) || result.Mode != pipelinemodels.PipelineModeNew || result.Status != pipelinemodels.PipelineStatusFinished {
 		t.Errorf("expected a finished new run costing 0.82, got %+v", result)
 	}
 	if !reflect.DeepEqual(result.Steps, steps) {
@@ -945,7 +948,7 @@ func TestRunNewContinuesWhenTheSinkFails(t *testing.T) {
 			if err != nil {
 				t.Fatalf("expected no error, got %v", err)
 			}
-			if status := fixture.phaseStatus(models.PhaseSimulate); status != models.PhaseStatusPassed {
+			if status := fixture.phaseStatus(sharedmodels.PhaseSimulate); status != sharedmodels.PhaseStatusPassed {
 				t.Errorf("expected every step to run, simulate is %s", status)
 			}
 			if finished := pipelineFinishedEvents(t, testCase.expectHealthy(fixture)); len(finished) != 1 {
@@ -983,11 +986,11 @@ func TestRunNewWithFailingRandomSourceReturnsPrepareError(t *testing.T) {
 // T30 (S69 R14, R16, D03; edge case EC03): a status the code does not know after a step fails closed as blocked.
 func TestRunNewTreatsAnUnknownPhaseStatusAfterAStepAsBlocked(t *testing.T) {
 	fixture := newPipelineTestFixture(t)
-	fixture.outcomes[models.PhaseBuild] = pipelineStepOutcome{afterStep: func() {
-		fixture.phaseService.editState = func(state *models.ProjectState) {
-			record := state.Phases[models.PhaseBuild]
+	fixture.outcomes[sharedmodels.PhaseBuild] = pipelineStepOutcome{afterStep: func() {
+		fixture.phaseService.editState = func(state *sharedmodels.ProjectState) {
+			record := state.Phases[sharedmodels.PhaseBuild]
 			record.Status = "done"
-			state.Phases[models.PhaseBuild] = record
+			state.Phases[sharedmodels.PhaseBuild] = record
 		}
 	}}
 
@@ -998,7 +1001,7 @@ func TestRunNewTreatsAnUnknownPhaseStatusAfterAStepAsBlocked(t *testing.T) {
 		t.Fatalf("expected ErrPipelinePhaseBlocked, got %v", err)
 	}
 	pipelineAssertExitCode(t, err, sharederrors.ExitCodeBlocked)
-	if blockedError.Phase != string(models.PhaseBuild) || blockedError.Status != "done" {
+	if blockedError.Phase != string(sharedmodels.PhaseBuild) || blockedError.Status != "done" {
 		t.Errorf("expected build with status done, got %+v", blockedError)
 	}
 	if pipelineCallsContain(fixture.calls, "VerifyUntilGreen") {
@@ -1040,14 +1043,14 @@ func TestRunPipelinePassesProjectAndStateErrorsThroughUnchanged(t *testing.T) {
 			act: resume, forbidden: "GetIntent"},
 		{name: "state unreadable after a step (EC04)", expectedError: sharederrors.NewErrLoadingProject(testutil.ErrDiskFull),
 			arrange: func(fixture *pipelineTestFixture, expectedError error) {
-				fixture.saveStatuses(pipelinePassedUpTo(models.PhaseDesign))
+				fixture.saveStatuses(pipelinePassedUpTo(sharedmodels.PhaseDesign))
 				fixture.intentService.intent = pipelineSignedIntent()
-				fixture.outcomes[models.PhaseBuild] = pipelineStepOutcome{afterStep: func() { fixture.phaseService.stateError = expectedError }}
+				fixture.outcomes[sharedmodels.PhaseBuild] = pipelineStepOutcome{afterStep: func() { fixture.phaseService.stateError = expectedError }}
 			},
 			act: resume, forbidden: "VerifyUntilGreen"},
 		{name: "state unreadable at the start of a step", expectedError: sharederrors.NewErrLoadingProject(testutil.ErrDiskFull),
 			arrange: func(fixture *pipelineTestFixture, expectedError error) {
-				fixture.saveStatuses(pipelinePassedUpTo(models.PhaseIntake))
+				fixture.saveStatuses(pipelinePassedUpTo(sharedmodels.PhaseIntake))
 				fixture.intentService.intent = pipelineSignedIntent()
 				fixture.phaseService.stateError = expectedError
 				fixture.phaseService.stateErrorOnRead = 2 // read 1 plans the run, read 2 starts the research step
@@ -1055,7 +1058,7 @@ func TestRunPipelinePassesProjectAndStateErrorsThroughUnchanged(t *testing.T) {
 			act: resume, forbidden: "StartPhase(research)"},
 		{name: "state unreadable before the gap decision", expectedError: sharederrors.NewErrLoadingProject(testutil.ErrDiskFull),
 			arrange: func(fixture *pipelineTestFixture, expectedError error) {
-				fixture.saveStatuses(pipelinePassedUpTo(models.PhaseIntake))
+				fixture.saveStatuses(pipelinePassedUpTo(sharedmodels.PhaseIntake))
 				fixture.intentService.intent = pipelineSignedIntent()
 				fixture.phaseService.stateError = expectedError
 				fixture.phaseService.stateErrorOnRead = 3 // read 3 checks research just before DecideGaps
@@ -1084,16 +1087,16 @@ func TestRunPipelinePassesProjectAndStateErrorsThroughUnchanged(t *testing.T) {
 func TestRunNewOnAStartedProjectReturnsAlreadyStartedForAnyNonPendingPhase(t *testing.T) {
 	testCases := []struct {
 		name           string
-		statuses       map[models.ProjectPhase]models.PhaseStatus
-		expectedPhase  models.ProjectPhase
-		expectedStatus models.PhaseStatus
+		statuses       map[sharedmodels.ProjectPhase]sharedmodels.PhaseStatus
+		expectedPhase  sharedmodels.ProjectPhase
+		expectedStatus sharedmodels.PhaseStatus
 	}{
-		{name: "intake running after a pause", statuses: map[models.ProjectPhase]models.PhaseStatus{models.PhaseIntake: models.PhaseStatusRunning},
-			expectedPhase: models.PhaseIntake, expectedStatus: models.PhaseStatusRunning},
-		{name: "intake blocked", statuses: map[models.ProjectPhase]models.PhaseStatus{models.PhaseIntake: models.PhaseStatusBlocked},
-			expectedPhase: models.PhaseIntake, expectedStatus: models.PhaseStatusBlocked},
-		{name: "only design stale", statuses: map[models.ProjectPhase]models.PhaseStatus{models.PhaseDesign: models.PhaseStatusStale},
-			expectedPhase: models.PhaseDesign, expectedStatus: models.PhaseStatusStale},
+		{name: "intake running after a pause", statuses: map[sharedmodels.ProjectPhase]sharedmodels.PhaseStatus{sharedmodels.PhaseIntake: sharedmodels.PhaseStatusRunning},
+			expectedPhase: sharedmodels.PhaseIntake, expectedStatus: sharedmodels.PhaseStatusRunning},
+		{name: "intake blocked", statuses: map[sharedmodels.ProjectPhase]sharedmodels.PhaseStatus{sharedmodels.PhaseIntake: sharedmodels.PhaseStatusBlocked},
+			expectedPhase: sharedmodels.PhaseIntake, expectedStatus: sharedmodels.PhaseStatusBlocked},
+		{name: "only design stale", statuses: map[sharedmodels.ProjectPhase]sharedmodels.PhaseStatus{sharedmodels.PhaseDesign: sharedmodels.PhaseStatusStale},
+			expectedPhase: sharedmodels.PhaseDesign, expectedStatus: sharedmodels.PhaseStatusStale},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -1125,7 +1128,7 @@ func TestRunNewOnAStartedProjectReturnsAlreadyStartedForAnyNonPendingPhase(t *te
 func TestResumeWithoutIntentInterviewsWithTheStateGoal(t *testing.T) {
 	fixture := newPipelineTestFixture(t)
 	fixture.initProject()
-	request := models.PipelineRequest{Mode: models.PipelineModeResume, StopAfter: models.PhaseIntake}
+	request := pipelinemodels.PipelineRequest{Mode: pipelinemodels.PipelineModeResume, StopAfter: sharedmodels.PhaseIntake}
 
 	_, err := fixture.newService().RunPipeline(context.Background(), request, fixture.prompter, fixture.sink)
 
@@ -1140,7 +1143,7 @@ func TestResumeWithoutIntentInterviewsWithTheStateGoal(t *testing.T) {
 // T34 (S69 §4.4; edge case EC13): resume at research with intent.yaml deleted returns S04's ErrIntentNotFound unchanged.
 func TestResumeAtResearchWithoutIntentReturnsIntentNotFound(t *testing.T) {
 	fixture := newPipelineTestFixture(t)
-	fixture.saveStatuses(pipelinePassedUpTo(models.PhaseIntake))
+	fixture.saveStatuses(pipelinePassedUpTo(sharedmodels.PhaseIntake))
 
 	err := fixture.newService().Resume(context.Background(), fixture.prompter, fixture.sink)
 
@@ -1174,7 +1177,7 @@ func TestRunNewSignQuestionAcceptsOnlyExactlyYes(t *testing.T) {
 			fixture := newPipelineTestFixture(t)
 			fixture.prompter.signAnswer = testCase.answer
 
-			_, err := fixture.newService().RunPipeline(context.Background(), pipelineNewRequest(models.PhaseIntake), fixture.prompter, fixture.sink)
+			_, err := fixture.newService().RunPipeline(context.Background(), pipelineNewRequest(sharedmodels.PhaseIntake), fixture.prompter, fixture.sink)
 
 			signed := pipelineCallsContain(fixture.calls, "SignIntent")
 			if signed != testCase.expectSigned {
@@ -1217,20 +1220,20 @@ func TestRunNewSignQuestionErrorPassesThrough(t *testing.T) {
 func TestRunNewSignQuestionIsAConfirmWithDefaultNo(t *testing.T) {
 	testCases := []struct {
 		name              string
-		draft             *models.IntentContract
+		draft             *intakemodels.IntentContract
 		expectedWhyPrefix string
 	}{
 		{name: "job-search intent", draft: testutil.NewJobSearchIntent(),
 			expectedWhyPrefix: `4 success criteria · autonomy L1 · trigger schedule. Signing fixes what Forge will build; review it with "forge intent show".`},
-		{name: "empty contract", draft: &models.IntentContract{Goal: pipelineTestGoal}, expectedWhyPrefix: "0 success criteria"},
+		{name: "empty contract", draft: &intakemodels.IntentContract{Goal: pipelineTestGoal}, expectedWhyPrefix: "0 success criteria"},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
 			fixture := newPipelineTestFixture(t)
 			fixture.intakeService.draft = testCase.draft
-			fixture.prompter.signAnswer = []string{models.ConfirmAnswerNo}
+			fixture.prompter.signAnswer = []string{sharedmodels.ConfirmAnswerNo}
 
-			_, _ = fixture.newService().RunPipeline(context.Background(), pipelineNewRequest(models.PhaseIntake), fixture.prompter, fixture.sink)
+			_, _ = fixture.newService().RunPipeline(context.Background(), pipelineNewRequest(sharedmodels.PhaseIntake), fixture.prompter, fixture.sink)
 
 			if len(fixture.prompter.questions) != 1 {
 				t.Fatalf("expected one question, got %d", len(fixture.prompter.questions))
@@ -1239,7 +1242,7 @@ func TestRunNewSignQuestionIsAConfirmWithDefaultNo(t *testing.T) {
 			if PipelineSignQuestionID != "pipeline.sign_intent" || question.ID != PipelineSignQuestionID || question.Slot != "" {
 				t.Errorf("expected id pipeline.sign_intent and no slot, got %q %q", question.ID, question.Slot)
 			}
-			if question.Kind != models.QuestionKindConfirm || question.Default != models.ConfirmAnswerNo || question.Recommended != models.ConfirmAnswerYes {
+			if question.Kind != sharedmodels.QuestionKindConfirm || question.Default != sharedmodels.ConfirmAnswerNo || question.Recommended != sharedmodels.ConfirmAnswerYes {
 				t.Errorf("expected a confirm with default no and recommended yes, got %+v", question)
 			}
 			if question.Text != pipelineSignQuestionText {
@@ -1265,7 +1268,7 @@ func TestRunNewWithCancelledContextCreatesNoProject(t *testing.T) {
 		t.Fatalf("expected ErrPipelineCancelled, got %v", err)
 	}
 	pipelineAssertExitCode(t, err, sharederrors.ExitCodeCancelled)
-	if cancelledError.Phase != string(models.PhaseIntake) {
+	if cancelledError.Phase != string(sharedmodels.PhaseIntake) {
 		t.Errorf("expected the cancel before intake, got %q", cancelledError.Phase)
 	}
 	if fixture.projectExists() || len(fixture.calls) != 0 {
@@ -1278,7 +1281,7 @@ func TestRunNewCancelledDuringTheLastStepStillFinishes(t *testing.T) {
 	fixture := newPipelineTestFixture(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	fixture.outcomes[models.PhaseSimulate] = pipelineStepOutcome{afterStep: cancel}
+	fixture.outcomes[sharedmodels.PhaseSimulate] = pipelineStepOutcome{afterStep: cancel}
 
 	err := fixture.newService().RunNew(ctx, pipelineTestGoal, fixture.prompter, fixture.sink)
 
@@ -1286,7 +1289,7 @@ func TestRunNewCancelledDuringTheLastStepStillFinishes(t *testing.T) {
 		t.Fatalf("expected no error, got %v", err)
 	}
 	finished := pipelineFinishedEvents(t, fixture.sink.Events)
-	if len(finished) != 1 || finished[0].Status != string(models.PipelineStatusFinished) {
+	if len(finished) != 1 || finished[0].Status != string(pipelinemodels.PipelineStatusFinished) {
 		t.Errorf("expected one finished event, got %+v", finished)
 	}
 }
@@ -1294,9 +1297,9 @@ func TestRunNewCancelledDuringTheLastStepStillFinishes(t *testing.T) {
 // T40 (S69 R18; edge case EC21): StopAfter naming a phase that already passed before the resume runs no step.
 func TestRunPipelineStopAfterAPhaseThatAlreadyPassedRunsNoStep(t *testing.T) {
 	fixture := newPipelineTestFixture(t)
-	fixture.saveStatuses(pipelinePassedUpTo(models.PhaseResearch))
+	fixture.saveStatuses(pipelinePassedUpTo(sharedmodels.PhaseResearch))
 	fixture.intentService.intent = pipelineSignedIntent()
-	request := models.PipelineRequest{Mode: models.PipelineModeResume, StopAfter: models.PhaseIntake}
+	request := pipelinemodels.PipelineRequest{Mode: pipelinemodels.PipelineModeResume, StopAfter: sharedmodels.PhaseIntake}
 
 	result, err := fixture.newService().RunPipeline(context.Background(), request, fixture.prompter, fixture.sink)
 
@@ -1307,7 +1310,7 @@ func TestRunPipelineStopAfterAPhaseThatAlreadyPassedRunsNoStep(t *testing.T) {
 		t.Errorf("expected no step, got %v", fixture.calls)
 	}
 	finished := pipelineFinishedEvents(t, fixture.sink.Events)
-	if result.Status != models.PipelineStatusStoppedAfter || len(finished) != 1 || finished[0].Status != string(models.PipelineStatusStoppedAfter) {
+	if result.Status != pipelinemodels.PipelineStatusStoppedAfter || len(finished) != 1 || finished[0].Status != string(pipelinemodels.PipelineStatusStoppedAfter) {
 		t.Errorf("expected stopped_after, got %q and %+v", result.Status, finished)
 	}
 }
@@ -1315,12 +1318,12 @@ func TestRunPipelineStopAfterAPhaseThatAlreadyPassedRunsNoStep(t *testing.T) {
 // T41 (S69 R20; edge case EC31): a total that went down during a step never gives a negative phase cost.
 func TestRunNewNeverReportsANegativePhaseCost(t *testing.T) {
 	fixture := newPipelineTestFixture(t)
-	fixture.outcomes[models.PhaseIntake] = pipelineStepOutcome{costUSD: 0.5}
-	fixture.outcomes[models.PhaseResearch] = pipelineStepOutcome{afterStep: func() {
-		fixture.phaseService.editState = func(state *models.ProjectState) { state.BuildCostUSD -= 0.3 }
+	fixture.outcomes[sharedmodels.PhaseIntake] = pipelineStepOutcome{costUSD: 0.5}
+	fixture.outcomes[sharedmodels.PhaseResearch] = pipelineStepOutcome{afterStep: func() {
+		fixture.phaseService.editState = func(state *sharedmodels.ProjectState) { state.BuildCostUSD -= 0.3 }
 	}}
 
-	_, err := fixture.newService().RunPipeline(context.Background(), pipelineNewRequest(models.PhaseResearch), fixture.prompter, fixture.sink)
+	_, err := fixture.newService().RunPipeline(context.Background(), pipelineNewRequest(sharedmodels.PhaseResearch), fixture.prompter, fixture.sink)
 
 	if err != nil {
 		t.Fatalf("expected no error, got %v", err)
@@ -1330,7 +1333,7 @@ func TestRunNewNeverReportsANegativePhaseCost(t *testing.T) {
 			t.Errorf("expected no negative phase cost, got %+v", step)
 		}
 	}
-	researchPassed, found := pipelineFindStep(pipelineStepEvents(t, fixture.sink.Events), models.PhaseResearch, models.PipelineStepStatusPassed)
+	researchPassed, found := pipelineFindStep(pipelineStepEvents(t, fixture.sink.Events), sharedmodels.PhaseResearch, pipelinemodels.PipelineStepStatusPassed)
 	if !found || researchPassed.PhaseCostUSD != 0 {
 		t.Errorf("expected research phase cost 0, got %+v", researchPassed)
 	}
@@ -1339,17 +1342,17 @@ func TestRunNewNeverReportsANegativePhaseCost(t *testing.T) {
 // T42 (S69 R13, R20; edge case EC33): the stopped event of a failing step carries the cost the step spent.
 func TestRunNewStoppedEventCarriesThePhaseCostSoFar(t *testing.T) {
 	fixture := newPipelineTestFixture(t)
-	fixture.saveStatuses(pipelinePassedUpTo(models.PhaseDesign))
+	fixture.saveStatuses(pipelinePassedUpTo(sharedmodels.PhaseDesign))
 	fixture.intentService.intent = pipelineSignedIntent()
 	buildError := builderrors.NewErrBuildNodeFailed("draft_post", "A1", "expected one post")
-	fixture.outcomes[models.PhaseBuild] = pipelineStepOutcome{err: buildError, finalStatus: models.PhaseStatusBlocked, costUSD: 0.25}
+	fixture.outcomes[sharedmodels.PhaseBuild] = pipelineStepOutcome{err: buildError, finalStatus: sharedmodels.PhaseStatusBlocked, costUSD: 0.25}
 
 	err := fixture.newService().Resume(context.Background(), fixture.prompter, fixture.sink)
 
 	if !errors.Is(err, buildError) {
 		t.Fatalf("expected the build error, got %v", err)
 	}
-	stopped, found := pipelineFindStep(pipelineStepEvents(t, fixture.sink.Events), models.PhaseBuild, models.PipelineStepStatusStopped)
+	stopped, found := pipelineFindStep(pipelineStepEvents(t, fixture.sink.Events), sharedmodels.PhaseBuild, pipelinemodels.PipelineStepStatusStopped)
 	if !found || !pipelineAlmostEqual(stopped.PhaseCostUSD, 0.25) || !pipelineAlmostEqual(stopped.TotalCostUSD, 0.25) {
 		t.Errorf("expected the stopped event to carry phase 0.25 total 0.25, got %+v", stopped)
 	}

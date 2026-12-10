@@ -6,7 +6,7 @@ import (
 	"time"
 
 	"harness_cli/internal/dtos/designdtos"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/designmodels"
 )
 
 // Fixed texts of the data-handling section.
@@ -21,7 +21,7 @@ const (
 )
 
 // ToDataHandlingDTO turns one variant's summary into the DTO. Text that comes from the spec has control characters replaced.
-func ToDataHandlingDTO(letter string, style string, summary models.DataHandlingSummary) designdtos.DataHandlingDTO {
+func ToDataHandlingDTO(letter string, style string, summary designmodels.DataHandlingSummary) designdtos.DataHandlingDTO {
 	dto := designdtos.DataHandlingDTO{
 		Variant:           letter,
 		Style:             style,
@@ -37,7 +37,7 @@ func ToDataHandlingDTO(letter string, style string, summary models.DataHandlingS
 }
 
 // ToDataHandlingRecordDTO turns a saved record into the DTO, adding the full spec hash and the UTC record time.
-func ToDataHandlingRecordDTO(record models.DataHandlingRecord) designdtos.DataHandlingDTO {
+func ToDataHandlingRecordDTO(record designmodels.DataHandlingRecord) designdtos.DataHandlingDTO {
 	dto := ToDataHandlingDTO(record.Variant, record.Style, record.Summary)
 	dto.SpecHash = record.SpecHash
 	dto.RecordedAt = record.RecordedAt.UTC().Format(time.RFC3339)
@@ -45,7 +45,7 @@ func ToDataHandlingRecordDTO(record models.DataHandlingRecord) designdtos.DataHa
 }
 
 // ToDisclosedDesignResultDTO adds the data handling of every variant to the S38 result.
-func ToDisclosedDesignResultDTO(outcome models.DisclosedDesignOutcome) designdtos.DisclosedDesignResultDTO {
+func ToDisclosedDesignResultDTO(outcome designmodels.DisclosedDesignOutcome) designdtos.DisclosedDesignResultDTO {
 	resultDTO := designdtos.DisclosedDesignResultDTO{
 		DesignResultDTO: ToDesignResultDTO(outcome.DesignOutcome),
 		DataHandling:    []designdtos.DataHandlingDTO{},
@@ -61,7 +61,7 @@ func ToDisclosedDesignResultDTO(outcome models.DisclosedDesignOutcome) designdto
 }
 
 // ToDisclosedPickResultDTO is what `forge design pick` prints: the S38 pick line plus the recorded data handling.
-func ToDisclosedPickResultDTO(record models.DataHandlingRecord) designdtos.DisclosedPickResultDTO {
+func ToDisclosedPickResultDTO(record designmodels.DataHandlingRecord) designdtos.DisclosedPickResultDTO {
 	return designdtos.DisclosedPickResultDTO{
 		PickResultDTO: ToPickResultDTO(record.Variant),
 		DataHandling:  ToDataHandlingRecordDTO(record),
@@ -70,7 +70,7 @@ func ToDisclosedPickResultDTO(record models.DataHandlingRecord) designdtos.Discl
 }
 
 // toDataFlowDTO turns one flow into the DTO.
-func toDataFlowDTO(flow models.DataFlow) designdtos.DataFlowDTO {
+func toDataFlowDTO(flow designmodels.DataFlow) designdtos.DataFlowDTO {
 	return designdtos.DataFlowDTO{
 		NodeID:       specPrintableText(flow.NodeID),
 		NodeKind:     specPrintableText(flow.NodeKind),
@@ -83,24 +83,24 @@ func toDataFlowDTO(flow models.DataFlow) designdtos.DataFlowDTO {
 }
 
 // dataCategoryText names where the data goes: "model provider", "target via x-api", "connector x-api", "declared".
-func dataCategoryText(flow models.DataFlow) string {
+func dataCategoryText(flow designmodels.DataFlow) string {
 	connector := specPrintableText(flow.Uses)
 	switch flow.Category {
-	case models.DataDestinationModelProvider:
+	case designmodels.DataDestinationModelProvider:
 		return dataCategoryModelProviderText
-	case models.DataDestinationTarget:
+	case designmodels.DataDestinationTarget:
 		if connector == "" {
 			return dataCategoryTargetText
 		}
 		return dataCategoryTargetText + " via " + connector
-	case models.DataDestinationConnector:
+	case designmodels.DataDestinationConnector:
 		return strings.TrimSpace(dataCategoryConnectorText + " " + connector)
 	}
 	return dataCategoryDeclaredText
 }
 
 // dataHandlingHeadline is the one-line answer: nothing leaves, or how many nodes send data out and which are undeclared.
-func dataHandlingHeadline(summary models.DataHandlingSummary) string {
+func dataHandlingHeadline(summary designmodels.DataHandlingSummary) string {
 	if len(summary.Flows) == 0 {
 		return dataHandlingStaysLocalHeadline
 	}

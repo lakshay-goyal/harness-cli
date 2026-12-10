@@ -10,13 +10,13 @@ import (
 
 	"harness_cli/internal/apperrors/deployerrors"
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/deploymodels"
 	"harness_cli/internal/requests"
 )
 
 // T22 (R23; spec E23): Deploy, Undeploy, StartRun and DecideRun go straight to inner, and no probe runs.
 func TestProbeCheckedDeployServicePassesCallsThroughWithoutProbing(t *testing.T) {
-	deployment := &models.Deployment{EntryID: "forge-1a2b3c4d5e6f", Status: models.DeploymentStatusCanary}
+	deployment := &deploymodels.Deployment{EntryID: "forge-1a2b3c4d5e6f", Status: deploymodels.DeploymentStatusCanary}
 	inner := &liveProbeFakeDeployService{deployment: deployment}
 	liveProbeService := &liveProbeFakeService{record: liveProbeTestPassedRecord()}
 	probeDeployService := NewProbeCheckedDeployService(inner, liveProbeService)
@@ -24,7 +24,7 @@ func TestProbeCheckedDeployServicePassesCallsThroughWithoutProbing(t *testing.T)
 	deployed, deployError := probeDeployService.Deploy(context.Background(), "local-cron")
 	_, undeployError := probeDeployService.Undeploy(context.Background())
 	startOutcome, startError := probeDeployService.StartRun(context.Background(), true)
-	decideOutcome, decideError := probeDeployService.DecideRun(context.Background(), models.ApprovalDecision{RunID: "run-20261128T090000-0a1b2d", NodeID: "approve", Decision: "approved"})
+	decideOutcome, decideError := probeDeployService.DecideRun(context.Background(), deploymodels.ApprovalDecision{RunID: "run-20261128T090000-0a1b2d", NodeID: "approve", Decision: "approved"})
 
 	if deployError != nil || undeployError != nil || startError != nil || decideError != nil {
 		t.Fatalf("expected no errors, got %v, %v, %v, %v", deployError, undeployError, startError, decideError)
@@ -40,7 +40,7 @@ func TestProbeCheckedDeployServicePassesCallsThroughWithoutProbing(t *testing.T)
 	}
 
 	t.Run("an inner error comes back unchanged", func(t *testing.T) {
-		innerError := deployerrors.NewErrAlreadyDeployed("forge-1a2b3c4d5e6f", models.DeploymentStatusCanary)
+		innerError := deployerrors.NewErrAlreadyDeployed("forge-1a2b3c4d5e6f", deploymodels.DeploymentStatusCanary)
 		failingInner := &liveProbeFakeDeployService{err: innerError}
 
 		_, err := NewProbeCheckedDeployService(failingInner, liveProbeService).Deploy(context.Background(), "local-cron")
@@ -55,9 +55,9 @@ func TestProbeCheckedDeployServicePassesCallsThroughWithoutProbing(t *testing.T)
 // once only after a passed probe, and returns the probe record with every result.
 func TestDeployWithProbeDeploysOnlyAfterAPassingProbe(t *testing.T) {
 	t.Run("a failed probe returns the record and its error, and never deploys", func(t *testing.T) {
-		probeError := deployerrors.NewErrLiveProbeFailed(liveProbeTestRunID, models.LiveProbeStatusFailed, []string{"fetch_mentions scope_missing (unauthorized 403)"})
+		probeError := deployerrors.NewErrLiveProbeFailed(liveProbeTestRunID, deploymodels.LiveProbeStatusFailed, []string{"fetch_mentions scope_missing (unauthorized 403)"})
 		liveProbeService := &liveProbeFakeService{record: liveProbeTestFailedRecord(), err: probeError}
-		inner := &liveProbeFakeDeployService{deployment: &models.Deployment{EntryID: "forge-1a2b3c4d5e6f"}}
+		inner := &liveProbeFakeDeployService{deployment: &deploymodels.Deployment{EntryID: "forge-1a2b3c4d5e6f"}}
 
 		probed, err := NewProbeCheckedDeployService(inner, liveProbeService).DeployWithProbe(context.Background(), "local-cron")
 
@@ -70,14 +70,14 @@ func TestDeployWithProbeDeploysOnlyAfterAPassingProbe(t *testing.T) {
 		if len(inner.calls) != 0 {
 			t.Errorf("expected no inner call, got %v", inner.calls)
 		}
-		if !reflect.DeepEqual(liveProbeService.liveRequests, []requests.ProbeRequest{{Trigger: models.LiveProbeTriggerDeploy}}) {
+		if !reflect.DeepEqual(liveProbeService.liveRequests, []requests.ProbeRequest{{Trigger: deploymodels.LiveProbeTriggerDeploy}}) {
 			t.Errorf("expected one ProbeLive with trigger deploy and no node, got %+v", liveProbeService.liveRequests)
 		}
 	})
 
 	t.Run("a passed probe, then Deploy once", func(t *testing.T) {
 		callOrder := []string{}
-		deployment := &models.Deployment{EntryID: "forge-1a2b3c4d5e6f", Status: models.DeploymentStatusCanary}
+		deployment := &deploymodels.Deployment{EntryID: "forge-1a2b3c4d5e6f", Status: deploymodels.DeploymentStatusCanary}
 		liveProbeService := &liveProbeFakeService{callOrder: &callOrder, record: liveProbeTestPassedRecord()}
 		inner := &liveProbeFakeDeployService{callOrder: &callOrder, deployment: deployment}
 
@@ -95,7 +95,7 @@ func TestDeployWithProbeDeploysOnlyAfterAPassingProbe(t *testing.T) {
 	})
 
 	t.Run("E22 a deploy error comes back unchanged with the probe record", func(t *testing.T) {
-		deployError := deployerrors.NewErrAlreadyDeployed("forge-1a2b3c4d5e6f", models.DeploymentStatusLive)
+		deployError := deployerrors.NewErrAlreadyDeployed("forge-1a2b3c4d5e6f", deploymodels.DeploymentStatusLive)
 		liveProbeService := &liveProbeFakeService{record: liveProbeTestPassedRecord()}
 		inner := &liveProbeFakeDeployService{err: deployError}
 

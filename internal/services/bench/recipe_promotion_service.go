@@ -12,7 +12,10 @@ import (
 
 	"harness_cli/internal/apperrors/bencherrors"
 	"harness_cli/internal/config"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/benchmodels"
+	"harness_cli/internal/models/intakemodels"
+	"harness_cli/internal/models/researchmodels"
+	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/repositories/benchrepositories"
 	"harness_cli/internal/services/intake"
 	"harness_cli/internal/services/shared"
@@ -37,10 +40,10 @@ const (
 
 // RecipePromotionService finds recurring verified claims and runs the human review of recipe proposals.
 type RecipePromotionService interface {
-	DetectProposals(ctx context.Context, request PromoteRecipesRequest) (models.RecipePromotionResult, error)
-	ReviewProposals(ctx context.Context, prompter shared.Prompter) ([]models.ProposalDecision, error)
+	DetectProposals(ctx context.Context, request PromoteRecipesRequest) (benchmodels.RecipePromotionResult, error)
+	ReviewProposals(ctx context.Context, prompter shared.Prompter) ([]benchmodels.ProposalDecision, error)
 	// PromoteRecipes runs DetectProposals then ReviewProposals and joins the results.
-	PromoteRecipes(ctx context.Context, request PromoteRecipesRequest, prompter shared.Prompter) (models.RecipePromotionResult, error)
+	PromoteRecipes(ctx context.Context, request PromoteRecipesRequest, prompter shared.Prompter) (benchmodels.RecipePromotionResult, error)
 }
 
 // RecipePromotionDependencies holds everything the service needs, built once by the factory.
@@ -79,7 +82,7 @@ func NewRecipePromotionService(dependencies RecipePromotionDependencies, setting
 }
 
 // PromoteRecipes is the feature behind `forge recipes promote`: find proposals, then ask the human.
-func (service *recipePromotionService) PromoteRecipes(ctx context.Context, request PromoteRecipesRequest, prompter shared.Prompter) (models.RecipePromotionResult, error) {
+func (service *recipePromotionService) PromoteRecipes(ctx context.Context, request PromoteRecipesRequest, prompter shared.Prompter) (benchmodels.RecipePromotionResult, error) {
 	// 1. Find recurring claims and write proposals.
 	result, err := service.DetectProposals(ctx, request)
 	if err != nil {
@@ -96,8 +99,8 @@ func (service *recipePromotionService) PromoteRecipes(ctx context.Context, reque
 }
 
 // DetectProposals counts verified claims across projects and saves one pending proposal per recipe.
-func (service *recipePromotionService) DetectProposals(ctx context.Context, request PromoteRecipesRequest) (models.RecipePromotionResult, error) {
-	result := models.RecipePromotionResult{}
+func (service *recipePromotionService) DetectProposals(ctx context.Context, request PromoteRecipesRequest) (benchmodels.RecipePromotionResult, error) {
+	result := benchmodels.RecipePromotionResult{}
 
 	// 1. Check the request before reading any file.
 	if err := guardPromoteRequest(request); err != nil {
@@ -132,8 +135,8 @@ func (service *recipePromotionService) DetectProposals(ctx context.Context, requ
 }
 
 // loadLibraryRecipes loads every library recipe once, so the later steps do not fetch them again.
-func (service *recipePromotionService) loadLibraryRecipes(summaries []models.RecipeSummary) (map[string]*models.Recipe, error) {
-	recipesByID := map[string]*models.Recipe{}
+func (service *recipePromotionService) loadLibraryRecipes(summaries []intakemodels.RecipeSummary) (map[string]*intakemodels.Recipe, error) {
+	recipesByID := map[string]*intakemodels.Recipe{}
 	for _, summary := range summaries {
 		recipe, err := service.dependencies.RecipeService.GetRecipe(summary.ID)
 		if err != nil {
@@ -145,8 +148,8 @@ func (service *recipePromotionService) loadLibraryRecipes(summaries []models.Rec
 }
 
 // findStaleProposals returns the pending proposals whose base hash differs from the library recipe, already marked stale.
-func (service *recipePromotionService) findStaleProposals(summaries []models.RecipeSummary, recipesByID map[string]*models.Recipe) ([]models.RecipeProposal, error) {
-	staleProposals := []models.RecipeProposal{}
+func (service *recipePromotionService) findStaleProposals(summaries []intakemodels.RecipeSummary, recipesByID map[string]*intakemodels.Recipe) ([]benchmodels.RecipeProposal, error) {
+	staleProposals := []benchmodels.RecipeProposal{}
 	for _, summary := range summaries {
 		proposals, err := service.listProposals(summary.ID)
 		if err != nil {
@@ -154,7 +157,7 @@ func (service *recipePromotionService) findStaleProposals(summaries []models.Rec
 		}
 		for _, proposal := range proposals {
 			if proposalIsStale(proposal, recipesByID[summary.ID]) {
-				staleProposals = append(staleProposals, service.markDecided(proposal, models.ProposalStatusStale))
+				staleProposals = append(staleProposals, service.markDecided(proposal, benchmodels.ProposalStatusStale))
 			}
 		}
 	}
@@ -162,7 +165,7 @@ func (service *recipePromotionService) findStaleProposals(summaries []models.Rec
 }
 
 // scanProjects reads the current project and every --from folder once, in order, and counts claims per recipe.
-func (service *recipePromotionService) scanProjects(ctx context.Context, request PromoteRecipesRequest, summaries []models.RecipeSummary, result *models.RecipePromotionResult) (map[string]map[string]*recipePromotionCandidate, error) {
+func (service *recipePromotionService) scanProjects(ctx context.Context, request PromoteRecipesRequest, summaries []intakemodels.RecipeSummary, result *benchmodels.RecipePromotionResult) (map[string]map[string]*recipePromotionCandidate, error) {
 	libraryRecipeIDs := map[string]bool{}
 	for _, summary := range summaries {
 		libraryRecipeIDs[summary.ID] = true
@@ -181,7 +184,7 @@ func (service *recipePromotionService) scanProjects(ctx context.Context, request
 
 		recipeID, skipReason := skipReasonForProject(evidence, libraryRecipeIDs)
 		if skipReason != "" {
-			result.SkippedProjects = append(result.SkippedProjects, models.SkippedProject{Directory: directory, Reason: skipReason})
+			result.SkippedProjects = append(result.SkippedProjects, benchmodels.SkippedProject{Directory: directory, Reason: skipReason})
 			continue
 		}
 		service.countClaims(candidatesByRecipe, recipeID, evidence)
@@ -206,7 +209,7 @@ func (service *recipePromotionService) directoriesToScan(request PromoteRecipesR
 }
 
 // findEvidence reads one project, turning "no state.json" and read failures into typed errors.
-func (service *recipePromotionService) findEvidence(directory string) (*models.ProjectEvidence, error) {
+func (service *recipePromotionService) findEvidence(directory string) (*benchmodels.ProjectEvidence, error) {
 	forgeDirectory := filepath.Join(directory, config.DefaultForgeDirectory)
 	if directory == filepath.Clean(service.settings.CurrentProjectDirectory) {
 		forgeDirectory = service.settings.CurrentForgeDirectory
@@ -225,7 +228,7 @@ func (service *recipePromotionService) findEvidence(directory string) (*models.P
 }
 
 // countClaims adds the verified, fresh claims of one project to the counts. A signature counts once per project.
-func (service *recipePromotionService) countClaims(candidatesByRecipe map[string]map[string]*recipePromotionCandidate, recipeID string, evidence *models.ProjectEvidence) {
+func (service *recipePromotionService) countClaims(candidatesByRecipe map[string]map[string]*recipePromotionCandidate, recipeID string, evidence *benchmodels.ProjectEvidence) {
 	if candidatesByRecipe[recipeID] == nil {
 		candidatesByRecipe[recipeID] = map[string]*recipePromotionCandidate{}
 	}
@@ -249,7 +252,7 @@ func (service *recipePromotionService) countClaims(candidatesByRecipe map[string
 }
 
 // addSourceURLs keeps up to five distinct, non-blank URLs in first-seen order.
-func addSourceURLs(candidate *recipePromotionCandidate, claim models.Claim) {
+func addSourceURLs(candidate *recipePromotionCandidate, claim researchmodels.Claim) {
 	for _, source := range claim.Sources {
 		if len(candidate.sourceURLs) >= MaxProposalSourceURLs {
 			return
@@ -262,7 +265,7 @@ func addSourceURLs(candidate *recipePromotionCandidate, claim models.Claim) {
 }
 
 // saveStaleProposals saves the stale marks and lists their ids in the result.
-func (service *recipePromotionService) saveStaleProposals(staleProposals []models.RecipeProposal, result *models.RecipePromotionResult) error {
+func (service *recipePromotionService) saveStaleProposals(staleProposals []benchmodels.RecipeProposal, result *benchmodels.RecipePromotionResult) error {
 	for _, proposal := range staleProposals {
 		proposalToSave := proposal
 		if err := service.saveProposal(&proposalToSave); err != nil {
@@ -274,7 +277,7 @@ func (service *recipePromotionService) saveStaleProposals(staleProposals []model
 }
 
 // proposeForEachRecipe walks the recipes in id order and saves a proposal where there is something to propose.
-func (service *recipePromotionService) proposeForEachRecipe(summaries []models.RecipeSummary, recipesByID map[string]*models.Recipe, candidatesByRecipe map[string]map[string]*recipePromotionCandidate, minimumRuns int, result *models.RecipePromotionResult) error {
+func (service *recipePromotionService) proposeForEachRecipe(summaries []intakemodels.RecipeSummary, recipesByID map[string]*intakemodels.Recipe, candidatesByRecipe map[string]map[string]*recipePromotionCandidate, minimumRuns int, result *benchmodels.RecipePromotionResult) error {
 	for _, summary := range summaries {
 		if len(candidatesByRecipe[summary.ID]) == 0 {
 			continue
@@ -298,7 +301,7 @@ func (service *recipePromotionService) proposeForEachRecipe(summaries []models.R
 
 // keepUsableCandidates drops candidates that are too rare, already known, rejected before, too long or unsafe.
 // The result is ordered by run count (highest first), then by signature.
-func (service *recipePromotionService) keepUsableCandidates(candidates map[string]*recipePromotionCandidate, recipe *models.Recipe, proposals []models.RecipeProposal, minimumRuns int) []*recipePromotionCandidate {
+func (service *recipePromotionService) keepUsableCandidates(candidates map[string]*recipePromotionCandidate, recipe *intakemodels.Recipe, proposals []benchmodels.RecipeProposal, minimumRuns int) []*recipePromotionCandidate {
 	orderedCandidates := []*recipePromotionCandidate{}
 	for _, candidate := range candidates {
 		orderedCandidates = append(orderedCandidates, candidate)
@@ -326,13 +329,13 @@ func (service *recipePromotionService) keepUsableCandidates(candidates map[strin
 }
 
 // proposeOrHoldBack saves a new proposal for the recipe, or records why it may not get one.
-func (service *recipePromotionService) proposeOrHoldBack(recipe *models.Recipe, proposals []models.RecipeProposal, candidates []*recipePromotionCandidate, result *models.RecipePromotionResult) error {
+func (service *recipePromotionService) proposeOrHoldBack(recipe *intakemodels.Recipe, proposals []benchmodels.RecipeProposal, candidates []*recipePromotionCandidate, result *benchmodels.RecipePromotionResult) error {
 	heldBackReason, err := findHeldBackReason(proposals, recipe.Version)
 	if err != nil {
 		return err
 	}
 	if heldBackReason != "" {
-		result.HeldBackRecipes = append(result.HeldBackRecipes, models.HeldBackRecipe{RecipeID: recipe.ID, Reason: heldBackReason})
+		result.HeldBackRecipes = append(result.HeldBackRecipes, benchmodels.HeldBackRecipe{RecipeID: recipe.ID, Reason: heldBackReason})
 		return nil
 	}
 
@@ -345,7 +348,7 @@ func (service *recipePromotionService) proposeOrHoldBack(recipe *models.Recipe, 
 	if err := service.saveProposal(&proposal); err != nil {
 		return err
 	}
-	result.CreatedProposals = append(result.CreatedProposals, models.CreatedProposal{
+	result.CreatedProposals = append(result.CreatedProposals, benchmodels.CreatedProposal{
 		ProposalID:    proposal.ID,
 		Location:      service.dependencies.ProposalRepository.ProposalLocation(proposal.ID),
 		AdditionCount: len(proposal.Additions),
@@ -355,7 +358,7 @@ func (service *recipePromotionService) proposeOrHoldBack(recipe *models.Recipe, 
 }
 
 // nextTargetVersion is the minor version after the library version and every existing proposal target.
-func nextTargetVersion(libraryVersion string, proposals []models.RecipeProposal) (string, error) {
+func nextTargetVersion(libraryVersion string, proposals []benchmodels.RecipeProposal) (string, error) {
 	highestVersion := libraryVersion
 	for _, proposal := range proposals {
 		comparison, err := CompareRecipeVersions(proposal.TargetVersion, highestVersion)
@@ -378,10 +381,10 @@ func splitAtAdditionLimit(candidates []*recipePromotionCandidate) ([]*recipeProm
 }
 
 // buildProposal turns the kept candidates into one pending proposal for the next version of the recipe.
-func (service *recipePromotionService) buildProposal(recipe *models.Recipe, targetVersion string, candidates []*recipePromotionCandidate) models.RecipeProposal {
-	additions := []models.ProposedAddition{}
+func (service *recipePromotionService) buildProposal(recipe *intakemodels.Recipe, targetVersion string, candidates []*recipePromotionCandidate) benchmodels.RecipeProposal {
+	additions := []benchmodels.ProposedAddition{}
 	for _, candidate := range candidates {
-		additions = append(additions, models.ProposedAddition{
+		additions = append(additions, benchmodels.ProposedAddition{
 			Signature:  candidate.signature,
 			Target:     ProposalTargetFor(candidate.facet),
 			Text:       candidate.text,
@@ -392,22 +395,22 @@ func (service *recipePromotionService) buildProposal(recipe *models.Recipe, targ
 			SourceURLs: recipePromotionNonNilTexts(candidate.sourceURLs),
 		})
 	}
-	return models.RecipeProposal{
-		SchemaVersion: models.CurrentRecipeProposalSchemaVersion,
+	return benchmodels.RecipeProposal{
+		SchemaVersion: benchmodels.CurrentRecipeProposalSchemaVersion,
 		ID:            recipe.ID + "/" + targetVersion,
 		RecipeID:      recipe.ID,
 		BaseVersion:   recipe.Version,
 		BaseHash:      recipe.ContentHash,
 		TargetVersion: targetVersion,
-		Status:        models.ProposalStatusPending,
+		Status:        benchmodels.ProposalStatusPending,
 		CreatedAt:     service.now(),
 		Additions:     additions,
 	}
 }
 
 // ReviewProposals asks the human about every pending proposal and applies the answer.
-func (service *recipePromotionService) ReviewProposals(ctx context.Context, prompter shared.Prompter) ([]models.ProposalDecision, error) {
-	decisions := []models.ProposalDecision{}
+func (service *recipePromotionService) ReviewProposals(ctx context.Context, prompter shared.Prompter) ([]benchmodels.ProposalDecision, error) {
+	decisions := []benchmodels.ProposalDecision{}
 
 	// 1. Load the recipe library.
 	summaries, err := service.dependencies.RecipeService.ListRecipes()
@@ -426,7 +429,7 @@ func (service *recipePromotionService) ReviewProposals(ctx context.Context, prom
 		}
 		// 3. Review each pending proposal.
 		for _, proposal := range proposals {
-			if proposal.Status != models.ProposalStatusPending {
+			if proposal.Status != benchmodels.ProposalStatusPending {
 				continue
 			}
 			decision, err := service.reviewOneProposal(ctx, prompter, recipe, proposal)
@@ -440,42 +443,42 @@ func (service *recipePromotionService) ReviewProposals(ctx context.Context, prom
 }
 
 // reviewOneProposal marks the proposal stale when its recipe changed; otherwise it asks and applies the answer.
-func (service *recipePromotionService) reviewOneProposal(ctx context.Context, prompter shared.Prompter, recipe *models.Recipe, proposal models.RecipeProposal) (models.ProposalDecision, error) {
+func (service *recipePromotionService) reviewOneProposal(ctx context.Context, prompter shared.Prompter, recipe *intakemodels.Recipe, proposal benchmodels.RecipeProposal) (benchmodels.ProposalDecision, error) {
 	if err := ctx.Err(); err != nil {
-		return models.ProposalDecision{}, err
+		return benchmodels.ProposalDecision{}, err
 	}
 	if proposalIsStale(proposal, recipe) {
-		staleProposal := service.markDecided(proposal, models.ProposalStatusStale)
+		staleProposal := service.markDecided(proposal, benchmodels.ProposalStatusStale)
 		err := service.saveProposal(&staleProposal)
-		return models.ProposalDecision{ProposalID: proposal.ID, Status: models.ProposalStatusStale}, err
+		return benchmodels.ProposalDecision{ProposalID: proposal.ID, Status: benchmodels.ProposalStatusStale}, err
 	}
 
 	answer, err := service.askAboutProposal(prompter, proposal)
 	if err != nil {
-		return models.ProposalDecision{}, err
+		return benchmodels.ProposalDecision{}, err
 	}
 	switch answer {
-	case models.ProposalAnswerApprove:
+	case benchmodels.ProposalAnswerApprove:
 		return service.approveProposal(recipe, proposal)
-	case models.ProposalAnswerReject:
+	case benchmodels.ProposalAnswerReject:
 		return service.rejectProposal(prompter, proposal)
 	}
-	return models.ProposalDecision{ProposalID: proposal.ID, Status: models.ProposalStatusPending}, nil
+	return benchmodels.ProposalDecision{ProposalID: proposal.ID, Status: benchmodels.ProposalStatusPending}, nil
 }
 
 // askAboutProposal asks the approve / reject / later question. No answer means "later".
-func (service *recipePromotionService) askAboutProposal(prompter shared.Prompter, proposal models.RecipeProposal) (string, error) {
+func (service *recipePromotionService) askAboutProposal(prompter shared.Prompter, proposal benchmodels.RecipeProposal) (string, error) {
 	location := service.dependencies.ProposalRepository.ProposalLocation(proposal.ID)
-	question := models.Question{
+	question := sharedmodels.Question{
 		ID:   "promote:" + proposal.ID,
 		Text: fmt.Sprintf("Promote the recipe update %s (%s to %s)?", proposal.ID, proposal.BaseVersion, proposal.TargetVersion),
-		Kind: models.QuestionKindSingleChoice,
-		Options: []models.QuestionOption{
-			{Value: models.ProposalAnswerApprove, Label: "Approve: write the new recipe version"},
-			{Value: models.ProposalAnswerReject, Label: "Reject: never propose these claims again"},
-			{Value: models.ProposalAnswerLater, Label: "Later: decide next time"},
+		Kind: sharedmodels.QuestionKindSingleChoice,
+		Options: []sharedmodels.QuestionOption{
+			{Value: benchmodels.ProposalAnswerApprove, Label: "Approve: write the new recipe version"},
+			{Value: benchmodels.ProposalAnswerReject, Label: "Reject: never propose these claims again"},
+			{Value: benchmodels.ProposalAnswerLater, Label: "Later: decide next time"},
 		},
-		Default: models.ProposalAnswerLater,
+		Default: benchmodels.ProposalAnswerLater,
 		Why:     "Proposal file: " + location + "\n" + benchrepositories.RenderProposalDiff(proposal),
 	}
 	answer, err := prompter.Ask(question)
@@ -483,39 +486,39 @@ func (service *recipePromotionService) askAboutProposal(prompter shared.Prompter
 		return "", err
 	}
 	if len(answer.Values) == 0 {
-		return models.ProposalAnswerLater, nil
+		return benchmodels.ProposalAnswerLater, nil
 	}
 	return answer.Values[0], nil
 }
 
 // approveProposal writes the new recipe file first, and only then saves the proposal as approved.
-func (service *recipePromotionService) approveProposal(libraryRecipe *models.Recipe, proposal models.RecipeProposal) (models.ProposalDecision, error) {
+func (service *recipePromotionService) approveProposal(libraryRecipe *intakemodels.Recipe, proposal benchmodels.RecipeProposal) (benchmodels.ProposalDecision, error) {
 	newRecipe := applyProposalToRecipe(libraryRecipe, proposal)
 	if err := service.dependencies.ProposalRepository.SaveApprovedRecipe(proposal.ID, &newRecipe); err != nil {
 		location := service.dependencies.ProposalRepository.ApprovedRecipeLocation(proposal.ID)
 		service.dependencies.Logger.Error("could not save the approved recipe", "proposal", proposal.ID, "path", location, "error", err)
-		return models.ProposalDecision{}, bencherrors.NewErrSavingRecipeProposal(location, err)
+		return benchmodels.ProposalDecision{}, bencherrors.NewErrSavingRecipeProposal(location, err)
 	}
 
-	approvedProposal := service.markDecided(proposal, models.ProposalStatusApproved)
+	approvedProposal := service.markDecided(proposal, benchmodels.ProposalStatusApproved)
 	if err := service.saveProposal(&approvedProposal); err != nil {
-		return models.ProposalDecision{}, err
+		return benchmodels.ProposalDecision{}, err
 	}
-	return models.ProposalDecision{
+	return benchmodels.ProposalDecision{
 		ProposalID:     proposal.ID,
-		Status:         models.ProposalStatusApproved,
+		Status:         benchmodels.ProposalStatusApproved,
 		RecipeLocation: service.dependencies.ProposalRepository.ApprovedRecipeLocation(proposal.ID),
 	}, nil
 }
 
 // applyProposalToRecipe copies the recipe, sets the target version and appends the additions. The body is unchanged.
-func applyProposalToRecipe(libraryRecipe *models.Recipe, proposal models.RecipeProposal) models.Recipe {
+func applyProposalToRecipe(libraryRecipe *intakemodels.Recipe, proposal benchmodels.RecipeProposal) intakemodels.Recipe {
 	newRecipe := *libraryRecipe
 	newRecipe.Version = proposal.TargetVersion
 	newRecipe.Checklist = append([]string{}, libraryRecipe.Checklist...)
 	newRecipe.KnownLimits = append([]string{}, libraryRecipe.KnownLimits...)
 	for _, addition := range proposal.Additions {
-		if addition.Target == models.ProposalTargetChecklist {
+		if addition.Target == benchmodels.ProposalTargetChecklist {
 			newRecipe.Checklist = append(newRecipe.Checklist, addition.Text)
 			continue
 		}
@@ -525,30 +528,30 @@ func applyProposalToRecipe(libraryRecipe *models.Recipe, proposal models.RecipeP
 }
 
 // rejectProposal asks for a reason and saves the proposal as rejected.
-func (service *recipePromotionService) rejectProposal(prompter shared.Prompter, proposal models.RecipeProposal) (models.ProposalDecision, error) {
-	reasonAnswer, err := prompter.Ask(models.Question{
+func (service *recipePromotionService) rejectProposal(prompter shared.Prompter, proposal benchmodels.RecipeProposal) (benchmodels.ProposalDecision, error) {
+	reasonAnswer, err := prompter.Ask(sharedmodels.Question{
 		ID:      "reject_reason:" + proposal.ID,
 		Text:    "Why do you reject " + proposal.ID + "?",
-		Kind:    models.QuestionKindFreeText,
+		Kind:    sharedmodels.QuestionKindFreeText,
 		Default: DefaultRejectReason,
 	})
 	if err != nil {
-		return models.ProposalDecision{}, err
+		return benchmodels.ProposalDecision{}, err
 	}
 
-	rejectedProposal := service.markDecided(proposal, models.ProposalStatusRejected)
+	rejectedProposal := service.markDecided(proposal, benchmodels.ProposalStatusRejected)
 	rejectedProposal.RejectReason = DefaultRejectReason
 	if len(reasonAnswer.Values) > 0 && strings.TrimSpace(reasonAnswer.Values[0]) != "" {
 		rejectedProposal.RejectReason = reasonAnswer.Values[0]
 	}
 	if err := service.saveProposal(&rejectedProposal); err != nil {
-		return models.ProposalDecision{}, err
+		return benchmodels.ProposalDecision{}, err
 	}
-	return models.ProposalDecision{ProposalID: proposal.ID, Status: models.ProposalStatusRejected}, nil
+	return benchmodels.ProposalDecision{ProposalID: proposal.ID, Status: benchmodels.ProposalStatusRejected}, nil
 }
 
 // listProposals reads a recipe's proposals. A broken proposal file keeps its own typed error.
-func (service *recipePromotionService) listProposals(recipeID string) ([]models.RecipeProposal, error) {
+func (service *recipePromotionService) listProposals(recipeID string) ([]benchmodels.RecipeProposal, error) {
 	proposals, err := service.dependencies.ProposalRepository.ListRecipeProposals(recipeID)
 	var invalidError *bencherrors.ErrRecipeProposalInvalid
 	if errors.As(err, &invalidError) {
@@ -562,7 +565,7 @@ func (service *recipePromotionService) listProposals(recipeID string) ([]models.
 }
 
 // saveProposal saves one proposal and logs the new status (never the claim text).
-func (service *recipePromotionService) saveProposal(proposal *models.RecipeProposal) error {
+func (service *recipePromotionService) saveProposal(proposal *benchmodels.RecipeProposal) error {
 	if err := service.dependencies.ProposalRepository.SaveRecipeProposal(proposal); err != nil {
 		location := service.dependencies.ProposalRepository.ProposalLocation(proposal.ID)
 		service.dependencies.Logger.Error("could not save the recipe proposal", "proposal", proposal.ID, "path", location, "error", err)
@@ -573,7 +576,7 @@ func (service *recipePromotionService) saveProposal(proposal *models.RecipePropo
 }
 
 // markDecided returns a copy of the proposal with the new status and the decision time.
-func (service *recipePromotionService) markDecided(proposal models.RecipeProposal, status string) models.RecipeProposal {
+func (service *recipePromotionService) markDecided(proposal benchmodels.RecipeProposal, status string) benchmodels.RecipeProposal {
 	decidedAt := service.now()
 	proposal.Status = status
 	proposal.DecidedAt = &decidedAt

@@ -9,7 +9,7 @@ import (
 
 	"harness_cli/internal/adapters"
 	"harness_cli/internal/cli/sharedcommands"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/pipelinemodels"
 	"harness_cli/internal/services/pipeline"
 	"harness_cli/internal/services/shared"
 )
@@ -38,7 +38,7 @@ func NewNewCommand(pipelineService pipeline.PipelineService) *cobra.Command {
 
 			// 2. Run every phase from intake. RunPipeline (not RunNew) carries the answer file and --use-defaults
 			// to the interview; only the error matters here, the progress lines are printed as the run goes.
-			request := models.PipelineRequest{Mode: models.PipelineModeNew, Goal: arguments[0], AnswersPath: answersPath, UseDefaults: useDefaults}
+			request := pipelinemodels.PipelineRequest{Mode: pipelinemodels.PipelineModeNew, Goal: arguments[0], AnswersPath: answersPath, UseDefaults: useDefaults}
 			_, err = pipelineService.RunPipeline(command.Context(), request, prompter, newPipelineProgressPrinter(command.OutOrStdout()))
 			return err
 		},
@@ -75,10 +75,10 @@ func newPipelineProgressPrinter(output io.Writer) *pipelineProgressPrinter {
 
 // Emit prints one progress line. Events of other types and data it cannot read print nothing.
 func (printer *pipelineProgressPrinter) Emit(event adapters.Event) error {
-	if event.Type != models.PipelineEventTypeStep && event.Type != models.PipelineEventTypeFinished {
+	if event.Type != pipelinemodels.PipelineEventTypeStep && event.Type != pipelinemodels.PipelineEventTypeFinished {
 		return nil
 	}
-	var data models.PipelineStepData
+	var data pipelinemodels.PipelineStepData
 	if err := json.Unmarshal(event.Data, &data); err != nil {
 		return nil //nolint:nilerr // data the printer cannot read prints nothing: progress lines are best-effort
 	}
@@ -91,33 +91,33 @@ func (printer *pipelineProgressPrinter) Emit(event adapters.Event) error {
 }
 
 // formatPipelineProgressLine builds the line of one event, or "" for a status it does not know.
-func formatPipelineProgressLine(eventType string, data models.PipelineStepData) string {
-	if eventType == models.PipelineEventTypeFinished {
+func formatPipelineProgressLine(eventType string, data pipelinemodels.PipelineStepData) string {
+	if eventType == pipelinemodels.PipelineEventTypeFinished {
 		return formatPipelineFinishedLine(data)
 	}
 	stepPrefix := fmt.Sprintf("[%d/%d] %s %s", data.Step, data.StepCount, data.Phase, data.Status)
 	costs := fmt.Sprintf("phase $%.2f · total $%.2f", data.PhaseCostUSD, data.TotalCostUSD)
-	switch models.PipelineStepStatus(data.Status) {
-	case models.PipelineStepStatusStarted:
+	switch pipelinemodels.PipelineStepStatus(data.Status) {
+	case pipelinemodels.PipelineStepStatusStarted:
 		return fmt.Sprintf("%s · total $%.2f", stepPrefix, data.TotalCostUSD)
-	case models.PipelineStepStatusPassed:
+	case pipelinemodels.PipelineStepStatusPassed:
 		return stepPrefix + " · " + costs
-	case models.PipelineStepStatusPaused:
+	case pipelinemodels.PipelineStepStatusPaused:
 		return stepPrefix + " · " + costs + " · " + data.Hint
-	case models.PipelineStepStatusStopped:
+	case pipelinemodels.PipelineStepStatusStopped:
 		return stepPrefix + " · " + costs + " · " + data.ErrorCode
 	}
 	return ""
 }
 
 // formatPipelineFinishedLine builds the last line of a run: done with the next command, or stopped after a phase.
-func formatPipelineFinishedLine(data models.PipelineStepData) string {
-	switch models.PipelineStatus(data.Status) {
-	case models.PipelineStatusFinished:
+func formatPipelineFinishedLine(data pipelinemodels.PipelineStepData) string {
+	switch pipelinemodels.PipelineStatus(data.Status) {
+	case pipelinemodels.PipelineStatusFinished:
 		return fmt.Sprintf("Done: workflow verified and simulated · total $%.2f · next: %s", data.TotalCostUSD, data.Hint)
-	case models.PipelineStatusStoppedAfter:
+	case pipelinemodels.PipelineStatusStoppedAfter:
 		return fmt.Sprintf("Stopped after %s · total $%.2f", data.Phase, data.TotalCostUSD)
-	case models.PipelineStatusPaused, models.PipelineStatusStopped:
+	case pipelinemodels.PipelineStatusPaused, pipelinemodels.PipelineStatusStopped:
 		return ""
 	}
 	return ""

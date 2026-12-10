@@ -11,7 +11,12 @@ import (
 	"testing/fstest"
 	"time"
 
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/benchmodels"
+	"harness_cli/internal/models/deploymodels"
+	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/models/intakemodels"
+	"harness_cli/internal/models/monitormodels"
+	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/repositories/benchrepositories"
 	"harness_cli/internal/repositories/deployrepositories"
 	"harness_cli/internal/repositories/designrepositories"
@@ -143,7 +148,7 @@ type benchContributionCountingScanner struct {
 }
 
 // FindLiteralSecrets counts the call and asks the real scanner.
-func (scanner *benchContributionCountingScanner) FindLiteralSecrets(text string) []models.SecretMatch {
+func (scanner *benchContributionCountingScanner) FindLiteralSecrets(text string) []sharedmodels.SecretMatch {
 	scanner.calls++
 	return shared.NewSecretScanner().FindLiteralSecrets(text)
 }
@@ -151,17 +156,17 @@ func (scanner *benchContributionCountingScanner) FindLiteralSecrets(text string)
 // benchContributionFindIntentRepository is the real intent repository whose FindIntent returns a fixed intent.
 type benchContributionFindIntentRepository struct {
 	intakerepositories.IntentRepository
-	intent *models.IntentContract
+	intent *intakemodels.IntentContract
 }
 
 // FindIntent returns the fixed intent.
-func (repository *benchContributionFindIntentRepository) FindIntent() (*models.IntentContract, error) {
+func (repository *benchContributionFindIntentRepository) FindIntent() (*intakemodels.IntentContract, error) {
 	return repository.intent, nil
 }
 
 // benchContributionFailingTaskRepository is a contribution task opener result whose FindTask returns a fixed answer.
 type benchContributionFailingTaskRepository struct {
-	task *models.BenchTask
+	task *benchmodels.BenchTask
 	err  error
 }
 
@@ -171,12 +176,12 @@ func (repository *benchContributionFailingTaskRepository) ListTaskIDs() ([]strin
 }
 
 // FindTask returns the fixed task and error.
-func (repository *benchContributionFailingTaskRepository) FindTask(taskID string) (*models.BenchTask, error) {
+func (repository *benchContributionFailingTaskRepository) FindTask(taskID string) (*benchmodels.BenchTask, error) {
 	return repository.task, repository.err
 }
 
 // FindPersona is not used by the contribution service.
-func (repository *benchContributionFailingTaskRepository) FindPersona(personaPath string) (*models.Persona, error) {
+func (repository *benchContributionFailingTaskRepository) FindPersona(personaPath string) (*sharedmodels.Persona, error) {
 	return nil, repository.err
 }
 
@@ -242,30 +247,30 @@ func newBenchContributionHarness() *benchContributionHarness {
 func benchContributionTestRequest() requests.BenchContributeRequest {
 	return requests.BenchContributeRequest{
 		RunID: benchContributionTestRunID, ArgumentCount: 1, Consent: true,
-		Category: models.BenchCategorySocialPosting, Difficulty: models.BenchDifficultyMedium, Feasibility: models.BenchFeasibilityFeasible,
+		Category: benchmodels.BenchCategorySocialPosting, Difficulty: benchmodels.BenchDifficultyMedium, Feasibility: benchmodels.BenchFeasibilityFeasible,
 		RedactTerms: []string{"Acme Corp"},
 	}
 }
 
 // benchContributionTestIntent is the x-posting intent with personal data in the goal, constraints, signer and input:
 // an email, a phone number, a known name, a URL with a token, an S13 key, the home directory and a --redact term.
-func benchContributionTestIntent() *models.IntentContract {
+func benchContributionTestIntent() *intakemodels.IntentContract {
 	intent := testutil.NewXPostingIntent()
 	intent.Goal = "Post my content calendar to X 3x a day for jane.doe@example.com using " + benchContributionTestAnthropicKey
-	intent.Inputs = []models.NamedSource{{Name: "calendar", Value: "google_sheets://Jane Doe/Content Q1"}}
+	intent.Inputs = []intakemodels.NamedSource{{Name: "calendar", Value: "google_sheets://Jane Doe/Content Q1"}}
 	intent.Constraints = []string{
 		"never post on weekends",
 		"Call +44 20 7946 0958 if it breaks",
 		"Send reports to Jane Doe at https://hooks.example.com/services/T0/B0?token=abc",
 		"Keep logs in /Users/janedoe/forge for Acme Corp",
 	}
-	intent.Assumptions = []models.Assumption{{Slot: "timezone", Value: "Europe/London", Assumed: false}}
-	intent.Signature = &models.IntentSignature{SignedBy: "Jane Doe", SignedAt: testutil.FixedTime, ContentHash: "0a1b2c"}
+	intent.Assumptions = []intakemodels.Assumption{{Slot: "timezone", Value: "Europe/London", Assumed: false}}
+	intent.Signature = &intakemodels.IntentSignature{SignedBy: "Jane Doe", SignedAt: testutil.FixedTime, ContentHash: "0a1b2c"}
 	return intent
 }
 
 // benchContributionTestSpec is the S05 x-posting spec with a ledger assert on its publish node.
-func benchContributionTestSpec(t *testing.T) *models.WorkflowSpec {
+func benchContributionTestSpec(t *testing.T) *designmodels.WorkflowSpec {
 	t.Helper()
 	specRepository := designrepositories.NewSpecRepository(testutil.NewMemoryStoreWithSpec(t, "x_posting_valid.yaml", "spec.yaml"))
 	spec, err := specRepository.FindSpec("spec.yaml")
@@ -281,24 +286,24 @@ func benchContributionTestSpec(t *testing.T) *models.WorkflowSpec {
 }
 
 // benchContributionTestFixture is the S55 fixture of the test run; its one span holds text that must never be copied.
-func benchContributionTestFixture(specHash string) *models.RegressionFixture {
-	return &models.RegressionFixture{
+func benchContributionTestFixture(specHash string) *monitormodels.RegressionFixture {
+	return &monitormodels.RegressionFixture{
 		SchemaVersion: 1, RunID: benchContributionTestRunID, SpecHash: specHash,
 		FailedNode: "publish", ErrorCode: "unauthorized", Reason: "x/create_post answered 401",
 		StartedAt: testutil.FixedTime, CapturedAt: testutil.FixedTime,
-		Spans: []models.RegressionSpan{{NodeID: "publish", Status: "failed", ErrorCode: "unauthorized",
+		Spans: []monitormodels.RegressionSpan{{NodeID: "publish", Status: "failed", ErrorCode: "unauthorized",
 			OutputText: "span output canary for leak.me@example.com"}},
 	}
 }
 
 // benchContributionTestRunEntry is one run index line of the test run with the given status.
-func benchContributionTestRunEntry(status string) models.RunIndexEntry {
-	return models.RunIndexEntry{SchemaVersion: 1, RunID: benchContributionTestRunID, Status: status, Trigger: models.RunTriggerSchedule,
+func benchContributionTestRunEntry(status string) deploymodels.RunIndexEntry {
+	return deploymodels.RunIndexEntry{SchemaVersion: 1, RunID: benchContributionTestRunID, Status: status, Trigger: deploymodels.RunTriggerSchedule,
 		StartedAt: testutil.FixedTime, RecordedAt: testutil.FixedTime}
 }
 
 // seedRunEntries appends index lines to deploy/runs.jsonl.
-func (harness *benchContributionHarness) seedRunEntries(t *testing.T, entries ...models.RunIndexEntry) {
+func (harness *benchContributionHarness) seedRunEntries(t *testing.T, entries ...deploymodels.RunIndexEntry) {
 	t.Helper()
 	runRepository := deployrepositories.NewRunRepository(harness.memoryStore)
 	for _, entry := range entries {
@@ -309,14 +314,14 @@ func (harness *benchContributionHarness) seedRunEntries(t *testing.T, entries ..
 }
 
 // seedSpec saves the spec as spec.yaml and returns its S05 hash.
-func (harness *benchContributionHarness) seedSpec(t *testing.T, spec *models.WorkflowSpec) string {
+func (harness *benchContributionHarness) seedSpec(t *testing.T, spec *designmodels.WorkflowSpec) string {
 	t.Helper()
 	specRepository := designrepositories.NewSpecRepository(harness.memoryStore)
-	if err := specRepository.SaveSpec(models.DefaultSpecPath, spec); err != nil {
+	if err := specRepository.SaveSpec(designmodels.DefaultSpecPath, spec); err != nil {
 		t.Fatalf("could not seed spec.yaml: %v", err)
 	}
 	specService := design.NewSpecService(specRepository, testutil.DiscardLogger())
-	loadedSpec, err := specService.GetSpec(models.DefaultSpecPath)
+	loadedSpec, err := specService.GetSpec(designmodels.DefaultSpecPath)
 	if err != nil {
 		t.Fatalf("could not load the seeded spec: %v", err)
 	}
@@ -328,7 +333,7 @@ func (harness *benchContributionHarness) seedSpec(t *testing.T, spec *models.Wor
 }
 
 // seedFixture saves regressions/<run-id>.json.
-func (harness *benchContributionHarness) seedFixture(t *testing.T, fixture *models.RegressionFixture) {
+func (harness *benchContributionHarness) seedFixture(t *testing.T, fixture *monitormodels.RegressionFixture) {
 	t.Helper()
 	if _, err := monitorrepositories.NewRegressionFixtureRepository(harness.memoryStore).SaveRegressionFixture(fixture); err != nil {
 		t.Fatalf("could not seed the fixture: %v", err)
@@ -336,7 +341,7 @@ func (harness *benchContributionHarness) seedFixture(t *testing.T, fixture *mode
 }
 
 // seedIntent saves intent.yaml.
-func (harness *benchContributionHarness) seedIntent(t *testing.T, intent *models.IntentContract) {
+func (harness *benchContributionHarness) seedIntent(t *testing.T, intent *intakemodels.IntentContract) {
 	t.Helper()
 	if err := intakerepositories.NewIntentRepository(harness.memoryStore).SaveIntent(intent); err != nil {
 		t.Fatalf("could not seed intent.yaml: %v", err)
@@ -346,7 +351,7 @@ func (harness *benchContributionHarness) seedIntent(t *testing.T, intent *models
 // seedFailedRun seeds one failed run with a matching fixture, the test intent and the test spec.
 func (harness *benchContributionHarness) seedFailedRun(t *testing.T) {
 	t.Helper()
-	harness.seedRunEntries(t, benchContributionTestRunEntry(models.RunStatusFailed))
+	harness.seedRunEntries(t, benchContributionTestRunEntry(deploymodels.RunStatusFailed))
 	specHash := harness.seedSpec(t, benchContributionTestSpec(t))
 	harness.seedFixture(t, benchContributionTestFixture(specHash))
 	harness.seedIntent(t, benchContributionTestIntent())
@@ -374,7 +379,7 @@ func (harness *benchContributionHarness) service() BenchContributionService {
 }
 
 // contribute runs the feature once with the standard request.
-func (harness *benchContributionHarness) contribute() (*models.BenchContributionResult, error) {
+func (harness *benchContributionHarness) contribute() (*benchmodels.BenchContributionResult, error) {
 	return harness.service().ContributeProductionFailure(benchContributionTestRequest())
 }
 

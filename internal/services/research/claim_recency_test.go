@@ -3,7 +3,7 @@ package research
 import (
 	"testing"
 
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/researchmodels"
 	"harness_cli/internal/testutil"
 )
 
@@ -45,20 +45,20 @@ func TestClaimRecencyFlagsOldPlatformAndPricingClaims(t *testing.T) {
 			claimText string
 			expected  bool
 		}{
-			{"platform claim", models.ClaimFacetPlatform, "Use OAuth 2", true},
-			{"legal claim without pricing", models.ClaimFacetLegal, "Keep consent records", false},
-			{"pricing word on best practice", models.ClaimFacetBestPractice, "Pricing is per seat", true},
-			{"cost with a dollar", models.ClaimFacetBestPractice, "It costs $5", true},
-			{"euro fee", models.ClaimFacetBenchmarks, "A €10 fee applies", true},
-			{"pound sign", models.ClaimFacetPriorArt, "Plans start at £3", true},
-			{"usd", models.ClaimFacetBestPractice, "Billed in USD", true},
-			{"subscription", models.ClaimFacetFailureModes, "Subscription renewals fail silently", true},
-			{"per month", models.ClaimFacetBestPractice, "Charged once per month", true},
-			{"no pricing words", models.ClaimFacetBestPractice, "Write short emails", false},
+			{"platform claim", researchmodels.ClaimFacetPlatform, "Use OAuth 2", true},
+			{"legal claim without pricing", researchmodels.ClaimFacetLegal, "Keep consent records", false},
+			{"pricing word on best practice", researchmodels.ClaimFacetBestPractice, "Pricing is per seat", true},
+			{"cost with a dollar", researchmodels.ClaimFacetBestPractice, "It costs $5", true},
+			{"euro fee", researchmodels.ClaimFacetBenchmarks, "A €10 fee applies", true},
+			{"pound sign", researchmodels.ClaimFacetPriorArt, "Plans start at £3", true},
+			{"usd", researchmodels.ClaimFacetBestPractice, "Billed in USD", true},
+			{"subscription", researchmodels.ClaimFacetFailureModes, "Subscription renewals fail silently", true},
+			{"per month", researchmodels.ClaimFacetBestPractice, "Charged once per month", true},
+			{"no pricing words", researchmodels.ClaimFacetBestPractice, "Write short emails", false},
 		}
 		for _, testCase := range testCases {
 			t.Run(testCase.name, func(t *testing.T) {
-				claim := models.Claim{ID: "C1", Facet: testCase.facet, Claim: testCase.claimText, Level: models.ClaimLevelShould}
+				claim := researchmodels.Claim{ID: "C1", Facet: testCase.facet, Claim: testCase.claimText, Level: researchmodels.ClaimLevelShould}
 
 				applies := ClaimRecencyApplies(claim)
 

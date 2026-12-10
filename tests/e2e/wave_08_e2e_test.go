@@ -14,7 +14,7 @@ import (
 	"time"
 
 	"harness_cli/internal/adapters"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/verifymodels"
 	"harness_cli/internal/repositories/researchrepositories"
 	"harness_cli/internal/repositories/sharedrepositories"
 	"harness_cli/internal/storage"
@@ -205,7 +205,7 @@ func TestVerifyWritesABlockedReportWhenTheFixBudgetRunsOut(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var blockedReport models.BlockedReport
+	var blockedReport verifymodels.BlockedReport
 	if err := json.Unmarshal(content, &blockedReport); err != nil {
 		t.Fatalf("the blocked report is not JSON: %v", err)
 	}

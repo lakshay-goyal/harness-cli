@@ -11,7 +11,7 @@ import (
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/dtos/benchdtos"
 	"harness_cli/internal/mappers/benchmappers"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/benchmodels"
 	"harness_cli/internal/services/bench"
 )
 
@@ -88,11 +88,11 @@ func benchScoreCountTasksText(taskCount int) string {
 
 // formatScorecardTaskLine writes the one line of a task.
 func formatScorecardTaskLine(taskDTO benchdtos.ScorecardTaskDTO, citationCheck string) string {
-	if taskDTO.Status == models.ScorecardTaskInfraBlocked {
+	if taskDTO.Status == benchmodels.ScorecardTaskInfraBlocked {
 		return fmt.Sprintf("%s: BLOCKED (%s)", taskDTO.TaskID, taskDTO.BlockedReason)
 	}
 	citationsText := "citations " + benchScoreRatioText(taskDTO.Citations)
-	if citationCheck == models.ScorecardCitationCheckSkipped {
+	if citationCheck == benchmodels.ScorecardCitationCheckSkipped {
 		citationsText = "citations skipped"
 	}
 	parts := []string{
@@ -159,7 +159,7 @@ func formatHeadlineRateText(rate benchdtos.ScorecardRateDTO) string {
 // printScorecardHeadline writes the headline lines.
 func printScorecardHeadline(output io.Writer, headline benchdtos.ScorecardHeadlineDTO, citationCheck string) {
 	citationText := formatHeadlineRateText(headline.CitationSupportRate)
-	if citationCheck == models.ScorecardCitationCheckSkipped {
+	if citationCheck == benchmodels.ScorecardCitationCheckSkipped {
 		citationText = "not run"
 	}
 	fmt.Fprintf(output, "Hidden-requirement recall: %s\n", formatHeadlineRateText(headline.HiddenRequirementRecall))

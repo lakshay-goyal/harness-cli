@@ -7,43 +7,44 @@ import (
 
 	"harness_cli/internal/apperrors/deployerrors"
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/deploymodels"
+	"harness_cli/internal/models/verifymodels"
 	"harness_cli/internal/services/deploy"
 )
 
 // versionCommandFakeService is a VersionService that returns fixed answers and remembers what it was asked.
 type versionCommandFakeService struct {
-	history          models.VersionHistory
+	history          deploymodels.VersionHistory
 	historyError     error
-	rollbackChange   models.LiveVersionChange
+	rollbackChange   deploymodels.LiveVersionChange
 	rollbackError    error
 	historyCalls     int
 	rollbackRequests []deploy.RollbackRequest
 }
 
 // RecordVersion is not used by the history and rollback commands.
-func (service *versionCommandFakeService) RecordVersion(request deploy.RecordVersionRequest) (*models.WorkflowVersionMeta, error) {
+func (service *versionCommandFakeService) RecordVersion(request deploy.RecordVersionRequest) (*deploymodels.WorkflowVersionMeta, error) {
 	return nil, nil
 }
 
 // Promote is not used by the history and rollback commands.
-func (service *versionCommandFakeService) Promote(request deploy.PromoteRequest) (models.PromotionDecision, error) {
-	return models.PromotionDecision{}, nil
+func (service *versionCommandFakeService) Promote(request deploy.PromoteRequest) (deploymodels.PromotionDecision, error) {
+	return deploymodels.PromotionDecision{}, nil
 }
 
 // CanPromote is not used by the history and rollback commands.
-func (service *versionCommandFakeService) CanPromote(candidate models.PromotionCandidate, live *models.VerifyReport) models.PromotionDecision {
-	return models.PromotionDecision{}
+func (service *versionCommandFakeService) CanPromote(candidate deploymodels.PromotionCandidate, live *verifymodels.VerifyReport) deploymodels.PromotionDecision {
+	return deploymodels.PromotionDecision{}
 }
 
 // History counts the call and returns the fixed timeline.
-func (service *versionCommandFakeService) History() (models.VersionHistory, error) {
+func (service *versionCommandFakeService) History() (deploymodels.VersionHistory, error) {
 	service.historyCalls++
 	return service.history, service.historyError
 }
 
 // Rollback remembers the request and returns the fixed change.
-func (service *versionCommandFakeService) Rollback(request deploy.RollbackRequest) (models.LiveVersionChange, error) {
+func (service *versionCommandFakeService) Rollback(request deploy.RollbackRequest) (deploymodels.LiveVersionChange, error) {
 	service.rollbackRequests = append(service.rollbackRequests, request)
 	return service.rollbackChange, service.rollbackError
 }
@@ -53,21 +54,21 @@ const versionCommandForgeDirectory = "/home/demo/my project/.forge"
 
 // versionCommandHistory is the §4.10 example timeline: an incomplete v1.4.0, a retired v1.3.0, the live v1.2.0 and
 // the first v1.0.0. v1.2.0 carries a non-UTC time that must still print in UTC.
-func versionCommandHistory() models.VersionHistory {
-	return models.VersionHistory{
+func versionCommandHistory() deploymodels.VersionHistory {
+	return deploymodels.VersionHistory{
 		LiveVersion: "v1.2.0",
-		Entries: []models.VersionHistoryEntry{
-			{Version: "v1.4.0", Status: models.VersionStatusIncomplete},
-			{Version: "v1.3.0", Status: models.VersionStatusRetired, CreatedAt: time.Date(2026, 11, 28, 9, 0, 0, 0, time.UTC),
-				Bump: models.WorkflowVersionBumpMinor, Trigger: models.VersionTrigger{Kind: models.VersionTriggerMonitorAlert, Detail: "voice score drifting"},
-				ParentVersion: "v1.2.0", Verdict: models.VerdictPassWithWarnings,
+		Entries: []deploymodels.VersionHistoryEntry{
+			{Version: "v1.4.0", Status: deploymodels.VersionStatusIncomplete},
+			{Version: "v1.3.0", Status: deploymodels.VersionStatusRetired, CreatedAt: time.Date(2026, 11, 28, 9, 0, 0, 0, time.UTC),
+				Bump: deploymodels.WorkflowVersionBumpMinor, Trigger: deploymodels.VersionTrigger{Kind: deploymodels.VersionTriggerMonitorAlert, Detail: "voice score drifting"},
+				ParentVersion: "v1.2.0", Verdict: verifymodels.VerdictPassWithWarnings,
 				ReportLocation: versionCommandForgeDirectory + "/versions/v1.3.0/report.json", DiffLocation: versionCommandForgeDirectory + "/versions/v1.3.0/diff.json"},
-			{Version: "v1.2.0", Status: models.VersionStatusLive, CreatedAt: time.Date(2026, 11, 20, 10, 0, 0, 0, time.FixedZone("CET", 3600)),
-				Bump: models.WorkflowVersionBumpPatch, Trigger: models.VersionTrigger{Kind: models.VersionTriggerResearchExpiry},
-				ParentVersion: "v1.1.0", Verdict: models.VerdictPass,
+			{Version: "v1.2.0", Status: deploymodels.VersionStatusLive, CreatedAt: time.Date(2026, 11, 20, 10, 0, 0, 0, time.FixedZone("CET", 3600)),
+				Bump: deploymodels.WorkflowVersionBumpPatch, Trigger: deploymodels.VersionTrigger{Kind: deploymodels.VersionTriggerResearchExpiry},
+				ParentVersion: "v1.1.0", Verdict: verifymodels.VerdictPass,
 				ReportLocation: versionCommandForgeDirectory + "/versions/v1.2.0/report.json", DiffLocation: versionCommandForgeDirectory + "/versions/v1.2.0/diff.json"},
-			{Version: "v1.0.0", Status: models.VersionStatusRetired, CreatedAt: time.Date(2026, 11, 1, 9, 0, 0, 0, time.UTC),
-				Bump: models.WorkflowVersionBumpInitial, Trigger: models.VersionTrigger{Kind: models.VersionTriggerInitial}, Verdict: models.VerdictPass,
+			{Version: "v1.0.0", Status: deploymodels.VersionStatusRetired, CreatedAt: time.Date(2026, 11, 1, 9, 0, 0, 0, time.UTC),
+				Bump: deploymodels.WorkflowVersionBumpInitial, Trigger: deploymodels.VersionTrigger{Kind: deploymodels.VersionTriggerInitial}, Verdict: verifymodels.VerdictPass,
 				ReportLocation: versionCommandForgeDirectory + "/versions/v1.0.0/report.json"},
 		},
 	}
@@ -111,7 +112,7 @@ func TestHistoryCommandPrintsTimeline(t *testing.T) {
 	})
 
 	t.Run("empty store", func(t *testing.T) {
-		versionService := &versionCommandFakeService{history: models.VersionHistory{Entries: []models.VersionHistoryEntry{}}}
+		versionService := &versionCommandFakeService{history: deploymodels.VersionHistory{Entries: []deploymodels.VersionHistoryEntry{}}}
 
 		result := runCommandForTest(t, NewHistoryCommand(versionService), "")
 
@@ -121,9 +122,9 @@ func TestHistoryCommandPrintsTimeline(t *testing.T) {
 	})
 
 	t.Run("nothing live and a long version", func(t *testing.T) {
-		versionService := &versionCommandFakeService{history: models.VersionHistory{Entries: []models.VersionHistoryEntry{
-			{Version: "v10.10.10", Status: models.VersionStatusCandidate, CreatedAt: time.Date(2026, 11, 28, 9, 0, 0, 0, time.UTC),
-				Bump: models.WorkflowVersionBumpMajor, Trigger: models.VersionTrigger{Kind: models.VersionTriggerUserRequest}, Verdict: models.VerdictPass},
+		versionService := &versionCommandFakeService{history: deploymodels.VersionHistory{Entries: []deploymodels.VersionHistoryEntry{
+			{Version: "v10.10.10", Status: deploymodels.VersionStatusCandidate, CreatedAt: time.Date(2026, 11, 28, 9, 0, 0, 0, time.UTC),
+				Bump: deploymodels.WorkflowVersionBumpMajor, Trigger: deploymodels.VersionTrigger{Kind: deploymodels.VersionTriggerUserRequest}, Verdict: verifymodels.VerdictPass},
 		}}}
 
 		result := runCommandForTest(t, NewHistoryCommand(versionService), "")

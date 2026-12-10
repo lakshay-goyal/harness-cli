@@ -7,28 +7,29 @@ import (
 	"time"
 
 	"harness_cli/internal/dtos/intakedtos"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/intakemodels"
+	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/testutil"
 )
 
 // intakeMapperTestIntent is a drafted intent with answered and assumed slots, a recipe and a regulated domain.
-func intakeMapperTestIntent() *models.IntentContract {
-	return &models.IntentContract{
-		SchemaVersion:   models.CurrentIntentSchemaVersion,
+func intakeMapperTestIntent() *intakemodels.IntentContract {
+	return &intakemodels.IntentContract{
+		SchemaVersion:   intakemodels.CurrentIntentSchemaVersion,
 		Goal:            "Post my content calendar to X three times a day",
-		Autonomy:        models.AutonomyApproveEach,
-		RegulatedDomain: models.RegulatedDomainFinance,
+		Autonomy:        intakemodels.AutonomyApproveEach,
+		RegulatedDomain: sharedmodels.RegulatedDomainFinance,
 		RecipeID:        "social/x-posting",
-		Assumptions: []models.Assumption{
+		Assumptions: []intakemodels.Assumption{
 			{Slot: "autonomy", Value: "L1"},
 			{Slot: "owner_timezone", Value: "UTC", Assumed: true},
 			{Slot: "irreversible_actions", Value: "publish posts"},
 			{Slot: "inputs", Value: "none", Assumed: true},
 			{Slot: "accounts", Value: "my X account"},
 		},
-		SuccessCriteria: []models.SuccessCriterion{
-			{ID: "SC1", Text: "At most 3 posts are published per day", Check: models.CriterionCheckDeterministic},
-			{ID: "SC2", Text: "Each post matches the brand tone rubric", Check: models.CriterionCheckJudge, Rubric: "rubrics/tone.md"},
+		SuccessCriteria: []intakemodels.SuccessCriterion{
+			{ID: "SC1", Text: "At most 3 posts are published per day", Check: intakemodels.CriterionCheckDeterministic},
+			{ID: "SC2", Text: "Each post matches the brand tone rubric", Check: intakemodels.CriterionCheckJudge, Rubric: "rubrics/tone.md"},
 		},
 	}
 }
@@ -44,7 +45,7 @@ func TestToIntakeResultDTOSplitsAnsweredAndAssumedSlots(t *testing.T) {
 		if resultDTO.Goal != "Post my content calendar to X three times a day" || resultDTO.RecipeID != "social/x-posting" || resultDTO.Autonomy != "L1" {
 			t.Errorf("unexpected goal, recipe or autonomy: %+v", resultDTO)
 		}
-		if resultDTO.RegulatedDomain != models.RegulatedDomainFinance {
+		if resultDTO.RegulatedDomain != sharedmodels.RegulatedDomainFinance {
 			t.Errorf("expected the regulated domain copied, got %q", resultDTO.RegulatedDomain)
 		}
 		if !reflect.DeepEqual(resultDTO.AnsweredSlots, []string{"autonomy", "irreversible_actions", "accounts"}) {
@@ -63,7 +64,7 @@ func TestToIntakeResultDTOSplitsAnsweredAndAssumedSlots(t *testing.T) {
 	})
 
 	t.Run("empty lists", func(t *testing.T) {
-		resultDTO := ToIntakeResultDTO(&models.IntentContract{Goal: "post to X"})
+		resultDTO := ToIntakeResultDTO(&intakemodels.IntentContract{Goal: "post to X"})
 
 		if resultDTO.AnsweredSlots == nil || len(resultDTO.AnsweredSlots) != 0 {
 			t.Errorf("expected an empty answered list, got %#v", resultDTO.AnsweredSlots)
@@ -85,7 +86,7 @@ func TestToIntentSignedDTOFormatsTime(t *testing.T) {
 	t.Run("signed in another zone", func(t *testing.T) {
 		contentHash := strings.Repeat("9f", 32)
 		intent := intakeMapperTestIntent()
-		intent.Signature = &models.IntentSignature{
+		intent.Signature = &intakemodels.IntentSignature{
 			SignedBy:    "user",
 			SignedAt:    testutil.FixedTime.In(time.FixedZone("CET", 3600)),
 			ContentHash: contentHash,

@@ -6,12 +6,12 @@ import (
 	"strings"
 
 	"harness_cli/internal/logger"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/validators"
 )
 
 // RedactionMarker replaces every literal secret in redacted text.
-const RedactionMarker = models.SecretRedactionMarker
+const RedactionMarker = sharedmodels.SecretRedactionMarker
 
 const (
 	minimumHighEntropyLength       = 32
@@ -20,7 +20,7 @@ const (
 
 // SecretScanner finds literal secrets in text.
 type SecretScanner interface {
-	FindLiteralSecrets(text string) []models.SecretMatch // sorted by Start, merged; nil or empty both mean none
+	FindLiteralSecrets(text string) []sharedmodels.SecretMatch // sorted by Start, merged; nil or empty both mean none
 }
 
 // secretPatternRule is one regular-expression rule of the scanner.
@@ -43,8 +43,8 @@ func NewSecretScanner() SecretScanner {
 
 // FindLiteralSecrets finds every literal secret in the text, sorted by start and merged.
 // It never logs: the logger itself calls it.
-func (scanner *literalSecretScanner) FindLiteralSecrets(text string) []models.SecretMatch {
-	var matches []models.SecretMatch
+func (scanner *literalSecretScanner) FindLiteralSecrets(text string) []sharedmodels.SecretMatch {
+	var matches []sharedmodels.SecretMatch
 	for _, rule := range scanner.patternRules {
 		matches = append(matches, findPatternMatches(rule, text)...)
 	}
@@ -64,18 +64,18 @@ func RedactText(text string, scanner SecretScanner) string {
 // newSecretPatternRules returns the 12 pattern rules in the order the scanner applies them.
 func newSecretPatternRules() []secretPatternRule {
 	return []secretPatternRule{
-		{ruleID: models.SecretRuleAnthropicAPIKey, pattern: regexp.MustCompile(`\bsk-ant-[A-Za-z0-9_-]{20,}`)},
-		{ruleID: models.SecretRuleOpenAIAPIKey, pattern: regexp.MustCompile(`\bsk-(?:proj-|svcacct-|admin-)?[A-Za-z0-9_-]{20,}`)},
-		{ruleID: models.SecretRuleGitHubToken, pattern: regexp.MustCompile(`\b(?:gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,})`)},
-		{ruleID: models.SecretRuleAWSAccessKeyID, pattern: regexp.MustCompile(`\b(?:AKIA|ASIA|ABIA|ACCA)[A-Z2-7]{16}\b`)},
-		{ruleID: models.SecretRuleSlackToken, pattern: regexp.MustCompile(`\bxox[abposr]-[A-Za-z0-9-]{10,}`)},
-		{ruleID: models.SecretRuleGoogleAPIKey, pattern: regexp.MustCompile(`\bAIza[A-Za-z0-9_-]{35}`)},
-		{ruleID: models.SecretRuleStripeSecretKey, pattern: regexp.MustCompile(`\b(?:sk|rk)_(?:test|live|prod)_[A-Za-z0-9]{10,}`)},
-		{ruleID: models.SecretRulePrivateKeyBlock, pattern: regexp.MustCompile(`-----BEGIN[ A-Z0-9_-]{0,100}PRIVATE KEY(?: BLOCK)?-----(?s:.*?)(?:-----END[ A-Z0-9_-]{0,100}PRIVATE KEY(?: BLOCK)?-----|\z)`)},
-		{ruleID: models.SecretRuleJSONWebToken, pattern: regexp.MustCompile(`\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}`)},
-		{ruleID: models.SecretRuleBearerToken, pattern: regexp.MustCompile(`(?i)\bbearer\s+([A-Za-z0-9._~+/-]{16,}=*)`), valueGroup: 1, skipReferences: true},
-		{ruleID: models.SecretRuleURLCredentials, pattern: regexp.MustCompile(`[A-Za-z][A-Za-z0-9+.-]*://[^\s:/@]+:([^\s/@]+)@`), valueGroup: 1, skipReferences: true},
-		{ruleID: models.SecretRuleCredentialAssignment, pattern: credentialAssignmentPattern(), valueGroup: 1, skipReferences: true},
+		{ruleID: sharedmodels.SecretRuleAnthropicAPIKey, pattern: regexp.MustCompile(`\bsk-ant-[A-Za-z0-9_-]{20,}`)},
+		{ruleID: sharedmodels.SecretRuleOpenAIAPIKey, pattern: regexp.MustCompile(`\bsk-(?:proj-|svcacct-|admin-)?[A-Za-z0-9_-]{20,}`)},
+		{ruleID: sharedmodels.SecretRuleGitHubToken, pattern: regexp.MustCompile(`\b(?:gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,})`)},
+		{ruleID: sharedmodels.SecretRuleAWSAccessKeyID, pattern: regexp.MustCompile(`\b(?:AKIA|ASIA|ABIA|ACCA)[A-Z2-7]{16}\b`)},
+		{ruleID: sharedmodels.SecretRuleSlackToken, pattern: regexp.MustCompile(`\bxox[abposr]-[A-Za-z0-9-]{10,}`)},
+		{ruleID: sharedmodels.SecretRuleGoogleAPIKey, pattern: regexp.MustCompile(`\bAIza[A-Za-z0-9_-]{35}`)},
+		{ruleID: sharedmodels.SecretRuleStripeSecretKey, pattern: regexp.MustCompile(`\b(?:sk|rk)_(?:test|live|prod)_[A-Za-z0-9]{10,}`)},
+		{ruleID: sharedmodels.SecretRulePrivateKeyBlock, pattern: regexp.MustCompile(`-----BEGIN[ A-Z0-9_-]{0,100}PRIVATE KEY(?: BLOCK)?-----(?s:.*?)(?:-----END[ A-Z0-9_-]{0,100}PRIVATE KEY(?: BLOCK)?-----|\z)`)},
+		{ruleID: sharedmodels.SecretRuleJSONWebToken, pattern: regexp.MustCompile(`\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}`)},
+		{ruleID: sharedmodels.SecretRuleBearerToken, pattern: regexp.MustCompile(`(?i)\bbearer\s+([A-Za-z0-9._~+/-]{16,}=*)`), valueGroup: 1, skipReferences: true},
+		{ruleID: sharedmodels.SecretRuleURLCredentials, pattern: regexp.MustCompile(`[A-Za-z][A-Za-z0-9+.-]*://[^\s:/@]+:([^\s/@]+)@`), valueGroup: 1, skipReferences: true},
+		{ruleID: sharedmodels.SecretRuleCredentialAssignment, pattern: credentialAssignmentPattern(), valueGroup: 1, skipReferences: true},
 	}
 }
 
@@ -98,8 +98,8 @@ func credentialKeySuffixAlternation() string {
 }
 
 // findPatternMatches applies one rule to the text and returns the value ranges it finds.
-func findPatternMatches(rule secretPatternRule, text string) []models.SecretMatch {
-	var matches []models.SecretMatch
+func findPatternMatches(rule secretPatternRule, text string) []sharedmodels.SecretMatch {
+	var matches []sharedmodels.SecretMatch
 	for _, location := range rule.pattern.FindAllStringSubmatchIndex(text, -1) {
 		start := location[rule.valueGroup*2]
 		end := location[rule.valueGroup*2+1]
@@ -109,7 +109,7 @@ func findPatternMatches(rule secretPatternRule, text string) []models.SecretMatc
 		if rule.skipReferences && isReferenceOrMarker(text[start:end]) {
 			continue
 		}
-		matches = append(matches, models.SecretMatch{Rule: rule.ruleID, Start: start, End: end})
+		matches = append(matches, sharedmodels.SecretMatch{Rule: rule.ruleID, Start: start, End: end})
 	}
 	return matches
 }
@@ -123,8 +123,8 @@ func isReferenceOrMarker(value string) bool {
 }
 
 // findHighEntropyTokens finds long, random-looking runs of letters, digits, "+" and "=".
-func findHighEntropyTokens(text string) []models.SecretMatch {
-	var matches []models.SecretMatch
+func findHighEntropyTokens(text string) []sharedmodels.SecretMatch {
+	var matches []sharedmodels.SecretMatch
 	runStart := -1
 	// index == len(text) closes the last run, so the bound is <=, not <.
 	for index := 0; index <= len(text); index++ {
@@ -144,18 +144,18 @@ func findHighEntropyTokens(text string) []models.SecretMatch {
 
 // findHighEntropyInRun checks a whole run, or else its pieces split at "=" and "+".
 // The split catches a random token joined to a plain word, so a second redaction pass finds nothing new.
-func findHighEntropyInRun(text string, runStart int, runEnd int) []models.SecretMatch {
+func findHighEntropyInRun(text string, runStart int, runEnd int) []sharedmodels.SecretMatch {
 	if isHighEntropyToken(text[runStart:runEnd]) {
-		return []models.SecretMatch{{Rule: models.SecretRuleHighEntropyString, Start: runStart, End: runEnd}}
+		return []sharedmodels.SecretMatch{{Rule: sharedmodels.SecretRuleHighEntropyString, Start: runStart, End: runEnd}}
 	}
-	var matches []models.SecretMatch
+	var matches []sharedmodels.SecretMatch
 	pieceStart := runStart
 	for index := runStart; index <= runEnd; index++ {
 		if index < runEnd && text[index] != '=' && text[index] != '+' {
 			continue
 		}
 		if isHighEntropyToken(text[pieceStart:index]) {
-			matches = append(matches, models.SecretMatch{Rule: models.SecretRuleHighEntropyString, Start: pieceStart, End: index})
+			matches = append(matches, sharedmodels.SecretMatch{Rule: sharedmodels.SecretRuleHighEntropyString, Start: pieceStart, End: index})
 		}
 		pieceStart = index + 1
 	}

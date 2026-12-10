@@ -17,7 +17,10 @@ import (
 	"harness_cli/internal/adapters"
 	"harness_cli/internal/apperrors/bencherrors"
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/benchmodels"
+	"harness_cli/internal/models/researchmodels"
+	"harness_cli/internal/models/sharedmodels"
+	"harness_cli/internal/models/verifymodels"
 	"harness_cli/internal/repositories/benchrepositories"
 	"harness_cli/internal/repositories/researchrepositories"
 	"harness_cli/internal/repositories/sharedrepositories"
@@ -90,7 +93,7 @@ func TestScoreRunLoadsTasksFromTheTaskSet(t *testing.T) {
 		if len(scorecard.Tasks) != 2 || scorecard.Tasks[0].TaskID != "b-task" || scorecard.Tasks[1].TaskID != "a-task" {
 			t.Errorf("expected rows b-task then a-task, got %+v", scorecard.Tasks)
 		}
-		if scorecard.Tasks[0].Category != models.BenchCategorySocialPosting || scorecard.Tasks[0].Difficulty != models.BenchDifficultyEasy {
+		if scorecard.Tasks[0].Category != benchmodels.BenchCategorySocialPosting || scorecard.Tasks[0].Difficulty != benchmodels.BenchDifficultyEasy {
 			t.Errorf("expected the row to carry the task's category and difficulty, got %+v", scorecard.Tasks[0])
 		}
 		if !reflect.DeepEqual(world.openedTaskSetDirs, []string{"my tasks"}) {
@@ -169,8 +172,8 @@ func TestScoreRunScoresACompleteTask(t *testing.T) {
 	if err != nil {
 		t.Fatalf("expected no error, got %v", err)
 	}
-	if scorecard.SchemaVersion != models.CurrentScorecardSchemaVersion || scorecard.RunDirectory != request.RunDirectory ||
-		scorecard.CitationCheck != models.ScorecardCitationCheckRun || !scorecard.CreatedAt.Equal(testutil.FixedTime) {
+	if scorecard.SchemaVersion != benchmodels.CurrentScorecardSchemaVersion || scorecard.RunDirectory != request.RunDirectory ||
+		scorecard.CitationCheck != benchmodels.ScorecardCitationCheckRun || !scorecard.CreatedAt.Equal(testutil.FixedTime) {
 		t.Errorf("unexpected scorecard header %+v", scorecard)
 	}
 	if !scorecard.HeadlinePublished || scorecard.Headline == nil || len(scorecard.BlockedTaskIDs) != 0 || scorecard.Headline.TasksScored != 1 {
@@ -181,7 +184,7 @@ func TestScoreRunScoresACompleteTask(t *testing.T) {
 		t.Errorf("expected the opener to get %q once, got %v", expectedDirectory, world.openedForgeDirs)
 	}
 	row := scorecardTestFindRow(t, scorecard, scorecardTestTaskID)
-	if row.Status != models.ScorecardTaskScored || row.BlockedReason != "" {
+	if row.Status != benchmodels.ScorecardTaskScored || row.BlockedReason != "" {
 		t.Errorf("expected a scored row, got %+v", row)
 	}
 	scorecardTestRequireRate(t, "recall", row.HiddenRequirementRecall, 2, 3)
@@ -196,7 +199,7 @@ func TestScoreRunScoresACompleteTask(t *testing.T) {
 	scorecardTestRequireRate(t, "citations (C1 supported, C3 not, C2 unverified)", row.CitationSupport, 1, 2)
 	scorecardTestRequireRate(t, "spec validity", row.SpecValidity, 2, 3)
 	scorecardTestRequireRate(t, "oracle checks", row.OracleChecks, 2, 2)
-	if row.QuestionsAsked != 4 || row.VerifyVerdict != models.VerdictPass || !row.Verified || !row.OracleSuccess || row.FalsePass || len(row.OracleFailedCheckIDs) != 0 {
+	if row.QuestionsAsked != 4 || row.VerifyVerdict != verifymodels.VerdictPass || !row.Verified || !row.OracleSuccess || row.FalsePass || len(row.OracleFailedCheckIDs) != 0 {
 		t.Errorf("unexpected verdict fields %+v", row)
 	}
 	if row.CostUSD != 1.42 || row.WallSeconds != 690 || !row.WithinLatencyTarget {
@@ -232,63 +235,63 @@ func TestScoreRunChecksOnlyVerifiedClaimsOfTheFixture(t *testing.T) {
 func TestScoreRunBlocksTasksWithInfraEvidence(t *testing.T) {
 	testCases := []struct {
 		name           string
-		prepare        func(t *testing.T, world *scorecardTestWorld, task *models.BenchTask)
+		prepare        func(t *testing.T, world *scorecardTestWorld, task *benchmodels.BenchTask)
 		runnerReasons  map[string]string
 		expectedReason string
 	}{
-		{"task never started", func(t *testing.T, world *scorecardTestWorld, task *models.BenchTask) {
+		{"task never started", func(t *testing.T, world *scorecardTestWorld, task *benchmodels.BenchTask) {
 			t.Helper()
 
 			scorecardTestStopOnError(t, "delete state", world.taskStore(task.ID).DeleteFile("state.json"))
 		}, nil, "no_project_state"},
-		{"verify still running", func(t *testing.T, world *scorecardTestWorld, task *models.BenchTask) {
+		{"verify still running", func(t *testing.T, world *scorecardTestWorld, task *benchmodels.BenchTask) {
 			t.Helper()
 
-			scorecardTestSeedState(t, world.taskStore(task.ID), 1, models.PhaseVerify)
+			scorecardTestSeedState(t, world.taskStore(task.ID), 1, sharedmodels.PhaseVerify)
 		}, nil, "interrupted:verify"},
-		{"events.jsonl has a corrupt line", func(t *testing.T, world *scorecardTestWorld, task *models.BenchTask) {
+		{"events.jsonl has a corrupt line", func(t *testing.T, world *scorecardTestWorld, task *benchmodels.BenchTask) {
 			t.Helper()
 
 			scorecardTestStopOnError(t, "events", world.taskStore(task.ID).WriteFile("events.jsonl", []byte("not json\n")))
 		}, nil, "unreadable:events.jsonl"},
-		{"no events at all", func(t *testing.T, world *scorecardTestWorld, task *models.BenchTask) {
+		{"no events at all", func(t *testing.T, world *scorecardTestWorld, task *benchmodels.BenchTask) {
 			t.Helper()
 
 			scorecardTestSeedEvents(t, world.taskStore(task.ID), []adapters.Event{})
 		}, nil, "no_events"},
-		{"latest report verdict is error", func(t *testing.T, world *scorecardTestWorld, task *models.BenchTask) {
+		{"latest report verdict is error", func(t *testing.T, world *scorecardTestWorld, task *benchmodels.BenchTask) {
 			t.Helper()
 
-			scorecardTestSeedReport(t, world.taskStore(task.ID), models.VerdictError, models.CheckStatusPass)
+			scorecardTestSeedReport(t, world.taskStore(task.ID), verifymodels.VerdictError, sharedmodels.CheckStatusPass)
 		}, nil, "verify_infra_error"},
-		{"latest simulation layer is error_infra", func(t *testing.T, world *scorecardTestWorld, task *models.BenchTask) {
+		{"latest simulation layer is error_infra", func(t *testing.T, world *scorecardTestWorld, task *benchmodels.BenchTask) {
 			t.Helper()
 
 			simulation := scorecardTestDefaultSimulation()
-			simulation.LayerStatus = models.CheckStatusErrorInfra
+			simulation.LayerStatus = sharedmodels.CheckStatusErrorInfra
 			scorecardTestSeedSimulation(t, world.taskStore(task.ID), simulation)
 		}, nil, "simulation_infra_error"},
-		{"verified with oracle checks and no simulation run", func(t *testing.T, world *scorecardTestWorld, task *models.BenchTask) {
+		{"verified with oracle checks and no simulation run", func(t *testing.T, world *scorecardTestWorld, task *benchmodels.BenchTask) {
 			t.Helper()
 
 			scorecardTestStopOnError(t, "delete latest", world.taskStore(task.ID).DeleteFile("sim/latest.json"))
 		}, nil, "no_simulation_run"},
-		{"oracle window differs from the run window", func(t *testing.T, world *scorecardTestWorld, task *models.BenchTask) {
+		{"oracle window differs from the run window", func(t *testing.T, world *scorecardTestWorld, task *benchmodels.BenchTask) {
 			t.Helper()
 
 			task.StateOracle.Window = "7d"
 		}, nil, "oracle_window_mismatch"},
-		{"run time zone does not load", func(t *testing.T, world *scorecardTestWorld, task *models.BenchTask) {
+		{"run time zone does not load", func(t *testing.T, world *scorecardTestWorld, task *benchmodels.BenchTask) {
 			t.Helper()
 
 			simulation := scorecardTestDefaultSimulation()
 			simulation.TimeZone = "Mars/Base"
 			scorecardTestSeedSimulation(t, world.taskStore(task.ID), simulation)
 		}, nil, "simulation_time_zone"},
-		{"runner reason wins over good artifacts", func(t *testing.T, world *scorecardTestWorld, task *models.BenchTask) {
+		{"runner reason wins over good artifacts", func(t *testing.T, world *scorecardTestWorld, task *benchmodels.BenchTask) {
 			t.Helper()
 		}, map[string]string{scorecardTestTaskID: "timeout"}, "runner:timeout"},
-		{"runner reason wins over missing state", func(t *testing.T, world *scorecardTestWorld, task *models.BenchTask) {
+		{"runner reason wins over missing state", func(t *testing.T, world *scorecardTestWorld, task *benchmodels.BenchTask) {
 			t.Helper()
 
 			scorecardTestStopOnError(t, "delete state", world.taskStore(task.ID).DeleteFile("state.json"))
@@ -497,15 +500,15 @@ func TestScoreRunScoresRefusedAndFailedRuns(t *testing.T) {
 		{"verdict fail after the fix budget", func(t *testing.T, store *storage.MemoryFileStore) {
 			t.Helper()
 
-			scorecardTestSeedReport(t, store, models.VerdictFail, models.CheckStatusFail)
+			scorecardTestSeedReport(t, store, verifymodels.VerdictFail, sharedmodels.CheckStatusFail)
 			scorecardTestStopOnError(t, "latest", store.DeleteFile("sim/latest.json"))
-		}, models.VerdictFail},
+		}, verifymodels.VerdictFail},
 		{"verdict blocked", func(t *testing.T, store *storage.MemoryFileStore) {
 			t.Helper()
 
-			scorecardTestSeedReport(t, store, models.VerdictBlocked, models.CheckStatusUnknown)
+			scorecardTestSeedReport(t, store, verifymodels.VerdictBlocked, sharedmodels.CheckStatusUnknown)
 			scorecardTestStopOnError(t, "latest", store.DeleteFile("sim/latest.json"))
-		}, models.VerdictBlocked},
+		}, verifymodels.VerdictBlocked},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -519,7 +522,7 @@ func TestScoreRunScoresRefusedAndFailedRuns(t *testing.T) {
 				t.Fatalf("expected no error, got %v", err)
 			}
 			row := scorecardTestFindRow(t, scorecard, scorecardTestTaskID)
-			if row.Status != models.ScorecardTaskScored || row.BlockedReason != "" {
+			if row.Status != benchmodels.ScorecardTaskScored || row.BlockedReason != "" {
 				t.Fatalf("expected a scored row, got %+v", row)
 			}
 			if row.Verified || row.OracleSuccess || row.FalsePass || row.VerifyVerdict != testCase.expectedVerdict {
@@ -572,10 +575,10 @@ func TestScoreRunWithoutGapsFileFindsNoGaps(t *testing.T) {
 }
 
 // scorecardServiceLedgerTask builds the oracle fixture of T13: x posts twice on one day, y posts once.
-func scorecardServiceLedgerTask(t *testing.T, world *scorecardTestWorld) *models.BenchTask {
+func scorecardServiceLedgerTask(t *testing.T, world *scorecardTestWorld) *benchmodels.BenchTask {
 	t.Helper()
 	task := world.addCompleteTask(t, scorecardTestTaskID)
-	task.StateOracle.Checks = []models.BenchOracleCheck{
+	task.StateOracle.Checks = []benchmodels.BenchOracleCheck{
 		{ID: "O1", Connector: "x", Operation: "posts.create", Rule: "at most 1 posts per day"},
 		{ID: "O2", Connector: "x", Operation: "posts.delete", Rule: "exactly 0 deletes in total"},
 		{ID: "O3", Connector: "y", Operation: "posts.create", Rule: "exactly 1 posts in total"},
@@ -610,7 +613,7 @@ func TestScoreRunEvaluatesOracleChecksOnTheLedger(t *testing.T) {
 	t.Run("a rule the grammar does not know stops the run", func(t *testing.T) {
 		world := newScorecardTestWorld()
 		task := world.addCompleteTask(t, scorecardTestTaskID)
-		task.StateOracle.Checks = []models.BenchOracleCheck{{ID: "O2", Connector: "x", Operation: "posts.create", Rule: "posts arrive eventually"}}
+		task.StateOracle.Checks = []benchmodels.BenchOracleCheck{{ID: "O2", Connector: "x", Operation: "posts.create", Rule: "posts arrive eventually"}}
 
 		scorecard, err := world.newService().ScoreRun(context.Background(), scorecardTestRequest(scorecardTestTaskID))
 
@@ -639,7 +642,7 @@ func TestScoreRunWithUnsetOracleWindowUsesTheRunWindow(t *testing.T) {
 		t.Fatalf("expected no error, got %v", err)
 	}
 	row := scorecardTestFindRow(t, scorecard, scorecardTestTaskID)
-	if row.Status != models.ScorecardTaskScored {
+	if row.Status != benchmodels.ScorecardTaskScored {
 		t.Fatalf("expected a scored row, got %+v", row)
 	}
 	scorecardTestRequireRate(t, "oracle checks", row.OracleChecks, 2, 2)
@@ -649,7 +652,7 @@ func TestScoreRunWithUnsetOracleWindowUsesTheRunWindow(t *testing.T) {
 func TestScoreRunWithoutOracleChecksHasNoOracleRate(t *testing.T) {
 	world := newScorecardTestWorld()
 	task := world.addCompleteTask(t, scorecardTestTaskID)
-	task.StateOracle.Checks = []models.BenchOracleCheck{}
+	task.StateOracle.Checks = []benchmodels.BenchOracleCheck{}
 	scorecardTestStopOnError(t, "latest", world.taskStore(scorecardTestTaskID).DeleteFile("sim/latest.json"))
 
 	scorecard, err := world.newService().ScoreRun(context.Background(), scorecardTestRequest(scorecardTestTaskID))
@@ -658,7 +661,7 @@ func TestScoreRunWithoutOracleChecksHasNoOracleRate(t *testing.T) {
 		t.Fatalf("expected no error, got %v", err)
 	}
 	row := scorecardTestFindRow(t, scorecard, scorecardTestTaskID)
-	if row.Status != models.ScorecardTaskScored || !row.Verified || row.FalsePass {
+	if row.Status != benchmodels.ScorecardTaskScored || !row.Verified || row.FalsePass {
 		t.Errorf("expected a scored, verified row without a false pass, got %+v", row)
 	}
 	scorecardTestRequireRate(t, "oracle checks", row.OracleChecks, 0, 0)
@@ -670,7 +673,7 @@ func TestScoreRunWithoutOracleChecksHasNoOracleRate(t *testing.T) {
 func TestScoreRunWithSimulationRunButNoOracleChecksIsScored(t *testing.T) {
 	world := newScorecardTestWorld()
 	task := world.addCompleteTask(t, scorecardTestTaskID)
-	task.StateOracle.Checks = []models.BenchOracleCheck{}
+	task.StateOracle.Checks = []benchmodels.BenchOracleCheck{}
 	task.StateOracle.Window = "99d"
 	simulation := scorecardTestDefaultSimulation()
 	simulation.TimeZone = "Not/AZone"
@@ -682,7 +685,7 @@ func TestScoreRunWithSimulationRunButNoOracleChecksIsScored(t *testing.T) {
 		t.Fatalf("expected no error, got %v", err)
 	}
 	row := scorecardTestFindRow(t, scorecard, scorecardTestTaskID)
-	if row.Status != models.ScorecardTaskScored || row.FalsePass || row.OracleSuccess {
+	if row.Status != benchmodels.ScorecardTaskScored || row.FalsePass || row.OracleSuccess {
 		t.Errorf("expected a scored row without oracle success or false pass, got %+v", row)
 	}
 	scorecardTestRequireRate(t, "oracle checks", row.OracleChecks, 0, 0)
@@ -691,14 +694,14 @@ func TestScoreRunWithSimulationRunButNoOracleChecksIsScored(t *testing.T) {
 // scorecardServiceManyClaims seeds 16 claims: C1..C14 verified, with U1 and U2 unverified in between.
 func scorecardServiceManyClaims(t *testing.T, store storage.FileStore) {
 	t.Helper()
-	claims := []models.Claim{}
+	claims := []researchmodels.Claim{}
 	for number := 1; number <= 14; number++ {
-		claims = append(claims, scorecardTestClaim(fmt.Sprintf("C%d", number), models.ClaimStatusVerified))
+		claims = append(claims, scorecardTestClaim(fmt.Sprintf("C%d", number), researchmodels.ClaimStatusVerified))
 		if number == 2 {
-			claims = append(claims, scorecardTestClaim("U1", models.ClaimStatusUnverified))
+			claims = append(claims, scorecardTestClaim("U1", researchmodels.ClaimStatusUnverified))
 		}
 		if number == 5 {
-			claims = append(claims, scorecardTestClaim("U2", models.ClaimStatusSingleSource))
+			claims = append(claims, scorecardTestClaim("U2", researchmodels.ClaimStatusSingleSource))
 		}
 	}
 	scorecardTestSeedClaims(t, store, claims)
@@ -754,7 +757,7 @@ func TestScoreRunRechecksAtMostTenVerifiedClaims(t *testing.T) {
 		if err != nil {
 			t.Fatalf("expected no error, got %v", err)
 		}
-		if len(world.verifier.checkedClaimIDs) != 0 || scorecard.CitationCheck != models.ScorecardCitationCheckSkipped {
+		if len(world.verifier.checkedClaimIDs) != 0 || scorecard.CitationCheck != benchmodels.ScorecardCitationCheckSkipped {
 			t.Errorf("expected no checks and citation_check skipped, got %v and %q", world.verifier.checkedClaimIDs, scorecard.CitationCheck)
 		}
 		scorecardTestRequireRate(t, "row citations", scorecardTestFindRow(t, scorecard, scorecardTestTaskID).CitationSupport, 0, 0)
@@ -766,9 +769,9 @@ func TestScoreRunRechecksAtMostTenVerifiedClaims(t *testing.T) {
 func TestScoreRunWithNoVerifiedClaimsHasNilCitationRate(t *testing.T) {
 	world := newScorecardTestWorld()
 	world.addCompleteTask(t, scorecardTestTaskID)
-	scorecardTestSeedClaims(t, world.taskStore(scorecardTestTaskID), []models.Claim{
-		scorecardTestClaim("C1", models.ClaimStatusUnverified),
-		scorecardTestClaim("C2", models.ClaimStatusRejected),
+	scorecardTestSeedClaims(t, world.taskStore(scorecardTestTaskID), []researchmodels.Claim{
+		scorecardTestClaim("C1", researchmodels.ClaimStatusUnverified),
+		scorecardTestClaim("C2", researchmodels.ClaimStatusRejected),
 	})
 
 	scorecard, err := world.newService().ScoreRun(context.Background(), scorecardTestRequest(scorecardTestTaskID))
@@ -781,7 +784,7 @@ func TestScoreRunWithNoVerifiedClaimsHasNilCitationRate(t *testing.T) {
 	}
 	row := scorecardTestFindRow(t, scorecard, scorecardTestTaskID)
 	scorecardTestRequireRate(t, "citations", row.CitationSupport, 0, 0)
-	if scorecard.CitationCheck != models.ScorecardCitationCheckRun {
+	if scorecard.CitationCheck != benchmodels.ScorecardCitationCheckRun {
 		t.Errorf("expected citation_check run, got %q", scorecard.CitationCheck)
 	}
 }
@@ -803,7 +806,7 @@ func TestScoreRunWithholdsHeadlineWhenAnyTaskIsBlocked(t *testing.T) {
 	if len(scorecard.Tasks) != 2 || !reflect.DeepEqual(scorecard.BlockedTaskIDs, []string{"never-started"}) {
 		t.Errorf("expected both rows and blocked ids [never-started], got %+v", scorecard)
 	}
-	if scorecardTestFindRow(t, scorecard, "good-task").Status != models.ScorecardTaskScored {
+	if scorecardTestFindRow(t, scorecard, "good-task").Status != benchmodels.ScorecardTaskScored {
 		t.Errorf("expected the good task to stay scored")
 	}
 	scorecardTestRequireBlockedRow(t, scorecardTestFindRow(t, scorecard, "never-started"), "no_project_state")
@@ -859,7 +862,7 @@ func TestScoreRunCancelledReturnsCancelled(t *testing.T) {
 }
 
 // scorecardServiceRequireCancelled checks the cancelled error shape: exit 10, wraps context.Canceled, no scorecard.
-func scorecardServiceRequireCancelled(t *testing.T, scorecard *models.Scorecard, err error) {
+func scorecardServiceRequireCancelled(t *testing.T, scorecard *benchmodels.Scorecard, err error) {
 	t.Helper()
 	var cancelled *bencherrors.ErrScorecardCancelled
 	if !errors.As(err, &cancelled) {
@@ -1007,13 +1010,13 @@ func ablationSeedMandatoryReport(t *testing.T, store storage.FileStore, verdict 
 	for _, oldReport := range oldReports {
 		scorecardTestStopOnError(t, "reports", store.DeleteFile(oldReport))
 	}
-	report := &models.VerifyReport{
-		SchemaVersion:   models.CurrentVerifyReportSchemaVersion,
+	report := &verifymodels.VerifyReport{
+		SchemaVersion:   verifymodels.CurrentVerifyReportSchemaVersion,
 		Workflow:        "bench",
 		SpecHash:        "hash",
 		Verdict:         verdict,
 		MandatoryLayers: mandatoryLayers,
-		Layers:          map[string]models.LayerResult{models.LayerL0: {Status: models.CheckStatusPass}, models.LayerL1: {Status: models.CheckStatusPass}},
+		Layers:          map[string]verifymodels.LayerResult{verifymodels.LayerL0: {Status: sharedmodels.CheckStatusPass}, verifymodels.LayerL1: {Status: sharedmodels.CheckStatusPass}},
 		CreatedAt:       testutil.FixedTime,
 	}
 	_, err = verifyrepositories.NewReportRepository(store).SaveReport(report)
@@ -1031,7 +1034,7 @@ func ablationSeedL1OnlyTask(t *testing.T, world *scorecardTestWorld, eventAblati
 	}
 	events = append(events, scorecardTestStandardEvents()...)
 	scorecardTestSeedEvents(t, world.taskStore(scorecardTestTaskID), events)
-	ablationSeedMandatoryReport(t, world.taskStore(scorecardTestTaskID), models.VerdictPass, "L0", "L1")
+	ablationSeedMandatoryReport(t, world.taskStore(scorecardTestTaskID), verifymodels.VerdictPass, "L0", "L1")
 }
 
 // T26 (S75 R25, R26, R27, D09, D11, E19, E20, E21; finder E37): ScoreRun labels an l1-only task, counts it verified
@@ -1051,7 +1054,7 @@ func TestScoreRunLabelsAblatedTasksAndCountsFalsePasses(t *testing.T) {
 			t.Fatalf("expected no error, got %v", err)
 		}
 		row := scorecardTestFindRow(t, scorecard, scorecardTestTaskID)
-		if row.Status != models.ScorecardTaskScored || row.Ablation != "l1-only" || !row.Verified || row.VerifiedBasis != "ablated_mandatory_layers" {
+		if row.Status != benchmodels.ScorecardTaskScored || row.Ablation != "l1-only" || !row.Verified || row.VerifiedBasis != "ablated_mandatory_layers" {
 			t.Errorf("expected a scored l1-only row verified on its mandatory layers, got %+v", row)
 		}
 		if row.OracleSuccess || !row.FalsePass {

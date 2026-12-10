@@ -12,7 +12,8 @@ import (
 	"unicode/utf8"
 
 	"harness_cli/internal/apperrors/builderrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/buildmodels"
+	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/storage"
 )
 
@@ -38,7 +39,7 @@ func NodeKindHasBody(kind string) bool {
 
 // NodeKindHasPrompt says whether the builder writes prompts/<id>.md for a node kind (llm only).
 func NodeKindHasPrompt(kind string) bool {
-	return kind == models.NodeKindLLM
+	return kind == designmodels.NodeKindLLM
 }
 
 // NodeKindHasL1Tests says whether S39 writes tests/nodes/<id>.test.ts for a node kind (S39 R02).
@@ -68,13 +69,13 @@ func BuilderMarkerLine(nodeID string, specHash string) string {
 }
 
 // ParseNodeBodyOutput decodes and checks a builder answer (R11). The error text is the rule that broke.
-func ParseNodeBodyOutput(raw json.RawMessage, node models.SpecNode) (models.NodeBodyOutput, error) {
+func ParseNodeBodyOutput(raw json.RawMessage, node designmodels.SpecNode) (buildmodels.NodeBodyOutput, error) {
 	output, err := decodeNodeBodyAnswer(raw)
 	if err != nil {
-		return models.NodeBodyOutput{}, errors.New(nodeBodyDecodeProblemPrefix + err.Error())
+		return buildmodels.NodeBodyOutput{}, errors.New(nodeBodyDecodeProblemPrefix + err.Error())
 	}
 	if problem := nodeBodyAnswerProblem(output, node); problem != "" {
-		return models.NodeBodyOutput{}, errors.New(problem)
+		return buildmodels.NodeBodyOutput{}, errors.New(problem)
 	}
 	return output, nil
 }
@@ -88,20 +89,20 @@ type nodeBodyAnswerFields struct {
 }
 
 // decodeNodeBodyAnswer reads exactly one JSON object with exactly the four string fields.
-func decodeNodeBodyAnswer(raw json.RawMessage) (models.NodeBodyOutput, error) {
+func decodeNodeBodyAnswer(raw json.RawMessage) (buildmodels.NodeBodyOutput, error) {
 	decoder := json.NewDecoder(bytes.NewReader(raw))
 	decoder.DisallowUnknownFields()
 	var fields nodeBodyAnswerFields
 	if err := decoder.Decode(&fields); err != nil {
-		return models.NodeBodyOutput{}, err
+		return buildmodels.NodeBodyOutput{}, err
 	}
 	if _, err := decoder.Token(); err != io.EOF {
-		return models.NodeBodyOutput{}, errors.New("there is more data after the object")
+		return buildmodels.NodeBodyOutput{}, errors.New("there is more data after the object")
 	}
 	if missingField := missingNodeBodyField(fields); missingField != "" {
-		return models.NodeBodyOutput{}, errors.New("missing field " + missingField)
+		return buildmodels.NodeBodyOutput{}, errors.New("missing field " + missingField)
 	}
-	return models.NodeBodyOutput{NodeID: *fields.NodeID, BodyTS: *fields.BodyTS, PromptMD: *fields.PromptMD, Notes: *fields.Notes}, nil
+	return buildmodels.NodeBodyOutput{NodeID: *fields.NodeID, BodyTS: *fields.BodyTS, PromptMD: *fields.PromptMD, Notes: *fields.Notes}, nil
 }
 
 // missingNodeBodyField returns the first field that is missing or null, or "".
@@ -122,7 +123,7 @@ func missingNodeBodyField(fields nodeBodyAnswerFields) string {
 }
 
 // nodeBodyAnswerProblem checks the §4.3 rules in table order and returns the first broken one, or "".
-func nodeBodyAnswerProblem(output models.NodeBodyOutput, node models.SpecNode) string {
+func nodeBodyAnswerProblem(output buildmodels.NodeBodyOutput, node designmodels.SpecNode) string {
 	if output.NodeID != node.ID {
 		return fmt.Sprintf("node_id must be %q, got %q", node.ID, output.NodeID)
 	}
@@ -139,7 +140,7 @@ func nodeBodyAnswerProblem(output models.NodeBodyOutput, node models.SpecNode) s
 }
 
 // firstNodeBodyFieldThatIsNotText returns the first field holding invalid UTF-8 or a NUL byte, or "".
-func firstNodeBodyFieldThatIsNotText(output models.NodeBodyOutput) string {
+func firstNodeBodyFieldThatIsNotText(output buildmodels.NodeBodyOutput) string {
 	fieldNames := []string{"body_ts", "prompt_md", "notes"}
 	fieldValues := []string{output.BodyTS, output.PromptMD, output.Notes}
 	for index, value := range fieldValues {
@@ -151,7 +152,7 @@ func firstNodeBodyFieldThatIsNotText(output models.NodeBodyOutput) string {
 }
 
 // nodePromptAndNotesProblem checks the prompt rules for the node kind and the notes limit.
-func nodePromptAndNotesProblem(output models.NodeBodyOutput, kind string) string {
+func nodePromptAndNotesProblem(output buildmodels.NodeBodyOutput, kind string) string {
 	needsPrompt := NodeKindHasPrompt(kind)
 	if needsPrompt && strings.TrimSpace(output.PromptMD) == "" {
 		return "prompt_md is empty; llm nodes need a prompt"
@@ -221,7 +222,7 @@ func NewNodeBodyWriter(projectFileStore storage.FileStore, writeAllowlist []stri
 }
 
 // PathsFor returns the paths the builder may write for a node (prompt first), checked against the allowlist.
-func (writer *NodeBodyWriter) PathsFor(node models.SpecNode) ([]string, error) {
+func (writer *NodeBodyWriter) PathsFor(node designmodels.SpecNode) ([]string, error) {
 	nodePaths := []string{}
 	if NodeKindHasPrompt(node.Kind) {
 		nodePaths = append(nodePaths, NodePromptPath(node.ID))
@@ -237,7 +238,7 @@ func (writer *NodeBodyWriter) PathsFor(node models.SpecNode) ([]string, error) {
 
 // WriteNodeBody writes the prompt (llm only) and then the marked body. Returns the paths written.
 // Every path is checked before the first write, so a refused node gets no file at all.
-func (writer *NodeBodyWriter) WriteNodeBody(node models.SpecNode, output models.NodeBodyOutput, specHash string) ([]string, error) {
+func (writer *NodeBodyWriter) WriteNodeBody(node designmodels.SpecNode, output buildmodels.NodeBodyOutput, specHash string) ([]string, error) {
 	if _, err := writer.PathsFor(node); err != nil {
 		return nil, err
 	}

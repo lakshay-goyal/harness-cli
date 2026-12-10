@@ -8,7 +8,7 @@ import (
 	"harness_cli/internal/apperrors/designerrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/apperrors/verifyerrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/verifymodels"
 	"harness_cli/internal/testutil"
 )
 
@@ -25,34 +25,34 @@ const evalLabelsCommandExpectedText = `eval labels: 7 labels read, 7 used · 2 a
 
 // evalLabelsCommandFakeService counts calls and returns a scripted result and error.
 type evalLabelsCommandFakeService struct {
-	result   models.LabelEvalCaseResult
+	result   verifymodels.LabelEvalCaseResult
 	err      error
 	calls    int
 	contexts []context.Context
 }
 
 // ExtendEvalSets records the call and returns the script.
-func (service *evalLabelsCommandFakeService) ExtendEvalSets(ctx context.Context) (models.LabelEvalCaseResult, error) {
+func (service *evalLabelsCommandFakeService) ExtendEvalSets(ctx context.Context) (verifymodels.LabelEvalCaseResult, error) {
 	service.calls++
 	service.contexts = append(service.contexts, ctx)
 	return service.result, service.err
 }
 
 // evalLabelsCommandExampleResult is the result behind the §4.7 example output.
-func evalLabelsCommandExampleResult() models.LabelEvalCaseResult {
-	return models.LabelEvalCaseResult{
+func evalLabelsCommandExampleResult() verifymodels.LabelEvalCaseResult {
+	return verifymodels.LabelEvalCaseResult{
 		LabelsRead:   7,
 		LabelsUsed:   7,
 		Added:        2,
 		AddedHeldOut: 1,
 		Updated:      1,
 		Unchanged:    1,
-		Skipped: []models.LabelEvalCaseSkip{
-			{SimulationRunID: evalLabelsCommandSimulationRunID, SampleID: "S06", Reason: models.LabelSkipNoOutput},
-			{SimulationRunID: evalLabelsCommandSimulationRunID, SampleID: "S07", Reason: models.LabelSkipDuplicateInput},
-			{SimulationRunID: evalLabelsCommandSimulationRunID, SampleID: "S02", Reason: models.LabelSkipSuperseded},
+		Skipped: []verifymodels.LabelEvalCaseSkip{
+			{SimulationRunID: evalLabelsCommandSimulationRunID, SampleID: "S06", Reason: verifymodels.LabelSkipNoOutput},
+			{SimulationRunID: evalLabelsCommandSimulationRunID, SampleID: "S07", Reason: verifymodels.LabelSkipDuplicateInput},
+			{SimulationRunID: evalLabelsCommandSimulationRunID, SampleID: "S02", Reason: verifymodels.LabelSkipSuperseded},
 		},
-		Nodes: []models.LabelEvalCaseNodeChange{
+		Nodes: []verifymodels.LabelEvalCaseNodeChange{
 			{NodeID: "draft", VisiblePath: "evals/draft/cases.jsonl", VisibleAdded: 1, VisibleUpdated: 0, HeldOutAdded: 1, HeldOutUpdated: 1},
 		},
 	}

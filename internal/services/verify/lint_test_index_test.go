@@ -9,7 +9,9 @@ import (
 
 	"harness_cli/internal/apperrors/designerrors"
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/models/sharedmodels"
+	"harness_cli/internal/models/verifymodels"
 	"harness_cli/internal/repositories/verifyrepositories"
 	"harness_cli/internal/services/build"
 	"harness_cli/internal/storage"
@@ -17,18 +19,18 @@ import (
 )
 
 // lintIndexNode builds one spec node with the given kind, covers and verify block.
-func lintIndexNode(nodeID string, kind string, covers []string, verify models.NodeVerify) models.SpecNode {
-	return models.SpecNode{ID: nodeID, Kind: kind, Covers: covers, Verify: verify}
+func lintIndexNode(nodeID string, kind string, covers []string, verify designmodels.NodeVerify) designmodels.SpecNode {
+	return designmodels.SpecNode{ID: nodeID, Kind: kind, Covers: covers, Verify: verify}
 }
 
 // lintIndexFixtureVerify is a small non-empty verify block.
-func lintIndexFixtureVerify() models.NodeVerify {
-	return models.NodeVerify{Fixtures: []string{"tests/fixtures/one.json"}}
+func lintIndexFixtureVerify() designmodels.NodeVerify {
+	return designmodels.NodeVerify{Fixtures: []string{"tests/fixtures/one.json"}}
 }
 
 // lintIndexSpec builds a spec from nodes and edges.
-func lintIndexSpec(nodes []models.SpecNode, edges [][2]string) *models.WorkflowSpec {
-	return &models.WorkflowSpec{ID: "lint-index-spec", Nodes: nodes, Edges: edges}
+func lintIndexSpec(nodes []designmodels.SpecNode, edges [][2]string) *designmodels.WorkflowSpec {
+	return &designmodels.WorkflowSpec{ID: "lint-index-spec", Nodes: nodes, Edges: edges}
 }
 
 // lintIndexPutFile writes one file into a project store or fails the test.
@@ -44,9 +46,9 @@ func lintIndexPutFile(t *testing.T, projectStore storage.FileStore, filePath str
 func lintIndexPutEvalCases(t *testing.T, projectStore storage.FileStore, filePath string, count int) {
 	t.Helper()
 
-	cases := []models.EvalCase{}
+	cases := []verifymodels.EvalCase{}
 	for caseNumber := 0; caseNumber < count; caseNumber++ {
-		cases = append(cases, models.EvalCase{SchemaVersion: 1, ID: "golden-01", NodeID: "draft", Input: []byte(`{}`)})
+		cases = append(cases, verifymodels.EvalCase{SchemaVersion: 1, ID: "golden-01", NodeID: "draft", Input: []byte(`{}`)})
 	}
 	repository := verifyrepositories.NewEvalRepository(projectStore, storage.NewMemoryFileStore())
 	if err := repository.SaveEvalCases(filePath, cases); err != nil {
@@ -83,20 +85,20 @@ func (store lintIndexPathFailingStore) FileExists(relativePath string) (bool, er
 }
 
 // lintIndexStateWith builds a state with the given build and verify statuses and gate records.
-func lintIndexStateWith(buildStatus models.PhaseStatus, verifyStatus models.PhaseStatus, gates []models.GateRecord) *models.ProjectState {
-	phases := map[models.ProjectPhase]models.PhaseRecord{}
+func lintIndexStateWith(buildStatus sharedmodels.PhaseStatus, verifyStatus sharedmodels.PhaseStatus, gates []sharedmodels.GateRecord) *sharedmodels.ProjectState {
+	phases := map[sharedmodels.ProjectPhase]sharedmodels.PhaseRecord{}
 	if buildStatus != "" {
-		phases[models.PhaseBuild] = models.PhaseRecord{Status: buildStatus}
+		phases[sharedmodels.PhaseBuild] = sharedmodels.PhaseRecord{Status: buildStatus}
 	}
 	if verifyStatus != "" {
-		phases[models.PhaseVerify] = models.PhaseRecord{Status: verifyStatus}
+		phases[sharedmodels.PhaseVerify] = sharedmodels.PhaseRecord{Status: verifyStatus}
 	}
-	return &models.ProjectState{Phases: phases, Gates: gates}
+	return &sharedmodels.ProjectState{Phases: phases, Gates: gates}
 }
 
 // lintIndexBuildGate returns one build_compiled gate record with the decision.
-func lintIndexBuildGate(decision string) models.GateRecord {
-	return models.GateRecord{Gate: models.GateBuildCompiled, Decision: decision, DecidedBy: models.GateDeciderVerifier}
+func lintIndexBuildGate(decision string) sharedmodels.GateRecord {
+	return sharedmodels.GateRecord{Gate: sharedmodels.GateBuildCompiled, Decision: decision, DecidedBy: sharedmodels.GateDeciderVerifier}
 }
 
 // lintIndexAssertExitCode checks the error's exit code.
@@ -111,25 +113,25 @@ func lintIndexAssertExitCode(t *testing.T, err error, expectedExitCode int) {
 
 // T01 (R05, E05): the build is done only for a passed build phase and an approved newest build_compiled gate.
 func TestIsBuildDoneNeedsAPassedBuildPhaseAndAnApprovedNewestGate(t *testing.T) {
-	approved := lintIndexBuildGate(models.GateDecisionApproved)
-	rejected := lintIndexBuildGate(models.GateDecisionRejected)
-	otherGate := models.GateRecord{Gate: models.GateVariantPicked, Decision: models.GateDecisionApproved}
+	approved := lintIndexBuildGate(sharedmodels.GateDecisionApproved)
+	rejected := lintIndexBuildGate(sharedmodels.GateDecisionRejected)
+	otherGate := sharedmodels.GateRecord{Gate: sharedmodels.GateVariantPicked, Decision: sharedmodels.GateDecisionApproved}
 	testCases := []struct {
 		name     string
-		state    *models.ProjectState
+		state    *sharedmodels.ProjectState
 		expected bool
 	}{
-		{name: "passed and approved", state: lintIndexStateWith(models.PhaseStatusPassed, "", []models.GateRecord{approved}), expected: true},
-		{name: "approved after an older rejection", state: lintIndexStateWith(models.PhaseStatusPassed, "", []models.GateRecord{rejected, approved}), expected: true},
-		{name: "pending", state: lintIndexStateWith(models.PhaseStatusPending, "", []models.GateRecord{approved})},
-		{name: "running", state: lintIndexStateWith(models.PhaseStatusRunning, "", []models.GateRecord{approved})},
-		{name: "blocked", state: lintIndexStateWith(models.PhaseStatusBlocked, "", []models.GateRecord{approved})},
-		{name: "stale", state: lintIndexStateWith(models.PhaseStatusStale, "", []models.GateRecord{approved})},
-		{name: "no gate", state: lintIndexStateWith(models.PhaseStatusPassed, "", nil)},
-		{name: "only gates of other names", state: lintIndexStateWith(models.PhaseStatusPassed, "", []models.GateRecord{otherGate})},
-		{name: "newest gate rejected after an older approval", state: lintIndexStateWith(models.PhaseStatusPassed, "", []models.GateRecord{approved, rejected})},
-		{name: "nil phases", state: &models.ProjectState{Gates: []models.GateRecord{approved}}},
-		{name: "no build entry", state: lintIndexStateWith("", models.PhaseStatusPassed, []models.GateRecord{approved})},
+		{name: "passed and approved", state: lintIndexStateWith(sharedmodels.PhaseStatusPassed, "", []sharedmodels.GateRecord{approved}), expected: true},
+		{name: "approved after an older rejection", state: lintIndexStateWith(sharedmodels.PhaseStatusPassed, "", []sharedmodels.GateRecord{rejected, approved}), expected: true},
+		{name: "pending", state: lintIndexStateWith(sharedmodels.PhaseStatusPending, "", []sharedmodels.GateRecord{approved})},
+		{name: "running", state: lintIndexStateWith(sharedmodels.PhaseStatusRunning, "", []sharedmodels.GateRecord{approved})},
+		{name: "blocked", state: lintIndexStateWith(sharedmodels.PhaseStatusBlocked, "", []sharedmodels.GateRecord{approved})},
+		{name: "stale", state: lintIndexStateWith(sharedmodels.PhaseStatusStale, "", []sharedmodels.GateRecord{approved})},
+		{name: "no gate", state: lintIndexStateWith(sharedmodels.PhaseStatusPassed, "", nil)},
+		{name: "only gates of other names", state: lintIndexStateWith(sharedmodels.PhaseStatusPassed, "", []sharedmodels.GateRecord{otherGate})},
+		{name: "newest gate rejected after an older approval", state: lintIndexStateWith(sharedmodels.PhaseStatusPassed, "", []sharedmodels.GateRecord{approved, rejected})},
+		{name: "nil phases", state: &sharedmodels.ProjectState{Gates: []sharedmodels.GateRecord{approved}}},
+		{name: "no build entry", state: lintIndexStateWith("", sharedmodels.PhaseStatusPassed, []sharedmodels.GateRecord{approved})},
 	}
 
 	for _, testCase := range testCases {
@@ -145,7 +147,7 @@ func TestIsBuildDoneNeedsAPassedBuildPhaseAndAnApprovedNewestGate(t *testing.T) 
 func TestIsBuildDoneFailsClosedOnUnknownGateDecisions(t *testing.T) {
 	for _, decision := range []string{"Approved", "APPROVED", "ok", ""} {
 		t.Run("decision "+decision, func(t *testing.T) {
-			state := lintIndexStateWith(models.PhaseStatusPassed, "", []models.GateRecord{lintIndexBuildGate(decision)})
+			state := lintIndexStateWith(sharedmodels.PhaseStatusPassed, "", []sharedmodels.GateRecord{lintIndexBuildGate(decision)})
 
 			if isBuildDone(state) {
 				t.Errorf("expected decision %q not to count as approved", decision)
@@ -156,15 +158,15 @@ func TestIsBuildDoneFailsClosedOnUnknownGateDecisions(t *testing.T) {
 
 // T20 (R07e): verify counts as passed only with the passed status.
 func TestIsVerifyPassedNeedsThePassedStatus(t *testing.T) {
-	if !isVerifyPassed(lintIndexStateWith("", models.PhaseStatusPassed, nil)) {
+	if !isVerifyPassed(lintIndexStateWith("", sharedmodels.PhaseStatusPassed, nil)) {
 		t.Errorf("expected a passed verify phase to count")
 	}
-	for _, status := range []models.PhaseStatus{models.PhaseStatusPending, models.PhaseStatusRunning, models.PhaseStatusBlocked, models.PhaseStatusStale} {
+	for _, status := range []sharedmodels.PhaseStatus{sharedmodels.PhaseStatusPending, sharedmodels.PhaseStatusRunning, sharedmodels.PhaseStatusBlocked, sharedmodels.PhaseStatusStale} {
 		if isVerifyPassed(lintIndexStateWith("", status, nil)) {
 			t.Errorf("expected verify status %q not to count", status)
 		}
 	}
-	if isVerifyPassed(&models.ProjectState{}) {
+	if isVerifyPassed(&sharedmodels.ProjectState{}) {
 		t.Errorf("expected a state without phases not to count")
 	}
 }
@@ -175,12 +177,12 @@ func TestBuildLintTestIndexListsRealTestFilesPerCriterion(t *testing.T) {
 	for _, nodeID := range []string{"guard", "alpha", "trig"} {
 		lintIndexPutFile(t, projectStore, lintNodeTestFilePath(nodeID))
 	}
-	spec := lintIndexSpec([]models.SpecNode{
-		lintIndexNode("guard", models.NodeKindCheck, []string{"SC1", "SC1"}, lintIndexFixtureVerify()),
-		lintIndexNode("publish", models.NodeKindAction, []string{"SC1", "SC3"}, lintIndexFixtureVerify()), // file missing
-		lintIndexNode("alpha", models.NodeKindTransform, []string{"SC1"}, lintIndexFixtureVerify()),
-		lintIndexNode("alpha", models.NodeKindTransform, []string{"SC1"}, lintIndexFixtureVerify()), // same id twice
-		lintIndexNode("trig", models.NodeKindTrigger, []string{"SC2"}, lintIndexFixtureVerify()),
+	spec := lintIndexSpec([]designmodels.SpecNode{
+		lintIndexNode("guard", designmodels.NodeKindCheck, []string{"SC1", "SC1"}, lintIndexFixtureVerify()),
+		lintIndexNode("publish", designmodels.NodeKindAction, []string{"SC1", "SC3"}, lintIndexFixtureVerify()), // file missing
+		lintIndexNode("alpha", designmodels.NodeKindTransform, []string{"SC1"}, lintIndexFixtureVerify()),
+		lintIndexNode("alpha", designmodels.NodeKindTransform, []string{"SC1"}, lintIndexFixtureVerify()), // same id twice
+		lintIndexNode("trig", designmodels.NodeKindTrigger, []string{"SC2"}, lintIndexFixtureVerify()),
 	}, nil)
 
 	index, pendingCount, err := buildLintTestIndex(spec, lintIndexEvidence(projectStore, NewNoTrajectorySource()), true)
@@ -196,7 +198,7 @@ func TestBuildLintTestIndexListsRealTestFilesPerCriterion(t *testing.T) {
 
 // T02 (R08): a criterion without a test id marshals as [] and never as null.
 func TestBuildLintTestIndexKeepsAnEmptyListForACriterionWithoutATest(t *testing.T) {
-	spec := lintIndexSpec([]models.SpecNode{lintIndexNode("publish", models.NodeKindAction, []string{"SC1"}, lintIndexFixtureVerify())}, nil)
+	spec := lintIndexSpec([]designmodels.SpecNode{lintIndexNode("publish", designmodels.NodeKindAction, []string{"SC1"}, lintIndexFixtureVerify())}, nil)
 
 	index, _, err := buildLintTestIndex(spec, lintIndexEvidence(storage.NewMemoryFileStore(), NewNoTrajectorySource()), true)
 
@@ -212,10 +214,10 @@ func TestBuildLintTestIndexIgnoresNodesWithoutAVerifyBlockAndUnknownKinds(t *tes
 		lintIndexPutFile(t, projectStore, lintNodeTestFilePath(nodeID))
 	}
 	lintIndexPutEvalCases(t, projectStore, "evals/ghost/cases.jsonl", 1)
-	spec := lintIndexSpec([]models.SpecNode{
-		lintIndexNode("bare", models.NodeKindAction, []string{"SC1"}, models.NodeVerify{}),
+	spec := lintIndexSpec([]designmodels.SpecNode{
+		lintIndexNode("bare", designmodels.NodeKindAction, []string{"SC1"}, designmodels.NodeVerify{}),
 		lintIndexNode("odd", "mystery", []string{"SC2"}, lintIndexFixtureVerify()),
-		lintIndexNode("ghost", models.NodeKindLLM, []string{"SC3"}, models.NodeVerify{}),
+		lintIndexNode("ghost", designmodels.NodeKindLLM, []string{"SC3"}, designmodels.NodeVerify{}),
 	}, nil)
 
 	index, _, err := buildLintTestIndex(spec, lintIndexEvidence(projectStore, NewNoTrajectorySource()), true)
@@ -230,7 +232,7 @@ func TestBuildLintTestIndexIgnoresNodesWithoutAVerifyBlockAndUnknownKinds(t *tes
 func TestBuildLintTestIndexCountsAnLLMNodeWithEvalCases(t *testing.T) {
 	testCases := []struct {
 		name     string
-		verify   models.NodeVerify
+		verify   designmodels.NodeVerify
 		prepare  func(t *testing.T, projectStore storage.FileStore)
 		expected []string
 	}{
@@ -240,13 +242,13 @@ func TestBuildLintTestIndexCountsAnLLMNodeWithEvalCases(t *testing.T) {
 
 				lintIndexPutEvalCases(t, projectStore, "evals/draft/cases.jsonl", 2)
 			}},
-		{name: "custom path with cases", verify: models.NodeVerify{Evals: "tests/evals/draft.jsonl"}, expected: []string{"L1:draft"},
+		{name: "custom path with cases", verify: designmodels.NodeVerify{Evals: "tests/evals/draft.jsonl"}, expected: []string{"L1:draft"},
 			prepare: func(t *testing.T, projectStore storage.FileStore) {
 				t.Helper()
 
 				lintIndexPutEvalCases(t, projectStore, "tests/evals/draft.jsonl", 1)
 			}},
-		{name: "custom path set but only the default file exists", verify: models.NodeVerify{Evals: "tests/evals/draft.jsonl"}, expected: []string{},
+		{name: "custom path set but only the default file exists", verify: designmodels.NodeVerify{Evals: "tests/evals/draft.jsonl"}, expected: []string{},
 			prepare: func(t *testing.T, projectStore storage.FileStore) {
 				t.Helper()
 
@@ -270,7 +272,7 @@ func TestBuildLintTestIndexCountsAnLLMNodeWithEvalCases(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			projectStore := storage.NewMemoryFileStore()
 			testCase.prepare(t, projectStore)
-			spec := lintIndexSpec([]models.SpecNode{lintIndexNode("draft", models.NodeKindLLM, []string{"SC2"}, testCase.verify)}, nil)
+			spec := lintIndexSpec([]designmodels.SpecNode{lintIndexNode("draft", designmodels.NodeKindLLM, []string{"SC2"}, testCase.verify)}, nil)
 
 			index, _, err := buildLintTestIndex(spec, lintIndexEvidence(projectStore, NewNoTrajectorySource()), true)
 
@@ -285,7 +287,7 @@ func TestBuildLintTestIndexCountsAnLLMNodeWithEvalCases(t *testing.T) {
 func TestBuildLintTestIndexRejectsABadEvalSetPathAndACorruptEvalSet(t *testing.T) {
 	for _, badPath := range []string{"../x.jsonl", "/etc/x.jsonl", "evals/draft/cases.json"} {
 		t.Run("path "+badPath, func(t *testing.T) {
-			spec := lintIndexSpec([]models.SpecNode{lintIndexNode("draft", models.NodeKindLLM, []string{"SC2"}, models.NodeVerify{Evals: badPath})}, nil)
+			spec := lintIndexSpec([]designmodels.SpecNode{lintIndexNode("draft", designmodels.NodeKindLLM, []string{"SC2"}, designmodels.NodeVerify{Evals: badPath})}, nil)
 
 			index, _, err := buildLintTestIndex(spec, lintIndexEvidence(storage.NewMemoryFileStore(), NewNoTrajectorySource()), true)
 
@@ -303,7 +305,7 @@ func TestBuildLintTestIndexRejectsABadEvalSetPathAndACorruptEvalSet(t *testing.T
 	t.Run("corrupt eval set", func(t *testing.T) {
 		projectStore := storage.NewMemoryFileStore()
 		lintIndexPutFile(t, projectStore, "evals/draft/cases.jsonl") // "// generated" is not a JSON object
-		spec := lintIndexSpec([]models.SpecNode{lintIndexNode("draft", models.NodeKindLLM, []string{"SC2"}, lintIndexFixtureVerify())}, nil)
+		spec := lintIndexSpec([]designmodels.SpecNode{lintIndexNode("draft", designmodels.NodeKindLLM, []string{"SC2"}, lintIndexFixtureVerify())}, nil)
 
 		_, _, err := buildLintTestIndex(spec, lintIndexEvidence(projectStore, NewNoTrajectorySource()), true)
 
@@ -318,17 +320,17 @@ func TestBuildLintTestIndexRejectsABadEvalSetPathAndACorruptEvalSet(t *testing.T
 
 // T24 (R07b; E31): lintEvalSetPath keeps the default, and rejects absolute, parent and non-jsonl paths.
 func TestLintEvalSetPathUsesTheDefaultAndRejectsBadPaths(t *testing.T) {
-	defaultPath, defaultErr := lintEvalSetPath(models.SpecNode{ID: "draft"})
-	customPath, customErr := lintEvalSetPath(models.SpecNode{ID: "draft", Verify: models.NodeVerify{Evals: "tests/evals/draft.jsonl"}})
+	defaultPath, defaultErr := lintEvalSetPath(designmodels.SpecNode{ID: "draft"})
+	customPath, customErr := lintEvalSetPath(designmodels.SpecNode{ID: "draft", Verify: designmodels.NodeVerify{Evals: "tests/evals/draft.jsonl"}})
 
-	if defaultErr != nil || defaultPath != "evals/draft/cases.jsonl" || defaultPath != EvalSetPath(models.SpecNode{ID: "draft"}) {
+	if defaultErr != nil || defaultPath != "evals/draft/cases.jsonl" || defaultPath != EvalSetPath(designmodels.SpecNode{ID: "draft"}) {
 		t.Errorf("expected the S40 default path, got %q, %v", defaultPath, defaultErr)
 	}
 	if customErr != nil || customPath != "tests/evals/draft.jsonl" {
 		t.Errorf("expected the custom path, got %q, %v", customPath, customErr)
 	}
 	for _, badPath := range []string{"/abs/x.jsonl", "a/../x.jsonl", `..\\x.jsonl`, `\\x.jsonl`, "evals/x.txt", "evals/x"} {
-		_, err := lintEvalSetPath(models.SpecNode{ID: "draft", Verify: models.NodeVerify{Evals: badPath}})
+		_, err := lintEvalSetPath(designmodels.SpecNode{ID: "draft", Verify: designmodels.NodeVerify{Evals: badPath}})
 		var invalidInput *sharederrors.ErrInvalidInput
 		if !errors.As(err, &invalidInput) || invalidInput.Field != "nodes.draft.verify.eval_set" {
 			t.Errorf("expected ErrInvalidInput for %q, got %v", badPath, err)
@@ -353,7 +355,7 @@ func TestBuildLintTestIndexCountsAnAgentNodeWithATrajectory(t *testing.T) {
 
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
-			spec := lintIndexSpec([]models.SpecNode{lintIndexNode("triage", models.NodeKindAgent, []string{"SC4"}, lintIndexFixtureVerify())}, nil)
+			spec := lintIndexSpec([]designmodels.SpecNode{lintIndexNode("triage", designmodels.NodeKindAgent, []string{"SC4"}, lintIndexFixtureVerify())}, nil)
 
 			index, _, err := buildLintTestIndex(spec, lintIndexEvidence(storage.NewMemoryFileStore(), testCase.source), true)
 
@@ -393,7 +395,7 @@ func TestBuildLintTestIndexCountsABranchNodeOnlyWhenEveryEdgeHasATestFile(t *tes
 			for _, edge := range testCase.files {
 				lintIndexPutFile(t, projectStore, build.EdgeTestFilePath(edge[0], edge[1]))
 			}
-			spec := lintIndexSpec([]models.SpecNode{lintIndexNode("route", models.NodeKindBranch, []string{"SC5"}, lintIndexFixtureVerify())}, testCase.edges)
+			spec := lintIndexSpec([]designmodels.SpecNode{lintIndexNode("route", designmodels.NodeKindBranch, []string{"SC5"}, lintIndexFixtureVerify())}, testCase.edges)
 
 			index, _, err := buildLintTestIndex(spec, lintIndexEvidence(projectStore, NewNoTrajectorySource()), true)
 
@@ -411,23 +413,23 @@ type lintIndexCountingEvalRepository struct {
 }
 
 // FindEvalCases records the path and asks the repository inside.
-func (repository *lintIndexCountingEvalRepository) FindEvalCases(projectRelativePath string) ([]models.EvalCase, error) {
+func (repository *lintIndexCountingEvalRepository) FindEvalCases(projectRelativePath string) ([]verifymodels.EvalCase, error) {
 	repository.readPaths = append(repository.readPaths, projectRelativePath)
 	return repository.EvalRepository.FindEvalCases(projectRelativePath)
 }
 
 // T03e (R07e; E34, E35, E36): layer-two artifacts are read only once verify has passed.
 func TestBuildLintTestIndexChecksLayerTwoArtifactsOnlyAfterVerifyPassed(t *testing.T) {
-	buildSpec := func() *models.WorkflowSpec {
-		return lintIndexSpec([]models.SpecNode{
-			lintIndexNode("draft", models.NodeKindLLM, []string{"SC2"}, lintIndexFixtureVerify()),
-			lintIndexNode("triage", models.NodeKindAgent, []string{"SC4"}, lintIndexFixtureVerify()),
-			lintIndexNode("route", models.NodeKindBranch, []string{"SC5"}, lintIndexFixtureVerify()),
-			lintIndexNode("guard", models.NodeKindCheck, []string{"SC1"}, lintIndexFixtureVerify()),
+	buildSpec := func() *designmodels.WorkflowSpec {
+		return lintIndexSpec([]designmodels.SpecNode{
+			lintIndexNode("draft", designmodels.NodeKindLLM, []string{"SC2"}, lintIndexFixtureVerify()),
+			lintIndexNode("triage", designmodels.NodeKindAgent, []string{"SC4"}, lintIndexFixtureVerify()),
+			lintIndexNode("route", designmodels.NodeKindBranch, []string{"SC5"}, lintIndexFixtureVerify()),
+			lintIndexNode("guard", designmodels.NodeKindCheck, []string{"SC1"}, lintIndexFixtureVerify()),
 		}, [][2]string{{"route", "guard"}})
 	}
 
-	for _, verifyStatus := range []models.PhaseStatus{models.PhaseStatusPending, models.PhaseStatusRunning, models.PhaseStatusStale, models.PhaseStatusBlocked} {
+	for _, verifyStatus := range []sharedmodels.PhaseStatus{sharedmodels.PhaseStatusPending, sharedmodels.PhaseStatusRunning, sharedmodels.PhaseStatusStale, sharedmodels.PhaseStatusBlocked} {
 		t.Run("verify "+string(verifyStatus), func(t *testing.T) {
 			countingStore := &lintCountingFileStore{FileStore: storage.NewMemoryFileStore()}
 			lintIndexPutFile(t, countingStore, lintNodeTestFilePath("guard"))
@@ -436,7 +438,7 @@ func TestBuildLintTestIndexChecksLayerTwoArtifactsOnlyAfterVerifyPassed(t *testi
 			evidence := lintTestEvidence{projectFileStore: countingStore, evalRepository: evalRepository, trajectorySource: source}
 			countingStore.touchedPaths = nil
 
-			index, pendingCount, err := buildLintTestIndex(buildSpec(), evidence, isVerifyPassed(lintIndexStateWith(models.PhaseStatusPassed, verifyStatus, nil)))
+			index, pendingCount, err := buildLintTestIndex(buildSpec(), evidence, isVerifyPassed(lintIndexStateWith(sharedmodels.PhaseStatusPassed, verifyStatus, nil)))
 
 			expected := map[string][]string{"SC1": {"L1:guard"}, "SC2": {"L1:draft"}, "SC4": {"L1:triage"}, "SC5": {"L1:route"}}
 			if err != nil || pendingCount != 3 || !reflect.DeepEqual(index, expected) {
@@ -478,7 +480,7 @@ func TestBuildLintTestIndexChecksLayerTwoArtifactsOnlyAfterVerifyPassed(t *testi
 
 // T23 (R07e vs R07b; E32 of the edge list): while verify is not passed, a bad eval_set path is not checked.
 func TestBuildLintTestIndexDoesNotCheckTheEvalSetPathBeforeVerifyPassed(t *testing.T) {
-	spec := lintIndexSpec([]models.SpecNode{lintIndexNode("draft", models.NodeKindLLM, []string{"SC2"}, models.NodeVerify{Evals: "../x.jsonl"})}, nil)
+	spec := lintIndexSpec([]designmodels.SpecNode{lintIndexNode("draft", designmodels.NodeKindLLM, []string{"SC2"}, designmodels.NodeVerify{Evals: "../x.jsonl"})}, nil)
 
 	index, pendingCount, err := buildLintTestIndex(spec, lintIndexEvidence(storage.NewMemoryFileStore(), NewNoTrajectorySource()), false)
 
@@ -490,7 +492,7 @@ func TestBuildLintTestIndexDoesNotCheckTheEvalSetPathBeforeVerifyPassed(t *testi
 // T04 (R09; E08): a failing file check is exit 1 with the path and the cause kept, and no index.
 func TestBuildLintTestIndexReturnsLoadingErrorWhenAFileCheckFails(t *testing.T) {
 	failingStore := lintIndexPathFailingStore{FileStore: storage.NewMemoryFileStore(), failingPath: "tests/nodes/publish.test.ts"}
-	spec := lintIndexSpec([]models.SpecNode{lintIndexNode("publish", models.NodeKindAction, []string{"SC1"}, lintIndexFixtureVerify())}, nil)
+	spec := lintIndexSpec([]designmodels.SpecNode{lintIndexNode("publish", designmodels.NodeKindAction, []string{"SC1"}, lintIndexFixtureVerify())}, nil)
 
 	index, _, err := buildLintTestIndex(spec, lintIndexEvidence(failingStore, NewNoTrajectorySource()), true)
 
@@ -512,9 +514,9 @@ func TestBuildLintTestIndexReturnsNoPartialIndexWhenALaterNodeFails(t *testing.T
 	memoryStore := storage.NewMemoryFileStore()
 	lintIndexPutFile(t, memoryStore, lintNodeTestFilePath("first"))
 	failingStore := lintIndexPathFailingStore{FileStore: memoryStore, failingPath: lintNodeTestFilePath("second")}
-	spec := lintIndexSpec([]models.SpecNode{
-		lintIndexNode("first", models.NodeKindAction, []string{"SC1"}, lintIndexFixtureVerify()),
-		lintIndexNode("second", models.NodeKindAction, []string{"SC2"}, lintIndexFixtureVerify()),
+	spec := lintIndexSpec([]designmodels.SpecNode{
+		lintIndexNode("first", designmodels.NodeKindAction, []string{"SC1"}, lintIndexFixtureVerify()),
+		lintIndexNode("second", designmodels.NodeKindAction, []string{"SC2"}, lintIndexFixtureVerify()),
 	}, nil)
 
 	index, pendingCount, err := buildLintTestIndex(spec, lintIndexEvidence(failingStore, NewNoTrajectorySource()), true)
@@ -552,7 +554,7 @@ func TestLintNodeTestFilePathMatchesTheFilesTheTestGeneratorWrites(t *testing.T)
 
 // T05 (R07b; Q05): the verify block check lists the six fields of S84 section 4.
 func TestLintNodeHasVerifyBlockSeesEverySupportedField(t *testing.T) {
-	blocks := []models.NodeVerify{
+	blocks := []designmodels.NodeVerify{
 		{Fixtures: []string{"a"}}, {Assert: []string{"a"}}, {Evals: "a.jsonl"}, {Rubric: "r.md"}, {ContractTests: []string{"a"}}, {Mutants: []string{"a"}},
 	}
 	for _, block := range blocks {
@@ -560,7 +562,7 @@ func TestLintNodeHasVerifyBlockSeesEverySupportedField(t *testing.T) {
 			t.Errorf("expected %+v to count as a verify block", block)
 		}
 	}
-	if lintNodeHasVerifyBlock(models.NodeVerify{}) {
+	if lintNodeHasVerifyBlock(designmodels.NodeVerify{}) {
 		t.Errorf("expected an empty block not to count")
 	}
 }

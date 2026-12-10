@@ -10,7 +10,9 @@ import (
 
 	"harness_cli/internal/apperrors/monitorerrors"
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/deploymodels"
+	"harness_cli/internal/models/intakemodels"
+	"harness_cli/internal/models/monitormodels"
 	"harness_cli/internal/repositories/deployrepositories"
 	"harness_cli/internal/repositories/intakerepositories"
 	"harness_cli/internal/repositories/monitorrepositories"
@@ -19,7 +21,7 @@ import (
 )
 
 // postRunNotify calls NotifyAfterRun with a request.
-func postRunNotify(harness *postRunHarness, outcome models.RunOutcome, report *models.MonitorReport) (FailureNotificationResult, error) {
+func postRunNotify(harness *postRunHarness, outcome deploymodels.RunOutcome, report *monitormodels.MonitorReport) (FailureNotificationResult, error) {
 	return harness.service.NotifyAfterRun(context.Background(), FailureNotificationRequest{Outcome: outcome, Report: report})
 }
 
@@ -154,7 +156,7 @@ func TestNotifyAfterRunHandlesMissingAndBrokenIntent(t *testing.T) {
 			t.Errorf("expected ErrLoadingFailureNotificationInput, got %v", err)
 		}
 		var versionError *monitorerrors.ErrUnsupportedIntentVersion
-		if !errors.As(err, &versionError) || versionError.Found != 99 || versionError.Supported != models.CurrentIntentSchemaVersion {
+		if !errors.As(err, &versionError) || versionError.Found != 99 || versionError.Supported != intakemodels.CurrentIntentSchemaVersion {
 			t.Errorf("expected ErrUnsupportedIntentVersion for version 99 as the cause, got %v", err)
 		}
 	})
@@ -198,9 +200,9 @@ func TestNotifyAfterRunIgnoresUnsupportedAndDuplicateEvents(t *testing.T) {
 	t.Run("a generalised event is unsupported", func(t *testing.T) {
 		harness := postRunNewHarness(t, nil, postRunPolicy("5_consecutive_failures"))
 		postRunAppendIndex(t, harness,
-			postRunIndexEntry("run-a-01", models.RunStatusFailed, postRunStart(1), "x"),
-			postRunIndexEntry("run-b-02", models.RunStatusFailed, postRunStart(2), "x"),
-			postRunIndexEntry("run-c-03", models.RunStatusFailed, postRunStart(3), "x"),
+			postRunIndexEntry("run-a-01", deploymodels.RunStatusFailed, postRunStart(1), "x"),
+			postRunIndexEntry("run-b-02", deploymodels.RunStatusFailed, postRunStart(2), "x"),
+			postRunIndexEntry("run-c-03", deploymodels.RunStatusFailed, postRunStart(3), "x"),
 		)
 
 		result, err := postRunNotify(harness, failedOutcome, nil)
@@ -228,20 +230,20 @@ func TestNotifyAfterRunIgnoresUnsupportedAndDuplicateEvents(t *testing.T) {
 func TestNotifyAfterRunRecordsAuthErrorForAuthFailureRun(t *testing.T) {
 	for _, errorCode := range []string{"unauthorized", "secret_missing"} {
 		t.Run(errorCode, func(t *testing.T) {
-			harness := postRunNewHarness(t, nil, postRunPolicy(models.NotificationEventAuthError, models.NotificationEventConsecutiveFailures))
-			postRunAppendIndex(t, harness, postRunIndexEntry("run-a-01", models.RunStatusFailed, postRunStart(1), errorCode))
+			harness := postRunNewHarness(t, nil, postRunPolicy(monitormodels.NotificationEventAuthError, monitormodels.NotificationEventConsecutiveFailures))
+			postRunAppendIndex(t, harness, postRunIndexEntry("run-a-01", deploymodels.RunStatusFailed, postRunStart(1), errorCode))
 
 			result, err := postRunNotify(harness, postRunFailedOutcome("run-a-01", errorCode), nil)
 
 			if err != nil || len(result.Recorded) != 1 {
 				t.Fatalf("expected exactly one notification (no streak line), got %+v and %v", result, err)
 			}
-			expected := models.Notification{
-				SchemaVersion: models.CurrentNotificationSchemaVersion,
+			expected := monitormodels.Notification{
+				SchemaVersion: monitormodels.CurrentNotificationSchemaVersion,
 				Key:           "auth_error:run-a-01",
-				Event:         models.NotificationEventAuthError,
+				Event:         monitormodels.NotificationEventAuthError,
 				Channel:       "email",
-				Delivery:      models.NotificationDeliveryLocalFile,
+				Delivery:      monitormodels.NotificationDeliveryLocalFile,
 				RunID:         "run-a-01",
 				At:            testutil.FixedTime,
 				Message:       "credentials stopped working in run-a-01 (" + errorCode + "); re-authenticate the connector",
@@ -249,14 +251,14 @@ func TestNotifyAfterRunRecordsAuthErrorForAuthFailureRun(t *testing.T) {
 			if !reflect.DeepEqual(result.Recorded[0], expected) {
 				t.Errorf("expected %+v, got %+v", expected, result.Recorded[0])
 			}
-			if !reflect.DeepEqual(postRunListNotifications(t, harness), []models.Notification{expected}) {
+			if !reflect.DeepEqual(postRunListNotifications(t, harness), []monitormodels.Notification{expected}) {
 				t.Errorf("expected the same line in the file")
 			}
 		})
 	}
 
 	t.Run("runtime_exit_1 gives none", func(t *testing.T) {
-		harness := postRunNewHarness(t, nil, postRunPolicy(models.NotificationEventAuthError))
+		harness := postRunNewHarness(t, nil, postRunPolicy(monitormodels.NotificationEventAuthError))
 
 		result, err := postRunNotify(harness, postRunFailedOutcome("run-a-01", "runtime_exit_1"), nil)
 
@@ -270,15 +272,15 @@ func TestNotifyAfterRunRecordsAuthErrorForAuthFailureRun(t *testing.T) {
 // only the run-keyed line; a non-tripped check or no report gives none.
 func TestNotifyAfterRunRecordsAuthErrorFromTrippedAuthCheck(t *testing.T) {
 	t.Run("date-keyed line", func(t *testing.T) {
-		harness := postRunNewHarness(t, nil, postRunPolicy(models.NotificationEventAuthError))
+		harness := postRunNewHarness(t, nil, postRunPolicy(monitormodels.NotificationEventAuthError))
 
-		result, err := postRunNotify(harness, postRunFailedOutcome("run-a-01", "runtime_exit_1"), postRunReport(models.MonitorStatusTripped))
+		result, err := postRunNotify(harness, postRunFailedOutcome("run-a-01", "runtime_exit_1"), postRunReport(monitormodels.MonitorStatusTripped))
 
 		if err != nil || len(result.Recorded) != 1 {
 			t.Fatalf("expected one notification, got %+v and %v", result, err)
 		}
 		notification := result.Recorded[0]
-		if notification.Key != "auth_error:2026-11-28" || notification.SpecHash != postRunTestSpecHash || notification.Event != models.NotificationEventAuthError {
+		if notification.Key != "auth_error:2026-11-28" || notification.SpecHash != postRunTestSpecHash || notification.Event != monitormodels.NotificationEventAuthError {
 			t.Errorf("unexpected notification %+v", notification)
 		}
 		if notification.Message != "the auth monitor tripped on 2026-11-28; re-authenticate the connector" {
@@ -287,9 +289,9 @@ func TestNotifyAfterRunRecordsAuthErrorFromTrippedAuthCheck(t *testing.T) {
 	})
 
 	t.Run("run-keyed line wins and is the only one", func(t *testing.T) {
-		harness := postRunNewHarness(t, nil, postRunPolicy(models.NotificationEventAuthError))
+		harness := postRunNewHarness(t, nil, postRunPolicy(monitormodels.NotificationEventAuthError))
 
-		result, err := postRunNotify(harness, postRunFailedOutcome("run-a-01", "unauthorized"), postRunReport(models.MonitorStatusTripped))
+		result, err := postRunNotify(harness, postRunFailedOutcome("run-a-01", "unauthorized"), postRunReport(monitormodels.MonitorStatusTripped))
 
 		if err != nil || len(result.Recorded) != 1 || result.Recorded[0].Key != "auth_error:run-a-01" {
 			t.Errorf("expected only the run-keyed line, got %+v and %v", result, err)
@@ -297,8 +299,8 @@ func TestNotifyAfterRunRecordsAuthErrorFromTrippedAuthCheck(t *testing.T) {
 	})
 
 	t.Run("no line when the auth check is not tripped or there is no report", func(t *testing.T) {
-		for _, report := range []*models.MonitorReport{postRunReport(models.MonitorStatusOK), postRunReport(models.MonitorStatusWarn), postRunReport(models.MonitorStatusUnknown), nil} {
-			harness := postRunNewHarness(t, nil, postRunPolicy(models.NotificationEventAuthError))
+		for _, report := range []*monitormodels.MonitorReport{postRunReport(monitormodels.MonitorStatusOK), postRunReport(monitormodels.MonitorStatusWarn), postRunReport(monitormodels.MonitorStatusUnknown), nil} {
+			harness := postRunNewHarness(t, nil, postRunPolicy(monitormodels.NotificationEventAuthError))
 
 			result, err := postRunNotify(harness, postRunFailedOutcome("run-a-01", "runtime_exit_1"), report)
 
@@ -311,49 +313,49 @@ func TestNotifyAfterRunRecordsAuthErrorFromTrippedAuthCheck(t *testing.T) {
 
 // T15 (R10, E13-E17; finder E-A30..E-A35): one line per failure streak, from the run index only.
 func TestNotifyAfterRunRecordsOneLinePerFailureStreak(t *testing.T) {
-	failed := func(index int) models.RunIndexEntry {
-		return postRunIndexEntry(postRunRunID(index), models.RunStatusFailed, postRunStart(index), "runtime_exit_1")
+	failed := func(index int) deploymodels.RunIndexEntry {
+		return postRunIndexEntry(postRunRunID(index), deploymodels.RunStatusFailed, postRunStart(index), "runtime_exit_1")
 	}
-	succeeded := func(index int) models.RunIndexEntry {
-		return postRunIndexEntry(postRunRunID(index), models.RunStatusSucceeded, postRunStart(index), "")
+	succeeded := func(index int) deploymodels.RunIndexEntry {
+		return postRunIndexEntry(postRunRunID(index), deploymodels.RunStatusSucceeded, postRunStart(index), "")
 	}
-	skipped := func(index int) models.RunIndexEntry {
-		return postRunIndexEntry(postRunRunID(index), models.RunStatusSkipped, postRunStart(index), "")
+	skipped := func(index int) deploymodels.RunIndexEntry {
+		return postRunIndexEntry(postRunRunID(index), deploymodels.RunStatusSkipped, postRunStart(index), "")
 	}
-	refused := func(index int) models.RunIndexEntry {
-		return postRunIndexEntry(postRunRunID(index), models.RunStatusRefused, postRunStart(index), "")
+	refused := func(index int) deploymodels.RunIndexEntry {
+		return postRunIndexEntry(postRunRunID(index), deploymodels.RunStatusRefused, postRunStart(index), "")
 	}
-	running := func(index int) models.RunIndexEntry {
-		return postRunIndexEntry(postRunRunID(index), models.RunStatusRunning, postRunStart(index), "")
+	running := func(index int) deploymodels.RunIndexEntry {
+		return postRunIndexEntry(postRunRunID(index), deploymodels.RunStatusRunning, postRunStart(index), "")
 	}
 	tiedStart := postRunStart(5)
-	tied := func(index int) models.RunIndexEntry {
-		return postRunIndexEntry(postRunRunID(index), models.RunStatusFailed, tiedStart, "runtime_exit_1")
+	tied := func(index int) deploymodels.RunIndexEntry {
+		return postRunIndexEntry(postRunRunID(index), deploymodels.RunStatusFailed, tiedStart, "runtime_exit_1")
 	}
 
 	testCases := []struct {
 		name        string
-		entries     []models.RunIndexEntry
+		entries     []deploymodels.RunIndexEntry
 		latestRun   int
 		expectedKey string // "" means no notification
 	}{
-		{"E16 two failures", []models.RunIndexEntry{failed(1), failed(2)}, 2, ""},
-		{"three failures", []models.RunIndexEntry{failed(1), failed(2), failed(3)}, 3, postRunRunID(1)},
-		{"E14 success in the middle restarts the streak", []models.RunIndexEntry{failed(1), failed(2), succeeded(3), failed(4), failed(5), failed(6)}, 6, postRunRunID(4)},
-		{"E14 streak not complete after the success", []models.RunIndexEntry{failed(1), failed(2), succeeded(3), failed(4), failed(5)}, 5, ""},
-		{"newest succeeded", []models.RunIndexEntry{failed(1), failed(2), failed(3), succeeded(4)}, 4, ""},
-		{"E15 skipped and refused are ignored", []models.RunIndexEntry{failed(1), skipped(2), failed(3), refused(4), failed(5)}, 5, postRunRunID(1)},
-		{"E17 two lines of one run count once", []models.RunIndexEntry{failed(1), running(2), failed(2), failed(3)}, 3, postRunRunID(1)},
-		{"E17 the last line of a run decides", []models.RunIndexEntry{failed(1), failed(2), failed(3), running(3)}, 3, ""},
-		{"a longer streak keys on its first run", []models.RunIndexEntry{succeeded(1), failed(2), failed(3), failed(4), failed(5)}, 5, postRunRunID(2)},
-		{"index lines out of start order", []models.RunIndexEntry{failed(3), failed(1), failed(2)}, 3, postRunRunID(1)},
-		{"equal start times keep file order", []models.RunIndexEntry{tied(1), tied(2), tied(3)}, 3, postRunRunID(1)},
-		{"empty index", []models.RunIndexEntry{}, 1, ""},
+		{"E16 two failures", []deploymodels.RunIndexEntry{failed(1), failed(2)}, 2, ""},
+		{"three failures", []deploymodels.RunIndexEntry{failed(1), failed(2), failed(3)}, 3, postRunRunID(1)},
+		{"E14 success in the middle restarts the streak", []deploymodels.RunIndexEntry{failed(1), failed(2), succeeded(3), failed(4), failed(5), failed(6)}, 6, postRunRunID(4)},
+		{"E14 streak not complete after the success", []deploymodels.RunIndexEntry{failed(1), failed(2), succeeded(3), failed(4), failed(5)}, 5, ""},
+		{"newest succeeded", []deploymodels.RunIndexEntry{failed(1), failed(2), failed(3), succeeded(4)}, 4, ""},
+		{"E15 skipped and refused are ignored", []deploymodels.RunIndexEntry{failed(1), skipped(2), failed(3), refused(4), failed(5)}, 5, postRunRunID(1)},
+		{"E17 two lines of one run count once", []deploymodels.RunIndexEntry{failed(1), running(2), failed(2), failed(3)}, 3, postRunRunID(1)},
+		{"E17 the last line of a run decides", []deploymodels.RunIndexEntry{failed(1), failed(2), failed(3), running(3)}, 3, ""},
+		{"a longer streak keys on its first run", []deploymodels.RunIndexEntry{succeeded(1), failed(2), failed(3), failed(4), failed(5)}, 5, postRunRunID(2)},
+		{"index lines out of start order", []deploymodels.RunIndexEntry{failed(3), failed(1), failed(2)}, 3, postRunRunID(1)},
+		{"equal start times keep file order", []deploymodels.RunIndexEntry{tied(1), tied(2), tied(3)}, 3, postRunRunID(1)},
+		{"empty index", []deploymodels.RunIndexEntry{}, 1, ""},
 	}
 
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
-			harness := postRunNewHarness(t, nil, postRunPolicy(models.NotificationEventConsecutiveFailures))
+			harness := postRunNewHarness(t, nil, postRunPolicy(monitormodels.NotificationEventConsecutiveFailures))
 			postRunAppendIndex(t, harness, testCase.entries...)
 
 			result, err := postRunNotify(harness, postRunFailedOutcome(postRunRunID(testCase.latestRun), "runtime_exit_1"), nil)
@@ -370,14 +372,14 @@ func TestNotifyAfterRunRecordsOneLinePerFailureStreak(t *testing.T) {
 			if len(result.Recorded) != 1 || result.Recorded[0].Key != "3_consecutive_failures:"+testCase.expectedKey {
 				t.Fatalf("expected one line keyed by %s, got %+v", testCase.expectedKey, result.Recorded)
 			}
-			if result.Recorded[0].Event != models.NotificationEventConsecutiveFailures || result.Recorded[0].Delivery != models.NotificationDeliveryLocalFile {
+			if result.Recorded[0].Event != monitormodels.NotificationEventConsecutiveFailures || result.Recorded[0].Delivery != monitormodels.NotificationDeliveryLocalFile {
 				t.Errorf("unexpected notification %+v", result.Recorded[0])
 			}
 		})
 	}
 
 	t.Run("the notification names the newest failed run, not the outcome's run", func(t *testing.T) {
-		harness := postRunNewHarness(t, nil, postRunPolicy(models.NotificationEventConsecutiveFailures))
+		harness := postRunNewHarness(t, nil, postRunPolicy(monitormodels.NotificationEventConsecutiveFailures))
 		postRunAppendIndex(t, harness, succeeded(1), failed(2), failed(3), failed(4))
 
 		result, err := postRunNotify(harness, postRunFailedOutcome(postRunRunID(1), "runtime_exit_1"), nil)
@@ -391,7 +393,7 @@ func TestNotifyAfterRunRecordsOneLinePerFailureStreak(t *testing.T) {
 	})
 
 	t.Run("a missing index is no notification and no error", func(t *testing.T) {
-		harness := postRunNewHarness(t, nil, postRunPolicy(models.NotificationEventConsecutiveFailures))
+		harness := postRunNewHarness(t, nil, postRunPolicy(monitormodels.NotificationEventConsecutiveFailures))
 
 		result, err := postRunNotify(harness, postRunFailedOutcome("run-a-01", "runtime_exit_1"), nil)
 
@@ -401,7 +403,7 @@ func TestNotifyAfterRunRecordsOneLinePerFailureStreak(t *testing.T) {
 	})
 
 	t.Run("E13 a fourth failure adds no line", func(t *testing.T) {
-		harness := postRunNewHarness(t, nil, postRunPolicy(models.NotificationEventConsecutiveFailures))
+		harness := postRunNewHarness(t, nil, postRunPolicy(monitormodels.NotificationEventConsecutiveFailures))
 		postRunAppendIndex(t, harness, failed(1), failed(2), failed(3))
 		_, _ = postRunNotify(harness, postRunFailedOutcome(postRunRunID(3), "runtime_exit_1"), nil)
 		postRunAppendIndex(t, harness, failed(4))
@@ -415,7 +417,7 @@ func TestNotifyAfterRunRecordsOneLinePerFailureStreak(t *testing.T) {
 	})
 
 	t.Run("message fills streak length, first and latest run", func(t *testing.T) {
-		harness := postRunNewHarness(t, nil, postRunPolicy(models.NotificationEventConsecutiveFailures))
+		harness := postRunNewHarness(t, nil, postRunPolicy(monitormodels.NotificationEventConsecutiveFailures))
 		postRunAppendIndex(t, harness, failed(1), failed(2), failed(3))
 
 		result, _ := postRunNotify(harness, postRunFailedOutcome(postRunRunID(3), "runtime_exit_1"), nil)
@@ -427,10 +429,10 @@ func TestNotifyAfterRunRecordsOneLinePerFailureStreak(t *testing.T) {
 	})
 
 	t.Run("R11 the streak line carries the report's spec hash", func(t *testing.T) {
-		harness := postRunNewHarness(t, nil, postRunPolicy(models.NotificationEventConsecutiveFailures))
+		harness := postRunNewHarness(t, nil, postRunPolicy(monitormodels.NotificationEventConsecutiveFailures))
 		postRunAppendIndex(t, harness, failed(1), failed(2), failed(3))
 
-		result, err := postRunNotify(harness, postRunFailedOutcome(postRunRunID(3), "runtime_exit_1"), postRunReport(models.MonitorStatusOK))
+		result, err := postRunNotify(harness, postRunFailedOutcome(postRunRunID(3), "runtime_exit_1"), postRunReport(monitormodels.MonitorStatusOK))
 
 		if err != nil || len(result.Recorded) != 1 {
 			t.Fatalf("expected one line, got %+v and %v", result, err)
@@ -441,7 +443,7 @@ func TestNotifyAfterRunRecordsOneLinePerFailureStreak(t *testing.T) {
 	})
 
 	t.Run("R11 the streak line has no spec hash without a report", func(t *testing.T) {
-		harness := postRunNewHarness(t, nil, postRunPolicy(models.NotificationEventConsecutiveFailures))
+		harness := postRunNewHarness(t, nil, postRunPolicy(monitormodels.NotificationEventConsecutiveFailures))
 		postRunAppendIndex(t, harness, failed(1), failed(2), failed(3))
 
 		result, err := postRunNotify(harness, postRunFailedOutcome(postRunRunID(3), "runtime_exit_1"), nil)
@@ -461,7 +463,7 @@ func TestNotifyAfterRunKeepsUnsafeTextOutOfMessages(t *testing.T) {
 	longRunID := "run-" + strings.Repeat("x", 86)
 
 	t.Run("unsafe run id in an auth message", func(t *testing.T) {
-		harness := postRunNewHarness(t, nil, postRunPolicy(models.NotificationEventAuthError))
+		harness := postRunNewHarness(t, nil, postRunPolicy(monitormodels.NotificationEventAuthError))
 
 		result, err := postRunNotify(harness, postRunFailedOutcome(longRunID, "unauthorized"), nil)
 
@@ -477,12 +479,12 @@ func TestNotifyAfterRunKeepsUnsafeTextOutOfMessages(t *testing.T) {
 	})
 
 	t.Run("unsafe run ids in a streak message", func(t *testing.T) {
-		harness := postRunNewHarness(t, nil, postRunPolicy(models.NotificationEventConsecutiveFailures))
+		harness := postRunNewHarness(t, nil, postRunPolicy(monitormodels.NotificationEventConsecutiveFailures))
 		firstRunID := "bad run id!"
 		postRunAppendIndex(t, harness,
-			postRunIndexEntry(firstRunID, models.RunStatusFailed, postRunStart(1), "x"),
-			postRunIndexEntry("run-b-02", models.RunStatusFailed, postRunStart(2), "x"),
-			postRunIndexEntry(longRunID, models.RunStatusFailed, postRunStart(3), "x"),
+			postRunIndexEntry(firstRunID, deploymodels.RunStatusFailed, postRunStart(1), "x"),
+			postRunIndexEntry("run-b-02", deploymodels.RunStatusFailed, postRunStart(2), "x"),
+			postRunIndexEntry(longRunID, deploymodels.RunStatusFailed, postRunStart(3), "x"),
 		)
 
 		result, _ := postRunNotify(harness, postRunFailedOutcome(longRunID, "x"), nil)
@@ -496,7 +498,7 @@ func TestNotifyAfterRunKeepsUnsafeTextOutOfMessages(t *testing.T) {
 	})
 
 	t.Run("a secret in the reason reaches neither the file nor the logs", func(t *testing.T) {
-		harness := postRunNewHarness(t, nil, postRunPolicy(models.NotificationEventAuthError))
+		harness := postRunNewHarness(t, nil, postRunPolicy(monitormodels.NotificationEventAuthError))
 		outcome := postRunFailedOutcome("run-a-01", "unauthorized")
 		outcome.Reason = "the key " + postRunTestSecretValue + " was refused"
 
@@ -514,7 +516,7 @@ func TestNotifyAfterRunKeepsUnsafeTextOutOfMessages(t *testing.T) {
 
 // T17 (R12, E12): handling the same outcome twice appends nothing the second time; one Info line per new notice.
 func TestNotifyAfterRunWritesEachKeyOnce(t *testing.T) {
-	harness := postRunNewHarness(t, nil, postRunPolicy(models.NotificationEventAuthError))
+	harness := postRunNewHarness(t, nil, postRunPolicy(monitormodels.NotificationEventAuthError))
 	outcome := postRunFailedOutcome("run-a-01", "unauthorized")
 
 	firstResult, firstError := postRunNotify(harness, outcome, nil)
@@ -543,7 +545,7 @@ func TestNotifyAfterRunWritesEachKeyOnce(t *testing.T) {
 // T18 (R13, E21, E22): a corrupt or unreadable log writes nothing; a failing second append keeps the first line and
 // is ErrSavingNotification; a run index read failure is ErrLoadingFailureNotificationInput.
 func TestNotifyAfterRunReturnsStorageErrors(t *testing.T) {
-	bothEvents := postRunPolicy(models.NotificationEventAuthError, models.NotificationEventConsecutiveFailures)
+	bothEvents := postRunPolicy(monitormodels.NotificationEventAuthError, monitormodels.NotificationEventConsecutiveFailures)
 
 	t.Run("corrupt log, nothing appended", func(t *testing.T) {
 		harness := postRunNewHarness(t, nil, bothEvents)
@@ -580,7 +582,7 @@ func TestNotifyAfterRunReturnsStorageErrors(t *testing.T) {
 	t.Run("run index read fails", func(t *testing.T) {
 		harness := postRunNewHarness(t, postRunFailingStore(func(store *postRunPathFailingFileStore) {
 			store.failReadPath = postRunRunIndexFile
-		}), postRunPolicy(models.NotificationEventConsecutiveFailures))
+		}), postRunPolicy(monitormodels.NotificationEventConsecutiveFailures))
 
 		_, err := postRunNotify(harness, postRunFailedOutcome("run-a-01", "runtime_exit_1"), nil)
 
@@ -596,9 +598,9 @@ func TestNotifyAfterRunReturnsStorageErrors(t *testing.T) {
 			store.failAppendFromCall = 2
 		}), bothEvents)
 		postRunAppendIndex(t, harness,
-			postRunIndexEntry("run-a-01", models.RunStatusFailed, postRunStart(1), "x"),
-			postRunIndexEntry("run-b-02", models.RunStatusFailed, postRunStart(2), "x"),
-			postRunIndexEntry("run-c-03", models.RunStatusFailed, postRunStart(3), "unauthorized"),
+			postRunIndexEntry("run-a-01", deploymodels.RunStatusFailed, postRunStart(1), "x"),
+			postRunIndexEntry("run-b-02", deploymodels.RunStatusFailed, postRunStart(2), "x"),
+			postRunIndexEntry("run-c-03", deploymodels.RunStatusFailed, postRunStart(3), "unauthorized"),
 		)
 
 		_, err := postRunNotify(harness, postRunFailedOutcome("run-c-03", "unauthorized"), nil)
@@ -611,7 +613,7 @@ func TestNotifyAfterRunReturnsStorageErrors(t *testing.T) {
 			t.Errorf("expected exit 1 and its code, got %d and %q", sharederrors.ExitCodeFor(err), savingError.ErrorCode())
 		}
 		notifications := postRunListNotifications(t, harness)
-		if len(notifications) != 1 || notifications[0].Event != models.NotificationEventAuthError {
+		if len(notifications) != 1 || notifications[0].Event != monitormodels.NotificationEventAuthError {
 			t.Errorf("expected the first (auth_error) line to stay, got %+v", notifications)
 		}
 	})
@@ -620,8 +622,8 @@ func TestNotifyAfterRunReturnsStorageErrors(t *testing.T) {
 // T19 (R15, R16): only notifications.jsonl is added; the dependencies hold repositories, a clock and a logger and
 // nothing that reaches outside the process.
 func TestFailureNotificationServiceWritesOnlyTheNotificationsFile(t *testing.T) {
-	harness := postRunNewHarness(t, nil, postRunPolicy(models.NotificationEventAuthError, models.NotificationEventConsecutiveFailures))
-	postRunAppendIndex(t, harness, postRunIndexEntry("run-a-01", models.RunStatusFailed, postRunStart(1), "unauthorized"))
+	harness := postRunNewHarness(t, nil, postRunPolicy(monitormodels.NotificationEventAuthError, monitormodels.NotificationEventConsecutiveFailures))
+	postRunAppendIndex(t, harness, postRunIndexEntry("run-a-01", deploymodels.RunStatusFailed, postRunStart(1), "unauthorized"))
 	filesBefore, _ := harness.memoryStore.ListFiles("")
 
 	_, err := postRunNotify(harness, postRunFailedOutcome("run-a-01", "unauthorized"), nil)
@@ -672,7 +674,7 @@ func TestNotifyAfterRunHandlesOddPolicyShapes(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			harness := postRunNewHarness(t, nil, postRunPolicy(events...))
 
-			result, err := postRunNotify(harness, authOutcome, postRunReport(models.MonitorStatusTripped))
+			result, err := postRunNotify(harness, authOutcome, postRunReport(monitormodels.MonitorStatusTripped))
 
 			if err != nil || len(result.Recorded) != 0 {
 				t.Errorf("expected nothing recorded, got %+v and %v", result, err)
@@ -699,7 +701,7 @@ func TestNotifyAfterRunHandlesOddPolicyShapes(t *testing.T) {
 	}
 
 	t.Run("an unsupported name first does not stop the loop", func(t *testing.T) {
-		harness := postRunNewHarness(t, nil, postRunPolicy("slack_ping", models.NotificationEventAuthError))
+		harness := postRunNewHarness(t, nil, postRunPolicy("slack_ping", monitormodels.NotificationEventAuthError))
 
 		result, err := postRunNotify(harness, authOutcome, nil)
 
@@ -712,7 +714,7 @@ func TestNotifyAfterRunHandlesOddPolicyShapes(t *testing.T) {
 	})
 
 	t.Run("a blank channel is stored as it is", func(t *testing.T) {
-		harness := postRunNewHarness(t, nil, &models.FailurePolicy{Notify: "", On: []string{models.NotificationEventAuthError}})
+		harness := postRunNewHarness(t, nil, &intakemodels.FailurePolicy{Notify: "", On: []string{monitormodels.NotificationEventAuthError}})
 
 		result, err := postRunNotify(harness, authOutcome, nil)
 
@@ -739,7 +741,7 @@ func TestNotifyAfterRunUsesUTCForDateKeyAndTime(t *testing.T) {
 
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
-			harness := postRunNewHarness(t, nil, postRunPolicy(models.NotificationEventAuthError))
+			harness := postRunNewHarness(t, nil, postRunPolicy(monitormodels.NotificationEventAuthError))
 			logger, _ := postRunLogger()
 			service, err := NewFailureNotificationService(FailureNotificationDependencies{
 				IntentRepository:       harness.intentRepository,
@@ -754,7 +756,7 @@ func TestNotifyAfterRunUsesUTCForDateKeyAndTime(t *testing.T) {
 
 			result, notifyError := service.NotifyAfterRun(context.Background(), FailureNotificationRequest{
 				Outcome: postRunFailedOutcome("run-a-01", "runtime_exit_1"),
-				Report:  postRunReport(models.MonitorStatusTripped),
+				Report:  postRunReport(monitormodels.MonitorStatusTripped),
 			})
 
 			if notifyError != nil || len(result.Recorded) != 1 {

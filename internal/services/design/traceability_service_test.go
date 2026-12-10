@@ -13,7 +13,12 @@ import (
 	"harness_cli/internal/apperrors/designerrors"
 	"harness_cli/internal/apperrors/intakeerrors"
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/benchmodels"
+	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/models/intakemodels"
+	"harness_cli/internal/models/researchmodels"
+	"harness_cli/internal/models/sharedmodels"
+	"harness_cli/internal/models/verifymodels"
 	"harness_cli/internal/repositories/designrepositories"
 	"harness_cli/internal/repositories/intakerepositories"
 	"harness_cli/internal/repositories/researchrepositories"
@@ -26,40 +31,40 @@ import (
 const traceabilitySavedLogMessage = "traceability matrix saved"
 
 // newTraceabilityTestIntent returns SC1 (deterministic), SC2 (judge) and SC3 (simulated-clock), the §4.2 criteria.
-func newTraceabilityTestIntent() *models.IntentContract {
-	return &models.IntentContract{
-		SchemaVersion: models.CurrentIntentSchemaVersion,
+func newTraceabilityTestIntent() *intakemodels.IntentContract {
+	return &intakemodels.IntentContract{
+		SchemaVersion: intakemodels.CurrentIntentSchemaVersion,
 		Goal:          "post one drafted update to X every weekday",
 		OwnerTimezone: "Europe/London",
-		Trigger:       models.IntentTrigger{Type: models.IntentTriggerSchedule, Every: "weekday 09:00"},
-		Autonomy:      models.AutonomyApproveEach,
-		SuccessCriteria: []models.SuccessCriterion{
-			{ID: "SC1", Text: "no post is published twice", Check: models.CriterionCheckDeterministic},
-			{ID: "SC2", Text: "drafts keep a professional tone", Check: models.CriterionCheckJudge, Rubric: "rubric/tone.md"},
-			{ID: "SC3", Text: "posts go out by 09:05 local time", Check: models.CriterionCheckSimulatedClock},
+		Trigger:       intakemodels.IntentTrigger{Type: intakemodels.IntentTriggerSchedule, Every: "weekday 09:00"},
+		Autonomy:      intakemodels.AutonomyApproveEach,
+		SuccessCriteria: []intakemodels.SuccessCriterion{
+			{ID: "SC1", Text: "no post is published twice", Check: intakemodels.CriterionCheckDeterministic},
+			{ID: "SC2", Text: "drafts keep a professional tone", Check: intakemodels.CriterionCheckJudge, Rubric: "rubric/tone.md"},
+			{ID: "SC3", Text: "posts go out by 09:05 local time", Check: intakemodels.CriterionCheckSimulatedClock},
 		},
-		Budget:        models.IntentBudget{LLMUSDPerMonth: 5},
-		FailurePolicy: models.FailurePolicy{Notify: "email", On: []string{"auth_error"}},
+		Budget:        intakemodels.IntentBudget{LLMUSDPerMonth: 5},
+		FailurePolicy: intakemodels.FailurePolicy{Notify: "email", On: []string{"auth_error"}},
 	}
 }
 
 // newTraceabilityTestSpec returns fetch (no covers), draft (covers SC2, rubric), publish (covers SC1, contract tests,
 // rate_limit research://claims/C7) and notify (covers SC1, empty verify).
-func newTraceabilityTestSpec() *models.WorkflowSpec {
-	return &models.WorkflowSpec{
-		Version: models.CurrentWorkflowSpecVersion,
+func newTraceabilityTestSpec() *designmodels.WorkflowSpec {
+	return &designmodels.WorkflowSpec{
+		Version: designmodels.CurrentWorkflowSpecVersion,
 		ID:      "x-posting",
 		Intent:  "intent.yaml",
-		Trigger: models.SpecTrigger{Type: models.SpecTriggerSchedule, Cron: "0 9 * * 1-5", Timezone: "Europe/London"},
-		Nodes: []models.SpecNode{
-			{ID: "fetch", Kind: models.NodeKindTransform, Verify: models.NodeVerify{Fixtures: []string{"fixtures/fetch.json"}}},
-			{ID: "draft", Kind: models.NodeKindLLM, Covers: []string{"SC2"}, Verify: models.NodeVerify{Rubric: "rubric/tone.md"}},
+		Trigger: designmodels.SpecTrigger{Type: designmodels.SpecTriggerSchedule, Cron: "0 9 * * 1-5", Timezone: "Europe/London"},
+		Nodes: []designmodels.SpecNode{
+			{ID: "fetch", Kind: designmodels.NodeKindTransform, Verify: designmodels.NodeVerify{Fixtures: []string{"fixtures/fetch.json"}}},
+			{ID: "draft", Kind: designmodels.NodeKindLLM, Covers: []string{"SC2"}, Verify: designmodels.NodeVerify{Rubric: "rubric/tone.md"}},
 			{
-				ID: "publish", Kind: models.NodeKindAction, Covers: []string{"SC1"},
+				ID: "publish", Kind: designmodels.NodeKindAction, Covers: []string{"SC1"},
 				RateLimit: "research://claims/C7",
-				Verify:    models.NodeVerify{ContractTests: []string{"contracts/x_posts_create.json"}},
+				Verify:    designmodels.NodeVerify{ContractTests: []string{"contracts/x_posts_create.json"}},
 			},
-			{ID: "notify", Kind: models.NodeKindAction, Covers: []string{"SC1"}},
+			{ID: "notify", Kind: designmodels.NodeKindAction, Covers: []string{"SC1"}},
 		},
 		Edges: [][2]string{{"fetch", "draft"}, {"draft", "publish"}, {"publish", "notify"}},
 	}
@@ -92,7 +97,7 @@ func newTraceabilityTestLogger() (*slog.Logger, *bytes.Buffer) {
 }
 
 // traceabilitySaveInputs saves the intent and the spec where the services read them.
-func traceabilitySaveInputs(t *testing.T, fileStore storage.FileStore, intent *models.IntentContract, spec *models.WorkflowSpec) {
+func traceabilitySaveInputs(t *testing.T, fileStore storage.FileStore, intent *intakemodels.IntentContract, spec *designmodels.WorkflowSpec) {
 	t.Helper()
 
 	if intent != nil {
@@ -101,14 +106,14 @@ func traceabilitySaveInputs(t *testing.T, fileStore storage.FileStore, intent *m
 		}
 	}
 	if spec != nil {
-		if err := designrepositories.NewSpecRepository(fileStore).SaveSpec(models.DefaultSpecPath, spec); err != nil {
+		if err := designrepositories.NewSpecRepository(fileStore).SaveSpec(designmodels.DefaultSpecPath, spec); err != nil {
 			t.Fatalf("could not save the spec: %v", err)
 		}
 	}
 }
 
 // traceabilitySaveGaps saves research/gaps.json with the given gaps.
-func traceabilitySaveGaps(t *testing.T, fileStore storage.FileStore, gaps []models.Gap) {
+func traceabilitySaveGaps(t *testing.T, fileStore storage.FileStore, gaps []researchmodels.Gap) {
 	t.Helper()
 
 	if err := researchrepositories.NewResearchRepository(fileStore).SaveGaps(testutil.NewTestGapList(gaps)); err != nil {
@@ -119,29 +124,29 @@ func traceabilitySaveGaps(t *testing.T, fileStore storage.FileStore, gaps []mode
 // traceabilityPassingEvidence returns L1 pass for every fixture node, L3 pass and a judge pass for SC1–SC3.
 func traceabilityPassingEvidence() TraceabilityEvidence {
 	return TraceabilityEvidence{
-		NodeTests: &models.LayerResult{
-			Status: models.CheckStatusPass,
-			Nodes: []models.NodeResult{
-				{ID: "fetch", Kind: models.NodeKindTransform, Status: models.CheckStatusPass},
-				{ID: "draft", Kind: models.NodeKindLLM, Status: models.CheckStatusPass},
-				{ID: "publish", Kind: models.NodeKindAction, Status: models.CheckStatusPass},
-				{ID: "notify", Kind: models.NodeKindAction, Status: models.CheckStatusPass},
+		NodeTests: &verifymodels.LayerResult{
+			Status: sharedmodels.CheckStatusPass,
+			Nodes: []verifymodels.NodeResult{
+				{ID: "fetch", Kind: designmodels.NodeKindTransform, Status: sharedmodels.CheckStatusPass},
+				{ID: "draft", Kind: designmodels.NodeKindLLM, Status: sharedmodels.CheckStatusPass},
+				{ID: "publish", Kind: designmodels.NodeKindAction, Status: sharedmodels.CheckStatusPass},
+				{ID: "notify", Kind: designmodels.NodeKindAction, Status: sharedmodels.CheckStatusPass},
 			},
 		},
-		Simulation: &models.LayerResult{Status: models.CheckStatusPass},
-		Judge: &models.LayerResult{
-			Status: models.CheckStatusPass,
-			Criteria: []models.CriterionResult{
-				{ID: "SC1", Status: models.CheckStatusPass},
-				{ID: "SC2", Status: models.CheckStatusPass},
-				{ID: "SC3", Status: models.CheckStatusPass},
+		Simulation: &verifymodels.LayerResult{Status: sharedmodels.CheckStatusPass},
+		Judge: &verifymodels.LayerResult{
+			Status: sharedmodels.CheckStatusPass,
+			Criteria: []verifymodels.CriterionResult{
+				{ID: "SC1", Status: sharedmodels.CheckStatusPass},
+				{ID: "SC2", Status: sharedmodels.CheckStatusPass},
+				{ID: "SC3", Status: sharedmodels.CheckStatusPass},
 			},
 		},
 	}
 }
 
 // traceabilitySetNodeTestStatus changes the L1 status of one node in the evidence.
-func traceabilitySetNodeTestStatus(evidence *TraceabilityEvidence, nodeID string, status models.CheckStatus) {
+func traceabilitySetNodeTestStatus(evidence *TraceabilityEvidence, nodeID string, status sharedmodels.CheckStatus) {
 	for index := range evidence.NodeTests.Nodes {
 		if evidence.NodeTests.Nodes[index].ID == nodeID {
 			evidence.NodeTests.Nodes[index].Status = status
@@ -150,7 +155,7 @@ func traceabilitySetNodeTestStatus(evidence *TraceabilityEvidence, nodeID string
 }
 
 // traceabilitySetJudgeVerdict changes the judge's status and note for one criterion.
-func traceabilitySetJudgeVerdict(evidence *TraceabilityEvidence, criterionID string, status models.CheckStatus, note string) {
+func traceabilitySetJudgeVerdict(evidence *TraceabilityEvidence, criterionID string, status sharedmodels.CheckStatus, note string) {
 	for index := range evidence.Judge.Criteria {
 		if evidence.Judge.Criteria[index].ID == criterionID {
 			evidence.Judge.Criteria[index].Status = status
@@ -160,7 +165,7 @@ func traceabilitySetJudgeVerdict(evidence *TraceabilityEvidence, criterionID str
 }
 
 // traceabilityFindCriterion returns the traced criterion with the id, or fails the test.
-func traceabilityFindCriterion(t *testing.T, matrix *models.TraceabilityMatrix, criterionID string) models.TracedCriterion {
+func traceabilityFindCriterion(t *testing.T, matrix *designmodels.TraceabilityMatrix, criterionID string) designmodels.TracedCriterion {
 	t.Helper()
 
 	if matrix == nil {
@@ -172,11 +177,11 @@ func traceabilityFindCriterion(t *testing.T, matrix *models.TraceabilityMatrix, 
 		}
 	}
 	t.Fatalf("expected criterion %s in the matrix, got %+v", criterionID, matrix.Criteria)
-	return models.TracedCriterion{}
+	return designmodels.TracedCriterion{}
 }
 
 // traceabilityFindCover returns the cover with the id on one criterion, or fails the test.
-func traceabilityFindCover(t *testing.T, matrix *models.TraceabilityMatrix, criterionID string, coverID string) models.CoverRef {
+func traceabilityFindCover(t *testing.T, matrix *designmodels.TraceabilityMatrix, criterionID string, coverID string) designmodels.CoverRef {
 	t.Helper()
 
 	criterion := traceabilityFindCriterion(t, matrix, criterionID)
@@ -186,11 +191,11 @@ func traceabilityFindCover(t *testing.T, matrix *models.TraceabilityMatrix, crit
 		}
 	}
 	t.Fatalf("expected cover %s on %s, got %+v", coverID, criterionID, criterion.Covers)
-	return models.CoverRef{}
+	return designmodels.CoverRef{}
 }
 
 // traceabilityHasCover reports whether a criterion has a cover with the id.
-func traceabilityHasCover(criterion models.TracedCriterion, coverID string) bool {
+func traceabilityHasCover(criterion designmodels.TracedCriterion, coverID string) bool {
 	for _, cover := range criterion.Covers {
 		if cover.ID == coverID {
 			return true
@@ -200,7 +205,7 @@ func traceabilityHasCover(criterion models.TracedCriterion, coverID string) bool
 }
 
 // traceabilityFindResult returns the layer's CriterionResult with the id, or fails the test.
-func traceabilityFindResult(t *testing.T, layer models.LayerResult, criterionID string) models.CriterionResult {
+func traceabilityFindResult(t *testing.T, layer verifymodels.LayerResult, criterionID string) verifymodels.CriterionResult {
 	t.Helper()
 
 	for _, result := range layer.Criteria {
@@ -209,11 +214,11 @@ func traceabilityFindResult(t *testing.T, layer models.LayerResult, criterionID 
 		}
 	}
 	t.Fatalf("expected criterion result %s, got %+v", criterionID, layer.Criteria)
-	return models.CriterionResult{}
+	return verifymodels.CriterionResult{}
 }
 
 // traceabilityCriterionIDs lists the ids of the layer's criterion results in order.
-func traceabilityCriterionIDs(layer models.LayerResult) []string {
+func traceabilityCriterionIDs(layer verifymodels.LayerResult) []string {
 	identifiers := []string{}
 	for _, result := range layer.Criteria {
 		identifiers = append(identifiers, result.ID)
@@ -304,32 +309,32 @@ func TestBuildMatrixMapsEveryCriterionToItsNodesTestsAndJudgeAsUnknown(t *testin
 	if NodeTestCoverPrefix != "L1:" || SimulationCoverID != "L3:simulation" || HolisticJudgeCoverID != "L4:holistic_judge" {
 		t.Errorf("unexpected cover ids %q %q %q", NodeTestCoverPrefix, SimulationCoverID, HolisticJudgeCoverID)
 	}
-	expectedMatrix := &models.TraceabilityMatrix{
+	expectedMatrix := &designmodels.TraceabilityMatrix{
 		SchemaVersion: 1,
-		Criteria: []models.TracedCriterion{
+		Criteria: []designmodels.TracedCriterion{
 			{
-				ID: "SC1", Text: "no post is published twice", Status: models.CheckStatusUnknown,
-				Covers: []models.CoverRef{
-					{Kind: models.CoverKindNode, ID: "publish", Status: models.CheckStatusPass},
-					{Kind: models.CoverKindNode, ID: "notify", Status: models.CheckStatusPass},
-					{Kind: models.CoverKindTest, ID: "L1:publish", Status: models.CheckStatusUnknown},
-					{Kind: models.CoverKindTest, ID: "L3:simulation", Status: models.CheckStatusUnknown},
-					{Kind: models.CoverKindJudge, ID: "L4:holistic_judge", Status: models.CheckStatusUnknown},
+				ID: "SC1", Text: "no post is published twice", Status: sharedmodels.CheckStatusUnknown,
+				Covers: []designmodels.CoverRef{
+					{Kind: designmodels.CoverKindNode, ID: "publish", Status: sharedmodels.CheckStatusPass},
+					{Kind: designmodels.CoverKindNode, ID: "notify", Status: sharedmodels.CheckStatusPass},
+					{Kind: designmodels.CoverKindTest, ID: "L1:publish", Status: sharedmodels.CheckStatusUnknown},
+					{Kind: designmodels.CoverKindTest, ID: "L3:simulation", Status: sharedmodels.CheckStatusUnknown},
+					{Kind: designmodels.CoverKindJudge, ID: "L4:holistic_judge", Status: sharedmodels.CheckStatusUnknown},
 				},
 			},
 			{
-				ID: "SC2", Text: "drafts keep a professional tone", Status: models.CheckStatusUnknown,
-				Covers: []models.CoverRef{
-					{Kind: models.CoverKindNode, ID: "draft", Status: models.CheckStatusPass},
-					{Kind: models.CoverKindTest, ID: "L1:draft", Status: models.CheckStatusUnknown},
-					{Kind: models.CoverKindJudge, ID: "L4:holistic_judge", Status: models.CheckStatusUnknown},
+				ID: "SC2", Text: "drafts keep a professional tone", Status: sharedmodels.CheckStatusUnknown,
+				Covers: []designmodels.CoverRef{
+					{Kind: designmodels.CoverKindNode, ID: "draft", Status: sharedmodels.CheckStatusPass},
+					{Kind: designmodels.CoverKindTest, ID: "L1:draft", Status: sharedmodels.CheckStatusUnknown},
+					{Kind: designmodels.CoverKindJudge, ID: "L4:holistic_judge", Status: sharedmodels.CheckStatusUnknown},
 				},
 			},
 			{
-				ID: "SC3", Text: "posts go out by 09:05 local time", Status: models.CheckStatusUnknown,
-				Covers: []models.CoverRef{
-					{Kind: models.CoverKindTest, ID: "L3:simulation", Status: models.CheckStatusUnknown},
-					{Kind: models.CoverKindJudge, ID: "L4:holistic_judge", Status: models.CheckStatusUnknown},
+				ID: "SC3", Text: "posts go out by 09:05 local time", Status: sharedmodels.CheckStatusUnknown,
+				Covers: []designmodels.CoverRef{
+					{Kind: designmodels.CoverKindTest, ID: "L3:simulation", Status: sharedmodels.CheckStatusUnknown},
+					{Kind: designmodels.CoverKindJudge, ID: "L4:holistic_judge", Status: sharedmodels.CheckStatusUnknown},
 				},
 			},
 		},
@@ -360,7 +365,7 @@ func TestBuildMatrixMapsEveryCriterionToItsNodesTestsAndJudgeAsUnknown(t *testin
 func TestScoreMatrixPassesACriterionOnlyWithPassingTestAndJudgeEvidence(t *testing.T) {
 	fileStore := storage.NewMemoryFileStore()
 	traceabilitySaveInputs(t, fileStore, newTraceabilityTestIntent(), newTraceabilityTestSpec())
-	traceabilitySaveGaps(t, fileStore, []models.Gap{})
+	traceabilitySaveGaps(t, fileStore, []researchmodels.Gap{})
 	service := newTraceabilityTestService(t, fileStore)
 
 	outcome, err := service.ScoreMatrix(context.Background(), traceabilityPassingEvidence())
@@ -373,19 +378,19 @@ func TestScoreMatrixPassesACriterionOnlyWithPassingTestAndJudgeEvidence(t *testi
 	}
 	for _, criterionID := range []string{"SC1", "SC2"} {
 		result := traceabilityFindResult(t, outcome.Layer, criterionID)
-		if result.Status != models.CheckStatusPass || result.Note != "" {
+		if result.Status != sharedmodels.CheckStatusPass || result.Note != "" {
 			t.Errorf("expected %s pass with no note, got %+v", criterionID, result)
 		}
-		if traced := traceabilityFindCriterion(t, outcome.Matrix, criterionID); traced.Status != models.CheckStatusPass {
+		if traced := traceabilityFindCriterion(t, outcome.Matrix, criterionID); traced.Status != sharedmodels.CheckStatusPass {
 			t.Errorf("expected the matrix to hold %s as pass, got %q", criterionID, traced.Status)
 		}
 	}
 	for _, coverID := range []string{"publish", "notify", "L1:publish", "L3:simulation", "L4:holistic_judge"} {
-		if cover := traceabilityFindCover(t, outcome.Matrix, "SC1", coverID); cover.Status != models.CheckStatusPass {
+		if cover := traceabilityFindCover(t, outcome.Matrix, "SC1", coverID); cover.Status != sharedmodels.CheckStatusPass {
 			t.Errorf("expected SC1 cover %s pass, got %q", coverID, cover.Status)
 		}
 	}
-	if outcome.Layer.Status != models.CheckStatusUnknown {
+	if outcome.Layer.Status != sharedmodels.CheckStatusUnknown {
 		t.Errorf("expected the layer unknown because SC3 has no node, got %q", outcome.Layer.Status)
 	}
 	if len(outcome.Layer.Notes) != 0 || len(outcome.GapChecks) != 0 {
@@ -397,8 +402,8 @@ func TestScoreMatrixPassesACriterionOnlyWithPassingTestAndJudgeEvidence(t *testi
 type traceabilityExpectation struct {
 	criterionID     string
 	coverID         string
-	coverStatus     models.CheckStatus
-	criterionStatus models.CheckStatus
+	coverStatus     sharedmodels.CheckStatus
+	criterionStatus sharedmodels.CheckStatus
 	note            string
 }
 
@@ -422,7 +427,7 @@ func traceabilityCheckExpectations(t *testing.T, outcome TraceabilityOutcome, ex
 }
 
 // traceabilityScoreWith saves the fixture inputs (with an empty gap list), applies the changes and scores the matrix.
-func traceabilityScoreWith(t *testing.T, changeSpec func(spec *models.WorkflowSpec), changeEvidence func(evidence *TraceabilityEvidence)) TraceabilityOutcome {
+func traceabilityScoreWith(t *testing.T, changeSpec func(spec *designmodels.WorkflowSpec), changeEvidence func(evidence *TraceabilityEvidence)) TraceabilityOutcome {
 	t.Helper()
 
 	fileStore := storage.NewMemoryFileStore()
@@ -431,7 +436,7 @@ func traceabilityScoreWith(t *testing.T, changeSpec func(spec *models.WorkflowSp
 		changeSpec(spec)
 	}
 	traceabilitySaveInputs(t, fileStore, newTraceabilityTestIntent(), spec)
-	traceabilitySaveGaps(t, fileStore, []models.Gap{})
+	traceabilitySaveGaps(t, fileStore, []researchmodels.Gap{})
 	evidence := traceabilityPassingEvidence()
 	if changeEvidence != nil {
 		changeEvidence(&evidence)
@@ -456,80 +461,80 @@ func TestScoreMatrixTreatsMissingOrSkippedEvidenceAsUnknown(t *testing.T) {
 			name:           "E06 no node tests at all",
 			changeEvidence: func(evidence *TraceabilityEvidence) { evidence.NodeTests = nil },
 			expectations: []traceabilityExpectation{
-				{"SC1", "L1:publish", models.CheckStatusUnknown, models.CheckStatusUnknown, "no evidence from L1:publish"},
-				{"SC2", "L1:draft", models.CheckStatusUnknown, models.CheckStatusUnknown, "no evidence from L1:draft"},
+				{"SC1", "L1:publish", sharedmodels.CheckStatusUnknown, sharedmodels.CheckStatusUnknown, "no evidence from L1:publish"},
+				{"SC2", "L1:draft", sharedmodels.CheckStatusUnknown, sharedmodels.CheckStatusUnknown, "no evidence from L1:draft"},
 			},
 		},
 		{
 			name: "E07 node test skipped",
 			changeEvidence: func(evidence *TraceabilityEvidence) {
-				traceabilitySetNodeTestStatus(evidence, "publish", models.CheckStatusSkipped)
+				traceabilitySetNodeTestStatus(evidence, "publish", sharedmodels.CheckStatusSkipped)
 			},
 			expectations: []traceabilityExpectation{
-				{"SC1", "L1:publish", models.CheckStatusUnknown, models.CheckStatusUnknown, "no evidence from L1:publish"},
+				{"SC1", "L1:publish", sharedmodels.CheckStatusUnknown, sharedmodels.CheckStatusUnknown, "no evidence from L1:publish"},
 			},
 		},
 		{
 			name: "E08 node listed twice, first entry wins",
 			changeEvidence: func(evidence *TraceabilityEvidence) {
-				traceabilitySetNodeTestStatus(evidence, "publish", models.CheckStatusFail)
-				evidence.NodeTests.Nodes = append(evidence.NodeTests.Nodes, models.NodeResult{ID: "publish", Status: models.CheckStatusPass})
+				traceabilitySetNodeTestStatus(evidence, "publish", sharedmodels.CheckStatusFail)
+				evidence.NodeTests.Nodes = append(evidence.NodeTests.Nodes, verifymodels.NodeResult{ID: "publish", Status: sharedmodels.CheckStatusPass})
 			},
 			expectations: []traceabilityExpectation{
-				{"SC1", "L1:publish", models.CheckStatusFail, models.CheckStatusFail, "L1:publish failed"},
+				{"SC1", "L1:publish", sharedmodels.CheckStatusFail, sharedmodels.CheckStatusFail, "L1:publish failed"},
 			},
 		},
 		{
 			name: "E09 unrecognised status text",
 			changeEvidence: func(evidence *TraceabilityEvidence) {
-				traceabilitySetNodeTestStatus(evidence, "publish", models.CheckStatus("great"))
+				traceabilitySetNodeTestStatus(evidence, "publish", sharedmodels.CheckStatus("great"))
 			},
 			expectations: []traceabilityExpectation{
-				{"SC1", "L1:publish", models.CheckStatusUnknown, models.CheckStatusUnknown, "no evidence from L1:publish"},
+				{"SC1", "L1:publish", sharedmodels.CheckStatusUnknown, sharedmodels.CheckStatusUnknown, "no evidence from L1:publish"},
 			},
 		},
 		{
 			name: "E10 judge has no entry for SC2",
 			changeEvidence: func(evidence *TraceabilityEvidence) {
-				evidence.Judge.Criteria = []models.CriterionResult{{ID: "SC1", Status: models.CheckStatusPass}, {ID: "SC3", Status: models.CheckStatusPass}}
+				evidence.Judge.Criteria = []verifymodels.CriterionResult{{ID: "SC1", Status: sharedmodels.CheckStatusPass}, {ID: "SC3", Status: sharedmodels.CheckStatusPass}}
 			},
 			expectations: []traceabilityExpectation{
-				{"SC2", "L4:holistic_judge", models.CheckStatusUnknown, models.CheckStatusUnknown, "no evidence from L4:holistic_judge"},
-				{"SC1", "L4:holistic_judge", models.CheckStatusPass, models.CheckStatusPass, ""},
+				{"SC2", "L4:holistic_judge", sharedmodels.CheckStatusUnknown, sharedmodels.CheckStatusUnknown, "no evidence from L4:holistic_judge"},
+				{"SC1", "L4:holistic_judge", sharedmodels.CheckStatusPass, sharedmodels.CheckStatusPass, ""},
 			},
 		},
 		{
 			name: "judge verdict skipped",
 			changeEvidence: func(evidence *TraceabilityEvidence) {
-				traceabilitySetJudgeVerdict(evidence, "SC1", models.CheckStatusSkipped, "")
+				traceabilitySetJudgeVerdict(evidence, "SC1", sharedmodels.CheckStatusSkipped, "")
 			},
 			expectations: []traceabilityExpectation{
-				{"SC1", "L4:holistic_judge", models.CheckStatusUnknown, models.CheckStatusUnknown, "no evidence from L4:holistic_judge"},
+				{"SC1", "L4:holistic_judge", sharedmodels.CheckStatusUnknown, sharedmodels.CheckStatusUnknown, "no evidence from L4:holistic_judge"},
 			},
 		},
 		{
 			name:           "E16 no judge at all",
 			changeEvidence: func(evidence *TraceabilityEvidence) { evidence.Judge = nil },
 			expectations: []traceabilityExpectation{
-				{"SC1", "L4:holistic_judge", models.CheckStatusUnknown, models.CheckStatusUnknown, "no evidence from L4:holistic_judge"},
-				{"SC2", "L4:holistic_judge", models.CheckStatusUnknown, models.CheckStatusUnknown, "no evidence from L4:holistic_judge"},
+				{"SC1", "L4:holistic_judge", sharedmodels.CheckStatusUnknown, sharedmodels.CheckStatusUnknown, "no evidence from L4:holistic_judge"},
+				{"SC2", "L4:holistic_judge", sharedmodels.CheckStatusUnknown, sharedmodels.CheckStatusUnknown, "no evidence from L4:holistic_judge"},
 			},
 		},
 		{
 			name:           "E14 no simulation at all",
 			changeEvidence: func(evidence *TraceabilityEvidence) { evidence.Simulation = nil },
 			expectations: []traceabilityExpectation{
-				{"SC1", "L3:simulation", models.CheckStatusUnknown, models.CheckStatusUnknown, "no evidence from L3:simulation"},
-				{"SC3", "L3:simulation", models.CheckStatusUnknown, models.CheckStatusUnknown, "no node covers SC3"},
+				{"SC1", "L3:simulation", sharedmodels.CheckStatusUnknown, sharedmodels.CheckStatusUnknown, "no evidence from L3:simulation"},
+				{"SC3", "L3:simulation", sharedmodels.CheckStatusUnknown, sharedmodels.CheckStatusUnknown, "no node covers SC3"},
 			},
 		},
 		{
 			name: "E14 simulation skipped",
 			changeEvidence: func(evidence *TraceabilityEvidence) {
-				evidence.Simulation = &models.LayerResult{Status: models.CheckStatusSkipped}
+				evidence.Simulation = &verifymodels.LayerResult{Status: sharedmodels.CheckStatusSkipped}
 			},
 			expectations: []traceabilityExpectation{
-				{"SC1", "L3:simulation", models.CheckStatusUnknown, models.CheckStatusUnknown, "no evidence from L3:simulation"},
+				{"SC1", "L3:simulation", sharedmodels.CheckStatusUnknown, sharedmodels.CheckStatusUnknown, "no evidence from L3:simulation"},
 			},
 		},
 	}
@@ -539,7 +544,7 @@ func TestScoreMatrixTreatsMissingOrSkippedEvidenceAsUnknown(t *testing.T) {
 			outcome := traceabilityScoreWith(t, nil, testCase.changeEvidence)
 
 			traceabilityCheckExpectations(t, outcome, testCase.expectations)
-			if outcome.Layer.Status == models.CheckStatusPass {
+			if outcome.Layer.Status == sharedmodels.CheckStatusPass {
 				t.Errorf("expected the layer never to pass with missing evidence, got pass")
 			}
 		})
@@ -553,32 +558,32 @@ func TestScoreMatrixNeverPassesACriterionWithoutANodeTest(t *testing.T) {
 		outcome := traceabilityScoreWith(t, nil, nil)
 
 		criterion := traceabilityFindCriterion(t, outcome.Matrix, "SC3")
-		expectedCovers := []models.CoverRef{
-			{Kind: models.CoverKindTest, ID: "L3:simulation", Status: models.CheckStatusPass},
-			{Kind: models.CoverKindJudge, ID: "L4:holistic_judge", Status: models.CheckStatusPass},
+		expectedCovers := []designmodels.CoverRef{
+			{Kind: designmodels.CoverKindTest, ID: "L3:simulation", Status: sharedmodels.CheckStatusPass},
+			{Kind: designmodels.CoverKindJudge, ID: "L4:holistic_judge", Status: sharedmodels.CheckStatusPass},
 		}
-		if !reflect.DeepEqual(criterion.Covers, expectedCovers) || criterion.Status != models.CheckStatusUnknown {
+		if !reflect.DeepEqual(criterion.Covers, expectedCovers) || criterion.Status != sharedmodels.CheckStatusUnknown {
 			t.Errorf("expected SC3 unknown with simulation and judge covers only, got %+v", criterion)
 		}
 		traceabilityCheckExpectations(t, outcome, []traceabilityExpectation{
-			{criterionID: "SC3", criterionStatus: models.CheckStatusUnknown, note: "no node covers SC3"},
+			{criterionID: "SC3", criterionStatus: sharedmodels.CheckStatusUnknown, note: "no node covers SC3"},
 		})
 	})
 
 	t.Run("E03 only a node with an empty verify block covers the criterion", func(t *testing.T) {
-		outcome := traceabilityScoreWith(t, func(spec *models.WorkflowSpec) { spec.Nodes[2].Covers = nil }, nil)
+		outcome := traceabilityScoreWith(t, func(spec *designmodels.WorkflowSpec) { spec.Nodes[2].Covers = nil }, nil)
 
 		criterion := traceabilityFindCriterion(t, outcome.Matrix, "SC1")
-		expectedCovers := []models.CoverRef{
-			{Kind: models.CoverKindNode, ID: "notify", Status: models.CheckStatusPass},
-			{Kind: models.CoverKindTest, ID: "L3:simulation", Status: models.CheckStatusPass},
-			{Kind: models.CoverKindJudge, ID: "L4:holistic_judge", Status: models.CheckStatusPass},
+		expectedCovers := []designmodels.CoverRef{
+			{Kind: designmodels.CoverKindNode, ID: "notify", Status: sharedmodels.CheckStatusPass},
+			{Kind: designmodels.CoverKindTest, ID: "L3:simulation", Status: sharedmodels.CheckStatusPass},
+			{Kind: designmodels.CoverKindJudge, ID: "L4:holistic_judge", Status: sharedmodels.CheckStatusPass},
 		}
-		if !reflect.DeepEqual(criterion.Covers, expectedCovers) || criterion.Status != models.CheckStatusUnknown {
+		if !reflect.DeepEqual(criterion.Covers, expectedCovers) || criterion.Status != sharedmodels.CheckStatusUnknown {
 			t.Errorf("expected SC1 unknown with no L1 cover, got %+v", criterion)
 		}
 		traceabilityCheckExpectations(t, outcome, []traceabilityExpectation{
-			{criterionID: "SC1", criterionStatus: models.CheckStatusUnknown, note: "no node test covers SC1"},
+			{criterionID: "SC1", criterionStatus: sharedmodels.CheckStatusUnknown, note: "no node test covers SC1"},
 		})
 	})
 }
@@ -589,104 +594,104 @@ func TestScoreMatrixChoosesOneNotePerCriterion(t *testing.T) {
 	judgeNoteWithUnicodeAndNewline := "2/12 drafts use “slang” —\n  see draft 4 "
 	testCases := []struct {
 		name           string
-		changeSpec     func(spec *models.WorkflowSpec)
+		changeSpec     func(spec *designmodels.WorkflowSpec)
 		changeEvidence func(evidence *TraceabilityEvidence)
 		expectation    traceabilityExpectation
 	}{
 		{
 			name: "rule 1 judge note beats a failing node test",
 			changeEvidence: func(evidence *TraceabilityEvidence) {
-				traceabilitySetNodeTestStatus(evidence, "publish", models.CheckStatusFail)
-				traceabilitySetJudgeVerdict(evidence, "SC1", models.CheckStatusFail, "a post went out twice on Tuesday")
+				traceabilitySetNodeTestStatus(evidence, "publish", sharedmodels.CheckStatusFail)
+				traceabilitySetJudgeVerdict(evidence, "SC1", sharedmodels.CheckStatusFail, "a post went out twice on Tuesday")
 			},
-			expectation: traceabilityExpectation{criterionID: "SC1", criterionStatus: models.CheckStatusFail, note: "a post went out twice on Tuesday"},
+			expectation: traceabilityExpectation{criterionID: "SC1", criterionStatus: sharedmodels.CheckStatusFail, note: "a post went out twice on Tuesday"},
 		},
 		{
 			name: "rule 1 judge note beats no node (E20)",
 			changeEvidence: func(evidence *TraceabilityEvidence) {
-				traceabilitySetJudgeVerdict(evidence, "SC3", models.CheckStatusFail, "Monday's post was late")
+				traceabilitySetJudgeVerdict(evidence, "SC3", sharedmodels.CheckStatusFail, "Monday's post was late")
 			},
-			expectation: traceabilityExpectation{criterionID: "SC3", criterionStatus: models.CheckStatusFail, note: "Monday's post was late"},
+			expectation: traceabilityExpectation{criterionID: "SC3", criterionStatus: sharedmodels.CheckStatusFail, note: "Monday's post was late"},
 		},
 		{
 			name: "rule 1 judge warn note copied exactly (E11)",
 			changeEvidence: func(evidence *TraceabilityEvidence) {
-				traceabilitySetJudgeVerdict(evidence, "SC2", models.CheckStatusWarn, judgeNoteWithUnicodeAndNewline)
+				traceabilitySetJudgeVerdict(evidence, "SC2", sharedmodels.CheckStatusWarn, judgeNoteWithUnicodeAndNewline)
 			},
-			expectation: traceabilityExpectation{criterionID: "SC2", criterionStatus: models.CheckStatusWarn, note: judgeNoteWithUnicodeAndNewline},
+			expectation: traceabilityExpectation{criterionID: "SC2", criterionStatus: sharedmodels.CheckStatusWarn, note: judgeNoteWithUnicodeAndNewline},
 		},
 		{
 			name: "judge pass with a note gives no note (E12 of the edge list)",
 			changeEvidence: func(evidence *TraceabilityEvidence) {
-				traceabilitySetJudgeVerdict(evidence, "SC2", models.CheckStatusPass, "tone looks fine")
+				traceabilitySetJudgeVerdict(evidence, "SC2", sharedmodels.CheckStatusPass, "tone looks fine")
 			},
-			expectation: traceabilityExpectation{criterionID: "SC2", criterionStatus: models.CheckStatusPass, note: ""},
+			expectation: traceabilityExpectation{criterionID: "SC2", criterionStatus: sharedmodels.CheckStatusPass, note: ""},
 		},
 		{
 			name: "judge fail without a note falls through to rule 4",
 			changeEvidence: func(evidence *TraceabilityEvidence) {
-				traceabilitySetJudgeVerdict(evidence, "SC2", models.CheckStatusFail, "")
+				traceabilitySetJudgeVerdict(evidence, "SC2", sharedmodels.CheckStatusFail, "")
 			},
-			expectation: traceabilityExpectation{criterionID: "SC2", criterionStatus: models.CheckStatusFail, note: "L4:holistic_judge failed"},
+			expectation: traceabilityExpectation{criterionID: "SC2", criterionStatus: sharedmodels.CheckStatusFail, note: "L4:holistic_judge failed"},
 		},
 		{
 			name:        "rule 2 no node covers the criterion",
-			expectation: traceabilityExpectation{criterionID: "SC3", criterionStatus: models.CheckStatusUnknown, note: "no node covers SC3"},
+			expectation: traceabilityExpectation{criterionID: "SC3", criterionStatus: sharedmodels.CheckStatusUnknown, note: "no node covers SC3"},
 		},
 		{
 			name:        "rule 3 no node test covers the criterion",
-			changeSpec:  func(spec *models.WorkflowSpec) { spec.Nodes[1].Verify = models.NodeVerify{} },
-			expectation: traceabilityExpectation{criterionID: "SC2", criterionStatus: models.CheckStatusUnknown, note: "no node test covers SC2"},
+			changeSpec:  func(spec *designmodels.WorkflowSpec) { spec.Nodes[1].Verify = designmodels.NodeVerify{} },
+			expectation: traceabilityExpectation{criterionID: "SC2", criterionStatus: sharedmodels.CheckStatusUnknown, note: "no node test covers SC2"},
 		},
 		{
 			name: "rule 4 first failing cover",
 			changeEvidence: func(evidence *TraceabilityEvidence) {
-				traceabilitySetNodeTestStatus(evidence, "publish", models.CheckStatusFail)
+				traceabilitySetNodeTestStatus(evidence, "publish", sharedmodels.CheckStatusFail)
 			},
-			expectation: traceabilityExpectation{criterionID: "SC1", criterionStatus: models.CheckStatusFail, note: "L1:publish failed"},
+			expectation: traceabilityExpectation{criterionID: "SC1", criterionStatus: sharedmodels.CheckStatusFail, note: "L1:publish failed"},
 		},
 		{
 			name: "rule 4 beats an earlier unknown cover",
 			changeEvidence: func(evidence *TraceabilityEvidence) {
-				traceabilitySetNodeTestStatus(evidence, "publish", models.CheckStatusUnknown)
-				evidence.Simulation = &models.LayerResult{Status: models.CheckStatusFail}
+				traceabilitySetNodeTestStatus(evidence, "publish", sharedmodels.CheckStatusUnknown)
+				evidence.Simulation = &verifymodels.LayerResult{Status: sharedmodels.CheckStatusFail}
 			},
-			expectation: traceabilityExpectation{criterionID: "SC1", criterionStatus: models.CheckStatusFail, note: "L3:simulation failed"},
+			expectation: traceabilityExpectation{criterionID: "SC1", criterionStatus: sharedmodels.CheckStatusFail, note: "L3:simulation failed"},
 		},
 		{
 			name: "rule 4 simulation passes but a child failed (E30)",
 			changeEvidence: func(evidence *TraceabilityEvidence) {
-				evidence.Simulation = &models.LayerResult{
-					Status: models.CheckStatusPass,
-					Nodes:  []models.NodeResult{{ID: "publish", Status: models.CheckStatusFail}},
+				evidence.Simulation = &verifymodels.LayerResult{
+					Status: sharedmodels.CheckStatusPass,
+					Nodes:  []verifymodels.NodeResult{{ID: "publish", Status: sharedmodels.CheckStatusFail}},
 				}
 			},
 			expectation: traceabilityExpectation{
-				criterionID: "SC1", coverID: "L3:simulation", coverStatus: models.CheckStatusFail,
-				criterionStatus: models.CheckStatusFail, note: "L3:simulation failed",
+				criterionID: "SC1", coverID: "L3:simulation", coverStatus: sharedmodels.CheckStatusFail,
+				criterionStatus: sharedmodels.CheckStatusFail, note: "L3:simulation failed",
 			},
 		},
 		{
 			name: "rule 5 node test could not run",
 			changeEvidence: func(evidence *TraceabilityEvidence) {
-				traceabilitySetNodeTestStatus(evidence, "publish", models.CheckStatusErrorInfra)
+				traceabilitySetNodeTestStatus(evidence, "publish", sharedmodels.CheckStatusErrorInfra)
 			},
-			expectation: traceabilityExpectation{criterionID: "SC1", criterionStatus: models.CheckStatusErrorInfra, note: "L1:publish could not run"},
+			expectation: traceabilityExpectation{criterionID: "SC1", criterionStatus: sharedmodels.CheckStatusErrorInfra, note: "L1:publish could not run"},
 		},
 		{
 			name: "rule 6 first cover without evidence",
 			changeEvidence: func(evidence *TraceabilityEvidence) {
-				traceabilitySetNodeTestStatus(evidence, "publish", models.CheckStatusUnknown)
+				traceabilitySetNodeTestStatus(evidence, "publish", sharedmodels.CheckStatusUnknown)
 			},
-			expectation: traceabilityExpectation{criterionID: "SC1", criterionStatus: models.CheckStatusUnknown, note: "no evidence from L1:publish"},
+			expectation: traceabilityExpectation{criterionID: "SC1", criterionStatus: sharedmodels.CheckStatusUnknown, note: "no evidence from L1:publish"},
 		},
 		{
 			name: "rule 7 first warning cover in cover order (E21)",
 			changeEvidence: func(evidence *TraceabilityEvidence) {
-				traceabilitySetNodeTestStatus(evidence, "publish", models.CheckStatusWarn)
-				evidence.Simulation = &models.LayerResult{Status: models.CheckStatusWarn}
+				traceabilitySetNodeTestStatus(evidence, "publish", sharedmodels.CheckStatusWarn)
+				evidence.Simulation = &verifymodels.LayerResult{Status: sharedmodels.CheckStatusWarn}
 			},
-			expectation: traceabilityExpectation{criterionID: "SC1", criterionStatus: models.CheckStatusWarn, note: "L1:publish passed with warnings"},
+			expectation: traceabilityExpectation{criterionID: "SC1", criterionStatus: sharedmodels.CheckStatusWarn, note: "L1:publish passed with warnings"},
 		},
 	}
 
@@ -700,7 +705,7 @@ func TestScoreMatrixChoosesOneNotePerCriterion(t *testing.T) {
 }
 
 // traceabilityTwoCriteriaIntent returns the fixture intent without SC3, so every criterion can pass.
-func traceabilityTwoCriteriaIntent() *models.IntentContract {
+func traceabilityTwoCriteriaIntent() *intakemodels.IntentContract {
 	intent := newTraceabilityTestIntent()
 	intent.SuccessCriteria = intent.SuccessCriteria[:2]
 	return intent
@@ -713,7 +718,7 @@ func TestScoreMatrixReportsCoversOfUndefinedCriteriaAsWarnings(t *testing.T) {
 	spec.Nodes[2].Covers = []string{"SC1", "SC9", "SC9"}
 	spec.Nodes[3].Covers = []string{"SC1", "SC9"}
 	traceabilitySaveInputs(t, fileStore, traceabilityTwoCriteriaIntent(), spec)
-	traceabilitySaveGaps(t, fileStore, []models.Gap{})
+	traceabilitySaveGaps(t, fileStore, []researchmodels.Gap{})
 	service := newTraceabilityTestService(t, fileStore)
 
 	outcome, err := service.ScoreMatrix(context.Background(), traceabilityPassingEvidence())
@@ -728,11 +733,11 @@ func TestScoreMatrixReportsCoversOfUndefinedCriteriaAsWarnings(t *testing.T) {
 	if !reflect.DeepEqual(outcome.Layer.Notes, expectedNotes) {
 		t.Errorf("expected notes %q, got %q", expectedNotes, outcome.Layer.Notes)
 	}
-	if outcome.Layer.Status != models.CheckStatusWarn {
+	if outcome.Layer.Status != sharedmodels.CheckStatusWarn {
 		t.Errorf("expected the layer warn, got %q", outcome.Layer.Status)
 	}
 	for _, criterionID := range []string{"SC1", "SC2"} {
-		if result := traceabilityFindResult(t, outcome.Layer, criterionID); result.Status != models.CheckStatusPass {
+		if result := traceabilityFindResult(t, outcome.Layer, criterionID); result.Status != sharedmodels.CheckStatusPass {
 			t.Errorf("expected %s pass, got %+v", criterionID, result)
 		}
 	}
@@ -748,7 +753,7 @@ func TestScoreMatrixWithoutCriteriaIsUnknownNeverPass(t *testing.T) {
 		spec.Nodes[index].Covers = nil
 	}
 	traceabilitySaveInputs(t, fileStore, intent, spec)
-	traceabilitySaveGaps(t, fileStore, []models.Gap{})
+	traceabilitySaveGaps(t, fileStore, []researchmodels.Gap{})
 	service := newTraceabilityTestService(t, fileStore)
 
 	builtMatrix, buildError := service.BuildMatrix(context.Background())
@@ -767,7 +772,7 @@ func TestScoreMatrixWithoutCriteriaIsUnknownNeverPass(t *testing.T) {
 			t.Errorf("expected \"criteria\": [] in the saved file, got %s", savedData)
 		}
 	}
-	if outcome.Layer.Status != models.CheckStatusUnknown {
+	if outcome.Layer.Status != sharedmodels.CheckStatusUnknown {
 		t.Errorf("expected the layer unknown, got %q", outcome.Layer.Status)
 	}
 	if len(outcome.Layer.Notes) == 0 || outcome.Layer.Notes[0] != "the intent has no success criteria, so nothing can be traced" {
@@ -779,14 +784,14 @@ func TestScoreMatrixWithoutCriteriaIsUnknownNeverPass(t *testing.T) {
 
 	// unknown is only the floor: a failing adopted gap still shows, so the layer fails closed.
 	t.Run("a failing adopted gap outranks unknown", func(t *testing.T) {
-		traceabilitySaveGaps(t, fileStore, []models.Gap{traceabilityAdoptedGap([]string{})})
+		traceabilitySaveGaps(t, fileStore, []researchmodels.Gap{traceabilityAdoptedGap([]string{})})
 
 		outcome, err := service.ScoreMatrix(context.Background(), traceabilityPassingEvidence())
 
 		if err != nil {
 			t.Fatalf("expected no error, got %v", err)
 		}
-		if outcome.Layer.Status != models.CheckStatusFail {
+		if outcome.Layer.Status != sharedmodels.CheckStatusFail {
 			t.Errorf("expected the layer fail, got %q", outcome.Layer.Status)
 		}
 		expectedNotes := []string{
@@ -803,8 +808,8 @@ func TestScoreMatrixWithoutCriteriaIsUnknownNeverPass(t *testing.T) {
 func TestBuildAndScoreMatrixReturnIntentAndSpecErrorsUnchanged(t *testing.T) {
 	testCases := []struct {
 		name     string
-		intent   *models.IntentContract
-		spec     *models.WorkflowSpec
+		intent   *intakemodels.IntentContract
+		spec     *designmodels.WorkflowSpec
 		callName string
 	}{
 		{name: "build without intent", spec: newTraceabilityTestSpec(), callName: "build"},
@@ -817,7 +822,7 @@ func TestBuildAndScoreMatrixReturnIntentAndSpecErrorsUnchanged(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			fileStore := storage.NewMemoryFileStore()
 			traceabilitySaveInputs(t, fileStore, testCase.intent, testCase.spec)
-			traceabilitySaveGaps(t, fileStore, []models.Gap{})
+			traceabilitySaveGaps(t, fileStore, []researchmodels.Gap{})
 			logger, logOutput := newTraceabilityTestLogger()
 			service := newTraceabilityTestServiceWithLogger(fileStore, logger)
 
@@ -854,7 +859,7 @@ func TestBuildAndScoreMatrixReturnIntentAndSpecErrorsUnchanged(t *testing.T) {
 func TestScoreMatrixReturnsSavingErrorAndKeepsThePreviousFile(t *testing.T) {
 	memoryStore := storage.NewMemoryFileStore()
 	traceabilitySaveInputs(t, memoryStore, newTraceabilityTestIntent(), newTraceabilityTestSpec())
-	traceabilitySaveGaps(t, memoryStore, []models.Gap{})
+	traceabilitySaveGaps(t, memoryStore, []researchmodels.Gap{})
 	previousData := []byte("{\n  \"schema_version\": 1,\n  \"criteria\": []\n}\n")
 	if err := memoryStore.WriteFile(designrepositories.TraceabilityFile, previousData); err != nil {
 		t.Fatalf("could not write the previous file: %v", err)
@@ -900,7 +905,7 @@ func TestScoreMatrixReturnsSavingErrorAndKeepsThePreviousFile(t *testing.T) {
 func TestBuildAndScoreMatrixStopWhenTheContextIsDone(t *testing.T) {
 	countingStore := &traceabilityCountingFileStore{MemoryFileStore: storage.NewMemoryFileStore()}
 	traceabilitySaveInputs(t, countingStore.MemoryFileStore, newTraceabilityTestIntent(), newTraceabilityTestSpec())
-	traceabilitySaveGaps(t, countingStore.MemoryFileStore, []models.Gap{})
+	traceabilitySaveGaps(t, countingStore.MemoryFileStore, []researchmodels.Gap{})
 	service := newTraceabilityTestService(t, countingStore)
 	cancelledContext, cancel := context.WithCancel(context.Background())
 	cancel()
@@ -924,9 +929,9 @@ func TestBuildAndScoreMatrixStopWhenTheContextIsDone(t *testing.T) {
 func TestScoreMatrixIsRepeatableAndSavesWhatItReturns(t *testing.T) {
 	fileStore := storage.NewMemoryFileStore()
 	traceabilitySaveInputs(t, fileStore, newTraceabilityTestIntent(), newTraceabilityTestSpec())
-	adoptedGap := testutil.NewTestGap("G1", models.GapSeverityMust, models.GapDecisionAdopted)
+	adoptedGap := testutil.NewTestGap("G1", researchmodels.GapSeverityMust, researchmodels.GapDecisionAdopted)
 	adoptedGap.ClaimIDs = []string{"C7"}
-	traceabilitySaveGaps(t, fileStore, []models.Gap{adoptedGap})
+	traceabilitySaveGaps(t, fileStore, []researchmodels.Gap{adoptedGap})
 	logger, logOutput := newTraceabilityTestLogger()
 	service := newTraceabilityTestServiceWithLogger(fileStore, logger)
 
@@ -963,7 +968,7 @@ func TestScoreMatrixIsRepeatableAndSavesWhatItReturns(t *testing.T) {
 func TestScoreMatrixRebuildsCoversFromTheCurrentSpec(t *testing.T) {
 	fileStore := storage.NewMemoryFileStore()
 	traceabilitySaveInputs(t, fileStore, newTraceabilityTestIntent(), newTraceabilityTestSpec())
-	traceabilitySaveGaps(t, fileStore, []models.Gap{})
+	traceabilitySaveGaps(t, fileStore, []researchmodels.Gap{})
 	service := newTraceabilityTestService(t, fileStore)
 	builtMatrix, err := service.BuildMatrix(context.Background())
 	if err != nil {
@@ -986,7 +991,7 @@ func TestScoreMatrixRebuildsCoversFromTheCurrentSpec(t *testing.T) {
 		t.Errorf("expected no draft covers after the spec change, got %+v", criterion.Covers)
 	}
 	traceabilityCheckExpectations(t, outcome, []traceabilityExpectation{
-		{criterionID: "SC2", criterionStatus: models.CheckStatusUnknown, note: "no node covers SC2"},
+		{criterionID: "SC2", criterionStatus: sharedmodels.CheckStatusUnknown, note: "no node covers SC2"},
 	})
 }
 
@@ -995,18 +1000,18 @@ func TestScoreMatrixRebuildsCoversFromTheCurrentSpec(t *testing.T) {
 func TestBuildMatrixAddsANodeTestCoverOnlyForANonEmptyVerifyBlock(t *testing.T) {
 	testCases := []struct {
 		name            string
-		verify          models.NodeVerify
+		verify          designmodels.NodeVerify
 		expectNodeCover bool
 	}{
-		{name: "fixtures", verify: models.NodeVerify{Fixtures: []string{"fixtures/a.json"}}, expectNodeCover: true},
-		{name: "assert", verify: models.NodeVerify{Assert: []string{"out.id != ''"}}, expectNodeCover: true},
-		{name: "eval_set", verify: models.NodeVerify{Evals: "evals/check.jsonl"}, expectNodeCover: true},
-		{name: "rubric", verify: models.NodeVerify{Rubric: "rubric/tone.md"}, expectNodeCover: true},
-		{name: "contract_tests", verify: models.NodeVerify{ContractTests: []string{"contracts/a.json"}}, expectNodeCover: true},
-		{name: "mutants", verify: models.NodeVerify{Mutants: []string{"drop-key"}}, expectNodeCover: true},
-		{name: "empty", verify: models.NodeVerify{}, expectNodeCover: false},
-		{name: "thresholds only", verify: models.NodeVerify{Thresholds: map[string]float64{"accuracy": 0.9}}, expectNodeCover: false},
-		{name: "k only", verify: models.NodeVerify{K: 3}, expectNodeCover: false},
+		{name: "fixtures", verify: designmodels.NodeVerify{Fixtures: []string{"fixtures/a.json"}}, expectNodeCover: true},
+		{name: "assert", verify: designmodels.NodeVerify{Assert: []string{"out.id != ''"}}, expectNodeCover: true},
+		{name: "eval_set", verify: designmodels.NodeVerify{Evals: "evals/check.jsonl"}, expectNodeCover: true},
+		{name: "rubric", verify: designmodels.NodeVerify{Rubric: "rubric/tone.md"}, expectNodeCover: true},
+		{name: "contract_tests", verify: designmodels.NodeVerify{ContractTests: []string{"contracts/a.json"}}, expectNodeCover: true},
+		{name: "mutants", verify: designmodels.NodeVerify{Mutants: []string{"drop-key"}}, expectNodeCover: true},
+		{name: "empty", verify: designmodels.NodeVerify{}, expectNodeCover: false},
+		{name: "thresholds only", verify: designmodels.NodeVerify{Thresholds: map[string]float64{"accuracy": 0.9}}, expectNodeCover: false},
+		{name: "k only", verify: designmodels.NodeVerify{K: 3}, expectNodeCover: false},
 	}
 
 	for _, testCase := range testCases {
@@ -1038,10 +1043,10 @@ func TestBuildMatrixAddsANodeTestCoverOnlyForANonEmptyVerifyBlock(t *testing.T) 
 func TestBuildMatrixAddsTheSimulationCoverOnlyForDeterministicAndSimulatedClockChecks(t *testing.T) {
 	fileStore := storage.NewMemoryFileStore()
 	intent := newTraceabilityTestIntent()
-	intent.SuccessCriteria = []models.SuccessCriterion{
-		{ID: "SC1", Text: "deterministic", Check: models.CriterionCheckDeterministic},
-		{ID: "SC2", Text: "simulated clock", Check: models.CriterionCheckSimulatedClock},
-		{ID: "SC3", Text: "judge", Check: models.CriterionCheckJudge, Rubric: "rubric/tone.md"},
+	intent.SuccessCriteria = []intakemodels.SuccessCriterion{
+		{ID: "SC1", Text: "deterministic", Check: intakemodels.CriterionCheckDeterministic},
+		{ID: "SC2", Text: "simulated clock", Check: intakemodels.CriterionCheckSimulatedClock},
+		{ID: "SC3", Text: "judge", Check: intakemodels.CriterionCheckJudge, Rubric: "rubric/tone.md"},
 		{ID: "SC4", Text: "no check", Check: ""},
 		{ID: "SC5", Text: "wrong case", Check: "Deterministic"},
 		{ID: "SC6", Text: "underscore", Check: "simulated_clock"},
@@ -1075,13 +1080,13 @@ func TestBuildMatrixAddsTheSimulationCoverOnlyForDeterministicAndSimulatedClockC
 func TestBuildAndScoreMatrixTraceDuplicateAndBlankCriteriaAsGiven(t *testing.T) {
 	fileStore := storage.NewMemoryFileStore()
 	intent := newTraceabilityTestIntent()
-	intent.SuccessCriteria = []models.SuccessCriterion{
-		{ID: "SC1", Text: "first text", Check: models.CriterionCheckDeterministic},
-		{ID: "SC1", Text: "second text", Check: models.CriterionCheckDeterministic},
-		{ID: "", Text: "", Check: models.CriterionCheckJudge},
+	intent.SuccessCriteria = []intakemodels.SuccessCriterion{
+		{ID: "SC1", Text: "first text", Check: intakemodels.CriterionCheckDeterministic},
+		{ID: "SC1", Text: "second text", Check: intakemodels.CriterionCheckDeterministic},
+		{ID: "", Text: "", Check: intakemodels.CriterionCheckJudge},
 	}
 	traceabilitySaveInputs(t, fileStore, intent, newTraceabilityTestSpec())
-	traceabilitySaveGaps(t, fileStore, []models.Gap{})
+	traceabilitySaveGaps(t, fileStore, []researchmodels.Gap{})
 	service := newTraceabilityTestService(t, fileStore)
 
 	matrix, buildError := service.BuildMatrix(context.Background())
@@ -1105,7 +1110,7 @@ func TestBuildAndScoreMatrixTraceDuplicateAndBlankCriteriaAsGiven(t *testing.T) 
 	if identifiers := traceabilityCriterionIDs(outcome.Layer); !reflect.DeepEqual(identifiers, []string{"SC1", "SC1", ""}) {
 		t.Errorf("expected criterion results SC1, SC1 and blank, got %v", identifiers)
 	}
-	if outcome.Layer.Criteria[2].Status == models.CheckStatusPass || outcome.Layer.Status == models.CheckStatusPass {
+	if outcome.Layer.Criteria[2].Status == sharedmodels.CheckStatusPass || outcome.Layer.Status == sharedmodels.CheckStatusPass {
 		t.Errorf("expected the uncovered blank criterion and the layer never to pass, got %+v", outcome.Layer)
 	}
 }
@@ -1126,10 +1131,10 @@ func ablationNewTraceabilityService(fileStore storage.FileStore, ablation string
 func TestAblatedTraceabilityAddsTheAblatedNoteAsWarn(t *testing.T) {
 	testCases := []struct {
 		name string
-		gaps []models.Gap
+		gaps []researchmodels.Gap
 	}{
-		{name: "zero gaps (finder E34)", gaps: []models.Gap{}},
-		{name: "one adopted gap", gaps: []models.Gap{traceabilityAdoptedGap([]string{"C1"})}},
+		{name: "zero gaps (finder E34)", gaps: []researchmodels.Gap{}},
+		{name: "one adopted gap", gaps: []researchmodels.Gap{traceabilityAdoptedGap([]string{"C1"})}},
 	}
 
 	for _, testCase := range testCases {
@@ -1143,7 +1148,7 @@ func TestAblatedTraceabilityAddsTheAblatedNoteAsWarn(t *testing.T) {
 			}
 
 			plainOutcome, plainError := newTraceabilityTestService(t, plainStore).ScoreMatrix(context.Background(), traceabilityPassingEvidence())
-			ablatedOutcome, ablatedError := ablationNewTraceabilityService(ablatedStore, models.AblationNoResearch).ScoreMatrix(context.Background(), traceabilityPassingEvidence())
+			ablatedOutcome, ablatedError := ablationNewTraceabilityService(ablatedStore, benchmodels.AblationNoResearch).ScoreMatrix(context.Background(), traceabilityPassingEvidence())
 			blankOutcome, blankError := ablationNewTraceabilityService(blankStore, "").ScoreMatrix(context.Background(), traceabilityPassingEvidence())
 
 			if plainError != nil || ablatedError != nil || blankError != nil {
@@ -1158,10 +1163,10 @@ func TestAblatedTraceabilityAddsTheAblatedNoteAsWarn(t *testing.T) {
 			if noteCount != 1 {
 				t.Errorf("expected the ablated note once, got notes %q", ablatedOutcome.Layer.Notes)
 			}
-			if ablatedOutcome.Layer.Status == models.CheckStatusPass {
+			if ablatedOutcome.Layer.Status == sharedmodels.CheckStatusPass {
 				t.Errorf("expected L4 never pass under no-research, got %q", ablatedOutcome.Layer.Status)
 			}
-			if plainOutcome.Layer.Status == models.CheckStatusPass && ablatedOutcome.Layer.Status != models.CheckStatusWarn {
+			if plainOutcome.Layer.Status == sharedmodels.CheckStatusPass && ablatedOutcome.Layer.Status != sharedmodels.CheckStatusWarn {
 				t.Errorf("expected a passing layer to become warn, got %q", ablatedOutcome.Layer.Status)
 			}
 			if !reflect.DeepEqual(ablatedOutcome.GapChecks, plainOutcome.GapChecks) {

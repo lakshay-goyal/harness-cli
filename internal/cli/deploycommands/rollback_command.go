@@ -7,7 +7,7 @@ import (
 
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/cli/sharedcommands"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/deploymodels"
 	"harness_cli/internal/services/deploy"
 )
 
@@ -31,7 +31,7 @@ func NewRollbackCommand(versionService deploy.VersionService) *cobra.Command {
 			}
 
 			// 2. Call the service; a rollback the user asks for always has the cause "user".
-			request := deploy.RollbackRequest{ToVersion: toVersion, Cause: models.RollbackCauseUser}
+			request := deploy.RollbackRequest{ToVersion: toVersion, Cause: deploymodels.RollbackCauseUser}
 			change, err := versionService.Rollback(request)
 			if err != nil {
 				return err

@@ -6,7 +6,9 @@ import (
 
 	"harness_cli/internal/adapters"
 	"harness_cli/internal/apperrors/bencherrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/benchmodels"
+	"harness_cli/internal/models/deploymodels"
+	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/repositories/benchrepositories"
 	"harness_cli/internal/requests"
 	"harness_cli/internal/services/design"
@@ -40,11 +42,11 @@ func (service *benchContributionService) guardConsentGiven(request requests.Benc
 }
 
 // guardRunIsFailed refuses a run that is not in the index, or whose last line is not "failed" (R03).
-func guardRunIsFailed(runID string, lastEntry *models.RunIndexEntry) error {
+func guardRunIsFailed(runID string, lastEntry *deploymodels.RunIndexEntry) error {
 	if lastEntry == nil {
 		return bencherrors.NewErrBenchContributionRunNotFound(runID)
 	}
-	if lastEntry.Status != models.RunStatusFailed {
+	if lastEntry.Status != deploymodels.RunStatusFailed {
 		return bencherrors.NewErrBenchContributionRunNotFailed(runID, lastEntry.Status)
 	}
 	return nil
@@ -75,7 +77,7 @@ func (service *benchContributionService) guardContributionIsNew(taskID string) e
 
 // CheckContributionDraft runs S59's task checks on a draft; the first broken rule is returned as
 // ErrBenchContributionDraftInvalid (exit 6).
-func CheckContributionDraft(task *models.BenchTask, specService design.SpecService) error {
+func CheckContributionDraft(task *benchmodels.BenchTask, specService design.SpecService) error {
 	reason := firstBrokenTaskRule(task)
 	if reason == "" {
 		reason = firstBrokenPersonaOrSpecRule(task, specService)
@@ -90,11 +92,11 @@ func CheckContributionDraft(task *models.BenchTask, specService design.SpecServi
 }
 
 // firstBrokenTaskRule checks rules 1–5 of §4.6: id, schema version, request, labels and gaps.
-func firstBrokenTaskRule(task *models.BenchTask) string {
+func firstBrokenTaskRule(task *benchmodels.BenchTask) string {
 	if !benchRunnerTaskIDPattern.MatchString(task.ID) {
 		return fmt.Sprintf(contributionReasonBadTaskID, task.ID)
 	}
-	if task.SchemaVersion != models.CurrentBenchTaskSchemaVersion {
+	if task.SchemaVersion != benchmodels.CurrentBenchTaskSchemaVersion {
 		return fmt.Sprintf(contributionReasonSchemaVersion, task.SchemaVersion)
 	}
 	if strings.TrimSpace(task.Request) == "" {
@@ -113,7 +115,7 @@ func firstBrokenTaskRule(task *models.BenchTask) string {
 }
 
 // firstBrokenGapRule checks rule 5: at least one gap, and each gap has a non-blank keyword (S66 gap recall).
-func firstBrokenGapRule(gaps []models.BenchGap) string {
+func firstBrokenGapRule(gaps []benchmodels.BenchGap) string {
 	if len(gaps) == 0 {
 		return contributionReasonNoGap
 	}
@@ -137,7 +139,7 @@ func hasNonBlankText(texts []string) bool {
 
 // firstBrokenPersonaOrSpecRule checks rules 6 and 7: the persona passes CheckPersona and the reference spec has
 // no S05 problem.
-func firstBrokenPersonaOrSpecRule(task *models.BenchTask, specService design.SpecService) string {
+func firstBrokenPersonaOrSpecRule(task *benchmodels.BenchTask, specService design.SpecService) string {
 	if task.Persona == nil {
 		return contributionReasonPersonaMissing
 	}
@@ -160,7 +162,7 @@ func firstBrokenPersonaOrSpecRule(task *models.BenchTask, specService design.Spe
 
 // firstBrokenOracleRule checks rules 8–10: at least one check, every rule parses, and every check names an
 // operation of a write node, except an "exactly 0 … in total" rule (S59 R16).
-func firstBrokenOracleRule(task *models.BenchTask) string {
+func firstBrokenOracleRule(task *benchmodels.BenchTask) string {
 	if len(task.StateOracle.Checks) == 0 {
 		return contributionReasonNoOracleCheck
 	}
@@ -180,7 +182,7 @@ func firstBrokenOracleRule(task *models.BenchTask) string {
 
 // contributionWriteOperations lists "<connector>/<operation>" of every write node of the spec that uses an
 // mcp: connector.
-func contributionWriteOperations(spec *models.WorkflowSpec) map[string]bool {
+func contributionWriteOperations(spec *designmodels.WorkflowSpec) map[string]bool {
 	writeOperations := map[string]bool{}
 	for _, node := range spec.Nodes {
 		connector, operation, isWriteNode := contributionWriteNodeOperation(node)
@@ -193,8 +195,8 @@ func contributionWriteOperations(spec *models.WorkflowSpec) map[string]bool {
 
 // contributionWriteNodeOperation returns the connector and operation of a write node with
 // "uses: mcp:<connector>/<operation>"; ok is false for any other node.
-func contributionWriteNodeOperation(node models.SpecNode) (connector string, operation string, ok bool) {
-	if node.Effects != models.NodeEffectWrite && node.Effects != models.NodeEffectExternalWrite {
+func contributionWriteNodeOperation(node designmodels.SpecNode) (connector string, operation string, ok bool) {
+	if node.Effects != designmodels.NodeEffectWrite && node.Effects != designmodels.NodeEffectExternalWrite {
 		return "", "", false
 	}
 	return splitContributionMCPUses(node.Uses)

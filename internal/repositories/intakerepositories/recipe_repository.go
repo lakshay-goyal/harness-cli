@@ -8,7 +8,7 @@ import (
 	"sort"
 	"strings"
 
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/repositories/sharedrepositories"
 )
 
@@ -24,9 +24,9 @@ const recipePathSegmentCount = 2
 // RecipeRepository reads the recipe library. It only reads: recipes are build assets.
 type RecipeRepository interface {
 	// ListRecipeSummaries returns every recipe's front-matter summary, sorted by id.
-	ListRecipeSummaries() ([]models.RecipeSummary, error)
+	ListRecipeSummaries() ([]intakemodels.RecipeSummary, error)
 	// FindRecipe returns one full recipe, or (nil, nil) when the file does not exist.
-	FindRecipe(id string) (*models.Recipe, error)
+	FindRecipe(id string) (*intakemodels.Recipe, error)
 }
 
 // RecipeDecodeError says one RECIPE.md is not a valid recipe file. Path names the file; Err is the reason.
@@ -56,19 +56,19 @@ func NewRecipeRepository(recipeFiles fs.FS, libraryDirectory string) RecipeRepos
 }
 
 // ListRecipeSummaries walks the library, decodes the front matter of every RECIPE.md and sorts by id.
-func (repository *recipeRepository) ListRecipeSummaries() ([]models.RecipeSummary, error) {
+func (repository *recipeRepository) ListRecipeSummaries() ([]intakemodels.RecipeSummary, error) {
 	recipePaths, err := repository.findRecipePaths()
 	if err != nil {
 		return nil, err
 	}
 
-	summaries := []models.RecipeSummary{}
+	summaries := []intakemodels.RecipeSummary{}
 	for _, recipePath := range recipePaths {
 		recipe, err := repository.readRecipeFile(recipePath)
 		if err != nil {
 			return nil, err
 		}
-		summaries = append(summaries, models.RecipeSummary{
+		summaries = append(summaries, intakemodels.RecipeSummary{
 			ID:          recipe.ID,
 			Version:     recipe.Version,
 			Title:       recipe.Title,
@@ -82,7 +82,7 @@ func (repository *recipeRepository) ListRecipeSummaries() ([]models.RecipeSummar
 }
 
 // FindRecipe reads <library>/<id>/RECIPE.md. A missing file is (nil, nil).
-func (repository *recipeRepository) FindRecipe(id string) (*models.Recipe, error) {
+func (repository *recipeRepository) FindRecipe(id string) (*intakemodels.Recipe, error) {
 	recipePath := repository.libraryDirectory + "/" + id + "/" + RecipeFileName
 
 	recipe, err := repository.readRecipeFile(recipePath)
@@ -114,7 +114,7 @@ func (repository *recipeRepository) findRecipePaths() ([]string, error) {
 }
 
 // readRecipeFile reads one file and decodes it. Read errors come back raw; a bad file is a RecipeDecodeError.
-func (repository *recipeRepository) readRecipeFile(recipePath string) (*models.Recipe, error) {
+func (repository *recipeRepository) readRecipeFile(recipePath string) (*intakemodels.Recipe, error) {
 	fileBytes, err := fs.ReadFile(repository.recipeFiles, recipePath)
 	if err != nil {
 		return nil, err
@@ -139,7 +139,7 @@ func (repository *recipeRepository) expectedRecipeID(recipePath string) string {
 }
 
 // decodeRecipeFile splits the file, decodes the front matter, checks the id and fills body and hash.
-func decodeRecipeFile(fileBytes []byte, expectedID string) (*models.Recipe, error) {
+func decodeRecipeFile(fileBytes []byte, expectedID string) (*intakemodels.Recipe, error) {
 	if expectedID == "" {
 		return nil, errors.New("a recipe must sit in a <domain>/<name> folder")
 	}
@@ -149,7 +149,7 @@ func decodeRecipeFile(fileBytes []byte, expectedID string) (*models.Recipe, erro
 		return nil, err
 	}
 
-	var recipe models.Recipe
+	var recipe intakemodels.Recipe
 	if err := sharedrepositories.DecodeYAMLStrict([]byte(frontMatter), &recipe); err != nil {
 		return nil, err
 	}

@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/repositories/designrepositories"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
@@ -16,7 +16,7 @@ const n8nGoldenFolder = "testdata/golden/n8n"
 
 // n8nGoldenCompare compiles a spec and checks the three files against the golden folder of the case.
 // With the S34 -update flag (typeScriptGoldenUpdate) it rewrites the folder instead.
-func n8nGoldenCompare(t *testing.T, caseName string, spec *models.WorkflowSpec) {
+func n8nGoldenCompare(t *testing.T, caseName string, spec *designmodels.WorkflowSpec) {
 	t.Helper()
 
 	outputStore := storage.NewMemoryFileStore()
@@ -56,25 +56,25 @@ func n8nGoldenWrite(t *testing.T, goldenPath string, content string) {
 }
 
 // newN8nSupportedKindsSpec returns a webhook spec with every node kind n8n supports, in a chain.
-func newN8nSupportedKindsSpec() *models.WorkflowSpec {
-	return &models.WorkflowSpec{
+func newN8nSupportedKindsSpec() *designmodels.WorkflowSpec {
+	return &designmodels.WorkflowSpec{
 		Version: 1,
 		ID:      "supported-kinds",
 		Intent:  ".forge/intent.yaml",
-		Trigger: models.SpecTrigger{Type: models.SpecTriggerWebhook},
-		Schemas: map[string]models.JSONSchemaSubset{
-			"Lead": {Type: "object", Properties: map[string]models.JSONSchemaSubset{"email": {Type: "string", Format: "email"}, "score": {Type: "integer"}}},
+		Trigger: designmodels.SpecTrigger{Type: designmodels.SpecTriggerWebhook},
+		Schemas: map[string]designmodels.JSONSchemaSubset{
+			"Lead": {Type: "object", Properties: map[string]designmodels.JSONSchemaSubset{"email": {Type: "string", Format: "email"}, "score": {Type: "integer"}}},
 		},
 		Secrets: []string{"CRM_API_TOKEN"},
-		Nodes: []models.SpecNode{
-			{ID: "fetch", Kind: models.NodeKindAction, Uses: "mcp:x/read_timeline", Effects: models.NodeEffectRead, Out: models.NodeOutput{Schema: "Lead"}},
-			{ID: "crm", Kind: models.NodeKindAction, Uses: "mcp:hubspot/create_contact", Effects: models.NodeEffectExternalWrite, DataEgress: []string{"api.hubapi.com"}},
-			{ID: "draft", Kind: models.NodeKindLLM, Model: "claude-sonnet-5-5", Prompt: "prompts/draft.md@2"},
-			{ID: "guard", Kind: models.NodeKindCheck, Rules: []string{"a \"quote\"\n*/ </script>", "no_duplicates"}, OnFail: "stop"},
-			{ID: "shape", Kind: models.NodeKindTransform},
-			{ID: "pause", Kind: models.NodeKindWait, Timeout: "90m"},
-			{ID: "approve", Kind: models.NodeKindHuman, Human: &models.HumanGate{Channel: "slack", Timeout: "4h"}},
-			{ID: "remember", Kind: models.NodeKindStore, IdempotencyKey: "sha256(email)", Retry: &models.RetryPolicy{Max: 2}, RateLimit: "research://claims/C1"},
+		Nodes: []designmodels.SpecNode{
+			{ID: "fetch", Kind: designmodels.NodeKindAction, Uses: "mcp:x/read_timeline", Effects: designmodels.NodeEffectRead, Out: designmodels.NodeOutput{Schema: "Lead"}},
+			{ID: "crm", Kind: designmodels.NodeKindAction, Uses: "mcp:hubspot/create_contact", Effects: designmodels.NodeEffectExternalWrite, DataEgress: []string{"api.hubapi.com"}},
+			{ID: "draft", Kind: designmodels.NodeKindLLM, Model: "claude-sonnet-5-5", Prompt: "prompts/draft.md@2"},
+			{ID: "guard", Kind: designmodels.NodeKindCheck, Rules: []string{"a \"quote\"\n*/ </script>", "no_duplicates"}, OnFail: "stop"},
+			{ID: "shape", Kind: designmodels.NodeKindTransform},
+			{ID: "pause", Kind: designmodels.NodeKindWait, Timeout: "90m"},
+			{ID: "approve", Kind: designmodels.NodeKindHuman, Human: &designmodels.HumanGate{Channel: "slack", Timeout: "4h"}},
+			{ID: "remember", Kind: designmodels.NodeKindStore, IdempotencyKey: "sha256(email)", Retry: &designmodels.RetryPolicy{Max: 2}, RateLimit: "research://claims/C1"},
 		},
 		Edges: [][2]string{{"fetch", "crm"}, {"crm", "draft"}, {"draft", "guard"}, {"guard", "shape"}, {"shape", "pause"}, {"pause", "approve"}, {"approve", "remember"}},
 	}

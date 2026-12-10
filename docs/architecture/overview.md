@@ -88,7 +88,7 @@ can therefore pass an in-memory store and a fixed clock: see `internal/services/
 
 Use the `new-service` skill. It creates these files, in this order:
 
-1. `internal/models/intent_contract.go`
+1. `internal/models/intakemodels/intent_contract.go`
 2. `internal/apperrors/intakeerrors/intent_errors.go`
 3. `internal/repositories/intakerepositories/intent_repository.go` (+ test)
 4. `internal/requests/<action>_intent_request.go` (+ test)
@@ -147,9 +147,9 @@ Files are under `internal/`.
 
 | PRD component | Package(s) and files |
 |---|---|
-| Phase orchestrator (state machine) | `services/shared/phase_service.go`, `models/project_state.go` |
+| Phase orchestrator (state machine) | `services/shared/phase_service.go`, `models/sharedmodels/project_state.go` |
 | Pipeline (`forge new`, `resume`, `exec`) | `services/pipeline/pipeline_service.go`, `services/execution/exec_service.go` |
-| Intent Contract / Workflow Spec | `models/intent_contract.go`, `models/workflow_spec.go` |
+| Intent Contract / Workflow Spec | `models/intakemodels/intent_contract.go`, `models/designmodels/workflow_spec.go` |
 | Intake and use policy | `services/intake/intake_service.go`, `services/intake/slot_engine.go`, `services/shared/use_policy_service.go` |
 | Research, claims and gaps | `services/research/research_facet_service.go`, `services/research/quote_verifier_service.go`, `services/research/gap_service.go`, `services/monitor/claim_recheck_service.go` |
 | L0 spec lint | `services/design/spec_lint_service.go`, one rule per file in `services/lintrules/` |

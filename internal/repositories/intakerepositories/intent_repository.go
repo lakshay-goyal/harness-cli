@@ -10,7 +10,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"harness_cli/internal/apperrors/intakeerrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/repositories/sharedrepositories"
 	"harness_cli/internal/storage"
 )
@@ -27,9 +27,9 @@ var judgeShorthandPattern = regexp.MustCompile(`^judge\((.*)\)$`)
 
 // IntentRepository saves and loads intent.yaml.
 type IntentRepository interface {
-	SaveIntent(intent *models.IntentContract) error
+	SaveIntent(intent *intakemodels.IntentContract) error
 	// FindIntent returns an fs.ErrNotExist error when there is no file, and an *IntentDecodeError when it is malformed.
-	FindIntent() (*models.IntentContract, error)
+	FindIntent() (*intakemodels.IntentContract, error)
 	IntentExists() (bool, error)
 	// StorageLocation is the full location of intent.yaml (used in messages).
 	StorageLocation() string
@@ -83,9 +83,9 @@ func (decodeError *IntentDecodeError) Unwrap() error {
 // intentFileDocument is the shape of intent.yaml on disk: the contract plus inputs and outputs written
 // as one-key mappings (`- resume: file://resume.pdf`), which the model keeps as NamedSource values.
 type intentFileDocument struct {
-	models.IntentContract `yaml:",inline"`
-	Inputs                []map[string]any `yaml:"inputs,omitempty"`
-	Outputs               []map[string]any `yaml:"outputs,omitempty"`
+	intakemodels.IntentContract `yaml:",inline"`
+	Inputs                      []map[string]any `yaml:"inputs,omitempty"`
+	Outputs                     []map[string]any `yaml:"outputs,omitempty"`
 }
 
 type intentRepository struct {
@@ -98,7 +98,7 @@ func NewIntentRepository(fileStore storage.FileStore) IntentRepository {
 }
 
 // SaveIntent writes the contract as YAML in one atomic write. Checks are always written in long form.
-func (repository *intentRepository) SaveIntent(intent *models.IntentContract) error {
+func (repository *intentRepository) SaveIntent(intent *intakemodels.IntentContract) error {
 	inputs, err := fromNamedSources("inputs", intent.Inputs)
 	if err != nil {
 		return err
@@ -117,7 +117,7 @@ func (repository *intentRepository) SaveIntent(intent *models.IntentContract) er
 }
 
 // FindIntent reads intent.yaml and turns the PRD short forms into the model's long form.
-func (repository *intentRepository) FindIntent() (*models.IntentContract, error) {
+func (repository *intentRepository) FindIntent() (*intakemodels.IntentContract, error) {
 	data, err := repository.fileStore.ReadFile(intentFileName)
 	if err != nil {
 		return nil, err
@@ -141,7 +141,7 @@ func (repository *intentRepository) StorageLocation() string {
 }
 
 // decodeIntentDocument decodes the YAML strictly and converts sources and judge shorthands.
-func decodeIntentDocument(data []byte) (*models.IntentContract, error) {
+func decodeIntentDocument(data []byte) (*intakemodels.IntentContract, error) {
 	var document intentFileDocument
 	if err := sharedrepositories.DecodeYAMLStrict(data, &document); err != nil {
 		return nil, err
@@ -170,12 +170,12 @@ func decodeIntentDocument(data []byte) (*models.IntentContract, error) {
 }
 
 // toNamedSources turns one-key entries into NamedSource values: text becomes Value, a mapping becomes Settings.
-func toNamedSources(listName string, entries []map[string]any) ([]models.NamedSource, error) {
+func toNamedSources(listName string, entries []map[string]any) ([]intakemodels.NamedSource, error) {
 	if entries == nil {
 		return nil, nil
 	}
 
-	sources := []models.NamedSource{}
+	sources := []intakemodels.NamedSource{}
 	for index, entry := range entries {
 		if len(entry) != 1 {
 			return nil, intakeerrors.NewErrIntentFileShape(fmt.Sprintf("%s[%d]: each entry needs exactly one name", listName, index))
@@ -192,19 +192,19 @@ func toNamedSources(listName string, entries []map[string]any) ([]models.NamedSo
 }
 
 // toNamedSource converts the value of one entry; anything other than text or a text-keyed mapping is an error.
-func toNamedSource(listName string, index int, name string, value any) (models.NamedSource, error) {
+func toNamedSource(listName string, index int, name string, value any) (intakemodels.NamedSource, error) {
 	switch typedValue := value.(type) {
 	case string:
-		return models.NamedSource{Name: name, Value: typedValue}, nil
+		return intakemodels.NamedSource{Name: name, Value: typedValue}, nil
 	case map[any]any:
-		return models.NamedSource{}, intakeerrors.NewErrIntentFileShape(fmt.Sprintf("%s[%d]: the settings of %q must use text keys", listName, index, name))
+		return intakemodels.NamedSource{}, intakeerrors.NewErrIntentFileShape(fmt.Sprintf("%s[%d]: the settings of %q must use text keys", listName, index, name))
 	case map[string]any:
 		if hasNonTextKeys(typedValue) {
-			return models.NamedSource{}, intakeerrors.NewErrIntentFileShape(fmt.Sprintf("%s[%d]: the settings of %q must use text keys", listName, index, name))
+			return intakemodels.NamedSource{}, intakeerrors.NewErrIntentFileShape(fmt.Sprintf("%s[%d]: the settings of %q must use text keys", listName, index, name))
 		}
-		return models.NamedSource{Name: name, Settings: typedValue}, nil
+		return intakemodels.NamedSource{Name: name, Settings: typedValue}, nil
 	default:
-		return models.NamedSource{}, intakeerrors.NewErrIntentFileShape(fmt.Sprintf("%s[%d]: the value of %q must be text or a mapping", listName, index, name))
+		return intakemodels.NamedSource{}, intakeerrors.NewErrIntentFileShape(fmt.Sprintf("%s[%d]: the value of %q must be text or a mapping", listName, index, name))
 	}
 }
 
@@ -232,7 +232,7 @@ func hasNonTextKeys(value any) bool {
 
 // fromNamedSources turns NamedSource values back into one-key entries. A source with both a value
 // and settings cannot be written in that form, so it is refused before anything is written.
-func fromNamedSources(listName string, sources []models.NamedSource) ([]map[string]any, error) {
+func fromNamedSources(listName string, sources []intakemodels.NamedSource) ([]map[string]any, error) {
 	if sources == nil {
 		return nil, nil
 	}
@@ -253,7 +253,7 @@ func fromNamedSources(listName string, sources []models.NamedSource) ([]map[stri
 
 // splitJudgeShorthand turns `check: judge(x)` into `check: judge` + `rubric: x`. An explicit rubric
 // that names a different file is an error, because the file would say two things at once.
-func splitJudgeShorthand(index int, criterion models.SuccessCriterion) (models.SuccessCriterion, error) {
+func splitJudgeShorthand(index int, criterion intakemodels.SuccessCriterion) (intakemodels.SuccessCriterion, error) {
 	match := judgeShorthandPattern.FindStringSubmatch(criterion.Check)
 	if match == nil {
 		return criterion, nil
@@ -264,7 +264,7 @@ func splitJudgeShorthand(index int, criterion models.SuccessCriterion) (models.S
 		return criterion, intakeerrors.NewErrIntentFileShape(fmt.Sprintf("success_criteria[%d]: check names rubric %q but rubric is %q",
 			index, shorthandRubric, criterion.Rubric))
 	}
-	criterion.Check = models.CriterionCheckJudge
+	criterion.Check = intakemodels.CriterionCheckJudge
 	criterion.Rubric = shorthandRubric
 	return criterion, nil
 }

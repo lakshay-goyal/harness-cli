@@ -9,14 +9,14 @@ import (
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/apperrors/verifyerrors"
 	"harness_cli/internal/config"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/sharedmodels"
 )
 
 // noCoreForFallbackReason is the fallback reason when the factory was given no core adapter.
 const noCoreForFallbackReason = "no agent core is configured"
 
 // NewJudgeAdapterFromConfig builds the judge FORGE_JUDGE names. core may be nil; then the codex judge has no fallback.
-func NewJudgeAdapterFromConfig(judgeConfig config.JudgeConfig, runner ProcessRunner, core CoreAdapter, judgeProfile models.AgentProfile) (JudgeAdapter, error) {
+func NewJudgeAdapterFromConfig(judgeConfig config.JudgeConfig, runner ProcessRunner, core CoreAdapter, judgeProfile sharedmodels.AgentProfile) (JudgeAdapter, error) {
 	switch judgeConfig.Judge {
 	case config.JudgeCodex:
 		return newFallbackJudgeAdapter(judgeConfig, runner, core, judgeProfile), nil
@@ -32,7 +32,7 @@ func NewJudgeAdapterFromConfig(judgeConfig config.JudgeConfig, runner ProcessRun
 }
 
 // newFallbackJudgeAdapter builds the codex judge with the core judge (on the fallback model) behind it.
-func newFallbackJudgeAdapter(judgeConfig config.JudgeConfig, runner ProcessRunner, core CoreAdapter, judgeProfile models.AgentProfile) JudgeAdapter {
+func newFallbackJudgeAdapter(judgeConfig config.JudgeConfig, runner ProcessRunner, core CoreAdapter, judgeProfile sharedmodels.AgentProfile) JudgeAdapter {
 	var fallback JudgeAdapter
 	if core != nil {
 		fallbackProfile := judgeProfile

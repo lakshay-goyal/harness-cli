@@ -13,7 +13,7 @@ import (
 
 	"harness_cli/internal/apperrors/designerrors"
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/designmodels"
 )
 
 // Limits of a spec review verdict. They match the embedded schema.
@@ -33,12 +33,12 @@ var (
 
 // ParseSpecReviewVerdict checks a verdict against the strict shape and returns the findings in model order.
 // The reason of the error names the first problem, e.g. "findings[2].severity must be block, major or minor".
-func ParseSpecReviewVerdict(verdictJSON []byte, nodeIdentifiers []string) ([]models.SpecReviewFinding, error) {
+func ParseSpecReviewVerdict(verdictJSON []byte, nodeIdentifiers []string) ([]designmodels.SpecReviewFinding, error) {
 	rawFindings, err := splitSpecReviewVerdict(verdictJSON)
 	if err != nil {
 		return nil, err
 	}
-	findings := []models.SpecReviewFinding{}
+	findings := []designmodels.SpecReviewFinding{}
 	for position, rawFinding := range rawFindings {
 		finding, err := parseSpecReviewFinding(rawFinding, position, nodeIdentifiers)
 		if err != nil {
@@ -99,27 +99,27 @@ func specReviewStartsWith(text []byte, first byte) bool {
 }
 
 // parseSpecReviewFinding checks one finding and returns it without an id.
-func parseSpecReviewFinding(rawFinding json.RawMessage, position int, nodeIdentifiers []string) (models.SpecReviewFinding, error) {
+func parseSpecReviewFinding(rawFinding json.RawMessage, position int, nodeIdentifiers []string) (designmodels.SpecReviewFinding, error) {
 	label := fmt.Sprintf("findings[%d]", position)
 	fields, err := decodeSpecReviewObject(rawFinding)
 	if err != nil {
-		return models.SpecReviewFinding{}, designerrors.NewErrSpecReviewVerdictInvalid(label + " must be an object")
+		return designmodels.SpecReviewFinding{}, designerrors.NewErrSpecReviewVerdictInvalid(label + " must be an object")
 	}
 	extraNames := specReviewExtraFieldNames(fields, specReviewFindingFieldNames)
 	if len(extraNames) > 0 {
-		return models.SpecReviewFinding{}, designerrors.NewErrSpecReviewVerdictInvalid(fmt.Sprintf("%s.%s is not allowed", label, shortenSpecReviewFieldName(extraNames[0])))
+		return designmodels.SpecReviewFinding{}, designerrors.NewErrSpecReviewVerdictInvalid(fmt.Sprintf("%s.%s is not allowed", label, shortenSpecReviewFieldName(extraNames[0])))
 	}
 	texts := map[string]string{}
 	for _, fieldName := range []string{"severity", "node", "problem", "fix"} {
 		text, err := readSpecReviewText(fields, label, fieldName)
 		if err != nil {
-			return models.SpecReviewFinding{}, err
+			return designmodels.SpecReviewFinding{}, err
 		}
 		texts[fieldName] = text
 	}
-	finding := models.SpecReviewFinding{Severity: texts["severity"], Node: texts["node"], Problem: texts["problem"], Fix: texts["fix"]}
+	finding := designmodels.SpecReviewFinding{Severity: texts["severity"], Node: texts["node"], Problem: texts["problem"], Fix: texts["fix"]}
 	if err := checkSpecReviewFindingRules(finding, label, nodeIdentifiers); err != nil {
-		return models.SpecReviewFinding{}, err
+		return designmodels.SpecReviewFinding{}, err
 	}
 	return finding, nil
 }
@@ -165,9 +165,9 @@ func readSpecReviewText(fields map[string]json.RawMessage, label string, fieldNa
 }
 
 // checkSpecReviewFindingRules applies the value rules of one finding.
-func checkSpecReviewFindingRules(finding models.SpecReviewFinding, label string, nodeIdentifiers []string) error {
+func checkSpecReviewFindingRules(finding designmodels.SpecReviewFinding, label string, nodeIdentifiers []string) error {
 	switch finding.Severity {
-	case models.SpecReviewSeverityBlock, models.SpecReviewSeverityMajor, models.SpecReviewSeverityMinor:
+	case designmodels.SpecReviewSeverityBlock, designmodels.SpecReviewSeverityMajor, designmodels.SpecReviewSeverityMinor:
 	default:
 		return designerrors.NewErrSpecReviewVerdictInvalid(label + ".severity must be block, major or minor")
 	}
@@ -208,7 +208,7 @@ func guardSpecReviewPath(specPath string) error {
 }
 
 // guardSpecIsLoaded makes sure the spec service gave back a spec.
-func guardSpecIsLoaded(spec *models.WorkflowSpec, specPath string) error {
+func guardSpecIsLoaded(spec *designmodels.WorkflowSpec, specPath string) error {
 	if spec == nil {
 		return designerrors.NewErrSpecMalformed(specPath, errors.New("the spec is empty"))
 	}

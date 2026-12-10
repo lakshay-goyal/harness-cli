@@ -10,7 +10,7 @@ import (
 	"harness_cli/internal/apperrors/bencherrors"
 	"harness_cli/internal/apperrors/executionerrors"
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/services/pipeline"
 	"harness_cli/internal/services/shared"
 	"harness_cli/internal/testutil"
@@ -26,40 +26,40 @@ type execTestAnswerEventData struct {
 }
 
 // execTestPersona is a valid persona with one hidden requirement (slot preferences) and the given gates block.
-func execTestPersona(gates map[string]string) *models.Persona {
-	return &models.Persona{
-		SchemaVersion:         models.CurrentPersonaSchemaVersion,
+func execTestPersona(gates map[string]string) *sharedmodels.Persona {
+	return &sharedmodels.Persona{
+		SchemaVersion:         sharedmodels.CurrentPersonaSchemaVersion,
 		ID:                    "exec-tester",
 		Name:                  "Robin, who wants remote roles",
 		DefaultFreeTextAnswer: "No preference; use your best judgement.",
 		Gates:                 gates,
-		HiddenRequirements: []models.HiddenRequirement{
+		HiddenRequirements: []sharedmodels.HiddenRequirement{
 			{
 				ID:       "H1",
 				Text:     "Only remote roles.",
 				Slots:    []string{"preferences"},
 				Keywords: []string{"remote"},
 				Answer:   "Remote only, please.",
-				Recall:   models.PersonaRecall{Fields: []string{"constraints"}, ContainsAny: []string{"remote"}},
+				Recall:   sharedmodels.PersonaRecall{Fields: []string{"constraints"}, ContainsAny: []string{"remote"}},
 			},
 		},
 	}
 }
 
 // execTestSignQuestion is the S69 sign-intent gate question.
-func execTestSignQuestion() models.Question {
-	return models.Question{ID: pipeline.PipelineSignQuestionID, Kind: models.QuestionKindConfirm, Text: "Sign the intent contract?", Default: models.ConfirmAnswerNo}
+func execTestSignQuestion() sharedmodels.Question {
+	return sharedmodels.Question{ID: pipeline.PipelineSignQuestionID, Kind: sharedmodels.QuestionKindConfirm, Text: "Sign the intent contract?", Default: sharedmodels.ConfirmAnswerNo}
 }
 
 // execTestDesignPickQuestion is the S38 design-pick gate question with three options, b recommended.
-func execTestDesignPickQuestion() models.Question {
-	return models.Question{ID: "design.pick_variant", Kind: models.QuestionKindSingleChoice, Text: "Pick a design variant",
-		Options: []models.QuestionOption{{Value: "a"}, {Value: "b"}, {Value: "c"}}, Recommended: "b"}
+func execTestDesignPickQuestion() sharedmodels.Question {
+	return sharedmodels.Question{ID: "design.pick_variant", Kind: sharedmodels.QuestionKindSingleChoice, Text: "Pick a design variant",
+		Options: []sharedmodels.QuestionOption{{Value: "a"}, {Value: "b"}, {Value: "c"}}, Recommended: "b"}
 }
 
 // execTestAcceptQuestion is the S49 acceptance gate question.
-func execTestAcceptQuestion() models.Question {
-	return models.Question{ID: "acceptance.decision", Kind: models.QuestionKindConfirm, Text: "Accept the labelled samples?", Default: models.ConfirmAnswerNo}
+func execTestAcceptQuestion() sharedmodels.Question {
+	return sharedmodels.Question{ID: "acceptance.decision", Kind: sharedmodels.QuestionKindConfirm, Text: "Accept the labelled samples?", Default: sharedmodels.ConfirmAnswerNo}
 }
 
 // execTestNewHeadlessPrompter wraps a source in the headless rules with the exec run id and the fixed clock.
@@ -100,30 +100,30 @@ func execTestOverrideEvents(t *testing.T, sink *execRecordingEventSink) []execTe
 // the source, an override never_override_must_gap with from "not asked" is recorded and an answer event says so.
 // Near misses (_overrides, other letter case) and non-confirm questions go to the source as usual.
 func TestHeadlessPrompterAnswersMustGapOverrideNo(t *testing.T) {
-	yesAnswer := func(questionID string) models.Answer {
-		return models.Answer{QuestionID: questionID, Values: []string{models.ConfirmAnswerYes}}
+	yesAnswer := func(questionID string) sharedmodels.Answer {
+		return sharedmodels.Answer{QuestionID: questionID, Values: []string{sharedmodels.ConfirmAnswerYes}}
 	}
 	testCases := []struct {
 		name             string
-		question         models.Question
-		sourceAnswer     models.Answer
+		question         sharedmodels.Question
+		sourceAnswer     sharedmodels.Answer
 		expectedOverride bool
 	}{
-		{name: "id ends in _override", question: models.Question{ID: "G3_override", Kind: models.QuestionKindConfirm, Text: "Override gap G3?", Default: "no"},
+		{name: "id ends in _override", question: sharedmodels.Question{ID: "G3_override", Kind: sharedmodels.QuestionKindConfirm, Text: "Override gap G3?", Default: "no"},
 			sourceAnswer: yesAnswer("G3_override"), expectedOverride: true},
-		{name: "slot ends in _override", question: models.Question{ID: "gaps.q1", Slot: "G3_override", Kind: models.QuestionKindConfirm, Text: "Override gap G3?", Default: "no"},
+		{name: "slot ends in _override", question: sharedmodels.Question{ID: "gaps.q1", Slot: "G3_override", Kind: sharedmodels.QuestionKindConfirm, Text: "Override gap G3?", Default: "no"},
 			sourceAnswer: yesAnswer("gaps.q1"), expectedOverride: true},
-		{name: "near miss _overrides", question: models.Question{ID: "G3_overrides", Kind: models.QuestionKindConfirm, Text: "Keep overrides?", Default: "no"},
+		{name: "near miss _overrides", question: sharedmodels.Question{ID: "G3_overrides", Kind: sharedmodels.QuestionKindConfirm, Text: "Keep overrides?", Default: "no"},
 			sourceAnswer: yesAnswer("G3_overrides")},
-		{name: "upper case suffix", question: models.Question{ID: "G3_OVERRIDE", Kind: models.QuestionKindConfirm, Text: "Override?", Default: "no"},
+		{name: "upper case suffix", question: sharedmodels.Question{ID: "G3_OVERRIDE", Kind: sharedmodels.QuestionKindConfirm, Text: "Override?", Default: "no"},
 			sourceAnswer: yesAnswer("G3_OVERRIDE")},
-		{name: "not a confirm", question: models.Question{ID: "note_override", Kind: models.QuestionKindFreeText, Text: "Why override?"},
-			sourceAnswer: models.Answer{QuestionID: "note_override", Values: []string{"because"}}},
+		{name: "not a confirm", question: sharedmodels.Question{ID: "note_override", Kind: sharedmodels.QuestionKindFreeText, Text: "Why override?"},
+			sourceAnswer: sharedmodels.Answer{QuestionID: "note_override", Values: []string{"because"}}},
 	}
 
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
-			source := &execScriptedPrompter{answers: map[string]models.Answer{testCase.question.ID: testCase.sourceAnswer}}
+			source := &execScriptedPrompter{answers: map[string]sharedmodels.Answer{testCase.question.ID: testCase.sourceAnswer}}
 			sink := &execRecordingEventSink{}
 			prompter := execTestNewHeadlessPrompter(source, sink, true)
 
@@ -147,7 +147,7 @@ func TestHeadlessPrompterAnswersMustGapOverrideNo(t *testing.T) {
 			if len(source.asked) != 0 {
 				t.Errorf("expected the source never asked, got %v", source.asked)
 			}
-			if answer.QuestionID != testCase.question.ID || strings.Join(answer.Values, ",") != models.ConfirmAnswerNo {
+			if answer.QuestionID != testCase.question.ID || strings.Join(answer.Values, ",") != sharedmodels.ConfirmAnswerNo {
 				t.Errorf("expected no, got %#v", answer)
 			}
 			expectedOverride := adapters.ExecOverride{QuestionID: testCase.question.ID, From: "not asked", To: "no", Rule: adapters.ExecOverrideNeverOverrideMustGap}
@@ -166,30 +166,30 @@ func TestHeadlessPrompterAnswersMustGapOverrideNo(t *testing.T) {
 // T09 (R08, D06, E12; finder E-38): a confirm yes that came from the default becomes no with an override
 // default_never_approves from "yes"; an explicit yes, a default no and a non-confirm default are untouched.
 func TestHeadlessPrompterTurnsDefaultYesIntoNo(t *testing.T) {
-	notifyQuestion := models.Question{ID: "notify", Kind: models.QuestionKindConfirm, Text: "Send a weekly digest?", Default: models.ConfirmAnswerYes}
-	autonomyQuestion := models.Question{ID: "q3", Slot: "autonomy", Kind: models.QuestionKindSingleChoice, Text: "How much should run without you?",
-		Options: []models.QuestionOption{{Value: "L1"}, {Value: "L2"}}, Default: "L1"}
+	notifyQuestion := sharedmodels.Question{ID: "notify", Kind: sharedmodels.QuestionKindConfirm, Text: "Send a weekly digest?", Default: sharedmodels.ConfirmAnswerYes}
+	autonomyQuestion := sharedmodels.Question{ID: "q3", Slot: "autonomy", Kind: sharedmodels.QuestionKindSingleChoice, Text: "How much should run without you?",
+		Options: []sharedmodels.QuestionOption{{Value: "L1"}, {Value: "L2"}}, Default: "L1"}
 	testCases := []struct {
 		name                   string
-		question               models.Question
-		sourceAnswer           models.Answer
+		question               sharedmodels.Question
+		sourceAnswer           sharedmodels.Answer
 		expectedValue          string
 		expectedOverride       bool
 		expectedFromDefaultsAt int
 	}{
-		{name: "default yes", question: notifyQuestion, sourceAnswer: models.Answer{QuestionID: "notify", Values: []string{"yes"}, UsedDefault: true},
+		{name: "default yes", question: notifyQuestion, sourceAnswer: sharedmodels.Answer{QuestionID: "notify", Values: []string{"yes"}, UsedDefault: true},
 			expectedValue: "no", expectedOverride: true, expectedFromDefaultsAt: -1},
-		{name: "explicit yes", question: notifyQuestion, sourceAnswer: models.Answer{QuestionID: "notify", Values: []string{"yes"}},
+		{name: "explicit yes", question: notifyQuestion, sourceAnswer: sharedmodels.Answer{QuestionID: "notify", Values: []string{"yes"}},
 			expectedValue: "yes", expectedFromDefaultsAt: 0},
-		{name: "default no", question: execTestSignQuestion(), sourceAnswer: models.Answer{QuestionID: pipeline.PipelineSignQuestionID, Values: []string{"no"}, UsedDefault: true},
+		{name: "default no", question: execTestSignQuestion(), sourceAnswer: sharedmodels.Answer{QuestionID: pipeline.PipelineSignQuestionID, Values: []string{"no"}, UsedDefault: true},
 			expectedValue: "no", expectedFromDefaultsAt: 1},
-		{name: "non-confirm default", question: autonomyQuestion, sourceAnswer: models.Answer{QuestionID: "q3", Values: []string{"L1"}, UsedDefault: true},
+		{name: "non-confirm default", question: autonomyQuestion, sourceAnswer: sharedmodels.Answer{QuestionID: "q3", Values: []string{"L1"}, UsedDefault: true},
 			expectedValue: "L1", expectedFromDefaultsAt: 1},
 	}
 
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
-			source := &execScriptedPrompter{answers: map[string]models.Answer{testCase.question.ID: testCase.sourceAnswer}}
+			source := &execScriptedPrompter{answers: map[string]sharedmodels.Answer{testCase.question.ID: testCase.sourceAnswer}}
 			sink := &execRecordingEventSink{}
 			prompter := execTestNewHeadlessPrompter(source, sink, true)
 
@@ -225,10 +225,10 @@ func TestHeadlessPrompterTurnsDefaultYesIntoNo(t *testing.T) {
 // T10 (R09, E13): with no --answers or --persona a question with a default gets that default, a question without one
 // is ErrExecAnswerRequired (exit 2), and a default yes still becomes no through the headless rules.
 func TestDefaultsOnlyPrompterUsesDefaultOrReturnsAnswerRequired(t *testing.T) {
-	withDefault := models.Question{ID: "q3", Slot: "autonomy", Kind: models.QuestionKindSingleChoice, Text: "How much should run without you?",
-		Options: []models.QuestionOption{{Value: "L1"}, {Value: "L2"}}, Default: "L2"}
-	withoutDefault := models.Question{ID: "q4", Slot: "accounts", Kind: models.QuestionKindFreeText, Text: "Which accounts?"}
-	defaultYes := models.Question{ID: "notify", Kind: models.QuestionKindConfirm, Text: "Send a weekly digest?", Default: models.ConfirmAnswerYes}
+	withDefault := sharedmodels.Question{ID: "q3", Slot: "autonomy", Kind: sharedmodels.QuestionKindSingleChoice, Text: "How much should run without you?",
+		Options: []sharedmodels.QuestionOption{{Value: "L1"}, {Value: "L2"}}, Default: "L2"}
+	withoutDefault := sharedmodels.Question{ID: "q4", Slot: "accounts", Kind: sharedmodels.QuestionKindFreeText, Text: "Which accounts?"}
+	defaultYes := sharedmodels.Question{ID: "notify", Kind: sharedmodels.QuestionKindConfirm, Text: "Send a weekly digest?", Default: sharedmodels.ConfirmAnswerYes}
 
 	defaultAnswer, defaultError := defaultsOnlyPrompter{}.Ask(withDefault)
 	_, missingError := defaultsOnlyPrompter{}.Ask(withoutDefault)
@@ -256,14 +256,14 @@ func TestDefaultsOnlyPrompterUsesDefaultOrReturnsAnswerRequired(t *testing.T) {
 // T11 (R11): for the answer file and the defaults-only source the prompter emits a question event before asking and
 // an answer event after, stamped with the exec run id and the clock; with emitQuestionEvents false it emits none.
 func TestHeadlessPrompterEmitsQuestionAndAnswerEventsForAnswerFile(t *testing.T) {
-	question := models.Question{ID: "q3", Slot: "autonomy", Kind: models.QuestionKindSingleChoice, Text: "How much should run without you?",
-		Options: []models.QuestionOption{{Value: "L1"}, {Value: "L2"}}}
-	answer := models.Answer{QuestionID: "q3", Values: []string{"L1"}}
+	question := sharedmodels.Question{ID: "q3", Slot: "autonomy", Kind: sharedmodels.QuestionKindSingleChoice, Text: "How much should run without you?",
+		Options: []sharedmodels.QuestionOption{{Value: "L1"}, {Value: "L2"}}}
+	answer := sharedmodels.Answer{QuestionID: "q3", Values: []string{"L1"}}
 
 	emittingSink := &execRecordingEventSink{}
-	emittingPrompter := execTestNewHeadlessPrompter(&execScriptedPrompter{answers: map[string]models.Answer{"q3": answer}}, emittingSink, true)
+	emittingPrompter := execTestNewHeadlessPrompter(&execScriptedPrompter{answers: map[string]sharedmodels.Answer{"q3": answer}}, emittingSink, true)
 	silentSink := &execRecordingEventSink{}
-	silentPrompter := execTestNewHeadlessPrompter(&execScriptedPrompter{answers: map[string]models.Answer{"q3": answer}}, silentSink, false)
+	silentPrompter := execTestNewHeadlessPrompter(&execScriptedPrompter{answers: map[string]sharedmodels.Answer{"q3": answer}}, silentSink, false)
 
 	_, emittingError := emittingPrompter.Ask(question)
 	_, silentError := silentPrompter.Ask(question)
@@ -296,13 +296,13 @@ func TestHeadlessPrompterEmitsQuestionAndAnswerEventsForAnswerFile(t *testing.T)
 // through unchanged, an unlisted confirm gate stays no with no override, an _override confirm is no without asking
 // the persona, a default yes becomes no, and an unlisted design pick returns ErrPersonaGateUnanswered unchanged.
 func TestHeadlessPrompterApprovesOnlyTheGatesThePersonaLists(t *testing.T) {
-	overrideQuestion := models.Question{ID: "G1_override", Kind: models.QuestionKindConfirm, Text: "Override gap G1?", Default: models.ConfirmAnswerNo}
-	digestQuestion := models.Question{ID: "digest", Slot: "digest", Kind: models.QuestionKindConfirm, Text: "Send a weekly digest?", Default: models.ConfirmAnswerYes}
+	overrideQuestion := sharedmodels.Question{ID: "G1_override", Kind: sharedmodels.QuestionKindConfirm, Text: "Override gap G1?", Default: sharedmodels.ConfirmAnswerNo}
+	digestQuestion := sharedmodels.Question{ID: "digest", Slot: "digest", Kind: sharedmodels.QuestionKindConfirm, Text: "Send a weekly digest?", Default: sharedmodels.ConfirmAnswerYes}
 
 	t.Run("seed persona gates block", func(t *testing.T) {
 		sink := &execRecordingEventSink{}
 		persona, err := adapters.NewPersonaPrompter(execTestPersona(map[string]string{
-			models.PersonaGateSignIntent: models.PersonaGateApprove, models.PersonaGateDesignPick: models.PersonaGatePickRecommended,
+			sharedmodels.PersonaGateSignIntent: sharedmodels.PersonaGateApprove, sharedmodels.PersonaGateDesignPick: sharedmodels.PersonaGatePickRecommended,
 		}), sink, execTestRunID, testutil.FixedClock())
 		if err != nil {
 			t.Fatalf("could not build the persona prompter: %v", err)
@@ -370,7 +370,7 @@ func TestHeadlessPrompterApprovesOnlyTheGatesThePersonaLists(t *testing.T) {
 	})
 
 	t.Run("unlisted design pick", func(t *testing.T) {
-		persona, err := adapters.NewPersonaPrompter(execTestPersona(map[string]string{models.PersonaGateSignIntent: models.PersonaGateApprove}), nil, execTestRunID, testutil.FixedClock())
+		persona, err := adapters.NewPersonaPrompter(execTestPersona(map[string]string{sharedmodels.PersonaGateSignIntent: sharedmodels.PersonaGateApprove}), nil, execTestRunID, testutil.FixedClock())
 		if err != nil {
 			t.Fatalf("could not build the persona prompter: %v", err)
 		}
@@ -384,7 +384,7 @@ func TestHeadlessPrompterApprovesOnlyTheGatesThePersonaLists(t *testing.T) {
 			t.Fatalf("expected the sign question answered, got %v", signError)
 		}
 		var gateUnanswered *bencherrors.ErrPersonaGateUnanswered
-		if !errors.As(pickError, &gateUnanswered) || gateUnanswered.Gate != models.PersonaGateDesignPick {
+		if !errors.As(pickError, &gateUnanswered) || gateUnanswered.Gate != sharedmodels.PersonaGateDesignPick {
 			t.Fatalf("expected ErrPersonaGateUnanswered for design_pick, got %T: %v", pickError, pickError)
 		}
 		if sharederrors.ExitCodeFor(pickError) != sharederrors.ExitCodeGateNotPassed {

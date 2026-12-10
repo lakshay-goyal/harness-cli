@@ -11,7 +11,7 @@ import (
 	"harness_cli/internal/cli/sharedcommands"
 	"harness_cli/internal/dtos/verifydtos"
 	"harness_cli/internal/mappers/verifymappers"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/requests"
 	"harness_cli/internal/services/verify"
 )
@@ -188,7 +188,7 @@ func printVerifyText(output io.Writer, reportDTO verifydtos.VerifyReportDTO) {
 	if reportDTO.HTMLReportPath != "" {
 		fmt.Fprintf(output, "html:   %s\n", reportDTO.HTMLReportPath)
 	}
-	fmt.Fprintf(output, "gate %s: %s\n", models.GateVerifyThresholds, verifyGateText(reportDTO.GateRecorded))
+	fmt.Fprintf(output, "gate %s: %s\n", sharedmodels.GateVerifyThresholds, verifyGateText(reportDTO.GateRecorded))
 }
 
 // verifyShortSpecHash is the first 12 characters of the spec hash.
@@ -210,7 +210,7 @@ func verifyMandatoryText(mandatory bool) string {
 // verifyGateText is "approved" or "not recorded".
 func verifyGateText(gateRecorded bool) string {
 	if gateRecorded {
-		return string(models.GateDecisionApproved)
+		return string(sharedmodels.GateDecisionApproved)
 	}
 	return "not recorded"
 }

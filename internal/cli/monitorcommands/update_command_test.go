@@ -10,7 +10,10 @@ import (
 
 	"harness_cli/internal/apperrors/monitorerrors"
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/deploymodels"
+	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/models/monitormodels"
+	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/services/monitor"
 	"harness_cli/internal/services/shared"
 )
@@ -27,80 +30,80 @@ const updateCommandCanaryOutput = "Update upd-20261128T090000-0a1b2c: v2.0.0 (ma
 	"next: forge update --check\n"
 
 // updateCommandAcceptQuestion is the question the fake service asks to prove where prompts go.
-var updateCommandAcceptQuestion = models.Question{
+var updateCommandAcceptQuestion = sharedmodels.Question{
 	ID:      "update_accept",
 	Text:    "Accept v2.0.0 after the shadow run? UPDATEQUESTIONMARKER",
-	Kind:    models.QuestionKindConfirm,
-	Default: models.ConfirmAnswerNo,
+	Kind:    sharedmodels.QuestionKindConfirm,
+	Default: sharedmodels.ConfirmAnswerNo,
 }
 
 // updateCommandFakeService records every call and answers scripted results and errors.
 type updateCommandFakeService struct {
 	calls           []string
 	updateRequests  []monitor.UpdateRequest
-	updateResult    models.UpdateResult
+	updateResult    monitormodels.UpdateResult
 	updateError     error
-	checkResult     models.UpdateResult
+	checkResult     monitormodels.UpdateResult
 	checkError      error
-	abortResult     models.UpdateResult
+	abortResult     monitormodels.UpdateResult
 	abortError      error
-	reinstallResult models.UpdateResult
+	reinstallResult monitormodels.UpdateResult
 	reinstallError  error
 	askQuestion     bool
-	answers         []models.Answer
+	answers         []sharedmodels.Answer
 }
 
-func (service *updateCommandFakeService) Update(ctx context.Context, change string, prompter shared.Prompter) (models.UpdateResult, error) {
+func (service *updateCommandFakeService) Update(ctx context.Context, change string, prompter shared.Prompter) (monitormodels.UpdateResult, error) {
 	return service.UpdateWithRequest(ctx, monitor.UpdateRequest{Change: change}, prompter)
 }
 
-func (service *updateCommandFakeService) UpdateWithRequest(ctx context.Context, request monitor.UpdateRequest, prompter shared.Prompter) (models.UpdateResult, error) {
+func (service *updateCommandFakeService) UpdateWithRequest(ctx context.Context, request monitor.UpdateRequest, prompter shared.Prompter) (monitormodels.UpdateResult, error) {
 	service.calls = append(service.calls, "update")
 	service.updateRequests = append(service.updateRequests, request)
 	if service.askQuestion {
 		answer, err := prompter.Ask(updateCommandAcceptQuestion)
 		if err != nil {
-			return models.UpdateResult{}, err
+			return monitormodels.UpdateResult{}, err
 		}
 		service.answers = append(service.answers, answer)
 	}
 	return service.updateResult, service.updateError
 }
 
-func (service *updateCommandFakeService) CheckUpdate(ctx context.Context) (models.UpdateResult, error) {
+func (service *updateCommandFakeService) CheckUpdate(ctx context.Context) (monitormodels.UpdateResult, error) {
 	service.calls = append(service.calls, "check")
 	return service.checkResult, service.checkError
 }
 
-func (service *updateCommandFakeService) AbortUpdate(ctx context.Context) (models.UpdateResult, error) {
+func (service *updateCommandFakeService) AbortUpdate(ctx context.Context) (monitormodels.UpdateResult, error) {
 	service.calls = append(service.calls, "abort")
 	return service.abortResult, service.abortError
 }
 
-func (service *updateCommandFakeService) ReinstallLiveVersion(ctx context.Context) (models.UpdateResult, error) {
+func (service *updateCommandFakeService) ReinstallLiveVersion(ctx context.Context) (monitormodels.UpdateResult, error) {
 	service.calls = append(service.calls, "reinstall")
 	return service.reinstallResult, service.reinstallError
 }
 
 // updateCommandCanaryResult is the result of an update that reached the canary (spec §4.1 and §4.8 example).
-func updateCommandCanaryResult() models.UpdateResult {
-	return models.UpdateResult{
+func updateCommandCanaryResult() monitormodels.UpdateResult {
+	return monitormodels.UpdateResult{
 		UpdateID:           updateCommandTestUpdateID,
-		Status:             models.UpdateStatusCanary,
+		Status:             monitormodels.UpdateStatusCanary,
 		LiveVersion:        "v1.2.0",
 		CandidateVersion:   "v2.0.0",
-		Bump:               models.VersionBumpMajor,
+		Bump:               designmodels.VersionBumpMajor,
 		ChangedNodeIDs:     []string{"draft", "publish_linkedin"},
 		ScopedNodeIDs:      []string{"publish_linkedin", "record"},
 		ReportPath:         "reports/verify-2026-11-28T09-00.json",
-		Shadow:             &models.ShadowComparison{BaselineStatus: "pass", CandidateStatus: "pass", ExpectedDifferences: 15, UnexpectedDifferences: 0, Differences: []models.ShadowDifference{}, Passed: true},
+		Shadow:             &monitormodels.ShadowComparison{BaselineStatus: "pass", CandidateStatus: "pass", ExpectedDifferences: 15, UnexpectedDifferences: 0, Differences: []monitormodels.ShadowDifference{}, Passed: true},
 		CanaryRunsRequired: 3,
 		GoodCanaryRuns:     0,
 	}
 }
 
 // updateCommandResultWith is the canary result with another status and good-run count.
-func updateCommandResultWith(status string, goodCanaryRuns int) models.UpdateResult {
+func updateCommandResultWith(status string, goodCanaryRuns int) monitormodels.UpdateResult {
 	result := updateCommandCanaryResult()
 	result.Status = status
 	result.GoodCanaryRuns = goodCanaryRuns
@@ -220,9 +223,9 @@ func TestUpdateCommandPrintsCanarySummaryAndJSON(t *testing.T) {
 		service   *updateCommandFakeService
 		want      string
 	}{
-		{name: "check waiting", arguments: []string{"--check"}, service: &updateCommandFakeService{checkResult: updateCommandResultWith(models.UpdateStatusCanary, 1)}, want: "Canary of v2.0.0: 1 of 3 good runs; no monitor tripped.\n"},
-		{name: "check promoted", arguments: []string{"--check"}, service: &updateCommandFakeService{checkResult: updateCommandResultWith(models.UpdateStatusPromoted, 3)}, want: "Promoted v2.0.0: it is live (was v1.2.0).\n"},
-		{name: "abort", arguments: []string{"--abort"}, service: &updateCommandFakeService{abortResult: updateCommandResultWith(models.UpdateStatusAborted, 0)}, want: "Aborted update upd-20261128T090000-0a1b2c; v1.2.0 serves.\n"},
+		{name: "check waiting", arguments: []string{"--check"}, service: &updateCommandFakeService{checkResult: updateCommandResultWith(monitormodels.UpdateStatusCanary, 1)}, want: "Canary of v2.0.0: 1 of 3 good runs; no monitor tripped.\n"},
+		{name: "check promoted", arguments: []string{"--check"}, service: &updateCommandFakeService{checkResult: updateCommandResultWith(monitormodels.UpdateStatusPromoted, 3)}, want: "Promoted v2.0.0: it is live (was v1.2.0).\n"},
+		{name: "abort", arguments: []string{"--abort"}, service: &updateCommandFakeService{abortResult: updateCommandResultWith(monitormodels.UpdateStatusAborted, 0)}, want: "Aborted update upd-20261128T090000-0a1b2c; v1.2.0 serves.\n"},
 	}
 	for _, testCase := range lineCases {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -235,7 +238,7 @@ func TestUpdateCommandPrintsCanarySummaryAndJSON(t *testing.T) {
 	}
 
 	t.Run("E41 check --json while waiting", func(t *testing.T) {
-		updateService := &updateCommandFakeService{checkResult: updateCommandResultWith(models.UpdateStatusCanary, 1)}
+		updateService := &updateCommandFakeService{checkResult: updateCommandResultWith(monitormodels.UpdateStatusCanary, 1)}
 
 		result := runCommandForTest(t, NewUpdateCommand(updateService), "", "--check", "--json")
 
@@ -271,7 +274,7 @@ func TestUpdateCommandPrintsCanarySummaryAndJSON(t *testing.T) {
 		if strings.Contains(result.Stdout, "UPDATEQUESTIONMARKER") || !strings.Contains(result.Stderr, "UPDATEQUESTIONMARKER") {
 			t.Errorf("expected the question on stderr only, got stdout %q and stderr %q", result.Stdout, result.Stderr)
 		}
-		if len(updateService.answers) != 1 || strings.Join(updateService.answers[0].Values, ",") != models.ConfirmAnswerYes {
+		if len(updateService.answers) != 1 || strings.Join(updateService.answers[0].Values, ",") != sharedmodels.ConfirmAnswerYes {
 			t.Errorf("expected the answer read from the command's stdin, got %+v", updateService.answers)
 		}
 	})
@@ -280,10 +283,10 @@ func TestUpdateCommandPrintsCanarySummaryAndJSON(t *testing.T) {
 // T32 (R33, R41; finder E48): a rollback prints its result (text or JSON) first and then the error once with exit 6;
 // any other error prints nothing on stdout, also with --json.
 func TestUpdateCommandPrintsRollbackBeforeError(t *testing.T) {
-	rolledBackResult := updateCommandResultWith(models.UpdateStatusRolledBack, 1)
-	rolledBackResult.Cause = models.UpdateCauseMonitorTrip
+	rolledBackResult := updateCommandResultWith(monitormodels.UpdateStatusRolledBack, 1)
+	rolledBackResult.Cause = monitormodels.UpdateCauseMonitorTrip
 	rolledBackResult.Reasons = []string{"llm_cost: month to date 112% of budget"}
-	rolledBackError := monitorerrors.NewErrUpdateRolledBack("v2.0.0", models.UpdateCauseMonitorTrip, rolledBackResult.Reasons)
+	rolledBackError := monitorerrors.NewErrUpdateRolledBack("v2.0.0", monitormodels.UpdateCauseMonitorTrip, rolledBackResult.Reasons)
 
 	t.Run("text", func(t *testing.T) {
 		updateService := &updateCommandFakeService{checkResult: rolledBackResult, checkError: rolledBackError}
@@ -321,7 +324,7 @@ func TestUpdateCommandPrintsRollbackBeforeError(t *testing.T) {
 	}{
 		{name: "check with no update", arguments: []string{"--check"}, service: &updateCommandFakeService{checkError: monitorerrors.NewErrNoUpdateInProgress()}, wantExit: sharederrors.ExitCodeNotFound},
 		{name: "check --json with no update", arguments: []string{"--check", "--json"}, service: &updateCommandFakeService{checkError: monitorerrors.NewErrNoUpdateInProgress()}, wantExit: sharederrors.ExitCodeNotFound},
-		{name: "update --json refused", arguments: []string{"x", "--json"}, service: &updateCommandFakeService{updateError: monitorerrors.NewErrUpdateNeedsLiveDeployment(models.DeploymentStatusCanary)}, wantExit: sharederrors.ExitCodeGateNotPassed},
+		{name: "update --json refused", arguments: []string{"x", "--json"}, service: &updateCommandFakeService{updateError: monitorerrors.NewErrUpdateNeedsLiveDeployment(deploymodels.DeploymentStatusCanary)}, wantExit: sharederrors.ExitCodeGateNotPassed},
 	}
 	for _, testCase := range otherErrors {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -337,11 +340,11 @@ func TestUpdateCommandPrintsRollbackBeforeError(t *testing.T) {
 // T38 (R06, R40, R45, R47; spec E44): --reinstall prints the reinstalled or nothing-to-do line, refuses a change next
 // to it with exit 2, and the live-mismatch error of a plain update reaches the user once with exit 4.
 func TestUpdateCommandReinstallPrintsResult(t *testing.T) {
-	reinstalled := models.UpdateResult{UpdateID: updateCommandTestUpdateID, Status: models.UpdateStatusReinstalled, LiveVersion: "v1.2.0", CandidateVersion: "v1.2.0", ReportPath: "reports/verify-2026-11-28T09-00.json", CanaryRunsRequired: 3}
-	upToDate := models.UpdateResult{Status: models.UpdateStatusUpToDate, LiveVersion: "v1.2.0", CandidateVersion: "v1.2.0"}
+	reinstalled := monitormodels.UpdateResult{UpdateID: updateCommandTestUpdateID, Status: monitormodels.UpdateStatusReinstalled, LiveVersion: "v1.2.0", CandidateVersion: "v1.2.0", ReportPath: "reports/verify-2026-11-28T09-00.json", CanaryRunsRequired: 3}
+	upToDate := monitormodels.UpdateResult{Status: monitormodels.UpdateStatusUpToDate, LiveVersion: "v1.2.0", CandidateVersion: "v1.2.0"}
 	lineCases := []struct {
 		name   string
-		result models.UpdateResult
+		result monitormodels.UpdateResult
 		want   string
 	}{
 		{name: "reinstalled", result: reinstalled, want: "Reinstalled v1.2.0: it is deployed again (canary of 3 runs); report: reports/verify-2026-11-28T09-00.json.\n"},

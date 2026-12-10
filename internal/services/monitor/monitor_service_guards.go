@@ -12,7 +12,10 @@ import (
 
 	"harness_cli/internal/apperrors/monitorerrors"
 	"harness_cli/internal/apperrors/verifyerrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/deploymodels"
+	"harness_cli/internal/models/monitormodels"
+	"harness_cli/internal/models/sharedmodels"
+	"harness_cli/internal/models/verifymodels"
 	"harness_cli/internal/services/deploy"
 	"harness_cli/internal/services/shared"
 )
@@ -129,8 +132,8 @@ func isWholeInRange(value int, highest int) bool {
 }
 
 // guardDeploymentIsMonitored allows only a canary or live deployment to be monitored (R01).
-func guardDeploymentIsMonitored(deployment *models.Deployment) error {
-	if deployment.Status == models.DeploymentStatusCanary || deployment.Status == models.DeploymentStatusLive {
+func guardDeploymentIsMonitored(deployment *deploymodels.Deployment) error {
+	if deployment.Status == deploymodels.DeploymentStatusCanary || deployment.Status == deploymodels.DeploymentStatusLive {
 		return nil
 	}
 	return monitorerrors.NewErrNothingDeployed(deployment.Status)
@@ -149,41 +152,41 @@ func IsAuthFailureErrorCode(errorCode string) bool {
 
 // CheckSuccessRate compares succeeded ÷ finished over the last WindowRuns finished runs with the minimum (R07).
 // Fewer than MinimumRunsForRates runs is unknown, never tripped (D03).
-func CheckSuccessRate(finishedRuns []models.RunIndexEntry, thresholds MonitorThresholds) models.MonitorCheck {
-	check := models.MonitorCheck{
-		Name:      models.MonitorCheckSuccessRate,
+func CheckSuccessRate(finishedRuns []deploymodels.RunIndexEntry, thresholds MonitorThresholds) monitormodels.MonitorCheck {
+	check := monitormodels.MonitorCheck{
+		Name:      monitormodels.MonitorCheckSuccessRate,
 		Threshold: fmt.Sprintf(">= %.2f", thresholds.MinimumSuccessRate),
 		Source:    monitorSourceDefaults,
 	}
 	windowRuns := monitorLastRuns(finishedRuns, thresholds.WindowRuns)
 	if len(windowRuns) < thresholds.MinimumRunsForRates {
-		check.Status = models.MonitorStatusUnknown
+		check.Status = monitormodels.MonitorStatusUnknown
 		check.Message = fmt.Sprintf("only %d finished runs (need %d)", len(windowRuns), thresholds.MinimumRunsForRates)
 		return check
 	}
 
 	succeeded := 0
 	for _, run := range windowRuns {
-		if run.Status == models.RunStatusSucceeded {
+		if run.Status == deploymodels.RunStatusSucceeded {
 			succeeded++
 		}
 	}
 	rate := float64(succeeded) / float64(len(windowRuns))
 	check.Value = fmt.Sprintf("%.2f (%d/%d)", rate, succeeded, len(windowRuns))
 	check.Message = fmt.Sprintf("%d of the last %d finished runs succeeded", succeeded, len(windowRuns))
-	check.Status = models.MonitorStatusOK
+	check.Status = monitormodels.MonitorStatusOK
 	if rate < thresholds.MinimumSuccessRate-monitorFloatTolerance {
-		check.Status = models.MonitorStatusTripped
+		check.Status = monitormodels.MonitorStatusTripped
 	}
 	return check
 }
 
 // CheckLatency compares the nearest-rank p95 of the run durations in the window with a fraction of the run
 // timeout (R08). Missing or negative durations are skipped; too few durations or no timeout is unknown.
-func CheckLatency(finishedRuns []models.RunIndexEntry, runTimeout time.Duration, thresholds MonitorThresholds) models.MonitorCheck {
-	check := models.MonitorCheck{Name: models.MonitorCheckLatency, Threshold: monitorThresholdNotSet, Source: monitorSourceRunTimeout}
+func CheckLatency(finishedRuns []deploymodels.RunIndexEntry, runTimeout time.Duration, thresholds MonitorThresholds) monitormodels.MonitorCheck {
+	check := monitormodels.MonitorCheck{Name: monitormodels.MonitorCheckLatency, Threshold: monitorThresholdNotSet, Source: monitorSourceRunTimeout}
 	if runTimeout <= 0 {
-		check.Status = models.MonitorStatusUnknown
+		check.Status = monitormodels.MonitorStatusUnknown
 		check.Message = "no run timeout is set, so there is no latency limit"
 		return check
 	}
@@ -192,17 +195,17 @@ func CheckLatency(finishedRuns []models.RunIndexEntry, runTimeout time.Duration,
 
 	durations := monitorRunDurations(monitorLastRuns(finishedRuns, thresholds.WindowRuns))
 	if len(durations) < thresholds.MinimumRunsForRates {
-		check.Status = models.MonitorStatusUnknown
+		check.Status = monitormodels.MonitorStatusUnknown
 		check.Message = fmt.Sprintf("only %d run durations (need %d)", len(durations), thresholds.MinimumRunsForRates)
 		return check
 	}
 
 	p95 := PercentileNearestRank(durations, 0.95)
 	check.Value = "p95 " + p95.String()
-	check.Status = models.MonitorStatusOK
+	check.Status = monitormodels.MonitorStatusOK
 	check.Message = "p95 is within the limit"
 	if p95 > latencyLimit {
-		check.Status = models.MonitorStatusTripped
+		check.Status = monitormodels.MonitorStatusTripped
 		check.Message = "p95 is above the limit"
 	}
 	return check
@@ -210,7 +213,7 @@ func CheckLatency(finishedRuns []models.RunIndexEntry, runTimeout time.Duration,
 
 // monitorRunDurations returns FinishedAt − StartedAt of every run that has a finish time not before its start,
 // sorted from short to long.
-func monitorRunDurations(runs []models.RunIndexEntry) []time.Duration {
+func monitorRunDurations(runs []deploymodels.RunIndexEntry) []time.Duration {
 	durations := []time.Duration{}
 	for _, run := range runs {
 		if run.FinishedAt == nil {
@@ -243,10 +246,10 @@ func PercentileNearestRank(sortedValues []time.Duration, percentile float64) tim
 
 // CheckLLMCost compares the month-to-date LLM spend, and its projection over a 720-hour month, with the intent
 // budget (R09): above the budget trips; above the warning fraction or a projection above the budget warns.
-func CheckLLMCost(monthToDateUSD float64, budgetUSD float64, now time.Time, thresholds MonitorThresholds) models.MonitorCheck {
-	check := models.MonitorCheck{Name: models.MonitorCheckLLMCost, Threshold: monitorThresholdNotSet, Source: monitorSourceBudget}
+func CheckLLMCost(monthToDateUSD float64, budgetUSD float64, now time.Time, thresholds MonitorThresholds) monitormodels.MonitorCheck {
+	check := monitormodels.MonitorCheck{Name: monitormodels.MonitorCheckLLMCost, Threshold: monitorThresholdNotSet, Source: monitorSourceBudget}
 	if !(budgetUSD > 0) {
-		check.Status = models.MonitorStatusUnknown
+		check.Status = monitormodels.MonitorStatusUnknown
 		check.Message = "the intent has no LLM budget (budget.llm_usd_per_month is not above 0)"
 		return check
 	}
@@ -256,16 +259,16 @@ func CheckLLMCost(monthToDateUSD float64, budgetUSD float64, now time.Time, thre
 	check.Value = fmt.Sprintf("$%.2f of $%.2f (projected $%.2f)", monthToDateUSD, budgetUSD, projectedUSD)
 	switch {
 	case monthToDateUSD > budgetUSD+monitorFloatTolerance:
-		check.Status = models.MonitorStatusTripped
+		check.Status = monitormodels.MonitorStatusTripped
 		check.Message = "this month's LLM spend is above the budget"
 	case monthToDateUSD > budgetUSD*thresholds.CostWarningFraction+monitorFloatTolerance:
-		check.Status = models.MonitorStatusWarn
+		check.Status = monitormodels.MonitorStatusWarn
 		check.Message = fmt.Sprintf("this month's LLM spend is above %.0f%% of the budget", thresholds.CostWarningFraction*100)
 	case projectedUSD > budgetUSD+monitorFloatTolerance:
-		check.Status = models.MonitorStatusWarn
+		check.Status = monitormodels.MonitorStatusWarn
 		check.Message = "the projected month spend is above the budget"
 	default:
-		check.Status = models.MonitorStatusOK
+		check.Status = monitormodels.MonitorStatusOK
 		check.Message = "LLM spend is within the budget"
 	}
 	return check
@@ -280,10 +283,10 @@ func monitorHoursElapsedInMonth(now time.Time) float64 {
 
 // CheckAuth trips when the newest finished run with an auth error code started after the newest succeeded run
 // (R10, D06). Runs are dated by StartedAt; equal start times are not "newer".
-func CheckAuth(finishedRuns []models.RunIndexEntry) models.MonitorCheck {
-	check := models.MonitorCheck{Name: models.MonitorCheckAuth, Threshold: monitorAuthThreshold, Source: monitorSourceErrorCodes}
+func CheckAuth(finishedRuns []deploymodels.RunIndexEntry) monitormodels.MonitorCheck {
+	check := monitormodels.MonitorCheck{Name: monitormodels.MonitorCheckAuth, Threshold: monitorAuthThreshold, Source: monitorSourceErrorCodes}
 	if len(finishedRuns) == 0 {
-		check.Status = models.MonitorStatusUnknown
+		check.Status = monitormodels.MonitorStatusUnknown
 		check.Message = "no finished runs yet"
 		return check
 	}
@@ -291,12 +294,12 @@ func CheckAuth(finishedRuns []models.RunIndexEntry) models.MonitorCheck {
 
 	authFailureIsNewer := latestAuthFailure != nil && (latestSuccess == nil || latestAuthFailure.StartedAt.After(latestSuccess.StartedAt))
 	if authFailureIsNewer {
-		check.Status = models.MonitorStatusTripped
+		check.Status = monitormodels.MonitorStatusTripped
 		check.Value = latestAuthFailure.ErrorCode + " at " + monitorTimeText(latestAuthFailure.StartedAt)
 		check.Message = monitorAuthTrippedMessage
 		return check
 	}
-	check.Status = models.MonitorStatusOK
+	check.Status = monitormodels.MonitorStatusOK
 	if latestSuccess == nil {
 		check.Message = "no run failed on credentials"
 		return check
@@ -308,16 +311,16 @@ func CheckAuth(finishedRuns []models.RunIndexEntry) models.MonitorCheck {
 
 // monitorLatestAuthFailureAndSuccess returns the latest-started failed run with an auth error code and the
 // latest-started succeeded run; either is nil when there is none.
-func monitorLatestAuthFailureAndSuccess(finishedRuns []models.RunIndexEntry) (*models.RunIndexEntry, *models.RunIndexEntry) {
-	var latestAuthFailure *models.RunIndexEntry
-	var latestSuccess *models.RunIndexEntry
+func monitorLatestAuthFailureAndSuccess(finishedRuns []deploymodels.RunIndexEntry) (*deploymodels.RunIndexEntry, *deploymodels.RunIndexEntry) {
+	var latestAuthFailure *deploymodels.RunIndexEntry
+	var latestSuccess *deploymodels.RunIndexEntry
 	for index := range finishedRuns {
 		run := &finishedRuns[index]
-		isAuthFailure := run.Status == models.RunStatusFailed && IsAuthFailureErrorCode(run.ErrorCode)
+		isAuthFailure := run.Status == deploymodels.RunStatusFailed && IsAuthFailureErrorCode(run.ErrorCode)
 		if isAuthFailure && (latestAuthFailure == nil || !run.StartedAt.Before(latestAuthFailure.StartedAt)) {
 			latestAuthFailure = run
 		}
-		if run.Status == models.RunStatusSucceeded && (latestSuccess == nil || !run.StartedAt.Before(latestSuccess.StartedAt)) {
+		if run.Status == deploymodels.RunStatusSucceeded && (latestSuccess == nil || !run.StartedAt.Before(latestSuccess.StartedAt)) {
 			latestSuccess = run
 		}
 	}
@@ -326,21 +329,21 @@ func monitorLatestAuthFailureAndSuccess(finishedRuns []models.RunIndexEntry) (*m
 
 // BaselinePassRate is pass ÷ (pass + fail) of the L4 criteria of a verify report (R11). It is not ok when there
 // is no report, no L4 layer or no decided criterion.
-func BaselinePassRate(report *models.VerifyReport) (float64, bool) {
+func BaselinePassRate(report *verifymodels.VerifyReport) (float64, bool) {
 	if report == nil {
 		return 0, false
 	}
-	layer, found := report.Layers[models.LayerL4]
+	layer, found := report.Layers[verifymodels.LayerL4]
 	if !found {
 		return 0, false
 	}
 	passed := 0
 	decided := 0
 	for _, criterion := range layer.Criteria {
-		if criterion.Status == models.CheckStatusPass {
+		if criterion.Status == sharedmodels.CheckStatusPass {
 			passed++
 		}
-		if criterion.Status == models.CheckStatusPass || criterion.Status == models.CheckStatusFail {
+		if criterion.Status == sharedmodels.CheckStatusPass || criterion.Status == sharedmodels.CheckStatusFail {
 			decided++
 		}
 	}
@@ -429,10 +432,10 @@ func monitorIsDriftVerdictValue(value string) bool {
 
 // CheckJudgeDrift trips when the judged pass rate fell more than AllowedDriftDrop below the baseline (R13).
 // Nothing decided is unknown. A judge fallback is named at the end of the message (E24).
-func CheckJudgeDrift(baseline float64, passed int, decided int, fellBack bool, thresholds MonitorThresholds) models.MonitorCheck {
-	check := models.MonitorCheck{Name: models.MonitorCheckJudgeDrift, Threshold: fmt.Sprintf("drop <= %.2f", thresholds.AllowedDriftDrop)}
+func CheckJudgeDrift(baseline float64, passed int, decided int, fellBack bool, thresholds MonitorThresholds) monitormodels.MonitorCheck {
+	check := monitormodels.MonitorCheck{Name: monitormodels.MonitorCheckJudgeDrift, Threshold: fmt.Sprintf("drop <= %.2f", thresholds.AllowedDriftDrop)}
 	if decided == 0 {
-		check.Status = models.MonitorStatusUnknown
+		check.Status = monitormodels.MonitorStatusUnknown
 		check.Message = monitorWithFallbackNote("the judge decided no criterion of any sample", fellBack)
 		return check
 	}
@@ -440,10 +443,10 @@ func CheckJudgeDrift(baseline float64, passed int, decided int, fellBack bool, t
 	score := float64(passed) / float64(decided)
 	drop := baseline - score
 	check.Value = fmt.Sprintf("%.2f vs baseline %.2f", score, baseline)
-	check.Status = models.MonitorStatusOK
+	check.Status = monitormodels.MonitorStatusOK
 	check.Message = fmt.Sprintf("judged outputs pass %d of %d criteria", passed, decided)
 	if drop > thresholds.AllowedDriftDrop+monitorFloatTolerance {
-		check.Status = models.MonitorStatusTripped
+		check.Status = monitormodels.MonitorStatusTripped
 		check.Message = fmt.Sprintf("judged outputs dropped %.2f below the verify baseline", drop)
 	}
 	check.Message = monitorWithFallbackNote(check.Message, fellBack)
@@ -459,7 +462,7 @@ func monitorWithFallbackNote(message string, fellBack bool) string {
 }
 
 // monitorLastRuns returns the last count runs (all of them when there are fewer).
-func monitorLastRuns(runs []models.RunIndexEntry, count int) []models.RunIndexEntry {
+func monitorLastRuns(runs []deploymodels.RunIndexEntry, count int) []deploymodels.RunIndexEntry {
 	if len(runs) <= count {
 		return runs
 	}

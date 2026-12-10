@@ -1,6 +1,10 @@
 package testutil
 
-import "harness_cli/internal/models"
+import (
+	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/models/sharedmodels"
+	"harness_cli/internal/models/verifymodels"
+)
 
 // CanonicalVerifyReportJSON is the exact stored form of NewTestVerifyReport (S21 spec §4.2):
 // the bytes of json.MarshalIndent(NewTestVerifyReport(), "", "  "), with no trailing newline.
@@ -115,97 +119,97 @@ const testReportJudgeHumanAgreement = 0.88
 
 // NewTestVerifyReport returns the canonical x-scheduled-posts report, created at FixedTime.
 // Every call returns new maps, slices and pointers, so a test may change its copy freely.
-func NewTestVerifyReport() *models.VerifyReport {
+func NewTestVerifyReport() *verifymodels.VerifyReport {
 	judgeHumanAgreement := testReportJudgeHumanAgreement
-	return &models.VerifyReport{
-		SchemaVersion:   models.CurrentVerifyReportSchemaVersion,
+	return &verifymodels.VerifyReport{
+		SchemaVersion:   verifymodels.CurrentVerifyReportSchemaVersion,
 		Workflow:        "x-scheduled-posts",
 		SpecHash:        "9f2c",
-		Verdict:         models.VerdictPassWithWarnings,
-		MandatoryLayers: []string{models.LayerL0, models.LayerL1, models.LayerL3, models.LayerL4},
-		Layers: map[string]models.LayerResult{
-			models.LayerL0: {Status: models.CheckStatusPass, Rules: 14},
-			models.LayerL1: {Status: models.CheckStatusPass, Nodes: newTestReportNodes()},
-			models.LayerL3: {
-				Status: models.CheckStatusPass,
-				Simulation: &models.SimulationResult{
+		Verdict:         verifymodels.VerdictPassWithWarnings,
+		MandatoryLayers: []string{verifymodels.LayerL0, verifymodels.LayerL1, verifymodels.LayerL3, verifymodels.LayerL4},
+		Layers: map[string]verifymodels.LayerResult{
+			verifymodels.LayerL0: {Status: sharedmodels.CheckStatusPass, Rules: 14},
+			verifymodels.LayerL1: {Status: sharedmodels.CheckStatusPass, Nodes: newTestReportNodes()},
+			verifymodels.LayerL3: {
+				Status: sharedmodels.CheckStatusPass,
+				Simulation: &verifymodels.SimulationResult{
 					Window: "7d",
 					Ledger: map[string]string{"posts": "15", "duplicates": "0", "failures_notified": "2/2"},
 				},
 			},
-			models.LayerL4: {
-				Status: models.CheckStatusWarn,
-				Criteria: []models.CriterionResult{
-					{ID: fixtureCriterionOneID, Status: models.CheckStatusPass},
-					{ID: fixtureCriterionThreeID, Status: models.CheckStatusWarn, Note: "2/12 drafts below voice rubric"},
+			verifymodels.LayerL4: {
+				Status: sharedmodels.CheckStatusWarn,
+				Criteria: []verifymodels.CriterionResult{
+					{ID: fixtureCriterionOneID, Status: sharedmodels.CheckStatusPass},
+					{ID: fixtureCriterionThreeID, Status: sharedmodels.CheckStatusWarn, Note: "2/12 drafts below voice rubric"},
 				},
 				JudgeHumanAgreement: &judgeHumanAgreement,
 			},
 		},
-		Cost:          models.ReportCost{BuildUSD: 1.42, ProjectedRunUSDMonth: 3.10},
+		Cost:          verifymodels.ReportCost{BuildUSD: 1.42, ProjectedRunUSDMonth: 3.10},
 		CreatedAt:     FixedTime,
 		JudgeFellBack: false,
 	}
 }
 
 // newTestReportNodes returns the three L1 nodes of the canonical report.
-func newTestReportNodes() []models.NodeResult {
-	return []models.NodeResult{
+func newTestReportNodes() []verifymodels.NodeResult {
+	return []verifymodels.NodeResult{
 		{
 			ID:      fixtureDraftNodeID,
 			Kind:    "llm",
-			Status:  models.CheckStatusPass,
+			Status:  sharedmodels.CheckStatusPass,
 			Metrics: map[string]string{"schema_valid": "1.0", "rubric_pass": "0.92", "consistency_k5": "0.86"},
 		},
 		{
 			ID:      "guard",
 			Kind:    "check",
-			Status:  models.CheckStatusPass,
+			Status:  sharedmodels.CheckStatusPass,
 			Metrics: map[string]string{"mutants_killed": "9/9"},
 		},
 		{
 			ID:      fixturePublishNodeID,
 			Kind:    "action",
-			Status:  models.CheckStatusPass,
+			Status:  sharedmodels.CheckStatusPass,
 			Metrics: map[string]string{"error_paths": "6/6", "idempotent": "true"},
 		},
 	}
 }
 
 // NewTestLayers returns one layer per entry with only Status set, for verdict tests.
-func NewTestLayers(statuses map[string]models.CheckStatus) map[string]models.LayerResult {
-	layers := map[string]models.LayerResult{}
+func NewTestLayers(statuses map[string]sharedmodels.CheckStatus) map[string]verifymodels.LayerResult {
+	layers := map[string]verifymodels.LayerResult{}
 	for layerName, status := range statuses {
-		layers[layerName] = models.LayerResult{Status: status}
+		layers[layerName] = verifymodels.LayerResult{Status: status}
 	}
 	return layers
 }
 
 // NewTestTraceabilityMatrix returns SC1 (test pass + judge pass), SC2 (node only), SC3 (judge warn).
-func NewTestTraceabilityMatrix() *models.TraceabilityMatrix {
-	return &models.TraceabilityMatrix{
-		SchemaVersion: models.CurrentTraceabilitySchemaVersion,
-		Criteria: []models.TracedCriterion{
+func NewTestTraceabilityMatrix() *designmodels.TraceabilityMatrix {
+	return &designmodels.TraceabilityMatrix{
+		SchemaVersion: designmodels.CurrentTraceabilitySchemaVersion,
+		Criteria: []designmodels.TracedCriterion{
 			{
 				ID:   fixtureCriterionOneID,
 				Text: "every scheduled post is published once at its time",
-				Covers: []models.CoverRef{
-					{Kind: models.CoverKindTest, ID: "tests/nodes/publish.test.ts", Status: models.CheckStatusPass},
-					{Kind: models.CoverKindJudge, ID: "rubrics/schedule.md", Status: models.CheckStatusPass},
+				Covers: []designmodels.CoverRef{
+					{Kind: designmodels.CoverKindTest, ID: "tests/nodes/publish.test.ts", Status: sharedmodels.CheckStatusPass},
+					{Kind: designmodels.CoverKindJudge, ID: "rubrics/schedule.md", Status: sharedmodels.CheckStatusPass},
 				},
-				Status: models.CheckStatusPass,
+				Status: sharedmodels.CheckStatusPass,
 			},
 			{
 				ID:     "SC2",
 				Text:   "no post is published twice",
-				Covers: []models.CoverRef{{Kind: models.CoverKindNode, ID: fixturePublishNodeID, Status: models.CheckStatusPass}},
-				Status: models.CheckStatusUnknown,
+				Covers: []designmodels.CoverRef{{Kind: designmodels.CoverKindNode, ID: fixturePublishNodeID, Status: sharedmodels.CheckStatusPass}},
+				Status: sharedmodels.CheckStatusUnknown,
 			},
 			{
 				ID:     fixtureCriterionThreeID,
 				Text:   "drafts match the account voice",
-				Covers: []models.CoverRef{{Kind: models.CoverKindJudge, ID: "rubrics/voice.md", Status: models.CheckStatusWarn}},
-				Status: models.CheckStatusWarn,
+				Covers: []designmodels.CoverRef{{Kind: designmodels.CoverKindJudge, ID: "rubrics/voice.md", Status: sharedmodels.CheckStatusWarn}},
+				Status: sharedmodels.CheckStatusWarn,
 			},
 		},
 	}

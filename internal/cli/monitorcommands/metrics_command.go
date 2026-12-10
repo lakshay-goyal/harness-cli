@@ -10,7 +10,7 @@ import (
 	"harness_cli/internal/cli/sharedcommands"
 	"harness_cli/internal/dtos/monitordtos"
 	"harness_cli/internal/mappers/monitormappers"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/monitormodels"
 	"harness_cli/internal/requests"
 	"harness_cli/internal/services/monitor"
 )
@@ -88,11 +88,11 @@ func printNorthStarWorkflow(output io.Writer, workflow monitordtos.NorthStarWork
 	name := sharedcommands.StatusPrintableText(workflow.Name)
 	directory := sharedcommands.StatusPrintableText(workflow.Directory)
 	switch workflow.Status {
-	case models.NorthStarStatusTooYoung:
+	case monitormodels.NorthStarStatusTooYoung:
 		fmt.Fprintf(output, "%s (%s): too young, eligible from %s\n", name, directory, workflow.EligibleAt)
-	case models.NorthStarStatusNotDeployed:
+	case monitormodels.NorthStarStatusNotDeployed:
 		fmt.Fprintf(output, "%s (%s): not deployed (%s)\n", name, directory, sharedcommands.StatusPrintableText(firstReasonOrEmpty(workflow.Reasons)))
-	case models.NorthStarStatusKept:
+	case monitormodels.NorthStarStatusKept:
 		fmt.Fprintf(output, "%s (%s): kept\n", name, directory)
 		printNorthStarDeployedLine(output, workflow)
 	default:

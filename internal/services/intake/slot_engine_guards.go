@@ -5,12 +5,13 @@ import (
 	"strings"
 
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/intakemodels"
+	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/services/shared"
 )
 
 // guardAnswerArguments makes sure there is an intent to change and a slot to fill.
-func guardAnswerArguments(intent *models.IntentContract, slot models.RecipeSlot) error {
+func guardAnswerArguments(intent *intakemodels.IntentContract, slot intakemodels.RecipeSlot) error {
 	if intent == nil {
 		return sharederrors.NewErrInvalidInput("intent", "is required")
 	}
@@ -21,7 +22,7 @@ func guardAnswerArguments(intent *models.IntentContract, slot models.RecipeSlot)
 }
 
 // guardAnswerBelongsToSlot stops an answer for one question from filling another slot.
-func guardAnswerBelongsToSlot(slot models.RecipeSlot, answer models.Answer) error {
+func guardAnswerBelongsToSlot(slot intakemodels.RecipeSlot, answer sharedmodels.Answer) error {
 	if answer.QuestionID != "" && answer.QuestionID != slot.ID {
 		reason := fmt.Sprintf("%q does not belong to slot %q", answer.QuestionID, slot.ID)
 		return sharederrors.NewErrInvalidInput("answer.question_id", reason)
@@ -30,7 +31,7 @@ func guardAnswerBelongsToSlot(slot models.RecipeSlot, answer models.Answer) erro
 }
 
 // resolveAnswerValues returns the values to store: the slot default when the user took it, else the non-blank answers.
-func resolveAnswerValues(slot models.RecipeSlot, answer models.Answer) ([]string, error) {
+func resolveAnswerValues(slot intakemodels.RecipeSlot, answer sharedmodels.Answer) ([]string, error) {
 	answerField := "answer." + slot.ID
 	if answer.UsedDefault {
 		if IsBlank(slot.Default) {
@@ -51,7 +52,7 @@ func resolveAnswerValues(slot models.RecipeSlot, answer models.Answer) ([]string
 }
 
 // guardValuesAreOptions makes sure every value is one of the slot's options, when the slot has options.
-func guardValuesAreOptions(slot models.RecipeSlot, values []string) error {
+func guardValuesAreOptions(slot intakemodels.RecipeSlot, values []string) error {
 	if len(slot.Options) == 0 {
 		return nil
 	}
@@ -65,7 +66,7 @@ func guardValuesAreOptions(slot models.RecipeSlot, values []string) error {
 }
 
 // guardValueCount makes sure a single-value field gets exactly one value.
-func guardValueCount(slot models.RecipeSlot, values []string) error {
+func guardValueCount(slot intakemodels.RecipeSlot, values []string) error {
 	if isIntentFieldManyValued(slot.IntentField) || len(values) == 1 {
 		return nil
 	}
@@ -74,7 +75,7 @@ func guardValueCount(slot models.RecipeSlot, values []string) error {
 }
 
 // guardIntentFieldIsKnown makes sure the slot's intent field exists, so a recipe mistake is not blamed on the answer.
-func guardIntentFieldIsKnown(slot models.RecipeSlot) error {
+func guardIntentFieldIsKnown(slot intakemodels.RecipeSlot) error {
 	if !isIntentFieldKnown(slot.IntentField) {
 		reason := fmt.Sprintf("unknown intent field %q", slot.IntentField)
 		return sharederrors.NewErrInvalidInput("slots."+slot.ID+".intent_field", reason)
@@ -83,7 +84,7 @@ func guardIntentFieldIsKnown(slot models.RecipeSlot) error {
 }
 
 // guardFieldAcceptsValues makes sure the slot's intent field can hold the values.
-func guardFieldAcceptsValues(slot models.RecipeSlot, values []string) error {
+func guardFieldAcceptsValues(slot intakemodels.RecipeSlot, values []string) error {
 	for _, value := range values {
 		reason := checkIntentFieldValue(slot.IntentField, value)
 		if reason != "" {
@@ -94,16 +95,16 @@ func guardFieldAcceptsValues(slot models.RecipeSlot, values []string) error {
 }
 
 // checkSlotCatalogVersion makes sure this Forge reads the catalog's version.
-func checkSlotCatalogVersion(catalog models.IntentSlotCatalog) error {
-	if catalog.SchemaVersion != models.CurrentIntentSlotCatalogSchemaVersion {
-		reason := fmt.Sprintf("schema_version must be %d, got %d", models.CurrentIntentSlotCatalogSchemaVersion, catalog.SchemaVersion)
+func checkSlotCatalogVersion(catalog intakemodels.IntentSlotCatalog) error {
+	if catalog.SchemaVersion != intakemodels.CurrentIntentSlotCatalogSchemaVersion {
+		reason := fmt.Sprintf("schema_version must be %d, got %d", intakemodels.CurrentIntentSlotCatalogSchemaVersion, catalog.SchemaVersion)
 		return sharederrors.NewErrInvalidInput(slotCatalogFieldName, reason)
 	}
 	return nil
 }
 
 // checkSlotCatalogSlots makes sure there is at least one slot and every slot is correct.
-func checkSlotCatalogSlots(catalog models.IntentSlotCatalog) error {
+func checkSlotCatalogSlots(catalog intakemodels.IntentSlotCatalog) error {
 	if len(catalog.Slots) == 0 {
 		return sharederrors.NewErrInvalidInput(slotCatalogFieldName, "has no slots")
 	}
@@ -120,7 +121,7 @@ func checkSlotCatalogSlots(catalog models.IntentSlotCatalog) error {
 }
 
 // findSlotDefinitionProblem returns the first rule one slot breaks, or "" when the slot is fine.
-func findSlotDefinitionProblem(slot models.IntentSlotDefinition, seenIdentifiers map[string]bool) string {
+func findSlotDefinitionProblem(slot intakemodels.IntentSlotDefinition, seenIdentifiers map[string]bool) string {
 	if !slotIdentifierPattern.MatchString(slot.ID) {
 		return fmt.Sprintf("id %q does not match %s", slot.ID, slotIdentifierPattern.String())
 	}
@@ -143,7 +144,7 @@ func findSlotDefinitionProblem(slot models.IntentSlotDefinition, seenIdentifiers
 }
 
 // checkSlotCatalogVagueTerms makes sure no vague term is blank.
-func checkSlotCatalogVagueTerms(catalog models.IntentSlotCatalog) error {
+func checkSlotCatalogVagueTerms(catalog intakemodels.IntentSlotCatalog) error {
 	for index, term := range catalog.VagueTerms {
 		if IsBlank(term) {
 			return sharederrors.NewErrInvalidInput(slotCatalogFieldName, fmt.Sprintf("vague_terms[%d] is blank", index))

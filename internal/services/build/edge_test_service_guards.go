@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/services/design"
 )
 
@@ -18,7 +18,7 @@ func guardEdgeIsTestable(compatibility EdgeCompatibility) bool {
 	if !compatibility.DataEdge {
 		return false
 	}
-	return compatibility.Status == models.CheckStatusPass || compatibility.Status == models.CheckStatusWarn
+	return compatibility.Status == sharedmodels.CheckStatusPass || compatibility.Status == sharedmodels.CheckStatusWarn
 }
 
 // guardEdgeNodeIDIsSafe checks a node id against S05's nodeIDPattern, so it is safe inside a file path.

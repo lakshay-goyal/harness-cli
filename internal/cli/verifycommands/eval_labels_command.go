@@ -7,7 +7,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/verifymodels"
 	"harness_cli/internal/services/verify"
 )
 
@@ -63,7 +63,7 @@ func evalLabelsFlagError(command *cobra.Command, err error) error {
 
 // printEvalLabelsResult prints the spec S79 §4.7 lines: counts, node ids, paths, run ids, sample ids and skip
 // reasons only, never a case's input, expectation or id.
-func printEvalLabelsResult(output io.Writer, result models.LabelEvalCaseResult) {
+func printEvalLabelsResult(output io.Writer, result verifymodels.LabelEvalCaseResult) {
 	if result.LabelsRead == 0 {
 		fmt.Fprintln(output, "eval labels: no acceptance labels; nothing to add")
 		return

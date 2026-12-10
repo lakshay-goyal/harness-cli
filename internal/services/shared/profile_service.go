@@ -6,7 +6,7 @@ import (
 	"strings"
 
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/repositories/sharedrepositories"
 )
 
@@ -26,13 +26,13 @@ var errUnsafePromptFileName = errors.New("the prompt file name must be a plain f
 // ProfileService gives validated agent profiles, their system prompts and the tool catalog.
 type ProfileService interface {
 	// GetProfile returns one valid profile: ErrProfileNotFound (3), ErrInvalidProfile (2) or ErrLoadingProfile (1) otherwise.
-	GetProfile(name string) (*models.AgentProfile, error)
+	GetProfile(name string) (*sharedmodels.AgentProfile, error)
 	// ListProfiles returns the seven valid profiles in name order; an override file with an unknown name is ErrInvalidProfile.
-	ListProfiles() ([]models.AgentProfile, error)
+	ListProfiles() ([]sharedmodels.AgentProfile, error)
 	// GetSystemPrompt returns the non-blank prompt text of a profile, or ErrLoadingSystemPrompt (1).
-	GetSystemPrompt(profile models.AgentProfile) (string, error)
+	GetSystemPrompt(profile sharedmodels.AgentProfile) (string, error)
 	// GetToolCatalog returns the valid tool catalog, or ErrLoadingToolCatalog (1).
-	GetToolCatalog() (*models.ToolCatalog, error)
+	GetToolCatalog() (*sharedmodels.ToolCatalog, error)
 }
 
 type profileService struct {
@@ -46,7 +46,7 @@ func NewProfileService(profileRepository sharedrepositories.ProfileRepository, l
 }
 
 // GetProfile loads one profile (the project's override, else the default) and checks every profile rule.
-func (service *profileService) GetProfile(name string) (*models.AgentProfile, error) {
+func (service *profileService) GetProfile(name string) (*sharedmodels.AgentProfile, error) {
 	// 1. Only the seven known names exist.
 	if err := guardKnownProfileName(name); err != nil {
 		service.logger.Error("unknown agent profile", "profile", name, "error", err)
@@ -64,7 +64,7 @@ func (service *profileService) GetProfile(name string) (*models.AgentProfile, er
 }
 
 // ListProfiles checks the override folder for unknown names, then loads the seven profiles in name order.
-func (service *profileService) ListProfiles() ([]models.AgentProfile, error) {
+func (service *profileService) ListProfiles() ([]sharedmodels.AgentProfile, error) {
 	// 1. Every override file must be named for one of the seven profiles.
 	overrideFileNames, err := service.profileRepository.ListOverrideFileNames()
 	if err != nil {
@@ -83,8 +83,8 @@ func (service *profileService) ListProfiles() ([]models.AgentProfile, error) {
 	}
 
 	// 3. Load and check each of the seven profiles.
-	profiles := []models.AgentProfile{}
-	for _, name := range models.AgentProfileNames() {
+	profiles := []sharedmodels.AgentProfile{}
+	for _, name := range sharedmodels.AgentProfileNames() {
 		profile, err := service.loadValidProfile(name, *catalog)
 		if err != nil {
 			return nil, err
@@ -96,7 +96,7 @@ func (service *profileService) ListProfiles() ([]models.AgentProfile, error) {
 
 // loadValidProfile loads one known profile (the project's override, else the embedded default) and
 // reports every rule it breaks against the already loaded catalog.
-func (service *profileService) loadValidProfile(name string, catalog models.ToolCatalog) (*models.AgentProfile, error) {
+func (service *profileService) loadValidProfile(name string, catalog sharedmodels.ToolCatalog) (*sharedmodels.AgentProfile, error) {
 	profile, err := service.profileRepository.FindProfile(name)
 	if err != nil {
 		return nil, service.profileLoadingError(name, err)
@@ -112,7 +112,7 @@ func (service *profileService) loadValidProfile(name string, catalog models.Tool
 }
 
 // GetSystemPrompt reads a profile's prompt text; a missing or blank prompt is an error.
-func (service *profileService) GetSystemPrompt(profile models.AgentProfile) (string, error) {
+func (service *profileService) GetSystemPrompt(profile sharedmodels.AgentProfile) (string, error) {
 	// 1. The prompt file must be a plain *.md name, so it can never point outside the profiles folder.
 	if !isPlainMarkdownFileName(profile.SystemPromptFile) {
 		return "", service.systemPromptError(profile, errUnsafePromptFileName)
@@ -132,7 +132,7 @@ func (service *profileService) GetSystemPrompt(profile models.AgentProfile) (str
 }
 
 // GetToolCatalog loads the embedded tool catalog and checks every catalog rule.
-func (service *profileService) GetToolCatalog() (*models.ToolCatalog, error) {
+func (service *profileService) GetToolCatalog() (*sharedmodels.ToolCatalog, error) {
 	// 1. Load the catalog.
 	catalog, err := service.profileRepository.FindToolCatalog()
 	if err != nil {
@@ -165,7 +165,7 @@ func (service *profileService) profileLoadingError(name string, err error) error
 }
 
 // systemPromptError logs and returns ErrLoadingSystemPrompt for a profile.
-func (service *profileService) systemPromptError(profile models.AgentProfile, cause error) error {
+func (service *profileService) systemPromptError(profile sharedmodels.AgentProfile, cause error) error {
 	service.logger.Error("loading system prompt failed", "profile", profile.Name, "file", profile.SystemPromptFile, "error", cause)
 	return sharederrors.NewErrLoadingSystemPrompt(profile.Name, profile.SystemPromptFile, cause)
 }

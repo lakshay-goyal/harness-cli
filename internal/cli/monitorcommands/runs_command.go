@@ -10,7 +10,7 @@ import (
 	"harness_cli/internal/cli/sharedcommands"
 	"harness_cli/internal/dtos/deploydtos"
 	"harness_cli/internal/mappers/deploymappers"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/deploymodels"
 	"harness_cli/internal/services/deploy"
 	"harness_cli/internal/services/monitor"
 )
@@ -123,13 +123,13 @@ func runsOutcomeText(outcomeDTO deploydtos.RunOutcomeDTO) string {
 		return runsNotAFireTimeText
 	}
 	text := "Run " + outcomeDTO.RunID + " " + outcomeDTO.Status
-	if outcomeDTO.Status == models.RunStatusSkipped || outcomeDTO.Status == models.RunStatusRefused {
+	if outcomeDTO.Status == deploymodels.RunStatusSkipped || outcomeDTO.Status == deploymodels.RunStatusRefused {
 		return sharedcommands.StatusPrintableText(text + ": " + outcomeDTO.Reason)
 	}
 	if outcomeDTO.ErrorCode != "" {
 		text += " (" + outcomeDTO.ErrorCode + ")"
 	}
-	if outcomeDTO.Canary && outcomeDTO.DeploymentStatus == models.DeploymentStatusCanary {
+	if outcomeDTO.Canary && outcomeDTO.DeploymentStatus == deploymodels.DeploymentStatusCanary {
 		text += fmt.Sprintf(" (canary %d of %d)", outcomeDTO.GoodCanaryRuns, outcomeDTO.CanaryRunsRequired)
 	}
 	return sharedcommands.StatusPrintableText(text)

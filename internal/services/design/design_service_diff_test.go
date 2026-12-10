@@ -6,12 +6,12 @@ import (
 	"testing"
 
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/repositories/designrepositories"
 )
 
 // designSaveVariantWithSpec saves a variant whose spec was edited by change before its files were written.
-func designSaveVariantWithSpec(t *testing.T, harness *designTestHarness, letter string, total float64, change func(spec *models.WorkflowSpec)) {
+func designSaveVariantWithSpec(t *testing.T, harness *designTestHarness, letter string, total float64, change func(spec *designmodels.WorkflowSpec)) {
 	t.Helper()
 
 	spec := designTestSpec(t, letter)
@@ -22,11 +22,11 @@ func designSaveVariantWithSpec(t *testing.T, harness *designTestHarness, letter 
 
 // designDiffDifferentSpecs changes b against a: draft's prompt, publish's human and rate_limit,
 // record removed and monitor_replies added after publish.
-func designDiffDifferentSpecs(spec *models.WorkflowSpec) {
+func designDiffDifferentSpecs(spec *designmodels.WorkflowSpec) {
 	spec.Nodes[1].Prompt = "prompts/draft.md@4"
-	spec.Nodes[4].Human = &models.HumanGate{When: "run_index < 10", Channel: "email", Timeout: "4h"}
+	spec.Nodes[4].Human = &designmodels.HumanGate{When: "run_index < 10", Channel: "email", Timeout: "4h"}
 	spec.Nodes[4].RateLimit = "research://claims/C9"
-	spec.Nodes = append(spec.Nodes[:5], models.SpecNode{ID: "monitor_replies", Kind: models.NodeKindCheck, Rules: []string{"reply_rate"}})
+	spec.Nodes = append(spec.Nodes[:5], designmodels.SpecNode{ID: "monitor_replies", Kind: designmodels.NodeKindCheck, Rules: []string{"reply_rate"}})
 	spec.Edges = [][2]string{{"next_post", "draft"}, {"draft", "guard"}, {"guard", "approve"}, {"approve", "publish"}, {"publish", "monitor_replies"}}
 }
 
@@ -34,10 +34,10 @@ func designDiffDifferentSpecs(spec *models.WorkflowSpec) {
 func TestDiffVariantsListsNodeAndEdgeDifferences(t *testing.T) {
 	t.Run("different specs", func(t *testing.T) {
 		harness := newDesignTestHarness(t)
-		harness.saveVariant(t, models.VariantLetterA, 0.81, 0)
-		designSaveVariantWithSpec(t, harness, models.VariantLetterB, 0.88, designDiffDifferentSpecs)
+		harness.saveVariant(t, designmodels.VariantLetterA, 0.81, 0)
+		designSaveVariantWithSpec(t, harness, designmodels.VariantLetterB, 0.88, designDiffDifferentSpecs)
 
-		diff, err := harness.newService().DiffVariants(models.VariantLetterA, models.VariantLetterB)
+		diff, err := harness.newService().DiffVariants(designmodels.VariantLetterA, designmodels.VariantLetterB)
 
 		requireNoError(t, err, "DiffVariants")
 		if diff.Left.Record.Letter != "a" || diff.Right.Record.Letter != "b" || diff.Left.Spec == nil || diff.Right.Score.Total != 0.88 {
@@ -46,7 +46,7 @@ func TestDiffVariantsListsNodeAndEdgeDifferences(t *testing.T) {
 		if strings.Join(diff.NodesOnlyInLeft, ",") != "record" || strings.Join(diff.NodesOnlyInRight, ",") != "monitor_replies" {
 			t.Errorf("unexpected node lists %v and %v", diff.NodesOnlyInLeft, diff.NodesOnlyInRight)
 		}
-		expectedChanges := []models.NodeFieldChange{{NodeID: "draft", Fields: []string{"prompt"}}, {NodeID: "publish", Fields: []string{"human", "rate_limit"}}}
+		expectedChanges := []designmodels.NodeFieldChange{{NodeID: "draft", Fields: []string{"prompt"}}, {NodeID: "publish", Fields: []string{"human", "rate_limit"}}}
 		if len(diff.ChangedNodes) != len(expectedChanges) {
 			t.Fatalf("expected changes %+v, got %+v", expectedChanges, diff.ChangedNodes)
 		}
@@ -66,10 +66,10 @@ func TestDiffVariantsListsNodeAndEdgeDifferences(t *testing.T) {
 
 	t.Run("equal specs", func(t *testing.T) {
 		harness := newDesignTestHarness(t)
-		harness.saveVariant(t, models.VariantLetterA, 0.81, 0)
-		harness.saveVariant(t, models.VariantLetterB, 0.88, 0)
+		harness.saveVariant(t, designmodels.VariantLetterA, 0.81, 0)
+		harness.saveVariant(t, designmodels.VariantLetterB, 0.88, 0)
 
-		diff, err := harness.newService().DiffVariants(models.VariantLetterA, models.VariantLetterB)
+		diff, err := harness.newService().DiffVariants(designmodels.VariantLetterA, designmodels.VariantLetterB)
 
 		requireNoError(t, err, "DiffVariants")
 		encoded, err := json.Marshal(diff)
@@ -102,8 +102,8 @@ func TestDiffVariantsRejectsSameOrMissingLetters(t *testing.T) {
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
 			harness := newDesignTestHarness(t)
-			harness.saveVariant(t, models.VariantLetterA, 0.81, 0)
-			harness.saveVariant(t, models.VariantLetterB, 0.88, 0)
+			harness.saveVariant(t, designmodels.VariantLetterA, 0.81, 0)
+			harness.saveVariant(t, designmodels.VariantLetterB, 0.88, 0)
 
 			_, err := harness.newService().DiffVariants(testCase.left, testCase.right)
 

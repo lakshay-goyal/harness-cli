@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"sort"
 
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/designmodels"
 )
 
 // The JSON Schema subset types the target maps (S34 §4.7).
@@ -19,7 +19,7 @@ const (
 )
 
 // SortedSchemaNames returns the schema names in byte order.
-func SortedSchemaNames(schemas map[string]models.JSONSchemaSubset) []string {
+func SortedSchemaNames(schemas map[string]designmodels.JSONSchemaSubset) []string {
 	schemaNames := []string{}
 	for schemaName := range schemas {
 		schemaNames = append(schemaNames, schemaName)

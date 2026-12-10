@@ -8,7 +8,9 @@ import (
 	"testing"
 	"time"
 
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/deploymodels"
+	"harness_cli/internal/models/intakemodels"
+	"harness_cli/internal/models/monitormodels"
 	"harness_cli/internal/repositories/deployrepositories"
 	"harness_cli/internal/repositories/intakerepositories"
 	"harness_cli/internal/repositories/monitorrepositories"
@@ -50,32 +52,32 @@ func postRunLogLinesWith(logBuffer *bytes.Buffer, texts ...string) []string {
 
 // postRunFakeDeployService records the calls of all four methods and returns a set outcome and error.
 type postRunFakeDeployService struct {
-	deployment     *models.Deployment
-	outcome        models.RunOutcome
+	deployment     *deploymodels.Deployment
+	outcome        deploymodels.RunOutcome
 	err            error
 	deployTargets  []string
 	undeployCalls  int
 	startScheduled []bool
-	decisions      []models.ApprovalDecision
+	decisions      []deploymodels.ApprovalDecision
 	startContexts  []context.Context
 	decideContexts []context.Context
 	callOrder      *[]string // when set, "inner" is appended on StartRun and DecideRun
 }
 
 // Deploy records the target.
-func (service *postRunFakeDeployService) Deploy(ctx context.Context, target string) (*models.Deployment, error) {
+func (service *postRunFakeDeployService) Deploy(ctx context.Context, target string) (*deploymodels.Deployment, error) {
 	service.deployTargets = append(service.deployTargets, target)
 	return service.deployment, service.err
 }
 
 // Undeploy counts the call.
-func (service *postRunFakeDeployService) Undeploy(ctx context.Context) (*models.Deployment, error) {
+func (service *postRunFakeDeployService) Undeploy(ctx context.Context) (*deploymodels.Deployment, error) {
 	service.undeployCalls++
 	return service.deployment, service.err
 }
 
 // StartRun records the call and returns the set outcome and error.
-func (service *postRunFakeDeployService) StartRun(ctx context.Context, scheduled bool) (models.RunOutcome, error) {
+func (service *postRunFakeDeployService) StartRun(ctx context.Context, scheduled bool) (deploymodels.RunOutcome, error) {
 	service.startScheduled = append(service.startScheduled, scheduled)
 	service.startContexts = append(service.startContexts, ctx)
 	if service.callOrder != nil {
@@ -85,7 +87,7 @@ func (service *postRunFakeDeployService) StartRun(ctx context.Context, scheduled
 }
 
 // DecideRun records the call and returns the set outcome and error.
-func (service *postRunFakeDeployService) DecideRun(ctx context.Context, decision models.ApprovalDecision) (models.RunOutcome, error) {
+func (service *postRunFakeDeployService) DecideRun(ctx context.Context, decision deploymodels.ApprovalDecision) (deploymodels.RunOutcome, error) {
 	service.decisions = append(service.decisions, decision)
 	service.decideContexts = append(service.decideContexts, ctx)
 	if service.callOrder != nil {
@@ -96,7 +98,7 @@ func (service *postRunFakeDeployService) DecideRun(ctx context.Context, decision
 
 // postRunFakeMonitorService returns a set report and error and counts its calls.
 type postRunFakeMonitorService struct {
-	report    models.MonitorReport
+	report    monitormodels.MonitorReport
 	err       error
 	calls     int
 	contexts  []context.Context
@@ -104,7 +106,7 @@ type postRunFakeMonitorService struct {
 }
 
 // CheckMonitors counts the call and returns the set answer.
-func (service *postRunFakeMonitorService) CheckMonitors(ctx context.Context) (models.MonitorReport, error) {
+func (service *postRunFakeMonitorService) CheckMonitors(ctx context.Context) (monitormodels.MonitorReport, error) {
 	service.calls++
 	service.contexts = append(service.contexts, ctx)
 	if service.callOrder != nil {
@@ -188,7 +190,7 @@ type postRunHarness struct {
 
 // postRunNewHarness builds the harness on the given store wrapper (nil means the plain memory store) and saves
 // an intent with the given policy (a nil policy saves no intent).
-func postRunNewHarness(t *testing.T, wrap func(storage.FileStore) storage.FileStore, policy *models.FailurePolicy) *postRunHarness {
+func postRunNewHarness(t *testing.T, wrap func(storage.FileStore) storage.FileStore, policy *intakemodels.FailurePolicy) *postRunHarness {
 	t.Helper()
 
 	memoryStore := storage.NewMemoryFileStore()
@@ -243,12 +245,12 @@ func postRunTwoDigits(number int) string {
 }
 
 // postRunIndexEntry is one runs.jsonl line.
-func postRunIndexEntry(runID string, status string, startedAt time.Time, errorCode string) models.RunIndexEntry {
-	return models.RunIndexEntry{
-		SchemaVersion: models.CurrentRunIndexSchemaVersion,
+func postRunIndexEntry(runID string, status string, startedAt time.Time, errorCode string) deploymodels.RunIndexEntry {
+	return deploymodels.RunIndexEntry{
+		SchemaVersion: deploymodels.CurrentRunIndexSchemaVersion,
 		RunID:         runID,
 		Status:        status,
-		Trigger:       models.RunTriggerSchedule,
+		Trigger:       deploymodels.RunTriggerSchedule,
 		ErrorCode:     errorCode,
 		StartedAt:     startedAt,
 		RecordedAt:    startedAt.Add(time.Minute),
@@ -256,7 +258,7 @@ func postRunIndexEntry(runID string, status string, startedAt time.Time, errorCo
 }
 
 // postRunAppendIndex writes the entries to the run index in the given order.
-func postRunAppendIndex(t *testing.T, harness *postRunHarness, entries ...models.RunIndexEntry) {
+func postRunAppendIndex(t *testing.T, harness *postRunHarness, entries ...deploymodels.RunIndexEntry) {
 	t.Helper()
 
 	for _, entry := range entries {
@@ -267,26 +269,26 @@ func postRunAppendIndex(t *testing.T, harness *postRunHarness, entries ...models
 }
 
 // postRunFailedOutcome is the outcome of a failed run with the given id and error code.
-func postRunFailedOutcome(runID string, errorCode string) models.RunOutcome {
-	return models.RunOutcome{RunID: runID, Status: models.RunStatusFailed, Trigger: models.RunTriggerSchedule, ErrorCode: errorCode}
+func postRunFailedOutcome(runID string, errorCode string) deploymodels.RunOutcome {
+	return deploymodels.RunOutcome{RunID: runID, Status: deploymodels.RunStatusFailed, Trigger: deploymodels.RunTriggerSchedule, ErrorCode: errorCode}
 }
 
 // postRunReport is a monitor report whose auth check has the given status.
-func postRunReport(authStatus string) *models.MonitorReport {
-	return &models.MonitorReport{
+func postRunReport(authStatus string) *monitormodels.MonitorReport {
+	return &monitormodels.MonitorReport{
 		SpecHash:         postRunTestSpecHash,
-		DeploymentStatus: models.DeploymentStatusLive,
+		DeploymentStatus: deploymodels.DeploymentStatusLive,
 		CheckedAt:        testutil.FixedTime,
-		Checks: []models.MonitorCheck{
-			{Name: models.MonitorCheckSuccessRate, Status: models.MonitorStatusOK},
-			{Name: models.MonitorCheckAuth, Status: authStatus},
+		Checks: []monitormodels.MonitorCheck{
+			{Name: monitormodels.MonitorCheckSuccessRate, Status: monitormodels.MonitorStatusOK},
+			{Name: monitormodels.MonitorCheckAuth, Status: authStatus},
 		},
 		Notes: []string{},
 	}
 }
 
 // postRunListNotifications reads notifications.jsonl through the repository.
-func postRunListNotifications(t *testing.T, harness *postRunHarness) []models.Notification {
+func postRunListNotifications(t *testing.T, harness *postRunHarness) []monitormodels.Notification {
 	t.Helper()
 
 	notifications, err := harness.notificationRepository.ListNotifications()
@@ -297,6 +299,6 @@ func postRunListNotifications(t *testing.T, harness *postRunHarness) []models.No
 }
 
 // postRunPolicy is a failure policy on the email channel with the given events.
-func postRunPolicy(events ...string) *models.FailurePolicy {
-	return &models.FailurePolicy{Notify: "email", On: events}
+func postRunPolicy(events ...string) *intakemodels.FailurePolicy {
+	return &intakemodels.FailurePolicy{Notify: "email", On: events}
 }

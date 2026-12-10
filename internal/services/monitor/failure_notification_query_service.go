@@ -5,7 +5,7 @@ import (
 	"log/slog"
 
 	"harness_cli/internal/apperrors/monitorerrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/monitormodels"
 	"harness_cli/internal/repositories/monitorrepositories"
 )
 
@@ -26,7 +26,7 @@ const (
 // FailureNotificationQueryService hands the notifications the user has not seen yet to the commands.
 type FailureNotificationQueryService interface {
 	// TakeUnseenNotifications returns up to 20 unseen notifications in file order and marks them seen (R20-R22).
-	TakeUnseenNotifications(ctx context.Context) ([]models.Notification, error)
+	TakeUnseenNotifications(ctx context.Context) ([]monitormodels.Notification, error)
 }
 
 type failureNotificationQueryService struct {
@@ -47,7 +47,7 @@ func NewFailureNotificationQueryService(notificationRepository monitorrepositori
 
 // TakeUnseenNotifications is the feature: list the notifications, cut off the ones already seen, and save the new
 // seen count.
-func (service *failureNotificationQueryService) TakeUnseenNotifications(ctx context.Context) ([]models.Notification, error) {
+func (service *failureNotificationQueryService) TakeUnseenNotifications(ctx context.Context) ([]monitormodels.Notification, error) {
 	// 1. List the notifications file. A failure here saves nothing.
 	allNotifications, err := service.notificationRepository.ListNotifications()
 	if err != nil {
@@ -88,9 +88,9 @@ func (service *failureNotificationQueryService) loadSeenCount() (int, bool) {
 
 // unseenAfter returns the notifications after the first seenCount ones, at most maxUnseenNotificationsShown.
 // The result is never nil.
-func unseenAfter(notifications []models.Notification, seenCount int) []models.Notification {
+func unseenAfter(notifications []monitormodels.Notification, seenCount int) []monitormodels.Notification {
 	if seenCount >= len(notifications) {
-		return []models.Notification{}
+		return []monitormodels.Notification{}
 	}
 	end := seenCount + maxUnseenNotificationsShown
 	if end > len(notifications) {

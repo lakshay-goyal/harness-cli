@@ -10,7 +10,8 @@ import (
 
 	"harness_cli/internal/adapters"
 	"harness_cli/internal/apperrors/deployerrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/deploymodels"
+	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/repositories/deployrepositories"
 	"harness_cli/internal/requests"
 	"harness_cli/internal/services/design"
@@ -38,9 +39,9 @@ const (
 // LiveProbeService runs the live read probe.
 type LiveProbeService interface {
 	// ProbeLive probes the live project's read nodes (`forge probe`, `forge deploy --probe`).
-	ProbeLive(ctx context.Context, request requests.ProbeRequest) (*models.LiveProbeRecord, error)
+	ProbeLive(ctx context.Context, request requests.ProbeRequest) (*deploymodels.LiveProbeRecord, error)
 	// ProbeWorkspace probes a workspace project (the update flow), with connectors from the live project.
-	ProbeWorkspace(ctx context.Context, target models.LiveProbeTarget) (*models.LiveProbeRecord, error)
+	ProbeWorkspace(ctx context.Context, target deploymodels.LiveProbeTarget) (*deploymodels.LiveProbeRecord, error)
 }
 
 // LiveProbeDependencies are what the live probe service uses. None may be nil.
@@ -90,13 +91,13 @@ type liveProbePlan struct {
 }
 
 // ProbeLive probes the live project: `forge probe` (trigger manual) and `forge deploy --probe` (trigger deploy).
-func (service *liveProbeService) ProbeLive(ctx context.Context, request requests.ProbeRequest) (*models.LiveProbeRecord, error) {
+func (service *liveProbeService) ProbeLive(ctx context.Context, request requests.ProbeRequest) (*deploymodels.LiveProbeRecord, error) {
 	// 1. Check the shape of the request: trigger, node ids (R12).
 	if err := request.Validate(); err != nil {
 		return nil, err
 	}
 	// 2. Load the live spec; its errors come back unchanged (R13).
-	spec, err := service.dependencies.SpecService.GetSpec(models.DefaultSpecPath)
+	spec, err := service.dependencies.SpecService.GetSpec(designmodels.DefaultSpecPath)
 	if err != nil {
 		return nil, err
 	}
@@ -117,7 +118,7 @@ func (service *liveProbeService) ProbeLive(ctx context.Context, request requests
 }
 
 // ProbeWorkspace probes a workspace project under FORGE_DIR (the update flow), with the live project's connectors (R20).
-func (service *liveProbeService) ProbeWorkspace(ctx context.Context, target models.LiveProbeTarget) (*models.LiveProbeRecord, error) {
+func (service *liveProbeService) ProbeWorkspace(ctx context.Context, target deploymodels.LiveProbeTarget) (*deploymodels.LiveProbeRecord, error) {
 	// 1. The workspace must be a folder inside FORGE_DIR.
 	if err := checkWorkspaceDirectory(target.WorkspaceProjectDirectory); err != nil {
 		return nil, err
@@ -136,7 +137,7 @@ func (service *liveProbeService) ProbeWorkspace(ctx context.Context, target mode
 }
 
 // runProbe is the probe itself: check, run node, accept the report, save the record, and pass or fail (R14–R19).
-func (service *liveProbeService) runProbe(ctx context.Context, plan liveProbePlan) (*models.LiveProbeRecord, error) {
+func (service *liveProbeService) runProbe(ctx context.Context, plan liveProbePlan) (*deploymodels.LiveProbeRecord, error) {
 	// 1. Check the entry, connectors.json and every secret, in this order, before any node process (R14).
 	if err := service.checkProbeEntry(plan); err != nil {
 		return nil, err
@@ -174,7 +175,7 @@ func (service *liveProbeService) runProbe(ctx context.Context, plan liveProbePla
 	}
 	service.logProbeFinished(record)
 	// 6. Only "passed" is a pass; every other status returns the record and ErrLiveProbeFailed (R18, D05).
-	if record.Status != models.LiveProbeStatusPassed {
+	if record.Status != deploymodels.LiveProbeStatusPassed {
 		return record, deployerrors.NewErrLiveProbeFailed(runID, record.Status, liveProbeProblems(record.Nodes))
 	}
 	return record, nil
@@ -209,9 +210,9 @@ func (service *liveProbeService) runnerFailure(ctx context.Context, runID string
 }
 
 // newLiveProbeRecord builds the record to save from an accepted report.
-func newLiveProbeRecord(runID string, plan liveProbePlan, report liveProbeReport, startedAt time.Time, finishedAt time.Time) *models.LiveProbeRecord {
-	return &models.LiveProbeRecord{
-		SchemaVersion:    models.CurrentLiveProbeSchemaVersion,
+func newLiveProbeRecord(runID string, plan liveProbePlan, report liveProbeReport, startedAt time.Time, finishedAt time.Time) *deploymodels.LiveProbeRecord {
+	return &deploymodels.LiveProbeRecord{
+		SchemaVersion:    deploymodels.CurrentLiveProbeSchemaVersion,
 		RunID:            runID,
 		Trigger:          plan.trigger,
 		TriggerDetail:    plan.triggerDetail,
@@ -226,10 +227,10 @@ func newLiveProbeRecord(runID string, plan liveProbePlan, report liveProbeReport
 }
 
 // liveProbeNodeResultsOf copies the report's node lines into record node results; never nil.
-func liveProbeNodeResultsOf(nodeReports []liveProbeNodeReport) []models.LiveProbeNodeResult {
-	nodeResults := []models.LiveProbeNodeResult{}
+func liveProbeNodeResultsOf(nodeReports []liveProbeNodeReport) []deploymodels.LiveProbeNodeResult {
+	nodeResults := []deploymodels.LiveProbeNodeResult{}
 	for _, nodeReport := range nodeReports {
-		nodeResults = append(nodeResults, models.LiveProbeNodeResult{
+		nodeResults = append(nodeResults, deploymodels.LiveProbeNodeResult{
 			NodeID:              nodeReport.NodeID,
 			Connector:           nodeReport.Connector,
 			Operation:           nodeReport.Operation,
@@ -243,7 +244,7 @@ func liveProbeNodeResultsOf(nodeReports []liveProbeNodeReport) []models.LiveProb
 }
 
 // logProbeFinished writes the end line: run id, status and how many nodes got each status. Never a value (R19).
-func (service *liveProbeService) logProbeFinished(record *models.LiveProbeRecord) {
+func (service *liveProbeService) logProbeFinished(record *deploymodels.LiveProbeRecord) {
 	attributes := []any{shared.LogKeyRunID, record.RunID, "status", record.Status}
 	for _, nodeStatus := range liveProbeNodeStatuses {
 		count := 0
@@ -266,7 +267,7 @@ type probeCheckedDeployService struct {
 type ProbeDeployService interface {
 	DeployService
 	// DeployWithProbe is `forge deploy --probe`: probe the live project, and deploy only when the probe passed.
-	DeployWithProbe(ctx context.Context, target string) (*models.ProbedDeployment, error)
+	DeployWithProbe(ctx context.Context, target string) (*deploymodels.ProbedDeployment, error)
 }
 
 // NewProbeCheckedDeployService returns a DeployService that can run a live read probe before Deploy when asked.
@@ -275,33 +276,33 @@ func NewProbeCheckedDeployService(inner DeployService, liveProbeService LiveProb
 }
 
 // DeployWithProbe probes the live project with trigger deploy, then deploys only after a passed probe (R24).
-func (service *probeCheckedDeployService) DeployWithProbe(ctx context.Context, target string) (*models.ProbedDeployment, error) {
+func (service *probeCheckedDeployService) DeployWithProbe(ctx context.Context, target string) (*deploymodels.ProbedDeployment, error) {
 	// 1. Probe first; any probe error stops here, with the record when one was saved.
-	record, err := service.liveProbeService.ProbeLive(ctx, requests.ProbeRequest{Trigger: models.LiveProbeTriggerDeploy})
+	record, err := service.liveProbeService.ProbeLive(ctx, requests.ProbeRequest{Trigger: deploymodels.LiveProbeTriggerDeploy})
 	if err != nil {
-		return &models.ProbedDeployment{Probe: record}, err
+		return &deploymodels.ProbedDeployment{Probe: record}, err
 	}
 	// 2. The probe passed: deploy once; a deploy error comes back unchanged with the probe record.
 	deployment, err := service.inner.Deploy(ctx, target)
-	return &models.ProbedDeployment{Probe: record, Deployment: deployment}, err
+	return &deploymodels.ProbedDeployment{Probe: record, Deployment: deployment}, err
 }
 
 // Deploy goes straight to the inner service; only DeployWithProbe probes (R23).
-func (service *probeCheckedDeployService) Deploy(ctx context.Context, target string) (*models.Deployment, error) {
+func (service *probeCheckedDeployService) Deploy(ctx context.Context, target string) (*deploymodels.Deployment, error) {
 	return service.inner.Deploy(ctx, target)
 }
 
 // Undeploy goes straight to the inner service.
-func (service *probeCheckedDeployService) Undeploy(ctx context.Context) (*models.Deployment, error) {
+func (service *probeCheckedDeployService) Undeploy(ctx context.Context) (*deploymodels.Deployment, error) {
 	return service.inner.Undeploy(ctx)
 }
 
 // StartRun goes straight to the inner service.
-func (service *probeCheckedDeployService) StartRun(ctx context.Context, scheduled bool) (models.RunOutcome, error) {
+func (service *probeCheckedDeployService) StartRun(ctx context.Context, scheduled bool) (deploymodels.RunOutcome, error) {
 	return service.inner.StartRun(ctx, scheduled)
 }
 
 // DecideRun goes straight to the inner service.
-func (service *probeCheckedDeployService) DecideRun(ctx context.Context, decision models.ApprovalDecision) (models.RunOutcome, error) {
+func (service *probeCheckedDeployService) DecideRun(ctx context.Context, decision deploymodels.ApprovalDecision) (deploymodels.RunOutcome, error) {
 	return service.inner.DecideRun(ctx, decision)
 }

@@ -16,7 +16,9 @@ import (
 	"harness_cli/internal/apperrors/executionerrors"
 	"harness_cli/internal/apperrors/pipelineerrors"
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/models/pipelinemodels"
+	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/requests"
 	"harness_cli/internal/services/shared"
 	"harness_cli/internal/testutil"
@@ -45,14 +47,14 @@ func execTestRandomSource() io.Reader {
 // through the prompter, and returns the scripted result and error. A failing Ask ends the run with that error.
 type execFakePipelineService struct {
 	events    []adapters.Event
-	questions []models.Question
-	result    models.PipelineResult
+	questions []sharedmodels.Question
+	result    pipelinemodels.PipelineResult
 	err       error
 	calls     int
-	requests  []models.PipelineRequest
+	requests  []pipelinemodels.PipelineRequest
 	prompters []shared.Prompter
 	contexts  []context.Context
-	answers   []models.Answer
+	answers   []sharedmodels.Answer
 	askErrors []error
 }
 
@@ -72,7 +74,7 @@ func (service *execFakePipelineService) RunResearch(ctx context.Context, prompte
 }
 
 // RunPipeline records the call, emits the events, asks the questions and returns the scripted outcome.
-func (service *execFakePipelineService) RunPipeline(ctx context.Context, request models.PipelineRequest, prompter shared.Prompter, sink adapters.EventSink) (models.PipelineResult, error) {
+func (service *execFakePipelineService) RunPipeline(ctx context.Context, request pipelinemodels.PipelineRequest, prompter shared.Prompter, sink adapters.EventSink) (pipelinemodels.PipelineResult, error) {
 	service.calls++
 	service.requests = append(service.requests, request)
 	service.prompters = append(service.prompters, prompter)
@@ -93,34 +95,34 @@ func (service *execFakePipelineService) RunPipeline(ctx context.Context, request
 
 // execFakePhaseService returns a scripted project state or error from CurrentState.
 type execFakePhaseService struct {
-	state *models.ProjectState
+	state *sharedmodels.ProjectState
 	err   error
 	calls int
 }
 
 // CurrentState returns the scripted state or error.
-func (phase *execFakePhaseService) CurrentState() (*models.ProjectState, error) {
+func (phase *execFakePhaseService) CurrentState() (*sharedmodels.ProjectState, error) {
 	phase.calls++
 	return phase.state, phase.err
 }
 
 // StartPhase is never used by forge exec.
-func (phase *execFakePhaseService) StartPhase(projectPhase models.ProjectPhase) error {
+func (phase *execFakePhaseService) StartPhase(projectPhase sharedmodels.ProjectPhase) error {
 	return errExecTestNotUsedError
 }
 
 // RecordGate is never used by forge exec.
-func (phase *execFakePhaseService) RecordGate(gate models.GateRecord) error {
+func (phase *execFakePhaseService) RecordGate(gate sharedmodels.GateRecord) error {
 	return errExecTestNotUsedError
 }
 
 // CompletePhase is never used by forge exec.
-func (phase *execFakePhaseService) CompletePhase(projectPhase models.ProjectPhase) error {
+func (phase *execFakePhaseService) CompletePhase(projectPhase sharedmodels.ProjectPhase) error {
 	return errExecTestNotUsedError
 }
 
 // BlockPhase is never used by forge exec.
-func (phase *execFakePhaseService) BlockPhase(projectPhase models.ProjectPhase, reason string) error {
+func (phase *execFakePhaseService) BlockPhase(projectPhase sharedmodels.ProjectPhase, reason string) error {
 	return errExecTestNotUsedError
 }
 
@@ -130,12 +132,12 @@ func (phase *execFakePhaseService) AddBuildCost(costUSD float64) error {
 }
 
 // AppendAudit is never used by forge exec.
-func (phase *execFakePhaseService) AppendAudit(entry models.AuditEntry) error {
+func (phase *execFakePhaseService) AppendAudit(entry sharedmodels.AuditEntry) error {
 	return errExecTestNotUsedError
 }
 
 // ListAudit is never used by forge exec.
-func (phase *execFakePhaseService) ListAudit() ([]models.AuditEntry, error) {
+func (phase *execFakePhaseService) ListAudit() ([]sharedmodels.AuditEntry, error) {
 	return nil, errExecTestNotUsedError
 }
 
@@ -143,9 +145,9 @@ func (phase *execFakePhaseService) ListAudit() ([]models.AuditEntry, error) {
 type execFakeInputOpener struct {
 	answerSource shared.Prompter
 	answerError  error
-	persona      *models.Persona
+	persona      *sharedmodels.Persona
 	personaError error
-	schema       models.JSONSchemaSubset
+	schema       designmodels.JSONSchemaSubset
 	schemaError  error
 	calls        []string
 	// S75 R36: what BenchWorkspaceMarkerExists answers.
@@ -163,13 +165,13 @@ func (opener *execFakeInputOpener) OpenAnswerFile(path string) (shared.Prompter,
 }
 
 // OpenPersona returns the scripted persona or error.
-func (opener *execFakeInputOpener) OpenPersona(path string) (*models.Persona, error) {
+func (opener *execFakeInputOpener) OpenPersona(path string) (*sharedmodels.Persona, error) {
 	opener.calls = append(opener.calls, "persona "+path)
 	return opener.persona, opener.personaError
 }
 
 // ReadOutputSchema returns the scripted schema or error.
-func (opener *execFakeInputOpener) ReadOutputSchema(path string) (models.JSONSchemaSubset, error) {
+func (opener *execFakeInputOpener) ReadOutputSchema(path string) (designmodels.JSONSchemaSubset, error) {
 	opener.calls = append(opener.calls, "schema "+path)
 	return opener.schema, opener.schemaError
 }
@@ -182,21 +184,21 @@ func (opener *execFakeInputOpener) BenchWorkspaceMarkerExists(projectDirectory s
 
 // execScriptedPrompter answers by question id from a map, or returns the scripted error; it records every question asked.
 type execScriptedPrompter struct {
-	answers map[string]models.Answer
+	answers map[string]sharedmodels.Answer
 	errors  map[string]error
 	asked   []string
 }
 
 // Ask records the question and returns its scripted answer or error.
-func (prompter *execScriptedPrompter) Ask(question models.Question) (models.Answer, error) {
+func (prompter *execScriptedPrompter) Ask(question sharedmodels.Question) (sharedmodels.Answer, error) {
 	prompter.asked = append(prompter.asked, question.ID)
 	if err, found := prompter.errors[question.ID]; found {
-		return models.Answer{}, err
+		return sharedmodels.Answer{}, err
 	}
 	if answer, found := prompter.answers[question.ID]; found {
 		return answer, nil
 	}
-	return models.Answer{}, errors.New("no scripted answer for " + question.ID)
+	return sharedmodels.Answer{}, errors.New("no scripted answer for " + question.ID)
 }
 
 // execRecordingEventSink keeps every event it receives.
@@ -262,23 +264,23 @@ func execTestRequest() requests.ExecRequest {
 
 // execTestFinishedPipeline is a fake pipeline that finishes with no error.
 func execTestFinishedPipeline() *execFakePipelineService {
-	return &execFakePipelineService{result: models.PipelineResult{
-		RunID: execTestPipelineRunID, Mode: models.PipelineModeNew, Status: models.PipelineStatusFinished,
-		LastPhase: models.PhaseSimulate, TotalCostUSD: 2.95,
+	return &execFakePipelineService{result: pipelinemodels.PipelineResult{
+		RunID: execTestPipelineRunID, Mode: pipelinemodels.PipelineModeNew, Status: pipelinemodels.PipelineStatusFinished,
+		LastPhase: sharedmodels.PhaseSimulate, TotalCostUSD: 2.95,
 	}}
 }
 
 // execTestState builds a project state with the given phase statuses; phases not listed are pending.
-func execTestState(statuses map[models.ProjectPhase]models.PhaseStatus) *models.ProjectState {
-	phases := map[models.ProjectPhase]models.PhaseRecord{}
-	for _, phaseGate := range models.PipelinePhases() {
-		status := models.PhaseStatusPending
+func execTestState(statuses map[sharedmodels.ProjectPhase]sharedmodels.PhaseStatus) *sharedmodels.ProjectState {
+	phases := map[sharedmodels.ProjectPhase]sharedmodels.PhaseRecord{}
+	for _, phaseGate := range sharedmodels.PipelinePhases() {
+		status := sharedmodels.PhaseStatusPending
 		if listedStatus, found := statuses[phaseGate.Phase]; found {
 			status = listedStatus
 		}
-		phases[phaseGate.Phase] = models.PhaseRecord{Status: status}
+		phases[phaseGate.Phase] = sharedmodels.PhaseRecord{Status: status}
 	}
-	return &models.ProjectState{SchemaVersion: models.CurrentProjectStateSchemaVersion, Name: "workflow", Goal: execTestGoal, Phase: models.PhaseIntake, Phases: phases}
+	return &sharedmodels.ProjectState{SchemaVersion: sharedmodels.CurrentProjectStateSchemaVersion, Name: "workflow", Goal: execTestGoal, Phase: sharedmodels.PhaseIntake, Phases: phases}
 }
 
 // execTestEvent builds one S07 event with the pipeline run id.
@@ -292,10 +294,10 @@ func execTestEvent(t *testing.T, eventType string, data any) adapters.Event {
 }
 
 // execTestStepEvent builds a pipeline_step event.
-func execTestStepEvent(t *testing.T, step int, phase models.ProjectPhase, status models.PipelineStepStatus) adapters.Event {
+func execTestStepEvent(t *testing.T, step int, phase sharedmodels.ProjectPhase, status pipelinemodels.PipelineStepStatus) adapters.Event {
 	t.Helper()
-	data := models.PipelineStepData{Step: step, StepCount: 6, Phase: string(phase), Status: string(status)}
-	return execTestEvent(t, models.PipelineEventTypeStep, data)
+	data := pipelinemodels.PipelineStepData{Step: step, StepCount: 6, Phase: string(phase), Status: string(status)}
+	return execTestEvent(t, pipelinemodels.PipelineEventTypeStep, data)
 }
 
 // execTestRun runs Exec with a background context and returns stdout, the result and the error.
@@ -468,12 +470,12 @@ func TestExecCallsRunPipelineWithNewModeAndRequestFields(t *testing.T) {
 		name                string
 		request             requests.ExecRequest
 		expectedAnswersPath string
-		expectedStopAfter   models.ProjectPhase
+		expectedStopAfter   sharedmodels.ProjectPhase
 	}{
 		{name: "answers and stop after research", request: requests.ExecRequest{Goal: execTestGoal, JSON: true, AnswersPath: "my answers.json", StopAfter: "research"},
-			expectedAnswersPath: "my answers.json", expectedStopAfter: models.PhaseResearch},
+			expectedAnswersPath: "my answers.json", expectedStopAfter: sharedmodels.PhaseResearch},
 		{name: "persona", request: requests.ExecRequest{Goal: execTestGoal, JSON: true, PersonaPath: "p.yaml", StopAfter: "simulate"},
-			expectedAnswersPath: "", expectedStopAfter: models.PhaseSimulate},
+			expectedAnswersPath: "", expectedStopAfter: sharedmodels.PhaseSimulate},
 		{name: "defaults only", request: execTestRequest(), expectedAnswersPath: "", expectedStopAfter: ""},
 	}
 
@@ -491,7 +493,7 @@ func TestExecCallsRunPipelineWithNewModeAndRequestFields(t *testing.T) {
 			if pipeline.calls != 1 {
 				t.Fatalf("expected one RunPipeline call, got %d", pipeline.calls)
 			}
-			expectedRequest := models.PipelineRequest{Mode: models.PipelineModeNew, Goal: execTestGoal, AnswersPath: testCase.expectedAnswersPath, UseDefaults: false, StopAfter: testCase.expectedStopAfter}
+			expectedRequest := pipelinemodels.PipelineRequest{Mode: pipelinemodels.PipelineModeNew, Goal: execTestGoal, AnswersPath: testCase.expectedAnswersPath, UseDefaults: false, StopAfter: testCase.expectedStopAfter}
 			if pipeline.requests[0] != expectedRequest {
 				t.Errorf("expected request %#v, got %#v", expectedRequest, pipeline.requests[0])
 			}
@@ -511,24 +513,24 @@ func TestExecReturnsPipelineErrorUnchangedAndReportsItsExitCode(t *testing.T) {
 	plainError := errors.New("disk on fire")
 	testCases := []struct {
 		name              string
-		status            models.PipelineStatus
+		status            pipelinemodels.PipelineStatus
 		err               error
 		expectedStatus    string
 		expectedExitCode  int
 		expectedErrorCode string
 	}{
-		{name: "finished", status: models.PipelineStatusFinished, expectedStatus: "finished", expectedExitCode: 0},
-		{name: "stopped after research", status: models.PipelineStatusStoppedAfter, expectedStatus: "stopped_after", expectedExitCode: 0},
-		{name: "paused at sign", status: models.PipelineStatusPaused, err: pausedError, expectedStatus: "paused", expectedExitCode: 5, expectedErrorCode: "pipeline_paused"},
-		{name: "blocked", status: models.PipelineStatusStopped, err: blockedError, expectedStatus: "stopped", expectedExitCode: 7, expectedErrorCode: "pipeline_phase_blocked"},
+		{name: "finished", status: pipelinemodels.PipelineStatusFinished, expectedStatus: "finished", expectedExitCode: 0},
+		{name: "stopped after research", status: pipelinemodels.PipelineStatusStoppedAfter, expectedStatus: "stopped_after", expectedExitCode: 0},
+		{name: "paused at sign", status: pipelinemodels.PipelineStatusPaused, err: pausedError, expectedStatus: "paused", expectedExitCode: 5, expectedErrorCode: "pipeline_paused"},
+		{name: "blocked", status: pipelinemodels.PipelineStatusStopped, err: blockedError, expectedStatus: "stopped", expectedExitCode: 7, expectedErrorCode: "pipeline_phase_blocked"},
 		{name: "refused without a status", err: refusedError, expectedStatus: "failed", expectedExitCode: 8, expectedErrorCode: "request_refused"},
 		{name: "plain error without a code", err: plainError, expectedStatus: "failed", expectedExitCode: 1, expectedErrorCode: ""},
 	}
 
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
-			pipeline := &execFakePipelineService{err: testCase.err, result: models.PipelineResult{
-				RunID: execTestPipelineRunID, Status: testCase.status, LastPhase: models.PhaseResearch, TotalCostUSD: 0.82,
+			pipeline := &execFakePipelineService{err: testCase.err, result: pipelinemodels.PipelineResult{
+				RunID: execTestPipelineRunID, Status: testCase.status, LastPhase: sharedmodels.PhaseResearch, TotalCostUSD: 0.82,
 			}}
 			request := execTestRequest()
 			request.StopAfter = "research"
@@ -569,9 +571,9 @@ func TestExecReturnsPipelineErrorUnchangedAndReportsItsExitCode(t *testing.T) {
 // the revealed requirement ids, and pipeline events go to stdout only (S69 already logs them).
 func TestExecWithPersonaListsRevealedRequirements(t *testing.T) {
 	pipeline := execTestFinishedPipeline()
-	pipeline.events = []adapters.Event{execTestStepEvent(t, 1, models.PhaseIntake, models.PipelineStepStatusStarted)}
-	pipeline.questions = []models.Question{
-		{ID: "q-preferences", Slot: "preferences", Kind: models.QuestionKindFreeText, Text: "Any preferences for the roles?"},
+	pipeline.events = []adapters.Event{execTestStepEvent(t, 1, sharedmodels.PhaseIntake, pipelinemodels.PipelineStepStatusStarted)}
+	pipeline.questions = []sharedmodels.Question{
+		{ID: "q-preferences", Slot: "preferences", Kind: sharedmodels.QuestionKindFreeText, Text: "Any preferences for the roles?"},
 	}
 	eventLog := &execRecordingEventSink{}
 	dependencies := execTestDependencies(pipeline)
@@ -617,10 +619,10 @@ func TestExecWithPersonaListsRevealedRequirements(t *testing.T) {
 // T17 (R12, E15, E16; finder E-19, E-26): the result is checked against the output schema; a mismatch on a good
 // run is ErrExecOutputSchemaMismatch (exit 6), a pipeline error keeps priority, and failures is never null.
 func TestExecChecksResultAgainstOutputSchema(t *testing.T) {
-	finishedOnlySchema := models.JSONSchemaSubset{
+	finishedOnlySchema := designmodels.JSONSchemaSubset{
 		Type:     "object",
 		Required: []string{"status", "exit_code"},
-		Properties: map[string]models.JSONSchemaSubset{
+		Properties: map[string]designmodels.JSONSchemaSubset{
 			"status":    {Type: "string", Enum: []string{"finished"}},
 			"exit_code": {Type: "integer"},
 		},
@@ -628,19 +630,19 @@ func TestExecChecksResultAgainstOutputSchema(t *testing.T) {
 	blockedError := pipelineerrors.NewErrPipelinePhaseBlocked("research", "blocked", "must gap G3 rejected")
 	testCases := []struct {
 		name             string
-		status           models.PipelineStatus
+		status           pipelinemodels.PipelineStatus
 		pipelineError    error
 		expectedValid    bool
 		expectedExitCode int
 	}{
-		{name: "valid", status: models.PipelineStatusFinished, expectedValid: true, expectedExitCode: 0},
-		{name: "mismatch on a good run", status: models.PipelineStatusStoppedAfter, expectedValid: false, expectedExitCode: 6},
-		{name: "mismatch and a pipeline error", status: models.PipelineStatusStopped, pipelineError: blockedError, expectedValid: false, expectedExitCode: 7},
+		{name: "valid", status: pipelinemodels.PipelineStatusFinished, expectedValid: true, expectedExitCode: 0},
+		{name: "mismatch on a good run", status: pipelinemodels.PipelineStatusStoppedAfter, expectedValid: false, expectedExitCode: 6},
+		{name: "mismatch and a pipeline error", status: pipelinemodels.PipelineStatusStopped, pipelineError: blockedError, expectedValid: false, expectedExitCode: 7},
 	}
 
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
-			pipeline := &execFakePipelineService{err: testCase.pipelineError, result: models.PipelineResult{RunID: execTestPipelineRunID, Status: testCase.status}}
+			pipeline := &execFakePipelineService{err: testCase.pipelineError, result: pipelinemodels.PipelineResult{RunID: execTestPipelineRunID, Status: testCase.status}}
 			dependencies := execTestDependencies(pipeline)
 			dependencies.InputOpener = &execFakeInputOpener{schema: finishedOnlySchema}
 			request := execTestRequest()
@@ -697,7 +699,7 @@ func TestExecWhenStdoutFailsReturnsOutputFailed(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			pipeline := execTestFinishedPipeline()
 			pipeline.err = testCase.pipelineError
-			pipeline.events = []adapters.Event{execTestStepEvent(t, 1, models.PhaseIntake, models.PipelineStepStatusStarted)}
+			pipeline.events = []adapters.Event{execTestStepEvent(t, 1, sharedmodels.PhaseIntake, pipelinemodels.PipelineStepStatusStarted)}
 			var logOutput bytes.Buffer
 			dependencies := execTestDependencies(pipeline)
 			dependencies.Logger = slog.New(slog.NewTextHandler(&logOutput, nil))
@@ -740,9 +742,9 @@ func TestExecWhenStdoutFailsReturnsOutputFailed(t *testing.T) {
 // T19 (R16, E22; finder E-32): phases come from CurrentState in the six S69 pipeline phases' order (no deploy or
 // monitor); with no project they are [] and the failure is logged, never changing the exit code.
 func TestExecFillsPhasesInPipelineOrderOrEmptyOnFailure(t *testing.T) {
-	state := execTestState(map[models.ProjectPhase]models.PhaseStatus{
-		models.PhaseIntake: models.PhaseStatusPassed, models.PhaseResearch: models.PhaseStatusPassed, models.PhaseDesign: models.PhaseStatusRunning,
-		models.PhaseDeploy: models.PhaseStatusBlocked,
+	state := execTestState(map[sharedmodels.ProjectPhase]sharedmodels.PhaseStatus{
+		sharedmodels.PhaseIntake: sharedmodels.PhaseStatusPassed, sharedmodels.PhaseResearch: sharedmodels.PhaseStatusPassed, sharedmodels.PhaseDesign: sharedmodels.PhaseStatusRunning,
+		sharedmodels.PhaseDeploy: sharedmodels.PhaseStatusBlocked,
 	})
 	blockedError := pipelineerrors.NewErrPipelinePhaseBlocked("intake", "blocked", "policy")
 	testCases := []struct {
@@ -807,7 +809,7 @@ func TestExecWhenCancelledWritesStoppedResult(t *testing.T) {
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
 			cancelError := pipelineerrors.NewErrPipelineCancelled("design")
-			pipeline := &execFakePipelineService{err: cancelError, result: models.PipelineResult{RunID: execTestPipelineRunID, Status: models.PipelineStatusStopped, LastPhase: models.PhaseResearch}}
+			pipeline := &execFakePipelineService{err: cancelError, result: pipelinemodels.PipelineResult{RunID: execTestPipelineRunID, Status: pipelinemodels.PipelineStatusStopped, LastPhase: sharedmodels.PhaseResearch}}
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
 			if testCase.cancelBeforeTheRun {
@@ -839,11 +841,11 @@ func TestExecWhenCancelledWritesStoppedResult(t *testing.T) {
 func TestExecWritesOnlyEnvelopeLinesToStdout(t *testing.T) {
 	pipeline := execTestFinishedPipeline()
 	pipeline.events = []adapters.Event{
-		execTestStepEvent(t, 1, models.PhaseIntake, models.PipelineStepStatusStarted),
-		execTestStepEvent(t, 1, models.PhaseIntake, models.PipelineStepStatusPassed),
+		execTestStepEvent(t, 1, sharedmodels.PhaseIntake, pipelinemodels.PipelineStepStatusStarted),
+		execTestStepEvent(t, 1, sharedmodels.PhaseIntake, pipelinemodels.PipelineStepStatusPassed),
 	}
-	pipeline.questions = []models.Question{{ID: "q1", Slot: "trigger", Kind: models.QuestionKindSingleChoice, Text: "When?",
-		Options: []models.QuestionOption{{Value: "daily"}, {Value: "weekly"}}, Default: "weekly"}}
+	pipeline.questions = []sharedmodels.Question{{ID: "q1", Slot: "trigger", Kind: sharedmodels.QuestionKindSingleChoice, Text: "When?",
+		Options: []sharedmodels.QuestionOption{{Value: "daily"}, {Value: "weekly"}}, Default: "weekly"}}
 	var logOutput bytes.Buffer
 	dependencies := execTestDependencies(pipeline)
 	dependencies.PhaseService = &execFakePhaseService{err: sharederrors.NewErrProjectNotFound("/tmp/x")}
@@ -884,10 +886,10 @@ func TestExecResultListsThePersonaApprovedGates(t *testing.T) {
 
 	t.Run("seed persona approves sign and design pick", func(t *testing.T) {
 		pipeline := execTestFinishedPipeline()
-		pipeline.questions = []models.Question{signQuestion, designPickQuestion}
+		pipeline.questions = []sharedmodels.Question{signQuestion, designPickQuestion}
 		dependencies := execTestDependencies(pipeline)
 		dependencies.InputOpener = &execFakeInputOpener{persona: execTestPersona(map[string]string{
-			models.PersonaGateSignIntent: models.PersonaGateApprove, models.PersonaGateDesignPick: models.PersonaGatePickRecommended,
+			sharedmodels.PersonaGateSignIntent: sharedmodels.PersonaGateApprove, sharedmodels.PersonaGateDesignPick: sharedmodels.PersonaGatePickRecommended,
 		})}
 		request := execTestRequest()
 		request.PersonaPath = "p.yaml"
@@ -907,10 +909,10 @@ func TestExecResultListsThePersonaApprovedGates(t *testing.T) {
 	})
 
 	t.Run("persona approves sign only and cannot pick", func(t *testing.T) {
-		pipeline := &execFakePipelineService{result: models.PipelineResult{RunID: execTestPipelineRunID, Status: models.PipelineStatusStopped, LastPhase: models.PhaseDesign}}
-		pipeline.questions = []models.Question{signQuestion, designPickQuestion}
+		pipeline := &execFakePipelineService{result: pipelinemodels.PipelineResult{RunID: execTestPipelineRunID, Status: pipelinemodels.PipelineStatusStopped, LastPhase: sharedmodels.PhaseDesign}}
+		pipeline.questions = []sharedmodels.Question{signQuestion, designPickQuestion}
 		dependencies := execTestDependencies(pipeline)
-		dependencies.InputOpener = &execFakeInputOpener{persona: execTestPersona(map[string]string{models.PersonaGateSignIntent: models.PersonaGateApprove})}
+		dependencies.InputOpener = &execFakeInputOpener{persona: execTestPersona(map[string]string{sharedmodels.PersonaGateSignIntent: sharedmodels.PersonaGateApprove})}
 		request := execTestRequest()
 		request.PersonaPath = "p.yaml"
 
@@ -1021,14 +1023,14 @@ func TestExecRedactsSecretsInEventsAndTheErrorMessage(t *testing.T) {
 }
 
 // execTestTriggerQuestion is a plain single-choice question with a default.
-func execTestTriggerQuestion() models.Question {
-	return models.Question{ID: "q-trigger", Slot: "trigger", Kind: models.QuestionKindSingleChoice, Text: "When?",
-		Options: []models.QuestionOption{{Value: "daily"}, {Value: "weekly"}}, Default: "weekly"}
+func execTestTriggerQuestion() sharedmodels.Question {
+	return sharedmodels.Question{ID: "q-trigger", Slot: "trigger", Kind: sharedmodels.QuestionKindSingleChoice, Text: "When?",
+		Options: []sharedmodels.QuestionOption{{Value: "daily"}, {Value: "weekly"}}, Default: "weekly"}
 }
 
 // execTestOverrideQuestion is a must-gap override confirm, which the headless rules always answer no.
-func execTestOverrideQuestion() models.Question {
-	return models.Question{ID: "G3_override", Kind: models.QuestionKindConfirm, Text: "Override gap G3?", Default: models.ConfirmAnswerNo}
+func execTestOverrideQuestion() sharedmodels.Question {
+	return sharedmodels.Question{ID: "G3_override", Kind: sharedmodels.QuestionKindConfirm, Text: "Override gap G3?", Default: sharedmodels.ConfirmAnswerNo}
 }
 
 // T11, T16 (R07, R11, D07; review F01): with --answers or with no answer source, the question and answer events,
@@ -1040,7 +1042,7 @@ func TestExecSendsPrompterEventsToTheEventLog(t *testing.T) {
 		answerSource shared.Prompter
 		expectedText string
 	}{
-		{name: "answer file", answersPath: "a.json", expectedText: "daily", answerSource: &execScriptedPrompter{answers: map[string]models.Answer{
+		{name: "answer file", answersPath: "a.json", expectedText: "daily", answerSource: &execScriptedPrompter{answers: map[string]sharedmodels.Answer{
 			"q-trigger": {QuestionID: "q-trigger", Values: []string{"daily"}},
 		}}},
 		{name: "defaults only", expectedText: "weekly"},
@@ -1049,7 +1051,7 @@ func TestExecSendsPrompterEventsToTheEventLog(t *testing.T) {
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
 			pipeline := execTestFinishedPipeline()
-			pipeline.questions = []models.Question{execTestTriggerQuestion(), execTestOverrideQuestion()}
+			pipeline.questions = []sharedmodels.Question{execTestTriggerQuestion(), execTestOverrideQuestion()}
 			eventLog := &execRecordingEventSink{}
 			dependencies := execTestDependencies(pipeline)
 			dependencies.EventLog = eventLog
@@ -1098,9 +1100,9 @@ func (sink execTestFailingEventSink) Emit(event adapters.Event) error {
 // the run is not stopped by the raw write error, and Exec returns ErrExecOutputFailed with a result that says so.
 func TestExecWithPersonaWhenStdoutFailsStillAnswersAndReturnsOutputFailed(t *testing.T) {
 	pipeline := execTestFinishedPipeline()
-	pipeline.events = []adapters.Event{execTestStepEvent(t, 1, models.PhaseIntake, models.PipelineStepStatusStarted)}
-	pipeline.questions = []models.Question{
-		{ID: "q-preferences", Slot: "preferences", Kind: models.QuestionKindFreeText, Text: "Any preferences for the roles?"},
+	pipeline.events = []adapters.Event{execTestStepEvent(t, 1, sharedmodels.PhaseIntake, pipelinemodels.PipelineStepStatusStarted)}
+	pipeline.questions = []sharedmodels.Question{
+		{ID: "q-preferences", Slot: "preferences", Kind: sharedmodels.QuestionKindFreeText, Text: "Any preferences for the roles?"},
 	}
 	var logOutput bytes.Buffer
 	dependencies := execTestDependencies(pipeline)
@@ -1139,7 +1141,7 @@ func TestExecWhenTheEventLogFailsLogsAndKeepsRunning(t *testing.T) {
 		opener  *execFakeInputOpener
 	}{
 		{name: "answer file", request: requests.ExecRequest{Goal: execTestGoal, JSON: true, AnswersPath: "a.json"},
-			opener: &execFakeInputOpener{answerSource: &execScriptedPrompter{answers: map[string]models.Answer{
+			opener: &execFakeInputOpener{answerSource: &execScriptedPrompter{answers: map[string]sharedmodels.Answer{
 				"q-trigger": {QuestionID: "q-trigger", Values: []string{"daily"}},
 			}}}},
 		{name: "persona", request: requests.ExecRequest{Goal: execTestGoal, JSON: true, PersonaPath: "p.yaml"},
@@ -1149,7 +1151,7 @@ func TestExecWhenTheEventLogFailsLogsAndKeepsRunning(t *testing.T) {
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
 			pipeline := execTestFinishedPipeline()
-			pipeline.questions = []models.Question{execTestTriggerQuestion()}
+			pipeline.questions = []sharedmodels.Question{execTestTriggerQuestion()}
 			var logOutput bytes.Buffer
 			dependencies := execTestDependencies(pipeline)
 			dependencies.EventLog = execTestFailingEventSink{}

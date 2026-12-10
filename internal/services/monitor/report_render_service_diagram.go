@@ -1,7 +1,7 @@
 package monitor
 
 import (
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/verifymodels"
 	"harness_cli/internal/services/design"
 	"harness_cli/internal/services/verify"
 )
@@ -33,7 +33,7 @@ type diagramConnectionRowView struct{ From, To string }
 
 // buildDiagramSection loads the current spec and draws it for the report.
 // It returns nil when the service has no diagram dependencies. A problem becomes a note and a warning, never an error.
-func (service *reportRenderService) buildDiagramSection(report *models.VerifyReport) *diagramSectionView {
+func (service *reportRenderService) buildDiagramSection(report *verifymodels.VerifyReport) *diagramSectionView {
 	if service.specService == nil || service.specDiagramService == nil {
 		return nil
 	}

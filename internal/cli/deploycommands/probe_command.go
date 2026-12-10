@@ -11,7 +11,7 @@ import (
 	"harness_cli/internal/cli/sharedcommands"
 	"harness_cli/internal/dtos/deploydtos"
 	"harness_cli/internal/mappers/deploymappers"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/deploymodels"
 	"harness_cli/internal/requests"
 	"harness_cli/internal/services/deploy"
 )
@@ -31,7 +31,7 @@ func NewProbeCommand(liveProbeService deploy.LiveProbeService) *cobra.Command {
 		Args:  sharedcommands.RequireNoCommandArguments,
 		RunE: func(command *cobra.Command, arguments []string) error {
 			// 1. Read the flags into a request and check its shape.
-			request := requests.ProbeRequest{NodeIDs: nodeIDs, Trigger: models.LiveProbeTriggerManual}
+			request := requests.ProbeRequest{NodeIDs: nodeIDs, Trigger: deploymodels.LiveProbeTriggerManual}
 			if err := request.Validate(); err != nil {
 				return err
 			}
@@ -69,7 +69,7 @@ func probeRecordPath(runID string) string {
 }
 
 // probeRanButDidNotPass reports whether the error is ErrLiveProbeFailed and a record came back with it.
-func probeRanButDidNotPass(record *models.LiveProbeRecord, err error) bool {
+func probeRanButDidNotPass(record *deploymodels.LiveProbeRecord, err error) bool {
 	var probeFailedError *deployerrors.ErrLiveProbeFailed
 	return record != nil && errors.As(err, &probeFailedError)
 }
@@ -92,12 +92,12 @@ func printLiveProbeText(output io.Writer, probeDTO deploydtos.LiveProbeDTO) {
 
 // liveProbeSummaryText is the header's parenthesis: "<n ok> of <n> read nodes ok", or "no read node to probe".
 func liveProbeSummaryText(probeDTO deploydtos.LiveProbeDTO) string {
-	if probeDTO.Status == models.LiveProbeStatusNoReadNodes {
+	if probeDTO.Status == deploymodels.LiveProbeStatusNoReadNodes {
 		return "no read node to probe"
 	}
 	okCount := 0
 	for _, node := range probeDTO.Nodes {
-		if node.Status == models.LiveProbeNodeOK {
+		if node.Status == deploymodels.LiveProbeNodeOK {
 			okCount++
 		}
 	}

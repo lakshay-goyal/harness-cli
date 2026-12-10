@@ -9,7 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/sharedmodels"
+	"harness_cli/internal/models/verifymodels"
 )
 
 // acceptanceSelectorPayload is the payload of an ordinary ledger entry made by acceptanceSelectorEntries.
@@ -17,17 +18,17 @@ const acceptanceSelectorPayload = `{"text":"same"}`
 
 // acceptanceSelectorEntries returns count ledger entries of one stratum (publish, x, create_post), in time order,
 // with run id fire-<i>, key key-<i> and the same payload.
-func acceptanceSelectorEntries(count int) []models.LedgerEntry {
-	entries := make([]models.LedgerEntry, 0, count)
+func acceptanceSelectorEntries(count int) []verifymodels.LedgerEntry {
+	entries := make([]verifymodels.LedgerEntry, 0, count)
 	for index := 0; index < count; index++ {
-		entries = append(entries, models.LedgerEntry{
-			SchemaVersion:  models.CurrentSimulationSchemaVersion,
+		entries = append(entries, verifymodels.LedgerEntry{
+			SchemaVersion:  verifymodels.CurrentSimulationSchemaVersion,
 			At:             time.Date(2026, 12, 1, index, 0, 0, 0, time.UTC),
 			RunID:          fmt.Sprintf("fire-%d", index),
 			NodeID:         "publish",
 			Connector:      "x",
 			Operation:      "create_post",
-			Effects:        models.EffectExternalWrite,
+			Effects:        sharedmodels.EffectExternalWrite,
 			Payload:        json.RawMessage(acceptanceSelectorPayload),
 			IdempotencyKey: fmt.Sprintf("key-%d", index),
 		})
@@ -36,21 +37,21 @@ func acceptanceSelectorEntries(count int) []models.LedgerEntry {
 }
 
 // acceptanceSelectorRun wraps entries in a completed run with seed 0.
-func acceptanceSelectorRun(entries []models.LedgerEntry) models.SimulationOutputs {
-	return models.SimulationOutputs{
-		Summary: models.SimulationSummary{SchemaVersion: 1, RunID: "run-20261128T090000-0a1b2c", Status: models.SimulationStatusCompleted, TimeZone: "UTC"},
+func acceptanceSelectorRun(entries []verifymodels.LedgerEntry) verifymodels.SimulationOutputs {
+	return verifymodels.SimulationOutputs{
+		Summary: verifymodels.SimulationSummary{SchemaVersion: 1, RunID: "run-20261128T090000-0a1b2c", Status: verifymodels.SimulationStatusCompleted, TimeZone: "UTC"},
 		Ledger:  entries,
 	}
 }
 
 // acceptanceTranscriptEvent builds one transcript event with the given raw data.
-func acceptanceTranscriptEvent(eventType string, data string) models.TranscriptEvent {
-	return models.TranscriptEvent{SchemaVersion: 1, Type: eventType, Data: json.RawMessage(data)}
+func acceptanceTranscriptEvent(eventType string, data string) verifymodels.TranscriptEvent {
+	return verifymodels.TranscriptEvent{SchemaVersion: 1, Type: eventType, Data: json.RawMessage(data)}
 }
 
 // acceptanceSamplesOfKind returns the samples of one kind, in the order given.
-func acceptanceSamplesOfKind(samples []models.AcceptanceSample, kind string) []models.AcceptanceSample {
-	var matching []models.AcceptanceSample
+func acceptanceSamplesOfKind(samples []verifymodels.AcceptanceSample, kind string) []verifymodels.AcceptanceSample {
+	var matching []verifymodels.AcceptanceSample
 	for _, sample := range samples {
 		if sample.Kind == kind {
 			matching = append(matching, sample)
@@ -60,7 +61,7 @@ func acceptanceSamplesOfKind(samples []models.AcceptanceSample, kind string) []m
 }
 
 // acceptanceLedgerIndexes returns the LedgerIndex of every sample.
-func acceptanceLedgerIndexes(samples []models.AcceptanceSample) []int {
+func acceptanceLedgerIndexes(samples []verifymodels.AcceptanceSample) []int {
 	indexes := []int{}
 	for _, sample := range samples {
 		indexes = append(indexes, sample.LedgerIndex)
@@ -69,7 +70,7 @@ func acceptanceLedgerIndexes(samples []models.AcceptanceSample) []int {
 }
 
 // acceptanceEdgeReasons returns the EdgeReason of every sample.
-func acceptanceEdgeReasons(samples []models.AcceptanceSample) []string {
+func acceptanceEdgeReasons(samples []verifymodels.AcceptanceSample) []string {
 	reasons := []string{}
 	for _, sample := range samples {
 		reasons = append(reasons, sample.EdgeReason)
@@ -78,8 +79,8 @@ func acceptanceEdgeReasons(samples []models.AcceptanceSample) []string {
 }
 
 // acceptanceStrataEntries returns count entries for each of the given node ids, grouped one stratum after another.
-func acceptanceStrataEntries(nodeIDs []string, countEach int) []models.LedgerEntry {
-	var entries []models.LedgerEntry
+func acceptanceStrataEntries(nodeIDs []string, countEach int) []verifymodels.LedgerEntry {
+	var entries []verifymodels.LedgerEntry
 	for _, nodeID := range nodeIDs {
 		for _, entry := range acceptanceSelectorEntries(countEach) {
 			entry.NodeID = nodeID
@@ -94,7 +95,7 @@ func acceptanceStrataEntries(nodeIDs []string, countEach int) []models.LedgerEnt
 // T02 (R15): a fault event whose data does not decode is ignored: no faulted_fire edge, no panic.
 func TestSelectAcceptanceSamplesIgnoresTranscriptEventsWithUndecodableData(t *testing.T) {
 	run := acceptanceSelectorRun(acceptanceSelectorEntries(20))
-	run.Transcript = []models.TranscriptEvent{
+	run.Transcript = []verifymodels.TranscriptEvent{
 		acceptanceTranscriptEvent("fault_injected", `"x"`),
 		acceptanceTranscriptEvent("process_killed", `[1,2]`),
 		acceptanceTranscriptEvent("fire_started", `nope`),
@@ -102,8 +103,8 @@ func TestSelectAcceptanceSamplesIgnoresTranscriptEventsWithUndecodableData(t *te
 
 	samples := SelectAcceptanceSamples(run)
 
-	for _, edge := range acceptanceSamplesOfKind(samples, models.AcceptanceSampleKindEdge) {
-		if edge.EdgeReason == models.AcceptanceEdgeReasonFaultedFire {
+	for _, edge := range acceptanceSamplesOfKind(samples, verifymodels.AcceptanceSampleKindEdge) {
+		if edge.EdgeReason == verifymodels.AcceptanceEdgeReasonFaultedFire {
 			t.Errorf("expected no faulted_fire edge, got %+v", edge)
 		}
 	}
@@ -114,7 +115,7 @@ func TestSelectAcceptanceSamplesSetsTargetFromStrata(t *testing.T) {
 	twelveStrata := []string{"n01", "n02", "n03", "n04", "n05", "n06", "n07", "n08", "n09", "n10", "n11", "n12"}
 	testCases := []struct {
 		name          string
-		entries       []models.LedgerEntry
+		entries       []verifymodels.LedgerEntry
 		expectedCount int
 	}{
 		{name: "three entries one stratum", entries: acceptanceSelectorEntries(3), expectedCount: 3},
@@ -127,7 +128,7 @@ func TestSelectAcceptanceSamplesSetsTargetFromStrata(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			samples := SelectAcceptanceSamples(acceptanceSelectorRun(testCase.entries))
 
-			representatives := acceptanceSamplesOfKind(samples, models.AcceptanceSampleKindRepresentative)
+			representatives := acceptanceSamplesOfKind(samples, verifymodels.AcceptanceSampleKindRepresentative)
 
 			if len(representatives) != testCase.expectedCount {
 				t.Errorf("expected %d representatives, got %d", testCase.expectedCount, len(representatives))
@@ -147,7 +148,7 @@ func TestSelectAcceptanceSamplesSharesQuotasAndRedistributesSpare(t *testing.T) 
 
 	samples := SelectAcceptanceSamples(run)
 
-	representatives := acceptanceSamplesOfKind(samples, models.AcceptanceSampleKindRepresentative)
+	representatives := acceptanceSamplesOfKind(samples, verifymodels.AcceptanceSampleKindRepresentative)
 	if got := acceptanceLedgerIndexes(representatives); !reflect.DeepEqual(got, []int{2, 6, 10, 12, 14}) {
 		t.Errorf("E12: expected ledger positions [2 6 10 12 14] (quotas 3 and 2), got %v", got)
 	}
@@ -155,7 +156,7 @@ func TestSelectAcceptanceSamplesSharesQuotasAndRedistributesSpare(t *testing.T) 
 	smallStratum := acceptanceStrataEntries([]string{"small"}, 2)
 	bigStratum := acceptanceStrataEntries([]string{"big"}, 20)
 	spareRun := acceptanceSelectorRun(append(smallStratum, bigStratum...))
-	spareSamples := acceptanceSamplesOfKind(SelectAcceptanceSamples(spareRun), models.AcceptanceSampleKindRepresentative)
+	spareSamples := acceptanceSamplesOfKind(SelectAcceptanceSamples(spareRun), verifymodels.AcceptanceSampleKindRepresentative)
 	smallPicks, bigPicks := 0, 0
 	for _, sample := range spareSamples {
 		if sample.NodeID == "small" {
@@ -177,8 +178,8 @@ func TestSelectAcceptanceSamplesSpreadsPicksWithTheSeedOffset(t *testing.T) {
 		run := acceptanceSelectorRun(acceptanceSelectorEntries(30))
 		run.Summary.Seed = seed
 
-		first := acceptanceSamplesOfKind(SelectAcceptanceSamples(run), models.AcceptanceSampleKindRepresentative)
-		second := acceptanceSamplesOfKind(SelectAcceptanceSamples(run), models.AcceptanceSampleKindRepresentative)
+		first := acceptanceSamplesOfKind(SelectAcceptanceSamples(run), verifymodels.AcceptanceSampleKindRepresentative)
+		second := acceptanceSamplesOfKind(SelectAcceptanceSamples(run), verifymodels.AcceptanceSampleKindRepresentative)
 
 		if !reflect.DeepEqual(first, second) {
 			t.Errorf("seed %d: two calls gave different samples", seed)
@@ -197,7 +198,7 @@ func TestSelectAcceptanceSamplesSpreadsPicksWithTheSeedOffset(t *testing.T) {
 
 	exactRun := acceptanceSelectorRun(acceptanceSelectorEntries(30))
 	exactRun.Summary.Seed = 4
-	exact := acceptanceSamplesOfKind(SelectAcceptanceSamples(exactRun), models.AcceptanceSampleKindRepresentative)
+	exact := acceptanceSamplesOfKind(SelectAcceptanceSamples(exactRun), verifymodels.AcceptanceSampleKindRepresentative)
 	if got := acceptanceLedgerIndexes(exact); !reflect.DeepEqual(got, []int{4, 10, 16, 22, 28}) {
 		t.Errorf("expected positions [4 10 16 22 28] for seed 4, got %v", got)
 	}
@@ -208,7 +209,7 @@ func TestSelectAcceptanceSamplesOrdersRepresentativesByLedgerThenEdges(t *testin
 	entries := acceptanceSelectorEntries(20)
 	entries[3].IdempotencyKey = ""
 	run := acceptanceSelectorRun(entries)
-	run.Summary.Failures = []models.SimulationFailure{{Fire: 7, FireRunID: "fire-7", Reason: "retry_exhausted", Message: "gave up"}}
+	run.Summary.Failures = []verifymodels.SimulationFailure{{Fire: 7, FireRunID: "fire-7", Reason: "retry_exhausted", Message: "gave up"}}
 
 	samples := SelectAcceptanceSamples(run)
 
@@ -227,7 +228,7 @@ func TestSelectAcceptanceSamplesOrdersRepresentativesByLedgerThenEdges(t *testin
 	if samples[0].OutputID != "ledger:1" || samples[1].OutputID != "ledger:5" {
 		t.Errorf("expected 1-based ledger output ids, got %q and %q", samples[0].OutputID, samples[1].OutputID)
 	}
-	if samples[5].Kind != models.AcceptanceSampleKindEdge || samples[6].Kind != models.AcceptanceSampleKindEdge {
+	if samples[5].Kind != verifymodels.AcceptanceSampleKindEdge || samples[6].Kind != verifymodels.AcceptanceSampleKindEdge {
 		t.Errorf("expected the last two samples to be edges, got %q and %q", samples[5].Kind, samples[6].Kind)
 	}
 }
@@ -236,17 +237,17 @@ func TestSelectAcceptanceSamplesOrdersRepresentativesByLedgerThenEdges(t *testin
 func TestSelectAcceptanceSamplesPicksEdgesInRuleOrder(t *testing.T) {
 	longPayload := json.RawMessage(`{"text":"a much longer payload than the others"}`)
 	shortPayload := json.RawMessage(`1`)
-	failure := models.SimulationFailure{Fire: 7, FireRunID: "fire-7", Reason: "retry_exhausted", Message: "gave up"}
+	failure := verifymodels.SimulationFailure{Fire: 7, FireRunID: "fire-7", Reason: "retry_exhausted", Message: "gave up"}
 	testCases := []struct {
 		name            string
-		change          func(run *models.SimulationOutputs)
+		change          func(run *verifymodels.SimulationOutputs)
 		expectedReasons []string
 		expectedIndexes []int
 	}{
 		{
 			name: "failure first then missing key",
-			change: func(run *models.SimulationOutputs) {
-				run.Summary.Failures = []models.SimulationFailure{failure, failure}
+			change: func(run *verifymodels.SimulationOutputs) {
+				run.Summary.Failures = []verifymodels.SimulationFailure{failure, failure}
 				run.Ledger[1].IdempotencyKey = ""
 			},
 			expectedReasons: []string{"failed_fire", "missing_key"},
@@ -254,7 +255,7 @@ func TestSelectAcceptanceSamplesPicksEdgesInRuleOrder(t *testing.T) {
 		},
 		{
 			name: "second occurrence of the first duplicate key then largest",
-			change: func(run *models.SimulationOutputs) {
+			change: func(run *verifymodels.SimulationOutputs) {
 				run.Summary.Ledger.DuplicateKeys = []string{"dup", "other"}
 				run.Ledger[3].IdempotencyKey, run.Ledger[9].IdempotencyKey = "dup", "dup"
 				run.Ledger[2].Payload = longPayload
@@ -264,7 +265,7 @@ func TestSelectAcceptanceSamplesPicksEdgesInRuleOrder(t *testing.T) {
 		},
 		{
 			name: "first blank key wins, equal payloads give nothing new",
-			change: func(run *models.SimulationOutputs) {
+			change: func(run *verifymodels.SimulationOutputs) {
 				run.Ledger[5].IdempotencyKey = ""
 				run.Ledger[7].IdempotencyKey = ""
 			},
@@ -273,7 +274,7 @@ func TestSelectAcceptanceSamplesPicksEdgesInRuleOrder(t *testing.T) {
 		},
 		{
 			name: "largest ties go to the earliest",
-			change: func(run *models.SimulationOutputs) {
+			change: func(run *verifymodels.SimulationOutputs) {
 				run.Ledger[6].Payload = longPayload
 				run.Ledger[2].Payload = longPayload
 			},
@@ -282,7 +283,7 @@ func TestSelectAcceptanceSamplesPicksEdgesInRuleOrder(t *testing.T) {
 		},
 		{
 			name: "smallest ties go to the earliest",
-			change: func(run *models.SimulationOutputs) {
+			change: func(run *verifymodels.SimulationOutputs) {
 				run.Ledger[8+1].Payload = shortPayload
 				run.Ledger[3].Payload = shortPayload
 			},
@@ -291,8 +292,8 @@ func TestSelectAcceptanceSamplesPicksEdgesInRuleOrder(t *testing.T) {
 		},
 		{
 			name: "at most two edges",
-			change: func(run *models.SimulationOutputs) {
-				run.Summary.Failures = []models.SimulationFailure{failure}
+			change: func(run *verifymodels.SimulationOutputs) {
+				run.Summary.Failures = []verifymodels.SimulationFailure{failure}
 				run.Summary.Ledger.DuplicateKeys = []string{"dup"}
 				run.Ledger[3].IdempotencyKey, run.Ledger[9].IdempotencyKey = "dup", "dup"
 				run.Ledger[5].IdempotencyKey = ""
@@ -306,7 +307,7 @@ func TestSelectAcceptanceSamplesPicksEdgesInRuleOrder(t *testing.T) {
 			run := acceptanceSelectorRun(acceptanceSelectorEntries(20))
 			testCase.change(&run)
 
-			edges := acceptanceSamplesOfKind(SelectAcceptanceSamples(run), models.AcceptanceSampleKindEdge)
+			edges := acceptanceSamplesOfKind(SelectAcceptanceSamples(run), verifymodels.AcceptanceSampleKindEdge)
 
 			if got := acceptanceEdgeReasons(edges); !reflect.DeepEqual(got, testCase.expectedReasons) {
 				t.Errorf("expected edge reasons %v, got %v", testCase.expectedReasons, got)
@@ -321,7 +322,7 @@ func TestSelectAcceptanceSamplesPicksEdgesInRuleOrder(t *testing.T) {
 // T10 (R14) the failed-fire edge carries the fire, its run id and the failure output id.
 func TestSelectAcceptanceSamplesFailedFireEdgeFields(t *testing.T) {
 	run := acceptanceSelectorRun(nil)
-	run.Summary.Failures = []models.SimulationFailure{{Fire: 7, FireRunID: "fire-7", Reason: "retry_exhausted", Message: "gave up"}}
+	run.Summary.Failures = []verifymodels.SimulationFailure{{Fire: 7, FireRunID: "fire-7", Reason: "retry_exhausted", Message: "gave up"}}
 
 	samples := SelectAcceptanceSamples(run)
 
@@ -347,24 +348,24 @@ func TestSelectAcceptanceSamplesFindsFaultedFiresThroughFireStarted(t *testing.T
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
 			run := acceptanceSelectorRun(acceptanceSelectorEntries(20))
-			run.Transcript = []models.TranscriptEvent{
+			run.Transcript = []verifymodels.TranscriptEvent{
 				acceptanceTranscriptEvent("fire_started", `{"fire":3,"fire_run_id":"fire-5"}`),
 				acceptanceTranscriptEvent(testCase.faultType, `{"fire":3}`),
 			}
 
-			edges := acceptanceSamplesOfKind(SelectAcceptanceSamples(run), models.AcceptanceSampleKindEdge)
+			edges := acceptanceSamplesOfKind(SelectAcceptanceSamples(run), verifymodels.AcceptanceSampleKindEdge)
 
 			if got := acceptanceLedgerIndexes(edges); !reflect.DeepEqual(got, testCase.expectedIndexes) {
 				t.Errorf("expected edge positions %v, got %v", testCase.expectedIndexes, got)
 			}
-			if len(edges) == 1 && edges[0].EdgeReason != models.AcceptanceEdgeReasonFaultedFire {
+			if len(edges) == 1 && edges[0].EdgeReason != verifymodels.AcceptanceEdgeReasonFaultedFire {
 				t.Errorf("expected faulted_fire, got %q", edges[0].EdgeReason)
 			}
 		})
 	}
 
 	noTranscript := acceptanceSelectorRun(acceptanceSelectorEntries(20))
-	if edges := acceptanceSamplesOfKind(SelectAcceptanceSamples(noTranscript), models.AcceptanceSampleKindEdge); len(edges) != 0 {
+	if edges := acceptanceSamplesOfKind(SelectAcceptanceSamples(noTranscript), verifymodels.AcceptanceSampleKindEdge); len(edges) != 0 {
 		t.Errorf("E09: expected no edges without a transcript, got %+v", edges)
 	}
 }
@@ -375,7 +376,7 @@ func TestSelectAcceptanceSamplesSkipsEdgeCandidatesAlreadyChosen(t *testing.T) {
 
 	samples := SelectAcceptanceSamples(run)
 
-	if len(samples) != 3 || len(acceptanceSamplesOfKind(samples, models.AcceptanceSampleKindEdge)) != 0 {
+	if len(samples) != 3 || len(acceptanceSamplesOfKind(samples, verifymodels.AcceptanceSampleKindEdge)) != 0 {
 		t.Errorf("expected 3 representatives and no edge, got %+v", samples)
 	}
 }
@@ -398,7 +399,7 @@ func TestSelectAcceptanceSamplesEndsWhenQuotasAreZeroOrStrataAreFull(t *testing.
 	}
 	run := acceptanceSelectorRun(acceptanceStrataEntries(nodeIDs, 1))
 
-	representatives := acceptanceSamplesOfKind(SelectAcceptanceSamples(run), models.AcceptanceSampleKindRepresentative)
+	representatives := acceptanceSamplesOfKind(SelectAcceptanceSamples(run), verifymodels.AcceptanceSampleKindRepresentative)
 
 	if len(representatives) != 10 {
 		t.Fatalf("expected 10 representatives from 14 one-entry strata, got %d", len(representatives))
@@ -419,7 +420,7 @@ func TestSelectAcceptanceSamplesKeepsStrataWithJoinedLookalikeNamesApart(t *test
 		}
 	}
 
-	representatives := acceptanceSamplesOfKind(SelectAcceptanceSamples(acceptanceSelectorRun(entries)), models.AcceptanceSampleKindRepresentative)
+	representatives := acceptanceSamplesOfKind(SelectAcceptanceSamples(acceptanceSelectorRun(entries)), verifymodels.AcceptanceSampleKindRepresentative)
 
 	if got := acceptanceLedgerIndexes(representatives); !reflect.DeepEqual(got, []int{0, 1, 2, 5, 6}) {
 		t.Errorf("expected two strata (positions [0 1 2 5 6]), got %v", got)
@@ -444,10 +445,10 @@ func TestSelectAcceptanceSamplesIgnoresUnusableDuplicateKeys(t *testing.T) {
 			run := acceptanceSelectorRun(acceptanceSelectorEntries(20))
 			run.Summary.Ledger.DuplicateKeys = testCase.duplicateKeys
 
-			edges := acceptanceSamplesOfKind(SelectAcceptanceSamples(run), models.AcceptanceSampleKindEdge)
+			edges := acceptanceSamplesOfKind(SelectAcceptanceSamples(run), verifymodels.AcceptanceSampleKindEdge)
 
 			for _, edge := range edges {
-				if edge.EdgeReason == models.AcceptanceEdgeReasonDuplicateKey {
+				if edge.EdgeReason == verifymodels.AcceptanceEdgeReasonDuplicateKey {
 					t.Errorf("expected no duplicate_key edge, got %+v", edge)
 				}
 			}
@@ -460,7 +461,7 @@ func TestSelectAcceptanceSamplesNeverChoosesTheSameEntryTwiceAsEdge(t *testing.T
 	run := acceptanceSelectorRun(acceptanceSelectorEntries(20))
 	run.Summary.Seed = 1 // representatives at 1, 5, 9, 13, 17: entry 0 is free and every payload is equal
 
-	edges := acceptanceSamplesOfKind(SelectAcceptanceSamples(run), models.AcceptanceSampleKindEdge)
+	edges := acceptanceSamplesOfKind(SelectAcceptanceSamples(run), verifymodels.AcceptanceSampleKindEdge)
 
 	if got := acceptanceEdgeReasons(edges); !reflect.DeepEqual(got, []string{"largest_output"}) {
 		t.Errorf("expected only largest_output, got %v", got)
@@ -480,7 +481,7 @@ func TestSelectAcceptanceSamplesComparesPayloadsByCompactBytes(t *testing.T) {
 	run.Ledger[6].Payload = json.RawMessage(`"` + strings.Repeat("x", 60) + `"`) // 62 bytes, 62 runes
 	run.Ledger[1].Payload = json.RawMessage("{   \"a\"  :  1   }")               // 7 bytes once compact
 
-	edges := acceptanceSamplesOfKind(SelectAcceptanceSamples(run), models.AcceptanceSampleKindEdge)
+	edges := acceptanceSamplesOfKind(SelectAcceptanceSamples(run), verifymodels.AcceptanceSampleKindEdge)
 
 	if got := acceptanceEdgeReasons(edges); !reflect.DeepEqual(got, []string{"largest_output", "smallest_output"}) {
 		t.Fatalf("expected largest then smallest, got %v", got)
@@ -495,15 +496,15 @@ func TestSelectAcceptanceSamplesMatchesFaultedFireToAnyFireStartedRunID(t *testi
 	entries := acceptanceSelectorEntries(20)
 	entries[5].RunID = "fire-5-other"
 	run := acceptanceSelectorRun(entries)
-	run.Transcript = []models.TranscriptEvent{
+	run.Transcript = []verifymodels.TranscriptEvent{
 		acceptanceTranscriptEvent("fire_started", `{"fire":3,"fire_run_id":"fire-5"}`),
 		acceptanceTranscriptEvent("fire_started", `{"fire":3,"fire_run_id":"fire-6"}`),
 		acceptanceTranscriptEvent("fault_injected", `{"fire":3}`),
 	}
 
-	edges := acceptanceSamplesOfKind(SelectAcceptanceSamples(run), models.AcceptanceSampleKindEdge)
+	edges := acceptanceSamplesOfKind(SelectAcceptanceSamples(run), verifymodels.AcceptanceSampleKindEdge)
 
-	if got := acceptanceLedgerIndexes(edges); len(got) == 0 || got[0] != 6 || edges[0].EdgeReason != models.AcceptanceEdgeReasonFaultedFire {
+	if got := acceptanceLedgerIndexes(edges); len(got) == 0 || got[0] != 6 || edges[0].EdgeReason != verifymodels.AcceptanceEdgeReasonFaultedFire {
 		t.Errorf("expected faulted_fire on entry 6 (the second fire_started), got %+v", edges)
 	}
 }

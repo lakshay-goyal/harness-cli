@@ -4,12 +4,12 @@ import (
 	"reflect"
 	"testing"
 
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/intakemodels"
 )
 
 // slotEngineIntentWithCriteria builds an intent that holds only success criteria.
-func slotEngineIntentWithCriteria(criteria ...models.SuccessCriterion) *models.IntentContract {
-	return &models.IntentContract{SuccessCriteria: criteria}
+func slotEngineIntentWithCriteria(criteria ...intakemodels.SuccessCriterion) *intakemodels.IntentContract {
+	return &intakemodels.IntentContract{SuccessCriteria: criteria}
 }
 
 // slotEngineVagueReason is the reason text of a vague_term finding (§4.7).
@@ -21,7 +21,7 @@ func slotEngineVagueReason(term string) string {
 func TestFindUntestableCriteriaReportsEachRule(t *testing.T) {
 	cases := []struct {
 		name       string
-		criterion  models.SuccessCriterion
+		criterion  intakemodels.SuccessCriterion
 		wantCode   string
 		wantTerm   string
 		wantReason string
@@ -38,7 +38,7 @@ func TestFindUntestableCriteriaReportsEachRule(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			found := engine.FindUntestableCriteria(slotEngineIntentWithCriteria(testCase.criterion))
 
-			want := []models.UntestableCriterion{{ID: "SC1", Code: testCase.wantCode, Term: testCase.wantTerm, Reason: testCase.wantReason}}
+			want := []intakemodels.UntestableCriterion{{ID: "SC1", Code: testCase.wantCode, Term: testCase.wantTerm, Reason: testCase.wantReason}}
 			if !reflect.DeepEqual(found, want) {
 				t.Errorf("found = %+v\nwant %+v", found, want)
 			}
@@ -143,7 +143,7 @@ func TestFindUntestableCriteriaReportsTheFirstTermInCatalogOrder(t *testing.T) {
 func TestFindUntestableCriteriaCheckExemptionsAreExact(t *testing.T) {
 	cases := []struct {
 		name      string
-		criterion models.SuccessCriterion
+		criterion intakemodels.SuccessCriterion
 		wantCode  string
 	}{
 		{"simulated-clock gets no vague term exemption", slotEngineCriterion("SC1", "it runs fast", "simulated-clock", ""), "vague_term"},

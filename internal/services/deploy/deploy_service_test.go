@@ -16,7 +16,11 @@ import (
 	"harness_cli/internal/adapters"
 	"harness_cli/internal/apperrors/deployerrors"
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/deploymodels"
+	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/models/intakemodels"
+	"harness_cli/internal/models/sharedmodels"
+	"harness_cli/internal/models/verifymodels"
 	"harness_cli/internal/repositories/sharedrepositories"
 	"harness_cli/internal/testutil"
 )
@@ -69,7 +73,7 @@ func TestDeployInstallsEntryAndSavesCanaryDeployment(t *testing.T) {
 	fixture := newDeployServiceFixture(t)
 	deployService := fixture.build()
 
-	deployment, err := deployService.Deploy(context.Background(), models.DeployTargetLocalCron)
+	deployment, err := deployService.Deploy(context.Background(), deploymodels.DeployTargetLocalCron)
 
 	if err != nil {
 		t.Fatalf("expected no error, got %v", err)
@@ -82,8 +86,8 @@ func TestDeployInstallsEntryAndSavesCanaryDeployment(t *testing.T) {
 	if !reflect.DeepEqual(fixture.savedDeployment(t), deployment) {
 		t.Errorf("expected the returned deployment to be the saved one")
 	}
-	if fixture.phaseStatus(t, models.PhaseDeploy).Status != models.PhaseStatusRunning {
-		t.Errorf("expected phase deploy running, got %s", fixture.phaseStatus(t, models.PhaseDeploy).Status)
+	if fixture.phaseStatus(t, sharedmodels.PhaseDeploy).Status != sharedmodels.PhaseStatusRunning {
+		t.Errorf("expected phase deploy running, got %s", fixture.phaseStatus(t, sharedmodels.PhaseDeploy).Status)
 	}
 	if !deployContains(fixture.auditKinds(t), "deployed") {
 		t.Errorf("expected an audit entry deployed, got %v", fixture.auditKinds(t))
@@ -97,7 +101,7 @@ func TestDeployInstallsEntryAndSavesCanaryDeployment(t *testing.T) {
 func deployRequireExpectedEntry(t *testing.T, entry adapters.SchedulerEntry) {
 	t.Helper()
 
-	if entry.ID != deployExpectedEntryID() || entry.Schedule != "0 9,13,18 * * 1-5" || entry.ScheduleMode != models.ScheduleModeCalendar {
+	if entry.ID != deployExpectedEntryID() || entry.Schedule != "0 9,13,18 * * 1-5" || entry.ScheduleMode != deploymodels.ScheduleModeCalendar {
 		t.Errorf("unexpected id, schedule or mode: %q %q %q", entry.ID, entry.Schedule, entry.ScheduleMode)
 	}
 	expectedCommand := []string{deployTestForgeExecutable, "runs", "start", "--scheduled"}
@@ -124,7 +128,7 @@ func deployRequireExpectedEntry(t *testing.T, entry adapters.SchedulerEntry) {
 }
 
 // deployRequireExpectedDeployment checks the §4.2 fields of the fixture's canary deployment.
-func deployRequireExpectedDeployment(t *testing.T, fixture *deployServiceFixture, deployment *models.Deployment) {
+func deployRequireExpectedDeployment(t *testing.T, fixture *deployServiceFixture, deployment *deploymodels.Deployment) {
 	t.Helper()
 
 	if deployment == nil {
@@ -134,8 +138,8 @@ func deployRequireExpectedDeployment(t *testing.T, fixture *deployServiceFixture
 	if err != nil {
 		t.Fatalf("could not hash the intent: %v", err)
 	}
-	if deployment.SchemaVersion != 1 || deployment.Target != models.DeployTargetLocalCron || deployment.Scheduler != "crontab" ||
-		deployment.EntryID != deployExpectedEntryID() || deployment.Status != models.DeploymentStatusCanary {
+	if deployment.SchemaVersion != 1 || deployment.Target != deploymodels.DeployTargetLocalCron || deployment.Scheduler != "crontab" ||
+		deployment.EntryID != deployExpectedEntryID() || deployment.Status != deploymodels.DeploymentStatusCanary {
 		t.Errorf("unexpected header %+v", deployment)
 	}
 	if deployment.SpecHash != fixture.specHash(t) || deployment.IntentHash != expectedIntentHash || deployment.Autonomy != "L2" {
@@ -145,7 +149,7 @@ func deployRequireExpectedDeployment(t *testing.T, fixture *deployServiceFixture
 		t.Errorf("expected 0 of 3 canary runs, got %d of %d", deployment.GoodCanaryRuns, deployment.CanaryRunsRequired)
 	}
 	if deployment.Schedule != "0 9,13,18 * * 1-5" || deployment.TimeZone != "Europe/Berlin" ||
-		deployment.ScheduleMode != models.ScheduleModeCalendar || deployment.InstalledSchedule != "0 9,13,18 * * 1-5" {
+		deployment.ScheduleMode != deploymodels.ScheduleModeCalendar || deployment.InstalledSchedule != "0 9,13,18 * * 1-5" {
 		t.Errorf("unexpected schedule fields %+v", deployment)
 	}
 	if !reflect.DeepEqual(deployment.Command, []string{deployTestForgeExecutable, "runs", "start", "--scheduled"}) || !deployment.DeployedAt.Equal(testutil.FixedTime) {
@@ -166,7 +170,7 @@ func TestDeployRejectsBadTargetAndUnsupportedTriggers(t *testing.T) {
 	testCases := []struct {
 		name          string
 		target        string
-		changeSpec    func(spec *models.WorkflowSpec, intent *models.IntentContract)
+		changeSpec    func(spec *designmodels.WorkflowSpec, intent *intakemodels.IntentContract)
 		requireResult func(t *testing.T, err error)
 	}{
 		{name: "target n8n", target: "n8n", requireResult: func(t *testing.T, err error) {
@@ -181,36 +185,40 @@ func TestDeployRejectsBadTargetAndUnsupportedTriggers(t *testing.T) {
 			t.Helper()
 			deployRequireInvalidField(t, err, "target")
 		}},
-		{name: "webhook trigger", target: models.DeployTargetLocalCron,
-			changeSpec: func(spec *models.WorkflowSpec, intent *models.IntentContract) {
-				spec.Trigger = models.SpecTrigger{Type: models.SpecTriggerWebhook}
+		{name: "webhook trigger", target: deploymodels.DeployTargetLocalCron,
+			changeSpec: func(spec *designmodels.WorkflowSpec, intent *intakemodels.IntentContract) {
+				spec.Trigger = designmodels.SpecTrigger{Type: designmodels.SpecTriggerWebhook}
 			},
 			requireResult: func(t *testing.T, err error) {
 				t.Helper()
 				deployRequireUnsupportedTrigger(t, err, "webhook")
 			}},
-		{name: "manual trigger", target: models.DeployTargetLocalCron,
-			changeSpec: func(spec *models.WorkflowSpec, intent *models.IntentContract) {
-				spec.Trigger = models.SpecTrigger{Type: models.SpecTriggerManual}
+		{name: "manual trigger", target: deploymodels.DeployTargetLocalCron,
+			changeSpec: func(spec *designmodels.WorkflowSpec, intent *intakemodels.IntentContract) {
+				spec.Trigger = designmodels.SpecTrigger{Type: designmodels.SpecTriggerManual}
 			},
 			requireResult: func(t *testing.T, err error) {
 				t.Helper()
 				deployRequireUnsupportedTrigger(t, err, "manual")
 			}},
-		{name: "bad cron", target: models.DeployTargetLocalCron,
-			changeSpec:    func(spec *models.WorkflowSpec, intent *models.IntentContract) { spec.Trigger.Cron = "61 * * * *" },
+		{name: "bad cron", target: deploymodels.DeployTargetLocalCron,
+			changeSpec: func(spec *designmodels.WorkflowSpec, intent *intakemodels.IntentContract) {
+				spec.Trigger.Cron = "61 * * * *"
+			},
 			requireResult: deployRequireInvalidSchedule},
-		{name: "no schedule text (finder E24)", target: models.DeployTargetLocalCron,
-			changeSpec: func(spec *models.WorkflowSpec, intent *models.IntentContract) {
+		{name: "no schedule text (finder E24)", target: deploymodels.DeployTargetLocalCron,
+			changeSpec: func(spec *designmodels.WorkflowSpec, intent *intakemodels.IntentContract) {
 				spec.Trigger.Cron = ""
 				spec.Trigger.Every = ""
 			},
 			requireResult: deployRequireInvalidSchedule},
-		{name: "unknown zone", target: models.DeployTargetLocalCron,
-			changeSpec:    func(spec *models.WorkflowSpec, intent *models.IntentContract) { spec.Trigger.Timezone = "Mars/Base" },
+		{name: "unknown zone", target: deploymodels.DeployTargetLocalCron,
+			changeSpec: func(spec *designmodels.WorkflowSpec, intent *intakemodels.IntentContract) {
+				spec.Trigger.Timezone = "Mars/Base"
+			},
 			requireResult: deployRequireInvalidZone},
-		{name: "no zone anywhere (finder E24)", target: models.DeployTargetLocalCron,
-			changeSpec: func(spec *models.WorkflowSpec, intent *models.IntentContract) {
+		{name: "no zone anywhere (finder E24)", target: deploymodels.DeployTargetLocalCron,
+			changeSpec: func(spec *designmodels.WorkflowSpec, intent *intakemodels.IntentContract) {
 				spec.Trigger.Timezone = ""
 				intent.OwnerTimezone = ""
 			},
@@ -228,7 +236,7 @@ func TestDeployRejectsBadTargetAndUnsupportedTriggers(t *testing.T) {
 
 			testCase.requireResult(t, err)
 			deployRequireNothingInstalled(t, fixture)
-			if fixture.phaseStatus(t, models.PhaseDeploy).Status == models.PhaseStatusRunning {
+			if fixture.phaseStatus(t, sharedmodels.PhaseDeploy).Status == sharedmodels.PhaseStatusRunning {
 				t.Errorf("expected phase deploy not to start")
 			}
 		})
@@ -273,20 +281,20 @@ func deployRequireInvalidZone(t *testing.T, err error) {
 func TestDeployRequiresVerifyAndSimulationGates(t *testing.T) {
 	testCases := []struct {
 		name         string
-		changeState  func(state *models.ProjectState)
-		expectedGate models.GateName
+		changeState  func(state *sharedmodels.ProjectState)
+		expectedGate sharedmodels.GateName
 	}{
-		{name: "verify not passed", expectedGate: models.GateVerifyThresholds, changeState: func(state *models.ProjectState) {
-			state.Phases[models.PhaseVerify] = models.PhaseRecord{Status: models.PhaseStatusRunning, Attempts: 1}
+		{name: "verify not passed", expectedGate: sharedmodels.GateVerifyThresholds, changeState: func(state *sharedmodels.ProjectState) {
+			state.Phases[sharedmodels.PhaseVerify] = sharedmodels.PhaseRecord{Status: sharedmodels.PhaseStatusRunning, Attempts: 1}
 		}},
-		{name: "verify_thresholds rejected last", expectedGate: models.GateVerifyThresholds, changeState: func(state *models.ProjectState) {
-			state.Gates = append(state.Gates, models.GateRecord{Gate: models.GateVerifyThresholds, Decision: models.GateDecisionRejected,
-				DecidedBy: models.GateDeciderUser, DecidedAt: testutil.FixedTime})
+		{name: "verify_thresholds rejected last", expectedGate: sharedmodels.GateVerifyThresholds, changeState: func(state *sharedmodels.ProjectState) {
+			state.Gates = append(state.Gates, sharedmodels.GateRecord{Gate: sharedmodels.GateVerifyThresholds, Decision: sharedmodels.GateDecisionRejected,
+				DecidedBy: sharedmodels.GateDeciderUser, DecidedAt: testutil.FixedTime})
 		}},
-		{name: "simulation_accepted missing", expectedGate: models.GateSimulationAccepted, changeState: func(state *models.ProjectState) {
-			keptGates := []models.GateRecord{}
+		{name: "simulation_accepted missing", expectedGate: sharedmodels.GateSimulationAccepted, changeState: func(state *sharedmodels.ProjectState) {
+			keptGates := []sharedmodels.GateRecord{}
 			for _, gate := range state.Gates {
-				if gate.Gate != models.GateSimulationAccepted {
+				if gate.Gate != sharedmodels.GateSimulationAccepted {
 					keptGates = append(keptGates, gate)
 				}
 			}
@@ -299,7 +307,7 @@ func TestDeployRequiresVerifyAndSimulationGates(t *testing.T) {
 			deployEditState(t, fixture, testCase.changeState)
 			deployService := fixture.build()
 
-			_, err := deployService.Deploy(context.Background(), models.DeployTargetLocalCron)
+			_, err := deployService.Deploy(context.Background(), deploymodels.DeployTargetLocalCron)
 
 			var gateError *sharederrors.ErrGateNotApproved
 			if !errors.As(err, &gateError) || gateError.Gate != string(testCase.expectedGate) {
@@ -312,7 +320,7 @@ func TestDeployRequiresVerifyAndSimulationGates(t *testing.T) {
 }
 
 // deployEditState loads state.json, lets the test change it and saves it back.
-func deployEditState(t *testing.T, fixture *deployServiceFixture, changeState func(state *models.ProjectState)) {
+func deployEditState(t *testing.T, fixture *deployServiceFixture, changeState func(state *sharedmodels.ProjectState)) {
 	t.Helper()
 
 	projectRepository := sharedrepositories.NewProjectRepository(fixture.forgeMemory)
@@ -330,28 +338,28 @@ func deployEditState(t *testing.T, fixture *deployServiceFixture, changeState fu
 // irreversible_actions assumption, is ErrDeployAutonomyRefused (exit 8) and installs nothing; L3 with an answered
 // assumption and no financial action deploys.
 func TestDeployRefusesL3ForFinancialOrUnansweredIrreversibleActions(t *testing.T) {
-	answered := models.Assumption{Slot: models.IrreversibleActionsSlot, Value: "post to x", Assumed: false}
-	assumedOnly := models.Assumption{Slot: models.IrreversibleActionsSlot, Value: "post to x", Assumed: true}
+	answered := intakemodels.Assumption{Slot: intakemodels.IrreversibleActionsSlot, Value: "post to x", Assumed: false}
+	assumedOnly := intakemodels.Assumption{Slot: intakemodels.IrreversibleActionsSlot, Value: "post to x", Assumed: true}
 	testCases := []struct {
 		name        string
-		actions     []models.IrreversibleAction
-		assumptions []models.Assumption
+		actions     []intakemodels.IrreversibleAction
+		assumptions []intakemodels.Assumption
 		expectError bool
 	}{
-		{name: "financial action (E44)", actions: []models.IrreversibleAction{{Action: "wire money", Financial: true}}, assumptions: []models.Assumption{answered}, expectError: true},
-		{name: "no assumption", actions: []models.IrreversibleAction{{Action: "post to x"}}, expectError: true},
-		{name: "assumption only assumed", actions: []models.IrreversibleAction{{Action: "post to x"}}, assumptions: []models.Assumption{assumedOnly}, expectError: true},
-		{name: "answered and not financial", actions: []models.IrreversibleAction{{Action: "post to x"}}, assumptions: []models.Assumption{answered}, expectError: false},
+		{name: "financial action (E44)", actions: []intakemodels.IrreversibleAction{{Action: "wire money", Financial: true}}, assumptions: []intakemodels.Assumption{answered}, expectError: true},
+		{name: "no assumption", actions: []intakemodels.IrreversibleAction{{Action: "post to x"}}, expectError: true},
+		{name: "assumption only assumed", actions: []intakemodels.IrreversibleAction{{Action: "post to x"}}, assumptions: []intakemodels.Assumption{assumedOnly}, expectError: true},
+		{name: "answered and not financial", actions: []intakemodels.IrreversibleAction{{Action: "post to x"}}, assumptions: []intakemodels.Assumption{answered}, expectError: false},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
 			fixture := newDeployServiceFixture(t)
-			fixture.intentService.intent.Autonomy = models.AutonomyAutomatic
+			fixture.intentService.intent.Autonomy = intakemodels.AutonomyAutomatic
 			fixture.intentService.intent.IrreversibleActions = testCase.actions
 			fixture.intentService.intent.Assumptions = testCase.assumptions
 			deployService := fixture.build()
 
-			deployment, err := deployService.Deploy(context.Background(), models.DeployTargetLocalCron)
+			deployment, err := deployService.Deploy(context.Background(), deploymodels.DeployTargetLocalCron)
 
 			if !testCase.expectError {
 				if err != nil || deployment == nil || deployment.Autonomy != "L3" {
@@ -377,7 +385,7 @@ func TestDeployChecksNodeAndCompiledProject(t *testing.T) {
 		fixture.processRunner.paths = map[string]string{}
 		deployService := fixture.build()
 
-		_, err := deployService.Deploy(context.Background(), models.DeployTargetLocalCron)
+		_, err := deployService.Deploy(context.Background(), deploymodels.DeployTargetLocalCron)
 
 		var dependencyError *deployerrors.ErrDeployDependencyUnavailable
 		if !errors.As(err, &dependencyError) || dependencyError.Program != "node" {
@@ -389,12 +397,12 @@ func TestDeployChecksNodeAndCompiledProject(t *testing.T) {
 
 	t.Run("project not built", func(t *testing.T) {
 		fixture := newDeployServiceFixture(t)
-		if err := fixture.projectStore.DeleteFile(models.CompiledEntryFile); err != nil {
+		if err := fixture.projectStore.DeleteFile(verifymodels.CompiledEntryFile); err != nil {
 			t.Fatalf("could not delete src/main.ts: %v", err)
 		}
 		deployService := fixture.build()
 
-		_, err := deployService.Deploy(context.Background(), models.DeployTargetLocalCron)
+		_, err := deployService.Deploy(context.Background(), deploymodels.DeployTargetLocalCron)
 
 		var compiledError *deployerrors.ErrCompiledWorkflowNotFound
 		if !errors.As(err, &compiledError) {
@@ -408,7 +416,7 @@ func TestDeployChecksNodeAndCompiledProject(t *testing.T) {
 // T22 (R07; finder E40): a canary or live deployment is ErrAlreadyDeployed (exit 4) and changes nothing; an undeployed
 // one is replaced by a new canary deployment with counters at 0, even after the deploy phase had passed.
 func TestDeployRefusesWhenAlreadyDeployedAndReplacesUndeployed(t *testing.T) {
-	for _, status := range []string{models.DeploymentStatusCanary, models.DeploymentStatusLive} {
+	for _, status := range []string{deploymodels.DeploymentStatusCanary, deploymodels.DeploymentStatusLive} {
 		t.Run("status "+status, func(t *testing.T) {
 			fixture := newDeployServiceFixture(t)
 			existing := fixture.canaryDeployment(t)
@@ -417,7 +425,7 @@ func TestDeployRefusesWhenAlreadyDeployedAndReplacesUndeployed(t *testing.T) {
 			before, _ := fixture.forgeMemory.ReadFile("deploy/deployment.json")
 			deployService := fixture.build()
 
-			_, err := deployService.Deploy(context.Background(), models.DeployTargetLocalCron)
+			_, err := deployService.Deploy(context.Background(), deploymodels.DeployTargetLocalCron)
 
 			var alreadyError *deployerrors.ErrAlreadyDeployed
 			if !errors.As(err, &alreadyError) || alreadyError.Status != status || alreadyError.EntryID != existing.EntryID {
@@ -436,23 +444,23 @@ func TestDeployRefusesWhenAlreadyDeployedAndReplacesUndeployed(t *testing.T) {
 		fixture.startDeployPhase(t)
 		deployPassDeployPhase(t, fixture)
 		existing := fixture.canaryDeployment(t)
-		existing.Status = models.DeploymentStatusUndeployed
+		existing.Status = deploymodels.DeploymentStatusUndeployed
 		existing.GoodCanaryRuns = 2
 		existing.LastFireAt = deployTimePointer(testutil.FixedTime.Add(-time.Hour))
 		existing.UndeployedAt = deployTimePointer(testutil.FixedTime.Add(-time.Minute))
 		fixture.writeDeployment(t, existing)
 		deployService := fixture.build()
 
-		deployment, err := deployService.Deploy(context.Background(), models.DeployTargetLocalCron)
+		deployment, err := deployService.Deploy(context.Background(), deploymodels.DeployTargetLocalCron)
 
 		if err != nil {
 			t.Fatalf("expected no error, got %v", err)
 		}
-		if deployment.Status != models.DeploymentStatusCanary || deployment.GoodCanaryRuns != 0 || deployment.LastFireAt != nil || deployment.UndeployedAt != nil {
+		if deployment.Status != deploymodels.DeploymentStatusCanary || deployment.GoodCanaryRuns != 0 || deployment.LastFireAt != nil || deployment.UndeployedAt != nil {
 			t.Errorf("expected a fresh canary deployment, got %+v", deployment)
 		}
-		if fixture.phaseStatus(t, models.PhaseDeploy).Status != models.PhaseStatusRunning {
-			t.Errorf("expected phase deploy running again, got %s", fixture.phaseStatus(t, models.PhaseDeploy).Status)
+		if fixture.phaseStatus(t, sharedmodels.PhaseDeploy).Status != sharedmodels.PhaseStatusRunning {
+			t.Errorf("expected phase deploy running again, got %s", fixture.phaseStatus(t, sharedmodels.PhaseDeploy).Status)
 		}
 	})
 }
@@ -461,11 +469,11 @@ func TestDeployRefusesWhenAlreadyDeployedAndReplacesUndeployed(t *testing.T) {
 func deployPassDeployPhase(t *testing.T, fixture *deployServiceFixture) {
 	t.Helper()
 
-	gate := models.GateRecord{Gate: models.GateCanarySLO, Decision: models.GateDecisionApproved, DecidedBy: models.GateDeciderVerifier}
+	gate := sharedmodels.GateRecord{Gate: sharedmodels.GateCanarySLO, Decision: sharedmodels.GateDecisionApproved, DecidedBy: sharedmodels.GateDeciderVerifier}
 	if err := fixture.phaseService.RecordGate(gate); err != nil {
 		t.Fatalf("could not approve canary_slo: %v", err)
 	}
-	if err := fixture.phaseService.CompletePhase(models.PhaseDeploy); err != nil {
+	if err := fixture.phaseService.CompletePhase(sharedmodels.PhaseDeploy); err != nil {
 		t.Fatalf("could not complete deploy: %v", err)
 	}
 }
@@ -493,11 +501,11 @@ func TestDeployRejectsPathsWithControlCharacters(t *testing.T) {
 			testCase.changeFixture(fixture)
 			deployService := fixture.build()
 
-			_, err := deployService.Deploy(context.Background(), models.DeployTargetLocalCron)
+			_, err := deployService.Deploy(context.Background(), deploymodels.DeployTargetLocalCron)
 
 			deployRequireInvalidField(t, err, "path")
 			deployRequireNothingInstalled(t, fixture)
-			if fixture.phaseStatus(t, models.PhaseDeploy).Status == models.PhaseStatusRunning {
+			if fixture.phaseStatus(t, sharedmodels.PhaseDeploy).Status == sharedmodels.PhaseStatusRunning {
 				t.Errorf("expected phase deploy not to start")
 			}
 		})
@@ -513,7 +521,7 @@ func TestDeployMapsSchedulerFailuresAndBlocksThePhase(t *testing.T) {
 		fixture.deployer.installError = &exec.Error{Name: "crontab", Err: exec.ErrNotFound}
 		deployService := fixture.build()
 
-		_, err := deployService.Deploy(context.Background(), models.DeployTargetLocalCron)
+		_, err := deployService.Deploy(context.Background(), deploymodels.DeployTargetLocalCron)
 
 		var dependencyError *deployerrors.ErrDeployDependencyUnavailable
 		if !errors.As(err, &dependencyError) || dependencyError.Program != "crontab" {
@@ -533,7 +541,7 @@ func TestDeployMapsSchedulerFailuresAndBlocksThePhase(t *testing.T) {
 		fixture.deployer.installError = &exec.Error{Name: "/opt/tools/crontab", Err: fs.ErrPermission}
 		deployService := fixture.build()
 
-		_, err := deployService.Deploy(context.Background(), models.DeployTargetLocalCron)
+		_, err := deployService.Deploy(context.Background(), deploymodels.DeployTargetLocalCron)
 
 		var dependencyError *deployerrors.ErrDeployDependencyUnavailable
 		if !errors.As(err, &dependencyError) || dependencyError.Program != "/opt/tools/crontab" {
@@ -561,7 +569,7 @@ func TestDeployMapsSchedulerFailuresAndBlocksThePhase(t *testing.T) {
 			fixture.deployer.installError = testCase.installError
 			deployService := fixture.build()
 
-			_, err := deployService.Deploy(context.Background(), models.DeployTargetLocalCron)
+			_, err := deployService.Deploy(context.Background(), deploymodels.DeployTargetLocalCron)
 
 			var schedulerError *deployerrors.ErrSchedulerFailed
 			if !errors.As(err, &schedulerError) || schedulerError.Scheduler != "crontab" || schedulerError.Operation != "install" {
@@ -571,8 +579,8 @@ func TestDeployMapsSchedulerFailuresAndBlocksThePhase(t *testing.T) {
 				t.Errorf("expected the cause kept, got %v", err)
 			}
 			deployRequireExitCode(t, err, testCase.expectedExitCode)
-			phaseRecord := fixture.phaseStatus(t, models.PhaseDeploy)
-			if phaseRecord.Status != models.PhaseStatusBlocked || !strings.Contains(phaseRecord.BlockedReason, testCase.expectedReason) {
+			phaseRecord := fixture.phaseStatus(t, sharedmodels.PhaseDeploy)
+			if phaseRecord.Status != sharedmodels.PhaseStatusBlocked || !strings.Contains(phaseRecord.BlockedReason, testCase.expectedReason) {
 				t.Errorf("expected phase deploy blocked with %q, got %s %q", testCase.expectedReason, phaseRecord.Status, phaseRecord.BlockedReason)
 			}
 			if fixture.deploymentFileExists(t) {
@@ -589,7 +597,7 @@ func TestDeployUninstallsWhenSavingFails(t *testing.T) {
 	fixture.deploymentStore = &deployPathFailingFileStore{MemoryFileStore: fixture.forgeMemory, failingWritePath: "deploy/deployment.json"}
 	deployService := fixture.build()
 
-	_, err := deployService.Deploy(context.Background(), models.DeployTargetLocalCron)
+	_, err := deployService.Deploy(context.Background(), deploymodels.DeployTargetLocalCron)
 
 	var savingError *deployerrors.ErrSavingDeployment
 	if !errors.As(err, &savingError) || !errors.Is(err, testutil.ErrDiskFull) {
@@ -618,13 +626,13 @@ func TestUndeployEndsARunningDeployPhase(t *testing.T) {
 		deployService := fixture.build()
 
 		_, undeployError := deployService.Undeploy(context.Background())
-		_, redeployError := deployService.Deploy(context.Background(), models.DeployTargetLocalCron)
+		_, redeployError := deployService.Deploy(context.Background(), deploymodels.DeployTargetLocalCron)
 
 		if undeployError != nil || redeployError != nil {
 			t.Fatalf("expected undeploy and redeploy to work, got %v and %v", undeployError, redeployError)
 		}
-		deployRecord := fixture.phaseStatus(t, models.PhaseDeploy)
-		if deployRecord.Status != models.PhaseStatusRunning || deployRecord.ResumedAt != nil {
+		deployRecord := fixture.phaseStatus(t, sharedmodels.PhaseDeploy)
+		if deployRecord.Status != sharedmodels.PhaseStatusRunning || deployRecord.ResumedAt != nil {
 			t.Errorf("expected the redeploy to start deploy afresh, got %+v", deployRecord)
 		}
 	})
@@ -639,8 +647,8 @@ func TestUndeployEndsARunningDeployPhase(t *testing.T) {
 		if err != nil {
 			t.Fatalf("expected no error, got %v", err)
 		}
-		deployRecord := fixture.phaseStatus(t, models.PhaseDeploy)
-		if deployRecord.Status != models.PhaseStatusBlocked || !strings.Contains(deployRecord.BlockedReason, "forge deploy") {
+		deployRecord := fixture.phaseStatus(t, sharedmodels.PhaseDeploy)
+		if deployRecord.Status != sharedmodels.PhaseStatusBlocked || !strings.Contains(deployRecord.BlockedReason, "forge deploy") {
 			t.Errorf("expected deploy blocked with a reason naming forge deploy, got %+v", deployRecord)
 		}
 	})
@@ -650,7 +658,7 @@ func TestUndeployEndsARunningDeployPhase(t *testing.T) {
 		fixture.startDeployPhase(t)
 		deployPassDeployPhase(t, fixture)
 		liveDeployment := fixture.canaryDeployment(t)
-		liveDeployment.Status = models.DeploymentStatusLive
+		liveDeployment.Status = deploymodels.DeploymentStatusLive
 		fixture.writeDeployment(t, liveDeployment)
 
 		_, err := fixture.build().Undeploy(context.Background())
@@ -658,7 +666,7 @@ func TestUndeployEndsARunningDeployPhase(t *testing.T) {
 		if err != nil {
 			t.Fatalf("expected no error, got %v", err)
 		}
-		if status := fixture.phaseStatus(t, models.PhaseDeploy).Status; status != models.PhaseStatusPassed {
+		if status := fixture.phaseStatus(t, sharedmodels.PhaseDeploy).Status; status != sharedmodels.PhaseStatusPassed {
 			t.Errorf("expected deploy to stay passed, got %s", status)
 		}
 	})
@@ -680,10 +688,10 @@ func TestUndeployRemovesEntryAndMarksUndeployed(t *testing.T) {
 			t.Errorf("expected the entry uninstalled, got %v", fixture.deployer.uninstalledIDs)
 		}
 		saved := fixture.savedDeployment(t)
-		if saved.Status != models.DeploymentStatusUndeployed || saved.UndeployedAt == nil || !saved.UndeployedAt.Equal(testutil.FixedTime) {
+		if saved.Status != deploymodels.DeploymentStatusUndeployed || saved.UndeployedAt == nil || !saved.UndeployedAt.Equal(testutil.FixedTime) {
 			t.Errorf("expected undeployed at the fixed time, got %+v", saved)
 		}
-		if deployment == nil || deployment.Status != models.DeploymentStatusUndeployed {
+		if deployment == nil || deployment.Status != deploymodels.DeploymentStatusUndeployed {
 			t.Errorf("expected the undeployed deployment returned, got %+v", deployment)
 		}
 		if !deployContains(fixture.auditKinds(t), "undeployed") {
@@ -696,7 +704,7 @@ func TestUndeployRemovesEntryAndMarksUndeployed(t *testing.T) {
 		status string
 	}{
 		{name: "nothing deployed", status: ""},
-		{name: "already undeployed", status: models.DeploymentStatusUndeployed},
+		{name: "already undeployed", status: deploymodels.DeploymentStatusUndeployed},
 	}
 	for _, notFoundCase := range notFoundCases {
 		t.Run(notFoundCase.name, func(t *testing.T) {
@@ -765,7 +773,7 @@ func TestUndeployRemovesEntryAndMarksUndeployed(t *testing.T) {
 		if !errors.As(firstError, &savingError) {
 			t.Fatalf("expected ErrSavingDeployment, got %v", firstError)
 		}
-		if retryError != nil || fixture.savedDeployment(t).Status != models.DeploymentStatusUndeployed {
+		if retryError != nil || fixture.savedDeployment(t).Status != deploymodels.DeploymentStatusUndeployed {
 			t.Errorf("expected the retry to undeploy, got %v", retryError)
 		}
 	})
@@ -776,10 +784,10 @@ func TestUndeployRemovesEntryAndMarksUndeployed(t *testing.T) {
 func TestDeployAgainAfterASchedulerFailureRecovers(t *testing.T) {
 	fixture := newDeployServiceFixture(t)
 	fixture.deployer.installError = &adapters.SchedulerProgramError{Program: "launchctl", ExitCode: 5, Stderr: "Bootstrap failed: 5: Input/output error"}
-	_, firstError := fixture.build().Deploy(context.Background(), models.DeployTargetLocalCron)
+	_, firstError := fixture.build().Deploy(context.Background(), deploymodels.DeployTargetLocalCron)
 	fixture.deployer.installError = nil
 
-	deployment, err := fixture.build().Deploy(context.Background(), models.DeployTargetLocalCron)
+	deployment, err := fixture.build().Deploy(context.Background(), deploymodels.DeployTargetLocalCron)
 
 	if firstError == nil {
 		t.Fatalf("expected the first deploy to fail")
@@ -787,11 +795,11 @@ func TestDeployAgainAfterASchedulerFailureRecovers(t *testing.T) {
 	if err != nil {
 		t.Fatalf("expected the second deploy to work, got %v", err)
 	}
-	if len(fixture.deployer.installedEntries) != 2 || deployment.Status != models.DeploymentStatusCanary {
+	if len(fixture.deployer.installedEntries) != 2 || deployment.Status != deploymodels.DeploymentStatusCanary {
 		t.Errorf("expected two installs and a canary deployment, got %d and %+v", len(fixture.deployer.installedEntries), deployment)
 	}
-	if fixture.phaseStatus(t, models.PhaseDeploy).Status != models.PhaseStatusRunning {
-		t.Errorf("expected phase deploy running, got %s", fixture.phaseStatus(t, models.PhaseDeploy).Status)
+	if fixture.phaseStatus(t, sharedmodels.PhaseDeploy).Status != sharedmodels.PhaseStatusRunning {
+		t.Errorf("expected phase deploy running, got %s", fixture.phaseStatus(t, sharedmodels.PhaseDeploy).Status)
 	}
 }
 

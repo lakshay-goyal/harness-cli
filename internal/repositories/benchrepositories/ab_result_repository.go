@@ -3,7 +3,7 @@ package benchrepositories
 import (
 	"path"
 
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/benchmodels"
 	"harness_cli/internal/repositories/sharedrepositories"
 	"harness_cli/internal/storage"
 )
@@ -13,13 +13,13 @@ const abResultsFolderName = "ab"
 
 // ABResultPath returns "<outputDirectory>/ab/<run-id>/ab_result.json" as a clean slash path.
 func ABResultPath(outputDirectory string, runID string) string {
-	return path.Join(outputDirectory, abResultsFolderName, runID, models.ABResultFileName)
+	return path.Join(outputDirectory, abResultsFolderName, runID, benchmodels.ABResultFileName)
 }
 
 // ABResultRepository saves A/B results beside S67's bench runs. Raw errors only.
 type ABResultRepository interface {
 	// SaveABResult writes <outputDirectory>/ab/<run-id>/ab_result.json as indented JSON ending in a newline, atomically.
-	SaveABResult(outputDirectory string, result *models.ABResult) error
+	SaveABResult(outputDirectory string, result *benchmodels.ABResult) error
 }
 
 type abResultRepository struct {
@@ -32,7 +32,7 @@ func NewABResultRepository(projectFileStore storage.FileStore) ABResultRepositor
 }
 
 // SaveABResult writes the result file; the FileStore makes the write atomic.
-func (repository *abResultRepository) SaveABResult(outputDirectory string, result *models.ABResult) error {
+func (repository *abResultRepository) SaveABResult(outputDirectory string, result *benchmodels.ABResult) error {
 	data, err := sharedrepositories.EncodePrettyJSON(result)
 	if err != nil {
 		return err

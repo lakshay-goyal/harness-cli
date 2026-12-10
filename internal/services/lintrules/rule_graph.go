@@ -3,7 +3,7 @@ package lintrules
 import (
 	"sort"
 
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/designmodels"
 )
 
 // specGraph is the node graph of a spec, built once per rule run and shared by L0-01 and L0-02.
@@ -15,7 +15,7 @@ type specGraph struct {
 }
 
 // buildSpecGraph indexes the nodes and keeps every valid edge once. A nil spec gives an empty graph.
-func buildSpecGraph(spec *models.WorkflowSpec) specGraph {
+func buildSpecGraph(spec *designmodels.WorkflowSpec) specGraph {
 	graph := specGraph{
 		nodeIndex:     map[string]int{},
 		successors:    map[string][]string{},

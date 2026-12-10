@@ -12,7 +12,11 @@ import (
 	"harness_cli/internal/apperrors/designerrors"
 	"harness_cli/internal/apperrors/monitorerrors"
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/benchmodels"
+	"harness_cli/internal/models/deploymodels"
+	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/models/intakemodels"
+	"harness_cli/internal/models/monitormodels"
 	"harness_cli/internal/repositories/benchrepositories"
 	"harness_cli/internal/repositories/intakerepositories"
 	"harness_cli/internal/testutil"
@@ -95,23 +99,23 @@ func TestContributeWithoutConsentReadsAndWritesNothing(t *testing.T) {
 // T18 (R03, R07, E07–E11, finder E19, E20): the last index line of the run decides; a missing run is exit 3, a run
 // that is not failed is exit 2 naming its status, a corrupt index is S51's error unchanged; nothing is written.
 func TestContributeRejectsMissingOrUnfailedRuns(t *testing.T) {
-	otherRun := benchContributionTestRunEntry(models.RunStatusFailed)
+	otherRun := benchContributionTestRunEntry(deploymodels.RunStatusFailed)
 	otherRun.RunID = "run-20261128T130000-ffffff"
 	testCases := []struct {
 		name           string
-		entries        []models.RunIndexEntry
+		entries        []deploymodels.RunIndexEntry
 		rawIndex       string // used instead of entries when set
 		expectedExit   int
 		expectedStatus string // for ErrBenchContributionRunNotFailed
 	}{
 		{"no run index (no forge init)", nil, "", sharederrors.ExitCodeNotFound, ""},
-		{"only another run", []models.RunIndexEntry{otherRun}, "", sharederrors.ExitCodeNotFound, ""},
+		{"only another run", []deploymodels.RunIndexEntry{otherRun}, "", sharederrors.ExitCodeNotFound, ""},
 		{"corrupt line 3", nil, "", sharederrors.ExitCodeInternalError, ""},
-		{"failed then succeeded", []models.RunIndexEntry{benchContributionTestRunEntry("failed"), benchContributionTestRunEntry("succeeded")}, "", sharederrors.ExitCodeInvalidInput, "succeeded"},
-		{"waiting approval", []models.RunIndexEntry{benchContributionTestRunEntry("waiting_approval")}, "", sharederrors.ExitCodeInvalidInput, "waiting_approval"},
-		{"refused", []models.RunIndexEntry{benchContributionTestRunEntry("refused")}, "", sharederrors.ExitCodeInvalidInput, "refused"},
-		{"skipped", []models.RunIndexEntry{benchContributionTestRunEntry("skipped")}, "", sharederrors.ExitCodeInvalidInput, "skipped"},
-		{"unknown status", []models.RunIndexEntry{benchContributionTestRunEntry("exploded")}, "", sharederrors.ExitCodeInvalidInput, "exploded"},
+		{"failed then succeeded", []deploymodels.RunIndexEntry{benchContributionTestRunEntry("failed"), benchContributionTestRunEntry("succeeded")}, "", sharederrors.ExitCodeInvalidInput, "succeeded"},
+		{"waiting approval", []deploymodels.RunIndexEntry{benchContributionTestRunEntry("waiting_approval")}, "", sharederrors.ExitCodeInvalidInput, "waiting_approval"},
+		{"refused", []deploymodels.RunIndexEntry{benchContributionTestRunEntry("refused")}, "", sharederrors.ExitCodeInvalidInput, "refused"},
+		{"skipped", []deploymodels.RunIndexEntry{benchContributionTestRunEntry("skipped")}, "", sharederrors.ExitCodeInvalidInput, "skipped"},
+		{"unknown status", []deploymodels.RunIndexEntry{benchContributionTestRunEntry("exploded")}, "", sharederrors.ExitCodeInvalidInput, "exploded"},
 	}
 
 	for _, testCase := range testCases {
@@ -122,7 +126,7 @@ func TestContributeRejectsMissingOrUnfailedRuns(t *testing.T) {
 			harness.seedIntent(t, benchContributionTestIntent())
 			harness.seedRunEntries(t, testCase.entries...)
 			if testCase.name == "corrupt line 3" {
-				validLine, err := json.Marshal(benchContributionTestRunEntry(models.RunStatusFailed))
+				validLine, err := json.Marshal(benchContributionTestRunEntry(deploymodels.RunStatusFailed))
 				if err != nil {
 					t.Fatalf("could not encode a run line: %v", err)
 				}
@@ -152,7 +156,7 @@ func TestContributeRejectsMissingOrUnfailedRuns(t *testing.T) {
 func TestContributeUsesTheLastIndexLineOfTheRun(t *testing.T) {
 	harness := newBenchContributionHarness()
 	harness.seedFailedRun(t)
-	harness.seedRunEntries(t, benchContributionTestRunEntry(models.RunStatusRunning), benchContributionTestRunEntry(models.RunStatusFailed))
+	harness.seedRunEntries(t, benchContributionTestRunEntry(deploymodels.RunStatusRunning), benchContributionTestRunEntry(deploymodels.RunStatusFailed))
 
 	result, err := harness.contribute()
 
@@ -248,7 +252,7 @@ func TestContributeRejectsMissingOrBrokenInputs(t *testing.T) {
 		{"spec missing", func(t *testing.T, harness *benchContributionHarness) {
 			t.Helper()
 
-			harness.deleteRaw(t, models.DefaultSpecPath)
+			harness.deleteRaw(t, designmodels.DefaultSpecPath)
 		}, sharederrors.ExitCodeNotFound, func(t *testing.T, err error) {
 			t.Helper()
 
@@ -287,7 +291,7 @@ func TestContributeReportsUnreadableInputsByName(t *testing.T) {
 	}{
 		{"run index", "deploy/runs.jsonl", "deploy/runs.jsonl"},
 		{"fixture", benchContributionTestFixturePath, benchContributionTestFixturePath},
-		{"spec", models.DefaultSpecPath, ""},
+		{"spec", designmodels.DefaultSpecPath, ""},
 	}
 
 	for _, testCase := range testCases {
@@ -353,7 +357,7 @@ func TestContributeRefusesFixtureHashesThatAreBlankOrPrefixed(t *testing.T) {
 	for name, fixtureHash := range testCases {
 		t.Run(name, func(t *testing.T) {
 			harness := newBenchContributionHarness()
-			harness.seedRunEntries(t, benchContributionTestRunEntry(models.RunStatusFailed))
+			harness.seedRunEntries(t, benchContributionTestRunEntry(deploymodels.RunStatusFailed))
 			specHash := harness.seedSpec(t, benchContributionTestSpec(t))
 			harness.seedFixture(t, benchContributionTestFixture(fixtureHash(specHash)))
 			harness.seedIntent(t, benchContributionTestIntent())
@@ -431,7 +435,7 @@ func TestContributeWritesAnAnonymizedDraftThatPassesTheTaskChecks(t *testing.T) 
 		t.Fatalf("expected a draft, got %v", err)
 	}
 	record := result.Record
-	expectedConsent := models.BenchContributionConsent{Given: true, Method: "--consent flag", GivenAt: testutil.FixedTime}
+	expectedConsent := benchmodels.BenchContributionConsent{Given: true, Method: "--consent flag", GivenAt: testutil.FixedTime}
 	if record.SchemaVersion != 1 || record.TaskID != benchContributionTestTaskID || record.Status != "draft" || record.Source != "production_failure" {
 		t.Errorf("unexpected record header %#v", record)
 	}
@@ -441,7 +445,7 @@ func TestContributeWritesAnAnonymizedDraftThatPassesTheTaskChecks(t *testing.T) 
 	if !reflect.DeepEqual(record.Files, []string{"task.yaml", "persona.yaml", "reference_spec.yaml"}) || !record.ReviewRequired {
 		t.Errorf("unexpected files or review flag %v / %v", record.Files, record.ReviewRequired)
 	}
-	if !reflect.DeepEqual(record.ReviewNotes, benchContributionTestReviewNotes) || !reflect.DeepEqual(models.BenchContributionReviewNotes(), benchContributionTestReviewNotes) {
+	if !reflect.DeepEqual(record.ReviewNotes, benchContributionTestReviewNotes) || !reflect.DeepEqual(benchmodels.BenchContributionReviewNotes(), benchContributionTestReviewNotes) {
 		t.Errorf("unexpected review notes %q", record.ReviewNotes)
 	}
 	expectedRules := []string{"secret", "known_term", "url", "email", "phone"}
@@ -460,7 +464,7 @@ func TestContributeWritesAnAnonymizedDraftThatPassesTheTaskChecks(t *testing.T) 
 	if len(files) != 4 {
 		t.Fatalf("expected four files, got %v", files)
 	}
-	var savedRecord models.BenchContribution
+	var savedRecord benchmodels.BenchContribution
 	if err := json.Unmarshal([]byte(files["contribution.json"]), &savedRecord); err != nil || !reflect.DeepEqual(savedRecord, record) {
 		t.Errorf("contribution.json differs from the returned record (%v):\n%s", err, files["contribution.json"])
 	}
@@ -487,30 +491,30 @@ func TestContributeWritesAnAnonymizedDraftThatPassesTheTaskChecks(t *testing.T) 
 func TestContributeWithAnInvalidDraftWritesNothing(t *testing.T) {
 	testCases := []struct {
 		name          string
-		changeIntent  func(intent *models.IntentContract)
-		changeFixture func(fixture *models.RegressionFixture)
+		changeIntent  func(intent *intakemodels.IntentContract)
+		changeFixture func(fixture *monitormodels.RegressionFixture)
 		plainSpec     bool // true = the x-posting spec without the ledger assert
 		reason        string
 	}{
-		{"no constraint and no stated assumption", func(intent *models.IntentContract) {
+		{"no constraint and no stated assumption", func(intent *intakemodels.IntentContract) {
 			intent.Constraints, intent.Assumptions = nil, nil
-		}, func(fixture *models.RegressionFixture) {}, false,
+		}, func(fixture *monitormodels.RegressionFixture) {}, false,
 			`persona: persona "prod-157f0f67e47d-user" is not valid: a persona needs at least one hidden requirement`},
-		{"no failed node and no error code", func(intent *models.IntentContract) {}, func(fixture *models.RegressionFixture) {
+		{"no failed node and no error code", func(intent *intakemodels.IntentContract) {}, func(fixture *monitormodels.RegressionFixture) {
 			fixture.FailedNode, fixture.ErrorCode = "", ""
 		}, false, "must-catch gap MG1 has no keyword (the failed run names no failed node and no error code)"},
-		{"no ledger assert and no covering criterion", func(intent *models.IntentContract) {}, func(fixture *models.RegressionFixture) {}, true,
+		{"no ledger assert and no covering criterion", func(intent *intakemodels.IntentContract) {}, func(fixture *monitormodels.RegressionFixture) {}, true,
 			"the state oracle has no check: no write node has a ledger: assertion or a simulated-clock criterion"},
-		{"a constraint longer than 65536 bytes", func(intent *models.IntentContract) {
+		{"a constraint longer than 65536 bytes", func(intent *intakemodels.IntentContract) {
 			intent.Constraints = append([]string{strings.Repeat("a", 65537)}, intent.Constraints...)
-		}, func(fixture *models.RegressionFixture) {}, false,
+		}, func(fixture *monitormodels.RegressionFixture) {}, false,
 			`persona: persona "prod-157f0f67e47d-user" is not valid: H1.answer is longer than 65536 bytes`},
 	}
 
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
 			harness := newBenchContributionHarness()
-			harness.seedRunEntries(t, benchContributionTestRunEntry(models.RunStatusFailed))
+			harness.seedRunEntries(t, benchContributionTestRunEntry(deploymodels.RunStatusFailed))
 			spec := benchContributionTestSpec(t)
 			if testCase.plainSpec {
 				spec.Nodes[4].Verify.Assert = nil
@@ -533,11 +537,11 @@ func TestContributeWithAnInvalidDraftWritesNothing(t *testing.T) {
 // T24 (R17, R18, E29): when the written draft does not reload through S59, or the reloaded draft fails the checks,
 // the draft files are deleted and the call is exit 6.
 func TestContributeRemovesTheDraftWhenItDoesNotReload(t *testing.T) {
-	reloadedWithoutPersona := &models.BenchTask{
+	reloadedWithoutPersona := &benchmodels.BenchTask{
 		SchemaVersion: 1, ID: benchContributionTestTaskID, Request: "Post my content calendar",
-		Category: models.BenchCategorySocialPosting, Difficulty: models.BenchDifficultyMedium, Feasibility: models.BenchFeasibilityFeasible,
-		MustCatchGaps: []models.BenchGap{{ID: "MG1", Text: "failed", Keywords: []string{"publish"}}},
-		StateOracle:   models.BenchStateOracle{Window: "7d", Checks: []models.BenchOracleCheck{{ID: "O1", Connector: "x", Operation: "create_post", Rule: "at most 3 posts per day"}}},
+		Category: benchmodels.BenchCategorySocialPosting, Difficulty: benchmodels.BenchDifficultyMedium, Feasibility: benchmodels.BenchFeasibilityFeasible,
+		MustCatchGaps: []benchmodels.BenchGap{{ID: "MG1", Text: "failed", Keywords: []string{"publish"}}},
+		StateOracle:   benchmodels.BenchStateOracle{Window: "7d", Checks: []benchmodels.BenchOracleCheck{{ID: "O1", Connector: "x", Operation: "create_post", Rule: "at most 3 posts per day"}}},
 	}
 	testCases := []struct {
 		name       string
@@ -664,7 +668,7 @@ func TestContributeReportsAnAnonymizerThatCannotBeBuilt(t *testing.T) {
 	harness := newBenchContributionHarness()
 	harness.seedFailedRun(t)
 	hugeIntent := benchContributionTestIntent()
-	hugeIntent.Outputs = []models.NamedSource{{Name: "archive", Value: strings.Repeat("ab", 8<<20)}}
+	hugeIntent.Outputs = []intakemodels.NamedSource{{Name: "archive", Value: strings.Repeat("ab", 8<<20)}}
 	harness.dependencies.IntentRepository = &benchContributionFindIntentRepository{IntentRepository: harness.dependencies.IntentRepository, intent: hugeIntent}
 
 	_, err := harness.contribute()

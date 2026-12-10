@@ -12,7 +12,7 @@ import (
 	"testing"
 
 	"harness_cli/internal/adapters"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/deploymodels"
 )
 
 // deployerLaunchdUserID is the user id the launchd tests use in gui/<uid>.
@@ -51,7 +51,7 @@ func deployerLaunchdCalendarEntry() adapters.SchedulerEntry {
 func TestRenderLaunchdPlistMatchesTheContract(t *testing.T) {
 	minuteTickEntry := deployerExampleEntry()
 	minuteTickEntry.Schedule = "* * * * *"
-	minuteTickEntry.ScheduleMode = models.ScheduleModeMinuteTick
+	minuteTickEntry.ScheduleMode = deploymodels.ScheduleModeMinuteTick
 	testCases := []struct {
 		name          string
 		entry         adapters.SchedulerEntry

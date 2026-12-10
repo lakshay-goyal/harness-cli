@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/repositories/sharedrepositories"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
@@ -37,11 +37,11 @@ func readIntentFileForTest(t *testing.T, fileStore storage.FileStore) []byte {
 }
 
 // newSignedJobSearchIntentForTest is the fixture plus the optional blocks S25 and S29 add.
-func newSignedJobSearchIntentForTest() *models.IntentContract {
+func newSignedJobSearchIntentForTest() *intakemodels.IntentContract {
 	intent := testutil.NewJobSearchIntent()
-	intent.IrreversibleActions = []models.IrreversibleAction{{Action: "submit an application", Financial: false}}
-	intent.Assumptions = []models.Assumption{{Slot: models.IrreversibleActionsSlot, Value: "submitting an application", Assumed: false}}
-	intent.Signature = &models.IntentSignature{
+	intent.IrreversibleActions = []intakemodels.IrreversibleAction{{Action: "submit an application", Financial: false}}
+	intent.Assumptions = []intakemodels.Assumption{{Slot: intakemodels.IrreversibleActionsSlot, Value: "submitting an application", Assumed: false}}
+	intent.Signature = &intakemodels.IntentSignature{
 		SignedBy:    "user",
 		SignedAt:    testutil.FixedTime,
 		ContentHash: strings.Repeat("5d", 32),
@@ -68,7 +68,7 @@ func TestFindIntentReadsThePRDJobSearchExample(t *testing.T) {
 		t.Fatalf("expected 4 success criteria, got %d", len(intent.SuccessCriteria))
 	}
 	judgeCriterion := intent.SuccessCriteria[2]
-	if judgeCriterion.Check != models.CriterionCheckJudge || judgeCriterion.Rubric != "rubric/cover-letter.md" {
+	if judgeCriterion.Check != intakemodels.CriterionCheckJudge || judgeCriterion.Rubric != "rubric/cover-letter.md" {
 		t.Errorf("expected SC3 to be judge with rubric rubric/cover-letter.md, got %+v", judgeCriterion)
 	}
 	if len(intent.Inputs) != 2 {

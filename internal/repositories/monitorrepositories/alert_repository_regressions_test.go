@@ -11,7 +11,7 @@ import (
 
 	"harness_cli/internal/apperrors/monitorerrors"
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/monitormodels"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
 )
@@ -38,10 +38,10 @@ const monitorFixtureExampleFile = `{
 }`
 
 // monitorFixtureExample is the §4.1 example fixture as a model.
-func monitorFixtureExample() *models.RegressionFixture {
+func monitorFixtureExample() *monitormodels.RegressionFixture {
 	finishedAt := time.Date(2026, 11, 28, 13, 0, 4, 0, time.UTC)
-	return &models.RegressionFixture{
-		SchemaVersion: models.CurrentRegressionFixtureSchemaVersion,
+	return &monitormodels.RegressionFixture{
+		SchemaVersion: monitormodels.CurrentRegressionFixtureSchemaVersion,
 		RunID:         monitorFixtureExampleRunID,
 		SpecHash:      monitorAlertSpecHash,
 		Version:       "spec-9f2c41aa07be",
@@ -51,7 +51,7 @@ func monitorFixtureExample() *models.RegressionFixture {
 		StartedAt:     time.Date(2026, 11, 28, 13, 0, 0, 0, time.UTC),
 		FinishedAt:    &finishedAt,
 		CapturedAt:    time.Date(2026, 11, 28, 13, 5, 0, 0, time.UTC),
-		Spans: []models.RegressionSpan{
+		Spans: []monitormodels.RegressionSpan{
 			{NodeID: "draft", Status: "ok", LatencyMS: 2100, OutputText: `{"text":"New post","link":"https://example.com/a"}`},
 			{NodeID: "publish", Status: "error", ErrorCode: "unauthorized", LatencyMS: 310, OutputText: "null"},
 		},

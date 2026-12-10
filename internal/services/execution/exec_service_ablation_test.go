@@ -14,7 +14,9 @@ import (
 	"harness_cli/internal/apperrors/bencherrors"
 	"harness_cli/internal/apperrors/executionerrors"
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/benchmodels"
+	"harness_cli/internal/models/pipelinemodels"
+	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/requests"
 	"harness_cli/internal/services/pipeline"
 )
@@ -45,8 +47,8 @@ func newAblationExecWorld() *ablationExecWorld {
 	world := &ablationExecWorld{
 		defaultPipeline: execTestFinishedPipeline(),
 		ablatedPipeline: map[string]*execFakePipelineService{
-			models.AblationNoResearch: execTestFinishedPipeline(),
-			models.AblationL1Only:     execTestFinishedPipeline(),
+			benchmodels.AblationNoResearch: execTestFinishedPipeline(),
+			benchmodels.AblationL1Only:     execTestFinishedPipeline(),
 		},
 		opener:    &execFakeInputOpener{benchMarkerExists: true},
 		eventLog:  &execRecordingEventSink{},
@@ -58,8 +60,8 @@ func newAblationExecWorld() *ablationExecWorld {
 	world.dependencies.Logger = slog.New(slog.NewTextHandler(world.logOutput, nil))
 	world.dependencies.ProjectDirectory = ablationExecProjectDirectory
 	world.dependencies.AblatedPipelineServices = map[string]pipeline.PipelineService{
-		models.AblationNoResearch: world.ablatedPipeline[models.AblationNoResearch],
-		models.AblationL1Only:     world.ablatedPipeline[models.AblationL1Only],
+		benchmodels.AblationNoResearch: world.ablatedPipeline[benchmodels.AblationNoResearch],
+		benchmodels.AblationL1Only:     world.ablatedPipeline[benchmodels.AblationL1Only],
 	}
 	return world
 }
@@ -119,14 +121,14 @@ func TestExecPicksTheAblatedPipeline(t *testing.T) {
 		if err != nil || plainError != nil {
 			t.Fatalf("expected no error, got %v and %v", err, plainError)
 		}
-		if world.ablatedPipeline[models.AblationL1Only].calls != 1 || world.defaultPipeline.calls != 0 || world.ablatedPipeline[models.AblationNoResearch].calls != 0 {
+		if world.ablatedPipeline[benchmodels.AblationL1Only].calls != 1 || world.defaultPipeline.calls != 0 || world.ablatedPipeline[benchmodels.AblationNoResearch].calls != 0 {
 			t.Errorf("expected only the l1-only pipeline called, got default %d, l1-only %d, no-research %d",
-				world.defaultPipeline.calls, world.ablatedPipeline[models.AblationL1Only].calls, world.ablatedPipeline[models.AblationNoResearch].calls)
+				world.defaultPipeline.calls, world.ablatedPipeline[benchmodels.AblationL1Only].calls, world.ablatedPipeline[benchmodels.AblationNoResearch].calls)
 		}
-		if !reflect.DeepEqual(world.ablatedPipeline[models.AblationL1Only].requests, plainWorld.defaultPipeline.requests) {
-			t.Errorf("expected the same pipeline request as without an ablation, got %+v want %+v", world.ablatedPipeline[models.AblationL1Only].requests, plainWorld.defaultPipeline.requests)
+		if !reflect.DeepEqual(world.ablatedPipeline[benchmodels.AblationL1Only].requests, plainWorld.defaultPipeline.requests) {
+			t.Errorf("expected the same pipeline request as without an ablation, got %+v want %+v", world.ablatedPipeline[benchmodels.AblationL1Only].requests, plainWorld.defaultPipeline.requests)
 		}
-		if result.Status != string(models.PipelineStatusFinished) {
+		if result.Status != string(pipelinemodels.PipelineStatusFinished) {
 			t.Errorf("expected a finished result, got %q", result.Status)
 		}
 	})
@@ -150,10 +152,10 @@ func TestExecPicksTheAblatedPipeline(t *testing.T) {
 	}{
 		{name: "nil map (E22)", change: func(world *ablationExecWorld) { world.dependencies.AblatedPipelineServices = nil }},
 		{name: "map without the key (E22)", change: func(world *ablationExecWorld) {
-			world.dependencies.AblatedPipelineServices = map[string]pipeline.PipelineService{models.AblationNoResearch: world.ablatedPipeline[models.AblationNoResearch]}
+			world.dependencies.AblatedPipelineServices = map[string]pipeline.PipelineService{benchmodels.AblationNoResearch: world.ablatedPipeline[benchmodels.AblationNoResearch]}
 		}},
 		{name: "nil pipeline under the key (finder E25)", change: func(world *ablationExecWorld) {
-			world.dependencies.AblatedPipelineServices = map[string]pipeline.PipelineService{models.AblationL1Only: nil}
+			world.dependencies.AblatedPipelineServices = map[string]pipeline.PipelineService{benchmodels.AblationL1Only: nil}
 		}},
 	}
 	for _, testCase := range missingCases {
@@ -222,8 +224,8 @@ func TestExecWithAblationOutsideABenchWorkspaceIsRefused(t *testing.T) {
 		if err != nil {
 			t.Fatalf("expected no error, got %v", err)
 		}
-		if world.ablatedPipeline[models.AblationNoResearch].calls != 1 {
-			t.Errorf("expected the no-research pipeline called once, got %d", world.ablatedPipeline[models.AblationNoResearch].calls)
+		if world.ablatedPipeline[benchmodels.AblationNoResearch].calls != 1 {
+			t.Errorf("expected the no-research pipeline called once, got %d", world.ablatedPipeline[benchmodels.AblationNoResearch].calls)
 		}
 		if !reflect.DeepEqual(world.markerChecks(), []string{ablationExecProjectDirectory}) {
 			t.Errorf("expected one check of %q, got %v", ablationExecProjectDirectory, world.markerChecks())
@@ -279,7 +281,7 @@ func ablationDecodeAppliedData(t *testing.T, event adapters.Event) adapters.Abla
 func TestExecWithAblationEmitsAblationAppliedFirst(t *testing.T) {
 	t.Run("first on stdout and in the event log", func(t *testing.T) {
 		world := newAblationExecWorld()
-		world.ablatedPipeline[models.AblationL1Only].events = []adapters.Event{execTestStepEvent(t, 1, models.PhaseIntake, models.PipelineStepStatusStarted)}
+		world.ablatedPipeline[benchmodels.AblationL1Only].events = []adapters.Event{execTestStepEvent(t, 1, sharedmodels.PhaseIntake, pipelinemodels.PipelineStepStatusStarted)}
 
 		standardOutput, _, err := execTestRun(t, world.dependencies, ablationExecRequest("l1-only"))
 
@@ -321,8 +323,8 @@ func TestExecWithAblationEmitsAblationAppliedFirst(t *testing.T) {
 		if err != nil {
 			t.Fatalf("expected the run to go on, got %v", err)
 		}
-		if world.ablatedPipeline[models.AblationNoResearch].calls != 1 {
-			t.Errorf("expected the pipeline still called, got %d", world.ablatedPipeline[models.AblationNoResearch].calls)
+		if world.ablatedPipeline[benchmodels.AblationNoResearch].calls != 1 {
+			t.Errorf("expected the pipeline still called, got %d", world.ablatedPipeline[benchmodels.AblationNoResearch].calls)
 		}
 		_, execLines := execTestLines(t, standardOutput)
 		if execLines[0].Event == nil || execLines[0].Event.Type != "ablation_applied" {
@@ -369,8 +371,8 @@ func TestExecWithAblationEmitsAblationAppliedFirst(t *testing.T) {
 		if !errors.As(err, &outputError) {
 			t.Fatalf("expected ErrExecOutputFailed, got %v", err)
 		}
-		if world.ablatedPipeline[models.AblationL1Only].calls != 1 {
-			t.Errorf("expected the pipeline still called, got %d", world.ablatedPipeline[models.AblationL1Only].calls)
+		if world.ablatedPipeline[benchmodels.AblationL1Only].calls != 1 {
+			t.Errorf("expected the pipeline still called, got %d", world.ablatedPipeline[benchmodels.AblationL1Only].calls)
 		}
 	})
 }

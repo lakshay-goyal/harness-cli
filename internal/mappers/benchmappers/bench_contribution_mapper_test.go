@@ -6,7 +6,7 @@ import (
 	"time"
 
 	"harness_cli/internal/dtos/benchdtos"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/benchmodels"
 )
 
 // benchContributionMapperNotes are the four fixed review notes of S76 §4.2, in order.
@@ -18,16 +18,16 @@ var benchContributionMapperNotes = []string{
 }
 
 // benchContributionMapperResult is the S76 §4.2 example result.
-func benchContributionMapperResult() *models.BenchContributionResult {
+func benchContributionMapperResult() *benchmodels.BenchContributionResult {
 	givenAt := time.Date(2026, 11, 28, 9, 0, 0, 0, time.UTC)
-	return &models.BenchContributionResult{
+	return &benchmodels.BenchContributionResult{
 		Folder: "/home/user/project/.forge/contributions/bench/prod-157f0f67e47d",
-		Record: models.BenchContribution{
+		Record: benchmodels.BenchContribution{
 			SchemaVersion: 1, TaskID: "prod-157f0f67e47d", Status: "draft", Source: "production_failure",
-			Consent:   models.BenchContributionConsent{Given: true, Method: "--consent flag", GivenAt: givenAt},
+			Consent:   benchmodels.BenchContributionConsent{Given: true, Method: "--consent flag", GivenAt: givenAt},
 			CreatedAt: givenAt,
 			Files:     []string{"task.yaml", "persona.yaml", "reference_spec.yaml"},
-			Anonymization: []models.AnonymizationCount{
+			Anonymization: []benchmodels.AnonymizationCount{
 				{Rule: "secret", Count: 2}, {Rule: "known_term", Count: 2}, {Rule: "url", Count: 1}, {Rule: "email", Count: 1}, {Rule: "phone", Count: 1},
 			},
 			ReviewRequired: true,
@@ -63,13 +63,13 @@ func TestToBenchContributionDTOListsFilesCountsAndNotes(t *testing.T) {
 // T44 (§4.2, finder E38): BenchContributionReviewNotes returns the four notes in order as a new slice on every call,
 // so a caller that changes one slice never changes the next.
 func TestBenchContributionReviewNotesAreANewSliceOnEveryCall(t *testing.T) {
-	firstNotes := models.BenchContributionReviewNotes()
+	firstNotes := benchmodels.BenchContributionReviewNotes()
 	if len(firstNotes) != 4 {
 		t.Fatalf("expected four review notes, got %q", firstNotes)
 	}
 	firstNotes[0] = "changed"
 
-	secondNotes := models.BenchContributionReviewNotes()
+	secondNotes := benchmodels.BenchContributionReviewNotes()
 
 	if !reflect.DeepEqual(secondNotes, benchContributionMapperNotes) {
 		t.Errorf("expected the four notes unchanged, got %q", secondNotes)

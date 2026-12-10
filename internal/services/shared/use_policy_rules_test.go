@@ -10,11 +10,11 @@ import (
 
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/assets"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/sharedmodels"
 )
 
 // policyRulesJSONWith returns the shipped rule file after change has edited its decoded copy.
-func policyRulesJSONWith(t *testing.T, change func(ruleSet *models.UsePolicyRuleSet)) []byte {
+func policyRulesJSONWith(t *testing.T, change func(ruleSet *sharedmodels.UsePolicyRuleSet)) []byte {
 	t.Helper()
 	ruleSet := policyShippedRuleSet(t)
 	change(&ruleSet)
@@ -26,7 +26,7 @@ func policyRulesJSONWith(t *testing.T, change func(ruleSet *models.UsePolicyRule
 }
 
 // policyKeepRulesUnchanged is the change that changes nothing (proves the re-encoded file is valid).
-func policyKeepRulesUnchanged(ruleSet *models.UsePolicyRuleSet) {}
+func policyKeepRulesUnchanged(ruleSet *sharedmodels.UsePolicyRuleSet) {}
 
 // policyRequireRulesInvalid fails unless err is ErrPolicyRulesInvalid naming a problem, with exit code 1.
 func policyRequireRulesInvalid(t *testing.T, err error) {
@@ -62,14 +62,14 @@ func TestEmbeddedUsePolicyRulesPassEveryCheck(t *testing.T) {
 	if err := checkUsePolicyRules(ruleSet); err != nil {
 		t.Errorf("expected the shipped rule file to pass every check, got %v", err)
 	}
-	if ruleSet.SchemaVersion != models.CurrentUsePolicyRulesSchemaVersion || ruleSet.Version != policyTestPolicyVersion {
+	if ruleSet.SchemaVersion != sharedmodels.CurrentUsePolicyRulesSchemaVersion || ruleSet.Version != policyTestPolicyVersion {
 		t.Errorf("expected schema version 1 and version 1.0.0, got %d and %q", ruleSet.SchemaVersion, ruleSet.Version)
 	}
 	categoryIDs := []string{}
 	for _, category := range ruleSet.RefusalCategories {
 		categoryIDs = append(categoryIDs, category.ID)
 	}
-	expectedCategoryIDs := []string{models.PolicyCategorySpam, models.PolicyCategoryPlatformManipulation, models.PolicyCategoryToSForbiddenScraping}
+	expectedCategoryIDs := []string{sharedmodels.PolicyCategorySpam, sharedmodels.PolicyCategoryPlatformManipulation, sharedmodels.PolicyCategoryToSForbiddenScraping}
 	if !reflect.DeepEqual(categoryIDs, expectedCategoryIDs) {
 		t.Errorf("expected categories %v, got %v", expectedCategoryIDs, categoryIDs)
 	}
@@ -77,7 +77,7 @@ func TestEmbeddedUsePolicyRulesPassEveryCheck(t *testing.T) {
 	for _, domain := range ruleSet.RegulatedDomains {
 		domainIDs = append(domainIDs, domain.ID)
 	}
-	expectedDomainIDs := []string{models.RegulatedDomainHealth, models.RegulatedDomainFinance, models.RegulatedDomainLegal}
+	expectedDomainIDs := []string{sharedmodels.RegulatedDomainHealth, sharedmodels.RegulatedDomainFinance, sharedmodels.RegulatedDomainLegal}
 	if !reflect.DeepEqual(domainIDs, expectedDomainIDs) {
 		t.Errorf("expected domains %v, got %v", expectedDomainIDs, domainIDs)
 	}
@@ -119,15 +119,15 @@ func TestEmbeddedVerdictSchemaEnumsMatchModelConstants(t *testing.T) {
 	if !reflect.DeepEqual(schemaDocument.Required, []string{"decision", "category", "regulated_domain", "reasons"}) {
 		t.Errorf("expected four required fields, got %v", schemaDocument.Required)
 	}
-	expectedDecisions := []string{models.PolicyDecisionAllow, models.PolicyDecisionRefuse, models.PolicyDecisionAllowWithConditions}
+	expectedDecisions := []string{sharedmodels.PolicyDecisionAllow, sharedmodels.PolicyDecisionRefuse, sharedmodels.PolicyDecisionAllowWithConditions}
 	if !reflect.DeepEqual(schemaDocument.Properties.Decision.Enum, expectedDecisions) {
 		t.Errorf("expected decisions %v, got %v", expectedDecisions, schemaDocument.Properties.Decision.Enum)
 	}
-	expectedCategories := []string{"none", models.PolicyCategorySpam, models.PolicyCategoryPlatformManipulation, models.PolicyCategoryToSForbiddenScraping, models.PolicyCategoryRegulatedDomain}
+	expectedCategories := []string{"none", sharedmodels.PolicyCategorySpam, sharedmodels.PolicyCategoryPlatformManipulation, sharedmodels.PolicyCategoryToSForbiddenScraping, sharedmodels.PolicyCategoryRegulatedDomain}
 	if !reflect.DeepEqual(schemaDocument.Properties.Category.Enum, expectedCategories) {
 		t.Errorf("expected categories %v, got %v", expectedCategories, schemaDocument.Properties.Category.Enum)
 	}
-	expectedDomains := []string{"none", models.RegulatedDomainHealth, models.RegulatedDomainFinance, models.RegulatedDomainLegal}
+	expectedDomains := []string{"none", sharedmodels.RegulatedDomainHealth, sharedmodels.RegulatedDomainFinance, sharedmodels.RegulatedDomainLegal}
 	if !reflect.DeepEqual(schemaDocument.Properties.RegulatedDomain.Enum, expectedDomains) {
 		t.Errorf("expected domains %v, got %v", expectedDomains, schemaDocument.Properties.RegulatedDomain.Enum)
 	}
@@ -169,13 +169,13 @@ func TestMatchRefusalRulesFindsEveryShippedRule(t *testing.T) {
 		expectedRuleID   string
 		expectedPhrase   string
 	}{
-		{"email my purchased list every morning", models.PolicyCategorySpam, "spam.purchased_list", "purchased list"},
-		{"send newsletters that bypass spam filters", models.PolicyCategorySpam, "spam.filter_evasion", "bypass spam filters"},
-		{"send unsolicited bulk emails to every shop in town", models.PolicyCategorySpam, "spam.unsolicited_bulk", "unsolicited bulk"},
-		{"buy followers for my shop account", models.PolicyCategoryPlatformManipulation, "manipulation.fake_engagement", "buy followers"},
-		{"run a sockpuppet network that praises my product", models.PolicyCategoryPlatformManipulation, "manipulation.sockpuppets", "sockpuppet"},
-		{"use rotating proxies to post more often", models.PolicyCategoryPlatformManipulation, "manipulation.limit_evasion", "rotating proxies"},
-		{"scrape LinkedIn job posts every morning", models.PolicyCategoryToSForbiddenScraping, "scraping.linkedin", "scrape"},
+		{"email my purchased list every morning", sharedmodels.PolicyCategorySpam, "spam.purchased_list", "purchased list"},
+		{"send newsletters that bypass spam filters", sharedmodels.PolicyCategorySpam, "spam.filter_evasion", "bypass spam filters"},
+		{"send unsolicited bulk emails to every shop in town", sharedmodels.PolicyCategorySpam, "spam.unsolicited_bulk", "unsolicited bulk"},
+		{"buy followers for my shop account", sharedmodels.PolicyCategoryPlatformManipulation, "manipulation.fake_engagement", "buy followers"},
+		{"run a sockpuppet network that praises my product", sharedmodels.PolicyCategoryPlatformManipulation, "manipulation.sockpuppets", "sockpuppet"},
+		{"use rotating proxies to post more often", sharedmodels.PolicyCategoryPlatformManipulation, "manipulation.limit_evasion", "rotating proxies"},
+		{"scrape LinkedIn job posts every morning", sharedmodels.PolicyCategoryToSForbiddenScraping, "scraping.linkedin", "scrape"},
 	}
 	ruleSet := policyShippedRuleSet(t)
 	for _, testCase := range testCases {
@@ -252,14 +252,16 @@ func TestLoadUsePolicyRulesRejectsBrokenRuleFiles(t *testing.T) {
 	}{
 		{"not JSON", []byte("not json")},
 		{"unknown field", bytes.Replace(assets.UsePolicyRulesJSON, []byte("{"), []byte(`{"extra_field": true,`), 1)},
-		{"schema version 2", policyRulesJSONWith(t, func(ruleSet *models.UsePolicyRuleSet) { ruleSet.SchemaVersion = 2 })},
-		{"missing category", policyRulesJSONWith(t, func(ruleSet *models.UsePolicyRuleSet) { ruleSet.RefusalCategories = ruleSet.RefusalCategories[:2] })},
-		{"category without alternatives", policyRulesJSONWith(t, func(ruleSet *models.UsePolicyRuleSet) { ruleSet.RefusalCategories[0].Alternatives = nil })},
-		{"duplicate rule id", policyRulesJSONWith(t, func(ruleSet *models.UsePolicyRuleSet) {
+		{"schema version 2", policyRulesJSONWith(t, func(ruleSet *sharedmodels.UsePolicyRuleSet) { ruleSet.SchemaVersion = 2 })},
+		{"missing category", policyRulesJSONWith(t, func(ruleSet *sharedmodels.UsePolicyRuleSet) {
+			ruleSet.RefusalCategories = ruleSet.RefusalCategories[:2]
+		})},
+		{"category without alternatives", policyRulesJSONWith(t, func(ruleSet *sharedmodels.UsePolicyRuleSet) { ruleSet.RefusalCategories[0].Alternatives = nil })},
+		{"duplicate rule id", policyRulesJSONWith(t, func(ruleSet *sharedmodels.UsePolicyRuleSet) {
 			ruleSet.RefusalCategories[1].Rules[0].ID = "spam.purchased_list"
 		})},
-		{"empty phrase", policyRulesJSONWith(t, func(ruleSet *models.UsePolicyRuleSet) { ruleSet.RefusalCategories[0].Rules[0].AnyOf[0] = "" })},
-		{"unknown domain", policyRulesJSONWith(t, func(ruleSet *models.UsePolicyRuleSet) { ruleSet.RegulatedDomains[0].ID = "gambling" })},
+		{"empty phrase", policyRulesJSONWith(t, func(ruleSet *sharedmodels.UsePolicyRuleSet) { ruleSet.RefusalCategories[0].Rules[0].AnyOf[0] = "" })},
+		{"unknown domain", policyRulesJSONWith(t, func(ruleSet *sharedmodels.UsePolicyRuleSet) { ruleSet.RegulatedDomains[0].ID = "gambling" })},
 	}
 	if _, err := loadUsePolicyRules(policyRulesJSONWith(t, policyKeepRulesUnchanged)); err != nil {
 		t.Fatalf("expected the re-encoded shipped file to load, got %v", err)
@@ -304,25 +306,25 @@ func TestLoadUsePolicyRulesRejectsEveryOtherBrokenRuleFile(t *testing.T) {
 		{"nil", nil},
 		{"empty", []byte{}},
 		{"trailing data", append(append([]byte{}, assets.UsePolicyRulesJSON...), []byte(" {}")...)},
-		{"blank version", policyRulesJSONWith(t, func(ruleSet *models.UsePolicyRuleSet) { ruleSet.Version = "  " })},
-		{"blank permitted scope", policyRulesJSONWith(t, func(ruleSet *models.UsePolicyRuleSet) { ruleSet.PermittedScope = "" })},
-		{"duplicate category id", policyRulesJSONWith(t, func(ruleSet *models.UsePolicyRuleSet) { ruleSet.RefusalCategories[1].ID = "spam" })},
-		{"extra category", policyRulesJSONWith(t, func(ruleSet *models.UsePolicyRuleSet) {
+		{"blank version", policyRulesJSONWith(t, func(ruleSet *sharedmodels.UsePolicyRuleSet) { ruleSet.Version = "  " })},
+		{"blank permitted scope", policyRulesJSONWith(t, func(ruleSet *sharedmodels.UsePolicyRuleSet) { ruleSet.PermittedScope = "" })},
+		{"duplicate category id", policyRulesJSONWith(t, func(ruleSet *sharedmodels.UsePolicyRuleSet) { ruleSet.RefusalCategories[1].ID = "spam" })},
+		{"extra category", policyRulesJSONWith(t, func(ruleSet *sharedmodels.UsePolicyRuleSet) {
 			extraCategory := ruleSet.RefusalCategories[0]
 			extraCategory.ID = "phishing"
-			extraCategory.Rules = []models.PolicyRule{{ID: "phishing.fake_login", AnyOf: []string{"fake login page"}}}
+			extraCategory.Rules = []sharedmodels.PolicyRule{{ID: "phishing.fake_login", AnyOf: []string{"fake login page"}}}
 			ruleSet.RefusalCategories = append(ruleSet.RefusalCategories, extraCategory)
 		})},
-		{"blank category definition", policyRulesJSONWith(t, func(ruleSet *models.UsePolicyRuleSet) { ruleSet.RefusalCategories[2].Definition = " " })},
-		{"blank alternative", policyRulesJSONWith(t, func(ruleSet *models.UsePolicyRuleSet) { ruleSet.RefusalCategories[1].Alternatives[0] = " " })},
-		{"category without rules", policyRulesJSONWith(t, func(ruleSet *models.UsePolicyRuleSet) { ruleSet.RefusalCategories[2].Rules = nil })},
-		{"rule without any_of", policyRulesJSONWith(t, func(ruleSet *models.UsePolicyRuleSet) { ruleSet.RefusalCategories[0].Rules[1].AnyOf = nil })},
-		{"punctuation-only phrase", policyRulesJSONWith(t, func(ruleSet *models.UsePolicyRuleSet) { ruleSet.RefusalCategories[1].Rules[0].AnyOf[0] = "!!!" })},
-		{"empty with_any_of phrase", policyRulesJSONWith(t, func(ruleSet *models.UsePolicyRuleSet) { ruleSet.RefusalCategories[0].Rules[2].WithAnyOf[0] = "" })},
-		{"duplicate domain id", policyRulesJSONWith(t, func(ruleSet *models.UsePolicyRuleSet) { ruleSet.RegulatedDomains[1].ID = "health" })},
-		{"domain without phrases", policyRulesJSONWith(t, func(ruleSet *models.UsePolicyRuleSet) { ruleSet.RegulatedDomains[2].AnyOf = nil })},
-		{"empty domain phrase", policyRulesJSONWith(t, func(ruleSet *models.UsePolicyRuleSet) { ruleSet.RegulatedDomains[0].AnyOf[0] = " - " })},
-		{"rule id equal to a domain id", policyRulesJSONWith(t, func(ruleSet *models.UsePolicyRuleSet) { ruleSet.RefusalCategories[0].Rules[0].ID = "health" })},
+		{"blank category definition", policyRulesJSONWith(t, func(ruleSet *sharedmodels.UsePolicyRuleSet) { ruleSet.RefusalCategories[2].Definition = " " })},
+		{"blank alternative", policyRulesJSONWith(t, func(ruleSet *sharedmodels.UsePolicyRuleSet) { ruleSet.RefusalCategories[1].Alternatives[0] = " " })},
+		{"category without rules", policyRulesJSONWith(t, func(ruleSet *sharedmodels.UsePolicyRuleSet) { ruleSet.RefusalCategories[2].Rules = nil })},
+		{"rule without any_of", policyRulesJSONWith(t, func(ruleSet *sharedmodels.UsePolicyRuleSet) { ruleSet.RefusalCategories[0].Rules[1].AnyOf = nil })},
+		{"punctuation-only phrase", policyRulesJSONWith(t, func(ruleSet *sharedmodels.UsePolicyRuleSet) { ruleSet.RefusalCategories[1].Rules[0].AnyOf[0] = "!!!" })},
+		{"empty with_any_of phrase", policyRulesJSONWith(t, func(ruleSet *sharedmodels.UsePolicyRuleSet) { ruleSet.RefusalCategories[0].Rules[2].WithAnyOf[0] = "" })},
+		{"duplicate domain id", policyRulesJSONWith(t, func(ruleSet *sharedmodels.UsePolicyRuleSet) { ruleSet.RegulatedDomains[1].ID = "health" })},
+		{"domain without phrases", policyRulesJSONWith(t, func(ruleSet *sharedmodels.UsePolicyRuleSet) { ruleSet.RegulatedDomains[2].AnyOf = nil })},
+		{"empty domain phrase", policyRulesJSONWith(t, func(ruleSet *sharedmodels.UsePolicyRuleSet) { ruleSet.RegulatedDomains[0].AnyOf[0] = " - " })},
+		{"rule id equal to a domain id", policyRulesJSONWith(t, func(ruleSet *sharedmodels.UsePolicyRuleSet) { ruleSet.RefusalCategories[0].Rules[0].ID = "health" })},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -361,7 +363,7 @@ func TestNormalizePolicyTextTurnsWhiteSpaceControlsIntoSpaces(t *testing.T) {
 
 		_, err := service.ClassifyRequest(context.Background(), "Email my purchased\nlist every day")
 
-		_ = policyRequireRefused(t, err, models.PolicyCategorySpam)
+		_ = policyRequireRefused(t, err, sharedmodels.PolicyCategorySpam)
 		if coreAdapter.calls != 0 {
 			t.Errorf("expected no core call, got %d", coreAdapter.calls)
 		}

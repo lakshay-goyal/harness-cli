@@ -5,7 +5,8 @@ import (
 	"time"
 
 	"harness_cli/internal/apperrors/designerrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/repositories/designrepositories"
 	"harness_cli/internal/repositories/intakerepositories"
 	"harness_cli/internal/repositories/researchrepositories"
@@ -61,10 +62,10 @@ func NewTestIndexedSpecLintService(
 }
 
 // LintSpec lints the spec. After a passed build it first builds the test index from the real test artifacts.
-func (service *testIndexedSpecLintService) LintSpec(specPath string) (models.LintReport, error) {
+func (service *testIndexedSpecLintService) LintSpec(specPath string) (designmodels.LintReport, error) {
 	// 1. Check that every dependency was given.
 	if err := service.guardTestIndexDependencies(); err != nil {
-		return models.LintReport{}, err
+		return designmodels.LintReport{}, err
 	}
 
 	// 2. Anything S12's checks refuse (rules, path, missing spec) gets S12's own answer.
@@ -107,7 +108,7 @@ func (service *testIndexedSpecLintService) LintSpec(specPath string) (models.Lin
 
 // reportPlainFailure gives S12's own answer for input its checks refused. If S12 does not fail the same way
 // (a check failed only for a moment), lint fails closed instead of passing without a test index.
-func (service *testIndexedSpecLintService) reportPlainFailure(specPath string) (models.LintReport, error) {
+func (service *testIndexedSpecLintService) reportPlainFailure(specPath string) (designmodels.LintReport, error) {
 	report, err := service.plainService.LintSpec(specPath)
 	if err == nil {
 		service.logger.Error("the plain lint checks gave a different answer the second time", "spec", specPath)
@@ -117,7 +118,7 @@ func (service *testIndexedSpecLintService) reportPlainFailure(specPath string) (
 }
 
 // loadBuildState reads the project state once. A failure or an empty answer is a typed error.
-func (service *testIndexedSpecLintService) loadBuildState() (*models.ProjectState, error) {
+func (service *testIndexedSpecLintService) loadBuildState() (*sharedmodels.ProjectState, error) {
 	state, err := service.buildStateReader.CurrentState()
 	if err != nil {
 		service.logger.Error("reading the project state for lint failed", "error", err)
@@ -131,7 +132,7 @@ func (service *testIndexedSpecLintService) loadBuildState() (*models.ProjectStat
 }
 
 // loadIndexInputs loads the spec a second time, for the index. A nil spec is a load failure too.
-func (service *testIndexedSpecLintService) loadIndexInputs(specPath string) (*models.WorkflowSpec, error) {
+func (service *testIndexedSpecLintService) loadIndexInputs(specPath string) (*designmodels.WorkflowSpec, error) {
 	spec, err := service.specRepository.FindSpec(specPath)
 	if err != nil {
 		service.logger.Error("loading the spec for the lint test index failed", "spec", specPath, "error", err)
@@ -154,8 +155,8 @@ func (service *testIndexedSpecLintService) logIndexCounts(index map[string][]str
 }
 
 // emptyLintReport is the report returned with an error: the spec path, no findings (never nil), not passed.
-func emptyLintReport(specPath string) models.LintReport {
-	return models.LintReport{SpecPath: specPath, Findings: []models.LintFinding{}, Passed: false}
+func emptyLintReport(specPath string) designmodels.LintReport {
+	return designmodels.LintReport{SpecPath: specPath, Findings: []designmodels.LintFinding{}, Passed: false}
 }
 
 // withTestIndex returns each rule wrapped so it sees the index. It returns the rules unchanged when index is empty.
@@ -187,7 +188,7 @@ func (rule testIndexRule) Title() string {
 }
 
 // Check runs the inner rule. An input without an index gets a copy of the stored one, so no rule can edit it.
-func (rule testIndexRule) Check(input lintrules.LintInput) []models.LintFinding {
+func (rule testIndexRule) Check(input lintrules.LintInput) []designmodels.LintFinding {
 	if len(input.TestIndex) == 0 {
 		input.TestIndex = copyLintTestIndex(rule.index)
 	}

@@ -5,7 +5,7 @@ import (
 
 	"harness_cli/internal/dtos/builddtos"
 	"harness_cli/internal/mappers/intakemappers"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/buildmodels"
 )
 
 // buildCostFormat prints dollars with two decimals: 0.4213 → "0.42".
@@ -14,7 +14,7 @@ const buildCostFormat = "%.2f"
 // ToBuildDTO maps a build result to what `forge build` prints. Costs get two decimals, failures become
 // "<assertion>: <message>", and every text has its control characters replaced by '?'. The spec hash stays whole;
 // the text output shortens it.
-func ToBuildDTO(result models.BuildResult) builddtos.BuildDTO {
+func ToBuildDTO(result buildmodels.BuildResult) builddtos.BuildDTO {
 	nodeDTOs := []builddtos.BuildNodeDTO{}
 	for _, record := range result.Nodes {
 		nodeDTOs = append(nodeDTOs, toBuildNodeDTO(record))
@@ -35,7 +35,7 @@ func ToBuildDTO(result models.BuildResult) builddtos.BuildDTO {
 }
 
 // toBuildNodeDTO maps one node's record, with a failures list that is never nil.
-func toBuildNodeDTO(record models.NodeBuildRecord) builddtos.BuildNodeDTO {
+func toBuildNodeDTO(record buildmodels.NodeBuildRecord) builddtos.BuildNodeDTO {
 	failureLines := []string{}
 	for _, failure := range record.Failures {
 		failureLines = append(failureLines, buildPrintableText(failure.Assertion+": "+failure.Message))

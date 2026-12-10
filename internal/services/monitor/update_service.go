@@ -17,7 +17,11 @@ import (
 	"harness_cli/internal/apperrors/deployerrors"
 	"harness_cli/internal/apperrors/monitorerrors"
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/deploymodels"
+	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/models/monitormodels"
+	"harness_cli/internal/models/sharedmodels"
+	"harness_cli/internal/models/verifymodels"
 	"harness_cli/internal/repositories/deployrepositories"
 	"harness_cli/internal/repositories/designrepositories"
 	"harness_cli/internal/repositories/monitorrepositories"
@@ -129,7 +133,7 @@ type CandidateServices struct {
 // <absolute FORGE_DIR>/<workspace.ForgeDirectory> and <absolute FORGE_DIR>/<workspace.ProjectDirectory>, built with the
 // same constructors as the live App, sharing only the agent adapters, with currentTime as the clock of every service.
 type CandidateServicesFactory interface {
-	OpenWorkspace(workspace models.UpdateWorkspace, currentTime func() time.Time) (CandidateServices, error)
+	OpenWorkspace(workspace monitormodels.UpdateWorkspace, currentTime func() time.Time) (CandidateServices, error)
 }
 
 // UpdateRequest is the input of an update.
@@ -143,15 +147,15 @@ type UpdateRequest struct {
 // UpdateService ships a change to a deployed workflow through the PRD §8.2 path.
 type UpdateService interface {
 	// Update is the contract method: UpdateWithRequest with trigger user_request.
-	Update(ctx context.Context, change string, prompter shared.Prompter) (models.UpdateResult, error)
+	Update(ctx context.Context, change string, prompter shared.Prompter) (monitormodels.UpdateResult, error)
 	// UpdateWithRequest is `forge update "<change>"`: build, verify and shadow a candidate, then start its canary.
-	UpdateWithRequest(ctx context.Context, request UpdateRequest, prompter shared.Prompter) (models.UpdateResult, error)
+	UpdateWithRequest(ctx context.Context, request UpdateRequest, prompter shared.Prompter) (monitormodels.UpdateResult, error)
 	// CheckUpdate is `forge update --check`: wait, promote or roll the canary back.
-	CheckUpdate(ctx context.Context) (models.UpdateResult, error)
+	CheckUpdate(ctx context.Context) (monitormodels.UpdateResult, error)
 	// AbortUpdate is `forge update --abort`: stop the update and put the previous version back when needed.
-	AbortUpdate(ctx context.Context) (models.UpdateResult, error)
+	AbortUpdate(ctx context.Context) (monitormodels.UpdateResult, error)
 	// ReinstallLiveVersion is `forge update --reinstall`: deploy the version `forge rollback` made live (R44–R47).
-	ReinstallLiveVersion(ctx context.Context) (models.UpdateResult, error)
+	ReinstallLiveVersion(ctx context.Context) (monitormodels.UpdateResult, error)
 }
 
 // UpdateDependencies are the live-side services. None may be nil, except LiveProbeService (S77 R31).
@@ -226,25 +230,25 @@ func firstMissingUpdateDependency(dependencies UpdateDependencies) string {
 
 // updateLiveState is what the start checks loaded about the live workflow.
 type updateLiveState struct {
-	deployment   *models.Deployment
-	meta         *models.WorkflowVersionMeta // the live version's meta.json
-	liveSpec     *models.WorkflowSpec
+	deployment   *deploymodels.Deployment
+	meta         *deploymodels.WorkflowVersionMeta // the live version's meta.json
+	liveSpec     *designmodels.WorkflowSpec
 	liveSpecHash string
 }
 
 // updateRun is one update while it runs: the record plus everything the stages hand to each other.
 type updateRun struct {
-	record        *models.UpdateRecord
+	record        *monitormodels.UpdateRecord
 	prompter      shared.Prompter
-	liveSpec      *models.WorkflowSpec
-	candidateSpec *models.WorkflowSpec
-	versionMeta   *models.WorkflowVersionMeta // --reinstall: the stored version to put back
+	liveSpec      *designmodels.WorkflowSpec
+	candidateSpec *designmodels.WorkflowSpec
+	versionMeta   *deploymodels.WorkflowVersionMeta // --reinstall: the stored version to put back
 	baseline      CandidateServices
 	candidate     CandidateServices
-	impact        models.ImpactAnalysis
+	impact        designmodels.ImpactAnalysis
 	addedNodeIDs  []string // nodes the forge.lock and regression checks put into the L1 scope (R16, R17)
-	fixtures      []*models.RegressionFixture
-	report        *models.VerifyReport
+	fixtures      []*monitormodels.RegressionFixture
+	report        *verifymodels.VerifyReport
 }
 
 // updateStage is one step before install: its log name, the record status while it runs, and its work.
@@ -258,47 +262,47 @@ type updateStage struct {
 }
 
 // Update runs an update asked for by the user (trigger user_request).
-func (service *updateService) Update(ctx context.Context, change string, prompter shared.Prompter) (models.UpdateResult, error) {
+func (service *updateService) Update(ctx context.Context, change string, prompter shared.Prompter) (monitormodels.UpdateResult, error) {
 	return service.UpdateWithRequest(ctx, UpdateRequest{Change: change}, prompter)
 }
 
 // UpdateWithRequest is `forge update "<change>"`: the architect writes a new spec in a copy of the live project, Forge
 // diffs, builds, verifies and shadows it there, and only then installs it and starts its canary (PRD §8.2).
-func (service *updateService) UpdateWithRequest(ctx context.Context, request UpdateRequest, prompter shared.Prompter) (models.UpdateResult, error) {
+func (service *updateService) UpdateWithRequest(ctx context.Context, request UpdateRequest, prompter shared.Prompter) (monitormodels.UpdateResult, error) {
 	// 1. Check the shape of the request (R02, R03).
 	if err := ValidateUpdateRequest(request); err != nil {
-		return models.UpdateResult{}, err
+		return monitormodels.UpdateResult{}, err
 	}
 
 	// 2. Check that an update may start: none running, a live deployment, one live spec everywhere (R04–R06).
 	live, err := service.loadLiveForUpdate()
 	if err != nil {
-		return models.UpdateResult{}, err
+		return monitormodels.UpdateResult{}, err
 	}
 
 	// 3. Save the new record as preparing (R07).
-	draft := models.UpdateRecord{Mode: models.UpdateModeChange, Change: request.Change, Trigger: updateTriggerOf(request), ChangedClaims: request.ChangedClaims, LiveVersion: live.meta.Version}
+	draft := monitormodels.UpdateRecord{Mode: monitormodels.UpdateModeChange, Change: request.Change, Trigger: updateTriggerOf(request), ChangedClaims: request.ChangedClaims, LiveVersion: live.meta.Version}
 	run, err := service.startUpdateRun(draft, live, prompter)
 	if err != nil {
-		return models.UpdateResult{}, err
+		return monitormodels.UpdateResult{}, err
 	}
 
 	// 4. Run the stages before install, in this order (changeStages): prepare (copy live into both workspaces) →
 	//    propose (architect writes the new spec) → plan (S52 diff) → build → verify (scoped) → shadow (paired
 	//    simulation) → accept (ask when needed). A failure or a cancel ends the update as failed (R07–R26, R30, R31).
 	if err := service.runStages(ctx, run, service.changeStages()); err != nil {
-		return models.UpdateResult{}, err
+		return monitormodels.UpdateResult{}, err
 	}
 
 	// 5. Install the candidate, record it as a new version and deploy it (R27–R29).
 	deployment, err := service.installCandidate(ctx, run, true)
 	if err != nil {
-		return models.UpdateResult{}, err
+		return monitormodels.UpdateResult{}, err
 	}
 
 	// 6. Save the record as canary and write the audit entry.
 	if err := service.startCanary(run, deployment); err != nil {
-		return models.UpdateResult{}, err
+		return monitormodels.UpdateResult{}, err
 	}
 	return updateResultOf(run.record, deployment.GoodCanaryRuns, specNodeIDs(run.candidateSpec)), nil
 }
@@ -306,67 +310,67 @@ func (service *updateService) UpdateWithRequest(ctx context.Context, request Upd
 // changeStages lists the stages of an update before install, in order (spec §4.4).
 func (service *updateService) changeStages() []updateStage {
 	return []updateStage{
-		{name: updateStagePrepare, status: models.UpdateStatusPreparing, run: service.prepareWorkspaces},
-		{name: updateStagePropose, status: models.UpdateStatusProposing, run: service.proposeCandidate},
-		{name: updateStagePlan, status: models.UpdateStatusPlanning, run: service.planChange},
-		{name: updateStageBuild, status: models.UpdateStatusBuilding, run: service.buildCandidate},
-		{name: updateStageVerify, status: models.UpdateStatusVerifying, run: service.verifyCandidate},
-		{name: updateStageShadow, status: models.UpdateStatusShadowing, run: service.shadowCandidate},
-		{name: updateStageProbe, status: models.UpdateStatusProbing, run: service.probeCandidate, runsWhen: planListsLiveReadProbe},
-		{name: updateStageAccept, status: models.UpdateStatusAccepting, run: service.acceptCandidate},
+		{name: updateStagePrepare, status: monitormodels.UpdateStatusPreparing, run: service.prepareWorkspaces},
+		{name: updateStagePropose, status: monitormodels.UpdateStatusProposing, run: service.proposeCandidate},
+		{name: updateStagePlan, status: monitormodels.UpdateStatusPlanning, run: service.planChange},
+		{name: updateStageBuild, status: monitormodels.UpdateStatusBuilding, run: service.buildCandidate},
+		{name: updateStageVerify, status: monitormodels.UpdateStatusVerifying, run: service.verifyCandidate},
+		{name: updateStageShadow, status: monitormodels.UpdateStatusShadowing, run: service.shadowCandidate},
+		{name: updateStageProbe, status: deploymodels.UpdateStatusProbing, run: service.probeCandidate, runsWhen: planListsLiveReadProbe},
+		{name: updateStageAccept, status: monitormodels.UpdateStatusAccepting, run: service.acceptCandidate},
 	}
 }
 
 // CheckUpdate is `forge update --check`: while the canary runs it reports progress, a tripped monitor rolls the
 // canary back, and once the deployment is live it asks S56 to promote the candidate (R32–R35).
-func (service *updateService) CheckUpdate(ctx context.Context) (models.UpdateResult, error) {
+func (service *updateService) CheckUpdate(ctx context.Context) (monitormodels.UpdateResult, error) {
 	// 1. Load the running update; it must be in its canary (R38).
 	record, err := service.loadRunningUpdate()
 	if err != nil {
-		return models.UpdateResult{}, err
+		return monitormodels.UpdateResult{}, err
 	}
 	if err := guardUpdateInCanary(record); err != nil {
-		return models.UpdateResult{}, err
+		return monitormodels.UpdateResult{}, err
 	}
 
 	// 2. The deployment must still run the candidate (R32).
 	deployment, err := service.loadCandidateDeployment(record)
 	if err != nil {
-		return models.UpdateResult{}, err
+		return monitormodels.UpdateResult{}, err
 	}
 
 	// 3. Check the monitors; a tripped one rolls the canary back (R33).
 	trippedReasons, err := service.trippedMonitorReasons(ctx)
 	if err != nil {
-		return models.UpdateResult{}, err
+		return monitormodels.UpdateResult{}, err
 	}
 	if len(trippedReasons) > 0 {
-		return service.rollBackCanary(ctx, record, models.UpdateCauseMonitorTrip, trippedReasons)
+		return service.rollBackCanary(ctx, record, monitormodels.UpdateCauseMonitorTrip, trippedReasons)
 	}
 
 	// 4. While the deployment is still in canary, only report the progress (R34).
-	if deployment.Status == models.DeploymentStatusCanary {
+	if deployment.Status == deploymodels.DeploymentStatusCanary {
 		return updateResultOf(record, deployment.GoodCanaryRuns, nil), nil
 	}
 
 	// 5. The canary passed: ask S56 to promote; a refusal rolls the canary back (R35).
 	refusedRules, refused, err := service.promoteCandidate(record, deployment)
 	if err != nil {
-		return models.UpdateResult{}, err
+		return monitormodels.UpdateResult{}, err
 	}
 	if refused {
-		return service.rollBackCanary(ctx, record, models.UpdateCausePromotionRefused, refusedRules)
+		return service.rollBackCanary(ctx, record, monitormodels.UpdateCausePromotionRefused, refusedRules)
 	}
 
 	// 6. Close the promoted update.
-	if err := service.finishUpdate(record, models.UpdateStatusPromoted, auditKindUpdatePromoted); err != nil {
-		return models.UpdateResult{}, err
+	if err := service.finishUpdate(record, monitormodels.UpdateStatusPromoted, auditKindUpdatePromoted); err != nil {
+		return monitormodels.UpdateResult{}, err
 	}
 	return updateResultOf(record, deployment.GoodCanaryRuns, nil), nil
 }
 
 // loadCandidateDeployment loads the deployment and checks that it still runs the candidate.
-func (service *updateService) loadCandidateDeployment(record *models.UpdateRecord) (*models.Deployment, error) {
+func (service *updateService) loadCandidateDeployment(record *monitormodels.UpdateRecord) (*deploymodels.Deployment, error) {
 	deployment, err := service.loadDeployment()
 	if err != nil {
 		return nil, err
@@ -379,21 +383,21 @@ func (service *updateService) loadCandidateDeployment(record *models.UpdateRecor
 
 // AbortUpdate is `forge update --abort`: an update that may have touched live is rolled back with cause user; any
 // other update is discarded (R37).
-func (service *updateService) AbortUpdate(ctx context.Context) (models.UpdateResult, error) {
+func (service *updateService) AbortUpdate(ctx context.Context) (monitormodels.UpdateResult, error) {
 	// 1. Load the running update.
 	record, err := service.loadRunningUpdate()
 	if err != nil {
-		return models.UpdateResult{}, err
+		return monitormodels.UpdateResult{}, err
 	}
 
 	// 2. A canary, a half install or a failed recovery: put the baseline back.
 	if updateTouchedLive(record.Status) {
-		return service.rollBackCanary(ctx, record, models.UpdateCauseUser, nil)
+		return service.rollBackCanary(ctx, record, monitormodels.UpdateCauseUser, nil)
 	}
 
 	// 3. Any other status never touched live: archive the record and delete the workspaces.
-	if err := service.finishUpdate(record, models.UpdateStatusAborted, ""); err != nil {
-		return models.UpdateResult{}, err
+	if err := service.finishUpdate(record, monitormodels.UpdateStatusAborted, ""); err != nil {
+		return monitormodels.UpdateResult{}, err
 	}
 	return updateResultOf(record, 0, nil), nil
 }
@@ -401,42 +405,42 @@ func (service *updateService) AbortUpdate(ctx context.Context) (models.UpdateRes
 // ReinstallLiveVersion is `forge update --reinstall`: after `forge rollback` moved the live pointer, it rebuilds,
 // fully verifies and deploys the stored files of that version, without the architect, a plan, a shadow or a new
 // version (R44–R47, D17).
-func (service *updateService) ReinstallLiveVersion(ctx context.Context) (models.UpdateResult, error) {
+func (service *updateService) ReinstallLiveVersion(ctx context.Context) (monitormodels.UpdateResult, error) {
 	// 1. Load the live state; no update may run, the deployment must be live or canary, spec.yaml as deployed (R44).
-	live, err := service.loadLiveState([]string{models.DeploymentStatusLive, models.DeploymentStatusCanary})
+	live, err := service.loadLiveState([]string{deploymodels.DeploymentStatusLive, deploymodels.DeploymentStatusCanary})
 	if err != nil {
-		return models.UpdateResult{}, err
+		return monitormodels.UpdateResult{}, err
 	}
 
 	// 2. When the deployment already runs the live version there is nothing to do (R45).
 	version := live.meta.Version
 	if live.meta.SpecHash == live.deployment.SpecHash {
-		return models.UpdateResult{Status: models.UpdateStatusUpToDate, LiveVersion: version, CandidateVersion: version}, nil
+		return monitormodels.UpdateResult{Status: monitormodels.UpdateStatusUpToDate, LiveVersion: version, CandidateVersion: version}, nil
 	}
 
 	// 3. Save the record, then run the stages before install, in this order (reinstallStages): prepare (copy live
 	//    into both workspaces) → restore (the stored files) → build → verify (full) → accept (gate by verifier) (R46, R47).
-	trigger := models.UpdateTrigger{Kind: models.VersionTriggerUserRequest, Detail: "reinstall " + version + " after rollback"}
-	draft := models.UpdateRecord{Mode: models.UpdateModeReinstall, Trigger: trigger, LiveVersion: version, CandidateVersion: version}
+	trigger := monitormodels.UpdateTrigger{Kind: deploymodels.VersionTriggerUserRequest, Detail: "reinstall " + version + " after rollback"}
+	draft := monitormodels.UpdateRecord{Mode: monitormodels.UpdateModeReinstall, Trigger: trigger, LiveVersion: version, CandidateVersion: version}
 	run, err := service.startUpdateRun(draft, live, nil)
 	if err != nil {
-		return models.UpdateResult{}, err
+		return monitormodels.UpdateResult{}, err
 	}
 	run.versionMeta = live.meta
 	if err := service.runStages(ctx, run, service.reinstallStages()); err != nil {
-		return models.UpdateResult{}, err
+		return monitormodels.UpdateResult{}, err
 	}
 
 	// 4. Install and deploy the rebuilt version; it is already recorded, so no RecordVersion (R47).
 	deployment, err := service.installCandidate(ctx, run, false)
 	if err != nil {
-		return models.UpdateResult{}, err
+		return monitormodels.UpdateResult{}, err
 	}
 
 	// 5. Close the record as reinstalled.
 	run.record.CanaryRunsRequired = deployment.CanaryRunsRequired
-	if err := service.finishUpdate(run.record, models.UpdateStatusReinstalled, auditKindUpdateReinstalled); err != nil {
-		return models.UpdateResult{}, err
+	if err := service.finishUpdate(run.record, monitormodels.UpdateStatusReinstalled, auditKindUpdateReinstalled); err != nil {
+		return monitormodels.UpdateResult{}, err
 	}
 	return updateResultOf(run.record, deployment.GoodCanaryRuns, nil), nil
 }
@@ -444,11 +448,11 @@ func (service *updateService) ReinstallLiveVersion(ctx context.Context) (models.
 // reinstallStages lists the stages of --reinstall before install, in order (R46, R47).
 func (service *updateService) reinstallStages() []updateStage {
 	return []updateStage{
-		{name: updateStagePrepare, status: models.UpdateStatusPreparing, run: service.prepareWorkspaces},
-		{name: updateStageRestore, status: models.UpdateStatusPreparing, run: service.restoreLiveVersionFiles},
-		{name: updateStageBuild, status: models.UpdateStatusBuilding, run: service.buildStoredVersion},
-		{name: updateStageVerify, status: models.UpdateStatusVerifying, run: service.verifyStoredVersion},
-		{name: updateStageAccept, status: models.UpdateStatusAccepting, run: service.acceptStoredVersion},
+		{name: updateStagePrepare, status: monitormodels.UpdateStatusPreparing, run: service.prepareWorkspaces},
+		{name: updateStageRestore, status: monitormodels.UpdateStatusPreparing, run: service.restoreLiveVersionFiles},
+		{name: updateStageBuild, status: monitormodels.UpdateStatusBuilding, run: service.buildStoredVersion},
+		{name: updateStageVerify, status: monitormodels.UpdateStatusVerifying, run: service.verifyStoredVersion},
+		{name: updateStageAccept, status: monitormodels.UpdateStatusAccepting, run: service.acceptStoredVersion},
 	}
 }
 
@@ -457,7 +461,7 @@ func (service *updateService) reinstallStages() []updateStage {
 // loadLiveForUpdate loads the live state for a change: the deployment must be live and the live version's meta.json
 // must name the deployed spec (R05, R06).
 func (service *updateService) loadLiveForUpdate() (updateLiveState, error) {
-	live, err := service.loadLiveState([]string{models.DeploymentStatusLive})
+	live, err := service.loadLiveState([]string{deploymodels.DeploymentStatusLive})
 	if err != nil {
 		return updateLiveState{}, err
 	}
@@ -500,7 +504,7 @@ func (service *updateService) loadLiveState(allowedDeploymentStatuses []string) 
 
 // loadCurrentUpdate returns the current record, or nil when there is none. A format problem comes back unchanged;
 // any other read failure is logged and wrapped in ErrLoadingUpdate (R39).
-func (service *updateService) loadCurrentUpdate() (*models.UpdateRecord, error) {
+func (service *updateService) loadCurrentUpdate() (*monitormodels.UpdateRecord, error) {
 	record, err := service.dependencies.WorkspaceRepository.FindCurrentUpdate()
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
@@ -517,7 +521,7 @@ func (service *updateService) loadCurrentUpdate() (*models.UpdateRecord, error) 
 }
 
 // loadRunningUpdate returns the current record; none is ErrNoUpdateInProgress (R38).
-func (service *updateService) loadRunningUpdate() (*models.UpdateRecord, error) {
+func (service *updateService) loadRunningUpdate() (*monitormodels.UpdateRecord, error) {
 	record, err := service.loadCurrentUpdate()
 	if err != nil {
 		return nil, err
@@ -530,7 +534,7 @@ func (service *updateService) loadRunningUpdate() (*models.UpdateRecord, error) 
 
 // loadDeployment returns deploy/deployment.json; a missing file is S51's ErrDeploymentNotFound and any other
 // error (for example ErrDeployFileCorrupt) comes back unchanged (R05).
-func (service *updateService) loadDeployment() (*models.Deployment, error) {
+func (service *updateService) loadDeployment() (*deploymodels.Deployment, error) {
 	deployment, err := service.dependencies.DeploymentRepository.FindDeployment()
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, deployerrors.NewErrDeploymentNotFound(service.dependencies.DeploymentRepository.StorageLocation())
@@ -543,7 +547,7 @@ func (service *updateService) loadDeployment() (*models.Deployment, error) {
 
 // loadLiveVersionMeta reads the live pointer and the live version's meta.json; nothing live is ErrNoLiveVersion,
 // and a missing or damaged meta.json comes back unchanged (R06).
-func (service *updateService) loadLiveVersionMeta() (*models.WorkflowVersionMeta, error) {
+func (service *updateService) loadLiveVersionMeta() (*deploymodels.WorkflowVersionMeta, error) {
 	pointer, err := service.dependencies.VersionRepository.FindLivePointer()
 	if err != nil {
 		return nil, err
@@ -555,8 +559,8 @@ func (service *updateService) loadLiveVersionMeta() (*models.WorkflowVersionMeta
 }
 
 // loadLiveSpec loads the live spec.yaml and its hash.
-func (service *updateService) loadLiveSpec() (*models.WorkflowSpec, string, error) {
-	liveSpec, err := service.dependencies.SpecService.GetSpec(models.DefaultSpecPath)
+func (service *updateService) loadLiveSpec() (*designmodels.WorkflowSpec, string, error) {
+	liveSpec, err := service.dependencies.SpecService.GetSpec(designmodels.DefaultSpecPath)
 	if err != nil {
 		return nil, "", err
 	}
@@ -571,10 +575,10 @@ func (service *updateService) loadLiveSpec() (*models.WorkflowSpec, string, erro
 
 // updateTriggerOf fills the defaults of the trigger: kind user_request, and the change on one line, at most
 // 500 characters, as the detail.
-func updateTriggerOf(request UpdateRequest) models.UpdateTrigger {
-	trigger := models.UpdateTrigger{Kind: request.TriggerKind, Detail: request.TriggerDetail}
+func updateTriggerOf(request UpdateRequest) monitormodels.UpdateTrigger {
+	trigger := monitormodels.UpdateTrigger{Kind: request.TriggerKind, Detail: request.TriggerDetail}
 	if trigger.Kind == "" {
-		trigger.Kind = models.VersionTriggerUserRequest
+		trigger.Kind = deploymodels.VersionTriggerUserRequest
 	}
 	if trigger.Detail == "" {
 		oneLine := []rune(strings.Join(strings.Fields(request.Change), " "))
@@ -588,16 +592,16 @@ func updateTriggerOf(request UpdateRequest) models.UpdateTrigger {
 
 // startUpdateRun gives the draft record its id, the live facts and the two workspaces, and saves it as preparing
 // before anything is copied, so a second update sees it (R07, Q09).
-func (service *updateService) startUpdateRun(draft models.UpdateRecord, live updateLiveState, prompter shared.Prompter) (*updateRun, error) {
+func (service *updateService) startUpdateRun(draft monitormodels.UpdateRecord, live updateLiveState, prompter shared.Prompter) (*updateRun, error) {
 	now := service.now()
 	updateID, err := newUpdateID(now, service.dependencies.RandomSource)
 	if err != nil {
 		return nil, err
 	}
 	record := draft
-	record.SchemaVersion = models.CurrentUpdateRecordSchemaVersion
+	record.SchemaVersion = monitormodels.CurrentUpdateRecordSchemaVersion
 	record.UpdateID = updateID
-	record.Status = models.UpdateStatusPreparing
+	record.Status = monitormodels.UpdateStatusPreparing
 	record.LiveSpecHash = live.deployment.SpecHash
 	record.DeployTarget = live.deployment.Target
 	record.Baseline = newUpdateWorkspace(baselineWorkspaceName, baselineWorkspaceRoot)
@@ -619,8 +623,8 @@ func newUpdateID(now time.Time, randomSource io.Reader) (string, error) {
 }
 
 // newUpdateWorkspace names an empty workspace: <root>/project, with its Forge folder at <root>/project/.forge (D01).
-func newUpdateWorkspace(name string, root string) models.UpdateWorkspace {
-	return models.UpdateWorkspace{Name: name, ForgeDirectory: root + workspaceForgeFolder, ProjectDirectory: root + workspaceProjectFolder, Files: []string{}}
+func newUpdateWorkspace(name string, root string) monitormodels.UpdateWorkspace {
+	return monitormodels.UpdateWorkspace{Name: name, ForgeDirectory: root + workspaceForgeFolder, ProjectDirectory: root + workspaceProjectFolder, Files: []string{}}
 }
 
 // runStages runs the stages in order; the first error ends the update as failed (R30).
@@ -652,12 +656,12 @@ func (service *updateService) runStage(ctx context.Context, run *updateRun, stag
 }
 
 // logStage writes the one Info line of a stage. It never logs the change, a prompt or a spec (R43).
-func (service *updateService) logStage(record *models.UpdateRecord, stageName string) {
+func (service *updateService) logStage(record *monitormodels.UpdateRecord, stageName string) {
 	service.dependencies.Logger.Info("update stage", "update_id", record.UpdateID, "stage", stageName)
 }
 
 // saveRecord saves the record with a fresh updated_at; a failure is logged and is ErrSavingUpdate (R39).
-func (service *updateService) saveRecord(record *models.UpdateRecord) error {
+func (service *updateService) saveRecord(record *monitormodels.UpdateRecord) error {
 	record.UpdatedAt = service.now()
 	if err := service.dependencies.WorkspaceRepository.SaveCurrentUpdate(record); err != nil {
 		service.dependencies.Logger.Error("could not save the update record", "update_id", record.UpdateID, "error", err)
@@ -668,8 +672,8 @@ func (service *updateService) saveRecord(record *models.UpdateRecord) error {
 
 // failUpdate ends an update before install: status failed with the error code, the record archived and both
 // workspaces deleted. It returns the stage's error unchanged (R30).
-func (service *updateService) failUpdate(record *models.UpdateRecord, cause error) error {
-	record.Status = models.UpdateStatusFailed
+func (service *updateService) failUpdate(record *monitormodels.UpdateRecord, cause error) error {
+	record.Status = monitormodels.UpdateStatusFailed
 	record.ErrorCode = updateErrorCodeOf(cause)
 	record.Reasons = []string{cause.Error()}
 	service.dependencies.Logger.Warn("update failed", "update_id", record.UpdateID, "error_code", record.ErrorCode)
@@ -689,7 +693,7 @@ func updateErrorCodeOf(err error) string {
 }
 
 // closeRecord stamps finished_at, moves the record into updates/history/ and deletes both workspaces.
-func (service *updateService) closeRecord(record *models.UpdateRecord) error {
+func (service *updateService) closeRecord(record *monitormodels.UpdateRecord) error {
 	finishedAt := service.now()
 	record.FinishedAt = &finishedAt
 	record.UpdatedAt = finishedAt
@@ -700,7 +704,7 @@ func (service *updateService) closeRecord(record *models.UpdateRecord) error {
 }
 
 // finishUpdate closes a finished update with its final status and appends the audit entry ("" = none).
-func (service *updateService) finishUpdate(record *models.UpdateRecord, status string, auditKind string) error {
+func (service *updateService) finishUpdate(record *monitormodels.UpdateRecord, status string, auditKind string) error {
 	record.Status = status
 	if err := service.closeRecord(record); err != nil {
 		service.dependencies.Logger.Error("could not archive the update", "update_id", record.UpdateID, "error", err)
@@ -713,9 +717,9 @@ func (service *updateService) finishUpdate(record *models.UpdateRecord, status s
 }
 
 // appendUpdateAudit adds one update entry to the live audit.jsonl. The detail never holds the change text.
-func (service *updateService) appendUpdateAudit(record *models.UpdateRecord, kind string) error {
-	return service.dependencies.PhaseService.AppendAudit(models.AuditEntry{
-		SchemaVersion: models.CurrentAuditEntrySchemaVersion,
+func (service *updateService) appendUpdateAudit(record *monitormodels.UpdateRecord, kind string) error {
+	return service.dependencies.PhaseService.AppendAudit(sharedmodels.AuditEntry{
+		SchemaVersion: sharedmodels.CurrentAuditEntrySchemaVersion,
 		At:            service.now(),
 		Kind:          kind,
 		Subject:       record.UpdateID,
@@ -770,7 +774,7 @@ func addCandidateNodeIDs(run *updateRun) {
 
 // updateArchitect is the architect profile and its system prompt.
 type updateArchitect struct {
-	profile      models.AgentProfile
+	profile      sharedmodels.AgentProfile
 	systemPrompt string
 }
 
@@ -796,7 +800,7 @@ func (service *updateService) proposeCandidate(ctx context.Context, run *updateR
 			return err
 		}
 	}
-	if err := run.candidate.SpecRepository.SaveSpec(models.DefaultSpecPath, candidateSpec); err != nil {
+	if err := run.candidate.SpecRepository.SaveSpec(designmodels.DefaultSpecPath, candidateSpec); err != nil {
 		return err
 	}
 	run.candidateSpec = candidateSpec
@@ -807,7 +811,7 @@ func (service *updateService) proposeCandidate(ctx context.Context, run *updateR
 
 // loadUpdateArchitect loads the architect profile and its system prompt (S08); their errors come back unchanged.
 func (service *updateService) loadUpdateArchitect() (updateArchitect, error) {
-	profile, err := service.dependencies.ProfileService.GetProfile(models.ProfileArchitect)
+	profile, err := service.dependencies.ProfileService.GetProfile(sharedmodels.ProfileArchitect)
 	if err != nil {
 		return updateArchitect{}, err
 	}
@@ -820,7 +824,7 @@ func (service *updateService) loadUpdateArchitect() (updateArchitect, error) {
 
 // buildUpdateArchitectPrompt writes the §4.5 prompt. The change and the live spec go inside data blocks whose
 // closing tags cannot be forged from inside (D05).
-func buildUpdateArchitectPrompt(triggerKind string, change string, liveSpec *models.WorkflowSpec) (string, error) {
+func buildUpdateArchitectPrompt(triggerKind string, change string, liveSpec *designmodels.WorkflowSpec) (string, error) {
 	liveSpecJSON, err := json.MarshalIndent(liveSpec, "", "  ")
 	if err != nil {
 		return "", err
@@ -835,7 +839,7 @@ func buildUpdateArchitectPrompt(triggerKind string, change string, liveSpec *mod
 func (service *updateService) runArchitect(ctx context.Context, run *updateRun, architect updateArchitect, prompt string, resumeSessionID string) (adapters.AgentRunResult, error) {
 	request := adapters.AgentRunRequest{
 		RunID:            run.record.UpdateID,
-		ProfileName:      models.ProfileArchitect,
+		ProfileName:      sharedmodels.ProfileArchitect,
 		SystemPrompt:     architect.systemPrompt,
 		Prompt:           prompt,
 		Model:            architect.profile.Model,
@@ -856,7 +860,7 @@ func (service *updateService) runArchitect(ctx context.Context, run *updateRun, 
 
 // repairProposal runs the one repair in the same session; a first run without a session id cannot be repaired,
 // and a repair that still has problems is ErrUpdateProposalInvalid with at most 20 of them (R12).
-func (service *updateService) repairProposal(ctx context.Context, run *updateRun, architect updateArchitect, sessionID string, problems []string) (*models.WorkflowSpec, error) {
+func (service *updateService) repairProposal(ctx context.Context, run *updateRun, architect updateArchitect, sessionID string, problems []string) (*designmodels.WorkflowSpec, error) {
 	if sessionID == "" {
 		return nil, monitorerrors.NewErrUpdateProposalInvalid(limitUpdateProblems(problems))
 	}
@@ -933,9 +937,9 @@ func (service *updateService) addLockFindings(run *updateRun) error {
 	}
 	plan := run.record.Plan
 	plan.Findings = append(plan.Findings, findings...)
-	plan.Classes = addChangeClass(plan.Classes, models.ChangeClassConnector)
-	if plan.Bump == models.VersionBumpPatch {
-		plan.Bump = models.VersionBumpMinor
+	plan.Classes = addChangeClass(plan.Classes, designmodels.ChangeClassConnector)
+	if plan.Bump == designmodels.VersionBumpPatch {
+		plan.Bump = designmodels.VersionBumpMinor
 	}
 	for _, finding := range findings {
 		run.addedNodeIDs = append(run.addedNodeIDs, finding.NodeID)
@@ -945,8 +949,8 @@ func (service *updateService) addLockFindings(run *updateRun) error {
 
 // lockConnectorsOf reads the connectors of one forge.lock by id; a missing lock has no connectors, any other
 // error (a damaged lock) comes back unchanged.
-func lockConnectorsOf(lockRepository sharedrepositories.LockRepository) (map[string]models.LockedItem, error) {
-	connectors := map[string]models.LockedItem{}
+func lockConnectorsOf(lockRepository sharedrepositories.LockRepository) (map[string]sharedmodels.LockedItem, error) {
+	connectors := map[string]sharedmodels.LockedItem{}
 	lock, err := lockRepository.FindLock()
 	if errors.Is(err, fs.ErrNotExist) {
 		return connectors, nil
@@ -962,22 +966,22 @@ func lockConnectorsOf(lockRepository sharedrepositories.LockRepository) (map[str
 
 // connectorChangeFindings lists, for every connector id added, removed or changed in version or hash, one finding
 // per candidate node (spec order) whose `uses` names that connector.
-func connectorChangeFindings(liveConnectors map[string]models.LockedItem, candidateConnectors map[string]models.LockedItem, candidateSpec *models.WorkflowSpec) []models.ChangeFinding {
-	findings := []models.ChangeFinding{}
+func connectorChangeFindings(liveConnectors map[string]sharedmodels.LockedItem, candidateConnectors map[string]sharedmodels.LockedItem, candidateSpec *designmodels.WorkflowSpec) []designmodels.ChangeFinding {
+	findings := []designmodels.ChangeFinding{}
 	for _, connectorID := range changedConnectorIDs(liveConnectors, candidateConnectors) {
 		detail := connectorID + " " + lockedVersionText(liveConnectors, connectorID) + " → " + lockedVersionText(candidateConnectors, connectorID)
 		for _, node := range candidateSpec.Nodes {
 			if connectorOfUses(node.Uses) != connectorID {
 				continue
 			}
-			findings = append(findings, models.ChangeFinding{Class: models.ChangeClassConnector, NodeID: node.ID, Path: updateLockFindingPath, Detail: detail})
+			findings = append(findings, designmodels.ChangeFinding{Class: designmodels.ChangeClassConnector, NodeID: node.ID, Path: updateLockFindingPath, Detail: detail})
 		}
 	}
 	return findings
 }
 
 // changedConnectorIDs returns, sorted, every connector id that is only in one lock or whose version or hash differs.
-func changedConnectorIDs(liveConnectors map[string]models.LockedItem, candidateConnectors map[string]models.LockedItem) []string {
+func changedConnectorIDs(liveConnectors map[string]sharedmodels.LockedItem, candidateConnectors map[string]sharedmodels.LockedItem) []string {
 	changedIDs := []string{}
 	for connectorID, liveConnector := range liveConnectors {
 		candidateConnector, found := candidateConnectors[connectorID]
@@ -995,7 +999,7 @@ func changedConnectorIDs(liveConnectors map[string]models.LockedItem, candidateC
 }
 
 // lockedVersionText is a connector's locked version, or "none" when the lock does not have it.
-func lockedVersionText(connectors map[string]models.LockedItem, connectorID string) string {
+func lockedVersionText(connectors map[string]sharedmodels.LockedItem, connectorID string) string {
 	connector, found := connectors[connectorID]
 	if !found {
 		return updateMissingConnectorVersion
@@ -1061,18 +1065,18 @@ func finishUpdateScope(run *updateRun) {
 	plan := run.record.Plan
 	scopeNodeIDs := append([]string{}, run.addedNodeIDs...)
 	for index := range plan.Layers {
-		if plan.Layers[index].Layer == models.LayerL1 {
+		if plan.Layers[index].Layer == verifymodels.LayerL1 {
 			scopeNodeIDs = append(scopeNodeIDs, plan.Layers[index].NodeIDs...)
 		}
 	}
 	scoped := nodeIDsInSpecOrder(run.candidateSpec, scopeNodeIDs)
 	for index := range plan.Layers {
-		if plan.Layers[index].Layer != models.LayerL1 {
+		if plan.Layers[index].Layer != verifymodels.LayerL1 {
 			continue
 		}
 		plan.Layers[index].NodeIDs = scoped
-		if len(scoped) > 0 && plan.Layers[index].Scope == models.LayerScopeSkip {
-			plan.Layers[index].Scope = models.LayerScopeScoped
+		if len(scoped) > 0 && plan.Layers[index].Scope == designmodels.LayerScopeSkip {
+			plan.Layers[index].Scope = designmodels.LayerScopeScoped
 		}
 	}
 	run.record.ScopedNodeIDs = scoped
@@ -1103,7 +1107,7 @@ func (service *updateService) runCandidateVerification(ctx context.Context, run 
 
 // addWorkspaceReportFiles adds the report (and its HTML page) the verification wrote to the workspace's files, so
 // deleting the workspace deletes them too.
-func addWorkspaceReportFiles(workspace models.UpdateWorkspace, outcome verify.VerifyOutcome) []string {
+func addWorkspaceReportFiles(workspace monitormodels.UpdateWorkspace, outcome verify.VerifyOutcome) []string {
 	files := append([]string{}, workspace.Files...)
 	for _, reportPath := range []string{outcome.ReportPath, outcome.HTMLReportPath} {
 		workspacePath := workspace.ForgeDirectory + "/" + reportPath
@@ -1180,7 +1184,7 @@ func expectedShadowNodeIDs(run *updateRun) []string {
 
 // planListsLiveReadProbe reports whether S52's plan asks for the live read probe (a connector changed).
 func planListsLiveReadProbe(run *updateRun) bool {
-	return run.record.Plan != nil && shared.ContainsUpdateText(run.record.Plan.ExtraChecks, models.ExtraCheckLiveReadProbe)
+	return run.record.Plan != nil && shared.ContainsUpdateText(run.record.Plan.ExtraChecks, designmodels.ExtraCheckLiveReadProbe)
 }
 
 // probeCandidate runs the live read probe on the candidate workspace's read nodes whose connector changed, with
@@ -1197,8 +1201,8 @@ func (service *updateService) probeCandidate(ctx context.Context, run *updateRun
 		return deployerrors.NewErrLiveProbeUnavailable()
 	}
 	// 3. Probe the candidate workspace; the record links back through the update id.
-	_, err := service.dependencies.LiveProbeService.ProbeWorkspace(ctx, models.LiveProbeTarget{
-		Trigger:                   models.LiveProbeTriggerUpdate,
+	_, err := service.dependencies.LiveProbeService.ProbeWorkspace(ctx, deploymodels.LiveProbeTarget{
+		Trigger:                   deploymodels.LiveProbeTriggerUpdate,
 		TriggerDetail:             run.record.UpdateID,
 		WorkspaceProjectDirectory: run.record.Candidate.ProjectDirectory,
 		NodeIDs:                   nodeIDs,
@@ -1208,10 +1212,10 @@ func (service *updateService) probeCandidate(ctx context.Context, run *updateRun
 }
 
 // probeNodeIDs lists the read nodes of the connector_change findings, once each, in candidate spec order (R28).
-func probeNodeIDs(findings []models.ChangeFinding, candidateSpec *models.WorkflowSpec) []string {
+func probeNodeIDs(findings []designmodels.ChangeFinding, candidateSpec *designmodels.WorkflowSpec) []string {
 	changedNodeIDs := []string{}
 	for _, finding := range findings {
-		if finding.Class == models.ChangeClassConnector {
+		if finding.Class == designmodels.ChangeClassConnector {
 			changedNodeIDs = append(changedNodeIDs, finding.NodeID)
 		}
 	}
@@ -1231,7 +1235,7 @@ func probeNodeIDs(findings []models.ChangeFinding, candidateSpec *models.Workflo
 func (service *updateService) acceptCandidate(ctx context.Context, run *updateRun) error {
 	reaccept := run.record.Plan.Reaccept
 	if !needsReacceptance(reaccept, run.record.Shadow) {
-		return service.recordSimulateGate(run, models.GateDeciderVerifier, "re-acceptance not required ("+reaccept+")")
+		return service.recordSimulateGate(run, sharedmodels.GateDeciderVerifier, "re-acceptance not required ("+reaccept+")")
 	}
 	// An automated caller (an S55 alert, an S65 stale claim) has no terminal, so nobody can accept the change.
 	if run.prompter == nil {
@@ -1244,20 +1248,20 @@ func (service *updateService) acceptCandidate(ctx context.Context, run *updateRu
 	if !isConfirmYes(answer) {
 		return monitorerrors.NewErrUpdateNotAccepted(run.record.CandidateVersion)
 	}
-	return service.recordSimulateGate(run, models.GateDeciderUser, "")
+	return service.recordSimulateGate(run, sharedmodels.GateDeciderUser, "")
 }
 
 // updateAcceptQuestion is the update_accept question (confirm, default no).
-func updateAcceptQuestion(record *models.UpdateRecord) models.Question {
+func updateAcceptQuestion(record *monitormodels.UpdateRecord) sharedmodels.Question {
 	differences := 0
 	if record.Shadow != nil {
 		differences = record.Shadow.ExpectedDifferences + record.Shadow.UnexpectedDifferences
 	}
-	return models.Question{
+	return sharedmodels.Question{
 		ID:      updateAcceptQuestionID,
 		Text:    fmt.Sprintf("Accept update %s (%s change, %d effect differences in the shadow run) and start its canary?", record.UpdateID, record.Plan.Bump, differences),
-		Kind:    models.QuestionKindConfirm,
-		Default: models.ConfirmAnswerNo,
+		Kind:    sharedmodels.QuestionKindConfirm,
+		Default: sharedmodels.ConfirmAnswerNo,
 	}
 }
 
@@ -1265,14 +1269,14 @@ func updateAcceptQuestion(record *models.UpdateRecord) models.Question {
 // so S51's deploy finds the gate it needs.
 func (service *updateService) recordSimulateGate(run *updateRun, decidedBy string, note string) error {
 	phaseService := run.candidate.PhaseService
-	if err := phaseService.StartPhase(models.PhaseSimulate); err != nil {
+	if err := phaseService.StartPhase(sharedmodels.PhaseSimulate); err != nil {
 		return err
 	}
-	gate := models.GateRecord{Gate: models.GateSimulationAccepted, Decision: models.GateDecisionApproved, DecidedBy: decidedBy, DecidedAt: service.now(), Note: note}
+	gate := sharedmodels.GateRecord{Gate: sharedmodels.GateSimulationAccepted, Decision: sharedmodels.GateDecisionApproved, DecidedBy: decidedBy, DecidedAt: service.now(), Note: note}
 	if err := phaseService.RecordGate(gate); err != nil {
 		return err
 	}
-	return phaseService.CompletePhase(models.PhaseSimulate)
+	return phaseService.CompletePhase(sharedmodels.PhaseSimulate)
 }
 
 // --- Install (R27–R29) ---
@@ -1280,14 +1284,14 @@ func (service *updateService) recordSimulateGate(run *updateRun, decidedBy strin
 // installCandidate undeploys the live workflow, mirrors the candidate into the live folders, records it as a new
 // version when asked, and deploys it. Cancellation is ignored from here on, so Ctrl-C cannot leave the workflow
 // undeployed (D11). A failure after Undeploy puts the baseline back.
-func (service *updateService) installCandidate(ctx context.Context, run *updateRun, recordNewVersion bool) (*models.Deployment, error) {
+func (service *updateService) installCandidate(ctx context.Context, run *updateRun, recordNewVersion bool) (*deploymodels.Deployment, error) {
 	// A cancel during the last stage (for example while the accept question waits) still stops the update before
 	// live is touched: this is the last stage boundary (R31).
 	if ctx.Err() != nil {
 		return nil, service.failUpdate(run.record, monitorerrors.NewErrUpdateCancelled(ctx.Err()))
 	}
 	installContext := context.WithoutCancel(ctx)
-	run.record.Status = models.UpdateStatusInstalling
+	run.record.Status = monitormodels.UpdateStatusInstalling
 	if err := service.saveRecord(run.record); err != nil {
 		return nil, service.failUpdate(run.record, err)
 	}
@@ -1314,10 +1318,10 @@ func (service *updateService) installCandidate(ctx context.Context, run *updateR
 // recordCandidateVersion stores the installed candidate as a new S56 version with the plan's bump and the trigger.
 func (service *updateService) recordCandidateVersion(run *updateRun) error {
 	meta, err := service.dependencies.VersionService.RecordVersion(deploy.RecordVersionRequest{
-		SpecPath:   models.DefaultSpecPath,
+		SpecPath:   designmodels.DefaultSpecPath,
 		ReportPath: run.record.ReportPath,
 		Bump:       run.record.Plan.Bump,
-		Trigger:    models.VersionTrigger{Kind: run.record.Trigger.Kind, Detail: run.record.Trigger.Detail},
+		Trigger:    deploymodels.VersionTrigger{Kind: run.record.Trigger.Kind, Detail: run.record.Trigger.Detail},
 	})
 	if err != nil {
 		return err
@@ -1337,7 +1341,7 @@ func (service *updateService) recoverLive(ctx context.Context, run *updateRun, s
 
 // restoreBaseline mirrors the baseline into the live folders (deleting the candidate's extra node folders) and
 // deploys it again. Any failure leaves the update recovery_failed (R29).
-func (service *updateService) restoreBaseline(ctx context.Context, record *models.UpdateRecord, baselineNodeIDs []string, candidateNodeIDs []string) error {
+func (service *updateService) restoreBaseline(ctx context.Context, record *monitormodels.UpdateRecord, baselineNodeIDs []string, candidateNodeIDs []string) error {
 	if err := service.dependencies.WorkspaceRepository.InstallIntoLive(record.Baseline, baselineNodeIDs, candidateNodeIDs, ""); err != nil {
 		return service.markRecoveryFailed(record, updateStepRestore, err)
 	}
@@ -1349,9 +1353,9 @@ func (service *updateService) restoreBaseline(ctx context.Context, record *model
 
 // markRecoveryFailed saves status recovery_failed, keeps both workspaces for --abort, logs at Error and returns
 // ErrUpdateRecoveryFailed (R29). A failed save is logged by saveRecord; the recovery error matters more.
-func (service *updateService) markRecoveryFailed(record *models.UpdateRecord, step string, cause error) error {
+func (service *updateService) markRecoveryFailed(record *monitormodels.UpdateRecord, step string, cause error) error {
 	recoveryError := monitorerrors.NewErrUpdateRecoveryFailed(step, cause)
-	record.Status = models.UpdateStatusRecoveryFailed
+	record.Status = monitormodels.UpdateStatusRecoveryFailed
 	record.ErrorCode = updateErrorCodeOf(recoveryError)
 	service.dependencies.Logger.Error("update recovery failed; the live workflow is not deployed", "update_id", record.UpdateID, "step", step, "error", cause)
 	if err := service.saveRecord(record); err != nil {
@@ -1361,8 +1365,8 @@ func (service *updateService) markRecoveryFailed(record *models.UpdateRecord, st
 }
 
 // startCanary saves the record as canary with the candidate's canary size and appends update_canary_started.
-func (service *updateService) startCanary(run *updateRun, deployment *models.Deployment) error {
-	run.record.Status = models.UpdateStatusCanary
+func (service *updateService) startCanary(run *updateRun, deployment *deploymodels.Deployment) error {
+	run.record.Status = monitormodels.UpdateStatusCanary
 	run.record.CanaryRunsRequired = deployment.CanaryRunsRequired
 	if err := service.saveRecord(run.record); err != nil {
 		return err
@@ -1383,7 +1387,7 @@ func (service *updateService) trippedMonitorReasons(ctx context.Context) ([]stri
 	}
 	reasons := []string{}
 	for _, check := range report.Checks {
-		if check.Status == models.MonitorStatusTripped {
+		if check.Status == monitormodels.MonitorStatusTripped {
 			reasons = append(reasons, check.Name+": "+check.Message)
 		}
 	}
@@ -1392,10 +1396,10 @@ func (service *updateService) trippedMonitorReasons(ctx context.Context) ([]stri
 
 // promoteCandidate asks S56 to promote the candidate with the regression and canary evidence. A refusal
 // (ErrPromotionRefused or Allowed false) returns the rule ids and refused true; any other error comes back unchanged.
-func (service *updateService) promoteCandidate(record *models.UpdateRecord, deployment *models.Deployment) ([]string, bool, error) {
+func (service *updateService) promoteCandidate(record *monitormodels.UpdateRecord, deployment *deploymodels.Deployment) ([]string, bool, error) {
 	decision, err := service.dependencies.VersionService.Promote(deploy.PromoteRequest{
 		Version: record.CandidateVersion,
-		Evidence: models.PromotionEvidence{
+		Evidence: deploymodels.PromotionEvidence{
 			RegressionTestsRun:    record.RegressionsRun,
 			RegressionTestsPassed: record.RegressionsPassed,
 			CanaryRunsRequired:    deployment.CanaryRunsRequired,
@@ -1423,37 +1427,37 @@ func (service *updateService) promoteCandidate(record *models.UpdateRecord, depl
 // rollBackCanary stops the candidate and puts the baseline back, ignoring cancellation (D11). It never calls S56
 // Rollback: the candidate was never promoted, so versions/live.json already names the old version (D12). Cause
 // user ends as aborted without an error; any other cause returns ErrUpdateRolledBack with the result (R36).
-func (service *updateService) rollBackCanary(ctx context.Context, record *models.UpdateRecord, cause string, reasons []string) (models.UpdateResult, error) {
+func (service *updateService) rollBackCanary(ctx context.Context, record *monitormodels.UpdateRecord, cause string, reasons []string) (monitormodels.UpdateResult, error) {
 	rollbackContext := context.WithoutCancel(ctx)
 	baselineNodeIDs, candidateNodeIDs, err := service.workspaceNodeIDs(record)
 	if err != nil {
-		return models.UpdateResult{}, err
+		return monitormodels.UpdateResult{}, err
 	}
 	service.dependencies.Logger.Warn("update rolling back", "update_id", record.UpdateID, "cause", cause)
 	if err := service.undeployIfDeployed(rollbackContext); err != nil {
-		return models.UpdateResult{}, service.markRecoveryFailed(record, updateStepUndeploy, err)
+		return monitormodels.UpdateResult{}, service.markRecoveryFailed(record, updateStepUndeploy, err)
 	}
 	if err := service.restoreBaseline(rollbackContext, record, baselineNodeIDs, candidateNodeIDs); err != nil {
-		return models.UpdateResult{}, err
+		return monitormodels.UpdateResult{}, err
 	}
 	record.Cause = cause
 	record.Reasons = reasons
-	finalStatus := models.UpdateStatusRolledBack
-	if cause == models.UpdateCauseUser {
-		finalStatus = models.UpdateStatusAborted
+	finalStatus := monitormodels.UpdateStatusRolledBack
+	if cause == monitormodels.UpdateCauseUser {
+		finalStatus = monitormodels.UpdateStatusAborted
 	}
 	if err := service.finishUpdate(record, finalStatus, auditKindUpdateRolledBack); err != nil {
-		return models.UpdateResult{}, err
+		return monitormodels.UpdateResult{}, err
 	}
 	result := updateResultOf(record, 0, nil)
-	if cause == models.UpdateCauseUser {
+	if cause == monitormodels.UpdateCauseUser {
 		return result, nil
 	}
 	return result, monitorerrors.NewErrUpdateRolledBack(record.CandidateVersion, cause, reasons)
 }
 
 // workspaceNodeIDs reads the node ids of the baseline and the candidate spec from their workspaces.
-func (service *updateService) workspaceNodeIDs(record *models.UpdateRecord) ([]string, []string, error) {
+func (service *updateService) workspaceNodeIDs(record *monitormodels.UpdateRecord) ([]string, []string, error) {
 	baselineSpec, err := service.workspaceSpec(record.Baseline)
 	if err != nil {
 		return nil, nil, err
@@ -1466,7 +1470,7 @@ func (service *updateService) workspaceNodeIDs(record *models.UpdateRecord) ([]s
 }
 
 // openWorkspace checks that the workspace folders stay inside FORGE_DIR, then builds the services on them.
-func (service *updateService) openWorkspace(workspace models.UpdateWorkspace, currentTime func() time.Time) (CandidateServices, error) {
+func (service *updateService) openWorkspace(workspace monitormodels.UpdateWorkspace, currentTime func() time.Time) (CandidateServices, error) {
 	if err := GuardWorkspaceInsideForgeDirectory(workspace); err != nil {
 		service.dependencies.Logger.Error("refused an update workspace outside the Forge folder", "error", err)
 		return CandidateServices{}, err
@@ -1475,12 +1479,12 @@ func (service *updateService) openWorkspace(workspace models.UpdateWorkspace, cu
 }
 
 // workspaceSpec opens a workspace and loads its spec.yaml.
-func (service *updateService) workspaceSpec(workspace models.UpdateWorkspace) (*models.WorkflowSpec, error) {
+func (service *updateService) workspaceSpec(workspace monitormodels.UpdateWorkspace) (*designmodels.WorkflowSpec, error) {
 	workspaceServices, err := service.openWorkspace(workspace, service.dependencies.CurrentTime)
 	if err != nil {
 		return nil, err
 	}
-	return workspaceServices.SpecService.GetSpec(models.DefaultSpecPath)
+	return workspaceServices.SpecService.GetSpec(designmodels.DefaultSpecPath)
 }
 
 // undeployIfDeployed calls S51 Undeploy unless nothing is deployed any more (after a failed install or recovery
@@ -1493,7 +1497,7 @@ func (service *updateService) undeployIfDeployed(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if deployment.Status == models.DeploymentStatusUndeployed {
+	if deployment.Status == deploymodels.DeploymentStatusUndeployed {
 		return nil
 	}
 	_, err = service.dependencies.DeployService.Undeploy(ctx)
@@ -1517,7 +1521,7 @@ func (service *updateService) restoreLiveVersionFiles(ctx context.Context, run *
 	if err := service.saveRecord(run.record); err != nil {
 		return err
 	}
-	candidateSpec, err := run.candidate.SpecService.GetSpec(models.DefaultSpecPath)
+	candidateSpec, err := run.candidate.SpecService.GetSpec(designmodels.DefaultSpecPath)
 	if err != nil {
 		return err
 	}
@@ -1526,7 +1530,7 @@ func (service *updateService) restoreLiveVersionFiles(ctx context.Context, run *
 		return err
 	}
 	if candidateSpecHash != run.versionMeta.SpecHash {
-		storedSpecPath := "versions/" + run.versionMeta.Version + "/" + models.DefaultSpecPath
+		storedSpecPath := "versions/" + run.versionMeta.Version + "/" + designmodels.DefaultSpecPath
 		return monitorerrors.NewErrUpdateLiveMismatch(storedSpecPath, "meta.json", candidateSpecHash, run.versionMeta.SpecHash)
 	}
 	run.candidateSpec = candidateSpec
@@ -1536,17 +1540,17 @@ func (service *updateService) restoreLiveVersionFiles(ctx context.Context, run *
 }
 
 // readStoredVersionFiles reads every spec.yaml, forge.lock and prompts/ file that meta.json lists.
-func (service *updateService) readStoredVersionFiles(meta *models.WorkflowVersionMeta) ([]models.VersionSourceFile, error) {
-	storedFiles := []models.VersionSourceFile{}
+func (service *updateService) readStoredVersionFiles(meta *deploymodels.WorkflowVersionMeta) ([]deploymodels.VersionSourceFile, error) {
+	storedFiles := []deploymodels.VersionSourceFile{}
 	for _, fileRecord := range meta.Files {
-		if fileRecord.Path != models.DefaultSpecPath && fileRecord.Path != updateLockFindingPath && !strings.HasPrefix(fileRecord.Path, "prompts/") {
+		if fileRecord.Path != designmodels.DefaultSpecPath && fileRecord.Path != updateLockFindingPath && !strings.HasPrefix(fileRecord.Path, "prompts/") {
 			continue
 		}
 		data, err := service.dependencies.VersionRepository.ReadVersionFile(meta.Version, fileRecord.Path)
 		if err != nil {
 			return nil, err
 		}
-		storedFiles = append(storedFiles, models.VersionSourceFile{Path: fileRecord.Path, Data: data})
+		storedFiles = append(storedFiles, deploymodels.VersionSourceFile{Path: fileRecord.Path, Data: data})
 	}
 	return storedFiles, nil
 }
@@ -1564,15 +1568,15 @@ func (service *updateService) verifyStoredVersion(ctx context.Context, run *upda
 
 // acceptStoredVersion records the simulate gate by verifier without a question (R47).
 func (service *updateService) acceptStoredVersion(ctx context.Context, run *updateRun) error {
-	return service.recordSimulateGate(run, models.GateDeciderVerifier, "reinstall of "+run.versionMeta.Version+" after rollback")
+	return service.recordSimulateGate(run, sharedmodels.GateDeciderVerifier, "reinstall of "+run.versionMeta.Version+" after rollback")
 }
 
 // --- Small helpers shared by the stages ---
 
 // updateResultOf builds the command's result from the record. nodeOrder puts the changed nodes in spec order;
 // nil keeps the findings order.
-func updateResultOf(record *models.UpdateRecord, goodCanaryRuns int, nodeOrder []string) models.UpdateResult {
-	result := models.UpdateResult{
+func updateResultOf(record *monitormodels.UpdateRecord, goodCanaryRuns int, nodeOrder []string) monitormodels.UpdateResult {
+	result := monitormodels.UpdateResult{
 		UpdateID:           record.UpdateID,
 		Status:             record.Status,
 		LiveVersion:        record.LiveVersion,
@@ -1593,7 +1597,7 @@ func updateResultOf(record *models.UpdateRecord, goodCanaryRuns int, nodeOrder [
 }
 
 // changedNodeIDsOf lists the node ids of the findings once: first in nodeOrder, then the rest in findings order.
-func changedNodeIDsOf(findings []models.ChangeFinding, nodeOrder []string) []string {
+func changedNodeIDsOf(findings []designmodels.ChangeFinding, nodeOrder []string) []string {
 	findingNodeIDs := []string{}
 	for _, finding := range findings {
 		if finding.NodeID != "" && !shared.ContainsUpdateText(findingNodeIDs, finding.NodeID) {
@@ -1615,7 +1619,7 @@ func changedNodeIDsOf(findings []models.ChangeFinding, nodeOrder []string) []str
 }
 
 // specNodeIDs lists the node ids of a spec in spec order; a nil spec has none.
-func specNodeIDs(spec *models.WorkflowSpec) []string {
+func specNodeIDs(spec *designmodels.WorkflowSpec) []string {
 	nodeIDs := []string{}
 	if spec == nil {
 		return nodeIDs
@@ -1627,7 +1631,7 @@ func specNodeIDs(spec *models.WorkflowSpec) []string {
 }
 
 // nodeIDsInSpecOrder keeps the wanted node ids that exist in the spec, once each, in spec order; never nil.
-func nodeIDsInSpecOrder(spec *models.WorkflowSpec, wantedNodeIDs []string) []string {
+func nodeIDsInSpecOrder(spec *designmodels.WorkflowSpec, wantedNodeIDs []string) []string {
 	ordered := []string{}
 	for _, nodeID := range specNodeIDs(spec) {
 		if shared.ContainsUpdateText(wantedNodeIDs, nodeID) {

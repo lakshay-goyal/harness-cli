@@ -17,7 +17,9 @@ import (
 	"harness_cli/internal/apperrors/bencherrors"
 	"harness_cli/internal/apperrors/executionerrors"
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/models/pipelinemodels"
+	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/repositories/benchrepositories"
 	"harness_cli/internal/requests"
 	"harness_cli/internal/services/deploy"
@@ -48,9 +50,9 @@ type ExecInputOpener interface {
 	// OpenAnswerFile opens an S19 answer file; its errors come back unchanged.
 	OpenAnswerFile(path string) (shared.Prompter, error)
 	// OpenPersona loads and checks a persona file: missing → ErrExecInputNotFound (3), bad → ErrExecPersonaInvalid (2).
-	OpenPersona(path string) (*models.Persona, error)
+	OpenPersona(path string) (*sharedmodels.Persona, error)
 	// ReadOutputSchema reads an --output-schema file with adapters.ReadOutputSchemaFile.
-	ReadOutputSchema(path string) (models.JSONSchemaSubset, error)
+	ReadOutputSchema(path string) (designmodels.JSONSchemaSubset, error)
 	// BenchWorkspaceMarkerExists says whether <dir>/.forge-bench-workspace is a regular file (S75 R36).
 	BenchWorkspaceMarkerExists(projectDirectory string) (bool, error)
 }
@@ -211,9 +213,9 @@ func (service *execService) finishWithoutPipeline(jsonlSink *adapters.JSONLEvent
 }
 
 // readOutputSchema reads the --output-schema file, or returns an empty schema when the flag was not given.
-func (service *execService) readOutputSchema(path string) (models.JSONSchemaSubset, error) {
+func (service *execService) readOutputSchema(path string) (designmodels.JSONSchemaSubset, error) {
 	if path == "" {
-		return models.JSONSchemaSubset{}, nil
+		return designmodels.JSONSchemaSubset{}, nil
 	}
 	return service.dependencies.InputOpener.ReadOutputSchema(path)
 }
@@ -285,13 +287,13 @@ func (service *execService) newHeadlessPrompter(answerSource execAnswerSource, r
 }
 
 // toExecPipelineRequest builds S69's request: mode new, and the answer-file path only for --answers (Q02).
-func toExecPipelineRequest(request requests.ExecRequest) models.PipelineRequest {
-	return models.PipelineRequest{
-		Mode:        models.PipelineModeNew,
+func toExecPipelineRequest(request requests.ExecRequest) pipelinemodels.PipelineRequest {
+	return pipelinemodels.PipelineRequest{
+		Mode:        pipelinemodels.PipelineModeNew,
 		Goal:        request.Goal,
 		AnswersPath: request.AnswersPath,
 		UseDefaults: false,
-		StopAfter:   models.ProjectPhase(request.StopAfter),
+		StopAfter:   sharedmodels.ProjectPhase(request.StopAfter),
 	}
 }
 
@@ -309,7 +311,7 @@ func (service *execService) logPrompterEventError(prompter *headlessPrompter, an
 }
 
 // fillExecResult copies what the pipeline, the project state and the prompter know into the result.
-func (service *execService) fillExecResult(result adapters.ExecResult, pipelineResult models.PipelineResult, prompter *headlessPrompter, answerSource execAnswerSource) adapters.ExecResult {
+func (service *execService) fillExecResult(result adapters.ExecResult, pipelineResult pipelinemodels.PipelineResult, prompter *headlessPrompter, answerSource execAnswerSource) adapters.ExecResult {
 	result.PipelineRunID = pipelineResult.RunID
 	result.Status = execStatusOf(pipelineResult)
 	result.LastPhase = string(pipelineResult.LastPhase)
@@ -338,10 +340,10 @@ func (service *execService) readPhaseStatuses() []adapters.ExecPhaseStatus {
 	if state == nil {
 		return phaseStatuses
 	}
-	for _, phase := range models.PipelineStepPhases() {
+	for _, phase := range pipelinemodels.PipelineStepPhases() {
 		status := state.Phases[phase].Status
 		if status == "" {
-			status = models.PhaseStatusPending
+			status = sharedmodels.PhaseStatusPending
 		}
 		phaseStatuses = append(phaseStatuses, adapters.ExecPhaseStatus{Phase: string(phase), Status: string(status)})
 	}
@@ -378,7 +380,7 @@ func cutExecErrorMessage(message string) string {
 
 // checkExecResultAgainstSchema checks the result (without its output_schema block) against the --output-schema
 // file. It returns nil, nil when no schema was given, and ErrExecOutputSchemaMismatch when the check fails.
-func checkExecResultAgainstSchema(result adapters.ExecResult, schemaPath string, schema models.JSONSchemaSubset) (*adapters.ExecOutputSchemaCheck, error) {
+func checkExecResultAgainstSchema(result adapters.ExecResult, schemaPath string, schema designmodels.JSONSchemaSubset) (*adapters.ExecOutputSchemaCheck, error) {
 	if schemaPath == "" {
 		return nil, nil
 	}
@@ -392,13 +394,13 @@ func checkExecResultAgainstSchema(result adapters.ExecResult, schemaPath string,
 }
 
 // execSchemaFailureMessages lists every problem S40's CheckOutputSchema finds in the result, never nil.
-func execSchemaFailureMessages(result adapters.ExecResult, schema models.JSONSchemaSubset) []string {
+func execSchemaFailureMessages(result adapters.ExecResult, schema designmodels.JSONSchemaSubset) []string {
 	encodedResult, err := json.Marshal(result)
 	if err != nil {
 		return []string{"the result could not be encoded as JSON: " + err.Error()}
 	}
 	failureMessages := []string{}
-	schemas := map[string]models.JSONSchemaSubset{execOutputSchemaName: schema}
+	schemas := map[string]designmodels.JSONSchemaSubset{execOutputSchemaName: schema}
 	for _, failure := range verify.CheckOutputSchema(encodedResult, execOutputSchemaName, schemas) {
 		failureMessages = append(failureMessages, failure.Message)
 	}
@@ -452,7 +454,7 @@ type execAnswerEventData struct {
 
 // Ask answers one question by the headless rules: an override is never asked and is always no, a default yes
 // becomes no, and every other answer comes from the source unchanged.
-func (prompter *headlessPrompter) Ask(question models.Question) (models.Answer, error) {
+func (prompter *headlessPrompter) Ask(question sharedmodels.Question) (sharedmodels.Answer, error) {
 	// 1. Count every question, also one the source cannot answer.
 	prompter.questionsAsked++
 	// 2. Tell the sinks a question was asked (the persona tells them itself).
@@ -467,12 +469,12 @@ func (prompter *headlessPrompter) Ask(question models.Question) (models.Answer, 
 	// 4. Ask the source. Its error goes back unchanged and no answer is recorded (R19).
 	answer, err := prompter.source.Ask(question)
 	if err != nil {
-		return models.Answer{}, err
+		return sharedmodels.Answer{}, err
 	}
 	// 5. A yes that came from a default never approves (R08).
 	if isDefaultConfirmYes(question, answer) {
 		prompter.answersFromDefaults++
-		return prompter.overrideAnswer(question, models.ConfirmAnswerYes, true, adapters.ExecOverrideDefaultNeverApproves), nil
+		return prompter.overrideAnswer(question, sharedmodels.ConfirmAnswerYes, true, adapters.ExecOverrideDefaultNeverApproves), nil
 	}
 	// 6. Keep the answer, count a default, and tell the sinks (the persona tells them itself).
 	if answer.UsedDefault {
@@ -485,11 +487,11 @@ func (prompter *headlessPrompter) Ask(question models.Question) (models.Answer, 
 }
 
 // overrideAnswer answers no in place of the source, records the override and emits an answer event naming the rule.
-func (prompter *headlessPrompter) overrideAnswer(question models.Question, from string, usedDefault bool, rule string) models.Answer {
-	prompter.overrides = append(prompter.overrides, adapters.ExecOverride{QuestionID: question.ID, From: from, To: models.ConfirmAnswerNo, Rule: rule})
-	eventData := execAnswerEventData{QuestionID: question.ID, Text: models.ConfirmAnswerNo, UsedDefault: usedDefault, OverriddenRule: rule, From: from}
+func (prompter *headlessPrompter) overrideAnswer(question sharedmodels.Question, from string, usedDefault bool, rule string) sharedmodels.Answer {
+	prompter.overrides = append(prompter.overrides, adapters.ExecOverride{QuestionID: question.ID, From: from, To: sharedmodels.ConfirmAnswerNo, Rule: rule})
+	eventData := execAnswerEventData{QuestionID: question.ID, Text: sharedmodels.ConfirmAnswerNo, UsedDefault: usedDefault, OverriddenRule: rule, From: from}
 	prompter.emitEvent(adapters.EventTypeAnswer, eventData)
-	return models.Answer{QuestionID: question.ID, Values: []string{models.ConfirmAnswerNo}, UsedDefault: usedDefault}
+	return sharedmodels.Answer{QuestionID: question.ID, Values: []string{sharedmodels.ConfirmAnswerNo}, UsedDefault: usedDefault}
 }
 
 // emitEvent sends one event stamped with the exec run id and the clock, and keeps the first failure for Exec to log.
@@ -514,10 +516,10 @@ func (prompter *headlessPrompter) keepEventError(err error) {
 type defaultsOnlyPrompter struct{}
 
 // Ask returns the question's default, or ErrExecAnswerRequired when it has none.
-func (prompter defaultsOnlyPrompter) Ask(question models.Question) (models.Answer, error) {
+func (prompter defaultsOnlyPrompter) Ask(question sharedmodels.Question) (sharedmodels.Answer, error) {
 	answer, hasDefault := adapters.DefaultAnswer(question)
 	if !hasDefault {
-		return models.Answer{}, executionerrors.NewErrExecAnswerRequired(question.ID, question.Slot)
+		return sharedmodels.Answer{}, executionerrors.NewErrExecAnswerRequired(question.ID, question.Slot)
 	}
 	return answer, nil
 }
@@ -540,7 +542,7 @@ func (opener execInputOpener) OpenAnswerFile(path string) (shared.Prompter, erro
 }
 
 // OpenPersona loads the persona with S59's repository rooted at the file's folder, then checks it (R10).
-func (opener execInputOpener) OpenPersona(path string) (*models.Persona, error) {
+func (opener execInputOpener) OpenPersona(path string) (*sharedmodels.Persona, error) {
 	personaRepository := benchrepositories.NewBenchTaskRepository(os.DirFS(filepath.Dir(path)), ".")
 	persona, err := personaRepository.FindPersona(filepath.Base(path))
 	if errors.Is(err, fs.ErrNotExist) {
@@ -556,7 +558,7 @@ func (opener execInputOpener) OpenPersona(path string) (*models.Persona, error) 
 }
 
 // ReadOutputSchema reads an --output-schema file with adapters.ReadOutputSchemaFile.
-func (opener execInputOpener) ReadOutputSchema(path string) (models.JSONSchemaSubset, error) {
+func (opener execInputOpener) ReadOutputSchema(path string) (designmodels.JSONSchemaSubset, error) {
 	return adapters.ReadOutputSchemaFile(path)
 }
 

@@ -11,7 +11,8 @@ import (
 	"harness_cli/internal/cli/sharedcommands"
 	"harness_cli/internal/dtos/simulatedtos"
 	"harness_cli/internal/mappers/simulatemappers"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/sharedmodels"
+	"harness_cli/internal/models/verifymodels"
 	"harness_cli/internal/requests"
 	"harness_cli/internal/services/simulate"
 )
@@ -100,7 +101,7 @@ func printSimulationText(output io.Writer, simulationDTO simulatedtos.Simulation
 		fmt.Fprintf(output, "Note: %s\n", note)
 	}
 	fmt.Fprintf(output, "L3 simulation: %s · files in %s\n", simulationDTO.Status, simulationDTO.Directory)
-	if simulationDTO.Status == string(models.CheckStatusPass) || simulationDTO.Status == string(models.CheckStatusWarn) {
+	if simulationDTO.Status == string(sharedmodels.CheckStatusPass) || simulationDTO.Status == string(sharedmodels.CheckStatusWarn) {
 		fmt.Fprintln(output, `Next: review the outputs, then run "forge accept"`)
 	}
 }
@@ -129,7 +130,7 @@ func printSimulationTimeline(output io.Writer, simulationDTO simulatedtos.Simula
 	for index, line := range simulationDTO.Timeline {
 		if index == maxTimelineLinesInText {
 			hiddenCount := len(simulationDTO.Timeline) - maxTimelineLinesInText
-			fmt.Fprintf(output, "… and %d more in %s%s\n", hiddenCount, simulationDTO.Directory, models.SimulationLedgerFileName)
+			fmt.Fprintf(output, "… and %d more in %s%s\n", hiddenCount, simulationDTO.Directory, verifymodels.SimulationLedgerFileName)
 			return
 		}
 		fmt.Fprintln(output, line)
@@ -150,7 +151,7 @@ func printSimulationAssertions(output io.Writer, assertions []simulatedtos.Simul
 	for _, assertion := range assertions {
 		row := fmt.Sprintf("  %-5s %-*s  %s", assertion.Status, idWidth, assertion.ID, assertion.Observed)
 		fmt.Fprintln(output, strings.TrimRight(row, " "))
-		if assertion.Status != string(models.CheckStatusPass) && assertion.Message != "" {
+		if assertion.Status != string(sharedmodels.CheckStatusPass) && assertion.Message != "" {
 			fmt.Fprintf(output, "    %s\n", assertion.Message)
 		}
 	}

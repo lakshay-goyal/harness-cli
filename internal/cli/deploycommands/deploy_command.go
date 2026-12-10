@@ -11,7 +11,7 @@ import (
 	"harness_cli/internal/cli/sharedcommands"
 	"harness_cli/internal/dtos/deploydtos"
 	"harness_cli/internal/mappers/deploymappers"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/deploymodels"
 	"harness_cli/internal/services/deploy"
 )
 
@@ -61,7 +61,7 @@ func buildDeployCommand(deployService deploy.DeployService, probeDeployService d
 		},
 	}
 
-	deployCommand.Flags().StringVar(&target, "target", models.DeployTargetLocalCron, "where to deploy; only local-cron in v1")
+	deployCommand.Flags().StringVar(&target, "target", deploymodels.DeployTargetLocalCron, "where to deploy; only local-cron in v1")
 	deployCommand.Flags().BoolVar(&printAsJSON, "json", false, "print the deployment as JSON")
 	deployCommand.Flags().BoolVar(&probeFirst, "probe", false, "run the live read probe first and deploy only when it passes")
 	deployCommand.SetFlagErrorFunc(sharedcommands.CommandFlagError)

@@ -13,7 +13,8 @@ import (
 
 	"harness_cli/internal/apperrors/simulateerrors"
 	"harness_cli/internal/apperrors/verifyerrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/models/verifymodels"
 	"harness_cli/internal/repositories/simulaterepositories"
 	"harness_cli/internal/repositories/verifyrepositories"
 	"harness_cli/internal/services/design"
@@ -37,7 +38,7 @@ const (
 // LabelEvalCaseService turns the user's acceptance labels into eval cases of the llm node behind each output.
 type LabelEvalCaseService interface {
 	// ExtendEvalSets adds or updates one eval case per usable label and returns what changed.
-	ExtendEvalSets(ctx context.Context) (models.LabelEvalCaseResult, error)
+	ExtendEvalSets(ctx context.Context) (verifymodels.LabelEvalCaseResult, error)
 }
 
 type labelEvalCaseService struct {
@@ -71,60 +72,60 @@ func NewLabelEvalCaseService(
 // labelledCaseCandidate is one label that became a case, before the case is merged into its node's eval set.
 type labelledCaseCandidate struct {
 	labelIndex     int // position among the used labels, so skips can be reported in file order
-	label          models.AcceptanceLabel
+	label          verifymodels.AcceptanceLabel
 	canonicalInput []byte
-	evalCase       models.EvalCase
+	evalCase       verifymodels.EvalCase
 }
 
 // labelledCaseNodePlan is a node's visible and held-out cases after the merge, and what changed in them.
 type labelledCaseNodePlan struct {
 	nodeID         string
-	visibleCases   []models.EvalCase
-	heldOutCases   []models.EvalCase
+	visibleCases   []verifymodels.EvalCase
+	heldOutCases   []verifymodels.EvalCase
 	visibleChanged bool
 	heldOutChanged bool
-	change         models.LabelEvalCaseNodeChange
+	change         verifymodels.LabelEvalCaseNodeChange
 	unchanged      int
 }
 
 // ExtendEvalSets turns every usable acceptance label into an eval case of the llm node behind the labelled output.
 // Everything is read and planned before the first write, and a file is written only when it changed.
-func (service *labelEvalCaseService) ExtendEvalSets(ctx context.Context) (models.LabelEvalCaseResult, error) {
+func (service *labelEvalCaseService) ExtendEvalSets(ctx context.Context) (verifymodels.LabelEvalCaseResult, error) {
 	// 1. Read every acceptance label; without labels there is nothing to do.
 	labels, err := service.acceptanceRepository.FindAcceptanceLabels()
 	if err != nil {
-		return models.LabelEvalCaseResult{}, service.labelsReadFailed(err)
+		return verifymodels.LabelEvalCaseResult{}, service.labelsReadFailed(err)
 	}
 	if len(labels) == 0 {
-		return models.LabelEvalCaseResult{}, nil
+		return verifymodels.LabelEvalCaseResult{}, nil
 	}
 	// 2. Keep only the labels of each simulation run's newest acceptance session.
 	usedLabels := newestSessionLabels(labels)
 	// 3. Load the spec, so each label can be traced back to its llm node.
 	spec, err := service.specService.GetSpec("")
 	if err != nil {
-		return models.LabelEvalCaseResult{}, err
+		return verifymodels.LabelEvalCaseResult{}, err
 	}
 	// 4. Turn each usable label into a candidate case; skipReasons remembers why the others were skipped.
 	skipReasons := make([]string, len(usedLabels))
 	candidates, err := service.buildCandidates(spec, usedLabels, skipReasons)
 	if err != nil {
-		return models.LabelEvalCaseResult{}, err
+		return verifymodels.LabelEvalCaseResult{}, err
 	}
 	// 5. When several labels give the same case, keep the newest label.
 	winners := pickWinningCases(candidates, skipReasons)
 	// 6. Merge the cases into each node's visible and held-out eval sets, in memory only.
 	plans, err := service.planNodeMerges(spec, winners, skipReasons)
 	if err != nil {
-		return models.LabelEvalCaseResult{}, err
+		return verifymodels.LabelEvalCaseResult{}, err
 	}
 	// 7. Stop before the first write when the run was cancelled.
 	if err := ctx.Err(); err != nil {
-		return models.LabelEvalCaseResult{}, verifyerrors.NewErrLabelEvalCasesCancelled(err)
+		return verifymodels.LabelEvalCaseResult{}, verifyerrors.NewErrLabelEvalCasesCancelled(err)
 	}
 	// 8. Write only the files that changed, in spec node order.
 	if err := service.saveNodePlans(plans); err != nil {
-		return models.LabelEvalCaseResult{}, err
+		return verifymodels.LabelEvalCaseResult{}, err
 	}
 	// 9. Report and log the counts.
 	result := buildLabelEvalCaseResult(labels, usedLabels, plans, skipReasons)
@@ -144,14 +145,14 @@ func (service *labelEvalCaseService) labelsReadFailed(err error) error {
 }
 
 // newestSessionLabels keeps, for each simulation run, the labels of its highest session, in file order (R10).
-func newestSessionLabels(labels []models.AcceptanceLabel) []models.AcceptanceLabel {
+func newestSessionLabels(labels []verifymodels.AcceptanceLabel) []verifymodels.AcceptanceLabel {
 	newestSessionByRun := map[string]int{}
 	for _, label := range labels {
 		if label.Session > newestSessionByRun[label.SimulationRunID] {
 			newestSessionByRun[label.SimulationRunID] = label.Session
 		}
 	}
-	usedLabels := []models.AcceptanceLabel{}
+	usedLabels := []verifymodels.AcceptanceLabel{}
 	for _, label := range labels {
 		if label.Session == newestSessionByRun[label.SimulationRunID] {
 			usedLabels = append(usedLabels, label)
@@ -161,7 +162,7 @@ func newestSessionLabels(labels []models.AcceptanceLabel) []models.AcceptanceLab
 }
 
 // buildCandidates turns each used label into a candidate case, or writes its skip reason into skipReasons.
-func (service *labelEvalCaseService) buildCandidates(spec *models.WorkflowSpec, usedLabels []models.AcceptanceLabel, skipReasons []string) ([]labelledCaseCandidate, error) {
+func (service *labelEvalCaseService) buildCandidates(spec *designmodels.WorkflowSpec, usedLabels []verifymodels.AcceptanceLabel, skipReasons []string) ([]labelledCaseCandidate, error) {
 	candidates := []labelledCaseCandidate{}
 	for index, label := range usedLabels {
 		candidate, skipReason, err := service.candidateForLabel(spec, label)
@@ -179,7 +180,7 @@ func (service *labelEvalCaseService) buildCandidates(spec *models.WorkflowSpec, 
 }
 
 // candidateForLabel checks one label, finds its llm node and that node's recorded input, and builds the case.
-func (service *labelEvalCaseService) candidateForLabel(spec *models.WorkflowSpec, label models.AcceptanceLabel) (labelledCaseCandidate, string, error) {
+func (service *labelEvalCaseService) candidateForLabel(spec *designmodels.WorkflowSpec, label verifymodels.AcceptanceLabel) (labelledCaseCandidate, string, error) {
 	if skipReason := guardLabelUsable(label); skipReason != "" {
 		return labelledCaseCandidate{}, skipReason, nil
 	}
@@ -284,28 +285,28 @@ func encodeCanonicalJSON(value any) ([]byte, error) {
 // (the digest's first byte is a multiple of 4), from the node id and the canonical input (R18).
 func acceptanceCaseIdentity(nodeID string, canonicalInput []byte) (string, bool) {
 	digest := sha256.Sum256([]byte(nodeID + "\n" + string(canonicalInput)))
-	caseID := models.AcceptanceEvalCaseIDPrefix + hex.EncodeToString(digest[:])[:acceptanceCaseIDHexLength]
+	caseID := verifymodels.AcceptanceEvalCaseIDPrefix + hex.EncodeToString(digest[:])[:acceptanceCaseIDHexLength]
 	heldOut := digest[0]%labelHeldOutModulus == 0
 	return caseID, heldOut
 }
 
 // buildLabelledCase builds the eval case of one label for the target node (R19, §4.5).
-func buildLabelledCase(label models.AcceptanceLabel, targetNodeID string, canonicalInput []byte, secretScanner shared.SecretScanner) models.EvalCase {
+func buildLabelledCase(label verifymodels.AcceptanceLabel, targetNodeID string, canonicalInput []byte, secretScanner shared.SecretScanner) verifymodels.EvalCase {
 	caseID, heldOut := acceptanceCaseIdentity(targetNodeID, canonicalInput)
-	category := models.EvalCategoryGolden
-	if label.Kind == models.AcceptanceSampleKindEdge {
-		category = models.EvalCategoryBoundary
+	category := verifymodels.EvalCategoryGolden
+	if label.Kind == verifymodels.AcceptanceSampleKindEdge {
+		category = verifymodels.EvalCategoryBoundary
 	}
-	return models.EvalCase{
-		SchemaVersion: models.CurrentEvalCaseSchemaVersion,
+	return verifymodels.EvalCase{
+		SchemaVersion: verifymodels.CurrentEvalCaseSchemaVersion,
 		ID:            caseID,
 		NodeID:        targetNodeID,
 		Category:      category,
-		Source:        models.EvalSourceUserExample,
+		Source:        verifymodels.EvalSourceUserExample,
 		Input:         json.RawMessage(canonicalInput),
 		Expectation:   buildExpectation(label, secretScanner),
 		HeldOut:       heldOut,
-		Label: &models.EvalCaseLabel{
+		Label: &verifymodels.EvalCaseLabel{
 			SimulationRunID: label.SimulationRunID,
 			Session:         label.Session,
 			SampleID:        label.SampleID,
@@ -321,9 +322,9 @@ func buildLabelledCase(label models.AcceptanceLabel, targetNodeID string, canoni
 
 // buildExpectation tells the judge what the user said about the output, and shows that output when there is one.
 // The reason and the output are redacted again and each cut to 500 runes (§4.5).
-func buildExpectation(label models.AcceptanceLabel, secretScanner shared.SecretScanner) string {
+func buildExpectation(label verifymodels.AcceptanceLabel, secretScanner shared.SecretScanner) string {
 	opening := "User rejected this output: "
-	if label.Verdict == models.AcceptanceVerdictPass {
+	if label.Verdict == verifymodels.AcceptanceVerdictPass {
 		opening = "User accepted this output: "
 	}
 	expectation := opening + cutToExpectationLength(shared.RedactText(label.Reason, secretScanner))
@@ -353,11 +354,11 @@ func pickWinningCases(candidates []labelledCaseCandidate, skipReasons []string) 
 			continue
 		}
 		if isNewerLabelCandidate(candidate, winners[winnerIndex]) {
-			skipReasons[winners[winnerIndex].labelIndex] = models.LabelSkipSuperseded
+			skipReasons[winners[winnerIndex].labelIndex] = verifymodels.LabelSkipSuperseded
 			winners[winnerIndex] = candidate
 			continue
 		}
-		skipReasons[candidate.labelIndex] = models.LabelSkipSuperseded
+		skipReasons[candidate.labelIndex] = verifymodels.LabelSkipSuperseded
 	}
 	return winners
 }
@@ -385,7 +386,7 @@ func isNewerLabelCandidate(candidate labelledCaseCandidate, current labelledCase
 }
 
 // planNodeMerges merges the winning cases into the eval sets of their nodes, in spec node order.
-func (service *labelEvalCaseService) planNodeMerges(spec *models.WorkflowSpec, winners []labelledCaseCandidate, skipReasons []string) ([]labelledCaseNodePlan, error) {
+func (service *labelEvalCaseService) planNodeMerges(spec *designmodels.WorkflowSpec, winners []labelledCaseCandidate, skipReasons []string) ([]labelledCaseNodePlan, error) {
 	plans := []labelledCaseNodePlan{}
 	for _, node := range spec.Nodes {
 		nodeCandidates := candidatesOfNode(winners, node.ID)
@@ -414,16 +415,16 @@ func candidatesOfNode(candidates []labelledCaseCandidate, nodeID string) []label
 
 // planNodeMerge reads one node's eval sets and merges its candidates into them. A node without a visible eval
 // set is skipped and its file is not created, so S40 still generates the set (R22, D13).
-func (service *labelEvalCaseService) planNodeMerge(node models.SpecNode, candidates []labelledCaseCandidate, skipReasons []string) (labelledCaseNodePlan, error) {
+func (service *labelEvalCaseService) planNodeMerge(node designmodels.SpecNode, candidates []labelledCaseCandidate, skipReasons []string) (labelledCaseNodePlan, error) {
 	visiblePath, err := evalSetPathForNode(node)
 	if err != nil {
 		return labelledCaseNodePlan{}, err
 	}
-	plan := labelledCaseNodePlan{nodeID: node.ID, change: models.LabelEvalCaseNodeChange{NodeID: node.ID, VisiblePath: visiblePath}}
+	plan := labelledCaseNodePlan{nodeID: node.ID, change: verifymodels.LabelEvalCaseNodeChange{NodeID: node.ID, VisiblePath: visiblePath}}
 	plan.visibleCases, err = service.evalRepository.FindEvalCases(visiblePath)
 	if errors.Is(err, fs.ErrNotExist) {
 		for _, candidate := range candidates {
-			skipReasons[candidate.labelIndex] = models.LabelSkipNoEvalSet
+			skipReasons[candidate.labelIndex] = verifymodels.LabelSkipNoEvalSet
 		}
 		return plan, nil
 	}
@@ -479,7 +480,7 @@ func mergeNodeCases(plan *labelledCaseNodePlan, candidate labelledCaseCandidate,
 		return
 	}
 	if hasCaseWithInput(plan.visibleCases, candidate.canonicalInput) || hasCaseWithInput(plan.heldOutCases, candidate.canonicalInput) {
-		skipReasons[candidate.labelIndex] = models.LabelSkipDuplicateInput
+		skipReasons[candidate.labelIndex] = verifymodels.LabelSkipDuplicateInput
 		return
 	}
 	appendNewCase(plan, newCase)
@@ -487,7 +488,7 @@ func mergeNodeCases(plan *labelledCaseNodePlan, candidate labelledCaseCandidate,
 
 // appendNewCase adds a new case at the end of the held-out cases when its digest holds it out, else at the end
 // of the visible cases. A held-out case never reaches the visible file.
-func appendNewCase(plan *labelledCaseNodePlan, newCase models.EvalCase) {
+func appendNewCase(plan *labelledCaseNodePlan, newCase verifymodels.EvalCase) {
 	if newCase.HeldOut {
 		plan.heldOutCases = append(plan.heldOutCases, newCase)
 		plan.heldOutChanged = true
@@ -500,7 +501,7 @@ func appendNewCase(plan *labelledCaseNodePlan, newCase models.EvalCase) {
 }
 
 // evalCaseIndexByID returns the index of the case with that id, or -1.
-func evalCaseIndexByID(cases []models.EvalCase, caseID string) int {
+func evalCaseIndexByID(cases []verifymodels.EvalCase, caseID string) int {
 	for index, evalCase := range cases {
 		if evalCase.ID == caseID {
 			return index
@@ -510,7 +511,7 @@ func evalCaseIndexByID(cases []models.EvalCase, caseID string) int {
 }
 
 // hasCaseWithInput reports whether a case's canonical input equals the given canonical input.
-func hasCaseWithInput(cases []models.EvalCase, canonicalInput []byte) bool {
+func hasCaseWithInput(cases []verifymodels.EvalCase, canonicalInput []byte) bool {
 	for _, evalCase := range cases {
 		if bytes.Equal(canonicalStoredInput(evalCase.Input), canonicalInput) {
 			return true
@@ -520,7 +521,7 @@ func hasCaseWithInput(cases []models.EvalCase, canonicalInput []byte) bool {
 }
 
 // casesEqual reports whether two cases encode to the same JSON once each input is in canonical form (§4.5).
-func casesEqual(storedCase models.EvalCase, newCase models.EvalCase) bool {
+func casesEqual(storedCase verifymodels.EvalCase, newCase verifymodels.EvalCase) bool {
 	storedCase.Input = canonicalStoredInput(storedCase.Input)
 	newCase.Input = canonicalStoredInput(newCase.Input)
 	storedJSON, storedErr := json.Marshal(storedCase)
@@ -557,19 +558,19 @@ func (service *labelEvalCaseService) savingFailed(nodeID string, err error) erro
 
 // buildLabelEvalCaseResult adds up the counts, lists the skips in label file order and the changed nodes in
 // spec node order (R28).
-func buildLabelEvalCaseResult(labels []models.AcceptanceLabel, usedLabels []models.AcceptanceLabel, plans []labelledCaseNodePlan, skipReasons []string) models.LabelEvalCaseResult {
-	result := models.LabelEvalCaseResult{
+func buildLabelEvalCaseResult(labels []verifymodels.AcceptanceLabel, usedLabels []verifymodels.AcceptanceLabel, plans []labelledCaseNodePlan, skipReasons []string) verifymodels.LabelEvalCaseResult {
+	result := verifymodels.LabelEvalCaseResult{
 		LabelsRead: len(labels),
 		LabelsUsed: len(usedLabels),
-		Skipped:    []models.LabelEvalCaseSkip{},
-		Nodes:      []models.LabelEvalCaseNodeChange{},
+		Skipped:    []verifymodels.LabelEvalCaseSkip{},
+		Nodes:      []verifymodels.LabelEvalCaseNodeChange{},
 	}
 	for index, skipReason := range skipReasons {
 		if skipReason == "" {
 			continue
 		}
 		label := usedLabels[index]
-		skip := models.LabelEvalCaseSkip{
+		skip := verifymodels.LabelEvalCaseSkip{
 			SimulationRunID: label.SimulationRunID,
 			SampleID:        label.SampleID,
 			Reason:          skipReason,
@@ -591,7 +592,7 @@ func buildLabelEvalCaseResult(labels []models.AcceptanceLabel, usedLabels []mode
 }
 
 // logResult logs one info line of counts. It holds no input, output, reason or case id (R27).
-func (service *labelEvalCaseService) logResult(labels []models.AcceptanceLabel, result models.LabelEvalCaseResult) {
+func (service *labelEvalCaseService) logResult(labels []verifymodels.AcceptanceLabel, result verifymodels.LabelEvalCaseResult) {
 	simulationRuns := map[string]bool{}
 	for _, label := range labels {
 		simulationRuns[label.SimulationRunID] = true

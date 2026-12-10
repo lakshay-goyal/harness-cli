@@ -8,7 +8,9 @@ import (
 	"strconv"
 	"strings"
 
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/deploymodels"
+	"harness_cli/internal/models/sharedmodels"
+	"harness_cli/internal/models/verifymodels"
 	"harness_cli/internal/services/design"
 )
 
@@ -31,8 +33,8 @@ const (
 // CanPromote decides whether a candidate may replace the live version (PRD §8.2). Pure: no I/O, no clock.
 // live is nil when nothing is live yet; then only the candidate and evidence rules run.
 // Every failing rule adds one reason, in the order of spec §4.5, so the caller can show them all.
-func CanPromote(candidate models.PromotionCandidate, live *models.VerifyReport) models.PromotionDecision {
-	reasons := []models.PromotionReason{}
+func CanPromote(candidate deploymodels.PromotionCandidate, live *verifymodels.VerifyReport) deploymodels.PromotionDecision {
+	reasons := []deploymodels.PromotionReason{}
 
 	// Rules 1–6: the candidate's report, and how it compares with the live report.
 	reasons = append(reasons, promotionReportReasons(candidate.Report, live)...)
@@ -43,7 +45,7 @@ func CanPromote(candidate models.PromotionCandidate, live *models.VerifyReport) 
 	// Rules 9–11: the canary runs and the monitors.
 	reasons = append(reasons, promotionCanaryReasons(candidate.Evidence)...)
 
-	return models.PromotionDecision{Allowed: len(reasons) == 0, Reasons: reasons}
+	return deploymodels.PromotionDecision{Allowed: len(reasons) == 0, Reasons: reasons}
 }
 
 // isPromotionRateMetric reports whether a metric is a rate in [0, 1] that the rule compares:
@@ -61,13 +63,13 @@ func isPromotionRateMetric(metricName string) bool {
 }
 
 // promotionReportReasons runs rules 1–6. A missing report skips the verdict, metric and criterion rules.
-func promotionReportReasons(candidateReport *models.VerifyReport, liveReport *models.VerifyReport) []models.PromotionReason {
+func promotionReportReasons(candidateReport *verifymodels.VerifyReport, liveReport *verifymodels.VerifyReport) []deploymodels.PromotionReason {
 	if candidateReport == nil {
-		return []models.PromotionReason{{Rule: models.PromotionRuleCandidateReportMissing, Detail: "the candidate has no verify report"}}
+		return []deploymodels.PromotionReason{{Rule: deploymodels.PromotionRuleCandidateReportMissing, Detail: "the candidate has no verify report"}}
 	}
-	reasons := []models.PromotionReason{}
-	if candidateReport.Verdict != models.VerdictPass && candidateReport.Verdict != models.VerdictPassWithWarnings {
-		reasons = append(reasons, models.PromotionReason{Rule: models.PromotionRuleCandidateNotVerified, Detail: "verdict " + candidateReport.Verdict})
+	reasons := []deploymodels.PromotionReason{}
+	if candidateReport.Verdict != verifymodels.VerdictPass && candidateReport.Verdict != verifymodels.VerdictPassWithWarnings {
+		reasons = append(reasons, deploymodels.PromotionReason{Rule: deploymodels.PromotionRuleCandidateNotVerified, Detail: "verdict " + candidateReport.Verdict})
 	}
 	if liveReport == nil {
 		return reasons
@@ -79,11 +81,11 @@ func promotionReportReasons(candidateReport *models.VerifyReport, liveReport *mo
 
 // promotionMetricReasons runs rules 3–5 for every L1 node in both reports, in node id order.
 // A node only one report has is not compared (D11).
-func promotionMetricReasons(candidateReport *models.VerifyReport, liveReport *models.VerifyReport) []models.PromotionReason {
-	candidateNodes := promotionNodesByID(candidateReport.Layers[models.LayerL1].Nodes)
-	liveNodes := promotionNodesByID(liveReport.Layers[models.LayerL1].Nodes)
+func promotionMetricReasons(candidateReport *verifymodels.VerifyReport, liveReport *verifymodels.VerifyReport) []deploymodels.PromotionReason {
+	candidateNodes := promotionNodesByID(candidateReport.Layers[verifymodels.LayerL1].Nodes)
+	liveNodes := promotionNodesByID(liveReport.Layers[verifymodels.LayerL1].Nodes)
 
-	reasons := []models.PromotionReason{}
+	reasons := []deploymodels.PromotionReason{}
 	for _, nodeID := range promotionSortedKeys(liveNodes) {
 		candidateNode, found := candidateNodes[nodeID]
 		if !found {
@@ -95,7 +97,7 @@ func promotionMetricReasons(candidateReport *models.VerifyReport, liveReport *mo
 }
 
 // promotionNodeMetricReasons compares every quality metric of one live node with the candidate, in name order.
-func promotionNodeMetricReasons(nodeID string, liveMetrics map[string]string, candidateMetrics map[string]string) []models.PromotionReason {
+func promotionNodeMetricReasons(nodeID string, liveMetrics map[string]string, candidateMetrics map[string]string) []deploymodels.PromotionReason {
 	metricNames := []string{}
 	for metricName := range liveMetrics {
 		if isPromotionRateMetric(metricName) || metricName == promotionFractionMetricName {
@@ -104,7 +106,7 @@ func promotionNodeMetricReasons(nodeID string, liveMetrics map[string]string, ca
 	}
 	sort.Strings(metricNames)
 
-	reasons := []models.PromotionReason{}
+	reasons := []deploymodels.PromotionReason{}
 	for _, metricName := range metricNames {
 		candidateValue, candidateHasValue := candidateMetrics[metricName]
 		reason, failed := promotionCompareMetric(nodeID, metricName, liveMetrics[metricName], candidateValue, candidateHasValue)
@@ -116,24 +118,24 @@ func promotionNodeMetricReasons(nodeID string, liveMetrics map[string]string, ca
 }
 
 // promotionCompareMetric applies rules 3–5 to one metric. It returns the failing reason, or false when it passes.
-func promotionCompareMetric(nodeID string, metricName string, liveValue string, candidateValue string, candidateHasValue bool) (models.PromotionReason, bool) {
-	reason := models.PromotionReason{NodeID: nodeID, Metric: metricName}
+func promotionCompareMetric(nodeID string, metricName string, liveValue string, candidateValue string, candidateHasValue bool) (deploymodels.PromotionReason, bool) {
+	reason := deploymodels.PromotionReason{NodeID: nodeID, Metric: metricName}
 	if isPromotionEmptyMetric(liveValue) {
 		return reason, false
 	}
 	if !candidateHasValue || isPromotionEmptyMetric(candidateValue) {
-		reason.Rule = models.PromotionRuleMetricMissing
+		reason.Rule = deploymodels.PromotionRuleMetricMissing
 		reason.Detail = fmt.Sprintf("candidate has no value, live %s", liveValue)
 		return reason, true
 	}
 	comparison, isComparable := promotionCompareValues(metricName, candidateValue, liveValue)
 	if !isComparable {
-		reason.Rule = models.PromotionRuleMetricNotComparable
+		reason.Rule = deploymodels.PromotionRuleMetricNotComparable
 		reason.Detail = fmt.Sprintf("candidate %s, live %s", candidateValue, liveValue)
 		return reason, true
 	}
 	if comparison < 0 {
-		reason.Rule = models.PromotionRuleMetricRegressed
+		reason.Rule = deploymodels.PromotionRuleMetricRegressed
 		reason.Detail = fmt.Sprintf("candidate %s < live %s", candidateValue, liveValue)
 		return reason, true
 	}
@@ -214,67 +216,67 @@ func promotionParseFraction(value string) (*big.Int, *big.Int, bool) {
 
 // promotionCriterionReasons runs rule 6: every L4 criterion that passed live must still pass, in id order.
 // The status match is exact, and a missing candidate criterion counts as not passing.
-func promotionCriterionReasons(candidateReport *models.VerifyReport, liveReport *models.VerifyReport) []models.PromotionReason {
-	candidateStatuses := map[string]models.CheckStatus{}
-	for _, criterion := range candidateReport.Layers[models.LayerL4].Criteria {
+func promotionCriterionReasons(candidateReport *verifymodels.VerifyReport, liveReport *verifymodels.VerifyReport) []deploymodels.PromotionReason {
+	candidateStatuses := map[string]sharedmodels.CheckStatus{}
+	for _, criterion := range candidateReport.Layers[verifymodels.LayerL4].Criteria {
 		candidateStatuses[criterion.ID] = criterion.Status
 	}
-	liveStatuses := map[string]models.CheckStatus{}
-	for _, criterion := range liveReport.Layers[models.LayerL4].Criteria {
+	liveStatuses := map[string]sharedmodels.CheckStatus{}
+	for _, criterion := range liveReport.Layers[verifymodels.LayerL4].Criteria {
 		liveStatuses[criterion.ID] = criterion.Status
 	}
 
-	reasons := []models.PromotionReason{}
+	reasons := []deploymodels.PromotionReason{}
 	for _, criterionID := range promotionSortedStatusKeys(liveStatuses) {
-		if liveStatuses[criterionID] != models.CheckStatusPass {
+		if liveStatuses[criterionID] != sharedmodels.CheckStatusPass {
 			continue
 		}
 		candidateStatus, found := candidateStatuses[criterionID]
-		if found && candidateStatus == models.CheckStatusPass {
+		if found && candidateStatus == sharedmodels.CheckStatusPass {
 			continue
 		}
 		detail := fmt.Sprintf("candidate %s, live pass", candidateStatus)
 		if !found {
 			detail = "candidate has no result, live pass"
 		}
-		reasons = append(reasons, models.PromotionReason{Rule: models.PromotionRuleCriterionRegressed, Metric: criterionID, Detail: detail})
+		reasons = append(reasons, deploymodels.PromotionReason{Rule: deploymodels.PromotionRuleCriterionRegressed, Metric: criterionID, Detail: detail})
 	}
 	return reasons
 }
 
 // promotionRegressionReasons runs rules 7–8. Invalid counts skip rule 8.
-func promotionRegressionReasons(evidence models.PromotionEvidence) []models.PromotionReason {
+func promotionRegressionReasons(evidence deploymodels.PromotionEvidence) []deploymodels.PromotionReason {
 	run := evidence.RegressionTestsRun
 	passed := evidence.RegressionTestsPassed
 	if run < 0 || passed < 0 || passed > run {
-		return []models.PromotionReason{{Rule: models.PromotionRuleRegressionEvidenceInvalid, Detail: fmt.Sprintf("passed %d of %d", passed, run)}}
+		return []deploymodels.PromotionReason{{Rule: deploymodels.PromotionRuleRegressionEvidenceInvalid, Detail: fmt.Sprintf("passed %d of %d", passed, run)}}
 	}
 	if passed < run {
-		return []models.PromotionReason{{Rule: models.PromotionRuleRegressionTestsFailed, Detail: fmt.Sprintf("passed %d of %d", passed, run)}}
+		return []deploymodels.PromotionReason{{Rule: deploymodels.PromotionRuleRegressionTestsFailed, Detail: fmt.Sprintf("passed %d of %d", passed, run)}}
 	}
-	return []models.PromotionReason{}
+	return []deploymodels.PromotionReason{}
 }
 
 // promotionCanaryReasons runs rules 9–11. Fewer than one required run skips rule 11 (D13).
-func promotionCanaryReasons(evidence models.PromotionEvidence) []models.PromotionReason {
-	reasons := []models.PromotionReason{}
+func promotionCanaryReasons(evidence deploymodels.PromotionEvidence) []deploymodels.PromotionReason {
+	reasons := []deploymodels.PromotionReason{}
 	canaryConfigured := evidence.CanaryRunsRequired >= 1
 	if !canaryConfigured {
-		reasons = append(reasons, models.PromotionReason{Rule: models.PromotionRuleCanaryNotConfigured, Detail: fmt.Sprintf("%d canary runs required", evidence.CanaryRunsRequired)})
+		reasons = append(reasons, deploymodels.PromotionReason{Rule: deploymodels.PromotionRuleCanaryNotConfigured, Detail: fmt.Sprintf("%d canary runs required", evidence.CanaryRunsRequired)})
 	}
 	if evidence.MonitorTripped {
-		reasons = append(reasons, models.PromotionReason{Rule: models.PromotionRuleCanaryMonitorTripped, Detail: "a monitor tripped during the canary"})
+		reasons = append(reasons, deploymodels.PromotionReason{Rule: deploymodels.PromotionRuleCanaryMonitorTripped, Detail: "a monitor tripped during the canary"})
 	}
 	if canaryConfigured && evidence.CanaryRunsSucceeded < evidence.CanaryRunsRequired {
-		reasons = append(reasons, models.PromotionReason{Rule: models.PromotionRuleCanaryIncomplete,
+		reasons = append(reasons, deploymodels.PromotionReason{Rule: deploymodels.PromotionRuleCanaryIncomplete,
 			Detail: fmt.Sprintf("%d of %d canary runs succeeded", evidence.CanaryRunsSucceeded, evidence.CanaryRunsRequired)})
 	}
 	return reasons
 }
 
 // promotionNodesByID puts L1 node results in a map by node id.
-func promotionNodesByID(nodes []models.NodeResult) map[string]models.NodeResult {
-	nodesByID := map[string]models.NodeResult{}
+func promotionNodesByID(nodes []verifymodels.NodeResult) map[string]verifymodels.NodeResult {
+	nodesByID := map[string]verifymodels.NodeResult{}
 	for _, node := range nodes {
 		nodesByID[node.ID] = node
 	}
@@ -282,7 +284,7 @@ func promotionNodesByID(nodes []models.NodeResult) map[string]models.NodeResult 
 }
 
 // promotionSortedKeys lists the node ids of a map in sorted order.
-func promotionSortedKeys(nodesByID map[string]models.NodeResult) []string {
+func promotionSortedKeys(nodesByID map[string]verifymodels.NodeResult) []string {
 	nodeIDs := []string{}
 	for nodeID := range nodesByID {
 		nodeIDs = append(nodeIDs, nodeID)
@@ -292,7 +294,7 @@ func promotionSortedKeys(nodesByID map[string]models.NodeResult) []string {
 }
 
 // promotionSortedStatusKeys lists the criterion ids of a map in sorted order.
-func promotionSortedStatusKeys(statusesByID map[string]models.CheckStatus) []string {
+func promotionSortedStatusKeys(statusesByID map[string]sharedmodels.CheckStatus) []string {
 	criterionIDs := []string{}
 	for criterionID := range statusesByID {
 		criterionIDs = append(criterionIDs, criterionID)

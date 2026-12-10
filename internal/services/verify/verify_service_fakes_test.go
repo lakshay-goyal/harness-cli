@@ -10,7 +10,10 @@ import (
 	"time"
 
 	"harness_cli/internal/adapters"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/models/intakemodels"
+	"harness_cli/internal/models/sharedmodels"
+	"harness_cli/internal/models/verifymodels"
 	"harness_cli/internal/repositories/designrepositories"
 	"harness_cli/internal/repositories/intakerepositories"
 	"harness_cli/internal/repositories/sharedrepositories"
@@ -75,33 +78,33 @@ func (log *verifyLadderCallLog) lastIndexOf(prefix string) int {
 type verifyLadderFakePhaseService struct {
 	shared.PhaseService
 	log           *verifyLadderCallLog
-	state         *models.ProjectState
+	state         *sharedmodels.ProjectState
 	stateError    error
 	startError    error
 	recordError   error
 	completeError error
 	blockError    error
-	gates         []models.GateRecord
+	gates         []sharedmodels.GateRecord
 	blockReasons  []string
 	phaseCalls    int
 }
 
 // CurrentState returns the canned state.
-func (service *verifyLadderFakePhaseService) CurrentState() (*models.ProjectState, error) {
+func (service *verifyLadderFakePhaseService) CurrentState() (*sharedmodels.ProjectState, error) {
 	service.phaseCalls++
 	service.log.add("CurrentState")
 	return service.state, service.stateError
 }
 
 // StartPhase records the phase.
-func (service *verifyLadderFakePhaseService) StartPhase(phase models.ProjectPhase) error {
+func (service *verifyLadderFakePhaseService) StartPhase(phase sharedmodels.ProjectPhase) error {
 	service.phaseCalls++
 	service.log.add("StartPhase " + string(phase))
 	return service.startError
 }
 
 // RecordGate records the gate.
-func (service *verifyLadderFakePhaseService) RecordGate(gate models.GateRecord) error {
+func (service *verifyLadderFakePhaseService) RecordGate(gate sharedmodels.GateRecord) error {
 	service.phaseCalls++
 	service.log.add("RecordGate " + string(gate.Gate))
 	service.gates = append(service.gates, gate)
@@ -109,14 +112,14 @@ func (service *verifyLadderFakePhaseService) RecordGate(gate models.GateRecord) 
 }
 
 // CompletePhase records the phase.
-func (service *verifyLadderFakePhaseService) CompletePhase(phase models.ProjectPhase) error {
+func (service *verifyLadderFakePhaseService) CompletePhase(phase sharedmodels.ProjectPhase) error {
 	service.phaseCalls++
 	service.log.add("CompletePhase " + string(phase))
 	return service.completeError
 }
 
 // BlockPhase records the phase and the reason.
-func (service *verifyLadderFakePhaseService) BlockPhase(phase models.ProjectPhase, reason string) error {
+func (service *verifyLadderFakePhaseService) BlockPhase(phase sharedmodels.ProjectPhase, reason string) error {
 	service.phaseCalls++
 	service.log.add("BlockPhase " + string(phase))
 	service.blockReasons = append(service.blockReasons, reason)
@@ -126,12 +129,12 @@ func (service *verifyLadderFakePhaseService) BlockPhase(phase models.ProjectPhas
 // verifyLadderFakeLintService returns a canned lint report and error.
 type verifyLadderFakeLintService struct {
 	log    *verifyLadderCallLog
-	report models.LintReport
+	report designmodels.LintReport
 	err    error
 }
 
 // LintSpec records the path and returns the canned answer.
-func (service *verifyLadderFakeLintService) LintSpec(specPath string) (models.LintReport, error) {
+func (service *verifyLadderFakeLintService) LintSpec(specPath string) (designmodels.LintReport, error) {
 	service.log.add("LintSpec " + specPath)
 	return service.report, service.err
 }
@@ -139,32 +142,32 @@ func (service *verifyLadderFakeLintService) LintSpec(specPath string) (models.Li
 // verifyLadderFakeCostService returns a canned projection and error.
 type verifyLadderFakeCostService struct {
 	shared.CostService
-	projection models.CostProjection
+	projection sharedmodels.CostProjection
 	err        error
 }
 
 // ProjectMonthlyCost returns the canned projection.
-func (service *verifyLadderFakeCostService) ProjectMonthlyCost(spec *models.WorkflowSpec, intent *models.IntentContract) (models.CostProjection, error) {
+func (service *verifyLadderFakeCostService) ProjectMonthlyCost(spec *designmodels.WorkflowSpec, intent *intakemodels.IntentContract) (sharedmodels.CostProjection, error) {
 	return service.projection, service.err
 }
 
 // verifyLadderFakeNodeTestService answers RunNodeTests with the canned result of every asked node it knows.
 type verifyLadderFakeNodeTestService struct {
 	log         *verifyLadderCallLog
-	resultsByID map[string]models.NodeResult
-	status      models.CheckStatus
+	resultsByID map[string]verifymodels.NodeResult
+	status      sharedmodels.CheckStatus
 	err         error
 	calls       [][]string
 }
 
 // RunNodeTests records the ids and returns one node result per known id.
-func (service *verifyLadderFakeNodeTestService) RunNodeTests(ctx context.Context, nodeIDs []string) (models.LayerResult, error) {
+func (service *verifyLadderFakeNodeTestService) RunNodeTests(ctx context.Context, nodeIDs []string) (verifymodels.LayerResult, error) {
 	service.log.add("RunNodeTests " + strings.Join(nodeIDs, ","))
 	service.calls = append(service.calls, append([]string{}, nodeIDs...))
 	if service.err != nil {
-		return models.LayerResult{}, service.err
+		return verifymodels.LayerResult{}, service.err
 	}
-	layer := models.LayerResult{Status: service.status}
+	layer := verifymodels.LayerResult{Status: service.status}
 	for _, nodeID := range nodeIDs {
 		result, found := service.resultsByID[nodeID]
 		if found {
@@ -184,13 +187,13 @@ type verifyLadderLLMEvalCall struct {
 type verifyLadderFakeLLMEvalService struct {
 	LLMEvalService
 	log         *verifyLadderCallLog
-	resultsByID map[string]models.NodeResult
+	resultsByID map[string]verifymodels.NodeResult
 	errorsByID  map[string]error
 	calls       []verifyLadderLLMEvalCall
 }
 
 // EvaluateNode records the call and returns the canned answer.
-func (service *verifyLadderFakeLLMEvalService) EvaluateNode(ctx context.Context, nodeID string, k int) (models.NodeResult, error) {
+func (service *verifyLadderFakeLLMEvalService) EvaluateNode(ctx context.Context, nodeID string, k int) (verifymodels.NodeResult, error) {
 	service.log.add("EvaluateNode " + nodeID)
 	service.calls = append(service.calls, verifyLadderLLMEvalCall{nodeID: nodeID, k: k})
 	return service.resultsByID[nodeID], service.errorsByID[nodeID]
@@ -199,21 +202,21 @@ func (service *verifyLadderFakeLLMEvalService) EvaluateNode(ctx context.Context,
 // verifyLadderFakeTrajectoryEvalService answers EvaluateAgentNode from canned results and errors.
 type verifyLadderFakeTrajectoryEvalService struct {
 	log         *verifyLadderCallLog
-	resultsByID map[string]models.NodeResult
+	resultsByID map[string]verifymodels.NodeResult
 	errorsByID  map[string]error
 	calls       []string
 }
 
 // EvaluateAgentNode records the call and returns the canned error, the canned result, or unknown for a node it does not know.
-func (service *verifyLadderFakeTrajectoryEvalService) EvaluateAgentNode(ctx context.Context, nodeID string) (models.NodeResult, error) {
+func (service *verifyLadderFakeTrajectoryEvalService) EvaluateAgentNode(ctx context.Context, nodeID string) (verifymodels.NodeResult, error) {
 	service.log.add("EvaluateAgentNode " + nodeID)
 	service.calls = append(service.calls, nodeID)
 	if err := service.errorsByID[nodeID]; err != nil {
-		return models.NodeResult{}, err
+		return verifymodels.NodeResult{}, err
 	}
 	result, found := service.resultsByID[nodeID]
 	if !found {
-		return models.NodeResult{ID: nodeID, Kind: models.NodeKindAgent, Status: models.CheckStatusUnknown}, nil
+		return verifymodels.NodeResult{ID: nodeID, Kind: designmodels.NodeKindAgent, Status: sharedmodels.CheckStatusUnknown}, nil
 	}
 	return result, nil
 }
@@ -221,12 +224,12 @@ func (service *verifyLadderFakeTrajectoryEvalService) EvaluateAgentNode(ctx cont
 // verifyLadderFakeEdgeTestService returns a canned L2 layer and error.
 type verifyLadderFakeEdgeTestService struct {
 	log   *verifyLadderCallLog
-	layer models.LayerResult
+	layer verifymodels.LayerResult
 	err   error
 }
 
 // RunEdgeTests records the call and returns the canned answer.
-func (service *verifyLadderFakeEdgeTestService) RunEdgeTests(ctx context.Context) (models.LayerResult, error) {
+func (service *verifyLadderFakeEdgeTestService) RunEdgeTests(ctx context.Context) (verifymodels.LayerResult, error) {
 	service.log.add("RunEdgeTests")
 	return service.layer, service.err
 }
@@ -235,14 +238,14 @@ func (service *verifyLadderFakeEdgeTestService) RunEdgeTests(ctx context.Context
 type verifyLadderFakeSimulationService struct {
 	simulate.SimulationService
 	log      *verifyLadderCallLog
-	layer    models.LayerResult
+	layer    verifymodels.LayerResult
 	runID    string
 	err      error
 	requests []requests.SimulateRequest
 }
 
 // Simulate records the request and returns the canned answer.
-func (service *verifyLadderFakeSimulationService) Simulate(ctx context.Context, request requests.SimulateRequest) (models.LayerResult, string, error) {
+func (service *verifyLadderFakeSimulationService) Simulate(ctx context.Context, request requests.SimulateRequest) (verifymodels.LayerResult, string, error) {
 	service.log.add("Simulate")
 	service.requests = append(service.requests, request)
 	return service.layer, service.runID, service.err
@@ -286,12 +289,12 @@ type verifyLadderFakeHTMLWriter struct {
 	forgeStore         storage.FileStore
 	path               string
 	err                error
-	reports            []*models.VerifyReport
+	reports            []*verifymodels.VerifyReport
 	reportSavedAtWrite []bool
 }
 
 // WriteHTMLReport records the report and whether a report file was already in reports/.
-func (writer *verifyLadderFakeHTMLWriter) WriteHTMLReport(report *models.VerifyReport) (string, error) {
+func (writer *verifyLadderFakeHTMLWriter) WriteHTMLReport(report *verifymodels.VerifyReport) (string, error) {
 	writer.log.add("WriteHTMLReport")
 	writer.reports = append(writer.reports, report)
 	files, err := writer.forgeStore.ListFiles("reports")
@@ -316,7 +319,7 @@ type verifyLadderFakeAgentEvalRunner struct {
 }
 
 // RunAgentEval records the call and returns the canned error of the case.
-func (runner *verifyLadderFakeAgentEvalRunner) RunAgentEval(ctx context.Context, spec *models.WorkflowSpec, node models.SpecNode, runID string, caseID string, caseInput json.RawMessage) error {
+func (runner *verifyLadderFakeAgentEvalRunner) RunAgentEval(ctx context.Context, spec *designmodels.WorkflowSpec, node designmodels.SpecNode, runID string, caseID string, caseInput json.RawMessage) error {
 	runner.log.add("RunAgentEval " + runID)
 	specID := ""
 	if spec != nil {
@@ -333,7 +336,7 @@ type verifyLadderSpecHashFailingService struct {
 }
 
 // SpecHash returns the canned error.
-func (service *verifyLadderSpecHashFailingService) SpecHash(spec *models.WorkflowSpec) (string, error) {
+func (service *verifyLadderSpecHashFailingService) SpecHash(spec *designmodels.WorkflowSpec) (string, error) {
 	return "", service.err
 }
 
@@ -367,8 +370,8 @@ type verifyLadderServiceFixture struct {
 	evalProjectStore        storage.FileStore                    // nil means projectStore
 	specHashError           error                                // nil means the real SpecHash
 	countingEventRepository *verifyLadderCountingEventRepository // nil means the real event repository, uncounted
-	spec                    *models.WorkflowSpec
-	intent                  *models.IntentContract
+	spec                    *designmodels.WorkflowSpec
+	intent                  *intakemodels.IntentContract
 	log                     *verifyLadderCallLog
 	phaseService            *verifyLadderFakePhaseService
 	lintService             *verifyLadderFakeLintService
@@ -387,24 +390,24 @@ type verifyLadderServiceFixture struct {
 }
 
 // verifyLadderTestSpec is fetch (action, read) → draft (llm) → publish (action, external_write), with data edges.
-func verifyLadderTestSpec() *models.WorkflowSpec {
-	return &models.WorkflowSpec{
+func verifyLadderTestSpec() *designmodels.WorkflowSpec {
+	return &designmodels.WorkflowSpec{
 		Version: 1,
 		ID:      "x-scheduled-posts",
 		Intent:  "intent.yaml",
-		Trigger: models.SpecTrigger{Type: models.SpecTriggerSchedule, Cron: "0 9 * * 1-5"},
-		Nodes: []models.SpecNode{
-			{ID: "fetch", Kind: models.NodeKindAction, Effects: models.NodeEffectRead},
-			{ID: "draft", Kind: models.NodeKindLLM, Effects: models.NodeEffectNone, In: map[string]string{"item": "fetch.out"}},
-			{ID: "publish", Kind: models.NodeKindAction, Effects: models.NodeEffectExternalWrite, In: map[string]string{"text": "draft.out.text"}},
+		Trigger: designmodels.SpecTrigger{Type: designmodels.SpecTriggerSchedule, Cron: "0 9 * * 1-5"},
+		Nodes: []designmodels.SpecNode{
+			{ID: "fetch", Kind: designmodels.NodeKindAction, Effects: designmodels.NodeEffectRead},
+			{ID: "draft", Kind: designmodels.NodeKindLLM, Effects: designmodels.NodeEffectNone, In: map[string]string{"item": "fetch.out"}},
+			{ID: "publish", Kind: designmodels.NodeKindAction, Effects: designmodels.NodeEffectExternalWrite, In: map[string]string{"text": "draft.out.text"}},
 		},
 		Edges: [][2]string{{"fetch", "draft"}, {"draft", "publish"}},
 	}
 }
 
 // verifyLadderPassingNode returns a passing result of one node.
-func verifyLadderPassingNode(nodeID string, kind string) models.NodeResult {
-	return models.NodeResult{ID: nodeID, Kind: kind, Status: models.CheckStatusPass}
+func verifyLadderPassingNode(nodeID string, kind string) verifymodels.NodeResult {
+	return verifymodels.NodeResult{ID: nodeID, Kind: kind, Status: sharedmodels.CheckStatusPass}
 }
 
 // newVerifyLadderServiceFixture returns fakes for a passing full ladder over verifyLadderTestSpec.
@@ -420,34 +423,34 @@ func newVerifyLadderServiceFixture(t *testing.T) *verifyLadderServiceFixture {
 		spec:         verifyLadderTestSpec(),
 		intent:       testutil.NewJobSearchIntent(),
 		log:          callLog,
-		phaseService: &verifyLadderFakePhaseService{log: callLog, state: &models.ProjectState{BuildCostUSD: 1.42}},
-		lintService:  &verifyLadderFakeLintService{log: callLog, report: models.LintReport{SpecPath: "spec.yaml", Findings: []models.LintFinding{}, RulesRun: 14, Passed: true}},
-		costService:  &verifyLadderFakeCostService{projection: models.CostProjection{TotalUSDPerMonth: 3.10}},
-		nodeTestService: &verifyLadderFakeNodeTestService{log: callLog, status: models.CheckStatusPass, resultsByID: map[string]models.NodeResult{
-			"fetch":   verifyLadderPassingNode("fetch", models.NodeKindAction),
-			"publish": verifyLadderPassingNode("publish", models.NodeKindAction),
-			"clean":   verifyLadderPassingNode("clean", models.NodeKindTransform),
-			"guard":   verifyLadderPassingNode("guard", models.NodeKindCheck),
-			"load":    verifyLadderPassingNode("load", models.NodeKindTransform),
-			"shape":   verifyLadderPassingNode("shape", models.NodeKindTransform),
+		phaseService: &verifyLadderFakePhaseService{log: callLog, state: &sharedmodels.ProjectState{BuildCostUSD: 1.42}},
+		lintService:  &verifyLadderFakeLintService{log: callLog, report: designmodels.LintReport{SpecPath: "spec.yaml", Findings: []designmodels.LintFinding{}, RulesRun: 14, Passed: true}},
+		costService:  &verifyLadderFakeCostService{projection: sharedmodels.CostProjection{TotalUSDPerMonth: 3.10}},
+		nodeTestService: &verifyLadderFakeNodeTestService{log: callLog, status: sharedmodels.CheckStatusPass, resultsByID: map[string]verifymodels.NodeResult{
+			"fetch":   verifyLadderPassingNode("fetch", designmodels.NodeKindAction),
+			"publish": verifyLadderPassingNode("publish", designmodels.NodeKindAction),
+			"clean":   verifyLadderPassingNode("clean", designmodels.NodeKindTransform),
+			"guard":   verifyLadderPassingNode("guard", designmodels.NodeKindCheck),
+			"load":    verifyLadderPassingNode("load", designmodels.NodeKindTransform),
+			"shape":   verifyLadderPassingNode("shape", designmodels.NodeKindTransform),
 		}},
-		llmEvalService: &verifyLadderFakeLLMEvalService{log: callLog, errorsByID: map[string]error{}, resultsByID: map[string]models.NodeResult{
-			"draft": {ID: "draft", Kind: models.NodeKindLLM, Status: models.CheckStatusPass, Metrics: map[string]string{"rubric_pass": "0.92"}},
+		llmEvalService: &verifyLadderFakeLLMEvalService{log: callLog, errorsByID: map[string]error{}, resultsByID: map[string]verifymodels.NodeResult{
+			"draft": {ID: "draft", Kind: designmodels.NodeKindLLM, Status: sharedmodels.CheckStatusPass, Metrics: map[string]string{"rubric_pass": "0.92"}},
 		}},
-		trajectoryEvalService: &verifyLadderFakeTrajectoryEvalService{log: callLog, resultsByID: map[string]models.NodeResult{}, errorsByID: map[string]error{}},
-		edgeTestService: &verifyLadderFakeEdgeTestService{log: callLog, layer: models.LayerResult{Status: models.CheckStatusPass, Edges: []models.EdgeResult{
-			{From: "fetch", To: "draft", Status: models.CheckStatusPass},
-			{From: "draft", To: "publish", Status: models.CheckStatusPass},
+		trajectoryEvalService: &verifyLadderFakeTrajectoryEvalService{log: callLog, resultsByID: map[string]verifymodels.NodeResult{}, errorsByID: map[string]error{}},
+		edgeTestService: &verifyLadderFakeEdgeTestService{log: callLog, layer: verifymodels.LayerResult{Status: sharedmodels.CheckStatusPass, Edges: []verifymodels.EdgeResult{
+			{From: "fetch", To: "draft", Status: sharedmodels.CheckStatusPass},
+			{From: "draft", To: "publish", Status: sharedmodels.CheckStatusPass},
 		}}},
-		simulationService: &verifyLadderFakeSimulationService{log: callLog, runID: verifyLadderTestRunID, layer: models.LayerResult{
-			Status: models.CheckStatusPass, Simulation: &models.SimulationResult{RunID: verifyLadderTestRunID, Window: "7d"},
+		simulationService: &verifyLadderFakeSimulationService{log: callLog, runID: verifyLadderTestRunID, layer: verifymodels.LayerResult{
+			Status: sharedmodels.CheckStatusPass, Simulation: &verifymodels.SimulationResult{RunID: verifyLadderTestRunID, Window: "7d"},
 		}},
-		holisticJudgeService: &verifyLadderFakeHolisticJudgeService{log: callLog, outcome: HolisticJudgeOutcome{Layer: models.LayerResult{
-			Status: models.CheckStatusPass, Criteria: []models.CriterionResult{{ID: "SC3", Status: models.CheckStatusPass}},
+		holisticJudgeService: &verifyLadderFakeHolisticJudgeService{log: callLog, outcome: HolisticJudgeOutcome{Layer: verifymodels.LayerResult{
+			Status: sharedmodels.CheckStatusPass, Criteria: []verifymodels.CriterionResult{{ID: "SC3", Status: sharedmodels.CheckStatusPass}},
 			JudgeHumanAgreement: &judgeHumanAgreement,
 		}}},
-		traceabilityService: &verifyLadderFakeTraceabilityService{log: callLog, outcome: design.TraceabilityOutcome{Layer: models.LayerResult{
-			Status: models.CheckStatusPass, Criteria: []models.CriterionResult{{ID: "SC1", Status: models.CheckStatusPass}, {ID: "SC3", Status: models.CheckStatusPass}},
+		traceabilityService: &verifyLadderFakeTraceabilityService{log: callLog, outcome: design.TraceabilityOutcome{Layer: verifymodels.LayerResult{
+			Status: sharedmodels.CheckStatusPass, Criteria: []verifymodels.CriterionResult{{ID: "SC1", Status: sharedmodels.CheckStatusPass}, {ID: "SC3", Status: sharedmodels.CheckStatusPass}},
 		}}},
 		htmlWriter: &verifyLadderFakeHTMLWriter{log: callLog, forgeStore: forgeStore, path: verifyLadderTestHTMLPath},
 		clock:      testutil.FixedClock(),
@@ -504,7 +507,7 @@ func (fixture *verifyLadderServiceFixture) build(t *testing.T) VerifyService {
 	t.Helper()
 
 	if fixture.spec != nil {
-		if err := designrepositories.NewSpecRepository(fixture.forgeStore).SaveSpec(models.DefaultSpecPath, fixture.spec); err != nil {
+		if err := designrepositories.NewSpecRepository(fixture.forgeStore).SaveSpec(designmodels.DefaultSpecPath, fixture.spec); err != nil {
 			t.Fatalf("could not save the spec: %v", err)
 		}
 	}
@@ -565,14 +568,14 @@ func (fixture *verifyLadderServiceFixture) reportFiles(t *testing.T) []string {
 func (fixture *verifyLadderServiceFixture) saveEvalCases(t *testing.T, casesPath string, caseIDs ...string) {
 	t.Helper()
 
-	cases := []models.EvalCase{}
+	cases := []verifymodels.EvalCase{}
 	for _, caseID := range caseIDs {
-		cases = append(cases, models.EvalCase{
-			SchemaVersion: models.CurrentEvalCaseSchemaVersion,
+		cases = append(cases, verifymodels.EvalCase{
+			SchemaVersion: verifymodels.CurrentEvalCaseSchemaVersion,
 			ID:            caseID,
 			NodeID:        "triage",
-			Category:      models.EvalCategoryGolden,
-			Source:        models.EvalSourceIntent,
+			Category:      verifymodels.EvalCategoryGolden,
+			Source:        verifymodels.EvalSourceIntent,
 			Input:         json.RawMessage(`{"inbox":"` + caseID + `"}`),
 			Expectation:   "JUDGE-ONLY expectation text",
 			CanaryToken:   "CANARY-7f3a",
@@ -595,12 +598,12 @@ func (fixture *verifyLadderServiceFixture) appendEvent(t *testing.T, runID strin
 }
 
 // verifyLadderAllNotes returns every note of every layer of the report.
-func verifyLadderAllNotes(report *models.VerifyReport) []string {
+func verifyLadderAllNotes(report *verifymodels.VerifyReport) []string {
 	notes := []string{}
 	if report == nil {
 		return notes
 	}
-	for _, layerName := range []string{models.LayerL0, models.LayerL1, models.LayerL2, models.LayerL3, models.LayerL4} {
+	for _, layerName := range []string{verifymodels.LayerL0, verifymodels.LayerL1, verifymodels.LayerL2, verifymodels.LayerL3, verifymodels.LayerL4} {
 		notes = append(notes, report.Layers[layerName].Notes...)
 	}
 	return notes
@@ -617,25 +620,25 @@ func verifyLadderHasNote(notes []string, text string) bool {
 }
 
 // verifyLadderFindNode returns the L1 result of a node.
-func verifyLadderFindNode(report *models.VerifyReport, nodeID string) (models.NodeResult, bool) {
+func verifyLadderFindNode(report *verifymodels.VerifyReport, nodeID string) (verifymodels.NodeResult, bool) {
 	if report == nil {
-		return models.NodeResult{}, false
+		return verifymodels.NodeResult{}, false
 	}
-	for _, node := range report.Layers[models.LayerL1].Nodes {
+	for _, node := range report.Layers[verifymodels.LayerL1].Nodes {
 		if node.ID == nodeID {
 			return node, true
 		}
 	}
-	return models.NodeResult{}, false
+	return verifymodels.NodeResult{}, false
 }
 
 // verifyLadderLayerNames returns the layer names of the report in ladder order.
-func verifyLadderLayerNames(report *models.VerifyReport) []string {
+func verifyLadderLayerNames(report *verifymodels.VerifyReport) []string {
 	names := []string{}
 	if report == nil {
 		return names
 	}
-	for _, layerName := range []string{models.LayerL0, models.LayerL1, models.LayerL2, models.LayerL3, models.LayerL4, models.LayerL5} {
+	for _, layerName := range []string{verifymodels.LayerL0, verifymodels.LayerL1, verifymodels.LayerL2, verifymodels.LayerL3, verifymodels.LayerL4, verifymodels.LayerL5} {
 		if _, found := report.Layers[layerName]; found {
 			names = append(names, layerName)
 		}

@@ -1,7 +1,7 @@
 package deploy
 
 import (
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/services/shared"
 )
 
@@ -34,10 +34,10 @@ func (log *ablationCallLog) has(call string) bool {
 type ablationRecordingPhaseService struct {
 	inner        shared.PhaseService
 	log          *ablationCallLog
-	state        *models.ProjectState
+	state        *sharedmodels.ProjectState
 	failing      map[string]error
-	gates        []models.GateRecord
-	audits       []models.AuditEntry
+	gates        []sharedmodels.GateRecord
+	audits       []sharedmodels.AuditEntry
 	blockReasons []string
 }
 
@@ -47,7 +47,7 @@ func newAblationRecordingPhaseService(log *ablationCallLog, inner shared.PhaseSe
 }
 
 // CurrentState records the call and returns the scripted error, the real state or the scripted state.
-func (service *ablationRecordingPhaseService) CurrentState() (*models.ProjectState, error) {
+func (service *ablationRecordingPhaseService) CurrentState() (*sharedmodels.ProjectState, error) {
 	service.log.record("CurrentState")
 	if err := service.failing["CurrentState"]; err != nil {
 		return nil, err
@@ -59,7 +59,7 @@ func (service *ablationRecordingPhaseService) CurrentState() (*models.ProjectSta
 }
 
 // StartPhase records the call and fails or passes it on.
-func (service *ablationRecordingPhaseService) StartPhase(phase models.ProjectPhase) error {
+func (service *ablationRecordingPhaseService) StartPhase(phase sharedmodels.ProjectPhase) error {
 	service.log.record("StartPhase(" + string(phase) + ")")
 	if err := service.failing["StartPhase"]; err != nil {
 		return err
@@ -71,7 +71,7 @@ func (service *ablationRecordingPhaseService) StartPhase(phase models.ProjectPha
 }
 
 // RecordGate records the call and the gate, then fails or passes it on.
-func (service *ablationRecordingPhaseService) RecordGate(gate models.GateRecord) error {
+func (service *ablationRecordingPhaseService) RecordGate(gate sharedmodels.GateRecord) error {
 	service.log.record("RecordGate(" + string(gate.Gate) + ")")
 	service.gates = append(service.gates, gate)
 	if err := service.failing["RecordGate"]; err != nil {
@@ -84,7 +84,7 @@ func (service *ablationRecordingPhaseService) RecordGate(gate models.GateRecord)
 }
 
 // CompletePhase records the call and fails or passes it on.
-func (service *ablationRecordingPhaseService) CompletePhase(phase models.ProjectPhase) error {
+func (service *ablationRecordingPhaseService) CompletePhase(phase sharedmodels.ProjectPhase) error {
 	service.log.record("CompletePhase(" + string(phase) + ")")
 	if err := service.failing["CompletePhase"]; err != nil {
 		return err
@@ -96,7 +96,7 @@ func (service *ablationRecordingPhaseService) CompletePhase(phase models.Project
 }
 
 // BlockPhase records the call and the reason, then fails or passes it on.
-func (service *ablationRecordingPhaseService) BlockPhase(phase models.ProjectPhase, reason string) error {
+func (service *ablationRecordingPhaseService) BlockPhase(phase sharedmodels.ProjectPhase, reason string) error {
 	service.log.record("BlockPhase(" + string(phase) + ")")
 	service.blockReasons = append(service.blockReasons, reason)
 	if err := service.failing["BlockPhase"]; err != nil {
@@ -118,7 +118,7 @@ func (service *ablationRecordingPhaseService) AddBuildCost(costUSD float64) erro
 }
 
 // AppendAudit records the call and the entry, then fails or passes it on.
-func (service *ablationRecordingPhaseService) AppendAudit(entry models.AuditEntry) error {
+func (service *ablationRecordingPhaseService) AppendAudit(entry sharedmodels.AuditEntry) error {
 	service.log.record("AppendAudit(" + entry.Kind + ")")
 	service.audits = append(service.audits, entry)
 	if err := service.failing["AppendAudit"]; err != nil {
@@ -131,7 +131,7 @@ func (service *ablationRecordingPhaseService) AppendAudit(entry models.AuditEntr
 }
 
 // ListAudit passes through, or returns the recorded entries.
-func (service *ablationRecordingPhaseService) ListAudit() ([]models.AuditEntry, error) {
+func (service *ablationRecordingPhaseService) ListAudit() ([]sharedmodels.AuditEntry, error) {
 	if service.inner != nil {
 		return service.inner.ListAudit()
 	}

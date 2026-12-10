@@ -11,7 +11,8 @@ import (
 	"unicode/utf8"
 
 	"harness_cli/internal/adapters"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/sharedmodels"
+	"harness_cli/internal/models/verifymodels"
 	"harness_cli/internal/storage"
 )
 
@@ -86,7 +87,7 @@ func l1RunnerWithFile(t *testing.T, stdout string, exitCode int, settings NodeTe
 }
 
 // l1FailureMessages returns the message of every failure.
-func l1FailureMessages(result models.NodeResult) []string {
+func l1FailureMessages(result verifymodels.NodeResult) []string {
 	messages := []string{}
 	for _, failure := range result.Failures {
 		messages = append(messages, failure.Message)
@@ -139,8 +140,8 @@ func TestRunTestFileWithoutTheFileReturnsUnknownAndStartsNothing(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	wantFailure := models.CheckFailure{Assertion: "test file exists", Message: "no test file at " + l1TestFilePath}
-	if result.Status != models.CheckStatusUnknown || !reflect.DeepEqual(result.Failures, []models.CheckFailure{wantFailure}) {
+	wantFailure := sharedmodels.CheckFailure{Assertion: "test file exists", Message: "no test file at " + l1TestFilePath}
+	if result.Status != sharedmodels.CheckStatusUnknown || !reflect.DeepEqual(result.Failures, []sharedmodels.CheckFailure{wantFailure}) {
 		t.Errorf("result = %+v", result)
 	}
 	if len(fakeRunner.runRequests) != 0 {
@@ -160,7 +161,7 @@ func TestRunTestFileReturnsErrorInfraWhenFileCheckFails(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 	wantMessage := "cannot check test file " + l1TestFilePath + ": permission denied"
-	if result.Status != models.CheckStatusErrorInfra || !reflect.DeepEqual(l1FailureMessages(result), []string{wantMessage}) {
+	if result.Status != sharedmodels.CheckStatusErrorInfra || !reflect.DeepEqual(l1FailureMessages(result), []string{wantMessage}) {
 		t.Errorf("result = %+v", result)
 	}
 	if len(fakeRunner.runRequests) != 0 {
@@ -178,8 +179,8 @@ func TestRunTestFileReturnsErrorInfraWhenNodeDoesNotFinish(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	wantFailure := models.CheckFailure{Assertion: "node --test runs", Message: "node did not finish: timed out"}
-	if result.Status != models.CheckStatusErrorInfra || !reflect.DeepEqual(result.Failures, []models.CheckFailure{wantFailure}) {
+	wantFailure := sharedmodels.CheckFailure{Assertion: "node --test runs", Message: "node did not finish: timed out"}
+	if result.Status != sharedmodels.CheckStatusErrorInfra || !reflect.DeepEqual(result.Failures, []sharedmodels.CheckFailure{wantFailure}) {
 		t.Errorf("result = %+v", result)
 	}
 }
@@ -214,7 +215,7 @@ func TestRunTestFileReturnsTheContextErrorWhenCancelled(t *testing.T) {
 	cancel()
 	nodeTestFileRunner, fakeRunner := l1RunnerWithFile(t, l1PassingReport, 0, NodeTestFileRunnerSettings{})
 	result, err := nodeTestFileRunner.RunTestFile(cancelledContext, l1TestFilePath)
-	if !errors.Is(err, context.Canceled) || !reflect.DeepEqual(result, models.NodeResult{}) {
+	if !errors.Is(err, context.Canceled) || !reflect.DeepEqual(result, verifymodels.NodeResult{}) {
 		t.Errorf("before run: result = %+v, err = %v", result, err)
 	}
 	if len(fakeRunner.runRequests) != 0 {
@@ -226,7 +227,7 @@ func TestRunTestFileReturnsTheContextErrorWhenCancelled(t *testing.T) {
 	midFake.runError = errors.New("killed")
 	midFake.onRun = midCancel
 	result, err = midRunner.RunTestFile(midContext, l1TestFilePath)
-	if !errors.Is(err, context.Canceled) || !reflect.DeepEqual(result, models.NodeResult{}) {
+	if !errors.Is(err, context.Canceled) || !reflect.DeepEqual(result, verifymodels.NodeResult{}) {
 		t.Errorf("during run: result = %+v, err = %v", result, err)
 	}
 }
@@ -242,14 +243,14 @@ func TestRunTestFileRefusesAnOversizedReport(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if result.Status != models.CheckStatusErrorInfra || !reflect.DeepEqual(l1FailureMessages(result), []string{"test report is larger than 64 bytes"}) {
+	if result.Status != sharedmodels.CheckStatusErrorInfra || !reflect.DeepEqual(l1FailureMessages(result), []string{"test report is larger than 64 bytes"}) {
 		t.Errorf("result = %+v", result)
 	}
 
 	exactReport := l1PassingReport + strings.Repeat(" ", 64-len(l1PassingReport))
 	exactRunner, _ := l1RunnerWithFile(t, exactReport, 0, settings)
 	result, err = exactRunner.RunTestFile(context.Background(), l1TestFilePath)
-	if err != nil || result.Status != models.CheckStatusPass {
+	if err != nil || result.Status != sharedmodels.CheckStatusPass {
 		t.Errorf("exact size: result = %+v, err = %v", result, err)
 	}
 }
@@ -259,7 +260,7 @@ func TestRunTestFileReturnsErrorInfraForAnUnreadableReport(t *testing.T) {
 	for _, stdout := range []string{"Could not find 'x.test.ts'", ""} {
 		nodeTestFileRunner, _ := l1RunnerWithFile(t, stdout, 1, NodeTestFileRunnerSettings{})
 		result, err := nodeTestFileRunner.RunTestFile(context.Background(), l1TestFilePath)
-		if err != nil || result.Status != models.CheckStatusErrorInfra || len(result.Failures) != 1 {
+		if err != nil || result.Status != sharedmodels.CheckStatusErrorInfra || len(result.Failures) != 1 {
 			t.Fatalf("stdout %q: result = %+v, err = %v", stdout, result, err)
 		}
 		failure := result.Failures[0]
@@ -288,14 +289,14 @@ func TestRunTestFileTreatsAFileLevelCaseAsCrashOrNoTests(t *testing.T) {
 	nodeTestFileRunner, _ := l1RunnerWithFile(t, crashReport, 1, NodeTestFileRunnerSettings{})
 	result, _ := nodeTestFileRunner.RunTestFile(context.Background(), l1TestFilePath)
 	wantMessages := []string{"test file stopped before reporting its tests: test failed"}
-	if result.Status != models.CheckStatusErrorInfra || !reflect.DeepEqual(l1FailureMessages(result), wantMessages) {
+	if result.Status != sharedmodels.CheckStatusErrorInfra || !reflect.DeepEqual(l1FailureMessages(result), wantMessages) {
 		t.Errorf("crash: result = %+v", result)
 	}
 
 	noTestsReport := `<testsuites><testcase name="publish.test.ts"/></testsuites>`
 	noTestsRunner, _ := l1RunnerWithFile(t, noTestsReport, 0, NodeTestFileRunnerSettings{})
 	result, _ = noTestsRunner.RunTestFile(context.Background(), l1TestFilePath)
-	if result.Status != models.CheckStatusUnknown || !reflect.DeepEqual(l1FailureMessages(result), []string{"test file defines no tests"}) {
+	if result.Status != sharedmodels.CheckStatusUnknown || !reflect.DeepEqual(l1FailureMessages(result), []string{"test file defines no tests"}) {
 		t.Errorf("no tests: result = %+v", result)
 	}
 }
@@ -308,14 +309,14 @@ func TestRunTestFileCombinesCasesIntoStatusFailuresAndMetrics(t *testing.T) {
 	testRows := []struct {
 		name         string
 		report       string
-		wantStatus   models.CheckStatus
+		wantStatus   sharedmodels.CheckStatus
 		wantMetrics  map[string]string
 		wantMessages []string
 	}{
-		{"all pass", `<testsuites>` + passCases + `<testcase name="six"/></testsuites>`, models.CheckStatusPass, map[string]string{"tests": "6/6"}, []string{}},
-		{"one fail", `<testsuites>` + passCases + failCase + `</testsuites>`, models.CheckStatusFail, map[string]string{"tests": "5/6"}, []string{"expected 1 retry"}},
-		{"only skipped", `<testsuites>` + skipCase + skipCase + `</testsuites>`, models.CheckStatusUnknown, map[string]string{"tests": "0/0", "skipped": "2"}, []string{}},
-		{"no cases", `<testsuites/>`, models.CheckStatusUnknown, nil, []string{"report lists no tests"}},
+		{"all pass", `<testsuites>` + passCases + `<testcase name="six"/></testsuites>`, sharedmodels.CheckStatusPass, map[string]string{"tests": "6/6"}, []string{}},
+		{"one fail", `<testsuites>` + passCases + failCase + `</testsuites>`, sharedmodels.CheckStatusFail, map[string]string{"tests": "5/6"}, []string{"expected 1 retry"}},
+		{"only skipped", `<testsuites>` + skipCase + skipCase + `</testsuites>`, sharedmodels.CheckStatusUnknown, map[string]string{"tests": "0/0", "skipped": "2"}, []string{}},
+		{"no cases", `<testsuites/>`, sharedmodels.CheckStatusUnknown, nil, []string{"report lists no tests"}},
 	}
 	for _, testRow := range testRows {
 		t.Run(testRow.name, func(t *testing.T) {
@@ -344,15 +345,15 @@ func TestRunTestFileChecksTheExitCodeAgainstTheReport(t *testing.T) {
 	failReport := `<testsuites><testcase name="a"><failure type="testCodeFailure" message="boom"/></testcase></testsuites>`
 	failRunner, _ := l1RunnerWithFile(t, failReport, 0, NodeTestFileRunnerSettings{})
 	result, _ := failRunner.RunTestFile(context.Background(), l1TestFilePath)
-	if result.Status != models.CheckStatusFail {
+	if result.Status != sharedmodels.CheckStatusFail {
 		t.Errorf("exit 0 with a failing case: status = %q", result.Status)
 	}
 
 	for _, exitCode := range []int{1, -1} {
 		cleanRunner, _ := l1RunnerWithFile(t, l1PassingReport, exitCode, NodeTestFileRunnerSettings{})
 		result, _ = cleanRunner.RunTestFile(context.Background(), l1TestFilePath)
-		wantFailure := models.CheckFailure{Assertion: "node --test exit code", Message: "node exited with code " + strconv.Itoa(exitCode) + " but reported no failing test"}
-		if result.Status != models.CheckStatusErrorInfra || !reflect.DeepEqual(result.Failures, []models.CheckFailure{wantFailure}) {
+		wantFailure := sharedmodels.CheckFailure{Assertion: "node --test exit code", Message: "node exited with code " + strconv.Itoa(exitCode) + " but reported no failing test"}
+		if result.Status != sharedmodels.CheckStatusErrorInfra || !reflect.DeepEqual(result.Failures, []sharedmodels.CheckFailure{wantFailure}) {
 			t.Errorf("exit %d: result = %+v", exitCode, result)
 		}
 	}
@@ -391,7 +392,7 @@ func TestRunTestFileReturnsTheContextErrorWhenCancelledDuringASuccessfulRun(t *t
 
 	result, err := nodeTestFileRunner.RunTestFile(runContext, l1TestFilePath)
 
-	if !errors.Is(err, context.Canceled) || !reflect.DeepEqual(result, models.NodeResult{}) {
+	if !errors.Is(err, context.Canceled) || !reflect.DeepEqual(result, verifymodels.NodeResult{}) {
 		t.Errorf("result = %+v, err = %v", result, err)
 	}
 }

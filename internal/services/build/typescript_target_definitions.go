@@ -8,7 +8,8 @@ import (
 	"time"
 
 	"harness_cli/internal/apperrors/builderrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/services/shared"
 )
 
@@ -148,15 +149,15 @@ type typeScriptTrigger struct {
 }
 
 // buildNodeDefinition checks one node and returns its canonical definition JSON.
-func buildNodeDefinition(spec *models.WorkflowSpec, node models.SpecNode, runPositions map[string]int) (string, error) {
+func buildNodeDefinition(spec *designmodels.WorkflowSpec, node designmodels.SpecNode, runPositions map[string]int) (string, error) {
 	if !typeScriptNodeIDPattern.MatchString(node.ID) {
 		return "", builderrors.NewErrCompileSpecUnsupported(node.ID, "id", unsupportedNodeIDReason)
 	}
 	definition := typeScriptNodeDefinition{
 		ID:           node.ID,
 		Kind:         node.Kind,
-		Effects:      textOrDefault(node.Effects, models.NodeEffectNone),
-		Replay:       textOrDefault(node.Replay, models.NodeReplayUnsafe),
+		Effects:      textOrDefault(node.Effects, designmodels.NodeEffectNone),
+		Replay:       textOrDefault(node.Replay, designmodels.NodeReplayUnsafe),
 		Model:        node.Model,
 		PromptFile:   promptFileFor(node),
 		OutputSchema: node.Out.Schema,
@@ -182,7 +183,7 @@ func buildNodeDefinition(spec *models.WorkflowSpec, node models.SpecNode, runPos
 }
 
 // fillConnector sets connector and operation from uses.
-func fillConnector(definition *typeScriptNodeDefinition, node models.SpecNode) error {
+func fillConnector(definition *typeScriptNodeDefinition, node designmodels.SpecNode) error {
 	if strings.TrimSpace(node.Uses) == "" {
 		return nil
 	}
@@ -196,7 +197,7 @@ func fillConnector(definition *typeScriptNodeDefinition, node models.SpecNode) e
 }
 
 // fillInputsAndKey maps the input bindings and the idempotency key.
-func fillInputsAndKey(definition *typeScriptNodeDefinition, node models.SpecNode, runPositions map[string]int) error {
+func fillInputsAndKey(definition *typeScriptNodeDefinition, node designmodels.SpecNode, runPositions map[string]int) error {
 	definition.Inputs = map[string]typeScriptInputBinding{}
 	for inputName, bindingText := range node.In {
 		binding, err := parseInputBinding(node, bindingText, runPositions)
@@ -214,7 +215,7 @@ func fillInputsAndKey(definition *typeScriptNodeDefinition, node models.SpecNode
 }
 
 // fillRetryAndTimeouts maps the retry policy, the node timeout and the human gate.
-func fillRetryAndTimeouts(definition *typeScriptNodeDefinition, node models.SpecNode) error {
+func fillRetryAndTimeouts(definition *typeScriptNodeDefinition, node designmodels.SpecNode) error {
 	retryPolicy, err := mapRetryPolicy(node)
 	if err != nil {
 		return err
@@ -237,18 +238,18 @@ func fillRetryAndTimeouts(definition *typeScriptNodeDefinition, node models.Spec
 }
 
 // checkNodeKindRules runs the rules of check nodes (on_fail) and llm nodes (an object output schema).
-func checkNodeKindRules(spec *models.WorkflowSpec, node models.SpecNode) error {
-	if node.Kind == models.NodeKindCheck {
+func checkNodeKindRules(spec *designmodels.WorkflowSpec, node designmodels.SpecNode) error {
+	if node.Kind == designmodels.NodeKindCheck {
 		return checkOnFail(spec, node)
 	}
-	if node.Kind == models.NodeKindLLM && node.Out.Schema != "" {
+	if node.Kind == designmodels.NodeKindLLM && node.Out.Schema != "" {
 		return checkLLMOutputSchema(spec, node)
 	}
 	return nil
 }
 
 // parseUses splits "mcp:<connector>/<operation>" into its two parts.
-func parseUses(node models.SpecNode) (string, string, error) {
+func parseUses(node designmodels.SpecNode) (string, string, error) {
 	match := typeScriptUsesPattern.FindStringSubmatch(node.Uses)
 	if match == nil {
 		return "", "", builderrors.NewErrCompileSpecUnsupported(node.ID, "uses", unsupportedUsesReason)
@@ -257,7 +258,7 @@ func parseUses(node models.SpecNode) (string, string, error) {
 }
 
 // parseInputBinding turns "<node>.out" or "<node>.out.<field>" into a binding to a node that runs earlier.
-func parseInputBinding(node models.SpecNode, bindingText string, runPositions map[string]int) (typeScriptInputBinding, error) {
+func parseInputBinding(node designmodels.SpecNode, bindingText string, runPositions map[string]int) (typeScriptInputBinding, error) {
 	match := typeScriptBindingPattern.FindStringSubmatch(strings.TrimSpace(bindingText))
 	if match == nil {
 		return typeScriptInputBinding{}, builderrors.NewErrCompileSpecUnsupported(node.ID, "in", unsupportedBindingFormReason)
@@ -275,10 +276,10 @@ func runsBefore(earlierNodeID string, laterNodeID string, runPositions map[strin
 }
 
 // parseIdempotencyKey parses "sha256(<part>, …)" or a single part into key parts. A node that writes needs a key.
-func parseIdempotencyKey(node models.SpecNode, runPositions map[string]int) ([]typeScriptKeyPart, error) {
+func parseIdempotencyKey(node designmodels.SpecNode, runPositions map[string]int) ([]typeScriptKeyPart, error) {
 	keyText := strings.TrimSpace(node.IdempotencyKey)
 	if keyText == "" {
-		if node.Effects == models.NodeEffectWrite || node.Effects == models.NodeEffectExternalWrite {
+		if node.Effects == designmodels.NodeEffectWrite || node.Effects == designmodels.NodeEffectExternalWrite {
 			return nil, builderrors.NewErrCompileSpecUnsupported(node.ID, "idempotency_key", unsupportedMissingKeyReason)
 		}
 		return nil, nil
@@ -312,10 +313,10 @@ func parseKeyPart(partText string, nodeID string, runPositions map[string]int) (
 }
 
 // mapRetryPolicy maps a node's retry block to S26's RetryPolicy (S34 R19).
-func mapRetryPolicy(node models.SpecNode) (typeScriptRetryPolicy, error) {
+func mapRetryPolicy(node designmodels.SpecNode) (typeScriptRetryPolicy, error) {
 	retryPolicy := typeScriptRetryPolicy{
 		RetryOn:               defaultRetryOn,
-		Backoff:               models.RetryBackoffExponential,
+		Backoff:               designmodels.RetryBackoffExponential,
 		BaseDelayMilliseconds: retryBaseDelayMilliseconds,
 		MaxDelayMilliseconds:  retryMaxDelayMilliseconds,
 		MaxRetryAfterSeconds:  retryMaxRetryAfterSeconds,
@@ -335,7 +336,7 @@ func mapRetryPolicy(node models.SpecNode) (typeScriptRetryPolicy, error) {
 		retryPolicy.RetryOn = node.Retry.On
 	}
 	retryPolicy.MaxRetries = node.Retry.Max
-	retryPolicy.Backoff = textOrDefault(node.Retry.Backoff, models.RetryBackoffExponential)
+	retryPolicy.Backoff = textOrDefault(node.Retry.Backoff, designmodels.RetryBackoffExponential)
 	retryPolicy.RespectRetryAfter = node.Retry.RespectRetryAfter
 	return retryPolicy, nil
 }
@@ -365,7 +366,7 @@ func durationMilliseconds(nodeID string, field string, durationText string, defa
 }
 
 // orderNodes sorts the nodes over the edges with Kahn's method; ties go to the node that comes first in the spec.
-func orderNodes(spec *models.WorkflowSpec) ([]models.SpecNode, error) {
+func orderNodes(spec *designmodels.WorkflowSpec) ([]designmodels.SpecNode, error) {
 	if err := checkEdgeNodesExist(spec); err != nil {
 		return nil, err
 	}
@@ -374,7 +375,7 @@ func orderNodes(spec *models.WorkflowSpec) ([]models.SpecNode, error) {
 		incomingEdgeCount[edge[1]]++
 	}
 	placed := map[string]bool{}
-	orderedNodes := []models.SpecNode{}
+	orderedNodes := []designmodels.SpecNode{}
 	for len(orderedNodes) < len(spec.Nodes) {
 		nextIndex := firstReadyNodeIndex(spec.Nodes, placed, incomingEdgeCount)
 		if nextIndex < 0 {
@@ -393,7 +394,7 @@ func orderNodes(spec *models.WorkflowSpec) ([]models.SpecNode, error) {
 }
 
 // checkEdgeNodesExist returns the unsupported error of the first edge end that names no node.
-func checkEdgeNodesExist(spec *models.WorkflowSpec) error {
+func checkEdgeNodesExist(spec *designmodels.WorkflowSpec) error {
 	knownNodes := map[string]bool{}
 	for _, node := range spec.Nodes {
 		knownNodes[node.ID] = true
@@ -409,7 +410,7 @@ func checkEdgeNodesExist(spec *models.WorkflowSpec) error {
 }
 
 // firstReadyNodeIndex returns the index of the first unplaced node with no incoming edge left, or -1.
-func firstReadyNodeIndex(nodes []models.SpecNode, placed map[string]bool, incomingEdgeCount map[string]int) int {
+func firstReadyNodeIndex(nodes []designmodels.SpecNode, placed map[string]bool, incomingEdgeCount map[string]int) int {
 	for index, node := range nodes {
 		if !placed[node.ID] && incomingEdgeCount[node.ID] == 0 {
 			return index
@@ -419,7 +420,7 @@ func firstReadyNodeIndex(nodes []models.SpecNode, placed map[string]bool, incomi
 }
 
 // unplacedNodeList returns the ids of the nodes that are not placed, in spec order, comma-separated.
-func unplacedNodeList(nodes []models.SpecNode, placed map[string]bool) string {
+func unplacedNodeList(nodes []designmodels.SpecNode, placed map[string]bool) string {
 	unplaced := []string{}
 	for _, node := range nodes {
 		if !placed[node.ID] {
@@ -430,7 +431,7 @@ func unplacedNodeList(nodes []models.SpecNode, placed map[string]bool) string {
 }
 
 // checkOnFail accepts a blank on_fail, stop, or route(<id>) where <id> is a direct successor of the check.
-func checkOnFail(spec *models.WorkflowSpec, node models.SpecNode) error {
+func checkOnFail(spec *designmodels.WorkflowSpec, node designmodels.SpecNode) error {
 	onFail := strings.TrimSpace(node.OnFail)
 	if onFail == "" || onFail == checkOnFailStop {
 		return nil
@@ -445,7 +446,7 @@ func checkOnFail(spec *models.WorkflowSpec, node models.SpecNode) error {
 }
 
 // isDirectSuccessor reports whether an edge goes from one node straight to the other.
-func isDirectSuccessor(spec *models.WorkflowSpec, fromNodeID string, toNodeID string) bool {
+func isDirectSuccessor(spec *designmodels.WorkflowSpec, fromNodeID string, toNodeID string) bool {
 	for _, edge := range spec.Edges {
 		if edge[0] == fromNodeID && edge[1] == toNodeID {
 			return true
@@ -456,7 +457,7 @@ func isDirectSuccessor(spec *models.WorkflowSpec, fromNodeID string, toNodeID st
 
 // buildTriggerJSON returns the trigger as JSON. A schedule or poll trigger needs a time zone: trigger.tz,
 // else the intent's owner_timezone.
-func buildTriggerJSON(trigger models.SpecTrigger, intent *models.IntentContract) (string, error) {
+func buildTriggerJSON(trigger designmodels.SpecTrigger, intent *intakemodels.IntentContract) (string, error) {
 	timeZone, err := triggerTimeZone(trigger, intent)
 	if err != nil {
 		return "", err
@@ -465,12 +466,12 @@ func buildTriggerJSON(trigger models.SpecTrigger, intent *models.IntentContract)
 }
 
 // triggerTimeZone picks the time zone of a trigger (S34 R22).
-func triggerTimeZone(trigger models.SpecTrigger, intent *models.IntentContract) (string, error) {
+func triggerTimeZone(trigger designmodels.SpecTrigger, intent *intakemodels.IntentContract) (string, error) {
 	specTimeZone := strings.TrimSpace(trigger.Timezone)
 	if specTimeZone != "" {
 		return specTimeZone, nil
 	}
-	if trigger.Type != models.SpecTriggerSchedule && trigger.Type != models.SpecTriggerPoll {
+	if trigger.Type != designmodels.SpecTriggerSchedule && trigger.Type != designmodels.SpecTriggerPoll {
 		return "", nil
 	}
 	if intent != nil && strings.TrimSpace(intent.OwnerTimezone) != "" {
@@ -480,15 +481,15 @@ func triggerTimeZone(trigger models.SpecTrigger, intent *models.IntentContract) 
 }
 
 // promptFileFor returns prompts/<id>.md for an llm node, and "" for every other kind.
-func promptFileFor(node models.SpecNode) string {
-	if node.Kind != models.NodeKindLLM {
+func promptFileFor(node designmodels.SpecNode) string {
+	if node.Kind != designmodels.NodeKindLLM {
 		return ""
 	}
 	return llmPromptFolder + node.ID + LLMPromptFileSuffix
 }
 
 // PromptStubText is the text of an llm node's prompt stub: the spec's prompt, unless it is blank or names a .md file.
-func PromptStubText(node models.SpecNode) string {
+func PromptStubText(node designmodels.SpecNode) string {
 	prompt := strings.TrimSpace(node.Prompt)
 	if prompt == "" || strings.HasSuffix(prompt, LLMPromptFileSuffix) {
 		return llmPromptPlaceholderStart + node.ID + llmPromptPlaceholderEnd
@@ -499,7 +500,7 @@ func PromptStubText(node models.SpecNode) string {
 // nodeKindHasBody reports whether nodes of a kind have a body.ts the LLM writes.
 func nodeKindHasBody(kind string) bool {
 	switch kind {
-	case models.NodeKindLLM, models.NodeKindAgent, models.NodeKindTransform, models.NodeKindCheck, models.NodeKindBranch:
+	case designmodels.NodeKindLLM, designmodels.NodeKindAgent, designmodels.NodeKindTransform, designmodels.NodeKindCheck, designmodels.NodeKindBranch:
 		return true
 	}
 	return false

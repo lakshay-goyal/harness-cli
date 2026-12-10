@@ -10,7 +10,10 @@ import (
 	"time"
 	"unicode"
 
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/models/intakemodels"
+	"harness_cli/internal/models/sharedmodels"
+	"harness_cli/internal/models/verifymodels"
 )
 
 // The kinds of ledger rule the grammar of S44 §4.3 recognises.
@@ -72,7 +75,7 @@ type SimulationWindow struct {
 
 // LedgerRuleOutcome is the result of all rules of one assertion over its entries.
 type LedgerRuleOutcome struct {
-	Status   models.CheckStatus
+	Status   sharedmodels.CheckStatus
 	Observed string // "max 3 per weekday", "15 on weekdays", "0 on weekends", "latest 18:00"
 	Message  string // first violation: "Sat 05 Dec has 1 entry (expected 0)"
 }
@@ -139,15 +142,15 @@ func buildLedgerRule(kind string, groups []string) (LedgerRule, bool) {
 }
 
 // EvaluateLedgerRules checks every rule over the entries; the first failing rule decides the message.
-func EvaluateLedgerRules(rules []LedgerRule, entries []models.LedgerEntry, window SimulationWindow) LedgerRuleOutcome {
+func EvaluateLedgerRules(rules []LedgerRule, entries []verifymodels.LedgerEntry, window SimulationWindow) LedgerRuleOutcome {
 	localDays := countEntriesPerLocalDay(entries, window)
-	outcome := LedgerRuleOutcome{Status: models.CheckStatusPass}
+	outcome := LedgerRuleOutcome{Status: sharedmodels.CheckStatusPass}
 	observedParts := []string{}
 	for _, rule := range rules {
 		observed, message := evaluateLedgerRule(rule, entries, localDays, window)
 		observedParts = append(observedParts, observed)
-		if message != "" && outcome.Status == models.CheckStatusPass {
-			outcome.Status = models.CheckStatusFail
+		if message != "" && outcome.Status == sharedmodels.CheckStatusPass {
+			outcome.Status = sharedmodels.CheckStatusFail
 			outcome.Message = message
 		}
 	}
@@ -156,7 +159,7 @@ func EvaluateLedgerRules(rules []LedgerRule, entries []models.LedgerEntry, windo
 }
 
 // evaluateLedgerRule checks one rule and returns what it saw and the first violation ("" when it passes).
-func evaluateLedgerRule(rule LedgerRule, entries []models.LedgerEntry, localDays []ledgerLocalDay, window SimulationWindow) (string, string) {
+func evaluateLedgerRule(rule LedgerRule, entries []verifymodels.LedgerEntry, localDays []ledgerLocalDay, window SimulationWindow) (string, string) {
 	switch rule.Kind {
 	case LedgerRuleAtMostPerDay:
 		return checkLedgerLocalDays(localDays, rule.Count, false, false, "day")
@@ -190,7 +193,7 @@ type ledgerLocalDay struct {
 
 // countEntriesPerLocalDay lists every local day the window touches, in order, with its entry count.
 // Days are stepped with time.Date, so a 23- or 25-hour DST day is still one day.
-func countEntriesPerLocalDay(entries []models.LedgerEntry, window SimulationWindow) []ledgerLocalDay {
+func countEntriesPerLocalDay(entries []verifymodels.LedgerEntry, window SimulationWindow) []ledgerLocalDay {
 	location := simulationWindowLocation(window)
 	countsByDate := map[string]int{}
 	for _, entry := range entries {
@@ -253,7 +256,7 @@ func ledgerDayViolationMessage(localDay ledgerLocalDay, count int, mustBeExact b
 }
 
 // checkWeekBlocks checks "at most N per week" over 7-day blocks (start + k·7d, start + (k+1)·7d].
-func checkWeekBlocks(entries []models.LedgerEntry, window SimulationWindow, count int) (string, string) {
+func checkWeekBlocks(entries []verifymodels.LedgerEntry, window SimulationWindow, count int) (string, string) {
 	week := ledgerDaysPerWeek * 24 * time.Hour
 	countsByBlock := map[int]int{}
 	for _, entry := range entries {
@@ -313,7 +316,7 @@ func checkNoWeekendEntries(localDays []ledgerLocalDay) (string, string) {
 }
 
 // checkLatestLocalTime checks that no entry's local time of day is after HH:MM.
-func checkLatestLocalTime(entries []models.LedgerEntry, window SimulationWindow, hour int, minute int) (string, string) {
+func checkLatestLocalTime(entries []verifymodels.LedgerEntry, window SimulationWindow, hour int, minute int) (string, string) {
 	limitSeconds := hour*3600 + minute*60
 	latestSeconds, firstMessage := -1, ""
 	for _, entry := range entries {
@@ -368,16 +371,16 @@ var notifyConnectorPattern = regexp.MustCompile(`^[a-z][a-z0-9_-]*$`)
 
 // simulationAssertionInputs is everything the ledger assertions of one run look at.
 type simulationAssertionInputs struct {
-	spec            *models.WorkflowSpec
-	intent          *models.IntentContract
-	outputs         *models.SimulationOutputs
+	spec            *designmodels.WorkflowSpec
+	intent          *intakemodels.IntentContract
+	outputs         *verifymodels.SimulationOutputs
 	window          SimulationWindow
 	notifyConnector string // "" when there is none
 }
 
 // buildLedgerAssertions evaluates the built-in assertions, then every simulated-clock criterion, recognised
 // constraint and `ledger:` verify entry, in that order.
-func buildLedgerAssertions(inputs simulationAssertionInputs) []models.LedgerAssertionResult {
+func buildLedgerAssertions(inputs simulationAssertionInputs) []verifymodels.LedgerAssertionResult {
 	assertions := evaluateBuiltInAssertions(inputs.outputs, inputs.notifyConnector)
 	assertions = append(assertions, evaluateCriterionAssertions(inputs)...)
 	assertions = append(assertions, evaluateConstraintAssertions(inputs)...)
@@ -386,8 +389,8 @@ func buildLedgerAssertions(inputs simulationAssertionInputs) []models.LedgerAsse
 }
 
 // evaluateBuiltInAssertions runs the three checks every simulation has: no duplicates, no lost items, failures notified.
-func evaluateBuiltInAssertions(outputs *models.SimulationOutputs, notifyConnector string) []models.LedgerAssertionResult {
-	return []models.LedgerAssertionResult{
+func evaluateBuiltInAssertions(outputs *verifymodels.SimulationOutputs, notifyConnector string) []verifymodels.LedgerAssertionResult {
+	return []verifymodels.LedgerAssertionResult{
 		checkNoDuplicateEffects(outputs),
 		checkNoLostItems(outputs),
 		checkFailuresNotified(outputs, notifyConnector),
@@ -395,12 +398,12 @@ func evaluateBuiltInAssertions(outputs *models.SimulationOutputs, notifyConnecto
 }
 
 // checkNoDuplicateEffects fails when a key is on two entries (D05: even a replay-safe repeat), or an entry has no key.
-func checkNoDuplicateEffects(outputs *models.SimulationOutputs) models.LedgerAssertionResult {
+func checkNoDuplicateEffects(outputs *verifymodels.SimulationOutputs) verifymodels.LedgerAssertionResult {
 	duplicateKeys := findDuplicateLedgerKeys(outputs.Ledger)
 	duplicateCount := max(len(duplicateKeys), len(outputs.Summary.Ledger.DuplicateKeys))
 	keylessCount := countEntriesWithoutKey(outputs)
-	result := models.LedgerAssertionResult{
-		ID: models.AssertionNoDuplicateEffects, Source: models.AssertionSourceBuiltIn, Status: models.CheckStatusPass,
+	result := verifymodels.LedgerAssertionResult{
+		ID: verifymodels.AssertionNoDuplicateEffects, Source: verifymodels.AssertionSourceBuiltIn, Status: sharedmodels.CheckStatusPass,
 		Text: "no idempotency key appears twice in the ledger", Observed: fmt.Sprintf("%d duplicate keys", duplicateCount),
 	}
 	switch {
@@ -412,14 +415,14 @@ func checkNoDuplicateEffects(outputs *models.SimulationOutputs) models.LedgerAss
 		result.Message = fmt.Sprintf("the harness reported duplicate key %s", shortenLedgerText(outputs.Summary.Ledger.DuplicateKeys[0], maxKeyRunesInMessage))
 	}
 	if result.Message != "" {
-		result.Status = models.CheckStatusFail
+		result.Status = sharedmodels.CheckStatusFail
 		result.Message = shortenLedgerText(result.Message, maxAssertionMessageRunes)
 	}
 	return result
 }
 
 // findDuplicateLedgerKeys returns every non-blank key used by more than one entry, in order of first use.
-func findDuplicateLedgerKeys(entries []models.LedgerEntry) []string {
+func findDuplicateLedgerKeys(entries []verifymodels.LedgerEntry) []string {
 	countsByKey := map[string]int{}
 	duplicateKeys := []string{}
 	for _, entry := range entries {
@@ -435,7 +438,7 @@ func findDuplicateLedgerKeys(entries []models.LedgerEntry) []string {
 }
 
 // countEntriesWithoutKey counts blank keys, or takes the summary's count when that is larger.
-func countEntriesWithoutKey(outputs *models.SimulationOutputs) int {
+func countEntriesWithoutKey(outputs *verifymodels.SimulationOutputs) int {
 	keylessCount := 0
 	for _, entry := range outputs.Ledger {
 		if strings.TrimSpace(entry.IdempotencyKey) == "" {
@@ -446,7 +449,7 @@ func countEntriesWithoutKey(outputs *models.SimulationOutputs) int {
 }
 
 // duplicateKeyMessage is "key 5f0c… appears 2 times (nodes publish)".
-func duplicateKeyMessage(entries []models.LedgerEntry, key string) string {
+func duplicateKeyMessage(entries []verifymodels.LedgerEntry, key string) string {
 	appearances := 0
 	nodeIDs := []string{}
 	for _, entry := range entries {
@@ -463,21 +466,21 @@ func duplicateKeyMessage(entries []models.LedgerEntry, key string) string {
 }
 
 // checkNoLostItems fails when the fire counts do not add up, or a planned fire has no finished event.
-func checkNoLostItems(outputs *models.SimulationOutputs) models.LedgerAssertionResult {
+func checkNoLostItems(outputs *verifymodels.SimulationOutputs) verifymodels.LedgerAssertionResult {
 	fires := outputs.Summary.Fires
 	finishedFires := findFinishedFires(outputs.Transcript)
-	result := models.LedgerAssertionResult{
-		ID: models.AssertionNoLostItems, Source: models.AssertionSourceBuiltIn, Status: models.CheckStatusPass,
+	result := verifymodels.LedgerAssertionResult{
+		ID: verifymodels.AssertionNoLostItems, Source: verifymodels.AssertionSourceBuiltIn, Status: sharedmodels.CheckStatusPass,
 		Text: "every planned fire finished", Observed: fmt.Sprintf("%d/%d fires finished", countFinishedFires(finishedFires, fires.Planned), fires.Planned),
 	}
 	if fires.Planned != fires.Succeeded+fires.Failed {
-		result.Status = models.CheckStatusFail
+		result.Status = sharedmodels.CheckStatusFail
 		result.Message = fmt.Sprintf("%d fires planned but %d succeeded and %d failed", fires.Planned, fires.Succeeded, fires.Failed)
 		return result
 	}
 	for fire := 1; fire <= fires.Planned; fire++ {
 		if !finishedFires[fire] {
-			result.Status = models.CheckStatusFail
+			result.Status = sharedmodels.CheckStatusFail
 			result.Message = fmt.Sprintf("fire %d has no finished event", fire)
 			return result
 		}
@@ -487,17 +490,17 @@ func checkNoLostItems(outputs *models.SimulationOutputs) models.LedgerAssertionR
 
 // findFinishedFires returns the fires with a readable fire_finished event that succeeded or failed.
 // An event whose data cannot be read does not count (fail closed); a retried fire counts once.
-func findFinishedFires(transcript []models.TranscriptEvent) map[int]bool {
+func findFinishedFires(transcript []verifymodels.TranscriptEvent) map[int]bool {
 	finishedFires := map[int]bool{}
 	for _, event := range transcript {
-		if event.Type != models.TranscriptFireFinished {
+		if event.Type != verifymodels.TranscriptFireFinished {
 			continue
 		}
-		var data models.FireFinishedData
+		var data verifymodels.FireFinishedData
 		if err := json.Unmarshal(event.Data, &data); err != nil {
 			continue
 		}
-		if data.Status == models.FireStatusSucceeded || data.Status == models.FireStatusFailed {
+		if data.Status == verifymodels.FireStatusSucceeded || data.Status == verifymodels.FireStatusFailed {
 			finishedFires[data.Fire] = true
 		}
 	}
@@ -516,23 +519,23 @@ func countFinishedFires(finishedFires map[int]bool, planned int) int {
 }
 
 // checkFailuresNotified needs, for every failure, a ledger entry on the notify connector with the fire's run id.
-func checkFailuresNotified(outputs *models.SimulationOutputs, notifyConnector string) models.LedgerAssertionResult {
+func checkFailuresNotified(outputs *verifymodels.SimulationOutputs, notifyConnector string) verifymodels.LedgerAssertionResult {
 	failures := outputs.Summary.Failures
-	result := models.LedgerAssertionResult{
-		ID: models.AssertionFailuresNotified, Source: models.AssertionSourceBuiltIn, Status: models.CheckStatusPass,
+	result := verifymodels.LedgerAssertionResult{
+		ID: verifymodels.AssertionFailuresNotified, Source: verifymodels.AssertionSourceBuiltIn, Status: sharedmodels.CheckStatusPass,
 		Text: "every failed fire was notified", Observed: countNotifiedFailures(outputs, notifyConnector),
 	}
 	if len(failures) == 0 {
 		return result
 	}
 	if notifyConnector == "" {
-		result.Status = models.CheckStatusUnknown
+		result.Status = sharedmodels.CheckStatusUnknown
 		result.Message = missingNotifyConnectorReason
 		return result
 	}
 	for _, failure := range failures {
 		if !isFailureNotified(outputs.Ledger, failure, notifyConnector) {
-			result.Status = models.CheckStatusFail
+			result.Status = sharedmodels.CheckStatusFail
 			result.Message = shortenLedgerText(fmt.Sprintf("fire %d (%s) failed with %s and nothing was sent to %s",
 				failure.Fire, failure.FireRunID, failure.Reason, notifyConnector), maxAssertionMessageRunes)
 			return result
@@ -542,7 +545,7 @@ func checkFailuresNotified(outputs *models.SimulationOutputs, notifyConnector st
 }
 
 // countNotifiedFailures is "<notified>/<failures>", or "?/<failures>" when there is no notify connector.
-func countNotifiedFailures(outputs *models.SimulationOutputs, notifyConnector string) string {
+func countNotifiedFailures(outputs *verifymodels.SimulationOutputs, notifyConnector string) string {
 	failures := outputs.Summary.Failures
 	if notifyConnector == "" && len(failures) > 0 {
 		return fmt.Sprintf("?/%d", len(failures))
@@ -558,7 +561,7 @@ func countNotifiedFailures(outputs *models.SimulationOutputs, notifyConnector st
 
 // isFailureNotified reports whether an entry on the notify connector carries the failed fire's run id.
 // A blank fire run id never matches, so a blank ledger run id cannot pass for it.
-func isFailureNotified(entries []models.LedgerEntry, failure models.SimulationFailure, notifyConnector string) bool {
+func isFailureNotified(entries []verifymodels.LedgerEntry, failure verifymodels.SimulationFailure, notifyConnector string) bool {
 	if strings.TrimSpace(failure.FireRunID) == "" {
 		return false
 	}
@@ -571,10 +574,10 @@ func isFailureNotified(entries []models.LedgerEntry, failure models.SimulationFa
 }
 
 // evaluateCriterionAssertions turns each simulated-clock success criterion into one assertion.
-func evaluateCriterionAssertions(inputs simulationAssertionInputs) []models.LedgerAssertionResult {
-	assertions := []models.LedgerAssertionResult{}
+func evaluateCriterionAssertions(inputs simulationAssertionInputs) []verifymodels.LedgerAssertionResult {
+	assertions := []verifymodels.LedgerAssertionResult{}
 	for _, criterion := range inputs.intent.SuccessCriteria {
-		if criterion.Check != models.CriterionCheckSimulatedClock {
+		if criterion.Check != intakemodels.CriterionCheckSimulatedClock {
 			continue
 		}
 		coveringNodeIDs := findCoveringNodeIDs(inputs.spec, criterion.ID)
@@ -582,7 +585,7 @@ func evaluateCriterionAssertions(inputs simulationAssertionInputs) []models.Ledg
 		if len(coveringNodeIDs) > 0 {
 			entries = selectExternalWritesOfNodes(inputs.outputs.Ledger, coveringNodeIDs)
 		}
-		assertion := evaluateLedgerText(criterion.ID, models.AssertionSourceCriterion, criterion.Text, entries, inputs.window)
+		assertion := evaluateLedgerText(criterion.ID, verifymodels.AssertionSourceCriterion, criterion.Text, entries, inputs.window)
 		if len(coveringNodeIDs) == 1 {
 			assertion.NodeID = coveringNodeIDs[0]
 		}
@@ -593,22 +596,22 @@ func evaluateCriterionAssertions(inputs simulationAssertionInputs) []models.Ledg
 
 // evaluateConstraintAssertions adds constraint_<n> for every recognised intent constraint (n is its place in the
 // file, from 1); an unrecognised constraint adds nothing.
-func evaluateConstraintAssertions(inputs simulationAssertionInputs) []models.LedgerAssertionResult {
-	assertions := []models.LedgerAssertionResult{}
+func evaluateConstraintAssertions(inputs simulationAssertionInputs) []verifymodels.LedgerAssertionResult {
+	assertions := []verifymodels.LedgerAssertionResult{}
 	for index, constraint := range inputs.intent.Constraints {
 		if _, recognised := ParseLedgerRules(constraint); !recognised {
 			continue
 		}
 		entries := selectUncoveredScope(inputs.outputs.Ledger, inputs.notifyConnector)
 		assertionID := constraintAssertionPrefix + strconv.Itoa(index+1)
-		assertions = append(assertions, evaluateLedgerText(assertionID, models.AssertionSourceConstraint, constraint, entries, inputs.window))
+		assertions = append(assertions, evaluateLedgerText(assertionID, verifymodels.AssertionSourceConstraint, constraint, entries, inputs.window))
 	}
 	return assertions
 }
 
 // evaluateNodeVerifyAssertions adds node_<id>_<n> for each `ledger:` verify entry, over that node's entries.
-func evaluateNodeVerifyAssertions(inputs simulationAssertionInputs) []models.LedgerAssertionResult {
-	assertions := []models.LedgerAssertionResult{}
+func evaluateNodeVerifyAssertions(inputs simulationAssertionInputs) []verifymodels.LedgerAssertionResult {
+	assertions := []verifymodels.LedgerAssertionResult{}
 	for _, node := range inputs.spec.Nodes {
 		ledgerNumber := 0
 		for _, assertText := range node.Verify.Assert {
@@ -619,7 +622,7 @@ func evaluateNodeVerifyAssertions(inputs simulationAssertionInputs) []models.Led
 			ledgerNumber++
 			assertionID := nodeVerifyAssertionPrefix + node.ID + "_" + strconv.Itoa(ledgerNumber)
 			ruleText := strings.TrimPrefix(trimmedText, ledgerVerifyPrefix)
-			assertion := evaluateLedgerText(assertionID, models.AssertionSourceNodeVerify, ruleText, selectEntriesOfNode(inputs.outputs.Ledger, node.ID), inputs.window)
+			assertion := evaluateLedgerText(assertionID, verifymodels.AssertionSourceNodeVerify, ruleText, selectEntriesOfNode(inputs.outputs.Ledger, node.ID), inputs.window)
 			assertion.NodeID = node.ID
 			assertions = append(assertions, assertion)
 		}
@@ -628,11 +631,11 @@ func evaluateNodeVerifyAssertions(inputs simulationAssertionInputs) []models.Led
 }
 
 // evaluateLedgerText parses the text and evaluates it over the entries; unrecognised text is unknown, never pass.
-func evaluateLedgerText(assertionID string, source string, text string, entries []models.LedgerEntry, window SimulationWindow) models.LedgerAssertionResult {
-	result := models.LedgerAssertionResult{ID: assertionID, Source: source, Text: text}
+func evaluateLedgerText(assertionID string, source string, text string, entries []verifymodels.LedgerEntry, window SimulationWindow) verifymodels.LedgerAssertionResult {
+	result := verifymodels.LedgerAssertionResult{ID: assertionID, Source: source, Text: text}
 	rules, recognised := ParseLedgerRules(text)
 	if !recognised {
-		result.Status = models.CheckStatusUnknown
+		result.Status = sharedmodels.CheckStatusUnknown
 		result.Message = unrecognisedLedgerAssertion
 		return result
 	}
@@ -644,7 +647,7 @@ func evaluateLedgerText(assertionID string, source string, text string, entries 
 }
 
 // findCoveringNodeIDs returns the ids of the nodes whose covers list names the criterion.
-func findCoveringNodeIDs(spec *models.WorkflowSpec, criterionID string) []string {
+func findCoveringNodeIDs(spec *designmodels.WorkflowSpec, criterionID string) []string {
 	nodeIDs := []string{}
 	for _, node := range spec.Nodes {
 		if ledgerListContains(node.Covers, criterionID) {
@@ -655,10 +658,10 @@ func findCoveringNodeIDs(spec *models.WorkflowSpec, criterionID string) []string
 }
 
 // selectExternalWritesOfNodes returns the external-write entries of the given nodes, in file order.
-func selectExternalWritesOfNodes(entries []models.LedgerEntry, nodeIDs []string) []models.LedgerEntry {
-	selected := []models.LedgerEntry{}
+func selectExternalWritesOfNodes(entries []verifymodels.LedgerEntry, nodeIDs []string) []verifymodels.LedgerEntry {
+	selected := []verifymodels.LedgerEntry{}
 	for _, entry := range entries {
-		if entry.Effects == models.EffectExternalWrite && ledgerListContains(nodeIDs, entry.NodeID) {
+		if entry.Effects == sharedmodels.EffectExternalWrite && ledgerListContains(nodeIDs, entry.NodeID) {
 			selected = append(selected, entry)
 		}
 	}
@@ -666,10 +669,10 @@ func selectExternalWritesOfNodes(entries []models.LedgerEntry, nodeIDs []string)
 }
 
 // selectUncoveredScope returns every external-write entry not sent to the notify connector.
-func selectUncoveredScope(entries []models.LedgerEntry, notifyConnector string) []models.LedgerEntry {
-	selected := []models.LedgerEntry{}
+func selectUncoveredScope(entries []verifymodels.LedgerEntry, notifyConnector string) []verifymodels.LedgerEntry {
+	selected := []verifymodels.LedgerEntry{}
 	for _, entry := range entries {
-		if entry.Effects != models.EffectExternalWrite {
+		if entry.Effects != sharedmodels.EffectExternalWrite {
 			continue
 		}
 		if notifyConnector != "" && entry.Connector == notifyConnector {
@@ -681,8 +684,8 @@ func selectUncoveredScope(entries []models.LedgerEntry, notifyConnector string) 
 }
 
 // selectEntriesOfNode returns the entries of one node, of any effect class.
-func selectEntriesOfNode(entries []models.LedgerEntry, nodeID string) []models.LedgerEntry {
-	selected := []models.LedgerEntry{}
+func selectEntriesOfNode(entries []verifymodels.LedgerEntry, nodeID string) []verifymodels.LedgerEntry {
+	selected := []verifymodels.LedgerEntry{}
 	for _, entry := range entries {
 		if entry.NodeID == nodeID {
 			selected = append(selected, entry)
@@ -693,7 +696,7 @@ func selectEntriesOfNode(entries []models.LedgerEntry, nodeID string) []models.L
 
 // findNotifyConnector takes the text before the first ":" of the spec's on_error.notify, else the intent's
 // failure_policy.notify; it is a connector only when it matches ^[a-z][a-z0-9_-]*$ (D08).
-func findNotifyConnector(spec *models.WorkflowSpec, intent *models.IntentContract) string {
+func findNotifyConnector(spec *designmodels.WorkflowSpec, intent *intakemodels.IntentContract) string {
 	notifyTarget := intent.FailurePolicy.Notify
 	if spec.OnError != nil && strings.TrimSpace(spec.OnError.Notify) != "" {
 		notifyTarget = spec.OnError.Notify
@@ -707,7 +710,7 @@ func findNotifyConnector(spec *models.WorkflowSpec, intent *models.IntentContrac
 }
 
 // buildSimulationMetrics returns the §4.6 metrics of a run, all as text.
-func buildSimulationMetrics(outputs *models.SimulationOutputs, notifyConnector string, window SimulationWindow) map[string]string {
+func buildSimulationMetrics(outputs *verifymodels.SimulationOutputs, notifyConnector string, window SimulationWindow) map[string]string {
 	summary := outputs.Summary
 	duplicateCount := max(len(findDuplicateLedgerKeys(outputs.Ledger)), len(summary.Ledger.DuplicateKeys))
 	return map[string]string{
@@ -726,10 +729,10 @@ func buildSimulationMetrics(outputs *models.SimulationOutputs, notifyConnector s
 }
 
 // countExternalWriteEntries counts the ledger entries whose effects are external_write.
-func countExternalWriteEntries(entries []models.LedgerEntry) int {
+func countExternalWriteEntries(entries []verifymodels.LedgerEntry) int {
 	externalWrites := 0
 	for _, entry := range entries {
-		if entry.Effects == models.EffectExternalWrite {
+		if entry.Effects == sharedmodels.EffectExternalWrite {
 			externalWrites++
 		}
 	}
@@ -737,7 +740,7 @@ func countExternalWriteEntries(entries []models.LedgerEntry) int {
 }
 
 // countWeekendEntries counts the entries on a local Saturday or Sunday.
-func countWeekendEntries(entries []models.LedgerEntry, window SimulationWindow) int {
+func countWeekendEntries(entries []verifymodels.LedgerEntry, window SimulationWindow) int {
 	weekendEntries := 0
 	for _, entry := range entries {
 		if !isLedgerWeekday(entry.At.In(simulationWindowLocation(window)).Weekday()) {

@@ -14,7 +14,7 @@ import (
 	"harness_cli/internal/adapters"
 	"harness_cli/internal/apperrors/researcherrors"
 	"harness_cli/internal/assets"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/researchmodels"
 	"harness_cli/internal/repositories/researchrepositories"
 	"harness_cli/internal/services/shared"
 )
@@ -48,9 +48,9 @@ const (
 // QuoteVerifierService checks that each claim's quotes are on the cited pages and support the claim.
 type QuoteVerifierService interface {
 	// VerifyClaims checks every claim, saves the merged list, and returns the checked claims in input order.
-	VerifyClaims(ctx context.Context, claims []models.Claim) ([]models.Claim, error)
+	VerifyClaims(ctx context.Context, claims []researchmodels.Claim) ([]researchmodels.Claim, error)
 	// CheckClaim checks one claim and returns the detail. It does not save claims.
-	CheckClaim(ctx context.Context, claim models.Claim) (ClaimCheck, error)
+	CheckClaim(ctx context.Context, claim researchmodels.Claim) (ClaimCheck, error)
 }
 
 // QuoteVerifierSettings holds the judge model, from CoreConfig.HelperModel (S07).
@@ -60,7 +60,7 @@ type QuoteVerifierSettings struct {
 
 // ClaimCheck is the detail of one checked claim (not stored).
 type ClaimCheck struct {
-	Claim          models.Claim // Status, Confidence, Corroboration, Stale, CheckedAt updated
+	Claim          researchmodels.Claim // Status, Confidence, Corroboration, Stale, CheckedAt updated
 	Sources        []SourceCheck
 	LoadBearing    bool
 	RecencyApplies bool
@@ -148,10 +148,10 @@ func NewQuoteVerifierService(
 
 // VerifyClaims checks every claim's quotes against the cited pages, then saves the claims with their new
 // status in research/claims.jsonl, all at once. Any run-stopping error leaves claims.jsonl as it was.
-func (service *quoteVerifierService) VerifyClaims(ctx context.Context, claims []models.Claim) ([]models.Claim, error) {
+func (service *quoteVerifierService) VerifyClaims(ctx context.Context, claims []researchmodels.Claim) ([]researchmodels.Claim, error) {
 	// 1. Nothing to check means nothing to fetch, judge or write.
 	if len(claims) == 0 {
-		return []models.Claim{}, nil
+		return []researchmodels.Claim{}, nil
 	}
 
 	// 2. Every claim needs an id that is not repeated, at least one source, and a URL on every source.
@@ -172,7 +172,7 @@ func (service *quoteVerifierService) VerifyClaims(ctx context.Context, claims []
 	}
 
 	// 5. Check every claim in order. The error is already logged where it happened.
-	checkedClaims := []models.Claim{}
+	checkedClaims := []researchmodels.Claim{}
 	for _, claim := range claims {
 		claimCheck, err := service.checkClaim(ctx, run, claim)
 		if err != nil {
@@ -190,7 +190,7 @@ func (service *quoteVerifierService) VerifyClaims(ctx context.Context, claims []
 }
 
 // CheckClaim checks one claim and returns what happened to each source. It does not save claims.
-func (service *quoteVerifierService) CheckClaim(ctx context.Context, claim models.Claim) (ClaimCheck, error) {
+func (service *quoteVerifierService) CheckClaim(ctx context.Context, claim researchmodels.Claim) (ClaimCheck, error) {
 	// 1. The claim needs an id, at least one source, and a URL on every source.
 	if err := guardClaimCanBeChecked(quoteVerifierClaimField, claim); err != nil {
 		return ClaimCheck{}, service.failRun(err)
@@ -224,7 +224,7 @@ func (service *quoteVerifierService) startRun() (*quoteVerificationRun, error) {
 
 // checkClaim checks every source of one claim, then decides its status, confidence, corroboration and
 // staleness (R19, R20) and logs one line about it.
-func (service *quoteVerifierService) checkClaim(ctx context.Context, run *quoteVerificationRun, claim models.Claim) (ClaimCheck, error) {
+func (service *quoteVerifierService) checkClaim(ctx context.Context, run *quoteVerificationRun, claim researchmodels.Claim) (ClaimCheck, error) {
 	if ctx.Err() != nil {
 		return ClaimCheck{}, service.cancelRun(ctx.Err())
 	}
@@ -257,7 +257,7 @@ func (service *quoteVerifierService) checkClaim(ctx context.Context, run *quoteV
 
 // checkSource checks one source: the quote must be usable, the page must be had, the quote must be on it, and
 // the judge must say it supports the claim. It also returns the page's final URL, for the primary rule.
-func (service *quoteVerifierService) checkSource(ctx context.Context, run *quoteVerificationRun, claim models.Claim, source models.ClaimSource) (SourceCheck, string, error) {
+func (service *quoteVerifierService) checkSource(ctx context.Context, run *quoteVerificationRun, claim researchmodels.Claim, source researchmodels.ClaimSource) (SourceCheck, string, error) {
 	sourceCheck := SourceCheck{URL: source.URL, Domain: RegistrableDomain(quoteSourceHost(source.URL))}
 	normalizedQuote := NormalizeForMatching(source.Quote)
 	if !isUsableQuote(normalizedQuote) {
@@ -376,7 +376,7 @@ func (service *quoteVerifierService) pageForFetchFailure(ctx context.Context, ru
 
 // judgeQuoteSupport asks the judge whether a found quote supports the claim, once per claim text, quote and
 // URL in a run (R14). Three judge failures in a row stop the run (R25).
-func (service *quoteVerifierService) judgeQuoteSupport(ctx context.Context, run *quoteVerificationRun, claim models.Claim, source models.ClaimSource, excerpt string) (judgedQuoteSupport, error) {
+func (service *quoteVerifierService) judgeQuoteSupport(ctx context.Context, run *quoteVerificationRun, claim researchmodels.Claim, source researchmodels.ClaimSource, excerpt string) (judgedQuoteSupport, error) {
 	judgeKey := claim.Claim + quoteJudgeKeySeparator + source.Quote + quoteJudgeKeySeparator + source.URL
 	if earlier, judged := run.judgedSources[judgeKey]; judged {
 		return earlier, nil
@@ -398,7 +398,7 @@ func (service *quoteVerifierService) judgeQuoteSupport(ctx context.Context, run 
 
 // askJudge makes one judge call with the fixed rubric and the untrusted text only inside the materials (R16).
 // Any error or malformed verdict is a judge error.
-func (service *quoteVerifierService) askJudge(ctx context.Context, runID string, claim models.Claim, source models.ClaimSource, excerpt string) judgedQuoteSupport {
+func (service *quoteVerifierService) askJudge(ctx context.Context, runID string, claim researchmodels.Claim, source researchmodels.ClaimSource, excerpt string) judgedQuoteSupport {
 	materialsJSON, err := encodeQuoteSupportMaterials(quoteSupportMaterials{
 		Claim: claim.Claim, Quote: source.Quote, SourceURL: source.URL, PageExcerpt: excerpt,
 	})
@@ -450,7 +450,7 @@ func quotePageExcerpt(normalizedPage string, matchStart int, matchEnd int) strin
 }
 
 // claimRecencyDates returns the published dates of the supported sources, or of every source when none is supported.
-func claimRecencyDates(claim models.Claim, sourceChecks []SourceCheck) []string {
+func claimRecencyDates(claim researchmodels.Claim, sourceChecks []SourceCheck) []string {
 	supportedDates := []string{}
 	allDates := []string{}
 	for index, source := range claim.Sources {
@@ -467,8 +467,8 @@ func claimRecencyDates(claim models.Claim, sourceChecks []SourceCheck) []string 
 
 // mergeCheckedClaims replaces saved claims with the checked ones of the same id, in place, and appends
 // checked claims with new ids in input order.
-func mergeCheckedClaims(savedClaims []models.Claim, checkedClaims []models.Claim) []models.Claim {
-	mergedClaims := append([]models.Claim{}, savedClaims...)
+func mergeCheckedClaims(savedClaims []researchmodels.Claim, checkedClaims []researchmodels.Claim) []researchmodels.Claim {
+	mergedClaims := append([]researchmodels.Claim{}, savedClaims...)
 	positionByID := map[string]int{}
 	for index, claim := range mergedClaims {
 		positionByID[claim.ID] = index

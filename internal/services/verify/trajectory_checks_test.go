@@ -10,7 +10,8 @@ import (
 	"harness_cli/internal/adapters"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/apperrors/verifyerrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/testutil"
 )
 
@@ -70,7 +71,7 @@ func trajectoryTestDistinctCalls(runID string, callCount int) AgentTrajectory {
 }
 
 // trajectoryTestFailureMessages returns the messages of the failures, for readable errors.
-func trajectoryTestFailureMessages(failures []models.CheckFailure) []string {
+func trajectoryTestFailureMessages(failures []sharedmodels.CheckFailure) []string {
 	messages := []string{}
 	for _, failure := range failures {
 		messages = append(messages, failure.Message)
@@ -461,14 +462,14 @@ func TestCheckOutcomeUsesOnlyTheFinalStateChecks(t *testing.T) {
 	testCases := []struct {
 		name               string
 		trajectory         AgentTrajectory
-		expectedStatus     models.CheckStatus
+		expectedStatus     sharedmodels.CheckStatus
 		expectedMessageHas []string
 		messageMustNotHave string
 	}{
 		{
 			name:               "not checked is unknown even when the agent says done",
 			trajectory:         AgentTrajectory{RunID: trajectoryTestRunID, StopReason: "completed", FinalText: "Done!"},
-			expectedStatus:     models.CheckStatusUnknown,
+			expectedStatus:     sharedmodels.CheckStatusUnknown,
 			expectedMessageHas: []string{"no final state check"},
 		},
 		{
@@ -476,14 +477,14 @@ func TestCheckOutcomeUsesOnlyTheFinalStateChecks(t *testing.T) {
 			trajectory: AgentTrajectory{RunID: trajectoryTestRunID, StopReason: "completed", FinalText: "Done!", Outcome: TrajectoryOutcome{
 				Checked: true, Checks: []OutcomeCheck{{Assertion: "row_exists", Passed: true}},
 			}},
-			expectedStatus: models.CheckStatusPass,
+			expectedStatus: sharedmodels.CheckStatusPass,
 		},
 		{
 			name: "a failed check fails and mentions the agent's claim when completed",
 			trajectory: AgentTrajectory{RunID: trajectoryTestRunID, StopReason: "completed", FinalText: "Done!", Outcome: TrajectoryOutcome{
 				Checked: true, Checks: []OutcomeCheck{{Assertion: "row_exists", Passed: false, Message: "tracker row missing"}},
 			}},
-			expectedStatus:     models.CheckStatusFail,
+			expectedStatus:     sharedmodels.CheckStatusFail,
 			expectedMessageHas: []string{trajectoryTestRunID, "tracker row missing", "the agent reported completion"},
 		},
 		{
@@ -491,7 +492,7 @@ func TestCheckOutcomeUsesOnlyTheFinalStateChecks(t *testing.T) {
 			trajectory: AgentTrajectory{RunID: trajectoryTestRunID, StopReason: "max_turns", FinalText: "Done!", Outcome: TrajectoryOutcome{
 				Checked: true, Checks: []OutcomeCheck{{Assertion: "row_exists", Passed: false, Message: "tracker row missing"}},
 			}},
-			expectedStatus:     models.CheckStatusFail,
+			expectedStatus:     sharedmodels.CheckStatusFail,
 			expectedMessageHas: []string{"tracker row missing"},
 			messageMustNotHave: "the agent reported completion",
 		},
@@ -500,7 +501,7 @@ func TestCheckOutcomeUsesOnlyTheFinalStateChecks(t *testing.T) {
 			trajectory: AgentTrajectory{RunID: trajectoryTestRunID, StopReason: "completed", FinalText: "Done!", Outcome: TrajectoryOutcome{
 				Checked: true,
 			}},
-			expectedStatus: models.CheckStatusUnknown,
+			expectedStatus: sharedmodels.CheckStatusUnknown,
 		},
 	}
 
@@ -511,7 +512,7 @@ func TestCheckOutcomeUsesOnlyTheFinalStateChecks(t *testing.T) {
 			if status != testCase.expectedStatus {
 				t.Fatalf("expected status %q, got %q", testCase.expectedStatus, status)
 			}
-			if status == models.CheckStatusPass {
+			if status == sharedmodels.CheckStatusPass {
 				if len(failures) != 0 {
 					t.Errorf("a pass has no failures, got %v", failures)
 				}
@@ -538,22 +539,22 @@ func TestCheckOutcomeUsesOnlyTheFinalStateChecks(t *testing.T) {
 }
 
 // trajectoryTestSpecWithAgentNode returns an x-posting-like spec with one agent node, and its intent.
-func trajectoryTestSpecWithAgentNode() (*models.WorkflowSpec, models.SpecNode) {
-	agentNode := models.SpecNode{
+func trajectoryTestSpecWithAgentNode() (*designmodels.WorkflowSpec, designmodels.SpecNode) {
+	agentNode := designmodels.SpecNode{
 		ID:      "researcher",
-		Kind:    models.NodeKindAgent,
+		Kind:    designmodels.NodeKindAgent,
 		Tools:   []string{"WebSearch", "WebFetch"},
 		StepCap: 10,
 		Covers:  []string{"SC1"},
-		Out:     models.NodeOutput{Schema: "PostRow"},
+		Out:     designmodels.NodeOutput{Schema: "PostRow"},
 	}
-	spec := &models.WorkflowSpec{
+	spec := &designmodels.WorkflowSpec{
 		Version: 1,
 		ID:      "x-scheduled-posts",
-		Schemas: map[string]models.JSONSchemaSubset{
+		Schemas: map[string]designmodels.JSONSchemaSubset{
 			"PostRow": {Type: "object", Required: []string{"row_id", "text"}},
 		},
-		Nodes: []models.SpecNode{agentNode, {ID: "draft", Kind: models.NodeKindLLM}},
+		Nodes: []designmodels.SpecNode{agentNode, {ID: "draft", Kind: designmodels.NodeKindLLM}},
 	}
 	return spec, agentNode
 }
@@ -587,7 +588,7 @@ func TestSubgoalsForListsCoveredCriteriaRequiredFieldsAndRecovery(t *testing.T) 
 func TestSubgoalsForNodeWithoutCoversOrOutSchemaHasOnlyRecovery(t *testing.T) {
 	spec, node := trajectoryTestSpecWithAgentNode()
 	node.Covers = nil
-	node.Out = models.NodeOutput{}
+	node.Out = designmodels.NodeOutput{}
 
 	subgoals := SubgoalsFor(node, spec, testutil.NewJobSearchIntent())
 
@@ -600,7 +601,7 @@ func TestSubgoalsForNodeWithoutCoversOrOutSchemaHasOnlyRecovery(t *testing.T) {
 func TestSubgoalsForRemovesDuplicatesAndIgnoresMissingSchemaAndCriteria(t *testing.T) {
 	spec, node := trajectoryTestSpecWithAgentNode()
 	node.Covers = []string{"SC1", "SC1"}
-	spec.Schemas["PostRow"] = models.JSONSchemaSubset{Type: "object", Required: []string{"row_id", "row_id", ""}}
+	spec.Schemas["PostRow"] = designmodels.JSONSchemaSubset{Type: "object", Required: []string{"row_id", "row_id", ""}}
 
 	subgoals := SubgoalsFor(node, spec, testutil.NewJobSearchIntent())
 
@@ -618,7 +619,7 @@ func TestSubgoalsForRemovesDuplicatesAndIgnoresMissingSchemaAndCriteria(t *testi
 		t.Errorf("expected SG1 (SC1), SG2 (row_id) and recovery, got %+v", subgoals)
 	}
 
-	node.Out = models.NodeOutput{Schema: "NoSuchSchema"}
+	node.Out = designmodels.NodeOutput{Schema: "NoSuchSchema"}
 	intentWithoutCriteria := testutil.NewJobSearchIntent()
 	intentWithoutCriteria.SuccessCriteria = nil
 	subgoals = SubgoalsFor(node, spec, intentWithoutCriteria)

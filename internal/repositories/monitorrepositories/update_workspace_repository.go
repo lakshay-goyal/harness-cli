@@ -9,7 +9,8 @@ import (
 	"strings"
 
 	"harness_cli/internal/apperrors/monitorerrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/deploymodels"
+	"harness_cli/internal/models/monitormodels"
 	"harness_cli/internal/storage"
 )
 
@@ -66,21 +67,21 @@ const (
 type UpdateWorkspaceRepository interface {
 	// FindCurrentUpdate reads updates/current/update.json: fs.ErrNotExist when none,
 	// ErrUpdateRecordCorrupt or ErrUnsupportedUpdateRecordVersion for a bad file, the raw store error otherwise.
-	FindCurrentUpdate() (*models.UpdateRecord, error)
+	FindCurrentUpdate() (*monitormodels.UpdateRecord, error)
 	// SaveCurrentUpdate writes the record atomically as 2-space indented JSON ending in a newline.
-	SaveCurrentUpdate(record *models.UpdateRecord) error
+	SaveCurrentUpdate(record *monitormodels.UpdateRecord) error
 	// ArchiveCurrentUpdate writes updates/history/<id>.json, then deletes updates/current/update.json.
-	ArchiveCurrentUpdate(record *models.UpdateRecord) error
+	ArchiveCurrentUpdate(record *monitormodels.UpdateRecord) error
 	// CopyLive copies the live files of the §4.3 lists into the workspace and fills its sorted Files. On an error the
 	// returned workspace still lists every file written so far, so the caller can delete them.
-	CopyLive(workspace models.UpdateWorkspace, nodeIDs []string) (models.UpdateWorkspace, error)
+	CopyLive(workspace monitormodels.UpdateWorkspace, nodeIDs []string) (monitormodels.UpdateWorkspace, error)
 	// InstallIntoLive copies a workspace into the live folders by the §4.3 install rules.
-	InstallIntoLive(source models.UpdateWorkspace, sourceNodeIDs []string, otherNodeIDs []string, reportPath string) error
+	InstallIntoLive(source monitormodels.UpdateWorkspace, sourceNodeIDs []string, otherNodeIDs []string, reportPath string) error
 	// DeleteWorkspace deletes every path in Files; a missing file is not an error.
-	DeleteWorkspace(workspace models.UpdateWorkspace) error
+	DeleteWorkspace(workspace monitormodels.UpdateWorkspace) error
 	// RestoreVersionFiles writes a stored version's spec.yaml into the Forge folder and forge.lock and prompts/* into the
 	// project folder of the workspace; prompts/ files the version lacks and a forge.lock it lacks are deleted. Adds to Files.
-	RestoreVersionFiles(workspace models.UpdateWorkspace, files []models.VersionSourceFile) (models.UpdateWorkspace, error)
+	RestoreVersionFiles(workspace monitormodels.UpdateWorkspace, files []deploymodels.VersionSourceFile) (monitormodels.UpdateWorkspace, error)
 }
 
 type updateWorkspaceRepository struct {
@@ -95,7 +96,7 @@ func NewUpdateWorkspaceRepository(forgeFileStore storage.FileStore, projectFileS
 }
 
 // FindCurrentUpdate reads the current record, checking its schema version before the whole record.
-func (repository *updateWorkspaceRepository) FindCurrentUpdate() (*models.UpdateRecord, error) {
+func (repository *updateWorkspaceRepository) FindCurrentUpdate() (*monitormodels.UpdateRecord, error) {
 	data, err := repository.forgeFileStore.ReadFile(currentUpdatePath)
 	if err != nil {
 		return nil, err
@@ -103,7 +104,7 @@ func (repository *updateWorkspaceRepository) FindCurrentUpdate() (*models.Update
 	if err := checkUpdateRecordVersion(data); err != nil {
 		return nil, err
 	}
-	var record models.UpdateRecord
+	var record monitormodels.UpdateRecord
 	if err := json.Unmarshal(data, &record); err != nil {
 		return nil, monitorerrors.NewErrUpdateRecordCorrupt(currentUpdatePath, err.Error())
 	}
@@ -122,19 +123,19 @@ func checkUpdateRecordVersion(data []byte) error {
 	if versionOnly.SchemaVersion == nil || *versionOnly.SchemaVersion < 1 {
 		return monitorerrors.NewErrUpdateRecordCorrupt(currentUpdatePath, updateRecordSchemaReason)
 	}
-	if *versionOnly.SchemaVersion > models.CurrentUpdateRecordSchemaVersion {
+	if *versionOnly.SchemaVersion > monitormodels.CurrentUpdateRecordSchemaVersion {
 		return monitorerrors.NewErrUnsupportedUpdateRecordVersion(currentUpdatePath, *versionOnly.SchemaVersion)
 	}
 	return nil
 }
 
 // SaveCurrentUpdate writes updates/current/update.json.
-func (repository *updateWorkspaceRepository) SaveCurrentUpdate(record *models.UpdateRecord) error {
+func (repository *updateWorkspaceRepository) SaveCurrentUpdate(record *monitormodels.UpdateRecord) error {
 	return repository.writeRecord(currentUpdatePath, record)
 }
 
 // ArchiveCurrentUpdate moves the finished record into updates/history/.
-func (repository *updateWorkspaceRepository) ArchiveCurrentUpdate(record *models.UpdateRecord) error {
+func (repository *updateWorkspaceRepository) ArchiveCurrentUpdate(record *monitormodels.UpdateRecord) error {
 	historyPath := updateHistoryDirectory + "/" + record.UpdateID + updateHistoryFileSuffix
 	if err := repository.writeRecord(historyPath, record); err != nil {
 		return err
@@ -143,7 +144,7 @@ func (repository *updateWorkspaceRepository) ArchiveCurrentUpdate(record *models
 }
 
 // writeRecord writes one record as 2-space indented JSON with a final newline.
-func (repository *updateWorkspaceRepository) writeRecord(recordPath string, record *models.UpdateRecord) error {
+func (repository *updateWorkspaceRepository) writeRecord(recordPath string, record *monitormodels.UpdateRecord) error {
 	data, err := json.MarshalIndent(record, "", "  ")
 	if err != nil {
 		return err
@@ -154,7 +155,7 @@ func (repository *updateWorkspaceRepository) writeRecord(recordPath string, reco
 // CopyLive first empties the workspace folders, so a file an earlier update left behind can never reach a new
 // candidate, then copies the live files into the workspace. When a copy fails halfway, Files lists what was already
 // written, so the caller can delete it and no half workspace is left behind.
-func (repository *updateWorkspaceRepository) CopyLive(workspace models.UpdateWorkspace, nodeIDs []string) (models.UpdateWorkspace, error) {
+func (repository *updateWorkspaceRepository) CopyLive(workspace monitormodels.UpdateWorkspace, nodeIDs []string) (monitormodels.UpdateWorkspace, error) {
 	workspace.NodeIDs = addUpdateNodeIDs(workspace.NodeIDs, nodeIDs)
 	if err := repository.sweepWorkspace(workspace); err != nil {
 		return workspace, err
@@ -166,7 +167,7 @@ func (repository *updateWorkspaceRepository) CopyLive(workspace models.UpdateWor
 }
 
 // copyLiveFiles copies every listed file and returns the workspace paths it wrote, also on error.
-func (repository *updateWorkspaceRepository) copyLiveFiles(workspace models.UpdateWorkspace, nodeIDs []string) ([]string, error) {
+func (repository *updateWorkspaceRepository) copyLiveFiles(workspace monitormodels.UpdateWorkspace, nodeIDs []string) ([]string, error) {
 	forgeCopy := updateFileCopy{from: repository.forgeFileStore, to: repository.forgeFileStore, toPrefix: workspace.ForgeDirectory, written: []string{}}
 	for _, requiredPath := range updateRequiredForgeFiles {
 		found, err := forgeCopy.copyFile(requiredPath)
@@ -277,7 +278,7 @@ func (fileCopy *updateFileCopy) copyVerifyReports() error {
 
 // InstallIntoLive copies spec.yaml, state.json and traceability.json, the report and its HTML page, then mirrors
 // every listed project file and folder. research/, intent.yaml, profiles/, judge/ and regressions/ are never written.
-func (repository *updateWorkspaceRepository) InstallIntoLive(source models.UpdateWorkspace, sourceNodeIDs []string, otherNodeIDs []string, reportPath string) error {
+func (repository *updateWorkspaceRepository) InstallIntoLive(source monitormodels.UpdateWorkspace, sourceNodeIDs []string, otherNodeIDs []string, reportPath string) error {
 	forgeMirror := updateMirror{from: repository.forgeFileStore, fromPrefix: source.ForgeDirectory, to: repository.forgeFileStore}
 	if err := forgeMirror.mirrorFiles(updateInstalledForgeFiles); err != nil {
 		return err
@@ -382,7 +383,7 @@ func (mirror updateMirror) mirrorDirectory(directory string) error {
 // DeleteWorkspace deletes every file in Files, then sweeps the workspace folders, so the files the build and the
 // verification generated go too. A path outside updates/current/ (a damaged or edited record) is refused before
 // anything is deleted, so a record can never delete live files.
-func (repository *updateWorkspaceRepository) DeleteWorkspace(workspace models.UpdateWorkspace) error {
+func (repository *updateWorkspaceRepository) DeleteWorkspace(workspace monitormodels.UpdateWorkspace) error {
 	if err := checkInsideUpdateWorkspaces(workspace.Files); err != nil {
 		return err
 	}
@@ -409,7 +410,7 @@ func checkInsideUpdateWorkspaces(workspacePaths []string) error {
 
 // sweepWorkspace deletes every file directly in each workspace folder an update writes. The folders are checked
 // first, so nothing is deleted when one of them lies outside updates/current/.
-func (repository *updateWorkspaceRepository) sweepWorkspace(workspace models.UpdateWorkspace) error {
+func (repository *updateWorkspaceRepository) sweepWorkspace(workspace monitormodels.UpdateWorkspace) error {
 	sweepDirectories := workspaceSweepDirectories(workspace)
 	if err := checkInsideUpdateWorkspaces(sweepDirectories); err != nil {
 		return err
@@ -430,7 +431,7 @@ func (repository *updateWorkspaceRepository) sweepWorkspace(workspace models.Upd
 
 // workspaceSweepDirectories lists, FORGE_DIR-relative, the workspace's Forge and project folders an update writes:
 // the fixed folders plus the per-node folders of the workspace's nodes.
-func workspaceSweepDirectories(workspace models.UpdateWorkspace) []string {
+func workspaceSweepDirectories(workspace monitormodels.UpdateWorkspace) []string {
 	directories := []string{}
 	forgeDirectories := append([]string{}, updateSweptForgeDirectories...)
 	for _, nodeID := range workspace.NodeIDs {
@@ -466,7 +467,7 @@ func addUpdateNodeIDs(nodeIDs []string, addedNodeIDs []string) []string {
 }
 
 // RestoreVersionFiles checks every path first, so nothing is written when one path is unsafe.
-func (repository *updateWorkspaceRepository) RestoreVersionFiles(workspace models.UpdateWorkspace, files []models.VersionSourceFile) (models.UpdateWorkspace, error) {
+func (repository *updateWorkspaceRepository) RestoreVersionFiles(workspace monitormodels.UpdateWorkspace, files []deploymodels.VersionSourceFile) (monitormodels.UpdateWorkspace, error) {
 	for _, file := range files {
 		if !isRestorableVersionPath(file.Path) {
 			return workspace, monitorerrors.NewErrUpdateVersionFileUnsafe(file.Path)
@@ -500,7 +501,7 @@ func isRestorableVersionPath(filePath string) bool {
 }
 
 // restoredFilePath puts spec.yaml into the workspace Forge folder and everything else into its project folder.
-func restoredFilePath(workspace models.UpdateWorkspace, filePath string) string {
+func restoredFilePath(workspace monitormodels.UpdateWorkspace, filePath string) string {
 	if filePath == updateSpecFileName {
 		return path.Join(workspace.ForgeDirectory, filePath)
 	}
@@ -508,7 +509,7 @@ func restoredFilePath(workspace models.UpdateWorkspace, filePath string) string 
 }
 
 // deleteStaleVersionFiles deletes the workspace prompts and forge.lock that the stored version does not have.
-func (repository *updateWorkspaceRepository) deleteStaleVersionFiles(workspace models.UpdateWorkspace, keptPaths map[string]bool) error {
+func (repository *updateWorkspaceRepository) deleteStaleVersionFiles(workspace monitormodels.UpdateWorkspace, keptPaths map[string]bool) error {
 	candidatePaths, err := repository.forgeFileStore.ListFiles(path.Join(workspace.ProjectDirectory, updatePromptsDirectory))
 	if err != nil {
 		return err

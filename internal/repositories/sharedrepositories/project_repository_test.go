@@ -7,7 +7,7 @@ import (
 	"time"
 
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/storage"
 )
 
@@ -16,17 +16,17 @@ func TestProjectRepositorySavesAndFindsTheSameState(t *testing.T) {
 	repository := NewProjectRepository(storage.NewMemoryFileStore())
 	startedAt := time.Date(2026, 11, 28, 9, 0, 0, 0, time.UTC)
 	finishedAt := time.Date(2026, 11, 28, 9, 5, 0, 0, time.UTC)
-	savedState := &models.ProjectState{
-		SchemaVersion: models.CurrentProjectStateSchemaVersion,
+	savedState := &sharedmodels.ProjectState{
+		SchemaVersion: sharedmodels.CurrentProjectStateSchemaVersion,
 		Name:          "demo",
 		Goal:          "a goal",
-		Phase:         models.PhaseResearch,
-		Phases: map[models.ProjectPhase]models.PhaseRecord{
-			models.PhaseIntake:   {Status: models.PhaseStatusPassed, Attempts: 1, StartedAt: &startedAt, FinishedAt: &finishedAt},
-			models.PhaseResearch: {Status: models.PhaseStatusBlocked, Attempts: 2, StartedAt: &finishedAt, BlockedReason: "no sources"},
+		Phase:         sharedmodels.PhaseResearch,
+		Phases: map[sharedmodels.ProjectPhase]sharedmodels.PhaseRecord{
+			sharedmodels.PhaseIntake:   {Status: sharedmodels.PhaseStatusPassed, Attempts: 1, StartedAt: &startedAt, FinishedAt: &finishedAt},
+			sharedmodels.PhaseResearch: {Status: sharedmodels.PhaseStatusBlocked, Attempts: 2, StartedAt: &finishedAt, BlockedReason: "no sources"},
 		},
-		Gates: []models.GateRecord{
-			{Gate: models.GateIntentSigned, Decision: models.GateDecisionApproved, DecidedBy: models.GateDeciderUser, DecidedAt: finishedAt, Note: "ok"},
+		Gates: []sharedmodels.GateRecord{
+			{Gate: sharedmodels.GateIntentSigned, Decision: sharedmodels.GateDecisionApproved, DecidedBy: sharedmodels.GateDeciderUser, DecidedAt: finishedAt, Note: "ok"},
 		},
 		BuildCostUSD: 0.42,
 		CreatedAt:    startedAt,
@@ -47,15 +47,15 @@ func TestProjectRepositorySavesAndFindsTheSameState(t *testing.T) {
 	if !foundState.CreatedAt.Equal(savedState.CreatedAt) || !foundState.UpdatedAt.Equal(savedState.UpdatedAt) {
 		t.Errorf("expected times %v and %v, got %v and %v", savedState.CreatedAt, savedState.UpdatedAt, foundState.CreatedAt, foundState.UpdatedAt)
 	}
-	intake := foundState.Phases[models.PhaseIntake]
-	if intake.Status != models.PhaseStatusPassed || intake.Attempts != 1 || intake.StartedAt == nil || !intake.StartedAt.Equal(startedAt) || intake.FinishedAt == nil || !intake.FinishedAt.Equal(finishedAt) {
+	intake := foundState.Phases[sharedmodels.PhaseIntake]
+	if intake.Status != sharedmodels.PhaseStatusPassed || intake.Attempts != 1 || intake.StartedAt == nil || !intake.StartedAt.Equal(startedAt) || intake.FinishedAt == nil || !intake.FinishedAt.Equal(finishedAt) {
 		t.Errorf("unexpected intake record %+v", intake)
 	}
-	research := foundState.Phases[models.PhaseResearch]
-	if research.Status != models.PhaseStatusBlocked || research.BlockedReason != "no sources" || research.ResumedAt != nil {
+	research := foundState.Phases[sharedmodels.PhaseResearch]
+	if research.Status != sharedmodels.PhaseStatusBlocked || research.BlockedReason != "no sources" || research.ResumedAt != nil {
 		t.Errorf("unexpected research record %+v", research)
 	}
-	if len(foundState.Gates) != 1 || foundState.Gates[0].Gate != models.GateIntentSigned || foundState.Gates[0].Note != "ok" || !foundState.Gates[0].DecidedAt.Equal(finishedAt) {
+	if len(foundState.Gates) != 1 || foundState.Gates[0].Gate != sharedmodels.GateIntentSigned || foundState.Gates[0].Note != "ok" || !foundState.Gates[0].DecidedAt.Equal(finishedAt) {
 		t.Errorf("unexpected gates %+v", foundState.Gates)
 	}
 	if foundState.BuildCostUSD != 0.42 {
@@ -67,7 +67,7 @@ func TestProjectRepositoryReportsWhetherStateExists(t *testing.T) {
 	repository := NewProjectRepository(storage.NewMemoryFileStore())
 
 	existsBefore, _ := repository.ProjectStateExists()
-	_ = repository.SaveProjectState(&models.ProjectState{Name: "demo"})
+	_ = repository.SaveProjectState(&sharedmodels.ProjectState{Name: "demo"})
 	existsAfter, _ := repository.ProjectStateExists()
 
 	if existsBefore {
@@ -95,7 +95,7 @@ func TestProjectRepositoryUpgradesAVersionOneFileOnLoad(t *testing.T) {
 	if foundState.SchemaVersion != 2 || len(foundState.Phases) != 8 {
 		t.Errorf("expected a version 2 state with 8 phases, got version %d with %d phases", foundState.SchemaVersion, len(foundState.Phases))
 	}
-	if foundState.Phases[models.PhaseResearch].Status != models.PhaseStatusPassed || foundState.Phases[models.PhaseDesign].Status != models.PhaseStatusPending {
+	if foundState.Phases[sharedmodels.PhaseResearch].Status != sharedmodels.PhaseStatusPassed || foundState.Phases[sharedmodels.PhaseDesign].Status != sharedmodels.PhaseStatusPending {
 		t.Errorf("expected research passed and design pending, got %+v", foundState.Phases)
 	}
 	storedData, err := fileStore.ReadFile("state.json")

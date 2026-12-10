@@ -8,36 +8,36 @@ import (
 
 	"harness_cli/internal/apperrors/bencherrors"
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/benchmodels"
 	"harness_cli/internal/services/bench"
 )
 
 // benchScoreCommandFakeService is a BenchScorecardService that returns a fixed scorecard and remembers the requests.
 type benchScoreCommandFakeService struct {
-	scorecard *models.Scorecard
+	scorecard *benchmodels.Scorecard
 	err       error
 	requests  []bench.ScoreRunRequest
 }
 
 // ScoreRun remembers the request and returns the fixed answer.
-func (service *benchScoreCommandFakeService) ScoreRun(ctx context.Context, request bench.ScoreRunRequest) (*models.Scorecard, error) {
+func (service *benchScoreCommandFakeService) ScoreRun(ctx context.Context, request bench.ScoreRunRequest) (*benchmodels.Scorecard, error) {
 	service.requests = append(service.requests, request)
 	return service.scorecard, service.err
 }
 
 // benchScoreCommandRate builds a rate with its value, or a nil value for a zero denominator.
-func benchScoreCommandRate(numerator int, denominator int) models.ScorecardRate {
+func benchScoreCommandRate(numerator int, denominator int) benchmodels.ScorecardRate {
 	if denominator == 0 {
-		return models.ScorecardRate{Numerator: numerator, Denominator: denominator}
+		return benchmodels.ScorecardRate{Numerator: numerator, Denominator: denominator}
 	}
 	value := float64(numerator) / float64(denominator)
-	return models.ScorecardRate{Numerator: numerator, Denominator: denominator, Value: &value}
+	return benchmodels.ScorecardRate{Numerator: numerator, Denominator: denominator, Value: &value}
 }
 
 // benchScoreCommandSocialRow is the first §4.6 example row.
-func benchScoreCommandSocialRow() models.ScorecardTask {
-	return models.ScorecardTask{
-		TaskID: "social-posting-x", Status: models.ScorecardTaskScored,
+func benchScoreCommandSocialRow() benchmodels.ScorecardTask {
+	return benchmodels.ScorecardTask{
+		TaskID: "social-posting-x", Status: benchmodels.ScorecardTaskScored,
 		HiddenRequirementRecall: benchScoreCommandRate(2, 3), QuestionsAsked: 4, GapRecall: benchScoreCommandRate(1, 1),
 		GapPrecision: benchScoreCommandRate(1, 2), CitationSupport: benchScoreCommandRate(9, 10), SpecValidity: benchScoreCommandRate(2, 3),
 		Verified: true, OracleChecks: benchScoreCommandRate(2, 2), OracleSuccess: true, CostUSD: 1.42, WallSeconds: 690, WithinLatencyTarget: true,
@@ -45,9 +45,9 @@ func benchScoreCommandSocialRow() models.ScorecardTask {
 }
 
 // benchScoreCommandInvoicingRow is the second §4.6 example row: a false pass that ran over 15 minutes.
-func benchScoreCommandInvoicingRow() models.ScorecardTask {
-	return models.ScorecardTask{
-		TaskID: "invoicing-monthly", Status: models.ScorecardTaskScored,
+func benchScoreCommandInvoicingRow() benchmodels.ScorecardTask {
+	return benchmodels.ScorecardTask{
+		TaskID: "invoicing-monthly", Status: benchmodels.ScorecardTaskScored,
 		HiddenRequirementRecall: benchScoreCommandRate(1, 1), QuestionsAsked: 0, GapRecall: benchScoreCommandRate(0, 0),
 		GapPrecision: benchScoreCommandRate(0, 0), CitationSupport: benchScoreCommandRate(4, 4), SpecValidity: benchScoreCommandRate(3, 3),
 		Verified: true, OracleChecks: benchScoreCommandRate(1, 2), OracleFailedCheckIDs: []string{"O2"}, FalsePass: true,
@@ -56,12 +56,12 @@ func benchScoreCommandInvoicingRow() models.ScorecardTask {
 }
 
 // benchScoreCommandExampleScorecard is the §4.6 example scorecard with a published headline.
-func benchScoreCommandExampleScorecard() *models.Scorecard {
-	return &models.Scorecard{
-		SchemaVersion: models.CurrentScorecardSchemaVersion, RunDirectory: ".forge-bench/runs/run-20261128T090000-ab12cd",
-		CitationCheck: models.ScorecardCitationCheckRun, Tasks: []models.ScorecardTask{benchScoreCommandSocialRow(), benchScoreCommandInvoicingRow()},
+func benchScoreCommandExampleScorecard() *benchmodels.Scorecard {
+	return &benchmodels.Scorecard{
+		SchemaVersion: benchmodels.CurrentScorecardSchemaVersion, RunDirectory: ".forge-bench/runs/run-20261128T090000-ab12cd",
+		CitationCheck: benchmodels.ScorecardCitationCheckRun, Tasks: []benchmodels.ScorecardTask{benchScoreCommandSocialRow(), benchScoreCommandInvoicingRow()},
 		BlockedTaskIDs: []string{}, HeadlinePublished: true,
-		Headline: &models.ScorecardHeadline{
+		Headline: &benchmodels.ScorecardHeadline{
 			TasksScored: 2, HiddenRequirementRecall: benchScoreCommandRate(3, 4), QuestionEfficiency: benchScoreCommandRate(3, 4),
 			GapRecall: benchScoreCommandRate(1, 1), GapPrecision: benchScoreCommandRate(1, 2), CitationSupportRate: benchScoreCommandRate(13, 14),
 			SpecValidityRate: benchScoreCommandRate(5, 6), VerifiedRate: benchScoreCommandRate(2, 2), OracleSuccessRate: benchScoreCommandRate(1, 2),
@@ -112,7 +112,7 @@ func TestBenchScoreCommandPrintsScorecard(t *testing.T) {
 	})
 	t.Run("flags reach the request and a skipped check is printed as such", func(t *testing.T) {
 		scorecard := benchScoreCommandExampleScorecard()
-		scorecard.CitationCheck = models.ScorecardCitationCheckSkipped
+		scorecard.CitationCheck = benchmodels.ScorecardCitationCheckSkipped
 		scorecard.Headline.CitationSupportRate = benchScoreCommandRate(0, 0)
 		scorecard.Tasks[0].CitationSupport = benchScoreCommandRate(0, 0)
 		fakeService := &benchScoreCommandFakeService{scorecard: scorecard}
@@ -162,11 +162,11 @@ func TestBenchScoreCommandPrintsScorecard(t *testing.T) {
 // T20 (R19, E01, E05, D16): a withheld headline prints the rows and the withheld line, then exits 7; bad arguments exit 2.
 func TestBenchScoreCommandWithheldHeadlineExitsBlocked(t *testing.T) {
 	t.Run("withheld headline", func(t *testing.T) {
-		scorecard := &models.Scorecard{
-			SchemaVersion: models.CurrentScorecardSchemaVersion, RunDirectory: "runs/r1", CitationCheck: models.ScorecardCitationCheckRun,
-			Tasks: []models.ScorecardTask{
+		scorecard := &benchmodels.Scorecard{
+			SchemaVersion: benchmodels.CurrentScorecardSchemaVersion, RunDirectory: "runs/r1", CitationCheck: benchmodels.ScorecardCitationCheckRun,
+			Tasks: []benchmodels.ScorecardTask{
 				benchScoreCommandSocialRow(),
-				{TaskID: "invoicing-monthly", Status: models.ScorecardTaskInfraBlocked, BlockedReason: "no_project_state"},
+				{TaskID: "invoicing-monthly", Status: benchmodels.ScorecardTaskInfraBlocked, BlockedReason: "no_project_state"},
 			},
 			BlockedTaskIDs: []string{"invoicing-monthly"},
 		}
@@ -189,11 +189,11 @@ func TestBenchScoreCommandWithheldHeadlineExitsBlocked(t *testing.T) {
 		}
 	})
 	t.Run("two blocked tasks use the plural form", func(t *testing.T) {
-		scorecard := &models.Scorecard{
-			SchemaVersion: models.CurrentScorecardSchemaVersion, RunDirectory: "runs/r1", CitationCheck: models.ScorecardCitationCheckRun,
-			Tasks: []models.ScorecardTask{
-				{TaskID: "task-a", Status: models.ScorecardTaskInfraBlocked, BlockedReason: "no_events"},
-				{TaskID: "task-b", Status: models.ScorecardTaskInfraBlocked, BlockedReason: "no_project_state"},
+		scorecard := &benchmodels.Scorecard{
+			SchemaVersion: benchmodels.CurrentScorecardSchemaVersion, RunDirectory: "runs/r1", CitationCheck: benchmodels.ScorecardCitationCheckRun,
+			Tasks: []benchmodels.ScorecardTask{
+				{TaskID: "task-a", Status: benchmodels.ScorecardTaskInfraBlocked, BlockedReason: "no_events"},
+				{TaskID: "task-b", Status: benchmodels.ScorecardTaskInfraBlocked, BlockedReason: "no_project_state"},
 			},
 			BlockedTaskIDs: []string{"task-a", "task-b"},
 		}

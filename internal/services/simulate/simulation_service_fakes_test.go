@@ -12,7 +12,10 @@ import (
 	"time"
 
 	"harness_cli/internal/adapters"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/models/intakemodels"
+	"harness_cli/internal/models/sharedmodels"
+	"harness_cli/internal/models/verifymodels"
 	"harness_cli/internal/repositories/simulaterepositories"
 	"harness_cli/internal/services/design"
 	"harness_cli/internal/services/intake"
@@ -121,19 +124,19 @@ type simulationFakePhaseService struct {
 	shared.PhaseService
 	startError    error
 	blockError    error
-	startedPhases []models.ProjectPhase
-	blockedPhases []models.ProjectPhase
+	startedPhases []sharedmodels.ProjectPhase
+	blockedPhases []sharedmodels.ProjectPhase
 	blockReasons  []string
 }
 
 // StartPhase records the phase and returns the canned error.
-func (service *simulationFakePhaseService) StartPhase(phase models.ProjectPhase) error {
+func (service *simulationFakePhaseService) StartPhase(phase sharedmodels.ProjectPhase) error {
 	service.startedPhases = append(service.startedPhases, phase)
 	return service.startError
 }
 
 // BlockPhase records the phase and reason and returns the canned error.
-func (service *simulationFakePhaseService) BlockPhase(phase models.ProjectPhase, reason string) error {
+func (service *simulationFakePhaseService) BlockPhase(phase sharedmodels.ProjectPhase, reason string) error {
 	service.blockedPhases = append(service.blockedPhases, phase)
 	service.blockReasons = append(service.blockReasons, reason)
 	return service.blockError
@@ -142,13 +145,13 @@ func (service *simulationFakePhaseService) BlockPhase(phase models.ProjectPhase,
 // simulationFakeSpecService returns a fixed spec or error.
 type simulationFakeSpecService struct {
 	design.SpecService
-	spec         *models.WorkflowSpec
+	spec         *designmodels.WorkflowSpec
 	getError     error
 	getSpecPaths []string
 }
 
 // GetSpec records the path and returns the fixed spec or error.
-func (service *simulationFakeSpecService) GetSpec(path string) (*models.WorkflowSpec, error) {
+func (service *simulationFakeSpecService) GetSpec(path string) (*designmodels.WorkflowSpec, error) {
 	service.getSpecPaths = append(service.getSpecPaths, path)
 	return service.spec, service.getError
 }
@@ -156,12 +159,12 @@ func (service *simulationFakeSpecService) GetSpec(path string) (*models.Workflow
 // simulationFakeIntentService returns a fixed intent or error.
 type simulationFakeIntentService struct {
 	intake.IntentService
-	intent   *models.IntentContract
+	intent   *intakemodels.IntentContract
 	getError error
 }
 
 // GetIntent returns the fixed intent or error.
-func (service *simulationFakeIntentService) GetIntent() (*models.IntentContract, error) {
+func (service *simulationFakeIntentService) GetIntent() (*intakemodels.IntentContract, error) {
 	return service.intent, service.getError
 }
 
@@ -191,9 +194,9 @@ func (store *simulationExistsFailingFileStore) FileExists(string) (bool, error) 
 
 // simulationHarnessOutputs is what the fake harness writes for one run.
 type simulationHarnessOutputs struct {
-	summary    models.SimulationSummary
-	ledger     []models.LedgerEntry
-	transcript []models.TranscriptEvent
+	summary    verifymodels.SimulationSummary
+	ledger     []verifymodels.LedgerEntry
+	transcript []verifymodels.TranscriptEvent
 }
 
 // encode returns the three files as S35 writes them. A blank summary run id becomes the run's id.
@@ -209,14 +212,14 @@ func (outputs *simulationHarnessOutputs) encode(runID string) map[string]string 
 		return map[string]string{"summary.json": "encoding failed: " + err.Error()}
 	}
 	return map[string]string{
-		models.SimulationSummaryFileName:    string(summaryBytes),
-		models.SimulationLedgerFileName:     ledgerText,
-		models.SimulationTranscriptFileName: transcriptText,
+		verifymodels.SimulationSummaryFileName:    string(summaryBytes),
+		verifymodels.SimulationLedgerFileName:     ledgerText,
+		verifymodels.SimulationTranscriptFileName: transcriptText,
 	}
 }
 
 // simulationEncodeLines returns the ledger entries as JSONL with a final newline.
-func simulationEncodeLines(entries []models.LedgerEntry) (string, error) {
+func simulationEncodeLines(entries []verifymodels.LedgerEntry) (string, error) {
 	var text strings.Builder
 	for _, entry := range entries {
 		line, err := json.Marshal(entry)
@@ -230,7 +233,7 @@ func simulationEncodeLines(entries []models.LedgerEntry) (string, error) {
 }
 
 // simulationEncodeEvents returns the transcript events as JSONL with a final newline.
-func simulationEncodeEvents(events []models.TranscriptEvent) (string, error) {
+func simulationEncodeEvents(events []verifymodels.TranscriptEvent) (string, error) {
 	var text strings.Builder
 	for _, event := range events {
 		line, err := json.Marshal(event)
@@ -249,35 +252,35 @@ func simulationFireRunID(fire int, at time.Time) string {
 }
 
 // simulationFireFinished returns one fire_finished event.
-func simulationFireFinished(sequence int, fire int, at time.Time, attempt int, status string) models.TranscriptEvent {
-	data, _ := json.Marshal(models.FireFinishedData{Fire: fire, FireRunID: simulationFireRunID(fire, at), Attempt: attempt, Status: status}) //nolint:errchkjson // marshalling a plain test fixture cannot fail, and this helper has no *testing.T
-	return models.TranscriptEvent{SchemaVersion: 1, Seq: sequence, At: at.Add(time.Second), Type: models.TranscriptFireFinished, Data: data}
+func simulationFireFinished(sequence int, fire int, at time.Time, attempt int, status string) verifymodels.TranscriptEvent {
+	data, _ := json.Marshal(verifymodels.FireFinishedData{Fire: fire, FireRunID: simulationFireRunID(fire, at), Attempt: attempt, Status: status}) //nolint:errchkjson // marshalling a plain test fixture cannot fail, and this helper has no *testing.T
+	return verifymodels.TranscriptEvent{SchemaVersion: 1, Seq: sequence, At: at.Add(time.Second), Type: verifymodels.TranscriptFireFinished, Data: data}
 }
 
 // simulationOutputsForTimes returns a completed run with one successful fire and one publish post per time,
 // keys post-1…post-n.
 func simulationOutputsForTimes(times []time.Time) *simulationHarnessOutputs {
 	outputs := &simulationHarnessOutputs{
-		summary: models.SimulationSummary{
-			SchemaVersion: 1, Workflow: "x-scheduled-posts", WorkflowVersion: "1", Status: models.SimulationStatusCompleted,
+		summary: verifymodels.SimulationSummary{
+			SchemaVersion: 1, Workflow: "x-scheduled-posts", WorkflowVersion: "1", Status: verifymodels.SimulationStatusCompleted,
 			Window: "7d", Start: testutil.FixedTime, End: testutil.FixedTime.Add(7 * 24 * time.Hour), TimeZone: "Europe/London", Seed: 1,
-			Fires:          models.SimulationFireCounts{Planned: len(times), Succeeded: len(times)},
+			Fires:          verifymodels.SimulationFireCounts{Planned: len(times), Succeeded: len(times)},
 			FaultsInjected: map[string]int{},
-			Ledger:         models.SimulationLedgerStats{Entries: len(times), DuplicateKeys: []string{}},
-			Failures:       []models.SimulationFailure{},
+			Ledger:         verifymodels.SimulationLedgerStats{Entries: len(times), DuplicateKeys: []string{}},
+			Failures:       []verifymodels.SimulationFailure{},
 		},
-		ledger:     []models.LedgerEntry{},
-		transcript: []models.TranscriptEvent{},
+		ledger:     []verifymodels.LedgerEntry{},
+		transcript: []verifymodels.TranscriptEvent{},
 	}
 	for index, at := range times {
 		fire := index + 1
-		outputs.ledger = append(outputs.ledger, models.LedgerEntry{
+		outputs.ledger = append(outputs.ledger, verifymodels.LedgerEntry{
 			SchemaVersion: 1, At: at, RunID: simulationFireRunID(fire, at), NodeID: "publish", Connector: "x",
-			Operation: "posts.create", Effects: models.EffectExternalWrite,
+			Operation: "posts.create", Effects: sharedmodels.EffectExternalWrite,
 			Payload:        json.RawMessage(fmt.Sprintf(`{"text":"Post number %d"}`, fire)),
 			IdempotencyKey: fmt.Sprintf("post-%d", fire),
 		})
-		outputs.transcript = append(outputs.transcript, simulationFireFinished(fire, fire, at, 1, models.FireStatusSucceeded))
+		outputs.transcript = append(outputs.transcript, simulationFireFinished(fire, fire, at, 1, verifymodels.FireStatusSucceeded))
 	}
 	return outputs
 }
@@ -304,46 +307,46 @@ func simulationFailFire(outputs *simulationHarnessOutputs, fire int, reason stri
 	fireRunID := simulationFireRunID(fire, at)
 	outputs.summary.Fires.Succeeded--
 	outputs.summary.Fires.Failed++
-	outputs.summary.Failures = append(outputs.summary.Failures, models.SimulationFailure{
+	outputs.summary.Failures = append(outputs.summary.Failures, verifymodels.SimulationFailure{
 		Fire: fire, FireRunID: fireRunID, ScheduledAt: at, Reason: reason, Message: "X answered 503 three times",
 	})
-	outputs.transcript[fire-1] = simulationFireFinished(fire, fire, at, 1, models.FireStatusFailed)
+	outputs.transcript[fire-1] = simulationFireFinished(fire, fire, at, 1, verifymodels.FireStatusFailed)
 	return fireRunID
 }
 
 // simulationNotifyEntry is a ledger entry that tells the owner about a failed fire.
-func simulationNotifyEntry(fireRunID string, connector string) models.LedgerEntry {
-	return models.LedgerEntry{
+func simulationNotifyEntry(fireRunID string, connector string) verifymodels.LedgerEntry {
+	return verifymodels.LedgerEntry{
 		SchemaVersion: 1, At: time.Date(2026, 12, 2, 9, 5, 0, 0, time.UTC), RunID: fireRunID, NodeID: "notify_owner",
-		Connector: connector, Operation: "chat.postMessage", Effects: models.EffectExternalWrite,
+		Connector: connector, Operation: "chat.postMessage", Effects: sharedmodels.EffectExternalWrite,
 		Payload: json.RawMessage(`{"text":"a run failed"}`), IdempotencyKey: "notify-" + fireRunID,
 	}
 }
 
 // simulationXPostingSpec is the x-posting spec of the §7 fixture.
-func simulationXPostingSpec() *models.WorkflowSpec {
-	return &models.WorkflowSpec{
+func simulationXPostingSpec() *designmodels.WorkflowSpec {
+	return &designmodels.WorkflowSpec{
 		Version: 1,
 		ID:      "x-scheduled-posts",
 		Intent:  ".forge/intent.yaml",
-		Trigger: models.SpecTrigger{Type: models.SpecTriggerSchedule, Cron: "0 9,13,18 * * 1-5", Timezone: "Europe/London"},
-		Nodes: []models.SpecNode{
-			{ID: "next_post", Kind: models.NodeKindAction, Uses: "mcp:google-sheets/read_rows", Effects: models.NodeEffectRead},
-			{ID: "publish", Kind: models.NodeKindAction, Uses: "mcp:x/create_post", Effects: models.NodeEffectExternalWrite,
-				IdempotencyKey: "row.row_id", Replay: models.NodeReplaySafe, Covers: []string{"SC1", "SC2"}},
+		Trigger: designmodels.SpecTrigger{Type: designmodels.SpecTriggerSchedule, Cron: "0 9,13,18 * * 1-5", Timezone: "Europe/London"},
+		Nodes: []designmodels.SpecNode{
+			{ID: "next_post", Kind: designmodels.NodeKindAction, Uses: "mcp:google-sheets/read_rows", Effects: designmodels.NodeEffectRead},
+			{ID: "publish", Kind: designmodels.NodeKindAction, Uses: "mcp:x/create_post", Effects: designmodels.NodeEffectExternalWrite,
+				IdempotencyKey: "row.row_id", Replay: designmodels.NodeReplaySafe, Covers: []string{"SC1", "SC2"}},
 		},
 		Edges:   [][2]string{{"next_post", "publish"}},
-		OnError: &models.SpecErrorPolicy{Notify: "slack:#ops"},
+		OnError: &designmodels.SpecErrorPolicy{Notify: "slack:#ops"},
 	}
 }
 
 // simulationXPostingIntent is the x-posting intent with SC1 and SC2 as simulated-clock criteria and SC3 judged.
-func simulationXPostingIntent() *models.IntentContract {
+func simulationXPostingIntent() *intakemodels.IntentContract {
 	intent := testutil.NewXPostingIntent()
-	intent.SuccessCriteria = []models.SuccessCriterion{
-		{ID: "SC1", Text: "≤ 3 posts per weekday", Check: models.CriterionCheckSimulatedClock},
-		{ID: "SC2", Text: "exactly 15 posts on weekdays and 0 on weekends", Check: models.CriterionCheckSimulatedClock},
-		{ID: "SC3", Text: "drafts match the brand voice", Check: models.CriterionCheckJudge, Rubric: "rubrics/voice.md"},
+	intent.SuccessCriteria = []intakemodels.SuccessCriterion{
+		{ID: "SC1", Text: "≤ 3 posts per weekday", Check: intakemodels.CriterionCheckSimulatedClock},
+		{ID: "SC2", Text: "exactly 15 posts on weekdays and 0 on weekends", Check: intakemodels.CriterionCheckSimulatedClock},
+		{ID: "SC3", Text: "drafts match the brand voice", Check: intakemodels.CriterionCheckJudge, Rubric: "rubrics/voice.md"},
 	}
 	return intent
 }
@@ -366,7 +369,7 @@ func newSimulationServiceFixture(t *testing.T) *simulationServiceFixture {
 	t.Helper()
 
 	projectStore := storage.NewMemoryFileStore()
-	if err := projectStore.WriteFile(models.CompiledEntryFile, []byte("// main\n")); err != nil {
+	if err := projectStore.WriteFile(verifymodels.CompiledEntryFile, []byte("// main\n")); err != nil {
 		t.Fatalf("could not write src/main.ts: %v", err)
 	}
 	return &simulationServiceFixture{
@@ -403,7 +406,7 @@ func (fixture *simulationServiceFixture) build() SimulationService {
 }
 
 // savedRun reads sim/<run id>/result.json back, failing the test when it is missing.
-func (fixture *simulationServiceFixture) savedRun(t *testing.T, runID string) *models.SimulationRun {
+func (fixture *simulationServiceFixture) savedRun(t *testing.T, runID string) *verifymodels.SimulationRun {
 	t.Helper()
 
 	run, err := simulaterepositories.NewSimulationOutputReader(fixture.forgeStore).FindRun(runID)
@@ -414,7 +417,7 @@ func (fixture *simulationServiceFixture) savedRun(t *testing.T, runID string) *m
 }
 
 // simulationFindAssertion returns the assertion with that id, failing the test when there is none.
-func simulationFindAssertion(t *testing.T, run *models.SimulationRun, assertionID string) models.LedgerAssertionResult {
+func simulationFindAssertion(t *testing.T, run *verifymodels.SimulationRun, assertionID string) verifymodels.LedgerAssertionResult {
 	t.Helper()
 
 	for _, assertion := range run.Assertions {
@@ -423,11 +426,11 @@ func simulationFindAssertion(t *testing.T, run *models.SimulationRun, assertionI
 		}
 	}
 	t.Fatalf("expected assertion %s, got %+v", assertionID, run.Assertions)
-	return models.LedgerAssertionResult{}
+	return verifymodels.LedgerAssertionResult{}
 }
 
 // simulationHasAssertion says whether the run has an assertion with that id.
-func simulationHasAssertion(run *models.SimulationRun, assertionID string) bool {
+func simulationHasAssertion(run *verifymodels.SimulationRun, assertionID string) bool {
 	for _, assertion := range run.Assertions {
 		if assertion.ID == assertionID {
 			return true
@@ -437,13 +440,13 @@ func simulationHasAssertion(run *models.SimulationRun, assertionID string) bool 
 }
 
 // simulationFindCriterion returns the criterion result with that id and whether there is one.
-func simulationFindCriterion(layer models.LayerResult, criterionID string) (models.CriterionResult, bool) {
+func simulationFindCriterion(layer verifymodels.LayerResult, criterionID string) (verifymodels.CriterionResult, bool) {
 	for _, criterion := range layer.Criteria {
 		if criterion.ID == criterionID {
 			return criterion, true
 		}
 	}
-	return models.CriterionResult{}, false
+	return verifymodels.CriterionResult{}, false
 }
 
 // simulationNotesContain says whether any layer note contains the text.

@@ -15,7 +15,8 @@ import (
 
 	"harness_cli/internal/apperrors/simulateerrors"
 	"harness_cli/internal/apperrors/verifyerrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/sharedmodels"
+	"harness_cli/internal/models/verifymodels"
 	"harness_cli/internal/repositories/simulaterepositories"
 	"harness_cli/internal/repositories/verifyrepositories"
 	"harness_cli/internal/services/shared"
@@ -33,7 +34,7 @@ const (
 type AcceptanceService interface {
 	// CollectAcceptance asks about every sample of one simulation run, saves the labels and records the
 	// simulation_accepted gate. A blank run id means the L3 run of the latest verify report.
-	CollectAcceptance(ctx context.Context, simulationRunID string, prompter shared.Prompter) (models.AcceptanceResult, error)
+	CollectAcceptance(ctx context.Context, simulationRunID string, prompter shared.Prompter) (verifymodels.AcceptanceResult, error)
 }
 
 type acceptanceService struct {
@@ -75,32 +76,32 @@ func NewAcceptanceService(
 
 // CollectAcceptance is `forge accept`: it reads a finished simulation, asks the user to rate a sample of its
 // outputs, saves the ratings as labels and records the simulation_accepted gate.
-func (service *acceptanceService) CollectAcceptance(ctx context.Context, simulationRunID string, prompter shared.Prompter) (models.AcceptanceResult, error) {
+func (service *acceptanceService) CollectAcceptance(ctx context.Context, simulationRunID string, prompter shared.Prompter) (verifymodels.AcceptanceResult, error) {
 	// 1. Check the input before any file is read.
 	if err := guardAcceptanceInput(simulationRunID, prompter); err != nil {
-		return models.AcceptanceResult{}, err
+		return verifymodels.AcceptanceResult{}, err
 	}
 
 	// 2. Find the run: the one given, or the L3 run of the latest verify report.
 	runID, err := service.resolveRunID(simulationRunID)
 	if err != nil {
-		return models.AcceptanceResult{}, err
+		return verifymodels.AcceptanceResult{}, err
 	}
 
 	// 3. Read the run, which must be a completed one, and the labels saved so far.
 	outputs, err := service.loadCompletedRun(runID)
 	if err != nil {
-		return models.AcceptanceResult{}, err
+		return verifymodels.AcceptanceResult{}, err
 	}
 	session, err := service.nextSessionNumber(runID)
 	if err != nil {
-		return models.AcceptanceResult{}, err
+		return verifymodels.AcceptanceResult{}, err
 	}
 
 	// 4. Choose the samples and write what would happen for each one.
 	samples := SelectAcceptanceSamples(*outputs)
 	if err := guardSamplesFound(samples, runID); err != nil {
-		return models.AcceptanceResult{}, err
+		return verifymodels.AcceptanceResult{}, err
 	}
 	service.fillSampleTexts(samples, outputs)
 	result := newAcceptanceResult(runID, session, samples)
@@ -109,24 +110,24 @@ func (service *acceptanceService) CollectAcceptance(ctx context.Context, simulat
 
 	// 5. Make sure the simulate phase is running before asking anything.
 	if err := service.makeSureSimulatePhaseIsRunning(); err != nil {
-		return models.AcceptanceResult{}, err
+		return verifymodels.AcceptanceResult{}, err
 	}
 
 	// 6. Ask for a verdict and a reason for every sample, then for the final decision.
 	answers, err := service.askAboutEverySample(ctx, samples, prompter)
 	if err != nil {
-		return models.AcceptanceResult{}, err
+		return verifymodels.AcceptanceResult{}, err
 	}
 	result.PassedCount, result.FailedCount = countVerdicts(answers)
 	decision, err := service.askForDecision(ctx, runID, result, prompter)
 	if err != nil {
-		return models.AcceptanceResult{}, err
+		return verifymodels.AcceptanceResult{}, err
 	}
 
 	// 7. Save every label of this session in one append.
 	labels := service.buildLabels(outputs.Summary, runID, session, samples, answers)
 	if err := service.saveLabels(runID, session, labels); err != nil {
-		return models.AcceptanceResult{}, err
+		return verifymodels.AcceptanceResult{}, err
 	}
 
 	// 8. Record the gate and finish or block the simulate phase.
@@ -149,7 +150,7 @@ func (service *acceptanceService) resolveRunID(simulationRunID string) (string, 
 	if report == nil {
 		return "", verifyerrors.NewErrNoSimulationRun()
 	}
-	layer, found := report.Layers[models.LayerL3]
+	layer, found := report.Layers[verifymodels.LayerL3]
 	if !found || layer.Simulation == nil || strings.TrimSpace(layer.Simulation.RunID) == "" {
 		return "", verifyerrors.NewErrNoSimulationRun()
 	}
@@ -160,7 +161,7 @@ func (service *acceptanceService) resolveRunID(simulationRunID string) (string, 
 }
 
 // loadCompletedRun reads the three harness files of the run and checks the run is the right one and finished.
-func (service *acceptanceService) loadCompletedRun(runID string) (*models.SimulationOutputs, error) {
+func (service *acceptanceService) loadCompletedRun(runID string) (*verifymodels.SimulationOutputs, error) {
 	outputs, err := service.simulationOutputReader.FindOutputs(runID)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, verifyerrors.NewErrSimulationRunNotFound(runID)
@@ -205,10 +206,10 @@ func (service *acceptanceService) nextSessionNumber(runID string) (int, error) {
 }
 
 // newAcceptanceResult starts the result with the sample counts.
-func newAcceptanceResult(runID string, session int, samples []models.AcceptanceSample) models.AcceptanceResult {
-	result := models.AcceptanceResult{SimulationRunID: runID, Session: session, LabelsPath: models.AcceptanceLabelsFile}
+func newAcceptanceResult(runID string, session int, samples []verifymodels.AcceptanceSample) verifymodels.AcceptanceResult {
+	result := verifymodels.AcceptanceResult{SimulationRunID: runID, Session: session, LabelsPath: verifymodels.AcceptanceLabelsFile}
 	for _, sample := range samples {
-		if sample.Kind == models.AcceptanceSampleKindEdge {
+		if sample.Kind == verifymodels.AcceptanceSampleKindEdge {
 			result.EdgeCount++
 		} else {
 			result.RepresentativeCount++
@@ -218,7 +219,7 @@ func newAcceptanceResult(runID string, session int, samples []models.AcceptanceS
 }
 
 // fillSampleTexts sets Output and Shown on every sample: redacted first, then cut to size.
-func (service *acceptanceService) fillSampleTexts(samples []models.AcceptanceSample, outputs *models.SimulationOutputs) {
+func (service *acceptanceService) fillSampleTexts(samples []verifymodels.AcceptanceSample, outputs *verifymodels.SimulationOutputs) {
 	location := loadSummaryLocation(outputs.Summary.TimeZone)
 	for index := range samples {
 		sample := &samples[index]
@@ -281,14 +282,14 @@ func (service *acceptanceService) makeSureSimulatePhaseIsRunning() error {
 	if err != nil {
 		return err
 	}
-	if state.Phases[models.PhaseSimulate].Status == models.PhaseStatusRunning {
+	if state.Phases[sharedmodels.PhaseSimulate].Status == sharedmodels.PhaseStatusRunning {
 		return nil
 	}
-	return service.phaseService.StartPhase(models.PhaseSimulate)
+	return service.phaseService.StartPhase(sharedmodels.PhaseSimulate)
 }
 
 // askAboutEverySample asks the verdict and the reason of each sample, checking for cancel before each one.
-func (service *acceptanceService) askAboutEverySample(ctx context.Context, samples []models.AcceptanceSample, prompter shared.Prompter) ([]acceptanceAnswer, error) {
+func (service *acceptanceService) askAboutEverySample(ctx context.Context, samples []verifymodels.AcceptanceSample, prompter shared.Prompter) ([]acceptanceAnswer, error) {
 	answers := []acceptanceAnswer{}
 	for index, sample := range samples {
 		if err := guardNotCancelled(ctx); err != nil {
@@ -315,20 +316,20 @@ func (service *acceptanceService) askAboutEverySample(ctx context.Context, sampl
 }
 
 // askForDecision asks the final accept question and returns "yes" or "no".
-func (service *acceptanceService) askForDecision(ctx context.Context, runID string, result models.AcceptanceResult, prompter shared.Prompter) (string, error) {
+func (service *acceptanceService) askForDecision(ctx context.Context, runID string, result verifymodels.AcceptanceResult, prompter shared.Prompter) (string, error) {
 	if err := guardNotCancelled(ctx); err != nil {
 		return "", err
 	}
 	totalCount := result.PassedCount + result.FailedCount
-	recommended := models.ConfirmAnswerNo
+	recommended := sharedmodels.ConfirmAnswerNo
 	if result.FailedCount == 0 {
-		recommended = models.ConfirmAnswerYes
+		recommended = sharedmodels.ConfirmAnswerYes
 	}
-	question := models.Question{
+	question := sharedmodels.Question{
 		ID:   "acceptance.decision",
 		Slot: "acceptance.decision",
 		Text: fmt.Sprintf("Accept simulation %s (%d of %d thumbs up) and allow deploy?", runID, result.PassedCount, totalCount),
-		Kind: models.QuestionKindConfirm, Default: models.ConfirmAnswerNo, Recommended: recommended,
+		Kind: sharedmodels.QuestionKindConfirm, Default: sharedmodels.ConfirmAnswerNo, Recommended: recommended,
 		Why: "Accepting passes the simulation_accepted gate.",
 	}
 	decision, err := askAcceptanceQuestion(prompter, question)
@@ -342,7 +343,7 @@ func (service *acceptanceService) askForDecision(ctx context.Context, runID stri
 }
 
 // askAcceptanceQuestion asks one question and returns its first answer value ("" when there is none).
-func askAcceptanceQuestion(prompter shared.Prompter, question models.Question) (string, error) {
+func askAcceptanceQuestion(prompter shared.Prompter, question sharedmodels.Question) (string, error) {
 	answer, err := prompter.Ask(question)
 	if err != nil {
 		return "", err
@@ -354,33 +355,33 @@ func askAcceptanceQuestion(prompter shared.Prompter, question models.Question) (
 }
 
 // newVerdictQuestion builds the thumbs up / thumbs down question of one sample.
-func newVerdictQuestion(sample models.AcceptanceSample, number int, total int) models.Question {
+func newVerdictQuestion(sample verifymodels.AcceptanceSample, number int, total int) sharedmodels.Question {
 	kindText := sample.Kind
-	if sample.Kind == models.AcceptanceSampleKindEdge {
+	if sample.Kind == verifymodels.AcceptanceSampleKindEdge {
 		kindText = sample.Kind + ", " + sample.EdgeReason
 	}
 	questionID := "acceptance." + sample.ID + ".verdict"
-	return models.Question{
+	return sharedmodels.Question{
 		ID:   questionID,
 		Slot: questionID,
 		Text: fmt.Sprintf("%s (%d of %d, %s): %s", sample.ID, number, total, kindText, sample.Shown),
-		Kind: models.QuestionKindSingleChoice,
-		Options: []models.QuestionOption{
-			{Value: models.AcceptanceVerdictPass, Label: "Thumbs up", Description: "this is what I want"},
-			{Value: models.AcceptanceVerdictFail, Label: "Thumbs down", Description: "this is not what I want"},
+		Kind: sharedmodels.QuestionKindSingleChoice,
+		Options: []sharedmodels.QuestionOption{
+			{Value: verifymodels.AcceptanceVerdictPass, Label: "Thumbs up", Description: "this is what I want"},
+			{Value: verifymodels.AcceptanceVerdictFail, Label: "Thumbs down", Description: "this is not what I want"},
 		},
 		Why: "Your rating becomes a labeled example that calibrates the judge.",
 	}
 }
 
 // newReasonQuestion builds the free-text "why" question of one sample.
-func newReasonQuestion(sample models.AcceptanceSample) models.Question {
+func newReasonQuestion(sample verifymodels.AcceptanceSample) sharedmodels.Question {
 	questionID := "acceptance." + sample.ID + ".reason"
-	return models.Question{
+	return sharedmodels.Question{
 		ID:   questionID,
 		Slot: questionID,
 		Text: "Why? One sentence about " + sample.ID + ".",
-		Kind: models.QuestionKindFreeText,
+		Kind: sharedmodels.QuestionKindFreeText,
 		Why:  "The reason tells the judge what to look for.",
 	}
 }
@@ -389,7 +390,7 @@ func newReasonQuestion(sample models.AcceptanceSample) models.Question {
 func countVerdicts(answers []acceptanceAnswer) (int, int) {
 	passedCount, failedCount := 0, 0
 	for _, answer := range answers {
-		if answer.verdict == models.AcceptanceVerdictPass {
+		if answer.verdict == verifymodels.AcceptanceVerdictPass {
 			passedCount++
 		} else {
 			failedCount++
@@ -399,24 +400,24 @@ func countVerdicts(answers []acceptanceAnswer) (int, int) {
 }
 
 // buildLabels turns the samples and the answers into the labels of this session.
-func (service *acceptanceService) buildLabels(summary models.SimulationSummary, runID string, session int, samples []models.AcceptanceSample, answers []acceptanceAnswer) []models.AcceptanceLabel {
-	labels := []models.AcceptanceLabel{}
+func (service *acceptanceService) buildLabels(summary verifymodels.SimulationSummary, runID string, session int, samples []verifymodels.AcceptanceSample, answers []acceptanceAnswer) []verifymodels.AcceptanceLabel {
+	labels := []verifymodels.AcceptanceLabel{}
 	for index, sample := range samples {
-		labels = append(labels, models.AcceptanceLabel{
-			SchemaVersion: models.CurrentAcceptanceLabelSchemaVersion, SimulationRunID: runID, Session: session,
+		labels = append(labels, verifymodels.AcceptanceLabel{
+			SchemaVersion: verifymodels.CurrentAcceptanceLabelSchemaVersion, SimulationRunID: runID, Session: session,
 			Workflow: summary.Workflow, WorkflowVersion: summary.WorkflowVersion,
 			SampleID: sample.ID, OutputID: sample.OutputID, Kind: sample.Kind, EdgeReason: sample.EdgeReason,
 			FireRunID: sample.FireRunID, NodeID: sample.NodeID, Connector: sample.Connector, Operation: sample.Operation,
 			At: sample.At, Output: sample.Output, Shown: sample.Shown,
-			Verdict: answers[index].verdict, Accepted: answers[index].verdict == models.AcceptanceVerdictPass,
-			Reason: answers[index].reason, LabeledAt: service.currentTime(), LabeledBy: models.AcceptanceLabeledByUser,
+			Verdict: answers[index].verdict, Accepted: answers[index].verdict == verifymodels.AcceptanceVerdictPass,
+			Reason: answers[index].reason, LabeledAt: service.currentTime(), LabeledBy: verifymodels.AcceptanceLabeledByUser,
 		})
 	}
 	return labels
 }
 
 // saveLabels appends every label in one call and logs the outcome.
-func (service *acceptanceService) saveLabels(runID string, session int, labels []models.AcceptanceLabel) error {
+func (service *acceptanceService) saveLabels(runID string, session int, labels []verifymodels.AcceptanceLabel) error {
 	if err := service.acceptanceRepository.AppendAcceptanceLabels(labels); err != nil {
 		service.logger.Error("saving acceptance labels failed", "run_id", runID, "error", err)
 		return verifyerrors.NewErrSavingAcceptanceLabels(err)
@@ -426,33 +427,33 @@ func (service *acceptanceService) saveLabels(runID string, session int, labels [
 }
 
 // recordDecision records the gate, then completes the simulate phase (yes) or blocks it (no).
-func (service *acceptanceService) recordDecision(result models.AcceptanceResult, decision string) (models.AcceptanceResult, error) {
+func (service *acceptanceService) recordDecision(result verifymodels.AcceptanceResult, decision string) (verifymodels.AcceptanceResult, error) {
 	totalCount := result.PassedCount + result.FailedCount
-	gateDecision := models.GateDecisionRejected
-	result.Decision = models.AcceptanceDecisionRejected
-	if decision == models.ConfirmAnswerYes {
-		gateDecision = models.GateDecisionApproved
-		result.Decision = models.AcceptanceDecisionApproved
+	gateDecision := sharedmodels.GateDecisionRejected
+	result.Decision = verifymodels.AcceptanceDecisionRejected
+	if decision == sharedmodels.ConfirmAnswerYes {
+		gateDecision = sharedmodels.GateDecisionApproved
+		result.Decision = verifymodels.AcceptanceDecisionApproved
 	}
 	service.logger.Info("acceptance decision", "run_id", result.SimulationRunID, "decision", result.Decision,
 		"passed_count", result.PassedCount, "failed_count", result.FailedCount)
 
-	gate := models.GateRecord{
-		Gate: models.GateSimulationAccepted, Decision: gateDecision, DecidedBy: models.GateDeciderUser,
+	gate := sharedmodels.GateRecord{
+		Gate: sharedmodels.GateSimulationAccepted, Decision: gateDecision, DecidedBy: sharedmodels.GateDeciderUser,
 		Note: fmt.Sprintf("%d of %d samples passed; run %s", result.PassedCount, totalCount, result.SimulationRunID),
 	}
 	if err := service.phaseService.RecordGate(gate); err != nil {
-		return models.AcceptanceResult{}, err
+		return verifymodels.AcceptanceResult{}, err
 	}
-	if gateDecision == models.GateDecisionApproved {
-		if err := service.phaseService.CompletePhase(models.PhaseSimulate); err != nil {
-			return models.AcceptanceResult{}, err
+	if gateDecision == sharedmodels.GateDecisionApproved {
+		if err := service.phaseService.CompletePhase(sharedmodels.PhaseSimulate); err != nil {
+			return verifymodels.AcceptanceResult{}, err
 		}
 		return result, nil
 	}
 	reason := fmt.Sprintf("user rejected simulation %s: %d of %d samples failed", result.SimulationRunID, result.FailedCount, totalCount)
-	if err := service.phaseService.BlockPhase(models.PhaseSimulate, reason); err != nil {
-		return models.AcceptanceResult{}, err
+	if err := service.phaseService.BlockPhase(sharedmodels.PhaseSimulate, reason); err != nil {
+		return verifymodels.AcceptanceResult{}, err
 	}
 	return result, verifyerrors.NewErrSimulationRejected(result.SimulationRunID, result.PassedCount, totalCount)
 }
@@ -490,7 +491,7 @@ type acceptanceFireEventData struct {
 // SelectAcceptanceSamples picks representatives (stratified, spread over time) and edge cases from one
 // simulation run. It is pure and deterministic: the same run always gives the same samples. The caller fills
 // Output and Shown.
-func SelectAcceptanceSamples(run models.SimulationOutputs) []models.AcceptanceSample {
+func SelectAcceptanceSamples(run verifymodels.SimulationOutputs) []verifymodels.AcceptanceSample {
 	// 1. Pick the representative ledger positions, in ledger order.
 	representativeIndexes := pickRepresentativeIndexes(run.Ledger, run.Summary.Seed)
 
@@ -498,10 +499,10 @@ func SelectAcceptanceSamples(run models.SimulationOutputs) []models.AcceptanceSa
 	edgeSamples := pickEdgeSamples(run, representativeIndexes)
 
 	// 3. Representatives first, then edges, with ids S01, S02 ...
-	samples := []models.AcceptanceSample{}
+	samples := []verifymodels.AcceptanceSample{}
 	for _, ledgerIndex := range representativeIndexes {
 		sample := newLedgerAcceptanceSample(run.Ledger, ledgerIndex)
-		sample.Kind = models.AcceptanceSampleKindRepresentative
+		sample.Kind = verifymodels.AcceptanceSampleKindRepresentative
 		samples = append(samples, sample)
 	}
 	samples = append(samples, edgeSamples...)
@@ -512,7 +513,7 @@ func SelectAcceptanceSamples(run models.SimulationOutputs) []models.AcceptanceSa
 }
 
 // pickRepresentativeIndexes returns the chosen ledger positions in ascending order.
-func pickRepresentativeIndexes(ledger []models.LedgerEntry, seed int64) []int {
+func pickRepresentativeIndexes(ledger []verifymodels.LedgerEntry, seed int64) []int {
 	strata := groupLedgerIntoStrata(ledger)
 	target := representativeTarget(len(ledger), len(strata))
 	quotas := shareOutQuotas(strata, target)
@@ -529,7 +530,7 @@ func pickRepresentativeIndexes(ledger []models.LedgerEntry, seed int64) []int {
 }
 
 // groupLedgerIntoStrata groups ledger positions by (node, connector, operation), in first-seen order.
-func groupLedgerIntoStrata(ledger []models.LedgerEntry) [][]int {
+func groupLedgerIntoStrata(ledger []verifymodels.LedgerEntry) [][]int {
 	strata := [][]int{}
 	stratumNumbers := map[acceptanceStratumKey]int{}
 	for ledgerIndex, entry := range ledger {
@@ -622,9 +623,9 @@ func spreadPositions(size int, pickCount int, seed int64) []int {
 }
 
 // newLedgerAcceptanceSample describes one ledger entry as a sample (kind and id are set by the caller).
-func newLedgerAcceptanceSample(ledger []models.LedgerEntry, ledgerIndex int) models.AcceptanceSample {
+func newLedgerAcceptanceSample(ledger []verifymodels.LedgerEntry, ledgerIndex int) verifymodels.AcceptanceSample {
 	entry := ledger[ledgerIndex]
-	return models.AcceptanceSample{
+	return verifymodels.AcceptanceSample{
 		OutputID:    fmt.Sprintf("%s%d", acceptanceLedgerOutputPrefix, ledgerIndex+1),
 		LedgerIndex: ledgerIndex,
 		FireRunID:   entry.RunID,
@@ -636,32 +637,32 @@ func newLedgerAcceptanceSample(ledger []models.LedgerEntry, ledgerIndex int) mod
 }
 
 // pickEdgeSamples walks the six edge rules in order: at most one candidate per rule, at most two edges.
-func pickEdgeSamples(run models.SimulationOutputs, representativeIndexes []int) []models.AcceptanceSample {
+func pickEdgeSamples(run verifymodels.SimulationOutputs, representativeIndexes []int) []verifymodels.AcceptanceSample {
 	alreadyChosen := map[int]bool{}
 	for _, ledgerIndex := range representativeIndexes {
 		alreadyChosen[ledgerIndex] = true
 	}
 
-	edges := []models.AcceptanceSample{}
+	edges := []verifymodels.AcceptanceSample{}
 	if len(run.Summary.Failures) > 0 {
 		edges = append(edges, newFailedFireSample(run.Summary.Failures[0]))
 	}
 	// The five ledger rules, in priority order. Each helper does nothing when the edge limit is reached.
 	duplicateIndex, duplicateFound := findSecondDuplicateKeyEntry(run)
-	edges = addLedgerEdge(edges, alreadyChosen, run.Ledger, models.AcceptanceEdgeReasonDuplicateKey, duplicateIndex, duplicateFound)
+	edges = addLedgerEdge(edges, alreadyChosen, run.Ledger, verifymodels.AcceptanceEdgeReasonDuplicateKey, duplicateIndex, duplicateFound)
 	missingIndex, missingFound := findFirstMissingKeyEntry(run.Ledger)
-	edges = addLedgerEdge(edges, alreadyChosen, run.Ledger, models.AcceptanceEdgeReasonMissingKey, missingIndex, missingFound)
+	edges = addLedgerEdge(edges, alreadyChosen, run.Ledger, verifymodels.AcceptanceEdgeReasonMissingKey, missingIndex, missingFound)
 	faultedIndex, faultedFound := findFirstFaultedFireEntry(run)
-	edges = addLedgerEdge(edges, alreadyChosen, run.Ledger, models.AcceptanceEdgeReasonFaultedFire, faultedIndex, faultedFound)
+	edges = addLedgerEdge(edges, alreadyChosen, run.Ledger, verifymodels.AcceptanceEdgeReasonFaultedFire, faultedIndex, faultedFound)
 	largestIndex, largestFound := findPayloadExtremeEntry(run.Ledger, true)
-	edges = addLedgerEdge(edges, alreadyChosen, run.Ledger, models.AcceptanceEdgeReasonLargestOutput, largestIndex, largestFound)
+	edges = addLedgerEdge(edges, alreadyChosen, run.Ledger, verifymodels.AcceptanceEdgeReasonLargestOutput, largestIndex, largestFound)
 	smallestIndex, smallestFound := findPayloadExtremeEntry(run.Ledger, false)
-	edges = addLedgerEdge(edges, alreadyChosen, run.Ledger, models.AcceptanceEdgeReasonSmallestOutput, smallestIndex, smallestFound)
+	edges = addLedgerEdge(edges, alreadyChosen, run.Ledger, verifymodels.AcceptanceEdgeReasonSmallestOutput, smallestIndex, smallestFound)
 	return markAsEdges(edges)
 }
 
 // addLedgerEdge adds one ledger entry as an edge sample unless it was not found, is already chosen, or the limit is reached.
-func addLedgerEdge(edges []models.AcceptanceSample, alreadyChosen map[int]bool, ledger []models.LedgerEntry, reason string, ledgerIndex int, found bool) []models.AcceptanceSample {
+func addLedgerEdge(edges []verifymodels.AcceptanceSample, alreadyChosen map[int]bool, ledger []verifymodels.LedgerEntry, reason string, ledgerIndex int, found bool) []verifymodels.AcceptanceSample {
 	if len(edges) >= maximumEdgeSamples || !found || alreadyChosen[ledgerIndex] {
 		return edges
 	}
@@ -672,18 +673,18 @@ func addLedgerEdge(edges []models.AcceptanceSample, alreadyChosen map[int]bool, 
 }
 
 // markAsEdges sets the edge kind on every sample.
-func markAsEdges(edges []models.AcceptanceSample) []models.AcceptanceSample {
+func markAsEdges(edges []verifymodels.AcceptanceSample) []verifymodels.AcceptanceSample {
 	for index := range edges {
-		edges[index].Kind = models.AcceptanceSampleKindEdge
+		edges[index].Kind = verifymodels.AcceptanceSampleKindEdge
 	}
 	return edges
 }
 
 // newFailedFireSample describes a failed fire (it has no ledger entry).
-func newFailedFireSample(failure models.SimulationFailure) models.AcceptanceSample {
-	return models.AcceptanceSample{
+func newFailedFireSample(failure verifymodels.SimulationFailure) verifymodels.AcceptanceSample {
+	return verifymodels.AcceptanceSample{
 		OutputID:    acceptanceFailureOutputPrefix + failure.FireRunID,
-		EdgeReason:  models.AcceptanceEdgeReasonFailedFire,
+		EdgeReason:  verifymodels.AcceptanceEdgeReasonFailedFire,
 		LedgerIndex: -1,
 		Fire:        failure.Fire,
 		FireRunID:   failure.FireRunID,
@@ -692,7 +693,7 @@ func newFailedFireSample(failure models.SimulationFailure) models.AcceptanceSamp
 }
 
 // findSecondDuplicateKeyEntry returns the second ledger entry that has the first duplicate key of the summary.
-func findSecondDuplicateKeyEntry(run models.SimulationOutputs) (int, bool) {
+func findSecondDuplicateKeyEntry(run verifymodels.SimulationOutputs) (int, bool) {
 	if len(run.Summary.Ledger.DuplicateKeys) == 0 {
 		return 0, false
 	}
@@ -714,7 +715,7 @@ func findSecondDuplicateKeyEntry(run models.SimulationOutputs) (int, bool) {
 }
 
 // findFirstMissingKeyEntry returns the first ledger entry with a blank idempotency key.
-func findFirstMissingKeyEntry(ledger []models.LedgerEntry) (int, bool) {
+func findFirstMissingKeyEntry(ledger []verifymodels.LedgerEntry) (int, bool) {
 	for ledgerIndex, entry := range ledger {
 		if strings.TrimSpace(entry.IdempotencyKey) == "" {
 			return ledgerIndex, true
@@ -725,7 +726,7 @@ func findFirstMissingKeyEntry(ledger []models.LedgerEntry) (int, bool) {
 
 // findFirstFaultedFireEntry returns the first ledger entry whose fire had a fault_injected or process_killed event.
 // An event is matched to the entry through the fire_run_id of that fire's fire_started events.
-func findFirstFaultedFireEntry(run models.SimulationOutputs) (int, bool) {
+func findFirstFaultedFireEntry(run verifymodels.SimulationOutputs) (int, bool) {
 	faultedFires, runIDsOfFire := collectFaultedFires(run.Transcript)
 	for ledgerIndex, entry := range run.Ledger {
 		for fire := range faultedFires {
@@ -738,7 +739,7 @@ func findFirstFaultedFireEntry(run models.SimulationOutputs) (int, bool) {
 }
 
 // collectFaultedFires returns the fires that had a fault or a kill, and the fire_run_ids each fire started.
-func collectFaultedFires(transcript []models.TranscriptEvent) (map[int]bool, map[int]map[string]bool) {
+func collectFaultedFires(transcript []verifymodels.TranscriptEvent) (map[int]bool, map[int]map[string]bool) {
 	faultedFires := map[int]bool{}
 	runIDsOfFire := map[int]map[string]bool{}
 	for _, event := range transcript {
@@ -765,7 +766,7 @@ func addRunIDToFire(runIDsOfFire map[int]map[string]bool, data acceptanceFireEve
 }
 
 // decodeFireEventData reads fire and fire_run_id from an event; data that does not decode is ignored.
-func decodeFireEventData(event models.TranscriptEvent) (acceptanceFireEventData, bool) {
+func decodeFireEventData(event verifymodels.TranscriptEvent) (acceptanceFireEventData, bool) {
 	var data acceptanceFireEventData
 	if err := json.Unmarshal(event.Data, &data); err != nil {
 		return acceptanceFireEventData{}, false
@@ -774,7 +775,7 @@ func decodeFireEventData(event models.TranscriptEvent) (acceptanceFireEventData,
 }
 
 // findPayloadExtremeEntry returns the entry with the longest (or shortest) compact payload, earliest on ties.
-func findPayloadExtremeEntry(ledger []models.LedgerEntry, wantLongest bool) (int, bool) {
+func findPayloadExtremeEntry(ledger []verifymodels.LedgerEntry, wantLongest bool) (int, bool) {
 	if len(ledger) == 0 {
 		return 0, false
 	}

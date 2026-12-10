@@ -9,7 +9,7 @@ import (
 
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/config"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/deploymodels"
 	"harness_cli/internal/requests"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
@@ -19,35 +19,35 @@ import (
 type waveTwelveFakeDeployService struct{}
 
 // Deploy is not used by these tests.
-func (waveTwelveFakeDeployService) Deploy(ctx context.Context, target string) (*models.Deployment, error) {
+func (waveTwelveFakeDeployService) Deploy(ctx context.Context, target string) (*deploymodels.Deployment, error) {
 	return nil, errors.New("not used")
 }
 
 // Undeploy is not used by these tests.
-func (waveTwelveFakeDeployService) Undeploy(ctx context.Context) (*models.Deployment, error) {
+func (waveTwelveFakeDeployService) Undeploy(ctx context.Context) (*deploymodels.Deployment, error) {
 	return nil, errors.New("not used")
 }
 
 // StartRun is not used by these tests.
-func (waveTwelveFakeDeployService) StartRun(ctx context.Context, scheduled bool) (models.RunOutcome, error) {
-	return models.RunOutcome{}, errors.New("not used")
+func (waveTwelveFakeDeployService) StartRun(ctx context.Context, scheduled bool) (deploymodels.RunOutcome, error) {
+	return deploymodels.RunOutcome{}, errors.New("not used")
 }
 
 // DecideRun is not used by these tests.
-func (waveTwelveFakeDeployService) DecideRun(ctx context.Context, decision models.ApprovalDecision) (models.RunOutcome, error) {
-	return models.RunOutcome{}, errors.New("not used")
+func (waveTwelveFakeDeployService) DecideRun(ctx context.Context, decision deploymodels.ApprovalDecision) (deploymodels.RunOutcome, error) {
+	return deploymodels.RunOutcome{}, errors.New("not used")
 }
 
 // waveTwelveRecordingProbeService is a LiveProbeService that does nothing; the test checks it is the wired value.
 type waveTwelveRecordingProbeService struct{}
 
 // ProbeLive is not used by these tests.
-func (waveTwelveRecordingProbeService) ProbeLive(ctx context.Context, request requests.ProbeRequest) (*models.LiveProbeRecord, error) {
+func (waveTwelveRecordingProbeService) ProbeLive(ctx context.Context, request requests.ProbeRequest) (*deploymodels.LiveProbeRecord, error) {
 	return nil, errors.New("not used")
 }
 
 // ProbeWorkspace is not used by these tests.
-func (waveTwelveRecordingProbeService) ProbeWorkspace(ctx context.Context, target models.LiveProbeTarget) (*models.LiveProbeRecord, error) {
+func (waveTwelveRecordingProbeService) ProbeWorkspace(ctx context.Context, target deploymodels.LiveProbeTarget) (*deploymodels.LiveProbeRecord, error) {
 	return nil, errors.New("not used")
 }
 

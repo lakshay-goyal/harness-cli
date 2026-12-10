@@ -18,7 +18,8 @@ import (
 	"harness_cli/internal/adapters"
 	"harness_cli/internal/apperrors/bencherrors"
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/benchmodels"
+	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/repositories/benchrepositories"
 	"harness_cli/internal/requests"
 	"harness_cli/internal/storage"
@@ -83,17 +84,17 @@ func benchABRequest() requests.BenchABRequest {
 }
 
 // benchABTask returns a fixture task whose request and persona hold secret text.
-func benchABTask(taskID string) models.BenchTask {
-	return models.BenchTask{
+func benchABTask(taskID string) benchmodels.BenchTask {
+	return benchmodels.BenchTask{
 		SchemaVersion: 1, ID: taskID, Request: benchABSecretRequestText + " for " + taskID,
 		Category: "job_search", Difficulty: "easy", Feasibility: "feasible",
-		Persona: &models.Persona{ID: "persona-" + taskID, Name: benchABSecretPersonaText},
+		Persona: &sharedmodels.Persona{ID: "persona-" + taskID, Name: benchABSecretPersonaText},
 	}
 }
 
 // benchABTasks returns fixture tasks in the given order.
-func benchABTasks(taskIDs ...string) []models.BenchTask {
-	tasks := []models.BenchTask{}
+func benchABTasks(taskIDs ...string) []benchmodels.BenchTask {
+	tasks := []benchmodels.BenchTask{}
 	for _, taskID := range taskIDs {
 		tasks = append(tasks, benchABTask(taskID))
 	}
@@ -166,25 +167,25 @@ func newBenchABFakeProcessRunner() *benchABFakeProcessRunner {
 
 // benchABArmStep is what the fake S67 runner does for one arm of one task.
 type benchABArmStep struct {
-	status      models.BenchTaskStatus  // "" = completed
-	infraReason models.BenchInfraReason // with status error_infra
-	err         error                   // returned with the run (or alone when noRun)
-	noRun       bool                    // return no run at all
-	taskCount   int                     // 0 = one task; above 0 = this many task rows; below 0 = no task rows
-	wrongTaskID bool                    // the one task row names another task
-	cancelRun   bool                    // cancel the run context, then answer like S67 does on cancel
+	status      benchmodels.BenchTaskStatus  // "" = completed
+	infraReason benchmodels.BenchInfraReason // with status error_infra
+	err         error                        // returned with the run (or alone when noRun)
+	noRun       bool                         // return no run at all
+	taskCount   int                          // 0 = one task; above 0 = this many task rows; below 0 = no task rows
+	wrongTaskID bool                         // the one task row names another task
+	cancelRun   bool                         // cancel the run context, then answer like S67 does on cancel
 }
 
 // benchABRunnerCall is one recorded RunTasks call.
 type benchABRunnerCall struct {
-	options models.BenchRunOptions
-	tasks   []models.BenchTask
+	options benchmodels.BenchRunOptions
+	tasks   []benchmodels.BenchTask
 }
 
 // benchABFakeRunnerService is S67's BenchRunnerService: scripted tasks, and scripted arm results keyed by
 // "<label>/<task id>" (missing = completed). With recordNothing it changes no field, so --workers > 1 needs no lock.
 type benchABFakeRunnerService struct {
-	tasks              []models.BenchTask
+	tasks              []benchmodels.BenchTask
 	loadError          error
 	loadCalls          []string // "<tasks directory>|<filter>"
 	steps              map[string]benchABArmStep
@@ -197,18 +198,18 @@ type benchABFakeRunnerService struct {
 }
 
 // LoadBenchTasks records the call and returns the scripted tasks or error.
-func (runner *benchABFakeRunnerService) LoadBenchTasks(tasksDirectory string, filter string) ([]models.BenchTask, error) {
+func (runner *benchABFakeRunnerService) LoadBenchTasks(tasksDirectory string, filter string) ([]benchmodels.BenchTask, error) {
 	runner.loadCalls = append(runner.loadCalls, tasksDirectory+"|"+filter)
 	return runner.tasks, runner.loadError
 }
 
 // RunBench is not used by the A/B service.
-func (runner *benchABFakeRunnerService) RunBench(ctx context.Context, options models.BenchRunOptions) (*models.BenchRun, error) {
+func (runner *benchABFakeRunnerService) RunBench(ctx context.Context, options benchmodels.BenchRunOptions) (*benchmodels.BenchRun, error) {
 	return nil, errors.New("RunBench must not be called by the A/B service")
 }
 
 // RunTasks records the call and returns the scripted run of this arm and task.
-func (runner *benchABFakeRunnerService) RunTasks(ctx context.Context, options models.BenchRunOptions, tasks []models.BenchTask) (*models.BenchRun, error) {
+func (runner *benchABFakeRunnerService) RunTasks(ctx context.Context, options benchmodels.BenchRunOptions, tasks []benchmodels.BenchTask) (*benchmodels.BenchRun, error) {
 	if !runner.recordNothing {
 		runner.calls = append(runner.calls, benchABRunnerCall{options: options, tasks: tasks})
 		runner.checkNoResultYet()
@@ -243,46 +244,46 @@ func (runner *benchABFakeRunnerService) checkNoResultYet() {
 }
 
 // benchABNewRun builds a one-task S67 run of one arm with the given status.
-func benchABNewRun(options models.BenchRunOptions, taskID string, status models.BenchTaskStatus, infraReason models.BenchInfraReason) *models.BenchRun {
+func benchABNewRun(options benchmodels.BenchRunOptions, taskID string, status benchmodels.BenchTaskStatus, infraReason benchmodels.BenchInfraReason) *benchmodels.BenchRun {
 	runID := benchABArmRunID(options.Label, taskID)
-	return &models.BenchRun{
-		SchemaVersion: models.CurrentBenchRunSchemaVersion, RunID: runID, Label: options.Label, Status: models.BenchRunStatusCompleted,
+	return &benchmodels.BenchRun{
+		SchemaVersion: benchmodels.CurrentBenchRunSchemaVersion, RunID: runID, Label: options.Label, Status: benchmodels.BenchRunStatusCompleted,
 		BinaryPath: options.BinaryPath, OutputDirectory: options.OutputDirectory, Parallelism: options.Parallelism, StartedAt: testutil.FixedTime,
-		Tasks: []models.BenchTaskRun{{
-			SchemaVersion: models.CurrentBenchRunSchemaVersion, RunID: runID, TaskID: taskID, Status: status, InfraReason: infraReason,
+		Tasks: []benchmodels.BenchTaskRun{{
+			SchemaVersion: benchmodels.CurrentBenchRunSchemaVersion, RunID: runID, TaskID: taskID, Status: status, InfraReason: infraReason,
 			TaskFolder: benchrepositories.BenchTaskFolder(options.OutputDirectory, runID, taskID),
 		}},
 	}
 }
 
 // benchABCancelledRun is what S67 returns when the run context is done: the task cancelled and ErrBenchRunCancelled.
-func benchABCancelledRun(options models.BenchRunOptions, taskID string) (*models.BenchRun, error) {
-	run := benchABNewRun(options, taskID, models.BenchTaskStatusCancelled, models.BenchInfraReasonNone)
-	run.Status = models.BenchRunStatusCancelled
+func benchABCancelledRun(options benchmodels.BenchRunOptions, taskID string) (*benchmodels.BenchRun, error) {
+	run := benchABNewRun(options, taskID, benchmodels.BenchTaskStatusCancelled, benchmodels.BenchInfraReasonNone)
+	run.Status = benchmodels.BenchRunStatusCancelled
 	return run, bencherrors.NewErrBenchRunCancelled(run.RunID, benchrepositories.BenchRunFolder(options.OutputDirectory, run.RunID)+"/run.json")
 }
 
 // benchABScriptedRun turns an arm step into the run and error S67 would return.
-func benchABScriptedRun(options models.BenchRunOptions, taskID string, step benchABArmStep) (*models.BenchRun, error) {
+func benchABScriptedRun(options benchmodels.BenchRunOptions, taskID string, step benchABArmStep) (*benchmodels.BenchRun, error) {
 	if step.noRun {
 		return nil, step.err
 	}
 	status := step.status
 	if status == "" {
-		status = models.BenchTaskStatusCompleted
+		status = benchmodels.BenchTaskStatusCompleted
 	}
 	run := benchABNewRun(options, taskID, status, step.infraReason)
 	if step.wrongTaskID {
 		run.Tasks[0].TaskID = "some-other-task"
 	}
 	if step.taskCount > 0 {
-		run.Tasks = []models.BenchTaskRun{}
+		run.Tasks = []benchmodels.BenchTaskRun{}
 		for taskNumber := 0; taskNumber < step.taskCount; taskNumber++ {
-			run.Tasks = append(run.Tasks, models.BenchTaskRun{TaskID: taskID, Status: models.BenchTaskStatusCompleted})
+			run.Tasks = append(run.Tasks, benchmodels.BenchTaskRun{TaskID: taskID, Status: benchmodels.BenchTaskStatusCompleted})
 		}
 	}
 	if step.taskCount < 0 {
-		run.Tasks = []models.BenchTaskRun{}
+		run.Tasks = []benchmodels.BenchTaskRun{}
 	}
 	return run, step.err
 }
@@ -296,9 +297,9 @@ func benchABTaskCost(taskID string) float64 {
 }
 
 // benchABScoredRow is one scored S66 row: verified, oracle passed, no false pass.
-func benchABScoredRow(taskID string, costUSD float64) models.ScorecardTask {
-	return models.ScorecardTask{
-		TaskID: taskID, Category: "job_search", Difficulty: "easy", Status: models.ScorecardTaskScored,
+func benchABScoredRow(taskID string, costUSD float64) benchmodels.ScorecardTask {
+	return benchmodels.ScorecardTask{
+		TaskID: taskID, Category: "job_search", Difficulty: "easy", Status: benchmodels.ScorecardTaskScored,
 		HiddenRequirementRecall: NewScorecardRate(1, 2), QuestionsAsked: 2, GapRecall: NewScorecardRate(1, 1),
 		GapPrecision: NewScorecardRate(1, 1), CitationSupport: NewScorecardRate(3, 4), SpecValidity: NewScorecardRate(1, 1),
 		Verified: true, OracleChecks: NewScorecardRate(1, 1), OracleSuccess: true, CostUSD: costUSD, WallSeconds: 600,
@@ -318,7 +319,7 @@ type benchABFakeScorecardService struct {
 }
 
 // ScoreRun records the request and returns the scripted one-row scorecard.
-func (scorer *benchABFakeScorecardService) ScoreRun(ctx context.Context, request ScoreRunRequest) (*models.Scorecard, error) {
+func (scorer *benchABFakeScorecardService) ScoreRun(ctx context.Context, request ScoreRunRequest) (*benchmodels.Scorecard, error) {
 	if !scorer.recordNothing {
 		scorer.requests = append(scorer.requests, request)
 	}
@@ -326,23 +327,23 @@ func (scorer *benchABFakeScorecardService) ScoreRun(ctx context.Context, request
 		return nil, err
 	}
 	if scorer.rowlessRunFolders[request.RunDirectory] {
-		return &models.Scorecard{RunDirectory: request.RunDirectory, Tasks: []models.ScorecardTask{}, BlockedTaskIDs: []string{}}, nil
+		return &benchmodels.Scorecard{RunDirectory: request.RunDirectory, Tasks: []benchmodels.ScorecardTask{}, BlockedTaskIDs: []string{}}, nil
 	}
 	taskID := ""
 	if len(request.TaskIDs) == 1 {
 		taskID = request.TaskIDs[0]
 	}
 	if reason, isBlocked := scorer.blockedRunFolders[request.RunDirectory]; isBlocked {
-		row := models.ScorecardTask{TaskID: taskID, Status: models.ScorecardTaskInfraBlocked, BlockedReason: reason}
-		return &models.Scorecard{RunDirectory: request.RunDirectory, Tasks: []models.ScorecardTask{row}, BlockedTaskIDs: []string{taskID}}, nil
+		row := benchmodels.ScorecardTask{TaskID: taskID, Status: benchmodels.ScorecardTaskInfraBlocked, BlockedReason: reason}
+		return &benchmodels.Scorecard{RunDirectory: request.RunDirectory, Tasks: []benchmodels.ScorecardTask{row}, BlockedTaskIDs: []string{taskID}}, nil
 	}
 	costUSD := benchABTaskCost(taskID)
 	if strings.Contains(request.RunDirectory, benchABCandidateLabel) {
 		costUSD += scorer.candidateCostIncrease
 	}
 	row := benchABScoredRow(taskID, costUSD)
-	headline := BuildScorecardHeadline([]models.ScorecardTask{row})
-	return &models.Scorecard{RunDirectory: request.RunDirectory, Tasks: []models.ScorecardTask{row}, BlockedTaskIDs: []string{}, HeadlinePublished: true, Headline: &headline}, nil
+	headline := BuildScorecardHeadline([]benchmodels.ScorecardTask{row})
+	return &benchmodels.Scorecard{RunDirectory: request.RunDirectory, Tasks: []benchmodels.ScorecardTask{row}, BlockedTaskIDs: []string{}, HeadlinePublished: true, Headline: &headline}, nil
 }
 
 // benchABTestWorld holds the fakes and the store of one A/B service under test.
@@ -382,7 +383,7 @@ func (world *benchABTestWorld) newService() BenchABService {
 }
 
 // runAB builds the service and runs it with the given request.
-func (world *benchABTestWorld) runAB(request requests.BenchABRequest) (*models.ABResult, error) {
+func (world *benchABTestWorld) runAB(request requests.BenchABRequest) (*benchmodels.ABResult, error) {
 	return world.newService().RunAB(context.Background(), request)
 }
 
@@ -397,13 +398,13 @@ func benchABResultSaved(t *testing.T, fileStore storage.FileStore) bool {
 }
 
 // benchABReadSavedResult reads the saved ab_result.json back.
-func benchABReadSavedResult(t *testing.T, fileStore storage.FileStore) models.ABResult {
+func benchABReadSavedResult(t *testing.T, fileStore storage.FileStore) benchmodels.ABResult {
 	t.Helper()
 	data, err := fileStore.ReadFile(benchABResultPath)
 	if err != nil {
 		t.Fatalf("expected %s to be saved, got %v", benchABResultPath, err)
 	}
-	var savedResult models.ABResult
+	var savedResult benchmodels.ABResult
 	if err := json.Unmarshal(data, &savedResult); err != nil {
 		t.Fatalf("expected valid JSON in %s, got %v", benchABResultPath, err)
 	}
@@ -419,7 +420,7 @@ func benchABRequireExitCode(t *testing.T, err error, expectedExitCode int) {
 }
 
 // benchABRequireResult stops the test when the service returned no result.
-func benchABRequireResult(t *testing.T, result *models.ABResult) {
+func benchABRequireResult(t *testing.T, result *benchmodels.ABResult) {
 	t.Helper()
 	if result == nil {
 		t.Fatalf("expected a result, got nil")
@@ -447,25 +448,25 @@ func TestRunABWithBrokenArmBinaryReturnsArmUnavailable(t *testing.T) {
 		expectedReason string // checked as a prefix
 	}{
 		{"baseline not found (E03)", func(runner *benchABFakeProcessRunner) { delete(runner.lookPathResults, benchABBaselinePath) },
-			models.ABArmBaseline, "not found"},
+			benchmodels.ABArmBaseline, "not found"},
 		{"baseline cannot start (N09)", func(runner *benchABFakeProcessRunner) {
 			runner.versionSteps[benchABBaselinePath] = benchABVersionStep{err: errors.New("permission denied")}
-		}, models.ABArmBaseline, ""},
+		}, benchmodels.ABArmBaseline, ""},
 		{"candidate version times out (E06)", func(runner *benchABFakeProcessRunner) {
 			runner.versionSteps[benchABCandidatePath] = benchABVersionStep{err: context.DeadlineExceeded}
-		}, models.ABArmCandidate, "version timed out after 30s"},
+		}, benchmodels.ABArmCandidate, "version timed out after 30s"},
 		{"candidate version exits 2 (E04)", func(runner *benchABFakeProcessRunner) {
 			runner.versionSteps[benchABCandidatePath] = benchABVersionStep{result: adapters.ProcessResult{ExitCode: 2, Stdout: []byte("forge 1\n")}}
-		}, models.ABArmCandidate, "version exited 2"},
+		}, benchmodels.ABArmCandidate, "version exited 2"},
 		{"candidate version killed by a signal (N13)", func(runner *benchABFakeProcessRunner) {
 			runner.versionSteps[benchABCandidatePath] = benchABVersionStep{result: adapters.ProcessResult{ExitCode: -1}}
-		}, models.ABArmCandidate, "version exited -1"},
+		}, benchmodels.ABArmCandidate, "version exited -1"},
 		{"candidate version prints nothing (E05)", func(runner *benchABFakeProcessRunner) {
 			runner.versionSteps[benchABCandidatePath] = benchABVersionStep{result: adapters.ProcessResult{ExitCode: 0}}
-		}, models.ABArmCandidate, "version printed nothing"},
+		}, benchmodels.ABArmCandidate, "version printed nothing"},
 		{"candidate version prints a blank first line (N11)", func(runner *benchABFakeProcessRunner) {
 			runner.versionSteps[benchABCandidatePath] = benchABVersionStep{result: adapters.ProcessResult{Stdout: []byte("   \nforge 1.0\n")}}
-		}, models.ABArmCandidate, "version printed nothing"},
+		}, benchmodels.ABArmCandidate, "version printed nothing"},
 	}
 
 	for _, testCase := range testCases {
@@ -493,7 +494,7 @@ func TestRunABWithBrokenArmBinaryReturnsArmUnavailable(t *testing.T) {
 				t.Errorf("expected no LoadBenchTasks call, got %v", world.benchRunner.loadCalls)
 			}
 			benchABRequireNothingRan(t, world)
-			if testCase.expectedArm == models.ABArmBaseline {
+			if testCase.expectedArm == benchmodels.ABArmBaseline {
 				for _, program := range world.processRunner.lookPathed {
 					if program == benchABCandidatePath {
 						t.Errorf("expected the candidate not to be checked after a broken baseline")
@@ -671,7 +672,7 @@ func TestRunABRunsBothArmsOfEachPairInCounterbalancedOrder(t *testing.T) {
 	}
 	for callIndex, expectedCall := range expectedCalls {
 		call := world.benchRunner.calls[callIndex]
-		expectedOptions := models.BenchRunOptions{
+		expectedOptions := benchmodels.BenchRunOptions{
 			TasksDirectory: benchABTasksDirectory, Filter: benchABFilter, OutputDirectory: benchABOutputDirectory,
 			Parallelism: 1, TaskTimeout: benchABTaskTimeout, BinaryPath: expectedCall.binaryPath, Label: expectedCall.label,
 		}
@@ -687,14 +688,14 @@ func TestRunABRunsBothArmsOfEachPairInCounterbalancedOrder(t *testing.T) {
 			t.Errorf("expected both arms of pair %d to get equal task values", pairStart/2)
 		}
 	}
-	expectedPairs := []models.ABPair{
-		{Index: 0, TaskID: "task-a", FirstArm: models.ABArmBaseline,
+	expectedPairs := []benchmodels.ABPair{
+		{Index: 0, TaskID: "task-a", FirstArm: benchmodels.ABArmBaseline,
 			Baseline:  benchABCompletedArmRun(1, benchABBaselineLabel, "task-a"),
 			Candidate: benchABCompletedArmRun(2, benchABCandidateLabel, "task-a")},
-		{Index: 1, TaskID: "task-b", FirstArm: models.ABArmCandidate,
+		{Index: 1, TaskID: "task-b", FirstArm: benchmodels.ABArmCandidate,
 			Baseline:  benchABCompletedArmRun(2, benchABBaselineLabel, "task-b"),
 			Candidate: benchABCompletedArmRun(1, benchABCandidateLabel, "task-b")},
-		{Index: 2, TaskID: "task-c", FirstArm: models.ABArmBaseline,
+		{Index: 2, TaskID: "task-c", FirstArm: benchmodels.ABArmBaseline,
 			Baseline:  benchABCompletedArmRun(1, benchABBaselineLabel, "task-c"),
 			Candidate: benchABCompletedArmRun(2, benchABCandidateLabel, "task-c")},
 	}
@@ -707,10 +708,10 @@ func TestRunABRunsBothArmsOfEachPairInCounterbalancedOrder(t *testing.T) {
 }
 
 // benchABCompletedArmRun is the ABArmRun of a completed arm in the fake runner's layout.
-func benchABCompletedArmRun(order int, label string, taskID string) models.ABArmRun {
+func benchABCompletedArmRun(order int, label string, taskID string) benchmodels.ABArmRun {
 	runID := benchABArmRunID(label, taskID)
-	return models.ABArmRun{
-		Order: order, Status: string(models.BenchTaskStatusCompleted), BenchRunID: runID,
+	return benchmodels.ABArmRun{
+		Order: order, Status: string(benchmodels.BenchTaskStatusCompleted), BenchRunID: runID,
 		TaskFolder: benchrepositories.BenchTaskFolder(benchABOutputDirectory, runID, taskID),
 	}
 }
@@ -718,7 +719,7 @@ func benchABCompletedArmRun(order int, label string, taskID string) models.ABArm
 // T16 (R06, D10, E25, N37): eight workers over two pairs give the same pairs, verdict and headline as one
 // worker; only the workers field differs. Run with -race: the fakes record nothing here.
 func TestRunABWithMoreWorkersThanPairsProducesSamePairs(t *testing.T) {
-	results := []*models.ABResult{}
+	results := []*benchmodels.ABResult{}
 	for _, workers := range []int{1, 8} {
 		world := newBenchABTestWorld("task-a", "task-b")
 		world.benchRunner.recordNothing = true
@@ -755,13 +756,13 @@ func TestRunABWithInfraBlockedPairReturnsNoHeadline(t *testing.T) {
 		step           benchABArmStep
 		expectedReason string // checked exactly when set, else only the prefix
 	}{
-		{"error_infra with ErrBenchTasksInfraFailed (E13)", benchABArmStep{status: models.BenchTaskStatusErrorInfra, infraReason: models.BenchInfraReasonTimeout, err: infraFailed},
+		{"error_infra with ErrBenchTasksInfraFailed (E13)", benchABArmStep{status: benchmodels.BenchTaskStatusErrorInfra, infraReason: benchmodels.BenchInfraReasonTimeout, err: infraFailed},
 			"pair 1 (task-b) blocked: candidate error_infra: timeout"},
 		{"error and no run (E14)", benchABArmStep{noRun: true, err: errors.New("exec format error")}, ""},
 		{"run with zero tasks (E14)", benchABArmStep{taskCount: -1}, ""},
 		{"run with two tasks (E14)", benchABArmStep{taskCount: 2}, ""},
 		{"run whose task is another task (N27)", benchABArmStep{wrongTaskID: true}, ""},
-		{"task cancelled while the run goes on (N32)", benchABArmStep{status: models.BenchTaskStatusCancelled}, ""},
+		{"task cancelled while the run goes on (N32)", benchABArmStep{status: benchmodels.BenchTaskStatusCancelled}, ""},
 	}
 
 	for _, testCase := range testCases {
@@ -785,14 +786,14 @@ func TestRunABWithInfraBlockedPairReturnsNoHeadline(t *testing.T) {
 			if len(world.scorecardService.requests) != 0 {
 				t.Errorf("expected no scoring, got %d ScoreRun calls", len(world.scorecardService.requests))
 			}
-			if result == nil || result.Verdict != models.ABVerdictNoHeadline || result.Headline != nil {
+			if result == nil || result.Verdict != benchmodels.ABVerdictNoHeadline || result.Headline != nil {
 				t.Fatalf("expected a no_headline result with a null headline, got %+v", result)
 			}
 			if len(result.Pairs) != 2 {
 				t.Fatalf("expected 2 pairs, got %d", len(result.Pairs))
 			}
 			blockedArm := result.Pairs[1].Candidate
-			if blockedArm.Status != string(models.BenchTaskStatusErrorInfra) || blockedArm.InfraReason == "" {
+			if blockedArm.Status != string(benchmodels.BenchTaskStatusErrorInfra) || blockedArm.InfraReason == "" {
 				t.Errorf("expected the blocked arm error_infra with a reason, got %+v", blockedArm)
 			}
 			if result.Pairs[0].Baseline.Status != "completed" || result.Pairs[0].Candidate.Status != "completed" || result.Pairs[1].Baseline.Status != "completed" {
@@ -805,15 +806,15 @@ func TestRunABWithInfraBlockedPairReturnsNoHeadline(t *testing.T) {
 				t.Errorf("expected reason %q, got %q", testCase.expectedReason, result.Reasons[0])
 			}
 			savedResult := benchABReadSavedResult(t, world.resultStore)
-			if savedResult.Verdict != models.ABVerdictNoHeadline || savedResult.Headline != nil {
+			if savedResult.Verdict != benchmodels.ABVerdictNoHeadline || savedResult.Headline != nil {
 				t.Errorf("expected the saved result to say no_headline with a null headline, got %q", savedResult.Verdict)
 			}
 		})
 	}
 	t.Run("several blocked pairs are listed in pair order (N38)", func(t *testing.T) {
 		world := newBenchABTestWorld("task-a", "task-b", "task-c")
-		world.benchRunner.steps[benchABStepKey(benchABCandidateLabel, "task-c")] = benchABArmStep{status: models.BenchTaskStatusErrorInfra, infraReason: models.BenchInfraReasonCrashed}
-		world.benchRunner.steps[benchABStepKey(benchABBaselineLabel, "task-a")] = benchABArmStep{status: models.BenchTaskStatusErrorInfra, infraReason: models.BenchInfraReasonDependencyUnavailable}
+		world.benchRunner.steps[benchABStepKey(benchABCandidateLabel, "task-c")] = benchABArmStep{status: benchmodels.BenchTaskStatusErrorInfra, infraReason: benchmodels.BenchInfraReasonCrashed}
+		world.benchRunner.steps[benchABStepKey(benchABBaselineLabel, "task-a")] = benchABArmStep{status: benchmodels.BenchTaskStatusErrorInfra, infraReason: benchmodels.BenchInfraReasonDependencyUnavailable}
 
 		result, err := world.runAB(benchABRequest())
 
@@ -843,7 +844,7 @@ func TestRunABWithNoRegressionShips(t *testing.T) {
 		t.Fatalf("expected no error, got %v", err)
 	}
 	benchABRequireResult(t, result)
-	if result.Verdict != models.ABVerdictShip || result.Reasons == nil || len(result.Reasons) != 0 {
+	if result.Verdict != benchmodels.ABVerdictShip || result.Reasons == nil || len(result.Reasons) != 0 {
 		t.Errorf("expected ship with an empty reason list, got %q %#v", result.Verdict, result.Reasons)
 	}
 	if len(world.scorecardService.requests) != 4 {
@@ -866,7 +867,7 @@ func TestRunABWithNoRegressionShips(t *testing.T) {
 			}
 		}
 	}
-	expectedHeadline := BuildScorecardHeadline([]models.ScorecardTask{benchABScoredRow("task-a", 0.30), benchABScoredRow("task-b", 0.50)})
+	expectedHeadline := BuildScorecardHeadline([]benchmodels.ScorecardTask{benchABScoredRow("task-a", 0.30), benchABScoredRow("task-b", 0.50)})
 	if result.Headline == nil || !reflect.DeepEqual(result.Headline.Baseline, expectedHeadline) || !reflect.DeepEqual(result.Headline.Candidate, expectedHeadline) {
 		t.Fatalf("expected both headlines %+v, got %+v", expectedHeadline, result.Headline)
 	}
@@ -874,10 +875,10 @@ func TestRunABWithNoRegressionShips(t *testing.T) {
 		t.Errorf("expected 14 comparisons, got %d", len(result.Headline.Comparisons))
 	}
 	savedResult := benchABReadSavedResult(t, world.resultStore)
-	if savedResult.SchemaVersion != models.CurrentABResultSchemaVersion || savedResult.RunID != benchABRunID || savedResult.ResultPath != benchABResultPath {
+	if savedResult.SchemaVersion != benchmodels.CurrentABResultSchemaVersion || savedResult.RunID != benchABRunID || savedResult.ResultPath != benchABResultPath {
 		t.Errorf("expected schema 1, run id %s and result path %s, got %d, %s, %s", benchABRunID, benchABResultPath, savedResult.SchemaVersion, savedResult.RunID, savedResult.ResultPath)
 	}
-	if savedResult.Verdict != models.ABVerdictShip || savedResult.Headline == nil || !savedResult.StartedAt.Equal(testutil.FixedTime) {
+	if savedResult.Verdict != benchmodels.ABVerdictShip || savedResult.Headline == nil || !savedResult.StartedAt.Equal(testutil.FixedTime) {
 		t.Errorf("expected the saved result to ship with a headline at the fixed time, got %q %v", savedResult.Verdict, savedResult.StartedAt)
 	}
 	if savedResult.TaskDirectory != benchABTasksDirectory || savedResult.Filter != benchABFilter || savedResult.OutputDirectory != benchABOutputDirectory ||
@@ -905,14 +906,14 @@ func TestRunABWithRegressedMetricReturnsMustNotShip(t *testing.T) {
 	if mustNotShipError.RunID != benchABRunID || mustNotShipError.ResultPath != benchABResultPath {
 		t.Errorf("expected run id %s and path %s, got %s and %s", benchABRunID, benchABResultPath, mustNotShipError.RunID, mustNotShipError.ResultPath)
 	}
-	if result == nil || result.Verdict != models.ABVerdictMustNotShip || len(result.Reasons) != 2 || result.Headline == nil {
+	if result == nil || result.Verdict != benchmodels.ABVerdictMustNotShip || len(result.Reasons) != 2 || result.Headline == nil {
 		t.Fatalf("expected a must_not_ship result with two reasons and a headline, got %+v", result)
 	}
 	if !strings.HasPrefix(result.Reasons[0], "total_cost_usd regressed: ") || !strings.HasPrefix(result.Reasons[1], "mean_cost_usd regressed: ") {
 		t.Errorf("expected the cost reasons in table order, got %v", result.Reasons)
 	}
 	savedResult := benchABReadSavedResult(t, world.resultStore)
-	if savedResult.Verdict != models.ABVerdictMustNotShip || !reflect.DeepEqual(savedResult.Reasons, result.Reasons) {
+	if savedResult.Verdict != benchmodels.ABVerdictMustNotShip || !reflect.DeepEqual(savedResult.Reasons, result.Reasons) {
 		t.Errorf("expected the saved result to hold the verdict and reasons, got %q %v", savedResult.Verdict, savedResult.Reasons)
 	}
 }
@@ -931,17 +932,17 @@ func TestRunABWhenScoringFailsOrBlocksSavesNoHeadline(t *testing.T) {
 			t.Fatalf("expected ErrBenchABScoringFailed, got %v", err)
 		}
 		benchABRequireExitCode(t, err, sharederrors.ExitCodeInternalError)
-		if scoringError.Arm != models.ABArmCandidate || scoringError.ResultPath != benchABResultPath {
+		if scoringError.Arm != benchmodels.ABArmCandidate || scoringError.ResultPath != benchABResultPath {
 			t.Errorf("expected the candidate arm and the result path, got %q and %q", scoringError.Arm, scoringError.ResultPath)
 		}
-		if result == nil || result.Verdict != models.ABVerdictNoHeadline || result.Headline != nil {
+		if result == nil || result.Verdict != benchmodels.ABVerdictNoHeadline || result.Headline != nil {
 			t.Fatalf("expected a no_headline result with a null headline, got %+v", result)
 		}
 		expectedReason := "scoring candidate of pair 0 failed: run.json is unreadable"
 		if len(result.Reasons) != 1 || result.Reasons[0] != expectedReason {
 			t.Errorf("expected reason %q, got %v", expectedReason, result.Reasons)
 		}
-		if benchABReadSavedResult(t, world.resultStore).Verdict != models.ABVerdictNoHeadline {
+		if benchABReadSavedResult(t, world.resultStore).Verdict != benchmodels.ABVerdictNoHeadline {
 			t.Errorf("expected the saved result to say no_headline")
 		}
 	})
@@ -956,7 +957,7 @@ func TestRunABWhenScoringFailsOrBlocksSavesNoHeadline(t *testing.T) {
 			t.Fatalf("expected ErrABNoHeadline for task-a, got %v", err)
 		}
 		benchABRequireExitCode(t, err, sharederrors.ExitCodeCheckFailed)
-		if result == nil || result.Verdict != models.ABVerdictNoHeadline || result.Headline != nil {
+		if result == nil || result.Verdict != benchmodels.ABVerdictNoHeadline || result.Headline != nil {
 			t.Fatalf("expected a no_headline result with a null headline, got %+v", result)
 		}
 		if len(result.Reasons) != 1 || !strings.Contains(result.Reasons[0], "pair 0 (task-a)") || !strings.Contains(result.Reasons[0], "no_simulation_run") {
@@ -973,13 +974,13 @@ func TestRunABWhenScoringFailsOrBlocksSavesNoHeadline(t *testing.T) {
 		result, err := world.runAB(benchABRequest())
 
 		var scoringError *bencherrors.ErrBenchABScoringFailed
-		if !errors.As(err, &scoringError) || scoringError.Arm != models.ABArmBaseline {
+		if !errors.As(err, &scoringError) || scoringError.Arm != benchmodels.ABArmBaseline {
 			t.Fatalf("expected ErrBenchABScoringFailed for the baseline arm, got %v", err)
 		}
 		benchABRequireExitCode(t, err, sharederrors.ExitCodeInternalError)
 		benchABRequireResult(t, result)
 		expectedReason := "scoring baseline of pair 1 failed: run.json is unreadable"
-		if result.Verdict != models.ABVerdictNoHeadline || len(result.Reasons) != 1 || result.Reasons[0] != expectedReason {
+		if result.Verdict != benchmodels.ABVerdictNoHeadline || len(result.Reasons) != 1 || result.Reasons[0] != expectedReason {
 			t.Errorf("expected no_headline with reason %q, got %q and %v", expectedReason, result.Verdict, result.Reasons)
 		}
 	})
@@ -1012,7 +1013,7 @@ func TestRunABWhenScoringFailsOrBlocksSavesNoHeadline(t *testing.T) {
 		}
 		benchABRequireExitCode(t, err, sharederrors.ExitCodeCheckFailed)
 		benchABRequireResult(t, result)
-		if result.Verdict != models.ABVerdictNoHeadline || result.Headline != nil {
+		if result.Verdict != benchmodels.ABVerdictNoHeadline || result.Headline != nil {
 			t.Errorf("expected no_headline with a null headline, got %q", result.Verdict)
 		}
 		if len(result.Reasons) != 1 || !strings.Contains(result.Reasons[0], "scorecard has no row for the task") {
@@ -1052,12 +1053,12 @@ func TestRunABCancelledMidRunMarksUnstartedArmsNotRun(t *testing.T) {
 			if cancelledError.RunID != benchABRunID || cancelledError.ResultPath != benchABResultPath {
 				t.Errorf("expected run id %s and path %s, got %s and %s", benchABRunID, benchABResultPath, cancelledError.RunID, cancelledError.ResultPath)
 			}
-			if result == nil || result.Verdict != models.ABVerdictCancelled || result.Headline != nil || len(result.Pairs) != 4 {
+			if result == nil || result.Verdict != benchmodels.ABVerdictCancelled || result.Headline != nil || len(result.Pairs) != 4 {
 				t.Fatalf("expected a cancelled result with 4 pairs and a null headline, got %+v", result)
 			}
 			expectedStatuses := [][2]string{
 				{"completed", "completed"}, {"completed", "completed"},
-				{models.ABArmStatusNotRun, models.ABArmStatusNotRun}, {models.ABArmStatusNotRun, models.ABArmStatusNotRun},
+				{benchmodels.ABArmStatusNotRun, benchmodels.ABArmStatusNotRun}, {benchmodels.ABArmStatusNotRun, benchmodels.ABArmStatusNotRun},
 			}
 			for pairIndex, pair := range result.Pairs {
 				if pair.Baseline.Status != expectedStatuses[pairIndex][0] || pair.Candidate.Status != expectedStatuses[pairIndex][1] {
@@ -1074,7 +1075,7 @@ func TestRunABCancelledMidRunMarksUnstartedArmsNotRun(t *testing.T) {
 			if len(world.scorecardService.requests) != 0 {
 				t.Errorf("expected no scoring, got %d ScoreRun calls", len(world.scorecardService.requests))
 			}
-			if benchABReadSavedResult(t, world.resultStore).Verdict != models.ABVerdictCancelled {
+			if benchABReadSavedResult(t, world.resultStore).Verdict != benchmodels.ABVerdictCancelled {
 				t.Errorf("expected the saved result to say cancelled")
 			}
 			// No arm starts after the cancel: the candidate of task-c and both arms of task-d never call RunTasks.
@@ -1104,7 +1105,7 @@ func TestRunABWhenSavingFailsReturnsSavingError(t *testing.T) {
 		{"ship", func(world *benchABTestWorld) {}},
 		{"must not ship", func(world *benchABTestWorld) { world.scorecardService.candidateCostIncrease = 0.01 }},
 		{"no headline", func(world *benchABTestWorld) {
-			world.benchRunner.steps[benchABStepKey(benchABCandidateLabel, "task-a")] = benchABArmStep{status: models.BenchTaskStatusErrorInfra, infraReason: models.BenchInfraReasonTimeout}
+			world.benchRunner.steps[benchABStepKey(benchABCandidateLabel, "task-a")] = benchABArmStep{status: benchmodels.BenchTaskStatusErrorInfra, infraReason: benchmodels.BenchInfraReasonTimeout}
 		}},
 	}
 
@@ -1168,7 +1169,7 @@ func TestRunABLogsStartArmsAndVerdictWithoutTaskText(t *testing.T) {
 			t.Fatalf("expected no error, got %v", err)
 		}
 		logText := logOutput.String()
-		for _, expectedText := range []string{benchABRunID, "task-a", "task-b", models.ABArmBaseline, models.ABArmCandidate, "completed", models.ABVerdictShip} {
+		for _, expectedText := range []string{benchABRunID, "task-a", "task-b", benchmodels.ABArmBaseline, benchmodels.ABArmCandidate, "completed", benchmodels.ABVerdictShip} {
 			if !strings.Contains(logText, expectedText) {
 				t.Errorf("expected the log to contain %q, got:\n%s", expectedText, logText)
 			}

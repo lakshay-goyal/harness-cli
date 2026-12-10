@@ -4,7 +4,7 @@ import (
 	"strings"
 	"time"
 
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/researchmodels"
 )
 
 // Recency rules (spec S31 §4.10, R20).
@@ -21,8 +21,8 @@ var claimPricingWords = []string{
 }
 
 // ClaimRecencyApplies reports whether a claim can go out of date: platform claims and claims about prices.
-func ClaimRecencyApplies(claim models.Claim) bool {
-	if claim.Facet == models.ClaimFacetPlatform {
+func ClaimRecencyApplies(claim researchmodels.Claim) bool {
+	if claim.Facet == researchmodels.ClaimFacetPlatform {
 		return true
 	}
 	normalizedClaim := NormalizeForMatching(claim.Claim)

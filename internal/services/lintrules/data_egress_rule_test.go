@@ -5,7 +5,9 @@ import (
 	"strings"
 	"testing"
 
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/models/intakemodels"
+	"harness_cli/internal/models/researchmodels"
 	"harness_cli/internal/testutil"
 )
 
@@ -18,17 +20,17 @@ const dataEgressControlNodeID = "a\x1bb"
 // dataEgressTestCase is one node alone in a spec and the exact L0-09 findings it must give.
 type dataEgressTestCase struct {
 	name     string
-	node     models.SpecNode
-	expected []models.LintFinding
+	node     designmodels.SpecNode
+	expected []designmodels.LintFinding
 }
 
 // dataEgressError builds one expected L0-09 error.
-func dataEgressError(nodeID string, path string, message string) models.LintFinding {
-	return policyFinding(DataEgressRuleID, models.LintSeverityError, nodeID, path, message)
+func dataEgressError(nodeID string, path string, message string) designmodels.LintFinding {
+	return policyFinding(DataEgressRuleID, designmodels.LintSeverityError, nodeID, path, message)
 }
 
 // dataEgressMissing is the expected error for node at nodes[0] that sends data off the machine for reason.
-func dataEgressMissing(nodeID string, reason string) models.LintFinding {
+func dataEgressMissing(nodeID string, reason string) designmodels.LintFinding {
 	message := nodeID + " sends data off the machine (" + reason + ") but declares no data_egress"
 	return dataEgressError(nodeID, "nodes[0].data_egress", message)
 }
@@ -40,7 +42,7 @@ func dataEgressRunCases(t *testing.T, testCases []dataEgressTestCase) {
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
 			rule := NewDataEgressRule()
-			input := LintInput{Spec: policyInlineSpec([]models.SpecNode{testCase.node}, nil)}
+			input := LintInput{Spec: policyInlineSpec([]designmodels.SpecNode{testCase.node}, nil)}
 
 			findings := policyCheckWithoutPanic(t, rule, input)
 
@@ -50,17 +52,17 @@ func dataEgressRunCases(t *testing.T, testCases []dataEgressTestCase) {
 }
 
 // dataEgressNode builds a node with an id, a kind, a connector and an effect, and no data_egress.
-func dataEgressNode(nodeID string, kind string, uses string, effects string) models.SpecNode {
-	return models.SpecNode{ID: nodeID, Kind: kind, Uses: uses, Effects: effects}
+func dataEgressNode(nodeID string, kind string, uses string, effects string) designmodels.SpecNode {
+	return designmodels.SpecNode{ID: nodeID, Kind: kind, Uses: uses, Effects: effects}
 }
 
 // dataEgressLLMNodeWithEntry returns an llm node "draft" whose only data_egress entry is entry.
-func dataEgressLLMNodeWithEntry(entry string) models.SpecNode {
-	return models.SpecNode{ID: "draft", Kind: models.NodeKindLLM, DataEgress: []string{entry}}
+func dataEgressLLMNodeWithEntry(entry string) designmodels.SpecNode {
+	return designmodels.SpecNode{ID: "draft", Kind: designmodels.NodeKindLLM, DataEgress: []string{entry}}
 }
 
 // dataEgressBadEntry is the expected error for entry at nodes[0].data_egress[0] of draft.
-func dataEgressBadEntry(entry string) models.LintFinding {
+func dataEgressBadEntry(entry string) designmodels.LintFinding {
 	message := "data_egress entry " + DisplayName(entry) + " of draft is not a host name such as api.x.com"
 	return dataEgressError("draft", "nodes[0].data_egress[0]", message)
 }
@@ -78,18 +80,18 @@ func dataEgressHostName(labelLengths []int) string {
 // dataEgressQuotingInput is an input on which all six rules report something about a node whose id has an escape byte.
 func dataEgressQuotingInput() LintInput {
 	intent := testutil.NewXPostingIntent()
-	intent.Autonomy = models.AutonomyDraftOnly
-	node := models.SpecNode{
+	intent.Autonomy = intakemodels.AutonomyDraftOnly
+	node := designmodels.SpecNode{
 		ID:        dataEgressControlNodeID,
-		Kind:      models.NodeKindAction,
+		Kind:      designmodels.NodeKindAction,
 		Uses:      "mcp:x/create_post",
-		Effects:   models.NodeEffectExternalWrite,
+		Effects:   designmodels.NodeEffectExternalWrite,
 		Prompt:    "use " + secretsMarker,
 		RateLimit: "not-a-claim",
 		Covers:    []string{"S\x1bC"},
 	}
 	return LintInput{
-		Spec:   policyInlineSpec([]models.SpecNode{node}, nil),
+		Spec:   policyInlineSpec([]designmodels.SpecNode{node}, nil),
 		Intent: intent,
 		Claims: testutil.NewXPostingClaims(),
 		Now:    testutil.FixedTime,
@@ -106,8 +108,8 @@ func dataEgressBusyInput(t *testing.T) LintInput {
 	input.Spec.Nodes[0].Covers = []string{"SC9", "SC1"}
 	input.Spec.Nodes[4].IdempotencyKey = "uuid()"
 	input.Spec.Edges = append(input.Spec.Edges, [2]string{"guard", "publish"})
-	laterClaim := testutil.NewTestClaim("C9", models.ClaimFacetLegal, models.ClaimLevelMust)
-	input.Claims = append([]models.Claim{laterClaim}, input.Claims...)
+	laterClaim := testutil.NewTestClaim("C9", researchmodels.ClaimFacetLegal, researchmodels.ClaimLevelMust)
+	input.Claims = append([]researchmodels.Claim{laterClaim}, input.Claims...)
 	input.Claims[1].AppliesTo = []string{"record", "draft"}
 	input.TestIndex = map[string][]string{"SC2": {"t2", "t1"}, "SC1": {"t1"}}
 	return input
@@ -126,23 +128,23 @@ func TestDataEgressRuleRequiresEgressOnNodesThatLeaveTheMachine(t *testing.T) {
 	if rule.Title() != "data-egress-declared" {
 		t.Errorf("expected title data-egress-declared, got %q", rule.Title())
 	}
-	policyAssertFindings(t, []models.LintFinding{
+	policyAssertFindings(t, []designmodels.LintFinding{
 		dataEgressError("publish", "nodes[4].data_egress", "publish sends data off the machine (it makes an external write) but declares no data_egress"),
 	}, seededFindings)
 	policyAssertFindings(t, nil, validFindings)
 
 	dataEgressRunCases(t, []dataEgressTestCase{
-		{name: "llm node", node: dataEgressNode("draft", models.NodeKindLLM, "", ""), expected: []models.LintFinding{dataEgressMissing("draft", "it is an llm node")}},
-		{name: "agent node", node: dataEgressNode("research", models.NodeKindAgent, "", ""), expected: []models.LintFinding{dataEgressMissing("research", "it is an agent node")}},
-		{name: "action with a connector", node: dataEgressNode("read_rows", models.NodeKindAction, "mcp:google-sheets/read_rows", models.NodeEffectRead), expected: []models.LintFinding{dataEgressMissing("read_rows", "it calls a connector")}},
-		{name: "check node with an external write", node: dataEgressNode("guard", models.NodeKindCheck, "", models.NodeEffectExternalWrite), expected: []models.LintFinding{dataEgressMissing("guard", "it makes an external write")}},
-		{name: "llm node with an external write names the llm reason", node: dataEgressNode("draft", models.NodeKindLLM, "", models.NodeEffectExternalWrite), expected: []models.LintFinding{dataEgressMissing("draft", "it is an llm node")}},
-		{name: "agent node with an external write names the agent reason", node: dataEgressNode("research", models.NodeKindAgent, "", models.NodeEffectExternalWrite), expected: []models.LintFinding{dataEgressMissing("research", "it is an agent node")}},
-		{name: "connector with an external write names the write", node: dataEgressNode("publish", models.NodeKindAction, "mcp:x/create_post", models.NodeEffectExternalWrite), expected: []models.LintFinding{dataEgressMissing("publish", "it makes an external write")}},
-		{name: "human node", node: dataEgressNode("approve", models.NodeKindHuman, "", ""), expected: nil},
-		{name: "transform node", node: dataEgressNode("shape", models.NodeKindTransform, "", ""), expected: nil},
-		{name: "action whose uses is only spaces", node: dataEgressNode("local", models.NodeKindAction, "   ", models.NodeEffectWrite), expected: nil},
-		{name: "action without uses", node: dataEgressNode("local", models.NodeKindAction, "", models.NodeEffectWrite), expected: nil},
+		{name: "llm node", node: dataEgressNode("draft", designmodels.NodeKindLLM, "", ""), expected: []designmodels.LintFinding{dataEgressMissing("draft", "it is an llm node")}},
+		{name: "agent node", node: dataEgressNode("research", designmodels.NodeKindAgent, "", ""), expected: []designmodels.LintFinding{dataEgressMissing("research", "it is an agent node")}},
+		{name: "action with a connector", node: dataEgressNode("read_rows", designmodels.NodeKindAction, "mcp:google-sheets/read_rows", designmodels.NodeEffectRead), expected: []designmodels.LintFinding{dataEgressMissing("read_rows", "it calls a connector")}},
+		{name: "check node with an external write", node: dataEgressNode("guard", designmodels.NodeKindCheck, "", designmodels.NodeEffectExternalWrite), expected: []designmodels.LintFinding{dataEgressMissing("guard", "it makes an external write")}},
+		{name: "llm node with an external write names the llm reason", node: dataEgressNode("draft", designmodels.NodeKindLLM, "", designmodels.NodeEffectExternalWrite), expected: []designmodels.LintFinding{dataEgressMissing("draft", "it is an llm node")}},
+		{name: "agent node with an external write names the agent reason", node: dataEgressNode("research", designmodels.NodeKindAgent, "", designmodels.NodeEffectExternalWrite), expected: []designmodels.LintFinding{dataEgressMissing("research", "it is an agent node")}},
+		{name: "connector with an external write names the write", node: dataEgressNode("publish", designmodels.NodeKindAction, "mcp:x/create_post", designmodels.NodeEffectExternalWrite), expected: []designmodels.LintFinding{dataEgressMissing("publish", "it makes an external write")}},
+		{name: "human node", node: dataEgressNode("approve", designmodels.NodeKindHuman, "", ""), expected: nil},
+		{name: "transform node", node: dataEgressNode("shape", designmodels.NodeKindTransform, "", ""), expected: nil},
+		{name: "action whose uses is only spaces", node: dataEgressNode("local", designmodels.NodeKindAction, "   ", designmodels.NodeEffectWrite), expected: nil},
+		{name: "action without uses", node: dataEgressNode("local", designmodels.NodeKindAction, "", designmodels.NodeEffectWrite), expected: nil},
 	})
 }
 
@@ -186,7 +188,7 @@ func TestDataEgressRuleRejectsEntriesThatAreNotHostNames(t *testing.T) {
 		testCases = append(testCases, dataEgressTestCase{
 			name:     badEntry.name,
 			node:     dataEgressLLMNodeWithEntry(badEntry.entry),
-			expected: []models.LintFinding{dataEgressBadEntry(badEntry.entry)},
+			expected: []designmodels.LintFinding{dataEgressBadEntry(badEntry.entry)},
 		})
 	}
 
@@ -244,17 +246,17 @@ func TestPolicyRulesQuoteSpecTextAndNeverChangeTheirInput(t *testing.T) {
 // T26 (R01; finder EC09): a nil spec, an empty spec and nil lists never make a rule panic, and every finding
 // carries the rule's own id.
 func TestPolicyRulesNeverPanicOnNilOrEmptySpecs(t *testing.T) {
-	specWithNilLists := &models.WorkflowSpec{Nodes: []models.SpecNode{{ID: "publish", Kind: models.NodeKindAction, Effects: models.NodeEffectExternalWrite, RateLimit: "research://claims/C7"}}}
+	specWithNilLists := &designmodels.WorkflowSpec{Nodes: []designmodels.SpecNode{{ID: "publish", Kind: designmodels.NodeKindAction, Effects: designmodels.NodeEffectExternalWrite, RateLimit: "research://claims/C7"}}}
 	testCases := []struct {
 		name  string
 		input LintInput
 	}{
 		{name: "nil spec without intent", input: LintInput{}},
 		{name: "nil spec with intent", input: LintInput{Intent: testutil.NewXPostingIntent(), Now: testutil.FixedTime}},
-		{name: "nil spec with a draft-only intent", input: LintInput{Intent: &models.IntentContract{Autonomy: models.AutonomyDraftOnly}}},
-		{name: "empty spec", input: LintInput{Spec: &models.WorkflowSpec{}, Intent: testutil.NewXPostingIntent()}},
-		{name: "empty node list", input: LintInput{Spec: policyInlineSpec([]models.SpecNode{}, nil), Intent: testutil.NewXPostingIntent()}},
-		{name: "node with nil lists and maps", input: LintInput{Spec: specWithNilLists, Intent: &models.IntentContract{Autonomy: models.AutonomyApproveEach}}},
+		{name: "nil spec with a draft-only intent", input: LintInput{Intent: &intakemodels.IntentContract{Autonomy: intakemodels.AutonomyDraftOnly}}},
+		{name: "empty spec", input: LintInput{Spec: &designmodels.WorkflowSpec{}, Intent: testutil.NewXPostingIntent()}},
+		{name: "empty node list", input: LintInput{Spec: policyInlineSpec([]designmodels.SpecNode{}, nil), Intent: testutil.NewXPostingIntent()}},
+		{name: "node with nil lists and maps", input: LintInput{Spec: specWithNilLists, Intent: &intakemodels.IntentContract{Autonomy: intakemodels.AutonomyApproveEach}}},
 	}
 
 	for _, testCase := range testCases {

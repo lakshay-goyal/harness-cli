@@ -7,22 +7,22 @@ import (
 	"testing"
 	"time"
 
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/benchmodels"
 	"harness_cli/internal/testutil"
 )
 
 // abResultMapperRate builds a rate with its value, or a nil value for a zero denominator.
-func abResultMapperRate(numerator int, denominator int) models.ScorecardRate {
+func abResultMapperRate(numerator int, denominator int) benchmodels.ScorecardRate {
 	if denominator == 0 {
-		return models.ScorecardRate{Numerator: numerator, Denominator: denominator}
+		return benchmodels.ScorecardRate{Numerator: numerator, Denominator: denominator}
 	}
 	value := float64(numerator) / float64(denominator)
-	return models.ScorecardRate{Numerator: numerator, Denominator: denominator, Value: &value}
+	return benchmodels.ScorecardRate{Numerator: numerator, Denominator: denominator, Value: &value}
 }
 
 // abResultMapperFullResult is a must-not-ship result with distinct values in every field, so a copy mistake shows.
-func abResultMapperFullResult() *models.ABResult {
-	baselineHeadline := models.ScorecardHeadline{
+func abResultMapperFullResult() *benchmodels.ABResult {
+	baselineHeadline := benchmodels.ScorecardHeadline{
 		TasksScored: 2, HiddenRequirementRecall: abResultMapperRate(3, 4), QuestionEfficiency: abResultMapperRate(3, 5),
 		GapRecall: abResultMapperRate(1, 1), GapPrecision: abResultMapperRate(0, 0), CitationSupportRate: abResultMapperRate(9, 10),
 		SpecValidityRate: abResultMapperRate(2, 3), VerifiedRate: abResultMapperRate(1, 2), OracleSuccessRate: abResultMapperRate(1, 2),
@@ -31,30 +31,30 @@ func abResultMapperFullResult() *models.ABResult {
 	}
 	candidateHeadline := baselineHeadline
 	candidateHeadline.VerifiedRate = abResultMapperRate(0, 2)
-	return &models.ABResult{
-		SchemaVersion: models.CurrentABResultSchemaVersion, RunID: "run-20261128T090000-a1b2c3",
+	return &benchmodels.ABResult{
+		SchemaVersion: benchmodels.CurrentABResultSchemaVersion, RunID: "run-20261128T090000-a1b2c3",
 		ResultPath: ".forge-bench/ab/run-20261128T090000-a1b2c3/ab_result.json",
 		StartedAt:  testutil.FixedTime, FinishedAt: testutil.FixedTime.Add(90 * time.Second),
-		Baseline:      models.ABArm{BinaryPath: "/opt/forge-0.9.0/forge", Version: "forge 0.9.0"},
-		Candidate:     models.ABArm{BinaryPath: "/work/bin/forge", Version: "forge 0.10.0-dev"},
+		Baseline:      benchmodels.ABArm{BinaryPath: "/opt/forge-0.9.0/forge", Version: "forge 0.9.0"},
+		Candidate:     benchmodels.ABArm{BinaryPath: "/work/bin/forge", Version: "forge 0.10.0-dev"},
 		TaskDirectory: "my tasks", Filter: "email", OutputDirectory: ".forge-bench", TaskTimeoutSeconds: 1800, Workers: 3,
 		BaselineFirstCount: 1, CandidateFirstCount: 1,
-		Pairs: []models.ABPair{
-			{Index: 0, TaskID: "email-outreach", FirstArm: models.ABArmBaseline,
-				Baseline:  models.ABArmRun{Order: 1, Status: "completed", BenchRunID: "run-b1", TaskFolder: ".forge-bench/runs/run-b1/email-outreach"},
-				Candidate: models.ABArmRun{Order: 2, Status: "completed", BenchRunID: "run-c1", TaskFolder: ".forge-bench/runs/run-c1/email-outreach"}},
-			{Index: 1, TaskID: "job-search", FirstArm: models.ABArmCandidate,
-				Baseline:  models.ABArmRun{Order: 2, Status: "error_infra", InfraReason: "timeout", BenchRunID: "run-b2", TaskFolder: ".forge-bench/runs/run-b2/job-search"},
-				Candidate: models.ABArmRun{Order: 1, Status: models.ABArmStatusNotRun}},
+		Pairs: []benchmodels.ABPair{
+			{Index: 0, TaskID: "email-outreach", FirstArm: benchmodels.ABArmBaseline,
+				Baseline:  benchmodels.ABArmRun{Order: 1, Status: "completed", BenchRunID: "run-b1", TaskFolder: ".forge-bench/runs/run-b1/email-outreach"},
+				Candidate: benchmodels.ABArmRun{Order: 2, Status: "completed", BenchRunID: "run-c1", TaskFolder: ".forge-bench/runs/run-c1/email-outreach"}},
+			{Index: 1, TaskID: "job-search", FirstArm: benchmodels.ABArmCandidate,
+				Baseline:  benchmodels.ABArmRun{Order: 2, Status: "error_infra", InfraReason: "timeout", BenchRunID: "run-b2", TaskFolder: ".forge-bench/runs/run-b2/job-search"},
+				Candidate: benchmodels.ABArmRun{Order: 1, Status: benchmodels.ABArmStatusNotRun}},
 		},
-		Verdict: models.ABVerdictMustNotShip,
+		Verdict: benchmodels.ABVerdictMustNotShip,
 		Reasons: []string{"verified_rate regressed: 0.5000 -> 0.0000"},
-		Headline: &models.ABHeadline{
+		Headline: &benchmodels.ABHeadline{
 			Baseline: baselineHeadline, Candidate: candidateHeadline,
-			Comparisons: []models.ABMetricComparison{
-				{Name: "false_pass_rate", Direction: models.MetricDirectionLowerIsBetter, BaselineAvailable: true, CandidateAvailable: true, Status: models.ABComparisonUnchanged},
-				{Name: "verified_rate", Direction: models.MetricDirectionHigherIsBetter, BaselineAvailable: true, BaselineValue: 0.5,
-					CandidateAvailable: true, CandidateValue: 0, Status: models.ABComparisonRegressed, Reason: "verified_rate regressed: 0.5000 -> 0.0000"},
+			Comparisons: []benchmodels.ABMetricComparison{
+				{Name: "false_pass_rate", Direction: benchmodels.MetricDirectionLowerIsBetter, BaselineAvailable: true, CandidateAvailable: true, Status: benchmodels.ABComparisonUnchanged},
+				{Name: "verified_rate", Direction: benchmodels.MetricDirectionHigherIsBetter, BaselineAvailable: true, BaselineValue: 0.5,
+					CandidateAvailable: true, CandidateValue: 0, Status: benchmodels.ABComparisonRegressed, Reason: "verified_rate regressed: 0.5000 -> 0.0000"},
 			},
 		},
 	}
@@ -85,7 +85,7 @@ func TestToABResultDTOCopiesFieldsAndEmptySlices(t *testing.T) {
 		result.Pairs = nil
 		result.Reasons = nil
 		result.Headline = nil
-		result.Verdict = models.ABVerdictNoHeadline
+		result.Verdict = benchmodels.ABVerdictNoHeadline
 
 		resultDTO := ToABResultDTO(result)
 
@@ -110,8 +110,8 @@ func TestToABResultDTOCopiesFieldsAndEmptySlices(t *testing.T) {
 func TestToABResultDTOCopiesTheAblation(t *testing.T) {
 	t.Run("ablated result", func(t *testing.T) {
 		result := abResultMapperFullResult()
-		result.Ablation = models.AblationL1Only
-		result.Verdict = models.ABVerdictAblated
+		result.Ablation = benchmodels.AblationL1Only
+		result.Verdict = benchmodels.ABVerdictAblated
 
 		resultDTO := ToABResultDTO(result)
 

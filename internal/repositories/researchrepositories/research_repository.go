@@ -9,7 +9,7 @@ import (
 
 	"harness_cli/internal/apperrors/researcherrors"
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/researchmodels"
 	"harness_cli/internal/repositories/sharedrepositories"
 	"harness_cli/internal/storage"
 )
@@ -24,13 +24,13 @@ const (
 
 // ResearchRepository saves and loads the research artifacts in .forge/research/.
 type ResearchRepository interface {
-	AppendClaims(claims []models.Claim) error
-	FindClaims() ([]models.Claim, error)
-	ReplaceClaims(claims []models.Claim) error
-	SaveReference(reference *models.ReferenceWorkflow) error
-	FindReference() (*models.ReferenceWorkflow, error)
-	SaveGaps(gapList *models.GapList) error
-	FindGaps() (*models.GapList, error)
+	AppendClaims(claims []researchmodels.Claim) error
+	FindClaims() ([]researchmodels.Claim, error)
+	ReplaceClaims(claims []researchmodels.Claim) error
+	SaveReference(reference *researchmodels.ReferenceWorkflow) error
+	FindReference() (*researchmodels.ReferenceWorkflow, error)
+	SaveGaps(gapList *researchmodels.GapList) error
+	FindGaps() (*researchmodels.GapList, error)
 	SaveBrief(markdown []byte) error
 }
 
@@ -44,7 +44,7 @@ func NewResearchRepository(fileStore storage.FileStore) ResearchRepository {
 }
 
 // AppendClaims adds every claim as one JSON line, with one append call.
-func (repository *researchRepository) AppendClaims(claims []models.Claim) error {
+func (repository *researchRepository) AppendClaims(claims []researchmodels.Claim) error {
 	if len(claims) == 0 {
 		return nil
 	}
@@ -56,16 +56,16 @@ func (repository *researchRepository) AppendClaims(claims []models.Claim) error 
 }
 
 // FindClaims reads every claim in file order. A missing file means no claims yet.
-func (repository *researchRepository) FindClaims() ([]models.Claim, error) {
+func (repository *researchRepository) FindClaims() ([]researchmodels.Claim, error) {
 	data, err := repository.fileStore.ReadFile(ResearchClaimsFile)
 	if errors.Is(err, fs.ErrNotExist) {
-		return []models.Claim{}, nil
+		return []researchmodels.Claim{}, nil
 	}
 	if err != nil {
 		return nil, err
 	}
 
-	claims := []models.Claim{}
+	claims := []researchmodels.Claim{}
 	lines := strings.Split(string(data), "\n")
 	for index, line := range lines {
 		isEmptyPieceAfterFinalNewline := index == len(lines)-1 && line == ""
@@ -82,7 +82,7 @@ func (repository *researchRepository) FindClaims() ([]models.Claim, error) {
 }
 
 // ReplaceClaims rewrites the whole claims file in one atomic write.
-func (repository *researchRepository) ReplaceClaims(claims []models.Claim) error {
+func (repository *researchRepository) ReplaceClaims(claims []researchmodels.Claim) error {
 	data, err := encodeClaimLines(claims)
 	if err != nil {
 		return err
@@ -91,14 +91,14 @@ func (repository *researchRepository) ReplaceClaims(claims []models.Claim) error
 }
 
 // SaveReference writes reference.json as pretty JSON. The caller's value is not changed.
-func (repository *researchRepository) SaveReference(reference *models.ReferenceWorkflow) error {
+func (repository *researchRepository) SaveReference(reference *researchmodels.ReferenceWorkflow) error {
 	if reference == nil {
 		return sharederrors.NewErrInvalidInput("reference", "is required")
 	}
 	copied := *reference
-	copied.SchemaVersion = models.CurrentReferenceWorkflowSchemaVersion
+	copied.SchemaVersion = researchmodels.CurrentReferenceWorkflowSchemaVersion
 	if copied.Steps == nil {
-		copied.Steps = []models.ReferenceStep{}
+		copied.Steps = []researchmodels.ReferenceStep{}
 	}
 	data, err := sharedrepositories.EncodePrettyJSON(copied)
 	if err != nil {
@@ -108,12 +108,12 @@ func (repository *researchRepository) SaveReference(reference *models.ReferenceW
 }
 
 // FindReference reads reference.json. A missing file matches fs.ErrNotExist.
-func (repository *researchRepository) FindReference() (*models.ReferenceWorkflow, error) {
+func (repository *researchRepository) FindReference() (*researchmodels.ReferenceWorkflow, error) {
 	data, err := repository.fileStore.ReadFile(ResearchReferenceFile)
 	if err != nil {
 		return nil, err
 	}
-	var reference models.ReferenceWorkflow
+	var reference researchmodels.ReferenceWorkflow
 	if err := decodeWholeFile(ResearchReferenceFile, data, &reference); err != nil {
 		return nil, err
 	}
@@ -121,20 +121,20 @@ func (repository *researchRepository) FindReference() (*models.ReferenceWorkflow
 		return nil, err
 	}
 	if reference.Steps == nil {
-		reference.Steps = []models.ReferenceStep{} // callers never see a nil list
+		reference.Steps = []researchmodels.ReferenceStep{} // callers never see a nil list
 	}
 	return &reference, nil
 }
 
 // SaveGaps writes gaps.json as pretty JSON. The caller's value is not changed.
-func (repository *researchRepository) SaveGaps(gapList *models.GapList) error {
+func (repository *researchRepository) SaveGaps(gapList *researchmodels.GapList) error {
 	if gapList == nil {
 		return sharederrors.NewErrInvalidInput("gap_list", "is required")
 	}
 	copied := *gapList
-	copied.SchemaVersion = models.CurrentGapListSchemaVersion
+	copied.SchemaVersion = researchmodels.CurrentGapListSchemaVersion
 	if copied.Gaps == nil {
-		copied.Gaps = []models.Gap{}
+		copied.Gaps = []researchmodels.Gap{}
 	}
 	data, err := sharedrepositories.EncodePrettyJSON(copied)
 	if err != nil {
@@ -144,12 +144,12 @@ func (repository *researchRepository) SaveGaps(gapList *models.GapList) error {
 }
 
 // FindGaps reads gaps.json. A missing file matches fs.ErrNotExist.
-func (repository *researchRepository) FindGaps() (*models.GapList, error) {
+func (repository *researchRepository) FindGaps() (*researchmodels.GapList, error) {
 	data, err := repository.fileStore.ReadFile(ResearchGapsFile)
 	if err != nil {
 		return nil, err
 	}
-	var gapList models.GapList
+	var gapList researchmodels.GapList
 	if err := decodeWholeFile(ResearchGapsFile, data, &gapList); err != nil {
 		return nil, err
 	}
@@ -157,7 +157,7 @@ func (repository *researchRepository) FindGaps() (*models.GapList, error) {
 		return nil, err
 	}
 	if gapList.Gaps == nil {
-		gapList.Gaps = []models.Gap{} // callers never see a nil list
+		gapList.Gaps = []researchmodels.Gap{} // callers never see a nil list
 	}
 	return &gapList, nil
 }
@@ -168,15 +168,15 @@ func (repository *researchRepository) SaveBrief(markdown []byte) error {
 }
 
 // encodeClaimLine turns one claim into one JSON line ending in a newline.
-func encodeClaimLine(claim models.Claim) ([]byte, error) {
+func encodeClaimLine(claim researchmodels.Claim) ([]byte, error) {
 	return sharedrepositories.EncodeJSON(claim, "")
 }
 
 // encodeClaimLines turns many claims into lines, stamping the current schema version on each copy.
-func encodeClaimLines(claims []models.Claim) ([]byte, error) {
+func encodeClaimLines(claims []researchmodels.Claim) ([]byte, error) {
 	var allLines bytes.Buffer
 	for _, claim := range claims {
-		claim.SchemaVersion = models.CurrentClaimSchemaVersion // claim is a copy
+		claim.SchemaVersion = researchmodels.CurrentClaimSchemaVersion // claim is a copy
 		line, err := encodeClaimLine(claim)
 		if err != nil {
 			return nil, err
@@ -187,30 +187,30 @@ func encodeClaimLines(claims []models.Claim) ([]byte, error) {
 }
 
 // decodeClaimLine reads one line and says exactly what is wrong with it if it is bad.
-func decodeClaimLine(lineNumber int, line []byte) (models.Claim, error) {
+func decodeClaimLine(lineNumber int, line []byte) (researchmodels.Claim, error) {
 	trimmed := bytes.TrimSpace(line)
 	if len(trimmed) == 0 {
-		return models.Claim{}, researcherrors.NewErrResearchFileCorrupt(ResearchClaimsFile, lineNumber, "line is blank", nil)
+		return researchmodels.Claim{}, researcherrors.NewErrResearchFileCorrupt(ResearchClaimsFile, lineNumber, "line is blank", nil)
 	}
 	if string(trimmed) == "null" {
-		return models.Claim{}, researcherrors.NewErrResearchFileCorrupt(ResearchClaimsFile, lineNumber, "not a JSON object", nil)
+		return researchmodels.Claim{}, researcherrors.NewErrResearchFileCorrupt(ResearchClaimsFile, lineNumber, "not a JSON object", nil)
 	}
-	var claim models.Claim
+	var claim researchmodels.Claim
 	if err := json.Unmarshal(line, &claim); err != nil {
-		return models.Claim{}, researcherrors.NewErrResearchFileCorrupt(ResearchClaimsFile, lineNumber, "cannot decode: "+err.Error(), err)
+		return researchmodels.Claim{}, researcherrors.NewErrResearchFileCorrupt(ResearchClaimsFile, lineNumber, "cannot decode: "+err.Error(), err)
 	}
 	if strings.TrimSpace(claim.ID) == "" {
-		return models.Claim{}, researcherrors.NewErrResearchFileCorrupt(ResearchClaimsFile, lineNumber, "id is missing", nil)
+		return researchmodels.Claim{}, researcherrors.NewErrResearchFileCorrupt(ResearchClaimsFile, lineNumber, "id is missing", nil)
 	}
 	if claim.SchemaVersion < 0 {
-		return models.Claim{}, researcherrors.NewErrResearchFileCorrupt(ResearchClaimsFile, lineNumber, "schema_version is negative", nil)
+		return researchmodels.Claim{}, researcherrors.NewErrResearchFileCorrupt(ResearchClaimsFile, lineNumber, "schema_version is negative", nil)
 	}
-	if claim.SchemaVersion > models.CurrentClaimSchemaVersion {
-		return models.Claim{}, researcherrors.NewErrUnsupportedResearchVersion(
-			ResearchClaimsFile, lineNumber, claim.SchemaVersion, models.CurrentClaimSchemaVersion)
+	if claim.SchemaVersion > researchmodels.CurrentClaimSchemaVersion {
+		return researchmodels.Claim{}, researcherrors.NewErrUnsupportedResearchVersion(
+			ResearchClaimsFile, lineNumber, claim.SchemaVersion, researchmodels.CurrentClaimSchemaVersion)
 	}
 	if claim.SchemaVersion == 0 {
-		claim.SchemaVersion = models.CurrentClaimSchemaVersion // old lines have no version
+		claim.SchemaVersion = researchmodels.CurrentClaimSchemaVersion // old lines have no version
 	}
 	return claim, nil
 }
@@ -225,9 +225,9 @@ func decodeWholeFile(fileName string, data []byte, target any) error {
 
 // checkFileSchemaVersion accepts only the version this forge reads for reference.json or gaps.json.
 func checkFileSchemaVersion(fileName string, version int) error {
-	supportedVersion := models.CurrentGapListSchemaVersion
+	supportedVersion := researchmodels.CurrentGapListSchemaVersion
 	if fileName == ResearchReferenceFile {
-		supportedVersion = models.CurrentReferenceWorkflowSchemaVersion
+		supportedVersion = researchmodels.CurrentReferenceWorkflowSchemaVersion
 	}
 	if version == 0 {
 		return researcherrors.NewErrResearchFileCorrupt(fileName, 0, "schema_version is missing", nil)

@@ -13,7 +13,8 @@ import (
 	"harness_cli/internal/adapters"
 	"harness_cli/internal/apperrors/intakeerrors"
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/intakemodels"
+	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/repositories/intakerepositories"
 	"harness_cli/internal/requests"
 	"harness_cli/internal/services/shared"
@@ -62,7 +63,7 @@ func intakeCompleteAnswers() map[string][]string {
 // texts takes the question's default, like the answer-file prompter, or fails with ErrAnswerMissing.
 type intakeScriptedPrompter struct {
 	answers         map[string][]string
-	asked           []models.Question
+	asked           []sharedmodels.Question
 	failOnAsk       int // 1-based; 0 means never
 	failError       error
 	cancelOnFailure context.CancelFunc
@@ -74,26 +75,26 @@ func newIntakeScriptedPrompter(answers map[string][]string) *intakeScriptedPromp
 }
 
 // Ask records the question and returns the next scripted answer.
-func (prompter *intakeScriptedPrompter) Ask(question models.Question) (models.Answer, error) {
+func (prompter *intakeScriptedPrompter) Ask(question sharedmodels.Question) (sharedmodels.Answer, error) {
 	prompter.asked = append(prompter.asked, question)
 	if prompter.failOnAsk == len(prompter.asked) {
 		if prompter.cancelOnFailure != nil {
 			prompter.cancelOnFailure()
 		}
-		return models.Answer{}, prompter.failError
+		return sharedmodels.Answer{}, prompter.failError
 	}
 	texts := prompter.answers[question.Slot]
 	if len(texts) == 0 {
 		answer, hasDefault := adapters.DefaultAnswer(question)
 		if !hasDefault {
-			return models.Answer{}, sharederrors.NewErrAnswerMissing(question.ID, question.Slot, intakeTestAnswersPath)
+			return sharedmodels.Answer{}, sharederrors.NewErrAnswerMissing(question.ID, question.Slot, intakeTestAnswersPath)
 		}
 		return answer, nil
 	}
 	if len(texts) > 1 {
 		prompter.answers[question.Slot] = texts[1:]
 	}
-	return models.Answer{QuestionID: question.ID, Values: []string{texts[0]}}, nil
+	return sharedmodels.Answer{QuestionID: question.ID, Values: []string{texts[0]}}, nil
 }
 
 // askedSlots lists the slot of every asked question, in order.
@@ -106,7 +107,7 @@ func (prompter *intakeScriptedPrompter) askedSlots() []string {
 }
 
 // askedQuestion returns the last question asked for the slot.
-func (prompter *intakeScriptedPrompter) askedQuestion(t *testing.T, slot string) models.Question {
+func (prompter *intakeScriptedPrompter) askedQuestion(t *testing.T, slot string) sharedmodels.Question {
 	t.Helper()
 	for index := len(prompter.asked) - 1; index >= 0; index-- {
 		if prompter.asked[index].Slot == slot {
@@ -114,7 +115,7 @@ func (prompter *intakeScriptedPrompter) askedQuestion(t *testing.T, slot string)
 		}
 	}
 	t.Fatalf("slot %q was never asked; asked %v", slot, prompter.askedSlots())
-	return models.Question{}
+	return sharedmodels.Question{}
 }
 
 // askCount says how often the slot was asked.
@@ -259,11 +260,11 @@ func intakeCriteriaJSON(criteria ...intakeTestCriterion) string {
 // intakeFakeUsePolicyService returns a scripted verdict, records each call and applies a regulated
 // verdict itself (autonomy capped at L1, domain recorded). CheckIntentAutonomy is the real S24 guard.
 type intakeFakeUsePolicyService struct {
-	verdict                   models.PolicyVerdict
+	verdict                   sharedmodels.PolicyVerdict
 	classifyError             error
 	classifiedGoals           []string
 	applyError                error
-	appliedVerdicts           []models.PolicyVerdict
+	appliedVerdicts           []sharedmodels.PolicyVerdict
 	askedCountWhenApplied     int
 	prompter                  *intakeScriptedPrompter
 	realPolicy                shared.UsePolicyService
@@ -271,26 +272,26 @@ type intakeFakeUsePolicyService struct {
 }
 
 // ClassifyRequest records the goal and returns the scripted verdict and error.
-func (policy *intakeFakeUsePolicyService) ClassifyRequest(ctx context.Context, goal string) (models.PolicyVerdict, error) {
+func (policy *intakeFakeUsePolicyService) ClassifyRequest(ctx context.Context, goal string) (sharedmodels.PolicyVerdict, error) {
 	policy.classifiedGoals = append(policy.classifiedGoals, goal)
 	return policy.verdict, policy.classifyError
 }
 
 // ApplyVerdictToIntent records the call and caps autonomy at L1 for a regulated verdict.
-func (policy *intakeFakeUsePolicyService) ApplyVerdictToIntent(intent *models.IntentContract, verdict models.PolicyVerdict) (models.PolicyApplication, error) {
+func (policy *intakeFakeUsePolicyService) ApplyVerdictToIntent(intent *intakemodels.IntentContract, verdict sharedmodels.PolicyVerdict) (sharedmodels.PolicyApplication, error) {
 	policy.appliedVerdicts = append(policy.appliedVerdicts, verdict)
 	if policy.prompter != nil {
 		policy.askedCountWhenApplied = len(policy.prompter.asked)
 	}
 	if policy.applyError != nil {
-		return models.PolicyApplication{}, policy.applyError
+		return sharedmodels.PolicyApplication{}, policy.applyError
 	}
 	previousAutonomy := string(intent.Autonomy)
-	if intent.Autonomy == models.AutonomyApproveFirstRuns || intent.Autonomy == models.AutonomyAutomatic {
-		intent.Autonomy = models.AutonomyApproveEach
+	if intent.Autonomy == intakemodels.AutonomyApproveFirstRuns || intent.Autonomy == intakemodels.AutonomyAutomatic {
+		intent.Autonomy = intakemodels.AutonomyApproveEach
 	}
 	intent.RegulatedDomain = verdict.RegulatedDomain
-	return models.PolicyApplication{
+	return sharedmodels.PolicyApplication{
 		AutonomyLowered:  previousAutonomy != string(intent.Autonomy),
 		PreviousAutonomy: previousAutonomy,
 		Autonomy:         string(intent.Autonomy),
@@ -299,37 +300,37 @@ func (policy *intakeFakeUsePolicyService) ApplyVerdictToIntent(intent *models.In
 }
 
 // CheckIntentAutonomy runs the real S24 guard.
-func (policy *intakeFakeUsePolicyService) CheckIntentAutonomy(intent *models.IntentContract) error {
+func (policy *intakeFakeUsePolicyService) CheckIntentAutonomy(intent *intakemodels.IntentContract) error {
 	policy.checkedAutonomyIntentGoal = append(policy.checkedAutonomyIntentGoal, intent.Goal)
 	return policy.realPolicy.CheckIntentAutonomy(intent)
 }
 
 // intakeAllowVerdict is the verdict of an ordinary, allowed goal.
-func intakeAllowVerdict() models.PolicyVerdict {
-	return models.PolicyVerdict{Decision: models.PolicyDecisionAllow, DecidedBy: models.PolicyDecidedByClassifier, PolicyVersion: "1.0.0"}
+func intakeAllowVerdict() sharedmodels.PolicyVerdict {
+	return sharedmodels.PolicyVerdict{Decision: sharedmodels.PolicyDecisionAllow, DecidedBy: sharedmodels.PolicyDecidedByClassifier, PolicyVersion: "1.0.0"}
 }
 
 // intakeRegulatedVerdict is the verdict of a goal in a regulated domain.
-func intakeRegulatedVerdict(domain string) models.PolicyVerdict {
-	return models.PolicyVerdict{
-		Decision:        models.PolicyDecisionAllowWithConditions,
-		Category:        models.PolicyCategoryRegulatedDomain,
-		ForcedAutonomy:  models.PolicyForcedAutonomyRegulated,
+func intakeRegulatedVerdict(domain string) sharedmodels.PolicyVerdict {
+	return sharedmodels.PolicyVerdict{
+		Decision:        sharedmodels.PolicyDecisionAllowWithConditions,
+		Category:        sharedmodels.PolicyCategoryRegulatedDomain,
+		ForcedAutonomy:  sharedmodels.PolicyForcedAutonomyRegulated,
 		RegulatedDomain: domain,
-		DecidedBy:       models.PolicyDecidedByRules,
+		DecidedBy:       sharedmodels.PolicyDecidedByRules,
 		RuleIDs:         []string{"regulated-" + domain},
 		PolicyVersion:   "1.0.0",
 	}
 }
 
 // intakeSpamRefusal is a refused verdict and the refusal error S24 returns with it.
-func intakeSpamRefusal() (models.PolicyVerdict, error) {
-	verdict := models.PolicyVerdict{
-		Decision:      models.PolicyDecisionRefuse,
-		Category:      models.PolicyCategorySpam,
+func intakeSpamRefusal() (sharedmodels.PolicyVerdict, error) {
+	verdict := sharedmodels.PolicyVerdict{
+		Decision:      sharedmodels.PolicyDecisionRefuse,
+		Category:      sharedmodels.PolicyCategorySpam,
 		Reasons:       []string{"Sends bulk email without consent."},
 		Alternatives:  []string{"Email only people who opted in"},
-		DecidedBy:     models.PolicyDecidedByRules,
+		DecidedBy:     sharedmodels.PolicyDecidedByRules,
 		RuleIDs:       []string{"spam-purchased-list"},
 		PolicyVersion: "1.0.0",
 	}
@@ -339,7 +340,7 @@ func intakeSpamRefusal() (models.PolicyVerdict, error) {
 
 // intakeFakeRecipeService matches the configured recipe (or none) and records every call.
 type intakeFakeRecipeService struct {
-	recipe       *models.Recipe
+	recipe       *intakemodels.Recipe
 	matchError   error
 	getError     error
 	pinError     error
@@ -349,12 +350,12 @@ type intakeFakeRecipeService struct {
 }
 
 // ListRecipes is not used by the intake.
-func (recipes *intakeFakeRecipeService) ListRecipes() ([]models.RecipeSummary, error) {
-	return []models.RecipeSummary{}, nil
+func (recipes *intakeFakeRecipeService) ListRecipes() ([]intakemodels.RecipeSummary, error) {
+	return []intakemodels.RecipeSummary{}, nil
 }
 
 // GetRecipe returns the configured recipe, or ErrRecipeNotFound.
-func (recipes *intakeFakeRecipeService) GetRecipe(id string) (*models.Recipe, error) {
+func (recipes *intakeFakeRecipeService) GetRecipe(id string) (*intakemodels.Recipe, error) {
 	recipes.gotIDs = append(recipes.gotIDs, id)
 	if recipes.getError != nil {
 		return nil, recipes.getError
@@ -366,7 +367,7 @@ func (recipes *intakeFakeRecipeService) GetRecipe(id string) (*models.Recipe, er
 }
 
 // MatchRecipe returns the configured recipe's summary, or nil when there is none.
-func (recipes *intakeFakeRecipeService) MatchRecipe(goal string) (*models.RecipeSummary, error) {
+func (recipes *intakeFakeRecipeService) MatchRecipe(goal string) (*intakemodels.RecipeSummary, error) {
 	recipes.matchedGoals = append(recipes.matchedGoals, goal)
 	if recipes.matchError != nil {
 		return nil, recipes.matchError
@@ -374,7 +375,7 @@ func (recipes *intakeFakeRecipeService) MatchRecipe(goal string) (*models.Recipe
 	if recipes.recipe == nil {
 		return nil, nil
 	}
-	return &models.RecipeSummary{ID: recipes.recipe.ID, Version: recipes.recipe.Version, Title: recipes.recipe.Title}, nil
+	return &intakemodels.RecipeSummary{ID: recipes.recipe.ID, Version: recipes.recipe.Version, Title: recipes.recipe.Title}, nil
 }
 
 // PinRecipe records "id@version" and returns the configured error.
@@ -384,9 +385,9 @@ func (recipes *intakeFakeRecipeService) PinRecipe(id string, version string) err
 }
 
 // intakeTestRecipe is a recipe with the given slots.
-func intakeTestRecipe(slots ...models.RecipeSlot) *models.Recipe {
-	return &models.Recipe{
-		SchemaVersion: models.CurrentRecipeSchemaVersion,
+func intakeTestRecipe(slots ...intakemodels.RecipeSlot) *intakemodels.Recipe {
+	return &intakemodels.Recipe{
+		SchemaVersion: intakemodels.CurrentRecipeSchemaVersion,
 		ID:            intakeTestRecipeID,
 		Version:       intakeTestRecipeVersion,
 		Title:         "Post to X",
@@ -396,7 +397,7 @@ func intakeTestRecipe(slots ...models.RecipeSlot) *models.Recipe {
 
 // intakeFakeProfileService returns the embedded interviewer profile's values.
 type intakeFakeProfileService struct {
-	profile        models.AgentProfile
+	profile        sharedmodels.AgentProfile
 	systemPrompt   string
 	getError       error
 	promptError    error
@@ -406,23 +407,23 @@ type intakeFakeProfileService struct {
 // newIntakeFakeProfileService returns the interviewer as S08 embeds it, with nil tool lists.
 func newIntakeFakeProfileService() *intakeFakeProfileService {
 	return &intakeFakeProfileService{
-		profile: models.AgentProfile{
-			SchemaVersion:    models.CurrentAgentProfileSchemaVersion,
-			Name:             models.ProfileInterviewer,
+		profile: sharedmodels.AgentProfile{
+			SchemaVersion:    sharedmodels.CurrentAgentProfileSchemaVersion,
+			Name:             sharedmodels.ProfileInterviewer,
 			Model:            intakeTestProfileModel,
 			SystemPromptFile: "interviewer.md",
-			Mode:             models.ProfileModeReadonly,
+			Mode:             sharedmodels.ProfileModeReadonly,
 			MaxTurns:         20,
 			TokenBudget:      100000,
-			ExternalWrites:   models.ExternalWritesDeny,
-			Source:           models.ProfileSourceEmbedded,
+			ExternalWrites:   sharedmodels.ExternalWritesDeny,
+			Source:           sharedmodels.ProfileSourceEmbedded,
 		},
 		systemPrompt: intakeTestSystemPrompt,
 	}
 }
 
 // GetProfile records the name and returns a copy of the profile.
-func (profiles *intakeFakeProfileService) GetProfile(name string) (*models.AgentProfile, error) {
+func (profiles *intakeFakeProfileService) GetProfile(name string) (*sharedmodels.AgentProfile, error) {
 	profiles.requestedNames = append(profiles.requestedNames, name)
 	if profiles.getError != nil {
 		return nil, profiles.getError
@@ -432,18 +433,18 @@ func (profiles *intakeFakeProfileService) GetProfile(name string) (*models.Agent
 }
 
 // ListProfiles is not used by the intake.
-func (profiles *intakeFakeProfileService) ListProfiles() ([]models.AgentProfile, error) {
-	return []models.AgentProfile{profiles.profile}, nil
+func (profiles *intakeFakeProfileService) ListProfiles() ([]sharedmodels.AgentProfile, error) {
+	return []sharedmodels.AgentProfile{profiles.profile}, nil
 }
 
 // GetSystemPrompt returns the fixed system prompt.
-func (profiles *intakeFakeProfileService) GetSystemPrompt(models.AgentProfile) (string, error) {
+func (profiles *intakeFakeProfileService) GetSystemPrompt(sharedmodels.AgentProfile) (string, error) {
 	return profiles.systemPrompt, profiles.promptError
 }
 
 // GetToolCatalog is not used by the intake.
-func (profiles *intakeFakeProfileService) GetToolCatalog() (*models.ToolCatalog, error) {
-	return &models.ToolCatalog{}, nil
+func (profiles *intakeFakeProfileService) GetToolCatalog() (*sharedmodels.ToolCatalog, error) {
+	return &sharedmodels.ToolCatalog{}, nil
 }
 
 // intakeIntentWriteFailingStore is a memory store whose WriteFile fails only for intent.yaml.
@@ -554,19 +555,19 @@ func intakeTestRequest() requests.IntakeRequest {
 }
 
 // runIntake runs the intake with the harness prompter and a background context.
-func (harness *intakeTestHarness) runIntake(request requests.IntakeRequest) (*models.IntentContract, error) {
+func (harness *intakeTestHarness) runIntake(request requests.IntakeRequest) (*intakemodels.IntentContract, error) {
 	return harness.service.RunIntake(context.Background(), request, harness.prompter)
 }
 
 // signIntent signs as the default signer with a background context.
-func (harness *intakeTestHarness) signIntent() (*models.IntentContract, error) {
+func (harness *intakeTestHarness) signIntent() (*intakemodels.IntentContract, error) {
 	return harness.service.SignIntent(context.Background(), requests.SignIntentRequest{SignedBy: requests.DefaultSignerName})
 }
 
 // intakeStatus is the stored status of the intake phase.
-func (harness *intakeTestHarness) intakeStatus(t *testing.T) models.PhaseStatus {
+func (harness *intakeTestHarness) intakeStatus(t *testing.T) sharedmodels.PhaseStatus {
 	t.Helper()
-	return loadStoredState(t, harness.memoryStore).Phases[models.PhaseIntake].Status
+	return loadStoredState(t, harness.memoryStore).Phases[sharedmodels.PhaseIntake].Status
 }
 
 // requireNoIntentFile fails when intent.yaml exists.
@@ -580,7 +581,7 @@ func (harness *intakeTestHarness) requireNoIntentFile(t *testing.T) {
 }
 
 // savedIntent reads intent.yaml back through a fresh repository.
-func (harness *intakeTestHarness) savedIntent(t *testing.T) *models.IntentContract {
+func (harness *intakeTestHarness) savedIntent(t *testing.T) *intakemodels.IntentContract {
 	t.Helper()
 	intent, err := intakerepositories.NewIntentRepository(harness.memoryStore).FindIntent()
 	requireNoError(t, err, "reading the saved intent.yaml")
@@ -596,36 +597,36 @@ func (harness *intakeTestHarness) fileBytes(t *testing.T, relativePath string) [
 }
 
 // saveIntent writes an intent straight into the memory store, the way an earlier run left it.
-func (harness *intakeTestHarness) saveIntent(t *testing.T, intent *models.IntentContract) {
+func (harness *intakeTestHarness) saveIntent(t *testing.T, intent *intakemodels.IntentContract) {
 	t.Helper()
 	requireNoError(t, intakerepositories.NewIntentRepository(harness.memoryStore).SaveIntent(intent), "saving the intent for the test")
 }
 
 // saveSignedIntent signs the intent with its correct content hash and saves it.
-func (harness *intakeTestHarness) saveSignedIntent(t *testing.T, intent *models.IntentContract) string {
+func (harness *intakeTestHarness) saveSignedIntent(t *testing.T, intent *intakemodels.IntentContract) string {
 	t.Helper()
 	intent.Signature = nil
 	contentHash, err := harness.intentService.IntentHash(intent)
 	requireNoError(t, err, "hashing the intent for the test")
-	intent.Signature = &models.IntentSignature{SignedBy: "user", SignedAt: testutil.FixedTime, ContentHash: contentHash}
+	intent.Signature = &intakemodels.IntentSignature{SignedBy: "user", SignedAt: testutil.FixedTime, ContentHash: contentHash}
 	harness.saveIntent(t, intent)
 	return contentHash
 }
 
 // intakeSignableIntent is an intent with no signing problem: every required slot filled, one testable criterion.
-func intakeSignableIntent() *models.IntentContract {
-	return &models.IntentContract{
-		SchemaVersion:       models.CurrentIntentSchemaVersion,
+func intakeSignableIntent() *intakemodels.IntentContract {
+	return &intakemodels.IntentContract{
+		SchemaVersion:       intakemodels.CurrentIntentSchemaVersion,
 		Goal:                intakeTestGoal,
 		OwnerTimezone:       "UTC",
-		Trigger:             models.IntentTrigger{Type: models.IntentTriggerSchedule, Every: "daily 09:00"},
-		Outputs:             []models.NamedSource{{Name: "destination", Value: "x.com/me"}},
-		Autonomy:            models.AutonomyApproveEach,
-		IrreversibleActions: []models.IrreversibleAction{{Action: "publish posts"}},
-		SuccessCriteria:     []models.SuccessCriterion{{ID: "SC1", Text: intakeTestGoodCriterion, Check: models.CriterionCheckDeterministic}},
-		Budget:              models.IntentBudget{LLMUSDPerMonth: 20},
-		FailurePolicy:       models.FailurePolicy{Notify: "forge status", On: []string{"run_failed"}},
-		Assumptions: []models.Assumption{
+		Trigger:             intakemodels.IntentTrigger{Type: intakemodels.IntentTriggerSchedule, Every: "daily 09:00"},
+		Outputs:             []intakemodels.NamedSource{{Name: "destination", Value: "x.com/me"}},
+		Autonomy:            intakemodels.AutonomyApproveEach,
+		IrreversibleActions: []intakemodels.IrreversibleAction{{Action: "publish posts"}},
+		SuccessCriteria:     []intakemodels.SuccessCriterion{{ID: "SC1", Text: intakeTestGoodCriterion, Check: intakemodels.CriterionCheckDeterministic}},
+		Budget:              intakemodels.IntentBudget{LLMUSDPerMonth: 20},
+		FailurePolicy:       intakemodels.FailurePolicy{Notify: "forge status", On: []string{"run_failed"}},
+		Assumptions: []intakemodels.Assumption{
 			{Slot: "autonomy", Value: "L1"},
 			{Slot: "irreversible_actions", Value: "publish posts"},
 			{Slot: "accounts", Value: "my X account"},
@@ -640,11 +641,11 @@ func intakeSignableIntent() *models.IntentContract {
 }
 
 // intakeEngineQuestions returns the engine's round-one question for each base slot, keyed by slot.
-func intakeEngineQuestions(t *testing.T) map[string]models.Question {
+func intakeEngineQuestions(t *testing.T) map[string]sharedmodels.Question {
 	t.Helper()
 	engine := slotEngineNewEngine(t)
-	states := engine.OpenSlots(&models.IntentContract{Goal: intakeTestGoal}, nil)
-	questions := map[string]models.Question{}
+	states := engine.OpenSlots(&intakemodels.IntentContract{Goal: intakeTestGoal}, nil)
+	questions := map[string]sharedmodels.Question{}
 	for _, question := range engine.NextQuestions(states, 16) {
 		questions[question.Slot] = question
 	}
@@ -673,7 +674,7 @@ func intakeProblemWithPrefix(problems []string, prefix string) string {
 }
 
 // intakeFindAssumption returns the intent's assumption for the slot.
-func intakeFindAssumption(t *testing.T, intent *models.IntentContract, slot string) models.Assumption {
+func intakeFindAssumption(t *testing.T, intent *intakemodels.IntentContract, slot string) intakemodels.Assumption {
 	t.Helper()
 	for _, assumption := range intent.Assumptions {
 		if assumption.Slot == slot {
@@ -681,5 +682,5 @@ func intakeFindAssumption(t *testing.T, intent *models.IntentContract, slot stri
 		}
 	}
 	t.Fatalf("no assumption for slot %q in %+v", slot, intent.Assumptions)
-	return models.Assumption{}
+	return intakemodels.Assumption{}
 }

@@ -5,7 +5,7 @@ import (
 	"strings"
 
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/designmodels"
 )
 
 // Node field paths, in contract order (spec §4.3).
@@ -58,42 +58,42 @@ const (
 // classifyNodeField gives the class of one changed node field (spec §4.3). Paths not named below
 // (in, out, rules, on_fail, human.when, idempotency_key, replay, tools, data_egress, covers, and
 // any path added later) are logic changes: the larger bump is the safe choice.
-func classifyNodeField(path string, change models.NodeChange) string {
+func classifyNodeField(path string, change designmodels.NodeChange) string {
 	switch path {
 	case nodeFieldKind, nodeFieldUses, nodeFieldEffects:
 		return classifyEffectBearingField(path, change)
 	case nodeFieldModel:
-		return models.ChangeClassModelSwap
+		return designmodels.ChangeClassModelSwap
 	case nodeFieldPrompt:
-		return models.ChangeClassPrompt
+		return designmodels.ChangeClassPrompt
 	case nodeFieldRateLimit:
-		return models.ChangeClassStaleClaim
+		return designmodels.ChangeClassStaleClaim
 	case nodeFieldHumanChannel, nodeFieldHumanTimeout, nodeFieldRetry, nodeFieldTimeout, nodeFieldStepCap, nodeFieldVerify:
-		return models.ChangeClassConfigTuning
+		return designmodels.ChangeClassConfigTuning
 	default:
-		return models.ChangeClassLogic
+		return designmodels.ChangeClassLogic
 	}
 }
 
 // classifyEffectBearingField gives the class of a changed kind, uses or effects field: the ones whose class
 // depends on what the node does to the outside world.
-func classifyEffectBearingField(path string, change models.NodeChange) string {
+func classifyEffectBearingField(path string, change designmodels.NodeChange) string {
 	switch path {
 	case nodeFieldKind:
-		if change.OldKind == models.NodeKindHuman {
-			return models.ChangeClassAutonomy // the human gate is gone (D07)
+		if change.OldKind == designmodels.NodeKindHuman {
+			return designmodels.ChangeClassAutonomy // the human gate is gone (D07)
 		}
-		return models.ChangeClassLogic
+		return designmodels.ChangeClassLogic
 	case nodeFieldUses:
-		if change.NewEffects == models.NodeEffectExternalWrite {
-			return models.ChangeClassExternalEffect // a new outside write (D08)
+		if change.NewEffects == designmodels.NodeEffectExternalWrite {
+			return designmodels.ChangeClassExternalEffect // a new outside write (D08)
 		}
-		return models.ChangeClassConnector
+		return designmodels.ChangeClassConnector
 	default:
-		if change.NewEffects == models.NodeEffectExternalWrite {
-			return models.ChangeClassExternalEffect
+		if change.NewEffects == designmodels.NodeEffectExternalWrite {
+			return designmodels.ChangeClassExternalEffect
 		}
-		return models.ChangeClassLogic
+		return designmodels.ChangeClassLogic
 	}
 }
 
@@ -102,9 +102,9 @@ func classifyEffectBearingField(path string, change models.NodeChange) string {
 func classifySpecField(path string) string {
 	switch path {
 	case specFieldTriggerCron, specFieldTriggerEvery, specFieldTriggerTimezone, specFieldSecrets, specFieldOnError:
-		return models.ChangeClassConfigTuning
+		return designmodels.ChangeClassConfigTuning
 	default:
-		return models.ChangeClassLogic
+		return designmodels.ChangeClassLogic
 	}
 }
 
@@ -114,19 +114,19 @@ func isTriggerTimingPath(path string) bool {
 }
 
 // classifyAddedNode: a new node with an external write is a new external effect (D08), else logic.
-func classifyAddedNode(addedNode models.NodeSummary) string {
-	if addedNode.Effects == models.NodeEffectExternalWrite {
-		return models.ChangeClassExternalEffect
+func classifyAddedNode(addedNode designmodels.NodeSummary) string {
+	if addedNode.Effects == designmodels.NodeEffectExternalWrite {
+		return designmodels.ChangeClassExternalEffect
 	}
-	return models.ChangeClassLogic
+	return designmodels.ChangeClassLogic
 }
 
 // classifyRemovedNode: removing a human node removes a gate, so it is an autonomy change (D07), else logic.
-func classifyRemovedNode(removedNode models.NodeSummary) string {
-	if removedNode.Kind == models.NodeKindHuman {
-		return models.ChangeClassAutonomy
+func classifyRemovedNode(removedNode designmodels.NodeSummary) string {
+	if removedNode.Kind == designmodels.NodeKindHuman {
+		return designmodels.ChangeClassAutonomy
 	}
-	return models.ChangeClassLogic
+	return designmodels.ChangeClassLogic
 }
 
 // changeClassRule is one row of the spec §4.4 table.
@@ -142,14 +142,14 @@ type changeClassRule struct {
 // config_tuning's trigger_fake_clock_tests depends on the path, so isTriggerTimingPath adds it.
 func changeClassRules() map[string]changeClassRule {
 	return map[string]changeClassRule{
-		models.ChangeClassAutonomy:       {Bump: models.VersionBumpMajor, Reaccept: models.ReacceptAlways, RunsEveryLayer: true},
-		models.ChangeClassExternalEffect: {Bump: models.VersionBumpMajor, Reaccept: models.ReacceptAlways, RunsEveryLayer: true},
-		models.ChangeClassModelSwap:      {Bump: models.VersionBumpMinor, Reaccept: models.ReacceptAlways, AddsModelNodes: true},
-		models.ChangeClassPrompt:         {Bump: models.VersionBumpMinor, Reaccept: models.ReacceptIfOutputsChange, ExtraCheck: models.ExtraCheckCompareWithPrevious},
-		models.ChangeClassConnector:      {Bump: models.VersionBumpMinor, Reaccept: models.ReacceptNever, ExtraCheck: models.ExtraCheckLiveReadProbe},
-		models.ChangeClassStaleClaim:     {Bump: models.VersionBumpMinor, Reaccept: models.ReacceptIfLimitTightened, ExtraCheck: models.ExtraCheckReResearchClaims},
-		models.ChangeClassLogic:          {Bump: models.VersionBumpMinor, Reaccept: models.ReacceptIfOutputsChange},
-		models.ChangeClassConfigTuning:   {Bump: models.VersionBumpPatch, Reaccept: models.ReacceptNever},
+		designmodels.ChangeClassAutonomy:       {Bump: designmodels.VersionBumpMajor, Reaccept: designmodels.ReacceptAlways, RunsEveryLayer: true},
+		designmodels.ChangeClassExternalEffect: {Bump: designmodels.VersionBumpMajor, Reaccept: designmodels.ReacceptAlways, RunsEveryLayer: true},
+		designmodels.ChangeClassModelSwap:      {Bump: designmodels.VersionBumpMinor, Reaccept: designmodels.ReacceptAlways, AddsModelNodes: true},
+		designmodels.ChangeClassPrompt:         {Bump: designmodels.VersionBumpMinor, Reaccept: designmodels.ReacceptIfOutputsChange, ExtraCheck: designmodels.ExtraCheckCompareWithPrevious},
+		designmodels.ChangeClassConnector:      {Bump: designmodels.VersionBumpMinor, Reaccept: designmodels.ReacceptNever, ExtraCheck: designmodels.ExtraCheckLiveReadProbe},
+		designmodels.ChangeClassStaleClaim:     {Bump: designmodels.VersionBumpMinor, Reaccept: designmodels.ReacceptIfLimitTightened, ExtraCheck: designmodels.ExtraCheckReResearchClaims},
+		designmodels.ChangeClassLogic:          {Bump: designmodels.VersionBumpMinor, Reaccept: designmodels.ReacceptIfOutputsChange},
+		designmodels.ChangeClassConfigTuning:   {Bump: designmodels.VersionBumpPatch, Reaccept: designmodels.ReacceptNever},
 	}
 }
 
@@ -182,9 +182,9 @@ func anyClassAddsModelNodes(classes []string) bool {
 
 // strongestBump returns the largest bump of the classes (major > minor > patch > none).
 func strongestBump(classes []string) string {
-	bumpOrder := []string{models.VersionBumpNone, models.VersionBumpPatch, models.VersionBumpMinor, models.VersionBumpMajor}
+	bumpOrder := []string{designmodels.VersionBumpNone, designmodels.VersionBumpPatch, designmodels.VersionBumpMinor, designmodels.VersionBumpMajor}
 	rules := changeClassRules()
-	strongest := models.VersionBumpNone
+	strongest := designmodels.VersionBumpNone
 	for _, className := range classes {
 		if rankInOrder(bumpOrder, rules[className].Bump) > rankInOrder(bumpOrder, strongest) {
 			strongest = rules[className].Bump
@@ -196,9 +196,9 @@ func strongestBump(classes []string) string {
 // strongestReaccept returns the strongest re-accept rule of the classes
 // (always > if_limit_tightened > if_outputs_change > never).
 func strongestReaccept(classes []string) string {
-	reacceptOrder := []string{models.ReacceptNever, models.ReacceptIfOutputsChange, models.ReacceptIfLimitTightened, models.ReacceptAlways}
+	reacceptOrder := []string{designmodels.ReacceptNever, designmodels.ReacceptIfOutputsChange, designmodels.ReacceptIfLimitTightened, designmodels.ReacceptAlways}
 	rules := changeClassRules()
-	strongest := models.ReacceptNever
+	strongest := designmodels.ReacceptNever
 	for _, className := range classes {
 		if rankInOrder(reacceptOrder, rules[className].Reaccept) > rankInOrder(reacceptOrder, strongest) {
 			strongest = rules[className].Reaccept
@@ -276,7 +276,7 @@ func versionPartNumber(partText string) (int, bool) {
 // guardKnownBump refuses any bump other than none, patch, minor and major.
 func guardKnownBump(bump string) error {
 	switch bump {
-	case models.VersionBumpNone, models.VersionBumpPatch, models.VersionBumpMinor, models.VersionBumpMajor:
+	case designmodels.VersionBumpNone, designmodels.VersionBumpPatch, designmodels.VersionBumpMinor, designmodels.VersionBumpMajor:
 		return nil
 	default:
 		return sharederrors.NewErrInvalidInput("bump", "must be none, patch, minor or major")

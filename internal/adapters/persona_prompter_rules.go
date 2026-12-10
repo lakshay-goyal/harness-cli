@@ -8,7 +8,7 @@ import (
 	"unicode"
 
 	"harness_cli/internal/apperrors/bencherrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/sharedmodels"
 )
 
 // personaOverrideSuffix ends the id or slot of a question that asks to override a rejected gap (S37 R19).
@@ -51,7 +51,7 @@ var personaDesignPickLetterPattern = regexp.MustCompile(`^[a-z]$`)
 
 // CheckPersona returns ErrPersonaInvalid on the first broken §4.5 rule, or ErrPersonaGateOverride when the
 // gates block lists an _override gate. A nil error means the persona can be used.
-func CheckPersona(persona *models.Persona) error {
+func CheckPersona(persona *sharedmodels.Persona) error {
 	if persona == nil {
 		return bencherrors.NewErrPersonaInvalid("", personaReasonMissing)
 	}
@@ -77,9 +77,9 @@ func NormalizePersonaText(text string) string {
 
 // TouchedRequirements returns, in persona order, the hidden requirements the question touches: a slot equal to the
 // question's slot (any letter case), or a keyword found as whole words in the question text and options.
-func TouchedRequirements(persona *models.Persona, question models.Question) []models.HiddenRequirement {
+func TouchedRequirements(persona *sharedmodels.Persona, question sharedmodels.Question) []sharedmodels.HiddenRequirement {
 	paddedQuestionText := " " + personaNormalizedQuestionText(question) + " "
-	touched := []models.HiddenRequirement{}
+	touched := []sharedmodels.HiddenRequirement{}
 	for _, requirement := range persona.HiddenRequirements {
 		if personaRequirementHasSlot(requirement, question.Slot) || personaRequirementHasKeyword(requirement, paddedQuestionText) {
 			touched = append(touched, requirement)
@@ -89,8 +89,8 @@ func TouchedRequirements(persona *models.Persona, question models.Question) []mo
 }
 
 // GateForQuestion returns the gate id whose question id is question.ID, and true; or "" and false.
-func GateForQuestion(question models.Question) (string, bool) {
-	for gateID, gateQuestionID := range models.PersonaGateQuestionIDs {
+func GateForQuestion(question sharedmodels.Question) (string, bool) {
+	for gateID, gateQuestionID := range sharedmodels.PersonaGateQuestionIDs {
 		if gateQuestionID == question.ID {
 			return gateID, true
 		}
@@ -101,27 +101,27 @@ func GateForQuestion(question models.Question) (string, bool) {
 // AnswerGate answers a gate question only from the persona's gates block. It returns the answer values and
 // whether the persona approved. A confirm gate that is not listed is "no" (fail closed); a design pick that is
 // not listed, or whose chosen variant is not an option, is ErrPersonaGateUnanswered.
-func AnswerGate(persona *models.Persona, gateID string, question models.Question) ([]string, bool, error) {
+func AnswerGate(persona *sharedmodels.Persona, gateID string, question sharedmodels.Question) ([]string, bool, error) {
 	gateValue, isListed := persona.Gates[gateID]
-	if gateID == models.PersonaGateDesignPick {
+	if gateID == sharedmodels.PersonaGateDesignPick {
 		return answerPersonaDesignPickGate(persona, gateValue, isListed, question)
 	}
-	if isListed && gateValue == models.PersonaGateApprove {
-		return []string{models.ConfirmAnswerYes}, true, nil
+	if isListed && gateValue == sharedmodels.PersonaGateApprove {
+		return []string{sharedmodels.ConfirmAnswerYes}, true, nil
 	}
-	return []string{models.ConfirmAnswerNo}, false, nil
+	return []string{sharedmodels.ConfirmAnswerNo}, false, nil
 }
 
 // IsOverrideQuestion says whether the question is a confirm whose ID or Slot ends in _override (S37 R19).
-func IsOverrideQuestion(question models.Question) bool {
-	if question.Kind != models.QuestionKindConfirm {
+func IsOverrideQuestion(question sharedmodels.Question) bool {
+	if question.Kind != sharedmodels.QuestionKindConfirm {
 		return false
 	}
 	return strings.HasSuffix(question.ID, personaOverrideSuffix) || strings.HasSuffix(question.Slot, personaOverrideSuffix)
 }
 
 // firstBrokenPersonaRule checks rules 2 to 9 and returns the reason of the first broken one, or "".
-func firstBrokenPersonaRule(persona *models.Persona) string {
+func firstBrokenPersonaRule(persona *sharedmodels.Persona) string {
 	if !personaIDPattern.MatchString(persona.ID) {
 		return personaReasonBadID
 	}
@@ -159,7 +159,7 @@ func brokenHiddenRequirementIDRule(index int, requirementID string, seenIDs map[
 }
 
 // brokenHiddenRequirementRule checks rules 6 to 9 for one hidden requirement.
-func brokenHiddenRequirementRule(requirement models.HiddenRequirement) string {
+func brokenHiddenRequirementRule(requirement sharedmodels.HiddenRequirement) string {
 	if strings.TrimSpace(requirement.Text) == "" {
 		return fmt.Sprintf(personaReasonBlankField, requirement.ID+".text")
 	}
@@ -173,14 +173,14 @@ func brokenHiddenRequirementRule(requirement models.HiddenRequirement) string {
 		return reason
 	}
 	confirm := requirement.Confirm
-	if confirm != "" && confirm != models.ConfirmAnswerYes && confirm != models.ConfirmAnswerNo {
+	if confirm != "" && confirm != sharedmodels.ConfirmAnswerYes && confirm != sharedmodels.ConfirmAnswerNo {
 		return fmt.Sprintf(personaReasonBadConfirm, requirement.ID)
 	}
 	return brokenPersonaRecallRule(requirement)
 }
 
 // brokenHiddenRequirementMatchRule checks rule 7: at least one slot or keyword, and none of them blank.
-func brokenHiddenRequirementMatchRule(requirement models.HiddenRequirement) string {
+func brokenHiddenRequirementMatchRule(requirement sharedmodels.HiddenRequirement) string {
 	if len(requirement.Slots) == 0 && len(requirement.Keywords) == 0 {
 		return fmt.Sprintf(personaReasonNoSlotOrKeyword, requirement.ID)
 	}
@@ -198,7 +198,7 @@ func brokenHiddenRequirementMatchRule(requirement models.HiddenRequirement) stri
 }
 
 // brokenPersonaRecallRule checks rule 9: recall lists known intent fields and non-blank phrases.
-func brokenPersonaRecallRule(requirement models.HiddenRequirement) string {
+func brokenPersonaRecallRule(requirement sharedmodels.HiddenRequirement) string {
 	recall := requirement.Recall
 	if len(recall.Fields) == 0 || len(recall.ContainsAny) == 0 {
 		return fmt.Sprintf(personaReasonRecallIncomplete, requirement.ID)
@@ -218,7 +218,7 @@ func brokenPersonaRecallRule(requirement models.HiddenRequirement) string {
 
 // isPersonaRecallField says whether the field is one of models.PersonaRecallFields.
 func isPersonaRecallField(field string) bool {
-	for _, knownField := range models.PersonaRecallFields {
+	for _, knownField := range sharedmodels.PersonaRecallFields {
 		if field == knownField {
 			return true
 		}
@@ -228,7 +228,7 @@ func isPersonaRecallField(field string) bool {
 
 // checkPersonaGates checks rule 10. Any _override key is refused first, before every other gates rule;
 // then the keys are checked in byte order.
-func checkPersonaGates(persona *models.Persona) error {
+func checkPersonaGates(persona *sharedmodels.Persona) error {
 	gateIDs := []string{}
 	for gateID := range persona.Gates {
 		gateIDs = append(gateIDs, gateID)
@@ -249,23 +249,23 @@ func checkPersonaGates(persona *models.Persona) error {
 
 // brokenPersonaGateRule checks that one gate is known and that its value fits the gate.
 func brokenPersonaGateRule(gateID string, gateValue string) string {
-	if _, isKnown := models.PersonaGateQuestionIDs[gateID]; !isKnown {
+	if _, isKnown := sharedmodels.PersonaGateQuestionIDs[gateID]; !isKnown {
 		return fmt.Sprintf(personaReasonUnknownGate, gateID)
 	}
-	if gateID == models.PersonaGateDesignPick {
-		if gateValue == models.PersonaGatePickRecommended || personaDesignPickLetterPattern.MatchString(gateValue) {
+	if gateID == sharedmodels.PersonaGateDesignPick {
+		if gateValue == sharedmodels.PersonaGatePickRecommended || personaDesignPickLetterPattern.MatchString(gateValue) {
 			return ""
 		}
 		return personaReasonBadDesignPick
 	}
-	if gateValue != models.PersonaGateApprove && gateValue != models.PersonaGateReject {
+	if gateValue != sharedmodels.PersonaGateApprove && gateValue != sharedmodels.PersonaGateReject {
 		return fmt.Sprintf(personaReasonApproveOrReject, gateID)
 	}
 	return ""
 }
 
 // personaNormalizedQuestionText is the question text and every option value and label, normalised. Why is not read.
-func personaNormalizedQuestionText(question models.Question) string {
+func personaNormalizedQuestionText(question sharedmodels.Question) string {
 	parts := []string{question.Text}
 	for _, option := range question.Options {
 		parts = append(parts, option.Value, option.Label)
@@ -274,7 +274,7 @@ func personaNormalizedQuestionText(question models.Question) string {
 }
 
 // personaRequirementHasSlot says whether one of the requirement's slots equals the question slot in any letter case.
-func personaRequirementHasSlot(requirement models.HiddenRequirement, questionSlot string) bool {
+func personaRequirementHasSlot(requirement sharedmodels.HiddenRequirement, questionSlot string) bool {
 	trimmedSlot := strings.TrimSpace(questionSlot)
 	if trimmedSlot == "" {
 		return false
@@ -288,7 +288,7 @@ func personaRequirementHasSlot(requirement models.HiddenRequirement, questionSlo
 }
 
 // personaRequirementHasKeyword says whether one of the requirement's keywords appears as whole words in the padded text.
-func personaRequirementHasKeyword(requirement models.HiddenRequirement, paddedQuestionText string) bool {
+func personaRequirementHasKeyword(requirement sharedmodels.HiddenRequirement, paddedQuestionText string) bool {
 	for _, keyword := range requirement.Keywords {
 		normalizedKeyword := NormalizePersonaText(keyword)
 		if normalizedKeyword != "" && strings.Contains(paddedQuestionText, " "+normalizedKeyword+" ") {
@@ -299,12 +299,12 @@ func personaRequirementHasKeyword(requirement models.HiddenRequirement, paddedQu
 }
 
 // answerPersonaDesignPickGate picks the listed variant letter, or the question's recommendation, when it is an option.
-func answerPersonaDesignPickGate(persona *models.Persona, gateValue string, isListed bool, question models.Question) ([]string, bool, error) {
+func answerPersonaDesignPickGate(persona *sharedmodels.Persona, gateValue string, isListed bool, question sharedmodels.Question) ([]string, bool, error) {
 	if !isListed {
-		return nil, false, bencherrors.NewErrPersonaGateUnanswered(persona.ID, models.PersonaGateDesignPick, personaGateReasonNotListed)
+		return nil, false, bencherrors.NewErrPersonaGateUnanswered(persona.ID, sharedmodels.PersonaGateDesignPick, personaGateReasonNotListed)
 	}
 	chosenVariant := gateValue
-	if gateValue == models.PersonaGatePickRecommended {
+	if gateValue == sharedmodels.PersonaGatePickRecommended {
 		chosenVariant = question.Recommended
 	}
 	for _, option := range question.Options {
@@ -313,5 +313,5 @@ func answerPersonaDesignPickGate(persona *models.Persona, gateValue string, isLi
 		}
 	}
 	reason := fmt.Sprintf(personaGateReasonNotAnOption, chosenVariant)
-	return nil, false, bencherrors.NewErrPersonaGateUnanswered(persona.ID, models.PersonaGateDesignPick, reason)
+	return nil, false, bencherrors.NewErrPersonaGateUnanswered(persona.ID, sharedmodels.PersonaGateDesignPick, reason)
 }

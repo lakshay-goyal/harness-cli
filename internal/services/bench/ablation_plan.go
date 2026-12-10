@@ -9,7 +9,11 @@ import (
 
 	"harness_cli/internal/apperrors/bencherrors"
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/benchmodels"
+	"harness_cli/internal/models/intakemodels"
+	"harness_cli/internal/models/researchmodels"
+	"harness_cli/internal/models/sharedmodels"
+	"harness_cli/internal/models/verifymodels"
 	"harness_cli/internal/requests"
 	"harness_cli/internal/services/design"
 	"harness_cli/internal/services/pipeline"
@@ -59,9 +63,9 @@ func WithAblationArgument(argv []string, name string) []string {
 // ABCandidateLabel returns "ab-candidate" for "" and "ab-candidate-<name>" otherwise.
 func ABCandidateLabel(name string) string {
 	if name == "" {
-		return benchABLabelPrefix + models.ABArmCandidate
+		return benchABLabelPrefix + benchmodels.ABArmCandidate
 	}
-	return models.ABCandidateLabelPrefix + name
+	return benchmodels.ABCandidateLabelPrefix + name
 }
 
 // CapVerifyTopLayer returns a copy of request with TopLayer "L1" when it was "", "L2", "L3" or "L4".
@@ -69,7 +73,7 @@ func ABCandidateLabel(name string) string {
 func CapVerifyTopLayer(request requests.VerifyRequest) requests.VerifyRequest {
 	capped := request
 	switch request.TopLayer {
-	case "", models.LayerL2, models.LayerL3, models.LayerL4:
+	case "", verifymodels.LayerL2, verifymodels.LayerL3, verifymodels.LayerL4:
 		capped.TopLayer = ablationTopLayer
 	}
 	return capped
@@ -87,7 +91,7 @@ type NoResearchServices struct {
 func AblatedPipelineDependencies(dependencies pipeline.PipelineDependencies, name string, noResearch NoResearchServices) (pipeline.PipelineDependencies, error) {
 	ablated := dependencies
 	switch name {
-	case models.AblationNoResearch:
+	case benchmodels.AblationNoResearch:
 		if err := guardNoResearchServicesWired(noResearch); err != nil {
 			return pipeline.PipelineDependencies{}, err
 		}
@@ -95,7 +99,7 @@ func AblatedPipelineDependencies(dependencies pipeline.PipelineDependencies, nam
 		ablated.GapService = noResearch.GapService
 		ablated.DesignService = noResearch.DesignService
 		ablated.FixLoopService = noResearch.FixLoopService
-	case models.AblationL1Only:
+	case benchmodels.AblationL1Only:
 		ablated.FixLoopService = &l1OnlyFixLoopService{inner: dependencies.FixLoopService, phaseService: dependencies.PhaseService, logger: dependencies.Logger}
 	default:
 		return pipeline.PipelineDependencies{}, shared.NewErrUnknownAblation()
@@ -106,7 +110,7 @@ func AblatedPipelineDependencies(dependencies pipeline.PipelineDependencies, nam
 // NewAblatedPipelineServices builds one pipeline per name in models.Ablations (R24). S85 calls it once.
 func NewAblatedPipelineServices(dependencies pipeline.PipelineDependencies, settings pipeline.PipelineSettings, noResearch NoResearchServices) (map[string]pipeline.PipelineService, error) {
 	pipelines := map[string]pipeline.PipelineService{}
-	for _, ablation := range models.Ablations {
+	for _, ablation := range benchmodels.Ablations {
 		ablatedDependencies, err := AblatedPipelineDependencies(dependencies, ablation.Name, noResearch)
 		if err != nil {
 			return nil, err
@@ -119,13 +123,13 @@ func NewAblatedPipelineServices(dependencies pipeline.PipelineDependencies, sett
 // guardNoResearchServicesWired refuses a no-research pipeline when wiring left one of its services out.
 func guardNoResearchServicesWired(noResearch NoResearchServices) error {
 	if noResearch.GapService == nil {
-		return bencherrors.NewErrAblationNotAvailable(models.AblationNoResearch, "gap service")
+		return bencherrors.NewErrAblationNotAvailable(benchmodels.AblationNoResearch, "gap service")
 	}
 	if noResearch.DesignService == nil {
-		return bencherrors.NewErrAblationNotAvailable(models.AblationNoResearch, "design service")
+		return bencherrors.NewErrAblationNotAvailable(benchmodels.AblationNoResearch, "design service")
 	}
 	if noResearch.FixLoopService == nil {
-		return bencherrors.NewErrAblationNotAvailable(models.AblationNoResearch, "fix loop service")
+		return bencherrors.NewErrAblationNotAvailable(benchmodels.AblationNoResearch, "fix loop service")
 	}
 	return nil
 }
@@ -137,9 +141,9 @@ type researchSkippingFacetService struct {
 }
 
 // RunFacets runs no facet and calls no agent: it logs the ablation and returns an empty claim list.
-func (service *researchSkippingFacetService) RunFacets(ctx context.Context, intent *models.IntentContract) ([]models.Claim, error) {
-	service.logger.Info("ablation applied", "ablation", models.AblationNoResearch, "skipped", ablationSkippedResearchStep)
-	return []models.Claim{}, nil
+func (service *researchSkippingFacetService) RunFacets(ctx context.Context, intent *intakemodels.IntentContract) ([]researchmodels.Claim, error) {
+	service.logger.Info("ablation applied", "ablation", benchmodels.AblationNoResearch, "skipped", ablationSkippedResearchStep)
+	return []researchmodels.Claim{}, nil
 }
 
 // ResetFacets goes straight to the wrapped service.
@@ -155,14 +159,14 @@ type l1OnlyFixLoopService struct {
 }
 
 // VerifyUntilGreen runs verify up to L1 only and records the verify gate as ablated, never as a full pass.
-func (service *l1OnlyFixLoopService) VerifyUntilGreen(ctx context.Context, request requests.VerifyRequest) (*models.VerifyReport, *models.BlockedReport, error) {
+func (service *l1OnlyFixLoopService) VerifyUntilGreen(ctx context.Context, request requests.VerifyRequest) (*verifymodels.VerifyReport, *verifymodels.BlockedReport, error) {
 	// 1. Start verify, so a build that has not passed stops here.
-	if err := service.phaseService.StartPhase(models.PhaseVerify); err != nil {
+	if err := service.phaseService.StartPhase(sharedmodels.PhaseVerify); err != nil {
 		return nil, nil, service.logL1OnlyFailure("starting verify under the l1-only ablation failed", err)
 	}
 
 	// 2. Run the wrapped loop with the ladder capped at L1.
-	service.logger.Info("ablation applied", "ablation", models.AblationL1Only, "top_layer", ablationTopLayer)
+	service.logger.Info("ablation applied", "ablation", benchmodels.AblationL1Only, "top_layer", ablationTopLayer)
 	report, blocked, err := service.inner.VerifyUntilGreen(ctx, CapVerifyTopLayer(request))
 
 	// 3. A cancelled run changes no phase.
@@ -188,28 +192,28 @@ func (service *l1OnlyFixLoopService) RunFixLoop(ctx context.Context, fixLoopRequ
 }
 
 // isL1OnlyReportPassing reports whether a report came back with the verdict pass or pass_with_warnings.
-func isL1OnlyReportPassing(report *models.VerifyReport) bool {
+func isL1OnlyReportPassing(report *verifymodels.VerifyReport) bool {
 	if report == nil {
 		return false
 	}
-	return report.Verdict == models.VerdictPass || report.Verdict == models.VerdictPassWithWarnings
+	return report.Verdict == verifymodels.VerdictPass || report.Verdict == verifymodels.VerdictPassWithWarnings
 }
 
 // approveL1OnlyVerify writes the audit entry, the ablated gate and completes verify, stopping at the first error.
-func (service *l1OnlyFixLoopService) approveL1OnlyVerify(report *models.VerifyReport) error {
+func (service *l1OnlyFixLoopService) approveL1OnlyVerify(report *verifymodels.VerifyReport) error {
 	if err := service.phaseService.AppendAudit(l1OnlyAuditEntry()); err != nil {
 		return service.logL1OnlyFailure("writing the l1-only audit entry failed", err)
 	}
-	gate := models.GateRecord{
-		Gate:      models.GateVerifyThresholds,
-		Decision:  models.GateDecisionApproved,
-		DecidedBy: models.GateDeciderVerifier,
+	gate := sharedmodels.GateRecord{
+		Gate:      sharedmodels.GateVerifyThresholds,
+		Decision:  sharedmodels.GateDecisionApproved,
+		DecidedBy: sharedmodels.GateDeciderVerifier,
 		Note:      l1OnlyGateNote(report),
 	}
 	if err := service.phaseService.RecordGate(gate); err != nil {
 		return service.logL1OnlyFailure("recording the ablated verify gate failed", err)
 	}
-	if err := service.phaseService.CompletePhase(models.PhaseVerify); err != nil {
+	if err := service.phaseService.CompletePhase(sharedmodels.PhaseVerify); err != nil {
 		return service.logL1OnlyFailure("completing verify under the l1-only ablation failed", err)
 	}
 	return nil
@@ -217,37 +221,37 @@ func (service *l1OnlyFixLoopService) approveL1OnlyVerify(report *models.VerifyRe
 
 // logL1OnlyFailure logs a failed phase call of the l1-only ablation and returns the error unchanged.
 func (service *l1OnlyFixLoopService) logL1OnlyFailure(message string, err error) error {
-	service.logger.Error(message, "ablation", models.AblationL1Only, "error", err)
+	service.logger.Error(message, "ablation", benchmodels.AblationL1Only, "error", err)
 	return err
 }
 
 // blockL1OnlyVerify writes the audit entry when a report came back and blocks verify. Failures are only logged,
 // because the wrapped error is the one the caller must see.
-func (service *l1OnlyFixLoopService) blockL1OnlyVerify(report *models.VerifyReport, verifyError error) {
+func (service *l1OnlyFixLoopService) blockL1OnlyVerify(report *verifymodels.VerifyReport, verifyError error) {
 	if report != nil {
 		if err := service.phaseService.AppendAudit(l1OnlyAuditEntry()); err != nil {
 			service.logger.Warn("could not write the l1-only audit entry", "error", err)
 		}
 	}
 	reason := l1OnlyOutcomeText(report, verifyError) + l1OnlyBlockSuffix
-	if err := service.phaseService.BlockPhase(models.PhaseVerify, reason); err != nil {
+	if err := service.phaseService.BlockPhase(sharedmodels.PhaseVerify, reason); err != nil {
 		service.logger.Warn("could not block verify after the l1-only run", "reason", reason, "error", err)
 	}
 }
 
 // l1OnlyAuditEntry is the audit line that records which layers the l1-only ablation skipped.
-func l1OnlyAuditEntry() models.AuditEntry {
-	return models.AuditEntry{Kind: models.AuditKindAblationApplied, Subject: l1OnlyAuditSubject, Detail: l1OnlyAuditDetail, By: shared.AuditAuthorForge}
+func l1OnlyAuditEntry() sharedmodels.AuditEntry {
+	return sharedmodels.AuditEntry{Kind: benchmodels.AuditKindAblationApplied, Subject: l1OnlyAuditSubject, Detail: l1OnlyAuditDetail, By: shared.AuditAuthorForge}
 }
 
 // l1OnlyGateNote names the verdict and the mandatory layers the gate was decided on.
-func l1OnlyGateNote(report *models.VerifyReport) string {
+func l1OnlyGateNote(report *verifymodels.VerifyReport) string {
 	mandatoryLayers := strings.Join(report.MandatoryLayers, l1OnlyLayerSeparator)
 	return fmt.Sprintf(l1OnlyGateNoteFormat, report.Verdict, mandatoryLayers)
 }
 
 // l1OnlyOutcomeText is the report's verdict, else the error's code, else "no_report".
-func l1OnlyOutcomeText(report *models.VerifyReport, verifyError error) string {
+func l1OnlyOutcomeText(report *verifymodels.VerifyReport, verifyError error) string {
 	if report != nil {
 		return report.Verdict
 	}

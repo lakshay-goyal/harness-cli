@@ -13,7 +13,8 @@ import (
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/apperrors/simulateerrors"
 	"harness_cli/internal/apperrors/verifyerrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/sharedmodels"
+	"harness_cli/internal/models/verifymodels"
 	"harness_cli/internal/repositories/verifyrepositories"
 	"harness_cli/internal/testutil"
 )
@@ -176,10 +177,10 @@ func TestCollectAcceptanceUsesTheL3RunOfTheLatestReport(t *testing.T) {
 		t.Errorf("an explicit run id must not look at the report; err %v, lookups %d", err, explicitSetup.reports.calls)
 	}
 
-	noSimulation := &models.VerifyReport{Layers: map[string]models.LayerResult{models.LayerL3: {Simulation: nil}}}
+	noSimulation := &verifymodels.VerifyReport{Layers: map[string]verifymodels.LayerResult{verifymodels.LayerL3: {Simulation: nil}}}
 	testCases := []struct {
 		name   string
-		report *models.VerifyReport
+		report *verifymodels.VerifyReport
 		err    error
 	}{
 		{name: "no report", err: fs.ErrNotExist},
@@ -237,9 +238,9 @@ func TestCollectAcceptanceReportsAnUnreadableVerifyReportAsLoadingError(t *testi
 
 // T40 (E-A06, E-A07): a report with a nil layers map, no L3 key or a blank run id has no simulation run.
 func TestCollectAcceptanceTreatsReportsWithoutAUsableL3RunAsNoSimulationRun(t *testing.T) {
-	reports := map[string]*models.VerifyReport{
+	reports := map[string]*verifymodels.VerifyReport{
 		"nil layers map": {Layers: nil},
-		"no L3 key":      {Layers: map[string]models.LayerResult{models.LayerL0: {Rules: 14}}},
+		"no L3 key":      {Layers: map[string]verifymodels.LayerResult{verifymodels.LayerL0: {Rules: 14}}},
 		"blank run id":   acceptanceReportWithRun("   "),
 		"empty run id":   acceptanceReportWithRun(""),
 	}
@@ -269,13 +270,13 @@ func TestCollectAcceptanceChecksTheRunIDBeforeThePrompter(t *testing.T) {
 // T17 (R05, R06, R07, E04, E05, E06): missing, mismatched, corrupt and aborted runs are refused and change nothing.
 func TestCollectAcceptanceRefusesMissingCorruptOrAbortedRuns(t *testing.T) {
 	abortedOutputs := acceptanceDefaultOutputs()
-	abortedOutputs.Summary.Status, abortedOutputs.Summary.Error = models.SimulationStatusAborted, "disk full"
+	abortedOutputs.Summary.Status, abortedOutputs.Summary.Error = verifymodels.SimulationStatusAborted, "disk full"
 	otherRunOutputs := acceptanceDefaultOutputs()
 	otherRunOutputs.Summary.RunID = "run-20261130T000000-ffffff"
 	testCases := []struct {
 		name         string
 		summaryText  string
-		outputs      *models.SimulationOutputs
+		outputs      *verifymodels.SimulationOutputs
 		expectedExit int
 		check        func(t *testing.T, err error)
 	}{
@@ -363,7 +364,7 @@ func TestCollectAcceptanceMapsDecodeAndReadErrors(t *testing.T) {
 	acceptanceExpectNothingChanged(t, badLedgerSetup)
 
 	corruptLabelsSetup := newAcceptanceSetup(t)
-	if err := corruptLabelsSetup.memoryStore.WriteFile(models.AcceptanceLabelsFile, []byte(`{"schema_version":1,"surprise":1}`+"\n")); err != nil {
+	if err := corruptLabelsSetup.memoryStore.WriteFile(verifymodels.AcceptanceLabelsFile, []byte(`{"schema_version":1,"surprise":1}`+"\n")); err != nil {
 		t.Fatalf("could not prepare labels: %v", err)
 	}
 
@@ -457,7 +458,7 @@ func TestCollectAcceptanceShowsWhatWouldHappenInTheRunTimeZone(t *testing.T) {
 }
 
 // acceptanceSavedOutputsOf runs a one-entry simulation with the given raw payload field and returns the saved labels.
-func acceptanceSavedOutputsOf(t *testing.T, payloadField string) []models.AcceptanceLabel {
+func acceptanceSavedOutputsOf(t *testing.T, payloadField string) []verifymodels.AcceptanceLabel {
 	t.Helper()
 	setup := newAcceptanceSetup(t)
 	outputs := acceptanceDefaultOutputs()
@@ -476,7 +477,7 @@ func TestCollectAcceptanceRedactsAndCapsShownAndSavedText(t *testing.T) {
 	setup.prompter.answers = map[string]string{"acceptance.S01.reason": acceptanceTestSecret + " leaked"}
 	secretPayload := `"payload":{"text":"token ` + acceptanceTestSecret + ` here"},`
 	outputs := acceptanceDefaultOutputs()
-	outputs.Summary.Failures = []models.SimulationFailure{{Fire: 7, FireRunID: "fire-7", Reason: "workflow_failed", Message: "boom " + acceptanceTestSecret}}
+	outputs.Summary.Failures = []verifymodels.SimulationFailure{{Fire: 7, FireRunID: "fire-7", Reason: "workflow_failed", Message: "boom " + acceptanceTestSecret}}
 	acceptanceWriteRun(t, setup.memoryStore, acceptanceTestRunID, outputs)
 	acceptanceWriteRunFile(t, setup.memoryStore, acceptanceTestRunID, "ledger.jsonl", acceptanceRawLedgerLine(0, secretPayload)+"\n")
 
@@ -574,13 +575,13 @@ func TestCollectAcceptanceRedactsBeforeTruncating(t *testing.T) {
 // T22 (R19, E28, E29, E-A39, E-A40): the simulate phase is started only when it is not running.
 func TestCollectAcceptanceStartsTheSimulatePhaseOnlyWhenNotRunning(t *testing.T) {
 	testCases := []struct {
-		status         models.PhaseStatus
+		status         sharedmodels.PhaseStatus
 		expectedStarts int
 	}{
-		{status: models.PhaseStatusPending, expectedStarts: 1},
-		{status: models.PhaseStatusRunning, expectedStarts: 0},
-		{status: models.PhaseStatusBlocked, expectedStarts: 1},
-		{status: models.PhaseStatusPassed, expectedStarts: 1},
+		{status: sharedmodels.PhaseStatusPending, expectedStarts: 1},
+		{status: sharedmodels.PhaseStatusRunning, expectedStarts: 0},
+		{status: sharedmodels.PhaseStatusBlocked, expectedStarts: 1},
+		{status: sharedmodels.PhaseStatusPassed, expectedStarts: 1},
 	}
 	for _, testCase := range testCases {
 		setup := newAcceptanceSetup(t)
@@ -629,10 +630,10 @@ func TestCollectAcceptanceAsksVerdictReasonAndDecisionQuestions(t *testing.T) {
 		t.Fatalf("expected 15 questions, got %d", len(questions))
 	}
 	verdict, reason, decision := questions[0], questions[1], questions[14]
-	if verdict.ID != "acceptance.S01.verdict" || verdict.Slot != verdict.ID || verdict.Kind != models.QuestionKindSingleChoice || verdict.Default != "" || verdict.Recommended != "" {
+	if verdict.ID != "acceptance.S01.verdict" || verdict.Slot != verdict.ID || verdict.Kind != sharedmodels.QuestionKindSingleChoice || verdict.Default != "" || verdict.Recommended != "" {
 		t.Errorf("unexpected verdict question %+v", verdict)
 	}
-	wantOptions := []models.QuestionOption{
+	wantOptions := []sharedmodels.QuestionOption{
 		{Value: "pass", Label: "Thumbs up", Description: "this is what I want"},
 		{Value: "fail", Label: "Thumbs down", Description: "this is not what I want"},
 	}
@@ -642,14 +643,14 @@ func TestCollectAcceptanceAsksVerdictReasonAndDecisionQuestions(t *testing.T) {
 	if verdict.Why != "Your rating becomes a labeled example that calibrates the judge." {
 		t.Errorf("unexpected why %q", verdict.Why)
 	}
-	if reason.ID != "acceptance.S01.reason" || reason.Slot != reason.ID || reason.Kind != models.QuestionKindFreeText || reason.Text != "Why? One sentence about S01." || reason.Default != "" {
+	if reason.ID != "acceptance.S01.reason" || reason.Slot != reason.ID || reason.Kind != sharedmodels.QuestionKindFreeText || reason.Text != "Why? One sentence about S01." || reason.Default != "" {
 		t.Errorf("unexpected reason question %+v", reason)
 	}
 	if !strings.Contains(questions[10].Text, "edge, failed_fire") {
 		t.Errorf("expected the edge question to name its reason, got %q", questions[10].Text)
 	}
 	wantDecisionText := "Accept simulation " + acceptanceTestRunID + " (7 of 7 thumbs up) and allow deploy?"
-	if decision.ID != "acceptance.decision" || decision.Slot != decision.ID || decision.Kind != models.QuestionKindConfirm ||
+	if decision.ID != "acceptance.decision" || decision.Slot != decision.ID || decision.Kind != sharedmodels.QuestionKindConfirm ||
 		decision.Default != "no" || decision.Recommended != "yes" || decision.Text != wantDecisionText {
 		t.Errorf("unexpected decision question %+v", decision)
 	}
@@ -748,9 +749,9 @@ func TestCollectAcceptanceSavesEveryLabelOfTheSessionOnce(t *testing.T) {
 	if len(labels) != 7 || result.Session != 1 {
 		t.Fatalf("expected 7 labels in session 1, got %d and session %d", len(labels), result.Session)
 	}
-	expectedFailureLabel := models.AcceptanceLabel{
+	expectedFailureLabel := verifymodels.AcceptanceLabel{
 		SchemaVersion: 1, SimulationRunID: acceptanceTestRunID, Session: 1, Workflow: "x_posting", WorkflowVersion: "v0.1.0",
-		SampleID: "S06", OutputID: "failure:fire-7", Kind: models.AcceptanceSampleKindEdge, EdgeReason: models.AcceptanceEdgeReasonFailedFire,
+		SampleID: "S06", OutputID: "failure:fire-7", Kind: verifymodels.AcceptanceSampleKindEdge, EdgeReason: verifymodels.AcceptanceEdgeReasonFailedFire,
 		FireRunID: "fire-7", At: acceptanceDate(2026, 12, 2, 13),
 		Shown:   "Wed 2026-12-02 13:00 UTC · fire 7 would fail: retry_exhausted: gave up after 4 attempts",
 		Verdict: "fail", Accepted: false, Reason: "needs work", LabeledAt: testutil.FixedTime, LabeledBy: "user",
@@ -768,14 +769,14 @@ func TestCollectAcceptanceSavesEveryLabelOfTheSessionOnce(t *testing.T) {
 func TestCollectAcceptanceNumbersTheSessionFromThisRunOnly(t *testing.T) {
 	testCases := []struct {
 		name            string
-		existing        []models.AcceptanceLabel
+		existing        []verifymodels.AcceptanceLabel
 		expectedSession int
 	}{
 		{name: "none", expectedSession: 1},
-		{name: "session one of this run", existing: []models.AcceptanceLabel{{SimulationRunID: acceptanceTestRunID, Session: 1}}, expectedSession: 2},
-		{name: "other run has a higher session", existing: []models.AcceptanceLabel{
+		{name: "session one of this run", existing: []verifymodels.AcceptanceLabel{{SimulationRunID: acceptanceTestRunID, Session: 1}}, expectedSession: 2},
+		{name: "other run has a higher session", existing: []verifymodels.AcceptanceLabel{
 			{SimulationRunID: acceptanceTestRunID, Session: 1}, {SimulationRunID: "run-20261129T000000-aaaaaa", Session: 9}}, expectedSession: 2},
-		{name: "zero and negative sessions", existing: []models.AcceptanceLabel{
+		{name: "zero and negative sessions", existing: []verifymodels.AcceptanceLabel{
 			{SimulationRunID: acceptanceTestRunID, Session: 0}, {SimulationRunID: acceptanceTestRunID, Session: -3}}, expectedSession: 1},
 	}
 	for _, testCase := range testCases {
@@ -784,12 +785,12 @@ func TestCollectAcceptanceNumbersTheSessionFromThisRunOnly(t *testing.T) {
 			previousText := ""
 			if len(testCase.existing) > 0 {
 				for index := range testCase.existing {
-					testCase.existing[index].SchemaVersion = models.CurrentAcceptanceLabelSchemaVersion
+					testCase.existing[index].SchemaVersion = verifymodels.CurrentAcceptanceLabelSchemaVersion
 				}
 				if err := verifyrepositories.NewAcceptanceRepository(setup.memoryStore).AppendAcceptanceLabels(testCase.existing); err != nil {
 					t.Fatalf("could not prepare labels: %v", err)
 				}
-				previousBytes, _ := setup.memoryStore.ReadFile(models.AcceptanceLabelsFile)
+				previousBytes, _ := setup.memoryStore.ReadFile(verifymodels.AcceptanceLabelsFile)
 				previousText = string(previousBytes)
 			}
 
@@ -798,7 +799,7 @@ func TestCollectAcceptanceNumbersTheSessionFromThisRunOnly(t *testing.T) {
 			if err != nil || result.Session != testCase.expectedSession {
 				t.Errorf("expected session %d, got %+v and %v", testCase.expectedSession, result, err)
 			}
-			allBytes, _ := setup.memoryStore.ReadFile(models.AcceptanceLabelsFile)
+			allBytes, _ := setup.memoryStore.ReadFile(verifymodels.AcceptanceLabelsFile)
 			if !strings.HasPrefix(string(allBytes), previousText) {
 				t.Errorf("old lines must stay untouched")
 			}
@@ -878,17 +879,17 @@ func TestCollectAcceptanceApprovesTheGateAndCompletesTheSimulatePhase(t *testing
 	if !reflect.DeepEqual(setup.phase.calls, wantCalls) {
 		t.Errorf("expected calls %v, got %v", wantCalls, setup.phase.calls)
 	}
-	wantGate := models.GateRecord{
-		Gate: models.GateSimulationAccepted, Decision: models.GateDecisionApproved, DecidedBy: models.GateDeciderUser,
+	wantGate := sharedmodels.GateRecord{
+		Gate: sharedmodels.GateSimulationAccepted, Decision: sharedmodels.GateDecisionApproved, DecidedBy: sharedmodels.GateDeciderUser,
 		Note: "6 of 7 samples passed; run " + acceptanceTestRunID,
 	}
 	if len(setup.phase.gates) != 1 || setup.phase.gates[0].Gate != wantGate.Gate || setup.phase.gates[0].Decision != wantGate.Decision ||
 		setup.phase.gates[0].DecidedBy != wantGate.DecidedBy || setup.phase.gates[0].Note != wantGate.Note {
 		t.Errorf("expected gate %+v, got %+v", wantGate, setup.phase.gates)
 	}
-	wantResult := models.AcceptanceResult{
+	wantResult := verifymodels.AcceptanceResult{
 		SimulationRunID: acceptanceTestRunID, Session: 1, Decision: "approved", RepresentativeCount: 5, EdgeCount: 2,
-		PassedCount: 6, FailedCount: 1, LabelsPath: models.AcceptanceLabelsFile,
+		PassedCount: 6, FailedCount: 1, LabelsPath: verifymodels.AcceptanceLabelsFile,
 	}
 	if result != wantResult {
 		t.Errorf("expected %+v, got %+v", wantResult, result)
@@ -917,7 +918,7 @@ func TestCollectAcceptanceRejectedReturnsResultAndSimulationRejected(t *testing.
 	if !reflect.DeepEqual(setup.phase.calls, wantCalls) {
 		t.Errorf("expected calls %v, got %v", wantCalls, setup.phase.calls)
 	}
-	if len(setup.phase.gates) != 1 || setup.phase.gates[0].Decision != models.GateDecisionRejected || setup.phase.gates[0].Note != "7 of 7 samples passed; run "+acceptanceTestRunID {
+	if len(setup.phase.gates) != 1 || setup.phase.gates[0].Decision != sharedmodels.GateDecisionRejected || setup.phase.gates[0].Note != "7 of 7 samples passed; run "+acceptanceTestRunID {
 		t.Errorf("expected a rejected gate with the note, got %+v", setup.phase.gates)
 	}
 	wantReason := "user rejected simulation " + acceptanceTestRunID + ": 0 of 7 samples failed"

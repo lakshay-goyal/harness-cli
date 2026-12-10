@@ -4,34 +4,36 @@ import (
 	"reflect"
 	"testing"
 
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/deploymodels"
+	"harness_cli/internal/models/sharedmodels"
+	"harness_cli/internal/models/verifymodels"
 )
 
 // promotionGoodEvidence is evidence that passes every rule: all regression tests pass and every canary run succeeded.
-func promotionGoodEvidence() models.PromotionEvidence {
-	return models.PromotionEvidence{RegressionTestsRun: 10, RegressionTestsPassed: 10, CanaryRunsRequired: 3, CanaryRunsSucceeded: 3}
+func promotionGoodEvidence() deploymodels.PromotionEvidence {
+	return deploymodels.PromotionEvidence{RegressionTestsRun: 10, RegressionTestsPassed: 10, CanaryRunsRequired: 3, CanaryRunsSucceeded: 3}
 }
 
 // promotionReport builds a verify report with the given verdict, L1 nodes and L4 criteria.
 // A nil node list or criteria list leaves that layer out.
-func promotionReport(verdict string, nodes []models.NodeResult, criteria []models.CriterionResult) *models.VerifyReport {
-	layers := map[string]models.LayerResult{}
+func promotionReport(verdict string, nodes []verifymodels.NodeResult, criteria []verifymodels.CriterionResult) *verifymodels.VerifyReport {
+	layers := map[string]verifymodels.LayerResult{}
 	if nodes != nil {
-		layers[models.LayerL1] = models.LayerResult{Status: models.CheckStatusPass, Nodes: nodes}
+		layers[verifymodels.LayerL1] = verifymodels.LayerResult{Status: sharedmodels.CheckStatusPass, Nodes: nodes}
 	}
 	if criteria != nil {
-		layers[models.LayerL4] = models.LayerResult{Status: models.CheckStatusPass, Criteria: criteria}
+		layers[verifymodels.LayerL4] = verifymodels.LayerResult{Status: sharedmodels.CheckStatusPass, Criteria: criteria}
 	}
-	return &models.VerifyReport{SchemaVersion: 1, Workflow: "x-scheduled-posts", Verdict: verdict, Layers: layers}
+	return &verifymodels.VerifyReport{SchemaVersion: 1, Workflow: "x-scheduled-posts", Verdict: verdict, Layers: layers}
 }
 
 // promotionDraftReport is a passing report whose only L1 node "draft" has the given metrics.
-func promotionDraftReport(metrics map[string]string) *models.VerifyReport {
-	return promotionReport(models.VerdictPass, []models.NodeResult{{ID: "draft", Kind: "llm", Status: models.CheckStatusPass, Metrics: metrics}}, nil)
+func promotionDraftReport(metrics map[string]string) *verifymodels.VerifyReport {
+	return promotionReport(verifymodels.VerdictPass, []verifymodels.NodeResult{{ID: "draft", Kind: "llm", Status: sharedmodels.CheckStatusPass, Metrics: metrics}}, nil)
 }
 
 // promotionReasonRules lists the rule of every reason, in order.
-func promotionReasonRules(decision models.PromotionDecision) []string {
+func promotionReasonRules(decision deploymodels.PromotionDecision) []string {
 	rules := []string{}
 	for _, reason := range decision.Reasons {
 		rules = append(rules, reason.Rule)
@@ -40,7 +42,7 @@ func promotionReasonRules(decision models.PromotionDecision) []string {
 }
 
 // promotionRequireDecision checks the rule list and that Allowed is true exactly when there is no reason.
-func promotionRequireDecision(t *testing.T, decision models.PromotionDecision, wantRules []string) {
+func promotionRequireDecision(t *testing.T, decision deploymodels.PromotionDecision, wantRules []string) {
 	t.Helper()
 
 	gotRules := promotionReasonRules(decision)
@@ -57,38 +59,38 @@ func promotionRequireDecision(t *testing.T, decision models.PromotionDecision, w
 func TestCanPromoteChecksEvidenceRules(t *testing.T) {
 	testCases := []struct {
 		name      string
-		evidence  models.PromotionEvidence
+		evidence  deploymodels.PromotionEvidence
 		wantRules []string
 	}{
 		{name: "all good", evidence: promotionGoodEvidence(), wantRules: []string{}},
-		{name: "a regression test failed", evidence: models.PromotionEvidence{RegressionTestsRun: 10, RegressionTestsPassed: 9, CanaryRunsRequired: 3, CanaryRunsSucceeded: 3},
-			wantRules: []string{models.PromotionRuleRegressionTestsFailed}},
-		{name: "E31 passed above run", evidence: models.PromotionEvidence{RegressionTestsRun: 3, RegressionTestsPassed: 5, CanaryRunsRequired: 3, CanaryRunsSucceeded: 3},
-			wantRules: []string{models.PromotionRuleRegressionEvidenceInvalid}},
-		{name: "negative run", evidence: models.PromotionEvidence{RegressionTestsRun: -1, RegressionTestsPassed: -1, CanaryRunsRequired: 3, CanaryRunsSucceeded: 3},
-			wantRules: []string{models.PromotionRuleRegressionEvidenceInvalid}},
-		{name: "negative passed", evidence: models.PromotionEvidence{RegressionTestsRun: 3, RegressionTestsPassed: -1, CanaryRunsRequired: 3, CanaryRunsSucceeded: 3},
-			wantRules: []string{models.PromotionRuleRegressionEvidenceInvalid}},
-		{name: "E30 no canary required", evidence: models.PromotionEvidence{RegressionTestsRun: 10, RegressionTestsPassed: 10, CanaryRunsRequired: 0, CanaryRunsSucceeded: 0},
-			wantRules: []string{models.PromotionRuleCanaryNotConfigured}},
-		{name: "negative canary required", evidence: models.PromotionEvidence{RegressionTestsRun: 10, RegressionTestsPassed: 10, CanaryRunsRequired: -1, CanaryRunsSucceeded: -5},
-			wantRules: []string{models.PromotionRuleCanaryNotConfigured}},
-		{name: "monitor tripped", evidence: models.PromotionEvidence{RegressionTestsRun: 10, RegressionTestsPassed: 10, CanaryRunsRequired: 3, CanaryRunsSucceeded: 3, MonitorTripped: true},
-			wantRules: []string{models.PromotionRuleCanaryMonitorTripped}},
-		{name: "canary incomplete", evidence: models.PromotionEvidence{RegressionTestsRun: 10, RegressionTestsPassed: 10, CanaryRunsRequired: 3, CanaryRunsSucceeded: 2},
-			wantRules: []string{models.PromotionRuleCanaryIncomplete}},
-		{name: "more canary runs succeeded than required", evidence: models.PromotionEvidence{RegressionTestsRun: 10, RegressionTestsPassed: 10, CanaryRunsRequired: 3, CanaryRunsSucceeded: 5},
+		{name: "a regression test failed", evidence: deploymodels.PromotionEvidence{RegressionTestsRun: 10, RegressionTestsPassed: 9, CanaryRunsRequired: 3, CanaryRunsSucceeded: 3},
+			wantRules: []string{deploymodels.PromotionRuleRegressionTestsFailed}},
+		{name: "E31 passed above run", evidence: deploymodels.PromotionEvidence{RegressionTestsRun: 3, RegressionTestsPassed: 5, CanaryRunsRequired: 3, CanaryRunsSucceeded: 3},
+			wantRules: []string{deploymodels.PromotionRuleRegressionEvidenceInvalid}},
+		{name: "negative run", evidence: deploymodels.PromotionEvidence{RegressionTestsRun: -1, RegressionTestsPassed: -1, CanaryRunsRequired: 3, CanaryRunsSucceeded: 3},
+			wantRules: []string{deploymodels.PromotionRuleRegressionEvidenceInvalid}},
+		{name: "negative passed", evidence: deploymodels.PromotionEvidence{RegressionTestsRun: 3, RegressionTestsPassed: -1, CanaryRunsRequired: 3, CanaryRunsSucceeded: 3},
+			wantRules: []string{deploymodels.PromotionRuleRegressionEvidenceInvalid}},
+		{name: "E30 no canary required", evidence: deploymodels.PromotionEvidence{RegressionTestsRun: 10, RegressionTestsPassed: 10, CanaryRunsRequired: 0, CanaryRunsSucceeded: 0},
+			wantRules: []string{deploymodels.PromotionRuleCanaryNotConfigured}},
+		{name: "negative canary required", evidence: deploymodels.PromotionEvidence{RegressionTestsRun: 10, RegressionTestsPassed: 10, CanaryRunsRequired: -1, CanaryRunsSucceeded: -5},
+			wantRules: []string{deploymodels.PromotionRuleCanaryNotConfigured}},
+		{name: "monitor tripped", evidence: deploymodels.PromotionEvidence{RegressionTestsRun: 10, RegressionTestsPassed: 10, CanaryRunsRequired: 3, CanaryRunsSucceeded: 3, MonitorTripped: true},
+			wantRules: []string{deploymodels.PromotionRuleCanaryMonitorTripped}},
+		{name: "canary incomplete", evidence: deploymodels.PromotionEvidence{RegressionTestsRun: 10, RegressionTestsPassed: 10, CanaryRunsRequired: 3, CanaryRunsSucceeded: 2},
+			wantRules: []string{deploymodels.PromotionRuleCanaryIncomplete}},
+		{name: "more canary runs succeeded than required", evidence: deploymodels.PromotionEvidence{RegressionTestsRun: 10, RegressionTestsPassed: 10, CanaryRunsRequired: 3, CanaryRunsSucceeded: 5},
 			wantRules: []string{}},
-		{name: "monitor tripped and incomplete", evidence: models.PromotionEvidence{RegressionTestsRun: 10, RegressionTestsPassed: 10, CanaryRunsRequired: 3, CanaryRunsSucceeded: 1, MonitorTripped: true},
-			wantRules: []string{models.PromotionRuleCanaryMonitorTripped, models.PromotionRuleCanaryIncomplete}},
-		{name: "not configured still checks the monitor", evidence: models.PromotionEvidence{RegressionTestsRun: 10, RegressionTestsPassed: 10, CanaryRunsRequired: 0, MonitorTripped: true},
-			wantRules: []string{models.PromotionRuleCanaryNotConfigured, models.PromotionRuleCanaryMonitorTripped}},
-		{name: "everything fails in rule order", evidence: models.PromotionEvidence{RegressionTestsRun: 2, RegressionTestsPassed: 1, CanaryRunsRequired: 0, MonitorTripped: true},
-			wantRules: []string{models.PromotionRuleRegressionTestsFailed, models.PromotionRuleCanaryNotConfigured, models.PromotionRuleCanaryMonitorTripped}},
+		{name: "monitor tripped and incomplete", evidence: deploymodels.PromotionEvidence{RegressionTestsRun: 10, RegressionTestsPassed: 10, CanaryRunsRequired: 3, CanaryRunsSucceeded: 1, MonitorTripped: true},
+			wantRules: []string{deploymodels.PromotionRuleCanaryMonitorTripped, deploymodels.PromotionRuleCanaryIncomplete}},
+		{name: "not configured still checks the monitor", evidence: deploymodels.PromotionEvidence{RegressionTestsRun: 10, RegressionTestsPassed: 10, CanaryRunsRequired: 0, MonitorTripped: true},
+			wantRules: []string{deploymodels.PromotionRuleCanaryNotConfigured, deploymodels.PromotionRuleCanaryMonitorTripped}},
+		{name: "everything fails in rule order", evidence: deploymodels.PromotionEvidence{RegressionTestsRun: 2, RegressionTestsPassed: 1, CanaryRunsRequired: 0, MonitorTripped: true},
+			wantRules: []string{deploymodels.PromotionRuleRegressionTestsFailed, deploymodels.PromotionRuleCanaryNotConfigured, deploymodels.PromotionRuleCanaryMonitorTripped}},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
-			candidate := models.PromotionCandidate{Version: "v1.1.0", Report: promotionReport(models.VerdictPass, nil, nil), Evidence: testCase.evidence}
+			candidate := deploymodels.PromotionCandidate{Version: "v1.1.0", Report: promotionReport(verifymodels.VerdictPass, nil, nil), Evidence: testCase.evidence}
 
 			decision := CanPromote(candidate, nil)
 
@@ -109,32 +111,32 @@ func TestCanPromoteComparesQualityMetricsOnly(t *testing.T) {
 		{name: "E24 equal rate passes", liveMetrics: map[string]string{"rubric_pass": "0.92"}, candidateMetrics: map[string]string{"rubric_pass": "0.92"}, wantRules: []string{}},
 		{name: "equal rate in another format passes", liveMetrics: map[string]string{"rubric_pass": "0.92"}, candidateMetrics: map[string]string{"rubric_pass": "0.9200"}, wantRules: []string{}},
 		{name: "higher rate passes", liveMetrics: map[string]string{"schema_valid": "0.90"}, candidateMetrics: map[string]string{"schema_valid": "1"}, wantRules: []string{}},
-		{name: "lower rate regresses", liveMetrics: map[string]string{"rubric_pass": "0.92"}, candidateMetrics: map[string]string{"rubric_pass": "0.88"}, wantRules: []string{models.PromotionRuleMetricRegressed}},
-		{name: "exponent form is a rate", liveMetrics: map[string]string{"rubric_pass": "0.92"}, candidateMetrics: map[string]string{"rubric_pass": "1e-1"}, wantRules: []string{models.PromotionRuleMetricRegressed}},
+		{name: "lower rate regresses", liveMetrics: map[string]string{"rubric_pass": "0.92"}, candidateMetrics: map[string]string{"rubric_pass": "0.88"}, wantRules: []string{deploymodels.PromotionRuleMetricRegressed}},
+		{name: "exponent form is a rate", liveMetrics: map[string]string{"rubric_pass": "0.92"}, candidateMetrics: map[string]string{"rubric_pass": "1e-1"}, wantRules: []string{deploymodels.PromotionRuleMetricRegressed}},
 		{name: "E25 fraction compared by cross-multiplication", liveMetrics: map[string]string{"tests": "5/6"}, candidateMetrics: map[string]string{"tests": "6/7"}, wantRules: []string{}},
-		{name: "lower fraction regresses", liveMetrics: map[string]string{"tests": "5/6"}, candidateMetrics: map[string]string{"tests": "4/6"}, wantRules: []string{models.PromotionRuleMetricRegressed}},
+		{name: "lower fraction regresses", liveMetrics: map[string]string{"tests": "5/6"}, candidateMetrics: map[string]string{"tests": "4/6"}, wantRules: []string{deploymodels.PromotionRuleMetricRegressed}},
 		{name: "huge fractions compare exactly", liveMetrics: map[string]string{"tests": "1/2"}, candidateMetrics: map[string]string{"tests": "5000000000000000000/9000000000000000000"}, wantRules: []string{}},
-		{name: "E26 candidate n/a is missing", liveMetrics: map[string]string{"rubric_pass": "0.92"}, candidateMetrics: map[string]string{"rubric_pass": "n/a"}, wantRules: []string{models.PromotionRuleMetricMissing}},
-		{name: "candidate without the metric is missing", liveMetrics: map[string]string{"rubric_pass": "0.92"}, candidateMetrics: map[string]string{"schema_valid": "1"}, wantRules: []string{models.PromotionRuleMetricMissing}},
-		{name: "candidate node without metrics is missing", liveMetrics: map[string]string{"rubric_pass": "0.92"}, candidateMetrics: nil, wantRules: []string{models.PromotionRuleMetricMissing}},
-		{name: "candidate 0/0 is missing", liveMetrics: map[string]string{"tests": "5/6"}, candidateMetrics: map[string]string{"tests": "0/0"}, wantRules: []string{models.PromotionRuleMetricMissing}},
+		{name: "E26 candidate n/a is missing", liveMetrics: map[string]string{"rubric_pass": "0.92"}, candidateMetrics: map[string]string{"rubric_pass": "n/a"}, wantRules: []string{deploymodels.PromotionRuleMetricMissing}},
+		{name: "candidate without the metric is missing", liveMetrics: map[string]string{"rubric_pass": "0.92"}, candidateMetrics: map[string]string{"schema_valid": "1"}, wantRules: []string{deploymodels.PromotionRuleMetricMissing}},
+		{name: "candidate node without metrics is missing", liveMetrics: map[string]string{"rubric_pass": "0.92"}, candidateMetrics: nil, wantRules: []string{deploymodels.PromotionRuleMetricMissing}},
+		{name: "candidate 0/0 is missing", liveMetrics: map[string]string{"tests": "5/6"}, candidateMetrics: map[string]string{"tests": "0/0"}, wantRules: []string{deploymodels.PromotionRuleMetricMissing}},
 		{name: "live n/a is skipped", liveMetrics: map[string]string{"rubric_pass": "n/a"}, candidateMetrics: map[string]string{}, wantRules: []string{}},
 		{name: "live 0/0 is skipped", liveMetrics: map[string]string{"tests": "0/0"}, candidateMetrics: map[string]string{"tests": "0/3"}, wantRules: []string{}},
-		{name: "E27 live value does not parse", liveMetrics: map[string]string{"rubric_pass": "ninety"}, candidateMetrics: map[string]string{"rubric_pass": "0.92"}, wantRules: []string{models.PromotionRuleMetricNotComparable}},
-		{name: "NaN is not comparable", liveMetrics: map[string]string{"rubric_pass": "0.92"}, candidateMetrics: map[string]string{"rubric_pass": "NaN"}, wantRules: []string{models.PromotionRuleMetricNotComparable}},
-		{name: "infinity is not comparable", liveMetrics: map[string]string{"rubric_pass": "0.92"}, candidateMetrics: map[string]string{"rubric_pass": "+Inf"}, wantRules: []string{models.PromotionRuleMetricNotComparable}},
-		{name: "negative rate is not comparable", liveMetrics: map[string]string{"rubric_pass": "0.92"}, candidateMetrics: map[string]string{"rubric_pass": "-0.1"}, wantRules: []string{models.PromotionRuleMetricNotComparable}},
-		{name: "rate above one is not comparable", liveMetrics: map[string]string{"rubric_pass": "0.92"}, candidateMetrics: map[string]string{"rubric_pass": "1.5"}, wantRules: []string{models.PromotionRuleMetricNotComparable}},
-		{name: "fraction over zero is not comparable", liveMetrics: map[string]string{"tests": "5/6"}, candidateMetrics: map[string]string{"tests": "5/0"}, wantRules: []string{models.PromotionRuleMetricNotComparable}},
-		{name: "fraction above one is not comparable", liveMetrics: map[string]string{"tests": "5/6"}, candidateMetrics: map[string]string{"tests": "7/6"}, wantRules: []string{models.PromotionRuleMetricNotComparable}},
-		{name: "negative fraction is not comparable", liveMetrics: map[string]string{"tests": "5/6"}, candidateMetrics: map[string]string{"tests": "-1/3"}, wantRules: []string{models.PromotionRuleMetricNotComparable}},
-		{name: "three part fraction is not comparable", liveMetrics: map[string]string{"tests": "5/6"}, candidateMetrics: map[string]string{"tests": "1/2/3"}, wantRules: []string{models.PromotionRuleMetricNotComparable}},
+		{name: "E27 live value does not parse", liveMetrics: map[string]string{"rubric_pass": "ninety"}, candidateMetrics: map[string]string{"rubric_pass": "0.92"}, wantRules: []string{deploymodels.PromotionRuleMetricNotComparable}},
+		{name: "NaN is not comparable", liveMetrics: map[string]string{"rubric_pass": "0.92"}, candidateMetrics: map[string]string{"rubric_pass": "NaN"}, wantRules: []string{deploymodels.PromotionRuleMetricNotComparable}},
+		{name: "infinity is not comparable", liveMetrics: map[string]string{"rubric_pass": "0.92"}, candidateMetrics: map[string]string{"rubric_pass": "+Inf"}, wantRules: []string{deploymodels.PromotionRuleMetricNotComparable}},
+		{name: "negative rate is not comparable", liveMetrics: map[string]string{"rubric_pass": "0.92"}, candidateMetrics: map[string]string{"rubric_pass": "-0.1"}, wantRules: []string{deploymodels.PromotionRuleMetricNotComparable}},
+		{name: "rate above one is not comparable", liveMetrics: map[string]string{"rubric_pass": "0.92"}, candidateMetrics: map[string]string{"rubric_pass": "1.5"}, wantRules: []string{deploymodels.PromotionRuleMetricNotComparable}},
+		{name: "fraction over zero is not comparable", liveMetrics: map[string]string{"tests": "5/6"}, candidateMetrics: map[string]string{"tests": "5/0"}, wantRules: []string{deploymodels.PromotionRuleMetricNotComparable}},
+		{name: "fraction above one is not comparable", liveMetrics: map[string]string{"tests": "5/6"}, candidateMetrics: map[string]string{"tests": "7/6"}, wantRules: []string{deploymodels.PromotionRuleMetricNotComparable}},
+		{name: "negative fraction is not comparable", liveMetrics: map[string]string{"tests": "5/6"}, candidateMetrics: map[string]string{"tests": "-1/3"}, wantRules: []string{deploymodels.PromotionRuleMetricNotComparable}},
+		{name: "three part fraction is not comparable", liveMetrics: map[string]string{"tests": "5/6"}, candidateMetrics: map[string]string{"tests": "1/2/3"}, wantRules: []string{deploymodels.PromotionRuleMetricNotComparable}},
 		{name: "E28 costs and counts are ignored", liveMetrics: map[string]string{"judge_cost_usd": "0.01", "cases": "12", "tool_calls": "3", "waste_steps": "0"},
 			candidateMetrics: map[string]string{"judge_cost_usd": "0.50", "cases": "4", "tool_calls": "9", "waste_steps": "5"}, wantRules: []string{}},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
-			candidate := models.PromotionCandidate{Version: "v1.1.0", Report: promotionDraftReport(testCase.candidateMetrics), Evidence: promotionGoodEvidence()}
+			candidate := deploymodels.PromotionCandidate{Version: "v1.1.0", Report: promotionDraftReport(testCase.candidateMetrics), Evidence: promotionGoodEvidence()}
 
 			decision := CanPromote(candidate, promotionDraftReport(testCase.liveMetrics))
 
@@ -144,9 +146,9 @@ func TestCanPromoteComparesQualityMetricsOnly(t *testing.T) {
 
 	t.Run("E29 node only in the live report is not compared", func(t *testing.T) {
 		live := promotionDraftReport(map[string]string{"rubric_pass": "0.92"})
-		candidateReport := promotionReport(models.VerdictPass, []models.NodeResult{{ID: "publish", Kind: "action", Status: models.CheckStatusPass, Metrics: map[string]string{"outcome_pass": "1"}}}, nil)
+		candidateReport := promotionReport(verifymodels.VerdictPass, []verifymodels.NodeResult{{ID: "publish", Kind: "action", Status: sharedmodels.CheckStatusPass, Metrics: map[string]string{"outcome_pass": "1"}}}, nil)
 
-		decision := CanPromote(models.PromotionCandidate{Version: "v1.1.0", Report: candidateReport, Evidence: promotionGoodEvidence()}, live)
+		decision := CanPromote(deploymodels.PromotionCandidate{Version: "v1.1.0", Report: candidateReport, Evidence: promotionGoodEvidence()}, live)
 
 		promotionRequireDecision(t, decision, []string{})
 	})
@@ -154,24 +156,24 @@ func TestCanPromoteComparesQualityMetricsOnly(t *testing.T) {
 	t.Run("no L1 layer in the candidate", func(t *testing.T) {
 		live := promotionDraftReport(map[string]string{"rubric_pass": "0.92"})
 
-		decision := CanPromote(models.PromotionCandidate{Version: "v1.1.0", Report: promotionReport(models.VerdictPass, nil, nil), Evidence: promotionGoodEvidence()}, live)
+		decision := CanPromote(deploymodels.PromotionCandidate{Version: "v1.1.0", Report: promotionReport(verifymodels.VerdictPass, nil, nil), Evidence: promotionGoodEvidence()}, live)
 
 		promotionRequireDecision(t, decision, []string{})
 	})
 
 	t.Run("reasons sorted by node then metric with detail", func(t *testing.T) {
-		live := promotionReport(models.VerdictPass, []models.NodeResult{
-			{ID: "publish", Kind: "action", Status: models.CheckStatusPass, Metrics: map[string]string{"outcome_pass": "1"}},
-			{ID: "draft", Kind: "llm", Status: models.CheckStatusPass, Metrics: map[string]string{"rubric_pass": "0.92", "consistency_k5": "0.86", "cases": "12"}},
+		live := promotionReport(verifymodels.VerdictPass, []verifymodels.NodeResult{
+			{ID: "publish", Kind: "action", Status: sharedmodels.CheckStatusPass, Metrics: map[string]string{"outcome_pass": "1"}},
+			{ID: "draft", Kind: "llm", Status: sharedmodels.CheckStatusPass, Metrics: map[string]string{"rubric_pass": "0.92", "consistency_k5": "0.86", "cases": "12"}},
 		}, nil)
-		candidateReport := promotionReport(models.VerdictPass, []models.NodeResult{
-			{ID: "draft", Kind: "llm", Status: models.CheckStatusPass, Metrics: map[string]string{"rubric_pass": "0.88", "consistency_k5": "0.80", "cases": "3"}},
-			{ID: "publish", Kind: "action", Status: models.CheckStatusPass, Metrics: map[string]string{"outcome_pass": "0.5"}},
+		candidateReport := promotionReport(verifymodels.VerdictPass, []verifymodels.NodeResult{
+			{ID: "draft", Kind: "llm", Status: sharedmodels.CheckStatusPass, Metrics: map[string]string{"rubric_pass": "0.88", "consistency_k5": "0.80", "cases": "3"}},
+			{ID: "publish", Kind: "action", Status: sharedmodels.CheckStatusPass, Metrics: map[string]string{"outcome_pass": "0.5"}},
 		}, nil)
 
-		decision := CanPromote(models.PromotionCandidate{Version: "v1.1.0", Report: candidateReport, Evidence: promotionGoodEvidence()}, live)
+		decision := CanPromote(deploymodels.PromotionCandidate{Version: "v1.1.0", Report: candidateReport, Evidence: promotionGoodEvidence()}, live)
 
-		promotionRequireDecision(t, decision, []string{models.PromotionRuleMetricRegressed, models.PromotionRuleMetricRegressed, models.PromotionRuleMetricRegressed})
+		promotionRequireDecision(t, decision, []string{deploymodels.PromotionRuleMetricRegressed, deploymodels.PromotionRuleMetricRegressed, deploymodels.PromotionRuleMetricRegressed})
 		if len(decision.Reasons) != 3 {
 			t.Fatalf("expected three reasons, got %+v", decision.Reasons)
 		}
@@ -190,23 +192,23 @@ func TestCanPromoteComparesQualityMetricsOnly(t *testing.T) {
 // T06 (R16, R18; finder E43): a criterion that passed live and does not pass in the candidate is reported in id
 // order; the status match is exact, and a criterion that was not passing live is not checked.
 func TestCanPromoteFlagsCriterionThatStoppedPassing(t *testing.T) {
-	live := promotionReport(models.VerdictPass, nil, []models.CriterionResult{
-		{ID: "SC4", Status: models.CheckStatusPass},
-		{ID: "SC1", Status: models.CheckStatusPass},
-		{ID: "SC3", Status: models.CheckStatusPass},
-		{ID: "SC2", Status: models.CheckStatusWarn},
-		{ID: "SC5", Status: models.CheckStatusPass},
+	live := promotionReport(verifymodels.VerdictPass, nil, []verifymodels.CriterionResult{
+		{ID: "SC4", Status: sharedmodels.CheckStatusPass},
+		{ID: "SC1", Status: sharedmodels.CheckStatusPass},
+		{ID: "SC3", Status: sharedmodels.CheckStatusPass},
+		{ID: "SC2", Status: sharedmodels.CheckStatusWarn},
+		{ID: "SC5", Status: sharedmodels.CheckStatusPass},
 	})
-	candidateReport := promotionReport(models.VerdictPass, nil, []models.CriterionResult{
-		{ID: "SC1", Status: models.CheckStatusPass},
-		{ID: "SC2", Status: models.CheckStatusFail},
-		{ID: "SC3", Status: models.CheckStatusWarn},
-		{ID: "SC5", Status: models.CheckStatus("PASS")},
+	candidateReport := promotionReport(verifymodels.VerdictPass, nil, []verifymodels.CriterionResult{
+		{ID: "SC1", Status: sharedmodels.CheckStatusPass},
+		{ID: "SC2", Status: sharedmodels.CheckStatusFail},
+		{ID: "SC3", Status: sharedmodels.CheckStatusWarn},
+		{ID: "SC5", Status: sharedmodels.CheckStatus("PASS")},
 	})
 
-	decision := CanPromote(models.PromotionCandidate{Version: "v1.1.0", Report: candidateReport, Evidence: promotionGoodEvidence()}, live)
+	decision := CanPromote(deploymodels.PromotionCandidate{Version: "v1.1.0", Report: candidateReport, Evidence: promotionGoodEvidence()}, live)
 
-	promotionRequireDecision(t, decision, []string{models.PromotionRuleCriterionRegressed, models.PromotionRuleCriterionRegressed, models.PromotionRuleCriterionRegressed})
+	promotionRequireDecision(t, decision, []string{deploymodels.PromotionRuleCriterionRegressed, deploymodels.PromotionRuleCriterionRegressed, deploymodels.PromotionRuleCriterionRegressed})
 	criterionIdentifiers := []string{}
 	for _, reason := range decision.Reasons {
 		criterionIdentifiers = append(criterionIdentifiers, reason.Metric)
@@ -225,43 +227,43 @@ func TestCanPromoteRefusesMissingOrUnverifiedReport(t *testing.T) {
 		evidence := promotionGoodEvidence()
 		evidence.MonitorTripped = true
 
-		decision := CanPromote(models.PromotionCandidate{Version: "v1.1.0", Report: nil, Evidence: evidence}, live)
+		decision := CanPromote(deploymodels.PromotionCandidate{Version: "v1.1.0", Report: nil, Evidence: evidence}, live)
 
-		promotionRequireDecision(t, decision, []string{models.PromotionRuleCandidateReportMissing, models.PromotionRuleCanaryMonitorTripped})
+		promotionRequireDecision(t, decision, []string{deploymodels.PromotionRuleCandidateReportMissing, deploymodels.PromotionRuleCanaryMonitorTripped})
 	})
 
-	for _, verdict := range []string{models.VerdictBlocked, models.VerdictFail, models.VerdictError} {
+	for _, verdict := range []string{verifymodels.VerdictBlocked, verifymodels.VerdictFail, verifymodels.VerdictError} {
 		t.Run("verdict "+verdict, func(t *testing.T) {
 			candidateReport := promotionDraftReport(map[string]string{"rubric_pass": "0.95"})
 			candidateReport.Verdict = verdict
 
-			decision := CanPromote(models.PromotionCandidate{Version: "v1.1.0", Report: candidateReport, Evidence: promotionGoodEvidence()}, live)
+			decision := CanPromote(deploymodels.PromotionCandidate{Version: "v1.1.0", Report: candidateReport, Evidence: promotionGoodEvidence()}, live)
 
-			promotionRequireDecision(t, decision, []string{models.PromotionRuleCandidateNotVerified})
+			promotionRequireDecision(t, decision, []string{deploymodels.PromotionRuleCandidateNotVerified})
 		})
 	}
 
 	t.Run("unverified and regressed both reported", func(t *testing.T) {
 		candidateReport := promotionDraftReport(map[string]string{"rubric_pass": "0.50"})
-		candidateReport.Verdict = models.VerdictBlocked
+		candidateReport.Verdict = verifymodels.VerdictBlocked
 
-		decision := CanPromote(models.PromotionCandidate{Version: "v1.1.0", Report: candidateReport, Evidence: promotionGoodEvidence()}, live)
+		decision := CanPromote(deploymodels.PromotionCandidate{Version: "v1.1.0", Report: candidateReport, Evidence: promotionGoodEvidence()}, live)
 
-		promotionRequireDecision(t, decision, []string{models.PromotionRuleCandidateNotVerified, models.PromotionRuleMetricRegressed})
+		promotionRequireDecision(t, decision, []string{deploymodels.PromotionRuleCandidateNotVerified, deploymodels.PromotionRuleMetricRegressed})
 	})
 
 	t.Run("pass with warnings is allowed", func(t *testing.T) {
 		candidateReport := promotionDraftReport(map[string]string{"rubric_pass": "0.95"})
-		candidateReport.Verdict = models.VerdictPassWithWarnings
+		candidateReport.Verdict = verifymodels.VerdictPassWithWarnings
 
-		decision := CanPromote(models.PromotionCandidate{Version: "v1.1.0", Report: candidateReport, Evidence: promotionGoodEvidence()}, live)
+		decision := CanPromote(deploymodels.PromotionCandidate{Version: "v1.1.0", Report: candidateReport, Evidence: promotionGoodEvidence()}, live)
 
 		promotionRequireDecision(t, decision, []string{})
 	})
 
 	t.Run("service delegates to the rule", func(t *testing.T) {
 		harness := newVersionTestHarness(t)
-		candidate := models.PromotionCandidate{Version: "v1.1.0", Report: promotionDraftReport(map[string]string{"rubric_pass": "0.50"}), Evidence: promotionGoodEvidence()}
+		candidate := deploymodels.PromotionCandidate{Version: "v1.1.0", Report: promotionDraftReport(map[string]string{"rubric_pass": "0.50"}), Evidence: promotionGoodEvidence()}
 
 		serviceDecision := harness.service.CanPromote(candidate, live)
 

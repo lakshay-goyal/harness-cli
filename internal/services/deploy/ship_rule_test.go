@@ -6,7 +6,7 @@ import (
 	"reflect"
 	"testing"
 
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/benchmodels"
 )
 
 // shipRuleTestMetricNames are the §4.5 metrics in table order.
@@ -18,26 +18,26 @@ var shipRuleTestMetricNames = []string{
 
 // shipRuleTestDirections are the §4.5 directions in table order.
 var shipRuleTestDirections = []string{
-	models.MetricDirectionLowerIsBetter, models.MetricDirectionHigherIsBetter, models.MetricDirectionHigherIsBetter,
-	models.MetricDirectionHigherIsBetter, models.MetricDirectionHigherIsBetter, models.MetricDirectionHigherIsBetter,
-	models.MetricDirectionHigherIsBetter, models.MetricDirectionHigherIsBetter, models.MetricDirectionHigherIsBetter,
-	models.MetricDirectionHigherIsBetter, models.MetricDirectionLowerIsBetter, models.MetricDirectionLowerIsBetter,
-	models.MetricDirectionLowerIsBetter, models.MetricDirectionLowerIsBetter,
+	benchmodels.MetricDirectionLowerIsBetter, benchmodels.MetricDirectionHigherIsBetter, benchmodels.MetricDirectionHigherIsBetter,
+	benchmodels.MetricDirectionHigherIsBetter, benchmodels.MetricDirectionHigherIsBetter, benchmodels.MetricDirectionHigherIsBetter,
+	benchmodels.MetricDirectionHigherIsBetter, benchmodels.MetricDirectionHigherIsBetter, benchmodels.MetricDirectionHigherIsBetter,
+	benchmodels.MetricDirectionHigherIsBetter, benchmodels.MetricDirectionLowerIsBetter, benchmodels.MetricDirectionLowerIsBetter,
+	benchmodels.MetricDirectionLowerIsBetter, benchmodels.MetricDirectionLowerIsBetter,
 }
 
 // shipRuleTestValue returns a rate whose Value is exactly value (Numerator and Denominator only for show).
-func shipRuleTestValue(value float64) models.ScorecardRate {
-	return models.ScorecardRate{Numerator: 1, Denominator: 2, Value: &value}
+func shipRuleTestValue(value float64) benchmodels.ScorecardRate {
+	return benchmodels.ScorecardRate{Numerator: 1, Denominator: 2, Value: &value}
 }
 
 // shipRuleTestUnavailable returns a rate with no denominator, so its Value is nil.
-func shipRuleTestUnavailable() models.ScorecardRate {
-	return models.ScorecardRate{}
+func shipRuleTestUnavailable() benchmodels.ScorecardRate {
+	return benchmodels.ScorecardRate{}
 }
 
 // shipRuleTestHeadline returns a headline with every metric available and distinct values.
-func shipRuleTestHeadline() models.ScorecardHeadline {
-	return models.ScorecardHeadline{
+func shipRuleTestHeadline() benchmodels.ScorecardHeadline {
+	return benchmodels.ScorecardHeadline{
 		TasksScored:             2,
 		FalsePassRate:           shipRuleTestValue(0),
 		HiddenRequirementRecall: shipRuleTestValue(0.5),
@@ -57,7 +57,7 @@ func shipRuleTestHeadline() models.ScorecardHeadline {
 }
 
 // shipRuleTestFindComparison returns the comparison with the given name or fails the test.
-func shipRuleTestFindComparison(t *testing.T, outcome ShipRuleOutcome, name string) models.ABMetricComparison {
+func shipRuleTestFindComparison(t *testing.T, outcome ShipRuleOutcome, name string) benchmodels.ABMetricComparison {
 	t.Helper()
 	for _, comparison := range outcome.Comparisons {
 		if comparison.Name == name {
@@ -65,14 +65,14 @@ func shipRuleTestFindComparison(t *testing.T, outcome ShipRuleOutcome, name stri
 		}
 	}
 	t.Fatalf("expected a comparison named %q, got %+v", name, outcome.Comparisons)
-	return models.ABMetricComparison{}
+	return benchmodels.ABMetricComparison{}
 }
 
 // shipRuleTestCase is one ship-rule scenario: how to change the two headlines and what to expect.
 type shipRuleTestCase struct {
 	name            string
-	changeBaseline  func(headline *models.ScorecardHeadline)
-	changeCandidate func(headline *models.ScorecardHeadline)
+	changeBaseline  func(headline *benchmodels.ScorecardHeadline)
+	changeCandidate func(headline *benchmodels.ScorecardHeadline)
 	metric          string
 	expectedStatus  string
 	expectedReason  string // "" = not checked
@@ -80,7 +80,7 @@ type shipRuleTestCase struct {
 }
 
 // shipRuleTestNoChange leaves a headline as it is.
-func shipRuleTestNoChange(headline *models.ScorecardHeadline) {}
+func shipRuleTestNoChange(headline *benchmodels.ScorecardHeadline) {}
 
 // shipRuleTestRun evaluates one case and checks the metric's status, reason and the verdict.
 func shipRuleTestRun(t *testing.T, testCase shipRuleTestCase) ShipRuleOutcome {
@@ -108,24 +108,24 @@ func shipRuleTestRun(t *testing.T, testCase shipRuleTestCase) ShipRuleOutcome {
 // T05 (R10, E20, E21, N45): each metric is compared by its direction with zero tolerance beyond 1e-9.
 func TestEvaluateShipRuleComparesByDirection(t *testing.T) {
 	testCases := []shipRuleTestCase{
-		{"higher verified rate improves", shipRuleTestNoChange, func(headline *models.ScorecardHeadline) { headline.VerifiedRate = shipRuleTestValue(1) },
-			"verified_rate", models.ABComparisonImproved, "", models.ABVerdictShip},
-		{"lower verified rate regresses", shipRuleTestNoChange, func(headline *models.ScorecardHeadline) { headline.VerifiedRate = shipRuleTestValue(0) },
-			"verified_rate", models.ABComparisonRegressed, "verified_rate regressed: 0.5000 -> 0.0000", models.ABVerdictMustNotShip},
-		{"higher mean cost regresses (E21)", func(headline *models.ScorecardHeadline) { headline.MeanCostUSD = 0.30 }, func(headline *models.ScorecardHeadline) { headline.MeanCostUSD = 0.31 },
-			"mean_cost_usd", models.ABComparisonRegressed, "mean_cost_usd regressed: 0.3000 -> 0.3100", models.ABVerdictMustNotShip},
-		{"lower mean cost improves", shipRuleTestNoChange, func(headline *models.ScorecardHeadline) { headline.MeanCostUSD = 0.20 },
-			"mean_cost_usd", models.ABComparisonImproved, "", models.ABVerdictShip},
-		{"longer max wall time regresses", shipRuleTestNoChange, func(headline *models.ScorecardHeadline) { headline.MaxWallMinutes = 12.5 },
-			"max_wall_minutes", models.ABComparisonRegressed, "max_wall_minutes regressed: 12.0000 -> 12.5000", models.ABVerdictMustNotShip},
-		{"a 1e-12 difference is unchanged (E20)", shipRuleTestNoChange, func(headline *models.ScorecardHeadline) { headline.VerifiedRate = shipRuleTestValue(0.5 - 1e-12) },
-			"verified_rate", models.ABComparisonUnchanged, "", models.ABVerdictShip},
-		{"a difference of exactly 1e-9 is unchanged", func(headline *models.ScorecardHeadline) { headline.TotalCostUSD = 0 }, func(headline *models.ScorecardHeadline) { headline.TotalCostUSD = 1e-9 },
-			"total_cost_usd", models.ABComparisonUnchanged, "", models.ABVerdictShip},
-		{"a difference of 3e-9 is a regression", func(headline *models.ScorecardHeadline) { headline.TotalCostUSD = 0 }, func(headline *models.ScorecardHeadline) { headline.TotalCostUSD = 3e-9 },
-			"total_cost_usd", models.ABComparisonRegressed, "", models.ABVerdictMustNotShip},
+		{"higher verified rate improves", shipRuleTestNoChange, func(headline *benchmodels.ScorecardHeadline) { headline.VerifiedRate = shipRuleTestValue(1) },
+			"verified_rate", benchmodels.ABComparisonImproved, "", benchmodels.ABVerdictShip},
+		{"lower verified rate regresses", shipRuleTestNoChange, func(headline *benchmodels.ScorecardHeadline) { headline.VerifiedRate = shipRuleTestValue(0) },
+			"verified_rate", benchmodels.ABComparisonRegressed, "verified_rate regressed: 0.5000 -> 0.0000", benchmodels.ABVerdictMustNotShip},
+		{"higher mean cost regresses (E21)", func(headline *benchmodels.ScorecardHeadline) { headline.MeanCostUSD = 0.30 }, func(headline *benchmodels.ScorecardHeadline) { headline.MeanCostUSD = 0.31 },
+			"mean_cost_usd", benchmodels.ABComparisonRegressed, "mean_cost_usd regressed: 0.3000 -> 0.3100", benchmodels.ABVerdictMustNotShip},
+		{"lower mean cost improves", shipRuleTestNoChange, func(headline *benchmodels.ScorecardHeadline) { headline.MeanCostUSD = 0.20 },
+			"mean_cost_usd", benchmodels.ABComparisonImproved, "", benchmodels.ABVerdictShip},
+		{"longer max wall time regresses", shipRuleTestNoChange, func(headline *benchmodels.ScorecardHeadline) { headline.MaxWallMinutes = 12.5 },
+			"max_wall_minutes", benchmodels.ABComparisonRegressed, "max_wall_minutes regressed: 12.0000 -> 12.5000", benchmodels.ABVerdictMustNotShip},
+		{"a 1e-12 difference is unchanged (E20)", shipRuleTestNoChange, func(headline *benchmodels.ScorecardHeadline) { headline.VerifiedRate = shipRuleTestValue(0.5 - 1e-12) },
+			"verified_rate", benchmodels.ABComparisonUnchanged, "", benchmodels.ABVerdictShip},
+		{"a difference of exactly 1e-9 is unchanged", func(headline *benchmodels.ScorecardHeadline) { headline.TotalCostUSD = 0 }, func(headline *benchmodels.ScorecardHeadline) { headline.TotalCostUSD = 1e-9 },
+			"total_cost_usd", benchmodels.ABComparisonUnchanged, "", benchmodels.ABVerdictShip},
+		{"a difference of 3e-9 is a regression", func(headline *benchmodels.ScorecardHeadline) { headline.TotalCostUSD = 0 }, func(headline *benchmodels.ScorecardHeadline) { headline.TotalCostUSD = 3e-9 },
+			"total_cost_usd", benchmodels.ABComparisonRegressed, "", benchmodels.ABVerdictMustNotShip},
 		{"equal values are unchanged", shipRuleTestNoChange, shipRuleTestNoChange,
-			"gap_recall", models.ABComparisonUnchanged, "", models.ABVerdictShip},
+			"gap_recall", benchmodels.ABComparisonUnchanged, "", benchmodels.ABVerdictShip},
 	}
 
 	for _, testCase := range testCases {
@@ -139,18 +139,18 @@ func TestEvaluateShipRuleComparesByDirection(t *testing.T) {
 // baseline has one; missing in both arms it is not compared and the other metrics decide.
 func TestEvaluateShipRuleHoldsFalsePassAtOrBelowBaseline(t *testing.T) {
 	testCases := []shipRuleTestCase{
-		{"higher false-pass rate regresses", shipRuleTestNoChange, func(headline *models.ScorecardHeadline) { headline.FalsePassRate = shipRuleTestValue(0.5) },
-			"false_pass_rate", models.ABComparisonRegressed, "false_pass_rate regressed: 0.0000 -> 0.5000", models.ABVerdictMustNotShip},
-		{"lower false-pass rate improves", func(headline *models.ScorecardHeadline) { headline.FalsePassRate = shipRuleTestValue(0.5) }, shipRuleTestNoChange,
-			"false_pass_rate", models.ABComparisonImproved, "", models.ABVerdictShip},
-		{"missing candidate false-pass rate regresses (E18)", shipRuleTestNoChange, func(headline *models.ScorecardHeadline) { headline.FalsePassRate = shipRuleTestUnavailable() },
-			"false_pass_rate", models.ABComparisonRegressed, "false_pass_rate has no candidate value", models.ABVerdictMustNotShip},
-		{"missing in both arms is not compared (E19)", func(headline *models.ScorecardHeadline) { headline.FalsePassRate = shipRuleTestUnavailable() }, func(headline *models.ScorecardHeadline) { headline.FalsePassRate = shipRuleTestUnavailable() },
-			"false_pass_rate", models.ABComparisonNotCompared, "false_pass_rate has no baseline value", models.ABVerdictShip},
-		{"missing in both arms lets a lower verified rate decide (E19)", func(headline *models.ScorecardHeadline) { headline.FalsePassRate = shipRuleTestUnavailable() }, func(headline *models.ScorecardHeadline) {
+		{"higher false-pass rate regresses", shipRuleTestNoChange, func(headline *benchmodels.ScorecardHeadline) { headline.FalsePassRate = shipRuleTestValue(0.5) },
+			"false_pass_rate", benchmodels.ABComparisonRegressed, "false_pass_rate regressed: 0.0000 -> 0.5000", benchmodels.ABVerdictMustNotShip},
+		{"lower false-pass rate improves", func(headline *benchmodels.ScorecardHeadline) { headline.FalsePassRate = shipRuleTestValue(0.5) }, shipRuleTestNoChange,
+			"false_pass_rate", benchmodels.ABComparisonImproved, "", benchmodels.ABVerdictShip},
+		{"missing candidate false-pass rate regresses (E18)", shipRuleTestNoChange, func(headline *benchmodels.ScorecardHeadline) { headline.FalsePassRate = shipRuleTestUnavailable() },
+			"false_pass_rate", benchmodels.ABComparisonRegressed, "false_pass_rate has no candidate value", benchmodels.ABVerdictMustNotShip},
+		{"missing in both arms is not compared (E19)", func(headline *benchmodels.ScorecardHeadline) { headline.FalsePassRate = shipRuleTestUnavailable() }, func(headline *benchmodels.ScorecardHeadline) { headline.FalsePassRate = shipRuleTestUnavailable() },
+			"false_pass_rate", benchmodels.ABComparisonNotCompared, "false_pass_rate has no baseline value", benchmodels.ABVerdictShip},
+		{"missing in both arms lets a lower verified rate decide (E19)", func(headline *benchmodels.ScorecardHeadline) { headline.FalsePassRate = shipRuleTestUnavailable() }, func(headline *benchmodels.ScorecardHeadline) {
 			headline.FalsePassRate = shipRuleTestUnavailable()
 			headline.VerifiedRate = shipRuleTestValue(0)
-		}, "false_pass_rate", models.ABComparisonNotCompared, "", models.ABVerdictMustNotShip},
+		}, "false_pass_rate", benchmodels.ABComparisonNotCompared, "", benchmodels.ABVerdictMustNotShip},
 	}
 
 	for _, testCase := range testCases {
@@ -165,20 +165,20 @@ func TestEvaluateShipRuleHoldsFalsePassAtOrBelowBaseline(t *testing.T) {
 func TestEvaluateShipRuleFailsClosedOnMissingOrNonNumberValues(t *testing.T) {
 	notANumber := math.NaN()
 	testCases := []shipRuleTestCase{
-		{"candidate NaN cost (E22)", shipRuleTestNoChange, func(headline *models.ScorecardHeadline) { headline.MeanCostUSD = notANumber },
-			"mean_cost_usd", models.ABComparisonRegressed, "mean_cost_usd candidate value is not a number", models.ABVerdictMustNotShip},
-		{"candidate infinite wall time", shipRuleTestNoChange, func(headline *models.ScorecardHeadline) { headline.MeanWallMinutes = math.Inf(1) },
-			"mean_wall_minutes", models.ABComparisonRegressed, "mean_wall_minutes candidate value is not a number", models.ABVerdictMustNotShip},
-		{"candidate NaN rate", shipRuleTestNoChange, func(headline *models.ScorecardHeadline) { headline.GapRecall = shipRuleTestValue(notANumber) },
-			"gap_recall", models.ABComparisonRegressed, "gap_recall candidate value is not a number", models.ABVerdictMustNotShip},
-		{"baseline NaN rate fails closed (N42)", func(headline *models.ScorecardHeadline) { headline.VerifiedRate = shipRuleTestValue(notANumber) }, shipRuleTestNoChange,
-			"verified_rate", models.ABComparisonRegressed, "verified_rate baseline value is not a number", models.ABVerdictMustNotShip},
-		{"baseline negative infinite cost fails closed", func(headline *models.ScorecardHeadline) { headline.TotalCostUSD = math.Inf(-1) }, shipRuleTestNoChange,
-			"total_cost_usd", models.ABComparisonRegressed, "total_cost_usd baseline value is not a number", models.ABVerdictMustNotShip},
-		{"missing candidate rate regresses", shipRuleTestNoChange, func(headline *models.ScorecardHeadline) { headline.GapRecall = shipRuleTestUnavailable() },
-			"gap_recall", models.ABComparisonRegressed, "gap_recall has no candidate value", models.ABVerdictMustNotShip},
-		{"missing baseline gap precision is not compared (E17)", func(headline *models.ScorecardHeadline) { headline.GapPrecision = shipRuleTestUnavailable() }, func(headline *models.ScorecardHeadline) { headline.GapPrecision = shipRuleTestValue(0) },
-			"gap_precision", models.ABComparisonNotCompared, "gap_precision has no baseline value", models.ABVerdictShip},
+		{"candidate NaN cost (E22)", shipRuleTestNoChange, func(headline *benchmodels.ScorecardHeadline) { headline.MeanCostUSD = notANumber },
+			"mean_cost_usd", benchmodels.ABComparisonRegressed, "mean_cost_usd candidate value is not a number", benchmodels.ABVerdictMustNotShip},
+		{"candidate infinite wall time", shipRuleTestNoChange, func(headline *benchmodels.ScorecardHeadline) { headline.MeanWallMinutes = math.Inf(1) },
+			"mean_wall_minutes", benchmodels.ABComparisonRegressed, "mean_wall_minutes candidate value is not a number", benchmodels.ABVerdictMustNotShip},
+		{"candidate NaN rate", shipRuleTestNoChange, func(headline *benchmodels.ScorecardHeadline) { headline.GapRecall = shipRuleTestValue(notANumber) },
+			"gap_recall", benchmodels.ABComparisonRegressed, "gap_recall candidate value is not a number", benchmodels.ABVerdictMustNotShip},
+		{"baseline NaN rate fails closed (N42)", func(headline *benchmodels.ScorecardHeadline) { headline.VerifiedRate = shipRuleTestValue(notANumber) }, shipRuleTestNoChange,
+			"verified_rate", benchmodels.ABComparisonRegressed, "verified_rate baseline value is not a number", benchmodels.ABVerdictMustNotShip},
+		{"baseline negative infinite cost fails closed", func(headline *benchmodels.ScorecardHeadline) { headline.TotalCostUSD = math.Inf(-1) }, shipRuleTestNoChange,
+			"total_cost_usd", benchmodels.ABComparisonRegressed, "total_cost_usd baseline value is not a number", benchmodels.ABVerdictMustNotShip},
+		{"missing candidate rate regresses", shipRuleTestNoChange, func(headline *benchmodels.ScorecardHeadline) { headline.GapRecall = shipRuleTestUnavailable() },
+			"gap_recall", benchmodels.ABComparisonRegressed, "gap_recall has no candidate value", benchmodels.ABVerdictMustNotShip},
+		{"missing baseline gap precision is not compared (E17)", func(headline *benchmodels.ScorecardHeadline) { headline.GapPrecision = shipRuleTestUnavailable() }, func(headline *benchmodels.ScorecardHeadline) { headline.GapPrecision = shipRuleTestValue(0) },
+			"gap_precision", benchmodels.ABComparisonNotCompared, "gap_precision has no baseline value", benchmodels.ABVerdictShip},
 	}
 
 	for _, testCase := range testCases {
@@ -244,7 +244,7 @@ func TestHeadlineMetricsListsTableInOrder(t *testing.T) {
 	if metrics[11].Value != 0.30 || metrics[7].Value != 0.5 {
 		t.Errorf("expected mean_cost_usd 0.30 and verified_rate 0.5, got %v and %v", metrics[11].Value, metrics[7].Value)
 	}
-	if shipOutcome.Verdict != models.ABVerdictShip || shipOutcome.Reasons == nil || len(shipOutcome.Reasons) != 0 {
+	if shipOutcome.Verdict != benchmodels.ABVerdictShip || shipOutcome.Reasons == nil || len(shipOutcome.Reasons) != 0 {
 		t.Errorf("expected ship with an empty, non-nil reason list, got %q %#v", shipOutcome.Verdict, shipOutcome.Reasons)
 	}
 	comparisonNames := []string{}
@@ -259,7 +259,7 @@ func TestHeadlineMetricsListsTableInOrder(t *testing.T) {
 		"verified_rate regressed: 0.5000 -> 0.2500",
 		"mean_cost_usd regressed: 0.3000 -> 0.4000",
 	}
-	if mustNotShipOutcome.Verdict != models.ABVerdictMustNotShip || !reflect.DeepEqual(mustNotShipOutcome.Reasons, expectedReasons) {
+	if mustNotShipOutcome.Verdict != benchmodels.ABVerdictMustNotShip || !reflect.DeepEqual(mustNotShipOutcome.Reasons, expectedReasons) {
 		t.Errorf("expected must_not_ship with reasons %v, got %q %v", expectedReasons, mustNotShipOutcome.Verdict, mustNotShipOutcome.Reasons)
 	}
 }

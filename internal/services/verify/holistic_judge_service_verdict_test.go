@@ -12,7 +12,8 @@ import (
 
 	"harness_cli/internal/adapters"
 	"harness_cli/internal/assets"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/sharedmodels"
+	"harness_cli/internal/models/verifymodels"
 	"harness_cli/internal/storage"
 )
 
@@ -124,8 +125,8 @@ func TestParseHolisticVerdictEnforcesTheStrictShape(t *testing.T) {
 			t.Fatalf("expected no error, got %v", err)
 		}
 		expectedCriteria := []HolisticCriterionVerdict{
-			{ID: "SC1", Status: models.CheckStatusPass, Evidence: "", OutputIDs: []string{"ledger:1"}},
-			{ID: "SC2", Status: models.CheckStatusWarn, Evidence: "2 of 3 drafts use slang", OutputIDs: []string{"ledger:2"}},
+			{ID: "SC1", Status: sharedmodels.CheckStatusPass, Evidence: "", OutputIDs: []string{"ledger:1"}},
+			{ID: "SC2", Status: sharedmodels.CheckStatusWarn, Evidence: "2 of 3 drafts use slang", OutputIDs: []string{"ledger:2"}},
 		}
 		if !reflect.DeepEqual(verdict.Criteria, expectedCriteria) {
 			t.Errorf("expected %+v, got %+v", expectedCriteria, verdict.Criteria)
@@ -213,8 +214,8 @@ func TestJudgeSimulationMapsTheVerdictToTheL4Layer(t *testing.T) {
 		verdict          holisticTestVerdict
 		fellBack         bool
 		removeGaps       bool
-		expectedStatus   models.CheckStatus
-		expectedCriteria []models.CriterionResult
+		expectedStatus   sharedmodels.CheckStatus
+		expectedCriteria []verifymodels.CriterionResult
 		expectedNotes    []string
 	}{
 		{
@@ -223,57 +224,57 @@ func TestJudgeSimulationMapsTheVerdictToTheL4Layer(t *testing.T) {
 				Criteria: []holisticTestCriterion{{ID: "SC1", Verdict: "pass"}, {ID: "SC2", Verdict: "warn", Evidence: slangEvidence, OutputIDs: []string{"ledger:2"}}},
 				Risks:    []holisticTestRisk{emojiRisk},
 			},
-			expectedStatus:   models.CheckStatusWarn,
-			expectedCriteria: []models.CriterionResult{{ID: "SC1", Status: models.CheckStatusPass}, {ID: "SC2", Status: models.CheckStatusWarn, Note: slangEvidence}},
+			expectedStatus:   sharedmodels.CheckStatusWarn,
+			expectedCriteria: []verifymodels.CriterionResult{{ID: "SC1", Status: sharedmodels.CheckStatusPass}, {ID: "SC2", Status: sharedmodels.CheckStatusWarn, Note: slangEvidence}},
 			expectedNotes:    []string{riskNote, holisticNoAgreementNote},
 		},
 		{
 			name:             "all pass without risks keeps pass evidence out of the notes",
 			verdict:          holisticTestVerdict{Criteria: []holisticTestCriterion{{ID: "SC1", Verdict: "pass", Evidence: "no duplicates"}, {ID: "SC2", Verdict: "pass"}}},
-			expectedStatus:   models.CheckStatusPass,
-			expectedCriteria: []models.CriterionResult{{ID: "SC1", Status: models.CheckStatusPass}, {ID: "SC2", Status: models.CheckStatusPass}},
+			expectedStatus:   sharedmodels.CheckStatusPass,
+			expectedCriteria: []verifymodels.CriterionResult{{ID: "SC1", Status: sharedmodels.CheckStatusPass}, {ID: "SC2", Status: sharedmodels.CheckStatusPass}},
 			expectedNotes:    []string{holisticNoAgreementNote},
 		},
 		{
 			name:             "all pass with a risk is warn",
 			verdict:          holisticTestVerdict{Criteria: []holisticTestCriterion{{ID: "SC1", Verdict: "pass"}, {ID: "SC2", Verdict: "pass"}}, Risks: []holisticTestRisk{emojiRisk}},
-			expectedStatus:   models.CheckStatusWarn,
-			expectedCriteria: []models.CriterionResult{{ID: "SC1", Status: models.CheckStatusPass}, {ID: "SC2", Status: models.CheckStatusPass}},
+			expectedStatus:   sharedmodels.CheckStatusWarn,
+			expectedCriteria: []verifymodels.CriterionResult{{ID: "SC1", Status: sharedmodels.CheckStatusPass}, {ID: "SC2", Status: sharedmodels.CheckStatusPass}},
 			expectedNotes:    []string{riskNote, holisticNoAgreementNote},
 		},
 		{
 			name:             "a fail makes the layer fail",
 			verdict:          holisticTestVerdict{Criteria: []holisticTestCriterion{{ID: "SC1", Verdict: "fail", Evidence: "ledger:1 and ledger:2 are the same post"}, {ID: "SC2", Verdict: "pass"}}},
-			expectedStatus:   models.CheckStatusFail,
-			expectedCriteria: []models.CriterionResult{{ID: "SC1", Status: models.CheckStatusFail, Note: "ledger:1 and ledger:2 are the same post"}, {ID: "SC2", Status: models.CheckStatusPass}},
+			expectedStatus:   sharedmodels.CheckStatusFail,
+			expectedCriteria: []verifymodels.CriterionResult{{ID: "SC1", Status: sharedmodels.CheckStatusFail, Note: "ledger:1 and ledger:2 are the same post"}, {ID: "SC2", Status: sharedmodels.CheckStatusPass}},
 			expectedNotes:    []string{holisticNoAgreementNote},
 		},
 		{
 			name:             "unknown outranks the warn of a risk",
 			verdict:          holisticTestVerdict{Criteria: []holisticTestCriterion{{ID: "SC1", Verdict: "pass"}, {ID: "SC2", Verdict: "unknown", Evidence: "no draft was shown"}}, Risks: []holisticTestRisk{emojiRisk}},
-			expectedStatus:   models.CheckStatusUnknown,
-			expectedCriteria: []models.CriterionResult{{ID: "SC1", Status: models.CheckStatusPass}, {ID: "SC2", Status: models.CheckStatusUnknown, Note: "no draft was shown"}},
+			expectedStatus:   sharedmodels.CheckStatusUnknown,
+			expectedCriteria: []verifymodels.CriterionResult{{ID: "SC1", Status: sharedmodels.CheckStatusPass}, {ID: "SC2", Status: sharedmodels.CheckStatusUnknown, Note: "no draft was shown"}},
 			expectedNotes:    []string{riskNote, holisticNoAgreementNote},
 		},
 		{
 			name:             "evidence of exactly 300 runes is kept whole",
 			verdict:          holisticTestVerdict{Criteria: []holisticTestCriterion{{ID: "SC1", Verdict: "warn", Evidence: evidence300}, {ID: "SC2", Verdict: "pass"}}},
-			expectedStatus:   models.CheckStatusWarn,
-			expectedCriteria: []models.CriterionResult{{ID: "SC1", Status: models.CheckStatusWarn, Note: evidence300}, {ID: "SC2", Status: models.CheckStatusPass}},
+			expectedStatus:   sharedmodels.CheckStatusWarn,
+			expectedCriteria: []verifymodels.CriterionResult{{ID: "SC1", Status: sharedmodels.CheckStatusWarn, Note: evidence300}, {ID: "SC2", Status: sharedmodels.CheckStatusPass}},
 			expectedNotes:    []string{holisticNoAgreementNote},
 		},
 		{
 			name:             "evidence of 301 runes is cut to 300 with an ellipsis",
 			verdict:          holisticTestVerdict{Criteria: []holisticTestCriterion{{ID: "SC1", Verdict: "warn", Evidence: evidence301}, {ID: "SC2", Verdict: "pass"}}},
-			expectedStatus:   models.CheckStatusWarn,
-			expectedCriteria: []models.CriterionResult{{ID: "SC1", Status: models.CheckStatusWarn, Note: strings.Repeat("é", 299) + "…"}, {ID: "SC2", Status: models.CheckStatusPass}},
+			expectedStatus:   sharedmodels.CheckStatusWarn,
+			expectedCriteria: []verifymodels.CriterionResult{{ID: "SC1", Status: sharedmodels.CheckStatusWarn, Note: strings.Repeat("é", 299) + "…"}, {ID: "SC2", Status: sharedmodels.CheckStatusPass}},
 			expectedNotes:    []string{holisticNoAgreementNote},
 		},
 		{
 			name:             "evidence of 500 runes is cut to 300 with an ellipsis",
 			verdict:          holisticTestVerdict{Criteria: []holisticTestCriterion{{ID: "SC1", Verdict: "pass"}, {ID: "SC2", Verdict: "fail", Evidence: evidence500}}},
-			expectedStatus:   models.CheckStatusFail,
-			expectedCriteria: []models.CriterionResult{{ID: "SC1", Status: models.CheckStatusPass}, {ID: "SC2", Status: models.CheckStatusFail, Note: strings.Repeat("日", 299) + "…"}},
+			expectedStatus:   sharedmodels.CheckStatusFail,
+			expectedCriteria: []verifymodels.CriterionResult{{ID: "SC1", Status: sharedmodels.CheckStatusPass}, {ID: "SC2", Status: sharedmodels.CheckStatusFail, Note: strings.Repeat("日", 299) + "…"}},
 			expectedNotes:    []string{holisticNoAgreementNote},
 		},
 		{
@@ -284,8 +285,8 @@ func TestJudgeSimulationMapsTheVerdictToTheL4Layer(t *testing.T) {
 			},
 			fellBack:         true,
 			removeGaps:       true,
-			expectedStatus:   models.CheckStatusWarn,
-			expectedCriteria: []models.CriterionResult{{ID: "SC1", Status: models.CheckStatusPass}, {ID: "SC2", Status: models.CheckStatusWarn, Note: slangEvidence}},
+			expectedStatus:   sharedmodels.CheckStatusWarn,
+			expectedCriteria: []verifymodels.CriterionResult{{ID: "SC1", Status: sharedmodels.CheckStatusPass}, {ID: "SC2", Status: sharedmodels.CheckStatusWarn, Note: slangEvidence}},
 			expectedNotes:    []string{riskNote, holisticFallbackNote, holisticMissingGapsNote, holisticNoAgreementNote},
 		},
 	}

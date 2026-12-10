@@ -2,11 +2,11 @@ package design
 
 import (
 	"harness_cli/internal/apperrors/designerrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/designmodels"
 )
 
 // guardVariantSpecUnchanged checks that the variant spec still has the hash that variant.json recorded, and returns that hash.
-func (service *dataHandlingSummaryService) guardVariantSpecUnchanged(letter string, variantRecord *models.VariantRecord, spec *models.WorkflowSpec) (string, error) {
+func (service *dataHandlingSummaryService) guardVariantSpecUnchanged(letter string, variantRecord *designmodels.VariantRecord, spec *designmodels.WorkflowSpec) (string, error) {
 	currentHash, err := service.specService.SpecHash(spec)
 	if err != nil {
 		return "", err
@@ -18,7 +18,7 @@ func (service *dataHandlingSummaryService) guardVariantSpecUnchanged(letter stri
 }
 
 // guardRecordMatchesSpec checks that the record was made for the spec that is in spec.yaml now.
-func guardRecordMatchesSpec(record *models.DataHandlingRecord, currentSpecHash string) error {
+func guardRecordMatchesSpec(record *designmodels.DataHandlingRecord, currentSpecHash string) error {
 	if record.SpecHash == currentSpecHash {
 		return nil
 	}
@@ -26,7 +26,7 @@ func guardRecordMatchesSpec(record *models.DataHandlingRecord, currentSpecHash s
 }
 
 // guardDeclared refuses a variant that has nodes sending data out without a declared host (R14, fail closed).
-func guardDeclared(record models.DataHandlingRecord) error {
+func guardDeclared(record designmodels.DataHandlingRecord) error {
 	if len(record.Summary.UndeclaredNodeIDs) == 0 {
 		return nil
 	}
@@ -35,5 +35,5 @@ func guardDeclared(record models.DataHandlingRecord) error {
 
 // isVariantLetter reports whether the text is one of the three design variant letters.
 func isVariantLetter(text string) bool {
-	return text == models.VariantLetterA || text == models.VariantLetterB || text == models.VariantLetterC
+	return text == designmodels.VariantLetterA || text == designmodels.VariantLetterB || text == designmodels.VariantLetterC
 }

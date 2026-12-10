@@ -5,7 +5,7 @@ import (
 	"testing"
 
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/deploymodels"
 	"harness_cli/internal/services/design"
 )
 
@@ -13,12 +13,12 @@ import (
 func TestParseWorkflowVersionAcceptsOnlyStrictSemver(t *testing.T) {
 	validCases := []struct {
 		text string
-		want models.WorkflowVersionNumber
+		want deploymodels.WorkflowVersionNumber
 	}{
-		{text: "v0.0.1", want: models.WorkflowVersionNumber{Major: 0, Minor: 0, Patch: 1}},
-		{text: "v1.10.0", want: models.WorkflowVersionNumber{Major: 1, Minor: 10, Patch: 0}},
-		{text: "v999999.0.0", want: models.WorkflowVersionNumber{Major: 999999, Minor: 0, Patch: 0}},
-		{text: "v1.2.3", want: models.WorkflowVersionNumber{Major: 1, Minor: 2, Patch: 3}},
+		{text: "v0.0.1", want: deploymodels.WorkflowVersionNumber{Major: 0, Minor: 0, Patch: 1}},
+		{text: "v1.10.0", want: deploymodels.WorkflowVersionNumber{Major: 1, Minor: 10, Patch: 0}},
+		{text: "v999999.0.0", want: deploymodels.WorkflowVersionNumber{Major: 999999, Minor: 0, Patch: 0}},
+		{text: "v1.2.3", want: deploymodels.WorkflowVersionNumber{Major: 1, Minor: 2, Patch: 3}},
 	}
 	for _, testCase := range validCases {
 		t.Run(testCase.text, func(t *testing.T) {
@@ -56,15 +56,15 @@ func TestParseWorkflowVersionAcceptsOnlyStrictSemver(t *testing.T) {
 func TestCompareWorkflowVersionsOrdersNumerically(t *testing.T) {
 	testCases := []struct {
 		name  string
-		left  models.WorkflowVersionNumber
-		right models.WorkflowVersionNumber
+		left  deploymodels.WorkflowVersionNumber
+		right deploymodels.WorkflowVersionNumber
 		want  int
 	}{
-		{name: "minor 10 is newer than minor 9", left: models.WorkflowVersionNumber{Major: 1, Minor: 10}, right: models.WorkflowVersionNumber{Major: 1, Minor: 9}, want: 1},
-		{name: "minor 9 is older than minor 10", left: models.WorkflowVersionNumber{Major: 1, Minor: 9}, right: models.WorkflowVersionNumber{Major: 1, Minor: 10}, want: -1},
-		{name: "major wins over minor and patch", left: models.WorkflowVersionNumber{Major: 2}, right: models.WorkflowVersionNumber{Major: 1, Minor: 99, Patch: 99}, want: 1},
-		{name: "patch decides last", left: models.WorkflowVersionNumber{Major: 1, Minor: 2, Patch: 3}, right: models.WorkflowVersionNumber{Major: 1, Minor: 2, Patch: 4}, want: -1},
-		{name: "equal", left: models.WorkflowVersionNumber{Major: 1, Minor: 2, Patch: 3}, right: models.WorkflowVersionNumber{Major: 1, Minor: 2, Patch: 3}, want: 0},
+		{name: "minor 10 is newer than minor 9", left: deploymodels.WorkflowVersionNumber{Major: 1, Minor: 10}, right: deploymodels.WorkflowVersionNumber{Major: 1, Minor: 9}, want: 1},
+		{name: "minor 9 is older than minor 10", left: deploymodels.WorkflowVersionNumber{Major: 1, Minor: 9}, right: deploymodels.WorkflowVersionNumber{Major: 1, Minor: 10}, want: -1},
+		{name: "major wins over minor and patch", left: deploymodels.WorkflowVersionNumber{Major: 2}, right: deploymodels.WorkflowVersionNumber{Major: 1, Minor: 99, Patch: 99}, want: 1},
+		{name: "patch decides last", left: deploymodels.WorkflowVersionNumber{Major: 1, Minor: 2, Patch: 3}, right: deploymodels.WorkflowVersionNumber{Major: 1, Minor: 2, Patch: 4}, want: -1},
+		{name: "equal", left: deploymodels.WorkflowVersionNumber{Major: 1, Minor: 2, Patch: 3}, right: deploymodels.WorkflowVersionNumber{Major: 1, Minor: 2, Patch: 3}, want: 0},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -76,7 +76,7 @@ func TestCompareWorkflowVersionsOrdersNumerically(t *testing.T) {
 		})
 	}
 
-	formatted := FormatWorkflowVersion(models.WorkflowVersionNumber{Major: 1, Minor: 10, Patch: 0})
+	formatted := FormatWorkflowVersion(deploymodels.WorkflowVersionNumber{Major: 1, Minor: 10, Patch: 0})
 
 	if formatted != "v1.10.0" {
 		t.Errorf("expected v1.10.0, got %q", formatted)
@@ -85,15 +85,15 @@ func TestCompareWorkflowVersionsOrdersNumerically(t *testing.T) {
 
 // T03 (R03, D21; finder E65): major, minor and patch go through S52's NextVersion; other bumps are refused.
 func TestNextWorkflowVersionAppliesEachBump(t *testing.T) {
-	current := models.WorkflowVersionNumber{Major: 1, Minor: 2, Patch: 3}
+	current := deploymodels.WorkflowVersionNumber{Major: 1, Minor: 2, Patch: 3}
 	specDiffService := design.NewSpecDiffService()
 	bumpCases := []struct {
 		bump string
-		want models.WorkflowVersionNumber
+		want deploymodels.WorkflowVersionNumber
 	}{
-		{bump: models.WorkflowVersionBumpMajor, want: models.WorkflowVersionNumber{Major: 2}},
-		{bump: models.WorkflowVersionBumpMinor, want: models.WorkflowVersionNumber{Major: 1, Minor: 3}},
-		{bump: models.WorkflowVersionBumpPatch, want: models.WorkflowVersionNumber{Major: 1, Minor: 2, Patch: 4}},
+		{bump: deploymodels.WorkflowVersionBumpMajor, want: deploymodels.WorkflowVersionNumber{Major: 2}},
+		{bump: deploymodels.WorkflowVersionBumpMinor, want: deploymodels.WorkflowVersionNumber{Major: 1, Minor: 3}},
+		{bump: deploymodels.WorkflowVersionBumpPatch, want: deploymodels.WorkflowVersionNumber{Major: 1, Minor: 2, Patch: 4}},
 	}
 	for _, testCase := range bumpCases {
 		t.Run(testCase.bump, func(t *testing.T) {
@@ -113,7 +113,7 @@ func TestNextWorkflowVersionAppliesEachBump(t *testing.T) {
 	}
 
 	t.Run("past the part limit returns S52's error", func(t *testing.T) {
-		_, err := NextWorkflowVersion(models.WorkflowVersionNumber{Major: 999999}, models.WorkflowVersionBumpMajor)
+		_, err := NextWorkflowVersion(deploymodels.WorkflowVersionNumber{Major: 999999}, deploymodels.WorkflowVersionBumpMajor)
 
 		var invalidInputError *sharederrors.ErrInvalidInput
 		if !errors.As(err, &invalidInputError) {
@@ -121,7 +121,7 @@ func TestNextWorkflowVersionAppliesEachBump(t *testing.T) {
 		}
 	})
 
-	for _, refusedBump := range []string{models.WorkflowVersionBumpInitial, "none", "huge", ""} {
+	for _, refusedBump := range []string{deploymodels.WorkflowVersionBumpInitial, "none", "huge", ""} {
 		t.Run("refused "+refusedBump, func(t *testing.T) {
 			_, err := NextWorkflowVersion(current, refusedBump)
 

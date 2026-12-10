@@ -7,7 +7,7 @@ import (
 	"unicode/utf8"
 
 	"harness_cli/internal/adapters"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/sharedmodels"
 )
 
 // promptOptionDescriptionSeparator sits between an option label and its description.
@@ -18,7 +18,7 @@ const promptRecommendedMark = " (recommended)"
 
 // renderQuestionBlock writes the question text, the why line, the options and the recommended line.
 // The answer line is written separately, once per attempt.
-func renderQuestionBlock(question models.Question) string {
+func renderQuestionBlock(question sharedmodels.Question) string {
 	var block strings.Builder
 	block.WriteString("? " + sanitizeTerminalText(question.Text) + "\n")
 	if strings.TrimSpace(question.Why) != "" {
@@ -34,7 +34,7 @@ func renderQuestionBlock(question models.Question) string {
 }
 
 // renderOptionLines writes one numbered line per option.
-func renderOptionLines(question models.Question) string {
+func renderOptionLines(question sharedmodels.Question) string {
 	recommendedValues := adapters.RecommendedValues(question)
 	var lines strings.Builder
 	for index, option := range question.Options {
@@ -51,15 +51,15 @@ func renderOptionLines(question models.Question) string {
 }
 
 // renderAnswerLine writes the prompt the user types after, with the default when there is one.
-func renderAnswerLine(question models.Question) string {
+func renderAnswerLine(question sharedmodels.Question) string {
 	count := strconv.Itoa(len(question.Options))
 	var start string
 	switch question.Kind {
-	case models.QuestionKindSingleChoice:
+	case sharedmodels.QuestionKindSingleChoice:
 		start = "Choose 1-" + count
-	case models.QuestionKindMultiChoice:
+	case sharedmodels.QuestionKindMultiChoice:
 		start = "Choose one or more of 1-" + count + ", separated by commas"
-	case models.QuestionKindConfirm:
+	case sharedmodels.QuestionKindConfirm:
 		start = "Answer yes or no"
 	default:
 		start = "Answer"
@@ -68,7 +68,7 @@ func renderAnswerLine(question models.Question) string {
 }
 
 // renderDefaultHint returns " (Enter = <default>)" or nothing when the question has no default.
-func renderDefaultHint(question models.Question) string {
+func renderDefaultHint(question sharedmodels.Question) string {
 	defaultAnswer, hasDefault := adapters.DefaultAnswer(question)
 	if !hasDefault {
 		return ""
@@ -106,7 +106,7 @@ func isBidirectionalControl(character rune) bool {
 }
 
 // labelOfOptionValue returns the label of the option that has this value.
-func labelOfOptionValue(question models.Question, value string) string {
+func labelOfOptionValue(question sharedmodels.Question, value string) string {
 	for _, option := range question.Options {
 		if option.Value == value {
 			return adapters.OptionLabel(option)

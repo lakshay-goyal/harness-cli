@@ -8,7 +8,7 @@ import (
 
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/dtos/shareddtos"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/repositories/sharedrepositories"
 	"harness_cli/internal/requests"
 	"harness_cli/internal/services/shared"
@@ -85,14 +85,14 @@ func requireNoControlCharacters(t *testing.T, text string) {
 func TestStatusPrintsPhaseTableGatesAndBuildCost(t *testing.T) {
 	fileStore := newStatusTestStore(t)
 	phaseService := newStatusTestPhaseService(fileStore)
-	if err := phaseService.StartPhase(models.PhaseIntake); err != nil {
+	if err := phaseService.StartPhase(sharedmodels.PhaseIntake); err != nil {
 		t.Fatalf("start failed: %v", err)
 	}
-	approval := models.GateRecord{Gate: models.GateIntentSigned, Decision: models.GateDecisionApproved, DecidedBy: models.GateDeciderUser}
+	approval := sharedmodels.GateRecord{Gate: sharedmodels.GateIntentSigned, Decision: sharedmodels.GateDecisionApproved, DecidedBy: sharedmodels.GateDeciderUser}
 	if err := phaseService.RecordGate(approval); err != nil {
 		t.Fatalf("record gate failed: %v", err)
 	}
-	if err := phaseService.CompletePhase(models.PhaseIntake); err != nil {
+	if err := phaseService.CompletePhase(sharedmodels.PhaseIntake); err != nil {
 		t.Fatalf("complete failed: %v", err)
 	}
 	if err := phaseService.AddBuildCost(0.75); err != nil {
@@ -134,17 +134,17 @@ func TestStatusShowsBlockedReasonAndResumeHint(t *testing.T) {
 	fileStore := storage.NewMemoryFileStore()
 	createdAt := testutil.FixedTime
 	researchStartedAt := testutil.FixedTime.Add(6 * time.Minute)
-	state := &models.ProjectState{
+	state := &sharedmodels.ProjectState{
 		SchemaVersion: 2,
 		Name:          "demo",
 		Goal:          "post \x1b[2J to X",
-		Phase:         models.PhaseResearch,
-		Phases: map[models.ProjectPhase]models.PhaseRecord{
-			models.PhaseIntake:   {Status: models.PhaseStatusPassed, Attempts: 1},
-			models.PhaseResearch: {Status: models.PhaseStatusRunning, Attempts: 2, StartedAt: &researchStartedAt},
-			models.PhaseVerify:   {Status: models.PhaseStatusBlocked, Attempts: 1, BlockedReason: "fix budget spent\x1b[2J on node draft"},
+		Phase:         sharedmodels.PhaseResearch,
+		Phases: map[sharedmodels.ProjectPhase]sharedmodels.PhaseRecord{
+			sharedmodels.PhaseIntake:   {Status: sharedmodels.PhaseStatusPassed, Attempts: 1},
+			sharedmodels.PhaseResearch: {Status: sharedmodels.PhaseStatusRunning, Attempts: 2, StartedAt: &researchStartedAt},
+			sharedmodels.PhaseVerify:   {Status: sharedmodels.PhaseStatusBlocked, Attempts: 1, BlockedReason: "fix budget spent\x1b[2J on node draft"},
 		},
-		Gates:     []models.GateRecord{},
+		Gates:     []sharedmodels.GateRecord{},
 		CreatedAt: createdAt,
 		UpdatedAt: createdAt,
 	}
@@ -174,15 +174,15 @@ func TestStatusShowsBlockedReasonAndResumeHint(t *testing.T) {
 // T44, extended (R26): a running phase without a start time (a hand edit) says "an unknown time".
 func TestStatusShowsUnknownTimeForARunningPhaseWithoutStart(t *testing.T) {
 	fileStore := storage.NewMemoryFileStore()
-	state := &models.ProjectState{
+	state := &sharedmodels.ProjectState{
 		SchemaVersion: 2,
 		Name:          "demo",
 		Goal:          "post to X",
-		Phase:         models.PhaseIntake,
-		Phases: map[models.ProjectPhase]models.PhaseRecord{
-			models.PhaseIntake: {Status: models.PhaseStatusRunning, Attempts: 1, StartedAt: nil},
+		Phase:         sharedmodels.PhaseIntake,
+		Phases: map[sharedmodels.ProjectPhase]sharedmodels.PhaseRecord{
+			sharedmodels.PhaseIntake: {Status: sharedmodels.PhaseStatusRunning, Attempts: 1, StartedAt: nil},
 		},
-		Gates:     []models.GateRecord{},
+		Gates:     []sharedmodels.GateRecord{},
 		CreatedAt: testutil.FixedTime,
 		UpdatedAt: testutil.FixedTime,
 	}
@@ -205,15 +205,15 @@ func TestStatusShowsUnknownTimeForARunningPhaseWithoutStart(t *testing.T) {
 func TestStatusShowsTheCanaryForARunningDeployPhase(t *testing.T) {
 	fileStore := storage.NewMemoryFileStore()
 	startedAt := testutil.FixedTime
-	state := &models.ProjectState{
+	state := &sharedmodels.ProjectState{
 		SchemaVersion: 2,
 		Name:          "demo",
 		Goal:          "post to X",
-		Phase:         models.PhaseDeploy,
-		Phases: map[models.ProjectPhase]models.PhaseRecord{
-			models.PhaseDeploy: {Status: models.PhaseStatusRunning, Attempts: 1, StartedAt: &startedAt},
+		Phase:         sharedmodels.PhaseDeploy,
+		Phases: map[sharedmodels.ProjectPhase]sharedmodels.PhaseRecord{
+			sharedmodels.PhaseDeploy: {Status: sharedmodels.PhaseStatusRunning, Attempts: 1, StartedAt: &startedAt},
 		},
-		Gates:     []models.GateRecord{},
+		Gates:     []sharedmodels.GateRecord{},
 		CreatedAt: testutil.FixedTime,
 		UpdatedAt: testutil.FixedTime,
 	}

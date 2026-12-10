@@ -10,7 +10,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/verifymodels"
 	"harness_cli/internal/storage"
 )
 
@@ -86,7 +86,7 @@ func holisticWritePRDProject(t *testing.T, memoryStore *storage.MemoryFileStore,
 	holisticSaveGaps(t, memoryStore, holisticStandardGaps())
 	failures := holisticStandardFailures()
 	failures[0].Message = failureMessage
-	summaryJSON := holisticSummaryJSON(t, holisticTestRunID, models.SimulationStatusCompleted, failures)
+	summaryJSON := holisticSummaryJSON(t, holisticTestRunID, verifymodels.SimulationStatusCompleted, failures)
 	holisticWriteSimulationFixture(t, memoryStore, holisticTestRunID, ledgerLines, transcriptLines, summaryJSON)
 }
 
@@ -134,7 +134,7 @@ func TestBuildJudgeMaterialsHoldsIntentAdoptedGapsAndSimulationOnly(t *testing.T
 		memoryStore := storage.NewMemoryFileStore()
 		holisticSaveIntent(t, memoryStore, newHolisticTestIntent())
 		holisticSaveGaps(t, memoryStore, holisticStandardGaps())
-		summaryJSON := holisticSummaryJSON(t, holisticTestRunID, models.SimulationStatusCompleted, nil)
+		summaryJSON := holisticSummaryJSON(t, holisticTestRunID, verifymodels.SimulationStatusCompleted, nil)
 		holisticWriteSimulationFixture(t, memoryStore, holisticTestRunID, []string{}, holisticStandardTranscriptLines(), summaryJSON)
 
 		materials := holisticCompactJSON(t, holisticMaterialsForProject(t, memoryStore))
@@ -267,8 +267,8 @@ func holisticFirstLines(lines []int) []int {
 }
 
 // holisticLedgerEntryWithText is the §4.4 ledger entry with a different payload text.
-func holisticLedgerEntryWithText(text string) models.LedgerEntry {
-	return models.LedgerEntry{
+func holisticLedgerEntryWithText(text string) verifymodels.LedgerEntry {
+	return verifymodels.LedgerEntry{
 		SchemaVersion:  1,
 		At:             time.Date(2026, 11, 30, 9, 0, 30, 0, time.UTC),
 		RunID:          "run-20261130T090000-5f0c3e",
@@ -282,7 +282,7 @@ func holisticLedgerEntryWithText(text string) models.LedgerEntry {
 }
 
 // holisticEntryJSON is json.Marshal of an entry (its texts hold no characters HTML escaping would change).
-func holisticEntryJSON(t *testing.T, entry models.LedgerEntry) []byte {
+func holisticEntryJSON(t *testing.T, entry verifymodels.LedgerEntry) []byte {
 	t.Helper()
 
 	data, err := json.Marshal(entry)
@@ -293,7 +293,7 @@ func holisticEntryJSON(t *testing.T, entry models.LedgerEntry) []byte {
 }
 
 // holisticLedgerOutputObject runs ledgerOutput and decodes its JSON form.
-func holisticLedgerOutputObject(t *testing.T, line int, entry models.LedgerEntry) map[string]any {
+func holisticLedgerOutputObject(t *testing.T, line int, entry verifymodels.LedgerEntry) map[string]any {
 	t.Helper()
 
 	output, err := ledgerOutput(line, entry)
@@ -314,7 +314,7 @@ func holisticLedgerOutputObject(t *testing.T, line int, entry models.LedgerEntry
 }
 
 // holisticEntryOfSize returns an entry whose JSON is exactly size bytes long.
-func holisticEntryOfSize(t *testing.T, size int) models.LedgerEntry {
+func holisticEntryOfSize(t *testing.T, size int) verifymodels.LedgerEntry {
 	t.Helper()
 
 	baseSize := len(holisticEntryJSON(t, holisticLedgerEntryWithText("")))
@@ -412,8 +412,8 @@ func holisticObjectKeys(object map[string]any) []string {
 }
 
 // holisticTranscriptEvent builds one transcript event with raw data.
-func holisticTranscriptEvent(seq int, eventType string, data string) models.TranscriptEvent {
-	return models.TranscriptEvent{
+func holisticTranscriptEvent(seq int, eventType string, data string) verifymodels.TranscriptEvent {
+	return verifymodels.TranscriptEvent{
 		SchemaVersion: 1,
 		Seq:           seq,
 		At:            time.Date(2026, 11, 30, 9, 0, 0, 0, time.UTC),
@@ -423,8 +423,8 @@ func holisticTranscriptEvent(seq int, eventType string, data string) models.Tran
 }
 
 // holisticFaultEvents returns count fault_injected events with seq 1 … count.
-func holisticFaultEvents(count int) []models.TranscriptEvent {
-	events := []models.TranscriptEvent{}
+func holisticFaultEvents(count int) []verifymodels.TranscriptEvent {
+	events := []verifymodels.TranscriptEvent{}
 	for seq := 1; seq <= count; seq++ {
 		events = append(events, holisticTranscriptEvent(seq, "fault_injected", `{"kind":"429"}`))
 	}
@@ -432,7 +432,7 @@ func holisticFaultEvents(count int) []models.TranscriptEvent {
 }
 
 // holisticEventSeqs lists the seq of every event, in order.
-func holisticEventSeqs(events []models.TranscriptEvent) []int {
+func holisticEventSeqs(events []verifymodels.TranscriptEvent) []int {
 	seqs := []int{}
 	for _, event := range events {
 		seqs = append(seqs, event.Seq)
@@ -445,7 +445,7 @@ func holisticEventSeqs(events []models.TranscriptEvent) []int {
 func TestTranscriptExcerptKeepsFaultsAndFailuresOnly(t *testing.T) {
 	succeeded := `{"fire":1,"fire_run_id":"run-20261130T090000-5f0c3e","attempt":1,"status":"succeeded"}`
 	failed := `{"fire":2,"fire_run_id":"run-20261130T130000-5f0c3e","attempt":1,"status":"failed"}`
-	mixedEvents := []models.TranscriptEvent{
+	mixedEvents := []verifymodels.TranscriptEvent{
 		holisticTranscriptEvent(1, "run_started", `{}`),
 		holisticTranscriptEvent(2, "fault_injected", `{"kind":"429"}`),
 		holisticTranscriptEvent(3, "fire_finished", succeeded),
@@ -462,18 +462,18 @@ func TestTranscriptExcerptKeepsFaultsAndFailuresOnly(t *testing.T) {
 	for seq := 151; seq <= 160; seq++ {
 		manyFaultsAndSuccesses = append(manyFaultsAndSuccesses, holisticTranscriptEvent(seq, "fire_finished", succeeded))
 	}
-	outOfOrder := []models.TranscriptEvent{
+	outOfOrder := []verifymodels.TranscriptEvent{
 		holisticTranscriptEvent(5, "fault_injected", `{}`),
 		holisticTranscriptEvent(3, "process_killed", `{}`),
 		holisticTranscriptEvent(4, "fire_finished", failed),
 	}
 	testCases := []struct {
 		name          string
-		events        []models.TranscriptEvent
+		events        []verifymodels.TranscriptEvent
 		expectedSeqs  []int
 		expectedTotal int
 	}{
-		{"no events", []models.TranscriptEvent{}, []int{}, 0},
+		{"no events", []verifymodels.TranscriptEvent{}, []int{}, 0},
 		{"the five kept kinds and nothing else", mixedEvents, []int{2, 4, 5, 6, 7}, 11},
 		{"150 faults and 10 successes keep the first 100 faults", manyFaultsAndSuccesses, holisticSequence(100), 160},
 		{"exactly 100 events are all kept", holisticFaultEvents(100), holisticSequence(100), 100},

@@ -4,7 +4,7 @@ import (
 	"reflect"
 	"testing"
 
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/designmodels"
 )
 
 // T04 (R09, R10, R11, R12, R13, R07, R08): an action plan resolves recordings to recorded/, keeps a path entry as
@@ -13,11 +13,11 @@ import (
 func TestActionTestGeneratorBuildsPlanForReadsAndWrites(t *testing.T) {
 	spec := newXPostingCompileSpec()
 	writeNode := newPublishCompileNode()
-	writeNode.Verify = models.NodeVerify{
+	writeNode.Verify = designmodels.NodeVerify{
 		Fixtures: []string{"posted_ok", "tests/fixtures/shared/x_ok.json"},
 		Assert:   []string{"out.post_id != null", "ledger: at most 3 per day"},
 	}
-	generator := testGenerationGeneratorFor(t, models.NodeKindAction)
+	generator := testGenerationGeneratorFor(t, designmodels.NodeKindAction)
 
 	writePlan, writeStubs := generator.BuildPlan(writeNode, spec)
 	readPlan, readStubs := generator.BuildPlan(spec.Nodes[0], spec)
@@ -32,7 +32,7 @@ func TestActionTestGeneratorBuildsPlanForReadsAndWrites(t *testing.T) {
 	if len(writePlan.Asserts) != 1 || writePlan.Asserts[0].Text != "out.post_id != null" || writePlan.Asserts[0].Problem != "" {
 		t.Errorf("expected only the out. assert, parsed, got %+v", writePlan.Asserts)
 	}
-	if writePlan.SchemaVersion != 1 || writePlan.NodeID != "publish" || writePlan.Kind != models.NodeKindAction {
+	if writePlan.SchemaVersion != 1 || writePlan.NodeID != "publish" || writePlan.Kind != designmodels.NodeKindAction {
 		t.Errorf("unexpected plan header %+v", writePlan)
 	}
 	if len(writeStubs) != 0 || len(readStubs) != 0 {

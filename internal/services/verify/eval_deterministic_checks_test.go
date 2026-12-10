@@ -5,17 +5,18 @@ import (
 	"strings"
 	"testing"
 
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/repositories/designrepositories"
 	"harness_cli/internal/services/design"
 	"harness_cli/internal/testutil"
 )
 
 // evalChecksXPostingSpec loads x_posting_valid.yaml (S05 test data) through the real spec service.
-func evalChecksXPostingSpec(t *testing.T) *models.WorkflowSpec {
+func evalChecksXPostingSpec(t *testing.T) *designmodels.WorkflowSpec {
 	t.Helper()
 
-	fileStore := testutil.NewMemoryStoreWithSpec(t, "x_posting_valid.yaml", models.DefaultSpecPath)
+	fileStore := testutil.NewMemoryStoreWithSpec(t, "x_posting_valid.yaml", designmodels.DefaultSpecPath)
 	spec, err := design.NewSpecService(designrepositories.NewSpecRepository(fileStore), testutil.DiscardLogger()).GetSpec("")
 	if err != nil {
 		t.Fatalf("could not load x_posting_valid.yaml: %v", err)
@@ -24,25 +25,25 @@ func evalChecksXPostingSpec(t *testing.T) *models.WorkflowSpec {
 }
 
 // evalChecksSchemas returns the x-posting schemas plus two small ones for minLength and array items.
-func evalChecksSchemas(t *testing.T) map[string]models.JSONSchemaSubset {
+func evalChecksSchemas(t *testing.T) map[string]designmodels.JSONSchemaSubset {
 	t.Helper()
 
 	minimumLength := 2
-	schemas := map[string]models.JSONSchemaSubset{}
+	schemas := map[string]designmodels.JSONSchemaSubset{}
 	for name, schema := range evalChecksXPostingSpec(t).Schemas {
 		schemas[name] = schema
 	}
-	schemas["Named"] = models.JSONSchemaSubset{Type: "object", Required: []string{"name"}, Properties: map[string]models.JSONSchemaSubset{
+	schemas["Named"] = designmodels.JSONSchemaSubset{Type: "object", Required: []string{"name"}, Properties: map[string]designmodels.JSONSchemaSubset{
 		"name": {Type: "string", MinLength: &minimumLength},
 	}}
-	schemas["Tagged"] = models.JSONSchemaSubset{Type: "object", Properties: map[string]models.JSONSchemaSubset{
-		"tags": {Type: "array", Items: &models.JSONSchemaSubset{Type: "string"}},
+	schemas["Tagged"] = designmodels.JSONSchemaSubset{Type: "object", Properties: map[string]designmodels.JSONSchemaSubset{
+		"tags": {Type: "array", Items: &designmodels.JSONSchemaSubset{Type: "string"}},
 	}}
 	return schemas
 }
 
 // evalChecksRequireAssertions fails unless there are exactly count failures, all with the assertion.
-func evalChecksRequireAssertions(t *testing.T, failures []models.CheckFailure, assertion string, count int) {
+func evalChecksRequireAssertions(t *testing.T, failures []sharedmodels.CheckFailure, assertion string, count int) {
 	t.Helper()
 
 	if len(failures) != count {
@@ -192,7 +193,7 @@ func TestDownstreamFieldsReadsOtherNodesBindings(t *testing.T) {
 
 	t.Run("nested binding names the top field", func(t *testing.T) {
 		nestedSpec := evalChecksXPostingSpec(t)
-		nestedSpec.Nodes = append(nestedSpec.Nodes, models.SpecNode{ID: "credit", Kind: models.NodeKindTransform, In: map[string]string{"author": "draft.out.meta.author"}})
+		nestedSpec.Nodes = append(nestedSpec.Nodes, designmodels.SpecNode{ID: "credit", Kind: designmodels.NodeKindTransform, In: map[string]string{"author": "draft.out.meta.author"}})
 
 		fields := DownstreamFields(nestedSpec, "draft")
 

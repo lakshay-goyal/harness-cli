@@ -6,7 +6,7 @@ import (
 	"strings"
 
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/sharedmodels"
 )
 
 // Names and markers the profile rules use.
@@ -31,7 +31,7 @@ func guardKnownProfileName(name string) error {
 
 // isKnownProfileName reports whether name is one of the seven profile names.
 func isKnownProfileName(name string) bool {
-	for _, knownName := range models.AgentProfileNames() {
+	for _, knownName := range sharedmodels.AgentProfileNames() {
 		if name == knownName {
 			return true
 		}
@@ -53,7 +53,7 @@ func guardOverrideFileNamesAreKnown(overrideFileNames []string) error {
 }
 
 // collectProfileProblems returns every rule of spec §4.3 the profile breaks; fileName is its file name without .yaml.
-func collectProfileProblems(profile models.AgentProfile, fileName string, catalog models.ToolCatalog) []string {
+func collectProfileProblems(profile sharedmodels.AgentProfile, fileName string, catalog sharedmodels.ToolCatalog) []string {
 	problems := []string{}
 	problems = append(problems, collectProfileIdentityProblems(profile, fileName)...)
 	problems = append(problems, collectProfileModeProblems(profile)...)
@@ -70,11 +70,11 @@ func collectProfileProblems(profile models.AgentProfile, fileName string, catalo
 }
 
 // collectProfileIdentityProblems checks the schema version, the name, the model and the prompt file name.
-func collectProfileIdentityProblems(profile models.AgentProfile, fileName string) []string {
+func collectProfileIdentityProblems(profile sharedmodels.AgentProfile, fileName string) []string {
 	problems := []string{}
-	if profile.SchemaVersion != models.CurrentAgentProfileSchemaVersion {
+	if profile.SchemaVersion != sharedmodels.CurrentAgentProfileSchemaVersion {
 		problems = append(problems, fmt.Sprintf("schema_version %d is not supported (want %d)",
-			profile.SchemaVersion, models.CurrentAgentProfileSchemaVersion))
+			profile.SchemaVersion, sharedmodels.CurrentAgentProfileSchemaVersion))
 	}
 	if !isKnownProfileName(profile.Name) {
 		problems = append(problems, fmt.Sprintf("name %q is not one of the seven profile names", profile.Name))
@@ -100,22 +100,22 @@ func isPlainMarkdownFileName(fileName string) bool {
 }
 
 // collectProfileModeProblems checks the mode, the external-write policy and what each mode may write.
-func collectProfileModeProblems(profile models.AgentProfile) []string {
+func collectProfileModeProblems(profile sharedmodels.AgentProfile) []string {
 	problems := []string{}
 	switch profile.Mode {
-	case models.ProfileModePlan, models.ProfileModeBuild, models.ProfileModeReadonly:
+	case sharedmodels.ProfileModePlan, sharedmodels.ProfileModeBuild, sharedmodels.ProfileModeReadonly:
 	default:
 		problems = append(problems, fmt.Sprintf("mode %q is not one of plan, build, readonly", profile.Mode))
 	}
 	switch profile.ExternalWrites {
-	case models.ExternalWritesDeny, models.ExternalWritesCapture, models.ExternalWritesAllow:
+	case sharedmodels.ExternalWritesDeny, sharedmodels.ExternalWritesCapture, sharedmodels.ExternalWritesAllow:
 	default:
 		problems = append(problems, fmt.Sprintf("external_writes %q is not one of deny, capture, allow", profile.ExternalWrites))
 	}
-	if profile.Mode == models.ProfileModeReadonly && len(profile.WriteAllowlist) > 0 {
+	if profile.Mode == sharedmodels.ProfileModeReadonly && len(profile.WriteAllowlist) > 0 {
 		problems = append(problems, "readonly mode must have an empty write_allowlist")
 	}
-	if profile.Mode != models.ProfileModePlan {
+	if profile.Mode != sharedmodels.ProfileModePlan {
 		return problems
 	}
 	for _, pattern := range profile.WriteAllowlist {
@@ -127,7 +127,7 @@ func collectProfileModeProblems(profile models.AgentProfile) []string {
 }
 
 // collectAllowedToolProblems checks that every tool is in the catalog, listed once, and not a write tool in readonly mode.
-func collectAllowedToolProblems(profile models.AgentProfile, catalog models.ToolCatalog) []string {
+func collectAllowedToolProblems(profile sharedmodels.AgentProfile, catalog sharedmodels.ToolCatalog) []string {
 	problems := []string{}
 	seenToolNames := map[string]bool{}
 	for _, toolName := range profile.AllowedTools {
@@ -142,7 +142,7 @@ func collectAllowedToolProblems(profile models.AgentProfile, catalog models.Tool
 			problems = append(problems, fmt.Sprintf("allowed_tools names %q, which is not in the tool catalog", toolName))
 			continue
 		}
-		if profile.Mode == models.ProfileModeReadonly && tool.Effect != models.EffectRead {
+		if profile.Mode == sharedmodels.ProfileModeReadonly && tool.Effect != sharedmodels.EffectRead {
 			problems = append(problems, fmt.Sprintf("readonly mode may not use the %s tool %q", tool.Effect, toolName))
 		}
 	}
@@ -150,13 +150,13 @@ func collectAllowedToolProblems(profile models.AgentProfile, catalog models.Tool
 }
 
 // findToolDefinition returns the catalog entry with exactly this name.
-func findToolDefinition(catalog models.ToolCatalog, toolName string) (models.ToolDefinition, bool) {
+func findToolDefinition(catalog sharedmodels.ToolCatalog, toolName string) (sharedmodels.ToolDefinition, bool) {
 	for _, tool := range catalog.Tools {
 		if tool.Name == toolName {
 			return tool, true
 		}
 	}
-	return models.ToolDefinition{}, false
+	return sharedmodels.ToolDefinition{}, false
 }
 
 // collectPatternListProblems checks every pattern of one list: non-blank, relative, no ".." or empty
@@ -199,11 +199,11 @@ func describePatternProblem(pattern string) string {
 }
 
 // collectToolCatalogProblems returns every catalog rule of spec §4.5 the catalog breaks.
-func collectToolCatalogProblems(catalog models.ToolCatalog) []string {
+func collectToolCatalogProblems(catalog sharedmodels.ToolCatalog) []string {
 	problems := []string{}
-	if catalog.SchemaVersion != models.CurrentToolCatalogSchemaVersion {
+	if catalog.SchemaVersion != sharedmodels.CurrentToolCatalogSchemaVersion {
 		problems = append(problems, fmt.Sprintf("schema_version %d is not supported (want %d)",
-			catalog.SchemaVersion, models.CurrentToolCatalogSchemaVersion))
+			catalog.SchemaVersion, sharedmodels.CurrentToolCatalogSchemaVersion))
 	}
 	seenToolNames := map[string]bool{}
 	for _, tool := range catalog.Tools {
@@ -221,14 +221,14 @@ func collectToolCatalogProblems(catalog models.ToolCatalog) []string {
 }
 
 // collectToolDefinitionProblems checks one catalog entry's effect, path field and pattern fields.
-func collectToolDefinitionProblems(tool models.ToolDefinition) []string {
+func collectToolDefinitionProblems(tool sharedmodels.ToolDefinition) []string {
 	problems := []string{}
 	switch tool.Effect {
-	case models.EffectRead, models.EffectWrite, models.EffectExternalWrite:
+	case sharedmodels.EffectRead, sharedmodels.EffectWrite, sharedmodels.EffectExternalWrite:
 	default:
 		problems = append(problems, fmt.Sprintf("tool %q has effect %q (want read, write or external_write)", tool.Name, tool.Effect))
 	}
-	if tool.Effect == models.EffectWrite && tool.PathField == "" {
+	if tool.Effect == sharedmodels.EffectWrite && tool.PathField == "" {
 		problems = append(problems, fmt.Sprintf("write tool %q has no path_field", tool.Name))
 	}
 	if len(tool.PatternFields) > 0 && tool.PathField == "" {

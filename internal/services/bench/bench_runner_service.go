@@ -13,7 +13,7 @@ import (
 
 	"harness_cli/internal/adapters"
 	"harness_cli/internal/apperrors/bencherrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/benchmodels"
 	"harness_cli/internal/repositories/benchrepositories"
 	"harness_cli/internal/services/deploy"
 	"harness_cli/internal/services/shared"
@@ -41,18 +41,18 @@ const benchExitCodeNotExited = -1
 // each call gets its own random run id and writes only its own run folder.
 type BenchRunnerService interface {
 	// LoadBenchTasks reads, filters and checks tasks (R04–R08).
-	LoadBenchTasks(tasksDirectory string, filter string) ([]models.BenchTask, error)
+	LoadBenchTasks(tasksDirectory string, filter string) ([]benchmodels.BenchTask, error)
 	// RunBench is LoadBenchTasks followed by RunTasks.
-	RunBench(ctx context.Context, options models.BenchRunOptions) (*models.BenchRun, error)
+	RunBench(ctx context.Context, options benchmodels.BenchRunOptions) (*benchmodels.BenchRun, error)
 	// RunTasks runs the given tasks in the given order (S70 passes its own order).
-	RunTasks(ctx context.Context, options models.BenchRunOptions, tasks []models.BenchTask) (*models.BenchRun, error)
+	RunTasks(ctx context.Context, options benchmodels.BenchRunOptions, tasks []benchmodels.BenchTask) (*benchmodels.BenchRun, error)
 }
 
 // AblatedBenchRunnerService runs ForgeBench tasks with one part of Forge switched off in every child (S75 D13).
 // It is a second interface over the same runner, so BenchRunnerService stays as S67 wrote it.
 type AblatedBenchRunnerService interface {
 	// RunAblatedTasks is RunTasks with "--ablation <name>" given to every child forge exec; "" behaves like RunTasks.
-	RunAblatedTasks(ctx context.Context, options models.BenchRunOptions, ablation string, tasks []models.BenchTask) (*models.BenchRun, error)
+	RunAblatedTasks(ctx context.Context, options benchmodels.BenchRunOptions, ablation string, tasks []benchmodels.BenchTask) (*benchmodels.BenchRun, error)
 }
 
 // BenchRunnerDependencies are the ports the runner needs.
@@ -110,7 +110,7 @@ func newBenchRunner(dependencies BenchRunnerDependencies, settings BenchRunnerSe
 }
 
 // RunBench checks the options, loads the tasks and runs them (forge bench run).
-func (service *benchRunnerService) RunBench(ctx context.Context, options models.BenchRunOptions) (*models.BenchRun, error) {
+func (service *benchRunnerService) RunBench(ctx context.Context, options benchmodels.BenchRunOptions) (*benchmodels.BenchRun, error) {
 	// 1. Check the options before any task is read.
 	if err := service.guardBenchRunOptions(options); err != nil {
 		return nil, service.logBenchFailure(err, "")
@@ -125,7 +125,7 @@ func (service *benchRunnerService) RunBench(ctx context.Context, options models.
 }
 
 // LoadBenchTasks reads every task of the source, keeps the ones the filter names and checks them (R04–R08).
-func (service *benchRunnerService) LoadBenchTasks(tasksDirectory string, filter string) ([]models.BenchTask, error) {
+func (service *benchRunnerService) LoadBenchTasks(tasksDirectory string, filter string) ([]benchmodels.BenchTask, error) {
 	// 1. Choose where the tasks come from: the embedded seed tasks or a folder.
 	source := service.benchTaskSourceName(tasksDirectory)
 	taskRepository := service.benchTaskRepositoryFor(tasksDirectory, source)
@@ -143,17 +143,17 @@ func (service *benchRunnerService) LoadBenchTasks(tasksDirectory string, filter 
 }
 
 // RunTasks runs the given tasks, each in its own folder, and saves run.json at the start and at the end.
-func (service *benchRunnerService) RunTasks(ctx context.Context, options models.BenchRunOptions, tasks []models.BenchTask) (*models.BenchRun, error) {
+func (service *benchRunnerService) RunTasks(ctx context.Context, options benchmodels.BenchRunOptions, tasks []benchmodels.BenchTask) (*benchmodels.BenchRun, error) {
 	return service.runTasksWithAblation(ctx, options, "", tasks)
 }
 
 // RunAblatedTasks runs the given tasks like RunTasks, with the ablation passed to every child forge exec (S75 R05).
-func (service *benchRunnerService) RunAblatedTasks(ctx context.Context, options models.BenchRunOptions, ablation string, tasks []models.BenchTask) (*models.BenchRun, error) {
+func (service *benchRunnerService) RunAblatedTasks(ctx context.Context, options benchmodels.BenchRunOptions, ablation string, tasks []benchmodels.BenchTask) (*benchmodels.BenchRun, error) {
 	return service.runTasksWithAblation(ctx, options, ablation, tasks)
 }
 
 // runTasksWithAblation is the story of one bench run; a blank ablation is a plain S67 run.
-func (service *benchRunnerService) runTasksWithAblation(ctx context.Context, options models.BenchRunOptions, ablation string, tasks []models.BenchTask) (*models.BenchRun, error) {
+func (service *benchRunnerService) runTasksWithAblation(ctx context.Context, options benchmodels.BenchRunOptions, ablation string, tasks []benchmodels.BenchTask) (*benchmodels.BenchRun, error) {
 	// 1. Check the options, the ablation and the tasks again: S70 calls RunTasks directly.
 	if err := service.guardBenchRunOptions(options); err != nil {
 		return nil, service.logBenchFailure(err, "")
@@ -238,12 +238,12 @@ func (service *benchRunnerService) benchTaskRepositoryFor(tasksDirectory string,
 }
 
 // readAllBenchTasks lists the task ids once and reads every task in that order (R05).
-func readAllBenchTasks(taskRepository benchrepositories.BenchTaskRepository, source string) ([]models.BenchTask, error) {
+func readAllBenchTasks(taskRepository benchrepositories.BenchTaskRepository, source string) ([]benchmodels.BenchTask, error) {
 	taskIDs, err := taskRepository.ListTaskIDs()
 	if err != nil {
 		return nil, benchTaskLoadError(source, "", err)
 	}
-	tasks := []models.BenchTask{}
+	tasks := []benchmodels.BenchTask{}
 	for _, taskID := range taskIDs {
 		task, err := taskRepository.FindTask(taskID)
 		if err != nil {
@@ -272,7 +272,7 @@ func benchTaskLoadError(source string, taskID string, err error) error {
 
 // filterBenchTasks keeps a task when a comma-separated term equals its id or its category (R06).
 // A filter with only blank terms keeps every task.
-func filterBenchTasks(tasks []models.BenchTask, filter string) []models.BenchTask {
+func filterBenchTasks(tasks []benchmodels.BenchTask, filter string) []benchmodels.BenchTask {
 	terms := []string{}
 	for _, term := range strings.Split(filter, ",") {
 		trimmedTerm := strings.TrimSpace(term)
@@ -283,7 +283,7 @@ func filterBenchTasks(tasks []models.BenchTask, filter string) []models.BenchTas
 	if len(terms) == 0 {
 		return tasks
 	}
-	keptTasks := []models.BenchTask{}
+	keptTasks := []benchmodels.BenchTask{}
 	for _, task := range tasks {
 		if benchRunnerListHolds(terms, task.ID) || benchRunnerListHolds(terms, task.Category) {
 			keptTasks = append(keptTasks, task)
@@ -309,16 +309,16 @@ func BenchRunFilePath(outputDirectory string, runID string) string {
 }
 
 // newRunningBenchRun builds the run.json saved before any task starts: status running, every task pending.
-func newRunningBenchRun(runID string, startedAt time.Time, options models.BenchRunOptions, binaryPath string, tasks []models.BenchTask) *models.BenchRun {
-	pendingTasks := []models.BenchTaskRun{}
+func newRunningBenchRun(runID string, startedAt time.Time, options benchmodels.BenchRunOptions, binaryPath string, tasks []benchmodels.BenchTask) *benchmodels.BenchRun {
+	pendingTasks := []benchmodels.BenchTaskRun{}
 	for _, task := range tasks {
 		pendingTasks = append(pendingTasks, newPendingBenchTaskRun(runID, task, options.OutputDirectory))
 	}
-	return &models.BenchRun{
-		SchemaVersion:      models.CurrentBenchRunSchemaVersion,
+	return &benchmodels.BenchRun{
+		SchemaVersion:      benchmodels.CurrentBenchRunSchemaVersion,
 		RunID:              runID,
 		Label:              options.Label,
-		Status:             models.BenchRunStatusRunning,
+		Status:             benchmodels.BenchRunStatusRunning,
 		BinaryPath:         binaryPath,
 		TasksDirectory:     options.TasksDirectory,
 		Filter:             options.Filter,
@@ -331,14 +331,14 @@ func newRunningBenchRun(runID string, startedAt time.Time, options models.BenchR
 }
 
 // newPendingBenchTaskRun is a task that has not run yet; its exit code is -1 until a child exits.
-func newPendingBenchTaskRun(runID string, task models.BenchTask, outputDirectory string) models.BenchTaskRun {
-	return models.BenchTaskRun{
-		SchemaVersion: models.CurrentBenchRunSchemaVersion,
+func newPendingBenchTaskRun(runID string, task benchmodels.BenchTask, outputDirectory string) benchmodels.BenchTaskRun {
+	return benchmodels.BenchTaskRun{
+		SchemaVersion: benchmodels.CurrentBenchRunSchemaVersion,
 		RunID:         runID,
 		TaskID:        task.ID,
 		Category:      task.Category,
 		Difficulty:    task.Difficulty,
-		Status:        models.BenchTaskStatusPending,
+		Status:        benchmodels.BenchTaskStatusPending,
 		ExitCode:      benchExitCodeNotExited,
 		TaskFolder:    benchrepositories.BenchTaskFolder(outputDirectory, runID, task.ID),
 	}
@@ -348,8 +348,8 @@ func newPendingBenchTaskRun(runID string, task models.BenchTask, outputDirectory
 // A task RunBounded never started (the run was cancelled) still goes through runOneBenchTask, which sees the
 // cancelled context and records it as cancelled with its empty output files, task.json and log line (R16, R19, R20).
 // It returns the results in task order and the first save error, in task order.
-func (service *benchRunnerService) runAllBenchTasks(ctx context.Context, run *models.BenchRun, tasks []models.BenchTask, options models.BenchRunOptions, binaryPath string, ablation string) ([]models.BenchTaskRun, error) {
-	taskRuns := make([]models.BenchTaskRun, len(tasks))
+func (service *benchRunnerService) runAllBenchTasks(ctx context.Context, run *benchmodels.BenchRun, tasks []benchmodels.BenchTask, options benchmodels.BenchRunOptions, binaryPath string, ablation string) ([]benchmodels.BenchTaskRun, error) {
+	taskRuns := make([]benchmodels.BenchTaskRun, len(tasks))
 	jobs := []func(context.Context) error{}
 	for index := range tasks {
 		taskIndex := index
@@ -374,7 +374,7 @@ func (service *benchRunnerService) runAllBenchTasks(ctx context.Context, run *mo
 }
 
 // runOneBenchTask runs one task in its own folder and saves its files. The error is only a save failure (R25).
-func (service *benchRunnerService) runOneBenchTask(ctx context.Context, run *models.BenchRun, task models.BenchTask, options models.BenchRunOptions, binaryPath string, ablation string) (models.BenchTaskRun, error) {
+func (service *benchRunnerService) runOneBenchTask(ctx context.Context, run *benchmodels.BenchRun, task benchmodels.BenchTask, options benchmodels.BenchRunOptions, binaryPath string, ablation string) (benchmodels.BenchTaskRun, error) {
 	// 1. Plan the task's folders and its environment, and note when it started.
 	workspace := PlanBenchWorkspace(service.settings.ProjectDirectory, options.OutputDirectory, run.RunID, task.ID)
 	environment := BuildBenchEnvironment(service.settings.BaseEnvironment, service.settings.ProjectDirectory, workspace)
@@ -383,14 +383,14 @@ func (service *benchRunnerService) runOneBenchTask(ctx context.Context, run *mod
 
 	// 2. A cancelled run never starts the task; it is recorded as cancelled (R16).
 	if ctx.Err() != nil {
-		outcome := newNotStartedBenchTaskOutcome(models.BenchTaskStatusCancelled, models.BenchInfraReasonNone)
+		outcome := newNotStartedBenchTaskOutcome(benchmodels.BenchTaskStatusCancelled, benchmodels.BenchInfraReasonNone)
 		return service.saveBenchTaskResult(options.OutputDirectory, taskRun, startedAt, outcome, environment, ablation)
 	}
 
 	// 3. Write persona.yaml, the workspace marker and tmp/.keep; when that fails the child never starts (R13, R21).
 	if err := service.prepareBenchWorkspace(options.OutputDirectory, run.RunID, task); err != nil {
 		service.logger.Error("preparing a bench task folder failed", "run_id", run.RunID, "task_id", task.ID, "error", err)
-		outcome := newNotStartedBenchTaskOutcome(models.BenchTaskStatusErrorInfra, models.BenchInfraReasonWorkspaceFailed)
+		outcome := newNotStartedBenchTaskOutcome(benchmodels.BenchTaskStatusErrorInfra, benchmodels.BenchInfraReasonWorkspaceFailed)
 		return service.saveBenchTaskResult(options.OutputDirectory, taskRun, startedAt, outcome, environment, ablation)
 	}
 
@@ -404,12 +404,12 @@ func (service *benchRunnerService) runOneBenchTask(ctx context.Context, run *mod
 // benchTaskOutcome is how one task ended: the child's result (empty when it never started), its status and reason.
 type benchTaskOutcome struct {
 	result adapters.ProcessResult
-	status models.BenchTaskStatus
-	reason models.BenchInfraReason
+	status benchmodels.BenchTaskStatus
+	reason benchmodels.BenchInfraReason
 }
 
 // newNotStartedBenchTaskOutcome is the outcome of a task whose child never started: no output and exit code -1.
-func newNotStartedBenchTaskOutcome(status models.BenchTaskStatus, reason models.BenchInfraReason) benchTaskOutcome {
+func newNotStartedBenchTaskOutcome(status benchmodels.BenchTaskStatus, reason benchmodels.BenchInfraReason) benchTaskOutcome {
 	return benchTaskOutcome{
 		result: adapters.ProcessResult{ExitCode: benchExitCodeNotExited},
 		status: status,
@@ -418,7 +418,7 @@ func newNotStartedBenchTaskOutcome(status models.BenchTaskStatus, reason models.
 }
 
 // prepareBenchWorkspace writes persona.yaml beside the workspace, the workspace marker and tmp/.keep (R13).
-func (service *benchRunnerService) prepareBenchWorkspace(outputDirectory string, runID string, task models.BenchTask) error {
+func (service *benchRunnerService) prepareBenchWorkspace(outputDirectory string, runID string, task benchmodels.BenchTask) error {
 	if err := service.benchRunRepository.SaveBenchPersona(outputDirectory, runID, task.ID, task.Persona); err != nil {
 		return err
 	}
@@ -427,7 +427,7 @@ func (service *benchRunnerService) prepareBenchWorkspace(outputDirectory string,
 
 // runBenchExec runs forge exec for the task in its workspace and classifies the result (§4.4).
 // A child that did not exit by itself gets exit code -1. A non-blank ablation goes right after "exec" (S75 R06).
-func (service *benchRunnerService) runBenchExec(ctx context.Context, task models.BenchTask, options models.BenchRunOptions, binaryPath string, workspace BenchWorkspace, environment []string, ablation string) benchTaskOutcome {
+func (service *benchRunnerService) runBenchExec(ctx context.Context, task benchmodels.BenchTask, options benchmodels.BenchRunOptions, binaryPath string, workspace BenchWorkspace, environment []string, ablation string) benchTaskOutcome {
 	request := adapters.ProcessRequest{
 		Command:          WithAblationArgument(BuildBenchExecCommand(binaryPath, workspace, task.Request), ablation),
 		WorkingDirectory: workspace.WorkspaceFolder,
@@ -445,7 +445,7 @@ func (service *benchRunnerService) runBenchExec(ctx context.Context, task models
 
 // saveBenchTaskResult records the outcome with the finish time from the clock, saves the task's files and logs
 // one Info line (R19, R20); an ablated run adds the ablation to that line (S75 R07). The error is only a save failure.
-func (service *benchRunnerService) saveBenchTaskResult(outputDirectory string, taskRun models.BenchTaskRun, startedAt time.Time, outcome benchTaskOutcome, environment []string, ablation string) (models.BenchTaskRun, error) {
+func (service *benchRunnerService) saveBenchTaskResult(outputDirectory string, taskRun benchmodels.BenchTaskRun, startedAt time.Time, outcome benchTaskOutcome, environment []string, ablation string) (benchmodels.BenchTaskRun, error) {
 	recordBenchTaskOutcome(&taskRun, outcome, startedAt, service.clock().UTC())
 	saveError := service.saveBenchTaskFiles(outputDirectory, taskRun, outcome.result, environment)
 	logAttributes := []any{shared.LogKeyRunID, taskRun.RunID, "task_id", taskRun.TaskID, "status", string(taskRun.Status),
@@ -459,7 +459,7 @@ func (service *benchRunnerService) saveBenchTaskResult(outputDirectory string, t
 
 // recordBenchTaskOutcome fills in the status, exit code, times and event lines of a finished task (R20).
 // A clock that goes back gives a wall time of 0.
-func recordBenchTaskOutcome(taskRun *models.BenchTaskRun, outcome benchTaskOutcome, startedAt time.Time, finishedAt time.Time) {
+func recordBenchTaskOutcome(taskRun *benchmodels.BenchTaskRun, outcome benchTaskOutcome, startedAt time.Time, finishedAt time.Time) {
 	taskRun.Status = outcome.status
 	taskRun.InfraReason = outcome.reason
 	taskRun.ExitCode = outcome.result.ExitCode
@@ -473,7 +473,7 @@ func recordBenchTaskOutcome(taskRun *models.BenchTaskRun, outcome benchTaskOutco
 }
 
 // saveBenchTaskFiles saves the redacted stdout and stderr, then task.json; it tries both and returns the first failure.
-func (service *benchRunnerService) saveBenchTaskFiles(outputDirectory string, taskRun models.BenchTaskRun, result adapters.ProcessResult, environment []string) error {
+func (service *benchRunnerService) saveBenchTaskFiles(outputDirectory string, taskRun benchmodels.BenchTaskRun, result adapters.ProcessResult, environment []string) error {
 	var firstSaveError error
 	stdout := RedactBenchOutput(result.Stdout, environment)
 	stderr := RedactBenchOutput(result.Stderr, environment)
@@ -498,38 +498,38 @@ func (service *benchRunnerService) keepFirstSaveError(firstSaveError error, savi
 }
 
 // finishBenchRun records every task, the counts, the finish time and the final status (R23).
-func finishBenchRun(run *models.BenchRun, taskRuns []models.BenchTaskRun, runContextError error, finishedAt time.Time) {
+func finishBenchRun(run *benchmodels.BenchRun, taskRuns []benchmodels.BenchTaskRun, runContextError error, finishedAt time.Time) {
 	run.Tasks = taskRuns
 	run.FinishedAt = &finishedAt
-	run.Counts = models.BenchRunCounts{}
+	run.Counts = benchmodels.BenchRunCounts{}
 	for _, taskRun := range taskRuns {
 		switch taskRun.Status {
-		case models.BenchTaskStatusCompleted:
+		case benchmodels.BenchTaskStatusCompleted:
 			run.Counts.Completed++
-		case models.BenchTaskStatusErrorInfra:
+		case benchmodels.BenchTaskStatusErrorInfra:
 			run.Counts.ErrorInfra++
-		case models.BenchTaskStatusCancelled:
+		case benchmodels.BenchTaskStatusCancelled:
 			run.Counts.Cancelled++
 		default:
 			// Pending tasks are not counted.
 		}
 	}
-	run.Status = models.BenchRunStatusCompleted
+	run.Status = benchmodels.BenchRunStatusCompleted
 	if run.Counts.ErrorInfra > 0 {
-		run.Status = models.BenchRunStatusIncomplete
+		run.Status = benchmodels.BenchRunStatusIncomplete
 	}
 	if runContextError != nil || run.Counts.Cancelled > 0 {
-		run.Status = models.BenchRunStatusCancelled
+		run.Status = benchmodels.BenchRunStatusCancelled
 	}
 }
 
 // benchRunStatusError is the error a finished run's status calls for (R24): none, exit 9 or exit 10.
-func benchRunStatusError(run *models.BenchRun) error {
+func benchRunStatusError(run *benchmodels.BenchRun) error {
 	summaryPath := BenchRunFilePath(run.OutputDirectory, run.RunID)
 	switch run.Status {
-	case models.BenchRunStatusIncomplete:
+	case benchmodels.BenchRunStatusIncomplete:
 		return bencherrors.NewErrBenchTasksInfraFailed(run.RunID, run.Counts.ErrorInfra, summaryPath)
-	case models.BenchRunStatusCancelled:
+	case benchmodels.BenchRunStatusCancelled:
 		return bencherrors.NewErrBenchRunCancelled(run.RunID, summaryPath)
 	default:
 		return nil

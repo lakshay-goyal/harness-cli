@@ -9,7 +9,7 @@ import (
 
 	"harness_cli/internal/adapters"
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/testutil"
 )
 
@@ -56,15 +56,15 @@ func TestGateDeniesRequestsThatDoNotMatchTheRun(t *testing.T) {
 		expectDenyEvent   bool
 		expectNoGateEvent bool
 	}{
-		{name: "params are not JSON (E25)", params: `{bad json`, expectedRule: models.RuleInvalidRequest, expectNoGateEvent: true},
-		{name: "input_json missing (E25)", params: sidecarCoreGateParams(sidecarCoreTestRunID, "build", "builder", "Write", ""), expectedRule: models.RuleInvalidRequest},
-		{name: "input_json null", params: sidecarCoreGateParams(sidecarCoreTestRunID, "build", "builder", "Write", "null"), expectedRule: models.RuleInvalidRequest},
-		{name: "empty tool name", params: sidecarCoreGateParams(sidecarCoreTestRunID, "build", "builder", "", sidecarCoreWriteInput), expectedRule: models.RuleInvalidRequest},
-		{name: "unknown run (E26)", params: sidecarCoreGateParams("run-unknown", "build", "builder", "Write", sidecarCoreWriteInput), expectedRule: models.RuleInvalidRequest, expectNoGateEvent: true},
-		{name: "claims deploy phase (E27)", params: sidecarCoreGateParams(sidecarCoreTestRunID, "deploy", "builder", "Write", sidecarCoreWriteInput), expectedRule: models.RuleInvalidRequest, expectDenyEvent: true},
-		{name: "claims judge profile (E28)", params: sidecarCoreGateParams(sidecarCoreTestRunID, "build", "judge", "Write", sidecarCoreWriteInput), expectedRule: models.RuleInvalidRequest, expectDenyEvent: true},
-		{name: "tool not allowed (E29)", params: sidecarCoreGateParams(sidecarCoreTestRunID, "build", "builder", "Bash", `{"command":"ls"}`), expectedRule: models.RuleToolNotAllowed, expectDenyEvent: true},
-		{name: "tool name differs only in case", params: sidecarCoreGateParams(sidecarCoreTestRunID, "build", "builder", "write", sidecarCoreWriteInput), expectedRule: models.RuleToolNotAllowed, expectDenyEvent: true},
+		{name: "params are not JSON (E25)", params: `{bad json`, expectedRule: sharedmodels.RuleInvalidRequest, expectNoGateEvent: true},
+		{name: "input_json missing (E25)", params: sidecarCoreGateParams(sidecarCoreTestRunID, "build", "builder", "Write", ""), expectedRule: sharedmodels.RuleInvalidRequest},
+		{name: "input_json null", params: sidecarCoreGateParams(sidecarCoreTestRunID, "build", "builder", "Write", "null"), expectedRule: sharedmodels.RuleInvalidRequest},
+		{name: "empty tool name", params: sidecarCoreGateParams(sidecarCoreTestRunID, "build", "builder", "", sidecarCoreWriteInput), expectedRule: sharedmodels.RuleInvalidRequest},
+		{name: "unknown run (E26)", params: sidecarCoreGateParams("run-unknown", "build", "builder", "Write", sidecarCoreWriteInput), expectedRule: sharedmodels.RuleInvalidRequest, expectNoGateEvent: true},
+		{name: "claims deploy phase (E27)", params: sidecarCoreGateParams(sidecarCoreTestRunID, "deploy", "builder", "Write", sidecarCoreWriteInput), expectedRule: sharedmodels.RuleInvalidRequest, expectDenyEvent: true},
+		{name: "claims judge profile (E28)", params: sidecarCoreGateParams(sidecarCoreTestRunID, "build", "judge", "Write", sidecarCoreWriteInput), expectedRule: sharedmodels.RuleInvalidRequest, expectDenyEvent: true},
+		{name: "tool not allowed (E29)", params: sidecarCoreGateParams(sidecarCoreTestRunID, "build", "builder", "Bash", `{"command":"ls"}`), expectedRule: sharedmodels.RuleToolNotAllowed, expectDenyEvent: true},
+		{name: "tool name differs only in case", params: sidecarCoreGateParams(sidecarCoreTestRunID, "build", "builder", "write", sidecarCoreWriteInput), expectedRule: sharedmodels.RuleToolNotAllowed, expectDenyEvent: true},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -96,8 +96,8 @@ func TestGateDeniesRequestsThatDoNotMatchTheRun(t *testing.T) {
 // T25 (R15, D04): the decider is asked with Forge's own phase and profile and the host's tool details; its answer is returned.
 func TestGateAsksDeciderWithTheRunsPhaseAndProfile(t *testing.T) {
 	fixture := newSidecarCoreFixture()
-	deciderDecision := models.ToolCallDecision{Allow: false, Rule: models.RuleProtectedPath, Reason: "Write to .forge/judge/x is a protected path"}
-	fixture.decider.decisions = []models.ToolCallDecision{deciderDecision}
+	deciderDecision := sharedmodels.ToolCallDecision{Allow: false, Rule: sharedmodels.RuleProtectedPath, Reason: "Write to .forge/judge/x is a protected path"}
+	fixture.decider.decisions = []sharedmodels.ToolCallDecision{deciderDecision}
 	params := `{"run_id":"` + sidecarCoreTestRunID + `","phase":"build","profile_name":"builder","tool_name":"Write","input_json":` + sidecarCoreWriteInput + `,"target_path":".forge/judge/x","effect_class":"write"}`
 
 	_, err := sidecarCoreRunWithGateSteps(t, fixture, []sidecarCoreFakeStep{sidecarCoreGateStep(params)})
@@ -110,8 +110,8 @@ func TestGateAsksDeciderWithTheRunsPhaseAndProfile(t *testing.T) {
 		t.Fatalf("expected one decider request, got %d", len(requests))
 	}
 	request := requests[0]
-	if request.Phase != string(models.PhaseBuild) || request.ProfileName != models.ProfileBuilder || request.ToolName != "Write" ||
-		request.TargetPath != ".forge/judge/x" || request.EffectClass != models.EffectWrite {
+	if request.Phase != string(sharedmodels.PhaseBuild) || request.ProfileName != sharedmodels.ProfileBuilder || request.ToolName != "Write" ||
+		request.TargetPath != ".forge/judge/x" || request.EffectClass != sharedmodels.EffectWrite {
 		t.Errorf("unexpected decider request: %+v", request)
 	}
 	if compactJSON(t, request.InputJSON) != sidecarCoreWriteInput {
@@ -128,7 +128,7 @@ func TestGateTurnsCaptureIntoNoAllowAndDeniesWithoutDecider(t *testing.T) {
 
 	t.Run("capture (E30)", func(t *testing.T) {
 		fixture := newSidecarCoreFixture()
-		fixture.decider.decisions = []models.ToolCallDecision{{Allow: true, Capture: true, Rule: models.RuleExternalWriteCaptured, Reason: "captured"}}
+		fixture.decider.decisions = []sharedmodels.ToolCallDecision{{Allow: true, Capture: true, Rule: sharedmodels.RuleExternalWriteCaptured, Reason: "captured"}}
 
 		sink, err := sidecarCoreRunWithGateSteps(t, fixture, []sidecarCoreFakeStep{sidecarCoreGateStep(gateParams)})
 
@@ -136,7 +136,7 @@ func TestGateTurnsCaptureIntoNoAllowAndDeniesWithoutDecider(t *testing.T) {
 			t.Fatalf("expected the run to finish, got %v", err)
 		}
 		decision := sidecarCoreDecisionOf(t, sidecarCoreOnlyAnswer(t, fixture.client))
-		if decision.Allow || !decision.Capture || decision.Rule != models.RuleExternalWriteCaptured {
+		if decision.Allow || !decision.Capture || decision.Rule != sharedmodels.RuleExternalWriteCaptured {
 			t.Errorf("expected allow false, capture true, got %+v", decision)
 		}
 		decisionEvents := sidecarCoreGateDecisionEvents(t, sink.recordedEvents())
@@ -164,8 +164,8 @@ func TestGateTurnsCaptureIntoNoAllowAndDeniesWithoutDecider(t *testing.T) {
 		}
 		for _, answer := range answers {
 			decision := sidecarCoreDecisionOf(t, answer)
-			if decision.Allow || decision.Capture || decision.Rule != models.RuleGateMisconfigured {
-				t.Errorf("expected a deny with rule %s, got %+v", models.RuleGateMisconfigured, decision)
+			if decision.Allow || decision.Capture || decision.Rule != sharedmodels.RuleGateMisconfigured {
+				t.Errorf("expected a deny with rule %s, got %+v", sharedmodels.RuleGateMisconfigured, decision)
 			}
 		}
 	})
@@ -174,10 +174,10 @@ func TestGateTurnsCaptureIntoNoAllowAndDeniesWithoutDecider(t *testing.T) {
 // T27 (R16, D05): every answer for an active run is recorded as one gate_decision event, without the tool input.
 func TestGateEmitsOneDecisionEventPerAnswer(t *testing.T) {
 	fixture := newSidecarCoreFixture()
-	fixture.decider.decisions = []models.ToolCallDecision{
-		{Allow: true, Rule: models.RuleAllowed, Reason: "read is fine"},
-		{Allow: false, Rule: models.RuleProtectedPath, Reason: "protected"},
-		{Allow: false, Capture: true, Rule: models.RuleExternalWriteCaptured, Reason: "captured"},
+	fixture.decider.decisions = []sharedmodels.ToolCallDecision{
+		{Allow: true, Rule: sharedmodels.RuleAllowed, Reason: "read is fine"},
+		{Allow: false, Rule: sharedmodels.RuleProtectedPath, Reason: "protected"},
+		{Allow: false, Capture: true, Rule: sharedmodels.RuleExternalWriteCaptured, Reason: "captured"},
 	}
 	gateParams := sidecarCoreGateParams(sidecarCoreTestRunID, "build", "builder", "Write", sidecarCoreWriteInput)
 	steps := []sidecarCoreFakeStep{sidecarCoreGateStep(gateParams), sidecarCoreGateStep(gateParams), sidecarCoreGateStep(gateParams)}
@@ -219,7 +219,7 @@ func TestGateDeniesWhenDecisionCannotBeRecorded(t *testing.T) {
 	result, err := fixture.adapter.Run(context.Background(), sidecarCoreGateRequestForRun(), sink)
 
 	decision := sidecarCoreDecisionOf(t, sidecarCoreOnlyAnswer(t, fixture.client))
-	if decision.Allow || decision.Capture || decision.Rule != models.RuleInvalidRequest || decision.Reason != "the decision could not be recorded" {
+	if decision.Allow || decision.Capture || decision.Rule != sharedmodels.RuleInvalidRequest || decision.Reason != "the decision could not be recorded" {
 		t.Errorf("expected a deny invalid_request \"the decision could not be recorded\", got %+v", decision)
 	}
 	if !errors.Is(err, testutil.ErrDiskFull) || result.StopReason != adapters.StopReasonError {

@@ -15,7 +15,8 @@ import (
 	"harness_cli/internal/apperrors/simulateerrors"
 	"harness_cli/internal/dtos/simulatedtos"
 	"harness_cli/internal/mappers/simulatemappers"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/sharedmodels"
+	"harness_cli/internal/models/verifymodels"
 	"harness_cli/internal/requests"
 )
 
@@ -24,24 +25,24 @@ const simulateCommandRunID = "run-20261128T090000-0a1b2c"
 
 // simulateCommandFakeService returns a fixed run and error and remembers every request SimulatePhase got.
 type simulateCommandFakeService struct {
-	run              *models.SimulationRun
+	run              *verifymodels.SimulationRun
 	err              error
 	receivedRequests []requests.SimulateRequest
 }
 
 // Simulate is not used by the command.
-func (service *simulateCommandFakeService) Simulate(ctx context.Context, request requests.SimulateRequest) (models.LayerResult, string, error) {
-	return models.LayerResult{}, "", fmt.Errorf("Simulate must not be called by forge simulate")
+func (service *simulateCommandFakeService) Simulate(ctx context.Context, request requests.SimulateRequest) (verifymodels.LayerResult, string, error) {
+	return verifymodels.LayerResult{}, "", fmt.Errorf("Simulate must not be called by forge simulate")
 }
 
 // SimulatePhase remembers the request and returns the fixed run and error.
-func (service *simulateCommandFakeService) SimulatePhase(ctx context.Context, request requests.SimulateRequest) (*models.SimulationRun, error) {
+func (service *simulateCommandFakeService) SimulatePhase(ctx context.Context, request requests.SimulateRequest) (*verifymodels.SimulationRun, error) {
 	service.receivedRequests = append(service.receivedRequests, request)
 	return service.run, service.err
 }
 
 // FindLatestSimulation is not used by the command.
-func (service *simulateCommandFakeService) FindLatestSimulation() (*models.SimulationRun, error) {
+func (service *simulateCommandFakeService) FindLatestSimulation() (*verifymodels.SimulationRun, error) {
 	return nil, fmt.Errorf("FindLatestSimulation must not be called by forge simulate")
 }
 
@@ -49,47 +50,47 @@ func (service *simulateCommandFakeService) FindLatestSimulation() (*models.Simul
 var simulateCommandPayloads = []string{`{"text":"Shipping notes for week 49"}`, `{"text":"Launch recap"}`, `{"text":"Friday thread"}`}
 
 // simulateCommandPassingRun is a passing x-posting run with the given number of timeline entries.
-func simulateCommandPassingRun(timelineEntries int) *models.SimulationRun {
-	run := &models.SimulationRun{
-		SchemaVersion: models.CurrentSimulationSchemaVersion,
+func simulateCommandPassingRun(timelineEntries int) *verifymodels.SimulationRun {
+	run := &verifymodels.SimulationRun{
+		SchemaVersion: verifymodels.CurrentSimulationSchemaVersion,
 		RunID:         simulateCommandRunID,
 		Window:        "7d",
 		TimeZone:      "Europe/London",
 		Seed:          1,
-		Layer: models.LayerResult{
-			Status: models.CheckStatusPass,
-			Simulation: &models.SimulationResult{RunID: simulateCommandRunID, Window: "7d", Ledger: map[string]string{
+		Layer: verifymodels.LayerResult{
+			Status: sharedmodels.CheckStatusPass,
+			Simulation: &verifymodels.SimulationResult{RunID: simulateCommandRunID, Window: "7d", Ledger: map[string]string{
 				"entries": "15", "external_writes": "15", "weekend_entries": "0", "duplicate_keys": "0", "entries_without_key": "0",
 				"fires_planned": "15", "fires_succeeded": "15", "fires_failed": "0", "failures_notified": "0/0", "restarts": "0", "faults_injected": "",
 			}},
 			Notes: []string{"zone Europe/London · seed 1 · faults off"},
 		},
-		Assertions: []models.LedgerAssertionResult{
-			{ID: models.AssertionNoDuplicateEffects, Source: models.AssertionSourceBuiltIn, Status: models.CheckStatusPass, Observed: "0 duplicate keys"},
-			{ID: models.AssertionNoLostItems, Source: models.AssertionSourceBuiltIn, Status: models.CheckStatusPass, Observed: "15/15 fires finished"},
-			{ID: models.AssertionFailuresNotified, Source: models.AssertionSourceBuiltIn, Status: models.CheckStatusPass, Observed: "0/0"},
-			{ID: "SC1", Source: models.AssertionSourceCriterion, Text: "≤ 3 posts per weekday", Status: models.CheckStatusPass, Observed: "max 3 per weekday"},
-			{ID: "SC2", Source: models.AssertionSourceCriterion, Text: "exactly 15 posts on weekdays and 0 on weekends", Status: models.CheckStatusPass, Observed: "15 on weekdays; 0 on weekends"},
+		Assertions: []verifymodels.LedgerAssertionResult{
+			{ID: verifymodels.AssertionNoDuplicateEffects, Source: verifymodels.AssertionSourceBuiltIn, Status: sharedmodels.CheckStatusPass, Observed: "0 duplicate keys"},
+			{ID: verifymodels.AssertionNoLostItems, Source: verifymodels.AssertionSourceBuiltIn, Status: sharedmodels.CheckStatusPass, Observed: "15/15 fires finished"},
+			{ID: verifymodels.AssertionFailuresNotified, Source: verifymodels.AssertionSourceBuiltIn, Status: sharedmodels.CheckStatusPass, Observed: "0/0"},
+			{ID: "SC1", Source: verifymodels.AssertionSourceCriterion, Text: "≤ 3 posts per weekday", Status: sharedmodels.CheckStatusPass, Observed: "max 3 per weekday"},
+			{ID: "SC2", Source: verifymodels.AssertionSourceCriterion, Text: "exactly 15 posts on weekdays and 0 on weekends", Status: sharedmodels.CheckStatusPass, Observed: "15 on weekdays; 0 on weekends"},
 		},
-		Timeline:  []models.TimelineEntry{},
+		Timeline:  []verifymodels.TimelineEntry{},
 		CreatedAt: time.Date(2026, 11, 28, 9, 0, 0, 0, time.UTC),
 	}
 	for index := 0; index < timelineEntries; index++ {
 		at := time.Date(2026, 11, 30, 9, 0, 0, 0, time.UTC).Add(time.Duration(index) * 4 * time.Hour)
-		run.Timeline = append(run.Timeline, models.TimelineEntry{
+		run.Timeline = append(run.Timeline, verifymodels.TimelineEntry{
 			At: at, LocalTime: at.Format("Mon 02 Jan 15:04"), NodeID: "publish", Connector: "x", Operation: "posts.create",
-			Effects: models.EffectExternalWrite, PayloadPreview: simulateCommandPayloads[index%len(simulateCommandPayloads)],
+			Effects: sharedmodels.EffectExternalWrite, PayloadPreview: simulateCommandPayloads[index%len(simulateCommandPayloads)],
 		})
 	}
 	return run
 }
 
 // simulateCommandFailingRun is a run whose SC2 failed on a Saturday post, with a control character in a payload.
-func simulateCommandFailingRun() *models.SimulationRun {
+func simulateCommandFailingRun() *verifymodels.SimulationRun {
 	run := simulateCommandPassingRun(2)
-	run.Layer.Status = models.CheckStatusFail
+	run.Layer.Status = sharedmodels.CheckStatusFail
 	run.Layer.Simulation.Ledger["weekend_entries"] = "1"
-	run.Assertions[4] = models.LedgerAssertionResult{ID: "SC2", Source: models.AssertionSourceCriterion, Status: models.CheckStatusFail,
+	run.Assertions[4] = verifymodels.LedgerAssertionResult{ID: "SC2", Source: verifymodels.AssertionSourceCriterion, Status: sharedmodels.CheckStatusFail,
 		Observed: "15 on weekdays; 1 on weekends", Message: "Sat 05 Dec has 1 entry (expected 0)"}
 	run.Timeline[1].PayloadPreview = "{\"text\":\"bad\x1bline\"}"
 	return run
@@ -175,7 +176,7 @@ func TestSimulateCommandCapsTheTimelineAtFiftyLines(t *testing.T) {
 func TestSimulateCommandWithJSONPrintsOneDTO(t *testing.T) {
 	testCases := []struct {
 		name             string
-		run              *models.SimulationRun
+		run              *verifymodels.SimulationRun
 		err              error
 		expectedExitCode int
 	}{

@@ -20,7 +20,10 @@ import (
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/apperrors/verifyerrors"
 	"harness_cli/internal/assets"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/adoptmodels"
+	"harness_cli/internal/models/intakemodels"
+	"harness_cli/internal/models/sharedmodels"
+	"harness_cli/internal/models/verifymodels"
 	"harness_cli/internal/repositories/designrepositories"
 	"harness_cli/internal/repositories/intakerepositories"
 	"harness_cli/internal/requests"
@@ -43,60 +46,60 @@ const (
 type adoptFakeSecretScanner struct{}
 
 // FindLiteralSecrets returns one match per sk-test- token.
-func (adoptFakeSecretScanner) FindLiteralSecrets(text string) []models.SecretMatch {
-	matches := []models.SecretMatch{}
+func (adoptFakeSecretScanner) FindLiteralSecrets(text string) []sharedmodels.SecretMatch {
+	matches := []sharedmodels.SecretMatch{}
 	for _, location := range adoptTestSecretPattern.FindAllStringIndex(text, -1) {
-		matches = append(matches, models.SecretMatch{Rule: models.SecretRuleOpenAIAPIKey, Start: location[0], End: location[1]})
+		matches = append(matches, sharedmodels.SecretMatch{Rule: sharedmodels.SecretRuleOpenAIAPIKey, Start: location[0], End: location[1]})
 	}
 	return matches
 }
 
 // adoptFakePhaseService records every call and returns the scripted state.
 type adoptFakePhaseService struct {
-	state            *models.ProjectState
+	state            *sharedmodels.ProjectState
 	stateError       error
 	appendAuditError error
 	calls            []string
-	auditEntries     []models.AuditEntry
+	auditEntries     []sharedmodels.AuditEntry
 }
 
 // newAdoptFakePhaseService returns a project whose intake is pending.
 func newAdoptFakePhaseService() *adoptFakePhaseService {
-	state := &models.ProjectState{
-		SchemaVersion: models.CurrentProjectStateSchemaVersion,
+	state := &sharedmodels.ProjectState{
+		SchemaVersion: sharedmodels.CurrentProjectStateSchemaVersion,
 		Name:          "demo",
-		Phase:         models.PhaseIntake,
-		Phases:        map[models.ProjectPhase]models.PhaseRecord{models.PhaseIntake: {Status: models.PhaseStatusPending}},
+		Phase:         sharedmodels.PhaseIntake,
+		Phases:        map[sharedmodels.ProjectPhase]sharedmodels.PhaseRecord{sharedmodels.PhaseIntake: {Status: sharedmodels.PhaseStatusPending}},
 	}
 	return &adoptFakePhaseService{state: state}
 }
 
 // CurrentState returns the scripted state or error.
-func (phase *adoptFakePhaseService) CurrentState() (*models.ProjectState, error) {
+func (phase *adoptFakePhaseService) CurrentState() (*sharedmodels.ProjectState, error) {
 	phase.calls = append(phase.calls, "CurrentState")
 	return phase.state, phase.stateError
 }
 
 // StartPhase records the call.
-func (phase *adoptFakePhaseService) StartPhase(projectPhase models.ProjectPhase) error {
+func (phase *adoptFakePhaseService) StartPhase(projectPhase sharedmodels.ProjectPhase) error {
 	phase.calls = append(phase.calls, "StartPhase "+string(projectPhase))
 	return nil
 }
 
 // RecordGate records the call.
-func (phase *adoptFakePhaseService) RecordGate(gate models.GateRecord) error {
+func (phase *adoptFakePhaseService) RecordGate(gate sharedmodels.GateRecord) error {
 	phase.calls = append(phase.calls, "RecordGate "+string(gate.Gate))
 	return nil
 }
 
 // CompletePhase records the call.
-func (phase *adoptFakePhaseService) CompletePhase(projectPhase models.ProjectPhase) error {
+func (phase *adoptFakePhaseService) CompletePhase(projectPhase sharedmodels.ProjectPhase) error {
 	phase.calls = append(phase.calls, "CompletePhase "+string(projectPhase))
 	return nil
 }
 
 // BlockPhase records the call.
-func (phase *adoptFakePhaseService) BlockPhase(projectPhase models.ProjectPhase, reason string) error {
+func (phase *adoptFakePhaseService) BlockPhase(projectPhase sharedmodels.ProjectPhase, reason string) error {
 	phase.calls = append(phase.calls, "BlockPhase "+string(projectPhase))
 	return nil
 }
@@ -108,7 +111,7 @@ func (phase *adoptFakePhaseService) AddBuildCost(costUSD float64) error {
 }
 
 // AppendAudit keeps the entry unless it is scripted to fail.
-func (phase *adoptFakePhaseService) AppendAudit(entry models.AuditEntry) error {
+func (phase *adoptFakePhaseService) AppendAudit(entry sharedmodels.AuditEntry) error {
 	phase.calls = append(phase.calls, "AppendAudit "+entry.Kind)
 	if phase.appendAuditError != nil {
 		return phase.appendAuditError
@@ -118,7 +121,7 @@ func (phase *adoptFakePhaseService) AppendAudit(entry models.AuditEntry) error {
 }
 
 // ListAudit returns the kept entries.
-func (phase *adoptFakePhaseService) ListAudit() ([]models.AuditEntry, error) {
+func (phase *adoptFakePhaseService) ListAudit() ([]sharedmodels.AuditEntry, error) {
 	return phase.auditEntries, nil
 }
 
@@ -130,7 +133,7 @@ type adoptFakeVerifyService struct {
 }
 
 // Verify is not used by adopt.
-func (fakeVerify *adoptFakeVerifyService) Verify(ctx context.Context, request requests.VerifyRequest) (*models.VerifyReport, error) {
+func (fakeVerify *adoptFakeVerifyService) Verify(ctx context.Context, request requests.VerifyRequest) (*verifymodels.VerifyReport, error) {
 	return nil, errors.New("adopt must call RunVerification, not Verify")
 }
 
@@ -142,7 +145,7 @@ func (fakeVerify *adoptFakeVerifyService) RunVerification(ctx context.Context, r
 
 // adoptFakeProfileService returns the architect profile and its prompt.
 type adoptFakeProfileService struct {
-	profile           models.AgentProfile
+	profile           sharedmodels.AgentProfile
 	getProfileError   error
 	systemPromptError error
 	askedNames        []string
@@ -150,12 +153,12 @@ type adoptFakeProfileService struct {
 
 // newAdoptFakeProfileService builds the architect profile with a write allowlist that adopt must NOT pass on.
 func newAdoptFakeProfileService() *adoptFakeProfileService {
-	profile := testutil.TestAgentProfile(models.ProfileArchitect, models.ProfileModePlan, []string{"Read", "Grep"}, []string{".forge/**"}, []string{})
+	profile := testutil.TestAgentProfile(sharedmodels.ProfileArchitect, sharedmodels.ProfileModePlan, []string{"Read", "Grep"}, []string{".forge/**"}, []string{})
 	return &adoptFakeProfileService{profile: profile}
 }
 
 // GetProfile records the name.
-func (service *adoptFakeProfileService) GetProfile(name string) (*models.AgentProfile, error) {
+func (service *adoptFakeProfileService) GetProfile(name string) (*sharedmodels.AgentProfile, error) {
 	service.askedNames = append(service.askedNames, name)
 	if service.getProfileError != nil {
 		return nil, service.getProfileError
@@ -165,12 +168,12 @@ func (service *adoptFakeProfileService) GetProfile(name string) (*models.AgentPr
 }
 
 // ListProfiles returns the one profile.
-func (service *adoptFakeProfileService) ListProfiles() ([]models.AgentProfile, error) {
-	return []models.AgentProfile{service.profile}, nil
+func (service *adoptFakeProfileService) ListProfiles() ([]sharedmodels.AgentProfile, error) {
+	return []sharedmodels.AgentProfile{service.profile}, nil
 }
 
 // GetSystemPrompt returns the fixed prompt.
-func (service *adoptFakeProfileService) GetSystemPrompt(profile models.AgentProfile) (string, error) {
+func (service *adoptFakeProfileService) GetSystemPrompt(profile sharedmodels.AgentProfile) (string, error) {
 	if service.systemPromptError != nil {
 		return "", service.systemPromptError
 	}
@@ -178,7 +181,7 @@ func (service *adoptFakeProfileService) GetSystemPrompt(profile models.AgentProf
 }
 
 // GetToolCatalog returns the test catalog.
-func (service *adoptFakeProfileService) GetToolCatalog() (*models.ToolCatalog, error) {
+func (service *adoptFakeProfileService) GetToolCatalog() (*sharedmodels.ToolCatalog, error) {
 	catalog := testutil.TestToolCatalog()
 	return &catalog, nil
 }
@@ -253,11 +256,11 @@ func adoptTestReadFixtureText(fileName string) string {
 // adoptFakeIntentService runs the real intent service but can add problems to CheckIntent.
 type adoptFakeIntentService struct {
 	intake.IntentService
-	problems []models.ValidationProblem
+	problems []sharedmodels.ValidationProblem
 }
 
 // CheckIntent returns the scripted problems when there are any, else the real answer.
-func (service *adoptFakeIntentService) CheckIntent(intent *models.IntentContract) []models.ValidationProblem {
+func (service *adoptFakeIntentService) CheckIntent(intent *intakemodels.IntentContract) []sharedmodels.ValidationProblem {
 	if len(service.problems) > 0 {
 		return service.problems
 	}
@@ -338,7 +341,7 @@ func newAdoptTestHarness(t *testing.T) *adoptTestHarness {
 		forgeStore:   storage.NewMemoryFileStore(),
 		phase:        newAdoptFakePhaseService(),
 		verify: &adoptFakeVerifyService{outcome: verify.VerifyOutcome{
-			Report:     &models.VerifyReport{Verdict: models.VerdictPass},
+			Report:     &verifymodels.VerifyReport{Verdict: verifymodels.VerdictPass},
 			ReportPath: adoptTestReportPath,
 		}},
 		profile:   newAdoptFakeProfileService(),
@@ -401,7 +404,7 @@ func (harness *adoptTestHarness) putFixture(t *testing.T, fixtureName string, pa
 }
 
 // adopt builds the service and runs one adoption.
-func (harness *adoptTestHarness) adopt(t *testing.T, request AdoptRequest) (models.AdoptOutcome, error) {
+func (harness *adoptTestHarness) adopt(t *testing.T, request AdoptRequest) (adoptmodels.AdoptOutcome, error) {
 	t.Helper()
 
 	return harness.newService(t).Adopt(context.Background(), request)
@@ -542,7 +545,7 @@ func TestAdoptGuardsRefuseUnsafeStarts(t *testing.T) {
 			prepare: func(t *testing.T, harness *adoptTestHarness) {
 				t.Helper()
 				harness.putFixture(t, "lead_reply.n8n.json", "flows/lead_reply.n8n.json")
-				harness.phase.state.Phases[models.PhaseIntake] = models.PhaseRecord{Status: models.PhaseStatusPassed}
+				harness.phase.state.Phases[sharedmodels.PhaseIntake] = sharedmodels.PhaseRecord{Status: sharedmodels.PhaseStatusPassed}
 			},
 			check: func(t *testing.T, err error) {
 				t.Helper()
@@ -856,7 +859,7 @@ func TestAdoptRefusesInvalidSpecOrIntent(t *testing.T) {
 		harness.putFixture(t, "lead_reply.n8n.json", "flows/lead_reply.n8n.json")
 		harness.dependencies.IntentService = &adoptFakeIntentService{
 			IntentService: harness.dependencies.IntentService,
-			problems:      []models.ValidationProblem{{Path: "goal", Message: "goal is required"}},
+			problems:      []sharedmodels.ValidationProblem{{Path: "goal", Message: "goal is required"}},
 		}
 
 		_, err := harness.adopt(t, adoptTestLeadReplyRequest())
@@ -899,7 +902,7 @@ func TestAdoptSavesFilesMarksAssumptionsAndRunsL0(t *testing.T) {
 	if strings.Join(outcome.WrittenFiles, ",") != "prompts/draft_reply.md,intent.yaml,spec.yaml" {
 		t.Errorf("expected relative written files, got %v", outcome.WrittenFiles)
 	}
-	if outcome.VerifyVerdict != models.VerdictPass || outcome.ReportPath != adoptTestReportPath {
+	if outcome.VerifyVerdict != verifymodels.VerdictPass || outcome.ReportPath != adoptTestReportPath {
 		t.Errorf("expected the L0 verdict and report path, got %q and %q", outcome.VerifyVerdict, outcome.ReportPath)
 	}
 	harness.checkSavedIntent(t)
@@ -915,16 +918,16 @@ func (harness *adoptTestHarness) checkSavedIntent(t *testing.T) {
 	if err != nil {
 		t.Fatalf("could not load the saved intent: %v", err)
 	}
-	if intent.Signature != nil || intent.Autonomy != models.AutonomyDraftOnly {
+	if intent.Signature != nil || intent.Autonomy != intakemodels.AutonomyDraftOnly {
 		t.Errorf("expected an unsigned intent at L0, got signature %v and autonomy %q", intent.Signature, intent.Autonomy)
 	}
 	if intent.Goal != `Run the n8n workflow "Lead reply" as the Forge workflow lead-reply` {
 		t.Errorf("unexpected goal %q", intent.Goal)
 	}
-	if intent.OwnerTimezone != "Europe/Berlin" || intent.Trigger.Type != models.IntentTriggerSchedule || intent.Trigger.Cron != "0 9 * * 1-5" {
+	if intent.OwnerTimezone != "Europe/Berlin" || intent.Trigger.Type != intakemodels.IntentTriggerSchedule || intent.Trigger.Cron != "0 9 * * 1-5" {
 		t.Errorf("expected the file's time zone and the spec trigger, got %q and %+v", intent.OwnerTimezone, intent.Trigger)
 	}
-	wantCriteria := []models.SuccessCriterion{{ID: "SC1", Text: "Every run finishes without a node error", Check: models.CriterionCheckDeterministic}}
+	wantCriteria := []intakemodels.SuccessCriterion{{ID: "SC1", Text: "Every run finishes without a node error", Check: intakemodels.CriterionCheckDeterministic}}
 	if len(intent.SuccessCriteria) != 1 || intent.SuccessCriteria[0] != wantCriteria[0] {
 		t.Errorf("expected criteria %+v, got %+v", wantCriteria, intent.SuccessCriteria)
 	}
@@ -978,7 +981,7 @@ func (harness *adoptTestHarness) checkSavedSpecAndPrompt(t *testing.T) {
 }
 
 // checkAuditAndL0 checks the audit entry, the L0 request and that no phase moved.
-func (harness *adoptTestHarness) checkAuditAndL0(t *testing.T, outcome models.AdoptOutcome) {
+func (harness *adoptTestHarness) checkAuditAndL0(t *testing.T, outcome adoptmodels.AdoptOutcome) {
 	t.Helper()
 
 	if len(harness.phase.auditEntries) != 1 {
@@ -1214,7 +1217,7 @@ func TestAdoptReturnsL0ErrorAndKeepsFiles(t *testing.T) {
 		harness := newAdoptTestHarness(t)
 		harness.putFixture(t, "lead_reply.n8n.json", "flows/lead_reply.n8n.json")
 		failure := verifyerrors.NewErrVerificationFailed(adoptTestReportPath, []string{"L0"})
-		harness.verify.outcome = verify.VerifyOutcome{Report: &models.VerifyReport{Verdict: models.VerdictFail}, ReportPath: adoptTestReportPath}
+		harness.verify.outcome = verify.VerifyOutcome{Report: &verifymodels.VerifyReport{Verdict: verifymodels.VerdictFail}, ReportPath: adoptTestReportPath}
 		harness.verify.err = failure
 
 		outcome, err := harness.adopt(t, adoptTestLeadReplyRequest())
@@ -1223,7 +1226,7 @@ func TestAdoptReturnsL0ErrorAndKeepsFiles(t *testing.T) {
 			t.Errorf("expected the S54 error unchanged, got %T: %v", err, err)
 		}
 		adoptTestExpectExitCode(t, err, sharederrors.ExitCodeCheckFailed)
-		if outcome.VerifyVerdict != models.VerdictFail || outcome.ReportPath != adoptTestReportPath || outcome.SpecID != "lead-reply" {
+		if outcome.VerifyVerdict != verifymodels.VerdictFail || outcome.ReportPath != adoptTestReportPath || outcome.SpecID != "lead-reply" {
 			t.Errorf("expected the outcome with the report path next to the error, got %+v", outcome)
 		}
 		harness.expectFilesKept(t)

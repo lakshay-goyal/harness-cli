@@ -10,7 +10,7 @@ import (
 
 	"harness_cli/internal/apperrors/designerrors"
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/storage"
 )
 
@@ -18,17 +18,17 @@ import (
 const dataHandlingRepositoryTestHash = "3f1c0d4e9a1b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f9012a3b4c5d6"
 
 // dataHandlingRepositoryTestRecord returns a full record like the example in spec S80 §4.1.
-func dataHandlingRepositoryTestRecord() *models.DataHandlingRecord {
-	return &models.DataHandlingRecord{
-		SchemaVersion: models.CurrentDataHandlingSchemaVersion,
+func dataHandlingRepositoryTestRecord() *designmodels.DataHandlingRecord {
+	return &designmodels.DataHandlingRecord{
+		SchemaVersion: designmodels.CurrentDataHandlingSchemaVersion,
 		Variant:       "b",
 		Style:         "balanced",
 		SpecHash:      dataHandlingRepositoryTestHash,
 		RecordedAt:    time.Date(2026, 12, 9, 9, 0, 0, 0, time.UTC),
-		Summary: models.DataHandlingSummary{
+		Summary: designmodels.DataHandlingSummary{
 			StaysLocal: false,
-			Flows: []models.DataFlow{{
-				NodeID: "draft", NodeKind: "llm", Category: models.DataDestinationModelProvider, Reason: "it is an llm node",
+			Flows: []designmodels.DataFlow{{
+				NodeID: "draft", NodeKind: "llm", Category: designmodels.DataDestinationModelProvider, Reason: "it is an llm node",
 				Model: "claude-sonnet-4-5", Fields: []string{"research.out.claims"}, Hosts: []string{"api.anthropic.com"}, Declared: true,
 			}},
 			UndeclaredNodeIDs: []string{},

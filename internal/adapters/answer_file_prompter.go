@@ -12,7 +12,7 @@ import (
 	"strings"
 
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/sharedmodels"
 )
 
 // CurrentAnswerFileSchemaVersion is the only answer-file format version Forge reads.
@@ -68,10 +68,10 @@ func NewAnswerFilePrompter(path string) (*AnswerFilePrompter, error) {
 }
 
 // Ask answers the question from the file, by question id first and slot second.
-func (prompter *AnswerFilePrompter) Ask(question models.Question) (models.Answer, error) {
+func (prompter *AnswerFilePrompter) Ask(question sharedmodels.Question) (sharedmodels.Answer, error) {
 	// 1. Check the question itself before looking anything up.
 	if err := CheckQuestion(question); err != nil {
-		return models.Answer{}, err
+		return sharedmodels.Answer{}, err
 	}
 	// 2. Find the entry by id, then by slot, and remember that its key was used.
 	texts, found := prompter.findAnswerTexts(question)
@@ -82,9 +82,9 @@ func (prompter *AnswerFilePrompter) Ask(question models.Question) (models.Answer
 	// 4. Check the texts against the question. A wrong value fails at once.
 	values, err := ResolveAnswerTexts(question, texts)
 	if err != nil {
-		return models.Answer{}, err
+		return sharedmodels.Answer{}, err
 	}
-	return models.Answer{QuestionID: question.ID, Values: values, UsedDefault: false}, nil
+	return sharedmodels.Answer{QuestionID: question.ID, Values: values, UsedDefault: false}, nil
 }
 
 // UnusedAnswerKeys lists, sorted, the answer keys no question has used yet (callers may warn about typos).
@@ -166,9 +166,9 @@ func answerValueToTexts(rawValue json.RawMessage) ([]string, bool) {
 	text := strings.TrimSpace(string(rawValue))
 	switch {
 	case text == "true":
-		return []string{models.ConfirmAnswerYes}, true
+		return []string{sharedmodels.ConfirmAnswerYes}, true
 	case text == "false":
-		return []string{models.ConfirmAnswerNo}, true
+		return []string{sharedmodels.ConfirmAnswerNo}, true
 	case strings.HasPrefix(text, `"`):
 		return jsonStringToTexts(rawValue)
 	case strings.HasPrefix(text, "["):
@@ -206,7 +206,7 @@ func jsonStringListToTexts(rawValue json.RawMessage) ([]string, bool) {
 }
 
 // findAnswerTexts looks the question up by id, then by slot, and marks the found key as used.
-func (prompter *AnswerFilePrompter) findAnswerTexts(question models.Question) ([]string, bool) {
+func (prompter *AnswerFilePrompter) findAnswerTexts(question sharedmodels.Question) ([]string, bool) {
 	for _, key := range []string{question.ID, question.Slot} {
 		texts, found := prompter.answers[key]
 		if key != "" && found {
@@ -218,10 +218,10 @@ func (prompter *AnswerFilePrompter) findAnswerTexts(question models.Question) ([
 }
 
 // defaultAnswerOrError returns the question's default answer, or ErrAnswerMissing when it has none.
-func (prompter *AnswerFilePrompter) defaultAnswerOrError(question models.Question) (models.Answer, error) {
+func (prompter *AnswerFilePrompter) defaultAnswerOrError(question sharedmodels.Question) (sharedmodels.Answer, error) {
 	answer, hasDefault := DefaultAnswer(question)
 	if !hasDefault {
-		return models.Answer{}, sharederrors.NewErrAnswerMissing(question.ID, question.Slot, prompter.path)
+		return sharedmodels.Answer{}, sharederrors.NewErrAnswerMissing(question.ID, question.Slot, prompter.path)
 	}
 	return answer, nil
 }

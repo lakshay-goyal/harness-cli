@@ -6,7 +6,7 @@ import (
 
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/mappers/sharedmappers"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/repositories/sharedrepositories"
 	"harness_cli/internal/requests"
 )
@@ -14,9 +14,9 @@ import (
 // ProjectService creates and reads the Forge project in the current folder.
 type ProjectService interface {
 	// InitProject creates a new project. The request must already be validated.
-	InitProject(request requests.InitProjectRequest) (*models.ProjectState, error)
+	InitProject(request requests.InitProjectRequest) (*sharedmodels.ProjectState, error)
 	// GetProjectStatus returns the saved project.
-	GetProjectStatus() (*models.ProjectState, error)
+	GetProjectStatus() (*sharedmodels.ProjectState, error)
 }
 
 type projectService struct {
@@ -40,7 +40,7 @@ func NewProjectService(
 }
 
 // InitProject creates and saves a new project state in the intake phase.
-func (service *projectService) InitProject(request requests.InitProjectRequest) (*models.ProjectState, error) {
+func (service *projectService) InitProject(request requests.InitProjectRequest) (*sharedmodels.ProjectState, error) {
 	if err := service.guardProjectDoesNotExist(); err != nil {
 		return nil, err
 	}
@@ -57,7 +57,7 @@ func (service *projectService) InitProject(request requests.InitProjectRequest) 
 }
 
 // GetProjectStatus loads the project state saved by InitProject.
-func (service *projectService) GetProjectStatus() (*models.ProjectState, error) {
+func (service *projectService) GetProjectStatus() (*sharedmodels.ProjectState, error) {
 	if err := service.guardProjectExists(); err != nil {
 		return nil, err
 	}

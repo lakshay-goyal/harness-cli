@@ -24,7 +24,10 @@ import (
 	"harness_cli/internal/apperrors/simulateerrors"
 	"harness_cli/internal/apperrors/verifyerrors"
 	"harness_cli/internal/assets"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/intakemodels"
+	"harness_cli/internal/models/researchmodels"
+	"harness_cli/internal/models/sharedmodels"
+	"harness_cli/internal/models/verifymodels"
 	"harness_cli/internal/repositories/intakerepositories"
 	"harness_cli/internal/repositories/researchrepositories"
 	"harness_cli/internal/repositories/simulaterepositories"
@@ -219,25 +222,25 @@ func newHolisticStandardRig(t *testing.T, answers ...holisticJudgeAnswer) *holis
 }
 
 // newHolisticTestIntent is the §4.4 intent: SC1 deterministic, SC2 judged against a rubric.
-func newHolisticTestIntent() *models.IntentContract {
-	return &models.IntentContract{
-		SchemaVersion: models.CurrentIntentSchemaVersion,
+func newHolisticTestIntent() *intakemodels.IntentContract {
+	return &intakemodels.IntentContract{
+		SchemaVersion: intakemodels.CurrentIntentSchemaVersion,
 		Goal:          "Post three times each weekday about my product",
 		OwnerTimezone: "Europe/Berlin",
-		Trigger:       models.IntentTrigger{Type: models.IntentTriggerSchedule, Every: "weekday 09:00"},
-		Autonomy:      models.AutonomyApproveEach,
+		Trigger:       intakemodels.IntentTrigger{Type: intakemodels.IntentTriggerSchedule, Every: "weekday 09:00"},
+		Autonomy:      intakemodels.AutonomyApproveEach,
 		Constraints:   []string{"never post on weekends"},
-		SuccessCriteria: []models.SuccessCriterion{
-			{ID: "SC1", Text: "no post is published twice", Check: models.CriterionCheckDeterministic},
-			{ID: "SC2", Text: "drafts keep a professional tone", Check: models.CriterionCheckJudge, Rubric: "rubric/voice.md"},
+		SuccessCriteria: []intakemodels.SuccessCriterion{
+			{ID: "SC1", Text: "no post is published twice", Check: intakemodels.CriterionCheckDeterministic},
+			{ID: "SC2", Text: "drafts keep a professional tone", Check: intakemodels.CriterionCheckJudge, Rubric: "rubric/voice.md"},
 		},
-		Budget:        models.IntentBudget{LLMUSDPerMonth: 5},
-		FailurePolicy: models.FailurePolicy{Notify: "email", On: []string{"auth_error"}},
+		Budget:        intakemodels.IntentBudget{LLMUSDPerMonth: 5},
+		FailurePolicy: intakemodels.FailurePolicy{Notify: "email", On: []string{"auth_error"}},
 	}
 }
 
 // holisticSaveIntent saves an intent through the real S04 repository.
-func holisticSaveIntent(t *testing.T, fileStore storage.FileStore, intent *models.IntentContract) {
+func holisticSaveIntent(t *testing.T, fileStore storage.FileStore, intent *intakemodels.IntentContract) {
 	t.Helper()
 
 	if err := intakerepositories.NewIntentRepository(fileStore).SaveIntent(intent); err != nil {
@@ -246,7 +249,7 @@ func holisticSaveIntent(t *testing.T, fileStore storage.FileStore, intent *model
 }
 
 // holisticSaveGaps saves a gap list through the real S06 repository.
-func holisticSaveGaps(t *testing.T, fileStore storage.FileStore, gaps []models.Gap) {
+func holisticSaveGaps(t *testing.T, fileStore storage.FileStore, gaps []researchmodels.Gap) {
 	t.Helper()
 
 	if err := researchrepositories.NewResearchRepository(fileStore).SaveGaps(testutil.NewTestGapList(gaps)); err != nil {
@@ -255,12 +258,12 @@ func holisticSaveGaps(t *testing.T, fileStore storage.FileStore, gaps []models.G
 }
 
 // holisticStandardGaps are one pending, one adopted (the §4.4 G2) and one rejected gap.
-func holisticStandardGaps() []models.Gap {
-	adoptedGap := models.Gap{ID: "G2", Severity: models.GapSeverityMust, RequestSays: "post at 9:00", PracticeSays: "honor X rate limits (C7)", ClaimIDs: []string{"C7"}, Decision: models.GapDecisionAdopted}
-	return []models.Gap{
-		testutil.NewTestGap("G1", models.GapSeverityShould, models.GapDecisionPending),
+func holisticStandardGaps() []researchmodels.Gap {
+	adoptedGap := researchmodels.Gap{ID: "G2", Severity: researchmodels.GapSeverityMust, RequestSays: "post at 9:00", PracticeSays: "honor X rate limits (C7)", ClaimIDs: []string{"C7"}, Decision: researchmodels.GapDecisionAdopted}
+	return []researchmodels.Gap{
+		testutil.NewTestGap("G1", researchmodels.GapSeverityShould, researchmodels.GapDecisionPending),
 		adoptedGap,
-		testutil.NewTestGap("G3", models.GapSeverityCould, models.GapDecisionRejected),
+		testutil.NewTestGap("G3", researchmodels.GapSeverityCould, researchmodels.GapDecisionRejected),
 	}
 }
 
@@ -288,8 +291,8 @@ func holisticStandardTranscriptLines() []string {
 }
 
 // holisticStandardFailures is the one failed fire of the §4.4 example.
-func holisticStandardFailures() []models.SimulationFailure {
-	return []models.SimulationFailure{{
+func holisticStandardFailures() []verifymodels.SimulationFailure {
+	return []verifymodels.SimulationFailure{{
 		Fire:        6,
 		FireRunID:   holisticTestFailureRunID,
 		ScheduledAt: time.Date(2026, 12, 2, 13, 0, 0, 0, time.UTC),
@@ -299,16 +302,16 @@ func holisticStandardFailures() []models.SimulationFailure {
 }
 
 // holisticSummaryJSON encodes an S35 summary for runID with the given status and failures.
-func holisticSummaryJSON(t *testing.T, runID string, status string, failures []models.SimulationFailure) string {
+func holisticSummaryJSON(t *testing.T, runID string, status string, failures []verifymodels.SimulationFailure) string {
 	t.Helper()
 
-	summary := models.SimulationSummary{
-		SchemaVersion: models.CurrentSimulationSchemaVersion,
+	summary := verifymodels.SimulationSummary{
+		SchemaVersion: verifymodels.CurrentSimulationSchemaVersion,
 		RunID:         runID,
 		Workflow:      holisticTestWorkflow,
 		Status:        status,
 		Window:        "7d",
-		Fires:         models.SimulationFireCounts{Planned: 15, Succeeded: 14, Failed: 1},
+		Fires:         verifymodels.SimulationFireCounts{Planned: 15, Succeeded: 14, Failed: 1},
 		Restarts:      1,
 		Failures:      failures,
 	}
@@ -326,13 +329,13 @@ func holisticWriteSimulationFixture(t *testing.T, fileStore storage.FileStore, r
 
 	folder := "sim/" + runID + "/"
 	if summaryJSON != "" {
-		holisticWriteTestFile(t, fileStore, folder+models.SimulationSummaryFileName, summaryJSON)
+		holisticWriteTestFile(t, fileStore, folder+verifymodels.SimulationSummaryFileName, summaryJSON)
 	}
 	if ledgerLines != nil {
-		holisticWriteTestFile(t, fileStore, folder+models.SimulationLedgerFileName, holisticJoinLines(ledgerLines))
+		holisticWriteTestFile(t, fileStore, folder+verifymodels.SimulationLedgerFileName, holisticJoinLines(ledgerLines))
 	}
 	if transcriptLines != nil {
-		holisticWriteTestFile(t, fileStore, folder+models.SimulationTranscriptFileName, holisticJoinLines(transcriptLines))
+		holisticWriteTestFile(t, fileStore, folder+verifymodels.SimulationTranscriptFileName, holisticJoinLines(transcriptLines))
 	}
 }
 
@@ -366,7 +369,7 @@ func holisticWriteProjectWithLedger(t *testing.T, fileStore storage.FileStore, l
 
 	holisticSaveIntent(t, fileStore, newHolisticTestIntent())
 	holisticSaveGaps(t, fileStore, holisticStandardGaps())
-	summaryJSON := holisticSummaryJSON(t, holisticTestRunID, models.SimulationStatusCompleted, holisticStandardFailures())
+	summaryJSON := holisticSummaryJSON(t, holisticTestRunID, verifymodels.SimulationStatusCompleted, holisticStandardFailures())
 	holisticWriteSimulationFixture(t, fileStore, holisticTestRunID, holisticLedgerLines(ledgerCount), holisticStandardTranscriptLines(), summaryJSON)
 }
 
@@ -579,9 +582,9 @@ func TestJudgeSimulationReadsOutputsOnlyThroughTheSimulationOutputReader(t *test
 	allowedReadPaths := map[string]bool{
 		"intent.yaml":        true,
 		"research/gaps.json": true,
-		holisticTestSimulationFolder + models.SimulationSummaryFileName:    true,
-		holisticTestSimulationFolder + models.SimulationLedgerFileName:     true,
-		holisticTestSimulationFolder + models.SimulationTranscriptFileName: true,
+		holisticTestSimulationFolder + verifymodels.SimulationSummaryFileName:    true,
+		holisticTestSimulationFolder + verifymodels.SimulationLedgerFileName:     true,
+		holisticTestSimulationFolder + verifymodels.SimulationTranscriptFileName: true,
 	}
 
 	t.Run("ledger:3 is the third ledger line", func(t *testing.T) {
@@ -614,7 +617,7 @@ func TestJudgeSimulationReadsOutputsOnlyThroughTheSimulationOutputReader(t *test
 		memoryStore := storage.NewMemoryFileStore()
 		holisticSaveIntent(t, memoryStore, newHolisticTestIntent())
 		holisticSaveGaps(t, memoryStore, holisticStandardGaps())
-		summaryJSON := holisticSummaryJSON(t, holisticTestRunID, models.SimulationStatusCompleted, nil)
+		summaryJSON := holisticSummaryJSON(t, holisticTestRunID, verifymodels.SimulationStatusCompleted, nil)
 		holisticWriteSimulationFixture(t, memoryStore, holisticTestRunID, nil, holisticStandardTranscriptLines(), summaryJSON)
 		rig := newHolisticRigOnStore(memoryStore, memoryStore, holisticVerdictAnswer(holisticAllPassVerdict(t)))
 
@@ -698,7 +701,7 @@ func TestJudgeSimulationReportsMissingCorruptAndIncompleteSimulations(t *testing
 		checkError       func(t *testing.T, err error)
 	}{
 		{
-			name: "aborted summary", summaryStatus: models.SimulationStatusAborted, expectedExitCode: sharederrors.ExitCodeGateNotPassed,
+			name: "aborted summary", summaryStatus: verifymodels.SimulationStatusAborted, expectedExitCode: sharederrors.ExitCodeGateNotPassed,
 			checkError: func(t *testing.T, err error) {
 				t.Helper()
 
@@ -706,7 +709,7 @@ func TestJudgeSimulationReportsMissingCorruptAndIncompleteSimulations(t *testing
 				if !errors.As(err, &notCompletedError) {
 					t.Fatalf("expected ErrSimulationNotCompleted, got %v", err)
 				}
-				if notCompletedError.RunID != holisticTestRunID || notCompletedError.Status != models.SimulationStatusAborted {
+				if notCompletedError.RunID != holisticTestRunID || notCompletedError.Status != verifymodels.SimulationStatusAborted {
 					t.Errorf("expected run %s and status aborted, got %+v", holisticTestRunID, notCompletedError)
 				}
 			},
@@ -734,7 +737,7 @@ func TestJudgeSimulationReportsMissingCorruptAndIncompleteSimulations(t *testing
 			},
 		},
 		{
-			name: "summary of another run", summaryStatus: models.SimulationStatusCompleted, summaryRunID: "run-20261201T000000-ffffff", expectedExitCode: sharederrors.ExitCodeInternalError,
+			name: "summary of another run", summaryStatus: verifymodels.SimulationStatusCompleted, summaryRunID: "run-20261201T000000-ffffff", expectedExitCode: sharederrors.ExitCodeInternalError,
 			checkError: func(t *testing.T, err error) {
 				t.Helper()
 
@@ -757,7 +760,7 @@ func TestJudgeSimulationReportsMissingCorruptAndIncompleteSimulations(t *testing
 				if !errors.As(err, &unreadableError) {
 					t.Fatalf("expected ErrSimulationOutputUnreadable, got %v", err)
 				}
-				if unreadableError.File != models.SimulationSummaryFileName || unreadableError.Line != 0 {
+				if unreadableError.File != verifymodels.SimulationSummaryFileName || unreadableError.Line != 0 {
 					t.Errorf("expected the S44 reader's summary.json error unchanged, got %+v", unreadableError)
 				}
 			},
@@ -777,39 +780,39 @@ func TestJudgeSimulationReportsMissingCorruptAndIncompleteSimulations(t *testing
 			},
 		},
 		{
-			name: "ledger line 3 is an array", summaryStatus: models.SimulationStatusCompleted, ledgerLines: []string{holisticLedgerLine(1), holisticLedgerLine(2), "[1]"}, expectedExitCode: sharederrors.ExitCodeInternalError,
+			name: "ledger line 3 is an array", summaryStatus: verifymodels.SimulationStatusCompleted, ledgerLines: []string{holisticLedgerLine(1), holisticLedgerLine(2), "[1]"}, expectedExitCode: sharederrors.ExitCodeInternalError,
 			checkError: func(t *testing.T, err error) {
 				t.Helper()
 
-				holisticExpectUnreadableLine(t, err, models.SimulationLedgerFileName, 3)
+				holisticExpectUnreadableLine(t, err, verifymodels.SimulationLedgerFileName, 3)
 			},
 		},
 		{
-			name: "blank line between ledger objects", summaryStatus: models.SimulationStatusCompleted, ledgerLines: []string{holisticLedgerLine(1), "", holisticLedgerLine(3)}, expectedExitCode: sharederrors.ExitCodeInternalError,
+			name: "blank line between ledger objects", summaryStatus: verifymodels.SimulationStatusCompleted, ledgerLines: []string{holisticLedgerLine(1), "", holisticLedgerLine(3)}, expectedExitCode: sharederrors.ExitCodeInternalError,
 			checkError: func(t *testing.T, err error) {
 				t.Helper()
 
-				holisticExpectUnreadableLine(t, err, models.SimulationLedgerFileName, 2)
+				holisticExpectUnreadableLine(t, err, verifymodels.SimulationLedgerFileName, 2)
 			},
 		},
 		{
-			name: "truncated last ledger line", summaryStatus: models.SimulationStatusCompleted, ledgerLines: []string{holisticLedgerLine(1), `{"schema_version":1,"at"`}, expectedExitCode: sharederrors.ExitCodeInternalError,
+			name: "truncated last ledger line", summaryStatus: verifymodels.SimulationStatusCompleted, ledgerLines: []string{holisticLedgerLine(1), `{"schema_version":1,"at"`}, expectedExitCode: sharederrors.ExitCodeInternalError,
 			checkError: func(t *testing.T, err error) {
 				t.Helper()
 
-				holisticExpectUnreadableLine(t, err, models.SimulationLedgerFileName, 2)
+				holisticExpectUnreadableLine(t, err, verifymodels.SimulationLedgerFileName, 2)
 			},
 		},
 		{
-			name: "corrupt transcript line 1", summaryStatus: models.SimulationStatusCompleted, transcriptLines: []string{`{bad`}, expectedExitCode: sharederrors.ExitCodeInternalError,
+			name: "corrupt transcript line 1", summaryStatus: verifymodels.SimulationStatusCompleted, transcriptLines: []string{`{bad`}, expectedExitCode: sharederrors.ExitCodeInternalError,
 			checkError: func(t *testing.T, err error) {
 				t.Helper()
 
-				holisticExpectUnreadableLine(t, err, models.SimulationTranscriptFileName, 1)
+				holisticExpectUnreadableLine(t, err, verifymodels.SimulationTranscriptFileName, 1)
 			},
 		},
 		{
-			name: "unreadable ledger file", summaryStatus: models.SimulationStatusCompleted, failingReadPath: holisticTestSimulationFolder + models.SimulationLedgerFileName, expectedExitCode: sharederrors.ExitCodeInternalError,
+			name: "unreadable ledger file", summaryStatus: verifymodels.SimulationStatusCompleted, failingReadPath: holisticTestSimulationFolder + verifymodels.SimulationLedgerFileName, expectedExitCode: sharederrors.ExitCodeInternalError,
 			checkError: func(t *testing.T, err error) {
 				t.Helper()
 
@@ -890,7 +893,7 @@ func TestJudgeSimulationWithoutCriteriaIsUnknownAndCallsNoJudge(t *testing.T) {
 	memoryStore := storage.NewMemoryFileStore()
 	holisticWriteStandardProject(t, memoryStore)
 	intentWithoutCriteria := newHolisticTestIntent()
-	intentWithoutCriteria.SuccessCriteria = []models.SuccessCriterion{}
+	intentWithoutCriteria.SuccessCriteria = []intakemodels.SuccessCriterion{}
 	holisticSaveIntent(t, memoryStore, intentWithoutCriteria)
 	rig := newHolisticRigOnStore(memoryStore, memoryStore, holisticVerdictAnswer(holisticAllPassVerdict(t)))
 
@@ -899,7 +902,7 @@ func TestJudgeSimulationWithoutCriteriaIsUnknownAndCallsNoJudge(t *testing.T) {
 	if err != nil {
 		t.Fatalf("expected no error, got %v", err)
 	}
-	if outcome.Layer.Status != models.CheckStatusUnknown {
+	if outcome.Layer.Status != sharedmodels.CheckStatusUnknown {
 		t.Errorf("expected status unknown, got %q", outcome.Layer.Status)
 	}
 	if !reflect.DeepEqual(outcome.Layer.Notes, []string{holisticNoCriteriaNote}) {
@@ -983,7 +986,7 @@ func TestJudgeSimulationRetriesInfraFailuresThenReportsErrorInfra(t *testing.T) 
 		name              string
 		answers           func(t *testing.T) []holisticJudgeAnswer
 		expectedAttempts  int
-		expectedStatus    models.CheckStatus
+		expectedStatus    sharedmodels.CheckStatus
 		expectedErrorText string // for error_infra: the last error text; "" when it is a verdict problem
 		minimumWarnings   int
 	}{
@@ -994,7 +997,7 @@ func TestJudgeSimulationRetriesInfraFailuresThenReportsErrorInfra(t *testing.T) 
 
 				return []holisticJudgeAnswer{holisticErrorAnswer(verifyerrors.NewErrJudgeTimedOut("codex", 10*time.Minute)), holisticVerdictAnswer(holisticAllPassVerdict(t))}
 			},
-			expectedAttempts: 2, expectedStatus: models.CheckStatusPass, minimumWarnings: 1,
+			expectedAttempts: 2, expectedStatus: sharedmodels.CheckStatusPass, minimumWarnings: 1,
 		},
 		{
 			name: "preparing the judge failed then a valid verdict",
@@ -1003,7 +1006,7 @@ func TestJudgeSimulationRetriesInfraFailuresThenReportsErrorInfra(t *testing.T) 
 
 				return []holisticJudgeAnswer{holisticErrorAnswer(verifyerrors.NewErrPreparingJudge(testutil.ErrDiskFull)), holisticVerdictAnswer(holisticAllPassVerdict(t))}
 			},
-			expectedAttempts: 2, expectedStatus: models.CheckStatusPass, minimumWarnings: 1,
+			expectedAttempts: 2, expectedStatus: sharedmodels.CheckStatusPass, minimumWarnings: 1,
 		},
 		{
 			name: "judge failed three times",
@@ -1012,7 +1015,7 @@ func TestJudgeSimulationRetriesInfraFailuresThenReportsErrorInfra(t *testing.T) 
 
 				return []holisticJudgeAnswer{holisticErrorAnswer(judgeFailed), holisticErrorAnswer(judgeFailed), holisticErrorAnswer(judgeFailed), holisticVerdictAnswer(holisticAllPassVerdict(t))}
 			},
-			expectedAttempts: 3, expectedStatus: models.CheckStatusErrorInfra, expectedErrorText: judgeFailed.Error(), minimumWarnings: 2,
+			expectedAttempts: 3, expectedStatus: sharedmodels.CheckStatusErrorInfra, expectedErrorText: judgeFailed.Error(), minimumWarnings: 2,
 		},
 		{
 			name: "wrapped timeout three times",
@@ -1022,7 +1025,7 @@ func TestJudgeSimulationRetriesInfraFailuresThenReportsErrorInfra(t *testing.T) 
 				wrapped := fmt.Errorf("asking the judge: %w", verifyerrors.NewErrJudgeTimedOut("codex", time.Minute))
 				return []holisticJudgeAnswer{holisticErrorAnswer(wrapped), holisticErrorAnswer(wrapped), holisticErrorAnswer(wrapped)}
 			},
-			expectedAttempts: 3, expectedStatus: models.CheckStatusErrorInfra, minimumWarnings: 2,
+			expectedAttempts: 3, expectedStatus: sharedmodels.CheckStatusErrorInfra, minimumWarnings: 2,
 		},
 		{
 			name: "verdict invalid error three times",
@@ -1032,7 +1035,7 @@ func TestJudgeSimulationRetriesInfraFailuresThenReportsErrorInfra(t *testing.T) 
 				invalid := verifyerrors.NewErrJudgeVerdictInvalid("codex", "not JSON")
 				return []holisticJudgeAnswer{holisticErrorAnswer(invalid), holisticErrorAnswer(invalid), holisticErrorAnswer(invalid)}
 			},
-			expectedAttempts: 3, expectedStatus: models.CheckStatusErrorInfra, minimumWarnings: 2,
+			expectedAttempts: 3, expectedStatus: sharedmodels.CheckStatusErrorInfra, minimumWarnings: 2,
 		},
 		{
 			name: "three invalid verdicts",
@@ -1041,7 +1044,7 @@ func TestJudgeSimulationRetriesInfraFailuresThenReportsErrorInfra(t *testing.T) 
 
 				return []holisticJudgeAnswer{holisticVerdictAnswer(missingSC2), holisticVerdictAnswer(repeatsSC1), holisticVerdictAnswer(namesSC9), holisticVerdictAnswer(holisticAllPassVerdict(t))}
 			},
-			expectedAttempts: 3, expectedStatus: models.CheckStatusErrorInfra, minimumWarnings: 2,
+			expectedAttempts: 3, expectedStatus: sharedmodels.CheckStatusErrorInfra, minimumWarnings: 2,
 		},
 		{
 			name: "score key, blank evidence on fail and unknown output id are invalid too",
@@ -1050,7 +1053,7 @@ func TestJudgeSimulationRetriesInfraFailuresThenReportsErrorInfra(t *testing.T) 
 
 				return []holisticJudgeAnswer{holisticVerdictAnswer(scoreKey), holisticVerdictAnswer(blankEvidenceOnFail), holisticVerdictAnswer(unknownOutput)}
 			},
-			expectedAttempts: 3, expectedStatus: models.CheckStatusErrorInfra, minimumWarnings: 2,
+			expectedAttempts: 3, expectedStatus: sharedmodels.CheckStatusErrorInfra, minimumWarnings: 2,
 		},
 		{
 			name: "no judge available is not retried",
@@ -1060,7 +1063,7 @@ func TestJudgeSimulationRetriesInfraFailuresThenReportsErrorInfra(t *testing.T) 
 				noJudge := verifyerrors.NewErrNoJudgeAvailable("codex is not on PATH", "the core is not configured")
 				return []holisticJudgeAnswer{holisticErrorAnswer(noJudge), holisticVerdictAnswer(holisticAllPassVerdict(t))}
 			},
-			expectedAttempts: 1, expectedStatus: models.CheckStatusErrorInfra,
+			expectedAttempts: 1, expectedStatus: sharedmodels.CheckStatusErrorInfra,
 			expectedErrorText: verifyerrors.NewErrNoJudgeAvailable("codex is not on PATH", "the core is not configured").Error(),
 		},
 		{
@@ -1071,7 +1074,7 @@ func TestJudgeSimulationRetriesInfraFailuresThenReportsErrorInfra(t *testing.T) 
 				unavailable := verifyerrors.NewErrJudgeUnavailable("codex", "not on PATH", nil)
 				return []holisticJudgeAnswer{holisticErrorAnswer(unavailable), holisticVerdictAnswer(holisticAllPassVerdict(t))}
 			},
-			expectedAttempts: 1, expectedStatus: models.CheckStatusErrorInfra,
+			expectedAttempts: 1, expectedStatus: sharedmodels.CheckStatusErrorInfra,
 		},
 	}
 	for _, testCase := range testCases {
@@ -1093,7 +1096,7 @@ func TestJudgeSimulationRetriesInfraFailuresThenReportsErrorInfra(t *testing.T) 
 			if warnings < testCase.minimumWarnings {
 				t.Errorf("expected at least %d warning lines, got %d", testCase.minimumWarnings, warnings)
 			}
-			if testCase.expectedStatus == models.CheckStatusErrorInfra {
+			if testCase.expectedStatus == sharedmodels.CheckStatusErrorInfra {
 				holisticExpectErrorInfraLayer(t, outcome.Layer, testCase.expectedAttempts, testCase.expectedErrorText)
 			}
 		})
@@ -1124,10 +1127,10 @@ func TestJudgeSimulationRetriesInfraFailuresThenReportsErrorInfra(t *testing.T) 
 
 // holisticExpectErrorInfraLayer checks an R14 layer: every status error_infra and the notes name the attempts.
 // expectedErrorText "" checks only the shape of the notes.
-func holisticExpectErrorInfraLayer(t *testing.T, layer models.LayerResult, attempts int, expectedErrorText string) {
+func holisticExpectErrorInfraLayer(t *testing.T, layer verifymodels.LayerResult, attempts int, expectedErrorText string) {
 	t.Helper()
 
-	if layer.Status != models.CheckStatusErrorInfra {
+	if layer.Status != sharedmodels.CheckStatusErrorInfra {
 		t.Errorf("expected layer status error_infra, got %q", layer.Status)
 	}
 	if len(layer.Criteria) != 2 || layer.Criteria[0].ID != "SC1" || layer.Criteria[1].ID != "SC2" {
@@ -1138,7 +1141,7 @@ func holisticExpectErrorInfraLayer(t *testing.T, layer models.LayerResult, attem
 		t.Errorf("expected the first note to start with %q, got %q", notePrefix, layer.Notes)
 	}
 	for _, criterion := range layer.Criteria {
-		if criterion.Status != models.CheckStatusErrorInfra {
+		if criterion.Status != sharedmodels.CheckStatusErrorInfra {
 			t.Errorf("%s: expected error_infra, got %q", criterion.ID, criterion.Status)
 		}
 		if !strings.HasPrefix(criterion.Note, "the holistic judge could not run: ") {
@@ -1524,7 +1527,7 @@ func TestJudgeWorkflowReturnsTheOutcomeLayer(t *testing.T) {
 	t.Run("same error for an aborted simulation", func(t *testing.T) {
 		memoryStore := storage.NewMemoryFileStore()
 		holisticWriteStandardProject(t, memoryStore)
-		holisticWriteSimulationFixture(t, memoryStore, holisticTestRunID, nil, nil, holisticSummaryJSON(t, holisticTestRunID, models.SimulationStatusAborted, nil))
+		holisticWriteSimulationFixture(t, memoryStore, holisticTestRunID, nil, nil, holisticSummaryJSON(t, holisticTestRunID, verifymodels.SimulationStatusAborted, nil))
 		rig := newHolisticRigOnStore(memoryStore, memoryStore)
 
 		_, workflowError := rig.service.JudgeWorkflow(context.Background(), holisticTestRunID)
@@ -1546,7 +1549,7 @@ func TestJudgeSimulationLogsOneSummaryLineWithoutMaterials(t *testing.T) {
 	holisticSaveIntent(t, memoryStore, newHolisticTestIntent())
 	holisticSaveGaps(t, memoryStore, holisticStandardGaps())
 	markedLedgerLine := strings.Replace(holisticLedgerLine(1), "post number 1", "LEDGER-PAYLOAD-MARKER", 1)
-	summaryJSON := holisticSummaryJSON(t, holisticTestRunID, models.SimulationStatusCompleted, nil)
+	summaryJSON := holisticSummaryJSON(t, holisticTestRunID, verifymodels.SimulationStatusCompleted, nil)
 	holisticWriteSimulationFixture(t, memoryStore, holisticTestRunID, []string{markedLedgerLine}, holisticStandardTranscriptLines(), summaryJSON)
 	verdict := holisticEncodeVerdict(t, holisticTestVerdict{
 		Criteria: []holisticTestCriterion{{ID: "SC1", Verdict: "pass"}, {ID: "SC2", Verdict: "warn", Evidence: "VERDICT-EVIDENCE-MARKER", OutputIDs: []string{"ledger:1"}}},
@@ -1592,7 +1595,7 @@ func TestJudgeSimulationLogsOneSummaryLineWhenItStopsEarly(t *testing.T) {
 	t.Run("an aborted simulation logs its error code", func(t *testing.T) {
 		memoryStore := storage.NewMemoryFileStore()
 		holisticWriteStandardProject(t, memoryStore)
-		holisticWriteSimulationFixture(t, memoryStore, holisticTestRunID, nil, nil, holisticSummaryJSON(t, holisticTestRunID, models.SimulationStatusAborted, nil))
+		holisticWriteSimulationFixture(t, memoryStore, holisticTestRunID, nil, nil, holisticSummaryJSON(t, holisticTestRunID, verifymodels.SimulationStatusAborted, nil))
 		rig := newHolisticRigOnStore(memoryStore, memoryStore)
 
 		_, err := rig.service.JudgeSimulation(context.Background(), holisticTestRunID)
@@ -1752,13 +1755,13 @@ func TestJudgeSimulationPassesIntentAndGapErrorsThrough(t *testing.T) {
 func TestJudgeSimulationWithAnEmptyGapListRecordsGapsWithoutTheMissingNote(t *testing.T) {
 	testCases := []struct {
 		name string
-		gaps []models.Gap
+		gaps []researchmodels.Gap
 	}{
-		{"no gaps at all", []models.Gap{}},
-		{"only pending, rejected and deferred gaps", []models.Gap{
-			testutil.NewTestGap("G1", models.GapSeverityMust, models.GapDecisionPending),
-			testutil.NewTestGap("G2", models.GapSeverityShould, models.GapDecisionRejected),
-			testutil.NewTestGap("G3", models.GapSeverityCould, models.GapDecisionDeferred),
+		{"no gaps at all", []researchmodels.Gap{}},
+		{"only pending, rejected and deferred gaps", []researchmodels.Gap{
+			testutil.NewTestGap("G1", researchmodels.GapSeverityMust, researchmodels.GapDecisionPending),
+			testutil.NewTestGap("G2", researchmodels.GapSeverityShould, researchmodels.GapDecisionRejected),
+			testutil.NewTestGap("G3", researchmodels.GapSeverityCould, researchmodels.GapDecisionDeferred),
 		}},
 	}
 	for _, testCase := range testCases {
@@ -1852,11 +1855,11 @@ func holisticContainsText(texts []string, wanted string) bool {
 func TestJudgeSimulationListsOnlyTheFirstFiftyFailures(t *testing.T) {
 	memoryStore := storage.NewMemoryFileStore()
 	holisticWriteStandardProject(t, memoryStore)
-	failures := []models.SimulationFailure{}
+	failures := []verifymodels.SimulationFailure{}
 	for fireNumber := 1; fireNumber <= 51; fireNumber++ {
-		failures = append(failures, models.SimulationFailure{Fire: fireNumber, FireRunID: fmt.Sprintf("fire-%02d", fireNumber), Reason: "workflow_failed", Message: "failed"})
+		failures = append(failures, verifymodels.SimulationFailure{Fire: fireNumber, FireRunID: fmt.Sprintf("fire-%02d", fireNumber), Reason: "workflow_failed", Message: "failed"})
 	}
-	holisticWriteSimulationFixture(t, memoryStore, holisticTestRunID, holisticLedgerLines(3), holisticStandardTranscriptLines(), holisticSummaryJSON(t, holisticTestRunID, models.SimulationStatusCompleted, failures))
+	holisticWriteSimulationFixture(t, memoryStore, holisticTestRunID, holisticLedgerLines(3), holisticStandardTranscriptLines(), holisticSummaryJSON(t, holisticTestRunID, verifymodels.SimulationStatusCompleted, failures))
 	ratesFailure51 := holisticEncodeVerdict(t, holisticTestVerdict{
 		Criteria: []holisticTestCriterion{{ID: "SC1", Verdict: "pass"}, {ID: "SC2", Verdict: "pass"}},
 		Outputs:  []holisticTestRating{{OutputID: "failure:fire-51", Acceptable: false, Reason: "failed"}},
@@ -1877,7 +1880,7 @@ func TestJudgeSimulationListsOnlyTheFirstFiftyFailures(t *testing.T) {
 	if len(failureIDs) != 50 || failureIDs[0] != "failure:fire-01" || failureIDs[49] != "failure:fire-50" {
 		t.Errorf("expected failure:fire-01 … failure:fire-50, got %v", failureIDs)
 	}
-	if outcome.Attempts != 2 || outcome.Layer.Status != models.CheckStatusPass {
+	if outcome.Attempts != 2 || outcome.Layer.Status != sharedmodels.CheckStatusPass {
 		t.Errorf("expected the failure:fire-51 verdict to be retried and the second to pass, got %d attempts, status %q", outcome.Attempts, outcome.Layer.Status)
 	}
 }

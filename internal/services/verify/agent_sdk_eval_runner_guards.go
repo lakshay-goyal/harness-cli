@@ -7,7 +7,7 @@ import (
 	"strings"
 
 	"harness_cli/internal/apperrors/verifyerrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/services/shared"
 )
 
@@ -51,8 +51,8 @@ func isAbsoluteDirectory(directory string) bool {
 }
 
 // checkAgentEvalRequest checks the node, the run id, the case id and the case input (R32).
-func checkAgentEvalRequest(node models.SpecNode, runID string, caseID string, caseInput json.RawMessage) error {
-	if node.Kind != models.NodeKindAgent {
+func checkAgentEvalRequest(node designmodels.SpecNode, runID string, caseID string, caseInput json.RawMessage) error {
+	if node.Kind != designmodels.NodeKindAgent {
 		return verifyerrors.NewErrAgentEvalInvalid("node", agentEvalNodeReason)
 	}
 	if err := checkAgentEvalRunID(runID); err != nil {

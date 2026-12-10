@@ -11,14 +11,16 @@ import (
 	"strings"
 	"time"
 
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/models/intakemodels"
+	"harness_cli/internal/models/researchmodels"
 )
 
 // LintInput is everything a rule may look at. The lint service builds it once per run.
 type LintInput struct {
-	Spec                    *models.WorkflowSpec
-	Intent                  *models.IntentContract // nil when intent.yaml does not exist
-	Claims                  []models.Claim         // empty when claims.jsonl does not exist
+	Spec                    *designmodels.WorkflowSpec
+	Intent                  *intakemodels.IntentContract // nil when intent.yaml does not exist
+	Claims                  []researchmodels.Claim       // empty when claims.jsonl does not exist
 	Now                     time.Time
 	ProjectedMonthlyCostUSD float64
 	CostKnown               bool
@@ -32,7 +34,7 @@ type Rule interface {
 	// Title is the rule's short name, for example "dag-acyclic-and-reachable".
 	Title() string
 	// Check returns every problem the rule finds in the input, always in the same order.
-	Check(input LintInput) []models.LintFinding
+	Check(input LintInput) []designmodels.LintFinding
 }
 
 // DisplayName returns text unchanged when it is non-empty and uses only [A-Za-z0-9_.-], otherwise strconv.Quote(text).
@@ -57,8 +59,8 @@ func isSimpleNameCharacter(character rune) bool {
 }
 
 // newLintFinding builds one finding.
-func newLintFinding(ruleID string, severity string, nodeID string, path string, message string) models.LintFinding {
-	return models.LintFinding{RuleID: ruleID, Severity: severity, NodeID: nodeID, Path: path, Message: message}
+func newLintFinding(ruleID string, severity string, nodeID string, path string, message string) designmodels.LintFinding {
+	return designmodels.LintFinding{RuleID: ruleID, Severity: severity, NodeID: nodeID, Path: path, Message: message}
 }
 
 // nodePath is the path of the node at index, for example "nodes[4]".

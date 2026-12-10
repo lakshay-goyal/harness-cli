@@ -7,7 +7,10 @@ import (
 	"strings"
 	"testing"
 
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/intakemodels"
+	"harness_cli/internal/models/researchmodels"
+	"harness_cli/internal/models/sharedmodels"
+	"harness_cli/internal/models/verifymodels"
 	"harness_cli/internal/requests"
 	"harness_cli/internal/services/shared"
 	"harness_cli/internal/services/verify"
@@ -43,10 +46,10 @@ func (log *ablationCallLog) has(call string) bool {
 type ablationRecordingPhaseService struct {
 	inner        shared.PhaseService
 	log          *ablationCallLog
-	state        *models.ProjectState
+	state        *sharedmodels.ProjectState
 	failing      map[string]error
-	gates        []models.GateRecord
-	audits       []models.AuditEntry
+	gates        []sharedmodels.GateRecord
+	audits       []sharedmodels.AuditEntry
 	blockReasons []string
 }
 
@@ -56,7 +59,7 @@ func newAblationRecordingPhaseService(log *ablationCallLog, inner shared.PhaseSe
 }
 
 // CurrentState records the call and returns the scripted error, the real state or the scripted state.
-func (service *ablationRecordingPhaseService) CurrentState() (*models.ProjectState, error) {
+func (service *ablationRecordingPhaseService) CurrentState() (*sharedmodels.ProjectState, error) {
 	service.log.record("CurrentState")
 	if err := service.failing["CurrentState"]; err != nil {
 		return nil, err
@@ -68,7 +71,7 @@ func (service *ablationRecordingPhaseService) CurrentState() (*models.ProjectSta
 }
 
 // StartPhase records the call and fails or passes it on.
-func (service *ablationRecordingPhaseService) StartPhase(phase models.ProjectPhase) error {
+func (service *ablationRecordingPhaseService) StartPhase(phase sharedmodels.ProjectPhase) error {
 	service.log.record("StartPhase(" + string(phase) + ")")
 	if err := service.failing["StartPhase"]; err != nil {
 		return err
@@ -80,7 +83,7 @@ func (service *ablationRecordingPhaseService) StartPhase(phase models.ProjectPha
 }
 
 // RecordGate records the call and the gate, then fails or passes it on.
-func (service *ablationRecordingPhaseService) RecordGate(gate models.GateRecord) error {
+func (service *ablationRecordingPhaseService) RecordGate(gate sharedmodels.GateRecord) error {
 	service.log.record("RecordGate(" + string(gate.Gate) + ")")
 	service.gates = append(service.gates, gate)
 	if err := service.failing["RecordGate"]; err != nil {
@@ -93,7 +96,7 @@ func (service *ablationRecordingPhaseService) RecordGate(gate models.GateRecord)
 }
 
 // CompletePhase records the call and fails or passes it on.
-func (service *ablationRecordingPhaseService) CompletePhase(phase models.ProjectPhase) error {
+func (service *ablationRecordingPhaseService) CompletePhase(phase sharedmodels.ProjectPhase) error {
 	service.log.record("CompletePhase(" + string(phase) + ")")
 	if err := service.failing["CompletePhase"]; err != nil {
 		return err
@@ -105,7 +108,7 @@ func (service *ablationRecordingPhaseService) CompletePhase(phase models.Project
 }
 
 // BlockPhase records the call and the reason, then fails or passes it on.
-func (service *ablationRecordingPhaseService) BlockPhase(phase models.ProjectPhase, reason string) error {
+func (service *ablationRecordingPhaseService) BlockPhase(phase sharedmodels.ProjectPhase, reason string) error {
 	service.log.record("BlockPhase(" + string(phase) + ")")
 	service.blockReasons = append(service.blockReasons, reason)
 	if err := service.failing["BlockPhase"]; err != nil {
@@ -127,7 +130,7 @@ func (service *ablationRecordingPhaseService) AddBuildCost(costUSD float64) erro
 }
 
 // AppendAudit records the call and the entry, then fails or passes it on.
-func (service *ablationRecordingPhaseService) AppendAudit(entry models.AuditEntry) error {
+func (service *ablationRecordingPhaseService) AppendAudit(entry sharedmodels.AuditEntry) error {
 	service.log.record("AppendAudit(" + entry.Kind + ")")
 	service.audits = append(service.audits, entry)
 	if err := service.failing["AppendAudit"]; err != nil {
@@ -140,7 +143,7 @@ func (service *ablationRecordingPhaseService) AppendAudit(entry models.AuditEntr
 }
 
 // ListAudit passes through, or returns the recorded entries.
-func (service *ablationRecordingPhaseService) ListAudit() ([]models.AuditEntry, error) {
+func (service *ablationRecordingPhaseService) ListAudit() ([]sharedmodels.AuditEntry, error) {
 	if service.inner != nil {
 		return service.inner.ListAudit()
 	}
@@ -150,8 +153,8 @@ func (service *ablationRecordingPhaseService) ListAudit() ([]models.AuditEntry, 
 // ablationFakeFixLoopService is the wrapped S62 fix loop: it records each request and returns the scripted results.
 type ablationFakeFixLoopService struct {
 	log             *ablationCallLog
-	report          *models.VerifyReport
-	blocked         *models.BlockedReport
+	report          *verifymodels.VerifyReport
+	blocked         *verifymodels.BlockedReport
 	err             error
 	outcome         verify.FixLoopOutcome
 	fixLoopError    error
@@ -160,7 +163,7 @@ type ablationFakeFixLoopService struct {
 }
 
 // VerifyUntilGreen records the request and returns the scripted report, blocked report and error.
-func (service *ablationFakeFixLoopService) VerifyUntilGreen(ctx context.Context, request requests.VerifyRequest) (*models.VerifyReport, *models.BlockedReport, error) {
+func (service *ablationFakeFixLoopService) VerifyUntilGreen(ctx context.Context, request requests.VerifyRequest) (*verifymodels.VerifyReport, *verifymodels.BlockedReport, error) {
 	service.log.record("VerifyUntilGreen")
 	service.verifyRequests = append(service.verifyRequests, request)
 	return service.report, service.blocked, service.err
@@ -180,9 +183,9 @@ type ablationFakeResearchFacetService struct {
 }
 
 // RunFacets records the call and returns one claim, so a test sees when it was called by mistake.
-func (service *ablationFakeResearchFacetService) RunFacets(ctx context.Context, intent *models.IntentContract) ([]models.Claim, error) {
+func (service *ablationFakeResearchFacetService) RunFacets(ctx context.Context, intent *intakemodels.IntentContract) ([]researchmodels.Claim, error) {
 	service.log.record("RunFacets")
-	return []models.Claim{{ID: "C1"}}, nil
+	return []researchmodels.Claim{{ID: "C1"}}, nil
 }
 
 // ResetFacets records the call and returns the scripted error.
@@ -219,6 +222,6 @@ func ablationLineHasAll(line string, parts []string) bool {
 }
 
 // ablationPassedReport is a verify report with the verdict and mandatory layers.
-func ablationPassedReport(verdict string, mandatoryLayers ...string) *models.VerifyReport {
-	return &models.VerifyReport{SchemaVersion: 1, Workflow: "job-search-agent", Verdict: verdict, MandatoryLayers: mandatoryLayers}
+func ablationPassedReport(verdict string, mandatoryLayers ...string) *verifymodels.VerifyReport {
+	return &verifymodels.VerifyReport{SchemaVersion: 1, Workflow: "job-search-agent", Verdict: verdict, MandatoryLayers: mandatoryLayers}
 }

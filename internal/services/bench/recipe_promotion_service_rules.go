@@ -8,7 +8,8 @@ import (
 	"unicode"
 
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/benchmodels"
+	"harness_cli/internal/models/researchmodels"
 	"harness_cli/internal/repositories/benchrepositories"
 )
 
@@ -38,10 +39,10 @@ func ClaimSignature(text string) string {
 
 // ProposalTargetFor says which recipe section a claim of this facet belongs to.
 func ProposalTargetFor(facet string) string {
-	if facet == models.ClaimFacetPlatform || facet == models.ClaimFacetFailureModes {
-		return models.ProposalTargetKnownLimits
+	if facet == researchmodels.ClaimFacetPlatform || facet == researchmodels.ClaimFacetFailureModes {
+		return benchmodels.ProposalTargetKnownLimits
 	}
-	return models.ProposalTargetChecklist
+	return benchmodels.ProposalTargetChecklist
 }
 
 // NextMinorVersion turns "v1.0.0" into "v1.1.0". A bad shape is invalid input.

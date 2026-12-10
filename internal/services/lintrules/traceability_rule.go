@@ -3,7 +3,8 @@ package lintrules
 import (
 	"fmt"
 
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/models/intakemodels"
 )
 
 // TraceabilityRuleID is the id of the rule that checks every success criterion traces to a node and a test.
@@ -29,17 +30,17 @@ func (rule traceabilityRule) Title() string { return traceabilityRuleTitle }
 
 // Check reports covers entries that name no criterion (in node order), then at most one problem per
 // criterion (in intent order). Without criteria it fails closed with one error (R14).
-func (rule traceabilityRule) Check(input LintInput) []models.LintFinding {
+func (rule traceabilityRule) Check(input LintInput) []designmodels.LintFinding {
 	// 1. The success criteria must be known.
 	if input.Intent == nil {
 		message := "cannot check traceability: intent.yaml is missing, so the success criteria are unknown"
-		return []models.LintFinding{newTraceabilityError("", "intent", message)}
+		return []designmodels.LintFinding{newTraceabilityError("", "intent", message)}
 	}
 	criteria := input.Intent.SuccessCriteria
 	if len(criteria) == 0 {
-		return []models.LintFinding{newTraceabilityError("", "intent.success_criteria", "the intent has no success criteria")}
+		return []designmodels.LintFinding{newTraceabilityError("", "intent.success_criteria", "the intent has no success criteria")}
 	}
-	var nodes []models.SpecNode
+	var nodes []designmodels.SpecNode
 	if input.Spec != nil {
 		nodes = input.Spec.Nodes
 	}
@@ -59,18 +60,18 @@ func (rule traceabilityRule) Check(input LintInput) []models.LintFinding {
 }
 
 // newTraceabilityError builds one L0-07 error finding.
-func newTraceabilityError(nodeID string, path string, message string) models.LintFinding {
-	return newLintFinding(TraceabilityRuleID, models.LintSeverityError, nodeID, path, message)
+func newTraceabilityError(nodeID string, path string, message string) designmodels.LintFinding {
+	return newLintFinding(TraceabilityRuleID, designmodels.LintSeverityError, nodeID, path, message)
 }
 
 // checkUnknownCovers reports every covers entry that is blank or names no criterion of the intent.
-func checkUnknownCovers(nodes []models.SpecNode, criteria []models.SuccessCriterion) []models.LintFinding {
+func checkUnknownCovers(nodes []designmodels.SpecNode, criteria []intakemodels.SuccessCriterion) []designmodels.LintFinding {
 	criterionIDs := map[string]bool{}
 	for _, criterion := range criteria {
 		criterionIDs[criterion.ID] = true
 	}
 
-	var findings []models.LintFinding
+	var findings []designmodels.LintFinding
 	for nodeIndex, node := range nodes {
 		for coverIndex, criterionID := range node.Covers {
 			if !isBlank(criterionID) && criterionIDs[criterionID] {
@@ -85,7 +86,7 @@ func checkUnknownCovers(nodes []models.SpecNode, criteria []models.SuccessCriter
 }
 
 // describeCriterionProblem returns the criterion's first problem, or "" when it traces to a node and a test.
-func describeCriterionProblem(criterion models.SuccessCriterion, nodes []models.SpecNode, testIndex map[string][]string) string {
+func describeCriterionProblem(criterion intakemodels.SuccessCriterion, nodes []designmodels.SpecNode, testIndex map[string][]string) string {
 	shownCriterionID := DisplayName(criterion.ID)
 	coveringNodeIDs, anyHasVerify := findCoveringNodes(criterion.ID, nodes)
 	if len(coveringNodeIDs) == 0 {
@@ -103,7 +104,7 @@ func describeCriterionProblem(criterion models.SuccessCriterion, nodes []models.
 
 // findCoveringNodes returns, in node order and each once, the ids of the nodes that cover the criterion,
 // and whether any of them has a verify block. A blank criterion id is never covered.
-func findCoveringNodes(criterionID string, nodes []models.SpecNode) ([]string, bool) {
+func findCoveringNodes(criterionID string, nodes []designmodels.SpecNode) ([]string, bool) {
 	var coveringNodeIDs []string
 	anyHasVerify := false
 	if isBlank(criterionID) {
@@ -125,7 +126,7 @@ func findCoveringNodes(criterionID string, nodes []models.SpecNode) ([]string, b
 
 // hasVerifyBlock reports whether the verify block lists fixtures, asserts, an eval set, a rubric,
 // contract tests or mutants. Thresholds and k alone test nothing.
-func hasVerifyBlock(verify models.NodeVerify) bool {
+func hasVerifyBlock(verify designmodels.NodeVerify) bool {
 	return len(verify.Fixtures) > 0 || len(verify.Assert) > 0 || verify.Evals != "" ||
 		verify.Rubric != "" || len(verify.ContractTests) > 0 || len(verify.Mutants) > 0
 }

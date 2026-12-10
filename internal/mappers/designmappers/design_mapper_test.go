@@ -6,22 +6,22 @@ import (
 	"testing"
 
 	"harness_cli/internal/dtos/designdtos"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/designmodels"
 )
 
 // designMapperTestVariant is a pickable variant b with a known cost, ~15 approvals a week and a passing review.
-func designMapperTestVariant() models.DesignVariant {
-	return models.DesignVariant{
-		Record: models.VariantRecord{
-			SchemaVersion: models.CurrentVariantRecordSchemaVersion,
-			Letter:        models.VariantLetterB,
-			Style:         models.VariantStyleBalanced,
+func designMapperTestVariant() designmodels.DesignVariant {
+	return designmodels.DesignVariant{
+		Record: designmodels.VariantRecord{
+			SchemaVersion: designmodels.CurrentVariantRecordSchemaVersion,
+			Letter:        designmodels.VariantLetterB,
+			Style:         designmodels.VariantStyleBalanced,
 			Title:         "Auto-post after 10 approved drafts",
 		},
-		Spec:   &models.WorkflowSpec{Nodes: []models.SpecNode{{ID: "draft", Kind: "llm"}, {ID: "publish", Kind: "action"}}},
-		Lint:   models.VariantLint{SchemaVersion: models.CurrentVariantLintSchemaVersion, Passed: true},
-		Review: models.SpecReview{Verdict: models.SpecReviewVerdictPass, Findings: []models.SpecReviewFinding{}},
-		Score: models.DesignScore{
+		Spec:   &designmodels.WorkflowSpec{Nodes: []designmodels.SpecNode{{ID: "draft", Kind: "llm"}, {ID: "publish", Kind: "action"}}},
+		Lint:   designmodels.VariantLint{SchemaVersion: designmodels.CurrentVariantLintSchemaVersion, Passed: true},
+		Review: designmodels.SpecReview{Verdict: designmodels.SpecReviewVerdictPass, Findings: []designmodels.SpecReviewFinding{}},
+		Score: designmodels.DesignScore{
 			Total:            0.88,
 			CostKnown:        true,
 			MonthlyCostUSD:   2.1,
@@ -32,16 +32,16 @@ func designMapperTestVariant() models.DesignVariant {
 }
 
 // designMapperFindings returns review findings with the given number of each severity.
-func designMapperFindings(blockCount int, majorCount int, minorCount int) []models.SpecReviewFinding {
-	findings := []models.SpecReviewFinding{}
+func designMapperFindings(blockCount int, majorCount int, minorCount int) []designmodels.SpecReviewFinding {
+	findings := []designmodels.SpecReviewFinding{}
 	for index := 0; index < blockCount; index++ {
-		findings = append(findings, models.SpecReviewFinding{Severity: models.SpecReviewSeverityBlock})
+		findings = append(findings, designmodels.SpecReviewFinding{Severity: designmodels.SpecReviewSeverityBlock})
 	}
 	for index := 0; index < majorCount; index++ {
-		findings = append(findings, models.SpecReviewFinding{Severity: models.SpecReviewSeverityMajor})
+		findings = append(findings, designmodels.SpecReviewFinding{Severity: designmodels.SpecReviewSeverityMajor})
 	}
 	for index := 0; index < minorCount; index++ {
-		findings = append(findings, models.SpecReviewFinding{Severity: models.SpecReviewSeverityMinor})
+		findings = append(findings, designmodels.SpecReviewFinding{Severity: designmodels.SpecReviewSeverityMinor})
 	}
 	return findings
 }
@@ -50,38 +50,38 @@ func designMapperFindings(blockCount int, majorCount int, minorCount int) []mode
 func TestDesignMapperFormatsCostApprovalsLintAndReview(t *testing.T) {
 	testCases := []struct {
 		name     string
-		change   func(variant *models.DesignVariant)
+		change   func(variant *designmodels.DesignVariant)
 		field    func(summary designdtos.VariantSummaryDTO) string
 		expected string
 	}{
-		{name: "known cost", change: func(variant *models.DesignVariant) {}, field: designMapperCostText, expected: "$2.10/mo"},
-		{name: "zero cost", change: func(variant *models.DesignVariant) { variant.Score.MonthlyCostUSD = 0 }, field: designMapperCostText, expected: "$0.00/mo"},
-		{name: "large cost", change: func(variant *models.DesignVariant) { variant.Score.MonthlyCostUSD = 12345.678 }, field: designMapperCostText, expected: "$12345.68/mo"},
-		{name: "unknown cost", change: func(variant *models.DesignVariant) { variant.Score.CostKnown = false }, field: designMapperCostText, expected: "cost unknown"},
-		{name: "approvals unknown", change: func(variant *models.DesignVariant) { variant.Score.ApprovalsKnown = false }, field: designMapperApprovalsText, expected: "approvals unknown"},
-		{name: "one-time approvals then none", change: func(variant *models.DesignVariant) {
+		{name: "known cost", change: func(variant *designmodels.DesignVariant) {}, field: designMapperCostText, expected: "$2.10/mo"},
+		{name: "zero cost", change: func(variant *designmodels.DesignVariant) { variant.Score.MonthlyCostUSD = 0 }, field: designMapperCostText, expected: "$0.00/mo"},
+		{name: "large cost", change: func(variant *designmodels.DesignVariant) { variant.Score.MonthlyCostUSD = 12345.678 }, field: designMapperCostText, expected: "$12345.68/mo"},
+		{name: "unknown cost", change: func(variant *designmodels.DesignVariant) { variant.Score.CostKnown = false }, field: designMapperCostText, expected: "cost unknown"},
+		{name: "approvals unknown", change: func(variant *designmodels.DesignVariant) { variant.Score.ApprovalsKnown = false }, field: designMapperApprovalsText, expected: "approvals unknown"},
+		{name: "one-time approvals then none", change: func(variant *designmodels.DesignVariant) {
 			variant.Score.OneTimeApprovals = 10
 			variant.Score.ApprovalsPerWeek = 0
 		}, field: designMapperApprovalsText, expected: "10 approvals then 0"},
-		{name: "one-time approvals then weekly", change: func(variant *models.DesignVariant) {
+		{name: "one-time approvals then weekly", change: func(variant *designmodels.DesignVariant) {
 			variant.Score.OneTimeApprovals = 10
 			variant.Score.ApprovalsPerWeek = 2.4
 		}, field: designMapperApprovalsText, expected: "10 approvals then ~2/wk"},
-		{name: "no approvals", change: func(variant *models.DesignVariant) { variant.Score.ApprovalsPerWeek = 0 }, field: designMapperApprovalsText, expected: "0 approvals"},
-		{name: "weekly approvals", change: func(variant *models.DesignVariant) {}, field: designMapperApprovalsText, expected: "~15 approvals/wk"},
-		{name: "lint pass", change: func(variant *models.DesignVariant) {}, field: designMapperLintText, expected: "pass"},
-		{name: "lint pass with warnings", change: func(variant *models.DesignVariant) { variant.Lint.WarningCount = 3 }, field: designMapperLintText, expected: "pass (3 warnings)"},
-		{name: "lint fail", change: func(variant *models.DesignVariant) {
+		{name: "no approvals", change: func(variant *designmodels.DesignVariant) { variant.Score.ApprovalsPerWeek = 0 }, field: designMapperApprovalsText, expected: "0 approvals"},
+		{name: "weekly approvals", change: func(variant *designmodels.DesignVariant) {}, field: designMapperApprovalsText, expected: "~15 approvals/wk"},
+		{name: "lint pass", change: func(variant *designmodels.DesignVariant) {}, field: designMapperLintText, expected: "pass"},
+		{name: "lint pass with warnings", change: func(variant *designmodels.DesignVariant) { variant.Lint.WarningCount = 3 }, field: designMapperLintText, expected: "pass (3 warnings)"},
+		{name: "lint fail", change: func(variant *designmodels.DesignVariant) {
 			variant.Lint.Passed = false
 			variant.Lint.ErrorCount = 2
 		}, field: designMapperLintText, expected: "fail (2 errors)"},
-		{name: "review pass", change: func(variant *models.DesignVariant) {}, field: designMapperReviewText, expected: "pass"},
-		{name: "review fix with every severity", change: func(variant *models.DesignVariant) {
-			variant.Review.Verdict = models.SpecReviewVerdictFix
+		{name: "review pass", change: func(variant *designmodels.DesignVariant) {}, field: designMapperReviewText, expected: "pass"},
+		{name: "review fix with every severity", change: func(variant *designmodels.DesignVariant) {
+			variant.Review.Verdict = designmodels.SpecReviewVerdictFix
 			variant.Review.Findings = designMapperFindings(1, 2, 1)
 		}, field: designMapperReviewText, expected: "fix (1 block, 2 major, 1 minor)"},
-		{name: "review fix with one major", change: func(variant *models.DesignVariant) {
-			variant.Review.Verdict = models.SpecReviewVerdictFix
+		{name: "review fix with one major", change: func(variant *designmodels.DesignVariant) {
+			variant.Review.Verdict = designmodels.SpecReviewVerdictFix
 			variant.Review.Findings = designMapperFindings(0, 1, 0)
 		}, field: designMapperReviewText, expected: "fix (1 major)"},
 	}
@@ -149,19 +149,19 @@ func TestDesignMapperWritesTheVariantLineText(t *testing.T) {
 
 // T39 (R24, §4.9): the design result, pick result and diff DTOs; diff criteria come from the left in S33 order, missing ones are null.
 func TestDesignMapperBuildsResultPickAndDiffDTOs(t *testing.T) {
-	pickedOutcome := models.DesignOutcome{DesignRunID: "run-1", Variants: []models.DesignVariant{designMapperTestVariant()}, Recommended: "b", Picked: "b"}
-	unpickedOutcome := models.DesignOutcome{DesignRunID: "run-1", Variants: []models.DesignVariant{}, Recommended: "", Picked: ""}
+	pickedOutcome := designmodels.DesignOutcome{DesignRunID: "run-1", Variants: []designmodels.DesignVariant{designMapperTestVariant()}, Recommended: "b", Picked: "b"}
+	unpickedOutcome := designmodels.DesignOutcome{DesignRunID: "run-1", Variants: []designmodels.DesignVariant{}, Recommended: "", Picked: ""}
 	leftVariant := designMapperTestVariant()
-	leftVariant.Score.Criteria = []models.DesignCriterionScore{
-		{Criterion: models.DesignCriterionIntentCoverage, Weight: 30, Score: 0.33},
-		{Criterion: models.DesignCriterionHumanEffort, Weight: 10, Score: 0.65},
+	leftVariant.Score.Criteria = []designmodels.DesignCriterionScore{
+		{Criterion: designmodels.DesignCriterionIntentCoverage, Weight: 30, Score: 0.33},
+		{Criterion: designmodels.DesignCriterionHumanEffort, Weight: 10, Score: 0.65},
 	}
 	rightVariant := designMapperTestVariant()
-	rightVariant.Score.Criteria = []models.DesignCriterionScore{{Criterion: models.DesignCriterionIntentCoverage, Weight: 30, Score: 0.67}}
-	diff := models.VariantDiff{
+	rightVariant.Score.Criteria = []designmodels.DesignCriterionScore{{Criterion: designmodels.DesignCriterionIntentCoverage, Weight: 30, Score: 0.67}}
+	diff := designmodels.VariantDiff{
 		Left: leftVariant, Right: rightVariant,
 		NodesOnlyInLeft: []string{"notify_owner"}, NodesOnlyInRight: []string{},
-		ChangedNodes:    []models.NodeFieldChange{{NodeID: "send", Fields: []string{"effects", "human"}}},
+		ChangedNodes:    []designmodels.NodeFieldChange{{NodeID: "send", Fields: []string{"effects", "human"}}},
 		EdgesOnlyInLeft: []string{"draft->notify_owner"}, EdgesOnlyInRight: []string{},
 	}
 
@@ -179,7 +179,7 @@ func TestDesignMapperBuildsResultPickAndDiffDTOs(t *testing.T) {
 	if pickDTO != (designdtos.PickResultDTO{Picked: "b", SpecPath: ".forge/spec.yaml", Gate: "variant_picked"}) {
 		t.Errorf("unexpected pick result %+v", pickDTO)
 	}
-	if len(diffDTO.Criteria) != 2 || diffDTO.Criteria[0].Criterion != models.DesignCriterionIntentCoverage || diffDTO.Criteria[1].Criterion != models.DesignCriterionHumanEffort {
+	if len(diffDTO.Criteria) != 2 || diffDTO.Criteria[0].Criterion != designmodels.DesignCriterionIntentCoverage || diffDTO.Criteria[1].Criterion != designmodels.DesignCriterionHumanEffort {
 		t.Fatalf("expected the left criteria in order, got %+v", diffDTO.Criteria)
 	}
 	first := diffDTO.Criteria[0]

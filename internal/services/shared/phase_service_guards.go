@@ -5,7 +5,7 @@ import (
 	"math"
 
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/sharedmodels"
 )
 
 // The latest-decision words ErrGateNotApproved uses when no approval counts.
@@ -35,7 +35,7 @@ func (service *phaseService) guardProjectExists() error {
 }
 
 // guardKnownPhase accepts only the eight pipeline phases, spelled exactly.
-func guardKnownPhase(phase models.ProjectPhase) error {
+func guardKnownPhase(phase sharedmodels.ProjectPhase) error {
 	if phaseIndexOf(phase) < 0 {
 		return sharederrors.NewErrInvalidInput("phase", fmt.Sprintf("unknown phase %q", string(phase)))
 	}
@@ -44,23 +44,23 @@ func guardKnownPhase(phase models.ProjectPhase) error {
 
 // guardPreviousPhasePassed lets a phase start only when the phase before it passed (D08).
 // Intake has no phase before it. A stale earlier phase is not passed.
-func guardPreviousPhasePassed(state *models.ProjectState, phase models.ProjectPhase) error {
+func guardPreviousPhasePassed(state *sharedmodels.ProjectState, phase sharedmodels.ProjectPhase) error {
 	phaseIndex := phaseIndexOf(phase)
 	if phaseIndex <= 0 {
 		return nil
 	}
-	previousPhase := models.PipelinePhases()[phaseIndex-1].Phase
+	previousPhase := sharedmodels.PipelinePhases()[phaseIndex-1].Phase
 	previousRecord := PhaseRecordOf(state, previousPhase)
-	if previousRecord.Status != models.PhaseStatusPassed {
+	if previousRecord.Status != sharedmodels.PhaseStatusPassed {
 		return sharederrors.NewErrPhaseOutOfOrder(string(phase), string(previousPhase), string(previousRecord.Status))
 	}
 	return nil
 }
 
 // guardPhaseRunning makes sure the phase is running right now.
-func guardPhaseRunning(state *models.ProjectState, phase models.ProjectPhase) error {
+func guardPhaseRunning(state *sharedmodels.ProjectState, phase sharedmodels.ProjectPhase) error {
 	record := PhaseRecordOf(state, phase)
-	if record.Status != models.PhaseStatusRunning {
+	if record.Status != sharedmodels.PhaseStatusRunning {
 		return sharederrors.NewErrPhaseNotRunning(string(phase), string(record.Status))
 	}
 	return nil
@@ -69,7 +69,7 @@ func guardPhaseRunning(state *models.ProjectState, phase models.ProjectPhase) er
 // guardGateApprovedForCurrentRun checks that the newest record of the phase's gate is an
 // approval made at or after the start of the current run (D11). Monitor has no gate (D20).
 // A running phase without a start time (a hand edit) accepts any approval.
-func guardGateApprovedForCurrentRun(state *models.ProjectState, phase models.ProjectPhase) error {
+func guardGateApprovedForCurrentRun(state *sharedmodels.ProjectState, phase sharedmodels.ProjectPhase) error {
 	gate := gateOfPhase(phase)
 	if gate == "" {
 		return nil
@@ -78,7 +78,7 @@ func guardGateApprovedForCurrentRun(state *models.ProjectState, phase models.Pro
 	if !found {
 		return sharederrors.NewErrGateNotApproved(string(gate), string(phase), LatestDecisionNone)
 	}
-	if latest.Decision != models.GateDecisionApproved {
+	if latest.Decision != sharedmodels.GateDecisionApproved {
 		return sharederrors.NewErrGateNotApproved(string(gate), string(phase), latest.Decision)
 	}
 	startedAt := PhaseRecordOf(state, phase).StartedAt
@@ -89,14 +89,14 @@ func guardGateApprovedForCurrentRun(state *models.ProjectState, phase models.Pro
 }
 
 // guardValidGateRecord checks the gate name, the decision and who decided, spelled exactly.
-func guardValidGateRecord(gate models.GateRecord) error {
+func guardValidGateRecord(gate sharedmodels.GateRecord) error {
 	if phaseOfGate(gate.Gate) == "" {
 		return sharederrors.NewErrInvalidInput("gate", fmt.Sprintf("unknown gate %q", string(gate.Gate)))
 	}
-	if gate.Decision != models.GateDecisionApproved && gate.Decision != models.GateDecisionRejected {
+	if gate.Decision != sharedmodels.GateDecisionApproved && gate.Decision != sharedmodels.GateDecisionRejected {
 		return sharederrors.NewErrInvalidInput("decision", gateDecisionReason)
 	}
-	if gate.DecidedBy != models.GateDeciderUser && gate.DecidedBy != models.GateDeciderVerifier {
+	if gate.DecidedBy != sharedmodels.GateDeciderUser && gate.DecidedBy != sharedmodels.GateDeciderVerifier {
 		return sharederrors.NewErrInvalidInput("decided_by", gateDeciderReason)
 	}
 	return nil

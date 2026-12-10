@@ -8,7 +8,9 @@ import (
 
 	"harness_cli/internal/apperrors/deployerrors"
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/deploymodels"
+	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/models/monitormodels"
 	"harness_cli/internal/repositories/monitorrepositories"
 	"harness_cli/internal/services/design"
 )
@@ -23,7 +25,7 @@ type liveProbeStatusRecordingWorkspaceRepository struct {
 }
 
 // SaveCurrentUpdate records the status and saves the record.
-func (repository *liveProbeStatusRecordingWorkspaceRepository) SaveCurrentUpdate(record *models.UpdateRecord) error {
+func (repository *liveProbeStatusRecordingWorkspaceRepository) SaveCurrentUpdate(record *monitormodels.UpdateRecord) error {
 	repository.savedStatuses = append(repository.savedStatuses, record.Status)
 	return repository.UpdateWorkspaceRepository.SaveCurrentUpdate(record)
 }
@@ -31,15 +33,15 @@ func (repository *liveProbeStatusRecordingWorkspaceRepository) SaveCurrentUpdate
 // liveProbePlanAddingSpecDiffService is the kit's S52 service, with extra findings and live_read_probe in every plan.
 type liveProbePlanAddingSpecDiffService struct {
 	design.SpecDiffService
-	addedFindings []models.ChangeFinding
+	addedFindings []designmodels.ChangeFinding
 }
 
 // PlanReverify returns S52's plan with the added findings and the live_read_probe check.
-func (service *liveProbePlanAddingSpecDiffService) PlanReverify(diff models.SpecDiff, impact models.ImpactAnalysis) models.ReverifyPlan {
+func (service *liveProbePlanAddingSpecDiffService) PlanReverify(diff designmodels.SpecDiff, impact designmodels.ImpactAnalysis) designmodels.ReverifyPlan {
 	plan := service.SpecDiffService.PlanReverify(diff, impact)
 	plan.Findings = append(plan.Findings, service.addedFindings...)
-	if !updateTestContains(plan.ExtraChecks, models.ExtraCheckLiveReadProbe) {
-		plan.ExtraChecks = append(plan.ExtraChecks, models.ExtraCheckLiveReadProbe)
+	if !updateTestContains(plan.ExtraChecks, designmodels.ExtraCheckLiveReadProbe) {
+		plan.ExtraChecks = append(plan.ExtraChecks, designmodels.ExtraCheckLiveReadProbe)
 	}
 	return plan
 }
@@ -53,7 +55,7 @@ func liveProbeRecordStatuses(kit *updateTestKit) *liveProbeStatusRecordingWorksp
 
 // liveProbeCandidateWithChangedUses is the live spec with one node's `uses` changed, so S52 plans a connector_change
 // finding on that node and lists live_read_probe.
-func liveProbeCandidateWithChangedUses(t *testing.T, nodeID string) *models.WorkflowSpec {
+func liveProbeCandidateWithChangedUses(t *testing.T, nodeID string) *designmodels.WorkflowSpec {
 	t.Helper()
 
 	spec := updateTestLiveSpec(t)
@@ -66,7 +68,7 @@ func liveProbeCandidateWithChangedUses(t *testing.T, nodeID string) *models.Work
 }
 
 // liveProbeProposeCandidate makes the architect propose the given candidate spec.
-func liveProbeProposeCandidate(t *testing.T, kit *updateTestKit, candidate *models.WorkflowSpec) {
+func liveProbeProposeCandidate(t *testing.T, kit *updateTestKit, candidate *designmodels.WorkflowSpec) {
 	t.Helper()
 
 	kit.core.replies = []updateCoreReply{{structuredOutput: updateTestProposalJSON(t, candidate)}}
@@ -96,9 +98,9 @@ func TestUpdateRunsLiveProbeWhenPlanListsIt(t *testing.T) {
 		if err != nil {
 			t.Fatalf("expected the update to reach the canary, got %v", err)
 		}
-		shadowing := liveProbeIndex(recorder.savedStatuses, models.UpdateStatusShadowing)
-		probing := liveProbeIndex(recorder.savedStatuses, models.UpdateStatusProbing)
-		accepting := liveProbeIndex(recorder.savedStatuses, models.UpdateStatusAccepting)
+		shadowing := liveProbeIndex(recorder.savedStatuses, monitormodels.UpdateStatusShadowing)
+		probing := liveProbeIndex(recorder.savedStatuses, deploymodels.UpdateStatusProbing)
+		accepting := liveProbeIndex(recorder.savedStatuses, monitormodels.UpdateStatusAccepting)
 		if shadowing < 0 || probing < 0 || accepting < 0 || (shadowing >= probing || probing >= accepting) {
 			t.Errorf("expected shadowing → probing → accepting, got %v", recorder.savedStatuses)
 		}
@@ -108,14 +110,14 @@ func TestUpdateRunsLiveProbeWhenPlanListsIt(t *testing.T) {
 		if shadowCall < 0 || probeCall < 0 || acceptCall < 0 || (shadowCall >= probeCall || probeCall >= acceptCall) {
 			t.Errorf("expected RunShadow → ProbeWorkspace → accept gate, got %v", kit.callOrder)
 		}
-		wantTarget := models.LiveProbeTarget{
-			Trigger:                   models.LiveProbeTriggerUpdate,
+		wantTarget := deploymodels.LiveProbeTarget{
+			Trigger:                   deploymodels.LiveProbeTriggerUpdate,
 			TriggerDetail:             updateTestUpdateID,
 			WorkspaceProjectDirectory: liveProbeUpdateCandidateWorkspace,
 			NodeIDs:                   []string{"next_post"},
 			SecretNames:               []string{"X_API_TOKEN", "GOOGLE_SHEETS_TOKEN"},
 		}
-		if !reflect.DeepEqual(kit.liveProbe.workspaceTargets, []models.LiveProbeTarget{wantTarget}) {
+		if !reflect.DeepEqual(kit.liveProbe.workspaceTargets, []deploymodels.LiveProbeTarget{wantTarget}) {
 			t.Errorf("expected one ProbeWorkspace with\n%+v\ngot\n%+v", wantTarget, kit.liveProbe.workspaceTargets)
 		}
 		if len(kit.liveProbe.liveRequests) != 0 {
@@ -129,7 +131,7 @@ func TestUpdateRunsLiveProbeWhenPlanListsIt(t *testing.T) {
 		wantExitCode  int
 		wantErrorCode string
 	}{
-		{name: "E26 scope_missing", probeError: deployerrors.NewErrLiveProbeFailed(liveProbeTestRunID, models.LiveProbeStatusFailed, []string{"next_post scope_missing (unauthorized 403)"}), wantExitCode: sharederrors.ExitCodeCheckFailed, wantErrorCode: "live_probe_failed"},
+		{name: "E26 scope_missing", probeError: deployerrors.NewErrLiveProbeFailed(liveProbeTestRunID, deploymodels.LiveProbeStatusFailed, []string{"next_post scope_missing (unauthorized 403)"}), wantExitCode: sharederrors.ExitCodeCheckFailed, wantErrorCode: "live_probe_failed"},
 		{name: "finder E62 cancelled during the probe", probeError: deployerrors.NewErrLiveProbeCancelled(liveProbeTestRunID), wantExitCode: sharederrors.ExitCodeCancelled, wantErrorCode: "live_probe_cancelled"},
 		{name: "a secret is missing", probeError: deployerrors.NewErrLiveProbeSecretMissing([]string{"X_API_TOKEN"}), wantExitCode: sharederrors.ExitCodeDependencyUnavailable, wantErrorCode: "live_probe_secret_missing"},
 	}
@@ -169,7 +171,7 @@ func TestUpdateSkipsLiveProbeWhenNoReadNodeUsesChangedConnector(t *testing.T) {
 		t.Fatalf("expected the update to reach the canary, got %v", err)
 	}
 	plan := kit.record(t, updateTestCurrentPath).Plan
-	if plan == nil || !updateTestContains(plan.ExtraChecks, models.ExtraCheckLiveReadProbe) {
+	if plan == nil || !updateTestContains(plan.ExtraChecks, designmodels.ExtraCheckLiveReadProbe) {
 		t.Fatalf("expected the plan to list live_read_probe, got %+v", plan)
 	}
 	if kit.liveProbe.calls() != 0 {
@@ -195,13 +197,13 @@ func TestUpdateWithoutProbeCheckKeepsStageSequence(t *testing.T) {
 			t.Fatalf("expected the update to reach the canary, got %v", err)
 		}
 		plan := kit.record(t, updateTestCurrentPath).Plan
-		if plan == nil || updateTestContains(plan.ExtraChecks, models.ExtraCheckLiveReadProbe) {
+		if plan == nil || updateTestContains(plan.ExtraChecks, designmodels.ExtraCheckLiveReadProbe) {
 			t.Fatalf("expected a plan without live_read_probe, got %+v", plan)
 		}
-		if kit.liveProbe.calls() != 0 || updateTestContains(recorder.savedStatuses, models.UpdateStatusProbing) {
+		if kit.liveProbe.calls() != 0 || updateTestContains(recorder.savedStatuses, deploymodels.UpdateStatusProbing) {
 			t.Errorf("expected no probe and no probing status, got %d calls and %v", kit.liveProbe.calls(), recorder.savedStatuses)
 		}
-		wantStatuses := []string{models.UpdateStatusPreparing, models.UpdateStatusProposing, models.UpdateStatusPlanning, models.UpdateStatusBuilding, models.UpdateStatusVerifying, models.UpdateStatusShadowing, models.UpdateStatusAccepting}
+		wantStatuses := []string{monitormodels.UpdateStatusPreparing, monitormodels.UpdateStatusProposing, monitormodels.UpdateStatusPlanning, monitormodels.UpdateStatusBuilding, monitormodels.UpdateStatusVerifying, monitormodels.UpdateStatusShadowing, monitormodels.UpdateStatusAccepting}
 		if !liveProbeStatusesInOrder(recorder.savedStatuses, wantStatuses) {
 			t.Errorf("expected S63's stage order %v within %v", wantStatuses, recorder.savedStatuses)
 		}
@@ -214,10 +216,10 @@ func TestUpdateWithoutProbeCheckKeepsStageSequence(t *testing.T) {
 
 		result, err := kit.service(t).ReinstallLiveVersion(kit.ctx)
 
-		if err != nil || result.Status != models.UpdateStatusReinstalled {
+		if err != nil || result.Status != monitormodels.UpdateStatusReinstalled {
 			t.Fatalf("expected a reinstall, got %+v and %v", result, err)
 		}
-		if kit.liveProbe.calls() != 0 || updateTestContains(recorder.savedStatuses, models.UpdateStatusProbing) {
+		if kit.liveProbe.calls() != 0 || updateTestContains(recorder.savedStatuses, deploymodels.UpdateStatusProbing) {
 			t.Errorf("expected no probe and no probing status, got %d calls and %v", kit.liveProbe.calls(), recorder.savedStatuses)
 		}
 	})
@@ -289,19 +291,19 @@ func TestUpdateWithoutLiveProbeServiceFailsClosedOnlyWhenAReadNodeMustBeProbed(t
 func TestUpdateProbeNodeListIsUniqueReadNodesInSpecOrder(t *testing.T) {
 	kit := newUpdateTestKit(t)
 	candidate := updateTestLiveSpec(t)
-	candidate.Nodes = append(candidate.Nodes, models.SpecNode{
-		ID: "fetch_mentions", Kind: models.NodeKindAction, Uses: "mcp:x/list_mentions", Effects: models.NodeEffectRead,
-		In: map[string]string{"row": "next_post.out"}, Out: models.NodeOutput{Schema: "PostRow"},
+	candidate.Nodes = append(candidate.Nodes, designmodels.SpecNode{
+		ID: "fetch_mentions", Kind: designmodels.NodeKindAction, Uses: "mcp:x/list_mentions", Effects: designmodels.NodeEffectRead,
+		In: map[string]string{"row": "next_post.out"}, Out: designmodels.NodeOutput{Schema: "PostRow"},
 	})
 	candidate.Edges = append(candidate.Edges, [2]string{"next_post", "fetch_mentions"})
 	liveProbeProposeCandidate(t, kit, candidate)
-	kit.dependencies.SpecDiffService = &liveProbePlanAddingSpecDiffService{SpecDiffService: kit.specDiffService, addedFindings: []models.ChangeFinding{
-		{Class: models.ChangeClassConnector, NodeID: "fetch_mentions", Path: "forge.lock", Detail: "x 1.0 → 1.1"},
-		{Class: models.ChangeClassConnector, NodeID: "next_post", Path: "forge.lock", Detail: "google-sheets 2.0 → 2.1"},
-		{Class: models.ChangeClassConnector, NodeID: "next_post", Path: "uses", Detail: "duplicate finding"},
-		{Class: models.ChangeClassConnector, NodeID: "record", Path: "forge.lock", Detail: "google-sheets 2.0 → 2.1"},
-		{Class: models.ChangeClassConnector, NodeID: "ghost", Path: "forge.lock", Detail: "gone from the candidate"},
-		{Class: models.ChangeClassLogic, NodeID: "fetch_mentions", Path: "added", Detail: "not a connector change"},
+	kit.dependencies.SpecDiffService = &liveProbePlanAddingSpecDiffService{SpecDiffService: kit.specDiffService, addedFindings: []designmodels.ChangeFinding{
+		{Class: designmodels.ChangeClassConnector, NodeID: "fetch_mentions", Path: "forge.lock", Detail: "x 1.0 → 1.1"},
+		{Class: designmodels.ChangeClassConnector, NodeID: "next_post", Path: "forge.lock", Detail: "google-sheets 2.0 → 2.1"},
+		{Class: designmodels.ChangeClassConnector, NodeID: "next_post", Path: "uses", Detail: "duplicate finding"},
+		{Class: designmodels.ChangeClassConnector, NodeID: "record", Path: "forge.lock", Detail: "google-sheets 2.0 → 2.1"},
+		{Class: designmodels.ChangeClassConnector, NodeID: "ghost", Path: "forge.lock", Detail: "gone from the candidate"},
+		{Class: designmodels.ChangeClassLogic, NodeID: "fetch_mentions", Path: "added", Detail: "not a connector change"},
 	}}
 
 	_, err := kit.runUpdate(t, UpdateRequest{Change: updateTestChange})

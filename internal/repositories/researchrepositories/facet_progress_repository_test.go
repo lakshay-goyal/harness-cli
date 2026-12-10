@@ -9,7 +9,7 @@ import (
 
 	"harness_cli/internal/apperrors/researcherrors"
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/researchmodels"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
 )
@@ -23,35 +23,35 @@ const (
 )
 
 // facetProgressTestProgress is a version-1 progress with one record of every status.
-func facetProgressTestProgress() *models.FacetProgress {
+func facetProgressTestProgress() *researchmodels.FacetProgress {
 	startedAt := testutil.FixedTime
-	return &models.FacetProgress{
-		SchemaVersion: models.CurrentFacetProgressSchemaVersion,
+	return &researchmodels.FacetProgress{
+		SchemaVersion: researchmodels.CurrentFacetProgressSchemaVersion,
 		IntentHash:    facetProgressTestHash,
 		CreatedAt:     testutil.FixedTime,
 		UpdatedAt:     testutil.FixedTime,
-		Facets: []models.FacetRecord{
-			{Facet: models.ClaimFacetBestPractice, Status: models.FacetStatusAppended, Attempts: 1, RunID: facetProgressTestRunID, SessionID: "sess-1", StartedAt: &startedAt, FinishedAt: &startedAt, ClaimCount: 2, PlannedClaimIDs: []string{"C1", "C2"}, CostUSD: 0.42},
-			{Facet: models.ClaimFacetPlatform, Status: models.FacetStatusAppending, Attempts: 1, RunID: "run-20261128T090000-d4e5f6", ClaimCount: 1, PlannedClaimIDs: []string{"C3"}, CostUSD: 0.51},
-			{Facet: models.ClaimFacetLegal, Status: models.FacetStatusRunning, Attempts: 1, RunID: "run-20261128T090000-0a0b0c", StartedAt: &startedAt},
-			{Facet: models.ClaimFacetFailureModes, Status: models.FacetStatusFailed, Attempts: 2, RunID: "run-20261128T090000-112233", CostUSD: 0.3, FailureCode: "max_turns", FailureReason: "stopped at max_turns"},
-			{Facet: models.ClaimFacetPriorArt, Status: models.FacetStatusStaged, Attempts: 1, RunID: "run-20261128T090000-445566", ClaimCount: 0},
-			{Facet: models.ClaimFacetBenchmarks, Status: models.FacetStatusPending},
+		Facets: []researchmodels.FacetRecord{
+			{Facet: researchmodels.ClaimFacetBestPractice, Status: researchmodels.FacetStatusAppended, Attempts: 1, RunID: facetProgressTestRunID, SessionID: "sess-1", StartedAt: &startedAt, FinishedAt: &startedAt, ClaimCount: 2, PlannedClaimIDs: []string{"C1", "C2"}, CostUSD: 0.42},
+			{Facet: researchmodels.ClaimFacetPlatform, Status: researchmodels.FacetStatusAppending, Attempts: 1, RunID: "run-20261128T090000-d4e5f6", ClaimCount: 1, PlannedClaimIDs: []string{"C3"}, CostUSD: 0.51},
+			{Facet: researchmodels.ClaimFacetLegal, Status: researchmodels.FacetStatusRunning, Attempts: 1, RunID: "run-20261128T090000-0a0b0c", StartedAt: &startedAt},
+			{Facet: researchmodels.ClaimFacetFailureModes, Status: researchmodels.FacetStatusFailed, Attempts: 2, RunID: "run-20261128T090000-112233", CostUSD: 0.3, FailureCode: "max_turns", FailureReason: "stopped at max_turns"},
+			{Facet: researchmodels.ClaimFacetPriorArt, Status: researchmodels.FacetStatusStaged, Attempts: 1, RunID: "run-20261128T090000-445566", ClaimCount: 0},
+			{Facet: researchmodels.ClaimFacetBenchmarks, Status: researchmodels.FacetStatusPending},
 		},
 	}
 }
 
 // facetProgressTestOutput is a staged legal output with one claim and no id.
-func facetProgressTestOutput() *models.FacetOutput {
-	claim := testutil.NewTestClaim("", models.ClaimFacetLegal, models.ClaimLevelMust)
-	claim.Status = models.ClaimStatusUnverified
+func facetProgressTestOutput() *researchmodels.FacetOutput {
+	claim := testutil.NewTestClaim("", researchmodels.ClaimFacetLegal, researchmodels.ClaimLevelMust)
+	claim.Status = researchmodels.ClaimStatusUnverified
 	claim.CheckedAt = nil
-	claim.SchemaVersion = models.CurrentClaimSchemaVersion
-	return &models.FacetOutput{
-		SchemaVersion: models.CurrentFacetProgressSchemaVersion,
-		Facet:         models.ClaimFacetLegal,
+	claim.SchemaVersion = researchmodels.CurrentClaimSchemaVersion
+	return &researchmodels.FacetOutput{
+		SchemaVersion: researchmodels.CurrentFacetProgressSchemaVersion,
+		Facet:         researchmodels.ClaimFacetLegal,
 		RunID:         facetProgressTestRunID,
-		Claims:        []models.Claim{claim},
+		Claims:        []researchmodels.Claim{claim},
 	}
 }
 
@@ -104,7 +104,7 @@ func TestFacetProgressRepositoryRoundTripsAndRejectsBadFiles(t *testing.T) {
 		saveProgressError := repository.SaveFacetProgress(progress)
 		saveOutputError := repository.SaveFacetOutput(output)
 		foundProgress, findProgressError := repository.FindFacetProgress()
-		foundOutput, findOutputError := repository.FindFacetOutput(models.ClaimFacetLegal)
+		foundOutput, findOutputError := repository.FindFacetOutput(researchmodels.ClaimFacetLegal)
 
 		if saveProgressError != nil || saveOutputError != nil || findProgressError != nil || findOutputError != nil {
 			t.Fatalf("expected no errors, got %v, %v, %v, %v", saveProgressError, saveOutputError, findProgressError, findOutputError)
@@ -127,7 +127,7 @@ func TestFacetProgressRepositoryRoundTripsAndRejectsBadFiles(t *testing.T) {
 		repository := NewFacetProgressRepository(storage.NewMemoryFileStore())
 
 		_, progressError := repository.FindFacetProgress()
-		_, outputError := repository.FindFacetOutput(models.ClaimFacetLegal)
+		_, outputError := repository.FindFacetOutput(researchmodels.ClaimFacetLegal)
 
 		if !errors.Is(progressError, fs.ErrNotExist) || !errors.Is(outputError, fs.ErrNotExist) {
 			t.Errorf("expected fs.ErrNotExist twice, got %v and %v", progressError, outputError)
@@ -181,7 +181,7 @@ func TestFacetProgressRepositoryRoundTripsAndRejectsBadFiles(t *testing.T) {
 			store := storage.NewMemoryFileStore()
 			writeStoredText(t, store, facetProgressTestLegalFile, testCase.content)
 
-			output, err := NewFacetProgressRepository(store).FindFacetOutput(models.ClaimFacetLegal)
+			output, err := NewFacetProgressRepository(store).FindFacetOutput(researchmodels.ClaimFacetLegal)
 
 			if output != nil {
 				t.Errorf("expected no output, got %+v", output)
@@ -219,7 +219,7 @@ func TestFacetProgressRepositoryRoundTripsAndRejectsBadFiles(t *testing.T) {
 		repository := NewFacetProgressRepository(readFailingFileStore{storage.NewMemoryFileStore()})
 
 		_, progressError := repository.FindFacetProgress()
-		_, outputError := repository.FindFacetOutput(models.ClaimFacetLegal)
+		_, outputError := repository.FindFacetOutput(researchmodels.ClaimFacetLegal)
 
 		if !errors.Is(progressError, testutil.ErrDiskFull) || !errors.Is(outputError, testutil.ErrDiskFull) {
 			t.Errorf("expected the disk error twice, got %v and %v", progressError, outputError)

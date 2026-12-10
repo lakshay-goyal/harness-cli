@@ -3,15 +3,15 @@ package build
 import (
 	"testing"
 
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/designmodels"
 )
 
 // testGenerationGuardNode returns the PRD guard check node with these verify entries.
-func testGenerationGuardNode(fixtures []string, mutants []string) models.SpecNode {
-	return models.SpecNode{
-		ID: "guard", Kind: models.NodeKindCheck, OnFail: "stop",
+func testGenerationGuardNode(fixtures []string, mutants []string) designmodels.SpecNode {
+	return designmodels.SpecNode{
+		ID: "guard", Kind: designmodels.NodeKindCheck, OnFail: "stop",
 		In:     map[string]string{"row": "next_post.out"},
-		Verify: models.NodeVerify{Fixtures: fixtures, Mutants: mutants},
+		Verify: designmodels.NodeVerify{Fixtures: fixtures, Mutants: mutants},
 	}
 }
 
@@ -33,7 +33,7 @@ func testGenerationStubsByPath(t *testing.T, stubs []fixtureStub) map[string]str
 // case and mutant name with the §4.4 bytes, and a check without mutants has "mutants":[].
 func TestCheckTestGeneratorWritesStubsForCasesAndMutants(t *testing.T) {
 	spec := newXPostingCompileSpec()
-	generator := testGenerationGeneratorFor(t, models.NodeKindCheck)
+	generator := testGenerationGeneratorFor(t, designmodels.NodeKindCheck)
 
 	plan, stubs := generator.BuildPlan(testGenerationGuardNode([]string{"fresh_post"}, []string{"duplicate_post", "dead_link"}), spec)
 	emptyPlan, emptyStubs := generator.BuildPlan(testGenerationGuardNode(nil, nil), spec)
@@ -69,10 +69,10 @@ func TestCheckTestGeneratorWritesStubsForCasesAndMutants(t *testing.T) {
 // T36 (R05, R07, E10): a path entry is used as given and never stubbed, for check cases, check mutants and
 // transform cases; an unsafe entry gets no stub either.
 func TestTestGeneratorsNeverStubPathOrUnsafeEntries(t *testing.T) {
-	checkGenerator := testGenerationGeneratorFor(t, models.NodeKindCheck)
-	transformGenerator := testGenerationGeneratorFor(t, models.NodeKindTransform)
+	checkGenerator := testGenerationGeneratorFor(t, designmodels.NodeKindCheck)
+	transformGenerator := testGenerationGeneratorFor(t, designmodels.NodeKindTransform)
 	checkNode := testGenerationGuardNode([]string{"tests/fixtures/guard/cases/real.json", "../x"}, []string{"tests/fixtures/guard/mutants/known.json", "a b"})
-	transformSpec := testGenerationTransformSpec(models.NodeVerify{Fixtures: []string{"tests/fixtures/shape/cases/real.json", "/etc/x.json"}})
+	transformSpec := testGenerationTransformSpec(designmodels.NodeVerify{Fixtures: []string{"tests/fixtures/shape/cases/real.json", "/etc/x.json"}})
 
 	checkPlan, checkStubs := checkGenerator.BuildPlan(checkNode, newXPostingCompileSpec())
 	transformPlan, transformStubs := transformGenerator.BuildPlan(transformSpec.Nodes[1], transformSpec)

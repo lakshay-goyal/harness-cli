@@ -12,7 +12,11 @@ import (
 	"harness_cli/internal/apperrors/builderrors"
 	"harness_cli/internal/apperrors/verifyerrors"
 	"harness_cli/internal/assets"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/buildmodels"
+	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/models/intakemodels"
+	"harness_cli/internal/models/sharedmodels"
+	"harness_cli/internal/models/verifymodels"
 	"harness_cli/internal/repositories/deployrepositories"
 	"harness_cli/internal/repositories/verifyrepositories"
 	"harness_cli/internal/requests"
@@ -44,7 +48,7 @@ const (
 // FixLoopService runs verify and, on a failure, lets the builder repair the failing node within a budget.
 type FixLoopService interface {
 	// VerifyUntilGreen runs the loop with the configured tries and returns the last report and the blocked report.
-	VerifyUntilGreen(ctx context.Context, request requests.VerifyRequest) (*models.VerifyReport, *models.BlockedReport, error)
+	VerifyUntilGreen(ctx context.Context, request requests.VerifyRequest) (*verifymodels.VerifyReport, *verifymodels.BlockedReport, error)
 	// RunFixLoop runs verify, repairs failing nodes until the request passes or the budget is spent.
 	RunFixLoop(ctx context.Context, request FixLoopRequest) (FixLoopOutcome, error)
 }
@@ -57,9 +61,9 @@ type FixLoopRequest struct {
 
 // FixLoopOutcome is how the loop ended.
 type FixLoopOutcome struct {
-	Verify            VerifyOutcome         // the last verify run (S54)
-	Blocked           *models.BlockedReport // nil unless blocked
-	BlockedReportPath string                // FORGE_DIR-relative; "" unless blocked
+	Verify            VerifyOutcome               // the last verify run (S54)
+	Blocked           *verifymodels.BlockedReport // nil unless blocked
+	BlockedReportPath string                      // FORGE_DIR-relative; "" unless blocked
 	TriesUsed         int
 	MaxTries          int
 	TokensUsed        int
@@ -135,20 +139,20 @@ type fixLoopRun struct {
 	budget          FixBudget
 	usage           FixBudgetUsage
 	latest          VerifyOutcome // the newest verify run
-	attempts        []models.FixAttempt
+	attempts        []verifymodels.FixAttempt
 	triedBodyHashes map[string][]string // per node: the starting body and every body tried (R14)
 	answerProblem   string              // the last invalid answer's problem, "" after a valid answer
-	spec            *models.WorkflowSpec
+	spec            *designmodels.WorkflowSpec
 	specHash        string
-	intent          *models.IntentContract
-	profile         *models.AgentProfile
+	intent          *intakemodels.IntentContract
+	profile         *sharedmodels.AgentProfile
 	systemPrompt    string
 	writer          *build.NodeBodyWriter
 }
 
 // VerifyUntilGreen runs RunFixLoop with the configured tries and returns the last report, the blocked report
 // (nil when none) and the error.
-func (service *fixLoopService) VerifyUntilGreen(ctx context.Context, request requests.VerifyRequest) (*models.VerifyReport, *models.BlockedReport, error) {
+func (service *fixLoopService) VerifyUntilGreen(ctx context.Context, request requests.VerifyRequest) (*verifymodels.VerifyReport, *verifymodels.BlockedReport, error) {
 	outcome, err := service.RunFixLoop(ctx, FixLoopRequest{Verify: request, MaxTries: UseConfiguredFixTries})
 	return outcome.Verify.Report, outcome.Blocked, err
 }
@@ -201,7 +205,7 @@ func (service *fixLoopService) fixRunRound(ctx context.Context, loop *fixLoopRun
 	// 6. Pick the node to repair from the newest report; block at once when nothing can be repaired.
 	target, fixable, notFixableReason := PickFixTarget(loop.latest.Report, loop.spec, loop.intent)
 	if !fixable {
-		outcome, err = service.fixSaveBlocked(loop, models.BlockedStopNotFixable, target, notFixableReason)
+		outcome, err = service.fixSaveBlocked(loop, verifymodels.BlockedStopNotFixable, target, notFixableReason)
 		return outcome, true, err
 	}
 
@@ -223,7 +227,7 @@ func (service *fixLoopService) fixRunRound(ctx context.Context, loop *fixLoopRun
 		return loop.outcome(), true, nil
 	}
 	if tryEnd == fixTryEndRepeated {
-		outcome, err = service.fixSaveBlocked(loop, models.BlockedStopRepeatedFix, target, "")
+		outcome, err = service.fixSaveBlocked(loop, verifymodels.BlockedStopRepeatedFix, target, "")
 		return outcome, true, err
 	}
 	return FixLoopOutcome{}, false, nil
@@ -280,7 +284,7 @@ func (service *fixLoopService) fixLoadInputs(loop *fixLoopRun) error {
 		service.logger.Error("loading the intent for the fix loop failed", "error", err)
 		return err
 	}
-	profile, err := service.profileService.GetProfile(models.ProfileBuilder)
+	profile, err := service.profileService.GetProfile(sharedmodels.ProfileBuilder)
 	if err != nil {
 		service.logger.Error("loading the builder profile for the fix loop failed", "error", err)
 		return err
@@ -326,12 +330,12 @@ func (service *fixLoopService) fixRunTry(ctx context.Context, loop *fixLoopRun, 
 	loop.answerProblem = answerProblem
 	if answerProblem != "" {
 		attempt.Problem = answerProblem
-		return service.fixRecordUnwrittenTry(loop, attempt, models.FixOutcomeInvalidAnswer)
+		return service.fixRecordUnwrittenTry(loop, attempt, verifymodels.FixOutcomeInvalidAnswer)
 	}
 
 	// 5. A body the node already had or was given stops the loop without writing (R14).
 	if loop.hasTriedBody(node.ID, FixBodyHash(output.BodyTS, output.PromptMD)) {
-		return service.fixRecordUnwrittenTry(loop, attempt, models.FixOutcomeRepeatedFix)
+		return service.fixRecordUnwrittenTry(loop, attempt, verifymodels.FixOutcomeRepeatedFix)
 	}
 
 	// 6. Write the new body and verify again (R15, R16).
@@ -340,7 +344,7 @@ func (service *fixLoopService) fixRunTry(ctx context.Context, loop *fixLoopRun, 
 }
 
 // fixReadCurrentFiles reads the node's current body and, for llm nodes, its prompt.
-func (service *fixLoopService) fixReadCurrentFiles(loop *fixLoopRun, node models.SpecNode) (string, string, error) {
+func (service *fixLoopService) fixReadCurrentFiles(loop *fixLoopRun, node designmodels.SpecNode) (string, string, error) {
 	currentBody, _, err := loop.writer.CurrentBody(node.ID, loop.specHash)
 	if err != nil {
 		service.logger.Error("reading the node's current body failed", "node_id", node.ID, "error", err)
@@ -373,7 +377,7 @@ func (loop *fixLoopRun) hasTriedBody(nodeID string, bodyHash string) bool {
 
 // fixRunBuilder sends the builder one request for the target (R09) and adds the run's tokens (R10). A failed call or
 // an "error" stop is sent again without using a try, sharing FixInfraRetryLimit (R13).
-func (service *fixLoopService) fixRunBuilder(ctx context.Context, loop *fixLoopRun, target FixTarget, node models.SpecNode, currentBody string, currentPrompt string) (adapters.AgentRunResult, string, error) {
+func (service *fixLoopService) fixRunBuilder(ctx context.Context, loop *fixLoopRun, target FixTarget, node designmodels.SpecNode, currentBody string, currentPrompt string) (adapters.AgentRunResult, string, error) {
 	allowedPaths, err := loop.writer.PathsFor(node)
 	if err != nil {
 		service.logger.Error("the builder may not write the node's files", "node_id", node.ID, "error", err)
@@ -421,7 +425,7 @@ func (service *fixLoopService) fixNewRunID(nodeID string) (string, error) {
 func (service *fixLoopService) fixBuilderRequest(loop *fixLoopRun, runID string, prompt string, allowedPaths []string) adapters.AgentRunRequest {
 	return adapters.AgentRunRequest{
 		RunID:            runID,
-		ProfileName:      models.ProfileBuilder,
+		ProfileName:      sharedmodels.ProfileBuilder,
 		SystemPrompt:     loop.systemPrompt,
 		Prompt:           prompt,
 		Model:            loop.profile.Model,
@@ -435,8 +439,8 @@ func (service *fixLoopService) fixBuilderRequest(loop *fixLoopRun, runID string,
 }
 
 // fixNewAttempt starts the record of a counted try; the outcome, diff and report path are filled in later.
-func fixNewAttempt(number int, target FixTarget, runID string, tokens int, hashBefore string) models.FixAttempt {
-	return models.FixAttempt{
+func fixNewAttempt(number int, target FixTarget, runID string, tokens int, hashBefore string) verifymodels.FixAttempt {
+	return verifymodels.FixAttempt{
 		Number:         number,
 		NodeID:         target.NodeID,
 		Layer:          target.Layer,
@@ -449,10 +453,10 @@ func fixNewAttempt(number int, target FixTarget, runID string, tokens int, hashB
 
 // fixRecordUnwrittenTry records a counted try that wrote nothing. A repeated fix ends the loop; any other outcome
 // lets the next try start.
-func (service *fixLoopService) fixRecordUnwrittenTry(loop *fixLoopRun, attempt models.FixAttempt, outcome string) (string, error) {
+func (service *fixLoopService) fixRecordUnwrittenTry(loop *fixLoopRun, attempt verifymodels.FixAttempt, outcome string) (string, error) {
 	attempt.Outcome = outcome
 	service.fixRecordAttempt(loop, attempt)
-	if outcome == models.FixOutcomeRepeatedFix {
+	if outcome == verifymodels.FixOutcomeRepeatedFix {
 		return fixTryEndRepeated, nil
 	}
 	return fixTryEndContinue, nil
@@ -461,21 +465,21 @@ func (service *fixLoopService) fixRecordUnwrittenTry(loop *fixLoopRun, attempt m
 // fixReadBuilderAnswer parses the builder's answer with S46's rules (R11) and drops any marker lines the builder
 // copied from the body it was shown, so the answer is compared and written without them (R14). It returns the
 // answer, or the problem text when the answer breaks a rule.
-func fixReadBuilderAnswer(runResult adapters.AgentRunResult, node models.SpecNode, specHash string) (models.NodeBodyOutput, string) {
+func fixReadBuilderAnswer(runResult adapters.AgentRunResult, node designmodels.SpecNode, specHash string) (buildmodels.NodeBodyOutput, string) {
 	output, problem := build.ParseNodeBodyOutput(runResult.StructuredOutputJSON, node)
 	if problem != nil {
-		return models.NodeBodyOutput{}, problem.Error()
+		return buildmodels.NodeBodyOutput{}, problem.Error()
 	}
 	output.BodyTS = fixBodyWithoutMarker(output.BodyTS, node.ID, specHash)
 	if strings.TrimSpace(output.BodyTS) == "" {
-		return models.NodeBodyOutput{}, fixProblemOnlyMarker
+		return buildmodels.NodeBodyOutput{}, fixProblemOnlyMarker
 	}
 	return output, ""
 }
 
 // fixWriteAndReverify writes the new body, verifies the failed layer and then the original request (R15), and
 // records the try as passed, still_failing or moved_on (R16). A re-run error other than a fail comes back unchanged.
-func (service *fixLoopService) fixWriteAndReverify(ctx context.Context, loop *fixLoopRun, target FixTarget, node models.SpecNode, output models.NodeBodyOutput, attempt models.FixAttempt) (string, error) {
+func (service *fixLoopService) fixWriteAndReverify(ctx context.Context, loop *fixLoopRun, target FixTarget, node designmodels.SpecNode, output buildmodels.NodeBodyOutput, attempt verifymodels.FixAttempt) (string, error) {
 	writtenPaths, err := loop.writer.WriteNodeBody(node, output, loop.specHash)
 	if err != nil {
 		service.logger.Error("writing a fixed node body failed", "node_id", node.ID, "error", err)
@@ -491,7 +495,7 @@ func (service *fixLoopService) fixWriteAndReverify(ctx context.Context, loop *fi
 	verifyError := service.fixReverify(ctx, loop, target.Layer)
 	attempt.VerifyReportPath = loop.latest.ReportPath
 	if verifyError == nil {
-		attempt.Outcome = models.FixOutcomePassed
+		attempt.Outcome = verifymodels.FixOutcomePassed
 		service.fixRecordAttempt(loop, attempt)
 		return fixTryEndRepaired, nil
 	}
@@ -504,10 +508,10 @@ func (service *fixLoopService) fixWriteAndReverify(ctx context.Context, loop *fi
 }
 
 // fixDiffSummary counts the body and prompt lines the answer adds and removes; the files are added once written.
-func fixDiffSummary(beforeBody string, beforePrompt string, output models.NodeBodyOutput) models.FixDiffSummary {
+func fixDiffSummary(beforeBody string, beforePrompt string, output buildmodels.NodeBodyOutput) verifymodels.FixDiffSummary {
 	bodyLinesAdded, bodyLinesRemoved := SummarizeBodyChange(beforeBody, output.BodyTS)
 	promptLinesAdded, promptLinesRemoved := SummarizeBodyChange(beforePrompt, output.PromptMD)
-	return models.FixDiffSummary{
+	return verifymodels.FixDiffSummary{
 		LinesAdded:   bodyLinesAdded + promptLinesAdded,
 		LinesRemoved: bodyLinesRemoved + promptLinesRemoved,
 	}
@@ -527,7 +531,7 @@ func (service *fixLoopService) fixReverify(ctx context.Context, loop *fixLoopRun
 }
 
 // fixRecordAttempt keeps the attempt and logs one line about it, never the prompt, the body or a failure message.
-func (service *fixLoopService) fixRecordAttempt(loop *fixLoopRun, attempt models.FixAttempt) {
+func (service *fixLoopService) fixRecordAttempt(loop *fixLoopRun, attempt verifymodels.FixAttempt) {
 	loop.attempts = append(loop.attempts, attempt)
 	service.logger.Info("fix try finished", "node_id", attempt.NodeID, "layer", attempt.Layer,
 		"try", attempt.Number, "outcome", attempt.Outcome, "tokens", attempt.Tokens)
@@ -548,7 +552,7 @@ func (service *fixLoopService) fixSaveBlocked(loop *fixLoopRun, stopReason strin
 	outcome.BlockedReportPath = reportPath
 	// S54 already blocked the verify phase after the last failing full run, so only the audit entry is added.
 	if loop.request.IsFullRun() {
-		auditEntry := models.AuditEntry{Kind: fixAuditKindLoopBlocked, Subject: string(models.PhaseVerify), Detail: fixAuditDetailPrefix + reportPath, By: shared.AuditAuthorForge}
+		auditEntry := sharedmodels.AuditEntry{Kind: fixAuditKindLoopBlocked, Subject: string(sharedmodels.PhaseVerify), Detail: fixAuditDetailPrefix + reportPath, By: shared.AuditAuthorForge}
 		if err := service.phaseService.AppendAudit(auditEntry); err != nil {
 			service.logger.Error("appending the fix loop audit entry failed", "report_path", reportPath, "error", err)
 			return outcome, err
@@ -559,11 +563,11 @@ func (service *fixLoopService) fixSaveBlocked(loop *fixLoopRun, stopReason strin
 }
 
 // fixBlockedReport is the hand-over for a human: the open node and failure, every attempt and the budget.
-func (service *fixLoopService) fixBlockedReport(loop *fixLoopRun, stopReason string, target FixTarget, notFixableReason string) *models.BlockedReport {
+func (service *fixLoopService) fixBlockedReport(loop *fixLoopRun, stopReason string, target FixTarget, notFixableReason string) *verifymodels.BlockedReport {
 	firstFailure := fixFirstFailure(target)
-	attempts := append([]models.FixAttempt{}, loop.attempts...)
-	return &models.BlockedReport{
-		SchemaVersion:        models.CurrentBlockedReportSchemaVersion,
+	attempts := append([]verifymodels.FixAttempt{}, loop.attempts...)
+	return &verifymodels.BlockedReport{
+		SchemaVersion:        verifymodels.CurrentBlockedReportSchemaVersion,
 		Workflow:             loop.spec.ID,
 		SpecHash:             loop.specHash,
 		CreatedAt:            service.clock().UTC(),

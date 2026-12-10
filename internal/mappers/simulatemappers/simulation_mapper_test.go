@@ -7,33 +7,34 @@ import (
 	"time"
 
 	"harness_cli/internal/dtos/simulatedtos"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/sharedmodels"
+	"harness_cli/internal/models/verifymodels"
 )
 
 // simulationMapperRunID is the run id of the mapper fixture.
 const simulationMapperRunID = "run-20261128T090000-0a1b2c"
 
 // simulationMapperRun is a saved run with one clean and one dirty timeline entry and one failed assertion.
-func simulationMapperRun() *models.SimulationRun {
-	return &models.SimulationRun{
-		SchemaVersion: models.CurrentSimulationSchemaVersion,
+func simulationMapperRun() *verifymodels.SimulationRun {
+	return &verifymodels.SimulationRun{
+		SchemaVersion: verifymodels.CurrentSimulationSchemaVersion,
 		RunID:         simulationMapperRunID,
 		Window:        "7d",
 		TimeZone:      "Europe/London",
 		Seed:          1,
 		Faults:        true,
-		Layer: models.LayerResult{
-			Status:     models.CheckStatusFail,
-			Simulation: &models.SimulationResult{RunID: simulationMapperRunID, Window: "7d", Ledger: map[string]string{"entries": "2", "weekend_entries": "1"}},
+		Layer: verifymodels.LayerResult{
+			Status:     sharedmodels.CheckStatusFail,
+			Simulation: &verifymodels.SimulationResult{RunID: simulationMapperRunID, Window: "7d", Ledger: map[string]string{"entries": "2", "weekend_entries": "1"}},
 			Notes:      []string{"zone Europe/London · seed 1 · faults on"},
 		},
-		Assertions: []models.LedgerAssertionResult{
-			{ID: models.AssertionNoDuplicateEffects, Source: models.AssertionSourceBuiltIn, Status: models.CheckStatusPass, Observed: "0 duplicate keys"},
-			{ID: "SC2", Source: models.AssertionSourceCriterion, Text: "0 on weekends", Status: models.CheckStatusFail, Observed: "1 on weekends", Message: "Sat 05 Dec has 1 entry\x1b (expected 0)"},
+		Assertions: []verifymodels.LedgerAssertionResult{
+			{ID: verifymodels.AssertionNoDuplicateEffects, Source: verifymodels.AssertionSourceBuiltIn, Status: sharedmodels.CheckStatusPass, Observed: "0 duplicate keys"},
+			{ID: "SC2", Source: verifymodels.AssertionSourceCriterion, Text: "0 on weekends", Status: sharedmodels.CheckStatusFail, Observed: "1 on weekends", Message: "Sat 05 Dec has 1 entry\x1b (expected 0)"},
 		},
-		Timeline: []models.TimelineEntry{
-			{At: time.Date(2026, 11, 30, 9, 0, 0, 0, time.UTC), LocalTime: "Mon 30 Nov 09:00", NodeID: "publish", Connector: "x", Operation: "posts.create", Effects: models.EffectExternalWrite, PayloadPreview: `{"text":"Shipping notes for week 49"}`},
-			{At: time.Date(2026, 12, 5, 9, 0, 0, 0, time.UTC), LocalTime: "Sat 05 Dec 09:00", NodeID: "publish", Connector: "x", Operation: "posts.create", Effects: models.EffectExternalWrite, PayloadPreview: "{\"text\":\"line one\nline\ttwo\"}"},
+		Timeline: []verifymodels.TimelineEntry{
+			{At: time.Date(2026, 11, 30, 9, 0, 0, 0, time.UTC), LocalTime: "Mon 30 Nov 09:00", NodeID: "publish", Connector: "x", Operation: "posts.create", Effects: sharedmodels.EffectExternalWrite, PayloadPreview: `{"text":"Shipping notes for week 49"}`},
+			{At: time.Date(2026, 12, 5, 9, 0, 0, 0, time.UTC), LocalTime: "Sat 05 Dec 09:00", NodeID: "publish", Connector: "x", Operation: "posts.create", Effects: sharedmodels.EffectExternalWrite, PayloadPreview: "{\"text\":\"line one\nline\ttwo\"}"},
 		},
 	}
 }
@@ -80,13 +81,13 @@ func TestSimulationMapperKeepsEveryLineAndHandlesRunsWithoutOutputs(t *testing.T
 	for index := 0; index < 118; index++ {
 		longRun.Timeline = append(longRun.Timeline, longRun.Timeline[0])
 	}
-	failedRun := &models.SimulationRun{
-		SchemaVersion:   models.CurrentSimulationSchemaVersion,
+	failedRun := &verifymodels.SimulationRun{
+		SchemaVersion:   verifymodels.CurrentSimulationSchemaVersion,
 		RunID:           simulationMapperRunID,
 		Window:          "7d",
 		TimeZone:        "UTC",
 		HarnessExitCode: 1,
-		Layer:           models.LayerResult{Status: models.CheckStatusErrorInfra, Notes: []string{"zone UTC · seed 1 · faults off", "simulation aborted: boom"}},
+		Layer:           verifymodels.LayerResult{Status: sharedmodels.CheckStatusErrorInfra, Notes: []string{"zone UTC · seed 1 · faults off", "simulation aborted: boom"}},
 	}
 
 	longDTO := ToSimulationDTO(longRun)

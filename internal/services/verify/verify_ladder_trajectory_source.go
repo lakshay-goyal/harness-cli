@@ -6,7 +6,7 @@ import (
 	"strings"
 
 	"harness_cli/internal/adapters"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/repositories/sharedrepositories"
 	"harness_cli/internal/services/design"
 )
@@ -36,7 +36,7 @@ func AgentEvalRunID(specHash string, nodeID string, caseID string) string {
 // through S07's EventRepository under runID, in the producer-contract order of S54 §4.4 (D20). S58's
 // NewAgentSDKEvalRunner satisfies it by its method set; S54 never names S58's type, and S58 never names this one.
 type AgentEvalRunner interface {
-	RunAgentEval(ctx context.Context, spec *models.WorkflowSpec, node models.SpecNode, runID string, caseID string, caseInput json.RawMessage) error
+	RunAgentEval(ctx context.Context, spec *designmodels.WorkflowSpec, node designmodels.SpecNode, runID string, caseID string, caseInput json.RawMessage) error
 }
 
 // eventLogTrajectorySource reads recorded agent eval runs from events.jsonl.
@@ -58,7 +58,7 @@ type agentEvalRunGroup struct {
 }
 
 // CollectTrajectories returns the last recorded eval runs of one agent node for this exact spec (R22, R23).
-func (source *eventLogTrajectorySource) CollectTrajectories(ctx context.Context, spec *models.WorkflowSpec, node models.SpecNode) ([]AgentTrajectory, error) {
+func (source *eventLogTrajectorySource) CollectTrajectories(ctx context.Context, spec *designmodels.WorkflowSpec, node designmodels.SpecNode) ([]AgentTrajectory, error) {
 	// 1. Hash the spec: runs of an older spec have another run id prefix and are never judged.
 	specHash, err := source.specService.SpecHash(spec)
 	if err != nil {

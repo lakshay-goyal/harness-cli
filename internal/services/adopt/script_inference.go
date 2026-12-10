@@ -14,7 +14,10 @@ import (
 
 	"harness_cli/internal/adapters"
 	"harness_cli/internal/apperrors/adopterrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/adoptmodels"
+	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/models/intakemodels"
+	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/services/shared"
 )
 
@@ -55,13 +58,13 @@ const adoptScriptProposalSchemaJSON = `{ "$schema": "http://json-schema.org/draf
 
 // adoptScriptProposal is the architect's answer.
 type adoptScriptProposal struct {
-	SchemaVersion int                       `json:"schema_version"`
-	Goal          string                    `json:"goal"`
-	Summary       string                    `json:"summary"`
-	Spec          *models.WorkflowSpec      `json:"spec"`
-	Prompts       []adoptProposedPrompt     `json:"prompts"`
-	Assumptions   []adoptProposedAssumption `json:"assumptions"`
-	Unmapped      []adoptProposedUnmapped   `json:"unmapped"`
+	SchemaVersion int                        `json:"schema_version"`
+	Goal          string                     `json:"goal"`
+	Summary       string                     `json:"summary"`
+	Spec          *designmodels.WorkflowSpec `json:"spec"`
+	Prompts       []adoptProposedPrompt      `json:"prompts"`
+	Assumptions   []adoptProposedAssumption  `json:"assumptions"`
+	Unmapped      []adoptProposedUnmapped    `json:"unmapped"`
 }
 
 // adoptProposedPrompt is the prompt text of one llm node.
@@ -99,15 +102,15 @@ func ScriptLanguage(extension string) string {
 }
 
 // inferSpecFromScript asks the architect for a spec of the script (R14–R16).
-func (service *adoptService) inferSpecFromScript(ctx context.Context, sourcePath string, sourceText string, specID string) (models.AdoptedWorkflow, error) {
+func (service *adoptService) inferSpecFromScript(ctx context.Context, sourcePath string, sourceText string, specID string) (adoptmodels.AdoptedWorkflow, error) {
 	// 1. Load the architect profile and its system prompt.
-	profile, err := service.profileService.GetProfile(models.ProfileArchitect)
+	profile, err := service.profileService.GetProfile(sharedmodels.ProfileArchitect)
 	if err != nil {
-		return models.AdoptedWorkflow{}, err
+		return adoptmodels.AdoptedWorkflow{}, err
 	}
 	systemPrompt, err := service.profileService.GetSystemPrompt(*profile)
 	if err != nil {
-		return models.AdoptedWorkflow{}, err
+		return adoptmodels.AdoptedWorkflow{}, err
 	}
 
 	// 2. Ask for a proposal. The script is redacted and sits in a data block.
@@ -115,7 +118,7 @@ func (service *adoptService) inferSpecFromScript(ctx context.Context, sourcePath
 	runRequest := service.buildScriptRunRequest(*profile, systemPrompt, specID, prompt, "")
 	result, err := service.runScriptInference(ctx, runRequest)
 	if err != nil {
-		return models.AdoptedWorkflow{}, err
+		return adoptmodels.AdoptedWorkflow{}, err
 	}
 	proposal, problems := checkScriptProposal(result)
 
@@ -124,12 +127,12 @@ func (service *adoptService) inferSpecFromScript(ctx context.Context, sourcePath
 		repairRequest := service.buildScriptRunRequest(*profile, systemPrompt, specID+"-repair", buildScriptRepairPrompt(problems), result.SessionID)
 		result, err = service.runScriptInference(ctx, repairRequest)
 		if err != nil {
-			return models.AdoptedWorkflow{}, err
+			return adoptmodels.AdoptedWorkflow{}, err
 		}
 		proposal, problems = checkScriptProposal(result)
 	}
 	if len(problems) > 0 {
-		return models.AdoptedWorkflow{}, adopterrors.NewErrAdoptInferenceFailed(cutAdoptProblems(problems))
+		return adoptmodels.AdoptedWorkflow{}, adopterrors.NewErrAdoptInferenceFailed(cutAdoptProblems(problems))
 	}
 
 	// 4. Turn the checked proposal into a workflow.
@@ -146,10 +149,10 @@ func (service *adoptService) buildScriptPrompt(sourcePath string, sourceText str
 }
 
 // buildScriptRunRequest fills one architect request. The write allowlist is empty: the model writes no file.
-func (service *adoptService) buildScriptRunRequest(profile models.AgentProfile, systemPrompt string, runName string, prompt string, resumeSessionID string) adapters.AgentRunRequest {
+func (service *adoptService) buildScriptRunRequest(profile sharedmodels.AgentProfile, systemPrompt string, runName string, prompt string, resumeSessionID string) adapters.AgentRunRequest {
 	return adapters.AgentRunRequest{
 		RunID:            "adopt-" + runName,
-		ProfileName:      models.ProfileArchitect,
+		ProfileName:      sharedmodels.ProfileArchitect,
 		SystemPrompt:     systemPrompt,
 		Prompt:           prompt,
 		Model:            profile.Model,
@@ -267,7 +270,7 @@ func findProposalPromptProblems(proposal adoptScriptProposal) []string {
 		proposed[prompt.NodeID] = true
 	}
 	for _, node := range proposal.Spec.Nodes {
-		if node.Kind == models.NodeKindLLM && !proposed[node.ID] && node.Prompt != "" && !isAdoptPromptPath(node.Prompt) {
+		if node.Kind == designmodels.NodeKindLLM && !proposed[node.ID] && node.Prompt != "" && !isAdoptPromptPath(node.Prompt) {
 			problems = append(problems, fmt.Sprintf("the prompt of node %q must be a file inside prompts/", node.ID))
 		}
 	}
@@ -277,7 +280,7 @@ func findProposalPromptProblems(proposal adoptScriptProposal) []string {
 // findOnePromptProblems checks one proposed prompt: it belongs to an llm node, once, and is not too long.
 func findOnePromptProblems(prompt adoptProposedPrompt, nodeKinds map[string]string, proposed map[string]bool) []string {
 	problems := []string{}
-	if nodeKinds[prompt.NodeID] != models.NodeKindLLM {
+	if nodeKinds[prompt.NodeID] != designmodels.NodeKindLLM {
 		problems = append(problems, fmt.Sprintf("prompt for unknown llm node %q", prompt.NodeID))
 	} else if proposed[prompt.NodeID] {
 		problems = append(problems, fmt.Sprintf("two prompts for node %q", prompt.NodeID))
@@ -316,37 +319,37 @@ func findProposalAssumptionProblems(assumptions []adoptProposedAssumption) []str
 }
 
 // buildWorkflowFromProposal forces the id and intent, marks writes, and turns the proposal into files and findings (R16).
-func (service *adoptService) buildWorkflowFromProposal(proposal adoptScriptProposal, specID string) models.AdoptedWorkflow {
+func (service *adoptService) buildWorkflowFromProposal(proposal adoptScriptProposal, specID string) adoptmodels.AdoptedWorkflow {
 	spec := proposal.Spec
 	spec.ID = specID
 	spec.Intent = adoptIntentPath
-	workflow := models.AdoptedWorkflow{Spec: spec, Goal: service.redactText(strings.TrimSpace(proposal.Goal))}
+	workflow := adoptmodels.AdoptedWorkflow{Spec: spec, Goal: service.redactText(strings.TrimSpace(proposal.Goal))}
 
 	for index := range spec.Nodes {
 		node := &spec.Nodes[index]
-		isWriter := node.Kind == models.NodeKindAction || node.Kind == models.NodeKindAgent
-		if isWriter && (node.Effects == "" || node.Effects == models.NodeEffectNone) {
-			node.Effects = models.NodeEffectExternalWrite
-			workflow.Assumptions = append(workflow.Assumptions, models.Assumption{Slot: "spec.nodes." + node.ID + ".effects", Value: node.Effects, Assumed: true})
+		isWriter := node.Kind == designmodels.NodeKindAction || node.Kind == designmodels.NodeKindAgent
+		if isWriter && (node.Effects == "" || node.Effects == designmodels.NodeEffectNone) {
+			node.Effects = designmodels.NodeEffectExternalWrite
+			workflow.Assumptions = append(workflow.Assumptions, intakemodels.Assumption{Slot: "spec.nodes." + node.ID + ".effects", Value: node.Effects, Assumed: true})
 		}
 	}
 	for _, prompt := range proposal.Prompts {
 		promptPath := adoptPromptsFolder + "/" + prompt.NodeID + ".md"
-		workflow.Prompts = append(workflow.Prompts, models.AdoptPrompt{NodeID: prompt.NodeID, Path: promptPath, Text: service.redactText(prompt.Text)})
+		workflow.Prompts = append(workflow.Prompts, adoptmodels.AdoptPrompt{NodeID: prompt.NodeID, Path: promptPath, Text: service.redactText(prompt.Text)})
 		pointNodeAtPrompt(spec, prompt.NodeID, promptPath)
 	}
 	for _, assumption := range proposal.Assumptions {
 		slot := "spec." + service.redactText(assumption.Path)
-		workflow.Assumptions = append(workflow.Assumptions, models.Assumption{Slot: slot, Value: service.redactText(assumption.Value), Assumed: true})
+		workflow.Assumptions = append(workflow.Assumptions, intakemodels.Assumption{Slot: slot, Value: service.redactText(assumption.Value), Assumed: true})
 	}
 	for _, unmapped := range proposal.Unmapped {
-		workflow.NotImported = append(workflow.NotImported, models.AdoptFinding{Part: service.redactText(unmapped.Part), Reason: service.redactText(unmapped.Reason)})
+		workflow.NotImported = append(workflow.NotImported, adoptmodels.AdoptFinding{Part: service.redactText(unmapped.Part), Reason: service.redactText(unmapped.Reason)})
 	}
 	return workflow
 }
 
 // pointNodeAtPrompt sets the prompt path of the node with the given id.
-func pointNodeAtPrompt(spec *models.WorkflowSpec, nodeID string, promptPath string) {
+func pointNodeAtPrompt(spec *designmodels.WorkflowSpec, nodeID string, promptPath string) {
 	for index := range spec.Nodes {
 		if spec.Nodes[index].ID == nodeID {
 			spec.Nodes[index].Prompt = promptPath

@@ -3,7 +3,7 @@ package verify
 import (
 	"fmt"
 
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/verifymodels"
 )
 
 // Limits of one fix loop that are not settings (S62 §4.5, §4.6).
@@ -31,10 +31,10 @@ type FixBudgetUsage struct {
 // Tries are checked before tokens; infrastructure re-runs never count.
 func FixTryAllowed(budget FixBudget, usage FixBudgetUsage) (allowed bool, stopReason string) {
 	if usage.TriesUsed >= budget.MaxTries {
-		return false, models.BlockedStopTriesExhausted
+		return false, verifymodels.BlockedStopTriesExhausted
 	}
 	if fixRemainingTokens(budget, usage) < MinFixTokensPerTry {
-		return false, models.BlockedStopTokenBudgetExhausted
+		return false, verifymodels.BlockedStopTokenBudgetExhausted
 	}
 	return true, ""
 }
@@ -53,11 +53,11 @@ func FixTokensForTry(budget FixBudget, usage FixBudgetUsage, profileBudget int) 
 // FixBlockedReason is the blocked report's sentence for a stop reason, e.g. "3 of 3 tries used; node draft still fails L1".
 func FixBlockedReason(stopReason string, budget FixBudget, usage FixBudgetUsage, target FixTarget, notFixableReason string) string {
 	switch stopReason {
-	case models.BlockedStopTriesExhausted:
+	case verifymodels.BlockedStopTriesExhausted:
 		return fmt.Sprintf("%d of %d tries used; node %s still fails %s", usage.TriesUsed, budget.MaxTries, target.NodeID, target.Layer)
-	case models.BlockedStopTokenBudgetExhausted:
+	case verifymodels.BlockedStopTokenBudgetExhausted:
 		return fmt.Sprintf("%d of %d tokens used; node %s still fails %s", usage.TokensUsed, budget.TokenBudget, target.NodeID, target.Layer)
-	case models.BlockedStopRepeatedFix:
+	case verifymodels.BlockedStopRepeatedFix:
 		return fmt.Sprintf("the builder repeated an earlier body for node %s", target.NodeID)
 	}
 	return notFixableReason

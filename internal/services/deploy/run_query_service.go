@@ -8,7 +8,7 @@ import (
 
 	"harness_cli/internal/apperrors/deployerrors"
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/deploymodels"
 	"harness_cli/internal/repositories/deployrepositories"
 	"harness_cli/internal/services/shared"
 )
@@ -25,9 +25,9 @@ const runListLimitReason = "must be between 1 and 1000"
 // RunQueryService reads the run index and one run's files for `forge runs` and `forge logs`.
 type RunQueryService interface {
 	// ListRuns returns the latest index entry of each run, newest started_at first, at most limit.
-	ListRuns(limit int) ([]models.RunIndexEntry, error)
+	ListRuns(limit int) ([]deploymodels.RunIndexEntry, error)
 	// GetRunLog returns a run's index entries, run.json, trace spans and output, redacted.
-	GetRunLog(runID string) (*models.RunLog, error)
+	GetRunLog(runID string) (*deploymodels.RunLog, error)
 }
 
 type runQueryService struct {
@@ -42,7 +42,7 @@ func NewRunQueryService(runRepository deployrepositories.RunRepository, secretSc
 }
 
 // ListRuns is `forge runs`: the current state of each run, newest first.
-func (service *runQueryService) ListRuns(limit int) ([]models.RunIndexEntry, error) {
+func (service *runQueryService) ListRuns(limit int) ([]deploymodels.RunIndexEntry, error) {
 	// 1. Check the limit.
 	if limit < 1 || limit > MaxRunListLimit {
 		return nil, sharederrors.NewErrInvalidInput("limit", runListLimitReason)
@@ -63,7 +63,7 @@ func (service *runQueryService) ListRuns(limit int) ([]models.RunIndexEntry, err
 }
 
 // GetRunLog is `forge logs <run-id>`: everything Forge and the runtime recorded about one run.
-func (service *runQueryService) GetRunLog(runID string) (*models.RunLog, error) {
+func (service *runQueryService) GetRunLog(runID string) (*deploymodels.RunLog, error) {
 	// 1. Check the run id before any path is built from it.
 	if err := guardLiveRunIDFormat(runID); err != nil {
 		return nil, err
@@ -94,16 +94,16 @@ func (service *runQueryService) GetRunLog(runID string) (*models.RunLog, error) 
 	for spanIndex := range spans {
 		spans[spanIndex].Output = redactDeployJSONForDisplay(spans[spanIndex].Output, service.secretScanner)
 	}
-	return &models.RunLog{RunID: runID, Entries: entries, Record: record, Spans: spans, Output: shared.RedactText(output, service.secretScanner)}, nil
+	return &deploymodels.RunLog{RunID: runID, Entries: entries, Record: record, Spans: spans, Output: shared.RedactText(output, service.secretScanner)}, nil
 }
 
 // indexEntriesOfRun returns the index lines of one run, in file order.
-func (service *runQueryService) indexEntriesOfRun(runID string) ([]models.RunIndexEntry, error) {
+func (service *runQueryService) indexEntriesOfRun(runID string) ([]deploymodels.RunIndexEntry, error) {
 	allEntries, err := service.runRepository.ListRunIndexEntries()
 	if err != nil {
 		return nil, shared.LoadingDeployFilesError(service.logger, err)
 	}
-	runEntries := []models.RunIndexEntry{}
+	runEntries := []deploymodels.RunIndexEntry{}
 	for _, entry := range allEntries {
 		if entry.RunID == runID {
 			runEntries = append(runEntries, entry)
@@ -113,7 +113,7 @@ func (service *runQueryService) indexEntriesOfRun(runID string) ([]models.RunInd
 }
 
 // findRuntimeRunRecord returns run.json, or nil when the runtime wrote none.
-func (service *runQueryService) findRuntimeRunRecord(runID string) (*models.RuntimeRunRecord, error) {
+func (service *runQueryService) findRuntimeRunRecord(runID string) (*deploymodels.RuntimeRunRecord, error) {
 	record, err := service.runRepository.FindRuntimeRunRecord(runID)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
@@ -125,9 +125,9 @@ func (service *runQueryService) findRuntimeRunRecord(runID string) (*models.Runt
 }
 
 // latestRunIndexEntryOfEachRun keeps the last index line of every run id and sorts them newest started_at first.
-func latestRunIndexEntryOfEachRun(entries []models.RunIndexEntry) []models.RunIndexEntry {
+func latestRunIndexEntryOfEachRun(entries []deploymodels.RunIndexEntry) []deploymodels.RunIndexEntry {
 	positionOfRun := map[string]int{}
-	latestEntries := []models.RunIndexEntry{}
+	latestEntries := []deploymodels.RunIndexEntry{}
 	for _, entry := range entries {
 		position, seen := positionOfRun[entry.RunID]
 		if seen {

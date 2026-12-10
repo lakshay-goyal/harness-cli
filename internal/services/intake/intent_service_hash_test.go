@@ -10,7 +10,7 @@ import (
 
 	"harness_cli/internal/apperrors/intakeerrors"
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/repositories/intakerepositories"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
@@ -69,7 +69,7 @@ schema_version: 1
 `
 
 // loadIntentFromYAMLForTest decodes intent.yaml text through the real repository.
-func loadIntentFromYAMLForTest(t *testing.T, content string) *models.IntentContract {
+func loadIntentFromYAMLForTest(t *testing.T, content string) *intakemodels.IntentContract {
 	t.Helper()
 
 	fileStore := storage.NewMemoryFileStore()
@@ -82,7 +82,7 @@ func loadIntentFromYAMLForTest(t *testing.T, content string) *models.IntentContr
 }
 
 // hashIntentForTest hashes a contract and fails the test on an error.
-func hashIntentForTest(t *testing.T, intentService IntentService, intent *models.IntentContract) string {
+func hashIntentForTest(t *testing.T, intentService IntentService, intent *intakemodels.IntentContract) string {
 	t.Helper()
 
 	contentHash, err := intentService.IntentHash(intent)
@@ -114,7 +114,7 @@ func TestIntentHashIsTheSameForEquivalentFiles(t *testing.T) {
 
 	t.Run("a signature does not change the hash and is not removed", func(t *testing.T) {
 		intent := testutil.NewJobSearchIntent()
-		intent.Signature = &models.IntentSignature{SignedBy: "user", SignedAt: testutil.FixedTime, ContentHash: fixtureHash}
+		intent.Signature = &intakemodels.IntentSignature{SignedBy: "user", SignedAt: testutil.FixedTime, ContentHash: fixtureHash}
 
 		signedHash := hashIntentForTest(t, intentService, intent)
 
@@ -170,18 +170,18 @@ func TestIntentHashIsTheSameForEquivalentFiles(t *testing.T) {
 func TestIntentHashChangesWhenAnyFieldChanges(t *testing.T) {
 	testCases := []struct {
 		name         string
-		changeIntent func(intent *models.IntentContract)
+		changeIntent func(intent *intakemodels.IntentContract)
 	}{
-		{name: "goal", changeIntent: func(intent *models.IntentContract) { intent.Goal = "another goal" }},
-		{name: "autonomy", changeIntent: func(intent *models.IntentContract) { intent.Autonomy = models.AutonomyDraftOnly }},
-		{name: "criterion text", changeIntent: func(intent *models.IntentContract) { intent.SuccessCriteria[1].Text = "no job twice" }},
-		{name: "settings value", changeIntent: func(intent *models.IntentContract) { intent.Inputs[1].Settings["seniority"] = "staff" }},
-		{name: "assumption added", changeIntent: func(intent *models.IntentContract) {
-			intent.Assumptions = []models.Assumption{{Slot: "timezone", Value: "Europe/Berlin", Assumed: true}}
+		{name: "goal", changeIntent: func(intent *intakemodels.IntentContract) { intent.Goal = "another goal" }},
+		{name: "autonomy", changeIntent: func(intent *intakemodels.IntentContract) { intent.Autonomy = intakemodels.AutonomyDraftOnly }},
+		{name: "criterion text", changeIntent: func(intent *intakemodels.IntentContract) { intent.SuccessCriteria[1].Text = "no job twice" }},
+		{name: "settings value", changeIntent: func(intent *intakemodels.IntentContract) { intent.Inputs[1].Settings["seniority"] = "staff" }},
+		{name: "assumption added", changeIntent: func(intent *intakemodels.IntentContract) {
+			intent.Assumptions = []intakemodels.Assumption{{Slot: "timezone", Value: "Europe/Berlin", Assumed: true}}
 		}},
-		{name: "trigger every", changeIntent: func(intent *models.IntentContract) { intent.Trigger.Every = "weekday 09:00" }},
-		{name: "budget", changeIntent: func(intent *models.IntentContract) { intent.Budget.LLMUSDPerMonth = 16 }},
-		{name: "owner time zone", changeIntent: func(intent *models.IntentContract) { intent.OwnerTimezone = "UTC" }},
+		{name: "trigger every", changeIntent: func(intent *intakemodels.IntentContract) { intent.Trigger.Every = "weekday 09:00" }},
+		{name: "budget", changeIntent: func(intent *intakemodels.IntentContract) { intent.Budget.LLMUSDPerMonth = 16 }},
+		{name: "owner time zone", changeIntent: func(intent *intakemodels.IntentContract) { intent.OwnerTimezone = "UTC" }},
 	}
 	intentService := newTestIntentService(storage.NewMemoryFileStore())
 	fixtureHash := hashIntentForTest(t, intentService, testutil.NewJobSearchIntent())

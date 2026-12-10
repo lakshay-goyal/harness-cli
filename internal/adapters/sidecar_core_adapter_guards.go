@@ -9,7 +9,7 @@ import (
 	"strings"
 
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/sharedmodels"
 )
 
 // Identifier rules. A run id stays at most 100 characters, so "sidecar-failed-<run id>" stays a valid session id.
@@ -80,16 +80,16 @@ func guardRunRequest(request AgentRunRequest, sink EventSink) error {
 // No profile maps to deploy, so an agent run can never get a live external write (D03).
 func phaseForProfile(profileName string) string {
 	switch profileName {
-	case models.ProfileInterviewer:
-		return string(models.PhaseIntake)
-	case models.ProfileResearcher:
-		return string(models.PhaseResearch)
-	case models.ProfileArchitect, models.ProfileSpecReviewer:
-		return string(models.PhaseDesign)
-	case models.ProfileBuilder:
-		return string(models.PhaseBuild)
-	case models.ProfileVerifier, models.ProfileJudge:
-		return string(models.PhaseVerify)
+	case sharedmodels.ProfileInterviewer:
+		return string(sharedmodels.PhaseIntake)
+	case sharedmodels.ProfileResearcher:
+		return string(sharedmodels.PhaseResearch)
+	case sharedmodels.ProfileArchitect, sharedmodels.ProfileSpecReviewer:
+		return string(sharedmodels.PhaseDesign)
+	case sharedmodels.ProfileBuilder:
+		return string(sharedmodels.PhaseBuild)
+	case sharedmodels.ProfileVerifier, sharedmodels.ProfileJudge:
+		return string(sharedmodels.PhaseVerify)
 	}
 	return ""
 }

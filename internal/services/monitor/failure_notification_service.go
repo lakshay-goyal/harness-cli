@@ -8,7 +8,9 @@ import (
 	"time"
 
 	"harness_cli/internal/apperrors/monitorerrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/deploymodels"
+	"harness_cli/internal/models/intakemodels"
+	"harness_cli/internal/models/monitormodels"
 	"harness_cli/internal/repositories/deployrepositories"
 	"harness_cli/internal/repositories/intakerepositories"
 	"harness_cli/internal/repositories/monitorrepositories"
@@ -17,13 +19,13 @@ import (
 
 // FailureNotificationRequest is a finished run and, when the monitors gave one, their report.
 type FailureNotificationRequest struct {
-	Outcome models.RunOutcome
-	Report  *models.MonitorReport // nil when CheckMonitors gave none
+	Outcome deploymodels.RunOutcome
+	Report  *monitormodels.MonitorReport // nil when CheckMonitors gave none
 }
 
 // FailureNotificationResult lists the notifications this call appended.
 type FailureNotificationResult struct {
-	Recorded []models.Notification // the lines newly appended, in order
+	Recorded []monitormodels.Notification // the lines newly appended, in order
 }
 
 // FailureNotificationService applies the intent's failure_policy to a finished run.
@@ -111,8 +113,8 @@ func (service *failureNotificationService) NotifyAfterRun(ctx context.Context, r
 }
 
 // buildNotifications goes through the policy's events in order, handling each distinct name once.
-func (service *failureNotificationService) buildNotifications(policy models.FailurePolicy, request FailureNotificationRequest) ([]models.Notification, error) {
-	wanted := []models.Notification{}
+func (service *failureNotificationService) buildNotifications(policy intakemodels.FailurePolicy, request FailureNotificationRequest) ([]monitormodels.Notification, error) {
+	wanted := []monitormodels.Notification{}
 	handledEvents := map[string]bool{}
 	for _, event := range policy.On {
 		if handledEvents[event] {
@@ -132,29 +134,29 @@ func (service *failureNotificationService) buildNotifications(policy models.Fail
 }
 
 // buildNotificationForEvent builds the notification of one event; found is false when the event did not happen.
-func (service *failureNotificationService) buildNotificationForEvent(event string, channel string, request FailureNotificationRequest) (models.Notification, bool, error) {
+func (service *failureNotificationService) buildNotificationForEvent(event string, channel string, request FailureNotificationRequest) (monitormodels.Notification, bool, error) {
 	now := service.clock()
 	switch event {
-	case models.NotificationEventAuthError:
+	case monitormodels.NotificationEventAuthError:
 		notification, found := authErrorNotification(channel, request.Outcome, request.Report, now)
 		return notification, found, nil
-	case models.NotificationEventConsecutiveFailures:
+	case monitormodels.NotificationEventConsecutiveFailures:
 		entries, err := service.runRepository.ListRunIndexEntries()
 		if err != nil {
-			return models.Notification{}, false, monitorerrors.NewErrLoadingFailureNotificationInput(failureNotificationRunIndexArtifactName, err)
+			return monitormodels.Notification{}, false, monitorerrors.NewErrLoadingFailureNotificationInput(failureNotificationRunIndexArtifactName, err)
 		}
 		notification, found := consecutiveFailureNotification(channel, entries, request.Report, now)
 		return notification, found, nil
 	default:
 		service.logger.Info(failureNotificationUnsupportedLog, "event", event)
-		return models.Notification{}, false, nil
+		return monitormodels.Notification{}, false, nil
 	}
 }
 
 // appendNewNotifications writes the notifications whose key is not in the file yet. A failed append stops the
 // loop and keeps the lines already written.
-func (service *failureNotificationService) appendNewNotifications(wanted []models.Notification, recorded []models.Notification) (FailureNotificationResult, error) {
-	result := FailureNotificationResult{Recorded: []models.Notification{}}
+func (service *failureNotificationService) appendNewNotifications(wanted []monitormodels.Notification, recorded []monitormodels.Notification) (FailureNotificationResult, error) {
+	result := FailureNotificationResult{Recorded: []monitormodels.Notification{}}
 	for _, notification := range wanted {
 		if noticeAlreadyRecorded(recorded, notification.Key) {
 			continue

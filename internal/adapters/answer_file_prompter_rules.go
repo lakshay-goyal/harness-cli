@@ -6,7 +6,7 @@ import (
 	"strings"
 
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/sharedmodels"
 )
 
 // MaxAnswerTextBytes is the longest single answer text (and terminal line) Forge accepts.
@@ -32,7 +32,7 @@ const (
 )
 
 // CheckQuestion returns ErrInvalidQuestion when the question breaks a rule of the spec (§4.4).
-func CheckQuestion(question models.Question) error {
+func CheckQuestion(question sharedmodels.Question) error {
 	reason := firstBrokenQuestionRule(question)
 	if reason == "" {
 		return nil
@@ -41,7 +41,7 @@ func CheckQuestion(question models.Question) error {
 }
 
 // MatchQuestionOption returns the Value of the option whose value, then label, equals text (trimmed, any case).
-func MatchQuestionOption(question models.Question, text string) (string, bool) {
+func MatchQuestionOption(question sharedmodels.Question, text string) (string, bool) {
 	trimmedText := strings.TrimSpace(text)
 	if trimmedText == "" {
 		return "", false
@@ -60,49 +60,49 @@ func MatchQuestionOption(question models.Question, text string) (string, bool) {
 }
 
 // ResolveAnswerTexts turns typed texts into normalised answer values, or returns ErrInvalidAnswer.
-func ResolveAnswerTexts(question models.Question, texts []string) ([]string, error) {
+func ResolveAnswerTexts(question sharedmodels.Question, texts []string) ([]string, error) {
 	for _, text := range texts {
 		if len(text) > MaxAnswerTextBytes {
 			return nil, sharederrors.NewErrInvalidAnswer(question.ID, text, ReasonTextIsTooLong)
 		}
 	}
 	switch question.Kind {
-	case models.QuestionKindSingleChoice:
+	case sharedmodels.QuestionKindSingleChoice:
 		return resolveSingleChoiceTexts(question, texts)
-	case models.QuestionKindMultiChoice:
+	case sharedmodels.QuestionKindMultiChoice:
 		return resolveMultiChoiceTexts(question, texts)
-	case models.QuestionKindConfirm:
+	case sharedmodels.QuestionKindConfirm:
 		return resolveConfirmTexts(question, texts)
-	case models.QuestionKindFreeText:
+	case sharedmodels.QuestionKindFreeText:
 		return resolveFreeTexts(question, texts)
 	}
 	return nil, sharederrors.NewErrInvalidQuestion(question.ID, fmt.Sprintf(reasonKindIsNotKnown, question.Kind))
 }
 
 // DefaultAnswer returns the default answer and true, or false when the question has no default.
-func DefaultAnswer(question models.Question) (models.Answer, bool) {
+func DefaultAnswer(question sharedmodels.Question) (sharedmodels.Answer, bool) {
 	if strings.TrimSpace(question.Default) == "" {
-		return models.Answer{}, false
+		return sharedmodels.Answer{}, false
 	}
 	values, err := ResolveAnswerTexts(question, SplitQuestionText(question, question.Default))
 	if err != nil {
 		// CheckQuestion proves the default resolves, so this only happens for an unchecked question.
-		return models.Answer{}, false
+		return sharedmodels.Answer{}, false
 	}
-	return models.Answer{QuestionID: question.ID, Values: values, UsedDefault: true}, true
+	return sharedmodels.Answer{QuestionID: question.ID, Values: values, UsedDefault: true}, true
 }
 
 // SplitQuestionText splits a default, recommended or typed text into the texts of its kind:
 // split on commas for multi_choice, one text for every other kind.
-func SplitQuestionText(question models.Question, text string) []string {
-	if question.Kind == models.QuestionKindMultiChoice {
-		return strings.Split(text, models.MultiChoiceSeparator)
+func SplitQuestionText(question sharedmodels.Question, text string) []string {
+	if question.Kind == sharedmodels.QuestionKindMultiChoice {
+		return strings.Split(text, sharedmodels.MultiChoiceSeparator)
 	}
 	return []string{text}
 }
 
 // RecommendedValues returns the option values the question recommends, or nil when it has none.
-func RecommendedValues(question models.Question) []string {
+func RecommendedValues(question sharedmodels.Question) []string {
 	if strings.TrimSpace(question.Recommended) == "" {
 		return nil
 	}
@@ -114,7 +114,7 @@ func RecommendedValues(question models.Question) []string {
 }
 
 // firstBrokenQuestionRule returns the reason of the first broken rule, or "" when all hold.
-func firstBrokenQuestionRule(question models.Question) string {
+func firstBrokenQuestionRule(question sharedmodels.Question) string {
 	if strings.TrimSpace(question.ID) == "" {
 		return "id is blank"
 	}
@@ -132,17 +132,17 @@ func firstBrokenQuestionRule(question models.Question) string {
 
 // isQuestionKindKnown says whether the kind is one of the four kinds.
 func isQuestionKindKnown(kind string) bool {
-	return kind == models.QuestionKindSingleChoice || kind == models.QuestionKindMultiChoice ||
-		kind == models.QuestionKindFreeText || kind == models.QuestionKindConfirm
+	return kind == sharedmodels.QuestionKindSingleChoice || kind == sharedmodels.QuestionKindMultiChoice ||
+		kind == sharedmodels.QuestionKindFreeText || kind == sharedmodels.QuestionKindConfirm
 }
 
 // IsChoiceQuestionKind says whether the kind picks from options.
 func IsChoiceQuestionKind(kind string) bool {
-	return kind == models.QuestionKindSingleChoice || kind == models.QuestionKindMultiChoice
+	return kind == sharedmodels.QuestionKindSingleChoice || kind == sharedmodels.QuestionKindMultiChoice
 }
 
 // brokenOptionRule checks rules 4 to 8, the rules about options.
-func brokenOptionRule(question models.Question) string {
+func brokenOptionRule(question sharedmodels.Question) string {
 	if !IsChoiceQuestionKind(question.Kind) {
 		if len(question.Options) > 0 {
 			return fmt.Sprintf(reasonKindCannotHaveOpts, question.Kind)
@@ -162,7 +162,7 @@ func brokenOptionRule(question models.Question) string {
 			return fmt.Sprintf(reasonOptionValueTwice, option.Value)
 		}
 		seenValues[strings.ToLower(value)] = true
-		if question.Kind == models.QuestionKindMultiChoice && strings.Contains(option.Value, models.MultiChoiceSeparator) {
+		if question.Kind == sharedmodels.QuestionKindMultiChoice && strings.Contains(option.Value, sharedmodels.MultiChoiceSeparator) {
 			return fmt.Sprintf(reasonOptionValueComma, option.Value)
 		}
 	}
@@ -170,7 +170,7 @@ func brokenOptionRule(question models.Question) string {
 }
 
 // brokenDefaultOrRecommendedRule checks rules 9 and 10.
-func brokenDefaultOrRecommendedRule(question models.Question) string {
+func brokenDefaultOrRecommendedRule(question sharedmodels.Question) string {
 	if strings.TrimSpace(question.Default) != "" {
 		_, err := ResolveAnswerTexts(question, SplitQuestionText(question, question.Default))
 		if err != nil {
@@ -196,7 +196,7 @@ func InvalidAnswerReason(err error) string {
 }
 
 // OptionLabel returns the label the user sees, or the value when the label is blank.
-func OptionLabel(option models.QuestionOption) string {
+func OptionLabel(option sharedmodels.QuestionOption) string {
 	label := strings.TrimSpace(option.Label)
 	if label == "" {
 		return strings.TrimSpace(option.Value)
@@ -205,7 +205,7 @@ func OptionLabel(option models.QuestionOption) string {
 }
 
 // resolveSingleChoiceTexts checks one text against the options.
-func resolveSingleChoiceTexts(question models.Question, texts []string) ([]string, error) {
+func resolveSingleChoiceTexts(question sharedmodels.Question, texts []string) ([]string, error) {
 	if len(texts) > 1 {
 		return nil, sharederrors.NewErrInvalidAnswer(question.ID, strings.Join(texts, ", "), reasonPickOneOptionOnly)
 	}
@@ -220,7 +220,7 @@ func resolveSingleChoiceTexts(question models.Question, texts []string) ([]strin
 }
 
 // resolveMultiChoiceTexts checks several texts against the options and returns them in option order.
-func resolveMultiChoiceTexts(question models.Question, texts []string) ([]string, error) {
+func resolveMultiChoiceTexts(question sharedmodels.Question, texts []string) ([]string, error) {
 	pickedValues := map[string]bool{}
 	blankCount := 0
 	for _, text := range texts {
@@ -238,13 +238,13 @@ func resolveMultiChoiceTexts(question models.Question, texts []string) ([]string
 		return nil, sharederrors.NewErrInvalidAnswer(question.ID, "", reasonNeedsAnAnswer)
 	}
 	if blankCount > 0 {
-		return nil, sharederrors.NewErrInvalidAnswer(question.ID, strings.Join(texts, models.MultiChoiceSeparator), reasonLeaveNoEmptyItem)
+		return nil, sharederrors.NewErrInvalidAnswer(question.ID, strings.Join(texts, sharedmodels.MultiChoiceSeparator), reasonLeaveNoEmptyItem)
 	}
 	return pickedValuesInOptionOrder(question, pickedValues), nil
 }
 
 // pickedValuesInOptionOrder lists the picked option values in the order the options are defined.
-func pickedValuesInOptionOrder(question models.Question, pickedValues map[string]bool) []string {
+func pickedValuesInOptionOrder(question sharedmodels.Question, pickedValues map[string]bool) []string {
 	orderedValues := []string{}
 	for _, option := range question.Options {
 		if pickedValues[option.Value] {
@@ -255,7 +255,7 @@ func pickedValuesInOptionOrder(question models.Question, pickedValues map[string
 }
 
 // resolveConfirmTexts turns y, yes, n or no into yes or no.
-func resolveConfirmTexts(question models.Question, texts []string) ([]string, error) {
+func resolveConfirmTexts(question sharedmodels.Question, texts []string) ([]string, error) {
 	if len(texts) > 1 {
 		return nil, sharederrors.NewErrInvalidAnswer(question.ID, strings.Join(texts, ", "), reasonGiveOneAnswerOnly)
 	}
@@ -264,15 +264,15 @@ func resolveConfirmTexts(question models.Question, texts []string) ([]string, er
 	}
 	switch strings.ToLower(strings.TrimSpace(texts[0])) {
 	case "y", "yes":
-		return []string{models.ConfirmAnswerYes}, nil
+		return []string{sharedmodels.ConfirmAnswerYes}, nil
 	case "n", "no":
-		return []string{models.ConfirmAnswerNo}, nil
+		return []string{sharedmodels.ConfirmAnswerNo}, nil
 	}
 	return nil, sharederrors.NewErrInvalidAnswer(question.ID, texts[0], reasonAnswerYesOrNo)
 }
 
 // resolveFreeTexts accepts exactly one non-blank text and trims it.
-func resolveFreeTexts(question models.Question, texts []string) ([]string, error) {
+func resolveFreeTexts(question sharedmodels.Question, texts []string) ([]string, error) {
 	if len(texts) > 1 {
 		return nil, sharederrors.NewErrInvalidAnswer(question.ID, strings.Join(texts, ", "), reasonGiveOneAnswerOnly)
 	}
@@ -283,6 +283,6 @@ func resolveFreeTexts(question models.Question, texts []string) ([]string, error
 }
 
 // questionNotOneOfTheOptions builds the error for a text that matches no option.
-func questionNotOneOfTheOptions(question models.Question, text string) error {
+func questionNotOneOfTheOptions(question sharedmodels.Question, text string) error {
 	return sharederrors.NewErrInvalidAnswer(question.ID, text, fmt.Sprintf(reasonNotOneOfTheOptions, strings.TrimSpace(text)))
 }

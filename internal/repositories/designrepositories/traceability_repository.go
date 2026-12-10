@@ -7,7 +7,7 @@ import (
 
 	"harness_cli/internal/apperrors/designerrors"
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/repositories/sharedrepositories"
 	"harness_cli/internal/storage"
 )
@@ -20,8 +20,8 @@ const traceabilitySchemaVersionKey = "schema_version"
 
 // TraceabilityRepository saves the traceability matrix and finds it again.
 type TraceabilityRepository interface {
-	SaveMatrix(matrix *models.TraceabilityMatrix) error
-	FindMatrix() (*models.TraceabilityMatrix, error) // fs.ErrNotExist | ErrTraceabilityFileCorrupt | ErrUnsupportedTraceabilityVersion
+	SaveMatrix(matrix *designmodels.TraceabilityMatrix) error
+	FindMatrix() (*designmodels.TraceabilityMatrix, error) // fs.ErrNotExist | ErrTraceabilityFileCorrupt | ErrUnsupportedTraceabilityVersion
 }
 
 type traceabilityRepository struct {
@@ -34,7 +34,7 @@ func NewTraceabilityRepository(fileStore storage.FileStore) TraceabilityReposito
 }
 
 // SaveMatrix writes traceability.json as pretty JSON. The caller's value is not changed.
-func (repository *traceabilityRepository) SaveMatrix(matrix *models.TraceabilityMatrix) error {
+func (repository *traceabilityRepository) SaveMatrix(matrix *designmodels.TraceabilityMatrix) error {
 	if matrix == nil {
 		return sharederrors.NewErrInvalidInput("matrix", "is required")
 	}
@@ -46,7 +46,7 @@ func (repository *traceabilityRepository) SaveMatrix(matrix *models.Traceability
 }
 
 // FindMatrix reads traceability.json. A missing file matches fs.ErrNotExist.
-func (repository *traceabilityRepository) FindMatrix() (*models.TraceabilityMatrix, error) {
+func (repository *traceabilityRepository) FindMatrix() (*designmodels.TraceabilityMatrix, error) {
 	data, err := repository.fileStore.ReadFile(TraceabilityFile)
 	if err != nil {
 		return nil, err
@@ -55,14 +55,14 @@ func (repository *traceabilityRepository) FindMatrix() (*models.TraceabilityMatr
 }
 
 // encodeTraceabilityMatrix copies the matrix, turns nil lists into [] and writes two-space indented JSON.
-func encodeTraceabilityMatrix(matrix *models.TraceabilityMatrix) ([]byte, error) {
-	copiedMatrix := models.TraceabilityMatrix{
-		SchemaVersion: models.CurrentTraceabilitySchemaVersion,
-		Criteria:      []models.TracedCriterion{},
+func encodeTraceabilityMatrix(matrix *designmodels.TraceabilityMatrix) ([]byte, error) {
+	copiedMatrix := designmodels.TraceabilityMatrix{
+		SchemaVersion: designmodels.CurrentTraceabilitySchemaVersion,
+		Criteria:      []designmodels.TracedCriterion{},
 	}
 	for _, criterion := range matrix.Criteria {
 		if criterion.Covers == nil {
-			criterion.Covers = []models.CoverRef{} // criterion is a copy, so the caller's value stays nil
+			criterion.Covers = []designmodels.CoverRef{} // criterion is a copy, so the caller's value stays nil
 		}
 		copiedMatrix.Criteria = append(copiedMatrix.Criteria, criterion)
 	}
@@ -70,7 +70,7 @@ func encodeTraceabilityMatrix(matrix *models.TraceabilityMatrix) ([]byte, error)
 }
 
 // decodeTraceabilityMatrix requires a JSON object with a whole schema_version of at least 1 this forge can read.
-func decodeTraceabilityMatrix(data []byte) (*models.TraceabilityMatrix, error) {
+func decodeTraceabilityMatrix(data []byte) (*designmodels.TraceabilityMatrix, error) {
 	var fields map[string]json.RawMessage
 	if err := json.Unmarshal(data, &fields); err != nil {
 		return nil, designerrors.NewErrTraceabilityFileCorrupt("cannot decode: "+err.Error(), err)
@@ -82,15 +82,15 @@ func decodeTraceabilityMatrix(data []byte) (*models.TraceabilityMatrix, error) {
 	if err != nil {
 		return nil, err
 	}
-	if version > models.CurrentTraceabilitySchemaVersion {
-		return nil, designerrors.NewErrUnsupportedTraceabilityVersion(version, models.CurrentTraceabilitySchemaVersion)
+	if version > designmodels.CurrentTraceabilitySchemaVersion {
+		return nil, designerrors.NewErrUnsupportedTraceabilityVersion(version, designmodels.CurrentTraceabilitySchemaVersion)
 	}
-	var matrix models.TraceabilityMatrix
+	var matrix designmodels.TraceabilityMatrix
 	if err := json.Unmarshal(data, &matrix); err != nil {
 		return nil, designerrors.NewErrTraceabilityFileCorrupt("cannot decode: "+err.Error(), err)
 	}
 	if matrix.Criteria == nil {
-		matrix.Criteria = []models.TracedCriterion{} // callers never see a nil list
+		matrix.Criteria = []designmodels.TracedCriterion{} // callers never see a nil list
 	}
 	return &matrix, nil
 }

@@ -7,7 +7,8 @@ import (
 	"strconv"
 	"strings"
 
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/models/verifymodels"
 	"harness_cli/internal/services/shared"
 )
 
@@ -17,11 +18,11 @@ import (
 // and the inputs are never changed.
 type SpecDiffService interface {
 	// Diff lists everything that changed from oldSpec to newSpec. A nil spec counts as an empty one.
-	Diff(oldSpec, newSpec *models.WorkflowSpec) models.SpecDiff
+	Diff(oldSpec, newSpec *designmodels.WorkflowSpec) designmodels.SpecDiff
 	// Impact marks the nodes of spec that a diff touches and every node downstream of them.
-	Impact(diff models.SpecDiff, spec *models.WorkflowSpec) models.ImpactAnalysis
+	Impact(diff designmodels.SpecDiff, spec *designmodels.WorkflowSpec) designmodels.ImpactAnalysis
 	// PlanReverify classifies every change and says which verify layers and extra checks run again.
-	PlanReverify(diff models.SpecDiff, impact models.ImpactAnalysis) models.ReverifyPlan
+	PlanReverify(diff designmodels.SpecDiff, impact designmodels.ImpactAnalysis) designmodels.ReverifyPlan
 	// NextVersion applies a semver bump ("none", "patch", "minor", "major") to a vMAJOR.MINOR.PATCH version.
 	NextVersion(currentVersion string, bump string) (string, error)
 }
@@ -50,7 +51,7 @@ const (
 )
 
 // SpecDiffIsEmpty reports whether nothing changed, caller-set AutonomyChange and ChangedClaims included.
-func SpecDiffIsEmpty(diff models.SpecDiff) bool {
+func SpecDiffIsEmpty(diff designmodels.SpecDiff) bool {
 	changeCount := len(diff.AddedNodes) + len(diff.RemovedNodes) + len(diff.ChangedNodes) +
 		len(diff.AddedEdges) + len(diff.RemovedEdges) + len(diff.ChangedSchemas) + len(diff.SpecChanges) +
 		len(diff.PromptChanges) + len(diff.ModelChanges) + len(diff.ConnectorChanges)
@@ -62,14 +63,14 @@ func SpecDiffIsEmpty(diff models.SpecDiff) bool {
 // ChangeClassOrder returns the eight classes, most severe first (the order of the models consts).
 func ChangeClassOrder() []string {
 	return []string{
-		models.ChangeClassAutonomy,
-		models.ChangeClassExternalEffect,
-		models.ChangeClassModelSwap,
-		models.ChangeClassPrompt,
-		models.ChangeClassConnector,
-		models.ChangeClassStaleClaim,
-		models.ChangeClassLogic,
-		models.ChangeClassConfigTuning,
+		designmodels.ChangeClassAutonomy,
+		designmodels.ChangeClassExternalEffect,
+		designmodels.ChangeClassModelSwap,
+		designmodels.ChangeClassPrompt,
+		designmodels.ChangeClassConnector,
+		designmodels.ChangeClassStaleClaim,
+		designmodels.ChangeClassLogic,
+		designmodels.ChangeClassConfigTuning,
 	}
 }
 
@@ -79,7 +80,7 @@ func ChangeClassOrder() []string {
 
 // Diff lists added, removed and changed nodes, edges, schemas and spec fields between two specs.
 // Order-only differences (node order, edge order, duplicate edges, set-like lists) are not changes.
-func (service *specDiffService) Diff(oldSpec, newSpec *models.WorkflowSpec) models.SpecDiff {
+func (service *specDiffService) Diff(oldSpec, newSpec *designmodels.WorkflowSpec) designmodels.SpecDiff {
 	// 1. A missing spec counts as a spec with no nodes, no edges and an empty trigger.
 	oldSpec = specOrEmpty(oldSpec)
 	newSpec = specOrEmpty(newSpec)
@@ -111,34 +112,34 @@ type fieldValue struct {
 }
 
 // specOrEmpty returns spec, or an empty spec when it is nil.
-func specOrEmpty(spec *models.WorkflowSpec) *models.WorkflowSpec {
+func specOrEmpty(spec *designmodels.WorkflowSpec) *designmodels.WorkflowSpec {
 	if spec == nil {
-		return &models.WorkflowSpec{}
+		return &designmodels.WorkflowSpec{}
 	}
 	return spec
 }
 
 // emptySpecDiff returns a diff with every list empty but not nil.
-func emptySpecDiff() models.SpecDiff {
-	return models.SpecDiff{
-		SchemaVersion:    models.CurrentSpecDiffSchemaVersion,
-		AddedNodes:       []models.NodeSummary{},
-		RemovedNodes:     []models.NodeSummary{},
-		ChangedNodes:     []models.NodeChange{},
+func emptySpecDiff() designmodels.SpecDiff {
+	return designmodels.SpecDiff{
+		SchemaVersion:    designmodels.CurrentSpecDiffSchemaVersion,
+		AddedNodes:       []designmodels.NodeSummary{},
+		RemovedNodes:     []designmodels.NodeSummary{},
+		ChangedNodes:     []designmodels.NodeChange{},
 		AddedEdges:       [][2]string{},
 		RemovedEdges:     [][2]string{},
 		ChangedSchemas:   []string{},
-		SpecChanges:      []models.FieldChange{},
-		PromptChanges:    []models.PromptChange{},
-		ModelChanges:     []models.ModelChange{},
-		ConnectorChanges: []models.ConnectorChange{},
+		SpecChanges:      []designmodels.FieldChange{},
+		PromptChanges:    []designmodels.PromptChange{},
+		ModelChanges:     []designmodels.ModelChange{},
+		ConnectorChanges: []designmodels.ConnectorChange{},
 	}
 }
 
 // nodeSummariesMissingFrom summarises the nodes of spec whose id is not in otherSpec, in spec order.
-func nodeSummariesMissingFrom(spec *models.WorkflowSpec, otherSpec *models.WorkflowSpec) []models.NodeSummary {
+func nodeSummariesMissingFrom(spec *designmodels.WorkflowSpec, otherSpec *designmodels.WorkflowSpec) []designmodels.NodeSummary {
 	otherNodeIDs := nodeIDSet(otherSpec.Nodes)
-	summaries := []models.NodeSummary{}
+	summaries := []designmodels.NodeSummary{}
 	for _, node := range spec.Nodes {
 		if !otherNodeIDs[node.ID] {
 			summaries = append(summaries, nodeSummaryOf(node))
@@ -148,21 +149,21 @@ func nodeSummariesMissingFrom(spec *models.WorkflowSpec, otherSpec *models.Workf
 }
 
 // nodeSummaryOf returns the id, kind and effects of a node, with blank effects shown as "none".
-func nodeSummaryOf(node models.SpecNode) models.NodeSummary {
-	return models.NodeSummary{ID: node.ID, Kind: node.Kind, Effects: effectsOrNone(node.Effects)}
+func nodeSummaryOf(node designmodels.SpecNode) designmodels.NodeSummary {
+	return designmodels.NodeSummary{ID: node.ID, Kind: node.Kind, Effects: effectsOrNone(node.Effects)}
 }
 
 // effectsOrNone returns effects, or "none" when it is blank.
 func effectsOrNone(effects string) string {
 	if effects == "" {
-		return models.NodeEffectNone
+		return designmodels.NodeEffectNone
 	}
 	return effects
 }
 
 // addChangedNodes adds every node that is in both specs and has a changed field, in new spec
 // order, with its prompt, model and connector entries.
-func addChangedNodes(diff *models.SpecDiff, oldSpec *models.WorkflowSpec, newSpec *models.WorkflowSpec) {
+func addChangedNodes(diff *designmodels.SpecDiff, oldSpec *designmodels.WorkflowSpec, newSpec *designmodels.WorkflowSpec) {
 	for _, newNode := range newSpec.Nodes {
 		oldNode, foundInOldSpec := FindSpecNode(oldSpec, newNode.ID)
 		if !foundInOldSpec {
@@ -178,19 +179,19 @@ func addChangedNodes(diff *models.SpecDiff, oldSpec *models.WorkflowSpec, newSpe
 }
 
 // FindSpecNode returns the node of spec with that id.
-func FindSpecNode(spec *models.WorkflowSpec, nodeID string) (models.SpecNode, bool) {
+func FindSpecNode(spec *designmodels.WorkflowSpec, nodeID string) (designmodels.SpecNode, bool) {
 	for _, node := range spec.Nodes {
 		if node.ID == nodeID {
 			return node, true
 		}
 	}
-	return models.SpecNode{}, false
+	return designmodels.SpecNode{}, false
 }
 
 // compareNodes lists every changed field of one node, in contract order.
-func compareNodes(oldNode models.SpecNode, newNode models.SpecNode) models.NodeChange {
+func compareNodes(oldNode designmodels.SpecNode, newNode designmodels.SpecNode) designmodels.NodeChange {
 	oldValues := nodeFieldValues(oldNode)
-	return models.NodeChange{
+	return designmodels.NodeChange{
 		NodeID:     newNode.ID,
 		OldKind:    oldNode.Kind,
 		NewKind:    newNode.Kind,
@@ -210,15 +211,15 @@ func fieldPathsOf(values []fieldValue) []string {
 }
 
 // changedFields compares old and new values path by path, in the order of paths.
-func changedFields(paths []string, oldValues []fieldValue, newValues []fieldValue) []models.FieldChange {
+func changedFields(paths []string, oldValues []fieldValue, newValues []fieldValue) []designmodels.FieldChange {
 	oldTexts := fieldTextsByPath(oldValues)
 	newTexts := fieldTextsByPath(newValues)
-	changes := []models.FieldChange{}
+	changes := []designmodels.FieldChange{}
 	for _, path := range paths {
 		if oldTexts[path] == newTexts[path] {
 			continue
 		}
-		changes = append(changes, models.FieldChange{Path: path, Old: oldTexts[path], New: newTexts[path]})
+		changes = append(changes, designmodels.FieldChange{Path: path, Old: oldTexts[path], New: newTexts[path]})
 	}
 	return changes
 }
@@ -234,8 +235,8 @@ func fieldTextsByPath(values []fieldValue) map[string]string {
 
 // nodeFieldValues returns the compared fields of a node in contract order (spec §4.3).
 // Set-like lists (tools, data_egress, covers) are sorted; rules and the lists inside retry and verify keep their order.
-func nodeFieldValues(node models.SpecNode) []fieldValue {
-	humanGate := models.HumanGate{}
+func nodeFieldValues(node designmodels.SpecNode) []fieldValue {
+	humanGate := designmodels.HumanGate{}
 	if node.Human != nil {
 		humanGate = *node.Human
 	}
@@ -267,7 +268,7 @@ func nodeFieldValues(node models.SpecNode) []fieldValue {
 
 // specFieldValues returns the compared spec-level fields in contract order, then one
 // "schemas.<Name>" value per schema in name order (schema required lists sorted, at any depth).
-func specFieldValues(spec *models.WorkflowSpec) []fieldValue {
+func specFieldValues(spec *designmodels.WorkflowSpec) []fieldValue {
 	values := []fieldValue{
 		{Path: specFieldVersion, Text: numberFieldText(spec.Version)},
 		{Path: specFieldID, Text: textFieldText(spec.ID)},
@@ -287,9 +288,9 @@ func specFieldValues(spec *models.WorkflowSpec) []fieldValue {
 }
 
 // specFieldPaths is the fixed spec paths followed by "schemas.<Name>" for every schema of either spec, by name.
-func specFieldPaths(oldSpec *models.WorkflowSpec, newSpec *models.WorkflowSpec) []string {
-	paths := fieldPathsOf(specFieldValues(&models.WorkflowSpec{}))
-	schemasOfBothSpecs := map[string]models.JSONSchemaSubset{}
+func specFieldPaths(oldSpec *designmodels.WorkflowSpec, newSpec *designmodels.WorkflowSpec) []string {
+	paths := fieldPathsOf(specFieldValues(&designmodels.WorkflowSpec{}))
+	schemasOfBothSpecs := map[string]designmodels.JSONSchemaSubset{}
 	for schemaName, schema := range oldSpec.Schemas {
 		schemasOfBothSpecs[schemaName] = schema
 	}
@@ -356,11 +357,11 @@ func sortedCopy(values []string) []string {
 }
 
 // schemaWithSortedRequired returns a copy of schema whose required lists are sorted at every depth.
-func schemaWithSortedRequired(schema models.JSONSchemaSubset) models.JSONSchemaSubset {
+func schemaWithSortedRequired(schema designmodels.JSONSchemaSubset) designmodels.JSONSchemaSubset {
 	normalized := schema
 	normalized.Required = sortedCopy(schema.Required)
 	if schema.Properties != nil {
-		normalized.Properties = map[string]models.JSONSchemaSubset{}
+		normalized.Properties = map[string]designmodels.JSONSchemaSubset{}
 		for propertyName, property := range schema.Properties {
 			normalized.Properties[propertyName] = schemaWithSortedRequired(property)
 		}
@@ -373,19 +374,19 @@ func schemaWithSortedRequired(schema models.JSONSchemaSubset) models.JSONSchemaS
 }
 
 // addPromptModelAndConnectorChanges adds the prompt, model and connector entries for one changed node.
-func addPromptModelAndConnectorChanges(diff *models.SpecDiff, oldNode models.SpecNode, newNode models.SpecNode) {
+func addPromptModelAndConnectorChanges(diff *designmodels.SpecDiff, oldNode designmodels.SpecNode, newNode designmodels.SpecNode) {
 	if oldNode.Prompt != newNode.Prompt {
 		oldPath, oldVersion := promptPathAndVersion(oldNode.Prompt)
 		newPath, newVersion := promptPathAndVersion(newNode.Prompt)
-		diff.PromptChanges = append(diff.PromptChanges, models.PromptChange{
+		diff.PromptChanges = append(diff.PromptChanges, designmodels.PromptChange{
 			NodeID: newNode.ID, OldPath: oldPath, NewPath: newPath, OldVersion: oldVersion, NewVersion: newVersion,
 		})
 	}
 	if oldNode.Model != newNode.Model {
-		diff.ModelChanges = append(diff.ModelChanges, models.ModelChange{NodeID: newNode.ID, Old: oldNode.Model, New: newNode.Model})
+		diff.ModelChanges = append(diff.ModelChanges, designmodels.ModelChange{NodeID: newNode.ID, Old: oldNode.Model, New: newNode.Model})
 	}
 	if oldNode.Uses != newNode.Uses {
-		diff.ConnectorChanges = append(diff.ConnectorChanges, models.ConnectorChange{
+		diff.ConnectorChanges = append(diff.ConnectorChanges, designmodels.ConnectorChange{
 			NodeID: newNode.ID, OldUses: oldNode.Uses, NewUses: newNode.Uses,
 			OldConnector: connectorName(oldNode.Uses), NewConnector: connectorName(newNode.Uses),
 		})
@@ -467,7 +468,7 @@ func edgeKey(edge [2]string) string {
 }
 
 // schemaNamesOf returns the schema names of the "schemas.<Name>" changes, in their (sorted) order.
-func schemaNamesOf(specChanges []models.FieldChange) []string {
+func schemaNamesOf(specChanges []designmodels.FieldChange) []string {
 	schemaNames := []string{}
 	for _, change := range specChanges {
 		if strings.HasPrefix(change.Path, schemaFieldPathPrefix) {
@@ -483,7 +484,7 @@ func schemaNamesOf(specChanges []models.FieldChange) []string {
 
 // Impact marks the changed nodes of spec (with their reasons) and every node downstream of them.
 // It over-selects rather than under-selects (D01).
-func (service *specDiffService) Impact(diff models.SpecDiff, spec *models.WorkflowSpec) models.ImpactAnalysis {
+func (service *specDiffService) Impact(diff designmodels.SpecDiff, spec *designmodels.WorkflowSpec) designmodels.ImpactAnalysis {
 	// 1. A missing spec counts as an empty one.
 	spec = specOrEmpty(spec)
 	specNodeIDs := nodeIDSet(spec.Nodes)
@@ -524,7 +525,7 @@ func addChangeReason(reasonsByNode map[string][]string, specNodeIDs map[string]b
 }
 
 // addFieldAndAddedReasons gives each changed node its field paths as reasons, and each added node "added".
-func addFieldAndAddedReasons(reasonsByNode map[string][]string, specNodeIDs map[string]bool, diff models.SpecDiff) {
+func addFieldAndAddedReasons(reasonsByNode map[string][]string, specNodeIDs map[string]bool, diff designmodels.SpecDiff) {
 	for _, nodeChange := range diff.ChangedNodes {
 		for _, field := range nodeChange.Fields {
 			addChangeReason(reasonsByNode, specNodeIDs, nodeChange.NodeID, field.Path)
@@ -536,7 +537,7 @@ func addFieldAndAddedReasons(reasonsByNode map[string][]string, specNodeIDs map[
 }
 
 // addRemovedNodeReasons marks the to node of every removed edge that started at a removed node.
-func addRemovedNodeReasons(reasonsByNode map[string][]string, specNodeIDs map[string]bool, diff models.SpecDiff) {
+func addRemovedNodeReasons(reasonsByNode map[string][]string, specNodeIDs map[string]bool, diff designmodels.SpecDiff) {
 	removedNodeIDs := nodeSummaryIDSet(diff.RemovedNodes)
 	for _, removedEdge := range diff.RemovedEdges {
 		if removedNodeIDs[removedEdge[0]] {
@@ -547,8 +548,8 @@ func addRemovedNodeReasons(reasonsByNode map[string][]string, specNodeIDs map[st
 
 // addRewiredEdgeReasons marks the to node of each added or removed edge whose ends are both neither
 // added nor removed nodes (D05); added nodes and successors of removed nodes have their own rules.
-func addRewiredEdgeReasons(reasonsByNode map[string][]string, specNodeIDs map[string]bool, diff models.SpecDiff) {
-	addedOrRemovedNodeIDs := nodeSummaryIDSet(append(append([]models.NodeSummary{}, diff.AddedNodes...), diff.RemovedNodes...))
+func addRewiredEdgeReasons(reasonsByNode map[string][]string, specNodeIDs map[string]bool, diff designmodels.SpecDiff) {
+	addedOrRemovedNodeIDs := nodeSummaryIDSet(append(append([]designmodels.NodeSummary{}, diff.AddedNodes...), diff.RemovedNodes...))
 	for _, addedEdge := range diff.AddedEdges {
 		if !addedOrRemovedNodeIDs[addedEdge[0]] && !addedOrRemovedNodeIDs[addedEdge[1]] {
 			addChangeReason(reasonsByNode, specNodeIDs, addedEdge[1], "edge added from "+addedEdge[0])
@@ -562,7 +563,7 @@ func addRewiredEdgeReasons(reasonsByNode map[string][]string, specNodeIDs map[st
 }
 
 // nodeSummaryIDSet returns the ids of the summaries as a set.
-func nodeSummaryIDSet(summaries []models.NodeSummary) map[string]bool {
+func nodeSummaryIDSet(summaries []designmodels.NodeSummary) map[string]bool {
 	nodeIDs := map[string]bool{}
 	for _, summary := range summaries {
 		nodeIDs[summary.ID] = true
@@ -571,7 +572,7 @@ func nodeSummaryIDSet(summaries []models.NodeSummary) map[string]bool {
 }
 
 // addSchemaReasons marks every node whose out.schema names a changed schema. A blank name matches nothing.
-func addSchemaReasons(reasonsByNode map[string][]string, spec *models.WorkflowSpec, changedSchemas []string) {
+func addSchemaReasons(reasonsByNode map[string][]string, spec *designmodels.WorkflowSpec, changedSchemas []string) {
 	changedSchemaNames := map[string]bool{}
 	for _, schemaName := range changedSchemas {
 		if schemaName != "" {
@@ -587,7 +588,7 @@ func addSchemaReasons(reasonsByNode map[string][]string, spec *models.WorkflowSp
 }
 
 // addClaimReasons marks every node whose rate_limit is research://claims/<id> for a changed claim id.
-func addClaimReasons(reasonsByNode map[string][]string, spec *models.WorkflowSpec, changedClaims []string) {
+func addClaimReasons(reasonsByNode map[string][]string, spec *designmodels.WorkflowSpec, changedClaims []string) {
 	changedClaimIDs := map[string]bool{}
 	for _, claimID := range changedClaims {
 		changedClaimIDs[claimID] = true
@@ -602,7 +603,7 @@ func addClaimReasons(reasonsByNode map[string][]string, spec *models.WorkflowSpe
 }
 
 // changedNodeIDsInSpecOrder returns the ids of the nodes that have a reason, in spec order.
-func changedNodeIDsInSpecOrder(spec *models.WorkflowSpec, reasonsByNode map[string][]string) []string {
+func changedNodeIDsInSpecOrder(spec *designmodels.WorkflowSpec, reasonsByNode map[string][]string) []string {
 	changedNodeIDs := []string{}
 	for _, node := range spec.Nodes {
 		if len(reasonsByNode[node.ID]) > 0 {
@@ -614,7 +615,7 @@ func changedNodeIDsInSpecOrder(spec *models.WorkflowSpec, reasonsByNode map[stri
 
 // successorsByNode maps each node to the nodes that come after it: the to end of its edges, and every
 // node with an input bound to "<node>.out…". Edges to unknown nodes are left out.
-func successorsByNode(spec *models.WorkflowSpec) map[string][]string {
+func successorsByNode(spec *designmodels.WorkflowSpec) map[string][]string {
 	specNodeIDs := nodeIDSet(spec.Nodes)
 	successors := map[string][]string{}
 	for _, edge := range spec.Edges {
@@ -667,14 +668,14 @@ func reachableNodes(startNodeIDs []string, successors map[string][]string) map[s
 
 // impactInSpecOrder builds the impact lists: changed, downstream (reachable but not changed) and
 // impacted nodes in spec order, impacted edges in spec edge order, and a summary of every node.
-func impactInSpecOrder(spec *models.WorkflowSpec, reasonsByNode map[string][]string, reachableNodeIDs map[string]bool, removedNodes []models.NodeSummary) models.ImpactAnalysis {
-	impact := models.ImpactAnalysis{
-		ChangedNodes:    []models.ChangedNode{},
+func impactInSpecOrder(spec *designmodels.WorkflowSpec, reasonsByNode map[string][]string, reachableNodeIDs map[string]bool, removedNodes []designmodels.NodeSummary) designmodels.ImpactAnalysis {
+	impact := designmodels.ImpactAnalysis{
+		ChangedNodes:    []designmodels.ChangedNode{},
 		DownstreamNodes: []string{},
 		ImpactedNodes:   []string{},
 		ImpactedEdges:   [][2]string{},
-		RemovedNodes:    append([]models.NodeSummary{}, removedNodes...),
-		SpecNodes:       []models.NodeSummary{},
+		RemovedNodes:    append([]designmodels.NodeSummary{}, removedNodes...),
+		SpecNodes:       []designmodels.NodeSummary{},
 		SpecEdges:       uniqueEdges(spec.Edges),
 	}
 	impactedNodeIDs := map[string]bool{}
@@ -687,7 +688,7 @@ func impactInSpecOrder(spec *models.WorkflowSpec, reasonsByNode map[string][]str
 			continue
 		}
 		if isChanged {
-			impact.ChangedNodes = append(impact.ChangedNodes, models.ChangedNode{NodeID: node.ID, Reasons: reasons})
+			impact.ChangedNodes = append(impact.ChangedNodes, designmodels.ChangedNode{NodeID: node.ID, Reasons: reasons})
 		}
 		if isDownstream {
 			impact.DownstreamNodes = append(impact.DownstreamNodes, node.ID)
@@ -710,7 +711,7 @@ func impactInSpecOrder(spec *models.WorkflowSpec, reasonsByNode map[string][]str
 // PlanReverify classifies every change (spec §4.3, §4.4) and plans what runs again: L0, L3 and L4
 // in full, L1 and L2 scoped to the impact, extra checks, claims to re-research, the bump and the
 // re-accept rule.
-func (service *specDiffService) PlanReverify(diff models.SpecDiff, impact models.ImpactAnalysis) models.ReverifyPlan {
+func (service *specDiffService) PlanReverify(diff designmodels.SpecDiff, impact designmodels.ImpactAnalysis) designmodels.ReverifyPlan {
 	// 1. Nothing changed: nothing runs again, no bump, nobody accepts again.
 	if SpecDiffIsEmpty(diff) {
 		return noChangeReverifyPlan()
@@ -721,8 +722,8 @@ func (service *specDiffService) PlanReverify(diff models.SpecDiff, impact models
 	classes := distinctClasses(findings)
 
 	// 3. The strongest class decides the version bump and the re-accept rule.
-	plan := models.ReverifyPlan{
-		SchemaVersion: models.CurrentSpecDiffSchemaVersion,
+	plan := designmodels.ReverifyPlan{
+		SchemaVersion: designmodels.CurrentSpecDiffSchemaVersion,
 		Findings:      findings,
 		Classes:       classes,
 		Bump:          strongestBump(classes),
@@ -741,18 +742,18 @@ func (service *specDiffService) PlanReverify(diff models.SpecDiff, impact models
 }
 
 // noChangeReverifyPlan is the plan for an empty diff: every layer skipped and every list empty.
-func noChangeReverifyPlan() models.ReverifyPlan {
-	layers := []models.LayerPlan{}
+func noChangeReverifyPlan() designmodels.ReverifyPlan {
+	layers := []designmodels.LayerPlan{}
 	for _, layerName := range reverifyLayerNames() {
-		layers = append(layers, newLayerPlan(layerName, models.LayerScopeSkip, []string{}, [][2]string{}))
+		layers = append(layers, newLayerPlan(layerName, designmodels.LayerScopeSkip, []string{}, [][2]string{}))
 	}
-	return models.ReverifyPlan{
-		SchemaVersion:   models.CurrentSpecDiffSchemaVersion,
+	return designmodels.ReverifyPlan{
+		SchemaVersion:   designmodels.CurrentSpecDiffSchemaVersion,
 		NoChanges:       true,
-		Findings:        []models.ChangeFinding{},
+		Findings:        []designmodels.ChangeFinding{},
 		Classes:         []string{},
-		Bump:            models.VersionBumpNone,
-		Reaccept:        models.ReacceptNever,
+		Bump:            designmodels.VersionBumpNone,
+		Reaccept:        designmodels.ReacceptNever,
 		Layers:          layers,
 		ExtraChecks:     []string{},
 		ClaimsToRecheck: []string{},
@@ -761,17 +762,17 @@ func noChangeReverifyPlan() models.ReverifyPlan {
 
 // reverifyLayerNames are the five verify layers a plan covers, in order.
 func reverifyLayerNames() []string {
-	return []string{models.LayerL0, models.LayerL1, models.LayerL2, models.LayerL3, models.LayerL4}
+	return []string{verifymodels.LayerL0, verifymodels.LayerL1, verifymodels.LayerL2, verifymodels.LayerL3, verifymodels.LayerL4}
 }
 
 // newLayerPlan builds one layer plan; nodeIDs and edges must not be nil.
-func newLayerPlan(layerName string, scope string, nodeIDs []string, edges [][2]string) models.LayerPlan {
-	return models.LayerPlan{Layer: layerName, Scope: scope, NodeIDs: nodeIDs, Edges: edges}
+func newLayerPlan(layerName string, scope string, nodeIDs []string, edges [][2]string) designmodels.LayerPlan {
+	return designmodels.LayerPlan{Layer: layerName, Scope: scope, NodeIDs: nodeIDs, Edges: edges}
 }
 
 // changeFindings turns every change of the diff into one classified finding, then orders them.
-func changeFindings(diff models.SpecDiff, specNodes []models.NodeSummary) []models.ChangeFinding {
-	findings := []models.ChangeFinding{}
+func changeFindings(diff designmodels.SpecDiff, specNodes []designmodels.NodeSummary) []designmodels.ChangeFinding {
+	findings := []designmodels.ChangeFinding{}
 	findings = append(findings, nodeFieldFindings(diff.ChangedNodes)...)
 	findings = append(findings, addedAndRemovedNodeFindings(diff)...)
 	findings = append(findings, specFieldFindings(diff.SpecChanges)...)
@@ -781,11 +782,11 @@ func changeFindings(diff models.SpecDiff, specNodes []models.NodeSummary) []mode
 }
 
 // nodeFieldFindings gives one finding per changed node field, in node order then contract path order.
-func nodeFieldFindings(changedNodes []models.NodeChange) []models.ChangeFinding {
-	findings := []models.ChangeFinding{}
+func nodeFieldFindings(changedNodes []designmodels.NodeChange) []designmodels.ChangeFinding {
+	findings := []designmodels.ChangeFinding{}
 	for _, nodeChange := range changedNodes {
 		for _, field := range nodeChange.Fields {
-			findings = append(findings, models.ChangeFinding{
+			findings = append(findings, designmodels.ChangeFinding{
 				Class:  classifyNodeField(field.Path, nodeChange),
 				NodeID: nodeChange.NodeID,
 				Path:   field.Path,
@@ -797,15 +798,15 @@ func nodeFieldFindings(changedNodes []models.NodeChange) []models.ChangeFinding 
 }
 
 // addedAndRemovedNodeFindings gives one finding per added node and one per removed node.
-func addedAndRemovedNodeFindings(diff models.SpecDiff) []models.ChangeFinding {
-	findings := []models.ChangeFinding{}
+func addedAndRemovedNodeFindings(diff designmodels.SpecDiff) []designmodels.ChangeFinding {
+	findings := []designmodels.ChangeFinding{}
 	for _, addedNode := range diff.AddedNodes {
-		findings = append(findings, models.ChangeFinding{
+		findings = append(findings, designmodels.ChangeFinding{
 			Class: classifyAddedNode(addedNode), NodeID: addedNode.ID, Path: findingPathAdded, Detail: nodeSummaryDetail(addedNode),
 		})
 	}
 	for _, removedNode := range diff.RemovedNodes {
-		findings = append(findings, models.ChangeFinding{
+		findings = append(findings, designmodels.ChangeFinding{
 			Class: classifyRemovedNode(removedNode), NodeID: removedNode.ID, Path: findingPathRemoved, Detail: nodeSummaryDetail(removedNode),
 		})
 	}
@@ -813,10 +814,10 @@ func addedAndRemovedNodeFindings(diff models.SpecDiff) []models.ChangeFinding {
 }
 
 // specFieldFindings gives one finding per changed spec-level field or schema.
-func specFieldFindings(specChanges []models.FieldChange) []models.ChangeFinding {
-	findings := []models.ChangeFinding{}
+func specFieldFindings(specChanges []designmodels.FieldChange) []designmodels.ChangeFinding {
+	findings := []designmodels.ChangeFinding{}
 	for _, field := range specChanges {
-		findings = append(findings, models.ChangeFinding{
+		findings = append(findings, designmodels.ChangeFinding{
 			Class: classifySpecField(field.Path), Path: field.Path, Detail: fieldChangeDetail(field),
 		})
 	}
@@ -824,28 +825,28 @@ func specFieldFindings(specChanges []models.FieldChange) []models.ChangeFinding 
 }
 
 // edgeFindings gives one logic_change finding per added or removed edge, with detail "from → to".
-func edgeFindings(diff models.SpecDiff) []models.ChangeFinding {
-	findings := []models.ChangeFinding{}
+func edgeFindings(diff designmodels.SpecDiff) []designmodels.ChangeFinding {
+	findings := []designmodels.ChangeFinding{}
 	for _, edge := range append(append([][2]string{}, diff.AddedEdges...), diff.RemovedEdges...) {
-		findings = append(findings, models.ChangeFinding{
-			Class: models.ChangeClassLogic, Path: findingPathEdge, Detail: edge[0] + changeArrow + edge[1],
+		findings = append(findings, designmodels.ChangeFinding{
+			Class: designmodels.ChangeClassLogic, Path: findingPathEdge, Detail: edge[0] + changeArrow + edge[1],
 		})
 	}
 	return findings
 }
 
 // callerSetFindings gives the autonomy_change finding and one stale_claim finding per distinct claim id.
-func callerSetFindings(diff models.SpecDiff) []models.ChangeFinding {
-	findings := []models.ChangeFinding{}
+func callerSetFindings(diff designmodels.SpecDiff) []designmodels.ChangeFinding {
+	findings := []designmodels.ChangeFinding{}
 	if diff.AutonomyChange != nil {
-		findings = append(findings, models.ChangeFinding{
-			Class:  models.ChangeClassAutonomy,
+		findings = append(findings, designmodels.ChangeFinding{
+			Class:  designmodels.ChangeClassAutonomy,
 			Path:   findingPathAutonomy,
 			Detail: diff.AutonomyChange.Old + changeArrow + diff.AutonomyChange.New,
 		})
 	}
 	for _, claimID := range sortedUniqueTexts(diff.ChangedClaims) {
-		findings = append(findings, models.ChangeFinding{Class: models.ChangeClassStaleClaim, Path: findingPathClaim, Detail: claimID})
+		findings = append(findings, designmodels.ChangeFinding{Class: designmodels.ChangeClassStaleClaim, Path: findingPathClaim, Detail: claimID})
 	}
 	return findings
 }
@@ -853,9 +854,9 @@ func callerSetFindings(diff models.SpecDiff) []models.ChangeFinding {
 // orderedFindings returns the findings by class (most severe first), then by node in spec order.
 // Inside one node the findings keep their contract path order. Findings of nodes not in the spec
 // (removed nodes) and spec-level findings come after the spec's nodes, in the order they were made.
-func orderedFindings(findings []models.ChangeFinding, specNodes []models.NodeSummary) []models.ChangeFinding {
+func orderedFindings(findings []designmodels.ChangeFinding, specNodes []designmodels.NodeSummary) []designmodels.ChangeFinding {
 	specNodeIDs := nodeSummaryIDSet(specNodes)
-	ordered := []models.ChangeFinding{}
+	ordered := []designmodels.ChangeFinding{}
 	for _, className := range ChangeClassOrder() {
 		for _, specNode := range specNodes {
 			ordered = append(ordered, findingsOf(findings, className, specNode.ID)...)
@@ -870,8 +871,8 @@ func orderedFindings(findings []models.ChangeFinding, specNodes []models.NodeSum
 }
 
 // findingsOf returns the findings of one class and one node, in their order.
-func findingsOf(findings []models.ChangeFinding, className string, nodeID string) []models.ChangeFinding {
-	matching := []models.ChangeFinding{}
+func findingsOf(findings []designmodels.ChangeFinding, className string, nodeID string) []designmodels.ChangeFinding {
+	matching := []designmodels.ChangeFinding{}
 	for _, finding := range findings {
 		if finding.Class == className && finding.NodeID == nodeID {
 			matching = append(matching, finding)
@@ -881,7 +882,7 @@ func findingsOf(findings []models.ChangeFinding, className string, nodeID string
 }
 
 // distinctClasses returns the classes the findings use, most severe first.
-func distinctClasses(findings []models.ChangeFinding) []string {
+func distinctClasses(findings []designmodels.ChangeFinding) []string {
 	usedClasses := map[string]bool{}
 	for _, finding := range findings {
 		usedClasses[finding.Class] = true
@@ -896,7 +897,7 @@ func distinctClasses(findings []models.ChangeFinding) []string {
 }
 
 // fieldChangeDetail is "old → new" with plain values; an absent value reads "(none)".
-func fieldChangeDetail(field models.FieldChange) string {
+func fieldChangeDetail(field designmodels.FieldChange) string {
 	return readableFieldText(field.Old) + changeArrow + readableFieldText(field.New)
 }
 
@@ -920,45 +921,45 @@ func unquotedFieldText(text string) string {
 }
 
 // nodeSummaryDetail describes an added or removed node, e.g. "kind action, effects external_write".
-func nodeSummaryDetail(summary models.NodeSummary) string {
+func nodeSummaryDetail(summary designmodels.NodeSummary) string {
 	return "kind " + summary.Kind + ", effects " + summary.Effects
 }
 
 // layerPlans returns the five layers. A class that runs every layer (autonomy change, new external
 // effect) makes all five full; otherwise L0, L3, L4 are full and L1, L2 are scoped or skipped.
-func layerPlans(classes []string, impact models.ImpactAnalysis) []models.LayerPlan {
+func layerPlans(classes []string, impact designmodels.ImpactAnalysis) []designmodels.LayerPlan {
 	if anyClassRunsEveryLayer(classes) {
-		return []models.LayerPlan{
-			newLayerPlan(models.LayerL0, models.LayerScopeFull, []string{}, [][2]string{}),
-			newLayerPlan(models.LayerL1, models.LayerScopeFull, nodeSummaryIDs(impact.SpecNodes), [][2]string{}),
-			newLayerPlan(models.LayerL2, models.LayerScopeFull, []string{}, append([][2]string{}, impact.SpecEdges...)),
-			newLayerPlan(models.LayerL3, models.LayerScopeFull, []string{}, [][2]string{}),
-			newLayerPlan(models.LayerL4, models.LayerScopeFull, []string{}, [][2]string{}),
+		return []designmodels.LayerPlan{
+			newLayerPlan(verifymodels.LayerL0, designmodels.LayerScopeFull, []string{}, [][2]string{}),
+			newLayerPlan(verifymodels.LayerL1, designmodels.LayerScopeFull, nodeSummaryIDs(impact.SpecNodes), [][2]string{}),
+			newLayerPlan(verifymodels.LayerL2, designmodels.LayerScopeFull, []string{}, append([][2]string{}, impact.SpecEdges...)),
+			newLayerPlan(verifymodels.LayerL3, designmodels.LayerScopeFull, []string{}, [][2]string{}),
+			newLayerPlan(verifymodels.LayerL4, designmodels.LayerScopeFull, []string{}, [][2]string{}),
 		}
 	}
 	layerOneNodeIDs := layerOneNodes(classes, impact)
 	layerOneScope := scopedOrSkipped(len(layerOneNodeIDs))
 	layerTwoEdges := append([][2]string{}, impact.ImpactedEdges...)
 	layerTwoScope := scopedOrSkipped(len(layerTwoEdges))
-	return []models.LayerPlan{
-		newLayerPlan(models.LayerL0, models.LayerScopeFull, []string{}, [][2]string{}),
-		newLayerPlan(models.LayerL1, layerOneScope, layerOneNodeIDs, [][2]string{}),
-		newLayerPlan(models.LayerL2, layerTwoScope, []string{}, layerTwoEdges),
-		newLayerPlan(models.LayerL3, models.LayerScopeFull, []string{}, [][2]string{}),
-		newLayerPlan(models.LayerL4, models.LayerScopeFull, []string{}, [][2]string{}),
+	return []designmodels.LayerPlan{
+		newLayerPlan(verifymodels.LayerL0, designmodels.LayerScopeFull, []string{}, [][2]string{}),
+		newLayerPlan(verifymodels.LayerL1, layerOneScope, layerOneNodeIDs, [][2]string{}),
+		newLayerPlan(verifymodels.LayerL2, layerTwoScope, []string{}, layerTwoEdges),
+		newLayerPlan(verifymodels.LayerL3, designmodels.LayerScopeFull, []string{}, [][2]string{}),
+		newLayerPlan(verifymodels.LayerL4, designmodels.LayerScopeFull, []string{}, [][2]string{}),
 	}
 }
 
 // scopedOrSkipped is "scoped" when the layer has something to run, else "skip".
 func scopedOrSkipped(itemCount int) string {
 	if itemCount == 0 {
-		return models.LayerScopeSkip
+		return designmodels.LayerScopeSkip
 	}
-	return models.LayerScopeScoped
+	return designmodels.LayerScopeScoped
 }
 
 // nodeSummaryIDs returns the ids of the summaries, in their order.
-func nodeSummaryIDs(summaries []models.NodeSummary) []string {
+func nodeSummaryIDs(summaries []designmodels.NodeSummary) []string {
 	nodeIDs := []string{}
 	for _, summary := range summaries {
 		nodeIDs = append(nodeIDs, summary.ID)
@@ -968,7 +969,7 @@ func nodeSummaryIDs(summaries []models.NodeSummary) []string {
 
 // layerOneNodes returns the impacted nodes, plus every llm and agent node when a class asks for it
 // (model swap), in spec order and each node once.
-func layerOneNodes(classes []string, impact models.ImpactAnalysis) []string {
+func layerOneNodes(classes []string, impact designmodels.ImpactAnalysis) []string {
 	selectedNodeIDs := map[string]bool{}
 	for _, nodeID := range impact.ImpactedNodes {
 		selectedNodeIDs[nodeID] = true
@@ -976,7 +977,7 @@ func layerOneNodes(classes []string, impact models.ImpactAnalysis) []string {
 	addModelNodes := anyClassAddsModelNodes(classes)
 	nodeIDs := []string{}
 	for _, specNode := range impact.SpecNodes {
-		isModelNode := specNode.Kind == models.NodeKindLLM || specNode.Kind == models.NodeKindAgent
+		isModelNode := specNode.Kind == designmodels.NodeKindLLM || specNode.Kind == designmodels.NodeKindAgent
 		if selectedNodeIDs[specNode.ID] || (addModelNodes && isModelNode) {
 			nodeIDs = append(nodeIDs, specNode.ID)
 		}
@@ -985,15 +986,15 @@ func layerOneNodes(classes []string, impact models.ImpactAnalysis) []string {
 }
 
 // extraChecks returns the extra checks the findings need, each once, in the order of the models consts.
-func extraChecks(findings []models.ChangeFinding) []string {
+func extraChecks(findings []designmodels.ChangeFinding) []string {
 	neededChecks := map[string]bool{
-		models.ExtraCheckRegressionTests: true,
-		models.ExtraCheckShadowRun:       true,
-		models.ExtraCheckCanary:          true,
+		designmodels.ExtraCheckRegressionTests: true,
+		designmodels.ExtraCheckShadowRun:       true,
+		designmodels.ExtraCheckCanary:          true,
 	}
 	for _, finding := range findings {
 		if isTriggerTimingPath(finding.Path) {
-			neededChecks[models.ExtraCheckTriggerFakeClockTests] = true
+			neededChecks[designmodels.ExtraCheckTriggerFakeClockTests] = true
 		}
 		classCheck := extraCheckOfClass(finding.Class)
 		if classCheck != "" {
@@ -1012,19 +1013,19 @@ func extraChecks(findings []models.ChangeFinding) []string {
 // extraCheckOrder is every extra check in plan order (the order of the models consts).
 func extraCheckOrder() []string {
 	return []string{
-		models.ExtraCheckRegressionTests,
-		models.ExtraCheckShadowRun,
-		models.ExtraCheckCanary,
-		models.ExtraCheckTriggerFakeClockTests,
-		models.ExtraCheckCompareWithPrevious,
-		models.ExtraCheckLiveReadProbe,
-		models.ExtraCheckReResearchClaims,
+		designmodels.ExtraCheckRegressionTests,
+		designmodels.ExtraCheckShadowRun,
+		designmodels.ExtraCheckCanary,
+		designmodels.ExtraCheckTriggerFakeClockTests,
+		designmodels.ExtraCheckCompareWithPrevious,
+		designmodels.ExtraCheckLiveReadProbe,
+		designmodels.ExtraCheckReResearchClaims,
 	}
 }
 
 // claimsToRecheck returns the caller's claim ids and the ids cited by the old and new value of every
 // changed rate_limit, sorted and each once.
-func claimsToRecheck(diff models.SpecDiff) []string {
+func claimsToRecheck(diff designmodels.SpecDiff) []string {
 	claimIDs := append([]string{}, diff.ChangedClaims...)
 	for _, nodeChange := range diff.ChangedNodes {
 		for _, field := range nodeChange.Fields {
@@ -1090,11 +1091,11 @@ func (service *specDiffService) NextVersion(currentVersion string, bump string) 
 // bumpedVersionParts applies one bump to the version parts by semver rules.
 func bumpedVersionParts(versionParts SemanticVersionParts, bump string) SemanticVersionParts {
 	switch bump {
-	case models.VersionBumpMajor:
+	case designmodels.VersionBumpMajor:
 		return SemanticVersionParts{Major: versionParts.Major + 1}
-	case models.VersionBumpMinor:
+	case designmodels.VersionBumpMinor:
 		return SemanticVersionParts{Major: versionParts.Major, Minor: versionParts.Minor + 1}
-	case models.VersionBumpPatch:
+	case designmodels.VersionBumpPatch:
 		return SemanticVersionParts{Major: versionParts.Major, Minor: versionParts.Minor, Patch: versionParts.Patch + 1}
 	default:
 		return versionParts

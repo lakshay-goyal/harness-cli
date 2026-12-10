@@ -10,7 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/sharedmodels"
+	"harness_cli/internal/models/verifymodels"
 	"harness_cli/internal/repositories/simulaterepositories"
 	"harness_cli/internal/repositories/verifyrepositories"
 	"harness_cli/internal/services/shared"
@@ -54,48 +55,48 @@ func (store *acceptanceRecordingStore) AppendFile(relativePath string, data []by
 // acceptanceFakePhaseService records the calls in order and returns canned state and errors.
 type acceptanceFakePhaseService struct {
 	shared.PhaseService
-	simulateStatus models.PhaseStatus
+	simulateStatus sharedmodels.PhaseStatus
 	stateError     error
 	startError     error
 	gateError      error
 	completeError  error
 	blockError     error
 	calls          []string
-	gates          []models.GateRecord
+	gates          []sharedmodels.GateRecord
 	blockReasons   []string
 }
 
 // CurrentState returns a state whose simulate phase has the canned status.
-func (service *acceptanceFakePhaseService) CurrentState() (*models.ProjectState, error) {
+func (service *acceptanceFakePhaseService) CurrentState() (*sharedmodels.ProjectState, error) {
 	service.calls = append(service.calls, "CurrentState")
 	if service.stateError != nil {
 		return nil, service.stateError
 	}
-	phases := map[models.ProjectPhase]models.PhaseRecord{models.PhaseSimulate: {Status: service.simulateStatus}}
-	return &models.ProjectState{Name: "demo", Phases: phases}, nil
+	phases := map[sharedmodels.ProjectPhase]sharedmodels.PhaseRecord{sharedmodels.PhaseSimulate: {Status: service.simulateStatus}}
+	return &sharedmodels.ProjectState{Name: "demo", Phases: phases}, nil
 }
 
 // StartPhase records the call and returns the canned error.
-func (service *acceptanceFakePhaseService) StartPhase(phase models.ProjectPhase) error {
+func (service *acceptanceFakePhaseService) StartPhase(phase sharedmodels.ProjectPhase) error {
 	service.calls = append(service.calls, "StartPhase("+string(phase)+")")
 	return service.startError
 }
 
 // RecordGate records the gate and returns the canned error.
-func (service *acceptanceFakePhaseService) RecordGate(gate models.GateRecord) error {
+func (service *acceptanceFakePhaseService) RecordGate(gate sharedmodels.GateRecord) error {
 	service.calls = append(service.calls, "RecordGate")
 	service.gates = append(service.gates, gate)
 	return service.gateError
 }
 
 // CompletePhase records the call and returns the canned error.
-func (service *acceptanceFakePhaseService) CompletePhase(phase models.ProjectPhase) error {
+func (service *acceptanceFakePhaseService) CompletePhase(phase sharedmodels.ProjectPhase) error {
 	service.calls = append(service.calls, "CompletePhase("+string(phase)+")")
 	return service.completeError
 }
 
 // BlockPhase records the call and the reason and returns the canned error.
-func (service *acceptanceFakePhaseService) BlockPhase(phase models.ProjectPhase, reason string) error {
+func (service *acceptanceFakePhaseService) BlockPhase(phase sharedmodels.ProjectPhase, reason string) error {
 	service.calls = append(service.calls, "BlockPhase("+string(phase)+")")
 	service.blockReasons = append(service.blockReasons, reason)
 	return service.blockError
@@ -104,22 +105,22 @@ func (service *acceptanceFakePhaseService) BlockPhase(phase models.ProjectPhase,
 // acceptanceFakeReportRepository returns a canned latest report or error.
 type acceptanceFakeReportRepository struct {
 	verifyrepositories.ReportRepository
-	report *models.VerifyReport
+	report *verifymodels.VerifyReport
 	err    error
 	calls  int
 }
 
 // FindLatestReport counts the call and returns the canned report or error.
-func (repository *acceptanceFakeReportRepository) FindLatestReport() (*models.VerifyReport, error) {
+func (repository *acceptanceFakeReportRepository) FindLatestReport() (*verifymodels.VerifyReport, error) {
 	repository.calls++
 	return repository.report, repository.err
 }
 
 // acceptanceReportWithRun returns a report whose L3 layer names the run.
-func acceptanceReportWithRun(runID string) *models.VerifyReport {
-	return &models.VerifyReport{
-		SchemaVersion: models.CurrentVerifyReportSchemaVersion,
-		Layers:        map[string]models.LayerResult{models.LayerL3: {Simulation: &models.SimulationResult{RunID: runID, Window: "7d"}}},
+func acceptanceReportWithRun(runID string) *verifymodels.VerifyReport {
+	return &verifymodels.VerifyReport{
+		SchemaVersion: verifymodels.CurrentVerifyReportSchemaVersion,
+		Layers:        map[string]verifymodels.LayerResult{verifymodels.LayerL3: {Simulation: &verifymodels.SimulationResult{RunID: runID, Window: "7d"}}},
 	}
 }
 
@@ -128,14 +129,14 @@ type acceptanceScriptedPrompter struct {
 	answers   map[string]string
 	errors    map[string]error
 	afterAsk  func(questionID string)
-	questions []models.Question
+	questions []sharedmodels.Question
 }
 
 // Ask records the question, then returns the scripted error or answer.
-func (prompter *acceptanceScriptedPrompter) Ask(question models.Question) (models.Answer, error) {
+func (prompter *acceptanceScriptedPrompter) Ask(question sharedmodels.Question) (sharedmodels.Answer, error) {
 	prompter.questions = append(prompter.questions, question)
 	if scriptedError, found := prompter.errors[question.ID]; found {
-		return models.Answer{}, scriptedError
+		return sharedmodels.Answer{}, scriptedError
 	}
 	value, found := prompter.answers[question.ID]
 	if !found {
@@ -144,26 +145,26 @@ func (prompter *acceptanceScriptedPrompter) Ask(question models.Question) (model
 	if prompter.afterAsk != nil {
 		prompter.afterAsk(question.ID)
 	}
-	return models.Answer{QuestionID: question.ID, Values: []string{value}}, nil
+	return sharedmodels.Answer{QuestionID: question.ID, Values: []string{value}}, nil
 }
 
 // acceptanceDefaultAnswer is the answer used when a test did not script one.
 func acceptanceDefaultAnswer(questionID string) string {
 	if strings.HasSuffix(questionID, ".verdict") {
-		return models.AcceptanceVerdictPass
+		return verifymodels.AcceptanceVerdictPass
 	}
 	if strings.HasSuffix(questionID, ".reason") {
 		return "fine"
 	}
-	return models.ConfirmAnswerYes
+	return sharedmodels.ConfirmAnswerYes
 }
 
 // acceptanceFakeScanner marks every acceptanceTestSecret in the text as a secret.
 type acceptanceFakeScanner struct{}
 
 // FindLiteralSecrets returns one match per occurrence of the fake secret.
-func (acceptanceFakeScanner) FindLiteralSecrets(text string) []models.SecretMatch {
-	var matches []models.SecretMatch
+func (acceptanceFakeScanner) FindLiteralSecrets(text string) []sharedmodels.SecretMatch {
+	var matches []sharedmodels.SecretMatch
 	searchFrom := 0
 	for {
 		position := strings.Index(text[searchFrom:], acceptanceTestSecret)
@@ -171,7 +172,7 @@ func (acceptanceFakeScanner) FindLiteralSecrets(text string) []models.SecretMatc
 			return matches
 		}
 		start := searchFrom + position
-		matches = append(matches, models.SecretMatch{Rule: "fake", Start: start, End: start + len(acceptanceTestSecret)})
+		matches = append(matches, sharedmodels.SecretMatch{Rule: "fake", Start: start, End: start + len(acceptanceTestSecret)})
 		searchFrom = start + len(acceptanceTestSecret)
 	}
 }
@@ -196,7 +197,7 @@ func newAcceptanceSetup(t *testing.T) *acceptanceSetup {
 		memoryStore: memoryStore,
 		readerStore: &acceptanceRecordingStore{FileStore: memoryStore},
 		labelStore:  &acceptanceRecordingStore{FileStore: memoryStore},
-		phase:       &acceptanceFakePhaseService{simulateStatus: models.PhaseStatusPending},
+		phase:       &acceptanceFakePhaseService{simulateStatus: sharedmodels.PhaseStatusPending},
 		reports:     &acceptanceFakeReportRepository{report: acceptanceReportWithRun(acceptanceTestRunID)},
 		prompter:    &acceptanceScriptedPrompter{},
 		logBuffer:   &bytes.Buffer{},
@@ -221,12 +222,12 @@ func (setup *acceptanceSetup) rebuildService() {
 }
 
 // collect calls CollectAcceptance with a background context.
-func (setup *acceptanceSetup) collect(runID string) (models.AcceptanceResult, error) {
+func (setup *acceptanceSetup) collect(runID string) (verifymodels.AcceptanceResult, error) {
 	return setup.service.CollectAcceptance(context.Background(), runID, setup.prompter)
 }
 
 // savedLabels reads every label saved so far.
-func (setup *acceptanceSetup) savedLabels(t *testing.T) []models.AcceptanceLabel {
+func (setup *acceptanceSetup) savedLabels(t *testing.T) []verifymodels.AcceptanceLabel {
 	t.Helper()
 	labels, err := verifyrepositories.NewAcceptanceRepository(setup.memoryStore).FindAcceptanceLabels()
 	if err != nil {
@@ -237,14 +238,14 @@ func (setup *acceptanceSetup) savedLabels(t *testing.T) []models.AcceptanceLabel
 
 // acceptanceDefaultOutputs is a completed run with 20 ledger entries, a blank key at entry 4 (position 3) and one
 // failed fire: 5 representatives and the edges failed_fire and missing_key (7 samples).
-func acceptanceDefaultOutputs() models.SimulationOutputs {
+func acceptanceDefaultOutputs() verifymodels.SimulationOutputs {
 	entries := acceptanceSelectorEntries(20)
 	entries[3].IdempotencyKey = ""
-	return models.SimulationOutputs{
-		Summary: models.SimulationSummary{
+	return verifymodels.SimulationOutputs{
+		Summary: verifymodels.SimulationSummary{
 			SchemaVersion: 1, RunID: acceptanceTestRunID, Workflow: "x_posting", WorkflowVersion: "v0.1.0",
-			Status: models.SimulationStatusCompleted, TimeZone: "UTC",
-			Failures: []models.SimulationFailure{{
+			Status: verifymodels.SimulationStatusCompleted, TimeZone: "UTC",
+			Failures: []verifymodels.SimulationFailure{{
 				Fire: 7, FireRunID: "fire-7", ScheduledAt: acceptanceDate(2026, 12, 2, 13),
 				Reason: "retry_exhausted", Message: "gave up after 4 attempts",
 			}},
@@ -254,13 +255,13 @@ func acceptanceDefaultOutputs() models.SimulationOutputs {
 }
 
 // acceptanceWriteRun writes summary.json, ledger.jsonl and transcript.jsonl of a run into the store.
-func acceptanceWriteRun(t *testing.T, store storage.FileStore, runID string, outputs models.SimulationOutputs) {
+func acceptanceWriteRun(t *testing.T, store storage.FileStore, runID string, outputs verifymodels.SimulationOutputs) {
 	t.Helper()
 	summaryBytes, err := json.Marshal(outputs.Summary)
 	if err != nil {
 		t.Fatalf("could not encode the summary: %v", err)
 	}
-	acceptanceWriteRunFile(t, store, runID, models.SimulationSummaryFileName, string(summaryBytes))
+	acceptanceWriteRunFile(t, store, runID, verifymodels.SimulationSummaryFileName, string(summaryBytes))
 	var ledgerValues, transcriptValues []any
 	for _, entry := range outputs.Ledger {
 		ledgerValues = append(ledgerValues, entry)
@@ -269,10 +270,10 @@ func acceptanceWriteRun(t *testing.T, store storage.FileStore, runID string, out
 		transcriptValues = append(transcriptValues, event)
 	}
 	if len(ledgerValues) > 0 {
-		acceptanceWriteRunFile(t, store, runID, models.SimulationLedgerFileName, acceptanceJSONLines(t, ledgerValues))
+		acceptanceWriteRunFile(t, store, runID, verifymodels.SimulationLedgerFileName, acceptanceJSONLines(t, ledgerValues))
 	}
 	if len(transcriptValues) > 0 {
-		acceptanceWriteRunFile(t, store, runID, models.SimulationTranscriptFileName, acceptanceJSONLines(t, transcriptValues))
+		acceptanceWriteRunFile(t, store, runID, verifymodels.SimulationTranscriptFileName, acceptanceJSONLines(t, transcriptValues))
 	}
 }
 

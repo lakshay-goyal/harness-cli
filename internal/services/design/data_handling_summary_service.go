@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"harness_cli/internal/apperrors/designerrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/repositories/designrepositories"
 	"harness_cli/internal/services/intake"
 )
@@ -21,23 +21,23 @@ const (
 	dataReasonExternalWrite    = "it makes an external write"
 	dataReasonConnector        = "it calls a connector"
 	dataReasonDeclaredEgress   = "it declares data_egress"
-	dataHandlingProjectSpecRef = models.DefaultSpecPath
+	dataHandlingProjectSpecRef = designmodels.DefaultSpecPath
 )
 
 // DataHandlingSummaryService builds and records data-handling summaries.
 type DataHandlingSummaryService interface {
 	// SummarizeSpec says which nodes send data off the machine. It is pure (R07).
-	SummarizeSpec(spec *models.WorkflowSpec) models.DataHandlingSummary
+	SummarizeSpec(spec *designmodels.WorkflowSpec) designmodels.DataHandlingSummary
 	// DescribeVariant builds the record of one saved variant. It writes nothing (R08, R09).
-	DescribeVariant(letter string) (models.DataHandlingRecord, error)
+	DescribeVariant(letter string) (designmodels.DataHandlingRecord, error)
 	// SaveRecord writes data_handling.json.
-	SaveRecord(record models.DataHandlingRecord) error
+	SaveRecord(record designmodels.DataHandlingRecord) error
 	// FindRecorded returns the record when it matches the current spec.yaml (R17).
-	FindRecorded() (models.DataHandlingRecord, error)
+	FindRecorded() (designmodels.DataHandlingRecord, error)
 	// FindPreviousRecord returns the record on disk before a new pick. A missing or corrupt file is "no previous record".
-	FindPreviousRecord() (previous models.DataHandlingRecord, existed bool, err error)
+	FindPreviousRecord() (previous designmodels.DataHandlingRecord, existed bool, err error)
 	// RestorePreviousRecord puts the previous record back, or deletes data_handling.json when there was none.
-	RestorePreviousRecord(previous models.DataHandlingRecord, existed bool) error
+	RestorePreviousRecord(previous designmodels.DataHandlingRecord, existed bool) error
 }
 
 // DataHandlingSummaryServiceDependencies lists everything the summary service needs.
@@ -72,9 +72,9 @@ func NewDataHandlingSummaryService(dependencies DataHandlingSummaryServiceDepend
 }
 
 // SummarizeSpec lists every node that sends data off the machine, in spec node order.
-func (service *dataHandlingSummaryService) SummarizeSpec(spec *models.WorkflowSpec) models.DataHandlingSummary {
-	summary := models.DataHandlingSummary{
-		Flows:             []models.DataFlow{},
+func (service *dataHandlingSummaryService) SummarizeSpec(spec *designmodels.WorkflowSpec) designmodels.DataHandlingSummary {
+	summary := designmodels.DataHandlingSummary{
+		Flows:             []designmodels.DataFlow{},
 		UndeclaredNodeIDs: []string{},
 		Hosts:             []string{},
 	}
@@ -98,25 +98,25 @@ func (service *dataHandlingSummaryService) SummarizeSpec(spec *models.WorkflowSp
 }
 
 // DescribeVariant is the feature "describe what one saved variant does with the user's data".
-func (service *dataHandlingSummaryService) DescribeVariant(letter string) (models.DataHandlingRecord, error) {
+func (service *dataHandlingSummaryService) DescribeVariant(letter string) (designmodels.DataHandlingRecord, error) {
 	// 1. Load the variant record (variant.json).
 	variantRecord, err := service.variantRepository.FindVariantRecord(letter)
 	if err != nil {
-		return models.DataHandlingRecord{}, service.variantLoadError(letter, variantRecordFileNameForErrors, err)
+		return designmodels.DataHandlingRecord{}, service.variantLoadError(letter, variantRecordFileNameForErrors, err)
 	}
 	// 2. Load the variant spec (spec.yaml of the variant).
 	spec, err := service.loadVariantSpec(letter)
 	if err != nil {
-		return models.DataHandlingRecord{}, err
+		return designmodels.DataHandlingRecord{}, err
 	}
 	// 3. Check that the spec still has the hash that was recorded for it.
 	specHash, err := service.guardVariantSpecUnchanged(letter, variantRecord, spec)
 	if err != nil {
-		return models.DataHandlingRecord{}, err
+		return designmodels.DataHandlingRecord{}, err
 	}
 	// 4. Build the summary and the record. Nothing is written.
-	record := models.DataHandlingRecord{
-		SchemaVersion: models.CurrentDataHandlingSchemaVersion,
+	record := designmodels.DataHandlingRecord{
+		SchemaVersion: designmodels.CurrentDataHandlingSchemaVersion,
 		Variant:       variantRecord.Letter,
 		Style:         variantRecord.Style,
 		SpecHash:      specHash,
@@ -129,7 +129,7 @@ func (service *dataHandlingSummaryService) DescribeVariant(letter string) (model
 }
 
 // SaveRecord writes data_handling.json. A failed write is ErrSavingDataHandling.
-func (service *dataHandlingSummaryService) SaveRecord(record models.DataHandlingRecord) error {
+func (service *dataHandlingSummaryService) SaveRecord(record designmodels.DataHandlingRecord) error {
 	if err := service.dataHandlingRepository.SaveDataHandling(&record); err != nil {
 		service.logger.Error("saving the data handling record failed", "letter", record.Variant)
 		return designerrors.NewErrSavingDataHandling(err)
@@ -138,39 +138,39 @@ func (service *dataHandlingSummaryService) SaveRecord(record models.DataHandling
 }
 
 // FindRecorded is the feature "show the data handling recorded for the picked spec".
-func (service *dataHandlingSummaryService) FindRecorded() (models.DataHandlingRecord, error) {
+func (service *dataHandlingSummaryService) FindRecorded() (designmodels.DataHandlingRecord, error) {
 	// 1. Load the record. Missing is "not recorded", a corrupt file keeps its own error.
 	record, err := service.loadRecordedRecord()
 	if err != nil {
-		return models.DataHandlingRecord{}, err
+		return designmodels.DataHandlingRecord{}, err
 	}
 	// 2. Load spec.yaml and hash it. A missing spec also means "not recorded".
 	currentHash, err := service.hashProjectSpec()
 	if err != nil {
-		return models.DataHandlingRecord{}, err
+		return designmodels.DataHandlingRecord{}, err
 	}
 	// 3. The record counts only for the spec it was made for.
 	if err := guardRecordMatchesSpec(record, currentHash); err != nil {
-		return models.DataHandlingRecord{}, err
+		return designmodels.DataHandlingRecord{}, err
 	}
 	return *record, nil
 }
 
 // FindPreviousRecord loads the record that a new pick may replace.
-func (service *dataHandlingSummaryService) FindPreviousRecord() (models.DataHandlingRecord, bool, error) {
+func (service *dataHandlingSummaryService) FindPreviousRecord() (designmodels.DataHandlingRecord, bool, error) {
 	record, err := service.dataHandlingRepository.FindDataHandling()
 	if err == nil {
 		return *record, true, nil
 	}
 	var corruptError *designerrors.ErrDataHandlingFileCorrupt
 	if errors.Is(err, fs.ErrNotExist) || errors.As(err, &corruptError) {
-		return models.DataHandlingRecord{}, false, nil
+		return designmodels.DataHandlingRecord{}, false, nil
 	}
-	return models.DataHandlingRecord{}, false, designerrors.NewErrLoadingDataHandling(err)
+	return designmodels.DataHandlingRecord{}, false, designerrors.NewErrLoadingDataHandling(err)
 }
 
 // RestorePreviousRecord puts the old record back, or removes the new one when there was no old one.
-func (service *dataHandlingSummaryService) RestorePreviousRecord(previous models.DataHandlingRecord, existed bool) error {
+func (service *dataHandlingSummaryService) RestorePreviousRecord(previous designmodels.DataHandlingRecord, existed bool) error {
 	if existed {
 		return service.SaveRecord(previous)
 	}
@@ -198,7 +198,7 @@ func (service *dataHandlingSummaryService) variantLoadError(letter string, fileN
 }
 
 // loadVariantSpec copies the S38 loader (keep it in step with S38). It loads variants/<x>/spec.yaml: missing is not found, a bad file keeps the S05 error.
-func (service *dataHandlingSummaryService) loadVariantSpec(letter string) (*models.WorkflowSpec, error) {
+func (service *dataHandlingSummaryService) loadVariantSpec(letter string) (*designmodels.WorkflowSpec, error) {
 	specPath := service.variantRepository.VariantSpecPath(letter)
 	exists, err := service.specRepository.SpecExists(specPath)
 	if err != nil {
@@ -214,7 +214,7 @@ func (service *dataHandlingSummaryService) loadVariantSpec(letter string) (*mode
 // Plumbing of FindRecorded, in the order it is called.
 
 // loadRecordedRecord reads data_handling.json and maps its errors (R17).
-func (service *dataHandlingSummaryService) loadRecordedRecord() (*models.DataHandlingRecord, error) {
+func (service *dataHandlingSummaryService) loadRecordedRecord() (*designmodels.DataHandlingRecord, error) {
 	record, err := service.dataHandlingRepository.FindDataHandling()
 	if err == nil {
 		return record, nil
@@ -250,17 +250,17 @@ func (service *dataHandlingSummaryService) hashProjectSpec() (string, error) {
 // The pure summary builder (R01 to R07). It never reads prompt or rules text.
 
 // buildDataFlow describes one node, or says false when the node keeps its data on the machine.
-func buildDataFlow(node models.SpecNode) (models.DataFlow, bool) {
+func buildDataFlow(node designmodels.SpecNode) (designmodels.DataFlow, bool) {
 	hosts := cleanDataHosts(node.DataEgress)
 	reason, category, sendsData := leaveReason(node)
 	if !sendsData {
 		if len(hosts) == 0 {
-			return models.DataFlow{}, false
+			return designmodels.DataFlow{}, false
 		}
 		reason = dataReasonDeclaredEgress
-		category = models.DataDestinationDeclared
+		category = designmodels.DataDestinationDeclared
 	}
-	return models.DataFlow{
+	return designmodels.DataFlow{
 		NodeID:   node.ID,
 		NodeKind: node.Kind,
 		Category: category,
@@ -274,18 +274,18 @@ func buildDataFlow(node models.SpecNode) (models.DataFlow, bool) {
 }
 
 // leaveReason says why a node sends data out and to what kind of place, in the order of lint rule L0-09.
-func leaveReason(node models.SpecNode) (reason string, category string, sendsData bool) {
-	if node.Kind == models.NodeKindLLM {
-		return dataReasonLlmNode, models.DataDestinationModelProvider, true
+func leaveReason(node designmodels.SpecNode) (reason string, category string, sendsData bool) {
+	if node.Kind == designmodels.NodeKindLLM {
+		return dataReasonLlmNode, designmodels.DataDestinationModelProvider, true
 	}
-	if node.Kind == models.NodeKindAgent {
-		return dataReasonAgentNode, models.DataDestinationModelProvider, true
+	if node.Kind == designmodels.NodeKindAgent {
+		return dataReasonAgentNode, designmodels.DataDestinationModelProvider, true
 	}
-	if node.Effects == models.NodeEffectExternalWrite {
-		return dataReasonExternalWrite, models.DataDestinationTarget, true
+	if node.Effects == designmodels.NodeEffectExternalWrite {
+		return dataReasonExternalWrite, designmodels.DataDestinationTarget, true
 	}
 	if !intake.IsBlank(node.Uses) {
-		return dataReasonConnector, models.DataDestinationConnector, true
+		return dataReasonConnector, designmodels.DataDestinationConnector, true
 	}
 	return "", "", false
 }
@@ -326,7 +326,7 @@ func cleanDataHosts(entries []string) []string {
 }
 
 // allDataHosts lists every declared host once, sorted. Never nil.
-func allDataHosts(flows []models.DataFlow) []string {
+func allDataHosts(flows []designmodels.DataFlow) []string {
 	hosts := []string{}
 	alreadySeen := map[string]bool{}
 	for _, flow := range flows {

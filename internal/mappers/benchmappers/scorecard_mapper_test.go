@@ -4,23 +4,23 @@ import (
 	"reflect"
 	"testing"
 
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/benchmodels"
 )
 
 // scorecardMapperRate builds a rate with its value, or a nil value for a zero denominator.
-func scorecardMapperRate(numerator int, denominator int) models.ScorecardRate {
+func scorecardMapperRate(numerator int, denominator int) benchmodels.ScorecardRate {
 	if denominator == 0 {
-		return models.ScorecardRate{Numerator: numerator, Denominator: denominator}
+		return benchmodels.ScorecardRate{Numerator: numerator, Denominator: denominator}
 	}
 	value := float64(numerator) / float64(denominator)
-	return models.ScorecardRate{Numerator: numerator, Denominator: denominator, Value: &value}
+	return benchmodels.ScorecardRate{Numerator: numerator, Denominator: denominator, Value: &value}
 }
 
 // scorecardMapperScoredRow is a scored row with distinct numbers in every field, so a copy mistake shows.
-func scorecardMapperScoredRow() models.ScorecardTask {
-	return models.ScorecardTask{
+func scorecardMapperScoredRow() benchmodels.ScorecardTask {
+	return benchmodels.ScorecardTask{
 		TaskID:                  "social-posting-x",
-		Status:                  models.ScorecardTaskScored,
+		Status:                  benchmodels.ScorecardTaskScored,
 		HiddenRequirementRecall: scorecardMapperRate(2, 3),
 		QuestionsAsked:          4,
 		GapRecall:               scorecardMapperRate(1, 1),
@@ -39,8 +39,8 @@ func scorecardMapperScoredRow() models.ScorecardTask {
 
 // T18a (R19, §4.7, D17): the DTO counts scored and blocked rows, copies every field and turns wall seconds into minutes.
 func TestToScorecardDTOCopiesRowsHeadlineAndCounts(t *testing.T) {
-	blockedRow := models.ScorecardTask{TaskID: "invoicing-monthly", Status: models.ScorecardTaskInfraBlocked, BlockedReason: "no_project_state"}
-	headline := &models.ScorecardHeadline{
+	blockedRow := benchmodels.ScorecardTask{TaskID: "invoicing-monthly", Status: benchmodels.ScorecardTaskInfraBlocked, BlockedReason: "no_project_state"}
+	headline := &benchmodels.ScorecardHeadline{
 		TasksScored:             1,
 		HiddenRequirementRecall: scorecardMapperRate(3, 4),
 		GapPrecision:            scorecardMapperRate(0, 0),
@@ -49,10 +49,10 @@ func TestToScorecardDTOCopiesRowsHeadlineAndCounts(t *testing.T) {
 		MeanWallMinutes:         13.75,
 		MaxWallMinutes:          16,
 	}
-	scorecard := &models.Scorecard{
+	scorecard := &benchmodels.Scorecard{
 		RunDirectory:      "runs/r1",
-		CitationCheck:     models.ScorecardCitationCheckSkipped,
-		Tasks:             []models.ScorecardTask{scorecardMapperScoredRow(), blockedRow},
+		CitationCheck:     benchmodels.ScorecardCitationCheckSkipped,
+		Tasks:             []benchmodels.ScorecardTask{scorecardMapperScoredRow(), blockedRow},
 		BlockedTaskIDs:    []string{"invoicing-monthly"},
 		HeadlinePublished: true,
 		Headline:          headline,
@@ -95,10 +95,10 @@ func TestToScorecardDTOCopiesRowsHeadlineAndCounts(t *testing.T) {
 
 // T18a (R19, R15): a withheld headline stays nil in the DTO.
 func TestToScorecardDTOKeepsAWithheldHeadlineNil(t *testing.T) {
-	scorecard := &models.Scorecard{
+	scorecard := &benchmodels.Scorecard{
 		RunDirectory:   "runs/r1",
-		CitationCheck:  models.ScorecardCitationCheckRun,
-		Tasks:          []models.ScorecardTask{{TaskID: "a", Status: models.ScorecardTaskInfraBlocked, BlockedReason: "no_events"}},
+		CitationCheck:  benchmodels.ScorecardCitationCheckRun,
+		Tasks:          []benchmodels.ScorecardTask{{TaskID: "a", Status: benchmodels.ScorecardTaskInfraBlocked, BlockedReason: "no_events"}},
 		BlockedTaskIDs: []string{"a"},
 	}
 

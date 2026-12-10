@@ -6,7 +6,7 @@ import (
 
 	"harness_cli/internal/apperrors/intakeerrors"
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/requests"
 	"harness_cli/internal/testutil"
 )
@@ -15,9 +15,9 @@ import (
 var intentSignCommandTestHash = "9f2c" + strings.Repeat("ab", 30)
 
 // intentSignCommandSignedIntent is a drafted intent signed by the given name at the fixed time.
-func intentSignCommandSignedIntent(signedBy string) *models.IntentContract {
+func intentSignCommandSignedIntent(signedBy string) *intakemodels.IntentContract {
 	intent := intakeCommandTestIntent()
-	intent.Signature = &models.IntentSignature{SignedBy: signedBy, SignedAt: testutil.FixedTime, ContentHash: intentSignCommandTestHash}
+	intent.Signature = &intakemodels.IntentSignature{SignedBy: signedBy, SignedAt: testutil.FixedTime, ContentHash: intentSignCommandTestHash}
 	return intent
 }
 

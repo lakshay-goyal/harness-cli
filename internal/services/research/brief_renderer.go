@@ -5,12 +5,12 @@ import (
 	"strings"
 	"unicode"
 
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/researchmodels"
 )
 
 // renderGapBrief writes research/brief.md (S37 §4.6). Every text that comes from the intent, the model
 // or a claim goes through escapeGapBriefText. The same input always gives the same bytes.
-func renderGapBrief(goal string, reference *models.ReferenceWorkflow, gaps *models.GapList, claims []models.Claim) []byte {
+func renderGapBrief(goal string, reference *researchmodels.ReferenceWorkflow, gaps *researchmodels.GapList, claims []researchmodels.Claim) []byte {
 	var brief strings.Builder
 	brief.WriteString("# Research brief\n\n")
 	brief.WriteString("Goal: " + escapeGapBriefText(goal) + "\n\n")
@@ -24,7 +24,7 @@ func renderGapBrief(goal string, reference *models.ReferenceWorkflow, gaps *mode
 }
 
 // writeGapBriefSteps writes one numbered line per reference step, with its claim ids.
-func writeGapBriefSteps(brief *strings.Builder, reference *models.ReferenceWorkflow) {
+func writeGapBriefSteps(brief *strings.Builder, reference *researchmodels.ReferenceWorkflow) {
 	if reference == nil {
 		return
 	}
@@ -34,8 +34,8 @@ func writeGapBriefSteps(brief *strings.Builder, reference *models.ReferenceWorkf
 }
 
 // writeGapBriefTable writes the severity counts and one table row per gap.
-func writeGapBriefTable(brief *strings.Builder, gaps *models.GapList) {
-	gapRows := []models.Gap{}
+func writeGapBriefTable(brief *strings.Builder, gaps *researchmodels.GapList) {
+	gapRows := []researchmodels.Gap{}
 	if gaps != nil {
 		gapRows = gaps.Gaps
 	}
@@ -53,7 +53,7 @@ func writeGapBriefTable(brief *strings.Builder, gaps *models.GapList) {
 
 // writeGapBriefClaims writes a blank line and then one line per cited claim, with its first source. With no
 // claim it writes nothing, so the brief still ends with one newline (§4.6).
-func writeGapBriefClaims(brief *strings.Builder, claims []models.Claim) {
+func writeGapBriefClaims(brief *strings.Builder, claims []researchmodels.Claim) {
 	if len(claims) == 0 {
 		return
 	}
@@ -69,8 +69,8 @@ func writeGapBriefClaims(brief *strings.Builder, claims []models.Claim) {
 }
 
 // describeGapBriefDecision is the text of a gap's decision cell.
-func describeGapBriefDecision(gap models.Gap) string {
-	if gap.Decision != models.GapDecisionRejected {
+func describeGapBriefDecision(gap researchmodels.Gap) string {
+	if gap.Decision != researchmodels.GapDecisionRejected {
 		return escapeGapBriefText(gap.Decision)
 	}
 	if gap.Override {
@@ -89,15 +89,15 @@ func joinGapBriefClaimIDs(claimIDs []string) string {
 }
 
 // countGapSeverities counts the must, should and could gaps of a list.
-func countGapSeverities(gaps []models.Gap) (int, int, int) {
+func countGapSeverities(gaps []researchmodels.Gap) (int, int, int) {
 	mustCount, shouldCount, couldCount := 0, 0, 0
 	for _, gap := range gaps {
 		switch gap.Severity {
-		case models.GapSeverityMust:
+		case researchmodels.GapSeverityMust:
 			mustCount++
-		case models.GapSeverityShould:
+		case researchmodels.GapSeverityShould:
 			shouldCount++
-		case models.GapSeverityCould:
+		case researchmodels.GapSeverityCould:
 			couldCount++
 		}
 	}

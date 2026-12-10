@@ -9,7 +9,9 @@ import (
 
 	"harness_cli/internal/apperrors/builderrors"
 	"harness_cli/internal/assets"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/buildmodels"
+	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/services/shared"
 	"harness_cli/internal/storage"
 )
@@ -24,7 +26,7 @@ const (
 type typeScriptCompileTarget struct {
 	renderer     *templateRenderer
 	runtimeFiles []RenderedFile
-	hashSpec     func(*models.WorkflowSpec) (string, error)
+	hashSpec     func(*designmodels.WorkflowSpec) (string, error)
 }
 
 // projectTemplateData is what every project template may use.
@@ -57,7 +59,7 @@ type nodeTemplateData struct {
 }
 
 // NewTypeScriptTarget parses every template and reads the runtime once, so a broken template fails at startup.
-func NewTypeScriptTarget(templateFiles fs.FS, runtimeFiles fs.FS, hashSpec func(*models.WorkflowSpec) (string, error)) (CompileTarget, error) {
+func NewTypeScriptTarget(templateFiles fs.FS, runtimeFiles fs.FS, hashSpec func(*designmodels.WorkflowSpec) (string, error)) (CompileTarget, error) {
 	renderer, err := newTemplateRenderer(templateFiles)
 	if err != nil {
 		return nil, err
@@ -71,50 +73,50 @@ func NewTypeScriptTarget(templateFiles fs.FS, runtimeFiles fs.FS, hashSpec func(
 
 // Name returns "typescript".
 func (target *typeScriptCompileTarget) Name() string {
-	return models.CompileTargetTypeScript
+	return buildmodels.CompileTargetTypeScript
 }
 
 // Compile writes the TypeScript project of a spec into out and says what it wrote.
-func (target *typeScriptCompileTarget) Compile(spec *models.WorkflowSpec, intent *models.IntentContract, out storage.FileStore) (models.CompileResult, error) {
+func (target *typeScriptCompileTarget) Compile(spec *designmodels.WorkflowSpec, intent *intakemodels.IntentContract, out storage.FileStore) (buildmodels.CompileResult, error) {
 	// 1. Hash the spec: the hash goes into package.json, workflow.ts and the result.
 	specHash, err := target.hashSpec(spec)
 	if err != nil {
-		return models.CompileResult{}, err
+		return buildmodels.CompileResult{}, err
 	}
 	// 2. Put the nodes in run order (Kahn's method over the edges, ties by spec order).
 	orderedNodes, err := orderNodes(spec)
 	if err != nil {
-		return models.CompileResult{}, err
+		return buildmodels.CompileResult{}, err
 	}
 	// 3. Turn the spec into template data; anything the target cannot map stops here, before any write.
 	projectData, nodeDataByID, err := buildProjectTemplateData(spec, intent, specHash, orderedNodes)
 	if err != nil {
-		return models.CompileResult{}, err
+		return buildmodels.CompileResult{}, err
 	}
 	// 4. Render every output in memory: project templates, each node's templates (spec order), the runtime.
 	renderedFiles, err := target.renderEveryFile(spec, projectData, nodeDataByID)
 	if err != nil {
-		return models.CompileResult{}, err
+		return buildmodels.CompileResult{}, err
 	}
 	// 5. Two sources for one output path is an error.
 	if err := GuardOneSourcePerOutputPath(renderedFiles); err != nil {
-		return models.CompileResult{}, err
+		return buildmodels.CompileResult{}, err
 	}
 	// 6. LLM-owned files that already exist are kept, so a recompile never erases what forge build wrote.
 	keptPaths, err := findKeptFiles(renderedFiles, out)
 	if err != nil {
-		return models.CompileResult{}, err
+		return buildmodels.CompileResult{}, err
 	}
 	// 7. Write every other file, in byte order of path.
 	if err := WriteRenderedFiles(renderedFiles, keptPaths, out); err != nil {
-		return models.CompileResult{}, err
+		return buildmodels.CompileResult{}, err
 	}
 	// 8. Say what was written.
 	return buildCompileResult(spec, specHash, renderedFiles, keptPaths, out.RootDirectory()), nil
 }
 
 // buildProjectTemplateData checks every spec part the target maps and builds the project and node template data.
-func buildProjectTemplateData(spec *models.WorkflowSpec, intent *models.IntentContract, specHash string, orderedNodes []models.SpecNode) (projectTemplateData, map[string]nodeTemplateData, error) {
+func buildProjectTemplateData(spec *designmodels.WorkflowSpec, intent *intakemodels.IntentContract, specHash string, orderedNodes []designmodels.SpecNode) (projectTemplateData, map[string]nodeTemplateData, error) {
 	triggerJSON, err := buildTriggerJSON(spec.Trigger, intent)
 	if err != nil {
 		return projectTemplateData{}, nil, err
@@ -153,7 +155,7 @@ func buildProjectTemplateData(spec *models.WorkflowSpec, intent *models.IntentCo
 
 // failureNotifyTarget is where the generated workflow reports a failed run: the spec's on_error.notify, else the
 // intent's failure_policy.notify, else "" (S53 decision F; S44 looks for this notice in the ledger).
-func failureNotifyTarget(spec *models.WorkflowSpec, intent *models.IntentContract) string {
+func failureNotifyTarget(spec *designmodels.WorkflowSpec, intent *intakemodels.IntentContract) string {
 	if spec.OnError != nil && strings.TrimSpace(spec.OnError.Notify) != "" {
 		return strings.TrimSpace(spec.OnError.Notify)
 	}
@@ -164,7 +166,7 @@ func failureNotifyTarget(spec *models.WorkflowSpec, intent *models.IntentContrac
 }
 
 // buildEveryNodeTemplateData builds the template data of every node, in spec order.
-func buildEveryNodeTemplateData(spec *models.WorkflowSpec, orderedNodes []models.SpecNode) (map[string]nodeTemplateData, error) {
+func buildEveryNodeTemplateData(spec *designmodels.WorkflowSpec, orderedNodes []designmodels.SpecNode) (map[string]nodeTemplateData, error) {
 	runPositions := map[string]int{}
 	for position, node := range orderedNodes {
 		runPositions[node.ID] = position
@@ -188,7 +190,7 @@ func buildEveryNodeTemplateData(spec *models.WorkflowSpec, orderedNodes []models
 }
 
 // renderEveryFile renders the project templates, each node's templates in spec order, then the runtime copies.
-func (target *typeScriptCompileTarget) renderEveryFile(spec *models.WorkflowSpec, projectData projectTemplateData, nodeDataByID map[string]nodeTemplateData) ([]RenderedFile, error) {
+func (target *typeScriptCompileTarget) renderEveryFile(spec *designmodels.WorkflowSpec, projectData projectTemplateData, nodeDataByID map[string]nodeTemplateData) ([]RenderedFile, error) {
 	renderedFiles, err := target.renderer.RenderProject(projectData)
 	if err != nil {
 		return nil, err
@@ -251,9 +253,9 @@ func WriteRenderedFiles(renderedFiles []RenderedFile, keptPaths map[string]bool,
 }
 
 // buildCompileResult lists every output and counts templated and LLM-owned files.
-func buildCompileResult(spec *models.WorkflowSpec, specHash string, renderedFiles []RenderedFile, keptPaths map[string]bool, outDirectory string) models.CompileResult {
-	result := models.CompileResult{
-		Target:        models.CompileTargetTypeScript,
+func buildCompileResult(spec *designmodels.WorkflowSpec, specHash string, renderedFiles []RenderedFile, keptPaths map[string]bool, outDirectory string) buildmodels.CompileResult {
+	result := buildmodels.CompileResult{
+		Target:        buildmodels.CompileTargetTypeScript,
 		OutDirectory:  outDirectory,
 		Files:         []string{},
 		LLMOwnedFiles: []string{},
@@ -289,7 +291,7 @@ func specVersionFor(specHash string) string {
 }
 
 // nodeDataInRunOrder returns the node template data in run order.
-func nodeDataInRunOrder(orderedNodes []models.SpecNode, nodeDataByID map[string]nodeTemplateData) []nodeTemplateData {
+func nodeDataInRunOrder(orderedNodes []designmodels.SpecNode, nodeDataByID map[string]nodeTemplateData) []nodeTemplateData {
 	orderedData := []nodeTemplateData{}
 	for _, node := range orderedNodes {
 		orderedData = append(orderedData, nodeDataByID[node.ID])
@@ -298,7 +300,7 @@ func nodeDataInRunOrder(orderedNodes []models.SpecNode, nodeDataByID map[string]
 }
 
 // nodeIdentifiers returns the ids of the nodes, in the order given.
-func nodeIdentifiers(nodes []models.SpecNode) []string {
+func nodeIdentifiers(nodes []designmodels.SpecNode) []string {
 	identifiers := []string{}
 	for _, node := range nodes {
 		identifiers = append(identifiers, node.ID)
@@ -327,7 +329,7 @@ type typeScriptConnectorStartEntry struct {
 }
 
 // buildConnectorsExampleJSON lists every connector the spec uses, each with an empty command, as indented JSON.
-func buildConnectorsExampleJSON(spec *models.WorkflowSpec) (string, error) {
+func buildConnectorsExampleJSON(spec *designmodels.WorkflowSpec) (string, error) {
 	example := typeScriptConnectorsExample{SchemaVersion: 1, Connectors: map[string]typeScriptConnectorStartEntry{}}
 	for _, node := range spec.Nodes {
 		if strings.TrimSpace(node.Uses) == "" {

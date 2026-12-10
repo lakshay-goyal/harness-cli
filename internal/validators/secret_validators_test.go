@@ -12,7 +12,7 @@ import (
 	"time"
 
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/sharedmodels"
 )
 
 // secretValidatorsSyntheticKey builds a fake key at run time so no secret-shaped literal sits in the repo (D13).
@@ -25,17 +25,17 @@ func TestParseSecretReferenceAcceptsEnvironmentAndCommandForms(t *testing.T) {
 	testCases := []struct {
 		name            string
 		value           string
-		expectedKind    models.SecretReferenceKind
+		expectedKind    sharedmodels.SecretReferenceKind
 		expectedName    string
 		expectedCommand string
 	}{
-		{"upper case name", "$X", models.SecretReferenceKindEnvironment, "X", ""},
-		{"underscore and digit", "$_A1", models.SecretReferenceKindEnvironment, "_A1", ""},
-		{"lower case name", "$lower_name", models.SecretReferenceKindEnvironment, "lower_name", ""},
-		{"simple command", "!op read op://v/i", models.SecretReferenceKindCommand, "", "op read op://v/i"},
-		{"command is trimmed", "!  op read op://vault/item  ", models.SecretReferenceKindCommand, "", "op read op://vault/item"},
-		{"double bang keeps the second bang", "!!cmd", models.SecretReferenceKindCommand, "", "!cmd"},
-		{"unicode command is accepted", "!echo clé ✓", models.SecretReferenceKindCommand, "", "echo clé ✓"},
+		{"upper case name", "$X", sharedmodels.SecretReferenceKindEnvironment, "X", ""},
+		{"underscore and digit", "$_A1", sharedmodels.SecretReferenceKindEnvironment, "_A1", ""},
+		{"lower case name", "$lower_name", sharedmodels.SecretReferenceKindEnvironment, "lower_name", ""},
+		{"simple command", "!op read op://v/i", sharedmodels.SecretReferenceKindCommand, "", "op read op://v/i"},
+		{"command is trimmed", "!  op read op://vault/item  ", sharedmodels.SecretReferenceKindCommand, "", "op read op://vault/item"},
+		{"double bang keeps the second bang", "!!cmd", sharedmodels.SecretReferenceKindCommand, "", "!cmd"},
+		{"unicode command is accepted", "!echo clé ✓", sharedmodels.SecretReferenceKindCommand, "", "echo clé ✓"},
 	}
 	for _, testCase := range testCases {
 		reference, ok := ParseSecretReference(testCase.value)
@@ -80,7 +80,7 @@ func TestParseSecretReferenceRejectsLiteralsAndMalformedReferences(t *testing.T)
 		if ok {
 			t.Errorf("%s: expected %q to be rejected", name, value)
 		}
-		if reference != (models.SecretReference{}) {
+		if reference != (sharedmodels.SecretReference{}) {
 			t.Errorf("%s: expected an empty reference, got %+v", name, reference)
 		}
 	}

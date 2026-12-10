@@ -10,7 +10,8 @@ import (
 	"harness_cli/internal/apperrors/builderrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/assets"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/buildmodels"
+	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
 )
@@ -25,18 +26,18 @@ var nodeBodyTestOtherSpecHash = strings.Repeat("f", 64)
 var nodeBodyDefaultAllowlist = []string{"src/nodes/*/body.ts", "prompts/**"}
 
 // nodeBodyDraftNode is the x-posting llm node.
-func nodeBodyDraftNode() models.SpecNode {
-	return models.SpecNode{ID: "draft", Kind: models.NodeKindLLM, Prompt: "prompts/draft.md@3", Covers: []string{"SC3"}}
+func nodeBodyDraftNode() designmodels.SpecNode {
+	return designmodels.SpecNode{ID: "draft", Kind: designmodels.NodeKindLLM, Prompt: "prompts/draft.md@3", Covers: []string{"SC3"}}
 }
 
 // nodeBodyGuardNode is the x-posting check node.
-func nodeBodyGuardNode() models.SpecNode {
-	return models.SpecNode{ID: "guard", Kind: models.NodeKindCheck, Covers: []string{"SC2"}}
+func nodeBodyGuardNode() designmodels.SpecNode {
+	return designmodels.SpecNode{ID: "guard", Kind: designmodels.NodeKindCheck, Covers: []string{"SC2"}}
 }
 
 // nodeBodyShapeNode is a transform node.
-func nodeBodyShapeNode() models.SpecNode {
-	return models.SpecNode{ID: "shape", Kind: models.NodeKindTransform}
+func nodeBodyShapeNode() designmodels.SpecNode {
+	return designmodels.SpecNode{ID: "shape", Kind: designmodels.NodeKindTransform}
 }
 
 // nodeBodyAnswer returns a builder answer with exactly the four fields.
@@ -159,7 +160,7 @@ func TestParseNodeBodyOutputChecksEveryRule(t *testing.T) {
 	testCases := []struct {
 		name            string
 		raw             json.RawMessage
-		node            models.SpecNode
+		node            designmodels.SpecNode
 		expectedProblem string // "" means the answer is valid
 		problemIsPrefix bool
 	}{
@@ -265,21 +266,21 @@ func TestNodeBodyWriterRefusesPathsOutsideTheAllowlist(t *testing.T) {
 	testCases := []struct {
 		name         string
 		allowlist    []string
-		node         models.SpecNode
-		output       models.NodeBodyOutput
+		node         designmodels.SpecNode
+		output       buildmodels.NodeBodyOutput
 		expectedPath string
 	}{
 		{
 			name: "narrowed list and an llm node", allowlist: []string{"src/nodes/*/body.ts"}, node: nodeBodyDraftNode(),
-			output: models.NodeBodyOutput{NodeID: "draft", BodyTS: "body", PromptMD: "prompt"}, expectedPath: "prompts/draft.md",
+			output: buildmodels.NodeBodyOutput{NodeID: "draft", BodyTS: "body", PromptMD: "prompt"}, expectedPath: "prompts/draft.md",
 		},
 		{
 			name: "empty list", allowlist: []string{}, node: nodeBodyShapeNode(),
-			output: models.NodeBodyOutput{NodeID: "shape", BodyTS: "body"}, expectedPath: "src/nodes/shape/body.ts",
+			output: buildmodels.NodeBodyOutput{NodeID: "shape", BodyTS: "body"}, expectedPath: "src/nodes/shape/body.ts",
 		},
 		{
-			name: "node id leaving the folder", allowlist: nodeBodyDefaultAllowlist, node: models.SpecNode{ID: "../escape", Kind: models.NodeKindTransform},
-			output: models.NodeBodyOutput{NodeID: "../escape", BodyTS: "body"}, expectedPath: "src/nodes/../escape/body.ts",
+			name: "node id leaving the folder", allowlist: nodeBodyDefaultAllowlist, node: designmodels.SpecNode{ID: "../escape", Kind: designmodels.NodeKindTransform},
+			output: buildmodels.NodeBodyOutput{NodeID: "../escape", BodyTS: "body"}, expectedPath: "src/nodes/../escape/body.ts",
 		},
 	}
 
@@ -314,8 +315,8 @@ func TestNodeBodyWriterRefusesPathsOutsideTheAllowlist(t *testing.T) {
 func TestNodeBodyWriterWritesPromptThenMarkedBody(t *testing.T) {
 	projectStore := &nodeBodyRecordingFileStore{MemoryFileStore: storage.NewMemoryFileStore()}
 	writer := NewNodeBodyWriter(projectStore, nodeBodyDefaultAllowlist)
-	draftOutput := models.NodeBodyOutput{NodeID: "draft", BodyTS: "export const draft = 1;\n", PromptMD: "Write one post.\n"}
-	shapeOutput := models.NodeBodyOutput{NodeID: "shape", BodyTS: "export const shape = 1;\n"}
+	draftOutput := buildmodels.NodeBodyOutput{NodeID: "draft", BodyTS: "export const draft = 1;\n", PromptMD: "Write one post.\n"}
+	shapeOutput := buildmodels.NodeBodyOutput{NodeID: "shape", BodyTS: "export const shape = 1;\n"}
 
 	draftPaths, draftError := writer.WriteNodeBody(nodeBodyDraftNode(), draftOutput, nodeBodyTestSpecHash)
 	shapePaths, shapeError := writer.WriteNodeBody(nodeBodyShapeNode(), shapeOutput, nodeBodyTestSpecHash)
@@ -352,7 +353,7 @@ func TestNodeBodyWriterWritesPromptThenMarkedBody(t *testing.T) {
 // T06 (R15, E20): write and read failures become typed errors (exit 1) that keep the path and the cause; a missing
 // body or prompt is not an error.
 func TestNodeBodyWriterReturnsSavingAndLoadingErrors(t *testing.T) {
-	draftOutput := models.NodeBodyOutput{NodeID: "draft", BodyTS: "body", PromptMD: "prompt"}
+	draftOutput := buildmodels.NodeBodyOutput{NodeID: "draft", BodyTS: "body", PromptMD: "prompt"}
 
 	t.Run("every write fails", func(t *testing.T) {
 		writer := NewNodeBodyWriter(testutil.FailingFileStore{}, nodeBodyDefaultAllowlist)
@@ -470,17 +471,17 @@ func TestNodeKindHasL1TestsMatchesTheGeneratedKinds(t *testing.T) {
 		expectedBody       bool
 		expectedPromptFile bool
 	}{
-		{kind: models.NodeKindTrigger, expectedL1Tests: true},
-		{kind: models.NodeKindAction, expectedL1Tests: true},
-		{kind: models.NodeKindLLM, expectedBody: true, expectedPromptFile: true},
-		{kind: models.NodeKindAgent, expectedBody: true},
-		{kind: models.NodeKindTransform, expectedL1Tests: true, expectedBody: true},
-		{kind: models.NodeKindCheck, expectedL1Tests: true, expectedBody: true},
-		{kind: models.NodeKindBranch, expectedBody: true},
-		{kind: models.NodeKindMap, expectedL1Tests: true},
-		{kind: models.NodeKindWait, expectedL1Tests: true},
-		{kind: models.NodeKindHuman, expectedL1Tests: true},
-		{kind: models.NodeKindStore, expectedL1Tests: true},
+		{kind: designmodels.NodeKindTrigger, expectedL1Tests: true},
+		{kind: designmodels.NodeKindAction, expectedL1Tests: true},
+		{kind: designmodels.NodeKindLLM, expectedBody: true, expectedPromptFile: true},
+		{kind: designmodels.NodeKindAgent, expectedBody: true},
+		{kind: designmodels.NodeKindTransform, expectedL1Tests: true, expectedBody: true},
+		{kind: designmodels.NodeKindCheck, expectedL1Tests: true, expectedBody: true},
+		{kind: designmodels.NodeKindBranch, expectedBody: true},
+		{kind: designmodels.NodeKindMap, expectedL1Tests: true},
+		{kind: designmodels.NodeKindWait, expectedL1Tests: true},
+		{kind: designmodels.NodeKindHuman, expectedL1Tests: true},
+		{kind: designmodels.NodeKindStore, expectedL1Tests: true},
 		{kind: "webhook_reply"},
 	}
 

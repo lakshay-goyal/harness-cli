@@ -3,29 +3,31 @@ package lintrules
 import (
 	"testing"
 
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/models/intakemodels"
+	"harness_cli/internal/models/researchmodels"
 	"harness_cli/internal/testutil"
 )
 
 // externalWriteTestCase is one inline node and the exact L0-03 findings it must give.
 type externalWriteTestCase struct {
 	name     string
-	node     models.SpecNode
-	expected []models.LintFinding
+	node     designmodels.SpecNode
+	expected []designmodels.LintFinding
 }
 
 // externalWriteError builds one expected L0-03 error.
-func externalWriteError(nodeID string, path string, message string) models.LintFinding {
-	return policyFinding(ExternalWriteRuleID, models.LintSeverityError, nodeID, path, message)
+func externalWriteError(nodeID string, path string, message string) designmodels.LintFinding {
+	return policyFinding(ExternalWriteRuleID, designmodels.LintSeverityError, nodeID, path, message)
 }
 
 // externalWriteWarning builds one expected L0-03 warning.
-func externalWriteWarning(nodeID string, path string, message string) models.LintFinding {
-	return policyFinding(ExternalWriteRuleID, models.LintSeverityWarning, nodeID, path, message)
+func externalWriteWarning(nodeID string, path string, message string) designmodels.LintFinding {
+	return policyFinding(ExternalWriteRuleID, designmodels.LintSeverityWarning, nodeID, path, message)
 }
 
 // externalWriteKeyWarning is the warning for a key of publish (nodes[0]) that uses token.
-func externalWriteKeyWarning(token string) models.LintFinding {
+func externalWriteKeyWarning(token string) designmodels.LintFinding {
 	return externalWriteWarning("publish", "nodes[0].idempotency_key",
 		"idempotency_key of publish uses "+token+", which changes between attempts; derive the key from the node's input")
 }
@@ -37,7 +39,7 @@ func externalWriteRunCases(t *testing.T, testCases []externalWriteTestCase) {
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
 			rule := NewExternalWriteRule()
-			input := LintInput{Spec: policyInlineSpec([]models.SpecNode{testCase.node}, nil), Now: testutil.FixedTime}
+			input := LintInput{Spec: policyInlineSpec([]designmodels.SpecNode{testCase.node}, nil), Now: testutil.FixedTime}
 
 			findings := policyCheckWithoutPanic(t, rule, input)
 
@@ -47,21 +49,21 @@ func externalWriteRunCases(t *testing.T, testCases []externalWriteTestCase) {
 }
 
 // externalWriteNodeWithKey returns publish, a protected external write, with this idempotency key.
-func externalWriteNodeWithKey(idempotencyKey string) models.SpecNode {
+func externalWriteNodeWithKey(idempotencyKey string) designmodels.SpecNode {
 	node := policyProtectedWrite("publish")
 	node.IdempotencyKey = idempotencyKey
 	return node
 }
 
 // externalWriteNodeWithReplay returns publish, a protected external write, with this replay value.
-func externalWriteNodeWithReplay(replay string) models.SpecNode {
+func externalWriteNodeWithReplay(replay string) designmodels.SpecNode {
 	node := policyProtectedWrite("publish")
 	node.Replay = replay
 	return node
 }
 
 // externalWriteNodeWithoutRetry returns publish, a protected external write, without its retry block.
-func externalWriteNodeWithoutRetry() models.SpecNode {
+func externalWriteNodeWithoutRetry() designmodels.SpecNode {
 	node := policyProtectedWrite("publish")
 	node.Retry = nil
 	return node
@@ -80,7 +82,7 @@ func TestXPostingPolicyFixturesMatchTheSpec(t *testing.T) {
 	if input.Now != testutil.FixedTime || input.TestIndex == nil || len(input.TestIndex) != 0 {
 		t.Errorf("expected FixedTime and an empty test index, got %v and %v", input.Now, input.TestIndex)
 	}
-	if intent.Autonomy != models.AutonomyApproveEach {
+	if intent.Autonomy != intakemodels.AutonomyApproveEach {
 		t.Errorf("expected autonomy L1, got %q", intent.Autonomy)
 	}
 	if len(intent.SuccessCriteria) != 3 || intent.SuccessCriteria[0].ID != "SC1" || intent.SuccessCriteria[1].ID != "SC2" || intent.SuccessCriteria[2].ID != "SC3" {
@@ -93,7 +95,7 @@ func TestXPostingPolicyFixturesMatchTheSpec(t *testing.T) {
 		t.Fatalf("expected one claim, got %+v", claims)
 	}
 	claim := claims[0]
-	if claim.ID != "C7" || claim.Status != models.ClaimStatusVerified || claim.Facet != models.ClaimFacetPlatform || claim.Stale {
+	if claim.ID != "C7" || claim.Status != researchmodels.ClaimStatusVerified || claim.Facet != researchmodels.ClaimFacetPlatform || claim.Stale {
 		t.Errorf("expected verified platform claim C7, got %+v", claim)
 	}
 	if len(claim.Sources) != 1 || claim.Sources[0].Published != "2026-06" || len(claim.AppliesTo) != 1 || claim.AppliesTo[0] != "publish" {
@@ -117,7 +119,7 @@ func TestExternalWriteRuleReportsEachMissingReliabilityField(t *testing.T) {
 	if rule.Title() != "external-write-reliability" {
 		t.Errorf("expected title external-write-reliability, got %q", rule.Title())
 	}
-	policyAssertFindings(t, []models.LintFinding{
+	policyAssertFindings(t, []designmodels.LintFinding{
 		externalWriteError("publish", "nodes[4].idempotency_key", "external write publish has no idempotency_key, so a retry could repeat the effect"),
 		externalWriteError("publish", "nodes[4].replay", "external write publish does not declare replay (safe or unsafe)"),
 		externalWriteError("publish", "nodes[4].retry", "external write publish has no retry policy"),
@@ -133,43 +135,43 @@ func TestExternalWriteRuleReportsEachMissingReliabilityField(t *testing.T) {
 		{
 			name: "key of only spaces counts as missing and gives no warning",
 			node: externalWriteNodeWithKey("   "),
-			expected: []models.LintFinding{
+			expected: []designmodels.LintFinding{
 				externalWriteError("publish", "nodes[0].idempotency_key", "external write publish has no idempotency_key, so a retry could repeat the effect"),
 			},
 		},
 		{
 			name: "empty key",
 			node: externalWriteNodeWithKey(""),
-			expected: []models.LintFinding{
+			expected: []designmodels.LintFinding{
 				externalWriteError("publish", "nodes[0].idempotency_key", "external write publish has no idempotency_key, so a retry could repeat the effect"),
 			},
 		},
 		{
 			name: "unknown replay value",
 			node: externalWriteNodeWithReplay("maybe"),
-			expected: []models.LintFinding{
+			expected: []designmodels.LintFinding{
 				externalWriteError("publish", "nodes[0].replay", "external write publish has replay maybe; use safe or unsafe"),
 			},
 		},
 		{
 			name: "missing retry block",
 			node: externalWriteNodeWithoutRetry(),
-			expected: []models.LintFinding{
+			expected: []designmodels.LintFinding{
 				externalWriteError("publish", "nodes[0].retry", "external write publish has no retry policy"),
 			},
 		},
 		{
 			name: "plain write without any reliability field is not checked",
-			node: models.SpecNode{ID: "record", Kind: models.NodeKindAction, Uses: "mcp:google-sheets/update_row", Effects: models.NodeEffectWrite},
+			node: designmodels.SpecNode{ID: "record", Kind: designmodels.NodeKindAction, Uses: "mcp:google-sheets/update_row", Effects: designmodels.NodeEffectWrite},
 		},
 		{
 			name: "node without effects is not checked",
-			node: models.SpecNode{ID: "record", Kind: models.NodeKindAction, Uses: "mcp:google-sheets/update_row"},
+			node: designmodels.SpecNode{ID: "record", Kind: designmodels.NodeKindAction, Uses: "mcp:google-sheets/update_row"},
 		},
 		{
 			name: "human node with an external write is checked too",
-			node: models.SpecNode{ID: "approve", Kind: models.NodeKindHuman, Effects: models.NodeEffectExternalWrite},
-			expected: []models.LintFinding{
+			node: designmodels.SpecNode{ID: "approve", Kind: designmodels.NodeKindHuman, Effects: designmodels.NodeEffectExternalWrite},
+			expected: []designmodels.LintFinding{
 				externalWriteError("approve", "nodes[0].idempotency_key", "external write approve has no idempotency_key, so a retry could repeat the effect"),
 				externalWriteError("approve", "nodes[0].replay", "external write approve does not declare replay (safe or unsafe)"),
 				externalWriteError("approve", "nodes[0].retry", "external write approve has no retry policy"),
@@ -181,11 +183,11 @@ func TestExternalWriteRuleReportsEachMissingReliabilityField(t *testing.T) {
 // T03 (R03, E03): a key that uses a value that changes per attempt gives one warning and no error.
 func TestExternalWriteRuleWarnsWhenTheKeyChangesBetweenAttempts(t *testing.T) {
 	externalWriteRunCases(t, []externalWriteTestCase{
-		{name: "now call", node: externalWriteNodeWithKey("sha256(row_id + now())"), expected: []models.LintFinding{externalWriteKeyWarning("now(")}},
-		{name: "upper-case uuid", node: externalWriteNodeWithKey("UUID()"), expected: []models.LintFinding{externalWriteKeyWarning("uuid")}},
-		{name: "mixed-case now", node: externalWriteNodeWithKey("sha256(Now())"), expected: []models.LintFinding{externalWriteKeyWarning("now(")}},
-		{name: "random", node: externalWriteNodeWithKey("row_id + random_suffix"), expected: []models.LintFinding{externalWriteKeyWarning("random")}},
-		{name: "attempt", node: externalWriteNodeWithKey("row_id + attempt_number"), expected: []models.LintFinding{externalWriteKeyWarning("attempt")}},
+		{name: "now call", node: externalWriteNodeWithKey("sha256(row_id + now())"), expected: []designmodels.LintFinding{externalWriteKeyWarning("now(")}},
+		{name: "upper-case uuid", node: externalWriteNodeWithKey("UUID()"), expected: []designmodels.LintFinding{externalWriteKeyWarning("uuid")}},
+		{name: "mixed-case now", node: externalWriteNodeWithKey("sha256(Now())"), expected: []designmodels.LintFinding{externalWriteKeyWarning("now(")}},
+		{name: "random", node: externalWriteNodeWithKey("row_id + random_suffix"), expected: []designmodels.LintFinding{externalWriteKeyWarning("random")}},
+		{name: "attempt", node: externalWriteNodeWithKey("row_id + attempt_number"), expected: []designmodels.LintFinding{externalWriteKeyWarning("attempt")}},
 		{name: "stable key", node: externalWriteNodeWithKey("sha256(next_post.out.row_id)"), expected: nil},
 	})
 }
@@ -198,22 +200,22 @@ func TestExternalWriteRuleAcceptsOnlyLowerCaseReplayValues(t *testing.T) {
 		{
 			name:     "blank replay",
 			node:     externalWriteNodeWithReplay("  "),
-			expected: []models.LintFinding{externalWriteError("publish", "nodes[0].replay", "external write publish does not declare replay (safe or unsafe)")},
+			expected: []designmodels.LintFinding{externalWriteError("publish", "nodes[0].replay", "external write publish does not declare replay (safe or unsafe)")},
 		},
 		{
 			name:     "capitalised Safe",
 			node:     externalWriteNodeWithReplay("Safe"),
-			expected: []models.LintFinding{externalWriteError("publish", "nodes[0].replay", "external write publish has replay Safe; use safe or unsafe")},
+			expected: []designmodels.LintFinding{externalWriteError("publish", "nodes[0].replay", "external write publish has replay Safe; use safe or unsafe")},
 		},
 		{
 			name:     "upper-case SAFE",
 			node:     externalWriteNodeWithReplay("SAFE"),
-			expected: []models.LintFinding{externalWriteError("publish", "nodes[0].replay", "external write publish has replay SAFE; use safe or unsafe")},
+			expected: []designmodels.LintFinding{externalWriteError("publish", "nodes[0].replay", "external write publish has replay SAFE; use safe or unsafe")},
 		},
 		{
 			name:     "safe with a leading space is quoted",
 			node:     externalWriteNodeWithReplay(" safe"),
-			expected: []models.LintFinding{externalWriteError("publish", "nodes[0].replay", `external write publish has replay " safe"; use safe or unsafe`)},
+			expected: []designmodels.LintFinding{externalWriteError("publish", "nodes[0].replay", `external write publish has replay " safe"; use safe or unsafe`)},
 		},
 	})
 }
@@ -221,10 +223,10 @@ func TestExternalWriteRuleAcceptsOnlyLowerCaseReplayValues(t *testing.T) {
 // T23 (R03; finder EC03, EC04, EC05): only the first token in list order is named, and tokens match inside words.
 func TestExternalWriteRuleNamesOnlyTheFirstVolatileTokenAndMatchesInsideWords(t *testing.T) {
 	externalWriteRunCases(t, []externalWriteTestCase{
-		{name: "uuid before now in the text, now first in the list", node: externalWriteNodeWithKey("uuid() + now()"), expected: []models.LintFinding{externalWriteKeyWarning("now(")}},
-		{name: "attempt and random", node: externalWriteNodeWithKey("attempt_random"), expected: []models.LintFinding{externalWriteKeyWarning("random")}},
-		{name: "attempt inside a longer word", node: externalWriteNodeWithKey("sha256(attempted_rows)"), expected: []models.LintFinding{externalWriteKeyWarning("attempt")}},
-		{name: "now( inside a longer word", node: externalWriteNodeWithKey("renow(row_id)"), expected: []models.LintFinding{externalWriteKeyWarning("now(")}},
+		{name: "uuid before now in the text, now first in the list", node: externalWriteNodeWithKey("uuid() + now()"), expected: []designmodels.LintFinding{externalWriteKeyWarning("now(")}},
+		{name: "attempt and random", node: externalWriteNodeWithKey("attempt_random"), expected: []designmodels.LintFinding{externalWriteKeyWarning("random")}},
+		{name: "attempt inside a longer word", node: externalWriteNodeWithKey("sha256(attempted_rows)"), expected: []designmodels.LintFinding{externalWriteKeyWarning("attempt")}},
+		{name: "now( inside a longer word", node: externalWriteNodeWithKey("renow(row_id)"), expected: []designmodels.LintFinding{externalWriteKeyWarning("now(")}},
 		{name: "now without a bracket is fine", node: externalWriteNodeWithKey("snowflake_id"), expected: nil},
 	})
 }

@@ -14,7 +14,8 @@ import (
 
 	"harness_cli/internal/apperrors/monitorerrors"
 	"harness_cli/internal/assets"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/sharedmodels"
+	"harness_cli/internal/models/verifymodels"
 	"harness_cli/internal/repositories/verifyrepositories"
 	"harness_cli/internal/services/design"
 	"harness_cli/internal/services/shared"
@@ -23,7 +24,7 @@ import (
 
 // ReportRenderService turns a verification report into a self-contained HTML page.
 type ReportRenderService interface {
-	RenderHTML(report *models.VerifyReport) ([]byte, error)
+	RenderHTML(report *verifymodels.VerifyReport) ([]byte, error)
 	RenderReportFile(options ReportRenderOptions) (RenderedReportFile, error)
 }
 
@@ -146,12 +147,12 @@ func (service *reportRenderService) RenderReportFile(options ReportRenderOptions
 }
 
 // RenderHTML builds the page for one report.
-func (service *reportRenderService) RenderHTML(report *models.VerifyReport) ([]byte, error) {
+func (service *reportRenderService) RenderHTML(report *verifymodels.VerifyReport) ([]byte, error) {
 	return service.renderPage(report, nil)
 }
 
 // renderPage builds the page; a nil diagram means the page has no "Workflow diagram" section.
-func (service *reportRenderService) renderPage(report *models.VerifyReport, diagram *diagramSectionView) ([]byte, error) {
+func (service *reportRenderService) renderPage(report *verifymodels.VerifyReport, diagram *diagramSectionView) ([]byte, error) {
 	if err := guardReportIsNotNil(report); err != nil {
 		return nil, err
 	}
@@ -172,7 +173,7 @@ func (service *reportRenderService) renderPage(report *models.VerifyReport, diag
 }
 
 // loadReport reads the report the options name, or the latest one in the Forge store.
-func (service *reportRenderService) loadReport(options ReportRenderOptions) (*models.VerifyReport, error) {
+func (service *reportRenderService) loadReport(options ReportRenderOptions) (*verifymodels.VerifyReport, error) {
 	if options.ReportFileGiven {
 		report, err := service.projectReportRepository.FindReport(options.ReportFile)
 		return service.checkLoadedReport(report, err, options.ReportFile)
@@ -182,7 +183,7 @@ func (service *reportRenderService) loadReport(options ReportRenderOptions) (*mo
 }
 
 // checkLoadedReport turns a load failure into the typed error the spec names.
-func (service *reportRenderService) checkLoadedReport(report *models.VerifyReport, loadError error, reportPath string) (*models.VerifyReport, error) {
+func (service *reportRenderService) checkLoadedReport(report *verifymodels.VerifyReport, loadError error, reportPath string) (*verifymodels.VerifyReport, error) {
 	if loadError == nil && report != nil {
 		return report, nil
 	}
@@ -203,7 +204,7 @@ func (service *reportRenderService) checkLoadedReport(report *models.VerifyRepor
 }
 
 // pickOutputPlace returns the page path and the store it is written to.
-func (service *reportRenderService) pickOutputPlace(options ReportRenderOptions, report *models.VerifyReport) (string, storage.FileStore) {
+func (service *reportRenderService) pickOutputPlace(options ReportRenderOptions, report *verifymodels.VerifyReport) (string, storage.FileStore) {
 	if options.OutputFileGiven {
 		return options.OutputFile, service.projectFileStore
 	}
@@ -286,12 +287,12 @@ type reportLayerInfo struct{ ID, Name string }
 // reportLadderLayers lists the six layers in ladder order.
 func reportLadderLayers() []reportLayerInfo {
 	return []reportLayerInfo{
-		{models.LayerL0, "Spec lint"},
-		{models.LayerL1, "Node tests and evals"},
-		{models.LayerL2, "Edges"},
-		{models.LayerL3, "Simulation"},
-		{models.LayerL4, "Intent conformance"},
-		{models.LayerL5, "Production canary"},
+		{verifymodels.LayerL0, "Spec lint"},
+		{verifymodels.LayerL1, "Node tests and evals"},
+		{verifymodels.LayerL2, "Edges"},
+		{verifymodels.LayerL3, "Simulation"},
+		{verifymodels.LayerL4, "Intent conformance"},
+		{verifymodels.LayerL5, "Production canary"},
 	}
 }
 
@@ -302,12 +303,12 @@ type reportViewBuilder struct {
 
 // buildReportPageView builds the view with the built-in secret scanner. RenderHTML does not call it;
 // it exists so view tests can build a view without a service.
-func buildReportPageView(report *models.VerifyReport) reportPageView {
+func buildReportPageView(report *verifymodels.VerifyReport) reportPageView {
 	return reportViewBuilder{}.buildPageView(report)
 }
 
 // buildPageView builds the whole page view from a report.
-func (builder reportViewBuilder) buildPageView(report *models.VerifyReport) reportPageView {
+func (builder reportViewBuilder) buildPageView(report *verifymodels.VerifyReport) reportPageView {
 	verdictView, verdictMeaning, verdictPasses := reportVerdictView(report.Verdict)
 	view := reportPageView{
 		Workflow:        builder.cleanText(report.Workflow),
@@ -359,7 +360,7 @@ func isUnsafeReportCharacter(character rune) bool {
 }
 
 // mandatoryLayersText lists the mandatory layers, or says none were recorded.
-func (builder reportViewBuilder) mandatoryLayersText(report *models.VerifyReport) string {
+func (builder reportViewBuilder) mandatoryLayersText(report *verifymodels.VerifyReport) string {
 	if len(report.MandatoryLayers) == 0 {
 		return reportNoMandatoryLayersText
 	}
@@ -371,7 +372,7 @@ func (builder reportViewBuilder) mandatoryLayersText(report *models.VerifyReport
 }
 
 // reportLayerIsMandatory says whether the report lists the layer as mandatory.
-func reportLayerIsMandatory(report *models.VerifyReport, layerID string) bool {
+func reportLayerIsMandatory(report *verifymodels.VerifyReport, layerID string) bool {
 	for _, mandatoryLayer := range report.MandatoryLayers {
 		if mandatoryLayer == layerID {
 			return true
@@ -381,17 +382,17 @@ func reportLayerIsMandatory(report *models.VerifyReport, layerID string) bool {
 }
 
 // reportStatusView gives the symbol, word and class of a status; anything unrecognised is unknown.
-func reportStatusView(status models.CheckStatus) statusView {
+func reportStatusView(status sharedmodels.CheckStatus) statusView {
 	switch shared.NormalizeCheckStatus(status) {
-	case models.CheckStatusPass:
+	case sharedmodels.CheckStatusPass:
 		return statusView{"✔", "pass", "status-pass"}
-	case models.CheckStatusWarn:
+	case sharedmodels.CheckStatusWarn:
 		return statusView{"⚠", "warn", "status-warn"}
-	case models.CheckStatusFail:
+	case sharedmodels.CheckStatusFail:
 		return statusView{"✖", "fail", "status-fail"}
-	case models.CheckStatusErrorInfra:
+	case sharedmodels.CheckStatusErrorInfra:
 		return statusView{"⛔", "infra error", "status-error"}
-	case models.CheckStatusSkipped:
+	case sharedmodels.CheckStatusSkipped:
 		return statusView{"–", "skipped", "status-skipped"}
 	default:
 		return statusView{"?", shared.UnknownValueText, "status-unknown"}
@@ -409,30 +410,30 @@ func reportMissingLayerView(isMandatory bool) statusView {
 // reportVerdictView gives the verdict look, its banner meaning, and whether it counts as passing.
 func reportVerdictView(verdict string) (statusView, string, bool) {
 	switch verdict {
-	case models.VerdictPass:
+	case verifymodels.VerdictPass:
 		return statusView{"✔", "pass", "status-pass"}, "", true
-	case models.VerdictPassWithWarnings:
+	case verifymodels.VerdictPassWithWarnings:
 		return statusView{"⚠", "pass with warnings", "status-warn"}, "", true
-	case models.VerdictFail:
+	case verifymodels.VerdictFail:
 		return statusView{"✖", "fail", "status-fail"}, "a check failed; see Needs attention", false
-	case models.VerdictBlocked:
+	case verifymodels.VerdictBlocked:
 		return statusView{"⛔", "blocked", "status-error"}, "a mandatory layer is unknown, missing or skipped; a human must look", false
-	case models.VerdictError:
+	case verifymodels.VerdictError:
 		return statusView{"⛔", "error", "status-error"}, "an infrastructure error stopped a mandatory layer; retry", false
 	}
 	return statusView{"?", "unknown", "status-unknown"}, reportUnknownVerdictMeaning, false
 }
 
 // reportStatusNeedsAttention is true for fail, error_infra and unknown (after normalizing).
-func reportStatusNeedsAttention(status models.CheckStatus) bool {
+func reportStatusNeedsAttention(status sharedmodels.CheckStatus) bool {
 	normalizedStatus := shared.NormalizeCheckStatus(status)
-	return normalizedStatus == models.CheckStatusFail ||
-		normalizedStatus == models.CheckStatusErrorInfra ||
-		normalizedStatus == models.CheckStatusUnknown
+	return normalizedStatus == sharedmodels.CheckStatusFail ||
+		normalizedStatus == sharedmodels.CheckStatusErrorInfra ||
+		normalizedStatus == sharedmodels.CheckStatusUnknown
 }
 
 // buildLadder makes the six ladder rows, with "not run" for a layer that is missing.
-func (builder reportViewBuilder) buildLadder(report *models.VerifyReport) []ladderRowView {
+func (builder reportViewBuilder) buildLadder(report *verifymodels.VerifyReport) []ladderRowView {
 	rows := []ladderRowView{}
 	for _, layer := range reportLadderLayers() {
 		isMandatory := reportLayerIsMandatory(report, layer.ID)
@@ -453,17 +454,17 @@ func (builder reportViewBuilder) buildLadder(report *models.VerifyReport) []ladd
 }
 
 // ladderSummary is the one-line summary of a layer in the ladder table.
-func (builder reportViewBuilder) ladderSummary(layerID string, result models.LayerResult) string {
+func (builder reportViewBuilder) ladderSummary(layerID string, result verifymodels.LayerResult) string {
 	switch layerID {
-	case models.LayerL0:
+	case verifymodels.LayerL0:
 		return fmt.Sprintf("%d rules", result.Rules)
-	case models.LayerL1:
+	case verifymodels.LayerL1:
 		return fmt.Sprintf("%d/%d nodes pass", countPassingNodes(result.Nodes), len(result.Nodes))
-	case models.LayerL2:
+	case verifymodels.LayerL2:
 		return fmt.Sprintf("%d/%d edges pass", countPassingEdges(result.Edges), len(result.Edges))
-	case models.LayerL3:
+	case verifymodels.LayerL3:
 		return builder.simulationSummary(result.Simulation)
-	case models.LayerL4:
+	case verifymodels.LayerL4:
 		return builder.criteriaSummary(result)
 	}
 	if len(result.Notes) == 0 {
@@ -473,7 +474,7 @@ func (builder reportViewBuilder) ladderSummary(layerID string, result models.Lay
 }
 
 // simulationSummary reads "window 7d · run abc" for the L3 ladder row.
-func (builder reportViewBuilder) simulationSummary(simulation *models.SimulationResult) string {
+func (builder reportViewBuilder) simulationSummary(simulation *verifymodels.SimulationResult) string {
 	if simulation == nil {
 		return ""
 	}
@@ -485,10 +486,10 @@ func (builder reportViewBuilder) simulationSummary(simulation *models.Simulation
 }
 
 // criteriaSummary reads "1/2 criteria pass · judge–human agreement 0.88" for the L4 ladder row.
-func (builder reportViewBuilder) criteriaSummary(result models.LayerResult) string {
+func (builder reportViewBuilder) criteriaSummary(result verifymodels.LayerResult) string {
 	passingCount := 0
 	for _, criterion := range result.Criteria {
-		if shared.NormalizeCheckStatus(criterion.Status) == models.CheckStatusPass {
+		if shared.NormalizeCheckStatus(criterion.Status) == sharedmodels.CheckStatusPass {
 			passingCount++
 		}
 	}
@@ -500,10 +501,10 @@ func (builder reportViewBuilder) criteriaSummary(result models.LayerResult) stri
 }
 
 // countPassingNodes counts the nodes whose status is pass.
-func countPassingNodes(nodes []models.NodeResult) int {
+func countPassingNodes(nodes []verifymodels.NodeResult) int {
 	passingCount := 0
 	for _, node := range nodes {
-		if shared.NormalizeCheckStatus(node.Status) == models.CheckStatusPass {
+		if shared.NormalizeCheckStatus(node.Status) == sharedmodels.CheckStatusPass {
 			passingCount++
 		}
 	}
@@ -511,10 +512,10 @@ func countPassingNodes(nodes []models.NodeResult) int {
 }
 
 // countPassingEdges counts the edges whose status is pass.
-func countPassingEdges(edges []models.EdgeResult) int {
+func countPassingEdges(edges []verifymodels.EdgeResult) int {
 	passingCount := 0
 	for _, edge := range edges {
-		if shared.NormalizeCheckStatus(edge.Status) == models.CheckStatusPass {
+		if shared.NormalizeCheckStatus(edge.Status) == sharedmodels.CheckStatusPass {
 			passingCount++
 		}
 	}
@@ -522,7 +523,7 @@ func countPassingEdges(edges []models.EdgeResult) int {
 }
 
 // buildLayerSections makes a section for every layer that has details, in ladder order.
-func (builder reportViewBuilder) buildLayerSections(report *models.VerifyReport) []layerSectionView {
+func (builder reportViewBuilder) buildLayerSections(report *verifymodels.VerifyReport) []layerSectionView {
 	sections := []layerSectionView{}
 	for _, layer := range reportLadderLayers() {
 		result, found := report.Layers[layer.ID]
@@ -535,7 +536,7 @@ func (builder reportViewBuilder) buildLayerSections(report *models.VerifyReport)
 		section.Simulation = builder.buildSimulation(result.Simulation)
 		section.Criteria = builder.buildCriterionRows(result.Criteria)
 		section.Notes = builder.cleanTexts(result.Notes)
-		if layer.ID == models.LayerL4 {
+		if layer.ID == verifymodels.LayerL4 {
 			section.Agreement = formatAgreement(result.JudgeHumanAgreement)
 		}
 		sections = append(sections, section)
@@ -544,7 +545,7 @@ func (builder reportViewBuilder) buildLayerSections(report *models.VerifyReport)
 }
 
 // layerHasDetails is true when a layer has anything to show below the ladder.
-func layerHasDetails(result models.LayerResult) bool {
+func layerHasDetails(result verifymodels.LayerResult) bool {
 	return len(result.Nodes) > 0 || len(result.Edges) > 0 || result.Simulation != nil ||
 		len(result.Criteria) > 0 || len(result.Notes) > 0 || result.JudgeHumanAgreement != nil
 }
@@ -567,7 +568,7 @@ func (builder reportViewBuilder) cleanTexts(texts []string) []string {
 }
 
 // buildNodeRows makes the L1 node table rows.
-func (builder reportViewBuilder) buildNodeRows(nodes []models.NodeResult) []nodeRowView {
+func (builder reportViewBuilder) buildNodeRows(nodes []verifymodels.NodeResult) []nodeRowView {
 	rows := []nodeRowView{}
 	for _, node := range nodes {
 		rows = append(rows, nodeRowView{
@@ -582,7 +583,7 @@ func (builder reportViewBuilder) buildNodeRows(nodes []models.NodeResult) []node
 }
 
 // buildEdgeRows makes the L2 edge table rows.
-func (builder reportViewBuilder) buildEdgeRows(edges []models.EdgeResult) []edgeRowView {
+func (builder reportViewBuilder) buildEdgeRows(edges []verifymodels.EdgeResult) []edgeRowView {
 	rows := []edgeRowView{}
 	for _, edge := range edges {
 		rows = append(rows, edgeRowView{
@@ -596,7 +597,7 @@ func (builder reportViewBuilder) buildEdgeRows(edges []models.EdgeResult) []edge
 }
 
 // buildSimulation makes the L3 facts, or nil when the report has no simulation.
-func (builder reportViewBuilder) buildSimulation(simulation *models.SimulationResult) *simulationView {
+func (builder reportViewBuilder) buildSimulation(simulation *verifymodels.SimulationResult) *simulationView {
 	if simulation == nil {
 		return nil
 	}
@@ -609,7 +610,7 @@ func (builder reportViewBuilder) buildSimulation(simulation *models.SimulationRe
 }
 
 // buildCriterionRows makes the L4 criteria table rows.
-func (builder reportViewBuilder) buildCriterionRows(criteria []models.CriterionResult) []criterionRowView {
+func (builder reportViewBuilder) buildCriterionRows(criteria []verifymodels.CriterionResult) []criterionRowView {
 	rows := []criterionRowView{}
 	for _, criterion := range criteria {
 		rows = append(rows, criterionRowView{
@@ -637,7 +638,7 @@ func (builder reportViewBuilder) sortedPairs(values map[string]string) []string 
 }
 
 // failureTexts shows each failure as "<assertion>: <message>" plus " (node <id>)" when it has a node.
-func (builder reportViewBuilder) failureTexts(failures []models.CheckFailure) []string {
+func (builder reportViewBuilder) failureTexts(failures []sharedmodels.CheckFailure) []string {
 	texts := []string{}
 	for _, failure := range failures {
 		texts = append(texts, builder.failureText(failure))
@@ -646,7 +647,7 @@ func (builder reportViewBuilder) failureTexts(failures []models.CheckFailure) []
 }
 
 // failureText shows one failure.
-func (builder reportViewBuilder) failureText(failure models.CheckFailure) string {
+func (builder reportViewBuilder) failureText(failure sharedmodels.CheckFailure) string {
 	text := builder.cleanText(failure.Message)
 	if strings.TrimSpace(failure.Assertion) != "" {
 		text = builder.cleanText(failure.Assertion) + ": " + text
@@ -658,7 +659,7 @@ func (builder reportViewBuilder) failureText(failure models.CheckFailure) string
 }
 
 // buildAttention lists everything that is not a pass, in layer order L0-L5.
-func (builder reportViewBuilder) buildAttention(report *models.VerifyReport) []attentionItemView {
+func (builder reportViewBuilder) buildAttention(report *verifymodels.VerifyReport) []attentionItemView {
 	items := []attentionItemView{}
 	for _, layer := range reportLadderLayers() {
 		result, found := report.Layers[layer.ID]
@@ -666,7 +667,7 @@ func (builder reportViewBuilder) buildAttention(report *models.VerifyReport) []a
 			if reportLayerIsMandatory(report, layer.ID) {
 				items = append(items, attentionItemView{
 					Subject: layer.ID + " " + layer.Name + " did not run (mandatory)",
-					Status:  reportStatusView(models.CheckStatusUnknown),
+					Status:  reportStatusView(sharedmodels.CheckStatusUnknown),
 					Message: reportNoEvidenceMessage,
 				})
 			}
@@ -678,7 +679,7 @@ func (builder reportViewBuilder) buildAttention(report *models.VerifyReport) []a
 }
 
 // layerAttention lists the layer itself, then its nodes, edges, simulation failures and criteria.
-func (builder reportViewBuilder) layerAttention(layer reportLayerInfo, result models.LayerResult) []attentionItemView {
+func (builder reportViewBuilder) layerAttention(layer reportLayerInfo, result verifymodels.LayerResult) []attentionItemView {
 	items := []attentionItemView{}
 	if reportStatusNeedsAttention(result.Status) {
 		items = append(items, builder.attentionItem(layer.ID+" "+layer.Name, result.Status, nil, result.Notes))
@@ -696,7 +697,7 @@ func (builder reportViewBuilder) layerAttention(layer reportLayerInfo, result mo
 	}
 	if result.Simulation != nil {
 		for _, failure := range result.Simulation.Failures {
-			items = append(items, builder.attentionItem(layer.ID+" simulation", models.CheckStatusFail, []models.CheckFailure{failure}, nil))
+			items = append(items, builder.attentionItem(layer.ID+" simulation", sharedmodels.CheckStatusFail, []sharedmodels.CheckFailure{failure}, nil))
 		}
 	}
 	for _, criterion := range result.Criteria {
@@ -708,7 +709,7 @@ func (builder reportViewBuilder) layerAttention(layer reportLayerInfo, result mo
 }
 
 // attentionItem builds one item; the message is the first failure, else the first non-blank note.
-func (builder reportViewBuilder) attentionItem(subject string, status models.CheckStatus, failures []models.CheckFailure, notes []string) attentionItemView {
+func (builder reportViewBuilder) attentionItem(subject string, status sharedmodels.CheckStatus, failures []sharedmodels.CheckFailure, notes []string) attentionItemView {
 	item := attentionItemView{Subject: subject, Status: reportStatusView(status)}
 	if len(failures) > 0 {
 		item.Message = builder.failureMessage(failures[0])
@@ -721,14 +722,14 @@ func (builder reportViewBuilder) attentionItem(subject string, status models.Che
 		}
 	}
 	item.Message = reportNoMessageRecorded
-	if shared.NormalizeCheckStatus(status) == models.CheckStatusUnknown {
+	if shared.NormalizeCheckStatus(status) == sharedmodels.CheckStatusUnknown {
 		item.Message = reportNoEvidenceMessage
 	}
 	return item
 }
 
 // failureMessage is the message of a failure, or its full text when the message is blank.
-func (builder reportViewBuilder) failureMessage(failure models.CheckFailure) string {
+func (builder reportViewBuilder) failureMessage(failure sharedmodels.CheckFailure) string {
 	if strings.TrimSpace(failure.Message) == "" {
 		return builder.failureText(failure)
 	}

@@ -4,17 +4,17 @@ import (
 	"time"
 
 	"harness_cli/internal/dtos/monitordtos"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/monitormodels"
 )
 
 // ToMonitorReportDTO shows a monitor report. CheckedAt is RFC 3339 UTC, nil lists become empty lists, and
 // Tripped is true when any check tripped.
-func ToMonitorReportDTO(report models.MonitorReport) monitordtos.MonitorReportDTO {
+func ToMonitorReportDTO(report monitormodels.MonitorReport) monitordtos.MonitorReportDTO {
 	checkDTOs := []monitordtos.MonitorCheckDTO{}
 	tripped := false
 	for _, check := range report.Checks {
 		checkDTOs = append(checkDTOs, toMonitorCheckDTO(check))
-		if check.Status == models.MonitorStatusTripped {
+		if check.Status == monitormodels.MonitorStatusTripped {
 			tripped = true
 		}
 	}
@@ -32,7 +32,7 @@ func ToMonitorReportDTO(report models.MonitorReport) monitordtos.MonitorReportDT
 }
 
 // toMonitorCheckDTO copies one check.
-func toMonitorCheckDTO(check models.MonitorCheck) monitordtos.MonitorCheckDTO {
+func toMonitorCheckDTO(check monitormodels.MonitorCheck) monitordtos.MonitorCheckDTO {
 	return monitordtos.MonitorCheckDTO{
 		Name:      check.Name,
 		Status:    check.Status,

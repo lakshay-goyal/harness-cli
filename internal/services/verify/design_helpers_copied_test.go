@@ -6,7 +6,7 @@ import (
 	"testing"
 
 	"harness_cli/internal/apperrors/designerrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/repositories/designrepositories"
 	"harness_cli/internal/repositories/intakerepositories"
 	"harness_cli/internal/repositories/researchrepositories"
@@ -21,7 +21,7 @@ import (
 // fakeLintRule is a lint rule that returns fixed findings and remembers every input it was given.
 type fakeLintRule struct {
 	identifier  string
-	findings    []models.LintFinding
+	findings    []designmodels.LintFinding
 	seenInputs  []lintrules.LintInput
 	callHistory *[]string
 }
@@ -33,12 +33,12 @@ func (rule *fakeLintRule) ID() string { return rule.identifier }
 func (rule *fakeLintRule) Title() string { return "fake-" + rule.identifier }
 
 // Check remembers the input (and the call order, when asked) and returns a copy of the fixed findings.
-func (rule *fakeLintRule) Check(input lintrules.LintInput) []models.LintFinding {
+func (rule *fakeLintRule) Check(input lintrules.LintInput) []designmodels.LintFinding {
 	rule.seenInputs = append(rule.seenInputs, input)
 	if rule.callHistory != nil {
 		*rule.callHistory = append(*rule.callHistory, rule.identifier)
 	}
-	return append([]models.LintFinding(nil), rule.findings...)
+	return append([]designmodels.LintFinding(nil), rule.findings...)
 }
 
 // lintCountingFileStore records every path that is checked or read, then passes the call on.
@@ -68,7 +68,7 @@ type lintNilSpecRepository struct {
 func (lintNilSpecRepository) SpecExists(string) (bool, error) { return true, nil }
 
 // FindSpec returns nothing and no error.
-func (lintNilSpecRepository) FindSpec(string) (*models.WorkflowSpec, error) { return nil, nil }
+func (lintNilSpecRepository) FindSpec(string) (*designmodels.WorkflowSpec, error) { return nil, nil }
 
 // StorageLocation names the path inside a fake folder.
 func (lintNilSpecRepository) StorageLocation(path string) string { return "fake:///" + path }
@@ -94,7 +94,7 @@ func newTestSpecLintServiceWithLogger(fileStore storage.FileStore, rules []lintr
 func newLintSpecStore(t *testing.T, fileName string) storage.FileStore {
 	t.Helper()
 
-	return testutil.NewMemoryStoreWithSpec(t, fileName, models.DefaultSpecPath)
+	return testutil.NewMemoryStoreWithSpec(t, fileName, designmodels.DefaultSpecPath)
 }
 
 // lintWriteFile writes one file into the store or fails the test.

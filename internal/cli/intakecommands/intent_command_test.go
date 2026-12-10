@@ -7,7 +7,7 @@ import (
 
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/dtos/intakedtos"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/repositories/intakerepositories"
 	"harness_cli/internal/services/intake"
 	"harness_cli/internal/storage"
@@ -41,7 +41,7 @@ func saveSignedIntentForCommandTest(t *testing.T, fileStore storage.FileStore, e
 	if err != nil {
 		t.Fatalf("could not hash the intent for the test: %v", err)
 	}
-	intent.Signature = &models.IntentSignature{SignedBy: "user", SignedAt: testutil.FixedTime, ContentHash: contentHash}
+	intent.Signature = &intakemodels.IntentSignature{SignedBy: "user", SignedAt: testutil.FixedTime, ContentHash: contentHash}
 	if editAfterSigning != "" {
 		intent.Goal = editAfterSigning
 	}
@@ -413,9 +413,9 @@ func TestIntentCommandsRejectUnknownFlags(t *testing.T) {
 func TestIntentValidateReplacesControlCharactersInProblemLines(t *testing.T) {
 	fileStore := storage.NewMemoryFileStore()
 	intent := testutil.NewJobSearchIntent()
-	intent.Autonomy = models.AutonomyAutomatic
-	intent.IrreversibleActions = []models.IrreversibleAction{{Action: "pay \x1b[31m\ninvoice", Financial: true}}
-	intent.Assumptions = []models.Assumption{{Slot: models.IrreversibleActionsSlot, Value: "paying", Assumed: false}}
+	intent.Autonomy = intakemodels.AutonomyAutomatic
+	intent.IrreversibleActions = []intakemodels.IrreversibleAction{{Action: "pay \x1b[31m\ninvoice", Financial: true}}
+	intent.Assumptions = []intakemodels.Assumption{{Slot: intakemodels.IrreversibleActionsSlot, Value: "paying", Assumed: false}}
 	if err := intakerepositories.NewIntentRepository(fileStore).SaveIntent(intent); err != nil {
 		t.Fatalf("could not save the intent for the test: %v", err)
 	}

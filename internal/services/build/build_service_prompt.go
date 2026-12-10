@@ -5,7 +5,9 @@ import (
 	"fmt"
 	"strings"
 
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/models/intakemodels"
+	"harness_cli/internal/models/sharedmodels"
 )
 
 // Fixed text of a builder prompt (S46 §4.5). The data-block escape keeps spec and user text from closing a block.
@@ -19,13 +21,13 @@ const (
 
 // NodePromptInput is everything one builder prompt quotes as data.
 type NodePromptInput struct {
-	Node            models.SpecNode
-	Spec            *models.WorkflowSpec
-	Intent          *models.IntentContract
+	Node            designmodels.SpecNode
+	Spec            *designmodels.WorkflowSpec
+	Intent          *intakemodels.IntentContract
 	CurrentBody     string
-	CurrentPrompt   string                // llm only
-	EarlierFailures []models.CheckFailure // rebuild only; "<assertion>: <message>" per line
-	AnswerProblem   string                // retry only
+	CurrentPrompt   string                      // llm only
+	EarlierFailures []sharedmodels.CheckFailure // rebuild only; "<assertion>: <message>" per line
+	AnswerProblem   string                      // retry only
 }
 
 // BuildNodePrompt returns the builder prompt: a fixed instruction, then every input in its own <forge-data> block.
@@ -57,7 +59,7 @@ func writeForgeDataBlock(prompt *strings.Builder, blockName string, data string)
 }
 
 // nodeDefinitionText is the node as JSON. A SpecNode always encodes, so an error only leaves the block empty.
-func nodeDefinitionText(node models.SpecNode) string {
+func nodeDefinitionText(node designmodels.SpecNode) string {
 	encodedNode, err := json.Marshal(node)
 	if err != nil {
 		return ""
@@ -66,7 +68,7 @@ func nodeDefinitionText(node models.SpecNode) string {
 }
 
 // outputSchemaText is the JSON of the schema the node's out.schema names, or {} when there is none.
-func outputSchemaText(node models.SpecNode, spec *models.WorkflowSpec) string {
+func outputSchemaText(node designmodels.SpecNode, spec *designmodels.WorkflowSpec) string {
 	if spec == nil || node.Out.Schema == "" {
 		return emptyOutputSchemaText
 	}
@@ -82,7 +84,7 @@ func outputSchemaText(node models.SpecNode, spec *models.WorkflowSpec) string {
 }
 
 // coveredCriteriaText is "<id>: <text>" per line, for the success criteria the node covers, in covers order.
-func coveredCriteriaText(node models.SpecNode, intent *models.IntentContract) string {
+func coveredCriteriaText(node designmodels.SpecNode, intent *intakemodels.IntentContract) string {
 	if intent == nil {
 		return ""
 	}
@@ -98,7 +100,7 @@ func coveredCriteriaText(node models.SpecNode, intent *models.IntentContract) st
 }
 
 // earlierFailuresText is "<assertion>: <message>" per line.
-func earlierFailuresText(failures []models.CheckFailure) string {
+func earlierFailuresText(failures []sharedmodels.CheckFailure) string {
 	lines := []string{}
 	for _, failure := range failures {
 		lines = append(lines, failure.Assertion+": "+failure.Message)

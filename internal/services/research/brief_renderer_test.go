@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/researchmodels"
 )
 
 // gapBriefTestGoal is the goal of the spec's brief example (S37 §4.6).
@@ -36,10 +36,10 @@ must 1 · should 1 · could 0
 `
 
 // gapBriefTestReference is the reference workflow of the §4.6 example.
-func gapBriefTestReference() *models.ReferenceWorkflow {
-	return &models.ReferenceWorkflow{
-		SchemaVersion: models.CurrentReferenceWorkflowSchemaVersion,
-		Steps: []models.ReferenceStep{
+func gapBriefTestReference() *researchmodels.ReferenceWorkflow {
+	return &researchmodels.ReferenceWorkflow{
+		SchemaVersion: researchmodels.CurrentReferenceWorkflowSchemaVersion,
+		Steps: []researchmodels.ReferenceStep{
 			{Order: 1, Text: "Load subscribers who have not unsubscribed.", ClaimIDs: []string{"C14"}},
 			{Order: 2, Text: "Add a one-click unsubscribe header to every message.", ClaimIDs: []string{"C14", "C15"}},
 		},
@@ -47,29 +47,29 @@ func gapBriefTestReference() *models.ReferenceWorkflow {
 }
 
 // gapBriefTestGaps is the gap list of the §4.6 example.
-func gapBriefTestGaps() *models.GapList {
-	return &models.GapList{
-		SchemaVersion: models.CurrentGapListSchemaVersion,
-		Gaps: []models.Gap{
-			{ID: "G1", Severity: models.GapSeverityMust, RequestSays: "send to everyone at once",
+func gapBriefTestGaps() *researchmodels.GapList {
+	return &researchmodels.GapList{
+		SchemaVersion: researchmodels.CurrentGapListSchemaVersion,
+		Gaps: []researchmodels.Gap{
+			{ID: "G1", Severity: researchmodels.GapSeverityMust, RequestSays: "send to everyone at once",
 				PracticeSays: "bulk senders must offer one-click unsubscribe", ClaimIDs: []string{"C14"},
-				Decision: models.GapDecisionRejected, Reason: "internal list only", Override: true},
-			{ID: "G2", Severity: models.GapSeverityShould, RequestSays: "post at fixed times",
+				Decision: researchmodels.GapDecisionRejected, Reason: "internal list only", Override: true},
+			{ID: "G2", Severity: researchmodels.GapSeverityShould, RequestSays: "post at fixed times",
 				PracticeSays: "vary posting minutes", ClaimIDs: []string{"C3", "C10"},
-				Decision: models.GapDecisionPending},
+				Decision: researchmodels.GapDecisionPending},
 		},
 	}
 }
 
 // gapBriefTestClaims is the one claim the §4.6 example lists; the text carries its own full stop.
-func gapBriefTestClaims() []models.Claim {
-	return []models.Claim{{
+func gapBriefTestClaims() []researchmodels.Claim {
+	return []researchmodels.Claim{{
 		ID:     "C14",
-		Facet:  models.ClaimFacetPlatform,
+		Facet:  researchmodels.ClaimFacetPlatform,
 		Claim:  "Bulk senders to Gmail must support one-click unsubscribe.",
-		Level:  models.ClaimLevelMust,
-		Status: models.ClaimStatusVerified,
-		Sources: []models.ClaimSource{{
+		Level:  researchmodels.ClaimLevelMust,
+		Status: researchmodels.ClaimStatusVerified,
+		Sources: []researchmodels.ClaimSource{{
 			URL:       "https://example.com/sender-guidelines?lang=en&section=unsubscribe",
 			Quote:     "Bulk senders must support one-click unsubscribe",
 			Retrieved: "2026-11-27",
@@ -96,11 +96,11 @@ func TestRenderGapBriefMatchesTheDocumentedLayout(t *testing.T) {
 
 // T02 (S37 §4.6): every decision cell has its documented text.
 func TestRenderGapBriefWritesEveryDecisionCell(t *testing.T) {
-	gapList := &models.GapList{SchemaVersion: models.CurrentGapListSchemaVersion, Gaps: []models.Gap{
-		{ID: "G1", Severity: models.GapSeverityMust, RequestSays: "r1", PracticeSays: "p1", ClaimIDs: []string{"C1"}, Decision: models.GapDecisionAdopted},
-		{ID: "G2", Severity: models.GapSeverityShould, RequestSays: "r2", PracticeSays: "p2", ClaimIDs: []string{"C1"}, Decision: models.GapDecisionDeferred},
-		{ID: "G3", Severity: models.GapSeverityShould, RequestSays: "r3", PracticeSays: "p3", ClaimIDs: []string{"C1"}, Decision: models.GapDecisionRejected, Reason: "too slow"},
-		{ID: "G4", Severity: models.GapSeverityCould, RequestSays: "r4", PracticeSays: "p4", ClaimIDs: []string{"C1"}, Decision: models.GapDecisionPending},
+	gapList := &researchmodels.GapList{SchemaVersion: researchmodels.CurrentGapListSchemaVersion, Gaps: []researchmodels.Gap{
+		{ID: "G1", Severity: researchmodels.GapSeverityMust, RequestSays: "r1", PracticeSays: "p1", ClaimIDs: []string{"C1"}, Decision: researchmodels.GapDecisionAdopted},
+		{ID: "G2", Severity: researchmodels.GapSeverityShould, RequestSays: "r2", PracticeSays: "p2", ClaimIDs: []string{"C1"}, Decision: researchmodels.GapDecisionDeferred},
+		{ID: "G3", Severity: researchmodels.GapSeverityShould, RequestSays: "r3", PracticeSays: "p3", ClaimIDs: []string{"C1"}, Decision: researchmodels.GapDecisionRejected, Reason: "too slow"},
+		{ID: "G4", Severity: researchmodels.GapSeverityCould, RequestSays: "r4", PracticeSays: "p4", ClaimIDs: []string{"C1"}, Decision: researchmodels.GapDecisionPending},
 	}}
 
 	brief := string(renderGapBrief(gapBriefTestGoal, gapBriefTestReference(), gapList, gapBriefTestClaims()))
@@ -123,12 +123,12 @@ func TestRenderGapBriefWritesEveryDecisionCell(t *testing.T) {
 // control characters are removed, and long text is cut to 500 characters (runes).
 func TestRenderGapBriefEscapesUntrustedText(t *testing.T) {
 	longText := strings.Repeat("é", 600)
-	gapList := &models.GapList{SchemaVersion: models.CurrentGapListSchemaVersion, Gaps: []models.Gap{
-		{ID: "G1", Severity: models.GapSeverityMust, RequestSays: "a|b\nc<script>\x1b[31m",
+	gapList := &researchmodels.GapList{SchemaVersion: researchmodels.CurrentGapListSchemaVersion, Gaps: []researchmodels.Gap{
+		{ID: "G1", Severity: researchmodels.GapSeverityMust, RequestSays: "a|b\nc<script>\x1b[31m",
 			PracticeSays: "x & y\tz", ClaimIDs: []string{"C14"},
-			Decision: models.GapDecisionRejected, Reason: "internal|list\nonly", Override: true},
-		{ID: "G2", Severity: models.GapSeverityCould, RequestSays: longText, PracticeSays: "short",
-			ClaimIDs: []string{"C14"}, Decision: models.GapDecisionPending},
+			Decision: researchmodels.GapDecisionRejected, Reason: "internal|list\nonly", Override: true},
+		{ID: "G2", Severity: researchmodels.GapSeverityCould, RequestSays: longText, PracticeSays: "short",
+			ClaimIDs: []string{"C14"}, Decision: researchmodels.GapDecisionPending},
 	}}
 
 	brief := string(renderGapBrief("goal\nwith <b>", gapBriefTestReference(), gapList, gapBriefTestClaims()))
@@ -179,7 +179,7 @@ func TestEscapeGapBriefTextCleansOneText(t *testing.T) {
 
 // T03b (S37 §4.6): with no cited claim the brief still ends with exactly one newline, after the heading.
 func TestRenderGapBriefWithNoClaimsEndsWithOneNewline(t *testing.T) {
-	brief := renderGapBrief("Send my weekly newsletter", gapBriefTestReference(), gapBriefTestGaps(), []models.Claim{})
+	brief := renderGapBrief("Send my weekly newsletter", gapBriefTestReference(), gapBriefTestGaps(), []researchmodels.Claim{})
 
 	if !strings.HasSuffix(string(brief), "\n## Claims cited\n") {
 		t.Errorf("expected the brief to end with the claims heading and one newline, got %q", brief)

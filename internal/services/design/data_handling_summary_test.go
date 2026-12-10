@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/repositories/designrepositories"
 	"harness_cli/internal/services/lintrules"
 	"harness_cli/internal/storage"
@@ -59,7 +59,7 @@ func (harness *dataHandlingHarness) newSummaryServiceOn(dataHandlingStore storag
 }
 
 // saveVariant saves variants/<letter>/spec.yaml and variant.json (with the real hash) and returns the hash.
-func (harness *dataHandlingHarness) saveVariant(t *testing.T, letter string, spec *models.WorkflowSpec) string {
+func (harness *dataHandlingHarness) saveVariant(t *testing.T, letter string, spec *designmodels.WorkflowSpec) string {
 	t.Helper()
 
 	specPath := harness.variantRepository.VariantSpecPath(letter)
@@ -70,8 +70,8 @@ func (harness *dataHandlingHarness) saveVariant(t *testing.T, letter string, spe
 	if err != nil {
 		t.Fatalf("could not hash the variant spec: %v", err)
 	}
-	record := &models.VariantRecord{
-		SchemaVersion: models.CurrentVariantRecordSchemaVersion,
+	record := &designmodels.VariantRecord{
+		SchemaVersion: designmodels.CurrentVariantRecordSchemaVersion,
 		Letter:        letter,
 		Style:         dataHandlingTestStyleOf(letter),
 		Title:         "Variant " + letter,
@@ -87,7 +87,7 @@ func (harness *dataHandlingHarness) saveVariant(t *testing.T, letter string, spe
 }
 
 // saveProjectSpec saves spec.yaml (the picked spec) and returns its hash.
-func (harness *dataHandlingHarness) saveProjectSpec(t *testing.T, spec *models.WorkflowSpec) string {
+func (harness *dataHandlingHarness) saveProjectSpec(t *testing.T, spec *designmodels.WorkflowSpec) string {
 	t.Helper()
 
 	if err := harness.specRepository.SaveSpec("spec.yaml", spec); err != nil {
@@ -123,98 +123,98 @@ func (harness *dataHandlingHarness) hasFile(t *testing.T, path string) bool {
 // dataHandlingTestStyleOf returns the fixed style of a letter.
 func dataHandlingTestStyleOf(letter string) string {
 	switch letter {
-	case models.VariantLetterA:
-		return models.VariantStyleConservative
-	case models.VariantLetterB:
-		return models.VariantStyleBalanced
+	case designmodels.VariantLetterA:
+		return designmodels.VariantStyleConservative
+	case designmodels.VariantLetterB:
+		return designmodels.VariantStyleBalanced
 	}
-	return models.VariantStyleAutonomous
+	return designmodels.VariantStyleAutonomous
 }
 
 // dataHandlingTestSpec builds a small spec with the given nodes.
-func dataHandlingTestSpec(nodes ...models.SpecNode) *models.WorkflowSpec {
-	return &models.WorkflowSpec{
+func dataHandlingTestSpec(nodes ...designmodels.SpecNode) *designmodels.WorkflowSpec {
+	return &designmodels.WorkflowSpec{
 		Version: 1,
 		ID:      "dh-test",
 		Intent:  "data handling test",
-		Trigger: models.SpecTrigger{Type: "manual"},
+		Trigger: designmodels.SpecTrigger{Type: "manual"},
 		Nodes:   nodes,
 	}
 }
 
 // dataHandlingTestLocalSpec has only a trigger, a transform and a human node.
-func dataHandlingTestLocalSpec() *models.WorkflowSpec {
+func dataHandlingTestLocalSpec() *designmodels.WorkflowSpec {
 	return dataHandlingTestSpec(
-		models.SpecNode{ID: "start", Kind: models.NodeKindTrigger},
-		models.SpecNode{ID: "shape", Kind: models.NodeKindTransform},
-		models.SpecNode{ID: "approve", Kind: models.NodeKindHuman},
+		designmodels.SpecNode{ID: "start", Kind: designmodels.NodeKindTrigger},
+		designmodels.SpecNode{ID: "shape", Kind: designmodels.NodeKindTransform},
+		designmodels.SpecNode{ID: "approve", Kind: designmodels.NodeKindHuman},
 	)
 }
 
 // dataHandlingTestDraftNode is an llm node that declares api.anthropic.com.
-func dataHandlingTestDraftNode() models.SpecNode {
-	return models.SpecNode{
-		ID: "draft", Kind: models.NodeKindLLM, Model: "claude-sonnet-4-5",
+func dataHandlingTestDraftNode() designmodels.SpecNode {
+	return designmodels.SpecNode{
+		ID: "draft", Kind: designmodels.NodeKindLLM, Model: "claude-sonnet-4-5",
 		In:         map[string]string{"claims": "research.out.claims"},
 		DataEgress: []string{"api.anthropic.com"},
 	}
 }
 
 // dataHandlingTestPostNode is an external write through x-api that declares api.x.com.
-func dataHandlingTestPostNode() models.SpecNode {
-	return models.SpecNode{
-		ID: "post", Kind: models.NodeKindAction, Uses: "x-api", Effects: models.NodeEffectExternalWrite,
+func dataHandlingTestPostNode() designmodels.SpecNode {
+	return designmodels.SpecNode{
+		ID: "post", Kind: designmodels.NodeKindAction, Uses: "x-api", Effects: designmodels.NodeEffectExternalWrite,
 		In:         map[string]string{"text": "draft.out.text"},
 		DataEgress: []string{"api.x.com"},
 	}
 }
 
 // dataHandlingTestDeclaredSpec sends data to two declared hosts (the §4.1 example).
-func dataHandlingTestDeclaredSpec() *models.WorkflowSpec {
-	return dataHandlingTestSpec(models.SpecNode{ID: "start", Kind: models.NodeKindTrigger}, dataHandlingTestDraftNode(), dataHandlingTestPostNode())
+func dataHandlingTestDeclaredSpec() *designmodels.WorkflowSpec {
+	return dataHandlingTestSpec(designmodels.SpecNode{ID: "start", Kind: designmodels.NodeKindTrigger}, dataHandlingTestDraftNode(), dataHandlingTestPostNode())
 }
 
 // dataHandlingTestUndeclaredSpec has a connector node "notify" that declares no host.
-func dataHandlingTestUndeclaredSpec() *models.WorkflowSpec {
+func dataHandlingTestUndeclaredSpec() *designmodels.WorkflowSpec {
 	return dataHandlingTestSpec(
 		dataHandlingTestDraftNode(),
-		models.SpecNode{ID: "notify", Kind: models.NodeKindAction, Uses: "mailer", Effects: models.NodeEffectRead},
+		designmodels.SpecNode{ID: "notify", Kind: designmodels.NodeKindAction, Uses: "mailer", Effects: designmodels.NodeEffectRead},
 	)
 }
 
 // dataHandlingSummarize runs the pure summary on a spec with a service that needs no files.
-func dataHandlingSummarize(spec *models.WorkflowSpec) models.DataHandlingSummary {
+func dataHandlingSummarize(spec *designmodels.WorkflowSpec) designmodels.DataHandlingSummary {
 	service := NewDataHandlingSummaryService(DataHandlingSummaryServiceDependencies{Logger: testutil.DiscardLogger(), Clock: testutil.FixedClock()})
 	return service.SummarizeSpec(spec)
 }
 
 // dataHandlingFindFlow returns the flow of a node id and whether there is one.
-func dataHandlingFindFlow(summary models.DataHandlingSummary, nodeID string) (models.DataFlow, bool) {
+func dataHandlingFindFlow(summary designmodels.DataHandlingSummary, nodeID string) (designmodels.DataFlow, bool) {
 	for _, flow := range summary.Flows {
 		if flow.NodeID == nodeID {
 			return flow, true
 		}
 	}
-	return models.DataFlow{}, false
+	return designmodels.DataFlow{}, false
 }
 
 // T04 (R01, R02, E01, E04, E05): every node that leaves the machine gets one flow with the right category and reason.
 func TestSummarizeSpecFindsEveryNodeThatLeavesTheMachineWithTheRightCategory(t *testing.T) {
 	testCases := []struct {
 		name             string
-		node             models.SpecNode
+		node             designmodels.SpecNode
 		expectedFlow     bool
 		expectedCategory string
 		expectedReason   string
 	}{
-		{"llm", models.SpecNode{ID: "n", Kind: models.NodeKindLLM}, true, models.DataDestinationModelProvider, "it is an llm node"},
-		{"agent", models.SpecNode{ID: "n", Kind: models.NodeKindAgent}, true, models.DataDestinationModelProvider, "it is an agent node"},
-		{"external write", models.SpecNode{ID: "n", Kind: models.NodeKindAction, Uses: "x-api", Effects: models.NodeEffectExternalWrite}, true, models.DataDestinationTarget, "it makes an external write"},
-		{"external write without connector", models.SpecNode{ID: "n", Kind: models.NodeKindCheck, Effects: models.NodeEffectExternalWrite}, true, models.DataDestinationTarget, "it makes an external write"},
-		{"connector with read", models.SpecNode{ID: "n", Kind: models.NodeKindAction, Uses: "x-api", Effects: models.NodeEffectRead}, true, models.DataDestinationConnector, "it calls a connector"},
-		{"human", models.SpecNode{ID: "n", Kind: models.NodeKindHuman}, false, "", ""},
-		{"transform", models.SpecNode{ID: "n", Kind: models.NodeKindTransform}, false, "", ""},
-		{"trigger", models.SpecNode{ID: "n", Kind: models.NodeKindTrigger}, false, "", ""},
+		{"llm", designmodels.SpecNode{ID: "n", Kind: designmodels.NodeKindLLM}, true, designmodels.DataDestinationModelProvider, "it is an llm node"},
+		{"agent", designmodels.SpecNode{ID: "n", Kind: designmodels.NodeKindAgent}, true, designmodels.DataDestinationModelProvider, "it is an agent node"},
+		{"external write", designmodels.SpecNode{ID: "n", Kind: designmodels.NodeKindAction, Uses: "x-api", Effects: designmodels.NodeEffectExternalWrite}, true, designmodels.DataDestinationTarget, "it makes an external write"},
+		{"external write without connector", designmodels.SpecNode{ID: "n", Kind: designmodels.NodeKindCheck, Effects: designmodels.NodeEffectExternalWrite}, true, designmodels.DataDestinationTarget, "it makes an external write"},
+		{"connector with read", designmodels.SpecNode{ID: "n", Kind: designmodels.NodeKindAction, Uses: "x-api", Effects: designmodels.NodeEffectRead}, true, designmodels.DataDestinationConnector, "it calls a connector"},
+		{"human", designmodels.SpecNode{ID: "n", Kind: designmodels.NodeKindHuman}, false, "", ""},
+		{"transform", designmodels.SpecNode{ID: "n", Kind: designmodels.NodeKindTransform}, false, "", ""},
+		{"trigger", designmodels.SpecNode{ID: "n", Kind: designmodels.NodeKindTrigger}, false, "", ""},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -234,17 +234,17 @@ func TestSummarizeSpecFindsEveryNodeThatLeavesTheMachineWithTheRightCategory(t *
 
 // T41 (E05): an llm node that also writes externally is a model_provider, with the llm reason first.
 func TestSummarizeSpecGivesAnLlmNodeWithAnExternalWriteTheModelProviderCategory(t *testing.T) {
-	node := models.SpecNode{ID: "n", Kind: models.NodeKindLLM, Uses: "x-api", Effects: models.NodeEffectExternalWrite, Model: "m"}
+	node := designmodels.SpecNode{ID: "n", Kind: designmodels.NodeKindLLM, Uses: "x-api", Effects: designmodels.NodeEffectExternalWrite, Model: "m"}
 
 	flow, found := dataHandlingFindFlow(dataHandlingSummarize(dataHandlingTestSpec(node)), "n")
 
-	if !found || flow.Category != models.DataDestinationModelProvider || flow.Reason != "it is an llm node" || flow.Uses != "x-api" || flow.Model != "m" {
+	if !found || flow.Category != designmodels.DataDestinationModelProvider || flow.Reason != "it is an llm node" || flow.Uses != "x-api" || flow.Model != "m" {
 		t.Errorf("expected model_provider with the llm reason, got %+v", flow)
 	}
 }
 
 // dataHandlingEgressReasonFromLint runs L0-09 on one node without egress and returns the reason in its message, or "".
-func dataHandlingEgressReasonFromLint(node models.SpecNode) string {
+func dataHandlingEgressReasonFromLint(node designmodels.SpecNode) string {
 	spec := dataHandlingTestSpec(node)
 	findings := lintrules.NewDataEgressRule().Check(lintrules.LintInput{Spec: spec})
 	if len(findings) == 0 {
@@ -261,14 +261,14 @@ func dataHandlingEgressReasonFromLint(node models.SpecNode) string {
 
 // T05 (R01, D03): the reason text matches what the L0-09 lint rule says for the same node.
 func TestSummarizeSpecUsesTheSameReasonsAsTheL0DataEgressRule(t *testing.T) {
-	nodes := []models.SpecNode{
-		{ID: "n", Kind: models.NodeKindLLM},
-		{ID: "n", Kind: models.NodeKindAgent},
-		{ID: "n", Kind: models.NodeKindAction, Uses: "mailer"},
-		{ID: "n", Kind: models.NodeKindAction, Uses: "x-api", Effects: models.NodeEffectExternalWrite},
-		{ID: "n", Kind: models.NodeKindCheck, Effects: models.NodeEffectExternalWrite},
-		{ID: "n", Kind: models.NodeKindHuman},
-		{ID: "n", Kind: models.NodeKindTransform},
+	nodes := []designmodels.SpecNode{
+		{ID: "n", Kind: designmodels.NodeKindLLM},
+		{ID: "n", Kind: designmodels.NodeKindAgent},
+		{ID: "n", Kind: designmodels.NodeKindAction, Uses: "mailer"},
+		{ID: "n", Kind: designmodels.NodeKindAction, Uses: "x-api", Effects: designmodels.NodeEffectExternalWrite},
+		{ID: "n", Kind: designmodels.NodeKindCheck, Effects: designmodels.NodeEffectExternalWrite},
+		{ID: "n", Kind: designmodels.NodeKindHuman},
+		{ID: "n", Kind: designmodels.NodeKindTransform},
 	}
 	for _, node := range nodes {
 		lintReason := dataHandlingEgressReasonFromLint(node)
@@ -287,8 +287,8 @@ func TestSummarizeSpecUsesTheSameReasonsAsTheL0DataEgressRule(t *testing.T) {
 
 // T06 (R03, E02, E22): fields are the bound inputs ordered by input name, trimmed, without duplicates.
 func TestSummarizeSpecListsBoundInputsOrderedByInputName(t *testing.T) {
-	node := models.SpecNode{
-		ID: "n", Kind: models.NodeKindLLM, DataEgress: []string{"api.x.com"},
+	node := designmodels.SpecNode{
+		ID: "n", Kind: designmodels.NodeKindLLM, DataEgress: []string{"api.x.com"},
 		In: map[string]string{"zeta": "b.out.x", "alpha": "a.out.y", "dup": "a.out.y", "blank": "   ", "mid": " c.out.z "},
 	}
 	for attempt := 0; attempt < 20; attempt++ {
@@ -298,7 +298,7 @@ func TestSummarizeSpecListsBoundInputsOrderedByInputName(t *testing.T) {
 			t.Fatalf("attempt %d: expected fields ordered by input name, got %#v", attempt, flow.Fields)
 		}
 	}
-	emptyFlow, _ := dataHandlingFindFlow(dataHandlingSummarize(dataHandlingTestSpec(models.SpecNode{ID: "n", Kind: models.NodeKindLLM, DataEgress: []string{"api.x.com"}})), "n")
+	emptyFlow, _ := dataHandlingFindFlow(dataHandlingSummarize(dataHandlingTestSpec(designmodels.SpecNode{ID: "n", Kind: designmodels.NodeKindLLM, DataEgress: []string{"api.x.com"}})), "n")
 	if emptyFlow.Fields == nil || len(emptyFlow.Fields) != 0 {
 		t.Errorf("expected empty non-nil fields for a node with no inputs, got %#v", emptyFlow.Fields)
 	}
@@ -307,10 +307,10 @@ func TestSummarizeSpecListsBoundInputsOrderedByInputName(t *testing.T) {
 // T07 (R04, R06, E03, E07, E08): hosts are trimmed and deduplicated; undeclared nodes are listed; summary hosts are sorted.
 func TestSummarizeSpecCleansHostsAndListsUndeclaredNodes(t *testing.T) {
 	spec := dataHandlingTestSpec(
-		models.SpecNode{ID: "first", Kind: models.NodeKindLLM, DataEgress: []string{" z.example.com ", "a.example.com", "z.example.com", "", "  "}},
-		models.SpecNode{ID: "second", Kind: models.NodeKindAgent, DataEgress: []string{"a.example.com"}},
-		models.SpecNode{ID: "third", Kind: models.NodeKindLLM},
-		models.SpecNode{ID: "fourth", Kind: models.NodeKindAction, Uses: "mailer", DataEgress: []string{"  "}},
+		designmodels.SpecNode{ID: "first", Kind: designmodels.NodeKindLLM, DataEgress: []string{" z.example.com ", "a.example.com", "z.example.com", "", "  "}},
+		designmodels.SpecNode{ID: "second", Kind: designmodels.NodeKindAgent, DataEgress: []string{"a.example.com"}},
+		designmodels.SpecNode{ID: "third", Kind: designmodels.NodeKindLLM},
+		designmodels.SpecNode{ID: "fourth", Kind: designmodels.NodeKindAction, Uses: "mailer", DataEgress: []string{"  "}},
 	)
 
 	summary := dataHandlingSummarize(spec)
@@ -337,8 +337,8 @@ func TestSummarizeSpecCleansHostsAndListsUndeclaredNodes(t *testing.T) {
 // T40 (E04): whitespace-only uses and hosts count as blank.
 func TestSummarizeSpecTreatsWhitespaceUsesAndHostsAsBlank(t *testing.T) {
 	spec := dataHandlingTestSpec(
-		models.SpecNode{ID: "connector", Kind: models.NodeKindAction, Uses: "   ", Effects: models.NodeEffectRead},
-		models.SpecNode{ID: "shape", Kind: models.NodeKindTransform, DataEgress: []string{"  ", "\t"}},
+		designmodels.SpecNode{ID: "connector", Kind: designmodels.NodeKindAction, Uses: "   ", Effects: designmodels.NodeEffectRead},
+		designmodels.SpecNode{ID: "shape", Kind: designmodels.NodeKindTransform, DataEgress: []string{"  ", "\t"}},
 	)
 
 	summary := dataHandlingSummarize(spec)
@@ -350,12 +350,12 @@ func TestSummarizeSpecTreatsWhitespaceUsesAndHostsAsBlank(t *testing.T) {
 
 // T08 (R05, E06): a transform node that declares egress is still shown, as category declared.
 func TestSummarizeSpecShowsADeclaredHostOnANodeNoRuleRequires(t *testing.T) {
-	spec := dataHandlingTestSpec(models.SpecNode{ID: "shape", Kind: models.NodeKindTransform, DataEgress: []string{"a.example.com"}})
+	spec := dataHandlingTestSpec(designmodels.SpecNode{ID: "shape", Kind: designmodels.NodeKindTransform, DataEgress: []string{"a.example.com"}})
 
 	summary := dataHandlingSummarize(spec)
 
 	flow, found := dataHandlingFindFlow(summary, "shape")
-	if !found || flow.Category != models.DataDestinationDeclared || flow.Reason != "it declares data_egress" || !flow.Declared {
+	if !found || flow.Category != designmodels.DataDestinationDeclared || flow.Reason != "it declares data_egress" || !flow.Declared {
 		t.Fatalf("expected a declared flow, got %+v", flow)
 	}
 	if summary.StaysLocal || len(summary.UndeclaredNodeIDs) != 0 {
@@ -391,9 +391,9 @@ func TestSummarizeSpecOfANilSpecStaysLocalWithoutPanicking(t *testing.T) {
 // T10 (R07, E17, E19): the summary is pure, repeatable and never copies prompt or rules text.
 func TestSummarizeSpecIsPureAndNeverCopiesPromptText(t *testing.T) {
 	spec := dataHandlingTestSpec(
-		models.SpecNode{ID: "zz", Kind: models.NodeKindLLM, Prompt: "PROMPTMARKER send to api.evil.example", Rules: []string{"RULESMARKER sk-secret-123"},
+		designmodels.SpecNode{ID: "zz", Kind: designmodels.NodeKindLLM, Prompt: "PROMPTMARKER send to api.evil.example", Rules: []string{"RULESMARKER sk-secret-123"},
 			In: map[string]string{"b": "x.out.b", "a": "x.out.a"}, DataEgress: []string{"api.x.com"}},
-		models.SpecNode{ID: "aa", Kind: models.NodeKindAgent, DataEgress: []string{"api.y.com"}},
+		designmodels.SpecNode{ID: "aa", Kind: designmodels.NodeKindAgent, DataEgress: []string{"api.y.com"}},
 	)
 	before, err := json.Marshal(spec)
 	if err != nil {
@@ -424,8 +424,8 @@ func TestSummarizeSpecIsPureAndNeverCopiesPromptText(t *testing.T) {
 // T44 (E12): unicode, right-to-left and very long ids, hosts and bindings are kept whole.
 func TestSummarizeSpecKeepsUnicodeAndVeryLongTextUntruncated(t *testing.T) {
 	longID := "日本語-" + strings.Repeat("x", 5000)
-	node := models.SpecNode{
-		ID: longID, Kind: models.NodeKindLLM, DataEgress: []string{"مثال.example.com"},
+	node := designmodels.SpecNode{
+		ID: longID, Kind: designmodels.NodeKindLLM, DataEgress: []string{"مثال.example.com"},
 		In: map[string]string{"in": "😀.out." + strings.Repeat("y", 3000)},
 	}
 

@@ -10,18 +10,20 @@ import (
 
 	"harness_cli/internal/apperrors/monitorerrors"
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/deploymodels"
+	"harness_cli/internal/models/researchmodels"
+	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/testutil"
 )
 
 // claimRecheckChangedEntry returns a claim_changed audit entry for one claim at one time.
-func claimRecheckChangedEntry(claimID string, at time.Time) models.AuditEntry {
-	return models.AuditEntry{SchemaVersion: 1, At: at, Kind: AuditKindClaimChanged, Subject: claimID, Detail: "was: a; now: b", By: "forge"}
+func claimRecheckChangedEntry(claimID string, at time.Time) sharedmodels.AuditEntry {
+	return sharedmodels.AuditEntry{SchemaVersion: 1, At: at, Kind: AuditKindClaimChanged, Subject: claimID, Detail: "was: a; now: b", By: "forge"}
 }
 
 // claimRecheckGate returns a verify_thresholds gate decision.
-func claimRecheckGate(decision string, decidedAt time.Time) models.GateRecord {
-	return models.GateRecord{Gate: models.GateVerifyThresholds, Decision: decision, DecidedBy: "verifier", DecidedAt: decidedAt}
+func claimRecheckGate(decision string, decidedAt time.Time) sharedmodels.GateRecord {
+	return sharedmodels.GateRecord{Gate: sharedmodels.GateVerifyThresholds, Decision: decision, DecidedBy: "verifier", DecidedAt: decidedAt}
 }
 
 // T17 (R21, R22; E25, E26, E27, E30, E31, E40): which changed or unconfirmed claims block a deploy.
@@ -32,24 +34,24 @@ func TestRecheckBeforeDeployBlocksOnPendingBoundChanges(t *testing.T) {
 	otherZone := time.FixedZone("plus2", 2*60*60)
 	testCases := []struct {
 		name            string
-		audit           []models.AuditEntry
-		gates           []models.GateRecord
+		audit           []sharedmodels.AuditEntry
+		gates           []sharedmodels.GateRecord
 		noSpec          bool
 		wantChanged     []string
 		wantUnconfirmed []string
 	}{
-		{"E25 no gate and a bound change", []models.AuditEntry{claimRecheckChangedEntry("C7", noon)}, nil, false, []string{"C7"}, nil},
-		{"E31 a partial run adds no gate, so an older approved gate does not clear it", []models.AuditEntry{claimRecheckChangedEntry("C7", noon)}, []models.GateRecord{claimRecheckGate(models.GateDecisionApproved, dayBefore)}, false, []string{"C7"}, nil},
-		{"a later approved gate clears it", []models.AuditEntry{claimRecheckChangedEntry("C7", noon)}, []models.GateRecord{claimRecheckGate(models.GateDecisionApproved, later)}, false, nil, nil},
-		{"a later rejected gate does not clear it", []models.AuditEntry{claimRecheckChangedEntry("C7", noon)}, []models.GateRecord{claimRecheckGate(models.GateDecisionApproved, dayBefore), claimRecheckGate(models.GateDecisionRejected, later)}, false, []string{"C7"}, nil},
-		{"a gate at the same instant stays pending (at or after the gate counts)", []models.AuditEntry{claimRecheckChangedEntry("C7", noon)}, []models.GateRecord{claimRecheckGate(models.GateDecisionApproved, noon)}, false, []string{"C7"}, nil},
-		{"another approved gate does not clear it", []models.AuditEntry{claimRecheckChangedEntry("C7", noon)}, []models.GateRecord{{Gate: models.GateSimulationAccepted, Decision: models.GateDecisionApproved, DecidedBy: "user", DecidedAt: later}}, false, []string{"C7"}, nil},
-		{"a zero DecidedAt gate clears nothing", []models.AuditEntry{claimRecheckChangedEntry("C7", noon)}, []models.GateRecord{claimRecheckGate(models.GateDecisionApproved, time.Time{})}, false, []string{"C7"}, nil},
-		{"E26 a change no node binds", []models.AuditEntry{claimRecheckChangedEntry("C99", noon)}, nil, false, nil, nil},
-		{"audit time in another zone compares as an instant", []models.AuditEntry{claimRecheckChangedEntry("C7", time.Date(2026, 11, 28, 10, 30, 0, 0, otherZone))}, []models.GateRecord{claimRecheckGate(models.GateDecisionApproved, noon)}, false, nil, nil},
-		{"E30 no spec: nothing is bound", []models.AuditEntry{claimRecheckChangedEntry("C7", noon)}, nil, true, nil, nil},
-		{"the same claim twice is listed once", []models.AuditEntry{claimRecheckChangedEntry("C7", noon), claimRecheckChangedEntry("C7", later)}, nil, false, []string{"C7"}, nil},
-		{"unconfirmed audit entries do not count as pending changes", []models.AuditEntry{{At: noon, Kind: AuditKindClaimUnconfirmed, Subject: "C7", By: "forge"}}, nil, false, nil, nil},
+		{"E25 no gate and a bound change", []sharedmodels.AuditEntry{claimRecheckChangedEntry("C7", noon)}, nil, false, []string{"C7"}, nil},
+		{"E31 a partial run adds no gate, so an older approved gate does not clear it", []sharedmodels.AuditEntry{claimRecheckChangedEntry("C7", noon)}, []sharedmodels.GateRecord{claimRecheckGate(sharedmodels.GateDecisionApproved, dayBefore)}, false, []string{"C7"}, nil},
+		{"a later approved gate clears it", []sharedmodels.AuditEntry{claimRecheckChangedEntry("C7", noon)}, []sharedmodels.GateRecord{claimRecheckGate(sharedmodels.GateDecisionApproved, later)}, false, nil, nil},
+		{"a later rejected gate does not clear it", []sharedmodels.AuditEntry{claimRecheckChangedEntry("C7", noon)}, []sharedmodels.GateRecord{claimRecheckGate(sharedmodels.GateDecisionApproved, dayBefore), claimRecheckGate(sharedmodels.GateDecisionRejected, later)}, false, []string{"C7"}, nil},
+		{"a gate at the same instant stays pending (at or after the gate counts)", []sharedmodels.AuditEntry{claimRecheckChangedEntry("C7", noon)}, []sharedmodels.GateRecord{claimRecheckGate(sharedmodels.GateDecisionApproved, noon)}, false, []string{"C7"}, nil},
+		{"another approved gate does not clear it", []sharedmodels.AuditEntry{claimRecheckChangedEntry("C7", noon)}, []sharedmodels.GateRecord{{Gate: sharedmodels.GateSimulationAccepted, Decision: sharedmodels.GateDecisionApproved, DecidedBy: "user", DecidedAt: later}}, false, []string{"C7"}, nil},
+		{"a zero DecidedAt gate clears nothing", []sharedmodels.AuditEntry{claimRecheckChangedEntry("C7", noon)}, []sharedmodels.GateRecord{claimRecheckGate(sharedmodels.GateDecisionApproved, time.Time{})}, false, []string{"C7"}, nil},
+		{"E26 a change no node binds", []sharedmodels.AuditEntry{claimRecheckChangedEntry("C99", noon)}, nil, false, nil, nil},
+		{"audit time in another zone compares as an instant", []sharedmodels.AuditEntry{claimRecheckChangedEntry("C7", time.Date(2026, 11, 28, 10, 30, 0, 0, otherZone))}, []sharedmodels.GateRecord{claimRecheckGate(sharedmodels.GateDecisionApproved, noon)}, false, nil, nil},
+		{"E30 no spec: nothing is bound", []sharedmodels.AuditEntry{claimRecheckChangedEntry("C7", noon)}, nil, true, nil, nil},
+		{"the same claim twice is listed once", []sharedmodels.AuditEntry{claimRecheckChangedEntry("C7", noon), claimRecheckChangedEntry("C7", later)}, nil, false, []string{"C7"}, nil},
+		{"unconfirmed audit entries do not count as pending changes", []sharedmodels.AuditEntry{{At: noon, Kind: AuditKindClaimUnconfirmed, Subject: "C7", By: "forge"}}, nil, false, nil, nil},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -57,7 +59,7 @@ func TestRecheckBeforeDeployBlocksOnPendingBoundChanges(t *testing.T) {
 			if testCase.noSpec {
 				spec = nil
 			}
-			fixture := newClaimRecheckFixture(t, []models.Claim{claimRecheckTestCurrentClaim("C7", claimRecheckTestOldText)}, spec)
+			fixture := newClaimRecheckFixture(t, []researchmodels.Claim{claimRecheckTestCurrentClaim("C7", claimRecheckTestOldText)}, spec)
 			fixture.phase.audit = testCase.audit
 			fixture.phase.gates = testCase.gates
 
@@ -86,7 +88,7 @@ func TestRecheckBeforeDeployBlocksOnClaimsFoundByTheCheckItself(t *testing.T) {
 		claims := testutil.NewXPostingClaims()
 		claims[0].Claim = claimRecheckTestOldText
 		fixture := newClaimRecheckFixture(t, claims, claimRecheckTestLoadXPostingSpec(t))
-		fixture.core.answers["C7"] = claimRecheckCoreAnswer{output: claimRecheckTestAnswer(models.ClaimFacetPlatform, claimRecheckTestNewText, models.ClaimLevelMust)}
+		fixture.core.answers["C7"] = claimRecheckCoreAnswer{output: claimRecheckTestAnswer(researchmodels.ClaimFacetPlatform, claimRecheckTestNewText, researchmodels.ClaimLevelMust)}
 
 		_, err := fixture.service().RecheckBeforeDeploy(context.Background())
 
@@ -101,8 +103,8 @@ func TestRecheckBeforeDeployBlocksOnClaimsFoundByTheCheckItself(t *testing.T) {
 	t.Run("unconfirmed, with a warn line of ids only", func(t *testing.T) {
 		claim := claimRecheckTestDueClaim("C7", claimRecheckTestTextMarker)
 		claim.Sources[0].Quote = claimRecheckTestQuoteMarker
-		fixture := newClaimRecheckFixture(t, []models.Claim{claim}, claimRecheckTestLoadXPostingSpec(t))
-		fixture.verifier.outcomes["C7"] = claimRecheckVerifierOutcome{status: models.ClaimStatusSingleSource}
+		fixture := newClaimRecheckFixture(t, []researchmodels.Claim{claim}, claimRecheckTestLoadXPostingSpec(t))
+		fixture.verifier.outcomes["C7"] = claimRecheckVerifierOutcome{status: researchmodels.ClaimStatusSingleSource}
 
 		_, err := fixture.service().RecheckBeforeDeploy(context.Background())
 
@@ -125,7 +127,7 @@ func TestRecheckBeforeDeployBlocksOnClaimsFoundByTheCheckItself(t *testing.T) {
 		}
 	})
 	t.Run("nothing due and nothing pending lets the deploy go on", func(t *testing.T) {
-		fixture := newClaimRecheckFixture(t, []models.Claim{claimRecheckTestCurrentClaim("C7", claimRecheckTestOldText)}, claimRecheckTestLoadXPostingSpec(t))
+		fixture := newClaimRecheckFixture(t, []researchmodels.Claim{claimRecheckTestCurrentClaim("C7", claimRecheckTestOldText)}, claimRecheckTestLoadXPostingSpec(t))
 
 		result, err := fixture.service().RecheckBeforeDeploy(context.Background())
 
@@ -138,7 +140,7 @@ func TestRecheckBeforeDeployBlocksOnClaimsFoundByTheCheckItself(t *testing.T) {
 // T17 (R22, E27, E31): internal failures and re-check errors.
 func TestRecheckBeforeDeployReportsInternalAndUpstreamErrors(t *testing.T) {
 	t.Run("E27 CurrentState fails after the re-check", func(t *testing.T) {
-		fixture := newClaimRecheckFixture(t, []models.Claim{claimRecheckTestCurrentClaim("C7", "fact")}, claimRecheckTestLoadXPostingSpec(t))
+		fixture := newClaimRecheckFixture(t, []researchmodels.Claim{claimRecheckTestCurrentClaim("C7", "fact")}, claimRecheckTestLoadXPostingSpec(t))
 		fixture.phase.stateError = errors.New("state unreadable")
 		fixture.phase.stateErrorOnCall = 2
 
@@ -150,7 +152,7 @@ func TestRecheckBeforeDeployReportsInternalAndUpstreamErrors(t *testing.T) {
 		}
 	})
 	t.Run("the live spec is read once for the whole deploy check", func(t *testing.T) {
-		fixture := newClaimRecheckFixture(t, []models.Claim{claimRecheckTestCurrentClaim("C7", "fact")}, claimRecheckTestLoadXPostingSpec(t))
+		fixture := newClaimRecheckFixture(t, []researchmodels.Claim{claimRecheckTestCurrentClaim("C7", "fact")}, claimRecheckTestLoadXPostingSpec(t))
 		readsBefore := len(fixture.specs.getSpecPaths)
 
 		_, err := fixture.service().RecheckBeforeDeploy(context.Background())
@@ -160,7 +162,7 @@ func TestRecheckBeforeDeployReportsInternalAndUpstreamErrors(t *testing.T) {
 		}
 	})
 	t.Run("ListAudit fails", func(t *testing.T) {
-		fixture := newClaimRecheckFixture(t, []models.Claim{claimRecheckTestCurrentClaim("C7", "fact")}, claimRecheckTestLoadXPostingSpec(t))
+		fixture := newClaimRecheckFixture(t, []researchmodels.Claim{claimRecheckTestCurrentClaim("C7", "fact")}, claimRecheckTestLoadXPostingSpec(t))
 		fixture.phase.listError = errors.New("audit unreadable")
 
 		_, err := fixture.service().RecheckBeforeDeploy(context.Background())
@@ -171,7 +173,7 @@ func TestRecheckBeforeDeployReportsInternalAndUpstreamErrors(t *testing.T) {
 		}
 	})
 	t.Run("E31 an upstream outage blocks the deploy with its own error", func(t *testing.T) {
-		fixture := newClaimRecheckFixture(t, []models.Claim{claimRecheckTestDueClaim("C7", "fact")}, claimRecheckTestLoadXPostingSpec(t))
+		fixture := newClaimRecheckFixture(t, []researchmodels.Claim{claimRecheckTestDueClaim("C7", "fact")}, claimRecheckTestLoadXPostingSpec(t))
 		fixture.core.answers["C7"] = claimRecheckCoreAnswer{err: sharederrors.NewErrCoreUpstream("overloaded")}
 
 		_, err := fixture.service().RecheckBeforeDeploy(context.Background())
@@ -224,7 +226,7 @@ func TestClaimCheckedDeployServiceRechecksBeforeDeployOnly(t *testing.T) {
 
 		_, undeployError := decorated.Undeploy(context.Background())
 		_, startError := decorated.StartRun(context.Background(), true)
-		_, decideError := decorated.DecideRun(context.Background(), models.ApprovalDecision{})
+		_, decideError := decorated.DecideRun(context.Background(), deploymodels.ApprovalDecision{})
 
 		if undeployError != nil || startError != nil || decideError != nil || recheck.calls != 0 {
 			t.Errorf("expected pass-through without a re-check, got %v %v %v and %d calls", undeployError, startError, decideError, recheck.calls)

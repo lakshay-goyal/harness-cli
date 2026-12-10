@@ -11,7 +11,8 @@ import (
 	"harness_cli/internal/apperrors/designerrors"
 	"harness_cli/internal/apperrors/monitorerrors"
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/models/verifymodels"
 	"harness_cli/internal/repositories/designrepositories"
 	"harness_cli/internal/services/design"
 	"harness_cli/internal/services/shared"
@@ -44,7 +45,7 @@ type specDiagramReportFixture struct {
 }
 
 // newSpecDiagramReportFixture builds the service; specYAML is the text of spec.yaml ("" means no spec file).
-func newSpecDiagramReportFixture(t *testing.T, specYAML string, report *models.VerifyReport) *specDiagramReportFixture {
+func newSpecDiagramReportFixture(t *testing.T, specYAML string, report *verifymodels.VerifyReport) *specDiagramReportFixture {
 	t.Helper()
 	fixture := &specDiagramReportFixture{
 		forgeStore:      storage.NewMemoryFileStore(),
@@ -53,7 +54,7 @@ func newSpecDiagramReportFixture(t *testing.T, specYAML string, report *models.V
 	}
 	specStore := storage.NewMemoryFileStore()
 	if specYAML != "" {
-		if err := specStore.WriteFile(models.DefaultSpecPath, []byte(specYAML)); err != nil {
+		if err := specStore.WriteFile(designmodels.DefaultSpecPath, []byte(specYAML)); err != nil {
 			t.Fatalf("could not write spec.yaml: %v", err)
 		}
 	}
@@ -61,7 +62,7 @@ func newSpecDiagramReportFixture(t *testing.T, specYAML string, report *models.V
 	logger := slog.New(slog.NewTextHandler(fixture.logOutput, nil))
 	specService := newTestSpecService(specStore)
 	diagramService := design.NewSpecDiagramService(specService, designrepositories.NewVariantRepository(specStore), projectStore, nil, logger)
-	projectRepository := &reportRenderFakeRepository{reportsByPath: map[string]*models.VerifyReport{}}
+	projectRepository := &reportRenderFakeRepository{reportsByPath: map[string]*verifymodels.VerifyReport{}}
 	fixture.service = NewReportRenderServiceWithDiagram(fixture.forgeRepository, projectRepository, fixture.forgeStore, projectStore, nil, logger, specService, diagramService)
 	return fixture
 }
@@ -84,7 +85,7 @@ func specDiagramHashOf(t *testing.T, specYAML string) string {
 }
 
 // specDiagramReportWithHash returns the canonical report with the given spec hash.
-func specDiagramReportWithHash(specHash string) *models.VerifyReport {
+func specDiagramReportWithHash(specHash string) *verifymodels.VerifyReport {
 	report := testutil.NewTestVerifyReport()
 	report.SpecHash = specHash
 	return report
@@ -232,12 +233,12 @@ func TestReportShowsANoteWhenTheSpecCannotBeHashed(t *testing.T) {
 	specYAML := specDiagramPostingSpecYAML(t)
 	fixture := newSpecDiagramReportFixture(t, specYAML, specDiagramReportWithHash("9f2c"))
 	specStore := storage.NewMemoryFileStore()
-	if err := specStore.WriteFile(models.DefaultSpecPath, []byte(specYAML)); err != nil {
+	if err := specStore.WriteFile(designmodels.DefaultSpecPath, []byte(specYAML)); err != nil {
 		t.Fatalf("could not write spec.yaml: %v", err)
 	}
 	realSpecService := newTestSpecService(specStore)
 	hashFailingSpecService := &specDiagramFakeSpecService{SpecService: realSpecService, hashError: designerrors.NewErrSpecUnhashable(errors.New("cannot hash"))}
-	fixture.service = NewReportRenderServiceWithDiagram(fixture.forgeRepository, &reportRenderFakeRepository{reportsByPath: map[string]*models.VerifyReport{}},
+	fixture.service = NewReportRenderServiceWithDiagram(fixture.forgeRepository, &reportRenderFakeRepository{reportsByPath: map[string]*verifymodels.VerifyReport{}},
 		fixture.forgeStore, storage.NewMemoryFileStore(), nil, slog.New(slog.NewTextHandler(fixture.logOutput, nil)), hashFailingSpecService, design.NewSpecDiagramService(realSpecService, nil, storage.NewMemoryFileStore(), nil, nil))
 	fixture.forgeRepository.latestReport = specDiagramReportWithHash("9f2c")
 
@@ -321,7 +322,7 @@ func TestReportWithDiagramIsByteIdenticalForTheSameInputs(t *testing.T) {
 func TestReportServiceWithNilDiagramDependenciesDoesNotPanic(t *testing.T) {
 	forgeStore := storage.NewMemoryFileStore()
 	forgeRepository := &reportRenderFakeRepository{latestReport: testutil.NewTestVerifyReport()}
-	projectRepository := &reportRenderFakeRepository{reportsByPath: map[string]*models.VerifyReport{}}
+	projectRepository := &reportRenderFakeRepository{reportsByPath: map[string]*verifymodels.VerifyReport{}}
 	logger := slog.New(slog.NewTextHandler(&bytes.Buffer{}, nil))
 	service := NewReportRenderServiceWithDiagram(forgeRepository, projectRepository, forgeStore, storage.NewMemoryFileStore(), nil, logger, nil, nil)
 

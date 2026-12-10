@@ -9,7 +9,13 @@ import (
 
 	"harness_cli/internal/apperrors/intakeerrors"
 	"harness_cli/internal/apperrors/researcherrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/buildmodels"
+	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/models/intakemodels"
+	"harness_cli/internal/models/pipelinemodels"
+	"harness_cli/internal/models/researchmodels"
+	"harness_cli/internal/models/sharedmodels"
+	"harness_cli/internal/models/verifymodels"
 	"harness_cli/internal/repositories/researchrepositories"
 	"harness_cli/internal/repositories/sharedrepositories"
 	"harness_cli/internal/requests"
@@ -39,7 +45,7 @@ const pipelineTestSimulationRunID = "run-20261128T090000-0a1b2c"
 // finalStatus "" means passed; running and pending leave the phase as it is; blocked blocks it.
 type pipelineStepOutcome struct {
 	err           error
-	finalStatus   models.PhaseStatus
+	finalStatus   sharedmodels.PhaseStatus
 	blockedReason string
 	costUSD       float64
 	afterStep     func()
@@ -73,7 +79,7 @@ type pipelineTestFixture struct {
 	randomSource         *bytes.Reader
 	calls                []string
 	failingCalls         map[string]error
-	outcomes             map[models.ProjectPhase]pipelineStepOutcome
+	outcomes             map[sharedmodels.ProjectPhase]pipelineStepOutcome
 }
 
 // newPipelineTestFixture builds a fixture with no project, no intent and every step scripted to pass.
@@ -93,13 +99,13 @@ func newPipelineTestFixture(t *testing.T) *pipelineTestFixture {
 		logOutput:          &bytes.Buffer{},
 		randomSource:       bytes.NewReader(bytes.Repeat([]byte{0x0a, 0x1b, 0x2c}, 64)),
 		failingCalls:       map[string]error{},
-		outcomes:           map[models.ProjectPhase]pipelineStepOutcome{},
+		outcomes:           map[sharedmodels.ProjectPhase]pipelineStepOutcome{},
 	}
 	fixture.projectService = &pipelineRecordingProjectService{fixture: fixture}
 	fixture.phaseService = &pipelineRecordingPhaseService{fixture: fixture}
 	fixture.intentService = &pipelineFakeIntentService{fixture: fixture}
 	fixture.intakeService = &pipelineFakeIntakeService{fixture: fixture}
-	fixture.researchFacetService = &pipelineFakeResearchFacetService{fixture: fixture, claims: []models.Claim{pipelineTestClaim("C1", "")}}
+	fixture.researchFacetService = &pipelineFakeResearchFacetService{fixture: fixture, claims: []researchmodels.Claim{pipelineTestClaim("C1", "")}}
 	fixture.researchRepository = &pipelineFakeResearchRepository{fixture: fixture}
 	fixture.quoteVerifierService = &pipelineFakeQuoteVerifierService{fixture: fixture}
 	fixture.gapService = &pipelineFakeGapService{fixture: fixture}
@@ -108,7 +114,7 @@ func newPipelineTestFixture(t *testing.T) *pipelineTestFixture {
 	fixture.fixLoopService = &pipelineFakeFixLoopService{fixture: fixture}
 	fixture.simulationService = &pipelineFakeSimulationService{fixture: fixture}
 	fixture.acceptanceService = &pipelineFakeAcceptanceService{fixture: fixture}
-	fixture.prompter = &pipelineScriptedPrompter{fixture: fixture, signAnswer: []string{models.ConfirmAnswerYes}}
+	fixture.prompter = &pipelineScriptedPrompter{fixture: fixture, signAnswer: []string{sharedmodels.ConfirmAnswerYes}}
 	return fixture
 }
 
@@ -146,7 +152,7 @@ func (fixture *pipelineTestFixture) failingCall(call string) error {
 }
 
 // state loads the saved project state, failing the test on an error.
-func (fixture *pipelineTestFixture) state() *models.ProjectState {
+func (fixture *pipelineTestFixture) state() *sharedmodels.ProjectState {
 	fixture.t.Helper()
 	state, err := fixture.realPhaseService.CurrentState()
 	if err != nil {
@@ -156,26 +162,26 @@ func (fixture *pipelineTestFixture) state() *models.ProjectState {
 }
 
 // phaseStatus returns the saved status of one phase.
-func (fixture *pipelineTestFixture) phaseStatus(phase models.ProjectPhase) models.PhaseStatus {
+func (fixture *pipelineTestFixture) phaseStatus(phase sharedmodels.ProjectPhase) sharedmodels.PhaseStatus {
 	fixture.t.Helper()
 	return fixture.state().Phases[phase].Status
 }
 
 // finishStep ends one phase the way its real service would: it adds the cost, then passes, blocks or
 // leaves the phase, runs the hook and returns the scripted error.
-func (fixture *pipelineTestFixture) finishStep(phase models.ProjectPhase) error {
+func (fixture *pipelineTestFixture) finishStep(phase sharedmodels.ProjectPhase) error {
 	fixture.t.Helper()
 	outcome := fixture.outcomes[phase]
 	fixture.addCost(outcome.costUSD)
-	if outcome.finalStatus != models.PhaseStatusPending {
+	if outcome.finalStatus != sharedmodels.PhaseStatusPending {
 		fixture.startPhase(phase)
 	}
 	switch outcome.finalStatus {
-	case "", models.PhaseStatusPassed:
+	case "", sharedmodels.PhaseStatusPassed:
 		fixture.passRunningPhase(phase)
-	case models.PhaseStatusBlocked:
+	case sharedmodels.PhaseStatusBlocked:
 		fixture.blockRunningPhase(phase, outcome.blockedReason)
-	case models.PhaseStatusPending, models.PhaseStatusRunning, models.PhaseStatusStale:
+	case sharedmodels.PhaseStatusPending, sharedmodels.PhaseStatusRunning, sharedmodels.PhaseStatusStale:
 		// These statuses leave the phase exactly as startPhase left it.
 	}
 	if outcome.afterStep != nil {
@@ -196,7 +202,7 @@ func (fixture *pipelineTestFixture) addCost(costUSD float64) {
 }
 
 // startPhase starts (or resumes) a phase on the real phase service.
-func (fixture *pipelineTestFixture) startPhase(phase models.ProjectPhase) {
+func (fixture *pipelineTestFixture) startPhase(phase sharedmodels.ProjectPhase) {
 	fixture.t.Helper()
 	if err := fixture.realPhaseService.StartPhase(phase); err != nil {
 		fixture.t.Fatalf("fake could not start phase %s: %v", phase, err)
@@ -204,9 +210,9 @@ func (fixture *pipelineTestFixture) startPhase(phase models.ProjectPhase) {
 }
 
 // passRunningPhase approves the phase's gate and completes it.
-func (fixture *pipelineTestFixture) passRunningPhase(phase models.ProjectPhase) {
+func (fixture *pipelineTestFixture) passRunningPhase(phase sharedmodels.ProjectPhase) {
 	fixture.t.Helper()
-	gate := models.GateRecord{Gate: pipelineGateOf(phase), Decision: models.GateDecisionApproved, DecidedBy: models.GateDeciderUser}
+	gate := sharedmodels.GateRecord{Gate: pipelineGateOf(phase), Decision: sharedmodels.GateDecisionApproved, DecidedBy: sharedmodels.GateDeciderUser}
 	if err := fixture.realPhaseService.RecordGate(gate); err != nil {
 		fixture.t.Fatalf("fake could not record the gate of %s: %v", phase, err)
 	}
@@ -216,7 +222,7 @@ func (fixture *pipelineTestFixture) passRunningPhase(phase models.ProjectPhase) 
 }
 
 // blockRunningPhase blocks a running phase with a reason.
-func (fixture *pipelineTestFixture) blockRunningPhase(phase models.ProjectPhase, reason string) {
+func (fixture *pipelineTestFixture) blockRunningPhase(phase sharedmodels.ProjectPhase, reason string) {
 	fixture.t.Helper()
 	if reason == "" {
 		reason = "blocked by the test"
@@ -227,8 +233,8 @@ func (fixture *pipelineTestFixture) blockRunningPhase(phase models.ProjectPhase,
 }
 
 // pipelineGateOf returns the gate of a phase from the S03 table.
-func pipelineGateOf(phase models.ProjectPhase) models.GateName {
-	for _, phaseGate := range models.PipelinePhases() {
+func pipelineGateOf(phase sharedmodels.ProjectPhase) sharedmodels.GateName {
+	for _, phaseGate := range sharedmodels.PipelinePhases() {
 		if phaseGate.Phase == phase {
 			return phaseGate.Gate
 		}
@@ -237,16 +243,16 @@ func pipelineGateOf(phase models.ProjectPhase) models.GateName {
 }
 
 // pipelineTestClaim returns a claim with the given status ("" = blank).
-func pipelineTestClaim(identifier string, status string) models.Claim {
+func pipelineTestClaim(identifier string, status string) researchmodels.Claim {
 	claim := testutil.NewTestClaim(identifier, "platform", "must")
 	claim.Status = status
 	return claim
 }
 
 // pipelineSignedIntent returns the job-search intent with a signature.
-func pipelineSignedIntent() *models.IntentContract {
+func pipelineSignedIntent() *intakemodels.IntentContract {
 	intent := testutil.NewJobSearchIntent()
-	intent.Signature = &models.IntentSignature{SignedBy: requests.DefaultSignerName, SignedAt: testutil.FixedTime, ContentHash: "sha256:test"}
+	intent.Signature = &intakemodels.IntentSignature{SignedBy: requests.DefaultSignerName, SignedAt: testutil.FixedTime, ContentHash: "sha256:test"}
 	return intent
 }
 
@@ -258,7 +264,7 @@ type pipelineRecordingProjectService struct {
 }
 
 // InitProject records the request, then fails or creates the project with the real service.
-func (service *pipelineRecordingProjectService) InitProject(request requests.InitProjectRequest) (*models.ProjectState, error) {
+func (service *pipelineRecordingProjectService) InitProject(request requests.InitProjectRequest) (*sharedmodels.ProjectState, error) {
 	service.fixture.record("InitProject")
 	service.initRequests = append(service.initRequests, request)
 	if service.initError != nil {
@@ -268,7 +274,7 @@ func (service *pipelineRecordingProjectService) InitProject(request requests.Ini
 }
 
 // GetProjectStatus returns the real saved project.
-func (service *pipelineRecordingProjectService) GetProjectStatus() (*models.ProjectState, error) {
+func (service *pipelineRecordingProjectService) GetProjectStatus() (*sharedmodels.ProjectState, error) {
 	return service.fixture.realProjectService.GetProjectStatus()
 }
 
@@ -279,12 +285,12 @@ type pipelineRecordingPhaseService struct {
 	stateError       error
 	stateErrorOnRead int // 0 = every read returns stateError; N > 0 = only read number N fails
 	returnNil        bool
-	editState        func(state *models.ProjectState)
+	editState        func(state *sharedmodels.ProjectState)
 	currentReads     int
 }
 
 // CurrentState returns the real state, or the scripted error, nil state or edited state.
-func (service *pipelineRecordingPhaseService) CurrentState() (*models.ProjectState, error) {
+func (service *pipelineRecordingPhaseService) CurrentState() (*sharedmodels.ProjectState, error) {
 	service.currentReads++
 	failsThisRead := service.stateErrorOnRead == 0 || service.stateErrorOnRead == service.currentReads
 	if service.stateError != nil && failsThisRead {
@@ -302,7 +308,7 @@ func (service *pipelineRecordingPhaseService) CurrentState() (*models.ProjectSta
 }
 
 // StartPhase records the call and starts the phase on the real service.
-func (service *pipelineRecordingPhaseService) StartPhase(phase models.ProjectPhase) error {
+func (service *pipelineRecordingPhaseService) StartPhase(phase sharedmodels.ProjectPhase) error {
 	service.fixture.record("StartPhase(" + string(phase) + ")")
 	if err := service.fixture.failingCall("StartPhase(" + string(phase) + ")"); err != nil {
 		return err
@@ -311,19 +317,19 @@ func (service *pipelineRecordingPhaseService) StartPhase(phase models.ProjectPha
 }
 
 // RecordGate records the call; the pipeline must never decide a gate itself (D01).
-func (service *pipelineRecordingPhaseService) RecordGate(gate models.GateRecord) error {
+func (service *pipelineRecordingPhaseService) RecordGate(gate sharedmodels.GateRecord) error {
 	service.fixture.record("RecordGate(" + string(gate.Gate) + ")")
 	return service.fixture.realPhaseService.RecordGate(gate)
 }
 
 // CompletePhase records the call; the pipeline must never complete a phase itself (D01).
-func (service *pipelineRecordingPhaseService) CompletePhase(phase models.ProjectPhase) error {
+func (service *pipelineRecordingPhaseService) CompletePhase(phase sharedmodels.ProjectPhase) error {
 	service.fixture.record("CompletePhase(" + string(phase) + ")")
 	return service.fixture.realPhaseService.CompletePhase(phase)
 }
 
 // BlockPhase records the call; the pipeline must never block a phase itself (D01).
-func (service *pipelineRecordingPhaseService) BlockPhase(phase models.ProjectPhase, reason string) error {
+func (service *pipelineRecordingPhaseService) BlockPhase(phase sharedmodels.ProjectPhase, reason string) error {
 	service.fixture.record("BlockPhase(" + string(phase) + ")")
 	return service.fixture.realPhaseService.BlockPhase(phase, reason)
 }
@@ -335,12 +341,12 @@ func (service *pipelineRecordingPhaseService) AddBuildCost(costUSD float64) erro
 }
 
 // AppendAudit passes through to the real service.
-func (service *pipelineRecordingPhaseService) AppendAudit(entry models.AuditEntry) error {
+func (service *pipelineRecordingPhaseService) AppendAudit(entry sharedmodels.AuditEntry) error {
 	return service.fixture.realPhaseService.AppendAudit(entry)
 }
 
 // ListAudit passes through to the real service.
-func (service *pipelineRecordingPhaseService) ListAudit() ([]models.AuditEntry, error) {
+func (service *pipelineRecordingPhaseService) ListAudit() ([]sharedmodels.AuditEntry, error) {
 	return service.fixture.realPhaseService.ListAudit()
 }
 
@@ -348,11 +354,11 @@ func (service *pipelineRecordingPhaseService) ListAudit() ([]models.AuditEntry, 
 type pipelineFakeIntentService struct {
 	intake.IntentService
 	fixture *pipelineTestFixture
-	intent  *models.IntentContract
+	intent  *intakemodels.IntentContract
 }
 
 // GetIntent records the call and returns the intent or S04's ErrIntentNotFound.
-func (service *pipelineFakeIntentService) GetIntent() (*models.IntentContract, error) {
+func (service *pipelineFakeIntentService) GetIntent() (*intakemodels.IntentContract, error) {
 	service.fixture.record("GetIntent")
 	if err := service.fixture.failingCall("GetIntent"); err != nil {
 		return nil, err
@@ -368,17 +374,17 @@ type pipelineFakeIntakeService struct {
 	fixture        *pipelineTestFixture
 	intakeRequests []requests.IntakeRequest
 	signRequests   []requests.SignIntentRequest
-	draft          *models.IntentContract
+	draft          *intakemodels.IntentContract
 }
 
 // RunIntake records the request, starts intake and saves an unsigned draft.
-func (service *pipelineFakeIntakeService) RunIntake(ctx context.Context, request requests.IntakeRequest, prompter shared.Prompter) (*models.IntentContract, error) {
+func (service *pipelineFakeIntakeService) RunIntake(ctx context.Context, request requests.IntakeRequest, prompter shared.Prompter) (*intakemodels.IntentContract, error) {
 	service.fixture.record("RunIntake")
 	service.intakeRequests = append(service.intakeRequests, request)
 	if err := service.fixture.failingCall("RunIntake"); err != nil {
 		return nil, err
 	}
-	service.fixture.startPhase(models.PhaseIntake)
+	service.fixture.startPhase(sharedmodels.PhaseIntake)
 	draft := service.draft
 	if draft == nil {
 		draft = testutil.NewJobSearchIntent()
@@ -388,10 +394,10 @@ func (service *pipelineFakeIntakeService) RunIntake(ctx context.Context, request
 }
 
 // SignIntent records the request, then ends the intake phase as scripted.
-func (service *pipelineFakeIntakeService) SignIntent(ctx context.Context, request requests.SignIntentRequest) (*models.IntentContract, error) {
+func (service *pipelineFakeIntakeService) SignIntent(ctx context.Context, request requests.SignIntentRequest) (*intakemodels.IntentContract, error) {
 	service.fixture.record("SignIntent")
 	service.signRequests = append(service.signRequests, request)
-	if err := service.fixture.finishStep(models.PhaseIntake); err != nil {
+	if err := service.fixture.finishStep(sharedmodels.PhaseIntake); err != nil {
 		return nil, err
 	}
 	signed := pipelineSignedIntent()
@@ -402,13 +408,13 @@ func (service *pipelineFakeIntakeService) SignIntent(ctx context.Context, reques
 // pipelineFakeResearchFacetService saves the scripted claims as this run's facet output.
 type pipelineFakeResearchFacetService struct {
 	fixture        *pipelineTestFixture
-	claims         []models.Claim
-	intentsGiven   []*models.IntentContract
+	claims         []researchmodels.Claim
+	intentsGiven   []*intakemodels.IntentContract
 	resetCallCount int
 }
 
 // RunFacets records the call and stores the scripted claims in the fake repository.
-func (service *pipelineFakeResearchFacetService) RunFacets(ctx context.Context, intent *models.IntentContract) ([]models.Claim, error) {
+func (service *pipelineFakeResearchFacetService) RunFacets(ctx context.Context, intent *intakemodels.IntentContract) ([]researchmodels.Claim, error) {
 	service.fixture.record("RunFacets")
 	service.intentsGiven = append(service.intentsGiven, intent)
 	if err := service.fixture.failingCall("RunFacets"); err != nil {
@@ -433,11 +439,11 @@ func (service *pipelineFakeResearchFacetService) ResetFacets() error {
 type pipelineFakeResearchRepository struct {
 	researchrepositories.ResearchRepository
 	fixture *pipelineTestFixture
-	claims  []models.Claim
+	claims  []researchmodels.Claim
 }
 
 // FindClaims records the call and returns the stored claims or the scripted error.
-func (repository *pipelineFakeResearchRepository) FindClaims() ([]models.Claim, error) {
+func (repository *pipelineFakeResearchRepository) FindClaims() ([]researchmodels.Claim, error) {
 	repository.fixture.record("FindClaims")
 	if err := repository.fixture.failingCall("FindClaims"); err != nil {
 		return nil, err
@@ -449,19 +455,19 @@ func (repository *pipelineFakeResearchRepository) FindClaims() ([]models.Claim, 
 type pipelineFakeQuoteVerifierService struct {
 	research.QuoteVerifierService
 	fixture    *pipelineTestFixture
-	claimsSent [][]models.Claim
+	claimsSent [][]researchmodels.Claim
 }
 
 // VerifyClaims records the claims and marks them verified.
-func (service *pipelineFakeQuoteVerifierService) VerifyClaims(ctx context.Context, claims []models.Claim) ([]models.Claim, error) {
+func (service *pipelineFakeQuoteVerifierService) VerifyClaims(ctx context.Context, claims []researchmodels.Claim) ([]researchmodels.Claim, error) {
 	service.fixture.record("VerifyClaims")
 	service.claimsSent = append(service.claimsSent, claims)
 	if err := service.fixture.failingCall("VerifyClaims"); err != nil {
 		return nil, err
 	}
-	checked := make([]models.Claim, len(claims))
+	checked := make([]researchmodels.Claim, len(claims))
 	for index, claim := range claims {
-		claim.Status = models.ClaimStatusVerified
+		claim.Status = researchmodels.ClaimStatusVerified
 		checked[index] = claim
 	}
 	return checked, nil
@@ -482,7 +488,7 @@ func (service *pipelineFakeGapService) LoadOrAnalyzeGaps(ctx context.Context, re
 		return research.GapAnalysis{}, err
 	}
 	if service.passResearchBeforeDecide {
-		service.fixture.passRunningPhase(models.PhaseResearch)
+		service.fixture.passRunningPhase(sharedmodels.PhaseResearch)
 	}
 	return research.GapAnalysis{}, nil
 }
@@ -491,10 +497,10 @@ func (service *pipelineFakeGapService) LoadOrAnalyzeGaps(ctx context.Context, re
 func (service *pipelineFakeGapService) DecideGaps(prompter shared.Prompter) error {
 	service.fixture.record("DecideGaps")
 	service.decidePrompters = append(service.decidePrompters, prompter)
-	if service.fixture.phaseStatus(models.PhaseResearch) == models.PhaseStatusPassed {
+	if service.fixture.phaseStatus(sharedmodels.PhaseResearch) == sharedmodels.PhaseStatusPassed {
 		return researcherrors.NewErrGapsAlreadyDecided()
 	}
-	return service.fixture.finishStep(models.PhaseResearch)
+	return service.fixture.finishStep(sharedmodels.PhaseResearch)
 }
 
 // pipelineFakeDesignService proposes and picks in one call, as S38 RunDesign does with a prompter.
@@ -505,10 +511,10 @@ type pipelineFakeDesignService struct {
 }
 
 // RunDesign records the variant count and ends the design phase as scripted.
-func (service *pipelineFakeDesignService) RunDesign(ctx context.Context, count int, prompter shared.Prompter) (models.DesignOutcome, error) {
+func (service *pipelineFakeDesignService) RunDesign(ctx context.Context, count int, prompter shared.Prompter) (designmodels.DesignOutcome, error) {
 	service.fixture.record(fmt.Sprintf("RunDesign(%d)", count))
 	service.prompters = append(service.prompters, prompter)
-	return models.DesignOutcome{}, service.fixture.finishStep(models.PhaseDesign)
+	return designmodels.DesignOutcome{}, service.fixture.finishStep(sharedmodels.PhaseDesign)
 }
 
 // pipelineFakeBuildService ends the build phase as scripted.
@@ -517,9 +523,9 @@ type pipelineFakeBuildService struct {
 }
 
 // Build records the call and ends the build phase as scripted.
-func (service *pipelineFakeBuildService) Build(ctx context.Context) (models.BuildResult, error) {
+func (service *pipelineFakeBuildService) Build(ctx context.Context) (buildmodels.BuildResult, error) {
 	service.fixture.record("Build")
-	return models.BuildResult{}, service.fixture.finishStep(models.PhaseBuild)
+	return buildmodels.BuildResult{}, service.fixture.finishStep(sharedmodels.PhaseBuild)
 }
 
 // pipelineFakeFixLoopService ends the verify phase as scripted.
@@ -530,10 +536,10 @@ type pipelineFakeFixLoopService struct {
 }
 
 // VerifyUntilGreen records the request and ends the verify phase as scripted.
-func (service *pipelineFakeFixLoopService) VerifyUntilGreen(ctx context.Context, request requests.VerifyRequest) (*models.VerifyReport, *models.BlockedReport, error) {
+func (service *pipelineFakeFixLoopService) VerifyUntilGreen(ctx context.Context, request requests.VerifyRequest) (*verifymodels.VerifyReport, *verifymodels.BlockedReport, error) {
 	service.fixture.record("VerifyUntilGreen")
 	service.requests = append(service.requests, request)
-	return nil, nil, service.fixture.finishStep(models.PhaseVerify)
+	return nil, nil, service.fixture.finishStep(sharedmodels.PhaseVerify)
 }
 
 // pipelineFakeSimulationService starts the simulate phase and returns a fixed run.
@@ -544,14 +550,14 @@ type pipelineFakeSimulationService struct {
 }
 
 // SimulatePhase records the request, then fails or starts simulate and returns the run.
-func (service *pipelineFakeSimulationService) SimulatePhase(ctx context.Context, request requests.SimulateRequest) (*models.SimulationRun, error) {
+func (service *pipelineFakeSimulationService) SimulatePhase(ctx context.Context, request requests.SimulateRequest) (*verifymodels.SimulationRun, error) {
 	service.fixture.record("SimulatePhase")
 	service.requests = append(service.requests, request)
 	if err := service.fixture.failingCall("SimulatePhase"); err != nil {
 		return nil, err
 	}
-	service.fixture.startPhase(models.PhaseSimulate)
-	return &models.SimulationRun{RunID: pipelineTestSimulationRunID, Window: request.Window, Seed: request.Seed, Faults: request.Faults}, nil
+	service.fixture.startPhase(sharedmodels.PhaseSimulate)
+	return &verifymodels.SimulationRun{RunID: pipelineTestSimulationRunID, Window: request.Window, Seed: request.Seed, Faults: request.Faults}, nil
 }
 
 // pipelineFakeAcceptanceService ends the simulate phase as scripted.
@@ -560,9 +566,9 @@ type pipelineFakeAcceptanceService struct {
 }
 
 // CollectAcceptance records the run id and ends the simulate phase as scripted.
-func (service *pipelineFakeAcceptanceService) CollectAcceptance(ctx context.Context, simulationRunID string, prompter shared.Prompter) (models.AcceptanceResult, error) {
+func (service *pipelineFakeAcceptanceService) CollectAcceptance(ctx context.Context, simulationRunID string, prompter shared.Prompter) (verifymodels.AcceptanceResult, error) {
 	service.fixture.record("CollectAcceptance(" + simulationRunID + ")")
-	return models.AcceptanceResult{}, service.fixture.finishStep(models.PhaseSimulate)
+	return verifymodels.AcceptanceResult{}, service.fixture.finishStep(sharedmodels.PhaseSimulate)
 }
 
 // pipelineScriptedPrompter answers the sign question with signAnswer (or signError) and records every question.
@@ -571,20 +577,20 @@ type pipelineScriptedPrompter struct {
 	signAnswer      []string
 	signUsedDefault bool
 	signError       error
-	questions       []models.Question
+	questions       []sharedmodels.Question
 }
 
 // Ask records the question and returns the scripted sign answer.
-func (prompter *pipelineScriptedPrompter) Ask(question models.Question) (models.Answer, error) {
+func (prompter *pipelineScriptedPrompter) Ask(question sharedmodels.Question) (sharedmodels.Answer, error) {
 	prompter.fixture.record("Ask(" + question.ID + ")")
 	prompter.questions = append(prompter.questions, question)
 	if prompter.signError != nil {
-		return models.Answer{}, prompter.signError
+		return sharedmodels.Answer{}, prompter.signError
 	}
-	return models.Answer{QuestionID: question.ID, Values: prompter.signAnswer, UsedDefault: prompter.signUsedDefault}, nil
+	return sharedmodels.Answer{QuestionID: question.ID, Values: prompter.signAnswer, UsedDefault: prompter.signUsedDefault}, nil
 }
 
 // pipelineNewRequest is a `forge new` request with the test goal.
-func pipelineNewRequest(stopAfter models.ProjectPhase) models.PipelineRequest {
-	return models.PipelineRequest{Mode: models.PipelineModeNew, Goal: pipelineTestGoal, StopAfter: stopAfter}
+func pipelineNewRequest(stopAfter sharedmodels.ProjectPhase) pipelinemodels.PipelineRequest {
+	return pipelinemodels.PipelineRequest{Mode: pipelinemodels.PipelineModeNew, Goal: pipelineTestGoal, StopAfter: stopAfter}
 }

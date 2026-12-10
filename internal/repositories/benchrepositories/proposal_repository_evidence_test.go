@@ -8,7 +8,7 @@ import (
 	"testing"
 
 	"harness_cli/internal/apperrors/researcherrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/researchmodels"
 	"harness_cli/internal/repositories/researchrepositories"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
@@ -67,7 +67,7 @@ func TestFindProjectEvidenceReadsClaimsAndPins(t *testing.T) {
 				_ = projectStore.WriteFile("forge.lock", []byte(testCase.lockText))
 			}
 			if testCase.appendClaim {
-				if err := researchrepositories.NewResearchRepository(forgeStore).AppendClaims([]models.Claim{claim}); err != nil {
+				if err := researchrepositories.NewResearchRepository(forgeStore).AppendClaims([]researchmodels.Claim{claim}); err != nil {
 					t.Fatalf("seeding claims failed: %v", err)
 				}
 			}

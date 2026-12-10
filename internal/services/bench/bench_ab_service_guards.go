@@ -9,7 +9,7 @@ import (
 	"harness_cli/internal/adapters"
 	"harness_cli/internal/apperrors/bencherrors"
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/benchmodels"
 	"harness_cli/internal/requests"
 	"harness_cli/internal/services/deploy"
 	"harness_cli/internal/services/shared"
@@ -34,7 +34,7 @@ func guardBenchABVersionAnswered(arm string, absolutePath string, versionResult 
 }
 
 // guardBenchABTasksSelected refuses an empty task list, so an A/B run with zero pairs can never ship.
-func guardBenchABTasksSelected(tasks []models.BenchTask, request requests.BenchABRequest) error {
+func guardBenchABTasksSelected(tasks []benchmodels.BenchTask, request requests.BenchABRequest) error {
 	if len(tasks) > 0 {
 		return nil
 	}
@@ -46,8 +46,8 @@ func guardBenchABTasksSelected(tasks []models.BenchTask, request requests.BenchA
 }
 
 // newNotRunABArmRun is an arm that has not run (yet), with its place in the pair's order.
-func newNotRunABArmRun(order int) models.ABArmRun {
-	return models.ABArmRun{Order: order, Status: models.ABArmStatusNotRun, InfraReason: benchABNotRunReason}
+func newNotRunABArmRun(order int) benchmodels.ABArmRun {
+	return benchmodels.ABArmRun{Order: order, Status: benchmodels.ABArmStatusNotRun, InfraReason: benchABNotRunReason}
 }
 
 // isBenchABInvalidInput reports whether S67 refused the arm's options (R21).
@@ -69,7 +69,7 @@ func firstBenchABInvalidInput(jobErrors []error) error {
 
 // classifyABArmRun turns what RunTasks returned into the arm's status (R07, R16). Only a run with exactly
 // the one task, completed, counts as completed; anything else is error_infra, never a pass or a fail.
-func classifyABArmRun(ctx context.Context, taskID string, benchRun *models.BenchRun, runError error) models.ABArmRun {
+func classifyABArmRun(ctx context.Context, taskID string, benchRun *benchmodels.BenchRun, runError error) benchmodels.ABArmRun {
 	if benchABArmWasCancelled(ctx, benchRun, runError) {
 		return newNotRunABArmRun(0)
 	}
@@ -83,17 +83,17 @@ func classifyABArmRun(ctx context.Context, taskID string, benchRun *models.Bench
 	if taskRun.TaskID != taskID {
 		return newErrorInfraABArmRun(benchRun.RunID, fmt.Sprintf("expected task %s, got %s", taskID, taskRun.TaskID))
 	}
-	if taskRun.Status != models.BenchTaskStatusCompleted {
+	if taskRun.Status != benchmodels.BenchTaskStatusCompleted {
 		armRun := newErrorInfraABArmRun(benchRun.RunID, benchABTaskInfraReason(taskRun, runError))
 		armRun.TaskFolder = taskRun.TaskFolder
 		return armRun
 	}
-	return models.ABArmRun{Status: string(models.BenchTaskStatusCompleted), BenchRunID: benchRun.RunID, TaskFolder: taskRun.TaskFolder}
+	return benchmodels.ABArmRun{Status: string(benchmodels.BenchTaskStatusCompleted), BenchRunID: benchRun.RunID, TaskFolder: taskRun.TaskFolder}
 }
 
 // benchABArmWasCancelled reports whether the arm stopped because the run context is done:
 // S67 said "cancelled" (error or task status) while the context is cancelled.
-func benchABArmWasCancelled(ctx context.Context, benchRun *models.BenchRun, runError error) bool {
+func benchABArmWasCancelled(ctx context.Context, benchRun *benchmodels.BenchRun, runError error) bool {
 	if ctx.Err() == nil {
 		return false
 	}
@@ -101,17 +101,17 @@ func benchABArmWasCancelled(ctx context.Context, benchRun *models.BenchRun, runE
 	if errors.As(runError, &runCancelledError) || errors.Is(runError, ctx.Err()) {
 		return true
 	}
-	return benchRun != nil && len(benchRun.Tasks) == 1 && benchRun.Tasks[0].Status == models.BenchTaskStatusCancelled
+	return benchRun != nil && len(benchRun.Tasks) == 1 && benchRun.Tasks[0].Status == benchmodels.BenchTaskStatusCancelled
 }
 
 // newErrorInfraABArmRun is an arm blocked by infrastructure, with its reason.
-func newErrorInfraABArmRun(benchRunID string, reason string) models.ABArmRun {
-	return models.ABArmRun{Status: string(models.BenchTaskStatusErrorInfra), InfraReason: reason, BenchRunID: benchRunID}
+func newErrorInfraABArmRun(benchRunID string, reason string) benchmodels.ABArmRun {
+	return benchmodels.ABArmRun{Status: string(benchmodels.BenchTaskStatusErrorInfra), InfraReason: reason, BenchRunID: benchRunID}
 }
 
 // benchABTaskInfraReason is S67's infra reason, else the runner's error text, else the task's status.
-func benchABTaskInfraReason(taskRun models.BenchTaskRun, runError error) string {
-	if taskRun.InfraReason != models.BenchInfraReasonNone {
+func benchABTaskInfraReason(taskRun benchmodels.BenchTaskRun, runError error) string {
+	if taskRun.InfraReason != benchmodels.BenchInfraReasonNone {
 		return string(taskRun.InfraReason)
 	}
 	return benchABRunErrorText(runError, "task status "+string(taskRun.Status))
@@ -126,14 +126,14 @@ func benchABRunErrorText(runError error, fallback string) string {
 }
 
 // findBlockedABPairs lists, in pair order, every pair with an arm that did not complete, and why.
-func findBlockedABPairs(pairs []models.ABPair) (blockedTaskIDs []string, blockedReasons []string) {
+func findBlockedABPairs(pairs []benchmodels.ABPair) (blockedTaskIDs []string, blockedReasons []string) {
 	for _, pair := range pairs {
 		blockedArmTexts := []string{}
-		if pair.Baseline.Status != string(models.BenchTaskStatusCompleted) {
-			blockedArmTexts = append(blockedArmTexts, benchABBlockedArmText(models.ABArmBaseline, pair.Baseline.Status, pair.Baseline.InfraReason))
+		if pair.Baseline.Status != string(benchmodels.BenchTaskStatusCompleted) {
+			blockedArmTexts = append(blockedArmTexts, benchABBlockedArmText(benchmodels.ABArmBaseline, pair.Baseline.Status, pair.Baseline.InfraReason))
 		}
-		if pair.Candidate.Status != string(models.BenchTaskStatusCompleted) {
-			blockedArmTexts = append(blockedArmTexts, benchABBlockedArmText(models.ABArmCandidate, pair.Candidate.Status, pair.Candidate.InfraReason))
+		if pair.Candidate.Status != string(benchmodels.BenchTaskStatusCompleted) {
+			blockedArmTexts = append(blockedArmTexts, benchABBlockedArmText(benchmodels.ABArmCandidate, pair.Candidate.Status, pair.Candidate.InfraReason))
 		}
 		if len(blockedArmTexts) > 0 {
 			blockedTaskIDs = append(blockedTaskIDs, pair.TaskID)
@@ -144,13 +144,13 @@ func findBlockedABPairs(pairs []models.ABPair) (blockedTaskIDs []string, blocked
 }
 
 // blockedScorecardArmTexts names each arm whose S66 row is infra_blocked.
-func blockedScorecardArmTexts(baselineRow models.ScorecardTask, candidateRow models.ScorecardTask) []string {
+func blockedScorecardArmTexts(baselineRow benchmodels.ScorecardTask, candidateRow benchmodels.ScorecardTask) []string {
 	blockedArmTexts := []string{}
-	if baselineRow.Status == models.ScorecardTaskInfraBlocked {
-		blockedArmTexts = append(blockedArmTexts, benchABBlockedArmText(models.ABArmBaseline, baselineRow.Status, baselineRow.BlockedReason))
+	if baselineRow.Status == benchmodels.ScorecardTaskInfraBlocked {
+		blockedArmTexts = append(blockedArmTexts, benchABBlockedArmText(benchmodels.ABArmBaseline, baselineRow.Status, baselineRow.BlockedReason))
 	}
-	if candidateRow.Status == models.ScorecardTaskInfraBlocked {
-		blockedArmTexts = append(blockedArmTexts, benchABBlockedArmText(models.ABArmCandidate, candidateRow.Status, candidateRow.BlockedReason))
+	if candidateRow.Status == benchmodels.ScorecardTaskInfraBlocked {
+		blockedArmTexts = append(blockedArmTexts, benchABBlockedArmText(benchmodels.ABArmCandidate, candidateRow.Status, candidateRow.BlockedReason))
 	}
 	return blockedArmTexts
 }
@@ -161,12 +161,12 @@ func benchABBlockedArmText(arm string, status string, reason string) string {
 }
 
 // benchABBlockedPairReason is "pair <i> (<task>) blocked: <arm texts joined by "; ">".
-func benchABBlockedPairReason(pair models.ABPair, blockedArmTexts []string) string {
+func benchABBlockedPairReason(pair benchmodels.ABPair, blockedArmTexts []string) string {
 	return fmt.Sprintf("pair %d (%s) blocked: %s", pair.Index, pair.TaskID, strings.Join(blockedArmTexts, "; "))
 }
 
 // findScorecardRowOfTask returns the scorecard's row for the task; a missing row counts as infra_blocked.
-func findScorecardRowOfTask(scorecard *models.Scorecard, taskID string) models.ScorecardTask {
+func findScorecardRowOfTask(scorecard *benchmodels.Scorecard, taskID string) benchmodels.ScorecardTask {
 	if scorecard != nil {
 		for _, row := range scorecard.Tasks {
 			if row.TaskID == taskID {
@@ -174,20 +174,20 @@ func findScorecardRowOfTask(scorecard *models.Scorecard, taskID string) models.S
 			}
 		}
 	}
-	return models.ScorecardTask{TaskID: taskID, Status: models.ScorecardTaskInfraBlocked, BlockedReason: benchABMissingScorecardRowReason}
+	return benchmodels.ScorecardTask{TaskID: taskID, Status: benchmodels.ScorecardTaskInfraBlocked, BlockedReason: benchABMissingScorecardRowReason}
 }
 
 // markABRunNoHeadline withholds the headline because pairs are blocked (R08) and returns ErrABNoHeadline.
-func markABRunNoHeadline(result *models.ABResult, blockedTaskIDs []string, blockedReasons []string) error {
-	result.Verdict = models.ABVerdictNoHeadline
+func markABRunNoHeadline(result *benchmodels.ABResult, blockedTaskIDs []string, blockedReasons []string) error {
+	result.Verdict = benchmodels.ABVerdictNoHeadline
 	result.Reasons = blockedReasons
 	result.Headline = nil
 	return bencherrors.NewErrABNoHeadline(result.RunID, result.ResultPath, blockedTaskIDs)
 }
 
 // markABRunScoringFailed withholds the headline because one arm could not be scored (R17).
-func markABRunScoringFailed(result *models.ABResult, scoring benchABScoring) error {
-	result.Verdict = models.ABVerdictNoHeadline
+func markABRunScoringFailed(result *benchmodels.ABResult, scoring benchABScoring) error {
+	result.Verdict = benchmodels.ABVerdictNoHeadline
 	result.Reasons = []string{fmt.Sprintf("scoring %s of pair %d failed: %v", scoring.failedArm, scoring.failedPairIndex, scoring.failure)}
 	result.Headline = nil
 	return bencherrors.NewErrBenchABScoringFailed(scoring.failedArm, result.ResultPath, scoring.failure)
@@ -195,21 +195,21 @@ func markABRunScoringFailed(result *models.ABResult, scoring benchABScoring) err
 
 // applyABShipRule builds one S66 headline per arm, compares them and returns ErrCandidateMustNotShip
 // when any metric regressed (R13), or nil when the candidate may ship.
-func applyABShipRule(result *models.ABResult, scoring benchABScoring) error {
+func applyABShipRule(result *benchmodels.ABResult, scoring benchABScoring) error {
 	baselineHeadline := BuildScorecardHeadline(scoring.baselineRows)
 	candidateHeadline := BuildScorecardHeadline(scoring.candidateRows)
 	outcome := deploy.EvaluateShipRule(baselineHeadline, candidateHeadline)
 
 	result.Verdict = outcome.Verdict
 	result.Reasons = outcome.Reasons
-	result.Headline = &models.ABHeadline{Baseline: baselineHeadline, Candidate: candidateHeadline, Comparisons: outcome.Comparisons}
-	if outcome.Verdict == models.ABVerdictShip {
+	result.Headline = &benchmodels.ABHeadline{Baseline: baselineHeadline, Candidate: candidateHeadline, Comparisons: outcome.Comparisons}
+	if outcome.Verdict == benchmodels.ABVerdictShip {
 		return nil
 	}
 
 	regressedMetrics := []string{}
 	for _, comparison := range outcome.Comparisons {
-		if comparison.Status == models.ABComparisonRegressed {
+		if comparison.Status == benchmodels.ABComparisonRegressed {
 			regressedMetrics = append(regressedMetrics, comparison.Name)
 		}
 	}

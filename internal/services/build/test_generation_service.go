@@ -16,7 +16,7 @@ import (
 	"harness_cli/internal/apperrors/builderrors"
 	"harness_cli/internal/assets"
 	"harness_cli/internal/cron"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/services/shared"
 	"harness_cli/internal/storage"
 )
@@ -73,13 +73,13 @@ type TestGenerationService interface {
 	// (the store rooted at the compiled project folder, the same store S34 compiled into) and returns every path the
 	// suite uses, relative to that root with "/" separators, sorted in byte order. Safe to call again (R05, R22).
 	// Errors: ErrInvalidInput (2), ErrRenderingTemplate (1), ErrWritingCompiledProject (1); nothing else.
-	GenerateNodeTests(spec *models.WorkflowSpec, out storage.FileStore) ([]string, error)
+	GenerateNodeTests(spec *designmodels.WorkflowSpec, out storage.FileStore) ([]string, error)
 }
 
 // nodeTestGenerator builds the plan of one node kind.
 type nodeTestGenerator interface {
 	Kind() string
-	BuildPlan(node models.SpecNode, spec *models.WorkflowSpec) (nodeTestPlan, []fixtureStub)
+	BuildPlan(node designmodels.SpecNode, spec *designmodels.WorkflowSpec) (nodeTestPlan, []fixtureStub)
 }
 
 // fixtureStub is one fixture file written only when it does not exist yet.
@@ -167,8 +167,8 @@ func NewTestGenerationService(templateFiles fs.FS, logger *slog.Logger) (TestGen
 // action transform check human trigger store wait map (R02, R25). It returns a new slice on every call.
 func NodeKindsWithTestFiles() []string {
 	return []string{
-		models.NodeKindAction, models.NodeKindTransform, models.NodeKindCheck, models.NodeKindHuman,
-		models.NodeKindTrigger, models.NodeKindStore, models.NodeKindWait, models.NodeKindMap,
+		designmodels.NodeKindAction, designmodels.NodeKindTransform, designmodels.NodeKindCheck, designmodels.NodeKindHuman,
+		designmodels.NodeKindTrigger, designmodels.NodeKindStore, designmodels.NodeKindWait, designmodels.NodeKindMap,
 	}
 }
 
@@ -180,14 +180,14 @@ func newNodeTestGenerators() []nodeTestGenerator {
 		checkTestGenerator{},
 		humanTestGenerator{},
 		triggerTestGenerator{},
-		controlTestGenerator{kind: models.NodeKindStore},
-		controlTestGenerator{kind: models.NodeKindWait},
-		controlTestGenerator{kind: models.NodeKindMap},
+		controlTestGenerator{kind: designmodels.NodeKindStore},
+		controlTestGenerator{kind: designmodels.NodeKindWait},
+		controlTestGenerator{kind: designmodels.NodeKindMap},
 	}
 }
 
 // GenerateNodeTests writes the L1 node tests of a spec into the compiled project and lists every path they use.
-func (service *testGenerationService) GenerateNodeTests(spec *models.WorkflowSpec, out storage.FileStore) ([]string, error) {
+func (service *testGenerationService) GenerateNodeTests(spec *designmodels.WorkflowSpec, out storage.FileStore) ([]string, error) {
 	// 1. Check the input: a spec, a store, and node ids that are safe file names.
 	if err := guardNodeTestInput(spec, out); err != nil {
 		return nil, err
@@ -227,7 +227,7 @@ func (service *testGenerationService) GenerateNodeTests(spec *models.WorkflowSpe
 // no tz. S34 falls back to the intent's owner_timezone (S34 R22), which this service is not given, so it reads the
 // zone from src/workflow.ts. A trigger with tz, a webhook or manual trigger, or a project without a compiled trigger
 // zone is returned unchanged; a blank zone then stays the plan's problem (R18). The caller's spec is never changed.
-func specWithCompiledTriggerZone(spec *models.WorkflowSpec, out storage.FileStore) (*models.WorkflowSpec, error) {
+func specWithCompiledTriggerZone(spec *designmodels.WorkflowSpec, out storage.FileStore) (*designmodels.WorkflowSpec, error) {
 	if !isTimedTrigger(spec.Trigger.Type) || strings.TrimSpace(spec.Trigger.Timezone) != "" {
 		return spec, nil
 	}
@@ -267,7 +267,7 @@ func readCompiledTriggerZone(out storage.FileStore) (string, error) {
 
 // buildNodePlans runs the generator of every node kind that has one, in spec node order, and collects the stubs.
 // Nodes without a generator (llm, agent, branch, unknown kinds) get nothing (R02, §8).
-func (service *testGenerationService) buildNodePlans(spec *models.WorkflowSpec) ([]nodeTestPlan, []fixtureStub) {
+func (service *testGenerationService) buildNodePlans(spec *designmodels.WorkflowSpec) ([]nodeTestPlan, []fixtureStub) {
 	plans := []nodeTestPlan{}
 	stubs := []fixtureStub{}
 	for _, node := range spec.Nodes {
@@ -308,7 +308,7 @@ func uniqueStubs(stubs []fixtureStub) []fixtureStub {
 
 // renderNodeTestFiles renders each node plan with its kind's template, the workflow trigger template when needed,
 // and copies every support module (R03).
-func (service *testGenerationService) renderNodeTestFiles(nodePlans []nodeTestPlan, spec *models.WorkflowSpec) ([]RenderedFile, error) {
+func (service *testGenerationService) renderNodeTestFiles(nodePlans []nodeTestPlan, spec *designmodels.WorkflowSpec) ([]RenderedFile, error) {
 	renderedFiles := []RenderedFile{}
 	for _, plan := range nodePlans {
 		kindRoot := assets.NodeTestTemplateDirectory + "/" + nodeTestKindsFolder + "/" + plan.Kind
@@ -428,7 +428,7 @@ func (service *testGenerationService) logWriteFailure(err error) error {
 // ---------------------------------------------------------------------------
 
 // newNodeTestPlan returns the empty plan of one node: every list is [] and every map is {} in JSON (R22).
-func newNodeTestPlan(node models.SpecNode) nodeTestPlan {
+func newNodeTestPlan(node designmodels.SpecNode) nodeTestPlan {
 	return nodeTestPlan{
 		SchemaVersion: nodeTestPlanSchemaVersion,
 		NodeID:        node.ID,
@@ -574,7 +574,7 @@ func assertLiteralJSON(literal string) (json.RawMessage, bool) {
 
 // boundInputSchemas returns, for every input of a node, the JSON of the schema its binding points to: the upstream
 // node's out.schema for node.out, or one property of it for node.out.field; JSON null when either is unknown (R15).
-func boundInputSchemas(node models.SpecNode, spec *models.WorkflowSpec) map[string]json.RawMessage {
+func boundInputSchemas(node designmodels.SpecNode, spec *designmodels.WorkflowSpec) map[string]json.RawMessage {
 	inputSchemas := map[string]json.RawMessage{}
 	for inputName, bindingText := range node.In {
 		inputSchemas[inputName] = boundSchemaJSON(bindingText, spec)
@@ -583,7 +583,7 @@ func boundInputSchemas(node models.SpecNode, spec *models.WorkflowSpec) map[stri
 }
 
 // boundSchemaJSON returns the schema JSON of one binding, or JSON null.
-func boundSchemaJSON(bindingText string, spec *models.WorkflowSpec) json.RawMessage {
+func boundSchemaJSON(bindingText string, spec *designmodels.WorkflowSpec) json.RawMessage {
 	unknownSchema := json.RawMessage("null")
 	match := typeScriptBindingPattern.FindStringSubmatch(strings.TrimSpace(bindingText))
 	if match == nil {
@@ -608,7 +608,7 @@ func boundSchemaJSON(bindingText string, spec *models.WorkflowSpec) json.RawMess
 }
 
 // outputSchemaOfNode returns the schema named by a node's out.schema, when the node and the schema both exist.
-func outputSchemaOfNode(nodeID string, spec *models.WorkflowSpec) (models.JSONSchemaSubset, bool) {
+func outputSchemaOfNode(nodeID string, spec *designmodels.WorkflowSpec) (designmodels.JSONSchemaSubset, bool) {
 	for _, node := range spec.Nodes {
 		if node.ID != nodeID || node.Out.Schema == "" {
 			continue
@@ -616,7 +616,7 @@ func outputSchemaOfNode(nodeID string, spec *models.WorkflowSpec) (models.JSONSc
 		schema, found := spec.Schemas[node.Out.Schema]
 		return schema, found
 	}
-	return models.JSONSchemaSubset{}, false
+	return designmodels.JSONSchemaSubset{}, false
 }
 
 // ---------------------------------------------------------------------------
@@ -627,10 +627,10 @@ func outputSchemaOfNode(nodeID string, spec *models.WorkflowSpec) (models.JSONSc
 type actionTestGenerator struct{}
 
 // Kind returns "action".
-func (generator actionTestGenerator) Kind() string { return models.NodeKindAction }
+func (generator actionTestGenerator) Kind() string { return designmodels.NodeKindAction }
 
 // BuildPlan keeps the out. asserts and resolves recordings to tests/fixtures/<node>/recorded/.
-func (generator actionTestGenerator) BuildPlan(node models.SpecNode, spec *models.WorkflowSpec) (nodeTestPlan, []fixtureStub) {
+func (generator actionTestGenerator) BuildPlan(node designmodels.SpecNode, spec *designmodels.WorkflowSpec) (nodeTestPlan, []fixtureStub) {
 	plan := newNodeTestPlan(node)
 	plan.Asserts = buildPlanAsserts(node.Verify.Assert)
 	plan.Fixtures, _ = resolveFixtureEntries(node.ID, fixtureRecordedFolder, node.Verify.Fixtures, nil)
@@ -641,10 +641,10 @@ func (generator actionTestGenerator) BuildPlan(node models.SpecNode, spec *model
 type transformTestGenerator struct{}
 
 // Kind returns "transform".
-func (generator transformTestGenerator) Kind() string { return models.NodeKindTransform }
+func (generator transformTestGenerator) Kind() string { return designmodels.NodeKindTransform }
 
 // BuildPlan resolves the cases (with stubs), keeps the out. asserts and binds the input schemas.
-func (generator transformTestGenerator) BuildPlan(node models.SpecNode, spec *models.WorkflowSpec) (nodeTestPlan, []fixtureStub) {
+func (generator transformTestGenerator) BuildPlan(node designmodels.SpecNode, spec *designmodels.WorkflowSpec) (nodeTestPlan, []fixtureStub) {
 	plan := newNodeTestPlan(node)
 	plan.Asserts = buildPlanAsserts(node.Verify.Assert)
 	caseFixtures, caseStubs := resolveFixtureEntries(node.ID, fixtureCasesFolder, node.Verify.Fixtures, caseFixtureStub)
@@ -658,10 +658,10 @@ func (generator transformTestGenerator) BuildPlan(node models.SpecNode, spec *mo
 type checkTestGenerator struct{}
 
 // Kind returns "check".
-func (generator checkTestGenerator) Kind() string { return models.NodeKindCheck }
+func (generator checkTestGenerator) Kind() string { return designmodels.NodeKindCheck }
 
 // BuildPlan resolves the cases and mutants, each with a stub for a bare name.
-func (generator checkTestGenerator) BuildPlan(node models.SpecNode, spec *models.WorkflowSpec) (nodeTestPlan, []fixtureStub) {
+func (generator checkTestGenerator) BuildPlan(node designmodels.SpecNode, spec *designmodels.WorkflowSpec) (nodeTestPlan, []fixtureStub) {
 	plan := newNodeTestPlan(node)
 	plan.Asserts = buildPlanAsserts(node.Verify.Assert)
 	caseFixtures, caseStubs := resolveFixtureEntries(node.ID, fixtureCasesFolder, node.Verify.Fixtures, caseFixtureStub)
@@ -675,10 +675,10 @@ func (generator checkTestGenerator) BuildPlan(node models.SpecNode, spec *models
 type humanTestGenerator struct{}
 
 // Kind returns "human".
-func (generator humanTestGenerator) Kind() string { return models.NodeKindHuman }
+func (generator humanTestGenerator) Kind() string { return designmodels.NodeKindHuman }
 
 // BuildPlan returns the plain plan of the node.
-func (generator humanTestGenerator) BuildPlan(node models.SpecNode, spec *models.WorkflowSpec) (nodeTestPlan, []fixtureStub) {
+func (generator humanTestGenerator) BuildPlan(node designmodels.SpecNode, spec *designmodels.WorkflowSpec) (nodeTestPlan, []fixtureStub) {
 	return newNodeTestPlan(node), []fixtureStub{}
 }
 
@@ -691,7 +691,7 @@ type controlTestGenerator struct {
 func (generator controlTestGenerator) Kind() string { return generator.kind }
 
 // BuildPlan returns the plain plan of the node.
-func (generator controlTestGenerator) BuildPlan(node models.SpecNode, spec *models.WorkflowSpec) (nodeTestPlan, []fixtureStub) {
+func (generator controlTestGenerator) BuildPlan(node designmodels.SpecNode, spec *designmodels.WorkflowSpec) (nodeTestPlan, []fixtureStub) {
 	return newNodeTestPlan(node), []fixtureStub{}
 }
 
@@ -699,25 +699,25 @@ func (generator controlTestGenerator) BuildPlan(node models.SpecNode, spec *mode
 type triggerTestGenerator struct{}
 
 // Kind returns "trigger".
-func (generator triggerTestGenerator) Kind() string { return models.NodeKindTrigger }
+func (generator triggerTestGenerator) Kind() string { return designmodels.NodeKindTrigger }
 
 // BuildPlan adds the workflow trigger with the fire times Go expects.
-func (generator triggerTestGenerator) BuildPlan(node models.SpecNode, spec *models.WorkflowSpec) (nodeTestPlan, []fixtureStub) {
+func (generator triggerTestGenerator) BuildPlan(node designmodels.SpecNode, spec *designmodels.WorkflowSpec) (nodeTestPlan, []fixtureStub) {
 	plan := newNodeTestPlan(node)
 	plan.Trigger = buildTriggerPlan(spec.Trigger)
 	return plan, []fixtureStub{}
 }
 
 // buildWorkflowTriggerPlan returns the plan of tests/nodes/_trigger.test.ts, for a spec without a trigger node.
-func buildWorkflowTriggerPlan(spec *models.WorkflowSpec) nodeTestPlan {
-	plan := newNodeTestPlan(models.SpecNode{ID: workflowTriggerPlanID, Kind: models.NodeKindTrigger})
+func buildWorkflowTriggerPlan(spec *designmodels.WorkflowSpec) nodeTestPlan {
+	plan := newNodeTestPlan(designmodels.SpecNode{ID: workflowTriggerPlanID, Kind: designmodels.NodeKindTrigger})
 	plan.Trigger = buildTriggerPlan(spec.Trigger)
 	return plan
 }
 
 // buildTriggerPlan computes the expected fire times of a schedule or poll trigger in 2027 (R18). A webhook or
 // manual trigger has nothing to compute; a blank zone or a schedule or zone Go refuses becomes the plan's problem.
-func buildTriggerPlan(trigger models.SpecTrigger) *planTrigger {
+func buildTriggerPlan(trigger designmodels.SpecTrigger) *planTrigger {
 	expression := trigger.Cron
 	if expression == "" {
 		expression = trigger.Every

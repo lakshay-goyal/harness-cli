@@ -7,7 +7,8 @@ import (
 	"log/slog"
 
 	"harness_cli/internal/apperrors/monitorerrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/deploymodels"
+	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/repositories/verifyrepositories"
 )
 
@@ -36,7 +37,7 @@ func NewVersionedDeployService(inner DeployService, versionService VersionServic
 }
 
 // Deploy deploys as usual, then records v1.0.0 when the store has no version yet.
-func (service *versionedDeployService) Deploy(ctx context.Context, target string) (*models.Deployment, error) {
+func (service *versionedDeployService) Deploy(ctx context.Context, target string) (*deploymodels.Deployment, error) {
 	// 1. Deploy as usual.
 	deployment, err := service.inner.Deploy(ctx, target)
 	if err != nil {
@@ -62,12 +63,12 @@ func (service *versionedDeployService) recordFirstVersion() error {
 }
 
 // Undeploy goes straight to the inner service.
-func (service *versionedDeployService) Undeploy(ctx context.Context) (*models.Deployment, error) {
+func (service *versionedDeployService) Undeploy(ctx context.Context) (*deploymodels.Deployment, error) {
 	return service.inner.Undeploy(ctx)
 }
 
 // StartRun runs as usual, then makes the first version live once the canary has passed.
-func (service *versionedDeployService) StartRun(ctx context.Context, scheduled bool) (models.RunOutcome, error) {
+func (service *versionedDeployService) StartRun(ctx context.Context, scheduled bool) (deploymodels.RunOutcome, error) {
 	outcome, err := service.inner.StartRun(ctx, scheduled)
 	if err != nil {
 		return outcome, err
@@ -77,7 +78,7 @@ func (service *versionedDeployService) StartRun(ctx context.Context, scheduled b
 }
 
 // DecideRun decides as usual, then makes the first version live once the canary has passed.
-func (service *versionedDeployService) DecideRun(ctx context.Context, decision models.ApprovalDecision) (models.RunOutcome, error) {
+func (service *versionedDeployService) DecideRun(ctx context.Context, decision deploymodels.ApprovalDecision) (deploymodels.RunOutcome, error) {
 	outcome, err := service.inner.DecideRun(ctx, decision)
 	if err != nil {
 		return outcome, err
@@ -89,8 +90,8 @@ func (service *versionedDeployService) DecideRun(ctx context.Context, decision m
 // promoteFirstVersionAfterCanary makes the newest recorded version live when the deployment is live and no
 // version is live yet. It is a post-run step like the monitors (S81 D04): a failure is logged and never changes
 // the run's result, and the next run of the live deployment tries again.
-func (service *versionedDeployService) promoteFirstVersionAfterCanary(outcome models.RunOutcome) {
-	if outcome.DeploymentStatus != models.DeploymentStatusLive {
+func (service *versionedDeployService) promoteFirstVersionAfterCanary(outcome deploymodels.RunOutcome) {
+	if outcome.DeploymentStatus != deploymodels.DeploymentStatusLive {
 		return
 	}
 	if err := service.promoteFirstVersion(outcome); err != nil {
@@ -100,7 +101,7 @@ func (service *versionedDeployService) promoteFirstVersionAfterCanary(outcome mo
 
 // promoteFirstVersion records v1.0.0 when deploy could not, then promotes the newest candidate with the
 // canary evidence of the run. A store that already has a live version is left to the update flow.
-func (service *versionedDeployService) promoteFirstVersion(outcome models.RunOutcome) error {
+func (service *versionedDeployService) promoteFirstVersion(outcome deploymodels.RunOutcome) error {
 	history, err := service.versionService.History()
 	if err != nil {
 		return err
@@ -120,7 +121,7 @@ func (service *versionedDeployService) promoteFirstVersion(outcome models.RunOut
 	}
 	_, err = service.versionService.Promote(PromoteRequest{
 		Version: candidateVersion,
-		Evidence: models.PromotionEvidence{
+		Evidence: deploymodels.PromotionEvidence{
 			CanaryRunsRequired:  outcome.CanaryRunsRequired,
 			CanaryRunsSucceeded: outcome.GoodCanaryRuns,
 		},
@@ -130,7 +131,7 @@ func (service *versionedDeployService) promoteFirstVersion(outcome models.RunOut
 
 // recordFirstVersionWhenStoreIsEmpty records v1.0.0 (bump and trigger "initial") from the newest verify report
 // and returns its number. A store that already has a version gives "" and records nothing.
-func (service *versionedDeployService) recordFirstVersionWhenStoreIsEmpty(history models.VersionHistory) (string, error) {
+func (service *versionedDeployService) recordFirstVersionWhenStoreIsEmpty(history deploymodels.VersionHistory) (string, error) {
 	if len(history.Entries) > 0 {
 		return "", nil
 	}
@@ -139,10 +140,10 @@ func (service *versionedDeployService) recordFirstVersionWhenStoreIsEmpty(histor
 		return "", err
 	}
 	meta, err := service.versionService.RecordVersion(RecordVersionRequest{
-		SpecPath:   models.DefaultSpecPath,
+		SpecPath:   designmodels.DefaultSpecPath,
 		ReportPath: reportPath,
-		Bump:       models.WorkflowVersionBumpInitial,
-		Trigger:    models.VersionTrigger{Kind: models.VersionTriggerInitial},
+		Bump:       deploymodels.WorkflowVersionBumpInitial,
+		Trigger:    deploymodels.VersionTrigger{Kind: deploymodels.VersionTriggerInitial},
 	})
 	if err != nil {
 		return "", err
@@ -163,9 +164,9 @@ func (service *versionedDeployService) latestReportPath() (string, error) {
 }
 
 // newestCandidateVersion returns the newest finished version that was never live, or "" when there is none.
-func newestCandidateVersion(history models.VersionHistory) string {
+func newestCandidateVersion(history deploymodels.VersionHistory) string {
 	for _, entry := range history.Entries {
-		if entry.Status == models.VersionStatusCandidate {
+		if entry.Status == deploymodels.VersionStatusCandidate {
 			return entry.Version
 		}
 	}

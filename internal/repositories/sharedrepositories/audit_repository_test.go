@@ -7,7 +7,7 @@ import (
 	"time"
 
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/storage"
 )
 
@@ -36,8 +36,8 @@ func requireAuditCorruptOnLine(t *testing.T, err error, lineNumber int) {
 func TestAuditRepositoryAppendsOneLinePerEntry(t *testing.T) {
 	fileStore := storage.NewMemoryFileStore()
 	repository := NewAuditRepository(fileStore)
-	firstEntry := models.AuditEntry{SchemaVersion: 1, At: auditTestTime, Kind: models.AuditKindGateDecision, Subject: "intent_signed", Detail: "approved by user", By: "user"}
-	secondEntry := models.AuditEntry{SchemaVersion: 1, At: auditTestTime, Kind: models.AuditKindPhaseBlocked, Subject: "verify", Detail: "line one\nline two", By: "forge"}
+	firstEntry := sharedmodels.AuditEntry{SchemaVersion: 1, At: auditTestTime, Kind: sharedmodels.AuditKindGateDecision, Subject: "intent_signed", Detail: "approved by user", By: "user"}
+	secondEntry := sharedmodels.AuditEntry{SchemaVersion: 1, At: auditTestTime, Kind: sharedmodels.AuditKindPhaseBlocked, Subject: "verify", Detail: "line one\nline two", By: "forge"}
 
 	firstError := repository.AppendAuditEntry(firstEntry)
 	secondError := repository.AppendAuditEntry(secondEntry)
@@ -118,7 +118,7 @@ func TestAuditRepositoryFindReadsVeryLongLines(t *testing.T) {
 	fileStore := storage.NewMemoryFileStore()
 	repository := NewAuditRepository(fileStore)
 	longDetail := strings.Repeat("x", 200*1024)
-	entry := models.AuditEntry{SchemaVersion: 1, At: auditTestTime, Kind: "gap_override", Subject: "gap-1", Detail: longDetail, By: "user"}
+	entry := sharedmodels.AuditEntry{SchemaVersion: 1, At: auditTestTime, Kind: "gap_override", Subject: "gap-1", Detail: longDetail, By: "user"}
 	if err := repository.AppendAuditEntry(entry); err != nil {
 		t.Fatalf("append failed: %v", err)
 	}

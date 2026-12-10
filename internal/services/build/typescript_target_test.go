@@ -16,7 +16,8 @@ import (
 	"harness_cli/internal/apperrors/builderrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/assets"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/buildmodels"
+	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
 )
@@ -25,48 +26,48 @@ import (
 const typeScriptTargetTestHash = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 
 // typeScriptTargetFixedHash is the hashSpec function of the target tests.
-func typeScriptTargetFixedHash(spec *models.WorkflowSpec) (string, error) {
+func typeScriptTargetFixedHash(spec *designmodels.WorkflowSpec) (string, error) {
 	return typeScriptTargetTestHash, nil
 }
 
 // typeScriptTargetAllKinds lists the 11 node kinds of S05.
 var typeScriptTargetAllKinds = []string{
-	models.NodeKindTrigger, models.NodeKindAction, models.NodeKindLLM, models.NodeKindAgent, models.NodeKindTransform,
-	models.NodeKindCheck, models.NodeKindBranch, models.NodeKindMap, models.NodeKindWait, models.NodeKindHuman, models.NodeKindStore,
+	designmodels.NodeKindTrigger, designmodels.NodeKindAction, designmodels.NodeKindLLM, designmodels.NodeKindAgent, designmodels.NodeKindTransform,
+	designmodels.NodeKindCheck, designmodels.NodeKindBranch, designmodels.NodeKindMap, designmodels.NodeKindWait, designmodels.NodeKindHuman, designmodels.NodeKindStore,
 }
 
 // typeScriptTargetKindsWithBody lists the kinds whose body.ts the LLM writes.
-var typeScriptTargetKindsWithBody = []string{models.NodeKindLLM, models.NodeKindAgent, models.NodeKindTransform, models.NodeKindCheck, models.NodeKindBranch}
+var typeScriptTargetKindsWithBody = []string{designmodels.NodeKindLLM, designmodels.NodeKindAgent, designmodels.NodeKindTransform, designmodels.NodeKindCheck, designmodels.NodeKindBranch}
 
 // newXPostingCompileSpec returns the five nodes of S34 §4.5: next_post, draft, guard, approve, publish.
-func newXPostingCompileSpec() *models.WorkflowSpec {
+func newXPostingCompileSpec() *designmodels.WorkflowSpec {
 	maxTextLength := 280
-	return &models.WorkflowSpec{
+	return &designmodels.WorkflowSpec{
 		Version: 1,
 		ID:      "x-scheduled-posts",
 		Intent:  ".forge/intent.yaml",
-		Trigger: models.SpecTrigger{Type: models.SpecTriggerSchedule, Cron: "0 9,13,18 * * 1-5", Timezone: "Europe/London"},
-		Schemas: map[string]models.JSONSchemaSubset{
-			"PostRow": {Type: "object", Required: []string{"row_id", "text", "status", "scheduled_for"}, Properties: map[string]models.JSONSchemaSubset{
+		Trigger: designmodels.SpecTrigger{Type: designmodels.SpecTriggerSchedule, Cron: "0 9,13,18 * * 1-5", Timezone: "Europe/London"},
+		Schemas: map[string]designmodels.JSONSchemaSubset{
+			"PostRow": {Type: "object", Required: []string{"row_id", "text", "status", "scheduled_for"}, Properties: map[string]designmodels.JSONSchemaSubset{
 				"row_id":        {Type: "string"},
 				"text":          {Type: "string", MaxLength: &maxTextLength},
 				"link":          {Type: "string", Format: "uri"},
 				"status":        {Type: "string", Enum: []string{"queued", "posted", "skipped"}},
 				"scheduled_for": {Type: "string", Format: "date-time"},
 			}},
-			"DraftPost": {Type: "object", Required: []string{"text"}, Properties: map[string]models.JSONSchemaSubset{
+			"DraftPost": {Type: "object", Required: []string{"text"}, Properties: map[string]designmodels.JSONSchemaSubset{
 				"text": {Type: "string", MaxLength: &maxTextLength},
 				"link": {Type: "string", Format: "uri"},
 			}},
-			"PostResult": {Type: "object", Required: []string{"post_id"}, Properties: map[string]models.JSONSchemaSubset{
+			"PostResult": {Type: "object", Required: []string{"post_id"}, Properties: map[string]designmodels.JSONSchemaSubset{
 				"post_id": {Type: "string"},
 			}},
 		},
-		Nodes: []models.SpecNode{
-			{ID: "next_post", Kind: models.NodeKindAction, Uses: "mcp:google-sheets/read_rows", Effects: models.NodeEffectRead, Out: models.NodeOutput{Schema: "PostRow"}, Covers: []string{"SC1"}},
-			{ID: "draft", Kind: models.NodeKindLLM, Model: "tier:fast", Prompt: "Write one post in the brand voice.\nKeep it under 280 characters.", In: map[string]string{"row": "next_post.out"}, Out: models.NodeOutput{Schema: "DraftPost"}, Covers: []string{"SC3"}},
-			{ID: "guard", Kind: models.NodeKindCheck, In: map[string]string{"draft": "draft.out", "row": "next_post.out"}, Rules: []string{"no_duplicate_last_30d", `no "quoted" </script> terms`, "line one\nline two", "café ✓ \u2028"}, OnFail: "route(approve)", Covers: []string{"SC2"}},
-			{ID: "approve", Kind: models.NodeKindHuman, In: map[string]string{"draft": "draft.out"}, Human: &models.HumanGate{When: "intent.autonomy in [L1]", Channel: "email", Timeout: "4h"}},
+		Nodes: []designmodels.SpecNode{
+			{ID: "next_post", Kind: designmodels.NodeKindAction, Uses: "mcp:google-sheets/read_rows", Effects: designmodels.NodeEffectRead, Out: designmodels.NodeOutput{Schema: "PostRow"}, Covers: []string{"SC1"}},
+			{ID: "draft", Kind: designmodels.NodeKindLLM, Model: "tier:fast", Prompt: "Write one post in the brand voice.\nKeep it under 280 characters.", In: map[string]string{"row": "next_post.out"}, Out: designmodels.NodeOutput{Schema: "DraftPost"}, Covers: []string{"SC3"}},
+			{ID: "guard", Kind: designmodels.NodeKindCheck, In: map[string]string{"draft": "draft.out", "row": "next_post.out"}, Rules: []string{"no_duplicate_last_30d", `no "quoted" </script> terms`, "line one\nline two", "café ✓ \u2028"}, OnFail: "route(approve)", Covers: []string{"SC2"}},
+			{ID: "approve", Kind: designmodels.NodeKindHuman, In: map[string]string{"draft": "draft.out"}, Human: &designmodels.HumanGate{When: "intent.autonomy in [L1]", Channel: "email", Timeout: "4h"}},
 			newPublishCompileNode(),
 		},
 		Edges: [][2]string{{"next_post", "draft"}, {"draft", "guard"}, {"guard", "approve"}, {"approve", "publish"}},
@@ -74,42 +75,42 @@ func newXPostingCompileSpec() *models.WorkflowSpec {
 }
 
 // newPublishCompileNode returns the publish node of S34 §4.6, without out and covers (the §4.6 example has neither).
-func newPublishCompileNode() models.SpecNode {
-	return models.SpecNode{
+func newPublishCompileNode() designmodels.SpecNode {
+	return designmodels.SpecNode{
 		ID:             "publish",
-		Kind:           models.NodeKindAction,
+		Kind:           designmodels.NodeKindAction,
 		Uses:           "mcp:x/create_post",
-		Effects:        models.NodeEffectExternalWrite,
+		Effects:        designmodels.NodeEffectExternalWrite,
 		In:             map[string]string{"text": "draft.out.text", "link": "draft.out.link"},
 		IdempotencyKey: "sha256(next_post.out.row_id)",
-		Replay:         models.NodeReplayUnsafe,
-		Retry:          &models.RetryPolicy{On: []string{"429", "5xx"}, Max: 3, Backoff: models.RetryBackoffExponential, RespectRetryAfter: true},
+		Replay:         designmodels.NodeReplayUnsafe,
+		Retry:          &designmodels.RetryPolicy{On: []string{"429", "5xx"}, Max: 3, Backoff: designmodels.RetryBackoffExponential, RespectRetryAfter: true},
 		Timeout:        "30s",
 	}
 }
 
 // newAllKindsCompileSpec returns a spec with one node of each of the 11 kinds, in a chain.
-func newAllKindsCompileSpec() *models.WorkflowSpec {
-	return &models.WorkflowSpec{
+func newAllKindsCompileSpec() *designmodels.WorkflowSpec {
+	return &designmodels.WorkflowSpec{
 		Version: 1,
 		ID:      "all-kinds",
 		Intent:  ".forge/intent.yaml",
-		Trigger: models.SpecTrigger{Type: models.SpecTriggerSchedule, Cron: "0 8 * * 1-5"},
-		Schemas: map[string]models.JSONSchemaSubset{
-			"Summary": {Type: "object", Required: []string{"text"}, Properties: map[string]models.JSONSchemaSubset{"text": {Type: "string"}}},
+		Trigger: designmodels.SpecTrigger{Type: designmodels.SpecTriggerSchedule, Cron: "0 8 * * 1-5"},
+		Schemas: map[string]designmodels.JSONSchemaSubset{
+			"Summary": {Type: "object", Required: []string{"text"}, Properties: map[string]designmodels.JSONSchemaSubset{"text": {Type: "string"}}},
 		},
-		Nodes: []models.SpecNode{
-			{ID: "start", Kind: models.NodeKindTrigger},
-			{ID: "fetch", Kind: models.NodeKindAction, Uses: "mcp:sheets/read_rows", Effects: models.NodeEffectRead, In: map[string]string{"fired": "start.out"}},
-			{ID: "write_text", Kind: models.NodeKindLLM, Model: "tier:fast", Prompt: "Summarise the rows.", In: map[string]string{"rows": "fetch.out"}, Out: models.NodeOutput{Schema: "Summary"}},
-			{ID: "research", Kind: models.NodeKindAgent, Tools: []string{"web_search"}, StepCap: 5, In: map[string]string{"summary": "write_text.out"}},
-			{ID: "shape", Kind: models.NodeKindTransform, In: map[string]string{"research": "research.out"}},
-			{ID: "review", Kind: models.NodeKindCheck, Rules: []string{"non_empty"}, OnFail: "stop", In: map[string]string{"shape": "shape.out"}},
-			{ID: "route", Kind: models.NodeKindBranch, In: map[string]string{"shape": "shape.out"}},
-			{ID: "each", Kind: models.NodeKindMap, In: map[string]string{"items": "shape.out.items"}},
-			{ID: "pause", Kind: models.NodeKindWait, Timeout: "10m", In: map[string]string{"items": "each.out"}},
-			{ID: "approve", Kind: models.NodeKindHuman, Human: &models.HumanGate{Channel: "email", Timeout: "1h"}, In: map[string]string{"items": "pause.out"}},
-			{ID: "remember", Kind: models.NodeKindStore, IdempotencyKey: "sha256(run_id, shape.out)", In: map[string]string{"shape": "shape.out"}},
+		Nodes: []designmodels.SpecNode{
+			{ID: "start", Kind: designmodels.NodeKindTrigger},
+			{ID: "fetch", Kind: designmodels.NodeKindAction, Uses: "mcp:sheets/read_rows", Effects: designmodels.NodeEffectRead, In: map[string]string{"fired": "start.out"}},
+			{ID: "write_text", Kind: designmodels.NodeKindLLM, Model: "tier:fast", Prompt: "Summarise the rows.", In: map[string]string{"rows": "fetch.out"}, Out: designmodels.NodeOutput{Schema: "Summary"}},
+			{ID: "research", Kind: designmodels.NodeKindAgent, Tools: []string{"web_search"}, StepCap: 5, In: map[string]string{"summary": "write_text.out"}},
+			{ID: "shape", Kind: designmodels.NodeKindTransform, In: map[string]string{"research": "research.out"}},
+			{ID: "review", Kind: designmodels.NodeKindCheck, Rules: []string{"non_empty"}, OnFail: "stop", In: map[string]string{"shape": "shape.out"}},
+			{ID: "route", Kind: designmodels.NodeKindBranch, In: map[string]string{"shape": "shape.out"}},
+			{ID: "each", Kind: designmodels.NodeKindMap, In: map[string]string{"items": "shape.out.items"}},
+			{ID: "pause", Kind: designmodels.NodeKindWait, Timeout: "10m", In: map[string]string{"items": "each.out"}},
+			{ID: "approve", Kind: designmodels.NodeKindHuman, Human: &designmodels.HumanGate{Channel: "email", Timeout: "1h"}, In: map[string]string{"items": "pause.out"}},
+			{ID: "remember", Kind: designmodels.NodeKindStore, IdempotencyKey: "sha256(run_id, shape.out)", In: map[string]string{"shape": "shape.out"}},
 		},
 		Edges: [][2]string{
 			{"start", "fetch"}, {"fetch", "write_text"}, {"write_text", "research"}, {"research", "shape"}, {"shape", "review"},
@@ -119,12 +120,12 @@ func newAllKindsCompileSpec() *models.WorkflowSpec {
 }
 
 // typeScriptTargetSpecWithNodes returns a scheduled spec (with a time zone) holding only these nodes and edges.
-func typeScriptTargetSpecWithNodes(nodes []models.SpecNode, edges [][2]string) *models.WorkflowSpec {
-	return &models.WorkflowSpec{
+func typeScriptTargetSpecWithNodes(nodes []designmodels.SpecNode, edges [][2]string) *designmodels.WorkflowSpec {
+	return &designmodels.WorkflowSpec{
 		Version: 1,
 		ID:      "small",
 		Intent:  ".forge/intent.yaml",
-		Trigger: models.SpecTrigger{Type: models.SpecTriggerSchedule, Cron: "0 9 * * 1-5", Timezone: "Europe/London"},
+		Trigger: designmodels.SpecTrigger{Type: designmodels.SpecTriggerSchedule, Cron: "0 9 * * 1-5", Timezone: "Europe/London"},
 		Nodes:   nodes,
 		Edges:   edges,
 	}
@@ -284,7 +285,7 @@ func typeScriptTargetExpectNothingWritten(t *testing.T, store *typeScriptTargetR
 var errTypeScriptTargetHashError = errors.New("cannot hash the spec")
 
 // typeScriptTargetFailingHash is a hashSpec that always fails.
-func typeScriptTargetFailingHash(spec *models.WorkflowSpec) (string, error) {
+func typeScriptTargetFailingHash(spec *designmodels.WorkflowSpec) (string, error) {
 	return "", errTypeScriptTargetHashError
 }
 
@@ -308,7 +309,7 @@ func TestTypeScriptTargetReturnsTheHashErrorAndWritesNothing(t *testing.T) {
 const typeScriptTargetQuotedHash = `ab"c\d`
 
 // typeScriptTargetQuotingHash is a hashSpec that returns typeScriptTargetQuotedHash.
-func typeScriptTargetQuotingHash(spec *models.WorkflowSpec) (string, error) {
+func typeScriptTargetQuotingHash(spec *designmodels.WorkflowSpec) (string, error) {
 	return typeScriptTargetQuotedHash, nil
 }
 
@@ -379,19 +380,19 @@ func TestTypeScriptTargetRejectsTwoTemplatesForOnePath(t *testing.T) {
 func TestTypeScriptTargetRejectsUnsupportedNodeFields(t *testing.T) {
 	testCases := []struct {
 		name           string
-		changeSpec     func(spec *models.WorkflowSpec)
+		changeSpec     func(spec *designmodels.WorkflowSpec)
 		expectedNode   string
 		expectedField  string
 		expectedReason string
 	}{
-		{name: "uses is a URL", changeSpec: func(spec *models.WorkflowSpec) { spec.Nodes[0].Uses = "http://x" }, expectedNode: "next_post", expectedField: "uses", expectedReason: "uses must look like mcp:<connector>/<operation>"},
-		{name: "uses has an uppercase connector", changeSpec: func(spec *models.WorkflowSpec) { spec.Nodes[0].Uses = "mcp:Sheets/read_rows" }, expectedNode: "next_post", expectedField: "uses", expectedReason: "uses must look like mcp:<connector>/<operation>"},
-		{name: "uses has no operation", changeSpec: func(spec *models.WorkflowSpec) { spec.Nodes[0].Uses = "mcp:sheets/" }, expectedNode: "next_post", expectedField: "uses", expectedReason: "uses must look like mcp:<connector>/<operation>"},
-		{name: "binding without out", changeSpec: func(spec *models.WorkflowSpec) { spec.Nodes[4].In = map[string]string{"text": "draft.text"} }, expectedNode: "publish", expectedField: "in", expectedReason: "input binding must look like <node>.out or <node>.out.<field>"},
-		{name: "binding to a later node", changeSpec: func(spec *models.WorkflowSpec) { spec.Nodes[1].In = map[string]string{"row": "publish.out"} }, expectedNode: "draft", expectedField: "in", expectedReason: `input binding names node "publish", which does not run before this node`},
-		{name: "binding to itself", changeSpec: func(spec *models.WorkflowSpec) { spec.Nodes[1].In = map[string]string{"row": "draft.out"} }, expectedNode: "draft", expectedField: "in", expectedReason: `input binding names node "draft", which does not run before this node`},
-		{name: "key with md5", changeSpec: func(spec *models.WorkflowSpec) { spec.Nodes[4].IdempotencyKey = "md5(x)" }, expectedNode: "publish", expectedField: "idempotency_key", expectedReason: "idempotency key must be sha256(<part>, …) with parts run_id, <node>.out or <node>.out.<field>"},
-		{name: "external write without a key", changeSpec: func(spec *models.WorkflowSpec) { spec.Nodes[4].IdempotencyKey = "" }, expectedNode: "publish", expectedField: "idempotency_key", expectedReason: "a node that writes needs an idempotency key"},
+		{name: "uses is a URL", changeSpec: func(spec *designmodels.WorkflowSpec) { spec.Nodes[0].Uses = "http://x" }, expectedNode: "next_post", expectedField: "uses", expectedReason: "uses must look like mcp:<connector>/<operation>"},
+		{name: "uses has an uppercase connector", changeSpec: func(spec *designmodels.WorkflowSpec) { spec.Nodes[0].Uses = "mcp:Sheets/read_rows" }, expectedNode: "next_post", expectedField: "uses", expectedReason: "uses must look like mcp:<connector>/<operation>"},
+		{name: "uses has no operation", changeSpec: func(spec *designmodels.WorkflowSpec) { spec.Nodes[0].Uses = "mcp:sheets/" }, expectedNode: "next_post", expectedField: "uses", expectedReason: "uses must look like mcp:<connector>/<operation>"},
+		{name: "binding without out", changeSpec: func(spec *designmodels.WorkflowSpec) { spec.Nodes[4].In = map[string]string{"text": "draft.text"} }, expectedNode: "publish", expectedField: "in", expectedReason: "input binding must look like <node>.out or <node>.out.<field>"},
+		{name: "binding to a later node", changeSpec: func(spec *designmodels.WorkflowSpec) { spec.Nodes[1].In = map[string]string{"row": "publish.out"} }, expectedNode: "draft", expectedField: "in", expectedReason: `input binding names node "publish", which does not run before this node`},
+		{name: "binding to itself", changeSpec: func(spec *designmodels.WorkflowSpec) { spec.Nodes[1].In = map[string]string{"row": "draft.out"} }, expectedNode: "draft", expectedField: "in", expectedReason: `input binding names node "draft", which does not run before this node`},
+		{name: "key with md5", changeSpec: func(spec *designmodels.WorkflowSpec) { spec.Nodes[4].IdempotencyKey = "md5(x)" }, expectedNode: "publish", expectedField: "idempotency_key", expectedReason: "idempotency key must be sha256(<part>, …) with parts run_id, <node>.out or <node>.out.<field>"},
+		{name: "external write without a key", changeSpec: func(spec *designmodels.WorkflowSpec) { spec.Nodes[4].IdempotencyKey = "" }, expectedNode: "publish", expectedField: "idempotency_key", expectedReason: "a node that writes needs an idempotency key"},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -423,8 +424,8 @@ func TestCompileSpecUnsupportedMessageNamesNodeFieldAndReason(t *testing.T) {
 }
 
 // typeScriptTargetFetchNode returns a read action node with the given retry policy.
-func typeScriptTargetFetchNode(retry *models.RetryPolicy) models.SpecNode {
-	return models.SpecNode{ID: "fetch", Kind: models.NodeKindAction, Uses: "mcp:sheets/read_rows", Effects: models.NodeEffectRead, Retry: retry}
+func typeScriptTargetFetchNode(retry *designmodels.RetryPolicy) designmodels.SpecNode {
+	return designmodels.SpecNode{ID: "fetch", Kind: designmodels.NodeKindAction, Uses: "mcp:sheets/read_rows", Effects: designmodels.NodeEffectRead, Retry: retry}
 }
 
 // T12 (R19, E16): retry maps to S26's RetryPolicy with the fixed delays and seed 0; a max above 10 or an
@@ -432,20 +433,20 @@ func typeScriptTargetFetchNode(retry *models.RetryPolicy) models.SpecNode {
 func TestTypeScriptTargetMapsRetryPolicies(t *testing.T) {
 	testCases := []struct {
 		name           string
-		retry          *models.RetryPolicy
+		retry          *designmodels.RetryPolicy
 		expectedRetry  string
 		expectedReason string
 	}{
 		{name: "no retry", retry: nil, expectedRetry: `"retry":{"retryOn":["429","5xx","timeout"],"maxRetries":0,"backoff":"exponential","respectRetryAfter":false,"baseDelayMilliseconds":1000,"maxDelayMilliseconds":60000,"maxRetryAfterSeconds":300,"seed":0}`},
-		{name: "defaults", retry: &models.RetryPolicy{Max: 2}, expectedRetry: `"retry":{"retryOn":["429","5xx","timeout"],"maxRetries":2,"backoff":"exponential","respectRetryAfter":false,"baseDelayMilliseconds":1000,"maxDelayMilliseconds":60000,"maxRetryAfterSeconds":300,"seed":0}`},
-		{name: "full", retry: &models.RetryPolicy{On: []string{"429", "503", "timeout"}, Max: 10, Backoff: models.RetryBackoffFixed, RespectRetryAfter: true}, expectedRetry: `"retry":{"retryOn":["429","503","timeout"],"maxRetries":10,"backoff":"fixed","respectRetryAfter":true,"baseDelayMilliseconds":1000,"maxDelayMilliseconds":60000,"maxRetryAfterSeconds":300,"seed":0}`},
-		{name: "max 11", retry: &models.RetryPolicy{Max: 11}, expectedReason: "retry max must be 10 or less"},
-		{name: "on 4xx", retry: &models.RetryPolicy{On: []string{"4xx"}, Max: 1}, expectedReason: `retry on "4xx" is not 429, 5xx, timeout or 500-599`},
-		{name: "on 600", retry: &models.RetryPolicy{On: []string{"600"}, Max: 1}, expectedReason: `retry on "600" is not 429, 5xx, timeout or 500-599`},
+		{name: "defaults", retry: &designmodels.RetryPolicy{Max: 2}, expectedRetry: `"retry":{"retryOn":["429","5xx","timeout"],"maxRetries":2,"backoff":"exponential","respectRetryAfter":false,"baseDelayMilliseconds":1000,"maxDelayMilliseconds":60000,"maxRetryAfterSeconds":300,"seed":0}`},
+		{name: "full", retry: &designmodels.RetryPolicy{On: []string{"429", "503", "timeout"}, Max: 10, Backoff: designmodels.RetryBackoffFixed, RespectRetryAfter: true}, expectedRetry: `"retry":{"retryOn":["429","503","timeout"],"maxRetries":10,"backoff":"fixed","respectRetryAfter":true,"baseDelayMilliseconds":1000,"maxDelayMilliseconds":60000,"maxRetryAfterSeconds":300,"seed":0}`},
+		{name: "max 11", retry: &designmodels.RetryPolicy{Max: 11}, expectedReason: "retry max must be 10 or less"},
+		{name: "on 4xx", retry: &designmodels.RetryPolicy{On: []string{"4xx"}, Max: 1}, expectedReason: `retry on "4xx" is not 429, 5xx, timeout or 500-599`},
+		{name: "on 600", retry: &designmodels.RetryPolicy{On: []string{"600"}, Max: 1}, expectedReason: `retry on "600" is not 429, 5xx, timeout or 500-599`},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
-			spec := typeScriptTargetSpecWithNodes([]models.SpecNode{typeScriptTargetFetchNode(testCase.retry)}, nil)
+			spec := typeScriptTargetSpecWithNodes([]designmodels.SpecNode{typeScriptTargetFetchNode(testCase.retry)}, nil)
 			target := newTypeScriptTargetForTest(t, typeScriptTargetTestTemplates())
 			outputStore := newTypeScriptTargetRecordingStore()
 
@@ -473,10 +474,10 @@ func typeScriptTargetOrderTemplates() fstest.MapFS {
 }
 
 // typeScriptTargetTransformNodes returns transform nodes with these ids, in this order.
-func typeScriptTargetTransformNodes(identifiers ...string) []models.SpecNode {
-	nodes := []models.SpecNode{}
+func typeScriptTargetTransformNodes(identifiers ...string) []designmodels.SpecNode {
+	nodes := []designmodels.SpecNode{}
 	for _, identifier := range identifiers {
-		nodes = append(nodes, models.SpecNode{ID: identifier, Kind: models.NodeKindTransform})
+		nodes = append(nodes, designmodels.SpecNode{ID: identifier, Kind: designmodels.NodeKindTransform})
 	}
 	return nodes
 }
@@ -486,7 +487,7 @@ func typeScriptTargetTransformNodes(identifiers ...string) []models.SpecNode {
 func TestTypeScriptTargetOrdersNodesTopologicallyByEdges(t *testing.T) {
 	testCases := []struct {
 		name           string
-		nodes          []models.SpecNode
+		nodes          []designmodels.SpecNode
 		edges          [][2]string
 		expectedOrder  string
 		expectedReason string
@@ -536,10 +537,10 @@ func TestTypeScriptTargetChecksOnFailRoutes(t *testing.T) {
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
-			nodes := []models.SpecNode{
-				{ID: "guard", Kind: models.NodeKindCheck, Rules: []string{"non_empty"}, OnFail: testCase.onFail},
-				{ID: "approve", Kind: models.NodeKindTransform},
-				{ID: "notify", Kind: models.NodeKindTransform},
+			nodes := []designmodels.SpecNode{
+				{ID: "guard", Kind: designmodels.NodeKindCheck, Rules: []string{"non_empty"}, OnFail: testCase.onFail},
+				{ID: "approve", Kind: designmodels.NodeKindTransform},
+				{ID: "notify", Kind: designmodels.NodeKindTransform},
 			}
 			spec := typeScriptTargetSpecWithNodes(nodes, [][2]string{{"guard", "approve"}, {"approve", "notify"}})
 			target := newTypeScriptTargetForTest(t, typeScriptTargetTestTemplates())
@@ -567,17 +568,17 @@ func TestTypeScriptTargetChecksOnFailRoutes(t *testing.T) {
 func TestTypeScriptTargetChoosesTriggerTimeZone(t *testing.T) {
 	testCases := []struct {
 		name             string
-		trigger          models.SpecTrigger
+		trigger          designmodels.SpecTrigger
 		ownerTimezone    string
 		expectedContains string
 		expectedAbsent   string
 		expectError      bool
 	}{
-		{name: "spec tz", trigger: models.SpecTrigger{Type: models.SpecTriggerSchedule, Cron: "0 9 * * 1-5", Timezone: "Europe/London"}, ownerTimezone: "Europe/Berlin", expectedContains: `"time_zone":"Europe/London"`},
-		{name: "intent tz", trigger: models.SpecTrigger{Type: models.SpecTriggerSchedule, Cron: "0 9 * * 1-5"}, ownerTimezone: "Europe/Berlin", expectedContains: `"time_zone":"Europe/Berlin"`},
-		{name: "both blank on a schedule", trigger: models.SpecTrigger{Type: models.SpecTriggerSchedule, Cron: "0 9 * * 1-5"}, ownerTimezone: "", expectError: true},
-		{name: "both blank on a poll", trigger: models.SpecTrigger{Type: models.SpecTriggerPoll, Every: "15m"}, ownerTimezone: "   ", expectError: true},
-		{name: "webhook", trigger: models.SpecTrigger{Type: models.SpecTriggerWebhook}, ownerTimezone: "", expectedContains: `"type":"webhook"`, expectedAbsent: "time_zone"},
+		{name: "spec tz", trigger: designmodels.SpecTrigger{Type: designmodels.SpecTriggerSchedule, Cron: "0 9 * * 1-5", Timezone: "Europe/London"}, ownerTimezone: "Europe/Berlin", expectedContains: `"time_zone":"Europe/London"`},
+		{name: "intent tz", trigger: designmodels.SpecTrigger{Type: designmodels.SpecTriggerSchedule, Cron: "0 9 * * 1-5"}, ownerTimezone: "Europe/Berlin", expectedContains: `"time_zone":"Europe/Berlin"`},
+		{name: "both blank on a schedule", trigger: designmodels.SpecTrigger{Type: designmodels.SpecTriggerSchedule, Cron: "0 9 * * 1-5"}, ownerTimezone: "", expectError: true},
+		{name: "both blank on a poll", trigger: designmodels.SpecTrigger{Type: designmodels.SpecTriggerPoll, Every: "15m"}, ownerTimezone: "   ", expectError: true},
+		{name: "webhook", trigger: designmodels.SpecTrigger{Type: designmodels.SpecTriggerWebhook}, ownerTimezone: "", expectedContains: `"type":"webhook"`, expectedAbsent: "time_zone"},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -620,16 +621,16 @@ func typeScriptTargetSchemaTemplates() fstest.MapFS {
 // gets additionalProperties false, and bad schema names or a non-object llm schema are unsupported.
 func TestRenderSchemaTypesMapsEverySubsetType(t *testing.T) {
 	spec := typeScriptTargetSpecWithNodes(typeScriptTargetTransformNodes("only"), nil)
-	spec.Schemas = map[string]models.JSONSchemaSubset{
-		"Row": {Type: "object", Required: []string{"id"}, Properties: map[string]models.JSONSchemaSubset{
+	spec.Schemas = map[string]designmodels.JSONSchemaSubset{
+		"Row": {Type: "object", Required: []string{"id"}, Properties: map[string]designmodels.JSONSchemaSubset{
 			"id":       {Type: "string"},
 			"count":    {Type: "integer"},
 			"score":    {Type: "number"},
-			"tags":     {Type: "array", Items: &models.JSONSchemaSubset{Type: "string"}},
+			"tags":     {Type: "array", Items: &designmodels.JSONSchemaSubset{Type: "string"}},
 			"status":   {Type: "string", Enum: []string{"a", "b c"}},
 			"bad-name": {Type: "boolean"},
 			"nothing":  {Type: "null"},
-			"inner":    {Type: "object", Properties: map[string]models.JSONSchemaSubset{"x": {Type: "string"}}},
+			"inner":    {Type: "object", Properties: map[string]designmodels.JSONSchemaSubset{"x": {Type: "string"}}},
 		}},
 		"Anything": {Type: "object"},
 		"List":     {Type: "array"},
@@ -689,24 +690,24 @@ func typeScriptTargetExpectClosedObjects(t *testing.T, schemasJSON string) {
 // T16 (R23, E22, E23): a schema name that does not start with a capital letter, or an llm output schema that is
 // missing or not an object, is unsupported.
 func TestTypeScriptTargetRejectsBadSchemas(t *testing.T) {
-	llmNode := models.SpecNode{ID: "draft", Kind: models.NodeKindLLM, Prompt: "Write.", Out: models.NodeOutput{Schema: "Text"}}
+	llmNode := designmodels.SpecNode{ID: "draft", Kind: designmodels.NodeKindLLM, Prompt: "Write.", Out: designmodels.NodeOutput{Schema: "Text"}}
 	testCases := []struct {
 		name           string
-		schemas        map[string]models.JSONSchemaSubset
+		schemas        map[string]designmodels.JSONSchemaSubset
 		outSchema      string
 		expectedNode   string
 		expectedReason string
 	}{
-		{name: "lower-case name", schemas: map[string]models.JSONSchemaSubset{"postRow": {Type: "object"}, "Text": {Type: "object"}}, outSchema: "Text", expectedReason: "schema name must start with a capital letter and use only letters, digits and _"},
-		{name: "name with a dash", schemas: map[string]models.JSONSchemaSubset{"Post-Row": {Type: "object"}, "Text": {Type: "object"}}, outSchema: "Text", expectedReason: "schema name must start with a capital letter and use only letters, digits and _"},
-		{name: "llm schema of type string", schemas: map[string]models.JSONSchemaSubset{"Text": {Type: "string"}}, outSchema: "Text", expectedNode: "draft", expectedReason: `llm output schema "Text" must exist and be an object`},
-		{name: "llm schema missing", schemas: map[string]models.JSONSchemaSubset{"Text": {Type: "object"}}, outSchema: "Ghost", expectedNode: "draft", expectedReason: `llm output schema "Ghost" must exist and be an object`},
+		{name: "lower-case name", schemas: map[string]designmodels.JSONSchemaSubset{"postRow": {Type: "object"}, "Text": {Type: "object"}}, outSchema: "Text", expectedReason: "schema name must start with a capital letter and use only letters, digits and _"},
+		{name: "name with a dash", schemas: map[string]designmodels.JSONSchemaSubset{"Post-Row": {Type: "object"}, "Text": {Type: "object"}}, outSchema: "Text", expectedReason: "schema name must start with a capital letter and use only letters, digits and _"},
+		{name: "llm schema of type string", schemas: map[string]designmodels.JSONSchemaSubset{"Text": {Type: "string"}}, outSchema: "Text", expectedNode: "draft", expectedReason: `llm output schema "Text" must exist and be an object`},
+		{name: "llm schema missing", schemas: map[string]designmodels.JSONSchemaSubset{"Text": {Type: "object"}}, outSchema: "Ghost", expectedNode: "draft", expectedReason: `llm output schema "Ghost" must exist and be an object`},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
 			node := llmNode
-			node.Out = models.NodeOutput{Schema: testCase.outSchema}
-			spec := typeScriptTargetSpecWithNodes([]models.SpecNode{node}, nil)
+			node.Out = designmodels.NodeOutput{Schema: testCase.outSchema}
+			spec := typeScriptTargetSpecWithNodes([]designmodels.SpecNode{node}, nil)
 			spec.Schemas = testCase.schemas
 			target := newTypeScriptTargetForTest(t, typeScriptTargetSchemaTemplates())
 			outputStore := newTypeScriptTargetRecordingStore()
@@ -871,7 +872,7 @@ var (
 // with a .ts ending and imports nothing but node: modules and relative files.
 func TestGeneratedTypeScriptUsesOnlyStrippableSyntax(t *testing.T) {
 	target := newRealTypeScriptTargetForTest(t)
-	for _, spec := range []*models.WorkflowSpec{newXPostingCompileSpec(), newAllKindsCompileSpec()} {
+	for _, spec := range []*designmodels.WorkflowSpec{newXPostingCompileSpec(), newAllKindsCompileSpec()} {
 		outputStore := storage.NewMemoryFileStore()
 
 		result, err := target.Compile(spec, testutil.NewJobSearchIntent(), outputStore)
@@ -972,7 +973,7 @@ func TestTypeScriptTargetCountsTemplatedAndLLMFiles(t *testing.T) {
 	if result.KeptFiles == nil || len(result.KeptFiles) != 0 || result.LLMOwnedFiles == nil {
 		t.Errorf("expected empty, non-nil lists, got kept %#v and owned %#v", result.KeptFiles, result.LLMOwnedFiles)
 	}
-	if result.Target != models.CompileTargetTypeScript || result.OutDirectory != outputStore.RootDirectory() || result.SpecHash != typeScriptTargetTestHash {
+	if result.Target != buildmodels.CompileTargetTypeScript || result.OutDirectory != outputStore.RootDirectory() || result.SpecHash != typeScriptTargetTestHash {
 		t.Errorf("unexpected target, root or hash: %+v", result)
 	}
 	if result.SpecID != "x-scheduled-posts" || result.NodeCount != 5 {
@@ -1079,15 +1080,15 @@ func TestTypeScriptTargetStopsWhenStubExistenceCannotBeChecked(t *testing.T) {
 func TestTypeScriptTargetRendersTheFailureNotifyTarget(t *testing.T) {
 	testCases := []struct {
 		name           string
-		specOnError    *models.SpecErrorPolicy
+		specOnError    *designmodels.SpecErrorPolicy
 		intentNotify   string
 		expectedTarget string
 	}{
-		{name: "spec on_error wins", specOnError: &models.SpecErrorPolicy{Notify: " slack:#ops "}, intentNotify: "email:me", expectedTarget: `"slack:#ops"`},
-		{name: "intent failure_policy when on_error is blank", specOnError: &models.SpecErrorPolicy{Notify: "  "}, intentNotify: "email:me", expectedTarget: `"email:me"`},
+		{name: "spec on_error wins", specOnError: &designmodels.SpecErrorPolicy{Notify: " slack:#ops "}, intentNotify: "email:me", expectedTarget: `"slack:#ops"`},
+		{name: "intent failure_policy when on_error is blank", specOnError: &designmodels.SpecErrorPolicy{Notify: "  "}, intentNotify: "email:me", expectedTarget: `"email:me"`},
 		{name: "intent failure_policy without on_error", specOnError: nil, intentNotify: "email", expectedTarget: `"email"`},
 		{name: "neither", specOnError: nil, intentNotify: "", expectedTarget: `""`},
-		{name: "quotes are escaped", specOnError: &models.SpecErrorPolicy{Notify: `slack:"#ops"`}, intentNotify: "", expectedTarget: `"slack:\"#ops\""`},
+		{name: "quotes are escaped", specOnError: &designmodels.SpecErrorPolicy{Notify: `slack:"#ops"`}, intentNotify: "", expectedTarget: `"slack:\"#ops\""`},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -1113,7 +1114,7 @@ func TestTypeScriptTargetRendersTheFailureNotifyTarget(t *testing.T) {
 // S53 decision F: a nil intent (no failure_policy) still renders an empty notify target.
 func TestTypeScriptTargetRendersAnEmptyNotifyTargetWithoutAnIntent(t *testing.T) {
 	spec := typeScriptTargetSpecWithNodes(typeScriptTargetTransformNodes("only"), nil)
-	spec.Trigger = models.SpecTrigger{Type: models.SpecTriggerWebhook}
+	spec.Trigger = designmodels.SpecTrigger{Type: designmodels.SpecTriggerWebhook}
 	target := newTypeScriptTargetForTest(t, typeScriptTargetTestTemplatesWith("typescript/project/notify.json.tmpl", "<% .NotifyTargetJSON %>"))
 	outputStore := newTypeScriptTargetRecordingStore()
 

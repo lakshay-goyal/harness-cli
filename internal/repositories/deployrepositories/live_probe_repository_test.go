@@ -13,7 +13,7 @@ import (
 
 	"harness_cli/internal/apperrors/deployerrors"
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/deploymodels"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
 )
@@ -25,18 +25,18 @@ const liveProbeRepositoryRunID = "run-20261209T100000-0a1b2c"
 const liveProbeRepositoryFile = "probes/" + liveProbeRepositoryRunID + ".json"
 
 // liveProbeRepositoryExampleRecord is the spec §4.4 probes/<run-id>.json example as a model.
-func liveProbeRepositoryExampleRecord() *models.LiveProbeRecord {
-	return &models.LiveProbeRecord{
-		SchemaVersion:    models.CurrentLiveProbeSchemaVersion,
+func liveProbeRepositoryExampleRecord() *deploymodels.LiveProbeRecord {
+	return &deploymodels.LiveProbeRecord{
+		SchemaVersion:    deploymodels.CurrentLiveProbeSchemaVersion,
 		RunID:            liveProbeRepositoryRunID,
-		Trigger:          models.LiveProbeTriggerDeploy,
+		Trigger:          deploymodels.LiveProbeTriggerDeploy,
 		ProjectDirectory: ".",
 		SpecHash:         "9f2c41aa07be5d3e1c0b8a7f6e5d4c3b2a1908f7e6d5c4b3a29180f7e6d5c4b3",
 		Version:          "spec-9f2c41aa07be",
-		Status:           models.LiveProbeStatusFailed,
-		Nodes: []models.LiveProbeNodeResult{
-			{NodeID: "next_post", Connector: "sheets", Operation: "read_rows", Status: models.LiveProbeNodeOK, LatencyMilliseconds: 412},
-			{NodeID: "fetch_mentions", Connector: "x", Operation: "list_mentions", Status: models.LiveProbeNodeScopeMissing, ErrorCode: "unauthorized", HTTPStatus: 403, LatencyMilliseconds: 98},
+		Status:           deploymodels.LiveProbeStatusFailed,
+		Nodes: []deploymodels.LiveProbeNodeResult{
+			{NodeID: "next_post", Connector: "sheets", Operation: "read_rows", Status: deploymodels.LiveProbeNodeOK, LatencyMilliseconds: 412},
+			{NodeID: "fetch_mentions", Connector: "x", Operation: "list_mentions", Status: deploymodels.LiveProbeNodeScopeMissing, ErrorCode: "unauthorized", HTTPStatus: 403, LatencyMilliseconds: 98},
 		},
 		StartedAt:  time.Date(2026, 12, 9, 10, 0, 0, 0, time.UTC),
 		FinishedAt: time.Date(2026, 12, 9, 10, 0, 2, 0, time.UTC),
@@ -88,7 +88,7 @@ func TestLiveProbeRepositorySavesAndFindsRecords(t *testing.T) {
 	t.Run("finder E39 the same run id saved twice keeps the newer record", func(t *testing.T) {
 		repository := NewLiveProbeRepository(storage.NewMemoryFileStore())
 		newerRecord := liveProbeRepositoryExampleRecord()
-		newerRecord.Status = models.LiveProbeStatusPassed
+		newerRecord.Status = deploymodels.LiveProbeStatusPassed
 		newerRecord.Nodes = newerRecord.Nodes[:1]
 
 		firstError := repository.SaveLiveProbe(liveProbeRepositoryExampleRecord())

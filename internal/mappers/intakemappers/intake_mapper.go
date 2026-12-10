@@ -2,7 +2,8 @@ package intakemappers
 
 import (
 	"harness_cli/internal/dtos/intakedtos"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/intakemodels"
+	"harness_cli/internal/models/sharedmodels"
 )
 
 // intakeIntentPath is the project-relative path of the intent contract that intake prints.
@@ -12,7 +13,7 @@ const intakeIntentPath = ".forge/intent.yaml"
 const intentSignedTimeFormat = "2006-01-02 15:04 UTC"
 
 // ToIntakeResultDTO maps a drafted intent to what `forge intake` prints. Lists are never nil.
-func ToIntakeResultDTO(intent *models.IntentContract) intakedtos.IntakeResultDTO {
+func ToIntakeResultDTO(intent *intakemodels.IntentContract) intakedtos.IntakeResultDTO {
 	resultDTO := intakedtos.IntakeResultDTO{
 		IntentPath:      intakeIntentPath,
 		Goal:            intent.Goal,
@@ -38,7 +39,7 @@ func ToIntakeResultDTO(intent *models.IntentContract) intakedtos.IntakeResultDTO
 }
 
 // ToIntentSignedDTO maps a signed intent to what `forge intent sign` prints; without a signature it is the zero DTO.
-func ToIntentSignedDTO(intent *models.IntentContract) intakedtos.IntentSignedDTO {
+func ToIntentSignedDTO(intent *intakemodels.IntentContract) intakedtos.IntentSignedDTO {
 	if intent == nil || intent.Signature == nil {
 		return intakedtos.IntentSignedDTO{}
 	}
@@ -47,6 +48,6 @@ func ToIntentSignedDTO(intent *models.IntentContract) intakedtos.IntentSignedDTO
 		SignedBy:    intent.Signature.SignedBy,
 		SignedAt:    intent.Signature.SignedAt.UTC().Format(intentSignedTimeFormat),
 		ContentHash: intent.Signature.ContentHash,
-		Gate:        string(models.GateIntentSigned),
+		Gate:        string(sharedmodels.GateIntentSigned),
 	}
 }

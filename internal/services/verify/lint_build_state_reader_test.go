@@ -5,7 +5,7 @@ import (
 	"testing"
 
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/repositories/sharedrepositories"
 	"harness_cli/internal/services/shared"
 	"harness_cli/internal/storage"
@@ -29,7 +29,7 @@ func TestLintBuildStateReaderTreatsNoProjectAsNotBuilt(t *testing.T) {
 	t.Run("a project", func(t *testing.T) {
 		fileStore := storage.NewMemoryFileStore()
 		projectRepository := sharedrepositories.NewProjectRepository(fileStore)
-		buildPassed := &models.ProjectState{SchemaVersion: models.CurrentProjectStateSchemaVersion, Name: "demo", Phases: map[models.ProjectPhase]models.PhaseRecord{models.PhaseBuild: {Status: models.PhaseStatusPassed}}}
+		buildPassed := &sharedmodels.ProjectState{SchemaVersion: sharedmodels.CurrentProjectStateSchemaVersion, Name: "demo", Phases: map[sharedmodels.ProjectPhase]sharedmodels.PhaseRecord{sharedmodels.PhaseBuild: {Status: sharedmodels.PhaseStatusPassed}}}
 		if err := projectRepository.SaveProjectState(buildPassed); err != nil {
 			t.Fatal(err)
 		}
@@ -37,7 +37,7 @@ func TestLintBuildStateReaderTreatsNoProjectAsNotBuilt(t *testing.T) {
 
 		state, err := NewLintBuildStateReader(phaseService).CurrentState()
 
-		if err != nil || state == nil || state.Phases[models.PhaseBuild].Status != models.PhaseStatusPassed {
+		if err != nil || state == nil || state.Phases[sharedmodels.PhaseBuild].Status != sharedmodels.PhaseStatusPassed {
 			t.Fatalf("expected the project's state, got %+v, %v", state, err)
 		}
 	})

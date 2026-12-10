@@ -16,7 +16,9 @@ import (
 
 	"harness_cli/internal/adapters"
 	"harness_cli/internal/apperrors/researcherrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/intakemodels"
+	"harness_cli/internal/models/researchmodels"
+	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/repositories/researchrepositories"
 	"harness_cli/internal/services/intake"
 )
@@ -40,7 +42,7 @@ var researchPublishedDatePattern = regexp.MustCompile(`^[0-9]{4}-[0-9]{2}(-[0-9]
 
 // ResearcherRunSettings is the researcher profile as one facet run uses it.
 type ResearcherRunSettings struct {
-	Profile      *models.AgentProfile
+	Profile      *sharedmodels.AgentProfile
 	SystemPrompt string
 	TokenBudget  int // settings.FacetTokenBudget, or the profile's when that is 0
 }
@@ -69,7 +71,7 @@ type FacetSourceOutput struct {
 
 // guardResearchIntentSigned allows research only for a signed intent that did not change since, with the
 // latest intent_signed gate approved. Lookup errors are returned unchanged.
-func (service *researchFacetService) guardResearchIntentSigned(intent *models.IntentContract) error {
+func (service *researchFacetService) guardResearchIntentSigned(intent *intakemodels.IntentContract) error {
 	if intent == nil {
 		return researcherrors.NewErrResearchIntentNotSigned("no intent")
 	}
@@ -90,17 +92,17 @@ func (service *researchFacetService) guardResearchIntentSigned(intent *models.In
 	if err != nil {
 		return err
 	}
-	if latestResearchIntentSignedDecision(state.Gates) != models.GateDecisionApproved {
+	if latestResearchIntentSignedDecision(state.Gates) != sharedmodels.GateDecisionApproved {
 		return researcherrors.NewErrResearchIntentNotSigned("gate intent_signed is not approved")
 	}
 	return nil
 }
 
 // latestResearchIntentSignedDecision returns the last intent_signed decision (gates are oldest first), or "".
-func latestResearchIntentSignedDecision(gates []models.GateRecord) string {
+func latestResearchIntentSignedDecision(gates []sharedmodels.GateRecord) string {
 	latestDecision := ""
 	for _, gate := range gates {
-		if gate.Gate == models.GateIntentSigned {
+		if gate.Gate == sharedmodels.GateIntentSigned {
 			latestDecision = gate.Decision
 		}
 	}
@@ -109,7 +111,7 @@ func latestResearchIntentSignedDecision(gates []models.GateRecord) string {
 
 // loadResearcherProfile loads the researcher profile and its system prompt. S08 errors are returned unchanged.
 func (service *researchFacetService) loadResearcherProfile() (ResearcherRunSettings, error) {
-	profile, err := service.profileService.GetProfile(models.ProfileResearcher)
+	profile, err := service.profileService.GetProfile(sharedmodels.ProfileResearcher)
 	if err != nil {
 		return ResearcherRunSettings{}, err
 	}
@@ -158,7 +160,7 @@ func ResearchListHas(values []string, wanted string) bool {
 
 // loadOrStartFacetProgress loads research/facets.json, or starts a new one with six pending facets when it
 // does not exist. Progress of another intent is a conflict; a malformed facet list is corrupt.
-func (service *researchFacetService) loadOrStartFacetProgress(intentHash string, now time.Time) (*models.FacetProgress, error) {
+func (service *researchFacetService) loadOrStartFacetProgress(intentHash string, now time.Time) (*researchmodels.FacetProgress, error) {
 	progress, err := service.facetProgressRepository.FindFacetProgress()
 	if errors.Is(err, fs.ErrNotExist) {
 		return newFacetProgress(intentHash, now), nil
@@ -176,23 +178,23 @@ func (service *researchFacetService) loadOrStartFacetProgress(intentHash string,
 }
 
 // newFacetProgress is a fresh progress for one signed intent: six pending facets in PRD order.
-func newFacetProgress(intentHash string, now time.Time) *models.FacetProgress {
-	progress := &models.FacetProgress{
-		SchemaVersion: models.CurrentFacetProgressSchemaVersion,
+func newFacetProgress(intentHash string, now time.Time) *researchmodels.FacetProgress {
+	progress := &researchmodels.FacetProgress{
+		SchemaVersion: researchmodels.CurrentFacetProgressSchemaVersion,
 		IntentHash:    intentHash,
 		CreatedAt:     now,
 		UpdatedAt:     now,
-		Facets:        []models.FacetRecord{},
+		Facets:        []researchmodels.FacetRecord{},
 	}
-	for _, facet := range models.ResearchFacetNames() {
-		progress.Facets = append(progress.Facets, models.FacetRecord{Facet: facet, Status: models.FacetStatusPending})
+	for _, facet := range researchmodels.ResearchFacetNames() {
+		progress.Facets = append(progress.Facets, researchmodels.FacetRecord{Facet: facet, Status: researchmodels.FacetStatusPending})
 	}
 	return progress
 }
 
 // guardFacetProgressShape requires exactly six records, in PRD order, each with a known status.
-func guardFacetProgressShape(progress *models.FacetProgress) error {
-	facetNames := models.ResearchFacetNames()
+func guardFacetProgressShape(progress *researchmodels.FacetProgress) error {
+	facetNames := researchmodels.ResearchFacetNames()
 	if len(progress.Facets) != len(facetNames) {
 		return researcherrors.NewErrFacetProgressCorrupt(researchrepositories.FacetProgressFile,
 			fmt.Sprintf("expected %d facet records, found %d", len(facetNames), len(progress.Facets)), nil)
@@ -202,7 +204,7 @@ func guardFacetProgressShape(progress *models.FacetProgress) error {
 			return researcherrors.NewErrFacetProgressCorrupt(researchrepositories.FacetProgressFile,
 				fmt.Sprintf("facet record %d is %q, expected %q", index+1, record.Facet, facetNames[index]), nil)
 		}
-		if !ResearchListHas(models.FacetStatuses(), record.Status) {
+		if !ResearchListHas(researchmodels.FacetStatuses(), record.Status) {
 			return researcherrors.NewErrFacetProgressCorrupt(researchrepositories.FacetProgressFile,
 				fmt.Sprintf("facet %s has unknown status %q", record.Facet, record.Status), nil)
 		}
@@ -227,7 +229,7 @@ func isTypedFacetFileError(err error) bool {
 
 // guardFacetRunsSucceeded picks the one error of a fan-out, in this order: cancelled, a staged output
 // that could not be saved, then failed facets named in PRD order.
-func guardFacetRunsSucceeded(ctx context.Context, progress *models.FacetProgress, runs []*facetRun) error {
+func guardFacetRunsSucceeded(ctx context.Context, progress *researchmodels.FacetProgress, runs []*facetRun) error {
 	if ctx.Err() != nil {
 		return researcherrors.NewErrResearchCancelled(ctx.Err())
 	}
@@ -239,7 +241,7 @@ func guardFacetRunsSucceeded(ctx context.Context, progress *models.FacetProgress
 	failedFacets := []string{}
 	failureReasons := []string{}
 	for _, record := range progress.Facets {
-		if record.Status == models.FacetStatusFailed {
+		if record.Status == researchmodels.FacetStatusFailed {
 			failedFacets = append(failedFacets, record.Facet)
 			failureReasons = append(failureReasons, record.FailureReason)
 		}
@@ -252,9 +254,9 @@ func guardFacetRunsSucceeded(ctx context.Context, progress *models.FacetProgress
 
 // guardAllFacetsStagedOrAppended allows the append only when all six facets are staged or appended, so
 // claims.jsonl never holds half a research run (D06).
-func guardAllFacetsStagedOrAppended(progress *models.FacetProgress) error {
+func guardAllFacetsStagedOrAppended(progress *researchmodels.FacetProgress) error {
 	for _, record := range progress.Facets {
-		if record.Status != models.FacetStatusStaged && record.Status != models.FacetStatusAppended {
+		if record.Status != researchmodels.FacetStatusStaged && record.Status != researchmodels.FacetStatusAppended {
 			return researcherrors.NewErrResearchInternal(facetsNotStagedReason,
 				errors.New("facet "+record.Facet+" is "+record.Status+", not staged or appended"))
 		}
@@ -301,7 +303,7 @@ func CheckFacetClaim(claim FacetClaimOutput, path string) string {
 	if !researchRuneCountWithin(claim.Claim, maxFacetClaimRunes) {
 		return fmt.Sprintf("%s.claim: must be 1 to %d characters", path, maxFacetClaimRunes)
 	}
-	if !ResearchListHas([]string{models.ClaimLevelMust, models.ClaimLevelShould, models.ClaimLevelCould, models.ClaimLevelInfo}, claim.Level) {
+	if !ResearchListHas([]string{researchmodels.ClaimLevelMust, researchmodels.ClaimLevelShould, researchmodels.ClaimLevelCould, researchmodels.ClaimLevelInfo}, claim.Level) {
 		return fmt.Sprintf("%s.level: %q is not must, should, could or info", path, claim.Level)
 	}
 	if len(claim.Sources) < 1 || len(claim.Sources) > maxFacetSourcesPerClaim {

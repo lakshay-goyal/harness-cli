@@ -12,7 +12,7 @@ import (
 	"testing"
 
 	"harness_cli/internal/assets"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
 )
@@ -30,40 +30,40 @@ const testGenerationSupportPrefix = "tests/nodes/support/"
 
 // testGenerationAllKindsSpec returns a spec with one node of each generated kind (two actions: a read and an unsafe
 // write) plus an llm and a branch node, in a chain, with a London schedule. It also compiles with S34.
-func testGenerationAllKindsSpec() *models.WorkflowSpec {
-	return &models.WorkflowSpec{
+func testGenerationAllKindsSpec() *designmodels.WorkflowSpec {
+	return &designmodels.WorkflowSpec{
 		Version: 1,
 		ID:      "all-kinds-tests",
 		Intent:  ".forge/intent.yaml",
-		Trigger: models.SpecTrigger{Type: models.SpecTriggerSchedule, Cron: "0 9,13,18 * * 1-5", Timezone: "Europe/London"},
-		Schemas: map[string]models.JSONSchemaSubset{
-			"Rows": {Type: "object", Required: []string{"items"}, Properties: map[string]models.JSONSchemaSubset{
-				"items": {Type: "array", Items: &models.JSONSchemaSubset{Type: "string"}},
+		Trigger: designmodels.SpecTrigger{Type: designmodels.SpecTriggerSchedule, Cron: "0 9,13,18 * * 1-5", Timezone: "Europe/London"},
+		Schemas: map[string]designmodels.JSONSchemaSubset{
+			"Rows": {Type: "object", Required: []string{"items"}, Properties: map[string]designmodels.JSONSchemaSubset{
+				"items": {Type: "array", Items: &designmodels.JSONSchemaSubset{Type: "string"}},
 			}},
-			"Shaped": {Type: "object", Required: []string{"items", "count"}, Properties: map[string]models.JSONSchemaSubset{
-				"items": {Type: "array", Items: &models.JSONSchemaSubset{Type: "string"}},
+			"Shaped": {Type: "object", Required: []string{"items", "count"}, Properties: map[string]designmodels.JSONSchemaSubset{
+				"items": {Type: "array", Items: &designmodels.JSONSchemaSubset{Type: "string"}},
 				"count": {Type: "integer"},
 			}},
-			"Summary": {Type: "object", Required: []string{"text"}, Properties: map[string]models.JSONSchemaSubset{"text": {Type: "string"}}},
+			"Summary": {Type: "object", Required: []string{"text"}, Properties: map[string]designmodels.JSONSchemaSubset{"text": {Type: "string"}}},
 		},
-		Nodes: []models.SpecNode{
-			{ID: "start", Kind: models.NodeKindTrigger},
-			{ID: "fetch", Kind: models.NodeKindAction, Uses: "mcp:sheets/read_rows", Effects: models.NodeEffectRead, In: map[string]string{"fired": "start.out"},
-				Out: models.NodeOutput{Schema: "Rows"}, Retry: &models.RetryPolicy{On: []string{"5xx"}, Max: 2, Backoff: models.RetryBackoffExponential},
-				Verify: models.NodeVerify{Fixtures: []string{"rows_ok"}, Assert: []string{"out.items != null"}}},
-			{ID: "shape", Kind: models.NodeKindTransform, In: map[string]string{"items": "fetch.out.items"}, Out: models.NodeOutput{Schema: "Shaped"},
-				Verify: models.NodeVerify{Fixtures: []string{"two_rows"}, Assert: []string{"out.count == 2", "ledger: at most 3 per day"}}},
-			{ID: "review", Kind: models.NodeKindCheck, Rules: []string{"non_empty"}, OnFail: "stop", In: map[string]string{"shape": "shape.out"},
-				Verify: models.NodeVerify{Fixtures: []string{"good_one"}, Mutants: []string{"empty_items", "missing_items"}}},
-			{ID: "write_text", Kind: models.NodeKindLLM, Model: "tier:fast", Prompt: "Summarise the rows.", In: map[string]string{"shape": "shape.out"}, Out: models.NodeOutput{Schema: "Summary"}},
-			{ID: "route", Kind: models.NodeKindBranch, In: map[string]string{"summary": "write_text.out"}},
-			{ID: "each", Kind: models.NodeKindMap, In: map[string]string{"items": "shape.out.items"}},
-			{ID: "pause", Kind: models.NodeKindWait, Timeout: "2h", In: map[string]string{"items": "each.out"}},
-			{ID: "approve", Kind: models.NodeKindHuman, Human: &models.HumanGate{Channel: "email", Timeout: "1h"}, In: map[string]string{"summary": "write_text.out"}},
-			{ID: "publish", Kind: models.NodeKindAction, Uses: "mcp:x/create_post", Effects: models.NodeEffectExternalWrite, In: map[string]string{"text": "write_text.out.text"},
-				IdempotencyKey: "sha256(write_text.out.text)", Replay: models.NodeReplayUnsafe, Timeout: "30s",
-				Retry: &models.RetryPolicy{On: []string{"429", "5xx"}, Max: 3, Backoff: models.RetryBackoffExponential, RespectRetryAfter: true}},
-			{ID: "remember", Kind: models.NodeKindStore, IdempotencyKey: "sha256(run_id, shape.out)", In: map[string]string{"shape": "shape.out"}},
+		Nodes: []designmodels.SpecNode{
+			{ID: "start", Kind: designmodels.NodeKindTrigger},
+			{ID: "fetch", Kind: designmodels.NodeKindAction, Uses: "mcp:sheets/read_rows", Effects: designmodels.NodeEffectRead, In: map[string]string{"fired": "start.out"},
+				Out: designmodels.NodeOutput{Schema: "Rows"}, Retry: &designmodels.RetryPolicy{On: []string{"5xx"}, Max: 2, Backoff: designmodels.RetryBackoffExponential},
+				Verify: designmodels.NodeVerify{Fixtures: []string{"rows_ok"}, Assert: []string{"out.items != null"}}},
+			{ID: "shape", Kind: designmodels.NodeKindTransform, In: map[string]string{"items": "fetch.out.items"}, Out: designmodels.NodeOutput{Schema: "Shaped"},
+				Verify: designmodels.NodeVerify{Fixtures: []string{"two_rows"}, Assert: []string{"out.count == 2", "ledger: at most 3 per day"}}},
+			{ID: "review", Kind: designmodels.NodeKindCheck, Rules: []string{"non_empty"}, OnFail: "stop", In: map[string]string{"shape": "shape.out"},
+				Verify: designmodels.NodeVerify{Fixtures: []string{"good_one"}, Mutants: []string{"empty_items", "missing_items"}}},
+			{ID: "write_text", Kind: designmodels.NodeKindLLM, Model: "tier:fast", Prompt: "Summarise the rows.", In: map[string]string{"shape": "shape.out"}, Out: designmodels.NodeOutput{Schema: "Summary"}},
+			{ID: "route", Kind: designmodels.NodeKindBranch, In: map[string]string{"summary": "write_text.out"}},
+			{ID: "each", Kind: designmodels.NodeKindMap, In: map[string]string{"items": "shape.out.items"}},
+			{ID: "pause", Kind: designmodels.NodeKindWait, Timeout: "2h", In: map[string]string{"items": "each.out"}},
+			{ID: "approve", Kind: designmodels.NodeKindHuman, Human: &designmodels.HumanGate{Channel: "email", Timeout: "1h"}, In: map[string]string{"summary": "write_text.out"}},
+			{ID: "publish", Kind: designmodels.NodeKindAction, Uses: "mcp:x/create_post", Effects: designmodels.NodeEffectExternalWrite, In: map[string]string{"text": "write_text.out.text"},
+				IdempotencyKey: "sha256(write_text.out.text)", Replay: designmodels.NodeReplayUnsafe, Timeout: "30s",
+				Retry: &designmodels.RetryPolicy{On: []string{"429", "5xx"}, Max: 3, Backoff: designmodels.RetryBackoffExponential, RespectRetryAfter: true}},
+			{ID: "remember", Kind: designmodels.NodeKindStore, IdempotencyKey: "sha256(run_id, shape.out)", In: map[string]string{"shape": "shape.out"}},
 		},
 		Edges: [][2]string{
 			{"start", "fetch"}, {"fetch", "shape"}, {"shape", "review"}, {"review", "write_text"}, {"write_text", "route"},
@@ -73,7 +73,7 @@ func testGenerationAllKindsSpec() *models.WorkflowSpec {
 }
 
 // testGenerationGenerate runs GenerateNodeTests with the embedded templates into a fresh memory store.
-func testGenerationGenerate(t *testing.T, spec *models.WorkflowSpec) ([]string, storage.FileStore) {
+func testGenerationGenerate(t *testing.T, spec *designmodels.WorkflowSpec) ([]string, storage.FileStore) {
 	t.Helper()
 
 	outputStore := storage.NewMemoryFileStore()

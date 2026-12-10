@@ -11,7 +11,8 @@ import (
 	"strings"
 	"testing"
 
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/buildmodels"
+	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
 )
@@ -29,7 +30,7 @@ const typeScriptGoldenFileList = "files.txt"
 const typeScriptGoldenRuntimePrefix = "src/runtime/"
 
 // typeScriptGoldenCompile compiles a spec on the embedded templates into a fresh memory store.
-func typeScriptGoldenCompile(t *testing.T, spec *models.WorkflowSpec) (models.CompileResult, storage.FileStore) {
+func typeScriptGoldenCompile(t *testing.T, spec *designmodels.WorkflowSpec) (buildmodels.CompileResult, storage.FileStore) {
 	t.Helper()
 
 	outputStore := storage.NewMemoryFileStore()
@@ -42,7 +43,7 @@ func typeScriptGoldenCompile(t *testing.T, spec *models.WorkflowSpec) (models.Co
 
 // typeScriptGoldenCompare checks every non-runtime output against the golden folder of the case, and files.txt
 // against result.Files. With -update it rewrites the folder instead.
-func typeScriptGoldenCompare(t *testing.T, caseName string, result models.CompileResult, outputStore storage.FileStore) {
+func typeScriptGoldenCompare(t *testing.T, caseName string, result buildmodels.CompileResult, outputStore storage.FileStore) {
 	t.Helper()
 
 	goldenFolder := filepath.Join(typeScriptGoldenFolder, caseName)
@@ -115,7 +116,7 @@ func typeScriptGoldenStoredPaths(t *testing.T, goldenFolder string) []string {
 }
 
 // typeScriptGoldenRewrite replaces the golden folder with the current outputs and files.txt.
-func typeScriptGoldenRewrite(t *testing.T, goldenFolder string, fileList string, result models.CompileResult, outputStore storage.FileStore) {
+func typeScriptGoldenRewrite(t *testing.T, goldenFolder string, fileList string, result buildmodels.CompileResult, outputStore storage.FileStore) {
 	t.Helper()
 
 	if err := os.RemoveAll(goldenFolder); err != nil {

@@ -5,7 +5,9 @@ import (
 	"strings"
 	"testing"
 
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/buildmodels"
+	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/models/sharedmodels"
 )
 
 // buildMapperSpecHash is the 64-hex spec hash of the mapper fixture.
@@ -13,21 +15,21 @@ var buildMapperSpecHash = "3fa9c1d2e4b5" + strings.Repeat("0", 52)
 
 // buildMapperResult is a stopped build: draft built at $0.4213, guard failed L1 with text that holds control
 // characters and unicode, three nodes not started.
-func buildMapperResult() models.BuildResult {
-	return models.BuildResult{
+func buildMapperResult() buildmodels.BuildResult {
+	return buildmodels.BuildResult{
 		Workflow: "x-scheduled-posts\x1b",
 		SpecHash: buildMapperSpecHash,
-		Status:   models.BuildStatusFailed,
-		Nodes: []models.NodeBuildRecord{
-			{NodeID: "next_post", Kind: models.NodeKindAction, Action: models.NodeBuildTemplated, L1Status: models.CheckStatusPass},
-			{NodeID: "draft", Kind: models.NodeKindLLM, Action: models.NodeBuildBuilt, BuilderRuns: 1, CostUSD: 0.4213, Files: []string{"prompts/draft.md", "src/nodes/draft/body.ts"}},
+		Status:   buildmodels.BuildStatusFailed,
+		Nodes: []buildmodels.NodeBuildRecord{
+			{NodeID: "next_post", Kind: designmodels.NodeKindAction, Action: buildmodels.NodeBuildTemplated, L1Status: sharedmodels.CheckStatusPass},
+			{NodeID: "draft", Kind: designmodels.NodeKindLLM, Action: buildmodels.NodeBuildBuilt, BuilderRuns: 1, CostUSD: 0.4213, Files: []string{"prompts/draft.md", "src/nodes/draft/body.ts"}},
 			{
-				NodeID: "guard", Kind: models.NodeKindCheck, Action: models.NodeBuildBuilt, BuilderRuns: 1, CostUSD: 0.31, L1Status: models.CheckStatusFail,
-				Failures: []models.CheckFailure{{Assertion: "mutant duplicate_post\x1b[31m is rejected", Message: "guard returned ok\nfor “café”", NodeID: "guard"}},
+				NodeID: "guard", Kind: designmodels.NodeKindCheck, Action: buildmodels.NodeBuildBuilt, BuilderRuns: 1, CostUSD: 0.31, L1Status: sharedmodels.CheckStatusFail,
+				Failures: []sharedmodels.CheckFailure{{Assertion: "mutant duplicate_post\x1b[31m is rejected", Message: "guard returned ok\nfor “café”", NodeID: "guard"}},
 			},
-			{NodeID: "approve", Kind: models.NodeKindHuman, Action: models.NodeBuildNotStarted},
-			{NodeID: "publish", Kind: models.NodeKindAction, Action: models.NodeBuildNotStarted},
-			{NodeID: "record", Kind: models.NodeKindStore, Action: models.NodeBuildNotStarted},
+			{NodeID: "approve", Kind: designmodels.NodeKindHuman, Action: buildmodels.NodeBuildNotStarted},
+			{NodeID: "publish", Kind: designmodels.NodeKindAction, Action: buildmodels.NodeBuildNotStarted},
+			{NodeID: "record", Kind: designmodels.NodeKindStore, Action: buildmodels.NodeBuildNotStarted},
 		},
 		FailedNodeID:   "guard",
 		TemplatedFiles: 48,

@@ -7,19 +7,19 @@ import (
 
 	"harness_cli/internal/apperrors/deployerrors"
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/deploymodels"
 )
 
 // deployCommandApprovalRunID is the run of the S27 §4.6 approval example.
 const deployCommandApprovalRunID = "run-20261201T180000-0a1b2c"
 
 // deployCommandPending is one pending and one expired approval.
-func deployCommandPending() []models.PendingApproval {
-	return []models.PendingApproval{
-		{RunID: deployCommandApprovalRunID, Entry: models.ApprovalEntry{NodeID: "approve", Status: models.ApprovalStatusPending, Channel: "cli",
+func deployCommandPending() []deploymodels.PendingApproval {
+	return []deploymodels.PendingApproval{
+		{RunID: deployCommandApprovalRunID, Entry: deploymodels.ApprovalEntry{NodeID: "approve", Status: deploymodels.ApprovalStatusPending, Channel: "cli",
 			Summary: "would post to x: Shipping notes for week 49", Payload: json.RawMessage(`{"text":"Shipping notes for week 49"}`),
 			RequestedAt: "2026-12-01T18:00:03.000Z", TimeoutAt: "2026-12-02T18:00:03.000Z"}},
-		{RunID: "run-20261130T090000-bbbbbb", Expired: true, Entry: models.ApprovalEntry{NodeID: "publish", Status: models.ApprovalStatusPending, Channel: "cli",
+		{RunID: "run-20261130T090000-bbbbbb", Expired: true, Entry: deploymodels.ApprovalEntry{NodeID: "publish", Status: deploymodels.ApprovalStatusPending, Channel: "cli",
 			Summary: "would post to x: old", Payload: json.RawMessage(`{}`), RequestedAt: "2026-11-30T09:00:03.000Z", TimeoutAt: "2026-12-01T09:00:03.000Z"}},
 	}
 }
@@ -47,7 +47,7 @@ func TestApprovalCommandsListApproveAndReject(t *testing.T) {
 	})
 
 	t.Run("none", func(t *testing.T) {
-		result := runCommandForTest(t, NewApprovalsCommand(&deployCommandFakeApprovalService{pending: []models.PendingApproval{}}), "")
+		result := runCommandForTest(t, NewApprovalsCommand(&deployCommandFakeApprovalService{pending: []deploymodels.PendingApproval{}}), "")
 
 		if result.ExitCode != sharederrors.ExitCodeSuccess || result.Stdout != "No pending approvals.\n" {
 			t.Errorf("expected `No pending approvals.`, got %q", result.Stdout)
@@ -65,30 +65,30 @@ func TestApprovalCommandsListApproveAndReject(t *testing.T) {
 	})
 
 	t.Run("approve", func(t *testing.T) {
-		deployService := &deployCommandFakeDeployService{outcome: models.RunOutcome{RunID: deployCommandApprovalRunID, Status: models.RunStatusSucceeded, Trigger: models.RunTriggerResume}}
+		deployService := &deployCommandFakeDeployService{outcome: deploymodels.RunOutcome{RunID: deployCommandApprovalRunID, Status: deploymodels.RunStatusSucceeded, Trigger: deploymodels.RunTriggerResume}}
 
 		result := runCommandForTest(t, NewApproveCommand(deployService), "", deployCommandApprovalRunID, "--node", "approve")
 
 		if result.ExitCode != sharederrors.ExitCodeSuccess || result.Stdout != "Approved "+deployCommandApprovalRunID+"/approve; run succeeded\n" {
 			t.Errorf("expected the approve line, got %d and %q (%q)", result.ExitCode, result.Stdout, result.Stderr)
 		}
-		expected := []models.ApprovalDecision{{RunID: deployCommandApprovalRunID, NodeID: "approve", Decision: models.ApprovalStatusApproved, DecidedBy: models.ApprovalDeciderCLI}}
+		expected := []deploymodels.ApprovalDecision{{RunID: deployCommandApprovalRunID, NodeID: "approve", Decision: deploymodels.ApprovalStatusApproved, DecidedBy: deploymodels.ApprovalDeciderCLI}}
 		if !reflect.DeepEqual(deployService.decisions, expected) {
 			t.Errorf("expected %+v, got %+v", expected, deployService.decisions)
 		}
 	})
 
 	t.Run("reject", func(t *testing.T) {
-		deployService := &deployCommandFakeDeployService{outcome: models.RunOutcome{RunID: deployCommandApprovalRunID, Status: models.RunStatusFailed,
-			Trigger: models.RunTriggerResume, FailedNode: "approve", ErrorCode: "approval_rejected"}}
+		deployService := &deployCommandFakeDeployService{outcome: deploymodels.RunOutcome{RunID: deployCommandApprovalRunID, Status: deploymodels.RunStatusFailed,
+			Trigger: deploymodels.RunTriggerResume, FailedNode: "approve", ErrorCode: "approval_rejected"}}
 
 		result := runCommandForTest(t, NewRejectCommand(deployService), "", deployCommandApprovalRunID, "--reason", "bad tone", "--node", "approve")
 
 		if result.ExitCode != sharederrors.ExitCodeSuccess || result.Stdout != "Rejected "+deployCommandApprovalRunID+"/approve; run failed (approval_rejected)\n" {
 			t.Errorf("expected the reject line, got %d and %q (%q)", result.ExitCode, result.Stdout, result.Stderr)
 		}
-		expected := []models.ApprovalDecision{{RunID: deployCommandApprovalRunID, NodeID: "approve", Decision: models.ApprovalStatusRejected,
-			DecidedBy: models.ApprovalDeciderCLI, Reason: "bad tone"}}
+		expected := []deploymodels.ApprovalDecision{{RunID: deployCommandApprovalRunID, NodeID: "approve", Decision: deploymodels.ApprovalStatusRejected,
+			DecidedBy: deploymodels.ApprovalDeciderCLI, Reason: "bad tone"}}
 		if !reflect.DeepEqual(deployService.decisions, expected) {
 			t.Errorf("expected %+v, got %+v", expected, deployService.decisions)
 		}

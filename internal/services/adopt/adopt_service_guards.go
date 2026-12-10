@@ -9,7 +9,10 @@ import (
 
 	"harness_cli/internal/apperrors/adopterrors"
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/adoptmodels"
+	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/models/intakemodels"
+	"harness_cli/internal/models/sharedmodels"
 )
 
 // adoptSpecIDPattern is the shape of a spec id the user may choose with --name.
@@ -68,7 +71,7 @@ func (service *adoptService) guardAdoptCanStart() error {
 	if err != nil {
 		return err
 	}
-	if intakeRecord, hasRecord := state.Phases[models.PhaseIntake]; hasRecord && intakeRecord.Status != models.PhaseStatusPending {
+	if intakeRecord, hasRecord := state.Phases[sharedmodels.PhaseIntake]; hasRecord && intakeRecord.Status != sharedmodels.PhaseStatusPending {
 		return adopterrors.NewErrAdoptWouldOverwrite(adoptIntakeName)
 	}
 	intentExists, intentError := service.intentRepository.IntentExists()
@@ -104,7 +107,7 @@ func (service *adoptService) loadAdoptSource(request AdoptRequest) (string, []by
 }
 
 // guardAdoptCanWrite checks the run is not cancelled and no prompt file is in the way.
-func (service *adoptService) guardAdoptCanWrite(ctx context.Context, prompts []models.AdoptPrompt) error {
+func (service *adoptService) guardAdoptCanWrite(ctx context.Context, prompts []adoptmodels.AdoptPrompt) error {
 	if err := guardAdoptNotCancelled(ctx); err != nil {
 		return err
 	}
@@ -152,7 +155,7 @@ func (service *adoptService) readAdoptSource(sourcePath string, kind string) ([]
 }
 
 // guardAdoptedSpecIsValid runs the S05 rules on the built spec (R17).
-func (service *adoptService) guardAdoptedSpecIsValid(spec *models.WorkflowSpec) error {
+func (service *adoptService) guardAdoptedSpecIsValid(spec *designmodels.WorkflowSpec) error {
 	problems := []string{}
 	for _, problem := range service.specService.CheckSpec(spec) {
 		problems = append(problems, problem.Path+": "+problem.Message)
@@ -164,7 +167,7 @@ func (service *adoptService) guardAdoptedSpecIsValid(spec *models.WorkflowSpec) 
 }
 
 // guardAdoptedIntentIsValid runs the S04 rules on the built intent (R18).
-func (service *adoptService) guardAdoptedIntentIsValid(intent *models.IntentContract) error {
+func (service *adoptService) guardAdoptedIntentIsValid(intent *intakemodels.IntentContract) error {
 	problems := []string{}
 	for _, problem := range service.intentService.CheckIntent(intent) {
 		problems = append(problems, problem.Path+": "+problem.Message)
@@ -184,7 +187,7 @@ func cutAdoptProblems(problems []string) []string {
 }
 
 // guardAdoptPromptsAreNew refuses to overwrite a prompt file that already exists (R19).
-func (service *adoptService) guardAdoptPromptsAreNew(prompts []models.AdoptPrompt) error {
+func (service *adoptService) guardAdoptPromptsAreNew(prompts []adoptmodels.AdoptPrompt) error {
 	for _, prompt := range prompts {
 		exists, err := service.projectFileStore.FileExists(prompt.Path)
 		if err != nil {

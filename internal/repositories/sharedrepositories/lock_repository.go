@@ -1,7 +1,7 @@
 package sharedrepositories
 
 import (
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/storage"
 )
 
@@ -13,9 +13,9 @@ type LockRepository interface {
 	// LockExists reports whether forge.lock was saved before.
 	LockExists() (bool, error)
 	// FindLock reads forge.lock. Unknown keys and broken YAML are errors.
-	FindLock() (*models.ForgeLock, error)
+	FindLock() (*sharedmodels.ForgeLock, error)
 	// SaveLock writes forge.lock in one atomic write.
-	SaveLock(lock *models.ForgeLock) error
+	SaveLock(lock *sharedmodels.ForgeLock) error
 }
 
 type lockRepository struct {
@@ -33,13 +33,13 @@ func (repository *lockRepository) LockExists() (bool, error) {
 }
 
 // FindLock reads and strictly decodes forge.lock.
-func (repository *lockRepository) FindLock() (*models.ForgeLock, error) {
+func (repository *lockRepository) FindLock() (*sharedmodels.ForgeLock, error) {
 	data, err := repository.projectFileStore.ReadFile(forgeLockFileName)
 	if err != nil {
 		return nil, err
 	}
 
-	var lock models.ForgeLock
+	var lock sharedmodels.ForgeLock
 	if err := DecodeYAMLStrict(data, &lock); err != nil {
 		return nil, err
 	}
@@ -47,7 +47,7 @@ func (repository *lockRepository) FindLock() (*models.ForgeLock, error) {
 }
 
 // SaveLock writes the lock as YAML. Empty lists are written as [] and never as null.
-func (repository *lockRepository) SaveLock(lock *models.ForgeLock) error {
+func (repository *lockRepository) SaveLock(lock *sharedmodels.ForgeLock) error {
 	lockToWrite := *lock
 	lockToWrite.Recipes = nonNilLockedItems(lock.Recipes)
 	lockToWrite.Connectors = nonNilLockedItems(lock.Connectors)
@@ -61,9 +61,9 @@ func (repository *lockRepository) SaveLock(lock *models.ForgeLock) error {
 }
 
 // nonNilLockedItems returns an empty list for nil, so YAML shows [].
-func nonNilLockedItems(items []models.LockedItem) []models.LockedItem {
+func nonNilLockedItems(items []sharedmodels.LockedItem) []sharedmodels.LockedItem {
 	if items == nil {
-		return []models.LockedItem{}
+		return []sharedmodels.LockedItem{}
 	}
 	return items
 }

@@ -7,7 +7,7 @@ import (
 	"testing"
 
 	"harness_cli/internal/assets"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
 )
@@ -37,8 +37,8 @@ func TestFindToolCatalogReturnsTheEmbeddedSDKTools(t *testing.T) {
 	if err != nil {
 		t.Fatalf("expected no error, got %v", err)
 	}
-	if catalog.SchemaVersion != models.CurrentToolCatalogSchemaVersion {
-		t.Errorf("expected schema_version %d, got %d", models.CurrentToolCatalogSchemaVersion, catalog.SchemaVersion)
+	if catalog.SchemaVersion != sharedmodels.CurrentToolCatalogSchemaVersion {
+		t.Errorf("expected schema_version %d, got %d", sharedmodels.CurrentToolCatalogSchemaVersion, catalog.SchemaVersion)
 	}
 	expectedCatalog := testutil.TestToolCatalog()
 	if len(catalog.Tools) != len(expectedCatalog.Tools) {
@@ -66,16 +66,16 @@ func TestFindToolCatalogReturnsTheEmbeddedSDKTools(t *testing.T) {
 func TestFindProfileReturnsEmbeddedProfileWhenNoOverride(t *testing.T) {
 	repository := NewProfileRepository(storage.NewMemoryFileStore(), assets.ProfileFiles)
 
-	profile, err := repository.FindProfile(models.ProfileBuilder)
+	profile, err := repository.FindProfile(sharedmodels.ProfileBuilder)
 
 	if err != nil {
 		t.Fatalf("expected no error, got %v", err)
 	}
-	if profile.Name != models.ProfileBuilder {
+	if profile.Name != sharedmodels.ProfileBuilder {
 		t.Errorf("expected name builder, got %q", profile.Name)
 	}
-	if profile.Source != models.ProfileSourceEmbedded {
-		t.Errorf("expected source %q, got %q", models.ProfileSourceEmbedded, profile.Source)
+	if profile.Source != sharedmodels.ProfileSourceEmbedded {
+		t.Errorf("expected source %q, got %q", sharedmodels.ProfileSourceEmbedded, profile.Source)
 	}
 }
 
@@ -87,13 +87,13 @@ func TestFindProfileReturnsOverrideWhenFileExists(t *testing.T) {
 	}
 	repository := NewProfileRepository(forgeFileStore, assets.ProfileFiles)
 
-	profile, err := repository.FindProfile(models.ProfileBuilder)
+	profile, err := repository.FindProfile(sharedmodels.ProfileBuilder)
 
 	if err != nil {
 		t.Fatalf("expected no error, got %v", err)
 	}
-	if profile.Source != models.ProfileSourceOverride {
-		t.Errorf("expected source %q, got %q", models.ProfileSourceOverride, profile.Source)
+	if profile.Source != sharedmodels.ProfileSourceOverride {
+		t.Errorf("expected source %q, got %q", sharedmodels.ProfileSourceOverride, profile.Source)
 	}
 	if profile.Model != "claude-test-model" || profile.MaxTurns != 5 {
 		t.Errorf("expected the override values, got %+v", profile)
@@ -112,7 +112,7 @@ func TestFindProfileWithUnknownKeyReturnsDecodeError(t *testing.T) {
 	}
 	repository := NewProfileRepository(forgeFileStore, assets.ProfileFiles)
 
-	_, err := repository.FindProfile(models.ProfileBuilder)
+	_, err := repository.FindProfile(sharedmodels.ProfileBuilder)
 
 	var decodeError *ProfileDecodeError
 	if !errors.As(err, &decodeError) {
@@ -144,17 +144,17 @@ func TestFindSystemPromptPrefersOverrideFolderThenEmbedded(t *testing.T) {
 		"my.md":      "embedded my prompt",
 		"builder.md": "embedded builder prompt",
 	})
-	overrideProfile := testutil.TestAgentProfile(models.ProfileBuilder, models.ProfileModeBuild, nil, nil, nil)
-	overrideProfile.Source = models.ProfileSourceOverride
+	overrideProfile := testutil.TestAgentProfile(sharedmodels.ProfileBuilder, sharedmodels.ProfileModeBuild, nil, nil, nil)
+	overrideProfile.Source = sharedmodels.ProfileSourceOverride
 	overrideProfile.SystemPromptFile = "my.md"
-	embeddedProfile := testutil.TestAgentProfile(models.ProfileBuilder, models.ProfileModeBuild, nil, nil, nil)
+	embeddedProfile := testutil.TestAgentProfile(sharedmodels.ProfileBuilder, sharedmodels.ProfileModeBuild, nil, nil, nil)
 	missingPromptProfile := overrideProfile
 	missingPromptProfile.SystemPromptFile = "missing.md"
 
 	testCases := []struct {
 		name           string
 		overrideFiles  map[string]string
-		profile        models.AgentProfile
+		profile        sharedmodels.AgentProfile
 		expectedPrompt string
 		expectNotExist bool
 	}{
@@ -265,9 +265,9 @@ func TestListProfilesReturnsTheSevenProfilesInNameOrder(t *testing.T) {
 			t.Fatalf("expected %d profiles, got %d", len(expectedNames), len(profiles))
 		}
 		for profileIndex, profile := range profiles {
-			expectedSource := models.ProfileSourceEmbedded
-			if profile.Name == models.ProfileBuilder {
-				expectedSource = models.ProfileSourceOverride
+			expectedSource := sharedmodels.ProfileSourceEmbedded
+			if profile.Name == sharedmodels.ProfileBuilder {
+				expectedSource = sharedmodels.ProfileSourceOverride
 			}
 			if profile.Name != expectedNames[profileIndex] || profile.Source != expectedSource {
 				t.Errorf("profile %d: expected %s from %s, got %s from %s",

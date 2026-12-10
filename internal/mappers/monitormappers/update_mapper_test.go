@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/monitormodels"
 )
 
 // Branch review B05: the update DTO keeps the --json keys and order of S63 D16, with the shadow run when one ran
@@ -14,17 +14,17 @@ func TestToUpdateResultDTOKeepsTheJSONShape(t *testing.T) {
 	differenceTime := time.Date(2026, 11, 28, 9, 0, 0, 0, time.UTC)
 	testCases := []struct {
 		name         string
-		result       models.UpdateResult
+		result       monitormodels.UpdateResult
 		expectedJSON string
 	}{
 		{
 			name: "with a shadow run",
-			result: models.UpdateResult{
+			result: monitormodels.UpdateResult{
 				UpdateID: "upd-1", Status: "canary", LiveVersion: "v1.0.0", CandidateVersion: "v1.1.0", Bump: "minor",
 				ChangedNodeIDs: []string{"draft"}, ScopedNodeIDs: []string{"draft", "guard"}, ReportPath: "reports/verify-x.json",
-				Shadow: &models.ShadowComparison{BaselineRunID: "b", CandidateRunID: "c", BaselineStatus: "pass", CandidateStatus: "pass",
+				Shadow: &monitormodels.ShadowComparison{BaselineRunID: "b", CandidateRunID: "c", BaselineStatus: "pass", CandidateStatus: "pass",
 					BaselineEffects: 2, CandidateEffects: 3, ExpectedDifferences: 1, UnexpectedDifferences: 0, Passed: true,
-					Differences: []models.ShadowDifference{{At: differenceTime, NodeID: "post", Connector: "x", Operation: "create_post",
+					Differences: []monitormodels.ShadowDifference{{At: differenceTime, NodeID: "post", Connector: "x", Operation: "create_post",
 						BaselineCount: 1, CandidateCount: 2, Expected: true}}},
 				CanaryRunsRequired: 3, GoodCanaryRuns: 1, Cause: "", Reasons: []string{"a"},
 			},
@@ -38,7 +38,7 @@ func TestToUpdateResultDTOKeepsTheJSONShape(t *testing.T) {
 		},
 		{
 			name:   "no shadow run and no lists",
-			result: models.UpdateResult{UpdateID: "upd-2", Status: "aborted"},
+			result: monitormodels.UpdateResult{UpdateID: "upd-2", Status: "aborted"},
 			expectedJSON: `{"update_id":"upd-2","status":"aborted","live_version":"","candidate_version":"","bump":"",` +
 				`"changed_node_ids":null,"scoped_node_ids":null,"report_path":"","shadow":null,"canary_runs_required":0,` +
 				`"good_canary_runs":0,"cause":"","reasons":null}`,

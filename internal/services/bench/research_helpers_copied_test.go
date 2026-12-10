@@ -7,7 +7,8 @@ import (
 
 	"harness_cli/internal/adapters"
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/intakemodels"
+	"harness_cli/internal/models/sharedmodels"
 )
 
 // Test helpers copied from the research phase tests, because a test can only use helpers of its own package.
@@ -58,13 +59,13 @@ func (core *fakeGapCoreAdapter) Fork(ctx context.Context, sessionID string) (str
 
 // fakeGapIntentService returns a fixed intent or a scripted error. Only GetIntent is used.
 type fakeGapIntentService struct {
-	intent   *models.IntentContract
+	intent   *intakemodels.IntentContract
 	getError error
 	calls    int
 }
 
 // GetIntent returns a copy of the intent, or the scripted error.
-func (intents *fakeGapIntentService) GetIntent() (*models.IntentContract, error) {
+func (intents *fakeGapIntentService) GetIntent() (*intakemodels.IntentContract, error) {
 	intents.calls++
 	if intents.getError != nil {
 		return nil, intents.getError
@@ -74,43 +75,43 @@ func (intents *fakeGapIntentService) GetIntent() (*models.IntentContract, error)
 }
 
 // DescribeIntent is not used by the gap analysis.
-func (intents *fakeGapIntentService) DescribeIntent() (models.IntentDescription, error) {
-	return models.IntentDescription{}, errors.New("not used by the gap analysis")
+func (intents *fakeGapIntentService) DescribeIntent() (intakemodels.IntentDescription, error) {
+	return intakemodels.IntentDescription{}, errors.New("not used by the gap analysis")
 }
 
 // ValidateIntent is not used by the gap analysis.
-func (intents *fakeGapIntentService) ValidateIntent() ([]models.ValidationProblem, error) {
+func (intents *fakeGapIntentService) ValidateIntent() ([]sharedmodels.ValidationProblem, error) {
 	return nil, errors.New("not used by the gap analysis")
 }
 
 // CheckIntentFile is not used by the gap analysis.
-func (intents *fakeGapIntentService) CheckIntentFile() (models.IntentCheck, error) {
-	return models.IntentCheck{}, errors.New("not used by the gap analysis")
+func (intents *fakeGapIntentService) CheckIntentFile() (intakemodels.IntentCheck, error) {
+	return intakemodels.IntentCheck{}, errors.New("not used by the gap analysis")
 }
 
 // CheckIntent is not used by the gap analysis.
-func (intents *fakeGapIntentService) CheckIntent(intent *models.IntentContract) []models.ValidationProblem {
+func (intents *fakeGapIntentService) CheckIntent(intent *intakemodels.IntentContract) []sharedmodels.ValidationProblem {
 	return nil
 }
 
 // IntentHash is not used by the gap analysis.
-func (intents *fakeGapIntentService) IntentHash(intent *models.IntentContract) (string, error) {
+func (intents *fakeGapIntentService) IntentHash(intent *intakemodels.IntentContract) (string, error) {
 	return "", errors.New("not used by the gap analysis")
 }
 
 // gapTestIntent is a signed-style intent with every field the prompt's user request block names.
-func gapTestIntent() *models.IntentContract {
-	return &models.IntentContract{
-		SchemaVersion: models.CurrentIntentSchemaVersion,
+func gapTestIntent() *intakemodels.IntentContract {
+	return &intakemodels.IntentContract{
+		SchemaVersion: intakemodels.CurrentIntentSchemaVersion,
 		Goal:          gapTestGoal,
 		OwnerTimezone: "UTC",
-		Trigger:       models.IntentTrigger{Type: models.IntentTriggerSchedule, Every: "weekly mon 09:00"},
-		Inputs:        []models.NamedSource{{Name: "subscribers", Value: "file://subscribers.csv"}},
-		Outputs:       []models.NamedSource{{Name: "newsletter", Value: "email"}},
-		Autonomy:      models.AutonomyApproveEach,
+		Trigger:       intakemodels.IntentTrigger{Type: intakemodels.IntentTriggerSchedule, Every: "weekly mon 09:00"},
+		Inputs:        []intakemodels.NamedSource{{Name: "subscribers", Value: "file://subscribers.csv"}},
+		Outputs:       []intakemodels.NamedSource{{Name: "newsletter", Value: "email"}},
+		Autonomy:      intakemodels.AutonomyApproveEach,
 		Constraints:   []string{"never email people who unsubscribed"},
-		SuccessCriteria: []models.SuccessCriterion{
-			{ID: "SC1", Text: "every message has an unsubscribe link", Check: models.CriterionCheckDeterministic},
+		SuccessCriteria: []intakemodels.SuccessCriterion{
+			{ID: "SC1", Text: "every message has an unsubscribe link", Check: intakemodels.CriterionCheckDeterministic},
 		},
 	}
 }
@@ -118,7 +119,7 @@ func gapTestIntent() *models.IntentContract {
 // fakeGapProfileService returns a researcher profile whose own tool lists are NOT empty, so tests can
 // prove the analysis call drops them.
 type fakeGapProfileService struct {
-	profile        models.AgentProfile
+	profile        sharedmodels.AgentProfile
 	systemPrompt   string
 	getError       error
 	promptError    error
@@ -128,25 +129,25 @@ type fakeGapProfileService struct {
 // newFakeGapProfileService returns the researcher as a profile file would describe it.
 func newFakeGapProfileService() *fakeGapProfileService {
 	return &fakeGapProfileService{
-		profile: models.AgentProfile{
-			SchemaVersion:    models.CurrentAgentProfileSchemaVersion,
-			Name:             models.ProfileResearcher,
+		profile: sharedmodels.AgentProfile{
+			SchemaVersion:    sharedmodels.CurrentAgentProfileSchemaVersion,
+			Name:             sharedmodels.ProfileResearcher,
 			Model:            gapTestProfileModel,
 			SystemPromptFile: "researcher.md",
-			Mode:             models.ProfileModeReadonly,
+			Mode:             sharedmodels.ProfileModeReadonly,
 			AllowedTools:     []string{"WebSearch", "WebFetch", "Write"},
 			WriteAllowlist:   []string{".forge/research/**"},
 			MaxTurns:         gapTestProfileMaxTurns,
 			TokenBudget:      gapTestProfileBudget,
-			ExternalWrites:   models.ExternalWritesDeny,
-			Source:           models.ProfileSourceEmbedded,
+			ExternalWrites:   sharedmodels.ExternalWritesDeny,
+			Source:           sharedmodels.ProfileSourceEmbedded,
 		},
 		systemPrompt: gapTestSystemPrompt,
 	}
 }
 
 // GetProfile records the name and returns a copy of the profile, or the scripted error.
-func (profiles *fakeGapProfileService) GetProfile(name string) (*models.AgentProfile, error) {
+func (profiles *fakeGapProfileService) GetProfile(name string) (*sharedmodels.AgentProfile, error) {
 	profiles.requestedNames = append(profiles.requestedNames, name)
 	if profiles.getError != nil {
 		return nil, profiles.getError
@@ -156,12 +157,12 @@ func (profiles *fakeGapProfileService) GetProfile(name string) (*models.AgentPro
 }
 
 // ListProfiles is not used by the gap analysis.
-func (profiles *fakeGapProfileService) ListProfiles() ([]models.AgentProfile, error) {
-	return []models.AgentProfile{profiles.profile}, nil
+func (profiles *fakeGapProfileService) ListProfiles() ([]sharedmodels.AgentProfile, error) {
+	return []sharedmodels.AgentProfile{profiles.profile}, nil
 }
 
 // GetSystemPrompt returns the fixed system prompt, or the scripted error.
-func (profiles *fakeGapProfileService) GetSystemPrompt(models.AgentProfile) (string, error) {
+func (profiles *fakeGapProfileService) GetSystemPrompt(sharedmodels.AgentProfile) (string, error) {
 	if profiles.promptError != nil {
 		return "", profiles.promptError
 	}
@@ -169,8 +170,8 @@ func (profiles *fakeGapProfileService) GetSystemPrompt(models.AgentProfile) (str
 }
 
 // GetToolCatalog is not used by the gap analysis.
-func (profiles *fakeGapProfileService) GetToolCatalog() (*models.ToolCatalog, error) {
-	return &models.ToolCatalog{}, nil
+func (profiles *fakeGapProfileService) GetToolCatalog() (*sharedmodels.ToolCatalog, error) {
+	return &sharedmodels.ToolCatalog{}, nil
 }
 
 // scriptedGapPrompter answers by question id from a map (one value each). A question with no answer
@@ -178,7 +179,7 @@ func (profiles *fakeGapProfileService) GetToolCatalog() (*models.ToolCatalog, er
 // (1-based) that question returns failError instead.
 type scriptedGapPrompter struct {
 	answers   map[string]string
-	asked     []models.Question
+	asked     []sharedmodels.Question
 	failOnAsk int
 	failError error
 }
@@ -189,18 +190,18 @@ func newScriptedGapPrompter(answers map[string]string) *scriptedGapPrompter {
 }
 
 // Ask records the question and returns its scripted answer.
-func (prompter *scriptedGapPrompter) Ask(question models.Question) (models.Answer, error) {
+func (prompter *scriptedGapPrompter) Ask(question sharedmodels.Question) (sharedmodels.Answer, error) {
 	prompter.asked = append(prompter.asked, question)
 	if prompter.failOnAsk == len(prompter.asked) {
-		return models.Answer{}, prompter.failError
+		return sharedmodels.Answer{}, prompter.failError
 	}
 	value, found := prompter.answers[question.ID]
 	if !found {
 		answer, hasDefault := adapters.DefaultAnswer(question)
 		if !hasDefault {
-			return models.Answer{}, sharederrors.NewErrAnswerMissing(question.ID, question.Slot, gapTestAnswersPath)
+			return sharedmodels.Answer{}, sharederrors.NewErrAnswerMissing(question.ID, question.Slot, gapTestAnswersPath)
 		}
 		return answer, nil
 	}
-	return models.Answer{QuestionID: question.ID, Values: []string{value}}, nil
+	return sharedmodels.Answer{QuestionID: question.ID, Values: []string{value}}, nil
 }

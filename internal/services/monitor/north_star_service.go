@@ -10,12 +10,15 @@ import (
 	"time"
 
 	"harness_cli/internal/apperrors/monitorerrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/deploymodels"
+	"harness_cli/internal/models/monitormodels"
+	"harness_cli/internal/models/sharedmodels"
+	"harness_cli/internal/models/verifymodels"
 	"harness_cli/internal/requests"
 )
 
 // northStarRequiredAge is the 14 days a workflow must be deployed before it is counted.
-const northStarRequiredAge = models.NorthStarKeepDays * 24 * time.Hour
+const northStarRequiredAge = monitormodels.NorthStarKeepDays * 24 * time.Hour
 
 // northStarDay is the length used to turn an age into whole days.
 const northStarDay = 24 * time.Hour
@@ -23,7 +26,7 @@ const northStarDay = 24 * time.Hour
 // NorthStarService measures the verified-and-kept rate of one or more project folders.
 type NorthStarService interface {
 	// MeasureNorthStar reads every folder and returns the measurement. The request must be validated.
-	MeasureNorthStar(request requests.NorthStarRequest) (*models.NorthStarResult, error)
+	MeasureNorthStar(request requests.NorthStarRequest) (*monitormodels.NorthStarResult, error)
 }
 
 type northStarService struct {
@@ -40,22 +43,22 @@ func NewNorthStarService(opener NorthStarProjectOpener, logger *slog.Logger, cur
 // northStarInputs is everything read from one project folder. Every file is read once; a failed read is
 // kept as an error, so the check that needs it can say "unknown".
 type northStarInputs struct {
-	state           *models.ProjectState
+	state           *sharedmodels.ProjectState
 	stateError      error
-	report          *models.VerifyReport
+	report          *verifymodels.VerifyReport
 	reportError     error
-	deployment      *models.Deployment
+	deployment      *deploymodels.Deployment
 	deploymentError error
 	// deploymentMissing is true when deployment.json does not exist (the workflow was never deployed).
 	deploymentMissing bool
-	runs              []models.RunIndexEntry
+	runs              []deploymodels.RunIndexEntry
 	runsError         error
-	labels            []models.AcceptanceLabel
+	labels            []verifymodels.AcceptanceLabel
 	labelsError       error
 }
 
 // MeasureNorthStar measures every folder in argument order and returns the counts and the rate.
-func (service *northStarService) MeasureNorthStar(request requests.NorthStarRequest) (*models.NorthStarResult, error) {
+func (service *northStarService) MeasureNorthStar(request requests.NorthStarRequest) (*monitormodels.NorthStarResult, error) {
 	// 1. Check the input before reading anything.
 	if err := request.Validate(); err != nil {
 		return nil, err
@@ -63,7 +66,7 @@ func (service *northStarService) MeasureNorthStar(request requests.NorthStarRequ
 	now := service.currentTime()
 
 	// 2. Measure every folder, in the order the user gave them. A folder without a project stops everything.
-	workflows := []models.NorthStarWorkflow{}
+	workflows := []monitormodels.NorthStarWorkflow{}
 	for _, projectDirectory := range request.ProjectDirectories {
 		workflow, err := service.measureProject(projectDirectory, now)
 		if err != nil {
@@ -82,14 +85,14 @@ func (service *northStarService) MeasureNorthStar(request requests.NorthStarRequ
 }
 
 // measureProject decides the status of one project folder.
-func (service *northStarService) measureProject(projectDirectory string, now time.Time) (models.NorthStarWorkflow, error) {
+func (service *northStarService) measureProject(projectDirectory string, now time.Time) (monitormodels.NorthStarWorkflow, error) {
 	project := service.opener.OpenNorthStarProject(projectDirectory)
 	if err := service.guardNorthStarProjectExists(project, projectDirectory); err != nil {
-		return models.NorthStarWorkflow{}, err
+		return monitormodels.NorthStarWorkflow{}, err
 	}
 
 	inputs := readNorthStarInputs(project)
-	workflow := models.NorthStarWorkflow{Directory: projectDirectory, Name: northStarWorkflowName(inputs, projectDirectory), Reasons: []string{}}
+	workflow := monitormodels.NorthStarWorkflow{Directory: projectDirectory, Name: northStarWorkflowName(inputs, projectDirectory), Reasons: []string{}}
 	if inputs.deploymentError == nil {
 		workflow.DeployedAt = &inputs.deployment.DeployedAt
 		workflow.AgeDays = northStarAgeInDays(inputs.deployment.DeployedAt, now)
@@ -142,8 +145,8 @@ func northStarAgeInDays(deployedAt time.Time, now time.Time) int {
 }
 
 // evaluateNorthStarChecks runs the five checks in report order.
-func evaluateNorthStarChecks(inputs northStarInputs, now time.Time) []models.NorthStarCheck {
-	return []models.NorthStarCheck{
+func evaluateNorthStarChecks(inputs northStarInputs, now time.Time) []monitormodels.NorthStarCheck {
+	return []monitormodels.NorthStarCheck{
 		checkVerified(inputs),
 		checkDeployedSpecMatches(inputs),
 		checkDeploymentLive(inputs),
@@ -153,41 +156,41 @@ func evaluateNorthStarChecks(inputs northStarInputs, now time.Time) []models.Nor
 }
 
 // decideNorthStarStatus is kept only when all five checks pass; otherwise one reason line per check that is not pass.
-func decideNorthStarStatus(checks []models.NorthStarCheck) (string, []string) {
+func decideNorthStarStatus(checks []monitormodels.NorthStarCheck) (string, []string) {
 	reasons := []string{}
 	for _, check := range checks {
-		if check.Status != models.NorthStarCheckPass {
+		if check.Status != monitormodels.NorthStarCheckPass {
 			reasons = append(reasons, check.Name+": "+check.Reason)
 		}
 	}
 	if len(reasons) == 0 {
-		return models.NorthStarStatusKept, reasons
+		return monitormodels.NorthStarStatusKept, reasons
 	}
-	return models.NorthStarStatusNotKept, reasons
+	return monitormodels.NorthStarStatusNotKept, reasons
 }
 
 // warnAboutUnknownChecks logs one warn line per unknown check: folder, check name and cause, never file content.
-func (service *northStarService) warnAboutUnknownChecks(projectDirectory string, checks []models.NorthStarCheck) {
+func (service *northStarService) warnAboutUnknownChecks(projectDirectory string, checks []monitormodels.NorthStarCheck) {
 	for _, check := range checks {
-		if check.Status == models.NorthStarCheckUnknown {
+		if check.Status == monitormodels.NorthStarCheckUnknown {
 			service.logger.Warn("north star check is unknown", "directory", projectDirectory, "check", check.Name, "cause", check.Reason)
 		}
 	}
 }
 
 // summariseNorthStar counts the statuses and computes rate = kept / eligible (nil when nothing is eligible).
-func summariseNorthStar(workflows []models.NorthStarWorkflow, now time.Time) *models.NorthStarResult {
-	result := &models.NorthStarResult{MeasuredAt: now, KeepDays: models.NorthStarKeepDays, Generated: len(workflows), Workflows: workflows}
+func summariseNorthStar(workflows []monitormodels.NorthStarWorkflow, now time.Time) *monitormodels.NorthStarResult {
+	result := &monitormodels.NorthStarResult{MeasuredAt: now, KeepDays: monitormodels.NorthStarKeepDays, Generated: len(workflows), Workflows: workflows}
 	for _, workflow := range workflows {
 		switch workflow.Status {
-		case models.NorthStarStatusKept:
+		case monitormodels.NorthStarStatusKept:
 			result.Kept++
 			result.Eligible++
-		case models.NorthStarStatusNotKept:
+		case monitormodels.NorthStarStatusNotKept:
 			result.Eligible++
-		case models.NorthStarStatusTooYoung:
+		case monitormodels.NorthStarStatusTooYoung:
 			result.TooYoung++
-		case models.NorthStarStatusNotDeployed:
+		case monitormodels.NorthStarStatusNotDeployed:
 			result.NotDeployed++
 		}
 	}
@@ -199,9 +202,9 @@ func summariseNorthStar(workflows []models.NorthStarWorkflow, now time.Time) *mo
 }
 
 // latestRunPerID keeps the last index line of each run id and drops runs that started before deployedAt.
-func latestRunPerID(entries []models.RunIndexEntry, deployedAt time.Time) []models.RunIndexEntry {
+func latestRunPerID(entries []deploymodels.RunIndexEntry, deployedAt time.Time) []deploymodels.RunIndexEntry {
 	positionByRunID := map[string]int{}
-	latestRuns := []models.RunIndexEntry{}
+	latestRuns := []deploymodels.RunIndexEntry{}
 	for _, entry := range entries {
 		position, seenBefore := positionByRunID[entry.RunID]
 		if seenBefore {
@@ -211,7 +214,7 @@ func latestRunPerID(entries []models.RunIndexEntry, deployedAt time.Time) []mode
 		positionByRunID[entry.RunID] = len(latestRuns)
 		latestRuns = append(latestRuns, entry)
 	}
-	keptRuns := []models.RunIndexEntry{}
+	keptRuns := []deploymodels.RunIndexEntry{}
 	for _, run := range latestRuns {
 		if !run.StartedAt.Before(deployedAt) {
 			keptRuns = append(keptRuns, run)
@@ -221,10 +224,10 @@ func latestRunPerID(entries []models.RunIndexEntry, deployedAt time.Time) []mode
 }
 
 // finishedRunsInOrder returns succeeded/failed runs ordered by StartedAt, then run id.
-func finishedRunsInOrder(runs []models.RunIndexEntry) []models.RunIndexEntry {
-	finishedRuns := []models.RunIndexEntry{}
+func finishedRunsInOrder(runs []deploymodels.RunIndexEntry) []deploymodels.RunIndexEntry {
+	finishedRuns := []deploymodels.RunIndexEntry{}
 	for _, run := range runs {
-		if run.Status == models.RunStatusSucceeded || run.Status == models.RunStatusFailed {
+		if run.Status == deploymodels.RunStatusSucceeded || run.Status == deploymodels.RunStatusFailed {
 			finishedRuns = append(finishedRuns, run)
 		}
 	}
@@ -238,11 +241,11 @@ func finishedRunsInOrder(runs []models.RunIndexEntry) []models.RunIndexEntry {
 }
 
 // countRecentSuccesses counts the succeeded runs that started in the 14 days before now.
-func countRecentSuccesses(finishedRuns []models.RunIndexEntry, now time.Time) int {
+func countRecentSuccesses(finishedRuns []deploymodels.RunIndexEntry, now time.Time) int {
 	windowStart := now.Add(-northStarRequiredAge)
 	count := 0
 	for _, run := range finishedRuns {
-		if run.Status == models.RunStatusSucceeded && !run.StartedAt.Before(windowStart) {
+		if run.Status == deploymodels.RunStatusSucceeded && !run.StartedAt.Before(windowStart) {
 			count++
 		}
 	}
@@ -250,7 +253,7 @@ func countRecentSuccesses(finishedRuns []models.RunIndexEntry, now time.Time) in
 }
 
 // latestLabelSession returns the highest session number, and how many of its labels are thumbs up and in all.
-func latestLabelSession(labels []models.AcceptanceLabel) (int, int, int) {
+func latestLabelSession(labels []verifymodels.AcceptanceLabel) (int, int, int) {
 	latestSession := math.MinInt
 	for _, label := range labels {
 		if label.Session > latestSession {
@@ -264,7 +267,7 @@ func latestLabelSession(labels []models.AcceptanceLabel) (int, int, int) {
 			continue
 		}
 		total++
-		if label.Verdict == models.AcceptanceVerdictPass {
+		if label.Verdict == verifymodels.AcceptanceVerdictPass {
 			thumbsUp++
 		}
 	}
@@ -272,8 +275,8 @@ func latestLabelSession(labels []models.AcceptanceLabel) (int, int, int) {
 }
 
 // northStarCheck builds one check result.
-func northStarCheck(name string, status string, reason string) models.NorthStarCheck {
-	return models.NorthStarCheck{Name: name, Status: status, Reason: reason}
+func northStarCheck(name string, status string, reason string) monitormodels.NorthStarCheck {
+	return monitormodels.NorthStarCheck{Name: name, Status: status, Reason: reason}
 }
 
 // northStarShortHash shows the first 12 characters of a hash (or all of a shorter one).

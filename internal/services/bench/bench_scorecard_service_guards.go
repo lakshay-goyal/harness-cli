@@ -10,7 +10,9 @@ import (
 	"harness_cli/internal/adapters"
 	"harness_cli/internal/apperrors/bencherrors"
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/benchmodels"
+	"harness_cli/internal/models/sharedmodels"
+	"harness_cli/internal/models/verifymodels"
 )
 
 // Reasons a task is infra-blocked, checked in this order.
@@ -79,7 +81,7 @@ func findRunnerBlockedReason(request ScoreRunRequest, taskID string) string {
 
 // findEvidenceBlockedReason returns the first infra reason found in the evidence of a task, or "" when the task can be scored (R05).
 // requestAblation is the ablation the runner applied ("" = read it from the events only).
-func findEvidenceBlockedReason(task *models.BenchTask, evidence *scorecardTaskEvidence, requestAblation string) string {
+func findEvidenceBlockedReason(task *benchmodels.BenchTask, evidence *scorecardTaskEvidence, requestAblation string) string {
 	if runningPhase := findRunningPhase(evidence.state); runningPhase != "" {
 		return ScorecardBlockedInterruptedPrefix + runningPhase
 	}
@@ -89,7 +91,7 @@ func findEvidenceBlockedReason(task *models.BenchTask, evidence *scorecardTaskEv
 	if ablationBlockedReason := findAblationBlockedReason(requestAblation, evidence.events); ablationBlockedReason != "" {
 		return ablationBlockedReason
 	}
-	if evidence.report != nil && evidence.report.Verdict == models.VerdictError {
+	if evidence.report != nil && evidence.report.Verdict == verifymodels.VerdictError {
 		return ScorecardBlockedVerifyInfraError
 	}
 	if evidence.simulationRun == nil {
@@ -116,9 +118,9 @@ func findAblationBlockedReason(requestAblation string, events []adapters.Event) 
 }
 
 // findRunningPhase returns the first pipeline phase whose status is running, or "".
-func findRunningPhase(state *models.ProjectState) string {
-	for _, phaseGate := range models.PipelinePhases() {
-		if state.Phases[phaseGate.Phase].Status == models.PhaseStatusRunning {
+func findRunningPhase(state *sharedmodels.ProjectState) string {
+	for _, phaseGate := range sharedmodels.PipelinePhases() {
+		if state.Phases[phaseGate.Phase].Status == sharedmodels.PhaseStatusRunning {
 			return string(phaseGate.Phase)
 		}
 	}
@@ -126,7 +128,7 @@ func findRunningPhase(state *models.ProjectState) string {
 }
 
 // findMissingSimulationReason says "no_simulation_run" when Forge passed the task and it has oracle checks to evaluate.
-func findMissingSimulationReason(task *models.BenchTask, evidence *scorecardTaskEvidence) string {
+func findMissingSimulationReason(task *benchmodels.BenchTask, evidence *scorecardTaskEvidence) string {
 	hasOracleChecks := len(task.StateOracle.Checks) > 0
 	taskAblation, _ := TaskAblationFromEvents(evidence.events)
 	verified, _ := IsForgeVerifiedForAblation(evidence.report, taskAblation)
@@ -138,9 +140,9 @@ func findMissingSimulationReason(task *models.BenchTask, evidence *scorecardTask
 
 // findSimulationBlockedReason checks the latest simulation run: infra error, window and time zone.
 // When the task has oracle checks and the time zone loads, it keeps the location on the evidence for scoring.
-func findSimulationBlockedReason(task *models.BenchTask, evidence *scorecardTaskEvidence) string {
+func findSimulationBlockedReason(task *benchmodels.BenchTask, evidence *scorecardTaskEvidence) string {
 	run := evidence.simulationRun
-	if run.Layer.Status == models.CheckStatusErrorInfra {
+	if run.Layer.Status == sharedmodels.CheckStatusErrorInfra {
 		return ScorecardBlockedSimulationInfraError
 	}
 	if len(task.StateOracle.Checks) == 0 {

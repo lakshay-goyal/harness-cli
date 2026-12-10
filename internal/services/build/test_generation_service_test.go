@@ -15,7 +15,7 @@ import (
 	"harness_cli/internal/apperrors/builderrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/assets"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/repositories/designrepositories"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
@@ -64,11 +64,11 @@ func newTestGenerationServiceForTest(t *testing.T) TestGenerationService {
 }
 
 // testGenerationXPostingSpec loads the S05 x_posting test data (six nodes, guard mutants, next_post verify block).
-func testGenerationXPostingSpec(t *testing.T) *models.WorkflowSpec {
+func testGenerationXPostingSpec(t *testing.T) *designmodels.WorkflowSpec {
 	t.Helper()
 
-	fileStore := testutil.NewMemoryStoreWithSpec(t, "x_posting_valid.yaml", models.DefaultSpecPath)
-	spec, err := designrepositories.NewSpecRepository(fileStore).FindSpec(models.DefaultSpecPath)
+	fileStore := testutil.NewMemoryStoreWithSpec(t, "x_posting_valid.yaml", designmodels.DefaultSpecPath)
+	spec, err := designrepositories.NewSpecRepository(fileStore).FindSpec(designmodels.DefaultSpecPath)
 	if err != nil {
 		t.Fatalf("could not load x_posting_valid.yaml: %v", err)
 	}
@@ -277,31 +277,31 @@ func TestGenerateNodeTestsWritesOneFilePerSupportedNodeAndReturnsSortedPaths(t *
 // T14 (R02, E02, E03, E33): only support files for llm/agent-only or empty specs; _trigger.test.ts only for a
 // schedule or poll trigger without a trigger node; a node named "trigger" still gets its own file.
 func TestGenerateNodeTestsWritesWorkflowTriggerTestOnlyWithoutTriggerNode(t *testing.T) {
-	llmNode := models.SpecNode{ID: "write_text", Kind: models.NodeKindLLM, Model: "tier:fast", Prompt: "x"}
-	agentNode := models.SpecNode{ID: "research", Kind: models.NodeKindAgent, Tools: []string{"web_search"}, StepCap: 5}
-	triggerNode := models.SpecNode{ID: "start", Kind: models.NodeKindTrigger}
-	transformNamedTrigger := models.SpecNode{ID: "trigger", Kind: models.NodeKindTransform}
-	schedule := models.SpecTrigger{Type: models.SpecTriggerSchedule, Cron: "0 9 * * 1-5", Timezone: "Europe/London"}
-	poll := models.SpecTrigger{Type: models.SpecTriggerPoll, Every: "15m", Timezone: "UTC"}
+	llmNode := designmodels.SpecNode{ID: "write_text", Kind: designmodels.NodeKindLLM, Model: "tier:fast", Prompt: "x"}
+	agentNode := designmodels.SpecNode{ID: "research", Kind: designmodels.NodeKindAgent, Tools: []string{"web_search"}, StepCap: 5}
+	triggerNode := designmodels.SpecNode{ID: "start", Kind: designmodels.NodeKindTrigger}
+	transformNamedTrigger := designmodels.SpecNode{ID: "trigger", Kind: designmodels.NodeKindTransform}
+	schedule := designmodels.SpecTrigger{Type: designmodels.SpecTriggerSchedule, Cron: "0 9 * * 1-5", Timezone: "Europe/London"}
+	poll := designmodels.SpecTrigger{Type: designmodels.SpecTriggerPoll, Every: "15m", Timezone: "UTC"}
 	testCases := []struct {
 		name            string
-		trigger         models.SpecTrigger
-		nodes           []models.SpecNode
+		trigger         designmodels.SpecTrigger
+		nodes           []designmodels.SpecNode
 		expectedPresent []string
 		expectedAbsent  []string
 		onlySupport     bool
 	}{
-		{name: "llm and agent only, webhook", trigger: models.SpecTrigger{Type: models.SpecTriggerWebhook}, nodes: []models.SpecNode{llmNode, agentNode}, onlySupport: true},
-		{name: "no nodes, webhook", trigger: models.SpecTrigger{Type: models.SpecTriggerWebhook}, nodes: []models.SpecNode{}, onlySupport: true},
-		{name: "schedule without trigger node", trigger: schedule, nodes: []models.SpecNode{transformNamedTrigger},
+		{name: "llm and agent only, webhook", trigger: designmodels.SpecTrigger{Type: designmodels.SpecTriggerWebhook}, nodes: []designmodels.SpecNode{llmNode, agentNode}, onlySupport: true},
+		{name: "no nodes, webhook", trigger: designmodels.SpecTrigger{Type: designmodels.SpecTriggerWebhook}, nodes: []designmodels.SpecNode{}, onlySupport: true},
+		{name: "schedule without trigger node", trigger: schedule, nodes: []designmodels.SpecNode{transformNamedTrigger},
 			expectedPresent: []string{"tests/nodes/_trigger.test.ts", "tests/nodes/trigger.test.ts"}},
-		{name: "schedule with trigger node", trigger: schedule, nodes: []models.SpecNode{triggerNode},
+		{name: "schedule with trigger node", trigger: schedule, nodes: []designmodels.SpecNode{triggerNode},
 			expectedPresent: []string{"tests/nodes/start.test.ts"}, expectedAbsent: []string{"tests/nodes/_trigger.test.ts"}},
-		{name: "poll without trigger node", trigger: poll, nodes: []models.SpecNode{llmNode},
+		{name: "poll without trigger node", trigger: poll, nodes: []designmodels.SpecNode{llmNode},
 			expectedPresent: []string{"tests/nodes/_trigger.test.ts"}, expectedAbsent: []string{"tests/nodes/write_text.test.ts"}},
-		{name: "poll with trigger node", trigger: poll, nodes: []models.SpecNode{triggerNode},
+		{name: "poll with trigger node", trigger: poll, nodes: []designmodels.SpecNode{triggerNode},
 			expectedPresent: []string{"tests/nodes/start.test.ts"}, expectedAbsent: []string{"tests/nodes/_trigger.test.ts"}},
-		{name: "manual without trigger node", trigger: models.SpecTrigger{Type: models.SpecTriggerManual}, nodes: []models.SpecNode{}, onlySupport: true},
+		{name: "manual without trigger node", trigger: designmodels.SpecTrigger{Type: designmodels.SpecTriggerManual}, nodes: []designmodels.SpecNode{}, onlySupport: true},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -333,7 +333,7 @@ func TestGenerateNodeTestsWritesWorkflowTriggerTestOnlyWithoutTriggerNode(t *tes
 
 // testGenerationAllKindsWithoutTriggerZone returns the all-kinds spec whose schedule trigger has no tz, so S34
 // compiles it in the intent's owner_timezone.
-func testGenerationAllKindsWithoutTriggerZone() *models.WorkflowSpec {
+func testGenerationAllKindsWithoutTriggerZone() *designmodels.WorkflowSpec {
 	spec := testGenerationAllKindsSpec()
 	spec.Trigger.Timezone = ""
 	return spec
@@ -777,7 +777,7 @@ func TestNodeKindsWithTestFilesMatchesTheGenerators(t *testing.T) {
 	expectedKinds := []string{"action", "transform", "check", "human", "trigger", "store", "wait", "map"}
 
 	kinds := NodeKindsWithTestFiles()
-	kinds[0] = models.NodeKindLLM
+	kinds[0] = designmodels.NodeKindLLM
 	kindsAgain := NodeKindsWithTestFiles()
 
 	if !reflect.DeepEqual(kindsAgain, expectedKinds) {
@@ -793,7 +793,7 @@ func TestNodeKindsWithTestFilesMatchesTheGenerators(t *testing.T) {
 	if !reflect.DeepEqual(generatorKinds, sortedExpected) {
 		t.Errorf("expected one generator per kind %v, got %v", sortedExpected, generatorKinds)
 	}
-	for _, kindWithoutFile := range []string{models.NodeKindLLM, models.NodeKindAgent, models.NodeKindBranch} {
+	for _, kindWithoutFile := range []string{designmodels.NodeKindLLM, designmodels.NodeKindAgent, designmodels.NodeKindBranch} {
 		if testGenerationContains(kindsAgain, kindWithoutFile) {
 			t.Errorf("expected no %s in %v", kindWithoutFile, kindsAgain)
 		}
@@ -802,12 +802,12 @@ func TestNodeKindsWithTestFilesMatchesTheGenerators(t *testing.T) {
 
 // T32 (R02, E03): a node whose kind is unknown or blank has no generator, so it gets no file and no error.
 func TestGenerateNodeTestsSkipsNodesWithoutAGenerator(t *testing.T) {
-	spec := typeScriptTargetSpecWithNodes([]models.SpecNode{
+	spec := typeScriptTargetSpecWithNodes([]designmodels.SpecNode{
 		{ID: "mystery", Kind: "teleport"},
 		{ID: "blank", Kind: ""},
 		testGenerationGuardNode(nil, []string{"dead_link"}),
 	}, nil)
-	spec.Trigger = models.SpecTrigger{Type: models.SpecTriggerWebhook}
+	spec.Trigger = designmodels.SpecTrigger{Type: designmodels.SpecTriggerWebhook}
 
 	paths, err := newTestGenerationServiceForTest(t).GenerateNodeTests(spec, storage.NewMemoryFileStore())
 
@@ -829,7 +829,7 @@ func TestGenerateNodeTestsRejectsNodeIdsThatAreNotSafePaths(t *testing.T) {
 		t.Run(unsafeIdentifier, func(t *testing.T) {
 			checkNode := testGenerationGuardNode(nil, []string{"dead_link"})
 			checkNode.ID = unsafeIdentifier
-			spec := typeScriptTargetSpecWithNodes([]models.SpecNode{checkNode}, nil)
+			spec := typeScriptTargetSpecWithNodes([]designmodels.SpecNode{checkNode}, nil)
 			recordingStore := newTestGenerationRecordingStore()
 
 			paths, err := newTestGenerationServiceForTest(t).GenerateNodeTests(spec, recordingStore)
@@ -845,7 +845,7 @@ func TestGenerateNodeTestsRejectsNodeIdsThatAreNotSafePaths(t *testing.T) {
 // T34 (R04, E05): two nodes with one id would write one test path twice, so the run stops with
 // ErrRenderingTemplate (exit 1) and writes nothing.
 func TestGenerateNodeTestsRejectsTwoNodesWithOneIdAndWritesNothing(t *testing.T) {
-	spec := typeScriptTargetSpecWithNodes([]models.SpecNode{
+	spec := typeScriptTargetSpecWithNodes([]designmodels.SpecNode{
 		testGenerationGuardNode(nil, []string{"dead_link"}),
 		testGenerationGuardNode(nil, []string{"other"}),
 	}, nil)
@@ -865,7 +865,7 @@ func TestGenerateNodeTestsWritesEachFixtureStubOnceAndListsEachPathOnce(t *testi
 	firstGuard := testGenerationGuardNode([]string{"fresh_post", "tests/fixtures/guard/cases/fresh_post.json"}, []string{"dead_link", "dead_link"})
 	secondGuard := testGenerationGuardNode([]string{"tests/fixtures/guard/cases/fresh_post.json"}, []string{"tests/fixtures/guard/mutants/dead_link.json"})
 	secondGuard.ID = "guard_two"
-	spec := typeScriptTargetSpecWithNodes([]models.SpecNode{firstGuard, secondGuard}, nil)
+	spec := typeScriptTargetSpecWithNodes([]designmodels.SpecNode{firstGuard, secondGuard}, nil)
 	recordingStore := newTestGenerationRecordingStore()
 
 	paths, err := newTestGenerationServiceForTest(t).GenerateNodeTests(spec, recordingStore)

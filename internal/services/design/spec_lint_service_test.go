@@ -11,7 +11,8 @@ import (
 	"harness_cli/internal/apperrors/designerrors"
 	"harness_cli/internal/apperrors/researcherrors"
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/models/researchmodels"
 	"harness_cli/internal/repositories/designrepositories"
 	"harness_cli/internal/repositories/intakerepositories"
 	"harness_cli/internal/repositories/researchrepositories"
@@ -26,7 +27,7 @@ const lintClaimsFile = "research/claims.jsonl"
 // fakeLintRule is a lint rule that returns fixed findings and remembers every input it was given.
 type fakeLintRule struct {
 	identifier  string
-	findings    []models.LintFinding
+	findings    []designmodels.LintFinding
 	seenInputs  []lintrules.LintInput
 	callHistory *[]string
 }
@@ -38,12 +39,12 @@ func (rule *fakeLintRule) ID() string { return rule.identifier }
 func (rule *fakeLintRule) Title() string { return "fake-" + rule.identifier }
 
 // Check remembers the input (and the call order, when asked) and returns a copy of the fixed findings.
-func (rule *fakeLintRule) Check(input lintrules.LintInput) []models.LintFinding {
+func (rule *fakeLintRule) Check(input lintrules.LintInput) []designmodels.LintFinding {
 	rule.seenInputs = append(rule.seenInputs, input)
 	if rule.callHistory != nil {
 		*rule.callHistory = append(*rule.callHistory, rule.identifier)
 	}
-	return append([]models.LintFinding(nil), rule.findings...)
+	return append([]designmodels.LintFinding(nil), rule.findings...)
 }
 
 // lintCountingFileStore records every path that is checked or read, then passes the call on.
@@ -96,7 +97,7 @@ type lintNilSpecRepository struct {
 func (lintNilSpecRepository) SpecExists(string) (bool, error) { return true, nil }
 
 // FindSpec returns nothing and no error.
-func (lintNilSpecRepository) FindSpec(string) (*models.WorkflowSpec, error) { return nil, nil }
+func (lintNilSpecRepository) FindSpec(string) (*designmodels.WorkflowSpec, error) { return nil, nil }
 
 // StorageLocation names the path inside a fake folder.
 func (lintNilSpecRepository) StorageLocation(path string) string { return "fake:///" + path }
@@ -122,7 +123,7 @@ func newTestSpecLintServiceWithLogger(fileStore storage.FileStore, rules []lintr
 func newLintSpecStore(t *testing.T, fileName string) storage.FileStore {
 	t.Helper()
 
-	return testutil.NewMemoryStoreWithSpec(t, fileName, models.DefaultSpecPath)
+	return testutil.NewMemoryStoreWithSpec(t, fileName, designmodels.DefaultSpecPath)
 }
 
 // lintWriteFile writes one file into the store or fails the test.
@@ -176,7 +177,7 @@ func TestLintSpecWithNoRulesOrDuplicateRuleIDsReturnsMisconfigured(t *testing.T)
 			if err.Error() != testCase.expectedMessage {
 				t.Errorf("expected message %q, got %q", testCase.expectedMessage, err.Error())
 			}
-			if !reflect.DeepEqual(report, models.LintReport{}) {
+			if !reflect.DeepEqual(report, designmodels.LintReport{}) {
 				t.Errorf("expected an empty report that does not pass, got %+v", report)
 			}
 			if len(countingStore.touchedPaths) != 0 {
@@ -412,7 +413,7 @@ func TestLintSpecBuildsTheRuleInputFromTheProject(t *testing.T) {
 		if err := intakerepositories.NewIntentRepository(fileStore).SaveIntent(testutil.NewJobSearchIntent()); err != nil {
 			t.Fatalf("could not save the intent: %v", err)
 		}
-		claims := []models.Claim{testutil.NewTestClaim("C7", models.ClaimFacetPlatform, models.ClaimLevelMust)}
+		claims := []researchmodels.Claim{testutil.NewTestClaim("C7", researchmodels.ClaimFacetPlatform, researchmodels.ClaimLevelMust)}
 		if err := researchrepositories.NewResearchRepository(fileStore).ReplaceClaims(claims); err != nil {
 			t.Fatalf("could not save the claims: %v", err)
 		}
@@ -485,25 +486,25 @@ func lintAssertLaterFieldsAreEmpty(t *testing.T, input lintrules.LintInput) {
 // T19 (R01, R09, E25, E30): rules run in id order; findings are normalised and sorted by rule, node, path and message.
 func TestLintSpecRunsRulesInIDOrderAndSortsFindings(t *testing.T) {
 	callHistory := []string{}
-	secondRule := &fakeLintRule{identifier: "L0-02", callHistory: &callHistory, findings: []models.LintFinding{
+	secondRule := &fakeLintRule{identifier: "L0-02", callHistory: &callHistory, findings: []designmodels.LintFinding{
 		{RuleID: "", Severity: "fatal", NodeID: "b", Path: "nodes[1]", Message: "second rule error"},
-		{RuleID: "L0-02", Severity: models.LintSeverityWarning, NodeID: "a", Path: "nodes[0]", Message: "second rule warning"},
+		{RuleID: "L0-02", Severity: designmodels.LintSeverityWarning, NodeID: "a", Path: "nodes[0]", Message: "second rule warning"},
 	}}
-	firstRule := &fakeLintRule{identifier: "L0-01", callHistory: &callHistory, findings: []models.LintFinding{
+	firstRule := &fakeLintRule{identifier: "L0-01", callHistory: &callHistory, findings: []designmodels.LintFinding{
 		{RuleID: "L0-01", Severity: "", NodeID: "z", Path: "nodes[2]", Message: "blank severity"},
-		{RuleID: "L0-01", Severity: models.LintSeverityError, NodeID: "a", Path: "nodes[0]", Message: "beta"},
-		{RuleID: "L0-01", Severity: models.LintSeverityError, NodeID: "a", Path: "nodes[0]", Message: "alpha"},
+		{RuleID: "L0-01", Severity: designmodels.LintSeverityError, NodeID: "a", Path: "nodes[0]", Message: "beta"},
+		{RuleID: "L0-01", Severity: designmodels.LintSeverityError, NodeID: "a", Path: "nodes[0]", Message: "alpha"},
 	}}
 	service := newTestSpecLintService(newLintSpecStore(t, "x_posting_valid.yaml"), []lintrules.Rule{secondRule, firstRule})
 
 	report, err := service.LintSpec("spec.yaml")
 
-	expectedFindings := []models.LintFinding{
-		{RuleID: "L0-01", Severity: models.LintSeverityError, NodeID: "a", Path: "nodes[0]", Message: "alpha"},
-		{RuleID: "L0-01", Severity: models.LintSeverityError, NodeID: "a", Path: "nodes[0]", Message: "beta"},
-		{RuleID: "L0-01", Severity: models.LintSeverityError, NodeID: "z", Path: "nodes[2]", Message: "blank severity"},
-		{RuleID: "L0-02", Severity: models.LintSeverityWarning, NodeID: "a", Path: "nodes[0]", Message: "second rule warning"},
-		{RuleID: "L0-02", Severity: models.LintSeverityError, NodeID: "b", Path: "nodes[1]", Message: "second rule error"},
+	expectedFindings := []designmodels.LintFinding{
+		{RuleID: "L0-01", Severity: designmodels.LintSeverityError, NodeID: "a", Path: "nodes[0]", Message: "alpha"},
+		{RuleID: "L0-01", Severity: designmodels.LintSeverityError, NodeID: "a", Path: "nodes[0]", Message: "beta"},
+		{RuleID: "L0-01", Severity: designmodels.LintSeverityError, NodeID: "z", Path: "nodes[2]", Message: "blank severity"},
+		{RuleID: "L0-02", Severity: designmodels.LintSeverityWarning, NodeID: "a", Path: "nodes[0]", Message: "second rule warning"},
+		{RuleID: "L0-02", Severity: designmodels.LintSeverityError, NodeID: "b", Path: "nodes[1]", Message: "second rule error"},
 	}
 	if !reflect.DeepEqual(report.Findings, expectedFindings) {
 		t.Errorf("expected findings\n%+v\ngot\n%+v", expectedFindings, report.Findings)
@@ -522,8 +523,8 @@ func TestLintSpecRunsRulesInIDOrderAndSortsFindings(t *testing.T) {
 
 // T20 (R02): warnings never fail; no findings gives an empty, non-nil list.
 func TestLintSpecWithOnlyWarningsPasses(t *testing.T) {
-	warningRule := &fakeLintRule{identifier: "L0-02", findings: []models.LintFinding{
-		{RuleID: "L0-02", Severity: models.LintSeverityWarning, NodeID: "publish", Path: "nodes[4].in.link", Message: "optional"},
+	warningRule := &fakeLintRule{identifier: "L0-02", findings: []designmodels.LintFinding{
+		{RuleID: "L0-02", Severity: designmodels.LintSeverityWarning, NodeID: "publish", Path: "nodes[4].in.link", Message: "optional"},
 	}}
 	warningService := newTestSpecLintService(newLintSpecStore(t, "x_posting_valid.yaml"), []lintrules.Rule{warningRule})
 	cleanService := newTestSpecLintService(newLintSpecStore(t, "x_posting_valid.yaml"), []lintrules.Rule{lintPassingRule()})
@@ -555,9 +556,9 @@ func TestLintSpecWithAnErrorFindingReturnsReportAndLintFailed(t *testing.T) {
 
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
-			findings := []models.LintFinding{{RuleID: "L0-01", Severity: models.LintSeverityWarning, Path: "edges", Message: "just a warning"}}
+			findings := []designmodels.LintFinding{{RuleID: "L0-01", Severity: designmodels.LintSeverityWarning, Path: "edges", Message: "just a warning"}}
 			for index := 0; index < testCase.errorCount; index++ {
-				findings = append(findings, models.LintFinding{RuleID: "L0-01", Severity: models.LintSeverityError, Path: "nodes", Message: "error " + string(rune('a'+index))})
+				findings = append(findings, designmodels.LintFinding{RuleID: "L0-01", Severity: designmodels.LintSeverityError, Path: "nodes", Message: "error " + string(rune('a'+index))})
 			}
 			service := newTestSpecLintService(newLintSpecStore(t, "x_posting_valid.yaml"), []lintrules.Rule{&fakeLintRule{identifier: "L0-01", findings: findings}})
 
@@ -581,43 +582,43 @@ func TestLintSpecWithAnErrorFindingReturnsReportAndLintFailed(t *testing.T) {
 }
 
 // lintLinkWarning is the warning every x-posting fixture gives: DraftPost requires only text.
-var lintLinkWarning = models.LintFinding{
-	RuleID: "L0-02", Severity: models.LintSeverityWarning, NodeID: "publish", Path: "nodes[4].in.link",
+var lintLinkWarning = designmodels.LintFinding{
+	RuleID: "L0-02", Severity: designmodels.LintSeverityWarning, NodeID: "publish", Path: "nodes[4].in.link",
 	Message: "input link of publish binds draft.out.link, which DraftPost does not require; publish may receive no value",
 }
 
 // lintFixtureError builds one expected error finding for T22.
-func lintFixtureError(ruleIdentifier string, nodeIdentifier string, path string, message string) models.LintFinding {
-	return models.LintFinding{RuleID: ruleIdentifier, Severity: models.LintSeverityError, NodeID: nodeIdentifier, Path: path, Message: message}
+func lintFixtureError(ruleIdentifier string, nodeIdentifier string, path string, message string) designmodels.LintFinding {
+	return designmodels.LintFinding{RuleID: ruleIdentifier, Severity: designmodels.LintSeverityError, NodeID: nodeIdentifier, Path: path, Message: message}
 }
 
 // T22 (R01, R02, R12, R13, R15, R16, R17; PRD §17 M0): the real rules pass and fail the x-posting examples correctly.
 func TestLintSpecOnTheXPostingExamplesPassesAndFailsCorrectly(t *testing.T) {
 	testCases := []struct {
 		fileName         string
-		expectedFindings []models.LintFinding
+		expectedFindings []designmodels.LintFinding
 		expectedErrors   int
 	}{
-		{fileName: "x_posting_valid.yaml", expectedFindings: []models.LintFinding{lintLinkWarning}},
-		{fileName: "lint_l0_01_cycle.yaml", expectedErrors: 2, expectedFindings: []models.LintFinding{
+		{fileName: "x_posting_valid.yaml", expectedFindings: []designmodels.LintFinding{lintLinkWarning}},
+		{fileName: "lint_l0_01_cycle.yaml", expectedErrors: 2, expectedFindings: []designmodels.LintFinding{
 			lintFixtureError("L0-01", "", "edges", "no node can start the workflow: every node has an incoming edge"),
 			lintFixtureError("L0-01", "approve", "edges", "nodes approve, draft, guard, next_post, publish, record form a cycle that does not pass through a map node"),
 			lintLinkWarning,
 		}},
-		{fileName: "lint_l0_01_unreachable.yaml", expectedErrors: 2, expectedFindings: []models.LintFinding{
+		{fileName: "lint_l0_01_unreachable.yaml", expectedErrors: 2, expectedFindings: []designmodels.LintFinding{
 			lintFixtureError("L0-01", "archive", "nodes[6]", "archive has no edges, so it is not connected to the workflow"),
 			lintFixtureError("L0-02", "archive", "nodes[6].in.row", "input row of archive binds next_post, but next_post is not upstream of archive (no edge path)"),
 			lintLinkWarning,
 		}},
-		{fileName: "lint_l0_02_binding_not_upstream.yaml", expectedErrors: 1, expectedFindings: []models.LintFinding{
+		{fileName: "lint_l0_02_binding_not_upstream.yaml", expectedErrors: 1, expectedFindings: []designmodels.LintFinding{
 			lintFixtureError("L0-02", "draft", "nodes[1].in.row", "input row of draft binds publish, but publish is not upstream of draft (no edge path)"),
 			lintLinkWarning,
 		}},
-		{fileName: "lint_l0_02_unknown_field.yaml", expectedErrors: 1, expectedFindings: []models.LintFinding{
+		{fileName: "lint_l0_02_unknown_field.yaml", expectedErrors: 1, expectedFindings: []designmodels.LintFinding{
 			lintLinkWarning,
 			lintFixtureError("L0-02", "publish", "nodes[4].in.text", "input text of publish binds draft.out.body: DraftPost has no field body"),
 		}},
-		{fileName: "broken_bindings.yaml", expectedErrors: 2, expectedFindings: []models.LintFinding{
+		{fileName: "broken_bindings.yaml", expectedErrors: 2, expectedFindings: []designmodels.LintFinding{
 			lintFixtureError("L0-02", "draft", "nodes[1].in.row", "input row of draft binds unknown node ghost"),
 			lintLinkWarning,
 			lintFixtureError("L0-02", "publish", "nodes[4].in.text", "input text of publish binds draft.text, which is not <node>.out or <node>.out.<field>"),

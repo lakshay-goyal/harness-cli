@@ -15,7 +15,11 @@ import (
 	"harness_cli/internal/adapters"
 	"harness_cli/internal/apperrors/monitorerrors"
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/deploymodels"
+	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/models/monitormodels"
+	"harness_cli/internal/models/sharedmodels"
+	"harness_cli/internal/models/verifymodels"
 	"harness_cli/internal/services/build"
 	"harness_cli/internal/services/design"
 	"harness_cli/internal/validators"
@@ -85,7 +89,7 @@ func validateUpdateChange(change string) error {
 // isUpdateTriggerKind allows a blank kind (user_request) and the three S56 trigger kinds, spelled exactly.
 func isUpdateTriggerKind(kind string) bool {
 	switch kind {
-	case "", models.VersionTriggerUserRequest, models.VersionTriggerMonitorAlert, models.VersionTriggerResearchExpiry:
+	case "", deploymodels.VersionTriggerUserRequest, deploymodels.VersionTriggerMonitorAlert, deploymodels.VersionTriggerResearchExpiry:
 		return true
 	}
 	return false
@@ -102,7 +106,7 @@ func hasUpdateControlCharacter(text string, allowed string) bool {
 }
 
 // guardNoUpdateInProgress refuses to start while updates/current/update.json exists (R04).
-func guardNoUpdateInProgress(record *models.UpdateRecord) error {
+func guardNoUpdateInProgress(record *monitormodels.UpdateRecord) error {
 	if record == nil {
 		return nil
 	}
@@ -110,7 +114,7 @@ func guardNoUpdateInProgress(record *models.UpdateRecord) error {
 }
 
 // guardDeploymentStatus needs one of the allowed deployment statuses (R05, R44).
-func guardDeploymentStatus(deployment *models.Deployment, allowedStatuses []string) error {
+func guardDeploymentStatus(deployment *deploymodels.Deployment, allowedStatuses []string) error {
 	for _, allowedStatus := range allowedStatuses {
 		if deployment.Status == allowedStatus {
 			return nil
@@ -120,11 +124,11 @@ func guardDeploymentStatus(deployment *models.Deployment, allowedStatuses []stri
 }
 
 // guardLiveSpecMatchesDeployment refuses a spec.yaml edited by hand after deploy (R06, R44).
-func guardLiveSpecMatchesDeployment(liveSpecHash string, deployment *models.Deployment) error {
+func guardLiveSpecMatchesDeployment(liveSpecHash string, deployment *deploymodels.Deployment) error {
 	if liveSpecHash == deployment.SpecHash {
 		return nil
 	}
-	return monitorerrors.NewErrUpdateLiveMismatch(models.DefaultSpecPath, monitorerrors.UpdateLiveSourceDeployment, liveSpecHash, deployment.SpecHash)
+	return monitorerrors.NewErrUpdateLiveMismatch(designmodels.DefaultSpecPath, monitorerrors.UpdateLiveSourceDeployment, liveSpecHash, deployment.SpecHash)
 }
 
 // guardLiveVersionMatchesDeployment refuses a live version whose meta.json is not what is deployed, which is what
@@ -138,29 +142,29 @@ func guardLiveVersionMatchesDeployment(live updateLiveState) error {
 }
 
 // guardUsablePlan refuses a plan with no change (R14) and a bump that is not patch, minor or major.
-func guardUsablePlan(plan models.ReverifyPlan) error {
+func guardUsablePlan(plan designmodels.ReverifyPlan) error {
 	if plan.NoChanges {
 		return monitorerrors.NewErrUpdateNoChange()
 	}
 	switch plan.Bump {
-	case models.VersionBumpPatch, models.VersionBumpMinor, models.VersionBumpMajor:
+	case designmodels.VersionBumpPatch, designmodels.VersionBumpMinor, designmodels.VersionBumpMajor:
 		return nil
 	}
 	return monitorerrors.NewErrUpdatePlanInvalid(fmt.Sprintf("bump %q is not patch, minor or major", plan.Bump))
 }
 
 // guardUpdateInCanary lets --check run only while the update is in its canary (R38).
-func guardUpdateInCanary(record *models.UpdateRecord) error {
-	if record.Status == models.UpdateStatusCanary {
+func guardUpdateInCanary(record *monitormodels.UpdateRecord) error {
+	if record.Status == monitormodels.UpdateStatusCanary {
 		return nil
 	}
 	return monitorerrors.NewErrUpdateNotInCanary(record.Status)
 }
 
 // guardDeploymentRunsCandidate refuses --check when someone undeployed or deployed another spec (R32).
-func guardDeploymentRunsCandidate(record *models.UpdateRecord, deployment *models.Deployment) error {
-	if deployment.Status == models.DeploymentStatusUndeployed {
-		return monitorerrors.NewErrUpdateDeploymentChanged(record.CandidateSpecHash, models.DeploymentStatusUndeployed)
+func guardDeploymentRunsCandidate(record *monitormodels.UpdateRecord, deployment *deploymodels.Deployment) error {
+	if deployment.Status == deploymodels.DeploymentStatusUndeployed {
+		return monitorerrors.NewErrUpdateDeploymentChanged(record.CandidateSpecHash, deploymodels.DeploymentStatusUndeployed)
 	}
 	if deployment.SpecHash != record.CandidateSpecHash {
 		return monitorerrors.NewErrUpdateDeploymentChanged(record.CandidateSpecHash, deployment.SpecHash)
@@ -171,29 +175,29 @@ func guardDeploymentRunsCandidate(record *models.UpdateRecord, deployment *model
 // updateTouchedLive reports whether an update in this status may have changed the live folders, so --abort must
 // put the baseline back (R37).
 func updateTouchedLive(status string) bool {
-	return status == models.UpdateStatusCanary || status == models.UpdateStatusInstalling || status == models.UpdateStatusRecoveryFailed
+	return status == monitormodels.UpdateStatusCanary || status == monitormodels.UpdateStatusInstalling || status == monitormodels.UpdateStatusRecoveryFailed
 }
 
 // needsReacceptance applies S52's reaccept rule (D10): never → no; if_outputs_change → only when the shadow shows a
 // difference; always, if_limit_tightened and anything unknown → yes.
-func needsReacceptance(reaccept string, shadow *models.ShadowComparison) bool {
+func needsReacceptance(reaccept string, shadow *monitormodels.ShadowComparison) bool {
 	switch reaccept {
-	case models.ReacceptNever:
+	case designmodels.ReacceptNever:
 		return false
-	case models.ReacceptIfOutputsChange:
+	case designmodels.ReacceptIfOutputsChange:
 		return shadow != nil && shadow.ExpectedDifferences+shadow.UnexpectedDifferences > 0
 	}
 	return true
 }
 
 // isConfirmYes accepts exactly one answer "yes"; anything else (including "y" or nothing) is a no.
-func isConfirmYes(answer models.Answer) bool {
-	return len(answer.Values) == 1 && answer.Values[0] == models.ConfirmAnswerYes
+func isConfirmYes(answer sharedmodels.Answer) bool {
+	return len(answer.Values) == 1 && answer.Values[0] == sharedmodels.ConfirmAnswerYes
 }
 
 // regressionFixturePassed is R19: a fixture passes when it names a failed node and that node was removed by the
 // change, or its L1 result in the candidate report is pass or warn. A fixture without a failed node fails closed.
-func regressionFixturePassed(fixture *models.RegressionFixture, candidateSpec *models.WorkflowSpec, report *models.VerifyReport) bool {
+func regressionFixturePassed(fixture *monitormodels.RegressionFixture, candidateSpec *designmodels.WorkflowSpec, report *verifymodels.VerifyReport) bool {
 	if strings.TrimSpace(fixture.FailedNode) == "" {
 		return false
 	}
@@ -203,9 +207,9 @@ func regressionFixturePassed(fixture *models.RegressionFixture, candidateSpec *m
 	if report == nil {
 		return false
 	}
-	for _, nodeResult := range report.Layers[models.LayerL1].Nodes {
+	for _, nodeResult := range report.Layers[verifymodels.LayerL1].Nodes {
 		if nodeResult.ID == fixture.FailedNode {
-			return nodeResult.Status == models.CheckStatusPass || nodeResult.Status == models.CheckStatusWarn
+			return nodeResult.Status == sharedmodels.CheckStatusPass || nodeResult.Status == sharedmodels.CheckStatusWarn
 		}
 	}
 	return false
@@ -213,14 +217,14 @@ func regressionFixturePassed(fixture *models.RegressionFixture, candidateSpec *m
 
 // updateProposal is the architect's structured output (spec §4.5 schema).
 type updateProposal struct {
-	SchemaVersion int                  `json:"schema_version"`
-	Summary       string               `json:"summary"`
-	Spec          *models.WorkflowSpec `json:"spec"`
+	SchemaVersion int                        `json:"schema_version"`
+	Summary       string                     `json:"summary"`
+	Spec          *designmodels.WorkflowSpec `json:"spec"`
 }
 
 // checkUpdateProposal checks one architect result in the R11 order and collects every problem. It returns the
 // proposed spec only when there is no problem.
-func checkUpdateProposal(result adapters.AgentRunResult, liveSpecID string, specService design.SpecService) (*models.WorkflowSpec, []string) {
+func checkUpdateProposal(result adapters.AgentRunResult, liveSpecID string, specService design.SpecService) (*designmodels.WorkflowSpec, []string) {
 	problems := []string{}
 	if result.StopReason != adapters.StopReasonCompleted {
 		problems = append(problems, "the run stopped: "+result.StopReason)
@@ -283,7 +287,7 @@ func limitUpdateProblems(problems []string) []string {
 // GuardWorkspaceInsideForgeDirectory refuses workspace folders that are blank, absolute or leave FORGE_DIR (D06), so
 // a hand-edited update.json can never point the candidate services at a folder outside the Forge folder. The update
 // service runs it before every OpenWorkspace, and the app's candidate factory runs it again for any other caller.
-func GuardWorkspaceInsideForgeDirectory(workspace models.UpdateWorkspace) error {
+func GuardWorkspaceInsideForgeDirectory(workspace monitormodels.UpdateWorkspace) error {
 	if !isFolderInsideForgeDirectory(workspace.ForgeDirectory) || !isFolderInsideForgeDirectory(workspace.ProjectDirectory) {
 		return sharederrors.NewErrInvalidInput(updateWorkspaceField, updateWorkspaceOutsideMessage)
 	}

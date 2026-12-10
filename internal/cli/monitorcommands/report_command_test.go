@@ -6,7 +6,7 @@ import (
 
 	"harness_cli/internal/apperrors/monitorerrors"
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/verifymodels"
 	"harness_cli/internal/services/monitor"
 )
 
@@ -18,7 +18,7 @@ type reportCommandFakeService struct {
 }
 
 // RenderHTML is not used by the command.
-func (service *reportCommandFakeService) RenderHTML(report *models.VerifyReport) ([]byte, error) {
+func (service *reportCommandFakeService) RenderHTML(report *verifymodels.VerifyReport) ([]byte, error) {
 	return nil, sharederrors.NewErrInvalidInput("report", "RenderHTML must not be called by forge report")
 }
 

@@ -14,7 +14,9 @@ import (
 	"time"
 
 	"harness_cli/internal/adapters"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/benchmodels"
+	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/repositories/benchrepositories"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
@@ -272,7 +274,7 @@ func (store *benchRunnerFileStore) writtenPathList() []string {
 // benchRunnerFakeTaskRepository returns canned task ids, tasks and errors.
 type benchRunnerFakeTaskRepository struct {
 	taskIDs    []string
-	tasks      map[string]*models.BenchTask
+	tasks      map[string]*benchmodels.BenchTask
 	listError  error
 	findErrors map[string]error
 	findCalls  []string
@@ -284,7 +286,7 @@ func (repository *benchRunnerFakeTaskRepository) ListTaskIDs() ([]string, error)
 }
 
 // FindTask records the id and returns its canned task or error.
-func (repository *benchRunnerFakeTaskRepository) FindTask(taskID string) (*models.BenchTask, error) {
+func (repository *benchRunnerFakeTaskRepository) FindTask(taskID string) (*benchmodels.BenchTask, error) {
 	repository.findCalls = append(repository.findCalls, taskID)
 	if err := repository.findErrors[taskID]; err != nil {
 		return nil, err
@@ -293,43 +295,43 @@ func (repository *benchRunnerFakeTaskRepository) FindTask(taskID string) (*model
 }
 
 // FindPersona is not used by the runner.
-func (repository *benchRunnerFakeTaskRepository) FindPersona(path string) (*models.Persona, error) {
+func (repository *benchRunnerFakeTaskRepository) FindPersona(path string) (*sharedmodels.Persona, error) {
 	return nil, exec.ErrNotFound
 }
 
 // benchRunnerPersona returns a persona that passes adapters.CheckPersona.
-func benchRunnerPersona() *models.Persona {
-	return &models.Persona{
-		SchemaVersion:         models.CurrentPersonaSchemaVersion,
+func benchRunnerPersona() *sharedmodels.Persona {
+	return &sharedmodels.Persona{
+		SchemaVersion:         sharedmodels.CurrentPersonaSchemaVersion,
 		ID:                    "career-switcher",
 		Name:                  "Sam, a designer moving into product management",
 		DefaultFreeTextAnswer: "No preference; use your best judgement.",
-		HiddenRequirements: []models.HiddenRequirement{{
+		HiddenRequirements: []sharedmodels.HiddenRequirement{{
 			ID: "H1", Text: "Only remote roles.", Slots: []string{"preferences"}, Keywords: []string{"remote"},
-			Answer: "Remote only.", Recall: models.PersonaRecall{Fields: []string{"constraints"}, ContainsAny: []string{"remote"}},
+			Answer: "Remote only.", Recall: sharedmodels.PersonaRecall{Fields: []string{"constraints"}, ContainsAny: []string{"remote"}},
 		}},
 	}
 }
 
 // benchRunnerTask returns a valid task with the given id and category.
-func benchRunnerTask(taskID string, category string) models.BenchTask {
-	return models.BenchTask{
-		SchemaVersion: models.CurrentBenchTaskSchemaVersion,
+func benchRunnerTask(taskID string, category string) benchmodels.BenchTask {
+	return benchmodels.BenchTask{
+		SchemaVersion: benchmodels.CurrentBenchTaskSchemaVersion,
 		ID:            taskID,
 		Request:       "Build the " + taskID + " workflow for me.",
 		Category:      category,
-		Difficulty:    models.BenchDifficultyEasy,
-		Feasibility:   models.BenchFeasibilityFeasible,
+		Difficulty:    benchmodels.BenchDifficultyEasy,
+		Feasibility:   benchmodels.BenchFeasibilityFeasible,
 		Persona:       benchRunnerPersona(),
-		ReferenceSpec: &models.WorkflowSpec{},
+		ReferenceSpec: &designmodels.WorkflowSpec{},
 	}
 }
 
 // benchRunnerTwoTasks are the two tasks of the §4.2 example.
-func benchRunnerTwoTasks() []models.BenchTask {
-	return []models.BenchTask{
-		benchRunnerTask("job-search-agent", models.BenchCategoryJobSearch),
-		benchRunnerTask("social-weekly-post", models.BenchCategorySocialPosting),
+func benchRunnerTwoTasks() []benchmodels.BenchTask {
+	return []benchmodels.BenchTask{
+		benchRunnerTask("job-search-agent", benchmodels.BenchCategoryJobSearch),
+		benchRunnerTask("social-weekly-post", benchmodels.BenchCategorySocialPosting),
 	}
 }
 
@@ -351,7 +353,7 @@ type benchRunnerFixture struct {
 }
 
 // newBenchRunnerFixture returns a runner whose embedded tasks are the given tasks, in that order.
-func newBenchRunnerFixture(t *testing.T, tasks ...models.BenchTask) *benchRunnerFixture {
+func newBenchRunnerFixture(t *testing.T, tasks ...benchmodels.BenchTask) *benchRunnerFixture {
 	t.Helper()
 
 	runContext, cancelRunContext := context.WithCancel(context.Background())
@@ -383,8 +385,8 @@ func newBenchRunnerFixture(t *testing.T, tasks ...models.BenchTask) *benchRunner
 }
 
 // benchRunnerRepositoryOf returns a fake task repository that lists the tasks in the given order.
-func benchRunnerRepositoryOf(tasks []models.BenchTask) *benchRunnerFakeTaskRepository {
-	repository := &benchRunnerFakeTaskRepository{taskIDs: []string{}, tasks: map[string]*models.BenchTask{}, findErrors: map[string]error{}}
+func benchRunnerRepositoryOf(tasks []benchmodels.BenchTask) *benchRunnerFakeTaskRepository {
+	repository := &benchRunnerFakeTaskRepository{taskIDs: []string{}, tasks: map[string]*benchmodels.BenchTask{}, findErrors: map[string]error{}}
 	for index := range tasks {
 		task := tasks[index]
 		repository.taskIDs = append(repository.taskIDs, task.ID)
@@ -421,8 +423,8 @@ func (fixture *benchRunnerFixture) service() BenchRunnerService {
 }
 
 // benchRunnerOptions returns the default options of forge bench run.
-func benchRunnerOptions() models.BenchRunOptions {
-	return models.BenchRunOptions{
+func benchRunnerOptions() benchmodels.BenchRunOptions {
+	return benchmodels.BenchRunOptions{
 		OutputDirectory: ".forge-bench",
 		Parallelism:     2,
 		TaskTimeout:     30 * time.Minute,
@@ -430,7 +432,7 @@ func benchRunnerOptions() models.BenchRunOptions {
 }
 
 // benchRunnerReadSavedRun decodes the run.json saved in the store, or fails the test.
-func benchRunnerReadSavedRun(t *testing.T, fileStore storage.FileStore, runFilePath string) models.BenchRun {
+func benchRunnerReadSavedRun(t *testing.T, fileStore storage.FileStore, runFilePath string) benchmodels.BenchRun {
 	t.Helper()
 
 	run, err := benchRunnerDecodeRunFile(fileStore, runFilePath)
@@ -441,8 +443,8 @@ func benchRunnerReadSavedRun(t *testing.T, fileStore storage.FileStore, runFileP
 }
 
 // benchRunnerDecodeRunFile decodes the run.json saved in the store; safe to call from a fake child's goroutine.
-func benchRunnerDecodeRunFile(fileStore storage.FileStore, runFilePath string) (models.BenchRun, error) {
-	var run models.BenchRun
+func benchRunnerDecodeRunFile(fileStore storage.FileStore, runFilePath string) (benchmodels.BenchRun, error) {
+	var run benchmodels.BenchRun
 	runBytes, err := fileStore.ReadFile(runFilePath)
 	if err != nil {
 		return run, err
@@ -452,7 +454,7 @@ func benchRunnerDecodeRunFile(fileStore storage.FileStore, runFilePath string) (
 }
 
 // benchRunnerTaskRunOf returns the run's result for one task.
-func benchRunnerTaskRunOf(t *testing.T, run *models.BenchRun, taskID string) models.BenchTaskRun {
+func benchRunnerTaskRunOf(t *testing.T, run *benchmodels.BenchRun, taskID string) benchmodels.BenchTaskRun {
 	t.Helper()
 
 	if run == nil {
@@ -464,7 +466,7 @@ func benchRunnerTaskRunOf(t *testing.T, run *models.BenchRun, taskID string) mod
 		}
 	}
 	t.Fatalf("expected task %s in the run, got %+v", taskID, run.Tasks)
-	return models.BenchTaskRun{}
+	return benchmodels.BenchTaskRun{}
 }
 
 // benchRunnerRequireNothingWritten fails when the runner wrote any file or started any child.

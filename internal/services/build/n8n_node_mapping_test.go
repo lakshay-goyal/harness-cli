@@ -9,7 +9,9 @@ import (
 	"strings"
 	"testing"
 
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/buildmodels"
+	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/testutil"
 )
 
@@ -24,7 +26,7 @@ func n8nTestExpectedID(input string) string {
 }
 
 // n8nTestWithTrigger returns the small spec with its top-level trigger replaced.
-func n8nTestWithTrigger(trigger models.SpecTrigger, nodes []models.SpecNode) *models.WorkflowSpec {
+func n8nTestWithTrigger(trigger designmodels.SpecTrigger, nodes []designmodels.SpecNode) *designmodels.WorkflowSpec {
 	spec := n8nTestSpec(nodes, nil)
 	spec.Trigger = trigger
 	return spec
@@ -34,7 +36,7 @@ func n8nTestWithTrigger(trigger models.SpecTrigger, nodes []models.SpecNode) *mo
 func TestN8nTriggerFollowsTheTopLevelTrigger(t *testing.T) {
 	catalog := n8nTestCatalog(t)
 	t.Run("cron", func(t *testing.T) {
-		output := n8nTestCompile(t, n8nTestWithTrigger(models.SpecTrigger{Type: models.SpecTriggerSchedule, Cron: "0 9,13 * * 1-5"}, nil), nil)
+		output := n8nTestCompile(t, n8nTestWithTrigger(designmodels.SpecTrigger{Type: designmodels.SpecTriggerSchedule, Cron: "0 9,13 * * 1-5"}, nil), nil)
 
 		node := n8nTestNode(t, output.Workflow, "Trigger")
 		expectedParameters := n8nTestJSONObject(t, `{"rule": {"interval": [{"field": "cronExpression", "expression": "0 9,13 * * 1-5"}]}}`)
@@ -44,12 +46,12 @@ func TestN8nTriggerFollowsTheTopLevelTrigger(t *testing.T) {
 		if !reflect.DeepEqual(node.Parameters, expectedParameters) {
 			t.Errorf("expected parameters %v, got %v", expectedParameters, node.Parameters)
 		}
-		if n8nTestReportNode(t, output.Report, "Trigger").Status != models.N8nNodeStatusMapped {
+		if n8nTestReportNode(t, output.Report, "Trigger").Status != buildmodels.N8nNodeStatusMapped {
 			t.Error("expected the cron trigger to be mapped")
 		}
 	})
 	t.Run("webhook", func(t *testing.T) {
-		output := n8nTestCompile(t, n8nTestWithTrigger(models.SpecTrigger{Type: models.SpecTriggerWebhook}, nil), nil)
+		output := n8nTestCompile(t, n8nTestWithTrigger(designmodels.SpecTrigger{Type: designmodels.SpecTriggerWebhook}, nil), nil)
 
 		node := n8nTestNode(t, output.Workflow, "Trigger")
 		expectedParameters := n8nTestJSONObject(t, `{"path": "n8n-small", "httpMethod": "POST", "responseMode": "onReceived"}`)
@@ -65,7 +67,7 @@ func TestN8nTriggerFollowsTheTopLevelTrigger(t *testing.T) {
 		}
 	})
 	t.Run("manual", func(t *testing.T) {
-		output := n8nTestCompile(t, n8nTestWithTrigger(models.SpecTrigger{Type: models.SpecTriggerManual}, nil), nil)
+		output := n8nTestCompile(t, n8nTestWithTrigger(designmodels.SpecTrigger{Type: designmodels.SpecTriggerManual}, nil), nil)
 
 		node := n8nTestNode(t, output.Workflow, "Trigger")
 		if node.Type != catalog.Nodes["manual_trigger"].Type || len(node.Parameters) != 0 || node.Parameters == nil {
@@ -77,8 +79,8 @@ func TestN8nTriggerFollowsTheTopLevelTrigger(t *testing.T) {
 // T04 (E04): a kind-trigger node becomes the n8n trigger node under its own name, with its edges kept and the
 // remaining roots connected without a duplicate.
 func TestN8nTriggerKindNodeIsTheTriggerNode(t *testing.T) {
-	spec := n8nTestSpec([]models.SpecNode{
-		{ID: "start", Kind: models.NodeKindTrigger}, n8nTestAction("a", "mcp:x/p"), n8nTestAction("b", "mcp:x/p"),
+	spec := n8nTestSpec([]designmodels.SpecNode{
+		{ID: "start", Kind: designmodels.NodeKindTrigger}, n8nTestAction("a", "mcp:x/p"), n8nTestAction("b", "mcp:x/p"),
 	}, [][2]string{{"start", "a"}})
 
 	output := n8nTestCompile(t, spec, nil)
@@ -86,7 +88,7 @@ func TestN8nTriggerKindNodeIsTheTriggerNode(t *testing.T) {
 	if !reflect.DeepEqual(n8nTestNodeNames(output.Workflow), []string{"start", "a", "b"}) {
 		t.Errorf("expected nodes start, a, b, got %v", n8nTestNodeNames(output.Workflow))
 	}
-	expectedTargets := []models.N8nConnection{{Node: "a", Type: "main", Index: 0}, {Node: "b", Type: "main", Index: 0}}
+	expectedTargets := []buildmodels.N8nConnection{{Node: "a", Type: "main", Index: 0}, {Node: "b", Type: "main", Index: 0}}
 	if got := output.Workflow.Connections["start"]["main"]; len(got) != 1 || !reflect.DeepEqual(got[0], expectedTargets) {
 		t.Errorf("expected start to connect to a then b once, got %v", got)
 	}
@@ -102,14 +104,14 @@ func TestN8nTimeZoneComesFromSpecThenIntent(t *testing.T) {
 	testCases := []struct {
 		name             string
 		specZone         string
-		intent           *models.IntentContract
+		intent           *intakemodels.IntentContract
 		expectedZone     string
 		expectNoZoneNote bool
 	}{
 		{name: "spec zone wins", specZone: "Europe/London", intent: testutil.NewJobSearchIntent(), expectedZone: "Europe/London", expectNoZoneNote: true},
-		{name: "E05 intent zone", intent: &models.IntentContract{OwnerTimezone: "America/New_York"}, expectedZone: "America/New_York", expectNoZoneNote: true},
+		{name: "E05 intent zone", intent: &intakemodels.IntentContract{OwnerTimezone: "America/New_York"}, expectedZone: "America/New_York", expectNoZoneNote: true},
 		{name: "E06 nil intent", intent: nil},
-		{name: "E06 blank intent zone", intent: &models.IntentContract{OwnerTimezone: "  "}, specZone: " "},
+		{name: "E06 blank intent zone", intent: &intakemodels.IntentContract{OwnerTimezone: "  "}, specZone: " "},
 		{name: "unknown zone is written as is", specZone: "Mars/Phobos", expectedZone: "Mars/Phobos", expectNoZoneNote: true},
 	}
 	for _, testCase := range testCases {
@@ -142,14 +144,14 @@ func TestN8nActionUsesConnectorNodeOrHTTPRequest(t *testing.T) {
 	sheetOne := n8nTestAction("sheet_one", "mcp:google_sheets/read_rows")
 	sheetTwo := n8nTestAction("sheet_two", "mcp:google_sheets/update_row")
 	// sheetTwo comes first in the spec, so only sorting can put sheet_one first in used_by.
-	spec := n8nTestSpec([]models.SpecNode{
-		{ID: "post", Kind: models.NodeKindAction, Uses: "mcp:x/create_post", Effects: models.NodeEffectExternalWrite},
-		{ID: "hub", Kind: models.NodeKindAction, Uses: "mcp:hubspot/create_contact", Effects: models.NodeEffectExternalWrite},
-		{ID: "look", Kind: models.NodeKindAction, Uses: "mcp:hubspot/get_contact", Effects: models.NodeEffectRead},
-		{ID: "plain", Kind: models.NodeKindAction, Uses: "mcp:hubspot/ping", Effects: ""},
-		{ID: "writer", Kind: models.NodeKindAction, Uses: "mcp:hubspot/save", Effects: models.NodeEffectWrite},
-		{ID: "odd", Kind: models.NodeKindAction, Uses: "mcp:hubspot/odd", Effects: "surprise"},
-		{ID: "upper", Kind: models.NodeKindAction, Uses: "mcp:Gmail/send", Effects: models.NodeEffectRead},
+	spec := n8nTestSpec([]designmodels.SpecNode{
+		{ID: "post", Kind: designmodels.NodeKindAction, Uses: "mcp:x/create_post", Effects: designmodels.NodeEffectExternalWrite},
+		{ID: "hub", Kind: designmodels.NodeKindAction, Uses: "mcp:hubspot/create_contact", Effects: designmodels.NodeEffectExternalWrite},
+		{ID: "look", Kind: designmodels.NodeKindAction, Uses: "mcp:hubspot/get_contact", Effects: designmodels.NodeEffectRead},
+		{ID: "plain", Kind: designmodels.NodeKindAction, Uses: "mcp:hubspot/ping", Effects: ""},
+		{ID: "writer", Kind: designmodels.NodeKindAction, Uses: "mcp:hubspot/save", Effects: designmodels.NodeEffectWrite},
+		{ID: "odd", Kind: designmodels.NodeKindAction, Uses: "mcp:hubspot/odd", Effects: "surprise"},
+		{ID: "upper", Kind: designmodels.NodeKindAction, Uses: "mcp:Gmail/send", Effects: designmodels.NodeEffectRead},
 		sheetTwo, sheetOne,
 	}, nil)
 
@@ -167,7 +169,7 @@ func TestN8nActionUsesConnectorNodeOrHTTPRequest(t *testing.T) {
 	if !strings.Contains(output.WorkflowText, `"id": null`) {
 		t.Error("expected the credential id to be written as null")
 	}
-	if got := n8nTestReportNode(t, output.Report, "post"); got.Status != models.N8nNodeStatusNeedsSetup ||
+	if got := n8nTestReportNode(t, output.Report, "post"); got.Status != buildmodels.N8nNodeStatusNeedsSetup ||
 		!reflect.DeepEqual(got.Notes, []string{"choose the create_post operation of x in n8n"}) {
 		t.Errorf("unexpected report entry %+v", got)
 	}
@@ -183,7 +185,7 @@ func TestN8nActionUsesConnectorNodeOrHTTPRequest(t *testing.T) {
 	if !reflect.DeepEqual(hubNotes, []string{"set the URL and authentication for hubspot/create_contact in n8n"}) {
 		t.Errorf("unexpected hub notes %q", hubNotes)
 	}
-	expectedNeed := models.N8nCredentialNeed{Name: "forge google_sheets", Type: catalog.Connectors["google_sheets"].CredentialType, UsedBy: []string{"sheet_one", "sheet_two"}}
+	expectedNeed := buildmodels.N8nCredentialNeed{Name: "forge google_sheets", Type: catalog.Connectors["google_sheets"].CredentialType, UsedBy: []string{"sheet_one", "sheet_two"}}
 	foundNeed := 0
 	for _, need := range output.Report.Credentials {
 		if need.Name == expectedNeed.Name {
@@ -201,9 +203,9 @@ func TestN8nActionUsesConnectorNodeOrHTTPRequest(t *testing.T) {
 // T06 (R09, R11, R12, E13, E14, E29): an llm node is a chain plus a chat-model sub-node on one shared credential.
 func TestN8nLLMNodeGetsChainAndModelSubNode(t *testing.T) {
 	catalog := n8nTestCatalog(t)
-	spec := n8nTestSpec([]models.SpecNode{
-		{ID: "draft", Kind: models.NodeKindLLM, Model: "claude-sonnet-5-5", Prompt: "prompts/draft.md@3"},
-		{ID: "plain", Kind: models.NodeKindLLM},
+	spec := n8nTestSpec([]designmodels.SpecNode{
+		{ID: "draft", Kind: designmodels.NodeKindLLM, Model: "claude-sonnet-5-5", Prompt: "prompts/draft.md@3"},
+		{ID: "plain", Kind: designmodels.NodeKindLLM},
 	}, [][2]string{{"draft", "plain"}})
 
 	output := n8nTestCompile(t, spec, nil)
@@ -220,12 +222,12 @@ func TestN8nLLMNodeGetsChainAndModelSubNode(t *testing.T) {
 	if reference := model.Credentials["anthropicApi"]; reference.ID != nil || reference.Name != "forge anthropic" {
 		t.Errorf("expected credential forge anthropic, got %+v", model.Credentials)
 	}
-	expectedConnection := models.N8nConnection{Node: "draft", Type: models.N8nConnectionLanguageModel, Index: 0}
-	if got := output.Workflow.Connections["draft model"][models.N8nConnectionLanguageModel]; len(got) != 1 || !reflect.DeepEqual(got[0], []models.N8nConnection{expectedConnection}) {
+	expectedConnection := buildmodels.N8nConnection{Node: "draft", Type: buildmodels.N8nConnectionLanguageModel, Index: 0}
+	if got := output.Workflow.Connections["draft model"][buildmodels.N8nConnectionLanguageModel]; len(got) != 1 || !reflect.DeepEqual(got[0], []buildmodels.N8nConnection{expectedConnection}) {
 		t.Errorf("expected the model to connect to the chain, got %v", got)
 	}
 	entry := n8nTestReportNode(t, output.Report, "draft")
-	if entry.Status != models.N8nNodeStatusNeedsSetup || !reflect.DeepEqual(entry.Notes, []string{"paste the prompt text of prompts/draft.md@3 into the node"}) {
+	if entry.Status != buildmodels.N8nNodeStatusNeedsSetup || !reflect.DeepEqual(entry.Notes, []string{"paste the prompt text of prompts/draft.md@3 into the node"}) {
 		t.Errorf("unexpected report entry %+v", entry)
 	}
 	plainModel := n8nTestNode(t, output.Workflow, "plain model")
@@ -239,8 +241,8 @@ func TestN8nLLMNodeGetsChainAndModelSubNode(t *testing.T) {
 	if n8nTestNode(t, output.Workflow, "plain").Parameters["text"] == nil {
 		t.Error("E29: a chain without a prompt still gets a text parameter")
 	}
-	expectedNeed := models.N8nCredentialNeed{Name: "forge anthropic", Type: "anthropicApi", UsedBy: []string{"draft model", "plain model"}}
-	if !reflect.DeepEqual(output.Report.Credentials, []models.N8nCredentialNeed{expectedNeed}) {
+	expectedNeed := buildmodels.N8nCredentialNeed{Name: "forge anthropic", Type: "anthropicApi", UsedBy: []string{"draft model", "plain model"}}
+	if !reflect.DeepEqual(output.Report.Credentials, []buildmodels.N8nCredentialNeed{expectedNeed}) {
 		t.Errorf("E14: expected one shared anthropic need %+v, got %+v", expectedNeed, output.Report.Credentials)
 	}
 }
@@ -248,10 +250,10 @@ func TestN8nLLMNodeGetsChainAndModelSubNode(t *testing.T) {
 // T07 (R16, R17, E10, E26): the Code stub throws, holds the rules as a JSON array and keeps hostile text inert.
 func TestN8nCodeStubEmbedsRulesAsJSONAndThrows(t *testing.T) {
 	hostileRules := []string{"a \"quote\"\n*/ </script>", "café   ✓", "plain"}
-	spec := n8nTestSpec([]models.SpecNode{
-		{ID: "guard", Kind: models.NodeKindCheck, Rules: hostileRules, OnFail: "route(approve)"},
-		{ID: "shape", Kind: models.NodeKindTransform},
-		{ID: "empty", Kind: models.NodeKindCheck},
+	spec := n8nTestSpec([]designmodels.SpecNode{
+		{ID: "guard", Kind: designmodels.NodeKindCheck, Rules: hostileRules, OnFail: "route(approve)"},
+		{ID: "shape", Kind: designmodels.NodeKindTransform},
+		{ID: "empty", Kind: designmodels.NodeKindCheck},
 	}, nil)
 
 	output := n8nTestCompile(t, spec, nil)
@@ -272,7 +274,7 @@ func TestN8nCodeStubEmbedsRulesAsJSONAndThrows(t *testing.T) {
 	}
 	guardEntry := n8nTestReportNode(t, output.Report, "guard")
 	expectedNotes := []string{"write the check logic in the Code node; it throws until you do", "on failure the spec says: route(approve)"}
-	if guardEntry.Status != models.N8nNodeStatusNeedsSetup || !reflect.DeepEqual(guardEntry.Notes, expectedNotes) {
+	if guardEntry.Status != buildmodels.N8nNodeStatusNeedsSetup || !reflect.DeepEqual(guardEntry.Notes, expectedNotes) {
 		t.Errorf("unexpected guard entry %+v", guardEntry)
 	}
 	shapeCode := n8nTestNode(t, output.Workflow, "shape").Parameters["jsCode"].(string)
@@ -297,44 +299,44 @@ func TestN8nWaitAndHumanNodes(t *testing.T) {
 	}
 	for _, testCase := range waitCases {
 		t.Run("wait "+testCase.timeout, func(t *testing.T) {
-			output := n8nTestCompile(t, n8nTestSpec([]models.SpecNode{{ID: "pause", Kind: models.NodeKindWait, Timeout: testCase.timeout}}, nil), nil)
+			output := n8nTestCompile(t, n8nTestSpec([]designmodels.SpecNode{{ID: "pause", Kind: designmodels.NodeKindWait, Timeout: testCase.timeout}}, nil), nil)
 
 			node := n8nTestNode(t, output.Workflow, "pause")
 			expectedParameters := map[string]any{"amount": testCase.expectedAmount, "unit": testCase.expectedUnit}
 			if node.Type != catalog.Nodes["wait"].Type || !reflect.DeepEqual(node.Parameters, expectedParameters) {
 				t.Errorf("expected %v, got %v", expectedParameters, node.Parameters)
 			}
-			if n8nTestReportNode(t, output.Report, "pause").Status != models.N8nNodeStatusMapped {
+			if n8nTestReportNode(t, output.Report, "pause").Status != buildmodels.N8nNodeStatusMapped {
 				t.Error("expected status mapped")
 			}
 		})
 	}
 	for _, timeout := range []string{"", "0s", "-5m", "500ms", "abc", "30d"} {
 		t.Run("wait needs setup "+timeout, func(t *testing.T) {
-			output := n8nTestCompile(t, n8nTestSpec([]models.SpecNode{{ID: "pause", Kind: models.NodeKindWait, Timeout: timeout}}, nil), nil)
+			output := n8nTestCompile(t, n8nTestSpec([]designmodels.SpecNode{{ID: "pause", Kind: designmodels.NodeKindWait, Timeout: timeout}}, nil), nil)
 
 			entry := n8nTestReportNode(t, output.Report, "pause")
-			if len(n8nTestNode(t, output.Workflow, "pause").Parameters) != 0 || entry.Status != models.N8nNodeStatusNeedsSetup ||
+			if len(n8nTestNode(t, output.Workflow, "pause").Parameters) != 0 || entry.Status != buildmodels.N8nNodeStatusNeedsSetup ||
 				!reflect.DeepEqual(entry.Notes, []string{"set how long to wait in n8n"}) {
 				t.Errorf("expected {} parameters, needs_setup and the wait note, got %+v", entry)
 			}
 		})
 	}
 	t.Run("human with channel and timeout", func(t *testing.T) {
-		human := &models.HumanGate{Channel: "slack", Timeout: "4h"}
-		output := n8nTestCompile(t, n8nTestSpec([]models.SpecNode{{ID: "approve", Kind: models.NodeKindHuman, Human: human}}, nil), nil)
+		human := &designmodels.HumanGate{Channel: "slack", Timeout: "4h"}
+		output := n8nTestCompile(t, n8nTestSpec([]designmodels.SpecNode{{ID: "approve", Kind: designmodels.NodeKindHuman, Human: human}}, nil), nil)
 
 		node := n8nTestNode(t, output.Workflow, "approve")
 		entry := n8nTestReportNode(t, output.Report, "approve")
 		if node.Type != catalog.Nodes["wait"].Type || !reflect.DeepEqual(node.Parameters, map[string]any{"resume": "webhook"}) {
 			t.Errorf("unexpected human node %+v", node)
 		}
-		if entry.Status != models.N8nNodeStatusNeedsSetup || !reflect.DeepEqual(entry.Notes, []string{"approval: send the resume URL to slack; the spec allows 4h"}) {
+		if entry.Status != buildmodels.N8nNodeStatusNeedsSetup || !reflect.DeepEqual(entry.Notes, []string{"approval: send the resume URL to slack; the spec allows 4h"}) {
 			t.Errorf("unexpected human entry %+v", entry)
 		}
 	})
 	t.Run("human without a human block", func(t *testing.T) {
-		output := n8nTestCompile(t, n8nTestSpec([]models.SpecNode{{ID: "approve", Kind: models.NodeKindHuman}}, nil), nil)
+		output := n8nTestCompile(t, n8nTestSpec([]designmodels.SpecNode{{ID: "approve", Kind: designmodels.NodeKindHuman}}, nil), nil)
 
 		notes := n8nTestReportNode(t, output.Report, "approve").Notes
 		if !reflect.DeepEqual(notes, []string{"approval: send the resume URL to the approver; the spec allows no limit"}) {
@@ -342,14 +344,14 @@ func TestN8nWaitAndHumanNodes(t *testing.T) {
 		}
 	})
 	t.Run("store", func(t *testing.T) {
-		output := n8nTestCompile(t, n8nTestSpec([]models.SpecNode{{ID: "remember", Kind: models.NodeKindStore}}, nil), nil)
+		output := n8nTestCompile(t, n8nTestSpec([]designmodels.SpecNode{{ID: "remember", Kind: designmodels.NodeKindStore}}, nil), nil)
 
 		node := n8nTestNode(t, output.Workflow, "remember")
 		entry := n8nTestReportNode(t, output.Report, "remember")
 		if node.Type != catalog.Nodes["data_table"].Type || len(node.Parameters) != 0 || node.Parameters == nil {
 			t.Errorf("unexpected store node %+v", node)
 		}
-		if entry.Status != models.N8nNodeStatusNeedsSetup || !reflect.DeepEqual(entry.Notes, []string{"choose the data table and the operation in n8n"}) {
+		if entry.Status != buildmodels.N8nNodeStatusNeedsSetup || !reflect.DeepEqual(entry.Notes, []string{"choose the data table and the operation in n8n"}) {
 			t.Errorf("unexpected store entry %+v", entry)
 		}
 	})
@@ -359,12 +361,12 @@ func TestN8nWaitAndHumanNodes(t *testing.T) {
 func TestN8nReportCarriesNotCarriedGuaranteesAndSecrets(t *testing.T) {
 	node := n8nTestAction("publish", "mcp:x/create_post")
 	node.IdempotencyKey = "sha256(row_id)"
-	node.Retry = &models.RetryPolicy{On: []string{"429"}, Max: 3}
+	node.Retry = &designmodels.RetryPolicy{On: []string{"429"}, Max: 3}
 	node.RateLimit = "research://claims/C7"
 	node.DataEgress = []string{"api.x.com", "a&b.example"}
 	quiet := n8nTestAction("quiet", "mcp:x/read")
 	quiet.IdempotencyKey = "   "
-	spec := n8nTestSpec([]models.SpecNode{node, quiet}, nil)
+	spec := n8nTestSpec([]designmodels.SpecNode{node, quiet}, nil)
 	spec.Secrets = []string{"X_API_TOKEN", "GOOGLE_SHEETS_TOKEN", "X_API_TOKEN"}
 
 	output := n8nTestCompile(t, spec, nil)
@@ -408,8 +410,8 @@ func TestN8nReportCarriesNotCarriedGuaranteesAndSecrets(t *testing.T) {
 
 // T10 (R12, R13, E17, E35, E36): edges by name in spec order, no duplicates, longest-path depth, sub-node offset.
 func TestN8nConnectionsAndPositionsFollowTheGraph(t *testing.T) {
-	spec := n8nTestSpec([]models.SpecNode{
-		n8nTestAction("a", "mcp:x/p"), {ID: "b", Kind: models.NodeKindLLM, Prompt: "p"}, n8nTestAction("c", "mcp:x/p"), n8nTestAction("d", "mcp:x/p"),
+	spec := n8nTestSpec([]designmodels.SpecNode{
+		n8nTestAction("a", "mcp:x/p"), {ID: "b", Kind: designmodels.NodeKindLLM, Prompt: "p"}, n8nTestAction("c", "mcp:x/p"), n8nTestAction("d", "mcp:x/p"),
 	}, [][2]string{{"a", "b"}, {"a", "c"}, {"b", "d"}, {"c", "d"}, {"a", "b"}})
 
 	output := n8nTestCompile(t, spec, nil)
@@ -434,7 +436,7 @@ func TestN8nConnectionsAndPositionsFollowTheGraph(t *testing.T) {
 }
 
 // n8nTestMainTargetNames lists the nodes that the named node connects to on its main output.
-func n8nTestMainTargetNames(workflow models.N8nWorkflow, name string) []string {
+func n8nTestMainTargetNames(workflow buildmodels.N8nWorkflow, name string) []string {
 	names := []string{}
 	for _, connection := range workflow.Connections[name]["main"][0] {
 		names = append(names, connection.Node)
@@ -444,7 +446,7 @@ func n8nTestMainTargetNames(workflow models.N8nWorkflow, name string) []string {
 
 // T10 (R13): depth is the longest path from the trigger, not the shortest.
 func TestN8nDepthIsTheLongestPathFromTheTrigger(t *testing.T) {
-	spec := n8nTestSpec([]models.SpecNode{
+	spec := n8nTestSpec([]designmodels.SpecNode{
 		n8nTestAction("a", "mcp:x/p"), n8nTestAction("b", "mcp:x/p"), n8nTestAction("c", "mcp:x/p"),
 	}, [][2]string{{"a", "b"}, {"b", "c"}, {"a", "c"}})
 
@@ -460,7 +462,7 @@ func TestN8nDepthIsTheLongestPathFromTheTrigger(t *testing.T) {
 
 // T10 (E17, E33): three actions with no edges are three roots; a spec with no nodes has {} connections.
 func TestN8nRootsAndEmptySpecs(t *testing.T) {
-	output := n8nTestCompile(t, n8nTestSpec([]models.SpecNode{n8nTestAction("x1", "mcp:x/p"), n8nTestAction("x2", "mcp:x/p"), n8nTestAction("x3", "mcp:x/p")}, nil), nil)
+	output := n8nTestCompile(t, n8nTestSpec([]designmodels.SpecNode{n8nTestAction("x1", "mcp:x/p"), n8nTestAction("x2", "mcp:x/p"), n8nTestAction("x3", "mcp:x/p")}, nil), nil)
 	for index, name := range []string{"x1", "x2", "x3"} {
 		if got := n8nTestNode(t, output.Workflow, name).Position; got != [2]int{500, 300 + 300*index} {
 			t.Errorf("%s: unexpected position %v", name, got)
@@ -489,7 +491,7 @@ func TestN8nRootsAndEmptySpecs(t *testing.T) {
 
 // T11 (R14): ids are UUID-shaped SHA-256 hashes: stable, and different for different names.
 func TestN8nNodeIDsAreStableUUIDShapedHashes(t *testing.T) {
-	spec := n8nTestSpec([]models.SpecNode{n8nTestAction("a", "mcp:x/p"), n8nTestAction("b", "mcp:x/p")}, nil)
+	spec := n8nTestSpec([]designmodels.SpecNode{n8nTestAction("a", "mcp:x/p"), n8nTestAction("b", "mcp:x/p")}, nil)
 
 	first := n8nTestCompile(t, spec, nil)
 	second := n8nTestCompile(t, spec, nil)
@@ -513,26 +515,26 @@ func TestN8nNodeIDsAreStableUUIDShapedHashes(t *testing.T) {
 }
 
 // n8nTestRowSchema is the schema the pinned-data test attaches to node "fetch".
-func n8nTestRowSchema() models.JSONSchemaSubset {
-	text := models.JSONSchemaSubset{Type: "string"}
-	return models.JSONSchemaSubset{Type: "object", Properties: map[string]models.JSONSchemaSubset{
+func n8nTestRowSchema() designmodels.JSONSchemaSubset {
+	text := designmodels.JSONSchemaSubset{Type: "string"}
+	return designmodels.JSONSchemaSubset{Type: "object", Properties: map[string]designmodels.JSONSchemaSubset{
 		"when": {Type: "string", Format: "date-time"}, "day": {Type: "string", Format: "date"}, "link": {Type: "string", Format: "uri"},
 		"mail": {Type: "string", Format: "email"}, "other": {Type: "string", Format: "weird"}, "plain": text,
 		"status": {Type: "string", Enum: []string{"queued", "posted"}}, "empty_enum": {Type: "string", Enum: []string{}, Format: "date"},
 		"count": {Type: "integer"}, "price": {Type: "number"}, "flag": {Type: "boolean"}, "nothing": {Type: "null"},
-		"list": {Type: "array", Items: &text}, "bare_list": {Type: "array"}, "inner": {Type: "object", Properties: map[string]models.JSONSchemaSubset{"id": text}},
+		"list": {Type: "array", Items: &text}, "bare_list": {Type: "array"}, "inner": {Type: "object", Properties: map[string]designmodels.JSONSchemaSubset{"id": text}},
 		"bare_object": {Type: "object"}, "mystery": {Type: "mystery"}, "untyped": {},
 	}}
 }
 
 // n8nTestDeepSchema returns an object whose "deep" property is an array nested ten levels.
-func n8nTestDeepSchema() models.JSONSchemaSubset {
-	current := models.JSONSchemaSubset{Type: "string"}
+func n8nTestDeepSchema() designmodels.JSONSchemaSubset {
+	current := designmodels.JSONSchemaSubset{Type: "string"}
 	for level := 0; level < 10; level++ {
 		inner := current
-		current = models.JSONSchemaSubset{Type: "array", Items: &inner}
+		current = designmodels.JSONSchemaSubset{Type: "array", Items: &inner}
 	}
-	return models.JSONSchemaSubset{Type: "object", Properties: map[string]models.JSONSchemaSubset{"deep": current}}
+	return designmodels.JSONSchemaSubset{Type: "object", Properties: map[string]designmodels.JSONSchemaSubset{"deep": current}}
 }
 
 // T12 (R15, E15, E16, E37, E38): the mock file pins sample data for every step except triggers and sub-nodes.
@@ -545,11 +547,11 @@ func TestN8nMockWorkflowPinsSampleDataForEveryStep(t *testing.T) {
 	unknown.Out.Schema = "Nope"
 	deep := n8nTestAction("deep", "mcp:x/p")
 	deep.Out.Schema = "Deep"
-	spec := n8nTestSpec([]models.SpecNode{
-		fetch, counted, unknown, deep, n8nTestAction("noschema", "mcp:x/p"), {ID: "write", Kind: models.NodeKindLLM, Prompt: "p"},
-		{ID: "pause", Kind: models.NodeKindWait, Timeout: "1h"}, {ID: "approve", Kind: models.NodeKindHuman}, {ID: "remember", Kind: models.NodeKindStore},
+	spec := n8nTestSpec([]designmodels.SpecNode{
+		fetch, counted, unknown, deep, n8nTestAction("noschema", "mcp:x/p"), {ID: "write", Kind: designmodels.NodeKindLLM, Prompt: "p"},
+		{ID: "pause", Kind: designmodels.NodeKindWait, Timeout: "1h"}, {ID: "approve", Kind: designmodels.NodeKindHuman}, {ID: "remember", Kind: designmodels.NodeKindStore},
 	}, nil)
-	spec.Schemas = map[string]models.JSONSchemaSubset{
+	spec.Schemas = map[string]designmodels.JSONSchemaSubset{
 		"Row": n8nTestRowSchema(), "Count": {Type: "integer"}, "Deep": n8nTestDeepSchema(),
 	}
 
@@ -597,10 +599,10 @@ func TestN8nMockWorkflowPinsSampleDataForEveryStep(t *testing.T) {
 
 // T12 (E37): a schema that is not an object at the top becomes a value wrapper for arrays and strings too.
 func TestN8nPinnedSampleWrapsTopLevelNonObjects(t *testing.T) {
-	text := models.JSONSchemaSubset{Type: "string", Enum: []string{"first", "second"}}
-	spec := n8nTestSpec([]models.SpecNode{n8nTestAction("fetch", "mcp:x/p")}, nil)
+	text := designmodels.JSONSchemaSubset{Type: "string", Enum: []string{"first", "second"}}
+	spec := n8nTestSpec([]designmodels.SpecNode{n8nTestAction("fetch", "mcp:x/p")}, nil)
 	spec.Nodes[0].Out.Schema = "Names"
-	spec.Schemas = map[string]models.JSONSchemaSubset{"Names": {Type: "array", Items: &text}}
+	spec.Schemas = map[string]designmodels.JSONSchemaSubset{"Names": {Type: "array", Items: &text}}
 
 	output := n8nTestCompile(t, spec, nil)
 

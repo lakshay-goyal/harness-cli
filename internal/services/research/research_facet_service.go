@@ -17,7 +17,9 @@ import (
 	"harness_cli/internal/apperrors/researcherrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/assets"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/intakemodels"
+	"harness_cli/internal/models/researchmodels"
+	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/repositories/researchrepositories"
 	"harness_cli/internal/services/intake"
 	"harness_cli/internal/services/shared"
@@ -72,7 +74,7 @@ const (
 // ResearchFacetService runs the six research facets and appends their claims to research/claims.jsonl.
 type ResearchFacetService interface {
 	// RunFacets runs every facet that has not finished for this signed intent and returns this run's claims.
-	RunFacets(ctx context.Context, intent *models.IntentContract) ([]models.Claim, error)
+	RunFacets(ctx context.Context, intent *intakemodels.IntentContract) ([]researchmodels.Claim, error)
 	// ResetFacets forgets all facet progress and claims, so the next RunFacets starts fresh.
 	ResetFacets() error
 }
@@ -124,7 +126,7 @@ type facetRun struct {
 // facetRunResult is what one worker found out. A result with neither output nor failure code means
 // the facet was stopped by a cancel and goes back to pending.
 type facetRunResult struct {
-	output          *models.FacetOutput
+	output          *researchmodels.FacetOutput
 	agentResult     adapters.AgentRunResult
 	failureCode     string
 	failureReason   string
@@ -140,15 +142,15 @@ type facetEventBuffer struct {
 
 // researchIntentData is the part of the intent a researcher sees, inside the <intent_data> block.
 type researchIntentData struct {
-	Goal            string                    `json:"goal"`
-	OwnerTimezone   string                    `json:"owner_timezone"`
-	Trigger         models.IntentTrigger      `json:"trigger"`
-	Inputs          []models.NamedSource      `json:"inputs"`
-	Outputs         []models.NamedSource      `json:"outputs"`
-	Autonomy        models.AutonomyLevel      `json:"autonomy"`
-	Constraints     []string                  `json:"constraints"`
-	SuccessCriteria []models.SuccessCriterion `json:"success_criteria"`
-	RecipeID        string                    `json:"recipe_id"`
+	Goal            string                          `json:"goal"`
+	OwnerTimezone   string                          `json:"owner_timezone"`
+	Trigger         intakemodels.IntentTrigger      `json:"trigger"`
+	Inputs          []intakemodels.NamedSource      `json:"inputs"`
+	Outputs         []intakemodels.NamedSource      `json:"outputs"`
+	Autonomy        intakemodels.AutonomyLevel      `json:"autonomy"`
+	Constraints     []string                        `json:"constraints"`
+	SuccessCriteria []intakemodels.SuccessCriterion `json:"success_criteria"`
+	RecipeID        string                          `json:"recipe_id"`
 }
 
 // NewResearchFacetService builds the service.
@@ -170,7 +172,7 @@ func NewResearchFacetService(dependencies ResearchFacetDependencies, settings Re
 
 // RunFacets runs every facet that has not finished for this signed intent and returns this run's claims.
 // Progress is saved in research/facets.json after every step, so a crash only re-runs unfinished facets.
-func (service *researchFacetService) RunFacets(ctx context.Context, intent *models.IntentContract) ([]models.Claim, error) {
+func (service *researchFacetService) RunFacets(ctx context.Context, intent *intakemodels.IntentContract) ([]researchmodels.Claim, error) {
 	// 1. Only a signed intent that did not change since may be researched.
 	if err := service.guardResearchIntentSigned(intent); err != nil {
 		return nil, service.logResearchFailure(err)
@@ -229,7 +231,7 @@ func (service *researchFacetService) loadSafeResearcherProfile() (ResearcherRunS
 
 // loadProgressAndFinishAppend loads research/facets.json (or starts a new one) and finishes an append of claims
 // that a crash interrupted.
-func (service *researchFacetService) loadProgressAndFinishAppend(contentHash string, now time.Time) (*models.FacetProgress, error) {
+func (service *researchFacetService) loadProgressAndFinishAppend(contentHash string, now time.Time) (*researchmodels.FacetProgress, error) {
 	progress, err := service.loadOrStartFacetProgress(contentHash, now)
 	if err != nil {
 		return nil, err
@@ -241,8 +243,8 @@ func (service *researchFacetService) loadProgressAndFinishAppend(contentHash str
 }
 
 // planUnfinishedFacetRuns reuses the staged outputs a crash left behind, then plans one run per unfinished facet.
-func (service *researchFacetService) planUnfinishedFacetRuns(progress *models.FacetProgress, researcher ResearcherRunSettings,
-	intent *models.IntentContract, now time.Time) ([]*facetRun, error) {
+func (service *researchFacetService) planUnfinishedFacetRuns(progress *researchmodels.FacetProgress, researcher ResearcherRunSettings,
+	intent *intakemodels.IntentContract, now time.Time) ([]*facetRun, error) {
 	if err := service.markStagedFacets(progress); err != nil {
 		return nil, err
 	}
@@ -250,7 +252,7 @@ func (service *researchFacetService) planUnfinishedFacetRuns(progress *models.Fa
 }
 
 // recordAndForwardFacetResults saves what every facet did, then hands the buffered events to the event log.
-func (service *researchFacetService) recordAndForwardFacetResults(progress *models.FacetProgress, runs []*facetRun) error {
+func (service *researchFacetService) recordAndForwardFacetResults(progress *researchmodels.FacetProgress, runs []*facetRun) error {
 	if err := service.recordFacetResults(progress, runs); err != nil {
 		return err
 	}
@@ -258,7 +260,7 @@ func (service *researchFacetService) recordAndForwardFacetResults(progress *mode
 }
 
 // guardAndAppendStagedClaims stops when a facet run failed or a facet is not staged, then appends the claims.
-func (service *researchFacetService) guardAndAppendStagedClaims(ctx context.Context, progress *models.FacetProgress, runs []*facetRun) error {
+func (service *researchFacetService) guardAndAppendStagedClaims(ctx context.Context, progress *researchmodels.FacetProgress, runs []*facetRun) error {
 	if err := guardFacetRunsSucceeded(ctx, progress, runs); err != nil {
 		return err
 	}
@@ -275,7 +277,7 @@ func (service *researchFacetService) ResetFacets() error {
 		return service.logResearchFailure(researcherrors.NewErrSavingFacetProgress(facetResetFileNames, err))
 	}
 	// 2. Replace claims.jsonl with an empty file.
-	if err := service.researchRepository.ReplaceClaims([]models.Claim{}); err != nil {
+	if err := service.researchRepository.ReplaceClaims([]researchmodels.Claim{}); err != nil {
 		return service.logResearchFailure(researcherrors.NewErrSavingResearch(researchrepositories.ResearchClaimsFile, err))
 	}
 	service.logger.Info("research facets reset")
@@ -295,8 +297,8 @@ func (service *researchFacetService) logResearchFailure(err error) error {
 
 // finishAppendingFacets appends the planned claims of every appending facet that are not in claims.jsonl
 // yet (with the same ids), then marks those facets appended (R14).
-func (service *researchFacetService) finishAppendingFacets(progress *models.FacetProgress) error {
-	if !anyFacetHasStatus(progress, models.FacetStatusAppending) {
+func (service *researchFacetService) finishAppendingFacets(progress *researchmodels.FacetProgress) error {
+	if !anyFacetHasStatus(progress, researchmodels.FacetStatusAppending) {
 		return nil
 	}
 	existingClaims, err := service.findAllClaims()
@@ -304,9 +306,9 @@ func (service *researchFacetService) finishAppendingFacets(progress *models.Face
 		return err
 	}
 	existingIDs := researchClaimIDSet(existingClaims)
-	missingClaims := []models.Claim{}
+	missingClaims := []researchmodels.Claim{}
 	for _, record := range progress.Facets {
-		if record.Status != models.FacetStatusAppending {
+		if record.Status != researchmodels.FacetStatusAppending {
 			continue
 		}
 		plannedClaims, err := service.loadPlannedClaims(record)
@@ -322,12 +324,12 @@ func (service *researchFacetService) finishAppendingFacets(progress *models.Face
 	if err := service.appendClaims(missingClaims); err != nil {
 		return err
 	}
-	markFacetsWithStatus(progress, models.FacetStatusAppending, models.FacetStatusAppended)
+	markFacetsWithStatus(progress, researchmodels.FacetStatusAppending, researchmodels.FacetStatusAppended)
 	return service.saveFacetProgress(progress)
 }
 
 // loadPlannedClaims reads a facet's staged output and gives its claims the ids planned in facets.json.
-func (service *researchFacetService) loadPlannedClaims(record models.FacetRecord) ([]models.Claim, error) {
+func (service *researchFacetService) loadPlannedClaims(record researchmodels.FacetRecord) ([]researchmodels.Claim, error) {
 	output, err := service.loadStagedOutput(record)
 	if err != nil {
 		return nil, err
@@ -336,7 +338,7 @@ func (service *researchFacetService) loadPlannedClaims(record models.FacetRecord
 		return nil, researcherrors.NewErrFacetProgressCorrupt(facetOutputFileName(record.Facet),
 			fmt.Sprintf("has %d claims, but facets.json planned %d ids", len(output.Claims), len(record.PlannedClaimIDs)), nil)
 	}
-	plannedClaims := []models.Claim{}
+	plannedClaims := []researchmodels.Claim{}
 	for index, claim := range output.Claims {
 		claim.ID = record.PlannedClaimIDs[index]
 		plannedClaims = append(plannedClaims, claim)
@@ -345,7 +347,7 @@ func (service *researchFacetService) loadPlannedClaims(record models.FacetRecord
 }
 
 // loadStagedOutput reads the staged output of a staged or appending facet; it must come from the record's run.
-func (service *researchFacetService) loadStagedOutput(record models.FacetRecord) (*models.FacetOutput, error) {
+func (service *researchFacetService) loadStagedOutput(record researchmodels.FacetRecord) (*researchmodels.FacetOutput, error) {
 	outputFileName := facetOutputFileName(record.Facet)
 	output, err := service.facetProgressRepository.FindFacetOutput(record.Facet)
 	if err != nil {
@@ -358,9 +360,9 @@ func (service *researchFacetService) loadStagedOutput(record models.FacetRecord)
 }
 
 // allFacetsAppended reports whether every facet's claims are in claims.jsonl.
-func allFacetsAppended(progress *models.FacetProgress) bool {
+func allFacetsAppended(progress *researchmodels.FacetProgress) bool {
 	for _, record := range progress.Facets {
-		if record.Status != models.FacetStatusAppended {
+		if record.Status != researchmodels.FacetStatusAppended {
 			return false
 		}
 	}
@@ -368,7 +370,7 @@ func allFacetsAppended(progress *models.FacetProgress) bool {
 }
 
 // findClaimsOfThisRun returns the claims whose ids some facet planned, in claims.jsonl order (which is id order).
-func (service *researchFacetService) findClaimsOfThisRun(progress *models.FacetProgress) ([]models.Claim, error) {
+func (service *researchFacetService) findClaimsOfThisRun(progress *researchmodels.FacetProgress) ([]researchmodels.Claim, error) {
 	plannedIDs := map[string]bool{}
 	for _, record := range progress.Facets {
 		for _, identifier := range record.PlannedClaimIDs {
@@ -379,7 +381,7 @@ func (service *researchFacetService) findClaimsOfThisRun(progress *models.FacetP
 	if err != nil {
 		return nil, service.logResearchFailure(err)
 	}
-	claimsOfThisRun := []models.Claim{}
+	claimsOfThisRun := []researchmodels.Claim{}
 	for _, claim := range allClaims {
 		if plannedIDs[claim.ID] {
 			claimsOfThisRun = append(claimsOfThisRun, claim)
@@ -390,7 +392,7 @@ func (service *researchFacetService) findClaimsOfThisRun(progress *models.FacetP
 
 // markStagedFacets treats an unfinished facet as staged when its staged output exists, names the facet and
 // carries the record's own run id (R12). A staged file of another run or another intent never counts.
-func (service *researchFacetService) markStagedFacets(progress *models.FacetProgress) error {
+func (service *researchFacetService) markStagedFacets(progress *researchmodels.FacetProgress) error {
 	for index := range progress.Facets {
 		record := &progress.Facets[index]
 		if !facetNeedsRun(record.Status) || record.RunID == "" {
@@ -412,12 +414,12 @@ func (service *researchFacetService) markStagedFacets(progress *models.FacetProg
 
 // facetNeedsRun reports whether a facet with this status has no accepted output yet.
 func facetNeedsRun(status string) bool {
-	return status == models.FacetStatusPending || status == models.FacetStatusRunning || status == models.FacetStatusFailed
+	return status == researchmodels.FacetStatusPending || status == researchmodels.FacetStatusRunning || status == researchmodels.FacetStatusFailed
 }
 
 // markFacetStaged records that a facet's output is saved and waits for the append.
-func markFacetStaged(record *models.FacetRecord, claimCount int) {
-	record.Status = models.FacetStatusStaged
+func markFacetStaged(record *researchmodels.FacetRecord, claimCount int) {
+	record.Status = researchmodels.FacetStatusStaged
 	record.ClaimCount = claimCount
 	record.FailureCode = ""
 	record.FailureReason = ""
@@ -425,8 +427,8 @@ func markFacetStaged(record *models.FacetRecord, claimCount int) {
 
 // planFacetRuns builds one facetRun per unfinished facet and saves those facets as running, with a new
 // run id and one more attempt, before any of them starts (R07, R22).
-func (service *researchFacetService) planFacetRuns(progress *models.FacetProgress, researcher ResearcherRunSettings,
-	intent *models.IntentContract, now time.Time) ([]*facetRun, error) {
+func (service *researchFacetService) planFacetRuns(progress *researchmodels.FacetProgress, researcher ResearcherRunSettings,
+	intent *intakemodels.IntentContract, now time.Time) ([]*facetRun, error) {
 	intentDataBlock, err := buildIntentDataBlock(intent)
 	if err != nil {
 		return nil, researcherrors.NewErrResearchInternal("intent_data", err)
@@ -458,9 +460,9 @@ func (service *researchFacetService) planFacetRuns(progress *models.FacetProgres
 }
 
 // markFacetRunning starts a new attempt of a facet: everything from the earlier attempt is cleared.
-func markFacetRunning(record *models.FacetRecord, runID string, now time.Time) {
+func markFacetRunning(record *researchmodels.FacetRecord, runID string, now time.Time) {
 	startedAt := now
-	record.Status = models.FacetStatusRunning
+	record.Status = researchmodels.FacetStatusRunning
 	record.Attempts++
 	record.RunID = runID
 	record.SessionID = ""
@@ -475,7 +477,7 @@ func markFacetRunning(record *models.FacetRecord, runID string, now time.Time) {
 
 // buildIntentDataBlock puts the intent fields a researcher needs in one <intent_data> block. json.Marshal
 // escapes <, > and &, so intent text can never close the block early.
-func buildIntentDataBlock(intent *models.IntentContract) (string, error) {
+func buildIntentDataBlock(intent *intakemodels.IntentContract) (string, error) {
 	intentData := researchIntentData{
 		Goal:            intent.Goal,
 		OwnerTimezone:   intent.OwnerTimezone,
@@ -512,15 +514,15 @@ func buildFacetPrompt(facet string, intentDataBlock string, today string) string
 // facetObjective returns what one facet researches.
 func facetObjective(facet string) string {
 	switch facet {
-	case models.ClaimFacetBestPractice:
+	case researchmodels.ClaimFacetBestPractice:
 		return facetObjectiveBestPractice
-	case models.ClaimFacetPlatform:
+	case researchmodels.ClaimFacetPlatform:
 		return facetObjectivePlatform
-	case models.ClaimFacetLegal:
+	case researchmodels.ClaimFacetLegal:
 		return facetObjectiveLegal
-	case models.ClaimFacetFailureModes:
+	case researchmodels.ClaimFacetFailureModes:
 		return facetObjectiveFailureModes
-	case models.ClaimFacetPriorArt:
+	case researchmodels.ClaimFacetPriorArt:
 		return facetObjectivePriorArt
 	default:
 		return facetObjectiveBenchmarks
@@ -532,7 +534,7 @@ func facetObjective(facet string) string {
 func (service *researchFacetService) buildFacetRequest(runID string, prompt string, researcher ResearcherRunSettings) adapters.AgentRunRequest {
 	return adapters.AgentRunRequest{
 		RunID:            runID,
-		ProfileName:      models.ProfileResearcher,
+		ProfileName:      sharedmodels.ProfileResearcher,
 		SystemPrompt:     researcher.SystemPrompt,
 		Prompt:           prompt,
 		Model:            researcher.Profile.Model,
@@ -670,8 +672,8 @@ func (run *facetRun) recordFailure(workerContext context.Context, facetContext c
 // stageOutput saves the accepted claims as this facet's staged output. When that fails, every other
 // facet is stopped through the shared context (R11).
 func (run *facetRun) stageOutput(output facetClaimsOutput) {
-	stagedOutput := &models.FacetOutput{
-		SchemaVersion: models.CurrentFacetProgressSchemaVersion,
+	stagedOutput := &researchmodels.FacetOutput{
+		SchemaVersion: researchmodels.CurrentFacetProgressSchemaVersion,
 		Facet:         run.facet,
 		RunID:         run.request.RunID,
 		Claims:        toFacetClaims(output, run.facet, run.retrievedDate),
@@ -691,12 +693,12 @@ func (run *facetRun) outputPath() string {
 
 // toFacetClaims turns the model's claims into Forge claims (R15). Forge, not the model, sets the facet,
 // status, corroboration, confidence, version and retrieved date; the id is given at append time.
-func toFacetClaims(output facetClaimsOutput, facet string, retrievedDate string) []models.Claim {
-	claims := []models.Claim{}
+func toFacetClaims(output facetClaimsOutput, facet string, retrievedDate string) []researchmodels.Claim {
+	claims := []researchmodels.Claim{}
 	for _, claimOutput := range output.Claims {
-		sources := []models.ClaimSource{}
+		sources := []researchmodels.ClaimSource{}
 		for _, sourceOutput := range claimOutput.Sources {
-			sources = append(sources, models.ClaimSource{
+			sources = append(sources, researchmodels.ClaimSource{
 				URL:       sourceOutput.URL,
 				Quote:     sourceOutput.Quote,
 				Retrieved: retrievedDate,
@@ -704,16 +706,16 @@ func toFacetClaims(output facetClaimsOutput, facet string, retrievedDate string)
 				Primary:   sourceOutput.Primary,
 			})
 		}
-		claims = append(claims, models.Claim{
+		claims = append(claims, researchmodels.Claim{
 			Facet:         facet,
 			Claim:         claimOutput.Claim,
 			Level:         claimOutput.Level,
 			Sources:       sources,
 			Corroboration: 0,
-			Confidence:    models.ClaimConfidenceLow,
+			Confidence:    researchmodels.ClaimConfidenceLow,
 			AppliesTo:     append([]string{}, claimOutput.AppliesTo...),
-			Status:        models.ClaimStatusUnverified,
-			SchemaVersion: models.CurrentClaimSchemaVersion,
+			Status:        researchmodels.ClaimStatusUnverified,
+			SchemaVersion: researchmodels.CurrentClaimSchemaVersion,
 		})
 	}
 	return claims
@@ -730,7 +732,7 @@ func (buffer *facetEventBuffer) Emit(event adapters.Event) error {
 }
 
 // recordFacetResults writes every worker's result into its facet record and saves facets.json.
-func (service *researchFacetService) recordFacetResults(progress *models.FacetProgress, runs []*facetRun) error {
+func (service *researchFacetService) recordFacetResults(progress *researchmodels.FacetProgress, runs []*facetRun) error {
 	finishedAt := service.currentTime().UTC()
 	for _, run := range runs {
 		recordFacetRunResult(&progress.Facets[run.recordIndex], run.result, finishedAt)
@@ -740,7 +742,7 @@ func (service *researchFacetService) recordFacetResults(progress *models.FacetPr
 }
 
 // recordFacetRunResult marks a facet staged, failed, or (when it was stopped by a cancel) pending again.
-func recordFacetRunResult(record *models.FacetRecord, result facetRunResult, finishedAt time.Time) {
+func recordFacetRunResult(record *researchmodels.FacetRecord, result facetRunResult, finishedAt time.Time) {
 	record.SessionID = result.agentResult.SessionID
 	record.CostUSD = result.agentResult.Usage.CostUSD
 	if result.output != nil {
@@ -749,13 +751,13 @@ func recordFacetRunResult(record *models.FacetRecord, result facetRunResult, fin
 		return
 	}
 	if result.failureCode != "" {
-		record.Status = models.FacetStatusFailed
+		record.Status = researchmodels.FacetStatusFailed
 		record.FailureCode = result.failureCode
 		record.FailureReason = result.failureReason
 		record.FinishedAt = &finishedAt
 		return
 	}
-	record.Status = models.FacetStatusPending
+	record.Status = researchmodels.FacetStatusPending
 }
 
 // forwardFacetEvents sends every buffered event to the event sink in facet order, from this goroutine
@@ -776,8 +778,8 @@ func (service *researchFacetService) forwardFacetEvents(runs []*facetRun) error 
 
 // appendStagedClaims gives the staged claims ids after the highest one in claims.jsonl, saves the plan as
 // appending, appends the claims with one call, then saves the facets as appended (R13).
-func (service *researchFacetService) appendStagedClaims(progress *models.FacetProgress) error {
-	if !anyFacetHasStatus(progress, models.FacetStatusStaged) {
+func (service *researchFacetService) appendStagedClaims(progress *researchmodels.FacetProgress) error {
+	if !anyFacetHasStatus(progress, researchmodels.FacetStatusStaged) {
 		return nil
 	}
 	nextNumber, err := service.nextClaimNumber()
@@ -794,17 +796,17 @@ func (service *researchFacetService) appendStagedClaims(progress *models.FacetPr
 	if err := service.appendClaims(newClaims); err != nil {
 		return err
 	}
-	markFacetsWithStatus(progress, models.FacetStatusAppending, models.FacetStatusAppended)
+	markFacetsWithStatus(progress, researchmodels.FacetStatusAppending, researchmodels.FacetStatusAppended)
 	return service.saveFacetProgress(progress)
 }
 
 // planClaimIDs numbers the claims of every staged facet, in facet order then output order, and marks
 // those facets appending with their planned ids.
-func (service *researchFacetService) planClaimIDs(progress *models.FacetProgress, nextNumber int) ([]models.Claim, error) {
-	newClaims := []models.Claim{}
+func (service *researchFacetService) planClaimIDs(progress *researchmodels.FacetProgress, nextNumber int) ([]researchmodels.Claim, error) {
+	newClaims := []researchmodels.Claim{}
 	for index := range progress.Facets {
 		record := &progress.Facets[index]
-		if record.Status != models.FacetStatusStaged {
+		if record.Status != researchmodels.FacetStatusStaged {
 			continue
 		}
 		output, err := service.loadStagedOutput(*record)
@@ -818,7 +820,7 @@ func (service *researchFacetService) planClaimIDs(progress *models.FacetProgress
 			plannedIDs = append(plannedIDs, claim.ID)
 			newClaims = append(newClaims, claim)
 		}
-		record.Status = models.FacetStatusAppending
+		record.Status = researchmodels.FacetStatusAppending
 		record.PlannedClaimIDs = plannedIDs
 		record.ClaimCount = len(plannedIDs)
 	}
@@ -861,7 +863,7 @@ func researchClaimNumber(identifier string) (int, bool) {
 
 // logFacetResults logs one line per facet and one summary line, from the calling goroutine only.
 // No intent text, claim text or quote is logged.
-func (service *researchFacetService) logFacetResults(progress *models.FacetProgress) {
+func (service *researchFacetService) logFacetResults(progress *researchmodels.FacetProgress) {
 	totalClaims := 0
 	totalCostUSD := 0.0
 	for _, record := range progress.Facets {
@@ -875,7 +877,7 @@ func (service *researchFacetService) logFacetResults(progress *models.FacetProgr
 }
 
 // anyFacetHasStatus reports whether at least one facet has the status.
-func anyFacetHasStatus(progress *models.FacetProgress, status string) bool {
+func anyFacetHasStatus(progress *researchmodels.FacetProgress, status string) bool {
 	for _, record := range progress.Facets {
 		if record.Status == status {
 			return true
@@ -885,7 +887,7 @@ func anyFacetHasStatus(progress *models.FacetProgress, status string) bool {
 }
 
 // markFacetsWithStatus moves every facet with one status to another.
-func markFacetsWithStatus(progress *models.FacetProgress, fromStatus string, toStatus string) {
+func markFacetsWithStatus(progress *researchmodels.FacetProgress, fromStatus string, toStatus string) {
 	for index := range progress.Facets {
 		if progress.Facets[index].Status == fromStatus {
 			progress.Facets[index].Status = toStatus
@@ -894,7 +896,7 @@ func markFacetsWithStatus(progress *models.FacetProgress, fromStatus string, toS
 }
 
 // researchClaimIDSet lists the ids of the claims as a set.
-func researchClaimIDSet(claims []models.Claim) map[string]bool {
+func researchClaimIDSet(claims []researchmodels.Claim) map[string]bool {
 	identifiers := map[string]bool{}
 	for _, claim := range claims {
 		identifiers[claim.ID] = true
@@ -908,7 +910,7 @@ func facetOutputFileName(facet string) string {
 }
 
 // saveFacetProgress saves facets.json, turning a storage failure into ErrSavingFacetProgress.
-func (service *researchFacetService) saveFacetProgress(progress *models.FacetProgress) error {
+func (service *researchFacetService) saveFacetProgress(progress *researchmodels.FacetProgress) error {
 	if err := service.facetProgressRepository.SaveFacetProgress(progress); err != nil {
 		return researcherrors.NewErrSavingFacetProgress(researchrepositories.FacetProgressFile, err)
 	}
@@ -917,7 +919,7 @@ func (service *researchFacetService) saveFacetProgress(progress *models.FacetPro
 
 // findAllClaims reads claims.jsonl. S06's corrupt and version errors are returned unchanged; any other
 // read failure becomes ErrLoadingResearch.
-func (service *researchFacetService) findAllClaims() ([]models.Claim, error) {
+func (service *researchFacetService) findAllClaims() ([]researchmodels.Claim, error) {
 	claims, err := service.researchRepository.FindClaims()
 	if err == nil {
 		return claims, nil
@@ -931,7 +933,7 @@ func (service *researchFacetService) findAllClaims() ([]models.Claim, error) {
 }
 
 // appendClaims appends claims to claims.jsonl with one call, turning a failure into ErrSavingResearch.
-func (service *researchFacetService) appendClaims(claims []models.Claim) error {
+func (service *researchFacetService) appendClaims(claims []researchmodels.Claim) error {
 	if err := service.researchRepository.AppendClaims(claims); err != nil {
 		return researcherrors.NewErrSavingResearch(researchrepositories.ResearchClaimsFile, err)
 	}

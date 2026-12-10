@@ -5,7 +5,7 @@ import (
 	"reflect"
 	"testing"
 
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/verifymodels"
 )
 
 // faultPlanExampleJSON is the §4.2 example: BuildFaultPlan(1, 15) as written to sim/fault-plans/<run-id>.json.
@@ -33,13 +33,13 @@ const faultPlanExampleJSON = `{
 `
 
 // faultPlanKillRule returns the kill rule of a plan and whether there is one.
-func faultPlanKillRule(plan models.FaultPlan) (models.FaultRule, bool) {
+func faultPlanKillRule(plan verifymodels.FaultPlan) (verifymodels.FaultRule, bool) {
 	for _, rule := range plan.Faults {
-		if rule.Kind == models.FaultKindKill {
+		if rule.Kind == verifymodels.FaultKindKill {
 			return rule, true
 		}
 	}
-	return models.FaultRule{}, false
+	return verifymodels.FaultRule{}, false
 }
 
 // T05 (R12, R10; finder E14): the plan is pure and seeded: (1, 15) is the §4.2 example, the same input gives the
@@ -87,7 +87,7 @@ func TestBuildFaultPlanIsSeededAndPure(t *testing.T) {
 			if killRule.Fire != testCase.expectedFire || killRule.Call != testCase.expectedCall {
 				t.Errorf("expected kill fire %d call %d, got fire %d call %d", testCase.expectedFire, testCase.expectedCall, killRule.Fire, killRule.Call)
 			}
-			if plan.Seed != testCase.seed || plan.SchemaVersion != models.CurrentSimulationSchemaVersion {
+			if plan.Seed != testCase.seed || plan.SchemaVersion != verifymodels.CurrentSimulationSchemaVersion {
 				t.Errorf("expected seed %d and schema version 1, got %d and %d", testCase.seed, plan.Seed, plan.SchemaVersion)
 			}
 		})
@@ -102,9 +102,9 @@ func TestBuildFaultPlanWithoutFiresHasNoKillRule(t *testing.T) {
 	if _, found := faultPlanKillRule(plan); found {
 		t.Errorf("expected no kill rule with 0 planned fires, got %+v", plan.Faults)
 	}
-	expectedFaults := []models.FaultRule{
-		{Kind: models.FaultKindTooManyRequests, Probability: 0.2, RetryAfterSeconds: 30},
-		{Kind: models.FaultKindTimeout, Probability: 0.05, TimeoutSeconds: 20},
+	expectedFaults := []verifymodels.FaultRule{
+		{Kind: verifymodels.FaultKindTooManyRequests, Probability: 0.2, RetryAfterSeconds: 30},
+		{Kind: verifymodels.FaultKindTimeout, Probability: 0.05, TimeoutSeconds: 20},
 	}
 	if !reflect.DeepEqual(plan.Faults, expectedFaults) {
 		t.Errorf("expected only the 429 and timeout rules, got %+v", plan.Faults)

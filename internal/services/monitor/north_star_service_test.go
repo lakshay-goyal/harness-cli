@@ -14,7 +14,10 @@ import (
 
 	"harness_cli/internal/apperrors/monitorerrors"
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/deploymodels"
+	"harness_cli/internal/models/monitormodels"
+	"harness_cli/internal/models/sharedmodels"
+	"harness_cli/internal/models/verifymodels"
 	"harness_cli/internal/repositories/deployrepositories"
 	"harness_cli/internal/repositories/sharedrepositories"
 	"harness_cli/internal/repositories/verifyrepositories"
@@ -44,23 +47,23 @@ func newNorthStarKeptFixture(t *testing.T, directory string) *northStarFixture {
 	store := storage.NewMemoryFileStore()
 	fixture := &northStarFixture{directory: directory, store: store, visibleStore: store}
 	fixture.deployedAt = testutil.FixedTime.Add(-20 * 24 * time.Hour)
-	fixture.setState(t, filepath.Base(directory), []models.GateRecord{northStarGate(models.GateDecisionApproved, models.GateDeciderUser, 1)})
-	fixture.setReport(t, models.VerdictPass, northStarSpecHash)
-	fixture.setDeployment(t, models.DeploymentStatusLive, northStarSpecHash, fixture.deployedAt)
-	runs := []models.RunIndexEntry{}
+	fixture.setState(t, filepath.Base(directory), []sharedmodels.GateRecord{northStarGate(sharedmodels.GateDecisionApproved, sharedmodels.GateDeciderUser, 1)})
+	fixture.setReport(t, verifymodels.VerdictPass, northStarSpecHash)
+	fixture.setDeployment(t, deploymodels.DeploymentStatusLive, northStarSpecHash, fixture.deployedAt)
+	runs := []deploymodels.RunIndexEntry{}
 	for dayNumber := 6; dayNumber >= 1; dayNumber-- {
 		startedAt := testutil.FixedTime.Add(-time.Duration(dayNumber) * 24 * time.Hour)
-		runs = append(runs, northStarRunEntry("run-000"+string(rune('0'+7-dayNumber)), models.RunStatusSucceeded, startedAt))
+		runs = append(runs, northStarRunEntry("run-000"+string(rune('0'+7-dayNumber)), deploymodels.RunStatusSucceeded, startedAt))
 	}
 	fixture.setRuns(t, runs)
-	fixture.setLabels(t, []models.AcceptanceLabel{northStarLabel(1, models.AcceptanceVerdictPass), northStarLabel(1, models.AcceptanceVerdictPass)})
+	fixture.setLabels(t, []verifymodels.AcceptanceLabel{northStarLabel(1, verifymodels.AcceptanceVerdictPass), northStarLabel(1, verifymodels.AcceptanceVerdictPass)})
 	return fixture
 }
 
 // northStarGate builds a simulation_accepted gate record decided minute number "minute" after the fixed time.
-func northStarGate(decision string, decidedBy string, minute int) models.GateRecord {
-	return models.GateRecord{
-		Gate:      models.GateSimulationAccepted,
+func northStarGate(decision string, decidedBy string, minute int) sharedmodels.GateRecord {
+	return sharedmodels.GateRecord{
+		Gate:      sharedmodels.GateSimulationAccepted,
 		Decision:  decision,
 		DecidedBy: decidedBy,
 		DecidedAt: testutil.FixedTime.Add(-30 * 24 * time.Hour).Add(time.Duration(minute) * time.Minute),
@@ -68,28 +71,28 @@ func northStarGate(decision string, decidedBy string, minute int) models.GateRec
 }
 
 // northStarLabel builds one acceptance label of a session.
-func northStarLabel(session int, verdict string) models.AcceptanceLabel {
-	return models.AcceptanceLabel{
-		SchemaVersion: models.CurrentAcceptanceLabelSchemaVersion,
+func northStarLabel(session int, verdict string) verifymodels.AcceptanceLabel {
+	return verifymodels.AcceptanceLabel{
+		SchemaVersion: verifymodels.CurrentAcceptanceLabelSchemaVersion,
 		Session:       session,
 		SampleID:      "S01",
 		OutputID:      "ledger:1",
-		Kind:          models.AcceptanceSampleKindRepresentative,
+		Kind:          verifymodels.AcceptanceSampleKindRepresentative,
 		Shown:         "shown text",
 		Verdict:       verdict,
-		Accepted:      verdict == models.AcceptanceVerdictPass,
+		Accepted:      verdict == verifymodels.AcceptanceVerdictPass,
 	}
 }
 
 // setState saves state.json with a name and gate records.
-func (fixture *northStarFixture) setState(t *testing.T, name string, gates []models.GateRecord) {
+func (fixture *northStarFixture) setState(t *testing.T, name string, gates []sharedmodels.GateRecord) {
 	t.Helper()
-	state := &models.ProjectState{
-		SchemaVersion: models.CurrentProjectStateSchemaVersion,
+	state := &sharedmodels.ProjectState{
+		SchemaVersion: sharedmodels.CurrentProjectStateSchemaVersion,
 		Name:          name,
 		Goal:          "goal",
-		Phase:         models.PhaseMonitor,
-		Phases:        map[models.ProjectPhase]models.PhaseRecord{},
+		Phase:         sharedmodels.PhaseMonitor,
+		Phases:        map[sharedmodels.ProjectPhase]sharedmodels.PhaseRecord{},
 		Gates:         gates,
 		CreatedAt:     testutil.FixedTime.Add(-40 * 24 * time.Hour),
 		UpdatedAt:     testutil.FixedTime.Add(-30 * 24 * time.Hour),
@@ -111,12 +114,12 @@ func (fixture *northStarFixture) setReport(t *testing.T, verdict string, specHas
 			t.Fatalf("could not delete a report: %v", err)
 		}
 	}
-	report := &models.VerifyReport{
-		SchemaVersion: models.CurrentVerifyReportSchemaVersion,
+	report := &verifymodels.VerifyReport{
+		SchemaVersion: verifymodels.CurrentVerifyReportSchemaVersion,
 		Workflow:      "demo",
 		SpecHash:      specHash,
 		Verdict:       verdict,
-		Layers:        map[string]models.LayerResult{},
+		Layers:        map[string]verifymodels.LayerResult{},
 		CreatedAt:     testutil.FixedTime.Add(-25 * 24 * time.Hour),
 	}
 	if _, err := verifyrepositories.NewReportRepository(fixture.store).SaveReport(report); err != nil {
@@ -128,9 +131,9 @@ func (fixture *northStarFixture) setReport(t *testing.T, verdict string, specHas
 func (fixture *northStarFixture) setDeployment(t *testing.T, status string, specHash string, deployedAt time.Time) {
 	t.Helper()
 	fixture.deployedAt = deployedAt
-	deployment := &models.Deployment{
-		SchemaVersion: models.CurrentDeploymentSchemaVersion,
-		Target:        models.DeployTargetLocalCron,
+	deployment := &deploymodels.Deployment{
+		SchemaVersion: deploymodels.CurrentDeploymentSchemaVersion,
+		Target:        deploymodels.DeployTargetLocalCron,
 		Status:        status,
 		SpecHash:      specHash,
 		DeployedAt:    deployedAt,
@@ -141,7 +144,7 @@ func (fixture *northStarFixture) setDeployment(t *testing.T, status string, spec
 }
 
 // setRuns replaces the run index with the given lines.
-func (fixture *northStarFixture) setRuns(t *testing.T, entries []models.RunIndexEntry) {
+func (fixture *northStarFixture) setRuns(t *testing.T, entries []deploymodels.RunIndexEntry) {
 	t.Helper()
 	if err := fixture.store.DeleteFile("deploy/runs.jsonl"); err != nil {
 		t.Fatalf("could not delete the run index: %v", err)
@@ -155,9 +158,9 @@ func (fixture *northStarFixture) setRuns(t *testing.T, entries []models.RunIndex
 }
 
 // setLabels replaces the labels file with the given labels (none removes the file).
-func (fixture *northStarFixture) setLabels(t *testing.T, labels []models.AcceptanceLabel) {
+func (fixture *northStarFixture) setLabels(t *testing.T, labels []verifymodels.AcceptanceLabel) {
 	t.Helper()
-	if err := fixture.store.DeleteFile(models.AcceptanceLabelsFile); err != nil {
+	if err := fixture.store.DeleteFile(verifymodels.AcceptanceLabelsFile); err != nil {
 		t.Fatalf("could not delete the labels: %v", err)
 	}
 	if err := verifyrepositories.NewAcceptanceRepository(fixture.store).AppendAcceptanceLabels(labels); err != nil {
@@ -219,13 +222,13 @@ func (opener *northStarFakeOpener) OpenNorthStarProject(projectDirectory string)
 }
 
 // northStarMeasureWithLogger measures the fixtures in the given order with a chosen logger.
-func northStarMeasureWithLogger(logger *slog.Logger, opener NorthStarProjectOpener, directories ...string) (*models.NorthStarResult, error) {
+func northStarMeasureWithLogger(logger *slog.Logger, opener NorthStarProjectOpener, directories ...string) (*monitormodels.NorthStarResult, error) {
 	service := NewNorthStarService(opener, logger, testutil.FixedClock())
 	return service.MeasureNorthStar(requests.NorthStarRequest{ProjectDirectories: directories})
 }
 
 // northStarMeasure measures the fixtures in the given order.
-func northStarMeasure(fixtures ...*northStarFixture) (*models.NorthStarResult, error) {
+func northStarMeasure(fixtures ...*northStarFixture) (*monitormodels.NorthStarResult, error) {
 	directories := []string{}
 	for _, fixture := range fixtures {
 		directories = append(directories, fixture.directory)
@@ -234,7 +237,7 @@ func northStarMeasure(fixtures ...*northStarFixture) (*models.NorthStarResult, e
 }
 
 // northStarMeasureOne measures one fixture and returns its workflow.
-func northStarMeasureOne(t *testing.T, fixture *northStarFixture) models.NorthStarWorkflow {
+func northStarMeasureOne(t *testing.T, fixture *northStarFixture) monitormodels.NorthStarWorkflow {
 	t.Helper()
 	result, err := northStarMeasure(fixture)
 	if err != nil {
@@ -247,7 +250,7 @@ func northStarMeasureOne(t *testing.T, fixture *northStarFixture) models.NorthSt
 }
 
 // northStarFindCheck returns the check of a workflow by name.
-func northStarFindCheck(t *testing.T, workflow models.NorthStarWorkflow, checkName string) models.NorthStarCheck {
+func northStarFindCheck(t *testing.T, workflow monitormodels.NorthStarWorkflow, checkName string) monitormodels.NorthStarCheck {
 	t.Helper()
 	for _, check := range workflow.Checks {
 		if check.Name == checkName {
@@ -255,7 +258,7 @@ func northStarFindCheck(t *testing.T, workflow models.NorthStarWorkflow, checkNa
 		}
 	}
 	t.Fatalf("workflow %s has no check %q (checks: %+v)", workflow.Directory, checkName, workflow.Checks)
-	return models.NorthStarCheck{}
+	return monitormodels.NorthStarCheck{}
 }
 
 // northStarExistsFailingStore fails FileExists, as a broken disk would.
@@ -344,7 +347,7 @@ func TestMeasureNorthStarWithoutDeploymentIsNotDeployedAndNotCounted(t *testing.
 		t.Fatalf("expected no error, got %v", err)
 	}
 	workflow := result.Workflows[0]
-	if workflow.Status != models.NorthStarStatusNotDeployed {
+	if workflow.Status != monitormodels.NorthStarStatusNotDeployed {
 		t.Errorf("expected not_deployed, got %q", workflow.Status)
 	}
 	if !reflect.DeepEqual(workflow.Reasons, []string{"no deployment"}) {
@@ -366,24 +369,24 @@ func TestMeasureNorthStarAgeWindowIsFourteenDaysByTheClock(t *testing.T) {
 		expectedStatus string
 		expectedAge    int
 	}{
-		{name: "13 days 23 hours", deployedAgo: northStarKeepWindow - time.Hour, expectedStatus: models.NorthStarStatusTooYoung, expectedAge: 13},
-		{name: "exactly 14 days", deployedAgo: northStarKeepWindow, expectedStatus: models.NorthStarStatusKept, expectedAge: 14},
-		{name: "14 days 23 hours", deployedAgo: northStarKeepWindow + 23*time.Hour, expectedStatus: models.NorthStarStatusKept, expectedAge: 14},
-		{name: "58 days", deployedAgo: 58 * 24 * time.Hour, expectedStatus: models.NorthStarStatusKept, expectedAge: 58},
-		{name: "in the future", deployedAgo: -3 * time.Hour, expectedStatus: models.NorthStarStatusTooYoung, expectedAge: 0},
+		{name: "13 days 23 hours", deployedAgo: northStarKeepWindow - time.Hour, expectedStatus: monitormodels.NorthStarStatusTooYoung, expectedAge: 13},
+		{name: "exactly 14 days", deployedAgo: northStarKeepWindow, expectedStatus: monitormodels.NorthStarStatusKept, expectedAge: 14},
+		{name: "14 days 23 hours", deployedAgo: northStarKeepWindow + 23*time.Hour, expectedStatus: monitormodels.NorthStarStatusKept, expectedAge: 14},
+		{name: "58 days", deployedAgo: 58 * 24 * time.Hour, expectedStatus: monitormodels.NorthStarStatusKept, expectedAge: 58},
+		{name: "in the future", deployedAgo: -3 * time.Hour, expectedStatus: monitormodels.NorthStarStatusTooYoung, expectedAge: 0},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
 			fixture := newNorthStarKeptFixture(t, "/work/aged")
 			deployedAt := testutil.FixedTime.Add(-testCase.deployedAgo)
-			fixture.setDeployment(t, models.DeploymentStatusLive, northStarSpecHash, deployedAt)
-			fixture.setRuns(t, []models.RunIndexEntry{})
+			fixture.setDeployment(t, deploymodels.DeploymentStatusLive, northStarSpecHash, deployedAt)
+			fixture.setRuns(t, []deploymodels.RunIndexEntry{})
 
 			workflow := northStarMeasureOne(t, fixture)
 
-			tooYoung := testCase.expectedStatus == models.NorthStarStatusTooYoung
+			tooYoung := testCase.expectedStatus == monitormodels.NorthStarStatusTooYoung
 			if tooYoung {
-				if workflow.Status != models.NorthStarStatusTooYoung {
+				if workflow.Status != monitormodels.NorthStarStatusTooYoung {
 					t.Fatalf("expected too_young, got %q", workflow.Status)
 				}
 				if workflow.EligibleAt == nil || !workflow.EligibleAt.Equal(deployedAt.Add(northStarKeepWindow)) {
@@ -393,7 +396,7 @@ func TestMeasureNorthStarAgeWindowIsFourteenDaysByTheClock(t *testing.T) {
 					t.Errorf("expected no checks for a young workflow, got %d", len(workflow.Checks))
 				}
 			} else {
-				if workflow.Status != models.NorthStarStatusNotKept && workflow.Status != models.NorthStarStatusKept {
+				if workflow.Status != monitormodels.NorthStarStatusNotKept && workflow.Status != monitormodels.NorthStarStatusKept {
 					t.Fatalf("expected an eligible status, got %q", workflow.Status)
 				}
 				if len(workflow.Checks) != 5 {
@@ -420,20 +423,20 @@ func TestMeasureNorthStarWithCorruptDeploymentIsEligibleAndNotKept(t *testing.T)
 		t.Fatalf("expected no error, got %v", err)
 	}
 	workflow := result.Workflows[0]
-	if workflow.Status != models.NorthStarStatusNotKept {
+	if workflow.Status != monitormodels.NorthStarStatusNotKept {
 		t.Fatalf("expected not_kept, got %q", workflow.Status)
 	}
 	if result.Eligible != 1 || result.Kept != 0 || result.Rate == nil || *result.Rate != 0 {
 		t.Errorf("expected eligible 1, kept 0 and a 0 rate, got %+v", result)
 	}
-	for _, checkName := range []string{models.NorthStarCheckDeployedSpecMatches, models.NorthStarCheckDeploymentLive, models.NorthStarCheckStillRunning} {
+	for _, checkName := range []string{monitormodels.NorthStarCheckDeployedSpecMatches, monitormodels.NorthStarCheckDeploymentLive, monitormodels.NorthStarCheckStillRunning} {
 		check := northStarFindCheck(t, workflow, checkName)
-		if check.Status != models.NorthStarCheckUnknown || strings.TrimSpace(check.Reason) == "" {
+		if check.Status != monitormodels.NorthStarCheckUnknown || strings.TrimSpace(check.Reason) == "" {
 			t.Errorf("expected %s unknown with a reason, got %+v", checkName, check)
 		}
 	}
-	for _, checkName := range []string{models.NorthStarCheckVerified, models.NorthStarCheckOutputsAccepted} {
-		if check := northStarFindCheck(t, workflow, checkName); check.Status != models.NorthStarCheckPass {
+	for _, checkName := range []string{monitormodels.NorthStarCheckVerified, monitormodels.NorthStarCheckOutputsAccepted} {
+		if check := northStarFindCheck(t, workflow, checkName); check.Status != monitormodels.NorthStarCheckPass {
 			t.Errorf("expected %s to still be checked and pass, got %+v", checkName, check)
 		}
 	}
@@ -456,33 +459,33 @@ func TestWorkflowIsKeptOnlyWhenAllFiveChecksPass(t *testing.T) {
 		breakFixture  func(t *testing.T, fixture *northStarFixture)
 		expectedStart string
 	}{
-		{name: "verified fails", failingCheck: models.NorthStarCheckVerified, breakFixture: func(t *testing.T, fixture *northStarFixture) {
+		{name: "verified fails", failingCheck: monitormodels.NorthStarCheckVerified, breakFixture: func(t *testing.T, fixture *northStarFixture) {
 			t.Helper()
 
-			fixture.setReport(t, models.VerdictFail, northStarSpecHash)
+			fixture.setReport(t, verifymodels.VerdictFail, northStarSpecHash)
 		}},
-		{name: "deployed spec differs", failingCheck: models.NorthStarCheckDeployedSpecMatches, breakFixture: func(t *testing.T, fixture *northStarFixture) {
+		{name: "deployed spec differs", failingCheck: monitormodels.NorthStarCheckDeployedSpecMatches, breakFixture: func(t *testing.T, fixture *northStarFixture) {
 			t.Helper()
 
-			fixture.setDeployment(t, models.DeploymentStatusLive, "1111111111112222222222223333333333334444444444445555555555556666", fixture.deployedAt)
+			fixture.setDeployment(t, deploymodels.DeploymentStatusLive, "1111111111112222222222223333333333334444444444445555555555556666", fixture.deployedAt)
 		}},
-		{name: "deployment canary", failingCheck: models.NorthStarCheckDeploymentLive, breakFixture: func(t *testing.T, fixture *northStarFixture) {
+		{name: "deployment canary", failingCheck: monitormodels.NorthStarCheckDeploymentLive, breakFixture: func(t *testing.T, fixture *northStarFixture) {
 			t.Helper()
 
-			fixture.setDeployment(t, models.DeploymentStatusCanary, northStarSpecHash, fixture.deployedAt)
+			fixture.setDeployment(t, deploymodels.DeploymentStatusCanary, northStarSpecHash, fixture.deployedAt)
 		}},
-		{name: "latest run failed", failingCheck: models.NorthStarCheckStillRunning, breakFixture: func(t *testing.T, fixture *northStarFixture) {
+		{name: "latest run failed", failingCheck: monitormodels.NorthStarCheckStillRunning, breakFixture: func(t *testing.T, fixture *northStarFixture) {
 			t.Helper()
 
-			fixture.setRuns(t, []models.RunIndexEntry{
-				northStarRunEntry("run-0001", models.RunStatusSucceeded, testutil.FixedTime.Add(-48*time.Hour)),
-				northStarRunEntry("run-0002", models.RunStatusFailed, testutil.FixedTime.Add(-24*time.Hour)),
+			fixture.setRuns(t, []deploymodels.RunIndexEntry{
+				northStarRunEntry("run-0001", deploymodels.RunStatusSucceeded, testutil.FixedTime.Add(-48*time.Hour)),
+				northStarRunEntry("run-0002", deploymodels.RunStatusFailed, testutil.FixedTime.Add(-24*time.Hour)),
 			})
 		}},
-		{name: "gate rejected", failingCheck: models.NorthStarCheckOutputsAccepted, breakFixture: func(t *testing.T, fixture *northStarFixture) {
+		{name: "gate rejected", failingCheck: monitormodels.NorthStarCheckOutputsAccepted, breakFixture: func(t *testing.T, fixture *northStarFixture) {
 			t.Helper()
 
-			fixture.setState(t, "rejected", []models.GateRecord{northStarGate(models.GateDecisionRejected, models.GateDeciderUser, 1)})
+			fixture.setState(t, "rejected", []sharedmodels.GateRecord{northStarGate(sharedmodels.GateDecisionRejected, sharedmodels.GateDeciderUser, 1)})
 		}},
 	}
 	for _, testCase := range testCases {
@@ -492,17 +495,17 @@ func TestWorkflowIsKeptOnlyWhenAllFiveChecksPass(t *testing.T) {
 
 			workflow := northStarMeasureOne(t, fixture)
 
-			if workflow.Status != models.NorthStarStatusNotKept {
+			if workflow.Status != monitormodels.NorthStarStatusNotKept {
 				t.Fatalf("expected not_kept, got %q", workflow.Status)
 			}
 			if len(workflow.Checks) != 5 {
 				t.Fatalf("expected five checks, got %d", len(workflow.Checks))
 			}
 			for _, check := range workflow.Checks {
-				if check.Name == testCase.failingCheck && check.Status == models.NorthStarCheckPass {
+				if check.Name == testCase.failingCheck && check.Status == monitormodels.NorthStarCheckPass {
 					t.Errorf("expected %s not to pass", check.Name)
 				}
-				if check.Name != testCase.failingCheck && check.Status != models.NorthStarCheckPass {
+				if check.Name != testCase.failingCheck && check.Status != monitormodels.NorthStarCheckPass {
 					t.Errorf("expected %s to pass, got %+v", check.Name, check)
 				}
 			}
@@ -519,15 +522,15 @@ func TestWorkflowWithAllChecksPassingIsKept(t *testing.T) {
 
 	workflow := northStarMeasureOne(t, fixture)
 
-	if workflow.Status != models.NorthStarStatusKept {
+	if workflow.Status != monitormodels.NorthStarStatusKept {
 		t.Fatalf("expected kept, got %q (%v)", workflow.Status, workflow.Reasons)
 	}
 	if len(workflow.Reasons) != 0 {
 		t.Errorf("expected no reasons, got %v", workflow.Reasons)
 	}
 	expectedOrder := []string{
-		models.NorthStarCheckVerified, models.NorthStarCheckDeployedSpecMatches, models.NorthStarCheckDeploymentLive,
-		models.NorthStarCheckStillRunning, models.NorthStarCheckOutputsAccepted,
+		monitormodels.NorthStarCheckVerified, monitormodels.NorthStarCheckDeployedSpecMatches, monitormodels.NorthStarCheckDeploymentLive,
+		monitormodels.NorthStarCheckStillRunning, monitormodels.NorthStarCheckOutputsAccepted,
 	}
 	for index, check := range workflow.Checks {
 		if index >= len(expectedOrder) || check.Name != expectedOrder[index] {
@@ -561,7 +564,7 @@ func TestMeasureNorthStarRateIsKeptOverEligible(t *testing.T) {
 			}
 			for number := 0; number < testCase.notKeptCount; number++ {
 				notKept := newNorthStarKeptFixture(t, "/work/not-kept-"+string(rune('a'+number)))
-				notKept.setReport(t, models.VerdictFail, northStarSpecHash)
+				notKept.setReport(t, verifymodels.VerdictFail, northStarSpecHash)
 				fixtures = append(fixtures, notKept)
 			}
 
@@ -576,7 +579,7 @@ func TestMeasureNorthStarRateIsKeptOverEligible(t *testing.T) {
 			if result.Rate == nil || *result.Rate != testCase.expectedRate {
 				t.Errorf("expected rate %v, got %v", testCase.expectedRate, result.Rate)
 			}
-			if result.KeepDays != models.NorthStarKeepDays || !result.MeasuredAt.Equal(testutil.FixedTime) {
+			if result.KeepDays != monitormodels.NorthStarKeepDays || !result.MeasuredAt.Equal(testutil.FixedTime) {
 				t.Errorf("expected keep days 14 measured at the fixed time, got %d at %v", result.KeepDays, result.MeasuredAt)
 			}
 		})
@@ -586,7 +589,7 @@ func TestMeasureNorthStarRateIsKeptOverEligible(t *testing.T) {
 // T19 (R15, E29): with no eligible workflow there is no rate (nil), and no error.
 func TestMeasureNorthStarWithNoEligibleWorkflowHasNoRate(t *testing.T) {
 	young := newNorthStarKeptFixture(t, "/work/young")
-	young.setDeployment(t, models.DeploymentStatusLive, northStarSpecHash, testutil.FixedTime.Add(-3*24*time.Hour))
+	young.setDeployment(t, deploymodels.DeploymentStatusLive, northStarSpecHash, testutil.FixedTime.Add(-3*24*time.Hour))
 	draft := newNorthStarKeptFixture(t, "/work/draft")
 	draft.removeFile(t, "deploy/deployment.json")
 
@@ -607,7 +610,7 @@ func TestMeasureNorthStarWithNoEligibleWorkflowHasNoRate(t *testing.T) {
 func TestMeasureNorthStarKeepsArgumentOrderAndIsRepeatable(t *testing.T) {
 	first := newNorthStarKeptFixture(t, "/work/c")
 	second := newNorthStarKeptFixture(t, "/work/a")
-	second.setReport(t, models.VerdictBlocked, northStarSpecHash)
+	second.setReport(t, verifymodels.VerdictBlocked, northStarSpecHash)
 	third := newNorthStarKeptFixture(t, "/work/b")
 	third.removeFile(t, "deploy/deployment.json")
 
@@ -633,12 +636,12 @@ func TestMeasureNorthStarKeepsArgumentOrderAndIsRepeatable(t *testing.T) {
 func TestMeasureNorthStarNeverWritesToAnyProjectStore(t *testing.T) {
 	keptFixture := newNorthStarKeptFixture(t, "/work/kept")
 	youngFixture := newNorthStarKeptFixture(t, "/work/young")
-	youngFixture.setDeployment(t, models.DeploymentStatusLive, northStarSpecHash, testutil.FixedTime.Add(-2*24*time.Hour))
+	youngFixture.setDeployment(t, deploymodels.DeploymentStatusLive, northStarSpecHash, testutil.FixedTime.Add(-2*24*time.Hour))
 	draftFixture := newNorthStarKeptFixture(t, "/work/draft")
 	draftFixture.removeFile(t, "deploy/deployment.json")
 	corruptFixture := newNorthStarKeptFixture(t, "/work/corrupt")
 	corruptFixture.writeRaw(t, "deploy/runs.jsonl", "garbage\n")
-	corruptFixture.writeRaw(t, models.AcceptanceLabelsFile, "garbage\n")
+	corruptFixture.writeRaw(t, verifymodels.AcceptanceLabelsFile, "garbage\n")
 	fixtures := []*northStarFixture{keptFixture, youngFixture, draftFixture, corruptFixture}
 	countingStores := []*northStarCountingStore{}
 	for _, fixture := range fixtures {
@@ -665,10 +668,10 @@ func TestMeasureNorthStarNeverWritesToAnyProjectStore(t *testing.T) {
 // T22 (R19, E10): one info line with the counts, one warn per unknown check, and no file content in the log.
 func TestMeasureNorthStarLogsCountsAndUnknownChecks(t *testing.T) {
 	fixture := newNorthStarKeptFixture(t, "/work/logged")
-	secretLabel := northStarLabel(1, models.AcceptanceVerdictPass)
+	secretLabel := northStarLabel(1, verifymodels.AcceptanceVerdictPass)
 	secretLabel.Output = "SECRET-OUTPUT-TEXT"
 	secretLabel.Reason = "SECRET-REASON-TEXT"
-	fixture.setLabels(t, []models.AcceptanceLabel{secretLabel})
+	fixture.setLabels(t, []verifymodels.AcceptanceLabel{secretLabel})
 	fixture.writeRaw(t, "deploy/runs.jsonl", "SECRET-RUN-LINE not json\n")
 	var logBuffer bytes.Buffer
 	logger := slog.New(slog.NewTextHandler(&logBuffer, &slog.HandlerOptions{Level: slog.LevelDebug}))
@@ -699,7 +702,7 @@ func TestMeasureNorthStarLogsCountsAndUnknownChecks(t *testing.T) {
 	if len(warnLines) != 1 {
 		t.Fatalf("expected one warn line for the one unknown check, got %d in:\n%s", len(warnLines), logBuffer.String())
 	}
-	for _, expectedPart := range []string{"/work/logged", models.NorthStarCheckStillRunning} {
+	for _, expectedPart := range []string{"/work/logged", monitormodels.NorthStarCheckStillRunning} {
 		if !strings.Contains(warnLines[0], expectedPart) {
 			t.Errorf("expected the warn line to contain %q, got %q", expectedPart, warnLines[0])
 		}
@@ -783,17 +786,17 @@ func TestMeasureNorthStarWithUnreadableStateKeepsTheWorkflowAndMarksTheGateUnkno
 
 	workflow := northStarMeasureOne(t, fixture)
 
-	if workflow.Status != models.NorthStarStatusNotKept {
+	if workflow.Status != monitormodels.NorthStarStatusNotKept {
 		t.Errorf("expected not_kept, got %q", workflow.Status)
 	}
-	check := northStarFindCheck(t, workflow, models.NorthStarCheckOutputsAccepted)
-	if check.Status != models.NorthStarCheckUnknown || !strings.Contains(check.Reason, "could not read the project state:") {
+	check := northStarFindCheck(t, workflow, monitormodels.NorthStarCheckOutputsAccepted)
+	if check.Status != monitormodels.NorthStarCheckUnknown || !strings.Contains(check.Reason, "could not read the project state:") {
 		t.Errorf("expected outputs_accepted unknown with the cause, got %+v", check)
 	}
 	if workflow.Name != "locked-state" {
 		t.Errorf("expected the name to fall back to the folder name, got %q", workflow.Name)
 	}
-	if northStarFindCheck(t, workflow, models.NorthStarCheckVerified).Status != models.NorthStarCheckPass {
+	if northStarFindCheck(t, workflow, monitormodels.NorthStarCheckVerified).Status != monitormodels.NorthStarCheckPass {
 		t.Error("expected the other checks to still run")
 	}
 }
@@ -801,7 +804,7 @@ func TestMeasureNorthStarWithUnreadableStateKeepsTheWorkflowAndMarksTheGateUnkno
 // S74 review F08: a readable state.json with an empty name falls back to the folder name.
 func TestMeasureNorthStarWithEmptyStateNameUsesTheFolderName(t *testing.T) {
 	fixture := newNorthStarKeptFixture(t, "/work/nameless")
-	fixture.setState(t, "", []models.GateRecord{northStarGate(models.GateDecisionApproved, models.GateDeciderUser, 1)})
+	fixture.setState(t, "", []sharedmodels.GateRecord{northStarGate(sharedmodels.GateDecisionApproved, sharedmodels.GateDeciderUser, 1)})
 
 	workflow := northStarMeasureOne(t, fixture)
 
@@ -813,7 +816,7 @@ func TestMeasureNorthStarWithEmptyStateNameUsesTheFolderName(t *testing.T) {
 // T33 (R13, E16): a deployment without deployed_at is never read as "very old and eligible and kept".
 func TestMeasureNorthStarWithZeroDeployedAtIsNeverKept(t *testing.T) {
 	fixture := newNorthStarKeptFixture(t, "/work/zero-time")
-	fixture.setDeployment(t, models.DeploymentStatusLive, northStarSpecHash, time.Time{})
+	fixture.setDeployment(t, deploymodels.DeploymentStatusLive, northStarSpecHash, time.Time{})
 
 	result, err := northStarMeasure(fixture)
 
@@ -821,13 +824,13 @@ func TestMeasureNorthStarWithZeroDeployedAtIsNeverKept(t *testing.T) {
 		t.Fatalf("expected no error, got %v", err)
 	}
 	workflow := result.Workflows[0]
-	if workflow.Status == models.NorthStarStatusKept {
+	if workflow.Status == monitormodels.NorthStarStatusKept {
 		t.Error("expected a deployment without a time never to be kept")
 	}
 	if workflow.AgeDays != 0 || workflow.DeployedAt != nil {
 		t.Errorf("expected age 0 and no deployed_at, got %+v", workflow)
 	}
-	if check := northStarFindCheck(t, workflow, models.NorthStarCheckStillRunning); check.Status != models.NorthStarCheckUnknown {
+	if check := northStarFindCheck(t, workflow, monitormodels.NorthStarCheckStillRunning); check.Status != monitormodels.NorthStarCheckUnknown {
 		t.Errorf("expected still_running unknown, got %+v", check)
 	}
 	if result.Kept != 0 {
@@ -851,11 +854,11 @@ func TestMeasureNorthStarAgeWindowIgnoresTheTimeZoneOfDeployedAt(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			fixture := newNorthStarKeptFixture(t, "/work/zone")
 			deployedAt := testutil.FixedTime.Add(-northStarKeepWindow).Add(testCase.offsetFromEdge).In(testCase.zone)
-			fixture.setDeployment(t, models.DeploymentStatusLive, northStarSpecHash, deployedAt)
+			fixture.setDeployment(t, deploymodels.DeploymentStatusLive, northStarSpecHash, deployedAt)
 
 			workflow := northStarMeasureOne(t, fixture)
 
-			isYoung := workflow.Status == models.NorthStarStatusTooYoung
+			isYoung := workflow.Status == monitormodels.NorthStarStatusTooYoung
 			if isYoung != testCase.expectedYoung {
 				t.Fatalf("expected too young %v, got status %q", testCase.expectedYoung, workflow.Status)
 			}
@@ -874,22 +877,22 @@ func TestDeployedSpecMatchesWithShortOrEmptyHashesDoesNotPanicOrMatchEmpty(t *te
 		deploymentHash string
 		expectedStatus string
 	}{
-		{name: "both empty", reportHash: "", deploymentHash: "", expectedStatus: models.NorthStarCheckFail},
-		{name: "report empty", reportHash: "", deploymentHash: northStarSpecHash, expectedStatus: models.NorthStarCheckFail},
-		{name: "deployment empty", reportHash: northStarSpecHash, deploymentHash: "", expectedStatus: models.NorthStarCheckFail},
-		{name: "short equal", reportHash: "abc", deploymentHash: "abc", expectedStatus: models.NorthStarCheckPass},
-		{name: "short different", reportHash: "abc", deploymentHash: "abd", expectedStatus: models.NorthStarCheckFail},
-		{name: "same first 12 different tail", reportHash: northStarSpecHash, deploymentHash: northStarSpecHash[:12] + "0000", expectedStatus: models.NorthStarCheckFail},
+		{name: "both empty", reportHash: "", deploymentHash: "", expectedStatus: monitormodels.NorthStarCheckFail},
+		{name: "report empty", reportHash: "", deploymentHash: northStarSpecHash, expectedStatus: monitormodels.NorthStarCheckFail},
+		{name: "deployment empty", reportHash: northStarSpecHash, deploymentHash: "", expectedStatus: monitormodels.NorthStarCheckFail},
+		{name: "short equal", reportHash: "abc", deploymentHash: "abc", expectedStatus: monitormodels.NorthStarCheckPass},
+		{name: "short different", reportHash: "abc", deploymentHash: "abd", expectedStatus: monitormodels.NorthStarCheckFail},
+		{name: "same first 12 different tail", reportHash: northStarSpecHash, deploymentHash: northStarSpecHash[:12] + "0000", expectedStatus: monitormodels.NorthStarCheckFail},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
 			fixture := newNorthStarKeptFixture(t, "/work/hashes")
-			fixture.setReport(t, models.VerdictPass, testCase.reportHash)
-			fixture.setDeployment(t, models.DeploymentStatusLive, testCase.deploymentHash, fixture.deployedAt)
+			fixture.setReport(t, verifymodels.VerdictPass, testCase.reportHash)
+			fixture.setDeployment(t, deploymodels.DeploymentStatusLive, testCase.deploymentHash, fixture.deployedAt)
 
 			workflow := northStarMeasureOne(t, fixture)
 
-			check := northStarFindCheck(t, workflow, models.NorthStarCheckDeployedSpecMatches)
+			check := northStarFindCheck(t, workflow, monitormodels.NorthStarCheckDeployedSpecMatches)
 			if check.Status != testCase.expectedStatus {
 				t.Errorf("expected %s, got %+v", testCase.expectedStatus, check)
 			}
@@ -900,18 +903,18 @@ func TestDeployedSpecMatchesWithShortOrEmptyHashesDoesNotPanicOrMatchEmpty(t *te
 // T36 (R11, E31): when several parts of still_running fail, one reason is given: the first failing part.
 func TestStillRunningWithSeveralFailingPartsGivesTheLatestRunReasonOnly(t *testing.T) {
 	fixture := newNorthStarKeptFixture(t, "/work/many-failures")
-	runs := []models.RunIndexEntry{}
+	runs := []deploymodels.RunIndexEntry{}
 	for number := 1; number <= 6; number++ {
 		startedAt := testutil.FixedTime.Add(-time.Duration(8-number) * 24 * time.Hour)
-		runs = append(runs, northStarRunEntry("run-ok-"+string(rune('0'+number)), models.RunStatusSucceeded, startedAt))
+		runs = append(runs, northStarRunEntry("run-ok-"+string(rune('0'+number)), deploymodels.RunStatusSucceeded, startedAt))
 	}
-	runs = append(runs, northStarRunEntry("run-bad", models.RunStatusFailed, testutil.FixedTime.Add(-time.Hour)))
+	runs = append(runs, northStarRunEntry("run-bad", deploymodels.RunStatusFailed, testutil.FixedTime.Add(-time.Hour)))
 	fixture.setRuns(t, runs)
 
 	workflow := northStarMeasureOne(t, fixture)
 
-	check := northStarFindCheck(t, workflow, models.NorthStarCheckStillRunning)
-	if check.Status != models.NorthStarCheckFail {
+	check := northStarFindCheck(t, workflow, monitormodels.NorthStarCheckStillRunning)
+	if check.Status != monitormodels.NorthStarCheckFail {
 		t.Fatalf("expected fail, got %+v", check)
 	}
 	if check.Reason != "the latest finished run run-bad failed" {

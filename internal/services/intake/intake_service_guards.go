@@ -13,7 +13,8 @@ import (
 
 	"harness_cli/internal/apperrors/intakeerrors"
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/intakemodels"
+	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/repositories/intakerepositories"
 	"harness_cli/internal/services/shared"
 )
@@ -65,30 +66,30 @@ func (service *intakeService) guardIntentNotSigned() error {
 
 // startIntakePhase starts the intake phase, or resumes it when an earlier run left it running.
 func (service *intakeService) startIntakePhase() error {
-	return service.dependencies.PhaseService.StartPhase(models.PhaseIntake)
+	return service.dependencies.PhaseService.StartPhase(sharedmodels.PhaseIntake)
 }
 
 // checkUsePolicy classifies the goal. A refusal blocks the intake phase and is returned unchanged;
 // any other error (classifier failed, cancelled) is returned unchanged and leaves the phase running.
-func (service *intakeService) checkUsePolicy(ctx context.Context, goal string) (models.PolicyVerdict, error) {
+func (service *intakeService) checkUsePolicy(ctx context.Context, goal string) (sharedmodels.PolicyVerdict, error) {
 	verdict, err := service.dependencies.UsePolicyService.ClassifyRequest(ctx, goal)
 	if err == nil {
 		return verdict, nil
 	}
 	var refusal *sharederrors.ErrRequestRefused
 	if !errors.As(err, &refusal) {
-		return models.PolicyVerdict{}, err
+		return sharedmodels.PolicyVerdict{}, err
 	}
 	reason := fmt.Sprintf("the use policy refused the request (%s)", refusal.Category)
-	if blockError := service.dependencies.PhaseService.BlockPhase(models.PhaseIntake, reason); blockError != nil {
+	if blockError := service.dependencies.PhaseService.BlockPhase(sharedmodels.PhaseIntake, reason); blockError != nil {
 		service.logger.Error("blocking the intake phase failed", "error", blockError)
 	}
-	return models.PolicyVerdict{}, err
+	return sharedmodels.PolicyVerdict{}, err
 }
 
 // matchAndPinRecipe finds the recipe for the goal, loads it and pins its version in forge.lock.
 // It returns nil when no recipe fits; the base slots are then used alone.
-func (service *intakeService) matchAndPinRecipe(ctx context.Context, goal string) (*models.Recipe, error) {
+func (service *intakeService) matchAndPinRecipe(ctx context.Context, goal string) (*intakemodels.Recipe, error) {
 	if err := isIntakeCancelled(ctx); err != nil {
 		return nil, err
 	}
@@ -179,17 +180,17 @@ func (service *intakeService) isModelTextAcceptable(text string) bool {
 
 // acceptCriterion cleans one proposed criterion and returns it with true when it may be kept: text of
 // 1–300 runes, a known check, a safe rubric path for a judge check, and no rubric for any other check.
-func (service *intakeService) acceptCriterion(proposed intakeProposedCriterion) (models.SuccessCriterion, bool) {
-	criterion := models.SuccessCriterion{
+func (service *intakeService) acceptCriterion(proposed intakeProposedCriterion) (intakemodels.SuccessCriterion, bool) {
+	criterion := intakemodels.SuccessCriterion{
 		ID:     proposed.ID,
 		Text:   sanitizeIntakeModelText(proposed.Text),
 		Check:  proposed.Check,
 		Rubric: proposed.Rubric,
 	}
 	if !service.isModelTextAcceptable(criterion.Text) || !isKnownCriterionCheck(criterion.Check) {
-		return models.SuccessCriterion{}, false
+		return intakemodels.SuccessCriterion{}, false
 	}
-	if criterion.Check != models.CriterionCheckJudge {
+	if criterion.Check != intakemodels.CriterionCheckJudge {
 		return criterion, criterion.Rubric == ""
 	}
 	isSafeRubric := intakeRubricPathPattern.MatchString(criterion.Rubric) && !strings.Contains(criterion.Rubric, "..")
@@ -198,7 +199,7 @@ func (service *intakeService) acceptCriterion(proposed intakeProposedCriterion) 
 
 // collectSigningProblems lists everything that stops the intent from being signed (spec S29 §4.4):
 // the S04 rules, the untestable criteria, then the required slots that are still open.
-func (service *intakeService) collectSigningProblems(intent *models.IntentContract, recipe *models.Recipe) []string {
+func (service *intakeService) collectSigningProblems(intent *intakemodels.IntentContract, recipe *intakemodels.Recipe) []string {
 	unsigned := intentWithoutSignature(intent)
 	problems := []string{}
 	for _, problem := range service.dependencies.IntentService.CheckIntent(unsigned) {
@@ -219,7 +220,7 @@ func (service *intakeService) collectSigningProblems(intent *models.IntentContra
 }
 
 // guardIntentSignable returns ErrIntentNotSignable when the intent has at least one signing problem.
-func (service *intakeService) guardIntentSignable(intent *models.IntentContract, recipe *models.Recipe) error {
+func (service *intakeService) guardIntentSignable(intent *intakemodels.IntentContract, recipe *intakemodels.Recipe) error {
 	problems := service.collectSigningProblems(intent, recipe)
 	if len(problems) > 0 {
 		return intakeerrors.NewErrIntentNotSignable(problems)
@@ -230,7 +231,7 @@ func (service *intakeService) guardIntentSignable(intent *models.IntentContract,
 // guardUsePolicyStillAllows re-runs the use policy on the goal in the file (D11) and fails closed:
 // a refusal or classifier error is returned unchanged, a different regulated domain is a signing
 // problem, and a regulated intent may not have autonomy above L1.
-func (service *intakeService) guardUsePolicyStillAllows(ctx context.Context, intent *models.IntentContract) error {
+func (service *intakeService) guardUsePolicyStillAllows(ctx context.Context, intent *intakemodels.IntentContract) error {
 	usePolicyService := service.dependencies.UsePolicyService
 	verdict, err := usePolicyService.ClassifyRequest(ctx, intent.Goal)
 	if err != nil {

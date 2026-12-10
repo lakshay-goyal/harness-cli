@@ -12,7 +12,10 @@ import (
 	"harness_cli/internal/apperrors/designerrors"
 	"harness_cli/internal/apperrors/monitorerrors"
 	"harness_cli/internal/apperrors/verifyerrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/models/intakemodels"
+	"harness_cli/internal/models/sharedmodels"
+	"harness_cli/internal/models/verifymodels"
 	"harness_cli/internal/repositories/intakerepositories"
 	"harness_cli/internal/repositories/sharedrepositories"
 	"harness_cli/internal/repositories/verifyrepositories"
@@ -39,13 +42,13 @@ const (
 
 // VerifyService runs the verification ladder (06-contracts.md §5).
 type VerifyService interface {
-	Verify(ctx context.Context, request requests.VerifyRequest) (*models.VerifyReport, error)
+	Verify(ctx context.Context, request requests.VerifyRequest) (*verifymodels.VerifyReport, error)
 	RunVerification(ctx context.Context, request requests.VerifyRequest) (VerifyOutcome, error)
 }
 
 // VerifyOutcome is one finished verify run.
 type VerifyOutcome struct {
-	Report         *models.VerifyReport
+	Report         *verifymodels.VerifyReport
 	ReportPath     string // FORGE_DIR-relative, e.g. reports/verify-2026-11-28T09-00.json
 	HTMLReportPath string // "" when no HTML writer is configured
 	GateRecorded   bool   // verify_thresholds approved by this run
@@ -53,7 +56,7 @@ type VerifyOutcome struct {
 
 // VerifyHTMLWriter writes the HTML page of a saved report next to it and returns its path (S50).
 type VerifyHTMLWriter interface {
-	WriteHTMLReport(report *models.VerifyReport) (string, error)
+	WriteHTMLReport(report *verifymodels.VerifyReport) (string, error)
 }
 
 // VerifyDependencies are the services the ladder calls. Only HTMLWriter and AgentEvalRunner may be nil.
@@ -88,16 +91,16 @@ type verifyService struct {
 // verifyRun is everything one verify run has learned so far. The ladder steps fill it in order.
 type verifyRun struct {
 	request         requests.VerifyRequest
-	spec            *models.WorkflowSpec
+	spec            *designmodels.WorkflowSpec
 	specHash        string
-	intent          *models.IntentContract
+	intent          *intakemodels.IntentContract
 	topLayer        string
 	dataEdges       bool
 	fastPath        bool
-	stopped         bool                          // a mandatory layer did not pass, so no higher layer runs
-	layers          map[string]models.LayerResult // the layers run so far
-	runNotes        []string                      // notes about the whole run; they go on L0
-	nodeLayerStatus models.CheckStatus            // L1's own status before its nodes are counted
+	stopped         bool                                // a mandatory layer did not pass, so no higher layer runs
+	layers          map[string]verifymodels.LayerResult // the layers run so far
+	runNotes        []string                            // notes about the whole run; they go on L0
+	nodeLayerStatus sharedmodels.CheckStatus            // L1's own status before its nodes are counted
 	simulationRunID string
 	judgeFellBack   bool
 	recordedRunIDs  map[string]bool // run ids in the event log; nil until the first agent node lists it (R26)
@@ -112,7 +115,7 @@ func NewVerifyService(dependencies VerifyDependencies) (VerifyService, error) {
 }
 
 // Verify runs the ladder and returns only the report and the verdict error (06-contracts.md §5).
-func (service *verifyService) Verify(ctx context.Context, request requests.VerifyRequest) (*models.VerifyReport, error) {
+func (service *verifyService) Verify(ctx context.Context, request requests.VerifyRequest) (*verifymodels.VerifyReport, error) {
 	outcome, err := service.RunVerification(ctx, request)
 	return outcome.Report, err
 }
@@ -205,7 +208,7 @@ func (service *verifyService) loadVerifyRun(request requests.VerifyRequest) (*ve
 		intent:    intent,
 		topLayer:  request.EffectiveTopLayer(),
 		dataEdges: HasDataEdges(spec),
-		layers:    map[string]models.LayerResult{},
+		layers:    map[string]verifymodels.LayerResult{},
 	}
 	return run, nil
 }
@@ -217,7 +220,7 @@ func (service *verifyService) startVerifyPhase(run *verifyRun) error {
 		run.runNotes = append(run.runNotes, verifyPartialRunNote(run.request))
 		return nil
 	}
-	if err := service.dependencies.PhaseService.StartPhase(models.PhaseVerify); err != nil {
+	if err := service.dependencies.PhaseService.StartPhase(sharedmodels.PhaseVerify); err != nil {
 		service.logger.Error("could not start the verify phase", "error", err)
 		return err
 	}
@@ -233,7 +236,7 @@ func verifyPartialRunNote(request requests.VerifyRequest) string {
 }
 
 // finishVerifyLayer records a layer, logs it and stops the ladder when a mandatory layer did not pass (R06).
-func (service *verifyService) finishVerifyLayer(run *verifyRun, layerName string, layer models.LayerResult) {
+func (service *verifyService) finishVerifyLayer(run *verifyRun, layerName string, layer verifymodels.LayerResult) {
 	if shouldStopVerifyLadder(run, layerName, layer) {
 		layer.Notes = append(layer.Notes, fmt.Sprintf("%s%s is %s", VerifyNoteNotRun, layerName, shared.EffectiveLayerStatus(layer)))
 		run.stopped = true
@@ -244,10 +247,10 @@ func (service *verifyService) finishVerifyLayer(run *verifyRun, layerName string
 
 // layerFromServiceError turns a layer service error into the layer result (R16). A cancellation comes back as
 // ErrVerificationCancelled, which ends the run with no report.
-func (service *verifyService) layerFromServiceError(layerName string, err error) (models.LayerResult, error) {
+func (service *verifyService) layerFromServiceError(layerName string, err error) (verifymodels.LayerResult, error) {
 	layer, ok := LayerResultFromError(layerName, err)
 	if !ok {
-		return models.LayerResult{}, verifyerrors.NewErrVerificationCancelled(err)
+		return verifymodels.LayerResult{}, verifyerrors.NewErrVerificationCancelled(err)
 	}
 	service.logger.Warn("verify layer could not run", "layer", layerName, "status", string(layer.Status), "error", err)
 	return layer, nil
@@ -258,36 +261,36 @@ func (service *verifyService) runLintLayer(run *verifyRun) error {
 	lintReport, err := service.dependencies.LintService.LintSpec(defaultVerifySpecPath)
 	var lintFailed *designerrors.ErrLintFailed
 	if err != nil && !errors.As(err, &lintFailed) {
-		layer, cancelError := service.layerFromServiceError(models.LayerL0, err)
+		layer, cancelError := service.layerFromServiceError(verifymodels.LayerL0, err)
 		if cancelError != nil {
 			return cancelError
 		}
-		service.finishVerifyLayer(run, models.LayerL0, layer)
+		service.finishVerifyLayer(run, verifymodels.LayerL0, layer)
 		return nil
 	}
-	service.finishVerifyLayer(run, models.LayerL0, lintLayerResult(lintReport, lintFailed != nil))
+	service.finishVerifyLayer(run, verifymodels.LayerL0, lintLayerResult(lintReport, lintFailed != nil))
 	return nil
 }
 
 // lintLayerResult is fail with one failure per error finding (at most 20), warn with warnings only, else pass.
 // ErrLintFailed always means fail, even when the report holds no error finding.
-func lintLayerResult(lintReport models.LintReport, lintFailed bool) models.LayerResult {
-	layer := models.LayerResult{Status: models.CheckStatusPass, Rules: lintReport.RulesRun}
+func lintLayerResult(lintReport designmodels.LintReport, lintFailed bool) verifymodels.LayerResult {
+	layer := verifymodels.LayerResult{Status: sharedmodels.CheckStatusPass, Rules: lintReport.RulesRun}
 	errorCount := 0
 	for _, finding := range lintReport.Findings {
-		if finding.Severity == models.LintSeverityWarning && layer.Status == models.CheckStatusPass {
-			layer.Status = models.CheckStatusWarn
+		if finding.Severity == designmodels.LintSeverityWarning && layer.Status == sharedmodels.CheckStatusPass {
+			layer.Status = sharedmodels.CheckStatusWarn
 		}
-		if finding.Severity != models.LintSeverityError {
+		if finding.Severity != designmodels.LintSeverityError {
 			continue
 		}
 		errorCount++
 		if errorCount <= maxVerifyLayerFailures {
-			layer.Failures = append(layer.Failures, models.CheckFailure{Assertion: finding.RuleID, Message: finding.Message, NodeID: finding.NodeID})
+			layer.Failures = append(layer.Failures, sharedmodels.CheckFailure{Assertion: finding.RuleID, Message: finding.Message, NodeID: finding.NodeID})
 		}
 	}
 	if errorCount > 0 || lintFailed {
-		layer.Status = models.CheckStatusFail
+		layer.Status = sharedmodels.CheckStatusFail
 	}
 	if errorCount > maxVerifyLayerFailures {
 		layer.Notes = append(layer.Notes, fmt.Sprintf("%d of %d lint errors shown", maxVerifyLayerFailures, errorCount))
@@ -306,8 +309,8 @@ func (service *verifyService) decideVerifyFastPath(run *verifyRun) {
 		return
 	}
 	fastPathNote := VerifyNoteFastPath + strings.Join(decision.Reasons, "; ")
-	for _, layerName := range []string{models.LayerL1, models.LayerL2, models.LayerL3, models.LayerL4} {
-		run.layers[layerName] = models.LayerResult{Status: models.CheckStatusSkipped, Notes: []string{fastPathNote}}
+	for _, layerName := range []string{verifymodels.LayerL1, verifymodels.LayerL2, verifymodels.LayerL3, verifymodels.LayerL4} {
+		run.layers[layerName] = verifymodels.LayerResult{Status: sharedmodels.CheckStatusSkipped, Notes: []string{fastPathNote}}
 	}
 	run.runNotes = append(run.runNotes, fastPathNote)
 	run.fastPath = true
@@ -316,7 +319,7 @@ func (service *verifyService) decideVerifyFastPath(run *verifyRun) {
 // runNodeLayer is L1 (R10, R11, R12, R15): the runner tests the nodes whose kind has test files, the llm and agent
 // evals score their nodes, branch nodes wait for L2, and reusable results of a scoped re-verify are carried.
 func (service *verifyService) runNodeLayer(ctx context.Context, run *verifyRun) error {
-	if !shouldVerifyLayerRun(run, models.LayerL1) {
+	if !shouldVerifyLayerRun(run, verifymodels.LayerL1) {
 		return nil
 	}
 	chosenNodes := verifyChosenNodes(run.spec, run.request)
@@ -325,15 +328,15 @@ func (service *verifyService) runNodeLayer(ctx context.Context, run *verifyRun) 
 	// The runner is called once, with only the re-run nodes whose kind has S39 test files.
 	runnerResults, runnerStatus, err := service.runNodeTests(ctx, chosenNodes, carriedResults)
 	if err != nil {
-		layer, cancelError := service.layerFromServiceError(models.LayerL1, err)
+		layer, cancelError := service.layerFromServiceError(verifymodels.LayerL1, err)
 		if cancelError != nil {
 			return cancelError
 		}
-		service.finishVerifyLayer(run, models.LayerL1, layer)
+		service.finishVerifyLayer(run, verifymodels.LayerL1, layer)
 		return nil
 	}
 
-	layer := models.LayerResult{Notes: carriedNotes}
+	layer := verifymodels.LayerResult{Notes: carriedNotes}
 	for _, node := range chosenNodes {
 		nodeResult, found := carriedResults[node.ID]
 		if !found {
@@ -349,13 +352,13 @@ func (service *verifyService) runNodeLayer(ctx context.Context, run *verifyRun) 
 	}
 	run.nodeLayerStatus = runnerStatus
 	layer.Status = verifyNodeLayerStatus(runnerStatus, layer.Nodes)
-	service.finishVerifyLayer(run, models.LayerL1, layer)
+	service.finishVerifyLayer(run, verifymodels.LayerL1, layer)
 	return nil
 }
 
 // verifyChosenNodes returns the nodes L1 looks at, in spec order: the one --node, or every node.
-func verifyChosenNodes(spec *models.WorkflowSpec, request requests.VerifyRequest) []models.SpecNode {
-	chosenNodes := []models.SpecNode{}
+func verifyChosenNodes(spec *designmodels.WorkflowSpec, request requests.VerifyRequest) []designmodels.SpecNode {
+	chosenNodes := []designmodels.SpecNode{}
 	for _, node := range spec.Nodes {
 		if request.NodeID == "" || node.ID == request.NodeID {
 			chosenNodes = append(chosenNodes, node)
@@ -367,8 +370,8 @@ func verifyChosenNodes(spec *models.WorkflowSpec, request requests.VerifyRequest
 // carryOverNodeResults keeps, on a scoped re-verify, the earlier result of every node that is not scoped and is
 // provably reusable: same id and kind, status pass or warn, in a readable latest report (R15, D09).
 // It adds the scoped note to the run and returns the carried results with their notes.
-func (service *verifyService) carryOverNodeResults(run *verifyRun, chosenNodes []models.SpecNode) (map[string]models.NodeResult, []string) {
-	carriedResults := map[string]models.NodeResult{}
+func (service *verifyService) carryOverNodeResults(run *verifyRun, chosenNodes []designmodels.SpecNode) (map[string]verifymodels.NodeResult, []string) {
+	carriedResults := map[string]verifymodels.NodeResult{}
 	carriedNotes := []string{}
 	if len(run.request.ScopedNodeIDs) == 0 {
 		return carriedResults, carriedNotes
@@ -396,18 +399,18 @@ func (service *verifyService) carryOverNodeResults(run *verifyRun, chosenNodes [
 
 // reusableNodeResult returns the earlier L1 result of a node when it may be carried over. Scoped nodes and branch
 // nodes (always rebuilt from the L2 edges) are never carried.
-func reusableNodeResult(latestReport *models.VerifyReport, node models.SpecNode, scopedNodeIDs []string) (models.NodeResult, bool) {
-	if latestReport == nil || node.Kind == models.NodeKindBranch || verifyContainsNodeID(scopedNodeIDs, node.ID) {
-		return models.NodeResult{}, false
+func reusableNodeResult(latestReport *verifymodels.VerifyReport, node designmodels.SpecNode, scopedNodeIDs []string) (verifymodels.NodeResult, bool) {
+	if latestReport == nil || node.Kind == designmodels.NodeKindBranch || verifyContainsNodeID(scopedNodeIDs, node.ID) {
+		return verifymodels.NodeResult{}, false
 	}
-	for _, earlierResult := range latestReport.Layers[models.LayerL1].Nodes {
+	for _, earlierResult := range latestReport.Layers[verifymodels.LayerL1].Nodes {
 		if earlierResult.ID != node.ID || earlierResult.Kind != node.Kind {
 			continue
 		}
-		reusable := earlierResult.Status == models.CheckStatusPass || earlierResult.Status == models.CheckStatusWarn
+		reusable := earlierResult.Status == sharedmodels.CheckStatusPass || earlierResult.Status == sharedmodels.CheckStatusWarn
 		return earlierResult, reusable
 	}
-	return models.NodeResult{}, false
+	return verifymodels.NodeResult{}, false
 }
 
 // verifyContainsNodeID reports whether the node id is in the list.
@@ -422,7 +425,7 @@ func verifyContainsNodeID(nodeIDs []string, wantedNodeID string) bool {
 
 // runNodeTests calls the L1 runner once with the re-run nodes whose kind has test files, and returns their
 // results by node id plus the runner's own layer status. With no such node the runner is not called.
-func (service *verifyService) runNodeTests(ctx context.Context, chosenNodes []models.SpecNode, carriedResults map[string]models.NodeResult) (map[string]*models.NodeResult, models.CheckStatus, error) {
+func (service *verifyService) runNodeTests(ctx context.Context, chosenNodes []designmodels.SpecNode, carriedResults map[string]verifymodels.NodeResult) (map[string]*verifymodels.NodeResult, sharedmodels.CheckStatus, error) {
 	testedNodeIDs := []string{}
 	for _, node := range chosenNodes {
 		_, carried := carriedResults[node.ID]
@@ -430,9 +433,9 @@ func (service *verifyService) runNodeTests(ctx context.Context, chosenNodes []mo
 			testedNodeIDs = append(testedNodeIDs, node.ID)
 		}
 	}
-	resultsByID := map[string]*models.NodeResult{}
+	resultsByID := map[string]*verifymodels.NodeResult{}
 	if len(testedNodeIDs) == 0 {
-		return resultsByID, models.CheckStatusPass, nil
+		return resultsByID, sharedmodels.CheckStatusPass, nil
 	}
 	runnerLayer, err := service.dependencies.NodeTestService.RunNodeTests(ctx, testedNodeIDs)
 	if err != nil {
@@ -446,25 +449,25 @@ func (service *verifyService) runNodeTests(ctx context.Context, chosenNodes []mo
 
 // verifyOneNode builds the L1 result of one re-run node: runner result for tested kinds, eval result for llm and
 // agent nodes, a provisional skipped result for branch nodes; then the threshold cross-check (R11, R12).
-func (service *verifyService) verifyOneNode(ctx context.Context, run *verifyRun, node models.SpecNode, runnerResult *models.NodeResult) (models.NodeResult, error) {
-	var evalResult *models.NodeResult
+func (service *verifyService) verifyOneNode(ctx context.Context, run *verifyRun, node designmodels.SpecNode, runnerResult *verifymodels.NodeResult) (verifymodels.NodeResult, error) {
+	var evalResult *verifymodels.NodeResult
 	var err error
 	switch node.Kind {
-	case models.NodeKindBranch:
-		return models.NodeResult{ID: node.ID, Kind: node.Kind, Status: models.CheckStatusSkipped}, nil
-	case models.NodeKindLLM:
+	case designmodels.NodeKindBranch:
+		return verifymodels.NodeResult{ID: node.ID, Kind: node.Kind, Status: sharedmodels.CheckStatusSkipped}, nil
+	case designmodels.NodeKindLLM:
 		evalResult, err = service.evaluateLLMNode(ctx, node, run.request.K)
-	case models.NodeKindAgent:
+	case designmodels.NodeKindAgent:
 		evalResult, err = service.evaluateAgentNode(ctx, run, node)
 	}
 	if err != nil {
-		return models.NodeResult{}, err
+		return verifymodels.NodeResult{}, err
 	}
 	return CheckNodeThresholds(node, MergeNodeResults(node, runnerResult, evalResult)), nil
 }
 
 // evaluateLLMNode runs the S40 evals of one llm node. An eval error becomes the node's status (R16).
-func (service *verifyService) evaluateLLMNode(ctx context.Context, node models.SpecNode, samples int) (*models.NodeResult, error) {
+func (service *verifyService) evaluateLLMNode(ctx context.Context, node designmodels.SpecNode, samples int) (*verifymodels.NodeResult, error) {
 	evalResult, err := service.dependencies.LLMEvalService.EvaluateNode(ctx, node.ID, samples)
 	if err != nil {
 		return service.nodeFromServiceError(node, err)
@@ -473,7 +476,7 @@ func (service *verifyService) evaluateLLMNode(ctx context.Context, node models.S
 }
 
 // evaluateAgentNode records the node's missing eval runs, then scores the recorded runs with S41 (R10, R26–R28).
-func (service *verifyService) evaluateAgentNode(ctx context.Context, run *verifyRun, node models.SpecNode) (*models.NodeResult, error) {
+func (service *verifyService) evaluateAgentNode(ctx context.Context, run *verifyRun, node designmodels.SpecNode) (*verifymodels.NodeResult, error) {
 	problemResult, err := service.recordMissingAgentEvalRuns(ctx, run, node)
 	if err != nil || problemResult != nil {
 		return problemResult, err
@@ -486,23 +489,23 @@ func (service *verifyService) evaluateAgentNode(ctx context.Context, run *verify
 }
 
 // nodeFromServiceError turns an eval service error into the node's result, like a layer error (R16).
-func (service *verifyService) nodeFromServiceError(node models.SpecNode, err error) (*models.NodeResult, error) {
-	layer, cancelError := service.layerFromServiceError(models.LayerL1, err)
+func (service *verifyService) nodeFromServiceError(node designmodels.SpecNode, err error) (*verifymodels.NodeResult, error) {
+	layer, cancelError := service.layerFromServiceError(verifymodels.LayerL1, err)
 	if cancelError != nil {
 		return nil, cancelError
 	}
-	failures := []models.CheckFailure{}
+	failures := []sharedmodels.CheckFailure{}
 	for _, failure := range layer.Failures {
 		failure.NodeID = node.ID
 		failures = append(failures, failure)
 	}
-	return &models.NodeResult{ID: node.ID, Kind: node.Kind, Status: layer.Status, Failures: failures}, nil
+	return &verifymodels.NodeResult{ID: node.ID, Kind: node.Kind, Status: layer.Status, Failures: failures}, nil
 }
 
 // recordMissingAgentEvalRuns asks the agent eval runner to record every visible case of an agent node that has no
 // run yet, one case after another (R26). It returns a result when the node must not be scored (R27), and
 // ErrVerificationCancelled on a cancellation. A nil runner records nothing (R28).
-func (service *verifyService) recordMissingAgentEvalRuns(ctx context.Context, run *verifyRun, node models.SpecNode) (*models.NodeResult, error) {
+func (service *verifyService) recordMissingAgentEvalRuns(ctx context.Context, run *verifyRun, node designmodels.SpecNode) (*verifymodels.NodeResult, error) {
 	if service.dependencies.AgentEvalRunner == nil {
 		return nil, nil
 	}
@@ -512,7 +515,7 @@ func (service *verifyService) recordMissingAgentEvalRuns(ctx context.Context, ru
 	}
 	recordedRunIDs, err := service.recordedAgentEvalRunIDs(run)
 	if err != nil {
-		return agentEvalProblem(node, models.CheckStatusErrorInfra, verifyAssertionAgentEvalInfra, err), nil
+		return agentEvalProblem(node, sharedmodels.CheckStatusErrorInfra, verifyAssertionAgentEvalInfra, err), nil
 	}
 	for _, evalCase := range evalCases {
 		runID := AgentEvalRunID(run.specHash, node.ID, evalCase.ID)
@@ -526,7 +529,7 @@ func (service *verifyService) recordMissingAgentEvalRuns(ctx context.Context, ru
 		}
 		if err != nil {
 			service.logger.Warn("agent eval run failed", "node", node.ID, "case_id", evalCase.ID, "error", err)
-			return agentEvalProblem(node, models.CheckStatusErrorInfra, verifyAssertionAgentEvalInfra, err), nil
+			return agentEvalProblem(node, sharedmodels.CheckStatusErrorInfra, verifyAssertionAgentEvalInfra, err), nil
 		}
 		// The runner recorded this run in the event log; keep the listed ids in step with it.
 		recordedRunIDs[runID] = true
@@ -536,17 +539,17 @@ func (service *verifyService) recordMissingAgentEvalRuns(ctx context.Context, ru
 
 // loadAgentEvalCases loads at most maxAgentEvalRunsPerNode visible eval cases of a node, in file order. A missing
 // file means no cases; a bad line is unknown (the user's file); any other read error is error_infra (R27).
-func (service *verifyService) loadAgentEvalCases(node models.SpecNode) ([]models.EvalCase, *models.NodeResult) {
+func (service *verifyService) loadAgentEvalCases(node designmodels.SpecNode) ([]verifymodels.EvalCase, *verifymodels.NodeResult) {
 	evalCases, err := service.dependencies.EvalRepository.FindEvalCases(EvalSetPath(node))
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
 	}
 	var decodeError *verifyrepositories.EvalDecodeError
 	if errors.As(err, &decodeError) {
-		return nil, agentEvalProblem(node, models.CheckStatusUnknown, verifyAssertionAgentEvalCases, err)
+		return nil, agentEvalProblem(node, sharedmodels.CheckStatusUnknown, verifyAssertionAgentEvalCases, err)
 	}
 	if err != nil {
-		return nil, agentEvalProblem(node, models.CheckStatusErrorInfra, verifyAssertionAgentEvalInfra, err)
+		return nil, agentEvalProblem(node, sharedmodels.CheckStatusErrorInfra, verifyAssertionAgentEvalInfra, err)
 	}
 	if len(evalCases) > maxAgentEvalRunsPerNode {
 		evalCases = evalCases[:maxAgentEvalRunsPerNode]
@@ -573,15 +576,15 @@ func (service *verifyService) recordedAgentEvalRunIDs(run *verifyRun) (map[strin
 }
 
 // agentEvalProblem is the result of an agent node whose eval runs could not be recorded; it is never pass.
-func agentEvalProblem(node models.SpecNode, status models.CheckStatus, assertion string, err error) *models.NodeResult {
-	failure := models.CheckFailure{Assertion: assertion, Message: err.Error(), NodeID: node.ID}
-	return &models.NodeResult{ID: node.ID, Kind: node.Kind, Status: status, Failures: []models.CheckFailure{failure}}
+func agentEvalProblem(node designmodels.SpecNode, status sharedmodels.CheckStatus, assertion string, err error) *verifymodels.NodeResult {
+	failure := sharedmodels.CheckFailure{Assertion: assertion, Message: err.Error(), NodeID: node.ID}
+	return &verifymodels.NodeResult{ID: node.ID, Kind: node.Kind, Status: status, Failures: []sharedmodels.CheckFailure{failure}}
 }
 
 // verifyHasBranchNode reports whether any of the nodes is a branch node.
-func verifyHasBranchNode(nodes []models.SpecNode) bool {
+func verifyHasBranchNode(nodes []designmodels.SpecNode) bool {
 	for _, node := range nodes {
-		if node.Kind == models.NodeKindBranch {
+		if node.Kind == designmodels.NodeKindBranch {
 			return true
 		}
 	}
@@ -590,11 +593,11 @@ func verifyHasBranchNode(nodes []models.SpecNode) bool {
 
 // verifyNodeLayerStatus is L1's status: the runner's own status combined with every node. L1 with no node at all
 // has no evidence and is unknown.
-func verifyNodeLayerStatus(runnerStatus models.CheckStatus, nodes []models.NodeResult) models.CheckStatus {
+func verifyNodeLayerStatus(runnerStatus sharedmodels.CheckStatus, nodes []verifymodels.NodeResult) sharedmodels.CheckStatus {
 	if len(nodes) == 0 {
-		return models.CheckStatusUnknown
+		return sharedmodels.CheckStatusUnknown
 	}
-	statuses := []models.CheckStatus{runnerStatus}
+	statuses := []sharedmodels.CheckStatus{runnerStatus}
 	for _, node := range nodes {
 		statuses = append(statuses, node.Status)
 	}
@@ -603,36 +606,36 @@ func verifyNodeLayerStatus(runnerStatus models.CheckStatus, nodes []models.NodeR
 
 // runEdgeLayer is L2 (R13): the S43 edge tests when the spec has a data edge, else skipped and optional.
 func (service *verifyService) runEdgeLayer(ctx context.Context, run *verifyRun) error {
-	if !shouldVerifyLayerRun(run, models.LayerL2) {
+	if !shouldVerifyLayerRun(run, verifymodels.LayerL2) {
 		return nil
 	}
 	if !run.dataEdges {
-		service.finishVerifyLayer(run, models.LayerL2, models.LayerResult{Status: models.CheckStatusSkipped, Notes: []string{VerifyNoteNoDataEdge}})
+		service.finishVerifyLayer(run, verifymodels.LayerL2, verifymodels.LayerResult{Status: sharedmodels.CheckStatusSkipped, Notes: []string{VerifyNoteNoDataEdge}})
 		return nil
 	}
 	layer, err := service.dependencies.EdgeTestService.RunEdgeTests(ctx)
 	if err != nil {
-		layer, err = service.layerFromServiceError(models.LayerL2, err)
+		layer, err = service.layerFromServiceError(verifymodels.LayerL2, err)
 		if err != nil {
 			return err
 		}
 	}
-	service.finishVerifyLayer(run, models.LayerL2, layer)
+	service.finishVerifyLayer(run, verifymodels.LayerL2, layer)
 	return nil
 }
 
 // fillBranchNodesFromEdges replaces each provisional branch result with the combined status of the L2 edges that
 // start or end at the branch (R25), recomputes L1, and stops the ladder when L1 no longer passes.
 func (service *verifyService) fillBranchNodesFromEdges(run *verifyRun) {
-	nodeLayer, found := run.layers[models.LayerL1]
+	nodeLayer, found := run.layers[verifymodels.LayerL1]
 	if !found || run.fastPath {
 		return
 	}
-	edgeResults := run.layers[models.LayerL2].Edges
-	ranWithoutL2 := verifyLayerIndex(run.topLayer) < verifyLayerIndex(models.LayerL2)
+	edgeResults := run.layers[verifymodels.LayerL2].Edges
+	ranWithoutL2 := verifyLayerIndex(run.topLayer) < verifyLayerIndex(verifymodels.LayerL2)
 	changed := false
 	for index, nodeResult := range nodeLayer.Nodes {
-		if nodeResult.Kind != models.NodeKindBranch || nodeResult.Status != models.CheckStatusSkipped {
+		if nodeResult.Kind != designmodels.NodeKindBranch || nodeResult.Status != sharedmodels.CheckStatusSkipped {
 			continue
 		}
 		specNode, _ := design.FindSpecNode(run.spec, nodeResult.ID)
@@ -647,19 +650,19 @@ func (service *verifyService) fillBranchNodesFromEdges(run *verifyRun) {
 	}
 	nodeLayer.Status = verifyNodeLayerStatus(run.nodeLayerStatus, nodeLayer.Nodes)
 	// L1 is judged a second time here, now that its branch nodes have their L2 status (R25); the log shows both.
-	service.finishVerifyLayer(run, models.LayerL1, nodeLayer)
+	service.finishVerifyLayer(run, verifymodels.LayerL1, nodeLayer)
 }
 
 // branchResultFromEdges combines the L2 edge results whose From or To is the branch node, copying their failures
 // with the edge as subject. A branch with no counted edge result is unknown (no_result).
-func branchResultFromEdges(node models.SpecNode, edgeResults []models.EdgeResult) models.NodeResult {
-	statuses := []models.CheckStatus{}
-	failures := []models.CheckFailure{}
+func branchResultFromEdges(node designmodels.SpecNode, edgeResults []verifymodels.EdgeResult) verifymodels.NodeResult {
+	statuses := []sharedmodels.CheckStatus{}
+	failures := []sharedmodels.CheckFailure{}
 	for _, edge := range edgeResults {
 		if edge.From != node.ID && edge.To != node.ID {
 			continue
 		}
-		if shared.NormalizeCheckStatus(edge.Status) != models.CheckStatusSkipped {
+		if shared.NormalizeCheckStatus(edge.Status) != sharedmodels.CheckStatusSkipped {
 			statuses = append(statuses, edge.Status)
 		}
 		for _, failure := range edge.Failures {
@@ -671,7 +674,7 @@ func branchResultFromEdges(node models.SpecNode, edgeResults []models.EdgeResult
 	if len(statuses) == 0 {
 		return verifyNoResult(node)
 	}
-	result := models.NodeResult{ID: node.ID, Kind: node.Kind, Status: shared.CombineCheckStatuses(statuses)}
+	result := verifymodels.NodeResult{ID: node.ID, Kind: node.Kind, Status: shared.CombineCheckStatuses(statuses)}
 	if len(failures) > 0 {
 		result.Failures = limitVerifyFailures(failures)
 	}
@@ -680,80 +683,80 @@ func branchResultFromEdges(node models.SpecNode, edgeResults []models.EdgeResult
 
 // runSimulationLayer is L3 (R14, D12): the default simulation, a week with faults and seed 1.
 func (service *verifyService) runSimulationLayer(ctx context.Context, run *verifyRun) error {
-	if !shouldVerifyLayerRun(run, models.LayerL3) {
+	if !shouldVerifyLayerRun(run, verifymodels.LayerL3) {
 		return nil
 	}
 	simulateRequest := requests.SimulateRequest{Window: requests.DefaultSimulationWindow, Faults: true, Seed: simulate.DefaultSimulationSeed}
 	layer, simulationRunID, err := service.dependencies.SimulationService.Simulate(ctx, simulateRequest)
 	if err != nil {
-		layer, err = service.layerFromServiceError(models.LayerL3, err)
+		layer, err = service.layerFromServiceError(verifymodels.LayerL3, err)
 		if err != nil {
 			return err
 		}
 	}
 	run.simulationRunID = simulationRunID
-	service.finishVerifyLayer(run, models.LayerL3, layer)
+	service.finishVerifyLayer(run, verifymodels.LayerL3, layer)
 	return nil
 }
 
 // runIntentLayer is L4 (R14, D13): the holistic judge first, then the traceability matrix scored from the L1,
 // L3 and judge layers. The matrix's layer becomes L4.
 func (service *verifyService) runIntentLayer(ctx context.Context, run *verifyRun) error {
-	if !shouldVerifyLayerRun(run, models.LayerL4) {
+	if !shouldVerifyLayerRun(run, verifymodels.LayerL4) {
 		return nil
 	}
 	judgeOutcome, err := service.dependencies.HolisticJudgeService.JudgeSimulation(ctx, run.simulationRunID)
 	if err != nil {
 		judgeOutcome = HolisticJudgeOutcome{}
-		judgeOutcome.Layer, err = service.layerFromServiceError(models.LayerL4, err)
+		judgeOutcome.Layer, err = service.layerFromServiceError(verifymodels.LayerL4, err)
 		if err != nil {
 			return err
 		}
 	}
-	nodeLayer := run.layers[models.LayerL1]
-	simulationLayer := run.layers[models.LayerL3]
+	nodeLayer := run.layers[verifymodels.LayerL1]
+	simulationLayer := run.layers[verifymodels.LayerL3]
 	evidence := design.TraceabilityEvidence{NodeTests: &nodeLayer, Simulation: &simulationLayer, Judge: &judgeOutcome.Layer}
 	traceabilityOutcome, err := service.dependencies.TraceabilityService.ScoreMatrix(ctx, evidence)
 	intentLayer := traceabilityOutcome.Layer
 	if err != nil {
-		intentLayer, err = service.layerFromServiceError(models.LayerL4, err)
+		intentLayer, err = service.layerFromServiceError(verifymodels.LayerL4, err)
 		if err != nil {
 			return err
 		}
 	}
 	intentLayer.JudgeHumanAgreement = judgeOutcome.Layer.JudgeHumanAgreement
 	run.judgeFellBack = judgeOutcome.FellBack
-	service.finishVerifyLayer(run, models.LayerL4, intentLayer)
+	service.finishVerifyLayer(run, verifymodels.LayerL4, intentLayer)
 	return nil
 }
 
 // buildVerifyReport builds the report of the run: header, layers, mandatory layers, cost, run notes and the
 // verdict (R17, R18).
-func (service *verifyService) buildVerifyReport(run *verifyRun) *models.VerifyReport {
-	report := &models.VerifyReport{
-		SchemaVersion:   models.CurrentVerifyReportSchemaVersion,
+func (service *verifyService) buildVerifyReport(run *verifyRun) *verifymodels.VerifyReport {
+	report := &verifymodels.VerifyReport{
+		SchemaVersion:   verifymodels.CurrentVerifyReportSchemaVersion,
 		Workflow:        run.spec.ID,
 		SpecHash:        run.specHash,
 		MandatoryLayers: MandatoryVerifyLayers(run.topLayer, run.fastPath, run.dataEdges),
 		Layers:          run.layers,
 		Cost:            service.verifyCost(run),
 		CreatedAt:       service.dependencies.Clock().UTC(),
-		JudgeFellBack:   run.judgeFellBack || anyNodeJudgeFellBack(run.layers[models.LayerL1]),
+		JudgeFellBack:   run.judgeFellBack || anyNodeJudgeFellBack(run.layers[verifymodels.LayerL1]),
 	}
 	if service.dependencies.HTMLWriter == nil {
 		run.runNotes = append(run.runNotes, verifyNoHTMLWriterNote)
 	}
-	lintLayer := report.Layers[models.LayerL0]
+	lintLayer := report.Layers[verifymodels.LayerL0]
 	lintLayer.Notes = append(lintLayer.Notes, run.runNotes...)
-	report.Layers[models.LayerL0] = lintLayer
+	report.Layers[verifymodels.LayerL0] = lintLayer
 	report.Verdict = shared.AggregateVerdict(report.Layers, report.MandatoryLayers)
 	return report
 }
 
 // verifyCost reads the build cost (full runs only) and projects the monthly run cost. A cost that cannot be read
 // stays 0 and adds a note; it never changes the verdict.
-func (service *verifyService) verifyCost(run *verifyRun) models.ReportCost {
-	cost := models.ReportCost{}
+func (service *verifyService) verifyCost(run *verifyRun) verifymodels.ReportCost {
+	cost := verifymodels.ReportCost{}
 	if run.request.IsFullRun() {
 		state, err := service.dependencies.PhaseService.CurrentState()
 		if err != nil {
@@ -774,7 +777,7 @@ func (service *verifyService) verifyCost(run *verifyRun) models.ReportCost {
 }
 
 // anyNodeJudgeFellBack reports whether an L1 node says its judge fell back (metric judge_fell_back = "true").
-func anyNodeJudgeFellBack(nodeLayer models.LayerResult) bool {
+func anyNodeJudgeFellBack(nodeLayer verifymodels.LayerResult) bool {
 	for _, node := range nodeLayer.Nodes {
 		if node.Metrics[verifyJudgeFellBackMetric] == verifyJudgeFellBackValue {
 			return true
@@ -785,7 +788,7 @@ func anyNodeJudgeFellBack(nodeLayer models.LayerResult) bool {
 
 // saveVerifyReport saves the JSON report, then writes the HTML page when a writer is configured (R19).
 // When only the HTML write fails, the outcome still holds the saved report and its path.
-func (service *verifyService) saveVerifyReport(report *models.VerifyReport) (VerifyOutcome, error) {
+func (service *verifyService) saveVerifyReport(report *verifymodels.VerifyReport) (VerifyOutcome, error) {
 	reportPath, err := service.dependencies.ReportRepository.SaveReport(report)
 	if err != nil {
 		service.logger.Error("could not save the verify report", "error", err)
@@ -812,15 +815,15 @@ func (service *verifyService) recordVerifyGate(run *verifyRun, outcome *VerifyOu
 	}
 	phaseService := service.dependencies.PhaseService
 	verdict := outcome.Report.Verdict
-	if verdict != models.VerdictPass && verdict != models.VerdictPassWithWarnings {
-		err := phaseService.BlockPhase(models.PhaseVerify, verdict+": see "+outcome.ReportPath)
+	if verdict != verifymodels.VerdictPass && verdict != verifymodels.VerdictPassWithWarnings {
+		err := phaseService.BlockPhase(sharedmodels.PhaseVerify, verdict+": see "+outcome.ReportPath)
 		service.logPhaseError("could not block the verify phase", err)
 		return err
 	}
-	gate := models.GateRecord{
-		Gate:      models.GateVerifyThresholds,
-		Decision:  models.GateDecisionApproved,
-		DecidedBy: models.GateDeciderVerifier,
+	gate := sharedmodels.GateRecord{
+		Gate:      sharedmodels.GateVerifyThresholds,
+		Decision:  sharedmodels.GateDecisionApproved,
+		DecidedBy: sharedmodels.GateDeciderVerifier,
 		DecidedAt: outcome.Report.CreatedAt,
 		Note:      outcome.ReportPath,
 	}
@@ -829,7 +832,7 @@ func (service *verifyService) recordVerifyGate(run *verifyRun, outcome *VerifyOu
 		return err
 	}
 	outcome.GateRecorded = true
-	err := phaseService.CompletePhase(models.PhaseVerify)
+	err := phaseService.CompletePhase(sharedmodels.PhaseVerify)
 	service.logPhaseError("could not complete the verify phase", err)
 	return err
 }

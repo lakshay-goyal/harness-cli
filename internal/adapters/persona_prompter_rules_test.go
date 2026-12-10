@@ -9,7 +9,7 @@ import (
 	"harness_cli/internal/adapters"
 	"harness_cli/internal/apperrors/bencherrors"
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/sharedmodels"
 )
 
 // personaRulesTestRequireInvalid stops the test unless err is an exit-2 ErrPersonaInvalid, and returns it.
@@ -26,14 +26,14 @@ func personaRulesTestRequireInvalid(t *testing.T, err error) *bencherrors.ErrPer
 }
 
 // personaRulesTestWithRequirement returns the job-search persona with its first hidden requirement changed.
-func personaRulesTestWithRequirement(change func(requirement *models.HiddenRequirement)) *models.Persona {
+func personaRulesTestWithRequirement(change func(requirement *sharedmodels.HiddenRequirement)) *sharedmodels.Persona {
 	persona := personaTestJobSearchPersona()
 	change(&persona.HiddenRequirements[0])
 	return persona
 }
 
 // personaRulesTestTouchedIDs returns the ids of the requirements a question touches.
-func personaRulesTestTouchedIDs(persona *models.Persona, question models.Question) []string {
+func personaRulesTestTouchedIDs(persona *sharedmodels.Persona, question sharedmodels.Question) []string {
 	touchedIDs := []string{}
 	for _, requirement := range adapters.TouchedRequirements(persona, question) {
 		touchedIDs = append(touchedIDs, requirement.ID)
@@ -55,7 +55,7 @@ func TestCheckPersonaRejectsEachBrokenRule(t *testing.T) {
 	blankDefaultAnswer.DefaultFreeTextAnswer = ""
 	testCases := []struct {
 		name              string
-		persona           *models.Persona
+		persona           *sharedmodels.Persona
 		expectedPersonaID string
 		expectedReason    string
 	}{
@@ -64,22 +64,24 @@ func TestCheckPersonaRejectsEachBrokenRule(t *testing.T) {
 		{"blank name", blankName, "career-switcher", "name is blank"},
 		{"blank default free-text answer", blankDefaultAnswer, "career-switcher", "default_free_text_answer is blank"},
 		{"no hidden requirements", noRequirements, "career-switcher", "a persona needs at least one hidden requirement"},
-		{"requirement id H0", personaRulesTestWithRequirement(func(requirement *models.HiddenRequirement) { requirement.ID = "H0" }), "career-switcher", `hidden requirement 1 id "H0" must be H1, H2 …`},
+		{"requirement id H0", personaRulesTestWithRequirement(func(requirement *sharedmodels.HiddenRequirement) { requirement.ID = "H0" }), "career-switcher", `hidden requirement 1 id "H0" must be H1, H2 …`},
 		{"duplicate requirement id", duplicateID, "career-switcher", `hidden requirement id "H1" appears twice`},
-		{"blank text", personaRulesTestWithRequirement(func(requirement *models.HiddenRequirement) { requirement.Text = "" }), "career-switcher", "H1.text is blank"},
-		{"blank answer", personaRulesTestWithRequirement(func(requirement *models.HiddenRequirement) { requirement.Answer = "  " }), "career-switcher", "H1.answer is blank"},
-		{"answer too long", personaRulesTestWithRequirement(func(requirement *models.HiddenRequirement) { requirement.Answer = strings.Repeat("a", 65537) }), "career-switcher", "H1.answer is longer than 65536 bytes"},
-		{"no slot and no keyword", personaRulesTestWithRequirement(func(requirement *models.HiddenRequirement) { requirement.Slots = nil; requirement.Keywords = nil }), "career-switcher", "H1 needs a slot or a keyword"},
-		{"blank slot", personaRulesTestWithRequirement(func(requirement *models.HiddenRequirement) { requirement.Slots = []string{"preferences", "  "} }), "career-switcher", "H1 has a blank slot"},
-		{"punctuation-only keyword", personaRulesTestWithRequirement(func(requirement *models.HiddenRequirement) { requirement.Keywords = []string{"remote", "!!!"} }), "career-switcher", "H1 has a blank keyword"},
-		{"whitespace-only keyword", personaRulesTestWithRequirement(func(requirement *models.HiddenRequirement) { requirement.Keywords = []string{"   "} }), "career-switcher", "H1 has a blank keyword"},
-		{"confirm maybe", personaRulesTestWithRequirement(func(requirement *models.HiddenRequirement) { requirement.Confirm = "maybe" }), "career-switcher", "H1.confirm must be yes, no or blank"},
-		{"unknown recall field", personaRulesTestWithRequirement(func(requirement *models.HiddenRequirement) {
+		{"blank text", personaRulesTestWithRequirement(func(requirement *sharedmodels.HiddenRequirement) { requirement.Text = "" }), "career-switcher", "H1.text is blank"},
+		{"blank answer", personaRulesTestWithRequirement(func(requirement *sharedmodels.HiddenRequirement) { requirement.Answer = "  " }), "career-switcher", "H1.answer is blank"},
+		{"answer too long", personaRulesTestWithRequirement(func(requirement *sharedmodels.HiddenRequirement) { requirement.Answer = strings.Repeat("a", 65537) }), "career-switcher", "H1.answer is longer than 65536 bytes"},
+		{"no slot and no keyword", personaRulesTestWithRequirement(func(requirement *sharedmodels.HiddenRequirement) { requirement.Slots = nil; requirement.Keywords = nil }), "career-switcher", "H1 needs a slot or a keyword"},
+		{"blank slot", personaRulesTestWithRequirement(func(requirement *sharedmodels.HiddenRequirement) { requirement.Slots = []string{"preferences", "  "} }), "career-switcher", "H1 has a blank slot"},
+		{"punctuation-only keyword", personaRulesTestWithRequirement(func(requirement *sharedmodels.HiddenRequirement) { requirement.Keywords = []string{"remote", "!!!"} }), "career-switcher", "H1 has a blank keyword"},
+		{"whitespace-only keyword", personaRulesTestWithRequirement(func(requirement *sharedmodels.HiddenRequirement) { requirement.Keywords = []string{"   "} }), "career-switcher", "H1 has a blank keyword"},
+		{"confirm maybe", personaRulesTestWithRequirement(func(requirement *sharedmodels.HiddenRequirement) { requirement.Confirm = "maybe" }), "career-switcher", "H1.confirm must be yes, no or blank"},
+		{"unknown recall field", personaRulesTestWithRequirement(func(requirement *sharedmodels.HiddenRequirement) {
 			requirement.Recall.Fields = []string{"constraints", "signature"}
 		}), "career-switcher", `H1.recall.fields has unknown field "signature"`},
-		{"no recall fields", personaRulesTestWithRequirement(func(requirement *models.HiddenRequirement) { requirement.Recall.Fields = nil }), "career-switcher", "H1.recall needs fields and contains_any"},
-		{"no recall phrases", personaRulesTestWithRequirement(func(requirement *models.HiddenRequirement) { requirement.Recall.ContainsAny = nil }), "career-switcher", "H1.recall needs fields and contains_any"},
-		{"blank recall phrase", personaRulesTestWithRequirement(func(requirement *models.HiddenRequirement) { requirement.Recall.ContainsAny = []string{"remote", " "} }), "career-switcher", "H1.recall needs fields and contains_any"},
+		{"no recall fields", personaRulesTestWithRequirement(func(requirement *sharedmodels.HiddenRequirement) { requirement.Recall.Fields = nil }), "career-switcher", "H1.recall needs fields and contains_any"},
+		{"no recall phrases", personaRulesTestWithRequirement(func(requirement *sharedmodels.HiddenRequirement) { requirement.Recall.ContainsAny = nil }), "career-switcher", "H1.recall needs fields and contains_any"},
+		{"blank recall phrase", personaRulesTestWithRequirement(func(requirement *sharedmodels.HiddenRequirement) {
+			requirement.Recall.ContainsAny = []string{"remote", " "}
+		}), "career-switcher", "H1.recall needs fields and contains_any"},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -104,22 +106,22 @@ func TestTouchedRequirementsMatchSlotsAndWholeWordKeywords(t *testing.T) {
 	spanishPersona.HiddenRequirements[0].Keywords = append(spanishPersona.HiddenRequirements[0].Keywords, "remoto")
 	testCases := []struct {
 		name            string
-		persona         *models.Persona
-		question        models.Question
+		persona         *sharedmodels.Persona
+		question        sharedmodels.Question
 		expectedTouched []string
 	}{
-		{"slot in another letter case", personaTestJobSearchPersona(), models.Question{ID: "q1", Slot: "Autonomy", Kind: models.QuestionKindFreeText, Text: "How much should run without you?"}, []string{"H2"}},
-		{"slot in capitals", personaTestJobSearchPersona(), models.Question{ID: "q2", Slot: "SOURCES", Kind: models.QuestionKindFreeText, Text: "Tell me more."}, []string{"H3"}},
-		{"keyword inside a longer word", personaTestJobSearchPersona(), models.Question{ID: "q3", Kind: models.QuestionKindFreeText, Text: "Submitted forms?"}, []string{}},
-		{"hyphen becomes a space", personaTestJobSearchPersona(), models.Question{ID: "q4", Kind: models.QuestionKindFreeText, Text: "Which time-zone are you in?"}, []string{"H1"}},
-		{"keyword in an option label only", personaTestJobSearchPersona(), models.Question{ID: "q5", Kind: models.QuestionKindSingleChoice, Text: "Which roles?", Options: []models.QuestionOption{{Value: "wk", Label: "Remote friendly"}, {Value: "ofc", Label: "Office"}}}, []string{"H1"}},
-		{"keyword in an option value only", personaTestJobSearchPersona(), models.Question{ID: "q6", Kind: models.QuestionKindSingleChoice, Text: "Which roles?", Options: personaTestOptions("remote", "office")}, []string{"H1"}},
-		{"non-English text", spanishPersona, models.Question{ID: "q7", Kind: models.QuestionKindFreeText, Text: "¿Trabaja en remoto?"}, []string{"H1"}},
-		{"phrase in order", personaTestJobSearchPersona(), models.Question{ID: "q8", Kind: models.QuestionKindConfirm, Text: "Should I apply automatically?"}, []string{"H2"}},
-		{"phrase out of order", personaTestJobSearchPersona(), models.Question{ID: "q9", Kind: models.QuestionKindConfirm, Text: "Should I automatically apply?"}, []string{}},
-		{"two requirements in persona order", personaTestJobSearchPersona(), models.Question{ID: "q10", Kind: models.QuestionKindFreeText, Text: "Which sources and location do you want?"}, []string{"H1", "H3"}},
-		{"why is not read", personaTestJobSearchPersona(), models.Question{ID: "q11", Kind: models.QuestionKindFreeText, Text: "Anything else?", Why: "remote approval sources"}, []string{}},
-		{"nothing touched", personaTestJobSearchPersona(), models.Question{ID: "q12", Kind: models.QuestionKindFreeText, Text: "Anything else?"}, []string{}},
+		{"slot in another letter case", personaTestJobSearchPersona(), sharedmodels.Question{ID: "q1", Slot: "Autonomy", Kind: sharedmodels.QuestionKindFreeText, Text: "How much should run without you?"}, []string{"H2"}},
+		{"slot in capitals", personaTestJobSearchPersona(), sharedmodels.Question{ID: "q2", Slot: "SOURCES", Kind: sharedmodels.QuestionKindFreeText, Text: "Tell me more."}, []string{"H3"}},
+		{"keyword inside a longer word", personaTestJobSearchPersona(), sharedmodels.Question{ID: "q3", Kind: sharedmodels.QuestionKindFreeText, Text: "Submitted forms?"}, []string{}},
+		{"hyphen becomes a space", personaTestJobSearchPersona(), sharedmodels.Question{ID: "q4", Kind: sharedmodels.QuestionKindFreeText, Text: "Which time-zone are you in?"}, []string{"H1"}},
+		{"keyword in an option label only", personaTestJobSearchPersona(), sharedmodels.Question{ID: "q5", Kind: sharedmodels.QuestionKindSingleChoice, Text: "Which roles?", Options: []sharedmodels.QuestionOption{{Value: "wk", Label: "Remote friendly"}, {Value: "ofc", Label: "Office"}}}, []string{"H1"}},
+		{"keyword in an option value only", personaTestJobSearchPersona(), sharedmodels.Question{ID: "q6", Kind: sharedmodels.QuestionKindSingleChoice, Text: "Which roles?", Options: personaTestOptions("remote", "office")}, []string{"H1"}},
+		{"non-English text", spanishPersona, sharedmodels.Question{ID: "q7", Kind: sharedmodels.QuestionKindFreeText, Text: "¿Trabaja en remoto?"}, []string{"H1"}},
+		{"phrase in order", personaTestJobSearchPersona(), sharedmodels.Question{ID: "q8", Kind: sharedmodels.QuestionKindConfirm, Text: "Should I apply automatically?"}, []string{"H2"}},
+		{"phrase out of order", personaTestJobSearchPersona(), sharedmodels.Question{ID: "q9", Kind: sharedmodels.QuestionKindConfirm, Text: "Should I automatically apply?"}, []string{}},
+		{"two requirements in persona order", personaTestJobSearchPersona(), sharedmodels.Question{ID: "q10", Kind: sharedmodels.QuestionKindFreeText, Text: "Which sources and location do you want?"}, []string{"H1", "H3"}},
+		{"why is not read", personaTestJobSearchPersona(), sharedmodels.Question{ID: "q11", Kind: sharedmodels.QuestionKindFreeText, Text: "Anything else?", Why: "remote approval sources"}, []string{}},
+		{"nothing touched", personaTestJobSearchPersona(), sharedmodels.Question{ID: "q12", Kind: sharedmodels.QuestionKindFreeText, Text: "Anything else?"}, []string{}},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -246,7 +248,7 @@ func TestCheckPersonaCountsAnswerLengthInBytes(t *testing.T) {
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
-			persona := personaRulesTestWithRequirement(func(requirement *models.HiddenRequirement) { requirement.Answer = testCase.answer })
+			persona := personaRulesTestWithRequirement(func(requirement *sharedmodels.HiddenRequirement) { requirement.Answer = testCase.answer })
 
 			err := adapters.CheckPersona(persona)
 

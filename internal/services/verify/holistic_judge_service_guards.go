@@ -13,7 +13,8 @@ import (
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/apperrors/simulateerrors"
 	"harness_cli/internal/apperrors/verifyerrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/sharedmodels"
+	"harness_cli/internal/models/verifymodels"
 	"harness_cli/internal/services/shared"
 )
 
@@ -26,12 +27,12 @@ var (
 )
 
 // guardSimulationCanBeJudged allows only a completed simulation whose summary belongs to the requested run (R04).
-func guardSimulationCanBeJudged(simulationRunID string, summary models.SimulationSummary) error {
-	if summary.Status != models.SimulationStatusCompleted {
+func guardSimulationCanBeJudged(simulationRunID string, summary verifymodels.SimulationSummary) error {
+	if summary.Status != verifymodels.SimulationStatusCompleted {
 		return verifyerrors.NewErrSimulationNotCompleted(simulationRunID, summary.Status)
 	}
 	if summary.RunID != simulationRunID {
-		summaryPath := holisticSimulationFilePath(simulationRunID, models.SimulationSummaryFileName)
+		summaryPath := holisticSimulationFilePath(simulationRunID, verifymodels.SimulationSummaryFileName)
 		return simulateerrors.NewErrSimulationOutputUnreadable(summaryPath, 0, "run_id is "+summary.RunID)
 	}
 	return nil
@@ -262,16 +263,16 @@ func decodeHolisticVerdictValue(location string, raw json.RawMessage, target any
 }
 
 // holisticCheckStatusForVerdict maps a verdict word of the schema to its check status.
-func holisticCheckStatusForVerdict(verdictText string) (models.CheckStatus, bool) {
+func holisticCheckStatusForVerdict(verdictText string) (sharedmodels.CheckStatus, bool) {
 	switch verdictText {
 	case "pass":
-		return models.CheckStatusPass, true
+		return sharedmodels.CheckStatusPass, true
 	case "warn":
-		return models.CheckStatusWarn, true
+		return sharedmodels.CheckStatusWarn, true
 	case "fail":
-		return models.CheckStatusFail, true
+		return sharedmodels.CheckStatusFail, true
 	case shared.UnknownValueText:
-		return models.CheckStatusUnknown, true
+		return sharedmodels.CheckStatusUnknown, true
 	}
 	return "", false
 }
@@ -300,7 +301,7 @@ func checkHolisticCriterionIDs(criteria []HolisticCriterionVerdict, criterionIDs
 func checkHolisticVerdictTexts(verdict HolisticVerdict) error {
 	for index, criterion := range verdict.Criteria {
 		location := fmt.Sprintf("criteria[%d].evidence", index)
-		if criterion.Status != models.CheckStatusPass && strings.TrimSpace(criterion.Evidence) == "" {
+		if criterion.Status != sharedmodels.CheckStatusPass && strings.TrimSpace(criterion.Evidence) == "" {
 			return newHolisticVerdictProblem("%s is required for verdict %s", location, criterion.Status)
 		}
 		if err := checkHolisticTextLength(location, criterion.Evidence); err != nil {

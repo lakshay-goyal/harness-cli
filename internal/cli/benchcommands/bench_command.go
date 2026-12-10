@@ -8,7 +8,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/benchmodels"
 	"harness_cli/internal/services/bench"
 )
 
@@ -33,7 +33,7 @@ func NewBenchCommand(benchRunnerService bench.BenchRunnerService) *cobra.Command
 // newBenchRunCommand builds `forge bench run [--tasks dir] [--filter text] [--out dir] [--parallel n]
 // [--task-timeout dur] [--binary path] [--label name]`.
 func newBenchRunCommand(benchRunnerService bench.BenchRunnerService) *cobra.Command {
-	options := models.BenchRunOptions{}
+	options := benchmodels.BenchRunOptions{}
 
 	runCommand := &cobra.Command{
 		Use:   "run",
@@ -75,7 +75,7 @@ func requireNoBenchArguments(command *cobra.Command, arguments []string) error {
 type benchRunSummary struct {
 	RunID       string
 	TaskCount   int
-	Counts      models.BenchRunCounts
+	Counts      benchmodels.BenchRunCounts
 	Rows        []benchRunSummaryRow
 	ResultsPath string
 }
@@ -89,7 +89,7 @@ type benchRunSummaryRow struct {
 }
 
 // newBenchRunSummary builds the printed summary from the returned run.
-func newBenchRunSummary(run *models.BenchRun) benchRunSummary {
+func newBenchRunSummary(run *benchmodels.BenchRun) benchRunSummary {
 	rows := []benchRunSummaryRow{}
 	for _, taskRun := range run.Tasks {
 		rows = append(rows, benchRunSummaryRow{
@@ -109,8 +109,8 @@ func newBenchRunSummary(run *models.BenchRun) benchRunSummary {
 }
 
 // benchTaskDetail is the infra reason of an error_infra task, or "exit n" for a task whose child exited.
-func benchTaskDetail(taskRun models.BenchTaskRun) string {
-	if taskRun.Status == models.BenchTaskStatusErrorInfra {
+func benchTaskDetail(taskRun benchmodels.BenchTaskRun) string {
+	if taskRun.Status == benchmodels.BenchTaskStatusErrorInfra {
 		return string(taskRun.InfraReason)
 	}
 	if taskRun.ExitCode < 0 {

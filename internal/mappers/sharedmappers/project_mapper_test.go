@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/requests"
 )
 
@@ -15,8 +15,8 @@ func TestToNewProjectStateStartsInTheIntakePhase(t *testing.T) {
 
 	state := ToNewProjectState(request, createdAt)
 
-	if state.Phase != models.PhaseIntake {
-		t.Errorf("expected phase %q, got %q", models.PhaseIntake, state.Phase)
+	if state.Phase != sharedmodels.PhaseIntake {
+		t.Errorf("expected phase %q, got %q", sharedmodels.PhaseIntake, state.Phase)
 	}
 	if state.SchemaVersion != 2 {
 		t.Errorf("expected schema version 2, got %d", state.SchemaVersion)
@@ -27,9 +27,9 @@ func TestToNewProjectStateStartsInTheIntakePhase(t *testing.T) {
 	if len(state.Phases) != 8 {
 		t.Fatalf("expected 8 phase records, got %d", len(state.Phases))
 	}
-	for _, phaseGate := range models.PipelinePhases() {
+	for _, phaseGate := range sharedmodels.PipelinePhases() {
 		record, found := state.Phases[phaseGate.Phase]
-		if !found || record.Status != models.PhaseStatusPending || record.Attempts != 0 || record.StartedAt != nil {
+		if !found || record.Status != sharedmodels.PhaseStatusPending || record.Attempts != 0 || record.StartedAt != nil {
 			t.Errorf("phase %s: expected a pending record with 0 attempts, got %+v (found %v)", phaseGate.Phase, record, found)
 		}
 	}
@@ -44,18 +44,18 @@ func TestToNewProjectStateStartsInTheIntakePhase(t *testing.T) {
 // T12 (R25, E07, E08): the DTO lists all eight phases in pipeline order with the newest decision per gate.
 func TestToProjectStatusDTOListsEveryPhaseInPipelineOrder(t *testing.T) {
 	decidedAt := time.Date(2026, 11, 28, 9, 4, 0, 0, time.UTC)
-	state := &models.ProjectState{
+	state := &sharedmodels.ProjectState{
 		Name:  "demo",
-		Phase: models.PhaseResearch,
-		Phases: map[models.ProjectPhase]models.PhaseRecord{
-			models.PhaseIntake:   {Status: models.PhaseStatusPassed, Attempts: 1},
-			models.PhaseResearch: {Status: models.PhaseStatusRunning, Attempts: 2},
-			models.PhaseBuild:    {Status: models.PhaseStatus("done"), Attempts: 1},
+		Phase: sharedmodels.PhaseResearch,
+		Phases: map[sharedmodels.ProjectPhase]sharedmodels.PhaseRecord{
+			sharedmodels.PhaseIntake:   {Status: sharedmodels.PhaseStatusPassed, Attempts: 1},
+			sharedmodels.PhaseResearch: {Status: sharedmodels.PhaseStatusRunning, Attempts: 2},
+			sharedmodels.PhaseBuild:    {Status: sharedmodels.PhaseStatus("done"), Attempts: 1},
 		},
-		Gates: []models.GateRecord{
-			{Gate: models.GateIntentSigned, Decision: models.GateDecisionApproved, DecidedBy: models.GateDeciderUser, DecidedAt: decidedAt},
-			{Gate: models.GateGapsAcknowledged, Decision: models.GateDecisionApproved, DecidedBy: models.GateDeciderUser, DecidedAt: decidedAt},
-			{Gate: models.GateGapsAcknowledged, Decision: models.GateDecisionRejected, DecidedBy: models.GateDeciderVerifier, DecidedAt: decidedAt},
+		Gates: []sharedmodels.GateRecord{
+			{Gate: sharedmodels.GateIntentSigned, Decision: sharedmodels.GateDecisionApproved, DecidedBy: sharedmodels.GateDeciderUser, DecidedAt: decidedAt},
+			{Gate: sharedmodels.GateGapsAcknowledged, Decision: sharedmodels.GateDecisionApproved, DecidedBy: sharedmodels.GateDeciderUser, DecidedAt: decidedAt},
+			{Gate: sharedmodels.GateGapsAcknowledged, Decision: sharedmodels.GateDecisionRejected, DecidedBy: sharedmodels.GateDeciderVerifier, DecidedAt: decidedAt},
 		},
 	}
 
@@ -95,16 +95,16 @@ func TestToProjectStatusDTOListsEveryPhaseInPipelineOrder(t *testing.T) {
 func TestToProjectStatusDTOFormatsTheDate(t *testing.T) {
 	startedAt := time.Date(2026, 11, 28, 9, 6, 0, 0, time.UTC)
 	finishedAt := time.Date(2026, 11, 28, 9, 50, 0, 0, time.UTC)
-	state := &models.ProjectState{
+	state := &sharedmodels.ProjectState{
 		Name:      "demo",
-		Phase:     models.PhaseDesign,
+		Phase:     sharedmodels.PhaseDesign,
 		CreatedAt: time.Date(2026, 11, 28, 9, 30, 0, 0, time.UTC),
 		UpdatedAt: time.Date(2026, 11, 28, 10, 15, 0, 0, time.UTC),
-		Phases: map[models.ProjectPhase]models.PhaseRecord{
-			models.PhaseIntake: {Status: models.PhaseStatusBlocked, Attempts: 1, StartedAt: &startedAt, FinishedAt: &finishedAt, BlockedReason: "no sources"},
+		Phases: map[sharedmodels.ProjectPhase]sharedmodels.PhaseRecord{
+			sharedmodels.PhaseIntake: {Status: sharedmodels.PhaseStatusBlocked, Attempts: 1, StartedAt: &startedAt, FinishedAt: &finishedAt, BlockedReason: "no sources"},
 		},
-		Gates: []models.GateRecord{
-			{Gate: models.GateIntentSigned, Decision: models.GateDecisionRejected, DecidedBy: models.GateDeciderUser, DecidedAt: finishedAt, Note: "too vague"},
+		Gates: []sharedmodels.GateRecord{
+			{Gate: sharedmodels.GateIntentSigned, Decision: sharedmodels.GateDecisionRejected, DecidedBy: sharedmodels.GateDeciderUser, DecidedAt: finishedAt, Note: "too vague"},
 		},
 	}
 

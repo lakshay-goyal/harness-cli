@@ -9,7 +9,10 @@ import (
 	"harness_cli/internal/adapters"
 	"harness_cli/internal/apperrors/builderrors"
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/buildmodels"
+	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/models/sharedmodels"
+	"harness_cli/internal/models/verifymodels"
 )
 
 // errBuilderRunAborted is the cause of ErrBuildCancelled when the core reports an aborted builder run.
@@ -27,7 +30,7 @@ func (service *buildService) guardBuildSettings() error {
 }
 
 // guardBuilderMayWriteEveryBody refuses the build when the allowlist misses a body or prompt path it would write (R04).
-func guardBuilderMayWriteEveryBody(writer *NodeBodyWriter, spec *models.WorkflowSpec) error {
+func guardBuilderMayWriteEveryBody(writer *NodeBodyWriter, spec *designmodels.WorkflowSpec) error {
 	for _, node := range spec.Nodes {
 		if !NodeKindHasBody(node.Kind) {
 			continue
@@ -86,13 +89,13 @@ func builderCallError(ctx context.Context, nodeID string, runError error) error 
 
 // layerForOneNode returns the layer when it holds exactly the node asked for; otherwise an error_infra layer that
 // says so (R18, E16).
-func layerForOneNode(nodeID string, layer models.LayerResult) models.LayerResult {
+func layerForOneNode(nodeID string, layer verifymodels.LayerResult) verifymodels.LayerResult {
 	if len(layer.Nodes) == 1 && layer.Nodes[0].ID == nodeID {
 		return layer
 	}
-	return models.LayerResult{
-		Status: models.CheckStatusErrorInfra,
-		Nodes:  []models.NodeResult{{ID: nodeID, Status: models.CheckStatusErrorInfra}},
+	return verifymodels.LayerResult{
+		Status: sharedmodels.CheckStatusErrorInfra,
+		Nodes:  []verifymodels.NodeResult{{ID: nodeID, Status: sharedmodels.CheckStatusErrorInfra}},
 		Notes:  []string{"the L1 result does not hold exactly node " + nodeID},
 	}
 }
@@ -100,15 +103,15 @@ func layerForOneNode(nodeID string, layer models.LayerResult) models.LayerResult
 // l1StopFor decides what a node's L1 layer means for the build (R19, R20): pass and warn go on (nil error);
 // fail, unknown and skipped stop and block the phase with the returned reason; error_infra (and any other status)
 // stops without a block, so a retry can run.
-func l1StopFor(nodeID string, layer models.LayerResult) (string, error) {
+func l1StopFor(nodeID string, layer verifymodels.LayerResult) (string, error) {
 	nodeResult := layer.Nodes[0]
 	switch nodeResult.Status {
-	case models.CheckStatusPass, models.CheckStatusWarn:
+	case sharedmodels.CheckStatusPass, sharedmodels.CheckStatusWarn:
 		return "", nil
-	case models.CheckStatusFail:
+	case sharedmodels.CheckStatusFail:
 		failure := firstL1Failure(nodeResult)
 		return "node " + nodeID + " failed L1: " + failure.Assertion, builderrors.NewErrBuildNodeFailed(nodeID, failure.Assertion, failure.Message)
-	case models.CheckStatusUnknown, models.CheckStatusSkipped:
+	case sharedmodels.CheckStatusUnknown, sharedmodels.CheckStatusSkipped:
 		reason := firstL1Note(layer)
 		return reason, builderrors.NewErrBuildInconclusive(nodeID, reason)
 	default:
@@ -117,15 +120,15 @@ func l1StopFor(nodeID string, layer models.LayerResult) (string, error) {
 }
 
 // firstL1Failure is the node's first failure, or a stand-in when the runner reported none.
-func firstL1Failure(nodeResult models.NodeResult) models.CheckFailure {
+func firstL1Failure(nodeResult verifymodels.NodeResult) sharedmodels.CheckFailure {
 	if len(nodeResult.Failures) > 0 {
 		return nodeResult.Failures[0]
 	}
-	return models.CheckFailure{Assertion: "L1 tests", Message: "failed without a reported assertion", NodeID: nodeResult.ID}
+	return sharedmodels.CheckFailure{Assertion: "L1 tests", Message: "failed without a reported assertion", NodeID: nodeResult.ID}
 }
 
 // firstL1Note is the layer's first note, else the node's first failure, else the bare status.
-func firstL1Note(layer models.LayerResult) string {
+func firstL1Note(layer verifymodels.LayerResult) string {
 	if len(layer.Notes) > 0 {
 		return layer.Notes[0]
 	}
@@ -141,13 +144,13 @@ func firstL1Note(layer models.LayerResult) string {
 func buildStatusFor(err error) string {
 	switch sharederrors.ExitCodeFor(err) {
 	case sharederrors.ExitCodeSuccess:
-		return models.BuildStatusBuilt
+		return buildmodels.BuildStatusBuilt
 	case sharederrors.ExitCodeCheckFailed:
-		return models.BuildStatusFailed
+		return buildmodels.BuildStatusFailed
 	case sharederrors.ExitCodeBlocked:
-		return models.BuildStatusBlocked
+		return buildmodels.BuildStatusBlocked
 	case sharederrors.ExitCodeCancelled:
-		return models.BuildStatusCancelled
+		return buildmodels.BuildStatusCancelled
 	}
-	return models.BuildStatusError
+	return buildmodels.BuildStatusError
 }

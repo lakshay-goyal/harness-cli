@@ -11,13 +11,13 @@ import (
 	"time"
 
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/sidecar"
 )
 
 // ToolCallDecider answers one agent tool call. S08's ToolGateService satisfies it.
 type ToolCallDecider interface {
-	DecideToolCall(request models.ToolCallRequest) models.ToolCallDecision
+	DecideToolCall(request sharedmodels.ToolCallRequest) sharedmodels.ToolCallDecision
 }
 
 // SidecarStarter starts one sidecar process whose notifications and requests go to handlers.
@@ -635,11 +635,11 @@ func (adapter *sidecarCoreAdapter) handleRequest(method string, params json.RawM
 }
 
 // handleGateRequest answers one tool call the agent wants to make (R14 to R16). Every problem is a deny.
-func (adapter *sidecarCoreAdapter) handleGateRequest(params json.RawMessage) models.ToolCallDecision {
+func (adapter *sidecarCoreAdapter) handleGateRequest(params json.RawMessage) sharedmodels.ToolCallDecision {
 	// 1. A request that cannot be read is denied.
 	var gateParams gateRequestParams
 	if err := json.Unmarshal(params, &gateParams); err != nil {
-		return denyDecision(models.RuleInvalidRequest, unreadableGateRequestReason)
+		return denyDecision(sharedmodels.RuleInvalidRequest, unreadableGateRequestReason)
 	}
 
 	// 2. A request for a run that is not active is denied. Nothing is recorded: there is no run to record it in.
@@ -647,10 +647,10 @@ func (adapter *sidecarCoreAdapter) handleGateRequest(params json.RawMessage) mod
 	defer adapter.stateMutex.Unlock()
 	run := adapter.activeRuns[gateParams.RunID]
 	if run == nil {
-		return denyDecision(models.RuleInvalidRequest, inactiveRunGateReason)
+		return denyDecision(sharedmodels.RuleInvalidRequest, inactiveRunGateReason)
 	}
 	if run.sinkError != nil {
-		return denyDecision(models.RuleInvalidRequest, decisionNotRecordedReason)
+		return denyDecision(sharedmodels.RuleInvalidRequest, decisionNotRecordedReason)
 	}
 
 	// 3. Decide, using the run's own phase and profile.
@@ -658,24 +658,24 @@ func (adapter *sidecarCoreAdapter) handleGateRequest(params json.RawMessage) mod
 
 	// 4. Record the decision before answering. A decision that cannot be recorded becomes a deny, and the run stops.
 	if err := emitGateDecision(run, gateParams.ToolName, decision); err != nil {
-		return denyDecision(models.RuleInvalidRequest, decisionNotRecordedReason)
+		return denyDecision(sharedmodels.RuleInvalidRequest, decisionNotRecordedReason)
 	}
 	return decision
 }
 
 // decideForRun checks the request against the run, then asks the decider (R14, R15).
 // A capture never allows the tool to run.
-func (adapter *sidecarCoreAdapter) decideForRun(run *activeRun, gateParams gateRequestParams) models.ToolCallDecision {
+func (adapter *sidecarCoreAdapter) decideForRun(run *activeRun, gateParams gateRequestParams) sharedmodels.ToolCallDecision {
 	if problem := gateRequestProblem(run, gateParams); problem != "" {
-		return denyDecision(models.RuleInvalidRequest, problem)
+		return denyDecision(sharedmodels.RuleInvalidRequest, problem)
 	}
 	if !slices.Contains(run.allowedTools, gateParams.ToolName) {
-		return denyDecision(models.RuleToolNotAllowed, fmt.Sprintf(toolNotAllowedReasonTemplate, gateParams.ToolName))
+		return denyDecision(sharedmodels.RuleToolNotAllowed, fmt.Sprintf(toolNotAllowedReasonTemplate, gateParams.ToolName))
 	}
 	if adapter.decider == nil {
-		return denyDecision(models.RuleGateMisconfigured, gateMisconfiguredReason)
+		return denyDecision(sharedmodels.RuleGateMisconfigured, gateMisconfiguredReason)
 	}
-	decision := adapter.decider.DecideToolCall(models.ToolCallRequest{
+	decision := adapter.decider.DecideToolCall(sharedmodels.ToolCallRequest{
 		Phase:       run.phase,
 		ProfileName: run.profileName,
 		ToolName:    gateParams.ToolName,
@@ -690,13 +690,13 @@ func (adapter *sidecarCoreAdapter) decideForRun(run *activeRun, gateParams gateR
 }
 
 // denyDecision is a deny with a rule and a reason. It never captures.
-func denyDecision(rule string, reason string) models.ToolCallDecision {
-	return models.ToolCallDecision{Allow: false, Capture: false, Rule: rule, Reason: reason}
+func denyDecision(rule string, reason string) sharedmodels.ToolCallDecision {
+	return sharedmodels.ToolCallDecision{Allow: false, Capture: false, Rule: rule, Reason: reason}
 }
 
 // emitGateDecision records the answer as one gate_decision event. The tool input is never put in the event.
 // The caller holds stateMutex.
-func emitGateDecision(run *activeRun, toolName string, decision models.ToolCallDecision) error {
+func emitGateDecision(run *activeRun, toolName string, decision sharedmodels.ToolCallDecision) error {
 	event, err := newEvent(run.runID, EventTypeGateDecision, GateDecisionData{
 		ToolName: toolName, Decision: gateDecisionWord(decision), Reason: decision.Reason,
 	})
@@ -708,7 +708,7 @@ func emitGateDecision(run *activeRun, toolName string, decision models.ToolCallD
 }
 
 // gateDecisionWord is capture, allow or deny.
-func gateDecisionWord(decision models.ToolCallDecision) string {
+func gateDecisionWord(decision sharedmodels.ToolCallDecision) string {
 	if decision.Capture {
 		return gateDecisionCapture
 	}

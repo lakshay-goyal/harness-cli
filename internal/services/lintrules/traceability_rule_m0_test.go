@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/repositories/designrepositories"
 	"harness_cli/internal/services/lintrules"
 	"harness_cli/internal/services/shared"
@@ -62,7 +62,7 @@ func policyM0ErrorsOf(t *testing.T, input lintrules.LintInput) []policyM0Error {
 	var foundErrors []policyM0Error
 	for _, rule := range policyM0Rules() {
 		for _, finding := range lintCheckWithoutPanic(t, rule, input) {
-			if finding.Severity != models.LintSeverityError {
+			if finding.Severity != designmodels.LintSeverityError {
 				continue
 			}
 			foundErrors = append(foundErrors, policyM0Error{ruleID: finding.RuleID, nodeID: finding.NodeID, path: finding.Path})

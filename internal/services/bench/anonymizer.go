@@ -7,7 +7,8 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/benchmodels"
+	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/services/shared"
 )
 
@@ -67,10 +68,10 @@ func (anonymizer *Anonymizer) AnonymizeText(text string) string {
 }
 
 // Counts returns every rule in rule order with its count.
-func (anonymizer *Anonymizer) Counts() []models.AnonymizationCount {
-	counts := []models.AnonymizationCount{}
+func (anonymizer *Anonymizer) Counts() []benchmodels.AnonymizationCount {
+	counts := []benchmodels.AnonymizationCount{}
 	for _, rule := range anonymizerRulesInOrder() {
-		counts = append(counts, models.AnonymizationCount{Rule: rule, Count: anonymizer.counts[rule]})
+		counts = append(counts, benchmodels.AnonymizationCount{Rule: rule, Count: anonymizer.counts[rule]})
 	}
 	return counts
 }
@@ -78,8 +79,8 @@ func (anonymizer *Anonymizer) Counts() []models.AnonymizationCount {
 // anonymizerRulesInOrder lists the five rule ids in the order they run (R09).
 func anonymizerRulesInOrder() []string {
 	return []string{
-		models.AnonymizerRuleSecret, models.AnonymizerRuleKnownTerm, models.AnonymizerRuleURL,
-		models.AnonymizerRuleEmail, models.AnonymizerRulePhone,
+		benchmodels.AnonymizerRuleSecret, benchmodels.AnonymizerRuleKnownTerm, benchmodels.AnonymizerRuleURL,
+		benchmodels.AnonymizerRuleEmail, benchmodels.AnonymizerRulePhone,
 	}
 }
 
@@ -104,7 +105,7 @@ func (anonymizer *Anonymizer) replaceSecretsInPiece(piece string) string {
 	if len(secretMatches) == 0 {
 		return piece
 	}
-	anonymizer.counts[models.AnonymizerRuleSecret] += len(secretMatches)
+	anonymizer.counts[benchmodels.AnonymizerRuleSecret] += len(secretMatches)
 	return shared.RedactText(piece, anonymizer.secretScanner)
 }
 
@@ -131,8 +132,8 @@ func (anonymizer *Anonymizer) replaceKnownTermsInPiece(piece string) string {
 	if matchCount == 0 {
 		return piece
 	}
-	anonymizer.counts[models.AnonymizerRuleKnownTerm] += matchCount
-	return anonymizer.knownTermPattern.ReplaceAllLiteralString(piece, models.AnonymizerMarkerKnownTerm)
+	anonymizer.counts[benchmodels.AnonymizerRuleKnownTerm] += matchCount
+	return anonymizer.knownTermPattern.ReplaceAllLiteralString(piece, benchmodels.AnonymizerMarkerKnownTerm)
 }
 
 // replaceURLs is rule 3: each URL keeps its scheme and host, and everything after the host becomes "/[URL]".
@@ -140,7 +141,7 @@ func (anonymizer *Anonymizer) replaceURLs(text string) string {
 	return anonymizerURLPattern.ReplaceAllStringFunc(text, func(url string) string {
 		shortenedURL := shortenAnonymizedURL(url)
 		if shortenedURL != url {
-			anonymizer.counts[models.AnonymizerRuleURL]++
+			anonymizer.counts[benchmodels.AnonymizerRuleURL]++
 		}
 		return shortenedURL
 	})
@@ -163,7 +164,7 @@ func shortenAnonymizedURL(url string) string {
 	if rest == "" || rest == "/" {
 		return scheme + host + rest
 	}
-	return scheme + host + "/" + models.AnonymizerMarkerURLRest
+	return scheme + host + "/" + benchmodels.AnonymizerMarkerURLRest
 }
 
 // replaceEmails is rule 4.
@@ -172,8 +173,8 @@ func (anonymizer *Anonymizer) replaceEmails(text string) string {
 	if matchCount == 0 {
 		return text
 	}
-	anonymizer.counts[models.AnonymizerRuleEmail] += matchCount
-	return anonymizerEmailPattern.ReplaceAllLiteralString(text, models.AnonymizerMarkerEmail)
+	anonymizer.counts[benchmodels.AnonymizerRuleEmail] += matchCount
+	return anonymizerEmailPattern.ReplaceAllLiteralString(text, benchmodels.AnonymizerMarkerEmail)
 }
 
 // replacePhoneNumbers is rule 5. A digit run glued to a letter or digit, or one that starts with an ISO date, is
@@ -186,9 +187,9 @@ func (anonymizer *Anonymizer) replacePhoneNumbers(text string) string {
 			continue
 		}
 		result.WriteString(text[pieceStart:phoneLocation[0]])
-		result.WriteString(models.AnonymizerMarkerPhone)
+		result.WriteString(benchmodels.AnonymizerMarkerPhone)
 		pieceStart = phoneLocation[1]
-		anonymizer.counts[models.AnonymizerRulePhone]++
+		anonymizer.counts[benchmodels.AnonymizerRulePhone]++
 	}
 	result.WriteString(text[pieceStart:])
 	return result.String()
@@ -217,7 +218,7 @@ func isAnonymizerLetterOrDigit(character rune) bool {
 // input and output, the home directory and the --redact terms. Each is trimmed, kept only with 3+ runes and no
 // "[" or "]", de-duplicated by lower-cased text (first spelling kept) and sorted longest first, then byte order.
 // A nil intent gives only the home directory and the redact terms.
-func CollectKnownTerms(intent *models.IntentContract, homeDirectory string, redactTerms []string) []string {
+func CollectKnownTerms(intent *intakemodels.IntentContract, homeDirectory string, redactTerms []string) []string {
 	candidates := collectKnownTermCandidates(intent)
 	candidates = append(candidates, homeDirectory)
 	candidates = append(candidates, redactTerms...)
@@ -242,7 +243,7 @@ func CollectKnownTerms(intent *models.IntentContract, homeDirectory string, reda
 }
 
 // collectKnownTermCandidates lists the intent's signer and input and output values, in that order.
-func collectKnownTermCandidates(intent *models.IntentContract) []string {
+func collectKnownTermCandidates(intent *intakemodels.IntentContract) []string {
 	candidates := []string{}
 	if intent == nil {
 		return candidates

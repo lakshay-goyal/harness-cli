@@ -5,7 +5,7 @@ import (
 	"unicode"
 
 	"harness_cli/internal/dtos/designdtos"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/designmodels"
 )
 
 // specControlCharacterReplacement is printed in place of every control character that came from a spec file.
@@ -14,10 +14,10 @@ const specControlCharacterReplacement = "?"
 
 // ToSpecDTO turns a described spec into what `forge spec show` prints.
 // Text from the spec file has its control characters replaced, and no list is nil.
-func ToSpecDTO(description models.SpecDescription) designdtos.SpecDTO {
+func ToSpecDTO(description designmodels.SpecDescription) designdtos.SpecDTO {
 	spec := description.Spec
 	if spec == nil {
-		spec = &models.WorkflowSpec{}
+		spec = &designmodels.WorkflowSpec{}
 	}
 	return designdtos.SpecDTO{
 		Location:        specPrintableText(description.Location),
@@ -38,7 +38,7 @@ func ToSpecDTO(description models.SpecDescription) designdtos.SpecDTO {
 
 // ToSpecCheckDTO turns a spec check into what `forge spec validate` prints.
 // The problem lines have their control characters replaced, and the list is never nil.
-func ToSpecCheckDTO(specCheck models.SpecCheck) designdtos.SpecCheckDTO {
+func ToSpecCheckDTO(specCheck designmodels.SpecCheck) designdtos.SpecCheckDTO {
 	return designdtos.SpecCheckDTO{
 		Path:        specPrintableText(specCheck.Path),
 		Problems:    ToSpecValidationProblemDTOs(specCheck.Problems),
@@ -47,7 +47,7 @@ func ToSpecCheckDTO(specCheck models.SpecCheck) designdtos.SpecCheckDTO {
 }
 
 // ToSpecValidationProblemDTOs turns validation problems into printable lines. The list is never nil.
-func ToSpecValidationProblemDTOs(problems []models.SpecValidationProblem) []designdtos.SpecValidationProblemDTO {
+func ToSpecValidationProblemDTOs(problems []designmodels.SpecValidationProblem) []designdtos.SpecValidationProblemDTO {
 	problemDTOs := []designdtos.SpecValidationProblemDTO{}
 	for _, problem := range problems {
 		problemDTOs = append(problemDTOs, designdtos.SpecValidationProblemDTO{
@@ -59,12 +59,12 @@ func ToSpecValidationProblemDTOs(problems []models.SpecValidationProblem) []desi
 }
 
 // toSpecNodeDTOs turns the nodes into node lines; a blank effects shows as "none".
-func toSpecNodeDTOs(nodes []models.SpecNode) []designdtos.SpecNodeDTO {
+func toSpecNodeDTOs(nodes []designmodels.SpecNode) []designdtos.SpecNodeDTO {
 	nodeDTOs := []designdtos.SpecNodeDTO{}
 	for _, node := range nodes {
 		effects := node.Effects
 		if strings.TrimSpace(effects) == "" {
-			effects = models.NodeEffectNone
+			effects = designmodels.NodeEffectNone
 		}
 		nodeDTOs = append(nodeDTOs, designdtos.SpecNodeDTO{
 			ID:      specPrintableText(node.ID),

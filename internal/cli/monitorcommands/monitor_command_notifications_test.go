@@ -8,31 +8,31 @@ import (
 
 	"harness_cli/internal/apperrors/monitorerrors"
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/monitormodels"
 	"harness_cli/internal/testutil"
 )
 
 // postRunFakeMonitorCommandService is a MonitorService that returns a fixed report and error and counts its calls.
 type postRunFakeMonitorCommandService struct {
-	report models.MonitorReport
+	report monitormodels.MonitorReport
 	err    error
 	calls  int
 }
 
 // CheckMonitors counts the call and returns the fixed answer.
-func (service *postRunFakeMonitorCommandService) CheckMonitors(ctx context.Context) (models.MonitorReport, error) {
+func (service *postRunFakeMonitorCommandService) CheckMonitors(ctx context.Context) (monitormodels.MonitorReport, error) {
 	service.calls++
 	return service.report, service.err
 }
 
 // postRunOneNotice is the auth_error example notification.
-func postRunOneNotice() []models.Notification {
+func postRunOneNotice() []monitormodels.Notification {
 	return postRunCommandNotifications()[1:]
 }
 
 // postRunTrippedMonitorService is a service that returns the §4.6 report with the exit-6 error.
 func postRunTrippedMonitorService() *postRunFakeMonitorCommandService {
-	return &postRunFakeMonitorCommandService{report: monitorCommandReport(), err: monitorerrors.NewErrMonitorTripped([]string{models.MonitorCheckAuth})}
+	return &postRunFakeMonitorCommandService{report: monitorCommandReport(), err: monitorerrors.NewErrMonitorTripped([]string{monitormodels.MonitorCheckAuth})}
 }
 
 // T26 (R24, R26, E36; finder E-A56, E-A57): the report, then the block, then the monitor's own exit code; --json gets

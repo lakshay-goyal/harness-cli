@@ -7,7 +7,7 @@ import (
 
 	"harness_cli/internal/apperrors/deployerrors"
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/deploymodels"
 	"harness_cli/internal/validators"
 )
 
@@ -33,14 +33,14 @@ func guardLiveRunIDFormat(runID string) error {
 
 // guardApprovalDecisionShape checks the run id, the decision word and the reason (a reject needs one; any reason is
 // one line of at most 500 characters).
-func guardApprovalDecisionShape(decision models.ApprovalDecision) error {
+func guardApprovalDecisionShape(decision deploymodels.ApprovalDecision) error {
 	if err := guardLiveRunIDFormat(decision.RunID); err != nil {
 		return err
 	}
-	if decision.Decision != models.ApprovalStatusApproved && decision.Decision != models.ApprovalStatusRejected {
+	if decision.Decision != deploymodels.ApprovalStatusApproved && decision.Decision != deploymodels.ApprovalStatusRejected {
 		return sharederrors.NewErrInvalidInput("decision", approvalDecisionValueReason)
 	}
-	if decision.Decision == models.ApprovalStatusRejected {
+	if decision.Decision == deploymodels.ApprovalStatusRejected {
 		if err := validators.RequireNotBlank("reason", decision.Reason); err != nil {
 			return err
 		}
@@ -57,7 +57,7 @@ func guardApprovalDecisionShape(decision models.ApprovalDecision) error {
 // pickApprovalEntry finds the entry to decide: the named node, or the only pending entry when no node is named. When
 // no node is named and nothing is pending, it returns the first entry, so the caller reports it as already decided
 // (R30, E30); only a file without entries is ErrApprovalNotFound.
-func pickApprovalEntry(approvalFile *models.ApprovalFile, nodeID string) (int, error) {
+func pickApprovalEntry(approvalFile *deploymodels.ApprovalFile, nodeID string) (int, error) {
 	if nodeID != "" {
 		for entryIndex, entry := range approvalFile.Entries {
 			if entry.NodeID == nodeID {
@@ -68,7 +68,7 @@ func pickApprovalEntry(approvalFile *models.ApprovalFile, nodeID string) (int, e
 	}
 	pendingIndexes := []int{}
 	for entryIndex, entry := range approvalFile.Entries {
-		if entry.Status == models.ApprovalStatusPending {
+		if entry.Status == deploymodels.ApprovalStatusPending {
 			pendingIndexes = append(pendingIndexes, entryIndex)
 		}
 	}
@@ -86,17 +86,17 @@ func pickApprovalEntry(approvalFile *models.ApprovalFile, nodeID string) (int, e
 
 // guardApprovalEntryCanBeDecided allows only a pending entry, and refuses to approve one whose timeout has passed
 // (a reject is still allowed: fail closed, S51 D12).
-func guardApprovalEntryCanBeDecided(runID string, entry models.ApprovalEntry, decision models.ApprovalDecision, now time.Time) error {
-	if entry.Status != models.ApprovalStatusPending {
+func guardApprovalEntryCanBeDecided(runID string, entry deploymodels.ApprovalEntry, decision deploymodels.ApprovalDecision, now time.Time) error {
+	if entry.Status != deploymodels.ApprovalStatusPending {
 		return deployerrors.NewErrApprovalAlreadyDecided(runID, entry.NodeID, entry.Status)
 	}
-	if decision.Decision == models.ApprovalStatusApproved && isApprovalExpired(entry, now) {
+	if decision.Decision == deploymodels.ApprovalStatusApproved && isApprovalExpired(entry, now) {
 		return deployerrors.NewErrApprovalExpired(runID, entry.NodeID, entry.TimeoutAt)
 	}
 	return nil
 }
 
 // isApprovalExpired reports whether the entry's timeout_at is not after now.
-func isApprovalExpired(entry models.ApprovalEntry, now time.Time) bool {
+func isApprovalExpired(entry deploymodels.ApprovalEntry, now time.Time) bool {
 	return !parseApprovalTime(entry.TimeoutAt).After(now)
 }

@@ -3,7 +3,8 @@ package verify
 import (
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/apperrors/verifyerrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/models/verifymodels"
 	"harness_cli/internal/requests"
 	"harness_cli/internal/services/build"
 	"harness_cli/internal/services/shared"
@@ -46,7 +47,7 @@ func guardVerifyDependencies(dependencies VerifyDependencies) error {
 }
 
 // guardVerifyNodesExist returns ErrInvalidInput when --node or a scoped node id names no node of the spec (R04).
-func guardVerifyNodesExist(spec *models.WorkflowSpec, request requests.VerifyRequest) error {
+func guardVerifyNodesExist(spec *designmodels.WorkflowSpec, request requests.VerifyRequest) error {
 	if request.NodeID != "" && !build.SpecHasNode(spec, request.NodeID) {
 		return sharederrors.NewErrInvalidInput("node", "no node "+request.NodeID+" in spec.yaml")
 	}
@@ -75,7 +76,7 @@ func isMandatoryVerifyLayer(run *verifyRun, layerName string) bool {
 
 // shouldStopVerifyLadder reports whether a just-finished layer stops the ladder (R06): it is mandatory, it did not
 // pass or warn, and a higher layer was asked for.
-func shouldStopVerifyLadder(run *verifyRun, layerName string, layer models.LayerResult) bool {
+func shouldStopVerifyLadder(run *verifyRun, layerName string, layer verifymodels.LayerResult) bool {
 	if run.stopped || !isMandatoryVerifyLayer(run, layerName) || LadderMayContinue(layer) {
 		return false
 	}

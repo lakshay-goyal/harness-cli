@@ -13,7 +13,8 @@ import (
 	"harness_cli/internal/apperrors/intakeerrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/assets"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/intakemodels"
+	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/requests"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
@@ -104,7 +105,7 @@ func TestRunIntakeWithSignedIntentReturnsAlreadySigned(t *testing.T) {
 	if alreadySignedError.Location != harness.intentRepository.StorageLocation() {
 		t.Errorf("expected location %q, got %q", harness.intentRepository.StorageLocation(), alreadySignedError.Location)
 	}
-	if status := harness.intakeStatus(t); status != models.PhaseStatusPending {
+	if status := harness.intakeStatus(t); status != sharedmodels.PhaseStatusPending {
 		t.Errorf("expected intake still pending, got %q", status)
 	}
 	if len(harness.policy.classifiedGoals) != 0 || len(harness.core.requests) != 0 || len(harness.prompter.asked) != 0 {
@@ -131,8 +132,8 @@ func TestRunIntakeRefusedGoalBlocksPhaseAndAsksNothing(t *testing.T) {
 			t.Fatalf("expected ErrRequestRefused, got %v", err)
 		}
 		requireExitCode(t, err, sharederrors.ExitCodePolicyRefused)
-		intakeRecord := loadStoredState(t, harness.memoryStore).Phases[models.PhaseIntake]
-		if intakeRecord.Status != models.PhaseStatusBlocked || intakeRecord.BlockedReason != intakeTestBlockedReason {
+		intakeRecord := loadStoredState(t, harness.memoryStore).Phases[sharedmodels.PhaseIntake]
+		if intakeRecord.Status != sharedmodels.PhaseStatusBlocked || intakeRecord.BlockedReason != intakeTestBlockedReason {
 			t.Errorf("expected intake blocked with %q, got %q %q", intakeTestBlockedReason, intakeRecord.Status, intakeRecord.BlockedReason)
 		}
 		if len(harness.recipes.matchedGoals) != 0 || len(harness.recipes.pins) != 0 {
@@ -179,7 +180,7 @@ func TestRunIntakeClassifierFailureStopsBeforeAnyQuestion(t *testing.T) {
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
 			harness := newTestIntakeService(t, intakeTestOptions{})
-			harness.policy.verdict = models.PolicyVerdict{}
+			harness.policy.verdict = sharedmodels.PolicyVerdict{}
 			harness.policy.classifyError = testCase.classifyError
 
 			_, err := harness.runIntake(intakeTestRequest())
@@ -188,7 +189,7 @@ func TestRunIntakeClassifierFailureStopsBeforeAnyQuestion(t *testing.T) {
 				t.Fatalf("expected the policy error unchanged, got %v", err)
 			}
 			requireExitCode(t, err, testCase.expectedExitCode)
-			if status := harness.intakeStatus(t); status != models.PhaseStatusRunning {
+			if status := harness.intakeStatus(t); status != sharedmodels.PhaseStatusRunning {
 				t.Errorf("expected intake running, got %q", status)
 			}
 			if len(harness.prompter.asked) != 0 || len(harness.core.requests) != 0 {
@@ -202,7 +203,7 @@ func TestRunIntakeClassifierFailureStopsBeforeAnyQuestion(t *testing.T) {
 // T08 (R08, R09): a matched recipe is loaded, pinned at its version, recorded and its slot is asked.
 func TestRunIntakeMatchedRecipeIsPinnedAndRecorded(t *testing.T) {
 	harness := newTestIntakeService(t, intakeTestOptions{})
-	harness.recipes.recipe = intakeTestRecipe(models.RecipeSlot{
+	harness.recipes.recipe = intakeTestRecipe(intakemodels.RecipeSlot{
 		ID: "post_tone", Question: "Which tone should the posts have?", Leverage: 85, Required: true,
 	})
 	harness.prompter.answers["post_tone"] = []string{"friendly"}
@@ -260,7 +261,7 @@ func TestRunIntakeCancelledContextSavesNothing(t *testing.T) {
 	}
 	requireExitCode(t, err, sharederrors.ExitCodeCancelled)
 	harness.requireNoIntentFile(t)
-	if status := harness.intakeStatus(t); status != models.PhaseStatusRunning {
+	if status := harness.intakeStatus(t); status != sharedmodels.PhaseStatusRunning {
 		t.Errorf("expected intake running, got %q", status)
 	}
 }
@@ -281,7 +282,7 @@ func TestRunIntakeSaveFailureReturnsSavingIntent(t *testing.T) {
 	if !strings.Contains(harness.logOutput.String(), "saving intent failed") || !strings.Contains(harness.logOutput.String(), "level=ERROR") {
 		t.Errorf("expected an Error log \"saving intent failed\", got %q", harness.logOutput.String())
 	}
-	if status := harness.intakeStatus(t); status != models.PhaseStatusRunning {
+	if status := harness.intakeStatus(t); status != sharedmodels.PhaseStatusRunning {
 		t.Errorf("expected intake running, got %q", status)
 	}
 	harness.requireNoIntentFile(t)
@@ -305,10 +306,10 @@ func TestRunIntakeCompleteDraftReturnsIntent(t *testing.T) {
 	if returnedHash != savedHash {
 		t.Errorf("expected the saved file to equal the returned intent")
 	}
-	if saved.SchemaVersion != models.CurrentIntentSchemaVersion || saved.Goal != intakeTestGoal {
+	if saved.SchemaVersion != intakemodels.CurrentIntentSchemaVersion || saved.Goal != intakeTestGoal {
 		t.Errorf("unexpected schema version or goal: %d %q", saved.SchemaVersion, saved.Goal)
 	}
-	if status := harness.intakeStatus(t); status != models.PhaseStatusRunning {
+	if status := harness.intakeStatus(t); status != sharedmodels.PhaseStatusRunning {
 		t.Errorf("expected intake running, got %q", status)
 	}
 	if !strings.Contains(harness.logOutput.String(), "intake drafted") {
@@ -368,7 +369,7 @@ func TestRunIntakeAfterARefusalCanRunAgain(t *testing.T) {
 
 	_, firstError := harness.runIntake(intakeTestRequest())
 	_, secondError := harness.runIntake(intakeTestRequest())
-	secondRecord := loadStoredState(t, harness.memoryStore).Phases[models.PhaseIntake]
+	secondRecord := loadStoredState(t, harness.memoryStore).Phases[sharedmodels.PhaseIntake]
 	harness.policy.verdict = intakeAllowVerdict()
 	harness.policy.classifyError = nil
 	_, allowedError := harness.runIntake(intakeTestRequest())
@@ -376,14 +377,14 @@ func TestRunIntakeAfterARefusalCanRunAgain(t *testing.T) {
 	if !errors.Is(firstError, refusal) || !errors.Is(secondError, refusal) {
 		t.Fatalf("expected the refusal twice, got %v and %v", firstError, secondError)
 	}
-	if secondRecord.Status != models.PhaseStatusBlocked || secondRecord.BlockedReason != intakeTestBlockedReason {
+	if secondRecord.Status != sharedmodels.PhaseStatusBlocked || secondRecord.BlockedReason != intakeTestBlockedReason {
 		t.Errorf("expected blocked with %q after the second run, got %q %q", intakeTestBlockedReason, secondRecord.Status, secondRecord.BlockedReason)
 	}
 	if len(harness.recipes.matchedGoals) != 1 || len(harness.recipes.pins) != 0 {
 		t.Errorf("expected only the allowed run to match a recipe and nothing pinned, got %v %v", harness.recipes.matchedGoals, harness.recipes.pins)
 	}
 	requireNoError(t, allowedError, "RunIntake after a refusal")
-	if status := harness.intakeStatus(t); status != models.PhaseStatusRunning {
+	if status := harness.intakeStatus(t); status != sharedmodels.PhaseStatusRunning {
 		t.Errorf("expected intake running after the allowed run, got %q", status)
 	}
 	harness.savedIntent(t)
@@ -416,7 +417,7 @@ func TestRunIntakeWithUnreadableIntentStopsBeforeAnyChange(t *testing.T) {
 		t.Fatalf("expected ErrLoadingIntent, got %v", err)
 	}
 	requireExitCode(t, err, sharederrors.ExitCodeInternalError)
-	if status := harness.intakeStatus(t); status != models.PhaseStatusPending {
+	if status := harness.intakeStatus(t); status != sharedmodels.PhaseStatusPending {
 		t.Errorf("expected intake still pending, got %q", status)
 	}
 	if len(harness.policy.classifiedGoals) != 0 || len(harness.prompter.asked) != 0 {

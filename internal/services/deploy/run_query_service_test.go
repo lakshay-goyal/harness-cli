@@ -8,7 +8,8 @@ import (
 
 	"harness_cli/internal/apperrors/deployerrors"
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/deploymodels"
+	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/repositories/deployrepositories"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
@@ -33,14 +34,14 @@ func deployQueryStore(t *testing.T) *storage.MemoryFileStore {
 		status    string
 		startedAt time.Time
 	}{
-		{runID: deployQueryOldRunID, status: models.RunStatusRunning, startedAt: time.Date(2026, 11, 28, 7, 0, 0, 0, time.UTC)},
-		{runID: deployQueryNewRunID, status: models.RunStatusRunning, startedAt: time.Date(2026, 11, 28, 8, 50, 0, 0, time.UTC)},
-		{runID: deployQueryMiddleRunID, status: models.RunStatusRunning, startedAt: time.Date(2026, 11, 28, 8, 0, 0, 0, time.UTC)},
-		{runID: deployQueryOldRunID, status: models.RunStatusSucceeded, startedAt: time.Date(2026, 11, 28, 7, 0, 0, 0, time.UTC)},
-		{runID: deployQueryMiddleRunID, status: models.RunStatusFailed, startedAt: time.Date(2026, 11, 28, 8, 0, 0, 0, time.UTC)},
+		{runID: deployQueryOldRunID, status: deploymodels.RunStatusRunning, startedAt: time.Date(2026, 11, 28, 7, 0, 0, 0, time.UTC)},
+		{runID: deployQueryNewRunID, status: deploymodels.RunStatusRunning, startedAt: time.Date(2026, 11, 28, 8, 50, 0, 0, time.UTC)},
+		{runID: deployQueryMiddleRunID, status: deploymodels.RunStatusRunning, startedAt: time.Date(2026, 11, 28, 8, 0, 0, 0, time.UTC)},
+		{runID: deployQueryOldRunID, status: deploymodels.RunStatusSucceeded, startedAt: time.Date(2026, 11, 28, 7, 0, 0, 0, time.UTC)},
+		{runID: deployQueryMiddleRunID, status: deploymodels.RunStatusFailed, startedAt: time.Date(2026, 11, 28, 8, 0, 0, 0, time.UTC)},
 	}
 	for _, line := range lines {
-		entry := models.RunIndexEntry{SchemaVersion: 1, RunID: line.runID, Status: line.status, Trigger: models.RunTriggerSchedule,
+		entry := deploymodels.RunIndexEntry{SchemaVersion: 1, RunID: line.runID, Status: line.status, Trigger: deploymodels.RunTriggerSchedule,
 			StartedAt: line.startedAt, RecordedAt: line.startedAt}
 		if err := runRepository.AppendRunIndexEntry(entry); err != nil {
 			t.Fatalf("could not write the index: %v", err)
@@ -81,7 +82,7 @@ func TestRunQueryServiceListsLatestEntriesAndBuildsLogs(t *testing.T) {
 		if len(runs) != 3 || runs[0].RunID != deployQueryNewRunID || runs[1].RunID != deployQueryMiddleRunID || runs[2].RunID != deployQueryOldRunID {
 			t.Fatalf("expected new, middle, old, got %+v", runs)
 		}
-		if runs[0].Status != models.RunStatusRunning || runs[1].Status != models.RunStatusFailed || runs[2].Status != models.RunStatusSucceeded {
+		if runs[0].Status != deploymodels.RunStatusRunning || runs[1].Status != deploymodels.RunStatusFailed || runs[2].Status != deploymodels.RunStatusSucceeded {
 			t.Errorf("expected the latest status of each run, got %+v", runs)
 		}
 		if DefaultRunListLimit != 20 || MaxRunListLimit != 1000 {
@@ -127,7 +128,7 @@ func TestRunQueryServiceListsLatestEntriesAndBuildsLogs(t *testing.T) {
 		if len(runLog.Spans) != 1 || runLog.Spans[0].NodeID != "draft" || strings.Contains(string(runLog.Spans[0].Output), deployTestSecretValue) {
 			t.Errorf("expected one redacted span, got %+v", runLog.Spans)
 		}
-		if strings.Contains(runLog.Output, deployTestSecretValue) || !strings.Contains(runLog.Output, models.SecretRedactionMarker) {
+		if strings.Contains(runLog.Output, deployTestSecretValue) || !strings.Contains(runLog.Output, sharedmodels.SecretRedactionMarker) {
 			t.Errorf("expected the output redacted, got %q", runLog.Output)
 		}
 	})

@@ -6,7 +6,7 @@ import (
 	"strconv"
 	"strings"
 
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/sharedmodels"
 )
 
 // NodeTestInfraMarker starts a failure message that means "infrastructure, not behaviour".
@@ -148,18 +148,18 @@ func collectNodeTestCases(cases []junitCase, suiteNames []string, atRoot bool) [
 }
 
 // ClassifyNodeTestCase returns the check status of one case.
-func ClassifyNodeTestCase(testCase NodeTestCase) models.CheckStatus {
+func ClassifyNodeTestCase(testCase NodeTestCase) sharedmodels.CheckStatus {
 	if testCase.Skipped {
-		return models.CheckStatusSkipped
+		return sharedmodels.CheckStatusSkipped
 	}
 	if !testCase.Failed {
-		return models.CheckStatusPass
+		return sharedmodels.CheckStatusPass
 	}
 	if strings.HasPrefix(testCase.FailureMessage, NodeTestInfraMarker) {
-		return models.CheckStatusErrorInfra
+		return sharedmodels.CheckStatusErrorInfra
 	}
 	if testCase.FailureType == nodeTestTimeoutFailureType || testCase.FailureType == nodeTestCancelledFailureType {
-		return models.CheckStatusErrorInfra
+		return sharedmodels.CheckStatusErrorInfra
 	}
-	return models.CheckStatusFail
+	return sharedmodels.CheckStatusFail
 }

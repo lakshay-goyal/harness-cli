@@ -10,7 +10,7 @@ import (
 	"harness_cli/internal/adapters"
 	"harness_cli/internal/apperrors/researcherrors"
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/researchmodels"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
 )
@@ -45,11 +45,11 @@ func researchFacetWriteText(t *testing.T, store storage.FileStore, relativePath 
 }
 
 // researchFacetRequireAllAppended fails unless every facet in facets.json is appended.
-func researchFacetRequireAllAppended(t *testing.T, store storage.FileStore) *models.FacetProgress {
+func researchFacetRequireAllAppended(t *testing.T, store storage.FileStore) *researchmodels.FacetProgress {
 	t.Helper()
 	progress := researchFacetRequireProgress(t, store)
 	for _, facet := range researchFacetTestOrder() {
-		researchFacetRequireStatus(t, progress, facet, models.FacetStatusAppended)
+		researchFacetRequireStatus(t, progress, facet, researchmodels.FacetStatusAppended)
 	}
 	return progress
 }
@@ -78,7 +78,7 @@ func TestRunFacetsCheckpointsRunningBeforeTheFanOut(t *testing.T) {
 			t.Fatalf("%s: expected six records during the run, got %d", facet, len(progress.Facets))
 		}
 		for _, record := range progress.Facets {
-			if record.Status != models.FacetStatusRunning || record.Attempts != 1 || record.RunID == "" {
+			if record.Status != researchmodels.FacetStatusRunning || record.Attempts != 1 || record.RunID == "" {
 				t.Errorf("%s: expected every record running with attempt 1 and a run id, got %+v", facet, record)
 			}
 			if record.StartedAt == nil || !record.StartedAt.Equal(testutil.FixedTime) {
@@ -95,13 +95,13 @@ func TestRunFacetsCheckpointsRunningBeforeTheFanOut(t *testing.T) {
 func TestRunFacetsResumeRunsOnlyUnfinishedFacets(t *testing.T) {
 	fixture := newResearchFacetTestFixture()
 	progress := researchFacetPendingProgress()
-	researchFacetSetRecord(progress, models.FacetRecord{Facet: models.ClaimFacetBestPractice, Status: models.FacetStatusFailed, Attempts: 1, RunID: researchFacetOldRunIDBestPractice, FailureCode: "max_turns", FailureReason: "stopped at max_turns"})
-	researchFacetSetRecord(progress, models.FacetRecord{Facet: models.ClaimFacetPlatform, Status: models.FacetStatusRunning, Attempts: 1, RunID: researchFacetOldRunIDPlatform})
-	researchFacetSetRecord(progress, models.FacetRecord{Facet: models.ClaimFacetLegal, Status: models.FacetStatusRunning, Attempts: 1, RunID: researchFacetOldRunIDLegal})
-	researchFacetSetRecord(progress, models.FacetRecord{Facet: models.ClaimFacetFailureModes, Status: models.FacetStatusFailed, Attempts: 1, RunID: researchFacetOldRunIDFailureModes, FailureCode: "adapter_error", FailureReason: "connection reset"})
+	researchFacetSetRecord(progress, researchmodels.FacetRecord{Facet: researchmodels.ClaimFacetBestPractice, Status: researchmodels.FacetStatusFailed, Attempts: 1, RunID: researchFacetOldRunIDBestPractice, FailureCode: "max_turns", FailureReason: "stopped at max_turns"})
+	researchFacetSetRecord(progress, researchmodels.FacetRecord{Facet: researchmodels.ClaimFacetPlatform, Status: researchmodels.FacetStatusRunning, Attempts: 1, RunID: researchFacetOldRunIDPlatform})
+	researchFacetSetRecord(progress, researchmodels.FacetRecord{Facet: researchmodels.ClaimFacetLegal, Status: researchmodels.FacetStatusRunning, Attempts: 1, RunID: researchFacetOldRunIDLegal})
+	researchFacetSetRecord(progress, researchmodels.FacetRecord{Facet: researchmodels.ClaimFacetFailureModes, Status: researchmodels.FacetStatusFailed, Attempts: 1, RunID: researchFacetOldRunIDFailureModes, FailureCode: "adapter_error", FailureReason: "connection reset"})
 	researchFacetSeedProgress(t, fixture.memoryStore, progress)
-	researchFacetSeedOutput(t, fixture.memoryStore, models.ClaimFacetBestPractice, researchFacetOldRunIDBestPractice, 2)
-	researchFacetSeedOutput(t, fixture.memoryStore, models.ClaimFacetPlatform, researchFacetOldRunIDPlatform, 2)
+	researchFacetSeedOutput(t, fixture.memoryStore, researchmodels.ClaimFacetBestPractice, researchFacetOldRunIDBestPractice, 2)
+	researchFacetSeedOutput(t, fixture.memoryStore, researchmodels.ClaimFacetPlatform, researchFacetOldRunIDPlatform, 2)
 
 	claims, err := fixture.runFacets()
 
@@ -109,28 +109,28 @@ func TestRunFacetsResumeRunsOnlyUnfinishedFacets(t *testing.T) {
 		t.Fatalf("expected no error, got %v", err)
 	}
 	expectedRuns := map[string]int{
-		models.ClaimFacetBestPractice: 0, models.ClaimFacetPlatform: 0,
-		models.ClaimFacetLegal: 1, models.ClaimFacetFailureModes: 1, models.ClaimFacetPriorArt: 1, models.ClaimFacetBenchmarks: 1,
+		researchmodels.ClaimFacetBestPractice: 0, researchmodels.ClaimFacetPlatform: 0,
+		researchmodels.ClaimFacetLegal: 1, researchmodels.ClaimFacetFailureModes: 1, researchmodels.ClaimFacetPriorArt: 1, researchmodels.ClaimFacetBenchmarks: 1,
 	}
 	for facet, expectedCount := range expectedRuns {
 		if fixture.core.callsFor(facet) != expectedCount {
 			t.Errorf("expected %d runs of %s, got %d", expectedCount, facet, fixture.core.callsFor(facet))
 		}
 	}
-	if !reflect.DeepEqual(researchFacetClaimIDs(claims), researchFacetClaimIDRange(1, 12)) || claims[0].Facet != models.ClaimFacetBestPractice {
+	if !reflect.DeepEqual(researchFacetClaimIDs(claims), researchFacetClaimIDRange(1, 12)) || claims[0].Facet != researchmodels.ClaimFacetBestPractice {
 		t.Errorf("expected C1…C12 starting with the staged best_practice claims, got %v", researchFacetClaimIDs(claims))
 	}
 	finalProgress := researchFacetRequireAllAppended(t, fixture.memoryStore)
 	expectedAttempts := map[string]int{
-		models.ClaimFacetBestPractice: 1, models.ClaimFacetPlatform: 1,
-		models.ClaimFacetLegal: 2, models.ClaimFacetFailureModes: 2, models.ClaimFacetPriorArt: 1, models.ClaimFacetBenchmarks: 1,
+		researchmodels.ClaimFacetBestPractice: 1, researchmodels.ClaimFacetPlatform: 1,
+		researchmodels.ClaimFacetLegal: 2, researchmodels.ClaimFacetFailureModes: 2, researchmodels.ClaimFacetPriorArt: 1, researchmodels.ClaimFacetBenchmarks: 1,
 	}
 	for facet, attempts := range expectedAttempts {
 		if record := researchFacetRecord(t, finalProgress, facet); record.Attempts != attempts {
 			t.Errorf("expected %s attempts %d, got %d", facet, attempts, record.Attempts)
 		}
 	}
-	if legalRunID := fixture.core.requests[researchFacetTestIndex(models.ClaimFacetLegal)].RunID; legalRunID == researchFacetOldRunIDLegal {
+	if legalRunID := fixture.core.requests[researchFacetTestIndex(researchmodels.ClaimFacetLegal)].RunID; legalRunID == researchFacetOldRunIDLegal {
 		t.Error("expected legal to get a new run id")
 	}
 }
@@ -139,31 +139,31 @@ func TestRunFacetsResumeRunsOnlyUnfinishedFacets(t *testing.T) {
 func TestRunFacetsTreatsStagedFileWithoutRecordAsDone(t *testing.T) {
 	testCases := []struct {
 		name              string
-		legalRecord       models.FacetRecord
+		legalRecord       researchmodels.FacetRecord
 		stagedRunID       string
 		expectedLegalRuns int
 	}{
 		{
 			name:              "running record and a staged file with the same run id",
-			legalRecord:       models.FacetRecord{Facet: models.ClaimFacetLegal, Status: models.FacetStatusRunning, Attempts: 1, RunID: researchFacetOldRunIDLegal},
+			legalRecord:       researchmodels.FacetRecord{Facet: researchmodels.ClaimFacetLegal, Status: researchmodels.FacetStatusRunning, Attempts: 1, RunID: researchFacetOldRunIDLegal},
 			stagedRunID:       researchFacetOldRunIDLegal,
 			expectedLegalRuns: 0,
 		},
 		{
 			name:              "running record and a staged file of another run",
-			legalRecord:       models.FacetRecord{Facet: models.ClaimFacetLegal, Status: models.FacetStatusRunning, Attempts: 1, RunID: researchFacetOldRunIDLegal},
+			legalRecord:       researchmodels.FacetRecord{Facet: researchmodels.ClaimFacetLegal, Status: researchmodels.FacetStatusRunning, Attempts: 1, RunID: researchFacetOldRunIDLegal},
 			stagedRunID:       researchFacetOldRunIDOther,
 			expectedLegalRuns: 1,
 		},
 		{
 			name:              "record without a run id and a staged file without a run id",
-			legalRecord:       models.FacetRecord{Facet: models.ClaimFacetLegal, Status: models.FacetStatusPending},
+			legalRecord:       researchmodels.FacetRecord{Facet: researchmodels.ClaimFacetLegal, Status: researchmodels.FacetStatusPending},
 			stagedRunID:       "",
 			expectedLegalRuns: 1,
 		},
 		{
 			name:              "record without a run id and a staged file with a run id",
-			legalRecord:       models.FacetRecord{Facet: models.ClaimFacetLegal, Status: models.FacetStatusPending},
+			legalRecord:       researchmodels.FacetRecord{Facet: researchmodels.ClaimFacetLegal, Status: researchmodels.FacetStatusPending},
 			stagedRunID:       researchFacetOldRunIDOther,
 			expectedLegalRuns: 1,
 		},
@@ -175,11 +175,11 @@ func TestRunFacetsTreatsStagedFileWithoutRecordAsDone(t *testing.T) {
 			progress := researchFacetPendingProgress()
 			researchFacetSetRecord(progress, testCase.legalRecord)
 			researchFacetSeedProgress(t, fixture.memoryStore, progress)
-			researchFacetWriteJSON(t, fixture.memoryStore, researchFacetOutputPath(models.ClaimFacetLegal), models.FacetOutput{
-				SchemaVersion: models.CurrentFacetProgressSchemaVersion,
-				Facet:         models.ClaimFacetLegal,
+			researchFacetWriteJSON(t, fixture.memoryStore, researchFacetOutputPath(researchmodels.ClaimFacetLegal), researchmodels.FacetOutput{
+				SchemaVersion: researchmodels.CurrentFacetProgressSchemaVersion,
+				Facet:         researchmodels.ClaimFacetLegal,
 				RunID:         testCase.stagedRunID,
-				Claims:        researchFacetStagedClaims(models.ClaimFacetLegal, 2),
+				Claims:        researchFacetStagedClaims(researchmodels.ClaimFacetLegal, 2),
 			})
 
 			claims, err := fixture.runFacets()
@@ -187,8 +187,8 @@ func TestRunFacetsTreatsStagedFileWithoutRecordAsDone(t *testing.T) {
 			if err != nil {
 				t.Fatalf("expected no error, got %v", err)
 			}
-			if fixture.core.callsFor(models.ClaimFacetLegal) != testCase.expectedLegalRuns {
-				t.Errorf("expected %d runs of legal, got %d", testCase.expectedLegalRuns, fixture.core.callsFor(models.ClaimFacetLegal))
+			if fixture.core.callsFor(researchmodels.ClaimFacetLegal) != testCase.expectedLegalRuns {
+				t.Errorf("expected %d runs of legal, got %d", testCase.expectedLegalRuns, fixture.core.callsFor(researchmodels.ClaimFacetLegal))
 			}
 			if fixture.core.totalCalls() != 5+testCase.expectedLegalRuns {
 				t.Errorf("expected every other facet to run once, got %d runs", fixture.core.totalCalls())
@@ -239,12 +239,12 @@ func TestRunFacetsFinishesAnInterruptedAppendWithoutDuplicates(t *testing.T) {
 			plannedIDs := researchFacetClaimIDRange(1, 5)
 			progress := researchFacetPendingProgress()
 			for _, facet := range researchFacetTestOrder() {
-				researchFacetSetRecord(progress, models.FacetRecord{Facet: facet, Status: models.FacetStatusAppended, Attempts: 1, RunID: researchFacetOldRunIDOther})
+				researchFacetSetRecord(progress, researchmodels.FacetRecord{Facet: facet, Status: researchmodels.FacetStatusAppended, Attempts: 1, RunID: researchFacetOldRunIDOther})
 			}
-			researchFacetSetRecord(progress, models.FacetRecord{Facet: models.ClaimFacetLegal, Status: models.FacetStatusAppending, Attempts: 1, RunID: researchFacetOldRunIDLegal, ClaimCount: 5, PlannedClaimIDs: plannedIDs})
+			researchFacetSetRecord(progress, researchmodels.FacetRecord{Facet: researchmodels.ClaimFacetLegal, Status: researchmodels.FacetStatusAppending, Attempts: 1, RunID: researchFacetOldRunIDLegal, ClaimCount: 5, PlannedClaimIDs: plannedIDs})
 			researchFacetSeedProgress(t, fixture.memoryStore, progress)
-			researchFacetSeedOutput(t, fixture.memoryStore, models.ClaimFacetLegal, researchFacetOldRunIDLegal, 5)
-			stagedClaims := researchFacetStagedClaims(models.ClaimFacetLegal, 5)
+			researchFacetSeedOutput(t, fixture.memoryStore, researchmodels.ClaimFacetLegal, researchFacetOldRunIDLegal, 5)
+			stagedClaims := researchFacetStagedClaims(researchmodels.ClaimFacetLegal, 5)
 			for index := range stagedClaims {
 				stagedClaims[index].ID = plannedIDs[index]
 			}
@@ -398,16 +398,18 @@ func TestRunFacetsWithCorruptProgressFileStopsWithoutOverwriting(t *testing.T) {
 func TestRunFacetsWithMalformedFacetListReturnsCorrupt(t *testing.T) {
 	testCases := []struct {
 		name   string
-		mutate func(progress *models.FacetProgress)
+		mutate func(progress *researchmodels.FacetProgress)
 	}{
-		{name: "five records", mutate: func(progress *models.FacetProgress) { progress.Facets = progress.Facets[:5] }},
-		{name: "seven records", mutate: func(progress *models.FacetProgress) {
-			progress.Facets = append(progress.Facets, models.FacetRecord{Facet: models.ClaimFacetLegal, Status: models.FacetStatusPending})
+		{name: "five records", mutate: func(progress *researchmodels.FacetProgress) { progress.Facets = progress.Facets[:5] }},
+		{name: "seven records", mutate: func(progress *researchmodels.FacetProgress) {
+			progress.Facets = append(progress.Facets, researchmodels.FacetRecord{Facet: researchmodels.ClaimFacetLegal, Status: researchmodels.FacetStatusPending})
 		}},
-		{name: "a duplicate facet", mutate: func(progress *models.FacetProgress) { progress.Facets[3].Facet = models.ClaimFacetLegal }},
-		{name: "an unknown facet name", mutate: func(progress *models.FacetProgress) { progress.Facets[2].Facet = "../x" }},
-		{name: "an unknown status", mutate: func(progress *models.FacetProgress) { progress.Facets[0].Status = "done" }},
-		{name: "facets out of PRD order", mutate: func(progress *models.FacetProgress) {
+		{name: "a duplicate facet", mutate: func(progress *researchmodels.FacetProgress) {
+			progress.Facets[3].Facet = researchmodels.ClaimFacetLegal
+		}},
+		{name: "an unknown facet name", mutate: func(progress *researchmodels.FacetProgress) { progress.Facets[2].Facet = "../x" }},
+		{name: "an unknown status", mutate: func(progress *researchmodels.FacetProgress) { progress.Facets[0].Status = "done" }},
+		{name: "facets out of PRD order", mutate: func(progress *researchmodels.FacetProgress) {
 			progress.Facets[0], progress.Facets[1] = progress.Facets[1], progress.Facets[0]
 		}},
 	}
@@ -435,7 +437,7 @@ func TestRunFacetsWithMalformedFacetListReturnsCorrupt(t *testing.T) {
 
 // T33
 func TestRunFacetsWithCorruptStagedOutputReturnsCorrupt(t *testing.T) {
-	legalOutputPath := researchFacetOutputPath(models.ClaimFacetLegal)
+	legalOutputPath := researchFacetOutputPath(researchmodels.ClaimFacetLegal)
 	testCases := []struct {
 		name             string
 		content          string
@@ -451,7 +453,7 @@ func TestRunFacetsWithCorruptStagedOutputReturnsCorrupt(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			fixture := newResearchFacetTestFixture()
 			progress := researchFacetPendingProgress()
-			researchFacetSetRecord(progress, models.FacetRecord{Facet: models.ClaimFacetLegal, Status: models.FacetStatusRunning, Attempts: 1, RunID: researchFacetOldRunIDLegal})
+			researchFacetSetRecord(progress, researchmodels.FacetRecord{Facet: researchmodels.ClaimFacetLegal, Status: researchmodels.FacetStatusRunning, Attempts: 1, RunID: researchFacetOldRunIDLegal})
 			researchFacetSeedProgress(t, fixture.memoryStore, progress)
 			researchFacetWriteText(t, fixture.memoryStore, legalOutputPath, testCase.content)
 			progressBefore := researchFacetReadText(t, fixture.memoryStore, researchFacetProgressPath)
@@ -480,20 +482,20 @@ func TestRunFacetsWithCorruptStagedOutputReturnsCorrupt(t *testing.T) {
 func TestRunFacetsRerunsOnlyTheFacetThatDidNotFinish(t *testing.T) {
 	t.Run("a facet that failed in the previous run", func(t *testing.T) {
 		fixture := newResearchFacetTestFixture()
-		fixture.core.answers[models.ClaimFacetPlatform] = facetFakeAnswer{stopReason: adapters.StopReasonMaxTurns}
+		fixture.core.answers[researchmodels.ClaimFacetPlatform] = facetFakeAnswer{stopReason: adapters.StopReasonMaxTurns}
 		_, firstError := fixture.runFacets()
-		firstPlatformRunID := fixture.core.requests[researchFacetTestIndex(models.ClaimFacetPlatform)].RunID
+		firstPlatformRunID := fixture.core.requests[researchFacetTestIndex(researchmodels.ClaimFacetPlatform)].RunID
 		fixture.core.answers = map[string]facetFakeAnswer{}
 
 		claims, err := fixture.runFacets()
 
-		_ = researchFacetRequireFacetsFailed(t, firstError, []string{models.ClaimFacetPlatform})
+		_ = researchFacetRequireFacetsFailed(t, firstError, []string{researchmodels.ClaimFacetPlatform})
 		if err != nil {
 			t.Fatalf("expected the second run to finish, got %v", err)
 		}
 		for _, facet := range researchFacetTestOrder() {
 			expectedRuns := 1
-			if facet == models.ClaimFacetPlatform {
+			if facet == researchmodels.ClaimFacetPlatform {
 				expectedRuns = 2
 			}
 			if fixture.core.callsFor(facet) != expectedRuns {
@@ -501,7 +503,7 @@ func TestRunFacetsRerunsOnlyTheFacetThatDidNotFinish(t *testing.T) {
 			}
 		}
 		progress := researchFacetRequireAllAppended(t, fixture.memoryStore)
-		platformRecord := researchFacetRecord(t, progress, models.ClaimFacetPlatform)
+		platformRecord := researchFacetRecord(t, progress, researchmodels.ClaimFacetPlatform)
 		if platformRecord.Attempts != 2 || platformRecord.RunID == firstPlatformRunID || platformRecord.FailureCode != "" {
 			t.Errorf("expected platform attempt 2 with a new run id and no failure, got %+v", platformRecord)
 		}
@@ -514,12 +516,12 @@ func TestRunFacetsRerunsOnlyTheFacetThatDidNotFinish(t *testing.T) {
 		fixture := newResearchFacetTestFixture()
 		progress := researchFacetPendingProgress()
 		for _, facet := range researchFacetTestOrder() {
-			researchFacetSetRecord(progress, models.FacetRecord{Facet: facet, Status: models.FacetStatusStaged, Attempts: 1, RunID: researchFacetOldRunIDOther, ClaimCount: 2})
+			researchFacetSetRecord(progress, researchmodels.FacetRecord{Facet: facet, Status: researchmodels.FacetStatusStaged, Attempts: 1, RunID: researchFacetOldRunIDOther, ClaimCount: 2})
 			researchFacetSeedOutput(t, fixture.memoryStore, facet, researchFacetOldRunIDOther, 2)
 		}
-		researchFacetSetRecord(progress, models.FacetRecord{Facet: models.ClaimFacetPlatform, Status: models.FacetStatusPending, Attempts: 1, RunID: researchFacetOldRunIDPlatform})
+		researchFacetSetRecord(progress, researchmodels.FacetRecord{Facet: researchmodels.ClaimFacetPlatform, Status: researchmodels.FacetStatusPending, Attempts: 1, RunID: researchFacetOldRunIDPlatform})
 		researchFacetSeedProgress(t, fixture.memoryStore, progress)
-		if err := fixture.memoryStore.DeleteFile(researchFacetOutputPath(models.ClaimFacetPlatform)); err != nil {
+		if err := fixture.memoryStore.DeleteFile(researchFacetOutputPath(researchmodels.ClaimFacetPlatform)); err != nil {
 			t.Fatalf("remove platform output failed: %v", err)
 		}
 
@@ -528,15 +530,15 @@ func TestRunFacetsRerunsOnlyTheFacetThatDidNotFinish(t *testing.T) {
 		if err != nil {
 			t.Fatalf("expected no error, got %v", err)
 		}
-		if fixture.core.totalCalls() != 1 || fixture.core.callsFor(models.ClaimFacetPlatform) != 1 {
+		if fixture.core.totalCalls() != 1 || fixture.core.callsFor(researchmodels.ClaimFacetPlatform) != 1 {
 			t.Errorf("expected only platform to run, got %v", fixture.core.calls)
 		}
-		platformRequest := fixture.core.requests[researchFacetTestIndex(models.ClaimFacetPlatform)]
+		platformRequest := fixture.core.requests[researchFacetTestIndex(researchmodels.ClaimFacetPlatform)]
 		if platformRequest.RunID == researchFacetOldRunIDPlatform || !researchFacetRunIDPattern.MatchString(platformRequest.RunID) {
 			t.Errorf("expected a fresh run id, got %q", platformRequest.RunID)
 		}
 		finalProgress := researchFacetRequireAllAppended(t, fixture.memoryStore)
-		if record := researchFacetRecord(t, finalProgress, models.ClaimFacetPlatform); record.Attempts != 2 {
+		if record := researchFacetRecord(t, finalProgress, researchmodels.ClaimFacetPlatform); record.Attempts != 2 {
 			t.Errorf("expected platform attempt 2, got %d", record.Attempts)
 		}
 		if len(claims) != 12 {
@@ -617,14 +619,14 @@ func researchFacetSeedInterruptedAppend(t *testing.T, fixture *researchFacetTest
 	plannedIDs := researchFacetClaimIDRange(1, 5)
 	progress := researchFacetPendingProgress()
 	for _, facet := range researchFacetTestOrder() {
-		researchFacetSetRecord(progress, models.FacetRecord{Facet: facet, Status: models.FacetStatusAppended, Attempts: 1, RunID: researchFacetOldRunIDOther})
+		researchFacetSetRecord(progress, researchmodels.FacetRecord{Facet: facet, Status: researchmodels.FacetStatusAppended, Attempts: 1, RunID: researchFacetOldRunIDOther})
 	}
-	researchFacetSetRecord(progress, models.FacetRecord{Facet: models.ClaimFacetLegal, Status: models.FacetStatusAppending, Attempts: 1, RunID: researchFacetOldRunIDLegal, ClaimCount: 5, PlannedClaimIDs: plannedIDs})
+	researchFacetSetRecord(progress, researchmodels.FacetRecord{Facet: researchmodels.ClaimFacetLegal, Status: researchmodels.FacetStatusAppending, Attempts: 1, RunID: researchFacetOldRunIDLegal, ClaimCount: 5, PlannedClaimIDs: plannedIDs})
 	researchFacetSeedProgress(t, fixture.memoryStore, progress)
 	if stagedClaimCount > 0 {
-		researchFacetSeedOutput(t, fixture.memoryStore, models.ClaimFacetLegal, stagedRunID, stagedClaimCount)
+		researchFacetSeedOutput(t, fixture.memoryStore, researchmodels.ClaimFacetLegal, stagedRunID, stagedClaimCount)
 	}
-	claimsInFile := researchFacetStagedClaims(models.ClaimFacetLegal, 3)
+	claimsInFile := researchFacetStagedClaims(researchmodels.ClaimFacetLegal, 3)
 	for index := range claimsInFile {
 		claimsInFile[index].ID = plannedIDs[index]
 	}
@@ -652,7 +654,7 @@ func TestRunFacetsRefusesAStagedOutputThatDoesNotMatchTheInterruptedAppend(t *te
 
 			_, err := fixture.runFacets()
 
-			researchFacetRequireCorrupt(t, err, researchFacetOutputPath(models.ClaimFacetLegal))
+			researchFacetRequireCorrupt(t, err, researchFacetOutputPath(researchmodels.ClaimFacetLegal))
 			if claimsAfter := researchFacetReadText(t, fixture.memoryStore, researchFacetClaimsPath); claimsAfter != claimsBefore {
 				t.Errorf("expected claims.jsonl unchanged, got %q", claimsAfter)
 			}
@@ -675,27 +677,27 @@ func TestRunFacetsWithAMissingStagedOutputReturnsLoadingError(t *testing.T) {
 
 		_, err := fixture.runFacets()
 
-		researchFacetRequireLoading(t, err, researchFacetOutputPath(models.ClaimFacetLegal))
+		researchFacetRequireLoading(t, err, researchFacetOutputPath(researchmodels.ClaimFacetLegal))
 		if claimsAfter := researchFacetReadText(t, fixture.memoryStore, researchFacetClaimsPath); claimsAfter != claimsBefore {
 			t.Errorf("expected claims.jsonl unchanged, got %q", claimsAfter)
 		}
-		researchFacetRequireStatus(t, researchFacetRequireProgress(t, fixture.memoryStore), models.ClaimFacetLegal, models.FacetStatusAppending)
+		researchFacetRequireStatus(t, researchFacetRequireProgress(t, fixture.memoryStore), researchmodels.ClaimFacetLegal, researchmodels.FacetStatusAppending)
 	})
 
 	t.Run("a staged facet without its staged output", func(t *testing.T) {
 		fixture := newResearchFacetTestFixture()
 		progress := researchFacetPendingProgress()
-		researchFacetSetRecord(progress, models.FacetRecord{Facet: models.ClaimFacetLegal, Status: models.FacetStatusStaged, Attempts: 1, RunID: researchFacetOldRunIDLegal, ClaimCount: 2})
+		researchFacetSetRecord(progress, researchmodels.FacetRecord{Facet: researchmodels.ClaimFacetLegal, Status: researchmodels.FacetStatusStaged, Attempts: 1, RunID: researchFacetOldRunIDLegal, ClaimCount: 2})
 		researchFacetSeedProgress(t, fixture.memoryStore, progress)
 
 		_, err := fixture.runFacets()
 
-		researchFacetRequireLoading(t, err, researchFacetOutputPath(models.ClaimFacetLegal))
+		researchFacetRequireLoading(t, err, researchFacetOutputPath(researchmodels.ClaimFacetLegal))
 		if researchFacetFileExists(t, fixture.memoryStore, researchFacetClaimsPath) {
 			t.Error("expected no claim to be appended")
 		}
-		if fixture.core.callsFor(models.ClaimFacetLegal) != 0 {
-			t.Errorf("expected legal not to run again, got %d runs", fixture.core.callsFor(models.ClaimFacetLegal))
+		if fixture.core.callsFor(researchmodels.ClaimFacetLegal) != 0 {
+			t.Errorf("expected legal not to run again, got %d runs", fixture.core.callsFor(researchmodels.ClaimFacetLegal))
 		}
 	})
 }
@@ -716,7 +718,7 @@ func TestRunFacetsKeepsTheInterruptedAppendWhenAppendingFails(t *testing.T) {
 	if claimsAfter := researchFacetReadText(t, fixture.memoryStore, researchFacetClaimsPath); claimsAfter != claimsBefore {
 		t.Errorf("expected claims.jsonl unchanged, got %q", claimsAfter)
 	}
-	researchFacetRequireStatus(t, researchFacetRequireProgress(t, fixture.memoryStore), models.ClaimFacetLegal, models.FacetStatusAppending)
+	researchFacetRequireStatus(t, researchFacetRequireProgress(t, fixture.memoryStore), researchmodels.ClaimFacetLegal, researchmodels.FacetStatusAppending)
 	if fixture.core.totalCalls() != 0 {
 		t.Errorf("expected no agent call, got %d", fixture.core.totalCalls())
 	}

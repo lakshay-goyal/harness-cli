@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/designmodels"
 )
 
 // testGenerationFixtureProblem is the §4.4 problem text of a fixture entry that is neither a name nor a safe path.
@@ -157,7 +157,7 @@ func TestParsePlanAssertMarshalsInFixedFieldOrder(t *testing.T) {
 }
 
 // testGenerationSchemaJSON returns json.Marshal of a schema, decoded again for comparison.
-func testGenerationSchemaJSON(t *testing.T, schema models.JSONSchemaSubset) any {
+func testGenerationSchemaJSON(t *testing.T, schema designmodels.JSONSchemaSubset) any {
 	t.Helper()
 
 	encoded, err := json.Marshal(schema)
@@ -186,8 +186,8 @@ func testGenerationDecodeRaw(t *testing.T, raw json.RawMessage) any {
 // a node without out.schema, an unknown schema name or a missing property bind JSON null.
 func TestBoundInputSchemasFollowsBindingsToUpstreamSchemas(t *testing.T) {
 	spec := newXPostingCompileSpec()
-	spec.Nodes = append(spec.Nodes, models.SpecNode{ID: "broken", Kind: models.NodeKindAction, Uses: "mcp:x/read", Effects: models.NodeEffectRead, Out: models.NodeOutput{Schema: "Missing"}})
-	transformNode := models.SpecNode{ID: "shape", Kind: models.NodeKindTransform, In: map[string]string{
+	spec.Nodes = append(spec.Nodes, designmodels.SpecNode{ID: "broken", Kind: designmodels.NodeKindAction, Uses: "mcp:x/read", Effects: designmodels.NodeEffectRead, Out: designmodels.NodeOutput{Schema: "Missing"}})
+	transformNode := designmodels.SpecNode{ID: "shape", Kind: designmodels.NodeKindTransform, In: map[string]string{
 		"row":            "next_post.out",
 		"text":           "next_post.out.text",
 		"nothing":        "draft_without_schema.out",
@@ -195,7 +195,7 @@ func TestBoundInputSchemasFollowsBindingsToUpstreamSchemas(t *testing.T) {
 		"absent_field":   "next_post.out.nope",
 		"unknown_schema": "broken.out",
 	}}
-	spec.Nodes = append(spec.Nodes, models.SpecNode{ID: "draft_without_schema", Kind: models.NodeKindLLM, Model: "tier:fast", Prompt: "x"})
+	spec.Nodes = append(spec.Nodes, designmodels.SpecNode{ID: "draft_without_schema", Kind: designmodels.NodeKindLLM, Model: "tier:fast", Prompt: "x"})
 
 	inputSchemas := boundInputSchemas(transformNode, spec)
 
@@ -218,7 +218,7 @@ func TestBoundInputSchemasFollowsBindingsToUpstreamSchemas(t *testing.T) {
 
 // T03 (R15, R22): a node without inputs binds an empty map that marshals as {}.
 func TestBoundInputSchemasOfANodeWithoutInputsIsAnEmptyObject(t *testing.T) {
-	transformNode := models.SpecNode{ID: "shape", Kind: models.NodeKindTransform}
+	transformNode := designmodels.SpecNode{ID: "shape", Kind: designmodels.NodeKindTransform}
 
 	inputSchemas := boundInputSchemas(transformNode, newXPostingCompileSpec())
 

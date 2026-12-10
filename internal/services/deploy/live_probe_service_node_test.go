@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/deploymodels"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
 )
@@ -44,11 +44,11 @@ func TestCompiledProjectProbeEntryPrintsAValidReportWithRealNode(t *testing.T) {
 	if err != nil {
 		t.Fatalf("expected a report Go accepts, got %v\nstdout:\n%s", err, stdout)
 	}
-	if report.Status != models.LiveProbeStatusFailed || report.SpecHash != typeScriptTargetTestHash || len(report.Nodes) != 1 {
+	if report.Status != deploymodels.LiveProbeStatusFailed || report.SpecHash != typeScriptTargetTestHash || len(report.Nodes) != 1 {
 		t.Fatalf("expected status failed for the one read node, got %+v", report)
 	}
 	readNode := report.Nodes[0]
-	if readNode.NodeID != "next_post" || readNode.Connector != "google-sheets" || readNode.Operation != "read_rows" || readNode.Status != models.LiveProbeNodeError || readNode.ErrorCode != "connector_not_configured" {
+	if readNode.NodeID != "next_post" || readNode.Connector != "google-sheets" || readNode.Operation != "read_rows" || readNode.Status != deploymodels.LiveProbeNodeError || readNode.ErrorCode != "connector_not_configured" {
 		t.Errorf("expected next_post google-sheets.read_rows error connector_not_configured, got %+v", readNode)
 	}
 	if strings.Count(strings.TrimSpace(stdout), "\n") != 0 {

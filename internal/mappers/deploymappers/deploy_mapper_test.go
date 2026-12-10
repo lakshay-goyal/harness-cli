@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"harness_cli/internal/dtos/deploydtos"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/deploymodels"
 )
 
 // deployMapperRunID is the run id of the mapper fixtures.
@@ -34,10 +34,10 @@ func deployMapperJSONKeys(t *testing.T, value any) map[string]json.RawMessage {
 func TestDeployMapperBuildsDTOs(t *testing.T) {
 	t.Run("deployment", func(t *testing.T) {
 		liveAt := time.Date(2026, 12, 1, 10, 0, 0, 0, time.FixedZone("CET", 3600))
-		deployment := &models.Deployment{
-			SchemaVersion: 1, Target: models.DeployTargetLocalCron, Scheduler: "crontab", EntryID: "forge-1a2b3c4d5e6f",
-			Status: models.DeploymentStatusCanary, Autonomy: "L2", CanaryRunsRequired: 3, GoodCanaryRuns: 1,
-			Schedule: "0 9,13,18 * * 1-5", TimeZone: "Europe/Berlin", ScheduleMode: models.ScheduleModeCalendar, InstalledSchedule: "0 9,13,18 * * 1-5",
+		deployment := &deploymodels.Deployment{
+			SchemaVersion: 1, Target: deploymodels.DeployTargetLocalCron, Scheduler: "crontab", EntryID: "forge-1a2b3c4d5e6f",
+			Status: deploymodels.DeploymentStatusCanary, Autonomy: "L2", CanaryRunsRequired: 3, GoodCanaryRuns: 1,
+			Schedule: "0 9,13,18 * * 1-5", TimeZone: "Europe/Berlin", ScheduleMode: deploymodels.ScheduleModeCalendar, InstalledSchedule: "0 9,13,18 * * 1-5",
 			DeployedAt: time.Date(2026, 11, 28, 9, 0, 0, 0, time.UTC), RequiredSecrets: []string{"ANTHROPIC_API_KEY", "X_API_TOKEN"},
 		}
 
@@ -68,8 +68,8 @@ func TestDeployMapperBuildsDTOs(t *testing.T) {
 	})
 
 	t.Run("run outcome", func(t *testing.T) {
-		outcome := models.RunOutcome{RunID: deployMapperRunID, Status: models.RunStatusWaitingApproval, Trigger: models.RunTriggerSchedule,
-			Canary: true, AutoApproved: 2, DeploymentStatus: models.DeploymentStatusCanary, GoodCanaryRuns: 1, CanaryRunsRequired: 3}
+		outcome := deploymodels.RunOutcome{RunID: deployMapperRunID, Status: deploymodels.RunStatusWaitingApproval, Trigger: deploymodels.RunTriggerSchedule,
+			Canary: true, AutoApproved: 2, DeploymentStatus: deploymodels.DeploymentStatusCanary, GoodCanaryRuns: 1, CanaryRunsRequired: 3}
 
 		outcomeDTO := ToRunOutcomeDTO(outcome)
 
@@ -85,10 +85,10 @@ func TestDeployMapperBuildsDTOs(t *testing.T) {
 
 	t.Run("run list", func(t *testing.T) {
 		finishedAt := time.Date(2026, 11, 30, 12, 0, 9, 0, time.UTC)
-		entries := []models.RunIndexEntry{
-			{RunID: deployMapperRunID, Status: models.RunStatusSucceeded, Trigger: models.RunTriggerSchedule, Canary: true,
+		entries := []deploymodels.RunIndexEntry{
+			{RunID: deployMapperRunID, Status: deploymodels.RunStatusSucceeded, Trigger: deploymodels.RunTriggerSchedule, Canary: true,
 				StartedAt: time.Date(2026, 11, 30, 12, 0, 2, 0, time.UTC), FinishedAt: &finishedAt},
-			{RunID: "run-20261130T110000-ffffff", Status: models.RunStatusRunning, Trigger: models.RunTriggerManual, ErrorCode: "",
+			{RunID: "run-20261130T110000-ffffff", Status: deploymodels.RunStatusRunning, Trigger: deploymodels.RunTriggerManual, ErrorCode: "",
 				StartedAt: time.Date(2026, 11, 30, 11, 0, 0, 0, time.UTC)},
 		}
 
@@ -107,11 +107,11 @@ func TestDeployMapperBuildsDTOs(t *testing.T) {
 	})
 
 	t.Run("run log", func(t *testing.T) {
-		runLog := &models.RunLog{
+		runLog := &deploymodels.RunLog{
 			RunID:   deployMapperRunID,
-			Entries: []models.RunIndexEntry{{RunID: deployMapperRunID, Status: models.RunStatusFailed, Trigger: models.RunTriggerManual, ErrorCode: "runtime_exit_1", StartedAt: time.Date(2026, 11, 30, 12, 0, 2, 0, time.UTC)}},
-			Record:  &models.RuntimeRunRecord{RunID: deployMapperRunID, Version: "1.0.0", SpecHash: "9f2c", Mode: "live"},
-			Spans:   []models.TraceSpan{{NodeID: "draft", Status: "ok", LatencyMS: 1840, CostUSD: 0.0123, Output: json.RawMessage(`{"text":"hi"}`)}},
+			Entries: []deploymodels.RunIndexEntry{{RunID: deployMapperRunID, Status: deploymodels.RunStatusFailed, Trigger: deploymodels.RunTriggerManual, ErrorCode: "runtime_exit_1", StartedAt: time.Date(2026, 11, 30, 12, 0, 2, 0, time.UTC)}},
+			Record:  &deploymodels.RuntimeRunRecord{RunID: deployMapperRunID, Version: "1.0.0", SpecHash: "9f2c", Mode: "live"},
+			Spans:   []deploymodels.TraceSpan{{NodeID: "draft", Status: "ok", LatencyMS: 1840, CostUSD: 0.0123, Output: json.RawMessage(`{"text":"hi"}`)}},
 			Output:  "=== manual attempt ===\n",
 		}
 
@@ -135,7 +135,7 @@ func TestDeployMapperBuildsDTOs(t *testing.T) {
 	})
 
 	t.Run("approvals", func(t *testing.T) {
-		pending := []models.PendingApproval{{RunID: deployMapperRunID, Expired: true, Entry: models.ApprovalEntry{
+		pending := []deploymodels.PendingApproval{{RunID: deployMapperRunID, Expired: true, Entry: deploymodels.ApprovalEntry{
 			NodeID: "approve", Channel: "cli", Summary: "would post to x: hello", Payload: json.RawMessage(`{"text":"hello"}`),
 			RequestedAt: "2026-12-01T18:00:03.000Z", TimeoutAt: "2026-12-02T18:00:03.000Z",
 		}}}

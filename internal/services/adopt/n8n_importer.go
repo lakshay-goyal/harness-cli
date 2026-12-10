@@ -11,7 +11,10 @@ import (
 	"unicode/utf8"
 
 	"harness_cli/internal/apperrors/adopterrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/adoptmodels"
+	"harness_cli/internal/models/buildmodels"
+	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/services/build"
 	"harness_cli/internal/services/design"
 	"harness_cli/internal/services/shared"
@@ -60,10 +63,10 @@ type n8nImportConnection struct {
 
 // n8nImportState is everything one import works on while it goes through the nodes.
 type n8nImportState struct {
-	catalog      models.N8nNodeTypeCatalog
+	catalog      buildmodels.N8nNodeTypeCatalog
 	redact       func(string) string
 	export       n8nImportExport
-	workflow     models.AdoptedWorkflow
+	workflow     adoptmodels.AdoptedWorkflow
 	usedIDs      map[string]bool
 	idByName     map[string]string // export node name → spec node id, for the nodes that were kept
 	keptNodes    []n8nKeptNode
@@ -81,16 +84,16 @@ type n8nKeptNode struct {
 }
 
 // ParseN8nNodeTypeCatalog decodes S57's embedded catalog (ErrN8nNodeTypesInvalid on failure).
-func ParseN8nNodeTypeCatalog(data []byte) (models.N8nNodeTypeCatalog, error) {
+func ParseN8nNodeTypeCatalog(data []byte) (buildmodels.N8nNodeTypeCatalog, error) {
 	return build.DecodeN8nCatalog(data)
 }
 
 // ImportN8nWorkflow maps an n8n export to a spec (R06–R13). redact is RedactText bound to the scanner by the caller.
-func ImportN8nWorkflow(data []byte, specID string, catalog models.N8nNodeTypeCatalog, redact func(string) string) (models.AdoptedWorkflow, error) {
+func ImportN8nWorkflow(data []byte, specID string, catalog buildmodels.N8nNodeTypeCatalog, redact func(string) string) (adoptmodels.AdoptedWorkflow, error) {
 	// 1. Read the export and check its shape.
 	export, err := decodeN8nExport(data)
 	if err != nil {
-		return models.AdoptedWorkflow{}, err
+		return adoptmodels.AdoptedWorkflow{}, err
 	}
 	state := newN8nImportState(catalog, redact, export, specID)
 
@@ -112,8 +115,8 @@ func ImportN8nWorkflow(data []byte, specID string, catalog models.N8nNodeTypeCat
 }
 
 // newN8nImportState prepares an empty import.
-func newN8nImportState(catalog models.N8nNodeTypeCatalog, redact func(string) string, export n8nImportExport, specID string) *n8nImportState {
-	spec := &models.WorkflowSpec{Version: models.CurrentWorkflowSpecVersion, ID: specID, Intent: adoptIntentPath}
+func newN8nImportState(catalog buildmodels.N8nNodeTypeCatalog, redact func(string) string, export n8nImportExport, specID string) *n8nImportState {
+	spec := &designmodels.WorkflowSpec{Version: designmodels.CurrentWorkflowSpecVersion, ID: specID, Intent: adoptIntentPath}
 	state := &n8nImportState{
 		catalog:      catalog,
 		redact:       redact,
@@ -125,12 +128,12 @@ func newN8nImportState(catalog models.N8nNodeTypeCatalog, redact func(string) st
 		modelByChain: map[string]n8nImportNode{},
 		usedModels:   map[string]bool{},
 	}
-	state.workflow = models.AdoptedWorkflow{Spec: spec, SourceName: state.displayName(export.Name), Timezone: export.Timezone}
+	state.workflow = adoptmodels.AdoptedWorkflow{Spec: spec, SourceName: state.displayName(export.Name), Timezone: export.Timezone}
 	return state
 }
 
 // finish returns the built workflow.
-func (state *n8nImportState) finish() models.AdoptedWorkflow {
+func (state *n8nImportState) finish() adoptmodels.AdoptedWorkflow {
 	return state.workflow
 }
 
@@ -368,10 +371,10 @@ func (state *n8nImportState) displayName(name string) string {
 
 // addFinding records one part of the source that was not imported as written.
 func (state *n8nImportState) addFinding(part string, reason string) {
-	state.workflow.NotImported = append(state.workflow.NotImported, models.AdoptFinding{Part: part, Reason: reason})
+	state.workflow.NotImported = append(state.workflow.NotImported, adoptmodels.AdoptFinding{Part: part, Reason: reason})
 }
 
 // addAssumption records one value Forge guessed. The slot is spec.<path>.
 func (state *n8nImportState) addAssumption(path string, value string) {
-	state.workflow.Assumptions = append(state.workflow.Assumptions, models.Assumption{Slot: "spec." + path, Value: value, Assumed: true})
+	state.workflow.Assumptions = append(state.workflow.Assumptions, intakemodels.Assumption{Slot: "spec." + path, Value: value, Assumed: true})
 }

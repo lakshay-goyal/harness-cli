@@ -4,18 +4,18 @@ import (
 	"reflect"
 	"testing"
 
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/designmodels"
 )
 
 // testGenerationTransformSpec returns a spec where the transform "shape" reads fetch.out.items (an array of integers).
-func testGenerationTransformSpec(verify models.NodeVerify) *models.WorkflowSpec {
-	spec := typeScriptTargetSpecWithNodes([]models.SpecNode{
-		{ID: "fetch", Kind: models.NodeKindAction, Uses: "mcp:sheets/read_rows", Effects: models.NodeEffectRead, Out: models.NodeOutput{Schema: "Rows"}},
-		{ID: "shape", Kind: models.NodeKindTransform, In: map[string]string{"items": "fetch.out.items"}, Verify: verify},
+func testGenerationTransformSpec(verify designmodels.NodeVerify) *designmodels.WorkflowSpec {
+	spec := typeScriptTargetSpecWithNodes([]designmodels.SpecNode{
+		{ID: "fetch", Kind: designmodels.NodeKindAction, Uses: "mcp:sheets/read_rows", Effects: designmodels.NodeEffectRead, Out: designmodels.NodeOutput{Schema: "Rows"}},
+		{ID: "shape", Kind: designmodels.NodeKindTransform, In: map[string]string{"items": "fetch.out.items"}, Verify: verify},
 	}, [][2]string{{"fetch", "shape"}})
-	spec.Schemas = map[string]models.JSONSchemaSubset{
-		"Rows": {Type: "object", Required: []string{"items"}, Properties: map[string]models.JSONSchemaSubset{
-			"items": {Type: "array", Items: &models.JSONSchemaSubset{Type: "integer"}},
+	spec.Schemas = map[string]designmodels.JSONSchemaSubset{
+		"Rows": {Type: "object", Required: []string{"items"}, Properties: map[string]designmodels.JSONSchemaSubset{
+			"items": {Type: "array", Items: &designmodels.JSONSchemaSubset{Type: "integer"}},
 		}},
 	}
 	return spec
@@ -35,15 +35,15 @@ func testGenerationMutantStub(nodeIdentifier string, name string) string {
 // fixture name with a case stub, and only the out. asserts; an assert that only looks like ledger: (other case,
 // leading space) is not left out but fails closed.
 func TestTransformTestGeneratorBuildsCasesAndPropertyPlan(t *testing.T) {
-	spec := testGenerationTransformSpec(models.NodeVerify{
+	spec := testGenerationTransformSpec(designmodels.NodeVerify{
 		Fixtures: []string{"two_rows"},
 		Assert:   []string{"ledger: at most 3 per day", "out.count == 2", "Ledger: at most 1", " ledger: spaced"},
 	})
-	generator := testGenerationGeneratorFor(t, models.NodeKindTransform)
+	generator := testGenerationGeneratorFor(t, designmodels.NodeKindTransform)
 
 	plan, stubs := generator.BuildPlan(spec.Nodes[1], spec)
 
-	if plan.Kind != models.NodeKindTransform || plan.NodeID != "shape" || plan.PropertyRuns != 50 {
+	if plan.Kind != designmodels.NodeKindTransform || plan.NodeID != "shape" || plan.PropertyRuns != 50 {
 		t.Errorf("expected a transform plan with 50 property runs, got %+v", plan)
 	}
 	expectedFixtures := []planFixture{{Name: "two_rows", Path: "tests/fixtures/shape/cases/two_rows.json"}}

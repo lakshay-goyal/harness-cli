@@ -10,7 +10,7 @@ import (
 
 	"harness_cli/internal/adapters"
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/repositories/designrepositories"
 	"harness_cli/internal/services/lintrules"
 	"harness_cli/internal/testutil"
@@ -212,14 +212,14 @@ func TestCostBudgetRuleWithTheCostServicePassesTheXPostingSpec(t *testing.T) {
 // T18 (R17, R19): an opus agent node with step_cap 50 pushes the cost to 96 USD, so L0-08 names that node.
 func TestCostBudgetRuleWithTheCostServiceFailsAnExpensiveAgentSpec(t *testing.T) {
 	spec := costTestLoadXPostingSpec(t)
-	spec.Nodes = append(spec.Nodes, models.SpecNode{ID: "researcher", Kind: models.NodeKindAgent, Model: "claude-opus-5-5", StepCap: 50})
+	spec.Nodes = append(spec.Nodes, designmodels.SpecNode{ID: "researcher", Kind: designmodels.NodeKindAgent, Model: "claude-opus-5-5", StepCap: 50})
 	rule := lintrules.NewCostBudgetRule(costTestNewService(t))
 
 	findings := rule.Check(lintrules.LintInput{Spec: spec, Intent: testutil.NewJobSearchIntent(), Now: testutil.FixedTime})
 
-	expected := []models.LintFinding{{
+	expected := []designmodels.LintFinding{{
 		RuleID:   "L0-08",
-		Severity: models.LintSeverityError,
+		Severity: designmodels.LintSeverityError,
 		NodeID:   "researcher",
 		Path:     fmt.Sprintf("nodes[%d]", len(spec.Nodes)-1),
 		Message:  "projected cost $96.03 per month is over the budget of $15.00 (most expensive node: researcher at $96.00)",
@@ -230,11 +230,11 @@ func TestCostBudgetRuleWithTheCostServiceFailsAnExpensiveAgentSpec(t *testing.T)
 }
 
 // costTestLoadXPostingSpec reads the S05 x-posting test spec through the real spec repository.
-func costTestLoadXPostingSpec(t *testing.T) *models.WorkflowSpec {
+func costTestLoadXPostingSpec(t *testing.T) *designmodels.WorkflowSpec {
 	t.Helper()
 
-	fileStore := testutil.NewMemoryStoreWithSpec(t, "x_posting_valid.yaml", models.DefaultSpecPath)
-	spec, err := designrepositories.NewSpecRepository(fileStore).FindSpec(models.DefaultSpecPath)
+	fileStore := testutil.NewMemoryStoreWithSpec(t, "x_posting_valid.yaml", designmodels.DefaultSpecPath)
+	spec, err := designrepositories.NewSpecRepository(fileStore).FindSpec(designmodels.DefaultSpecPath)
 	if err != nil {
 		t.Fatalf("could not load the x-posting spec: %v", err)
 	}

@@ -4,11 +4,11 @@ import (
 	"time"
 
 	"harness_cli/internal/dtos/deploydtos"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/deploymodels"
 )
 
 // ToLiveProbeDTO shows a live read probe record; times are RFC 3339 UTC and nodes are never null.
-func ToLiveProbeDTO(record *models.LiveProbeRecord, recordPath string) deploydtos.LiveProbeDTO {
+func ToLiveProbeDTO(record *deploymodels.LiveProbeRecord, recordPath string) deploydtos.LiveProbeDTO {
 	if record == nil {
 		return deploydtos.LiveProbeDTO{Nodes: []deploydtos.LiveProbeNodeDTO{}, RecordPath: recordPath}
 	}
@@ -25,7 +25,7 @@ func ToLiveProbeDTO(record *models.LiveProbeRecord, recordPath string) deploydto
 }
 
 // toLiveProbeNodeDTOs copies the node results into a new list.
-func toLiveProbeNodeDTOs(nodes []models.LiveProbeNodeResult) []deploydtos.LiveProbeNodeDTO {
+func toLiveProbeNodeDTOs(nodes []deploymodels.LiveProbeNodeResult) []deploydtos.LiveProbeNodeDTO {
 	nodeDTOs := []deploydtos.LiveProbeNodeDTO{}
 	for _, node := range nodes {
 		nodeDTOs = append(nodeDTOs, deploydtos.LiveProbeNodeDTO{
@@ -42,7 +42,7 @@ func toLiveProbeNodeDTOs(nodes []models.LiveProbeNodeResult) []deploydtos.LivePr
 }
 
 // ToProbedDeploymentDTO shows a probe and, when it deployed, S51's deployment DTO (null otherwise).
-func ToProbedDeploymentDTO(probed *models.ProbedDeployment, recordPath string) deploydtos.ProbedDeploymentDTO {
+func ToProbedDeploymentDTO(probed *deploymodels.ProbedDeployment, recordPath string) deploydtos.ProbedDeploymentDTO {
 	probedDTO := deploydtos.ProbedDeploymentDTO{Probe: ToLiveProbeDTO(probed.Probe, recordPath)}
 	if probed.Deployment != nil {
 		deploymentDTO := ToDeploymentDTO(probed.Deployment)

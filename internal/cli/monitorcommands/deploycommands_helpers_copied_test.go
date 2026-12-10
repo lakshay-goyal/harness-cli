@@ -7,7 +7,7 @@ import (
 	"testing"
 
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/deploymodels"
 )
 
 // Test helpers copied from the deploycommands tests, because a test can only use helpers of its own package.
@@ -17,39 +17,39 @@ const deployCommandRunID = "run-20261130T120002-0a1b2c"
 
 // deployCommandFakeDeployService records every call and returns canned results.
 type deployCommandFakeDeployService struct {
-	deployment       *models.Deployment
-	outcome          models.RunOutcome
+	deployment       *deploymodels.Deployment
+	outcome          deploymodels.RunOutcome
 	err              error
 	deployTargets    []string
 	undeployCalls    int
 	startScheduled   []bool
-	decisions        []models.ApprovalDecision
+	decisions        []deploymodels.ApprovalDecision
 	rejectBadTargets bool // when true, a target other than local-cron is ErrInvalidInput field target (as the service does)
 }
 
 // Deploy records the target and returns the canned deployment or error.
-func (service *deployCommandFakeDeployService) Deploy(ctx context.Context, target string) (*models.Deployment, error) {
+func (service *deployCommandFakeDeployService) Deploy(ctx context.Context, target string) (*deploymodels.Deployment, error) {
 	service.deployTargets = append(service.deployTargets, target)
-	if service.rejectBadTargets && target != models.DeployTargetLocalCron {
+	if service.rejectBadTargets && target != deploymodels.DeployTargetLocalCron {
 		return nil, sharederrors.NewErrInvalidInput("target", "must be local-cron")
 	}
 	return service.deployment, service.err
 }
 
 // Undeploy counts the call and returns the canned deployment or error.
-func (service *deployCommandFakeDeployService) Undeploy(ctx context.Context) (*models.Deployment, error) {
+func (service *deployCommandFakeDeployService) Undeploy(ctx context.Context) (*deploymodels.Deployment, error) {
 	service.undeployCalls++
 	return service.deployment, service.err
 }
 
 // StartRun records the scheduled flag and returns the canned outcome or error.
-func (service *deployCommandFakeDeployService) StartRun(ctx context.Context, scheduled bool) (models.RunOutcome, error) {
+func (service *deployCommandFakeDeployService) StartRun(ctx context.Context, scheduled bool) (deploymodels.RunOutcome, error) {
 	service.startScheduled = append(service.startScheduled, scheduled)
 	return service.outcome, service.err
 }
 
 // DecideRun records the decision and returns the canned outcome or error.
-func (service *deployCommandFakeDeployService) DecideRun(ctx context.Context, decision models.ApprovalDecision) (models.RunOutcome, error) {
+func (service *deployCommandFakeDeployService) DecideRun(ctx context.Context, decision deploymodels.ApprovalDecision) (deploymodels.RunOutcome, error) {
 	service.decisions = append(service.decisions, decision)
 	return service.outcome, service.err
 }
@@ -61,21 +61,21 @@ func (service *deployCommandFakeDeployService) totalCalls() int {
 
 // deployCommandFakeRunQueryService records every call and returns canned results.
 type deployCommandFakeRunQueryService struct {
-	runs         []models.RunIndexEntry
-	runLog       *models.RunLog
+	runs         []deploymodels.RunIndexEntry
+	runLog       *deploymodels.RunLog
 	err          error
 	limits       []int
 	loggedRunIDs []string
 }
 
 // ListRuns records the limit and returns the canned runs or error.
-func (service *deployCommandFakeRunQueryService) ListRuns(limit int) ([]models.RunIndexEntry, error) {
+func (service *deployCommandFakeRunQueryService) ListRuns(limit int) ([]deploymodels.RunIndexEntry, error) {
 	service.limits = append(service.limits, limit)
 	return service.runs, service.err
 }
 
 // GetRunLog records the run id and returns the canned log or error.
-func (service *deployCommandFakeRunQueryService) GetRunLog(runID string) (*models.RunLog, error) {
+func (service *deployCommandFakeRunQueryService) GetRunLog(runID string) (*deploymodels.RunLog, error) {
 	service.loggedRunIDs = append(service.loggedRunIDs, runID)
 	return service.runLog, service.err
 }

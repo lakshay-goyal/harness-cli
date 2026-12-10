@@ -9,46 +9,46 @@ import (
 	"testing"
 
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/deploymodels"
 	"harness_cli/internal/repositories/verifyrepositories"
 	"harness_cli/internal/testutil"
 )
 
 // versionedTestDeployService is the wrapped deploy service: it returns fixed values and counts the calls.
 type versionedTestDeployService struct {
-	deployment *models.Deployment
-	outcome    models.RunOutcome
+	deployment *deploymodels.Deployment
+	outcome    deploymodels.RunOutcome
 	err        error
 	calls      int
 }
 
 // Deploy counts the call and returns the fixed deployment.
-func (service *versionedTestDeployService) Deploy(ctx context.Context, target string) (*models.Deployment, error) {
+func (service *versionedTestDeployService) Deploy(ctx context.Context, target string) (*deploymodels.Deployment, error) {
 	service.calls++
 	return service.deployment, service.err
 }
 
 // Undeploy counts the call and returns the fixed deployment.
-func (service *versionedTestDeployService) Undeploy(ctx context.Context) (*models.Deployment, error) {
+func (service *versionedTestDeployService) Undeploy(ctx context.Context) (*deploymodels.Deployment, error) {
 	service.calls++
 	return service.deployment, service.err
 }
 
 // StartRun counts the call and returns the fixed outcome.
-func (service *versionedTestDeployService) StartRun(ctx context.Context, scheduled bool) (models.RunOutcome, error) {
+func (service *versionedTestDeployService) StartRun(ctx context.Context, scheduled bool) (deploymodels.RunOutcome, error) {
 	service.calls++
 	return service.outcome, service.err
 }
 
 // DecideRun counts the call and returns the fixed outcome.
-func (service *versionedTestDeployService) DecideRun(ctx context.Context, decision models.ApprovalDecision) (models.RunOutcome, error) {
+func (service *versionedTestDeployService) DecideRun(ctx context.Context, decision deploymodels.ApprovalDecision) (deploymodels.RunOutcome, error) {
 	service.calls++
 	return service.outcome, service.err
 }
 
 // versionedTestCanaryPassed is the outcome of the run that made the deployment live.
-var versionedTestCanaryPassed = models.RunOutcome{RunID: "run-1", Status: models.RunStatusSucceeded, Canary: true,
-	DeploymentStatus: models.DeploymentStatusLive, GoodCanaryRuns: 3, CanaryRunsRequired: 3}
+var versionedTestCanaryPassed = deploymodels.RunOutcome{RunID: "run-1", Status: deploymodels.RunStatusSucceeded, Canary: true,
+	DeploymentStatus: deploymodels.DeploymentStatusLive, GoodCanaryRuns: 3, CanaryRunsRequired: 3}
 
 // newVersionedTestService wraps the fake deploy service around the real version service of the harness.
 func newVersionedTestService(harness *versionTestHarness, inner DeployService) DeployService {
@@ -58,7 +58,7 @@ func newVersionedTestService(harness *versionTestHarness, inner DeployService) D
 // Branch review B01: the first deploy records v1.0.0 with bump and trigger initial, and nothing is live yet.
 func TestFirstDeployRecordsTheFirstVersion(t *testing.T) {
 	harness := newVersionTestHarness(t)
-	inner := &versionedTestDeployService{deployment: &models.Deployment{Status: models.DeploymentStatusCanary}}
+	inner := &versionedTestDeployService{deployment: &deploymodels.Deployment{Status: deploymodels.DeploymentStatusCanary}}
 
 	deployment, err := newVersionedTestService(harness, inner).Deploy(context.Background(), "local-cron")
 
@@ -69,10 +69,10 @@ func TestFirstDeployRecordsTheFirstVersion(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(history.Entries) != 1 || history.Entries[0].Version != "v1.0.0" || history.Entries[0].Status != models.VersionStatusCandidate {
+	if len(history.Entries) != 1 || history.Entries[0].Version != "v1.0.0" || history.Entries[0].Status != deploymodels.VersionStatusCandidate {
 		t.Fatalf("expected one candidate v1.0.0, got %+v", history.Entries)
 	}
-	if history.Entries[0].Trigger.Kind != models.VersionTriggerInitial || history.Entries[0].Bump != models.WorkflowVersionBumpInitial {
+	if history.Entries[0].Trigger.Kind != deploymodels.VersionTriggerInitial || history.Entries[0].Bump != deploymodels.WorkflowVersionBumpInitial {
 		t.Errorf("expected bump and trigger initial, got %+v", history.Entries[0])
 	}
 	if history.LiveVersion != "" {
@@ -98,8 +98,8 @@ func TestDeployRecordsOnlyAfterASuccessfulFirstDeploy(t *testing.T) {
 
 	t.Run("deploy after a version exists", func(t *testing.T) {
 		harness := newVersionTestHarness(t)
-		harness.recordVersion(t, models.WorkflowVersionBumpInitial, models.VersionTriggerInitial)
-		inner := &versionedTestDeployService{deployment: &models.Deployment{Status: models.DeploymentStatusCanary}}
+		harness.recordVersion(t, deploymodels.WorkflowVersionBumpInitial, deploymodels.VersionTriggerInitial)
+		inner := &versionedTestDeployService{deployment: &deploymodels.Deployment{Status: deploymodels.DeploymentStatusCanary}}
 
 		_, err := newVersionedTestService(harness, inner).Deploy(context.Background(), "local-cron")
 
@@ -117,7 +117,7 @@ func TestDeployRecordsOnlyAfterASuccessfulFirstDeploy(t *testing.T) {
 func TestFirstDeployWithoutAReportLogsAndKeepsTheDeployment(t *testing.T) {
 	harness := newVersionTestHarness(t)
 	harness.deleteForgeFile(t, versionTestReportPath)
-	inner := &versionedTestDeployService{deployment: &models.Deployment{Status: models.DeploymentStatusCanary}}
+	inner := &versionedTestDeployService{deployment: &deploymodels.Deployment{Status: deploymodels.DeploymentStatusCanary}}
 	logBuffer := &bytes.Buffer{}
 	logger := slog.New(slog.NewJSONHandler(logBuffer, nil))
 	service := NewVersionedDeployService(inner, harness.service, verifyrepositories.NewReportRepository(harness.forgeStore), logger)
@@ -139,18 +139,18 @@ func TestFirstDeployWithoutAReportLogsAndKeepsTheDeployment(t *testing.T) {
 func TestCanaryPassMakesTheFirstVersionLive(t *testing.T) {
 	testCases := []struct {
 		name         string
-		outcome      models.RunOutcome
+		outcome      deploymodels.RunOutcome
 		expectedLive string
 	}{
-		{"canary still running", models.RunOutcome{RunID: "run-1", Status: models.RunStatusSucceeded, Canary: true,
-			DeploymentStatus: models.DeploymentStatusCanary, GoodCanaryRuns: 1, CanaryRunsRequired: 3}, ""},
+		{"canary still running", deploymodels.RunOutcome{RunID: "run-1", Status: deploymodels.RunStatusSucceeded, Canary: true,
+			DeploymentStatus: deploymodels.DeploymentStatusCanary, GoodCanaryRuns: 1, CanaryRunsRequired: 3}, ""},
 		{"canary passed", versionedTestCanaryPassed, "v1.0.0"},
 	}
 
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
 			harness := newVersionTestHarness(t)
-			harness.recordVersion(t, models.WorkflowVersionBumpInitial, models.VersionTriggerInitial)
+			harness.recordVersion(t, deploymodels.WorkflowVersionBumpInitial, deploymodels.VersionTriggerInitial)
 			inner := &versionedTestDeployService{outcome: testCase.outcome}
 
 			outcome, err := newVersionedTestService(harness, inner).StartRun(context.Background(), true)
@@ -174,7 +174,7 @@ func TestCanaryPassRecordsTheFirstVersionWhenDeployCouldNot(t *testing.T) {
 	harness := newVersionTestHarness(t)
 	inner := &versionedTestDeployService{outcome: versionedTestCanaryPassed}
 
-	_, err := newVersionedTestService(harness, inner).DecideRun(context.Background(), models.ApprovalDecision{})
+	_, err := newVersionedTestService(harness, inner).DecideRun(context.Background(), deploymodels.ApprovalDecision{})
 
 	if err != nil {
 		t.Fatalf("expected no error, got %v", err)
@@ -188,7 +188,7 @@ func TestCanaryPassRecordsTheFirstVersionWhenDeployCouldNot(t *testing.T) {
 func TestCanaryPassWithALiveVersionChangesNothing(t *testing.T) {
 	harness := newVersionTestHarness(t)
 	harness.seedPromotedVersions(t, 1)
-	harness.recordVersion(t, models.WorkflowVersionBumpMinor, models.VersionTriggerUserRequest)
+	harness.recordVersion(t, deploymodels.WorkflowVersionBumpMinor, deploymodels.VersionTriggerUserRequest)
 	harness.resetRecording()
 	inner := &versionedTestDeployService{outcome: versionedTestCanaryPassed}
 
@@ -209,7 +209,7 @@ func TestCanaryPassWithALiveVersionChangesNothing(t *testing.T) {
 func TestFirstVersionPromotionNeverChangesTheRunResult(t *testing.T) {
 	t.Run("promotion fails", func(t *testing.T) {
 		harness := newVersionTestHarness(t)
-		harness.recordVersion(t, models.WorkflowVersionBumpInitial, models.VersionTriggerInitial)
+		harness.recordVersion(t, deploymodels.WorkflowVersionBumpInitial, deploymodels.VersionTriggerInitial)
 		harness.forgeStore.failingWritePath = "versions/live.json"
 		inner := &versionedTestDeployService{outcome: versionedTestCanaryPassed}
 		logBuffer := &bytes.Buffer{}
@@ -218,7 +218,7 @@ func TestFirstVersionPromotionNeverChangesTheRunResult(t *testing.T) {
 
 		outcome, err := service.StartRun(context.Background(), true)
 
-		if err != nil || outcome.Status != models.RunStatusSucceeded {
+		if err != nil || outcome.Status != deploymodels.RunStatusSucceeded {
 			t.Fatalf("expected the succeeded run unchanged, got %+v, %v", outcome, err)
 		}
 		if !strings.Contains(logBuffer.String(), firstVersionPromoteFailedLog) {

@@ -9,7 +9,7 @@ import (
 
 	"harness_cli/internal/apperrors/executionerrors"
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/sharedmodels"
 )
 
 // execTestPersonaYAMLBody is a valid persona file without its name line or gates block.
@@ -130,8 +130,8 @@ func TestExecInputOpenerOpensAValidAnswerFile(t *testing.T) {
 	if err := os.WriteFile(path, []byte(`{"schema_version": 1, "answers": {"q-trigger": "daily"}}`), 0o600); err != nil {
 		t.Fatalf("could not write %s: %v", path, err)
 	}
-	question := models.Question{ID: "q-trigger", Slot: "trigger", Kind: models.QuestionKindSingleChoice, Text: "When?",
-		Options: []models.QuestionOption{{Value: "daily"}, {Value: "weekly"}}, Default: "weekly"}
+	question := sharedmodels.Question{ID: "q-trigger", Slot: "trigger", Kind: sharedmodels.QuestionKindSingleChoice, Text: "When?",
+		Options: []sharedmodels.QuestionOption{{Value: "daily"}, {Value: "weekly"}}, Default: "weekly"}
 
 	answerFilePrompter, openError := NewExecInputOpener().OpenAnswerFile(path)
 	if openError != nil || answerFilePrompter == nil {

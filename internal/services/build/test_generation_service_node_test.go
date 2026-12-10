@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
 )
@@ -35,7 +35,7 @@ type testGenerationRealProject struct {
 
 // testGenerationBuildRealProject skips when node ≥ 22.18 is missing; otherwise it compiles the spec with S34 into a
 // temporary folder whose name has a space, and generates the node tests into the same folder.
-func testGenerationBuildRealProject(t *testing.T, spec *models.WorkflowSpec) testGenerationRealProject {
+func testGenerationBuildRealProject(t *testing.T, spec *designmodels.WorkflowSpec) testGenerationRealProject {
 	t.Helper()
 
 	nodeCommand := typeScriptNodeCommandOrSkip(t)
@@ -215,7 +215,7 @@ func (project testGenerationRealProject) fillFixturesAndBodies(t *testing.T) {
 }
 
 // testGenerationFilledRealProject builds the all-kinds project (or a changed copy of it) with every fixture filled.
-func testGenerationFilledRealProject(t *testing.T, spec *models.WorkflowSpec) testGenerationRealProject {
+func testGenerationFilledRealProject(t *testing.T, spec *designmodels.WorkflowSpec) testGenerationRealProject {
 	t.Helper()
 
 	project := testGenerationBuildRealProject(t, spec)
@@ -241,7 +241,7 @@ func TestGeneratedActionTestsPassOnTheCompiledWrapperWithRealNode(t *testing.T) 
 
 // testGenerationAllKindsWithActionRetry returns the all-kinds spec with these retry policies on the fetch read and the
 // publish external write, and this replay mode on publish.
-func testGenerationAllKindsWithActionRetry(fetchRetry *models.RetryPolicy, publishRetry *models.RetryPolicy, publishReplay string) *models.WorkflowSpec {
+func testGenerationAllKindsWithActionRetry(fetchRetry *designmodels.RetryPolicy, publishRetry *designmodels.RetryPolicy, publishReplay string) *designmodels.WorkflowSpec {
 	spec := testGenerationAllKindsSpec()
 	for index := range spec.Nodes {
 		if spec.Nodes[index].ID == "fetch" {
@@ -260,8 +260,8 @@ func testGenerationAllKindsWithActionRetry(fetchRetry *models.RetryPolicy, publi
 // paths and replays a fault after the effect under the same idempotency key.
 func TestGeneratedActionTestsFollowRetryMaxZeroAndSafeReplayWithRealNode(t *testing.T) {
 	t.Run("retry.max 0 on a read and an unsafe write", func(t *testing.T) {
-		noRetry := &models.RetryPolicy{Max: 0}
-		project := testGenerationFilledRealProject(t, testGenerationAllKindsWithActionRetry(noRetry, noRetry, models.NodeReplayUnsafe))
+		noRetry := &designmodels.RetryPolicy{Max: 0}
+		project := testGenerationFilledRealProject(t, testGenerationAllKindsWithActionRetry(noRetry, noRetry, designmodels.NodeReplayUnsafe))
 
 		readTestNames := append([]string{"contract: read_rows request and response"}, testGenerationErrorPathNames()...)
 		project.expectPass(t, "tests/nodes/fetch.test.ts", readTestNames...)
@@ -269,9 +269,9 @@ func TestGeneratedActionTestsFollowRetryMaxZeroAndSafeReplayWithRealNode(t *test
 		project.expectPass(t, "tests/nodes/publish.test.ts", writeTestNames...)
 	})
 	t.Run("replay: safe write retried on every failure", func(t *testing.T) {
-		fetchRetry := &models.RetryPolicy{On: []string{"5xx"}, Max: 2, Backoff: models.RetryBackoffExponential}
-		safeRetry := &models.RetryPolicy{On: []string{"429", "5xx", "timeout"}, Max: 3, Backoff: models.RetryBackoffExponential, RespectRetryAfter: true}
-		project := testGenerationFilledRealProject(t, testGenerationAllKindsWithActionRetry(fetchRetry, safeRetry, models.NodeReplaySafe))
+		fetchRetry := &designmodels.RetryPolicy{On: []string{"5xx"}, Max: 2, Backoff: designmodels.RetryBackoffExponential}
+		safeRetry := &designmodels.RetryPolicy{On: []string{"429", "5xx", "timeout"}, Max: 3, Backoff: designmodels.RetryBackoffExponential, RespectRetryAfter: true}
+		project := testGenerationFilledRealProject(t, testGenerationAllKindsWithActionRetry(fetchRetry, safeRetry, designmodels.NodeReplaySafe))
 
 		writeTestNames := append([]string{"contract: create_post request and response", "idempotency: two runs, one effect", "idempotency: fault after effect"}, testGenerationErrorPathNames()...)
 		project.expectPass(t, "tests/nodes/publish.test.ts", writeTestNames...)
@@ -324,7 +324,7 @@ func TestGeneratedTransformTestsPassAndCatchImpureBodiesWithRealNode(t *testing.
 }
 
 // testGenerationAllKindsWithoutReviewMutants returns the all-kinds spec whose check node declares no mutants (E10).
-func testGenerationAllKindsWithoutReviewMutants() *models.WorkflowSpec {
+func testGenerationAllKindsWithoutReviewMutants() *designmodels.WorkflowSpec {
 	spec := testGenerationAllKindsSpec()
 	for index := range spec.Nodes {
 		if spec.Nodes[index].ID == "review" {
@@ -412,7 +412,7 @@ func TestGeneratedHumanTestsExerciseRejectAndTimeoutWithRealNode(t *testing.T) {
 
 // testGenerationAllKindsWithoutTriggerNode returns the all-kinds spec in UTC without its trigger node, so the
 // workflow trigger gets tests/nodes/_trigger.test.ts.
-func testGenerationAllKindsWithoutTriggerNode() *models.WorkflowSpec {
+func testGenerationAllKindsWithoutTriggerNode() *designmodels.WorkflowSpec {
 	spec := testGenerationAllKindsSpec()
 	spec.Trigger.Timezone = "UTC"
 	spec.Nodes = spec.Nodes[1:]
@@ -465,7 +465,7 @@ func TestGeneratedStoreWaitAndMapTestsPassWithRealNode(t *testing.T) {
 
 // testGenerationAllKindsWithAsserts returns the all-kinds spec with these shape asserts and, when fetchFixtures is
 // false, a fetch node with an assert but no recording.
-func testGenerationAllKindsWithAsserts(shapeAsserts []string, fetchFixtures bool) *models.WorkflowSpec {
+func testGenerationAllKindsWithAsserts(shapeAsserts []string, fetchFixtures bool) *designmodels.WorkflowSpec {
 	spec := testGenerationAllKindsSpec()
 	for index := range spec.Nodes {
 		if spec.Nodes[index].ID == "shape" {

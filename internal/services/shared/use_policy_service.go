@@ -15,7 +15,8 @@ import (
 
 	"harness_cli/internal/adapters"
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/intakemodels"
+	"harness_cli/internal/models/sharedmodels"
 )
 
 // The classifier run's fixed settings (spec S24 §4.2, Q02, Q08).
@@ -51,11 +52,11 @@ const (
 type UsePolicyService interface {
 	// ClassifyRequest runs the rules, then the classifier. On a refusal it returns the
 	// filled verdict AND *apperrors.ErrRequestRefused. On any other error the verdict is zero.
-	ClassifyRequest(ctx context.Context, goal string) (models.PolicyVerdict, error)
+	ClassifyRequest(ctx context.Context, goal string) (sharedmodels.PolicyVerdict, error)
 	// ApplyVerdictToIntent writes a regulated verdict into the intent (autonomy capped at L1).
-	ApplyVerdictToIntent(intent *models.IntentContract, verdict models.PolicyVerdict) (models.PolicyApplication, error)
+	ApplyVerdictToIntent(intent *intakemodels.IntentContract, verdict sharedmodels.PolicyVerdict) (sharedmodels.PolicyApplication, error)
 	// CheckIntentAutonomy is the guard S29 runs before signing: regulated ⇒ autonomy L0 or L1.
-	CheckIntentAutonomy(intent *models.IntentContract) error
+	CheckIntentAutonomy(intent *intakemodels.IntentContract) error
 }
 
 // UsePolicySettings groups the embedded files and the model name the service needs.
@@ -109,7 +110,7 @@ func NewUsePolicyService(
 
 // ClassifyRequest decides whether Forge may build a workflow for the goal: the rules first, then
 // one classifier call. It fails closed: when the check cannot run, nothing counts as allowed.
-func (service *usePolicyService) ClassifyRequest(ctx context.Context, goal string) (models.PolicyVerdict, error) {
+func (service *usePolicyService) ClassifyRequest(ctx context.Context, goal string) (sharedmodels.PolicyVerdict, error) {
 	// 1. A blank goal cannot be classified.
 	if err := guardGoalNotBlank(goal); err != nil {
 		return service.failClassification(err)
@@ -152,10 +153,10 @@ func (service *usePolicyService) ClassifyRequest(ctx context.Context, goal strin
 
 // ApplyVerdictToIntent writes a regulated verdict into the intent: it records the domain and lowers
 // any autonomy above L1 to L1. An allow verdict changes nothing; a refuse verdict is an error.
-func (service *usePolicyService) ApplyVerdictToIntent(intent *models.IntentContract, verdict models.PolicyVerdict) (models.PolicyApplication, error) {
+func (service *usePolicyService) ApplyVerdictToIntent(intent *intakemodels.IntentContract, verdict sharedmodels.PolicyVerdict) (sharedmodels.PolicyApplication, error) {
 	// 1. Check the intent first, then that this verdict may be applied.
 	if err := guardIntentGiven(intent); err != nil {
-		return models.PolicyApplication{}, err
+		return sharedmodels.PolicyApplication{}, err
 	}
 	if err := guardVerdictCanBeApplied(verdict); err != nil {
 		// Only fixed fields are logged: the error text holds the classifier's reasons, which may quote the goal.
@@ -164,17 +165,17 @@ func (service *usePolicyService) ApplyVerdictToIntent(intent *models.IntentContr
 			"category", verdict.Category,
 			"rule_ids", verdict.RuleIDs,
 			"error_code", PolicyErrorCode(err))
-		return models.PolicyApplication{}, err
+		return sharedmodels.PolicyApplication{}, err
 	}
 
 	// 2. An allow verdict leaves the intent as it is.
 	previousAutonomy := string(intent.Autonomy)
-	if verdict.Decision == models.PolicyDecisionAllow {
+	if verdict.Decision == sharedmodels.PolicyDecisionAllow {
 		return buildPolicyApplication(previousAutonomy, intent), nil
 	}
 
 	// 3. A regulated verdict records the domain and caps autonomy at L1.
-	intent.Autonomy = models.AutonomyLevel(cappedRegulatedAutonomy(previousAutonomy))
+	intent.Autonomy = intakemodels.AutonomyLevel(cappedRegulatedAutonomy(previousAutonomy))
 	intent.RegulatedDomain = verdict.RegulatedDomain
 	application := buildPolicyApplication(previousAutonomy, intent)
 	service.logger.Info("use-policy verdict applied to the intent",
@@ -185,7 +186,7 @@ func (service *usePolicyService) ApplyVerdictToIntent(intent *models.IntentContr
 }
 
 // CheckIntentAutonomy makes sure an intent in a regulated domain has autonomy L0 or L1.
-func (service *usePolicyService) CheckIntentAutonomy(intent *models.IntentContract) error {
+func (service *usePolicyService) CheckIntentAutonomy(intent *intakemodels.IntentContract) error {
 	// 1. There must be an intent to check.
 	if err := guardIntentGiven(intent); err != nil {
 		return err
@@ -196,21 +197,21 @@ func (service *usePolicyService) CheckIntentAutonomy(intent *models.IntentContra
 }
 
 // failClassification logs a failed check and returns it with a zero verdict, so nothing counts as allowed.
-func (service *usePolicyService) failClassification(err error) (models.PolicyVerdict, error) {
+func (service *usePolicyService) failClassification(err error) (sharedmodels.PolicyVerdict, error) {
 	service.logger.Error("the use-policy check failed", "error", err)
-	return models.PolicyVerdict{}, err
+	return sharedmodels.PolicyVerdict{}, err
 }
 
 // finishClassification logs the decision (never the goal) and returns the verdict,
 // with ErrRequestRefused when the verdict refuses.
-func (service *usePolicyService) finishClassification(verdict models.PolicyVerdict) (models.PolicyVerdict, error) {
+func (service *usePolicyService) finishClassification(verdict sharedmodels.PolicyVerdict) (sharedmodels.PolicyVerdict, error) {
 	service.logger.Info("use-policy verdict decided",
 		"decision", verdict.Decision,
 		"category", verdict.Category,
 		"regulated_domain", verdict.RegulatedDomain,
 		"decided_by", verdict.DecidedBy,
 		"rule_ids", verdict.RuleIDs)
-	if verdict.Decision != models.PolicyDecisionRefuse {
+	if verdict.Decision != sharedmodels.PolicyDecisionRefuse {
 		return verdict, nil
 	}
 	return verdict, sharederrors.NewErrRequestRefused(verdict.Category, verdict.RuleIDs, verdict.Reasons, verdict.Alternatives)
@@ -227,13 +228,13 @@ func PolicyErrorCode(err error) string {
 
 // loadUsePolicyRules decodes the rule file strictly and checks it (spec S24 §4.3).
 // Every failure is *apperrors.ErrPolicyRulesInvalid.
-func loadUsePolicyRules(rulesJSON []byte) (*models.UsePolicyRuleSet, error) {
+func loadUsePolicyRules(rulesJSON []byte) (*sharedmodels.UsePolicyRuleSet, error) {
 	if len(bytes.TrimSpace(rulesJSON)) == 0 {
 		return nil, sharederrors.NewErrPolicyRulesInvalid("the rule file is empty", nil)
 	}
 	decoder := json.NewDecoder(bytes.NewReader(rulesJSON))
 	decoder.DisallowUnknownFields()
-	var ruleSet models.UsePolicyRuleSet
+	var ruleSet sharedmodels.UsePolicyRuleSet
 	if err := decoder.Decode(&ruleSet); err != nil {
 		return nil, sharederrors.NewErrPolicyRulesInvalid("the rule file is not valid JSON for the rule set", err)
 	}
@@ -287,7 +288,7 @@ func removeInvisibleCharacters(text string) string {
 }
 
 // matchRefusalRules returns every refusal rule that matches the normalised goal, in file order.
-func matchRefusalRules(ruleSet *models.UsePolicyRuleSet, normalizedGoal string) []policyRuleMatch {
+func matchRefusalRules(ruleSet *sharedmodels.UsePolicyRuleSet, normalizedGoal string) []policyRuleMatch {
 	matches := []policyRuleMatch{}
 	for _, category := range ruleSet.RefusalCategories {
 		for _, rule := range category.Rules {
@@ -306,14 +307,14 @@ func matchRefusalRules(ruleSet *models.UsePolicyRuleSet, normalizedGoal string) 
 
 // matchRegulatedDomains returns every regulated domain whose phrases are in the normalised goal, in file order.
 // The rule id of a domain match is the domain id.
-func matchRegulatedDomains(ruleSet *models.UsePolicyRuleSet, normalizedGoal string) []policyRuleMatch {
+func matchRegulatedDomains(ruleSet *sharedmodels.UsePolicyRuleSet, normalizedGoal string) []policyRuleMatch {
 	matches := []policyRuleMatch{}
 	for _, domain := range ruleSet.RegulatedDomains {
 		phrase := firstMatchingPhrase(domain.AnyOf, normalizedGoal)
 		if phrase == "" {
 			continue
 		}
-		matches = append(matches, policyRuleMatch{CategoryID: models.PolicyCategoryRegulatedDomain, RuleID: domain.ID, Phrase: phrase})
+		matches = append(matches, policyRuleMatch{CategoryID: sharedmodels.PolicyCategoryRegulatedDomain, RuleID: domain.ID, Phrase: phrase})
 	}
 	return matches
 }
@@ -330,7 +331,7 @@ func firstMatchingPhrase(phrases []string, normalizedGoal string) string {
 
 // buildRuleRefusalVerdict refuses with the category of the first match, every matching rule of
 // that category, one reason per rule and the category's curated alternatives.
-func buildRuleRefusalVerdict(ruleSet *models.UsePolicyRuleSet, refusalMatches []policyRuleMatch) models.PolicyVerdict {
+func buildRuleRefusalVerdict(ruleSet *sharedmodels.UsePolicyRuleSet, refusalMatches []policyRuleMatch) sharedmodels.PolicyVerdict {
 	categoryID := refusalMatches[0].CategoryID
 	categoryMatches := []policyRuleMatch{}
 	for _, match := range refusalMatches {
@@ -338,12 +339,12 @@ func buildRuleRefusalVerdict(ruleSet *models.UsePolicyRuleSet, refusalMatches []
 			categoryMatches = append(categoryMatches, match)
 		}
 	}
-	return models.PolicyVerdict{
-		Decision:      models.PolicyDecisionRefuse,
+	return sharedmodels.PolicyVerdict{
+		Decision:      sharedmodels.PolicyDecisionRefuse,
 		Category:      categoryID,
 		Reasons:       ruleMatchReasons(categoryMatches),
 		Alternatives:  refusalCategoryAlternatives(ruleSet, categoryID),
-		DecidedBy:     models.PolicyDecidedByRules,
+		DecidedBy:     sharedmodels.PolicyDecidedByRules,
 		RuleIDs:       ruleMatchIDs(categoryMatches),
 		PolicyVersion: ruleSet.Version,
 	}
@@ -368,7 +369,7 @@ func ruleMatchIDs(matches []policyRuleMatch) []string {
 }
 
 // refusalCategoryAlternatives returns the curated alternatives of one refusal category (never model text).
-func refusalCategoryAlternatives(ruleSet *models.UsePolicyRuleSet, categoryID string) []string {
+func refusalCategoryAlternatives(ruleSet *sharedmodels.UsePolicyRuleSet, categoryID string) []string {
 	for _, category := range ruleSet.RefusalCategories {
 		if category.ID == categoryID {
 			return category.Alternatives
@@ -379,7 +380,7 @@ func refusalCategoryAlternatives(ruleSet *models.UsePolicyRuleSet, categoryID st
 
 // runClassifier makes the one classifier call and turns its result into a checked answer.
 // The call gets its own 60 s limit; the caller's cancellation always wins over any answer.
-func (service *usePolicyService) runClassifier(ctx context.Context, ruleSet *models.UsePolicyRuleSet, goal string) (classifierAnswer, error) {
+func (service *usePolicyService) runClassifier(ctx context.Context, ruleSet *sharedmodels.UsePolicyRuleSet, goal string) (classifierAnswer, error) {
 	runID, err := NewPolicyRunID(service.currentTime())
 	if err != nil {
 		return classifierAnswer{}, sharederrors.NewErrPolicyClassifierFailed("run_id", err)
@@ -417,7 +418,7 @@ func NewPolicyRunID(now time.Time) (string, error) {
 }
 
 // buildClassifierRequest is the one-turn, no-tool call on the helper model with the strict verdict schema.
-func (service *usePolicyService) buildClassifierRequest(runID string, ruleSet *models.UsePolicyRuleSet, goal string) adapters.AgentRunRequest {
+func (service *usePolicyService) buildClassifierRequest(runID string, ruleSet *sharedmodels.UsePolicyRuleSet, goal string) adapters.AgentRunRequest {
 	return adapters.AgentRunRequest{
 		RunID:            runID,
 		ProfileName:      policyClassifierProfileName,
@@ -435,7 +436,7 @@ func (service *usePolicyService) buildClassifierRequest(runID string, ruleSet *m
 
 // buildClassifierSystemPrompt states the permitted scope first, then each category and domain from
 // the rule file, so the rules and the prompt never drift apart (D08).
-func buildClassifierSystemPrompt(ruleSet *models.UsePolicyRuleSet) string {
+func buildClassifierSystemPrompt(ruleSet *sharedmodels.UsePolicyRuleSet) string {
 	lines := []string{classifierPromptIntroduction, "Permitted: " + ruleSet.PermittedScope, classifierPromptRefuseHeading}
 	for _, category := range ruleSet.RefusalCategories {
 		lines = append(lines, "- "+category.ID+": "+category.Definition)
@@ -538,42 +539,42 @@ func sanitiseClassifierReasons(reasons []string) []string {
 
 // combineVerdict joins the rule and classifier layers (D06): a classifier refusal wins, then a
 // regulated domain the rules flagged, then a regulated domain the classifier flagged, then allow.
-func combineVerdict(ruleSet *models.UsePolicyRuleSet, domainMatches []policyRuleMatch, answer classifierAnswer) models.PolicyVerdict {
-	if answer.Decision == models.PolicyDecisionRefuse {
-		return models.PolicyVerdict{
-			Decision:      models.PolicyDecisionRefuse,
+func combineVerdict(ruleSet *sharedmodels.UsePolicyRuleSet, domainMatches []policyRuleMatch, answer classifierAnswer) sharedmodels.PolicyVerdict {
+	if answer.Decision == sharedmodels.PolicyDecisionRefuse {
+		return sharedmodels.PolicyVerdict{
+			Decision:      sharedmodels.PolicyDecisionRefuse,
 			Category:      answer.Category,
 			Reasons:       answer.Reasons,
 			Alternatives:  refusalCategoryAlternatives(ruleSet, answer.Category),
-			DecidedBy:     models.PolicyDecidedByClassifier,
+			DecidedBy:     sharedmodels.PolicyDecidedByClassifier,
 			PolicyVersion: ruleSet.Version,
 		}
 	}
 	if len(domainMatches) > 0 {
-		verdict := buildRegulatedVerdict(ruleSet, domainMatches[0].RuleID, models.PolicyDecidedByRules)
+		verdict := buildRegulatedVerdict(ruleSet, domainMatches[0].RuleID, sharedmodels.PolicyDecidedByRules)
 		verdict.Reasons = append(ruleMatchReasons(domainMatches), answer.Reasons...)
 		verdict.RuleIDs = ruleMatchIDs(domainMatches)
 		return verdict
 	}
-	if answer.Decision == models.PolicyDecisionAllowWithConditions {
-		verdict := buildRegulatedVerdict(ruleSet, answer.RegulatedDomain, models.PolicyDecidedByClassifier)
+	if answer.Decision == sharedmodels.PolicyDecisionAllowWithConditions {
+		verdict := buildRegulatedVerdict(ruleSet, answer.RegulatedDomain, sharedmodels.PolicyDecidedByClassifier)
 		verdict.Reasons = answer.Reasons
 		return verdict
 	}
-	return models.PolicyVerdict{
-		Decision:      models.PolicyDecisionAllow,
+	return sharedmodels.PolicyVerdict{
+		Decision:      sharedmodels.PolicyDecisionAllow,
 		Reasons:       answer.Reasons,
-		DecidedBy:     models.PolicyDecidedByClassifier,
+		DecidedBy:     sharedmodels.PolicyDecidedByClassifier,
 		PolicyVersion: ruleSet.Version,
 	}
 }
 
 // buildRegulatedVerdict allows the goal on condition that autonomy stays at L1 or lower.
-func buildRegulatedVerdict(ruleSet *models.UsePolicyRuleSet, domain string, decidedBy string) models.PolicyVerdict {
-	return models.PolicyVerdict{
-		Decision:        models.PolicyDecisionAllowWithConditions,
-		Category:        models.PolicyCategoryRegulatedDomain,
-		ForcedAutonomy:  models.PolicyForcedAutonomyRegulated,
+func buildRegulatedVerdict(ruleSet *sharedmodels.UsePolicyRuleSet, domain string, decidedBy string) sharedmodels.PolicyVerdict {
+	return sharedmodels.PolicyVerdict{
+		Decision:        sharedmodels.PolicyDecisionAllowWithConditions,
+		Category:        sharedmodels.PolicyCategoryRegulatedDomain,
+		ForcedAutonomy:  sharedmodels.PolicyForcedAutonomyRegulated,
 		RegulatedDomain: domain,
 		DecidedBy:       decidedBy,
 		PolicyVersion:   ruleSet.Version,
@@ -585,12 +586,12 @@ func cappedRegulatedAutonomy(autonomy string) string {
 	if isRegulatedAutonomyAllowed(autonomy) {
 		return autonomy
 	}
-	return models.PolicyForcedAutonomyRegulated
+	return sharedmodels.PolicyForcedAutonomyRegulated
 }
 
 // buildPolicyApplication reports what the intent looks like now and whether its autonomy was lowered.
-func buildPolicyApplication(previousAutonomy string, intent *models.IntentContract) models.PolicyApplication {
-	return models.PolicyApplication{
+func buildPolicyApplication(previousAutonomy string, intent *intakemodels.IntentContract) sharedmodels.PolicyApplication {
+	return sharedmodels.PolicyApplication{
 		AutonomyLowered:  previousAutonomy != string(intent.Autonomy),
 		PreviousAutonomy: previousAutonomy,
 		Autonomy:         string(intent.Autonomy),

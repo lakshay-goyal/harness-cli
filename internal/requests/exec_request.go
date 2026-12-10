@@ -5,7 +5,7 @@ import (
 	"strings"
 
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/benchmodels"
 	"harness_cli/internal/validators"
 )
 
@@ -91,7 +91,7 @@ func requireKnownAblation(field string, name string) error {
 		return nil
 	}
 	knownNames := []string{}
-	for _, ablation := range models.Ablations {
+	for _, ablation := range benchmodels.Ablations {
 		if name == ablation.Name {
 			return nil
 		}

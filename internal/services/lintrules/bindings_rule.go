@@ -6,7 +6,7 @@ import (
 	"sort"
 	"strings"
 
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/designmodels"
 )
 
 // BindingsRuleID is the id of the rule that checks every node input binding.
@@ -46,14 +46,14 @@ func (rule bindingsRule) Title() string { return bindingsRuleTitle }
 
 // Check looks at every input of every node, in node order and then input-name order,
 // and gives each binding at most one finding: its first problem, or a warning.
-func (rule bindingsRule) Check(input LintInput) []models.LintFinding {
+func (rule bindingsRule) Check(input LintInput) []designmodels.LintFinding {
 	spec := input.Spec
 	if spec == nil {
 		return nil
 	}
 	graph := buildSpecGraph(spec)
 
-	var findings []models.LintFinding
+	var findings []designmodels.LintFinding
 	for index, node := range spec.Nodes {
 		if !graph.isFirstNodeWithID(index, node.ID) {
 			continue
@@ -83,26 +83,26 @@ func sortedBindingInputNames(inputs map[string]string) []string {
 
 // checkBinding returns the severity and message of the binding's first problem, or "" and "" when it is fine.
 // The checks run in order: bound, shape, known producer, not itself, upstream, schema, then the field walk.
-func checkBinding(spec *models.WorkflowSpec, graph specGraph, consumerID string, inputName string, binding string) (string, string) {
+func checkBinding(spec *designmodels.WorkflowSpec, graph specGraph, consumerID string, inputName string, binding string) (string, string) {
 	opening := fmt.Sprintf("input %s of %s", DisplayName(inputName), DisplayName(consumerID))
 	if isBlank(binding) {
-		return models.LintSeverityError, opening + " is not bound"
+		return designmodels.LintSeverityError, opening + " is not bound"
 	}
 	if !inputBindingPattern.MatchString(binding) {
-		return models.LintSeverityError, fmt.Sprintf("%s binds %s, which is not <node>.out or <node>.out.<field>", opening, DisplayName(binding))
+		return designmodels.LintSeverityError, fmt.Sprintf("%s binds %s, which is not <node>.out or <node>.out.<field>", opening, DisplayName(binding))
 	}
 
 	bindingParts := strings.Split(binding, ".")
 	producerID := bindingParts[0]
 	shownProducer := DisplayName(producerID)
 	if !graph.isKnownNode(producerID) {
-		return models.LintSeverityError, fmt.Sprintf("%s binds unknown node %s", opening, shownProducer)
+		return designmodels.LintSeverityError, fmt.Sprintf("%s binds unknown node %s", opening, shownProducer)
 	}
 	if producerID == consumerID {
-		return models.LintSeverityError, opening + " binds its own output"
+		return designmodels.LintSeverityError, opening + " binds its own output"
 	}
 	if !graph.reachableFrom(producerID)[consumerID] {
-		return models.LintSeverityError, fmt.Sprintf("%s binds %s, but %s is not upstream of %s (no edge path)",
+		return designmodels.LintSeverityError, fmt.Sprintf("%s binds %s, but %s is not upstream of %s (no edge path)",
 			opening, shownProducer, shownProducer, DisplayName(consumerID))
 	}
 
@@ -113,24 +113,24 @@ func checkBinding(spec *models.WorkflowSpec, graph specGraph, consumerID string,
 
 // checkBoundSchema checks that the producer's output schema exists and that the bound fields exist, are typed
 // and are required. It gives an error for the first problem, or a warning when some field is optional.
-func checkBoundSchema(spec *models.WorkflowSpec, producer models.SpecNode, consumerID string, opening string, binding string, fieldNames []string) (string, string) {
+func checkBoundSchema(spec *designmodels.WorkflowSpec, producer designmodels.SpecNode, consumerID string, opening string, binding string, fieldNames []string) (string, string) {
 	shownProducer := DisplayName(producer.ID)
 	schemaName := producer.Out.Schema
 	if isBlank(schemaName) {
-		return models.LintSeverityError, fmt.Sprintf("%s binds %s, which declares no output schema", opening, shownProducer)
+		return designmodels.LintSeverityError, fmt.Sprintf("%s binds %s, which declares no output schema", opening, shownProducer)
 	}
 	schema, found := spec.Schemas[schemaName]
 	if !found {
-		return models.LintSeverityError, fmt.Sprintf("%s binds %s, whose schema %s is not in schemas", opening, shownProducer, DisplayName(schemaName))
+		return designmodels.LintSeverityError, fmt.Sprintf("%s binds %s, whose schema %s is not in schemas", opening, shownProducer, DisplayName(schemaName))
 	}
 
 	shownBinding := DisplayName(binding)
 	fieldProblem, everyFieldRequired := walkSchemaFields(schemaName, schema, fieldNames, shownBinding)
 	if fieldProblem != "" {
-		return models.LintSeverityError, fmt.Sprintf("%s binds %s: %s", opening, shownBinding, fieldProblem)
+		return designmodels.LintSeverityError, fmt.Sprintf("%s binds %s: %s", opening, shownBinding, fieldProblem)
 	}
 	if !everyFieldRequired {
-		return models.LintSeverityWarning, fmt.Sprintf("%s binds %s, which %s does not require; %s may receive no value",
+		return designmodels.LintSeverityWarning, fmt.Sprintf("%s binds %s, which %s does not require; %s may receive no value",
 			opening, shownBinding, DisplayName(schemaName), DisplayName(consumerID))
 	}
 	return "", ""
@@ -138,7 +138,7 @@ func checkBoundSchema(spec *models.WorkflowSpec, producer models.SpecNode, consu
 
 // walkSchemaFields follows the field names down from the schema. It returns the first problem ("" when none)
 // and whether every field on the way is in its parent's required list.
-func walkSchemaFields(schemaName string, schema models.JSONSchemaSubset, fieldNames []string, shownBinding string) (string, bool) {
+func walkSchemaFields(schemaName string, schema designmodels.JSONSchemaSubset, fieldNames []string, shownBinding string) (string, bool) {
 	current := schema
 	everyFieldRequired := true
 	for _, fieldName := range fieldNames {

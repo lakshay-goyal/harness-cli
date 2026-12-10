@@ -9,7 +9,8 @@ import (
 
 	"harness_cli/internal/apperrors/designerrors"
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/repositories/verifyrepositories"
 	"harness_cli/internal/services/build"
 	"harness_cli/internal/services/design"
@@ -19,7 +20,7 @@ import (
 
 // LintBuildStateReader reads the project state. PhaseService satisfies it.
 type LintBuildStateReader interface {
-	CurrentState() (*models.ProjectState, error)
+	CurrentState() (*sharedmodels.ProjectState, error)
 }
 
 // lintBuildStateReader gives S84's lint the project state, and treats "no project yet" as "not built yet".
@@ -36,11 +37,11 @@ func NewLintBuildStateReader(phaseService shared.PhaseService) LintBuildStateRea
 }
 
 // CurrentState returns the project state, or an empty state when there is no project.
-func (reader lintBuildStateReader) CurrentState() (*models.ProjectState, error) {
+func (reader lintBuildStateReader) CurrentState() (*sharedmodels.ProjectState, error) {
 	state, err := reader.phaseService.CurrentState()
 	var projectNotFoundError *sharederrors.ErrProjectNotFound
 	if errors.As(err, &projectNotFoundError) {
-		return &models.ProjectState{}, nil
+		return &sharedmodels.ProjectState{}, nil
 	}
 	return state, err
 }
@@ -60,7 +61,7 @@ func lintNodeTestFilePath(nodeID string) string {
 
 // lintEvalSetPath is the eval set path of an llm node. A path the spec chose must stay inside the project
 // folder and end in .jsonl, or it is a bad input (exit 2).
-func lintEvalSetPath(node models.SpecNode) (string, error) {
+func lintEvalSetPath(node designmodels.SpecNode) (string, error) {
 	chosenPath := node.Verify.Evals
 	if chosenPath == "" {
 		return EvalSetPath(node), nil
@@ -73,28 +74,28 @@ func lintEvalSetPath(node models.SpecNode) (string, error) {
 }
 
 // isBuildDone says whether the build passed and its newest build_compiled gate was approved.
-func isBuildDone(state *models.ProjectState) bool {
-	if state == nil || state.Phases[models.PhaseBuild].Status != models.PhaseStatusPassed {
+func isBuildDone(state *sharedmodels.ProjectState) bool {
+	if state == nil || state.Phases[sharedmodels.PhaseBuild].Status != sharedmodels.PhaseStatusPassed {
 		return false
 	}
 	for index := len(state.Gates) - 1; index >= 0; index-- {
-		if state.Gates[index].Gate == models.GateBuildCompiled {
-			return state.Gates[index].Decision == models.GateDecisionApproved
+		if state.Gates[index].Gate == sharedmodels.GateBuildCompiled {
+			return state.Gates[index].Decision == sharedmodels.GateDecisionApproved
 		}
 	}
 	return false
 }
 
 // isVerifyPassed says whether the verify phase passed for the current build.
-func isVerifyPassed(state *models.ProjectState) bool {
+func isVerifyPassed(state *sharedmodels.ProjectState) bool {
 	if state == nil {
 		return false
 	}
-	return state.Phases[models.PhaseVerify].Status == models.PhaseStatusPassed
+	return state.Phases[sharedmodels.PhaseVerify].Status == sharedmodels.PhaseStatusPassed
 }
 
 // lintNodeHasVerifyBlock says whether a node has any verify content.
-func lintNodeHasVerifyBlock(verify models.NodeVerify) bool {
+func lintNodeHasVerifyBlock(verify designmodels.NodeVerify) bool {
 	return len(verify.Fixtures) > 0 || len(verify.Assert) > 0 || verify.Evals != "" ||
 		verify.Rubric != "" || len(verify.ContractTests) > 0 || len(verify.Mutants) > 0
 }
@@ -108,7 +109,7 @@ type lintTestEvidence struct {
 
 // buildLintTestIndex maps every covered success criterion to the ids of the nodes that really have tests.
 // It returns the index and how many nodes were counted without reading their layer-two artifacts.
-func buildLintTestIndex(spec *models.WorkflowSpec, evidence lintTestEvidence, checkLayerTwoArtifacts bool) (map[string][]string, int, error) {
+func buildLintTestIndex(spec *designmodels.WorkflowSpec, evidence lintTestEvidence, checkLayerTwoArtifacts bool) (map[string][]string, int, error) {
 	idsByCriterion := map[string]map[string]bool{}
 	pendingCount := 0
 
@@ -136,7 +137,7 @@ func buildLintTestIndex(spec *models.WorkflowSpec, evidence lintTestEvidence, ch
 }
 
 // addCoveredCriterionKeys makes every criterion the node covers a key, even when it gets no test id.
-func addCoveredCriterionKeys(idsByCriterion map[string]map[string]bool, node models.SpecNode) {
+func addCoveredCriterionKeys(idsByCriterion map[string]map[string]bool, node designmodels.SpecNode) {
 	for _, criterionID := range node.Covers {
 		if idsByCriterion[criterionID] == nil {
 			idsByCriterion[criterionID] = map[string]bool{}
@@ -147,7 +148,7 @@ func addCoveredCriterionKeys(idsByCriterion map[string]map[string]bool, node mod
 // checkNodeEvidence decides whether one node counts as tested (isTested) and whether it was only counted
 // without a read (isPending). Layer-two kinds count without a read until verify has passed, because
 // verify's own layer two creates those artifacts.
-func (evidence lintTestEvidence) checkNodeEvidence(spec *models.WorkflowSpec, node models.SpecNode, checkLayerTwoArtifacts bool) (isTested bool, isPending bool, err error) {
+func (evidence lintTestEvidence) checkNodeEvidence(spec *designmodels.WorkflowSpec, node designmodels.SpecNode, checkLayerTwoArtifacts bool) (isTested bool, isPending bool, err error) {
 	if isLayerTwoKind(node.Kind) && !checkLayerTwoArtifacts {
 		return true, true, nil
 	}
@@ -157,7 +158,7 @@ func (evidence lintTestEvidence) checkNodeEvidence(spec *models.WorkflowSpec, no
 
 // isLayerTwoKind says whether the tests of this node kind are made by verify's layer two.
 func isLayerTwoKind(kind string) bool {
-	return kind == models.NodeKindLLM || kind == models.NodeKindAgent || kind == models.NodeKindBranch
+	return kind == designmodels.NodeKindLLM || kind == designmodels.NodeKindAgent || kind == designmodels.NodeKindBranch
 }
 
 // sortedLintTestIndex turns the id sets into sorted lists. Every list is non-nil.
@@ -175,13 +176,13 @@ func sortedLintTestIndex(idsByCriterion map[string]map[string]bool) map[string][
 }
 
 // nodeHasTestEvidence picks the evidence check for the node's kind.
-func (evidence lintTestEvidence) nodeHasTestEvidence(spec *models.WorkflowSpec, node models.SpecNode) (bool, error) {
+func (evidence lintTestEvidence) nodeHasTestEvidence(spec *designmodels.WorkflowSpec, node designmodels.SpecNode) (bool, error) {
 	switch node.Kind {
-	case models.NodeKindLLM:
+	case designmodels.NodeKindLLM:
 		return evidence.hasEvalCases(node)
-	case models.NodeKindAgent:
+	case designmodels.NodeKindAgent:
 		return evidence.hasAgentTrajectory(spec, node)
-	case models.NodeKindBranch:
+	case designmodels.NodeKindBranch:
 		return evidence.hasEdgeTests(spec, node)
 	}
 	for _, kind := range build.NodeKindsWithTestFiles() {
@@ -193,7 +194,7 @@ func (evidence lintTestEvidence) nodeHasTestEvidence(spec *models.WorkflowSpec, 
 }
 
 // hasNodeTestFile checks the generated test file of a node.
-func (evidence lintTestEvidence) hasNodeTestFile(node models.SpecNode) (bool, error) {
+func (evidence lintTestEvidence) hasNodeTestFile(node designmodels.SpecNode) (bool, error) {
 	return evidence.fileExists(lintNodeTestFilePath(node.ID))
 }
 
@@ -207,7 +208,7 @@ func (evidence lintTestEvidence) fileExists(filePath string) (bool, error) {
 }
 
 // hasEvalCases checks that the eval set of an llm node has at least one case.
-func (evidence lintTestEvidence) hasEvalCases(node models.SpecNode) (bool, error) {
+func (evidence lintTestEvidence) hasEvalCases(node designmodels.SpecNode) (bool, error) {
 	evalPath, err := lintEvalSetPath(node)
 	if err != nil {
 		return false, err
@@ -223,7 +224,7 @@ func (evidence lintTestEvidence) hasEvalCases(node models.SpecNode) (bool, error
 }
 
 // hasAgentTrajectory checks for one trajectory of an agent node that was recorded without an infra failure.
-func (evidence lintTestEvidence) hasAgentTrajectory(spec *models.WorkflowSpec, node models.SpecNode) (bool, error) {
+func (evidence lintTestEvidence) hasAgentTrajectory(spec *designmodels.WorkflowSpec, node designmodels.SpecNode) (bool, error) {
 	trajectories, err := evidence.trajectorySource.CollectTrajectories(context.Background(), spec, node)
 	if err != nil {
 		return false, wrapLintEvidenceError(lintAgentArtifactText+node.ID, err)
@@ -237,7 +238,7 @@ func (evidence lintTestEvidence) hasAgentTrajectory(spec *models.WorkflowSpec, n
 }
 
 // hasEdgeTests checks that a branch node has an outgoing edge and an edge test file for every one.
-func (evidence lintTestEvidence) hasEdgeTests(spec *models.WorkflowSpec, node models.SpecNode) (bool, error) {
+func (evidence lintTestEvidence) hasEdgeTests(spec *designmodels.WorkflowSpec, node designmodels.SpecNode) (bool, error) {
 	foundOutgoingEdge := false
 	for _, edge := range spec.Edges {
 		if edge[0] != node.ID {

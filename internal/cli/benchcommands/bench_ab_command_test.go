@@ -10,7 +10,7 @@ import (
 	"harness_cli/internal/apperrors/bencherrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/dtos/benchdtos"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/benchmodels"
 	"harness_cli/internal/requests"
 )
 
@@ -22,53 +22,53 @@ const benchABCommandResultPath = ".forge-bench/ab/run-20261128T090000-a1b2c3/ab_
 
 // benchABCommandFakeService is a BenchABService that returns a fixed result and error and remembers the requests.
 type benchABCommandFakeService struct {
-	result   *models.ABResult
+	result   *benchmodels.ABResult
 	err      error
 	requests []requests.BenchABRequest
 }
 
 // RunAB remembers the request and returns the fixed answer.
-func (service *benchABCommandFakeService) RunAB(ctx context.Context, request requests.BenchABRequest) (*models.ABResult, error) {
+func (service *benchABCommandFakeService) RunAB(ctx context.Context, request requests.BenchABRequest) (*benchmodels.ABResult, error) {
 	service.requests = append(service.requests, request)
 	return service.result, service.err
 }
 
 // benchABCommandComparison is one available metric comparison.
-func benchABCommandComparison(name string, direction string, baselineValue float64, candidateValue float64, status string) models.ABMetricComparison {
-	return models.ABMetricComparison{
+func benchABCommandComparison(name string, direction string, baselineValue float64, candidateValue float64, status string) benchmodels.ABMetricComparison {
+	return benchmodels.ABMetricComparison{
 		Name: name, Direction: direction, BaselineAvailable: true, BaselineValue: baselineValue,
 		CandidateAvailable: true, CandidateValue: candidateValue, Status: status,
 	}
 }
 
 // benchABCommandShipResult is the §4.7 ship example: two pairs and two compared metrics.
-func benchABCommandShipResult() *models.ABResult {
-	return &models.ABResult{
-		SchemaVersion: models.CurrentABResultSchemaVersion, RunID: benchABCommandRunID, ResultPath: benchABCommandResultPath,
-		Baseline:        models.ABArm{BinaryPath: "/opt/forge-0.9.0/forge", Version: "forge 0.9.0"},
-		Candidate:       models.ABArm{BinaryPath: "/work/bin/forge", Version: "forge 0.10.0-dev"},
+func benchABCommandShipResult() *benchmodels.ABResult {
+	return &benchmodels.ABResult{
+		SchemaVersion: benchmodels.CurrentABResultSchemaVersion, RunID: benchABCommandRunID, ResultPath: benchABCommandResultPath,
+		Baseline:        benchmodels.ABArm{BinaryPath: "/opt/forge-0.9.0/forge", Version: "forge 0.9.0"},
+		Candidate:       benchmodels.ABArm{BinaryPath: "/work/bin/forge", Version: "forge 0.10.0-dev"},
 		OutputDirectory: ".forge-bench", TaskTimeoutSeconds: 1800, Workers: 1, BaselineFirstCount: 1, CandidateFirstCount: 1,
-		Pairs: []models.ABPair{
-			{Index: 0, TaskID: "email-outreach", FirstArm: models.ABArmBaseline,
-				Baseline: models.ABArmRun{Order: 1, Status: "completed"}, Candidate: models.ABArmRun{Order: 2, Status: "completed"}},
-			{Index: 1, TaskID: "job-search", FirstArm: models.ABArmCandidate,
-				Baseline: models.ABArmRun{Order: 2, Status: "completed"}, Candidate: models.ABArmRun{Order: 1, Status: "completed"}},
+		Pairs: []benchmodels.ABPair{
+			{Index: 0, TaskID: "email-outreach", FirstArm: benchmodels.ABArmBaseline,
+				Baseline: benchmodels.ABArmRun{Order: 1, Status: "completed"}, Candidate: benchmodels.ABArmRun{Order: 2, Status: "completed"}},
+			{Index: 1, TaskID: "job-search", FirstArm: benchmodels.ABArmCandidate,
+				Baseline: benchmodels.ABArmRun{Order: 2, Status: "completed"}, Candidate: benchmodels.ABArmRun{Order: 1, Status: "completed"}},
 		},
-		Verdict: models.ABVerdictShip,
+		Verdict: benchmodels.ABVerdictShip,
 		Reasons: []string{},
-		Headline: &models.ABHeadline{Comparisons: []models.ABMetricComparison{
-			benchABCommandComparison("false_pass_rate", models.MetricDirectionLowerIsBetter, 0, 0, models.ABComparisonUnchanged),
-			benchABCommandComparison("verified_rate", models.MetricDirectionHigherIsBetter, 0.5, 1, models.ABComparisonImproved),
+		Headline: &benchmodels.ABHeadline{Comparisons: []benchmodels.ABMetricComparison{
+			benchABCommandComparison("false_pass_rate", benchmodels.MetricDirectionLowerIsBetter, 0, 0, benchmodels.ABComparisonUnchanged),
+			benchABCommandComparison("verified_rate", benchmodels.MetricDirectionHigherIsBetter, 0.5, 1, benchmodels.ABComparisonImproved),
 		}},
 	}
 }
 
 // benchABCommandMustNotShipResult is the ship example with verified_rate regressed.
-func benchABCommandMustNotShipResult() *models.ABResult {
+func benchABCommandMustNotShipResult() *benchmodels.ABResult {
 	result := benchABCommandShipResult()
-	result.Verdict = models.ABVerdictMustNotShip
+	result.Verdict = benchmodels.ABVerdictMustNotShip
 	result.Reasons = []string{"verified_rate regressed: 0.5000 -> 0.0000"}
-	result.Headline.Comparisons[1] = benchABCommandComparison("verified_rate", models.MetricDirectionHigherIsBetter, 0.5, 0, models.ABComparisonRegressed)
+	result.Headline.Comparisons[1] = benchABCommandComparison("verified_rate", benchmodels.MetricDirectionHigherIsBetter, 0.5, 0, benchmodels.ABComparisonRegressed)
 	result.Headline.Comparisons[1].Reason = result.Reasons[0]
 	return result
 }
@@ -131,7 +131,7 @@ func TestBenchABCommandPrintsSummaryAndExitsZeroOnShip(t *testing.T) {
 		shipResult := benchABCommandShipResult()
 		shipResult.Headline.Comparisons[0].BaselineAvailable = false
 		shipResult.Headline.Comparisons[0].CandidateAvailable = false
-		shipResult.Headline.Comparisons[0].Status = models.ABComparisonNotCompared
+		shipResult.Headline.Comparisons[0].Status = benchmodels.ABComparisonNotCompared
 		fakeService := &benchABCommandFakeService{result: shipResult}
 
 		result := runCommandForTest(t, NewBenchABCommand(fakeService), "", "--baseline", "a", "--candidate", "b")
@@ -174,9 +174,9 @@ func TestBenchABCommandPrintsSummaryThenErrorOnMustNotShip(t *testing.T) {
 	})
 	t.Run("no headline", func(t *testing.T) {
 		blockedResult := benchABCommandShipResult()
-		blockedResult.Verdict = models.ABVerdictNoHeadline
+		blockedResult.Verdict = benchmodels.ABVerdictNoHeadline
 		blockedResult.Headline = nil
-		blockedResult.Pairs[1].Candidate = models.ABArmRun{Order: 1, Status: "error_infra", InfraReason: "dependency_unavailable"}
+		blockedResult.Pairs[1].Candidate = benchmodels.ABArmRun{Order: 1, Status: "error_infra", InfraReason: "dependency_unavailable"}
 		blockedResult.Reasons = []string{"pair 1 (job-search) blocked: candidate error_infra: dependency_unavailable"}
 		fakeService := &benchABCommandFakeService{
 			result: blockedResult,
@@ -221,7 +221,7 @@ func TestBenchABCommandWithJSONPrintsDTO(t *testing.T) {
 		if err := json.Unmarshal([]byte(result.Stdout), &resultDTO); err != nil {
 			t.Fatalf("expected stdout to be the JSON DTO, got %v:\n%s", err, result.Stdout)
 		}
-		if resultDTO.Verdict != models.ABVerdictMustNotShip || resultDTO.RunID != benchABCommandRunID || len(resultDTO.Pairs) != 2 {
+		if resultDTO.Verdict != benchmodels.ABVerdictMustNotShip || resultDTO.RunID != benchABCommandRunID || len(resultDTO.Pairs) != 2 {
 			t.Errorf("expected the must-not-ship DTO, got %+v", resultDTO)
 		}
 		if !strings.Contains(result.Stdout, "\n  \"schema_version\": 1,") {
@@ -239,7 +239,7 @@ func TestBenchABCommandWithJSONPrintsDTO(t *testing.T) {
 		cancelledResult.Pairs = nil
 		cancelledResult.Reasons = nil
 		cancelledResult.Headline = nil
-		cancelledResult.Verdict = models.ABVerdictCancelled
+		cancelledResult.Verdict = benchmodels.ABVerdictCancelled
 		fakeService := &benchABCommandFakeService{result: cancelledResult, err: bencherrors.NewErrBenchABCancelled(benchABCommandRunID, benchABCommandResultPath)}
 
 		result := runCommandForTest(t, NewBenchABCommand(fakeService), "", "--baseline", "a", "--candidate", "b", "--json")
@@ -291,7 +291,7 @@ func TestBenchABCommandWithoutBaselineReturnsInvalidInput(t *testing.T) {
 // T37 (R19, N53): a service error with no result prints nothing on stdout and the error once.
 func TestBenchABCommandWithErrorAndNoResultPrintsOnlyTheError(t *testing.T) {
 	fakeService := &benchABCommandFakeService{
-		err: bencherrors.NewErrBenchArmUnavailable(models.ABArmCandidate, "/work/bin/forge", "version exited 2", nil),
+		err: bencherrors.NewErrBenchArmUnavailable(benchmodels.ABArmCandidate, "/work/bin/forge", "version exited 2", nil),
 	}
 
 	result := runCommandForTest(t, NewBenchABCommand(fakeService), "", "--baseline", "a", "--candidate", "/work/bin/forge")
@@ -342,10 +342,10 @@ func TestBenchABCommandWithBadWorkersValueOrArgumentsExitsInvalidInput(t *testin
 const ablationBenchABCommandReason = `candidate ran with ablation "l1-only"; an ablated candidate is never shipped`
 
 // ablationBenchABCommandResult is the ship example run with --ablation l1-only, as S75 R29 labels it.
-func ablationBenchABCommandResult() *models.ABResult {
+func ablationBenchABCommandResult() *benchmodels.ABResult {
 	result := benchABCommandShipResult()
-	result.Ablation = models.AblationL1Only
-	result.Verdict = models.ABVerdictAblated
+	result.Ablation = benchmodels.AblationL1Only
+	result.Verdict = benchmodels.ABVerdictAblated
 	result.Reasons = []string{ablationBenchABCommandReason}
 	return result
 }
@@ -354,7 +354,7 @@ func ablationBenchABCommandResult() *models.ABResult {
 // "ablation:" line after "candidate:", "Verdict: ablated" and the ablation reason first, then the error once with
 // exit 6; --json carries "ablation" and "verdict": "ablated"; an unknown value is exit 2 with no service call.
 func TestBenchABCommandPrintsAblatedResult(t *testing.T) {
-	ablatedError := bencherrors.NewErrAblatedCandidateNotShippable(benchABCommandRunID, benchABCommandResultPath, models.AblationL1Only, nil)
+	ablatedError := bencherrors.NewErrAblatedCandidateNotShippable(benchABCommandRunID, benchABCommandResultPath, benchmodels.AblationL1Only, nil)
 
 	t.Run("text summary", func(t *testing.T) {
 		fakeService := &benchABCommandFakeService{result: ablationBenchABCommandResult(), err: ablatedError}

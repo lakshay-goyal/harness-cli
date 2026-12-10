@@ -5,7 +5,8 @@ import (
 	"path"
 	"path/filepath"
 
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/benchmodels"
+	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/repositories/sharedrepositories"
 	"harness_cli/internal/storage"
 )
@@ -26,11 +27,11 @@ type BenchContributionRepository interface {
 	// ContributionRecordExists reports whether contribution.json of the draft is on disk.
 	ContributionRecordExists(taskID string) (bool, error)
 	// SaveTaskFile writes task.yaml (yaml.v3, indent 2) with one atomic write.
-	SaveTaskFile(task *models.BenchTask) error
+	SaveTaskFile(task *benchmodels.BenchTask) error
 	// SavePersonaFile writes persona.yaml with one atomic write.
-	SavePersonaFile(taskID string, persona *models.Persona) error
+	SavePersonaFile(taskID string, persona *sharedmodels.Persona) error
 	// SaveContributionRecord writes contribution.json as indented JSON with a trailing newline.
-	SaveContributionRecord(record *models.BenchContribution) error
+	SaveContributionRecord(record *benchmodels.BenchContribution) error
 	// DeleteDraftFiles removes the three YAML files and the record; it tries all and returns the first error.
 	DeleteDraftFiles(taskID string) error
 	// ContributionFolder is the store root joined with the draft folder, for messages.
@@ -52,25 +53,25 @@ func (repository *benchContributionRepository) ContributionRecordExists(taskID s
 }
 
 // SaveTaskFile writes task.yaml. The persona and reference spec file names stay blank, so their defaults apply.
-func (repository *benchContributionRepository) SaveTaskFile(task *models.BenchTask) error {
+func (repository *benchContributionRepository) SaveTaskFile(task *benchmodels.BenchTask) error {
 	data, err := sharedrepositories.EncodeYAML(task)
 	if err != nil {
 		return err
 	}
-	return repository.fileStore.WriteFile(BenchContributionFilePath(task.ID, models.BenchTaskFileName), data)
+	return repository.fileStore.WriteFile(BenchContributionFilePath(task.ID, benchmodels.BenchTaskFileName), data)
 }
 
 // SavePersonaFile writes persona.yaml of the draft.
-func (repository *benchContributionRepository) SavePersonaFile(taskID string, persona *models.Persona) error {
+func (repository *benchContributionRepository) SavePersonaFile(taskID string, persona *sharedmodels.Persona) error {
 	data, err := sharedrepositories.EncodeYAML(persona)
 	if err != nil {
 		return err
 	}
-	return repository.fileStore.WriteFile(BenchContributionFilePath(taskID, models.DefaultPersonaFileName), data)
+	return repository.fileStore.WriteFile(BenchContributionFilePath(taskID, benchmodels.DefaultPersonaFileName), data)
 }
 
 // SaveContributionRecord writes contribution.json as 2-space-indented JSON with a trailing newline.
-func (repository *benchContributionRepository) SaveContributionRecord(record *models.BenchContribution) error {
+func (repository *benchContributionRepository) SaveContributionRecord(record *benchmodels.BenchContribution) error {
 	data, err := json.MarshalIndent(record, "", "  ")
 	if err != nil {
 		return err
@@ -83,9 +84,9 @@ func (repository *benchContributionRepository) SaveContributionRecord(record *mo
 // returns the first error, so one failure never leaves the other files behind.
 func (repository *benchContributionRepository) DeleteDraftFiles(taskID string) error {
 	draftFileNames := []string{
-		models.BenchTaskFileName,
-		models.DefaultPersonaFileName,
-		models.DefaultReferenceSpecFileName,
+		benchmodels.BenchTaskFileName,
+		benchmodels.DefaultPersonaFileName,
+		benchmodels.DefaultReferenceSpecFileName,
 		BenchContributionRecordFileName,
 	}
 	var firstError error

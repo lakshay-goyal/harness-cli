@@ -8,16 +8,16 @@ import (
 	"time"
 
 	"harness_cli/internal/cron"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/designmodels"
 )
 
 // testGenerationTriggerPlan builds the plan of a trigger node "start" in a spec with this workflow trigger.
-func testGenerationTriggerPlan(t *testing.T, trigger models.SpecTrigger) (nodeTestPlan, []fixtureStub) {
+func testGenerationTriggerPlan(t *testing.T, trigger designmodels.SpecTrigger) (nodeTestPlan, []fixtureStub) {
 	t.Helper()
 
-	spec := typeScriptTargetSpecWithNodes([]models.SpecNode{{ID: "start", Kind: models.NodeKindTrigger}}, nil)
+	spec := typeScriptTargetSpecWithNodes([]designmodels.SpecNode{{ID: "start", Kind: designmodels.NodeKindTrigger}}, nil)
 	spec.Trigger = trigger
-	return testGenerationGeneratorFor(t, models.NodeKindTrigger).BuildPlan(spec.Nodes[0], spec)
+	return testGenerationGeneratorFor(t, designmodels.NodeKindTrigger).BuildPlan(spec.Nodes[0], spec)
 }
 
 // testGenerationWindowSummary is the label, from and until of one window.
@@ -73,14 +73,14 @@ func testGenerationExpectWindowsMatchCron(t *testing.T, expression string, zone 
 // T08 (R18, E21, D10): Europe/London gets two offset-change windows (36 h either side of each change) and the three
 // calendar windows at local midnights, in that order; counts and first instants equal internal/cron.
 func TestTriggerWindowsCoverDstAndMonthBoundariesInLondon(t *testing.T) {
-	trigger := models.SpecTrigger{Type: models.SpecTriggerSchedule, Cron: "0 9,13,18 * * 1-5", Timezone: "Europe/London"}
+	trigger := designmodels.SpecTrigger{Type: designmodels.SpecTriggerSchedule, Cron: "0 9,13,18 * * 1-5", Timezone: "Europe/London"}
 
 	plan, stubs := testGenerationTriggerPlan(t, trigger)
 
 	if plan.Trigger == nil {
 		t.Fatalf("expected a trigger plan, got %+v", plan)
 	}
-	if plan.Kind != models.NodeKindTrigger || plan.Trigger.Type != models.SpecTriggerSchedule || plan.Trigger.Expression != trigger.Cron || plan.Trigger.TimeZone != "Europe/London" || plan.Trigger.Problem != "" {
+	if plan.Kind != designmodels.NodeKindTrigger || plan.Trigger.Type != designmodels.SpecTriggerSchedule || plan.Trigger.Expression != trigger.Cron || plan.Trigger.TimeZone != "Europe/London" || plan.Trigger.Problem != "" {
 		t.Errorf("unexpected trigger plan %+v", plan.Trigger)
 	}
 	expectedWindows := []testGenerationWindowSummary{
@@ -122,7 +122,7 @@ func TestTriggerWindowsForUtcAndFrequentSchedules(t *testing.T) {
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
-			trigger := models.SpecTrigger{Type: models.SpecTriggerSchedule, Cron: testCase.expression, Timezone: "UTC"}
+			trigger := designmodels.SpecTrigger{Type: designmodels.SpecTriggerSchedule, Cron: testCase.expression, Timezone: "UTC"}
 
 			plan, _ := testGenerationTriggerPlan(t, trigger)
 
@@ -160,12 +160,12 @@ func TestTriggerWindowsForUtcAndFrequentSchedules(t *testing.T) {
 func TestTriggerPlanCarriesProblemForBadZoneOrExpression(t *testing.T) {
 	testCases := []struct {
 		name             string
-		trigger          models.SpecTrigger
+		trigger          designmodels.SpecTrigger
 		expectedContains string
 	}{
-		{name: "blank zone", trigger: models.SpecTrigger{Type: models.SpecTriggerSchedule, Cron: "0 9 * * 1-5", Timezone: "  "}, expectedContains: "time zone"},
-		{name: "unknown zone", trigger: models.SpecTrigger{Type: models.SpecTriggerSchedule, Cron: "0 9 * * 1-5", Timezone: "Mars/Base"}, expectedContains: "Mars/Base"},
-		{name: "expression that does not parse", trigger: models.SpecTrigger{Type: models.SpecTriggerSchedule, Cron: "not a cron", Timezone: "Europe/London"}, expectedContains: "not a cron"},
+		{name: "blank zone", trigger: designmodels.SpecTrigger{Type: designmodels.SpecTriggerSchedule, Cron: "0 9 * * 1-5", Timezone: "  "}, expectedContains: "time zone"},
+		{name: "unknown zone", trigger: designmodels.SpecTrigger{Type: designmodels.SpecTriggerSchedule, Cron: "0 9 * * 1-5", Timezone: "Mars/Base"}, expectedContains: "Mars/Base"},
+		{name: "expression that does not parse", trigger: designmodels.SpecTrigger{Type: designmodels.SpecTriggerSchedule, Cron: "not a cron", Timezone: "Europe/London"}, expectedContains: "not a cron"},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -224,7 +224,7 @@ func TestTriggerOffsetChangesForZonesWithoutAndWithUnusualDst(t *testing.T) {
 
 // T39 (R18, E29): a southern-hemisphere zone puts its offset windows first and its calendar windows at local midnight.
 func TestTriggerWindowsForSydneyUseLocalMidnights(t *testing.T) {
-	trigger := models.SpecTrigger{Type: models.SpecTriggerSchedule, Cron: "0 9 * * *", Timezone: "Australia/Sydney"}
+	trigger := designmodels.SpecTrigger{Type: designmodels.SpecTriggerSchedule, Cron: "0 9 * * *", Timezone: "Australia/Sydney"}
 
 	plan, _ := testGenerationTriggerPlan(t, trigger)
 
@@ -247,9 +247,9 @@ func TestTriggerWindowsForSydneyUseLocalMidnights(t *testing.T) {
 // T40 (R02, R18, E34): a trigger node in a webhook or manual spec gets a trigger plan with that type, no expression,
 // no zone, "windows":[] and no problem (there is no schedule to check).
 func TestTriggerTestGeneratorBuildsPlanForWebhookAndManualTriggers(t *testing.T) {
-	for _, triggerType := range []string{models.SpecTriggerWebhook, models.SpecTriggerManual} {
+	for _, triggerType := range []string{designmodels.SpecTriggerWebhook, designmodels.SpecTriggerManual} {
 		t.Run(triggerType, func(t *testing.T) {
-			plan, stubs := testGenerationTriggerPlan(t, models.SpecTrigger{Type: triggerType})
+			plan, stubs := testGenerationTriggerPlan(t, designmodels.SpecTrigger{Type: triggerType})
 
 			if plan.Trigger == nil {
 				t.Fatalf("expected a trigger plan, got %+v", plan)
@@ -270,7 +270,7 @@ func TestTriggerTestGeneratorBuildsPlanForWebhookAndManualTriggers(t *testing.T)
 // repeat, still gets both offset-change windows, and each window's count and first instants equal internal/cron, so
 // the Go expectation and S26's cron.ts are compared on the hardest instants.
 func TestTriggerWindowsAroundDstGapAndRepeatMatchCron(t *testing.T) {
-	trigger := models.SpecTrigger{Type: models.SpecTriggerSchedule, Cron: "30 1 * * *", Timezone: "Europe/London"}
+	trigger := designmodels.SpecTrigger{Type: designmodels.SpecTriggerSchedule, Cron: "30 1 * * *", Timezone: "Europe/London"}
 
 	plan, _ := testGenerationTriggerPlan(t, trigger)
 

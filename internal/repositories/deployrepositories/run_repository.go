@@ -8,7 +8,7 @@ import (
 	"strings"
 
 	"harness_cli/internal/apperrors/deployerrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/deploymodels"
 	"harness_cli/internal/storage"
 )
 
@@ -24,13 +24,13 @@ const (
 
 // RunRepository appends to the run index and reads what the runtime wrote for each run.
 type RunRepository interface {
-	AppendRunIndexEntry(entry models.RunIndexEntry) error
+	AppendRunIndexEntry(entry deploymodels.RunIndexEntry) error
 	// ListRunIndexEntries returns every index line in file order; a missing index is empty.
-	ListRunIndexEntries() ([]models.RunIndexEntry, error)
+	ListRunIndexEntries() ([]deploymodels.RunIndexEntry, error)
 	// FindRuntimeRunRecord returns an fs.ErrNotExist error when runs/<id>/run.json is missing.
-	FindRuntimeRunRecord(runID string) (*models.RuntimeRunRecord, error)
+	FindRuntimeRunRecord(runID string) (*deploymodels.RuntimeRunRecord, error)
 	// FindTraceSpans returns the run's trace lines; a missing trace is empty.
-	FindTraceSpans(runID string) ([]models.TraceSpan, error)
+	FindTraceSpans(runID string) ([]deploymodels.TraceSpan, error)
 	AppendRunOutput(runID string, text string) error
 	// FindRunOutput returns runs/<id>/output.log; a missing file is "".
 	FindRunOutput(runID string) (string, error)
@@ -46,7 +46,7 @@ func NewRunRepository(fileStore storage.FileStore) RunRepository {
 }
 
 // AppendRunIndexEntry adds one JSON line to deploy/runs.jsonl.
-func (repository *runRepository) AppendRunIndexEntry(entry models.RunIndexEntry) error {
+func (repository *runRepository) AppendRunIndexEntry(entry deploymodels.RunIndexEntry) error {
 	data, err := json.Marshal(entry)
 	if err != nil {
 		return err
@@ -55,21 +55,21 @@ func (repository *runRepository) AppendRunIndexEntry(entry models.RunIndexEntry)
 }
 
 // ListRunIndexEntries reads deploy/runs.jsonl. A bad line is ErrDeployFileCorrupt with its line number.
-func (repository *runRepository) ListRunIndexEntries() ([]models.RunIndexEntry, error) {
+func (repository *runRepository) ListRunIndexEntries() ([]deploymodels.RunIndexEntry, error) {
 	lines, err := repository.readLines(runIndexFileName)
 	if err != nil {
 		return nil, err
 	}
-	entries := []models.RunIndexEntry{}
+	entries := []deploymodels.RunIndexEntry{}
 	for lineIndex, line := range lines {
 		if strings.TrimSpace(line) == "" {
 			continue
 		}
 		lineNumber := lineIndex + 1
-		if err := checkDeployFileVersion([]byte(line), runIndexFileName, lineNumber, models.CurrentRunIndexSchemaVersion); err != nil {
+		if err := checkDeployFileVersion([]byte(line), runIndexFileName, lineNumber, deploymodels.CurrentRunIndexSchemaVersion); err != nil {
 			return nil, err
 		}
-		var entry models.RunIndexEntry
+		var entry deploymodels.RunIndexEntry
 		if err := json.Unmarshal([]byte(line), &entry); err != nil {
 			return nil, deployerrors.NewErrDeployFileCorrupt(runIndexFileName, lineNumber, err.Error())
 		}
@@ -79,13 +79,13 @@ func (repository *runRepository) ListRunIndexEntries() ([]models.RunIndexEntry, 
 }
 
 // FindRuntimeRunRecord reads runs/<id>/run.json, written by the runtime.
-func (repository *runRepository) FindRuntimeRunRecord(runID string) (*models.RuntimeRunRecord, error) {
+func (repository *runRepository) FindRuntimeRunRecord(runID string) (*deploymodels.RuntimeRunRecord, error) {
 	recordPath := runFilePath(runID, runRecordFileName)
 	data, err := repository.fileStore.ReadFile(recordPath)
 	if err != nil {
 		return nil, err
 	}
-	var record models.RuntimeRunRecord
+	var record deploymodels.RuntimeRunRecord
 	if err := json.Unmarshal(data, &record); err != nil {
 		return nil, deployerrors.NewErrDeployFileCorrupt(recordPath, 0, err.Error())
 	}
@@ -93,13 +93,13 @@ func (repository *runRepository) FindRuntimeRunRecord(runID string) (*models.Run
 }
 
 // FindTraceSpans reads runs/<id>/trace.jsonl. A bad line is ErrDeployFileCorrupt with its line number.
-func (repository *runRepository) FindTraceSpans(runID string) ([]models.TraceSpan, error) {
+func (repository *runRepository) FindTraceSpans(runID string) ([]deploymodels.TraceSpan, error) {
 	tracePath := runFilePath(runID, runTraceFileName)
 	lines, err := repository.readLines(tracePath)
 	if err != nil {
 		return nil, err
 	}
-	spans := []models.TraceSpan{}
+	spans := []deploymodels.TraceSpan{}
 	for lineIndex, line := range lines {
 		if strings.TrimSpace(line) == "" {
 			continue
@@ -108,7 +108,7 @@ func (repository *runRepository) FindTraceSpans(runID string) ([]models.TraceSpa
 		if err := checkDeployFileVersion([]byte(line), tracePath, lineNumber, runTraceSchemaVersion); err != nil {
 			return nil, err
 		}
-		var span models.TraceSpan
+		var span deploymodels.TraceSpan
 		if err := json.Unmarshal([]byte(line), &span); err != nil {
 			return nil, deployerrors.NewErrDeployFileCorrupt(tracePath, lineNumber, err.Error())
 		}

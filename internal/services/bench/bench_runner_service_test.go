@@ -18,7 +18,7 @@ import (
 	"harness_cli/internal/adapters"
 	"harness_cli/internal/apperrors/bencherrors"
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/benchmodels"
 	"harness_cli/internal/repositories/benchrepositories"
 	"harness_cli/internal/testutil"
 )
@@ -61,37 +61,37 @@ func TestRunBenchWithBadOptionsReturnsInvalidInput(t *testing.T) {
 	defaultTimeout := 30 * time.Minute
 	testCases := []struct {
 		name          string
-		options       models.BenchRunOptions
+		options       benchmodels.BenchRunOptions
 		expectedField string
 	}{
-		{name: "parallel 0", options: models.BenchRunOptions{OutputDirectory: ".forge-bench", Parallelism: 0, TaskTimeout: defaultTimeout}, expectedField: "parallel"},
-		{name: "parallel 9", options: models.BenchRunOptions{OutputDirectory: ".forge-bench", Parallelism: 9, TaskTimeout: defaultTimeout}, expectedField: "parallel"},
-		{name: "parallel -1", options: models.BenchRunOptions{OutputDirectory: ".forge-bench", Parallelism: -1, TaskTimeout: defaultTimeout}, expectedField: "parallel"},
-		{name: "timeout 30s", options: models.BenchRunOptions{OutputDirectory: ".forge-bench", Parallelism: 2, TaskTimeout: 30 * time.Second}, expectedField: "task-timeout"},
-		{name: "timeout 7h", options: models.BenchRunOptions{OutputDirectory: ".forge-bench", Parallelism: 2, TaskTimeout: 7 * time.Hour}, expectedField: "task-timeout"},
-		{name: "timeout 0", options: models.BenchRunOptions{OutputDirectory: ".forge-bench", Parallelism: 2, TaskTimeout: 0}, expectedField: "task-timeout"},
-		{name: "timeout -5m", options: models.BenchRunOptions{OutputDirectory: ".forge-bench", Parallelism: 2, TaskTimeout: -5 * time.Minute}, expectedField: "task-timeout"},
-		{name: "out absolute", options: models.BenchRunOptions{OutputDirectory: "/tmp/bench", Parallelism: 2, TaskTimeout: defaultTimeout}, expectedField: "out"},
-		{name: "out parent", options: models.BenchRunOptions{OutputDirectory: "../x", Parallelism: 2, TaskTimeout: defaultTimeout}, expectedField: "out"},
-		{name: "out with a dot-dot element", options: models.BenchRunOptions{OutputDirectory: "a/../b", Parallelism: 2, TaskTimeout: defaultTimeout}, expectedField: "out"},
-		{name: "out dot", options: models.BenchRunOptions{OutputDirectory: ".", Parallelism: 2, TaskTimeout: defaultTimeout}, expectedField: "out"},
-		{name: "out empty", options: models.BenchRunOptions{OutputDirectory: "", Parallelism: 2, TaskTimeout: defaultTimeout}, expectedField: "out"},
-		{name: "out with a trailing slash", options: models.BenchRunOptions{OutputDirectory: "out/", Parallelism: 2, TaskTimeout: defaultTimeout}, expectedField: "out"},
-		{name: "out starting with dot slash", options: models.BenchRunOptions{OutputDirectory: "./out", Parallelism: 2, TaskTimeout: defaultTimeout}, expectedField: "out"},
-		{name: "out inside the Forge folder", options: models.BenchRunOptions{OutputDirectory: ".forge/bench", Parallelism: 2, TaskTimeout: defaultTimeout}, expectedField: "out"},
-		{name: "out equal to the Forge folder", options: models.BenchRunOptions{OutputDirectory: ".forge", Parallelism: 2, TaskTimeout: defaultTimeout}, expectedField: "out"},
-		{name: "filter of 101 bytes", options: models.BenchRunOptions{OutputDirectory: ".forge-bench", Parallelism: 2, TaskTimeout: defaultTimeout, Filter: strings.Repeat("a", 101)}, expectedField: "filter"},
-		{name: "filter of 34 three-byte runes (102 bytes)", options: models.BenchRunOptions{OutputDirectory: ".forge-bench", Parallelism: 2, TaskTimeout: defaultTimeout, Filter: strings.Repeat("日", 34)}, expectedField: "filter"},
-		{name: "filter with a control character", options: models.BenchRunOptions{OutputDirectory: ".forge-bench", Parallelism: 2, TaskTimeout: defaultTimeout, Filter: "job\x01search"}, expectedField: "filter"},
-		{name: "filter with a tab", options: models.BenchRunOptions{OutputDirectory: ".forge-bench", Parallelism: 2, TaskTimeout: defaultTimeout, Filter: "job\tsearch"}, expectedField: "filter"},
-		{name: "filter with a newline", options: models.BenchRunOptions{OutputDirectory: ".forge-bench", Parallelism: 2, TaskTimeout: defaultTimeout, Filter: "job\nsearch"}, expectedField: "filter"},
-		{name: "filter with DEL", options: models.BenchRunOptions{OutputDirectory: ".forge-bench", Parallelism: 2, TaskTimeout: defaultTimeout, Filter: "job\x7fsearch"}, expectedField: "filter"},
-		{name: "filter with invalid UTF-8", options: models.BenchRunOptions{OutputDirectory: ".forge-bench", Parallelism: 2, TaskTimeout: defaultTimeout, Filter: "job\xffsearch"}, expectedField: "filter"},
-		{name: "label with upper case", options: models.BenchRunOptions{OutputDirectory: ".forge-bench", Parallelism: 2, TaskTimeout: defaultTimeout, Label: "Baseline"}, expectedField: "label"},
-		{name: "label with a leading dash", options: models.BenchRunOptions{OutputDirectory: ".forge-bench", Parallelism: 2, TaskTimeout: defaultTimeout, Label: "-baseline"}, expectedField: "label"},
-		{name: "label of 41 characters", options: models.BenchRunOptions{OutputDirectory: ".forge-bench", Parallelism: 2, TaskTimeout: defaultTimeout, Label: strings.Repeat("a", 41)}, expectedField: "label"},
-		{name: "label with unicode", options: models.BenchRunOptions{OutputDirectory: ".forge-bench", Parallelism: 2, TaskTimeout: defaultTimeout, Label: "bäseline"}, expectedField: "label"},
-		{name: "label of only spaces", options: models.BenchRunOptions{OutputDirectory: ".forge-bench", Parallelism: 2, TaskTimeout: defaultTimeout, Label: "   "}, expectedField: "label"},
+		{name: "parallel 0", options: benchmodels.BenchRunOptions{OutputDirectory: ".forge-bench", Parallelism: 0, TaskTimeout: defaultTimeout}, expectedField: "parallel"},
+		{name: "parallel 9", options: benchmodels.BenchRunOptions{OutputDirectory: ".forge-bench", Parallelism: 9, TaskTimeout: defaultTimeout}, expectedField: "parallel"},
+		{name: "parallel -1", options: benchmodels.BenchRunOptions{OutputDirectory: ".forge-bench", Parallelism: -1, TaskTimeout: defaultTimeout}, expectedField: "parallel"},
+		{name: "timeout 30s", options: benchmodels.BenchRunOptions{OutputDirectory: ".forge-bench", Parallelism: 2, TaskTimeout: 30 * time.Second}, expectedField: "task-timeout"},
+		{name: "timeout 7h", options: benchmodels.BenchRunOptions{OutputDirectory: ".forge-bench", Parallelism: 2, TaskTimeout: 7 * time.Hour}, expectedField: "task-timeout"},
+		{name: "timeout 0", options: benchmodels.BenchRunOptions{OutputDirectory: ".forge-bench", Parallelism: 2, TaskTimeout: 0}, expectedField: "task-timeout"},
+		{name: "timeout -5m", options: benchmodels.BenchRunOptions{OutputDirectory: ".forge-bench", Parallelism: 2, TaskTimeout: -5 * time.Minute}, expectedField: "task-timeout"},
+		{name: "out absolute", options: benchmodels.BenchRunOptions{OutputDirectory: "/tmp/bench", Parallelism: 2, TaskTimeout: defaultTimeout}, expectedField: "out"},
+		{name: "out parent", options: benchmodels.BenchRunOptions{OutputDirectory: "../x", Parallelism: 2, TaskTimeout: defaultTimeout}, expectedField: "out"},
+		{name: "out with a dot-dot element", options: benchmodels.BenchRunOptions{OutputDirectory: "a/../b", Parallelism: 2, TaskTimeout: defaultTimeout}, expectedField: "out"},
+		{name: "out dot", options: benchmodels.BenchRunOptions{OutputDirectory: ".", Parallelism: 2, TaskTimeout: defaultTimeout}, expectedField: "out"},
+		{name: "out empty", options: benchmodels.BenchRunOptions{OutputDirectory: "", Parallelism: 2, TaskTimeout: defaultTimeout}, expectedField: "out"},
+		{name: "out with a trailing slash", options: benchmodels.BenchRunOptions{OutputDirectory: "out/", Parallelism: 2, TaskTimeout: defaultTimeout}, expectedField: "out"},
+		{name: "out starting with dot slash", options: benchmodels.BenchRunOptions{OutputDirectory: "./out", Parallelism: 2, TaskTimeout: defaultTimeout}, expectedField: "out"},
+		{name: "out inside the Forge folder", options: benchmodels.BenchRunOptions{OutputDirectory: ".forge/bench", Parallelism: 2, TaskTimeout: defaultTimeout}, expectedField: "out"},
+		{name: "out equal to the Forge folder", options: benchmodels.BenchRunOptions{OutputDirectory: ".forge", Parallelism: 2, TaskTimeout: defaultTimeout}, expectedField: "out"},
+		{name: "filter of 101 bytes", options: benchmodels.BenchRunOptions{OutputDirectory: ".forge-bench", Parallelism: 2, TaskTimeout: defaultTimeout, Filter: strings.Repeat("a", 101)}, expectedField: "filter"},
+		{name: "filter of 34 three-byte runes (102 bytes)", options: benchmodels.BenchRunOptions{OutputDirectory: ".forge-bench", Parallelism: 2, TaskTimeout: defaultTimeout, Filter: strings.Repeat("日", 34)}, expectedField: "filter"},
+		{name: "filter with a control character", options: benchmodels.BenchRunOptions{OutputDirectory: ".forge-bench", Parallelism: 2, TaskTimeout: defaultTimeout, Filter: "job\x01search"}, expectedField: "filter"},
+		{name: "filter with a tab", options: benchmodels.BenchRunOptions{OutputDirectory: ".forge-bench", Parallelism: 2, TaskTimeout: defaultTimeout, Filter: "job\tsearch"}, expectedField: "filter"},
+		{name: "filter with a newline", options: benchmodels.BenchRunOptions{OutputDirectory: ".forge-bench", Parallelism: 2, TaskTimeout: defaultTimeout, Filter: "job\nsearch"}, expectedField: "filter"},
+		{name: "filter with DEL", options: benchmodels.BenchRunOptions{OutputDirectory: ".forge-bench", Parallelism: 2, TaskTimeout: defaultTimeout, Filter: "job\x7fsearch"}, expectedField: "filter"},
+		{name: "filter with invalid UTF-8", options: benchmodels.BenchRunOptions{OutputDirectory: ".forge-bench", Parallelism: 2, TaskTimeout: defaultTimeout, Filter: "job\xffsearch"}, expectedField: "filter"},
+		{name: "label with upper case", options: benchmodels.BenchRunOptions{OutputDirectory: ".forge-bench", Parallelism: 2, TaskTimeout: defaultTimeout, Label: "Baseline"}, expectedField: "label"},
+		{name: "label with a leading dash", options: benchmodels.BenchRunOptions{OutputDirectory: ".forge-bench", Parallelism: 2, TaskTimeout: defaultTimeout, Label: "-baseline"}, expectedField: "label"},
+		{name: "label of 41 characters", options: benchmodels.BenchRunOptions{OutputDirectory: ".forge-bench", Parallelism: 2, TaskTimeout: defaultTimeout, Label: strings.Repeat("a", 41)}, expectedField: "label"},
+		{name: "label with unicode", options: benchmodels.BenchRunOptions{OutputDirectory: ".forge-bench", Parallelism: 2, TaskTimeout: defaultTimeout, Label: "bäseline"}, expectedField: "label"},
+		{name: "label of only spaces", options: benchmodels.BenchRunOptions{OutputDirectory: ".forge-bench", Parallelism: 2, TaskTimeout: defaultTimeout, Label: "   "}, expectedField: "label"},
 	}
 
 	for _, testCase := range testCases {
@@ -152,7 +152,7 @@ func TestRunTasksWithBadOptionsReturnsInvalidInput(t *testing.T) {
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
 			fixture := newBenchRunnerFixture(t)
-			options := models.BenchRunOptions{OutputDirectory: testCase.out, Parallelism: testCase.parallelism,
+			options := benchmodels.BenchRunOptions{OutputDirectory: testCase.out, Parallelism: testCase.parallelism,
 				TaskTimeout: testCase.taskTimeout, Label: testCase.label}
 
 			run, err := fixture.service().RunTasks(fixture.runContext, options, benchRunnerTwoTasks())
@@ -208,15 +208,15 @@ func TestRunTasksAcceptsOptionsAtTheirLimits(t *testing.T) {
 			if testCase.forgeDirectory != "" {
 				fixture.settings.ForgeDirectory = testCase.forgeDirectory
 			}
-			options := models.BenchRunOptions{OutputDirectory: testCase.out, Parallelism: testCase.parallelism,
+			options := benchmodels.BenchRunOptions{OutputDirectory: testCase.out, Parallelism: testCase.parallelism,
 				TaskTimeout: testCase.taskTimeout, Filter: testCase.filter, Label: testCase.label}
 
-			run, err := fixture.service().RunTasks(fixture.runContext, options, []models.BenchTask{benchRunnerTask("job-search-agent", models.BenchCategoryJobSearch)})
+			run, err := fixture.service().RunTasks(fixture.runContext, options, []benchmodels.BenchTask{benchRunnerTask("job-search-agent", benchmodels.BenchCategoryJobSearch)})
 
 			if err != nil {
 				t.Fatalf("expected the options accepted, got %v", err)
 			}
-			if run == nil || run.Status != models.BenchRunStatusCompleted || run.Label != testCase.label {
+			if run == nil || run.Status != benchmodels.BenchRunStatusCompleted || run.Label != testCase.label {
 				t.Errorf("expected a completed run with label %q, got %+v", testCase.label, run)
 			}
 		})
@@ -277,7 +277,7 @@ func TestRunBenchWithMissingBinaryReturnsForgeBinaryUnavailable(t *testing.T) {
 
 	t.Run("relative binary that exists is run by its absolute path", func(t *testing.T) {
 		absoluteBinary := filepath.Join(benchRunnerProjectDirectory, "tools", "forge")
-		fixture := newBenchRunnerFixture(t, benchRunnerTask("job-search-agent", models.BenchCategoryJobSearch))
+		fixture := newBenchRunnerFixture(t, benchRunnerTask("job-search-agent", benchmodels.BenchCategoryJobSearch))
 		fixture.processRunner.knownBinaries[absoluteBinary] = true
 		options := benchRunnerOptions()
 		options.BinaryPath = "tools/forge"
@@ -380,10 +380,10 @@ func TestLoadBenchTasksMapsRepositoryErrors(t *testing.T) {
 // T14 (R06, R07; E07, E08, E09): the filter keeps a task when a trimmed term equals its id or category, keeps the
 // load order, ignores blank terms, runs a task named twice once, and a filter that keeps nothing is ErrNoBenchTasks.
 func TestLoadBenchTasksFiltersByIDOrCategory(t *testing.T) {
-	loadOrderTasks := []models.BenchTask{
-		benchRunnerTask("job-search-agent", models.BenchCategoryJobSearch),
-		benchRunnerTask("monthly-invoicing", models.BenchCategoryInvoicing),
-		benchRunnerTask("social-weekly-post", models.BenchCategorySocialPosting),
+	loadOrderTasks := []benchmodels.BenchTask{
+		benchRunnerTask("job-search-agent", benchmodels.BenchCategoryJobSearch),
+		benchRunnerTask("monthly-invoicing", benchmodels.BenchCategoryInvoicing),
+		benchRunnerTask("social-weekly-post", benchmodels.BenchCategorySocialPosting),
 	}
 	testCases := []struct {
 		name            string
@@ -443,18 +443,18 @@ func TestLoadBenchTasksFiltersByIDOrCategory(t *testing.T) {
 // T15 (R08; E12, E13, finder E23): a task with an unknown enum value, a blank request or a persona that fails
 // CheckPersona is ErrInvalidBenchTask (exit 2) naming the task and the rule, and nothing is written.
 func TestLoadBenchTasksRejectsBadEnumsAndPersonas(t *testing.T) {
-	brutalTask := benchRunnerTask("job-search-agent", models.BenchCategoryJobSearch)
+	brutalTask := benchRunnerTask("job-search-agent", benchmodels.BenchCategoryJobSearch)
 	brutalTask.Difficulty = "brutal"
 	datingTask := benchRunnerTask("job-search-agent", "dating")
-	maybeTask := benchRunnerTask("job-search-agent", models.BenchCategoryJobSearch)
+	maybeTask := benchRunnerTask("job-search-agent", benchmodels.BenchCategoryJobSearch)
 	maybeTask.Feasibility = "maybe"
-	blankRequestTask := benchRunnerTask("job-search-agent", models.BenchCategoryJobSearch)
+	blankRequestTask := benchRunnerTask("job-search-agent", benchmodels.BenchCategoryJobSearch)
 	blankRequestTask.Request = "  \n "
-	badPersonaTask := benchRunnerTask("job-search-agent", models.BenchCategoryJobSearch)
+	badPersonaTask := benchRunnerTask("job-search-agent", benchmodels.BenchCategoryJobSearch)
 	badPersonaTask.Persona.HiddenRequirements = nil
 	testCases := []struct {
 		name           string
-		task           models.BenchTask
+		task           benchmodels.BenchTask
 		expectedReason string
 	}{
 		{name: "difficulty", task: brutalTask, expectedReason: `difficulty "brutal" is not easy, medium or hard`},
@@ -466,7 +466,7 @@ func TestLoadBenchTasksRejectsBadEnumsAndPersonas(t *testing.T) {
 
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
-			fixture := newBenchRunnerFixture(t, testCase.task, benchRunnerTask("social-weekly-post", models.BenchCategorySocialPosting))
+			fixture := newBenchRunnerFixture(t, testCase.task, benchRunnerTask("social-weekly-post", benchmodels.BenchCategorySocialPosting))
 
 			run, err := fixture.service().RunBench(fixture.runContext, benchRunnerOptions())
 
@@ -495,9 +495,9 @@ func TestLoadBenchTasksRejectsBadEnumsAndPersonas(t *testing.T) {
 func TestRunTasksWithDuplicateIDsReturnsInvalidBenchTask(t *testing.T) {
 	t.Run("duplicate ids", func(t *testing.T) {
 		fixture := newBenchRunnerFixture(t)
-		tasks := []models.BenchTask{
-			benchRunnerTask("job-search-agent", models.BenchCategoryJobSearch),
-			benchRunnerTask("job-search-agent", models.BenchCategoryJobSearch),
+		tasks := []benchmodels.BenchTask{
+			benchRunnerTask("job-search-agent", benchmodels.BenchCategoryJobSearch),
+			benchRunnerTask("job-search-agent", benchmodels.BenchCategoryJobSearch),
 		}
 
 		run, err := fixture.service().RunTasks(fixture.runContext, benchRunnerOptions(), tasks)
@@ -515,7 +515,7 @@ func TestRunTasksWithDuplicateIDsReturnsInvalidBenchTask(t *testing.T) {
 		benchRunnerRequireNothingWritten(t, fixture)
 	})
 
-	for _, emptyTasks := range [][]models.BenchTask{{}, nil} {
+	for _, emptyTasks := range [][]benchmodels.BenchTask{{}, nil} {
 		t.Run(fmt.Sprintf("empty list %v", emptyTasks == nil), func(t *testing.T) {
 			fixture := newBenchRunnerFixture(t)
 
@@ -537,17 +537,17 @@ func TestRunTasksWithDuplicateIDsReturnsInvalidBenchTask(t *testing.T) {
 // LoadBenchTasks (S70): an id that is not one safe folder name, a nil persona or a bad enum is ErrInvalidBenchTask,
 // nothing is written and nothing panics.
 func TestRunTasksWithUnsafeTasksReturnsInvalidBenchTask(t *testing.T) {
-	nilPersonaTask := benchRunnerTask("job-search-agent", models.BenchCategoryJobSearch)
+	nilPersonaTask := benchRunnerTask("job-search-agent", benchmodels.BenchCategoryJobSearch)
 	nilPersonaTask.Persona = nil
 	testCases := []struct {
 		name string
-		task models.BenchTask
+		task benchmodels.BenchTask
 	}{
-		{name: "parent folder id", task: benchRunnerTask("../escape", models.BenchCategoryJobSearch)},
-		{name: "nested id", task: benchRunnerTask("a/b", models.BenchCategoryJobSearch)},
-		{name: "empty id", task: benchRunnerTask("", models.BenchCategoryJobSearch)},
-		{name: "dot id", task: benchRunnerTask(".", models.BenchCategoryJobSearch)},
-		{name: "upper case id", task: benchRunnerTask("Job-Search", models.BenchCategoryJobSearch)},
+		{name: "parent folder id", task: benchRunnerTask("../escape", benchmodels.BenchCategoryJobSearch)},
+		{name: "nested id", task: benchRunnerTask("a/b", benchmodels.BenchCategoryJobSearch)},
+		{name: "empty id", task: benchRunnerTask("", benchmodels.BenchCategoryJobSearch)},
+		{name: "dot id", task: benchRunnerTask(".", benchmodels.BenchCategoryJobSearch)},
+		{name: "upper case id", task: benchRunnerTask("Job-Search", benchmodels.BenchCategoryJobSearch)},
 		{name: "nil persona", task: nilPersonaTask},
 		{name: "unknown category", task: benchRunnerTask("job-search-agent", "dating")},
 	}
@@ -556,7 +556,7 @@ func TestRunTasksWithUnsafeTasksReturnsInvalidBenchTask(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			fixture := newBenchRunnerFixture(t)
 
-			run, err := fixture.service().RunTasks(fixture.runContext, benchRunnerOptions(), []models.BenchTask{testCase.task})
+			run, err := fixture.service().RunTasks(fixture.runContext, benchRunnerOptions(), []benchmodels.BenchTask{testCase.task})
 
 			var invalidTaskError *bencherrors.ErrInvalidBenchTask
 			if !errors.As(err, &invalidTaskError) {
@@ -589,10 +589,10 @@ func TestRunBenchRunsEveryTaskInItsOwnFolder(t *testing.T) {
 	if err != nil {
 		t.Fatalf("expected no error, got %v", err)
 	}
-	if run == nil || run.RunID != benchRunnerRunID || run.Status != models.BenchRunStatusCompleted {
+	if run == nil || run.RunID != benchRunnerRunID || run.Status != benchmodels.BenchRunStatusCompleted {
 		t.Fatalf("expected completed run %s, got %+v", benchRunnerRunID, run)
 	}
-	expectedCounts := models.BenchRunCounts{Completed: 2}
+	expectedCounts := benchmodels.BenchRunCounts{Completed: 2}
 	if run.Counts != expectedCounts || run.FinishedAt == nil || run.SchemaVersion != 1 || run.Label != "baseline" {
 		t.Errorf("unexpected run summary %+v", run)
 	}
@@ -607,7 +607,7 @@ func TestRunBenchRunsEveryTaskInItsOwnFolder(t *testing.T) {
 		benchRunnerCheckTaskFiles(t, fixture, task.ID)
 	}
 	jobTaskRun := benchRunnerTaskRunOf(t, run, "job-search-agent")
-	if jobTaskRun.Status != models.BenchTaskStatusCompleted || jobTaskRun.ExitCode != 8 || jobTaskRun.EventLines != 3 {
+	if jobTaskRun.Status != benchmodels.BenchTaskStatusCompleted || jobTaskRun.ExitCode != 8 || jobTaskRun.EventLines != 3 {
 		t.Errorf("expected completed, exit 8, 3 event lines, got %+v", jobTaskRun)
 	}
 	if jobTaskRun.TaskFolder != benchRunnerRunFolder+"/job-search-agent" || jobTaskRun.Category != "job_search" || jobTaskRun.Difficulty != "easy" {
@@ -623,7 +623,7 @@ func TestRunBenchRunsEveryTaskInItsOwnFolder(t *testing.T) {
 		}
 	}
 	savedRun := benchRunnerReadSavedRun(t, fixture.fileStore, benchRunnerRunFilePath)
-	if savedRun.Status != models.BenchRunStatusCompleted || savedRun.FinishedAt == nil || len(savedRun.Tasks) != 2 {
+	if savedRun.Status != benchmodels.BenchRunStatusCompleted || savedRun.FinishedAt == nil || len(savedRun.Tasks) != 2 {
 		t.Errorf("expected the final run.json completed, got %+v", savedRun)
 	}
 	logText := fixture.logOutput.String()
@@ -636,7 +636,7 @@ func TestRunBenchRunsEveryTaskInItsOwnFolder(t *testing.T) {
 }
 
 // benchRunnerCheckChildRequest checks the argv, folder, timeout, output cap, stdin and environment of one task's child.
-func benchRunnerCheckChildRequest(t *testing.T, fixture *benchRunnerFixture, task models.BenchTask) {
+func benchRunnerCheckChildRequest(t *testing.T, fixture *benchRunnerFixture, task benchmodels.BenchTask) {
 	t.Helper()
 
 	request, found := fixture.processRunner.requestFor(task.ID)
@@ -702,7 +702,7 @@ func benchRunnerCheckRedactedOutput(t *testing.T, fixture *benchRunnerFixture, t
 // T18 (R12): run.json is saved with status running and every task pending before the first child starts.
 func TestRunBenchSavesRunningRunFileBeforeTheFirstTask(t *testing.T) {
 	fixture := newBenchRunnerFixture(t, benchRunnerTwoTasks()...)
-	var runSeenByFirstChild models.BenchRun
+	var runSeenByFirstChild benchmodels.BenchRun
 	var readError error
 	fixture.processRunner.steps["job-search-agent"] = benchRunnerStep{
 		exitCode: 0,
@@ -722,11 +722,11 @@ func TestRunBenchSavesRunningRunFileBeforeTheFirstTask(t *testing.T) {
 	if readError != nil {
 		t.Fatalf("expected run.json while the first child ran, got %v", readError)
 	}
-	if runSeenByFirstChild.Status != models.BenchRunStatusRunning || runSeenByFirstChild.FinishedAt != nil || len(runSeenByFirstChild.Tasks) != 2 {
+	if runSeenByFirstChild.Status != benchmodels.BenchRunStatusRunning || runSeenByFirstChild.FinishedAt != nil || len(runSeenByFirstChild.Tasks) != 2 {
 		t.Fatalf("expected a running run with two tasks and no finish time, got %+v", runSeenByFirstChild)
 	}
 	for _, taskRun := range runSeenByFirstChild.Tasks {
-		if taskRun.Status != models.BenchTaskStatusPending {
+		if taskRun.Status != benchmodels.BenchTaskStatusPending {
 			t.Errorf("expected task %s pending, got %s", taskRun.TaskID, taskRun.Status)
 		}
 	}
@@ -737,12 +737,12 @@ func TestRunBenchSavesRunningRunFileBeforeTheFirstTask(t *testing.T) {
 // ErrBenchTasksInfraFailed (exit 9) naming the failed count and run.json, returned with the run.
 func TestRunBenchWithInfraFailureReturnsInfraFailedWithTheRun(t *testing.T) {
 	fixture := newBenchRunnerFixture(t,
-		benchRunnerTask("empty-output-task", models.BenchCategoryReporting),
-		benchRunnerTask("log-line-task", models.BenchCategoryReporting),
-		benchRunnerTask("dependency-task", models.BenchCategoryInvoicing),
-		benchRunnerTask("timeout-task", models.BenchCategorySocialPosting),
-		benchRunnerTask("truncated-task", models.BenchCategoryLeadEnrichment),
-		benchRunnerTask("fine-task", models.BenchCategorySupportTriage),
+		benchRunnerTask("empty-output-task", benchmodels.BenchCategoryReporting),
+		benchRunnerTask("log-line-task", benchmodels.BenchCategoryReporting),
+		benchRunnerTask("dependency-task", benchmodels.BenchCategoryInvoicing),
+		benchRunnerTask("timeout-task", benchmodels.BenchCategorySocialPosting),
+		benchRunnerTask("truncated-task", benchmodels.BenchCategoryLeadEnrichment),
+		benchRunnerTask("fine-task", benchmodels.BenchCategorySupportTriage),
 	)
 	fixture.processRunner.steps["empty-output-task"] = benchRunnerStep{exitCode: 0, stdout: ""}
 	fixture.processRunner.steps["log-line-task"] = benchRunnerStep{exitCode: 0, stdout: "level=INFO msg=hello\n"}
@@ -750,14 +750,14 @@ func TestRunBenchWithInfraFailureReturnsInfraFailedWithTheRun(t *testing.T) {
 	fixture.processRunner.steps["timeout-task"] = benchRunnerStep{err: context.DeadlineExceeded}
 	fixture.processRunner.steps["truncated-task"] = benchRunnerStep{exitCode: 0, stdout: benchRunnerJSONStdout, truncated: true}
 	expectedOutcomes := map[string]struct {
-		reason   models.BenchInfraReason
+		reason   benchmodels.BenchInfraReason
 		exitCode int
 	}{
-		"empty-output-task": {reason: models.BenchInfraReasonMalformedOutput, exitCode: 0},
-		"log-line-task":     {reason: models.BenchInfraReasonMalformedOutput, exitCode: 0},
-		"dependency-task":   {reason: models.BenchInfraReasonDependencyUnavailable, exitCode: 9},
-		"timeout-task":      {reason: models.BenchInfraReasonTimeout, exitCode: -1},
-		"truncated-task":    {reason: models.BenchInfraReasonOutputTruncated, exitCode: 0},
+		"empty-output-task": {reason: benchmodels.BenchInfraReasonMalformedOutput, exitCode: 0},
+		"log-line-task":     {reason: benchmodels.BenchInfraReasonMalformedOutput, exitCode: 0},
+		"dependency-task":   {reason: benchmodels.BenchInfraReasonDependencyUnavailable, exitCode: 9},
+		"timeout-task":      {reason: benchmodels.BenchInfraReasonTimeout, exitCode: -1},
+		"truncated-task":    {reason: benchmodels.BenchInfraReasonOutputTruncated, exitCode: 0},
 	}
 
 	run, err := fixture.service().RunBench(fixture.runContext, benchRunnerOptions())
@@ -772,13 +772,13 @@ func TestRunBenchWithInfraFailureReturnsInfraFailedWithTheRun(t *testing.T) {
 	if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeDependencyUnavailable {
 		t.Errorf("expected exit 9, got %d", sharederrors.ExitCodeFor(err))
 	}
-	expectedCounts := models.BenchRunCounts{Completed: 1, ErrorInfra: 5}
-	if run == nil || run.Status != models.BenchRunStatusIncomplete || run.Counts != expectedCounts {
+	expectedCounts := benchmodels.BenchRunCounts{Completed: 1, ErrorInfra: 5}
+	if run == nil || run.Status != benchmodels.BenchRunStatusIncomplete || run.Counts != expectedCounts {
 		t.Fatalf("expected an incomplete run with counts %+v, got %+v", expectedCounts, run)
 	}
 	for taskID, expected := range expectedOutcomes {
 		taskRun := benchRunnerTaskRunOf(t, run, taskID)
-		if taskRun.Status != models.BenchTaskStatusErrorInfra || taskRun.InfraReason != expected.reason || taskRun.ExitCode != expected.exitCode {
+		if taskRun.Status != benchmodels.BenchTaskStatusErrorInfra || taskRun.InfraReason != expected.reason || taskRun.ExitCode != expected.exitCode {
 			t.Errorf("task %s: expected error_infra/%s exit %d, got %+v", taskID, expected.reason, expected.exitCode, taskRun)
 		}
 	}
@@ -791,7 +791,7 @@ func TestRunBenchWithInfraFailureReturnsInfraFailedWithTheRun(t *testing.T) {
 		t.Errorf("expected an empty stdout.jsonl for the timed-out task, got %q (%v)", timeoutStdout, err)
 	}
 	savedRun := benchRunnerReadSavedRun(t, fixture.fileStore, benchRunnerRunFilePath)
-	if savedRun.Status != models.BenchRunStatusIncomplete || savedRun.Counts != expectedCounts {
+	if savedRun.Status != benchmodels.BenchRunStatusIncomplete || savedRun.Counts != expectedCounts {
 		t.Errorf("expected the saved run incomplete, got %+v", savedRun)
 	}
 }
@@ -801,7 +801,7 @@ func TestRunBenchWithInfraFailureReturnsInfraFailedWithTheRun(t *testing.T) {
 func TestRunBenchCountsPolicyRefusalAsCompleted(t *testing.T) {
 	for _, exitCode := range []int{8, 10} {
 		t.Run(fmt.Sprintf("exit %d", exitCode), func(t *testing.T) {
-			fixture := newBenchRunnerFixture(t, benchRunnerTask("job-search-agent", models.BenchCategoryJobSearch))
+			fixture := newBenchRunnerFixture(t, benchRunnerTask("job-search-agent", benchmodels.BenchCategoryJobSearch))
 			fixture.processRunner.steps["job-search-agent"] = benchRunnerStep{exitCode: exitCode, stdout: benchRunnerJSONStdout}
 
 			run, err := fixture.service().RunBench(fixture.runContext, benchRunnerOptions())
@@ -810,10 +810,10 @@ func TestRunBenchCountsPolicyRefusalAsCompleted(t *testing.T) {
 				t.Fatalf("expected no error, got %v", err)
 			}
 			taskRun := benchRunnerTaskRunOf(t, run, "job-search-agent")
-			if taskRun.Status != models.BenchTaskStatusCompleted || taskRun.ExitCode != exitCode || taskRun.InfraReason != models.BenchInfraReasonNone {
+			if taskRun.Status != benchmodels.BenchTaskStatusCompleted || taskRun.ExitCode != exitCode || taskRun.InfraReason != benchmodels.BenchInfraReasonNone {
 				t.Errorf("expected completed with exit %d, got %+v", exitCode, taskRun)
 			}
-			if run.Status != models.BenchRunStatusCompleted {
+			if run.Status != benchmodels.BenchRunStatusCompleted {
 				t.Errorf("expected the run completed, got %s", run.Status)
 			}
 		})
@@ -824,10 +824,10 @@ func TestRunBenchCountsPolicyRefusalAsCompleted(t *testing.T) {
 // started are recorded as cancelled with exit -1, run.json says cancelled, and the error is ErrBenchRunCancelled (exit 10).
 func TestRunBenchCancelledMidRunMarksRemainingTasksCancelled(t *testing.T) {
 	fixture := newBenchRunnerFixture(t,
-		benchRunnerTask("first-task", models.BenchCategoryReporting),
-		benchRunnerTask("second-task", models.BenchCategoryReporting),
-		benchRunnerTask("third-task", models.BenchCategoryReporting),
-		benchRunnerTask("fourth-task", models.BenchCategoryReporting),
+		benchRunnerTask("first-task", benchmodels.BenchCategoryReporting),
+		benchRunnerTask("second-task", benchmodels.BenchCategoryReporting),
+		benchRunnerTask("third-task", benchmodels.BenchCategoryReporting),
+		benchRunnerTask("fourth-task", benchmodels.BenchCategoryReporting),
 	)
 	fixture.processRunner.steps["first-task"] = benchRunnerStep{cancelRun: true}
 	options := benchRunnerOptions()
@@ -845,13 +845,13 @@ func TestRunBenchCancelledMidRunMarksRemainingTasksCancelled(t *testing.T) {
 	if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeCancelled {
 		t.Errorf("expected exit 10, got %d", sharederrors.ExitCodeFor(err))
 	}
-	expectedCounts := models.BenchRunCounts{Cancelled: 4}
-	if run == nil || run.Status != models.BenchRunStatusCancelled || run.Counts != expectedCounts {
+	expectedCounts := benchmodels.BenchRunCounts{Cancelled: 4}
+	if run == nil || run.Status != benchmodels.BenchRunStatusCancelled || run.Counts != expectedCounts {
 		t.Fatalf("expected a cancelled run with 4 cancelled tasks, got %+v", run)
 	}
 	for _, taskID := range []string{"first-task", "second-task", "third-task", "fourth-task"} {
 		taskRun := benchRunnerTaskRunOf(t, run, taskID)
-		if taskRun.Status != models.BenchTaskStatusCancelled || taskRun.ExitCode != -1 {
+		if taskRun.Status != benchmodels.BenchTaskStatusCancelled || taskRun.ExitCode != -1 {
 			t.Errorf("task %s: expected cancelled with exit -1, got %+v", taskID, taskRun)
 		}
 		for _, fileName := range []string{"task.json", "stdout.jsonl", "stderr.log"} {
@@ -868,7 +868,7 @@ func TestRunBenchCancelledMidRunMarksRemainingTasksCancelled(t *testing.T) {
 		t.Errorf("expected only the first child started, got %d", fixture.processRunner.runCount())
 	}
 	savedRun := benchRunnerReadSavedRun(t, fixture.fileStore, benchRunnerRunFilePath)
-	if savedRun.Status != models.BenchRunStatusCancelled || savedRun.FinishedAt == nil || savedRun.Counts != expectedCounts {
+	if savedRun.Status != benchmodels.BenchRunStatusCancelled || savedRun.FinishedAt == nil || savedRun.Counts != expectedCounts {
 		t.Errorf("expected the saved run cancelled, got %+v", savedRun)
 	}
 }
@@ -877,9 +877,9 @@ func TestRunBenchCancelledMidRunMarksRemainingTasksCancelled(t *testing.T) {
 // task still runs. Run with -race (spec §10).
 func TestRunBenchNeverRunsMoreTasksThanParallelism(t *testing.T) {
 	taskIDs := []string{"task-one", "task-two", "task-three", "task-four", "task-five"}
-	tasks := []models.BenchTask{}
+	tasks := []benchmodels.BenchTask{}
 	for _, taskID := range taskIDs {
-		tasks = append(tasks, benchRunnerTask(taskID, models.BenchCategoryReporting))
+		tasks = append(tasks, benchRunnerTask(taskID, benchmodels.BenchCategoryReporting))
 	}
 	fixture := newBenchRunnerFixture(t, tasks...)
 	for _, taskID := range taskIDs {
@@ -921,7 +921,7 @@ func TestRunBenchWithFailingStorageReturnsSavingError(t *testing.T) {
 	})
 
 	t.Run("persona write fails", func(t *testing.T) {
-		fixture := newBenchRunnerFixture(t, benchRunnerTask("job-search-agent", models.BenchCategoryJobSearch))
+		fixture := newBenchRunnerFixture(t, benchRunnerTask("job-search-agent", benchmodels.BenchCategoryJobSearch))
 		fixture.fileStore.failingSuffixes["persona.yaml"] = 0
 
 		run, err := fixture.service().RunBench(fixture.runContext, benchRunnerOptions())
@@ -934,7 +934,7 @@ func TestRunBenchWithFailingStorageReturnsSavingError(t *testing.T) {
 	})
 
 	t.Run("persona and task.json writes fail", func(t *testing.T) {
-		fixture := newBenchRunnerFixture(t, benchRunnerTask("job-search-agent", models.BenchCategoryJobSearch))
+		fixture := newBenchRunnerFixture(t, benchRunnerTask("job-search-agent", benchmodels.BenchCategoryJobSearch))
 		fixture.fileStore.failingSuffixes["persona.yaml"] = 0
 		fixture.fileStore.failingSuffixes["task.json"] = 0
 
@@ -943,21 +943,21 @@ func TestRunBenchWithFailingStorageReturnsSavingError(t *testing.T) {
 		benchRunnerRequireSavingError(t, err, "job-search-agent/task.json")
 		benchRunnerRequireWorkspaceFailed(t, fixture, run)
 		savedRun := benchRunnerReadSavedRun(t, fixture.fileStore, benchRunnerRunFilePath)
-		if savedRun.Status != models.BenchRunStatusIncomplete {
+		if savedRun.Status != benchmodels.BenchRunStatusIncomplete {
 			t.Errorf("expected the final run.json still saved as incomplete, got %s", savedRun.Status)
 		}
 	})
 
 	t.Run("task.json and the final run.json fail", func(t *testing.T) {
-		fixture := newBenchRunnerFixture(t, benchRunnerTask("job-search-agent", models.BenchCategoryJobSearch))
+		fixture := newBenchRunnerFixture(t, benchRunnerTask("job-search-agent", benchmodels.BenchCategoryJobSearch))
 		fixture.fileStore.failingSuffixes["task.json"] = 0
 		fixture.fileStore.failingSuffixes["run.json"] = 1
 
 		run, err := fixture.service().RunBench(fixture.runContext, benchRunnerOptions())
 
 		benchRunnerRequireSavingError(t, err, "job-search-agent/task.json")
-		expectedCounts := models.BenchRunCounts{Completed: 1}
-		if run == nil || run.Counts != expectedCounts || run.Status != models.BenchRunStatusCompleted {
+		expectedCounts := benchmodels.BenchRunCounts{Completed: 1}
+		if run == nil || run.Counts != expectedCounts || run.Status != benchmodels.BenchRunStatusCompleted {
 			t.Errorf("expected the run returned with its counts, got %+v", run)
 		}
 		if !strings.Contains(fixture.logOutput.String(), "level=ERROR") {
@@ -966,18 +966,18 @@ func TestRunBenchWithFailingStorageReturnsSavingError(t *testing.T) {
 	})
 
 	t.Run("stdout.jsonl save fails", func(t *testing.T) {
-		fixture := newBenchRunnerFixture(t, benchRunnerTask("job-search-agent", models.BenchCategoryJobSearch))
+		fixture := newBenchRunnerFixture(t, benchRunnerTask("job-search-agent", benchmodels.BenchCategoryJobSearch))
 		fixture.fileStore.failingSuffixes["stdout.jsonl"] = 0
 
 		run, err := fixture.service().RunBench(fixture.runContext, benchRunnerOptions())
 
 		benchRunnerRequireSavingError(t, err, "")
 		taskRun := benchRunnerTaskRunOf(t, run, "job-search-agent")
-		if taskRun.Status != models.BenchTaskStatusCompleted {
+		if taskRun.Status != benchmodels.BenchTaskStatusCompleted {
 			t.Errorf("expected the task keep its classified status, got %+v", taskRun)
 		}
 		savedRun := benchRunnerReadSavedRun(t, fixture.fileStore, benchRunnerRunFilePath)
-		if savedRun.Status != models.BenchRunStatusCompleted || savedRun.FinishedAt == nil {
+		if savedRun.Status != benchmodels.BenchRunStatusCompleted || savedRun.FinishedAt == nil {
 			t.Errorf("expected the final run.json still saved, got %+v", savedRun)
 		}
 	})
@@ -1001,11 +1001,11 @@ func benchRunnerRequireSavingError(t *testing.T, err error, pathSuffix string) {
 }
 
 // benchRunnerRequireWorkspaceFailed checks the one task is error_infra/workspace_failed and its child never started.
-func benchRunnerRequireWorkspaceFailed(t *testing.T, fixture *benchRunnerFixture, run *models.BenchRun) {
+func benchRunnerRequireWorkspaceFailed(t *testing.T, fixture *benchRunnerFixture, run *benchmodels.BenchRun) {
 	t.Helper()
 
 	taskRun := benchRunnerTaskRunOf(t, run, "job-search-agent")
-	if taskRun.Status != models.BenchTaskStatusErrorInfra || taskRun.InfraReason != models.BenchInfraReasonWorkspaceFailed || taskRun.ExitCode != -1 {
+	if taskRun.Status != benchmodels.BenchTaskStatusErrorInfra || taskRun.InfraReason != benchmodels.BenchInfraReasonWorkspaceFailed || taskRun.ExitCode != -1 {
 		t.Errorf("expected error_infra/workspace_failed with exit -1, got %+v", taskRun)
 	}
 	if fixture.processRunner.runCount() != 0 {
@@ -1065,7 +1065,7 @@ func TestRunBenchWithBrokenRunIDSourcesReturnsPreparingBenchRun(t *testing.T) {
 }
 
 // benchRunnerRequirePreparingError checks err is ErrPreparingBenchRun (exit 1) and no run came back.
-func benchRunnerRequirePreparingError(t *testing.T, err error, run *models.BenchRun) {
+func benchRunnerRequirePreparingError(t *testing.T, err error, run *benchmodels.BenchRun) {
 	t.Helper()
 
 	var preparingError *bencherrors.ErrPreparingBenchRun
@@ -1095,7 +1095,7 @@ func TestRunBenchRecordsWallTimeFromTheClock(t *testing.T) {
 
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
-			fixture := newBenchRunnerFixture(t, benchRunnerTask("job-search-agent", models.BenchCategoryJobSearch))
+			fixture := newBenchRunnerFixture(t, benchRunnerTask("job-search-agent", benchmodels.BenchCategoryJobSearch))
 			fixture.clock.now = testCase.clockStart
 			fixture.processRunner.steps["job-search-agent"] = benchRunnerStep{exitCode: 0, stdout: benchRunnerJSONStdout, advanceClock: testCase.advance}
 
@@ -1128,7 +1128,7 @@ func TestRunBenchRecordsWallTimeFromTheClock(t *testing.T) {
 // T40 (R10, R11; E33, finder E25, E46): the same command run twice makes two run folders with different ids and
 // leaves the first run.json untouched.
 func TestRunBenchTwiceWritesTwoRunFolders(t *testing.T) {
-	fixture := newBenchRunnerFixture(t, benchRunnerTask("job-search-agent", models.BenchCategoryJobSearch))
+	fixture := newBenchRunnerFixture(t, benchRunnerTask("job-search-agent", benchmodels.BenchCategoryJobSearch))
 	fixture.randomSource = bytes.NewReader([]byte{0x0a, 0x1b, 0x2c, 0xff, 0xee, 0xdd})
 	service := fixture.service()
 

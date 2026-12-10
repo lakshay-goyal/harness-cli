@@ -17,7 +17,8 @@ import (
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/apperrors/verifyerrors"
 	"harness_cli/internal/assets"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/repositories/intakerepositories"
 	"harness_cli/internal/services/design"
 	"harness_cli/internal/storage"
@@ -30,12 +31,12 @@ var trajectoryJudgeRunIDPattern = regexp.MustCompile(`^traj-[0-9a-f]{12}$`)
 // trajectoryFakeSpecService answers GetSpec from a fixed spec or error and records the paths.
 type trajectoryFakeSpecService struct {
 	design.SpecService
-	spec  *models.WorkflowSpec
+	spec  *designmodels.WorkflowSpec
 	err   error
 	paths []string
 }
 
-func (fake *trajectoryFakeSpecService) GetSpec(path string) (*models.WorkflowSpec, error) {
+func (fake *trajectoryFakeSpecService) GetSpec(path string) (*designmodels.WorkflowSpec, error) {
 	fake.paths = append(fake.paths, path)
 	return fake.spec, fake.err
 }
@@ -47,7 +48,7 @@ type trajectoryFakeSource struct {
 	calls        int
 }
 
-func (fake *trajectoryFakeSource) CollectTrajectories(ctx context.Context, spec *models.WorkflowSpec, node models.SpecNode) ([]AgentTrajectory, error) {
+func (fake *trajectoryFakeSource) CollectTrajectories(ctx context.Context, spec *designmodels.WorkflowSpec, node designmodels.SpecNode) ([]AgentTrajectory, error) {
 	fake.calls++
 	return fake.trajectories, fake.err
 }
@@ -148,7 +149,7 @@ func trajectoryStoreWithIntent(t *testing.T) storage.FileStore {
 }
 
 // newTrajectoryHarnessWithStore builds the service on the given store.
-func newTrajectoryHarnessWithStore(t *testing.T, fileStore storage.FileStore, spec *models.WorkflowSpec, trajectories []AgentTrajectory, handler trajectoryJudgeHandler) *trajectoryHarness {
+func newTrajectoryHarnessWithStore(t *testing.T, fileStore storage.FileStore, spec *designmodels.WorkflowSpec, trajectories []AgentTrajectory, handler trajectoryJudgeHandler) *trajectoryHarness {
 	t.Helper()
 
 	logOutput := &bytes.Buffer{}
@@ -164,7 +165,7 @@ func newTrajectoryHarnessWithStore(t *testing.T, fileStore storage.FileStore, sp
 }
 
 // newTrajectoryHarness builds the service with the job-search intent saved.
-func newTrajectoryHarness(t *testing.T, spec *models.WorkflowSpec, trajectories []AgentTrajectory, handler trajectoryJudgeHandler) *trajectoryHarness {
+func newTrajectoryHarness(t *testing.T, spec *designmodels.WorkflowSpec, trajectories []AgentTrajectory, handler trajectoryJudgeHandler) *trajectoryHarness {
 	t.Helper()
 
 	return newTrajectoryHarnessWithStore(t, trajectoryStoreWithIntent(t), spec, trajectories, handler)
@@ -178,7 +179,7 @@ func trajectoryGoodRun(runID string, callCount int) AgentTrajectory {
 }
 
 // trajectoryAssertionsOf returns the assertion names of the failures.
-func trajectoryAssertionsOf(failures []models.CheckFailure) []string {
+func trajectoryAssertionsOf(failures []sharedmodels.CheckFailure) []string {
 	assertions := []string{}
 	for _, failure := range failures {
 		assertions = append(assertions, failure.Assertion)
@@ -187,7 +188,7 @@ func trajectoryAssertionsOf(failures []models.CheckFailure) []string {
 }
 
 // trajectoryHasAssertion reports whether a failure has the assertion.
-func trajectoryHasAssertion(failures []models.CheckFailure, assertion string) bool {
+func trajectoryHasAssertion(failures []sharedmodels.CheckFailure, assertion string) bool {
 	for _, failure := range failures {
 		if failure.Assertion == assertion {
 			return true
@@ -240,7 +241,7 @@ func TestEvaluateAgentNodeRejectsBadInputWithTypedErrors(t *testing.T) {
 			t.Helper()
 
 			var unsupported *verifyerrors.ErrTrajectoryNodeKindUnsupported
-			if !errors.As(err, &unsupported) || unsupported.Kind != models.NodeKindLLM {
+			if !errors.As(err, &unsupported) || unsupported.Kind != designmodels.NodeKindLLM {
 				t.Errorf("expected ErrTrajectoryNodeKindUnsupported with kind llm, got %v", err)
 			}
 		}},
@@ -388,7 +389,7 @@ func TestEvaluateAgentNodeWithSourceErrorOrNoTrajectoriesFailsClosed(t *testing.
 		if err != nil {
 			t.Fatalf("a source error is a result, not a Go error, got %v", err)
 		}
-		if result.Status != models.CheckStatusErrorInfra || result.ID != "researcher" || result.Kind != "agent" {
+		if result.Status != sharedmodels.CheckStatusErrorInfra || result.ID != "researcher" || result.Kind != "agent" {
 			t.Errorf("expected agent node researcher error_infra, got %+v", result)
 		}
 		if !trajectoryHasAssertion(result.Failures, "trajectory_source") {
@@ -404,7 +405,7 @@ func TestEvaluateAgentNodeWithSourceErrorOrNoTrajectoriesFailsClosed(t *testing.
 		if err != nil {
 			t.Fatalf("expected no error, got %v", err)
 		}
-		if result.Status != models.CheckStatusUnknown || !trajectoryHasAssertion(result.Failures, "trajectories") {
+		if result.Status != sharedmodels.CheckStatusUnknown || !trajectoryHasAssertion(result.Failures, "trajectories") {
 			t.Errorf("expected unknown with a trajectories failure, got %+v", result)
 		}
 	})
@@ -419,7 +420,7 @@ func TestEvaluateAgentNodeWithSourceErrorOrNoTrajectoriesFailsClosed(t *testing.
 		if err != nil {
 			t.Fatalf("expected no error, got %v", err)
 		}
-		if result.Status != models.CheckStatusUnknown || !trajectoryHasAssertion(result.Failures, "trajectories") {
+		if result.Status != sharedmodels.CheckStatusUnknown || !trajectoryHasAssertion(result.Failures, "trajectories") {
 			t.Errorf("an unwired source must give unknown, got %+v", result)
 		}
 	})
@@ -476,7 +477,7 @@ func TestEvaluateAgentNodeLeavesInfraTrajectoriesOutOfRates(t *testing.T) {
 		if err != nil {
 			t.Fatalf("expected no error, got %v", err)
 		}
-		if result.Status != models.CheckStatusErrorInfra {
+		if result.Status != sharedmodels.CheckStatusErrorInfra {
 			t.Errorf("expected error_infra, got %q", result.Status)
 		}
 		for _, rateName := range []string{"allowlist_ok", "step_cap_ok", "no_repeated_calls", "outcome_pass", "useful_steps"} {
@@ -503,7 +504,7 @@ func TestEvaluateAgentNodeLeavesInfraTrajectoriesOutOfRates(t *testing.T) {
 		if err != nil {
 			t.Fatalf("expected no error, got %v", err)
 		}
-		if result.Status != models.CheckStatusErrorInfra {
+		if result.Status != sharedmodels.CheckStatusErrorInfra {
 			t.Errorf("an infra item with no definite fail is error_infra, got %q", result.Status)
 		}
 		expectedMetrics := map[string]string{"allowlist_ok": "1.00", "trajectories": "2", "infra_trajectories": "1", "tool_calls": "4"}
@@ -606,7 +607,7 @@ func TestEvaluateAgentNodeDoesNotJudgeFailedOrZeroCallTrajectories(t *testing.T)
 	if len(harness.judge.requests) != 0 {
 		t.Errorf("expected no judge call, got %d", len(harness.judge.requests))
 	}
-	if !trajectoryHasAssertion(result.Failures, "tool_allowlist") || result.Status != models.CheckStatusFail {
+	if !trajectoryHasAssertion(result.Failures, "tool_allowlist") || result.Status != sharedmodels.CheckStatusFail {
 		t.Errorf("expected a tool_allowlist failure and status fail, got %+v", result)
 	}
 	if result.Metrics["allowlist_ok"] != "0.50" || result.Metrics["outcome_pass"] != "1.00" {
@@ -626,14 +627,14 @@ func TestEvaluateAgentNodeRetriesInvalidVerdictsOnceThenMarksInfra(t *testing.T)
 		name             string
 		answers          []trajectoryJudgeAnswer
 		expectedRequests int
-		expectedStatus   models.CheckStatus
+		expectedStatus   sharedmodels.CheckStatus
 		expectedUseful   string
 	}{
-		{name: "SG9 then a good verdict", answers: []trajectoryJudgeAnswer{{verdict: unlistedSubgoalVerdict}, {verdict: goodVerdict}}, expectedRequests: 2, expectedStatus: models.CheckStatusPass, expectedUseful: "1.00"},
-		{name: "SG9 twice", answers: []trajectoryJudgeAnswer{{verdict: unlistedSubgoalVerdict}, {verdict: unlistedSubgoalVerdict}}, expectedRequests: 2, expectedStatus: models.CheckStatusErrorInfra, expectedUseful: "n/a"},
-		{name: "missing index 7 twice", answers: []trajectoryJudgeAnswer{{verdict: missingIndexVerdict}, {verdict: missingIndexVerdict}}, expectedRequests: 2, expectedStatus: models.CheckStatusErrorInfra, expectedUseful: "n/a"},
-		{name: "timeout then a good verdict", answers: []trajectoryJudgeAnswer{{err: timedOut}, {verdict: goodVerdict}}, expectedRequests: 2, expectedStatus: models.CheckStatusPass, expectedUseful: "1.00"},
-		{name: "timeout twice", answers: []trajectoryJudgeAnswer{{err: timedOut}, {err: timedOut}}, expectedRequests: 2, expectedStatus: models.CheckStatusErrorInfra, expectedUseful: "n/a"},
+		{name: "SG9 then a good verdict", answers: []trajectoryJudgeAnswer{{verdict: unlistedSubgoalVerdict}, {verdict: goodVerdict}}, expectedRequests: 2, expectedStatus: sharedmodels.CheckStatusPass, expectedUseful: "1.00"},
+		{name: "SG9 twice", answers: []trajectoryJudgeAnswer{{verdict: unlistedSubgoalVerdict}, {verdict: unlistedSubgoalVerdict}}, expectedRequests: 2, expectedStatus: sharedmodels.CheckStatusErrorInfra, expectedUseful: "n/a"},
+		{name: "missing index 7 twice", answers: []trajectoryJudgeAnswer{{verdict: missingIndexVerdict}, {verdict: missingIndexVerdict}}, expectedRequests: 2, expectedStatus: sharedmodels.CheckStatusErrorInfra, expectedUseful: "n/a"},
+		{name: "timeout then a good verdict", answers: []trajectoryJudgeAnswer{{err: timedOut}, {verdict: goodVerdict}}, expectedRequests: 2, expectedStatus: sharedmodels.CheckStatusPass, expectedUseful: "1.00"},
+		{name: "timeout twice", answers: []trajectoryJudgeAnswer{{err: timedOut}, {err: timedOut}}, expectedRequests: 2, expectedStatus: sharedmodels.CheckStatusErrorInfra, expectedUseful: "n/a"},
 	}
 
 	for _, testCase := range testCases {
@@ -714,7 +715,7 @@ func TestEvaluateAgentNodeRejectsEveryKindOfBadVerdict(t *testing.T) {
 			if len(harness.judge.requests) != 2 {
 				t.Errorf("expected one retry (2 calls), got %d", len(harness.judge.requests))
 			}
-			if result.Status != models.CheckStatusErrorInfra || result.Metrics["useful_steps"] != "n/a" {
+			if result.Status != sharedmodels.CheckStatusErrorInfra || result.Metrics["useful_steps"] != "n/a" {
 				t.Errorf("expected error_infra and useful_steps n/a, got %q and %q", result.Status, result.Metrics["useful_steps"])
 			}
 			if len(harness.judge.requests) == 2 && harness.judge.requests[0].RunID == harness.judge.requests[1].RunID {
@@ -802,7 +803,7 @@ func TestEvaluateAgentNodeComputesRatesAndWaste(t *testing.T) {
 			t.Errorf("waste failure %d must name %s and the judge's reason, got %q", position, runID, wasteMessages[position])
 		}
 	}
-	if !trajectoryHasAssertion(result.Failures, "repeated_call") || result.Status != models.CheckStatusFail {
+	if !trajectoryHasAssertion(result.Failures, "repeated_call") || result.Status != sharedmodels.CheckStatusFail {
 		t.Errorf("expected a repeated_call failure and status fail, got %q and %v", result.Status, trajectoryAssertionsOf(result.Failures))
 	}
 }
@@ -827,7 +828,7 @@ func TestEvaluateAgentNodeCountsUsefulStepsOnlyOverJudgedCalls(t *testing.T) {
 	if result.Metrics["useful_steps"] != "1.00" || result.Metrics["waste_steps"] != "0" {
 		t.Errorf("expected useful_steps 1.00 over the judged calls, got %v", result.Metrics)
 	}
-	if result.Status != models.CheckStatusErrorInfra {
+	if result.Status != sharedmodels.CheckStatusErrorInfra {
 		t.Errorf("an unjudged trajectory makes the node error_infra, got %q", result.Status)
 	}
 }
@@ -839,7 +840,7 @@ type trajectoryThresholdCase struct {
 	trajectories      []AgentTrajectory
 	clearCoversAndOut bool
 	wasteSteps        int
-	expectedStatus    models.CheckStatus
+	expectedStatus    sharedmodels.CheckStatus
 	expectedAssertion string
 	expectedUseful    string
 	expectWarning     bool
@@ -852,13 +853,13 @@ func TestTrajectoryThresholdsFailClosed(t *testing.T) {
 	outsideAllowlist := trajectoryGoodRun("run2", 2)
 	outsideAllowlist.Steps[0].ToolName = "Bash"
 	testCases := []trajectoryThresholdCase{
-		{name: "defaults all met", trajectories: []AgentTrajectory{trajectoryGoodRun("run1", 4)}, expectedStatus: models.CheckStatusPass, expectedUseful: "1.00"},
-		{name: "default useful_steps 0.8 fails at 0.75", trajectories: []AgentTrajectory{trajectoryGoodRun("run1", 4)}, wasteSteps: 1, expectedStatus: models.CheckStatusFail, expectedUseful: "0.75"},
-		{name: "override useful_steps 0.7 passes at 0.75", thresholds: map[string]float64{"useful_steps": 0.7}, trajectories: []AgentTrajectory{trajectoryGoodRun("run1", 4)}, wasteSteps: 1, expectedStatus: models.CheckStatusPass, expectedUseful: "0.75"},
-		{name: "allowlist_ok 0.5 is ignored and warned", thresholds: map[string]float64{"allowlist_ok": 0.5}, trajectories: []AgentTrajectory{trajectoryGoodRun("run1", 4), outsideAllowlist}, expectedStatus: models.CheckStatusFail, expectWarning: true},
-		{name: "unknown threshold key is unknown", thresholds: map[string]float64{"rubric_pass": 0.9}, trajectories: []AgentTrajectory{trajectoryGoodRun("run1", 4)}, expectedStatus: models.CheckStatusUnknown, expectedAssertion: "threshold", expectedUseful: "1.00"},
-		{name: "infra item plus a definite allowlist fail is fail", trajectories: []AgentTrajectory{infraRun, outsideAllowlist}, expectedStatus: models.CheckStatusFail},
-		{name: "no subgoals gives n/a useful_steps and unknown", clearCoversAndOut: true, trajectories: []AgentTrajectory{trajectoryGoodRun("run1", 4)}, expectedStatus: models.CheckStatusUnknown, expectedAssertion: "threshold", expectedUseful: "n/a"},
+		{name: "defaults all met", trajectories: []AgentTrajectory{trajectoryGoodRun("run1", 4)}, expectedStatus: sharedmodels.CheckStatusPass, expectedUseful: "1.00"},
+		{name: "default useful_steps 0.8 fails at 0.75", trajectories: []AgentTrajectory{trajectoryGoodRun("run1", 4)}, wasteSteps: 1, expectedStatus: sharedmodels.CheckStatusFail, expectedUseful: "0.75"},
+		{name: "override useful_steps 0.7 passes at 0.75", thresholds: map[string]float64{"useful_steps": 0.7}, trajectories: []AgentTrajectory{trajectoryGoodRun("run1", 4)}, wasteSteps: 1, expectedStatus: sharedmodels.CheckStatusPass, expectedUseful: "0.75"},
+		{name: "allowlist_ok 0.5 is ignored and warned", thresholds: map[string]float64{"allowlist_ok": 0.5}, trajectories: []AgentTrajectory{trajectoryGoodRun("run1", 4), outsideAllowlist}, expectedStatus: sharedmodels.CheckStatusFail, expectWarning: true},
+		{name: "unknown threshold key is unknown", thresholds: map[string]float64{"rubric_pass": 0.9}, trajectories: []AgentTrajectory{trajectoryGoodRun("run1", 4)}, expectedStatus: sharedmodels.CheckStatusUnknown, expectedAssertion: "threshold", expectedUseful: "1.00"},
+		{name: "infra item plus a definite allowlist fail is fail", trajectories: []AgentTrajectory{infraRun, outsideAllowlist}, expectedStatus: sharedmodels.CheckStatusFail},
+		{name: "no subgoals gives n/a useful_steps and unknown", clearCoversAndOut: true, trajectories: []AgentTrajectory{trajectoryGoodRun("run1", 4)}, expectedStatus: sharedmodels.CheckStatusUnknown, expectedAssertion: "threshold", expectedUseful: "n/a"},
 	}
 
 	for _, testCase := range testCases {
@@ -867,7 +868,7 @@ func TestTrajectoryThresholdsFailClosed(t *testing.T) {
 			spec.Nodes[0].Verify.Thresholds = testCase.thresholds
 			if testCase.clearCoversAndOut {
 				spec.Nodes[0].Covers = nil
-				spec.Nodes[0].Out = models.NodeOutput{}
+				spec.Nodes[0].Out = designmodels.NodeOutput{}
 			}
 			wasteSteps := testCase.wasteSteps
 			handler := func(callNumber int, request adapters.JudgeRequest) (adapters.JudgeResult, error) {

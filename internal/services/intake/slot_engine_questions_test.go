@@ -4,17 +4,18 @@ import (
 	"reflect"
 	"testing"
 
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/intakemodels"
+	"harness_cli/internal/models/sharedmodels"
 )
 
 // slotEngineHandBuiltState makes one open state for a hand-built slot.
-func slotEngineHandBuiltState(id string, leverage int, required bool) models.SlotState {
-	slot := models.RecipeSlot{ID: id, Question: id + "?", Leverage: leverage, Required: required}
-	return models.SlotState{Slot: slot, Confidence: models.SlotConfidenceLow}
+func slotEngineHandBuiltState(id string, leverage int, required bool) intakemodels.SlotState {
+	slot := intakemodels.RecipeSlot{ID: id, Question: id + "?", Leverage: leverage, Required: required}
+	return intakemodels.SlotState{Slot: slot, Confidence: intakemodels.SlotConfidenceLow}
 }
 
 // slotEngineQuestionIDs lists the ids of the questions in order.
-func slotEngineQuestionIDs(questions []models.Question) []string {
+func slotEngineQuestionIDs(questions []sharedmodels.Question) []string {
 	ids := []string{}
 	for _, question := range questions {
 		ids = append(ids, question.ID)
@@ -33,7 +34,7 @@ func TestNextQuestionsAsksRequiredSlotsFirstByLeverage(t *testing.T) {
 		t.Errorf("ids = %v, want %v", slotEngineQuestionIDs(questions), want)
 	}
 
-	handBuilt := []models.SlotState{
+	handBuilt := []intakemodels.SlotState{
 		slotEngineHandBuiltState("optional_high", 99, false),
 		slotEngineHandBuiltState("b_tie", 5, true),
 		slotEngineHandBuiltState("a_tie", 5, true),
@@ -52,7 +53,7 @@ func TestNextQuestionsNeverReturnsMoreThanTheBudget(t *testing.T) {
 	states := engine.OpenSlots(slotEngineNewIntent(), nil)
 	cases := []struct {
 		name   string
-		states []models.SlotState
+		states []intakemodels.SlotState
 		budget int
 		want   int
 	}{
@@ -62,7 +63,7 @@ func TestNextQuestionsNeverReturnsMoreThanTheBudget(t *testing.T) {
 		{"three", states, 3, 3},
 		{"twenty with 11 open", states, 20, 8},
 		{"nil states", nil, 5, 0},
-		{"empty states", []models.SlotState{}, 5, 0},
+		{"empty states", []intakemodels.SlotState{}, 5, 0},
 	}
 	for _, testCase := range cases {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -79,10 +80,10 @@ func TestNextQuestionsNeverReturnsMoreThanTheBudget(t *testing.T) {
 // T15 (R07)
 func TestNextQuestionsSkipsFilledAndAssumedSlots(t *testing.T) {
 	engine := slotEngineNewEngine(t)
-	intent := &models.IntentContract{
+	intent := &intakemodels.IntentContract{
 		Goal:          "Send digest",
 		OwnerTimezone: "UTC",
-		Assumptions:   []models.Assumption{{Slot: "accounts", Value: "my gmail", Assumed: true}},
+		Assumptions:   []intakemodels.Assumption{{Slot: "accounts", Value: "my gmail", Assumed: true}},
 	}
 
 	ids := slotEngineQuestionIDs(engine.NextQuestions(engine.OpenSlots(intent, nil), 20))
@@ -107,9 +108,9 @@ func TestNextQuestionsBuildsTypedQuestionsFromSlots(t *testing.T) {
 	questions := engine.NextQuestions(states, 20)
 
 	autonomySlot := slotEngineFindState(t, states, "autonomy").Slot
-	wantAutonomy := models.Question{
+	wantAutonomy := sharedmodels.Question{
 		ID: "autonomy", Slot: "autonomy", Text: autonomySlot.Question, Kind: "single_choice",
-		Options: []models.QuestionOption{{Value: "L0", Label: "L0"}, {Value: "L1", Label: "L1"}, {Value: "L2", Label: "L2"}, {Value: "L3", Label: "L3"}},
+		Options: []sharedmodels.QuestionOption{{Value: "L0", Label: "L0"}, {Value: "L1", Label: "L1"}, {Value: "L2", Label: "L2"}, {Value: "L3", Label: "L3"}},
 		Default: "L1", Recommended: "L1", Why: "Forge needs this before it can design the workflow.",
 	}
 	if !reflect.DeepEqual(questions[0], wantAutonomy) {
@@ -119,7 +120,7 @@ func TestNextQuestionsBuildsTypedQuestionsFromSlots(t *testing.T) {
 	if accounts.ID != "accounts" || accounts.Kind != "free_text" || len(accounts.Options) != 0 || accounts.Default != "" {
 		t.Errorf("accounts question = %+v", accounts)
 	}
-	optionalQuestions := engine.NextQuestions([]models.SlotState{slotEngineFindState(t, states, "inputs")}, 5)
+	optionalQuestions := engine.NextQuestions([]intakemodels.SlotState{slotEngineFindState(t, states, "inputs")}, 5)
 	if optionalQuestions[0].Why != "Optional. Choose the default to skip it." || optionalQuestions[0].Recommended != "none" {
 		t.Errorf("optional question = %+v", optionalQuestions[0])
 	}
@@ -128,15 +129,15 @@ func TestNextQuestionsBuildsTypedQuestionsFromSlots(t *testing.T) {
 // T17 (R08)
 func TestNextQuestionsConfirmsLowConfidenceValues(t *testing.T) {
 	engine := slotEngineNewEngine(t)
-	intent := &models.IntentContract{Goal: "Send digest", Autonomy: models.AutonomyApproveFirstRuns}
+	intent := &intakemodels.IntentContract{Goal: "Send digest", Autonomy: intakemodels.AutonomyApproveFirstRuns}
 	states := engine.OpenSlots(intent, nil)
 	for position := range states {
-		states[position].Confidence = models.SlotConfidenceLow
+		states[position].Confidence = intakemodels.SlotConfidenceLow
 	}
 
 	questions := engine.NextQuestions(states, 20)
 
-	var goalQuestion, autonomyQuestion models.Question
+	var goalQuestion, autonomyQuestion sharedmodels.Question
 	for _, question := range questions {
 		if question.ID == "goal" {
 			goalQuestion = question
@@ -183,7 +184,7 @@ func TestSlotEngineResultsAreRepeatableAndDoNotChangeTheInput(t *testing.T) {
 // F06: a question never carries a default or recommendation that is not one of its options.
 func TestNextQuestionsDropsDefaultOutsideOptionsAndRepeatedOptions(t *testing.T) {
 	engine := slotEngineNewEngine(t)
-	recipe := slotEngineRecipeWith(models.RecipeSlot{ID: "autonomy", Options: []string{"L2", "L3", "l2"}})
+	recipe := slotEngineRecipeWith(intakemodels.RecipeSlot{ID: "autonomy", Options: []string{"L2", "L3", "l2"}})
 
 	questions := engine.NextQuestions(engine.OpenSlots(nil, recipe), RoundOneQuestionBudget)
 
@@ -197,7 +198,7 @@ func TestNextQuestionsDropsDefaultOutsideOptionsAndRepeatedOptions(t *testing.T)
 }
 
 // slotEngineFindQuestion returns the question for the slot id or fails the test.
-func slotEngineFindQuestion(t *testing.T, questions []models.Question, slotID string) models.Question {
+func slotEngineFindQuestion(t *testing.T, questions []sharedmodels.Question, slotID string) sharedmodels.Question {
 	t.Helper()
 	for _, question := range questions {
 		if question.ID == slotID {
@@ -205,5 +206,5 @@ func slotEngineFindQuestion(t *testing.T, questions []models.Question, slotID st
 		}
 	}
 	t.Fatalf("no question for slot %q", slotID)
-	return models.Question{}
+	return sharedmodels.Question{}
 }

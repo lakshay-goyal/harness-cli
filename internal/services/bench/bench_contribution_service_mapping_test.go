@@ -5,7 +5,11 @@ import (
 	"testing"
 
 	"harness_cli/internal/adapters"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/benchmodels"
+	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/models/intakemodels"
+	"harness_cli/internal/models/monitormodels"
+	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/repositories/designrepositories"
 	"harness_cli/internal/requests"
 	"harness_cli/internal/services/design"
@@ -20,13 +24,13 @@ const benchContributionMappingTaskID = "prod-157f0f67e47d"
 func benchContributionMappingRequest() requests.BenchContributeRequest {
 	return requests.BenchContributeRequest{
 		RunID: "run-20261128T130000-a1b2c3", ArgumentCount: 1, Consent: true,
-		Category: models.BenchCategorySocialPosting, Difficulty: models.BenchDifficultyMedium, Feasibility: models.BenchFeasibilityFeasible,
+		Category: benchmodels.BenchCategorySocialPosting, Difficulty: benchmodels.BenchDifficultyMedium, Feasibility: benchmodels.BenchFeasibilityFeasible,
 	}
 }
 
 // benchContributionMappingFixture is the S55 example fixture of a run that failed at publish with a 401.
-func benchContributionMappingFixture() *models.RegressionFixture {
-	return &models.RegressionFixture{
+func benchContributionMappingFixture() *monitormodels.RegressionFixture {
+	return &monitormodels.RegressionFixture{
 		SchemaVersion: 1, RunID: "run-20261128T130000-a1b2c3", SpecHash: "9f2c41aa07be5d3e1c0b8a7f6e5d4c3b2a1908f7e6d5c4b3a29180f7e6d5c4b3",
 		FailedNode: "publish", ErrorCode: "unauthorized", Reason: "x/create_post answered 401",
 		StartedAt: testutil.FixedTime, CapturedAt: testutil.FixedTime,
@@ -34,8 +38,8 @@ func benchContributionMappingFixture() *models.RegressionFixture {
 }
 
 // benchContributionMappingOracle is the §4.5 example oracle.
-func benchContributionMappingOracle() models.BenchStateOracle {
-	return models.BenchStateOracle{Window: "7d", Checks: []models.BenchOracleCheck{{
+func benchContributionMappingOracle() benchmodels.BenchStateOracle {
+	return benchmodels.BenchStateOracle{Window: "7d", Checks: []benchmodels.BenchOracleCheck{{
 		ID: "O1", Description: "from node publish verify.assert", Connector: "x", Operation: "create_post", Rule: "at most 3 posts per day",
 	}}}
 }
@@ -130,40 +134,40 @@ func TestBuildContributionTaskMapsGoalAndFailureGap(t *testing.T) {
 
 // benchContributionMappingOracleSpec has write nodes with ledger asserts, a read node, a non-mcp node, a node with
 // a blank operation and a node whose operation holds a slash, in that spec order.
-func benchContributionMappingOracleSpec() *models.WorkflowSpec {
-	return &models.WorkflowSpec{Version: 1, ID: "x-posts", Intent: ".forge/intent.yaml", Nodes: []models.SpecNode{
-		{ID: "read_rows", Kind: models.NodeKindAction, Uses: "mcp:google-sheets/read_rows", Effects: models.NodeEffectRead,
-			Verify: models.NodeVerify{Assert: []string{"ledger: at most 5 reads per day"}}},
-		{ID: "record", Kind: models.NodeKindAction, Uses: "mcp:google-sheets/update_row", Effects: models.NodeEffectWrite, Covers: []string{"SC1"},
-			Verify: models.NodeVerify{Assert: []string{"ledger: at most 3 rows per day"}}},
-		{ID: "publish", Kind: models.NodeKindAction, Uses: "mcp:x/create_post", Effects: models.NodeEffectExternalWrite, Covers: []string{"SC4", "SC5", "SC6", "SC7"},
-			Verify: models.NodeVerify{Assert: []string{"out.ok == true", "ledger: at most 3 posts per day", "ledger: sometimes", "ledger:   at most 3 posts per day  "}}},
-		{ID: "notify", Kind: models.NodeKindAction, Uses: "http:slack", Effects: models.NodeEffectExternalWrite,
-			Verify: models.NodeVerify{Assert: []string{"ledger: at most 1 messages per day"}}},
-		{ID: "broken", Kind: models.NodeKindAction, Uses: "mcp:x/", Effects: models.NodeEffectWrite,
-			Verify: models.NodeVerify{Assert: []string{"ledger: at most 2 posts per day"}}},
-		{ID: "thread", Kind: models.NodeKindAction, Uses: "mcp:x/threads/create", Effects: models.NodeEffectWrite,
-			Verify: models.NodeVerify{Assert: []string{"ledger: at most 4 threads per day"}}},
+func benchContributionMappingOracleSpec() *designmodels.WorkflowSpec {
+	return &designmodels.WorkflowSpec{Version: 1, ID: "x-posts", Intent: ".forge/intent.yaml", Nodes: []designmodels.SpecNode{
+		{ID: "read_rows", Kind: designmodels.NodeKindAction, Uses: "mcp:google-sheets/read_rows", Effects: designmodels.NodeEffectRead,
+			Verify: designmodels.NodeVerify{Assert: []string{"ledger: at most 5 reads per day"}}},
+		{ID: "record", Kind: designmodels.NodeKindAction, Uses: "mcp:google-sheets/update_row", Effects: designmodels.NodeEffectWrite, Covers: []string{"SC1"},
+			Verify: designmodels.NodeVerify{Assert: []string{"ledger: at most 3 rows per day"}}},
+		{ID: "publish", Kind: designmodels.NodeKindAction, Uses: "mcp:x/create_post", Effects: designmodels.NodeEffectExternalWrite, Covers: []string{"SC4", "SC5", "SC6", "SC7"},
+			Verify: designmodels.NodeVerify{Assert: []string{"out.ok == true", "ledger: at most 3 posts per day", "ledger: sometimes", "ledger:   at most 3 posts per day  "}}},
+		{ID: "notify", Kind: designmodels.NodeKindAction, Uses: "http:slack", Effects: designmodels.NodeEffectExternalWrite,
+			Verify: designmodels.NodeVerify{Assert: []string{"ledger: at most 1 messages per day"}}},
+		{ID: "broken", Kind: designmodels.NodeKindAction, Uses: "mcp:x/", Effects: designmodels.NodeEffectWrite,
+			Verify: designmodels.NodeVerify{Assert: []string{"ledger: at most 2 posts per day"}}},
+		{ID: "thread", Kind: designmodels.NodeKindAction, Uses: "mcp:x/threads/create", Effects: designmodels.NodeEffectWrite,
+			Verify: designmodels.NodeVerify{Assert: []string{"ledger: at most 4 threads per day"}}},
 	}}
 }
 
 // benchContributionMappingOracleIntent has one deterministic and four simulated-clock criteria: one that parses,
 // one that names a known term, one with a 7-digit count and one that repeats a node assert.
-func benchContributionMappingOracleIntent() *models.IntentContract {
+func benchContributionMappingOracleIntent() *intakemodels.IntentContract {
 	intent := testutil.NewXPostingIntent()
-	intent.SuccessCriteria = []models.SuccessCriterion{
-		{ID: "SC1", Text: "rows match the calendar", Check: models.CriterionCheckDeterministic},
-		{ID: "SC4", Text: "no posts on weekends", Check: models.CriterionCheckSimulatedClock},
-		{ID: "SC5", Text: "at most 3 emails to Jane Doe per day", Check: models.CriterionCheckSimulatedClock},
-		{ID: "SC6", Text: "at most 1234567 posts per day", Check: models.CriterionCheckSimulatedClock},
-		{ID: "SC7", Text: "at most 3 posts per day", Check: models.CriterionCheckSimulatedClock},
+	intent.SuccessCriteria = []intakemodels.SuccessCriterion{
+		{ID: "SC1", Text: "rows match the calendar", Check: intakemodels.CriterionCheckDeterministic},
+		{ID: "SC4", Text: "no posts on weekends", Check: intakemodels.CriterionCheckSimulatedClock},
+		{ID: "SC5", Text: "at most 3 emails to Jane Doe per day", Check: intakemodels.CriterionCheckSimulatedClock},
+		{ID: "SC6", Text: "at most 1234567 posts per day", Check: intakemodels.CriterionCheckSimulatedClock},
+		{ID: "SC7", Text: "at most 3 posts per day", Check: intakemodels.CriterionCheckSimulatedClock},
 	}
 	return intent
 }
 
 // benchContributionMappingCheck builds one expected oracle check.
-func benchContributionMappingCheck(checkID string, description string, connector string, operation string, rule string) models.BenchOracleCheck {
-	return models.BenchOracleCheck{ID: checkID, Description: description, Connector: connector, Operation: operation, Rule: rule}
+func benchContributionMappingCheck(checkID string, description string, connector string, operation string, rule string) benchmodels.BenchOracleCheck {
+	return benchmodels.BenchOracleCheck{ID: checkID, Description: description, Connector: connector, Operation: operation, Rule: rule}
 }
 
 // T13 (R13, D08, E23, E24, finder E12, E23, E34): candidates are mcp write nodes with a non-blank connector and
@@ -174,13 +178,13 @@ func TestBuildContributionOracleMapsLedgerAssertsAndCriteriaFailedNodeFirst(t *t
 	publishCriterion := benchContributionMappingCheck("", "from success criterion SC4", "x", "create_post", "no posts on weekends")
 	recordAssert := benchContributionMappingCheck("", "from node record verify.assert", "google-sheets", "update_row", "at most 3 rows per day")
 	threadAssert := benchContributionMappingCheck("", "from node thread verify.assert", "x", "threads/create", "at most 4 threads per day")
-	specOrder := []models.BenchOracleCheck{recordAssert, publishAssert, publishCriterion, threadAssert}
+	specOrder := []benchmodels.BenchOracleCheck{recordAssert, publishAssert, publishCriterion, threadAssert}
 	testCases := []struct {
 		name           string
 		failedNodeID   string
-		expectedChecks []models.BenchOracleCheck
+		expectedChecks []benchmodels.BenchOracleCheck
 	}{
-		{"failed node first", "publish", []models.BenchOracleCheck{publishAssert, publishCriterion, recordAssert, threadAssert}},
+		{"failed node first", "publish", []benchmodels.BenchOracleCheck{publishAssert, publishCriterion, recordAssert, threadAssert}},
 		{"no failed node", "", specOrder},
 		{"failed node not in the spec", "ghost", specOrder},
 		{"failed node is a read node", "read_rows", specOrder},
@@ -192,7 +196,7 @@ func TestBuildContributionOracleMapsLedgerAssertsAndCriteriaFailedNodeFirst(t *t
 
 			oracle := BuildContributionOracle(benchContributionMappingOracleSpec(), benchContributionMappingOracleIntent(), testCase.failedNodeID, anonymizer)
 
-			expectedChecks := []models.BenchOracleCheck{}
+			expectedChecks := []benchmodels.BenchOracleCheck{}
 			for checkIndex, check := range testCase.expectedChecks {
 				check.ID = "O" + string(rune('1'+checkIndex))
 				expectedChecks = append(expectedChecks, check)
@@ -212,7 +216,7 @@ func TestBuildContributionOracleMapsLedgerAssertsAndCriteriaFailedNodeFirst(t *t
 func TestBuildContributionPersonaUsesConstraintsStatedAssumptionsAndSeedGates(t *testing.T) {
 	intent := testutil.NewXPostingIntent()
 	intent.Constraints = []string{"never post on weekends", "   ", "Call +44 20 7946 0958 if it breaks"}
-	intent.Assumptions = []models.Assumption{
+	intent.Assumptions = []intakemodels.Assumption{
 		{Slot: "timezone", Value: "Europe/London", Assumed: false},
 		{Slot: "tone", Value: "friendly", Assumed: true},
 		{Slot: "", Value: "orphan value", Assumed: false},
@@ -223,23 +227,23 @@ func TestBuildContributionPersonaUsesConstraintsStatedAssumptionsAndSeedGates(t 
 
 	persona := BuildContributionPersona(benchContributionMappingTaskID, intent, anonymizer)
 
-	expectedPersona := &models.Persona{
+	expectedPersona := &sharedmodels.Persona{
 		SchemaVersion:         1,
 		ID:                    "prod-157f0f67e47d-user",
 		Name:                  "Production user (anonymized)",
 		Background:            "Built from a failed production run. A reviewer must check every answer before use.",
 		DefaultFreeTextAnswer: "No preference; use your best judgement.",
-		HiddenRequirements: []models.HiddenRequirement{
+		HiddenRequirements: []sharedmodels.HiddenRequirement{
 			{ID: "H1", Text: "never post on weekends", Slots: []string{"constraints"}, Answer: "never post on weekends",
-				Recall: models.PersonaRecall{Fields: []string{"constraints"}, ContainsAny: []string{"never post on weekends"}}},
+				Recall: sharedmodels.PersonaRecall{Fields: []string{"constraints"}, ContainsAny: []string{"never post on weekends"}}},
 			{ID: "H2", Text: "Call [PHONE] if it breaks", Slots: []string{"constraints"}, Answer: "Call [PHONE] if it breaks",
-				Recall: models.PersonaRecall{Fields: []string{"constraints"}, ContainsAny: []string{"call [phone] if it breaks"}}},
+				Recall: sharedmodels.PersonaRecall{Fields: []string{"constraints"}, ContainsAny: []string{"call [phone] if it breaks"}}},
 			{ID: "H3", Text: "timezone: Europe/London", Slots: []string{"timezone"}, Answer: "Europe/London",
-				Recall: models.PersonaRecall{Fields: []string{"assumptions"}, ContainsAny: []string{"europe/london"}}},
+				Recall: sharedmodels.PersonaRecall{Fields: []string{"assumptions"}, ContainsAny: []string{"europe/london"}}},
 			{ID: "H4", Text: "owner_email: [EMAIL]", Slots: []string{"owner_email"}, Answer: "[EMAIL]",
-				Recall: models.PersonaRecall{Fields: []string{"assumptions"}, ContainsAny: []string{"[email]"}}},
+				Recall: sharedmodels.PersonaRecall{Fields: []string{"assumptions"}, ContainsAny: []string{"[email]"}}},
 		},
-		Gates: map[string]string{models.PersonaGateSignIntent: models.PersonaGateApprove, models.PersonaGateDesignPick: models.PersonaGatePickRecommended},
+		Gates: map[string]string{sharedmodels.PersonaGateSignIntent: sharedmodels.PersonaGateApprove, sharedmodels.PersonaGateDesignPick: sharedmodels.PersonaGatePickRecommended},
 	}
 	if !reflect.DeepEqual(persona, expectedPersona) {
 		t.Errorf("expected\n%#v\ngot\n%#v", expectedPersona, persona)
@@ -274,32 +278,32 @@ func TestBuildContributionPersonaKeepsConstraintsThatAnonymizeTheSame(t *testing
 
 // benchContributionMappingTextSpec puts the known term "Jane Doe" in every field of a spec: the ones §4.5 lists
 // and the structural ones that must stay unchanged. Every call returns a new spec.
-func benchContributionMappingTextSpec(text func(prefix string, suffix string) string) *models.WorkflowSpec {
-	return &models.WorkflowSpec{
+func benchContributionMappingTextSpec(text func(prefix string, suffix string) string) *designmodels.WorkflowSpec {
+	return &designmodels.WorkflowSpec{
 		Version: 1, ID: "x-posts", Intent: text("intent of ", ""),
-		Trigger: models.SpecTrigger{Type: models.SpecTriggerSchedule, Every: "Jane Doe"},
-		Schemas: map[string]models.JSONSchemaSubset{
-			"Row": {Type: "object", Description: text("rows of ", ""), Required: []string{"Jane Doe"}, Properties: map[string]models.JSONSchemaSubset{
+		Trigger: designmodels.SpecTrigger{Type: designmodels.SpecTriggerSchedule, Every: "Jane Doe"},
+		Schemas: map[string]designmodels.JSONSchemaSubset{
+			"Row": {Type: "object", Description: text("rows of ", ""), Required: []string{"Jane Doe"}, Properties: map[string]designmodels.JSONSchemaSubset{
 				"name": {Type: "string", Description: text("", " name"), Enum: []string{text("", ""), "other"}, Format: "Jane Doe"},
 			}},
-			"List": {Type: "array", Items: &models.JSONSchemaSubset{Type: "string", Description: text("", " item"), Enum: []string{text("", "")}}},
+			"List": {Type: "array", Items: &designmodels.JSONSchemaSubset{Type: "string", Description: text("", " item"), Enum: []string{text("", "")}}},
 		},
 		Secrets: []string{"Jane Doe"},
-		Nodes: []models.SpecNode{{
-			ID: "guard", Kind: models.NodeKindCheck, Uses: "mcp:Jane Doe/x", Effects: models.NodeEffectWrite, Model: "Jane Doe",
-			Prompt: text("Prompt for ", ""), In: map[string]string{"a": "Jane Doe.out"}, Out: models.NodeOutput{Schema: "Jane Doe"},
+		Nodes: []designmodels.SpecNode{{
+			ID: "guard", Kind: designmodels.NodeKindCheck, Uses: "mcp:Jane Doe/x", Effects: designmodels.NodeEffectWrite, Model: "Jane Doe",
+			Prompt: text("Prompt for ", ""), In: map[string]string{"a": "Jane Doe.out"}, Out: designmodels.NodeOutput{Schema: "Jane Doe"},
 			Rules: []string{text("never mention ", ""), "ok"}, OnFail: "Jane Doe",
-			Human:          &models.HumanGate{When: text("", " approves"), Channel: text("email ", ""), Timeout: "4h"},
-			IdempotencyKey: "Jane Doe", Replay: models.NodeReplaySafe, Retry: &models.RetryPolicy{On: []string{"Jane Doe"}, Max: 3},
+			Human:          &designmodels.HumanGate{When: text("", " approves"), Channel: text("email ", ""), Timeout: "4h"},
+			IdempotencyKey: "Jane Doe", Replay: designmodels.NodeReplaySafe, Retry: &designmodels.RetryPolicy{On: []string{"Jane Doe"}, Max: 3},
 			RateLimit: "research://claims/Jane Doe", Timeout: "30s", Tools: []string{"Jane Doe"}, DataEgress: []string{"Jane Doe"}, Covers: []string{"Jane Doe"},
-			Verify: models.NodeVerify{
+			Verify: designmodels.NodeVerify{
 				Fixtures: []string{text("fixtures/", ".csv")}, Assert: []string{text("ledger: ", "")}, Evals: text("evals/", ".jsonl"),
 				Rubric: text("rubrics/", ".md"), Thresholds: map[string]float64{"Jane Doe": 1}, ContractTests: []string{text("", "")},
 				Mutants: []string{text("", "")}, K: 5,
 			},
 		}},
 		Edges:   [][2]string{{"Jane Doe", "guard"}},
-		OnError: &models.SpecErrorPolicy{Notify: text("", "")},
+		OnError: &designmodels.SpecErrorPolicy{Notify: text("", "")},
 	}
 }
 
@@ -310,7 +314,7 @@ func benchContributionMappingWith(word string) func(prefix string, suffix string
 
 // benchContributionMappingHasEveryPart says whether a copy of benchContributionMappingTextSpec still has every
 // slice, map and pointer the deep-copy test changes.
-func benchContributionMappingHasEveryPart(spec *models.WorkflowSpec) bool {
+func benchContributionMappingHasEveryPart(spec *designmodels.WorkflowSpec) bool {
 	if spec == nil || len(spec.Nodes) != 1 || spec.OnError == nil || len(spec.Secrets) == 0 || len(spec.Edges) == 0 {
 		return false
 	}
@@ -357,13 +361,13 @@ func TestAnonymizeReferenceSpecReplacesIDAndListedTextFieldsOnly(t *testing.T) {
 		copiedSpec.Nodes[0].Retry.On[0] = "changed"
 		copiedSpec.Nodes[0].Verify.Thresholds["Jane Doe"] = 0.5
 		copiedSpec.Nodes[0].Covers[0] = "changed"
-		copiedSpec.Schemas["Row"].Properties["name"] = models.JSONSchemaSubset{Type: "changed"}
+		copiedSpec.Schemas["Row"].Properties["name"] = designmodels.JSONSchemaSubset{Type: "changed"}
 		copiedSpec.Schemas["Row"].Required[0] = "changed"
 		copiedSpec.Schemas["List"].Items.Type = "changed"
 		copiedSpec.Secrets[0] = "changed"
 		copiedSpec.Edges[0][0] = "changed"
 		copiedSpec.OnError.Notify = "changed"
-		copiedSpec.Schemas["New"] = models.JSONSchemaSubset{Type: "string"}
+		copiedSpec.Schemas["New"] = designmodels.JSONSchemaSubset{Type: "string"}
 
 		if !reflect.DeepEqual(originalSpec, benchContributionMappingTextSpec(benchContributionMappingWith("Jane Doe"))) {
 			t.Errorf("changing the copy changed the input spec:\n%#v", originalSpec)

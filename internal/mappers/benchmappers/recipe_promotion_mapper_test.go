@@ -5,12 +5,12 @@ import (
 	"strings"
 	"testing"
 
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/benchmodels"
 )
 
 // T34 (R25, E55): every field is mapped; empty lists are [] and never null; recipe_location is left out unless set.
 func TestToRecipePromotionDTOWritesEmptyListsAsArrays(t *testing.T) {
-	emptyJSON, err := json.Marshal(ToRecipePromotionDTO(models.RecipePromotionResult{ProjectsScanned: 1}))
+	emptyJSON, err := json.Marshal(ToRecipePromotionDTO(benchmodels.RecipePromotionResult{ProjectsScanned: 1}))
 	if err != nil {
 		t.Fatalf("marshal failed: %v", err)
 	}
@@ -23,13 +23,13 @@ func TestToRecipePromotionDTOWritesEmptyListsAsArrays(t *testing.T) {
 		t.Errorf("no field may be null: %s", emptyJSON)
 	}
 
-	result := models.RecipePromotionResult{
+	result := benchmodels.RecipePromotionResult{
 		ProjectsScanned:  3,
-		SkippedProjects:  []models.SkippedProject{{Directory: "/work/old", Reason: "forge.lock pins no recipe"}},
-		CreatedProposals: []models.CreatedProposal{{ProposalID: "a/b/v1.1.0", Location: "/f/a/b/v1.1.0.md", AdditionCount: 2, DeferredCount: 1}},
+		SkippedProjects:  []benchmodels.SkippedProject{{Directory: "/work/old", Reason: "forge.lock pins no recipe"}},
+		CreatedProposals: []benchmodels.CreatedProposal{{ProposalID: "a/b/v1.1.0", Location: "/f/a/b/v1.1.0.md", AdditionCount: 2, DeferredCount: 1}},
 		StaleProposals:   []string{"c/d/v1.1.0"},
-		HeldBackRecipes:  []models.HeldBackRecipe{{RecipeID: "e/f", Reason: "proposal e/f/v1.2.0 is waiting for review"}},
-		Decisions: []models.ProposalDecision{
+		HeldBackRecipes:  []benchmodels.HeldBackRecipe{{RecipeID: "e/f", Reason: "proposal e/f/v1.2.0 is waiting for review"}},
+		Decisions: []benchmodels.ProposalDecision{
 			{ProposalID: "a/b/v1.1.0", Status: "approved", RecipeLocation: "/f/a/b/v1.1.0/RECIPE.md"},
 			{ProposalID: "e/f/v1.2.0", Status: "pending"},
 		},

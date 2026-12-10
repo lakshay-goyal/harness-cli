@@ -11,7 +11,8 @@ import (
 
 	"harness_cli/internal/apperrors/designerrors"
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/services/shared"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
@@ -25,13 +26,13 @@ const dataHandlingRecordFile = "data_handling.json"
 
 // dataHandlingFakePrompter answers every question with a scripted answer and remembers the questions.
 type dataHandlingFakePrompter struct {
-	answer    models.Answer
+	answer    sharedmodels.Answer
 	err       error
-	questions []models.Question
+	questions []sharedmodels.Question
 }
 
 // Ask records the question and returns the script.
-func (prompter *dataHandlingFakePrompter) Ask(question models.Question) (models.Answer, error) {
+func (prompter *dataHandlingFakePrompter) Ask(question sharedmodels.Question) (sharedmodels.Answer, error) {
 	prompter.questions = append(prompter.questions, question)
 	return prompter.answer, prompter.err
 }
@@ -40,8 +41,8 @@ func (prompter *dataHandlingFakePrompter) Ask(question models.Question) (models.
 // the prompter it gets and then runs PickVariant like S38 does.
 type dataHandlingFakeInnerService struct {
 	harness             *dataHandlingHarness
-	question            *models.Question
-	outcome             models.DesignOutcome
+	question            *sharedmodels.Question
+	outcome             designmodels.DesignOutcome
 	runError            error
 	pickError           error
 	pickedLetters       []string
@@ -50,19 +51,19 @@ type dataHandlingFakeInnerService struct {
 	runCalls            int
 	receivedNilPrompter bool
 	proposeCounts       []int
-	proposeResult       []models.DesignVariant
+	proposeResult       []designmodels.DesignVariant
 	diffArguments       [][2]string
-	diffResult          models.VariantDiff
+	diffResult          designmodels.VariantDiff
 }
 
 // ProposeVariants records the count and returns the scripted variants.
-func (inner *dataHandlingFakeInnerService) ProposeVariants(ctx context.Context, count int) ([]models.DesignVariant, error) {
+func (inner *dataHandlingFakeInnerService) ProposeVariants(ctx context.Context, count int) ([]designmodels.DesignVariant, error) {
 	inner.proposeCounts = append(inner.proposeCounts, count)
 	return inner.proposeResult, inner.runError
 }
 
 // RunDesign asks the scripted question and picks the answer, as S38 does.
-func (inner *dataHandlingFakeInnerService) RunDesign(ctx context.Context, count int, prompter shared.Prompter) (models.DesignOutcome, error) {
+func (inner *dataHandlingFakeInnerService) RunDesign(ctx context.Context, count int, prompter shared.Prompter) (designmodels.DesignOutcome, error) {
 	inner.runCalls++
 	inner.receivedNilPrompter = prompter == nil
 	outcome := inner.outcome
@@ -92,7 +93,7 @@ func (inner *dataHandlingFakeInnerService) PickVariant(letter string) error {
 }
 
 // DiffVariants records the letters and returns the scripted diff.
-func (inner *dataHandlingFakeInnerService) DiffVariants(leftLetter string, rightLetter string) (models.VariantDiff, error) {
+func (inner *dataHandlingFakeInnerService) DiffVariants(leftLetter string, rightLetter string) (designmodels.VariantDiff, error) {
 	inner.diffArguments = append(inner.diffArguments, [2]string{leftLetter, rightLetter})
 	return inner.diffResult, nil
 }
@@ -131,27 +132,27 @@ func (harness *dataHandlingHarness) newInner() *dataHandlingFakeInnerService {
 }
 
 // dataHandlingPickQuestion builds the S38 pick question for some letters.
-func dataHandlingPickQuestion(letters ...string) *models.Question {
-	options := []models.QuestionOption{}
+func dataHandlingPickQuestion(letters ...string) *sharedmodels.Question {
+	options := []sharedmodels.QuestionOption{}
 	for _, letter := range letters {
-		options = append(options, models.QuestionOption{Value: letter, Label: letter + " " + dataHandlingTestStyleOf(letter), Description: dataHandlingBaseDescription})
+		options = append(options, sharedmodels.QuestionOption{Value: letter, Label: letter + " " + dataHandlingTestStyleOf(letter), Description: dataHandlingBaseDescription})
 	}
-	return &models.Question{
-		ID: "design.pick_variant", Slot: "variant", Kind: models.QuestionKindSingleChoice, Text: "Pick a design variant",
+	return &sharedmodels.Question{
+		ID: "design.pick_variant", Slot: "variant", Kind: sharedmodels.QuestionKindSingleChoice, Text: "Pick a design variant",
 		Options: options, Recommended: "b", Why: "Highest weighted design score among variants that passed lint.",
 	}
 }
 
 // dataHandlingOutcomeOf builds an outcome whose variants carry the given specs, in the given order.
-func dataHandlingOutcomeOf(letters []string, specs map[string]*models.WorkflowSpec) models.DesignOutcome {
-	variants := []models.DesignVariant{}
+func dataHandlingOutcomeOf(letters []string, specs map[string]*designmodels.WorkflowSpec) designmodels.DesignOutcome {
+	variants := []designmodels.DesignVariant{}
 	for _, letter := range letters {
-		variants = append(variants, models.DesignVariant{
-			Record: models.VariantRecord{Letter: letter, Style: dataHandlingTestStyleOf(letter)},
+		variants = append(variants, designmodels.DesignVariant{
+			Record: designmodels.VariantRecord{Letter: letter, Style: dataHandlingTestStyleOf(letter)},
 			Spec:   specs[letter],
 		})
 	}
-	return models.DesignOutcome{DesignRunID: "run-1", Variants: variants, Recommended: "b"}
+	return designmodels.DesignOutcome{DesignRunID: "run-1", Variants: variants, Recommended: "b"}
 }
 
 // dataHandlingSaveABC saves a (local), b (declared) and c (undeclared connector) variants.
@@ -164,7 +165,7 @@ func dataHandlingSaveABC(t *testing.T, harness *dataHandlingHarness) {
 }
 
 // dataHandlingOptionDescriptions lists the descriptions of the options of a question by letter.
-func dataHandlingOptionDescriptions(question models.Question) map[string]string {
+func dataHandlingOptionDescriptions(question sharedmodels.Question) map[string]string {
 	descriptions := map[string]string{}
 	for _, option := range question.Options {
 		descriptions[option.Value] = option.Description
@@ -178,7 +179,7 @@ func TestRunDesignDisclosedAddsDataTextToPickOptionsWithoutChangingTheCallersQue
 	dataHandlingSaveABC(t, harness)
 	inner := harness.newInner()
 	inner.question = dataHandlingPickQuestion("a", "b")
-	prompter := &dataHandlingFakePrompter{answer: models.Answer{QuestionID: "design.pick_variant", Values: []string{"a"}}}
+	prompter := &dataHandlingFakePrompter{answer: sharedmodels.Answer{QuestionID: "design.pick_variant", Values: []string{"a"}}}
 
 	_, err := harness.newDisclosingService(inner, harness.summaryService).RunDesignDisclosed(context.Background(), 3, prompter)
 
@@ -204,19 +205,19 @@ func TestRunDesignDisclosedAddsDataTextToPickOptionsWithoutChangingTheCallersQue
 // T42 (E10): the short text shows one node as "1 node sends" and cuts hosts after three with ", +k more".
 func TestRunDesignDisclosedShortTextShowsOneNodeAndMoreThanThreeHosts(t *testing.T) {
 	harness := newDataHandlingHarness(t)
-	oneNode := dataHandlingTestSpec(models.SpecNode{ID: "post", Kind: models.NodeKindLLM, DataEgress: []string{"api.x.com"}})
+	oneNode := dataHandlingTestSpec(designmodels.SpecNode{ID: "post", Kind: designmodels.NodeKindLLM, DataEgress: []string{"api.x.com"}})
 	manyNodes := dataHandlingTestSpec(
-		models.SpecNode{ID: "n1", Kind: models.NodeKindLLM, DataEgress: []string{"e.example.com"}},
-		models.SpecNode{ID: "n2", Kind: models.NodeKindLLM, DataEgress: []string{"b.example.com"}},
-		models.SpecNode{ID: "n3", Kind: models.NodeKindLLM, DataEgress: []string{"d.example.com"}},
-		models.SpecNode{ID: "n4", Kind: models.NodeKindLLM, DataEgress: []string{"a.example.com"}},
-		models.SpecNode{ID: "n5", Kind: models.NodeKindLLM, DataEgress: []string{"c.example.com"}},
+		designmodels.SpecNode{ID: "n1", Kind: designmodels.NodeKindLLM, DataEgress: []string{"e.example.com"}},
+		designmodels.SpecNode{ID: "n2", Kind: designmodels.NodeKindLLM, DataEgress: []string{"b.example.com"}},
+		designmodels.SpecNode{ID: "n3", Kind: designmodels.NodeKindLLM, DataEgress: []string{"d.example.com"}},
+		designmodels.SpecNode{ID: "n4", Kind: designmodels.NodeKindLLM, DataEgress: []string{"a.example.com"}},
+		designmodels.SpecNode{ID: "n5", Kind: designmodels.NodeKindLLM, DataEgress: []string{"c.example.com"}},
 	)
 	harness.saveVariant(t, "a", oneNode)
 	harness.saveVariant(t, "b", manyNodes)
 	inner := harness.newInner()
 	inner.question = dataHandlingPickQuestion("a", "b")
-	prompter := &dataHandlingFakePrompter{answer: models.Answer{Values: []string{"a"}}}
+	prompter := &dataHandlingFakePrompter{answer: sharedmodels.Answer{Values: []string{"a"}}}
 
 	_, err := harness.newDisclosingService(inner, harness.summaryService).RunDesignDisclosed(context.Background(), 2, prompter)
 
@@ -236,7 +237,7 @@ func TestRunDesignDisclosedShortTextForUndeclaredNodesNamesThemAndHidesHosts(t *
 	dataHandlingSaveABC(t, harness)
 	inner := harness.newInner()
 	inner.question = dataHandlingPickQuestion("a", "c")
-	prompter := &dataHandlingFakePrompter{answer: models.Answer{Values: []string{"a"}}}
+	prompter := &dataHandlingFakePrompter{answer: sharedmodels.Answer{Values: []string{"a"}}}
 
 	_, err := harness.newDisclosingService(inner, harness.summaryService).RunDesignDisclosed(context.Background(), 3, prompter)
 
@@ -256,7 +257,7 @@ func TestRunDesignDisclosedPassesOtherQuestionsAndANilPrompterThrough(t *testing
 	}
 
 	nilInner := harness.newInner()
-	nilInner.outcome = dataHandlingOutcomeOf([]string{"a"}, map[string]*models.WorkflowSpec{"a": dataHandlingTestLocalSpec()})
+	nilInner.outcome = dataHandlingOutcomeOf([]string{"a"}, map[string]*designmodels.WorkflowSpec{"a": dataHandlingTestLocalSpec()})
 	disclosed, err := service(nilInner).RunDesignDisclosed(context.Background(), 2, nil)
 	requireNoError(t, err, "RunDesignDisclosed with a nil prompter")
 	if !nilInner.receivedNilPrompter || len(disclosed.DataHandling) != 1 {
@@ -264,9 +265,9 @@ func TestRunDesignDisclosedPassesOtherQuestionsAndANilPrompterThrough(t *testing
 	}
 
 	otherInner := harness.newInner()
-	otherQuestion := models.Question{ID: "design.other", Kind: models.QuestionKindSingleChoice, Text: "Other", Options: []models.QuestionOption{{Value: "a", Description: "plain"}}}
+	otherQuestion := sharedmodels.Question{ID: "design.other", Kind: sharedmodels.QuestionKindSingleChoice, Text: "Other", Options: []sharedmodels.QuestionOption{{Value: "a", Description: "plain"}}}
 	otherInner.question = &otherQuestion
-	otherPrompter := &dataHandlingFakePrompter{answer: models.Answer{Values: []string{"a"}}}
+	otherPrompter := &dataHandlingFakePrompter{answer: sharedmodels.Answer{Values: []string{"a"}}}
 	_, otherError := service(otherInner).RunDesignDisclosed(context.Background(), 2, otherPrompter)
 	requireNoError(t, otherError, "RunDesignDisclosed with another question")
 	if len(otherPrompter.questions) != 1 || !reflect.DeepEqual(otherPrompter.questions[0], otherQuestion) {
@@ -276,7 +277,7 @@ func TestRunDesignDisclosedPassesOtherQuestionsAndANilPrompterThrough(t *testing
 	closedInner := harness.newInner()
 	closedInner.question = dataHandlingPickQuestion("a", "b")
 	closedError := sharederrors.NewErrPromptInputClosed("design.pick_variant")
-	closedInner.outcome = dataHandlingOutcomeOf([]string{"a", "b"}, map[string]*models.WorkflowSpec{"a": dataHandlingTestLocalSpec(), "b": dataHandlingTestDeclaredSpec()})
+	closedInner.outcome = dataHandlingOutcomeOf([]string{"a", "b"}, map[string]*designmodels.WorkflowSpec{"a": dataHandlingTestLocalSpec(), "b": dataHandlingTestDeclaredSpec()})
 	closedPrompter := &dataHandlingFakePrompter{err: closedError}
 	partial, partialError := service(closedInner).RunDesignDisclosed(context.Background(), 2, closedPrompter)
 	if !errors.Is(partialError, closedError) {
@@ -294,7 +295,7 @@ func TestRunDesignDisclosedDoesNotAskWhenAnOptionCannotBeDescribed(t *testing.T)
 	harness.saveVariant(t, "a", dataHandlingTestLocalSpec())
 	inner := harness.newInner()
 	inner.question = dataHandlingPickQuestion("a", "b")
-	prompter := &dataHandlingFakePrompter{answer: models.Answer{Values: []string{"a"}}}
+	prompter := &dataHandlingFakePrompter{answer: sharedmodels.Answer{Values: []string{"a"}}}
 
 	_, err := harness.newDisclosingService(inner, harness.summaryService).RunDesignDisclosed(context.Background(), 2, prompter)
 
@@ -313,7 +314,7 @@ func TestRunDesignDisclosedRecordsTheAnsweredVariantBeforeReturningTheAnswer(t *
 	dataHandlingSaveABC(t, harness)
 	inner := harness.newInner()
 	inner.question = dataHandlingPickQuestion("a", "b")
-	prompter := &dataHandlingFakePrompter{answer: models.Answer{Values: []string{"b"}}}
+	prompter := &dataHandlingFakePrompter{answer: sharedmodels.Answer{Values: []string{"b"}}}
 
 	_, err := harness.newDisclosingService(inner, harness.summaryService).RunDesignDisclosed(context.Background(), 2, prompter)
 
@@ -329,7 +330,7 @@ func TestRunDesignDisclosedRefusesAnAnswerWithUndeclaredNodes(t *testing.T) {
 	dataHandlingSaveABC(t, harness)
 	inner := harness.newInner()
 	inner.question = dataHandlingPickQuestion("a", "c")
-	prompter := &dataHandlingFakePrompter{answer: models.Answer{Values: []string{"c"}}}
+	prompter := &dataHandlingFakePrompter{answer: sharedmodels.Answer{Values: []string{"c"}}}
 
 	_, err := harness.newDisclosingService(inner, harness.summaryService).RunDesignDisclosed(context.Background(), 3, prompter)
 
@@ -354,7 +355,7 @@ func TestRunDesignDisclosedWritesNoRecordForAnAnswerThatIsNotALetter(t *testing.
 		dataHandlingSaveABC(t, harness)
 		inner := harness.newInner()
 		inner.question = dataHandlingPickQuestion("a", "b")
-		prompter := &dataHandlingFakePrompter{answer: models.Answer{Values: values}}
+		prompter := &dataHandlingFakePrompter{answer: sharedmodels.Answer{Values: values}}
 
 		_, _ = harness.newDisclosingService(inner, harness.summaryService).RunDesignDisclosed(context.Background(), 2, prompter)
 
@@ -371,7 +372,7 @@ func TestRunDesignDisclosedReturnsSummariesInLetterOrderEvenWhenTheInnerCallFail
 		inner := harness.newInner()
 		innerError := errors.New("inner failed")
 		inner.runError = innerError
-		inner.outcome = dataHandlingOutcomeOf([]string{"c", "a", "b"}, map[string]*models.WorkflowSpec{
+		inner.outcome = dataHandlingOutcomeOf([]string{"c", "a", "b"}, map[string]*designmodels.WorkflowSpec{
 			"a": dataHandlingTestLocalSpec(), "b": dataHandlingTestDeclaredSpec(), "c": dataHandlingTestUndeclaredSpec(),
 		})
 
@@ -402,7 +403,7 @@ func TestRunDesignDisclosedReturnsSummariesInLetterOrderEvenWhenTheInnerCallFail
 		inner := harness.newInner()
 		inner.question = dataHandlingPickQuestion("a", "b")
 		inner.pickError = errors.New("gate cannot be recorded")
-		prompter := &dataHandlingFakePrompter{answer: models.Answer{Values: []string{"a"}}}
+		prompter := &dataHandlingFakePrompter{answer: sharedmodels.Answer{Values: []string{"a"}}}
 
 		_, err := harness.newDisclosingService(inner, harness.summaryService).RunDesignDisclosed(context.Background(), 2, prompter)
 
@@ -419,7 +420,7 @@ func TestRunDesignDisclosedReturnsSummariesInLetterOrderEvenWhenTheInnerCallFail
 		inner := harness.newInner()
 		inner.question = dataHandlingPickQuestion("a", "b")
 		inner.pickError = errors.New("gate cannot be recorded")
-		prompter := &dataHandlingFakePrompter{answer: models.Answer{Values: []string{"b"}}}
+		prompter := &dataHandlingFakePrompter{answer: sharedmodels.Answer{Values: []string{"b"}}}
 
 		_, err := harness.newDisclosingService(inner, harness.summaryService).RunDesignDisclosed(context.Background(), 2, prompter)
 
@@ -622,8 +623,8 @@ func TestPickVariantWithABadLetterIsLeftToTheInnerService(t *testing.T) {
 func TestDisclosingServiceForwardsProposeAndDiffUnchanged(t *testing.T) {
 	harness := newDataHandlingHarness(t)
 	inner := harness.newInner()
-	inner.proposeResult = []models.DesignVariant{{Record: models.VariantRecord{Letter: "a"}}}
-	inner.diffResult = models.VariantDiff{NodesOnlyInLeft: []string{"x"}}
+	inner.proposeResult = []designmodels.DesignVariant{{Record: designmodels.VariantRecord{Letter: "a"}}}
+	inner.diffResult = designmodels.VariantDiff{NodesOnlyInLeft: []string{"x"}}
 	service := harness.newDisclosingService(inner, harness.summaryService)
 
 	variants, proposeError := service.ProposeVariants(context.Background(), 2)
@@ -702,7 +703,7 @@ func TestDisclosingServiceRoutesRunDesignAndPickVariantThroughTheDisclosure(t *t
 		dataHandlingSaveABC(t, harness)
 		inner := harness.newInner()
 		inner.question = dataHandlingPickQuestion("a", "b")
-		prompter := &dataHandlingFakePrompter{answer: models.Answer{Values: []string{"b"}}}
+		prompter := &dataHandlingFakePrompter{answer: sharedmodels.Answer{Values: []string{"b"}}}
 		var service DesignService = harness.newDisclosingService(inner, harness.summaryService)
 
 		_, err := service.RunDesign(context.Background(), 2, prompter)

@@ -5,7 +5,7 @@ import (
 	"fmt"
 
 	"harness_cli/internal/adapters"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/deploymodels"
 )
 
 // deployerExampleEntryID is the entry id of the §4.2 examples.
@@ -72,7 +72,7 @@ func deployerExampleEntry() adapters.SchedulerEntry {
 	return adapters.SchedulerEntry{
 		ID:           deployerExampleEntryID,
 		Schedule:     "0 9,13,18 * * 1-5",
-		ScheduleMode: models.ScheduleModeCalendar,
+		ScheduleMode: deploymodels.ScheduleModeCalendar,
 		Command:      []string{"/usr/local/bin/forge", "runs", "start", "--scheduled"},
 		Environment: []string{
 			"FORGE_DIR=/Users/ana/x-poster/.forge",

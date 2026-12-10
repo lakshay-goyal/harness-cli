@@ -3,7 +3,7 @@ package design
 import (
 	"harness_cli/internal/apperrors/designerrors"
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/designmodels"
 )
 
 // guardVariantCount accepts only 2 or 3 variants (R01).
@@ -33,7 +33,7 @@ func guardDifferentLetters(leftLetter string, rightLetter string) error {
 }
 
 // guardVariantPickable refuses a variant that failed lint (D08). Review, cost and score never block a pick.
-func guardVariantPickable(variant models.DesignVariant) error {
+func guardVariantPickable(variant designmodels.DesignVariant) error {
 	if variant.Lint.Passed {
 		return nil
 	}
@@ -41,7 +41,7 @@ func guardVariantPickable(variant models.DesignVariant) error {
 }
 
 // guardSomeVariantPickable refuses to ask the pick question when no variant passed lint (R19).
-func guardSomeVariantPickable(variants []models.DesignVariant) error {
+func guardSomeVariantPickable(variants []designmodels.DesignVariant) error {
 	letters := []string{}
 	for _, variant := range variants {
 		if variant.Lint.Passed {
@@ -53,7 +53,7 @@ func guardSomeVariantPickable(variants []models.DesignVariant) error {
 }
 
 // guardVariantUnchanged checks that the saved spec still has the hash that the record and the review were made for (D03).
-func (service *designService) guardVariantUnchanged(variant models.DesignVariant) error {
+func (service *designService) guardVariantUnchanged(variant designmodels.DesignVariant) error {
 	currentHash, err := service.specService.SpecHash(variant.Spec)
 	if err != nil {
 		return err

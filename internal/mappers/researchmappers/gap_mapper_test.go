@@ -6,14 +6,14 @@ import (
 	"testing"
 
 	"harness_cli/internal/dtos/researchdtos"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/researchmodels"
 )
 
 // gapMapperTestReference is a two-step reference workflow; the second step's text holds terminal escapes.
-func gapMapperTestReference() *models.ReferenceWorkflow {
-	return &models.ReferenceWorkflow{
-		SchemaVersion: models.CurrentReferenceWorkflowSchemaVersion,
-		Steps: []models.ReferenceStep{
+func gapMapperTestReference() *researchmodels.ReferenceWorkflow {
+	return &researchmodels.ReferenceWorkflow{
+		SchemaVersion: researchmodels.CurrentReferenceWorkflowSchemaVersion,
+		Steps: []researchmodels.ReferenceStep{
 			{Order: 1, Text: "Load subscribers who have not unsubscribed.", ClaimIDs: []string{"C14"}},
 			{Order: 2, Text: "Add a header\nto \x1b[31mevery\x1b[0m message.\t", ClaimIDs: []string{"C14", "C15"}},
 		},
@@ -21,15 +21,15 @@ func gapMapperTestReference() *models.ReferenceWorkflow {
 }
 
 // gapMapperTestGaps holds one gap of every severity and decision the counts must see.
-func gapMapperTestGaps() *models.GapList {
-	return &models.GapList{
-		SchemaVersion: models.CurrentGapListSchemaVersion,
-		Gaps: []models.Gap{
-			{ID: "G1", Severity: models.GapSeverityMust, RequestSays: "send to everyone\nat once", PracticeSays: "offer \x1b]0;title\x07unsubscribe",
-				ClaimIDs: []string{"C14"}, Decision: models.GapDecisionRejected, Reason: "  internal\tlist only ", Override: true},
-			{ID: "G2", Severity: models.GapSeverityMust, RequestSays: "r2", PracticeSays: "p2", ClaimIDs: []string{"C3"}, Decision: models.GapDecisionPending},
-			{ID: "G3", Severity: models.GapSeverityShould, RequestSays: "r3", PracticeSays: "p3", ClaimIDs: []string{"C3", "C10"}, Decision: models.GapDecisionDeferred},
-			{ID: "G4", Severity: models.GapSeverityCould, RequestSays: "r4", PracticeSays: "p4", ClaimIDs: []string{"C10"}, Decision: models.GapDecisionPending},
+func gapMapperTestGaps() *researchmodels.GapList {
+	return &researchmodels.GapList{
+		SchemaVersion: researchmodels.CurrentGapListSchemaVersion,
+		Gaps: []researchmodels.Gap{
+			{ID: "G1", Severity: researchmodels.GapSeverityMust, RequestSays: "send to everyone\nat once", PracticeSays: "offer \x1b]0;title\x07unsubscribe",
+				ClaimIDs: []string{"C14"}, Decision: researchmodels.GapDecisionRejected, Reason: "  internal\tlist only ", Override: true},
+			{ID: "G2", Severity: researchmodels.GapSeverityMust, RequestSays: "r2", PracticeSays: "p2", ClaimIDs: []string{"C3"}, Decision: researchmodels.GapDecisionPending},
+			{ID: "G3", Severity: researchmodels.GapSeverityShould, RequestSays: "r3", PracticeSays: "p3", ClaimIDs: []string{"C3", "C10"}, Decision: researchmodels.GapDecisionDeferred},
+			{ID: "G4", Severity: researchmodels.GapSeverityCould, RequestSays: "r4", PracticeSays: "p4", ClaimIDs: []string{"C10"}, Decision: researchmodels.GapDecisionPending},
 		},
 	}
 }
@@ -47,13 +47,13 @@ func TestToGapAnalysisDTOCountsAndSanitises(t *testing.T) {
 		t.Errorf("expected steps %+v, got %+v", expectedSteps, analysisDTO.Reference)
 	}
 	expectedFirstGap := researchdtos.GapDTO{
-		ID: "G1", Severity: models.GapSeverityMust, RequestSays: "send to everyone at once", PracticeSays: "offer ]0;titleunsubscribe",
-		ClaimIDs: []string{"C14"}, Decision: models.GapDecisionRejected, Reason: "internal list only", Override: true,
+		ID: "G1", Severity: researchmodels.GapSeverityMust, RequestSays: "send to everyone at once", PracticeSays: "offer ]0;titleunsubscribe",
+		ClaimIDs: []string{"C14"}, Decision: researchmodels.GapDecisionRejected, Reason: "internal list only", Override: true,
 	}
 	if len(analysisDTO.Gaps) != 4 || !reflect.DeepEqual(analysisDTO.Gaps[0], expectedFirstGap) {
 		t.Fatalf("expected 4 gaps starting with %+v, got %+v", expectedFirstGap, analysisDTO.Gaps)
 	}
-	if analysisDTO.Gaps[3].ID != "G4" || analysisDTO.Gaps[3].Decision != models.GapDecisionPending {
+	if analysisDTO.Gaps[3].ID != "G4" || analysisDTO.Gaps[3].Decision != researchmodels.GapDecisionPending {
 		t.Errorf("expected the gaps in file order, got %+v", analysisDTO.Gaps)
 	}
 	expectedCounts := researchdtos.GapCountsDTO{Must: 2, Should: 1, Could: 1}
@@ -77,10 +77,10 @@ func TestToGapAnalysisDTOCountsAndSanitises(t *testing.T) {
 
 // T29 (S37 §4.7): nil inputs give empty, non-nil slices, so --json prints [] and never null.
 func TestToGapAnalysisDTOWithNothingGivesEmptySlices(t *testing.T) {
-	noClaimIDs := &models.GapList{SchemaVersion: models.CurrentGapListSchemaVersion, Gaps: []models.Gap{
-		{ID: "G1", Severity: models.GapSeverityCould, RequestSays: "r", PracticeSays: "p", Decision: models.GapDecisionAdopted},
+	noClaimIDs := &researchmodels.GapList{SchemaVersion: researchmodels.CurrentGapListSchemaVersion, Gaps: []researchmodels.Gap{
+		{ID: "G1", Severity: researchmodels.GapSeverityCould, RequestSays: "r", PracticeSays: "p", Decision: researchmodels.GapDecisionAdopted},
 	}}
-	noStepClaimIDs := &models.ReferenceWorkflow{SchemaVersion: models.CurrentReferenceWorkflowSchemaVersion, Steps: []models.ReferenceStep{
+	noStepClaimIDs := &researchmodels.ReferenceWorkflow{SchemaVersion: researchmodels.CurrentReferenceWorkflowSchemaVersion, Steps: []researchmodels.ReferenceStep{
 		{Order: 1, Text: "Step"},
 	}}
 
@@ -140,7 +140,7 @@ func TestSanitizeGapTextDropsControlCharacters(t *testing.T) {
 // gaps, skip pending ones, and treat a nil list as empty.
 func TestToGapDecisionCountsDTOCountsEveryDecision(t *testing.T) {
 	gaps := gapMapperTestGaps()
-	gaps.Gaps = append(gaps.Gaps, models.Gap{ID: "G5", Severity: models.GapSeverityCould, Decision: models.GapDecisionAdopted})
+	gaps.Gaps = append(gaps.Gaps, researchmodels.Gap{ID: "G5", Severity: researchmodels.GapSeverityCould, Decision: researchmodels.GapDecisionAdopted})
 
 	countsDTO := ToGapDecisionCountsDTO(gaps)
 	emptyCountsDTO := ToGapDecisionCountsDTO(nil)

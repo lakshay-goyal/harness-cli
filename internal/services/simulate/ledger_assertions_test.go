@@ -6,7 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/sharedmodels"
+	"harness_cli/internal/models/verifymodels"
 )
 
 // T02 (R21; finder E29): every pattern of §4.3 is recognised after lower-casing, `≤` and `no more than`
@@ -91,23 +92,23 @@ func TestParseLedgerRulesRejectsUnrecognisedClauses(t *testing.T) {
 }
 
 // ledgerAssertionEntries returns one external-write ledger entry per RFC 3339 time.
-func ledgerAssertionEntries(t *testing.T, times ...string) []models.LedgerEntry {
+func ledgerAssertionEntries(t *testing.T, times ...string) []verifymodels.LedgerEntry {
 	t.Helper()
 
-	entries := []models.LedgerEntry{}
+	entries := []verifymodels.LedgerEntry{}
 	for index, timeText := range times {
 		at, err := time.Parse(time.RFC3339, timeText)
 		if err != nil {
 			t.Fatalf("bad test time %q: %v", timeText, err)
 		}
-		entries = append(entries, models.LedgerEntry{
-			SchemaVersion:  models.CurrentSimulationSchemaVersion,
+		entries = append(entries, verifymodels.LedgerEntry{
+			SchemaVersion:  verifymodels.CurrentSimulationSchemaVersion,
 			At:             at,
 			RunID:          "fire-run",
 			NodeID:         "publish",
 			Connector:      "x",
 			Operation:      "posts.create",
-			Effects:        models.EffectExternalWrite,
+			Effects:        sharedmodels.EffectExternalWrite,
 			IdempotencyKey: "key-" + strings.Repeat("x", index+1),
 		})
 	}
@@ -170,32 +171,32 @@ func TestEvaluateLedgerRulesUsesLocalDaysOfTheWorkflowZone(t *testing.T) {
 		zone            string
 		start, end      string
 		times           []string
-		expectedStatus  models.CheckStatus
+		expectedStatus  sharedmodels.CheckStatus
 		expectedMessage string // part of the message; "" means only "not empty" for a fail
 	}{
-		{name: "at most per day pass", text: "at most 3 posts per day", zone: "Europe/London", start: weekStart, end: weekEnd, times: weekdayPosts, expectedStatus: models.CheckStatusPass},
-		{name: "at most per day fail", text: "at most 3 posts per day", zone: "Europe/London", start: weekStart, end: weekEnd, times: append([]string{"2026-11-30T10:00:00Z"}, weekdayPosts...), expectedStatus: models.CheckStatusFail, expectedMessage: "Mon 30 Nov"},
-		{name: "per weekday ignores Saturday", text: "≤ 3 posts per weekday", zone: "Europe/London", start: weekStart, end: weekEnd, times: []string{"2026-11-28T10:00:00Z", "2026-11-28T11:00:00Z", "2026-11-28T12:00:00Z", "2026-11-28T13:00:00Z"}, expectedStatus: models.CheckStatusPass},
-		{name: "per weekday fail", text: "≤ 3 posts per weekday", zone: "Europe/London", start: weekStart, end: weekEnd, times: append([]string{"2026-12-01T10:00:00Z"}, weekdayPosts...), expectedStatus: models.CheckStatusFail, expectedMessage: "Tue 01 Dec"},
-		{name: "per week with partial last block pass", text: "at most 3 posts per week", zone: "UTC", start: weekStart, end: "2026-12-08T09:00:00Z", times: []string{"2026-11-30T09:00:00Z", "2026-12-01T09:00:00Z", "2026-12-02T09:00:00Z", "2026-12-06T09:00:00Z", "2026-12-07T09:00:00Z", "2026-12-08T09:00:00Z"}, expectedStatus: models.CheckStatusPass},
-		{name: "per week with partial last block fail", text: "at most 3 posts per week", zone: "UTC", start: weekStart, end: "2026-12-08T09:00:00Z", times: []string{"2026-11-30T09:00:00Z", "2026-12-06T09:00:00Z", "2026-12-06T10:00:00Z", "2026-12-07T09:00:00Z", "2026-12-08T09:00:00Z"}, expectedStatus: models.CheckStatusFail},
-		{name: "E25 exactly per day whole days only", text: "exactly 1 digest per day", zone: "UTC", start: weekStart, end: weekEnd, times: []string{"2026-11-29T10:00:00Z", "2026-11-30T10:00:00Z", "2026-12-01T10:00:00Z", "2026-12-02T10:00:00Z", "2026-12-03T10:00:00Z", "2026-12-04T10:00:00Z"}, expectedStatus: models.CheckStatusPass},
-		{name: "E25 exactly per day missing day", text: "exactly 1 digest per day", zone: "UTC", start: weekStart, end: weekEnd, times: []string{"2026-11-29T10:00:00Z", "2026-11-30T10:00:00Z", "2026-12-01T10:00:00Z", "2026-12-03T10:00:00Z", "2026-12-04T10:00:00Z"}, expectedStatus: models.CheckStatusFail, expectedMessage: "Wed 02 Dec"},
-		{name: "E25 partial day over the count", text: "exactly 1 digest per day", zone: "UTC", start: weekStart, end: weekEnd, times: []string{"2026-11-28T10:00:00Z", "2026-11-28T11:00:00Z", "2026-11-29T10:00:00Z", "2026-11-30T10:00:00Z", "2026-12-01T10:00:00Z", "2026-12-02T10:00:00Z", "2026-12-03T10:00:00Z", "2026-12-04T10:00:00Z"}, expectedStatus: models.CheckStatusFail, expectedMessage: "Sat 28 Nov"},
-		{name: "exactly per weekday pass", text: "exactly 3 posts per weekday", zone: "Europe/London", start: weekStart, end: weekEnd, times: weekdayPosts, expectedStatus: models.CheckStatusPass},
-		{name: "exactly per weekday fail", text: "exactly 3 posts per weekday", zone: "Europe/London", start: weekStart, end: weekEnd, times: ledgerAssertionWithout(weekdayPosts, "2026-12-01T13:00:00Z"), expectedStatus: models.CheckStatusFail, expectedMessage: "Tue 01 Dec"},
-		{name: "exactly on weekdays pass", text: "exactly 15 posts on weekdays", zone: "Europe/London", start: weekStart, end: weekEnd, times: weekdayPosts, expectedStatus: models.CheckStatusPass},
-		{name: "exactly on weekdays fail", text: "exactly 15 posts on weekdays", zone: "Europe/London", start: weekStart, end: weekEnd, times: ledgerAssertionWithout(weekdayPosts, "2026-12-04T18:00:00Z"), expectedStatus: models.CheckStatusFail},
-		{name: "exactly in total pass", text: "exactly 15 posts in total", zone: "Europe/London", start: weekStart, end: weekEnd, times: weekdayPosts, expectedStatus: models.CheckStatusPass},
-		{name: "E23 Saturday posts fail no weekends", text: "0 on weekends", zone: "Europe/London", start: weekStart, end: weekEnd, times: append([]string{"2026-11-28T13:00:00Z", "2026-11-28T18:00:00Z"}, weekdayPosts...), expectedStatus: models.CheckStatusFail, expectedMessage: "Sat 28 Nov has 2 entries (expected 0)"},
-		{name: "E24 Friday UTC is Saturday in Tokyo", text: "never post on weekends", zone: "Asia/Tokyo", start: weekStart, end: weekEnd, times: []string{"2026-12-04T23:30:00Z"}, expectedStatus: models.CheckStatusFail, expectedMessage: "Sat 05 Dec has 1 entry (expected 0)"},
-		{name: "E24 same instant passes in UTC", text: "never post on weekends", zone: "UTC", start: weekStart, end: weekEnd, times: []string{"2026-12-04T23:30:00Z"}, expectedStatus: models.CheckStatusPass},
-		{name: "by local time pass", text: "daily digest arrives by 08:30 local", zone: "Europe/London", start: weekStart, end: weekEnd, times: []string{"2026-11-30T08:30:00Z", "2026-12-01T07:00:00Z"}, expectedStatus: models.CheckStatusPass},
-		{name: "by local time fail", text: "daily digest arrives by 08:30 local", zone: "Europe/London", start: weekStart, end: weekEnd, times: []string{"2026-11-30T08:31:00Z"}, expectedStatus: models.CheckStatusFail},
-		{name: "E26 DST week counts local days once", text: "exactly 1 digest per day", zone: "Europe/London", start: "2026-03-27T12:00:00Z", end: "2026-03-31T00:00:00Z", times: []string{"2026-03-28T09:00:00Z", "2026-03-29T08:00:00Z", "2026-03-30T08:00:00Z"}, expectedStatus: models.CheckStatusPass},
-		{name: "E26 DST late Sunday UTC is Monday local", text: "exactly 1 digest per day", zone: "Europe/London", start: "2026-03-27T12:00:00Z", end: "2026-03-31T00:00:00Z", times: []string{"2026-03-28T09:00:00Z", "2026-03-29T08:00:00Z", "2026-03-29T23:30:00Z", "2026-03-30T08:00:00Z"}, expectedStatus: models.CheckStatusFail, expectedMessage: "Mon 30 Mar"},
-		{name: "empty scope fails exactly", text: "exactly 15 posts on weekdays", zone: "Europe/London", start: weekStart, end: weekEnd, times: []string{}, expectedStatus: models.CheckStatusFail},
-		{name: "empty scope passes at most", text: "at most 3 posts per day", zone: "Europe/London", start: weekStart, end: weekEnd, times: []string{}, expectedStatus: models.CheckStatusPass},
+		{name: "at most per day pass", text: "at most 3 posts per day", zone: "Europe/London", start: weekStart, end: weekEnd, times: weekdayPosts, expectedStatus: sharedmodels.CheckStatusPass},
+		{name: "at most per day fail", text: "at most 3 posts per day", zone: "Europe/London", start: weekStart, end: weekEnd, times: append([]string{"2026-11-30T10:00:00Z"}, weekdayPosts...), expectedStatus: sharedmodels.CheckStatusFail, expectedMessage: "Mon 30 Nov"},
+		{name: "per weekday ignores Saturday", text: "≤ 3 posts per weekday", zone: "Europe/London", start: weekStart, end: weekEnd, times: []string{"2026-11-28T10:00:00Z", "2026-11-28T11:00:00Z", "2026-11-28T12:00:00Z", "2026-11-28T13:00:00Z"}, expectedStatus: sharedmodels.CheckStatusPass},
+		{name: "per weekday fail", text: "≤ 3 posts per weekday", zone: "Europe/London", start: weekStart, end: weekEnd, times: append([]string{"2026-12-01T10:00:00Z"}, weekdayPosts...), expectedStatus: sharedmodels.CheckStatusFail, expectedMessage: "Tue 01 Dec"},
+		{name: "per week with partial last block pass", text: "at most 3 posts per week", zone: "UTC", start: weekStart, end: "2026-12-08T09:00:00Z", times: []string{"2026-11-30T09:00:00Z", "2026-12-01T09:00:00Z", "2026-12-02T09:00:00Z", "2026-12-06T09:00:00Z", "2026-12-07T09:00:00Z", "2026-12-08T09:00:00Z"}, expectedStatus: sharedmodels.CheckStatusPass},
+		{name: "per week with partial last block fail", text: "at most 3 posts per week", zone: "UTC", start: weekStart, end: "2026-12-08T09:00:00Z", times: []string{"2026-11-30T09:00:00Z", "2026-12-06T09:00:00Z", "2026-12-06T10:00:00Z", "2026-12-07T09:00:00Z", "2026-12-08T09:00:00Z"}, expectedStatus: sharedmodels.CheckStatusFail},
+		{name: "E25 exactly per day whole days only", text: "exactly 1 digest per day", zone: "UTC", start: weekStart, end: weekEnd, times: []string{"2026-11-29T10:00:00Z", "2026-11-30T10:00:00Z", "2026-12-01T10:00:00Z", "2026-12-02T10:00:00Z", "2026-12-03T10:00:00Z", "2026-12-04T10:00:00Z"}, expectedStatus: sharedmodels.CheckStatusPass},
+		{name: "E25 exactly per day missing day", text: "exactly 1 digest per day", zone: "UTC", start: weekStart, end: weekEnd, times: []string{"2026-11-29T10:00:00Z", "2026-11-30T10:00:00Z", "2026-12-01T10:00:00Z", "2026-12-03T10:00:00Z", "2026-12-04T10:00:00Z"}, expectedStatus: sharedmodels.CheckStatusFail, expectedMessage: "Wed 02 Dec"},
+		{name: "E25 partial day over the count", text: "exactly 1 digest per day", zone: "UTC", start: weekStart, end: weekEnd, times: []string{"2026-11-28T10:00:00Z", "2026-11-28T11:00:00Z", "2026-11-29T10:00:00Z", "2026-11-30T10:00:00Z", "2026-12-01T10:00:00Z", "2026-12-02T10:00:00Z", "2026-12-03T10:00:00Z", "2026-12-04T10:00:00Z"}, expectedStatus: sharedmodels.CheckStatusFail, expectedMessage: "Sat 28 Nov"},
+		{name: "exactly per weekday pass", text: "exactly 3 posts per weekday", zone: "Europe/London", start: weekStart, end: weekEnd, times: weekdayPosts, expectedStatus: sharedmodels.CheckStatusPass},
+		{name: "exactly per weekday fail", text: "exactly 3 posts per weekday", zone: "Europe/London", start: weekStart, end: weekEnd, times: ledgerAssertionWithout(weekdayPosts, "2026-12-01T13:00:00Z"), expectedStatus: sharedmodels.CheckStatusFail, expectedMessage: "Tue 01 Dec"},
+		{name: "exactly on weekdays pass", text: "exactly 15 posts on weekdays", zone: "Europe/London", start: weekStart, end: weekEnd, times: weekdayPosts, expectedStatus: sharedmodels.CheckStatusPass},
+		{name: "exactly on weekdays fail", text: "exactly 15 posts on weekdays", zone: "Europe/London", start: weekStart, end: weekEnd, times: ledgerAssertionWithout(weekdayPosts, "2026-12-04T18:00:00Z"), expectedStatus: sharedmodels.CheckStatusFail},
+		{name: "exactly in total pass", text: "exactly 15 posts in total", zone: "Europe/London", start: weekStart, end: weekEnd, times: weekdayPosts, expectedStatus: sharedmodels.CheckStatusPass},
+		{name: "E23 Saturday posts fail no weekends", text: "0 on weekends", zone: "Europe/London", start: weekStart, end: weekEnd, times: append([]string{"2026-11-28T13:00:00Z", "2026-11-28T18:00:00Z"}, weekdayPosts...), expectedStatus: sharedmodels.CheckStatusFail, expectedMessage: "Sat 28 Nov has 2 entries (expected 0)"},
+		{name: "E24 Friday UTC is Saturday in Tokyo", text: "never post on weekends", zone: "Asia/Tokyo", start: weekStart, end: weekEnd, times: []string{"2026-12-04T23:30:00Z"}, expectedStatus: sharedmodels.CheckStatusFail, expectedMessage: "Sat 05 Dec has 1 entry (expected 0)"},
+		{name: "E24 same instant passes in UTC", text: "never post on weekends", zone: "UTC", start: weekStart, end: weekEnd, times: []string{"2026-12-04T23:30:00Z"}, expectedStatus: sharedmodels.CheckStatusPass},
+		{name: "by local time pass", text: "daily digest arrives by 08:30 local", zone: "Europe/London", start: weekStart, end: weekEnd, times: []string{"2026-11-30T08:30:00Z", "2026-12-01T07:00:00Z"}, expectedStatus: sharedmodels.CheckStatusPass},
+		{name: "by local time fail", text: "daily digest arrives by 08:30 local", zone: "Europe/London", start: weekStart, end: weekEnd, times: []string{"2026-11-30T08:31:00Z"}, expectedStatus: sharedmodels.CheckStatusFail},
+		{name: "E26 DST week counts local days once", text: "exactly 1 digest per day", zone: "Europe/London", start: "2026-03-27T12:00:00Z", end: "2026-03-31T00:00:00Z", times: []string{"2026-03-28T09:00:00Z", "2026-03-29T08:00:00Z", "2026-03-30T08:00:00Z"}, expectedStatus: sharedmodels.CheckStatusPass},
+		{name: "E26 DST late Sunday UTC is Monday local", text: "exactly 1 digest per day", zone: "Europe/London", start: "2026-03-27T12:00:00Z", end: "2026-03-31T00:00:00Z", times: []string{"2026-03-28T09:00:00Z", "2026-03-29T08:00:00Z", "2026-03-29T23:30:00Z", "2026-03-30T08:00:00Z"}, expectedStatus: sharedmodels.CheckStatusFail, expectedMessage: "Mon 30 Mar"},
+		{name: "empty scope fails exactly", text: "exactly 15 posts on weekdays", zone: "Europe/London", start: weekStart, end: weekEnd, times: []string{}, expectedStatus: sharedmodels.CheckStatusFail},
+		{name: "empty scope passes at most", text: "at most 3 posts per day", zone: "Europe/London", start: weekStart, end: weekEnd, times: []string{}, expectedStatus: sharedmodels.CheckStatusPass},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -211,7 +212,7 @@ func TestEvaluateLedgerRulesUsesLocalDaysOfTheWorkflowZone(t *testing.T) {
 			if outcome.Status != testCase.expectedStatus {
 				t.Fatalf("expected %s, got %s (%q)", testCase.expectedStatus, outcome.Status, outcome.Message)
 			}
-			if testCase.expectedStatus == models.CheckStatusFail && outcome.Message == "" {
+			if testCase.expectedStatus == sharedmodels.CheckStatusFail && outcome.Message == "" {
 				t.Errorf("expected a message naming the first violation")
 			}
 			if !strings.Contains(outcome.Message, testCase.expectedMessage) {

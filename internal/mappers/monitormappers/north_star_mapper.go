@@ -6,14 +6,14 @@ import (
 	"time"
 
 	"harness_cli/internal/dtos/monitordtos"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/monitormodels"
 )
 
 // noEligibleWorkflowsText is shown instead of a rate when no workflow is old enough to be counted.
 const noEligibleWorkflowsText = "no eligible workflows yet"
 
 // ToNorthStarDTO turns a measurement into what the user sees. Lists are never nil, so JSON shows [].
-func ToNorthStarDTO(result *models.NorthStarResult) monitordtos.NorthStarDTO {
+func ToNorthStarDTO(result *monitormodels.NorthStarResult) monitordtos.NorthStarDTO {
 	workflowDTOs := []monitordtos.NorthStarWorkflowDTO{}
 	for _, workflow := range result.Workflows {
 		workflowDTOs = append(workflowDTOs, toNorthStarWorkflowDTO(workflow))
@@ -33,7 +33,7 @@ func ToNorthStarDTO(result *models.NorthStarResult) monitordtos.NorthStarDTO {
 }
 
 // FormatNorthStarRate writes the rate as a whole percent, for example "67% (2 of 3 eligible)".
-func FormatNorthStarRate(result *models.NorthStarResult) string {
+func FormatNorthStarRate(result *monitormodels.NorthStarResult) string {
 	if result.Rate == nil {
 		return noEligibleWorkflowsText
 	}
@@ -42,7 +42,7 @@ func FormatNorthStarRate(result *models.NorthStarResult) string {
 }
 
 // toNorthStarWorkflowDTO copies one workflow with its times in UTC.
-func toNorthStarWorkflowDTO(workflow models.NorthStarWorkflow) monitordtos.NorthStarWorkflowDTO {
+func toNorthStarWorkflowDTO(workflow monitormodels.NorthStarWorkflow) monitordtos.NorthStarWorkflowDTO {
 	checkDTOs := []monitordtos.NorthStarCheckDTO{}
 	for _, check := range workflow.Checks {
 		checkDTOs = append(checkDTOs, monitordtos.NorthStarCheckDTO{Name: check.Name, Status: check.Status, Reason: check.Reason})

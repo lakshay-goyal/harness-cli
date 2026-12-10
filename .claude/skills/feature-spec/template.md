@@ -28,7 +28,7 @@ The only place in this spec where signatures, formats and exit codes are defined
 ## 5. Changes in build order
 | # | file | new/changed | layer | what | copies |
 |---|---|---|---|---|---|
-| 1 | internal/models/… | new | model | … | internal/models/project_state.go |
+| 1 | internal/models/… | new | model | … | internal/models/sharedmodels/project_state.go |
 
 ## 6. Edge cases
 | id | case | expected behaviour |

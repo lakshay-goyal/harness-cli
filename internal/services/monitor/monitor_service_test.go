@@ -20,7 +20,9 @@ import (
 	"harness_cli/internal/apperrors/monitorerrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/assets"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/deploymodels"
+	"harness_cli/internal/models/monitormodels"
+	"harness_cli/internal/models/verifymodels"
 	"harness_cli/internal/repositories/intakerepositories"
 	"harness_cli/internal/repositories/monitorrepositories"
 	"harness_cli/internal/repositories/verifyrepositories"
@@ -102,7 +104,7 @@ func TestCheckMonitorsReturnsInputErrorsAndWritesNothing(t *testing.T) {
 		expectDiskFullKept bool
 	}{
 		{name: "no deployment", removeDeployment: true, expectedCode: "nothing_deployed", expectedExitCode: sharederrors.ExitCodeNotFound, expectedMessage: "nothing is deployed (run forge deploy first)"},
-		{name: "undeployed", setStatus: true, deploymentStatus: models.DeploymentStatusUndeployed, expectedCode: "nothing_deployed", expectedExitCode: sharederrors.ExitCodeNotFound, expectedStatus: models.DeploymentStatusUndeployed, expectedMessage: "the deployment is undeployed; nothing to monitor"},
+		{name: "undeployed", setStatus: true, deploymentStatus: deploymodels.DeploymentStatusUndeployed, expectedCode: "nothing_deployed", expectedExitCode: sharederrors.ExitCodeNotFound, expectedStatus: deploymodels.DeploymentStatusUndeployed, expectedMessage: "the deployment is undeployed; nothing to monitor"},
 		{name: "unknown status", setStatus: true, deploymentStatus: "building", expectedCode: "nothing_deployed", expectedExitCode: sharederrors.ExitCodeNotFound, expectedStatus: "building"},
 		{name: "blank status", setStatus: true, deploymentStatus: "", expectedCode: "nothing_deployed", expectedExitCode: sharederrors.ExitCodeNotFound},
 		{name: "deployment unreadable", failReadPath: "deploy/deployment.json", expectedCode: "monitor_input_load_failed", expectedExitCode: sharederrors.ExitCodeInternalError, expectDiskFullKept: true},
@@ -191,12 +193,12 @@ func TestCheckMonitorsReturnsLoadingErrorWhenTheRunIndexFails(t *testing.T) {
 func TestCheckMonitorsReadsRunsSinceDeployAndReportsChecksInOrder(t *testing.T) {
 	t.Run("runs since deploy and check order", func(t *testing.T) {
 		harness := newMonitorTestHarness(t)
-		harness.addRun(monitorTestRun("run-000", models.RunStatusFailed, monitorTestDeployedAt.Add(-time.Hour), monitorTestRunDuration, monitorTestFailureCode))
-		harness.addRun(monitorTestRun(monitorTestRunID(1), models.RunStatusRunning, monitorTestStartTime(1), 0, ""))
-		harness.addRun(monitorTestRun(monitorTestRunID(1), models.RunStatusWaitingApproval, monitorTestStartTime(1), 0, ""))
+		harness.addRun(monitorTestRun("run-000", deploymodels.RunStatusFailed, monitorTestDeployedAt.Add(-time.Hour), monitorTestRunDuration, monitorTestFailureCode))
+		harness.addRun(monitorTestRun(monitorTestRunID(1), deploymodels.RunStatusRunning, monitorTestStartTime(1), 0, ""))
+		harness.addRun(monitorTestRun(monitorTestRunID(1), deploymodels.RunStatusWaitingApproval, monitorTestStartTime(1), 0, ""))
 		harness.addFailedRun(1, monitorTestFailureCode)
 		harness.addSucceededRuns(2, 21)
-		harness.addRun(monitorTestRun(monitorTestRunID(22), models.RunStatusRunning, monitorTestStartTime(22), 0, ""))
+		harness.addRun(monitorTestRun(monitorTestRunID(22), deploymodels.RunStatusRunning, monitorTestStartTime(22), 0, ""))
 
 		report, err := harness.service(t).CheckMonitors(context.Background())
 
@@ -206,18 +208,18 @@ func TestCheckMonitorsReadsRunsSinceDeployAndReportsChecksInOrder(t *testing.T) 
 		if report.RunsSinceDeploy != 22 {
 			t.Errorf("expected 22 runs since deploy (pre-deploy run dropped, run-001 once), got %d", report.RunsSinceDeploy)
 		}
-		if report.SpecHash != monitorTestSpecHash || report.DeploymentStatus != models.DeploymentStatusLive {
+		if report.SpecHash != monitorTestSpecHash || report.DeploymentStatus != deploymodels.DeploymentStatusLive {
 			t.Errorf("expected the deployment's hash and status, got %q and %q", report.SpecHash, report.DeploymentStatus)
 		}
 		if !report.CheckedAt.Equal(testutil.FixedTime) || report.CheckedAt.Location() != time.UTC {
 			t.Errorf("expected CheckedAt %v in UTC, got %v", testutil.FixedTime, report.CheckedAt)
 		}
-		expectedChecks := []models.MonitorCheck{
-			{Name: models.MonitorCheckSuccessRate, Status: models.MonitorStatusOK, Value: "1.00 (20/20)", Threshold: ">= 0.95", Source: "default (D04)"},
-			{Name: models.MonitorCheckLatency, Status: models.MonitorStatusOK, Value: "p95 30s", Threshold: "<= 4m0s", Source: "deploy run timeout"},
-			{Name: models.MonitorCheckLLMCost, Status: models.MonitorStatusOK, Threshold: "<= $15.00", Source: "intent.budget.llm_usd_per_month"},
-			{Name: models.MonitorCheckJudgeDrift, Status: models.MonitorStatusOK, Threshold: "drop <= 0.10", Source: "verify report 2026-11-28T09:00:00Z"},
-			{Name: models.MonitorCheckAuth, Status: models.MonitorStatusOK, Threshold: "a success after the last auth failure", Source: "run error codes"},
+		expectedChecks := []monitormodels.MonitorCheck{
+			{Name: monitormodels.MonitorCheckSuccessRate, Status: monitormodels.MonitorStatusOK, Value: "1.00 (20/20)", Threshold: ">= 0.95", Source: "default (D04)"},
+			{Name: monitormodels.MonitorCheckLatency, Status: monitormodels.MonitorStatusOK, Value: "p95 30s", Threshold: "<= 4m0s", Source: "deploy run timeout"},
+			{Name: monitormodels.MonitorCheckLLMCost, Status: monitormodels.MonitorStatusOK, Threshold: "<= $15.00", Source: "intent.budget.llm_usd_per_month"},
+			{Name: monitormodels.MonitorCheckJudgeDrift, Status: monitormodels.MonitorStatusOK, Threshold: "drop <= 0.10", Source: "verify report 2026-11-28T09:00:00Z"},
+			{Name: monitormodels.MonitorCheckAuth, Status: monitormodels.MonitorStatusOK, Threshold: "a success after the last auth failure", Source: "run error codes"},
 		}
 		if len(report.Checks) != len(expectedChecks) {
 			t.Fatalf("expected 5 checks, got %+v", report.Checks)
@@ -241,7 +243,7 @@ func TestCheckMonitorsReadsRunsSinceDeployAndReportsChecksInOrder(t *testing.T) 
 
 	t.Run("zero runs since deploy", func(t *testing.T) {
 		harness := newMonitorTestHarness(t)
-		harness.addRun(monitorTestRun("run-000", models.RunStatusSucceeded, monitorTestDeployedAt.Add(-time.Hour), monitorTestRunDuration, ""))
+		harness.addRun(monitorTestRun("run-000", deploymodels.RunStatusSucceeded, monitorTestDeployedAt.Add(-time.Hour), monitorTestRunDuration, ""))
 
 		report, err := harness.service(t).CheckMonitors(context.Background())
 
@@ -249,11 +251,11 @@ func TestCheckMonitorsReadsRunsSinceDeployAndReportsChecksInOrder(t *testing.T) 
 			t.Fatalf("expected no error, got %v", err)
 		}
 		expectedStatuses := map[string]string{
-			models.MonitorCheckSuccessRate: models.MonitorStatusUnknown,
-			models.MonitorCheckLatency:     models.MonitorStatusUnknown,
-			models.MonitorCheckLLMCost:     models.MonitorStatusOK,
-			models.MonitorCheckJudgeDrift:  models.MonitorStatusUnknown,
-			models.MonitorCheckAuth:        models.MonitorStatusUnknown,
+			monitormodels.MonitorCheckSuccessRate: monitormodels.MonitorStatusUnknown,
+			monitormodels.MonitorCheckLatency:     monitormodels.MonitorStatusUnknown,
+			monitormodels.MonitorCheckLLMCost:     monitormodels.MonitorStatusOK,
+			monitormodels.MonitorCheckJudgeDrift:  monitormodels.MonitorStatusUnknown,
+			monitormodels.MonitorCheckAuth:        monitormodels.MonitorStatusUnknown,
 		}
 		for checkName, expectedStatus := range expectedStatuses {
 			if check := monitorCheckByName(t, report, checkName); check.Status != expectedStatus {
@@ -271,15 +273,15 @@ func TestCheckMonitorsReadsRunsSinceDeployAndReportsChecksInOrder(t *testing.T) 
 // by run id, and the last index line of a run wins even when its timestamps are older.
 func TestCheckMonitorsOrdersRunsByStartThenRunIDAndKeepsTheLastLine(t *testing.T) {
 	harness := newMonitorTestHarness(t)
-	harness.addRun(monitorTestRun("run-b", models.RunStatusFailed, monitorTestStartTime(5), monitorTestRunDuration, monitorTestFailureCode))
-	harness.addRun(monitorTestRun("run-a", models.RunStatusFailed, monitorTestStartTime(5), monitorTestRunDuration, monitorTestFailureCode))
-	failedLine := monitorTestRun("run-x", models.RunStatusFailed, monitorTestStartTime(3), monitorTestRunDuration, monitorTestFailureCode)
+	harness.addRun(monitorTestRun("run-b", deploymodels.RunStatusFailed, monitorTestStartTime(5), monitorTestRunDuration, monitorTestFailureCode))
+	harness.addRun(monitorTestRun("run-a", deploymodels.RunStatusFailed, monitorTestStartTime(5), monitorTestRunDuration, monitorTestFailureCode))
+	failedLine := monitorTestRun("run-x", deploymodels.RunStatusFailed, monitorTestStartTime(3), monitorTestRunDuration, monitorTestFailureCode)
 	failedLine.RecordedAt = monitorTestStartTime(4)
-	succeededLine := monitorTestRun("run-x", models.RunStatusSucceeded, monitorTestStartTime(3), monitorTestRunDuration, "")
+	succeededLine := monitorTestRun("run-x", deploymodels.RunStatusSucceeded, monitorTestStartTime(3), monitorTestRunDuration, "")
 	succeededLine.RecordedAt = monitorTestStartTime(3).Add(10 * time.Second)
 	harness.addRun(failedLine)
 	harness.addRun(succeededLine)
-	harness.addRun(monitorTestRun("run-edge", models.RunStatusFailed, monitorTestDeployedAt, monitorTestRunDuration, monitorTestFailureCode))
+	harness.addRun(monitorTestRun("run-edge", deploymodels.RunStatusFailed, monitorTestDeployedAt, monitorTestRunDuration, monitorTestFailureCode))
 
 	report, err := harness.service(t).CheckMonitors(context.Background())
 
@@ -300,11 +302,11 @@ func TestCheckMonitorsCapturesFixturesBeforeAnyCheckOrAlert(t *testing.T) {
 		harness := newMonitorTestHarness(t)
 		for _, index := range []int{1, 2} {
 			runID := monitorTestRunID(index)
-			entry := monitorTestRun(runID, models.RunStatusFailed, monitorTestStartTime(index), monitorTestRunDuration, monitorTestFailureCode)
+			entry := monitorTestRun(runID, deploymodels.RunStatusFailed, monitorTestStartTime(index), monitorTestRunDuration, monitorTestFailureCode)
 			entry.Reason = "publish answered 500 for key " + monitorTestSecret()
 			harness.addRun(entry, monitorTestSpan(runID, "draft", `{"text":"`+monitorTestSecret()+`"}`, 0.01))
 		}
-		harness.runRepository.recordsByRunID[monitorTestRunID(1)] = &models.RuntimeRunRecord{SchemaVersion: 1, RunID: monitorTestRunID(1), Version: "spec-v1", SpecHash: "record-spec-hash"}
+		harness.runRepository.recordsByRunID[monitorTestRunID(1)] = &deploymodels.RuntimeRunRecord{SchemaVersion: 1, RunID: monitorTestRunID(1), Version: "spec-v1", SpecHash: "record-spec-hash"}
 		harness.addSucceededRuns(3, 22)
 
 		report, err := harness.service(t).CheckMonitors(context.Background())
@@ -337,11 +339,11 @@ func TestCheckMonitorsCapturesFixturesBeforeAnyCheckOrAlert(t *testing.T) {
 		harness := newMonitorTestHarness(t)
 		harness.addFailedRun(1, monitorTestFailureCode)
 		harness.addSucceededRuns(2, 21)
-		earlierFixture := &models.RegressionFixture{SchemaVersion: 1, RunID: monitorTestRunID(1), SpecHash: monitorTestSpecHash, Reason: "captured earlier", Spans: []models.RegressionSpan{}}
+		earlierFixture := &monitormodels.RegressionFixture{SchemaVersion: 1, RunID: monitorTestRunID(1), SpecHash: monitorTestSpecHash, Reason: "captured earlier", Spans: []monitormodels.RegressionSpan{}}
 		if _, err := monitorrepositories.NewRegressionFixtureRepository(harness.store).SaveRegressionFixture(earlierFixture); err != nil {
 			t.Fatalf("arrange: %v", err)
 		}
-		earlierAlert := models.Alert{SchemaVersion: 1, Key: "run_failure:" + monitorTestRunID(1), Check: models.AlertCheckRunFailure, At: testutil.FixedTime, Message: "earlier"}
+		earlierAlert := monitormodels.Alert{SchemaVersion: 1, Key: "run_failure:" + monitorTestRunID(1), Check: monitormodels.AlertCheckRunFailure, At: testutil.FixedTime, Message: "earlier"}
 		if err := monitorrepositories.NewAlertRepository(harness.store).AppendAlert(earlierAlert); err != nil {
 			t.Fatalf("arrange: %v", err)
 		}
@@ -363,7 +365,7 @@ func TestCheckMonitorsCapturesFixturesBeforeAnyCheckOrAlert(t *testing.T) {
 		harness := newMonitorTestHarness(t)
 		harness.addFailedRun(1, monitorTestFailureCode)
 		harness.addSucceededRuns(2, 21)
-		earlierFixture := &models.RegressionFixture{SchemaVersion: 1, RunID: monitorTestRunID(1), SpecHash: monitorTestSpecHash, Reason: "captured earlier", Spans: []models.RegressionSpan{}}
+		earlierFixture := &monitormodels.RegressionFixture{SchemaVersion: 1, RunID: monitorTestRunID(1), SpecHash: monitorTestSpecHash, Reason: "captured earlier", Spans: []monitormodels.RegressionSpan{}}
 		if _, err := monitorrepositories.NewRegressionFixtureRepository(harness.store).SaveRegressionFixture(earlierFixture); err != nil {
 			t.Fatalf("arrange: %v", err)
 		}
@@ -485,7 +487,7 @@ func TestCheckMonitorsJudgesSampledOutputsInIsolation(t *testing.T) {
 		harness := newMonitorTestHarness(t)
 		harness.addSucceededRuns(1, 7)
 		secretRunID := monitorTestRunID(5)
-		harness.runRepository.spansByRunID[secretRunID] = []models.TraceSpan{
+		harness.runRepository.spansByRunID[secretRunID] = []deploymodels.TraceSpan{
 			monitorTestSpan(secretRunID, "draft", `{"step":"draft"}`, 0.01),
 			monitorTestSpan(secretRunID, "publish", `{"text":"key `+monitorTestSecret()+`"}`, 0),
 		}
@@ -512,17 +514,17 @@ func TestCheckMonitorsJudgesSampledOutputsInIsolation(t *testing.T) {
 			t.Errorf("expected redacted last-span outputs only, got %s", materialsText)
 		}
 		monitorRequireDriftMaterials(t, request.MaterialsJSON, sampledRunIDs)
-		driftCheck := monitorCheckByName(t, report, models.MonitorCheckJudgeDrift)
-		if driftCheck.Status != models.MonitorStatusOK || driftCheck.Source != "verify report 2026-11-28T09:00:00Z" {
+		driftCheck := monitorCheckByName(t, report, monitormodels.MonitorCheckJudgeDrift)
+		if driftCheck.Status != monitormodels.MonitorStatusOK || driftCheck.Source != "verify report 2026-11-28T09:00:00Z" {
 			t.Errorf("expected drift ok against the verify report, got %+v", driftCheck)
 		}
 	})
 
 	t.Run("the run id hashes the sampled ids sorted, not in start order", func(t *testing.T) {
 		harness := newMonitorTestHarness(t)
-		harness.addRun(monitorTestRun("run-b", models.RunStatusSucceeded, monitorTestStartTime(1), monitorTestRunDuration, ""),
+		harness.addRun(monitorTestRun("run-b", deploymodels.RunStatusSucceeded, monitorTestStartTime(1), monitorTestRunDuration, ""),
 			monitorTestSpan("run-b", "publish", `{"text":"first"}`, 0))
-		harness.addRun(monitorTestRun("run-a", models.RunStatusSucceeded, monitorTestStartTime(2), monitorTestRunDuration, ""),
+		harness.addRun(monitorTestRun("run-a", deploymodels.RunStatusSucceeded, monitorTestStartTime(2), monitorTestRunDuration, ""),
 			monitorTestSpan("run-a", "publish", `{"text":"second"}`, 0))
 
 		_, err := harness.service(t).CheckMonitors(context.Background())
@@ -557,8 +559,8 @@ func TestCheckMonitorsJudgesSampledOutputsInIsolation(t *testing.T) {
 
 		report, err := harness.service(t).CheckMonitors(context.Background())
 
-		driftCheck := monitorCheckByName(t, report, models.MonitorCheckJudgeDrift)
-		if err != nil || driftCheck.Status != models.MonitorStatusUnknown || driftCheck.Message != "no verify report to compare with" {
+		driftCheck := monitorCheckByName(t, report, monitormodels.MonitorCheckJudgeDrift)
+		if err != nil || driftCheck.Status != monitormodels.MonitorStatusUnknown || driftCheck.Message != "no verify report to compare with" {
 			t.Errorf("expected drift unknown `no verify report to compare with`, got %+v (%v)", driftCheck, err)
 		}
 		if len(harness.judge.requests) != 0 {
@@ -573,8 +575,8 @@ func TestCheckMonitorsJudgesSampledOutputsInIsolation(t *testing.T) {
 
 		report, err := harness.service(t).CheckMonitors(context.Background())
 
-		driftCheck := monitorCheckByName(t, report, models.MonitorCheckJudgeDrift)
-		if err != nil || driftCheck.Status != models.MonitorStatusUnknown || !strings.Contains(driftCheck.Message, "codex exited with status 2") {
+		driftCheck := monitorCheckByName(t, report, monitormodels.MonitorCheckJudgeDrift)
+		if err != nil || driftCheck.Status != monitormodels.MonitorStatusUnknown || !strings.Contains(driftCheck.Message, "codex exited with status 2") {
 			t.Errorf("expected drift unknown naming the judge error and no call error, got %+v (%v)", driftCheck, err)
 		}
 	})
@@ -586,7 +588,7 @@ func TestCheckMonitorsJudgesSampledOutputsInIsolation(t *testing.T) {
 
 		report, err := harness.service(t).CheckMonitors(context.Background())
 
-		driftCheck := monitorCheckByName(t, report, models.MonitorCheckJudgeDrift)
+		driftCheck := monitorCheckByName(t, report, monitormodels.MonitorCheckJudgeDrift)
 		if err != nil || !strings.HasSuffix(driftCheck.Message, " (judge fell back)") {
 			t.Errorf("expected the fell-back suffix, got %q (%v)", driftCheck.Message, err)
 		}
@@ -640,7 +642,7 @@ func TestCheckMonitorsJudgesSampledOutputsInIsolation(t *testing.T) {
 			}
 			if testCase.removeL4 {
 				reportWithoutL4 := monitorTestVerifyReport()
-				delete(reportWithoutL4.Layers, models.LayerL4)
+				delete(reportWithoutL4.Layers, verifymodels.LayerL4)
 				if _, err := verifyrepositories.NewReportRepository(harness.store).SaveReport(reportWithoutL4); err != nil {
 					t.Fatalf("arrange report: %v", err)
 				}
@@ -655,8 +657,8 @@ func TestCheckMonitorsJudgesSampledOutputsInIsolation(t *testing.T) {
 
 			report, err := harness.service(t).CheckMonitors(context.Background())
 
-			driftCheck := monitorCheckByName(t, report, models.MonitorCheckJudgeDrift)
-			if err != nil || driftCheck.Status != models.MonitorStatusUnknown || !strings.HasPrefix(driftCheck.Message, testCase.expectedPrefix) {
+			driftCheck := monitorCheckByName(t, report, monitormodels.MonitorCheckJudgeDrift)
+			if err != nil || driftCheck.Status != monitormodels.MonitorStatusUnknown || !strings.HasPrefix(driftCheck.Message, testCase.expectedPrefix) {
 				t.Errorf("expected drift unknown starting %q and no error, got %+v (%v)", testCase.expectedPrefix, driftCheck, err)
 			}
 			if len(harness.judge.requests) != testCase.expectJudgeCalls {
@@ -672,7 +674,7 @@ func TestCheckMonitorsJudgesSampledOutputsInIsolation(t *testing.T) {
 		harness := newMonitorTestHarness(t)
 		harness.addSucceededRuns(1, 7)
 		emptyOutputRunID := monitorTestRunID(6)
-		harness.runRepository.spansByRunID[emptyOutputRunID] = []models.TraceSpan{monitorTestSpan(emptyOutputRunID, "publish", "", 0)}
+		harness.runRepository.spansByRunID[emptyOutputRunID] = []deploymodels.TraceSpan{monitorTestSpan(emptyOutputRunID, "publish", "", 0)}
 
 		_, err := harness.service(t).CheckMonitors(context.Background())
 
@@ -684,10 +686,10 @@ func TestCheckMonitorsJudgesSampledOutputsInIsolation(t *testing.T) {
 
 	t.Run("a sampled run's trace cannot be read", func(t *testing.T) {
 		harness := newMonitorTestHarness(t)
-		harness.saveDeployment(t, models.DeploymentStatusLive, time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC))
+		harness.saveDeployment(t, deploymodels.DeploymentStatusLive, time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC))
 		for index := 1; index <= 7; index++ {
 			runID := monitorTestRunID(index)
-			harness.addRun(monitorTestRun(runID, models.RunStatusSucceeded, time.Date(2026, 10, index, 9, 0, 0, 0, time.UTC), monitorTestRunDuration, ""),
+			harness.addRun(monitorTestRun(runID, deploymodels.RunStatusSucceeded, time.Date(2026, 10, index, 9, 0, 0, 0, time.UTC), monitorTestRunDuration, ""),
 				monitorTestSpan(runID, "publish", `{"text":"post"}`, 0))
 		}
 		harness.runRepository.spanErrorsByRunID[monitorTestRunID(5)] = testutil.ErrDiskFull
@@ -697,9 +699,9 @@ func TestCheckMonitorsJudgesSampledOutputsInIsolation(t *testing.T) {
 
 		report, err := monitorBuildService(t, dependencies).CheckMonitors(context.Background())
 
-		driftCheck := monitorCheckByName(t, report, models.MonitorCheckJudgeDrift)
+		driftCheck := monitorCheckByName(t, report, monitormodels.MonitorCheckJudgeDrift)
 		expectedMessage := "could not read the trace of run run-005: " + testutil.ErrDiskFull.Error()
-		if err != nil || driftCheck.Status != models.MonitorStatusUnknown || driftCheck.Message != expectedMessage {
+		if err != nil || driftCheck.Status != monitormodels.MonitorStatusUnknown || driftCheck.Message != expectedMessage {
 			t.Errorf("expected drift unknown %q and no error, got %+v (%v)", expectedMessage, driftCheck, err)
 		}
 		if len(harness.judge.requests) != 0 {
@@ -713,12 +715,12 @@ func TestCheckMonitorsJudgesSampledOutputsInIsolation(t *testing.T) {
 	t.Run("no sample at all", func(t *testing.T) {
 		harness := newMonitorTestHarness(t)
 		harness.addSucceededRuns(1, 7)
-		harness.runRepository.spansByRunID = map[string][]models.TraceSpan{}
+		harness.runRepository.spansByRunID = map[string][]deploymodels.TraceSpan{}
 
 		report, err := harness.service(t).CheckMonitors(context.Background())
 
-		driftCheck := monitorCheckByName(t, report, models.MonitorCheckJudgeDrift)
-		if err != nil || driftCheck.Status != models.MonitorStatusUnknown || len(harness.judge.requests) != 0 {
+		driftCheck := monitorCheckByName(t, report, monitormodels.MonitorCheckJudgeDrift)
+		if err != nil || driftCheck.Status != monitormodels.MonitorStatusUnknown || len(harness.judge.requests) != 0 {
 			t.Errorf("expected drift unknown and no judge call, got %+v, %d calls (%v)", driftCheck, len(harness.judge.requests), err)
 		}
 	})
@@ -807,12 +809,12 @@ func TestCheckMonitorsWritesEachAlertKeyOnce(t *testing.T) {
 			t.Fatalf("expected 3 alerts, got %v (report says %d)", keys, firstReport.AlertsWritten)
 		}
 		successAlert := monitorAlertByKey(t, alerts, "success_rate:2026-11-28")
-		if successAlert.Check != models.MonitorCheckSuccessRate || successAlert.Value != "0.90 (18/20)" || successAlert.Threshold != ">= 0.95" ||
+		if successAlert.Check != monitormodels.MonitorCheckSuccessRate || successAlert.Value != "0.90 (18/20)" || successAlert.Threshold != ">= 0.95" ||
 			!successAlert.At.Equal(testutil.FixedTime) || successAlert.SpecHash != monitorTestSpecHash || successAlert.SchemaVersion != 1 || successAlert.Message == "" {
 			t.Errorf("expected the success_rate alert fields, got %+v", successAlert)
 		}
 		failureAlert := monitorAlertByKey(t, alerts, "run_failure:run-001")
-		if failureAlert.Check != models.AlertCheckRunFailure || failureAlert.RunID != "run-001" || failureAlert.FixturePath != "regressions/run-001.json" || failureAlert.Message == "" {
+		if failureAlert.Check != monitormodels.AlertCheckRunFailure || failureAlert.RunID != "run-001" || failureAlert.FixturePath != "regressions/run-001.json" || failureAlert.Message == "" {
 			t.Errorf("expected the run_failure alert fields, got %+v", failureAlert)
 		}
 		if secondReport.AlertsWritten != 0 || len(secondReport.NewRegressionFixtures) != 0 || harness.alertsFileContent(t) != contentAfterFirstCall {
@@ -837,8 +839,8 @@ func TestCheckMonitorsWritesEachAlertKeyOnce(t *testing.T) {
 		harness := newMonitorTestHarness(t)
 		harness.monitorTrippedFixture()
 		alertRepository := monitorrepositories.NewAlertRepository(harness.store.MemoryFileStore)
-		_ = alertRepository.AppendAlert(models.Alert{SchemaVersion: 1, Key: "auth:2026-11-01", Check: models.MonitorCheckAuth, At: testutil.FixedTime, Message: "old"})
-		_ = alertRepository.AppendAlert(models.Alert{SchemaVersion: 1, Key: "auth:2026-11-02", Check: models.MonitorCheckAuth, At: testutil.FixedTime, Message: "old"})
+		_ = alertRepository.AppendAlert(monitormodels.Alert{SchemaVersion: 1, Key: "auth:2026-11-01", Check: monitormodels.MonitorCheckAuth, At: testutil.FixedTime, Message: "old"})
+		_ = alertRepository.AppendAlert(monitormodels.Alert{SchemaVersion: 1, Key: "auth:2026-11-02", Check: monitormodels.MonitorCheckAuth, At: testutil.FixedTime, Message: "old"})
 		_ = harness.store.MemoryFileStore.AppendFile(monitorAlertsFile, []byte("not json\n"))
 		contentBefore := harness.alertsFileContent(t)
 
@@ -905,13 +907,13 @@ func TestCheckMonitorsReturnsTrippedErrorOnlyForTrippedChecks(t *testing.T) {
 
 		monitorRequireError(t, err, "monitor_tripped", sharederrors.ExitCodeCheckFailed)
 		var trippedError *monitorerrors.ErrMonitorTripped
-		if !errors.As(err, &trippedError) || !reflect.DeepEqual(trippedError.Checks, []string{models.MonitorCheckSuccessRate, models.MonitorCheckAuth}) {
+		if !errors.As(err, &trippedError) || !reflect.DeepEqual(trippedError.Checks, []string{monitormodels.MonitorCheckSuccessRate, monitormodels.MonitorCheckAuth}) {
 			t.Errorf("expected success_rate then auth, got %v", err)
 		}
 		if err.Error() != "monitor tripped: success_rate, auth" {
 			t.Errorf("expected the §4.5 message, got %q", err.Error())
 		}
-		if len(report.Checks) != 5 || monitorCheckByName(t, report, models.MonitorCheckAuth).Status != models.MonitorStatusTripped {
+		if len(report.Checks) != 5 || monitorCheckByName(t, report, monitormodels.MonitorCheckAuth).Status != monitormodels.MonitorStatusTripped {
 			t.Errorf("expected the full report with the error, got %+v", report.Checks)
 		}
 	})
@@ -927,7 +929,7 @@ func TestCheckMonitorsReturnsTrippedErrorOnlyForTrippedChecks(t *testing.T) {
 		if err != nil {
 			t.Fatalf("expected no error, got %v", err)
 		}
-		if monitorCheckByName(t, report, models.MonitorCheckSuccessRate).Status != models.MonitorStatusUnknown || monitorCheckByName(t, report, models.MonitorCheckLatency).Status != models.MonitorStatusUnknown {
+		if monitorCheckByName(t, report, monitormodels.MonitorCheckSuccessRate).Status != monitormodels.MonitorStatusUnknown || monitorCheckByName(t, report, monitormodels.MonitorCheckLatency).Status != monitormodels.MonitorStatusUnknown {
 			t.Error("expected success_rate and latency unknown with 4 finished runs")
 		}
 		if len(report.NewRegressionFixtures) != 2 || report.AlertsWritten != 2 {
@@ -944,8 +946,8 @@ func TestCheckMonitorsReturnsTrippedErrorOnlyForTrippedChecks(t *testing.T) {
 
 		report, err := harness.service(t).CheckMonitors(context.Background())
 
-		if err != nil || monitorCheckByName(t, report, models.MonitorCheckLLMCost).Status != models.MonitorStatusWarn {
-			t.Errorf("expected llm_cost warn and no error, got %+v (%v)", monitorCheckByName(t, report, models.MonitorCheckLLMCost), err)
+		if err != nil || monitorCheckByName(t, report, monitormodels.MonitorCheckLLMCost).Status != monitormodels.MonitorStatusWarn {
+			t.Errorf("expected llm_cost warn and no error, got %+v (%v)", monitorCheckByName(t, report, monitormodels.MonitorCheckLLMCost), err)
 		}
 	})
 }
@@ -1212,33 +1214,33 @@ func monitorRequireMisconfigured(t *testing.T, monitorService MonitorService, er
 func TestCheckMonitorsSumsLLMCostOfThisMonthSinceDeploy(t *testing.T) {
 	t.Run("only this month, only valid costs", func(t *testing.T) {
 		harness := newMonitorTestHarness(t)
-		harness.saveDeployment(t, models.DeploymentStatusLive, time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC))
+		harness.saveDeployment(t, deploymodels.DeploymentStatusLive, time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC))
 		lastMinuteOfOctober := time.Date(2026, 10, 31, 23, 59, 0, 0, time.UTC)
-		harness.addRun(monitorTestRun("run-oct", models.RunStatusSucceeded, lastMinuteOfOctober, 2*time.Minute, ""), monitorTestSpan("run-oct", "draft", "null", 5))
-		harness.addRun(monitorTestRun("run-nov-a", models.RunStatusSucceeded, time.Date(2026, 11, 2, 9, 0, 0, 0, time.UTC), monitorTestRunDuration, ""),
+		harness.addRun(monitorTestRun("run-oct", deploymodels.RunStatusSucceeded, lastMinuteOfOctober, 2*time.Minute, ""), monitorTestSpan("run-oct", "draft", "null", 5))
+		harness.addRun(monitorTestRun("run-nov-a", deploymodels.RunStatusSucceeded, time.Date(2026, 11, 2, 9, 0, 0, 0, time.UTC), monitorTestRunDuration, ""),
 			monitorTestSpan("run-nov-a", "draft", "null", 1.25),
 			monitorTestSpan("run-nov-a", "draft", "null", -3),
 			monitorTestSpan("run-nov-a", "draft", "null", math.NaN()),
 			monitorTestSpan("run-nov-a", "draft", "null", math.Inf(1)))
-		harness.addRun(monitorTestRun("run-nov-b", models.RunStatusSucceeded, time.Date(2026, 11, 3, 9, 0, 0, 0, time.UTC), monitorTestRunDuration, ""),
+		harness.addRun(monitorTestRun("run-nov-b", deploymodels.RunStatusSucceeded, time.Date(2026, 11, 3, 9, 0, 0, 0, time.UTC), monitorTestRunDuration, ""),
 			monitorTestSpan("run-nov-b", "publish", "null", 0.5))
 
 		report, err := harness.service(t).CheckMonitors(context.Background())
 
-		costCheck := monitorCheckByName(t, report, models.MonitorCheckLLMCost)
-		if err != nil || costCheck.Status != models.MonitorStatusOK || !strings.HasPrefix(costCheck.Value, "$1.75 of $15.00") {
+		costCheck := monitorCheckByName(t, report, monitormodels.MonitorCheckLLMCost)
+		if err != nil || costCheck.Status != monitormodels.MonitorStatusOK || !strings.HasPrefix(costCheck.Value, "$1.75 of $15.00") {
 			t.Errorf("expected $1.75 of $15.00 and ok, got %+v (%v)", costCheck, err)
 		}
 	})
 
 	t.Run("only runs since the deployment", func(t *testing.T) {
 		harness := newMonitorTestHarness(t)
-		harness.addRun(monitorTestRun("run-before", models.RunStatusSucceeded, time.Date(2026, 11, 10, 9, 0, 0, 0, time.UTC), monitorTestRunDuration, ""), monitorTestSpan("run-before", "draft", "null", 9))
-		harness.addRun(monitorTestRun("run-after", models.RunStatusSucceeded, time.Date(2026, 11, 21, 9, 0, 0, 0, time.UTC), monitorTestRunDuration, ""), monitorTestSpan("run-after", "draft", "null", 1))
+		harness.addRun(monitorTestRun("run-before", deploymodels.RunStatusSucceeded, time.Date(2026, 11, 10, 9, 0, 0, 0, time.UTC), monitorTestRunDuration, ""), monitorTestSpan("run-before", "draft", "null", 9))
+		harness.addRun(monitorTestRun("run-after", deploymodels.RunStatusSucceeded, time.Date(2026, 11, 21, 9, 0, 0, 0, time.UTC), monitorTestRunDuration, ""), monitorTestSpan("run-after", "draft", "null", 1))
 
 		report, _ := harness.service(t).CheckMonitors(context.Background())
 
-		if costCheck := monitorCheckByName(t, report, models.MonitorCheckLLMCost); !strings.HasPrefix(costCheck.Value, "$1.00 of $15.00") {
+		if costCheck := monitorCheckByName(t, report, monitormodels.MonitorCheckLLMCost); !strings.HasPrefix(costCheck.Value, "$1.00 of $15.00") {
 			t.Errorf("expected only the run after the deployment summed, got %+v", costCheck)
 		}
 	})
@@ -1251,11 +1253,11 @@ func TestCheckMonitorsSumsLLMCostOfThisMonthSinceDeploy(t *testing.T) {
 
 		report, err := harness.service(t).CheckMonitors(context.Background())
 
-		costCheck := monitorCheckByName(t, report, models.MonitorCheckLLMCost)
-		if err != nil || costCheck.Status != models.MonitorStatusUnknown || !strings.Contains(costCheck.Message, monitorTestRunID(3)) {
+		costCheck := monitorCheckByName(t, report, monitormodels.MonitorCheckLLMCost)
+		if err != nil || costCheck.Status != monitormodels.MonitorStatusUnknown || !strings.Contains(costCheck.Message, monitorTestRunID(3)) {
 			t.Errorf("expected llm_cost unknown naming run-003 and no error, got %+v (%v)", costCheck, err)
 		}
-		if monitorCheckByName(t, report, models.MonitorCheckSuccessRate).Status != models.MonitorStatusOK {
+		if monitorCheckByName(t, report, monitormodels.MonitorCheckSuccessRate).Status != monitormodels.MonitorStatusOK {
 			t.Error("expected the other checks to go on")
 		}
 	})
@@ -1288,7 +1290,7 @@ func TestCheckMonitorsLogsChecksButNoProductionText(t *testing.T) {
 	harness := newMonitorTestHarness(t)
 	for _, index := range []int{1, 2} {
 		runID := monitorTestRunID(index)
-		entry := monitorTestRun(runID, models.RunStatusFailed, monitorTestStartTime(index), monitorTestRunDuration, monitorTestFailureCode)
+		entry := monitorTestRun(runID, deploymodels.RunStatusFailed, monitorTestStartTime(index), monitorTestRunDuration, monitorTestFailureCode)
 		entry.Reason = "monitor-log-reason-marker " + monitorTestSecret()
 		harness.addRun(entry, monitorTestSpan(runID, "publish", `{"text":"monitor-log-output-marker"}`, 0.01))
 	}
@@ -1301,7 +1303,7 @@ func TestCheckMonitorsLogsChecksButNoProductionText(t *testing.T) {
 
 	monitorRequireError(t, err, "monitor_tripped", sharederrors.ExitCodeCheckFailed)
 	logText := logBuffer.String()
-	if !strings.Contains(logText, "monitors checked") || !strings.Contains(logText, "level=WARN") || !strings.Contains(logText, models.MonitorCheckSuccessRate) {
+	if !strings.Contains(logText, "monitors checked") || !strings.Contains(logText, "level=WARN") || !strings.Contains(logText, monitormodels.MonitorCheckSuccessRate) {
 		t.Errorf("expected the info line and a warning naming success_rate, got:\n%s", logText)
 	}
 	for _, forbidden := range []string{"monitor-log-reason-marker", "monitor-log-output-marker", monitorTestSecret()} {

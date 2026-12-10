@@ -13,7 +13,7 @@ import (
 	"harness_cli/internal/cli/sharedcommands"
 	"harness_cli/internal/dtos/monitordtos"
 	"harness_cli/internal/mappers/monitormappers"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/monitormodels"
 	"harness_cli/internal/services/monitor"
 	"harness_cli/internal/services/shared"
 )
@@ -151,7 +151,7 @@ func changeFlagsUsed(command *cobra.Command) bool {
 }
 
 // runUpdateAction calls the one service method of the action.
-func runUpdateAction(command *cobra.Command, updateService monitor.UpdateService, action string, arguments []string, options *updateCommandOptions, prompter shared.Prompter) (models.UpdateResult, error) {
+func runUpdateAction(command *cobra.Command, updateService monitor.UpdateService, action string, arguments []string, options *updateCommandOptions, prompter shared.Prompter) (monitormodels.UpdateResult, error) {
 	switch action {
 	case updateActionCheck:
 		return updateService.CheckUpdate(command.Context())
@@ -175,7 +175,7 @@ func printUpdateResult(output io.Writer, action string, result monitordtos.Updat
 	switch {
 	case action == updateActionChange:
 		printUpdateCanarySummary(output, result)
-	case result.Status == models.UpdateStatusRolledBack:
+	case result.Status == monitormodels.UpdateStatusRolledBack:
 		printUpdateRollback(output, result)
 	default:
 		fmt.Fprint(output, updateStatusLine(result))
@@ -211,13 +211,13 @@ func updateStatusLine(result monitordtos.UpdateResultDTO) string {
 	candidateVersion := sharedcommands.StatusPrintableText(result.CandidateVersion)
 	liveVersion := sharedcommands.StatusPrintableText(result.LiveVersion)
 	switch result.Status {
-	case models.UpdateStatusPromoted:
+	case monitormodels.UpdateStatusPromoted:
 		return fmt.Sprintf(updatePromotedFormat, candidateVersion, liveVersion)
-	case models.UpdateStatusAborted:
+	case monitormodels.UpdateStatusAborted:
 		return fmt.Sprintf(updateAbortedFormat, sharedcommands.StatusPrintableText(result.UpdateID), liveVersion)
-	case models.UpdateStatusReinstalled:
+	case monitormodels.UpdateStatusReinstalled:
 		return fmt.Sprintf(updateReinstalledFormat, candidateVersion, result.CanaryRunsRequired, sharedcommands.StatusPrintableText(result.ReportPath))
-	case models.UpdateStatusUpToDate:
+	case monitormodels.UpdateStatusUpToDate:
 		return fmt.Sprintf(updateUpToDateFormat, candidateVersion)
 	}
 	return fmt.Sprintf(updateWaitingFormat, candidateVersion, result.GoodCanaryRuns, result.CanaryRunsRequired)

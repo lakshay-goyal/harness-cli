@@ -13,7 +13,7 @@ import (
 
 	"harness_cli/internal/adapters"
 	"harness_cli/internal/apperrors/bencherrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/benchmodels"
 	"harness_cli/internal/repositories/benchrepositories"
 	"harness_cli/internal/requests"
 	"harness_cli/internal/services/deploy"
@@ -44,7 +44,7 @@ type BenchABService interface {
 	// RunAB runs every selected task with both binaries and applies the ship rule.
 	// The request must already be validated. On must_not_ship, no_headline, cancelled and scoring
 	// failures it returns the saved result together with the typed error.
-	RunAB(ctx context.Context, request requests.BenchABRequest) (*models.ABResult, error)
+	RunAB(ctx context.Context, request requests.BenchABRequest) (*benchmodels.ABResult, error)
 }
 
 // BenchABDependencies are everything NewBenchABService needs.
@@ -86,12 +86,12 @@ func NewBenchABService(dependencies BenchABDependencies) BenchABService {
 
 // benchABPairRuns holds the S67 runs of the two arms of one pair (nil when an arm did not run).
 type benchABPairRuns struct {
-	baselineRun  *models.BenchRun
-	candidateRun *models.BenchRun
+	baselineRun  *benchmodels.BenchRun
+	candidateRun *benchmodels.BenchRun
 }
 
 // RunAB runs every selected task with both Forge builds in counterbalanced order and applies the ship rule.
-func (service *benchABService) RunAB(ctx context.Context, request requests.BenchABRequest) (*models.ABResult, error) {
+func (service *benchABService) RunAB(ctx context.Context, request requests.BenchABRequest) (*benchmodels.ABResult, error) {
 	// 0. Check the ablation and that this binary can run it, before anything is looked up (S75 R03).
 	if err := guardBenchABAblationWired(request.Ablation, service.ablatedBenchRunner); err != nil {
 		return nil, service.logABFailure("", err)
@@ -127,7 +127,7 @@ func (service *benchABService) RunAB(ctx context.Context, request requests.Bench
 	// a ship or must_not_ship verdict becomes "ablated" with exit 6 (S75 R29, R30).
 	// 5. A cancelled run publishes nothing.
 	if ctx.Err() != nil {
-		result.Verdict = models.ABVerdictCancelled
+		result.Verdict = benchmodels.ABVerdictCancelled
 		return service.finishABRun(result, bencherrors.NewErrBenchABCancelled(result.RunID, result.ResultPath))
 	}
 
@@ -152,27 +152,27 @@ func (service *benchABService) RunAB(ctx context.Context, request requests.Bench
 }
 
 // preflightBothArms checks the baseline build first, then the candidate build.
-func (service *benchABService) preflightBothArms(ctx context.Context, request requests.BenchABRequest) (models.ABArm, models.ABArm, error) {
-	baselineArm, err := service.preflightArm(ctx, models.ABArmBaseline, request.BaselineBinary)
+func (service *benchABService) preflightBothArms(ctx context.Context, request requests.BenchABRequest) (benchmodels.ABArm, benchmodels.ABArm, error) {
+	baselineArm, err := service.preflightArm(ctx, benchmodels.ABArmBaseline, request.BaselineBinary)
 	if err != nil {
-		return models.ABArm{}, models.ABArm{}, err
+		return benchmodels.ABArm{}, benchmodels.ABArm{}, err
 	}
-	candidateArm, err := service.preflightArm(ctx, models.ABArmCandidate, request.CandidateBinary)
+	candidateArm, err := service.preflightArm(ctx, benchmodels.ABArmCandidate, request.CandidateBinary)
 	if err != nil {
-		return models.ABArm{}, models.ABArm{}, err
+		return benchmodels.ABArm{}, benchmodels.ABArm{}, err
 	}
 	return baselineArm, candidateArm, nil
 }
 
 // preflightArm resolves one arm's binary to an absolute path and checks that `<binary> version` answers.
-func (service *benchABService) preflightArm(ctx context.Context, arm string, binaryPath string) (models.ABArm, error) {
+func (service *benchABService) preflightArm(ctx context.Context, arm string, binaryPath string) (benchmodels.ABArm, error) {
 	resolvedPath, err := service.processRunner.LookPath(binaryPath)
 	if err != nil {
-		return models.ABArm{}, bencherrors.NewErrBenchArmUnavailable(arm, binaryPath, "not found: "+err.Error(), err)
+		return benchmodels.ABArm{}, bencherrors.NewErrBenchArmUnavailable(arm, binaryPath, "not found: "+err.Error(), err)
 	}
 	absolutePath, err := filepath.Abs(resolvedPath)
 	if err != nil {
-		return models.ABArm{}, bencherrors.NewErrBenchArmUnavailable(arm, binaryPath, "cannot make the path absolute: "+err.Error(), err)
+		return benchmodels.ABArm{}, bencherrors.NewErrBenchArmUnavailable(arm, binaryPath, "cannot make the path absolute: "+err.Error(), err)
 	}
 
 	versionRequest := adapters.ProcessRequest{
@@ -183,20 +183,20 @@ func (service *benchABService) preflightArm(ctx context.Context, arm string, bin
 	versionResult, err := service.processRunner.Run(ctx, versionRequest)
 	// A user's cancel is not a broken binary: it gets the cancel exit code (10), not exit 9.
 	if ctx.Err() != nil {
-		return models.ABArm{}, bencherrors.NewErrBenchABCancelled("", "")
+		return benchmodels.ABArm{}, bencherrors.NewErrBenchABCancelled("", "")
 	}
 	if err != nil {
-		return models.ABArm{}, bencherrors.NewErrBenchArmUnavailable(arm, absolutePath, benchABVersionRunFailure(err), err)
+		return benchmodels.ABArm{}, bencherrors.NewErrBenchArmUnavailable(arm, absolutePath, benchABVersionRunFailure(err), err)
 	}
 	if err := guardBenchABVersionAnswered(arm, absolutePath, versionResult); err != nil {
-		return models.ABArm{}, err
+		return benchmodels.ABArm{}, err
 	}
-	return models.ABArm{BinaryPath: absolutePath, Version: firstBenchABVersionLine(versionResult.Stdout)}, nil
+	return benchmodels.ABArm{BinaryPath: absolutePath, Version: firstBenchABVersionLine(versionResult.Stdout)}, nil
 }
 
 // loadSortedTasks loads the tasks with S67's rules and sorts a copy by id. S67's errors come back unchanged
 // and are not logged again, because S67 already logged them; only the A/B run's own refusal is logged here.
-func (service *benchABService) loadSortedTasks(request requests.BenchABRequest) ([]models.BenchTask, error) {
+func (service *benchABService) loadSortedTasks(request requests.BenchABRequest) ([]benchmodels.BenchTask, error) {
 	loadedTasks, err := service.benchRunner.LoadBenchTasks(request.TaskDirectory, request.Filter)
 	if err != nil {
 		return nil, err
@@ -204,7 +204,7 @@ func (service *benchABService) loadSortedTasks(request requests.BenchABRequest) 
 	if err := guardBenchABTasksSelected(loadedTasks, request); err != nil {
 		return nil, service.logABFailure("", err)
 	}
-	sortedTasks := append([]models.BenchTask{}, loadedTasks...)
+	sortedTasks := append([]benchmodels.BenchTask{}, loadedTasks...)
 	sort.Slice(sortedTasks, func(first int, second int) bool {
 		return sortedTasks[first].ID < sortedTasks[second].ID
 	})
@@ -213,7 +213,7 @@ func (service *benchABService) loadSortedTasks(request requests.BenchABRequest) 
 
 // newABResult makes the run id and the result that every later step fills in.
 // Every arm starts as not_run, so an arm a cancel never reached keeps that status.
-func (service *benchABService) newABResult(request requests.BenchABRequest, baselineArm models.ABArm, candidateArm models.ABArm, tasks []models.BenchTask) (*models.ABResult, error) {
+func (service *benchABService) newABResult(request requests.BenchABRequest, baselineArm benchmodels.ABArm, candidateArm benchmodels.ABArm, tasks []benchmodels.BenchTask) (*benchmodels.ABResult, error) {
 	startedAt := service.currentTime().UTC()
 	runID, err := deploy.NewLiveRunID(startedAt, service.randomSource)
 	if err != nil {
@@ -231,8 +231,8 @@ func (service *benchABService) newABResult(request requests.BenchABRequest, base
 	}
 	baselineFirstCount, candidateFirstCount := verify.CountFirstArms(pairs)
 
-	return &models.ABResult{
-		SchemaVersion:       models.CurrentABResultSchemaVersion,
+	return &benchmodels.ABResult{
+		SchemaVersion:       benchmodels.CurrentABResultSchemaVersion,
 		RunID:               runID,
 		ResultPath:          benchrepositories.ABResultPath(request.OutputDirectory, runID),
 		StartedAt:           startedAt,
@@ -253,7 +253,7 @@ func (service *benchABService) newABResult(request requests.BenchABRequest, base
 
 // runAllPairs runs every pair through RunBounded. Each job writes only its own pair slot, so no lock is needed.
 // It returns S67's ErrInvalidInput when any arm's options were refused (R21); S67 already logged it.
-func (service *benchABService) runAllPairs(ctx context.Context, request requests.BenchABRequest, result *models.ABResult, tasks []models.BenchTask) ([]benchABPairRuns, error) {
+func (service *benchABService) runAllPairs(ctx context.Context, request requests.BenchABRequest, result *benchmodels.ABResult, tasks []benchmodels.BenchTask) ([]benchABPairRuns, error) {
 	pairRuns := make([]benchABPairRuns, len(result.Pairs))
 	jobs := []func(context.Context) error{}
 	for index := range result.Pairs {
@@ -268,7 +268,7 @@ func (service *benchABService) runAllPairs(ctx context.Context, request requests
 
 // runPair runs the two arms of one pair one after the other, in the pair's counterbalanced order.
 // An arm is not started once the run is cancelled; it stays not_run.
-func (service *benchABService) runPair(ctx context.Context, request requests.BenchABRequest, result *models.ABResult, task models.BenchTask, pair *models.ABPair, pairRuns *benchABPairRuns) error {
+func (service *benchABService) runPair(ctx context.Context, request requests.BenchABRequest, result *benchmodels.ABResult, task benchmodels.BenchTask, pair *benchmodels.ABPair, pairRuns *benchABPairRuns) error {
 	for _, arm := range verify.ArmOrder(pair.Index) {
 		if ctx.Err() != nil {
 			return nil //nolint:nilerr // a cancelled run stops starting arms; the caller reports the cancellation
@@ -280,7 +280,7 @@ func (service *benchABService) runPair(ctx context.Context, request requests.Ben
 		}
 
 		armRun := classifyABArmRun(ctx, task.ID, benchRun, runError)
-		if arm == models.ABArmBaseline {
+		if arm == benchmodels.ABArmBaseline {
 			armRun.Order = pair.Baseline.Order
 			pair.Baseline = armRun
 			pairRuns.baselineRun = benchRun
@@ -297,9 +297,9 @@ func (service *benchABService) runPair(ctx context.Context, request requests.Ben
 
 // runArm runs one arm's one-task run: an ablated candidate through the ablated runner, every other arm through
 // S67's RunTasks (S75 R04). The baseline is never ablated.
-func (service *benchABService) runArm(ctx context.Context, request requests.BenchABRequest, arm string, options models.BenchRunOptions, task models.BenchTask) (*models.BenchRun, error) {
-	tasks := []models.BenchTask{task}
-	if arm == models.ABArmCandidate && request.Ablation != "" {
+func (service *benchABService) runArm(ctx context.Context, request requests.BenchABRequest, arm string, options benchmodels.BenchRunOptions, task benchmodels.BenchTask) (*benchmodels.BenchRun, error) {
+	tasks := []benchmodels.BenchTask{task}
+	if arm == benchmodels.ABArmCandidate && request.Ablation != "" {
 		return service.ablatedBenchRunner.RunAblatedTasks(ctx, options, request.Ablation, tasks)
 	}
 	return service.benchRunner.RunTasks(ctx, options, tasks)
@@ -307,12 +307,12 @@ func (service *benchABService) runArm(ctx context.Context, request requests.Benc
 
 // newBenchABArmOptions builds the S67 options of one arm's one-task run (R05). An ablated candidate's label
 // names the ablation: "ab-candidate-<name>" (S75 R04).
-func newBenchABArmOptions(request requests.BenchABRequest, arm string, binaryPath string) models.BenchRunOptions {
+func newBenchABArmOptions(request requests.BenchABRequest, arm string, binaryPath string) benchmodels.BenchRunOptions {
 	label := benchABLabelPrefix + arm
-	if arm == models.ABArmCandidate {
+	if arm == benchmodels.ABArmCandidate {
 		label = ABCandidateLabel(request.Ablation)
 	}
-	return models.BenchRunOptions{
+	return benchmodels.BenchRunOptions{
 		TasksDirectory:  request.TaskDirectory,
 		Filter:          request.Filter,
 		OutputDirectory: request.OutputDirectory,
@@ -324,8 +324,8 @@ func newBenchABArmOptions(request requests.BenchABRequest, arm string, binaryPat
 }
 
 // benchABArmBinaryPath is the absolute binary of the given arm.
-func benchABArmBinaryPath(result *models.ABResult, arm string) string {
-	if arm == models.ABArmBaseline {
+func benchABArmBinaryPath(result *benchmodels.ABResult, arm string) string {
+	if arm == benchmodels.ABArmBaseline {
 		return result.Baseline.BinaryPath
 	}
 	return result.Candidate.BinaryPath
@@ -334,8 +334,8 @@ func benchABArmBinaryPath(result *models.ABResult, arm string) string {
 // benchABScoring collects the S66 rows of both arms in pair order, the pairs a score blocked,
 // and the first scoring failure.
 type benchABScoring struct {
-	baselineRows    []models.ScorecardTask
-	candidateRows   []models.ScorecardTask
+	baselineRows    []benchmodels.ScorecardTask
+	candidateRows   []benchmodels.ScorecardTask
 	blockedTaskIDs  []string
 	blockedReasons  []string
 	failure         error
@@ -344,16 +344,16 @@ type benchABScoring struct {
 }
 
 // scoreAllArms scores each arm of each pair, in pair order, and stops at the first ScoreRun failure.
-func (service *benchABService) scoreAllArms(ctx context.Context, request requests.BenchABRequest, pairs []models.ABPair, pairRuns []benchABPairRuns) benchABScoring {
+func (service *benchABService) scoreAllArms(ctx context.Context, request requests.BenchABRequest, pairs []benchmodels.ABPair, pairRuns []benchABPairRuns) benchABScoring {
 	scoring := benchABScoring{}
 	for pairIndex, pair := range pairs {
 		baselineRow, err := service.scoreArm(ctx, request, pair.TaskID, pairRuns[pairIndex].baselineRun, "")
 		if err != nil {
-			return recordBenchABScoringFailure(scoring, models.ABArmBaseline, pair.Index, err)
+			return recordBenchABScoringFailure(scoring, benchmodels.ABArmBaseline, pair.Index, err)
 		}
 		candidateRow, err := service.scoreArm(ctx, request, pair.TaskID, pairRuns[pairIndex].candidateRun, request.Ablation)
 		if err != nil {
-			return recordBenchABScoringFailure(scoring, models.ABArmCandidate, pair.Index, err)
+			return recordBenchABScoringFailure(scoring, benchmodels.ABArmCandidate, pair.Index, err)
 		}
 		scoring.baselineRows = append(scoring.baselineRows, baselineRow)
 		scoring.candidateRows = append(scoring.candidateRows, candidateRow)
@@ -368,7 +368,7 @@ func (service *benchABService) scoreAllArms(ctx context.Context, request request
 
 // scoreArm scores one arm's one-task run with S66 and returns the task's row (R09). ablation is the one the arm
 // ran with ("" for the baseline), so S66 can check the task's events against it (S75 R28).
-func (service *benchABService) scoreArm(ctx context.Context, request requests.BenchABRequest, taskID string, benchRun *models.BenchRun, ablation string) (models.ScorecardTask, error) {
+func (service *benchABService) scoreArm(ctx context.Context, request requests.BenchABRequest, taskID string, benchRun *benchmodels.BenchRun, ablation string) (benchmodels.ScorecardTask, error) {
 	scoreRequest := ScoreRunRequest{
 		RunDirectory:      benchrepositories.BenchRunFolder(request.OutputDirectory, benchRun.RunID),
 		TasksDirectory:    request.TaskDirectory,
@@ -378,7 +378,7 @@ func (service *benchABService) scoreArm(ctx context.Context, request requests.Be
 	}
 	scorecard, err := service.scorecardService.ScoreRun(ctx, scoreRequest)
 	if err != nil {
-		return models.ScorecardTask{}, err
+		return benchmodels.ScorecardTask{}, err
 	}
 	return findScorecardRowOfTask(scorecard, taskID), nil
 }
@@ -394,7 +394,7 @@ func recordBenchABScoringFailure(scoring benchABScoring, arm string, pairIndex i
 // finishABRun sets the finish time, saves ab_result.json as the run's last file and returns the result with
 // the verdict's error. When the save fails the result is not returned: its path would point at nothing.
 // An ablated run is labelled first and never ships (S75 R29, R30).
-func (service *benchABService) finishABRun(result *models.ABResult, verdictError error) (*models.ABResult, error) {
+func (service *benchABService) finishABRun(result *benchmodels.ABResult, verdictError error) (*benchmodels.ABResult, error) {
 	verdictError = applyAblationToResult(result, result.Ablation, verdictError)
 	result.FinishedAt = service.currentTime().UTC()
 	if err := service.abResultRepository.SaveABResult(result.OutputDirectory, result); err != nil {
@@ -411,15 +411,15 @@ func (service *benchABService) finishABRun(result *models.ABResult, verdictError
 // applyAblationToResult puts the ablation reason first, and turns a ship or must_not_ship verdict into "ablated"
 // with ErrAblatedCandidateNotShippable (exit 6). Other verdicts keep their S70 error (S75 R29, R30).
 // A run without an ablation is returned unchanged.
-func applyAblationToResult(result *models.ABResult, ablation string, verdictError error) error {
+func applyAblationToResult(result *benchmodels.ABResult, ablation string, verdictError error) error {
 	if ablation == "" {
 		return verdictError
 	}
 	result.Reasons = append([]string{ablationReason(ablation)}, result.Reasons...)
-	if result.Verdict != models.ABVerdictShip && result.Verdict != models.ABVerdictMustNotShip {
+	if result.Verdict != benchmodels.ABVerdictShip && result.Verdict != benchmodels.ABVerdictMustNotShip {
 		return verdictError
 	}
-	result.Verdict = models.ABVerdictAblated
+	result.Verdict = benchmodels.ABVerdictAblated
 	return bencherrors.NewErrAblatedCandidateNotShippable(result.RunID, result.ResultPath, ablation, regressedMetricsOf(verdictError))
 }
 

@@ -9,7 +9,7 @@ import (
 
 	"harness_cli/internal/apperrors/monitorerrors"
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/deploymodels"
 	"harness_cli/internal/storage"
 )
 
@@ -240,7 +240,7 @@ func TestLocalOpenerReadsTheForgeFolderOfAProjectWithoutChangingIt(t *testing.T)
 	if stateError != nil || state.Name != "local-demo" {
 		t.Errorf("expected the state of local-demo, got %+v (%v)", state, stateError)
 	}
-	if deploymentError != nil || deployment.Status != models.DeploymentStatusLive {
+	if deploymentError != nil || deployment.Status != deploymodels.DeploymentStatusLive {
 		t.Errorf("expected a live deployment, got %+v (%v)", deployment, deploymentError)
 	}
 	if !errors.Is(reportError, fs.ErrNotExist) {

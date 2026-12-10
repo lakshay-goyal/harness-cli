@@ -7,7 +7,8 @@ import (
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/apperrors/simulateerrors"
 	"harness_cli/internal/apperrors/verifyerrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/sharedmodels"
+	"harness_cli/internal/models/verifymodels"
 	"harness_cli/internal/requests"
 	"harness_cli/internal/services/shared"
 )
@@ -42,24 +43,24 @@ func guardGivenRunIDFormat(simulationRunID string) error {
 }
 
 // guardSummaryMatchesRun refuses a summary that belongs to another run than the folder it was read from.
-func guardSummaryMatchesRun(summary models.SimulationSummary, runID string) error {
+func guardSummaryMatchesRun(summary verifymodels.SimulationSummary, runID string) error {
 	if summary.RunID != runID {
 		reason := "run_id is " + summary.RunID
-		return simulateerrors.NewErrSimulationOutputUnreadable("sim/"+runID+"/"+models.SimulationSummaryFileName, 0, reason)
+		return simulateerrors.NewErrSimulationOutputUnreadable("sim/"+runID+"/"+verifymodels.SimulationSummaryFileName, 0, reason)
 	}
 	return nil
 }
 
 // guardRunCompleted refuses a run whose status is not "completed".
-func guardRunCompleted(summary models.SimulationSummary, runID string) error {
-	if summary.Status != models.SimulationStatusCompleted {
+func guardRunCompleted(summary verifymodels.SimulationSummary, runID string) error {
+	if summary.Status != verifymodels.SimulationStatusCompleted {
 		return verifyerrors.NewErrAcceptanceRunIncomplete(runID, summary.Status, summary.Error)
 	}
 	return nil
 }
 
 // guardSamplesFound refuses a run with nothing to review.
-func guardSamplesFound(samples []models.AcceptanceSample, runID string) error {
+func guardSamplesFound(samples []verifymodels.AcceptanceSample, runID string) error {
 	if len(samples) == 0 {
 		return verifyerrors.NewErrNoAcceptanceSamples(runID)
 	}
@@ -76,7 +77,7 @@ func guardNotCancelled(ctx context.Context) error {
 
 // guardVerdictValue accepts only "pass" or "fail".
 func guardVerdictValue(verdict string) error {
-	if verdict != models.AcceptanceVerdictPass && verdict != models.AcceptanceVerdictFail {
+	if verdict != verifymodels.AcceptanceVerdictPass && verdict != verifymodels.AcceptanceVerdictFail {
 		return sharederrors.NewErrInvalidInput("verdict", "must be pass or fail")
 	}
 	return nil
@@ -92,7 +93,7 @@ func guardReasonNotBlank(reason string) error {
 
 // guardDecisionValue accepts only "yes" or "no".
 func guardDecisionValue(decision string) error {
-	if decision != models.ConfirmAnswerYes && decision != models.ConfirmAnswerNo {
+	if decision != sharedmodels.ConfirmAnswerYes && decision != sharedmodels.ConfirmAnswerNo {
 		return sharederrors.NewErrInvalidInput("decision", "must be yes or no")
 	}
 	return nil

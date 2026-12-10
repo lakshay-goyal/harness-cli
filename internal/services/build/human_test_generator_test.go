@@ -3,7 +3,7 @@ package build
 import (
 	"testing"
 
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/designmodels"
 )
 
 // T07 (R17): a human plan names the node and kind, has no fixtures, mutants, asserts, input schemas, property runs
@@ -12,8 +12,8 @@ import (
 func TestHumanTestGeneratorBuildsPlan(t *testing.T) {
 	spec := newXPostingCompileSpec()
 	humanNode := spec.Nodes[3]
-	humanNodeWithoutTimeout := models.SpecNode{ID: "approve", Kind: models.NodeKindHuman, In: map[string]string{"draft": "draft.out"}}
-	generator := testGenerationGeneratorFor(t, models.NodeKindHuman)
+	humanNodeWithoutTimeout := designmodels.SpecNode{ID: "approve", Kind: designmodels.NodeKindHuman, In: map[string]string{"draft": "draft.out"}}
+	generator := testGenerationGeneratorFor(t, designmodels.NodeKindHuman)
 
 	plan, stubs := generator.BuildPlan(humanNode, spec)
 	planWithoutTimeout, stubsWithoutTimeout := generator.BuildPlan(humanNodeWithoutTimeout, spec)

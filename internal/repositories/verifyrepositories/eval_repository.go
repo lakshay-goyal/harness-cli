@@ -10,7 +10,7 @@ import (
 	"path"
 	"strings"
 
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/verifymodels"
 	"harness_cli/internal/repositories/sharedrepositories"
 	"harness_cli/internal/storage"
 )
@@ -32,25 +32,25 @@ const (
 type EvalRepository interface {
 	// FindEvalCases reads a JSONL eval set in the project folder: fs.ErrNotExist when missing,
 	// *EvalDecodeError for the first line that is not an EvalCase object. Blank lines are skipped.
-	FindEvalCases(projectRelativePath string) ([]models.EvalCase, error)
+	FindEvalCases(projectRelativePath string) ([]verifymodels.EvalCase, error)
 	// SaveEvalCases writes the whole eval set at once, one compact JSON object per line.
-	SaveEvalCases(projectRelativePath string, cases []models.EvalCase) error
+	SaveEvalCases(projectRelativePath string, cases []verifymodels.EvalCase) error
 	// EvalCasesExist reports whether the eval set file is there.
 	EvalCasesExist(projectRelativePath string) (bool, error)
 	// FindHeldOutCases reads judge/<id>/held_out.jsonl in the Forge folder; a missing file is an empty list.
-	FindHeldOutCases(nodeID string) ([]models.EvalCase, error)
+	FindHeldOutCases(nodeID string) ([]verifymodels.EvalCase, error)
 	// SaveHeldOutCases writes judge/<id>/held_out.jsonl in the Forge folder at once.
-	SaveHeldOutCases(nodeID string, cases []models.EvalCase) error
+	SaveHeldOutCases(nodeID string, cases []verifymodels.EvalCase) error
 	// WriteCaseFile writes judge/<id>/run/<case-id>.json ({"node_id","case_id","inputs"}) and returns its path.
-	WriteCaseFile(nodeID string, evalCase models.EvalCase) (forgeRelativePath string, err error)
+	WriteCaseFile(nodeID string, evalCase verifymodels.EvalCase) (forgeRelativePath string, err error)
 	// DeleteCaseFile removes a case file; a missing file is not an error.
 	DeleteCaseFile(forgeRelativePath string) error
 	// FindProjectText reads a text file in the project folder (a rubric); fs.ErrNotExist when missing.
 	FindProjectText(projectRelativePath string) ([]byte, error)
 	// SaveEvalResults writes evals/<id>/results.json in the Forge folder as indented JSON.
-	SaveEvalResults(results *models.EvalResults) error
+	SaveEvalResults(results *verifymodels.EvalResults) error
 	// FindEvalResults reads evals/<id>/results.json; fs.ErrNotExist when missing.
-	FindEvalResults(nodeID string) (*models.EvalResults, error)
+	FindEvalResults(nodeID string) (*verifymodels.EvalResults, error)
 }
 
 // EvalDecodeError marks one eval set line that is not a valid EvalCase JSON object (unknown fields rejected).
@@ -93,7 +93,7 @@ func EvalHeldOutPath(nodeID string) string {
 }
 
 // FindEvalCases reads and decodes the visible eval set in the project folder.
-func (repository *evalRepository) FindEvalCases(projectRelativePath string) ([]models.EvalCase, error) {
+func (repository *evalRepository) FindEvalCases(projectRelativePath string) ([]verifymodels.EvalCase, error) {
 	data, err := repository.projectFileStore.ReadFile(projectRelativePath)
 	if err != nil {
 		return nil, err
@@ -102,7 +102,7 @@ func (repository *evalRepository) FindEvalCases(projectRelativePath string) ([]m
 }
 
 // SaveEvalCases writes the visible eval set in the project folder with one atomic write.
-func (repository *evalRepository) SaveEvalCases(projectRelativePath string, cases []models.EvalCase) error {
+func (repository *evalRepository) SaveEvalCases(projectRelativePath string, cases []verifymodels.EvalCase) error {
 	data, err := encodeEvalCaseLines(cases)
 	if err != nil {
 		return err
@@ -116,11 +116,11 @@ func (repository *evalRepository) EvalCasesExist(projectRelativePath string) (bo
 }
 
 // FindHeldOutCases reads the held-out cases; a node without a held-out file has none.
-func (repository *evalRepository) FindHeldOutCases(nodeID string) ([]models.EvalCase, error) {
+func (repository *evalRepository) FindHeldOutCases(nodeID string) ([]verifymodels.EvalCase, error) {
 	heldOutPath := EvalHeldOutPath(nodeID)
 	data, err := repository.forgeFileStore.ReadFile(heldOutPath)
 	if errors.Is(err, fs.ErrNotExist) {
-		return []models.EvalCase{}, nil
+		return []verifymodels.EvalCase{}, nil
 	}
 	if err != nil {
 		return nil, err
@@ -129,7 +129,7 @@ func (repository *evalRepository) FindHeldOutCases(nodeID string) ([]models.Eval
 }
 
 // SaveHeldOutCases writes the held-out cases with one atomic write.
-func (repository *evalRepository) SaveHeldOutCases(nodeID string, cases []models.EvalCase) error {
+func (repository *evalRepository) SaveHeldOutCases(nodeID string, cases []verifymodels.EvalCase) error {
 	data, err := encodeEvalCaseLines(cases)
 	if err != nil {
 		return err
@@ -138,7 +138,7 @@ func (repository *evalRepository) SaveHeldOutCases(nodeID string, cases []models
 }
 
 // WriteCaseFile writes the case file the eval runner reads, replacing a stale one.
-func (repository *evalRepository) WriteCaseFile(nodeID string, evalCase models.EvalCase) (string, error) {
+func (repository *evalRepository) WriteCaseFile(nodeID string, evalCase verifymodels.EvalCase) (string, error) {
 	caseFilePath := path.Join(evalJudgeDirectory, nodeID, evalRunDirectoryName, evalCase.ID+evalCaseFileExtension)
 	data, err := sharedrepositories.EncodeJSON(evalCaseFile{NodeID: nodeID, CaseID: evalCase.ID, Inputs: evalCase.Input}, "")
 	if err != nil {
@@ -161,7 +161,7 @@ func (repository *evalRepository) FindProjectText(projectRelativePath string) ([
 }
 
 // SaveEvalResults writes results.json with one atomic write.
-func (repository *evalRepository) SaveEvalResults(results *models.EvalResults) error {
+func (repository *evalRepository) SaveEvalResults(results *verifymodels.EvalResults) error {
 	if results == nil {
 		return fs.ErrInvalid
 	}
@@ -173,12 +173,12 @@ func (repository *evalRepository) SaveEvalResults(results *models.EvalResults) e
 }
 
 // FindEvalResults reads and decodes results.json of one node.
-func (repository *evalRepository) FindEvalResults(nodeID string) (*models.EvalResults, error) {
+func (repository *evalRepository) FindEvalResults(nodeID string) (*verifymodels.EvalResults, error) {
 	data, err := repository.forgeFileStore.ReadFile(evalResultsPath(nodeID))
 	if err != nil {
 		return nil, err
 	}
-	var results models.EvalResults
+	var results verifymodels.EvalResults
 	if err := json.Unmarshal(data, &results); err != nil {
 		return nil, err
 	}
@@ -191,7 +191,7 @@ func evalResultsPath(nodeID string) string {
 }
 
 // encodeEvalCaseLines turns cases into compact JSON lines, each ending in a newline, without HTML escaping.
-func encodeEvalCaseLines(cases []models.EvalCase) ([]byte, error) {
+func encodeEvalCaseLines(cases []verifymodels.EvalCase) ([]byte, error) {
 	var allLines bytes.Buffer
 	for _, evalCase := range cases {
 		line, err := sharedrepositories.EncodeJSON(evalCase, "")
@@ -205,8 +205,8 @@ func encodeEvalCaseLines(cases []models.EvalCase) ([]byte, error) {
 
 // decodeEvalCaseLines decodes every non-blank line. Line numbers stay physical, so a blank line still counts,
 // and CRLF line ends are accepted.
-func decodeEvalCaseLines(filePath string, data []byte) ([]models.EvalCase, error) {
-	cases := []models.EvalCase{}
+func decodeEvalCaseLines(filePath string, data []byte) ([]verifymodels.EvalCase, error) {
+	cases := []verifymodels.EvalCase{}
 	lines := strings.Split(string(data), "\n")
 	for index, line := range lines {
 		line = strings.TrimSuffix(line, evalCarriageReturnSuffix)
@@ -224,16 +224,16 @@ func decodeEvalCaseLines(filePath string, data []byte) ([]models.EvalCase, error
 }
 
 // decodeEvalCaseLine decodes one line as exactly one EvalCase object; unknown fields and trailing data are errors.
-func decodeEvalCaseLine(line string) (models.EvalCase, error) {
+func decodeEvalCaseLine(line string) (verifymodels.EvalCase, error) {
 	decoder := json.NewDecoder(strings.NewReader(line))
 	decoder.DisallowUnknownFields()
-	var evalCase models.EvalCase
+	var evalCase verifymodels.EvalCase
 	if err := decoder.Decode(&evalCase); err != nil {
-		return models.EvalCase{}, err
+		return verifymodels.EvalCase{}, err
 	}
 	var extraValue json.RawMessage
 	if err := decoder.Decode(&extraValue); err != io.EOF {
-		return models.EvalCase{}, errEvalLineHasTrailingData
+		return verifymodels.EvalCase{}, errEvalLineHasTrailingData
 	}
 	return evalCase, nil
 }

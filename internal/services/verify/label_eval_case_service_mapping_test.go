@@ -9,7 +9,8 @@ import (
 	"unicode/utf8"
 
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/models/verifymodels"
 	"harness_cli/internal/repositories/designrepositories"
 	"harness_cli/internal/services/design"
 	"harness_cli/internal/services/shared"
@@ -21,11 +22,11 @@ import (
 var labelEvalCaseIDPattern = regexp.MustCompile(`^acceptance-[0-9a-f]{12}$`)
 
 // labelEvalLoadSpec loads a spec text through the real S05 spec service.
-func labelEvalLoadSpec(t *testing.T, specText string) *models.WorkflowSpec {
+func labelEvalLoadSpec(t *testing.T, specText string) *designmodels.WorkflowSpec {
 	t.Helper()
 
 	store := storage.NewMemoryFileStore()
-	labelEvalWrite(t, store, models.DefaultSpecPath, specText)
+	labelEvalWrite(t, store, designmodels.DefaultSpecPath, specText)
 	spec, err := design.NewSpecService(designrepositories.NewSpecRepository(store), testutil.DiscardLogger()).GetSpec("")
 	if err != nil {
 		t.Fatalf("could not load the spec: %v", err)
@@ -34,18 +35,18 @@ func labelEvalLoadSpec(t *testing.T, specText string) *models.WorkflowSpec {
 }
 
 // labelEvalSpecOf builds a small spec from nodes.
-func labelEvalSpecOf(nodes ...models.SpecNode) *models.WorkflowSpec {
-	return &models.WorkflowSpec{Version: 1, ID: "small", Nodes: nodes}
+func labelEvalSpecOf(nodes ...designmodels.SpecNode) *designmodels.WorkflowSpec {
+	return &designmodels.WorkflowSpec{Version: 1, ID: "small", Nodes: nodes}
 }
 
 // labelEvalNode builds one spec node with its kind and in bindings.
-func labelEvalNode(nodeID string, kind string, inBindings map[string]string) models.SpecNode {
-	return models.SpecNode{ID: nodeID, Kind: kind, In: inBindings}
+func labelEvalNode(nodeID string, kind string, inBindings map[string]string) designmodels.SpecNode {
+	return designmodels.SpecNode{ID: nodeID, Kind: kind, In: inBindings}
 }
 
 // labelEvalInputRecord builds one node input record.
-func labelEvalInputRecord(nodeID string, inputsHash string, status string, inputsJSON string) models.NodeInputRecord {
-	record := models.NodeInputRecord{SchemaVersion: 1, RunID: labelEvalFireRunID, NodeID: nodeID, InputsHash: inputsHash, InputsStatus: status}
+func labelEvalInputRecord(nodeID string, inputsHash string, status string, inputsJSON string) verifymodels.NodeInputRecord {
+	record := verifymodels.NodeInputRecord{SchemaVersion: 1, RunID: labelEvalFireRunID, NodeID: nodeID, InputsHash: inputsHash, InputsStatus: status}
 	if inputsJSON != "" {
 		record.Inputs = json.RawMessage(inputsJSON)
 	}
@@ -111,7 +112,7 @@ func TestFindTargetLLMNodeWalksInBindingsUpstream(t *testing.T) {
 	xPostingSpec := labelEvalLoadSpec(t, labelEvalXPostingSpec(t))
 	testCases := []struct {
 		name           string
-		spec           *models.WorkflowSpec
+		spec           *designmodels.WorkflowSpec
 		producerID     string
 		expectedTarget string
 		expectedReason string
@@ -120,57 +121,57 @@ func TestFindTargetLLMNodeWalksInBindingsUpstream(t *testing.T) {
 		{name: "publish finds draft (E07)", spec: xPostingSpec, producerID: "publish", expectedTarget: "draft"},
 		{name: "guard finds draft", spec: xPostingSpec, producerID: "guard", expectedTarget: "draft"},
 		{name: "record finds draft two levels up", spec: xPostingSpec, producerID: "record", expectedTarget: "draft"},
-		{name: "next_post has nothing upstream (E09)", spec: xPostingSpec, producerID: "next_post", expectedReason: models.LabelSkipNoLLMNode},
-		{name: "a producer not in the spec", spec: xPostingSpec, producerID: "post_v1", expectedReason: models.LabelSkipNodeNotInSpec},
+		{name: "next_post has nothing upstream (E09)", spec: xPostingSpec, producerID: "next_post", expectedReason: verifymodels.LabelSkipNoLLMNode},
+		{name: "a producer not in the spec", spec: xPostingSpec, producerID: "post_v1", expectedReason: verifymodels.LabelSkipNodeNotInSpec},
 		{
 			name: "two llm nodes on one level are ambiguous (E08)",
-			spec: labelEvalSpecOf(labelEvalNode("a", models.NodeKindLLM, nil), labelEvalNode("b", models.NodeKindLLM, nil),
-				labelEvalNode("merge", models.NodeKindAction, map[string]string{"x": "a.out", "y": "b.out.text"})),
+			spec: labelEvalSpecOf(labelEvalNode("a", designmodels.NodeKindLLM, nil), labelEvalNode("b", designmodels.NodeKindLLM, nil),
+				labelEvalNode("merge", designmodels.NodeKindAction, map[string]string{"x": "a.out", "y": "b.out.text"})),
 			producerID:     "merge",
-			expectedReason: models.LabelSkipAmbiguousLLMNode,
+			expectedReason: verifymodels.LabelSkipAmbiguousLLMNode,
 		},
 		{
 			name: "only a trigger and a transform upstream (E09)",
-			spec: labelEvalSpecOf(labelEvalNode("source", models.NodeKindTrigger, nil),
-				labelEvalNode("shape", models.NodeKindTransform, map[string]string{"raw": "source.out"}),
-				labelEvalNode("send", models.NodeKindAction, map[string]string{"body": "shape.out.text"})),
+			spec: labelEvalSpecOf(labelEvalNode("source", designmodels.NodeKindTrigger, nil),
+				labelEvalNode("shape", designmodels.NodeKindTransform, map[string]string{"raw": "source.out"}),
+				labelEvalNode("send", designmodels.NodeKindAction, map[string]string{"body": "shape.out.text"})),
 			producerID:     "send",
-			expectedReason: models.LabelSkipNoLLMNode,
+			expectedReason: verifymodels.LabelSkipNoLLMNode,
 		},
 		{
 			name: "the nearest level with an llm node wins",
-			spec: labelEvalSpecOf(labelEvalNode("far", models.NodeKindLLM, nil),
-				labelEvalNode("mid", models.NodeKindTransform, map[string]string{"a": "far.out"}),
-				labelEvalNode("near", models.NodeKindLLM, nil),
-				labelEvalNode("top", models.NodeKindAction, map[string]string{"a": "mid.out", "b": "near.out.text"})),
+			spec: labelEvalSpecOf(labelEvalNode("far", designmodels.NodeKindLLM, nil),
+				labelEvalNode("mid", designmodels.NodeKindTransform, map[string]string{"a": "far.out"}),
+				labelEvalNode("near", designmodels.NodeKindLLM, nil),
+				labelEvalNode("top", designmodels.NodeKindAction, map[string]string{"a": "mid.out", "b": "near.out.text"})),
 			producerID:     "top",
 			expectedTarget: "near",
 		},
 		{
 			name: "an agent producer is not an llm target (finder E30)",
-			spec: labelEvalSpecOf(labelEvalNode("helper", models.NodeKindAgent, nil),
-				labelEvalNode("send", models.NodeKindAction, map[string]string{"body": "helper.out"})),
+			spec: labelEvalSpecOf(labelEvalNode("helper", designmodels.NodeKindAgent, nil),
+				labelEvalNode("send", designmodels.NodeKindAction, map[string]string{"body": "helper.out"})),
 			producerID:     "send",
-			expectedReason: models.LabelSkipNoLLMNode,
+			expectedReason: verifymodels.LabelSkipNoLLMNode,
 		},
 		{
 			name: "a cycle ends",
-			spec: labelEvalSpecOf(labelEvalNode("p", models.NodeKindAction, map[string]string{"x": "q.out"}),
-				labelEvalNode("q", models.NodeKindTransform, map[string]string{"y": "p.out"})),
+			spec: labelEvalSpecOf(labelEvalNode("p", designmodels.NodeKindAction, map[string]string{"x": "q.out"}),
+				labelEvalNode("q", designmodels.NodeKindTransform, map[string]string{"y": "p.out"})),
 			producerID:     "p",
-			expectedReason: models.LabelSkipNoLLMNode,
+			expectedReason: verifymodels.LabelSkipNoLLMNode,
 		},
 		{
 			name:           "a literal binding is not a node (finder E29)",
-			spec:           labelEvalSpecOf(labelEvalNode("n", models.NodeKindAction, map[string]string{"x": "hello"})),
+			spec:           labelEvalSpecOf(labelEvalNode("n", designmodels.NodeKindAction, map[string]string{"x": "hello"})),
 			producerID:     "n",
-			expectedReason: models.LabelSkipNoLLMNode,
+			expectedReason: verifymodels.LabelSkipNoLLMNode,
 		},
 		{
 			name:           "a self-binding ends (finder E29)",
-			spec:           labelEvalSpecOf(labelEvalNode("s", models.NodeKindAction, map[string]string{"x": "s.out"})),
+			spec:           labelEvalSpecOf(labelEvalNode("s", designmodels.NodeKindAction, map[string]string{"x": "s.out"})),
 			producerID:     "s",
-			expectedReason: models.LabelSkipNoLLMNode,
+			expectedReason: verifymodels.LabelSkipNoLLMNode,
 		},
 	}
 	for _, testCase := range testCases {
@@ -188,23 +189,23 @@ func TestFindTargetLLMNodeWalksInBindingsUpstream(t *testing.T) {
 func TestPickNodeInputSkipsMissingAmbiguousAndUnavailableInputs(t *testing.T) {
 	firstHash := strings.Repeat("a", 64)
 	secondHash := strings.Repeat("b", 64)
-	recorded := models.NodeInputStatusRecorded
+	recorded := verifymodels.NodeInputStatusRecorded
 	testCases := []struct {
 		name           string
-		records        []models.NodeInputRecord
+		records        []verifymodels.NodeInputRecord
 		expectedInput  string
 		expectedReason string
 	}{
-		{name: "one record", records: []models.NodeInputRecord{labelEvalInputRecord("publish", secondHash, recorded, `{"text":"t"}`), labelEvalInputRecord("draft", firstHash, recorded, `{"a":1}`)}, expectedInput: `{"a":1}`},
-		{name: "no record of the target (E10)", records: []models.NodeInputRecord{labelEvalInputRecord("publish", firstHash, recorded, `{"text":"t"}`)}, expectedReason: models.LabelSkipNoRecordedInput},
-		{name: "two hashes (E11 fan-out)", records: []models.NodeInputRecord{labelEvalInputRecord("draft", firstHash, recorded, `{"a":1}`), labelEvalInputRecord("draft", secondHash, recorded, `{"a":2}`)}, expectedReason: models.LabelSkipAmbiguousInput},
-		{name: "the same hash twice uses the first (E11 restart)", records: []models.NodeInputRecord{labelEvalInputRecord("draft", firstHash, recorded, `{"a":1}`), labelEvalInputRecord("draft", firstHash, recorded, `{"a":2}`)}, expectedInput: `{"a":1}`},
-		{name: "truncated (E12)", records: []models.NodeInputRecord{labelEvalInputRecord("draft", firstHash, models.NodeInputStatusTruncated, "")}, expectedReason: models.LabelSkipInputUnavailable},
-		{name: "unserializable (E12)", records: []models.NodeInputRecord{labelEvalInputRecord("draft", firstHash, models.NodeInputStatusUnserializable, "")}, expectedReason: models.LabelSkipInputUnavailable},
-		{name: "an array input", records: []models.NodeInputRecord{labelEvalInputRecord("draft", firstHash, recorded, `[1,2]`)}, expectedReason: models.LabelSkipInputNotObject},
-		{name: "a null input (finder E13)", records: []models.NodeInputRecord{labelEvalInputRecord("draft", firstHash, recorded, `null`)}, expectedReason: models.LabelSkipInputNotObject},
-		{name: "a string input (finder E13)", records: []models.NodeInputRecord{labelEvalInputRecord("draft", firstHash, recorded, `"text"`)}, expectedReason: models.LabelSkipInputNotObject},
-		{name: "recorded without inputs (finder E13)", records: []models.NodeInputRecord{labelEvalInputRecord("draft", firstHash, recorded, "")}, expectedReason: models.LabelSkipInputNotObject},
+		{name: "one record", records: []verifymodels.NodeInputRecord{labelEvalInputRecord("publish", secondHash, recorded, `{"text":"t"}`), labelEvalInputRecord("draft", firstHash, recorded, `{"a":1}`)}, expectedInput: `{"a":1}`},
+		{name: "no record of the target (E10)", records: []verifymodels.NodeInputRecord{labelEvalInputRecord("publish", firstHash, recorded, `{"text":"t"}`)}, expectedReason: verifymodels.LabelSkipNoRecordedInput},
+		{name: "two hashes (E11 fan-out)", records: []verifymodels.NodeInputRecord{labelEvalInputRecord("draft", firstHash, recorded, `{"a":1}`), labelEvalInputRecord("draft", secondHash, recorded, `{"a":2}`)}, expectedReason: verifymodels.LabelSkipAmbiguousInput},
+		{name: "the same hash twice uses the first (E11 restart)", records: []verifymodels.NodeInputRecord{labelEvalInputRecord("draft", firstHash, recorded, `{"a":1}`), labelEvalInputRecord("draft", firstHash, recorded, `{"a":2}`)}, expectedInput: `{"a":1}`},
+		{name: "truncated (E12)", records: []verifymodels.NodeInputRecord{labelEvalInputRecord("draft", firstHash, verifymodels.NodeInputStatusTruncated, "")}, expectedReason: verifymodels.LabelSkipInputUnavailable},
+		{name: "unserializable (E12)", records: []verifymodels.NodeInputRecord{labelEvalInputRecord("draft", firstHash, verifymodels.NodeInputStatusUnserializable, "")}, expectedReason: verifymodels.LabelSkipInputUnavailable},
+		{name: "an array input", records: []verifymodels.NodeInputRecord{labelEvalInputRecord("draft", firstHash, recorded, `[1,2]`)}, expectedReason: verifymodels.LabelSkipInputNotObject},
+		{name: "a null input (finder E13)", records: []verifymodels.NodeInputRecord{labelEvalInputRecord("draft", firstHash, recorded, `null`)}, expectedReason: verifymodels.LabelSkipInputNotObject},
+		{name: "a string input (finder E13)", records: []verifymodels.NodeInputRecord{labelEvalInputRecord("draft", firstHash, recorded, `"text"`)}, expectedReason: verifymodels.LabelSkipInputNotObject},
+		{name: "recorded without inputs (finder E13)", records: []verifymodels.NodeInputRecord{labelEvalInputRecord("draft", firstHash, recorded, "")}, expectedReason: verifymodels.LabelSkipInputNotObject},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -231,13 +232,13 @@ func TestBuildLabelledCaseSetsCategorySourceExpectationAndLabel(t *testing.T) {
 		if evalCase.SchemaVersion != 1 || evalCase.ID != expectedID || evalCase.NodeID != "draft" || evalCase.HeldOut {
 			t.Errorf("unexpected identity fields %+v", evalCase)
 		}
-		if evalCase.Category != models.EvalCategoryGolden || evalCase.Source != models.EvalSourceUserExample || string(evalCase.Input) != visibleInput {
+		if evalCase.Category != verifymodels.EvalCategoryGolden || evalCase.Source != verifymodels.EvalSourceUserExample || string(evalCase.Input) != visibleInput {
 			t.Errorf("unexpected category, source or input %+v", evalCase)
 		}
 		if evalCase.Expectation != "User rejected this output: "+labelEvalRejectReason+"\nOutput shown: "+labelEvalShownOutput {
 			t.Errorf("unexpected expectation %q", evalCase.Expectation)
 		}
-		expectedLabel := models.EvalCaseLabel{SimulationRunID: labelEvalSimulationRunID, Session: 1, SampleID: "S05", OutputID: "ledger:9",
+		expectedLabel := verifymodels.EvalCaseLabel{SimulationRunID: labelEvalSimulationRunID, Session: 1, SampleID: "S05", OutputID: "ledger:9",
 			FireRunID: labelEvalFireRunID, ProducerNodeID: "publish", Verdict: "fail", Reason: labelEvalRejectReason, LabeledAt: testutil.FixedTime}
 		if evalCase.Label == nil || fmt.Sprint(*evalCase.Label) != fmt.Sprint(expectedLabel) {
 			t.Errorf("expected label %+v, got %+v", expectedLabel, evalCase.Label)
@@ -246,15 +247,15 @@ func TestBuildLabelledCaseSetsCategorySourceExpectationAndLabel(t *testing.T) {
 
 	t.Run("an accepted edge output without an output text", func(t *testing.T) {
 		label := labelEvalLabel("S11", labelEvalFireRunID)
-		label.Kind = models.AcceptanceSampleKindEdge
-		label.Verdict = models.AcceptanceVerdictPass
+		label.Kind = verifymodels.AcceptanceSampleKindEdge
+		label.Verdict = verifymodels.AcceptanceVerdictPass
 		label.Accepted = true
 		label.Reason = "looks right"
 		label.Output = ""
 
 		evalCase := buildLabelledCase(label, "draft", []byte(visibleInput), shared.NewSecretScanner())
 
-		if evalCase.Category != models.EvalCategoryBoundary || evalCase.Expectation != "User accepted this output: looks right" {
+		if evalCase.Category != verifymodels.EvalCategoryBoundary || evalCase.Expectation != "User accepted this output: looks right" {
 			t.Errorf("unexpected category %q or expectation %q", evalCase.Category, evalCase.Expectation)
 		}
 	})
@@ -357,7 +358,7 @@ func TestEvalSetPathForNodeAcceptsAndRefusesPathForms(t *testing.T) {
 	}
 	for _, acceptedCase := range acceptedCases {
 		t.Run(acceptedCase.name, func(t *testing.T) {
-			node := labelEvalNode("draft", models.NodeKindLLM, nil)
+			node := labelEvalNode("draft", designmodels.NodeKindLLM, nil)
 			node.Verify.Evals = acceptedCase.evalSet
 
 			path, err := evalSetPathForNode(node)
@@ -370,7 +371,7 @@ func TestEvalSetPathForNodeAcceptsAndRefusesPathForms(t *testing.T) {
 
 	for _, refusedPath := range []string{"../x.jsonl", "tests/../../x.jsonl", "/abs/x.jsonl", "tests/x.JSONL", "tests/x.json"} {
 		t.Run("refuses "+refusedPath, func(t *testing.T) {
-			node := labelEvalNode("draft", models.NodeKindLLM, nil)
+			node := labelEvalNode("draft", designmodels.NodeKindLLM, nil)
 			node.Verify.Evals = refusedPath
 
 			_, err := evalSetPathForNode(node)

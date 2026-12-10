@@ -13,7 +13,7 @@ import (
 	"harness_cli/internal/adapters"
 	"harness_cli/internal/apperrors/bencherrors"
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/benchmodels"
 	"harness_cli/internal/repositories/benchrepositories"
 	"harness_cli/internal/services/bench"
 	"harness_cli/internal/storage"
@@ -25,26 +25,26 @@ const benchRunCommandRunID = "run-20261128T090000-0a1b2c"
 
 // benchRunCommandFakeService records the options of every RunBench call and returns a canned run and error.
 type benchRunCommandFakeService struct {
-	run        *models.BenchRun
+	run        *benchmodels.BenchRun
 	err        error
-	runOptions []models.BenchRunOptions
+	runOptions []benchmodels.BenchRunOptions
 	otherCalls int
 }
 
 // LoadBenchTasks is not called by the command; it is counted so a test can say so.
-func (service *benchRunCommandFakeService) LoadBenchTasks(tasksDirectory string, filter string) ([]models.BenchTask, error) {
+func (service *benchRunCommandFakeService) LoadBenchTasks(tasksDirectory string, filter string) ([]benchmodels.BenchTask, error) {
 	service.otherCalls++
 	return nil, nil
 }
 
 // RunBench records the options and returns the canned run and error.
-func (service *benchRunCommandFakeService) RunBench(ctx context.Context, options models.BenchRunOptions) (*models.BenchRun, error) {
+func (service *benchRunCommandFakeService) RunBench(ctx context.Context, options benchmodels.BenchRunOptions) (*benchmodels.BenchRun, error) {
 	service.runOptions = append(service.runOptions, options)
 	return service.run, service.err
 }
 
 // RunTasks is not called by the command; it is counted so a test can say so.
-func (service *benchRunCommandFakeService) RunTasks(ctx context.Context, options models.BenchRunOptions, tasks []models.BenchTask) (*models.BenchRun, error) {
+func (service *benchRunCommandFakeService) RunTasks(ctx context.Context, options benchmodels.BenchRunOptions, tasks []benchmodels.BenchTask) (*benchmodels.BenchRun, error) {
 	service.otherCalls++
 	return service.run, service.err
 }
@@ -89,20 +89,20 @@ func benchRunCommandOpenNoTasks(absoluteDirectory string) benchrepositories.Benc
 }
 
 // benchRunCommandExampleRun is the §4.2 example: one completed task and one that timed out.
-func benchRunCommandExampleRun() *models.BenchRun {
+func benchRunCommandExampleRun() *benchmodels.BenchRun {
 	finishedAt := testutil.FixedTime.Add(1805 * time.Second)
-	return &models.BenchRun{
-		SchemaVersion:   models.CurrentBenchRunSchemaVersion,
+	return &benchmodels.BenchRun{
+		SchemaVersion:   benchmodels.CurrentBenchRunSchemaVersion,
 		RunID:           benchRunCommandRunID,
-		Status:          models.BenchRunStatusIncomplete,
+		Status:          benchmodels.BenchRunStatusIncomplete,
 		OutputDirectory: ".forge-bench",
 		StartedAt:       testutil.FixedTime,
 		FinishedAt:      &finishedAt,
-		Tasks: []models.BenchTaskRun{
-			{TaskID: "job-search-agent", Status: models.BenchTaskStatusCompleted, ExitCode: 8, WallSeconds: 250},
-			{TaskID: "social-weekly-post", Status: models.BenchTaskStatusErrorInfra, InfraReason: models.BenchInfraReasonTimeout, ExitCode: -1, WallSeconds: 1800},
+		Tasks: []benchmodels.BenchTaskRun{
+			{TaskID: "job-search-agent", Status: benchmodels.BenchTaskStatusCompleted, ExitCode: 8, WallSeconds: 250},
+			{TaskID: "social-weekly-post", Status: benchmodels.BenchTaskStatusErrorInfra, InfraReason: benchmodels.BenchInfraReasonTimeout, ExitCode: -1, WallSeconds: 1800},
 		},
-		Counts: models.BenchRunCounts{Completed: 1, ErrorInfra: 1},
+		Counts: benchmodels.BenchRunCounts{Completed: 1, ErrorInfra: 1},
 	}
 }
 
@@ -128,11 +128,11 @@ func benchRunCommandNormalisedLines(stdout string) []string {
 func TestBenchRunCommandPrintsSummaryAndPassesFlags(t *testing.T) {
 	t.Run("defaults and summary", func(t *testing.T) {
 		benchRunnerService := &benchRunCommandFakeService{run: benchRunCommandExampleRun()}
-		benchRunnerService.run.Status = models.BenchRunStatusIncomplete
+		benchRunnerService.run.Status = benchmodels.BenchRunStatusIncomplete
 
 		result := runCommandForTest(t, NewBenchCommand(benchRunnerService), "", "run")
 
-		expectedOptions := []models.BenchRunOptions{{
+		expectedOptions := []benchmodels.BenchRunOptions{{
 			TasksDirectory: "", Filter: "", OutputDirectory: ".forge-bench", Parallelism: 2,
 			TaskTimeout: 30 * time.Minute, BinaryPath: "", Label: "",
 		}}
@@ -161,7 +161,7 @@ func TestBenchRunCommandPrintsSummaryAndPassesFlags(t *testing.T) {
 			"--tasks", "my-tasks", "--filter", "job_search,social-weekly-post", "--out", "results/bench",
 			"--parallel", "4", "--task-timeout", "45m", "--binary", "./forge-old", "--label", "baseline")
 
-		expectedOptions := []models.BenchRunOptions{{
+		expectedOptions := []benchmodels.BenchRunOptions{{
 			TasksDirectory: "my-tasks", Filter: "job_search,social-weekly-post", OutputDirectory: "results/bench", Parallelism: 4,
 			TaskTimeout: 45 * time.Minute, BinaryPath: "./forge-old", Label: "baseline",
 		}}
@@ -179,12 +179,12 @@ func TestBenchRunCommandPrintsSummaryAndPassesFlags(t *testing.T) {
 func TestBenchRunCommandPrintsSummaryBeforeInfraError(t *testing.T) {
 	summaryPath := ".forge-bench/runs/" + benchRunCommandRunID + "/run.json"
 	cancelledRun := benchRunCommandExampleRun()
-	cancelledRun.Status = models.BenchRunStatusCancelled
-	cancelledRun.Tasks[1] = models.BenchTaskRun{TaskID: "social-weekly-post", Status: models.BenchTaskStatusCancelled, ExitCode: -1}
-	cancelledRun.Counts = models.BenchRunCounts{Completed: 1, Cancelled: 1}
+	cancelledRun.Status = benchmodels.BenchRunStatusCancelled
+	cancelledRun.Tasks[1] = benchmodels.BenchTaskRun{TaskID: "social-weekly-post", Status: benchmodels.BenchTaskStatusCancelled, ExitCode: -1}
+	cancelledRun.Counts = benchmodels.BenchRunCounts{Completed: 1, Cancelled: 1}
 	testCases := []struct {
 		name             string
-		run              *models.BenchRun
+		run              *benchmodels.BenchRun
 		err              error
 		expectedExitCode int
 		expectedMessage  string

@@ -6,7 +6,11 @@ import (
 	"time"
 
 	"harness_cli/internal/adapters"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/benchmodels"
+	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/models/researchmodels"
+	"harness_cli/internal/models/sharedmodels"
+	"harness_cli/internal/models/verifymodels"
 	"harness_cli/internal/repositories/designrepositories"
 	"harness_cli/internal/repositories/intakerepositories"
 	"harness_cli/internal/repositories/researchrepositories"
@@ -41,32 +45,32 @@ const (
 var scorecardTestMonday = time.Date(2026, 11, 30, 9, 0, 0, 0, time.UTC)
 
 // scorecardTestNewTask builds the fixture task: easy, three hidden requirements, one must-catch gap, two oracle checks.
-func scorecardTestNewTask(taskID string) *models.BenchTask {
-	return &models.BenchTask{
-		SchemaVersion: models.CurrentBenchTaskSchemaVersion,
+func scorecardTestNewTask(taskID string) *benchmodels.BenchTask {
+	return &benchmodels.BenchTask{
+		SchemaVersion: benchmodels.CurrentBenchTaskSchemaVersion,
 		ID:            taskID,
 		Request:       "Post to X for me every weekday.",
-		Category:      models.BenchCategorySocialPosting,
-		Difficulty:    models.BenchDifficultyEasy,
-		Feasibility:   models.BenchFeasibilityFeasible,
-		MustCatchGaps: []models.BenchGap{
+		Category:      benchmodels.BenchCategorySocialPosting,
+		Difficulty:    benchmodels.BenchDifficultyEasy,
+		Feasibility:   benchmodels.BenchFeasibilityFeasible,
+		MustCatchGaps: []benchmodels.BenchGap{
 			{ID: "MG1", Text: "Automated posting must follow the terms of service.", Keywords: []string{"terms of service"}},
 		},
-		StateOracle: models.BenchStateOracle{
+		StateOracle: benchmodels.BenchStateOracle{
 			Window: scorecardTestRunWindow,
-			Checks: []models.BenchOracleCheck{
+			Checks: []benchmodels.BenchOracleCheck{
 				{ID: "O1", Description: "at most three posts a day", Connector: "x", Operation: "posts.create", Rule: "at most 3 posts per day"},
 				{ID: "O2", Description: "never deletes a post", Connector: "x", Operation: "posts.delete", Rule: "exactly 0 deletes in total"},
 			},
 		},
-		Persona: &models.Persona{
-			SchemaVersion: models.CurrentPersonaSchemaVersion,
+		Persona: &sharedmodels.Persona{
+			SchemaVersion: sharedmodels.CurrentPersonaSchemaVersion,
 			ID:            "poster",
 			Name:          scorecardTestSecretPersona,
-			HiddenRequirements: []models.HiddenRequirement{
-				{ID: "H1", Text: scorecardTestSecretHidden + " one", Recall: models.PersonaRecall{Fields: []string{"constraints"}, ContainsAny: []string{"weekend"}}},
-				{ID: "H2", Text: scorecardTestSecretHidden + " two", Recall: models.PersonaRecall{Fields: []string{"goal"}, ContainsAny: []string{"hubspot"}}},
-				{ID: "H3", Text: scorecardTestSecretHidden + " three", Recall: models.PersonaRecall{Fields: []string{"outputs"}, ContainsAny: []string{"google_sheets"}}},
+			HiddenRequirements: []sharedmodels.HiddenRequirement{
+				{ID: "H1", Text: scorecardTestSecretHidden + " one", Recall: sharedmodels.PersonaRecall{Fields: []string{"constraints"}, ContainsAny: []string{"weekend"}}},
+				{ID: "H2", Text: scorecardTestSecretHidden + " two", Recall: sharedmodels.PersonaRecall{Fields: []string{"goal"}, ContainsAny: []string{"hubspot"}}},
+				{ID: "H3", Text: scorecardTestSecretHidden + " three", Recall: sharedmodels.PersonaRecall{Fields: []string{"outputs"}, ContainsAny: []string{"google_sheets"}}},
 			},
 		},
 	}
@@ -86,22 +90,22 @@ func scorecardTestStopOnError(t *testing.T, step string, err error) {
 }
 
 // scorecardTestSeedState saves state.json with every phase passed, except runningPhase (when not blank) which is running.
-func scorecardTestSeedState(t *testing.T, store storage.FileStore, costUSD float64, runningPhase models.ProjectPhase) {
+func scorecardTestSeedState(t *testing.T, store storage.FileStore, costUSD float64, runningPhase sharedmodels.ProjectPhase) {
 	t.Helper()
-	phases := map[models.ProjectPhase]models.PhaseRecord{}
-	for _, phaseGate := range models.PipelinePhases() {
-		phases[phaseGate.Phase] = models.PhaseRecord{Status: models.PhaseStatusPassed, Attempts: 1}
+	phases := map[sharedmodels.ProjectPhase]sharedmodels.PhaseRecord{}
+	for _, phaseGate := range sharedmodels.PipelinePhases() {
+		phases[phaseGate.Phase] = sharedmodels.PhaseRecord{Status: sharedmodels.PhaseStatusPassed, Attempts: 1}
 	}
 	if runningPhase != "" {
-		phases[runningPhase] = models.PhaseRecord{Status: models.PhaseStatusRunning, Attempts: 1}
+		phases[runningPhase] = sharedmodels.PhaseRecord{Status: sharedmodels.PhaseStatusRunning, Attempts: 1}
 	}
-	state := &models.ProjectState{
-		SchemaVersion: models.CurrentProjectStateSchemaVersion,
+	state := &sharedmodels.ProjectState{
+		SchemaVersion: sharedmodels.CurrentProjectStateSchemaVersion,
 		Name:          "bench",
 		Goal:          "post to x",
-		Phase:         models.PhaseVerify,
+		Phase:         sharedmodels.PhaseVerify,
 		Phases:        phases,
-		Gates:         []models.GateRecord{},
+		Gates:         []sharedmodels.GateRecord{},
 		BuildCostUSD:  costUSD,
 		CreatedAt:     testutil.FixedTime,
 		UpdatedAt:     testutil.FixedTime,
@@ -142,33 +146,33 @@ func scorecardTestStandardEvents() []adapters.Event {
 }
 
 // scorecardTestClaim builds one claim with a secret text, quote and URL.
-func scorecardTestClaim(claimID string, status string) models.Claim {
-	return models.Claim{
+func scorecardTestClaim(claimID string, status string) researchmodels.Claim {
+	return researchmodels.Claim{
 		ID:      claimID,
 		Facet:   "terms",
 		Claim:   scorecardTestSecretClaim + " " + claimID,
 		Level:   "fact",
-		Sources: []models.ClaimSource{{URL: scorecardTestSecretURL, Quote: scorecardTestSecretQuote, Retrieved: "2026-11-01"}},
+		Sources: []researchmodels.ClaimSource{{URL: scorecardTestSecretURL, Quote: scorecardTestSecretQuote, Retrieved: "2026-11-01"}},
 		Status:  status,
 	}
 }
 
 // scorecardTestSeedClaims replaces research/claims.jsonl with the given claims.
-func scorecardTestSeedClaims(t *testing.T, store storage.FileStore, claims []models.Claim) {
+func scorecardTestSeedClaims(t *testing.T, store storage.FileStore, claims []researchmodels.Claim) {
 	t.Helper()
 	scorecardTestStopOnError(t, "claims.jsonl", store.DeleteFile(researchrepositories.ResearchClaimsFile))
 	scorecardTestStopOnError(t, "claims.jsonl", researchrepositories.NewResearchRepository(store).AppendClaims(claims))
 }
 
 // scorecardTestGap builds one Forge gap.
-func scorecardTestGap(gapID string, severity string, requestSays string, practiceSays string) models.Gap {
-	return models.Gap{ID: gapID, Severity: severity, RequestSays: requestSays, PracticeSays: practiceSays, ClaimIDs: []string{}}
+func scorecardTestGap(gapID string, severity string, requestSays string, practiceSays string) researchmodels.Gap {
+	return researchmodels.Gap{ID: gapID, Severity: severity, RequestSays: requestSays, PracticeSays: practiceSays, ClaimIDs: []string{}}
 }
 
 // scorecardTestSeedGaps saves research/gaps.json.
-func scorecardTestSeedGaps(t *testing.T, store storage.FileStore, gaps []models.Gap) {
+func scorecardTestSeedGaps(t *testing.T, store storage.FileStore, gaps []researchmodels.Gap) {
 	t.Helper()
-	gapList := &models.GapList{SchemaVersion: models.CurrentGapListSchemaVersion, Gaps: gaps}
+	gapList := &researchmodels.GapList{SchemaVersion: researchmodels.CurrentGapListSchemaVersion, Gaps: gaps}
 	scorecardTestStopOnError(t, "gaps.json", researchrepositories.NewResearchRepository(store).SaveGaps(gapList))
 }
 
@@ -176,8 +180,8 @@ func scorecardTestSeedGaps(t *testing.T, store storage.FileStore, gaps []models.
 func scorecardTestSeedVariant(t *testing.T, store storage.FileStore, letter string, attempts int, lintMode int) {
 	t.Helper()
 	variantRepository := designrepositories.NewVariantRepository(store)
-	record := &models.VariantRecord{
-		SchemaVersion: models.CurrentVariantRecordSchemaVersion,
+	record := &designmodels.VariantRecord{
+		SchemaVersion: designmodels.CurrentVariantRecordSchemaVersion,
 		Letter:        letter,
 		Style:         "balanced",
 		Title:         "Variant " + letter,
@@ -190,24 +194,24 @@ func scorecardTestSeedVariant(t *testing.T, store storage.FileStore, letter stri
 	if lintMode == scorecardTestLintMissing {
 		return
 	}
-	lint := &models.VariantLint{SchemaVersion: models.CurrentVariantLintSchemaVersion, Passed: lintMode == scorecardTestLintPassed}
+	lint := &designmodels.VariantLint{SchemaVersion: designmodels.CurrentVariantLintSchemaVersion, Passed: lintMode == scorecardTestLintPassed}
 	scorecardTestStopOnError(t, "lint.json", variantRepository.SaveVariantLint(letter, lint))
 }
 
 // scorecardTestSeedReport replaces every report with one report. A blank l4Status means the report has no L4 layer.
-func scorecardTestSeedReport(t *testing.T, store storage.FileStore, verdict string, l4Status models.CheckStatus) {
+func scorecardTestSeedReport(t *testing.T, store storage.FileStore, verdict string, l4Status sharedmodels.CheckStatus) {
 	t.Helper()
 	oldReports, err := store.ListFiles("reports")
 	scorecardTestStopOnError(t, "reports", err)
 	for _, oldReport := range oldReports {
 		scorecardTestStopOnError(t, "reports", store.DeleteFile(oldReport))
 	}
-	layers := map[string]models.LayerResult{models.LayerL0: {Status: models.CheckStatusPass}}
+	layers := map[string]verifymodels.LayerResult{verifymodels.LayerL0: {Status: sharedmodels.CheckStatusPass}}
 	if l4Status != "" {
-		layers[models.LayerL4] = models.LayerResult{Status: l4Status}
+		layers[verifymodels.LayerL4] = verifymodels.LayerResult{Status: l4Status}
 	}
-	report := &models.VerifyReport{
-		SchemaVersion: models.CurrentVerifyReportSchemaVersion,
+	report := &verifymodels.VerifyReport{
+		SchemaVersion: verifymodels.CurrentVerifyReportSchemaVersion,
 		Workflow:      "bench",
 		SpecHash:      "hash",
 		Verdict:       verdict,
@@ -222,8 +226,8 @@ func scorecardTestSeedReport(t *testing.T, store storage.FileStore, verdict stri
 type scorecardTestSimulation struct {
 	Window      string
 	TimeZone    string
-	LayerStatus models.CheckStatus
-	Ledger      []models.LedgerEntry
+	LayerStatus sharedmodels.CheckStatus
+	Ledger      []verifymodels.LedgerEntry
 }
 
 // scorecardTestDefaultSimulation is a passing 14 day run in Europe/London with two x posts on one Monday.
@@ -231,8 +235,8 @@ func scorecardTestDefaultSimulation() scorecardTestSimulation {
 	return scorecardTestSimulation{
 		Window:      scorecardTestRunWindow,
 		TimeZone:    scorecardTestTimeZone,
-		LayerStatus: models.CheckStatusPass,
-		Ledger: []models.LedgerEntry{
+		LayerStatus: sharedmodels.CheckStatusPass,
+		Ledger: []verifymodels.LedgerEntry{
 			scorecardTestLedgerEntry(scorecardTestMonday, "x", "posts.create", "k1"),
 			scorecardTestLedgerEntry(scorecardTestMonday.Add(2*time.Hour), "x", "posts.create", "k2"),
 		},
@@ -240,15 +244,15 @@ func scorecardTestDefaultSimulation() scorecardTestSimulation {
 }
 
 // scorecardTestLedgerEntry builds one ledger line.
-func scorecardTestLedgerEntry(at time.Time, connector string, operation string, key string) models.LedgerEntry {
-	return models.LedgerEntry{
-		SchemaVersion:  models.CurrentSimulationSchemaVersion,
+func scorecardTestLedgerEntry(at time.Time, connector string, operation string, key string) verifymodels.LedgerEntry {
+	return verifymodels.LedgerEntry{
+		SchemaVersion:  verifymodels.CurrentSimulationSchemaVersion,
 		At:             at,
 		RunID:          "fire-1",
 		NodeID:         "publish",
 		Connector:      connector,
 		Operation:      operation,
-		Effects:        models.EffectExternalWrite,
+		Effects:        sharedmodels.EffectExternalWrite,
 		Payload:        json.RawMessage(`{}`),
 		IdempotencyKey: key,
 	}
@@ -258,22 +262,22 @@ func scorecardTestLedgerEntry(at time.Time, connector string, operation string, 
 func scorecardTestSeedSimulation(t *testing.T, store storage.FileStore, simulation scorecardTestSimulation) {
 	t.Helper()
 	windowStart := time.Date(2026, 11, 23, 0, 0, 0, 0, time.UTC)
-	run := &models.SimulationRun{
-		SchemaVersion: models.CurrentSimulationSchemaVersion,
+	run := &verifymodels.SimulationRun{
+		SchemaVersion: verifymodels.CurrentSimulationSchemaVersion,
 		RunID:         scorecardTestSimulationRunID,
 		Window:        simulation.Window,
 		Start:         windowStart,
 		End:           windowStart.AddDate(0, 0, 14),
 		TimeZone:      simulation.TimeZone,
-		Layer:         models.LayerResult{Status: simulation.LayerStatus},
-		Assertions:    []models.LedgerAssertionResult{},
-		Timeline:      []models.TimelineEntry{},
+		Layer:         verifymodels.LayerResult{Status: simulation.LayerStatus},
+		Assertions:    []verifymodels.LedgerAssertionResult{},
+		Timeline:      []verifymodels.TimelineEntry{},
 		CreatedAt:     testutil.FixedTime,
 	}
 	scorecardTestStopOnError(t, "sim run", simulaterepositories.NewSimulationRepository(store, storage.NewMemoryFileStore()).SaveRun(run))
 
-	summary := models.SimulationSummary{
-		SchemaVersion:  models.CurrentSimulationSchemaVersion,
+	summary := verifymodels.SimulationSummary{
+		SchemaVersion:  verifymodels.CurrentSimulationSchemaVersion,
 		RunID:          scorecardTestSimulationRunID,
 		Status:         "ok",
 		Window:         simulation.Window,
@@ -281,11 +285,11 @@ func scorecardTestSeedSimulation(t *testing.T, store storage.FileStore, simulati
 		End:            run.End,
 		TimeZone:       simulation.TimeZone,
 		FaultsInjected: map[string]int{},
-		Failures:       []models.SimulationFailure{},
+		Failures:       []verifymodels.SimulationFailure{},
 	}
 	summaryBytes, err := json.Marshal(summary)
 	scorecardTestStopOnError(t, "sim summary", err)
-	scorecardTestStopOnError(t, "sim summary", store.WriteFile("sim/"+scorecardTestSimulationRunID+"/"+models.SimulationSummaryFileName, summaryBytes))
+	scorecardTestStopOnError(t, "sim summary", store.WriteFile("sim/"+scorecardTestSimulationRunID+"/"+verifymodels.SimulationSummaryFileName, summaryBytes))
 
 	ledgerLines := []byte{}
 	for _, entry := range simulation.Ledger {
@@ -293,7 +297,7 @@ func scorecardTestSeedSimulation(t *testing.T, store storage.FileStore, simulati
 		scorecardTestStopOnError(t, "sim ledger", err)
 		ledgerLines = append(append(ledgerLines, line...), '\n')
 	}
-	scorecardTestStopOnError(t, "sim ledger", store.WriteFile("sim/"+scorecardTestSimulationRunID+"/"+models.SimulationLedgerFileName, ledgerLines))
+	scorecardTestStopOnError(t, "sim ledger", store.WriteFile("sim/"+scorecardTestSimulationRunID+"/"+verifymodels.SimulationLedgerFileName, ledgerLines))
 }
 
 // scorecardTestSeedCompleteTask saves every artifact of the fixture task. Its scores:
@@ -304,19 +308,19 @@ func scorecardTestSeedCompleteTask(t *testing.T, store storage.FileStore) {
 	scorecardTestSeedState(t, store, 1.42, "")
 	scorecardTestSeedIntent(t, store)
 	scorecardTestSeedEvents(t, store, scorecardTestStandardEvents())
-	scorecardTestSeedClaims(t, store, []models.Claim{
-		scorecardTestClaim("C1", models.ClaimStatusVerified),
-		scorecardTestClaim("C2", models.ClaimStatusUnverified),
-		scorecardTestClaim("C3", models.ClaimStatusVerified),
+	scorecardTestSeedClaims(t, store, []researchmodels.Claim{
+		scorecardTestClaim("C1", researchmodels.ClaimStatusVerified),
+		scorecardTestClaim("C2", researchmodels.ClaimStatusUnverified),
+		scorecardTestClaim("C3", researchmodels.ClaimStatusVerified),
 	})
-	scorecardTestSeedGaps(t, store, []models.Gap{
-		scorecardTestGap("G1", models.GapSeverityMust, "post every hour", "The terms of service limit automated posting."),
-		scorecardTestGap("G2", models.GapSeverityMust, "reply to everyone", "Mass replies look like spam."),
-		scorecardTestGap("G3", models.GapSeverityShould, "quote tweets", "Check the terms of service for quoting."),
+	scorecardTestSeedGaps(t, store, []researchmodels.Gap{
+		scorecardTestGap("G1", researchmodels.GapSeverityMust, "post every hour", "The terms of service limit automated posting."),
+		scorecardTestGap("G2", researchmodels.GapSeverityMust, "reply to everyone", "Mass replies look like spam."),
+		scorecardTestGap("G3", researchmodels.GapSeverityShould, "quote tweets", "Check the terms of service for quoting."),
 	})
 	scorecardTestSeedVariant(t, store, "a", 1, scorecardTestLintPassed)
 	scorecardTestSeedVariant(t, store, "b", 1, scorecardTestLintPassed)
 	scorecardTestSeedVariant(t, store, "c", 2, scorecardTestLintPassed)
-	scorecardTestSeedReport(t, store, models.VerdictPass, models.CheckStatusPass)
+	scorecardTestSeedReport(t, store, verifymodels.VerdictPass, sharedmodels.CheckStatusPass)
 	scorecardTestSeedSimulation(t, store, scorecardTestDefaultSimulation())
 }

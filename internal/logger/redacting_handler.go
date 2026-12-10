@@ -9,14 +9,14 @@ import (
 	"sort"
 	"strings"
 
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/validators"
 )
 
 // LiteralSecretFinder finds literal secrets in text. services.SecretScanner satisfies it.
 // This package never imports services, so the finder is declared here (an import cycle otherwise).
 type LiteralSecretFinder interface {
-	FindLiteralSecrets(text string) []models.SecretMatch
+	FindLiteralSecrets(text string) []sharedmodels.SecretMatch
 }
 
 // maxRedactionPasses bounds the repeat in RedactUntilStable. A marker can open a new word boundary,
@@ -37,7 +37,7 @@ func RedactWithFinder(text string, finder LiteralSecretFinder) string {
 		return ""
 	}
 	if finder == nil {
-		return models.SecretRedactionMarker
+		return sharedmodels.SecretRedactionMarker
 	}
 	ranges := validSortedRanges(finder.FindLiteralSecrets(text), len(text))
 	if len(ranges) == 0 {
@@ -47,7 +47,7 @@ func RedactWithFinder(text string, finder LiteralSecretFinder) string {
 	cursor := 0
 	for _, match := range ranges {
 		builder.WriteString(text[cursor:match.Start])
-		builder.WriteString(models.SecretRedactionMarker)
+		builder.WriteString(sharedmodels.SecretRedactionMarker)
 		cursor = match.End
 	}
 	builder.WriteString(text[cursor:])
@@ -65,12 +65,12 @@ func RedactUntilStable(text string, finder LiteralSecretFinder) string {
 		}
 		redacted = next
 	}
-	return models.SecretRedactionMarker
+	return sharedmodels.SecretRedactionMarker
 }
 
 // validSortedRanges drops invalid ranges, then sorts and merges the rest.
-func validSortedRanges(matches []models.SecretMatch, textLength int) []models.SecretMatch {
-	var valid []models.SecretMatch
+func validSortedRanges(matches []sharedmodels.SecretMatch, textLength int) []sharedmodels.SecretMatch {
+	var valid []sharedmodels.SecretMatch
 	for _, match := range matches {
 		if match.Start < 0 || match.End > textLength || match.Start >= match.End {
 			continue
@@ -83,8 +83,8 @@ func validSortedRanges(matches []models.SecretMatch, textLength int) []models.Se
 // MergeSecretMatches sorts a copy of the matches by start (longer first on ties) and merges overlapping
 // or touching ones, keeping the rule of the first. The caller's slice is not changed.
 // It is the one merge routine of the repo.
-func MergeSecretMatches(matches []models.SecretMatch) []models.SecretMatch {
-	sorted := make([]models.SecretMatch, len(matches))
+func MergeSecretMatches(matches []sharedmodels.SecretMatch) []sharedmodels.SecretMatch {
+	sorted := make([]sharedmodels.SecretMatch, len(matches))
 	copy(sorted, matches)
 	sort.SliceStable(sorted, func(left int, right int) bool {
 		if sorted[left].Start != sorted[right].Start {
@@ -92,7 +92,7 @@ func MergeSecretMatches(matches []models.SecretMatch) []models.SecretMatch {
 		}
 		return sorted[left].End > sorted[right].End
 	})
-	var merged []models.SecretMatch
+	var merged []sharedmodels.SecretMatch
 	for _, match := range sorted {
 		lastIndex := len(merged) - 1
 		if lastIndex >= 0 && match.Start <= merged[lastIndex].End {
@@ -182,7 +182,7 @@ func redactSensitiveValue(key string, value slog.Value) slog.Attr {
 			return slog.Attr{Key: key, Value: value}
 		}
 	}
-	return slog.String(key, models.SecretRedactionMarker)
+	return slog.String(key, sharedmodels.SecretRedactionMarker)
 }
 
 // redactValue scans text values; numbers, booleans, times and durations stay as they are.

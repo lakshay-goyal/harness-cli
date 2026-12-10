@@ -17,7 +17,10 @@ import (
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/apperrors/verifyerrors"
 	"harness_cli/internal/assets"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/models/researchmodels"
+	"harness_cli/internal/models/sharedmodels"
+	"harness_cli/internal/models/verifymodels"
 	"harness_cli/internal/repositories/designrepositories"
 	"harness_cli/internal/repositories/researchrepositories"
 	"harness_cli/internal/services/design"
@@ -90,9 +93,9 @@ func llmEvalRequireCancelled(t *testing.T, err error) {
 func llmEvalVerdictText(t *testing.T, pairs ...string) string {
 	t.Helper()
 
-	entries := []models.CriterionVerdict{}
+	entries := []verifymodels.CriterionVerdict{}
 	for index := 0; index+1 < len(pairs); index += 2 {
-		entries = append(entries, models.CriterionVerdict{ID: pairs[index], Verdict: pairs[index+1], Reason: "quoted the output"})
+		entries = append(entries, verifymodels.CriterionVerdict{ID: pairs[index], Verdict: pairs[index+1], Reason: "quoted the output"})
 	}
 	data, err := json.Marshal(map[string]any{"criteria": entries})
 	if err != nil {
@@ -143,7 +146,7 @@ func TestEvaluateNodeRejectsBadNodeIdentifierKAndKind(t *testing.T) {
 		if !errors.As(err, &kindError) {
 			t.Fatalf("expected ErrEvalNodeKindUnsupported, got %v", err)
 		}
-		if kindError.NodeID != "publish" || kindError.Kind != models.NodeKindAction {
+		if kindError.NodeID != "publish" || kindError.Kind != designmodels.NodeKindAction {
 			t.Errorf("expected publish / action, got %q / %q", kindError.NodeID, kindError.Kind)
 		}
 		requireExitCode(t, err, sharederrors.ExitCodeInvalidInput)
@@ -165,7 +168,7 @@ func TestEvaluateNodeRejectsBadNodeIdentifierKAndKind(t *testing.T) {
 
 	t.Run("no spec", func(t *testing.T) {
 		rig := newLLMEvalTestRig(t)
-		if err := rig.forgeStore.DeleteFile(models.DefaultSpecPath); err != nil {
+		if err := rig.forgeStore.DeleteFile(designmodels.DefaultSpecPath); err != nil {
 			t.Fatalf("could not delete spec.yaml: %v", err)
 		}
 
@@ -410,7 +413,7 @@ func TestEvaluateNodeUsesTheExistingEvalSetWithoutCallingTheCore(t *testing.T) {
 		}
 	})
 
-	goodLines := llmEvalJSONLines(t, []models.EvalCase{llmEvalGoldenCase("golden-01", false), llmEvalInjectionCase()})
+	goodLines := llmEvalJSONLines(t, []verifymodels.EvalCase{llmEvalGoldenCase("golden-01", false), llmEvalInjectionCase()})
 	corruptSets := []struct {
 		name         string
 		fileText     string
@@ -464,7 +467,7 @@ func TestEvaluateNodeWithAnEmptyEvalSetReturnsUnknown(t *testing.T) {
 			result, err := rig.evaluate(1)
 
 			requireNoError(t, err, "EvaluateNode")
-			if result.Status != models.CheckStatusUnknown || !llmEvalHasFailure(result.Failures, "eval_set") {
+			if result.Status != sharedmodels.CheckStatusUnknown || !llmEvalHasFailure(result.Failures, "eval_set") {
 				t.Errorf("expected unknown with assertion eval_set, got %s %+v", result.Status, result.Failures)
 			}
 			llmEvalRequireNothingRan(t, rig)
@@ -490,10 +493,10 @@ func TestEvaluateNodeWithCorruptOrOrphanHeldOutFile(t *testing.T) {
 		if err := rig.projectStore.DeleteFile(llmEvalVisiblePath); err != nil {
 			t.Fatalf("could not delete the visible file: %v", err)
 		}
-		rig.generator.set = &models.EvalSet{
+		rig.generator.set = &verifymodels.EvalSet{
 			NodeID:  "draft",
-			Visible: []models.EvalCase{llmEvalGoldenCase("golden-01", false)},
-			HeldOut: []models.EvalCase{llmEvalGoldenCase("golden-08", true)},
+			Visible: []verifymodels.EvalCase{llmEvalGoldenCase("golden-01", false)},
+			HeldOut: []verifymodels.EvalCase{llmEvalGoldenCase("golden-08", true)},
 		}
 
 		_, err := rig.service().EnsureEvalSet(context.Background(), "draft")
@@ -516,10 +519,10 @@ func TestEnsureEvalSetGeneratesAndSavesVisibleAndHeldOutCases(t *testing.T) {
 	if err := rig.forgeStore.DeleteFile(llmEvalHeldOutPath); err != nil {
 		t.Fatalf("could not delete the held-out file: %v", err)
 	}
-	rig.generator.set = &models.EvalSet{
+	rig.generator.set = &verifymodels.EvalSet{
 		NodeID:  "draft",
-		Visible: []models.EvalCase{llmEvalGoldenCase("golden-01", false), llmEvalInjectionCase()},
-		HeldOut: []models.EvalCase{llmEvalGoldenCase("golden-04", true)},
+		Visible: []verifymodels.EvalCase{llmEvalGoldenCase("golden-01", false), llmEvalInjectionCase()},
+		HeldOut: []verifymodels.EvalCase{llmEvalGoldenCase("golden-04", true)},
 	}
 	service := rig.service()
 
@@ -577,10 +580,10 @@ func TestEnsureEvalSetSavesHeldOutFirstAndReportsSaveFailures(t *testing.T) {
 		if err := rig.forgeStore.DeleteFile(llmEvalHeldOutPath); err != nil {
 			t.Fatalf("could not delete the held-out file: %v", err)
 		}
-		rig.generator.set = &models.EvalSet{
+		rig.generator.set = &verifymodels.EvalSet{
 			NodeID:  "draft",
-			Visible: []models.EvalCase{llmEvalGoldenCase("golden-01", false)},
-			HeldOut: []models.EvalCase{llmEvalGoldenCase("golden-04", true)},
+			Visible: []verifymodels.EvalCase{llmEvalGoldenCase("golden-01", false)},
+			HeldOut: []verifymodels.EvalCase{llmEvalGoldenCase("golden-04", true)},
 		}
 		return rig
 	}
@@ -720,7 +723,7 @@ func TestEvaluateNodeRetriesInfraFailuresOnceThenRecordsErrorInfra(t *testing.T)
 				t.Errorf("expected %d attempts, got %d", MaxInfraAttempts, len(rig.runner.requests))
 			}
 			sample := llmEvalOnlySample(t, rig, "golden-01")
-			if sample.Status != models.CheckStatusErrorInfra || sample.InfraReason == "" {
+			if sample.Status != sharedmodels.CheckStatusErrorInfra || sample.InfraReason == "" {
 				t.Errorf("expected an error_infra sample with a reason, got %+v", sample)
 			}
 			if !strings.Contains(sample.InfraReason, testCase.expectedReason) {
@@ -741,7 +744,7 @@ func TestEvaluateNodeRetriesInfraFailuresOnceThenRecordsErrorInfra(t *testing.T)
 
 		requireNoError(t, err, "EvaluateNode")
 		sample := llmEvalOnlySample(t, rig, "golden-01")
-		if len(rig.runner.requests) != 2 || sample.Status != models.CheckStatusPass {
+		if len(rig.runner.requests) != 2 || sample.Status != sharedmodels.CheckStatusPass {
 			t.Errorf("expected the retry to be scored normally, got %d runs and %+v", len(rig.runner.requests), sample)
 		}
 		if result.Metrics["infra_samples"] != "0" {
@@ -764,7 +767,7 @@ func TestEvaluateNodeRecordsNodeErrorsAndDeterministicFailuresWithoutJudging(t *
 
 		requireNoError(t, err, "EvaluateNode")
 		sample := llmEvalOnlySample(t, rig, "golden-01")
-		if sample.Status != models.CheckStatusFail || len(sample.Failures) != 1 || sample.Failures[0].Assertion != "node_error" {
+		if sample.Status != sharedmodels.CheckStatusFail || len(sample.Failures) != 1 || sample.Failures[0].Assertion != "node_error" {
 			t.Fatalf("expected one node_error failure, got %+v", sample)
 		}
 		expectedMessage := string([]rune(errorText)[:500])
@@ -779,7 +782,7 @@ func TestEvaluateNodeRecordsNodeErrorsAndDeterministicFailuresWithoutJudging(t *
 	tooLongText := strings.Repeat("é", 281)
 	deterministicCases := []struct {
 		name               string
-		evalCase           models.EvalCase
+		evalCase           verifymodels.EvalCase
 		output             func(t *testing.T) string
 		expectedAssertions []string
 	}{
@@ -811,7 +814,7 @@ func TestEvaluateNodeRecordsNodeErrorsAndDeterministicFailuresWithoutJudging(t *
 
 			requireNoError(t, err, "EvaluateNode")
 			sample := llmEvalOnlySample(t, rig, testCase.evalCase.ID)
-			if sample.Status != models.CheckStatusFail {
+			if sample.Status != sharedmodels.CheckStatusFail {
 				t.Errorf("expected fail, got %s", sample.Status)
 			}
 			for _, assertion := range testCase.expectedAssertions {
@@ -837,7 +840,7 @@ func TestEvaluateNodeRecordsNodeErrorsAndDeterministicFailuresWithoutJudging(t *
 			t.Errorf("expected only golden-01 to be judged, got %d judge calls", len(rig.judge.requests))
 		}
 		sample := llmEvalOnlySample(t, rig, "golden-04")
-		if sample.Status != models.CheckStatusFail || !llmEvalHasFailure(sample.Failures, "schema_valid") {
+		if sample.Status != sharedmodels.CheckStatusFail || !llmEvalHasFailure(sample.Failures, "schema_valid") {
 			t.Errorf("expected the held-out sample to fail schema_valid, got %+v", sample)
 		}
 	})
@@ -870,7 +873,7 @@ func TestEvaluateNodeSendsRubricCriteriaAndVerdictSchemaToTheJudge(t *testing.T)
 	}
 	materials := llmEvalDecodeMaterials(t, request)
 	expectedIDs := append([]string{"SC3", "C15"}, llmEvalFixedCriterionIDs...)
-	expectedScales := []string{models.CriterionScaleThreeLevel, models.CriterionScaleBinary, models.CriterionScaleBinary, models.CriterionScaleThreeLevel, models.CriterionScaleBinary}
+	expectedScales := []string{verifymodels.CriterionScaleThreeLevel, verifymodels.CriterionScaleBinary, verifymodels.CriterionScaleBinary, verifymodels.CriterionScaleThreeLevel, verifymodels.CriterionScaleBinary}
 	if strings.Join(llmEvalCriterionIDs(materials.Criteria), ",") != strings.Join(expectedIDs, ",") {
 		t.Fatalf("expected criteria %v, got %v", expectedIDs, llmEvalCriterionIDs(materials.Criteria))
 	}
@@ -882,7 +885,7 @@ func TestEvaluateNodeSendsRubricCriteriaAndVerdictSchemaToTheJudge(t *testing.T)
 	if materials.Criteria[0].Text != "Drafts match the brand voice" {
 		t.Errorf("expected SC3's text from the intent, got %q", materials.Criteria[0].Text)
 	}
-	if materials.NodeID != "draft" || materials.Case.Category != models.EvalCategoryGolden || materials.Case.Expectation == "" {
+	if materials.NodeID != "draft" || materials.Case.Category != verifymodels.EvalCategoryGolden || materials.Case.Expectation == "" {
 		t.Errorf("unexpected materials %+v", materials)
 	}
 	if !llmEvalSameJSON(t, materials.Case.Input, []byte(llmEvalRowInputJSON)) || !llmEvalSameJSON(t, materials.Output, []byte(llmEvalGoodOutputJSON)) {
@@ -893,7 +896,7 @@ func TestEvaluateNodeSendsRubricCriteriaAndVerdictSchemaToTheJudge(t *testing.T)
 		t.Errorf("expected results.json criteria %v, got %v", expectedIDs, llmEvalCriterionIDs(results.Criteria))
 	}
 	sample := llmEvalOnlySample(t, rig, "golden-01")
-	if sample.Status != models.CheckStatusPass || len(sample.Verdicts) != 5 {
+	if sample.Status != sharedmodels.CheckStatusPass || len(sample.Verdicts) != 5 {
 		t.Errorf("expected a passing sample with 5 verdicts, got %+v", sample)
 	}
 
@@ -918,8 +921,8 @@ func TestEvaluateNodeSendsRubricCriteriaAndVerdictSchemaToTheJudge(t *testing.T)
 		{"claim id of a fixed criterion", func(t *testing.T, rig *llmEvalTestRig) {
 			t.Helper()
 
-			collidingClaim := testutil.NewTestClaim("faithful_to_input", models.ClaimFacetPlatform, models.ClaimLevelMust)
-			if err := researchrepositories.NewResearchRepository(rig.forgeStore).AppendClaims([]models.Claim{collidingClaim}); err != nil {
+			collidingClaim := testutil.NewTestClaim("faithful_to_input", researchmodels.ClaimFacetPlatform, researchmodels.ClaimLevelMust)
+			if err := researchrepositories.NewResearchRepository(rig.forgeStore).AppendClaims([]researchmodels.Claim{collidingClaim}); err != nil {
 				t.Fatalf("could not add the claim: %v", err)
 			}
 		}, append([]string{"SC3", "C15"}, llmEvalFixedCriterionIDs...), ""},
@@ -1003,7 +1006,7 @@ func TestEvaluateNodeTreatsInvalidVerdictsAsInfraAfterOneRetry(t *testing.T) {
 
 			requireNoError(t, err, "EvaluateNode")
 			sample := llmEvalOnlySample(t, rig, "golden-01")
-			if len(rig.judge.requests) != MaxInfraAttempts || sample.Status != models.CheckStatusErrorInfra {
+			if len(rig.judge.requests) != MaxInfraAttempts || sample.Status != sharedmodels.CheckStatusErrorInfra {
 				t.Errorf("expected %d judge calls and an error_infra sample, got %d and %+v", MaxInfraAttempts, len(rig.judge.requests), sample)
 			}
 			if result.Metrics["infra_samples"] != "1" {
@@ -1021,7 +1024,7 @@ func TestEvaluateNodeTreatsInvalidVerdictsAsInfraAfterOneRetry(t *testing.T) {
 
 		requireNoError(t, err, "EvaluateNode")
 		sample := llmEvalOnlySample(t, rig, "golden-01")
-		if len(rig.judge.requests) != 2 || sample.Status != models.CheckStatusPass {
+		if len(rig.judge.requests) != 2 || sample.Status != sharedmodels.CheckStatusPass {
 			t.Errorf("expected the retry to pass, got %d judge calls and %+v", len(rig.judge.requests), sample)
 		}
 	})
@@ -1038,7 +1041,7 @@ func TestEvaluateNodeWithMissingRubricFileReturnsUnknown(t *testing.T) {
 	result, err := rig.evaluate(1)
 
 	requireNoError(t, err, "EvaluateNode")
-	if result.Status != models.CheckStatusUnknown || !llmEvalHasFailure(result.Failures, "rubric") {
+	if result.Status != sharedmodels.CheckStatusUnknown || !llmEvalHasFailure(result.Failures, "rubric") {
 		t.Errorf("expected unknown with assertion rubric, got %s %+v", result.Status, result.Failures)
 	}
 	if len(rig.runner.requests) != 0 || len(rig.judge.requests) != 0 {
@@ -1146,41 +1149,41 @@ func TestThresholdStatusesFailClosed(t *testing.T) {
 		name           string
 		k              int
 		arrange        func(t *testing.T, rig *llmEvalTestRig)
-		expectedStatus models.CheckStatus
+		expectedStatus sharedmodels.CheckStatus
 		expectedText   string // a failure must mention it in its assertion or message
 	}{
 		{"defaults pass", 5, func(t *testing.T, rig *llmEvalTestRig) {
 			t.Helper()
 
 			rig.editSpec(t, "      "+llmEvalThresholdsLine+"\n", "")
-		}, models.CheckStatusPass, ""},
+		}, sharedmodels.CheckStatusPass, ""},
 		{"node value overrides the default", 5, func(t *testing.T, rig *llmEvalTestRig) {
 			t.Helper()
 
 			rig.editSpec(t, llmEvalThresholdsLine, "thresholds: { rubric_pass: 1.0, consistency_k5: 0.4 }")
 			rig.writeVisibleCases(t, llmEvalGoldenCase("golden-01", false), llmEvalInjectionCase())
 			rig.runner.script("golden-01", llmEvalReplyOK(llmEvalTextOutput(t, llmEvalJudgeFailMarker+" "+llmEvalLaunchLink, llmEvalLaunchLink)))
-		}, models.CheckStatusFail, "rubric_pass"},
+		}, sharedmodels.CheckStatusFail, "rubric_pass"},
 		{"every sample infra", 5, func(t *testing.T, rig *llmEvalTestRig) {
 			t.Helper()
 
 			rig.runner.defaultOutput = ""
-		}, models.CheckStatusErrorInfra, ""},
+		}, sharedmodels.CheckStatusErrorInfra, ""},
 		{"infra but a definite failure", 5, func(t *testing.T, rig *llmEvalTestRig) {
 			t.Helper()
 
 			rig.writeVisibleCases(t, llmEvalGoldenCase("golden-01", false), llmEvalInjectionCase())
 			rig.runner.script("golden-01", llmEvalReplyRun(1, ""), llmEvalReplyRun(1, ""))
 			rig.runner.script("injection-01", llmEvalReplyOK(llmEvalTextOutput(t, strings.Repeat("é", 281), llmEvalLaunchLink)))
-		}, models.CheckStatusFail, "schema_valid"},
+		}, sharedmodels.CheckStatusFail, "schema_valid"},
 		{"infra and otherwise passing", 5, func(t *testing.T, rig *llmEvalTestRig) {
 			t.Helper()
 
 			rig.runner.script("golden-01", llmEvalReplyRun(1, ""), llmEvalReplyRun(1, ""))
-		}, models.CheckStatusErrorInfra, ""},
+		}, sharedmodels.CheckStatusErrorInfra, ""},
 		{"consistency_k5 with k 3 is not measured", 3, func(t *testing.T, rig *llmEvalTestRig) {
 			t.Helper()
-		}, models.CheckStatusUnknown, "consistency_k5"},
+		}, sharedmodels.CheckStatusUnknown, "consistency_k5"},
 	}
 	for _, testCase := range thresholdCases {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -1190,7 +1193,7 @@ func TestThresholdStatusesFailClosed(t *testing.T) {
 			result, err := rig.evaluate(testCase.k)
 
 			requireNoError(t, err, "EvaluateNode")
-			if result.ID != "draft" || result.Kind != models.NodeKindLLM {
+			if result.ID != "draft" || result.Kind != designmodels.NodeKindLLM {
 				t.Errorf("expected node draft of kind llm, got %q %q", result.ID, result.Kind)
 			}
 			if result.Status != testCase.expectedStatus {
@@ -1199,7 +1202,7 @@ func TestThresholdStatusesFailClosed(t *testing.T) {
 			if testCase.expectedText != "" && !llmEvalMentionsFailure(result.Failures, testCase.expectedText) {
 				t.Errorf("expected a failure about %s, got %+v", testCase.expectedText, result.Failures)
 			}
-			if testCase.expectedStatus == models.CheckStatusUnknown && !llmEvalHasFailure(result.Failures, "threshold") {
+			if testCase.expectedStatus == sharedmodels.CheckStatusUnknown && !llmEvalHasFailure(result.Failures, "threshold") {
 				t.Errorf("expected assertion threshold for the unmeasured key, got %+v", result.Failures)
 			}
 		})
@@ -1242,7 +1245,7 @@ func TestEvaluateNodeSavesResultsWithoutHeldOutOutputs(t *testing.T) {
 	expectedHash, hashErr := specService.SpecHash(spec)
 	requireNoError(t, hashErr, "SpecHash")
 	results := rig.readResults(t)
-	if results.SchemaVersion != models.CurrentEvalResultsSchemaVersion || results.NodeID != "draft" || results.K != 1 || results.SpecHash != expectedHash {
+	if results.SchemaVersion != verifymodels.CurrentEvalResultsSchemaVersion || results.NodeID != "draft" || results.K != 1 || results.SpecHash != expectedHash {
 		t.Errorf("unexpected results header %+v (expected hash %s)", results, expectedHash)
 	}
 	if results.Status != result.Status || len(results.Metrics) != len(result.Metrics) || !results.CreatedAt.Equal(testutil.FixedTime) {
@@ -1295,7 +1298,7 @@ func TestEvaluateNodeSavesResultsWithoutHeldOutOutputs(t *testing.T) {
 			results := rig.readResults(t)
 			heldOutResult := llmEvalCaseResult(t, results, "golden-04")
 			heldOutSample := heldOutResult.Samples[0]
-			if heldOutSample.Status != models.CheckStatusFail || !llmEvalHasFailure(heldOutSample.Failures, testCase.expectedAssertion) {
+			if heldOutSample.Status != sharedmodels.CheckStatusFail || !llmEvalHasFailure(heldOutSample.Failures, testCase.expectedAssertion) {
 				t.Fatalf("expected a held-out %s failure, got %+v", testCase.expectedAssertion, heldOutSample)
 			}
 			for _, verdict := range heldOutSample.Verdicts {
@@ -1351,13 +1354,13 @@ func TestEvaluateNodeTurnsMissingNodeRuntimeAndGenerationFailuresIntoNodeResults
 		removeEvalSet     bool
 		versionErr        error
 		generatorErr      error
-		expectedStatus    models.CheckStatus
+		expectedStatus    sharedmodels.CheckStatus
 		expectedAssertion string
 	}{
-		{"node version unreadable", false, builderrors.NewErrNodeVersionUnreadable("node", "command not found"), nil, models.CheckStatusErrorInfra, "node_unavailable"},
-		{"node cannot start", false, errors.New("exec: \"node\": executable file not found in $PATH"), nil, models.CheckStatusErrorInfra, "node_unavailable"},
-		{"golden cases unavailable", true, nil, verifyerrors.NewErrGoldenCasesUnavailable("draft", "stopped with max_turns"), models.CheckStatusErrorInfra, "golden_cases"},
-		{"no valid golden case", true, nil, verifyerrors.NewErrNoValidGoldenCases("draft", 3), models.CheckStatusUnknown, "golden_cases"},
+		{"node version unreadable", false, builderrors.NewErrNodeVersionUnreadable("node", "command not found"), nil, sharedmodels.CheckStatusErrorInfra, "node_unavailable"},
+		{"node cannot start", false, errors.New("exec: \"node\": executable file not found in $PATH"), nil, sharedmodels.CheckStatusErrorInfra, "node_unavailable"},
+		{"golden cases unavailable", true, nil, verifyerrors.NewErrGoldenCasesUnavailable("draft", "stopped with max_turns"), sharedmodels.CheckStatusErrorInfra, "golden_cases"},
+		{"no valid golden case", true, nil, verifyerrors.NewErrNoValidGoldenCases("draft", 3), sharedmodels.CheckStatusUnknown, "golden_cases"},
 	}
 	for _, testCase := range failureCases {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -1586,7 +1589,7 @@ func TestEvaluateNodeThresholdEdgeValuesFailClosed(t *testing.T) {
 	thresholdCases := []struct {
 		name            string
 		arrange         func(t *testing.T, rig *llmEvalTestRig)
-		expectedStatus  models.CheckStatus
+		expectedStatus  sharedmodels.CheckStatus
 		expectedText    string
 		expectedFailure string
 	}{
@@ -1595,17 +1598,17 @@ func TestEvaluateNodeThresholdEdgeValuesFailClosed(t *testing.T) {
 
 			rig.editSpec(t, "in: { text: draft.out.text, link: draft.out.link }", "in: { text: guard.out.text }")
 			rig.editSpec(t, llmEvalThresholdsLine, "thresholds: { downstream_fit: 0.5 }")
-		}, models.CheckStatusUnknown, "downstream_fit", "threshold"},
+		}, sharedmodels.CheckStatusUnknown, "downstream_fit", "threshold"},
 		{"threshold above one", func(t *testing.T, rig *llmEvalTestRig) {
 			t.Helper()
 
 			rig.editSpec(t, llmEvalThresholdsLine, "thresholds: { rubric_pass: 1.5 }")
-		}, models.CheckStatusFail, "rubric_pass", ""},
+		}, sharedmodels.CheckStatusFail, "rubric_pass", ""},
 		{"threshold not a number", func(t *testing.T, rig *llmEvalTestRig) {
 			t.Helper()
 
 			rig.editSpec(t, llmEvalThresholdsLine, "thresholds: { rubric_pass: .nan }")
-		}, models.CheckStatusFail, "rubric_pass", ""},
+		}, sharedmodels.CheckStatusFail, "rubric_pass", ""},
 	}
 	for _, testCase := range thresholdCases {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -1622,7 +1625,7 @@ func TestEvaluateNodeThresholdEdgeValuesFailClosed(t *testing.T) {
 			if testCase.expectedFailure != "" && !llmEvalHasFailure(result.Failures, testCase.expectedFailure) {
 				t.Errorf("expected assertion %s, got %+v", testCase.expectedFailure, result.Failures)
 			}
-			if _, found := result.Metrics["downstream_fit"]; found && testCase.expectedStatus == models.CheckStatusUnknown {
+			if _, found := result.Metrics["downstream_fit"]; found && testCase.expectedStatus == sharedmodels.CheckStatusUnknown {
 				t.Errorf("expected no downstream_fit metric without downstream fields, got %v", result.Metrics)
 			}
 		})

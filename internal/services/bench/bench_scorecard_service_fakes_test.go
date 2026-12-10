@@ -8,7 +8,9 @@ import (
 	"path/filepath"
 	"testing"
 
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/benchmodels"
+	"harness_cli/internal/models/researchmodels"
+	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/repositories/benchrepositories"
 	"harness_cli/internal/repositories/designrepositories"
 	"harness_cli/internal/repositories/intakerepositories"
@@ -27,7 +29,7 @@ const scorecardTestRunDirectory = "bench runs/run-20261128T090000-ab12cd"
 // scorecardTestTaskRepository is a BenchTaskRepository that returns prepared tasks and prepared errors.
 type scorecardTestTaskRepository struct {
 	listedTaskIDs []string
-	tasks         map[string]*models.BenchTask
+	tasks         map[string]*benchmodels.BenchTask
 	findErrors    map[string]error
 	findCalls     []string
 	listError     error
@@ -42,7 +44,7 @@ func (repository *scorecardTestTaskRepository) ListTaskIDs() ([]string, error) {
 }
 
 // FindTask remembers the id, then returns the prepared error or task, or a not-exist error.
-func (repository *scorecardTestTaskRepository) FindTask(taskID string) (*models.BenchTask, error) {
+func (repository *scorecardTestTaskRepository) FindTask(taskID string) (*benchmodels.BenchTask, error) {
 	repository.findCalls = append(repository.findCalls, taskID)
 	if findError, hasError := repository.findErrors[taskID]; hasError {
 		return nil, findError
@@ -55,7 +57,7 @@ func (repository *scorecardTestTaskRepository) FindTask(taskID string) (*models.
 }
 
 // FindPersona is not used by scoring.
-func (repository *scorecardTestTaskRepository) FindPersona(path string) (*models.Persona, error) {
+func (repository *scorecardTestTaskRepository) FindPersona(path string) (*sharedmodels.Persona, error) {
 	return nil, fs.ErrNotExist
 }
 
@@ -92,12 +94,12 @@ type scorecardTestVerifier struct {
 }
 
 // VerifyClaims is not used by scoring.
-func (verifier *scorecardTestVerifier) VerifyClaims(ctx context.Context, claims []models.Claim) ([]models.Claim, error) {
+func (verifier *scorecardTestVerifier) VerifyClaims(ctx context.Context, claims []researchmodels.Claim) ([]researchmodels.Claim, error) {
 	return claims, nil
 }
 
 // CheckClaim remembers the claim and returns the prepared sources, or the prepared error.
-func (verifier *scorecardTestVerifier) CheckClaim(ctx context.Context, claim models.Claim) (research.ClaimCheck, error) {
+func (verifier *scorecardTestVerifier) CheckClaim(ctx context.Context, claim researchmodels.Claim) (research.ClaimCheck, error) {
 	verifier.checkedClaimIDs = append(verifier.checkedClaimIDs, claim.ID)
 	if verifier.failWith != nil && verifier.failOnClaimID == claim.ID {
 		return research.ClaimCheck{}, verifier.failWith
@@ -137,7 +139,7 @@ type scorecardTestWorld struct {
 
 // newScorecardTestWorld builds a world with an empty task set and a verifier that supports every claim.
 func newScorecardTestWorld() *scorecardTestWorld {
-	taskRepository := &scorecardTestTaskRepository{tasks: map[string]*models.BenchTask{}, findErrors: map[string]error{}}
+	taskRepository := &scorecardTestTaskRepository{tasks: map[string]*benchmodels.BenchTask{}, findErrors: map[string]error{}}
 	return &scorecardTestWorld{
 		runDirectory:    scorecardTestRunDirectory,
 		taskSet:         taskRepository,
@@ -149,7 +151,7 @@ func newScorecardTestWorld() *scorecardTestWorld {
 }
 
 // addTask registers a task in the task set (listed after the earlier ones).
-func (world *scorecardTestWorld) addTask(task *models.BenchTask) {
+func (world *scorecardTestWorld) addTask(task *benchmodels.BenchTask) {
 	world.taskRepository.tasks[task.ID] = task
 	world.taskRepository.listedTaskIDs = append(world.taskRepository.listedTaskIDs, task.ID)
 }
@@ -217,7 +219,7 @@ func (world *scorecardTestWorld) newService() BenchScorecardService {
 }
 
 // addCompleteTask registers the fixture task and seeds every artifact of it.
-func (world *scorecardTestWorld) addCompleteTask(t *testing.T, taskID string) *models.BenchTask {
+func (world *scorecardTestWorld) addCompleteTask(t *testing.T, taskID string) *benchmodels.BenchTask {
 	t.Helper()
 	task := scorecardTestNewTask(taskID)
 	world.addTask(task)
@@ -231,7 +233,7 @@ func scorecardTestRequest(taskIDs ...string) ScoreRunRequest {
 }
 
 // scorecardTestFindRow returns the row of a task id, or stops the test.
-func scorecardTestFindRow(t *testing.T, scorecard *models.Scorecard, taskID string) models.ScorecardTask {
+func scorecardTestFindRow(t *testing.T, scorecard *benchmodels.Scorecard, taskID string) benchmodels.ScorecardTask {
 	t.Helper()
 	if scorecard == nil {
 		t.Fatalf("expected a scorecard, got nil")
@@ -242,11 +244,11 @@ func scorecardTestFindRow(t *testing.T, scorecard *models.Scorecard, taskID stri
 		}
 	}
 	t.Fatalf("no row for task %q in %+v", taskID, scorecard.Tasks)
-	return models.ScorecardTask{}
+	return benchmodels.ScorecardTask{}
 }
 
 // scorecardTestRequireRate checks the parts of a rate, and its value (nil exactly when the denominator is 0).
-func scorecardTestRequireRate(t *testing.T, label string, rate models.ScorecardRate, numerator int, denominator int) {
+func scorecardTestRequireRate(t *testing.T, label string, rate benchmodels.ScorecardRate, numerator int, denominator int) {
 	t.Helper()
 	if rate.Numerator != numerator || rate.Denominator != denominator {
 		t.Errorf("%s: expected %d/%d, got %d/%d", label, numerator, denominator, rate.Numerator, rate.Denominator)
@@ -265,9 +267,9 @@ func scorecardTestRequireRate(t *testing.T, label string, rate models.ScorecardR
 }
 
 // scorecardTestRequireBlockedRow checks that a row is infra-blocked for the reason and carries no metrics.
-func scorecardTestRequireBlockedRow(t *testing.T, row models.ScorecardTask, expectedReason string) {
+func scorecardTestRequireBlockedRow(t *testing.T, row benchmodels.ScorecardTask, expectedReason string) {
 	t.Helper()
-	if row.Status != models.ScorecardTaskInfraBlocked || row.BlockedReason != expectedReason {
+	if row.Status != benchmodels.ScorecardTaskInfraBlocked || row.BlockedReason != expectedReason {
 		t.Errorf("expected infra_blocked (%s), got status %q reason %q", expectedReason, row.Status, row.BlockedReason)
 	}
 	hasMetrics := row.HiddenRequirementRecall.Denominator != 0 || row.QuestionsAsked != 0 || row.GapRecall.Denominator != 0 ||

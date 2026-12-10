@@ -9,7 +9,8 @@ import (
 	"time"
 
 	"harness_cli/internal/adapters"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/sharedmodels"
+	"harness_cli/internal/models/verifymodels"
 	"harness_cli/internal/services/shared"
 	"harness_cli/internal/storage"
 )
@@ -82,7 +83,7 @@ func NodeTestArguments(testFilePath string) []string {
 
 // RunTestFile runs one test file (path relative to the project root) and returns its result.
 // The result's ID and Kind are empty; callers fill them. The error is non-nil only when ctx is done.
-func (runner *NodeTestFileRunner) RunTestFile(ctx context.Context, testFilePath string) (models.NodeResult, error) {
+func (runner *NodeTestFileRunner) RunTestFile(ctx context.Context, testFilePath string) (verifymodels.NodeResult, error) {
 	// 1. Make sure the test file is there before starting node.
 	if checkResult, stop := runner.checkTestFileExists(testFilePath); stop {
 		return checkResult, nil
@@ -90,16 +91,16 @@ func (runner *NodeTestFileRunner) RunTestFile(ctx context.Context, testFilePath 
 
 	// 2. Stop early when the run was cancelled.
 	if err := ctx.Err(); err != nil {
-		return models.NodeResult{}, err
+		return verifymodels.NodeResult{}, err
 	}
 
 	// 3. Run node on the file.
 	runResult, err := runner.nodeRunner.Run(ctx, runner.buildRunRequest(testFilePath))
 	if ctx.Err() != nil {
-		return models.NodeResult{}, ctx.Err()
+		return verifymodels.NodeResult{}, ctx.Err()
 	}
 	if err != nil {
-		return nodeResultWithFailure(models.CheckStatusErrorInfra, nodeTestRunsAssertion, "node did not finish: "+err.Error()), nil //nolint:nilerr // a node run that did not finish becomes an error_infra result
+		return nodeResultWithFailure(sharedmodels.CheckStatusErrorInfra, nodeTestRunsAssertion, "node did not finish: "+err.Error()), nil //nolint:nilerr // a node run that did not finish becomes an error_infra result
 	}
 
 	// 4. Read node's report and turn it into a result.
@@ -108,17 +109,17 @@ func (runner *NodeTestFileRunner) RunTestFile(ctx context.Context, testFilePath 
 }
 
 // checkTestFileExists returns a result and true when the file is missing or cannot be checked.
-func (runner *NodeTestFileRunner) checkTestFileExists(testFilePath string) (models.NodeResult, bool) {
+func (runner *NodeTestFileRunner) checkTestFileExists(testFilePath string) (verifymodels.NodeResult, bool) {
 	fileExists, err := runner.projectFileStore.FileExists(testFilePath)
 	if err != nil {
 		message := "cannot check test file " + testFilePath + ": " + err.Error()
-		return nodeResultWithFailure(models.CheckStatusErrorInfra, testFileExistsAssertion, message), true
+		return nodeResultWithFailure(sharedmodels.CheckStatusErrorInfra, testFileExistsAssertion, message), true
 	}
 	if !fileExists {
 		message := "no test file at " + testFilePath
-		return nodeResultWithFailure(models.CheckStatusUnknown, testFileExistsAssertion, message), true
+		return nodeResultWithFailure(sharedmodels.CheckStatusUnknown, testFileExistsAssertion, message), true
 	}
-	return models.NodeResult{}, false
+	return verifymodels.NodeResult{}, false
 }
 
 // buildRunRequest returns the node request for one test file.
@@ -136,20 +137,20 @@ func (runner *NodeTestFileRunner) buildRunRequest(testFilePath string) adapters.
 }
 
 // buildResultFromRun checks the size of node's report, parses it and classifies it.
-func (runner *NodeTestFileRunner) buildResultFromRun(testFilePath string, runResult adapters.NodeRunResult) models.NodeResult {
+func (runner *NodeTestFileRunner) buildResultFromRun(testFilePath string, runResult adapters.NodeRunResult) verifymodels.NodeResult {
 	maxReportBytes := runner.settings.MaxReportBytes
 	if maxReportBytes <= 0 {
 		maxReportBytes = DefaultMaxNodeTestReportBytes
 	}
 	if len(runResult.Stdout) > maxReportBytes {
 		message := "test report is larger than " + strconv.Itoa(maxReportBytes) + " bytes"
-		return nodeResultWithFailure(models.CheckStatusErrorInfra, nodeTestReportAssertion, message)
+		return nodeResultWithFailure(sharedmodels.CheckStatusErrorInfra, nodeTestReportAssertion, message)
 	}
 
 	report, err := ParseNodeTestReport(runResult.Stdout)
 	if err != nil {
 		message := err.Error() + describeStderr(runResult.Stderr)
-		return nodeResultWithFailure(models.CheckStatusErrorInfra, nodeTestReportAssertion, message)
+		return nodeResultWithFailure(sharedmodels.CheckStatusErrorInfra, nodeTestReportAssertion, message)
 	}
 
 	if fileLevelResult, isFileLevel := buildFileLevelResult(report, testFilePath); isFileLevel {
@@ -161,41 +162,41 @@ func (runner *NodeTestFileRunner) buildResultFromRun(testFilePath string, runRes
 
 // buildFileLevelResult handles a report that holds only one case named after the file.
 // That means the file crashed before its tests ran, or it defines no tests. It is never a pass.
-func buildFileLevelResult(report NodeTestReport, testFilePath string) (models.NodeResult, bool) {
+func buildFileLevelResult(report NodeTestReport, testFilePath string) (verifymodels.NodeResult, bool) {
 	if len(report.Cases) != 1 {
-		return models.NodeResult{}, false
+		return verifymodels.NodeResult{}, false
 	}
 	onlyCase := report.Cases[0]
 	if !onlyCase.AtRoot || onlyCase.Skipped || onlyCase.Name != path.Base(testFilePath) {
-		return models.NodeResult{}, false
+		return verifymodels.NodeResult{}, false
 	}
 	if onlyCase.Failed {
 		message := "test file stopped before reporting its tests: " + onlyCase.FailureMessage
-		return nodeResultWithFailure(models.CheckStatusErrorInfra, testFileCrashAssertion, message), true
+		return nodeResultWithFailure(sharedmodels.CheckStatusErrorInfra, testFileCrashAssertion, message), true
 	}
-	return nodeResultWithFailure(models.CheckStatusUnknown, testFileNoTestsAssertion, "test file defines no tests"), true
+	return nodeResultWithFailure(sharedmodels.CheckStatusUnknown, testFileNoTestsAssertion, "test file defines no tests"), true
 }
 
 // buildResultFromCases combines the case statuses into one status, the failures and the metrics.
-func buildResultFromCases(report NodeTestReport) models.NodeResult {
-	result := models.NodeResult{}
+func buildResultFromCases(report NodeTestReport) verifymodels.NodeResult {
+	result := verifymodels.NodeResult{}
 	if len(report.Cases) == 0 {
-		return nodeResultWithFailure(models.CheckStatusUnknown, noTestsInReportAssertion, "report lists no tests")
+		return nodeResultWithFailure(sharedmodels.CheckStatusUnknown, noTestsInReportAssertion, "report lists no tests")
 	}
 
-	caseStatuses := []models.CheckStatus{}
+	caseStatuses := []sharedmodels.CheckStatus{}
 	passedCount := 0
 	skippedCount := 0
 	for _, testCase := range report.Cases {
 		caseStatus := ClassifyNodeTestCase(testCase)
 		caseStatuses = append(caseStatuses, caseStatus)
 		switch caseStatus {
-		case models.CheckStatusPass:
+		case sharedmodels.CheckStatusPass:
 			passedCount++
-		case models.CheckStatusSkipped:
+		case sharedmodels.CheckStatusSkipped:
 			skippedCount++
-		case models.CheckStatusFail, models.CheckStatusErrorInfra:
-			result.Failures = append(result.Failures, models.CheckFailure{Assertion: testCase.Name, Message: testCase.FailureMessage})
+		case sharedmodels.CheckStatusFail, sharedmodels.CheckStatusErrorInfra:
+			result.Failures = append(result.Failures, sharedmodels.CheckFailure{Assertion: testCase.Name, Message: testCase.FailureMessage})
 		default:
 			// Warn and unknown cases are neither counted nor failures.
 		}
@@ -212,16 +213,16 @@ func buildResultFromCases(report NodeTestReport) models.NodeResult {
 
 // applyExitCodeRule makes a non-zero exit code without a failing test an infrastructure error.
 // When the report shows a failure, the report wins over the exit code.
-func applyExitCodeRule(result models.NodeResult, exitCode int) models.NodeResult {
+func applyExitCodeRule(result verifymodels.NodeResult, exitCode int) verifymodels.NodeResult {
 	if exitCode == 0 {
 		return result
 	}
-	if result.Status == models.CheckStatusFail || result.Status == models.CheckStatusErrorInfra {
+	if result.Status == sharedmodels.CheckStatusFail || result.Status == sharedmodels.CheckStatusErrorInfra {
 		return result
 	}
 	message := fmt.Sprintf("node exited with code %d but reported no failing test", exitCode)
-	result.Status = models.CheckStatusErrorInfra
-	result.Failures = append(result.Failures, models.CheckFailure{Assertion: nodeTestExitCodeAssertion, Message: message})
+	result.Status = sharedmodels.CheckStatusErrorInfra
+	result.Failures = append(result.Failures, sharedmodels.CheckFailure{Assertion: nodeTestExitCodeAssertion, Message: message})
 	return result
 }
 
@@ -239,15 +240,15 @@ func describeStderr(stderr []byte) string {
 }
 
 // nodeResultWithFailure returns a result with one status and one failure (the message is cut when too long).
-func nodeResultWithFailure(status models.CheckStatus, assertion string, message string) models.NodeResult {
-	return models.NodeResult{
+func nodeResultWithFailure(status sharedmodels.CheckStatus, assertion string, message string) verifymodels.NodeResult {
+	return verifymodels.NodeResult{
 		Status:   status,
-		Failures: []models.CheckFailure{{Assertion: assertion, Message: cutFailureMessage(message)}},
+		Failures: []sharedmodels.CheckFailure{{Assertion: assertion, Message: cutFailureMessage(message)}},
 	}
 }
 
 // cutLongFailureMessages cuts every failure message to MaxFailureMessageRunes characters.
-func cutLongFailureMessages(result models.NodeResult) models.NodeResult {
+func cutLongFailureMessages(result verifymodels.NodeResult) verifymodels.NodeResult {
 	for failureIndex := range result.Failures {
 		result.Failures[failureIndex].Message = cutFailureMessage(result.Failures[failureIndex].Message)
 	}

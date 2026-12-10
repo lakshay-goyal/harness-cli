@@ -10,7 +10,7 @@ import (
 
 	"harness_cli/internal/apperrors/monitorerrors"
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/monitormodels"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
 )
@@ -21,26 +21,26 @@ const postRunNotificationExampleLines = `{"schema_version":1,"key":"3_consecutiv
 `
 
 // postRunNotificationExamples are the two §4.1 example notifications as models.
-func postRunNotificationExamples() []models.Notification {
+func postRunNotificationExamples() []monitormodels.Notification {
 	noticeTime := time.Date(2026, 12, 9, 3, 5, 0, 0, time.UTC)
-	return []models.Notification{
+	return []monitormodels.Notification{
 		{
-			SchemaVersion: models.CurrentNotificationSchemaVersion,
+			SchemaVersion: monitormodels.CurrentNotificationSchemaVersion,
 			Key:           "3_consecutive_failures:run-20261209T010000-a1b2c3",
-			Event:         models.NotificationEventConsecutiveFailures,
+			Event:         monitormodels.NotificationEventConsecutiveFailures,
 			Channel:       "email",
-			Delivery:      models.NotificationDeliveryLocalFile,
+			Delivery:      monitormodels.NotificationDeliveryLocalFile,
 			RunID:         "run-20261209T030000-d4e5f6",
 			SpecHash:      "9f2c41aa07be5d3e1c0b8a7f6e5d4c3b2a1908f7e6d5c4b3a29180f7e6d5c4b3",
 			At:            noticeTime,
 			Message:       "3 production runs in a row failed since run-20261209T010000-a1b2c3; latest run-20261209T030000-d4e5f6",
 		},
 		{
-			SchemaVersion: models.CurrentNotificationSchemaVersion,
+			SchemaVersion: monitormodels.CurrentNotificationSchemaVersion,
 			Key:           "auth_error:run-20261209T030000-d4e5f6",
-			Event:         models.NotificationEventAuthError,
+			Event:         monitormodels.NotificationEventAuthError,
 			Channel:       "email",
-			Delivery:      models.NotificationDeliveryLocalFile,
+			Delivery:      monitormodels.NotificationDeliveryLocalFile,
 			RunID:         "run-20261209T030000-d4e5f6",
 			At:            noticeTime,
 			Message:       "credentials stopped working in run-20261209T030000-d4e5f6 (unauthorized); re-authenticate the connector",

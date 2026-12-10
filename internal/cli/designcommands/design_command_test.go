@@ -12,7 +12,8 @@ import (
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/cli/sharedcommands"
 	"harness_cli/internal/dtos/designdtos"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/services/shared"
 )
 
@@ -23,12 +24,12 @@ const designCommandExpectedTable = "design · 3 variants · run run-20261128T090
 	"  c autonomous   score 0.74  cost unknown  0 approvals  lint fail (2 errors)  review pass\n"
 
 // designCommandPickQuestion is the §4.7 pick question the fake service asks.
-var designCommandPickQuestion = models.Question{
+var designCommandPickQuestion = sharedmodels.Question{
 	ID:          "design.pick_variant",
 	Slot:        "variant",
-	Kind:        models.QuestionKindSingleChoice,
+	Kind:        sharedmodels.QuestionKindSingleChoice,
 	Text:        "Pick a design variant",
-	Options:     []models.QuestionOption{{Value: "a", Label: "a conservative"}, {Value: "b", Label: "b balanced"}},
+	Options:     []sharedmodels.QuestionOption{{Value: "a", Label: "a conservative"}, {Value: "b", Label: "b balanced"}},
 	Recommended: "b",
 	Why:         "Highest weighted design score among variants that passed lint.",
 }
@@ -36,11 +37,11 @@ var designCommandPickQuestion = models.Question{
 // designCommandFakeService records every call and returns scripted results. With askPickQuestion set,
 // RunDesign asks the pick question through the prompter it was given and sets Picked to the answer.
 type designCommandFakeService struct {
-	outcome         models.DesignOutcome
+	outcome         designmodels.DesignOutcome
 	runError        error
 	askPickQuestion bool
 	pickError       error
-	diff            models.VariantDiff
+	diff            designmodels.VariantDiff
 	diffError       error
 	counts          []int
 	prompters       []shared.Prompter
@@ -49,12 +50,12 @@ type designCommandFakeService struct {
 }
 
 // ProposeVariants is not called by the commands.
-func (service *designCommandFakeService) ProposeVariants(ctx context.Context, count int) ([]models.DesignVariant, error) {
+func (service *designCommandFakeService) ProposeVariants(ctx context.Context, count int) ([]designmodels.DesignVariant, error) {
 	return service.outcome.Variants, service.runError
 }
 
 // RunDesign records the count and prompter, optionally asks the pick question, and returns the script.
-func (service *designCommandFakeService) RunDesign(ctx context.Context, count int, prompter shared.Prompter) (models.DesignOutcome, error) {
+func (service *designCommandFakeService) RunDesign(ctx context.Context, count int, prompter shared.Prompter) (designmodels.DesignOutcome, error) {
 	service.counts = append(service.counts, count)
 	service.prompters = append(service.prompters, prompter)
 	outcome := service.outcome
@@ -76,7 +77,7 @@ func (service *designCommandFakeService) PickVariant(letter string) error {
 }
 
 // DiffVariants records the letters and returns the script.
-func (service *designCommandFakeService) DiffVariants(leftLetter string, rightLetter string) (models.VariantDiff, error) {
+func (service *designCommandFakeService) DiffVariants(leftLetter string, rightLetter string) (designmodels.VariantDiff, error) {
 	service.diffedLetters = append(service.diffedLetters, [2]string{leftLetter, rightLetter})
 	return service.diff, service.diffError
 }
@@ -87,41 +88,41 @@ func (service *designCommandFakeService) callCount() int {
 }
 
 // designCommandTestVariant builds one variant with the given score, cost, approvals, lint and review.
-func designCommandTestVariant(letter string, style string, total float64, nodeCount int) models.DesignVariant {
-	nodes := []models.SpecNode{}
+func designCommandTestVariant(letter string, style string, total float64, nodeCount int) designmodels.DesignVariant {
+	nodes := []designmodels.SpecNode{}
 	for index := 0; index < nodeCount; index++ {
-		nodes = append(nodes, models.SpecNode{ID: "node_" + string(rune('a'+index)), Kind: "transform"})
+		nodes = append(nodes, designmodels.SpecNode{ID: "node_" + string(rune('a'+index)), Kind: "transform"})
 	}
-	return models.DesignVariant{
-		Record: models.VariantRecord{SchemaVersion: models.CurrentVariantRecordSchemaVersion, Letter: letter, Style: style, Title: "Variant " + letter},
-		Spec:   &models.WorkflowSpec{Nodes: nodes},
-		Lint:   models.VariantLint{SchemaVersion: models.CurrentVariantLintSchemaVersion, Passed: true},
-		Review: models.SpecReview{Verdict: models.SpecReviewVerdictPass, Findings: []models.SpecReviewFinding{}},
-		Score:  models.DesignScore{Total: total, CostKnown: true, ApprovalsKnown: true},
+	return designmodels.DesignVariant{
+		Record: designmodels.VariantRecord{SchemaVersion: designmodels.CurrentVariantRecordSchemaVersion, Letter: letter, Style: style, Title: "Variant " + letter},
+		Spec:   &designmodels.WorkflowSpec{Nodes: nodes},
+		Lint:   designmodels.VariantLint{SchemaVersion: designmodels.CurrentVariantLintSchemaVersion, Passed: true},
+		Review: designmodels.SpecReview{Verdict: designmodels.SpecReviewVerdictPass, Findings: []designmodels.SpecReviewFinding{}},
+		Score:  designmodels.DesignScore{Total: total, CostKnown: true, ApprovalsKnown: true},
 	}
 }
 
 // designCommandTestOutcome is the §4.9 example: a, b and c, b recommended, nothing picked yet.
-func designCommandTestOutcome() models.DesignOutcome {
-	variantA := designCommandTestVariant("a", models.VariantStyleConservative, 0.81, 6)
+func designCommandTestOutcome() designmodels.DesignOutcome {
+	variantA := designCommandTestVariant("a", designmodels.VariantStyleConservative, 0.81, 6)
 	variantA.Score.MonthlyCostUSD = 1.2
 	variantA.Score.ApprovalsPerWeek = 15
-	variantB := designCommandTestVariant("b", models.VariantStyleBalanced, 0.88, 7)
+	variantB := designCommandTestVariant("b", designmodels.VariantStyleBalanced, 0.88, 7)
 	variantB.Score.MonthlyCostUSD = 2.1
 	variantB.Score.OneTimeApprovals = 10
-	variantB.Review = models.SpecReview{Verdict: models.SpecReviewVerdictFix, Findings: []models.SpecReviewFinding{{Severity: models.SpecReviewSeverityMajor}}}
-	variantC := designCommandTestVariant("c", models.VariantStyleAutonomous, 0.74, 5)
+	variantB.Review = designmodels.SpecReview{Verdict: designmodels.SpecReviewVerdictFix, Findings: []designmodels.SpecReviewFinding{{Severity: designmodels.SpecReviewSeverityMajor}}}
+	variantC := designCommandTestVariant("c", designmodels.VariantStyleAutonomous, 0.74, 5)
 	variantC.Score.CostKnown = false
-	variantC.Lint = models.VariantLint{SchemaVersion: models.CurrentVariantLintSchemaVersion, Passed: false, ErrorCount: 2}
-	return models.DesignOutcome{
+	variantC.Lint = designmodels.VariantLint{SchemaVersion: designmodels.CurrentVariantLintSchemaVersion, Passed: false, ErrorCount: 2}
+	return designmodels.DesignOutcome{
 		DesignRunID: "run-20261128T090000-a1b2c3",
-		Variants:    []models.DesignVariant{variantA, variantB, variantC},
+		Variants:    []designmodels.DesignVariant{variantA, variantB, variantC},
 		Recommended: "b",
 	}
 }
 
 // designCommandPickedOutcome is the §4.9 example after b was picked.
-func designCommandPickedOutcome() models.DesignOutcome {
+func designCommandPickedOutcome() designmodels.DesignOutcome {
 	outcome := designCommandTestOutcome()
 	outcome.Picked = "b"
 	return outcome
@@ -147,7 +148,7 @@ func designCommandDecodeResult(t *testing.T, standardOutput string) designdtos.D
 func TestDesignCommandPrintsTheVariantTableAndThePick(t *testing.T) {
 	testCases := []struct {
 		name          string
-		outcome       models.DesignOutcome
+		outcome       designmodels.DesignOutcome
 		arguments     []string
 		expectedCount int
 		expectedText  string
@@ -260,7 +261,7 @@ func TestDesignCommandPrintsThePartialOutcomeBeforeTheError(t *testing.T) {
 	noPickableOutcome.Recommended = ""
 	testCases := []struct {
 		name              string
-		outcome           models.DesignOutcome
+		outcome           designmodels.DesignOutcome
 		runError          error
 		exitCode          int
 		expectRecommended bool

@@ -13,7 +13,7 @@ import (
 	"harness_cli/internal/apperrors/verifyerrors"
 	"harness_cli/internal/dtos/verifydtos"
 	"harness_cli/internal/mappers/verifymappers"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/verifymodels"
 	"harness_cli/internal/requests"
 	"harness_cli/internal/services/verify"
 )
@@ -31,7 +31,7 @@ type verifyFixCommandFakeFixLoopService struct {
 }
 
 // VerifyUntilGreen is not used by the command.
-func (service *verifyFixCommandFakeFixLoopService) VerifyUntilGreen(ctx context.Context, request requests.VerifyRequest) (*models.VerifyReport, *models.BlockedReport, error) {
+func (service *verifyFixCommandFakeFixLoopService) VerifyUntilGreen(ctx context.Context, request requests.VerifyRequest) (*verifymodels.VerifyReport, *verifymodels.BlockedReport, error) {
 	service.untilGreenCalls++
 	return service.outcome.Verify.Report, service.outcome.Blocked, service.err
 }
@@ -61,17 +61,17 @@ func verifyFixCommandRepairedOutcome(triesUsed int, tokensUsed int) verify.FixLo
 // verifyFixCommandBlockedOutcome is a failing last run with a saved blocked report and its ErrFixBudgetExhausted.
 func verifyFixCommandBlockedOutcome(stopReason string, triesUsed int, tokensUsed int) (verify.FixLoopOutcome, error) {
 	verifyOutcome := verifyCommandOutcome(false)
-	verifyOutcome.Report.Verdict = models.VerdictFail
-	blockedReport := &models.BlockedReport{
-		SchemaVersion: models.CurrentBlockedReportSchemaVersion, Workflow: "x-scheduled-posts", StopReason: stopReason,
-		NodeID: "draft", Layer: models.LayerL1, Assertion: "out.text.length <= 280", TriesUsed: triesUsed, MaxTries: 3,
+	verifyOutcome.Report.Verdict = verifymodels.VerdictFail
+	blockedReport := &verifymodels.BlockedReport{
+		SchemaVersion: verifymodels.CurrentBlockedReportSchemaVersion, Workflow: "x-scheduled-posts", StopReason: stopReason,
+		NodeID: "draft", Layer: verifymodels.LayerL1, Assertion: "out.text.length <= 280", TriesUsed: triesUsed, MaxTries: 3,
 		TokensUsed: tokensUsed, TokenBudget: 200000, LastVerifyReportPath: verifyOutcome.ReportPath,
 	}
 	outcome := verify.FixLoopOutcome{
 		Verify: verifyOutcome, Blocked: blockedReport, BlockedReportPath: verifyFixCommandBlockedPath,
 		TriesUsed: triesUsed, MaxTries: 3, TokensUsed: tokensUsed, TokenBudget: 200000,
 	}
-	err := verifyerrors.NewErrFixBudgetExhausted(verifyFixCommandBlockedPath, stopReason, "draft", models.LayerL1, "out.text.length <= 280", triesUsed)
+	err := verifyerrors.NewErrFixBudgetExhausted(verifyFixCommandBlockedPath, stopReason, "draft", verifymodels.LayerL1, "out.text.length <= 280", triesUsed)
 	return outcome, err
 }
 
@@ -249,7 +249,7 @@ func TestVerifyCommandReadsFixBudgetAsAWholeNumberInRange(t *testing.T) {
 // report prints only the error.
 func TestVerifyCommandPrintsTheBlockedReportPathAndExitsSeven(t *testing.T) {
 	t.Run("tries exhausted", func(t *testing.T) {
-		outcome, loopError := verifyFixCommandBlockedOutcome(models.BlockedStopTriesExhausted, 3, 16540)
+		outcome, loopError := verifyFixCommandBlockedOutcome(verifymodels.BlockedStopTriesExhausted, 3, 16540)
 		fixLoopService := &verifyFixCommandFakeFixLoopService{outcome: outcome, err: loopError}
 
 		result := runCommandForTest(t, NewVerifyCommandWithFixLoop(&verifyCommandFakeService{}, fixLoopService), "")
@@ -269,7 +269,7 @@ func TestVerifyCommandPrintsTheBlockedReportPathAndExitsSeven(t *testing.T) {
 	})
 
 	t.Run("not fixable without a try", func(t *testing.T) {
-		outcome, loopError := verifyFixCommandBlockedOutcome(models.BlockedStopNotFixable, 0, 0)
+		outcome, loopError := verifyFixCommandBlockedOutcome(verifymodels.BlockedStopNotFixable, 0, 0)
 		fixLoopService := &verifyFixCommandFakeFixLoopService{outcome: outcome, err: loopError}
 
 		result := runCommandForTest(t, NewVerifyCommandWithFixLoop(&verifyCommandFakeService{}, fixLoopService), "")
@@ -347,7 +347,7 @@ func TestVerifyCommandWithoutFixLoopKeepsS54BehaviourAndRejectsFixBudget(t *test
 // when the loop is blocked.
 func TestVerifyCommandWithFixLoopPrintsOnlyJSONOnStdout(t *testing.T) {
 	repairedOutcome := verifyFixCommandRepairedOutcome(1, 5321)
-	blockedOutcome, blockedError := verifyFixCommandBlockedOutcome(models.BlockedStopTriesExhausted, 3, 16540)
+	blockedOutcome, blockedError := verifyFixCommandBlockedOutcome(verifymodels.BlockedStopTriesExhausted, 3, 16540)
 	testCases := []struct {
 		name             string
 		outcome          verify.FixLoopOutcome

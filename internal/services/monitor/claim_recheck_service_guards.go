@@ -4,7 +4,9 @@ import (
 	"strings"
 	"time"
 
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/models/researchmodels"
+	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/services/design"
 	"harness_cli/internal/services/research"
 )
@@ -22,18 +24,18 @@ const claimRecheckMonths = 12
 
 // DueClaim is one claim that needs a re-check and why.
 type DueClaim struct {
-	Claim      models.Claim
+	Claim      researchmodels.Claim
 	Reason     string   // ClaimDueReason...
 	BoundNodes []string // RateLimitBoundNodes
 	position   int      // index in the saved claims, so a save puts the claim back in its place
 }
 
 // SelectDueClaims returns the claims that need a re-check, in input order. spec may be nil.
-func SelectDueClaims(claims []models.Claim, spec *models.WorkflowSpec, all bool, now time.Time) []DueClaim {
+func SelectDueClaims(claims []researchmodels.Claim, spec *designmodels.WorkflowSpec, all bool, now time.Time) []DueClaim {
 	dueClaims := []DueClaim{}
 	cutoff := now.UTC().AddDate(0, -claimRecheckMonths, 0)
 	for position, claim := range claims {
-		if claim.Status == models.ClaimStatusRejected {
+		if claim.Status == researchmodels.ClaimStatusRejected {
 			continue
 		}
 		boundNodes := RateLimitBoundNodes(spec, claim.ID)
@@ -48,7 +50,7 @@ func SelectDueClaims(claims []models.Claim, spec *models.WorkflowSpec, all bool,
 }
 
 // claimDueReason returns the first reason the claim is due, or "" when it is not due.
-func claimDueReason(claim models.Claim, inScope bool, all bool, cutoff time.Time) string {
+func claimDueReason(claim researchmodels.Claim, inScope bool, all bool, cutoff time.Time) string {
 	if claim.Stale {
 		return ClaimDueReasonMarkedStale
 	}
@@ -66,7 +68,7 @@ func claimDueReason(claim models.Claim, inScope bool, all bool, cutoff time.Time
 
 // RateLimitBoundNodes returns the ids of the nodes whose rate_limit cites the claim, in spec order.
 // A nil spec binds nothing. The result is never nil.
-func RateLimitBoundNodes(spec *models.WorkflowSpec, claimID string) []string {
+func RateLimitBoundNodes(spec *designmodels.WorkflowSpec, claimID string) []string {
 	boundNodes := []string{}
 	if spec == nil {
 		return boundNodes
@@ -125,7 +127,7 @@ func checkClaimRecheckAnswer(answer claimRecheckOutputClaim) string {
 }
 
 // ClaimValueChanged reports whether the claim's level or normalised text differs.
-func ClaimValueChanged(oldClaim models.Claim, newClaim models.Claim) bool {
+func ClaimValueChanged(oldClaim researchmodels.Claim, newClaim researchmodels.Claim) bool {
 	if oldClaim.Level != newClaim.Level {
 		return true
 	}
@@ -140,8 +142,8 @@ func normalizeClaimRecheckText(text string) string {
 
 // claimUnconfirmedReason says why S31's verdict does not confirm the claim, or "" when it does.
 // Only a verified claim with sources that are not too old is confirmed (S65 D06, D17).
-func claimUnconfirmedReason(checkedClaim models.Claim) string {
-	if checkedClaim.Status != models.ClaimStatusVerified {
+func claimUnconfirmedReason(checkedClaim researchmodels.Claim) string {
+	if checkedClaim.Status != researchmodels.ClaimStatusVerified {
 		return claimReasonNotVerified + checkedClaim.Status
 	}
 	if checkedClaim.Stale {
@@ -152,7 +154,7 @@ func claimUnconfirmedReason(checkedClaim models.Claim) string {
 
 // pendingChangedClaimIDs returns the claim ids of claim_changed audit entries that came after the newest
 // approved verify_thresholds gate (a change at the same instant still counts) and that a node of the spec is bound to, once each, in audit order.
-func pendingChangedClaimIDs(auditEntries []models.AuditEntry, gates []models.GateRecord, spec *models.WorkflowSpec) []string {
+func pendingChangedClaimIDs(auditEntries []sharedmodels.AuditEntry, gates []sharedmodels.GateRecord, spec *designmodels.WorkflowSpec) []string {
 	lastVerifiedAt := newestApprovedVerificationTime(gates)
 	pendingIDs := []string{}
 	for _, entry := range auditEntries {
@@ -169,10 +171,10 @@ func pendingChangedClaimIDs(auditEntries []models.AuditEntry, gates []models.Gat
 
 // newestApprovedVerificationTime is the DecidedAt of the newest approved verify_thresholds gate.
 // With no such gate it is the zero time, so every audit entry counts as newer.
-func newestApprovedVerificationTime(gates []models.GateRecord) time.Time {
+func newestApprovedVerificationTime(gates []sharedmodels.GateRecord) time.Time {
 	newestTime := time.Time{}
 	for _, gate := range gates {
-		if gate.Gate == models.GateVerifyThresholds && gate.Decision == models.GateDecisionApproved && gate.DecidedAt.After(newestTime) {
+		if gate.Gate == sharedmodels.GateVerifyThresholds && gate.Decision == sharedmodels.GateDecisionApproved && gate.DecidedAt.After(newestTime) {
 			newestTime = gate.DecidedAt
 		}
 	}

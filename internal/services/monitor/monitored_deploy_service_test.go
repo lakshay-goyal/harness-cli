@@ -10,7 +10,8 @@ import (
 
 	"harness_cli/internal/apperrors/monitorerrors"
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/deploymodels"
+	"harness_cli/internal/models/monitormodels"
 	"harness_cli/internal/services/deploy"
 	"harness_cli/internal/testutil"
 )
@@ -26,7 +27,7 @@ type postRunDecoratorWorld struct {
 }
 
 // postRunNewDecoratorWorld builds the decorator on fakes; the inner fake returns the given outcome and error.
-func postRunNewDecoratorWorld(t *testing.T, outcome models.RunOutcome, innerError error) *postRunDecoratorWorld {
+func postRunNewDecoratorWorld(t *testing.T, outcome deploymodels.RunOutcome, innerError error) *postRunDecoratorWorld {
 	t.Helper()
 
 	world := &postRunDecoratorWorld{
@@ -50,17 +51,17 @@ func postRunNewDecoratorWorld(t *testing.T, outcome models.RunOutcome, innerErro
 // postRunCallBoth runs StartRun and DecideRun as two named calls, so a table can cover both methods.
 type postRunCallBoth struct {
 	name string
-	call func(service deploy.DeployService) (models.RunOutcome, error)
+	call func(service deploy.DeployService) (deploymodels.RunOutcome, error)
 }
 
 // postRunBothMethods are the two methods the decorator adds behaviour to.
 func postRunBothMethods() []postRunCallBoth {
 	return []postRunCallBoth{
-		{name: "StartRun", call: func(service deploy.DeployService) (models.RunOutcome, error) {
+		{name: "StartRun", call: func(service deploy.DeployService) (deploymodels.RunOutcome, error) {
 			return service.StartRun(context.Background(), true)
 		}},
-		{name: "DecideRun", call: func(service deploy.DeployService) (models.RunOutcome, error) {
-			return service.DecideRun(context.Background(), models.ApprovalDecision{RunID: "run-a-01", NodeID: "send", Decision: "approved", DecidedBy: "ana"})
+		{name: "DecideRun", call: func(service deploy.DeployService) (deploymodels.RunOutcome, error) {
+			return service.DecideRun(context.Background(), deploymodels.ApprovalDecision{RunID: "run-a-01", NodeID: "send", Decision: "approved", DecidedBy: "ana"})
 		}},
 	}
 }
@@ -110,10 +111,10 @@ func TestNewMonitoredDeployServiceRejectsNilArguments(t *testing.T) {
 
 // T04 (R01): Deploy and Undeploy go to inner once, return its values, and call no monitor and no notifier.
 func TestMonitoredDeployServicePassesDeployAndUndeployThrough(t *testing.T) {
-	world := postRunNewDecoratorWorld(t, models.RunOutcome{}, errors.New("inner failed"))
-	world.inner.deployment = &models.Deployment{Target: models.DeployTargetLocalCron, Status: models.DeploymentStatusCanary}
+	world := postRunNewDecoratorWorld(t, deploymodels.RunOutcome{}, errors.New("inner failed"))
+	world.inner.deployment = &deploymodels.Deployment{Target: deploymodels.DeployTargetLocalCron, Status: deploymodels.DeploymentStatusCanary}
 
-	deployed, deployError := world.service.Deploy(context.Background(), models.DeployTargetLocalCron)
+	deployed, deployError := world.service.Deploy(context.Background(), deploymodels.DeployTargetLocalCron)
 	undeployed, undeployError := world.service.Undeploy(context.Background())
 
 	if deployed != world.inner.deployment || undeployed != world.inner.deployment {
@@ -122,7 +123,7 @@ func TestMonitoredDeployServicePassesDeployAndUndeployThrough(t *testing.T) {
 	if !errors.Is(deployError, world.inner.err) || !errors.Is(undeployError, world.inner.err) {
 		t.Errorf("expected the inner error back unchanged, got %v and %v", deployError, undeployError)
 	}
-	if !reflect.DeepEqual(world.inner.deployTargets, []string{models.DeployTargetLocalCron}) || world.inner.undeployCalls != 1 {
+	if !reflect.DeepEqual(world.inner.deployTargets, []string{deploymodels.DeployTargetLocalCron}) || world.inner.undeployCalls != 1 {
 		t.Errorf("expected one Deploy and one Undeploy on inner, got %v and %d", world.inner.deployTargets, world.inner.undeployCalls)
 	}
 	if world.monitor.calls != 0 || len(world.notifier.requests) != 0 {
@@ -170,23 +171,23 @@ func TestMonitoredDeployServiceRunsOnlyAfterFinishedRuns(t *testing.T) {
 	someError := errors.New("inner error")
 	testCases := []struct {
 		name        string
-		outcome     models.RunOutcome
+		outcome     deploymodels.RunOutcome
 		innerError  error
 		expectsStep bool
 	}{
-		{"succeeded", models.RunOutcome{RunID: "run-a-01", Status: models.RunStatusSucceeded}, nil, true},
+		{"succeeded", deploymodels.RunOutcome{RunID: "run-a-01", Status: deploymodels.RunStatusSucceeded}, nil, true},
 		{"failed", postRunFailedOutcome("run-a-01", "runtime_exit_1"), nil, true},
 		{"failed with error", postRunFailedOutcome("run-a-01", "runtime_exit_1"), someError, true},
-		{"succeeded with error", models.RunOutcome{RunID: "run-a-01", Status: models.RunStatusSucceeded}, someError, true},
-		{"canary failed", models.RunOutcome{RunID: "run-a-01", Status: models.RunStatusFailed, Canary: true}, nil, true},
+		{"succeeded with error", deploymodels.RunOutcome{RunID: "run-a-01", Status: deploymodels.RunStatusSucceeded}, someError, true},
+		{"canary failed", deploymodels.RunOutcome{RunID: "run-a-01", Status: deploymodels.RunStatusFailed, Canary: true}, nil, true},
 		{"rejected approval ends failed", postRunFailedOutcome("run-a-01", "approval_rejected"), nil, true},
-		{"zero outcome with error", models.RunOutcome{}, someError, false},
-		{"skipped", models.RunOutcome{RunID: "run-a-01", Status: models.RunStatusSkipped, Reason: "lock held"}, nil, false},
-		{"refused", models.RunOutcome{RunID: "run-a-01", Status: models.RunStatusRefused}, nil, false},
-		{"waiting approval", models.RunOutcome{RunID: "run-a-01", Status: models.RunStatusWaitingApproval}, nil, false},
-		{"running", models.RunOutcome{RunID: "run-a-01", Status: models.RunStatusRunning}, nil, false},
-		{"failed with blank run id", models.RunOutcome{Status: models.RunStatusFailed}, nil, false},
-		{"not a fire time", models.RunOutcome{}, nil, false},
+		{"zero outcome with error", deploymodels.RunOutcome{}, someError, false},
+		{"skipped", deploymodels.RunOutcome{RunID: "run-a-01", Status: deploymodels.RunStatusSkipped, Reason: "lock held"}, nil, false},
+		{"refused", deploymodels.RunOutcome{RunID: "run-a-01", Status: deploymodels.RunStatusRefused}, nil, false},
+		{"waiting approval", deploymodels.RunOutcome{RunID: "run-a-01", Status: deploymodels.RunStatusWaitingApproval}, nil, false},
+		{"running", deploymodels.RunOutcome{RunID: "run-a-01", Status: deploymodels.RunStatusRunning}, nil, false},
+		{"failed with blank run id", deploymodels.RunOutcome{Status: deploymodels.RunStatusFailed}, nil, false},
+		{"not a fire time", deploymodels.RunOutcome{}, nil, false},
 	}
 
 	for _, method := range postRunBothMethods() {
@@ -239,8 +240,8 @@ func TestMonitoredDeployServiceSkipsWhenContextIsCancelled(t *testing.T) {
 // is a Warn with its code, and the report is dropped even when one came with it; the notifier is still called once.
 func TestMonitoredDeployServiceUsesTrippedReportAndLogsOtherMonitorErrors(t *testing.T) {
 	failedOutcome := postRunFailedOutcome("run-a-01", "unauthorized")
-	trippedReport := *postRunReport(models.MonitorStatusTripped)
-	tripped := monitorerrors.NewErrMonitorTripped([]string{models.MonitorCheckAuth})
+	trippedReport := *postRunReport(monitormodels.MonitorStatusTripped)
+	tripped := monitorerrors.NewErrMonitorTripped([]string{monitormodels.MonitorCheckAuth})
 
 	t.Run("tripped report is used and is not a failure", func(t *testing.T) {
 		world := postRunNewDecoratorWorld(t, failedOutcome, nil)
@@ -333,8 +334,8 @@ func TestMonitoredDeployServiceLogsNotifierErrorAndReturnsNothing(t *testing.T) 
 
 	t.Run("debug summary counts what was recorded", func(t *testing.T) {
 		world := postRunNewDecoratorWorld(t, failedOutcome, nil)
-		world.monitor.report = *postRunReport(models.MonitorStatusOK)
-		world.notifier.result = FailureNotificationResult{Recorded: []models.Notification{{Key: "a"}, {Key: "b"}}}
+		world.monitor.report = *postRunReport(monitormodels.MonitorStatusOK)
+		world.notifier.result = FailureNotificationResult{Recorded: []monitormodels.Notification{{Key: "a"}, {Key: "b"}}}
 
 		_, _ = world.service.StartRun(context.Background(), false)
 
@@ -348,7 +349,7 @@ func TestMonitoredDeployServiceLogsNotifierErrorAndReturnsNothing(t *testing.T) 
 // T20 (R02, R05, R06, R16): the decorator and a real notification service on a memory store: three failed StartRun
 // calls write one streak line, outcomes are unchanged, and no run file is written by S81.
 func TestMonitoredDeployServiceEndToEndWithRealNotificationService(t *testing.T) {
-	harness := postRunNewHarness(t, nil, postRunPolicy(models.NotificationEventConsecutiveFailures))
+	harness := postRunNewHarness(t, nil, postRunPolicy(monitormodels.NotificationEventConsecutiveFailures))
 	logger, _ := postRunLogger()
 	inner := &postRunFakeDeployService{}
 	monitor := &postRunFakeMonitorService{err: monitorerrors.NewErrNothingDeployed("")}
@@ -360,7 +361,7 @@ func TestMonitoredDeployServiceEndToEndWithRealNotificationService(t *testing.T)
 	for index := 1; index <= 3; index++ {
 		failedOutcome := postRunFailedOutcome(postRunRunID(index), "runtime_exit_1")
 		inner.outcome = failedOutcome
-		postRunAppendIndex(t, harness, postRunIndexEntry(failedOutcome.RunID, models.RunStatusFailed, postRunStart(index), "runtime_exit_1"))
+		postRunAppendIndex(t, harness, postRunIndexEntry(failedOutcome.RunID, deploymodels.RunStatusFailed, postRunStart(index), "runtime_exit_1"))
 
 		outcome, runError := decorated.StartRun(context.Background(), false)
 

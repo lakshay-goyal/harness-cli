@@ -5,7 +5,8 @@ import (
 	"sort"
 	"strings"
 
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/services/design"
 	"harness_cli/internal/services/shared"
 )
@@ -26,8 +27,8 @@ type EdgeCompatibility struct {
 	To       string
 	DataEdge bool          // at least one binding of To names From
 	Bindings []EdgeBinding // To's bindings that name From, in input-name order
-	Status   models.CheckStatus
-	Failures []models.CheckFailure
+	Status   sharedmodels.CheckStatus
+	Failures []sharedmodels.CheckFailure
 }
 
 // ParseOutputBinding splits "draft.out.text" into ("draft", ["text"]); ok is false for any other shape.
@@ -41,7 +42,7 @@ func ParseOutputBinding(binding string) (producer string, path []string, ok bool
 }
 
 // NodeInputBindings returns every parseable binding of a node, in input-name order.
-func NodeInputBindings(node models.SpecNode) []EdgeBinding {
+func NodeInputBindings(node designmodels.SpecNode) []EdgeBinding {
 	inputNames := []string{}
 	for inputName := range node.In {
 		inputNames = append(inputNames, inputName)
@@ -60,7 +61,7 @@ func NodeInputBindings(node models.SpecNode) []EdgeBinding {
 
 // CheckEdgeCompatibility runs the static checks of one edge: both nodes exist, the producer declares an
 // output schema, and every binding of the consumer resolves to a typed field of that schema.
-func CheckEdgeCompatibility(spec *models.WorkflowSpec, from string, to string) EdgeCompatibility {
+func CheckEdgeCompatibility(spec *designmodels.WorkflowSpec, from string, to string) EdgeCompatibility {
 	result := EdgeCompatibility{From: from, To: to}
 
 	// 1. Both ends must be nodes of the spec, and different nodes.
@@ -72,7 +73,7 @@ func CheckEdgeCompatibility(spec *models.WorkflowSpec, from string, to string) E
 	consumer := schemaFindNode(spec, to)
 	result.Bindings = schemaBindingsFrom(*consumer, from)
 	if len(result.Bindings) == 0 {
-		result.Status = models.CheckStatusSkipped
+		result.Status = sharedmodels.CheckStatusSkipped
 		return result
 	}
 	result.DataEdge = true
@@ -84,7 +85,7 @@ func CheckEdgeCompatibility(spec *models.WorkflowSpec, from string, to string) E
 	}
 
 	// 4. Resolve every binding step by step and combine the statuses.
-	statuses := []models.CheckStatus{models.CheckStatusPass}
+	statuses := []sharedmodels.CheckStatus{sharedmodels.CheckStatusPass}
 	for _, binding := range result.Bindings {
 		bindingStatus, bindingFailures := schemaCheckBinding(spec, producerSchema, to, binding)
 		statuses = append(statuses, bindingStatus)
@@ -96,18 +97,18 @@ func CheckEdgeCompatibility(spec *models.WorkflowSpec, from string, to string) E
 
 // schemaFailedCompatibility marks the edge as failed with one failure for the consumer.
 func schemaFailedCompatibility(result EdgeCompatibility, message string) EdgeCompatibility {
-	result.Status = models.CheckStatusFail
-	result.Failures = []models.CheckFailure{schemaCompatibilityFailure(result.To, message)}
+	result.Status = sharedmodels.CheckStatusFail
+	result.Failures = []sharedmodels.CheckFailure{schemaCompatibilityFailure(result.To, message)}
 	return result
 }
 
 // schemaCompatibilityFailure builds one failure with the shared assertion name.
-func schemaCompatibilityFailure(consumerID string, message string) models.CheckFailure {
-	return models.CheckFailure{Assertion: schemaCompatibilityAssertionText, Message: message, NodeID: consumerID}
+func schemaCompatibilityFailure(consumerID string, message string) sharedmodels.CheckFailure {
+	return sharedmodels.CheckFailure{Assertion: schemaCompatibilityAssertionText, Message: message, NodeID: consumerID}
 }
 
 // schemaFindNode returns the node with that id, or nil.
-func schemaFindNode(spec *models.WorkflowSpec, nodeID string) *models.SpecNode {
+func schemaFindNode(spec *designmodels.WorkflowSpec, nodeID string) *designmodels.SpecNode {
 	for index := range spec.Nodes {
 		if spec.Nodes[index].ID == nodeID {
 			return &spec.Nodes[index]
@@ -117,7 +118,7 @@ func schemaFindNode(spec *models.WorkflowSpec, nodeID string) *models.SpecNode {
 }
 
 // schemaEdgeEndsProblem returns the problem with the two ends of an edge, or "" when they are fine.
-func schemaEdgeEndsProblem(spec *models.WorkflowSpec, from string, to string) string {
+func schemaEdgeEndsProblem(spec *designmodels.WorkflowSpec, from string, to string) string {
 	for _, nodeID := range []string{from, to} {
 		// Ids end up in a test file path, so an unsafe id is a failure before any file is written.
 		if err := guardEdgeNodeIDIsSafe(nodeID); err != nil {
@@ -134,7 +135,7 @@ func schemaEdgeEndsProblem(spec *models.WorkflowSpec, from string, to string) st
 }
 
 // schemaBindingsFrom keeps the bindings of the consumer that name the producer.
-func schemaBindingsFrom(consumer models.SpecNode, producerID string) []EdgeBinding {
+func schemaBindingsFrom(consumer designmodels.SpecNode, producerID string) []EdgeBinding {
 	bindings := []EdgeBinding{}
 	for _, binding := range NodeInputBindings(consumer) {
 		if binding.Producer == producerID {
@@ -145,31 +146,31 @@ func schemaBindingsFrom(consumer models.SpecNode, producerID string) []EdgeBindi
 }
 
 // schemaProducerOutputSchema returns the output schema of the producer, or a problem text.
-func schemaProducerOutputSchema(spec *models.WorkflowSpec, producerID string) (models.JSONSchemaSubset, string) {
+func schemaProducerOutputSchema(spec *designmodels.WorkflowSpec, producerID string) (designmodels.JSONSchemaSubset, string) {
 	producer := schemaFindNode(spec, producerID)
 	if producer.Out.Schema == "" {
-		return models.JSONSchemaSubset{}, producerID + " declares no output schema"
+		return designmodels.JSONSchemaSubset{}, producerID + " declares no output schema"
 	}
 	schema, found := spec.Schemas[producer.Out.Schema]
 	if !found {
-		return models.JSONSchemaSubset{}, fmt.Sprintf("schema %q of %s is not declared", producer.Out.Schema, producerID)
+		return designmodels.JSONSchemaSubset{}, fmt.Sprintf("schema %q of %s is not declared", producer.Out.Schema, producerID)
 	}
 	return schema, ""
 }
 
 // schemaCheckBinding resolves one binding. It returns fail with the first problem, or pass/warn with a warning
 // for every optional field on the path.
-func schemaCheckBinding(spec *models.WorkflowSpec, producerSchema models.JSONSchemaSubset, consumerID string, binding EdgeBinding) (models.CheckStatus, []models.CheckFailure) {
+func schemaCheckBinding(spec *designmodels.WorkflowSpec, producerSchema designmodels.JSONSchemaSubset, consumerID string, binding EdgeBinding) (sharedmodels.CheckStatus, []sharedmodels.CheckFailure) {
 	producer := schemaFindNode(spec, binding.Producer)
 	bindingText := strings.Join(append([]string{binding.Producer, "out"}, binding.Path...), ".")
 	prefix := fmt.Sprintf("%s.%s binds %s: ", consumerID, binding.Input, bindingText)
 
 	currentSchema := producerSchema
-	warnings := []models.CheckFailure{}
+	warnings := []sharedmodels.CheckFailure{}
 	for _, fieldName := range binding.Path {
 		fieldSchema, fieldIsRequired, problem := schemaStepIntoField(currentSchema, producer.Out.Schema, fieldName)
 		if problem != "" {
-			return models.CheckStatusFail, []models.CheckFailure{schemaCompatibilityFailure(consumerID, prefix+problem)}
+			return sharedmodels.CheckStatusFail, []sharedmodels.CheckFailure{schemaCompatibilityFailure(consumerID, prefix+problem)}
 		}
 		if !fieldIsRequired {
 			optionalText := fmt.Sprintf("field %q is optional, so %s may receive no value", fieldName, consumerID)
@@ -178,26 +179,26 @@ func schemaCheckBinding(spec *models.WorkflowSpec, producerSchema models.JSONSch
 		currentSchema = fieldSchema
 	}
 	if currentSchema.Type == "" {
-		return models.CheckStatusFail, []models.CheckFailure{schemaCompatibilityFailure(consumerID, prefix+"the bound value has no type")}
+		return sharedmodels.CheckStatusFail, []sharedmodels.CheckFailure{schemaCompatibilityFailure(consumerID, prefix+"the bound value has no type")}
 	}
 	if len(warnings) > 0 {
-		return models.CheckStatusWarn, warnings
+		return sharedmodels.CheckStatusWarn, warnings
 	}
-	return models.CheckStatusPass, nil
+	return sharedmodels.CheckStatusPass, nil
 }
 
 // schemaStepIntoField moves one field deeper. It returns the field's schema, whether the parent requires it,
 // and a problem text when the step is impossible.
-func schemaStepIntoField(parentSchema models.JSONSchemaSubset, rootSchemaName string, fieldName string) (models.JSONSchemaSubset, bool, string) {
+func schemaStepIntoField(parentSchema designmodels.JSONSchemaSubset, rootSchemaName string, fieldName string) (designmodels.JSONSchemaSubset, bool, string) {
 	if parentSchema.Type == "" {
-		return models.JSONSchemaSubset{}, false, "the bound value has no type"
+		return designmodels.JSONSchemaSubset{}, false, "the bound value has no type"
 	}
 	if parentSchema.Type != shared.SchemaTypeObject {
-		return models.JSONSchemaSubset{}, false, fmt.Sprintf("%q is inside a value of type %s, not an object", fieldName, parentSchema.Type)
+		return designmodels.JSONSchemaSubset{}, false, fmt.Sprintf("%q is inside a value of type %s, not an object", fieldName, parentSchema.Type)
 	}
 	fieldSchema, found := parentSchema.Properties[fieldName]
 	if !found {
-		return models.JSONSchemaSubset{}, false, fmt.Sprintf("field %q is not in schema %q", fieldName, rootSchemaName)
+		return designmodels.JSONSchemaSubset{}, false, fmt.Sprintf("field %q is not in schema %q", fieldName, rootSchemaName)
 	}
 	for _, requiredName := range parentSchema.Required {
 		if requiredName == fieldName {
