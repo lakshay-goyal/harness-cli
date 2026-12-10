@@ -1353,17 +1353,6 @@ func calendarValuePointer(value int) *int {
 
 // --- Error wrapping shared by the deploy, approval and run query services ---
 
-// loadingDeployFilesError logs a failed read of a deploy file and wraps it in ErrLoadingDeployment. Typed Forge
-// errors (a corrupt file, a newer version) come back unchanged.
-func loadingDeployFilesError(logger *slog.Logger, err error) error {
-	var typedError apperrors.ExitCoder
-	if errors.As(err, &typedError) {
-		return err
-	}
-	logger.Error("reading a deploy file failed", "error", err)
-	return apperrors.NewErrLoadingDeployment(err)
-}
-
 // savingDeployFilesError logs a failed write of a deploy file and wraps it in ErrSavingDeployment.
 func savingDeployFilesError(logger *slog.Logger, err error) error {
 	var typedError apperrors.ExitCoder

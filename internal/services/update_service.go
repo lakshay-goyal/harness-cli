@@ -1624,13 +1624,3 @@ func nodeIDsInSpecOrder(spec *models.WorkflowSpec, wantedNodeIDs []string) []str
 	}
 	return ordered
 }
-
-// containsUpdateText reports whether a list holds a value.
-func containsUpdateText(values []string, wanted string) bool {
-	for _, value := range values {
-		if value == wanted {
-			return true
-		}
-	}
-	return false
-}

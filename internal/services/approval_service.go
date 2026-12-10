@@ -13,9 +13,6 @@ import (
 	"harness_cli/internal/repositories"
 )
 
-// approvalNullPayload is what a payload becomes when it cannot be shown safely.
-const approvalNullPayload = "null"
-
 // ApprovalService lists the human approvals runs are waiting for and decides them (S27 §4.6, S51 R27–R30).
 type ApprovalService interface {
 	// ListPendingApprovals returns every pending entry of every run, oldest request first, payloads redacted.

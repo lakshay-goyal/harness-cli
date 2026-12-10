@@ -193,16 +193,6 @@ func isBlankSpecText(text string) bool {
 	return strings.TrimSpace(text) == ""
 }
 
-// isOneOf reports whether value is in the list of known values.
-func isOneOf(value string, knownValues []string) bool {
-	for _, knownValue := range knownValues {
-		if value == knownValue {
-			return true
-		}
-	}
-	return false
-}
-
 // sortedKeysOfStrings returns the keys of a string map in byte order, so problems come out stable.
 func sortedKeysOfStrings(values map[string]string) []string {
 	keys := []string{}

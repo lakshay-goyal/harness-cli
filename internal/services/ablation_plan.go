@@ -34,41 +34,6 @@ const (
 	l1OnlyLayerSeparator  = ", "
 )
 
-// FindAblation returns the ablation with exactly this name, and false when there is none.
-func FindAblation(name string) (models.Ablation, bool) {
-	for _, ablation := range models.Ablations {
-		if ablation.Name == name {
-			return ablation, true
-		}
-	}
-	return models.Ablation{}, false
-}
-
-// AblationNameList returns "no-research, l1-only" for messages.
-func AblationNameList() string {
-	names := []string{}
-	for _, ablation := range models.Ablations {
-		names = append(names, ablation.Name)
-	}
-	return strings.Join(names, ", ")
-}
-
-// CheckAblationName returns nil for "" or a known name, else ErrInvalidInput field "ablation".
-func CheckAblationName(name string) error {
-	if name == "" {
-		return nil
-	}
-	if _, found := FindAblation(name); found {
-		return nil
-	}
-	return newErrUnknownAblation()
-}
-
-// newErrUnknownAblation is the exit-2 error every unknown ablation name gets (S75 R02, D15).
-func newErrUnknownAblation() error {
-	return apperrors.NewErrInvalidInput("ablation", "must be one of "+AblationNameList())
-}
-
 // WithAblationArgument returns a new argv with "--ablation", name inserted after argv[1]; "" returns a copy.
 // Never modifies argv. A shorter argv gets the flag at its end.
 func WithAblationArgument(argv []string, name string) []string {
