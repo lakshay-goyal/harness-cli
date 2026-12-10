@@ -121,7 +121,7 @@ func TestFindProfileWithUnknownKeyReturnsDecodeError(t *testing.T) {
 	if decodeError.Source != ".forge/profiles/builder.yaml" {
 		t.Errorf("expected source .forge/profiles/builder.yaml, got %q", decodeError.Source)
 	}
-	if decodeError.Cause == nil || errors.Unwrap(decodeError) != decodeError.Cause {
+	if decodeError.Cause == nil || !errors.Is(errors.Unwrap(decodeError), decodeError.Cause) {
 		t.Errorf("expected Unwrap to return the cause, got %v", errors.Unwrap(decodeError))
 	}
 }

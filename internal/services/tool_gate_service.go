@@ -75,11 +75,7 @@ func (gate *toolGateService) DecideToolCall(request models.ToolCallRequest) mode
 	}
 
 	// 2. Load the tool catalog and the agent's profile. Any failure is a deny.
-	catalog, decision, decided := gate.loadToolCatalog()
-	if decided {
-		return gate.finish(request, decision, "")
-	}
-	profile, decision, decided := gate.loadProfile(request.ProfileName)
+	catalog, profile, decision, decided := gate.loadCatalogAndProfile(request.ProfileName)
 	if decided {
 		return gate.finish(request, decision, "")
 	}
@@ -112,10 +108,7 @@ func (gate *toolGateService) DecideToolCall(request models.ToolCallRequest) mode
 	}
 
 	// 7. The path must not go through a symbolic link, and no glob pattern may climb out of its folder.
-	if decision, decided := gate.checkSymbolicLinks(request.ToolName, target); decided {
-		return gate.finish(request, decision, target.writtenPath)
-	}
-	if decision, decided := checkPatternFields(request.ToolName, inputFields.patterns); decided {
+	if decision, decided := gate.checkTargetPaths(request.ToolName, target, inputFields.patterns); decided {
 		return gate.finish(request, decision, target.writtenPath)
 	}
 
@@ -128,6 +121,27 @@ func (gate *toolGateService) DecideToolCall(request models.ToolCallRequest) mode
 	return gate.finish(request, decideByEffect(request.ToolName, effect, *profile, target), target.writtenPath)
 }
 
+// loadCatalogAndProfile loads the tool catalog and the agent's profile. Any failure is a deny.
+func (gate *toolGateService) loadCatalogAndProfile(profileName string) (*models.ToolCatalog, *models.AgentProfile, models.ToolCallDecision, bool) {
+	catalog, decision, decided := gate.loadToolCatalog()
+	if decided {
+		return nil, nil, decision, true
+	}
+	profile, decision, decided := gate.loadProfile(profileName)
+	if decided {
+		return nil, nil, decision, true
+	}
+	return catalog, profile, models.ToolCallDecision{}, false
+}
+
+// checkTargetPaths denies a path that goes through a symbolic link and a glob pattern that climbs out of its folder.
+func (gate *toolGateService) checkTargetPaths(toolName string, target toolTarget, patterns []string) (models.ToolCallDecision, bool) {
+	if decision, decided := gate.checkSymbolicLinks(toolName, target); decided {
+		return decision, true
+	}
+	return checkPatternFields(toolName, patterns)
+}
+
 // finish logs the decision (deny at warn, capture at info, allow at debug) and returns it.
 // The tool input is never logged: it may hold file contents or secrets.
 func (gate *toolGateService) finish(request models.ToolCallRequest, decision models.ToolCallDecision, targetPath string) models.ToolCallDecision {
@@ -137,7 +151,7 @@ func (gate *toolGateService) finish(request models.ToolCallRequest, decision mod
 		"tool", request.ToolName,
 		"rule", decision.Rule,
 		"target_path", targetPath,
-		"reason", decision.Reason,
+		logKeyReason, decision.Reason,
 	}
 	if decision.Allow {
 		gate.logger.Debug("tool call allowed", attributes...)

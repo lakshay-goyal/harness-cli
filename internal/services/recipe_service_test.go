@@ -533,7 +533,7 @@ func TestPinRecipeNormalizesOddButValidLocks(t *testing.T) {
 	if strings.Contains(text, "null") || !strings.Contains(text, "connectors: []") || !strings.Contains(text, "prompts: []") {
 		t.Errorf("null lists must be written as []:\n%s", text)
 	}
-	if !(strings.Index(text, "email/") < strings.Index(text, "jobs/") && strings.Index(text, "jobs/") < strings.Index(text, "social/")) {
+	if strings.Index(text, "email/") >= strings.Index(text, "jobs/") || strings.Index(text, "jobs/") >= strings.Index(text, "social/") {
 		t.Errorf("the whole list must be sorted by id:\n%s", text)
 	}
 

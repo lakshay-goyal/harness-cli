@@ -5,8 +5,8 @@ import (
 	"testing"
 )
 
-// abPairedRunnerTestCause is the wrapped cause of the A/B error tests.
-var abPairedRunnerTestCause = errors.New("disk full")
+// errABPairedRunnerTestCause is the wrapped cause of the A/B error tests.
+var errABPairedRunnerTestCause = errors.New("disk full")
 
 // abPairedRunnerTestResultPath is the result path the A/B error tests name.
 const abPairedRunnerTestResultPath = ".forge-bench/ab/run-20261128T090000-a1b2c3/ab_result.json"
@@ -48,19 +48,19 @@ func TestABErrorsHaveExitCodesAndMessages(t *testing.T) {
 		},
 		{
 			name:             "arm binary unavailable",
-			err:              NewErrBenchArmUnavailable("candidate", "/work/bin/forge", "version exited 2", abPairedRunnerTestCause),
+			err:              NewErrBenchArmUnavailable("candidate", "/work/bin/forge", "version exited 2", errABPairedRunnerTestCause),
 			expectedCode:     "bench_arm_unavailable",
 			expectedExitCode: ExitCodeDependencyUnavailable,
 			expectedMessage:  `candidate binary "/work/bin/forge" cannot run: version exited 2`,
-			expectedCause:    abPairedRunnerTestCause,
+			expectedCause:    errABPairedRunnerTestCause,
 		},
 		{
 			name:             "scoring failed",
-			err:              NewErrBenchABScoringFailed("baseline", abPairedRunnerTestResultPath, abPairedRunnerTestCause),
+			err:              NewErrBenchABScoringFailed("baseline", abPairedRunnerTestResultPath, errABPairedRunnerTestCause),
 			expectedCode:     "ab_scoring_failed",
 			expectedExitCode: ExitCodeInternalError,
 			expectedMessage:  "scoring the baseline arm failed: disk full; result: " + abPairedRunnerTestResultPath,
-			expectedCause:    abPairedRunnerTestCause,
+			expectedCause:    errABPairedRunnerTestCause,
 		},
 		{
 			name:             "cancelled",
@@ -78,19 +78,19 @@ func TestABErrorsHaveExitCodesAndMessages(t *testing.T) {
 		},
 		{
 			name:             "saving the result failed",
-			err:              NewErrSavingABResult(abPairedRunnerTestCause),
+			err:              NewErrSavingABResult(errABPairedRunnerTestCause),
 			expectedCode:     "ab_result_save_failed",
 			expectedExitCode: ExitCodeInternalError,
 			expectedMessage:  "could not save the A/B result: disk full",
-			expectedCause:    abPairedRunnerTestCause,
+			expectedCause:    errABPairedRunnerTestCause,
 		},
 		{
 			name:             "preparing the run failed",
-			err:              NewErrPreparingABRun(abPairedRunnerTestCause),
+			err:              NewErrPreparingABRun(errABPairedRunnerTestCause),
 			expectedCode:     "ab_prepare_failed",
 			expectedExitCode: ExitCodeInternalError,
 			expectedMessage:  "could not prepare the A/B run: disk full",
-			expectedCause:    abPairedRunnerTestCause,
+			expectedCause:    errABPairedRunnerTestCause,
 		},
 	}
 
@@ -108,7 +108,7 @@ func TestABErrorsHaveExitCodesAndMessages(t *testing.T) {
 			if testCase.err.Error() != testCase.expectedMessage {
 				t.Errorf("expected message %q, got %q", testCase.expectedMessage, testCase.err.Error())
 			}
-			if cause != testCase.expectedCause {
+			if !errors.Is(cause, testCase.expectedCause) {
 				t.Errorf("expected Unwrap to give %v, got %v", testCase.expectedCause, cause)
 			}
 		})

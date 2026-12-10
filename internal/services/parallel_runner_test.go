@@ -90,7 +90,7 @@ func TestRunBoundedReturnsEachTasksErrorInItsSlot(t *testing.T) {
 		t.Fatalf("expected %d results, got %d", len(tasks), len(results))
 	}
 	for taskIndex := range tasks {
-		if results[taskIndex] != taskErrors[taskIndex] {
+		if !errors.Is(results[taskIndex], taskErrors[taskIndex]) {
 			t.Errorf("slot %d: expected %v, got %v", taskIndex, taskErrors[taskIndex], results[taskIndex])
 		}
 	}
@@ -241,7 +241,7 @@ func TestRunBoundedCancelledMidwaySkipsTasksNotYetStarted(t *testing.T) {
 
 	results := RunBounded(runContext, tasks, 1)
 
-	if results[0] != firstTaskError {
+	if !errors.Is(results[0], firstTaskError) {
 		t.Errorf("slot 0: expected the task's own error, got %v", results[0])
 	}
 	if !errors.Is(contextErrorSeenByFirstTask, context.Canceled) {

@@ -141,7 +141,7 @@ var (
 	knownNodeEffects  = []string{models.NodeEffectNone, models.NodeEffectRead, models.NodeEffectWrite, models.NodeEffectExternalWrite}
 	knownReplayValues = []string{models.NodeReplaySafe, models.NodeReplayUnsafe}
 	knownBackoffs     = []string{models.RetryBackoffExponential, models.RetryBackoffFixed, models.RetryBackoffNone}
-	knownSchemaTypes  = []string{"object", "array", "string", "number", "integer", "boolean", "null"}
+	knownSchemaTypes  = []string{"object", schemaTypeArray, "string", "number", "integer", "boolean", "null"}
 )
 
 // The rule messages that have no placeholder.
@@ -450,19 +450,9 @@ func checkNodeRequiredFields(nodePath string, node models.SpecNode) []models.Spe
 			problems = append(problems, specProblem(nodePath+".uses", ruleMessageActionNeedsUses))
 		}
 	case models.NodeKindLLM:
-		if isBlankSpecText(node.Prompt) {
-			problems = append(problems, specProblem(nodePath+".prompt", ruleMessageLLMNeedsPrompt))
-		}
-		if isBlankSpecText(node.Out.Schema) {
-			problems = append(problems, specProblem(nodePath+".out.schema", ruleMessageLLMNeedsSchema))
-		}
+		problems = append(problems, checkLLMRequiredFields(nodePath, node)...)
 	case models.NodeKindAgent:
-		if len(node.Tools) == 0 {
-			problems = append(problems, specProblem(nodePath+".tools", ruleMessageAgentNeedsTools))
-		}
-		if node.StepCap < 1 {
-			problems = append(problems, specProblem(nodePath+".step_cap", ruleMessageAgentNeedsStepCap))
-		}
+		problems = append(problems, checkAgentRequiredFields(nodePath, node)...)
 	case models.NodeKindCheck:
 		if len(node.Rules) == 0 {
 			problems = append(problems, specProblem(nodePath+".rules", ruleMessageCheckNeedsRules))
@@ -471,6 +461,30 @@ func checkNodeRequiredFields(nodePath string, node models.SpecNode) []models.Spe
 		if node.Human == nil || isBlankSpecText(node.Human.Channel) {
 			problems = append(problems, specProblem(nodePath+".human.channel", ruleMessageHumanNeedsChannel))
 		}
+	}
+	return problems
+}
+
+// checkLLMRequiredFields reports a missing prompt or output schema of an llm node.
+func checkLLMRequiredFields(nodePath string, node models.SpecNode) []models.SpecValidationProblem {
+	problems := []models.SpecValidationProblem{}
+	if isBlankSpecText(node.Prompt) {
+		problems = append(problems, specProblem(nodePath+".prompt", ruleMessageLLMNeedsPrompt))
+	}
+	if isBlankSpecText(node.Out.Schema) {
+		problems = append(problems, specProblem(nodePath+".out.schema", ruleMessageLLMNeedsSchema))
+	}
+	return problems
+}
+
+// checkAgentRequiredFields reports missing tools or a missing step cap of an agent node.
+func checkAgentRequiredFields(nodePath string, node models.SpecNode) []models.SpecValidationProblem {
+	problems := []models.SpecValidationProblem{}
+	if len(node.Tools) == 0 {
+		problems = append(problems, specProblem(nodePath+".tools", ruleMessageAgentNeedsTools))
+	}
+	if node.StepCap < 1 {
+		problems = append(problems, specProblem(nodePath+".step_cap", ruleMessageAgentNeedsStepCap))
 	}
 	return problems
 }
@@ -520,18 +534,32 @@ func checkNodeReliability(nodePath string, node models.SpecNode, knownNodeIDs ma
 	if node.RateLimit != "" && !rateLimitPattern.MatchString(node.RateLimit) {
 		problems = append(problems, specProblem(nodePath+".rate_limit", ruleMessageBadRateLimit))
 	}
+	problems = append(problems, checkNodeTimeouts(nodePath, node)...)
+	problems = append(problems, checkNodeCovers(nodePath, node.Covers)...)
+	return append(problems, checkNodeOnFailRoute(nodePath, node.OnFail, knownNodeIDs)...)
+}
+
+// checkNodeTimeouts checks the node timeout and the human timeout (W27).
+func checkNodeTimeouts(nodePath string, node models.SpecNode) []models.SpecValidationProblem {
+	problems := []models.SpecValidationProblem{}
 	if node.Timeout != "" && !isPositiveDuration(node.Timeout) {
 		problems = append(problems, specProblem(nodePath+".timeout", ruleMessageBadTimeout))
 	}
 	if node.Human != nil && node.Human.Timeout != "" && !isPositiveDuration(node.Human.Timeout) {
 		problems = append(problems, specProblem(nodePath+".human.timeout", ruleMessageBadTimeout))
 	}
-	for index, criterion := range node.Covers {
+	return problems
+}
+
+// checkNodeCovers checks that every covered criterion id has the right shape (W28).
+func checkNodeCovers(nodePath string, covers []string) []models.SpecValidationProblem {
+	problems := []models.SpecValidationProblem{}
+	for index, criterion := range covers {
 		if !coversPattern.MatchString(criterion) {
 			problems = append(problems, specProblem(fmt.Sprintf("%s.covers[%d]", nodePath, index), ruleMessageBadCovers))
 		}
 	}
-	return append(problems, checkNodeOnFailRoute(nodePath, node.OnFail, knownNodeIDs)...)
+	return problems
 }
 
 // checkNodeRetry checks retry max, backoff and every retry event (W25).

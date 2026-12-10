@@ -176,9 +176,16 @@ func readHTMLTag(content string, nameStart int) (string, int, bool) {
 		nameEnd++
 	}
 	tagName := strings.ToLower(content[nameStart:nameEnd])
+	afterTag, selfClosing := findTagEnd(content, nameEnd)
+	return tagName, afterTag, selfClosing
+}
+
+// findTagEnd scans from the end of the tag name to the closing ">", skipping quoted attribute values. It
+// returns the index just after ">" (or the content length when there is none) and whether the tag ends in "/>".
+func findTagEnd(content string, from int) (int, bool) {
 	openQuote := byte(0)
 	previousCharacter := byte(0)
-	for index := nameEnd; index < len(content); index++ {
+	for index := from; index < len(content); index++ {
 		character := content[index]
 		if openQuote != 0 {
 			if character == openQuote {
@@ -186,18 +193,23 @@ func readHTMLTag(content string, nameStart int) (string, int, bool) {
 			}
 			continue
 		}
-		if (character == '"' || character == '\'') && previousCharacter == '=' {
+		if startsQuotedValue(character, previousCharacter) {
 			openQuote = character
 			continue
 		}
 		if character == '>' {
-			return tagName, index + 1, previousCharacter == '/'
+			return index + 1, previousCharacter == '/'
 		}
 		if !isASCIISpace(rune(character)) {
 			previousCharacter = character
 		}
 	}
-	return tagName, len(content), false
+	return len(content), false
+}
+
+// startsQuotedValue reports whether a quote character right after "=" opens an attribute value.
+func startsQuotedValue(character byte, previousCharacter byte) bool {
+	return (character == '"' || character == '\'') && previousCharacter == '='
 }
 
 // tidyExtractedLines collapses the whitespace inside every line, drops empty lines and joins the rest.

@@ -25,8 +25,8 @@ const (
 	benchContributionTestHomeDirectory = "/Users/janedoe"
 )
 
-// benchContributionTestDeleteError is the failure of a delete during cleanup, distinct from testutil.ErrDiskFull.
-var benchContributionTestDeleteError = errors.New("delete refused")
+// errBenchContributionTestDeleteError is the failure of a delete during cleanup, distinct from testutil.ErrDiskFull.
+var errBenchContributionTestDeleteError = errors.New("delete refused")
 
 // benchContributionTestAnthropicKey is an Anthropic-shaped test key, built by concatenation (S13 practice).
 var benchContributionTestAnthropicKey = "sk-ant-" + "a1B2a1B2a1B2a1B2a1B2a1B2"
@@ -53,7 +53,7 @@ type benchContributionRecordingStore struct {
 	storage.FileStore
 	calls            []benchContributionStoreCall
 	failWriteSuffix  string // a WriteFile of a path with this suffix fails with testutil.ErrDiskFull
-	failDelete       bool   // every DeleteFile fails with benchContributionTestDeleteError
+	failDelete       bool   // every DeleteFile fails with errBenchContributionTestDeleteError
 	failReadPath     string // ReadFile of this path fails with testutil.ErrDiskFull; FileExists says it exists
 	failExistsSuffix string // FileExists of a path with this suffix fails with testutil.ErrDiskFull
 }
@@ -104,7 +104,7 @@ func (store *benchContributionRecordingStore) ListFiles(relativeDirectory string
 func (store *benchContributionRecordingStore) DeleteFile(relativePath string) error {
 	store.calls = append(store.calls, benchContributionStoreCall{"DeleteFile", relativePath})
 	if store.failDelete {
-		return benchContributionTestDeleteError
+		return errBenchContributionTestDeleteError
 	}
 	return store.FileStore.DeleteFile(relativePath)
 }

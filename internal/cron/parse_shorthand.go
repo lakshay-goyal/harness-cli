@@ -50,7 +50,7 @@ func parseDailyOrWeekday(expression string, words []string) (Schedule, error) {
 		Months:      integerRange(1, 12),
 		DaysOfWeek:  integerRange(0, 6),
 	}
-	if strings.ToLower(words[0]) == keywordWeekday {
+	if strings.EqualFold(words[0], keywordWeekday) {
 		schedule.Form = FormWeekday
 		schedule.Canonical = fmt.Sprintf("%d %d * * 1-5", minute, hour)
 		schedule.DaysOfWeek = integerRange(1, 5)

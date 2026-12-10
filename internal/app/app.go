@@ -184,36 +184,41 @@ func newApplication(appConfig config.Config, forgeFileStore storage.FileStore, p
 	}
 	addDisclosingDesignService(application, builtRepositories)
 	addSpecDiagramService(application, builtRepositories)
-	err = addWaveSixServices(application, builtRepositories, forgeFileStore)
-	if err != nil {
-		return nil, err
-	}
-	err = addWaveSevenServices(application, builtRepositories)
-	if err != nil {
-		return nil, err
-	}
-	err = addLiveProbeService(application, builtRepositories, forgeFileStore)
-	if err != nil {
-		return nil, err
-	}
-	err = addWaveEightServices(application, builtRepositories, forgeFileStore)
-	if err != nil {
-		return nil, err
-	}
-	err = addAblationServices(application, builtRepositories, forgeFileStore)
-	if err != nil {
-		return nil, err
-	}
-	err = addWaveNineServices(application, builtRepositories)
-	if err != nil {
-		return nil, err
-	}
-	addWaveTenServices(application)
-	err = addWaveTwelveServices(application, builtRepositories, forgeFileStore)
+	err = addLaterWaveServices(application, builtRepositories, forgeFileStore)
 	if err != nil {
 		return nil, err
 	}
 	return application, nil
+}
+
+// addLaterWaveServices builds the services of waves six to twelve, in the order the waves were added.
+func addLaterWaveServices(application *App, builtRepositories repositorySet, forgeFileStore storage.FileStore) error {
+	err := addWaveSixServices(application, builtRepositories, forgeFileStore)
+	if err != nil {
+		return err
+	}
+	err = addWaveSevenServices(application, builtRepositories)
+	if err != nil {
+		return err
+	}
+	err = addLiveProbeService(application, builtRepositories, forgeFileStore)
+	if err != nil {
+		return err
+	}
+	err = addWaveEightServices(application, builtRepositories, forgeFileStore)
+	if err != nil {
+		return err
+	}
+	err = addAblationServices(application, builtRepositories)
+	if err != nil {
+		return err
+	}
+	err = addWaveNineServices(application, builtRepositories)
+	if err != nil {
+		return err
+	}
+	addWaveTenServices(application)
+	return addWaveTwelveServices(application, builtRepositories, forgeFileStore)
 }
 
 // repositorySet holds every repository, built once and shared by every service that needs it.
@@ -807,7 +812,7 @@ func addDeployServices(application *App, builtRepositories repositorySet, forgeF
 	deployConfig, err := config.LoadDeployConfig()
 	if err != nil {
 		application.DeployService = unavailableDeployService{reason: err} // fail on first use, not at start-up
-		return nil
+		return nil                                                        //nolint:nilerr // a bad deploy setting must not stop start-up: the stand-in reports it on first use
 	}
 	application.DeployService = services.NewDeployService(services.DeployDependencies{
 		PhaseService: application.PhaseService, IntentService: application.IntentService,
@@ -945,7 +950,7 @@ func newAgentEvalRunner(application *App, builtRepositories repositorySet, proje
 	forgeDirectory string) (services.AgentEvalRunner, error) {
 	sidecarConfig, err := config.LoadSidecarConfig()
 	if err != nil {
-		return nil, nil // recorded runs only: agent nodes stay unknown (fail closed)
+		return nil, nil //nolint:nilerr // recorded runs only: agent nodes stay unknown (fail closed)
 	}
 	agentEvalRunner, err := services.NewAgentSDKEvalRunner(services.AgentSDKEvalRunnerDependencies{
 		TemplateFiles: assets.AgentSDKTemplateFiles, HashSpec: application.SpecService.SpecHash,
@@ -1068,7 +1073,7 @@ func newFixLoopService(application *App, builtRepositories repositorySet, projec
 	verifyService services.VerifyService) (services.FixLoopService, error) {
 	fixConfig, err := config.LoadFixConfig()
 	if err != nil {
-		return unavailableFixLoopService{reason: err}, nil
+		return unavailableFixLoopService{reason: err}, nil //nolint:nilerr // a bad fix setting must not stop start-up: the stand-in reports it on first use
 	}
 	fixLoopService, err := services.NewFixLoopService(newFixLoopDependencies(application, builtRepositories, verifyService),
 		services.FixLoopSettings{
@@ -1376,7 +1381,7 @@ func addLiveProbeService(application *App, builtRepositories repositorySet, forg
 
 // addAblationServices builds the no-research services and the ablated bench runner (S75 steps 1-6 and 8).
 // The ablated pipelines need the pipeline dependencies, so addWaveNineServices builds them.
-func addAblationServices(application *App, builtRepositories repositorySet, forgeFileStore storage.FileStore) error {
+func addAblationServices(application *App, builtRepositories repositorySet) error {
 	forgeDirectory, err := absoluteForgeDirectory(application.Config)
 	if err != nil {
 		return err

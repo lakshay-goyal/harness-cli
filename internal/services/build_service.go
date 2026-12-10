@@ -106,10 +106,7 @@ type buildRun struct {
 // compiled again (load check) and the build_compiled gate is recorded.
 func (service *buildService) Build(ctx context.Context) (models.BuildResult, error) {
 	// 1. Check the settings, and that no canary or live deployment runs the files a build rewrites.
-	if err := service.guardBuildSettings(); err != nil {
-		return models.BuildResult{}, err
-	}
-	if err := guardNoActiveDeployment(service.deploymentRepository, service.logger, buildAction); err != nil {
+	if err := service.guardBuildCanStart(); err != nil {
 		return models.BuildResult{}, err
 	}
 	// 2. Start (or resume) the build phase; its error passes through unchanged.
@@ -147,14 +144,27 @@ func (service *buildService) Build(ctx context.Context) (models.BuildResult, err
 		return service.finishBuild(result, buildCancelledWhenContextEnded(ctx, err))
 	}
 	// 9. Record the build_compiled gate, then complete the phase.
-	if err := service.phaseService.RecordGate(service.buildCompiledGate(result)); err != nil {
-		return service.finishBuild(result, err)
-	}
-	if err := service.phaseService.CompletePhase(models.PhaseBuild); err != nil {
+	if err := service.recordGateAndCompletePhase(result); err != nil {
 		return service.finishBuild(result, err)
 	}
 	result.GateApproved = true
 	return service.finishBuild(result, nil)
+}
+
+// guardBuildCanStart checks the settings, and that no canary or live deployment runs the files a build rewrites.
+func (service *buildService) guardBuildCanStart() error {
+	if err := service.guardBuildSettings(); err != nil {
+		return err
+	}
+	return guardNoActiveDeployment(service.deploymentRepository, service.logger, buildAction)
+}
+
+// recordGateAndCompletePhase records the build_compiled gate, then completes the build phase.
+func (service *buildService) recordGateAndCompletePhase(result models.BuildResult) error {
+	if err := service.phaseService.RecordGate(service.buildCompiledGate(result)); err != nil {
+		return err
+	}
+	return service.phaseService.CompletePhase(models.PhaseBuild)
 }
 
 // loadBuildRun loads the spec, the intent, the builder profile and its system prompt; errors pass through unchanged.
@@ -335,7 +345,7 @@ func (service *buildService) runBuilderOnce(ctx context.Context, run *buildRun, 
 	}
 	output, problem := ParseNodeBodyOutput(runResult.StructuredOutputJSON, promptInput.Node)
 	if problem != nil {
-		return models.NodeBodyOutput{}, problem.Error(), nil
+		return models.NodeBodyOutput{}, problem.Error(), nil //nolint:nilerr // an unparsable builder answer is a problem text for the retry, not a failure
 	}
 	return output, "", nil
 }

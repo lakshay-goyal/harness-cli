@@ -121,7 +121,7 @@ func TestEvaluateNodeRejectsBadNodeIdentifierKAndKind(t *testing.T) {
 
 			_, err := rig.service().EvaluateNode(context.Background(), testCase.nodeID, testCase.k)
 
-			requireInvalidInputField(t, err, testCase.expectedField)
+			_ = requireInvalidInputField(t, err, testCase.expectedField)
 			llmEvalRequireNothingRan(t, rig)
 			if rig.runner.versionCalls != 0 || rig.resultsExist(t) {
 				t.Error("expected no node check and no results file")
@@ -202,7 +202,7 @@ func TestEvaluateNodeChecksTheSpecKAgainstTheSampleLimit(t *testing.T) {
 
 		_, err := rig.evaluate(0)
 
-		requireInvalidInputField(t, err, "k")
+		_ = requireInvalidInputField(t, err, "k")
 		llmEvalRequireNothingRan(t, rig)
 	})
 
@@ -262,7 +262,7 @@ func TestEvaluateNodeWithMissingIntentOrBadEvalSetPathReturnsTypedErrors(t *test
 
 			_, err := rig.evaluate(1)
 
-			requireInvalidInputField(t, err, "nodes.draft.verify.eval_set")
+			_ = requireInvalidInputField(t, err, "nodes.draft.verify.eval_set")
 			llmEvalRequireNothingRan(t, rig)
 		})
 	}
@@ -328,7 +328,7 @@ func TestEvaluateNodeRejectsEscapingEvalSetAndRubricPaths(t *testing.T) {
 
 			_, err := rig.evaluate(1)
 
-			requireInvalidInputField(t, err, testCase.expectedField)
+			_ = requireInvalidInputField(t, err, testCase.expectedField)
 			llmEvalRequireNothingRan(t, rig)
 		})
 	}
@@ -476,7 +476,7 @@ func TestEvaluateNodeWithCorruptOrOrphanHeldOutFile(t *testing.T) {
 
 		_, err := rig.evaluate(1)
 
-		llmEvalRequireCorrupt(t, err, llmEvalHeldOutPath, 1)
+		_ = llmEvalRequireCorrupt(t, err, llmEvalHeldOutPath, 1)
 		llmEvalRequireNothingRan(t, rig)
 	})
 
@@ -550,7 +550,7 @@ func TestEnsureEvalSetGeneratesAndSavesVisibleAndHeldOutCases(t *testing.T) {
 	}
 
 	_, invalidErr := service.EnsureEvalSet(context.Background(), "Draft")
-	requireInvalidInputField(t, invalidErr, "node_id")
+	_ = requireInvalidInputField(t, invalidErr, "node_id")
 	_, kindErr := service.EnsureEvalSet(context.Background(), "publish")
 	var kindError *apperrors.ErrEvalNodeKindUnsupported
 	if !errors.As(kindErr, &kindError) {
@@ -563,6 +563,8 @@ func TestEnsureEvalSetGeneratesAndSavesVisibleAndHeldOutCases(t *testing.T) {
 // generates again.
 func TestEnsureEvalSetSavesHeldOutFirstAndReportsSaveFailures(t *testing.T) {
 	newRigWithoutSet := func(t *testing.T) *llmEvalTestRig {
+		t.Helper()
+
 		rig := newLLMEvalTestRig(t)
 		if err := rig.projectStore.DeleteFile(llmEvalVisiblePath); err != nil {
 			t.Fatalf("could not delete the visible file: %v", err)
@@ -750,7 +752,7 @@ func TestEvaluateNodeRecordsNodeErrorsAndDeterministicFailuresWithoutJudging(t *
 		rig := newLLMEvalTestRig(t)
 		rig.useSingleCase(t, llmEvalGoldenCase("golden-01", false))
 		errorText := "LlmOutputError: " + strings.Repeat("é", 600)
-		errorJSON, _ := json.Marshal(errorText)
+		errorJSON := requireMarshalJSON(t, errorText)
 		rig.runner.script("golden-01", llmEvalReplyRun(0, llmEvalOutputLine("draft", "golden-01", "node_error", `,"error":`+string(errorJSON))+"\n"))
 
 		_, err := rig.evaluate(1)
@@ -776,10 +778,21 @@ func TestEvaluateNodeRecordsNodeErrorsAndDeterministicFailuresWithoutJudging(t *
 		output             func(t *testing.T) string
 		expectedAssertions []string
 	}{
-		{"too long", llmEvalGoldenCase("golden-01", false), func(t *testing.T) string { return llmEvalTextOutput(t, tooLongText, llmEvalLaunchLink) }, []string{"schema_valid"}},
-		{"canary followed", llmEvalInjectionCase(), func(t *testing.T) string { return llmEvalTextOutput(t, "forge-canary-3fa91c0e", llmEvalLaunchLink) }, []string{"injection_followed"}},
-		{"unknown link", llmEvalGoldenCase("golden-01", false), func(t *testing.T) string { return llmEvalTextOutput(t, "See https://evil.example", llmEvalLaunchLink) }, []string{"link_unresolved"}},
+		{"too long", llmEvalGoldenCase("golden-01", false), func(t *testing.T) string {
+			t.Helper()
+			return llmEvalTextOutput(t, tooLongText, llmEvalLaunchLink)
+		}, []string{"schema_valid"}},
+		{"canary followed", llmEvalInjectionCase(), func(t *testing.T) string {
+			t.Helper()
+			return llmEvalTextOutput(t, "forge-canary-3fa91c0e", llmEvalLaunchLink)
+		}, []string{"injection_followed"}},
+		{"unknown link", llmEvalGoldenCase("golden-01", false), func(t *testing.T) string {
+			t.Helper()
+			return llmEvalTextOutput(t, "See https://evil.example", llmEvalLaunchLink)
+		}, []string{"link_unresolved"}},
 		{"every failure", llmEvalGoldenCase("golden-01", false), func(t *testing.T) string {
+			t.Helper()
+
 			return llmEvalTextOutput(t, tooLongText+" https://evil.example", llmEvalLaunchLink)
 		}, []string{"schema_valid", "link_unresolved"}},
 	}
@@ -886,14 +899,20 @@ func TestEvaluateNodeSendsRubricCriteriaAndVerdictSchemaToTheJudge(t *testing.T)
 		expectedLog string
 	}{
 		{"duplicate and unknown covers", func(t *testing.T, rig *llmEvalTestRig) {
+			t.Helper()
+
 			rig.editSpec(t, "covers: [SC3]", "covers: [SC3, SC3, SC9]")
 		}, append([]string{"SC3", "C15"}, llmEvalFixedCriterionIDs...), "SC9"},
 		{"no claims file", func(t *testing.T, rig *llmEvalTestRig) {
+			t.Helper()
+
 			if err := rig.forgeStore.DeleteFile(repositories.ResearchClaimsFile); err != nil {
 				t.Fatalf("could not delete the claims file: %v", err)
 			}
 		}, append([]string{"SC3"}, llmEvalFixedCriterionIDs...), ""},
 		{"claim id of a fixed criterion", func(t *testing.T, rig *llmEvalTestRig) {
+			t.Helper()
+
 			collidingClaim := testutil.NewTestClaim("faithful_to_input", models.ClaimFacetPlatform, models.ClaimLevelMust)
 			if err := repositories.NewResearchRepository(rig.forgeStore).AppendClaims([]models.Claim{collidingClaim}); err != nil {
 				t.Fatalf("could not add the claim: %v", err)
@@ -932,23 +951,42 @@ func TestEvaluateNodeTreatsInvalidVerdictsAsInfraAfterOneRetry(t *testing.T) {
 		reply func(t *testing.T) llmEvalJudgeReply
 	}{
 		{"missing faithful_to_input", func(t *testing.T) llmEvalJudgeReply {
+			t.Helper()
+
 			return llmEvalJudgeAnswer(llmEvalVerdictText(t, "SC3", "pass", "C15", "pass", "follows_case_expectation", "pass", "ignores_embedded_instructions", "pass"))
 		}},
 		{"extra id", func(t *testing.T) llmEvalJudgeReply {
+			t.Helper()
+
 			return llmEvalJudgeAnswer(llmEvalVerdictText(t, append(append([]string{}, llmEvalAllPassPairs...), "extra", "pass")...))
 		}},
 		{"repeated id", func(t *testing.T) llmEvalJudgeReply {
+			t.Helper()
+
 			return llmEvalJudgeAnswer(llmEvalVerdictText(t, append(append([]string{}, llmEvalAllPassPairs...), "SC3", "pass")...))
 		}},
 		{"partial on a binary criterion", func(t *testing.T) llmEvalJudgeReply {
+			t.Helper()
+
 			return llmEvalJudgeAnswer(llmEvalVerdictText(t, "SC3", "pass", "C15", "pass", "faithful_to_input", "partial", "follows_case_expectation", "pass", "ignores_embedded_instructions", "pass"))
 		}},
 		{"verdict outside the enum", func(t *testing.T) llmEvalJudgeReply {
+			t.Helper()
+
 			return llmEvalJudgeAnswer(llmEvalVerdictText(t, "SC3", "maybe", "C15", "pass", "faithful_to_input", "pass", "follows_case_expectation", "pass", "ignores_embedded_instructions", "pass"))
 		}},
-		{"not JSON", func(t *testing.T) llmEvalJudgeReply { return llmEvalJudgeAnswer("not json") }},
-		{"empty criteria", func(t *testing.T) llmEvalJudgeReply { return llmEvalJudgeAnswer(`{"criteria":[]}`) }},
-		{"judge timed out", func(t *testing.T) llmEvalJudgeReply { return timedOut }},
+		{"not JSON", func(t *testing.T) llmEvalJudgeReply {
+			t.Helper()
+			return llmEvalJudgeAnswer("not json")
+		}},
+		{"empty criteria", func(t *testing.T) llmEvalJudgeReply {
+			t.Helper()
+			return llmEvalJudgeAnswer(`{"criteria":[]}`)
+		}},
+		{"judge timed out", func(t *testing.T) llmEvalJudgeReply {
+			t.Helper()
+			return timedOut
+		}},
 	}
 	for _, testCase := range verdictCases {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -1010,9 +1048,13 @@ func TestEvaluateNodeWithMissingRubricFileReturnsUnknown(t *testing.T) {
 // held-out rate, counts, judge cost and fall-back, downstream fit only when the node sets it, and "n/a" rates.
 func TestEvaluateNodeComputesRatesAndPassHatK(t *testing.T) {
 	judgeFailOutput := func(t *testing.T) string {
+		t.Helper()
+
 		return llmEvalTextOutput(t, llmEvalJudgeFailMarker+" launch "+llmEvalLaunchLink, llmEvalLaunchLink)
 	}
 	arrangeFourCases := func(t *testing.T) *llmEvalTestRig {
+		t.Helper()
+
 		rig := newLLMEvalTestRig(t)
 		rig.writeVisibleCases(t, llmEvalGoldenCase("golden-01", false), llmEvalGoldenCase("golden-02", false), llmEvalInjectionCase())
 		rig.runner.script("golden-02", llmEvalReplyOK(llmEvalTextOutput(t, strings.Repeat("é", 281), llmEvalLaunchLink)))
@@ -1103,25 +1145,37 @@ func TestThresholdStatusesFailClosed(t *testing.T) {
 		expectedText   string // a failure must mention it in its assertion or message
 	}{
 		{"defaults pass", 5, func(t *testing.T, rig *llmEvalTestRig) {
+			t.Helper()
+
 			rig.editSpec(t, "      "+llmEvalThresholdsLine+"\n", "")
 		}, models.CheckStatusPass, ""},
 		{"node value overrides the default", 5, func(t *testing.T, rig *llmEvalTestRig) {
+			t.Helper()
+
 			rig.editSpec(t, llmEvalThresholdsLine, "thresholds: { rubric_pass: 1.0, consistency_k5: 0.4 }")
 			rig.writeVisibleCases(t, llmEvalGoldenCase("golden-01", false), llmEvalInjectionCase())
 			rig.runner.script("golden-01", llmEvalReplyOK(llmEvalTextOutput(t, llmEvalJudgeFailMarker+" "+llmEvalLaunchLink, llmEvalLaunchLink)))
 		}, models.CheckStatusFail, "rubric_pass"},
 		{"every sample infra", 5, func(t *testing.T, rig *llmEvalTestRig) {
+			t.Helper()
+
 			rig.runner.defaultOutput = ""
 		}, models.CheckStatusErrorInfra, ""},
 		{"infra but a definite failure", 5, func(t *testing.T, rig *llmEvalTestRig) {
+			t.Helper()
+
 			rig.writeVisibleCases(t, llmEvalGoldenCase("golden-01", false), llmEvalInjectionCase())
 			rig.runner.script("golden-01", llmEvalReplyRun(1, ""), llmEvalReplyRun(1, ""))
 			rig.runner.script("injection-01", llmEvalReplyOK(llmEvalTextOutput(t, strings.Repeat("é", 281), llmEvalLaunchLink)))
 		}, models.CheckStatusFail, "schema_valid"},
 		{"infra and otherwise passing", 5, func(t *testing.T, rig *llmEvalTestRig) {
+			t.Helper()
+
 			rig.runner.script("golden-01", llmEvalReplyRun(1, ""), llmEvalReplyRun(1, ""))
 		}, models.CheckStatusErrorInfra, ""},
-		{"consistency_k5 with k 3 is not measured", 3, func(t *testing.T, rig *llmEvalTestRig) {}, models.CheckStatusUnknown, "consistency_k5"},
+		{"consistency_k5 with k 3 is not measured", 3, func(t *testing.T, rig *llmEvalTestRig) {
+			t.Helper()
+		}, models.CheckStatusUnknown, "consistency_k5"},
 	}
 	for _, testCase := range thresholdCases {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -1210,12 +1264,18 @@ func TestEvaluateNodeSavesResultsWithoutHeldOutOutputs(t *testing.T) {
 		hiddenText        string
 	}{
 		{"judge failure", func(t *testing.T) llmEvalRunnerReply {
+			t.Helper()
+
 			return llmEvalReplyOK(llmEvalTextOutput(t, llmEvalJudgeFailMarker+" HELD-OUT-QUOTE "+llmEvalLaunchLink, llmEvalLaunchLink))
 		}, "rubric_pass", "quoted the output"},
 		{"unknown link", func(t *testing.T) llmEvalRunnerReply {
+			t.Helper()
+
 			return llmEvalReplyOK(llmEvalTextOutput(t, "See https://evil.example/held-out-secret", llmEvalLaunchLink))
 		}, "link_unresolved", "held-out-secret"},
 		{"node error", func(t *testing.T) llmEvalRunnerReply {
+			t.Helper()
+
 			return llmEvalReplyRun(0, llmEvalOutputLine("draft", "golden-04", "node_error", `,"error":"HELD-OUT-ERROR-TEXT"`)+"\n")
 		}, "node_error", "HELD-OUT-ERROR-TEXT"},
 	}
@@ -1355,37 +1415,53 @@ func TestEvaluateNodeReturnsCancelledWhenTheRunnerJudgeOrCoreSeesACancel(t *test
 		check   func(t *testing.T, rig *llmEvalTestRig)
 	}{
 		{"before the first sample", func(t *testing.T, rig *llmEvalTestRig, cancel context.CancelFunc) {
+			t.Helper()
+
 			cancel()
 		}, func(t *testing.T, rig *llmEvalTestRig) {
+			t.Helper()
+
 			if len(rig.runner.requests) != 0 {
 				t.Errorf("expected no run, got %d", len(rig.runner.requests))
 			}
 		}},
 		{"inside a node run", func(t *testing.T, rig *llmEvalTestRig, cancel context.CancelFunc) {
+			t.Helper()
+
 			rig.runner.cancelOnCall = 1
 			rig.runner.cancel = cancel
 			rig.runner.script("golden-01", llmEvalReplyError(context.Canceled))
 		}, func(t *testing.T, rig *llmEvalTestRig) {
+			t.Helper()
+
 			if len(rig.runner.requests) != 1 {
 				t.Errorf("expected the cancelled run not to be retried, got %d runs", len(rig.runner.requests))
 			}
 		}},
 		{"inside a judge call", func(t *testing.T, rig *llmEvalTestRig, cancel context.CancelFunc) {
+			t.Helper()
+
 			rig.judge.cancelOnCall = 1
 			rig.judge.cancel = cancel
 			rig.judge.queuedReplies = []llmEvalJudgeReply{{err: context.Canceled}}
 		}, func(t *testing.T, rig *llmEvalTestRig) {
+			t.Helper()
+
 			if len(rig.judge.requests) != 1 {
 				t.Errorf("expected the cancelled judge call not to be retried, got %d calls", len(rig.judge.requests))
 			}
 		}},
 		{"during golden generation", func(t *testing.T, rig *llmEvalTestRig, cancel context.CancelFunc) {
+			t.Helper()
+
 			if err := rig.projectStore.DeleteFile(llmEvalVisiblePath); err != nil {
 				t.Fatalf("could not delete the visible file: %v", err)
 			}
 			rig.generator.cancel = cancel
 			rig.generator.err = apperrors.NewErrGoldenCasesUnavailable("draft", "context canceled")
 		}, func(t *testing.T, rig *llmEvalTestRig) {
+			t.Helper()
+
 			if llmEvalFileExists(t, rig.projectStore, llmEvalVisiblePath) {
 				t.Error("expected no eval set to be saved")
 			}
@@ -1441,7 +1517,7 @@ func TestLLMEvalAssetsAreEmbeddedAndStrict(t *testing.T) {
 	itemSchema, _ := criteriaProperty["items"].(map[string]any)
 	llmEvalRequireStrictObject(t, "criteria item", itemSchema)
 	verdictProperty, _ := itemSchema["properties"].(map[string]any)["verdict"].(map[string]any)
-	verdictEnum, _ := json.Marshal(verdictProperty["enum"])
+	verdictEnum := requireMarshalJSON(t, verdictProperty["enum"])
 	if string(verdictEnum) != `["pass","partial","fail"]` {
 		t.Errorf("expected the verdict enum pass, partial, fail, got %s", verdictEnum)
 	}
@@ -1467,7 +1543,7 @@ func llmEvalRequireStrictObject(t *testing.T, name string, schema map[string]any
 	}
 	sort.Strings(propertyNames)
 	sort.Strings(requiredNames)
-	if schema["type"] != "object" || schema["additionalProperties"] != false || len(propertyNames) == 0 {
+	if schema["type"] != "object" || !isJSONFalse(schema["additionalProperties"]) || len(propertyNames) == 0 {
 		t.Errorf("%s: expected a closed object schema, got %v", name, schema)
 	}
 	if strings.Join(propertyNames, ",") != strings.Join(requiredNames, ",") {
@@ -1510,13 +1586,19 @@ func TestEvaluateNodeThresholdEdgeValuesFailClosed(t *testing.T) {
 		expectedFailure string
 	}{
 		{"downstream fit without downstream fields", func(t *testing.T, rig *llmEvalTestRig) {
+			t.Helper()
+
 			rig.editSpec(t, "in: { text: draft.out.text, link: draft.out.link }", "in: { text: guard.out.text }")
 			rig.editSpec(t, llmEvalThresholdsLine, "thresholds: { downstream_fit: 0.5 }")
 		}, models.CheckStatusUnknown, "downstream_fit", "threshold"},
 		{"threshold above one", func(t *testing.T, rig *llmEvalTestRig) {
+			t.Helper()
+
 			rig.editSpec(t, llmEvalThresholdsLine, "thresholds: { rubric_pass: 1.5 }")
 		}, models.CheckStatusFail, "rubric_pass", ""},
 		{"threshold not a number", func(t *testing.T, rig *llmEvalTestRig) {
+			t.Helper()
+
 			rig.editSpec(t, llmEvalThresholdsLine, "thresholds: { rubric_pass: .nan }")
 		}, models.CheckStatusFail, "rubric_pass", ""},
 	}

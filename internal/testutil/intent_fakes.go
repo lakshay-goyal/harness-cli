@@ -60,9 +60,9 @@ func NewJobSearchIntent() *models.IntentContract {
 			"only use sources whose terms allow automated access",
 		},
 		SuccessCriteria: []models.SuccessCriterion{
-			{ID: "SC1", Text: "≥80% of surfaced jobs match all hard preferences", Check: models.CriterionCheckDeterministic},
+			{ID: fixtureCriterionOneID, Text: "≥80% of surfaced jobs match all hard preferences", Check: models.CriterionCheckDeterministic},
 			{ID: "SC2", Text: "no job is surfaced twice", Check: models.CriterionCheckDeterministic},
-			{ID: "SC3", Text: "cover letters cite 2+ specifics from the posting", Check: models.CriterionCheckJudge, Rubric: "rubric/cover-letter.md"},
+			{ID: fixtureCriterionThreeID, Text: "cover letters cite 2+ specifics from the posting", Check: models.CriterionCheckJudge, Rubric: "rubric/cover-letter.md"},
 			{ID: "SC4", Text: "daily digest arrives by 08:30 local", Check: models.CriterionCheckSimulatedClock},
 		},
 		Budget:        models.IntentBudget{LLMUSDPerMonth: 15},

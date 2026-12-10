@@ -179,7 +179,7 @@ func TestRunIntakeTreatsCriteriaAnswerWithoutCriteriaListAsUndecodable(t *testin
 
 			_, err := harness.runIntake(intakeTestRequest())
 
-			intakeRequireDraftIncomplete(t, err)
+			_ = intakeRequireDraftIncomplete(t, err)
 			if saved := harness.savedIntent(t); len(saved.SuccessCriteria) != 0 {
 				t.Errorf("expected no criteria saved, got %+v", saved.SuccessCriteria)
 			}

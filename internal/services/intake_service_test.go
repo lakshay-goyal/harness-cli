@@ -1,6 +1,7 @@
 package services
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -26,7 +27,7 @@ func intakeRequireClosedObjects(t *testing.T, node any, path string) {
 
 	switch value := node.(type) {
 	case map[string]any:
-		if value["type"] == "object" && value["additionalProperties"] != false {
+		if value["type"] == "object" && !isJSONFalse(value["additionalProperties"]) {
 			t.Errorf("%s: object without additionalProperties: false", path)
 		}
 		for key, child := range value {
@@ -436,7 +437,7 @@ func TestRunIntakeTwiceReplacesTheUnsignedDraft(t *testing.T) {
 
 	requireNoError(t, secondError, "second RunIntake")
 	secondBytes := harness.fileBytes(t, intakeTestIntentFileName)
-	if string(firstBytes) != string(secondBytes) {
+	if !bytes.Equal(firstBytes, secondBytes) {
 		t.Errorf("expected the same draft after a rerun:\nfirst:\n%s\nsecond:\n%s", firstBytes, secondBytes)
 	}
 	files, listError := harness.memoryStore.ListFiles("")

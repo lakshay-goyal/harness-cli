@@ -167,7 +167,7 @@ func (fetcher *webFetcher) checkRedirect(request *http.Request, via []*http.Requ
 // send makes one GET with the neutral headers (R06). A refusal from a redirect or the dial guard comes back
 // as *apperrors.ErrPageFetchRefused for targetURL; any other failure is the raw error.
 func (fetcher *webFetcher) send(ctx context.Context, targetURL string) (*http.Response, error) {
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, targetURL, nil)
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, targetURL, http.NoBody)
 	if err != nil {
 		return nil, apperrors.NewErrPageFetchRefused(targetURL, apperrors.FetchRefusedUnsupportedURL, "request")
 	}
@@ -198,14 +198,24 @@ func checkPageResponse(pageURL string, response *http.Response) (string, string,
 	if err != nil {
 		return "", "", apperrors.NewErrPageFetchRefused(pageURL, apperrors.FetchRefusedUnsupportedContent, "")
 	}
-	if mediaType != MediaTypeHTML && mediaType != MediaTypeXHTML && mediaType != MediaTypePlainText {
+	if !isSupportedMediaType(mediaType) {
 		return "", "", apperrors.NewErrPageFetchRefused(pageURL, apperrors.FetchRefusedUnsupportedContent, "")
 	}
 	charset := strings.ToLower(parameters[charsetParameter])
-	if charset != "" && charset != charsetUTF8 && charset != charsetASCII && charset != charsetLatin1 {
+	if !isSupportedCharset(charset) {
 		return "", "", apperrors.NewErrPageFetchRefused(pageURL, apperrors.FetchRefusedUnsupportedContent, "")
 	}
 	return mediaType, charset, nil
+}
+
+// isSupportedMediaType reports whether a page may be HTML, XHTML or plain text.
+func isSupportedMediaType(mediaType string) bool {
+	return mediaType == MediaTypeHTML || mediaType == MediaTypeXHTML || mediaType == MediaTypePlainText
+}
+
+// isSupportedCharset reports whether a charset is absent, UTF-8, ASCII or ISO-8859-1.
+func isSupportedCharset(charset string) bool {
+	return charset == "" || charset == charsetUTF8 || charset == charsetASCII || charset == charsetLatin1
 }
 
 // readCappedBody reads at most maximumBytes of the body. tooLarge is true when the body had more.

@@ -400,7 +400,7 @@ func TestNotifyAfterRunRecordsOneLinePerFailureStreak(t *testing.T) {
 	t.Run("E13 a fourth failure adds no line", func(t *testing.T) {
 		harness := postRunNewHarness(t, nil, postRunPolicy(models.NotificationEventConsecutiveFailures))
 		postRunAppendIndex(t, harness, failed(1), failed(2), failed(3))
-		postRunNotify(harness, postRunFailedOutcome(postRunRunID(3), "runtime_exit_1"), nil)
+		_, _ = postRunNotify(harness, postRunFailedOutcome(postRunRunID(3), "runtime_exit_1"), nil)
 		postRunAppendIndex(t, harness, failed(4))
 
 		result, err := postRunNotify(harness, postRunFailedOutcome(postRunRunID(4), "runtime_exit_1"), nil)

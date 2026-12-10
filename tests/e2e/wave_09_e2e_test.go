@@ -3,6 +3,7 @@
 package e2e
 
 import (
+	"bytes"
 	"encoding/json"
 	"os"
 	"os/exec"
@@ -220,7 +221,7 @@ func buildForgeBinary(t *testing.T, directory string) string {
 	}
 	repositoryRoot := filepath.Join(filepath.Dir(thisFile), "..", "..")
 	binaryPath := filepath.Join(directory, "forge")
-	buildCommand := exec.Command("go", "build", "-o", binaryPath, "./cmd/forge")
+	buildCommand := exec.CommandContext(t.Context(), "go", "build", "-o", binaryPath, "./cmd/forge")
 	buildCommand.Dir = repositoryRoot
 	if output, err := buildCommand.CombinedOutput(); err != nil {
 		t.Fatalf("could not build the forge binary: %v\n%s", err, output)
@@ -276,7 +277,8 @@ func waveNineRunFullPipeline(t *testing.T, workingDirectory string) ([]string, s
 func TestNewRunsTheFullPipelineWithScriptedCore(t *testing.T) {
 	workingDirectory := t.TempDir()
 	environment, standardOutput := waveNineRunFullPipeline(t, workingDirectory)
-	relativeEnvironment := append(environment, "FORGE_PROJECT_DIR=.")
+	relativeEnvironment := append([]string{}, environment...)
+	relativeEnvironment = append(relativeEnvironment, "FORGE_PROJECT_DIR=.")
 
 	statusOutput, _, statusExit := runForgeWithEnvironment(t, workingDirectory, relativeEnvironment, "status")
 
@@ -343,7 +345,7 @@ func TestNewTwiceInTheSameFolderExitsAlreadyStarted(t *testing.T) {
 	if exitCode != 4 {
 		t.Errorf("expected exit 4, got %d: %s", exitCode, errorOutput)
 	}
-	if string(readForgeFile(t, workingDirectory, "state.json")) != string(stateBefore) {
+	if !bytes.Equal(readForgeFile(t, workingDirectory, "state.json"), stateBefore) {
 		t.Error("expected the second forge new to leave state.json unchanged")
 	}
 }

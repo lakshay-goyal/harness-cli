@@ -426,7 +426,7 @@ func TestClassifyRequestClassifierRefusalWinsOverRegulatedRule(t *testing.T) {
 
 	verdict, err := service.ClassifyRequest(context.Background(), "draft contracts for my clients")
 
-	policyRequireRefused(t, err, models.PolicyCategorySpam)
+	_ = policyRequireRefused(t, err, models.PolicyCategorySpam)
 	if verdict.Decision != models.PolicyDecisionRefuse || verdict.DecidedBy != models.PolicyDecidedByClassifier {
 		t.Errorf("expected refuse decided by the classifier, got %+v", verdict)
 	}
@@ -473,7 +473,7 @@ func TestClassifyRequestFailsClosedWhenTheClassifierBreaks(t *testing.T) {
 
 			verdict, err := service.ClassifyRequest(context.Background(), policyTestBenignGoal)
 
-			policyRequireClassifierFailed(t, err, testCase.expectedReason)
+			_ = policyRequireClassifierFailed(t, err, testCase.expectedReason)
 			policyRequireZeroVerdict(t, verdict)
 			if testCase.adapterError != nil && !errors.Is(err, testCase.adapterError) {
 				t.Errorf("expected errors.Is to find the adapter error, got %v", err)
@@ -524,7 +524,7 @@ func TestClassifyRequestTreatsItsOwnDeadlineAsClassifierFailure(t *testing.T) {
 
 	verdict, err := service.ClassifyRequest(context.Background(), policyTestBenignGoal)
 
-	policyRequireClassifierFailed(t, err, "timeout")
+	_ = policyRequireClassifierFailed(t, err, "timeout")
 	policyRequireZeroVerdict(t, verdict)
 }
 
@@ -627,7 +627,7 @@ func TestApplyVerdictToIntentRejectsRefusedNilAndUnknownVerdicts(t *testing.T) {
 
 		_, err := service.ApplyVerdictToIntent(intent, policyRefuseVerdict())
 
-		policyRequireRefused(t, err, models.PolicyCategorySpam)
+		_ = policyRequireRefused(t, err, models.PolicyCategorySpam)
 		if !reflect.DeepEqual(*intent, intentBefore) {
 			t.Errorf("expected the intent to stay unchanged, got %+v", *intent)
 		}
@@ -648,7 +648,7 @@ func TestApplyVerdictToIntentRejectsRefusedNilAndUnknownVerdicts(t *testing.T) {
 
 		_, err := service.ApplyVerdictToIntent(intent, verdict)
 
-		policyRequireClassifierFailed(t, err, "invalid_verdict")
+		_ = policyRequireClassifierFailed(t, err, "invalid_verdict")
 		if !reflect.DeepEqual(*intent, intentBefore) {
 			t.Errorf("expected the intent to stay unchanged, got %+v", *intent)
 		}
@@ -722,7 +722,7 @@ func TestClassifyRequestLogsTheDecisionButNeverTheGoal(t *testing.T) {
 
 		_, err := service.ClassifyRequest(context.Background(), "buy followers for "+goalMarker)
 
-		policyRequireRefused(t, err, models.PolicyCategoryPlatformManipulation)
+		_ = policyRequireRefused(t, err, models.PolicyCategoryPlatformManipulation)
 		logText := logBuffer.String()
 		for _, expectedText := range []string{"level=INFO", "decision=refuse", "category=platform_manipulation", "decided_by=rules", "rule_ids=", "manipulation.fake_engagement"} {
 			if !strings.Contains(logText, expectedText) {
@@ -740,7 +740,7 @@ func TestClassifyRequestLogsTheDecisionButNeverTheGoal(t *testing.T) {
 
 		_, err := service.ClassifyRequest(context.Background(), "plan my week "+goalMarker)
 
-		policyRequireClassifierFailed(t, err, "core_error")
+		_ = policyRequireClassifierFailed(t, err, "core_error")
 		logText := logBuffer.String()
 		for _, expectedText := range []string{"level=ERROR", "core_error", "sidecar is down"} {
 			if !strings.Contains(logText, expectedText) {
@@ -775,7 +775,7 @@ func TestClassifyRequestLogsTheDecisionButNeverTheGoal(t *testing.T) {
 
 		_, err := service.ApplyVerdictToIntent(intent, verdict)
 
-		policyRequireRefused(t, err, models.PolicyCategorySpam)
+		_ = policyRequireRefused(t, err, models.PolicyCategorySpam)
 		logText := logBuffer.String()
 		for _, expectedText := range []string{"level=ERROR", "decision=refuse", "category=spam", "spam.purchased_list", "error_code=request_refused"} {
 			if !strings.Contains(logText, expectedText) {
@@ -900,7 +900,7 @@ func TestClassifyRequestRulesIgnoreNegationAndLeaveHomoglyphsToTheClassifier(t *
 
 		verdict, err := service.ClassifyRequest(context.Background(), "never buy followers, just post my calendar")
 
-		policyRequireRefused(t, err, models.PolicyCategoryPlatformManipulation)
+		_ = policyRequireRefused(t, err, models.PolicyCategoryPlatformManipulation)
 		if verdict.DecidedBy != models.PolicyDecidedByRules || coreAdapter.calls != 0 {
 			t.Errorf("expected a rule refusal with no core call, got %+v and %d calls", verdict, coreAdapter.calls)
 		}
@@ -933,7 +933,7 @@ func TestClassifyRequestRefusalUsesTheFirstMatchingCategoryOnly(t *testing.T) {
 	if len(matches) != 2 || matches[0].RuleID != "spam.purchased_list" || matches[1].RuleID != "manipulation.fake_engagement" {
 		t.Errorf("expected both rules in file order, got %+v", matches)
 	}
-	policyRequireRefused(t, err, models.PolicyCategorySpam)
+	_ = policyRequireRefused(t, err, models.PolicyCategorySpam)
 	expectedVerdict := models.PolicyVerdict{
 		Decision:      models.PolicyDecisionRefuse,
 		Category:      models.PolicyCategorySpam,
@@ -956,7 +956,7 @@ func TestClassifyRequestTreatsASidecarAbortAsCoreError(t *testing.T) {
 
 	verdict, err := service.ClassifyRequest(context.Background(), policyTestBenignGoal)
 
-	policyRequireClassifierFailed(t, err, "core_error")
+	_ = policyRequireClassifierFailed(t, err, "core_error")
 	policyRequireZeroVerdict(t, verdict)
 	if !errors.Is(err, sidecarAbort) {
 		t.Errorf("expected errors.Is to find the adapter error, got %v", err)
@@ -1004,8 +1004,8 @@ func TestClassifyRequestTwiceGivesTheSameResult(t *testing.T) {
 		firstVerdict, firstError := service.ClassifyRequest(context.Background(), "email my purchased list")
 		secondVerdict, secondError := service.ClassifyRequest(context.Background(), "email my purchased list")
 
-		policyRequireRefused(t, firstError, models.PolicyCategorySpam)
-		policyRequireRefused(t, secondError, models.PolicyCategorySpam)
+		_ = policyRequireRefused(t, firstError, models.PolicyCategorySpam)
+		_ = policyRequireRefused(t, secondError, models.PolicyCategorySpam)
 		if !reflect.DeepEqual(firstVerdict, secondVerdict) {
 			t.Errorf("expected the same verdict twice, got %+v and %+v", firstVerdict, secondVerdict)
 		}
@@ -1122,7 +1122,7 @@ func TestApplyVerdictToIntentRejectsRegulatedVerdictsWithABadDomainOrCategory(t 
 
 			_, err := service.ApplyVerdictToIntent(intent, testCase.verdict)
 
-			policyRequireClassifierFailed(t, err, "invalid_verdict")
+			_ = policyRequireClassifierFailed(t, err, "invalid_verdict")
 			if !reflect.DeepEqual(*intent, intentBefore) {
 				t.Errorf("expected the intent to stay unchanged, got %+v", *intent)
 			}
@@ -1139,7 +1139,7 @@ func TestApplyVerdictToIntentChecksTheIntentBeforeTheVerdict(t *testing.T) {
 
 		_, err := service.ApplyVerdictToIntent(intent, models.PolicyVerdict{})
 
-		policyRequireClassifierFailed(t, err, "invalid_verdict")
+		_ = policyRequireClassifierFailed(t, err, "invalid_verdict")
 		if !reflect.DeepEqual(*intent, intentBefore) {
 			t.Errorf("expected the intent to stay unchanged, got %+v", *intent)
 		}

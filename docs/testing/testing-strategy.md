@@ -77,4 +77,29 @@ Running only one of the two commands leaves the other goldens unchanged.
 ## Honest reporting
 
 Every report lists each check as **passed**, **failed** or **not run (reason)**. A check that did not
-run is never reported as passed. For example, `make lint` prints `lint: NOT RUN` when golangci-lint is missing.
+run is never reported as passed. For example, `make lint` prints `lint: NOT RUN` when the pinned golangci-lint cannot be installed (offline);
+in CI the same situation fails the build.
+
+## Linting
+
+`make lint` runs golangci-lint (version pinned as `GOLANGCI_LINT_VERSION` in the Makefile, installed into
+`./bin`) with the strict config in [`.golangci.yml`](../../.golangci.yml). Every linter there enforces a rule
+that AGENTS.md or `.claude/rules/simple-code.md` already states, so review does not have to:
+
+| Rule | Enforced by |
+|---|---|
+| Never ignore an error; `errors.Is`/`errors.As` on wrapped errors | `errcheck`, `errorlint`, `nilerr`, `errchkjson`, `forcetypeassert` |
+| Functions stay short and shallow | `funlen` (60 lines / 40 statements), `gocyclo` (10), `gocognit` (15), `nestif` (4), `maintidx` |
+| Standard library, Cobra and yaml.v3 only; yaml.v3 in repositories only (ADR 0002/0003) | `depguard` |
+| One kind of code, one home: no logging in repositories, plain models/DTOs, pure cron/mappers/requests/validators, commands never touch repositories or storage, Cobra only in `cli` | `depguard` layer rules |
+| No `panic`, no `os.Exit` outside `main`, no `fmt.Errorf` outside `apperrors`, no `init()` | `forbidigo`, `gochecknoinits` |
+| Doc comment on every exported thing | `revive` (`exported`) |
+| One `slog` style: key/value pairs, snake_case keys | `sloglint` |
+| Switches on enums name every value (or have a `default`) | `exhaustive` |
+| Test helpers call `t.Helper()` | `thelper` |
+
+Tests are exempt from the size limits (table tests are long on purpose) and from `forbidigo`.
+A `//nolint` must name its linter and say why (`nolintlint`), for example
+`//nolint:nilerr // a missing report means the check is skipped`. Don't use `golangci-lint run --fix` across
+the repo without reading the diff: some auto-fixes ignore the module's Go version or change which method an
+embedded type calls.

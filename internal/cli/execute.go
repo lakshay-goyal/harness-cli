@@ -59,7 +59,7 @@ func RunWithApp(application *app.App, arguments []string, standardOutput io.Writ
 // with a fresh context, because the command's context may already be cancelled by Ctrl-C.
 func runAndClose(ctx context.Context, application *app.App, arguments []string, standardOutput io.Writer, errorOutput io.Writer) int {
 	commandError := executeRootCommand(ctx, application, arguments, standardOutput, errorOutput)
-	closeError := application.CoreAdapter.Close(context.Background())
+	closeError := application.CoreAdapter.Close(context.WithoutCancel(ctx))
 	err := errors.Join(commandError, closeError)
 	if err != nil {
 		return printErrorAndGetExitCode(errorOutput, err)
@@ -69,7 +69,7 @@ func runAndClose(ctx context.Context, application *app.App, arguments []string, 
 
 // executeRootCommand builds the root command, wires the streams and runs it with the given context.
 func executeRootCommand(ctx context.Context, application *app.App, arguments []string, standardOutput io.Writer, errorOutput io.Writer) error {
-	rootCommand := NewRootCommand(application)
+	rootCommand := NewRootCommand(application) //nolint:contextcheck // commands read the context from cobra (command.Context()), which ExecuteContext below sets to ctx
 	rootCommand.SetArgs(arguments)
 	rootCommand.SetOut(standardOutput)
 	rootCommand.SetErr(errorOutput)

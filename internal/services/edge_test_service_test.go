@@ -696,8 +696,8 @@ func TestRunEdgeTestsGivesTheSameResultsAndFilesOnEveryRun(t *testing.T) {
 	if firstError != nil || secondError != nil {
 		t.Fatalf("expected no errors, got %v and %v", firstError, secondError)
 	}
-	firstJSON, _ := json.Marshal(firstLayer)
-	secondJSON, _ := json.Marshal(secondLayer)
+	firstJSON := requireMarshalJSON(t, firstLayer)
+	secondJSON := requireMarshalJSON(t, secondLayer)
 	if !bytes.Equal(firstJSON, secondJSON) {
 		t.Errorf("expected equal layers, got %s and %s", firstJSON, secondJSON)
 	}
@@ -871,7 +871,7 @@ func TestRunEdgeTestsReturnsTheContextErrorWhenCancelledBeforeTheRun(t *testing.
 
 	layer, err := service.RunEdgeTests(cancelledContext)
 
-	if err != context.Canceled {
+	if !errors.Is(err, context.Canceled) {
 		t.Errorf("expected context.Canceled unchanged, got %v", err)
 	}
 	if layer.Status != "" || len(layer.Edges) != 0 || len(layer.Notes) != 0 {
@@ -891,7 +891,7 @@ func TestRunEdgeTestsReturnsTheContextErrorWhenCancelledDuringAnEdge(t *testing.
 
 	layer, err := service.RunEdgeTests(cancellableContext)
 
-	if err != context.Canceled {
+	if !errors.Is(err, context.Canceled) {
 		t.Errorf("expected context.Canceled unchanged, got %v", err)
 	}
 	if layer.Status != "" || len(layer.Edges) != 0 || len(layer.Notes) != 0 {
@@ -914,7 +914,7 @@ func TestRunEdgeTestsReturnsTheContextErrorWhenCancelledInsideCheckVersionOrAFil
 
 		layer, err := service.RunEdgeTests(cancellableContext)
 
-		if err != context.Canceled || layer.Status != "" || len(layer.Edges) != 0 {
+		if !errors.Is(err, context.Canceled) || layer.Status != "" || len(layer.Edges) != 0 {
 			t.Errorf("expected Canceled and an empty layer, got %v and %+v", err, layer)
 		}
 	})
@@ -931,7 +931,7 @@ func TestRunEdgeTestsReturnsTheContextErrorWhenCancelledInsideCheckVersionOrAFil
 
 		layer, err := service.RunEdgeTests(cancellableContext)
 
-		if err != context.Canceled || layer.Status != "" || len(layer.Edges) != 0 {
+		if !errors.Is(err, context.Canceled) || layer.Status != "" || len(layer.Edges) != 0 {
 			t.Errorf("expected Canceled and an empty layer, got %v and %+v", err, layer)
 		}
 	})

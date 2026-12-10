@@ -560,7 +560,7 @@ func (factory *updateFakeCandidateFactory) OpenWorkspace(workspace models.Update
 	}
 	forgeStore := updatePrefixFileStore{inner: factory.forgeStore, prefix: workspace.ForgeDirectory}
 	projectStore := updatePrefixFileStore{inner: factory.forgeStore, prefix: workspace.ProjectDirectory}
-	var specRepository repositories.SpecRepository = repositories.NewSpecRepository(forgeStore)
+	var specRepository = repositories.NewSpecRepository(forgeStore)
 	if factory.specSaveError != nil && workspace.Name == "candidate" {
 		specRepository = updateFakeSpecRepository{SpecRepository: specRepository, saveError: factory.specSaveError}
 	}

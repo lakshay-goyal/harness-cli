@@ -132,11 +132,7 @@ func (service *adoptService) Adopt(ctx context.Context, request AdoptRequest) (m
 	}
 
 	// 3. Work out what kind of file it is, then read it.
-	kind, err := resolveAdoptKind(request)
-	if err != nil {
-		return models.AdoptOutcome{}, err
-	}
-	sourceData, err := service.readAdoptSource(request.SourcePath, kind)
+	kind, sourceData, err := service.loadAdoptSource(request)
 	if err != nil {
 		return models.AdoptOutcome{}, err
 	}
@@ -158,10 +154,7 @@ func (service *adoptService) Adopt(ctx context.Context, request AdoptRequest) (m
 	}
 
 	// 6. Last checks before writing: not cancelled, no prompt file in the way.
-	if err := guardAdoptNotCancelled(ctx); err != nil {
-		return models.AdoptOutcome{}, err
-	}
-	if err := service.guardAdoptPromptsAreNew(workflow.Prompts); err != nil {
+	if err := service.guardAdoptCanWrite(ctx, workflow.Prompts); err != nil {
 		return models.AdoptOutcome{}, err
 	}
 
@@ -182,35 +175,29 @@ func (service *adoptService) Adopt(ctx context.Context, request AdoptRequest) (m
 
 // findMissingAdoptDependency returns the name of the first nil dependency, or "".
 func findMissingAdoptDependency(dependencies AdoptDependencies) string {
-	switch {
-	case dependencies.PhaseService == nil:
-		return "PhaseService"
-	case dependencies.SpecService == nil:
-		return "SpecService"
-	case dependencies.SpecRepository == nil:
-		return "SpecRepository"
-	case dependencies.IntentService == nil:
-		return "IntentService"
-	case dependencies.IntentRepository == nil:
-		return "IntentRepository"
-	case dependencies.VerifyService == nil:
-		return "VerifyService"
-	case dependencies.ProfileService == nil:
-		return "ProfileService"
-	case dependencies.CoreAdapter == nil:
-		return "CoreAdapter"
-	case dependencies.EventSink == nil:
-		return "EventSink"
-	case dependencies.SecretScanner == nil:
-		return "SecretScanner"
-	case dependencies.ProjectFileStore == nil:
-		return "ProjectFileStore"
-	case dependencies.ForgeFileStore == nil:
-		return "ForgeFileStore"
-	case len(dependencies.N8nNodeTypesJSON) == 0:
-		return "N8nNodeTypesJSON"
-	case dependencies.Logger == nil:
-		return "Logger"
+	checks := []struct {
+		name      string
+		isMissing bool
+	}{
+		{dependencyNamePhaseService, dependencies.PhaseService == nil},
+		{dependencyNameSpecService, dependencies.SpecService == nil},
+		{"SpecRepository", dependencies.SpecRepository == nil},
+		{"IntentService", dependencies.IntentService == nil},
+		{"IntentRepository", dependencies.IntentRepository == nil},
+		{"VerifyService", dependencies.VerifyService == nil},
+		{"ProfileService", dependencies.ProfileService == nil},
+		{"CoreAdapter", dependencies.CoreAdapter == nil},
+		{"EventSink", dependencies.EventSink == nil},
+		{"SecretScanner", dependencies.SecretScanner == nil},
+		{dependencyNameProjectFileStore, dependencies.ProjectFileStore == nil},
+		{"ForgeFileStore", dependencies.ForgeFileStore == nil},
+		{"N8nNodeTypesJSON", len(dependencies.N8nNodeTypesJSON) == 0},
+		{dependencyNameLogger, dependencies.Logger == nil},
+	}
+	for _, check := range checks {
+		if check.isMissing {
+			return check.name
+		}
 	}
 	return ""
 }

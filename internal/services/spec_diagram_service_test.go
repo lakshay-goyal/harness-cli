@@ -227,7 +227,7 @@ func TestRenderDiagramReturnsHashErrors(t *testing.T) {
 
 	_, err := fixture.service.RenderDiagram(SpecDiagramOptions{})
 
-	if err != hashError {
+	if !errors.Is(err, hashError) {
 		t.Fatalf("want the hash error unchanged, got %v", err)
 	}
 	if apperrors.ExitCodeFor(err) != apperrors.ExitCodeInvalidInput {

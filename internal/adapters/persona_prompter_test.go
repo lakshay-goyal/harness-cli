@@ -554,7 +554,7 @@ func TestPersonaReturnsTheSinkErrorAndRecordsNothing(t *testing.T) {
 
 			_, err := prompter.Ask(question)
 
-			if err != testutil.ErrDiskFull {
+			if !errors.Is(err, testutil.ErrDiskFull) {
 				t.Fatalf("expected the sink error unchanged, got %v", err)
 			}
 			if len(prompter.Transcript()) != 0 || len(prompter.RevealedRequirementIDs()) != 0 {
@@ -761,7 +761,8 @@ func TestPersonaRecordsGateApprovalsOnExchangesAndEvents(t *testing.T) {
 		t.Fatalf("expected 4 answer events, got %d", len(answerEvents))
 	}
 	acceptData := personaTestEventData(t, answerEvents[0])
-	if acceptData["gate"] != "accept" || acceptData["persona_approved"] != true {
+	acceptApproved, _ := acceptData["persona_approved"].(bool)
+	if acceptData["gate"] != "accept" || !acceptApproved {
 		t.Errorf("expected gate accept and persona_approved true, got %v", acceptData)
 	}
 	nonGateData := personaTestEventData(t, answerEvents[3])
@@ -778,7 +779,8 @@ func TestPersonaRecordsGateApprovalsOnExchangesAndEvents(t *testing.T) {
 	rejectingPrompter := personaTestNewPrompter(t, rejectingPersona, rejectingSink)
 	personaTestAsk(t, rejectingPrompter, personaTestSignQuestion())
 	rejectData := personaTestEventData(t, personaTestEventsOfType(rejectingSink.Events, adapters.EventTypeAnswer)[0])
-	if rejectData["gate"] != "sign_intent" || rejectData["persona_approved"] != false {
+	rejectApproved, rejectHasFlag := rejectData["persona_approved"].(bool)
+	if rejectData["gate"] != "sign_intent" || rejectApproved || !rejectHasFlag {
 		t.Errorf("a rejected gate must still carry gate and persona_approved false, got %v", rejectData)
 	}
 	if rejectingPrompter.ApprovedGates() == nil || len(rejectingPrompter.ApprovedGates()) != 0 {

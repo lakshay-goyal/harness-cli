@@ -304,7 +304,7 @@ func parseKeyPart(partText string, nodeID string, runPositions map[string]int) (
 		return typeScriptKeyPart{RunID: true}, true
 	}
 	match := typeScriptBindingPattern.FindStringSubmatch(partText)
-	if match == nil || !runsBefore(match[1], nodeID, runPositions) {
+	if len(match) == 0 || !runsBefore(match[1], nodeID, runPositions) {
 		return typeScriptKeyPart{}, false
 	}
 	return typeScriptKeyPart{Node: match[1], Field: match[2]}, true

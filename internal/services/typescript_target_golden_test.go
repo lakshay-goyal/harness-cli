@@ -1,6 +1,7 @@
 package services
 
 import (
+	"bytes"
 	"flag"
 	"io/fs"
 	"os"
@@ -83,7 +84,7 @@ func typeScriptGoldenCompareOneFile(t *testing.T, goldenFolder string, path stri
 		t.Errorf("golden copy of %s is missing: %v", path, err)
 		return
 	}
-	if string(actual) != string(expected) {
+	if !bytes.Equal(actual, expected) {
 		t.Errorf("%s differs from its golden copy:\nwant:\n%s\ngot:\n%s", path, expected, actual)
 	}
 }

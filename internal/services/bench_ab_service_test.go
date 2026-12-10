@@ -588,7 +588,7 @@ func TestRunABPassesLoadBenchTasksErrorsThrough(t *testing.T) {
 
 			result, err := world.runAB(benchABRequest())
 
-			if err != testCase.loadError {
+			if !errors.Is(err, testCase.loadError) {
 				t.Errorf("expected the load error unchanged, got %v", err)
 			}
 			benchABRequireExitCode(t, err, testCase.expectedExitCode)

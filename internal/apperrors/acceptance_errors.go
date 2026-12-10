@@ -167,3 +167,22 @@ func (e *ErrAcceptanceCancelled) Error() string {
 func (e *ErrAcceptanceCancelled) Unwrap() error     { return e.Err }
 func (e *ErrAcceptanceCancelled) ExitCode() int     { return ExitCodeCancelled }
 func (e *ErrAcceptanceCancelled) ErrorCode() string { return "acceptance_cancelled" }
+
+// ErrAcceptanceLabelVersionUnsupported means a label line has a schema_version this Forge cannot read.
+type ErrAcceptanceLabelVersionUnsupported struct {
+	Version int
+}
+
+// NewErrAcceptanceLabelVersionUnsupported creates an ErrAcceptanceLabelVersionUnsupported for the version found.
+func NewErrAcceptanceLabelVersionUnsupported(version int) error {
+	return &ErrAcceptanceLabelVersionUnsupported{Version: version}
+}
+
+func (e *ErrAcceptanceLabelVersionUnsupported) Error() string {
+	return fmt.Sprintf("unsupported schema_version %d", e.Version)
+}
+
+func (e *ErrAcceptanceLabelVersionUnsupported) ExitCode() int { return ExitCodeInternalError }
+func (e *ErrAcceptanceLabelVersionUnsupported) ErrorCode() string {
+	return "acceptance_label_version_unsupported"
+}

@@ -201,7 +201,7 @@ func TestClaimCheckedDeployServiceRechecksBeforeDeployOnly(t *testing.T) {
 
 		_, err := NewClaimCheckedDeployService(inner, recheck).Deploy(context.Background(), "local-cron")
 
-		if err != blocked || len(inner.calls) != 0 {
+		if !errors.Is(err, blocked) || len(inner.calls) != 0 {
 			t.Errorf("expected the block error and no inner call, got %v and %v", err, inner.calls)
 		}
 	})
@@ -212,7 +212,7 @@ func TestClaimCheckedDeployServiceRechecksBeforeDeployOnly(t *testing.T) {
 
 		_, err := NewClaimCheckedDeployService(inner, recheck).Deploy(context.Background(), "local-cron")
 
-		if err != outage || len(inner.calls) != 0 {
+		if !errors.Is(err, outage) || len(inner.calls) != 0 {
 			t.Errorf("expected the upstream error and no inner call, got %v and %v", err, inner.calls)
 		}
 	})

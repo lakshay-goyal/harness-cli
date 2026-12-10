@@ -84,18 +84,24 @@ func TestDescribeVariantReturnsTheVariantErrors(t *testing.T) {
 		expectedType any
 	}{
 		{"variant record missing", func(t *testing.T, harness *dataHandlingHarness) DataHandlingSummaryService {
+			t.Helper()
+
 			if err := harness.store.DeleteFile("variants/b/variant.json"); err != nil {
 				t.Fatalf("could not delete: %v", err)
 			}
 			return harness.summaryService
 		}, apperrors.ExitCodeNotFound, &apperrors.ErrVariantNotFound{}},
 		{"variant spec missing", func(t *testing.T, harness *dataHandlingHarness) DataHandlingSummaryService {
+			t.Helper()
+
 			if err := harness.store.DeleteFile("variants/b/spec.yaml"); err != nil {
 				t.Fatalf("could not delete: %v", err)
 			}
 			return harness.summaryService
 		}, apperrors.ExitCodeNotFound, &apperrors.ErrVariantNotFound{}},
 		{"variant spec changed", func(t *testing.T, harness *dataHandlingHarness) DataHandlingSummaryService {
+			t.Helper()
+
 			changed := dataHandlingTestDeclaredSpec()
 			changed.Intent = "changed after the hash was recorded"
 			if err := harness.specRepository.SaveSpec("variants/b/spec.yaml", changed); err != nil {
@@ -104,12 +110,16 @@ func TestDescribeVariantReturnsTheVariantErrors(t *testing.T) {
 			return harness.summaryService
 		}, apperrors.ExitCodeConflict, &apperrors.ErrVariantChanged{}},
 		{"variant record corrupt", func(t *testing.T, harness *dataHandlingHarness) DataHandlingSummaryService {
+			t.Helper()
+
 			if err := harness.store.WriteFile("variants/b/variant.json", []byte("{not json")); err != nil {
 				t.Fatalf("could not write: %v", err)
 			}
 			return harness.summaryService
 		}, apperrors.ExitCodeInvalidInput, &apperrors.ErrVariantFileCorrupt{}},
 		{"variant record unreadable", func(t *testing.T, harness *dataHandlingHarness) DataHandlingSummaryService {
+			t.Helper()
+
 			failingStore := dataHandlingPathReadFailingStore{FileStore: harness.store, failingPath: "variants/b/variant.json"}
 			failingHarness := *harness
 			failingHarness.variantRepository = newDataHandlingVariantRepository(failingStore)
@@ -161,10 +171,14 @@ func TestFindRecordedRejectsMissingStaleAndCorruptRecords(t *testing.T) {
 		expectedType any
 	}{
 		{"no record", func(t *testing.T, harness *dataHandlingHarness) DataHandlingSummaryService {
+			t.Helper()
+
 			harness.saveProjectSpec(t, dataHandlingTestDeclaredSpec())
 			return harness.summaryService
 		}, apperrors.ExitCodeNotFound, &apperrors.ErrDataHandlingNotRecorded{}},
 		{"spec changed after the pick", func(t *testing.T, harness *dataHandlingHarness) DataHandlingSummaryService {
+			t.Helper()
+
 			hash := harness.saveProjectSpec(t, dataHandlingTestDeclaredSpec())
 			requireNoError(t, harness.summaryService.SaveRecord(dataHandlingTestRecord(hash)), "SaveRecord")
 			changed := dataHandlingTestDeclaredSpec()
@@ -173,6 +187,8 @@ func TestFindRecordedRejectsMissingStaleAndCorruptRecords(t *testing.T) {
 			return harness.summaryService
 		}, apperrors.ExitCodeConflict, &apperrors.ErrDataHandlingStale{}},
 		{"record has schema version 2", func(t *testing.T, harness *dataHandlingHarness) DataHandlingSummaryService {
+			t.Helper()
+
 			harness.saveProjectSpec(t, dataHandlingTestDeclaredSpec())
 			if err := harness.store.WriteFile("data_handling.json", []byte(`{"schema_version": 2}`)); err != nil {
 				t.Fatalf("could not write: %v", err)
@@ -180,15 +196,21 @@ func TestFindRecordedRejectsMissingStaleAndCorruptRecords(t *testing.T) {
 			return harness.summaryService
 		}, apperrors.ExitCodeInvalidInput, &apperrors.ErrDataHandlingFileCorrupt{}},
 		{"spec.yaml missing", func(t *testing.T, harness *dataHandlingHarness) DataHandlingSummaryService {
+			t.Helper()
+
 			requireNoError(t, harness.summaryService.SaveRecord(dataHandlingTestRecord("abc")), "SaveRecord")
 			return harness.summaryService
 		}, apperrors.ExitCodeNotFound, &apperrors.ErrDataHandlingNotRecorded{}},
 		{"record unreadable", func(t *testing.T, harness *dataHandlingHarness) DataHandlingSummaryService {
+			t.Helper()
+
 			hash := harness.saveProjectSpec(t, dataHandlingTestDeclaredSpec())
 			requireNoError(t, harness.summaryService.SaveRecord(dataHandlingTestRecord(hash)), "SaveRecord")
 			return harness.newSummaryServiceOn(dataHandlingPathReadFailingStore{FileStore: harness.store, failingPath: "data_handling.json"})
 		}, apperrors.ExitCodeInternalError, &apperrors.ErrLoadingDataHandling{}},
 		{"spec.yaml cannot be checked", func(t *testing.T, harness *dataHandlingHarness) DataHandlingSummaryService {
+			t.Helper()
+
 			hash := harness.saveProjectSpec(t, dataHandlingTestDeclaredSpec())
 			requireNoError(t, harness.summaryService.SaveRecord(dataHandlingTestRecord(hash)), "SaveRecord")
 			failingSpecRepository := repositories.NewSpecRepository(dataHandlingSpecExistsFailingStore{FileStore: harness.store})
@@ -202,6 +224,8 @@ func TestFindRecordedRejectsMissingStaleAndCorruptRecords(t *testing.T) {
 			})
 		}, apperrors.ExitCodeInternalError, &apperrors.ErrLoadingSpec{}},
 		{"spec.yaml malformed", func(t *testing.T, harness *dataHandlingHarness) DataHandlingSummaryService {
+			t.Helper()
+
 			requireNoError(t, harness.summaryService.SaveRecord(dataHandlingTestRecord("abc")), "SaveRecord")
 			if err := harness.store.WriteFile("spec.yaml", []byte("nodes: [unclosed")); err != nil {
 				t.Fatalf("could not write: %v", err)

@@ -136,8 +136,8 @@ func NewTestVerifyReport() *models.VerifyReport {
 			models.LayerL4: {
 				Status: models.CheckStatusWarn,
 				Criteria: []models.CriterionResult{
-					{ID: "SC1", Status: models.CheckStatusPass},
-					{ID: "SC3", Status: models.CheckStatusWarn, Note: "2/12 drafts below voice rubric"},
+					{ID: fixtureCriterionOneID, Status: models.CheckStatusPass},
+					{ID: fixtureCriterionThreeID, Status: models.CheckStatusWarn, Note: "2/12 drafts below voice rubric"},
 				},
 				JudgeHumanAgreement: &judgeHumanAgreement,
 			},
@@ -152,7 +152,7 @@ func NewTestVerifyReport() *models.VerifyReport {
 func newTestReportNodes() []models.NodeResult {
 	return []models.NodeResult{
 		{
-			ID:      "draft",
+			ID:      fixtureDraftNodeID,
 			Kind:    "llm",
 			Status:  models.CheckStatusPass,
 			Metrics: map[string]string{"schema_valid": "1.0", "rubric_pass": "0.92", "consistency_k5": "0.86"},
@@ -164,7 +164,7 @@ func newTestReportNodes() []models.NodeResult {
 			Metrics: map[string]string{"mutants_killed": "9/9"},
 		},
 		{
-			ID:      "publish",
+			ID:      fixturePublishNodeID,
 			Kind:    "action",
 			Status:  models.CheckStatusPass,
 			Metrics: map[string]string{"error_paths": "6/6", "idempotent": "true"},
@@ -187,7 +187,7 @@ func NewTestTraceabilityMatrix() *models.TraceabilityMatrix {
 		SchemaVersion: models.CurrentTraceabilitySchemaVersion,
 		Criteria: []models.TracedCriterion{
 			{
-				ID:   "SC1",
+				ID:   fixtureCriterionOneID,
 				Text: "every scheduled post is published once at its time",
 				Covers: []models.CoverRef{
 					{Kind: models.CoverKindTest, ID: "tests/nodes/publish.test.ts", Status: models.CheckStatusPass},
@@ -198,11 +198,11 @@ func NewTestTraceabilityMatrix() *models.TraceabilityMatrix {
 			{
 				ID:     "SC2",
 				Text:   "no post is published twice",
-				Covers: []models.CoverRef{{Kind: models.CoverKindNode, ID: "publish", Status: models.CheckStatusPass}},
+				Covers: []models.CoverRef{{Kind: models.CoverKindNode, ID: fixturePublishNodeID, Status: models.CheckStatusPass}},
 				Status: models.CheckStatusUnknown,
 			},
 			{
-				ID:     "SC3",
+				ID:     fixtureCriterionThreeID,
 				Text:   "drafts match the account voice",
 				Covers: []models.CoverRef{{Kind: models.CoverKindJudge, ID: "rubrics/voice.md", Status: models.CheckStatusWarn}},
 				Status: models.CheckStatusWarn,

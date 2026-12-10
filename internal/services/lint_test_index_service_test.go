@@ -284,7 +284,7 @@ func TestTestIndexedLintFailsClosedWhenTheStateCannotBeRead(t *testing.T) {
 
 		report, err := rig.service().LintSpec("spec.yaml")
 
-		if err != notFound {
+		if !errors.Is(err, notFound) {
 			t.Errorf("expected the error unchanged, got %v", err)
 		}
 		if report.Passed || report.Findings == nil || len(report.Findings) != 0 {

@@ -228,7 +228,7 @@ func readAgentEvalRunOutput(sandboxDirectory string, runID string, standardOutpu
 		return agentEvalRunOutput{}, apperrors.NewErrAgentEvalRunFailed(runID, "could not read the workspace", err)
 	}
 	structured := bytes.TrimSpace(summary.StructuredOutput)
-	hasStructured := len(structured) > 0 && string(structured) != "null"
+	hasStructured := len(structured) > 0 && string(structured) != approvalNullPayload
 	return agentEvalRunOutput{HasStructuredOutput: hasStructured, Events: events, WorkspaceFileCount: fileCount}, nil
 }
 
@@ -319,18 +319,7 @@ func orderAgentEvalEvents(runID string, output agentEvalRunOutput, checks []adap
 	if !hasRunFinished {
 		return nil, apperrors.NewErrAgentEvalRunFailed(runID, "agent_events.jsonl has no run_finished event", nil)
 	}
-	ordered := []adapters.Event{}
-	for _, event := range output.Events {
-		if event.Type == adapters.EventTypeToolCall || event.Type == adapters.EventTypeToolResult || event.Type == adapters.EventTypeAssistantText {
-			ordered = append(ordered, event)
-		}
-	}
-	ordered = append(ordered, runFinished)
-	for _, event := range output.Events {
-		if isAgentEvalUpstreamError(event) {
-			ordered = append(ordered, event)
-		}
-	}
+	ordered := agentEvalOrderedRunEvents(output.Events, runFinished)
 	for _, check := range checks {
 		encoded, err := json.Marshal(check)
 		if err != nil {
@@ -343,6 +332,23 @@ func orderAgentEvalEvents(runID string, output agentEvalRunOutput, checks []adap
 		ordered[index].SchemaVersion = adapters.CurrentEventSchemaVersion
 	}
 	return ordered, nil
+}
+
+// agentEvalOrderedRunEvents lists the tool and text events, then run_finished, then the upstream errors.
+func agentEvalOrderedRunEvents(events []adapters.Event, runFinished adapters.Event) []adapters.Event {
+	ordered := []adapters.Event{}
+	for _, event := range events {
+		if event.Type == adapters.EventTypeToolCall || event.Type == adapters.EventTypeToolResult || event.Type == adapters.EventTypeAssistantText {
+			ordered = append(ordered, event)
+		}
+	}
+	ordered = append(ordered, runFinished)
+	for _, event := range events {
+		if isAgentEvalUpstreamError(event) {
+			ordered = append(ordered, event)
+		}
+	}
+	return ordered
 }
 
 // lastAgentEvalRunFinished returns the last run_finished event.

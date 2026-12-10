@@ -61,7 +61,7 @@ var (
 	planAssertPattern    = regexp.MustCompile(`^out((?:\.[A-Za-z_][A-Za-z0-9_]*)*) +(==|!=) +(.+)$`)
 	assertTextPattern    = regexp.MustCompile(`^'[^']*'$`)
 	assertNumberPattern  = regexp.MustCompile(`^-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?$`)
-	assertKeywordLiteral = map[string]bool{"true": true, "false": true, "null": true}
+	assertKeywordLiteral = map[string]bool{"true": true, "false": true, approvalNullPayload: true}
 	// compiledTriggerPattern finds the trigger JSON in the line S34's workflow.ts.tmpl writes.
 	compiledTriggerPattern = regexp.MustCompile(`(?m)^export const trigger: WorkflowTrigger = (\{.*\});$`)
 )

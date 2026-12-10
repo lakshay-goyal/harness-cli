@@ -121,7 +121,7 @@ func assertEveryObjectIsClosed(t *testing.T, location string, value any) {
 	switch typedValue := value.(type) {
 	case map[string]any:
 		_, hasProperties := typedValue["properties"]
-		if typedValue["type"] == "object" && hasProperties && typedValue["additionalProperties"] != false {
+		if typedValue["type"] == "object" && hasProperties && !isJSONFalse(typedValue["additionalProperties"]) {
 			t.Errorf("%s: expected additionalProperties false, got %#v", location, typedValue["additionalProperties"])
 		}
 		for key, child := range typedValue {

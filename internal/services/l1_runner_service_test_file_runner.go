@@ -98,7 +98,7 @@ func (runner *NodeTestFileRunner) RunTestFile(ctx context.Context, testFilePath 
 		return models.NodeResult{}, ctx.Err()
 	}
 	if err != nil {
-		return nodeResultWithFailure(models.CheckStatusErrorInfra, nodeTestRunsAssertion, "node did not finish: "+err.Error()), nil
+		return nodeResultWithFailure(models.CheckStatusErrorInfra, nodeTestRunsAssertion, "node did not finish: "+err.Error()), nil //nolint:nilerr // a node run that did not finish becomes an error_infra result
 	}
 
 	// 4. Read node's report and turn it into a result.
@@ -195,6 +195,8 @@ func buildResultFromCases(report NodeTestReport) models.NodeResult {
 			skippedCount++
 		case models.CheckStatusFail, models.CheckStatusErrorInfra:
 			result.Failures = append(result.Failures, models.CheckFailure{Assertion: testCase.Name, Message: testCase.FailureMessage})
+		default:
+			// Warn and unknown cases are neither counted nor failures.
 		}
 	}
 

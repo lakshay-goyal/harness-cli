@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -205,7 +204,7 @@ func TestStartReturnsProtocolMismatchForWrongVersionOrLanguage(t *testing.T) {
 			if mismatchError.Field != testCase.expectedField || mismatchError.Language != LanguageTypeScript {
 				t.Errorf("expected field %q for typescript, got %q / %q", testCase.expectedField, mismatchError.Field, mismatchError.Language)
 			}
-			if fmt.Sprint(mismatchError.Expected) != testCase.expectedExpected || fmt.Sprint(mismatchError.Got) != testCase.expectedGot {
+			if mismatchError.Expected != testCase.expectedExpected || mismatchError.Got != testCase.expectedGot {
 				t.Errorf("expected %q got %q, error says %v / %v", testCase.expectedExpected, testCase.expectedGot, mismatchError.Expected, mismatchError.Got)
 			}
 			if apperrors.ExitCodeFor(err) != apperrors.ExitCodeDependencyUnavailable {

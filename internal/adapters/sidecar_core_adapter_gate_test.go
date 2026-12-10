@@ -10,7 +10,6 @@ import (
 	"harness_cli/internal/adapters"
 	"harness_cli/internal/apperrors"
 	"harness_cli/internal/models"
-	"harness_cli/internal/sidecar"
 	"harness_cli/internal/testutil"
 )
 
@@ -241,7 +240,7 @@ func TestUnknownSidecarRequestReturnsError(t *testing.T) {
 	if runError != nil {
 		t.Fatalf("expected the first run to start the sidecar, got %v", runError)
 	}
-	var handlers sidecar.Handlers = fixture.starter.requireHandlers(t)
+	var handlers = fixture.starter.requireHandlers(t)
 
 	answer, err := handlers.OnRequest("fs.write", json.RawMessage(`{"path":"/etc/passwd"}`))
 

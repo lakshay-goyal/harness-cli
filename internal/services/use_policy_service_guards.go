@@ -132,16 +132,24 @@ func firstRefusalCategoryProblem(categories []models.PolicyRefusalCategory) stri
 			return fmt.Sprintf("refusal category %q is unknown or repeated", category.ID)
 		}
 		seenCategoryIDs = append(seenCategoryIDs, category.ID)
-		if strings.TrimSpace(category.Definition) == "" || len(category.Alternatives) == 0 || len(category.Rules) == 0 {
-			return fmt.Sprintf("refusal category %q needs a definition, an alternative and a rule", category.ID)
+		if problem := firstRefusalCategoryContentProblem(category); problem != "" {
+			return problem
 		}
-		if hasBlankPolicyAlternative(category.Alternatives) {
-			return fmt.Sprintf("refusal category %q has a blank alternative", category.ID)
-		}
-		for _, rule := range category.Rules {
-			if problem := firstPolicyRuleProblem(rule); problem != "" {
-				return problem
-			}
+	}
+	return ""
+}
+
+// firstRefusalCategoryContentProblem checks one category's definition, alternatives and rules.
+func firstRefusalCategoryContentProblem(category models.PolicyRefusalCategory) string {
+	if strings.TrimSpace(category.Definition) == "" || len(category.Alternatives) == 0 || len(category.Rules) == 0 {
+		return fmt.Sprintf("refusal category %q needs a definition, an alternative and a rule", category.ID)
+	}
+	if hasBlankPolicyAlternative(category.Alternatives) {
+		return fmt.Sprintf("refusal category %q has a blank alternative", category.ID)
+	}
+	for _, rule := range category.Rules {
+		if problem := firstPolicyRuleProblem(rule); problem != "" {
+			return problem
 		}
 	}
 	return ""

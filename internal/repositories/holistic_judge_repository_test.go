@@ -2,6 +2,7 @@ package repositories
 
 import (
 	"bytes"
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -45,7 +46,7 @@ func TestSaveVerdictRecordWritesTheGivenBytes(t *testing.T) {
 
 		err := repository.SaveVerdictRecord(holisticJudgeTestRunID, holisticJudgeTestRecord)
 
-		if err != testutil.ErrDiskFull {
+		if !errors.Is(err, testutil.ErrDiskFull) {
 			t.Errorf("expected testutil.ErrDiskFull unchanged, got %v", err)
 		}
 	})

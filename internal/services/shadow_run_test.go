@@ -383,13 +383,13 @@ func shadowAssertFailure(t *testing.T, err error, wantSide string, wantCause err
 	}
 	if wantBaselineState != "" {
 		var unusableError *apperrors.ErrShadowBaselineUnusable
-		if !errors.As(err, &unusableError) || string(unusableError.Status) != wantBaselineState {
+		if !errors.As(err, &unusableError) || unusableError.Status != wantBaselineState {
 			t.Errorf("expected ErrShadowBaselineUnusable %s, got %v", wantBaselineState, err)
 		}
 	}
 	if wantCandidateFail != "" {
 		var failedError *apperrors.ErrShadowRunFailed
-		if !errors.As(err, &failedError) || string(failedError.CandidateStatus) != wantCandidateFail || failedError.Unexpected != wantUnexpected {
+		if !errors.As(err, &failedError) || failedError.CandidateStatus != wantCandidateFail || failedError.Unexpected != wantUnexpected {
 			t.Errorf("expected ErrShadowRunFailed %s with %d unexpected, got %v", wantCandidateFail, wantUnexpected, err)
 		}
 	}

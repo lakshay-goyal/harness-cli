@@ -61,7 +61,7 @@ func waveTwoVersionIsAtLeast(versionText string, wantMajor int, wantMinor int) b
 func requireNode(t *testing.T) {
 	t.Helper()
 
-	output, err := exec.Command("node", "--version").Output()
+	output, err := exec.CommandContext(t.Context(), "node", "--version").Output()
 	if err != nil || !waveTwoVersionIsAtLeast(string(output), 22, 18) {
 		t.Skip("NOT RUN (node missing)")
 	}
@@ -71,7 +71,7 @@ func requireNode(t *testing.T) {
 func requirePython(t *testing.T) {
 	t.Helper()
 
-	output, err := exec.Command("python3", "--version").Output()
+	output, err := exec.CommandContext(t.Context(), "python3", "--version").Output()
 	if err != nil || !waveTwoVersionIsAtLeast(string(output), 3, 11) {
 		t.Skip("NOT RUN (python missing)")
 	}

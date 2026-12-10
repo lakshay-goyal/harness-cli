@@ -17,8 +17,8 @@ const jsonlSinkTestRunID = "run-20261128T090000-a1b2c3"
 // jsonlSinkTestSecret is a secret-looking word the redactor tests replace.
 const jsonlSinkTestSecret = "sk-live-0123456789"
 
-// jsonlSinkTestWriteError is the error the failing writer returns.
-var jsonlSinkTestWriteError = errors.New("broken pipe")
+// errJSONLSinkTestWrite is the error the failing writer returns.
+var errJSONLSinkTestWrite = errors.New("broken pipe")
 
 // jsonlSinkTestRedactor replaces one word with a replacement in every line it sees.
 type jsonlSinkTestRedactor struct {
@@ -51,9 +51,9 @@ func (writer *jsonlSinkTestFailingWriter) Write(data []byte) (int, error) {
 	}
 	if remaining > 0 {
 		writer.written.Write(data[:remaining])
-		return remaining, jsonlSinkTestWriteError
+		return remaining, errJSONLSinkTestWrite
 	}
-	return 0, jsonlSinkTestWriteError
+	return 0, errJSONLSinkTestWrite
 }
 
 // jsonlSinkTestOrderSink records its name in a shared order list and returns its scripted error.
@@ -276,7 +276,7 @@ func TestJSONLEventSinkKeepsFirstWriteErrorAndSkipsLaterLines(t *testing.T) {
 			_ = sink.Emit(jsonlSinkTestEvent(t, adapters.EventTypeAnswer, adapters.AnswerData{QuestionID: "q2", Text: "y"}))
 			_ = sink.WriteResult(adapters.ExecResult{SchemaVersion: 1, ExecRunID: jsonlSinkTestRunID, Status: "finished"})
 
-			if !errors.Is(sink.WriteError(), jsonlSinkTestWriteError) {
+			if !errors.Is(sink.WriteError(), errJSONLSinkTestWrite) {
 				t.Fatalf("expected the first write error to be kept, got %v", sink.WriteError())
 			}
 			if writer.writeCalls != callsAfterFailure || writer.written.Len() != bytesAfterFailure {
@@ -323,6 +323,8 @@ func TestJSONLEventSinkRedactsAndReplacesBrokenLines(t *testing.T) {
 			name:        "secret replaced, JSON still valid",
 			replacement: "[REDACTED]",
 			check: func(t *testing.T, lines []string) {
+				t.Helper()
+
 				first := jsonlSinkTestDecodeExecLine(t, lines[0])
 				if first.Event == nil || first.Event.Type != adapters.EventTypeAnswer || !strings.Contains(lines[0], "[REDACTED]") {
 					t.Errorf("expected the redacted answer event, got %s", lines[0])
@@ -337,6 +339,8 @@ func TestJSONLEventSinkRedactsAndReplacesBrokenLines(t *testing.T) {
 			name:        "redactor breaks the JSON",
 			replacement: `"broken`,
 			check: func(t *testing.T, lines []string) {
+				t.Helper()
+
 				first := jsonlSinkTestDecodeExecLine(t, lines[0])
 				if first.Kind != adapters.ExecLineKindEvent || first.Event == nil || first.Event.Type != adapters.EventTypeError {
 					t.Fatalf("expected an error event in place of the broken line, got %s", lines[0])

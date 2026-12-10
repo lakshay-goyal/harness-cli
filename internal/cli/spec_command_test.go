@@ -201,17 +201,23 @@ func TestSpecCommandsExitCodesOnErrors(t *testing.T) {
 
 // emptySpecStore returns an empty memory store.
 func emptySpecStore(t *testing.T) storage.FileStore {
+	t.Helper()
+
 	return storage.NewMemoryFileStore()
 }
 
 // unreadableSpecStore returns a store whose spec exists but cannot be read.
 func unreadableSpecStore(t *testing.T) storage.FileStore {
+	t.Helper()
+
 	return testutil.UnreadableSpecFileStore{FileStore: storage.NewMemoryFileStore()}
 }
 
 // specStoreWith returns a store function that holds one test-data file at spec.yaml.
 func specStoreWith(fileName string) func(t *testing.T) storage.FileStore {
 	return func(t *testing.T) storage.FileStore {
+		t.Helper()
+
 		return testutil.NewMemoryStoreWithSpec(t, fileName, "spec.yaml")
 	}
 }

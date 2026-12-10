@@ -95,11 +95,7 @@ func (service *benchABService) RunAB(ctx context.Context, request requests.Bench
 	}
 
 	// 1. Check that both Forge builds answer `version`, baseline first, before anything runs.
-	baselineArm, err := service.preflightArm(ctx, models.ABArmBaseline, request.BaselineBinary)
-	if err != nil {
-		return nil, service.logABFailure("", err)
-	}
-	candidateArm, err := service.preflightArm(ctx, models.ABArmCandidate, request.CandidateBinary)
+	baselineArm, candidateArm, err := service.preflightBothArms(ctx, request)
 	if err != nil {
 		return nil, service.logABFailure("", err)
 	}
@@ -115,7 +111,7 @@ func (service *benchABService) RunAB(ctx context.Context, request requests.Bench
 	if err != nil {
 		return nil, service.logABFailure("", err)
 	}
-	startAttributes := []any{"run_id", result.RunID, "pairs", len(result.Pairs), "workers", request.Workers}
+	startAttributes := []any{logKeyRunID, result.RunID, "pairs", len(result.Pairs), "workers", request.Workers}
 	service.logger.Info("A/B run started", withBenchABAblationAttribute(startAttributes, result.Ablation)...)
 
 	// 4. Run the pairs, at most request.Workers at once; the two arms of a pair run one after the other.
@@ -150,6 +146,19 @@ func (service *benchABService) RunAB(ctx context.Context, request requests.Bench
 	// 8. Compare the two headlines with the ship rule, then save the result as the last file
 	//    (an ablated candidate is refused here, never shipped).
 	return service.finishABRun(result, applyABShipRule(result, scoring))
+}
+
+// preflightBothArms checks the baseline build first, then the candidate build.
+func (service *benchABService) preflightBothArms(ctx context.Context, request requests.BenchABRequest) (models.ABArm, models.ABArm, error) {
+	baselineArm, err := service.preflightArm(ctx, models.ABArmBaseline, request.BaselineBinary)
+	if err != nil {
+		return models.ABArm{}, models.ABArm{}, err
+	}
+	candidateArm, err := service.preflightArm(ctx, models.ABArmCandidate, request.CandidateBinary)
+	if err != nil {
+		return models.ABArm{}, models.ABArm{}, err
+	}
+	return baselineArm, candidateArm, nil
 }
 
 // preflightArm resolves one arm's binary to an absolute path and checks that `<binary> version` answers.
@@ -259,7 +268,7 @@ func (service *benchABService) runAllPairs(ctx context.Context, request requests
 func (service *benchABService) runPair(ctx context.Context, request requests.BenchABRequest, result *models.ABResult, task models.BenchTask, pair *models.ABPair, pairRuns *benchABPairRuns) error {
 	for _, arm := range ArmOrder(pair.Index) {
 		if ctx.Err() != nil {
-			return nil
+			return nil //nolint:nilerr // a cancelled run stops starting arms; the caller reports the cancellation
 		}
 		options := newBenchABArmOptions(request, arm, benchABArmBinaryPath(result, arm))
 		benchRun, runError := service.runArm(ctx, request, arm, options, task)

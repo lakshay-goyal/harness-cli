@@ -198,7 +198,10 @@ func TestFindMatrixRejectsCorruptFiles(t *testing.T) {
 // T04 (R20, E28): a file written by a newer forge is unsupported, with the found and supported versions, exit 1.
 func TestFindMatrixRejectsNewerSchemaVersions(t *testing.T) {
 	fileStore := storage.NewMemoryFileStore()
-	newerFile, _ := json.Marshal(map[string]any{"schema_version": 2, "criteria": []any{}})
+	newerFile, marshalError := json.Marshal(map[string]any{"schema_version": 2, "criteria": []any{}})
+	if marshalError != nil {
+		t.Fatalf("could not encode the fixture: %v", marshalError)
+	}
 	if err := fileStore.WriteFile(TraceabilityFile, newerFile); err != nil {
 		t.Fatalf("could not write the fixture: %v", err)
 	}

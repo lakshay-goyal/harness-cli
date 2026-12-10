@@ -149,7 +149,7 @@ func TestRunFixLoopReturnsBlockedAndOtherErrorsUnchanged(t *testing.T) {
 
 			outcome, err := fixture.run(requests.VerifyRequest{}, UseConfiguredFixTries)
 
-			if err != testCase.answer.err {
+			if !errors.Is(err, testCase.answer.err) {
 				t.Fatalf("expected the verify error unchanged, got %v", err)
 			}
 			if !reflect.DeepEqual(outcome.Verify, testCase.answer.outcome) || outcome.Blocked != nil || outcome.BlockedReportPath != "" {
@@ -186,7 +186,7 @@ func TestRunFixLoopWithZeroTriesBehavesLikeVerify(t *testing.T) {
 
 			outcome, err := fixture.run(requests.VerifyRequest{}, testCase.requestTries)
 
-			if err != failAnswer.err || apperrors.ExitCodeFor(err) != apperrors.ExitCodeCheckFailed {
+			if !errors.Is(err, failAnswer.err) || apperrors.ExitCodeFor(err) != apperrors.ExitCodeCheckFailed {
 				t.Fatalf("expected ErrVerificationFailed unchanged (exit 6), got %v", err)
 			}
 			if !reflect.DeepEqual(outcome.Verify, failAnswer.outcome) || outcome.TriesUsed != 0 || outcome.MaxTries != 0 || outcome.Blocked != nil {
@@ -434,7 +434,7 @@ func TestRunFixLoopStopsWhenTheTokenBudgetIsSpent(t *testing.T) {
 
 	outcome, err := fixture.run(requests.VerifyRequest{}, UseConfiguredFixTries)
 
-	fixLoopExpectBudgetExhausted(t, err, models.BlockedStopTokenBudgetExhausted)
+	_ = fixLoopExpectBudgetExhausted(t, err, models.BlockedStopTokenBudgetExhausted)
 	if outcome.Blocked == nil {
 		t.Fatalf("expected a blocked report")
 	}
@@ -459,7 +459,7 @@ func TestRunFixLoopStopsOnARepeatedFix(t *testing.T) {
 
 		outcome, err := fixture.run(requests.VerifyRequest{}, UseConfiguredFixTries)
 
-		fixLoopExpectBudgetExhausted(t, err, models.BlockedStopRepeatedFix)
+		_ = fixLoopExpectBudgetExhausted(t, err, models.BlockedStopRepeatedFix)
 		expectedMessage := `verification is blocked: the builder repeated an earlier fix for node "draft" (report: ` + fixLoopBlockedPath + `)`
 		if err.Error() != expectedMessage {
 			t.Errorf("expected %q, got %q", expectedMessage, err.Error())
@@ -488,7 +488,7 @@ func TestRunFixLoopStopsOnARepeatedFix(t *testing.T) {
 
 		outcome, err := fixture.run(requests.VerifyRequest{}, UseConfiguredFixTries)
 
-		fixLoopExpectBudgetExhausted(t, err, models.BlockedStopRepeatedFix)
+		_ = fixLoopExpectBudgetExhausted(t, err, models.BlockedStopRepeatedFix)
 		if outcome.Blocked == nil || !reflect.DeepEqual(fixLoopAttemptOutcomes(outcome.Blocked.Attempts), []string{"still_failing", "repeated_fix"}) {
 			t.Fatalf("expected still_failing then repeated_fix, got %+v", outcome.Blocked)
 		}
@@ -562,7 +562,7 @@ func TestRunFixLoopCountsBuilderTurnAndBudgetStops(t *testing.T) {
 
 			outcome, err := fixture.run(requests.VerifyRequest{}, 1)
 
-			fixLoopExpectBudgetExhausted(t, err, models.BlockedStopTriesExhausted)
+			_ = fixLoopExpectBudgetExhausted(t, err, models.BlockedStopTriesExhausted)
 			if outcome.Blocked == nil || !reflect.DeepEqual(fixLoopAttemptOutcomes(outcome.Blocked.Attempts), []string{testCase.expectedOutcome}) {
 				t.Fatalf("expected one %s attempt, got %+v", testCase.expectedOutcome, outcome.Blocked)
 			}
@@ -682,7 +682,7 @@ func TestRunFixLoopReturnsInfrastructureErrorsWhenTheRetryLimitIsSpent(t *testin
 
 		outcome, err := fixture.run(requests.VerifyRequest{}, UseConfiguredFixTries)
 
-		if err != lastInfra.err || apperrors.ExitCodeFor(err) != apperrors.ExitCodeDependencyUnavailable {
+		if !errors.Is(err, lastInfra.err) || apperrors.ExitCodeFor(err) != apperrors.ExitCodeDependencyUnavailable {
 			t.Fatalf("expected the last ErrVerificationInfrastructure unchanged, got %v", err)
 		}
 		if !reflect.DeepEqual(outcome.Verify, lastInfra.outcome) || len(fixture.verifyService.requests) != 3 || len(fixture.coreAdapter.requests) != 0 {
@@ -724,7 +724,7 @@ func TestRunFixLoopMovesOnToTheNextFailingLayer(t *testing.T) {
 
 	outcome, err := fixture.run(requests.VerifyRequest{}, 2)
 
-	fixLoopExpectBudgetExhausted(t, err, models.BlockedStopTriesExhausted)
+	_ = fixLoopExpectBudgetExhausted(t, err, models.BlockedStopTriesExhausted)
 	if outcome.Blocked == nil || !reflect.DeepEqual(fixLoopAttemptOutcomes(outcome.Blocked.Attempts), []string{"moved_on", "still_failing"}) {
 		t.Fatalf("expected moved_on then still_failing, got %+v", outcome.Blocked)
 	}
@@ -788,7 +788,7 @@ func TestRunFixLoopBlocksAtOnceWhenNothingIsFixable(t *testing.T) {
 
 			outcome, err := fixture.run(requests.VerifyRequest{}, UseConfiguredFixTries)
 
-			fixLoopExpectBudgetExhausted(t, err, models.BlockedStopNotFixable)
+			_ = fixLoopExpectBudgetExhausted(t, err, models.BlockedStopNotFixable)
 			if err.Error() != testCase.expectedMessage {
 				t.Errorf("expected %q, got %q", testCase.expectedMessage, err.Error())
 			}
@@ -818,7 +818,7 @@ func TestRunFixLoopAuditsTheBlockOnlyForFullRuns(t *testing.T) {
 
 		_, err := fixture.run(requests.VerifyRequest{}, 1)
 
-		fixLoopExpectBudgetExhausted(t, err, models.BlockedStopTriesExhausted)
+		_ = fixLoopExpectBudgetExhausted(t, err, models.BlockedStopTriesExhausted)
 		if len(fixture.phaseService.auditEntries) != 1 {
 			t.Fatalf("expected one audit entry, got %+v", fixture.phaseService.auditEntries)
 		}
@@ -841,7 +841,7 @@ func TestRunFixLoopAuditsTheBlockOnlyForFullRuns(t *testing.T) {
 
 		outcome, err := fixture.run(requests.VerifyRequest{TopLayer: models.LayerL1}, 1)
 
-		fixLoopExpectBudgetExhausted(t, err, models.BlockedStopTriesExhausted)
+		_ = fixLoopExpectBudgetExhausted(t, err, models.BlockedStopTriesExhausted)
 		if outcome.BlockedReportPath != fixLoopBlockedPath {
 			t.Errorf("expected the blocked report saved, got %q", outcome.BlockedReportPath)
 		}
@@ -890,7 +890,7 @@ func TestRunFixLoopReturnsSaveAndPhaseErrors(t *testing.T) {
 
 		_, err := fixture.run(requests.VerifyRequest{}, 1)
 
-		if err != auditError {
+		if !errors.Is(err, auditError) {
 			t.Fatalf("expected the audit error unchanged, got %v", err)
 		}
 		fixture.savedBlockedReport(fixLoopBlockedPath)
@@ -985,7 +985,7 @@ func TestRunFixLoopReturnsWriterAndLoadErrorsUnchanged(t *testing.T) {
 			if err == nil {
 				t.Fatalf("expected an error")
 			}
-			if testCase.expectSameError && err != loadError {
+			if testCase.expectSameError && !errors.Is(err, loadError) {
 				t.Errorf("expected the load error unchanged, got %v", err)
 			}
 			fixLoopExpectErrorType(t, err, testCase.expectedErrorType)
@@ -1054,7 +1054,7 @@ func TestRunFixLoopLogsTriesWithoutPromptsOrBodies(t *testing.T) {
 
 	_, err := fixture.run(requests.VerifyRequest{}, UseConfiguredFixTries)
 
-	fixLoopExpectBudgetExhausted(t, err, models.BlockedStopTriesExhausted)
+	_ = fixLoopExpectBudgetExhausted(t, err, models.BlockedStopTriesExhausted)
 	logLines := fixLoopLogLines(t, fixture.logOutput.String())
 	tryLines := 0
 	blockLines := 0
@@ -1113,7 +1113,7 @@ func TestVerifyUntilGreenUsesTheConfiguredTries(t *testing.T) {
 
 		report, blocked, err := fixture.newService().VerifyUntilGreen(fixture.ctx, requests.VerifyRequest{})
 
-		fixLoopExpectBudgetExhausted(t, err, models.BlockedStopTriesExhausted)
+		_ = fixLoopExpectBudgetExhausted(t, err, models.BlockedStopTriesExhausted)
 		if report != lastAnswer.outcome.Report {
 			t.Errorf("expected the last verify report")
 		}
@@ -1184,7 +1184,7 @@ func TestRunFixLoopReturnsAFailWithoutAReportUnchanged(t *testing.T) {
 
 	outcome, err := fixture.run(requests.VerifyRequest{}, UseConfiguredFixTries)
 
-	if err != failWithoutReport.err {
+	if !errors.Is(err, failWithoutReport.err) {
 		t.Fatalf("expected the verify error unchanged, got %v", err)
 	}
 	if !reflect.DeepEqual(outcome.Verify, failWithoutReport.outcome) || outcome.Blocked != nil {
@@ -1216,7 +1216,7 @@ func TestRunFixLoopBlocksWhenTheFailVerdictHasNoFailingLayer(t *testing.T) {
 	if ok || reason != "the report has no failing layer" {
 		t.Errorf("expected no target with the no-failing-layer reason, got %v %q", ok, reason)
 	}
-	fixLoopExpectBudgetExhausted(t, err, models.BlockedStopNotFixable)
+	_ = fixLoopExpectBudgetExhausted(t, err, models.BlockedStopNotFixable)
 	if outcome.Blocked == nil || outcome.Blocked.Reason != "the report has no failing layer" || len(outcome.Blocked.Attempts) != 0 {
 		t.Errorf("unexpected blocked report %+v", outcome.Blocked)
 	}
@@ -1244,7 +1244,7 @@ func TestRunFixLoopCountsEveryParseFailureAsAnInvalidAnswer(t *testing.T) {
 
 			outcome, err := fixture.run(requests.VerifyRequest{}, 1)
 
-			fixLoopExpectBudgetExhausted(t, err, models.BlockedStopTriesExhausted)
+			_ = fixLoopExpectBudgetExhausted(t, err, models.BlockedStopTriesExhausted)
 			if outcome.Blocked == nil || !reflect.DeepEqual(fixLoopAttemptOutcomes(outcome.Blocked.Attempts), []string{"invalid_answer"}) {
 				t.Fatalf("expected one invalid_answer attempt, got %+v", outcome.Blocked)
 			}
@@ -1277,7 +1277,7 @@ func TestRunFixLoopPassesOnlyTheLatestAnswerProblemAndClearsIt(t *testing.T) {
 
 	outcome, err := fixture.run(requests.VerifyRequest{}, 4)
 
-	fixLoopExpectBudgetExhausted(t, err, models.BlockedStopTriesExhausted)
+	_ = fixLoopExpectBudgetExhausted(t, err, models.BlockedStopTriesExhausted)
 	if len(fixture.coreAdapter.requests) != 4 {
 		t.Fatalf("expected 4 builder runs, got %d", len(fixture.coreAdapter.requests))
 	}
@@ -1353,7 +1353,7 @@ func TestRunFixLoopReportsARepeatedFixOnTheLastTry(t *testing.T) {
 
 	outcome, err := fixture.run(requests.VerifyRequest{}, 1)
 
-	fixLoopExpectBudgetExhausted(t, err, models.BlockedStopRepeatedFix)
+	_ = fixLoopExpectBudgetExhausted(t, err, models.BlockedStopRepeatedFix)
 	if outcome.Blocked == nil || outcome.Blocked.StopReason != models.BlockedStopRepeatedFix || outcome.Blocked.TriesUsed != 1 {
 		t.Fatalf("expected a repeated_fix report with 1 try used, got %+v", outcome.Blocked)
 	}
@@ -1406,7 +1406,7 @@ func TestRunFixLoopReturnsARerunsBlockedOrOtherErrorUnchanged(t *testing.T) {
 
 			outcome, err := fixture.run(requests.VerifyRequest{}, UseConfiguredFixTries)
 
-			if err != testCase.answer.err {
+			if !errors.Is(err, testCase.answer.err) {
 				t.Fatalf("expected the re-run error unchanged, got %v", err)
 			}
 			if !reflect.DeepEqual(outcome.Verify, testCase.answer.outcome) || outcome.Blocked != nil {
@@ -1473,7 +1473,7 @@ func TestRunFixLoopUsesUTCForRunIDsAndTheBlockedReport(t *testing.T) {
 
 	outcome, err := fixture.run(requests.VerifyRequest{}, 1)
 
-	fixLoopExpectBudgetExhausted(t, err, models.BlockedStopTriesExhausted)
+	_ = fixLoopExpectBudgetExhausted(t, err, models.BlockedStopTriesExhausted)
 	if outcome.BlockedReportPath != fixLoopBlockedPath {
 		t.Errorf("expected the UTC report name, got %q", outcome.BlockedReportPath)
 	}
@@ -1507,8 +1507,8 @@ func TestRunFixLoopTwiceAfterABlockSavesASecondReportAndAudit(t *testing.T) {
 
 	secondOutcome, secondError := fixture.run(requests.VerifyRequest{}, 1)
 
-	fixLoopExpectBudgetExhausted(t, firstError, models.BlockedStopTriesExhausted)
-	fixLoopExpectBudgetExhausted(t, secondError, models.BlockedStopTriesExhausted)
+	_ = fixLoopExpectBudgetExhausted(t, firstError, models.BlockedStopTriesExhausted)
+	_ = fixLoopExpectBudgetExhausted(t, secondError, models.BlockedStopTriesExhausted)
 	secondPath := "reports/blocked-2026-11-28T09-00-2.json"
 	if firstOutcome.BlockedReportPath != fixLoopBlockedPath || secondOutcome.BlockedReportPath != secondPath {
 		t.Errorf("expected %s then %s, got %s and %s", fixLoopBlockedPath, secondPath, firstOutcome.BlockedReportPath, secondOutcome.BlockedReportPath)
@@ -1543,7 +1543,7 @@ func TestRunFixLoopStopsOnARepeatedFixOfABuilderWrittenBody(t *testing.T) {
 
 			outcome, err := fixture.run(requests.VerifyRequest{}, UseConfiguredFixTries)
 
-			fixLoopExpectBudgetExhausted(t, err, models.BlockedStopRepeatedFix)
+			_ = fixLoopExpectBudgetExhausted(t, err, models.BlockedStopRepeatedFix)
 			if outcome.Blocked == nil || !reflect.DeepEqual(fixLoopAttemptOutcomes(outcome.Blocked.Attempts), []string{"repeated_fix"}) {
 				t.Fatalf("expected one repeated_fix attempt, got %+v", outcome.Blocked)
 			}
@@ -1591,7 +1591,7 @@ func TestRunFixLoopWritesOneMarkerAndRefusesAMarkerOnlyAnswer(t *testing.T) {
 
 		outcome, err := fixture.run(requests.VerifyRequest{}, 1)
 
-		fixLoopExpectBudgetExhausted(t, err, models.BlockedStopTriesExhausted)
+		_ = fixLoopExpectBudgetExhausted(t, err, models.BlockedStopTriesExhausted)
 		if outcome.Blocked == nil || !reflect.DeepEqual(fixLoopAttemptOutcomes(outcome.Blocked.Attempts), []string{"invalid_answer"}) {
 			t.Fatalf("expected one invalid_answer attempt, got %+v", outcome.Blocked)
 		}

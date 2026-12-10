@@ -233,7 +233,7 @@ func TestUpgradeProjectStateRejectsEmptyBlankAndBOMPrefixedFiles(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			_, err := UpgradeProjectState([]byte(testCase.data))
 
-			requireProjectStateCorrupt(t, err)
+			_ = requireProjectStateCorrupt(t, err)
 		})
 	}
 }
@@ -259,7 +259,7 @@ func TestUpgradeProjectStateRejectsVersionsThatAreNotWholeNumbers(t *testing.T) 
 
 			_, err := UpgradeProjectState(data)
 
-			requireProjectStateCorrupt(t, err)
+			_ = requireProjectStateCorrupt(t, err)
 		})
 	}
 }
@@ -270,7 +270,7 @@ func TestUpgradeProjectStateHandlesOddVersionOneShapes(t *testing.T) {
 	t.Run("blank phase is corrupt", func(t *testing.T) {
 		_, err := UpgradeProjectState(versionOneState(""))
 
-		requireProjectStateCorrupt(t, err)
+		_ = requireProjectStateCorrupt(t, err)
 	})
 
 	t.Run("non-text phase is corrupt", func(t *testing.T) {
@@ -278,7 +278,7 @@ func TestUpgradeProjectStateHandlesOddVersionOneShapes(t *testing.T) {
 
 		_, err := UpgradeProjectState(data)
 
-		requireProjectStateCorrupt(t, err)
+		_ = requireProjectStateCorrupt(t, err)
 	})
 
 	t.Run("extra fields and no created_at still upgrade", func(t *testing.T) {

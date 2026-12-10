@@ -5,7 +5,6 @@ package testutil
 
 import (
 	"errors"
-	"io"
 	"log/slog"
 	"time"
 )
@@ -20,7 +19,7 @@ func FixedClock() func() time.Time {
 
 // DiscardLogger returns a logger that writes nowhere.
 func DiscardLogger() *slog.Logger {
-	return slog.New(slog.NewTextHandler(io.Discard, nil))
+	return slog.New(slog.DiscardHandler)
 }
 
 // ErrDiskFull is a fake storage failure used by FailingFileStore.

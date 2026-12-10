@@ -242,13 +242,6 @@ func (client *sidecarCoreFakeClient) callsTo(method string) []sidecarCoreFakeCal
 	return matchingCalls
 }
 
-// allCalls returns every call made, in order.
-func (client *sidecarCoreFakeClient) allCalls() []sidecarCoreFakeCall {
-	client.mutex.Lock()
-	defer client.mutex.Unlock()
-	return append([]sidecarCoreFakeCall{}, client.calls...)
-}
-
 // recordedAnswers returns every answer the adapter gave to a sidecar request, in order.
 func (client *sidecarCoreFakeClient) recordedAnswers() []sidecarCoreFakeAnswer {
 	client.mutex.Lock()

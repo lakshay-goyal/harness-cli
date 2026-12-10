@@ -21,7 +21,7 @@ const journeyDeployedRunNotRunReason = "NOT RUN: a deployed run-once executes li
 func requireNodeForJourney(t *testing.T) {
 	t.Helper()
 
-	output, nodeError := exec.Command("node", "--version").Output()
+	output, nodeError := exec.CommandContext(t.Context(), "node", "--version").Output()
 	if nodeError != nil || !waveTwoVersionIsAtLeast(string(output), 22, 18) {
 		t.Skip("node >= 22.18 not available")
 	}

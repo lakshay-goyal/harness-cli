@@ -1,6 +1,7 @@
 package adapters_test
 
 import (
+	"bytes"
 	"errors"
 	"io/fs"
 	"os"
@@ -49,7 +50,7 @@ func TestFileRunLockIsExclusive(t *testing.T) {
 	if !firstAcquired || secondAcquired || !thirdAcquired {
 		t.Errorf("expected acquired, held, acquired again; got %v %v %v", firstAcquired, secondAcquired, thirdAcquired)
 	}
-	if string(holder) != string(firstHolder) {
+	if !bytes.Equal(holder, firstHolder) {
 		t.Errorf("expected the first holder, got %q", holder)
 	}
 	if !errors.Is(freeError, fs.ErrNotExist) {

@@ -173,7 +173,7 @@ func TestRunReturnsStarterErrorAndRetriesOnNextCall(t *testing.T) {
 	_, firstError := fixture.adapter.Run(context.Background(), sidecarCoreBuilderRequest(), firstSink)
 	secondResult, secondError := fixture.adapter.Run(context.Background(), sidecarCoreBuilderRequest(), &sidecarCoreRecordingSink{})
 
-	if firstError != startError {
+	if !errors.Is(firstError, startError) {
 		t.Errorf("expected the starter's error unchanged, got %v", firstError)
 	}
 	sidecarCoreAssertExitCode(t, firstError, apperrors.ExitCodeDependencyUnavailable)
@@ -843,7 +843,7 @@ func TestRunMapsHostErrorsToStopReasons(t *testing.T) {
 			if testCase.expectedExitCode != 0 {
 				sidecarCoreAssertExitCode(t, err, testCase.expectedExitCode)
 			}
-			if testCase.expectedSame && err != testCase.hostError {
+			if testCase.expectedSame && !errors.Is(err, testCase.hostError) {
 				t.Errorf("expected the host error unchanged, got %v", err)
 			}
 			errorEvents := sidecarCoreErrorEvents(t, sink.recordedEvents())
@@ -867,7 +867,7 @@ func TestRunMapsHostErrorsToStopReasons(t *testing.T) {
 
 		result, err := fixture.adapter.Run(context.Background(), sidecarCoreBuilderRequest(), sink)
 
-		if err != plainError || result.StopReason != adapters.StopReasonError {
+		if !errors.Is(err, plainError) || result.StopReason != adapters.StopReasonError {
 			t.Errorf("expected the plain error unchanged and stop error, got %+v, %v", result, err)
 		}
 		errorEvents := sidecarCoreErrorEvents(t, sink.recordedEvents())

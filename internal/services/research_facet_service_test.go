@@ -980,7 +980,7 @@ func researchFacetRequireDroppedWarning(t *testing.T, logBuffer *bytes.Buffer) {
 		if line["msg"] != "facet events dropped" {
 			continue
 		}
-		text, _ := json.Marshal(line)
+		text := requireMarshalJSON(t, line)
 		if !strings.Contains(string(text), "500") || !strings.Contains(string(text), models.ClaimFacetLegal) {
 			t.Errorf("expected the warning to name legal and 500 dropped events, got %s", text)
 		}
@@ -997,10 +997,14 @@ func TestRunFacetsWrapsStorageFailures(t *testing.T) {
 		{
 			name: "facets.json cannot be read",
 			arrange: func(t *testing.T, fixture *researchFacetTestFixture) {
+				t.Helper()
+
 				researchFacetSeedProgress(t, fixture.memoryStore, researchFacetPendingProgress())
 				fixture.fileStore = facetReadFailingStore{FileStore: fixture.memoryStore, failPath: researchFacetProgressPath}
 			},
 			check: func(t *testing.T, fixture *researchFacetTestFixture, err error) {
+				t.Helper()
+
 				var loadingError *apperrors.ErrLoadingFacetProgress
 				if !errors.As(err, &loadingError) || loadingError.FileName != researchFacetProgressPath {
 					t.Fatalf("expected ErrLoadingFacetProgress for facets.json, got %v", err)
@@ -1017,9 +1021,13 @@ func TestRunFacetsWrapsStorageFailures(t *testing.T) {
 		{
 			name: "facets.json cannot be saved",
 			arrange: func(t *testing.T, fixture *researchFacetTestFixture) {
+				t.Helper()
+
 				fixture.fileStore = facetWriteFailingStore{FileStore: fixture.memoryStore, failPath: researchFacetProgressPath}
 			},
 			check: func(t *testing.T, fixture *researchFacetTestFixture, err error) {
+				t.Helper()
+
 				researchFacetRequireSaving(t, err, researchFacetProgressPath)
 				if fixture.core.totalCalls() != 0 {
 					t.Errorf("expected no run without a saved running record, got %d", fixture.core.totalCalls())
@@ -1029,9 +1037,13 @@ func TestRunFacetsWrapsStorageFailures(t *testing.T) {
 		{
 			name: "claims cannot be appended",
 			arrange: func(t *testing.T, fixture *researchFacetTestFixture) {
+				t.Helper()
+
 				fixture.fileStore = facetAppendFailingStore{FileStore: fixture.memoryStore}
 			},
 			check: func(t *testing.T, fixture *researchFacetTestFixture, err error) {
+				t.Helper()
+
 				var savingError *apperrors.ErrSavingResearch
 				if !errors.As(err, &savingError) || savingError.FileName != researchFacetClaimsPath {
 					t.Fatalf("expected ErrSavingResearch for claims.jsonl, got %v", err)
@@ -1044,10 +1056,14 @@ func TestRunFacetsWrapsStorageFailures(t *testing.T) {
 		{
 			name: "claims cannot be read",
 			arrange: func(t *testing.T, fixture *researchFacetTestFixture) {
+				t.Helper()
+
 				researchFacetSeedClaims(t, fixture, []models.Claim{testutil.NewTestClaim("C1", models.ClaimFacetLegal, models.ClaimLevelMust)})
 				fixture.fileStore = facetReadFailingStore{FileStore: fixture.memoryStore, failPath: researchFacetClaimsPath}
 			},
 			check: func(t *testing.T, fixture *researchFacetTestFixture, err error) {
+				t.Helper()
+
 				var loadingError *apperrors.ErrLoadingResearch
 				if !errors.As(err, &loadingError) || loadingError.FileName != researchFacetClaimsPath {
 					t.Fatalf("expected ErrLoadingResearch for claims.jsonl, got %v", err)
@@ -1060,11 +1076,15 @@ func TestRunFacetsWrapsStorageFailures(t *testing.T) {
 		{
 			name: "claims file has a corrupt line",
 			arrange: func(t *testing.T, fixture *researchFacetTestFixture) {
+				t.Helper()
+
 				if err := fixture.memoryStore.WriteFile(researchFacetClaimsPath, []byte("not json\n")); err != nil {
 					t.Fatalf("seed failed: %v", err)
 				}
 			},
 			check: func(t *testing.T, fixture *researchFacetTestFixture, err error) {
+				t.Helper()
+
 				var corruptError *apperrors.ErrResearchFileCorrupt
 				if !errors.As(err, &corruptError) || corruptError.LineNumber != 1 {
 					t.Fatalf("expected the S06 ErrResearchFileCorrupt for line 1 unchanged, got %v", err)

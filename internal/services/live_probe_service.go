@@ -242,7 +242,7 @@ func liveProbeNodeResultsOf(nodeReports []liveProbeNodeReport) []models.LiveProb
 
 // logProbeFinished writes the end line: run id, status and how many nodes got each status. Never a value (R19).
 func (service *liveProbeService) logProbeFinished(record *models.LiveProbeRecord) {
-	attributes := []any{"run_id", record.RunID, "status", record.Status}
+	attributes := []any{logKeyRunID, record.RunID, "status", record.Status}
 	for _, nodeStatus := range liveProbeNodeStatuses {
 		count := 0
 		for _, node := range record.Nodes {

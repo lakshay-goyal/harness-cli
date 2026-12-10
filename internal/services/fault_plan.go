@@ -2,15 +2,16 @@ package services
 
 import "harness_cli/internal/models"
 
+// DefaultSimulationSeed is the seed `forge simulate` uses when no --seed is given.
+const DefaultSimulationSeed int64 = 1
+
 // Defaults of the seeded fault plan (S44 §4.4).
 const (
-	// DefaultSimulationSeed is the seed `forge simulate` uses when no --seed is given.
-	DefaultSimulationSeed             int64 = 1
-	defaultTooManyRequestsProbability       = 0.2
-	defaultRetryAfterSeconds                = 30
-	defaultTimeoutProbability               = 0.05
-	defaultTimeoutSeconds                   = 20
-	killCallChoices                         = 2 // the kill hits the first or the second call of its fire
+	defaultTooManyRequestsProbability = 0.2
+	defaultRetryAfterSeconds          = 30
+	defaultTimeoutProbability         = 0.05
+	defaultTimeoutSeconds             = 20
+	killCallChoices                   = 2 // the kill hits the first or the second call of its fire
 )
 
 // BuildFaultPlan returns the default seeded fault plan for a run with plannedFires fires. It is pure:

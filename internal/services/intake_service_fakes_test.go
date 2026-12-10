@@ -39,8 +39,8 @@ const (
 	intakeTestRoundOneLimit    = 8
 )
 
-// intakeTestErrNoScriptedReply is what the fake core returns for a task it has no reply for.
-var intakeTestErrNoScriptedReply = errors.New("the fake core has no scripted reply for this task")
+// errIntakeTestNoScriptedReply is what the fake core returns for a task it has no reply for.
+var errIntakeTestNoScriptedReply = errors.New("the fake core has no scripted reply for this task")
 
 // intakeCompleteAnswers answers every slot the interview may ask without a default, so a run finishes.
 func intakeCompleteAnswers() map[string][]string {
@@ -216,7 +216,7 @@ func intakeDefaultReply(task string) (adapters.AgentRunResult, error) {
 	case intakeTestTaskDraft:
 		return intakeStructuredResult(intakeCriteriaJSON(intakeTestCriterion{"SC1", intakeTestGoodCriterion, "deterministic", ""})), nil
 	}
-	return adapters.AgentRunResult{}, intakeTestErrNoScriptedReply
+	return adapters.AgentRunResult{}, errIntakeTestNoScriptedReply
 }
 
 // intakeStructuredResult is a completed run whose structured output is the given JSON text.

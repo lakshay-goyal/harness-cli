@@ -53,8 +53,9 @@ func simulationPhaseOutcome(run *models.SimulationRun) (string, error) {
 		return fmt.Sprintf("L3 simulation failed: %d assertion(s)", failedCount), apperrors.NewErrSimulationFailed(run.RunID, failedCount)
 	case models.CheckStatusErrorInfra:
 		return "", apperrors.NewErrSimulationInfrastructure(run.RunID, reason)
+	default:
+		return reason, apperrors.NewErrSimulationInconclusive(run.RunID, reason)
 	}
-	return reason, apperrors.NewErrSimulationInconclusive(run.RunID, reason)
 }
 
 // firstSimulationExplainingNote is the first note after the "zone … · seed … · faults …" line, which explains the status.

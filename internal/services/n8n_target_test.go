@@ -23,12 +23,12 @@ func n8nTestHashSpec(spec *models.WorkflowSpec) (string, error) {
 	return n8nTestHash, nil
 }
 
-// n8nTestHashError is the error the failing hash function returns.
-var n8nTestHashError = errors.New("cannot hash the spec")
+// errN8nTestHashError is the error the failing hash function returns.
+var errN8nTestHashError = errors.New("cannot hash the spec")
 
 // n8nTestFailingHashSpec is a hashSpec that always fails.
 func n8nTestFailingHashSpec(spec *models.WorkflowSpec) (string, error) {
-	return "", n8nTestHashError
+	return "", errN8nTestHashError
 }
 
 // n8nTestNewTarget builds the n8n target on the embedded catalog.
@@ -507,7 +507,7 @@ func TestN8nCompileReturnsHashAndWriteErrors(t *testing.T) {
 
 		_, compileError := target.Compile(newXPostingCompileSpec(), nil, store)
 
-		if compileError != n8nTestHashError {
+		if !errors.Is(compileError, errN8nTestHashError) {
 			t.Errorf("expected the hash error unchanged, got %v", compileError)
 		}
 		typeScriptTargetExpectNothingWritten(t, store)

@@ -321,12 +321,18 @@ func TestFindSpecRejectsMalformedFiles(t *testing.T) {
 
 // testdataContent returns a content function that reads one test-data file.
 func testdataContent(fileName string) func(t *testing.T) []byte {
-	return func(t *testing.T) []byte { return testutil.SpecTestdata(t, fileName) }
+	return func(t *testing.T) []byte {
+		t.Helper()
+		return testutil.SpecTestdata(t, fileName)
+	}
 }
 
 // textContent returns a content function that gives the text as bytes.
 func textContent(text string) func(t *testing.T) []byte {
-	return func(t *testing.T) []byte { return []byte(text) }
+	return func(t *testing.T) []byte {
+		t.Helper()
+		return []byte(text)
+	}
 }
 
 // assertSpecDecodeError checks that err is a *SpecDecodeError for testSpecPath whose message has the reason.
@@ -365,7 +371,7 @@ func TestSaveSpecReturnsTheStorageErrorAndKeepsTheOldFile(t *testing.T) {
 
 	err := repository.SaveSpec(testSpecPath, findTestdataSpec(t, "x_posting_valid.yaml"))
 
-	if err != testutil.ErrDiskFull {
+	if !errors.Is(err, testutil.ErrDiskFull) {
 		t.Fatalf("expected testutil.ErrDiskFull unchanged, got %v", err)
 	}
 	currentBytes, readError := memoryStore.ReadFile(testSpecPath)

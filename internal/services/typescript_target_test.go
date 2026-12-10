@@ -279,12 +279,12 @@ func typeScriptTargetExpectNothingWritten(t *testing.T, store *typeScriptTargetR
 	}
 }
 
-// typeScriptTargetHashError is the error the failing hash function returns.
-var typeScriptTargetHashError = errors.New("cannot hash the spec")
+// errTypeScriptTargetHashError is the error the failing hash function returns.
+var errTypeScriptTargetHashError = errors.New("cannot hash the spec")
 
 // typeScriptTargetFailingHash is a hashSpec that always fails.
 func typeScriptTargetFailingHash(spec *models.WorkflowSpec) (string, error) {
-	return "", typeScriptTargetHashError
+	return "", errTypeScriptTargetHashError
 }
 
 // F03 (R12, R13): when the spec cannot be hashed, the target returns that error unchanged and writes nothing.
@@ -297,7 +297,7 @@ func TestTypeScriptTargetReturnsTheHashErrorAndWritesNothing(t *testing.T) {
 
 	_, compileError := target.Compile(newXPostingCompileSpec(), testutil.NewJobSearchIntent(), outputStore)
 
-	if compileError != typeScriptTargetHashError {
+	if !errors.Is(compileError, errTypeScriptTargetHashError) {
 		t.Errorf("expected the hash error unchanged, got %v", compileError)
 	}
 	typeScriptTargetExpectNothingWritten(t, outputStore)
@@ -674,13 +674,13 @@ func typeScriptTargetExpectClosedObjects(t *testing.T, schemasJSON string) {
 		t.Fatalf("expected the schemas to be one JSON object, got %v in %s", err, schemasJSON)
 	}
 	for _, name := range []string{"Row", "Anything"} {
-		if schemas[name]["additionalProperties"] != false {
+		if !isJSONFalse(schemas[name]["additionalProperties"]) {
 			t.Errorf("expected %s to have additionalProperties false, got %v", name, schemas[name])
 		}
 	}
 	properties, _ := schemas["Row"]["properties"].(map[string]any)
 	inner, _ := properties["inner"].(map[string]any)
-	if inner["additionalProperties"] != false {
+	if !isJSONFalse(inner["additionalProperties"]) {
 		t.Errorf("expected the nested object to have additionalProperties false, got %v", inner)
 	}
 }

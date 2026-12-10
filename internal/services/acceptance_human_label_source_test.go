@@ -98,7 +98,7 @@ func TestFindHumanLabelsReturnsRepositoryErrorUnchanged(t *testing.T) {
 
 	got, err := source.FindHumanLabels("run-A")
 
-	if !errors.Is(err, repositoryError) || err != repositoryError {
+	if !errors.Is(err, repositoryError) || err != repositoryError { //nolint:errorlint // the test checks the error is returned unwrapped
 		t.Errorf("expected the same error, got %v", err)
 	}
 	if got != nil {
@@ -125,7 +125,7 @@ func TestFindHumanLabelsWithACorruptOrMissingLabelsFile(t *testing.T) {
 	if !errors.As(err, &decodeError) {
 		t.Fatalf("expected an *AcceptanceDecodeError, got %v", err)
 	}
-	if err != error(decodeError) {
+	if err != error(decodeError) { //nolint:errorlint // the test checks the error is returned unwrapped
 		t.Errorf("the decode error must not be wrapped, got %v", err)
 	}
 	if got != nil {
