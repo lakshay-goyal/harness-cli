@@ -1,0 +1,347 @@
+package services
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"log/slog"
+	"strings"
+	"testing"
+	"time"
+
+	"harness_cli/internal/adapters"
+	"harness_cli/internal/models"
+	"harness_cli/internal/repositories"
+	"harness_cli/internal/requests"
+	"harness_cli/internal/storage"
+	"harness_cli/internal/testutil"
+)
+
+// Absolute folders and values of every live probe service fixture (spec S77 §4.7).
+const (
+	liveProbeTestForgeDirectory   = "/Users/ana/x-poster/.forge"
+	liveProbeTestProjectDirectory = "/Users/ana/x-poster"
+	liveProbeTestSpecHash         = "9f2c41aa07be5d3e1c0b8a7f6e5d4c3b2a1908f7e6d5c4b3a29180f7e6d5c4b3"
+	liveProbeTestVersion          = "spec-9f2c41aa07be"
+	liveProbeTestTimeout          = 45 * time.Second
+	liveProbeTestEntryPath        = "src/probe.ts"
+	liveProbeTestConnectorsPath   = "connectors.json"
+	liveProbeTestWorkspace        = "updates/current/candidate/project"
+)
+
+// liveProbeTestRunID is the run id the fixed clock and the repeating random bytes 0a 1b 2c give.
+const liveProbeTestRunID = "run-20261128T090000-0a1b2c"
+
+// liveProbeTestSecretValue is a fake secret value: it must never reach an error, a log, a record or a DTO.
+const liveProbeTestSecretValue = "sk-ant-liveprobe-FAKE-0123456789abcdef"
+
+// liveProbeTestStderrMarker is text only an MCP server would print: it must never reach a detail, error or log.
+const liveProbeTestStderrMarker = "MCPSERVERSTDERRMARKER"
+
+// liveProbeFakeNodeRunner records every request and answers with a canned result or error. With no canned stdout it
+// prints a report for the run id it was given, built from reportStatus and reportNodes.
+type liveProbeFakeNodeRunner struct {
+	requests     []adapters.NodeRunRequest
+	exitCode     int
+	stdout       string
+	stderr       string
+	err          error
+	reportStatus string
+	reportNodes  []models.LiveProbeNodeResult
+	beforeAnswer func() // runs inside Run, for example to cancel the context
+}
+
+// Run records the request and returns the canned answer.
+func (runner *liveProbeFakeNodeRunner) Run(ctx context.Context, request adapters.NodeRunRequest) (adapters.NodeRunResult, error) {
+	runner.requests = append(runner.requests, request)
+	if runner.beforeAnswer != nil {
+		runner.beforeAnswer()
+	}
+	if runner.err != nil {
+		return adapters.NodeRunResult{}, runner.err
+	}
+	stdout := runner.stdout
+	if stdout == "" {
+		reportLine, err := liveProbeReportLine(liveProbeArgumentAfter(request.Arguments, "--run-id"), runner.reportStatus, runner.reportNodes)
+		if err != nil {
+			return adapters.NodeRunResult{}, err
+		}
+		stdout = reportLine + "\n"
+	}
+	return adapters.NodeRunResult{ExitCode: runner.exitCode, Stdout: []byte(stdout), Stderr: []byte(runner.stderr)}, nil
+}
+
+// CheckVersion is never used by the probe.
+func (runner *liveProbeFakeNodeRunner) CheckVersion(ctx context.Context) (string, error) {
+	return "v24.0.0", nil
+}
+
+// liveProbeArgumentAfter returns the argument after flag, or "".
+func liveProbeArgumentAfter(arguments []string, flag string) string {
+	for index := 0; index+1 < len(arguments); index++ {
+		if arguments[index] == flag {
+			return arguments[index+1]
+		}
+	}
+	return ""
+}
+
+// liveProbeReportLine is one src/probe.ts JSON report line (spec §4.6), with the shared spec hash and version.
+func liveProbeReportLine(runID string, status string, nodes []models.LiveProbeNodeResult) (string, error) {
+	if nodes == nil {
+		nodes = []models.LiveProbeNodeResult{}
+	}
+	report := map[string]any{
+		"schema_version": 1,
+		"run_id":         runID,
+		"spec_hash":      liveProbeTestSpecHash,
+		"version":        liveProbeTestVersion,
+		"status":         status,
+		"nodes":          nodes,
+	}
+	data, err := json.Marshal(report)
+	if err != nil {
+		return "", err
+	}
+	return string(data), nil
+}
+
+// liveProbeOKNode is one ok read node result.
+func liveProbeOKNode(nodeID string, connector string, operation string) models.LiveProbeNodeResult {
+	return models.LiveProbeNodeResult{NodeID: nodeID, Connector: connector, Operation: operation, Status: models.LiveProbeNodeOK, LatencyMilliseconds: 412}
+}
+
+// liveProbeFailedNode is one read node result that did not pass.
+func liveProbeFailedNode(nodeID string, status string, errorCode string, httpStatus int) models.LiveProbeNodeResult {
+	return models.LiveProbeNodeResult{NodeID: nodeID, Connector: "x", Operation: "list_mentions", Status: status, ErrorCode: errorCode, HTTPStatus: httpStatus, LatencyMilliseconds: 98}
+}
+
+// liveProbeFixture is a live Forge folder and project with every live probe dependency on memory stores.
+type liveProbeFixture struct {
+	forgeStore   storage.FileStore
+	projectStore storage.FileStore
+	runner       *liveProbeFakeNodeRunner
+	environment  map[string]string
+	logBuffer    *bytes.Buffer
+	dependencies LiveProbeDependencies
+	settings     LiveProbeSettings
+}
+
+// newLiveProbeFixture seeds the x-posting spec (secrets X_API_TOKEN and GOOGLE_SHEETS_TOKEN, one read node next_post),
+// src/probe.ts and connectors.json, sets both secrets, and wires a runner that reports next_post ok.
+func newLiveProbeFixture(t *testing.T) *liveProbeFixture {
+	t.Helper()
+
+	fixture := &liveProbeFixture{
+		forgeStore:   testutil.NewMemoryStoreWithSpec(t, "x_posting_valid.yaml", models.DefaultSpecPath),
+		projectStore: storage.NewMemoryFileStore(),
+		runner:       &liveProbeFakeNodeRunner{reportStatus: models.LiveProbeStatusPassed, reportNodes: []models.LiveProbeNodeResult{liveProbeOKNode("next_post", "google-sheets", "read_rows")}},
+		environment:  map[string]string{"X_API_TOKEN": liveProbeTestSecretValue, "GOOGLE_SHEETS_TOKEN": "sheets-token-value"},
+		logBuffer:    &bytes.Buffer{},
+	}
+	liveProbeWrite(t, fixture.projectStore, liveProbeTestEntryPath, "// probe entry")
+	liveProbeWrite(t, fixture.projectStore, liveProbeTestConnectorsPath, `{"schema_version":1,"connectors":{}}`)
+	logger := slog.New(slog.NewTextHandler(fixture.logBuffer, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	fixture.dependencies = LiveProbeDependencies{
+		SpecService:         NewSpecService(repositories.NewSpecRepository(fixture.forgeStore), testutil.DiscardLogger()),
+		LiveProbeRepository: repositories.NewLiveProbeRepository(fixture.forgeStore),
+		NodeRunner:          fixture.runner,
+		ProjectFileStore:    fixture.projectStore,
+		ForgeFileStore:      fixture.forgeStore,
+		SecretScanner:       NewSecretScanner(),
+		LookupEnvironment:   fixture.lookupEnvironment,
+		Logger:              logger,
+		CurrentTime:         testutil.FixedClock(),
+		RandomSource:        &updateRepeatingRandomSource{},
+	}
+	fixture.settings = LiveProbeSettings{ForgeDirectory: liveProbeTestForgeDirectory, ProjectDirectory: liveProbeTestProjectDirectory, Timeout: liveProbeTestTimeout}
+	return fixture
+}
+
+// lookupEnvironment reads the fixture's fake environment.
+func (fixture *liveProbeFixture) lookupEnvironment(name string) (string, bool) {
+	value, found := fixture.environment[name]
+	return value, found
+}
+
+// service builds the live probe service or stops the test.
+func (fixture *liveProbeFixture) service(t *testing.T) LiveProbeService {
+	t.Helper()
+
+	liveProbeService, err := NewLiveProbeService(fixture.dependencies, fixture.settings)
+	if err != nil {
+		t.Fatalf("could not build the live probe service: %v", err)
+	}
+	return liveProbeService
+}
+
+// probeLive runs ProbeLive with trigger manual and the given node ids.
+func (fixture *liveProbeFixture) probeLive(t *testing.T, nodeIDs ...string) (*models.LiveProbeRecord, error) {
+	t.Helper()
+
+	return fixture.service(t).ProbeLive(context.Background(), requests.ProbeRequest{Trigger: models.LiveProbeTriggerManual, NodeIDs: nodeIDs})
+}
+
+// replaceSpec saves another spec as the live spec.yaml.
+func (fixture *liveProbeFixture) replaceSpec(t *testing.T, spec *models.WorkflowSpec) {
+	t.Helper()
+
+	if err := repositories.NewSpecRepository(fixture.forgeStore).SaveSpec(models.DefaultSpecPath, spec); err != nil {
+		t.Fatalf("could not save the spec: %v", err)
+	}
+}
+
+// savedProbeFiles lists the files under probes/ in the Forge store.
+func (fixture *liveProbeFixture) savedProbeFiles(t *testing.T) []string {
+	t.Helper()
+
+	files, err := fixture.forgeStore.ListFiles("probes")
+	if err != nil {
+		t.Fatalf("could not list probes/: %v", err)
+	}
+	return files
+}
+
+// liveProbeWrite writes one file or stops the test.
+func liveProbeWrite(t *testing.T, fileStore storage.FileStore, filePath string, content string) {
+	t.Helper()
+
+	if err := fileStore.WriteFile(filePath, []byte(content)); err != nil {
+		t.Fatalf("could not write %s: %v", filePath, err)
+	}
+}
+
+// liveProbeSpecWithMentions is the x-posting spec plus a second read node, fetch_mentions, after next_post.
+func liveProbeSpecWithMentions(t *testing.T) *models.WorkflowSpec {
+	t.Helper()
+
+	spec := loadTestdataSpec(t, "x_posting_valid.yaml")
+	spec.Nodes = append(spec.Nodes, models.SpecNode{
+		ID: "fetch_mentions", Kind: models.NodeKindAction, Uses: "mcp:x/list_mentions", Effects: models.NodeEffectRead,
+		In: map[string]string{"row": "next_post.out"}, Out: models.NodeOutput{Schema: "PostRow"},
+	})
+	spec.Edges = append(spec.Edges, [2]string{"next_post", "fetch_mentions"})
+	return spec
+}
+
+// liveProbeFakeService is a LiveProbeService that records every call and answers with a canned record and error.
+type liveProbeFakeService struct {
+	callOrder        *[]string // nil = not recorded
+	record           *models.LiveProbeRecord
+	err              error
+	liveRequests     []requests.ProbeRequest
+	workspaceTargets []models.LiveProbeTarget
+	beforeAnswer     func() // runs inside each call, for example to read the update record's status
+}
+
+// ProbeLive records the request and returns the canned answer.
+func (service *liveProbeFakeService) ProbeLive(ctx context.Context, request requests.ProbeRequest) (*models.LiveProbeRecord, error) {
+	service.liveRequests = append(service.liveRequests, request)
+	service.recordCall("ProbeLive")
+	return service.record, service.err
+}
+
+// ProbeWorkspace records the target and returns the canned answer.
+func (service *liveProbeFakeService) ProbeWorkspace(ctx context.Context, target models.LiveProbeTarget) (*models.LiveProbeRecord, error) {
+	service.workspaceTargets = append(service.workspaceTargets, target)
+	service.recordCall("ProbeWorkspace")
+	return service.record, service.err
+}
+
+// recordCall appends the call to the shared call order and runs the hook.
+func (service *liveProbeFakeService) recordCall(call string) {
+	if service.callOrder != nil {
+		*service.callOrder = append(*service.callOrder, call)
+	}
+	if service.beforeAnswer != nil {
+		service.beforeAnswer()
+	}
+}
+
+// calls counts every probe call.
+func (service *liveProbeFakeService) calls() int {
+	return len(service.liveRequests) + len(service.workspaceTargets)
+}
+
+// liveProbeTestPassedRecord is a saved passed probe of next_post.
+func liveProbeTestPassedRecord() *models.LiveProbeRecord {
+	return &models.LiveProbeRecord{
+		SchemaVersion:    models.CurrentLiveProbeSchemaVersion,
+		RunID:            liveProbeTestRunID,
+		Trigger:          models.LiveProbeTriggerDeploy,
+		ProjectDirectory: ".",
+		SpecHash:         liveProbeTestSpecHash,
+		Version:          liveProbeTestVersion,
+		Status:           models.LiveProbeStatusPassed,
+		Nodes:            []models.LiveProbeNodeResult{liveProbeOKNode("next_post", "google-sheets", "read_rows")},
+		StartedAt:        testutil.FixedTime,
+		FinishedAt:       testutil.FixedTime,
+	}
+}
+
+// liveProbeTestFailedRecord is a saved failed probe: fetch_mentions scope_missing.
+func liveProbeTestFailedRecord() *models.LiveProbeRecord {
+	record := liveProbeTestPassedRecord()
+	record.Status = models.LiveProbeStatusFailed
+	record.Nodes = append(record.Nodes, liveProbeFailedNode("fetch_mentions", models.LiveProbeNodeScopeMissing, "unauthorized", 403))
+	return record
+}
+
+// liveProbeFakeDeployService is the inner DeployService of the probe decorator; it records every call.
+type liveProbeFakeDeployService struct {
+	callOrder  *[]string
+	deployment *models.Deployment
+	err        error
+	calls      []string
+	targets    []string
+}
+
+// Deploy records the target and returns the canned deployment or error.
+func (inner *liveProbeFakeDeployService) Deploy(ctx context.Context, target string) (*models.Deployment, error) {
+	inner.record("Deploy")
+	inner.targets = append(inner.targets, target)
+	return inner.deployment, inner.err
+}
+
+// Undeploy records the call.
+func (inner *liveProbeFakeDeployService) Undeploy(ctx context.Context) (*models.Deployment, error) {
+	inner.record("Undeploy")
+	return inner.deployment, inner.err
+}
+
+// StartRun records the call.
+func (inner *liveProbeFakeDeployService) StartRun(ctx context.Context, scheduled bool) (models.RunOutcome, error) {
+	inner.record("StartRun")
+	return models.RunOutcome{RunID: "run-20261128T090000-0a1b2c"}, inner.err
+}
+
+// DecideRun records the call.
+func (inner *liveProbeFakeDeployService) DecideRun(ctx context.Context, decision models.ApprovalDecision) (models.RunOutcome, error) {
+	inner.record("DecideRun")
+	return models.RunOutcome{RunID: decision.RunID}, inner.err
+}
+
+// record appends one call to the fake's own list and to the shared call order.
+func (inner *liveProbeFakeDeployService) record(call string) {
+	inner.calls = append(inner.calls, call)
+	if inner.callOrder != nil {
+		*inner.callOrder = append(*inner.callOrder, call)
+	}
+}
+
+// liveProbeLogLines returns the log lines that contain every given part.
+func liveProbeLogLines(logText string, parts ...string) []string {
+	matching := []string{}
+	for _, line := range strings.Split(logText, "\n") {
+		matchesAll := line != ""
+		for _, part := range parts {
+			if !strings.Contains(line, part) {
+				matchesAll = false
+			}
+		}
+		if matchesAll {
+			matching = append(matching, line)
+		}
+	}
+	return matching
+}

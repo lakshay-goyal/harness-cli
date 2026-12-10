@@ -3,6 +3,7 @@ package cli
 import (
 	"encoding/json"
 	"reflect"
+	"strings"
 	"testing"
 
 	"harness_cli/internal/apperrors"
@@ -123,4 +124,141 @@ func TestUndeployCommandPrintsResult(t *testing.T) {
 			}
 		})
 	}
+}
+
+// deployCommandS51Text is S51's §4.8 deploy summary of deployCommandDeployment.
+const deployCommandS51Text = "Deployed forge-1a2b3c4d5e6f with crontab (canary: 0 of 3 good runs)\n" +
+	"Schedule: 0 9,13,18 * * 1-5 (Europe/Berlin, calendar)\n" +
+	"Needs in the scheduler environment: ANTHROPIC_API_KEY, X_API_TOKEN\n"
+
+// newDeployCommandFakeProbeDeployService wraps a fresh S51 fake that deploys deployCommandDeployment.
+func newDeployCommandFakeProbeDeployService() *deployCommandFakeProbeDeployService {
+	return &deployCommandFakeProbeDeployService{deployCommandFakeDeployService: &deployCommandFakeDeployService{deployment: deployCommandDeployment()}}
+}
+
+// T26 (S77 R26, R27; spec E23, E24; finder E56): without --probe the probe-aware command is S51's deploy byte for
+// byte; --probe calls DeployWithProbe once and prints the probe block then S51's lines (or one ProbedDeploymentDTO);
+// a probe failure prints the block when a record came back and returns the error; --probe on newDeployCommand is exit 9.
+func TestDeployCommandProbeFlag(t *testing.T) {
+	t.Run("E23 without --probe the output is S51's", func(t *testing.T) {
+		service := newDeployCommandFakeProbeDeployService()
+
+		result := runCommandForTest(t, newDeployCommandWithProbe(service), "")
+
+		if result.ExitCode != apperrors.ExitCodeSuccess || result.Stdout != deployCommandS51Text {
+			t.Errorf("expected S51's output byte for byte, got %d and\n%s", result.ExitCode, result.Stdout)
+		}
+		if len(service.probeTargets) != 0 || !reflect.DeepEqual(service.deployTargets, []string{models.DeployTargetLocalCron}) {
+			t.Errorf("expected one plain Deploy and no probe, got %v and %v", service.deployTargets, service.probeTargets)
+		}
+	})
+
+	t.Run("E23 without --probe, --json is S51's object", func(t *testing.T) {
+		probeAware := runCommandForTest(t, newDeployCommandWithProbe(newDeployCommandFakeProbeDeployService()), "", "--json")
+		plain := runCommandForTest(t, newDeployCommand(&deployCommandFakeDeployService{deployment: deployCommandDeployment()}), "", "--json")
+
+		if probeAware.ExitCode != apperrors.ExitCodeSuccess || probeAware.Stdout != plain.Stdout {
+			t.Errorf("expected the same JSON as S51, got\n%s\nand\n%s", probeAware.Stdout, plain.Stdout)
+		}
+	})
+
+	t.Run("--probe text: the probe block, then S51's lines", func(t *testing.T) {
+		service := newDeployCommandFakeProbeDeployService()
+		service.probed = &models.ProbedDeployment{Probe: probeCommandPassedRecord(), Deployment: deployCommandDeployment()}
+
+		result := runCommandForTest(t, newDeployCommandWithProbe(service), "", "--probe")
+
+		if result.ExitCode != apperrors.ExitCodeSuccess || result.Stdout != probeCommandPassedText+deployCommandS51Text {
+			t.Errorf("expected the probe block then S51's lines, got %d and\n%s", result.ExitCode, result.Stdout)
+		}
+		if !reflect.DeepEqual(service.probeTargets, []string{models.DeployTargetLocalCron}) || len(service.deployTargets) != 0 {
+			t.Errorf("expected one DeployWithProbe(local-cron) and no plain Deploy, got %v and %v", service.probeTargets, service.deployTargets)
+		}
+	})
+
+	t.Run("--probe --json prints one ProbedDeploymentDTO", func(t *testing.T) {
+		service := newDeployCommandFakeProbeDeployService()
+		service.probed = &models.ProbedDeployment{Probe: probeCommandPassedRecord(), Deployment: deployCommandDeployment()}
+
+		result := runCommandForTest(t, newDeployCommandWithProbe(service), "", "--probe", "--json")
+
+		object := deployCommandRequireOneJSONObject(t, result.Stdout)
+		probe := map[string]json.RawMessage{}
+		deployment := map[string]json.RawMessage{}
+		if err := json.Unmarshal(object["probe"], &probe); err != nil || string(probe["run_id"]) != `"`+probeCommandRunID+`"` {
+			t.Errorf("expected probe.run_id %s, got %s (%v)", probeCommandRunID, object["probe"], err)
+		}
+		if err := json.Unmarshal(object["deployment"], &deployment); err != nil || string(deployment["entry_id"]) != `"forge-1a2b3c4d5e6f"` {
+			t.Errorf("expected deployment.entry_id forge-1a2b3c4d5e6f, got %s (%v)", object["deployment"], err)
+		}
+	})
+
+	t.Run("--probe passes --target through", func(t *testing.T) {
+		service := newDeployCommandFakeProbeDeployService()
+		service.probeErr = apperrors.NewErrInvalidInput("target", "must be local-cron")
+
+		result := runCommandForTest(t, newDeployCommandWithProbe(service), "", "--probe", "--target", "n8n")
+
+		if result.ExitCode != apperrors.ExitCodeInvalidInput || !reflect.DeepEqual(service.probeTargets, []string{"n8n"}) {
+			t.Errorf("expected exit 2 after DeployWithProbe(n8n), got %d and %v", result.ExitCode, service.probeTargets)
+		}
+	})
+
+	t.Run("a probe failure prints the block and is exit 6", func(t *testing.T) {
+		service := newDeployCommandFakeProbeDeployService()
+		service.probed = &models.ProbedDeployment{Probe: probeCommandFailedRecord()}
+		service.probeErr = apperrors.NewErrLiveProbeFailed(probeCommandRunID, models.LiveProbeStatusFailed, []string{"fetch_mentions scope_missing (unauthorized 403)"})
+
+		result := runCommandForTest(t, newDeployCommandWithProbe(service), "", "--probe")
+
+		if result.ExitCode != apperrors.ExitCodeCheckFailed || result.Stdout != probeCommandFailedText {
+			t.Errorf("expected exit 6 and only the probe block, got %d and\n%s", result.ExitCode, result.Stdout)
+		}
+	})
+
+	t.Run("E22 a deploy error after a passed probe keeps its exit code", func(t *testing.T) {
+		service := newDeployCommandFakeProbeDeployService()
+		service.probed = &models.ProbedDeployment{Probe: probeCommandPassedRecord()}
+		service.probeErr = apperrors.NewErrAlreadyDeployed("forge-1a2b3c4d5e6f", models.DeploymentStatusLive)
+
+		result := runCommandForTest(t, newDeployCommandWithProbe(service), "", "--probe")
+
+		if result.ExitCode != apperrors.ExitCodeConflict || result.Stdout != probeCommandPassedText {
+			t.Errorf("expected exit 4 after the probe block, got %d and\n%s", result.ExitCode, result.Stdout)
+		}
+	})
+
+	noRecordCases := []struct {
+		name      string
+		arguments []string
+	}{
+		{name: "text", arguments: []string{"--probe"}},
+		{name: "finder E56 json", arguments: []string{"--probe", "--json"}},
+	}
+	for _, noRecordCase := range noRecordCases {
+		t.Run("a probe failure with no record prints nothing ("+noRecordCase.name+")", func(t *testing.T) {
+			service := newDeployCommandFakeProbeDeployService()
+			service.probeErr = apperrors.NewErrLiveProbeSecretMissing([]string{"X_API_TOKEN"})
+
+			result := runCommandForTest(t, newDeployCommandWithProbe(service), "", noRecordCase.arguments...)
+
+			if result.ExitCode != apperrors.ExitCodeDependencyUnavailable || result.Stdout != "" {
+				t.Errorf("expected exit 9 and no stdout, got %d and %q", result.ExitCode, result.Stdout)
+			}
+		})
+	}
+
+	t.Run("E24 --probe on a command built without a probe service is exit 9 with no call", func(t *testing.T) {
+		service := &deployCommandFakeDeployService{deployment: deployCommandDeployment()}
+
+		result := runCommandForTest(t, newDeployCommand(service), "", "--probe")
+
+		var unavailableError *apperrors.ErrLiveProbeUnavailable
+		if result.ExitCode != apperrors.ExitCodeDependencyUnavailable || result.Stdout != "" || service.totalCalls() != 0 {
+			t.Errorf("expected exit 9, no stdout and no call, got %d, %q and %d calls", result.ExitCode, result.Stdout, service.totalCalls())
+		}
+		if !strings.Contains(result.Stderr, apperrors.NewErrLiveProbeUnavailable().Error()) {
+			t.Errorf("expected the %T message on stderr, got %q", unavailableError, result.Stderr)
+		}
+	})
 }
