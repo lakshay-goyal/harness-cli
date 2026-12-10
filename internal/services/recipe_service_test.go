@@ -842,6 +842,29 @@ func recipeExpansionLoad(t *testing.T, recipeID string) *models.Recipe {
 	return recipe
 }
 
+// recipeExpansionFrontMatterKeys returns the top-level keys of a recipe's front matter, in file order.
+func recipeExpansionFrontMatterKeys(t *testing.T, recipeID string) []string {
+	t.Helper()
+
+	fileBytes, err := fs.ReadFile(assets.RecipeFiles, assets.RecipeLibraryDirectory+"/"+recipeID+"/RECIPE.md")
+	if err != nil {
+		t.Fatalf("could not read %s: %v", recipeID, err)
+	}
+	keys := []string{}
+	dashLines := 0
+	for _, line := range strings.Split(string(fileBytes), "\n") {
+		if strings.TrimSpace(line) == "---" {
+			dashLines++
+			continue
+		}
+		if dashLines != 1 || strings.HasPrefix(line, " ") || !strings.Contains(line, ":") {
+			continue
+		}
+		keys = append(keys, strings.SplitN(line, ":", 2)[0])
+	}
+	return keys
+}
+
 // recipeExpansionFailAfterStore is a memory store whose writes fail once allowedWrites have been made.
 type recipeExpansionFailAfterStore struct {
 	*storage.MemoryFileStore
@@ -900,6 +923,11 @@ func TestNewRecipesHaveTheFrontMatterOfTheSpec(t *testing.T) {
 			if !reflect.DeepEqual(recipe.Keywords, testCase.keywords) {
 				t.Errorf("keywords: expected %v, got %v", testCase.keywords, recipe.Keywords)
 			}
+			expectedKeyOrder := []string{"schema_version", "id", "version", "title", "description", "keywords", "slots", "checklist", "known_limits"}
+			actualKeyOrder := recipeExpansionFrontMatterKeys(t, testCase.id)
+			if !reflect.DeepEqual(actualKeyOrder, expectedKeyOrder) {
+				t.Errorf("front matter keys: expected %v, got %v", expectedKeyOrder, actualKeyOrder)
+			}
 			slotIDs := []string{}
 			for _, slot := range recipe.Slots {
 				slotIDs = append(slotIDs, slot.ID)
@@ -914,7 +942,7 @@ func TestNewRecipesHaveTheFrontMatterOfTheSpec(t *testing.T) {
 	}
 }
 
-// T03b (S82 E18): the yes/no options of the sheet and lead slots stay strings, and the defaults are among the options.
+// T03b (S82 M-E18): the shared_editing options of the sheet recipe stay the strings yes, no and not sure, with default "not sure".
 func TestNewRecipeSlotOptionsStayStrings(t *testing.T) {
 	sheetRecipe := recipeExpansionLoad(t, "connectors/google-sheets")
 	foundSharedEditing := false
@@ -932,7 +960,7 @@ func TestNewRecipeSlotOptionsStayStrings(t *testing.T) {
 	}
 }
 
-// T04 (S82 R04, E19, E21, E22): new slots never reuse a base slot id, have leverage 0-89, an empty intent_field and at least four per recipe.
+// T04 (S82 R04, M-E19, M-E21, M-E22): new slots never reuse a base slot id, have leverage 0-89, an empty intent_field and at least four per recipe.
 func TestRecipeSlotsNeverReuseABaseSlotID(t *testing.T) {
 	baseSlotIDs := map[string]bool{
 		"autonomy": true, "irreversible_actions": true, "accounts": true, "goal": true, "schedule": true,
@@ -957,6 +985,9 @@ func TestRecipeSlotsNeverReuseABaseSlotID(t *testing.T) {
 	}
 }
 
+// recipeExpansionMinimumKeywordCount is a sanity floor: the ten recipes together hold well over sixty distinct keywords.
+const recipeExpansionMinimumKeywordCount = 60
+
 // recipeExpansionTextsWithoutAllowedDigits returns the text parts that R05 scans, with RFC 8058, L0-L3 and SC1-SC9 removed.
 func recipeExpansionTextsWithoutAllowedDigits(recipe *models.Recipe) []string {
 	texts := []string{recipe.Description, recipe.Body}
@@ -970,7 +1001,7 @@ func recipeExpansionTextsWithoutAllowedDigits(recipe *models.Recipe) []string {
 	return cleanedTexts
 }
 
-// T05 (S82 R05, E16, E24, E26): the seven new recipes hold no digit outside the allowed forms,
+// T05 (S82 R05, M-E16, M-E24, M-E26): the seven new recipes hold no digit outside the allowed forms,
 // and a recipe that speaks of limits, quotas, rules or tiers says to re-verify or re-check them.
 func TestNewRecipesStateNoPlatformNumbers(t *testing.T) {
 	digitPattern := regexp.MustCompile(`[0-9]`)
@@ -981,7 +1012,10 @@ func TestNewRecipesStateNoPlatformNumbers(t *testing.T) {
 				t.Errorf("%s: a digit was found in %q", recipeID, text)
 			}
 		}
-		checkedText := strings.ToLower(strings.Join(append(append([]string{}, recipe.Checklist...), recipe.KnownLimits...), "\n"))
+		checklistAndLimits := []string{}
+		checklistAndLimits = append(checklistAndLimits, recipe.Checklist...)
+		checklistAndLimits = append(checklistAndLimits, recipe.KnownLimits...)
+		checkedText := strings.ToLower(strings.Join(checklistAndLimits, "\n"))
 		allText := strings.ToLower(recipe.Description + "\n" + recipe.Body + "\n" + checkedText)
 		namesAPlatformRule := false
 		for _, word := range []string{"limit", "quota", "rule", "tier"} {
@@ -1033,7 +1067,7 @@ func TestNoKeywordIsSharedByTwoRecipes(t *testing.T) {
 			ownerOfKeyword[normalizedKeyword] = recipeID
 		}
 	}
-	if len(ownerOfKeyword) < 60 {
+	if len(ownerOfKeyword) < recipeExpansionMinimumKeywordCount {
 		t.Errorf("expected the ten recipes to hold many keywords, got only %d", len(ownerOfKeyword))
 	}
 }
@@ -1126,7 +1160,7 @@ func TestMatchRecipePrefersTheDomainRecipeOverAConnectorRecipe(t *testing.T) {
 	}
 }
 
-// T16 (S82 E02, new row): uppercase, punctuation and hyphens are normalised for the new keywords.
+// T16 (S82 M-E02, new row): uppercase, punctuation and hyphens are normalised for the new keywords.
 func TestMatchRecipeNormalisesCaseAndHyphensForNewKeywords(t *testing.T) {
 	recipeService := recipeServiceOnEmbedded(storage.NewMemoryFileStore(), testutil.DiscardLogger())
 	testCases := map[string]string{
@@ -1193,14 +1227,19 @@ func TestPinRecipeWritesAnEntryForEveryEmbeddedRecipe(t *testing.T) {
 		t.Errorf("a second pass must not write")
 	}
 
-	for _, wrongVersion := range []string{"v1.0.1", "1.0.0"} {
-		if err := recipeService.PinRecipe("sales/lead-enrichment", wrongVersion); err == nil {
-			t.Errorf("version %q must be refused for a new recipe", wrongVersion)
-		}
+	otherVersionError := recipeService.PinRecipe("sales/lead-enrichment", "v1.0.1")
+	var versionNotFoundError *apperrors.ErrRecipeVersionNotFound
+	if !errors.As(otherVersionError, &versionNotFoundError) || versionNotFoundError.AvailableVersion != "v1.0.0" {
+		t.Errorf("version v1.0.1 must give ErrRecipeVersionNotFound naming v1.0.0, got %v", otherVersionError)
+	}
+	badShapeError := recipeService.PinRecipe("sales/lead-enrichment", "1.0.0")
+	var invalidVersionError *apperrors.ErrInvalidInput
+	if !errors.As(badShapeError, &invalidVersionError) || invalidVersionError.Field != "recipe version" {
+		t.Errorf("version 1.0.0 must give ErrInvalidInput for recipe version, got %v", badShapeError)
 	}
 }
 
-// T17 (S82 E33, new row): when the fifth write fails, the first four pins stay in the lock and the error is ErrSavingLock.
+// T17 (S82 M-E33, new row): when the fifth write fails, the first four pins stay in the lock and the error is ErrSavingLock.
 func TestPinRecipeKeepsEarlierPinsWhenALaterWriteFails(t *testing.T) {
 	failAfterStore := &recipeExpansionFailAfterStore{MemoryFileStore: storage.NewMemoryFileStore(), allowedWrites: 4}
 	recipeService := recipeServiceOnEmbedded(failAfterStore, testutil.DiscardLogger())
@@ -1226,7 +1265,7 @@ func TestPinRecipeKeepsEarlierPinsWhenALaterWriteFails(t *testing.T) {
 	}
 }
 
-// T18 (S82 E40, new row): the embedded library has exactly ten recipe files, so a stray extra recipe folder fails here.
+// T18 (S82 M-E40, new row): the embedded library has exactly ten recipe files, so a stray extra recipe folder fails here.
 func TestEmbeddedLibraryHoldsExactlyTenRecipeFiles(t *testing.T) {
 	recipeCount := 0
 	walkError := fs.WalkDir(assets.RecipeFiles, assets.RecipeLibraryDirectory, func(path string, entry fs.DirEntry, err error) error {
