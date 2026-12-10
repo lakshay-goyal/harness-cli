@@ -83,14 +83,28 @@ func anonymizerRulesInOrder() []string {
 }
 
 // replaceSecrets is rule 1: the S13 scanner and RedactText. Secrets go first because they need their raw
-// context (for example "token:" in front of the value).
+// context (for example "token:" in front of the value). Like rule 2, it only rewrites the pieces of text between
+// markers, so a marker after a credential key ("token: [PERSONAL]") is never redacted on a second pass (R11).
 func (anonymizer *Anonymizer) replaceSecrets(text string) string {
-	secretMatches := anonymizer.secretScanner.FindLiteralSecrets(text)
+	var result strings.Builder
+	pieceStart := 0
+	for _, markerLocation := range anonymizerMarkerPattern.FindAllStringIndex(text, -1) {
+		result.WriteString(anonymizer.replaceSecretsInPiece(text[pieceStart:markerLocation[0]]))
+		result.WriteString(text[markerLocation[0]:markerLocation[1]])
+		pieceStart = markerLocation[1]
+	}
+	result.WriteString(anonymizer.replaceSecretsInPiece(text[pieceStart:]))
+	return result.String()
+}
+
+// replaceSecretsInPiece redacts every secret in one piece of text that holds no marker.
+func (anonymizer *Anonymizer) replaceSecretsInPiece(piece string) string {
+	secretMatches := anonymizer.secretScanner.FindLiteralSecrets(piece)
 	if len(secretMatches) == 0 {
-		return text
+		return piece
 	}
 	anonymizer.counts[models.AnonymizerRuleSecret] += len(secretMatches)
-	return RedactText(text, anonymizer.secretScanner)
+	return RedactText(piece, anonymizer.secretScanner)
 }
 
 // replaceKnownTerms is rule 2. It only rewrites the pieces of text between markers, so a term that is part of a
