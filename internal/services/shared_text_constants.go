@@ -23,3 +23,7 @@ const (
 	holisticKeyReason    = "reason"
 	holisticKeyOutputIDs = "output_ids"
 )
+
+// updateGoldenEnvironment names the variable that tells golden-file tests to rewrite their golden files.
+// Only tests read it; it lives here because tests in several phases use it.
+const updateGoldenEnvironment = "FORGE_UPDATE_GOLDEN"

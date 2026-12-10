@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"regexp"
-	"sort"
 	"strings"
 
 	"harness_cli/internal/apperrors"
@@ -19,17 +18,6 @@ const (
 
 // unsupportedSchemasName is the node name of a schema-name problem, which belongs to no node.
 const unsupportedSchemasName = "schemas"
-
-// The JSON Schema subset types the target maps (S34 §4.7).
-const (
-	schemaTypeString  = "string"
-	schemaTypeNumber  = "number"
-	schemaTypeInteger = "integer"
-	schemaTypeBoolean = "boolean"
-	schemaTypeNull    = "null"
-	schemaTypeArray   = "array"
-	schemaTypeObject  = "object"
-)
 
 // TypeScript text the schema mapping writes.
 const (
@@ -93,16 +81,6 @@ func renderSchemaTypes(schemas map[string]models.JSONSchemaSubset) string {
 		builder.WriteString("export type " + schemaName + " = " + typeScriptTypeFor(schemas[schemaName]) + ";\n")
 	}
 	return builder.String()
-}
-
-// sortedSchemaNames returns the schema names in byte order.
-func sortedSchemaNames(schemas map[string]models.JSONSchemaSubset) []string {
-	schemaNames := []string{}
-	for schemaName := range schemas {
-		schemaNames = append(schemaNames, schemaName)
-	}
-	sort.Strings(schemaNames)
-	return schemaNames
 }
 
 // typeScriptTypeFor maps one subset schema to a TypeScript type (S34 §4.7).

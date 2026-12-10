@@ -1,0 +1,40 @@
+package services
+
+import (
+	"errors"
+	"io/fs"
+	"log/slog"
+
+	"harness_cli/internal/apperrors"
+	"harness_cli/internal/models"
+	"harness_cli/internal/repositories"
+)
+
+// loadingDeployFilesError logs a failed read of a deploy file and wraps it in ErrLoadingDeployment. Typed Forge
+// errors (a corrupt file, a newer version) come back unchanged.
+func loadingDeployFilesError(logger *slog.Logger, err error) error {
+	var typedError apperrors.ExitCoder
+	if errors.As(err, &typedError) {
+		return err
+	}
+	logger.Error("reading a deploy file failed", "error", err)
+	return apperrors.NewErrLoadingDeployment(err)
+}
+
+// guardNoActiveDeployment refuses an action that would rewrite the project's node files while a deployment is canary
+// or live: scheduled runs execute those files, and the live version is never edited in place (PRD; branch review B02).
+// No deployment.json, or an undeployed one, passes. Build and the fix loop call it; forge update works in a workspace.
+func guardNoActiveDeployment(deploymentRepository repositories.DeploymentRepository, logger *slog.Logger, action string) error {
+	deployment, err := deploymentRepository.FindDeployment()
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return loadingDeployFilesError(logger, err)
+	}
+	if deployment.Status == models.DeploymentStatusUndeployed {
+		return nil
+	}
+	logger.Error("refused to change a deployed workflow in place", "action", action, "status", deployment.Status)
+	return apperrors.NewErrDeployedWorkflowImmutable(action, deployment.EntryID, deployment.Status)
+}
