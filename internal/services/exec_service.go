@@ -72,6 +72,7 @@ func NewExecService(dependencies ExecDependencies) ExecService {
 type execAnswerSource struct {
 	prompter           Prompter
 	persona            *adapters.PersonaPrompter // set only with --persona
+	personaEventSink   *execBestEffortEventSink  // set only with --persona; keeps the persona's first event failure
 	emitQuestionEvents bool                      // false for the persona, which emits its own events
 }
 
@@ -101,7 +102,7 @@ func (service *execService) Exec(ctx context.Context, request requests.ExecReque
 
 	// 4. Run the pipeline once, as `forge new` would; its events go to stdout only (S69 logs them itself).
 	pipelineResult, pipelineError := service.dependencies.PipelineService.RunPipeline(ctx, toExecPipelineRequest(request), prompter, jsonlSink)
-	service.logPrompterEventError(prompter)
+	service.logPrompterEventError(prompter, answerSource)
 
 	// 5. Fill the result from the pipeline, the project state and the answers given.
 	result = service.fillExecResult(result, pipelineResult, prompter, answerSource)
@@ -113,8 +114,10 @@ func (service *execService) Exec(ctx context.Context, request requests.ExecReque
 	returnedError := chooseExecError(pipelineError, schemaError)
 	result = withExecError(result, returnedError)
 
-	// 7. Write the result as the last line, and report a broken stdout only when nothing else went wrong.
-	return result, service.writeExecResult(jsonlSink, result, returnedError)
+	// 7. Write the result as the last line, and report a broken stdout only when nothing else went wrong; the
+	//    returned result then names that error too.
+	finalError := service.writeExecResult(jsonlSink, result, returnedError)
+	return withExecError(result, finalError), finalError
 }
 
 // newExecResult starts the result: the version, the stop-after phase, the start time and empty lists.
@@ -131,8 +134,10 @@ func (service *execService) newExecResult(request requests.ExecRequest) adapters
 	}
 }
 
-// finishWithoutPipeline writes the failed result of a run that stopped before the pipeline, and returns err unchanged.
+// finishWithoutPipeline logs err, writes the failed result of a run that stopped before the pipeline, and returns
+// err unchanged.
 func (service *execService) finishWithoutPipeline(jsonlSink *adapters.JSONLEventSink, result adapters.ExecResult, err error) (adapters.ExecResult, error) {
+	service.dependencies.Logger.Error("forge exec stopped before the pipeline", "error", err)
 	result.Status = adapters.ExecStatusFailed
 	result.FinishedAt = service.dependencies.CurrentTime().UTC()
 	result = withExecError(result, err)
@@ -163,16 +168,34 @@ func (service *execService) openAnswerSource(request requests.ExecRequest, runID
 }
 
 // openPersonaSource loads the persona and builds S59's persona prompter, which emits to the event log and stdout.
+// The persona stops at the first failed event, so it gets a best-effort sink: like the other answer sources, a
+// failed event is only logged and never stops the run (R13).
 func (service *execService) openPersonaSource(path string, runID string, jsonlSink *adapters.JSONLEventSink) (execAnswerSource, error) {
 	persona, err := service.dependencies.InputOpener.OpenPersona(path)
 	if err != nil {
 		return execAnswerSource{}, err
 	}
-	personaPrompter, err := adapters.NewPersonaPrompter(persona, service.prompterEventSink(jsonlSink), runID, service.dependencies.CurrentTime)
+	personaEventSink := &execBestEffortEventSink{target: service.prompterEventSink(jsonlSink)}
+	personaPrompter, err := adapters.NewPersonaPrompter(persona, personaEventSink, runID, service.dependencies.CurrentTime)
 	if err != nil {
 		return execAnswerSource{}, apperrors.NewErrExecPersonaInvalid(path, err)
 	}
-	return execAnswerSource{prompter: personaPrompter, persona: personaPrompter, emitQuestionEvents: false}, nil
+	return execAnswerSource{prompter: personaPrompter, persona: personaPrompter, personaEventSink: personaEventSink, emitQuestionEvents: false}, nil
+}
+
+// execBestEffortEventSink sends each event to its target and never fails; it keeps the first failure for Exec to log.
+type execBestEffortEventSink struct {
+	target     adapters.EventSink
+	firstError error
+}
+
+// Emit sends the event to the target, keeps the first failure and always returns nil.
+func (sink *execBestEffortEventSink) Emit(event adapters.Event) error {
+	err := sink.target.Emit(event)
+	if err != nil && sink.firstError == nil {
+		sink.firstError = err
+	}
+	return nil
 }
 
 // prompterEventSink sends prompter events both to the event log and to stdout (D07).
@@ -206,13 +229,17 @@ func toExecPipelineRequest(request requests.ExecRequest) models.PipelineRequest 
 	}
 }
 
-// logPrompterEventError logs the first event the headless prompter could not send. Events are only a view of
-// the run, so a failed event never stops it.
-func (service *execService) logPrompterEventError(prompter *headlessPrompter) {
-	if prompter.firstEventError == nil {
+// logPrompterEventError logs the first event the headless prompter or the persona could not send. Events are only
+// a view of the run, so a failed event never stops it.
+func (service *execService) logPrompterEventError(prompter *headlessPrompter, answerSource execAnswerSource) {
+	eventError := prompter.firstEventError
+	if eventError == nil && answerSource.personaEventSink != nil {
+		eventError = answerSource.personaEventSink.firstError
+	}
+	if eventError == nil {
 		return
 	}
-	service.dependencies.Logger.Warn("could not send a forge exec question or answer event", "error", prompter.firstEventError)
+	service.dependencies.Logger.Warn("could not send a forge exec question or answer event", "error", eventError)
 }
 
 // fillExecResult copies what the pipeline, the project state and the prompter know into the result.

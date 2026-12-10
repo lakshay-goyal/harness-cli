@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"harness_cli/internal/apperrors"
+	"harness_cli/internal/models"
 )
 
 // execTestPersonaYAMLBody is a valid persona file without its name line or gates block.
@@ -119,6 +120,29 @@ func TestExecInputOpenerPassesAnswerFileAndSchemaErrorsThrough(t *testing.T) {
 	var schemaMissing *apperrors.ErrExecInputNotFound
 	if !errors.As(schemaError, &schemaMissing) || schemaMissing.Flag != "output-schema" {
 		t.Errorf("expected ErrExecInputNotFound for output-schema, got %T: %v", schemaError, schemaError)
+	}
+}
+
+// T12 (R02; review F05): the real opener opens a valid S19 answer file, and the prompter it returns answers from it.
+func TestExecInputOpenerOpensAValidAnswerFile(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "answers.json")
+	if err := os.WriteFile(path, []byte(`{"schema_version": 1, "answers": {"q-trigger": "daily"}}`), 0o600); err != nil {
+		t.Fatalf("could not write %s: %v", path, err)
+	}
+	question := models.Question{ID: "q-trigger", Slot: "trigger", Kind: models.QuestionKindSingleChoice, Text: "When?",
+		Options: []models.QuestionOption{{Value: "daily"}, {Value: "weekly"}}, Default: "weekly"}
+
+	answerFilePrompter, openError := NewExecInputOpener().OpenAnswerFile(path)
+	if openError != nil || answerFilePrompter == nil {
+		t.Fatalf("expected the answer file to open, got %v", openError)
+	}
+	answer, askError := answerFilePrompter.Ask(question)
+
+	if askError != nil {
+		t.Fatalf("expected an answer, got %v", askError)
+	}
+	if answer.QuestionID != "q-trigger" || strings.Join(answer.Values, ",") != "daily" || answer.UsedDefault {
+		t.Errorf("expected daily from the file, got %#v", answer)
 	}
 }
 
