@@ -898,6 +898,7 @@ type updateTestKit struct {
 	deployService   *updateFakeDeployService
 	versionService  *updateFakeVersionService
 	monitorService  *updateFakeMonitorService
+	liveProbe       *liveProbeFakeService // S77: always passed unless a test changes it
 	prompter        *updateFakePrompter
 	eventSink       *testutil.RecordingEventSink
 	logBuffer       *bytes.Buffer
@@ -970,6 +971,7 @@ func (kit *updateTestKit) wireFakes() {
 	kit.deployService = &updateFakeDeployService{callOrder: &kit.callOrder, forgeStore: kit.forgeStore, deploymentRepository: deploymentRepository, specService: kit.liveSpecService}
 	kit.versionService = &updateFakeVersionService{callOrder: &kit.callOrder, forgeStore: kit.forgeStore, promoteDecision: models.PromotionDecision{Allowed: true}}
 	kit.monitorService = &updateFakeMonitorService{callOrder: &kit.callOrder, report: updateTestMonitorReport(models.MonitorStatusOK)}
+	kit.liveProbe = &liveProbeFakeService{callOrder: &kit.callOrder, record: liveProbeTestPassedRecord()}
 	kit.prompter = &updateFakePrompter{answerValues: []string{models.ConfirmAnswerYes}}
 	kit.eventSink = &testutil.RecordingEventSink{}
 	logger := slog.New(slog.NewTextHandler(kit.logBuffer, &slog.HandlerOptions{Level: slog.LevelDebug}))
@@ -990,6 +992,7 @@ func (kit *updateTestKit) wireFakes() {
 		WorkspaceRepository:         repositories.NewUpdateWorkspaceRepository(kit.forgeStore, kit.projectStore),
 		CandidateFactory:            kit.factory,
 		ShadowRunService:            kit.shadow,
+		LiveProbeService:            kit.liveProbe,
 		Logger:                      logger,
 		CurrentTime:                 testutil.FixedClock(),
 		RandomSource:                &updateRepeatingRandomSource{},

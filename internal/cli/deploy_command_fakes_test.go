@@ -140,3 +140,18 @@ func deployCommandNormalisedLines(stdout string) []string {
 	}
 	return lines
 }
+
+// deployCommandFakeProbeDeployService is a ProbeDeployService: the S51 fake for the four plain methods plus
+// DeployWithProbe, which records the target and returns a canned result and error.
+type deployCommandFakeProbeDeployService struct {
+	*deployCommandFakeDeployService
+	probed       *models.ProbedDeployment
+	probeErr     error
+	probeTargets []string
+}
+
+// DeployWithProbe records the target and returns the canned answer.
+func (service *deployCommandFakeProbeDeployService) DeployWithProbe(ctx context.Context, target string) (*models.ProbedDeployment, error) {
+	service.probeTargets = append(service.probeTargets, target)
+	return service.probed, service.probeErr
+}
