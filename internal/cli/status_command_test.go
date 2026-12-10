@@ -9,7 +9,7 @@ import (
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/dtos"
 	"harness_cli/internal/models"
-	"harness_cli/internal/repositories"
+	"harness_cli/internal/repositories/sharedrepositories"
 	"harness_cli/internal/requests"
 	"harness_cli/internal/services/shared"
 	"harness_cli/internal/storage"
@@ -35,8 +35,8 @@ func newStatusTestStore(t *testing.T) *storage.MemoryFileStore {
 
 // newStatusTestPhaseService builds a real phase service on the store, to move the project through phases.
 func newStatusTestPhaseService(fileStore storage.FileStore) shared.PhaseService {
-	projectRepository := repositories.NewProjectRepository(fileStore)
-	auditRepository := repositories.NewAuditRepository(fileStore)
+	projectRepository := sharedrepositories.NewProjectRepository(fileStore)
+	auditRepository := sharedrepositories.NewAuditRepository(fileStore)
 	return shared.NewPhaseService(projectRepository, auditRepository, testutil.DiscardLogger(), testutil.FixedClock())
 }
 
@@ -148,7 +148,7 @@ func TestStatusShowsBlockedReasonAndResumeHint(t *testing.T) {
 		CreatedAt: createdAt,
 		UpdatedAt: createdAt,
 	}
-	if err := repositories.NewProjectRepository(fileStore).SaveProjectState(state); err != nil {
+	if err := sharedrepositories.NewProjectRepository(fileStore).SaveProjectState(state); err != nil {
 		t.Fatalf("save failed: %v", err)
 	}
 
@@ -186,7 +186,7 @@ func TestStatusShowsUnknownTimeForARunningPhaseWithoutStart(t *testing.T) {
 		CreatedAt: testutil.FixedTime,
 		UpdatedAt: testutil.FixedTime,
 	}
-	if err := repositories.NewProjectRepository(fileStore).SaveProjectState(state); err != nil {
+	if err := sharedrepositories.NewProjectRepository(fileStore).SaveProjectState(state); err != nil {
 		t.Fatalf("save failed: %v", err)
 	}
 
@@ -217,7 +217,7 @@ func TestStatusShowsTheCanaryForARunningDeployPhase(t *testing.T) {
 		CreatedAt: testutil.FixedTime,
 		UpdatedAt: testutil.FixedTime,
 	}
-	if err := repositories.NewProjectRepository(fileStore).SaveProjectState(state); err != nil {
+	if err := sharedrepositories.NewProjectRepository(fileStore).SaveProjectState(state); err != nil {
 		t.Fatalf("save failed: %v", err)
 	}
 

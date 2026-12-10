@@ -15,7 +15,8 @@ import (
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/assets"
 	"harness_cli/internal/models"
-	"harness_cli/internal/repositories"
+	"harness_cli/internal/repositories/intakerepositories"
+	"harness_cli/internal/repositories/sharedrepositories"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
 )
@@ -99,8 +100,8 @@ func (fake *recipeServiceFakeRepository) FindRecipe(string) (*models.Recipe, err
 
 // recipeServiceOnEmbedded builds a real service over the embedded recipes and the given project store.
 func recipeServiceOnEmbedded(projectStore storage.FileStore, logger *slog.Logger) RecipeService {
-	recipeRepository := repositories.NewRecipeRepository(assets.RecipeFiles, assets.RecipeLibraryDirectory)
-	return NewRecipeService(recipeRepository, repositories.NewLockRepository(projectStore), logger)
+	recipeRepository := intakerepositories.NewRecipeRepository(assets.RecipeFiles, assets.RecipeLibraryDirectory)
+	return NewRecipeService(recipeRepository, sharedrepositories.NewLockRepository(projectStore), logger)
 }
 
 // recipeServiceOnFiles builds a real service over a fake file system of recipes (path to text).
@@ -109,8 +110,8 @@ func recipeServiceOnFiles(files map[string]string) RecipeService {
 	for path, content := range files {
 		fakeFiles[path] = &fstest.MapFile{Data: []byte(content)}
 	}
-	recipeRepository := repositories.NewRecipeRepository(fakeFiles, "recipes")
-	lockRepository := repositories.NewLockRepository(storage.NewMemoryFileStore())
+	recipeRepository := intakerepositories.NewRecipeRepository(fakeFiles, "recipes")
+	lockRepository := sharedrepositories.NewLockRepository(storage.NewMemoryFileStore())
 	return NewRecipeService(recipeRepository, lockRepository, testutil.DiscardLogger())
 }
 
@@ -340,8 +341,8 @@ func TestListRecipesFailsWholeWhenTwoRecipesShareAnID(t *testing.T) {
 	duplicateFake := &recipeServiceFakeRepository{summaries: []models.RecipeSummary{validSummary, validSummary}}
 	failingFake := &recipeServiceFakeRepository{listError: testutil.ErrDiskFull}
 
-	_, duplicateError := NewRecipeService(duplicateFake, repositories.NewLockRepository(storage.NewMemoryFileStore()), testutil.DiscardLogger()).ListRecipes()
-	_, loadError := NewRecipeService(failingFake, repositories.NewLockRepository(storage.NewMemoryFileStore()), testutil.DiscardLogger()).ListRecipes()
+	_, duplicateError := NewRecipeService(duplicateFake, sharedrepositories.NewLockRepository(storage.NewMemoryFileStore()), testutil.DiscardLogger()).ListRecipes()
+	_, loadError := NewRecipeService(failingFake, sharedrepositories.NewLockRepository(storage.NewMemoryFileStore()), testutil.DiscardLogger()).ListRecipes()
 
 	var invalidError *intakeerrors.ErrRecipeInvalid
 	if !errors.As(duplicateError, &invalidError) || invalidError.Field != "id" || !strings.Contains(invalidError.Reason, "is used by two recipes") {
@@ -383,7 +384,7 @@ func TestGetRecipeChecksIDShapeThenExistence(t *testing.T) {
 	badIDs := []string{"", "../etc", "Social/X", "social", "social/x/y", "social/x\n", "soçial/x", "social/\x00x", "  ", strings.Repeat("a", 33) + "/" + strings.Repeat("b", 32)}
 	for _, badID := range badIDs {
 		fakeRepository := &recipeServiceFakeRepository{}
-		recipeService := NewRecipeService(fakeRepository, repositories.NewLockRepository(storage.NewMemoryFileStore()), testutil.DiscardLogger())
+		recipeService := NewRecipeService(fakeRepository, sharedrepositories.NewLockRepository(storage.NewMemoryFileStore()), testutil.DiscardLogger())
 
 		_, err := recipeService.GetRecipe(badID)
 
@@ -782,7 +783,7 @@ func TestRecipeServiceTurnsBrokenFrontMatterIntoRecipeInvalid(t *testing.T) {
 // F03: library and lock-existence failures are reported, never swallowed.
 func TestRecipeServiceReportsLibraryAndLockExistenceFailures(t *testing.T) {
 	failingFake := &recipeServiceFakeRepository{listError: testutil.ErrDiskFull}
-	lockRepository := repositories.NewLockRepository(storage.NewMemoryFileStore())
+	lockRepository := sharedrepositories.NewLockRepository(storage.NewMemoryFileStore())
 
 	matched, matchError := NewRecipeService(failingFake, lockRepository, testutil.DiscardLogger()).MatchRecipe("send emails")
 

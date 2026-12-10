@@ -14,7 +14,7 @@ import (
 	"harness_cli/internal/adapters"
 	"harness_cli/internal/apperrors/bencherrors"
 	"harness_cli/internal/models"
-	"harness_cli/internal/repositories"
+	"harness_cli/internal/repositories/benchrepositories"
 	"harness_cli/internal/requests"
 	"harness_cli/internal/services/deploy"
 	"harness_cli/internal/services/shared"
@@ -53,7 +53,7 @@ type BenchABDependencies struct {
 	AblatedBenchRunner AblatedBenchRunnerService // S75: runs an ablated candidate arm; nil = ablation not wired
 	ScorecardService   BenchScorecardService     // S66
 	ProcessRunner      adapters.ProcessRunner
-	ABResultRepository repositories.ABResultRepository
+	ABResultRepository benchrepositories.ABResultRepository
 	RandomSource       io.Reader // crypto/rand.Reader in production
 	Logger             *slog.Logger
 	CurrentTime        func() time.Time
@@ -64,7 +64,7 @@ type benchABService struct {
 	ablatedBenchRunner AblatedBenchRunnerService
 	scorecardService   BenchScorecardService
 	processRunner      adapters.ProcessRunner
-	abResultRepository repositories.ABResultRepository
+	abResultRepository benchrepositories.ABResultRepository
 	randomSource       io.Reader
 	logger             *slog.Logger
 	currentTime        func() time.Time
@@ -234,7 +234,7 @@ func (service *benchABService) newABResult(request requests.BenchABRequest, base
 	return &models.ABResult{
 		SchemaVersion:       models.CurrentABResultSchemaVersion,
 		RunID:               runID,
-		ResultPath:          repositories.ABResultPath(request.OutputDirectory, runID),
+		ResultPath:          benchrepositories.ABResultPath(request.OutputDirectory, runID),
 		StartedAt:           startedAt,
 		Baseline:            baselineArm,
 		Candidate:           candidateArm,
@@ -370,7 +370,7 @@ func (service *benchABService) scoreAllArms(ctx context.Context, request request
 // ran with ("" for the baseline), so S66 can check the task's events against it (S75 R28).
 func (service *benchABService) scoreArm(ctx context.Context, request requests.BenchABRequest, taskID string, benchRun *models.BenchRun, ablation string) (models.ScorecardTask, error) {
 	scoreRequest := ScoreRunRequest{
-		RunDirectory:      repositories.BenchRunFolder(request.OutputDirectory, benchRun.RunID),
+		RunDirectory:      benchrepositories.BenchRunFolder(request.OutputDirectory, benchRun.RunID),
 		TasksDirectory:    request.TaskDirectory,
 		TaskIDs:           []string{taskID},
 		InfraBlockedTasks: BenchInfraBlockedTasks(benchRun),

@@ -15,7 +15,7 @@ import (
 	"harness_cli/internal/adapters"
 	"harness_cli/internal/apperrors/verifyerrors"
 	"harness_cli/internal/models"
-	"harness_cli/internal/repositories"
+	"harness_cli/internal/repositories/sharedrepositories"
 	"harness_cli/internal/services/build"
 	"harness_cli/internal/services/shared"
 	"harness_cli/internal/storage"
@@ -50,7 +50,7 @@ type AgentSDKEvalRunnerDependencies struct {
 	TemplateFiles       fs.FS                                      // assets.AgentSDKTemplateFiles
 	HashSpec            func(*models.WorkflowSpec) (string, error) // SpecService.SpecHash
 	NodeRunner          adapters.NodeRunner                        // S34
-	EventRepository     repositories.EventRepository               // S07; where the run is recorded
+	EventRepository     sharedrepositories.EventRepository         // S07; where the run is recorded
 	ProjectFileStore    storage.FileStore                          // reads a prompt file that ends in .md
 	SandboxDirectory    string                                     // absolute, <FORGE_DIR>/sandbox/agent-eval
 	FixturesDirectory   string                                     // absolute, <project>/tests/fixtures (S35 Q06)

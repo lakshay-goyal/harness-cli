@@ -10,7 +10,7 @@ import (
 
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
-	"harness_cli/internal/repositories"
+	"harness_cli/internal/repositories/designrepositories"
 	"harness_cli/internal/services/design"
 	"harness_cli/internal/services/shared"
 	"harness_cli/internal/storage"
@@ -26,7 +26,7 @@ func labelEvalLoadSpec(t *testing.T, specText string) *models.WorkflowSpec {
 
 	store := storage.NewMemoryFileStore()
 	labelEvalWrite(t, store, models.DefaultSpecPath, specText)
-	spec, err := design.NewSpecService(repositories.NewSpecRepository(store), testutil.DiscardLogger()).GetSpec("")
+	spec, err := design.NewSpecService(designrepositories.NewSpecRepository(store), testutil.DiscardLogger()).GetSpec("")
 	if err != nil {
 		t.Fatalf("could not load the spec: %v", err)
 	}

@@ -19,7 +19,7 @@ import (
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/assets"
 	"harness_cli/internal/models"
-	"harness_cli/internal/repositories"
+	"harness_cli/internal/repositories/researchrepositories"
 	"harness_cli/internal/services/build"
 	"harness_cli/internal/services/deploy"
 	"harness_cli/internal/services/design"
@@ -106,14 +106,14 @@ type ClaimRecheckService interface {
 
 // ClaimRecheckDependencies groups what the service uses (all required).
 type ClaimRecheckDependencies struct {
-	PhaseService         shared.PhaseService             // S03: CurrentState (gates), AppendAudit, ListAudit
-	ProfileService       shared.ProfileService           // S08
-	CoreAdapter          adapters.CoreAdapter            // S07
-	EventSink            adapters.EventSink              // S07 EventLogService in production (adds cost)
-	QuoteVerifierService research.QuoteVerifierService   // S31
-	ResearchRepository   repositories.ResearchRepository // S06
-	SpecService          design.SpecService              // S05
-	SpecDiffService      design.SpecDiffService          // S52
+	PhaseService         shared.PhaseService                     // S03: CurrentState (gates), AppendAudit, ListAudit
+	ProfileService       shared.ProfileService                   // S08
+	CoreAdapter          adapters.CoreAdapter                    // S07
+	EventSink            adapters.EventSink                      // S07 EventLogService in production (adds cost)
+	QuoteVerifierService research.QuoteVerifierService           // S31
+	ResearchRepository   researchrepositories.ResearchRepository // S06
+	SpecService          design.SpecService                      // S05
+	SpecDiffService      design.SpecDiffService                  // S52
 }
 
 // ClaimRecheckSettings are plain values from wiring.
@@ -218,7 +218,7 @@ func (service *claimRecheckService) logRecheckFailure(err error) error {
 func (service *claimRecheckService) loadRecheckInputs() ([]models.Claim, *models.WorkflowSpec, error) {
 	claims, err := service.dependencies.ResearchRepository.FindClaims()
 	if err != nil {
-		return nil, nil, researcherrors.NewErrLoadingResearch(repositories.ResearchClaimsFile, err)
+		return nil, nil, researcherrors.NewErrLoadingResearch(researchrepositories.ResearchClaimsFile, err)
 	}
 	spec, err := service.loadLiveSpec()
 	if err != nil {
@@ -588,7 +588,7 @@ func (service *claimRecheckService) saveRecheckedClaims(claims []models.Claim, r
 		updatedClaims[oneResult.position] = oneResult.claimToStore
 	}
 	if err := service.dependencies.ResearchRepository.ReplaceClaims(updatedClaims); err != nil {
-		return researcherrors.NewErrSavingResearch(repositories.ResearchClaimsFile, err)
+		return researcherrors.NewErrSavingResearch(researchrepositories.ResearchClaimsFile, err)
 	}
 	return nil
 }

@@ -12,7 +12,9 @@ import (
 	"harness_cli/internal/apperrors/researcherrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
-	"harness_cli/internal/repositories"
+	"harness_cli/internal/repositories/designrepositories"
+	"harness_cli/internal/repositories/intakerepositories"
+	"harness_cli/internal/repositories/researchrepositories"
 	"harness_cli/internal/services/lintrules"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
@@ -87,7 +89,7 @@ func (store lintUnreadableClaimsFileStore) ReadFile(relativePath string) ([]byte
 
 // lintNilSpecRepository says a spec exists but returns a nil spec and no error.
 type lintNilSpecRepository struct {
-	repositories.SpecRepository
+	designrepositories.SpecRepository
 }
 
 // SpecExists always says yes.
@@ -107,9 +109,9 @@ func newTestSpecLintService(fileStore storage.FileStore, rules []lintrules.Rule)
 // newTestSpecLintServiceWithLogger is newTestSpecLintService with a chosen logger.
 func newTestSpecLintServiceWithLogger(fileStore storage.FileStore, rules []lintrules.Rule, logger *slog.Logger) SpecLintService {
 	return NewSpecLintService(
-		repositories.NewSpecRepository(fileStore),
-		repositories.NewIntentRepository(fileStore),
-		repositories.NewResearchRepository(fileStore),
+		designrepositories.NewSpecRepository(fileStore),
+		intakerepositories.NewIntentRepository(fileStore),
+		researchrepositories.NewResearchRepository(fileStore),
 		rules,
 		testutil.FixedClock(),
 		logger,
@@ -348,7 +350,7 @@ func TestLintSpecClassifiesLoadFailures(t *testing.T) {
 
 		_, err := service.LintSpec("spec.yaml")
 
-		var decodeError *repositories.SpecDecodeError
+		var decodeError *designrepositories.SpecDecodeError
 		if !errors.As(err, &decodeError) {
 			t.Errorf("expected the SpecDecodeError kept as the cause, got %v", err)
 		}
@@ -367,8 +369,8 @@ func TestLintSpecClassifiesLoadFailures(t *testing.T) {
 	t.Run("nil spec without an error", func(t *testing.T) {
 		var logOutput bytes.Buffer
 		memoryStore := storage.NewMemoryFileStore()
-		service := NewSpecLintService(lintNilSpecRepository{}, repositories.NewIntentRepository(memoryStore),
-			repositories.NewResearchRepository(memoryStore), []lintrules.Rule{lintPassingRule()},
+		service := NewSpecLintService(lintNilSpecRepository{}, intakerepositories.NewIntentRepository(memoryStore),
+			researchrepositories.NewResearchRepository(memoryStore), []lintrules.Rule{lintPassingRule()},
 			testutil.FixedClock(), slog.New(slog.NewTextHandler(&logOutput, nil)))
 
 		report, err := service.LintSpec("spec.yaml")
@@ -407,11 +409,11 @@ func lintAssertLoadErrorArtifact(t *testing.T, err error, expectedMalformed bool
 func TestLintSpecBuildsTheRuleInputFromTheProject(t *testing.T) {
 	t.Run("with intent and claims", func(t *testing.T) {
 		fileStore := newLintSpecStore(t, "x_posting_valid.yaml")
-		if err := repositories.NewIntentRepository(fileStore).SaveIntent(testutil.NewJobSearchIntent()); err != nil {
+		if err := intakerepositories.NewIntentRepository(fileStore).SaveIntent(testutil.NewJobSearchIntent()); err != nil {
 			t.Fatalf("could not save the intent: %v", err)
 		}
 		claims := []models.Claim{testutil.NewTestClaim("C7", models.ClaimFacetPlatform, models.ClaimLevelMust)}
-		if err := repositories.NewResearchRepository(fileStore).ReplaceClaims(claims); err != nil {
+		if err := researchrepositories.NewResearchRepository(fileStore).ReplaceClaims(claims); err != nil {
 			t.Fatalf("could not save the claims: %v", err)
 		}
 		capturingRule := lintPassingRule()

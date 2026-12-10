@@ -5,7 +5,7 @@ import (
 	"time"
 
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/repositories"
+	"harness_cli/internal/repositories/sharedrepositories"
 	"harness_cli/internal/requests"
 	"harness_cli/internal/services/shared"
 	"harness_cli/internal/storage"
@@ -16,8 +16,8 @@ import (
 
 // newTestPhaseService builds a real phase service on top of any FileStore.
 func newTestPhaseService(fileStore storage.FileStore, currentTime func() time.Time) shared.PhaseService {
-	projectRepository := repositories.NewProjectRepository(fileStore)
-	auditRepository := repositories.NewAuditRepository(fileStore)
+	projectRepository := sharedrepositories.NewProjectRepository(fileStore)
+	auditRepository := sharedrepositories.NewAuditRepository(fileStore)
 	return shared.NewPhaseService(projectRepository, auditRepository, testutil.DiscardLogger(), currentTime)
 }
 
@@ -62,6 +62,6 @@ func requireExitCode(t *testing.T, err error, expectedExitCode int) {
 
 // newTestProjectService builds a real service on top of any FileStore.
 func newTestProjectService(fileStore storage.FileStore) shared.ProjectService {
-	projectRepository := repositories.NewProjectRepository(fileStore)
+	projectRepository := sharedrepositories.NewProjectRepository(fileStore)
 	return shared.NewProjectService(projectRepository, testutil.DiscardLogger(), testutil.FixedClock())
 }

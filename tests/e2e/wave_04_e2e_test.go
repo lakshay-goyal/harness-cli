@@ -16,7 +16,8 @@ import (
 	"strings"
 	"testing"
 
-	"harness_cli/internal/repositories"
+	"harness_cli/internal/repositories/designrepositories"
+	"harness_cli/internal/repositories/intakerepositories"
 	"harness_cli/internal/services/design"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
@@ -143,7 +144,7 @@ func waveFourFindIntentAssumption(t *testing.T, workingDirectory string, slot st
 	t.Helper()
 
 	forgeFileStore := storage.NewLocalFileStore(filepath.Join(workingDirectory, ".forge"))
-	intent, err := repositories.NewIntentRepository(forgeFileStore).FindIntent()
+	intent, err := intakerepositories.NewIntentRepository(forgeFileStore).FindIntent()
 	if err != nil {
 		t.Fatalf("could not read the saved intent: %v", err)
 	}
@@ -188,7 +189,7 @@ func TestIntakeWithAnswerFileWritesDraft(t *testing.T) {
 			t.Errorf("expected assumption %s with assumed true, got %q (found %v)", slot, value, found)
 		}
 	}
-	intent, err := repositories.NewIntentRepository(storage.NewLocalFileStore(filepath.Join(workingDirectory, ".forge"))).FindIntent()
+	intent, err := intakerepositories.NewIntentRepository(storage.NewLocalFileStore(filepath.Join(workingDirectory, ".forge"))).FindIntent()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -347,7 +348,7 @@ func waveFourWriteFakeNode(t *testing.T, workingDirectory string) string {
 	t.Helper()
 
 	forgeFileStore := storage.NewLocalFileStore(filepath.Join(workingDirectory, ".forge"))
-	specRepository := repositories.NewSpecRepository(forgeFileStore)
+	specRepository := designrepositories.NewSpecRepository(forgeFileStore)
 	spec, err := specRepository.FindSpec("spec.yaml")
 	if err != nil {
 		t.Fatalf("could not read the spec: %v", err)
@@ -370,7 +371,7 @@ func TestUserCanCompileTheXPostingSpec(t *testing.T) {
 	waveFourCompileSetup(t, workingDirectory)
 	fakeNodePath := waveFourWriteFakeNode(t, workingDirectory)
 	environment := forgeEnvironment(workingDirectory, "FORGE_PROJECT_DIR="+workingDirectory, "FORGE_NODE_COMMAND="+fakeNodePath)
-	specFile, err := repositories.NewSpecRepository(storage.NewLocalFileStore(filepath.Join(workingDirectory, ".forge"))).FindSpec("spec.yaml")
+	specFile, err := designrepositories.NewSpecRepository(storage.NewLocalFileStore(filepath.Join(workingDirectory, ".forge"))).FindSpec("spec.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -433,7 +434,7 @@ func TestCompiledProjectRunsTheSimulationHarness(t *testing.T) {
 	}
 	workingDirectory := t.TempDir()
 	environment := waveFourCompileSetup(t, workingDirectory)
-	spec, err := repositories.NewSpecRepository(storage.NewLocalFileStore(filepath.Join(workingDirectory, ".forge"))).FindSpec("spec.yaml")
+	spec, err := designrepositories.NewSpecRepository(storage.NewLocalFileStore(filepath.Join(workingDirectory, ".forge"))).FindSpec("spec.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}

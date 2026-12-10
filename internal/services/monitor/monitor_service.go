@@ -20,7 +20,10 @@ import (
 	"harness_cli/internal/apperrors/verifyerrors"
 	"harness_cli/internal/assets"
 	"harness_cli/internal/models"
-	"harness_cli/internal/repositories"
+	"harness_cli/internal/repositories/deployrepositories"
+	"harness_cli/internal/repositories/intakerepositories"
+	"harness_cli/internal/repositories/monitorrepositories"
+	"harness_cli/internal/repositories/verifyrepositories"
 	"harness_cli/internal/services/shared"
 )
 
@@ -64,14 +67,14 @@ type MonitorService interface {
 
 // MonitorDependencies are what the monitors read and write. None may be nil.
 type MonitorDependencies struct {
-	DeploymentRepository        repositories.DeploymentRepository        // S51
-	RunRepository               repositories.RunRepository               // S51
-	IntentRepository            repositories.IntentRepository            // S04
-	ReportRepository            repositories.ReportRepository            // S21
-	AlertRepository             repositories.AlertRepository             // S55
-	RegressionFixtureRepository repositories.RegressionFixtureRepository // S55
-	JudgeAdapter                adapters.JudgeAdapter                    // S07/S18
-	SecretScanner               shared.SecretScanner                     // S13
+	DeploymentRepository        deployrepositories.DeploymentRepository         // S51
+	RunRepository               deployrepositories.RunRepository                // S51
+	IntentRepository            intakerepositories.IntentRepository             // S04
+	ReportRepository            verifyrepositories.ReportRepository             // S21
+	AlertRepository             monitorrepositories.AlertRepository             // S55
+	RegressionFixtureRepository monitorrepositories.RegressionFixtureRepository // S55
+	JudgeAdapter                adapters.JudgeAdapter                           // S07/S18
+	SecretScanner               shared.SecretScanner                            // S13
 	Clock                       func() time.Time
 	Logger                      *slog.Logger
 }
@@ -109,12 +112,12 @@ func DefaultMonitorThresholds() MonitorThresholds {
 }
 
 type monitorService struct {
-	deploymentRepository        repositories.DeploymentRepository
-	runRepository               repositories.RunRepository
-	intentRepository            repositories.IntentRepository
-	reportRepository            repositories.ReportRepository
-	alertRepository             repositories.AlertRepository
-	regressionFixtureRepository repositories.RegressionFixtureRepository
+	deploymentRepository        deployrepositories.DeploymentRepository
+	runRepository               deployrepositories.RunRepository
+	intentRepository            intakerepositories.IntentRepository
+	reportRepository            verifyrepositories.ReportRepository
+	alertRepository             monitorrepositories.AlertRepository
+	regressionFixtureRepository monitorrepositories.RegressionFixtureRepository
 	judgeAdapter                adapters.JudgeAdapter
 	secretScanner               shared.SecretScanner
 	clock                       func() time.Time

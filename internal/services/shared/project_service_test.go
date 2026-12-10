@@ -8,7 +8,7 @@ import (
 
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
-	"harness_cli/internal/repositories"
+	"harness_cli/internal/repositories/sharedrepositories"
 	"harness_cli/internal/requests"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
@@ -16,7 +16,7 @@ import (
 
 // newTestProjectService builds a real service on top of any FileStore.
 func newTestProjectService(fileStore storage.FileStore) ProjectService {
-	projectRepository := repositories.NewProjectRepository(fileStore)
+	projectRepository := sharedrepositories.NewProjectRepository(fileStore)
 	return NewProjectService(projectRepository, testutil.DiscardLogger(), testutil.FixedClock())
 }
 

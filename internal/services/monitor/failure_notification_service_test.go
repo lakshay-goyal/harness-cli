@@ -11,7 +11,9 @@ import (
 	"harness_cli/internal/apperrors/monitorerrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
-	"harness_cli/internal/repositories"
+	"harness_cli/internal/repositories/deployrepositories"
+	"harness_cli/internal/repositories/intakerepositories"
+	"harness_cli/internal/repositories/monitorrepositories"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
 )
@@ -37,9 +39,9 @@ func TestNewFailureNotificationServiceRejectsNilDependencies(t *testing.T) {
 	memoryStore := storage.NewMemoryFileStore()
 	validDependencies := func() FailureNotificationDependencies {
 		return FailureNotificationDependencies{
-			IntentRepository:       repositories.NewIntentRepository(memoryStore),
-			RunRepository:          repositories.NewRunRepository(memoryStore),
-			NotificationRepository: repositories.NewNotificationRepository(memoryStore),
+			IntentRepository:       intakerepositories.NewIntentRepository(memoryStore),
+			RunRepository:          deployrepositories.NewRunRepository(memoryStore),
+			NotificationRepository: monitorrepositories.NewNotificationRepository(memoryStore),
 			Clock:                  testutil.FixedClock(),
 			Logger:                 logger,
 		}
@@ -82,7 +84,7 @@ func TestNewFailureNotificationServiceRejectsNilDependencies(t *testing.T) {
 	})
 
 	t.Run("query service arguments", func(t *testing.T) {
-		notificationRepository := repositories.NewNotificationRepository(memoryStore)
+		notificationRepository := monitorrepositories.NewNotificationRepository(memoryStore)
 
 		_, repositoryError := NewFailureNotificationQueryService(nil, logger)
 		_, loggerError := NewFailureNotificationQueryService(notificationRepository, nil)

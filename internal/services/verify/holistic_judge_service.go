@@ -25,7 +25,9 @@ import (
 	"harness_cli/internal/apperrors/verifyerrors"
 	"harness_cli/internal/assets"
 	"harness_cli/internal/models"
-	"harness_cli/internal/repositories"
+	"harness_cli/internal/repositories/researchrepositories"
+	"harness_cli/internal/repositories/simulaterepositories"
+	"harness_cli/internal/repositories/verifyrepositories"
 	"harness_cli/internal/requests"
 	"harness_cli/internal/services/intake"
 	"harness_cli/internal/services/shared"
@@ -138,9 +140,9 @@ type HolisticOutputRating struct {
 
 type holisticJudgeService struct {
 	intentService           intake.IntentService
-	researchRepository      repositories.ResearchRepository
-	simulationOutputReader  repositories.SimulationOutputReader
-	holisticJudgeRepository repositories.HolisticJudgeRepository
+	researchRepository      researchrepositories.ResearchRepository
+	simulationOutputReader  simulaterepositories.SimulationOutputReader
+	holisticJudgeRepository verifyrepositories.HolisticJudgeRepository
 	humanLabelSource        HumanLabelSource
 	judgeAdapter            adapters.JudgeAdapter
 	logger                  *slog.Logger
@@ -150,9 +152,9 @@ type holisticJudgeService struct {
 // NewHolisticJudgeService builds the service. It takes no core, session or event dependency on purpose (D02).
 func NewHolisticJudgeService(
 	intentService intake.IntentService,
-	researchRepository repositories.ResearchRepository,
-	simulationOutputReader repositories.SimulationOutputReader,
-	holisticJudgeRepository repositories.HolisticJudgeRepository,
+	researchRepository researchrepositories.ResearchRepository,
+	simulationOutputReader simulaterepositories.SimulationOutputReader,
+	holisticJudgeRepository verifyrepositories.HolisticJudgeRepository,
 	humanLabelSource HumanLabelSource,
 	judgeAdapter adapters.JudgeAdapter,
 	logger *slog.Logger,
@@ -268,7 +270,7 @@ func (service *holisticJudgeService) findHolisticGapList() (*models.GapList, err
 	if errors.As(err, &corruptError) || errors.As(err, &versionError) {
 		return nil, err
 	}
-	return nil, service.logHolisticFailure("loading research/gaps.json failed", researcherrors.NewErrLoadingResearch(repositories.ResearchGapsFile, err))
+	return nil, service.logHolisticFailure("loading research/gaps.json failed", researcherrors.NewErrLoadingResearch(researchrepositories.ResearchGapsFile, err))
 }
 
 // findHolisticSimulationOutputs reads the simulation through S44's reader (R05, R06, D13).
@@ -685,7 +687,7 @@ func (service *holisticJudgeService) logHolisticFailure(message string, err erro
 
 // holisticJudgeRecordPath is judge/holistic/<simulation run id>.json inside FORGE_DIR.
 func holisticJudgeRecordPath(simulationRunID string) string {
-	return path.Join(repositories.HolisticJudgeRecordDirectory, simulationRunID+".json")
+	return path.Join(verifyrepositories.HolisticJudgeRecordDirectory, simulationRunID+".json")
 }
 
 // holisticSimulationFilePath is sim/<run id>/<file>, as shown in error messages; an empty file name gives the folder.

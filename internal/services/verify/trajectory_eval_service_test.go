@@ -18,7 +18,7 @@ import (
 	"harness_cli/internal/apperrors/verifyerrors"
 	"harness_cli/internal/assets"
 	"harness_cli/internal/models"
-	"harness_cli/internal/repositories"
+	"harness_cli/internal/repositories/intakerepositories"
 	"harness_cli/internal/services/design"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
@@ -141,7 +141,7 @@ func trajectoryStoreWithIntent(t *testing.T) storage.FileStore {
 	t.Helper()
 
 	fileStore := storage.NewMemoryFileStore()
-	if err := repositories.NewIntentRepository(fileStore).SaveIntent(testutil.NewJobSearchIntent()); err != nil {
+	if err := intakerepositories.NewIntentRepository(fileStore).SaveIntent(testutil.NewJobSearchIntent()); err != nil {
 		t.Fatalf("could not save the intent: %v", err)
 	}
 	return fileStore
@@ -159,7 +159,7 @@ func newTrajectoryHarnessWithStore(t *testing.T, fileStore storage.FileStore, sp
 		judge:       &trajectoryFakeJudge{handler: handler},
 		logOutput:   logOutput,
 	}
-	harness.service = NewTrajectoryEvalService(harness.specService, repositories.NewIntentRepository(fileStore), harness.source, harness.judge, logger)
+	harness.service = NewTrajectoryEvalService(harness.specService, intakerepositories.NewIntentRepository(fileStore), harness.source, harness.judge, logger)
 	return harness
 }
 
@@ -412,7 +412,7 @@ func TestEvaluateAgentNodeWithSourceErrorOrNoTrajectoriesFailsClosed(t *testing.
 	t.Run("NewNoTrajectorySource", func(t *testing.T) {
 		harness := newTrajectoryHarness(t, spec, nil, trajectoryAnswerAll)
 		logger := slog.New(slog.NewTextHandler(&bytes.Buffer{}, nil))
-		service := NewTrajectoryEvalService(harness.specService, repositories.NewIntentRepository(trajectoryStoreWithIntent(t)), NewNoTrajectorySource(), harness.judge, logger)
+		service := NewTrajectoryEvalService(harness.specService, intakerepositories.NewIntentRepository(trajectoryStoreWithIntent(t)), NewNoTrajectorySource(), harness.judge, logger)
 
 		result, err := service.EvaluateAgentNode(context.Background(), "researcher")
 

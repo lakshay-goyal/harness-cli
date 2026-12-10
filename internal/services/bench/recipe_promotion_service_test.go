@@ -16,7 +16,10 @@ import (
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/assets"
 	"harness_cli/internal/models"
-	"harness_cli/internal/repositories"
+	"harness_cli/internal/repositories/benchrepositories"
+	"harness_cli/internal/repositories/intakerepositories"
+	"harness_cli/internal/repositories/researchrepositories"
+	"harness_cli/internal/repositories/sharedrepositories"
 	"harness_cli/internal/services/intake"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
@@ -61,7 +64,7 @@ type recipePromotionHarness struct {
 	openCount          int
 	logBuffer          *bytes.Buffer
 	recipeService      intake.RecipeService
-	proposalRepository repositories.ProposalRepository
+	proposalRepository benchrepositories.ProposalRepository
 	service            RecipePromotionService
 }
 
@@ -70,15 +73,15 @@ func newRecipePromotionHarness(t *testing.T) *recipePromotionHarness {
 	t.Helper()
 
 	harness := &recipePromotionHarness{t: t, stores: map[string]*recipePromotionRecordingStore{}, logBuffer: &bytes.Buffer{}}
-	recipeRepository := repositories.NewRecipeRepository(assets.RecipeFiles, assets.RecipeLibraryDirectory)
-	harness.recipeService = intake.NewRecipeService(recipeRepository, repositories.NewLockRepository(storage.NewMemoryFileStore()), testutil.DiscardLogger())
-	harness.proposalRepository = repositories.NewProposalRepository(harness.store(recipePromotionCurrentDirectory + "/.forge"))
+	recipeRepository := intakerepositories.NewRecipeRepository(assets.RecipeFiles, assets.RecipeLibraryDirectory)
+	harness.recipeService = intake.NewRecipeService(recipeRepository, sharedrepositories.NewLockRepository(storage.NewMemoryFileStore()), testutil.DiscardLogger())
+	harness.proposalRepository = benchrepositories.NewProposalRepository(harness.store(recipePromotionCurrentDirectory + "/.forge"))
 	harness.service = harness.buildService(harness.proposalRepository, testutil.FixedClock())
 	return harness
 }
 
 // buildService builds a promotion service with the given proposal repository and clock.
-func (harness *recipePromotionHarness) buildService(proposalRepository repositories.ProposalRepository, clock func() time.Time) RecipePromotionService {
+func (harness *recipePromotionHarness) buildService(proposalRepository benchrepositories.ProposalRepository, clock func() time.Time) RecipePromotionService {
 	logger := slog.New(slog.NewJSONHandler(harness.logBuffer, nil))
 	openFileStore := func(rootDirectory string) storage.FileStore {
 		harness.openCount++
@@ -87,7 +90,7 @@ func (harness *recipePromotionHarness) buildService(proposalRepository repositor
 	return NewRecipePromotionService(RecipePromotionDependencies{
 		RecipeService:             harness.recipeService,
 		ProposalRepository:        proposalRepository,
-		ProjectEvidenceRepository: repositories.NewProjectEvidenceRepository(openFileStore),
+		ProjectEvidenceRepository: benchrepositories.NewProjectEvidenceRepository(openFileStore),
 		CurrentTime:               clock,
 		Logger:                    logger,
 	}, RecipePromotionSettings{
@@ -119,7 +122,7 @@ func (harness *recipePromotionHarness) seedProjectFull(directory string, pinnedR
 		harness.t.Fatalf("seeding state.json failed: %v", err)
 	}
 	if len(claims) > 0 {
-		if err := repositories.NewResearchRepository(forgeStore.MemoryFileStore).AppendClaims(claims); err != nil {
+		if err := researchrepositories.NewResearchRepository(forgeStore.MemoryFileStore).AppendClaims(claims); err != nil {
 			harness.t.Fatalf("seeding claims failed: %v", err)
 		}
 	}
@@ -132,7 +135,7 @@ func (harness *recipePromotionHarness) seedProjectFull(directory string, pinnedR
 		lockedItems = append(lockedItems, models.LockedItem{ID: recipeID, Version: recipe.Version, Hash: recipe.ContentHash})
 	}
 	lock := &models.ForgeLock{SchemaVersion: models.CurrentForgeLockSchemaVersion, Recipes: lockedItems}
-	if err := repositories.NewLockRepository(harness.store(directory).MemoryFileStore).SaveLock(lock); err != nil {
+	if err := sharedrepositories.NewLockRepository(harness.store(directory).MemoryFileStore).SaveLock(lock); err != nil {
 		harness.t.Fatalf("seeding forge.lock failed: %v", err)
 	}
 }
@@ -816,7 +819,7 @@ func TestDetectProposalsTakesTextFromTheFirstProjectAndCapsDistinctURLs(t *testi
 	harness.seedProject(recipePromotionSecondDirectory, recipePromotionRecipeID, second)
 	harness.seedProject(recipePromotionThirdDirectory, recipePromotionRecipeID, third)
 	oldPinLock := &models.ForgeLock{SchemaVersion: 1, Recipes: []models.LockedItem{{ID: recipePromotionRecipeID, Version: "v0.9.0", Hash: strings.Repeat("d", 64)}}}
-	if err := repositories.NewLockRepository(harness.store(recipePromotionThirdDirectory).MemoryFileStore).SaveLock(oldPinLock); err != nil {
+	if err := sharedrepositories.NewLockRepository(harness.store(recipePromotionThirdDirectory).MemoryFileStore).SaveLock(oldPinLock); err != nil {
 		t.Fatalf("seeding failed: %v", err)
 	}
 

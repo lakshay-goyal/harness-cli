@@ -2,16 +2,16 @@ package verify
 
 import (
 	"harness_cli/internal/models"
-	"harness_cli/internal/repositories"
+	"harness_cli/internal/repositories/verifyrepositories"
 )
 
 // acceptanceHumanLabelSource gives the holistic judge (S48) the user's labels from forge accept (S49).
 type acceptanceHumanLabelSource struct {
-	acceptanceRepository repositories.AcceptanceRepository
+	acceptanceRepository verifyrepositories.AcceptanceRepository
 }
 
 // NewAcceptanceHumanLabelSource returns a HumanLabelSource that reads S49's labels.jsonl.
-func NewAcceptanceHumanLabelSource(acceptanceRepository repositories.AcceptanceRepository) HumanLabelSource {
+func NewAcceptanceHumanLabelSource(acceptanceRepository verifyrepositories.AcceptanceRepository) HumanLabelSource {
 	return &acceptanceHumanLabelSource{acceptanceRepository: acceptanceRepository}
 }
 

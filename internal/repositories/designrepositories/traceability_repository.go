@@ -1,0 +1,121 @@
+package designrepositories
+
+import (
+	"bytes"
+	"encoding/json"
+	"strconv"
+
+	"harness_cli/internal/apperrors/designerrors"
+	"harness_cli/internal/apperrors/sharederrors"
+	"harness_cli/internal/models"
+	"harness_cli/internal/repositories/sharedrepositories"
+	"harness_cli/internal/storage"
+)
+
+// TraceabilityFile is the matrix path, relative to the forge folder (FORGE_DIR).
+const TraceabilityFile = "traceability.json"
+
+// traceabilitySchemaVersionKey is the JSON field that holds the file format version.
+const traceabilitySchemaVersionKey = "schema_version"
+
+// TraceabilityRepository saves the traceability matrix and finds it again.
+type TraceabilityRepository interface {
+	SaveMatrix(matrix *models.TraceabilityMatrix) error
+	FindMatrix() (*models.TraceabilityMatrix, error) // fs.ErrNotExist | ErrTraceabilityFileCorrupt | ErrUnsupportedTraceabilityVersion
+}
+
+type traceabilityRepository struct {
+	fileStore storage.FileStore
+}
+
+// NewTraceabilityRepository creates a TraceabilityRepository on the FORGE_DIR file store.
+func NewTraceabilityRepository(fileStore storage.FileStore) TraceabilityRepository {
+	return &traceabilityRepository{fileStore: fileStore}
+}
+
+// SaveMatrix writes traceability.json as pretty JSON. The caller's value is not changed.
+func (repository *traceabilityRepository) SaveMatrix(matrix *models.TraceabilityMatrix) error {
+	if matrix == nil {
+		return sharederrors.NewErrInvalidInput("matrix", "is required")
+	}
+	data, err := encodeTraceabilityMatrix(matrix)
+	if err != nil {
+		return err
+	}
+	return repository.fileStore.WriteFile(TraceabilityFile, data)
+}
+
+// FindMatrix reads traceability.json. A missing file matches fs.ErrNotExist.
+func (repository *traceabilityRepository) FindMatrix() (*models.TraceabilityMatrix, error) {
+	data, err := repository.fileStore.ReadFile(TraceabilityFile)
+	if err != nil {
+		return nil, err
+	}
+	return decodeTraceabilityMatrix(data)
+}
+
+// encodeTraceabilityMatrix copies the matrix, turns nil lists into [] and writes two-space indented JSON.
+func encodeTraceabilityMatrix(matrix *models.TraceabilityMatrix) ([]byte, error) {
+	copiedMatrix := models.TraceabilityMatrix{
+		SchemaVersion: models.CurrentTraceabilitySchemaVersion,
+		Criteria:      []models.TracedCriterion{},
+	}
+	for _, criterion := range matrix.Criteria {
+		if criterion.Covers == nil {
+			criterion.Covers = []models.CoverRef{} // criterion is a copy, so the caller's value stays nil
+		}
+		copiedMatrix.Criteria = append(copiedMatrix.Criteria, criterion)
+	}
+	return sharedrepositories.EncodePrettyJSON(copiedMatrix)
+}
+
+// decodeTraceabilityMatrix requires a JSON object with a whole schema_version of at least 1 this forge can read.
+func decodeTraceabilityMatrix(data []byte) (*models.TraceabilityMatrix, error) {
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(data, &fields); err != nil {
+		return nil, designerrors.NewErrTraceabilityFileCorrupt("cannot decode: "+err.Error(), err)
+	}
+	if fields == nil {
+		return nil, designerrors.NewErrTraceabilityFileCorrupt("not a JSON object", nil)
+	}
+	version, err := readTraceabilitySchemaVersion(fields)
+	if err != nil {
+		return nil, err
+	}
+	if version > models.CurrentTraceabilitySchemaVersion {
+		return nil, designerrors.NewErrUnsupportedTraceabilityVersion(version, models.CurrentTraceabilitySchemaVersion)
+	}
+	var matrix models.TraceabilityMatrix
+	if err := json.Unmarshal(data, &matrix); err != nil {
+		return nil, designerrors.NewErrTraceabilityFileCorrupt("cannot decode: "+err.Error(), err)
+	}
+	if matrix.Criteria == nil {
+		matrix.Criteria = []models.TracedCriterion{} // callers never see a nil list
+	}
+	return &matrix, nil
+}
+
+// readTraceabilitySchemaVersion returns schema_version when it is a whole number of at least 1.
+// It is read as a json.Number, so 1.5, 1e0 and numbers too large for an int are refused.
+func readTraceabilitySchemaVersion(fields map[string]json.RawMessage) (int, error) {
+	rawVersion, found := fields[traceabilitySchemaVersionKey]
+	if !found {
+		return 0, designerrors.NewErrTraceabilityFileCorrupt("schema_version is missing", nil)
+	}
+	isQuotedText := bytes.HasPrefix(bytes.TrimSpace(rawVersion), []byte(`"`))
+	if isQuotedText {
+		return 0, designerrors.NewErrTraceabilityFileCorrupt("schema_version is not a number", nil)
+	}
+	var versionNumber json.Number
+	if err := json.Unmarshal(rawVersion, &versionNumber); err != nil {
+		return 0, designerrors.NewErrTraceabilityFileCorrupt("schema_version is not a number", err)
+	}
+	version, err := strconv.Atoi(versionNumber.String())
+	if err != nil {
+		return 0, designerrors.NewErrTraceabilityFileCorrupt("schema_version is not a whole number", err)
+	}
+	if version < 1 {
+		return 0, designerrors.NewErrTraceabilityFileCorrupt("schema_version must be 1 or more", nil)
+	}
+	return version, nil
+}

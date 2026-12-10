@@ -14,7 +14,7 @@ import (
 	"harness_cli/internal/apperrors/intakeerrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
-	"harness_cli/internal/repositories"
+	"harness_cli/internal/repositories/intakerepositories"
 	"harness_cli/internal/requests"
 	"harness_cli/internal/services/shared"
 	"harness_cli/internal/storage"
@@ -484,7 +484,7 @@ type intakeTestHarness struct {
 	memoryStore      *storage.MemoryFileStore
 	phaseService     shared.PhaseService
 	intentService    IntentService
-	intentRepository repositories.IntentRepository
+	intentRepository intakerepositories.IntentRepository
 	slotEngine       SlotEngine
 	policy           *intakeFakeUsePolicyService
 	recipes          *intakeFakeRecipeService
@@ -514,7 +514,7 @@ func newTestIntakeService(t *testing.T, options intakeTestOptions) *intakeTestHa
 	}
 	logOutput := &bytes.Buffer{}
 	logger := slog.New(slog.NewTextHandler(logOutput, nil))
-	intentRepository := repositories.NewIntentRepository(fileStore)
+	intentRepository := intakerepositories.NewIntentRepository(fileStore)
 	prompter := newIntakeScriptedPrompter(intakeCompleteAnswers())
 	harness := &intakeTestHarness{
 		memoryStore:      memoryStore,
@@ -582,7 +582,7 @@ func (harness *intakeTestHarness) requireNoIntentFile(t *testing.T) {
 // savedIntent reads intent.yaml back through a fresh repository.
 func (harness *intakeTestHarness) savedIntent(t *testing.T) *models.IntentContract {
 	t.Helper()
-	intent, err := repositories.NewIntentRepository(harness.memoryStore).FindIntent()
+	intent, err := intakerepositories.NewIntentRepository(harness.memoryStore).FindIntent()
 	requireNoError(t, err, "reading the saved intent.yaml")
 	return intent
 }
@@ -598,7 +598,7 @@ func (harness *intakeTestHarness) fileBytes(t *testing.T, relativePath string) [
 // saveIntent writes an intent straight into the memory store, the way an earlier run left it.
 func (harness *intakeTestHarness) saveIntent(t *testing.T, intent *models.IntentContract) {
 	t.Helper()
-	requireNoError(t, repositories.NewIntentRepository(harness.memoryStore).SaveIntent(intent), "saving the intent for the test")
+	requireNoError(t, intakerepositories.NewIntentRepository(harness.memoryStore).SaveIntent(intent), "saving the intent for the test")
 }
 
 // saveSignedIntent signs the intent with its correct content hash and saves it.

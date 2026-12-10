@@ -16,7 +16,7 @@ import (
 	"harness_cli/internal/apperrors/pipelineerrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
-	"harness_cli/internal/repositories"
+	"harness_cli/internal/repositories/researchrepositories"
 	"harness_cli/internal/requests"
 	"harness_cli/internal/services/build"
 	"harness_cli/internal/services/deploy"
@@ -64,7 +64,7 @@ type PipelineDependencies struct {
 	IntentService        intake.IntentService
 	IntakeService        intake.IntakeService
 	ResearchFacetService research.ResearchFacetService
-	ResearchRepository   repositories.ResearchRepository
+	ResearchRepository   researchrepositories.ResearchRepository
 	QuoteVerifierService research.QuoteVerifierService
 	GapService           research.GapService
 	DesignService        design.DesignService

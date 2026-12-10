@@ -11,7 +11,7 @@ import (
 
 	"harness_cli/internal/adapters"
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/repositories"
+	"harness_cli/internal/repositories/sharedrepositories"
 )
 
 // maxEventDataBytes is the largest event data stored as it is; larger data is replaced by a marker.
@@ -57,8 +57,8 @@ func (passThroughEventRedactor) RedactText(text string) string {
 }
 
 type eventLogService struct {
-	eventRepository   repositories.EventRepository
-	sessionRepository repositories.SessionRepository
+	eventRepository   sharedrepositories.EventRepository
+	sessionRepository sharedrepositories.SessionRepository
 	buildCostRecorder BuildCostRecorder
 	redactor          EventRedactor
 	logger            *slog.Logger
@@ -67,8 +67,8 @@ type eventLogService struct {
 
 // NewEventLogService builds the service. Every dependency is passed in, so tests can use memory stores and a fixed clock.
 func NewEventLogService(
-	eventRepository repositories.EventRepository,
-	sessionRepository repositories.SessionRepository,
+	eventRepository sharedrepositories.EventRepository,
+	sessionRepository sharedrepositories.SessionRepository,
 	buildCostRecorder BuildCostRecorder,
 	redactor EventRedactor,
 	logger *slog.Logger,

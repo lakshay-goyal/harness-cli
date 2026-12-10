@@ -17,7 +17,7 @@ import (
 	"harness_cli/internal/apperrors/deployerrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
-	"harness_cli/internal/repositories"
+	"harness_cli/internal/repositories/sharedrepositories"
 	"harness_cli/internal/testutil"
 )
 
@@ -315,7 +315,7 @@ func TestDeployRequiresVerifyAndSimulationGates(t *testing.T) {
 func deployEditState(t *testing.T, fixture *deployServiceFixture, changeState func(state *models.ProjectState)) {
 	t.Helper()
 
-	projectRepository := repositories.NewProjectRepository(fixture.forgeMemory)
+	projectRepository := sharedrepositories.NewProjectRepository(fixture.forgeMemory)
 	state, err := projectRepository.FindProjectState()
 	if err != nil {
 		t.Fatalf("could not load the state: %v", err)

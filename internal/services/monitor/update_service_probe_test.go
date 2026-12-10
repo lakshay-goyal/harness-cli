@@ -9,7 +9,7 @@ import (
 	"harness_cli/internal/apperrors/deployerrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
-	"harness_cli/internal/repositories"
+	"harness_cli/internal/repositories/monitorrepositories"
 	"harness_cli/internal/services/design"
 )
 
@@ -18,7 +18,7 @@ const liveProbeUpdateCandidateWorkspace = "updates/current/candidate/project"
 
 // liveProbeStatusRecordingWorkspaceRepository passes every call on and records the status of each saved record.
 type liveProbeStatusRecordingWorkspaceRepository struct {
-	repositories.UpdateWorkspaceRepository
+	monitorrepositories.UpdateWorkspaceRepository
 	savedStatuses []string
 }
 

@@ -9,7 +9,7 @@ import (
 
 	"harness_cli/internal/apperrors/intakeerrors"
 	"harness_cli/internal/models"
-	"harness_cli/internal/repositories"
+	"harness_cli/internal/repositories/intakerepositories"
 )
 
 // IntentService reads, describes, checks and hashes the Intent Contract in .forge/intent.yaml.
@@ -29,12 +29,12 @@ type IntentService interface {
 }
 
 type intentService struct {
-	intentRepository repositories.IntentRepository
+	intentRepository intakerepositories.IntentRepository
 	logger           *slog.Logger
 }
 
 // NewIntentService is the factory for IntentService. Every dependency is passed in, so tests can use memory storage.
-func NewIntentService(intentRepository repositories.IntentRepository, logger *slog.Logger) IntentService {
+func NewIntentService(intentRepository intakerepositories.IntentRepository, logger *slog.Logger) IntentService {
 	return &intentService{
 		intentRepository: intentRepository,
 		logger:           logger,

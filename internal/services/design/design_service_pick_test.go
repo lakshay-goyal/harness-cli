@@ -10,7 +10,7 @@ import (
 	"harness_cli/internal/apperrors/designerrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
-	"harness_cli/internal/repositories"
+	"harness_cli/internal/repositories/designrepositories"
 	"harness_cli/internal/testutil"
 )
 
@@ -241,7 +241,7 @@ func TestPickVariantGuardsInOrder(t *testing.T) {
 
 			editedSpec := designTestSpec(t, models.VariantLetterB)
 			editedSpec.Nodes[1].Prompt = "prompts/draft.md@4"
-			requireNoError(t, repositories.NewSpecRepository(harness.memoryStore).SaveSpec("variants/b/spec.yaml", editedSpec), "arrange")
+			requireNoError(t, designrepositories.NewSpecRepository(harness.memoryStore).SaveSpec("variants/b/spec.yaml", editedSpec), "arrange")
 		}, exitCode: sharederrors.ExitCodeConflict, errorCode: "variant_changed", expectedPath: "variants/b/spec.yaml"},
 		{name: "review hash differs from the record", letter: "b", arrange: func(t *testing.T, harness *designTestHarness) {
 			t.Helper()

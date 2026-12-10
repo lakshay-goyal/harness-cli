@@ -11,7 +11,9 @@ import (
 	"harness_cli/internal/dtos"
 	"harness_cli/internal/mappers"
 	"harness_cli/internal/models"
-	"harness_cli/internal/repositories"
+	"harness_cli/internal/repositories/designrepositories"
+	"harness_cli/internal/repositories/intakerepositories"
+	"harness_cli/internal/repositories/researchrepositories"
 	"harness_cli/internal/services/design"
 	"harness_cli/internal/services/lintrules"
 	"harness_cli/internal/testutil"
@@ -106,9 +108,9 @@ func TestLintCommandWithErrorFindingsPrintsReportAndExitsSix(t *testing.T) {
 func TestLintCommandOnTheRealServicePrintsTheUnreachableReportAndExitsSix(t *testing.T) {
 	fileStore := testutil.NewMemoryStoreWithSpec(t, "lint_l0_01_unreachable.yaml", "spec.yaml")
 	lintService := design.NewSpecLintService(
-		repositories.NewSpecRepository(fileStore),
-		repositories.NewIntentRepository(fileStore),
-		repositories.NewResearchRepository(fileStore),
+		designrepositories.NewSpecRepository(fileStore),
+		intakerepositories.NewIntentRepository(fileStore),
+		researchrepositories.NewResearchRepository(fileStore),
 		[]lintrules.Rule{lintrules.NewDAGRule(), lintrules.NewBindingsRule()},
 		testutil.FixedClock(),
 		testutil.DiscardLogger(),

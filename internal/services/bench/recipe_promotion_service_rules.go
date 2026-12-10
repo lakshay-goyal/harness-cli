@@ -9,7 +9,7 @@ import (
 
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
-	"harness_cli/internal/repositories"
+	"harness_cli/internal/repositories/benchrepositories"
 )
 
 // NormalizeClaimText lowercases the text, keeps letters and digits, and turns every run of other characters into one space.
@@ -46,7 +46,7 @@ func ProposalTargetFor(facet string) string {
 
 // NextMinorVersion turns "v1.0.0" into "v1.1.0". A bad shape is invalid input.
 func NextMinorVersion(version string) (string, error) {
-	major, minor, _, isValid := repositories.ParseRecipeVersion(version)
+	major, minor, _, isValid := benchrepositories.ParseRecipeVersion(version)
 	if !isValid {
 		return "", sharederrors.NewErrInvalidInput("recipe version", fmt.Sprintf("%q must look like v1.0.0", version))
 	}
@@ -76,7 +76,7 @@ func CompareRecipeVersions(left string, right string) (int, error) {
 
 // recipeVersionParts returns major, minor and patch of a version, or invalid input.
 func recipeVersionParts(version string) ([3]int, error) {
-	major, minor, patch, isValid := repositories.ParseRecipeVersion(version)
+	major, minor, patch, isValid := benchrepositories.ParseRecipeVersion(version)
 	if !isValid {
 		return [3]int{}, sharederrors.NewErrInvalidInput("recipe version", fmt.Sprintf("%q must look like v1.0.0", version))
 	}

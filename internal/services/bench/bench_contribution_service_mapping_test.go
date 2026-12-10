@@ -6,7 +6,7 @@ import (
 
 	"harness_cli/internal/adapters"
 	"harness_cli/internal/models"
-	"harness_cli/internal/repositories"
+	"harness_cli/internal/repositories/designrepositories"
 	"harness_cli/internal/requests"
 	"harness_cli/internal/services/design"
 	"harness_cli/internal/storage"
@@ -371,13 +371,13 @@ func TestAnonymizeReferenceSpecReplacesIDAndListedTextFieldsOnly(t *testing.T) {
 	})
 
 	t.Run("x-posting copy passes CheckSpec", func(t *testing.T) {
-		specRepository := repositories.NewSpecRepository(testutil.NewMemoryStoreWithSpec(t, "x_posting_valid.yaml", "spec.yaml"))
+		specRepository := designrepositories.NewSpecRepository(testutil.NewMemoryStoreWithSpec(t, "x_posting_valid.yaml", "spec.yaml"))
 		xPostingSpec, err := specRepository.FindSpec("spec.yaml")
 		if err != nil {
 			t.Fatalf("could not load the x-posting spec: %v", err)
 		}
 		xPostingSpec.Nodes[2].Rules[0] = "never mention Jane Doe"
-		specService := design.NewSpecService(repositories.NewSpecRepository(storage.NewMemoryFileStore()), testutil.DiscardLogger())
+		specService := design.NewSpecService(designrepositories.NewSpecRepository(storage.NewMemoryFileStore()), testutil.DiscardLogger())
 
 		copiedSpec := AnonymizeReferenceSpec(xPostingSpec, benchContributionMappingTaskID, anonymizerTestNew(t, "Jane Doe"))
 

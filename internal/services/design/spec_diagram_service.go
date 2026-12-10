@@ -6,7 +6,7 @@ import (
 
 	"harness_cli/internal/apperrors/designerrors"
 	"harness_cli/internal/models"
-	"harness_cli/internal/repositories"
+	"harness_cli/internal/repositories/designrepositories"
 	"harness_cli/internal/services/shared"
 	"harness_cli/internal/storage"
 )
@@ -59,7 +59,7 @@ const (
 
 type specDiagramService struct {
 	specService       SpecService
-	variantRepository repositories.VariantRepository
+	variantRepository designrepositories.VariantRepository
 	projectFileStore  storage.FileStore
 	secretScanner     shared.SecretScanner
 	logger            *slog.Logger
@@ -68,7 +68,7 @@ type specDiagramService struct {
 // NewSpecDiagramService creates a SpecDiagramService. A nil secretScanner means the built-in scanner.
 func NewSpecDiagramService(
 	specService SpecService,
-	variantRepository repositories.VariantRepository,
+	variantRepository designrepositories.VariantRepository,
 	projectFileStore storage.FileStore,
 	secretScanner shared.SecretScanner,
 	logger *slog.Logger,

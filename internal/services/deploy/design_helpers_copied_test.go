@@ -4,7 +4,7 @@ import (
 	"testing"
 
 	"harness_cli/internal/models"
-	"harness_cli/internal/repositories"
+	"harness_cli/internal/repositories/designrepositories"
 	"harness_cli/internal/testutil"
 )
 
@@ -17,7 +17,7 @@ const testSpecPath = "spec.yaml"
 func loadTestdataSpec(t *testing.T, fileName string) *models.WorkflowSpec {
 	t.Helper()
 
-	specRepository := repositories.NewSpecRepository(testutil.NewMemoryStoreWithSpec(t, fileName, testSpecPath))
+	specRepository := designrepositories.NewSpecRepository(testutil.NewMemoryStoreWithSpec(t, fileName, testSpecPath))
 	spec, err := specRepository.FindSpec(testSpecPath)
 	if err != nil {
 		t.Fatalf("could not load %s: %v", fileName, err)

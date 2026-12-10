@@ -16,7 +16,8 @@ import (
 	"harness_cli/internal/apperrors/simulateerrors"
 	"harness_cli/internal/apperrors/verifyerrors"
 	"harness_cli/internal/models"
-	"harness_cli/internal/repositories"
+	"harness_cli/internal/repositories/simulaterepositories"
+	"harness_cli/internal/repositories/verifyrepositories"
 	"harness_cli/internal/services/shared"
 )
 
@@ -37,9 +38,9 @@ type AcceptanceService interface {
 
 type acceptanceService struct {
 	phaseService           shared.PhaseService
-	reportRepository       repositories.ReportRepository
-	simulationOutputReader repositories.SimulationOutputReader
-	acceptanceRepository   repositories.AcceptanceRepository
+	reportRepository       verifyrepositories.ReportRepository
+	simulationOutputReader simulaterepositories.SimulationOutputReader
+	acceptanceRepository   verifyrepositories.AcceptanceRepository
 	secretScanner          shared.SecretScanner
 	logger                 *slog.Logger
 	currentTime            func() time.Time
@@ -54,9 +55,9 @@ type acceptanceAnswer struct {
 // NewAcceptanceService is the factory for AcceptanceService. A nil secretScanner means the built-in scanner.
 func NewAcceptanceService(
 	phaseService shared.PhaseService,
-	reportRepository repositories.ReportRepository,
-	simulationOutputReader repositories.SimulationOutputReader,
-	acceptanceRepository repositories.AcceptanceRepository,
+	reportRepository verifyrepositories.ReportRepository,
+	simulationOutputReader simulaterepositories.SimulationOutputReader,
+	acceptanceRepository verifyrepositories.AcceptanceRepository,
 	secretScanner shared.SecretScanner,
 	logger *slog.Logger,
 	currentTime func() time.Time,
@@ -185,7 +186,7 @@ func (service *acceptanceService) loadCompletedRun(runID string) (*models.Simula
 // nextSessionNumber is one more than the highest session already saved for this run (1 when none).
 func (service *acceptanceService) nextSessionNumber(runID string) (int, error) {
 	savedLabels, err := service.acceptanceRepository.FindAcceptanceLabels()
-	var decodeError *repositories.AcceptanceDecodeError
+	var decodeError *verifyrepositories.AcceptanceDecodeError
 	if errors.As(err, &decodeError) {
 		service.logger.Error("acceptance labels are corrupt", "run_id", runID, "path", decodeError.Path, "line", decodeError.Line)
 		return 0, verifyerrors.NewErrAcceptanceLabelsCorrupt(decodeError.Path, decodeError.Line, decodeError.Err)

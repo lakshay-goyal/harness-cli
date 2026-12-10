@@ -12,7 +12,10 @@ import (
 
 	"harness_cli/internal/adapters"
 	"harness_cli/internal/models"
-	"harness_cli/internal/repositories"
+	"harness_cli/internal/repositories/deployrepositories"
+	"harness_cli/internal/repositories/intakerepositories"
+	"harness_cli/internal/repositories/monitorrepositories"
+	"harness_cli/internal/repositories/verifyrepositories"
 	"harness_cli/internal/services/shared"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
@@ -298,10 +301,10 @@ func newMonitorTestHarness(t *testing.T) *monitorTestHarness {
 		clock:         testutil.FixedClock(),
 	}
 	harness.saveDeployment(t, models.DeploymentStatusLive, monitorTestDeployedAt)
-	if err := repositories.NewIntentRepository(store).SaveIntent(testutil.NewXPostingIntent()); err != nil {
+	if err := intakerepositories.NewIntentRepository(store).SaveIntent(testutil.NewXPostingIntent()); err != nil {
 		t.Fatalf("arrange intent: %v", err)
 	}
-	if _, err := repositories.NewReportRepository(store).SaveReport(monitorTestVerifyReport()); err != nil {
+	if _, err := verifyrepositories.NewReportRepository(store).SaveReport(monitorTestVerifyReport()); err != nil {
 		t.Fatalf("arrange report: %v", err)
 	}
 	return harness
@@ -338,7 +341,7 @@ func (harness *monitorTestHarness) saveDeployment(t *testing.T, status string, d
 		ScheduleMode:  models.ScheduleModeCalendar,
 		DeployedAt:    deployedAt,
 	}
-	if err := repositories.NewDeploymentRepository(harness.store).SaveDeployment(deployment); err != nil {
+	if err := deployrepositories.NewDeploymentRepository(harness.store).SaveDeployment(deployment); err != nil {
 		t.Fatalf("arrange deployment: %v", err)
 	}
 }
@@ -380,12 +383,12 @@ func (harness *monitorTestHarness) addFailedRun(index int, errorCode string) {
 // dependencies returns real repositories on the harness store plus the fakes.
 func (harness *monitorTestHarness) dependencies() MonitorDependencies {
 	return MonitorDependencies{
-		DeploymentRepository:        repositories.NewDeploymentRepository(harness.store),
+		DeploymentRepository:        deployrepositories.NewDeploymentRepository(harness.store),
 		RunRepository:               harness.runRepository,
-		IntentRepository:            repositories.NewIntentRepository(harness.store),
-		ReportRepository:            repositories.NewReportRepository(harness.store),
-		AlertRepository:             repositories.NewAlertRepository(harness.store),
-		RegressionFixtureRepository: repositories.NewRegressionFixtureRepository(harness.store),
+		IntentRepository:            intakerepositories.NewIntentRepository(harness.store),
+		ReportRepository:            verifyrepositories.NewReportRepository(harness.store),
+		AlertRepository:             monitorrepositories.NewAlertRepository(harness.store),
+		RegressionFixtureRepository: monitorrepositories.NewRegressionFixtureRepository(harness.store),
 		JudgeAdapter:                harness.judge,
 		SecretScanner:               shared.NewSecretScanner(),
 		Clock:                       harness.clock,
@@ -440,7 +443,7 @@ func (harness *monitorTestHarness) alertsFileContent(t *testing.T) string {
 // listAlerts reads alerts.jsonl through the real repository.
 func (harness *monitorTestHarness) listAlerts(t *testing.T) []models.Alert {
 	t.Helper()
-	alerts, err := repositories.NewAlertRepository(harness.store.MemoryFileStore).ListAlerts()
+	alerts, err := monitorrepositories.NewAlertRepository(harness.store.MemoryFileStore).ListAlerts()
 	if err != nil {
 		t.Fatalf("list alerts: %v", err)
 	}

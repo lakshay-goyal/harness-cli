@@ -8,7 +8,7 @@ import (
 	"harness_cli/internal/apperrors/deployerrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
-	"harness_cli/internal/repositories"
+	"harness_cli/internal/repositories/deployrepositories"
 )
 
 // LoadingDeployFilesError logs a failed read of a deploy file and wraps it in ErrLoadingDeployment. Typed Forge
@@ -25,7 +25,7 @@ func LoadingDeployFilesError(logger *slog.Logger, err error) error {
 // GuardNoActiveDeployment refuses an action that would rewrite the project's node files while a deployment is canary
 // or live: scheduled runs execute those files, and the live version is never edited in place (PRD; branch review B02).
 // No deployment.json, or an undeployed one, passes. Build and the fix loop call it; forge update works in a workspace.
-func GuardNoActiveDeployment(deploymentRepository repositories.DeploymentRepository, logger *slog.Logger, action string) error {
+func GuardNoActiveDeployment(deploymentRepository deployrepositories.DeploymentRepository, logger *slog.Logger, action string) error {
 	deployment, err := deploymentRepository.FindDeployment()
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil

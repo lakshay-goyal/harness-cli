@@ -9,7 +9,7 @@ import (
 	"harness_cli/internal/apperrors/deployerrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
-	"harness_cli/internal/repositories"
+	"harness_cli/internal/repositories/deployrepositories"
 	"harness_cli/internal/requests"
 	"harness_cli/internal/storage"
 )
@@ -17,7 +17,7 @@ import (
 // The printed "Record:" path must be where the repository really saves the record: the repository is the source of truth.
 func TestProbeRecordPathMatchesWhereTheRepositorySavesTheRecord(t *testing.T) {
 	runID := "run-20261128T090000-0a1b2c"
-	liveProbeRepository := repositories.NewLiveProbeRepository(storage.NewMemoryFileStore())
+	liveProbeRepository := deployrepositories.NewLiveProbeRepository(storage.NewMemoryFileStore())
 
 	printedPath := probeRecordPath(runID)
 

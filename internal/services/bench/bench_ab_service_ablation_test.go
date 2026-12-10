@@ -14,7 +14,7 @@ import (
 	"harness_cli/internal/apperrors/bencherrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
-	"harness_cli/internal/repositories"
+	"harness_cli/internal/repositories/benchrepositories"
 	"harness_cli/internal/requests"
 	"harness_cli/internal/testutil"
 )
@@ -88,7 +88,7 @@ func ablationNewABService(world *benchABTestWorld, ablatedRunner AblatedBenchRun
 		AblatedBenchRunner: ablatedRunner,
 		ScorecardService:   world.scorecardService,
 		ProcessRunner:      world.processRunner,
-		ABResultRepository: repositories.NewABResultRepository(world.resultStore),
+		ABResultRepository: benchrepositories.NewABResultRepository(world.resultStore),
 		RandomSource:       world.randomSource,
 		Logger:             world.logger,
 		CurrentTime:        testutil.FixedClock(),

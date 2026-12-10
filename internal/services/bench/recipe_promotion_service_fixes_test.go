@@ -11,14 +11,16 @@ import (
 	"harness_cli/internal/apperrors/bencherrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
-	"harness_cli/internal/repositories"
+	"harness_cli/internal/repositories/benchrepositories"
+	"harness_cli/internal/repositories/researchrepositories"
+	"harness_cli/internal/repositories/sharedrepositories"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
 )
 
 // recipePromotionFailingListRepository wraps a real repository and fails every listing with a disk-full error.
 type recipePromotionFailingListRepository struct {
-	repositories.ProposalRepository
+	benchrepositories.ProposalRepository
 }
 
 // ListRecipeProposals always fails.
@@ -85,11 +87,11 @@ func TestDetectProposalsReadsTheCurrentProjectFromTheConfiguredForgeFolder(t *te
 		t.Fatalf("seeding state.json failed: %v", err)
 	}
 	claim := recipePromotionClaim(recipePromotionRecurringText, models.ClaimFacetPlatform)
-	if err := repositories.NewResearchRepository(harness.store(customForgeDirectory).MemoryFileStore).AppendClaims([]models.Claim{claim}); err != nil {
+	if err := researchrepositories.NewResearchRepository(harness.store(customForgeDirectory).MemoryFileStore).AppendClaims([]models.Claim{claim}); err != nil {
 		t.Fatalf("seeding claims failed: %v", err)
 	}
 	lock := &models.ForgeLock{SchemaVersion: models.CurrentForgeLockSchemaVersion, Recipes: []models.LockedItem{{ID: recipePromotionRecipeID, Version: "v1.0.0", Hash: strings.Repeat("a", 64)}}}
-	if err := repositories.NewLockRepository(harness.store(recipePromotionCurrentDirectory).MemoryFileStore).SaveLock(lock); err != nil {
+	if err := sharedrepositories.NewLockRepository(harness.store(recipePromotionCurrentDirectory).MemoryFileStore).SaveLock(lock); err != nil {
 		t.Fatalf("seeding forge.lock failed: %v", err)
 	}
 	harness.seedProject(recipePromotionSecondDirectory, recipePromotionRecipeID, claim)
@@ -97,7 +99,7 @@ func TestDetectProposalsReadsTheCurrentProjectFromTheConfiguredForgeFolder(t *te
 	harness.service = NewRecipePromotionService(RecipePromotionDependencies{
 		RecipeService:             harness.recipeService,
 		ProposalRepository:        harness.proposalRepository,
-		ProjectEvidenceRepository: repositories.NewProjectEvidenceRepository(func(rootDirectory string) storage.FileStore { return harness.store(rootDirectory) }),
+		ProjectEvidenceRepository: benchrepositories.NewProjectEvidenceRepository(func(rootDirectory string) storage.FileStore { return harness.store(rootDirectory) }),
 		CurrentTime:               testutil.FixedClock(),
 		Logger:                    testutil.DiscardLogger(),
 	}, RecipePromotionSettings{CurrentProjectDirectory: recipePromotionCurrentDirectory, CurrentForgeDirectory: customForgeDirectory})
@@ -129,7 +131,7 @@ func TestDetectProposalsReturnsNotProjectForAPlainFile(t *testing.T) {
 	service := NewRecipePromotionService(RecipePromotionDependencies{
 		RecipeService:             harness.recipeService,
 		ProposalRepository:        harness.proposalRepository,
-		ProjectEvidenceRepository: repositories.NewProjectEvidenceRepository(repositories.OpenLocalFileStore),
+		ProjectEvidenceRepository: benchrepositories.NewProjectEvidenceRepository(benchrepositories.OpenLocalFileStore),
 		CurrentTime:               testutil.FixedClock(),
 		Logger:                    testutil.DiscardLogger(),
 	}, RecipePromotionSettings{CurrentProjectDirectory: currentDirectory, CurrentForgeDirectory: filepath.Join(currentDirectory, ".forge")})

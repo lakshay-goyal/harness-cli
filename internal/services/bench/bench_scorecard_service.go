@@ -12,7 +12,13 @@ import (
 	"harness_cli/internal/adapters"
 	"harness_cli/internal/apperrors/bencherrors"
 	"harness_cli/internal/models"
-	"harness_cli/internal/repositories"
+	"harness_cli/internal/repositories/benchrepositories"
+	"harness_cli/internal/repositories/designrepositories"
+	"harness_cli/internal/repositories/intakerepositories"
+	"harness_cli/internal/repositories/researchrepositories"
+	"harness_cli/internal/repositories/sharedrepositories"
+	"harness_cli/internal/repositories/simulaterepositories"
+	"harness_cli/internal/repositories/verifyrepositories"
 	"harness_cli/internal/services/research"
 	"harness_cli/internal/services/simulate"
 )
@@ -29,18 +35,18 @@ type ScoreRunRequest struct {
 
 // ScorecardTaskArtifacts are the repositories over one task's FORGE_DIR.
 type ScorecardTaskArtifacts struct {
-	ProjectRepository    repositories.ProjectRepository    // state.json
-	IntentRepository     repositories.IntentRepository     // S04
-	ResearchRepository   repositories.ResearchRepository   // S06
-	EventRepository      repositories.EventRepository      // S07
-	VariantRepository    repositories.VariantRepository    // S38
-	ReportRepository     repositories.ReportRepository     // S21
-	SimulationRepository repositories.SimulationRepository // S44
+	ProjectRepository    sharedrepositories.ProjectRepository      // state.json
+	IntentRepository     intakerepositories.IntentRepository       // S04
+	ResearchRepository   researchrepositories.ResearchRepository   // S06
+	EventRepository      sharedrepositories.EventRepository        // S07
+	VariantRepository    designrepositories.VariantRepository      // S38
+	ReportRepository     verifyrepositories.ReportRepository       // S21
+	SimulationRepository simulaterepositories.SimulationRepository // S44
 }
 
 // BenchScorecardDependencies groups what the service uses (all required).
 type BenchScorecardDependencies struct {
-	OpenBenchTasks       func(tasksDirectory string) repositories.BenchTaskRepository // S59 repository; "" → embedded
+	OpenBenchTasks       func(tasksDirectory string) benchrepositories.BenchTaskRepository // S59 repository; "" → embedded
 	OpenTaskArtifacts    func(forgeDirectory string) ScorecardTaskArtifacts
 	QuoteVerifierService research.QuoteVerifierService // S31
 }
@@ -121,7 +127,7 @@ func (service *benchScorecardService) ScoreRun(ctx context.Context, request Scor
 }
 
 // resolveScorecardTaskIDs returns the given ids, or every id of the task set when none were given (R02).
-func (service *benchScorecardService) resolveScorecardTaskIDs(taskRepository repositories.BenchTaskRepository, request ScoreRunRequest) ([]string, error) {
+func (service *benchScorecardService) resolveScorecardTaskIDs(taskRepository benchrepositories.BenchTaskRepository, request ScoreRunRequest) ([]string, error) {
 	if len(request.TaskIDs) > 0 {
 		return request.TaskIDs, nil
 	}
@@ -134,7 +140,7 @@ func (service *benchScorecardService) resolveScorecardTaskIDs(taskRepository rep
 }
 
 // scoreOneTask loads one task, reads its artifacts, and returns its row: scored or infra-blocked.
-func (service *benchScorecardService) scoreOneTask(ctx context.Context, taskRepository repositories.BenchTaskRepository, request ScoreRunRequest, taskID string) (models.ScorecardTask, error) {
+func (service *benchScorecardService) scoreOneTask(ctx context.Context, taskRepository benchrepositories.BenchTaskRepository, request ScoreRunRequest, taskID string) (models.ScorecardTask, error) {
 	// 1. Load the task definition.
 	task, err := taskRepository.FindTask(taskID)
 	if err != nil {
@@ -355,7 +361,7 @@ func loadVariantEvidence(artifacts ScorecardTaskArtifacts, evidence *scorecardTa
 }
 
 // scorecardLoadOneVariant reads variant.json and lint.json of one letter. A missing lint.json means the lint did not pass.
-func scorecardLoadOneVariant(variantRepository repositories.VariantRepository, letter string) (scorecardVariantEvidence, bool, error) {
+func scorecardLoadOneVariant(variantRepository designrepositories.VariantRepository, letter string) (scorecardVariantEvidence, bool, error) {
 	record, err := variantRepository.FindVariantRecord(letter)
 	if errors.Is(err, fs.ErrNotExist) {
 		return scorecardVariantEvidence{}, false, nil

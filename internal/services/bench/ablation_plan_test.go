@@ -14,7 +14,7 @@ import (
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/apperrors/verifyerrors"
 	"harness_cli/internal/models"
-	"harness_cli/internal/repositories"
+	"harness_cli/internal/repositories/researchrepositories"
 	"harness_cli/internal/requests"
 	"harness_cli/internal/services/pipeline"
 	"harness_cli/internal/services/research"
@@ -773,7 +773,7 @@ func TestAblatedGatesPassWithTheRealPhaseService(t *testing.T) {
 	gapService, err := research.NewAblatedGapService(research.GapDependencies{
 		PhaseService:       phaseService,
 		IntentService:      &fakeGapIntentService{intent: gapTestIntent()},
-		ResearchRepository: repositories.NewResearchRepository(store),
+		ResearchRepository: researchrepositories.NewResearchRepository(store),
 		ProfileService:     newFakeGapProfileService(),
 		CoreAdapter:        &fakeGapCoreAdapter{},
 		EventSink:          &testutil.RecordingEventSink{},

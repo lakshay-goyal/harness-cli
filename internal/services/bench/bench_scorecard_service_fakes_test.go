@@ -9,7 +9,13 @@ import (
 	"testing"
 
 	"harness_cli/internal/models"
-	"harness_cli/internal/repositories"
+	"harness_cli/internal/repositories/benchrepositories"
+	"harness_cli/internal/repositories/designrepositories"
+	"harness_cli/internal/repositories/intakerepositories"
+	"harness_cli/internal/repositories/researchrepositories"
+	"harness_cli/internal/repositories/sharedrepositories"
+	"harness_cli/internal/repositories/simulaterepositories"
+	"harness_cli/internal/repositories/verifyrepositories"
 	"harness_cli/internal/services/research"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
@@ -119,7 +125,7 @@ func (scorecardTestNetworkError) ExitCode() int { return 9 }
 // scorecardTestWorld holds the fakes behind one BenchScorecardService under test.
 type scorecardTestWorld struct {
 	runDirectory      string
-	taskSet           repositories.BenchTaskRepository
+	taskSet           benchrepositories.BenchTaskRepository
 	taskRepository    *scorecardTestTaskRepository
 	verifier          *scorecardTestVerifier
 	innerStores       map[string]*storage.MemoryFileStore
@@ -183,20 +189,20 @@ func (world *scorecardTestWorld) openTaskArtifacts(forgeDirectory string) Scorec
 	recordingStore := &scorecardTestRecordingStore{FileStore: world.innerStores[forgeDirectory]}
 	world.recordingStores[forgeDirectory] = recordingStore
 	return ScorecardTaskArtifacts{
-		ProjectRepository:    repositories.NewProjectRepository(recordingStore),
-		IntentRepository:     repositories.NewIntentRepository(recordingStore),
-		ResearchRepository:   repositories.NewResearchRepository(recordingStore),
-		EventRepository:      repositories.NewEventRepository(recordingStore),
-		VariantRepository:    repositories.NewVariantRepository(recordingStore),
-		ReportRepository:     repositories.NewReportRepository(recordingStore),
-		SimulationRepository: repositories.NewSimulationRepository(recordingStore, storage.NewMemoryFileStore()),
+		ProjectRepository:    sharedrepositories.NewProjectRepository(recordingStore),
+		IntentRepository:     intakerepositories.NewIntentRepository(recordingStore),
+		ResearchRepository:   researchrepositories.NewResearchRepository(recordingStore),
+		EventRepository:      sharedrepositories.NewEventRepository(recordingStore),
+		VariantRepository:    designrepositories.NewVariantRepository(recordingStore),
+		ReportRepository:     verifyrepositories.NewReportRepository(recordingStore),
+		SimulationRepository: simulaterepositories.NewSimulationRepository(recordingStore, storage.NewMemoryFileStore()),
 	}
 }
 
 // dependencies returns the service dependencies wired to this world.
 func (world *scorecardTestWorld) dependencies() BenchScorecardDependencies {
 	return BenchScorecardDependencies{
-		OpenBenchTasks: func(tasksDirectory string) repositories.BenchTaskRepository {
+		OpenBenchTasks: func(tasksDirectory string) benchrepositories.BenchTaskRepository {
 			world.openedTaskSetDirs = append(world.openedTaskSetDirs, tasksDirectory)
 			return world.taskSet
 		},

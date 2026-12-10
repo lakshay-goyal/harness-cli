@@ -12,7 +12,11 @@ import (
 	"time"
 
 	"harness_cli/internal/models"
-	"harness_cli/internal/repositories"
+	"harness_cli/internal/repositories/benchrepositories"
+	"harness_cli/internal/repositories/deployrepositories"
+	"harness_cli/internal/repositories/designrepositories"
+	"harness_cli/internal/repositories/intakerepositories"
+	"harness_cli/internal/repositories/monitorrepositories"
 	"harness_cli/internal/requests"
 	"harness_cli/internal/services/design"
 	"harness_cli/internal/services/shared"
@@ -146,7 +150,7 @@ func (scanner *benchContributionCountingScanner) FindLiteralSecrets(text string)
 
 // benchContributionFindIntentRepository is the real intent repository whose FindIntent returns a fixed intent.
 type benchContributionFindIntentRepository struct {
-	repositories.IntentRepository
+	intakerepositories.IntentRepository
 	intent *models.IntentContract
 }
 
@@ -180,7 +184,7 @@ func (repository *benchContributionFailingTaskRepository) FindPersona(personaPat
 // contributions/bench, the way wiring's os.DirFS opener sees the folder.
 func benchContributionTaskFiles(memoryStore storage.FileStore) fstest.MapFS {
 	taskFiles := fstest.MapFS{}
-	filePaths, err := memoryStore.ListFiles(path.Join(repositories.BenchContributionsDirectory, benchContributionTestTaskID))
+	filePaths, err := memoryStore.ListFiles(path.Join(benchrepositories.BenchContributionsDirectory, benchContributionTestTaskID))
 	if err != nil {
 		return taskFiles
 	}
@@ -189,7 +193,7 @@ func benchContributionTaskFiles(memoryStore storage.FileStore) fstest.MapFS {
 		if err != nil {
 			continue
 		}
-		taskFiles[strings.TrimPrefix(filePath, repositories.BenchContributionsDirectory+"/")] = &fstest.MapFile{Data: data}
+		taskFiles[strings.TrimPrefix(filePath, benchrepositories.BenchContributionsDirectory+"/")] = &fstest.MapFile{Data: data}
 	}
 	return taskFiles
 }
@@ -213,19 +217,19 @@ func newBenchContributionHarness() *benchContributionHarness {
 	logBuffer := &bytes.Buffer{}
 	clock := &benchContributionClock{}
 	scanner := &benchContributionCountingScanner{}
-	specRepository := repositories.NewSpecRepository(recordingStore)
+	specRepository := designrepositories.NewSpecRepository(recordingStore)
 	logger := slog.New(slog.NewJSONHandler(logBuffer, nil))
 	harness := &benchContributionHarness{memoryStore: memoryStore, store: recordingStore, logBuffer: logBuffer, clock: clock, scanner: scanner,
 		settings: BenchContributionSettings{HomeDirectory: benchContributionTestHomeDirectory}}
 	harness.dependencies = BenchContributionDependencies{
-		RunRepository:               repositories.NewRunRepository(recordingStore),
-		RegressionFixtureRepository: repositories.NewRegressionFixtureRepository(recordingStore),
-		IntentRepository:            repositories.NewIntentRepository(recordingStore),
+		RunRepository:               deployrepositories.NewRunRepository(recordingStore),
+		RegressionFixtureRepository: monitorrepositories.NewRegressionFixtureRepository(recordingStore),
+		IntentRepository:            intakerepositories.NewIntentRepository(recordingStore),
 		SpecService:                 design.NewSpecService(specRepository, logger),
 		SpecRepository:              specRepository,
-		BenchContributionRepository: repositories.NewBenchContributionRepository(recordingStore),
-		OpenContributionTasks: func() repositories.BenchTaskRepository {
-			return repositories.NewBenchTaskRepository(benchContributionTaskFiles(memoryStore), ".")
+		BenchContributionRepository: benchrepositories.NewBenchContributionRepository(recordingStore),
+		OpenContributionTasks: func() benchrepositories.BenchTaskRepository {
+			return benchrepositories.NewBenchTaskRepository(benchContributionTaskFiles(memoryStore), ".")
 		},
 		SecretScanner: scanner,
 		Logger:        logger,
@@ -263,7 +267,7 @@ func benchContributionTestIntent() *models.IntentContract {
 // benchContributionTestSpec is the S05 x-posting spec with a ledger assert on its publish node.
 func benchContributionTestSpec(t *testing.T) *models.WorkflowSpec {
 	t.Helper()
-	specRepository := repositories.NewSpecRepository(testutil.NewMemoryStoreWithSpec(t, "x_posting_valid.yaml", "spec.yaml"))
+	specRepository := designrepositories.NewSpecRepository(testutil.NewMemoryStoreWithSpec(t, "x_posting_valid.yaml", "spec.yaml"))
 	spec, err := specRepository.FindSpec("spec.yaml")
 	if err != nil {
 		t.Fatalf("could not load the x-posting spec: %v", err)
@@ -296,7 +300,7 @@ func benchContributionTestRunEntry(status string) models.RunIndexEntry {
 // seedRunEntries appends index lines to deploy/runs.jsonl.
 func (harness *benchContributionHarness) seedRunEntries(t *testing.T, entries ...models.RunIndexEntry) {
 	t.Helper()
-	runRepository := repositories.NewRunRepository(harness.memoryStore)
+	runRepository := deployrepositories.NewRunRepository(harness.memoryStore)
 	for _, entry := range entries {
 		if err := runRepository.AppendRunIndexEntry(entry); err != nil {
 			t.Fatalf("could not seed the run index: %v", err)
@@ -307,7 +311,7 @@ func (harness *benchContributionHarness) seedRunEntries(t *testing.T, entries ..
 // seedSpec saves the spec as spec.yaml and returns its S05 hash.
 func (harness *benchContributionHarness) seedSpec(t *testing.T, spec *models.WorkflowSpec) string {
 	t.Helper()
-	specRepository := repositories.NewSpecRepository(harness.memoryStore)
+	specRepository := designrepositories.NewSpecRepository(harness.memoryStore)
 	if err := specRepository.SaveSpec(models.DefaultSpecPath, spec); err != nil {
 		t.Fatalf("could not seed spec.yaml: %v", err)
 	}
@@ -326,7 +330,7 @@ func (harness *benchContributionHarness) seedSpec(t *testing.T, spec *models.Wor
 // seedFixture saves regressions/<run-id>.json.
 func (harness *benchContributionHarness) seedFixture(t *testing.T, fixture *models.RegressionFixture) {
 	t.Helper()
-	if _, err := repositories.NewRegressionFixtureRepository(harness.memoryStore).SaveRegressionFixture(fixture); err != nil {
+	if _, err := monitorrepositories.NewRegressionFixtureRepository(harness.memoryStore).SaveRegressionFixture(fixture); err != nil {
 		t.Fatalf("could not seed the fixture: %v", err)
 	}
 }
@@ -334,7 +338,7 @@ func (harness *benchContributionHarness) seedFixture(t *testing.T, fixture *mode
 // seedIntent saves intent.yaml.
 func (harness *benchContributionHarness) seedIntent(t *testing.T, intent *models.IntentContract) {
 	t.Helper()
-	if err := repositories.NewIntentRepository(harness.memoryStore).SaveIntent(intent); err != nil {
+	if err := intakerepositories.NewIntentRepository(harness.memoryStore).SaveIntent(intent); err != nil {
 		t.Fatalf("could not seed intent.yaml: %v", err)
 	}
 }
@@ -379,7 +383,7 @@ func (harness *benchContributionHarness) draftFiles(t *testing.T) map[string]str
 	t.Helper()
 	files := map[string]string{}
 	for _, fileName := range benchContributionTestDraftFileNames {
-		data, err := harness.memoryStore.ReadFile(repositories.BenchContributionFilePath(benchContributionTestTaskID, fileName))
+		data, err := harness.memoryStore.ReadFile(benchrepositories.BenchContributionFilePath(benchContributionTestTaskID, fileName))
 		if err == nil {
 			files[fileName] = string(data)
 		}

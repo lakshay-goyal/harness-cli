@@ -18,7 +18,7 @@ import (
 	"harness_cli/internal/apperrors/intakeerrors"
 	"harness_cli/internal/assets"
 	"harness_cli/internal/models"
-	"harness_cli/internal/repositories"
+	"harness_cli/internal/repositories/intakerepositories"
 	"harness_cli/internal/requests"
 	"harness_cli/internal/services/shared"
 )
@@ -85,15 +85,15 @@ type IntakeService interface {
 
 // IntakeDependencies groups the services and ports the intake uses (all required, none nil).
 type IntakeDependencies struct {
-	PhaseService     shared.PhaseService           // S03
-	UsePolicyService shared.UsePolicyService       // S24
-	RecipeService    RecipeService                 // S14
-	SlotEngine       SlotEngine                    // S25
-	IntentService    IntentService                 // S04: GetIntent, CheckIntent, IntentHash
-	IntentRepository repositories.IntentRepository // S04: SaveIntent
-	ProfileService   shared.ProfileService         // S08
-	CoreAdapter      adapters.CoreAdapter          // S07
-	EventSink        adapters.EventSink            // S07 (EventLogService in production)
+	PhaseService     shared.PhaseService                 // S03
+	UsePolicyService shared.UsePolicyService             // S24
+	RecipeService    RecipeService                       // S14
+	SlotEngine       SlotEngine                          // S25
+	IntentService    IntentService                       // S04: GetIntent, CheckIntent, IntentHash
+	IntentRepository intakerepositories.IntentRepository // S04: SaveIntent
+	ProfileService   shared.ProfileService               // S08
+	CoreAdapter      adapters.CoreAdapter                // S07
+	EventSink        adapters.EventSink                  // S07 (EventLogService in production)
 }
 
 // IntakeSettings are plain values from wiring.

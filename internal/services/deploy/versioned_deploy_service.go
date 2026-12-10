@@ -8,7 +8,7 @@ import (
 
 	"harness_cli/internal/apperrors/monitorerrors"
 	"harness_cli/internal/models"
-	"harness_cli/internal/repositories"
+	"harness_cli/internal/repositories/verifyrepositories"
 )
 
 // Log lines of the first-version step.
@@ -24,14 +24,14 @@ const (
 type versionedDeployService struct {
 	inner            DeployService
 	versionService   VersionService
-	reportRepository repositories.ReportRepository
+	reportRepository verifyrepositories.ReportRepository
 	logger           *slog.Logger
 }
 
 // NewVersionedDeployService returns a DeployService that records and promotes the first workflow version.
 // reportRepository works on the FORGE_DIR store, where verify saves its reports.
 func NewVersionedDeployService(inner DeployService, versionService VersionService,
-	reportRepository repositories.ReportRepository, logger *slog.Logger) DeployService {
+	reportRepository verifyrepositories.ReportRepository, logger *slog.Logger) DeployService {
 	return &versionedDeployService{inner: inner, versionService: versionService, reportRepository: reportRepository, logger: logger}
 }
 

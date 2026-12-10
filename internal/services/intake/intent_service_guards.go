@@ -12,7 +12,7 @@ import (
 
 	"harness_cli/internal/apperrors/intakeerrors"
 	"harness_cli/internal/models"
-	"harness_cli/internal/repositories"
+	"harness_cli/internal/repositories/intakerepositories"
 )
 
 // The text patterns the intent rules check against.
@@ -54,7 +54,7 @@ func (service *intentService) loadIntent() (*models.IntentContract, error) {
 	}
 
 	location := service.intentRepository.StorageLocation()
-	var decodeError *repositories.IntentDecodeError
+	var decodeError *intakerepositories.IntentDecodeError
 	if errors.As(err, &decodeError) {
 		service.logger.Warn("the intent contract is malformed", "location", location, "error", err)
 		return nil, intakeerrors.NewErrIntentMalformed(location, err)

@@ -9,7 +9,8 @@ import (
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/assets"
 	"harness_cli/internal/dtos"
-	"harness_cli/internal/repositories"
+	"harness_cli/internal/repositories/intakerepositories"
+	"harness_cli/internal/repositories/sharedrepositories"
 	"harness_cli/internal/services/intake"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
@@ -17,16 +18,16 @@ import (
 
 // recipesCommandNewService builds a real recipe service over the embedded recipes and a memory project store.
 func recipesCommandNewService() intake.RecipeService {
-	recipeRepository := repositories.NewRecipeRepository(assets.RecipeFiles, assets.RecipeLibraryDirectory)
-	lockRepository := repositories.NewLockRepository(storage.NewMemoryFileStore())
+	recipeRepository := intakerepositories.NewRecipeRepository(assets.RecipeFiles, assets.RecipeLibraryDirectory)
+	lockRepository := sharedrepositories.NewLockRepository(storage.NewMemoryFileStore())
 	return intake.NewRecipeService(recipeRepository, lockRepository, testutil.DiscardLogger())
 }
 
 // recipesCommandNewEmptyService builds a recipe service over a library with no recipes.
 func recipesCommandNewEmptyService() intake.RecipeService {
 	emptyFiles := fstest.MapFS{"recipes/README.md": &fstest.MapFile{Data: []byte("nothing here")}}
-	recipeRepository := repositories.NewRecipeRepository(emptyFiles, "recipes")
-	lockRepository := repositories.NewLockRepository(storage.NewMemoryFileStore())
+	recipeRepository := intakerepositories.NewRecipeRepository(emptyFiles, "recipes")
+	lockRepository := sharedrepositories.NewLockRepository(storage.NewMemoryFileStore())
 	return intake.NewRecipeService(recipeRepository, lockRepository, testutil.DiscardLogger())
 }
 
@@ -183,8 +184,8 @@ func TestRecipesWithoutSubcommandPrintsHelpAndNeedsNoProject(t *testing.T) {
 
 // F03: `forge recipes list` over a library that cannot be read exits 1 and prints nothing.
 func TestRecipesListFailsWhenTheLibraryCannotBeRead(t *testing.T) {
-	recipeRepository := repositories.NewRecipeRepository(fstest.MapFS{}, "recipes")
-	lockRepository := repositories.NewLockRepository(storage.NewMemoryFileStore())
+	recipeRepository := intakerepositories.NewRecipeRepository(fstest.MapFS{}, "recipes")
+	lockRepository := sharedrepositories.NewLockRepository(storage.NewMemoryFileStore())
 	brokenService := intake.NewRecipeService(recipeRepository, lockRepository, testutil.DiscardLogger())
 
 	result := runCommandForTest(t, newRecipesCommand(brokenService), "", "list")

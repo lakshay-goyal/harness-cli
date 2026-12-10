@@ -17,7 +17,7 @@ import (
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/apperrors/verifyerrors"
 	"harness_cli/internal/models"
-	"harness_cli/internal/repositories"
+	"harness_cli/internal/repositories/deployrepositories"
 	"harness_cli/internal/services/deploy"
 	"harness_cli/internal/services/design"
 	"harness_cli/internal/testutil"
@@ -1956,7 +1956,7 @@ func TestCheckUpdateWaitsDuringCanary(t *testing.T) {
 func updateTestSetDeploymentHash(t *testing.T, kit *updateTestKit, specHash string) {
 	t.Helper()
 
-	repository := repositories.NewDeploymentRepository(kit.forgeStore)
+	repository := deployrepositories.NewDeploymentRepository(kit.forgeStore)
 	deployment, err := repository.FindDeployment()
 	if err != nil {
 		t.Fatalf("could not load the deployment: %v", err)

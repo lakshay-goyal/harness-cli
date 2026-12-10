@@ -11,7 +11,10 @@ import (
 	"harness_cli/internal/apperrors/designerrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
-	"harness_cli/internal/repositories"
+	"harness_cli/internal/repositories/designrepositories"
+	"harness_cli/internal/repositories/intakerepositories"
+	"harness_cli/internal/repositories/researchrepositories"
+	"harness_cli/internal/repositories/verifyrepositories"
 	"harness_cli/internal/services/build"
 	"harness_cli/internal/services/design"
 	"harness_cli/internal/services/lintrules"
@@ -74,7 +77,7 @@ func newLintIndexRig(t *testing.T) *lintIndexRig {
 	t.Helper()
 
 	forgeStore := &lintIndexWriteWatchStore{FileStore: newLintSpecStore(t, "x_posting_valid.yaml")}
-	if err := repositories.NewIntentRepository(forgeStore).SaveIntent(testutil.NewXPostingIntent()); err != nil {
+	if err := intakerepositories.NewIntentRepository(forgeStore).SaveIntent(testutil.NewXPostingIntent()); err != nil {
 		t.Fatalf("could not save the intent: %v", err)
 	}
 	projectWrite := &lintIndexWriteWatchStore{FileStore: storage.NewMemoryFileStore()}
@@ -109,7 +112,7 @@ func (rig *lintIndexRig) putProjectFile(filePath string) {
 func (rig *lintIndexRig) putSpec(spec *models.WorkflowSpec) {
 	rig.t.Helper()
 
-	if err := repositories.NewSpecRepository(rig.forgeStore).SaveSpec(models.DefaultSpecPath, spec); err != nil {
+	if err := designrepositories.NewSpecRepository(rig.forgeStore).SaveSpec(models.DefaultSpecPath, spec); err != nil {
 		rig.t.Fatalf("could not save the spec: %v", err)
 	}
 	rig.forgeStore.writeCount = 0
@@ -117,21 +120,21 @@ func (rig *lintIndexRig) putSpec(spec *models.WorkflowSpec) {
 
 // service builds the test-indexed lint service over the rig.
 func (rig *lintIndexRig) service() design.SpecLintService {
-	return rig.serviceWith(repositories.NewSpecRepository(rig.forgeStore), rig.stateReader)
+	return rig.serviceWith(designrepositories.NewSpecRepository(rig.forgeStore), rig.stateReader)
 }
 
 // serviceWith builds the service with a chosen spec repository and state reader.
-func (rig *lintIndexRig) serviceWith(specRepository repositories.SpecRepository, stateReader LintBuildStateReader) design.SpecLintService {
+func (rig *lintIndexRig) serviceWith(specRepository designrepositories.SpecRepository, stateReader LintBuildStateReader) design.SpecLintService {
 	return NewTestIndexedSpecLintService(
 		specRepository,
-		repositories.NewIntentRepository(rig.forgeStore),
-		repositories.NewResearchRepository(rig.forgeStore),
+		intakerepositories.NewIntentRepository(rig.forgeStore),
+		researchrepositories.NewResearchRepository(rig.forgeStore),
 		rig.rules,
 		testutil.FixedClock(),
 		slog.New(slog.NewTextHandler(rig.logOutput, nil)),
 		stateReader,
 		rig.projectStore,
-		repositories.NewEvalRepository(rig.projectStore, rig.forgeStore),
+		verifyrepositories.NewEvalRepository(rig.projectStore, rig.forgeStore),
 		rig.source,
 	)
 }
@@ -227,7 +230,7 @@ func TestTestIndexedLintWithANilDependencyIsMisconfigured(t *testing.T) {
 			rig := newLintIndexRig(t)
 			var stateReader LintBuildStateReader = rig.stateReader
 			var projectStore storage.FileStore = rig.projectStore
-			evalRepository := repositories.NewEvalRepository(rig.projectStore, rig.forgeStore)
+			evalRepository := verifyrepositories.NewEvalRepository(rig.projectStore, rig.forgeStore)
 			source := rig.source
 			switch index {
 			case 0:
@@ -239,8 +242,8 @@ func TestTestIndexedLintWithANilDependencyIsMisconfigured(t *testing.T) {
 			case 3:
 				source = nil
 			}
-			service := NewTestIndexedSpecLintService(repositories.NewSpecRepository(rig.forgeStore), repositories.NewIntentRepository(rig.forgeStore),
-				repositories.NewResearchRepository(rig.forgeStore), rig.rules, testutil.FixedClock(), testutil.DiscardLogger(),
+			service := NewTestIndexedSpecLintService(designrepositories.NewSpecRepository(rig.forgeStore), intakerepositories.NewIntentRepository(rig.forgeStore),
+				researchrepositories.NewResearchRepository(rig.forgeStore), rig.rules, testutil.FixedClock(), testutil.DiscardLogger(),
 				stateReader, projectStore, evalRepository, source)
 
 			for _, specPath := range []string{"spec.yaml", "../x.yaml"} {
@@ -361,7 +364,7 @@ func TestTestIndexedLintClassifiesSpecLoadFailuresAfterABuild(t *testing.T) {
 
 	t.Run("unreadable spec", func(t *testing.T) {
 		rig := newLintIndexRig(t)
-		unreadable := repositories.NewSpecRepository(testutil.UnreadableSpecFileStore{FileStore: rig.forgeStore})
+		unreadable := designrepositories.NewSpecRepository(testutil.UnreadableSpecFileStore{FileStore: rig.forgeStore})
 
 		_, err := rig.serviceWith(unreadable, rig.stateReader).LintSpec("spec.yaml")
 
@@ -425,7 +428,7 @@ func lintIndexPrepareAllKinds(t *testing.T, rig *lintIndexRig) {
 	t.Helper()
 
 	rig.putSpec(lintIndexAllKindsSpec())
-	if err := repositories.NewIntentRepository(rig.forgeStore).SaveIntent(lintIndexAllKindsIntent()); err != nil {
+	if err := intakerepositories.NewIntentRepository(rig.forgeStore).SaveIntent(lintIndexAllKindsIntent()); err != nil {
 		t.Fatalf("could not save the intent: %v", err)
 	}
 	rig.putProjectFile(lintNodeTestFilePath("fetch"))
@@ -527,10 +530,10 @@ func TestTestIndexedLintOnTheXPostingExamplesKeepsTheM0Results(t *testing.T) {
 			forgeStore := newLintSpecStore(t, fixtureName)
 			rules := lintRealRules()
 			indexedService := NewTestIndexedSpecLintService(
-				repositories.NewSpecRepository(forgeStore), repositories.NewIntentRepository(forgeStore), repositories.NewResearchRepository(forgeStore),
+				designrepositories.NewSpecRepository(forgeStore), intakerepositories.NewIntentRepository(forgeStore), researchrepositories.NewResearchRepository(forgeStore),
 				rules, testutil.FixedClock(), testutil.DiscardLogger(),
 				&lintIndexStateReader{state: lintIndexStateWith(models.PhaseStatusPending, "", nil)},
-				storage.NewMemoryFileStore(), repositories.NewEvalRepository(storage.NewMemoryFileStore(), forgeStore), NewNoTrajectorySource())
+				storage.NewMemoryFileStore(), verifyrepositories.NewEvalRepository(storage.NewMemoryFileStore(), forgeStore), NewNoTrajectorySource())
 
 			actualReport, actualErr := indexedService.LintSpec("spec.yaml")
 
@@ -542,7 +545,7 @@ func TestTestIndexedLintOnTheXPostingExamplesKeepsTheM0Results(t *testing.T) {
 
 // lintIndexFlakySpecRepository fails SpecExists on its first call only.
 type lintIndexFlakySpecRepository struct {
-	repositories.SpecRepository
+	designrepositories.SpecRepository
 	existsCalls int
 }
 
@@ -558,7 +561,7 @@ func (repository *lintIndexFlakySpecRepository) SpecExists(path string) (bool, e
 // T24 (R02; D04): if S12's checks fail only once, lint does not pass without a test index.
 func TestTestIndexedLintFailsClosedWhenThePlainChecksFailOnlyOnce(t *testing.T) {
 	rig := newLintIndexRig(t)
-	flakyRepository := &lintIndexFlakySpecRepository{SpecRepository: repositories.NewSpecRepository(rig.forgeStore)}
+	flakyRepository := &lintIndexFlakySpecRepository{SpecRepository: designrepositories.NewSpecRepository(rig.forgeStore)}
 
 	report, err := rig.serviceWith(flakyRepository, rig.stateReader).LintSpec("spec.yaml")
 

@@ -22,7 +22,8 @@ import (
 	"harness_cli/internal/assets"
 	"harness_cli/internal/mappers"
 	"harness_cli/internal/models"
-	"harness_cli/internal/repositories"
+	"harness_cli/internal/repositories/designrepositories"
+	"harness_cli/internal/repositories/researchrepositories"
 	"harness_cli/internal/services/intake"
 	"harness_cli/internal/services/lintrules"
 	"harness_cli/internal/services/shared"
@@ -92,10 +93,10 @@ type DesignService interface {
 type DesignServiceDependencies struct {
 	PhaseService         shared.PhaseService
 	IntentService        intake.IntentService
-	ResearchRepository   repositories.ResearchRepository
+	ResearchRepository   researchrepositories.ResearchRepository
 	SpecService          SpecService
-	SpecRepository       repositories.SpecRepository
-	VariantRepository    repositories.VariantRepository
+	SpecRepository       designrepositories.SpecRepository
+	VariantRepository    designrepositories.VariantRepository
 	ProfileService       shared.ProfileService
 	CoreAdapter          adapters.CoreAdapter
 	EventSink            adapters.EventSink
@@ -113,10 +114,10 @@ type DesignServiceDependencies struct {
 type designService struct {
 	phaseService         shared.PhaseService
 	intentService        intake.IntentService
-	researchRepository   repositories.ResearchRepository
+	researchRepository   researchrepositories.ResearchRepository
 	specService          SpecService
-	specRepository       repositories.SpecRepository
-	variantRepository    repositories.VariantRepository
+	specRepository       designrepositories.SpecRepository
+	variantRepository    designrepositories.VariantRepository
 	profileService       shared.ProfileService
 	coreAdapter          adapters.CoreAdapter
 	eventSink            adapters.EventSink
@@ -384,15 +385,15 @@ func (service *designService) loadDesignInputs() (designInputs, error) {
 	}
 	claims, err := service.researchRepository.FindClaims()
 	if err != nil {
-		return designInputs{}, designInputLoadError(repositories.ResearchClaimsFile, err)
+		return designInputs{}, designInputLoadError(researchrepositories.ResearchClaimsFile, err)
 	}
 	reference, err := service.researchRepository.FindReference()
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return designInputs{}, designInputLoadError(repositories.ResearchReferenceFile, err)
+		return designInputs{}, designInputLoadError(researchrepositories.ResearchReferenceFile, err)
 	}
 	gaps, err := service.researchRepository.FindGaps()
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return designInputs{}, designInputLoadError(repositories.ResearchGapsFile, err)
+		return designInputs{}, designInputLoadError(researchrepositories.ResearchGapsFile, err)
 	}
 	return designInputs{intent: intent, claims: claims, reference: reference, gaps: gaps}, nil
 }

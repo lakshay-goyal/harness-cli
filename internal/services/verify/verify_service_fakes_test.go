@@ -11,7 +11,10 @@ import (
 
 	"harness_cli/internal/adapters"
 	"harness_cli/internal/models"
-	"harness_cli/internal/repositories"
+	"harness_cli/internal/repositories/designrepositories"
+	"harness_cli/internal/repositories/intakerepositories"
+	"harness_cli/internal/repositories/sharedrepositories"
+	"harness_cli/internal/repositories/verifyrepositories"
 	"harness_cli/internal/requests"
 	"harness_cli/internal/services/design"
 	"harness_cli/internal/services/shared"
@@ -336,7 +339,7 @@ func (service *verifyLadderSpecHashFailingService) SpecHash(spec *models.Workflo
 
 // verifyLadderCountingEventRepository is the real event repository that counts its ListEvents calls.
 type verifyLadderCountingEventRepository struct {
-	repositories.EventRepository
+	sharedrepositories.EventRepository
 	listCount int
 }
 
@@ -464,20 +467,20 @@ func (fixture *verifyLadderServiceFixture) dependencies() VerifyDependencies {
 	}
 	dependencies := VerifyDependencies{
 		PhaseService:          fixture.phaseService,
-		SpecService:           design.NewSpecService(repositories.NewSpecRepository(fixture.forgeStore), testutil.DiscardLogger()),
-		IntentRepository:      repositories.NewIntentRepository(fixture.forgeStore),
+		SpecService:           design.NewSpecService(designrepositories.NewSpecRepository(fixture.forgeStore), testutil.DiscardLogger()),
+		IntentRepository:      intakerepositories.NewIntentRepository(fixture.forgeStore),
 		LintService:           fixture.lintService,
 		CostService:           fixture.costService,
 		NodeTestService:       fixture.nodeTestService,
 		LLMEvalService:        fixture.llmEvalService,
 		TrajectoryEvalService: fixture.trajectoryEvalService,
-		EvalRepository:        repositories.NewEvalRepository(evalProjectStore, fixture.forgeStore),
-		EventRepository:       repositories.NewEventRepository(fixture.forgeStore),
+		EvalRepository:        verifyrepositories.NewEvalRepository(evalProjectStore, fixture.forgeStore),
+		EventRepository:       sharedrepositories.NewEventRepository(fixture.forgeStore),
 		EdgeTestService:       fixture.edgeTestService,
 		SimulationService:     fixture.simulationService,
 		HolisticJudgeService:  fixture.holisticJudgeService,
 		TraceabilityService:   fixture.traceabilityService,
-		ReportRepository:      repositories.NewReportRepository(reportStore),
+		ReportRepository:      verifyrepositories.NewReportRepository(reportStore),
 		Clock:                 fixture.clock,
 		Logger:                slog.New(slog.NewJSONHandler(fixture.logOutput, &slog.HandlerOptions{Level: slog.LevelDebug})),
 	}
@@ -501,12 +504,12 @@ func (fixture *verifyLadderServiceFixture) build(t *testing.T) VerifyService {
 	t.Helper()
 
 	if fixture.spec != nil {
-		if err := repositories.NewSpecRepository(fixture.forgeStore).SaveSpec(models.DefaultSpecPath, fixture.spec); err != nil {
+		if err := designrepositories.NewSpecRepository(fixture.forgeStore).SaveSpec(models.DefaultSpecPath, fixture.spec); err != nil {
 			t.Fatalf("could not save the spec: %v", err)
 		}
 	}
 	if fixture.intent != nil {
-		if err := repositories.NewIntentRepository(fixture.forgeStore).SaveIntent(fixture.intent); err != nil {
+		if err := intakerepositories.NewIntentRepository(fixture.forgeStore).SaveIntent(fixture.intent); err != nil {
 			t.Fatalf("could not save the intent: %v", err)
 		}
 	}
@@ -539,7 +542,7 @@ func (fixture *verifyLadderServiceFixture) runWithReport(t *testing.T, request r
 func (fixture *verifyLadderServiceFixture) specHash(t *testing.T) string {
 	t.Helper()
 
-	specService := design.NewSpecService(repositories.NewSpecRepository(storage.NewMemoryFileStore()), testutil.DiscardLogger())
+	specService := design.NewSpecService(designrepositories.NewSpecRepository(storage.NewMemoryFileStore()), testutil.DiscardLogger())
 	specHash, err := specService.SpecHash(fixture.spec)
 	if err != nil {
 		t.Fatalf("could not hash the spec: %v", err)
@@ -575,7 +578,7 @@ func (fixture *verifyLadderServiceFixture) saveEvalCases(t *testing.T, casesPath
 			CanaryToken:   "CANARY-7f3a",
 		})
 	}
-	if err := repositories.NewEvalRepository(fixture.projectStore, fixture.forgeStore).SaveEvalCases(casesPath, cases); err != nil {
+	if err := verifyrepositories.NewEvalRepository(fixture.projectStore, fixture.forgeStore).SaveEvalCases(casesPath, cases); err != nil {
 		t.Fatalf("could not save the eval cases: %v", err)
 	}
 }
@@ -586,7 +589,7 @@ func (fixture *verifyLadderServiceFixture) appendEvent(t *testing.T, runID strin
 
 	event := adapters.Event{At: testutil.FixedTime, RunID: runID, Type: adapters.EventTypeRunFinished,
 		Data: json.RawMessage(`{"stop_reason":"completed"}`), SchemaVersion: adapters.CurrentEventSchemaVersion}
-	if err := repositories.NewEventRepository(fixture.forgeStore).AppendEvent(event); err != nil {
+	if err := sharedrepositories.NewEventRepository(fixture.forgeStore).AppendEvent(event); err != nil {
 		t.Fatalf("could not append the event: %v", err)
 	}
 }

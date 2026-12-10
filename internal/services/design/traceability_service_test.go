@@ -14,7 +14,9 @@ import (
 	"harness_cli/internal/apperrors/intakeerrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
-	"harness_cli/internal/repositories"
+	"harness_cli/internal/repositories/designrepositories"
+	"harness_cli/internal/repositories/intakerepositories"
+	"harness_cli/internal/repositories/researchrepositories"
 	"harness_cli/internal/services/intake"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
@@ -72,13 +74,13 @@ func newTraceabilityTestService(t *testing.T, fileStore storage.FileStore) Trace
 
 // newTraceabilityTestServiceWithLogger is newTraceabilityTestService with a logger the test can read.
 func newTraceabilityTestServiceWithLogger(fileStore storage.FileStore, logger *slog.Logger) TraceabilityService {
-	intentService := intake.NewIntentService(repositories.NewIntentRepository(fileStore), testutil.DiscardLogger())
-	specService := NewSpecService(repositories.NewSpecRepository(fileStore), testutil.DiscardLogger())
+	intentService := intake.NewIntentService(intakerepositories.NewIntentRepository(fileStore), testutil.DiscardLogger())
+	specService := NewSpecService(designrepositories.NewSpecRepository(fileStore), testutil.DiscardLogger())
 	return NewTraceabilityService(
 		intentService,
 		specService,
-		repositories.NewResearchRepository(fileStore),
-		repositories.NewTraceabilityRepository(fileStore),
+		researchrepositories.NewResearchRepository(fileStore),
+		designrepositories.NewTraceabilityRepository(fileStore),
 		logger,
 	)
 }
@@ -94,12 +96,12 @@ func traceabilitySaveInputs(t *testing.T, fileStore storage.FileStore, intent *m
 	t.Helper()
 
 	if intent != nil {
-		if err := repositories.NewIntentRepository(fileStore).SaveIntent(intent); err != nil {
+		if err := intakerepositories.NewIntentRepository(fileStore).SaveIntent(intent); err != nil {
 			t.Fatalf("could not save the intent: %v", err)
 		}
 	}
 	if spec != nil {
-		if err := repositories.NewSpecRepository(fileStore).SaveSpec(models.DefaultSpecPath, spec); err != nil {
+		if err := designrepositories.NewSpecRepository(fileStore).SaveSpec(models.DefaultSpecPath, spec); err != nil {
 			t.Fatalf("could not save the spec: %v", err)
 		}
 	}
@@ -109,7 +111,7 @@ func traceabilitySaveInputs(t *testing.T, fileStore storage.FileStore, intent *m
 func traceabilitySaveGaps(t *testing.T, fileStore storage.FileStore, gaps []models.Gap) {
 	t.Helper()
 
-	if err := repositories.NewResearchRepository(fileStore).SaveGaps(testutil.NewTestGapList(gaps)); err != nil {
+	if err := researchrepositories.NewResearchRepository(fileStore).SaveGaps(testutil.NewTestGapList(gaps)); err != nil {
 		t.Fatalf("could not save the gaps: %v", err)
 	}
 }
@@ -335,7 +337,7 @@ func TestBuildMatrixMapsEveryCriterionToItsNodesTestsAndJudgeAsUnknown(t *testin
 	if !reflect.DeepEqual(matrix, expectedMatrix) {
 		t.Errorf("expected the §4.2 build-time matrix\n%+v\ngot\n%+v", expectedMatrix, matrix)
 	}
-	savedMatrix, err := repositories.NewTraceabilityRepository(fileStore).FindMatrix()
+	savedMatrix, err := designrepositories.NewTraceabilityRepository(fileStore).FindMatrix()
 	if err != nil || !reflect.DeepEqual(savedMatrix, expectedMatrix) {
 		t.Errorf("expected the saved file to equal the returned matrix, got %+v (%v)", savedMatrix, err)
 	}
@@ -750,9 +752,9 @@ func TestScoreMatrixWithoutCriteriaIsUnknownNeverPass(t *testing.T) {
 	service := newTraceabilityTestService(t, fileStore)
 
 	builtMatrix, buildError := service.BuildMatrix(context.Background())
-	builtData, _ := fileStore.ReadFile(repositories.TraceabilityFile)
+	builtData, _ := fileStore.ReadFile(designrepositories.TraceabilityFile)
 	outcome, scoreError := service.ScoreMatrix(context.Background(), traceabilityPassingEvidence())
-	scoredData, _ := fileStore.ReadFile(repositories.TraceabilityFile)
+	scoredData, _ := fileStore.ReadFile(designrepositories.TraceabilityFile)
 
 	if buildError != nil || scoreError != nil {
 		t.Fatalf("expected no errors, got build %v and score %v", buildError, scoreError)
@@ -837,7 +839,7 @@ func TestBuildAndScoreMatrixReturnIntentAndSpecErrorsUnchanged(t *testing.T) {
 			if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeNotFound {
 				t.Errorf("expected exit code 3, got %d", sharederrors.ExitCodeFor(err))
 			}
-			if exists, _ := fileStore.FileExists(repositories.TraceabilityFile); exists {
+			if exists, _ := fileStore.FileExists(designrepositories.TraceabilityFile); exists {
 				t.Error("expected traceability.json not to be written")
 			}
 			if saved := traceabilityRecordsWithMessage(traceabilityLogRecords(t, logOutput), traceabilitySavedLogMessage); len(saved) != 0 {
@@ -854,7 +856,7 @@ func TestScoreMatrixReturnsSavingErrorAndKeepsThePreviousFile(t *testing.T) {
 	traceabilitySaveInputs(t, memoryStore, newTraceabilityTestIntent(), newTraceabilityTestSpec())
 	traceabilitySaveGaps(t, memoryStore, []models.Gap{})
 	previousData := []byte("{\n  \"schema_version\": 1,\n  \"criteria\": []\n}\n")
-	if err := memoryStore.WriteFile(repositories.TraceabilityFile, previousData); err != nil {
+	if err := memoryStore.WriteFile(designrepositories.TraceabilityFile, previousData); err != nil {
 		t.Fatalf("could not write the previous file: %v", err)
 	}
 	logger, logOutput := newTraceabilityTestLogger()
@@ -875,7 +877,7 @@ func TestScoreMatrixReturnsSavingErrorAndKeepsThePreviousFile(t *testing.T) {
 			t.Errorf("expected exit code 1, got %d", sharederrors.ExitCodeFor(err))
 		}
 	}
-	storedData, _ := memoryStore.ReadFile(repositories.TraceabilityFile)
+	storedData, _ := memoryStore.ReadFile(designrepositories.TraceabilityFile)
 	if !bytes.Equal(storedData, previousData) {
 		t.Errorf("expected the previous file unchanged, got %s", storedData)
 	}
@@ -929,9 +931,9 @@ func TestScoreMatrixIsRepeatableAndSavesWhatItReturns(t *testing.T) {
 	service := newTraceabilityTestServiceWithLogger(fileStore, logger)
 
 	firstOutcome, firstError := service.ScoreMatrix(context.Background(), traceabilityPassingEvidence())
-	firstData, _ := fileStore.ReadFile(repositories.TraceabilityFile)
+	firstData, _ := fileStore.ReadFile(designrepositories.TraceabilityFile)
 	secondOutcome, secondError := service.ScoreMatrix(context.Background(), traceabilityPassingEvidence())
-	secondData, _ := fileStore.ReadFile(repositories.TraceabilityFile)
+	secondData, _ := fileStore.ReadFile(designrepositories.TraceabilityFile)
 
 	if firstError != nil || secondError != nil {
 		t.Fatalf("expected no errors, got %v and %v", firstError, secondError)
@@ -942,7 +944,7 @@ func TestScoreMatrixIsRepeatableAndSavesWhatItReturns(t *testing.T) {
 	if !reflect.DeepEqual(firstOutcome, secondOutcome) {
 		t.Errorf("expected equal outcomes, got %+v and %+v", firstOutcome, secondOutcome)
 	}
-	savedMatrix, err := repositories.NewTraceabilityRepository(fileStore).FindMatrix()
+	savedMatrix, err := designrepositories.NewTraceabilityRepository(fileStore).FindMatrix()
 	if err != nil || !reflect.DeepEqual(savedMatrix, secondOutcome.Matrix) {
 		t.Errorf("expected the saved file to equal outcome.Matrix, got %+v (%v)", savedMatrix, err)
 	}
@@ -1113,10 +1115,10 @@ const ablationTraceabilityNote = "ablated (no-research): adopted gaps were not r
 
 // ablationNewTraceabilityService builds the ablated traceability service on the store, like newTraceabilityTestService.
 func ablationNewTraceabilityService(fileStore storage.FileStore, ablation string) TraceabilityService {
-	intentService := intake.NewIntentService(repositories.NewIntentRepository(fileStore), testutil.DiscardLogger())
-	specService := NewSpecService(repositories.NewSpecRepository(fileStore), testutil.DiscardLogger())
-	return NewAblatedTraceabilityService(intentService, specService, repositories.NewResearchRepository(fileStore),
-		repositories.NewTraceabilityRepository(fileStore), testutil.DiscardLogger(), ablation)
+	intentService := intake.NewIntentService(intakerepositories.NewIntentRepository(fileStore), testutil.DiscardLogger())
+	specService := NewSpecService(designrepositories.NewSpecRepository(fileStore), testutil.DiscardLogger())
+	return NewAblatedTraceabilityService(intentService, specService, researchrepositories.NewResearchRepository(fileStore),
+		designrepositories.NewTraceabilityRepository(fileStore), testutil.DiscardLogger(), ablation)
 }
 
 // T22 (S75 R18, E12; finder E34): under no-research ScoreMatrix adds the ablated note counted as warn, so L4 is at

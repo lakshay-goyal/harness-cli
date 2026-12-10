@@ -12,7 +12,7 @@ import (
 	"harness_cli/internal/apperrors/intakeerrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
-	"harness_cli/internal/repositories"
+	"harness_cli/internal/repositories/intakerepositories"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
 )
@@ -22,7 +22,7 @@ const intentServiceTestFileName = "intent.yaml"
 
 // newTestIntentService builds a real intent service on top of any FileStore.
 func newTestIntentService(fileStore storage.FileStore) IntentService {
-	intentRepository := repositories.NewIntentRepository(fileStore)
+	intentRepository := intakerepositories.NewIntentRepository(fileStore)
 	return NewIntentService(intentRepository, testutil.DiscardLogger())
 }
 
@@ -39,7 +39,7 @@ func writeIntentFileForServiceTest(t *testing.T, fileStore storage.FileStore, co
 func saveIntentForServiceTest(t *testing.T, fileStore storage.FileStore, intent *models.IntentContract) {
 	t.Helper()
 
-	if err := repositories.NewIntentRepository(fileStore).SaveIntent(intent); err != nil {
+	if err := intakerepositories.NewIntentRepository(fileStore).SaveIntent(intent); err != nil {
 		t.Fatalf("could not save the intent for the test: %v", err)
 	}
 }
@@ -164,7 +164,7 @@ func TestIntentServiceReturnsLoadingErrorWhenStorageFails(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			var logOutput bytes.Buffer
 			logger := slog.New(slog.NewTextHandler(&logOutput, nil))
-			intentService := NewIntentService(repositories.NewIntentRepository(testCase.fileStore), logger)
+			intentService := NewIntentService(intakerepositories.NewIntentRepository(testCase.fileStore), logger)
 
 			_, getError := intentService.GetIntent()
 			_, describeError := intentService.DescribeIntent()
@@ -231,7 +231,7 @@ func TestValidateIntentLogsTheProblemCount(t *testing.T) {
 	writeIntentFileForServiceTest(t, fileStore, brokenYAML)
 	var logOutput bytes.Buffer
 	logger := slog.New(slog.NewTextHandler(&logOutput, nil))
-	intentService := NewIntentService(repositories.NewIntentRepository(fileStore), logger)
+	intentService := NewIntentService(intakerepositories.NewIntentRepository(fileStore), logger)
 
 	_, err := intentService.ValidateIntent()
 
@@ -250,7 +250,7 @@ func TestIntentServiceReturnsMalformedForBadYAML(t *testing.T) {
 	fileStore := storage.NewMemoryFileStore()
 	writeIntentFileForServiceTest(t, fileStore, strings.Replace(testutil.JobSearchIntentYAML, "autonomy: L1", "autonmy: L1", 1))
 	intentService := newTestIntentService(fileStore)
-	location := repositories.NewIntentRepository(fileStore).StorageLocation()
+	location := intakerepositories.NewIntentRepository(fileStore).StorageLocation()
 
 	_, getError := intentService.GetIntent()
 	_, describeError := intentService.DescribeIntent()
@@ -262,7 +262,7 @@ func TestIntentServiceReturnsMalformedForBadYAML(t *testing.T) {
 		if !errors.As(err, &malformedError) {
 			t.Fatalf("expected ErrIntentMalformed, got %v", err)
 		}
-		var decodeError *repositories.IntentDecodeError
+		var decodeError *intakerepositories.IntentDecodeError
 		if !errors.As(err, &decodeError) {
 			t.Errorf("expected the decode error to be kept as the cause, got %v", err)
 		}
@@ -291,7 +291,7 @@ func TestDescribeIntentReturnsHashAndSignatureMatch(t *testing.T) {
 		if description.ContentHash != expectedHash || description.SignatureMatches {
 			t.Errorf("expected hash %q and no signature match, got %q and %v", expectedHash, description.ContentHash, description.SignatureMatches)
 		}
-		if description.Location != repositories.NewIntentRepository(fileStore).StorageLocation() {
+		if description.Location != intakerepositories.NewIntentRepository(fileStore).StorageLocation() {
 			t.Errorf("expected the repository's location, got %q", description.Location)
 		}
 		if !reflect.DeepEqual(description.Intent, testutil.NewJobSearchIntent()) {
@@ -443,7 +443,7 @@ func TestCheckIntentFileLogsTheProblemCount(t *testing.T) {
 	writeIntentFileForServiceTest(t, fileStore, testutil.JobSearchIntentYAML)
 	var logOutput bytes.Buffer
 	logger := slog.New(slog.NewTextHandler(&logOutput, nil))
-	intentService := NewIntentService(repositories.NewIntentRepository(fileStore), logger)
+	intentService := NewIntentService(intakerepositories.NewIntentRepository(fileStore), logger)
 
 	_, err := intentService.CheckIntentFile()
 

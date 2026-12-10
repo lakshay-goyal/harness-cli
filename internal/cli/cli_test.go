@@ -21,7 +21,12 @@ import (
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/config"
 	"harness_cli/internal/models"
-	"harness_cli/internal/repositories"
+	"harness_cli/internal/repositories/designrepositories"
+	"harness_cli/internal/repositories/intakerepositories"
+	"harness_cli/internal/repositories/monitorrepositories"
+	"harness_cli/internal/repositories/researchrepositories"
+	"harness_cli/internal/repositories/sharedrepositories"
+	"harness_cli/internal/repositories/verifyrepositories"
 	"harness_cli/internal/requests"
 	"harness_cli/internal/services/deploy"
 	"harness_cli/internal/services/design"
@@ -616,10 +621,10 @@ func waveThreeNewAppWithXPostingProject(t *testing.T, budgetUSDPerMonth float64)
 	forgeFileStore := testutil.NewMemoryStoreWithSpec(t, "x_posting_valid.yaml", "spec.yaml")
 	intent := testutil.NewXPostingIntent()
 	intent.Budget.LLMUSDPerMonth = budgetUSDPerMonth
-	if err := repositories.NewIntentRepository(forgeFileStore).SaveIntent(intent); err != nil {
+	if err := intakerepositories.NewIntentRepository(forgeFileStore).SaveIntent(intent); err != nil {
 		t.Fatalf("could not save the intent: %v", err)
 	}
-	if err := repositories.NewResearchRepository(forgeFileStore).AppendClaims(testutil.NewXPostingClaims()); err != nil {
+	if err := researchrepositories.NewResearchRepository(forgeFileStore).AppendClaims(testutil.NewXPostingClaims()); err != nil {
 		t.Fatalf("could not append the claims: %v", err)
 	}
 	application, err := app.NewAppWithDependencies(config.Config{}, forgeFileStore, storage.NewMemoryFileStore(), testutil.DiscardLogger())
@@ -1014,7 +1019,7 @@ func waveSevenNewAppWithBuiltReadOnlyProject(t *testing.T) (*app.App, storage.Fi
 	if err := forgeFileStore.WriteFile("spec.yaml", []byte(waveSevenReadOnlySpecYAML)); err != nil {
 		t.Fatalf("could not write the spec: %v", err)
 	}
-	intentRepository := repositories.NewIntentRepository(forgeFileStore)
+	intentRepository := intakerepositories.NewIntentRepository(forgeFileStore)
 	intent := testutil.NewXPostingIntent()
 	intent.IrreversibleActions = nil
 	intent.SuccessCriteria = intent.SuccessCriteria[:1]
@@ -1026,12 +1031,12 @@ func waveSevenNewAppWithBuiltReadOnlyProject(t *testing.T) (*app.App, storage.Fi
 	if err := intentRepository.SaveIntent(intent); err != nil {
 		t.Fatalf("could not save the intent: %v", err)
 	}
-	projectRepository := repositories.NewProjectRepository(forgeFileStore)
+	projectRepository := sharedrepositories.NewProjectRepository(forgeFileStore)
 	projectService := shared.NewProjectService(projectRepository, testutil.DiscardLogger(), time.Now)
 	if _, err := projectService.InitProject(requests.InitProjectRequest{Name: "demo", Goal: "digest rows"}); err != nil {
 		t.Fatalf("could not init the project: %v", err)
 	}
-	phaseService := shared.NewPhaseService(projectRepository, repositories.NewAuditRepository(forgeFileStore), testutil.DiscardLogger(), time.Now)
+	phaseService := shared.NewPhaseService(projectRepository, sharedrepositories.NewAuditRepository(forgeFileStore), testutil.DiscardLogger(), time.Now)
 	for _, phaseGate := range models.PipelinePhases() {
 		if phaseGate.Phase == models.PhaseVerify {
 			break
@@ -1249,7 +1254,7 @@ func waveEightSeedCandidateProject(t *testing.T, forgeDirectory string, workspac
 	if err := candidateForgeStore.WriteFile("spec.yaml", testutil.SpecTestdata(t, "x_posting_valid.yaml")); err != nil {
 		t.Fatalf("could not write the candidate spec: %v", err)
 	}
-	projectService := shared.NewProjectService(repositories.NewProjectRepository(candidateForgeStore), testutil.DiscardLogger(), testutil.FixedClock())
+	projectService := shared.NewProjectService(sharedrepositories.NewProjectRepository(candidateForgeStore), testutil.DiscardLogger(), testutil.FixedClock())
 	if _, err := projectService.InitProject(requests.InitProjectRequest{Name: "candidate", Goal: "post to X"}); err != nil {
 		t.Fatalf("could not init the candidate project: %v", err)
 	}
@@ -1313,7 +1318,7 @@ func TestCandidateFactoryOpensServicesOnTheWorkspaceFolders(t *testing.T) {
 	if _, err := candidate.SpecRepository.FindSpec("spec.yaml"); err != nil {
 		t.Errorf("expected the candidate spec from the workspace, got %v", err)
 	}
-	liveSpecRepository := repositories.NewSpecRepository(storage.NewLocalFileStore(forgeDirectory))
+	liveSpecRepository := designrepositories.NewSpecRepository(storage.NewLocalFileStore(forgeDirectory))
 	if _, err := liveSpecRepository.FindSpec("spec.yaml"); !errors.Is(err, fs.ErrNotExist) {
 		t.Errorf("expected the live store to hold no spec, got %v", err)
 	}
@@ -1321,7 +1326,7 @@ func TestCandidateFactoryOpensServicesOnTheWorkspaceFolders(t *testing.T) {
 		t.Fatalf("could not start a phase through the candidate: %v", err)
 	}
 	candidateForgeStore := storage.NewLocalFileStore(filepath.Join(forgeDirectory, waveEightCandidateWorkspace.ForgeDirectory))
-	state, err := repositories.NewProjectRepository(candidateForgeStore).FindProjectState()
+	state, err := sharedrepositories.NewProjectRepository(candidateForgeStore).FindProjectState()
 	if err != nil {
 		t.Fatalf("could not read the candidate state: %v", err)
 	}
@@ -1536,7 +1541,7 @@ func TestCandidateFactoryWithARelativeForgeDirectoryKeepsTheBuildTimeFolder(t *t
 	if err != nil {
 		t.Fatalf("expected no error, got %v", err)
 	}
-	spec, err := repositories.NewSpecRepository(testutil.NewMemoryStoreWithSpec(t, "x_posting_valid.yaml", "spec.yaml")).FindSpec("spec.yaml")
+	spec, err := designrepositories.NewSpecRepository(testutil.NewMemoryStoreWithSpec(t, "x_posting_valid.yaml", "spec.yaml")).FindSpec("spec.yaml")
 	if err != nil {
 		t.Fatalf("could not load the fixture spec: %v", err)
 	}
@@ -1584,7 +1589,7 @@ func TestCandidateFactoryUsesTheGivenClockInAnyTimeZone(t *testing.T) {
 	}
 
 	candidateForgeStore := storage.NewLocalFileStore(filepath.Join(forgeDirectory, waveEightCandidateWorkspace.ForgeDirectory))
-	state, err := repositories.NewProjectRepository(candidateForgeStore).FindProjectState()
+	state, err := sharedrepositories.NewProjectRepository(candidateForgeStore).FindProjectState()
 	if err != nil {
 		t.Fatalf("could not read the candidate state: %v", err)
 	}
@@ -1872,7 +1877,7 @@ func TestNewAppWithDependenciesBuildsEveryWaveTwelveService(t *testing.T) {
 // "ablated (no-research):" warning for the no-research lint; forge lint before any build prints what S12 printed.
 func TestLintBeforeBuildIsUnchangedAndNoResearchLintWarnsOnlyOnRuleL006(t *testing.T) {
 	forgeFileStore := testutil.NewMemoryStoreWithSpec(t, "lint_l0_06_rate_limit_unknown_claim.yaml", "spec.yaml")
-	if err := repositories.NewIntentRepository(forgeFileStore).SaveIntent(testutil.NewXPostingIntent()); err != nil {
+	if err := intakerepositories.NewIntentRepository(forgeFileStore).SaveIntent(testutil.NewXPostingIntent()); err != nil {
 		t.Fatalf("could not save the intent: %v", err)
 	}
 	application, err := app.NewAppWithDependencies(config.Config{}, forgeFileStore, storage.NewMemoryFileStore(), testutil.DiscardLogger())
@@ -1931,8 +1936,8 @@ func TestDesignServiceIsTheDisclosingDecoratorAndDeployServiceIsTheProbeChain(t 
 func waveTwelveSeedAblatedVerifyApproval(t *testing.T, forgeFileStore storage.FileStore, notes ...string) {
 	t.Helper()
 
-	phaseService := shared.NewPhaseService(repositories.NewProjectRepository(forgeFileStore),
-		repositories.NewAuditRepository(forgeFileStore), testutil.DiscardLogger(), time.Now)
+	phaseService := shared.NewPhaseService(sharedrepositories.NewProjectRepository(forgeFileStore),
+		sharedrepositories.NewAuditRepository(forgeFileStore), testutil.DiscardLogger(), time.Now)
 	if err := phaseService.StartPhase(models.PhaseVerify); err != nil {
 		t.Fatalf("could not start verify: %v", err)
 	}
@@ -1993,7 +1998,7 @@ func TestReportPageHasTheDiagramThroughTheApp(t *testing.T) {
 	}
 	report := testutil.NewTestVerifyReport()
 	report.SpecHash = specHash
-	reportPath, err := repositories.NewReportRepository(forgeFileStore).SaveReport(report)
+	reportPath, err := verifyrepositories.NewReportRepository(forgeFileStore).SaveReport(report)
 	if err != nil {
 		t.Fatalf("could not save the report: %v", err)
 	}
@@ -2081,7 +2086,7 @@ func TestRunsAndMonitorShowAnUnseenNotificationOnce(t *testing.T) {
 	notification := models.Notification{SchemaVersion: models.CurrentNotificationSchemaVersion, Key: "auth_error:run-1",
 		Event: models.NotificationEventAuthError, Channel: "email", Delivery: models.NotificationDeliveryLocalFile,
 		RunID: "run-1", At: testutil.FixedTime, Message: "credentials stopped working in run-1 (unauthorized)"}
-	if err := repositories.NewNotificationRepository(forgeFileStore).AppendNotification(notification); err != nil {
+	if err := monitorrepositories.NewNotificationRepository(forgeFileStore).AppendNotification(notification); err != nil {
 		t.Fatalf("could not append the notification: %v", err)
 	}
 

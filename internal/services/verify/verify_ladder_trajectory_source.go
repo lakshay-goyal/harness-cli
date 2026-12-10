@@ -7,7 +7,7 @@ import (
 
 	"harness_cli/internal/adapters"
 	"harness_cli/internal/models"
-	"harness_cli/internal/repositories"
+	"harness_cli/internal/repositories/sharedrepositories"
 	"harness_cli/internal/services/design"
 )
 
@@ -41,12 +41,12 @@ type AgentEvalRunner interface {
 
 // eventLogTrajectorySource reads recorded agent eval runs from events.jsonl.
 type eventLogTrajectorySource struct {
-	eventRepository repositories.EventRepository
+	eventRepository sharedrepositories.EventRepository
 	specService     design.SpecService
 }
 
 // NewEventLogTrajectorySource returns the production AgentTrajectorySource over events.jsonl (replaces NewNoTrajectorySource in wiring).
-func NewEventLogTrajectorySource(eventRepository repositories.EventRepository, specService design.SpecService) AgentTrajectorySource {
+func NewEventLogTrajectorySource(eventRepository sharedrepositories.EventRepository, specService design.SpecService) AgentTrajectorySource {
 	return &eventLogTrajectorySource{eventRepository: eventRepository, specService: specService}
 }
 

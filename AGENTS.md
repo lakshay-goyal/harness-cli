@@ -40,7 +40,7 @@ still safe to ship. Details are in [`.claude/rules/simple-code.md`](.claude/rule
 | `internal/requests/` | Input structs + `Validate()` (shape rules) | business rules, I/O |
 | `internal/validators/` | Reusable one-rule checks (`RequireNotBlank` …) | domain knowledge |
 | `internal/services/<phase>/` | Business logic: guards, decisions, logging, typed errors. One folder per pipeline phase, in this order: `shared`, `intake`, `research`, `design`, `build`, `simulate`, `verify`, `deploy`, `monitor`, `pipeline`, `bench`, `adopt`, `execution`. A phase may import only phases **before** it, never one after it (no import cycles; `make lint` enforces it). A helper two phases need goes in the earlier one | flag parsing, printing; an import of a later phase |
-| `internal/repositories/` | Load and save models. Nothing else | logging, validation, decisions |
+| `internal/repositories/<phase>repositories/` | Load and save models. Nothing else. One folder per phase, same phases as `services` (`sharedrepositories`, `designrepositories` …) | logging, validation, decisions |
 | `internal/storage/` | `FileStore` interface + local and in-memory versions | domain knowledge |
 | `internal/models/` | Plain data structs saved to disk | methods with logic |
 | `internal/dtos/` | Output structs that commands print | models |
@@ -86,7 +86,7 @@ To add anything, open the matching file of the `project` domain and copy its sha
 | a command | `internal/cli/init_command.go` |
 | a request | `internal/requests/init_project_request.go` |
 | a service | `internal/services/shared/project_service.go` + `project_service_guards.go` |
-| a repository | `internal/repositories/project_repository.go` |
+| a repository | `internal/repositories/sharedrepositories/project_repository.go` |
 | errors | `internal/apperrors/sharederrors/project_errors.go` |
 | a mapper / DTO | `internal/mappers/project_mapper.go`, `internal/dtos/project_status_dto.go` |
 | wiring | `internal/app/app.go` |

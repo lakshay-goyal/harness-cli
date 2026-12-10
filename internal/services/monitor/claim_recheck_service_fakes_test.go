@@ -13,7 +13,8 @@ import (
 	"harness_cli/internal/adapters"
 	"harness_cli/internal/apperrors/designerrors"
 	"harness_cli/internal/models"
-	"harness_cli/internal/repositories"
+	"harness_cli/internal/repositories/designrepositories"
+	"harness_cli/internal/repositories/researchrepositories"
 	"harness_cli/internal/services/design"
 	"harness_cli/internal/services/research"
 	"harness_cli/internal/storage"
@@ -82,7 +83,7 @@ func claimRecheckTestAnswer(facet string, text string, level string) string {
 func claimRecheckTestLoadXPostingSpec(t *testing.T) *models.WorkflowSpec {
 	t.Helper()
 	fileStore := testutil.NewMemoryStoreWithSpec(t, "x_posting_valid.yaml", claimRecheckTestSpecPath)
-	specService := design.NewSpecService(repositories.NewSpecRepository(fileStore), testutil.DiscardLogger())
+	specService := design.NewSpecService(designrepositories.NewSpecRepository(fileStore), testutil.DiscardLogger())
 	spec, err := specService.GetSpec(claimRecheckTestSpecPath)
 	if err != nil {
 		t.Fatalf("could not load the x-posting spec: %v", err)
@@ -386,7 +387,7 @@ func (store *claimRecheckSwitchStore) WriteFile(relativePath string, data []byte
 
 // claimRecheckOrderRepository records every ReplaceClaims call in the shared ordering list.
 type claimRecheckOrderRepository struct {
-	repositories.ResearchRepository
+	researchrepositories.ResearchRepository
 	events       *[]string
 	replaceCalls int
 }
@@ -425,7 +426,7 @@ func newClaimRecheckFixture(t *testing.T, claims []models.Claim, spec *models.Wo
 	t.Helper()
 	events := []string{}
 	store := &claimRecheckSwitchStore{MemoryFileStore: storage.NewMemoryFileStore()}
-	realRepository := repositories.NewResearchRepository(store)
+	realRepository := researchrepositories.NewResearchRepository(store)
 	if len(claims) > 0 {
 		if err := realRepository.AppendClaims(claims); err != nil {
 			t.Fatalf("could not seed claims: %v", err)
@@ -468,7 +469,7 @@ func (fixture *claimRecheckFixture) service() ClaimRecheckService {
 
 // claimsFileBytes returns the claims file as saved now (empty when missing).
 func (fixture *claimRecheckFixture) claimsFileBytes() []byte {
-	data, err := fixture.store.MemoryFileStore.ReadFile(repositories.ResearchClaimsFile)
+	data, err := fixture.store.MemoryFileStore.ReadFile(researchrepositories.ResearchClaimsFile)
 	if err != nil {
 		return nil
 	}
@@ -478,7 +479,7 @@ func (fixture *claimRecheckFixture) claimsFileBytes() []byte {
 // savedClaims reads the claims back through the real repository.
 func (fixture *claimRecheckFixture) savedClaims(t *testing.T) []models.Claim {
 	t.Helper()
-	claims, err := repositories.NewResearchRepository(fixture.store.MemoryFileStore).FindClaims()
+	claims, err := researchrepositories.NewResearchRepository(fixture.store.MemoryFileStore).FindClaims()
 	if err != nil {
 		t.Fatalf("could not read the saved claims: %v", err)
 	}

@@ -10,7 +10,8 @@ import (
 	"harness_cli/internal/apperrors/designerrors"
 	"harness_cli/internal/apperrors/researcherrors"
 	"harness_cli/internal/models"
-	"harness_cli/internal/repositories"
+	"harness_cli/internal/repositories/designrepositories"
+	"harness_cli/internal/repositories/researchrepositories"
 	"harness_cli/internal/services/intake"
 	"harness_cli/internal/services/shared"
 )
@@ -63,8 +64,8 @@ type TraceabilityOutcome struct {
 type traceabilityService struct {
 	intentService          intake.IntentService
 	specService            SpecService
-	researchRepository     repositories.ResearchRepository
-	traceabilityRepository repositories.TraceabilityRepository
+	researchRepository     researchrepositories.ResearchRepository
+	traceabilityRepository designrepositories.TraceabilityRepository
 	logger                 *slog.Logger
 	ablation               string // "" = none; no-research adds the R18 note (S75)
 }
@@ -73,8 +74,8 @@ type traceabilityService struct {
 func NewTraceabilityService(
 	intentService intake.IntentService,
 	specService SpecService,
-	researchRepository repositories.ResearchRepository,
-	traceabilityRepository repositories.TraceabilityRepository,
+	researchRepository researchrepositories.ResearchRepository,
+	traceabilityRepository designrepositories.TraceabilityRepository,
 	logger *slog.Logger,
 ) TraceabilityService {
 	return NewAblatedTraceabilityService(intentService, specService, researchRepository, traceabilityRepository, logger, "")
@@ -82,7 +83,7 @@ func NewTraceabilityService(
 
 // NewAblatedTraceabilityService is NewTraceabilityService plus the R18 note for no-research (S75).
 func NewAblatedTraceabilityService(intentService intake.IntentService, specService SpecService,
-	researchRepository repositories.ResearchRepository, traceabilityRepository repositories.TraceabilityRepository,
+	researchRepository researchrepositories.ResearchRepository, traceabilityRepository designrepositories.TraceabilityRepository,
 	logger *slog.Logger, ablation string) TraceabilityService {
 	return &traceabilityService{
 		intentService:          intentService,
@@ -175,13 +176,13 @@ func (service *traceabilityService) loadGapList() (*models.GapList, bool, error)
 	if errors.Is(err, fs.ErrNotExist) {
 		return &models.GapList{Gaps: []models.Gap{}}, false, nil
 	}
-	service.logger.Error("loading research gaps failed", "file", repositories.ResearchGapsFile, "error", err)
+	service.logger.Error("loading research gaps failed", "file", researchrepositories.ResearchGapsFile, "error", err)
 	var corruptError *researcherrors.ErrResearchFileCorrupt
 	var unsupportedError *researcherrors.ErrUnsupportedResearchVersion
 	if errors.As(err, &corruptError) || errors.As(err, &unsupportedError) {
 		return nil, false, err
 	}
-	return nil, false, researcherrors.NewErrLoadingResearch(repositories.ResearchGapsFile, err)
+	return nil, false, researcherrors.NewErrLoadingResearch(researchrepositories.ResearchGapsFile, err)
 }
 
 // buildTracedCriteria builds one traced criterion per intent success criterion, in intent order, with no evidence.
@@ -378,7 +379,7 @@ func orphanCoverNotes(intent *models.IntentContract, spec *models.WorkflowSpec) 
 // saveMatrix writes traceability.json; a failed write is logged and becomes ErrSavingTraceability.
 func (service *traceabilityService) saveMatrix(matrix *models.TraceabilityMatrix, status models.CheckStatus, gapCheckCount int) error {
 	if err := service.traceabilityRepository.SaveMatrix(matrix); err != nil {
-		service.logger.Error("saving traceability matrix failed", "file", repositories.TraceabilityFile, "error", err)
+		service.logger.Error("saving traceability matrix failed", "file", designrepositories.TraceabilityFile, "error", err)
 		return designerrors.NewErrSavingTraceability(err)
 	}
 	service.logger.Info("traceability matrix saved",

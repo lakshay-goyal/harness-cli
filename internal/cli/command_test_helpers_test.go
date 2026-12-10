@@ -10,7 +10,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/repositories"
+	"harness_cli/internal/repositories/sharedrepositories"
 	"harness_cli/internal/services/shared"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
@@ -50,7 +50,7 @@ func runCommandForTest(t *testing.T, command *cobra.Command, standardInput strin
 
 // newTestProjectService builds a real project service on top of the given store.
 func newTestProjectService(fileStore storage.FileStore) shared.ProjectService {
-	projectRepository := repositories.NewProjectRepository(fileStore)
+	projectRepository := sharedrepositories.NewProjectRepository(fileStore)
 	return shared.NewProjectService(projectRepository, testutil.DiscardLogger(), testutil.FixedClock())
 }
 

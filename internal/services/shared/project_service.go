@@ -7,7 +7,7 @@ import (
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/mappers"
 	"harness_cli/internal/models"
-	"harness_cli/internal/repositories"
+	"harness_cli/internal/repositories/sharedrepositories"
 	"harness_cli/internal/requests"
 )
 
@@ -20,7 +20,7 @@ type ProjectService interface {
 }
 
 type projectService struct {
-	projectRepository repositories.ProjectRepository
+	projectRepository sharedrepositories.ProjectRepository
 	logger            *slog.Logger
 	currentTime       func() time.Time
 }
@@ -28,7 +28,7 @@ type projectService struct {
 // NewProjectService is the factory for ProjectService. Every dependency is
 // passed in, so tests can give it an in-memory repository and a fixed clock.
 func NewProjectService(
-	projectRepository repositories.ProjectRepository,
+	projectRepository sharedrepositories.ProjectRepository,
 	logger *slog.Logger,
 	currentTime func() time.Time,
 ) ProjectService {

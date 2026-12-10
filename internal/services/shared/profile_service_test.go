@@ -12,7 +12,7 @@ import (
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/assets"
 	"harness_cli/internal/models"
-	"harness_cli/internal/repositories"
+	"harness_cli/internal/repositories/sharedrepositories"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
 )
@@ -70,7 +70,7 @@ external_writes: deny
 
 // newTestProfileService builds a real profile service on the real embedded assets and a forge store.
 func newTestProfileService(forgeFileStore storage.FileStore) ProfileService {
-	profileRepository := repositories.NewProfileRepository(forgeFileStore, assets.ProfileFiles)
+	profileRepository := sharedrepositories.NewProfileRepository(forgeFileStore, assets.ProfileFiles)
 	return NewProfileService(profileRepository, testutil.DiscardLogger())
 }
 
@@ -146,7 +146,7 @@ func TestListProfilesReturnsTheSevenEmbeddedProfilesSorted(t *testing.T) {
 
 // catalogCountingProfileRepository is the real repository that counts how often the tool catalog is loaded.
 type catalogCountingProfileRepository struct {
-	repositories.ProfileRepository
+	sharedrepositories.ProfileRepository
 	catalogLoads int
 }
 
@@ -158,7 +158,7 @@ func (repository *catalogCountingProfileRepository) FindToolCatalog() (*models.T
 // go-layers.md: ListProfiles loads the tool catalog once for all seven profiles, not once per profile.
 func TestListProfilesLoadsTheToolCatalogOnce(t *testing.T) {
 	profileRepository := &catalogCountingProfileRepository{
-		ProfileRepository: repositories.NewProfileRepository(storage.NewMemoryFileStore(), assets.ProfileFiles),
+		ProfileRepository: sharedrepositories.NewProfileRepository(storage.NewMemoryFileStore(), assets.ProfileFiles),
 	}
 	service := NewProfileService(profileRepository, testutil.DiscardLogger())
 
@@ -417,7 +417,7 @@ func TestGetProfileReturnsLoadingErrorWhenStorageFails(t *testing.T) {
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
 			logger, logBuffer := newBufferLoggerForTest()
-			profileRepository := repositories.NewProfileRepository(testCase.forgeFileStore, assets.ProfileFiles)
+			profileRepository := sharedrepositories.NewProfileRepository(testCase.forgeFileStore, assets.ProfileFiles)
 			service := NewProfileService(profileRepository, logger)
 
 			_, err := service.GetProfile(models.ProfileBuilder)
@@ -442,7 +442,7 @@ func TestGetProfileReturnsLoadingErrorWhenStorageFails(t *testing.T) {
 // T14 (R07): a missing or blank prompt file is ErrLoadingSystemPrompt (exit 1).
 func TestGetSystemPromptReturnsLoadingErrorWhenFileMissing(t *testing.T) {
 	embeddedFiles := testutil.TestProfileFiles(map[string]string{"blank.md": "  \n\t\n"})
-	profileRepository := repositories.NewProfileRepository(storage.NewMemoryFileStore(), embeddedFiles)
+	profileRepository := sharedrepositories.NewProfileRepository(storage.NewMemoryFileStore(), embeddedFiles)
 	service := NewProfileService(profileRepository, testutil.DiscardLogger())
 	testCases := []struct {
 		name                string
@@ -500,7 +500,7 @@ func TestGetToolCatalogRejectsInvalidCatalog(t *testing.T) {
 			if testCase.hasCatalog {
 				filesByName["tools.yaml"] = testCase.catalogYAML
 			}
-			profileRepository := repositories.NewProfileRepository(storage.NewMemoryFileStore(), testutil.TestProfileFiles(filesByName))
+			profileRepository := sharedrepositories.NewProfileRepository(storage.NewMemoryFileStore(), testutil.TestProfileFiles(filesByName))
 			service := NewProfileService(profileRepository, testutil.DiscardLogger())
 
 			_, err := service.GetToolCatalog()

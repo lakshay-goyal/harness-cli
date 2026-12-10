@@ -13,7 +13,7 @@ import (
 	"harness_cli/internal/adapters"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
-	"harness_cli/internal/repositories"
+	"harness_cli/internal/repositories/researchrepositories"
 	"harness_cli/internal/services/shared"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
@@ -374,7 +374,7 @@ type gapTestHarness struct {
 	service            GapService
 	store              *gapRecordingStore
 	phaseService       shared.PhaseService
-	researchRepository repositories.ResearchRepository
+	researchRepository researchrepositories.ResearchRepository
 	core               *fakeGapCoreAdapter
 	intents            *fakeGapIntentService
 	profiles           *fakeGapProfileService
@@ -400,7 +400,7 @@ func newGapTestHarness(t *testing.T, options gapTestOptions) *gapTestHarness {
 	harness := &gapTestHarness{
 		store:              store,
 		phaseService:       newTestPhaseService(store, clock),
-		researchRepository: repositories.NewResearchRepository(store),
+		researchRepository: researchrepositories.NewResearchRepository(store),
 		core:               &fakeGapCoreAdapter{},
 		intents:            &fakeGapIntentService{intent: gapTestIntent()},
 		profiles:           newFakeGapProfileService(),
@@ -469,7 +469,7 @@ func (harness *gapTestHarness) analyze() (*models.GapList, error) {
 // savedGaps reads gaps.json back through a fresh repository.
 func (harness *gapTestHarness) savedGaps(t *testing.T) *models.GapList {
 	t.Helper()
-	gapList, err := repositories.NewResearchRepository(harness.store.MemoryFileStore).FindGaps()
+	gapList, err := researchrepositories.NewResearchRepository(harness.store.MemoryFileStore).FindGaps()
 	requireNoError(t, err, "reading the saved gaps.json")
 	return gapList
 }
@@ -497,7 +497,7 @@ func (harness *gapTestHarness) fileExists(t *testing.T, relativePath string) boo
 // requireNoResearchFilesWritten fails when reference.json, brief.md or gaps.json exists.
 func (harness *gapTestHarness) requireNoResearchFilesWritten(t *testing.T) {
 	t.Helper()
-	for _, relativePath := range []string{repositories.ResearchReferenceFile, repositories.ResearchBriefFile, repositories.ResearchGapsFile} {
+	for _, relativePath := range []string{researchrepositories.ResearchReferenceFile, researchrepositories.ResearchBriefFile, researchrepositories.ResearchGapsFile} {
 		if harness.fileExists(t, relativePath) {
 			t.Errorf("expected no %s, but one was written", relativePath)
 		}

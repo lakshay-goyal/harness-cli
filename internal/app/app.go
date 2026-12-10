@@ -19,7 +19,15 @@ import (
 	"harness_cli/internal/config"
 	"harness_cli/internal/logger"
 	"harness_cli/internal/models"
-	"harness_cli/internal/repositories"
+	"harness_cli/internal/repositories/benchrepositories"
+	"harness_cli/internal/repositories/deployrepositories"
+	"harness_cli/internal/repositories/designrepositories"
+	"harness_cli/internal/repositories/intakerepositories"
+	"harness_cli/internal/repositories/monitorrepositories"
+	"harness_cli/internal/repositories/researchrepositories"
+	"harness_cli/internal/repositories/sharedrepositories"
+	"harness_cli/internal/repositories/simulaterepositories"
+	"harness_cli/internal/repositories/verifyrepositories"
 	"harness_cli/internal/requests"
 	"harness_cli/internal/services/adopt"
 	"harness_cli/internal/services/bench"
@@ -236,96 +244,96 @@ func addLaterWaveServices(application *App, builtRepositories repositorySet, for
 // repositorySet holds every repository, built once and shared by every service that needs it.
 // Later wire specs add one field per new repository.
 type repositorySet struct {
-	projectRepository repositories.ProjectRepository
-	auditRepository   repositories.AuditRepository
-	intentRepository  repositories.IntentRepository
-	specRepository    repositories.SpecRepository
-	eventRepository   repositories.EventRepository
-	sessionRepository repositories.SessionRepository
-	profileRepository repositories.ProfileRepository
+	projectRepository sharedrepositories.ProjectRepository
+	auditRepository   sharedrepositories.AuditRepository
+	intentRepository  intakerepositories.IntentRepository
+	specRepository    designrepositories.SpecRepository
+	eventRepository   sharedrepositories.EventRepository
+	sessionRepository sharedrepositories.SessionRepository
+	profileRepository sharedrepositories.ProfileRepository
 	// Wave 2: research uses the .forge store, recipes are embedded, locks use the project store.
-	researchRepository repositories.ResearchRepository
-	recipeRepository   repositories.RecipeRepository
-	lockRepository     repositories.LockRepository
+	researchRepository researchrepositories.ResearchRepository
+	recipeRepository   intakerepositories.RecipeRepository
+	lockRepository     sharedrepositories.LockRepository
 	// Wave 4: research progress and the page cache use the .forge store.
-	facetProgressRepository repositories.FacetProgressRepository
-	pageCacheRepository     repositories.PageCacheRepository
+	facetProgressRepository researchrepositories.FacetProgressRepository
+	pageCacheRepository     researchrepositories.PageCacheRepository
 	// Wave 5: design variants, eval sets and simulation output.
-	variantRepository    repositories.VariantRepository
-	evalRepository       repositories.EvalRepository
-	simulationRepository repositories.SimulationRepository
+	variantRepository    designrepositories.VariantRepository
+	evalRepository       verifyrepositories.EvalRepository
+	simulationRepository simulaterepositories.SimulationRepository
 	// Wave 6: traceability, holistic judge, acceptance, reports, deployments, runs and approvals.
-	traceabilityRepository  repositories.TraceabilityRepository
-	holisticJudgeRepository repositories.HolisticJudgeRepository
-	acceptanceRepository    repositories.AcceptanceRepository
-	forgeReportRepository   repositories.ReportRepository // reports under .forge
-	projectReportRepository repositories.ReportRepository // reports written into the project
-	deploymentRepository    repositories.DeploymentRepository
-	runRepository           repositories.RunRepository
-	approvalRepository      repositories.ApprovalRepository
+	traceabilityRepository  designrepositories.TraceabilityRepository
+	holisticJudgeRepository verifyrepositories.HolisticJudgeRepository
+	acceptanceRepository    verifyrepositories.AcceptanceRepository
+	forgeReportRepository   verifyrepositories.ReportRepository // reports under .forge
+	projectReportRepository verifyrepositories.ReportRepository // reports written into the project
+	deploymentRepository    deployrepositories.DeploymentRepository
+	runRepository           deployrepositories.RunRepository
+	approvalRepository      deployrepositories.ApprovalRepository
 	// Wave 7: monitors, regression fixtures, versions and recipe promotion.
-	alertRepository             repositories.AlertRepository
-	regressionFixtureRepository repositories.RegressionFixtureRepository
-	versionRepository           repositories.VersionRepository
-	proposalRepository          repositories.ProposalRepository
-	projectEvidenceRepository   repositories.ProjectEvidenceRepository
+	alertRepository             monitorrepositories.AlertRepository
+	regressionFixtureRepository monitorrepositories.RegressionFixtureRepository
+	versionRepository           deployrepositories.VersionRepository
+	proposalRepository          benchrepositories.ProposalRepository
+	projectEvidenceRepository   benchrepositories.ProjectEvidenceRepository
 	// Wave 8: blocked reports of the fix loop and ForgeBench run folders.
-	blockedReportRepository repositories.BlockedReportRepository
-	benchRunRepository      repositories.BenchRunRepository
+	blockedReportRepository verifyrepositories.BlockedReportRepository
+	benchRunRepository      benchrepositories.BenchRunRepository
 	// Wave 9: A/B comparison results of ForgeBench.
-	abResultRepository repositories.ABResultRepository
+	abResultRepository benchrepositories.ABResultRepository
 	// Wave 12: failure notifications, live probe records, data handling records and bench contributions.
-	notificationRepository      repositories.NotificationRepository
-	liveProbeRepository         repositories.LiveProbeRepository
-	dataHandlingRepository      repositories.DataHandlingRepository
-	benchContributionRepository repositories.BenchContributionRepository
+	notificationRepository      monitorrepositories.NotificationRepository
+	liveProbeRepository         deployrepositories.LiveProbeRepository
+	dataHandlingRepository      designrepositories.DataHandlingRepository
+	benchContributionRepository benchrepositories.BenchContributionRepository
 }
 
 // newRepositorySet builds every repository. Most use the .forge store; the lock repository uses the project store.
 func newRepositorySet(forgeFileStore storage.FileStore, projectFileStore storage.FileStore) repositorySet {
 	return repositorySet{
-		projectRepository: repositories.NewProjectRepository(forgeFileStore),
-		auditRepository:   repositories.NewAuditRepository(forgeFileStore),
-		intentRepository:  repositories.NewIntentRepository(forgeFileStore),
-		specRepository:    repositories.NewSpecRepository(forgeFileStore),
-		eventRepository:   repositories.NewEventRepository(forgeFileStore),
-		sessionRepository: repositories.NewSessionRepository(forgeFileStore),
-		profileRepository: repositories.NewProfileRepository(forgeFileStore, assets.ProfileFiles),
+		projectRepository: sharedrepositories.NewProjectRepository(forgeFileStore),
+		auditRepository:   sharedrepositories.NewAuditRepository(forgeFileStore),
+		intentRepository:  intakerepositories.NewIntentRepository(forgeFileStore),
+		specRepository:    designrepositories.NewSpecRepository(forgeFileStore),
+		eventRepository:   sharedrepositories.NewEventRepository(forgeFileStore),
+		sessionRepository: sharedrepositories.NewSessionRepository(forgeFileStore),
+		profileRepository: sharedrepositories.NewProfileRepository(forgeFileStore, assets.ProfileFiles),
 
-		researchRepository: repositories.NewResearchRepository(forgeFileStore),
-		recipeRepository:   repositories.NewRecipeRepository(assets.RecipeFiles, assets.RecipeLibraryDirectory),
-		lockRepository:     repositories.NewLockRepository(projectFileStore),
+		researchRepository: researchrepositories.NewResearchRepository(forgeFileStore),
+		recipeRepository:   intakerepositories.NewRecipeRepository(assets.RecipeFiles, assets.RecipeLibraryDirectory),
+		lockRepository:     sharedrepositories.NewLockRepository(projectFileStore),
 
-		facetProgressRepository: repositories.NewFacetProgressRepository(forgeFileStore),
-		pageCacheRepository:     repositories.NewPageCacheRepository(forgeFileStore),
+		facetProgressRepository: researchrepositories.NewFacetProgressRepository(forgeFileStore),
+		pageCacheRepository:     researchrepositories.NewPageCacheRepository(forgeFileStore),
 
-		variantRepository:    repositories.NewVariantRepository(forgeFileStore),
-		evalRepository:       repositories.NewEvalRepository(projectFileStore, forgeFileStore),
-		simulationRepository: repositories.NewSimulationRepository(forgeFileStore, projectFileStore),
+		variantRepository:    designrepositories.NewVariantRepository(forgeFileStore),
+		evalRepository:       verifyrepositories.NewEvalRepository(projectFileStore, forgeFileStore),
+		simulationRepository: simulaterepositories.NewSimulationRepository(forgeFileStore, projectFileStore),
 
-		traceabilityRepository:  repositories.NewTraceabilityRepository(forgeFileStore),
-		holisticJudgeRepository: repositories.NewHolisticJudgeRepository(forgeFileStore),
-		acceptanceRepository:    repositories.NewAcceptanceRepository(forgeFileStore),
-		forgeReportRepository:   repositories.NewReportRepository(forgeFileStore),
-		projectReportRepository: repositories.NewReportRepository(projectFileStore),
-		deploymentRepository:    repositories.NewDeploymentRepository(forgeFileStore),
-		runRepository:           repositories.NewRunRepository(forgeFileStore),
-		approvalRepository:      repositories.NewApprovalRepository(forgeFileStore),
+		traceabilityRepository:  designrepositories.NewTraceabilityRepository(forgeFileStore),
+		holisticJudgeRepository: verifyrepositories.NewHolisticJudgeRepository(forgeFileStore),
+		acceptanceRepository:    verifyrepositories.NewAcceptanceRepository(forgeFileStore),
+		forgeReportRepository:   verifyrepositories.NewReportRepository(forgeFileStore),
+		projectReportRepository: verifyrepositories.NewReportRepository(projectFileStore),
+		deploymentRepository:    deployrepositories.NewDeploymentRepository(forgeFileStore),
+		runRepository:           deployrepositories.NewRunRepository(forgeFileStore),
+		approvalRepository:      deployrepositories.NewApprovalRepository(forgeFileStore),
 
-		alertRepository:             repositories.NewAlertRepository(forgeFileStore),
-		regressionFixtureRepository: repositories.NewRegressionFixtureRepository(forgeFileStore),
-		versionRepository:           repositories.NewVersionRepository(forgeFileStore, projectFileStore),
-		proposalRepository:          repositories.NewProposalRepository(forgeFileStore),
-		projectEvidenceRepository:   repositories.NewProjectEvidenceRepository(repositories.OpenLocalFileStore),
+		alertRepository:             monitorrepositories.NewAlertRepository(forgeFileStore),
+		regressionFixtureRepository: monitorrepositories.NewRegressionFixtureRepository(forgeFileStore),
+		versionRepository:           deployrepositories.NewVersionRepository(forgeFileStore, projectFileStore),
+		proposalRepository:          benchrepositories.NewProposalRepository(forgeFileStore),
+		projectEvidenceRepository:   benchrepositories.NewProjectEvidenceRepository(benchrepositories.OpenLocalFileStore),
 
-		blockedReportRepository: repositories.NewBlockedReportRepository(forgeFileStore),
-		benchRunRepository:      repositories.NewBenchRunRepository(projectFileStore),
-		abResultRepository:      repositories.NewABResultRepository(projectFileStore),
+		blockedReportRepository: verifyrepositories.NewBlockedReportRepository(forgeFileStore),
+		benchRunRepository:      benchrepositories.NewBenchRunRepository(projectFileStore),
+		abResultRepository:      benchrepositories.NewABResultRepository(projectFileStore),
 
-		notificationRepository:      repositories.NewNotificationRepository(forgeFileStore),
-		liveProbeRepository:         repositories.NewLiveProbeRepository(forgeFileStore),
-		dataHandlingRepository:      repositories.NewDataHandlingRepository(forgeFileStore),
-		benchContributionRepository: repositories.NewBenchContributionRepository(forgeFileStore),
+		notificationRepository:      monitorrepositories.NewNotificationRepository(forgeFileStore),
+		liveProbeRepository:         deployrepositories.NewLiveProbeRepository(forgeFileStore),
+		dataHandlingRepository:      designrepositories.NewDataHandlingRepository(forgeFileStore),
+		benchContributionRepository: benchrepositories.NewBenchContributionRepository(forgeFileStore),
 	}
 }
 
@@ -1187,24 +1195,24 @@ func newBenchRunnerSettings(projectDirectory string, forgeDirectory string) benc
 }
 
 // openBenchTaskRepository opens the embedded ForgeBench tasks for "" and a task folder otherwise (S59, S66, S67).
-func openBenchTaskRepository(directory string) repositories.BenchTaskRepository {
+func openBenchTaskRepository(directory string) benchrepositories.BenchTaskRepository {
 	if directory == "" {
-		return repositories.NewBenchTaskRepository(assets.BenchTaskFiles, assets.BenchTaskDirectory)
+		return benchrepositories.NewBenchTaskRepository(assets.BenchTaskFiles, assets.BenchTaskDirectory)
 	}
-	return repositories.NewBenchTaskRepository(os.DirFS(directory), ".")
+	return benchrepositories.NewBenchTaskRepository(os.DirFS(directory), ".")
 }
 
 // openScorecardTaskArtifacts opens the seven repositories S66 reads in one task's Forge folder.
 func openScorecardTaskArtifacts(forgeDirectory string) bench.ScorecardTaskArtifacts {
 	taskStore := storage.NewLocalFileStore(forgeDirectory)
 	return bench.ScorecardTaskArtifacts{
-		ProjectRepository:    repositories.NewProjectRepository(taskStore),
-		IntentRepository:     repositories.NewIntentRepository(taskStore),
-		ResearchRepository:   repositories.NewResearchRepository(taskStore),
-		EventRepository:      repositories.NewEventRepository(taskStore),
-		VariantRepository:    repositories.NewVariantRepository(taskStore),
-		ReportRepository:     repositories.NewReportRepository(taskStore),
-		SimulationRepository: repositories.NewSimulationRepository(taskStore, taskStore),
+		ProjectRepository:    sharedrepositories.NewProjectRepository(taskStore),
+		IntentRepository:     intakerepositories.NewIntentRepository(taskStore),
+		ResearchRepository:   researchrepositories.NewResearchRepository(taskStore),
+		EventRepository:      sharedrepositories.NewEventRepository(taskStore),
+		VariantRepository:    designrepositories.NewVariantRepository(taskStore),
+		ReportRepository:     verifyrepositories.NewReportRepository(taskStore),
+		SimulationRepository: simulaterepositories.NewSimulationRepository(taskStore, taskStore),
 	}
 }
 
@@ -1247,7 +1255,7 @@ func newUpdateDependencies(application *App, builtRepositories repositorySet,
 		LockRepository:              builtRepositories.lockRepository,
 		ProfileService:              application.ProfileService, CoreAdapter: application.CoreAdapter,
 		EventSink:           application.EventLogService,
-		WorkspaceRepository: repositories.NewUpdateWorkspaceRepository(forgeFileStore, application.ProjectFileStore),
+		WorkspaceRepository: monitorrepositories.NewUpdateWorkspaceRepository(forgeFileStore, application.ProjectFileStore),
 		CandidateFactory:    application.CandidateServicesFactory,
 		ShadowRunService:    simulate.NewShadowRunService(application.Logger),
 		Logger:              application.Logger, CurrentTime: application.CurrentTime, RandomSource: rand.Reader,
@@ -1283,12 +1291,12 @@ func (factory candidateServicesFactory) OpenWorkspace(workspace models.UpdateWor
 	return monitor.CandidateServices{
 		PhaseService:         candidateApplication.PhaseService,
 		SpecService:          candidateApplication.SpecService,
-		SpecRepository:       repositories.NewSpecRepository(candidateForgeStore),
+		SpecRepository:       designrepositories.NewSpecRepository(candidateForgeStore),
 		BuildService:         candidateApplication.BuildService,
 		VerifyService:        candidateApplication.VerifyService,
 		SimulationService:    candidateApplication.SimulationService,
-		SimulationRepository: repositories.NewSimulationRepository(candidateForgeStore, candidateProjectStore),
-		LockRepository:       repositories.NewLockRepository(candidateProjectStore),
+		SimulationRepository: simulaterepositories.NewSimulationRepository(candidateForgeStore, candidateProjectStore),
+		LockRepository:       sharedrepositories.NewLockRepository(candidateProjectStore),
 	}, nil
 }
 
@@ -1508,7 +1516,7 @@ func addNorthStarService(application *App) {
 // addLabelEvalCaseService builds the service that turns acceptance labels into eval cases (S79).
 func addLabelEvalCaseService(application *App, builtRepositories repositorySet, forgeFileStore storage.FileStore) {
 	application.LabelEvalCaseService = verify.NewLabelEvalCaseService(application.SpecService,
-		builtRepositories.acceptanceRepository, repositories.NewSimulationNodeInputReader(forgeFileStore),
+		builtRepositories.acceptanceRepository, simulaterepositories.NewSimulationNodeInputReader(forgeFileStore),
 		builtRepositories.evalRepository, application.SecretScanner, application.Logger)
 }
 
@@ -1516,9 +1524,9 @@ func addLabelEvalCaseService(application *App, builtRepositories repositorySet, 
 type contributionTaskOpener struct{ forgeDirectory string }
 
 // Open returns a fresh task repository on the contributions folder.
-func (opener contributionTaskOpener) Open() repositories.BenchTaskRepository {
-	return repositories.NewBenchTaskRepository(os.DirFS(filepath.Join(opener.forgeDirectory,
-		repositories.BenchContributionsDirectory)), ".")
+func (opener contributionTaskOpener) Open() benchrepositories.BenchTaskRepository {
+	return benchrepositories.NewBenchTaskRepository(os.DirFS(filepath.Join(opener.forgeDirectory,
+		benchrepositories.BenchContributionsDirectory)), ".")
 }
 
 // addBenchContributionService builds the service behind `forge bench contribute` (S76).

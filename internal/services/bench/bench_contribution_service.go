@@ -13,7 +13,11 @@ import (
 	"harness_cli/internal/apperrors/bencherrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
-	"harness_cli/internal/repositories"
+	"harness_cli/internal/repositories/benchrepositories"
+	"harness_cli/internal/repositories/deployrepositories"
+	"harness_cli/internal/repositories/designrepositories"
+	"harness_cli/internal/repositories/intakerepositories"
+	"harness_cli/internal/repositories/monitorrepositories"
 	"harness_cli/internal/requests"
 	"harness_cli/internal/services/design"
 	"harness_cli/internal/services/shared"
@@ -45,14 +49,14 @@ type BenchContributionService interface {
 
 // BenchContributionDependencies are everything the service may touch (R21). No adapter, model or network.
 type BenchContributionDependencies struct {
-	RunRepository               repositories.RunRepository               // S51
-	RegressionFixtureRepository repositories.RegressionFixtureRepository // S55
-	IntentRepository            repositories.IntentRepository            // S04
-	SpecService                 design.SpecService                       // S05: GetSpec, SpecHash, CheckSpec
-	SpecRepository              repositories.SpecRepository              // S05: SaveSpec for reference_spec.yaml
-	BenchContributionRepository repositories.BenchContributionRepository // this spec
-	OpenContributionTasks       func() repositories.BenchTaskRepository  // S59 repository over contributions/bench
-	SecretScanner               shared.SecretScanner                     // S13
+	RunRepository               deployrepositories.RunRepository                // S51
+	RegressionFixtureRepository monitorrepositories.RegressionFixtureRepository // S55
+	IntentRepository            intakerepositories.IntentRepository             // S04
+	SpecService                 design.SpecService                              // S05: GetSpec, SpecHash, CheckSpec
+	SpecRepository              designrepositories.SpecRepository               // S05: SaveSpec for reference_spec.yaml
+	BenchContributionRepository benchrepositories.BenchContributionRepository   // this spec
+	OpenContributionTasks       func() benchrepositories.BenchTaskRepository    // S59 repository over contributions/bench
+	SecretScanner               shared.SecretScanner                            // S13
 	Logger                      *slog.Logger
 	CurrentTime                 func() time.Time
 }
@@ -63,13 +67,13 @@ type BenchContributionSettings struct {
 }
 
 type benchContributionService struct {
-	runRepository               repositories.RunRepository
-	regressionFixtureRepository repositories.RegressionFixtureRepository
-	intentRepository            repositories.IntentRepository
+	runRepository               deployrepositories.RunRepository
+	regressionFixtureRepository monitorrepositories.RegressionFixtureRepository
+	intentRepository            intakerepositories.IntentRepository
 	specService                 design.SpecService
-	specRepository              repositories.SpecRepository
-	benchContributionRepository repositories.BenchContributionRepository
-	openContributionTasks       func() repositories.BenchTaskRepository
+	specRepository              designrepositories.SpecRepository
+	benchContributionRepository benchrepositories.BenchContributionRepository
+	openContributionTasks       func() benchrepositories.BenchTaskRepository
 	secretScanner               shared.SecretScanner
 	logger                      *slog.Logger
 	currentTime                 func() time.Time
@@ -257,7 +261,7 @@ func (service *benchContributionService) saveDraftFiles(task *models.BenchTask) 
 	if err := service.benchContributionRepository.SavePersonaFile(task.ID, task.Persona); err != nil {
 		return service.removeDraftFiles(task.ID, service.savingError(task.ID, err))
 	}
-	referenceSpecPath := repositories.BenchContributionFilePath(task.ID, models.DefaultReferenceSpecFileName)
+	referenceSpecPath := benchrepositories.BenchContributionFilePath(task.ID, models.DefaultReferenceSpecFileName)
 	if err := service.specRepository.SaveSpec(referenceSpecPath, task.ReferenceSpec); err != nil {
 		return service.removeDraftFiles(task.ID, service.savingError(task.ID, err))
 	}

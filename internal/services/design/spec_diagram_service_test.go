@@ -13,7 +13,7 @@ import (
 	"harness_cli/internal/apperrors/designerrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
-	"harness_cli/internal/repositories"
+	"harness_cli/internal/repositories/designrepositories"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
 )
@@ -80,7 +80,7 @@ func newSpecDiagramFixtureOnStore(forgeStore *specDiagramRecordingStore, specSer
 	if specService == nil {
 		specService = newTestSpecService(forgeStore)
 	}
-	fixture.service = NewSpecDiagramService(specService, repositories.NewVariantRepository(forgeStore), fixture.projectStore, nil, logger)
+	fixture.service = NewSpecDiagramService(specService, designrepositories.NewVariantRepository(forgeStore), fixture.projectStore, nil, logger)
 	return fixture
 }
 
@@ -157,7 +157,7 @@ func TestRenderDiagramReadsThePickedSpec(t *testing.T) {
 
 // T17 (R11): variant b is read through VariantSpecPath.
 func TestRenderDiagramReadsTheNamedVariant(t *testing.T) {
-	variantPath := repositories.NewVariantRepository(storage.NewMemoryFileStore()).VariantSpecPath(models.VariantLetterB)
+	variantPath := designrepositories.NewVariantRepository(storage.NewMemoryFileStore()).VariantSpecPath(models.VariantLetterB)
 	fixture := newSpecDiagramFixture(t, map[string]string{variantPath: "x_posting_valid.yaml"})
 
 	result, err := fixture.service.RenderDiagram(SpecDiagramOptions{Variant: "b", VariantGiven: true})
@@ -270,7 +270,7 @@ func TestRenderDiagramWritesTheOutputFileAtomically(t *testing.T) {
 func TestRenderDiagramReturnsSavingErrorWhenWriteFails(t *testing.T) {
 	fixture := newSpecDiagramFixture(t, specDiagramPickedSpecFiles())
 	logger := slog.New(slog.NewTextHandler(fixture.logOutput, nil))
-	service := NewSpecDiagramService(newTestSpecService(fixture.forgeStore), repositories.NewVariantRepository(fixture.forgeStore), testutil.FailingFileStore{}, nil, logger)
+	service := NewSpecDiagramService(newTestSpecService(fixture.forgeStore), designrepositories.NewVariantRepository(fixture.forgeStore), testutil.FailingFileStore{}, nil, logger)
 
 	_, err := service.RenderDiagram(SpecDiagramOptions{OutputFile: "d.mmd", OutputFileGiven: true})
 

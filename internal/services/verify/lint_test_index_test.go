@@ -10,7 +10,7 @@ import (
 	"harness_cli/internal/apperrors/designerrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
-	"harness_cli/internal/repositories"
+	"harness_cli/internal/repositories/verifyrepositories"
 	"harness_cli/internal/services/build"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
@@ -48,7 +48,7 @@ func lintIndexPutEvalCases(t *testing.T, projectStore storage.FileStore, filePat
 	for caseNumber := 0; caseNumber < count; caseNumber++ {
 		cases = append(cases, models.EvalCase{SchemaVersion: 1, ID: "golden-01", NodeID: "draft", Input: []byte(`{}`)})
 	}
-	repository := repositories.NewEvalRepository(projectStore, storage.NewMemoryFileStore())
+	repository := verifyrepositories.NewEvalRepository(projectStore, storage.NewMemoryFileStore())
 	if err := repository.SaveEvalCases(filePath, cases); err != nil {
 		t.Fatalf("could not save eval cases at %s: %v", filePath, err)
 	}
@@ -58,7 +58,7 @@ func lintIndexPutEvalCases(t *testing.T, projectStore storage.FileStore, filePat
 func lintIndexEvidence(projectStore storage.FileStore, source AgentTrajectorySource) lintTestEvidence {
 	return lintTestEvidence{
 		projectFileStore: projectStore,
-		evalRepository:   repositories.NewEvalRepository(projectStore, storage.NewMemoryFileStore()),
+		evalRepository:   verifyrepositories.NewEvalRepository(projectStore, storage.NewMemoryFileStore()),
 		trajectorySource: source,
 	}
 }
@@ -308,7 +308,7 @@ func TestBuildLintTestIndexRejectsABadEvalSetPathAndACorruptEvalSet(t *testing.T
 		_, _, err := buildLintTestIndex(spec, lintIndexEvidence(projectStore, NewNoTrajectorySource()), true)
 
 		var loadingError *designerrors.ErrLoadingLintInput
-		var decodeError *repositories.EvalDecodeError
+		var decodeError *verifyrepositories.EvalDecodeError
 		if !errors.As(err, &loadingError) || loadingError.Artifact != "evals/draft/cases.jsonl" || !errors.As(err, &decodeError) {
 			t.Errorf("expected ErrLoadingLintInput for evals/draft/cases.jsonl with the decode error kept, got %v", err)
 		}
@@ -406,7 +406,7 @@ func TestBuildLintTestIndexCountsABranchNodeOnlyWhenEveryEdgeHasATestFile(t *tes
 
 // lintIndexCountingEvalRepository counts the eval set reads and then passes them on.
 type lintIndexCountingEvalRepository struct {
-	repositories.EvalRepository
+	verifyrepositories.EvalRepository
 	readPaths []string
 }
 
@@ -431,7 +431,7 @@ func TestBuildLintTestIndexChecksLayerTwoArtifactsOnlyAfterVerifyPassed(t *testi
 		t.Run("verify "+string(verifyStatus), func(t *testing.T) {
 			countingStore := &lintCountingFileStore{FileStore: storage.NewMemoryFileStore()}
 			lintIndexPutFile(t, countingStore, lintNodeTestFilePath("guard"))
-			evalRepository := &lintIndexCountingEvalRepository{EvalRepository: repositories.NewEvalRepository(countingStore, storage.NewMemoryFileStore())}
+			evalRepository := &lintIndexCountingEvalRepository{EvalRepository: verifyrepositories.NewEvalRepository(countingStore, storage.NewMemoryFileStore())}
 			source := &trajectoryFakeSource{}
 			evidence := lintTestEvidence{projectFileStore: countingStore, evalRepository: evalRepository, trajectorySource: source}
 			countingStore.touchedPaths = nil

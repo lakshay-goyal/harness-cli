@@ -15,7 +15,7 @@ argument-hint: "<what you want to change>"
    | 1 | model / file format      | internal/models/…          |
    | 2 | migration needed?         | (migration skill)          |
    | 3 | errors                    | internal/apperrors/<phase>errors/… |
-   | 4 | repository                | internal/repositories/…    |
+   | 4 | repository                | internal/repositories/<phase>repositories/…    |
    | 5 | storage                   | internal/storage/…         |
    | 6 | request + validators      | internal/requests/…        |
    | 7 | service + guards          | internal/services/<phase>/… |

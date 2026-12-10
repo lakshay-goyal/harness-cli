@@ -4,7 +4,8 @@ import (
 	"testing"
 
 	"harness_cli/internal/models"
-	"harness_cli/internal/repositories"
+	"harness_cli/internal/repositories/intakerepositories"
+	"harness_cli/internal/repositories/researchrepositories"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
 )
@@ -15,8 +16,8 @@ func TestLoadDesignInputsAcceptsEmptyResearch(t *testing.T) {
 	harness := newDesignTestHarness(t)
 	harness.memoryStore = storage.NewMemoryFileStore()
 	harness.fileStore.MemoryFileStore = harness.memoryStore
-	requireNoError(t, repositories.NewIntentRepository(harness.memoryStore).SaveIntent(testutil.NewXPostingIntent()), "saving the intent")
-	researchRepository := repositories.NewResearchRepository(harness.memoryStore)
+	requireNoError(t, intakerepositories.NewIntentRepository(harness.memoryStore).SaveIntent(testutil.NewXPostingIntent()), "saving the intent")
+	researchRepository := researchrepositories.NewResearchRepository(harness.memoryStore)
 	requireNoError(t, researchRepository.SaveReference(&models.ReferenceWorkflow{Steps: []models.ReferenceStep{}}), "saving the empty reference")
 	requireNoError(t, researchRepository.SaveGaps(&models.GapList{Gaps: []models.Gap{}}), "saving the empty gaps")
 	service, isDesignService := harness.newService().(*designService)

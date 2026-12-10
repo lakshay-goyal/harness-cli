@@ -19,7 +19,7 @@ import (
 	"harness_cli/internal/apperrors/bencherrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
-	"harness_cli/internal/repositories"
+	"harness_cli/internal/repositories/benchrepositories"
 	"harness_cli/internal/testutil"
 )
 
@@ -1201,15 +1201,15 @@ func TestLoadBenchTasksFromRealFolders(t *testing.T) {
 }
 
 // benchRunnerOpenRealTaskDirectory is the production OpenTaskDirectory of spec §8: S59's repository over os.DirFS.
-func benchRunnerOpenRealTaskDirectory(absoluteDirectory string) repositories.BenchTaskRepository {
-	return repositories.NewBenchTaskRepository(os.DirFS(absoluteDirectory), ".")
+func benchRunnerOpenRealTaskDirectory(absoluteDirectory string) benchrepositories.BenchTaskRepository {
+	return benchrepositories.NewBenchTaskRepository(os.DirFS(absoluteDirectory), ".")
 }
 
 // ablationBenchRunnerDependencies builds the S67 runner dependencies on the fixture, exactly as fixture.service() does.
 func ablationBenchRunnerDependencies(fixture *benchRunnerFixture) BenchRunnerDependencies {
 	return BenchRunnerDependencies{
 		ProcessRunner:          fixture.processRunner,
-		BenchRunRepository:     repositories.NewBenchRunRepository(fixture.fileStore),
+		BenchRunRepository:     benchrepositories.NewBenchRunRepository(fixture.fileStore),
 		EmbeddedTaskRepository: fixture.embeddedRepository,
 		OpenTaskDirectory:      fixture.openTaskDirectory,
 		Logger:                 slog.New(slog.NewTextHandler(fixture.logOutput, nil)),

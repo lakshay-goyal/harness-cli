@@ -15,7 +15,8 @@ import (
 	"harness_cli/internal/apperrors/designerrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
-	"harness_cli/internal/repositories"
+	"harness_cli/internal/repositories/deployrepositories"
+	"harness_cli/internal/repositories/designrepositories"
 	"harness_cli/internal/requests"
 	"harness_cli/internal/services/design"
 	"harness_cli/internal/storage"
@@ -152,7 +153,7 @@ func TestProbeLiveRejectsUnknownAndWriteNodesBeforeRunning(t *testing.T) {
 
 	t.Run("spec errors come back unchanged", func(t *testing.T) {
 		fixture := newLiveProbeFixture(t)
-		fixture.dependencies.SpecService = design.NewSpecService(repositories.NewSpecRepository(storage.NewMemoryFileStore()), testutil.DiscardLogger())
+		fixture.dependencies.SpecService = design.NewSpecService(designrepositories.NewSpecRepository(storage.NewMemoryFileStore()), testutil.DiscardLogger())
 
 		_, err := fixture.probeLive(t)
 
@@ -168,7 +169,7 @@ func TestProbeLiveRejectsUnknownAndWriteNodesBeforeRunning(t *testing.T) {
 	t.Run("an unreadable spec comes back as the spec service's error", func(t *testing.T) {
 		fixture := newLiveProbeFixture(t)
 		unreadableStore := testutil.UnreadableSpecFileStore{FileStore: storage.NewMemoryFileStore()}
-		specService := design.NewSpecService(repositories.NewSpecRepository(unreadableStore), testutil.DiscardLogger())
+		specService := design.NewSpecService(designrepositories.NewSpecRepository(unreadableStore), testutil.DiscardLogger())
 		fixture.dependencies.SpecService = specService
 		_, wantError := specService.GetSpec(models.DefaultSpecPath)
 
@@ -476,7 +477,7 @@ func TestProbeLiveSavesRecordAndFailsUnlessPassed(t *testing.T) {
 			if record == nil {
 				t.Fatalf("expected the record back, got nil and %v", err)
 			}
-			savedRecord, findError := repositories.NewLiveProbeRepository(fixture.forgeStore).FindLiveProbe(liveProbeTestRunID)
+			savedRecord, findError := deployrepositories.NewLiveProbeRepository(fixture.forgeStore).FindLiveProbe(liveProbeTestRunID)
 			if findError != nil || !reflect.DeepEqual(savedRecord, record) {
 				t.Errorf("expected the returned record saved as probes/%s.json, got %+v (%v)", liveProbeTestRunID, savedRecord, findError)
 			}
@@ -539,7 +540,7 @@ func TestProbeLiveSavesRecordAndFailsUnlessPassed(t *testing.T) {
 // no record is left behind.
 func TestProbeLiveReturnsSavingErrorWhenStorageFails(t *testing.T) {
 	fixture := newLiveProbeFixture(t)
-	fixture.dependencies.LiveProbeRepository = repositories.NewLiveProbeRepository(testutil.FailingFileStore{})
+	fixture.dependencies.LiveProbeRepository = deployrepositories.NewLiveProbeRepository(testutil.FailingFileStore{})
 
 	record, err := fixture.probeLive(t)
 

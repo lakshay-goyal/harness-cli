@@ -13,7 +13,8 @@ import (
 	"harness_cli/internal/apperrors/verifyerrors"
 	"harness_cli/internal/assets"
 	"harness_cli/internal/models"
-	"harness_cli/internal/repositories"
+	"harness_cli/internal/repositories/deployrepositories"
+	"harness_cli/internal/repositories/verifyrepositories"
 	"harness_cli/internal/requests"
 	"harness_cli/internal/services/build"
 	"harness_cli/internal/services/design"
@@ -75,8 +76,8 @@ type FixLoopDependencies struct {
 	CoreAdapter             adapters.CoreAdapter  // S07 / S17
 	EventSink               adapters.EventSink    // S07 EventLogService
 	ProjectFileStore        storage.FileStore     // for NewNodeBodyWriter (S46)
-	BlockedReportRepository repositories.BlockedReportRepository
-	DeploymentRepository    repositories.DeploymentRepository // S51; a canary or live deployment is never repaired in place
+	BlockedReportRepository verifyrepositories.BlockedReportRepository
+	DeploymentRepository    deployrepositories.DeploymentRepository // S51; a canary or live deployment is never repaired in place
 	Clock                   func() time.Time
 	RandomSource            io.Reader // run id suffix; crypto/rand.Reader in wiring
 	Logger                  *slog.Logger
@@ -97,8 +98,8 @@ type fixLoopService struct {
 	coreAdapter             adapters.CoreAdapter
 	eventSink               adapters.EventSink
 	projectFileStore        storage.FileStore
-	blockedReportRepository repositories.BlockedReportRepository
-	deploymentRepository    repositories.DeploymentRepository
+	blockedReportRepository verifyrepositories.BlockedReportRepository
+	deploymentRepository    deployrepositories.DeploymentRepository
 	clock                   func() time.Time
 	randomSource            io.Reader
 	logger                  *slog.Logger

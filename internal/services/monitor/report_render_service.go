@@ -15,7 +15,7 @@ import (
 	"harness_cli/internal/apperrors/monitorerrors"
 	"harness_cli/internal/assets"
 	"harness_cli/internal/models"
-	"harness_cli/internal/repositories"
+	"harness_cli/internal/repositories/verifyrepositories"
 	"harness_cli/internal/services/design"
 	"harness_cli/internal/services/shared"
 	"harness_cli/internal/storage"
@@ -60,8 +60,8 @@ const (
 )
 
 type reportRenderService struct {
-	forgeReportRepository   repositories.ReportRepository
-	projectReportRepository repositories.ReportRepository
+	forgeReportRepository   verifyrepositories.ReportRepository
+	projectReportRepository verifyrepositories.ReportRepository
 	forgeFileStore          storage.FileStore
 	projectFileStore        storage.FileStore
 	viewBuilder             reportViewBuilder
@@ -72,8 +72,8 @@ type reportRenderService struct {
 
 // NewReportRenderService creates a ReportRenderService. A nil secretScanner means the built-in scanner.
 func NewReportRenderService(
-	forgeReportRepository repositories.ReportRepository,
-	projectReportRepository repositories.ReportRepository,
+	forgeReportRepository verifyrepositories.ReportRepository,
+	projectReportRepository verifyrepositories.ReportRepository,
 	forgeFileStore storage.FileStore,
 	projectFileStore storage.FileStore,
 	secretScanner shared.SecretScanner,
@@ -92,8 +92,8 @@ func NewReportRenderService(
 // NewReportRenderServiceWithDiagram builds the report service of S50 and adds the "Workflow diagram" section.
 // The first six parameters are those of NewReportRenderService.
 func NewReportRenderServiceWithDiagram(
-	forgeReportRepository repositories.ReportRepository,
-	projectReportRepository repositories.ReportRepository,
+	forgeReportRepository verifyrepositories.ReportRepository,
+	projectReportRepository verifyrepositories.ReportRepository,
 	forgeFileStore storage.FileStore,
 	projectFileStore storage.FileStore,
 	secretScanner shared.SecretScanner,

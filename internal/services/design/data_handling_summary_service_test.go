@@ -10,7 +10,7 @@ import (
 	"harness_cli/internal/apperrors/designerrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
-	"harness_cli/internal/repositories"
+	"harness_cli/internal/repositories/designrepositories"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
 )
@@ -214,7 +214,7 @@ func TestFindRecordedRejectsMissingStaleAndCorruptRecords(t *testing.T) {
 
 			hash := harness.saveProjectSpec(t, dataHandlingTestDeclaredSpec())
 			requireNoError(t, harness.summaryService.SaveRecord(dataHandlingTestRecord(hash)), "SaveRecord")
-			failingSpecRepository := repositories.NewSpecRepository(dataHandlingSpecExistsFailingStore{FileStore: harness.store})
+			failingSpecRepository := designrepositories.NewSpecRepository(dataHandlingSpecExistsFailingStore{FileStore: harness.store})
 			return NewDataHandlingSummaryService(DataHandlingSummaryServiceDependencies{
 				SpecRepository:         failingSpecRepository,
 				SpecService:            harness.specService,
@@ -319,6 +319,6 @@ func mustLoadFixedZone() *time.Location {
 }
 
 // newDataHandlingVariantRepository builds the real S38 variant repository on any store.
-func newDataHandlingVariantRepository(fileStore storage.FileStore) repositories.VariantRepository {
-	return repositories.NewVariantRepository(fileStore)
+func newDataHandlingVariantRepository(fileStore storage.FileStore) designrepositories.VariantRepository {
+	return designrepositories.NewVariantRepository(fileStore)
 }

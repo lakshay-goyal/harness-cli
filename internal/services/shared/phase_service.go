@@ -7,7 +7,7 @@ import (
 
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
-	"harness_cli/internal/repositories"
+	"harness_cli/internal/repositories/sharedrepositories"
 	"harness_cli/internal/validators"
 )
 
@@ -36,8 +36,8 @@ type PhaseService interface {
 }
 
 type phaseService struct {
-	projectRepository repositories.ProjectRepository
-	auditRepository   repositories.AuditRepository
+	projectRepository sharedrepositories.ProjectRepository
+	auditRepository   sharedrepositories.AuditRepository
 	logger            *slog.Logger
 	currentTime       func() time.Time
 }
@@ -45,8 +45,8 @@ type phaseService struct {
 // NewPhaseService is the factory for PhaseService. Every dependency is passed in, so tests
 // can give it an in-memory store and a clock they control.
 func NewPhaseService(
-	projectRepository repositories.ProjectRepository,
-	auditRepository repositories.AuditRepository,
+	projectRepository sharedrepositories.ProjectRepository,
+	auditRepository sharedrepositories.AuditRepository,
 	logger *slog.Logger,
 	currentTime func() time.Time,
 ) PhaseService {

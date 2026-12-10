@@ -17,7 +17,7 @@ import (
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/apperrors/verifyerrors"
 	"harness_cli/internal/models"
-	"harness_cli/internal/repositories"
+	"harness_cli/internal/repositories/sharedrepositories"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
 )
@@ -186,7 +186,7 @@ type agentEvalEnvironment struct {
 	dependencies AgentSDKEvalRunnerDependencies
 	nodeRunner   *agentEvalFakeNodeRunner
 	eventStore   storage.FileStore
-	eventRepo    repositories.EventRepository
+	eventRepo    sharedrepositories.EventRepository
 	projectStore storage.FileStore
 	sandboxRoot  string
 }
@@ -202,7 +202,7 @@ func agentEvalDefaultDependencies(t *testing.T, script agentEvalScript) (AgentSD
 		TemplateFiles:       agentSDKSmallTemplates(),
 		HashSpec:            typeScriptTargetFixedHash,
 		NodeRunner:          nodeRunner,
-		EventRepository:     repositories.NewEventRepository(eventStore),
+		EventRepository:     sharedrepositories.NewEventRepository(eventStore),
 		ProjectFileStore:    storage.NewMemoryFileStore(),
 		SandboxDirectory:    filepath.Join(root, "sandbox", "agent-eval"),
 		FixturesDirectory:   filepath.Join(root, "fixtures"),
@@ -228,7 +228,7 @@ func newAgentEvalEnvironmentFrom(t *testing.T, dependencies AgentSDKEvalRunnerDe
 	}
 	return &agentEvalEnvironment{
 		runner: runner, dependencies: dependencies, nodeRunner: nodeRunner, eventStore: eventStore,
-		eventRepo: repositories.NewEventRepository(eventStore), projectStore: dependencies.ProjectFileStore, sandboxRoot: dependencies.SandboxDirectory,
+		eventRepo: sharedrepositories.NewEventRepository(eventStore), projectStore: dependencies.ProjectFileStore, sandboxRoot: dependencies.SandboxDirectory,
 	}
 }
 
@@ -667,7 +667,7 @@ func agentEvalContains(values []string, wanted string) bool {
 
 // agentEvalFailingEventRepository fails the append number failOnAppend (1-based) with ErrDiskFull.
 type agentEvalFailingEventRepository struct {
-	repositories.EventRepository
+	sharedrepositories.EventRepository
 	failOnAppend int
 	appendCount  int
 }
@@ -790,7 +790,7 @@ func TestRunAgentEvalAppendsEventsInTheProducerContractOrder(t *testing.T) {
 	})
 	t.Run("a failing append stops the run and keeps the earlier events", func(t *testing.T) {
 		dependencies, nodeRunner, eventStore := agentEvalDefaultDependencies(t, agentEvalScript{events: agentEvalDefaultEvents(), hasStructured: true})
-		failingRepository := &agentEvalFailingEventRepository{EventRepository: repositories.NewEventRepository(eventStore), failOnAppend: 3}
+		failingRepository := &agentEvalFailingEventRepository{EventRepository: sharedrepositories.NewEventRepository(eventStore), failOnAppend: 3}
 		dependencies.EventRepository = failingRepository
 		environment := newAgentEvalEnvironmentFrom(t, dependencies, nodeRunner, eventStore)
 

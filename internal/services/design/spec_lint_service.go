@@ -11,7 +11,9 @@ import (
 	"harness_cli/internal/apperrors/designerrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
-	"harness_cli/internal/repositories"
+	"harness_cli/internal/repositories/designrepositories"
+	"harness_cli/internal/repositories/intakerepositories"
+	"harness_cli/internal/repositories/researchrepositories"
 	"harness_cli/internal/services/lintrules"
 )
 
@@ -26,9 +28,9 @@ type SpecLintService interface {
 }
 
 type specLintService struct {
-	specRepository     repositories.SpecRepository
-	intentRepository   repositories.IntentRepository
-	researchRepository repositories.ResearchRepository
+	specRepository     designrepositories.SpecRepository
+	intentRepository   intakerepositories.IntentRepository
+	researchRepository researchrepositories.ResearchRepository
 	rules              []lintrules.Rule
 	clock              func() time.Time
 	logger             *slog.Logger
@@ -37,9 +39,9 @@ type specLintService struct {
 // NewSpecLintService is the factory for SpecLintService. The rules are given here, so the wiring decides
 // which rules run; all three repositories work on the .forge store.
 func NewSpecLintService(
-	specRepository repositories.SpecRepository,
-	intentRepository repositories.IntentRepository,
-	researchRepository repositories.ResearchRepository,
+	specRepository designrepositories.SpecRepository,
+	intentRepository intakerepositories.IntentRepository,
+	researchRepository researchrepositories.ResearchRepository,
 	rules []lintrules.Rule,
 	clock func() time.Time,
 	logger *slog.Logger,
@@ -159,7 +161,7 @@ func (service *specLintService) loadClaimsForLint() ([]models.Claim, error) {
 	claims, err := service.researchRepository.FindClaims()
 	if err != nil {
 		service.logger.Error("loading the claims for lint failed", "error", err)
-		return nil, ClassifyLintLoadError(repositories.ResearchClaimsFile, err)
+		return nil, ClassifyLintLoadError(researchrepositories.ResearchClaimsFile, err)
 	}
 	// FindClaims never returns nil today; the guard stays so rules always see a non-nil list,
 	// even if a later repository (or a test fake) returns nil.
@@ -177,8 +179,8 @@ func ClassifyLintLoadError(artifact string, err error) error {
 	if errors.As(err, &exitCoder) {
 		return err
 	}
-	var intentDecodeError *repositories.IntentDecodeError
-	var specDecodeError *repositories.SpecDecodeError
+	var intentDecodeError *intakerepositories.IntentDecodeError
+	var specDecodeError *designrepositories.SpecDecodeError
 	if errors.As(err, &intentDecodeError) || errors.As(err, &specDecodeError) {
 		return designerrors.NewErrLintInputMalformed(artifact, err)
 	}

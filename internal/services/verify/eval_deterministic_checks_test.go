@@ -6,7 +6,7 @@ import (
 	"testing"
 
 	"harness_cli/internal/models"
-	"harness_cli/internal/repositories"
+	"harness_cli/internal/repositories/designrepositories"
 	"harness_cli/internal/services/design"
 	"harness_cli/internal/testutil"
 )
@@ -16,7 +16,7 @@ func evalChecksXPostingSpec(t *testing.T) *models.WorkflowSpec {
 	t.Helper()
 
 	fileStore := testutil.NewMemoryStoreWithSpec(t, "x_posting_valid.yaml", models.DefaultSpecPath)
-	spec, err := design.NewSpecService(repositories.NewSpecRepository(fileStore), testutil.DiscardLogger()).GetSpec("")
+	spec, err := design.NewSpecService(designrepositories.NewSpecRepository(fileStore), testutil.DiscardLogger()).GetSpec("")
 	if err != nil {
 		t.Fatalf("could not load x_posting_valid.yaml: %v", err)
 	}

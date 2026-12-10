@@ -15,7 +15,7 @@ import (
 	"harness_cli/internal/apperrors/researcherrors"
 	"harness_cli/internal/assets"
 	"harness_cli/internal/models"
-	"harness_cli/internal/repositories"
+	"harness_cli/internal/repositories/researchrepositories"
 	"harness_cli/internal/services/shared"
 )
 
@@ -78,8 +78,8 @@ type SourceCheck struct {
 }
 
 type quoteVerifierService struct {
-	researchRepository  repositories.ResearchRepository
-	pageCacheRepository repositories.PageCacheRepository
+	researchRepository  researchrepositories.ResearchRepository
+	pageCacheRepository researchrepositories.PageCacheRepository
 	webFetcher          adapters.WebFetcher
 	textExtractor       adapters.TextExtractor
 	judgeAdapter        adapters.JudgeAdapter
@@ -125,8 +125,8 @@ type quoteSupportMaterials struct {
 
 // NewQuoteVerifierService builds the service from its repositories, adapters and settings.
 func NewQuoteVerifierService(
-	researchRepository repositories.ResearchRepository,
-	pageCacheRepository repositories.PageCacheRepository,
+	researchRepository researchrepositories.ResearchRepository,
+	pageCacheRepository researchrepositories.PageCacheRepository,
 	webFetcher adapters.WebFetcher,
 	textExtractor adapters.TextExtractor,
 	judgeAdapter adapters.JudgeAdapter,
@@ -162,7 +162,7 @@ func (service *quoteVerifierService) VerifyClaims(ctx context.Context, claims []
 	// 3. Load the saved claims first, so a corrupt file stops the run before any fetch.
 	savedClaims, err := service.researchRepository.FindClaims()
 	if err != nil {
-		return nil, service.failRun(researcherrors.NewErrLoadingResearch(repositories.ResearchClaimsFile, err))
+		return nil, service.failRun(researcherrors.NewErrLoadingResearch(researchrepositories.ResearchClaimsFile, err))
 	}
 
 	// 4. Start the run: one run id, one clock reading, and an empty memory of pages and verdicts.
@@ -184,7 +184,7 @@ func (service *quoteVerifierService) VerifyClaims(ctx context.Context, claims []
 	// 6. Put the checked claims in place of the saved ones (new ids at the end) and save once.
 	mergedClaims := mergeCheckedClaims(savedClaims, checkedClaims)
 	if err := service.researchRepository.ReplaceClaims(mergedClaims); err != nil {
-		return nil, service.failRun(researcherrors.NewErrSavingResearch(repositories.ResearchClaimsFile, err))
+		return nil, service.failRun(researcherrors.NewErrSavingResearch(researchrepositories.ResearchClaimsFile, err))
 	}
 	return checkedClaims, nil
 }
@@ -294,7 +294,7 @@ func (service *quoteVerifierService) checkSource(ctx context.Context, run *quote
 
 // loadSourcePage returns a page's text, loading each normalised URL at most once per run (R10).
 func (service *quoteVerifierService) loadSourcePage(ctx context.Context, run *quoteVerificationRun, pageURL string) (quoteSourcePage, error) {
-	pageKey := repositories.PageCacheFileName(pageURL)
+	pageKey := researchrepositories.PageCacheFileName(pageURL)
 	if page, loaded := run.pages[pageKey]; loaded {
 		return page, nil
 	}

@@ -14,6 +14,7 @@ import (
 
 	"harness_cli/internal/apperrors/designerrors"
 	"harness_cli/internal/apperrors/sharederrors"
+	"harness_cli/internal/repositories/designrepositories"
 	"harness_cli/internal/services/shared"
 
 	// The time zone database is built into the binary, so the tz rule (W08) gives the same
@@ -21,7 +22,6 @@ import (
 	_ "time/tzdata"
 
 	"harness_cli/internal/models"
-	"harness_cli/internal/repositories"
 )
 
 // ---------------------------------------------------------------------------
@@ -104,7 +104,7 @@ func (service *specService) loadSpec(specPath string) (*models.WorkflowSpec, err
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, designerrors.NewErrSpecNotFound(location)
 	}
-	var decodeError *repositories.SpecDecodeError
+	var decodeError *designrepositories.SpecDecodeError
 	if errors.As(err, &decodeError) {
 		return nil, designerrors.NewErrSpecMalformed(location, err)
 	}

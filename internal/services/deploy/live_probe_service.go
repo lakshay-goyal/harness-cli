@@ -11,7 +11,7 @@ import (
 	"harness_cli/internal/adapters"
 	"harness_cli/internal/apperrors/deployerrors"
 	"harness_cli/internal/models"
-	"harness_cli/internal/repositories"
+	"harness_cli/internal/repositories/deployrepositories"
 	"harness_cli/internal/requests"
 	"harness_cli/internal/services/design"
 	"harness_cli/internal/services/shared"
@@ -46,7 +46,7 @@ type LiveProbeService interface {
 // LiveProbeDependencies are what the live probe service uses. None may be nil.
 type LiveProbeDependencies struct {
 	SpecService         design.SpecService // S05, live
-	LiveProbeRepository repositories.LiveProbeRepository
+	LiveProbeRepository deployrepositories.LiveProbeRepository
 	NodeRunner          adapters.NodeRunner              // S34
 	ProjectFileStore    storage.FileStore                // live project root (src/probe.ts, connectors.json)
 	ForgeFileStore      storage.FileStore                // FORGE_DIR root (workspace src/probe.ts)

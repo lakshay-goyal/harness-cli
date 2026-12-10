@@ -14,7 +14,7 @@ import (
 	"harness_cli/internal/adapters"
 	"harness_cli/internal/apperrors/bencherrors"
 	"harness_cli/internal/models"
-	"harness_cli/internal/repositories"
+	"harness_cli/internal/repositories/benchrepositories"
 	"harness_cli/internal/services/deploy"
 	"harness_cli/internal/services/shared"
 )
@@ -58,9 +58,9 @@ type AblatedBenchRunnerService interface {
 // BenchRunnerDependencies are the ports the runner needs.
 type BenchRunnerDependencies struct {
 	ProcessRunner          adapters.ProcessRunner
-	BenchRunRepository     repositories.BenchRunRepository
-	EmbeddedTaskRepository repositories.BenchTaskRepository                                // assets.BenchTaskFiles, assets.BenchTaskDirectory
-	OpenTaskDirectory      func(absoluteDirectory string) repositories.BenchTaskRepository // NewBenchTaskRepository(os.DirFS(dir), ".")
+	BenchRunRepository     benchrepositories.BenchRunRepository
+	EmbeddedTaskRepository benchrepositories.BenchTaskRepository                                // assets.BenchTaskFiles, assets.BenchTaskDirectory
+	OpenTaskDirectory      func(absoluteDirectory string) benchrepositories.BenchTaskRepository // NewBenchTaskRepository(os.DirFS(dir), ".")
 	Logger                 *slog.Logger
 	Clock                  func() time.Time
 	RandomSource           io.Reader // crypto/rand.Reader in production
@@ -76,9 +76,9 @@ type BenchRunnerSettings struct {
 
 type benchRunnerService struct {
 	processRunner          adapters.ProcessRunner
-	benchRunRepository     repositories.BenchRunRepository
-	embeddedTaskRepository repositories.BenchTaskRepository
-	openTaskDirectory      func(absoluteDirectory string) repositories.BenchTaskRepository
+	benchRunRepository     benchrepositories.BenchRunRepository
+	embeddedTaskRepository benchrepositories.BenchTaskRepository
+	openTaskDirectory      func(absoluteDirectory string) benchrepositories.BenchTaskRepository
 	logger                 *slog.Logger
 	clock                  func() time.Time
 	randomSource           io.Reader
@@ -230,7 +230,7 @@ func (service *benchRunnerService) benchTaskSourceName(tasksDirectory string) st
 }
 
 // benchTaskRepositoryFor returns the embedded repository, or one opened on the absolute tasks folder.
-func (service *benchRunnerService) benchTaskRepositoryFor(tasksDirectory string, source string) repositories.BenchTaskRepository {
+func (service *benchRunnerService) benchTaskRepositoryFor(tasksDirectory string, source string) benchrepositories.BenchTaskRepository {
 	if tasksDirectory == "" {
 		return service.embeddedTaskRepository
 	}
@@ -238,7 +238,7 @@ func (service *benchRunnerService) benchTaskRepositoryFor(tasksDirectory string,
 }
 
 // readAllBenchTasks lists the task ids once and reads every task in that order (R05).
-func readAllBenchTasks(taskRepository repositories.BenchTaskRepository, source string) ([]models.BenchTask, error) {
+func readAllBenchTasks(taskRepository benchrepositories.BenchTaskRepository, source string) ([]models.BenchTask, error) {
 	taskIDs, err := taskRepository.ListTaskIDs()
 	if err != nil {
 		return nil, benchTaskLoadError(source, "", err)
@@ -305,7 +305,7 @@ func (service *benchRunnerService) absoluteBenchBinaryPath(binaryPath string) st
 
 // BenchRunFilePath returns "<out>/runs/<run-id>/run.json", the file a run is summarised in (also printed by forge bench run).
 func BenchRunFilePath(outputDirectory string, runID string) string {
-	return path.Join(repositories.BenchRunFolder(outputDirectory, runID), repositories.BenchRunFileName)
+	return path.Join(benchrepositories.BenchRunFolder(outputDirectory, runID), benchrepositories.BenchRunFileName)
 }
 
 // newRunningBenchRun builds the run.json saved before any task starts: status running, every task pending.
@@ -340,7 +340,7 @@ func newPendingBenchTaskRun(runID string, task models.BenchTask, outputDirectory
 		Difficulty:    task.Difficulty,
 		Status:        models.BenchTaskStatusPending,
 		ExitCode:      benchExitCodeNotExited,
-		TaskFolder:    repositories.BenchTaskFolder(outputDirectory, runID, task.ID),
+		TaskFolder:    benchrepositories.BenchTaskFolder(outputDirectory, runID, task.ID),
 	}
 }
 
@@ -478,11 +478,11 @@ func (service *benchRunnerService) saveBenchTaskFiles(outputDirectory string, ta
 	stdout := RedactBenchOutput(result.Stdout, environment)
 	stderr := RedactBenchOutput(result.Stderr, environment)
 	if err := service.benchRunRepository.SaveBenchTaskOutput(outputDirectory, taskRun.RunID, taskRun.TaskID, stdout, stderr); err != nil {
-		outputPath := path.Join(taskRun.TaskFolder, repositories.BenchStdoutFileName)
+		outputPath := path.Join(taskRun.TaskFolder, benchrepositories.BenchStdoutFileName)
 		firstSaveError = service.keepFirstSaveError(firstSaveError, bencherrors.NewErrSavingBenchRun(outputPath, err), taskRun.RunID)
 	}
 	if err := service.benchRunRepository.SaveBenchTaskRun(outputDirectory, taskRun); err != nil {
-		taskFilePath := path.Join(taskRun.TaskFolder, repositories.BenchTaskRunFileName)
+		taskFilePath := path.Join(taskRun.TaskFolder, benchrepositories.BenchTaskRunFileName)
 		firstSaveError = service.keepFirstSaveError(firstSaveError, bencherrors.NewErrSavingBenchRun(taskFilePath, err), taskRun.RunID)
 	}
 	return firstSaveError

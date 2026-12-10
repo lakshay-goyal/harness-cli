@@ -4,7 +4,9 @@ import (
 	"path/filepath"
 
 	"harness_cli/internal/apperrors/monitorerrors"
-	"harness_cli/internal/repositories"
+	"harness_cli/internal/repositories/deployrepositories"
+	"harness_cli/internal/repositories/sharedrepositories"
+	"harness_cli/internal/repositories/verifyrepositories"
 	"harness_cli/internal/storage"
 )
 
@@ -14,11 +16,11 @@ const northStarForgeFolderName = ".forge"
 
 // NorthStarProject holds the existing read repositories of one project folder.
 type NorthStarProject struct {
-	ProjectRepository    repositories.ProjectRepository    // S03: FindProjectState, ProjectStateExists
-	ReportRepository     repositories.ReportRepository     // S21: FindLatestReport
-	DeploymentRepository repositories.DeploymentRepository // S51: FindDeployment
-	RunRepository        repositories.RunRepository        // S51: ListRunIndexEntries
-	AcceptanceRepository repositories.AcceptanceRepository // S49: FindAcceptanceLabels
+	ProjectRepository    sharedrepositories.ProjectRepository    // S03: FindProjectState, ProjectStateExists
+	ReportRepository     verifyrepositories.ReportRepository     // S21: FindLatestReport
+	DeploymentRepository deployrepositories.DeploymentRepository // S51: FindDeployment
+	RunRepository        deployrepositories.RunRepository        // S51: ListRunIndexEntries
+	AcceptanceRepository verifyrepositories.AcceptanceRepository // S49: FindAcceptanceLabels
 }
 
 // NorthStarProjectOpener builds the read-only repositories of one project folder.
@@ -38,11 +40,11 @@ func (opener *localNorthStarProjectOpener) OpenNorthStarProject(projectDirectory
 	localStore := storage.NewLocalFileStore(filepath.Join(projectDirectory, northStarForgeFolderName))
 	readOnlyStore := NewReadOnlyFileStore(localStore)
 	return NorthStarProject{
-		ProjectRepository:    repositories.NewProjectRepository(readOnlyStore),
-		ReportRepository:     repositories.NewReportRepository(readOnlyStore),
-		DeploymentRepository: repositories.NewDeploymentRepository(readOnlyStore),
-		RunRepository:        repositories.NewRunRepository(readOnlyStore),
-		AcceptanceRepository: repositories.NewAcceptanceRepository(readOnlyStore),
+		ProjectRepository:    sharedrepositories.NewProjectRepository(readOnlyStore),
+		ReportRepository:     verifyrepositories.NewReportRepository(readOnlyStore),
+		DeploymentRepository: deployrepositories.NewDeploymentRepository(readOnlyStore),
+		RunRepository:        deployrepositories.NewRunRepository(readOnlyStore),
+		AcceptanceRepository: verifyrepositories.NewAcceptanceRepository(readOnlyStore),
 	}
 }
 
