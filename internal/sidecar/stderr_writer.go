@@ -58,6 +58,6 @@ func (writer *stderrWriter) flush() {
 // logPartialLine logs the current line at debug level and starts a new one.
 func (writer *stderrWriter) logPartialLine() {
 	line := bytes.TrimSuffix(writer.partialLine, []byte("\r"))
-	writer.logger.Debug("sidecar stderr", slog.String("language", writer.language), slog.String("line", string(line)))
+	writer.logger.Debug("sidecar stderr", "language", writer.language, "line", string(line))
 	writer.partialLine = writer.partialLine[:0]
 }

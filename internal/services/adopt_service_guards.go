@@ -89,6 +89,27 @@ func refuseWhenAdoptFileExists(exists bool, err error, fileName string) error {
 	return nil
 }
 
+// loadAdoptSource works out the kind of the file, then reads it.
+func (service *adoptService) loadAdoptSource(request AdoptRequest) (string, []byte, error) {
+	kind, err := resolveAdoptKind(request)
+	if err != nil {
+		return "", nil, err
+	}
+	sourceData, err := service.readAdoptSource(request.SourcePath, kind)
+	if err != nil {
+		return "", nil, err
+	}
+	return kind, sourceData, nil
+}
+
+// guardAdoptCanWrite checks the run is not cancelled and no prompt file is in the way.
+func (service *adoptService) guardAdoptCanWrite(ctx context.Context, prompts []models.AdoptPrompt) error {
+	if err := guardAdoptNotCancelled(ctx); err != nil {
+		return err
+	}
+	return service.guardAdoptPromptsAreNew(prompts)
+}
+
 // resolveAdoptKind turns --kind auto into n8n or script by the file extension (R05).
 func resolveAdoptKind(request AdoptRequest) (string, error) {
 	if request.Kind == AdoptKindN8n || request.Kind == AdoptKindScript {

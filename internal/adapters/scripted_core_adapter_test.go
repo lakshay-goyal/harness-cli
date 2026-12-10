@@ -541,7 +541,7 @@ func TestScriptedCoreStopsWhenTheSinkFails(t *testing.T) {
 
 	_, err := core.Run(context.Background(), coreRequest("researcher", legalResearchPrompt), sink)
 
-	if err != testutil.ErrDiskFull {
+	if !errors.Is(err, testutil.ErrDiskFull) {
 		t.Fatalf("expected testutil.ErrDiskFull unchanged, got %v", err)
 	}
 	if len(sink.Events) != 1 {
@@ -570,7 +570,7 @@ func TestScriptedCoreReturnsTheSinkErrorFromAnyEvent(t *testing.T) {
 
 			_, err := core.Run(context.Background(), coreRequest(testCase.profileName, testCase.prompt), sink)
 
-			if err != testutil.ErrDiskFull {
+			if !errors.Is(err, testutil.ErrDiskFull) {
 				t.Fatalf("expected testutil.ErrDiskFull unchanged, got %v", err)
 			}
 			if len(sink.Events) != testCase.expectedEventCount {

@@ -116,11 +116,16 @@ func isHostLabel(label string) bool {
 		return false
 	}
 	for _, character := range label {
-		isLowerCaseLetter := character >= 'a' && character <= 'z'
-		isDigit := character >= '0' && character <= '9'
-		if !isLowerCaseLetter && !isDigit && character != '-' {
+		if !isHostLabelCharacter(character) {
 			return false
 		}
 	}
 	return true
+}
+
+// isHostLabelCharacter reports whether a character is a lower-case letter, a digit or "-".
+func isHostLabelCharacter(character rune) bool {
+	isLowerCaseLetter := character >= 'a' && character <= 'z'
+	isDigit := character >= '0' && character <= '9'
+	return isLowerCaseLetter || isDigit || character == '-'
 }

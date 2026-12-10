@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log/slog"
 	"strconv"
 
 	"harness_cli/internal/apperrors"
@@ -148,5 +147,5 @@ func (client *sidecarClient) answerSidecarRequest(request wireMessage) wireMessa
 
 // warn logs a protocol warning with the sidecar's language and the size of the line, never its text.
 func (client *sidecarClient) warn(message string, lineLength int) {
-	client.spec.Logger.Warn(message, slog.String("language", client.spec.Language), slog.Int("line_bytes", lineLength))
+	client.spec.Logger.Warn(message, "language", client.spec.Language, "line_bytes", lineLength)
 }

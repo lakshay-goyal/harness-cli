@@ -496,7 +496,7 @@ func parseClassifierAnswer(result adapters.AgentRunResult) (classifierAnswer, er
 		return classifierAnswer{}, apperrors.NewErrPolicyClassifierFailed("stop_reason:"+result.StopReason, nil)
 	}
 	structuredOutput := bytes.TrimSpace(result.StructuredOutputJSON)
-	if len(structuredOutput) == 0 || string(structuredOutput) == "null" {
+	if len(structuredOutput) == 0 || string(structuredOutput) == approvalNullPayload {
 		return classifierAnswer{}, apperrors.NewErrPolicyClassifierFailed("empty_output", nil)
 	}
 	decoder := json.NewDecoder(bytes.NewReader(structuredOutput))

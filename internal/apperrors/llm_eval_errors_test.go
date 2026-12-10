@@ -99,7 +99,7 @@ func TestLLMEvalErrorsKeepTheirContract(t *testing.T) {
 			if testCase.err.Error() != testCase.expectedMessage {
 				t.Errorf("expected message %q, got %q", testCase.expectedMessage, testCase.err.Error())
 			}
-			if testCase.expectedCause != nil && errors.Unwrap(testCase.err) != testCase.expectedCause {
+			if testCase.expectedCause != nil && !errors.Is(errors.Unwrap(testCase.err), testCase.expectedCause) {
 				t.Error("expected errors.Unwrap to return the cause")
 			}
 		})

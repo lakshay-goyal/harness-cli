@@ -109,7 +109,7 @@ func TestDiffVariantsRejectsSameOrMissingLetters(t *testing.T) {
 
 			assertExitCodeAndErrorCode(t, err, testCase.exitCode, testCase.errorCode)
 			if testCase.invalidField != "" {
-				requireInvalidInputField(t, err, testCase.invalidField)
+				_ = requireInvalidInputField(t, err, testCase.invalidField)
 			}
 			designRequirePathInError(t, err, testCase.expectedPath)
 		})

@@ -540,7 +540,7 @@ func TestCheckMonitorsJudgesSampledOutputsInIsolation(t *testing.T) {
 		if foldedRubric != monitorDriftRubricExactText {
 			t.Errorf("expected the §4.4 rubric text, got %q", foldedRubric)
 		}
-		if schemaError != nil || schema["additionalProperties"] != false || !reflect.DeepEqual(schema["required"], []any{"samples"}) {
+		if schemaError != nil || !isJSONFalse(schema["additionalProperties"]) || !reflect.DeepEqual(schema["required"], []any{"samples"}) {
 			t.Errorf("expected a strict object schema requiring samples, got %v (%v)", schema, schemaError)
 		}
 	})

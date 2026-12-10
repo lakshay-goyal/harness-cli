@@ -175,38 +175,52 @@ func (service *fixLoopService) RunFixLoop(ctx context.Context, request FixLoopRe
 		return loop.outcome(), err
 	}
 
+	// 5. Go round until a round ends the loop.
 	for {
-		// 5. Stop before the next step when the user cancelled, even if the last verify run still finished (R22).
-		if ctx.Err() != nil {
-			return loop.outcome(), apperrors.NewErrVerificationCancelled(ctx.Err())
-		}
-
-		// 6. Pick the node to repair from the newest report; block at once when nothing can be repaired.
-		target, fixable, notFixableReason := PickFixTarget(loop.latest.Report, loop.spec, loop.intent)
-		if !fixable {
-			return service.fixSaveBlocked(loop, models.BlockedStopNotFixable, target, notFixableReason)
-		}
-
-		// 7. Block when the tries or the tokens are spent.
-		allowed, stopReason := FixTryAllowed(loop.budget, loop.usage)
-		if !allowed {
-			return service.fixSaveBlocked(loop, stopReason, target, "")
-		}
-
-		// 8. Let the builder repair the node, write the new body and verify again.
-		tryEnd, err := service.fixRunTry(ctx, loop, target)
-		if err != nil {
-			return loop.outcome(), err
-		}
-
-		// 9. Stop when the original request passed or the builder repeated a body; otherwise go round again.
-		if tryEnd == fixTryEndRepaired {
-			return loop.outcome(), nil
-		}
-		if tryEnd == fixTryEndRepeated {
-			return service.fixSaveBlocked(loop, models.BlockedStopRepeatedFix, target, "")
+		outcome, isFinished, err := service.fixRunRound(ctx, loop)
+		if isFinished {
+			return outcome, err
 		}
 	}
+}
+
+// fixRunRound is one round of the loop: pick a node, check the budget, repair it and verify again.
+// isFinished is true when the loop ends with the returned outcome and error.
+func (service *fixLoopService) fixRunRound(ctx context.Context, loop *fixLoopRun) (outcome FixLoopOutcome, isFinished bool, err error) {
+	// 5. Stop before the next step when the user cancelled, even if the last verify run still finished (R22).
+	if ctx.Err() != nil {
+		return loop.outcome(), true, apperrors.NewErrVerificationCancelled(ctx.Err())
+	}
+
+	// 6. Pick the node to repair from the newest report; block at once when nothing can be repaired.
+	target, fixable, notFixableReason := PickFixTarget(loop.latest.Report, loop.spec, loop.intent)
+	if !fixable {
+		outcome, err = service.fixSaveBlocked(loop, models.BlockedStopNotFixable, target, notFixableReason)
+		return outcome, true, err
+	}
+
+	// 7. Block when the tries or the tokens are spent.
+	allowed, stopReason := FixTryAllowed(loop.budget, loop.usage)
+	if !allowed {
+		outcome, err = service.fixSaveBlocked(loop, stopReason, target, "")
+		return outcome, true, err
+	}
+
+	// 8. Let the builder repair the node, write the new body and verify again.
+	tryEnd, err := service.fixRunTry(ctx, loop, target)
+	if err != nil {
+		return loop.outcome(), true, err
+	}
+
+	// 9. Stop when the original request passed or the builder repeated a body; otherwise go round again.
+	if tryEnd == fixTryEndRepaired {
+		return loop.outcome(), true, nil
+	}
+	if tryEnd == fixTryEndRepeated {
+		outcome, err = service.fixSaveBlocked(loop, models.BlockedStopRepeatedFix, target, "")
+		return outcome, true, err
+	}
+	return FixLoopOutcome{}, false, nil
 }
 
 // newFixLoopRun starts the loop state with the tries of the request (or the settings) and the token budget.

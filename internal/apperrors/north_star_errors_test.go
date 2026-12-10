@@ -5,8 +5,8 @@ import (
 	"testing"
 )
 
-// northStarErrorsTestCause is the wrapped cause of the north-star error tests.
-var northStarErrorsTestCause = errors.New("disk full")
+// errNorthStarErrorsTestCause is the wrapped cause of the north-star error tests.
+var errNorthStarErrorsTestCause = errors.New("disk full")
 
 // S74 §4.6 (review F02): every north-star error has its documented error code, exit code and message.
 func TestNorthStarErrorsHaveTheDocumentedCodesAndMessages(t *testing.T) {
@@ -19,7 +19,7 @@ func TestNorthStarErrorsHaveTheDocumentedCodesAndMessages(t *testing.T) {
 		expectedCause    error
 	}{
 		{"project not found", NewErrNorthStarProjectNotFound("/work/a"), "north_star_project_not_found", ExitCodeNotFound, "no forge project found in /work/a (expected /work/a/.forge/state.json)", nil},
-		{"reading project", NewErrReadingNorthStarProject("/work/a", northStarErrorsTestCause), "north_star_read_failed", ExitCodeInternalError, "could not read the forge project in /work/a: disk full", northStarErrorsTestCause},
+		{"reading project", NewErrReadingNorthStarProject("/work/a", errNorthStarErrorsTestCause), "north_star_read_failed", ExitCodeInternalError, "could not read the forge project in /work/a: disk full", errNorthStarErrorsTestCause},
 		{"read only", NewErrNorthStarReadOnly(".forge/state.json"), "north_star_read_only", ExitCodeInternalError, "refusing to write .forge/state.json: the north-star metric only reads projects", nil},
 		{"no deployed_at", NewErrNorthStarNoDeployedAt(), "north_star_no_deployed_at", ExitCodeInternalError, "deployment.json has no deployed_at", nil},
 	}
@@ -37,7 +37,7 @@ func TestNorthStarErrorsHaveTheDocumentedCodesAndMessages(t *testing.T) {
 			if testCase.err.Error() != testCase.expectedMessage {
 				t.Errorf("expected message %q, got %q", testCase.expectedMessage, testCase.err.Error())
 			}
-			if errors.Unwrap(testCase.err) != testCase.expectedCause {
+			if !errors.Is(errors.Unwrap(testCase.err), testCase.expectedCause) {
 				t.Errorf("expected Unwrap to give %v, got %v", testCase.expectedCause, errors.Unwrap(testCase.err))
 			}
 		})

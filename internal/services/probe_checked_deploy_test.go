@@ -44,7 +44,7 @@ func TestProbeCheckedDeployServicePassesCallsThroughWithoutProbing(t *testing.T)
 
 		_, err := NewProbeCheckedDeployService(failingInner, liveProbeService).Deploy(context.Background(), "local-cron")
 
-		if err != innerError {
+		if !errors.Is(err, innerError) {
 			t.Errorf("expected the inner error unchanged, got %v", err)
 		}
 	})
@@ -60,7 +60,7 @@ func TestDeployWithProbeDeploysOnlyAfterAPassingProbe(t *testing.T) {
 
 		probed, err := NewProbeCheckedDeployService(inner, liveProbeService).DeployWithProbe(context.Background(), "local-cron")
 
-		if err != probeError {
+		if !errors.Is(err, probeError) {
 			t.Fatalf("expected the probe error unchanged, got %v", err)
 		}
 		if probed == nil || probed.Probe != liveProbeService.record || probed.Deployment != nil {
@@ -100,7 +100,7 @@ func TestDeployWithProbeDeploysOnlyAfterAPassingProbe(t *testing.T) {
 
 		probed, err := NewProbeCheckedDeployService(inner, liveProbeService).DeployWithProbe(context.Background(), "local-cron")
 
-		if err != deployError || apperrors.ExitCodeFor(err) != apperrors.ExitCodeConflict {
+		if !errors.Is(err, deployError) || apperrors.ExitCodeFor(err) != apperrors.ExitCodeConflict {
 			t.Fatalf("expected ErrAlreadyDeployed (exit 4) unchanged, got %v", err)
 		}
 		if probed == nil || probed.Probe != liveProbeService.record {
@@ -118,7 +118,7 @@ func TestDeployWithProbeDeploysOnlyAfterAPassingProbe(t *testing.T) {
 
 		probed, err := NewProbeCheckedDeployService(inner, liveProbeService).DeployWithProbe(context.Background(), "local-cron")
 
-		if err != savingError || apperrors.ExitCodeFor(err) != apperrors.ExitCodeInternalError {
+		if !errors.Is(err, savingError) || apperrors.ExitCodeFor(err) != apperrors.ExitCodeInternalError {
 			t.Fatalf("expected ErrSavingLiveProbe (exit 1) unchanged, got %v", err)
 		}
 		if probed != nil && (probed.Probe != nil || probed.Deployment != nil) {

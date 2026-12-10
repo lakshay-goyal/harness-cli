@@ -168,40 +168,60 @@ func TestContributeRejectsMissingOrBrokenInputs(t *testing.T) {
 		loggedOnce   bool
 	}{
 		{"fixture missing", func(t *testing.T, harness *benchContributionHarness) {
+			t.Helper()
+
 			harness.deleteRaw(t, benchContributionTestFixturePath)
 		}, apperrors.ExitCodeNotFound, func(t *testing.T, err error) {
+			t.Helper()
+
 			var missing *apperrors.ErrBenchContributionFixtureMissing
 			if !errors.As(err, &missing) || missing.RunID != benchContributionTestRunID {
 				t.Errorf("expected ErrBenchContributionFixtureMissing, got %v", err)
 			}
 		}, false},
 		{"fixture schema version 2", func(t *testing.T, harness *benchContributionHarness) {
+			t.Helper()
+
 			harness.writeRaw(t, benchContributionTestFixturePath, `{"schema_version":2,"run_id":"`+benchContributionTestRunID+`"}`)
 		}, apperrors.ExitCodeInternalError, func(t *testing.T, err error) {
+			t.Helper()
+
 			var corrupt *apperrors.ErrRegressionFixtureCorrupt
 			if !errors.As(err, &corrupt) {
 				t.Errorf("expected S55's ErrRegressionFixtureCorrupt unchanged, got %v", err)
 			}
 		}, false},
 		{"fixture bad json", func(t *testing.T, harness *benchContributionHarness) {
+			t.Helper()
+
 			harness.writeRaw(t, benchContributionTestFixturePath, `{not json`)
 		}, apperrors.ExitCodeInternalError, func(t *testing.T, err error) {
+			t.Helper()
+
 			var corrupt *apperrors.ErrRegressionFixtureCorrupt
 			if !errors.As(err, &corrupt) {
 				t.Errorf("expected S55's ErrRegressionFixtureCorrupt unchanged, got %v", err)
 			}
 		}, false},
 		{"intent missing", func(t *testing.T, harness *benchContributionHarness) {
+			t.Helper()
+
 			harness.deleteRaw(t, "intent.yaml")
 		}, apperrors.ExitCodeNotFound, func(t *testing.T, err error) {
+			t.Helper()
+
 			var missing *apperrors.ErrBenchContributionInputMissing
 			if !errors.As(err, &missing) || missing.Artifact != "intent.yaml" {
 				t.Errorf("expected ErrBenchContributionInputMissing for intent.yaml, got %v", err)
 			}
 		}, false},
 		{"intent malformed", func(t *testing.T, harness *benchContributionHarness) {
+			t.Helper()
+
 			harness.writeRaw(t, "intent.yaml", "schema_version: 1\ngoal: [unclosed\n")
 		}, apperrors.ExitCodeInternalError, func(t *testing.T, err error) {
+			t.Helper()
+
 			var loading *apperrors.ErrLoadingBenchContributionInput
 			var decodeError *repositories.IntentDecodeError
 			if !errors.As(err, &loading) || loading.Artifact != "intent.yaml" || !errors.As(err, &decodeError) {
@@ -209,16 +229,24 @@ func TestContributeRejectsMissingOrBrokenInputs(t *testing.T) {
 			}
 		}, true},
 		{"intent unreadable", func(t *testing.T, harness *benchContributionHarness) {
+			t.Helper()
+
 			harness.store.failReadPath = "intent.yaml"
 		}, apperrors.ExitCodeInternalError, func(t *testing.T, err error) {
+			t.Helper()
+
 			var loading *apperrors.ErrLoadingBenchContributionInput
 			if !errors.As(err, &loading) || loading.Artifact != "intent.yaml" || !errors.Is(err, testutil.ErrDiskFull) {
 				t.Errorf("expected ErrLoadingBenchContributionInput for intent.yaml wrapping the disk error, got %v", err)
 			}
 		}, true},
 		{"spec missing", func(t *testing.T, harness *benchContributionHarness) {
+			t.Helper()
+
 			harness.deleteRaw(t, models.DefaultSpecPath)
 		}, apperrors.ExitCodeNotFound, func(t *testing.T, err error) {
+			t.Helper()
+
 			var missing *apperrors.ErrSpecNotFound
 			if !errors.As(err, &missing) {
 				t.Errorf("expected S05's ErrSpecNotFound unchanged, got %v", err)
@@ -314,7 +342,7 @@ func TestContributeRefusesFixtureHashesThatAreBlankOrPrefixed(t *testing.T) {
 	testCases := map[string]func(specHash string) string{
 		"blank":           func(specHash string) string { return "" },
 		"sha256: prefix":  func(specHash string) string { return "sha256:" + specHash },
-		"upper-case hash": func(specHash string) string { return strings.ToUpper(specHash) },
+		"upper-case hash": strings.ToUpper,
 	}
 
 	for name, fixtureHash := range testCases {
@@ -565,12 +593,12 @@ func TestContributeRemovesPartialFilesWhenSavingFails(t *testing.T) {
 		_, err := harness.contribute()
 
 		var saving *apperrors.ErrSavingBenchContribution
-		if !errors.As(err, &saving) || !errors.Is(err, testutil.ErrDiskFull) || errors.Is(err, benchContributionTestDeleteError) {
+		if !errors.As(err, &saving) || !errors.Is(err, testutil.ErrDiskFull) || errors.Is(err, errBenchContributionTestDeleteError) {
 			t.Errorf("expected the write error returned, not the delete error, got %v", err)
 		}
 		warnedAboutDelete := false
 		for _, record := range harness.logRecords(t) {
-			recordJSON, _ := json.Marshal(record)
+			recordJSON := requireMarshalJSON(t, record)
 			if record["level"] == "WARN" && strings.Contains(string(recordJSON), "delete refused") {
 				warnedAboutDelete = true
 			}

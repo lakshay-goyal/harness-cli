@@ -158,7 +158,7 @@ func TestClassifyRequestRejectsARefusalWithOnlyBlankReasons(t *testing.T) {
 
 	verdict, err := service.ClassifyRequest(context.Background(), policyTestBenignGoal)
 
-	policyRequireClassifierFailed(t, err, "malformed_output")
+	_ = policyRequireClassifierFailed(t, err, "malformed_output")
 	policyRequireZeroVerdict(t, verdict)
 }
 
@@ -171,7 +171,7 @@ func TestClassifierReasonsDropBlankOnesBeforeTheCapAndCutByRune(t *testing.T) {
 
 		verdict, err := service.ClassifyRequest(context.Background(), policyTestBenignGoal)
 
-		policyRequireRefused(t, err, "spam")
+		_ = policyRequireRefused(t, err, "spam")
 		if expectedReasons := []string{"first", "second", "third"}; !reflect.DeepEqual(verdict.Reasons, expectedReasons) {
 			t.Errorf("expected reasons %q, got %q", expectedReasons, verdict.Reasons)
 		}
@@ -182,7 +182,7 @@ func TestClassifierReasonsDropBlankOnesBeforeTheCapAndCutByRune(t *testing.T) {
 
 		verdict, err := service.ClassifyRequest(context.Background(), policyTestBenignGoal)
 
-		policyRequireRefused(t, err, "spam")
+		_ = policyRequireRefused(t, err, "spam")
 		if len(verdict.Reasons) != 1 || verdict.Reasons[0] != strings.Repeat("\u00e9", 300) || !utf8.ValidString(verdict.Reasons[0]) {
 			t.Errorf("expected one valid reason of 300 runes, got %q", verdict.Reasons)
 		}
@@ -210,7 +210,7 @@ func TestClassifyRequestRejectsOutputThatIsNotOneVerdictObject(t *testing.T) {
 
 			verdict, err := service.ClassifyRequest(context.Background(), policyTestBenignGoal)
 
-			policyRequireClassifierFailed(t, err, testCase.expectedReason)
+			_ = policyRequireClassifierFailed(t, err, testCase.expectedReason)
 			policyRequireZeroVerdict(t, verdict)
 		})
 	}

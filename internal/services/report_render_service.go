@@ -101,7 +101,10 @@ func NewReportRenderServiceWithDiagram(
 	specDiagramService SpecDiagramService,
 ) ReportRenderService {
 	service := NewReportRenderService(forgeReportRepository, projectReportRepository, forgeFileStore, projectFileStore, secretScanner, logger)
-	reportService := service.(*reportRenderService)
+	reportService, isReportService := service.(*reportRenderService)
+	if !isReportService {
+		return service
+	}
 	reportService.specService = specService
 	reportService.specDiagramService = specDiagramService
 	return reportService
@@ -389,8 +392,9 @@ func reportStatusView(status models.CheckStatus) statusView {
 		return statusView{"⛔", "infra error", "status-error"}
 	case models.CheckStatusSkipped:
 		return statusView{"–", "skipped", "status-skipped"}
+	default:
+		return statusView{"?", unknownValueText, "status-unknown"}
 	}
-	return statusView{"?", "unknown", "status-unknown"}
 }
 
 // reportMissingLayerView is the status of a layer that is not in the report.

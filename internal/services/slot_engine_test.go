@@ -25,16 +25,6 @@ func slotEngineFindState(t *testing.T, states []models.SlotState, slotID string)
 	return models.SlotState{}
 }
 
-// slotEngineHasState says whether a state for the slot id exists.
-func slotEngineHasState(states []models.SlotState, slotID string) bool {
-	for _, state := range states {
-		if state.Slot.ID == slotID {
-			return true
-		}
-	}
-	return false
-}
-
 // slotEngineStateIDs lists the slot ids of the states in order.
 func slotEngineStateIDs(states []models.SlotState) []string {
 	ids := []string{}

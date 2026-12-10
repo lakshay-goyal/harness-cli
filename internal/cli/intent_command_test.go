@@ -338,11 +338,15 @@ func TestIntentCommandsExitCodesOnErrors(t *testing.T) {
 
 // emptyStoreForCommandTest is a store with no intent.yaml.
 func emptyStoreForCommandTest(t *testing.T) storage.FileStore {
+	t.Helper()
+
 	return storage.NewMemoryFileStore()
 }
 
 // fixtureStoreForCommandTest holds the PRD §7.1 fixture.
 func fixtureStoreForCommandTest(t *testing.T) storage.FileStore {
+	t.Helper()
+
 	fileStore := storage.NewMemoryFileStore()
 	writeIntentFileForCommandTest(t, fileStore, testutil.JobSearchIntentYAML)
 	return fileStore
@@ -350,6 +354,8 @@ func fixtureStoreForCommandTest(t *testing.T) storage.FileStore {
 
 // malformedStoreForCommandTest holds the fixture with a typo key.
 func malformedStoreForCommandTest(t *testing.T) storage.FileStore {
+	t.Helper()
+
 	fileStore := storage.NewMemoryFileStore()
 	writeIntentFileForCommandTest(t, fileStore, strings.Replace(testutil.JobSearchIntentYAML, "autonomy: L1", "autonmy: L1", 1))
 	return fileStore
@@ -357,6 +363,8 @@ func malformedStoreForCommandTest(t *testing.T) storage.FileStore {
 
 // unreadableStoreForCommandTest says intent.yaml exists but cannot read it.
 func unreadableStoreForCommandTest(t *testing.T) storage.FileStore {
+	t.Helper()
+
 	return testutil.UnreadableIntentFileStore{FileStore: storage.NewMemoryFileStore()}
 }
 

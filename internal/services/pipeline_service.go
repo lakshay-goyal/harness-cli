@@ -209,6 +209,8 @@ func (service *pipelineService) planPipelineRun(run *pipelineRun, state *models.
 		run.goal = pipelineSavedGoal(state)
 	case models.PipelineModeResearch:
 		startPhase = models.PhaseResearch
+	default:
+		// forge new keeps the default start phase.
 	}
 
 	plan := pipelinePlan{lastPhase: pipelineLastPhase(run.request), endStatus: models.PipelineStatusStoppedAfter, projectMissing: projectMissing}
@@ -350,8 +352,9 @@ func (service *pipelineService) runStep(ctx context.Context, run *pipelineRun, p
 		return service.runVerifyStep(ctx)
 	case models.PhaseSimulate:
 		return service.runSimulateStep(ctx, run)
+	default:
+		return nil
 	}
-	return nil
 }
 
 // runIntakeStep interviews the user when there is no intent yet, then signs it after the user says yes.

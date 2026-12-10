@@ -110,8 +110,9 @@ func l1StopFor(nodeID string, layer models.LayerResult) (string, error) {
 	case models.CheckStatusUnknown, models.CheckStatusSkipped:
 		reason := firstL1Note(layer)
 		return reason, apperrors.NewErrBuildInconclusive(nodeID, reason)
+	default:
+		return "", apperrors.NewErrBuildInfrastructure(nodeID, firstL1Note(layer))
 	}
-	return "", apperrors.NewErrBuildInfrastructure(nodeID, firstL1Note(layer))
 }
 
 // firstL1Failure is the node's first failure, or a stand-in when the runner reported none.

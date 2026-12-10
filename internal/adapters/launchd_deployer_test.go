@@ -1,6 +1,7 @@
 package adapters_test
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"os"
@@ -135,7 +136,7 @@ func TestLaunchdDeployerBootsOutThenBootstraps(t *testing.T) {
 		}
 		writtenPlist, err := os.ReadFile(plistPath)
 		expectedPlist, renderError := adapters.RenderLaunchdPlist(entry)
-		if err != nil || renderError != nil || string(writtenPlist) != string(expectedPlist) {
+		if err != nil || renderError != nil || !bytes.Equal(writtenPlist, expectedPlist) {
 			t.Errorf("expected the rendered plist on disk, got %v / %v", err, renderError)
 		}
 		folderEntries, err := os.ReadDir(launchAgentsDirectory)

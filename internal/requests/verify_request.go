@@ -26,18 +26,39 @@ type VerifyRequest struct {
 
 // Validate checks the shape of the request (R01, R02).
 func (request VerifyRequest) Validate() error {
+	if err := request.validateLayerAndNodeNames(); err != nil {
+		return err
+	}
+	if err := request.validateNodeCombinations(); err != nil {
+		return err
+	}
+	return request.validateSamplesAndScope()
+}
+
+// validateLayerAndNodeNames checks the shape of --layer and --node.
+func (request VerifyRequest) validateLayerAndNodeNames() error {
 	if request.TopLayer != "" && !isVerifyLayerName(request.TopLayer) {
 		return apperrors.NewErrInvalidInput("layer", "must be one of L0, L1, L2, L3, L4")
 	}
 	if request.NodeID != "" && !isNodeIdentifier(request.NodeID) {
 		return apperrors.NewErrInvalidInput("node", "must be a node id like draft_post")
 	}
+	return nil
+}
+
+// validateNodeCombinations checks that --node is not mixed with a layer above L1 or with a scoped re-verify.
+func (request VerifyRequest) validateNodeCombinations() error {
 	if request.NodeID != "" && request.TopLayer != "" && request.TopLayer != verifyLayerL1 {
 		return apperrors.NewErrInvalidInput("node", "--node runs layers L0 and L1 only")
 	}
 	if request.NodeID != "" && len(request.ScopedNodeIDs) > 0 {
 		return apperrors.NewErrInvalidInput("node", "cannot be combined with a scoped re-verify")
 	}
+	return nil
+}
+
+// validateSamplesAndScope checks --k and the scoped node ids.
+func (request VerifyRequest) validateSamplesAndScope() error {
 	if request.K < 0 || request.K > MaxVerifySamples {
 		return apperrors.NewErrInvalidInput("k", "must be between 0 and 20")
 	}
@@ -77,19 +98,23 @@ func isVerifyLayerName(text string) bool {
 
 // isNodeIdentifier reports whether the text matches ^[a-z][a-z0-9_]{0,63}$, checked byte by byte.
 func isNodeIdentifier(text string) bool {
-	if len(text) == 0 || len(text) > maxVerifyNodeIDLength {
+	if text == "" || len(text) > maxVerifyNodeIDLength {
 		return false
 	}
 	if text[0] < 'a' || text[0] > 'z' {
 		return false
 	}
 	for index := 1; index < len(text); index++ {
-		character := text[index]
-		isLowerLetter := character >= 'a' && character <= 'z'
-		isDigit := character >= '0' && character <= '9'
-		if !isLowerLetter && !isDigit && character != '_' {
+		if !isNodeIdentifierCharacter(text[index]) {
 			return false
 		}
 	}
 	return true
+}
+
+// isNodeIdentifierCharacter reports whether a byte is a lower-case letter, a digit or an underscore.
+func isNodeIdentifierCharacter(character byte) bool {
+	isLowerLetter := character >= 'a' && character <= 'z'
+	isDigit := character >= '0' && character <= '9'
+	return isLowerLetter || isDigit || character == '_'
 }

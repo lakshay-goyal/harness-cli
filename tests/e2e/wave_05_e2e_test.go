@@ -385,7 +385,7 @@ func TestDiffComparesTwoSavedVariants(t *testing.T) {
 func waveFiveNodeIsReady(t *testing.T) {
 	t.Helper()
 
-	output, nodeError := exec.Command("node", "--version").Output()
+	output, nodeError := exec.CommandContext(t.Context(), "node", "--version").Output()
 	if nodeError != nil || !waveTwoVersionIsAtLeast(string(output), 22, 18) {
 		t.Skip("node >= 22.18 not available")
 	}

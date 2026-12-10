@@ -243,6 +243,8 @@ func (fixture *pipelineTestFixture) finishStep(phase models.ProjectPhase) error 
 		fixture.passRunningPhase(phase)
 	case models.PhaseStatusBlocked:
 		fixture.blockRunningPhase(phase, outcome.blockedReason)
+	case models.PhaseStatusPending, models.PhaseStatusRunning, models.PhaseStatusStale:
+		// These statuses leave the phase exactly as startPhase left it.
 	}
 	if outcome.afterStep != nil {
 		outcome.afterStep()

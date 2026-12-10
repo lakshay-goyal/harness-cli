@@ -83,7 +83,7 @@ func nodeConfigSetRawEnvironment(t *testing.T, value string) {
 	t.Helper()
 
 	t.Setenv(NodeCommandEnvName, "")
-	if err := os.Setenv(NodeCommandEnvName, value); err != nil {
+	if err := os.Setenv(NodeCommandEnvName, value); err != nil { //nolint:usetesting // t.Setenv would fail the test, but this helper must skip when the system refuses the value
 		t.Skipf("the operating system refuses a NUL byte in an environment value: %v", err)
 	}
 }

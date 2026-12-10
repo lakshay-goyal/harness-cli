@@ -91,14 +91,14 @@ func (service *monitoredDeployService) runPostRunStep(ctx context.Context, outco
 	// 3. Apply the failure policy.
 	result, err := service.failureNotificationService.NotifyAfterRun(ctx, FailureNotificationRequest{Outcome: outcome, Report: report})
 	if err != nil {
-		service.logger.Warn(postRunNotifyFailedLog, slog.String("error_code", postRunErrorCode(err)), slog.String("error", err.Error()))
+		service.logger.Warn(postRunNotifyFailedLog, "error_code", postRunErrorCode(err), "error", err.Error())
 	}
 
 	// 4. One summary line.
 	service.logger.Debug(postRunStepFinishedLog,
-		slog.String("run_id", outcome.RunID),
-		slog.Int("notifications_recorded", len(result.Recorded)),
-		slog.Bool("report_used", report != nil))
+		"run_id", outcome.RunID,
+		"notifications_recorded", len(result.Recorded),
+		"report_used", report != nil)
 }
 
 // checkMonitors calls CheckMonitors once. It returns nil when there is no usable report; a tripped monitor is
@@ -107,7 +107,7 @@ func (service *monitoredDeployService) checkMonitors(ctx context.Context) *model
 	report, err := service.monitorService.CheckMonitors(ctx)
 	var trippedError *apperrors.ErrMonitorTripped
 	if err != nil && !errors.As(err, &trippedError) {
-		service.logger.Warn(postRunMonitorFailedLog, slog.String("error_code", postRunErrorCode(err)), slog.String("error", err.Error()))
+		service.logger.Warn(postRunMonitorFailedLog, "error_code", postRunErrorCode(err), "error", err.Error())
 		return nil
 	}
 	if len(report.Checks) == 0 {

@@ -13,6 +13,10 @@ MIN_COVERAGE  := 60
 # The e2e package runs well over 150 tests against the real binary. Alone it takes about 6.5 minutes,
 # which is too close to Go's default 10-minute test timeout on a busy machine. See docs/testing.
 E2E_TIMEOUT   := 30m
+# The linter is pinned so every machine and CI report the same findings. It installs into ./bin.
+# Offline, `make lint` prints NOT RUN; in CI (CI is set) a linter that cannot install fails the build.
+GOLANGCI_LINT_VERSION := v2.16.0
+GOLANGCI_LINT         := $(BUILD_FOLDER)/golangci-lint
 
 .PHONY: help build run test test-e2e test-race test-sidecars test-runtime cover fmt fmt-check vet lint verify clean hooks
 
@@ -55,9 +59,13 @@ vet: ## Run go vet (including e2e files)
 	go vet ./...
 	go vet -tags e2e ./...
 
-lint: ## Run golangci-lint if it is installed
-	@if command -v golangci-lint >/dev/null 2>&1; then golangci-lint run ./...; \
-	else echo "lint: NOT RUN (golangci-lint is not installed)"; fi
+lint: ## Run the strict golangci-lint config (.golangci.yml); installs the pinned linter into ./bin
+	@if [ ! -x "$(GOLANGCI_LINT)" ] || ! "$(GOLANGCI_LINT)" version 2>/dev/null | grep -q "$(GOLANGCI_LINT_VERSION:v%=%)"; then \
+		echo "lint: installing golangci-lint $(GOLANGCI_LINT_VERSION) into $(BUILD_FOLDER)/"; \
+		GOBIN="$(CURDIR)/$(BUILD_FOLDER)" go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_LINT_VERSION) \
+			|| { echo "lint: NOT RUN (could not install golangci-lint $(GOLANGCI_LINT_VERSION))"; [ -z "$$CI" ] || exit 1; exit 0; }; \
+	fi; \
+	"$(GOLANGCI_LINT)" run ./...
 
 verify: fmt-check vet build test test-race test-e2e test-sidecars test-runtime cover lint ## Run every check (use before every PR)
 	@echo "verify: all checks above ran"

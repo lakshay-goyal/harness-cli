@@ -202,7 +202,7 @@ func (target *n8nTarget) mapN8nAction(spec *models.WorkflowSpec, node models.Spe
 		note := "set the URL and authentication for " + connectorName + "/" + operation + " in n8n"
 		return finishN8nNode(n8nMappedNode{mainNode: httpNode}, node, node.Kind, models.N8nNodeStatusNeedsSetup, []string{note})
 	}
-	connectorEntry := models.N8nNodeType{Type: connector.Type, TypeVersion: connector.TypeVersion, CredentialType: connector.CredentialType, Docs: connector.Docs}
+	connectorEntry := models.N8nNodeType(connector)
 	connectorNode := newN8nNode(spec.ID, node.ID, connectorEntry, map[string]any{})
 	connectorNode.Credentials = newN8nCredential(connector.CredentialType, connectorName)
 	note := "choose the " + operation + " operation of " + connectorName + " in n8n"
@@ -264,7 +264,7 @@ func splitN8nWaitDuration(timeout string) (int, string, bool) {
 	units := []struct {
 		name string
 		size time.Duration
-	}{{"days", 24 * time.Hour}, {"hours", time.Hour}, {"minutes", time.Minute}, {"seconds", time.Second}}
+	}{{"days", 24 * time.Hour}, {timeUnitHours, time.Hour}, {timeUnitMinutes, time.Minute}, {"seconds", time.Second}}
 	for _, unit := range units {
 		if duration%unit.size == 0 {
 			return int(duration / unit.size), unit.name, true
@@ -473,7 +473,7 @@ func findN8nDepths(spec *models.WorkflowSpec, triggerName string, rootNames []st
 		hasChanged := false
 		for _, edge := range spec.Edges {
 			fromDepth, isKnown := depthByName[edge[0]]
-			if !isKnown || edge[1] == triggerName || depthByName[edge[1]] >= fromDepth+1 {
+			if !isKnown || edge[1] == triggerName || depthByName[edge[1]] > fromDepth {
 				continue
 			}
 			depthByName[edge[1]] = fromDepth + 1
@@ -575,7 +575,7 @@ func sampleFromSchema(schemas map[string]models.JSONSchemaSubset, schemaName str
 		return map[string]any{}
 	}
 	sample := sampleOfSchema(schema, 0)
-	if object, isObject := sample.(map[string]any); isObject && schema.Type == "object" {
+	if object, isObject := sample.(map[string]any); isObject && schema.Type == schemaTypeObject {
 		return object
 	}
 	return map[string]any{"value": sample}
@@ -593,16 +593,16 @@ func sampleOfSchema(schema models.JSONSchemaSubset, depth int) any {
 			object[name] = sampleOfSchema(property, depth+1)
 		}
 		return object
-	case "array":
+	case schemaTypeArray:
 		if schema.Items == nil {
 			return []any{}
 		}
 		return []any{sampleOfSchema(*schema.Items, depth+1)}
-	case "string":
+	case schemaTypeString:
 		return sampleOfString(schema)
 	case "integer":
 		return 1
-	case "number":
+	case schemaTypeNumber:
 		return 1.5
 	case "boolean":
 		return true

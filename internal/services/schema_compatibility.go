@@ -190,7 +190,7 @@ func schemaStepIntoField(parentSchema models.JSONSchemaSubset, rootSchemaName st
 	if parentSchema.Type == "" {
 		return models.JSONSchemaSubset{}, false, "the bound value has no type"
 	}
-	if parentSchema.Type != "object" {
+	if parentSchema.Type != schemaTypeObject {
 		return models.JSONSchemaSubset{}, false, fmt.Sprintf("%q is inside a value of type %s, not an object", fieldName, parentSchema.Type)
 	}
 	fieldSchema, found := parentSchema.Properties[fieldName]

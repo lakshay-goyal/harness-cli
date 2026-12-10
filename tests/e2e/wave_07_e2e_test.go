@@ -246,7 +246,10 @@ func waveSevenPhaseStatus(t *testing.T, workingDirectory string, environment []s
 
 	statusOutput := waveFiveRunExpecting(t, workingDirectory, environment, 0, "status", "--json")
 	var status struct {
-		Phases []struct{ Phase, Status string } `json:"phases"`
+		Phases []struct {
+			Phase  string `json:"phase"`
+			Status string `json:"status"`
+		} `json:"phases"`
 	}
 	if err := json.Unmarshal([]byte(statusOutput), &status); err != nil {
 		t.Fatalf("status --json is not JSON: %v", err)
@@ -622,7 +625,7 @@ func waveSevenWriteRunLines(t *testing.T, workingDirectory string) {
 		lines = append(lines, string(encoded))
 	}
 	waveSixWriteForgeSubfolderFile(t, workingDirectory, "deploy/runs.jsonl", strings.Join(lines, "\n")+"\n")
-	failedRecord := fmt.Sprintf(`{"schema_version":1,"run_id":"run-6","version":"v1.0.0","spec_hash":"%s","mode":"live","status":"failed","started_at":"%s"}`,
+	failedRecord := fmt.Sprintf(`{"schema_version":1,"run_id":"run-6","version":"v1.0.0","spec_hash":%q,"mode":"live","status":"failed","started_at":%q}`,
 		strings.Repeat("a", 64), start.Add(60*time.Minute).Format(time.RFC3339))
 	waveSixWriteForgeSubfolderFile(t, workingDirectory, "runs/run-6/run.json", failedRecord)
 }

@@ -16,8 +16,8 @@ type verifyDependencyCheck struct {
 // Only HTMLWriter and AgentEvalRunner may be nil (R28, D15).
 func guardVerifyDependencies(dependencies VerifyDependencies) error {
 	checks := []verifyDependencyCheck{
-		{name: "PhaseService", missing: dependencies.PhaseService == nil},
-		{name: "SpecService", missing: dependencies.SpecService == nil},
+		{name: dependencyNamePhaseService, missing: dependencies.PhaseService == nil},
+		{name: dependencyNameSpecService, missing: dependencies.SpecService == nil},
 		{name: "IntentRepository", missing: dependencies.IntentRepository == nil},
 		{name: "LintService", missing: dependencies.LintService == nil},
 		{name: "CostService", missing: dependencies.CostService == nil},
@@ -32,7 +32,7 @@ func guardVerifyDependencies(dependencies VerifyDependencies) error {
 		{name: "TraceabilityService", missing: dependencies.TraceabilityService == nil},
 		{name: "ReportRepository", missing: dependencies.ReportRepository == nil},
 		{name: "Clock", missing: dependencies.Clock == nil},
-		{name: "Logger", missing: dependencies.Logger == nil},
+		{name: dependencyNameLogger, missing: dependencies.Logger == nil},
 	}
 	for _, check := range checks {
 		if check.missing {

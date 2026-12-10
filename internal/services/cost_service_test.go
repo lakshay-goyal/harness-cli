@@ -131,7 +131,7 @@ func TestPriceUsageReturnsUnknownModelPriceForUnlistedModels(t *testing.T) {
 	}
 
 	_, err := costTestPriceUsage(t, adapters.Usage{Model: "gpt\x1b"})
-	if costTestRequireUnknownModel(t, err); strings.Contains(err.Error(), "\x1b") || !strings.Contains(err.Error(), `"gpt\x1b"`) {
+	if _ = costTestRequireUnknownModel(t, err); strings.Contains(err.Error(), "\x1b") || !strings.Contains(err.Error(), `"gpt\x1b"`) {
 		t.Errorf("expected the model to be quoted without a raw control character, got %q", err.Error())
 	}
 }

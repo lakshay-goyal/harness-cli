@@ -22,7 +22,7 @@ const processHelperPidFileEnvName = "FORGE_TEST_HELPER_PID_FILE"
 
 // processHelperSpawnSleepingChild starts a sleeping child, writes its process id to the pid file, then sleeps too.
 func processHelperSpawnSleepingChild() int {
-	child := exec.Command(os.Args[0], processHelperRunPattern)
+	child := exec.CommandContext(context.Background(), os.Args[0], processHelperRunPattern)
 	child.Env = append(os.Environ(), processHelperModeEnvName+"="+processHelperModeSleep)
 	if err := child.Start(); err != nil {
 		return 98
@@ -37,7 +37,7 @@ func processHelperSpawnSleepingChild() int {
 
 // processHelperExitLeavingChild starts a sleeping child that shares stdout, prints, and exits 0 at once.
 func processHelperExitLeavingChild() int {
-	child := exec.Command(os.Args[0], processHelperRunPattern)
+	child := exec.CommandContext(context.Background(), os.Args[0], processHelperRunPattern)
 	child.Env = append(os.Environ(), processHelperModeEnvName+"="+processHelperModeSleep)
 	child.Stdout = os.Stdout
 	if err := child.Start(); err != nil {
@@ -49,7 +49,7 @@ func processHelperExitLeavingChild() int {
 
 // processHelperKillOwnProcess ends the fake program with SIGKILL.
 func processHelperKillOwnProcess() int {
-	syscall.Kill(os.Getpid(), syscall.SIGKILL)
+	_ = syscall.Kill(os.Getpid(), syscall.SIGKILL)
 	time.Sleep(time.Second)
 	return 0
 }

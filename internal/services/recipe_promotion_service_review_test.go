@@ -270,7 +270,7 @@ func TestReviewProposalsReturnsPrompterErrorAndKeepsEarlierDecisions(t *testing.
 
 	_, err := recipePromotionReview(harness, prompter)
 
-	if err != closedError || apperrors.ExitCodeFor(err) != apperrors.ExitCodeCancelled {
+	if !errors.Is(err, closedError) || apperrors.ExitCodeFor(err) != apperrors.ExitCodeCancelled {
 		t.Fatalf("expected the prompter error unchanged (exit 10), got %v", err)
 	}
 	firstSaved := harness.listProposals(recipePromotionOtherRecipeID)[0]
@@ -292,7 +292,7 @@ func TestReviewProposalsKeepsTheProposalPendingWhenTheReasonQuestionFails(t *tes
 
 	_, err := recipePromotionReview(harness, prompter)
 
-	if err != closedError {
+	if !errors.Is(err, closedError) {
 		t.Errorf("expected the prompter error unchanged, got %v", err)
 	}
 	if harness.listProposals(recipePromotionRecipeID)[0].Status != models.ProposalStatusPending || len(harness.writes) != 0 {
@@ -446,7 +446,7 @@ func TestReviewProposalsStopsWhenTheContextIsCancelled(t *testing.T) {
 
 	_, err := harness.service.ReviewProposals(ctx, prompter)
 
-	if err != context.Canceled || len(prompter.questions) != 0 || len(harness.writes) != 0 {
+	if !errors.Is(err, context.Canceled) || len(prompter.questions) != 0 || len(harness.writes) != 0 {
 		t.Errorf("expected context.Canceled, no question and no write, got %v, %v and %v", err, prompter.questions, harness.writes)
 	}
 }

@@ -74,10 +74,7 @@ func NewAcceptanceService(
 // outputs, saves the ratings as labels and records the simulation_accepted gate.
 func (service *acceptanceService) CollectAcceptance(ctx context.Context, simulationRunID string, prompter Prompter) (models.AcceptanceResult, error) {
 	// 1. Check the input before any file is read.
-	if err := guardGivenRunIDFormat(simulationRunID); err != nil {
-		return models.AcceptanceResult{}, err
-	}
-	if err := guardPrompterIsPresent(prompter); err != nil {
+	if err := guardAcceptanceInput(simulationRunID, prompter); err != nil {
 		return models.AcceptanceResult{}, err
 	}
 
@@ -726,23 +723,7 @@ func findFirstMissingKeyEntry(ledger []models.LedgerEntry) (int, bool) {
 // findFirstFaultedFireEntry returns the first ledger entry whose fire had a fault_injected or process_killed event.
 // An event is matched to the entry through the fire_run_id of that fire's fire_started events.
 func findFirstFaultedFireEntry(run models.SimulationOutputs) (int, bool) {
-	faultedFires := map[int]bool{}
-	runIDsOfFire := map[int]map[string]bool{}
-	for _, event := range run.Transcript {
-		data, decoded := decodeFireEventData(event)
-		if !decoded {
-			continue
-		}
-		if event.Type == acceptanceFaultInjectedEvent || event.Type == acceptanceProcessKilledEvent {
-			faultedFires[data.Fire] = true
-		}
-		if event.Type == acceptanceFireStartedEvent && data.FireRunID != "" {
-			if runIDsOfFire[data.Fire] == nil {
-				runIDsOfFire[data.Fire] = map[string]bool{}
-			}
-			runIDsOfFire[data.Fire][data.FireRunID] = true
-		}
-	}
+	faultedFires, runIDsOfFire := collectFaultedFires(run.Transcript)
 	for ledgerIndex, entry := range run.Ledger {
 		for fire := range faultedFires {
 			if runIDsOfFire[fire][entry.RunID] {
@@ -751,6 +732,33 @@ func findFirstFaultedFireEntry(run models.SimulationOutputs) (int, bool) {
 		}
 	}
 	return 0, false
+}
+
+// collectFaultedFires returns the fires that had a fault or a kill, and the fire_run_ids each fire started.
+func collectFaultedFires(transcript []models.TranscriptEvent) (map[int]bool, map[int]map[string]bool) {
+	faultedFires := map[int]bool{}
+	runIDsOfFire := map[int]map[string]bool{}
+	for _, event := range transcript {
+		data, decoded := decodeFireEventData(event)
+		if !decoded {
+			continue
+		}
+		if event.Type == acceptanceFaultInjectedEvent || event.Type == acceptanceProcessKilledEvent {
+			faultedFires[data.Fire] = true
+		}
+		if event.Type == acceptanceFireStartedEvent && data.FireRunID != "" {
+			addRunIDToFire(runIDsOfFire, data)
+		}
+	}
+	return faultedFires, runIDsOfFire
+}
+
+// addRunIDToFire remembers that a fire started a run id.
+func addRunIDToFire(runIDsOfFire map[int]map[string]bool, data acceptanceFireEventData) {
+	if runIDsOfFire[data.Fire] == nil {
+		runIDsOfFire[data.Fire] = map[string]bool{}
+	}
+	runIDsOfFire[data.Fire][data.FireRunID] = true
 }
 
 // decodeFireEventData reads fire and fire_run_id from an event; data that does not decode is ignored.

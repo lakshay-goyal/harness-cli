@@ -85,7 +85,7 @@ func (service *reportRenderService) diagramShownView(result SpecDiagramResult, s
 		view.Nodes = append(view.Nodes, diagramNodeRowView{ID: node.SpecID, Kind: node.Kind, Effects: node.Effects, Gate: gate})
 	}
 	for _, connection := range result.Connections {
-		view.Connections = append(view.Connections, diagramConnectionRowView{From: connection.From, To: connection.To})
+		view.Connections = append(view.Connections, diagramConnectionRowView(connection))
 	}
 	return view
 }

@@ -198,7 +198,7 @@ func TestWithAblationArgumentInsertsAfterExec(t *testing.T) {
 			if !reflect.DeepEqual(actual, testCase.expected) {
 				t.Errorf("expected %q, got %q", testCase.expected, actual)
 			}
-			if !reflect.DeepEqual(testCase.argv, original) && !(len(original) == 0 && len(testCase.argv) == 0) {
+			if !reflect.DeepEqual(testCase.argv, original) && (len(original) != 0 || len(testCase.argv) != 0) {
 				t.Errorf("expected the input to stay %q, got %q", original, testCase.argv)
 			}
 			if len(actual) > 0 && len(testCase.argv) > 0 {
@@ -461,7 +461,7 @@ func TestL1OnlyFixLoopFailureBlocksVerify(t *testing.T) {
 
 			actualReport, actualBlocked, err := fixLoop.VerifyUntilGreen(context.Background(), requests.VerifyRequest{})
 
-			if actualReport != testCase.report || actualBlocked != testCase.blocked || err != testCase.innerError {
+			if actualReport != testCase.report || actualBlocked != testCase.blocked || !errors.Is(err, testCase.innerError) {
 				t.Errorf("expected the wrapped results unchanged, got %v %v %v", actualReport, actualBlocked, err)
 			}
 			if len(phaseService.gates) != 0 || log.has("CompletePhase(verify)") {
@@ -504,7 +504,7 @@ func TestL1OnlyFixLoopReturnsStartPhaseErrorsUnchanged(t *testing.T) {
 
 	report, blocked, err := fixLoop.VerifyUntilGreen(context.Background(), requests.VerifyRequest{})
 
-	if err != startError {
+	if !errors.Is(err, startError) {
 		t.Errorf("expected the StartPhase error unchanged, got %v", err)
 	}
 	ablationRequireLogLine(t, logOutput, "level=ERROR", "ablation=l1-only")

@@ -1,6 +1,7 @@
 package mappers
 
 import (
+	"bytes"
 	"encoding/json"
 	"strings"
 	"testing"
@@ -72,7 +73,7 @@ func TestToABResultDTOCopiesFieldsAndEmptySlices(t *testing.T) {
 		if modelError != nil || dtoError != nil {
 			t.Fatalf("expected both to encode, got %v and %v", modelError, dtoError)
 		}
-		if string(dtoJSON) != string(modelJSON) {
+		if !bytes.Equal(dtoJSON, modelJSON) {
 			t.Errorf("expected the DTO JSON to equal the model JSON:\nwant %s\ngot  %s", modelJSON, dtoJSON)
 		}
 		if resultDTO.RunID != result.RunID || resultDTO.Verdict != result.Verdict || len(resultDTO.Pairs) != 2 {
@@ -122,12 +123,12 @@ func TestToABResultDTOCopiesTheAblation(t *testing.T) {
 		if modelError != nil || dtoError != nil {
 			t.Fatalf("expected both to encode, got %v and %v", modelError, dtoError)
 		}
-		if string(dtoJSON) != string(modelJSON) {
+		if !bytes.Equal(dtoJSON, modelJSON) {
 			t.Errorf("expected the DTO JSON to equal the model JSON:\nwant %s\ngot  %s", modelJSON, dtoJSON)
 		}
-		candidateIndex := strings.Index(string(dtoJSON), `"candidate":`)
-		ablationIndex := strings.Index(string(dtoJSON), `"ablation":"l1-only"`)
-		taskDirectoryIndex := strings.Index(string(dtoJSON), `"task_directory":`)
+		candidateIndex := bytes.Index(dtoJSON, []byte(`"candidate":`))
+		ablationIndex := bytes.Index(dtoJSON, []byte(`"ablation":"l1-only"`))
+		taskDirectoryIndex := bytes.Index(dtoJSON, []byte(`"task_directory":`))
 		if candidateIndex < 0 || ablationIndex < candidateIndex || taskDirectoryIndex < ablationIndex {
 			t.Errorf("expected \"ablation\" right after \"candidate\", got %s", dtoJSON)
 		}

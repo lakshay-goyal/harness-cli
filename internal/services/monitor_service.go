@@ -527,18 +527,10 @@ func (service *monitorService) judgeDrift(ctx context.Context, intent *models.In
 	if unknownMessage != "" {
 		return monitorUnknownDriftCheck(source, unknownMessage, service.thresholds), nil
 	}
-	criteria := monitorDriftCriteria(intent)
-	if len(criteria) == 0 {
-		return monitorUnknownDriftCheck(source, monitorNoCriteriaMessage, service.thresholds), nil
+	materials, unknownMessage := service.collectDriftMaterials(intent, finishedRuns, spansByRunID)
+	if unknownMessage != "" {
+		return monitorUnknownDriftCheck(source, unknownMessage, service.thresholds), nil
 	}
-	samples, unreadableRunID, err := service.driftSamples(finishedRuns, spansByRunID)
-	if err != nil {
-		return monitorUnknownDriftCheck(source, fmt.Sprintf(monitorUnreadableTrace, unreadableRunID, err), service.thresholds), nil
-	}
-	if len(samples) == 0 {
-		return monitorUnknownDriftCheck(source, monitorNoSampleMessage, service.thresholds), nil
-	}
-	materials := monitorDriftJudgeMaterials{Criteria: criteria, Samples: samples}
 
 	if err := ctx.Err(); err != nil {
 		return models.MonitorCheck{}, service.cancelled(err)
@@ -548,7 +540,7 @@ func (service *monitorService) judgeDrift(ctx context.Context, intent *models.In
 		return models.MonitorCheck{}, service.cancelled(err)
 	}
 	if err != nil {
-		return monitorUnknownDriftCheck(source, "the judge call failed: "+err.Error(), service.thresholds), nil
+		return monitorUnknownDriftCheck(source, "the judge call failed: "+err.Error(), service.thresholds), nil //nolint:nilerr // a failed judge call becomes an unknown drift check
 	}
 
 	passed, decided, err := ScoreDriftVerdict(result.VerdictJSON, monitorSampleRunIDs(materials.Samples), monitorCriterionIDs(materials.Criteria))
@@ -559,6 +551,24 @@ func (service *monitorService) judgeDrift(ctx context.Context, intent *models.In
 	check := CheckJudgeDrift(baseline, passed, decided, result.FellBack, service.thresholds)
 	check.Source = source
 	return check, nil
+}
+
+// collectDriftMaterials gathers the criteria and the samples the judge sees. It returns a message saying why
+// there is nothing to judge, or "" when there is.
+func (service *monitorService) collectDriftMaterials(intent *models.IntentContract, finishedRuns []models.RunIndexEntry,
+	spansByRunID map[string][]models.TraceSpan) (monitorDriftJudgeMaterials, string) {
+	criteria := monitorDriftCriteria(intent)
+	if len(criteria) == 0 {
+		return monitorDriftJudgeMaterials{}, monitorNoCriteriaMessage
+	}
+	samples, unreadableRunID, err := service.driftSamples(finishedRuns, spansByRunID)
+	if err != nil {
+		return monitorDriftJudgeMaterials{}, fmt.Sprintf(monitorUnreadableTrace, unreadableRunID, err)
+	}
+	if len(samples) == 0 {
+		return monitorDriftJudgeMaterials{}, monitorNoSampleMessage
+	}
+	return monitorDriftJudgeMaterials{Criteria: criteria, Samples: samples}, ""
 }
 
 // driftBaseline loads the latest verify report and its L4 pass rate. It returns a message saying why there is

@@ -1,6 +1,7 @@
 package services
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -167,19 +168,34 @@ func TestDeployRejectsBadTargetAndUnsupportedTriggers(t *testing.T) {
 		changeSpec    func(spec *models.WorkflowSpec, intent *models.IntentContract)
 		requireResult func(t *testing.T, err error)
 	}{
-		{name: "target n8n", target: "n8n", requireResult: func(t *testing.T, err error) { deployRequireInvalidField(t, err, "target") }},
-		{name: "blank target", target: "", requireResult: func(t *testing.T, err error) { deployRequireInvalidField(t, err, "target") }},
-		{name: "target in other case", target: "Local-Cron", requireResult: func(t *testing.T, err error) { deployRequireInvalidField(t, err, "target") }},
+		{name: "target n8n", target: "n8n", requireResult: func(t *testing.T, err error) {
+			t.Helper()
+			deployRequireInvalidField(t, err, "target")
+		}},
+		{name: "blank target", target: "", requireResult: func(t *testing.T, err error) {
+			t.Helper()
+			deployRequireInvalidField(t, err, "target")
+		}},
+		{name: "target in other case", target: "Local-Cron", requireResult: func(t *testing.T, err error) {
+			t.Helper()
+			deployRequireInvalidField(t, err, "target")
+		}},
 		{name: "webhook trigger", target: models.DeployTargetLocalCron,
 			changeSpec: func(spec *models.WorkflowSpec, intent *models.IntentContract) {
 				spec.Trigger = models.SpecTrigger{Type: models.SpecTriggerWebhook}
 			},
-			requireResult: func(t *testing.T, err error) { deployRequireUnsupportedTrigger(t, err, "webhook") }},
+			requireResult: func(t *testing.T, err error) {
+				t.Helper()
+				deployRequireUnsupportedTrigger(t, err, "webhook")
+			}},
 		{name: "manual trigger", target: models.DeployTargetLocalCron,
 			changeSpec: func(spec *models.WorkflowSpec, intent *models.IntentContract) {
 				spec.Trigger = models.SpecTrigger{Type: models.SpecTriggerManual}
 			},
-			requireResult: func(t *testing.T, err error) { deployRequireUnsupportedTrigger(t, err, "manual") }},
+			requireResult: func(t *testing.T, err error) {
+				t.Helper()
+				deployRequireUnsupportedTrigger(t, err, "manual")
+			}},
 		{name: "bad cron", target: models.DeployTargetLocalCron,
 			changeSpec:    func(spec *models.WorkflowSpec, intent *models.IntentContract) { spec.Trigger.Cron = "61 * * * *" },
 			requireResult: deployRequireInvalidSchedule},
@@ -408,7 +424,7 @@ func TestDeployRefusesWhenAlreadyDeployedAndReplacesUndeployed(t *testing.T) {
 			}
 			deployRequireExitCode(t, err, apperrors.ExitCodeConflict)
 			after, _ := fixture.forgeMemory.ReadFile("deploy/deployment.json")
-			if string(before) != string(after) || len(fixture.deployer.installedEntries) != 0 {
+			if !bytes.Equal(before, after) || len(fixture.deployer.installedEntries) != 0 {
 				t.Errorf("expected nothing changed and nothing installed")
 			}
 		})

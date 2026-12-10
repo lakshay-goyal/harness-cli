@@ -122,7 +122,7 @@ func TestCoreJudgeVerdictRules(t *testing.T) {
 
 		result, err := adapters.NewCoreJudgeAdapter(core, codexJudgeProfile()).Judge(context.Background(), codexJudgeValidRequest())
 
-		if err != upstream {
+		if !errors.Is(err, upstream) {
 			t.Errorf("expected the same error, got %v", err)
 		}
 		if len(result.VerdictJSON) != 0 {

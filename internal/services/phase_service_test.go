@@ -115,6 +115,29 @@ func requireNoError(t *testing.T, err error, action string) {
 	}
 }
 
+// requireMarshalJSON encodes a test value as JSON and stops the test when that fails.
+func requireMarshalJSON(t *testing.T, value any) []byte {
+	t.Helper()
+
+	encoded, err := json.Marshal(value)
+	if err != nil {
+		t.Fatalf("json.Marshal failed: %v", err)
+	}
+	return encoded
+}
+
+// isJSONTrue reports whether a decoded JSON value is the boolean true.
+func isJSONTrue(value any) bool {
+	flag, isBool := value.(bool)
+	return isBool && flag
+}
+
+// isJSONFalse reports whether a decoded JSON value is the boolean false.
+func isJSONFalse(value any) bool {
+	flag, isBool := value.(bool)
+	return isBool && !flag
+}
+
 // requireExitCode checks the exit code the CLI would use for err.
 func requireExitCode(t *testing.T, err error, expectedExitCode int) {
 	t.Helper()
@@ -502,7 +525,7 @@ func TestRecordGateRejectsInvalidInput(t *testing.T) {
 
 			err := service.RecordGate(models.GateRecord{Gate: testCase.gate, Decision: testCase.decision, DecidedBy: testCase.decidedBy})
 
-			requireInvalidInputField(t, err, testCase.expectedField)
+			_ = requireInvalidInputField(t, err, testCase.expectedField)
 			requireStoredBytesUnchanged(t, fileStore, testStateFileName, stateBefore)
 			if auditEntries := listStoredAudit(t, fileStore); len(auditEntries) != 0 {
 				t.Errorf("expected no audit entry, got %+v", auditEntries)
@@ -570,6 +593,8 @@ func TestCompletePhaseWithoutApprovalForThisRunReturnsGateNotApproved(t *testing
 		{
 			name: "no record",
 			arrange: func(t *testing.T, service PhaseService, clock *testClock) {
+				t.Helper()
+
 				requireNoError(t, service.StartPhase(models.PhaseIntake), "starting intake")
 			},
 			expectedLatestDecision: "none",
@@ -577,6 +602,8 @@ func TestCompletePhaseWithoutApprovalForThisRunReturnsGateNotApproved(t *testing
 		{
 			name: "rejected",
 			arrange: func(t *testing.T, service PhaseService, clock *testClock) {
+				t.Helper()
+
 				requireNoError(t, service.StartPhase(models.PhaseIntake), "starting intake")
 				requireNoError(t, service.RecordGate(gateDecision(models.GateDecisionRejected)), "rejecting")
 			},
@@ -585,6 +612,8 @@ func TestCompletePhaseWithoutApprovalForThisRunReturnsGateNotApproved(t *testing
 		{
 			name: "approved then rejected",
 			arrange: func(t *testing.T, service PhaseService, clock *testClock) {
+				t.Helper()
+
 				requireNoError(t, service.StartPhase(models.PhaseIntake), "starting intake")
 				requireNoError(t, service.RecordGate(gateDecision(models.GateDecisionApproved)), "approving")
 				clock.advance(time.Minute)
@@ -595,6 +624,8 @@ func TestCompletePhaseWithoutApprovalForThisRunReturnsGateNotApproved(t *testing
 		{
 			name: "approved in an earlier run",
 			arrange: func(t *testing.T, service PhaseService, clock *testClock) {
+				t.Helper()
+
 				approveAndCompleteIntake(t, service)
 				clock.advance(time.Hour)
 				requireNoError(t, service.StartPhase(models.PhaseIntake), "re-running intake")
@@ -644,8 +675,10 @@ func TestCompleteOrBlockPhaseWhenNotRunningReturnsPhaseNotRunning(t *testing.T) 
 		expectedStatus string
 	}{
 		{
-			name:           "complete a pending phase",
-			arrange:        func(t *testing.T, service PhaseService) {},
+			name: "complete a pending phase",
+			arrange: func(t *testing.T, service PhaseService) {
+				t.Helper()
+			},
 			act:            func(service PhaseService) error { return service.CompletePhase(models.PhaseIntake) },
 			expectedStatus: "pending",
 		},
@@ -656,8 +689,10 @@ func TestCompleteOrBlockPhaseWhenNotRunningReturnsPhaseNotRunning(t *testing.T) 
 			expectedStatus: "passed",
 		},
 		{
-			name:           "block a pending phase",
-			arrange:        func(t *testing.T, service PhaseService) {},
+			name: "block a pending phase",
+			arrange: func(t *testing.T, service PhaseService) {
+				t.Helper()
+			},
 			act:            func(service PhaseService) error { return service.BlockPhase(models.PhaseIntake, "no sources") },
 			expectedStatus: "pending",
 		},
@@ -713,7 +748,7 @@ func TestBlockPhaseWithBlankReasonReturnsInvalidInput(t *testing.T) {
 
 	err := service.BlockPhase(models.PhaseIntake, "   ")
 
-	requireInvalidInputField(t, err, "reason")
+	_ = requireInvalidInputField(t, err, "reason")
 	if err.Error() != "invalid reason: is required" {
 		t.Errorf("unexpected message %q", err.Error())
 	}
@@ -772,7 +807,7 @@ func TestAddBuildCostRejectsInvalidAmounts(t *testing.T) {
 
 			err := service.AddBuildCost(testCase.costUSD)
 
-			requireInvalidInputField(t, err, "cost_usd")
+			_ = requireInvalidInputField(t, err, "cost_usd")
 			if err.Error() != "invalid cost_usd: must be a finite amount of 0 or more" {
 				t.Errorf("unexpected message %q", err.Error())
 			}
@@ -867,6 +902,8 @@ func TestBlockOrStartPhaseWhenAuditAppendFailsLeavesStateUnchanged(t *testing.T)
 		{
 			name: "BlockPhase",
 			arrange: func(t *testing.T, fileStore *storage.MemoryFileStore) {
+				t.Helper()
+
 				state := newVersionTwoState("")
 				state.Phases[models.PhaseIntake] = runningPhase(testutil.FixedTime)
 				saveState(t, fileStore, state)
@@ -876,6 +913,8 @@ func TestBlockOrStartPhaseWhenAuditAppendFailsLeavesStateUnchanged(t *testing.T)
 		{
 			name: "StartPhase marking later phases stale",
 			arrange: func(t *testing.T, fileStore *storage.MemoryFileStore) {
+				t.Helper()
+
 				saveState(t, fileStore, newVersionTwoState(models.PhaseDesign))
 			},
 			act: func(service PhaseService) error { return service.StartPhase(models.PhaseResearch) },
@@ -1036,7 +1075,7 @@ func TestPhaseServiceRejectsUnknownPhase(t *testing.T) {
 
 			err := testCase.act(service)
 
-			requireInvalidInputField(t, err, "phase")
+			_ = requireInvalidInputField(t, err, "phase")
 			if err.Error() != `invalid phase: unknown phase "review"` {
 				t.Errorf("unexpected message %q", err.Error())
 			}
@@ -1155,7 +1194,7 @@ func TestPhaseServiceMatchesPhaseNamesExactly(t *testing.T) {
 
 			err := service.StartPhase(testCase.phase)
 
-			requireInvalidInputField(t, err, "phase")
+			_ = requireInvalidInputField(t, err, "phase")
 			requireStoredBytesUnchanged(t, fileStore, testStateFileName, stateBefore)
 		})
 	}
@@ -1186,7 +1225,7 @@ func TestRecordGateMatchesNamesExactly(t *testing.T) {
 
 			err := service.RecordGate(models.GateRecord{Gate: testCase.gate, Decision: testCase.decision, DecidedBy: testCase.decidedBy})
 
-			requireInvalidInputField(t, err, testCase.expectedField)
+			_ = requireInvalidInputField(t, err, testCase.expectedField)
 			if auditEntries := listStoredAudit(t, fileStore); len(auditEntries) != 0 {
 				t.Errorf("expected no audit entry, got %+v", auditEntries)
 			}
@@ -1264,7 +1303,7 @@ func TestAddBuildCostAcceptsZeroAndRejectsAnOverflowingTotal(t *testing.T) {
 
 		err := service.AddBuildCost(math.MaxFloat64)
 
-		requireInvalidInputField(t, err, "cost_usd")
+		_ = requireInvalidInputField(t, err, "cost_usd")
 		if cost := loadStoredState(t, fileStore).BuildCostUSD; cost != math.MaxFloat64 {
 			t.Errorf("expected the cost unchanged, got %v", cost)
 		}
@@ -1280,7 +1319,7 @@ func TestBlockPhaseTreatsUnicodeSpaceAsBlankAndKeepsInnerNewlines(t *testing.T) 
 
 		err := service.BlockPhase(models.PhaseIntake, "\u00a0\u2003\u00a0")
 
-		requireInvalidInputField(t, err, "reason")
+		_ = requireInvalidInputField(t, err, "reason")
 	})
 
 	t.Run("inner newline kept", func(t *testing.T) {
@@ -1492,6 +1531,8 @@ func TestStateSaveFailureAfterAuditAppendLeavesStateUnchanged(t *testing.T) {
 		{
 			name: "BlockPhase",
 			arrange: func(t *testing.T, fileStore *storage.MemoryFileStore) {
+				t.Helper()
+
 				state := newVersionTwoState("")
 				state.Phases[models.PhaseIntake] = runningPhase(testutil.FixedTime)
 				saveState(t, fileStore, state)
@@ -1502,6 +1543,8 @@ func TestStateSaveFailureAfterAuditAppendLeavesStateUnchanged(t *testing.T) {
 		{
 			name: "StartPhase marking later phases stale",
 			arrange: func(t *testing.T, fileStore *storage.MemoryFileStore) {
+				t.Helper()
+
 				saveState(t, fileStore, newVersionTwoState(models.PhaseDesign))
 			},
 			act:               func(service PhaseService) error { return service.StartPhase(models.PhaseResearch) },

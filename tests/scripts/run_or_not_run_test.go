@@ -82,7 +82,7 @@ func runScript(t *testing.T, binDirectory string, arguments ...string) scriptRes
 	if err != nil {
 		t.Fatalf("could not find the script: %v", err)
 	}
-	command := exec.Command(scriptPath, arguments...)
+	command := exec.CommandContext(t.Context(), scriptPath, arguments...)
 	command.Env = []string{"PATH=" + binDirectory + ":/usr/bin:/bin", "HOME=" + t.TempDir()}
 	var output bytes.Buffer
 	command.Stdout = &output

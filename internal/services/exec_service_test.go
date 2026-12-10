@@ -26,11 +26,11 @@ const (
 	execTestSecret        = "sk-live-0123456789"
 )
 
-// execTestNotUsedError is returned by fake methods Exec must never call.
-var execTestNotUsedError = errors.New("not used by forge exec")
+// errExecTestNotUsedError is returned by fake methods Exec must never call.
+var errExecTestNotUsedError = errors.New("not used by forge exec")
 
-// execTestWriteError is what the failing stdout writer returns.
-var execTestWriteError = errors.New("broken pipe")
+// errExecTestWriteError is what the failing stdout writer returns.
+var errExecTestWriteError = errors.New("broken pipe")
 
 // execTestRandomSource returns the three random bytes that make execTestRunID.
 func execTestRandomSource() io.Reader {
@@ -54,17 +54,17 @@ type execFakePipelineService struct {
 
 // RunNew is never used by forge exec.
 func (service *execFakePipelineService) RunNew(ctx context.Context, goal string, prompter Prompter, sink adapters.EventSink) error {
-	return execTestNotUsedError
+	return errExecTestNotUsedError
 }
 
 // Resume is never used by forge exec.
 func (service *execFakePipelineService) Resume(ctx context.Context, prompter Prompter, sink adapters.EventSink) error {
-	return execTestNotUsedError
+	return errExecTestNotUsedError
 }
 
 // RunResearch is never used by forge exec.
 func (service *execFakePipelineService) RunResearch(ctx context.Context, prompter Prompter, sink adapters.EventSink) error {
-	return execTestNotUsedError
+	return errExecTestNotUsedError
 }
 
 // RunPipeline records the call, emits the events, asks the questions and returns the scripted outcome.
@@ -102,37 +102,37 @@ func (phase *execFakePhaseService) CurrentState() (*models.ProjectState, error) 
 
 // StartPhase is never used by forge exec.
 func (phase *execFakePhaseService) StartPhase(projectPhase models.ProjectPhase) error {
-	return execTestNotUsedError
+	return errExecTestNotUsedError
 }
 
 // RecordGate is never used by forge exec.
 func (phase *execFakePhaseService) RecordGate(gate models.GateRecord) error {
-	return execTestNotUsedError
+	return errExecTestNotUsedError
 }
 
 // CompletePhase is never used by forge exec.
 func (phase *execFakePhaseService) CompletePhase(projectPhase models.ProjectPhase) error {
-	return execTestNotUsedError
+	return errExecTestNotUsedError
 }
 
 // BlockPhase is never used by forge exec.
 func (phase *execFakePhaseService) BlockPhase(projectPhase models.ProjectPhase, reason string) error {
-	return execTestNotUsedError
+	return errExecTestNotUsedError
 }
 
 // AddBuildCost is never used by forge exec.
 func (phase *execFakePhaseService) AddBuildCost(costUSD float64) error {
-	return execTestNotUsedError
+	return errExecTestNotUsedError
 }
 
 // AppendAudit is never used by forge exec.
 func (phase *execFakePhaseService) AppendAudit(entry models.AuditEntry) error {
-	return execTestNotUsedError
+	return errExecTestNotUsedError
 }
 
 // ListAudit is never used by forge exec.
 func (phase *execFakePhaseService) ListAudit() ([]models.AuditEntry, error) {
-	return nil, execTestNotUsedError
+	return nil, errExecTestNotUsedError
 }
 
 // execFakeInputOpener returns scripted answer sources, personas and schemas, and records what was opened.
@@ -212,7 +212,7 @@ type execTestFailingWriter struct {
 	written      bytes.Buffer
 }
 
-// Write keeps what still fits and then returns execTestWriteError.
+// Write keeps what still fits and then returns errExecTestWriteError.
 func (writer *execTestFailingWriter) Write(data []byte) (int, error) {
 	remaining := writer.allowedBytes - writer.written.Len()
 	if len(data) <= remaining {
@@ -221,9 +221,9 @@ func (writer *execTestFailingWriter) Write(data []byte) (int, error) {
 	}
 	if remaining > 0 {
 		writer.written.Write(data[:remaining])
-		return remaining, execTestWriteError
+		return remaining, errExecTestWriteError
 	}
-	return 0, execTestWriteError
+	return 0, errExecTestWriteError
 }
 
 // execTestRedactor replaces one word in every text it sees.
@@ -411,7 +411,7 @@ func TestExecWithBadInputsWritesFailedResultWithoutRunningPipeline(t *testing.T)
 
 			standardOutput, result, err := execTestRun(t, dependencies, testCase.request)
 
-			if testCase.expectedError != nil && err != testCase.expectedError {
+			if testCase.expectedError != nil && !errors.Is(err, testCase.expectedError) {
 				t.Errorf("expected the error unchanged (%v), got %v", testCase.expectedError, err)
 			}
 			if apperrors.ExitCodeFor(err) != testCase.expectedExitCode {
@@ -531,7 +531,7 @@ func TestExecReturnsPipelineErrorUnchangedAndReportsItsExitCode(t *testing.T) {
 
 			standardOutput, result, err := execTestRun(t, execTestDependencies(pipeline), request)
 
-			if err != testCase.err {
+			if !errors.Is(err, testCase.err) {
 				t.Errorf("expected the pipeline error unchanged (%v), got %v", testCase.err, err)
 			}
 			resultLine, rawResultLine := execTestResultLine(t, standardOutput)
@@ -660,7 +660,7 @@ func TestExecChecksResultAgainstOutputSchema(t *testing.T) {
 			if !testCase.expectedValid && len(resultLine.OutputSchema.Failures) == 0 {
 				t.Errorf("expected failures for an invalid result, got %s", rawResultLine)
 			}
-			if testCase.pipelineError != nil && err != testCase.pipelineError {
+			if testCase.pipelineError != nil && !errors.Is(err, testCase.pipelineError) {
 				t.Errorf("expected the pipeline error first, got %v", err)
 			}
 			var mismatchError *apperrors.ErrExecOutputSchemaMismatch
@@ -711,12 +711,12 @@ func TestExecWhenStdoutFailsReturnsOutputFailed(t *testing.T) {
 				t.Errorf("expected the returned result to carry exec_output_failed, got %q", result.ErrorCode)
 			}
 			if testCase.pipelineError != nil {
-				if err != testCase.pipelineError {
+				if !errors.Is(err, testCase.pipelineError) {
 					t.Errorf("expected the pipeline error unchanged, got %v", err)
 				}
 			} else {
 				var outputFailed *apperrors.ErrExecOutputFailed
-				if !errors.As(err, &outputFailed) || !errors.Is(err, execTestWriteError) {
+				if !errors.As(err, &outputFailed) || !errors.Is(err, errExecTestWriteError) {
 					t.Errorf("expected ErrExecOutputFailed wrapping the write error, got %T: %v", err, err)
 				}
 				if apperrors.ExitCodeFor(err) != apperrors.ExitCodeInternalError {
@@ -726,7 +726,7 @@ func TestExecWhenStdoutFailsReturnsOutputFailed(t *testing.T) {
 			if writer.written.Len() > testCase.allowedBytes {
 				t.Errorf("expected nothing written after the failure, got %d bytes", writer.written.Len())
 			}
-			if !strings.Contains(logOutput.String(), execTestWriteError.Error()) {
+			if !strings.Contains(logOutput.String(), errExecTestWriteError.Error()) {
 				t.Errorf("expected the write error logged, got %q", logOutput.String())
 			}
 		})
@@ -813,7 +813,7 @@ func TestExecWhenCancelledWritesStoppedResult(t *testing.T) {
 
 			_, err := NewExecService(execTestDependencies(pipeline)).Exec(ctx, execTestRequest(), &standardOutput)
 
-			if err != cancelError {
+			if !errors.Is(err, cancelError) {
 				t.Errorf("expected the pipeline's cancel error unchanged, got %v", err)
 			}
 			if apperrors.ExitCodeFor(err) != apperrors.ExitCodeCancelled {
@@ -1079,15 +1079,15 @@ func TestExecSendsPrompterEventsToTheEventLog(t *testing.T) {
 	}
 }
 
-// execTestEventLogError is what the failing event log returns.
-var execTestEventLogError = errors.New("event log disk full")
+// errExecTestEventLogError is what the failing event log returns.
+var errExecTestEventLogError = errors.New("event log disk full")
 
 // execTestFailingEventSink fails every event.
 type execTestFailingEventSink struct{}
 
-// Emit always returns execTestEventLogError.
+// Emit always returns errExecTestEventLogError.
 func (sink execTestFailingEventSink) Emit(event adapters.Event) error {
-	return execTestEventLogError
+	return errExecTestEventLogError
 }
 
 // T18 (R13, E17; review F03, F07): with --persona and a broken stdout, the persona still answers every question,
@@ -1115,7 +1115,7 @@ func TestExecWithPersonaWhenStdoutFailsStillAnswersAndReturnsOutputFailed(t *tes
 		t.Errorf("expected the persona's hidden answer, got %v", pipeline.answers[0].Values)
 	}
 	var outputFailed *apperrors.ErrExecOutputFailed
-	if !errors.As(err, &outputFailed) || !errors.Is(err, execTestWriteError) {
+	if !errors.As(err, &outputFailed) || !errors.Is(err, errExecTestWriteError) {
 		t.Errorf("expected ErrExecOutputFailed wrapping the write error, got %T: %v", err, err)
 	}
 	if result.ExitCode != apperrors.ExitCodeInternalError || result.ErrorCode != "exec_output_failed" {
@@ -1160,7 +1160,7 @@ func TestExecWhenTheEventLogFailsLogsAndKeepsRunning(t *testing.T) {
 			if len(pipeline.answers) != 1 {
 				t.Errorf("expected the question answered, got %v (errors %v)", pipeline.answers, pipeline.askErrors)
 			}
-			if !strings.Contains(logOutput.String(), "could not send a forge exec question or answer event") || !strings.Contains(logOutput.String(), execTestEventLogError.Error()) {
+			if !strings.Contains(logOutput.String(), "could not send a forge exec question or answer event") || !strings.Contains(logOutput.String(), errExecTestEventLogError.Error()) {
 				t.Errorf("expected the event log failure logged, got %q", logOutput.String())
 			}
 		})

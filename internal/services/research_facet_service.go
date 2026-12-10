@@ -173,21 +173,15 @@ func (service *researchFacetService) RunFacets(ctx context.Context, intent *mode
 		return nil, service.logResearchFailure(err)
 	}
 	// 2. Load the researcher profile and make sure it can only search, fetch and write inside research/.
-	researcher, err := service.loadResearcherProfile()
+	researcher, err := service.loadSafeResearcherProfile()
 	if err != nil {
-		return nil, service.logResearchFailure(err)
-	}
-	if err := guardResearcherProfileSafe(researcher); err != nil {
 		return nil, service.logResearchFailure(err)
 	}
 	// 3. Load research/facets.json, or start a new one for this intent.
-	now := service.currentTime().UTC()
-	progress, err := service.loadOrStartFacetProgress(intent.Signature.ContentHash, now)
-	if err != nil {
-		return nil, service.logResearchFailure(err)
-	}
 	// 4. Finish an append of claims that a crash interrupted.
-	if err := service.finishAppendingFacets(progress); err != nil {
+	now := service.currentTime().UTC()
+	progress, err := service.loadProgressAndFinishAppend(intent.Signature.ContentHash, now)
+	if err != nil {
 		return nil, service.logResearchFailure(err)
 	}
 	// 5. Every facet is done already: return this research run's claims without calling the agent.
@@ -195,38 +189,80 @@ func (service *researchFacetService) RunFacets(ctx context.Context, intent *mode
 		return service.findClaimsOfThisRun(progress)
 	}
 	// 6. Reuse the staged outputs that a crash left behind.
-	if err := service.markStagedFacets(progress); err != nil {
-		return nil, service.logResearchFailure(err)
-	}
 	// 7. Plan one run per unfinished facet and save them as running before anything starts.
-	runs, err := service.planFacetRuns(progress, researcher, intent, now)
+	runs, err := service.planUnfinishedFacetRuns(progress, researcher, intent, now)
 	if err != nil {
 		return nil, service.logResearchFailure(err)
 	}
 	// 8. Run the facets in parallel; each worker keeps its result to itself.
 	service.runFacetWorkers(ctx, runs)
 	// 9. Save what every facet did.
-	if err := service.recordFacetResults(progress, runs); err != nil {
-		return nil, service.logResearchFailure(err)
-	}
 	// 10. Hand the buffered events to the event log, one facet after the other.
-	if err := service.forwardFacetEvents(runs); err != nil {
+	if err := service.recordAndForwardFacetResults(progress, runs); err != nil {
 		return nil, service.logResearchFailure(err)
 	}
 	// 11. Stop when research was cancelled, a staged output could not be saved, or a facet failed.
-	if err := guardFacetRunsSucceeded(ctx, progress, runs); err != nil {
-		return nil, service.logResearchFailure(err)
-	}
 	// 12. Once all six facets are staged, give the staged claims their ids and append them to claims.jsonl.
-	if err := guardAllFacetsStagedOrAppended(progress); err != nil {
-		return nil, service.logResearchFailure(err)
-	}
-	if err := service.appendStagedClaims(progress); err != nil {
+	if err := service.guardAndAppendStagedClaims(ctx, progress, runs); err != nil {
 		return nil, service.logResearchFailure(err)
 	}
 	// 13. Log one line per facet and return this research run's claims.
 	service.logFacetResults(progress)
 	return service.findClaimsOfThisRun(progress)
+}
+
+// loadSafeResearcherProfile loads the researcher profile and makes sure it can only search, fetch and write
+// inside research/.
+func (service *researchFacetService) loadSafeResearcherProfile() (researcherRunSettings, error) {
+	researcher, err := service.loadResearcherProfile()
+	if err != nil {
+		return researcherRunSettings{}, err
+	}
+	if err := guardResearcherProfileSafe(researcher); err != nil {
+		return researcherRunSettings{}, err
+	}
+	return researcher, nil
+}
+
+// loadProgressAndFinishAppend loads research/facets.json (or starts a new one) and finishes an append of claims
+// that a crash interrupted.
+func (service *researchFacetService) loadProgressAndFinishAppend(contentHash string, now time.Time) (*models.FacetProgress, error) {
+	progress, err := service.loadOrStartFacetProgress(contentHash, now)
+	if err != nil {
+		return nil, err
+	}
+	if err := service.finishAppendingFacets(progress); err != nil {
+		return nil, err
+	}
+	return progress, nil
+}
+
+// planUnfinishedFacetRuns reuses the staged outputs a crash left behind, then plans one run per unfinished facet.
+func (service *researchFacetService) planUnfinishedFacetRuns(progress *models.FacetProgress, researcher researcherRunSettings,
+	intent *models.IntentContract, now time.Time) ([]*facetRun, error) {
+	if err := service.markStagedFacets(progress); err != nil {
+		return nil, err
+	}
+	return service.planFacetRuns(progress, researcher, intent, now)
+}
+
+// recordAndForwardFacetResults saves what every facet did, then hands the buffered events to the event log.
+func (service *researchFacetService) recordAndForwardFacetResults(progress *models.FacetProgress, runs []*facetRun) error {
+	if err := service.recordFacetResults(progress, runs); err != nil {
+		return err
+	}
+	return service.forwardFacetEvents(runs)
+}
+
+// guardAndAppendStagedClaims stops when a facet run failed or a facet is not staged, then appends the claims.
+func (service *researchFacetService) guardAndAppendStagedClaims(ctx context.Context, progress *models.FacetProgress, runs []*facetRun) error {
+	if err := guardFacetRunsSucceeded(ctx, progress, runs); err != nil {
+		return err
+	}
+	if err := guardAllFacetsStagedOrAppended(progress); err != nil {
+		return err
+	}
+	return service.appendStagedClaims(progress)
 }
 
 // ResetFacets forgets all facet progress and claims, so the next RunFacets starts fresh.
@@ -592,7 +628,7 @@ func checkFacetAnswer(facet string, agentResult adapters.AgentRunResult, runErro
 		return facetClaimsOutput{}, stopCode, stopReason
 	}
 	trimmedOutput := strings.TrimSpace(string(agentResult.StructuredOutputJSON))
-	if trimmedOutput == "" || trimmedOutput == "null" {
+	if trimmedOutput == "" || trimmedOutput == approvalNullPayload {
 		return facetClaimsOutput{}, facetFailureMissingOutput, facetMissingOutputReason
 	}
 	output, decodeProblem := decodeFacetClaimsOutput(agentResult.StructuredOutputJSON)

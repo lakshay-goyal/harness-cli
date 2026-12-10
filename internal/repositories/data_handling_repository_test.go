@@ -1,6 +1,7 @@
 package repositories
 
 import (
+	"bytes"
 	"errors"
 	"io/fs"
 	"strings"
@@ -164,7 +165,7 @@ func TestDataHandlingRepositoryFailedSaveWritesOnceAndKeepsTheOldFile(t *testing
 		t.Errorf("expected exactly one write attempt, got %d", failingStore.writeAttempts)
 	}
 	currentBytes, _ := memoryStore.ReadFile("data_handling.json")
-	if string(currentBytes) != string(oldBytes) {
+	if !bytes.Equal(currentBytes, oldBytes) {
 		t.Errorf("expected the old content to stay, got %q", string(currentBytes))
 	}
 }

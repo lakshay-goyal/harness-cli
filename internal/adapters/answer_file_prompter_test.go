@@ -73,7 +73,7 @@ func TestPrompterErrorsReportTheirExitAndErrorCodes(t *testing.T) {
 			if testCase.err.Error() != testCase.expectedMessage {
 				t.Fatalf("expected message %q, got %q", testCase.expectedMessage, testCase.err.Error())
 			}
-			if testCase.wrapsCause && errors.Unwrap(testCase.err) != cause {
+			if testCase.wrapsCause && !errors.Is(errors.Unwrap(testCase.err), cause) {
 				t.Fatalf("expected Unwrap to return the cause, got %v", errors.Unwrap(testCase.err))
 			}
 		})

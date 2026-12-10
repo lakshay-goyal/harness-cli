@@ -232,39 +232,60 @@ func TestScoreRunBlocksTasksWithInfraEvidence(t *testing.T) {
 		expectedReason string
 	}{
 		{"task never started", func(t *testing.T, world *scorecardTestWorld, task *models.BenchTask) {
+			t.Helper()
+
 			scorecardTestStopOnError(t, "delete state", world.taskStore(task.ID).DeleteFile("state.json"))
 		}, nil, "no_project_state"},
 		{"verify still running", func(t *testing.T, world *scorecardTestWorld, task *models.BenchTask) {
+			t.Helper()
+
 			scorecardTestSeedState(t, world.taskStore(task.ID), 1, models.PhaseVerify)
 		}, nil, "interrupted:verify"},
 		{"events.jsonl has a corrupt line", func(t *testing.T, world *scorecardTestWorld, task *models.BenchTask) {
+			t.Helper()
+
 			scorecardTestStopOnError(t, "events", world.taskStore(task.ID).WriteFile("events.jsonl", []byte("not json\n")))
 		}, nil, "unreadable:events.jsonl"},
 		{"no events at all", func(t *testing.T, world *scorecardTestWorld, task *models.BenchTask) {
+			t.Helper()
+
 			scorecardTestSeedEvents(t, world.taskStore(task.ID), []adapters.Event{})
 		}, nil, "no_events"},
 		{"latest report verdict is error", func(t *testing.T, world *scorecardTestWorld, task *models.BenchTask) {
+			t.Helper()
+
 			scorecardTestSeedReport(t, world.taskStore(task.ID), models.VerdictError, models.CheckStatusPass)
 		}, nil, "verify_infra_error"},
 		{"latest simulation layer is error_infra", func(t *testing.T, world *scorecardTestWorld, task *models.BenchTask) {
+			t.Helper()
+
 			simulation := scorecardTestDefaultSimulation()
 			simulation.LayerStatus = models.CheckStatusErrorInfra
 			scorecardTestSeedSimulation(t, world.taskStore(task.ID), simulation)
 		}, nil, "simulation_infra_error"},
 		{"verified with oracle checks and no simulation run", func(t *testing.T, world *scorecardTestWorld, task *models.BenchTask) {
+			t.Helper()
+
 			scorecardTestStopOnError(t, "delete latest", world.taskStore(task.ID).DeleteFile("sim/latest.json"))
 		}, nil, "no_simulation_run"},
 		{"oracle window differs from the run window", func(t *testing.T, world *scorecardTestWorld, task *models.BenchTask) {
+			t.Helper()
+
 			task.StateOracle.Window = "7d"
 		}, nil, "oracle_window_mismatch"},
 		{"run time zone does not load", func(t *testing.T, world *scorecardTestWorld, task *models.BenchTask) {
+			t.Helper()
+
 			simulation := scorecardTestDefaultSimulation()
 			simulation.TimeZone = "Mars/Base"
 			scorecardTestSeedSimulation(t, world.taskStore(task.ID), simulation)
 		}, nil, "simulation_time_zone"},
 		{"runner reason wins over good artifacts", func(t *testing.T, world *scorecardTestWorld, task *models.BenchTask) {
+			t.Helper()
 		}, map[string]string{scorecardTestTaskID: "timeout"}, "runner:timeout"},
 		{"runner reason wins over missing state", func(t *testing.T, world *scorecardTestWorld, task *models.BenchTask) {
+			t.Helper()
+
 			scorecardTestStopOnError(t, "delete state", world.taskStore(task.ID).DeleteFile("state.json"))
 		}, map[string]string{scorecardTestTaskID: "error_infra:crash"}, "runner:error_infra:crash"},
 	}
@@ -297,32 +318,50 @@ func TestScoreRunBlocksTasksWithUnreadableArtifacts(t *testing.T) {
 		expectedReason string
 	}{
 		{"state.json", func(t *testing.T, store *storage.MemoryFileStore) {
+			t.Helper()
+
 			scorecardTestStopOnError(t, "state", store.WriteFile("state.json", []byte("{")))
 		}, "unreadable:state.json"},
 		{"intent.yaml", func(t *testing.T, store *storage.MemoryFileStore) {
+			t.Helper()
+
 			scorecardTestStopOnError(t, "intent", store.WriteFile("intent.yaml", []byte("goal: [unclosed\n\t:::")))
 		}, "unreadable:intent.yaml"},
 		{"gaps.json", func(t *testing.T, store *storage.MemoryFileStore) {
+			t.Helper()
+
 			scorecardTestStopOnError(t, "gaps", store.WriteFile(repositories.ResearchGapsFile, []byte("{")))
 		}, "unreadable:research/gaps.json"},
 		{"claims.jsonl", func(t *testing.T, store *storage.MemoryFileStore) {
+			t.Helper()
+
 			scorecardTestStopOnError(t, "claims", store.WriteFile(repositories.ResearchClaimsFile, []byte("not json\n")))
 		}, "unreadable:research/claims.jsonl"},
 		{"variant.json", func(t *testing.T, store *storage.MemoryFileStore) {
+			t.Helper()
+
 			scorecardTestStopOnError(t, "variant", store.WriteFile("variants/a/variant.json", []byte("{")))
 		}, "unreadable:variants/a"},
 		{"lint.json", func(t *testing.T, store *storage.MemoryFileStore) {
+			t.Helper()
+
 			scorecardTestStopOnError(t, "lint", store.WriteFile("variants/b/lint.json", []byte("{")))
 		}, "unreadable:variants/b"},
 		{"latest simulation run", func(t *testing.T, store *storage.MemoryFileStore) {
+			t.Helper()
+
 			scorecardTestStopOnError(t, "latest", store.WriteFile("sim/latest.json", []byte("{")))
 		}, "unreadable:sim"},
 		{"report", func(t *testing.T, store *storage.MemoryFileStore) {
+			t.Helper()
+
 			reports, err := store.ListFiles("reports")
 			scorecardTestStopOnError(t, "reports", err)
 			scorecardTestStopOnError(t, "report", store.WriteFile(reports[0], []byte("{")))
 		}, "unreadable:reports"},
 		{"simulation outputs", func(t *testing.T, store *storage.MemoryFileStore) {
+			t.Helper()
+
 			scorecardTestStopOnError(t, "summary", store.WriteFile("sim/"+scorecardTestSimulationRunID+"/summary.json", []byte("{")))
 		}, "unreadable:sim"},
 	}
@@ -444,15 +483,21 @@ func TestScoreRunScoresRefusedAndFailedRuns(t *testing.T) {
 		expectedVerdict string
 	}{
 		{"Forge refused: no intent, no report, no simulation", func(t *testing.T, store *storage.MemoryFileStore) {
+			t.Helper()
+
 			scorecardTestStopOnError(t, "intent", store.DeleteFile("intent.yaml"))
 			scorecardTestStopOnError(t, "latest", store.DeleteFile("sim/latest.json"))
 			scorecardTestStopOnError(t, "report", store.DeleteFile(scorecardServiceReportPath(t, store)))
 		}, ""},
 		{"verdict fail after the fix budget", func(t *testing.T, store *storage.MemoryFileStore) {
+			t.Helper()
+
 			scorecardTestSeedReport(t, store, models.VerdictFail, models.CheckStatusFail)
 			scorecardTestStopOnError(t, "latest", store.DeleteFile("sim/latest.json"))
 		}, models.VerdictFail},
 		{"verdict blocked", func(t *testing.T, store *storage.MemoryFileStore) {
+			t.Helper()
+
 			scorecardTestSeedReport(t, store, models.VerdictBlocked, models.CheckStatusUnknown)
 			scorecardTestStopOnError(t, "latest", store.DeleteFile("sim/latest.json"))
 		}, models.VerdictBlocked},

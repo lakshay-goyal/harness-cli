@@ -122,21 +122,14 @@ func (service *versionService) RecordVersion(request RecordVersionRequest) (*mod
 		return nil, err
 	}
 	// 4. Read the spec, the verify report, forge.lock and the prompts.
-	sources, err := service.readVersionSources(specPath, request.ReportPath)
-	if err != nil {
-		return nil, err
-	}
 	// 5. Copy them byte for byte into versions/<version>/.
-	fileRecords, err := service.writeVersionCopies(version, sources)
+	fileRecords, err := service.readAndCopyVersionSources(version, specPath, request.ReportPath)
 	if err != nil {
 		return nil, err
 	}
 	// 6. The stored report must decode and must have passed (checks run on the copies, D07).
-	report, err := service.loadStoredReport(version, request.ReportPath)
+	report, err := service.loadPassedStoredReport(version, request.ReportPath)
 	if err != nil {
-		return nil, err
-	}
-	if err := guardVersionReportPassed(report); err != nil {
 		return nil, err
 	}
 	// 7. The stored report must have checked exactly the stored spec.
@@ -164,6 +157,57 @@ func (service *versionService) RecordVersion(request RecordVersionRequest) (*mod
 	// 11. Log the number only; the trigger detail is never logged (R30).
 	service.logger.Info("version recorded", "version", version, "parent_version", parentVersion)
 	return meta, nil
+}
+
+// readAndCopyVersionSources reads the spec, the verify report, forge.lock and the prompts, then copies them byte
+// for byte into versions/<version>/.
+func (service *versionService) readAndCopyVersionSources(version string, specPath string, reportPath string) ([]models.VersionFileRecord, error) {
+	sources, err := service.readVersionSources(specPath, reportPath)
+	if err != nil {
+		return nil, err
+	}
+	return service.writeVersionCopies(version, sources)
+}
+
+// loadPassedStoredReport loads the stored report; it must decode and must have passed.
+func (service *versionService) loadPassedStoredReport(version string, reportPath string) (*models.VerifyReport, error) {
+	report, err := service.loadStoredReport(version, reportPath)
+	if err != nil {
+		return nil, err
+	}
+	if err := guardVersionReportPassed(report); err != nil {
+		return nil, err
+	}
+	return report, nil
+}
+
+// guardVersionIsPromotable checks the version is known, finished and newer than the live one, then re-hashes
+// every stored file.
+func (service *versionService) guardVersionIsPromotable(index *models.VersionIndex, version string, liveVersion string) error {
+	if err := guardVersionIsIndexed(index, version); err != nil {
+		return err
+	}
+	meta, err := service.loadCompleteVersionMeta(version)
+	if err != nil {
+		return err
+	}
+	if err := guardVersionCanBePromoted(version, liveVersion); err != nil {
+		return err
+	}
+	return service.verifyVersionFiles(meta)
+}
+
+// loadPromotionReports loads the candidate's stored report and the live version's stored report (nil when nothing is live).
+func (service *versionService) loadPromotionReports(version string, liveVersion string) (*models.VerifyReport, *models.VerifyReport, error) {
+	candidateReport, err := service.loadVersionReport(version)
+	if err != nil {
+		return nil, nil, err
+	}
+	liveReport, err := service.loadLiveVersionReport(liveVersion)
+	if err != nil {
+		return nil, nil, err
+	}
+	return candidateReport, liveReport, nil
 }
 
 // allocateVersionNumber checks the bump and trigger against the store and returns the next number.
@@ -381,27 +425,13 @@ func (service *versionService) Promote(request PromoteRequest) (models.Promotion
 		return models.PromotionDecision{}, err
 	}
 	// 3. The version must be known, finished, and newer than the live one.
-	if err := guardVersionIsIndexed(index, request.Version); err != nil {
-		return models.PromotionDecision{}, err
-	}
-	meta, err := service.loadCompleteVersionMeta(request.Version)
-	if err != nil {
-		return models.PromotionDecision{}, err
-	}
 	liveVersion := liveVersionOf(livePointer)
-	if err := guardVersionCanBePromoted(request.Version, liveVersion); err != nil {
-		return models.PromotionDecision{}, err
-	}
 	// 4. Re-hash every stored file before the pointer moves (D15).
-	if err := service.verifyVersionFiles(meta); err != nil {
+	if err := service.guardVersionIsPromotable(index, request.Version, liveVersion); err != nil {
 		return models.PromotionDecision{}, err
 	}
 	// 5. Load the candidate's stored report and the live version's stored report (nil when nothing is live).
-	candidateReport, err := service.loadVersionReport(request.Version)
-	if err != nil {
-		return models.PromotionDecision{}, err
-	}
-	liveReport, err := service.loadLiveVersionReport(liveVersion)
+	candidateReport, liveReport, err := service.loadPromotionReports(request.Version, liveVersion)
 	if err != nil {
 		return models.PromotionDecision{}, err
 	}

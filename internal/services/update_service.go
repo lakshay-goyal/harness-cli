@@ -184,8 +184,8 @@ func firstMissingUpdateDependency(dependencies UpdateDependencies) string {
 		name    string
 		missing bool
 	}{
-		{"PhaseService", dependencies.PhaseService == nil},
-		{"SpecService", dependencies.SpecService == nil},
+		{dependencyNamePhaseService, dependencies.PhaseService == nil},
+		{dependencyNameSpecService, dependencies.SpecService == nil},
 		{"DeploymentRepository", dependencies.DeploymentRepository == nil},
 		{"DeployService", dependencies.DeployService == nil},
 		{"VersionService", dependencies.VersionService == nil},
@@ -200,7 +200,7 @@ func firstMissingUpdateDependency(dependencies UpdateDependencies) string {
 		{"WorkspaceRepository", dependencies.WorkspaceRepository == nil},
 		{"CandidateFactory", dependencies.CandidateFactory == nil},
 		{"ShadowRunService", dependencies.ShadowRunService == nil},
-		{"Logger", dependencies.Logger == nil},
+		{dependencyNameLogger, dependencies.Logger == nil},
 		{"CurrentTime", dependencies.CurrentTime == nil},
 		{"RandomSource", dependencies.RandomSource == nil},
 	}
@@ -318,11 +318,8 @@ func (service *updateService) CheckUpdate(ctx context.Context) (models.UpdateRes
 	}
 
 	// 2. The deployment must still run the candidate (R32).
-	deployment, err := service.loadDeployment()
+	deployment, err := service.loadCandidateDeployment(record)
 	if err != nil {
-		return models.UpdateResult{}, err
-	}
-	if err := guardDeploymentRunsCandidate(record, deployment); err != nil {
 		return models.UpdateResult{}, err
 	}
 
@@ -354,6 +351,18 @@ func (service *updateService) CheckUpdate(ctx context.Context) (models.UpdateRes
 		return models.UpdateResult{}, err
 	}
 	return updateResultOf(record, deployment.GoodCanaryRuns, nil), nil
+}
+
+// loadCandidateDeployment loads the deployment and checks that it still runs the candidate.
+func (service *updateService) loadCandidateDeployment(record *models.UpdateRecord) (*models.Deployment, error) {
+	deployment, err := service.loadDeployment()
+	if err != nil {
+		return nil, err
+	}
+	if err := guardDeploymentRunsCandidate(record, deployment); err != nil {
+		return nil, err
+	}
+	return deployment, nil
 }
 
 // AbortUpdate is `forge update --abort`: an update that may have touched live is rolled back with cause user; any

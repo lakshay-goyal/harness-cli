@@ -23,7 +23,7 @@ func NewTestClaim(identifier string, facet string, level string) models.Claim {
 		},
 		Corroboration: 1,
 		Confidence:    models.ClaimConfidenceHigh,
-		AppliesTo:     []string{"draft"},
+		AppliesTo:     []string{fixtureDraftNodeID},
 		Status:        models.ClaimStatusVerified,
 		CheckedAt:     &checkedAt,
 	}

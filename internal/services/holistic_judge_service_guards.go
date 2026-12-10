@@ -17,9 +17,9 @@ import (
 // The keys every part of a holistic verdict must have, exactly (spec S48 §4.1, §4.5 rules 1 and 2).
 var (
 	holisticVerdictTopLevelKeys  = []string{"criteria", "unstated_expectation_risks", "outputs"}
-	holisticVerdictCriterionKeys = []string{"id", "verdict", "evidence", "output_ids"}
-	holisticVerdictRiskKeys      = []string{"risk", "evidence", "output_ids"}
-	holisticVerdictRatingKeys    = []string{"output_id", "acceptable", "reason"}
+	holisticVerdictCriterionKeys = []string{"id", "verdict", holisticKeyEvidence, holisticKeyOutputIDs}
+	holisticVerdictRiskKeys      = []string{"risk", holisticKeyEvidence, holisticKeyOutputIDs}
+	holisticVerdictRatingKeys    = []string{"output_id", "acceptable", holisticKeyReason}
 )
 
 // guardSimulationCanBeJudged allows only a completed simulation whose summary belongs to the requested run (R04).
@@ -163,8 +163,8 @@ func decodeHolisticCriterion(index int, entry json.RawMessage) (HolisticCriterio
 	fields := []holisticVerdictField{
 		{key: "id", target: &criterion.ID},
 		{key: "verdict", target: &verdictText},
-		{key: "evidence", target: &criterion.Evidence},
-		{key: "output_ids", target: &criterion.OutputIDs},
+		{key: holisticKeyEvidence, target: &criterion.Evidence},
+		{key: holisticKeyOutputIDs, target: &criterion.OutputIDs},
 	}
 	if err := decodeHolisticVerdictFields(location, entry, holisticVerdictCriterionKeys, fields); err != nil {
 		return HolisticCriterionVerdict{}, err
@@ -183,8 +183,8 @@ func decodeHolisticRisk(index int, entry json.RawMessage) (UnstatedExpectationRi
 	risk := UnstatedExpectationRisk{}
 	fields := []holisticVerdictField{
 		{key: "risk", target: &risk.Risk},
-		{key: "evidence", target: &risk.Evidence},
-		{key: "output_ids", target: &risk.OutputIDs},
+		{key: holisticKeyEvidence, target: &risk.Evidence},
+		{key: holisticKeyOutputIDs, target: &risk.OutputIDs},
 	}
 	if err := decodeHolisticVerdictFields(location, entry, holisticVerdictRiskKeys, fields); err != nil {
 		return UnstatedExpectationRisk{}, err
@@ -199,7 +199,7 @@ func decodeHolisticRating(index int, entry json.RawMessage) (HolisticOutputRatin
 	fields := []holisticVerdictField{
 		{key: "output_id", target: &rating.OutputID},
 		{key: "acceptable", target: &rating.Acceptable},
-		{key: "reason", target: &rating.Reason},
+		{key: holisticKeyReason, target: &rating.Reason},
 	}
 	if err := decodeHolisticVerdictFields(location, entry, holisticVerdictRatingKeys, fields); err != nil {
 		return HolisticOutputRating{}, err
@@ -267,7 +267,7 @@ func holisticCheckStatusForVerdict(verdictText string) (models.CheckStatus, bool
 		return models.CheckStatusWarn, true
 	case "fail":
 		return models.CheckStatusFail, true
-	case "unknown":
+	case unknownValueText:
 		return models.CheckStatusUnknown, true
 	}
 	return "", false

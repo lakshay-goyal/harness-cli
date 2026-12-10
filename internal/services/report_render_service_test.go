@@ -230,7 +230,7 @@ func TestRenderHTMLRedactsSecretsAndStripsControlCharacters(t *testing.T) {
 	report := testutil.NewTestVerifyReport()
 	report.Workflow = "café-posts"
 	layerFour := report.Layers[models.LayerL4]
-	layerFour.Notes = []string{"token " + reportRenderTestSecret() + " leaked", "red\x1b[31mtext", "flip‮me"}
+	layerFour.Notes = []string{"token " + reportRenderTestSecret() + " leaked", "red\x1b[31mtext", "flip\u202eme"}
 	report.Layers[models.LayerL4] = layerFour
 
 	pageBytes, err := service.RenderHTML(report)
@@ -242,7 +242,7 @@ func TestRenderHTMLRedactsSecretsAndStripsControlCharacters(t *testing.T) {
 	if strings.Contains(page, reportRenderTestSecret()) || !strings.Contains(page, models.SecretRedactionMarker) {
 		t.Errorf("the secret must be replaced by the redaction marker")
 	}
-	if strings.Contains(page, "\x1b") || strings.Contains(page, "‮") {
+	if strings.Contains(page, "\x1b") || strings.Contains(page, "\u202e") {
 		t.Errorf("control and bidi characters must be removed")
 	}
 	if !strings.Contains(page, "red [31mtext") || !strings.Contains(page, "flip me") {
@@ -768,7 +768,7 @@ func TestRenderReportFileMapsLoadErrors(t *testing.T) {
 	if !errors.As(err, &unsupported) || unsupported.Found != 2 || apperrors.ExitCodeFor(err) != apperrors.ExitCodeInternalError {
 		t.Errorf("want ErrUnsupportedReportVersion for version 2, got %v", err)
 	}
-	if _, isVersionError := err.(*apperrors.ErrUnsupportedReportVersion); !isVersionError {
+	if _, isVersionError := err.(*apperrors.ErrUnsupportedReportVersion); !isVersionError { //nolint:errorlint // the test checks the error is returned unwrapped
 		t.Errorf("the version error must be returned unchanged, not wrapped, got %T", err)
 	}
 

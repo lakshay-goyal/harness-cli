@@ -491,7 +491,7 @@ func benchSeedCheckNewReference(t *testing.T, task *models.BenchTask, expected b
 	}
 	actualNodes := []benchSeedExpectedNode{}
 	for _, node := range spec.Nodes {
-		actualNodes = append(actualNodes, benchSeedExpectedNode{node.ID, node.Kind, node.Uses, string(node.Effects), node.IdempotencyKey, node.Out.Schema, node.Rules})
+		actualNodes = append(actualNodes, benchSeedExpectedNode{node.ID, node.Kind, node.Uses, node.Effects, node.IdempotencyKey, node.Out.Schema, node.Rules})
 	}
 	if len(actualNodes) != len(expected.nodes) {
 		t.Errorf("%s: expected %d nodes, got %d", task.ID, len(expected.nodes), len(actualNodes))

@@ -314,7 +314,10 @@ func waveSixGateIsApproved(t *testing.T, workingDirectory string, environment []
 
 	statusOutput := waveFiveRunExpecting(t, workingDirectory, environment, 0, "status", "--json")
 	var status struct {
-		Gates []struct{ Gate, Decision string } `json:"gates"`
+		Gates []struct {
+			Gate     string `json:"gate"`
+			Decision string `json:"decision"`
+		} `json:"gates"`
 	}
 	if err := json.Unmarshal([]byte(statusOutput), &status); err != nil {
 		t.Fatalf("status --json is not JSON: %v", err)

@@ -213,12 +213,16 @@ func isEnvironmentName(name string) bool {
 		return false
 	}
 	for position, character := range name {
-		isLetter := (character >= 'a' && character <= 'z') || (character >= 'A' && character <= 'Z')
-		isDigit := character >= '0' && character <= '9'
-		if isLetter || character == '_' || (isDigit && position > 0) {
-			continue
+		if !isEnvironmentNameCharacter(character, position) {
+			return false
 		}
-		return false
 	}
 	return true
+}
+
+// isEnvironmentNameCharacter reports whether a character may stand at this position: a digit may not come first.
+func isEnvironmentNameCharacter(character rune, position int) bool {
+	isLetter := (character >= 'a' && character <= 'z') || (character >= 'A' && character <= 'Z')
+	isDigit := character >= '0' && character <= '9'
+	return isLetter || character == '_' || (isDigit && position > 0)
 }

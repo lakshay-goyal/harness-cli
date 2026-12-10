@@ -247,7 +247,7 @@ func simulationFireRunID(fire int, at time.Time) string {
 
 // simulationFireFinished returns one fire_finished event.
 func simulationFireFinished(sequence int, fire int, at time.Time, attempt int, status string) models.TranscriptEvent {
-	data, _ := json.Marshal(models.FireFinishedData{Fire: fire, FireRunID: simulationFireRunID(fire, at), Attempt: attempt, Status: status})
+	data, _ := json.Marshal(models.FireFinishedData{Fire: fire, FireRunID: simulationFireRunID(fire, at), Attempt: attempt, Status: status}) //nolint:errchkjson // marshalling a plain test fixture cannot fail, and this helper has no *testing.T
 	return models.TranscriptEvent{SchemaVersion: 1, Seq: sequence, At: at.Add(time.Second), Type: models.TranscriptFireFinished, Data: data}
 }
 

@@ -320,7 +320,7 @@ type claimRecheckOutputSource struct {
 
 // decodeClaimRecheckObject reads exactly one JSON object, with no unknown field and no data after it.
 func decodeClaimRecheckObject(outputJSON []byte) (claimRecheckOutput, bool) {
-	if strings.TrimSpace(string(outputJSON)) == "null" {
+	if strings.TrimSpace(string(outputJSON)) == approvalNullPayload {
 		return claimRecheckOutput{}, false
 	}
 	decoder := json.NewDecoder(bytes.NewReader(outputJSON))

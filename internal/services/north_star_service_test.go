@@ -454,21 +454,31 @@ func TestWorkflowIsKeptOnlyWhenAllFiveChecksPass(t *testing.T) {
 		expectedStart string
 	}{
 		{name: "verified fails", failingCheck: models.NorthStarCheckVerified, breakFixture: func(t *testing.T, fixture *northStarFixture) {
+			t.Helper()
+
 			fixture.setReport(t, models.VerdictFail, northStarSpecHash)
 		}},
 		{name: "deployed spec differs", failingCheck: models.NorthStarCheckDeployedSpecMatches, breakFixture: func(t *testing.T, fixture *northStarFixture) {
+			t.Helper()
+
 			fixture.setDeployment(t, models.DeploymentStatusLive, "1111111111112222222222223333333333334444444444445555555555556666", fixture.deployedAt)
 		}},
 		{name: "deployment canary", failingCheck: models.NorthStarCheckDeploymentLive, breakFixture: func(t *testing.T, fixture *northStarFixture) {
+			t.Helper()
+
 			fixture.setDeployment(t, models.DeploymentStatusCanary, northStarSpecHash, fixture.deployedAt)
 		}},
 		{name: "latest run failed", failingCheck: models.NorthStarCheckStillRunning, breakFixture: func(t *testing.T, fixture *northStarFixture) {
+			t.Helper()
+
 			fixture.setRuns(t, []models.RunIndexEntry{
 				northStarRunEntry("run-0001", models.RunStatusSucceeded, testutil.FixedTime.Add(-48*time.Hour)),
 				northStarRunEntry("run-0002", models.RunStatusFailed, testutil.FixedTime.Add(-24*time.Hour)),
 			})
 		}},
 		{name: "gate rejected", failingCheck: models.NorthStarCheckOutputsAccepted, breakFixture: func(t *testing.T, fixture *northStarFixture) {
+			t.Helper()
+
 			fixture.setState(t, "rejected", []models.GateRecord{northStarGate(models.GateDecisionRejected, models.GateDeciderUser, 1)})
 		}},
 	}

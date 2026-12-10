@@ -234,19 +234,29 @@ func TestBuildLintTestIndexCountsAnLLMNodeWithEvalCases(t *testing.T) {
 	}{
 		{name: "default path with cases", verify: lintIndexFixtureVerify(), expected: []string{"L1:draft"},
 			prepare: func(t *testing.T, projectStore storage.FileStore) {
+				t.Helper()
+
 				lintIndexPutEvalCases(t, projectStore, "evals/draft/cases.jsonl", 2)
 			}},
 		{name: "custom path with cases", verify: models.NodeVerify{Evals: "tests/evals/draft.jsonl"}, expected: []string{"L1:draft"},
 			prepare: func(t *testing.T, projectStore storage.FileStore) {
+				t.Helper()
+
 				lintIndexPutEvalCases(t, projectStore, "tests/evals/draft.jsonl", 1)
 			}},
 		{name: "custom path set but only the default file exists", verify: models.NodeVerify{Evals: "tests/evals/draft.jsonl"}, expected: []string{},
 			prepare: func(t *testing.T, projectStore storage.FileStore) {
+				t.Helper()
+
 				lintIndexPutEvalCases(t, projectStore, "evals/draft/cases.jsonl", 2)
 			}},
-		{name: "file missing", verify: lintIndexFixtureVerify(), expected: []string{}, prepare: func(t *testing.T, projectStore storage.FileStore) {}},
+		{name: "file missing", verify: lintIndexFixtureVerify(), expected: []string{}, prepare: func(t *testing.T, projectStore storage.FileStore) {
+			t.Helper()
+		}},
 		{name: "file with zero cases", verify: lintIndexFixtureVerify(), expected: []string{},
 			prepare: func(t *testing.T, projectStore storage.FileStore) {
+				t.Helper()
+
 				lintIndexPutFile(t, projectStore, "evals/draft/cases.jsonl")
 				if err := projectStore.WriteFile("evals/draft/cases.jsonl", []byte("\n\n")); err != nil {
 					t.Fatalf("could not write the empty eval set: %v", err)

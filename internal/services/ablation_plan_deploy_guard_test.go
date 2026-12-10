@@ -129,7 +129,7 @@ func TestAblationGuardedDeployRefusesAblatedApprovals(t *testing.T) {
 				t.Errorf("expected the wrapped Deploy called = %t, got calls %v", !refused, log.calls)
 			}
 			if testCase.expectedError != nil {
-				if err != testCase.expectedError {
+				if !errors.Is(err, testCase.expectedError) {
 					t.Errorf("expected the CurrentState error unchanged, got %v", err)
 				}
 				return

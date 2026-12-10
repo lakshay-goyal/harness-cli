@@ -125,7 +125,7 @@ func describeMismatch(expected any, actual any, path string) string {
 
 // describePlaceholderMismatch checks that the actual value is of the placeholder's kind.
 func describePlaceholderMismatch(placeholder string, actual any, path string) string {
-	matches := false
+	var matches bool
 	switch placeholder {
 	case placeholderAnyString:
 		_, matches = actual.(string)
@@ -300,14 +300,20 @@ func reportTranscriptProblem(problem string) int {
 
 // appendTranscriptProgress records that a Forge step arrived, so the test can send the next one.
 func appendTranscriptProgress(index int) {
+	if err := writeTranscriptProgress(index); err != nil {
+		os.Exit(fakeWriteFailedExitCode)
+	}
+}
+
+// writeTranscriptProgress appends one "step N" line to the progress file.
+func writeTranscriptProgress(index int) error {
 	progressFile, err := os.OpenFile(os.Getenv(fakeProgressFileEnvName), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
 	if err != nil {
-		os.Exit(fakeWriteFailedExitCode)
+		return err
 	}
 	defer progressFile.Close()
-	if _, err := fmt.Fprintf(progressFile, "step %d\n", index); err != nil {
-		os.Exit(fakeWriteFailedExitCode)
-	}
+	_, err = fmt.Fprintf(progressFile, "step %d\n", index)
+	return err
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -378,6 +384,8 @@ func TestGoClientReplaysEveryConformanceTranscript(t *testing.T) {
 // replayTranscript runs one transcript: the fake plays the sidecar, the test makes the Go client
 // produce every Forge step, and the fake reports any Forge message that does not match.
 func replayTranscript(t *testing.T, transcriptPath string) {
+	t.Helper()
+
 	transcript, err := readTranscriptFile(transcriptPath)
 	if err != nil {
 		t.Fatalf("expected a readable transcript, got %v", err)

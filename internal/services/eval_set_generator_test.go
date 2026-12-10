@@ -525,8 +525,8 @@ func TestGenerateEvalSetBuildsDeterministicAdversarialCases(t *testing.T) {
 
 	requireNoError(t, firstErr, "first GenerateEvalSet")
 	requireNoError(t, secondErr, "second GenerateEvalSet")
-	firstJSON, _ := json.Marshal(firstSet)
-	secondJSON, _ := json.Marshal(secondSet)
+	firstJSON := requireMarshalJSON(t, firstSet)
+	secondJSON := requireMarshalJSON(t, secondSet)
 	if !bytes.Equal(firstJSON, secondJSON) {
 		t.Errorf("expected byte-identical sets on two runs:\n%s\n%s", firstJSON, secondJSON)
 	}

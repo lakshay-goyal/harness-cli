@@ -322,6 +322,8 @@ func TestRunABWithAblationKeepsBlockedCancelledAndScoringVerdicts(t *testing.T) 
 			},
 			expectedVerdict: models.ABVerdictNoHeadline, expectedExitCode: apperrors.ExitCodeCheckFailed,
 			checkError: func(t *testing.T, err error) {
+				t.Helper()
+
 				var noHeadlineError *apperrors.ErrABNoHeadline
 				if !errors.As(err, &noHeadlineError) {
 					t.Errorf("expected ErrABNoHeadline, got %v", err)
@@ -337,6 +339,8 @@ func TestRunABWithAblationKeepsBlockedCancelledAndScoringVerdicts(t *testing.T) 
 			},
 			expectedVerdict: models.ABVerdictNoHeadline, expectedExitCode: apperrors.ExitCodeCheckFailed,
 			checkError: func(t *testing.T, err error) {
+				t.Helper()
+
 				var noHeadlineError *apperrors.ErrABNoHeadline
 				if !errors.As(err, &noHeadlineError) || len(noHeadlineError.BlockedTaskIDs) != 2 {
 					t.Errorf("expected ErrABNoHeadline for both tasks, got %v", err)
@@ -351,6 +355,8 @@ func TestRunABWithAblationKeepsBlockedCancelledAndScoringVerdicts(t *testing.T) 
 			},
 			expectedVerdict: models.ABVerdictCancelled, expectedExitCode: apperrors.ExitCodeCancelled,
 			checkError: func(t *testing.T, err error) {
+				t.Helper()
+
 				var cancelledError *apperrors.ErrBenchABCancelled
 				if !errors.As(err, &cancelledError) {
 					t.Errorf("expected ErrBenchABCancelled, got %v", err)
@@ -364,6 +370,8 @@ func TestRunABWithAblationKeepsBlockedCancelledAndScoringVerdicts(t *testing.T) 
 			},
 			expectedVerdict: models.ABVerdictNoHeadline, expectedExitCode: apperrors.ExitCodeInternalError,
 			checkError: func(t *testing.T, err error) {
+				t.Helper()
+
 				var scoringError *apperrors.ErrBenchABScoringFailed
 				if !errors.As(err, &scoringError) {
 					t.Errorf("expected ErrBenchABScoringFailed, got %v", err)

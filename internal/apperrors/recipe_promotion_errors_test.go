@@ -5,8 +5,8 @@ import (
 	"testing"
 )
 
-// recipePromotionErrorsCause is the plain error wrapped by the promotion errors in the tests below.
-var recipePromotionErrorsCause = errors.New("cause")
+// errRecipePromotionErrorsCause is the plain error wrapped by the promotion errors in the tests below.
+var errRecipePromotionErrorsCause = errors.New("cause")
 
 // T01 (R21, R22): each promotion error has its exit code, error code and message; wrapping errors keep the cause.
 func TestRecipePromotionErrorsKeepExitCodesAndCauses(t *testing.T) {
@@ -18,10 +18,10 @@ func TestRecipePromotionErrorsKeepExitCodesAndCauses(t *testing.T) {
 		expectedMessage  string
 	}{
 		{"not a project", NewErrPromotionSourceNotProject("/tmp/empty"), "promotion_source_not_project", ExitCodeNotFound, `"/tmp/empty" is not a Forge project (no state.json in its Forge folder)`},
-		{"loading evidence", NewErrLoadingPromotionEvidence("/work/a", recipePromotionErrorsCause), "loading_promotion_evidence_failed", ExitCodeInternalError, `could not read research evidence in "/work/a": cause`},
+		{"loading evidence", NewErrLoadingPromotionEvidence("/work/a", errRecipePromotionErrorsCause), "loading_promotion_evidence_failed", ExitCodeInternalError, `could not read research evidence in "/work/a": cause`},
 		{"proposal invalid", NewErrRecipeProposalInvalid("proposals/recipes/a/b/v1.1.0.md", `status "done" is unknown`), "recipe_proposal_invalid", ExitCodeInternalError, `recipe proposal "proposals/recipes/a/b/v1.1.0.md" is not usable: status "done" is unknown`},
-		{"loading proposals", NewErrLoadingRecipeProposals(recipePromotionErrorsCause), "loading_recipe_proposals_failed", ExitCodeInternalError, "could not read recipe proposals: cause"},
-		{"saving proposal", NewErrSavingRecipeProposal("proposals/recipes/a/b/v1.1.0.md", recipePromotionErrorsCause), "saving_recipe_proposal_failed", ExitCodeInternalError, `could not save "proposals/recipes/a/b/v1.1.0.md": cause`},
+		{"loading proposals", NewErrLoadingRecipeProposals(errRecipePromotionErrorsCause), "loading_recipe_proposals_failed", ExitCodeInternalError, "could not read recipe proposals: cause"},
+		{"saving proposal", NewErrSavingRecipeProposal("proposals/recipes/a/b/v1.1.0.md", errRecipePromotionErrorsCause), "saving_recipe_proposal_failed", ExitCodeInternalError, `could not save "proposals/recipes/a/b/v1.1.0.md": cause`},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -39,12 +39,12 @@ func TestRecipePromotionErrorsKeepExitCodesAndCauses(t *testing.T) {
 	}
 
 	wrappingErrors := []error{
-		NewErrLoadingPromotionEvidence("/work/a", recipePromotionErrorsCause),
-		NewErrLoadingRecipeProposals(recipePromotionErrorsCause),
-		NewErrSavingRecipeProposal("path", recipePromotionErrorsCause),
+		NewErrLoadingPromotionEvidence("/work/a", errRecipePromotionErrorsCause),
+		NewErrLoadingRecipeProposals(errRecipePromotionErrorsCause),
+		NewErrSavingRecipeProposal("path", errRecipePromotionErrorsCause),
 	}
 	for _, wrappingError := range wrappingErrors {
-		if !errors.Is(wrappingError, recipePromotionErrorsCause) {
+		if !errors.Is(wrappingError, errRecipePromotionErrorsCause) {
 			t.Errorf("%T does not keep its cause", wrappingError)
 		}
 	}

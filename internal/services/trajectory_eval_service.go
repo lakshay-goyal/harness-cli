@@ -296,7 +296,6 @@ func buildWasteFailure(trajectory AgentTrajectory, stepIndex int, reason string)
 // It adds the cost of every attempt to the evaluation. A cancel is returned at once and never retried.
 func (service *trajectoryEvalService) judgeSegmentWithRetry(ctx context.Context, node models.SpecNode, subgoals []Subgoal, trajectory AgentTrajectory,
 	segment []int, segmentNumber int, materials trajectoryJudgeMaterials, evaluation *trajectoryEvaluation) (map[int]trajectoryVerdictStep, error) {
-
 	materialsJSON, err := json.Marshal(materials)
 	if err != nil {
 		return nil, apperrors.NewErrTrajectoryVerdictInvalid(fmt.Sprintf("could not encode the judge materials: %s", err))

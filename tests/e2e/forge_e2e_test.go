@@ -8,6 +8,7 @@ package e2e
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"os"
 	"os/exec"
@@ -26,7 +27,7 @@ func TestMain(m *testing.M) {
 	}
 
 	forgeBinaryPath = filepath.Join(buildDirectory, "forge")
-	buildCommand := exec.Command("go", "build", "-o", forgeBinaryPath, "harness_cli/cmd/forge")
+	buildCommand := exec.CommandContext(context.Background(), "go", "build", "-o", forgeBinaryPath, "harness_cli/cmd/forge")
 	buildCommand.Stderr = os.Stderr
 	if err := buildCommand.Run(); err != nil {
 		panic("could not build forge for e2e tests: " + err.Error())
@@ -41,7 +42,7 @@ func TestMain(m *testing.M) {
 func runForgeBinary(t *testing.T, workingDirectory string, arguments ...string) (string, string, int) {
 	t.Helper()
 
-	command := exec.Command(forgeBinaryPath, arguments...)
+	command := exec.CommandContext(t.Context(), forgeBinaryPath, arguments...)
 	command.Dir = workingDirectory
 	command.Env = append(os.Environ(), "FORGE_DIR="+filepath.Join(workingDirectory, ".forge"))
 

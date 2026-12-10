@@ -101,7 +101,7 @@ func (service *specReviewService) buildJudgeRequest(specPath string, specHash st
 	}
 	runIdentifier, err := service.newRunIdentifier()
 	if err != nil {
-		return adapters.JudgeRequest{}, service.failUpstream(fmt.Errorf("could not make a run id: %w", err))
+		return adapters.JudgeRequest{}, service.failUpstreamWithMessage("could not make a run id: " + err.Error())
 	}
 	return adapters.JudgeRequest{
 		RunID:            runIdentifier,
@@ -148,8 +148,13 @@ func (service *specReviewService) mapJudgeError(err error) error {
 
 // failUpstream logs the cause and returns it as ErrCoreUpstream.
 func (service *specReviewService) failUpstream(cause error) error {
-	service.logger.Error("spec review failed", "cause", cause.Error())
-	return apperrors.NewErrCoreUpstream("spec review failed: " + cause.Error())
+	return service.failUpstreamWithMessage(cause.Error())
+}
+
+// failUpstreamWithMessage logs the cause text and returns it as ErrCoreUpstream.
+func (service *specReviewService) failUpstreamWithMessage(causeText string) error {
+	service.logger.Error("spec review failed", "cause", causeText)
+	return apperrors.NewErrCoreUpstream("spec review failed: " + causeText)
 }
 
 // buildReviewRecord turns an accepted verdict into the tagged record.
