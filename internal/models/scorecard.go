@@ -23,6 +23,7 @@ type Scorecard struct {
 	RunDirectory      string             `json:"run_directory"`
 	CreatedAt         time.Time          `json:"created_at"`
 	CitationCheck     string             `json:"citation_check"`
+	Ablation          string             `json:"ablation,omitempty"` // shared by every scored task; "mixed" when they differ (S75)
 	Tasks             []ScorecardTask    `json:"tasks"`
 	BlockedTaskIDs    []string           `json:"blocked_task_ids"`
 	HeadlinePublished bool               `json:"headline_published"`
@@ -43,6 +44,7 @@ type ScorecardTask struct {
 	Difficulty              string        `json:"difficulty"`
 	Status                  string        `json:"status"`
 	BlockedReason           string        `json:"blocked_reason,omitempty"`
+	Ablation                string        `json:"ablation,omitempty"` // the ablation this task ran with (S75)
 	HiddenRequirementRecall ScorecardRate `json:"hidden_requirement_recall"`
 	RecalledRequirementIDs  []string      `json:"recalled_requirement_ids"`
 	QuestionsAsked          int           `json:"questions_asked"`
@@ -53,7 +55,8 @@ type ScorecardTask struct {
 	SpecValidity            ScorecardRate `json:"spec_validity"`
 	VerifyVerdict           string        `json:"verify_verdict"` // "" when no report
 	Verified                bool          `json:"verified"`
-	OracleChecks            ScorecardRate `json:"oracle_checks"` // passed / checks
+	VerifiedBasis           string        `json:"verified_basis,omitempty"` // full_ladder | ablated_mandatory_layers; "" when not verified (S75)
+	OracleChecks            ScorecardRate `json:"oracle_checks"`            // passed / checks
 	OracleFailedCheckIDs    []string      `json:"oracle_failed_check_ids"`
 	OracleSuccess           bool          `json:"oracle_success"`
 	FalsePass               bool          `json:"false_pass"`
@@ -65,6 +68,7 @@ type ScorecardTask struct {
 // ScorecardHeadline is the aggregate over scored tasks (micro averages).
 type ScorecardHeadline struct {
 	TasksScored             int           `json:"tasks_scored"`
+	Ablation                string        `json:"ablation,omitempty"` // shared ablation of the scored tasks (S75)
 	HiddenRequirementRecall ScorecardRate `json:"hidden_requirement_recall"`
 	QuestionEfficiency      ScorecardRate `json:"question_efficiency"` // recalled / questions
 	GapRecall               ScorecardRate `json:"gap_recall"`

@@ -24,6 +24,7 @@ const (
 const (
 	traceabilityNoCriteriaNote  = "the intent has no success criteria, so nothing can be traced"
 	traceabilityMissingGapsNote = "research/gaps.json is missing, so adopted gaps were not re-checked"
+	traceabilityNoResearchNote  = "ablated (no-research): adopted gaps were not re-checked against research" // S75 R18
 )
 
 // TraceabilityService builds, scores and saves the L4 traceability matrix (PRD §10.4).
@@ -62,6 +63,7 @@ type traceabilityService struct {
 	researchRepository     repositories.ResearchRepository
 	traceabilityRepository repositories.TraceabilityRepository
 	logger                 *slog.Logger
+	ablation               string // "" = none; no-research adds the R18 note (S75)
 }
 
 // NewTraceabilityService builds the service. It needs no clock: the matrix holds no time.
@@ -72,12 +74,20 @@ func NewTraceabilityService(
 	traceabilityRepository repositories.TraceabilityRepository,
 	logger *slog.Logger,
 ) TraceabilityService {
+	return NewAblatedTraceabilityService(intentService, specService, researchRepository, traceabilityRepository, logger, "")
+}
+
+// NewAblatedTraceabilityService is NewTraceabilityService plus the R18 note for no-research (S75).
+func NewAblatedTraceabilityService(intentService IntentService, specService SpecService,
+	researchRepository repositories.ResearchRepository, traceabilityRepository repositories.TraceabilityRepository,
+	logger *slog.Logger, ablation string) TraceabilityService {
 	return &traceabilityService{
 		intentService:          intentService,
 		specService:            specService,
 		researchRepository:     researchRepository,
 		traceabilityRepository: traceabilityRepository,
 		logger:                 logger,
+		ablation:               ablation,
 	}
 }
 
@@ -128,6 +138,7 @@ func (service *traceabilityService) ScoreMatrix(ctx context.Context, evidence Tr
 	gapChecks := checkGaps(gapList, spec, evidence)
 	// 6. Collect the notes and the status of this part of the L4 layer.
 	layer := buildTraceabilityLayer(intent, spec, criterionResults, gapChecks, gapListFound)
+	layer = addNoResearchTraceabilityNote(layer, service.ablation)
 	// 7. Save the scored matrix as traceability.json and log it.
 	matrix := &models.TraceabilityMatrix{
 		SchemaVersion: models.CurrentTraceabilitySchemaVersion,
@@ -328,6 +339,17 @@ func buildTraceabilityLayer(intent *models.IntentContract, spec *models.Workflow
 		statuses = append(statuses, models.CheckStatusWarn)
 	}
 	return models.LayerResult{Status: CombineCheckStatuses(statuses), Criteria: criterionResults, Notes: notes}
+}
+
+// addNoResearchTraceabilityNote adds the S75 R18 note as a warning under no-research, so L4 never passes only
+// because research was skipped. Any other ablation returns the layer unchanged.
+func addNoResearchTraceabilityNote(layer models.LayerResult, ablation string) models.LayerResult {
+	if ablation != models.AblationNoResearch {
+		return layer
+	}
+	layer.Notes = append(layer.Notes, traceabilityNoResearchNote)
+	layer.Status = CombineCheckStatuses([]models.CheckStatus{layer.Status, models.CheckStatusWarn})
+	return layer
 }
 
 // orphanCoverNotes reports, once per node and id, every node that covers an id the intent does not define.

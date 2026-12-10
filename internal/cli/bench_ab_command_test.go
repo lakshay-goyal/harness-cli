@@ -336,3 +336,116 @@ func TestBenchABCommandWithBadWorkersValueOrArgumentsExitsInvalidInput(t *testin
 		})
 	}
 }
+
+// ablationBenchABCommandReason is the reason an l1-only A/B run puts first (S75 R29).
+const ablationBenchABCommandReason = `candidate ran with ablation "l1-only"; an ablated candidate is never shipped`
+
+// ablationBenchABCommandResult is the ship example run with --ablation l1-only, as S75 R29 labels it.
+func ablationBenchABCommandResult() *models.ABResult {
+	result := benchABCommandShipResult()
+	result.Ablation = models.AblationL1Only
+	result.Verdict = models.ABVerdictAblated
+	result.Reasons = []string{ablationBenchABCommandReason}
+	return result
+}
+
+// T39 (S75 R32, R33, D12, E02, E03, E17): --ablation fills BenchABRequest.Ablation; an ablated result prints the
+// "ablation:" line after "candidate:", "Verdict: ablated" and the ablation reason first, then the error once with
+// exit 6; --json carries "ablation" and "verdict": "ablated"; an unknown value is exit 2 with no service call.
+func TestBenchABCommandPrintsAblatedResult(t *testing.T) {
+	ablatedError := apperrors.NewErrAblatedCandidateNotShippable(benchABCommandRunID, benchABCommandResultPath, models.AblationL1Only, nil)
+
+	t.Run("text summary", func(t *testing.T) {
+		fakeService := &benchABCommandFakeService{result: ablationBenchABCommandResult(), err: ablatedError}
+
+		result := runCommandForTest(t, newBenchABCommand(fakeService), "", "--baseline", "/work/bin/forge", "--candidate", "/work/bin/forge", "--ablation", "l1-only")
+
+		if result.ExitCode != apperrors.ExitCodeCheckFailed {
+			t.Errorf("expected exit 6, got %d", result.ExitCode)
+		}
+		expectedRequest := requests.BenchABRequest{
+			BaselineBinary: "/work/bin/forge", CandidateBinary: "/work/bin/forge",
+			OutputDirectory: ".forge-bench", TaskTimeout: 30 * time.Minute, Workers: 1, Ablation: "l1-only",
+		}
+		if len(fakeService.requests) != 1 || fakeService.requests[0] != expectedRequest {
+			t.Errorf("expected one request %+v, got %+v", expectedRequest, fakeService.requests)
+		}
+		expectedSummary := strings.Replace(benchABCommandExpectedShipSummary,
+			"candidate: /work/bin/forge (forge 0.10.0-dev)\n",
+			"candidate: /work/bin/forge (forge 0.10.0-dev)\nablation:  l1-only (candidate arm only)\n", 1)
+		expectedSummary = strings.Replace(expectedSummary, "Verdict: ship\n",
+			"Verdict: ablated\nReasons:\n- "+ablationBenchABCommandReason+"\n", 1)
+		if result.Stdout != expectedSummary {
+			t.Errorf("expected:\n%s\ngot:\n%s", expectedSummary, result.Stdout)
+		}
+		if strings.Count(result.Stderr, "Error:") != 1 || !strings.Contains(result.Stderr, `candidate ran with ablation "l1-only" and is never shipped`) {
+			t.Errorf("expected one Error: line for the ablated candidate, got %q", result.Stderr)
+		}
+	})
+
+	t.Run("json output (E17)", func(t *testing.T) {
+		fakeService := &benchABCommandFakeService{result: ablationBenchABCommandResult(), err: ablatedError}
+
+		result := runCommandForTest(t, newBenchABCommand(fakeService), "", "--baseline", "a", "--candidate", "b", "--ablation", "l1-only", "--json")
+
+		if result.ExitCode != apperrors.ExitCodeCheckFailed {
+			t.Errorf("expected exit 6, got %d", result.ExitCode)
+		}
+		var printed dtos.ABResultDTO
+		if err := json.Unmarshal([]byte(result.Stdout), &printed); err != nil {
+			t.Fatalf("expected the DTO as JSON on stdout, got %v:\n%s", err, result.Stdout)
+		}
+		if printed.Ablation != "l1-only" || printed.Verdict != "ablated" || len(printed.Reasons) != 1 || printed.Reasons[0] != ablationBenchABCommandReason {
+			t.Errorf("expected ablation, verdict ablated and the reason, got %+v", printed)
+		}
+		if !strings.Contains(result.Stdout, `"ablation": "l1-only"`) || !strings.Contains(result.Stdout, `"verdict": "ablated"`) {
+			t.Errorf("expected the ablation and verdict keys in:\n%s", result.Stdout)
+		}
+	})
+
+	t.Run("a result without an ablation prints no ablation line (E03)", func(t *testing.T) {
+		fakeService := &benchABCommandFakeService{result: benchABCommandShipResult()}
+
+		result := runCommandForTest(t, newBenchABCommand(fakeService), "", "--baseline", "a", "--candidate", "b", "--ablation", "")
+
+		if result.ExitCode != apperrors.ExitCodeSuccess || result.Stdout != benchABCommandExpectedShipSummary {
+			t.Errorf("expected the S70 summary unchanged, got exit %d:\n%s", result.ExitCode, result.Stdout)
+		}
+		if len(fakeService.requests) != 1 || fakeService.requests[0].Ablation != "" {
+			t.Errorf("expected a blank ablation in the request, got %+v", fakeService.requests)
+		}
+	})
+
+	refusedCases := []struct {
+		name      string
+		arguments []string
+	}{
+		{name: "unknown name (E02)", arguments: []string{"--baseline", "a", "--candidate", "b", "--ablation", "bogus"}},
+		{name: "capitalised name", arguments: []string{"--baseline", "a", "--candidate", "b", "--ablation", "L1-Only"}},
+		{name: "missing value (finder E04)", arguments: []string{"--baseline", "a", "--candidate", "b", "--ablation"}},
+	}
+	for _, testCase := range refusedCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			fakeService := &benchABCommandFakeService{result: benchABCommandShipResult()}
+
+			result := runCommandForTest(t, newBenchABCommand(fakeService), "", testCase.arguments...)
+
+			if result.ExitCode != apperrors.ExitCodeInvalidInput {
+				t.Errorf("expected exit 2, got %d (%s)", result.ExitCode, result.Stderr)
+			}
+			if strings.Count(result.Stderr, "Error:") != 1 || len(fakeService.requests) != 0 || result.Stdout != "" {
+				t.Errorf("expected one Error: line, no service call and empty stdout, got %q, %d calls, %q", result.Stderr, len(fakeService.requests), result.Stdout)
+			}
+		})
+	}
+
+	t.Run("help names the closed list", func(t *testing.T) {
+		command := newBenchABCommand(&benchABCommandFakeService{})
+
+		flag := command.Flags().Lookup("ablation")
+
+		if flag == nil || flag.DefValue != "" || flag.Usage != "switch off one part of Forge for the candidate arm: no-research, l1-only" {
+			t.Errorf("expected the --ablation flag with an empty default and the §4.9 help, got %+v", flag)
+		}
+	})
+}

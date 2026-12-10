@@ -23,6 +23,7 @@ func ToABResultDTO(result *models.ABResult) dtos.ABResultDTO {
 		FinishedAt:          result.FinishedAt,
 		Baseline:            toABArmDTO(result.Baseline),
 		Candidate:           toABArmDTO(result.Candidate),
+		Ablation:            result.Ablation,
 		TaskDirectory:       result.TaskDirectory,
 		Filter:              result.Filter,
 		OutputDirectory:     result.OutputDirectory,
@@ -98,6 +99,7 @@ func toABMetricComparisonDTO(comparison models.ABMetricComparison) dtos.ABMetric
 func toABScorecardHeadlineDTO(headline models.ScorecardHeadline) dtos.ABScorecardHeadlineDTO {
 	return dtos.ABScorecardHeadlineDTO{
 		TasksScored:             headline.TasksScored,
+		Ablation:                headline.Ablation,
 		HiddenRequirementRecall: toABScorecardRateDTO(headline.HiddenRequirementRecall),
 		QuestionEfficiency:      toABScorecardRateDTO(headline.QuestionEfficiency),
 		GapRecall:               toABScorecardRateDTO(headline.GapRecall),

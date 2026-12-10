@@ -316,3 +316,70 @@ func TestRateLimitClaimRuleUsesTheNewestReadableSourceDate(t *testing.T) {
 		{name: "unreadable then retrieved", input: rateLimitInput(t, []models.Claim{rateLimitClaimWithSources(models.ClaimFacetPlatform, unreadableThenRetrieved)}, testutil.FixedTime), expected: nil},
 	})
 }
+
+// ablationRateLimitPrefix starts every L0-06 message the no-research ablation turns into a warning (S75 R17).
+const ablationRateLimitPrefix = "ablated (no-research): "
+
+// T21 (S75 R17, R35, D07, E10; finder E33): under no-research every L0-06 error becomes a warning whose message is
+// "ablated (no-research): " + the S23 message; warnings, the rule id and the title stay; for l1-only, a blank or
+// any other name the rule gives exactly what NewRateLimitClaimRule gives.
+func TestAblatedRateLimitClaimRuleTurnsErrorsIntoAblatedWarnings(t *testing.T) {
+	badForm := "rate_limit of publish must look like research://claims/C7"
+	staleClaim := rateLimitClaim()
+	staleClaim.Stale = true
+	testCases := []struct {
+		name     string
+		input    LintInput
+		expected []models.LintFinding
+	}{
+		{name: "rate_limit 100/day (E10)", input: rateLimitInputWithValue(t, "100/day"),
+			expected: []models.LintFinding{rateLimitWarning(ablationRateLimitPrefix + badForm)}},
+		{name: "claim not in claims.jsonl", input: rateLimitInput(t, nil, testutil.FixedTime),
+			expected: []models.LintFinding{rateLimitWarning(ablationRateLimitPrefix + rateLimitBindsC7 + "which is not in research/claims.jsonl")}},
+		{name: "unknown claim C99", input: policyTestInput(t, "lint_l0_06_rate_limit_unknown_claim.yaml"),
+			expected: []models.LintFinding{rateLimitWarning(ablationRateLimitPrefix + "rate_limit of publish binds claim C99, which is not in research/claims.jsonl")}},
+		{name: "rejected claim", input: rateLimitInput(t, []models.Claim{rateLimitClaimWithStatus(models.ClaimStatusRejected)}, testutil.FixedTime),
+			expected: []models.LintFinding{rateLimitWarning(ablationRateLimitPrefix + rateLimitBindsC7 + "which is rejected, not verified")}},
+		{name: "warning stays as S23 wrote it", input: rateLimitInput(t, rateLimitClaimWithAppliesTo([]string{"draft"}), testutil.FixedTime),
+			expected: []models.LintFinding{rateLimitWarning(rateLimitBindsC7 + "which applies to draft, not publish")}},
+		{name: "valid spec gives nothing", input: policyTestInput(t, "x_posting_valid.yaml"), expected: nil},
+		{name: "empty rate_limit gives nothing (finder E33)", input: rateLimitInputWithValue(t, ""), expected: nil},
+	}
+
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			rule := NewAblatedRateLimitClaimRule(models.AblationNoResearch)
+
+			findings := policyCheckWithoutPanic(t, rule, testCase.input)
+
+			policyAssertFindings(t, testCase.expected, findings)
+			if rule.ID() != RateLimitClaimRuleID || rule.Title() != "rate-limit-bound-to-verified-claim" {
+				t.Errorf("expected id L0-06 and the S23 title, got %q %q", rule.ID(), rule.Title())
+			}
+		})
+	}
+
+	staleInput := rateLimitInput(t, []models.Claim{staleClaim}, testutil.FixedTime)
+	otherInputs := []LintInput{
+		rateLimitInputWithValue(t, "100/day"),
+		rateLimitInput(t, nil, testutil.FixedTime),
+		staleInput,
+		rateLimitInput(t, rateLimitClaimWithAppliesTo([]string{"draft"}), testutil.FixedTime),
+		policyTestInput(t, "x_posting_valid.yaml"),
+	}
+	for _, name := range []string{models.AblationL1Only, "", "No-Research", "bogus"} {
+		t.Run("ablation ["+name+"] equals the S23 rule", func(t *testing.T) {
+			rule := NewAblatedRateLimitClaimRule(name)
+			plainRule := NewRateLimitClaimRule()
+
+			for _, input := range otherInputs {
+				findings := policyCheckWithoutPanic(t, rule, input)
+
+				policyAssertFindings(t, policyCheckWithoutPanic(t, plainRule, input), findings)
+			}
+			if rule.ID() != RateLimitClaimRuleID || rule.Title() != plainRule.Title() {
+				t.Errorf("expected the S23 id and title, got %q %q", rule.ID(), rule.Title())
+			}
+		})
+	}
+}

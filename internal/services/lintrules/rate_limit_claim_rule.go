@@ -63,6 +63,43 @@ func (rule rateLimitClaimRule) Check(input LintInput) []models.LintFinding {
 	return findings
 }
 
+// noResearchRateLimitPrefix starts every L0-06 message the no-research ablation turns into a warning (S75 R17).
+const noResearchRateLimitPrefix = models.AblationNotePrefix + models.AblationNoResearch + "): "
+
+// noResearchRateLimitClaimRule is L0-06 under the no-research ablation: with no research there are no claims,
+// so every L0-06 error becomes a warning marked as ablated, never a pass (S75 D07).
+type noResearchRateLimitClaimRule struct {
+	plainRule rateLimitClaimRule
+}
+
+// NewAblatedRateLimitClaimRule returns L0-06 with errors turned into "ablated (<name>): " warnings for
+// no-research only (S75 R17). For any other name it returns the plain S23 rule.
+func NewAblatedRateLimitClaimRule(ablation string) Rule {
+	if ablation != models.AblationNoResearch {
+		return NewRateLimitClaimRule()
+	}
+	return noResearchRateLimitClaimRule{plainRule: rateLimitClaimRule{}}
+}
+
+// ID returns "L0-06".
+func (rule noResearchRateLimitClaimRule) ID() string { return RateLimitClaimRuleID }
+
+// Title returns "rate-limit-bound-to-verified-claim".
+func (rule noResearchRateLimitClaimRule) Title() string { return rateLimitClaimRuleTitle }
+
+// Check runs the S23 check and turns each error into a warning whose message starts with the ablated prefix.
+func (rule noResearchRateLimitClaimRule) Check(input LintInput) []models.LintFinding {
+	findings := rule.plainRule.Check(input)
+	for index, finding := range findings {
+		if finding.Severity != models.LintSeverityError {
+			continue
+		}
+		findings[index].Severity = models.LintSeverityWarning
+		findings[index].Message = noResearchRateLimitPrefix + finding.Message
+	}
+	return findings
+}
+
 // checkRateLimitClaim returns the severity and message of the node's first rate-limit problem, or "" when there is none.
 func checkRateLimitClaim(node models.SpecNode, input LintInput) (string, string) {
 	shownNodeID := DisplayName(node.ID)

@@ -15,6 +15,7 @@ const (
 	execPersonaFlag      = "persona"
 	execOutputSchemaFlag = "output-schema"
 	execStopAfterFlag    = "stop-after"
+	execAblationFlag     = "ablation"
 	execFlagErrorField   = "flags"
 	execGoalField        = "goal"
 )
@@ -22,10 +23,10 @@ const (
 // newExecCommand builds `forge exec --json [flags] "<goal>"`.
 func newExecCommand(execService services.ExecService) *cobra.Command {
 	var printAsJSON bool
-	var answersPath, personaPath, outputSchemaPath, stopAfter string
+	var answersPath, personaPath, outputSchemaPath, stopAfter, ablation string
 
 	execCommand := &cobra.Command{
-		Use:   `exec --json [--answers <file> | --persona <file>] [--output-schema <file>] [--stop-after <phase>] "<goal>"`,
+		Use:   `exec --json [--answers <file> | --persona <file>] [--output-schema <file>] [--stop-after <phase>] [--ablation <name>] "<goal>"`,
 		Short: "Run the whole pipeline without a person, printing JSON lines (for CI and ForgeBench)",
 		Args:  requireOneExecGoal,
 		RunE: func(command *cobra.Command, arguments []string) error {
@@ -37,6 +38,7 @@ func newExecCommand(execService services.ExecService) *cobra.Command {
 				PersonaPath:      personaPath,
 				OutputSchemaPath: outputSchemaPath,
 				StopAfter:        stopAfter,
+				Ablation:         ablation,
 			}
 
 			// 2. Check the shape of the input. A bad input prints nothing on stdout (D11).
@@ -55,6 +57,7 @@ func newExecCommand(execService services.ExecService) *cobra.Command {
 	execCommand.Flags().StringVar(&personaPath, execPersonaFlag, "", "answer every question as the persona in this YAML file")
 	execCommand.Flags().StringVar(&outputSchemaPath, execOutputSchemaFlag, "", "check the result line against this JSON Schema file")
 	execCommand.Flags().StringVar(&stopAfter, execStopAfterFlag, "", "stop after this phase (intake, research, design, build, verify, simulate)")
+	execCommand.Flags().StringVar(&ablation, execAblationFlag, "", "switch off one part of Forge for this run: "+services.AblationNameList())
 	execCommand.SetFlagErrorFunc(execFlagError)
 	return execCommand
 }

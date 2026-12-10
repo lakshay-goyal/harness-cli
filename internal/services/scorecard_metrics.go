@@ -132,6 +132,81 @@ func IsForgeVerified(report *models.VerifyReport) bool {
 	return l4Layer.Status == models.CheckStatusPass || l4Layer.Status == models.CheckStatusWarn
 }
 
+// Problems TaskAblationFromEvents can report after ScorecardBlockedUnknownAblationPrefix.
+const (
+	scorecardAblationUndecodable = "undecodable"
+	scorecardAblationConflicting = "conflicting"
+	scorecardAblationNoneFound   = "none"
+)
+
+// TaskAblationFromEvents returns the ablation named by the ablation_applied events ("" when none) or an error text (R25).
+// The error text is what follows "unknown_ablation:": the unknown name, "undecodable" or "conflicting".
+func TaskAblationFromEvents(events []adapters.Event) (name string, problem string) {
+	foundName := ""
+	for _, event := range events {
+		if event.Type != adapters.EventTypeAblationApplied {
+			continue
+		}
+		var data adapters.AblationAppliedData
+		if err := json.Unmarshal(event.Data, &data); err != nil || data.Ablation == "" {
+			return "", scorecardAblationUndecodable
+		}
+		if _, known := FindAblation(data.Ablation); !known {
+			return "", data.Ablation
+		}
+		if foundName != "" && foundName != data.Ablation {
+			return "", scorecardAblationConflicting
+		}
+		foundName = data.Ablation
+	}
+	return foundName, ""
+}
+
+// IsForgeVerifiedForAblation applies R26 and returns the basis ("" when not verified). An l1-only task is verified
+// on its own mandatory layers; every other task uses S66 R11 (IsForgeVerified).
+func IsForgeVerifiedForAblation(report *models.VerifyReport, ablation string) (verified bool, basis string) {
+	if ablation != models.AblationL1Only {
+		if !IsForgeVerified(report) {
+			return false, ""
+		}
+		return true, models.VerifiedBasisFullLadder
+	}
+	if !isL1OnlyReportPassing(report) || !hasOnlyLayersUpToL1(report.MandatoryLayers) {
+		return false, ""
+	}
+	return true, models.VerifiedBasisAblatedMandatory
+}
+
+// hasOnlyLayersUpToL1 reports whether the mandatory layers are not empty and are all L0 or L1.
+func hasOnlyLayersUpToL1(mandatoryLayers []string) bool {
+	if len(mandatoryLayers) == 0 {
+		return false
+	}
+	for _, layer := range mandatoryLayers {
+		if layer != models.LayerL0 && layer != models.LayerL1 {
+			return false
+		}
+	}
+	return true
+}
+
+// CommonAblation returns the shared ablation of the scored tasks, "mixed" when they differ, "" when none has one.
+func CommonAblation(tasks []models.ScorecardTask) string {
+	common := ""
+	seenScoredTask := false
+	for _, task := range tasks {
+		if task.Status != models.ScorecardTaskScored {
+			continue
+		}
+		if seenScoredTask && task.Ablation != common {
+			return models.AblationMixed
+		}
+		common = task.Ablation
+		seenScoredTask = true
+	}
+	return common
+}
+
 // scorecardSums holds the running totals of the headline while it is built.
 type scorecardSums struct {
 	recalled, hiddenRequirements, questions                             int
@@ -153,6 +228,7 @@ func BuildScorecardHeadline(tasks []models.ScorecardTask) models.ScorecardHeadli
 		headline.TasksScored++
 		scorecardAddTaskToSums(&sums, task)
 	}
+	headline.Ablation = CommonAblation(tasks)
 	return fillHeadlineFromSums(headline, sums)
 }
 

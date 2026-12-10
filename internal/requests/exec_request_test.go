@@ -134,3 +134,83 @@ func TestExecRequestValidateAcceptsEveryStopAfterPhase(t *testing.T) {
 		}
 	}
 }
+
+// ablationRequestTestReason is the reason both request files give for an unknown ablation (S75 R02).
+const ablationRequestTestReason = "must be one of no-research, l1-only"
+
+// ablationRequestTestBadNames are ablation values that must be refused: exact match only, no trim, no case folding,
+// no Unicode look-alike (S75 R02, E01, E02; finder E01, E02).
+var ablationRequestTestBadNames = []struct {
+	name  string
+	value string
+}{
+	{name: "capitalised (E01)", value: "No-Research"},
+	{name: "leading space (E01)", value: " no-research"},
+	{name: "trailing space", value: "l1-only "},
+	{name: "non-ASCII hyphen look-alike (E01)", value: "no‑research"},
+	{name: "trailing newline", value: "no-research\n"},
+	{name: "tab inside", value: "l1-\tonly"},
+	{name: "whitespace only is not blank (finder E02)", value: "   "},
+	{name: "unknown name", value: "no-tests"},
+	{name: "very long value (finder E02)", value: strings.Repeat("no-research", 500)},
+}
+
+// T03 (S75 R02, E01; finder E01, E02): ExecRequest accepts a blank or exactly known ablation and refuses anything
+// else with ErrInvalidInput field "ablation" (exit 2), as the last rule (rule 7, after the stop-after rule).
+func TestExecRequestValidateRejectsUnknownAblationLast(t *testing.T) {
+	for _, knownName := range []string{"", "no-research", "l1-only"} {
+		t.Run("accepts ablation ["+knownName+"]", func(t *testing.T) {
+			request := execRequestValid()
+			request.Ablation = knownName
+
+			err := request.Validate()
+
+			if err != nil {
+				t.Errorf("expected ablation %q to pass, got %v", knownName, err)
+			}
+		})
+	}
+	for _, badName := range ablationRequestTestBadNames {
+		t.Run(badName.name, func(t *testing.T) {
+			request := execRequestValid()
+			request.Ablation = badName.value
+
+			err := request.Validate()
+
+			var invalidInputError *apperrors.ErrInvalidInput
+			if !errors.As(err, &invalidInputError) {
+				t.Fatalf("expected ErrInvalidInput, got %v", err)
+			}
+			if invalidInputError.Field != "ablation" || invalidInputError.Reason != ablationRequestTestReason {
+				t.Errorf("expected ablation: %s, got %s: %s", ablationRequestTestReason, invalidInputError.Field, invalidInputError.Reason)
+			}
+			if apperrors.ExitCodeFor(err) != apperrors.ExitCodeInvalidInput {
+				t.Errorf("expected exit code 2, got %d", apperrors.ExitCodeFor(err))
+			}
+		})
+	}
+	t.Run("the stop-after rule comes before the ablation rule", func(t *testing.T) {
+		request := execRequestValid()
+		request.StopAfter = "deploy"
+		request.Ablation = "bogus"
+
+		err := request.Validate()
+
+		var invalidInputError *apperrors.ErrInvalidInput
+		if !errors.As(err, &invalidInputError) || invalidInputError.Field != "stop-after" {
+			t.Errorf("expected the stop-after error first, got %v", err)
+		}
+	})
+	t.Run("the json rule comes before the ablation rule", func(t *testing.T) {
+		request := execRequestValid()
+		request.JSON = false
+		request.Ablation = "bogus"
+
+		err := request.Validate()
+
+		var invalidInputError *apperrors.ErrInvalidInput
+		if !errors.As(err, &invalidInputError) || invalidInputError.Field != "json" {
+			t.Errorf("expected the json error first, got %v", err)
+		}
+	})
+}
