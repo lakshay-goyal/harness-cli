@@ -20,8 +20,15 @@ const (
 	runsCanaryWord       = "canary"
 )
 
-// newRunsCommand builds `forge runs [--limit n] [--json]` and its sub-command `forge runs start [--scheduled]`.
+// newRunsCommand builds `forge runs` without failure notifications (S51's shape).
 func newRunsCommand(runQueryService services.RunQueryService, deployService services.DeployService) *cobra.Command {
+	return newRunsCommandWithNotifications(runQueryService, deployService, nil)
+}
+
+// newRunsCommandWithNotifications builds `forge runs [--limit n] [--json]` and its sub-command
+// `forge runs start [--scheduled]`. A nil notification service means no notifications are shown.
+func newRunsCommandWithNotifications(runQueryService services.RunQueryService, deployService services.DeployService,
+	notificationQueryService services.FailureNotificationQueryService) *cobra.Command {
 	var limit int
 	var printAsJSON bool
 
@@ -36,12 +43,16 @@ func newRunsCommand(runQueryService services.RunQueryService, deployService serv
 				return err
 			}
 
-			// 2. Map to a DTO and print it as JSON or as one row per run.
+			// 2. Map to a DTO, with the notifications the user has not seen yet.
 			runListDTO := mappers.ToRunListDTO(entries)
+			runListDTO.Notifications = takeUnseenNotificationDTOs(command, notificationQueryService)
+
+			// 3. Print it as JSON or as one row per run, then the notification block.
 			if printAsJSON {
 				return printDeployJSON(command.OutOrStdout(), runListDTO)
 			}
 			printRunListText(command.OutOrStdout(), runListDTO)
+			printNotificationBlock(command.OutOrStdout(), runListDTO.Notifications)
 			return nil
 		},
 	}
