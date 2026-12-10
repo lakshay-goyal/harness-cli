@@ -27,6 +27,7 @@ const (
 	execPersonaFlag          = "persona"
 	execAnswerTextSeparator  = ", "
 	execOverrideFromNotAsked = "not asked"
+	execAblationFlag         = "ablation"
 )
 
 // ExecService runs the Forge pipeline headless with JSON lines on stdout.
@@ -44,6 +45,8 @@ type ExecInputOpener interface {
 	OpenPersona(path string) (*models.Persona, error)
 	// ReadOutputSchema reads an --output-schema file with adapters.ReadOutputSchemaFile.
 	ReadOutputSchema(path string) (models.JSONSchemaSubset, error)
+	// BenchWorkspaceMarkerExists says whether <dir>/.forge-bench-workspace is a regular file (S75 R36).
+	BenchWorkspaceMarkerExists(projectDirectory string) (bool, error)
 }
 
 // ExecDependencies are everything NewExecService needs.
@@ -56,6 +59,9 @@ type ExecDependencies struct {
 	RandomSource    io.Reader     // crypto/rand.Reader in production
 	Logger          *slog.Logger
 	CurrentTime     func() time.Time
+	// S75: one pipeline per ablation, from NewAblatedPipelineServices; nil = none wired.
+	AblatedPipelineServices map[string]PipelineService
+	ProjectDirectory        string // absolute FORGE_PROJECT_DIR (S75 R36)
 }
 
 // execService is the ExecService implementation.
@@ -96,12 +102,21 @@ func (service *execService) Exec(ctx context.Context, request requests.ExecReque
 	if err != nil {
 		return service.finishWithoutPipeline(jsonlSink, result, err)
 	}
+	// An ablation runs only inside a ForgeBench task workspace, and then uses its own pipeline (S75 R36, R08).
+	if err := service.checkAblationWorkspace(request); err != nil {
+		return service.finishWithoutPipeline(jsonlSink, result, err)
+	}
+	pipeline, err := service.pipelineForRequest(request)
+	if err != nil {
+		return service.finishWithoutPipeline(jsonlSink, result, err)
+	}
 
 	// 3. Wrap the answer source in the headless rules: no override and no default ever approves.
 	prompter := service.newHeadlessPrompter(answerSource, runID, jsonlSink)
+	service.emitAblationApplied(service.prompterEventSink(jsonlSink), runID, request.Ablation)
 
 	// 4. Run the pipeline once, as `forge new` would; its events go to stdout only (S69 logs them itself).
-	pipelineResult, pipelineError := service.dependencies.PipelineService.RunPipeline(ctx, toExecPipelineRequest(request), prompter, jsonlSink)
+	pipelineResult, pipelineError := pipeline.RunPipeline(ctx, toExecPipelineRequest(request), prompter, jsonlSink)
 	service.logPrompterEventError(prompter, answerSource)
 
 	// 5. Fill the result from the pipeline, the project state and the answers given.
@@ -118,6 +133,51 @@ func (service *execService) Exec(ctx context.Context, request requests.ExecReque
 	//    returned result then names that error too.
 	finalError := service.writeExecResult(jsonlSink, result, returnedError)
 	return withExecError(result, finalError), finalError
+}
+
+// checkAblationWorkspace refuses an ablation outside a ForgeBench task workspace, so an ablated gate approval can
+// never exist in a project that may be deployed (S75 R36). A blank ablation is never checked.
+func (service *execService) checkAblationWorkspace(request requests.ExecRequest) error {
+	if request.Ablation == "" {
+		return nil
+	}
+	projectDirectory := service.dependencies.ProjectDirectory
+	markerExists, err := service.dependencies.InputOpener.BenchWorkspaceMarkerExists(projectDirectory)
+	if err != nil {
+		return apperrors.NewErrReadingExecInput(execAblationFlag, projectDirectory, err)
+	}
+	return guardAblationInsideBenchWorkspace(markerExists)
+}
+
+// pipelineForRequest returns the default pipeline, or the one wired for the request's ablation (S75 R08, R09).
+func (service *execService) pipelineForRequest(request requests.ExecRequest) (PipelineService, error) {
+	if request.Ablation == "" {
+		return service.dependencies.PipelineService, nil
+	}
+	ablatedPipeline := service.dependencies.AblatedPipelineServices[request.Ablation]
+	if ablatedPipeline == nil {
+		return nil, apperrors.NewErrAblationNotAvailable(request.Ablation, "")
+	}
+	return ablatedPipeline, nil
+}
+
+// emitAblationApplied sends one ablation_applied event to the event log and stdout. A failed event is only a
+// warning: events are a view of the run, and S72 R13 still decides a broken stdout (S75 R10).
+func (service *execService) emitAblationApplied(sink adapters.EventSink, runID string, name string) {
+	ablation, found := FindAblation(name)
+	if !found {
+		return
+	}
+	encodedData, err := json.Marshal(adapters.AblationAppliedData{Ablation: ablation.Name, Description: ablation.Description})
+	if err != nil {
+		service.dependencies.Logger.Warn("could not encode the ablation_applied event", "ablation", name, "error", err)
+		return
+	}
+	event := adapters.Event{At: service.dependencies.CurrentTime().UTC(), RunID: runID, Type: adapters.EventTypeAblationApplied,
+		Data: encodedData, SchemaVersion: adapters.CurrentEventSchemaVersion}
+	if err := sink.Emit(event); err != nil {
+		service.dependencies.Logger.Warn("could not send the ablation_applied event", "ablation", name, "error", err)
+	}
 }
 
 // newExecResult starts the result: the version, the stop-after phase, the start time and empty lists.
@@ -492,4 +552,20 @@ func (opener execInputOpener) OpenPersona(path string) (*models.Persona, error) 
 // ReadOutputSchema reads an --output-schema file with adapters.ReadOutputSchemaFile.
 func (opener execInputOpener) ReadOutputSchema(path string) (models.JSONSchemaSubset, error) {
 	return adapters.ReadOutputSchemaFile(path)
+}
+
+// BenchWorkspaceMarkerExists says whether <projectDirectory>/.forge-bench-workspace is a regular file. A blank or
+// relative folder, a missing marker, a marker that is a folder and a dangling link are all false (fail closed).
+func (opener execInputOpener) BenchWorkspaceMarkerExists(projectDirectory string) (bool, error) {
+	if projectDirectory == "" || !filepath.IsAbs(projectDirectory) {
+		return false, nil
+	}
+	markerInfo, err := os.Stat(filepath.Join(projectDirectory, repositories.BenchWorkspaceMarkerFileName))
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return markerInfo.Mode().IsRegular(), nil
 }

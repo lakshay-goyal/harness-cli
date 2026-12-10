@@ -27,7 +27,7 @@ const (
 )
 
 // newBenchABCommand builds `forge bench ab --baseline <binary> --candidate <binary> [--tasks dir]
-// [--filter text] [--out dir] [--task-timeout dur] [--workers n] [--json]`; wiring adds it under `forge bench`.
+// [--filter text] [--out dir] [--task-timeout dur] [--workers n] [--ablation name] [--json]`; wiring adds it under `forge bench`.
 func newBenchABCommand(benchABService services.BenchABService) *cobra.Command {
 	request := requests.BenchABRequest{}
 	printAsJSON := false
@@ -71,6 +71,7 @@ func addBenchABFlags(abCommand *cobra.Command, request *requests.BenchABRequest,
 	flags.StringVar(&request.OutputDirectory, "out", services.DefaultBenchOutputDirectory, "output folder, relative to the project folder")
 	flags.DurationVar(&request.TaskTimeout, "task-timeout", services.DefaultBenchTaskTimeout, "longest time one task may run, 1m to 6h")
 	flags.IntVar(&request.Workers, "workers", requests.DefaultBenchABWorkers, "how many pairs run at once, 1 to 8")
+	flags.StringVar(&request.Ablation, "ablation", "", "switch off one part of Forge for the candidate arm: "+services.AblationNameList())
 	flags.BoolVar(printAsJSON, "json", false, "print the result as JSON")
 }
 
@@ -93,13 +94,16 @@ func printBenchABResult(output io.Writer, resultDTO dtos.ABResultDTO, printAsJSO
 	return nil
 }
 
-// printBenchABSummary prints the run line, both arms, the pair table, the metric table (only with a
-// headline), the verdict with its reasons, and where ab_result.json is.
+// printBenchABSummary prints the run line, both arms, the ablation (only when there is one), the pair table,
+// the metric table (only with a headline), the verdict with its reasons, and where ab_result.json is.
 func printBenchABSummary(output io.Writer, resultDTO dtos.ABResultDTO) {
 	fmt.Fprintf(output, "A/B run %s: %d pairs (baseline first in %d, candidate first in %d)\n",
 		resultDTO.RunID, len(resultDTO.Pairs), resultDTO.BaselineFirstCount, resultDTO.CandidateFirstCount)
 	fmt.Fprintf(output, "baseline:  %s (%s)\n", resultDTO.Baseline.BinaryPath, resultDTO.Baseline.Version)
 	fmt.Fprintf(output, "candidate: %s (%s)\n", resultDTO.Candidate.BinaryPath, resultDTO.Candidate.Version)
+	if resultDTO.Ablation != "" {
+		fmt.Fprintf(output, "ablation:  %s (candidate arm only)\n", resultDTO.Ablation)
+	}
 
 	printBenchABPairTable(output, resultDTO.Pairs)
 	if resultDTO.Headline != nil {
