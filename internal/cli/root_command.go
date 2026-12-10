@@ -62,6 +62,7 @@ func NewRootCommand(application *app.App) *cobra.Command {
 		newNewCommand(application.PipelineService),      // S69
 		newResumeCommand(application.PipelineService),   // S69
 		newResearchCommand(application.PipelineService), // S69
+		newExecCommand(application.ExecService),         // S72
 	)
 
 	return rootCommand

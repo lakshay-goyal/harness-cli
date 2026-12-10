@@ -98,6 +98,7 @@ type App struct {
 	// Wave 9.
 	PipelineService services.PipelineService // S69, for S72 via S73
 	BenchABService  services.BenchABService  // S70
+	ExecService     services.ExecService     // S72
 }
 
 // NewApp builds the real application that stores files on disk.
@@ -175,6 +176,7 @@ func newApplication(appConfig config.Config, forgeFileStore storage.FileStore, p
 	if err != nil {
 		return nil, err
 	}
+	addWaveTenServices(application)
 	return application, nil
 }
 
@@ -1183,6 +1185,20 @@ func addWaveNineServices(application *App, builtRepositories repositorySet) erro
 		RandomSource: rand.Reader, Logger: application.Logger, CurrentTime: application.CurrentTime, // S68 D04
 	})
 	return nil
+}
+
+// addWaveTenServices builds headless exec (S72). It needs S71's pipeline service.
+func addWaveTenServices(application *App) {
+	application.ExecService = services.NewExecService(services.ExecDependencies{
+		PipelineService: application.PipelineService,
+		PhaseService:    application.PhaseService,
+		EventLog:        application.EventLogService,
+		InputOpener:     services.NewExecInputOpener(),
+		Redactor:        scannerEventRedactor{scanner: application.SecretScanner}, // S20 D05
+		RandomSource:    rand.Reader,
+		Logger:          application.Logger,
+		CurrentTime:     application.CurrentTime, // S68 D04
+	})
 }
 
 // addPipelineService builds the orchestrator that runs every phase in order (S69).

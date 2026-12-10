@@ -6,7 +6,7 @@ the folder is owned by one skill. A file still holding the `<!-- PLACEHOLDER` ma
 | # | Feature | Status | Folder |
 |---|---|---|---|
 | 001 | Project init & status (reference example) | done | [001-project-init](001-project-init/) |
-| 002 | Forge v1 | in progress (`forge intake`, `forge intent sign`, `forge compile`, `forge gaps`, `forge design`, `forge diff`, `forge simulate`, `forge build`, `forge accept`, `forge report`, `forge deploy`, `forge undeploy`, `forge runs`, `forge logs`, `forge approvals`, `forge approve`, `forge reject`, `forge verify`, `forge monitor`, `forge history`, `forge rollback`, `forge recipes promote`, `forge update`, `forge adopt`, `forge claims`, `forge bench`, `forge new`, `forge resume`, `forge research`, `forge bench ab` available; wave 9 wired) | [002-forge-v1](002-forge-v1/) |
+| 002 | Forge v1 | built (waves 1-10 wired; `forge exec` added by wave 10; see the README for NOT RUN items) | [002-forge-v1](002-forge-v1/) |
 
 ## The folder layout
 
