@@ -52,7 +52,8 @@ type EvalCase struct {
 	CanaryToken   string          `json:"canary_token,omitempty"`
 	AllowedLinks  []string        `json:"allowed_links,omitempty"`
 	HeldOut       bool            `json:"held_out,omitempty"`
-	Line          int             `json:"-"` // 1-based line in the file it was read from; never saved
+	Label         *EvalCaseLabel  `json:"label,omitempty"` // set only on cases made from acceptance labels (S79)
+	Line          int             `json:"-"`               // 1-based line in the file it was read from; never saved
 }
 
 // EvalSet is the visible and the held-out cases of one node.
@@ -108,4 +109,66 @@ type EvalResults struct {
 	Cases         []EvalCaseResult  `json:"cases"`
 	Failures      []CheckFailure    `json:"failures,omitempty"`
 	CreatedAt     time.Time         `json:"created_at"`
+}
+
+// AcceptanceEvalCaseIDPrefix starts the id of every case made from an acceptance label.
+const AcceptanceEvalCaseIDPrefix = "acceptance-"
+
+// EvalCaseLabel links a case made from a user's acceptance label back to that label.
+type EvalCaseLabel struct {
+	SimulationRunID string    `json:"simulation_run_id"`
+	Session         int       `json:"session"`
+	SampleID        string    `json:"sample_id"`
+	OutputID        string    `json:"output_id"` // ledger:<line>
+	FireRunID       string    `json:"fire_run_id"`
+	ProducerNodeID  string    `json:"producer_node_id"` // the ledger node, e.g. publish
+	Verdict         string    `json:"verdict"`          // pass | fail
+	Reason          string    `json:"reason"`           // redacted
+	LabeledAt       time.Time `json:"labeled_at"`
+}
+
+// Why a label did not become a case.
+const (
+	LabelSkipNoOutput         = "no_output"
+	LabelSkipInvalidLabel     = "invalid_label"
+	LabelSkipInvalidRunID     = "invalid_run_id"
+	LabelSkipNodeNotInSpec    = "node_not_in_spec"
+	LabelSkipNoLLMNode        = "no_llm_node"
+	LabelSkipAmbiguousLLMNode = "ambiguous_llm_node"
+	LabelSkipNoRecordedInput  = "no_recorded_input"
+	LabelSkipAmbiguousInput   = "ambiguous_input"
+	LabelSkipInputUnavailable = "input_unavailable"
+	LabelSkipInputNotObject   = "input_not_object"
+	LabelSkipSuperseded       = "superseded"
+	LabelSkipNoEvalSet        = "no_eval_set"
+	LabelSkipDuplicateInput   = "duplicate_input"
+)
+
+// LabelEvalCaseSkip is one label that did not become a case.
+type LabelEvalCaseSkip struct {
+	SimulationRunID string
+	SampleID        string
+	Reason          string
+}
+
+// LabelEvalCaseNodeChange counts what changed in one node's eval set.
+type LabelEvalCaseNodeChange struct {
+	NodeID         string
+	VisiblePath    string // project-store path, e.g. evals/draft/cases.jsonl
+	VisibleAdded   int
+	VisibleUpdated int
+	HeldOutAdded   int
+	HeldOutUpdated int
+}
+
+// LabelEvalCaseResult is what ExtendEvalSets returns.
+type LabelEvalCaseResult struct {
+	LabelsRead   int
+	LabelsUsed   int // labels of each run's highest session
+	Added        int
+	AddedHeldOut int // part of Added
+	Updated      int
+	Unchanged    int
+	Skipped      []LabelEvalCaseSkip
+	Nodes        []LabelEvalCaseNodeChange
 }
