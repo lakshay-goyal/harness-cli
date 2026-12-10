@@ -49,6 +49,7 @@ const (
 	updateStageBuild   = "build"
 	updateStageVerify  = "verify"
 	updateStageShadow  = "shadow"
+	updateStageProbe   = "probe"
 	updateStageAccept  = "accept"
 	updateStageInstall = "install"
 )
@@ -141,7 +142,7 @@ type UpdateService interface {
 	ReinstallLiveVersion(ctx context.Context) (models.UpdateResult, error)
 }
 
-// UpdateDependencies are the live-side services. None may be nil.
+// UpdateDependencies are the live-side services. None may be nil, except LiveProbeService (S77 R31).
 type UpdateDependencies struct {
 	PhaseService                PhaseService                             // S03, live
 	SpecService                 SpecService                              // S05, live
@@ -159,6 +160,7 @@ type UpdateDependencies struct {
 	WorkspaceRepository         repositories.UpdateWorkspaceRepository   // D21
 	CandidateFactory            CandidateServicesFactory
 	ShadowRunService            ShadowRunService
+	LiveProbeService            LiveProbeService // S77; optional: nil fails an update only when a read node must be probed (R31)
 	Logger                      *slog.Logger
 	CurrentTime                 func() time.Time
 	RandomSource                io.Reader
@@ -234,10 +236,13 @@ type updateRun struct {
 }
 
 // updateStage is one step before install: its log name, the record status while it runs, and its work.
+// runsWhen, when set, says whether the stage applies to this update; a stage that does not apply is skipped
+// without saving its status (S77 R30).
 type updateStage struct {
-	name   string
-	status string
-	run    func(ctx context.Context, run *updateRun) error
+	name     string
+	status   string
+	run      func(ctx context.Context, run *updateRun) error
+	runsWhen func(run *updateRun) bool
 }
 
 // Update runs an update asked for by the user (trigger user_request).
@@ -295,6 +300,7 @@ func (service *updateService) changeStages() []updateStage {
 		{name: updateStageBuild, status: models.UpdateStatusBuilding, run: service.buildCandidate},
 		{name: updateStageVerify, status: models.UpdateStatusVerifying, run: service.verifyCandidate},
 		{name: updateStageShadow, status: models.UpdateStatusShadowing, run: service.shadowCandidate},
+		{name: updateStageProbe, status: models.UpdateStatusProbing, run: service.probeCandidate, runsWhen: planListsLiveReadProbe},
 		{name: updateStageAccept, status: models.UpdateStatusAccepting, run: service.acceptCandidate},
 	}
 }
@@ -599,6 +605,9 @@ func newUpdateWorkspace(name string, root string) models.UpdateWorkspace {
 // runStages runs the stages in order; the first error ends the update as failed (R30).
 func (service *updateService) runStages(ctx context.Context, run *updateRun, stages []updateStage) error {
 	for _, stage := range stages {
+		if stage.runsWhen != nil && !stage.runsWhen(run) {
+			continue
+		}
 		if err := service.runStage(ctx, run, stage); err != nil {
 			return service.failUpdate(run.record, err)
 		}
@@ -1144,6 +1153,54 @@ func expectedShadowNodeIDs(run *updateRun) []string {
 		}
 	}
 	return expected
+}
+
+// --- Stage: probe (S77 R28–R31) ---
+
+// planListsLiveReadProbe reports whether S52's plan asks for the live read probe (a connector changed).
+func planListsLiveReadProbe(run *updateRun) bool {
+	return run.record.Plan != nil && containsUpdateText(run.record.Plan.ExtraChecks, models.ExtraCheckLiveReadProbe)
+}
+
+// probeCandidate runs the live read probe on the candidate workspace's read nodes whose connector changed, with
+// the live project's connectors and the candidate spec's secrets. Any probe error fails the update unchanged (R29).
+func (service *updateService) probeCandidate(ctx context.Context, run *updateRun) error {
+	// 1. Only read nodes of the connector_change findings can be probed; none means the probe does not apply (Q03).
+	nodeIDs := probeNodeIDs(run.record.Plan.Findings, run.candidateSpec)
+	if len(nodeIDs) == 0 {
+		service.dependencies.Logger.Info("live read probe not applicable", "update_id", run.record.UpdateID)
+		return nil
+	}
+	// 2. Without a probe service the update fails closed (R31).
+	if service.dependencies.LiveProbeService == nil {
+		return apperrors.NewErrLiveProbeUnavailable()
+	}
+	// 3. Probe the candidate workspace; the record links back through the update id.
+	_, err := service.dependencies.LiveProbeService.ProbeWorkspace(ctx, models.LiveProbeTarget{
+		Trigger:                   models.LiveProbeTriggerUpdate,
+		TriggerDetail:             run.record.UpdateID,
+		WorkspaceProjectDirectory: run.record.Candidate.ProjectDirectory,
+		NodeIDs:                   nodeIDs,
+		SecretNames:               run.candidateSpec.Secrets,
+	})
+	return err
+}
+
+// probeNodeIDs lists the read nodes of the connector_change findings, once each, in candidate spec order (R28).
+func probeNodeIDs(findings []models.ChangeFinding, candidateSpec *models.WorkflowSpec) []string {
+	changedNodeIDs := []string{}
+	for _, finding := range findings {
+		if finding.Class == models.ChangeClassConnector {
+			changedNodeIDs = append(changedNodeIDs, finding.NodeID)
+		}
+	}
+	readNodeIDs := []string{}
+	for _, node := range candidateSpec.Nodes {
+		if isLiveProbeReadNode(node) && containsUpdateText(changedNodeIDs, node.ID) && !containsUpdateText(readNodeIDs, node.ID) {
+			readNodeIDs = append(readNodeIDs, node.ID)
+		}
+	}
+	return readNodeIDs
 }
 
 // --- Stage: accept (R25, R26) ---
