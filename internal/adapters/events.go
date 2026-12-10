@@ -23,6 +23,8 @@ const (
 	EventTypeQuestion      = "question"
 	EventTypeAnswer        = "answer"
 	EventTypeOutcomeCheck  = "outcome_check" // a final-state check of one agent eval run (S54 §4.4, S41 R05)
+	// EventTypeAblationApplied marks a forge exec run that switched off one part of Forge (S75 R11).
+	EventTypeAblationApplied = "ablation_applied"
 )
 
 // EventTypes lists every valid event type in a fixed order (used by checks and tests).
@@ -39,6 +41,7 @@ var EventTypes = []string{
 	EventTypeQuestion,
 	EventTypeAnswer,
 	EventTypeOutcomeCheck,
+	EventTypeAblationApplied,
 }
 
 // Event is one thing that happened during a run: one line of events.jsonl.
@@ -145,4 +148,10 @@ type OutcomeCheckPayload struct {
 	Assertion string `json:"assertion"`
 	Passed    bool   `json:"passed"`
 	Message   string `json:"message"`
+}
+
+// AblationAppliedData is the Data of an ablation_applied event: which ablation the run applied.
+type AblationAppliedData struct {
+	Ablation    string `json:"ablation"`
+	Description string `json:"description"`
 }

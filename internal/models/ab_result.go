@@ -20,6 +20,7 @@ const (
 	ABVerdictMustNotShip = "must_not_ship"
 	ABVerdictNoHeadline  = "no_headline"
 	ABVerdictCancelled   = "cancelled"
+	ABVerdictAblated     = "ablated" // the candidate ran with an ablation; never a ship verdict (S75)
 )
 
 // ABArmStatusNotRun marks an arm that never started because the run was cancelled.
@@ -48,9 +49,10 @@ type ABResult struct {
 	FinishedAt          time.Time   `json:"finished_at"`
 	Baseline            ABArm       `json:"baseline"`
 	Candidate           ABArm       `json:"candidate"`
-	TaskDirectory       string      `json:"task_directory"`   // "" = embedded tasks
-	Filter              string      `json:"filter"`           // S67 rule
-	OutputDirectory     string      `json:"output_directory"` // relative to the project folder, e.g. ".forge-bench"
+	Ablation            string      `json:"ablation,omitempty"` // applied to the candidate arm only (S75)
+	TaskDirectory       string      `json:"task_directory"`     // "" = embedded tasks
+	Filter              string      `json:"filter"`             // S67 rule
+	OutputDirectory     string      `json:"output_directory"`   // relative to the project folder, e.g. ".forge-bench"
 	TaskTimeoutSeconds  int         `json:"task_timeout_seconds"`
 	Workers             int         `json:"workers"`
 	BaselineFirstCount  int         `json:"baseline_first_count"`
