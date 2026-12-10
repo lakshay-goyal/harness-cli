@@ -8,7 +8,6 @@ package app
 import (
 	"context"
 	"crypto/rand"
-	"errors"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -382,25 +381,8 @@ func newTestIndexedLintService(application *App, builtRepositories repositorySet
 	trajectorySource := services.NewEventLogTrajectorySource(builtRepositories.eventRepository, application.SpecService)
 	return services.NewTestIndexedSpecLintService(builtRepositories.specRepository, builtRepositories.intentRepository,
 		builtRepositories.researchRepository, lintRules, application.CurrentTime, application.Logger,
-		lintBuildStateReader{phaseService: application.PhaseService}, application.ProjectFileStore,
+		services.NewLintBuildStateReader(application.PhaseService), application.ProjectFileStore,
 		builtRepositories.evalRepository, trajectorySource)
-}
-
-// lintBuildStateReader gives S84's lint the project state, and treats "no project yet" as "not built yet".
-// Before wave 12, `forge lint` worked in a folder with a spec and no project; this keeps that (E10).
-// Any other failure to read the state is still an error.
-type lintBuildStateReader struct {
-	phaseService services.PhaseService
-}
-
-// CurrentState returns the project state, or an empty state when there is no project.
-func (reader lintBuildStateReader) CurrentState() (*models.ProjectState, error) {
-	state, err := reader.phaseService.CurrentState()
-	var projectNotFoundError *apperrors.ErrProjectNotFound
-	if errors.As(err, &projectNotFoundError) {
-		return &models.ProjectState{}, nil
-	}
-	return state, err
 }
 
 // addCostService builds the cost service from the embedded price table (S22).
@@ -1264,11 +1246,11 @@ type candidateServicesFactory struct {
 	shared         agentAdapters
 }
 
-// OpenWorkspace builds a candidate App over the workspace folders and returns the services S63 uses.
+// OpenWorkspace builds a candidate App over the workspace folders and returns the services S63 uses. Folders
+// outside FORGE_DIR are refused by the services guard (D06).
 func (factory candidateServicesFactory) OpenWorkspace(workspace models.UpdateWorkspace,
 	currentTime func() time.Time) (services.CandidateServices, error) {
-	err := checkWorkspaceFolders(workspace)
-	if err != nil {
+	if err := services.GuardWorkspaceInsideForgeDirectory(workspace); err != nil {
 		return services.CandidateServices{}, err
 	}
 	candidateConfig := factory.liveConfig
@@ -1292,25 +1274,6 @@ func (factory candidateServicesFactory) OpenWorkspace(workspace models.UpdateWor
 		LockRepository:       repositories.NewLockRepository(candidateProjectStore),
 	}, nil
 }
-
-// checkWorkspaceFolders refuses workspace folders that are blank, absolute or leave FORGE_DIR (D06).
-func checkWorkspaceFolders(workspace models.UpdateWorkspace) error {
-	if !isFolderInsideForgeDirectory(workspace.ForgeDirectory) ||
-		!isFolderInsideForgeDirectory(workspace.ProjectDirectory) {
-		return apperrors.NewErrInvalidInput(workspaceField, workspaceOutsideForgeMessage)
-	}
-	return nil
-}
-
-// isFolderInsideForgeDirectory is true for a relative folder that stays below FORGE_DIR and is not FORGE_DIR itself.
-func isFolderInsideForgeDirectory(folder string) bool {
-	return filepath.IsLocal(folder) && filepath.Clean(folder) != "."
-}
-
-const (
-	workspaceField               = "workspace"
-	workspaceOutsideForgeMessage = "update workspace folders must be relative paths inside the Forge folder"
-)
 
 // addWaveNineServices builds the pipeline (S69), the ablated pipelines (S75) and the A/B runner (S70).
 // Both need wave 8 services.
