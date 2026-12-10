@@ -16,20 +16,22 @@ const (
 	authErrorRunMessageTemplate    = "credentials stopped working in %s (%s); re-authenticate the connector"
 	authErrorReportMessageTemplate = "the auth monitor tripped on %s; re-authenticate the connector"
 	consecutiveFailuresTemplate    = "%d production runs in a row failed since %s; latest %s"
+
+	failureNotificationIntentVersionReason = "schema_version %d is not supported (expected %d)"
 )
 
 // Fixed words of the failure notifications.
 const (
-	unsafeMessagePartText               = "unknown"
-	notificationDateLayout              = "2006-01-02"
-	notificationKeySeparator            = ":"
-	consecutiveFailuresNeeded           = 3
-	notificationsArtifactName           = "notifications.jsonl"
-	intentArtifactName                  = "intent.yaml"
-	runIndexArtifactName                = "deploy/runs.jsonl"
-	failureNotificationMissingIntentLog = "no intent; failure policy not applied"
-	failureNotificationUnsupportedLog   = "unsupported failure policy event"
-	failureNotificationRecordedLog      = "failure notification recorded"
+	failureNotificationUnsafePartText       = "unknown"
+	failureNotificationDateLayout           = "2006-01-02"
+	notificationKeySeparator                = ":"
+	consecutiveFailuresNeeded               = 3
+	notificationsArtifactName               = "notifications.jsonl"
+	failureNotificationIntentArtifactName   = "intent.yaml"
+	failureNotificationRunIndexArtifactName = "deploy/runs.jsonl"
+	failureNotificationMissingIntentLog     = "no intent; failure policy not applied"
+	failureNotificationUnsupportedLog       = "unsupported failure policy event"
+	failureNotificationRecordedLog          = "failure notification recorded"
 )
 
 // safeMessagePartPattern is what a run id or an error code must look like to be copied into a message.
@@ -40,11 +42,11 @@ func safeMessagePart(text string) string {
 	if safeMessagePartPattern.MatchString(text) {
 		return text
 	}
-	return unsafeMessagePartText
+	return failureNotificationUnsafePartText
 }
 
-// newNotification fills the fields every notification has.
-func newNotification(event string, key string, channel string, runID string, specHash string, now time.Time, message string) models.Notification {
+// newFailureNotification fills the fields every notification has.
+func newFailureNotification(event string, key string, channel string, runID string, specHash string, now time.Time, message string) models.Notification {
 	return models.Notification{
 		SchemaVersion: models.CurrentNotificationSchemaVersion,
 		Key:           key,
@@ -68,15 +70,15 @@ func authErrorNotification(channel string, outcome models.RunOutcome, report *mo
 	if IsAuthFailureErrorCode(outcome.ErrorCode) {
 		message := fmt.Sprintf(authErrorRunMessageTemplate, safeMessagePart(outcome.RunID), safeMessagePart(outcome.ErrorCode))
 		key := models.NotificationEventAuthError + notificationKeySeparator + outcome.RunID
-		return newNotification(models.NotificationEventAuthError, key, channel, outcome.RunID, specHash, now, message), true
+		return newFailureNotification(models.NotificationEventAuthError, key, channel, outcome.RunID, specHash, now, message), true
 	}
 	if !authCheckTripped(report) {
 		return models.Notification{}, false
 	}
-	today := now.UTC().Format(notificationDateLayout)
+	today := now.UTC().Format(failureNotificationDateLayout)
 	key := models.NotificationEventAuthError + notificationKeySeparator + today
 	message := fmt.Sprintf(authErrorReportMessageTemplate, today)
-	return newNotification(models.NotificationEventAuthError, key, channel, outcome.RunID, specHash, now, message), true
+	return newFailureNotification(models.NotificationEventAuthError, key, channel, outcome.RunID, specHash, now, message), true
 }
 
 // authCheckTripped reports whether the report's check named auth has status tripped.
@@ -137,8 +139,9 @@ func consecutiveFailureNotification(channel string, outcome models.RunOutcome, e
 	}
 	firstRunID := streak[0].RunID
 	key := models.NotificationEventConsecutiveFailures + notificationKeySeparator + firstRunID
-	message := fmt.Sprintf(consecutiveFailuresTemplate, len(streak), safeMessagePart(firstRunID), safeMessagePart(outcome.RunID))
-	return newNotification(models.NotificationEventConsecutiveFailures, key, channel, outcome.RunID, specHash, now, message), true
+	latestRunID := streak[len(streak)-1].RunID
+	message := fmt.Sprintf(consecutiveFailuresTemplate, len(streak), safeMessagePart(firstRunID), safeMessagePart(latestRunID))
+	return newFailureNotification(models.NotificationEventConsecutiveFailures, key, channel, latestRunID, specHash, now, message), true
 }
 
 // noticeAlreadyRecorded reports whether a notification with this key is already in the file.
@@ -165,6 +168,6 @@ func guardIntentVersionIsKnown(intent *models.IntentContract) error {
 	if intent.SchemaVersion == models.CurrentIntentSchemaVersion {
 		return nil
 	}
-	reason := fmt.Errorf("schema_version %d is not supported (expected %d)", intent.SchemaVersion, models.CurrentIntentSchemaVersion)
-	return apperrors.NewErrLoadingFailureNotificationInput(intentArtifactName, reason)
+	reason := errors.New(fmt.Sprintf(failureNotificationIntentVersionReason, intent.SchemaVersion, models.CurrentIntentSchemaVersion))
+	return apperrors.NewErrLoadingFailureNotificationInput(failureNotificationIntentArtifactName, reason)
 }

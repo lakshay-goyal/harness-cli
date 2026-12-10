@@ -369,6 +369,20 @@ func TestNotifyAfterRunRecordsOneLinePerFailureStreak(t *testing.T) {
 		})
 	}
 
+	t.Run("the notification names the newest failed run, not the outcome's run", func(t *testing.T) {
+		harness := postRunNewHarness(t, nil, postRunPolicy(models.NotificationEventConsecutiveFailures))
+		postRunAppendIndex(t, harness, succeeded(1), failed(2), failed(3), failed(4))
+
+		result, err := postRunNotify(harness, postRunFailedOutcome(postRunRunID(1), "runtime_exit_1"), nil)
+
+		if err != nil || len(result.Recorded) != 1 {
+			t.Fatalf("expected one line, got %+v and %v", result, err)
+		}
+		if result.Recorded[0].RunID != postRunRunID(4) || !strings.HasSuffix(result.Recorded[0].Message, "latest "+postRunRunID(4)) {
+			t.Errorf("expected the newest failed run %s, got %+v", postRunRunID(4), result.Recorded[0])
+		}
+	})
+
 	t.Run("a missing index is no notification and no error", func(t *testing.T) {
 		harness := postRunNewHarness(t, nil, postRunPolicy(models.NotificationEventConsecutiveFailures))
 
