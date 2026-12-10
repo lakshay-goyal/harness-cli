@@ -73,5 +73,7 @@ func NewRootCommand(application *app.App) *cobra.Command {
 		newEvalCommand(application.LabelEvalCaseService),                                      // S79
 	)
 
+	// Usage mistakes exit 2 for every command (branch review B17).
+	reportUsageErrorsAsInvalidInput(rootCommand)
 	return rootCommand
 }
