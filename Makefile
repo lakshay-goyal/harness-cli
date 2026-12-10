@@ -10,6 +10,9 @@ LDFLAGS       := -X harness_cli/internal/version.Version=$(VERSION) \
                  -X harness_cli/internal/version.Commit=$(COMMIT) \
                  -X harness_cli/internal/version.BuildDate=$(BUILD_DATE)
 MIN_COVERAGE  := 60
+# The e2e package runs well over 150 tests against the real binary. Alone it takes about 6.5 minutes,
+# which is too close to Go's default 10-minute test timeout on a busy machine. See docs/testing.
+E2E_TIMEOUT   := 30m
 
 .PHONY: help build run test test-e2e test-race test-sidecars test-runtime cover fmt fmt-check vet lint verify clean hooks
 
@@ -26,7 +29,7 @@ test: ## Run unit and command tests
 	go test ./...
 
 test-e2e: ## Run end-to-end tests against the real binary
-	go test -tags e2e ./tests/e2e/...
+	go test -tags e2e -timeout $(E2E_TIMEOUT) ./tests/e2e/...
 
 test-race: ## Run Go tests with the race detector (ADR 0005)
 	go test -race ./internal/...
