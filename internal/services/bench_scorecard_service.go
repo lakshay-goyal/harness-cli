@@ -22,6 +22,7 @@ type ScoreRunRequest struct {
 	TaskIDs           []string          // empty = every task of the task set
 	SkipCitationCheck bool              // true = do not re-check citations
 	InfraBlockedTasks map[string]string // task id → reason from the runner (S70 fills it from S67's records); nil from the command
+	Ablation          string            // the ablation the runner applied; "" = read it from events only (forge bench score)
 }
 
 // ScorecardTaskArtifacts are the repositories over one task's FORGE_DIR.
@@ -147,7 +148,7 @@ func (service *benchScorecardService) scoreOneTask(ctx context.Context, taskRepo
 	service.logUnreadableArtifact(task.ID, evidence)
 	// 4. Look for an infra problem in what was read.
 	if blockedReason == "" {
-		blockedReason = findEvidenceBlockedReason(task, evidence)
+		blockedReason = findEvidenceBlockedReason(task, evidence, request.Ablation)
 	}
 	if blockedReason != "" {
 		return service.logTaskRow(newScorecardRow(task, models.ScorecardTaskInfraBlocked, blockedReason)), nil
@@ -216,6 +217,7 @@ func (service *benchScorecardService) buildScorecard(request ScoreRunRequest, ta
 			scorecard.BlockedTaskIDs = append(scorecard.BlockedTaskIDs, taskRow.TaskID)
 		}
 	}
+	scorecard.Ablation = CommonAblation(taskRows)
 	if len(scorecard.BlockedTaskIDs) == 0 {
 		headline := BuildScorecardHeadline(taskRows)
 		scorecard.HeadlinePublished = true
@@ -423,9 +425,11 @@ func (service *benchScorecardService) scoreTask(ctx context.Context, request Sco
 		}
 		taskRow.CitationSupport = citationRate
 	}
-	// 4. Did Forge verify, and does the real ledger agree?
+	// 4. Did Forge verify (on its own mandatory layers under l1-only, S75 R26), and does the real ledger agree?
 	taskRow.VerifyVerdict = scorecardVerdictOfReport(evidence.report)
-	taskRow.Verified = IsForgeVerified(evidence.report)
+	// An unknown or conflicting ablation already blocked the task in findEvidenceBlockedReason, so only the name is used.
+	taskRow.Ablation, _ = TaskAblationFromEvents(evidence.events)
+	taskRow.Verified, taskRow.VerifiedBasis = IsForgeVerifiedForAblation(evidence.report, taskRow.Ablation)
 	if err := scoreOracle(&taskRow, task, evidence); err != nil {
 		return models.ScorecardTask{}, err
 	}

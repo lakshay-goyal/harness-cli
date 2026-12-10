@@ -144,6 +144,9 @@ type execFakeInputOpener struct {
 	schema       models.JSONSchemaSubset
 	schemaError  error
 	calls        []string
+	// S75 R36: what BenchWorkspaceMarkerExists answers.
+	benchMarkerExists bool
+	benchMarkerError  error
 }
 
 // OpenAnswerFile returns the scripted answer source or error.
@@ -165,6 +168,12 @@ func (opener *execFakeInputOpener) OpenPersona(path string) (*models.Persona, er
 func (opener *execFakeInputOpener) ReadOutputSchema(path string) (models.JSONSchemaSubset, error) {
 	opener.calls = append(opener.calls, "schema "+path)
 	return opener.schema, opener.schemaError
+}
+
+// BenchWorkspaceMarkerExists records the folder and returns the scripted answer (S75 R36).
+func (opener *execFakeInputOpener) BenchWorkspaceMarkerExists(projectDirectory string) (bool, error) {
+	opener.calls = append(opener.calls, "marker "+projectDirectory)
+	return opener.benchMarkerExists, opener.benchMarkerError
 }
 
 // execScriptedPrompter answers by question id from a map, or returns the scripted error; it records every question asked.

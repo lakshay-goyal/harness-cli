@@ -346,3 +346,134 @@ func TestBuildScorecardHeadlineWithNoScoredTasksHasNilRates(t *testing.T) {
 	scorecardTestRequireRate(t, "recall", headline.HiddenRequirementRecall, 0, 0)
 	scorecardTestRequireRate(t, "latency", headline.LatencyTargetMetRate, 0, 0)
 }
+
+// ablationAppliedEvent is one ablation_applied event naming the ablation (S75 §4.2).
+func ablationAppliedEvent(name string) adapters.Event {
+	data := `{"ablation":"` + name + `","description":"switched off for the test"}`
+	return adapters.Event{At: testutil.FixedTime, RunID: "run-1", Type: "ablation_applied", Data: []byte(data), SchemaVersion: adapters.CurrentEventSchemaVersion}
+}
+
+// ablationEventWithData is one ablation_applied event with raw data.
+func ablationEventWithData(data string) adapters.Event {
+	return adapters.Event{At: testutil.FixedTime, RunID: "run-1", Type: "ablation_applied", Data: []byte(data), SchemaVersion: adapters.CurrentEventSchemaVersion}
+}
+
+// T23 (S75 R25, D11, E19, E20; finder E37): TaskAblationFromEvents reads the ablation_applied events: none gives
+// no name and no problem; one or two equal events give the name; an unknown name, data that does not decode and two
+// events that disagree give a problem (the text after "unknown_ablation:") and no name. Other event types are ignored.
+func TestTaskAblationFromEventsReadsTheAblationAppliedEvent(t *testing.T) {
+	runStarted := scorecardTestEvent(testutil.FixedTime, adapters.EventTypeRunStarted)
+	testCases := []struct {
+		name            string
+		events          []adapters.Event
+		expectedName    string
+		expectedProblem string
+	}{
+		{name: "no events", events: nil},
+		{name: "no ablation event", events: []adapters.Event{runStarted, scorecardTestEvent(testutil.FixedTime, adapters.EventTypeQuestion)}},
+		{name: "one no-research event", events: []adapters.Event{ablationAppliedEvent("no-research"), runStarted}, expectedName: "no-research"},
+		{name: "two equal l1-only events", events: []adapters.Event{ablationAppliedEvent("l1-only"), runStarted, ablationAppliedEvent("l1-only")}, expectedName: "l1-only"},
+		{name: "two different events (E20)", events: []adapters.Event{ablationAppliedEvent("l1-only"), ablationAppliedEvent("no-research")}, expectedProblem: "conflicting"},
+		{name: "unknown name (E20)", events: []adapters.Event{ablationAppliedEvent("no-tests")}, expectedProblem: "no-tests"},
+		{name: "upper-case name is unknown", events: []adapters.Event{ablationAppliedEvent("L1-Only")}, expectedProblem: "L1-Only"},
+		{name: "data that is not JSON", events: []adapters.Event{ablationEventWithData(`{not json`)}, expectedProblem: "undecodable"},
+		{name: "data that is a list", events: []adapters.Event{ablationEventWithData(`["l1-only"]`)}, expectedProblem: "undecodable"},
+	}
+
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			name, problem := TaskAblationFromEvents(testCase.events)
+
+			if name != testCase.expectedName || problem != testCase.expectedProblem {
+				t.Errorf("expected (%q, %q), got (%q, %q)", testCase.expectedName, testCase.expectedProblem, name, problem)
+			}
+		})
+	}
+}
+
+// ablationVerifyReport is a verify report with the verdict, mandatory layers and an optional L4 status ("" = no L4).
+func ablationVerifyReport(verdict string, l4Status models.CheckStatus, mandatoryLayers ...string) *models.VerifyReport {
+	layers := map[string]models.LayerResult{models.LayerL0: {Status: models.CheckStatusPass}, models.LayerL1: {Status: models.CheckStatusPass}}
+	if l4Status != "" {
+		layers[models.LayerL4] = models.LayerResult{Status: l4Status}
+	}
+	return &models.VerifyReport{SchemaVersion: 1, Verdict: verdict, MandatoryLayers: mandatoryLayers, Layers: layers}
+}
+
+// T24 (S75 R26, D09, E17; finder E38): an l1-only task is verified against its own mandatory set (not empty, nothing
+// above L1) with the basis ablated_mandatory_layers; a blank or no-research ablation uses S66 R11 with full_ladder.
+func TestIsForgeVerifiedForAblationUsesTheOwnMandatorySet(t *testing.T) {
+	testCases := []struct {
+		name             string
+		report           *models.VerifyReport
+		ablation         string
+		expectedVerified bool
+		expectedBasis    string
+	}{
+		{name: "l1-only pass on L0 L1", report: ablationVerifyReport(models.VerdictPass, "", "L0", "L1"), ablation: "l1-only",
+			expectedVerified: true, expectedBasis: "ablated_mandatory_layers"},
+		{name: "l1-only pass_with_warnings on the fast path L0 (E17)", report: ablationVerifyReport(models.VerdictPassWithWarnings, "", "L0"), ablation: "l1-only",
+			expectedVerified: true, expectedBasis: "ablated_mandatory_layers"},
+		{name: "l1-only with the full ladder list", report: ablationVerifyReport(models.VerdictPass, models.CheckStatusPass, "L0", "L1", "L2", "L3", "L4"), ablation: "l1-only"},
+		{name: "l1-only with L2 in the list", report: ablationVerifyReport(models.VerdictPass, "", "L0", "L2"), ablation: "l1-only"},
+		{name: "l1-only with an empty list (finder E38)", report: ablationVerifyReport(models.VerdictPass, ""), ablation: "l1-only"},
+		{name: "l1-only with a nil list", report: &models.VerifyReport{Verdict: models.VerdictPass}, ablation: "l1-only"},
+		{name: "l1-only fail", report: ablationVerifyReport(models.VerdictFail, "", "L0", "L1"), ablation: "l1-only"},
+		{name: "l1-only blocked", report: ablationVerifyReport(models.VerdictBlocked, "", "L0", "L1"), ablation: "l1-only"},
+		{name: "l1-only no report", report: nil, ablation: "l1-only"},
+		{name: "blank with L4 pass", report: ablationVerifyReport(models.VerdictPass, models.CheckStatusPass, "L0", "L1", "L2", "L3", "L4"), ablation: "",
+			expectedVerified: true, expectedBasis: "full_ladder"},
+		{name: "blank without L4", report: ablationVerifyReport(models.VerdictPass, "", "L0", "L1"), ablation: ""},
+		{name: "no-research with L4 warn", report: ablationVerifyReport(models.VerdictPassWithWarnings, models.CheckStatusWarn, "L0", "L1", "L2", "L3", "L4"), ablation: "no-research",
+			expectedVerified: true, expectedBasis: "full_ladder"},
+		{name: "no-research without L4", report: ablationVerifyReport(models.VerdictPass, "", "L0", "L1"), ablation: "no-research"},
+		{name: "blank no report", report: nil, ablation: ""},
+	}
+
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			verified, basis := IsForgeVerifiedForAblation(testCase.report, testCase.ablation)
+
+			if verified != testCase.expectedVerified || basis != testCase.expectedBasis {
+				t.Errorf("expected (%t, %q), got (%t, %q)", testCase.expectedVerified, testCase.expectedBasis, verified, basis)
+			}
+			if testCase.ablation != "l1-only" && verified != IsForgeVerified(testCase.report) {
+				t.Errorf("expected S66 R11 unchanged for ablation %q", testCase.ablation)
+			}
+		})
+	}
+}
+
+// ablationScoredTask is a scored scorecard row with an ablation.
+func ablationScoredTask(taskID string, ablation string) models.ScorecardTask {
+	return models.ScorecardTask{TaskID: taskID, Status: models.ScorecardTaskScored, Ablation: ablation}
+}
+
+// T25 (S75 R27, Q12; finder E39): CommonAblation and the headline carry the ablation every scored task shares,
+// "mixed" when they differ (a blank next to a name is mixed), and blank when none has one; blocked rows do not count.
+func TestBuildScorecardHeadlineCarriesTheCommonAblation(t *testing.T) {
+	blockedRow := models.ScorecardTask{TaskID: "t9", Status: models.ScorecardTaskInfraBlocked, Ablation: "no-research"}
+	testCases := []struct {
+		name     string
+		tasks    []models.ScorecardTask
+		expected string
+	}{
+		{name: "shared l1-only", tasks: []models.ScorecardTask{ablationScoredTask("t1", "l1-only"), ablationScoredTask("t2", "l1-only")}, expected: "l1-only"},
+		{name: "two names are mixed", tasks: []models.ScorecardTask{ablationScoredTask("t1", "l1-only"), ablationScoredTask("t2", "no-research")}, expected: "mixed"},
+		{name: "a blank next to a name is mixed (finder E39)", tasks: []models.ScorecardTask{ablationScoredTask("t1", ""), ablationScoredTask("t2", "no-research")}, expected: "mixed"},
+		{name: "none has one", tasks: []models.ScorecardTask{ablationScoredTask("t1", ""), ablationScoredTask("t2", "")}, expected: ""},
+		{name: "zero tasks", tasks: nil, expected: ""},
+		{name: "a blocked row does not count", tasks: []models.ScorecardTask{ablationScoredTask("t1", "l1-only"), blockedRow}, expected: "l1-only"},
+	}
+
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			common := CommonAblation(testCase.tasks)
+			headline := BuildScorecardHeadline(testCase.tasks)
+
+			if common != testCase.expected || headline.Ablation != testCase.expected {
+				t.Errorf("expected %q, got CommonAblation %q and headline %q", testCase.expected, common, headline.Ablation)
+			}
+		})
+	}
+}

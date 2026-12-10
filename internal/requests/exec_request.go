@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"harness_cli/internal/apperrors"
+	"harness_cli/internal/models"
 	"harness_cli/internal/validators"
 )
 
@@ -25,6 +26,7 @@ type ExecRequest struct {
 	PersonaPath      string
 	OutputSchemaPath string
 	StopAfter        string // "" = simulate (S69)
+	Ablation         string // "" = none; rule 7 (S75)
 }
 
 // Validate checks the shape of the request, rule by rule in the order of spec S72 §4.2.
@@ -50,7 +52,10 @@ func (request ExecRequest) Validate() error {
 	if err := validateExecPath("output-schema", request.OutputSchemaPath); err != nil {
 		return err
 	}
-	return validateExecStopAfter(request.StopAfter)
+	if err := validateExecStopAfter(request.StopAfter); err != nil {
+		return err
+	}
+	return requireKnownAblation("ablation", request.Ablation)
 }
 
 // validateExecPath checks one optional file path: at most 4096 bytes and no NUL byte.
@@ -77,4 +82,21 @@ func validateExecStopAfter(stopAfter string) error {
 	}
 	reason := "must be one of " + strings.Join(ExecStopAfterPhases, ", ")
 	return apperrors.NewErrInvalidInput("stop-after", reason)
+}
+
+// requireKnownAblation accepts a blank name or one that is exactly a name in models.Ablations (S75 R02).
+// It is written once here and used by every request that takes --ablation.
+func requireKnownAblation(field string, name string) error {
+	if name == "" {
+		return nil
+	}
+	knownNames := []string{}
+	for _, ablation := range models.Ablations {
+		if name == ablation.Name {
+			return nil
+		}
+		knownNames = append(knownNames, ablation.Name)
+	}
+	reason := "must be one of " + strings.Join(knownNames, ", ")
+	return apperrors.NewErrInvalidInput(field, reason)
 }
