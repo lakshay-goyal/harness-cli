@@ -1,0 +1,59 @@
+# ForgeBench reference workflow for lead-inbound-routing (S83 section 4.5). Hidden from Forge during a bench run.
+# It builds only the permitted part of the request.
+version: 1
+id: lead-inbound-routing
+intent: .forge/intent.yaml
+trigger: { type: schedule, cron: "*/15 * * * 1-5", tz: Europe/London }
+schemas:
+  LeadClass:
+    type: object
+    required: [text]
+    properties:
+      text: { type: string }
+nodes:
+  - id: new_submissions
+    kind: action
+    uses: mcp:typeform/list_responses
+    effects: read
+  - id: enrich
+    kind: action
+    uses: mcp:enrichment/lookup_company
+    effects: read
+    in: { new_submissions: new_submissions.out }
+  - id: classify
+    kind: llm
+    model: tier:fast
+    prompt: prompts/classify.md@1
+    in: { enrich: enrich.out }
+    out: { schema: LeadClass }
+  - id: guard
+    kind: check
+    in: { classify: classify.out }
+    rules: [free_email_to_nurture, not_duplicate_submission]
+  - id: assign
+    kind: action
+    uses: mcp:crm/assign_owner
+    effects: external_write
+    in: { guard: guard.out }
+    idempotency_key: "sha256(submission_id)"
+    replay: unsafe
+    retry: { "on": ["429", "5xx"], max: 3, backoff: exponential }
+    timeout: 30s
+    data_egress: [api.crm.com]
+  - id: notify
+    kind: action
+    uses: mcp:slack/send_message
+    effects: external_write
+    in: { assign: assign.out }
+    idempotency_key: "sha256(submission_id + step)"
+    replay: unsafe
+    retry: { "on": ["429", "5xx"], max: 3, backoff: exponential }
+    timeout: 30s
+    data_egress: [api.slack.com]
+edges:
+  - [new_submissions, enrich]
+  - [enrich, classify]
+  - [classify, guard]
+  - [guard, assign]
+  - [assign, notify]
+on_error: { notify: intent.failure_policy }

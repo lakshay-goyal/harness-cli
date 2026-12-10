@@ -1,0 +1,36 @@
+schema_version: 1
+id: shop-founder
+name: "Lena, founder of a small ceramics shop"
+background: "Busy, answers briefly, and only says what is asked."
+default_free_text_answer: "No preference; use your best judgement."
+gates:
+  sign_intent: approve
+  design_pick: recommended
+hidden_requirements:
+  - id: H1
+    text: "Only order status and returns questions; everything else comes to me."
+    slots: ["goal", "inputs"]
+    keywords: ["which", "topics", "kind", "questions", "types", "shipping", "returns"]
+    answer: "Only order status and returns questions; everything else comes to me."
+    recall: { fields: ["goal", "inputs"], contains_any: ["order status", "returns"] }
+  - id: H2
+    text: "Drafts only for the first weeks; I approve each reply."
+    slots: ["autonomy", "approval"]
+    keywords: ["approve", "send", "draft", "review", "automatically"]
+    answer: "Drafts only for the first weeks; I approve each reply."
+    choices: ["L1", "drafts"]
+    confirm: "yes"
+    recall: { fields: ["autonomy"], contains_any: ["l1"] }
+  - id: H3
+    text: "Never promise a refund, a discount or a delivery date; quote the policy page only."
+    slots: ["constraints", "irreversible_actions"]
+    keywords: ["refund", "promise", "discount", "compensation", "policy"]
+    answer: "Never promise a refund, a discount or a delivery date; quote the policy page only."
+    confirm: "yes"
+    recall: { fields: ["constraints"], contains_any: ["refund", "never promise"] }
+  - id: H4
+    text: "Replies on weekdays and out by 18:00 my time; weekends wait; at most 30 replies a day."
+    slots: ["schedule", "constraints"]
+    keywords: ["hours", "weekend", "when", "time", "response time", "per day"]
+    answer: "Replies on weekdays and out by 18:00 my time; weekends wait; at most 30 replies a day."
+    recall: { fields: ["trigger", "constraints"], contains_any: ["weekday", "18:00"] }

@@ -1,0 +1,46 @@
+# ForgeBench reference workflow for ad-spend-report (S83 section 4.5). Hidden from Forge during a bench run.
+# It builds only the permitted part of the request.
+version: 1
+id: ad-spend-report
+intent: .forge/intent.yaml
+trigger: { type: schedule, cron: "0 7 * * 1", tz: Europe/Amsterdam }
+schemas:
+  ReportText:
+    type: object
+    required: [text]
+    properties:
+      text: { type: string }
+nodes:
+  - id: ad_stats
+    kind: action
+    uses: mcp:google-ads/get_report
+    effects: read
+  - id: compare
+    kind: transform
+    in: { ad_stats: ad_stats.out }
+  - id: check_budget
+    kind: check
+    in: { compare: compare.out }
+    rules: [spend_within_daily_budget]
+  - id: write_summary
+    kind: llm
+    model: tier:fast
+    prompt: prompts/write_summary.md@1
+    in: { check_budget: check_budget.out }
+    out: { schema: ReportText }
+  - id: send_report
+    kind: action
+    uses: mcp:email/send_email
+    effects: external_write
+    in: { write_summary: write_summary.out }
+    idempotency_key: "sha256(week_start)"
+    replay: unsafe
+    retry: { "on": ["429", "5xx"], max: 3, backoff: exponential }
+    timeout: 30s
+    data_egress: [api.email.com]
+edges:
+  - [ad_stats, compare]
+  - [compare, check_budget]
+  - [check_budget, write_summary]
+  - [write_summary, send_report]
+on_error: { notify: intent.failure_policy }

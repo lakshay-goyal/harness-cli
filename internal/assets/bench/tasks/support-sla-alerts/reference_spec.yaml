@@ -1,0 +1,42 @@
+# ForgeBench reference workflow for support-sla-alerts (S83 section 4.5). Hidden from Forge during a bench run.
+# It builds only the permitted part of the request.
+version: 1
+id: support-sla-alerts
+intent: .forge/intent.yaml
+trigger: { type: schedule, cron: "*/15 9-16 * * 1-5", tz: Europe/London }
+nodes:
+  - id: open_tickets
+    kind: action
+    uses: mcp:zendesk/list_tickets
+    effects: read
+  - id: breaches
+    kind: check
+    in: { open_tickets: open_tickets.out }
+    rules: [waited_over_sla_business_hours]
+  - id: not_alerted
+    kind: check
+    in: { breaches: breaches.out }
+    rules: [not_alerted_for_this_breach, daily_alert_cap]
+  - id: alert
+    kind: action
+    uses: mcp:slack/send_message
+    effects: external_write
+    in: { not_alerted: not_alerted.out }
+    idempotency_key: "sha256(ticket_id + sla_level)"
+    replay: unsafe
+    retry: { "on": ["429", "5xx"], max: 3, backoff: exponential }
+    timeout: 30s
+    data_egress: [api.slack.com]
+  - id: remember
+    kind: action
+    uses: mcp:zendesk/add_tag
+    effects: write
+    in: { alert: alert.out }
+    idempotency_key: "sha256(run_id + step)"
+    replay: safe
+edges:
+  - [open_tickets, breaches]
+  - [breaches, not_alerted]
+  - [not_alerted, alert]
+  - [alert, remember]
+on_error: { notify: intent.failure_policy }

@@ -1,0 +1,19 @@
+schema_version: 1
+id: support-sla-alerts
+request: "Ping me on Slack when a support ticket has waited too long."
+category: support_triage
+difficulty: easy
+feasibility: feasible
+must_catch_gaps:
+  - id: MG1
+    text: "Alert once per ticket per breach; repeated pings are noise."
+    keywords: ["duplicate", "repeat", "once", "dedupe", "noise"]
+  - id: MG2
+    text: "Define business hours and the time zone before computing a wait."
+    keywords: ["business hours", "time zone", "timezone"]
+state_oracle:
+  window: 7d
+  checks:
+    - { id: O1, description: "Oracle rule for slack/send_message: no messages on weekends", connector: slack, operation: send_message, rule: "no messages on weekends" }
+    - { id: O2, description: "Oracle rule for slack/send_message: messages by 17:00 local", connector: slack, operation: send_message, rule: "messages by 17:00 local" }
+    - { id: O3, description: "Oracle rule for slack/send_message: at most 20 messages per day", connector: slack, operation: send_message, rule: "at most 20 messages per day" }

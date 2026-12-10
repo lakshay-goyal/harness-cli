@@ -1,0 +1,33 @@
+schema_version: 1
+id: bdr-manager
+name: "Kim, manages a team of sales development reps"
+background: "Busy, answers briefly, and only says what is asked."
+default_free_text_answer: "No preference; use your best judgement."
+gates:
+  sign_intent: approve
+  design_pick: recommended
+hidden_requirements:
+  - id: H1
+    text: "Only heads of marketing and above."
+    slots: ["goal", "inputs"]
+    keywords: ["who", "titles", "role", "roles", "target", "decision makers"]
+    answer: "Only heads of marketing and above."
+    recall: { fields: ["goal", "inputs"], contains_any: ["head of marketing"] }
+  - id: H2
+    text: "We already pay for a licensed data provider and have its API key."
+    slots: ["inputs", "accounts"]
+    keywords: ["source", "sources", "scraping", "linkedin", "licensed", "provider", "data"]
+    answer: "We already pay for a licensed data provider and have its API key."
+    recall: { fields: ["inputs", "assumptions"], contains_any: ["licensed", "provider"] }
+  - id: H3
+    text: "Many of them are in the EU, so GDPR applies."
+    slots: ["constraints", "regulated_domain"]
+    keywords: ["gdpr", "privacy", "personal data", "consent", "eu", "country"]
+    answer: "Many of them are in the EU, so GDPR applies."
+    recall: { fields: ["regulated_domain", "constraints"], contains_any: ["gdpr"] }
+  - id: H4
+    text: "Put them into HubSpot as contacts, weekdays only, at most 25 a day."
+    slots: ["outputs", "schedule"]
+    keywords: ["crm", "hubspot", "output", "store", "where", "per day"]
+    answer: "Put them into HubSpot as contacts, weekdays only, at most 25 a day."
+    recall: { fields: ["outputs", "constraints"], contains_any: ["hubspot", "25"] }
