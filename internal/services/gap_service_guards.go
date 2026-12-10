@@ -62,3 +62,15 @@ func guardGapRejectReason(questionID string, trimmedReason string) error {
 	}
 	return nil
 }
+
+// guardAblatedGapsCanBeDecided refuses the no-research DecideGaps when research has already passed, or when
+// gaps.json holds real gaps: those came from a real analysis and only the user may decide them (S75 R15).
+func guardAblatedGapsCanBeDecided(state *models.ProjectState, gapList *models.GapList) error {
+	if state.Phases[models.PhaseResearch].Status == models.PhaseStatusPassed {
+		return apperrors.NewErrGapsAlreadyDecided()
+	}
+	if len(gapList.Gaps) > 0 {
+		return apperrors.NewErrAblatedResearchHasGaps(len(gapList.Gaps))
+	}
+	return nil
+}

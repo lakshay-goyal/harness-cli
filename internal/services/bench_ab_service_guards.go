@@ -212,3 +212,15 @@ func applyABShipRule(result *models.ABResult, scoring benchABScoring) error {
 	}
 	return apperrors.NewErrCandidateMustNotShip(result.RunID, result.ResultPath, regressedMetrics)
 }
+
+// guardBenchABAblationWired refuses an unknown ablation (exit 2), then a known one this binary cannot run because
+// no ablated bench runner is wired (exit 1). A blank ablation always passes (S75 R03).
+func guardBenchABAblationWired(ablation string, ablatedBenchRunner AblatedBenchRunnerService) error {
+	if err := CheckAblationName(ablation); err != nil {
+		return err
+	}
+	if ablation != "" && ablatedBenchRunner == nil {
+		return apperrors.NewErrAblationNotAvailable(ablation, "ablated bench runner")
+	}
+	return nil
+}

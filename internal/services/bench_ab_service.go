@@ -3,6 +3,7 @@ package services
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"path/filepath"
@@ -45,8 +46,9 @@ type BenchABService interface {
 
 // BenchABDependencies are everything NewBenchABService needs.
 type BenchABDependencies struct {
-	BenchRunner        BenchRunnerService    // S67
-	ScorecardService   BenchScorecardService // S66
+	BenchRunner        BenchRunnerService        // S67
+	AblatedBenchRunner AblatedBenchRunnerService // S75: runs an ablated candidate arm; nil = ablation not wired
+	ScorecardService   BenchScorecardService     // S66
 	ProcessRunner      adapters.ProcessRunner
 	ABResultRepository repositories.ABResultRepository
 	RandomSource       io.Reader // crypto/rand.Reader in production
@@ -56,6 +58,7 @@ type BenchABDependencies struct {
 
 type benchABService struct {
 	benchRunner        BenchRunnerService
+	ablatedBenchRunner AblatedBenchRunnerService
 	scorecardService   BenchScorecardService
 	processRunner      adapters.ProcessRunner
 	abResultRepository repositories.ABResultRepository
@@ -68,6 +71,7 @@ type benchABService struct {
 func NewBenchABService(dependencies BenchABDependencies) BenchABService {
 	return &benchABService{
 		benchRunner:        dependencies.BenchRunner,
+		ablatedBenchRunner: dependencies.AblatedBenchRunner,
 		scorecardService:   dependencies.ScorecardService,
 		processRunner:      dependencies.ProcessRunner,
 		abResultRepository: dependencies.ABResultRepository,
@@ -85,6 +89,11 @@ type benchABPairRuns struct {
 
 // RunAB runs every selected task with both Forge builds in counterbalanced order and applies the ship rule.
 func (service *benchABService) RunAB(ctx context.Context, request requests.BenchABRequest) (*models.ABResult, error) {
+	// 0. Check the ablation and that this binary can run it, before anything is looked up (S75 R03).
+	if err := guardBenchABAblationWired(request.Ablation, service.ablatedBenchRunner); err != nil {
+		return nil, service.logABFailure("", err)
+	}
+
 	// 1. Check that both Forge builds answer `version`, baseline first, before anything runs.
 	baselineArm, err := service.preflightArm(ctx, models.ABArmBaseline, request.BaselineBinary)
 	if err != nil {
@@ -106,7 +115,8 @@ func (service *benchABService) RunAB(ctx context.Context, request requests.Bench
 	if err != nil {
 		return nil, service.logABFailure("", err)
 	}
-	service.logger.Info("A/B run started", "run_id", result.RunID, "pairs", len(result.Pairs), "workers", request.Workers)
+	startAttributes := []any{"run_id", result.RunID, "pairs", len(result.Pairs), "workers", request.Workers}
+	service.logger.Info("A/B run started", withBenchABAblationAttribute(startAttributes, result.Ablation)...)
 
 	// 4. Run the pairs, at most request.Workers at once; the two arms of a pair run one after the other.
 	pairRuns, err := service.runAllPairs(ctx, request, result, tasks)
@@ -213,6 +223,7 @@ func (service *benchABService) newABResult(request requests.BenchABRequest, base
 		StartedAt:           startedAt,
 		Baseline:            baselineArm,
 		Candidate:           candidateArm,
+		Ablation:            request.Ablation,
 		TaskDirectory:       request.TaskDirectory,
 		Filter:              request.Filter,
 		OutputDirectory:     request.OutputDirectory,
@@ -248,7 +259,7 @@ func (service *benchABService) runPair(ctx context.Context, request requests.Ben
 			return nil
 		}
 		options := newBenchABArmOptions(request, arm, benchABArmBinaryPath(result, arm))
-		benchRun, runError := service.benchRunner.RunTasks(ctx, options, []models.BenchTask{task})
+		benchRun, runError := service.runArm(ctx, request, arm, options, task)
 		if isBenchABInvalidInput(runError) {
 			return runError
 		}
@@ -269,8 +280,23 @@ func (service *benchABService) runPair(ctx context.Context, request requests.Ben
 	return nil
 }
 
-// newBenchABArmOptions builds the S67 options of one arm's one-task run (R05).
+// runArm runs one arm's one-task run: an ablated candidate through the ablated runner, every other arm through
+// S67's RunTasks (S75 R04). The baseline is never ablated.
+func (service *benchABService) runArm(ctx context.Context, request requests.BenchABRequest, arm string, options models.BenchRunOptions, task models.BenchTask) (*models.BenchRun, error) {
+	tasks := []models.BenchTask{task}
+	if arm == models.ABArmCandidate && request.Ablation != "" {
+		return service.ablatedBenchRunner.RunAblatedTasks(ctx, options, request.Ablation, tasks)
+	}
+	return service.benchRunner.RunTasks(ctx, options, tasks)
+}
+
+// newBenchABArmOptions builds the S67 options of one arm's one-task run (R05). An ablated candidate's label
+// names the ablation: "ab-candidate-<name>" (S75 R04).
 func newBenchABArmOptions(request requests.BenchABRequest, arm string, binaryPath string) models.BenchRunOptions {
+	label := benchABLabelPrefix + arm
+	if arm == models.ABArmCandidate {
+		label = ABCandidateLabel(request.Ablation)
+	}
 	return models.BenchRunOptions{
 		TasksDirectory:  request.TaskDirectory,
 		Filter:          request.Filter,
@@ -278,7 +304,7 @@ func newBenchABArmOptions(request requests.BenchABRequest, arm string, binaryPat
 		Parallelism:     benchABArmParallelism,
 		TaskTimeout:     request.TaskTimeout,
 		BinaryPath:      binaryPath,
-		Label:           benchABLabelPrefix + arm,
+		Label:           label,
 	}
 }
 
@@ -306,11 +332,11 @@ type benchABScoring struct {
 func (service *benchABService) scoreAllArms(ctx context.Context, request requests.BenchABRequest, pairs []models.ABPair, pairRuns []benchABPairRuns) benchABScoring {
 	scoring := benchABScoring{}
 	for pairIndex, pair := range pairs {
-		baselineRow, err := service.scoreArm(ctx, request, pair.TaskID, pairRuns[pairIndex].baselineRun)
+		baselineRow, err := service.scoreArm(ctx, request, pair.TaskID, pairRuns[pairIndex].baselineRun, "")
 		if err != nil {
 			return recordBenchABScoringFailure(scoring, models.ABArmBaseline, pair.Index, err)
 		}
-		candidateRow, err := service.scoreArm(ctx, request, pair.TaskID, pairRuns[pairIndex].candidateRun)
+		candidateRow, err := service.scoreArm(ctx, request, pair.TaskID, pairRuns[pairIndex].candidateRun, request.Ablation)
 		if err != nil {
 			return recordBenchABScoringFailure(scoring, models.ABArmCandidate, pair.Index, err)
 		}
@@ -325,13 +351,15 @@ func (service *benchABService) scoreAllArms(ctx context.Context, request request
 	return scoring
 }
 
-// scoreArm scores one arm's one-task run with S66 and returns the task's row (R09).
-func (service *benchABService) scoreArm(ctx context.Context, request requests.BenchABRequest, taskID string, benchRun *models.BenchRun) (models.ScorecardTask, error) {
+// scoreArm scores one arm's one-task run with S66 and returns the task's row (R09). ablation is the one the arm
+// ran with ("" for the baseline), so S66 can check the task's events against it (S75 R28).
+func (service *benchABService) scoreArm(ctx context.Context, request requests.BenchABRequest, taskID string, benchRun *models.BenchRun, ablation string) (models.ScorecardTask, error) {
 	scoreRequest := ScoreRunRequest{
 		RunDirectory:      repositories.BenchRunFolder(request.OutputDirectory, benchRun.RunID),
 		TasksDirectory:    request.TaskDirectory,
 		TaskIDs:           []string{taskID},
 		InfraBlockedTasks: BenchInfraBlockedTasks(benchRun),
+		Ablation:          ablation,
 	}
 	scorecard, err := service.scorecardService.ScoreRun(ctx, scoreRequest)
 	if err != nil {
@@ -350,16 +378,56 @@ func recordBenchABScoringFailure(scoring benchABScoring, arm string, pairIndex i
 
 // finishABRun sets the finish time, saves ab_result.json as the run's last file and returns the result with
 // the verdict's error. When the save fails the result is not returned: its path would point at nothing.
+// An ablated run is labelled first and never ships (S75 R29, R30).
 func (service *benchABService) finishABRun(result *models.ABResult, verdictError error) (*models.ABResult, error) {
+	verdictError = applyAblationToResult(result, result.Ablation, verdictError)
 	result.FinishedAt = service.currentTime().UTC()
 	if err := service.abResultRepository.SaveABResult(result.OutputDirectory, result); err != nil {
 		return nil, service.logABFailure(result.RunID, apperrors.NewErrSavingABResult(err))
 	}
-	service.logger.Info("A/B run finished", "run_id", result.RunID, "verdict", result.Verdict, "reason_count", len(result.Reasons))
+	finishAttributes := []any{"run_id", result.RunID, "verdict", result.Verdict, "reason_count", len(result.Reasons)}
+	service.logger.Info("A/B run finished", withBenchABAblationAttribute(finishAttributes, result.Ablation)...)
 	if verdictError == nil {
 		return result, nil
 	}
 	return result, service.logABFailure(result.RunID, verdictError)
+}
+
+// applyAblationToResult puts the ablation reason first, and turns a ship or must_not_ship verdict into "ablated"
+// with ErrAblatedCandidateNotShippable (exit 6). Other verdicts keep their S70 error (S75 R29, R30).
+// A run without an ablation is returned unchanged.
+func applyAblationToResult(result *models.ABResult, ablation string, verdictError error) error {
+	if ablation == "" {
+		return verdictError
+	}
+	result.Reasons = append([]string{ablationReason(ablation)}, result.Reasons...)
+	if result.Verdict != models.ABVerdictShip && result.Verdict != models.ABVerdictMustNotShip {
+		return verdictError
+	}
+	result.Verdict = models.ABVerdictAblated
+	return apperrors.NewErrAblatedCandidateNotShippable(result.RunID, result.ResultPath, ablation, regressedMetricsOf(verdictError))
+}
+
+// ablationReason is the first reason of every ablated A/B run.
+func ablationReason(name string) string {
+	return fmt.Sprintf("candidate ran with ablation %q; an ablated candidate is never shipped", name)
+}
+
+// regressedMetricsOf returns the metrics an ErrCandidateMustNotShip names, or none for any other error.
+func regressedMetricsOf(verdictError error) []string {
+	var mustNotShipError *apperrors.ErrCandidateMustNotShip
+	if errors.As(verdictError, &mustNotShipError) {
+		return mustNotShipError.RegressedMetrics
+	}
+	return []string{}
+}
+
+// withBenchABAblationAttribute adds "ablation" to a log line's attributes, only when the run has one (S75 R31).
+func withBenchABAblationAttribute(attributes []any, ablation string) []any {
+	if ablation == "" {
+		return attributes
+	}
+	return append(attributes, "ablation", ablation)
 }
 
 // logABFailure logs a failure once, cut to 200 bytes so no long reason reaches the log, and returns it.

@@ -11,6 +11,7 @@ type ABResultDTO struct {
 	FinishedAt          time.Time      `json:"finished_at"`
 	Baseline            ABArmDTO       `json:"baseline"`
 	Candidate           ABArmDTO       `json:"candidate"`
+	Ablation            string         `json:"ablation,omitempty"` // applied to the candidate arm only (S75)
 	TaskDirectory       string         `json:"task_directory"`
 	Filter              string         `json:"filter"`
 	OutputDirectory     string         `json:"output_directory"`
@@ -19,7 +20,7 @@ type ABResultDTO struct {
 	BaselineFirstCount  int            `json:"baseline_first_count"`
 	CandidateFirstCount int            `json:"candidate_first_count"`
 	Pairs               []ABPairDTO    `json:"pairs"`    // never nil
-	Verdict             string         `json:"verdict"`  // ship | must_not_ship | no_headline | cancelled
+	Verdict             string         `json:"verdict"`  // ship | must_not_ship | no_headline | cancelled | ablated
 	Reasons             []string       `json:"reasons"`  // never nil
 	Headline            *ABHeadlineDTO `json:"headline"` // nil (JSON null) when no headline is published
 }
@@ -58,6 +59,7 @@ type ABHeadlineDTO struct {
 // ABScorecardHeadlineDTO is one arm's S66 headline, with the JSON names of the scorecard.
 type ABScorecardHeadlineDTO struct {
 	TasksScored             int                `json:"tasks_scored"`
+	Ablation                string             `json:"ablation,omitempty"` // shared ablation of the arm's scored tasks (S75)
 	HiddenRequirementRecall ABScorecardRateDTO `json:"hidden_requirement_recall"`
 	QuestionEfficiency      ABScorecardRateDTO `json:"question_efficiency"`
 	GapRecall               ABScorecardRateDTO `json:"gap_recall"`
