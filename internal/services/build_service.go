@@ -128,7 +128,7 @@ func (service *buildService) Build(ctx context.Context) (models.BuildResult, err
 	// 5. Compile the project: templates, plus stubs for bodies and prompts that do not exist yet.
 	compileResult, err := service.compileService.Compile(ctx, buildCompileDefaultTarget, buildCompileDefaultFolder)
 	if err != nil {
-		return models.BuildResult{}, err
+		return models.BuildResult{}, buildCancelledWhenContextEnded(ctx, err)
 	}
 	run.specHash = compileResult.SpecHash
 	result := newBuildResult(run.spec, compileResult)
@@ -144,7 +144,7 @@ func (service *buildService) Build(ctx context.Context) (models.BuildResult, err
 	}
 	// 8. Compile again, so the load check runs with the bodies the builder wrote.
 	if _, err := service.compileService.Compile(ctx, buildCompileDefaultTarget, buildCompileDefaultFolder); err != nil {
-		return service.finishBuild(result, err)
+		return service.finishBuild(result, buildCancelledWhenContextEnded(ctx, err))
 	}
 	// 9. Record the build_compiled gate, then complete the phase.
 	if err := service.phaseService.RecordGate(service.buildCompiledGate(result)); err != nil {
@@ -445,6 +445,15 @@ func countTestedNodes(result models.BuildResult) int {
 		}
 	}
 	return total
+}
+
+// buildCancelledWhenContextEnded turns a compile error caused by Ctrl-C (the compile's node check returns the raw
+// context error) into ErrBuildCancelled, exit 10 (R17). Any other error comes back unchanged.
+func buildCancelledWhenContextEnded(ctx context.Context, err error) error {
+	if ctx.Err() != nil && isContextError(err) {
+		return apperrors.NewErrBuildCancelled(ctx.Err())
+	}
+	return err
 }
 
 // finishBuild adds up the runs and cost, sets the status from the error, logs one info line and returns.

@@ -3,8 +3,10 @@
 package e2e
 
 import (
+	"bytes"
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -1199,5 +1201,52 @@ func TestBuildOnADeployedWorkflowIsRefusedAndChangesNoBody(t *testing.T) {
 	bodyAfter, err := os.ReadFile(bodyPath)
 	if err != nil || string(bodyAfter) != string(bodyBefore) {
 		t.Errorf("expected the draft body unchanged, got %v", err)
+	}
+}
+
+// Branch review B04 (node): SIGINT during forge build cancels the command's context: the build ends with the
+// cancelled error (exit 10) instead of the process dying, and the build phase can be run again.
+func TestInterruptDuringBuildExitsWithTheCancelledCode(t *testing.T) {
+	workingDirectory := t.TempDir()
+	waveSixRequireNode(t)
+	environment := waveSixDesignedProject(t, workingDirectory)
+	waveSixWriteFixtures(t, workingDirectory)
+	nodePath, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("node not available")
+	}
+	slowNodePath := filepath.Join(workingDirectory, "slow-node.sh")
+	if err := os.WriteFile(slowNodePath, []byte("#!/bin/sh\nsleep 30\nexec "+nodePath+" \"$@\"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	command := exec.Command(forgeBinaryPath, "build")
+	command.Dir = workingDirectory
+	command.Env = append(append([]string{}, environment...), "FORGE_NODE_COMMAND="+slowNodePath)
+	var standardOutput, errorOutput bytes.Buffer
+	command.Stdout = &standardOutput
+	command.Stderr = &errorOutput
+	if err := command.Start(); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(2 * time.Second)
+
+	if err := command.Process.Signal(os.Interrupt); err != nil {
+		t.Fatal(err)
+	}
+	waitError := command.Wait()
+
+	exitCode := 0
+	if exitError, isExitError := waitError.(*exec.ExitError); isExitError {
+		exitCode = exitError.ExitCode()
+	}
+	if exitCode != 10 {
+		t.Errorf("expected exit 10 after Ctrl-C, got %d (%v)", exitCode, waitError)
+	}
+	if !strings.Contains(errorOutput.String(), "build cancelled") {
+		t.Errorf("expected the cancelled error printed, got %s", errorOutput.String())
+	}
+	statusOutput := waveFiveRunExpecting(t, workingDirectory, environment, 0, "status")
+	if !strings.Contains(statusOutput, "Running: build") {
+		t.Errorf("expected the build phase left running so forge build resumes it:\n%s", statusOutput)
 	}
 }
