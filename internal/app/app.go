@@ -1049,18 +1049,22 @@ func addWaveEightServices(application *App, builtRepositories repositorySet, for
 	if err != nil {
 		return err
 	}
-	wrapDeployServiceWithClaimCheck(application)
+	wrapDeployServiceWithClaimCheck(application, builtRepositories)
 	return nil
 }
 
-// wrapDeployServiceWithClaimCheck makes `forge deploy` re-check claims first (R12). The stand-in used for a bad
-// FORGE_DEPLOYER is left alone, so that setting error (exit 2) is reported before any claim check.
-func wrapDeployServiceWithClaimCheck(application *App) {
+// wrapDeployServiceWithClaimCheck makes `forge deploy` re-check claims first (R12), and records and promotes the
+// first workflow version (branch review B01). The update service keeps the unwrapped deploy service, since it
+// records and promotes its own versions. The stand-in used for a bad FORGE_DEPLOYER is left alone, so that
+// setting error (exit 2) is reported before any claim check.
+func wrapDeployServiceWithClaimCheck(application *App, builtRepositories repositorySet) {
 	_, isStandIn := application.DeployService.(unavailableDeployService)
 	if isStandIn {
 		return
 	}
-	ablationGuardedDeployService := services.NewAblationGuardedDeployService(application.DeployService, application.PhaseService)
+	versionedDeployService := services.NewVersionedDeployService(application.DeployService, application.VersionService,
+		builtRepositories.forgeReportRepository, application.Logger)
+	ablationGuardedDeployService := services.NewAblationGuardedDeployService(versionedDeployService, application.PhaseService)
 	application.DeployService = services.NewClaimCheckedDeployService(ablationGuardedDeployService,
 		application.ClaimRecheckService)
 }
