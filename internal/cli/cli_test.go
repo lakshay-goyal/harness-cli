@@ -1347,8 +1347,9 @@ func TestRootCommandRegistersWaveEightCommands(t *testing.T) {
 	for _, child := range benchCommand.Commands() {
 		subCommandNames = append(subCommandNames, child.Name())
 	}
-	if strings.Join(subCommandNames, ",") != "run,score" && strings.Join(subCommandNames, ",") != "score,run" {
-		t.Errorf("expected bench to list run and score only (ab arrives with S71), got %v", subCommandNames)
+	sort.Strings(subCommandNames)
+	if strings.Join(subCommandNames, ",") != "ab,run,score" {
+		t.Errorf("expected bench to list ab, run and score (ab arrives with S71), got %v", subCommandNames)
 	}
 	rootNameCounts := map[string]int{}
 	for _, child := range rootCommand.Commands() {

@@ -9,6 +9,7 @@ import (
 
 	"harness_cli/internal/adapters"
 	"harness_cli/internal/apperrors"
+	"harness_cli/internal/models"
 )
 
 // sessionIdentifierPattern is what a session id must look like before it becomes a file name,
@@ -81,6 +82,10 @@ func (service *eventLogService) rejectEvent(field string, reason string) error {
 
 // isKnownEventType reports whether eventType is exactly one of the twelve event types.
 func isKnownEventType(eventType string) bool {
+	// The pipeline's own two event types are known too (S69), so its progress is not refused.
+	if eventType == models.PipelineEventTypeStep || eventType == models.PipelineEventTypeFinished {
+		return true
+	}
 	for _, knownEventType := range adapters.EventTypes {
 		if eventType == knownEventType {
 			return true

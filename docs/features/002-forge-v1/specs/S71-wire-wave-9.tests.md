@@ -29,7 +29,7 @@ The pipeline script (`waveNineMergedScript`) and the answer ids are a best effor
 | T17 | R08 (E30) new | TestFeatureReadmeRecordsWaveNineWiringAndTheNotRunRow | internal/cli/cli_test.go | red: compile (also red by assertion: README has no wire-wave-9 row) |
 | T18 | R05 (E14) new | TestNewTwiceInTheSameFolderExitsAlreadyStarted | tests/e2e/wave_09_e2e_test.go | red: assertion (unknown command "new") |
 | T19 | R06 (E03) new | TestNewWithABadFixBudgetStopsAtVerifyWithExit2 | tests/e2e/wave_09_e2e_test.go | red: assertion (exit 1, unknown command "new") |
-| T20 | R05 (E12) new | TestWaveNineCommandsWithAMissingAnswersFileExitTwo | tests/e2e/wave_09_e2e_test.go | red: assertion (exit 1, unknown command) |
+| T20 | R05 (E12) new | TestWaveNineCommandsWithAMissingAnswersFileExitThree | tests/e2e/wave_09_e2e_test.go | red: assertion (exit 1, unknown command) |
 
 ## Edge case decisions (E01-E30)
 | edge case | decision |

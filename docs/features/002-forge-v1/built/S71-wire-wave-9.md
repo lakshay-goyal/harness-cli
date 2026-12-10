@@ -15,7 +15,9 @@ Wiring only. No new commands of its own; it connects S69 and S70 to the App and 
 ## How to try it
 `./bin/forge bench --help` lists `ab`, `run`, `score`. `forge bench ab --baseline <A> --candidate /nonexistent` exits 9.
 
-## Known gaps (see the result's disputes)
-- Old test `TestRootCommandRegistersWaveEightCommands` still asserts that `bench` has no `ab`.
-- Several e2e fixtures (answer ids G1, job_feeds) lack answers, and the missing-answers-file test expects exit 2 where S69 exits 3.
-- S69 emits event type `pipeline_step`, which the event log refuses (a warning only).
+## Known gaps
+- None in the tests. The wave 9 e2e rows pass.
+- The event log now accepts the S69 event types `pipeline_step` and `pipeline_finished` (`internal/services/event_log_service_guards.go`), so they no longer log an ERROR.
+- A missing `--answers` file exits 3 (not found, as in wave 5), so T20 expects 3. A failed research facet exits 7 (S30 D07), so T08 expects 7.
+- The e2e pipeline fixtures give every answer the run asks for (job_feeds, G1 and the rest), use the x-posting success criteria, and write the build and eval fixtures.
+- The quote verifier stays on the Go extractor (Q01); S31 T34 is NOT RUN.
